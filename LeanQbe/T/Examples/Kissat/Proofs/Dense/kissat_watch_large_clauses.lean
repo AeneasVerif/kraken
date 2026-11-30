@@ -533,125 +533,221 @@ private theorem wl_push_clause_wp (Γ : Env)
               · ftactic =>
                   exact ⟨h1, wlen1, wu1, wvec1, wstk1, wsort1, rfl, hok1, hw1, hm1⟩
 
-private abbrev wlRank1Ast (arenaPtr valsPtr lvlPtr p : BitVec 64) (szv : BitVec 32)
-    (J : Cont []) : Expr Val Cont [] :=
+private abbrev wlRank1Ast (arenaPtr valsPtr lvlPtr p : BitVec 64) (szv ii : BitVec 32)
+    (tail : Expr Val Cont []) : Expr Val Cont [] :=
   Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p, Arg.imm 4, ()) } fun p_1 =>
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p, Arg.imm 3, ()) } fun p_1 =>
   Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_1.fst, Arg.imm 4, ()) } fun p_2 =>
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_1.fst, Arg.imm 4, ()) }
+    fun p_2 =>
   Expr.let_
     { sig := [i64, i64], code := OpCode.add i64,
       args := (Arg.var arenaPtr, Arg.var p_2.fst, ()) } fun p_3 =>
-  Expr.load i32 (Arg.var p_3.fst) fun ld_9 =>
-  Expr.call (as := [i64, i64, i32]) (bs := [i64]) "kissat_collect_lit_rank"
-    (Arg.var valsPtr, Arg.var lvlPtr, Arg.var ld_9, ())
-    fun (p_r : Tup Val [i64]) =>
+  Expr.load i32 (Arg.var p_3.fst) fun ld3 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld3, ()) } fun p_4 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var valsPtr, Arg.var p_4.fst, ()) } fun p_5 =>
+  Expr.load i8 (Arg.var p_5.fst) fun v3 =>
+  Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p_6 =>
+  Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var v3, ()) } fun p_7 =>
+  Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var p_6.fst, ()) } fun p_8 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.cmp .sge i32 Ty.bool rfl,
+      args := (Arg.var p_7.fst, Arg.var p_8.fst, ()) } fun p_sie =>
   Expr.group
-    (fun (Js_4 : Tup Cont [[i32, i32, i64]]) =>
+    (fun (_ : Tup Cont [[i32, i32]]) =>
       Blocks.cons
-        (fun (p_4 : Tup Val [i32, i32, i64]) =>
+        (fun (p_10 : Tup Val [i32, i32]) =>
+          Expr.group
+            (fun (_ : Tup Cont [[]]) =>
+              Blocks.cons (fun (_ : Tup Val []) => tail) Blocks.nil)
+            fun (Js_s : Tup Cont [[]]) =>
           Expr.let_
-            { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
-              args := (Arg.var p_4.fst, Arg.var szv, ()) } fun p_26 =>
-          Expr.jnz (Arg.var p_26.fst)
+            { sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
+              args := (Arg.var p_10.snd.fst, Arg.imm 1, ()) } fun p_27 =>
+          Expr.jnz (Arg.var p_27.fst)
             (Expr.let_
               { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p, Arg.imm 3, ()) } fun p_27 =>
-            Expr.let_
-              { sig := [i32], code := OpCode.zext 32 64,
-                args := (Arg.var p_4.fst, ()) } fun p_28 =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p_27.fst, Arg.var p_28.fst, ()) } fun p_29 =>
+                args := (Arg.var p, Arg.imm 4, ()) } fun p_28 =>
             Expr.let_
               { sig := [i64, i64], code := OpCode.mul i64,
-                args := (Arg.var p_29.fst, Arg.imm 4, ()) } fun p_30 =>
+                args := (Arg.var p_28.fst, Arg.imm 4, ()) } fun p_29 =>
             Expr.let_
               { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var arenaPtr, Arg.var p_30.fst, ()) } fun p_31 =>
-            Expr.load i32 (Arg.var p_31.fst) fun ld =>
-            Expr.call (as := [i64, i64, i32]) (bs := [i64]) "kissat_collect_lit_rank"
-              (Arg.var valsPtr, Arg.var lvlPtr, Arg.var ld, ()) fun (p_32 : Tup Val [i64]) =>
-            Expr.group
-              (fun (_ : Tup Cont [[i32, i64]]) =>
-                Blocks.cons
-                  (fun (p_33 : Tup Val [i32, i64]) =>
-                    Expr.let_
-                      { sig := [i32, i32], code := OpCode.add i32,
-                        args := (Arg.var p_4.fst, Arg.imm 1, ()) } fun p_n =>
-                    Expr.jump Js_4.fst (Arg.var p_n.fst, Arg.var p_33.fst,
-                      Arg.var p_33.snd.fst, ()))
-                  Blocks.nil) fun (Js : Tup Cont [[i32, i64]]) =>
+                args := (Arg.var arenaPtr, Arg.var p_29.fst, ()) } fun p_30 =>
+            Expr.load i32 (Arg.var p_30.fst) fun ld_10 =>
             Expr.let_
-              { sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
-                args := (Arg.var p_32.fst, Arg.var p_4.snd.snd.fst, ()) } fun p_33 =>
-            Expr.jnz (Arg.var p_33.fst)
-              (Expr.jump Js.fst (Arg.var p_4.fst, Arg.var p_32.fst, ()))
-              (Expr.jump Js.fst (Arg.var p_4.snd.fst, Arg.var p_4.snd.snd.fst, ())))
-            (Expr.group
-              (fun (_ : Tup Cont [[]]) =>
-                Blocks.cons (fun (_ : Tup Val []) => Expr.jump J ()) Blocks.nil)
-              fun (Js : Tup Cont [[]]) =>
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p, Arg.imm 4, ()) } fun p_31 =>
             Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
-                args := (Arg.var p_4.snd.fst, Arg.imm 1, ()) } fun p_27 =>
-            Expr.jnz (Arg.var p_27.fst)
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p_31.fst, Arg.imm 4, ()) } fun p_32 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var arenaPtr, Arg.var p_32.fst, ()) } fun p_33 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p, Arg.imm 3, ()) } fun p_34 =>
+            Expr.let_
+              { sig := [i32], code := OpCode.zext 32 64,
+                args := (Arg.var p_10.snd.fst, ()) } fun p_35 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p_34.fst, Arg.var p_35.fst, ()) } fun p_36 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p_36.fst, Arg.imm 4, ()) } fun p_37 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var arenaPtr, Arg.var p_37.fst, ()) } fun p_38 =>
+            Expr.load i32 (Arg.var p_38.fst) fun ld_11 =>
+            Expr.store (Arg.var ld_11) (Arg.var p_33.fst)
               (Expr.let_
                 { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p, Arg.imm 4, ()) } fun p_28 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_28.fst, Arg.imm 4, ()) } fun p_29 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var arenaPtr, Arg.var p_29.fst, ()) } fun p_30 =>
-              Expr.load i32 (Arg.var p_30.fst) fun ld_10 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p, Arg.imm 4, ()) } fun p_31 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_31.fst, Arg.imm 4, ()) } fun p_32 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var arenaPtr, Arg.var p_32.fst, ()) } fun p_33 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p, Arg.imm 3, ()) } fun p_34 =>
+                  args := (Arg.var p, Arg.imm 3, ()) } fun p_39 =>
               Expr.let_
                 { sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var p_4.snd.fst, ()) } fun p_35 =>
+                  args := (Arg.var p_10.snd.fst, ()) } fun p_a =>
               Expr.let_
                 { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p_34.fst, Arg.var p_35.fst, ()) } fun p_36 =>
+                  args := (Arg.var p_39.fst, Arg.var p_a.fst, ()) } fun p_b =>
               Expr.let_
                 { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_36.fst, Arg.imm 4, ()) } fun p_37 =>
+                  args := (Arg.var p_b.fst, Arg.imm 4, ()) } fun p_c =>
               Expr.let_
                 { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var arenaPtr, Arg.var p_37.fst, ()) } fun p_38 =>
-              Expr.load i32 (Arg.var p_38.fst) fun ld_11 =>
-              Expr.store (Arg.var ld_11) (Arg.var p_33.fst)
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p, Arg.imm 3, ()) } fun p_39 =>
-                Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var p_4.snd.fst, ()) } fun p_a =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p_39.fst, Arg.var p_a.fst, ()) } fun p_b =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_b.fst, Arg.imm 4, ()) } fun p_c =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var arenaPtr, Arg.var p_c.fst, ()) } fun p_d =>
-                Expr.store (Arg.var ld_10) (Arg.var p_d.fst) (Expr.jump Js.fst ())))
-              (Expr.jump Js.fst ())))
-        Blocks.nil) fun Js =>
-  Expr.jump Js.fst (Arg.imm 2, Arg.imm 1, Arg.var p_r.fst, ())
+                  args := (Arg.var arenaPtr, Arg.var p_c.fst, ()) } fun p_d =>
+              Expr.store (Arg.var ld_10) (Arg.var p_d.fst) (Expr.jump Js_s.fst ())))
+            (Expr.jump Js_s.fst ()))
+        Blocks.nil) fun Js_out =>
+  Expr.group
+    (fun (_ : Tup Cont [[]]) =>
+      Blocks.cons
+        (fun (_ : Tup Val []) =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p, Arg.imm 4, ()) }
+            fun p_1 =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.mul i64,
+              args := (Arg.var p_1.fst, Arg.imm 4, ()) } fun p_2 =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.add i64,
+              args := (Arg.var arenaPtr, Arg.var p_2.fst, ()) } fun p_3 =>
+          Expr.load i32 (Arg.var p_3.fst) fun ld_9 =>
+          Expr.call (as := [i64, i64, i32]) (bs := [i64]) "kissat_collect_lit_rank"
+            (Arg.var valsPtr, Arg.var lvlPtr, Arg.var ld_9, ()) fun (p_r : Tup Val [i64]) =>
+          Expr.group
+            (fun (_ : Tup Cont [[i32, i32, i64]]) =>
+              Blocks.cons
+                (fun (p_e : Tup Val [i32, i32, i64]) =>
+                  Expr.jump Js_out.fst (Arg.var p_e.fst, Arg.var p_e.snd.fst, ()))
+                Blocks.nil) fun (Js_exit : Tup Cont [[i32, i32, i64]]) =>
+          Expr.group
+            (fun (Js_4 : Tup Cont [[i32, i32, i64]]) =>
+              Blocks.cons
+                (fun (p_4 : Tup Val [i32, i32, i64]) =>
+                  Expr.let_
+                    { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
+                      args := (Arg.var p_4.fst, Arg.var szv, ()) } fun p_26 =>
+                  Expr.jnz (Arg.var p_26.fst)
+                    (Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var p, Arg.imm 3, ()) } fun p_27 =>
+                    Expr.let_
+                      { sig := [i32], code := OpCode.zext 32 64,
+                        args := (Arg.var p_4.fst, ()) } fun p_28 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var p_27.fst, Arg.var p_28.fst, ()) } fun p_29 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var p_29.fst, Arg.imm 4, ()) } fun p_30 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var arenaPtr, Arg.var p_30.fst, ()) } fun p_31 =>
+                    Expr.load i32 (Arg.var p_31.fst) fun ld =>
+                    Expr.group
+                      (fun (_ : Tup Cont [[]]) =>
+                        Blocks.cons
+                          (fun (_ : Tup Val []) =>
+                            Expr.call (as := [i64, i64, i32]) (bs := [i64])
+                              "kissat_collect_lit_rank"
+                              (Arg.var valsPtr, Arg.var lvlPtr, Arg.var ld, ())
+                              fun (p_32 : Tup Val [i64]) =>
+                            Expr.group
+                              (fun (_ : Tup Cont [[i32, i64]]) =>
+                                Blocks.cons
+                                  (fun (p_33 : Tup Val [i32, i64]) =>
+                                    Expr.let_
+                                      { sig := [i32, i32], code := OpCode.add i32,
+                                        args := (Arg.var p_4.fst, Arg.imm 1, ()) } fun p_n =>
+                                    Expr.jump Js_4.fst (Arg.var p_n.fst, Arg.var p_33.fst,
+                                      Arg.var p_33.snd.fst, ()))
+                                  Blocks.nil) fun (Js : Tup Cont [[i32, i64]]) =>
+                            Expr.let_
+                              { sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
+                                args := (Arg.var p_32.fst, Arg.var p_4.snd.snd.fst, ()) }
+                              fun p_33 =>
+                            Expr.jnz (Arg.var p_33.fst)
+                              (Expr.jump Js.fst (Arg.var p_4.fst, Arg.var p_32.fst, ()))
+                              (Expr.jump Js.fst
+                                (Arg.var p_4.snd.fst, Arg.var p_4.snd.snd.fst, ())))
+                          Blocks.nil) fun (Js_nb : Tup Cont [[]]) =>
+                    Expr.jnz (Arg.var p_sie.fst)
+                      (Expr.let_
+                        { sig := [i32], code := OpCode.zext 32 64,
+                          args := (Arg.var ld, ()) } fun p_l =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var valsPtr, Arg.var p_l.fst, ()) } fun p_vl =>
+                      Expr.load i8 (Arg.var p_vl.fst) fun vi =>
+                      Expr.let_
+                        { sig := [i32], code := OpCode.trunc 32 8,
+                          args := (Arg.imm 0, ()) } fun p_z =>
+                      Expr.let_
+                        { sig := [i8], code := OpCode.sext 8 32,
+                          args := (Arg.var vi, ()) } fun p_vi =>
+                      Expr.let_
+                        { sig := [i8], code := OpCode.sext 8 32,
+                          args := (Arg.var p_z.fst, ()) } fun p_vz =>
+                      Expr.let_
+                        { sig := [i32, i32], code := OpCode.cmp .sge i32 Ty.bool rfl,
+                          args := (Arg.var p_vi.fst, Arg.var p_vz.fst, ()) } fun p_ge =>
+                      Expr.jnz (Arg.var p_ge.fst)
+                        (Expr.jump Js_exit.fst
+                          (Arg.var p_4.fst, Arg.var p_4.fst, Arg.var p_4.snd.snd.fst, ()))
+                        (Expr.jump Js_nb.fst ()))
+                      (Expr.jump Js_nb.fst ()))
+                    (Expr.jump Js_exit.fst
+                      (Arg.var p_4.fst, Arg.var p_4.snd.fst, Arg.var p_4.snd.snd.fst, ())))
+                Blocks.nil) fun Js =>
+          Expr.jump Js.fst (Arg.imm 2, Arg.imm 1, Arg.var p_r.fst, ()))
+        Blocks.nil) fun (Js_if : Tup Cont [[]]) =>
+  Expr.jnz (Arg.var p_sie.fst)
+    (Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p, Arg.imm 4, ()) } fun p_1 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_1.fst, Arg.imm 4, ()) }
+      fun p_2 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var arenaPtr, Arg.var p_2.fst, ()) } fun p_3 =>
+    Expr.load i32 (Arg.var p_3.fst) fun ld4 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld4, ()) } fun p_4 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var valsPtr, Arg.var p_4.fst, ()) } fun p_5 =>
+    Expr.load i8 (Arg.var p_5.fst) fun v4 =>
+    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p_6 =>
+    Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var v4, ()) } fun p_7 =>
+    Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var p_6.fst, ()) } fun p_8 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.cmp .slt i32 Ty.bool rfl,
+        args := (Arg.var p_7.fst, Arg.var p_8.fst, ()) } fun p_lt =>
+    Expr.jnz (Arg.var p_lt.fst) (Expr.jump Js_if.fst ())
+      (Expr.jump Js_out.fst (Arg.var ii, Arg.imm 1, ())))
+    (Expr.jump Js_if.fst ())
 
 private theorem wl_rank1_wp (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop)
@@ -659,7 +755,7 @@ private theorem wl_rank1_wp (Γ : Env)
     (Q : Post []) (X : XPost) (F_cur : List (List Nat)) (hp p : BitVec 64)
     (h hL : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
     (wlenL wuL : BitVec 64) (ar1 wvecL wstkL wsortL : List (BitVec 32))
-    (szv : BitVec 32) (J : Cont []) (m2 : Mem 64)
+    (szv ii : BitVec 32) (tail : Expr Val Cont []) (m2 : Mem 64)
     (hhL : hL = (h.set_wlen wlenL).set_wusable wuL)
     (hok1 : WatchLargeOk hL ar1 vs.values vs.level wvecL wstkL wsortL)
     (ha1 : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar1)
@@ -672,81 +768,160 @@ private theorem wl_rank1_wp (Γ : Env)
       array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec wvecL ⋆
       array (t := i32) h.watch_stk wstkL ⋆ array (t := i32) h.wsort wsortL ⋆ F hp hL ⋆ R) m2)
     (hPostRank : ∀ m', WLRankPost F F_cur hp h hL vs R wlenL wvecL wstkL wsortL p.toNat
-      szv.toNat m' → J () m') :
-    wp Γ Q X (wlRank1Ast h.arena h.values h.level p szv J) m2 := by
+      szv.toNat m' → wp Γ Q X tail m') :
+    wp Γ Q X (wlRank1Ast h.arena h.values h.level p szv ii tail) m2 := by
   have hL_al : hL.arena_len = h.arena_len := by rw [hhL]; rfl
   have hL_ac : hL.arena_cap = h.arena_cap := by rw [hhL]; rfl
+  have hL_cv : hL.cur_vars = h.cur_vars := by rw [hhL]; rfl
+  have hL_mv : hL.max_vars = h.max_vars := by rw [hhL]; rfl
   have hac_lt := hok1.arena_cap_lt; have hal_le := hok1.arena_len_le
   rw [hL_ac] at hac_lt; rw [hL_al, hL_ac] at hal_le
   have hpwf := ha1.refs_wf p.toNat hp1
   have hac := hac_lt; unfold dimacsBound at hac
   have hsz3 : 3 ≤ szv.toNat := by rw [← hsz1]; exact hpwf.2.1
   have har1_len : ar1.length = h.arena_cap.toNat := by rw [← hL_ac]; exact hok1.ar_len
+  have hbd1 : p.toNat + 3 + arenaClauseSize ar1 p.toNat ≤ ar1.length := by omega
+  have hvals_len : vs.values.length = 2 * h.max_vars.toNat := by
+    simpa [hL_mv] using hok1.vals_len
+  have hcv_le1 : h.cur_vars.toNat ≤ h.max_vars.toNat := by
+    simpa [hL_cv, hL_mv] using hok1.cur_vars_le
+  have hp3_idx : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 := idx_add_mul4 p 3 (by omega)
   have hp4_idx : ((p + 4#64) * 4#64).toNat / 4 = p.toNat + 4 := idx_add_mul4 p 4 (by omega)
+  have hp3_lt : ((p + 3#64) * 4#64).toNat / 4 < ar1.length := by rw [hp3_idx]; omega
+  have hp4_lt : ((p + 4#64) * 4#64).toNat / 4 < ar1.length := by rw [hp4_idx]; omega
+  have hl0_lt : (ar1[p.toNat + 3]'(by omega)).toNat < 2 * h.cur_vars.toNat := by
+    simpa using wl_lit_lt_of_idx ha1 hp1 hng1 hbd1 (k := 0) (by omega)
+  have hl1_lt : (ar1[p.toNat + 4]'(by omega)).toNat < 2 * h.cur_vars.toNat := by
+    simpa using wl_lit_lt_of_idx ha1 hp1 hng1 hbd1 (k := 1) (by omega)
+  have hl0_vlt : ((ar1[((p + 3#64) * 4#64).toNat / 4]'hp3_lt).setWidth 64).toNat <
+      vs.values.length := by
+    rw [bv32_setWidth64_toNat]; simp only [hp3_idx]; omega
+  have hl1_vlt : ((ar1[((p + 4#64) * 4#64).toNat / 4]'hp4_lt).setWidth 64).toNat <
+      vs.values.length := by
+    rw [bv32_setWidth64_toNat]; simp only [hp4_idx]; omega
   let PostR := WLRankPost F F_cur hp h hL vs R wlenL wvecL wstkL wsortL p.toNat szv.toNat
   unfold wlRank1Ast
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_call_of_spec _ _ (hRank _ m2 _ X ?_)
-      refine wl_mk_rank hhL hok1 ha1 hp1 hng1 (k := 1) (by omega) hp4_idx
-        (by rw [hp4_idx]; omega) hm1 (fun r1 => ?_)
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          refine wp_loop_inv (ts := [i32, i32, i64])
-            (fun (jj, ib, _, ()) m3 => m3 = m2 ∧ ib.toNat < szv.toNat ∧ jj.toNat ≤ szv.toNat)
-            (fun (jj, _, _, ()) _ => szv.toNat - jj.toNat) ?_ ?_
-          · intro _ hR1
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine ⟨rfl, ?_, ?_⟩
-                · change 1 < szv.toNat; omega
-                · change 2 ≤ szv.toNat; omega
-          · rintro _ ⟨jj, i1, r1c, ⟨⟩⟩ m3 ⟨rfl, hi1_lt, hjj_le⟩ hR1
-            rw [Blocks.get_here]; dsimp only
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hjj_lt : jj.toNat < szv.toNat := by assumption
-                  have hp3j := idx_add3_zext_mul4 p jj (by omega)
-                  refine wp_call_of_spec _ _ (hRank _ m3 _ X ?_)
-                  refine wl_mk_rank hhL hok1 ha1 hp1 hng1 (k := jj.toNat) (by omega) hp3j
-                    (by rw [hp3j]; omega) hm1 (fun rk => ?_)
-                  have hnj : (jj + 1).toNat = jj.toNat + 1 := by have := szv.isLt; bv_omega
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      refine wp_join_group (ts := [i32, i64])
-                        (fun (ib, _, ()) m' => m' = m3 ∧ ib.toNat < szv.toNat) ?_ ?_
-                      · rintro _ ⟨ib, _, ⟨⟩⟩ m' ⟨rfl, hib_lt⟩
-                        rw [Blocks.get_here]; dsimp only
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              change szv.toNat - (jj + 1).toNat < szv.toNat - jj.toNat; omega
-                          · ftactic => exact ⟨rfl, hib_lt, by rw [hnj]; omega⟩
-                      · intro _ hUpd
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => exact ⟨rfl, hjj_lt⟩
-                          · ftactic => exact ⟨rfl, hi1_lt⟩
-              · ftactic =>
-                  refine wp_join_group (ts := []) (fun _ => PostR) (fun _ _ _ hF => hPostRank _ hF)
-                    fun _ _ => ?_
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have h3i1 := idx_add3_zext_mul4 p i1 (by omega)
-                        refine wl_rank_swap_step hhL hok1 ha1 hw1 hperm1 hp1 hsz1 hng1
-                          (a := 1) (b := i1.toNat) (ia := ((p + 4#64) * 4#64).toNat / 4)
-                          (ib := ((p + 3#64 + i1.setWidth 64) * 4#64).toNat / 4)
-                          (by omega) (by omega) hp4_idx h3i1
-                          (by rw [hp4_idx]; omega) (by rw [h3i1]; omega) ?_
-                        framecalc
-                    · ftactic =>
-                        exact ⟨ar1, hok1, ha1, hw1, hperm1, hp1, hsz1, hng1, hm1⟩
+      refine wp_join_group (ts := [i32, i32])
+        (fun (_, ib, ()) m' => m' = m2 ∧ ib.toNat < szv.toNat) ?_ ?_
+      · rintro _ ⟨_, i1, ⟨⟩⟩ m' ⟨hm', hi1_lt⟩
+        subst m'; rw [Blocks.get_here]; dsimp only
+        refine wp_join_group (ts := []) (fun _ => PostR)
+          (fun _ _ _ hP => by rw [Blocks.get_here]; exact hPostRank _ hP)
+          fun _ _ => ?_
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have h3i1 := idx_add3_zext_mul4 p i1 (by omega)
+              refine wl_rank_swap_step hhL hok1 ha1 hw1 hperm1 hp1 hsz1 hng1
+                (a := 1) (b := i1.toNat) (ia := ((p + 4#64) * 4#64).toNat / 4)
+                (ib := ((p + 3#64 + i1.setWidth 64) * 4#64).toNat / 4)
+                (by omega) (by omega) hp4_idx h3i1
+                (by rw [hp4_idx]; omega) (by rw [h3i1]; omega) ?_
+              framecalc
+          · ftactic => exact ⟨ar1, hok1, ha1, hw1, hperm1, hp1, hsz1, hng1, hm1⟩
+      · intro _ hJout
+        refine wp_join_group (ts := []) (fun _ m' => m' = m2) ?_ ?_
+        · rintro _ ⟨⟩ m' hm'
+          subst m'; rw [Blocks.get_here]
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_call_of_spec _ _ (hRank _ m2 _ X ?_)
+              refine wl_mk_rank hhL hok1 ha1 hp1 hng1 (k := 1) (by omega) hp4_idx
+                (by rw [hp4_idx]; omega) hm1 (fun r1 => ?_)
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_join_group (ts := [i32, i32, i64])
+                    (fun (_, ib, _, ()) m' => m' = m2 ∧ ib.toNat < szv.toNat) ?_ ?_
+                  · rintro _ ⟨ia, ib, _, ⟨⟩⟩ m' ⟨hm', hib_lt⟩
+                    subst m'; rw [Blocks.get_here]
+                    sym =>
+                      fsteps_nogrp
+                      ftactic => exact ⟨rfl, hib_lt⟩
+                  · intro _ hExit
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_loop_inv (ts := [i32, i32, i64])
+                          (fun (jj, ib, _, ()) m3 =>
+                            m3 = m2 ∧ ib.toNat < szv.toNat ∧ jj.toNat ≤ szv.toNat)
+                          (fun (jj, _, _, ()) _ => szv.toNat - jj.toNat) ?_ ?_
+                        · intro _ hLp1
+                          sym =>
+                            fsteps_nogrp
+                            ftactic =>
+                              refine ⟨rfl, ?_, ?_⟩
+                              · change 1 < szv.toNat; omega
+                              · change 2 ≤ szv.toNat; omega
+                        · rintro _ ⟨jj, i1, r1c, ⟨⟩⟩ m3 ⟨hm3, hi1_lt, hjj_le⟩ hLp1
+                          subst m3; rw [Blocks.get_here]; dsimp only
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                have hjj_lt : jj.toNat < szv.toNat := by assumption
+                                have hp3j := idx_add3_zext_mul4 p jj (by omega)
+                                have hp3j_lt :
+                                    ((p + 3#64 + jj.setWidth 64) * 4#64).toNat / 4 <
+                                      ar1.length := by
+                                  rw [hp3j]; omega
+                                have hlj_lt :
+                                    (ar1[p.toNat + 3 + jj.toNat]'(by omega)).toNat <
+                                      2 * h.cur_vars.toNat := by
+                                  simpa using wl_lit_lt_of_idx ha1 hp1 hng1 hbd1
+                                    (k := jj.toNat) (by omega)
+                                have hlj_vlt :
+                                    ((ar1[((p + 3#64 + jj.setWidth 64) * 4#64).toNat / 4]'
+                                      hp3j_lt).setWidth 64).toNat < vs.values.length := by
+                                  rw [bv32_setWidth64_toNat]; simp only [hp3j]; omega
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    refine wp_join_group (ts := [])
+                                      (fun _ m' => m' = m2) ?_ ?_
+                                    · rintro _ ⟨⟩ m' hm'
+                                      subst m'; rw [Blocks.get_here]
+                                      refine wp_call_of_spec _ _ (hRank _ m2 _ X ?_)
+                                      refine wl_mk_rank hhL hok1 ha1 hp1 hng1 (k := jj.toNat)
+                                        (by omega) hp3j (by rw [hp3j]; omega) hm1 (fun rk => ?_)
+                                      have hnj : (jj + 1).toNat = jj.toNat + 1 := by
+                                        have := szv.isLt; bv_omega
+                                      sym =>
+                                        fsteps_nogrp
+                                        ftactic =>
+                                          refine wp_join_group (ts := [i32, i64])
+                                            (fun (ib, _, ()) m' =>
+                                              m' = m2 ∧ ib.toNat < szv.toNat) ?_ ?_
+                                          · rintro _ ⟨ib, _, ⟨⟩⟩ m' ⟨hm', hib_lt⟩
+                                            subst m'; rw [Blocks.get_here]; dsimp only
+                                            sym =>
+                                              fsteps_nogrp
+                                              · ftactic =>
+                                                  change szv.toNat - (jj + 1).toNat <
+                                                    szv.toNat - jj.toNat; omega
+                                              · ftactic =>
+                                                  exact ⟨rfl, hib_lt, by rw [hnj]; omega⟩
+                                          · intro _ hUpd
+                                            sym =>
+                                              fsteps_nogrp
+                                              · ftactic => exact ⟨rfl, hjj_lt⟩
+                                              · ftactic => exact ⟨rfl, hi1_lt⟩
+                                    · intro _ hNoBrk
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic => exact ⟨rfl, hjj_lt⟩
+                                        · ftactic => rfl
+                                        · ftactic => rfl
+                            · ftactic => exact ⟨rfl, hi1_lt⟩
+        · intro _ hIf1
+          sym =>
+            fsteps_nogrp
+            · ftactic => rfl
+            · ftactic => exact ⟨rfl, by change 1 < szv.toNat; omega⟩
+            · ftactic => rfl
 
 /-- Framed WP soundness proof for `kissat_watch_large_clauses`. -/
 public theorem kissat_watch_large_clauses_wp_framed (Γ : Env)
@@ -908,107 +1083,92 @@ public theorem kissat_watch_large_clauses_wp_framed (Γ : Env)
                                 have hsz3 : 3 ≤ szv.toNat := by rw [hsz_eq]; exact hpwf.2.1
                                 let PostR := WLRankPost F F_cur hp h hL vs R wlenL wvecL wstkL
                                   wsortL p.toNat (arenaClauseSize arL p.toNat)
-                                refine wp_join_group (ts := []) (fun _ => PostR) ?_ ?_
-                                · rintro _ ⟨⟩ mR ⟨arR, hokR, haR, hwR, hpermR, hpR, _, _, hmR⟩
-                                  rw [Blocks.get_here]; dsimp only
-                                  exact wl_push_clause_wp Γ F hF hPush Q X F_cur hp p h hL vs R
-                                    wlenL wuL arR wvecL wstkL wsortL _ mR hhL hokR haR hwR hpermR
-                                    hpR hmR (fun _ hm' => hSkip () _ hm') hQ
-                                · intro _ hPostRank
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        exact ⟨arL, hokL, haL, hwL, hpermL, hp_mem, rfl, hng, hmL⟩
-                                    · ftactic =>
-                                        have hp3_idx : ((p + 3#64) * 4#64).toNat / 4 =
-                                            p.toNat + 3 := idx_add_mul4 p 3 (by omega)
-                                        refine wp_call_of_spec _ _ (hRank _ ml _ X ?_)
-                                        refine wl_mk_rank hhL hokL haL hp_mem hng (k := 0)
-                                          (by omega) hp3_idx (by rw [hp3_idx]; omega) hmL
-                                          (fun r0 => ?_)
-                                        sym =>
-                                          fsteps_nogrp
-                                          ftactic =>
-                                            refine wp_loop_inv (ts := [i32, i64, i32])
-                                              (fun (ib, _, ii, ()) m1 =>
-                                                m1 = ml ∧ ib.toNat < szv.toNat ∧
-                                                  ii.toNat ≤ szv.toNat)
-                                              (fun (_, _, ii, ()) _ => szv.toNat - ii.toNat) ?_ ?_
-                                            · intro _ hR0
-                                              sym =>
-                                                fsteps_nogrp
-                                                ftactic =>
-                                                  refine ⟨rfl, ?_, ?_⟩
-                                                  · change 0 < szv.toNat; omega
-                                                  · change 1 ≤ szv.toNat; omega
-                                            · rintro _ ⟨i0, r0c, ii, ⟨⟩⟩ m1
-                                                ⟨rfl, hi0_lt, hii_le⟩ hR0
-                                              rw [Blocks.get_here]; dsimp only
+                                have hp3_idx : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 :=
+                                  idx_add_mul4 p 3 (by omega)
+                                refine wp_call_of_spec _ _ (hRank _ ml _ X ?_)
+                                refine wl_mk_rank hhL hokL haL hp_mem hng (k := 0) (by omega)
+                                  hp3_idx (by rw [hp3_idx]; omega) hmL (fun r0 => ?_)
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    refine wp_loop_inv (ts := [i32, i64, i32])
+                                      (fun (ib, _, ii, ()) m1 =>
+                                        m1 = ml ∧ ib.toNat < szv.toNat ∧ ii.toNat ≤ szv.toNat)
+                                      (fun (_, _, ii, ()) _ => szv.toNat - ii.toNat) ?_ ?_
+                                    · intro _ hR0
+                                      sym =>
+                                        fsteps_nogrp
+                                        ftactic =>
+                                          refine ⟨rfl, ?_, ?_⟩
+                                          · change 0 < szv.toNat; omega
+                                          · change 1 ≤ szv.toNat; omega
+                                    · rintro _ ⟨i0, r0c, ii, ⟨⟩⟩ m1 ⟨rfl, hi0_lt, hii_le⟩ hR0
+                                      rw [Blocks.get_here]; dsimp only
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic =>
+                                            have hii_lt : ii.toNat < szv.toNat := by assumption
+                                            have hp3i := idx_add3_zext_mul4 p ii (by omega)
+                                            refine wp_call_of_spec _ _ (hRank _ m1 _ X ?_)
+                                            refine wl_mk_rank hhL hokL haL hp_mem hng
+                                              (k := ii.toNat) (by omega) hp3i
+                                              (by rw [hp3i]; omega) hmL (fun rk => ?_)
+                                            have hni : (ii + 1).toNat = ii.toNat + 1 := by
+                                              have := szv.isLt; bv_omega
+                                            sym =>
+                                              fsteps_nogrp
+                                              ftactic =>
+                                                refine wp_join_group (ts := [i32, i64])
+                                                  (fun (ib, _, ()) m' =>
+                                                    m' = m1 ∧ ib.toNat < szv.toNat) ?_ ?_
+                                                · rintro _ ⟨ib, _, ⟨⟩⟩ m' ⟨rfl, hib_lt⟩
+                                                  rw [Blocks.get_here]; dsimp only
+                                                  sym =>
+                                                    fsteps_nogrp
+                                                    · ftactic =>
+                                                        change szv.toNat - (ii + 1).toNat <
+                                                          szv.toNat - ii.toNat; omega
+                                                    · ftactic =>
+                                                        exact ⟨rfl, hib_lt, by rw [hni]; omega⟩
+                                                · intro _ hUpd
+                                                  sym =>
+                                                    fsteps_nogrp
+                                                    · ftactic => exact ⟨rfl, hii_lt⟩
+                                                    · ftactic => exact ⟨rfl, hi0_lt⟩
+                                        · ftactic =>
+                                            refine wp_join_group (ts := []) (fun _ => PostR) ?_ ?_
+                                            · rintro _ ⟨⟩ m2
+                                                ⟨ar1, hok1, ha1, hw1, hperm1, hp1, hsz1, hng1, hm1⟩
+                                              rw [Blocks.get_here]
+                                              exact wl_rank1_wp Γ F hRank Q X F_cur hp p
+                                                h hL vs R wlenL wuL ar1 wvecL wstkL wsortL
+                                                szv ii (wlPushClauseAst hp h.arena p _) m2
+                                                hhL hok1 ha1 hw1 hperm1 hp1
+                                                (hsz1.trans hsz_eq.symm) hng1 hm1
+                                                (fun _ ⟨arR, hokR, haR, hwR, hpermR, hpR, _, _,
+                                                    hmR⟩ =>
+                                                  wl_push_clause_wp Γ F hF hPush Q X F_cur hp p
+                                                    h hL vs R wlenL wuL arR wvecL wstkL wsortL _ _
+                                                    hhL hokR haR hwR hpermR hpR hmR
+                                                    (fun _ hm' => hSkip () _ hm') hQ)
+                                            · intro _ hSw0
                                               sym =>
                                                 fsteps_nogrp
                                                 · ftactic =>
-                                                    have hii_lt : ii.toNat < szv.toNat := by
-                                                      assumption
-                                                    have hp3i := idx_add3_zext_mul4 p ii (by omega)
-                                                    refine wp_call_of_spec _ _ (hRank _ m1 _ X ?_)
-                                                    refine wl_mk_rank hhL hokL haL hp_mem hng
-                                                      (k := ii.toNat) (by omega) hp3i
-                                                      (by rw [hp3i]; omega) hmL (fun rk => ?_)
-                                                    have hni : (ii + 1).toNat = ii.toNat + 1 := by
-                                                      have := szv.isLt; bv_omega
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      ftactic =>
-                                                        refine wp_join_group (ts := [i32, i64])
-                                                          (fun (ib, _, ()) m' =>
-                                                            m' = m1 ∧ ib.toNat < szv.toNat) ?_ ?_
-                                                        · rintro _ ⟨ib, _, ⟨⟩⟩ m' ⟨rfl, hib_lt⟩
-                                                          rw [Blocks.get_here]; dsimp only
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            · ftactic =>
-                                                                change szv.toNat - (ii + 1).toNat <
-                                                                  szv.toNat - ii.toNat; omega
-                                                            · ftactic =>
-                                                                exact ⟨rfl, hib_lt,
-                                                                  by rw [hni]; omega⟩
-                                                        · intro _ hUpd
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            · ftactic => exact ⟨rfl, hii_lt⟩
-                                                            · ftactic => exact ⟨rfl, hi0_lt⟩
+                                                    have h3i0 := idx_add3_zext_mul4 p i0 (by omega)
+                                                    refine wl_rank_swap_step hhL hokL haL hwL hpermL
+                                                      hp_mem rfl hng (a := 0) (b := i0.toNat)
+                                                      (ia := ((p + 3#64) * 4#64).toNat / 4)
+                                                      (ib :=
+                                                        ((p + 3#64 + i0.setWidth 64) * 4#64).toNat
+                                                          / 4)
+                                                      (by omega) (by omega) hp3_idx h3i0
+                                                      (by rw [hp3_idx]; omega)
+                                                      (by rw [h3i0]; omega) ?_
+                                                    framecalc
                                                 · ftactic =>
-                                                    refine wp_join_group (ts := [])
-                                                      (fun _ => PostR) ?_ ?_
-                                                    · rintro _ ⟨⟩ m2
-                                                        ⟨ar1, hok1, ha1, hw1, hperm1, hp1, hsz1,
-                                                          hng1, hm1⟩
-                                                      rw [Blocks.get_here]
-                                                      exact wl_rank1_wp Γ F hRank Q X F_cur hp p
-                                                        h hL vs R wlenL wuL ar1 wvecL wstkL wsortL
-                                                        szv _ m2 hhL hok1 ha1 hw1 hperm1 hp1
-                                                        (hsz1.trans hsz_eq.symm) hng1 hm1
-                                                        (fun _ hP => hPostRank () _
-                                                          (by simpa [PostR, ← hsz_eq] using hP))
-                                                    · intro _ hSw0
-                                                      sym =>
-                                                        fsteps_nogrp
-                                                        · ftactic =>
-                                                            have h3i0 :=
-                                                              idx_add3_zext_mul4 p i0 (by omega)
-                                                            refine wl_rank_swap_step hhL hokL haL
-                                                              hwL hpermL hp_mem rfl hng (a := 0)
-                                                              (b := i0.toNat)
-                                                              (ia := ((p + 3#64) * 4#64).toNat / 4)
-                                                              (ib := ((p + 3#64 + i0.setWidth 64) *
-                                                                4#64).toNat / 4)
-                                                              (by omega) (by omega) hp3_idx h3i0
-                                                              (by rw [hp3_idx]; omega)
-                                                              (by rw [h3i0]; omega) ?_
-                                                            framecalc
-                                                        · ftactic =>
-                                                            exact ⟨arL, hokL, haL, hwL, hpermL,
-                                                              hp_mem, rfl, hng, hmL⟩
+                                                    exact ⟨arL, hokL, haL, hwL, hpermL, hp_mem, rfl,
+                                                      hng, hmL⟩
                             · ftactic => exact hbaseL
                             · ftactic => exact hbaseL
                             · ftactic => exact hbaseL

@@ -83,6 +83,20 @@ private theorem rw_lit_lt {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hlt := hw.arena.lits_lt p href hng _ hmem
   rwa [List.getElem?_eq_getElem (by omega : p + 3 + j < k.arena.length), Option.getD_some]
 
+private theorem rw_lit_bds {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {k : FullCoreState} {ar : List (BitVec 32)} {p sz j idx : Nat}
+    {vals : List (BitVec 8)} {lvl : List (BitVec 32)}
+    (har : k.arena = ar) (hsz_fit : p + 3 + sz ≤ ar.length) (hw : FullWitnessInv c F0 F_cur k)
+    (href : p ∈ fullArenaClauseRefsCore k) (hng : fullArenaClauseGarbCore k p = false)
+    (hsz : fullArenaClauseSizeCore k p = sz) (hj : j < sz) (hidx : idx = p + 3 + j)
+    (hv_len : vals.length = 2 * c.max_vars) (hl_len : lvl.length = c.max_vars)
+    (hcv_le : k.cur_vars ≤ c.max_vars) :
+    (ar[idx]'(by omega)).toNat < vals.length ∧ (ar[idx]'(by omega)).toNat / 2 < lvl.length := by
+  subst hidx; subst har
+  have h1 := rw_lit_lt hsz_fit hw href hng hsz hj
+  rw [List.getElem?_eq_getElem (by omega : p + 3 + j < k.arena.length), Option.getD_some] at h1
+  exact ⟨by rw [hv_len]; omega, by rw [hl_len]; omega⟩
+
 private theorem rw_body_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s sL : FullState} {p sz : Nat} {ar0 ar1 : List (BitVec 32)}
     (hlenL : sL.LengthsOk c) (hp_ref0 : p ∈ fullArenaClauseRefs s) (har0 : ar0.length = c.arena_cap)
@@ -397,180 +411,165 @@ theorem kissat_rewatch_clauses_range_wp (Γ : Env)
             m6_steps
             refine hLoopL (p + 3#64 + sz32.setWidth 64, ()) m2
               (by dsimp only; rw [hp_next_eq]; omega)
-              ⟨by rw [hp_next_eq]; omega, fun hlt => ?_, arB, wvec2, wstk2, wlen2, wu2, ws2,
-               hlen2, hw2, hrefsB_s, hnoB, hndB, hm2⟩
-            rw [hp_next_eq] at hlt ⊢
-            rcases hnext_mem with he | hmem
-            · omega
-            · exact hmem
+              ⟨by rw [hp_next_eq]; omega, fun hlt => by
+                rw [hp_next_eq] at hlt ⊢; exact hnext_mem.resolve_left (by omega),
+               arB, wvec2, wstk2, wlen2, wu2, ws2, hlen2, hw2, hrefsB_s, hnoB, hndB, hm2⟩
           · m6_steps
             exact hQ false arB wvec2 wstk2 wlen2 wu2 1#64 ws2 m
-              ⟨{ hlen2.core_ok with }, hlen2.scratch_ok⟩ (fullWitnessInv_with_oom hw2)
-              hndB hrefsB_s (fun _ => rfl) (fun h => Bool.noConfusion h)
+              ⟨{ hlen2.core_ok with }, hlen2.scratch_ok⟩
+              (fullWitnessInv_with_oom hw2) hndB hrefsB_s (fun _ => rfl) Bool.noConfusion
               (full_mem_cast_rw hm rfl)
         · m6_steps
           exact hQ false arB wvec1 wstk1 wlen1 wu1 1#64 ws1 m
-            ⟨{ hlen1.core_ok with }, hlen1.scratch_ok⟩ (fullWitnessInv_with_oom hw1)
-            hndB hrefsB_s (fun _ => rfl) (fun h => Bool.noConfusion h)
+            ⟨{ hlen1.core_ok with }, hlen1.scratch_ok⟩
+            (fullWitnessInv_with_oom hw1) hndB hrefsB_s (fun _ => rfl) Bool.noConfusion
             (full_mem_cast_rw hm rfl)
       · intro JA hJA
         clear hLoopL JL hQ hpush hnext_mem hw hlen hno_sg hdst_eq hdm0 hp_le hp_mem hsz_ge3
           hsz_fit hp2_eq hst_le hst_mem
         m6_split
-        · m6_steps; exact hJA () mL ⟨arL, harL_len, hwL, hrefsL, hnoL, hsz_eq.symm, hndL, hmL⟩
-        · m6_split
-          · have hp3_eq : (p + 3#64).toNat = p.toNat + 3 := bv64_add3_lt (by omega)
-            have hp3_lt : (p + 3#64).toNat < arL.length := by omega
-            have hl0_lt : (arL[(p + 3#64).toNat]'hp3_lt).toNat < 2 * s.core.cur_vars := by
-              have h1 : arL[(p + 3#64).toNat]'hp3_lt = arL[p.toNat + 3]'(by omega) := by
-                simp only [hp3_eq]
-              have := rw_lit_lt (k := sL.core) (by change _ ≤ arL.length; omega)
-                hwL hp_ref hp_no.2 hsz_eq.symm (j := 0) (by omega)
-              rw [Nat.add_zero, List.getElem?_eq_getElem (by omega : p.toNat + 3 < arL.length),
-                Option.getD_some] at this; rwa [h1]
+        · have hp3_eq : (p + 3#64).toNat = p.toNat + 3 := bv64_add3_lt (by omega)
+          have hb0 := rw_lit_bds (k := sL.core) rfl (by change _ ≤ arL.length; omega) hwL hp_ref
+            hp_no.2 hsz_eq.symm (by omega : 0 < sz32.toNat) hp3_eq hv_len hl_len hcv_le
+          m6_steps; c0_call hrank
+          refine ⟨s.core.vals, s.core.lvl, FullValsLvlRest c sL ⋆ R,
+            by simpa using hb0.1, by simpa using hb0.2, focus_full_vals_lvl hmL, fun r0 => ?_⟩
+          m6_steps
+          refine wp_loop_inv
+            (fun (i0, _r0, i, ()) m1 =>
+              mL = m1 ∧ i0.toNat < sz32.toNat ∧ 1 ≤ i.toNat ∧ i.toNat ≤ sz32.toNat)
+            (fun (_, _, i, ()) _ => sz32.toNat - i.toNat)
+            (fun J1 hLoop1 => by
+              m6_steps; exact hLoop1 (0#32, r0, 1#32, ()) mL
+                ⟨rfl, by simp; omega, by decide, by simp; omega⟩)
+            (fun J1 (i0, r0c, i, ()) _ ⟨rfl, hi0_lt, hi1, hi_le⟩ hLoop1 => ?_)
+          m6_split
+          · have hi_lt : i.toNat < sz32.toNat := by c0_bound
+            have hi_next : (i + 1#32).toNat = i.toNat + 1 := bv32_add1_lt (by omega)
+            have hpi_eq : (p + 3#64 + i.setWidth 64).toNat = p.toNat + 3 + i.toNat :=
+              bv64_add3_zext_lt (by omega)
+            have hb_i := rw_lit_bds (k := sL.core) rfl (by change _ ≤ arL.length; omega) hwL hp_ref
+              hp_no.2 hsz_eq.symm hi_lt hpi_eq hv_len hl_len hcv_le
             m6_steps; c0_call hrank
-            have hl0_v : (arL[(p + 3#64).toNat]'hp3_lt).toNat < s.core.vals.length := by
-              rw [hv_len]; omega
-            have hl0_lv : (arL[(p + 3#64).toNat]'hp3_lt).toNat / 2 < s.core.lvl.length := by
-              rw [hl_len]; omega
             refine ⟨s.core.vals, s.core.lvl, FullValsLvlRest c sL ⋆ R,
-              by simpa using hl0_v, by simpa using hl0_lv, focus_full_vals_lvl hmL, fun r0 => ?_⟩
+              by simpa using hb_i.1, by simpa using hb_i.2, focus_full_vals_lvl hmL, fun rk => ?_⟩
             m6_steps
-            refine wp_loop_inv
-              (fun (i0, _r0, i, ()) m1 =>
-                mL = m1 ∧ i0.toNat < sz32.toNat ∧ 1 ≤ i.toNat ∧ i.toNat ≤ sz32.toNat)
-              (fun (_, _, i, ()) _ => sz32.toNat - i.toNat)
-              (fun J1 hLoop1 => by
-                m6_steps; exact hLoop1 (0#32, r0, 1#32, ()) mL
-                  ⟨rfl, by simp; omega, by decide, by simp; omega⟩)
-              (fun J1 (i0, r0c, i, ()) _ ⟨rfl, hi0_lt, hi1, hi_le⟩ hLoop1 => ?_)
-            m6_split
-            · have hi_lt : i.toNat < sz32.toNat := by c0_bound
-              have hi_next : (i + 1#32).toNat = i.toNat + 1 := bv32_add1_lt (by omega)
-              have hpi_eq : (p + 3#64 + i.setWidth 64).toNat = p.toNat + 3 + i.toNat :=
-                bv64_add3_zext_lt (by omega)
-              have hpi_lt : (p + 3#64 + i.setWidth 64).toNat < arL.length := by omega
-              have hli_lt : (arL[(p + 3#64 + i.setWidth 64).toNat]'hpi_lt).toNat <
-                  2 * s.core.cur_vars := by
-                have h1 : arL[(p + 3#64 + i.setWidth 64).toNat]'hpi_lt =
-                    arL[p.toNat + 3 + i.toNat]'(by omega) := by simp only [hpi_eq]
-                have := rw_lit_lt (k := sL.core) (by change _ ≤ arL.length; omega)
-                  hwL hp_ref hp_no.2 hsz_eq.symm hi_lt
-                rw [List.getElem?_eq_getElem (by omega : p.toNat + 3 + i.toNat < arL.length),
-                  Option.getD_some] at this; rwa [h1]
-              m6_steps; c0_call hrank
-              have hli_v : (arL[(p + 3#64 + i.setWidth 64).toNat]'hpi_lt).toNat <
-                  s.core.vals.length := by rw [hv_len]; omega
-              have hli_lv : (arL[(p + 3#64 + i.setWidth 64).toNat]'hpi_lt).toNat / 2 <
-                  s.core.lvl.length := by rw [hl_len]; omega
-              refine ⟨s.core.vals, s.core.lvl, FullValsLvlRest c sL ⋆ R,
-                by simpa using hli_v, by simpa using hli_lv, focus_full_vals_lvl hmL, fun rk => ?_⟩
-              m6_steps
-              · exact hLoop1 (i, rk, i + 1#32, ()) mL (by dsimp only; rw [hi_next]; omega)
-                  ⟨rfl, hi_lt, by rw [hi_next]; omega, by rw [hi_next]; omega⟩
-              · exact hLoop1 (i0, r0c, i + 1#32, ()) mL (by dsimp only; rw [hi_next]; omega)
-                  ⟨rfl, hi0_lt, by rw [hi_next]; omega, by rw [hi_next]; omega⟩
-            · clear hLoop1 J1
-              m6_to_group
-              refine wp_join_group (RewatchRangeSwapInv c F0 F_cur s sL R p sz32) ?_ ?_
-              · rintro _ ⟨⟩ m1 ⟨ar1, har1, hw1, hrefs1, hno1, hsz1, hnd1, hm1⟩
-                clear hwL hrefsL hnoL hndL hp_ref hp_no hpwf harL_len hp3_eq hp3_lt hl0_lt hl0_v
-                  hl0_lv r0 hmL
-                let s1 : FullState := { sL with core := { sL.core with arena := ar1 } }
-                have hp_ref1 : p.toNat ∈ fullArenaClauseRefsCore s1.core := by
-                  change p.toNat ∈ fullArenaClauseRefs s1; rw [hrefs1]; exact hp_ref0
-                have hp4_eq : (p + 4#64).toNat = p.toNat + 4 := bv64_add4_lt (by omega)
-                have hp4_lt : (p + 4#64).toNat < ar1.length := by omega
-                have hl1_lt : (ar1[(p + 4#64).toNat]'hp4_lt).toNat <
-                    2 * s.core.cur_vars := by
-                  have h1 : ar1[(p + 4#64).toNat]'hp4_lt = ar1[p.toNat + 4]'(by omega) := by
-                    simp only [hp4_eq]
-                  have := rw_lit_lt (k := s1.core) (by change _ ≤ ar1.length; omega)
-                    hw1 hp_ref1 (hno1 _ hp_ref0).2 hsz1 (j := 1) (by omega)
-                  rw [show p.toNat + 3 + 1 = p.toNat + 4 by omega,
-                    List.getElem?_eq_getElem (by omega : p.toNat + 4 < ar1.length),
-                    Option.getD_some] at this; rwa [h1]
-                m6_steps; c0_call hrank
-                have hl1_v : (ar1[(p + 4#64).toNat]'hp4_lt).toNat < s.core.vals.length := by
-                  rw [hv_len]; omega
-                have hl1_lv : (ar1[(p + 4#64).toNat]'hp4_lt).toNat / 2 < s.core.lvl.length := by
-                  rw [hl_len]; omega
-                refine ⟨s.core.vals, s.core.lvl, FullValsLvlRest c s1 ⋆ R,
-                  by simpa using hl1_v, by simpa using hl1_lv,
-                  focus_full_vals_lvl hm1, fun r1 => ?_⟩
-                m6_steps
-                refine wp_loop_inv
-                  (fun (i, i1, _r1, ()) m2 =>
-                    m1 = m2 ∧ i1.toNat < sz32.toNat ∧ 2 ≤ i.toNat ∧ i.toNat ≤ sz32.toNat)
-                  (fun (i, _, _, ()) _ => sz32.toNat - i.toNat)
-                  (fun J2 hLoop2 => by
-                    m6_steps; exact hLoop2 (2#32, 1#32, r1, ()) m1
-                      ⟨rfl, by simp; omega, by decide, by simp; omega⟩)
-                  (fun J2 (i, i1, r1c, ()) _ ⟨rfl, hi1_lt, hi2, hi_le2⟩ hLoop2 => ?_)
-                m6_split
-                · have hi_lt : i.toNat < sz32.toNat := by c0_bound
-                  have hi_next : (i + 1#32).toNat = i.toNat + 1 := bv32_add1_lt (by omega)
-                  have hpi_eq : (p + 3#64 + i.setWidth 64).toNat = p.toNat + 3 + i.toNat :=
+            · exact hLoop1 (i, rk, i + 1#32, ()) mL (by dsimp only; rw [hi_next]; omega)
+                ⟨rfl, hi_lt, by rw [hi_next]; omega, by rw [hi_next]; omega⟩
+            · exact hLoop1 (i0, r0c, i + 1#32, ()) mL (by dsimp only; rw [hi_next]; omega)
+                ⟨rfl, hi0_lt, by rw [hi_next]; omega, by rw [hi_next]; omega⟩
+          · clear hLoop1 J1
+            m6_to_group
+            refine wp_join_group (RewatchRangeSwapInv c F0 F_cur s sL R p sz32) ?_ ?_
+            · rintro _ ⟨⟩ m1 ⟨ar1, har1, hw1, hrefs1, hno1, hsz1, hnd1, hm1⟩
+              clear hwL hrefsL hnoL hndL hp_ref hp_no hpwf harL_len hb0 r0 hmL
+              let s1 : FullState := { sL with core := { sL.core with arena := ar1 } }
+              have hp_ref1 : p.toNat ∈ fullArenaClauseRefsCore s1.core :=
+                show p.toNat ∈ fullArenaClauseRefs s1 by rw [hrefs1]; exact hp_ref0
+              have hp4_eq : (p + 4#64).toNat = p.toNat + 4 := bv64_add4_lt (by omega)
+              have hb0s := rw_lit_bds (k := s1.core) rfl (by rw [har1]; omega) hw1 hp_ref1
+                (hno1 _ hp_ref0).2 hsz1 (by omega : 0 < sz32.toNat) hp3_eq hv_len hl_len hcv_le
+              have hl0_v1 : (ar1[(p + 3#64).toNat]'(by omega)).toNat < s.core.vals.length :=
+                hb0s.1
+              have hb1 := rw_lit_bds (k := s1.core) rfl (by rw [har1]; omega) hw1 hp_ref1
+                (hno1 _ hp_ref0).2 hsz1 (by omega : 1 < sz32.toNat) (idx := (p + 4#64).toNat)
+                (by rw [hp4_eq]) hv_len hl_len hcv_le
+              have hl1_v : (ar1[(p + 4#64).toNat]'(by omega)).toNat < s.core.vals.length := hb1.1
+              c0_hsteps_nogrp
+              refine wp_join_group (fun (_, i1, ()) m2 => m1 = m2 ∧ i1.toNat < sz32.toNat) ?_ ?_
+              · rintro _ ⟨_, i1, ⟨⟩⟩ m2 ⟨hm2, hi1_lt⟩
+                subst m2; clear hrank hl0_v1 hb0s hb1 hl1_v
+                refine wp_join_group (ts := []) (RewatchRangeSwapInv c F0 F_cur s sL R p sz32)
+                  (fun _ ⟨⟩ mA h => by c0_hsteps_nogrp; exact hJA () mA h) ?_
+                intro Js0 hJs0; c0_hsplit
+                · have hpi1_eq : (p + 3#64 + i1.setWidth 64).toNat = p.toNat + 3 + i1.toNat :=
                     bv64_add3_zext_lt (by omega)
-                  have hpi_lt : (p + 3#64 + i.setWidth 64).toNat < ar1.length := by omega
-                  have hli_lt : (ar1[(p + 3#64 + i.setWidth 64).toNat]'hpi_lt).toNat <
-                      2 * s.core.cur_vars := by
-                    have h1 : ar1[(p + 3#64 + i.setWidth 64).toNat]'hpi_lt =
-                        ar1[p.toNat + 3 + i.toNat]'(by omega) := by simp only [hpi_eq]
-                    have := rw_lit_lt (k := s1.core) (by change _ ≤ ar1.length; omega)
-                      hw1 hp_ref1 (hno1 _ hp_ref0).2 hsz1 hi_lt
-                    rw [List.getElem?_eq_getElem (by omega : p.toNat + 3 + i.toNat < ar1.length),
-                      Option.getD_some] at this; rwa [h1]
-                  m6_steps; c0_call hrank
-                  have hli_v : (ar1[(p + 3#64 + i.setWidth 64).toNat]'hpi_lt).toNat <
-                      s.core.vals.length := by rw [hv_len]; omega
-                  have hli_lv : (ar1[(p + 3#64 + i.setWidth 64).toNat]'hpi_lt).toNat / 2 <
-                      s.core.lvl.length := by rw [hl_len]; omega
-                  refine ⟨s.core.vals, s.core.lvl, FullValsLvlRest c s1 ⋆ R,
-                    by simpa using hli_v, by simpa using hli_lv,
-                    focus_full_vals_lvl hm1, fun rk => ?_⟩
-                  m6_steps
-                  · exact hLoop2 (i + 1#32, i, rk, ()) m1 (by dsimp only; rw [hi_next]; omega)
-                      ⟨rfl, hi_lt, by rw [hi_next]; omega, by rw [hi_next]; omega⟩
-                  · exact hLoop2 (i + 1#32, i1, r1c, ()) m1 (by dsimp only; rw [hi_next]; omega)
-                      ⟨rfl, hi1_lt, by rw [hi_next]; omega, by rw [hi_next]; omega⟩
-                · clear hLoop2 J2 hrank
-                  m6_split
-                  · have hpi1_eq : (p + 3#64 + i1.setWidth 64).toNat = p.toNat + 3 + i1.toNat :=
+                  have hpi1_lt : (p + 3#64 + i1.setWidth 64).toNat < ar1.length := by omega
+                  c0_hsteps_nogrp
+                  obtain ⟨har2, hw2, hrefs2, hno2, hsz2, hnd2⟩ :=
+                    rw_swap_step hlenL hp_ref0 hsz_fit2 hal_le har1 hw1 hrefs1 hno1 hsz1 hnd1
+                      (a := 1) (b := i1.toNat) (by omega) hi1_lt
+                  let ar2 :=
+                    (ar1.set (p.toNat + 3 + 1) (ar1[p.toNat + 3 + i1.toNat]'(by omega))).set
+                      (p.toNat + 3 + i1.toNat) (ar1[p.toNat + 3 + 1]'(by omega))
+                  have hp31_eq : (p + 4#64).toNat = p.toNat + 3 + 1 := bv64_add4_lt (by omega)
+                  exact hJs0 () m ⟨ar2, har2, hw2, hrefs2, hno2, hsz2, hnd2, full_mem_cast_rw hm
+                    (by congr 2; dsimp only [s1]; congr 1
+                        exact list_swap_eq_idx hp31_eq hpi1_eq _ _ _ _)⟩
+                · c0_hsteps_nogrp; exact hJs0 () m1 ⟨ar1, har1, hw1, hrefs1, hno1, hsz1, hnd1, hm1⟩
+              · intro Js hJs
+                refine wp_join_group (fun _ m2 => m1 = m2) ?_ ?_
+                · rintro _ ⟨⟩ m2 hm2; subst m2; c0_hsteps_nogrp; c0_call hrank
+                  refine ⟨s.core.vals, s.core.lvl, FullValsLvlRest c s1 ⋆ R, by simpa using hb1.1,
+                    by simpa using hb1.2, focus_full_vals_lvl hm1, fun r1 => ?_⟩
+                  c0_hsteps_nogrp
+                  refine wp_join_group (fun (_, i1, _, ()) m2 => m1 = m2 ∧ i1.toNat < sz32.toNat)
+                    (fun _ ⟨i', i1', _, ⟨⟩⟩ m2 h => by
+                      c0_hsteps_nogrp; exact hJs (i', i1', ()) m2 h) ?_
+                  intro Jbrk hJbrk; c0_hsteps_nogrp
+                  refine wp_loop_inv (ts := [i32, i32, i64])
+                    (fun (i, i1, _r1, ()) m2 =>
+                      m1 = m2 ∧ i1.toNat < sz32.toNat ∧ 2 ≤ i.toNat ∧ i.toNat ≤ sz32.toNat)
+                    (fun (i, _, _, _) _ => sz32.toNat - i.toNat)
+                    (fun J2 hLoop2 => by
+                      c0_hsteps_nogrp; exact hLoop2 (2#32, 1#32, r1, ()) m1
+                        ⟨rfl, by simp; omega, by decide, by simp; omega⟩)
+                    (fun J2 (i, i1, r1c, ()) _ ⟨rfl, hi1_lt, hi2, hi_le2⟩ hLoop2 => ?_)
+                  c0_hsplit
+                  · have hi_lt : i.toNat < sz32.toNat := by c0_bound
+                    have hi_next : (i + 1#32).toNat = i.toNat + 1 := bv32_add1_lt (by omega)
+                    have hpi_eq : (p + 3#64 + i.setWidth 64).toNat = p.toNat + 3 + i.toNat :=
                       bv64_add3_zext_lt (by omega)
-                    have hpi1_lt : (p + 3#64 + i1.setWidth 64).toNat < ar1.length := by omega
-                    m6_steps
-                    obtain ⟨har2, hw2, hrefs2, hno2, hsz2, hnd2⟩ :=
-                      rw_swap_step hlenL hp_ref0 hsz_fit2 hal_le har1 hw1 hrefs1 hno1 hsz1 hnd1
-                        (a := 1) (b := i1.toNat) (by omega) hi1_lt
-                    let ar2 :=
-                      (ar1.set (p.toNat + 3 + 1) (ar1[p.toNat + 3 + i1.toNat]'(by omega))).set
-                        (p.toNat + 3 + i1.toNat) (ar1[p.toNat + 3 + 1]'(by omega))
-                    have hp31_eq : (p + 4#64).toNat = p.toNat + 3 + 1 := bv64_add4_lt (by omega)
-                    exact hJA () m ⟨ar2, har2, hw2, hrefs2, hno2, hsz2, hnd2,
-                      full_mem_cast_rw hm (by
-                        congr 2; exact list_swap_eq_idx hp31_eq hpi1_eq _ _ _ _)⟩
-                  · m6_steps
-                    exact hJA () m1 ⟨ar1, har1, hw1, hrefs1, hno1, hsz1, hnd1, hm1⟩
-              · intro J1s hJ1s
-                clear hrank r0 hl0_lt hp_no hpwf
-                m6_split
-                · have hpi0_eq : (p + 3#64 + i0.setWidth 64).toNat = p.toNat + 3 + i0.toNat :=
-                    bv64_add3_zext_lt (by omega)
-                  have hpi0_lt : (p + 3#64 + i0.setWidth 64).toNat < arL.length := by omega
-                  m6_steps
-                  obtain ⟨har1, hw1, hrefs1, hno1, hsz1, hnd1⟩ :=
-                    rw_swap_step hlenL hp_ref0 hsz_fit2 hal_le harL_len hwL hrefsL hnoL
-                      hsz_eq.symm hndL (a := 0) (b := i0.toNat) (by omega) hi0_lt
-                  let ar1 :=
-                    (arL.set (p.toNat + 3) (arL[p.toNat + 3 + i0.toNat]'(by omega))).set
-                      (p.toNat + 3 + i0.toNat) (arL[p.toNat + 3]'(by omega))
-                  exact hJ1s () m ⟨ar1, har1, hw1, hrefs1, hno1, hsz1, hnd1,
-                    full_mem_cast_rw hm (by
-                      congr 2; exact list_swap_eq_idx hp3_eq hpi0_eq _ _ _ _)⟩
-                · m6_steps
-                  exact hJ1s () mL ⟨arL, harL_len, hwL, hrefsL, hnoL, hsz_eq.symm, hndL, hmL⟩
-          · m6_steps; exact hJA () mL ⟨arL, harL_len, hwL, hrefsL, hnoL, hsz_eq.symm, hndL, hmL⟩
+                    have hbi := rw_lit_bds (k := s1.core) rfl (by change _ ≤ ar1.length; omega) hw1
+                      hp_ref1 (hno1 _ hp_ref0).2 hsz1 hi_lt hpi_eq hv_len hl_len hcv_le
+                    have hli_v : (ar1[(p + 3#64 + i.setWidth 64).toNat]'(by omega)).toNat <
+                        s.core.vals.length := hbi.1
+                    c0_hsteps_nogrp
+                    refine wp_join_group (fun _ m2 => m1 = m2) ?_ ?_
+                    · rintro _ ⟨⟩ m2 hm2; subst m2; c0_hsteps_nogrp; c0_call hrank
+                      refine ⟨s.core.vals, s.core.lvl, FullValsLvlRest c s1 ⋆ R,
+                        by simpa using hbi.1, by simpa using hbi.2,
+                        focus_full_vals_lvl hm1, fun rk => ?_⟩
+                      refine wp_join_group (ts := [i32, i64])
+                        (fun (i1', _) mJ => mJ = m1 ∧ i1'.toNat < sz32.toNat)
+                        (fun _ ⟨i1', r1', ⟨⟩⟩ mJ ⟨hmJ, hi1'_lt⟩ => by
+                          c0_hsteps_nogrp; exact hLoop2 (i + 1#32, i1', r1', ()) mJ
+                            (by dsimp only; rw [hi_next]; omega)
+                            ⟨hmJ.symm, hi1'_lt, by rw [hi_next]; omega, by rw [hi_next]; omega⟩)
+                        (fun Js2 hJs2 => by
+                          c0_hsteps_nogrp
+                          · exact hJs2 (i, rk, ()) m1 ⟨rfl, hi_lt⟩
+                          · exact hJs2 (i1, r1c, ()) m1 ⟨rfl, hi1_lt⟩)
+                    · intro Js3 hJs3; c0_hsplit
+                      · c0_hsplit
+                        · c0_hsteps_nogrp; exact hJbrk (i, i, r1c, ()) m1 ⟨rfl, hi_lt⟩
+                        · c0_hsteps_nogrp; exact hJs3 () m1 rfl
+                      · c0_hsteps_nogrp; exact hJs3 () m1 rfl
+                  · c0_hsteps_nogrp; exact hJbrk (i, i1, r1c, ()) m1 ⟨rfl, hi1_lt⟩
+                · intro Js1 hJs1; c0_hsplit
+                  · c0_hsplit
+                    · c0_hsteps_nogrp; exact hJs1 () m1 rfl
+                    · c0_hsteps_nogrp; exact hJs _ m1 ⟨rfl, by simp; omega⟩
+                  · c0_hsteps_nogrp; exact hJs1 () m1 rfl
+            · intro J1s hJ1s
+              clear hrank
+              m6_split
+              · have hpi0_eq : (p + 3#64 + i0.setWidth 64).toNat = p.toNat + 3 + i0.toNat :=
+                  bv64_add3_zext_lt (by omega)
+                have hpi0_lt : (p + 3#64 + i0.setWidth 64).toNat < arL.length := by omega
+                m6_steps
+                obtain ⟨har1, hw1, hrefs1, hno1, hsz1, hnd1⟩ :=
+                  rw_swap_step hlenL hp_ref0 hsz_fit2 hal_le harL_len hwL hrefsL hnoL
+                    hsz_eq.symm hndL (a := 0) (b := i0.toNat) (by omega) hi0_lt
+                let ar1 :=
+                  (arL.set (p.toNat + 3) (arL[p.toNat + 3 + i0.toNat]'(by omega))).set
+                    (p.toNat + 3 + i0.toNat) (arL[p.toNat + 3]'(by omega))
+                exact hJ1s () m ⟨ar1, har1, hw1, hrefs1, hno1, hsz1, hnd1,
+                  full_mem_cast_rw hm (by
+                    congr 2; exact list_swap_eq_idx hp3_eq hpi0_eq _ _ _ _)⟩
+              · m6_steps
+                exact hJ1s () mL ⟨arL, harL_len, hwL, hrefsL, hnoL, hsz_eq.symm, hndL, hmL⟩
+        · m6_steps; exact hJA () mL ⟨arL, harL_len, hwL, hrefsL, hnoL, hsz_eq.symm, hndL, hmL⟩
     · m6_steps
       exact hQ true arL wvecL wstkL wlenL wuL s.core.oom wsL mL hlenL hwL hndL hrefsL
         (fun h => Bool.noConfusion h) (fun _ => rfl) hmL

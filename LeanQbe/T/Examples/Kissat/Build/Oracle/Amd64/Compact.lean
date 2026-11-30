@@ -329,7 +329,7 @@ termination_by t + f
    (("kissat_compact_variables", [i64, i64, i64], []), 168),
    (("kissat_compact_queue", [i64, i64], []), 56),
    (("kissat_compact_heap", [i64, i64], []), 56),
-   (("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 376)]
+   (("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 360)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_compacting,
     hint_kissat_compact_flush_trail, hint_kissat_compact_mark_live,
@@ -343,6 +343,6 @@ termination_by t + f
    (("kissat_search_propagate", [i64], [i64]), 1048),
    (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232),
    (("kissat_defrag_vectors_impl", [i64], []), 152),
-   (("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 376)]
+   (("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 360)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Compact

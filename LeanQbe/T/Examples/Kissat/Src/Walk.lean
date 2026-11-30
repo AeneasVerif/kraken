@@ -126,7 +126,7 @@ void kissat_walk_init_values(FullHdr *h) {
       p = rv;
     } else if ((fl[v] & FL_ACTIVE) != 0u) {
       p = ph[v];
-      if (h->stable != 0ULL && h->target_assigned > 0ULL && pt[v] != (i8)0) {
+      if (h->stable != 0ULL && pt[v] != (i8)0) {
         p = pt[v];
       }
       if (p == (i8)0) { p = (i8)1; }
@@ -405,8 +405,24 @@ u64 kissat_walk_pick_literal(FullHdr *h, u32 cl_id, u64 ncl) {
     bool ok0 = ((u64)l0 < two_v && vals[l0] == (i8)0);
     bool ok1 = ((u64)l1 < two_v && vals[l1] == (i8)0);
     if (!ok0 && !ok1) { return 0xFFFFFFFFULL; }
-    if (ok0 && !ok1) { return (u64)l0; }
-    if (!ok0 && ok1) { return (u64)l1; }
+    if (ok0 && !ok1) {
+      u32 b_ign0 = kissat_walk_break_value(h, l0 ^ 1u, ncl);
+      (void)b_ign0;
+      u64 r__ = tbl[1082ULL] * 6364136223846793005ULL + 1442695040888963407ULL;
+      tbl[1082ULL] = r__;
+      u64 psteps = 1ULL + (u64)trc[l0 ^ 1u];
+      if (psteps > 0xFFFFFFFFULL) { psteps = 0xFFFFFFFFULL; }
+      return (psteps << 32) | (u64)l0;
+    }
+    if (!ok0 && ok1) {
+      u32 b_ign1 = kissat_walk_break_value(h, l1 ^ 1u, ncl);
+      (void)b_ign1;
+      u64 r__ = tbl[1082ULL] * 6364136223846793005ULL + 1442695040888963407ULL;
+      tbl[1082ULL] = r__;
+      u64 psteps = 1ULL + (u64)trc[l1 ^ 1u];
+      if (psteps > 0xFFFFFFFFULL) { psteps = 0xFFFFFFFFULL; }
+      return (psteps << 32) | (u64)l1;
+    }
     u32 b0 = kissat_walk_break_value(h, l0 ^ 1u, ncl);
     u32 b1 = kissat_walk_break_value(h, l1 ^ 1u, ncl);
     u64 s0 = ((u64)b0 < exps) ? tbl[b0] : eps;
@@ -417,7 +433,7 @@ u64 kissat_walk_pick_literal(FullHdr *h, u32 cl_id, u64 ncl) {
     u64 r32__ = r__ >> 32;
     u64 rnd = (r32__ == 0ULL) ? 0ULL : (f64u_from_u64(r32__) - (32ULL << 52));
     u64 thr = f64u_mul(sum, rnd);
-    u64 psteps = (u64)trc[l0 ^ 1u] + (u64)trc[l1 ^ 1u];
+    u64 psteps = 2ULL + (u64)trc[l0 ^ 1u] + (u64)trc[l1 ^ 1u];
     if (psteps > 0xFFFFFFFFULL) { psteps = 0xFFFFFFFFULL; }
     u32 chosen = (thr < s0) ? l0 : l1;
     return (psteps << 32) | (u64)chosen;
@@ -439,7 +455,7 @@ u64 kissat_walk_pick_literal(FullHdr *h, u32 cl_id, u64 ncl) {
       u32 b = kissat_walk_break_value(h, nlit, ncl);
       u64 sc = ((u64)b < exps) ? tbl[b] : eps;
       sum = f64u_add(sum, sc);
-      psteps = psteps + (u64)trc[nlit];
+      psteps = psteps + 1ULL + (u64)trc[nlit];
       last_lit = lit;
       cnt = cnt + 1ULL;
       if (stored < mx) {
@@ -503,6 +519,7 @@ u64 kissat_walk_flip_literal(FullHdr *h, u32 flip_lit, u64 ncl, u64 ulen) {
   u64 unsat_base = upos_base + ncl;
   u64 occ_base = unsat_base + ncl;
   u64 cur_u = (ulen > ncl) ? ncl : ulen;
+  u64 swap_steps = 0ULL;
   u64 off_m = (u64)tmk[flip_lit];
   u64 len_m = (u64)trc[flip_lit];
   if (off_m <= scap - occ_base) {
@@ -517,6 +534,7 @@ u64 kissat_walk_flip_literal(FullHdr *h, u32 flip_lit, u64 ncl, u64 ulen) {
           u32 pos = scr[upos_base + (u64)c];
           if ((u64)pos < cur_u) {
             u32 last_c = scr[unsat_base + cur_u - 1ULL];
+            if (last_c != c) { swap_steps = swap_steps + 1ULL; }
             scr[unsat_base + (u64)pos] = last_c;
             if ((u64)last_c < ncl) { scr[upos_base + (u64)last_c] = pos; }
             scr[upos_base + (u64)c] = 0xFFFFFFFFu;
@@ -549,7 +567,7 @@ u64 kissat_walk_flip_literal(FullHdr *h, u32 flip_lit, u64 ncl, u64 ulen) {
       k = k + 1ULL;
     }
   }
-  u64 fsteps = (u64)trc[flip_lit] + (u64)trc[not_lit];
+  u64 fsteps = 2ULL + (u64)trc[flip_lit] + (u64)trc[not_lit] + swap_steps;
   if (fsteps > 0xFFFFFFFFULL) { fsteps = 0xFFFFFFFFULL; }
   return (fsteps << 32) | (cur_u & 0xFFFFFFFFULL);
 }
@@ -620,13 +638,15 @@ void kissat_walk_run(FullHdr *h) {
   while (ulen > 0ULL && ulen <= ncl &&
          walk_steps < step_limit && h->fuel > 0ULL) {
     h->fuel = h->fuel - 1ULL;
+    flips = flips + 1ULL;
     u64 upos = flips % ulen;
+    flips = flips + 1ULL;
     u32 cl_id = scr[unsat_base + upos];
     if ((u64)cl_id >= ncl) { break; }
     u64 pk = kissat_walk_pick_literal(h, cl_id, ncl);
     u32 flip_lit = (u32)(pk & 0xFFFFFFFFULL);
-    walk_steps = walk_steps + (pk >> 32) + 1ULL;
-    if ((u64)flip_lit >= two_v) { flips = flips + 1ULL; continue; }
+    walk_steps = walk_steps + (pk >> 32);
+    if ((u64)flip_lit >= two_v) { continue; }
     u64 fl_ret = kissat_walk_flip_literal(h, flip_lit, ncl, ulen);
     ulen = fl_ret & 0xFFFFFFFFULL;
     walk_steps = walk_steps + (fl_ret >> 32);
@@ -668,7 +688,6 @@ void kissat_walk_run(FullHdr *h) {
         trail_ok = true;
       }
     }
-    flips = flips + 1ULL;
   }
   if (best_u < init_u) {
     kissat_walk_save_minimum(h, best_pos, trail_ok);

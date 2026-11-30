@@ -264,7 +264,7 @@ termination_by t + f
    (("kissat_substitute_eliminate_vars", [i64, i64], [.bool]), 1112),
    (("kissat_substitute_binaries", [i64], [.bool]), 440),
    (("kissat_substitute_clauses", [i64], [.bool]), 408),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_search_propagate", [i64], [i64]), 1048)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_tarjan_pop_scc,
@@ -277,6 +277,6 @@ termination_by t + f
    (("kissat_deactivate_variable", [i64, i32, i32], []), 72),
    (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 312),
    (("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536)]
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Substitute

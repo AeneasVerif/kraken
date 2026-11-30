@@ -245,7 +245,7 @@ termination_by t + f
    (("f64u_div", [i64, i64], [i64]), 32),
    (("f64u_sub", [i64, i64], [i64]), 16),
    (("f64u_mul", [i64, i64], [i64]), 32),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_compact", [i64], [i64]), 1112),
    (("kissat_tiers_init", [i64], []), 0)]
 
@@ -260,7 +260,7 @@ termination_by t + f
 @[expose] def ext_kissat_reduce_purge : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
    (("kissat_search_propagate", [i64], [i64]), 1048),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536)]
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_reducible_less,
     hint_kissat_reducible_sift, hint_kissat_sort_reducibles, hint_kissat_reduce,
@@ -274,7 +274,7 @@ termination_by t + f
    (("f64u_div", [i64, i64], [i64]), 32),
    (("f64u_sub", [i64, i64], [i64]), 16),
    (("f64u_mul", [i64, i64], [i64]), 32),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_compact", [i64], [i64]), 1112),
    (("kissat_tiers_init", [i64], []), 0)]
 
