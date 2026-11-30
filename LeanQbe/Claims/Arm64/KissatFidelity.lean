@@ -6,7 +6,7 @@ public import LeanQbe.T.Arm64.KissatFidelity
 # Kissat 4.0.4 Full-Fidelity UNSAT Soundness on AAPCS64 (`LeanQbe/Claims/Arm64/KissatFidelity.lean`)
 
 ## Plain-English Claim
-1. `entry_bound` & `module_fnspec`: All `419` functions in `Src.Full.kissatModule` compile into
+1. `entry_bound` & `module_fnspec`: All `421` functions in `Src.Full.kissatModule` compile into
    `fullCert` with exact entry stack `fullCert.bound "kissat_solve_bytes" = 1488` bytes, satisfying
    `armTarget.Defined` and `armTarget.FnSpec` on any AArch64 `Host` embedding `fullCert.code`.
 2. `solve_bytes_unsat_arm64` & `unsat_correct`: Executing `kissat_solve_bytes` (`X0..X4`) returns
@@ -73,7 +73,7 @@ public theorem armFnSpec_def (h : Host) (sym : Sym) {as bs : List Ty} (spec : Sp
 public theorem armExit_def (sp : BitVec 64) (n : Nat) :
     armTarget.Exit sp n = region (sp - BitVec.ofNat 64 n) (n + armTarget.frame.raBytes) := rfl
 
-/-- `fullEnv` is the canonical `419`-function Kissat 4.0.4 specification table. -/
+/-- `fullEnv` is the canonical `421`-function Kissat 4.0.4 specification table. -/
 public theorem fullEnv_def : fullEnv = Env.ofTable fullSpecs := rfl
 end KeyDefinitions
 

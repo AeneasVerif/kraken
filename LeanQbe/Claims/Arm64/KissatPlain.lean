@@ -18,7 +18,7 @@ public import LeanQbe.T.Arm64.KissatPlain
 * Kraken AArch64 semantics (`Host`, `step1`, `Host.exe`, `MachineData`, `Mem 64`).
 
 ## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **`59`-fn `D-Plain` standalone solver**: Adds SAT model soundness; faithful `419`-fn Kissat
+* **`59`-fn `D-Plain` standalone solver**: Adds SAT model soundness; faithful `421`-fn Kissat
   4.0.4 lives in `KissatFidelity.lean`. No completeness (`0#64` unknown is always allowed).
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
 -/

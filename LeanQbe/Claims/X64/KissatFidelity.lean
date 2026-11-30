@@ -4,13 +4,13 @@ public import Kraken.Separation
 public import LeanQbe.T.Amd64.KissatFidelity
 
 /-!
-# Materialized 419-Fn Kissat UNSAT Soundness on x86-64 (`LeanQbe/Claims/X64/KissatFidelity.lean`)
+# Materialized 421-Fn Kissat UNSAT Soundness on x86-64 (`LeanQbe/Claims/X64/KissatFidelity.lean`)
 
 ## Plain-English Claim
-`kissatModule` (exact syntactic translation of Kissat's C solver into `419` typed QBE IR
+`kissatModule` (exact syntactic translation of Kissat's C solver into `421` typed QBE IR
 functions, entry `kissat_solve_bytes`) is compiled and linked into a closed SysV x86-64
 certificate `fullCert` (`entry stack bound = 1720 B`):
-1. `entry_bound` & `module_fnspec`: Every one of the `419` functions in `kissatModule` satisfies
+1. `entry_bound` & `module_fnspec`: Every one of the `421` functions in `kissatModule` satisfies
    `x64Target.Defined` and `x64Target.FnSpec` for any `[hh : Host]` whose program contains
    `fullCert.code` with unique labels (`nX = 0`), with `fullCert.bound "kissat_solve_bytes" = 1720`.
 2. `solve_bytes_unsat_x64` & `unsat_correct`: Calling `kissat_solve_bytes` from SysV x86-64 state
@@ -125,7 +125,7 @@ end KeyDefinitions
 theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1720 :=
   LeanQbe.T.Amd64.KissatFidelity.entry_bound
 
-/-- Arbitrary-`Host` `FnSpec` for all `419` functions in `kissatModule` (`nX = 0`). -/
+/-- Arbitrary-`Host` `FnSpec` for all `421` functions in `kissatModule` (`nX = 0`). -/
 theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
     (hu : Host.LabelsUnique) {f : Fn} (hf : f ∈ kissatModule.fns) :
     x64Target.Defined hh f.name ∧

@@ -7,7 +7,7 @@ public import LeanQbe.T.Amd64.BitblastAriscaCert
 # Bitblast + Kissat & Bitblast + ARiSCA Certificates on x86-64 (`LeanQbe/Claims/X64/Bitblast.lean`)
 
 ## Plain-English Claim
-1. **`kbCert` (Full `Kissat + Bitblast`, `483` fns = `419` Kissat + `64` Bitblast — PROVED):**
+1. **`kbCert` (Full `Kissat + Bitblast`, `485` fns = `421` Kissat + `64` Bitblast — PROVED):**
    * `kb_x64_legalSigAll`, `kb_x64_bound_le` (`≤ 2048 B`), & `kb_x64_emit_eq`: Kernel legality,
      stack bound, and `compileModule` emission equality for `KEmitData.{fns, hints}`.
    * `kb_x64_fnSpec` & `kb_x64_unsat_of_host`: For any `[hh : Host]` embedding `kbCert.code` with
@@ -113,7 +113,7 @@ public theorem ModuleOk_def (Γ : Env) (M : Module) :
 
 end KeyDefinitions
 
-/-- Signature legality for the `483`-fn `Kissat + Bitblast` module `KLinked.kbMod`. -/
+/-- Signature legality for the `485`-fn `Kissat + Bitblast` module `KLinked.kbMod`. -/
 theorem kb_x64_legalSigAll : LegalSigAll x64LegalTarget KLinked.kbMod.fns :=
   LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_legalSigAll
 

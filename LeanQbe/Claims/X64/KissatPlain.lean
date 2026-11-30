@@ -28,8 +28,8 @@ linked into a closed SysV x86-64 `LinkedCert` `plainCert`:
   `plainSatState0`).
 
 ## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **`59`-fn plain solver vs `419`-fn faithful Kissat**: `plainModule` covers core CDCL SAT+UNSAT
-  in `59` functions; it is NOT syntactic Kissat (`419` fns, `KissatFidelity.lean`), nor is it linked
+* **`59`-fn plain solver vs `421`-fn faithful Kissat**: `plainModule` covers core CDCL SAT+UNSAT
+  in `59` functions; it is NOT syntactic Kissat (`421` fns, `KissatFidelity.lean`), nor is it linked
   with bitblasting or runtime-emitted by `bv_decide_qbe`.
 * **Abstract host & fixed NV instances**: `solve_x64_correct`/`solve_x64_sound` quantify over
   arbitrary `[hh : Host]` satisfying `plainCert.code.IsInfixAt` and `Host.LabelsUnique`; the two

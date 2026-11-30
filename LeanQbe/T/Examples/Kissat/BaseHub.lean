@@ -567,6 +567,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp5a
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp6
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7a
+public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp8
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.AnalyzeCoreSteps
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic
