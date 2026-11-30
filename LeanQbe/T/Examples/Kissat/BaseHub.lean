@@ -462,6 +462,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpOvfTail
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpPost
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpProp
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.Cert
+public import LeanQbe.T.Examples.Kissat.Proof.Reduce.ShimR1
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.WpLessSift
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.WpPurge
@@ -630,6 +631,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_pop_heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_less
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_sift
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_sort_reducibles
 public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
@@ -675,6 +680,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_pop_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce_purge
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_less
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_sift
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_sort_reducibles
 public import LeanQbe.T.Examples.Kissat.Spec.Ref
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
