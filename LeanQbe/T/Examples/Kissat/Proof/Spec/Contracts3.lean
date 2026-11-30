@@ -350,9 +350,13 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
     h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
     (FullMem c s ⋆ R) m ∧
     ∀ (ok : Bool) s' m',
-      s'.LengthsOk c → (ok = true → FullLitMarksClear c s' ∧ FullArenaVarsNodup s' ∧ FullExtScratchOk c s' ∧ s'.core.dense_mode = 0#64 ∧
-        ∃ dm0, (s'.core.oom ≠ 0#64 → dm0 = 0#64) ∧ FullWitnessInv c F0 F_cur { s'.core with dense_mode := dm0 }) →
-      s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel → (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
+      s'.LengthsOk c →
+      (ok = true → FullLitMarksClear c s' ∧ FullArenaVarsNodup s' ∧ FullExtScratchOk c s' ∧
+        s'.core.dense_mode = 0#64 ∧
+        ∃ dm0 oom0, FullWitnessInv c F0 F_cur { s'.core with dense_mode := dm0, oom := oom0 }) →
+      (ok = false → FullSparseInvW c F0 F_cur s') →
+      s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
+      (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 /-! ## 4. Active `Full` congruence closure specs -/
 

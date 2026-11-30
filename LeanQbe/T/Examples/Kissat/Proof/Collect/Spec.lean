@@ -60,7 +60,7 @@ inductive WatchSliceLtOk (keep : Nat) (F_cur : List (List Nat))
       k.wstk[p]? = some w0 → k.wstk[p + 1]? = some cref →
       (w0 &&& 0x80000000#32) = 0#32 → cref.toNat < 0x80000000 → cref.toNat < keep →
       cref.toNat ∈ fullArenaClauseRefsCore k → w0.toNat < 2 * k.cur_vars →
-      (fullArenaClauseGarbCore k cref.toNat = false →
+      (k.oom = 0#64 → fullArenaClauseGarbCore k cref.toNat = false →
         (k.arena[cref.toNat + 3]?.getD 0#32).toNat = lit ∨
         (k.arena[cref.toNat + 4]?.getD 0#32).toNat = lit) →
       (∀ pr ∈ watchLargePairs k.wstk (p + 2) rem, pr.2.toNat ≠ cref.toNat) →
@@ -87,7 +87,8 @@ theorem WatchSliceLtOk.relocate {keep : Nat} {F F' : List (List Nat)}
     (har : ∀ r ∈ fullArenaClauseRefsCore k, r < keep → fullArenaClauseGarbCore k' r = false →
       fullArenaClauseGarbCore k r = false ∧ k'.arena[r + 3]? = k.arena[r + 3]? ∧ k'.arena[r + 4]? = k.arena[r + 4]?)
     (hwstk : ∀ j < rem, k'.wstk[p' + j]? = k.wstk[p + j]?)
-    (h : WatchSliceLtOk keep F k lit p rem) : WatchSliceLtOk keep F' k' lit p' rem := by
+    (h : WatchSliceLtOk keep F k lit p rem)
+    (hoom : k'.oom = k.oom := by rfl) : WatchSliceLtOk keep F' k' lit p' rem := by
   induction h generalizing p' with
   | empty => exact .empty
   | @bin p rem' w0 hp hf hne hlt hent _ ih =>
@@ -98,8 +99,8 @@ theorem WatchSliceLtOk.relocate {keep : Nat} {F F' : List (List Nat)}
       simpa [show p' + 2 + j = p' + (j + 2) by omega, show p + 2 + j = p + (j + 2) by omega] using hwstk (j + 2) (by omega)
     refine .large (by simpa using (hwstk 0 (by omega)).trans hp1)
       (by simpa [Nat.add_assoc, Nat.add_comm] using (hwstk 1 (by omega)).trans hp2) hfl hlt hkp
-      (hkeep cref.toNat hcr hkp) (by omega) (fun hng => by
-        obtain ⟨h0, h3, h4⟩ := har cref.toNat hcr hkp hng; rw [h3, h4]; exact hm h0)
+      (hkeep cref.toNat hcr hkp) (by omega) (fun hoom' hng => by
+        obtain ⟨h0, h3, h4⟩ := har cref.toNat hcr hkp hng; rw [h3, h4]; exact hm (hoom ▸ hoom') h0)
       (by rw [watchLargePairs_congr hw2]; exact hu) (ih hw2)
 
 theorem wlp_append_bin {keep : Nat} {F : List (List Nat)} {k k' : FullCoreState}
@@ -162,7 +163,8 @@ theorem WatchSliceLtOk.append_bin {keep : Nat} {F_cur : List (List Nat)}
     (h : WatchSliceLtOk keep F_cur k lit p rem) (hw0 : k'.wstk[p' + rem]? = some w0)
     (hflag : (w0 &&& 0x80000000#32) ≠ 0#32) (hne : w0 ≠ 0xFFFFFFFF#32)
     (hlt : (w0 &&& 0x7FFFFFFF#32).toNat < 2 * k'.cur_vars)
-    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat])) :
+    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat]))
+    (hoom : k'.oom = k.oom := by rfl) :
     WatchSliceLtOk keep F_cur k' lit p' (rem + 1) := by
   induction h generalizing p' with
   | empty => exact .bin (by simpa using hw0) hflag hne hlt hent .empty
@@ -175,8 +177,8 @@ theorem WatchSliceLtOk.append_bin {keep : Nat} {F_cur : List (List Nat)}
       simpa [show p' + 2 + j = p' + (j + 2) by omega, show p + 2 + j = p + (j + 2) by omega] using hwstk (j + 2) (by omega)
     refine .large (by simpa using (hwstk 0 (by omega)).trans hp1)
       (by simpa [Nat.add_assoc, Nat.add_comm] using (hwstk 1 (by omega)).trans hp2) hfl hltc hkp
-      (hkeep cref.toNat hcr hkp) (by omega) (fun hng => by
-        obtain ⟨h0, h3, h4⟩ := har cref.toNat hcr hkp hng; rw [h3, h4]; exact hm h0)
+      (hkeep cref.toNat hcr hkp) (by omega) (fun hoom' hng => by
+        obtain ⟨h0, h3, h4⟩ := har cref.toNat hcr hkp hng; rw [h3, h4]; exact hm (hoom ▸ hoom') h0)
       (by rw [wlp_append_bin hw2 hr (by rwa [show p' + 2 + rem' = p' + (rem' + 2) by omega]) hflag]; exact hu)
       (ih hw2 (by rwa [show p' + 2 + rem' = p' + (rem' + 2) by omega]))
 
@@ -192,10 +194,11 @@ theorem WatchSliceLtOk.append_large {keep : Nat} {F_cur : List (List Nat)}
     (hfl : (w0 &&& 0x80000000#32) = 0#32) (hltc : cref.toNat < 0x80000000)
     (hkp : cref.toNat < keep) (href : cref.toNat ∈ fullArenaClauseRefsCore k')
     (hw0lt : w0.toNat < 2 * k'.cur_vars)
-    (hlit_mem : fullArenaClauseGarbCore k' cref.toNat = false →
+    (hlit_mem : k'.oom = 0#64 → fullArenaClauseGarbCore k' cref.toNat = false →
       (k'.arena[cref.toNat + 3]?.getD 0#32).toNat = lit ∨
       (k'.arena[cref.toNat + 4]?.getD 0#32).toNat = lit)
-    (huniq : ∀ pr ∈ watchLargePairs k.wstk p rem, pr.2.toNat ≠ cref.toNat) :
+    (huniq : ∀ pr ∈ watchLargePairs k.wstk p rem, pr.2.toNat ≠ cref.toNat)
+    (hoom : k'.oom = k.oom := by rfl) :
     WatchSliceLtOk keep F_cur k' lit p' (rem + 2) := by
   induction h generalizing p' with
   | empty =>
@@ -216,8 +219,8 @@ theorem WatchSliceLtOk.append_large {keep : Nat} {F_cur : List (List Nat)}
         show k.wstk[p + 1]?.getD 0#32 = _ by rw [hp2], Option.getD_some, ite_eq_left hfl2])
     refine .large (by simpa using (hwstk 0 (by omega)).trans hp1)
       (by simpa [Nat.add_assoc, Nat.add_comm] using (hwstk 1 (by omega)).trans hp2)
-      hfl2 hltc2 hkp2 (hkeep cr.toNat hcr2 hkp2) (by omega) (fun hng => by
-        obtain ⟨h0, h3, h4⟩ := har cr.toNat hcr2 hkp2 hng; rw [h3, h4]; exact hm2 h0)
+      hfl2 hltc2 hkp2 (hkeep cr.toNat hcr2 hkp2) (by omega) (fun hoom' hng => by
+        obtain ⟨h0, h3, h4⟩ := har cr.toNat hcr2 hkp2 hng; rw [h3, h4]; exact hm2 (hoom ▸ hoom') h0)
       (by rw [wlp_append_large hw2 hr (by rwa [show p' + 2 + rem' = p' + (rem' + 2) by omega])
             (by rwa [show p' + 2 + rem' + 1 = p' + (rem' + 2) + 1 by omega]) hfl]
           simp only [List.mem_append]; rintro pr (h1 | h2)
@@ -231,8 +234,9 @@ theorem WatchSliceLtOk.append_large {keep : Nat} {F_cur : List (List Nat)}
 @[expose] def fullSweepBinsRangeSpec : Spec [i64, i64] [] := fun (h, keep_before, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (0 < keep_before.toNat → s.core.dense_mode = 0#64) ∧
-    (∃ dm0 : BitVec 64, (s.core.dense_mode = 0#64 ∨ dm0 = s.core.dense_mode) ∧
-      (0 < keep_before.toNat → dm0 = 0#64) ∧ FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0 }) ∧ (FullMem c s ⋆ R) m ∧
+    (∃ dm0 oom0 : BitVec 64, (s.core.dense_mode = 0#64 ∨ dm0 = s.core.dense_mode) ∧
+      (0 < keep_before.toNat → dm0 = 0#64 ∧ oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0, oom := oom0 }) ∧ (FullMem c s ⋆ R) m ∧
     ∀ wvec' wstk' wlen' wu' nb' ws' m',
       let s' : FullState :=
         { s with
@@ -279,8 +283,9 @@ theorem WatchSliceLtOk.append_large {keep : Nat} {F_cur : List (List Nat)}
 `sc'.work_stk1 = s.scratch.work_stk1` preservation for downstream `Reduce`/`Analyze`). -/
 @[expose] def step13ArenaSweepSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ (∃ dm0 : BitVec 64, (0 < s.core.cur_level → dm0 = 0#64) ∧
-      FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0 }) ∧
+    h = c.hdr ∧ s.LengthsOk c ∧
+    (∃ dm0 oom0 : BitVec 64, (0 < s.core.cur_level → dm0 = 0#64 ∧ oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0, oom := oom0 }) ∧
     FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧ (0 < s.core.cur_level → FullReasonsMarked s) ∧ (FullMem c s ⋆ R) m ∧
     ∀ r vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena' alen' wlen' wu'
       fred' ni' nr' nb' oom' sc' m',

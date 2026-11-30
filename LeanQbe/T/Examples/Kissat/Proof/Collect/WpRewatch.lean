@@ -266,7 +266,7 @@ private theorem rw_push_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     | true =>
       obtain ⟨hlit, _, hsz, hpre, hww0, hww1⟩ := hokt rfl
       exact hw.bcp_ok.push_large hw.watches rfl rfl rfl rfl hlit hsz hpre hww0 (hww1 rfl) hw0
-        (fun _ => ⟨hw0lt, href, hnot, fun _ => hlm⟩) hoth
+        (fun _ => ⟨hw0lt, href, hnot, fun _ _ => hlm⟩) hoth
   have hw' : FullWitnessInv c F0 F_cur k' :=
     { hw with
       arena := { hw.arena with len_ok := hw.arena.len_ok }
@@ -493,9 +493,9 @@ theorem kissat_rewatch_clauses_range_wp (Γ : Env)
               ⟨by rw [hp_next_eq]; omega, fun hlt => ?_, arB, wvec2, wstk2, wlen2, wu2, ws2, hlen2, hw2, hrefsB_s, hnoB, hndB, hlp2, hm2⟩
             rw [hp_next_eq] at hlt ⊢; rcases hnext_mem with he | hmem; omega; exact hmem
           · m6_steps; exact hQ false arB wvec2 wstk2 wlen2 wu2 1#64 ws2 m ⟨{ hlen2.core_ok with }, hlen2.scratch_ok⟩
-              (fullWitnessInv_with_oom hw2) hndB hrefsB_s (fun _ => rfl) (fun h => Bool.noConfusion h) (full_mem_cast_rw hm rfl)
+              (fullWitnessInv_with_oom hw2 (fun h => by cases h)) hndB hrefsB_s (fun _ => rfl) (fun h => Bool.noConfusion h) (full_mem_cast_rw hm rfl)
         · m6_steps; exact hQ false arB wvec1 wstk1 wlen1 wu1 1#64 ws1 m ⟨{ hlen1.core_ok with }, hlen1.scratch_ok⟩
-            (fullWitnessInv_with_oom hw1) hndB hrefsB_s (fun _ => rfl) (fun h => Bool.noConfusion h) (full_mem_cast_rw hm rfl)
+            (fullWitnessInv_with_oom hw1 (fun h => by cases h)) hndB hrefsB_s (fun _ => rfl) (fun h => Bool.noConfusion h) (full_mem_cast_rw hm rfl)
       · intro JA hJA
         clear hLoopL JL hQ hpush hnext_mem hw hlen hno_sg hdst_eq hdm0 hp_le hp_mem hsz_ge3 hsz_fit hp2_eq hst_le hst_mem
         m6_split

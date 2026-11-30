@@ -174,12 +174,15 @@ theorem unfocus_full_vals_lvl {c : FullCfg} {s : FullState} {R : Mem 64 → Prop
   unfold FullValsLvlRest at hm; ecancel
 
 theorem fullWitnessInv_with_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {k : FullCoreState} {oom' : BitVec 64} (hw : FullWitnessInv c F0 F_cur k) :
+    {k : FullCoreState} {oom' : BitVec 64} (hw : FullWitnessInv c F0 F_cur k)
+    (hoom : oom' = 0#64 → k.oom = 0#64) :
     FullWitnessInv c F0 F_cur { k with oom := oom' } :=
   { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
+    bcp_ok := ⟨hw.bcp_ok.srch_ok, fun hdm l hl =>
+      have h := hw.bcp_ok.watch_ok hdm l hl
+      ⟨h.1, fun pr hm => let hp := h.2 pr hm; ⟨hp.1, hp.2.1, fun ho => hp.2.2 (hoom ho)⟩⟩⟩ }
 
 /-! ## 2. Watch-Slice Invariants & `WatchSliceLtOk` Combinators -/
 

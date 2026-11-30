@@ -140,37 +140,56 @@ private theorem dbs_other_mono {F_cur : List (List Nat)} {c : FullCfg} {k0 k' : 
         (Nat.le_of_eq hcv_eq.symm) (fun _ r => hare ▸ r) (hmono hmode.layout l hl0 hll)
         (hmode.slices l hl0)
 
+private theorem watchLargePairs_succ' (w : List (BitVec 32)) (p r : Nat) :
+    watchLargePairs w p (r + 1) =
+      if (w[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+        match r with
+        | 0 => []
+        | r' + 1 => (w[p]?.getD 0#32, w[p + 1]?.getD 0#32) :: watchLargePairs w (p + 2) r'
+      else watchLargePairs w (p + 1) r := by cases r <;> rfl
+
+private theorem watchLargePairs_erase_bin_aux {w w' : List (BitVec 32)} {off e q : Nat}
+    {w0 : BitVec 32} (hw0 : w[q]? = some w0) (hbin : w0 &&& 0x80000000#32 ≠ 0#32)
+    (hqe : q < e) (hpre : ∀ idx, off ≤ idx → idx < q → w'[idx]? = w[idx]?)
+    (hmid : ∀ idx, q ≤ idx → idx < e - 1 → w'[idx]? = w[idx + 1]?) :
+    ∀ {p rem}, WatchBoundary w p rem q → rem = e - p → off ≤ p →
+      watchLargePairs w' p (rem - 1) = watchLargePairs w p rem
+  | p, rem, .here _ _, hrem, _ => by
+    obtain ⟨r', hr'⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : rem ≠ 0)
+    rw [hr', Nat.succ_sub_one, watchLargePairs_succ', hw0, Option.getD_some, ite_eq_right hbin]
+    exact watchLargePairs_congr fun j hj => by
+      rw [show p + 1 + j = p + j + 1 by omega]; exact hmid (p + j) (by omega) (by omega)
+  | p, r + 1, .bin (w0 := w1) hw1 hbin1 hrest, hrem, hop => by
+    have ⟨hle1, _⟩ := watchBoundary_le hrest
+    obtain ⟨r', hr'⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : r ≠ 0)
+    rw [Nat.add_sub_cancel, hr', watchLargePairs_succ', watchLargePairs_succ']
+    have hw1' : w'[p]? = some w1 := (hpre p hop (by omega)).trans hw1
+    rw [hw1, hw1', Option.getD_some, ite_eq_right hbin1, ite_eq_right hbin1]
+    exact by
+      simpa [hr', Nat.succ_sub_one] using
+        watchLargePairs_erase_bin_aux hw0 hbin hqe hpre hmid hrest (by omega) (by omega)
+  | p, r + 2, .large (w0 := w1) (cref := cr) hw1 hcr1 hlg1 _ hrest, hrem, hop => by
+    have ⟨hle1, _⟩ := watchBoundary_le hrest
+    obtain ⟨r', hr'⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : r ≠ 0)
+    subst hr'
+    rw [show r' + 1 + 2 - 1 = (r' + 1) + 1 by omega, show r' + 1 + 2 = (r' + 2) + 1 by omega,
+      watchLargePairs_succ' w' p (r' + 1), watchLargePairs_succ' w p (r' + 2)]
+    have hw1' : w'[p]? = some w1 := (hpre p hop (by omega)).trans hw1
+    have hcr1' : w'[p + 1]? = some cr := (hpre (p + 1) (by omega) (by omega)).trans hcr1
+    rw [hw1, hw1', hcr1, hcr1', Option.getD_some, ite_eq_left hlg1, ite_eq_left hlg1]
+    dsimp only
+    exact congrArg ((w1, cr) :: ·) (by
+      simpa only [Nat.succ_eq_add_one, Nat.add_sub_cancel] using
+        watchLargePairs_erase_bin_aux hw0 hbin hqe hpre hmid hrest (by omega) (by omega))
+
 private theorem watchLargePairs_erase_bin {w w' : List (BitVec 32)} {off p e q : Nat} {w0 : BitVec 32}
     (hb : WatchBoundary w p (e - p) q) (hq1 : q < e) (hop : off ≤ p)
     (hw0 : w[q]? = some w0) (hbin : w0 &&& 0x80000000#32 ≠ 0#32)
     (hpre : ∀ idx, off ≤ idx → idx < q → w'[idx]? = w[idx]?)
     (hmid : ∀ idx, q ≤ idx → idx < e - 1 → w'[idx]? = w[idx + 1]?) :
     watchLargePairs w' p (e - 1 - p) = watchLargePairs w p (e - p) := by
-  have hrec : ∀ {p rem q} (hb : WatchBoundary w p rem q), rem = e - p → q < e → off ≤ p →
-      watchLargePairs w' p (rem - 1) = watchLargePairs w p rem := by
-    intro p rem q hb; induction hb with
-    | here p rem =>
-      rintro rfl hqe _; obtain ⟨r', hr'⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : e - p ≠ 0)
-      rw [hr', Nat.succ_sub_one, watchLargePairs, hw0, Option.getD_some, ite_eq_right hbin]
-      exact watchLargePairs_congr fun j hj => hmid (p + j) (by omega) (by omega)
-    | @bin p rem w1 _ hw1 hbin1 _ ih =>
-      rintro hrem hqe hop; have hle := (watchBoundary_le ‹_›).1
-      obtain ⟨r', hr'⟩ : ∃ r', e - (p + 1) = r' ∧ rem = r' + 1 := ⟨e - (p + 1), rfl, by omega⟩
-      rw [hr'.2, Nat.add_sub_cancel, show r' = (r' - 1) + 1 by omega, watchLargePairs, watchLargePairs]
-      have hw1' : w'[p]? = some w1 := (hpre p hop (by omega)).trans hw1
-      rw [hw1, hw1', Option.getD_some, ite_eq_right hbin1, ite_eq_right hbin1]
-      exact ih hr'.1 hqe (by omega)
-    | @large p rem w1 cr _ hw1 hcr1 hlg1 _ _ ih =>
-      rintro hrem hqe hop; have hle := (watchBoundary_le ‹_›).1
-      obtain ⟨r', hr'⟩ : ∃ r', e - (p + 2) = r' ∧ rem = r' + 2 := ⟨e - (p + 2), rfl, by omega⟩
-      rw [hr'.2, show r' + 2 - 1 = (r' - 1) + 2 by omega, show (r' - 1) + 2 = (r' - 1) + 1 + 1 from rfl,
-        show r' + 2 = r' + 1 + 1 from rfl, watchLargePairs, watchLargePairs]
-      have hw1' : w'[p]? = some w1 := (hpre p hop (by omega)).trans hw1
-      have hcr1' : w'[p + 1]? = some cr := (hpre (p + 1) (by omega) (by omega)).trans hcr1
-      rw [hw1, hw1', hcr1, hcr1', Option.getD_some, ite_eq_left hlg1, ite_eq_left hlg1,
-        ← show e - (p + 2) - 1 = r' - 1 by omega]
-      exact congrArg ((w1, cr) :: ·) (ih hr'.1 hqe (by omega))
-  exact hrec hb rfl hq1 hop
+  simpa only [Nat.sub_right_comm e p 1] using
+    watchLargePairs_erase_bin_aux hw0 hbin hq1 hpre hmid hb rfl hop
 
 private theorem dbs_shift_post {c : FullCfg} {s : FullState} {lit : Val i32}
     {off sz q0 : Nat} {wstk1 : List (BitVec 32)} {w0 : BitVec 32} {R : Mem 64 → Prop}
@@ -277,7 +296,7 @@ private theorem dbs_shift_post {c : FullCfg} {s : FullState} {lit : Val i32}
     have hbd := hbd_slice F_cur hs; rw [show sz = (off + sz) - off by omega] at hbd
     have he := watchLargePairs_erase_bin hbd (by omega) (Nat.le_refl _) hw0_ex.1 hw0_ex.2 hpre_slice (fun idx h1 h2 => hmid_slice idx h1 (by omega))
     rw [show off + sz - 1 - off = sz - 1 by omega, show off + sz - off = sz by omega] at he
-    rw [he]; exact List.Sublist.refl _
+    rw [he]; dsimp only [fullWatchOff, fullWatchSize]; rw [hoff_c0, hsz_c0]; exact List.Sublist.refl _
   · exact hm
 
 theorem kissat_remove_binary_watch_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
@@ -458,7 +477,7 @@ theorem kissat_remove_binary_watch_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
         · c0_hsteps
           exact hQ s.core.wvec s.core.wstk s.core.wusable m1 hlen (fun _ => ⟨rfl, Nat.le_refl _⟩)
             (fun _ _ _ => ⟨rfl, rfl⟩) (fun _ _ _ => rfl) (fun _ h => h) (fun _ h => h)
-            (fun h => h) (fun _ h => h) hm1
+            (fun h => h) (fun _ h => h) (fun _ _ => List.Sublist.refl _) hm1
       · intro J_out hJ_out
         let InvScan : Nat → Mem 64 → Prop := fun q m1 =>
           (FullMem c s ⋆ R) m1 ∧ off ≤ q ∧ q ≤ off + sz ∧

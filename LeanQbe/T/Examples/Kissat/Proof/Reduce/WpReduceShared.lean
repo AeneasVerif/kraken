@@ -647,7 +647,7 @@ theorem red_call_sweep13 {Γ : Env} {ret : List Ty}
   rw [hargs]
   have hsp := hst.inv.sparseW
   refine hSweep _ _ _ X ⟨c, F0, F_cur, st, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R,
-    rfl, hsp.1, ⟨st.core.dense_mode, fun _ => hsp.2.2.2.2.2, hsp.2.1⟩,
+    rfl, hsp.1, ⟨st.core.dense_mode, st.core.oom, fun _ => ⟨hsp.2.2.2.2.2, rfl⟩, hsp.2.1⟩,
     hsp.2.2.2.1, hsp.2.2.2.2.2,
     fun hpos => fun idx hidx hp hl => hrm hpos idx hidx hp hl, hmf,
     fun sr vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena' alen' wlen' wu'

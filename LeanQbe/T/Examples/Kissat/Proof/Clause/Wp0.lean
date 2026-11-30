@@ -312,7 +312,7 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                 exact hent_ab
             have hw1 := fullWitnessInv_with_watches_meta hw hwat1
               (fullWatchPush_bin_bcpInv hw.bcp_ok hw.watches (bv32_tag_bin_msb_ne b) hoth1 hok1t
-                (fun h hlt => (hok1f h).1 hlt))
+                (fun h hlt => (hok1f h).1 hlt) (fun h => h))
             c0_hsteps
             · c0_call hWatchPush
               refine ⟨c, s1, R, rfl, hlen1, hlay1, (fun _ => hw0b),
@@ -375,7 +375,7 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                           bcp_ok := (fullWatchPush_bin_bcpInv
                             (hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl : FullBcpInv s1.core)
                             hwat1 (bv32_tag_bin_msb_ne a) hoth2 hok2t
-                            (fun h hlt => (hok2f h).1 hlt)).with_eq rfl rfl rfl rfl rfl rfl }
+                            (fun h hlt => (hok2f h).1 hlt) (fun h => h)).with_eq rfl rfl rfl rfl rfl rfl }
                   · intro Js hJs
                     c0_hfast_nogrp_nobound
                     all_goals exact hJs _ _ rfl
@@ -392,7 +392,7 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                   ((fullWatchPush_bin_bcpInv
                     (hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl : FullBcpInv s1.core)
                     hwat1 (bv32_tag_bin_msb_ne a) hoth2 hok2t
-                    (fun h hlt => (hok2f h).1 hlt)).with_eq rfl rfl rfl rfl rfl rfl)
+                    (fun h hlt => (hok2f h).1 hlt) (fun h => by cases h)).with_eq rfl rfl rfl rfl rfl rfl)
                 have hlen2' : FullState.LengthsOk c
                     { s2 with core := { s2.core with oom := 1#64 } } :=
                   ⟨{ hlen2.core_ok with vals_len := hlen2.core_ok.vals_len }, hlen2.scratch_ok⟩
@@ -406,7 +406,7 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                   rfl rfl (fun _ h => h) (fun _ _ => ⟨rfl, fun _ _ => rfl⟩)
               have hw1' := fullWitnessInv_with_watches_meta hw hwat1'
                 ((fullWatchPush_bin_bcpInv hw.bcp_ok hw.watches (bv32_tag_bin_msb_ne b)
-                  hoth1 hok1t (fun h hlt => (hok1f h).1 hlt)).with_eq rfl rfl rfl rfl rfl rfl)
+                  hoth1 hok1t (fun h hlt => (hok1f h).1 hlt) (fun h => by cases h)).with_eq rfl rfl rfl rfl rfl rfl)
               have hlen1' : FullState.LengthsOk c
                   { s1 with core := { s1.core with oom := 1#64 } } :=
                 ⟨{ hlen1.core_ok with vals_len := hlen1.core_ok.vals_len }, hlen1.scratch_ok⟩

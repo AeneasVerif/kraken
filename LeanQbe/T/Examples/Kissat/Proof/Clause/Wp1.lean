@@ -373,7 +373,7 @@ theorem kissat_new_clause_wp (Γ : Env)
         exact hent01
     have hw1 := fullWitnessInv_with_watches_meta hw hwat1
       (fullWatchPush_bin_bcpInv hw.bcp_ok hw.watches (bv32_tag_bin_msb_ne l1) hoth1 hok1t
-        (fun h hlt => (hok1f h).1 hlt))
+        (fun h hlt => (hok1f h).1 hlt) (fun h => h))
     c0_hsteps
     · -- `ok1 = true` -> push 2 on `l1`
       have hok1_parts := hok1t (by
@@ -435,7 +435,7 @@ theorem kissat_new_clause_wp (Γ : Env)
                 ((fullWatchPush_bin_bcpInv
                   (hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl : FullBcpInv s1.core)
                   hwat1 (bv32_tag_bin_msb_ne l0) hoth2 hok2t
-                  (fun h hlt => (hok2f h).1 hlt)).with_eq rfl rfl rfl rfl rfl rfl)
+                  (fun h hlt => (hok2f h).1 hlt) (fun h => h)).with_eq rfl rfl rfl rfl rfl rfl)
               have hfl2 : s2.core.flags.length = c.max_vars := hlen2.core_ok.flags_len
               refine add_clause_bin_ok_post hlen2 hw2 ?_ (by assumption) hQ
               try simp only [List.length_set]
@@ -653,7 +653,7 @@ theorem kissat_new_clause_wp (Γ : Env)
             have hbcp_p1 : FullBcpInv s_p1.core :=
               hw_wr.bcp_ok.push_large hw_wr.watches rfl rfl rfl rfl hl0_lt hok1_parts.2.2.1 hok1_parts.2.2.2.1
                 hok1_parts.2.2.2.2.1 (hok1_parts.2.2.2.2.2 rfl) (bv32_large_msb_zero l1)
-                (fun _ => ⟨hnew_w.1, hnew_w.2.1, hw1_not, fun _ => Or.inl hnew_w.2.2⟩) hoth_p1
+                (fun _ => ⟨hnew_w.1, hnew_w.2.1, hw1_not, fun _ _ => Or.inl hnew_w.2.2⟩) hoth_p1
             have hw1_not2 : ((BitVec.ofNat 64 s.core.arena_len).setWidth 32).toNat ∉
                 (watchLargePairs s_p1.core.wstk (fullWatchOffCore s_p1.core l1.toNat) (fullWatchSizeCore s_p1.core l1.toNat)).map (·.2.toNat) := by
               obtain ⟨hs, hpr⟩ := hoth_p1 l1.toNat hl1_lt (fun h => hne01.symm (BitVec.eq_of_toNat_eq h))
@@ -683,7 +683,7 @@ theorem kissat_new_clause_wp (Γ : Env)
                     have : l0.toNat < 0x7FFFFFFF := lit_lt_0x7FFFFFFF hcv_le hl0_lt
                     change (l0 &&& 0x7FFFFFFF#32).toNat < 2 * s.core.cur_vars
                     rw [bv32_and_mask_eq (by dsimp [l0] at this ⊢; omega)]; exact hl0_lt),
-                    hw1_mem, hw1_not2, fun _ => Or.inr hnew2_l1⟩) hoth_p2
+                    hw1_mem, hw1_not2, fun _ _ => Or.inr hnew2_l1⟩) hoth_p2
               c0_hfast_nobound
               all_goals exact add_clause_large_ok_post hlen_p2 hw_wr hwat_p2 hbcp_p2 hrefs_wr hsub_wr hnodup_wr hgarb_wr hlits_wr (by assumption) hQ
             · -- `ok2 = false` -> `kissat_pop_watch(h, l0, 2)` + rollback

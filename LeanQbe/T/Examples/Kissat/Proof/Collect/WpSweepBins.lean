@@ -136,23 +136,41 @@ private theorem sweep_bins_dense_to_watch {F_cur : List (List Nat)} {k : FullCor
   | bin hp hf hn hl he _ ih => exact .bin hp hf hn hl he ih
   | occ hp hp1 hf _ hl hr _ ih => exact .large hp hp1 hf hl hr ih
 
-private theorem sweep_bins_mode_watches {F_cur : List (List Nat)} {k : FullCoreState} {dm0 : BitVec 64}
+private theorem sweep_bins_mode_watches {F_cur : List (List Nat)} {k : FullCoreState} {dm0 oom0 : BitVec 64}
     (hdm : k.dense_mode = 0#64 ∨ dm0 = k.dense_mode)
-    (hw : ModeWatchesInv F_cur { k with dense_mode := dm0 }) : ModeWatchesInv F_cur k := by
-  have hk_eq : ∀ d, d = k.dense_mode → ({ k with dense_mode := d } : FullCoreState) = k := by
-    rintro d rfl; cases k; rfl
+    (hw : ModeWatchesInv F_cur { k with dense_mode := dm0, oom := oom0 }) : ModeWatchesInv F_cur k := by
+  have hk_eq : ∀ d o, d = k.dense_mode → o = k.oom → ({ k with dense_mode := d, oom := o } : FullCoreState) = k := by
+    rintro d o rfl rfl; cases k; rfl
   rcases hdm with hk0 | rfl
   · by_cases hdm0 : dm0 = 0#64
-    · rw [hk_eq dm0 (hdm0.trans hk0.symm)] at hw; exact hw
+    · unfold ModeWatchesInv at hw ⊢; rw [ite_eq_left hk0]; rw [ite_eq_left hdm0] at hw
+      exact ⟨hw.layout.with_wstk rfl rfl rfl rfl, fun l hl => by
+        simpa [fullWatchOffCore, fullWatchSizeCore] using
+          fullWatchSlice_relocate (k := { k with dense_mode := dm0, oom := oom0 }) (k' := k)
+            (by rw [CNF.entails_def]; exact fun _ q => q)
+            (Nat.le_refl _) (fun _ h => h) (fun _ _ => rfl) (hw.slices l hl)⟩
     · unfold ModeWatchesInv at hw ⊢; rw [ite_eq_left hk0]; rw [ite_eq_right hdm0] at hw
-      exact ⟨hw.layout.with_wstk rfl rfl rfl rfl, fun l hl =>
-        (sweep_bins_dense_to_watch (hw.slices l hl)).mono (k := { k with dense_mode := dm0 }) (k' := k)
-          (by rw [CNF.entails_def]; exact fun _ q => q) (Nat.le_refl _) (fun _ h => h) (fun _ _ _ => rfl)⟩
-  · rw [hk_eq k.dense_mode rfl] at hw; exact hw
+      exact ⟨hw.layout.with_wstk rfl rfl rfl rfl, fun l hl => by
+        simpa [fullWatchOffCore, fullWatchSizeCore] using
+          (sweep_bins_dense_to_watch (hw.slices l hl)).mono (k := { k with dense_mode := dm0, oom := oom0 }) (k' := k)
+            (by rw [CNF.entails_def]; exact fun _ q => q) (Nat.le_refl _) (fun _ h => h) (fun _ _ _ => rfl)⟩
+  · unfold ModeWatchesInv at hw ⊢
+    by_cases hdm0 : k.dense_mode = 0#64
+    · rw [ite_eq_left hdm0] at hw ⊢
+      exact ⟨hw.layout.with_wstk rfl rfl rfl rfl, fun l hl => by
+        simpa [fullWatchOffCore, fullWatchSizeCore] using
+          fullWatchSlice_relocate (k := { k with dense_mode := k.dense_mode, oom := oom0 }) (k' := k)
+            (by rw [CNF.entails_def]; exact fun _ q => q)
+            (Nat.le_refl _) (fun _ h => h) (fun _ _ => rfl) (hw.slices l hl)⟩
+    · rw [ite_eq_right hdm0] at hw ⊢
+      exact ⟨hw.layout.with_wstk rfl rfl rfl rfl, fun l hl => by
+        simpa [fullWatchOffCore, fullWatchSizeCore] using
+          (hw.slices l hl).mono (k := { k with dense_mode := k.dense_mode, oom := oom0 }) (k' := k)
+            (by rw [CNF.entails_def]; exact fun _ q => q) (Nat.le_refl _) (fun _ h => h) (fun _ _ _ => rfl)⟩
 
 private theorem sweep_bins_range_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} {keep_before : Nat} {dm0 : BitVec 64}
-    (hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0 })
+    {s : FullState} {keep_before : Nat} {dm0 oom0 : BitVec 64}
+    (hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0, oom := oom0 })
     (wvec' wstk' : List (BitVec 32)) (wlen' : Nat) (wu' nb' : BitVec 64)
     (hwat : ModeWatchesInv F_cur { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb' })
     (hlt : ∀ j < 2 * s.core.cur_vars, WatchSliceLtOk keep_before F_cur
@@ -173,7 +191,7 @@ private theorem sweep_bins_range_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : L
     frame_dec_lt := hw.frame_dec_lt, reason_inv := hw.reason_inv, reason_lit_mem := hw.reason_lit_mem }
 
 private theorem sweep_bins_defrag_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sL : FullState}
-    {dm0 : BitVec 64} {hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0 }}
+    {dm0 oom0 : BitVec 64} {hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0, oom := oom0 }}
     {keep_before : BitVec 64} (hdkp : 0 < keep_before.toNat → sL.core.dense_mode = 0#64)
     {wvecL wstkL : List (BitVec 32)} {wuL nbL : BitVec 64} {wsL : List (BitVec 32)}
     (hsL_eq : sL = sweepBinState s wvecL wstkL wuL nbL wsL) (hcv : sL.core.cur_vars = s.core.cur_vars)
@@ -368,7 +386,7 @@ private theorem sweep_bins_range_large_keep {F_cur : List (List Nat)} {s : FullS
     (hlg : (w0 &&& 0x80000000#32) = 0#32) (hcr_lt : cr.toNat < 0x80000000) (hkp : cr.toNat < keep)
     (hcr_ref : cr.toNat ∈ fullArenaClauseRefsCore (sweepBinState s wvecL wstk1 wuL nbL ws1).core)
     (hw0lt : w0.toNat < 2 * s.core.cur_vars)
-    (hlit_mem : fullArenaClauseGarbCore s.core cr.toNat = false →
+    (hlit_mem : s.core.oom = 0#64 → fullArenaClauseGarbCore s.core cr.toNat = false →
       (s.core.arena[cr.toNat + 3]?.getD 0#32).toNat = l.toNat ∨ (s.core.arena[cr.toNat + 4]?.getD 0#32).toNat = l.toNat)
     (huniq : ∀ pr ∈ watchLargePairs wstk1 off0 (q.toNat - off0), pr.2.toNat ≠ cr.toNat) (hq2_eq : (q + 2#64).toNat = q.toNat + 2) :
     let wstk2 := (wstk1.set q.toNat w0).set (q.toNat + 1) cr
@@ -462,21 +480,24 @@ private abbrev defragBranchExpr {rs : List Ty} (Jif : Cont []) (hdr : Val i64) :
                     Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst ()) (Expr.jump (Jif, ()).fst ()))
 
 private theorem sweep_bins_hw_init {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s sL : FullState} {dm0 : BitVec 64} {l : BitVec 64} {keep_before off0 sz0 : Nat}
+    {s sL : FullState} {dm0 oom0 : BitVec 64} {l : BitVec 64} {keep_before off0 sz0 : Nat}
     {wvecL wstkL : List (BitVec 32)} {wuL nbL : BitVec 64} {wsL : List (BitVec 32)}
-    (hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0 }) (hsL_eq : sL = sweepBinState s wvecL wstkL wuL nbL wsL)
-    (hdm0_kp : 0 < keep_before → dm0 = 0#64) (hl_lt : l.toNat < 2 * s.core.cur_vars)
+    (hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0, oom := oom0 }) (hsL_eq : sL = sweepBinState s wvecL wstkL wuL nbL wsL)
+    (hdm0_kp : 0 < keep_before → dm0 = 0#64 ∧ oom0 = s.core.oom) (hl_lt : l.toNat < 2 * s.core.cur_vars)
     (ho_eq : off0 = fullWatchOff s l.toNat) (hs_eq : sz0 = fullWatchSize s l.toNat)
     (hw_eq : ∀ i < fullWatchSize s l.toNat, wstkL[fullWatchOff s l.toNat + i]? = s.core.wstk[fullWatchOff s l.toNat + i]?)
     (hkp : 0 < keep_before) : WatchLargePairsOk sL.core l.toNat (watchLargePairs wstkL off0 sz0) := by
-  subst hsL_eq ho_eq hs_eq; obtain ⟨hnd0, hall0⟩ := hw.bcp_ok.watch_ok (hdm0_kp hkp) l.toNat hl_lt
-  dsimp only [fullWatchOffCore, fullWatchSizeCore] at hnd0 hall0; rw [watchLargePairs_congr hw_eq]; exact ⟨hnd0, hall0⟩
+  subst hsL_eq ho_eq hs_eq; obtain ⟨hdm0_z, hoom0⟩ := hdm0_kp hkp
+  obtain ⟨hnd0, hall0⟩ := hw.bcp_ok.watch_ok hdm0_z l.toNat hl_lt
+  dsimp only [fullWatchOffCore, fullWatchSizeCore] at hnd0 hall0; rw [watchLargePairs_congr hw_eq]
+  refine ⟨hnd0, fun pr hmem => ?_⟩; obtain ⟨h1, h2, h3⟩ := hall0 pr hmem
+  exact ⟨h1, h2, fun hoom => h3 (hoom0 ▸ hoom)⟩
 
 private theorem sweep_bins_post_defrag_wp {Γ : Env} {Q : Post []} {X : XPost} {Jif : Cont []} {c : FullCfg}
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {s sL : FullState} {dm0 keep_before : BitVec 64} {R : Mem 64 → Prop}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {s sL : FullState} {dm0 oom0 keep_before : BitVec 64} {R : Mem 64 → Prop}
     {wvecL wstkL : List (BitVec 32)} {wuL nbL : BitVec 64} {wsL : List (BitVec 32)} {mL : Mem 64}
     (hdefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X → Γ "kissat_defrag_vectors_impl" [i64] [] a m Q X)
-    (hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0 }) (hdkp : 0 < keep_before.toNat → s.core.dense_mode = 0#64)
+    (hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0, oom := oom0 }) (hdkp : 0 < keep_before.toNat → s.core.dense_mode = 0#64)
     (hsL_eq : sL = sweepBinState s wvecL wstkL wuL nbL wsL) (hlenL : sL.LengthsOk c) (hlayL : WatchStackLayout sL.core)
     (hltL : ∀ j < 2 * s.core.cur_vars, WatchSliceLtOk keep_before.toNat F_cur sL.core j (fullWatchOff sL j) (fullWatchSize sL j))
     (hQ : ∀ wvec' wstk' wlen' wu' nb' ws' m', let s' : FullState := { s with core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb' }, scratch := { s.scratch with wsort := ws' } }
@@ -503,7 +524,7 @@ private theorem sweep_bins_post_defrag_wp {Γ : Env} {Q : Post []} {X : XPost} {
 
 theorem kissat_flush_binary_watches_range_wp (Γ : Env) (hdefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X → Γ "kissat_defrag_vectors_impl" [i64] [] a m Q X) :
     ∀ a m Q X, fullSweepBinsRangeSpec a m Q X → Func.wp Γ kissat_flush_binary_watches_range_body a m Q X := by
-  rintro ⟨h, keep_before, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hdkp, ⟨dm0, hdm_or, hdm0_kp, hw⟩, hm, hQ⟩
+  rintro ⟨h, keep_before, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hdkp, ⟨dm0, oom0, hdm_or, hdm0_kp, hw⟩, hm, hQ⟩
   have hcv_le := hlen.core_ok.cur_vars_le; have hwv_len := hlen.core_ok.wvec_len; have hws_len := hlen.core_ok.wstk_len_arr
   have hwl_le := hlen.core_ok.wlen_le; have hv_len := hlen.core_ok.vals_len; have hl_len := hlen.core_ok.lvl_len
   have hwsrt_len := hlen.scratch_ok.wsort_len; have hmax_lt : c.max_vars < 2 * 2 ^ 28 := c.hmaxv; have hwcap_lt : c.wcap < 2 * 2 ^ 28 := c.hwcap
@@ -852,7 +873,7 @@ theorem kissat_flush_binary_watches_range_wp (Γ : Env) (hdefrag : ∀ a m Q X, 
                                 (wstk1[(p + 1#64).toNat]'hp1_w) = wstk2 := by simp only [wstk2, hq1_eq, hcr_eq]
                             obtain ⟨hout', hwlp', hpre'⟩ := sweep_bins_range_large_keep hoq hqp hq_w
                               (by simp [hlen1]; omega) hout1 hpre1 hlg hcr_lt hkp hcr_ref hcur_elem.1
-                              (fun hng => hcur_elem.2.2 hng)
+                              hcur_elem.2.2
                               (fun pr1 h1 => hdisj1 pr1 h1 (w0, cr) (by rw [hlp_p2]; exact List.mem_cons_self))
                               hq2_eq
                             have hdisj2 : ∀ pr1 ∈ watchLargePairs wstk2 off0 ((q + 2#64).toNat - off0),

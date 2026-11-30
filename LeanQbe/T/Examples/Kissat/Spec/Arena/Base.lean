@@ -74,11 +74,11 @@ structure ArenaOk (h : FullHdr) (ar : List (BitVec 32)) : Prop where
 
 /-- Every large `(w0, cref)` watch pair on `lit` has `nodup` `cref`s, valid `w0 < 2 * cur_vars`,
 and when non-garbage still watches `lit` at slot 0 or slot 1. -/
-@[expose] def arenaWatchLargePairsOk (refs : List Nat) (ar : List (BitVec 32)) (cur_vars lit : Nat)
-    (ps : List (BitVec 32 × BitVec 32)) : Prop :=
+@[expose] def arenaWatchLargePairsOk (refs : List Nat) (ar : List (BitVec 32))
+    (oom : BitVec 64) (cur_vars lit : Nat) (ps : List (BitVec 32 × BitVec 32)) : Prop :=
   (ps.map (·.2.toNat)).Nodup ∧
   ∀ pr ∈ ps, pr.1.toNat < 2 * cur_vars ∧ pr.2.toNat ∈ refs ∧
-    (((ar[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false →
+    (oom = 0#64 → ((ar[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false →
       (ar[pr.2.toNat + 3]?.getD 0#32).toNat = lit ∨
       (ar[pr.2.toNat + 4]?.getD 0#32).toNat = lit)
 

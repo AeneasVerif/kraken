@@ -316,9 +316,9 @@ structure Level0WitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
   level0_rsn_none : ∀ i < h.trail_end.toNat,
     vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
-  watch_ok : h.dense_mode = 0#64 → h.oom = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+  watch_ok : h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
     arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
-      h.cur_vars.toNat l
+      h.oom h.cur_vars.toNat l
       (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
 
 /-- Arbitrary-level witnessed core solver invariant over `FullHdr` and the `9` core arrays
@@ -392,9 +392,9 @@ structure CoreWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
     rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       p ∈ arenaClauseLits vs.arena rsn.toNat
   srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
-  watch_ok : h.dense_mode = 0#64 → h.oom = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+  watch_ok : h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
     arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
-      h.cur_vars.toNat l
+      h.oom h.cur_vars.toNat l
       (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
 
 /-- Initialized `M6HdrExt` invariant: length `288` and word `0` equals `m6Magic`. -/

@@ -254,14 +254,14 @@ private theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat
       slices := fun l hl => sparseWatchSliceOk_of_legacy hlen (h.slices l (hcv ▸ hl))
       srch_ok := fun r hr hng => by
         rw [hrefs] at hr; exact hb.srch_ok r hr (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)
-      large_pairs_ok := fun hoom l hl => by
+      large_pairs_ok := fun l hl => by
         obtain ⟨hnd, hall⟩ := hb.watch_ok hdm l (hcv ▸ hl)
         rw [← watchLargePairs_eq_arena]
         refine ⟨by simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hnd, fun pr hmem => ?_⟩
         have hmem' : pr ∈ Proof.Spec.watchLargePairs s.core.wstk (fullWatchOffCore s.core l) (fullWatchSizeCore s.core l) := by
           simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hmem
         obtain ⟨h1, h2, h3⟩ := hall pr hmem'
-        exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hng => h3 hoom (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)⟩ }
+        exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hoom hng => h3 hoom (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)⟩ }
 
 private theorem sparseWatchesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
@@ -425,14 +425,14 @@ private theorem fullWitnessInv_of_reduce {c : FullCfg} {F0 : CNF Nat} {F_cur : L
       bcp_ok :=
         { srch_ok := fun r hr hng => hw.watches.srch_ok r (hrefs ▸ hr) hng
           watch_ok := fun _ l hl => by
-            obtain ⟨hnd, hall⟩ := hw.watches.large_pairs_ok rfl l (hcv.symm ▸ hl)
+            obtain ⟨hnd, hall⟩ := hw.watches.large_pairs_ok l (hcv.symm ▸ hl)
             rw [watchLargePairs_eq_arena]
             refine ⟨by simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hnd, fun pr hmem => ?_⟩
             have hmem' : pr ∈ Spec.Arena.arenaWatchLargePairs s'.core.wstk
                 (watchOff s'.core.wvec l) (watchSize s'.core.wvec l) := by
               simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hmem
             obtain ⟨h1, h2, h3⟩ := hall pr hmem'
-            exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hoom hng => h3 hng⟩ }
+            exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hoom hng => h3 hoom hng⟩ }
       cur_level_le := by have h := hw.cur_level_le; rwa [hcl', hte] at h
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h

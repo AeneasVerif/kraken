@@ -589,7 +589,8 @@ def fullCalcMaxVSpec : Spec [i64, i64, i64, i64] [i64] := fun (avail, mv, nc, f0
 @[expose] def fullArenaSweepSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧
-    (∃ dm0 : BitVec 64, (0 < s.core.cur_level → dm0 = 0#64) ∧ FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0 }) ∧
+    (∃ dm0 oom0 : BitVec 64, (0 < s.core.cur_level → dm0 = 0#64 ∧ oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0, oom := oom0 }) ∧
     FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧ (0 < s.core.cur_level → FullReasonsMarked s) ∧ (FullMem c s ⋆ R) m ∧
     ∀ r vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena' alen' wlen' wu' fred' ni' nr' nb' oom' sc' m',
       let s' : FullState :=

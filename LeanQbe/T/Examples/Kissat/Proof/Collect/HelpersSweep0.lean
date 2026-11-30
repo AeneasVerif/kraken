@@ -370,7 +370,7 @@ theorem m6_sweep_copy_new_props {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
       hbinC'.layout, fun l hl => by
         rw [hstart0 hcl0]; exact WatchSliceLtOk.ofBinOnly (hbinC'.slices l hl)⟩
   · have hpos : 0 < s.core.cur_level := Nat.pos_of_ne_zero hcl0
-    obtain ⟨hst_eq, _, _, _, _, _, _, _, _, _, hwv, hws, hwl, _, _, _, _, _, hcp⟩ :=
+    obtain ⟨hst_eq, _, _, _, _, _, _, _, _, _, hwv, hws, hwl, _, _, hoomC, _, _, hcp⟩ :=
       hout.1 ((hdec false).mpr hpos)
     have hst_nat : st.toNat = old_sz.toNat := by rw [hst_eq, zext_toNat _ (by decide)]
     have hcopy_eq : ((sC.core.arena.drop (dst.toNat + 3)).take st.toNat).map BitVec.toNat =
@@ -401,7 +401,7 @@ theorem m6_sweep_copy_new_props {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
           have hp := hpreC hpos
           exact ⟨by unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rw [hp r (by omega)] at hng; exact hng,
             hp (r + 3) (by have := hwf.2.1; have := hwf.2.2.1; have := hwf.2.2.2.1; omega),
-            hp (r + 4) (by have := hwf.2.1; have := hwf.2.2.1; have := hwf.2.2.2.1; omega)⟩) (fun _ _ => by rw [hws])⟩
+            hp (r + 4) (by have := hwf.2.1; have := hwf.2.2.1; have := hwf.2.2.2.1; omega)⟩) (fun _ _ => by rw [hws]) (hoom := hoomC)⟩
 
 @[expose] def SweepHappenedCore (k0 kL kn : FullCoreState) (dst src : Nat) : Prop :=
   fullArenaClauseRefsCore kn = fullArenaClauseRefsCore { kL with arena_len := dst } ++ [dst] ∧

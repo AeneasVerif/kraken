@@ -124,27 +124,32 @@ theorem fullWatchPush_bin_bcpInv {F_cur : List (List Nat)} {k : FullCoreState}
     (hokf : ok = false → lit.toNat < 2 * k.cur_vars →
       fullWatchSizeCore { k with wvec := wvec' } lit.toNat = fullWatchSizeCore k lit.toNat ∧
       ∀ idx < fullWatchSizeCore k lit.toNat,
-        wstk'[fullWatchOffCore { k with wvec := wvec' } lit.toNat + idx]? = k.wstk[fullWatchOffCore k lit.toNat + idx]?) :
+        wstk'[fullWatchOffCore { k with wvec := wvec' } lit.toNat + idx]? = k.wstk[fullWatchOffCore k lit.toNat + idx]?)
+    (hoom : oom' = 0#64 → k.oom = 0#64) :
     FullBcpInv { k with flags := flags', wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu',
                         first_reducible := fred', num_irred := ni', num_redundant := nr', num_binary := nb', oom := oom' } :=
-  hb.with_sublist rfl rfl rfl rfl fun hdm l hl => by
-    by_cases hle : l = lit.toNat
-    · subst hle; cases ok
-      · obtain ⟨hsz, hpr⟩ := hokf rfl hl
-        change (watchLargePairs wstk' (fullWatchOffCore { k with wvec := wvec' } lit.toNat) (fullWatchSizeCore { k with wvec := wvec' } lit.toNat)).Sublist _
+  ⟨hb.srch_ok, fun hdm l hl => by
+    have hp0 := hb.watch_ok hdm l hl
+    have hsub : (watchLargePairs wstk' (fullWatchOffCore { k with wvec := wvec' } l)
+        (fullWatchSizeCore { k with wvec := wvec' } l)).Sublist
+        (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l)) := by
+      by_cases hle : l = lit.toNat
+      · subst hle; cases ok
+        · obtain ⟨hsz, hpr⟩ := hokf rfl hl
+          rw [hsz, watchLargePairs_congr hpr]; exact List.Sublist.refl _
+        · obtain ⟨hlit, _, hsz, hpr, hw0, _⟩ := hokt rfl
+          have hdm0 : k.dense_mode = 0#64 := hdm; have hm := hw; unfold ModeWatchesInv at hm; simp only [hdm0, ↓reduceIte] at hm
+          have ha := watchLargePairs_append (k := { k with wstk := wstk' }) (p := fullWatchOffCore { k with wvec := wvec' } lit.toNat)
+            (n1 := fullWatchSizeCore k lit.toNat) (n2 := 1) (fullWatchSlice_relocate (k := k) (k' := { k with wstk := wstk' })
+              (CNF.entails_refl _) (Nat.le_refl _) (fun _ r => r) hpr (hm.slices _ hlit))
+          have htail0 : watchLargePairs wstk' (fullWatchOffCore { k with wvec := wvec' } lit.toNat + fullWatchSizeCore k lit.toNat) 1 = [] := by
+            unfold watchLargePairs; dsimp only; rw [hw0, Option.getD_some, ite_eq_right hbin]; rfl
+          rw [hsz, ha, watchLargePairs_congr hpr, htail0, List.append_nil]; exact List.Sublist.refl _
+      · obtain ⟨hsz, hpr⟩ := hother l hl hle
         rw [hsz, watchLargePairs_congr hpr]; exact List.Sublist.refl _
-      · obtain ⟨hlit, _, hsz, hpr, hw0, _⟩ := hokt rfl
-        have hdm0 : k.dense_mode = 0#64 := hdm; have hm := hw; unfold ModeWatchesInv at hm; simp only [hdm0, ↓reduceIte] at hm
-        have ha := watchLargePairs_append (k := { k with wstk := wstk' }) (p := fullWatchOffCore { k with wvec := wvec' } lit.toNat)
-          (n1 := fullWatchSizeCore k lit.toNat) (n2 := 1) (fullWatchSlice_relocate (k := k) (k' := { k with wstk := wstk' })
-            (CNF.entails_refl _) (Nat.le_refl _) (fun _ r => r) hpr (hm.slices _ hlit))
-        change (watchLargePairs wstk' (fullWatchOffCore { k with wvec := wvec' } lit.toNat) (fullWatchSizeCore { k with wvec := wvec' } lit.toNat)).Sublist _
-        have htail0 : watchLargePairs wstk' (fullWatchOffCore { k with wvec := wvec' } lit.toNat + fullWatchSizeCore k lit.toNat) 1 = [] := by
-          unfold watchLargePairs; dsimp only; rw [hw0, Option.getD_some, ite_eq_right hbin]; rfl
-        rw [hsz, ha, watchLargePairs_congr hpr, htail0, List.append_nil]; exact List.Sublist.refl _
-    · obtain ⟨hsz, hpr⟩ := hother l hl hle
-      change (watchLargePairs wstk' (fullWatchOffCore { k with wvec := wvec' } l) (fullWatchSizeCore { k with wvec := wvec' } l)).Sublist _
-      rw [hsz, watchLargePairs_congr hpr]; exact List.Sublist.refl _
+    refine ⟨List.Sublist.nodup (List.Sublist.map _ hsub) hp0.1, fun pr hm => ?_⟩
+    have h := hp0.2 pr (hsub.subset hm)
+    exact ⟨h.1, h.2.1, fun ho => h.2.2 (hoom ho)⟩⟩
 
 theorem modeWatchesInv_of_slice_relocate {F_cur : List (List Nat)} {k0 k' : FullCoreState}
     (hw0 : ModeWatchesInv F_cur k0) (hlay : WatchStackLayout k')

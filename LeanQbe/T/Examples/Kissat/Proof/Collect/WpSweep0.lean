@@ -392,8 +392,10 @@ theorem m6_hit_rsn_step {c : FullCfg} {_F0 : CNF Nat} {F_cur : List (List Nat)}
 theorem m6_watchSliceLtOk_congr {keep : Nat} {F_cur : List (List Nat)} {k1 k2 : FullCoreState} {l p rem : Nat}
     (hcv : k2.cur_vars = k1.cur_vars) (hwstk : k2.wstk = k1.wstk)
     (hrefs : ∀ r < keep, r ∈ fullArenaClauseRefsCore k1 → r ∈ fullArenaClauseRefsCore k2)
-    (hgarb : ∀ r < keep, r ∈ fullArenaClauseRefsCore k1 → fullArenaClauseGarbCore k2 r = false →
-      fullArenaClauseGarbCore k1 r = false ∧ k2.arena[r + 3]? = k1.arena[r + 3]? ∧ k2.arena[r + 4]? = k1.arena[r + 4]?)
+    (hgarb : ∀ r < keep, r ∈ fullArenaClauseRefsCore k1 → k2.oom = 0#64 →
+      fullArenaClauseGarbCore k2 r = false →
+      k1.oom = 0#64 ∧ fullArenaClauseGarbCore k1 r = false ∧
+      k2.arena[r + 3]? = k1.arena[r + 3]? ∧ k2.arena[r + 4]? = k1.arena[r + 4]?)
     (h : WatchSliceLtOk keep F_cur k1 l p rem) : WatchSliceLtOk keep F_cur k2 l p rem := by
   cases h with
   | empty => exact .empty
@@ -401,7 +403,8 @@ theorem m6_watchSliceLtOk_congr {keep : Nat} {F_cur : List (List Nat)} {k1 k2 : 
     exact .bin (hwstk ▸ hw0) hbin hne (hcv ▸ hlt) hent (m6_watchSliceLtOk_congr hcv hwstk hrefs hgarb rest)
   | large hw0 hw1 hn hb hlt hmem hw_lt hlits hlp rest =>
     refine .large (hwstk ▸ hw0) (hwstk ▸ hw1) hn hb hlt (hrefs _ hlt hmem) (hcv ▸ hw_lt)
-      (fun hng => by obtain ⟨h0, h3, h4⟩ := hgarb _ hlt hmem hng; rw [h3, h4]; exact hlits h0)
+      (fun hoom hng => by
+        obtain ⟨ho0, h0, h3, h4⟩ := hgarb _ hlt hmem hoom hng; rw [h3, h4]; exact hlits ho0 h0)
       (hwstk ▸ hlp) (m6_watchSliceLtOk_congr hcv hwstk hrefs hgarb rest)
 
 theorem m6_binOnlyWatchesInv_congr {F_cur : List (List Nat)} {k1 k2 : FullCoreState}
@@ -502,11 +505,11 @@ theorem m6_rsn_post_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
         (fullWatchSize sNext l) := fun l hl =>
     m6_watchSliceLtOk_congr (k1 := sC.core) (k2 := sNext.core) rfl rfl
       (fun r hr hlt => hkeepR_st r hlt hr)
-      (fun r hr hlt _ => by
+      (fun r hr hlt hoom _ => by
         have h1 := m6_refs_lt_compactPrefix hcmpC_st (by rw [halC]; exact hst_al) r hlt hr
         have hwf := hcmpC_st.1.refs_wf r h1
         dsimp only at hwf; have := hwf.2.1; have := hwf.2.2.2.1
-        refine ⟨(hcmpC_st.2.1 r h1).2, hpre_CR (r + 3) (by omega), hpre_CR (r + 4) (by omega)⟩)
+        refine ⟨hoom, (hcmpC_st.2.1 r h1).2, hpre_CR (r + 3) (by omega), hpre_CR (r + 4) (by omega)⟩)
       (hltC l hl)
   have hstNext_in : start.toNat < dst.toNat + 3 + st.toNat →
       start.toNat ∈ fullArenaClauseRefsCore
@@ -834,11 +837,11 @@ theorem m6_post_move_shared {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
           (fullArenaClauseRefsCore_mono_prefix
             (by change start ≤ sL.core.arena_len; rw [hu.2.1]; exact hst_al)
             hcmpM_st.1 r h2).1)
-          (fun r hr_lt hr_mem _ => by
+          (fun r hr_lt hr_mem hoom _ => by
             have h1 := m6_refs_lt_compactPrefix hcmpL_st (by rw [hu.2.1]; exact hst_al) r hr_mem hr_lt
             have hwf := hcmpL_st.1.refs_wf r h1
             dsimp only at hwf; have := hwf.2.1; have := hwf.2.2.2.1
-            exact ⟨(hcmpL_st.2.1 r h1).2, hpre_st (r + 3) (by omega), hpre_st (r + 4) (by omega)⟩)
+            exact ⟨hoom, (hcmpL_st.2.1 r h1).2, hpre_st (r + 3) (by omega), hpre_st (r + 4) (by omega)⟩)
           (hltL l hl)
       have hsw := m6_sweep_end_witness (sPre := sPre) (sL := sM0)
         hwPre (fun hs => hdk hs)

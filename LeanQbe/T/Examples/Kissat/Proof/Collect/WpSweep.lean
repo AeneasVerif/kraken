@@ -65,13 +65,13 @@ private abbrev PreSweepValInv' (s : FullState) (fp : Nat) (m0 : Mem 64)
   mL = m0 ∧ p.toNat ≤ fp ∧ CleanIrredChain s.core.arena 0 p.toNat
 
 private abbrev PreSweepInv' (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
-    (s : FullState) (dm0 : BitVec 64) (R : Mem 64 → Prop) (arg : Tup Val [i64, i64]) (mP : Mem 64) : Prop :=
+    (s : FullState) (dm0 oom0 : BitVec 64) (R : Mem 64 → Prop) (arg : Tup Val [i64, i64]) (mP : Mem 64) : Prop :=
   let (start, _pre_irred, ()) := arg
   start.toNat ≤ s.core.arena_len ∧
   (0 < start.toNat → 0 < s.core.cur_level ∧ start.toNat < s.core.arena_len) ∧
   ∃ arPre : List (BitVec 32),
     let sPre : FullState := { s with core := { s.core with arena := arPre } }
-    sPre.LengthsOk c ∧ FullWitnessInv c F0 F_cur { sPre.core with dense_mode := dm0 } ∧ FullArenaVarsNodup sPre ∧
+    sPre.LengthsOk c ∧ FullWitnessInv c F0 F_cur { sPre.core with dense_mode := dm0, oom := oom0 } ∧ FullArenaVarsNodup sPre ∧
     (start.toNat < s.core.arena_len → start.toNat ∈ fullArenaClauseRefs sPre) ∧
     CompactPrefixOk c F_cur s sPre.core start.toNat ∧
     SweepReasonMapInv sPre.core sPre.core start.toNat start.toNat ∧
@@ -527,14 +527,14 @@ private abbrev m6PreSweepExpr {rs : List Ty} (JPre : Cont [i64, i64])
 
 private theorem m6_pre_sweep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (JPre : Cont [i64, i64])
-    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState} {dm0 : BitVec 64}
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState} {dm0 oom0 : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : s.LengthsOk c) (hcap_lt : c.arena_cap < 2 * dimacsBound)
-    (hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0 })
-    (hdm_pos : 0 < s.core.cur_level → dm0 = 0#64) (hdm_s : s.core.dense_mode = 0#64) (hnd0 : FullArenaVarsNodup s)
+    (hw : FullWitnessInv c F0 F_cur { s.core with dense_mode := dm0, oom := oom0 })
+    (hdm_pos : 0 < s.core.cur_level → dm0 = 0#64 ∧ oom0 = s.core.oom) (hdm_s : s.core.dense_mode = 0#64) (hnd0 : FullArenaVarsNodup s)
     (hrmk0 : 0 < s.core.cur_level → FullReasonsMarked s)
-    (hm : (FullMem c s ⋆ R) m) (hpre0 : PreSweepInv' c F0 F_cur s dm0 R (0#64, 0#64, ()) m)
-    (hJPre : ∀ x mP, PreSweepInv' c F0 F_cur s dm0 R x mP → JPre x mP) :
+    (hm : (FullMem c s ⋆ R) m) (hpre0 : PreSweepInv' c F0 F_cur s dm0 oom0 R (0#64, 0#64, ()) m)
+    (hJPre : ∀ x mP, PreSweepInv' c F0 F_cur s dm0 oom0 R x mP → JPre x mP) :
     wp Γ Q X
       (m6PreSweepExpr JPre c.hdr c.pArena (BitVec.ofNat 64 s.core.arena_len)
         (BitVec.ofNat 64 s.core.cur_level == 0)) m := by
@@ -554,8 +554,9 @@ private theorem m6_pre_sweep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       · exact Nat.pos_of_ne_zero h0
     m6_jnz
     · m6_jnz
-      · have hdm0_z : dm0 = 0#64 := hdm_pos hpos
-        have hkeq : ({ s.core with dense_mode := dm0 } : FullCoreState) = s.core := by rw [hdm0_z, ← hdm_s]
+      · obtain ⟨hdm0_z, hoom0_eq⟩ := hdm_pos hpos
+        have hkeq : ({ s.core with dense_mode := dm0, oom := oom0 } : FullCoreState) = s.core := by
+          rw [hdm0_z, hoom0_eq, ← hdm_s]
         have hw_s : FullWitnessInv c F0 F_cur s.core := hkeq ▸ hw
         have hfp_pos : 0 < s.core.first_reducible.toNat := by c0_bound
         m6_jnz
@@ -563,7 +564,7 @@ private theorem m6_pre_sweep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
           m6_to_group
           refine wp_join_group (PreSweepValBrkInv' s s.core.first_reducible.toNat m) ?_ ?_
           · rintro _ ⟨p, cnt, pre_ok, ⟨⟩⟩ mB ⟨hmB, hp_le, hchain⟩; subst mB
-            refine wp_join_group (PreSweepInv' c F0 F_cur s dm0 R) ?_ ?_
+            refine wp_join_group (PreSweepInv' c F0 F_cur s dm0 oom0 R) ?_ ?_
             · rintro _ ⟨a1, a2, ⟨⟩⟩ mP hP
               m6_tiny_jump; try rw [wp_jump]
               exact hJPre (a1, a2, ()) mP hP
@@ -652,7 +653,7 @@ private theorem m6_pre_sweep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                       m6_tiny_lets; try rw [wp_jump]
                       exact hJPre' (s.core.first_reducible, cnt, ()) mC
                         ⟨Nat.le_of_lt hfp_lt, fun _ => ⟨hpos, hfp_lt⟩, arL, hlenP,
-                         (Eq.mp (by rw [hdm0_z, ← hdm_s]) hwP),
+                         (Eq.mp (by rw [hdm0_z, hoom0_eq, ← hdm_s]) hwP),
                          hndP, hfpP, hcmpP, hrmP, hmkP, hmC⟩
                 · m6_c0_steps; try rw [wp_jump]
                   exact hJPre' (0#64, 0#64, ()) m hpre0
@@ -997,7 +998,7 @@ theorem kissat_sparse_collect_impl_wp (Γ : Env)
     (hRewatchRange : Γ.Has "kissat_rewatch_clauses_range" fullRewatchRangeSpec) :
     ∀ a m Q X, step13ArenaSweepSpec a m Q X →
       Func.wp Γ kissat_sparse_collect_impl_body a m Q X := by
-  rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨dm0, hdm_pos, hw⟩, hnd0, hdm0, hrmk0, hm, hQ⟩
+  rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨dm0, oom0, hdm_pos, hw⟩, hnd0, hdm0, hrmk0, hm, hQ⟩
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt : c.arena_cap < 2 * dimacsBound := c.harena
   have hmax_lt : c.max_vars < 2 * dimacsBound := c.hmaxv
@@ -1022,25 +1023,25 @@ theorem kissat_sparse_collect_impl_wp (Γ : Env)
       · intro h0; have := congrArg BitVec.toNat h0
         rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl_lt] at this
       · intro h0; simp [h0]
-  have hpre0 : PreSweepInv' c F0 F_cur s dm0 R (0#64, 0#64, ()) m :=
+  have hpre0 : PreSweepInv' c F0 F_cur s dm0 oom0 R (0#64, 0#64, ()) m :=
     ⟨Nat.zero_le _, fun h => absurd h (by simp), s.core.arena, hlen, hw, hnd0,
-     fun hlt => @fullArenaClauseRefs_zero_mem _ _ { s.core with dense_mode := dm0 } hw.arena hlt,
+     fun hlt => @fullArenaClauseRefs_zero_mem _ _ { s.core with dense_mode := dm0, oom := oom0 } hw.arena hlt,
      ⟨fullArenaClausesInv_zero,
        fun _ hr => by simp [fullArenaClauseRefsCore, fullArenaScanRefs] at hr,
        fun _ _ hr => by simp [fullArenaClauseRefsCore, fullArenaScanRefs] at hr,
        fun _ hr => by simp [fullArenaClauseRefsCore, fullArenaScanRefs] at hr⟩,
      SweepReasonMapInv.init, fun hpos idx hidx hlvl hlg _ => hrmk0 hpos idx hidx hlvl hlg, hm⟩
   unfold Func.wp kissat_sparse_collect_impl_body; m6_to_group
-  refine wp_join_group (PreSweepInv' c F0 F_cur s dm0 R) ?_ ?_
+  refine wp_join_group (PreSweepInv' c F0 F_cur s dm0 oom0 R) ?_ ?_
   · rintro _ ⟨start, _pre_irred, ⟨⟩⟩ mP ⟨hstart_le, hstart_pos, arPre, hlenPre, hwPre, hndPre,
         hst_mem, hcmpPre, hrmPre_init, hrmkPre, hmP⟩
     let sPreMem : FullState := { s with core := { s.core with arena := arPre } }
-    let sPre : FullState := { sPreMem with core := { sPreMem.core with dense_mode := dm0 } }
+    let sPre : FullState := { sPreMem with core := { sPreMem.core with dense_mode := dm0, oom := oom0 } }
     have hpre_al : sPre.core.arena_len = s.core.arena_len := rfl
     have harPre_len : sPre.core.arena.length = c.arena_cap := hlenPre.core_ok.arena_len_arr
     have hpre_eqs : M6PreEqs s sPre := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     m6_steps; c0_call hSweepBinsRange
-    refine ⟨c, F0, F_cur, sPreMem, R, rfl, hlenPre, fun _ => hdm0, ⟨dm0, Or.inl hdm0, fun hk => hdm_pos (hstart_pos hk).1, hwPre⟩, hmP,
+    refine ⟨c, F0, F_cur, sPreMem, R, rfl, hlenPre, fun _ => hdm0, ⟨dm0, oom0, Or.inl hdm0, fun hk => hdm_pos (hstart_pos hk).1, hwPre⟩, hmP,
       fun wvec0 wstk0 wlen0 wu0 nb0 ws0 m0 hlen0 hlay0 hlt0 hw0 hm0 => ?_⟩
     clear hSweepBinsRange hmP
     let s0 : FullState :=

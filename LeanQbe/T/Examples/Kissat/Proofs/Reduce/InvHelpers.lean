@@ -411,8 +411,8 @@ public theorem sparseWatchesInv_congr {F_cur : List (List Nat)} {h1 h2 : FullHdr
     (hcv : h2.cur_vars = h1.cur_vars) (hwl : h2.wlen = h1.wlen)
     (hrefs : ∀ r, r ∈ arenaClauseRefs h1 ar1 → r ∈ arenaClauseRefs h2 ar2)
     (hsrch : arenaLargeSrchOk (arenaClauseRefs h2 ar2) ar2)
-    (hlp : h2.oom = 0#64 → ∀ l < 2 * h2.cur_vars.toNat,
-      arenaWatchLargePairsOk (arenaClauseRefs h2 ar2) ar2 h2.cur_vars.toNat l
+    (hlp : ∀ l < 2 * h2.cur_vars.toNat,
+      arenaWatchLargePairsOk (arenaClauseRefs h2 ar2) ar2 h2.oom h2.cur_vars.toNat l
         (arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l)))
     (hw : SparseWatchesInv F_cur h1 ar1 wvec wstk) :
     SparseWatchesInv F_cur h2 ar2 wvec wstk :=
@@ -461,7 +461,7 @@ public theorem reduceSparseCoreInvW_with_hdr {F0 : CNF Nat} {F_cur : List (List 
       arena_nodup := fun r hr hng => hc.arena_nodup r (hrefs ▸ hr) hng
       watches := sparseWatchesInv_congr hcv hwl (fun r hr => hrefs ▸ hr)
         (hrefs ▸ hc.watches.srch_ok)
-        (fun hoom' l hl => by simpa only [hrefs, hcv] using hc.watches.large_pairs_ok (hoom ▸ hoom') l (hcv ▸ hl))
+        (fun l hl => by simpa only [hrefs, hcv, hoom] using hc.watches.large_pairs_ok l (hcv ▸ hl))
         hc.watches
       last_learned := lastLearnedWf_congr (fun r hr => hrefs ▸ hr) hc.last_learned
       cur_level_le := hcl ▸ hte ▸ hc.cur_level_le
@@ -746,12 +746,12 @@ public theorem setHdrKeep_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)
             · exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
                 by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
         simpa only [hvs'_ar] using h12.1 ▸ h12.2 ▸ hc.watches.srch_ok r hr hng0)
-      (fun hoom l hl => by
-        obtain ⟨hnd, hall⟩ := hc.watches.large_pairs_ok hoom l hl
+      (fun l hl => by
+        obtain ⟨hnd, hall⟩ := hc.watches.large_pairs_ok l hl
         refine ⟨hnd, fun pr hmem => ?_⟩
         obtain ⟨h1, h2, h3⟩ := hall pr hmem
         have hr : pr.2.toNat ∈ arenaClauseRefs h vs.arena := h2
-        refine ⟨h1, hrefs ▸ h2, fun hng => ?_⟩
+        refine ⟨h1, hrefs ▸ h2, fun hoom hng => ?_⟩
         have heq := (hcl_eq _ hr).2.1
         unfold arenaClauseGarb arenaHdr at heq
         have hng0 : ((vs.arena[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
@@ -768,7 +768,7 @@ public theorem setHdrKeep_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)
                 by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
             · exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
                 by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
-        rw [← hvs'_ar, h34.1, h34.2]; exact h3 hng0)
+        rw [← hvs'_ar, h34.1, h34.2]; exact h3 hoom hng0)
       hc.watches
     last_learned := lastLearnedWf_congr (fun r hr => hrefs ▸ hr) hc.last_learned
     reason_inv := fun idx hidx hne => by
@@ -947,12 +947,12 @@ public theorem markGarb_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)}
               List.getElem?_set_ne (by omega : r + 2 ≠ cref)] using hc.watches.srch_ok r hr hng0
           · simpa only [hvs'_ar, List.getElem?_set_ne (by omega : r + 1 ≠ cref),
               List.getElem?_set_ne (by omega : r + 2 ≠ cref)] using hc.watches.srch_ok r hr hng0)
-      (fun hoom l hl => by
-        obtain ⟨hnd, hall⟩ := hc.watches.large_pairs_ok hoom l hl
+      (fun l hl => by
+        obtain ⟨hnd, hall⟩ := hc.watches.large_pairs_ok l hl
         refine ⟨hnd, fun pr hmem => ?_⟩
         obtain ⟨h1, h2, h3⟩ := hall pr hmem
         have hr : pr.2.toNat ∈ arenaClauseRefs h vs.arena := h2
-        refine ⟨h1, hrefs ▸ h2, fun hng => ?_⟩
+        refine ⟨h1, hrefs ▸ h2, fun hoom hng => ?_⟩
         by_cases hrc : pr.2.toNat = cref
         · rw [hrc] at hng; have hgf : arenaClauseGarb vs'.arena cref = true := hgarb_self
           unfold arenaClauseGarb arenaHdr at hgf; rw [hgf] at hng; cases hng
@@ -963,9 +963,9 @@ public theorem markGarb_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)}
           · have := (hc.arena.refs_wf _ hr).2.1
             have hle5 : pr.2.toNat + 5 ≤ cref := by omega
             rw [← hvs'_ar, hvs'_ar, List.getElem?_set_ne (by omega),
-              List.getElem?_set_ne (by omega)]; exact h3 hng0
+              List.getElem?_set_ne (by omega)]; exact h3 hoom hng0
           · rw [← hvs'_ar, hvs'_ar, List.getElem?_set_ne (by omega),
-              List.getElem?_set_ne (by omega)]; exact h3 hng0)
+              List.getElem?_set_ne (by omega)]; exact h3 hoom hng0)
       hc.watches
     last_learned := lastLearnedWf_congr (fun r hr => hrefs ▸ hr) hc.last_learned
     reason_inv := fun idx hidx hne => by
@@ -1299,9 +1299,9 @@ public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
         · rw [ite_eq_right hb] at hrs ⊢; rw [← hreq]; exact hrs
       reason_lit_mem := hc.reason_lit_mem
       srch_ok := by simpa only [← hreq] using hc.watches.srch_ok
-      watch_ok := fun _ hoom l hl => by
+      watch_ok := fun _ l hl => by
         simpa only [← hreq, Spec.Reduce.watchOff, Spec.Reduce.watchSize,
-          Spec.Dense.watchOff, Spec.Dense.watchSize] using hc.watches.large_pairs_ok hoom l hl }
+          Spec.Dense.watchOff, Spec.Dense.watchSize] using hc.watches.large_pairs_ok l hl }
 
 public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
@@ -1334,9 +1334,9 @@ public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
           no_sentinel := hwat0.layout.no_sentinel
           slices := fun l hl => denseWatchSliceOk_to_reduce (hwat0.slices l hl)
           srch_ok := by simpa only [hreq] using hc.srch_ok
-          large_pairs_ok := fun hoom l hl => by
+          large_pairs_ok := fun l hl => by
             simpa only [hreq, Spec.Reduce.watchOff, Spec.Reduce.watchSize,
-              Spec.Dense.watchOff, Spec.Dense.watchSize] using hc.watch_ok hdm hoom l hl }
+              Spec.Dense.watchOff, Spec.Dense.watchSize] using hc.watch_ok hdm l hl }
       last_learned := fun i hi => by simpa only [hreq] using hll i hi
       cur_level_le := hc.cur_level_le
       trail_lits_lt := hc.trail_lits_lt
