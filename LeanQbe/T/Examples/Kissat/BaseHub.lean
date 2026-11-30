@@ -280,15 +280,12 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidAnalyze
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidBasic
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert0
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCore
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCoreHelpers
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract0
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract1
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract2
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidGates
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidProp
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidSolve
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Analyze
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Basic
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Core
@@ -614,6 +611,11 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_target
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_set_configuration
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2CorePhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2Helpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2SolvePhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_core
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_solve
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
