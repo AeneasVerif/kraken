@@ -148,6 +148,16 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_char_op
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_str_alloc
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_pos_op
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_alloc_mpz
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_str_alloc_cap
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_decode_cp
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_decode_step
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_len
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_write
 public import LeanQbe.T.LeanLCNF.Runtime.Ref.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
