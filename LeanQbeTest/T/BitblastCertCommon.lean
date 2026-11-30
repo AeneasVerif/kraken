@@ -14,10 +14,10 @@ import LeanQbe.T.Examples.Kissat.PlainLemmas
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Src.Full
-public import LeanQbe.T.Examples.Bitblast.Proof.Specs
-public import LeanQbe.T.Examples.Bitblast.Proof.Full
+public import LeanQbe.T.Examples.Bitblast.Spec.Driver
+public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
-import LeanQbe.T.Examples.Bitblast.Proof.Driver
+import LeanQbe.T.Examples.Bitblast.Proofs.Driver
 import LeanQbe.T.Examples.LratBytesDimacsLemmas
 import LeanQbe.T.Logic.C0Step
 import Kraken.Mem
@@ -45,7 +45,9 @@ open LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Driver
+open LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Build
 open Kraken.Bedrock2.Test
 

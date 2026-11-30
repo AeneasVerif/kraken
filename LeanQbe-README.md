@@ -260,7 +260,7 @@ formulas and inner-loop propagation spills on x86-64.
 ### Verified Bitblaster and Experimental `bv_decide_qbe`
 
 [Bitblast/Src/Full.lean](LeanQbe/T/Examples/Bitblast/Src/Full.lean) and
-[Bitblast/Proof/Full.lean](LeanQbe/T/Examples/Bitblast/Proof/Full.lean) verify a `64`-function C0
+[Bitblast/Proofs/Full.lean](LeanQbe/T/Examples/Bitblast/Proofs/Full.lean) verify a `64`-function C0
 bitblaster (`bv_solve_bytes`) against Lean's `Std.Tactic.BVDecide.BVLogicalExpr.Unsat` (`≤ std3`),
 with an in-Lean interpreter bridge in [BvDecideBridge.lean](LeanQbe/T/Examples/BvDecideBridge.lean).
 Two modular dual-arch certificates compose it without recompiling Kissat or ARiSCA:

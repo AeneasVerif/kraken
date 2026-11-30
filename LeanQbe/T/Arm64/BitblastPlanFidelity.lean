@@ -33,7 +33,9 @@ open LeanQbe.T.Examples.Kissat.Proof.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 open LeanQbe.T.Examples.Bitblast.Src.Full
 open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Driver
+open LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 open LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 open LeanQbe.T.Examples.Bitblast.Build.Arm64

@@ -28,11 +28,13 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.Bitblast
 
 open Std.Tactic.BVDecide Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64
-open LeanQbe.T.Examples.Bitblast LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Bitblast.Spec.Driver LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 open LeanQbe.T.Examples.Bitblast.Build.Arm64 LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked
 open LeanQbe.T.Examples.Bitblast.Build.Arm64.ALinked
-open LeanQbe.T.Examples.Bitblast.Spec (ValidBVP1 bvInitFitsCond u32At nodesOff)
+open LeanQbe.T.Examples.Bitblast.Spec
+  (ValidBVP1 bvInitFitsCond u32At nodesOff bvSolveTrivialUnsatCond)
 
 public section
 

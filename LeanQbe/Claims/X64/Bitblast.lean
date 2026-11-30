@@ -38,7 +38,8 @@ open Std.Sat Std.Tactic.BVDecide Std.ExtHashMap Kraken
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Amd64.BitblastPlanFidelity LeanQbe.T.Amd64.BitblastAriscaCert
 open LeanQbe.T.Examples.Bitblast.Src.Full LeanQbe.T.Examples.Bitblast.Src.ArtSolver
-open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Driver LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas LeanQbe.T.Examples.Bitblast.Build.Amd64
 
 public section

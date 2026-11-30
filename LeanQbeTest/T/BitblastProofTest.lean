@@ -4,14 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Bitblast.Proof.Full
-import LeanQbe.T.Examples.Bitblast.Proof.Validate
-import LeanQbe.T.Examples.Bitblast.Proof.Aig
-import LeanQbe.T.Examples.Bitblast.Proof.Tseitin0
-import LeanQbe.T.Examples.Bitblast.Proof.Tseitin
-import LeanQbe.T.Examples.Bitblast.Proof.Driver
+import LeanQbe.T.Examples.Bitblast.Proofs.Full
+import LeanQbe.T.Examples.Bitblast.Proofs.Validate.bv_validate
+import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_mk_and
+import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_coi_mark
+import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write
+import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
 import LeanQbe.T.Examples.Kissat.PlainSpec
-meta import LeanQbe.T.Examples.Bitblast.Proof.Full
+meta import LeanQbe.T.Examples.Bitblast.Proofs.Full
 
 /-!
 # Smoke Tests & Axiom Audit for `Bitblast.Proof` (`S2c`)
@@ -31,7 +31,12 @@ open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec.Driver
+open LeanQbe.T.Examples.Bitblast.Proofs.Full
+open LeanQbe.T.Examples.Bitblast.Proofs.Validate
+open LeanQbe.T.Examples.Bitblast.Proofs.Aig
+open LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
+open LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
 #guard nvProgBytes.length == 52
 #guard BVProg.parse nvProgBytes == some (.const false)

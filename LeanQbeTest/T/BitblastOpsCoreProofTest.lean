@@ -4,7 +4,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Bitblast.Proof.OpsCore
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_slice_ok
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_extract
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_append
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_not
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_bin_bitwise
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_and
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_or
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_xor
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_full_adder_carry
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_add
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_eq
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_ult
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_get_lsb_d
 
 /-!
 # Bitblast OpsCore Proof Certificate Tests
@@ -18,7 +31,8 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.BitblastOpsCoreProofTest
 
 open LeanQbe.T
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+open LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 example : ModuleOk opsCoreEnv Examples.Bitblast.Src.OpsCore.opsCoreModule := opsCore_moduleOk
 example : SegCert opsCoreAigExternSpecs Examples.Bitblast.Src.OpsCore.opsCoreFns

@@ -10,8 +10,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Src.Full
-public import LeanQbe.T.Examples.Bitblast.Proof.Specs
-public import LeanQbe.T.Examples.Bitblast.Proof.Full
+public import LeanQbe.T.Examples.Bitblast.Spec.Driver
+public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 import LeanQbe.T.Examples.DimacsLratBridge
 import Kraken.Mem
 import Kraken.Separation
@@ -44,10 +44,9 @@ open LeanQbe.T.Examples
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
 open LeanQbe.T.Examples.Kissat.Proof.Spec
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
+open LeanQbe.T.Examples.Bitblast.Src.Full LeanQbe.T.Examples.Bitblast.Proofs.Full
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Driver
 open Kraken Kraken.Bedrock2.Test
 
 /-! ## 1. `Kissat.Ref.parseDimacs` vs `LratBytes.parseDimacs` Equivalence -/
