@@ -582,8 +582,8 @@ def run_oof_atomicity_checks(
         compile_so(Path(pres["asm_path"]), so_path)
         runner.load(so_path, True, int(pres["init_pages"]), pres["max_pages"])
 
-        # 1. memory.fill(dst=2048, val=0x5A, n=16) with fuel=4
-        tag, vals = runner.call("mem_fill", 4, [2048, 0x5A, 16])
+        # 1. memory.fill(dst=2048, val=0x5A, n=16) with fuel=1 (< bulkFuelCost(16) = 2)
+        tag, vals = runner.call("mem_fill", 1, [2048, 0x5A, 16])
         assert tag == "OK", tag
         status_fill = vals[0]
         mem_fill_bytes = runner.read_mem(2048, 16)
@@ -594,10 +594,10 @@ def run_oof_atomicity_checks(
             f"status={status_fill}, mem[2048..2064)={mem_fill_bytes.hex()}",
         )
 
-        # 2. Seed [2048..2064) with 0x3C (sufficient fuel), then memory.copy(dst=2080, src=2048, n=16) with fuel=4
+        # 2. Seed [2048..2064) with 0x3C (sufficient fuel), then memory.copy(dst=2080, src=2048, n=16) with fuel=1
         tag2, vals2 = runner.call("mem_fill", DEFAULT_FUEL, [2048, 0x3C, 16])
         assert tag2 == "OK" and vals2[0] == 0
-        tag3, vals3 = runner.call("mem_copy", 4, [2080, 2048, 16])
+        tag3, vals3 = runner.call("mem_copy", 1, [2080, 2048, 16])
         assert tag3 == "OK"
         status_copy = vals3[0]
         mem_copy_bytes = runner.read_mem(2080, 16)

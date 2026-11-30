@@ -372,31 +372,62 @@ def decodeGlobalSection (r : Reader) : Except String (List WGlobalDecl) := do
   cur.ensureEmpty "global section"
   .ok globals.reverse
 
-/-- Parse Export section (id 7): collect exported function symbols `(fnIdx, name)`. -/
-def decodeExportSection (r : Reader) : Except String (List (Nat × String)) := do
+/-- Pick a fresh function name starting from `base` not already in `used`. -/
+def pickFreshFnNameSet (used : Std.HashSet String) (base : String) : String :=
+  if !used.contains base then base
+  else
+    let rec go (fuel k : Nat) : String :=
+      let cand := s!"{base}_{k}"
+      if !used.contains cand then cand
+      else match fuel with
+        | 0 => cand
+        | f + 1 => go f (k + 1)
+    go (used.size + 1) 0
+
+/-- Parse Export section (id 7): validate cross-kind name uniqueness and index bounds against
+`(numFuncs, numTables, numMems, numGlobals)`, returning exported function `(fnIdx, name)` pairs. -/
+def decodeExportSectionChecked (numFuncs numTables numMems numGlobals : Nat) (r : Reader) :
+    Except String (List (Nat × String)) := do
   let (count, r1) ← decodeU32 r
   let mut fnExports : List (Nat × String) := []
+  let mut seenNames : Std.HashSet String := {}
   let mut cur := r1
   for _ in [0:count.toNat] do
     let (nameLen, rNameLen) ← decodeU32 cur
     let (nameBytes, rKind) ← rNameLen.readBytes nameLen.toNat
     let some nameStr := String.fromUTF8? nameBytes
       | throw s!"invalid UTF-8 in export name at offset {cur.pos}"
+    if seenNames.contains nameStr then
+      throw s!"duplicate export name '{nameStr}' at offset {cur.pos}"
+    seenNames := seenNames.insert nameStr
     let (kind, rIdx) ← rKind.readU8
     if kind > 0x03 then throw s!"invalid export kind {kind} at offset {rKind.pos}"
     let (itemIdx, rNext) ← decodeU32 rIdx
-    if kind == 0x00 then fnExports := (itemIdx.toNat, nameStr) :: fnExports
+    let idx := itemIdx.toNat
+    match kind with
+    | 0x00 =>
+      if idx ≥ numFuncs then throw s!"unknown function export index {idx}"
+      fnExports := (idx, nameStr) :: fnExports
+    | 0x01 => if idx ≥ numTables then throw s!"unknown table export index {idx}"
+    | 0x02 => if idx ≥ numMems then throw s!"unknown memory export index {idx}"
+    | 0x03 => if idx ≥ numGlobals then throw s!"unknown global export index {idx}"
+    | _ => pure ()
     cur := rNext
   cur.ensureEmpty "export section"
   .ok fnExports.reverse
 
-/-- Parse Code section (id 10): locals declarations and structured instruction trees. -/
-def decodeCodeSection (r : Reader) (fnCount : Nat) (typeIndices : List Nat)
-    (fnNames : List (Nat × String)) : Except String (List WFunc) := do
+/-- Parse Code section (id 10): locals declarations, instruction trees, collision-free internal
+names, and forwarding stubs for secondary function export aliases. -/
+def decodeCodeSection (r : Reader) (fnCount : Nat) (types : List WFuncTy)
+    (typeIndices : List Nat) (fnExports : List (Nat × String)) : Except String (List WFunc) := do
   let (count, r1) ← decodeU32 r
   if count.toNat != fnCount then
     throw s!"function section count ({fnCount}) != code section count ({count})"
-  let mut funcs : List WFunc := []
+  let mut usedNames : Std.HashSet String := {}
+  for (_, nm) in fnExports do
+    usedNames := usedNames.insert nm
+  let mut funcs : Array WFunc := Array.emptyWithCapacity fnCount
+  let mut aliases : Array WFunc := #[]
   let mut cur := r1
   for i in [0:fnCount] do
     let (bodySize, rBodySize) ← decodeU32 cur
@@ -421,12 +452,41 @@ def decodeCodeSection (r : Reader) (fnCount : Nat) (typeIndices : List Nat)
     if endedElse then throw s!"function {i} code body terminated with unexpected 'else'"
     rEnd.ensureEmpty s!"function {i} code body"
     let tIdx := typeIndices[i]?.getD 0
-    let fnName := (fnNames.find? (·.1 == i)).map (·.2) |>.getD s!"wasm_fn_{i}"
-    funcs := ⟨fnName, tIdx, locals, body⟩ :: funcs
+    let exps := (fnExports.filter (·.1 == i)).map (·.2)
+    let fnName ← match exps with
+      | [] =>
+        let nm := pickFreshFnNameSet usedNames s!"wasm_fn_{i}"
+        usedNames := usedNames.insert nm
+        pure nm
+      | prim :: rest =>
+        let paramsLen := match types[tIdx]? with | some ft => ft.params.length | none => 0
+        let fwdBody := (List.range paramsLen).map WInstr.local_get ++ [.call i]
+        for aliasName in rest do
+          aliases := aliases.push ⟨aliasName, tIdx, [], fwdBody⟩
+        pure prim
+    funcs := funcs.push ⟨fnName, tIdx, locals, body⟩
   cur.ensureEmpty "code section"
-  .ok funcs.reverse
+  .ok (funcs ++ aliases).toList
 
 /-! ## Top-Level Binary Module Decoder -/
+
+/-- WebAssembly binary section order rank for core decoder (`1..9`, `12` DataCount, `10` Code,
+`11` Data). -/
+def coreSectionRank (secId : UInt8) : Except String Nat :=
+  match secId with
+  | 1 => .ok 1
+  | 2 => .ok 2
+  | 3 => .ok 3
+  | 4 => .ok 4
+  | 5 => .ok 5
+  | 6 => .ok 6
+  | 7 => .ok 7
+  | 8 => .ok 8
+  | 9 => .ok 9
+  | 12 => .ok 10
+  | 10 => .ok 11
+  | 11 => .ok 12
+  | _ => .error s!"unknown section id {secId}"
 
 /-- Total WebAssembly binary format decoder
 `decodeWasmBytes : ByteArray → Except String WModule`.
@@ -439,7 +499,7 @@ def decodeWasmBytes (bs : ByteArray) : Except String WModule := do
   if bs.extract 4 8 != ⟨#[0x01, 0x00, 0x00, 0x00]⟩ then
     throw "unsupported WebAssembly binary version (expected version 1)"
   let mut cur : Reader := ⟨bs, 8⟩
-  let mut lastSectionId : Nat := 0
+  let mut lastRank : Nat := 0
   let mut types : List WFuncTy := []
   let mut typeIndices : List Nat := []
   let mut memory : Option WMemSpec := none
@@ -457,19 +517,27 @@ def decodeWasmBytes (bs : ByteArray) : Except String WModule := do
     cur := rNext
     let secReader : Reader := ⟨secBytes, 0⟩
     if secId == 0 then continue
-    if secId.toNat ≤ lastSectionId then
-      throw s!"section {secId} out of order (previous section was {lastSectionId})"
-    lastSectionId := secId.toNat
+    let rank ← coreSectionRank secId
+    if rank ≤ lastRank then
+      throw s!"section {secId} out of order or duplicated (previous rank {lastRank})"
+    lastRank := rank
     match secId with
     | 1 => types ← decodeTypeSection secReader
     | 3 => typeIndices ← decodeFuncSection secReader
     | 5 => memory ← decodeMemorySection secReader
     | 6 => globals ← decodeGlobalSection secReader
-    | 7 => fnExports ← decodeExportSection secReader
+    | 7 =>
+      let numMems := if memory.isSome then 1 else 0
+      fnExports ← decodeExportSectionChecked typeIndices.length 0 numMems globals.length secReader
+    | 12 =>
+      let (dc, rDc) ← decodeU32 secReader
+      rDc.ensureEmpty "datacount section"
+      if dc != 0 then
+        throw s!"section (id 12) non-zero datacount {dc} unsupported without data section (id 11)"
     | 10 =>
-      funcs ← decodeCodeSection secReader typeIndices.length typeIndices fnExports
+      funcs ← decodeCodeSection secReader typeIndices.length types typeIndices fnExports
       seenCode := true
-    | 2 | 4 | 8 | 9 | 11 | 12 => throw s!"section (id {secId}) unsupported in verified sandbox"
+    | 2 | 4 | 8 | 9 | 11 => throw s!"section (id {secId}) unsupported in verified sandbox"
     | _ => throw s!"unknown section id {secId}"
   if !typeIndices.isEmpty && !seenCode then
     throw "function section present without corresponding code section"

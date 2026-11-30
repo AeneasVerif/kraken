@@ -1240,8 +1240,7 @@ theorem deps_has_scale_delta {Γ : Env} (h : Γ.Sat searchDeps) :
 
 theorem deps_has_extend {Γ : Env} (h : Γ.Sat searchDeps) :
     Γ.Has "kissat_extend" fullExtendSpec :=
-  Lib.SpecTable.has_at (sat_deps_extend h) 4 rfl
-    (Extend.Spec.specs_xfree _ (List.getElem_mem (l := Extend.Spec.specs) (n := 4) (by decide)))
+  Extend.Spec.has_kissat_extend (sat_deps_extend h)
 
 theorem deps_has_arena_sweep {Γ : Env} (h : Γ.Sat searchDeps) :
     Γ.Has "kissat_sparse_collect" fullArenaSweepSpec :=

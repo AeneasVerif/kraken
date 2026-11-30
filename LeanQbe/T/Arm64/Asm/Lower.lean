@@ -161,7 +161,7 @@ public structure Pass1State where
   poolMap : Std.HashMap UInt64 Nat := {}
   poolVals : Array UInt64 := #[]
 
-public def runPass1 (loopAlign : Bool) (loopHdrs : Std.HashSet String)
+@[expose] public def runPass1 (loopAlign : Bool) (loopHdrs : Std.HashSet String)
     (dirs : List Directive) : Except String Pass1State := do
   let mut st : Pass1State := {}
   for d in dirs do
@@ -201,7 +201,7 @@ public def runPass1 (loopAlign : Bool) (loopHdrs : Std.HashSet String)
       throw "Lower: .word directive is not supported in AArch64 code stream"
   pure st
 
-public def buildGlobalSet (globals : List String)
+@[expose] public def buildGlobalSet (globals : List String)
     (labelsMap : Std.HashMap String Nat) : Except String (Std.HashSet String) := do
   let mut gset : Std.HashSet String := {}
   for g in globals do

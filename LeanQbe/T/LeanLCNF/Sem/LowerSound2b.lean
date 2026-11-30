@@ -13,8 +13,6 @@ arithmetic, bit shifts, bitwise ops, division & remainder, comparisons, casts, `
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
@@ -24,14 +22,14 @@ open Std.ExtHashMap
 
 /-! ## 1. `LMMono` Lemmas for `uintOfNat`, `uintToNat`, and `uintPrim` -/
 
-theorem uintOfNat_mono {rtArg : LArg} {w : Nat} {aArg : LArg} {k : LArg → LM LExpr}
+public theorem uintOfNat_mono {rtArg : LArg} {w : Nat} {aArg : LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (uintOfNat rtArg w aArg k) := by
   unfold uintOfNat
   refine isScalarObj_mono fun _ => withJoin1_mono hk fun _ => ?_
   refine bind_mono (call1_mono fun _ => convW_mono fun _ => pure_mono _) fun _ => ?_
   exact bind_mono (lshr64_mono fun _ => convW_mono fun _ => pure_mono _) fun _ => pure_mono _
 
-theorem uintToNat_mono {rtArg : LArg} {w : Nat} {aArg : LArg} {k : LArg → LM LExpr}
+private theorem uintToNat_mono {rtArg : LArg} {w : Nat} {aArg : LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (uintToNat rtArg w aArg k) := by
   unfold uintToNat
   refine convW_mono fun _ => ?_
@@ -42,29 +40,48 @@ theorem uintToNat_mono {rtArg : LArg} {w : Nat} {aArg : LArg} {k : LArg → LM L
     refine bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ => ?_
     exact lshr64_mono fun _ => cmpOp_mono fun _ => pure_mono _
 
-theorem uintPrim_mono {rtArg : LArg} {w : Nat} {op : String} {args : List LArg}
+private theorem lmMono_dite {c : Prop} [Decidable c] {t : c → LM LExpr} {e : ¬c → LM LExpr}
+    (ht : ∀ h, LMMono (t h)) (he : ∀ h, LMMono (e h)) : LMMono (dite c t e) := by
+  by_cases h : c
+  · rw [dite_eq_left h]; exact ht h
+  · rw [dite_eq_right h]; exact he h
+
+private theorem dite_true_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool}
+    {P : Prop} (ht : ∀ h : c, t h = true → P) (he : ∀ h : ¬c, e h = true → P) :
+    dite c t e = true → P := by
+  intro h
+  by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
+
+public theorem uintPrim_mono {rtArg : LArg} {w : Nat} {op : String} {args : List LArg}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (uintPrim rtArg w op args k) := by
-  unfold uintPrim
+  unfold uintPrim uintPrim.match_1
   dsimp only
-  split
-  all_goals first
+  repeat (
+    first
     | exact lfail_mono
-    | exact convW_mono fun _ => rtCall1_mono hk
-    | exact convW_mono hk
-    | exact uintToNat_mono fun _ => rtCall1_mono hk
-    | exact uintToNat_mono hk
-    | exact uintOfNat_mono fun _ => emitDec1_mono (hk _)
-    | exact uintOfNat_mono hk
-    | exact withJoin1_mono hk fun _ =>
-        bind_mono (op1_mono fun _ => pure_mono _) fun _ => cmpOp_mono fun _ => pure_mono _
-    | exact cmpOp_mono fun _ => boolToU8_mono hk
-    | exact op1_mono fun _ => op1_mono hk
-    | exact op1_mono hk
+    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
+    | (subst h; rcases args with _ | ⟨a, _ | ⟨b, _ | tl⟩⟩ <;>
+       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
+       first
+       | exact lfail_mono
+       | exact convW_mono fun _ => rtCall1_mono hk
+       | exact convW_mono hk
+       | exact uintToNat_mono fun _ => rtCall1_mono hk
+       | exact uintToNat_mono hk
+       | exact uintOfNat_mono fun _ => emitDec1_mono (hk _)
+       | exact uintOfNat_mono hk
+       | exact withJoin1_mono hk fun _ =>
+           bind_mono (op1_mono fun _ => pure_mono _) fun _ => cmpOp_mono fun _ => pure_mono _
+       | exact cmpOp_mono fun _ => boolToU8_mono hk
+       | exact op1_mono fun _ => op1_mono hk
+       | exact op1_mono hk))
 
 /-! ## 2. `uintOfNat_wp` and `uintToNat_wp` -/
 
-theorem uintOfNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+private theorem uintOfNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {w : Nat} {wa : Word} {aArg : LArg}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -144,7 +161,7 @@ theorem uintOfNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         subst heS
         exact hjok J' rArg ρS m' vr (JEnvAgreeBelow.refl _ J') hrEv ⟨σ', hinv', hm', hK⟩
 
-theorem uintToNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+private theorem uintToNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {w : Nat} {wa : Word} {aArg : LArg}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -252,21 +269,56 @@ theorem uintToNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
 
 /-! ## 3. `uintPrim_sound` Across All `isPhase1UintPrim` Ops -/
 
+private theorem isPhase1UintPrim_arity {w : Nat} {op : String} {arity : Nat} {retTy : LcTy}
+    (h : isPhase1UintPrim w op arity retTy = true) : arity = 1 ∨ arity = 2 := by
+  unfold isPhase1UintPrim isPhase1UintPrim.match_1 at h
+  dsimp only at h
+  revert h
+  repeat (
+    first
+    | exact fun h => False.elim (Bool.false_ne_true h)
+    | exact fun _ h => False.elim (Bool.false_ne_true h)
+    | refine dite_true_imp ?_ ?_
+    | (intro heq h
+       first
+       | exact Or.inl heq
+       | exact Or.inr heq
+       | (subst heq; dsimp only at h; revert h))
+    | intro _)
+
 private theorem isPhase1UintPrim_1_mem {w : Nat} {op : String} {retTy : LcTy}
     (h : isPhase1UintPrim w op 1 retTy = true) :
     op = "complement" ∨ op = "neg" ∨ op = "ofNat" ∨ op = "ofNatLT" ∨ op = "ofBitVec" ∨
     op = "toUInt8" ∨ op = "toUInt16" ∨ op = "toUInt32" ∨ op = "toUInt64" ∨ op = "toUSize" ∨
     op = "toNat" ∨ op = "toBitVec" := by
-  unfold isPhase1UintPrim at h
-  split at h <;> simp_all
+  unfold isPhase1UintPrim isPhase1UintPrim.match_1 at h
+  dsimp only at h
+  revert h
+  repeat (
+    first
+    | exact fun h => False.elim (Bool.false_ne_true h)
+    | (refine dite_true_imp (fun heq h => ?_) (fun _ => ?_)
+       · subst heq; dsimp only at h
+         first
+         | (rw [dite_eq_right (by decide)] at h; exact False.elim (Bool.false_ne_true h))
+         | (repeat (first | exact rfl | exact Or.inl rfl | apply Or.inr))))
 
 private theorem isPhase1UintPrim_2_mem {w : Nat} {op : String} {retTy : LcTy}
     (h : isPhase1UintPrim w op 2 retTy = true) :
     op = "add" ∨ op = "sub" ∨ op = "mul" ∨ op = "land" ∨ op = "lor" ∨ op = "xor" ∨
     op = "shiftLeft" ∨ op = "shiftRight" ∨ op = "div" ∨ op = "mod" ∨ op = "ofNatLT" ∨
     op = "decEq" ∨ op = "beq" ∨ op = "decLt" ∨ op = "blt" ∨ op = "decLe" ∨ op = "ble" := by
-  unfold isPhase1UintPrim at h
-  split at h <;> simp_all
+  unfold isPhase1UintPrim isPhase1UintPrim.match_1 at h
+  dsimp only at h
+  revert h
+  repeat (
+    first
+    | exact fun h => False.elim (Bool.false_ne_true h)
+    | (refine dite_true_imp (fun heq h => ?_) (fun _ => ?_)
+       · subst heq; dsimp only at h
+         first
+         | (rw [dite_eq_right (by decide)] at h; exact False.elim (Bool.false_ne_true h))
+         | (repeat (first | exact rfl | exact Or.inl rfl | apply Or.inr))))
 
 private theorem huintPrimWp_pure_elim {rt : BitVec 64} {w : Nat} {op : String} {as : List Word}
     {r : Word} {K : HPost} {σ : HState}
@@ -456,7 +508,7 @@ private theorem uintPrim_cast_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : 
     exact hk rArg ek1 ρ1 J nr1 n' dst (av.setWidth dst) σ mem hnr1 hek1 hrId hagr1
       (JEnvAgreeBelow.refl n J) hrEv hinv hm hwp
 
-theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {w : Nat} {op : String} {args : List LArg}
     {retTy : LcTy} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -479,7 +531,7 @@ theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     LExpr.wp Γ QT XT e ρ J mem := by
   have hnotF : (Ty.bits w).hasFloat = false := rfl
   rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | _⟩⟩
-  · simp [isPhase1UintPrim] at hprim
+  · rcases isPhase1UintPrim_arity hprim with ha | ha <;> cases ha
   · rcases ws with _ | ⟨wa, _ | _⟩
     · simp [EvalWordArgs] at hargsEv
     · have haId : argIdsBelow aArg n := hargsIds aArg List.mem_cons_self
@@ -811,6 +863,6 @@ theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
               (r := Word.i8 (if CmpOp.ule.evalBits av bv then 1#8 else 0#8))
               (by simp [uintPure?, hwa, hwb, CmpOp.evalBits, BitVec.ule, BitVec.le_def]) hwp
     · simp [EvalWordArgs] at hargsEv
-  · simp [isPhase1UintPrim] at hprim
+  · rcases isPhase1UintPrim_arity hprim with ha | ha <;> cases ha
 
 end LeanQbe.T.LeanLCNF.Sem
