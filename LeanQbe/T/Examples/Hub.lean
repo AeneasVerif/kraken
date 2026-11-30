@@ -527,6 +527,7 @@ public import LeanQbe.T.Examples.Cec.Src.HybModule
 public import LeanQbe.T.Examples.Cec.Src.Module
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
+public import LeanQbe.T.Examples.CollatzNative
 public import LeanQbe.T.Examples.CollatzQbeDemo
 public import LeanQbe.T.Examples.DimacsLratBridge
 public import LeanQbe.T.Examples.LinkRec

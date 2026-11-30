@@ -39,6 +39,7 @@ public import LeanQbe.T.Amd64.BitblastAriscaCert
 public import LeanQbe.T.Amd64.BitblastFidelityParam
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
 public import LeanQbe.T.Amd64.ChaCha
+public import LeanQbe.T.Amd64.CollatzNative
 public import LeanQbe.T.Amd64.DebugAsm
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.FrameLemmas
