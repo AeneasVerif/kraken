@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0FfiPilot
 public import LeanQbe.T.LeanLCNF.LcnfC0FfiProof
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.FfiPilot
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FfiPilot
 public import LeanQbe.T.Examples.Kissat.PlainLemmas
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
@@ -48,276 +50,14 @@ local macro "p0_call " h:ident : tactic =>
 
 public section
 
-/-! ## 1. Specifications (`K2a` Kernel & 5 Thin Non-Aborting C0 Wrappers) -/
+/-! ## 1. Specifications (`K2a` Kernel & 5 Thin Non-Aborting C0 Wrappers)
 
-/-- Specification for `c0_xor_bytes(in_ptr, in_len, out_ptr, out_cap, key_u8, flags)`:
-returns `(status << 56) | out_len`, with `status = 0` on success, `2` on nonzero `flags`, and
-`1` on length/capacity/overflow bounds violation. -/
-@[expose] def c0XorBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (inPtr, inLen, outPtr, outCap, keyU8, flags, ()) m Q _ =>
-    if flags ≠ 0#64 then
-      Q (2#64 <<< 56#64, ()) m
-    else if inLen.toNat > 0x00ffffffffffffff ∨ inLen.toNat > outCap.toNat ∨
-        inPtr.toNat + inLen.toNat ≥ 2 ^ 64 ∨ outPtr.toNat + outCap.toNat ≥ 2 ^ 64 then
-      Q (1#64 <<< 56#64, ()) m
-    else
-      ∃ (inData : List UInt8) (R : Mem 64 → Prop),
-        inData.length = inLen.toNat ∧
-        (bytes inPtr inData ⋆ region outPtr outCap.toNat ⋆ R) m ∧
-        ∀ m',
-          (bytes inPtr inData ⋆
-            bytes outPtr (inData.map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-            region (outPtr + inLen) (outCap.toNat - inLen.toNat) ⋆ R) m' →
-          Q (inLen, ()) m'
+Re-exported from canonical `Runtime.Spec.FfiPilot` (`L0b`); proofs stay here until Wave 2 (`L6`). -/
 
-/-- Specification for `lcnf_c0_kissat_raw(rt, cnf_ptr, cnf_len, work_req, fuel)`.
-Never panics (`XPost := False`): returns `3#64` on invalid/OOM scratch carve, else delegates
-to `Kissat.Plain.kissat_solve_bytes` and reclaims the carved `s_end` workspace. -/
-@[expose] def pilotKissatRawSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (rt, cnfPtr, cnfLen, workReq, fuel, ()) m Q _ =>
-    ∃ (st : RtC0State) (cnfBytes : List UInt8) (R : Mem 64 → Prop),
-      cnfLen = BitVec.ofNat 64 cnfBytes.length ∧
-      cnfPtr.toNat + cnfBytes.length < 2 ^ 64 ∧
-      (rtC0Inv rt st ⋆ bytes cnfPtr cnfBytes ⋆ R) m ∧
-      if ffiCarveOk st workReq then
-        ∀ r st' m',
-          (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
-          (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
-          (r = 10#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧
-            ∃ α, cnf.Sat α) →
-          (∀ mv nc i0,
-            0 < fuel.toNat →
-            plainFixedBytes mv + nc * 40 + 136 + 8 ≤ ffiCarveWcap workReq →
-            i0 ≤ cnfBytes.length →
-            parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
-            UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc →
-            r = 20#64) →
-          (∀ mv nc i0 vals' te',
-            te' < fuel.toNat →
-            plainFixedBytes mv + nc * 40 + 136 + 8 ≤ ffiCarveWcap workReq →
-            i0 ≤ cnfBytes.length →
-            parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
-            UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0
-              (cnfBytes.drop i0) nc vals' te' →
-            (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-            runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true →
-            r = 10#64) →
-          st'.PreservesMetaExceptEnd st →
-          st'.hdr.s_end = st.hdr.s_end →
-          st'.rem = st.rem →
-          (rtC0Inv rt st' ⋆ bytes cnfPtr cnfBytes ⋆ R) m' →
-          Q (r, ()) m'
-      else
-        Q (3#64, ()) m
-
-/-- Specification for `lcnf_c0_kissat_solve_ba(rt, ba, work_req, fuel)`. -/
-@[expose] def pilotKissatSolveBASpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (rt, ba, workReq, fuel, ()) m Q _ =>
-    ∃ (st : RtC0State) (baObj : LcnfObj) (R : Mem 64 → Prop),
-      baObj.addr = ba ∧ BaCanon baObj ∧
-      (rtC0Inv rt st ⋆ lcnfObjMem baObj ⋆ R) m ∧
-      if baObj.addr.toNat + 24 + baObj.scalarData.length < 2 ^ 64 ∧
-          ffiCarveOk st workReq then
-        ∀ r st' m',
-          (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
-          (r = 20#64 → ∃ cnf, parseDimacs baObj.scalarData = some cnf ∧ cnf.Unsat) →
-          (r = 10#64 → ∃ cnf, parseDimacs baObj.scalarData = some cnf ∧ ¬ cnf.Unsat ∧
-            ∃ α, cnf.Sat α) →
-          (∀ mv nc i0,
-            0 < fuel.toNat →
-            plainFixedBytes mv + nc * 40 + 136 + 8 ≤ ffiCarveWcap workReq →
-            i0 ≤ baObj.scalarData.length →
-            parseHeader baObj.scalarData = some (mv, nc, baObj.scalarData.drop i0) →
-            UnitUnsatTrace mv (List.replicate (2 * mv) 0#8)
-              (baObj.scalarData.drop i0) nc →
-            r = 20#64) →
-          (∀ mv nc i0 vals' te',
-            te' < fuel.toNat →
-            plainFixedBytes mv + nc * 40 + 136 + 8 ≤ ffiCarveWcap workReq →
-            i0 ≤ baObj.scalarData.length →
-            parseHeader baObj.scalarData = some (mv, nc, baObj.scalarData.drop i0) →
-            UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0
-              (baObj.scalarData.drop i0) nc vals' te' →
-            (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-            runKissatCheckModel baObj.scalarData (vals'.map UInt8.ofBitVec) mv = true →
-            r = 10#64) →
-          st'.PreservesMetaExceptEnd st →
-          st'.hdr.s_end = st.hdr.s_end →
-          st'.rem = st.rem →
-          (rtC0Inv rt st' ⋆ lcnfObjMem baObj ⋆ R) m' →
-          Q (r, ()) m'
-      else
-        Q (3#64, ()) m
-
-/-- Specification for `lcnf_c0_kissat_solve_nat(rt, a, work_req, fuel)`.
-Handles both tagged `L ≤ 7` sentineled Nats (via `rt->scratch[0]`) and boxed `L ≥ 8` MPZs
-(zero-copy directly from `a + 16`), never panicking. -/
-@[expose] def pilotKissatSolveNatSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (rt, a, workReq, fuel, ()) m Q _ =>
-    ∃ (st : RtC0State) (scr : BitVec 64) (scrLimbs : List (BitVec 64))
-      (val : Nat) (objs : List LcnfObj) (R : Mem 64 → Prop),
-      scrLimbs.length < 2 ^ 64 ∧
-      RtNatRep a val objs ∧
-      (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
-        cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-        array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m ∧
-      match bytesOfNatS val with
-      | none => Q (1#64, ()) m
-      | some bs =>
-        if (a &&& 1#64) ≠ 0#64 ∧ (scr = 0#64 ∨ scrLimbs.length = 0) then
-          Q (3#64, ()) m
-        else
-          ((a &&& 1#64) ≠ 0#64 → scr.toNat + 8 < 2 ^ 64) ∧
-          ((a &&& 1#64) = 0#64 → a.toNat + 16 + bs.length < 2 ^ 64) ∧
-          if ffiCarveOk st workReq then
-            ∀ r st' scrLimbs' m',
-              (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
-              scrLimbs'.length = scrLimbs.length →
-              (r = 20#64 → ∃ cnf, parseDimacs bs = some cnf ∧ cnf.Unsat) →
-              (r = 10#64 → ∃ cnf, parseDimacs bs = some cnf ∧ ¬ cnf.Unsat ∧
-                ∃ α, cnf.Sat α) →
-              (∀ mv nc i0,
-                0 < fuel.toNat →
-                plainFixedBytes mv + nc * 40 + 136 + 8 ≤ ffiCarveWcap workReq →
-                i0 ≤ bs.length →
-                parseHeader bs = some (mv, nc, bs.drop i0) →
-                UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (bs.drop i0) nc →
-                r = 20#64) →
-              (∀ mv nc i0 vals' te',
-                te' < fuel.toNat →
-                plainFixedBytes mv + nc * 40 + 136 + 8 ≤ ffiCarveWcap workReq →
-                i0 ≤ bs.length →
-                parseHeader bs = some (mv, nc, bs.drop i0) →
-                UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0
-                  (bs.drop i0) nc vals' te' →
-                (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-                runKissatCheckModel bs (vals'.map UInt8.ofBitVec) mv = true →
-                r = 10#64) →
-              st'.PreservesMetaExceptEnd st →
-              st'.hdr.s_end = st.hdr.s_end →
-              st'.rem = st.rem →
-              (rtC0Inv rt st' ⋆ cell64 (rt + 33672#64) scr ⋆
-                cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
-                array64 scr scrLimbs' ⋆ lcnfHeap objs ⋆ R) m' →
-              Q (r, ()) m'
-          else
-            ∀ scrLimbs' m',
-              scrLimbs'.length = scrLimbs.length →
-              (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
-                cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
-                array64 scr scrLimbs' ⋆ lcnfHeap objs ⋆ R) m' →
-              Q (3#64, ()) m'
-
-/-- Headroom predicate for `lcnf_c0_xor_ba(rt, ba, key)` succeeding with `.ok`. -/
-@[expose] def pilotXorBaOk (st : RtC0State) (len : Nat) : Prop :=
-  len ≤ ffiBaMaxCap ∧
-  if len = 0 then
-    baAllocBytes 0 + 16 ≤ st.rem
-  else
-    ffiCarveOk st (BitVec.ofNat 64 len) ∧
-    baAllocBytes len + 16 ≤
-      (ffiCarveWend st.hdr.s_end).toNat - ffiCarveWcap (BitVec.ofNat 64 len) - st.hdr.s_cur.toNat
-
-instance instDecidablePilotXorBaOk (st : RtC0State) (len : Nat) :
-    Decidable (pilotXorBaOk st len) := by
-  unfold pilotXorBaOk
-  infer_instance
-
-/-- Specification for `lcnf_c0_xor_ba(rt, ba, key)`. -/
-@[expose] def pilotXorBASpec : Spec [i64, i64, i8] [i64] := fun (rt, ba, key, ()) m Q _ =>
-  ∃ (st : RtC0State) (baObj : LcnfObj) (R : Mem 64 → Prop),
-    baObj.addr = ba ∧ BaCanon baObj ∧
-    baObj.addr.toNat + 24 + baObj.scalarData.length < 2 ^ 64 ∧
-    (rtC0Inv rt st ⋆ lcnfObjMem baObj ⋆ R) m ∧
-    let len := baObj.scalarData.length
-    let outData := baObj.scalarData.map (· ^^^ UInt8.ofNat key.toNat)
-    if pilotXorBaOk st len then
-      ∀ p baNew st' m',
-        p ≠ 0#64 → p.toNat % 8 = 0 →
-        baNew ≠ 0#64 → baNew.toNat % 8 = 0 →
-        st'.PreservesMetaExceptEnd st → st'.hdr.s_end = st.hdr.s_end →
-        st'.rem ≤ st.rem → st.rem - (baAllocBytes len + 16) ≤ st'.rem →
-        let newBaObj := mkBaObj baNew 1#32 len outData
-        let okObj := mkFfiResOkObj p baNew
-        BaCanon newBaObj → FfiResOkCanon okObj baNew →
-        (rtC0Inv rt st' ⋆ lcnfObjMem okObj ⋆ lcnfObjMem newBaObj ⋆ lcnfObjMem baObj ⋆ R) m' →
-        Q (p, ()) m'
-    else
-      ∀ st' m',
-        st'.PreservesMetaExceptEnd st → st'.hdr.s_end = st.hdr.s_end →
-        st'.rem = st.rem →
-        (rtC0Inv rt st' ⋆ lcnfObjMem baObj ⋆ R) m' →
-        Q (ffiResOomWord, ()) m'
-
-/-- Headroom predicate for `lcnf_c0_xor_nat(rt, a, key)` succeeding with `.ok`. -/
-@[expose] def pilotXorNatOk (st : RtC0State) (len : Nat) : Prop :=
-  len ≤ ffiNatMaxBytes ∧
-  if len = 0 then
-    natSAllocBytes 0 + 16 ≤ st.rem
-  else
-    ffiCarveOk st (BitVec.ofNat 64 len) ∧
-    natSAllocBytes len + 16 ≤
-      (ffiCarveWend st.hdr.s_end).toNat - ffiCarveWcap (BitVec.ofNat 64 len) - st.hdr.s_cur.toNat
-
-instance instDecidablePilotXorNatOk (st : RtC0State) (len : Nat) :
-    Decidable (pilotXorNatOk st len) := by
-  unfold pilotXorNatOk
-  infer_instance
-
-/-- Specification for `lcnf_c0_xor_nat(rt, a, key)`. -/
-@[expose] def pilotXorNatSpec : Spec [i64, i64, i8] [i64] := fun (rt, a, key, ()) m Q _ =>
-  ∃ (st : RtC0State) (scr : BitVec 64) (scrLimbs : List (BitVec 64))
-    (val : Nat) (objs : List LcnfObj) (R : Mem 64 → Prop),
-    scrLimbs.length < 2 ^ 64 ∧
-    RtNatRep a val objs ∧
-    (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
-      cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-      array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m ∧
-    match bytesOfNatS val with
-    | none => Q (ffiResInvalidInputWord, ()) m
-    | some bs =>
-      if (a &&& 1#64) ≠ 0#64 ∧ 0 < bs.length ∧ (scr = 0#64 ∨ scrLimbs.length = 0) then
-        Q (ffiResOomWord, ()) m
-      else
-        ((a &&& 1#64) ≠ 0#64 → scr.toNat + 8 < 2 ^ 64) ∧
-        ((a &&& 1#64) = 0#64 → a.toNat + 16 + bs.length < 2 ^ 64) ∧
-        let outNat := natOfBytesS (bs.map (· ^^^ UInt8.ofNat key.toNat))
-        if pilotXorNatOk st bs.length then
-          if bs.length ≤ 7 then
-            ∀ p st' scrLimbs' m',
-              p ≠ 0#64 → p.toNat % 8 = 0 →
-              scrLimbs'.length = scrLimbs.length →
-              st'.PreservesMetaExceptEnd st → st'.hdr.s_end = st.hdr.s_end →
-              st'.rem ≤ st.rem → st.rem - 16 ≤ st'.rem →
-              FfiResOkCanon (mkFfiResOkObj p (boxNat outNat)) (boxNat outNat) →
-              (rtC0Inv rt st' ⋆ lcnfObjMem (mkFfiResOkObj p (boxNat outNat)) ⋆
-                cell64 (rt + 33672#64) scr ⋆
-                cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
-                array64 scr scrLimbs' ⋆ lcnfHeap objs ⋆ R) m' →
-              Q (p, ()) m'
-          else
-            ∀ p natP st' newObj scrLimbs' m',
-              p ≠ 0#64 → p.toNat % 8 = 0 →
-              natP ≠ 0#64 → natP.toNat % 8 = 0 → (natP &&& 1#64) = 0#64 →
-              scrLimbs'.length = scrLimbs.length →
-              st'.PreservesMetaExceptEnd st → st'.hdr.s_end = st.hdr.s_end →
-              st'.rem ≤ st.rem → st.rem - (natSAllocBytes bs.length + 16) ≤ st'.rem →
-              RtMpzNatCanon newObj outNat → newObj.addr = natP → MpzCanon newObj →
-              FfiResOkCanon (mkFfiResOkObj p natP) natP →
-              (rtC0Inv rt st' ⋆ lcnfObjMem (mkFfiResOkObj p natP) ⋆
-                lcnfObjMem newObj ⋆ cell64 (rt + 33672#64) scr ⋆
-                cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
-                array64 scr scrLimbs' ⋆ lcnfHeap objs ⋆ R) m' →
-              Q (p, ()) m'
-        else
-          ∀ st' scrLimbs' m',
-            scrLimbs'.length = scrLimbs.length →
-            st'.PreservesMetaExceptEnd st → st'.hdr.s_end = st.hdr.s_end →
-            st'.rem = st.rem →
-            (rtC0Inv rt st' ⋆ cell64 (rt + 33672#64) scr ⋆
-              cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
-              array64 scr scrLimbs' ⋆ lcnfHeap objs ⋆ R) m' →
-            Q (ffiResOomWord, ()) m'
+export LeanQbe.T.LeanLCNF.Runtime.Spec.FfiPilot (
+  pilotXorBaOk instDecidablePilotXorBaOk pilotXorNatOk instDecidablePilotXorNatOk
+  c0XorBytesSpec pilotKissatRawSpec pilotKissatSolveBASpec pilotKissatSolveNatSpec
+  pilotXorBASpec pilotXorNatSpec)
 
 /-! ## 2. Pilot C0 Table & Environment Composition -/
 
@@ -331,9 +71,12 @@ instance instDecidablePilotXorNatOk (st : RtC0State) (len : Nat) :
   , SpecEntry.ofFn lcnf_c0_xor_nat pilotXorNatSpec true
   ]
 
-theorem pilotC0SpecEntries_nodup : (pilotC0SpecEntries.map SpecEntry.name).Nodup := by
-  refine listNodup_nodup ?_
-  decide
+theorem pilotC0SpecEntries_nodup : (pilotC0SpecEntries.map SpecEntry.name).Nodup :=
+  Runtime.Spec.FfiPilot.specs_nodup
+
+theorem pilotC0_table_sat :
+    (Env.ofTable pilotC0SpecEntries).Sat Runtime.Spec.FfiPilot.specs :=
+  Env.Sat.ofTable_self pilotC0SpecEntries_nodup
 
 theorem pilotC0_table_of_mem {e : SpecEntry} (he : e ∈ pilotC0SpecEntries)
     {xs : Tup Val e.as} {m : Mem 64} {Q : Post e.rs} {X : XPost} (h : e.eff xs m Q X) :
@@ -351,6 +94,10 @@ witnesses. -/
   Env.ofModule plainModule pilotPlainEnv f as bs xs m Q X ∨
     Env.ofModule ffiPureMod ffiEnv f as bs xs m Q X ∨
       Env.ofTable pilotC0SpecEntries f as bs xs m Q X
+
+/-- `pilotC0Env` satisfies all `6` canonical `Runtime.Spec.FfiPilot.specs` rows. -/
+theorem pilotC0Env_sat : pilotC0Env.Sat Runtime.Spec.FfiPilot.specs :=
+  fun e he xs m Q X h => Or.inr (Or.inr (pilotC0_table_sat e he xs m Q X h))
 
 /-! ## 3. Environment Lookup & Separation Helpers -/
 
@@ -439,167 +186,13 @@ theorem pilotC0Env_kissat_raw {xs m Q X}
     (e := SpecEntry.ofFn lcnf_c0_kissat_raw pilotKissatRawSpec true)
     (by simp [pilotC0SpecEntries]) h))
 
-private theorem bv64_sub_max_lt_iff (a b : BitVec 64) :
-    (0xffffffffffffffff#64 - b).toNat < a.toNat ↔ 2 ^ 64 ≤ b.toNat + a.toNat := by
-  rw [BitVec.toNat_sub]
-  have hb : b.toNat ≤ 2 ^ 64 - 1 := Nat.le_pred_of_lt b.isLt
-  have h1 : ((2 ^ 64 - b.toNat) + (0xffffffffffffffff#64 : BitVec 64).toNat) % 2 ^ 64 =
-      2 ^ 64 - 1 - b.toNat := by
-    rw [show (0xffffffffffffffff#64 : BitVec 64).toNat = 2 ^ 64 - 1 from by decide]
-    omega
-  rw [h1]
-  omega
-
-private theorem bv8_xor_u8_eq (b : UInt8) (k : BitVec 64) :
-    UInt8.ofNat
-      (((BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) ^^^ (k &&& 255#64)).setWidth 8).toNat) =
-      b ^^^ UInt8.ofNat k.toNat := by
-  apply UInt8.eq_of_toBitVec_eq
-  apply BitVec.eq_of_toNat_eq
-  simp only [UInt8.toBitVec_xor, BitVec.toNat_xor, BitVec.toNat_setWidth,
-    BitVec.toNat_ofNat, BitVec.toNat_and]
-  have hb : b.toNat < 256 := b.toNat_lt
-  have hbv : b.toBitVec.toNat = b.toNat := rfl
-  have hmod : (b.toNat ^^^ k.toNat % 2 ^ 8) % 2 ^ 8 = b.toNat ^^^ k.toNat % 2 ^ 8 :=
-    Nat.mod_eq_of_lt (Nat.xor_lt_two_pow hb (Nat.mod_lt k.toNat (by decide)))
-  have hU : (UInt8.ofNat k.toNat).toBitVec.toNat = k.toNat % 256 := UInt8.toNat_ofNat
-  rw [hbv, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt (Nat.lt_trans hb (by decide)),
-    show (255 : Nat) % 2 ^ 64 = 255 from rfl, Nat.and_two_pow_sub_one_eq_mod _ 8,
-    show ∀ n : Nat, (UInt8.ofNat n).toBitVec.toNat = n % 256 from fun _ => UInt8.toNat_ofNat,
-    hmod, show (2 ^ 8 : Nat) = 256 from rfl]
-  have hxorLt : b.toNat ^^^ k.toNat % 256 < 256 :=
-    Nat.xor_lt_two_pow (n := 8) hb (Nat.mod_lt k.toNat (by decide))
-  rw [Nat.mod_eq_of_lt hxorLt, hU]
-
-@[expose] def baObjShell (baObj : LcnfObj) : Mem 64 → Prop :=
-  cell64 baObj.addr baObj.header ⋆
-  cell64 (baObj.addr + 8#64) (BitVec.ofNat 64 baObj.arrSize) ⋆
-  cell64 (baObj.addr + 16#64) (BitVec.ofNat 64 baObj.cap) ⋆
-  region (baObj.addr + BitVec.ofNat 64 (24 + baObj.scalarData.length))
-    (baObj.totalBytes - (24 + baObj.scalarData.length))
-
-private theorem baObj_eq_fc {o : LcnfObj} (hc : BaCanon o) :
-    lcnfObjMem o = (bytes (o.addr + 24#64) o.scalarData ⋆ baObjShell o) := by
-  rw [lcnfObjMem_sarray_eq hc.2.2.2.2.2.1]; dsimp only [baObjShell]
-  funext m; exact propext ⟨fun h => sep_ac h, fun h => sep_ac h⟩
-
-theorem baObj_payload_split {baObj : LcnfObj} (hc : BaCanon baObj)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem baObj ⋆ R) m) :
-    (bytes (baObj.addr + 24#64) baObj.scalarData ⋆ (baObjShell baObj ⋆ R)) m := by
-  rw [baObj_eq_fc hc] at hm; exact sep_ac hm
-
-theorem baObj_payload_merge {baObj : LcnfObj} (hc : BaCanon baObj)
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (bytes (baObj.addr + 24#64) baObj.scalarData ⋆ (baObjShell baObj ⋆ R)) m) :
-    (lcnfObjMem baObj ⋆ R) m := by
-  rw [baObj_eq_fc hc]; exact sep_ac hm
-
-@[expose] def taggedScrTail (scr : BitVec 64) (bs : List UInt8)
-    (tl : List (BitVec 64)) : Mem 64 → Prop :=
-  bytes (scr + BitVec.ofNat 64 bs.length) ([1] ++ List.replicate (7 - bs.length) 0) ⋆
-  array64 (scr + 8#64) tl
-
-private theorem tagged_eq_fc {scr : BitVec 64} {bs : List UInt8} {tl : List (BitVec 64)}
-    (hle7 : bs.length ≤ 7) :
-    array64 scr (BitVec.ofNat 64 (natOfBytesS bs) :: tl) =
-      (bytes scr bs ⋆ taggedScrTail scr bs tl) := by
-  rw [array64_cons, taggedNat_natOfBytesS_cell64_split scr hle7]
-  dsimp only [taggedScrTail]; funext m; exact propext ⟨fun h => sep_ac h, fun h => sep_ac h⟩
-
-theorem tagged_array64_split {scr : BitVec 64} {bs : List UInt8} {tl : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hle7 : bs.length ≤ 7)
-    (hm : (array64 scr (BitVec.ofNat 64 (natOfBytesS bs) :: tl) ⋆ R) m) :
-    (bytes scr bs ⋆ (taggedScrTail scr bs tl ⋆ R)) m := by
-  rw [tagged_eq_fc hle7] at hm; exact sep_ac hm
-
-theorem tagged_array64_merge {scr : BitVec 64} {bs : List UInt8} {tl : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hle7 : bs.length ≤ 7)
-    (hm : (bytes scr bs ⋆ (taggedScrTail scr bs tl ⋆ R)) m) :
-    (array64 scr (BitVec.ofNat 64 (natOfBytesS bs) :: tl) ⋆ R) m := by
-  rw [tagged_eq_fc hle7]; exact sep_ac hm
-
-@[expose] def mpzHeapShell (objs : List LcnfObj) (idx : Nat) (a : BitVec 64)
-    (obj : LcnfObj) (bs : List UInt8) : Mem 64 → Prop :=
-  bytes (a + 16#64 + BitVec.ofNat 64 bs.length)
-    ([1] ++ List.replicate (8 * obj.limbs.length - bs.length - 1) 0) ⋆
-  cell64 a obj.header ⋆ cell64 (a + 8#64) obj.mpzMeta ⋆
-  lcnfHeap (objs.take idx) ⋆ lcnfHeap (objs.drop (idx + 1))
-
-private theorem mpz_eq_fc {objs : List LcnfObj} {idx : Nat} (hi : idx < objs.length)
-    {obj : LcnfObj} {bs : List UInt8} {a : BitVec 64}
-    (hobj : objs[idx] = obj) (haddr : obj.addr = a) (hcanon : RtMpzNatCanon obj (natOfBytesS bs)) :
-    lcnfHeap objs = (bytes (a + 16#64) bs ⋆ mpzHeapShell objs idx a obj bs) := by
-  rw [lcnfHeap_focus objs hi, hobj, ffi2_lcnfObjMem_mpz_eq hcanon.2.1,
-    mpzNatCanon_natOfBytesS_split (obj := obj) hcanon, haddr]
-  dsimp only [mpzHeapShell]; funext m; exact propext ⟨fun h => sep_ac h, fun h => sep_ac h⟩
-
-theorem mpz_heap_split {objs : List LcnfObj} {idx : Nat} (hi : idx < objs.length)
-    {obj : LcnfObj} {bs : List UInt8} {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hobj : objs[idx] = obj) (haddr : obj.addr = a)
-    (hcanon : RtMpzNatCanon obj (natOfBytesS bs))
-    (hm : (lcnfHeap objs ⋆ R) m) :
-    (bytes (a + 16#64) bs ⋆ (mpzHeapShell objs idx a obj bs ⋆ R)) m := by
-  rw [mpz_eq_fc hi hobj haddr hcanon] at hm; exact sep_ac hm
-
-theorem mpz_heap_merge {objs : List LcnfObj} {idx : Nat} (hi : idx < objs.length)
-    {obj : LcnfObj} {bs : List UInt8} {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hobj : objs[idx] = obj) (haddr : obj.addr = a)
-    (hcanon : RtMpzNatCanon obj (natOfBytesS bs))
-    (hm : (bytes (a + 16#64) bs ⋆ (mpzHeapShell objs idx a obj bs ⋆ R)) m) :
-    (lcnfHeap objs ⋆ R) m := by
-  rw [mpz_eq_fc hi hobj haddr hcanon]; exact sep_ac hm
-
-theorem restore_xor_scratch_region {wptr : BitVec 64} {len wcap : Nat}
-    {outData : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (hlen : outData.length = len) (hle : len ≤ wcap) (hfit : wcap ≤ 2 ^ 64)
-    (hm : (bytes wptr outData ⋆
-      region (wptr + BitVec.ofNat 64 len) (wcap - len) ⋆ R) m) :
-    (region wptr wcap ⋆ R) m := by
-  rw [show wcap = len + (wcap - len) by omega, region_split (by omega)]
-  framecalc [-FC.region_open]
-
-theorem bytesOfNatS_len_le {val : Nat} {bs : List UInt8} {a : BitVec 64}
-    {objs : List LcnfObj} (hrep : RtNatRep a val objs) (hbs : bytesOfNatS val = some bs) :
-    bs.length ≤ ffiNatMaxBytes := by
-  have hnat : natOfBytesS bs = val := natOfBytesS_of_bytesOfNatS hbs
-  by_cases hsmall : val < 2 ^ 63
-  · have := (natOfBytesS_lt_2p63_iff bs).mp (by rwa [hnat])
-    unfold ffiNatMaxBytes; omega
-  · rw [RtNatRep, ite_eq_right hsmall] at hrep
-    rcases hrep with ⟨_, obj, _, _, hcanon⟩
-    rw [← hnat] at hcanon
-    have hlimbs := (mpzNatCanon_natOfBytesS_bytesN8 hcanon).2.1
-    have hmax := hcanon.2.2.2.2.2.1
-    unfold ffiMpzMaxLimbs at hmax
-    unfold natSLimbCount at hlimbs
-    unfold ffiNatMaxBytes
-    omega
-
-theorem ffiCarve_wend_add_tail (st : RtC0State) :
-    (ffiCarveWend st.hdr.s_end).toNat +
-      (st.hdr.s_end.toNat - (ffiCarveWend st.hdr.s_end).toNat) =
-      st.hdr.s_end.toNat := by
-  have := (ffiCarveWend_props st.hdr.s_end).1; omega
-
-theorem ffiCarve_wptr_add_wcap {st : RtC0State} {req : BitVec 64}
-    (hok : ffiCarveOk st req) :
-    (ffiCarveWptr st req).toNat + ffiCarveWcap req = (ffiCarveWend st.hdr.s_end).toNat := by
-  have h1 := (ffiCarveWptr_props hok).2.2.2.1
-  have h2 := Nat.le_trans hok.2.2.2 (Nat.sub_le _ _)
-  omega
-
-theorem ffiCarve_rem_reclaim {st : RtC0State} {req : BitVec 64}
-    (hok : ffiCarveOk st req) :
-    (st.withEnd (ffiCarveWptr st req) (ffiCarveWptr_props hok).2.2.2.2.1).rem +
-      ffiCarveWcap req + (st.hdr.s_end.toNat - (ffiCarveWend st.hdr.s_end).toNat) =
-      st.rem := by
-  change (ffiCarveWptr st req).toNat - st.hdr.s_cur.toNat +
-      ffiCarveWcap req + (st.hdr.s_end.toNat - (ffiCarveWend st.hdr.s_end).toNat) =
-    st.hdr.s_end.toNat - st.hdr.s_cur.toNat
-  have h1 := ffiCarve_wptr_add_wcap hok
-  have h2 := ffiCarve_wend_add_tail st
-  have h3 := (ffiCarveWptr_props hok).2.2.2.2.1
-  omega
+export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib (
+  bv64_sub_max_lt_iff bv8_xor_u8_eq
+  baObjShell baObj_eq_fc baObj_payload_split baObj_payload_merge
+  taggedScrTail tagged_eq_fc tagged_array64_split tagged_array64_merge
+  mpzHeapShell mpz_eq_fc mpz_heap_split mpz_heap_merge
+  restore_xor_scratch_region bytesOfNatS_len_le
+  ffiCarve_wend_add_tail ffiCarve_wptr_add_wcap ffiCarve_rem_reclaim)
 
 /-! ## 4. Kernel WP Proof (`c0_xor_bytes`) -/
 
