@@ -31,7 +31,8 @@ open LeanQbe.T.Examples.Bitblast.Ref
         CecExecInv s' b' probBs hintsBs orig ng' outs →
         s'.work_base = s.work_base ∧ s'.work_end = s.work_end ∧
         s'.prob_ptr = s.prob_ptr ∧ s'.prob_end = s.prob_end ∧
-        s'.hints_ptr = s.hints_ptr ∧ s'.hints_end = s.hints_end →
+        s'.hints_ptr = s.hints_ptr ∧ s'.hints_end = s.hints_end ∧
+        s'.n_ops = s.n_ops →
         (cecFullMem s' b' probBs hintsBs ⋆ R) m' →
         Q (ok, ()) m'
 

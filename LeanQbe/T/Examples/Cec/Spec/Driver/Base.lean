@@ -38,7 +38,8 @@ open LeanQbe.T.Examples.Bitblast.Ref
   (if hintsBs.isEmpty then s.hints_ptr = 0#64 ∧ s.hints_end = 0#64
    else StreamReadable s.hints_ptr s.hints_pos s.hints_end hintsBs) ∧
   (s.out_ok ≠ 0#32 → MiterEquiv ⟨orig, outs⟩) ∧
-  (s.cex_found ≠ 0#32 → MiterNonEquiv ⟨orig, outs⟩)
+  (s.cex_found ≠ 0#32 → MiterNonEquiv ⟨orig, outs⟩) ∧
+  s.orig_len.toNat ≤ s.new_cap.toNat
 
 /-- Combined problem + hints + work arena separation-logic footprint. -/
 @[expose] public def cecFullMem (s : CecCtxState) (b : CecBufs)

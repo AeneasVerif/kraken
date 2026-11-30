@@ -15,6 +15,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Cec.Spec.Driver
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.Header
 open LeanQbe.T.Examples.Bitblast.Ref
@@ -29,10 +30,15 @@ open LeanQbe.T.Examples.Bitblast.Ref
       s.orig_len.toNat < cecMaxNodesNat ∧
       (cecCtxMem cxPtr s ⋆ array64 s.orig_aig origW ⋆ bytesMem s.prob_ptr probBs ⋆ R) m ∧
       ∀ (ok : Bool) (s' : CecCtxState) (origW' : List (BitVec 64)) m',
+        origW'.length = s.orig_len.toNat →
         { s with pos_ptr := s'.pos_ptr } = s' →
         (cecCtxMem cxPtr s' ⋆ array64 s.orig_aig origW' ⋆ bytesMem s.prob_ptr probBs ⋆ R) m' →
         (ok = true →
+          StreamReadable s'.prob_ptr s'.pos_ptr s'.prob_end probBs ∧
           ∃ g : Aig, OrigAigInv s' origW' g ∧
+            parseGates probBs s.n_pi.toNat s.n_gates.toNat
+              (s.pos_ptr.toNat - s.prob_ptr.toNat) 0 #[] =
+                some (g.nodes, s'.pos_ptr.toNat - s.prob_ptr.toNat) ∧
             s'.pos_ptr = s.pos_ptr + BitVec.ofNat 64 (8 * s.n_gates.toNat)) →
         Q (ok, ()) m'
 
