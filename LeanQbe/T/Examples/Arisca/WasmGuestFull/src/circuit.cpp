@@ -614,6 +614,74 @@ struct AdderBuildReq {
       ReconstructReq{req.circuit, entries, negated_outputs, match_lookup, req.output_nets, true});
 }
 
+struct AdderMffcCheckCtx {
+  const LoadCsr& load_csr;
+  std::span<const uint8_t> output_nets;
+  std::vector<uint32_t>& node_stamp;
+  std::vector<uint32_t>& net_stamp;
+  uint32_t& stamp_gen;
+};
+
+[[nodiscard]] ARISCA_NOINLINE bool is_valid_adder_mffc_pair(
+    AdderMffcCheckCtx& ctx,
+    const GateMatch& s,
+    const GateMatch& c) {
+  ++ctx.stamp_gen;
+  if (ctx.stamp_gen == 0U) {
+    std::fill(ctx.node_stamp.begin(), ctx.node_stamp.end(), 0U);
+    std::fill(ctx.net_stamp.begin(), ctx.net_stamp.end(), 0U);
+    ctx.stamp_gen = 1U;
+  }
+  const uint32_t cur = ctx.stamp_gen;
+  for (const NodeId nid : s.cone.nodes) {
+    ctx.node_stamp[nid] = cur;
+  }
+  for (const NodeId nid : c.cone.nodes) {
+    ctx.node_stamp[nid] = cur;
+  }
+
+  const auto check_net = [&](NetId net) -> bool {
+    if (ctx.net_stamp[net] == cur) {
+      return true;
+    }
+    ctx.net_stamp[net] = cur;
+    const bool is_out = ctx.output_nets[net] != 0U;
+    const auto loads = ctx.load_csr.loads(net);
+    if (net == s.cone.root || net == c.cone.root) {
+      if (is_out) {
+        return true;
+      }
+      for (const NodeId l : loads) {
+        if (ctx.node_stamp[l] != cur) {
+          return true;
+        }
+      }
+      return false;
+    }
+    if (is_out) {
+      return false;
+    }
+    for (const NodeId l : loads) {
+      if (ctx.node_stamp[l] != cur) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  for (const NetId net : s.cone.nets) {
+    if (!check_net(net)) {
+      return false;
+    }
+  }
+  for (const NetId net : c.cone.nets) {
+    if (!check_net(net)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 [[nodiscard]] ARISCA_NOINLINE Circuit extract_adders(const Circuit& circuit) {
   const std::size_t num_nets = circuit.nets().size();
   std::vector<uint8_t> output_nets(num_nets, 0U);
@@ -640,6 +708,7 @@ struct AdderBuildReq {
       Gate adder_gate{Gate::HalfAdder};
     };
 
+    AdderMffcCheckCtx mctx{load_csr, output_nets, node_stamp, net_stamp, stamp_gen};
     const auto pair_adders = [&](const PairSpec& ps) {
       for (const GateMatch& s : ps.ms) {
         if (s.gate != ps.sum_gate || consumed_roots[s.cone.root] != 0U) {
@@ -651,67 +720,9 @@ struct AdderBuildReq {
               consumed_roots[c.cone.root] != 0U) {
             continue;
           }
-          ++stamp_gen;
-          if (stamp_gen == 0U) {
-            std::fill(node_stamp.begin(), node_stamp.end(), 0U);
-            std::fill(net_stamp.begin(), net_stamp.end(), 0U);
-            stamp_gen = 1U;
-          }
-          for (const NodeId nid : s.cone.nodes) {
-            node_stamp[nid] = stamp_gen;
-          }
-          for (const NodeId nid : c.cone.nodes) {
-            node_stamp[nid] = stamp_gen;
-          }
-
-          const auto check_net = [&](NetId net) -> bool {
-            if (net_stamp[net] == stamp_gen) {
-              return true;
-            }
-            net_stamp[net] = stamp_gen;
-            const bool is_out = output_nets[net] != 0U;
-            const auto loads = load_csr.loads(net);
-            if (net == s.cone.root || net == c.cone.root) {
-              if (is_out) {
-                return true;
-              }
-              for (const NodeId l : loads) {
-                if (node_stamp[l] != stamp_gen) {
-                  return true;
-                }
-              }
-              return false;
-            }
-            if (is_out) {
-              return false;
-            }
-            for (const NodeId l : loads) {
-              if (node_stamp[l] != stamp_gen) {
-                return false;
-              }
-            }
-            return true;
-          };
-
-          bool valid_mffc = true;
-          for (const NetId net : s.cone.nets) {
-            if (!check_net(net)) {
-              valid_mffc = false;
-              break;
-            }
-          }
-          if (valid_mffc) {
-            for (const NetId net : c.cone.nets) {
-              if (!check_net(net)) {
-                valid_mffc = false;
-                break;
-              }
-            }
-          }
-          if (!valid_mffc) {
+          if (!is_valid_adder_mffc_pair(mctx, s, c)) {
             continue;
           }
-
           consumed_roots[s.cone.root] = 1U;
           consumed_roots[c.cone.root] = 1U;
           matches.push_back(AdderMatch{s, c, ps.adder_gate});

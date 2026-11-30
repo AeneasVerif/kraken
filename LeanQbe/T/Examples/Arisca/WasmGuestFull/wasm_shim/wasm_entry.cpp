@@ -45,25 +45,35 @@ struct FreeLinks {
 };
 static_assert(sizeof(FreeLinks) <= kMinBlock - kMetaBytes, "FreeLinks fits in min payload");
 
+struct SlabHeader {
+  uint32_t prev;
+  uint32_t next;
+  uint32_t free_head;
+  uint32_t used_count;
+  uint32_t total_slots;
+  uint32_t cls;
+  uint32_t pad0;
+  uint32_t pad1;
+};
+static_assert(sizeof(SlabHeader) == 32U, "SlabHeader must be 32 bytes");
+
 struct ArenaState {
   uint32_t heap_cur{0U};
   uint32_t region_floor{0U};
   uint32_t non_empty_mask{0U};
   uint32_t free_bins[kNumBins] = {};
-  uint32_t small_cur{0U};
-  uint32_t small_end{0U};
-  uint32_t small_bins[kNumSmallClasses] = {};
+  uint32_t small_slabs[kNumSmallClasses] = {};
 };
 
 uint32_t g_heap_base = 0U;
+uint32_t g_safe_end = 0U;
+uint32_t g_tier_reset_end = 0U;
 uint32_t g_heap_cur = 0U;
 uint32_t g_heap_end = 0U;
 uint32_t g_region_floor = 0U;
 uint32_t g_non_empty_mask = 0U;
 uint32_t g_free_bins[kNumBins] = {};
-uint32_t g_small_cur = 0U;
-uint32_t g_small_end = 0U;
-uint32_t g_small_bins[kNumSmallClasses] = {};
+uint32_t g_small_slabs[kNumSmallClasses] = {};
 ArenaState g_saved_arena{};
 
 #define ARISCA_WASM_INLINE [[gnu::always_inline]] inline
@@ -143,10 +153,37 @@ ARISCA_WASM_INLINE void clear_bins() noexcept {
 }
 
 ARISCA_WASM_INLINE void clear_small_bins() noexcept {
-  g_small_cur = 0U;
-  g_small_end = 0U;
   for (std::size_t i = 0; i < kNumSmallClasses; ++i) {
-    g_small_bins[i] = 0U;
+    g_small_slabs[i] = 0U;
+  }
+}
+
+ARISCA_WASM_INLINE SlabHeader* slab_hdr(uint32_t slab_off) noexcept {
+  return reinterpret_cast<SlabHeader*>(static_cast<uintptr_t>(slab_off));
+}
+
+ARISCA_WASM_INLINE void slab_link(uint32_t cls, uint32_t slab_off) noexcept {
+  const uint32_t head = g_small_slabs[cls];
+  SlabHeader* sh = slab_hdr(slab_off);
+  sh->prev = 0U;
+  sh->next = head;
+  if (head != 0U) {
+    slab_hdr(head)->prev = slab_off;
+  }
+  g_small_slabs[cls] = slab_off;
+}
+
+ARISCA_WASM_INLINE void slab_unlink(uint32_t cls, uint32_t slab_off) noexcept {
+  const SlabHeader* sh = slab_hdr(slab_off);
+  const uint32_t prev = sh->prev;
+  const uint32_t next = sh->next;
+  if (prev != 0U) {
+    slab_hdr(prev)->next = next;
+  } else {
+    g_small_slabs[cls] = next;
+  }
+  if (next != 0U) {
+    slab_hdr(next)->prev = prev;
   }
 }
 
@@ -180,48 +217,6 @@ inline void ensure_heap_capacity(uint32_t need_end) noexcept {
   }
 }
 
-[[gnu::noinline]] void* wasm_alloc_small_refill(uint32_t cls) noexcept {
-  if (g_heap_cur == 0U) {
-    wasm_heap_reset(0U);
-  }
-  const uint32_t stride = 32U + (cls << 4U);  // 16B hdr+pad + (cls+1)*16B aligned payload
-  if (g_small_cur == 0U || g_small_cur + stride > g_small_end) {
-    if (g_heap_cur > 0xFFFF0000U - kSmallChunkBytes) {
-      __builtin_trap();
-    }
-    const uint32_t chunk = g_heap_cur;
-    const uint32_t chunk_end = chunk + kSmallChunkBytes;
-    ensure_heap_capacity(chunk_end);
-    g_heap_cur = chunk_end;
-    // Boundary sentinels prevent adjacent large blocks from coalescing into this slab.
-    blk_hdr(chunk)->sz_flags = kAllocBit;
-    blk_hdr(chunk)->tag = 0U;
-    blk_hdr(chunk_end - kFtrBytes)->sz_flags = kAllocBit;
-    blk_hdr(chunk_end - kFtrBytes)->tag = 0U;
-    g_small_cur = chunk + kHdrBytes;
-    g_small_end = chunk_end - kFtrBytes;
-  }
-  const uint32_t hdr_sf = kSmallFlags | (cls << 4U);
-  const uint32_t first_slot = g_small_cur;
-  g_small_cur = first_slot + stride;
-  blk_hdr(first_slot + kHdrBytes)->sz_flags = hdr_sf;
-  blk_hdr(first_slot + kHdrBytes)->tag = cls;
-  const uint32_t first_off = first_slot + 16U;
-
-  uint32_t head = g_small_bins[cls];
-  for (uint32_t batch = 0U; batch < 7U && g_small_cur + stride <= g_small_end; ++batch) {
-    const uint32_t slot = g_small_cur;
-    g_small_cur = slot + stride;
-    blk_hdr(slot + kHdrBytes)->sz_flags = hdr_sf;
-    blk_hdr(slot + kHdrBytes)->tag = cls;
-    const uint32_t off = slot + 16U;
-    *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(off)) = head;
-    head = off;
-  }
-  g_small_bins[cls] = head;
-  return reinterpret_cast<void*>(static_cast<uintptr_t>(first_off));
-}
-
 [[gnu::noinline]] void* wasm_alloc_large(std::size_t n) noexcept {
   if (g_heap_cur == 0U) {
     wasm_heap_reset(0U);
@@ -239,15 +234,17 @@ inline void ensure_heap_capacity(uint32_t need_end) noexcept {
   uint32_t chosen = 0U;
   uint32_t chosen_sz = 0U;
 
-  // 1. Check target bin (bounded scan for first fit when bin holds a range).
+  // 1. Check target bin (bounded best-fit scan within bin).
   if ((g_non_empty_mask & (1U << target_bin)) != 0U) {
     uint32_t cur = g_free_bins[target_bin];
-    for (uint32_t steps = 0U; cur != 0U && steps < 32U; ++steps) {
+    for (uint32_t steps = 0U; cur != 0U && steps < 64U; ++steps) {
       const uint32_t csz = blk_hdr(cur)->sz_flags & kSizeMask;
-      if (csz >= need) {
+      if (csz >= need && (chosen == 0U || csz < chosen_sz)) {
         chosen = cur;
         chosen_sz = csz;
-        break;
+        if (csz == need) {
+          break;
+        }
       }
       cur = blk_links(cur)->next;
     }
@@ -331,12 +328,62 @@ inline void ensure_heap_capacity(uint32_t need_end) noexcept {
   bin_insert(blk, sz);
 }
 
+[[gnu::noinline]] void* wasm_alloc_small_refill(uint32_t cls) noexcept {
+  if (g_heap_cur == 0U) {
+    wasm_heap_reset(0U);
+  }
+  const uint32_t stride = 32U + (cls << 4U);  // 16B hdr+pad + (cls+1)*16B aligned payload
+  const uint32_t slab_payload_bytes = kSmallChunkBytes - kMetaBytes;
+  void* raw_slab = wasm_alloc_large(slab_payload_bytes);
+  const uint32_t slab_off = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(raw_slab));
+  const uint32_t slab_end = slab_off + slab_payload_bytes;
+
+  SlabHeader* sh = slab_hdr(slab_off);
+  sh->prev = 0U;
+  sh->next = 0U;
+  sh->cls = cls;
+
+  const uint32_t hdr_sf = kSmallFlags | (cls << 4U);
+  uint32_t cur = slab_off + sizeof(SlabHeader);
+  const uint32_t first_off = cur + 16U;
+  blk_hdr(cur + kHdrBytes)->sz_flags = hdr_sf;
+  blk_hdr(cur + kHdrBytes)->tag = (cur + kHdrBytes) - slab_off;
+  cur += stride;
+
+  uint32_t head = 0U;
+  uint32_t total = 1U;
+  while (cur + stride <= slab_end) {
+    const uint32_t blk = cur + kHdrBytes;
+    blk_hdr(blk)->sz_flags = hdr_sf;
+    blk_hdr(blk)->tag = blk - slab_off;
+    const uint32_t off = cur + 16U;
+    *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(off)) = head;
+    head = off;
+    ++total;
+    cur += stride;
+  }
+  sh->free_head = head;
+  sh->used_count = 1U;
+  sh->total_slots = total;
+  if (head != 0U) {
+    slab_link(cls, slab_off);
+  }
+  return reinterpret_cast<void*>(static_cast<uintptr_t>(first_off));
+}
+
 [[gnu::always_inline]] inline void* wasm_alloc_fast(std::size_t n) noexcept {
   if (n <= kSmallMaxBytes) {
     const uint32_t cls = (n <= 16U) ? 0U : ((static_cast<uint32_t>(n) - 1U) >> 4U);
-    const uint32_t head = g_small_bins[cls];
-    if (head != 0U) {
-      g_small_bins[cls] = *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(head));
+    const uint32_t slab_off = g_small_slabs[cls];
+    if (slab_off != 0U) {
+      SlabHeader* sh = slab_hdr(slab_off);
+      const uint32_t head = sh->free_head;
+      const uint32_t next = *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(head));
+      sh->free_head = next;
+      sh->used_count += 1U;
+      if (next == 0U) {
+        slab_unlink(cls, slab_off);
+      }
       return reinterpret_cast<void*>(static_cast<uintptr_t>(head));
     }
     return wasm_alloc_small_refill(cls);
@@ -353,8 +400,23 @@ inline void ensure_heap_capacity(uint32_t need_end) noexcept {
   const uint32_t sf = blk_hdr(blk)->sz_flags;
   if (static_cast<int32_t>(sf) < 0) {
     const uint32_t cls = (sf >> 4U) & 15U;
-    *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(off)) = g_small_bins[cls];
-    g_small_bins[cls] = off;
+    const uint32_t slab_off = blk - blk_hdr(blk)->tag;
+    if (slab_off < g_region_floor) return;
+    SlabHeader* sh = slab_hdr(slab_off);
+    const uint32_t old_head = sh->free_head;
+    *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(off)) = old_head;
+    sh->free_head = off;
+    const uint32_t new_used = sh->used_count - 1U;
+    sh->used_count = new_used;
+    if (new_used == 0U) {
+      if (old_head != 0U) {
+        slab_unlink(cls, slab_off);
+      }
+      const uint32_t slab_blk = slab_off - kHdrBytes;
+      wasm_free_large(slab_blk, blk_hdr(slab_blk)->sz_flags);
+    } else if (old_head == 0U) {
+      slab_link(cls, slab_off);
+    }
     return;
   }
   wasm_free_large(blk, sf);
@@ -500,7 +562,94 @@ __extension__ unsigned __int128 __multi3(
   return (static_cast<unsigned __int128>(hi) << 64U) | static_cast<unsigned __int128>(lo);
 }
 
-// Per-strategy O(1) arena mark/reset hook called by `reduce.cpp` (`0=mark, 1=rewind, 2=restore`).
+void* arisca_wasm_realloc(void* p, std::size_t new_bytes) noexcept {
+  if (!p) {
+    return wasm_alloc_fast(new_bytes);
+  }
+  if (new_bytes == 0U) {
+    wasm_free_fast(p);
+    return nullptr;
+  }
+  if (new_bytes > 0x7FFF0000U) {
+    __builtin_trap();
+  }
+  const uint32_t off = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p));
+  if (off < kHdrBytes) {
+    return wasm_alloc_fast(new_bytes);
+  }
+  const uint32_t blk = off - kHdrBytes;
+  if (blk < g_region_floor || blk >= g_heap_cur) {
+    // Pre-mark allocation: copy to new allocation without freeing pre-mark memory.
+    void* np = wasm_alloc_fast(new_bytes);
+    const uint32_t sf = blk_hdr(blk)->sz_flags;
+    const uint32_t old_payload = (static_cast<int32_t>(sf) < 0)
+                                     ? (16U + (((sf >> 4U) & 15U) << 4U))
+                                     : ((sf & kSizeMask) - kMetaBytes);
+    const std::size_t copy_n = new_bytes < old_payload ? new_bytes : static_cast<std::size_t>(old_payload);
+    ::memcpy(np, p, copy_n);
+    return np;
+  }
+  const uint32_t sf = blk_hdr(blk)->sz_flags;
+  if (static_cast<int32_t>(sf) < 0) {
+    const uint32_t cls = (sf >> 4U) & 15U;
+    const uint32_t old_payload = 16U + (cls << 4U);
+    if (new_bytes <= old_payload) {
+      return p;
+    }
+    void* np = wasm_alloc_fast(new_bytes);
+    ::memcpy(np, p, old_payload);
+    wasm_free_fast(p);
+    return np;
+  }
+
+  const uint32_t sz = sf & kSizeMask;
+  const uint32_t payload = align16(static_cast<uint32_t>(new_bytes < 16U ? 16U : new_bytes));
+  const uint32_t need = payload + kMetaBytes;
+  if (need <= sz) {
+    return p;
+  }
+  // In-place extension at top of linear memory.
+  if (blk + sz == g_heap_cur) {
+    const uint32_t extra = need - sz;
+    if (g_heap_cur > 0xFFFF0000U - extra) {
+      __builtin_trap();
+    }
+    const uint32_t need_end = g_heap_cur + extra;
+    ensure_heap_capacity(need_end);
+    g_heap_cur = need_end;
+    write_blk_tags(blk, need, true);
+    return p;
+  }
+  // In-place coalescence into adjacent free block.
+  const uint32_t nxt = blk + sz;
+  if (nxt < g_heap_cur) {
+    const uint32_t nsf = blk_hdr(nxt)->sz_flags;
+    if ((nsf & kAllocBit) == 0U) {
+      const uint32_t nsz = nsf & kSizeMask;
+      if (nsz >= kMinBlock && sz + nsz >= need) {
+        bin_unlink(nxt, nsz);
+        const uint32_t comb = sz + nsz;
+        const uint32_t rem = comb - need;
+        if (rem >= kMinBlock) {
+          write_blk_tags(blk, need, true);
+          const uint32_t rem_blk = blk + need;
+          write_blk_tags(rem_blk, rem, false);
+          bin_insert(rem_blk, rem);
+        } else {
+          write_blk_tags(blk, comb, true);
+        }
+        return p;
+      }
+    }
+  }
+  void* np = wasm_alloc_large(new_bytes);
+  ::memcpy(np, p, sz - kMetaBytes);
+  wasm_free_large(blk, sf);
+  return np;
+}
+
+// Per-strategy O(1) arena mark/reset hook called by `reduce.cpp`
+// (`0=mark, 1=rewind, 2=restore, 3=full_reset`).
 void arisca_wasm_arena_ctl(uint32_t op) noexcept {
   if (op == 0U) {
     if (g_heap_cur == 0U) {
@@ -512,10 +661,8 @@ void arisca_wasm_arena_ctl(uint32_t op) noexcept {
     for (std::size_t i = 0; i < kNumBins; ++i) {
       g_saved_arena.free_bins[i] = g_free_bins[i];
     }
-    g_saved_arena.small_cur = g_small_cur;
-    g_saved_arena.small_end = g_small_end;
     for (std::size_t i = 0; i < kNumSmallClasses; ++i) {
-      g_saved_arena.small_bins[i] = g_small_bins[i];
+      g_saved_arena.small_slabs[i] = g_small_slabs[i];
     }
     g_region_floor = g_heap_cur;
     clear_bins();
@@ -524,6 +671,8 @@ void arisca_wasm_arena_ctl(uint32_t op) noexcept {
     g_heap_cur = g_region_floor;
     clear_bins();
     clear_small_bins();
+  } else if (op == 3U) {
+    wasm_heap_reset(g_tier_reset_end > g_safe_end ? g_tier_reset_end : g_safe_end);
   } else {
     g_heap_cur = g_saved_arena.heap_cur;
     g_region_floor = g_saved_arena.region_floor;
@@ -531,10 +680,8 @@ void arisca_wasm_arena_ctl(uint32_t op) noexcept {
     for (std::size_t i = 0; i < kNumBins; ++i) {
       g_free_bins[i] = g_saved_arena.free_bins[i];
     }
-    g_small_cur = g_saved_arena.small_cur;
-    g_small_end = g_saved_arena.small_end;
     for (std::size_t i = 0; i < kNumSmallClasses; ++i) {
-      g_small_bins[i] = g_saved_arena.small_bins[i];
+      g_small_slabs[i] = g_saved_arena.small_slabs[i];
     }
   }
 }
@@ -570,7 +717,9 @@ uint32_t arisca_wasm_solve_aig(uint32_t aig_off, uint32_t art_off, uint32_t max_
   uint32_t n_out = 0U;
   uint32_t ands_off = 0U;
   uint32_t olit_off = 0U;
-  uint32_t safe_end = art_off + max_art;
+  // Do NOT pre-reserve `art_off + max_art` (up to 32 MiB) ahead of the heap; instead start the
+  // heap right at `art_off` and overlap-safely `memmove` the final `.art` bytes at exit.
+  uint32_t safe_end = art_off;
 
   auto bump_safe = [&](uint32_t end_off) {
     if (end_off > safe_end) safe_end = end_off;
@@ -622,7 +771,8 @@ uint32_t arisca_wasm_solve_aig(uint32_t aig_off, uint32_t art_off, uint32_t max_
   if (maxvar_u64 > 0x3FFFFFF0ULL) return 0U;
   const uint32_t maxlit = 2U * static_cast<uint32_t>(maxvar_u64) + 1U;
 
-  // Reset freestanding heap strictly above caller's input and output buffers.
+  // Reset freestanding heap strictly above caller's input buffers (and `art_off`).
+  g_safe_end = safe_end;
   wasm_heap_reset(safe_end);
 
   uint32_t written_len = 0U;
@@ -645,6 +795,8 @@ uint32_t arisca_wasm_solve_aig(uint32_t aig_off, uint32_t art_off, uint32_t max_
       if (lit > maxlit) return 0U;
       aig.outs.push_back(lit);
     }
+    // Preserve `aig.ands` and `aig.outs` across portfolio-tier heap resets (`op == 3U`).
+    g_tier_reset_end = align16(g_heap_cur);
 
     arisca::SolveConfig cfg;
     cfg.spec = spec;
@@ -653,15 +805,20 @@ uint32_t arisca_wasm_solve_aig(uint32_t aig_off, uint32_t art_off, uint32_t max_
     cfg.threads = 1U;
 
     const arisca::SolveOutcome outcome = arisca::solve_aig(aig, cfg);
+    const uint32_t cur_mem_bytes = wasm_mem_bytes();
     if (outcome.status == arisca::SolveStatus::Ok &&
         !outcome.art_bytes.empty() &&
-        outcome.art_bytes.size() <= static_cast<std::size_t>(max_art)) {
+        outcome.art_bytes.size() <= static_cast<std::size_t>(max_art) &&
+        art_off <= cur_mem_bytes &&
+        outcome.art_bytes.size() <= static_cast<std::size_t>(cur_mem_bytes - art_off)) {
       auto* dst = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(art_off));
-      ::memcpy(dst, outcome.art_bytes.data(), outcome.art_bytes.size());
+      ::memmove(dst, outcome.art_bytes.data(), outcome.art_bytes.size());
       written_len = static_cast<uint32_t>(outcome.art_bytes.size());
     }
   }
-  wasm_heap_reset(safe_end);
+  const uint32_t art_end = art_off + written_len;
+  const uint32_t post_art_end = art_end > safe_end ? art_end : safe_end;
+  wasm_heap_reset(post_art_end);
   return written_len;
 }
 
