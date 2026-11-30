@@ -161,8 +161,8 @@ end
   r1.ensureEmpty "import section"
 
 /-- Parse Table section (id 4): allow at most 1 unused table (verified empty with `0`
-elements and `0` `call_indirect`). -/
-@[expose] def decodeTableSectionUnused (r : Reader) : Except String Unit := do
+elements and `0` `call_indirect`), returning declared table count (`0` or `1`). -/
+@[expose] def decodeTableSectionUnused (r : Reader) : Except String Nat := do
   let (count, cur) ← decodeU32 r
   if count > 1 then
     throw s!"multiple tables ({count}) unsupported in WebAssembly normalizer"
@@ -180,6 +180,7 @@ elements and `0` `call_indirect`). -/
       rCur := rMax
     | _ => throw s!"invalid table limits flag {flag} at offset {rElem.pos}"
   rCur.ensureEmpty "table section"
+  .ok count.toNat
 
 /-- Parse Element section (id 9): only `0` element segments allowed. -/
 @[expose] def decodeElemSectionEmpty (r : Reader) : Except String Unit := do
@@ -230,13 +231,18 @@ elements and `0` `call_indirect`). -/
   r1.ensureEmpty "datacount section"
   .ok count.toNat
 
-/-- Parse Code section (id 10) into `RawWFunc` definitions. -/
-@[expose] def decodeRawCodeSection (r : Reader) (fnCount : Nat) (typeIndices : List Nat)
-    (fnNames : List (Nat × String)) : Except String (List RawWFunc) := do
+/-- Parse Code section (id 10) into `RawWFunc` definitions with collision-free internal names
+and forwarding stubs for secondary function export aliases. -/
+@[expose] def decodeRawCodeSection (r : Reader) (fnCount : Nat) (types : List WFuncTy)
+    (typeIndices : List Nat) (fnExports : List (Nat × String)) : Except String (List RawWFunc) := do
   let (count, r1) ← decodeU32 r
   if count.toNat != fnCount then
     throw s!"function section count ({fnCount}) != code section count ({count})"
+  let mut usedNames : Std.HashSet String := {}
+  for (_, nm) in fnExports do
+    usedNames := usedNames.insert nm
   let mut funcs : Array RawWFunc := Array.emptyWithCapacity fnCount
+  let mut aliases : Array RawWFunc := #[]
   let mut cur := r1
   for i in [0:fnCount] do
     let (bodySize, rBodySize) ← decodeU32 cur
@@ -262,11 +268,22 @@ elements and `0` `call_indirect`). -/
     if endedElse then throw s!"function {i} code body terminated with unexpected 'else'"
     rEnd.ensureEmpty s!"function {i} code body"
     let tIdx := typeIndices[i]?.getD 0
-    let expName? := (fnNames.find? (·.1 == i)).map (·.2)
-    let fnName := expName?.getD s!"wasm_fn_{i}"
-    funcs := funcs.push ⟨fnName, tIdx, locals.toList, body, expName?.isSome⟩
+    let exps := (fnExports.filter (·.1 == i)).map (·.2)
+    let (fnName, isExp) ← match exps with
+      | [] =>
+        let nm := pickFreshFnNameSet usedNames s!"wasm_fn_{i}"
+        usedNames := usedNames.insert nm
+        pure (nm, false)
+      | prim :: rest =>
+        let paramsLen := match types[tIdx]? with | some ft => ft.params.length | none => 0
+        let fwdBody := (List.range paramsLen).map (fun p => RawWInstr.leaf (.local_get p)) ++
+          [.leaf (.call i)]
+        for aliasName in rest do
+          aliases := aliases.push ⟨aliasName, tIdx, [], fwdBody, true⟩
+        pure (prim, true)
+    funcs := funcs.push ⟨fnName, tIdx, locals.toList, body, isExp⟩
   cur.ensureEmpty "code section"
-  .ok funcs.toList
+  .ok (funcs ++ aliases).toList
 
 /-- WebAssembly binary section order rank (`1..9`, `12` DataCount, `10` Code, `11` Data). -/
 @[expose] def wasmSectionRank (secId : UInt8) : Except String Nat :=
@@ -296,6 +313,7 @@ elements and `0` `call_indirect`). -/
   let mut lastRank : Nat := 0
   let mut types : List WFuncTy := []
   let mut typeIndices : List Nat := []
+  let mut numTables : Nat := 0
   let mut memory : Option WMemSpec := none
   let mut globals : List WGlobalDecl := []
   let mut fnExports : List (Nat × String) := []
@@ -321,14 +339,17 @@ elements and `0` `call_indirect`). -/
     | 1 => types ← decodeTypeSection secReader
     | 2 => decodeImportSectionEmpty secReader
     | 3 => typeIndices ← decodeFuncSection secReader
-    | 4 => decodeTableSectionUnused secReader
+    | 4 => numTables ← decodeTableSectionUnused secReader
     | 5 => memory ← decodeMemorySection secReader
     | 6 => globals ← decodeGlobalSection secReader
-    | 7 => fnExports ← decodeExportSection secReader
+    | 7 =>
+      let numMems := if memory.isSome then 1 else 0
+      fnExports ← decodeExportSectionChecked typeIndices.length numTables numMems globals.length
+        secReader
     | 9 => decodeElemSectionEmpty secReader
     | 12 => dataCount? ← some <$> decodeDataCountSection secReader
     | 10 =>
-      funcs ← decodeRawCodeSection secReader typeIndices.length typeIndices fnExports
+      funcs ← decodeRawCodeSection secReader typeIndices.length types typeIndices fnExports
       seenCode := true
     | 11 => dataSegs ← decodeDataSection secReader
     | _ => throw s!"unexpected section id {secId}"
@@ -571,11 +592,14 @@ slots, optional shadow-stack pointer, and `initFlagSlot := 1`. -/
       let (s2, w2) := revInts[j]!
       if intervalsOverlap s1 w1 s2 w2 then
         throw s!"normalizeRawModule: overlapping slot addresses {s1} and {s2}"
+  let initBytes := (raw.memory.map (·.initPages)).getD 0 * 65536
   for seg in raw.dataSegs do
     let base := seg.offset.toNat
     let len := seg.data.size
-    if base + len > 2 ^ 32 then
-      throw s!"normalizeRawModule: data segment at {base} overflows 32-bit address space"
+    if base + len > 2 ^ 32 || base + len > initBytes then
+      let msg :=
+        s!"normalizeRawModule: data segment [{base}, {base + len}) out of bounds (init={initBytes})"
+      throw msg
     for (s, w) in intervals do
       if intervalsOverlap base len s w then
         throw s!"normalizeRawModule: data segment [{base}, {base + len}) overlaps slot {s}"
