@@ -3,13 +3,21 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import c0_layout  # noqa: E402
+from lean_imports import parse_imports_text, strip_lean_code  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -27,12 +35,19 @@ def _run_preflight(
     head_files: dict[str, str],
     *,
     untracked_files: dict[str, str] | None = None,
+    delete_files: tuple[str, ...] = (),
+    commit_msg: str = "change",
 ) -> subprocess.CompletedProcess[str]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         scripts = root / "scripts"
         scripts.mkdir()
-        for name in ("preflight.sh", "lean_imports.py"):
+        for name in (
+            "preflight.sh",
+            "lean_imports.py",
+            "c0_layout.py",
+            "c0_legacy_baseline.json",
+        ):
             shutil.copy2(SCRIPTS_DIR / name, scripts / name)
         (scripts / "check_firewall.py").write_text(
             "import sys\nsys.exit(0)\n", encoding="utf-8"
@@ -56,9 +71,13 @@ def _run_preflight(
             p = root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(txt, encoding="utf-8")
-        if head_files:
+        for rel in delete_files:
+            p = root / rel
+            if p.exists():
+                p.unlink()
+        if head_files or delete_files:
             _git(root, "add", "-A")
-            _git(root, "commit", "-m", "change")
+            _git(root, "commit", "-m", commit_msg)
 
         for rel, txt in (untracked_files or {}).items():
             p = root / rel
@@ -514,6 +533,532 @@ class TestPreflightGuards(unittest.TestCase):
             },
         )
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_arisca_spec_cardinality_and_ar_build_r_universe(self) -> None:
+        # (a) Arisca Spec/Parse/ar_pnum.lean with 2 unrelated specs -> FAIL.
+        res_bad = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                "LeanQbe/T/Examples/Arisca/Spec/Parse/ar_pnum.lean": (
+                    "module\n"
+                    "@[expose] def arPnumSpec : Spec [i64] [i64] := id\n"
+                    "@[expose] def arPchSpec : Spec [i64] [i64] := id\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_bad.returncode, 0, res_bad.stdout + res_bad.stderr)
+        self.assertIn("at most 1 `: Spec` contract", res_bad.stderr)
+
+        # Uppercase C-fn stem `ar_build_R` must PASS when present in Arisca/Src/Poly.lean.
+        res_ok = _run_preflight(
+            {
+                "LeanQbe/T/Examples/Arisca/Src/Poly.lean": (
+                    'module\narisca_c0! poly "\nvoid ar_build_R(u64 x) { }\n"\n'
+                ),
+            },
+            {
+                "LeanQbe/T/Examples/Arisca/Spec/Poly/ar_build_R.lean": (
+                    "module\n@[expose] def arBuildRSpec : Spec [i64] [] := id\n"
+                ),
+                "LeanQbe/T/Examples/Arisca/Proofs/Poly/ar_build_R.lean": (
+                    "module\npublic theorem ar_build_R_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+        # Unknown C fn stem in Spec/Poly when Src/Poly.lean exists -> FAIL.
+        res_unknown_fn = _run_preflight(
+            {
+                "LeanQbe/T/Examples/Arisca/Src/Poly.lean": (
+                    'module\narisca_c0! poly "\nvoid ar_build_R(u64 x) { }\n"\n'
+                ),
+            },
+            {
+                "LeanQbe/T/Examples/Arisca/Spec/Poly/ar_not_a_fn.lean": (
+                    "module\n@[expose] def arNotAFnSpec : Spec [i64] [] := id\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_unknown_fn.returncode, 0)
+        self.assertIn("is not a C function", res_unknown_fn.stderr)
+
+    def test_bitblast_proofs_no_wp_grab_bag(self) -> None:
+        # (b) Bitblast/Proofs/OpsCore/Wp0.lean -> FAIL.
+        res = _run_preflight(
+            {"README.md": "ok\n"},
+            {"LeanQbe/T/Examples/Bitblast/Proofs/OpsCore/Wp0.lean": "module\ndef x : Nat := 1\n"},
+        )
+        self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("legacy `Wp*.lean` grab-bag filename forbidden in Bitblast/Proofs/", res.stderr)
+
+    def test_lcnf_and_cross_scope_legacy_proof_imports_rejected(self) -> None:
+        # (c) LeanLCNF/Runtime/Proofs/Strings/lcnf_string_push.lean importing LcnfC0ContainersProof2 -> FAIL.
+        res_lcnf = _run_preflight(
+            {"LeanQbe/T/LeanLCNF/LcnfC0ContainersProof2.lean": "module\ndef x : Nat := 1\n"},
+            {
+                "LeanQbe/T/LeanLCNF/Runtime/Proofs/Strings/lcnf_string_push.lean": (
+                    "module\n"
+                    "import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof2\n"
+                    "public theorem lcnf_string_push_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_lcnf.returncode, 0, res_lcnf.stdout + res_lcnf.stderr)
+        self.assertIn("forbidden legacy `LeanLCNF.LcnfC0*Proof/Spec` import", res_lcnf.stderr)
+
+        # Cross-scope legacy import (Arisca/Spec importing Bitblast.Proof.*) -> FAIL.
+        res_cross = _run_preflight(
+            {"LeanQbe/T/Examples/Bitblast/Proof/Aig.lean": "module\ndef x : Nat := 1\n"},
+            {
+                "LeanQbe/T/Examples/Arisca/Spec/Parse/ar_pnum.lean": (
+                    "module\n"
+                    "import LeanQbe.T.Examples.Bitblast.Proof.Aig\n"
+                    "@[expose] def arPnumSpec : Spec [i64] [i64] := id\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_cross.returncode, 0, res_cross.stdout + res_cross.stderr)
+        self.assertIn("forbidden legacy `Bitblast.Proof.*` import", res_cross.stderr)
+
+    def test_r7_framecalc_check_required_and_gf_touch_fails(self) -> None:
+        # (d) FC file with framecalc.check false -> FAIL; unset -> FAIL; true -> PASS.
+        fc_path = "LeanQbe/T/Examples/Arisca/Proofs/Parse/ar_pnum.lean"
+        res_false = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                fc_path: (
+                    "module\n"
+                    "set_option framecalc.check false\n"
+                    "public theorem ar_pnum_wp : True := by\n"
+                    "  fsteps\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_false.returncode, 0, res_false.stdout + res_false.stderr)
+        self.assertIn("framecalc.check false", res_false.stderr)
+
+        res_unset = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                fc_path: (
+                    "module\n"
+                    "public theorem ar_pnum_wp : True := by\n"
+                    "  framecalc\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_unset.returncode, 0, res_unset.stdout + res_unset.stderr)
+        self.assertIn("missing `set_option framecalc.check true`", res_unset.stderr)
+
+        res_true = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                fc_path: (
+                    "module\n"
+                    "set_option framecalc.check true\n"
+                    "public theorem ar_pnum_wp : True := by\n"
+                    "  fsteps\n"
+                ),
+            },
+        )
+        self.assertEqual(res_true.returncode, 0, res_true.stdout + res_true.stderr)
+
+        # Touching a grandfathered Kissat file without flipping to `framecalc.check true` -> FAIL.
+        gf_path = "LeanQbe/T/Examples/Kissat/Proofs/Arena/kissat_arena_next.lean"
+        res_gf_bad = _run_preflight(
+            {
+                gf_path: (
+                    "module\n"
+                    "set_option framecalc.check false\n"
+                    "public theorem kissat_arena_next_wp : True := by\n"
+                    "  fsteps\n"
+                ),
+            },
+            {
+                gf_path: (
+                    "module\n"
+                    "set_option framecalc.check false\n"
+                    "public theorem kissat_arena_next_wp : True := by\n"
+                    "  fsteps -- touched\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_gf_bad.returncode, 0, res_gf_bad.stdout + res_gf_bad.stderr)
+        self.assertIn("grandfathered file modified", res_gf_bad.stderr)
+
+        res_gf_fixed = _run_preflight(
+            {
+                gf_path: (
+                    "module\n"
+                    "set_option framecalc.check false\n"
+                    "public theorem kissat_arena_next_wp : True := by\n"
+                    "  fsteps\n"
+                ),
+            },
+            {
+                gf_path: (
+                    "module\n"
+                    "set_option framecalc.check true\n"
+                    "public theorem kissat_arena_next_wp : True := by\n"
+                    "  fsteps\n"
+                ),
+            },
+        )
+        self.assertEqual(res_gf_fixed.returncode, 0, res_gf_fixed.stdout + res_gf_fixed.stderr)
+
+    def test_r10_legacy_ratchet_and_new_legacy_wp_ban(self) -> None:
+        # (e) Arisca/Proof/Poly1.lean +1 line above baseline (848) -> FAIL; -10 lines -> PASS.
+        poly1 = "LeanQbe/T/Examples/Arisca/Proof/Poly1.lean"
+        base_lines = ["module"] + [f"-- line {i}" for i in range(847)]
+        res_grow = _run_preflight(
+            {poly1: "\n".join(base_lines) + "\n"},
+            {poly1: "\n".join(base_lines + ["-- extra"]) + "\n"},
+        )
+        self.assertNotEqual(res_grow.returncode, 0, res_grow.stdout + res_grow.stderr)
+        self.assertIn("legacy file grew from 848 to 849 LOC", res_grow.stderr)
+
+        res_shrink = _run_preflight(
+            {poly1: "\n".join(base_lines) + "\n"},
+            {poly1: "\n".join(base_lines[:-10]) + "\n"},
+        )
+        self.assertEqual(res_shrink.returncode, 0, res_shrink.stdout + res_shrink.stderr)
+
+        # (f) New Cec/Proof/Foo.lean with `theorem cec_x_wp` -> FAIL.
+        res_cec = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                "LeanQbe/T/Examples/Cec/Proof/Foo.lean": (
+                    "module\n"
+                    "public theorem cec_x_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_cec.returncode, 0, res_cec.stdout + res_cec.stderr)
+        self.assertIn("forbidden from defining public C-fn WP theorem `cec_x_wp`", res_cec.stderr)
+
+        # New Bitblast/Proof/NewFoo.lean defining a known C-fn `_wp` -> FAIL.
+        res_bb_wp = _run_preflight(
+            {"LeanQbe/T/Examples/Bitblast/Src/Aig.lean": 'module\nbitblast_c0! aig "\nu32 bv_aig_not(u32 x) { return x ^ 1u; }\n"\n'},
+            {
+                "LeanQbe/T/Examples/Bitblast/Proof/NewFoo.lean": (
+                    "module\n"
+                    "public theorem bv_aig_not_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_bb_wp.returncode, 0, res_bb_wp.stdout + res_bb_wp.stderr)
+        self.assertIn("forbidden from defining public C-fn WP theorem `bv_aig_not_wp`", res_bb_wp.stderr)
+
+        # New Kissat/Proof/Reduce/ShimTest.lean defining `*_legacy_le` (no `_wp`) -> PASS.
+        res_shim = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                "LeanQbe/T/Examples/Kissat/Proof/Reduce/ShimTest.lean": (
+                    "module\n"
+                    "public theorem kissat_reduce_legacy_le : True := trivial\n"
+                ),
+            },
+        )
+        self.assertEqual(res_shim.returncode, 0, res_shim.stdout + res_shim.stderr)
+
+        # Bumping baseline JSON without `C0-Legacy-Growth:` commit trailer -> FAIL; with trailer -> PASS.
+        base_json = json.loads((SCRIPTS_DIR / "c0_legacy_baseline.json").read_text(encoding="utf-8"))
+        bumped_json = dict(base_json)
+        bumped_json[poly1] = base_json[poly1] + 1
+        res_no_trailer = _run_preflight(
+            {poly1: "\n".join(base_lines) + "\n"},
+            {
+                poly1: "\n".join(base_lines + ["-- extra"]) + "\n",
+                "scripts/c0_legacy_baseline.json": json.dumps(bumped_json, indent=2) + "\n",
+            },
+        )
+        self.assertNotEqual(res_no_trailer.returncode, 0)
+        self.assertIn("C0-Legacy-Growth:", res_no_trailer.stderr)
+
+        res_with_trailer = _run_preflight(
+            {poly1: "\n".join(base_lines) + "\n"},
+            {
+                poly1: "\n".join(base_lines + ["-- extra"]) + "\n",
+                "scripts/c0_legacy_baseline.json": json.dumps(bumped_json, indent=2) + "\n",
+            },
+            commit_msg="chore: temporary growth\n\nC0-Legacy-Growth: test approved growth\n",
+        )
+        self.assertEqual(res_with_trailer.returncode, 0, res_with_trailer.stdout + res_with_trailer.stderr)
+
+    def test_r8_one_home_and_r9_one_way_hubs(self) -> None:
+        # (g) Leaf importing Spec.Parse hub -> FAIL; exempt Spec.Ctx or leaf Spec.Parse.ar_pnum -> PASS.
+        res_hub = _run_preflight(
+            {"LeanQbe/T/Examples/Arisca/Spec/Parse.lean": "module\ndef h : Nat := 1\n"},
+            {
+                "LeanQbe/T/Examples/Arisca/Proofs/Poly/ar_mcmp.lean": (
+                    "module\n"
+                    "import LeanQbe.T.Examples.Arisca.Spec.Parse\n"
+                    "public theorem ar_mcmp_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_hub.returncode, 0, res_hub.stdout + res_hub.stderr)
+        self.assertIn("one-way hub violation", res_hub.stderr)
+
+        res_ok_leaf = _run_preflight(
+            {
+                "LeanQbe/T/Examples/Arisca/Spec/Ctx.lean": "module\ndef ctx : Nat := 1\n",
+                "LeanQbe/T/Examples/Arisca/Spec/Parse/ar_pnum.lean": (
+                    "module\n@[expose] def arPnumSpec : Spec [i64] [i64] := id\n"
+                ),
+            },
+            {
+                "LeanQbe/T/Examples/Arisca/Proofs/Poly/ar_mcmp.lean": (
+                    "module\n"
+                    "import LeanQbe.T.Examples.Arisca.Spec.Ctx\n"
+                    "import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pnum\n"
+                    "public theorem ar_mcmp_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertEqual(res_ok_leaf.returncode, 0, res_ok_leaf.stdout + res_ok_leaf.stderr)
+
+        # R8: public `<c_fn>_wp` in wrong home -> FAIL; `-- c0-scc:` -> PASS.
+        src_parse = 'module\narisca_c0! parse "\nu32 ar_pnum(u64 x) { return 0; }\nu32 ar_pch(u64 x) { return 0; }\n"\n'
+        res_wrong_home = _run_preflight(
+            {"LeanQbe/T/Examples/Arisca/Src/Parse.lean": src_parse},
+            {
+                "LeanQbe/T/Examples/Arisca/Proofs/Parse/Helpers.lean": (
+                    "module\n"
+                    "public theorem ar_pnum_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_wrong_home.returncode, 0, res_wrong_home.stdout + res_wrong_home.stderr)
+        self.assertIn("may live only in", res_wrong_home.stderr)
+
+        res_scc = _run_preflight(
+            {"LeanQbe/T/Examples/Arisca/Src/Parse.lean": src_parse},
+            {
+                "LeanQbe/T/Examples/Arisca/Proofs/Parse/ar_pnum.lean": (
+                    "module\n"
+                    "-- c0-scc: ar_pnum ar_pch\n"
+                    "public theorem ar_pnum_wp : True := trivial\n"
+                    "public theorem ar_pch_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertEqual(res_scc.returncode, 0, res_scc.stdout + res_scc.stderr)
+
+    def test_r11_ported_function_lock(self) -> None:
+        # (h) Proofs/Parse/ar_pnum.lean present + legacy ParseBase.lean with >3L ar_pnum_wp -> FAIL.
+        parse_base = "LeanQbe/T/Examples/Arisca/Proof/ParseBase.lean"
+        full_wp = (
+            "module\n"
+            "public theorem ar_pnum_wp : True := by\n"
+            "  have h1 : True := trivial\n"
+            "  have h2 : True := trivial\n"
+            "  have h3 : True := trivial\n"
+            "  exact h3\n"
+        )
+        res_bad = _run_preflight(
+            {parse_base: full_wp},
+            {
+                "LeanQbe/T/Examples/Arisca/Proofs/Parse/ar_pnum.lean": (
+                    "module\npublic theorem ar_pnum_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertNotEqual(res_bad.returncode, 0, res_bad.stdout + res_bad.stderr)
+        self.assertIn("R11 ported-function lock", res_bad.stderr)
+
+        # Replacing legacy ar_pnum_wp with <= 3-line shell -> PASS.
+        shell_wp = (
+            "module\n"
+            "public theorem ar_pnum_wp : True :=\n"
+            "  trivial\n"
+        )
+        res_ok = _run_preflight(
+            {parse_base: full_wp},
+            {
+                parse_base: shell_wp,
+                "LeanQbe/T/Examples/Arisca/Proofs/Parse/ar_pnum.lean": (
+                    "module\npublic theorem ar_pnum_wp : True := trivial\n"
+                ),
+            },
+        )
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_large_file_git_history_guard(self) -> None:
+        # Step 1c: (1) 105 KiB non-.lean -> FAIL; (2) 260 KiB .lean -> FAIL;
+        # (3) 50 KiB .txt / 120 KiB .lean -> PASS; (4) deleting/shrinking >100 KiB -> PASS.
+        res_big_data = _run_preflight(
+            {"README.md": "ok\n"},
+            {"docs/big.xml": "x" * (105 * 1024)},
+        )
+        self.assertNotEqual(res_big_data.returncode, 0, res_big_data.stdout + res_big_data.stderr)
+        self.assertIn("large non-.lean file", res_big_data.stderr)
+
+        big_lean_line = "-- " + ("a" * 77) + "\n"  # 80 bytes/line
+        res_big_lean = _run_preflight(
+            {"README.md": "ok\n"},
+            {"LeanQbe/T/BigBlob.lean": "module\n" + (big_lean_line * 3330)},
+        )
+        self.assertNotEqual(res_big_lean.returncode, 0, res_big_lean.stdout + res_big_lean.stderr)
+        self.assertIn("large .lean file", res_big_lean.stderr)
+
+        res_small_ok = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                "docs/ok.txt": "x" * (50 * 1024),
+                "LeanQbe/T/OkSize.lean": "module\n" + (big_lean_line * 1500),
+            },
+        )
+        self.assertEqual(res_small_ok.returncode, 0, res_small_ok.stdout + res_small_ok.stderr)
+
+        res_shrink_ok = _run_preflight(
+            {"third_party/old_big.txt": "x" * (150 * 1024)},
+            {"third_party/old_big.txt": "x" * (110 * 1024)},
+        )
+        self.assertEqual(res_shrink_ok.returncode, 0, res_shrink_ok.stdout + res_shrink_ok.stderr)
+
+        res_grow_existing_bad = _run_preflight(
+            {"third_party/old_big.txt": "x" * (150 * 1024)},
+            {"third_party/old_big.txt": "x" * (160 * 1024)},
+        )
+        self.assertNotEqual(res_grow_existing_bad.returncode, 0)
+        self.assertIn("large non-.lean file", res_grow_existing_bad.stderr)
+
+        res_delete_ok = _run_preflight(
+            {"third_party/old_big.txt": "x" * (150 * 1024)},
+            {},
+            delete_files=("third_party/old_big.txt",),
+        )
+        self.assertEqual(res_delete_ok.returncode, 0, res_delete_ok.stdout + res_delete_ok.stderr)
+
+    def test_baseline_cli_shrink_only_prune_and_allow_growth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            poly1 = root / "LeanQbe/T/Examples/Arisca/Proof/Poly1.lean"
+            poly1.parent.mkdir(parents=True, exist_ok=True)
+            poly1.write_text("module\ndef x : Nat := 1\n", encoding="utf-8")
+
+            self.assertEqual(
+                c0_layout.main(["baseline", "--root", str(root), "--write"]),
+                0,
+            )
+            bpath = root / c0_layout.BASELINE_REL_PATH
+            self.assertEqual(c0_layout.load_legacy_baseline(bpath), {
+                "LeanQbe/T/Examples/Arisca/Proof/Poly1.lean": 2,
+            })
+
+            # Growth rejected without --allow-growth.
+            poly1.write_text("module\ndef x : Nat := 1\ndef y : Nat := 2\n", encoding="utf-8")
+            self.assertNotEqual(
+                c0_layout.main(["baseline", "--root", str(root), "--write"]),
+                0,
+            )
+            # Allowed with --allow-growth "<reason>".
+            self.assertEqual(
+                c0_layout.main([
+                    "baseline", "--root", str(root), "--write", "--allow-growth", "test reason"
+                ]),
+                0,
+            )
+            self.assertEqual(c0_layout.load_legacy_baseline(bpath)[
+                "LeanQbe/T/Examples/Arisca/Proof/Poly1.lean"
+            ], 3)
+
+            # Deleting the file and running --prune removes it.
+            poly1.unlink()
+            self.assertEqual(
+                c0_layout.main(["baseline", "--root", str(root), "--prune"]),
+                0,
+            )
+            self.assertEqual(c0_layout.load_legacy_baseline(bpath), {})
+
+    def test_grandfather_sets_self_pruning_and_repo_audit_clean(self) -> None:
+        # Self-pruning: every gf_* entry in SCOPES must still exist AND still violate its rule.
+        cfn_cache: dict[tuple[str, str], frozenset[str] | None] = {}
+        for scope in c0_layout.SCOPES:
+            for rel in sorted(scope.gf_public_section):
+                p = REPO_ROOT / rel
+                self.assertTrue(p.is_file(), f"Missing gf_public_section file: {rel}")
+                cleaned = strip_lean_code(p.read_text(encoding="utf-8"))
+                self.assertTrue(
+                    any(c0_layout.PUBLIC_SECTION_RE.match(ln.strip()) for ln in cleaned.splitlines()),
+                    f"Fixed gf_public_section entry should be pruned: {rel}",
+                )
+
+            for rel, defs in sorted(scope.gf_spec_base_defs.items()):
+                p = REPO_ROOT / rel
+                self.assertTrue(p.is_file(), f"Missing gf_spec_base_defs file: {rel}")
+                raw = p.read_text(encoding="utf-8")
+                raw_lines = raw.splitlines()
+                cleaned_lines = strip_lean_code(raw).splitlines()
+                while len(cleaned_lines) < len(raw_lines):
+                    cleaned_lines.append("")
+                found_names = {sd.name for sd in c0_layout.extract_spec_defs(raw_lines, cleaned_lines)}
+                for d in defs:
+                    self.assertIn(d, found_names, f"Fixed gf_spec_base_defs `{d}` in {rel} should be pruned")
+
+            for rel in sorted(scope.gf_fc_check_off):
+                p = REPO_ROOT / rel
+                self.assertTrue(p.is_file(), f"Missing gf_fc_check_off file: {rel}")
+                cleaned = strip_lean_code(p.read_text(encoding="utf-8"))
+                self.assertRegex(cleaned, c0_layout.FC_TACTIC_RE, f"No FC tactics left in {rel}")
+                has_true = bool(c0_layout.FC_CHECK_TRUE_RE.search(cleaned))
+                has_false = bool(c0_layout.FC_CHECK_FALSE_RE.search(cleaned))
+                self.assertFalse(
+                    has_true and not has_false,
+                    f"Fixed gf_fc_check_off entry should be pruned: {rel}",
+                )
+
+            for rel in sorted(scope.gf_spec_fn_universe):
+                p = REPO_ROOT / rel
+                self.assertTrue(p.is_file(), f"Missing gf_spec_fn_universe file: {rel}")
+                subsys = p.relative_to(REPO_ROOT / scope.root / "Spec").parts[0]
+                cfns = c0_layout.extract_subsys_cfns(scope, subsys, REPO_ROOT, cfn_cache)
+                self.assertIsNotNone(cfns)
+                self.assertNotIn(p.stem, cfns or (), f"Fixed gf_spec_fn_universe should be pruned: {rel}")
+
+            for rel in sorted(scope.gf_proofs_fn_home):
+                p = REPO_ROOT / rel
+                self.assertTrue(p.is_file(), f"Missing gf_proofs_fn_home file: {rel}")
+                subsys = p.relative_to(REPO_ROOT / scope.root / "Proofs").parts[0]
+                cfns = c0_layout.extract_subsys_cfns(scope, subsys, REPO_ROOT, cfn_cache)
+                self.assertIsNotNone(cfns)
+                self.assertNotIn(p.stem, cfns or (), f"Fixed gf_proofs_fn_home should be pruned: {rel}")
+
+            for rel, hubs in sorted(scope.gf_hub_imports.items()):
+                p = REPO_ROOT / rel
+                self.assertTrue(p.is_file(), f"Missing gf_hub_imports file: {rel}")
+                _, imps = parse_imports_text(p.read_text(encoding="utf-8"))
+                imp_mods = {imp.module for imp in imps}
+                for h in hubs:
+                    self.assertIn(h, imp_mods, f"Fixed gf_hub_imports `{h}` in {rel} should be pruned")
+
+            ported = c0_layout._collect_ported_fns(scope, REPO_ROOT)
+            for rel, thms in sorted(scope.gf_ported_lock.items()):
+                p = REPO_ROOT / rel
+                self.assertTrue(p.is_file(), f"Missing gf_ported_lock file: {rel}")
+                raw = p.read_text(encoding="utf-8")
+                raw_lines = raw.splitlines()
+                cleaned_lines = strip_lean_code(raw).splitlines()
+                while len(cleaned_lines) < len(raw_lines):
+                    cleaned_lines.append("")
+                uses_mod, _ = parse_imports_text(raw)
+                wp_map = {
+                    wt.name: wt.body_lines
+                    for wt in c0_layout.extract_wp_theorems(raw_lines, cleaned_lines, uses_mod)
+                }
+                for thm in thms:
+                    fn = thm[:-3]
+                    self.assertIn(fn, ported, f"Ported proof missing for gf_ported_lock `{thm}`")
+                    self.assertGreater(
+                        wp_map.get(thm, 0), 3,
+                        f"Fixed gf_ported_lock `{thm}` in {rel} should be pruned",
+                    )
+
+        audit = c0_layout.audit_scopes(REPO_ROOT)
+        self.assertTrue(audit["ok"], f"Unexpected audit violations: {audit['violations']}")
 
 
 if __name__ == "__main__":

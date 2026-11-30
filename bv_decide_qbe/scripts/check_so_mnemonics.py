@@ -45,7 +45,7 @@ ARM64_ALIASES: dict[str, set[str]] = {
     "add": {"add", "mov"},
     "adds": {"adds", "cmn"},
     "sub": {"sub", "neg"},
-    "subs": {"subs", "cmp"},
+    "subs": {"subs", "cmp", "negs"},
     "ands": {"ands", "tst"},
     "orr": {"orr", "mov"},
     "orn": {"orn", "mvn"},

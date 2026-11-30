@@ -2,6 +2,10 @@ module
 
 public import BvDecideQbe.JitRuntime
 public import BvDecideQbe.JitSolvers
+public import BvDecideQbe.Tactic
+public import BvDecideQbe.FFI
+public import BvDecideQbe.Encode
+public import BvDecideQbe.Counterexample
 public import BvDecideQbeTest.TestCommon
 public import LeanQbe.T.Asm.JitImage
 public import LeanQbe.T.Amd64.Asm.JitImage
@@ -12,6 +16,10 @@ public import LeanQbe.T.Examples.Kissat.Plain
 public import LeanQbe.T.Examples.BvDecideBridge
 meta import BvDecideQbe.JitRuntime
 meta import BvDecideQbe.JitSolvers
+meta import BvDecideQbe.Tactic
+meta import BvDecideQbe.FFI
+meta import BvDecideQbe.Encode
+meta import BvDecideQbe.Counterexample
 meta import BvDecideQbeTest.TestCommon
 meta import LeanQbe.T.Asm.JitImage
 meta import LeanQbe.T.Amd64.Asm.JitImage
@@ -213,10 +221,63 @@ private def testKissatPlainEval : IO Unit := do
   assertTrue "KissatPlain fuel=0 returns unknown" (r0 == .unknown)
   IO.println s!"[JitEvalTest] KissatPlain ({img.text.size}B .text): PASS"
 
+/-- Real BitVec theorem proved by `bv_decide_qbe` under `.jit` via
+`config := { backend := .jit }`. -/
+theorem thm_tactic_jit_cfg (x y z : BitVec 32) :
+    (((x &&& y) ||| (x &&& ~~~y)) ^^^ z) = (x ^^^ z) := by
+  bv_decide_qbe (config := { backend := .jit })
+
+set_option bv_decide_qbe.backend "jit" in
+/-- Real BitVec theorem proved by `bv_decide_qbe` via `set_option bv_decide_qbe.backend "jit"`. -/
+theorem thm_tactic_jit_opt (x y : BitVec 64) :
+    ((x ^^^ y) + ((x &&& y) <<< 1#64)) = (x + y) := by
+  bv_decide_qbe
+
+/-- Reference theorem proved by `bv_decide_qbe` under default `.aot` backend. -/
+theorem thm_tactic_aot_ref (x y z : BitVec 32) :
+    (((x &&& y) ||| (x &&& ~~~y)) ^^^ z) = (x ^^^ z) := by
+  bv_decide_qbe (config := { backend := .aot })
+
+/-- Verify `BvDecideQbe.solveBVProg` with `.jit` agrees 100% with `.aot` (UNSAT + SAT model). -/
+private def testBackendParityEval : IO Unit := do
+  let c0 ← BvDecideQbe.jitBackendCallCount
+  let x8 : Std.Tactic.BVDecide.BVExpr 8 := .var 0
+  let y8 : Std.Tactic.BVDecide.BVExpr 8 := .var 1
+  let bvUnsat : Std.Tactic.BVDecide.BVLogicalExpr :=
+    .not (.literal (.bin (.un .not (.bin x8 .and y8)) .eq
+      (.bin (.un .not x8) .or (.un .not y8))))
+  let bvSat : Std.Tactic.BVDecide.BVLogicalExpr :=
+    .literal (.bin (.bin x8 .add (.const 1#8)) .eq (.const 0#8))
+  let some encU := BvDecideQbe.encode bvUnsat
+    | throw (IO.userError "encode bvUnsat failed")
+  let some encS := BvDecideQbe.encode bvSat
+    | throw (IO.userError "encode bvSat failed")
+  let aotU ← BvDecideQbe.solveBVProg encU.words (BvDecideQbe.estimateWorkSize encU.stats)
+    BvDecideQbe.defaultMaxWorkBytes 500000 .aot
+  let jitU ← BvDecideQbe.solveBVProg encU.words (BvDecideQbe.estimateWorkSize encU.stats)
+    BvDecideQbe.defaultMaxWorkBytes 500000 .jit
+  assertTrue "backend parity UNSAT AOT == JIT"
+    ((aotU matches .unsat _) && (jitU matches .unsat _))
+  let aotS ← BvDecideQbe.solveBVProg encS.words (BvDecideQbe.estimateWorkSize encS.stats)
+    BvDecideQbe.defaultMaxWorkBytes 500000 .aot
+  let jitS ← BvDecideQbe.solveBVProg encS.words (BvDecideQbe.estimateWorkSize encS.stats)
+    BvDecideQbe.defaultMaxWorkBytes 500000 .jit
+  match aotS, jitS with
+  | .sat mA, .sat mJ =>
+    assertTrue "backend parity SAT model byte-identical" (mA == mJ)
+    assertTrue "backend parity SAT model valid" (BvDecideQbe.decodeAndValidate bvSat encS mJ).isSome
+  | _, _ =>
+    throw (IO.userError "backend parity SAT mismatch between AOT and JIT")
+  let c1 ← BvDecideQbe.jitBackendCallCount
+  assertTrue s!"jitBackendCallCount incremented ({c0} -> {c1})" (c1 >= c0 + 2)
+  IO.println s!"[JitEvalTest] SolverBackend (.jit vs .aot) + tactic goals: PASS (jitCalls={c1})"
+
 def runEvalTests : IO Unit := do
+  BvDecideQbe.selfTestJitObjSecurity
   testKernelAndErrors
   testLratEval
   testKissatPlainEval
+  testBackendParityEval
   IO.println "JitEvalTest (#eval): ALL PASSED"
 
 #eval runEvalTests

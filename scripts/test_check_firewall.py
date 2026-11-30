@@ -12,7 +12,9 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+import c0_layout  # noqa: E402
 import check_firewall as cf  # noqa: E402
+from lean_imports import ANY_ATTR_RE, strip_lean_code  # noqa: E402
 
 
 class TestDataProofFirewall(unittest.TestCase):
@@ -230,9 +232,242 @@ class TestPurityFirewalls(unittest.TestCase):
     def test_default_check_firewall_stays_clean(self) -> None:
         groups = cf.run_audit(REPO_ROOT, require_isa=True, purity_ref=True)
         by_id = {g.leak_id: g for g in groups}
-        self.assertIn("LeanQbe/T/Examples/Vibesat/Ref/XorF2.lean", by_id["P-Ref"].files)
+        ref_files = set(by_id["P-Ref"].files)
+        for expected_ref in (
+            "LeanQbe/T/Examples/Kissat/Ref/Base.lean",
+            "LeanQbe/T/Examples/Vibesat/Ref/XorF2.lean",
+            "LeanQbe/T/Examples/Bitblast/Ref/Aig.lean",
+            "LeanQbe/T/Examples/Bitblast/Ref/BVProg.lean",
+            "LeanQbe/T/Examples/Bitblast/Ref/Tseitin.lean",
+        ):
+            self.assertIn(expected_ref, ref_files)
+        self.assertNotIn("LeanQbe/T/Examples/Kissat/Proof/Ref/Base.lean", ref_files)
         for g in groups:
             self.assertEqual(g.violations, [], f"{g.leak_id}: {g.violations}")
+
+        spec_files = set(cf.discover_purity_spec_files(REPO_ROOT))
+        self.assertIn("LeanQbe/T/Examples/Bitblast/Spec/HdrRecord.lean", spec_files)
+        self.assertNotIn("LeanQbe/T/Examples/Xed/Spec/Ast.lean", spec_files)
+        self.assertNotIn("LeanQbe/T/LeanLCNF/Sem/SpecNorm.lean", spec_files)
+        self.assertEqual(
+            cf.check_purity_spec_files(
+                REPO_ROOT, ["LeanQbe/T/Examples/Bitblast/Spec/HdrRecord.lean"], {}
+            ),
+            [],
+        )
+
+    def test_purity_path_regexes_cover_all_c0_scopes(self) -> None:
+        expected_names = {
+            "Kissat",
+            "Arisca",
+            "Bitblast",
+            "LeanLCNF/Runtime",
+            "LratBytes",
+            "Cec",
+            "Vibesat",
+        }
+        self.assertEqual({s.name for s in c0_layout.SCOPES}, expected_names)
+        for scope in c0_layout.SCOPES:
+            root = scope.root.rstrip("/")
+            ref_path = f"{root}/Ref/Mod.lean"
+            proof_ref_path = f"{root}/Proof/Ref/Mod.lean"
+            self.assertRegex(ref_path, cf.PURITY_REF_PATH_RE)
+            self.assertNotRegex(proof_ref_path, cf.PURITY_REF_PATH_RE)
+            self.assertNotRegex(ref_path, cf.PURITY_SPEC_PATH_RE)
+            for spec_path in (
+                f"{root}/Spec/HdrRecord.lean",
+                f"{root}/Spec/Sub/fn.lean",
+                f"{root}/Proof/Spec/Core.lean",
+                f"{root}/Proof/Sub/Spec.lean",
+                f"{root}/Proof/Sub/SpecHelpers.lean",
+            ):
+                self.assertRegex(spec_path, cf.PURITY_SPEC_PATH_RE)
+
+        for non_c0_path in (
+            "LeanQbe/T/Examples/Xed/Spec/Ast.lean",
+            "LeanQbe/T/LeanLCNF/Sem/SpecNorm.lean",
+            "Kraken/Ref/Foo.lean",
+            "LeanQbe/T/Examples/Arisca/WasmFull/Spec.lean",
+        ):
+            self.assertNotRegex(non_c0_path, cf.PURITY_REF_PATH_RE)
+            self.assertNotRegex(non_c0_path, cf.PURITY_SPEC_PATH_RE)
+
+    def test_multi_scope_purity_ref_and_spec_enforcement(self) -> None:
+        scope_cases = (
+            ("Kissat", "LeanQbe/T/Examples/Kissat", "LeanQbe.T.Examples.Kissat"),
+            ("Arisca", "LeanQbe/T/Examples/Arisca", "LeanQbe.T.Examples.Arisca"),
+            ("Bitblast", "LeanQbe/T/Examples/Bitblast", "LeanQbe.T.Examples.Bitblast"),
+            ("LeanLCNF/Runtime", "LeanQbe/T/LeanLCNF/Runtime", "LeanQbe.T.LeanLCNF.Runtime"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            for _, rel_root, mod_pfx in scope_cases:
+                wf(
+                    f"{rel_root}/Ref/Clean.lean",
+                    "module\n"
+                    f"public import {mod_pfx}.Ref.Base\n"
+                    "def pureFn (x : Nat) : Nat := x + 1\n",
+                )
+                wf(
+                    f"{rel_root}/Ref/Dirty.lean",
+                    "module\n"
+                    "public import Kraken.Mem\n"
+                    f"public import {mod_pfx}.Src.Core\n"
+                    f"public import {mod_pfx}.Spec.Core\n"
+                    "meta import Lean.Elab.Command\n"
+                    "theorem bad_ref : True := trivial\n",
+                )
+                wf(
+                    f"{rel_root}/Spec/Core.lean",
+                    "module\n"
+                    "public import LeanQbe.T.Logic.SpecTable\n"
+                    f"public import {mod_pfx}.Ref.Clean\n"
+                    "@[expose] def sharedInv : Prop := True\n",
+                )
+                wf(
+                    f"{rel_root}/Spec/Sub/DirtyFn.lean",
+                    "module\n"
+                    "public import LeanQbe.T.Logic.C0Step\n"
+                    f"public import {mod_pfx}.Spec.OtherSub\n"
+                    f"public import {mod_pfx}.Proof.Helper\n"
+                    f"import all {mod_pfx}.Ref.Clean\n"
+                    "meta import Lean.Elab.Command\n"
+                    "@[expose] def deps : List SpecEntry := []\n"
+                    "theorem bad_spec : True := trivial\n",
+                )
+
+            # Non-C0 directories must not be matched by P-Ref / P-Spec.
+            wf(
+                "LeanQbe/T/LeanLCNF/Sem/SpecNorm.lean",
+                "module\ntheorem sem_ok : True := trivial\n",
+            )
+            wf(
+                "LeanQbe/T/Examples/Xed/Spec/Ast.lean",
+                "module\ntheorem xed_ok : True := trivial\n",
+            )
+
+            groups = cf.run_audit(root, purity_ref=True, purity_spec=True)
+            by_id = {g.leak_id: g for g in groups}
+            p_ref = by_id["P-Ref"]
+            p_spec = by_id["P-Spec"]
+
+            for _, rel_root, mod_pfx in scope_cases:
+                clean_ref = f"{rel_root}/Ref/Clean.lean"
+                dirty_ref = f"{rel_root}/Ref/Dirty.lean"
+                clean_spec = f"{rel_root}/Spec/Core.lean"
+                dirty_spec = f"{rel_root}/Spec/Sub/DirtyFn.lean"
+
+                self.assertIn(clean_ref, p_ref.files)
+                self.assertIn(dirty_ref, p_ref.files)
+                self.assertFalse(any(v.file == clean_ref for v in p_ref.violations))
+                ref_hits = {(v.kind, v.module) for v in p_ref.violations if v.file == dirty_ref}
+                self.assertEqual(
+                    ref_hits,
+                    {
+                        ("ref-forbidden-import", "Kraken.Mem"),
+                        ("ref-forbidden-import", f"{mod_pfx}.Src.Core"),
+                        ("ref-forbidden-import", f"{mod_pfx}.Spec.Core"),
+                        ("ref-meta-import", "Lean.Elab.Command"),
+                        ("ref-forbidden-decl", ""),
+                    },
+                )
+
+                self.assertIn(clean_spec, p_spec.files)
+                self.assertIn(dirty_spec, p_spec.files)
+                self.assertFalse(any(v.file == clean_spec for v in p_spec.violations))
+                spec_hits = {(v.kind, v.module) for v in p_spec.violations if v.file == dirty_spec}
+                self.assertEqual(
+                    spec_hits,
+                    {
+                        ("spec-forbidden-import", "LeanQbe.T.Logic.C0Step"),
+                        ("spec-cross-spec-import", f"{mod_pfx}.Spec.OtherSub"),
+                        ("spec-proof-import", f"{mod_pfx}.Proof.Helper"),
+                        ("spec-import-all", f"{mod_pfx}.Ref.Clean"),
+                        ("spec-meta-import", "Lean.Elab.Command"),
+                        ("spec-deps-decl", ""),
+                        ("spec-forbidden-decl", ""),
+                    },
+                )
+
+            self.assertNotIn("LeanQbe/T/LeanLCNF/Sem/SpecNorm.lean", p_spec.files)
+            self.assertNotIn("LeanQbe/T/Examples/Xed/Spec/Ast.lean", p_spec.files)
+
+    def test_bitblast_ref_grandfather_shrink_only_and_self_pruning(self) -> None:
+        self.assertEqual(
+            set(cf.PURITY_REF_GF_THEOREMS),
+            {
+                "LeanQbe/T/Examples/Bitblast/Ref/Aig.lean",
+                "LeanQbe/T/Examples/Bitblast/Ref/BVProg.lean",
+                "LeanQbe/T/Examples/Bitblast/Ref/Tseitin.lean",
+            },
+        )
+        for rel, gf_thms in sorted(cf.PURITY_REF_GF_THEOREMS.items()):
+            path = REPO_ROOT / rel
+            self.assertTrue(path.is_file(), f"Missing grandfathered Ref file: {rel}")
+            self.assertTrue(gf_thms, f"Empty grandfather set should be pruned: {rel}")
+            raw_viols = cf.check_purity_ref_files(REPO_ROOT, [rel], {}, gf_theorems={})
+            self.assertTrue(raw_viols, f"Fixed Ref file should be pruned: {rel}")
+            self.assertTrue(
+                all(v.kind == "ref-forbidden-decl" for v in raw_viols),
+                f"Unexpected non-decl P-Ref violation in {rel}: {raw_viols}",
+            )
+            cleaned_lines = strip_lean_code(path.read_text(encoding="utf-8")).splitlines()
+            found_thms: set[str] = set()
+            for v in raw_viols:
+                code = ANY_ATTR_RE.sub("", cleaned_lines[v.line - 1]).strip()
+                decl = cf.extract_purity_decl(code)
+                self.assertIsNotNone(decl)
+                assert decl is not None
+                self.assertEqual(decl[0], "theorem", f"Non-theorem violation in {rel}:{v.line}")
+                self.assertIsNotNone(decl[1])
+                assert decl[1] is not None
+                found_thms.add(decl[1])
+            self.assertEqual(
+                found_thms,
+                set(gf_thms),
+                f"Stale/mismatched PURITY_REF_GF_THEOREMS entries in {rel} should be pruned",
+            )
+
+        # Shrink-only: adding a new theorem, duplicate grandfathered theorem, lemma, or bad
+        # import into Bitblast/Ref/Aig.lean MUST fail P-Ref.
+        aig_rel = "LeanQbe/T/Examples/Bitblast/Ref/Aig.lean"
+        aig_text = (REPO_ROOT / aig_rel).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            aig_path = root / aig_rel
+            aig_path.parent.mkdir(parents=True, exist_ok=True)
+
+            aig_path.write_text(
+                aig_text + "\ntheorem new_bad : True := trivial\n", encoding="utf-8"
+            )
+            viols_new = cf.check_purity_ref_files(root, [aig_rel], {})
+            self.assertEqual([(v.kind, v.detail) for v in viols_new], [
+                ("ref-forbidden-decl", "forbidden `theorem` declaration in pure `Ref/` module")
+            ])
+
+            aig_path.write_text(
+                aig_text + "\ntheorem extends_rfl : True := trivial\n", encoding="utf-8"
+            )
+            viols_dup = cf.check_purity_ref_files(root, [aig_rel], {})
+            self.assertEqual(len(viols_dup), 1)
+            self.assertEqual(viols_dup[0].kind, "ref-forbidden-decl")
+
+            aig_path.write_text(
+                aig_text.replace("module\n", "module\npublic import Kraken.Mem\n", 1)
+                + "\nlemma bad_lem : True := trivial\n",
+                encoding="utf-8",
+            )
+            viols_imp = cf.check_purity_ref_files(root, [aig_rel], {})
+            self.assertEqual(
+                {v.kind for v in viols_imp},
+                {"ref-forbidden-import", "ref-forbidden-decl"},
+            )
 
 
 class TestModsysFirewalls(unittest.TestCase):

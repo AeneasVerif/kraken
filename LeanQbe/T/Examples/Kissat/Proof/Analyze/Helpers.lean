@@ -415,8 +415,7 @@ theorem has_kissat_update_smooth {Γ : Env} (h : Γ.Sat Limits.Spec.specs) :
 
 theorem has_full_min_shrink {Γ : Env} (h : Γ.Sat Minimize.Spec.specs) :
     Γ.Has "kissat_shrink_and_minimize_impl" Minimize.Spec.minShrinkSpec :=
-  Lib.SpecTable.has_at h 5 rfl
-    (by unfold Minimize.Spec.minShrinkSpec; exact FullContract.toSpec_xfree _)
+  Minimize.Spec.has_kissat_shrink_and_minimize_impl h
 
 /-! ## 4. Failed-Literal Analysis Pure & State-Invariance Lemmas -/
 

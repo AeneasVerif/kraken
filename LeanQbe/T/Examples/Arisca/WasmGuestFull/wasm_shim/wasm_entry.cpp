@@ -20,11 +20,16 @@ extern "C" unsigned char __heap_base;
 namespace {
 
 inline constexpr uint32_t kPageBytes = 65536U;
+inline constexpr uint32_t kSmallChunkBytes = 65536U;
 inline constexpr uint32_t kHdrBytes = 8U;
 inline constexpr uint32_t kFtrBytes = 8U;
 inline constexpr uint32_t kMetaBytes = kHdrBytes + kFtrBytes;
 inline constexpr uint32_t kMinBlock = 32U;  // 8B hdr + 16B min payload + 8B ftr
 inline constexpr uint32_t kAllocBit = 1U;
+inline constexpr uint32_t kSmallTagBit = 0x80000000U;
+inline constexpr uint32_t kSmallFlags = kSmallTagBit | kAllocBit;
+inline constexpr uint32_t kSmallMaxBytes = 256U;
+inline constexpr std::size_t kNumSmallClasses = 16U;
 inline constexpr uint32_t kSizeMask = ~15U;
 inline constexpr std::size_t kNumBins = 32U;
 
@@ -45,6 +50,9 @@ struct ArenaState {
   uint32_t region_floor{0U};
   uint32_t non_empty_mask{0U};
   uint32_t free_bins[kNumBins] = {};
+  uint32_t small_cur{0U};
+  uint32_t small_end{0U};
+  uint32_t small_bins[kNumSmallClasses] = {};
 };
 
 uint32_t g_heap_base = 0U;
@@ -53,6 +61,9 @@ uint32_t g_heap_end = 0U;
 uint32_t g_region_floor = 0U;
 uint32_t g_non_empty_mask = 0U;
 uint32_t g_free_bins[kNumBins] = {};
+uint32_t g_small_cur = 0U;
+uint32_t g_small_end = 0U;
+uint32_t g_small_bins[kNumSmallClasses] = {};
 ArenaState g_saved_arena{};
 
 #define ARISCA_WASM_INLINE [[gnu::always_inline]] inline
@@ -131,6 +142,14 @@ ARISCA_WASM_INLINE void clear_bins() noexcept {
   }
 }
 
+ARISCA_WASM_INLINE void clear_small_bins() noexcept {
+  g_small_cur = 0U;
+  g_small_end = 0U;
+  for (std::size_t i = 0; i < kNumSmallClasses; ++i) {
+    g_small_bins[i] = 0U;
+  }
+}
+
 #undef ARISCA_WASM_INLINE
 
 inline void wasm_heap_reset(uint32_t min_base) noexcept {
@@ -141,10 +160,69 @@ inline void wasm_heap_reset(uint32_t min_base) noexcept {
   g_heap_cur = start;
   g_heap_end = wasm_mem_bytes();
   clear_bins();
+  clear_small_bins();
   g_saved_arena = ArenaState{};
 }
 
-void* wasm_alloc(std::size_t n) noexcept {
+inline void ensure_heap_capacity(uint32_t need_end) noexcept {
+  if (need_end > g_heap_end) {
+    const uint32_t deficit = need_end - g_heap_end;
+    uint32_t pages = (deficit + kPageBytes - 1U) / kPageBytes;
+    if (pages < 16U) pages = 16U;  // grow by at least 1 MiB to amortize memory.grow
+    const int prev = __builtin_wasm_memory_grow(0, static_cast<int>(pages));
+    if (prev < 0) {
+      pages = (deficit + kPageBytes - 1U) / kPageBytes;
+      if (__builtin_wasm_memory_grow(0, static_cast<int>(pages)) < 0) {
+        __builtin_trap();
+      }
+    }
+    g_heap_end = wasm_mem_bytes();
+  }
+}
+
+[[gnu::noinline]] void* wasm_alloc_small_refill(uint32_t cls) noexcept {
+  if (g_heap_cur == 0U) {
+    wasm_heap_reset(0U);
+  }
+  const uint32_t stride = 32U + (cls << 4U);  // 16B hdr+pad + (cls+1)*16B aligned payload
+  if (g_small_cur == 0U || g_small_cur + stride > g_small_end) {
+    if (g_heap_cur > 0xFFFF0000U - kSmallChunkBytes) {
+      __builtin_trap();
+    }
+    const uint32_t chunk = g_heap_cur;
+    const uint32_t chunk_end = chunk + kSmallChunkBytes;
+    ensure_heap_capacity(chunk_end);
+    g_heap_cur = chunk_end;
+    // Boundary sentinels prevent adjacent large blocks from coalescing into this slab.
+    blk_hdr(chunk)->sz_flags = kAllocBit;
+    blk_hdr(chunk)->tag = 0U;
+    blk_hdr(chunk_end - kFtrBytes)->sz_flags = kAllocBit;
+    blk_hdr(chunk_end - kFtrBytes)->tag = 0U;
+    g_small_cur = chunk + kHdrBytes;
+    g_small_end = chunk_end - kFtrBytes;
+  }
+  const uint32_t hdr_sf = kSmallFlags | (cls << 4U);
+  const uint32_t first_slot = g_small_cur;
+  g_small_cur = first_slot + stride;
+  blk_hdr(first_slot + kHdrBytes)->sz_flags = hdr_sf;
+  blk_hdr(first_slot + kHdrBytes)->tag = cls;
+  const uint32_t first_off = first_slot + 16U;
+
+  uint32_t head = g_small_bins[cls];
+  for (uint32_t batch = 0U; batch < 7U && g_small_cur + stride <= g_small_end; ++batch) {
+    const uint32_t slot = g_small_cur;
+    g_small_cur = slot + stride;
+    blk_hdr(slot + kHdrBytes)->sz_flags = hdr_sf;
+    blk_hdr(slot + kHdrBytes)->tag = cls;
+    const uint32_t off = slot + 16U;
+    *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(off)) = head;
+    head = off;
+  }
+  g_small_bins[cls] = head;
+  return reinterpret_cast<void*>(static_cast<uintptr_t>(first_off));
+}
+
+[[gnu::noinline]] void* wasm_alloc_large(std::size_t n) noexcept {
   if (g_heap_cur == 0U) {
     wasm_heap_reset(0U);
   }
@@ -204,32 +282,14 @@ void* wasm_alloc(std::size_t n) noexcept {
     __builtin_trap();
   }
   const uint32_t need_end = g_heap_cur + need;
-  if (need_end > g_heap_end) {
-    const uint32_t deficit = need_end - g_heap_end;
-    uint32_t pages = (deficit + kPageBytes - 1U) / kPageBytes;
-    if (pages < 16U) pages = 16U;  // grow by at least 1 MiB to amortize memory.grow
-    const int prev = __builtin_wasm_memory_grow(0, static_cast<int>(pages));
-    if (prev < 0) {
-      pages = (deficit + kPageBytes - 1U) / kPageBytes;
-      if (__builtin_wasm_memory_grow(0, static_cast<int>(pages)) < 0) {
-        __builtin_trap();
-      }
-    }
-    g_heap_end = wasm_mem_bytes();
-  }
+  ensure_heap_capacity(need_end);
   const uint32_t blk = g_heap_cur;
   g_heap_cur = need_end;
   write_blk_tags(blk, need, true);
   return reinterpret_cast<void*>(static_cast<uintptr_t>(blk + kHdrBytes));
 }
 
-void wasm_free(void* p) noexcept {
-  if (!p) return;
-  const uint32_t off = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p));
-  if (off < kHdrBytes) return;
-  uint32_t blk = off - kHdrBytes;
-  if (blk < g_region_floor || blk >= g_heap_cur) return;
-  const uint32_t sf = blk_hdr(blk)->sz_flags;
+[[gnu::noinline]] void wasm_free_large(uint32_t blk, uint32_t sf) noexcept {
   if ((sf & kAllocBit) == 0U) return;
   uint32_t sz = sf & kSizeMask;
   if (sz < kMinBlock) return;
@@ -271,6 +331,38 @@ void wasm_free(void* p) noexcept {
   bin_insert(blk, sz);
 }
 
+[[gnu::always_inline]] inline void* wasm_alloc_fast(std::size_t n) noexcept {
+  if (n <= kSmallMaxBytes) {
+    const uint32_t cls = (n <= 16U) ? 0U : ((static_cast<uint32_t>(n) - 1U) >> 4U);
+    const uint32_t head = g_small_bins[cls];
+    if (head != 0U) {
+      g_small_bins[cls] = *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(head));
+      return reinterpret_cast<void*>(static_cast<uintptr_t>(head));
+    }
+    return wasm_alloc_small_refill(cls);
+  }
+  return wasm_alloc_large(n);
+}
+
+[[gnu::always_inline]] inline void wasm_free_fast(void* p) noexcept {
+  if (!p) return;
+  const uint32_t off = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p));
+  if (off < kHdrBytes) return;
+  const uint32_t blk = off - kHdrBytes;
+  if (blk < g_region_floor || blk >= g_heap_cur) return;
+  const uint32_t sf = blk_hdr(blk)->sz_flags;
+  if (static_cast<int32_t>(sf) < 0) {
+    const uint32_t cls = (sf >> 4U) & 15U;
+    *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(off)) = g_small_bins[cls];
+    g_small_bins[cls] = off;
+    return;
+  }
+  wasm_free_large(blk, sf);
+}
+
+[[gnu::noinline]] void* wasm_alloc(std::size_t n) noexcept { return wasm_alloc_fast(n); }
+[[gnu::noinline]] void wasm_free(void* p) noexcept { wasm_free_fast(p); }
+
 inline uint32_t rd_u32_mem(uint32_t off) noexcept {
   const auto* p = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(off));
   return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8U) |
@@ -284,19 +376,21 @@ inline uint64_t rd_u64_mem(uint32_t off) noexcept {
 
 }  // namespace
 
-// Global C++ allocation operators
-void* operator new(std::size_t n) { return wasm_alloc(n); }
-void* operator new[](std::size_t n) { return wasm_alloc(n); }
-void* operator new(std::size_t n, std::align_val_t) { return wasm_alloc(n); }
-void* operator new[](std::size_t n, std::align_val_t) { return wasm_alloc(n); }
-void operator delete(void* p) noexcept { wasm_free(p); }
-void operator delete[](void* p) noexcept { wasm_free(p); }
-void operator delete(void* p, std::size_t) noexcept { wasm_free(p); }
-void operator delete[](void* p, std::size_t) noexcept { wasm_free(p); }
-void operator delete(void* p, std::align_val_t) noexcept { wasm_free(p); }
-void operator delete[](void* p, std::align_val_t) noexcept { wasm_free(p); }
-void operator delete(void* p, std::size_t, std::align_val_t) noexcept { wasm_free(p); }
-void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { wasm_free(p); }
+// Global C++ allocation operators (`_Znwm` and `_ZdlPv` inline the fast path directly;
+// secondary array/aligned/sized forms route through `wasm_alloc`/`wasm_free` so
+// `-fmerge-functions` never turns `_Znwm`/`_ZdlPv` into call thunks).
+[[gnu::always_inline]] void* operator new(std::size_t n) { return wasm_alloc_fast(n); }
+[[gnu::always_inline]] void operator delete(void* p) noexcept { wasm_free_fast(p); }
+[[gnu::always_inline]] void* operator new[](std::size_t n) { return wasm_alloc(n); }
+[[gnu::always_inline]] void* operator new(std::size_t n, std::align_val_t) { return wasm_alloc(n); }
+[[gnu::always_inline]] void* operator new[](std::size_t n, std::align_val_t) { return wasm_alloc(n); }
+[[gnu::always_inline]] void operator delete[](void* p) noexcept { wasm_free(p); }
+[[gnu::always_inline]] void operator delete(void* p, std::size_t) noexcept { wasm_free(p); }
+[[gnu::always_inline]] void operator delete[](void* p, std::size_t) noexcept { wasm_free(p); }
+[[gnu::always_inline]] void operator delete(void* p, std::align_val_t) noexcept { wasm_free(p); }
+[[gnu::always_inline]] void operator delete[](void* p, std::align_val_t) noexcept { wasm_free(p); }
+[[gnu::always_inline]] void operator delete(void* p, std::size_t, std::align_val_t) noexcept { wasm_free(p); }
+[[gnu::always_inline]] void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { wasm_free(p); }
 
 // Freestanding libc & compiler-rt integer intrinsics
 extern "C" {
@@ -418,17 +512,29 @@ void arisca_wasm_arena_ctl(uint32_t op) noexcept {
     for (std::size_t i = 0; i < kNumBins; ++i) {
       g_saved_arena.free_bins[i] = g_free_bins[i];
     }
+    g_saved_arena.small_cur = g_small_cur;
+    g_saved_arena.small_end = g_small_end;
+    for (std::size_t i = 0; i < kNumSmallClasses; ++i) {
+      g_saved_arena.small_bins[i] = g_small_bins[i];
+    }
     g_region_floor = g_heap_cur;
     clear_bins();
+    clear_small_bins();
   } else if (op == 1U) {
     g_heap_cur = g_region_floor;
     clear_bins();
+    clear_small_bins();
   } else {
     g_heap_cur = g_saved_arena.heap_cur;
     g_region_floor = g_saved_arena.region_floor;
     g_non_empty_mask = g_saved_arena.non_empty_mask;
     for (std::size_t i = 0; i < kNumBins; ++i) {
       g_free_bins[i] = g_saved_arena.free_bins[i];
+    }
+    g_small_cur = g_saved_arena.small_cur;
+    g_small_end = g_saved_arena.small_end;
+    for (std::size_t i = 0; i < kNumSmallClasses; ++i) {
+      g_small_bins[i] = g_saved_arena.small_bins[i];
     }
   }
 }

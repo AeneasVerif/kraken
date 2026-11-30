@@ -6,6 +6,7 @@ public import BvDecideQbe.FFI
 public import BvDecideQbe.Encode
 public import BvDecideQbe.Counterexample
 public import BvDecideQbeTest.TestCommon
+public import BvDecideQbeTest.JitLimbsTest
 public import LeanQbe.T.Main
 public import LeanQbe.T.Driver
 public import LeanQbe.T.Asm.JitImage
@@ -411,26 +412,34 @@ private def runBvSolveSuite : IO Unit := do
     let j ← BvSolveJit.load img true
     return (img, j)
 
-  -- Differential check every BV formula against AOT `BvDecideQbe.FFI.solveBVProg`
+  -- Differential check every BV formula against AOT `FFI.solveBVProg` AND `.jit` backend
+  let jitCnt0 ← BvDecideQbe.jitBackendCallCount
   for (name, bv, expectUnsat) in bvCorpus do
     let some enc := BvDecideQbe.encode bv
       | throw (IO.userError s!"{name}: encode failed")
     let some progBA := packWordsU32LE enc.words
       | throw (IO.userError s!"{name}: packWordsU32LE failed")
     let initWork := estimateWorkSize enc.stats
-    let aotRes ← solveBVProg enc.words initWork defaultMaxWorkBytes 500000
+    let aotRes ← solveBVProg enc.words initWork defaultMaxWorkBytes 500000 .aot
+    let jitBackendRes ← solveBVProg enc.words initWork defaultMaxWorkBytes 500000 .jit
     let (jitRes, _, _) ← bvJit.solveWithRetry progBA initWork defaultMaxWorkBytes 500000
     if expectUnsat then
       assertTrue s!"{name}: AOT == .unsat" (aotRes matches .unsat _)
+      assertTrue s!"{name}: FFI .jit == .unsat" (jitBackendRes matches .unsat _)
       assertTrue s!"{name}: JIT == .unsat" (jitRes matches .unsat)
     else
-      match aotRes, jitRes with
-      | .sat aotModel, .sat jitModel =>
+      match aotRes, jitBackendRes, jitRes with
+      | .sat aotModel, .sat jitBModel, .sat jitModel =>
         assertTrue s!"{name}: AOT model valid" (decodeAndValidate bv enc aotModel).isSome
+        assertTrue s!"{name}: FFI .jit model valid" (decodeAndValidate bv enc jitBModel).isSome
         assertTrue s!"{name}: JIT model valid" (decodeAndValidate bv enc jitModel).isSome
+        assertTrue s!"{name}: FFI .jit model byte-identical to AOT" (jitBModel == aotModel)
         assertTrue s!"{name}: JIT model byte-identical to AOT" (jitModel == aotModel)
-      | _, _ =>
+      | _, _, _ =>
         throw (IO.userError s!"{name}: SAT mismatch between AOT and JIT")
+  let jitCnt1 ← BvDecideQbe.jitBackendCallCount
+  assertTrue s!"FFI .jit backend executed all {bvCorpus.length} formulas"
+    (jitCnt1 >= jitCnt0 + bvCorpus.length)
 
   -- Edge-case differential parity: .workTooSmall, 2x retry, fuel=0/1 timeout, bad BVP1
   let some (_, bvDist, _) := bvCorpus.find? (·.1 == "bv8DistUnsat")
@@ -486,13 +495,15 @@ private def runBvSolveSuite : IO Unit := do
     s!"10/10 AOT-diff exact, {nRep}x DeMorgan={dtRep / nRep / 1000} us/call): PASS")
 
 def runAll : IO Unit := do
+  BvDecideQbe.selfTestJitObjSecurity
   runLatencyBenchmarks
   runLratSuite
   runKissatSuites
   runBvSolveSuite
+  BvDecideQbeTest.JitLimbsTest.runLimbsTests
   let (cnt, hits, misses) ← jitCacheStats
-  IO.println s!"[G-J1] RX cache stats: cached={cnt}, hits={hits}, misses={misses}"
-  IO.println "JitE2ETest (Gate G-J1): ALL PASSED"
+  IO.println s!"[G-J1/G-J3] RX cache stats: cached={cnt}, hits={hits}, misses={misses}"
+  IO.println "JitE2ETest (Gate G-J1 + G-J3): ALL PASSED"
 
 end BvDecideQbeTest.JitE2ETest
 

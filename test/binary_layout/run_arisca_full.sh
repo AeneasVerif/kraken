@@ -172,10 +172,14 @@ timeout 300 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_x64.lean"
 
 echo "[4/5] Linking live x86-64 .so (TEXTREL=0, noexecstack) and auditing via binary_layout_x64!..."
 SO_X64="$TMP_DIR/libarisca_wasm_full_x64.so"
-cc -shared -fPIC -Wl,-z,noexecstack -o "$SO_X64" "$TMP_DIR/host_x64.s" "$TMP_DIR/guest_x64.s"
+cc -shared -fPIC -Wl,-z,noexecstack -Wl,-Bsymbolic -o "$SO_X64" "$TMP_DIR/host_x64.s" "$TMP_DIR/guest_x64.s"
 
 if readelf -d "$SO_X64" | grep -q TEXTREL; then
   echo "FAIL: TEXTREL found in $SO_X64" >&2
+  exit 1
+fi
+if objdump -d "$SO_X64" | grep -qE '<(wasm_fn_|arisca_wasm_|arisca_full_|arisca_check_).*@plt>'; then
+  echo "FAIL: PLT calls found for internal symbols in $SO_X64" >&2
   exit 1
 fi
 NM_X64="$(nm -D "$SO_X64")"
@@ -304,11 +308,17 @@ EOF
   timeout 300 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_arm64.lean"
 
   SO_ARM64="$TMP_DIR/libarisca_wasm_full_arm64.so"
-  aarch64-linux-gnu-gcc -shared -fPIC -Wl,-z,noexecstack -o "$SO_ARM64" \
+  aarch64-linux-gnu-gcc -shared -fPIC -Wl,-z,noexecstack -Wl,-Bsymbolic -o "$SO_ARM64" \
     "$TMP_DIR/host_arm64.s" "$TMP_DIR/guest_arm64.s" 2>&1 | { grep -v -e 'SFrame' || true; }
   if readelf -d "$SO_ARM64" | grep -q TEXTREL; then
     echo "FAIL: TEXTREL found in $SO_ARM64" >&2
     exit 1
+  fi
+  if command -v aarch64-linux-gnu-objdump >/dev/null 2>&1; then
+    if aarch64-linux-gnu-objdump -d "$SO_ARM64" | grep -qE '<(wasm_fn_|arisca_wasm_|arisca_full_|arisca_check_).*@plt>'; then
+      echo "FAIL: PLT calls found for internal symbols in $SO_ARM64" >&2
+      exit 1
+    fi
   fi
   cat > "$TMP_DIR/verify_arm64.lean" <<EOF
 import LeanQbe.T.BinaryLayout

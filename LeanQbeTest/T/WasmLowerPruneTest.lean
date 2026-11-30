@@ -234,6 +234,65 @@ def cmpFuseQbe : Module := lowerModule cmpFuseMod
 #guard countOfBool (Driver.toFlatFn (lowerFn pruneMod fnPruneLoop)).body == 0
 #guard countOfBool (Driver.toFlatFn (lowerFn cmpFuseMod fnCmpFuse)).body == 0
 
+mutual
+/-- Count direct `i64` loads from `vmCtx` (`[vmCtx + 0]`, de Bruijn index `nv - 1` = `memBase`). -/
+def countVmCtxBaseLoads {rs : List Ty} (nv : Nat) : TFlat rs → Nat
+  | .let_ (ts := ts) _ k => countVmCtxBaseLoads (nv + ts.length) k
+  | .load (.bits 64) (.var idx) k =>
+    (if idx + 1 == nv then 1 else 0) + countVmCtxBaseLoads (nv + 1) k
+  | .load _ _ k => countVmCtxBaseLoads (nv + 1) k
+  | .store _ _ k => countVmCtxBaseLoads nv k
+  | .call _ (bs := bs) _ k => countVmCtxBaseLoads (nv + bs.length) k
+  | .jnz _ t e => countVmCtxBaseLoads nv t + countVmCtxBaseLoads nv e
+  | .jump _ _ => 0
+  | .ret _ => 0
+  | .exit _ _ => 0
+  | .hlt => 0
+  | .group bodies k => countBlocksVmCtxBaseLoads nv bodies + countVmCtxBaseLoads nv k
+
+/-- Count direct `vmCtx` base loads across `TBlocks`. -/
+def countBlocksVmCtxBaseLoads {rs : List Ty} (nv : Nat) :
+    {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => 0
+  | ts :: _, .cons b bs =>
+    countVmCtxBaseLoads (nv + ts.length) b + countBlocksVmCtxBaseLoads nv bs
+end
+
+/-- Test function exercising `V1` per-function `memBase` hoisting across multiple loads, stores,
+`memory.grow`, `memory.fill`, and `memory.copy`. -/
+def fnMemBaseHoist : WFunc :=
+  { name := "membase_hoist"
+    typeIdx := 0
+    locals := []
+    body :=
+      [ .local_get 0, .load .i32 .w32 false { offset := 0 }
+      , .local_get 0, .local_get 1, .store .i32 .w32 { offset := 4 }
+      , .local_get 0, .load .i32 .w32 false { offset := 4 }
+      , .binop .i32 .add
+      , .local_get 0, .local_get 1, .store .i32 .w32 { offset := 8 }
+      , .i32_const 0#32, .memory_grow, .drop
+      , .i32_const 0#32, .i32_const 0xAA#32, .i32_const 4#32, .memory_fill
+      , .i32_const 4#32, .i32_const 0#32, .i32_const 4#32, .memory_copy
+      ] }
+
+/-- Memory-enabled module verifying `V1` per-function `memBase` hoisting. -/
+def memBaseHoistMod : WModule :=
+  { types := pruneMod.types
+    funcs := [fnMemBaseHoist]
+    memory := some { initPages := 1, maxPages := some 4 }
+    globals := [] }
+
+/-- Lowered `LeanQbe.T.Module` produced by `lowerModule memBaseHoistMod`. -/
+def memBaseHoistQbe : Module := lowerModule memBaseHoistMod
+
+-- `hasMem = false` emits `0` `[vmCtx + 0]` loads; `hasMem = true` with 7 mem/bulk ops emits `1`.
+#guard
+  let ff := Driver.toFlatFn (lowerFn pruneMod fnPruneLoop)
+  countVmCtxBaseLoads ff.as.length ff.body == 0
+#guard
+  let ff := Driver.toFlatFn (lowerFn memBaseHoistMod fnMemBaseHoist)
+  countVmCtxBaseLoads ff.as.length ff.body == 1
+
 /-! ## 3. Dual-Architecture `compileModuleFlat` & Full Driver `#guard`s -/
 
 private meta def checkCompileModuleFlat (lt : LegalTarget) (qm : Module) : Bool :=
@@ -255,6 +314,11 @@ private meta def checkCompileModuleFlat (lt : LegalTarget) (qm : Module) : Bool 
 #guard checkCompileModuleFlat LegalTarget.aarch64 cmpFuseQbe
 #guard WasmCertKit.wasmCheckCompile LegalTarget.x64 cmpFuseQbe
 #guard WasmCertKit.wasmCheckCompile LegalTarget.aarch64 cmpFuseQbe
+
+#guard checkCompileModuleFlat LegalTarget.x64 memBaseHoistQbe
+#guard checkCompileModuleFlat LegalTarget.aarch64 memBaseHoistQbe
+#guard WasmCertKit.wasmCheckCompile LegalTarget.x64 memBaseHoistQbe
+#guard WasmCertKit.wasmCheckCompile LegalTarget.aarch64 memBaseHoistQbe
 
 /-! ## 4. End-to-End Safety Proofs & Standard Axiom Audit (`<= std3`) -/
 
@@ -307,6 +371,23 @@ theorem cmpFuseQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ cmpFuseM
   wasm_preserves_host_mem cmpFuseMod_valid Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
+theorem memBaseHoistMod_valid : validateModule memBaseHoistMod = true := by decide
+
+theorem memBaseHoistQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ memBaseHoistMod.funcs)
+    (vmCtx memBase memLen memCap fuel : BitVec 64)
+    (args : Tup Val (((memBaseHoistMod.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hmem : WasmMemInv true vmCtx memBase memLen memCap R mem)
+    (Q : Post (wasmAbiResults ((memBaseHoistMod.types[f.typeIdx]?).getD {}))) (X : XPost)
+    (hpost : ∀ ys mem', WasmPost true vmCtx memBase memLen memCap fuel
+      ((memBaseHoistMod.types[f.typeIdx]?).getD {}).results R ys mem' → Q ys mem') :
+    Env.semScc memBaseHoistQbe Γext f.name
+      (wasmAbiParams ((memBaseHoistMod.types[f.typeIdx]?).getD {}))
+      (wasmAbiResults ((memBaseHoistMod.types[f.typeIdx]?).getD {}))
+      (vmCtx, fuel, args) mem Q X :=
+  wasm_preserves_host_mem memBaseHoistMod_valid Γext hf vmCtx memBase memLen memCap fuel args
+    hmem Q X hpost
+
 #print axioms pruneMod_valid
 #print axioms pruneQbe_acyclic
 #print axioms pruneQbe_wf
@@ -315,6 +396,8 @@ theorem cmpFuseQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ cmpFuseM
 #print axioms pruneQbe_preserves_host
 #print axioms cmpFuseMod_valid
 #print axioms cmpFuseQbe_preserves_host
+#print axioms memBaseHoistMod_valid
+#print axioms memBaseHoistQbe_preserves_host
 
 end LeanQbeTest.T.WasmLowerPruneTest
 

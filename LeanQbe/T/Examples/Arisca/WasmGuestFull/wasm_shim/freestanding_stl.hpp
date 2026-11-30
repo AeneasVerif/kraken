@@ -234,9 +234,9 @@ class optional {
 // vector
 template <class T>
 class vector {
-  T* data_{nullptr};
-  size_t size_{0};
-  size_t cap_{0};
+  T* b_{nullptr};
+  T* e_{nullptr};
+  T* c_{nullptr};
 
   ARISCA_STL_INLINE static T* alloc_raw(size_t n) {
     if (n == 0) return nullptr;
@@ -257,20 +257,23 @@ class vector {
     }
   }
   void reallocate(size_t new_cap) {
+    const size_t sz = static_cast<size_t>(e_ - b_);
     T* nd = alloc_raw(new_cap);
     if constexpr (is_trivially_copyable_v<T>) {
-      if (size_ > 0) ::memcpy(nd, data_, size_ * sizeof(T));
+      if (sz > 0) ::memcpy(nd, b_, sz * sizeof(T));
     } else {
-      for (size_t i = 0; i < size_; ++i) ::new (static_cast<void*>(nd + i)) T(move(data_[i]));
-      destroy_range(data_, data_ + size_);
+      for (size_t i = 0; i < sz; ++i) ::new (static_cast<void*>(nd + i)) T(move(b_[i]));
+      destroy_range(b_, e_);
     }
-    free_raw(data_);
-    data_ = nd;
-    cap_ = new_cap;
+    free_raw(b_);
+    b_ = nd;
+    e_ = nd + sz;
+    c_ = nd + new_cap;
   }
   void ensure_grow(size_t min_cap) {
-    if (min_cap <= cap_) return;
-    size_t next = cap_ == 0 ? 4 : cap_ * 2;
+    const size_t cap = static_cast<size_t>(c_ - b_);
+    if (min_cap <= cap) return;
+    size_t next = cap == 0 ? 4 : cap * 2;
     if (next < min_cap) next = min_cap;
     reallocate(next);
   }
@@ -287,119 +290,163 @@ class vector {
   vector(initializer_list<T> il) { assign(il.begin(), il.end()); }
   template <class It, enable_if_t<is_pointer_v<It>, int> = 0>
   vector(It first, It last) { assign(first, last); }
-  vector(const vector& o) { assign(o.data_, o.data_ + o.size_); }
-  ARISCA_STL_INLINE vector(vector&& o) noexcept : data_(o.data_), size_(o.size_), cap_(o.cap_) {
-    o.data_ = nullptr; o.size_ = o.cap_ = 0;
+  vector(const vector& o) { assign(o.b_, o.e_); }
+  ARISCA_STL_INLINE vector(vector&& o) noexcept : b_(o.b_), e_(o.e_), c_(o.c_) {
+    o.b_ = o.e_ = o.c_ = nullptr;
   }
-  ~vector() { destroy_range(data_, data_ + size_); free_raw(data_); }
+  ~vector() { destroy_range(b_, e_); free_raw(b_); }
 
   vector& operator=(const vector& o) {
-    if (this != &o) assign(o.data_, o.data_ + o.size_);
+    if (this != &o) assign(o.b_, o.e_);
     return *this;
   }
   vector& operator=(vector&& o) noexcept {
     if (this != &o) {
-      destroy_range(data_, data_ + size_);
-      free_raw(data_);
-      data_ = o.data_; size_ = o.size_; cap_ = o.cap_;
-      o.data_ = nullptr; o.size_ = o.cap_ = 0;
+      destroy_range(b_, e_);
+      free_raw(b_);
+      b_ = o.b_; e_ = o.e_; c_ = o.c_;
+      o.b_ = o.e_ = o.c_ = nullptr;
     }
     return *this;
   }
 
-  ARISCA_STL_INLINE T* data() noexcept { return data_; }
-  ARISCA_STL_INLINE const T* data() const noexcept { return data_; }
-  ARISCA_STL_INLINE size_t size() const noexcept { return size_; }
-  ARISCA_STL_INLINE bool empty() const noexcept { return size_ == 0; }
-  ARISCA_STL_INLINE T* begin() noexcept { return data_; }
-  ARISCA_STL_INLINE const T* begin() const noexcept { return data_; }
-  ARISCA_STL_INLINE T* end() noexcept { return data_ + size_; }
-  ARISCA_STL_INLINE const T* end() const noexcept { return data_ + size_; }
-  ARISCA_STL_INLINE T& operator[](size_t i) noexcept { return data_[i]; }
-  ARISCA_STL_INLINE const T& operator[](size_t i) const noexcept { return data_[i]; }
-  ARISCA_STL_INLINE T& back() noexcept { return data_[size_ - 1]; }
-  ARISCA_STL_INLINE const T& back() const noexcept { return data_[size_ - 1]; }
+  ARISCA_STL_INLINE T* data() noexcept { return b_; }
+  ARISCA_STL_INLINE const T* data() const noexcept { return b_; }
+  ARISCA_STL_INLINE size_t size() const noexcept { return static_cast<size_t>(e_ - b_); }
+  ARISCA_STL_INLINE size_t capacity() const noexcept { return static_cast<size_t>(c_ - b_); }
+  ARISCA_STL_INLINE bool empty() const noexcept { return b_ == e_; }
+  ARISCA_STL_INLINE T* begin() noexcept { return b_; }
+  ARISCA_STL_INLINE const T* begin() const noexcept { return b_; }
+  ARISCA_STL_INLINE T* end() noexcept { return e_; }
+  ARISCA_STL_INLINE const T* end() const noexcept { return e_; }
+  ARISCA_STL_INLINE T& operator[](size_t i) noexcept { return b_[i]; }
+  ARISCA_STL_INLINE const T& operator[](size_t i) const noexcept { return b_[i]; }
+  ARISCA_STL_INLINE T& back() noexcept { return e_[-1]; }
+  ARISCA_STL_INLINE const T& back() const noexcept { return e_[-1]; }
 
-  void reserve(size_t n) { if (n > cap_) reallocate(n); }
-  ARISCA_STL_INLINE void clear() noexcept { destroy_range(data_, data_ + size_); size_ = 0; }
+  void reserve(size_t n) {
+    if (n > static_cast<size_t>(c_ - b_)) reallocate(n);
+  }
+  ARISCA_STL_INLINE void clear() noexcept { destroy_range(b_, e_); e_ = b_; }
   void resize(size_t n) {
-    if (n < size_) { destroy_range(data_ + n, data_ + size_); size_ = n; }
-    else if (n > size_) {
+    const size_t sz = static_cast<size_t>(e_ - b_);
+    if (n < sz) {
+      destroy_range(b_ + n, e_);
+      e_ = b_ + n;
+    } else if (n > sz) {
       ensure_grow(n);
-      for (size_t i = size_; i < n; ++i) ::new (static_cast<void*>(data_ + i)) T();
-      size_ = n;
+      T* target = b_ + n;
+      for (T* p = e_; p != target; ++p) ::new (static_cast<void*>(p)) T();
+      e_ = target;
     }
   }
   void resize(size_t n, const T& val) {
-    if (n < size_) { destroy_range(data_ + n, data_ + size_); size_ = n; }
-    else if (n > size_) {
+    const size_t sz = static_cast<size_t>(e_ - b_);
+    if (n < sz) {
+      destroy_range(b_ + n, e_);
+      e_ = b_ + n;
+    } else if (n > sz) {
       ensure_grow(n);
-      for (size_t i = size_; i < n; ++i) ::new (static_cast<void*>(data_ + i)) T(val);
-      size_ = n;
+      T* target = b_ + n;
+      for (T* p = e_; p != target; ++p) ::new (static_cast<void*>(p)) T(val);
+      e_ = target;
     }
   }
   void assign(size_t n, const T& val) {
     clear();
-    if (n > cap_) { free_raw(data_); data_ = alloc_raw(n); cap_ = n; }
-    for (size_t i = 0; i < n; ++i) ::new (static_cast<void*>(data_ + i)) T(val);
-    size_ = n;
+    if (n > static_cast<size_t>(c_ - b_)) {
+      free_raw(b_);
+      b_ = alloc_raw(n);
+      e_ = b_;
+      c_ = b_ + n;
+    }
+    if (n > 0) {
+      for (size_t i = 0; i < n; ++i) ::new (static_cast<void*>(b_ + i)) T(val);
+      e_ = b_ + n;
+    }
   }
   template <class It, enable_if_t<is_pointer_v<It>, int> = 0>
   void assign(It first, It last) {
     clear();
     const size_t n = static_cast<size_t>(last - first);
-    if (n > cap_) { free_raw(data_); data_ = alloc_raw(n); cap_ = n; }
+    if (n > static_cast<size_t>(c_ - b_)) {
+      free_raw(b_);
+      b_ = alloc_raw(n);
+      e_ = b_;
+      c_ = b_ + n;
+    }
     if (n > 0) {
       if constexpr (is_trivially_copyable_v<T> && is_same_v<remove_cvref_t<decltype(*first)>, T>) {
-        ::memcpy(data_, first, n * sizeof(T));
+        ::memcpy(b_, first, n * sizeof(T));
       } else {
-        for (size_t i = 0; i < n; ++i) ::new (static_cast<void*>(data_ + i)) T(first[i]);
+        for (size_t i = 0; i < n; ++i) ::new (static_cast<void*>(b_ + i)) T(first[i]);
       }
+      e_ = b_ + n;
     }
-    size_ = n;
   }
   void push_back(const T& v) {
-    if (size_ == cap_) { T tmp(v); ensure_grow(size_ + 1); ::new (static_cast<void*>(data_ + size_++)) T(move(tmp)); }
-    else ::new (static_cast<void*>(data_ + size_++)) T(v);
+    if (e_ == c_) {
+      T tmp(v);
+      ensure_grow(static_cast<size_t>(e_ - b_) + 1);
+      ::new (static_cast<void*>(e_)) T(move(tmp));
+      ++e_;
+    } else {
+      ::new (static_cast<void*>(e_)) T(v);
+      ++e_;
+    }
   }
   void push_back(T&& v) {
-    if (size_ == cap_) { T tmp(move(v)); ensure_grow(size_ + 1); ::new (static_cast<void*>(data_ + size_++)) T(move(tmp)); }
-    else ::new (static_cast<void*>(data_ + size_++)) T(move(v));
+    if (e_ == c_) {
+      T tmp(move(v));
+      ensure_grow(static_cast<size_t>(e_ - b_) + 1);
+      ::new (static_cast<void*>(e_)) T(move(tmp));
+      ++e_;
+    } else {
+      ::new (static_cast<void*>(e_)) T(move(v));
+      ++e_;
+    }
   }
   template <class... Args>
   T& emplace_back(Args&&... args) {
-    if (size_ == cap_) ensure_grow(size_ + 1);
-    ::new (static_cast<void*>(data_ + size_)) T(forward<Args>(args)...);
-    return data_[size_++];
+    if (e_ == c_) ensure_grow(static_cast<size_t>(e_ - b_) + 1);
+    T* p = ::new (static_cast<void*>(e_)) T(forward<Args>(args)...);
+    ++e_;
+    return *p;
   }
   ARISCA_STL_INLINE void pop_back() noexcept {
-    --size_;
-    if constexpr (!is_trivially_destructible_v<T>) data_[size_].~T();
+    --e_;
+    if constexpr (!is_trivially_destructible_v<T>) e_->~T();
   }
   template <class It, enable_if_t<is_pointer_v<It>, int> = 0>
   T* insert(const T* pos, It first, It last) {
-    const size_t idx = static_cast<size_t>(pos - data_);
+    const size_t idx = static_cast<size_t>(pos - b_);
     const size_t cnt = static_cast<size_t>(last - first);
-    if (cnt == 0) return data_ + idx;
-    ensure_grow(size_ + cnt);
-    if (idx < size_) {
-      for (size_t i = size_; i > idx; --i) {
-        ::new (static_cast<void*>(data_ + i + cnt - 1)) T(move(data_[i - 1]));
-        if constexpr (!is_trivially_destructible_v<T>) data_[i - 1].~T();
+    if (cnt == 0) return b_ ? b_ + idx : nullptr;
+    const size_t sz = static_cast<size_t>(e_ - b_);
+    ensure_grow(sz + cnt);
+    if (idx < sz) {
+      for (size_t i = sz; i > idx; --i) {
+        ::new (static_cast<void*>(b_ + i + cnt - 1)) T(move(b_[i - 1]));
+        if constexpr (!is_trivially_destructible_v<T>) b_[i - 1].~T();
       }
     }
-    for (size_t i = 0; i < cnt; ++i) ::new (static_cast<void*>(data_ + idx + i)) T(first[i]);
-    size_ += cnt;
-    return data_ + idx;
+    if constexpr (is_trivially_copyable_v<T> && is_same_v<remove_cvref_t<decltype(*first)>, T>) {
+      ::memcpy(b_ + idx, first, cnt * sizeof(T));
+    } else {
+      for (size_t i = 0; i < cnt; ++i) ::new (static_cast<void*>(b_ + idx + i)) T(first[i]);
+    }
+    e_ = b_ + sz + cnt;
+    return b_ + idx;
   }
   T* erase(const T* first, const T* last) {
-    const size_t idx = static_cast<size_t>(first - data_);
+    const size_t idx = static_cast<size_t>(first - b_);
     const size_t cnt = static_cast<size_t>(last - first);
-    if (cnt == 0) return data_ + idx;
-    for (size_t i = idx; i + cnt < size_; ++i) data_[i] = move(data_[i + cnt]);
-    destroy_range(data_ + (size_ - cnt), data_ + size_);
-    size_ -= cnt;
-    return data_ + idx;
+    if (cnt == 0) return b_ ? b_ + idx : nullptr;
+    const size_t sz = static_cast<size_t>(e_ - b_);
+    for (size_t i = idx; i + cnt < sz; ++i) b_[i] = move(b_[i + cnt]);
+    destroy_range(b_ + (sz - cnt), e_);
+    e_ -= cnt;
+    return b_ + idx;
   }
 };
 

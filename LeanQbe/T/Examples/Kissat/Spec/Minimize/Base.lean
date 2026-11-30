@@ -223,7 +223,7 @@ structure SortDeducedPost (h : FullHdr)
 /-- Shared header & array length bounds for minimization / shrinking functions. -/
 structure MinBaseBounds (h : FullHdr) (mrk : List (BitVec 8))
     (mclr lvl rsns sstk wsort ar trl : List (BitVec 32)) (vals : List (BitVec 8)) : Prop where
-  mv_lt : h.max_vars.toNat < 2 ^ 32
+  mv_lt : h.max_vars.toNat < 2 ^ 31
   cv_le : h.cur_vars.toNat ≤ h.max_vars.toNat
   alen_lt : h.arena_len.toNat < 2 ^ 32
   trl_end_le : h.trail_end.toNat ≤ h.cur_vars.toNat

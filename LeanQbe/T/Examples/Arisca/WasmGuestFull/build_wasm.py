@@ -2,7 +2,8 @@
 """On-demand reproducible 0-WASI builder for `arisca_certgen_cpp.wasm`.
 
 Compiles the readable C++20 sources under `WasmGuestFull/{src,wasm_shim}` into
-`$ARISCA_WASM_DIR/arisca_certgen_cpp.wasm` (default `/tmp/leanqbe_wasm_arisca_full`),
+`$ARISCA_WASM_DIR/arisca_certgen_cpp.wasm` (default
+`$XDG_CACHE_HOME/leanqbe/arisca_wasm_full` or `$HOME/.cache/leanqbe/arisca_wasm_full`),
 verifying 0 WASI imports, 0 `Sec 4 (Table)`, 0 `Sec 9 (Elem)`, 0 `call_indirect`,
 0 floats/SIMD, full `T/Wasm/Decode.lean` opcode coverage, and deterministic SHA-256.
 Never writes any binary artifact inside the git repository.
@@ -24,14 +25,26 @@ SRC_DIR = HERE / "src"
 SHIM_DIR = HERE / "wasm_shim"
 INC_DIR = SHIM_DIR / "include"
 
-DEFAULT_WASM_DIR = Path("/tmp/leanqbe_wasm_arisca_full")
+def default_wasm_dir() -> Path:
+    env_dir = os.environ.get("ARISCA_WASM_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".cache"
+    return base / "leanqbe" / "arisca_wasm_full"
+
+
+DEFAULT_WASM_DIR = default_wasm_dir()
 WASM_NAME = "arisca_certgen_cpp.wasm"
 
 SOLVER_SRCS = ("circuit", "poly", "art_emit", "reduce")
 
 DEFAULT_OPT_FLAGS = [
     "-O2",
-    "-fno-unroll-loops",
+    "-mllvm",
+    "-unroll-allow-partial=0",
+    "-mllvm",
+    "-unroll-runtime=0",
     "-Xclang",
     "-fmerge-functions",
     "-mllvm",
@@ -44,7 +57,6 @@ BASE_WASM_CLANG_FLAGS = [
     "-std=c++20",
     "-fno-exceptions",
     "-fno-rtti",
-    "-ftrivial-auto-var-init=zero",
     "-mno-simd128",
     "-mbulk-memory",
     "-DARISCA_FREESTANDING=1",
@@ -658,7 +670,12 @@ def compile_wasm(
     opt: str | None = None,
     extra_flags: list[str] | None = None,
 ) -> bytes:
+    parent_new = not out_wasm.parent.exists()
     out_wasm.parent.mkdir(parents=True, exist_ok=True)
+    if parent_new or out_wasm.parent == default_wasm_dir():
+        if out_wasm.parent.parent.name == "leanqbe":
+            os.chmod(out_wasm.parent.parent, 0o700)
+        os.chmod(out_wasm.parent, 0o700)
     clang_flags = make_wasm_clang_flags(opt, extra_flags)
     with tempfile.TemporaryDirectory(prefix="arisca_t1b_build_", dir=str(out_wasm.parent)) as td:
         td_path = Path(td)
@@ -761,17 +778,235 @@ def compile_native(
     }
 
 
+SHIM_TEST_CPP = r"""
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+extern "C" int printf(const char* fmt, ...);
+extern "C" void abort(void);
+
+#define ARISCA_TEST_CHECK(cond)                                                  \
+  do {                                                                           \
+    if (!(cond)) {                                                               \
+      printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                     \
+      abort();                                                                   \
+    }                                                                            \
+  } while (0)
+
+namespace {
+
+struct Tracked {
+  static inline int live = 0;
+  int v{0};
+  int* heap_tok{nullptr};
+  Tracked() : v(0), heap_tok(new int(0)) { ++live; }
+  explicit Tracked(int x) : v(x), heap_tok(new int(x)) { ++live; }
+  Tracked(const Tracked& o) : v(o.v), heap_tok(new int(o.v)) { ++live; }
+  Tracked(Tracked&& o) noexcept : v(o.v), heap_tok(o.heap_tok) {
+    o.v = -999;
+    o.heap_tok = nullptr;
+    ++live;
+  }
+  Tracked& operator=(const Tracked& o) {
+    if (this != &o) {
+      v = o.v;
+      if (heap_tok) *heap_tok = o.v;
+      else heap_tok = new int(o.v);
+    }
+    return *this;
+  }
+  Tracked& operator=(Tracked&& o) noexcept {
+    if (this != &o) {
+      delete heap_tok;
+      v = o.v;
+      heap_tok = o.heap_tok;
+      o.v = -999;
+      o.heap_tok = nullptr;
+    }
+    return *this;
+  }
+  ~Tracked() {
+    delete heap_tok;
+    --live;
+  }
+  bool operator==(const Tracked& o) const { return v == o.v; }
+};
+
+struct alignas(32) Aligned32 {
+  uint64_t w[4];
+};
+
+}  // namespace
+
+int main() {
+  // 1. Empty vector invariants
+  {
+    std::vector<size_t> v;
+    ARISCA_TEST_CHECK(v.empty());
+    ARISCA_TEST_CHECK(v.size() == 0);
+    ARISCA_TEST_CHECK(v.capacity() == 0);
+    ARISCA_TEST_CHECK(v.data() == nullptr);
+    ARISCA_TEST_CHECK(v.begin() == v.end());
+    v.clear();
+    v.resize(0);
+    v.reserve(0);
+    const size_t* empty_p = nullptr;
+    ARISCA_TEST_CHECK(v.insert(v.end(), empty_p, empty_p) == nullptr);
+    ARISCA_TEST_CHECK(v.erase(v.begin(), v.end()) == nullptr);
+    ARISCA_TEST_CHECK(v.empty());
+  }
+
+  // 2. push_back (including self-alias across reallocation), back, pop_back, reserve, resize
+  {
+    std::vector<size_t> v;
+    for (size_t i = 0; i < 64; ++i) {
+      v.push_back(i * 3 + 1);
+      ARISCA_TEST_CHECK(!v.empty());
+      ARISCA_TEST_CHECK(v.back() == i * 3 + 1);
+      ARISCA_TEST_CHECK(v.size() == i + 1);
+    }
+    const size_t old_cap = v.capacity();
+    v.resize(old_cap);
+    v.push_back(v[0]);
+    ARISCA_TEST_CHECK(v.back() == 1);
+    v.pop_back();
+    ARISCA_TEST_CHECK(v.size() == old_cap);
+    v.reserve(old_cap + 50);
+    ARISCA_TEST_CHECK(v.capacity() >= old_cap + 50);
+    ARISCA_TEST_CHECK(v[0] == 1 && v[63] == 63 * 3 + 1);
+    v.resize(10);
+    ARISCA_TEST_CHECK(v.size() == 10);
+    v.resize(20, 777);
+    ARISCA_TEST_CHECK(v.size() == 20 && v[10] == 777 && v[19] == 777);
+    v.clear();
+    ARISCA_TEST_CHECK(v.empty() && v.size() == 0 && v.capacity() >= old_cap + 50);
+  }
+
+  // 3. Non-trivial Tracked: emplace_back, insert, erase, copy/move, self-assign
+  {
+    {
+      std::vector<Tracked> a;
+      for (int i = 0; i < 10; ++i) a.emplace_back(i);
+      ARISCA_TEST_CHECK(Tracked::live == 10);
+      std::array<Tracked, 3> ins{Tracked(100), Tracked(101), Tracked(102)};
+      a.insert(a.begin(), ins.begin(), ins.begin());
+      a.insert(a.begin(), ins.begin(), ins.end());
+      a.insert(a.begin() + 5, ins.begin(), ins.end());
+      a.insert(a.end(), ins.begin(), ins.end());
+      ARISCA_TEST_CHECK(a.size() == 19);
+      ARISCA_TEST_CHECK(a[0].v == 100 && a[1].v == 101 && a[2].v == 102 && a[3].v == 0);
+      ARISCA_TEST_CHECK(a[5].v == 100 && a[8].v == 2);
+      ARISCA_TEST_CHECK(a[16].v == 100 && a[18].v == 102);
+
+      a.erase(a.begin() + 5, a.begin() + 8);
+      ARISCA_TEST_CHECK(a.size() == 16 && a[5].v == 2);
+      a.pop_back();
+      ARISCA_TEST_CHECK(a.size() == 15);
+
+      std::vector<Tracked> b(a);
+      ARISCA_TEST_CHECK(b.size() == a.size() && b[0].v == 100);
+      b = b;
+      ARISCA_TEST_CHECK(b.size() == a.size());
+
+      std::vector<Tracked> c(std::move(b));
+      ARISCA_TEST_CHECK(b.empty() && b.size() == 0 && b.data() == nullptr);
+      ARISCA_TEST_CHECK(c.size() == 15 && c[0].v == 100);
+
+      std::vector<Tracked> d;
+      d.push_back(Tracked(42));
+      d = std::move(c);
+      ARISCA_TEST_CHECK(c.empty());
+      ARISCA_TEST_CHECK(d.size() == 15 && d[0].v == 100);
+      d.clear();
+      ARISCA_TEST_CHECK(d.empty());
+    }
+    ARISCA_TEST_CHECK(Tracked::live == 0);
+  }
+
+  // 4. Trivial insert/assign/erase_if/span
+  {
+    std::vector<uint32_t> x{10, 20, 30, 40};
+    std::array<uint32_t, 3> add{5, 6, 7};
+    x.insert(x.begin() + 2, add.begin(), add.end());
+    ARISCA_TEST_CHECK(x.size() == 7);
+    ARISCA_TEST_CHECK(x[0] == 10 && x[2] == 5 && x[4] == 7 && x[5] == 30 && x[6] == 40);
+    std::erase_if(x, [](uint32_t v) { return v < 10; });
+    ARISCA_TEST_CHECK(x.size() == 4 && x[2] == 30);
+    x.assign(5, 99);
+    ARISCA_TEST_CHECK(x.size() == 5 && x[4] == 99);
+    x.assign(add.begin(), add.end());
+    ARISCA_TEST_CHECK(x.size() == 3 && x[0] == 5 && x[2] == 7);
+    std::span<const uint32_t> sp(x);
+    ARISCA_TEST_CHECK(sp.size() == 3 && sp[1] == 6);
+  }
+
+  // 5. Overaligned type
+  {
+    std::vector<Aligned32> al(5);
+    al.push_back(Aligned32{{1, 2, 3, 4}});
+    ARISCA_TEST_CHECK((reinterpret_cast<uintptr_t>(al.data()) & 31ULL) == 0ULL);
+    ARISCA_TEST_CHECK(al.back().w[3] == 4);
+  }
+
+  printf("STL_ASAN_PASS live=%d\n", Tracked::live);
+  return 0;
+}
+"""
+
+
+def run_shim_asan_test(
+    out_dir: Path,
+    opt: str | None = None,
+    extra_flags: list[str] | None = None,
+) -> dict[str, object]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    opt_flag = f"-{opt}" if opt is not None else "-O2"
+    flags = [
+        "clang++",
+        "-std=c++20",
+        opt_flag,
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "-g",
+        "-nostdinc++",
+        "-Wno-unqualified-std-cast-call",
+        f"-I{INC_DIR}",
+    ]
+    if extra_flags:
+        flags.extend(extra_flags)
+    with tempfile.TemporaryDirectory(prefix="arisca_shim_asan_", dir=str(out_dir)) as td:
+        td_path = Path(td)
+        src = td_path / "shim_test.cpp"
+        exe = td_path / "shim_test"
+        src.write_text(SHIM_TEST_CPP, encoding="utf-8")
+        subprocess.run(flags + [str(src), "-o", str(exe)], check=True)
+        res = subprocess.run(["timeout", "30", str(exe)], check=True, capture_output=True, text=True)
+        out = res.stdout.strip()
+        if "STL_ASAN_PASS live=0" not in out:
+            raise RuntimeError(f"Unexpected shim ASan test output: {out}")
+    return {"mode": "shim-test", "opt": opt_flag, "asan": True, "result": out}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     default_dir = os.environ.get("ARISCA_WASM_DIR", str(DEFAULT_WASM_DIR))
     ap.add_argument("--out-dir", default=default_dir, help="Output directory (never inside repo)")
-    ap.add_argument("--mode", choices=("wasm", "native"), default="wasm", help="Build target mode")
+    ap.add_argument(
+        "--mode",
+        choices=("wasm", "native", "shim-test"),
+        default=None,
+        help="Build/test mode (default: shim-test if --asan, else wasm)",
+    )
     ap.add_argument(
         "--opt",
         choices=("O3", "O2", "Os", "Oz"),
         default=None,
         help=(
-            "Optimization level (wasm default: -O2 -fno-unroll-loops + "
+            "Optimization level (wasm default: -O2 + full-unroll-only + "
             "merge-functions; native default: O3)"
         ),
     )
@@ -781,17 +1016,31 @@ def main() -> int:
         default=[],
         help="Extra clang++ flag (repeatable)",
     )
-    ap.add_argument("--asan", action="store_true", help="Enable ASan/UBSan in --mode native")
+    ap.add_argument(
+        "--asan",
+        action="store_true",
+        help="Enable ASan/UBSan (runs freestanding STL shim test; also enables ASan in --mode native)",
+    )
     ap.add_argument("--verify-deterministic", action="store_true", help="Compile twice and assert byte-identical SHA-256")
     ap.add_argument("--print-path", action="store_true", help="Print only the output artifact path")
     ap.add_argument("--json", action="store_true", help="Print JSON verification summary")
     args = ap.parse_args()
 
+    mode = args.mode if args.mode is not None else ("shim-test" if args.asan else "wasm")
     out_dir = Path(args.out_dir).resolve()
-    if args.mode == "native":
+    if mode == "shim-test":
+        info = run_shim_asan_test(out_dir, opt=args.opt, extra_flags=args.extra_flag)
+        if args.json:
+            print(json.dumps(info, indent=2))
+        else:
+            print(f"[WasmGuestFull] shim ASan/UBSan test OK ({info['result']}, opt={info['opt']})")
+        return 0
+    if mode == "native":
         bin_name = "arisca_native_asan" if args.asan else "arisca_native"
         out_bin = out_dir / bin_name
         info = compile_native(out_bin, opt=args.opt, extra_flags=args.extra_flag, asan=args.asan)
+        if args.asan:
+            info["shim_asan_test"] = run_shim_asan_test(out_dir, opt=args.opt, extra_flags=args.extra_flag)
         if args.print_path:
             print(out_bin)
         elif args.json:
@@ -801,6 +1050,8 @@ def main() -> int:
                 f"[WasmGuestFull] built native {out_bin} ({info['size_bytes']} B, "
                 f"opt={info['opt']}, asan={info['asan']})"
             )
+            if args.asan:
+                print(f"[WasmGuestFull] shim ASan/UBSan test OK ({info['shim_asan_test']['result']})")  # type: ignore[index]
         return 0
 
     out_wasm = out_dir / WASM_NAME

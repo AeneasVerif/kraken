@@ -82,21 +82,43 @@ if hits:
 print(f"token scan: OK ({len(files)} .lean files, 0 axiom / 0 sorry / 0 native_decide)")
 PY
 
-echo "== [2/${TOTAL_STEPS}] lake build (Syntax + Native + Plugin + BvDecideQbe + Test + libkissat_qbe) =="
-timeout 3600 "${RUN_SCOPE[@]}" lake build BvDecideQbeSyntax BvDecideQbeNative BvDecideQbePlugin BvDecideQbe BvDecideQbeTest
+echo "== [2/${TOTAL_STEPS}] lake build (Syntax + Jit + Native + Plugin + BvDecideQbe + JitApi + Test + bvdq_smoke + libkissat_qbe) =="
+timeout 3600 "${RUN_SCOPE[@]}" lake build BvDecideQbeSyntax BvDecideQbeJit BvDecideQbeNative BvDecideQbePlugin BvDecideQbe BvDecideQbeJitApi BvDecideQbeTest bvdq_smoke
 
-echo "== [3/${TOTAL_STEPS}] check .globl hygiene in kissat_solver.s =="
-ASM_PATH=".lake/build/c/kissat_solver.s"
-test -f "$ASM_PATH"
-GLOBLS="$(grep -E '^[[:space:]]*\.globl[[:space:]]+' "$ASM_PATH" | awk '{print $2}' | tr '\n' ' ')"
-echo "assembly .globl symbols: $GLOBLS"
-if [ "$GLOBLS" != "bv_solve_bytes " ]; then
-  echo "ERROR: expected ONLY '.globl bv_solve_bytes', got: $GLOBLS" >&2
+echo "== [3/${TOTAL_STEPS}] check zero .c shims + verified-assembler ELF .o / pure-Lean .a / verbatim .so .text =="
+C_SHIMS="$(find c -name '*.c' -print)"
+if [ -n "$C_SHIMS" ]; then
+  echo "ERROR: unexpected C shim file(s) under bv_decide_qbe/c/:" >&2
+  echo "$C_SHIMS" >&2
   exit 1
 fi
-tail -n 3 "$ASM_PATH" | grep -q '\.note\.GNU-stack'
+OBJ_PATH=".lake/build/c/kissat_solver.o"
+AR_PATH=".lake/build/lib/libkissat_qbe.a"
+SO_PATH=".lake/build/lib/libkissat_qbe.so"
+test -f "$OBJ_PATH"
+test -f "$AR_PATH"
+test -f "$SO_PATH"
+if [ -f ".lake/build/c/kissat_solver.s" ]; then
+  echo "ERROR: unexpected .lake/build/c/kissat_solver.s artifact (GNU as path must be gone)" >&2
+  exit 1
+fi
+HOST_ARCH="x64"
+case "$(uname -m)" in
+  aarch64|arm64) HOST_ARCH="arm64" ;;
+esac
+timeout 60 python3 -B "$ROOT/scripts/check_obj_text_parity.py" \
+  --arch "$HOST_ARCH" \
+  --obj "$OBJ_PATH" \
+  --export bv_solve_bytes \
+  --ar "$AR_PATH" --ar-member kissat_solver.o \
+  --so "$SO_PATH" \
+  --so-export bv_solve_bytes
+if nm -D --defined-only "$SO_PATH" | grep -qE '\bleanqbe_(alloc_work_buf|solve_bv_bytes)\b'; then
+  echo "ERROR: legacy C shim symbol still exported from $SO_PATH" >&2
+  exit 1
+fi
 
-echo "== [4/${TOTAL_STEPS}] readelf -d TEXTREL == 0 check =="
+echo "== [4/${TOTAL_STEPS}] readelf -d TEXTREL == 0 & GNU_STACK RW check =="
 SO_FILES=()
 while IFS= read -r -d '' so; do
   SO_FILES+=("$so")
@@ -111,22 +133,32 @@ for so in "${SO_FILES[@]}"; do
     readelf -d "$so" | grep TEXTREL >&2
     exit 1
   fi
-  echo "TEXTREL=0: $so"
+  if readelf -lW "$so" | grep 'GNU_STACK' | grep -q 'RWE'; then
+    echo "ERROR: executable GNU_STACK found in $so" >&2
+    readelf -lW "$so" | grep 'GNU_STACK' >&2
+    exit 1
+  fi
+  echo "TEXTREL=0 & GNU_STACK=RW: $so"
 done
+JIT_SO="$(find .lake/build/lib -name '*JitRaw*.so' -o -name '*BvDecideQbeJit*.so' | head -n 1 || true)"
+if [ -n "$JIT_SO" ]; then
+  timeout 60 python3 -B "$ROOT/scripts/check_jit_symbols.py" --jit-so "$JIT_SO"
+else
+  timeout 60 python3 -B "$ROOT/scripts/check_jit_symbols.py"
+fi
 
-echo "== [5/${TOTAL_STEPS}] clang -fsanitize=address,undefined c_det_test.c (4-mmap x 2 runs + guarded_buf.h) =="
-LEAN_INC="$(lean --print-prefix)/include"
+echo "== [5/${TOTAL_STEPS}] clang -fsanitize=address,undefined c_det_test.c (standalone C-ABI 4-mmap + guarded_buf.h) =="
 TMP_BIN="$(mktemp "${TMPDIR:-/tmp}/c_det_test.XXXXXX")"
 trap 'rm -f "$TMP_BIN"' EXIT
 timeout 120 clang -std=c99 -O1 -g -fsanitize=address,undefined \
   -Wall -Wextra -Werror \
-  -I"$LEAN_INC" \
-  BvDecideQbeTest/c_det_test.c c/kissat_ffi.c "$ASM_PATH" \
+  BvDecideQbeTest/c_det_test.c "$OBJ_PATH" \
   -o "$TMP_BIN"
 timeout 120 "$TMP_BIN"
 
-echo "== [6/${TOTAL_STEPS}] live in-process Lean FfiTest (precompileModules dlopen + differential checks) =="
+echo "== [6/${TOTAL_STEPS}] live in-process Lean FfiTest (#eval) + compiled lake exe bvdq_smoke =="
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/FfiTest.lean
+timeout 600 "${RUN_SCOPE[@]}" lake exe bvdq_smoke
 
 echo "== [7/${TOTAL_STEPS}] live in-process Lean EncodeCexTest (round-trip + sizing + CEX evalEfficient) =="
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/EncodeCexTest.lean

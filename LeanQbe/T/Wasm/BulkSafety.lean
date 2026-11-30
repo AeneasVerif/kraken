@@ -16,7 +16,7 @@ Defines the VM-context SFI separation invariant (`WasmMemInv`), monotone growth 
 (`WasmPost`), control/callee invariants (`LabsSafe`, `WasmCalleeEnvOk`, `WasmSandboxEnv`), and
 weakest-precondition (`wp`) + `callsOk` proofs for every VM-context and bulk-memory emitter in
 `LeanQbe.T.Wasm.BulkLower`:
-* `emitLoadVmCtx_wp`
+* `emitLoadMemLen_wp`
 * `emitMemBounds_wp`
 * `emitMemSize_wp`
 * `emitMemZeroPage_wp`
@@ -542,32 +542,33 @@ theorem wp_exact_fuel_loop {Γ : Env} {retTys : List WValTy}
     (fun _ _ _ _ hneR hf0 hinv => False.elim <| hneR <| BitVec.eq_of_toNat_eq <| by
       have hle := hFuelLe _ _ _ _ hinv; rw [hf0] at hle; exact Nat.eq_zero_of_le_zero hle) hStep
 
-theorem emitLoadVmCtx_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+theorem emitLoadMemLen_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
     (vc : Arg Val T.i64) (hvc : vc.val = vmCtx)
     (hm : WasmMemInv true vmCtx memBase curLen memCap R mem)
-    (k : Arg Val T.i64 → Arg Val T.i64 → Expr Val Cont rs)
-    (hk : wp Γ Q X (k (.var memBase) (.var curLen)) mem) :
-    wp Γ Q X (emitLoadVmCtx vc k) mem := by
-  simp only [emitLoadVmCtx]; rw [wp_load_]; refine ⟨memBase, hvc ▸ loadVal_cell64 hm.focus_base, ?_⟩
-  wasm_wp_let; rw [wp_load_]; exact ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, hk⟩
+    (k : Arg Val T.i64 → Expr Val Cont rs)
+    (hk : wp Γ Q X (k (.var curLen)) mem) :
+    wp Γ Q X (emitLoadMemLen vc k) mem := by
+  simp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_]
+  exact ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, hk⟩
 
 theorem emitMemBounds_wp {Γ : Env} {X : XPost}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {retTys : List WValTy}
-    (vc f : Arg Val T.i64) (hvc : vc.val = vmCtx) (hf : f.val.toNat ≤ fuel0.toNat)
-    (hlen0 : memLen0.toNat ≤ curLen.toNat) {R : Mem 64 → Prop} {mem : Mem 64}
+    (vc mb f : Arg Val T.i64) (hvc : vc.val = vmCtx) (hmb : mb.val = memBase)
+    (hf : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat)
+    {R : Mem 64 → Prop} {mem : Mem 64}
     (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) (idx : Arg Val T.i32)
     (arg : WMemArg) (w : WMemWidth) (k : Arg Val T.i64 → Expr Val Cont (wasmRetSig retTys))
     (hk : ∀ (ea : Nat), ea + w.bytes ≤ memCap.toNat →
       wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
         (k (.var (memBase + BitVec.ofNat 64 ea))) mem) :
     wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
-      (emitMemBounds retTys vc f idx arg w.bytes k) mem := by
+      (emitMemBounds retTys vc mb f idx arg w.bytes k) mem := by
   have hcap : curLen.toNat ≤ memCap.toNat := hm.1
-  simp only [emitMemBounds]; refine emitLoadVmCtx_wp vc hvc hm _ ?_; wasm_wp_lets; rw [wp_jnz_]
+  simp only [emitMemBounds]; refine emitLoadMemLen_wp vc hvc hm _ ?_; wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hin => ?_, fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
   wasm_wp_lets; have hnat := memBounds_toNat (by cases w <;> decide : w.bytes ≤ 8) hin
-  rw [show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
+  rw [hmb, show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
       memBase + BitVec.ofNat 64 (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat).toNat by
     c0_bv_omega]
   exact hk _ (Nat.le_trans hnat hcap)
@@ -661,8 +662,9 @@ theorem emitMemGrowLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
 
 theorem emitMemGrow_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
-    (memMaxBytes : BitVec 64) (vc f : Arg Val T.i64) (delta32 : Arg Val T.i32)
-    (hvc : vc.val = vmCtx) (hf : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat)
+    (memMaxBytes : BitVec 64) (vc mb f : Arg Val T.i64) (delta32 : Arg Val T.i32)
+    (hvc : vc.val = vmCtx) (hmb : mb.val = memBase) (hf : f.val.toNat ≤ fuel0.toNat)
+    (hlen0 : memLen0.toNat ≤ curLen.toNat)
     (hm : WasmMemInv true vmCtx memBase curLen memCap R mem)
     (k : Arg Val T.i64 → Arg Val T.i32 → Expr Val Cont (wasmRetSig retTys))
     (hk : ∀ (f' : Arg Val T.i64) (res : Arg Val T.i32) (len' : BitVec 64) (m' : Mem 64),
@@ -670,14 +672,13 @@ theorem emitMemGrow_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
       WasmMemInv true vmCtx memBase len' memCap R m' →
       wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X (k f' res) m') :
     wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
-      (emitMemGrow retTys memMaxBytes vc f delta32 k) mem := by
+      (emitMemGrow retTys memMaxBytes vc mb f delta32 k) mem := by
   simp only [emitMemGrow]
   let P : Tup Val [T.i64, T.i32] → Mem 64 → Prop := fun xs m' =>
     xs.1.toNat ≤ f.val.toNat ∧ ∃ len', curLen.toNat ≤ len'.toNat ∧
       WasmMemInv true vmCtx memBase len' memCap R m'
   refine wp_join_group P (fun _ xs m' ⟨hf', len', hle, hm'⟩ =>
     hk (.var xs.1) (.var xs.2.1) len' m' hf' hle hm') (fun jDone hjDone => ?_)
-  rw [wp_load_]; refine ⟨memBase, hvc ▸ loadVal_cell64 hm.focus_base, ?_⟩
   wasm_wp_let; rw [wp_load_]; refine ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, ?_⟩
   wasm_wp_let; rw [wp_load_]; refine ⟨memCap, hvc ▸ loadVal_cell64 hm.focus_cap, ?_⟩
   wasm_wp_lets; rw [wp_jnz_]
@@ -698,10 +699,10 @@ theorem emitMemGrow_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
   have hNewEq : (curLen + (delta32.val.setWidth 64 <<< 16)).toNat =
       curLen.toNat + (delta32.val.setWidth 64).toNat * 65536 := by
     rw [bv64_add_noWrap_toNat hNoWrap, hGrowEq]
-  have hStart : memBase + curLen = memBase + BitVec.ofNat 64
+  have hStart : mb.val + curLen = memBase + BitVec.ofNat 64
       ((curLen + (delta32.val.setWidth 64 <<< 16)).toNat -
         (delta32.val.setWidth 64).toNat * 65536) := by
-    rw [hNewEq, Nat.add_sub_cancel, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    rw [hmb, hNewEq, Nat.add_sub_cancel, BitVec.ofNat_toNat, BitVec.setWidth_eq]
   exact emitMemGrowLoop_wp jDone (.var (vc.val + 8#64)) _ f _ _ _ hf hlen0 (by simp [hvc])
     hNoWrap hok.1.2 hNewEq hStart hm fun f' res len' m' hf' hle hm' =>
       hjDone _ _ ⟨hf', len', hle, hm'⟩
@@ -797,16 +798,17 @@ theorem emitBulkFuelCheck_wp {Γ : Env} {X : XPost} {hasMem : Bool}
 
 theorem emitMemFill_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
-    (vc f : Arg Val T.i64) (dst32 val32 n32 : Arg Val T.i32) (hvc : vc.val = vmCtx)
-    (hf : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat)
+    (vc mb f : Arg Val T.i64) (dst32 val32 n32 : Arg Val T.i32) (hvc : vc.val = vmCtx)
+    (hmb : mb.val = memBase) (hf : f.val.toNat ≤ fuel0.toNat)
+    (hlen0 : memLen0.toNat ≤ curLen.toNat)
     (hm : WasmMemInv true vmCtx memBase curLen memCap R mem)
     (k : Arg Val T.i64 → Expr Val Cont (wasmRetSig retTys))
     (hk : ∀ (f' : Arg Val T.i64) (m' : Mem 64), f'.val.toNat ≤ f.val.toNat →
       WasmMemInv true vmCtx memBase curLen memCap R m' →
       wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X (k f') m') :
     wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
-      (emitMemFill retTys vc f dst32 val32 n32 k) mem := by
-  simp only [emitMemFill]; refine emitLoadVmCtx_wp vc hvc hm _ ?_; wasm_wp_lets; rw [wp_jnz_]
+      (emitMemFill retTys vc mb f dst32 val32 n32 k) mem := by
+  simp only [emitMemFill]; refine emitLoadMemLen_wp vc hvc hm _ ?_; wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hin => ?_, fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
   refine emitBulkFuelCheck_wp _ hlen0 hm _ ?_
   wasm_wp_lets
@@ -816,7 +818,7 @@ theorem emitMemFill_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
   exact emitMemFillLoop_wp jAfter _ f _ _ hf hlen0 dst32.val.toNat
     (by simp only [bv32_toNat_setWidth64, arg_var_val]
         exact Nat.le_trans (u32Add_toNat (by simpa using hin)) hm.1)
-    (by simp only [arg_var_val, bv32_setWidth64_eq_ofNat]) hm
+    (by simp only [arg_var_val, hmb, bv32_setWidth64_eq_ofNat]) hm
     fun f' m' hf' hm' => hjAfter _ m' ⟨hf', hm'⟩
 
 theorem emitMemCopyTail_wp {Γ : Env} {X : XPost} (fwd : Bool) (retTys : List WValTy)
@@ -960,16 +962,17 @@ theorem emitMemCopyLoop_wp {Γ : Env} {X : XPost} (fwd : Bool) (retTys : List WV
 
 theorem emitMemCopy_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
-    (vc f : Arg Val T.i64) (dst32 src32 n32 : Arg Val T.i32) (hvc : vc.val = vmCtx)
-    (hf : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat)
+    (vc mb f : Arg Val T.i64) (dst32 src32 n32 : Arg Val T.i32) (hvc : vc.val = vmCtx)
+    (hmb : mb.val = memBase) (hf : f.val.toNat ≤ fuel0.toNat)
+    (hlen0 : memLen0.toNat ≤ curLen.toNat)
     (hm : WasmMemInv true vmCtx memBase curLen memCap R mem)
     (k : Arg Val T.i64 → Expr Val Cont (wasmRetSig retTys))
     (hk : ∀ (f' : Arg Val T.i64) (m' : Mem 64), f'.val.toNat ≤ f.val.toNat →
       WasmMemInv true vmCtx memBase curLen memCap R m' →
       wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X (k f') m') :
     wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
-      (emitMemCopy retTys vc f dst32 src32 n32 k) mem := by
-  simp only [emitMemCopy]; refine emitLoadVmCtx_wp vc hvc hm _ ?_; wasm_wp_lets; rw [wp_jnz_]
+      (emitMemCopy retTys vc mb f dst32 src32 n32 k) mem := by
+  simp only [emitMemCopy]; refine emitLoadMemLen_wp vc hvc hm _ ?_; wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hin => ?_, fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
   simp only [arg_var_val, Bool.and_eq_true] at hin
   refine emitBulkFuelCheck_wp _ hlen0 hm _ ?_
@@ -984,26 +987,25 @@ theorem emitMemCopy_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
           exact Nat.le_trans (u32Add_toNat hin.1) hm.1)
       (by simp only [bv32_toNat_setWidth64, arg_var_val]
           exact Nat.le_trans (u32Add_toNat hin.2) hm.1)
-      (by simp only [arg_var_val, Bool.false_eq_true, ↓reduceIte, bv32_setWidth64_eq_ofNat,
+      (by simp only [arg_var_val, hmb, Bool.false_eq_true, ↓reduceIte, bv32_setWidth64_eq_ofNat,
         bv32_ofNat64_toNat, bv64_ofNat_add_eq])
-      (by simp only [arg_var_val, Bool.false_eq_true, ↓reduceIte, bv32_setWidth64_eq_ofNat,
+      (by simp only [arg_var_val, hmb, Bool.false_eq_true, ↓reduceIte, bv32_setWidth64_eq_ofNat,
         bv32_ofNat64_toNat, bv64_ofNat_add_eq])
       hm fun f' m' hf' hm' => hjAfter _ m' ⟨hf', hm'⟩)
 
 /-! ## `callsOk` Preservation for Bulk-Memory Emitters -/
 
-theorem emitLoadVmCtx_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
+theorem emitLoadMemLen_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
     (vc : Arg (fun _ => Unit) T.i64)
-    (k : Arg (fun _ => Unit) T.i64 → Arg (fun _ => Unit) T.i64 →
-      Expr (fun _ => Unit) (fun _ => Unit) rs)
-    (hk : ∀ mb ml, (k mb ml).callsOk allowed exits) :
-    (emitLoadVmCtx vc k).callsOk allowed exits := hk _ _
+    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (hk : ∀ ml, (k ml).callsOk allowed exits) :
+    (emitLoadMemLen vc k).callsOk allowed exits := hk _
 
 theorem emitMemBounds_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys : List WValTy)
-    (vc f : Arg (fun _ => Unit) T.i64) (idx : Arg (fun _ => Unit) T.i32) (arg : WMemArg)
+    (vc mb f : Arg (fun _ => Unit) T.i64) (idx : Arg (fun _ => Unit) T.i32) (arg : WMemArg)
     (bytes : Nat) (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit)
       (wasmRetSig retTys)) (hk : ∀ p, (k p).callsOk allowed exits) :
-    (emitMemBounds retTys vc f idx arg bytes k).callsOk allowed exits := ⟨hk _, trivial⟩
+    (emitMemBounds retTys vc mb f idx arg bytes k).callsOk allowed exits := ⟨hk _, trivial⟩
 
 theorem emitMemSize_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
     (vc : Arg (fun _ => Unit) T.i64)
@@ -1026,11 +1028,12 @@ theorem emitMemGrowLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
   repeat (first | exact trivial | apply And.intro)
 
 theorem emitMemGrow_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys : List WValTy)
-    (memMaxBytes : BitVec 64) (vc f : Arg (fun _ => Unit) T.i64) (d32 : Arg (fun _ => Unit) T.i32)
+    (memMaxBytes : BitVec 64) (vc mb f : Arg (fun _ => Unit) T.i64)
+    (d32 : Arg (fun _ => Unit) T.i32)
     (k : Arg (fun _ => Unit) T.i64 → Arg (fun _ => Unit) T.i32 →
       Expr (fun _ => Unit) (fun _ => Unit) (wasmRetSig retTys))
     (hk : ∀ f' r, (k f' r).callsOk allowed exits) :
-    (emitMemGrow retTys memMaxBytes vc f d32 k).callsOk allowed exits := by
+    (emitMemGrow retTys memMaxBytes vc mb f d32 k).callsOk allowed exits := by
   simp only [emitMemGrow, Expr.callsOk, Blocks.callsOk]
   repeat (first | exact trivial | exact hk _ _ |
     exact emitMemGrowLoop_callsOk allowed exits _ _ _ _ _ _ _ _ | apply And.intro)
@@ -1050,11 +1053,11 @@ theorem emitMemFillLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
   repeat (first | exact trivial | apply And.intro)
 
 theorem emitMemFill_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys : List WValTy)
-    (vc f : Arg (fun _ => Unit) T.i64) (d32 v32 n32 : Arg (fun _ => Unit) T.i32)
+    (vc mb f : Arg (fun _ => Unit) T.i64) (d32 v32 n32 : Arg (fun _ => Unit) T.i32)
     (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) (wasmRetSig retTys))
     (hk : ∀ f', (k f').callsOk allowed exits) :
-    (emitMemFill retTys vc f d32 v32 n32 k).callsOk allowed exits := by
-  simp only [emitMemFill, emitBulkFuelCheck, emitLoadVmCtx, mkTrapExpr, Expr.callsOk,
+    (emitMemFill retTys vc mb f d32 v32 n32 k).callsOk allowed exits := by
+  simp only [emitMemFill, emitBulkFuelCheck, emitLoadMemLen, mkTrapExpr, Expr.callsOk,
     Blocks.callsOk]
   repeat (first | exact trivial | exact hk _ |
     exact emitMemFillLoop_callsOk allowed exits _ _ _ _ _ _ | apply And.intro)
@@ -1073,11 +1076,11 @@ theorem emitMemCopyLoop_callsOk (allowed : List SigEntry) (exits : List Sym) (fw
     repeat (first | exact trivial | apply And.intro)
 
 theorem emitMemCopy_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys : List WValTy)
-    (vc f : Arg (fun _ => Unit) T.i64) (d32 s32 n32 : Arg (fun _ => Unit) T.i32)
+    (vc mb f : Arg (fun _ => Unit) T.i64) (d32 s32 n32 : Arg (fun _ => Unit) T.i32)
     (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) (wasmRetSig retTys))
     (hk : ∀ f', (k f').callsOk allowed exits) :
-    (emitMemCopy retTys vc f d32 s32 n32 k).callsOk allowed exits := by
-  simp only [emitMemCopy, emitBulkFuelCheck, emitLoadVmCtx, mkTrapExpr, Expr.callsOk,
+    (emitMemCopy retTys vc mb f d32 s32 n32 k).callsOk allowed exits := by
+  simp only [emitMemCopy, emitBulkFuelCheck, emitLoadMemLen, mkTrapExpr, Expr.callsOk,
     Blocks.callsOk]
   repeat (first | exact trivial | exact hk _ |
     exact emitMemCopyLoop_callsOk allowed exits _ _ _ _ _ _ _ | apply And.intro)

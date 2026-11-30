@@ -35,6 +35,19 @@ inductive QbeSolverVariant where
   | fidelity
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- Solver execution backend for `bv_decide_qbe`:
+- `.aot`: default ahead-of-time linked verified `bv_solve_bytes`.
+- `.jit`: opt-in in-process W^X JIT execution of verified-assembler `bv_solve_bytes`. -/
+inductive SolverBackend where
+  | aot
+  | jit
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+instance : ToString SolverBackend where
+  toString
+    | .aot => "aot"
+    | .jit => "jit"
+
 /-- Extended tactic configuration for `bv_decide_qbe`, compatible with upstream `BVDecideConfig`
 and `optConfig` (`(config := { timeout := ..., acNf := ..., ... })`). -/
 structure QbeConfig extends Lean.Elab.Tactic.BVDecide.BVDecideConfig where
@@ -60,6 +73,8 @@ structure QbeConfig extends Lean.Elab.Tactic.BVDecide.BVDecideConfig where
   kitten : Option Bool := none
   /-- `D10`: SAT solver backend variant. -/
   solverVariant : QbeSolverVariant := .fidelity
+  /-- Solver execution backend override (`none` resolves via `bv_decide_qbe.backend`). -/
+  backend : Option SolverBackend := none
 
 instance : Coe Lean.Elab.Tactic.BVDecide.BVDecideConfig QbeConfig where
   coe cfg := { toBVDecideConfig := cfg }
@@ -77,12 +92,13 @@ structure QbeFeatures where
   fraigHints : Bool := false
   kitten : Bool := false
   solverVariant : QbeSolverVariant := .fidelity
+  backend : SolverBackend := .aot
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Resolve per-feature switches from `mode` and explicit `Option` overrides in `cfg`.
 In `.upstream` mode, every `D1–D8` divergence defaults to `false`. -/
-def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false) :
-    QbeFeatures :=
+def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false)
+    (defaultBackend : SolverBackend := .aot) : QbeFeatures :=
   match mode with
   | .upstream => {
       mode := .upstream
@@ -96,6 +112,7 @@ def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false
       fraigHints := cfg.fraigHints.getD false
       kitten := cfg.kitten.getD false
       solverVariant := .fidelity
+      backend := cfg.backend.getD defaultBackend
     }
   | .enhanced => {
       mode := .enhanced
@@ -109,6 +126,7 @@ def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false
       fraigHints := cfg.fraigHints.getD false
       kitten := cfg.kitten.getD false
       solverVariant := cfg.solverVariant
+      backend := cfg.backend.getD defaultBackend
     }
 
 end BvDecideQbe
