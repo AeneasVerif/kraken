@@ -432,7 +432,8 @@ theorem bb_sparseW_with_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
   ⟨⟨{ hsp.1.core_ok with flags_len := hfl }, hsp.1.scratch_ok⟩,
    { hsp.2.1 with
      arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-     watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r), bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r),
+     bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩
 
 theorem bb_sparseW_with_ws1 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -457,7 +458,8 @@ theorem bb_sparseW_with_probing {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
   ⟨⟨{ hsp.1.core_ok with }, hsp.1.scratch_ok⟩,
    { hsp.2.1 with
      arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-     watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r), bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r),
+     bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩
 
 theorem bb_sparseW_with_ant_sz {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -586,7 +588,10 @@ theorem BbTrailInv.to_fullWitnessInv {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
              simpa [fullArenaClauseLitsCore, fullArenaClauseSizeCore, harena_eq.1] using
                har.entails r hr (by simpa [fullArenaClauseGarbCore, fullArenaHdrCore,
                harena_eq.1] using hng)⟩
-      watches := hw0.watches.with_wstk hwat_eq.2.2.2 hcv hwat_eq.1 hwat_eq.2.1 hwat_eq.2.2.1 (fun r hr => by simpa [fullArenaClauseRefsCore, harena_eq.1, harena_eq.2] using hr), bcp_ok := hw0.bcp_ok.with_eq hcv hwat_eq.2.2.2 harena_eq.1 harena_eq.2 hwat_eq.1 hwat_eq.2.1
+      watches := hw0.watches.with_wstk hwat_eq.2.2.2 hcv hwat_eq.1 hwat_eq.2.1 hwat_eq.2.2.1
+        (fun r hr => by simpa [fullArenaClauseRefsCore, harena_eq.1, harena_eq.2] using hr)
+      bcp_ok := hw0.bcp_ok.with_eq hcv hwat_eq.2.2.2 harena_eq.1 harena_eq.2
+        hwat_eq.1 hwat_eq.2.1 (fun _ h => by rw [hsc] at h; exact h)
       cur_level_le := by omega
       trail_lits_lt := fun i hi => by rw [hcv]; exact hbt.trl_lits_lt i hi
       trail_vars_nodup := hbt.trl_vars_nodup

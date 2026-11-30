@@ -54,7 +54,7 @@ private abbrev VivSimpQ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (
     s'.scratch.red_refs = s.scratch.red_refs →
     s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
     (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
-    (r = 0#64 →
+    (r = 0#64 → s'.core.oom = 0#64 ∧
       cref ∈ fullArenaClauseRefs s' ∧ fullArenaClauseGarb s' cref = false) →
     (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
@@ -888,10 +888,13 @@ private theorem simplify_nsz1_wp (Γ : Env) (hUnit : Γ.Has "kissat_assign_unit"
           ar_g[(BitVec.setWidth 64 cref + 3).toNat]'harg_c3 := by
         rw [← hc3_bv, List.getElem?_eq_getElem harg_c3, Option.getD_some]
       viv_steps; viv_call hUnit
-      refine ⟨c, F0, F_cur, _, R, rfl, hsp_g.1, hsp_g.2.1, fun _ => ?_, hmd,
-        fun ok _ _ _ _ _ _ _ _ cl' _ _ _ _ _ _ _ _ _ _ _ _ _ m_u hlen_u hw_u hcl0_u _ hok_f hm_u => ?_⟩
+      refine ⟨c, F0, F_cur, _, R, rfl, hsp_g.1,
+        ⟨_, fun _ => rfl, hsp_g.2.1⟩, fun _ => ?_, hmd,
+        fun ok _ _ _ _ _ _ _ _ cl' _ _ _ _ _ _ _ _ _ _ _ _ _
+          m_u hlen_u _ hw_u_fn hcl0_u _ hok_f hm_u => ?_⟩
       · rw [← hget_g]; exact hl0_ent
-      · have hsp_u : FullSparseInvW c F0 F_cur _ :=
+      · have hw_u := hw_u_fn hsp_g.2.1
+        have hsp_u : FullSparseInvW c F0 F_cur _ :=
           ⟨hlen_u, hw_u, hsp_g.2.2.1, hsp_g.2.2.2.1, hsp_g.2.2.2.2.1, hsp_g.2.2.2.2.2⟩
         viv_steps
         · exact hJu (1#64, ()) m_u ⟨_, hsp_u, hcl0_u, hs2_cv, hs2_al, hs2_pr, hs2_fu,
@@ -980,15 +983,17 @@ private theorem simplify_nsz2_wp (Γ : Env) (hBin : Γ.Has "kissat_new_binary_cl
   obtain ⟨hw_c, hrefs_c, _, _, hent_bin⟩ := simplify_nsz2_prep hsp2 hcl2 href2 hg2 hsz2 hsz_ge3
     hbd2 harc_len hlen_i hq_i hout_i hmap_i hdrop_i hunwat
   dsimp only [simplifyNsz2Expr, fvOp]; viv_steps; viv_call hBin
-  refine ⟨c, F0, F_cur, s_c, R, rfl, hlen_c, hw_c, hcl2, fun _ _ => ?_, hm,
+  refine ⟨c, F0, F_cur, s_c, R, rfl, hlen_c, ⟨s_c.core.oom, fun _ => rfl, hw_c⟩,
+    hcl2, fun _ _ => ?_, hm,
     fun rb va' fl' lv' rs' tr' tp' te' un' uf' wv' ws' wl' wu' nb' oo' ic' ph' wso'
-      mb hlen_b hw_b hrb h20 _ hmb => ?_⟩
+      mb hlen_b _ hw_b_fn hrb h20 _ hmb => ?_⟩
   · have h3 : ar_c[cref.toNat + 3]?.getD 0#32 = ar_c[(BitVec.setWidth 64 cref + 3).toNat]'hcref3_lt := by
       rw [← hc3_idx, List.getElem?_eq_getElem hcref3_lt, Option.getD_some]
     have h4 : ar_c[cref.toNat + 4]?.getD 0#32 = ar_c[(BitVec.setWidth 64 cref + 4).toNat]'hcref4_lt := by
       rw [← hc4_idx, List.getElem?_eq_getElem hcref4_lt, Option.getD_some]
     rw [← h3, ← h4]; exact hent_bin
-  · let sb_c : FullCoreState := { s_c.core with
+  · have hw_b := hw_b_fn hw_c
+    let sb_c : FullCoreState := { s_c.core with
       vals := va', flags := fl', lvl := lv', rsns := rs', trl := tr', trail_pos := tp', trail_end := te',
       unassigned := un', unflushed := uf', wvec := wv', wstk := ws', wlen := wl', wusable := wu',
       num_binary := nb', oom := oo', inconsistent := ic' }
@@ -1430,10 +1435,12 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
                     (fun q hq => hi2_eq' ▸ hq_i q hq) (fun p hp => hout_i p (by omega))
                     (fun t ht => hmap_i t (by omega)) (fun j hj => hdrop_i j (hi2_eq' ▸ hj))
                     hunwat2 hmc ?_ ?_
-                  · intro so mo hspo hclo hcvo halo hpro hfuo hrefso hrro htro hrefo hgarbo hmo
+                  · intro so mo hspo hoomo hclo hcvo halo hpro hfuo hrefso hrro htro
+                      hrefo hgarbo hmo
                     (try viv_unmdata); c0_hsteps
                     exact hQ 0#64 so mo hspo hclo hcvo halo hpro hfuo hrefso hrro htro
-                      (Or.inl rfl) (fun h => by cases h) (fun _ => ⟨hrefo, hgarbo⟩) hmo
+                      (Or.inl rfl) (fun h => by cases h)
+                      (fun _ => ⟨hoomo.trans hoom0, hrefo, hgarbo⟩) hmo
                   · intro so mo hspo hclo hcvo halo hpro hfuo hrefso hrro htro hmo
                     (try viv_unmdata); c0_hsteps
                     exact hQ 2#64 so mo hspo hclo hcvo halo hpro hfuo hrefso hrro htro

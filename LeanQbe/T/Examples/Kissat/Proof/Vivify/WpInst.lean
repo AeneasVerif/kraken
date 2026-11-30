@@ -730,6 +730,181 @@ private theorem inst_copy_commit_wp (Γ : Env)
       (by rw [hfl_f]; exact hfl_ic) (hal_f.trans hal_ic) (hrefs_f.trans hrefs_ic)
       (hrr_f.trans hrr_ic) (Or.inr hr_c) h20_c (fullM6HdrMem_unfocus_full hm_f)
 
+private theorem inst_deduce_commit_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hDed : Γ.Has "kissat_vivify_deduce" vivDeduceM6Spec)
+    (hChk : Γ.Has "kissat_vivify_instantiate_check" fullVivInstCheckM6Spec)
+    (hCommit : Γ.Has "kissat_vivify_commit" fullVivCommitM6Spec)
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext ext_p : List (BitVec 64)}
+    {s s_p : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {cref sz lit : BitVec 32}
+    {m_p : Mem 64}
+    (hext_p : M6HdrExtOk ext_p)
+    (hpres_p : M6HdrExtInitOk ext → M6HdrExtInitOk ext_p ∧ M6ExtW2bPres ext ext_p)
+    (hsp0 : FullSparseInvW c F0 F_cur s) (hsp_p : FullSparseInvW c F0 F_cur s_p)
+    (hoom_p : s_p.core.oom = 0#64)
+    (href0 : cref.toNat ∈ fullArenaClauseRefs s) (hng0 : fullArenaClauseGarb s cref.toNat = false)
+    (hsz3 : 3 ≤ sz.toNat) (hsz_le : sz.toNat ≤ c.max_vars)
+    (hperm0 : ((s.core.tmp.take sz.toNat).map BitVec.toNat).Perm
+      (fullArenaClauseLits s cref.toNat))
+    (htmp0_lt : ∀ k < sz.toNat, (s.core.tmp[k]?.getD 0#32).toNat < 2 * s.core.cur_vars)
+    (hcv_p : s_p.core.cur_vars = s.core.cur_vars) (hprb_p : s_p.core.probing = s.core.probing)
+    (hal_p : s_p.core.arena_len = s.core.arena_len) (htmp_p : s_p.core.tmp = s.core.tmp)
+    (hrr_p : s_p.scratch.red_refs = s.scratch.red_refs) (hcl_p_pos : 0 < s_p.core.cur_level)
+    (hfl_p' : s_p.core.fuel.toNat ≤ s.core.fuel.toNat)
+    (hrefs_p : fullArenaClauseRefs s_p = fullArenaClauseRefs s)
+    (hng_p : fullArenaClauseGarb s_p cref.toNat = false)
+    (hlit_eq : lit = s.core.tmp[sz.toNat - 1]'(by rw [hsp0.1.core_ok.tmp_len_arr]; omega))
+    (_hlit_lt : lit.toNat < 2 * s.core.cur_vars)
+    (hlit_val_p : s_p.core.vals[lit.toNat]?.getD 0#8 = 1#8)
+    (hlit_rsn_p : s_p.core.rsns[lit.toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
+    (hcok_p : FullVivConflictOk F_cur s_p)
+    (hm_pF : (FullMem c s_p ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext_p ⋆ R)) m_p)
+    (hQ : ∀ r ext'' s' m', M6HdrExtOk ext'' →
+      (M6HdrExtInitOk ext → M6HdrExtInitOk ext'' ∧ M6ExtW2bPres ext ext'') →
+      FullSparseInvW c F0 F_cur s' →
+      s'.core.cur_vars = s.core.cur_vars → s'.core.probing = s.core.probing →
+      s'.core.fuel.toNat ≤ s.core.fuel.toNat → s'.core.arena_len = s.core.arena_len →
+      fullArenaClauseRefs s' = fullArenaClauseRefs s →
+      s'.scratch.red_refs = s.scratch.red_refs →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (FullM6HdrMem c ext'' s' ⋆ R) m' → Q (r, ()) m') :
+    wp Γ Q X
+      (Expr.call (as := [i64, i32, i32, i32]) (bs := [i32]) "kissat_vivify_deduce"
+        (Arg.var c.hdr, Arg.var cref, Arg.var sz, Arg.imm 4294967295, ()) fun p =>
+       Expr.group (sig := [[]])
+         (fun _ => Blocks.cons (fun _ =>
+           fvOp (OpCode.add i64) (Arg.var c.hdr, Arg.imm 160, ()) fun p =>
+           Expr.load i64 (Arg.var p.fst) fun ld =>
+           fvOp (OpCode.sub i64) (Arg.var ld, Arg.imm 1, ()) fun p =>
+           Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
+             (Arg.var c.hdr, Arg.var p.fst, ()) fun _ => Expr.ret (Arg.imm 0, ())) Blocks.nil)
+         (fun Js =>
+          fvOp (OpCode.cmp CmpOp.eq i32 Ty.bool rfl) (Arg.var p.fst, Arg.imm 4294967295, ())
+            fun p_1 =>
+          Expr.jnz (Arg.var p_1.fst) (Expr.jump Js.fst ())
+            (fvOp (OpCode.xor i32) (Arg.var lit, Arg.imm 1, ()) fun p_2 =>
+             Expr.call (as := [i64, i32, i32, i32]) (bs := [.bool])
+               "kissat_vivify_instantiate_check"
+               (Arg.var c.hdr, Arg.var sz, Arg.var p.fst, Arg.var p_2.fst, ()) fun p =>
+             Expr.jnz (Arg.var p.fst)
+               (fvOp (OpCode.add i64) (Arg.var c.hdr, Arg.imm 856, ()) fun p =>
+                Expr.load i64 (Arg.var p.fst) fun ld =>
+                fvOp (OpCode.sub i32) (Arg.var sz, Arg.imm 1, ()) fun p =>
+                Expr.group (sig := [[i32]])
+                  (fun Js => Blocks.cons (fun p_3 =>
+                    fvOp (OpCode.cmp CmpOp.ult i32 Ty.bool rfl)
+                      (Arg.var p_3.fst, Arg.var p.fst, ()) fun p_4 =>
+                    Expr.jnz (Arg.var p_4.fst)
+                      (fvOp (OpCode.zext 32 64) (Arg.var p_3.fst, ()) fun p =>
+                       fvOp (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
+                       fvOp (OpCode.add i64) (Arg.var ld, Arg.var p.fst, ()) fun p =>
+                       fvOp (OpCode.zext 32 64) (Arg.var p_3.fst, ()) fun p_5 =>
+                       fvOp (OpCode.mul i64) (Arg.var p_5.fst, Arg.imm 4, ()) fun p_6 =>
+                       fvOp (OpCode.add i64) (Arg.var c.pTmp, Arg.var p_6.fst, ()) fun p_7 =>
+                       Expr.load i32 (Arg.var p_7.fst) fun ld =>
+                       Expr.store (Arg.var ld) (Arg.var p.fst)
+                         (fvOp (OpCode.add i32) (Arg.var p_3.fst, Arg.imm 1, ()) fun p =>
+                          Expr.jump Js.fst (Arg.var p.fst, ())))
+                      (Expr.call (as := [i64, i32, i32, i32]) (bs := [i64]) "kissat_vivify_commit"
+                        (Arg.var c.hdr, Arg.var cref, Arg.var p.fst, Arg.imm 4294967295, ())
+                        fun p => Expr.ret (Arg.var p.fst, ()))) Blocks.nil)
+                  (fun Js => Expr.jump Js.fst (Arg.imm 0, ())))
+               (Expr.jump Js.fst ())))) m_p := by
+  let R_ext_p := m6ExtMem (m6ExtAddr c.hdr) ext_p ⋆ R
+  have href_p : cref.toNat ∈ fullArenaClauseRefs s_p := hrefs_p ▸ href0
+  viv_call hDed
+  refine ⟨c, F0, F_cur, s_p, R_ext_p, rfl, hsp_p, href_p, hng_p, hsz_le,
+    (by rw [htmp_p, hcv_p]; exact htmp0_lt),
+    fun _ => Or.inl hcok_p, fun h => absurd rfl h, hm_pF,
+    fun iolen ar_d mclr_d mrk_d lm_d ws1_d ws2_d asz_d rsz_d m_d
+      hsp_d _ _ hrefs_dp hcl_dp hent_d hsub_d hm_d => ?_⟩
+  let s_d : FullState :=
+    { s_p with
+      core := { s_p.core with arena := ar_d, min_clr := mclr_d, mrk := mrk_d, lit_mark := lm_d }
+      scratch := { s_p.scratch with
+        work_stk1 := ws1_d, work_stk2 := ws2_d, ant_sz := asz_d, res_sz := rsz_d } }
+  have hsp_d' : FullSparseInvW c F0 F_cur s_d := hsp_d
+  have hoom_d : s_d.core.oom = 0#64 := hoom_p
+  have hm_d' : (FullMem c s_d ⋆ R_ext_p) m_d := hm_d
+  have hcv_d : s_d.core.cur_vars = s.core.cur_vars := hcv_p
+  have hprb_d : s_d.core.probing = s.core.probing := hprb_p
+  have hal_d : s_d.core.arena_len = s.core.arena_len := hal_p
+  have htmp_d : s_d.core.tmp = s.core.tmp := htmp_p
+  have hrr_d : s_d.scratch.red_refs = s.scratch.red_refs := hrr_p
+  have hcl_d_pos : 0 < s_d.core.cur_level := hcl_p_pos
+  have hfl_d : s_d.core.fuel.toNat ≤ s.core.fuel.toNat := hfl_p'
+  have hrefs_d : fullArenaClauseRefs s_d = fullArenaClauseRefs s := hrefs_dp.trans hrefs_p
+  have hng_d : fullArenaClauseGarb s_d cref.toNat = false :=
+    (hcl_dp cref.toNat href_p).1.trans hng_p
+  have hws2_d_eq : s_d.scratch.work_stk2 = ws2_d := rfl
+  clear_value s_d; clear hsp_d hm_d hDed hrefs_dp hcl_dp
+  refine wp_join_group (ts := [])
+    (fun () mj => ∃ sj : FullState,
+      FullSparseInvW c F0 F_cur sj ∧ 0 < sj.core.cur_level ∧
+      sj.core.cur_vars = s.core.cur_vars ∧ sj.core.probing = s.core.probing ∧
+      sj.core.fuel.toNat ≤ s.core.fuel.toNat ∧ sj.core.arena_len = s.core.arena_len ∧
+      fullArenaClauseRefs sj = fullArenaClauseRefs s ∧
+      sj.scratch.red_refs = s.scratch.red_refs ∧
+      (FullMem c sj ⋆ R_ext_p) mj)
+    (fun _ () mj ⟨sj, hsp_j, hcl_j, hcv_j, hprb_j, hfl_j, hal_j, hrefs_j, hrr_j, hm_j⟩ => by
+      have hmx := c.hmaxv; unfold dimacsBound at hmx
+      rw [Blocks.get_here]; dsimp only [fvOp]
+      viv_hsteps_nogrp
+      exact inst_backtrack_ret0_wp Γ hBt hext_p hpres_p hsp_j hcl_j hcv_j hprb_j hfl_j
+        hal_j hrefs_j hrr_j hm_j hQ)
+    (fun _ hJ74 => ?_)
+  dsimp only [fvOp]; viv_hsteps_nogrp
+  · exact hJ74 () m_d
+      ⟨s_d, hsp_d', hcl_d_pos, hcv_d, hprb_d, hfl_d, hal_d, hrefs_d, hrr_d, hm_d'⟩
+  · have hiolen_ne : iolen ≠ 0xFFFFFFFF#32 := by first | exact hc | c0_bound
+    have hio_bds : iolen.toNat ≤ s_p.core.cur_vars ∧
+        ∀ k < iolen.toNat, (ws2_d[k]?.getD 0#32).toNat < 2 * s_p.core.cur_vars := by
+      by_cases hasz : asz_d = 0xFFFFFFFFFFFFFFFF#64
+      · obtain ⟨h1, h2, _, _⟩ := hent_d hasz hiolen_ne; exact ⟨h1, h2⟩
+      · obtain ⟨h1, h2, _⟩ := hsub_d hasz hiolen_ne; exact ⟨h1, h2⟩
+    have hiol_mv : iolen.toNat ≤ c.max_vars :=
+      Nat.le_trans hio_bds.1 hsp_p.1.core_ok.cur_vars_le
+    viv_call hChk
+    refine ⟨c, F0, F_cur, s_d, R_ext_p, rfl, hsp_d', by omega, hsz_le, hiol_mv,
+      (by rw [htmp_d, hcv_d]; exact htmp0_lt),
+      (by rw [hws2_d_eq, hcv_d, ← hcv_p]; exact hio_bds.2), hm_d',
+      fun ok lm_ic m_ic hsp_ic hok_ic hm_ic => ?_⟩
+    let s_ic : FullState := { s_d with core := { s_d.core with lit_mark := lm_ic } }
+    have hsp_ic' : FullSparseInvW c F0 F_cur s_ic := hsp_ic
+    have hoom_ic : s_ic.core.oom = 0#64 := hoom_d
+    have hm_ic' : (FullMem c s_ic ⋆ R_ext_p) m_ic := hm_ic
+    have hcv_ic : s_ic.core.cur_vars = s.core.cur_vars := hcv_d
+    have hprb_ic : s_ic.core.probing = s.core.probing := hprb_d
+    have hal_ic : s_ic.core.arena_len = s.core.arena_len := hal_d
+    have htmp_ic : s_ic.core.tmp = s.core.tmp := htmp_d
+    have hrr_ic : s_ic.scratch.red_refs = s.scratch.red_refs := hrr_d
+    have hcl_ic_pos : 0 < s_ic.core.cur_level := hcl_d_pos
+    have hfl_ic : s_ic.core.fuel.toNat ≤ s.core.fuel.toNat := hfl_d
+    have hrefs_ic : fullArenaClauseRefs s_ic = fullArenaClauseRefs s := hrefs_d
+    have hng_ic : fullArenaClauseGarb s_ic cref.toNat = false := hng_d
+    clear_value s_ic; clear hsp_ic hm_ic hChk
+    dsimp only [fvOp]; viv_hsteps_nogrp
+    · have hok_t : ok = true := by first | exact hc | c0_bound
+      have hsub_ic := hok_ic hok_t
+      have hrest_ent : (cnfOfClauses F_cur).EntailsClause
+          (cnfClause ((s.core.tmp.take (sz.toNat - 1)).map BitVec.toNat)) := by
+        by_cases hasz : asz_d = 0xFFFFFFFFFFFFFFFF#64
+        · obtain ⟨_, _, _, hws2_ent⟩ := hent_d hasz hiolen_ne
+          refine inst_entails_of_deduce hsp0 href0 hng0 (by omega) hsz_le hperm0 hlit_eq
+            (by rw [← hws2_d_eq, hsp_d'.1.scratch_ok.work_stk2_len]; omega) hws2_ent ?_
+          intro i hi
+          rcases hsub_ic i hi with h1 | h2
+          · left; rw [← hws2_d_eq]; exact h1
+          · right; rwa [← hws2_d_eq, ← htmp_d]
+        · obtain ⟨_, _, hsub_w⟩ := hsub_d hasz hiolen_ne
+          exact inst_entails_of_sub hsp0 hsp_p (by omega) hsz_le htmp_p hlit_eq hsub_w hlit_val_p
+            hlit_rsn_p
+      exact inst_copy_commit_wp Γ hCommit hext_p hpres_p hsp0 hoom_ic hsp_ic' href0 hng0 hsz3
+        hsz_le hperm0 htmp0_lt hcv_ic hprb_ic hal_ic htmp_ic hrr_ic hfl_ic hrefs_ic hng_ic
+        hrest_ent hm_ic' hQ
+    · exact hJ74 () m_ic
+        ⟨s_ic, hsp_ic', hcl_ic_pos, hcv_ic, hprb_ic, hfl_ic, hal_ic, hrefs_ic, hrr_ic, hm_ic'⟩
+
 /-! ## 3. Main WP Proof (`kissat_vivify_instantiate`) -/
 
 /-- Certification of `kissat_vivify_instantiate` against `Spec.vivInstM6Spec`. -/
@@ -743,7 +918,8 @@ theorem kissat_vivify_instantiate_wp (Γ : Env)
     ∀ a m Q X, vivInstM6Spec a m Q X →
       Func.wp Γ kissat_vivify_instantiate_body a m Q X := by
   rintro ⟨h, cref, sz, ⟨⟩⟩ m0 Q X
-    ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext0, hsp0, href0, hng0, _hsz0, hsz_le, hperm0, hm0, hQ⟩
+    ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext0, hsp0, hoom0, href0, hng0, _hsz0, hsz_le, hperm0,
+      hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcl0 := hsp0.1.core_ok
   have hcl0_le : s.core.cur_level ≤ c.max_vars := by
@@ -900,7 +1076,7 @@ theorem kissat_vivify_instantiate_wp (Γ : Env)
     have hm_c : (FullM6HdrMem c ext s_c ⋆ R) _ := fullM6HdrMem_unfocus_full (by assumption)
     viv_call hProp
     refine ⟨c, F0, F_cur, ext, s_c, R, rfl, hcfg, hext0, hsp_c.1, hsp_c.2.1,
-      hsp_c.2.2.2.2.2, hm_c,
+      hsp_c.2.2.2.1, hsp_c.2.2.2.2.2, hm_c,
       fun pr ext_p vals_p flags_p lvl_p rsns_p trl_p tp_p te_p prop_p unass_p unfl_p
         wvec_p arena_p wstk_p wlen_p wu_p fuel_p ctype_p cref_p c0_p c1_p oom_p sc_p m_p
         hext_p hpres_p hlen_p hw_p htext_p hrsns_p hperm_p hps_p hrr_pc _ _ _ hfl_p _ _ hpr1 _ _
@@ -945,9 +1121,10 @@ theorem kissat_vivify_instantiate_wp (Γ : Env)
       rw [hrp]; exact hlit_rsn_as
     have hcok_p_fn : pr = 1#64 → FullVivConflictOk F_cur s_p :=
       fun h => viv_conflictOkW_to_viv (hpr1 h).2.2.1
+    have hoom_p_fn : pr = 1#64 → s_p.core.oom = 0#64 := fun h => (hpr1 h).2.1
     clear_value s_p s_c s_as s_pre s_bt
     clear hm_p hm_c hsp_c hsp_as hsp_as_raw hlen_pre hnot_guard hte_bv hsp_bt' hsp_bt hAs hProp
-      hperm_p hprops_p hpr1 hw_p hlen_p hfl_p htext_p hrsns_p hps_p hrr_pc hi0_trl hlit_rsn_as
+      hperm_p hprops_p hw_p hlen_p hfl_p htext_p hrsns_p hps_p hrr_pc hi0_trl hlit_rsn_as
     viv_hsteps_nogrp
     · -- `pr == 2ULL`: backtrack to 0 and return `2ULL`
       have hcl_p_lt64 : s_p.core.cur_level < 2 ^ 64 := by
@@ -970,95 +1147,10 @@ theorem kissat_vivify_instantiate_wp (Γ : Env)
         hal_p hrefs_p hrr_p hm_pF hQ
     · -- `pr == 1ULL`: deduce + inst_check + copy + commit
       have hpr_eq1 : pr = 1#64 := by first | exact hc | c0_bound
-      have hcok_p := hcok_p_fn hpr_eq1
-      viv_call hDed
-      refine ⟨c, F0, F_cur, s_p, R_ext_p, rfl, hsp_p, href_p, hng_p, hsz_le,
-        (by rw [htmp_p, hcv_p]; exact htmp0_lt),
-        fun _ => Or.inl hcok_p, fun h => absurd rfl h, hm_pF,
-        fun iolen ar_d mclr_d mrk_d lm_d ws1_d ws2_d asz_d rsz_d m_d
-          hsp_d _ _ hrefs_dp hcl_dp hent_d hsub_d hm_d => ?_⟩
-      let s_d : FullState :=
-        { s_p with
-          core := { s_p.core with arena := ar_d, min_clr := mclr_d, mrk := mrk_d, lit_mark := lm_d }
-          scratch := { s_p.scratch with
-            work_stk1 := ws1_d, work_stk2 := ws2_d, ant_sz := asz_d, res_sz := rsz_d } }
-      have hsp_d' : FullSparseInvW c F0 F_cur s_d := hsp_d
-      have hm_d' : (FullMem c s_d ⋆ R_ext_p) m_d := hm_d
-      have hcv_d : s_d.core.cur_vars = s.core.cur_vars := hcv_p
-      have hprb_d : s_d.core.probing = s.core.probing := hprb_p
-      have hal_d : s_d.core.arena_len = s.core.arena_len := hal_p
-      have htmp_d : s_d.core.tmp = s.core.tmp := htmp_p
-      have hrr_d : s_d.scratch.red_refs = s.scratch.red_refs := hrr_p
-      have hcl_d_pos : 0 < s_d.core.cur_level := hcl_p_pos
-      have hfl_d : s_d.core.fuel.toNat ≤ s.core.fuel.toNat := hfl_p'
-      have hrefs_d : fullArenaClauseRefs s_d = fullArenaClauseRefs s := hrefs_dp.trans hrefs_p
-      have hng_d : fullArenaClauseGarb s_d cref.toNat = false :=
-        (hcl_dp cref.toNat href_p).1.trans hng_p
-      have hws2_d_eq : s_d.scratch.work_stk2 = ws2_d := rfl
-      clear_value s_d; clear hsp_d hm_d hDed hcok_p hcok_p_fn hrefs_dp hcl_dp
-      refine wp_join_group (ts := [])
-        (fun () mj => ∃ sj : FullState,
-          FullSparseInvW c F0 F_cur sj ∧ 0 < sj.core.cur_level ∧
-          sj.core.cur_vars = s.core.cur_vars ∧ sj.core.probing = s.core.probing ∧
-          sj.core.fuel.toNat ≤ s.core.fuel.toNat ∧ sj.core.arena_len = s.core.arena_len ∧
-          fullArenaClauseRefs sj = fullArenaClauseRefs s ∧
-          sj.scratch.red_refs = s.scratch.red_refs ∧
-          (FullMem c sj ⋆ R_ext_p) mj)
-        (fun _ () mj ⟨sj, hsp_j, hcl_j, hcv_j, hprb_j, hfl_j, hal_j, hrefs_j, hrr_j, hm_j⟩ => by
-          rw [Blocks.get_here]
-          viv_hsteps_nogrp
-          exact inst_backtrack_ret0_wp Γ hBt hext_p hpres_p hsp_j hcl_j hcv_j hprb_j hfl_j
-            hal_j hrefs_j hrr_j hm_j hQ)
-        (fun _ hJ74 => ?_)
-      viv_hsteps_nogrp
-      · exact hJ74 () m_d
-          ⟨s_d, hsp_d', hcl_d_pos, hcv_d, hprb_d, hfl_d, hal_d, hrefs_d, hrr_d, hm_d'⟩
-      · have hiolen_ne : iolen ≠ 0xFFFFFFFF#32 := by first | exact hc | c0_bound
-        have hio_bds : iolen.toNat ≤ s_p.core.cur_vars ∧
-            ∀ k < iolen.toNat, (ws2_d[k]?.getD 0#32).toNat < 2 * s_p.core.cur_vars := by
-          by_cases hasz : asz_d = 0xFFFFFFFFFFFFFFFF#64
-          · obtain ⟨h1, h2, _, _⟩ := hent_d hasz hiolen_ne; exact ⟨h1, h2⟩
-          · obtain ⟨h1, h2, _⟩ := hsub_d hasz hiolen_ne; exact ⟨h1, h2⟩
-        have hiol_mv : iolen.toNat ≤ c.max_vars :=
-          Nat.le_trans hio_bds.1 hsp_p.1.core_ok.cur_vars_le
-        viv_call hChk
-        refine ⟨c, F0, F_cur, s_d, R_ext_p, rfl, hsp_d', by omega, hsz_le, hiol_mv,
-          (by rw [htmp_d, hcv_d]; exact htmp0_lt),
-          (by rw [hws2_d_eq, hcv_d, ← hcv_p]; exact hio_bds.2), hm_d',
-          fun ok lm_ic m_ic hsp_ic hok_ic hm_ic => ?_⟩
-        let s_ic : FullState := { s_d with core := { s_d.core with lit_mark := lm_ic } }
-        have hsp_ic' : FullSparseInvW c F0 F_cur s_ic := hsp_ic
-        have hm_ic' : (FullMem c s_ic ⋆ R_ext_p) m_ic := hm_ic
-        have hcv_ic : s_ic.core.cur_vars = s.core.cur_vars := hcv_d
-        have hprb_ic : s_ic.core.probing = s.core.probing := hprb_d
-        have hal_ic : s_ic.core.arena_len = s.core.arena_len := hal_d
-        have htmp_ic : s_ic.core.tmp = s.core.tmp := htmp_d
-        have hrr_ic : s_ic.scratch.red_refs = s.scratch.red_refs := hrr_d
-        have hcl_ic_pos : 0 < s_ic.core.cur_level := hcl_d_pos
-        have hfl_ic : s_ic.core.fuel.toNat ≤ s.core.fuel.toNat := hfl_d
-        have hrefs_ic : fullArenaClauseRefs s_ic = fullArenaClauseRefs s := hrefs_d
-        have hng_ic : fullArenaClauseGarb s_ic cref.toNat = false := hng_d
-        clear_value s_ic; clear hsp_ic hm_ic hChk
-        viv_hsteps_nogrp
-        · have hok_t : ok = true := by first | exact hc | c0_bound
-          have hsub_ic := hok_ic hok_t
-          have hrest_ent : (cnfOfClauses F_cur).EntailsClause
-              (cnfClause ((s.core.tmp.take (sz.toNat - 1)).map BitVec.toNat)) := by
-            by_cases hasz : asz_d = 0xFFFFFFFFFFFFFFFF#64
-            · obtain ⟨_, _, _, hws2_ent⟩ := hent_d hasz hiolen_ne
-              refine inst_entails_of_deduce hsp0 href0 hng0 (by omega) hsz_le hperm0 hlit_eq
-                (by rw [← hws2_d_eq, hsp_d'.1.scratch_ok.work_stk2_len]; omega) hws2_ent ?_
-              intro i hi
-              rcases hsub_ic i hi with h1 | h2
-              · left; rw [← hws2_d_eq]; exact h1
-              · right; rwa [← hws2_d_eq, ← htmp_d]
-            · obtain ⟨_, _, hsub_w⟩ := hsub_d hasz hiolen_ne
-              exact inst_entails_of_sub hsp0 hsp_p (by omega) hsz_le htmp_p hlit_eq hsub_w hlit_val_p hlit_rsn_p
-          exact inst_copy_commit_wp Γ hCommit hext_p hpres_p hsp0 hsp_ic' href0 hng0 hsz3 hsz_le
-            hperm0 htmp0_lt hcv_ic hprb_ic hal_ic htmp_ic hrr_ic hfl_ic hrefs_ic hng_ic hrest_ent
-            hm_ic' hQ
-        · exact hJ74 () m_ic
-            ⟨s_ic, hsp_ic', hcl_ic_pos, hcv_ic, hprb_ic, hfl_ic, hal_ic, hrefs_ic, hrr_ic, hm_ic'⟩
+      exact inst_deduce_commit_wp Γ hBt hDed hChk hCommit hext_p hpres_p hsp0 hsp_p
+        (hoom_p_fn hpr_eq1) href0 hng0 hsz3 hsz_le hperm0 htmp0_lt hcv_p hprb_p hal_p htmp_p
+        hrr_p hcl_p_pos hfl_p' hrefs_p hng_p hlit_eq hlit_lt hlit_val_p hlit_rsn_p
+        (hcok_p_fn hpr_eq1) hm_pF hQ
 
 end
 

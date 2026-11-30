@@ -116,6 +116,8 @@ structure RbInner1Core (c : FullCfg) (F_cur : List (List Nat)) (st : FullState)
   out_eq : ∀ idx, (idx < off ∨ off + sz ≤ idx) → st1.core.wstk[idx]? = st.core.wstk[idx]?
   rem : WatchSliceOk F_cur st.core l p.toNat (off + sz - p.toNat)
   kept : WatchSliceOk F_cur (withWstk st.core st1.core.wstk) l off (q.toNat - off)
+  large_eq : watchLargePairs st1.core.wstk off (q.toNat - off) ++
+    watchLargePairs st.core.wstk p.toNat (off + sz - p.toNat) = watchLargePairs st.core.wstk off sz
   lm : RbLmCov c st1 off q.toNat pn.toNat
   pa : RbPaOk F_cur st st1 pn.toNat
 
@@ -230,14 +232,30 @@ theorem rb_inner1_init {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega), hoff_eq]
   refine ⟨rbAgrees_refl st, ho.sp.1, Nat.le_of_eq h0_eq.symm, Nat.le_refl _,
     Nat.le_trans (Nat.le_of_eq h0_eq) (Nat.le_add_right _ _), Nat.zero_le _,
-    fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, ?_, fun _ h => by simp at h⟩
+    fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, ?_, ?_, fun _ h => by simp at h⟩
   · refine Eq.subst (motive := fun x => WatchSliceOk F_cur st.core l.toNat x
       (fullWatchOff st l.toNat + fullWatchSize st l.toNat - x)) h0_eq.symm ?_
     rw [Nat.add_sub_cancel_left]; exact hslice
   · refine Eq.subst (motive := fun x => WatchSliceOk F_cur (withWstk st.core st.core.wstk)
       l.toNat (fullWatchOff st l.toNat) (x - fullWatchOff st l.toNat)) h0_eq.symm ?_
     rw [Nat.sub_self]; exact .empty
+  · rw [h0_eq, Nat.sub_self, Nat.add_sub_cancel_left]; rfl
   · intro x hx hnz; exact absurd (ho.sp.2.2.1.2 x hx) hnz
+
+private theorem wlp_large_step {w : List (BitVec 32)} {p rem : Nat} {w0 cr : BitVec 32}
+    (hp : w[p]? = some w0) (hp1 : w[p + 1]? = some cr)
+    (hfl : (w0 &&& 0x80000000#32) = 0#32) :
+    watchLargePairs w p (rem + 2) = (w0, cr) :: watchLargePairs w (p + 2) rem := by
+  have heq : watchLargePairs w p ((rem + 1) + 1) =
+      if (w[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+        (w[p]?.getD 0#32, w[p + 1]?.getD 0#32) :: watchLargePairs w (p + 2) rem
+      else watchLargePairs w (p + 1) (rem + 1) := rfl
+  rw [show rem + 2 = (rem + 1) + 1 by omega, heq]; simp [hp, hp1, hfl]
+
+private theorem wlp_bin_step {w : List (BitVec 32)} {p rem : Nat}
+    (hfl : (w[p]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) :
+    watchLargePairs w p (rem + 1) = watchLargePairs w (p + 1) rem := by
+  cases rem <;> simp [watchLargePairs, hfl]
 
 theorem rb_nonbin_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullState}
     {l off sz : Nat} {pn p q : BitVec 64} {w0 : BitVec 32}
@@ -298,6 +316,39 @@ theorem rb_nonbin_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullSta
       · dsimp only [st2]; rw [hwstk2_def]
         rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]; exact hv
     · exact Or.inr hpb
+  have hlarge2 : watchLargePairs st2.core.wstk off ((q + 2#64).toNat - off) ++
+      watchLargePairs st.core.wstk (p + 1#64 + 1#64).toNat
+        (off + sz - (p + 1#64 + 1#64).toNat) = watchLargePairs st.core.wstk off sz := by
+    have hkept_pre : WatchSliceOk F_cur (withWstk st.core wstk2) l off (q.toNat - off) :=
+      WatchSliceOk.mono (k := withWstk st.core st1.core.wstk) (k' := withWstk st.core wstk2)
+        (CNF.entails_refl _) (Nat.le_refl _) (fun _ r => r) (fun idx _ hi2 => by
+          dsimp only [withWstk]; rw [hwstk2_def, List.getElem?_set_ne (by omega),
+            List.getElem?_set_ne (by omega)])
+        hin.kept
+    have hcon : watchLargePairs wstk2 off (q.toNat - off) =
+        watchLargePairs st1.core.wstk off (q.toNat - off) :=
+      watchLargePairs_congr fun idx hidx => by
+        rw [hwstk2_def, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    have hlen_set1 : q.toNat + 1 < (st1.core.wstk.set q.toNat w0).length := by
+      rw [List.length_set, hwsl1]; omega
+    have hq0_get : wstk2[q.toNat]? = some w0 := by
+      rw [hwstk2_def, List.getElem?_set_ne (by omega),
+        List.getElem?_set_self (by rw [hwsl1]; omega)]
+    have hq1_get : wstk2[q.toNat + 1]? = some cref := by
+      rw [hwstk2_def, List.getElem?_set_self hlen_set1]
+    have h2 : watchLargePairs wstk2 (off + (q.toNat - off)) 2 = [(w0, cref)] := by
+      rw [show off + (q.toNat - off) = q.toNat by omega]
+      exact wlp_large_step hq0_get hq1_get hfl0
+    have hrem_split : watchLargePairs st.core.wstk p.toNat (off + sz - p.toNat) =
+        (w0, cref) :: watchLargePairs st.core.wstk (p.toNat + 2)
+          (off + sz - (p.toNat + 2)) := by
+      rw [show off + sz - p.toNat = (off + sz - (p.toNat + 2)) + 2 by omega]
+      exact wlp_large_step hw0_eq hcr_s hfl0
+    have happ := watchLargePairs_append (k := withWstk st.core wstk2) (n2 := 2) hkept_pre
+    dsimp only [withWstk] at happ
+    rw [hq2, show q.toNat + 2 - off = (q.toNat - off) + 2 by omega, happ, hcon, h2, hp11]
+    rw [List.append_assoc, List.singleton_append, ← hrem_split]
+    exact hin.large_eq
   exact ⟨rbAgrees_trans hin.ag ⟨rfl, rfl⟩, hlen2, by rw [hq2]; omega,
     by rw [hp11, hq2]; omega, by rw [hp11]; omega, hin.pn_le,
     fun idx hidx => by
@@ -309,7 +360,7 @@ theorem rb_nonbin_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullSta
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
       exact hin.out_eq idx hidx,
     by rw [hp11, show off + sz - (p.toNat + 2) = off + sz - p.toNat - 2 by omega]; exact hrem_next,
-    hkept2, hlm2, hin.pa⟩
+    hkept2, hlarge2, hlm2, hin.pa⟩
 
 theorem rb_bin_prep {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 st st1 : FullState} {lbv : BitVec 64} {l off sz : Nat}
@@ -373,7 +424,8 @@ theorem rb_bin_keep_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullS
     (hot_lt : ot.toNat < 2 * st.core.cur_vars)
     (hent_bin : (cnfOfClauses F_cur).EntailsClause (cnfClause [l, ot.toNat]))
     (hrem_p1 : WatchSliceOk F_cur st.core l (p + 1#64).toNat (off + sz - (p + 1#64).toNat))
-    (hot_lm : (BitVec.setWidth 64 ot).toNat < st1.core.lit_mark.length) :
+    (hot_lm : (BitVec.setWidth 64 ot).toNat < st1.core.lit_mark.length)
+    (hw0_eq : st.core.wstk[p.toNat]? = some w0) :
     let lm2 := st1.core.lit_mark.set (BitVec.setWidth 64 ot).toNat
       (BitVec.setWidth 8 (BitVec.setWidth 32
         (st1.core.lit_mark[(BitVec.setWidth 64 ot).toNat]'hot_lm) ||| 1#32))
@@ -423,6 +475,33 @@ theorem rb_bin_keep_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullS
         · exact hf
         · exact hv
       · exact Or.inr hpb
+  have hlarge2 : watchLargePairs st2.core.wstk off ((q + 1#64).toNat - off) ++
+      watchLargePairs st.core.wstk (p + 1#64).toNat (off + sz - (p + 1#64).toNat) =
+      watchLargePairs st.core.wstk off sz := by
+    have hkept_pre : WatchSliceOk F_cur (withWstk st.core st2.core.wstk) l off
+        (q.toNat - off) :=
+      WatchSliceOk.mono (k := withWstk st.core st1.core.wstk) (k' := withWstk st.core st2.core.wstk)
+        (CNF.entails_refl _) (Nat.le_refl _) (fun _ r => r) (fun idx _ hi2 => by
+          dsimp only [st2, withWstk]; rw [List.getElem?_set_ne (by omega)])
+        hin.kept
+    have hcon : watchLargePairs st2.core.wstk off (q.toNat - off) =
+        watchLargePairs st1.core.wstk off (q.toNat - off) :=
+      watchLargePairs_congr fun idx hidx => by
+        dsimp only [st2]; rw [List.getElem?_set_ne (by omega)]
+    have hq0_get : st2.core.wstk[q.toNat]? = some w0 := by
+      dsimp only [st2]; exact List.getElem?_set_self (by omega)
+    have h1 : watchLargePairs st2.core.wstk (off + (q.toNat - off)) 1 = [] := by
+      rw [show off + (q.toNat - off) = q.toNat by omega]
+      exact wlp_bin_step (by rw [hq0_get, Option.getD_some]; exact hfl_bin)
+    have hrem_split : watchLargePairs st.core.wstk p.toNat (off + sz - p.toNat) =
+        watchLargePairs st.core.wstk (p.toNat + 1) (off + sz - (p.toNat + 1)) := by
+      rw [show off + sz - p.toNat = (off + sz - (p.toNat + 1)) + 1 by omega]
+      exact wlp_bin_step (by rw [hw0_eq, Option.getD_some]; exact hfl_bin)
+    have happ := watchLargePairs_append (k := withWstk st.core st2.core.wstk) (n2 := 1) hkept_pre
+    dsimp only [withWstk] at happ
+    rw [hq1, show q.toNat + 1 - off = (q.toNat - off) + 1 by omega, happ, hcon, h1,
+      List.append_nil, hp1, ← hrem_split]
+    exact hin.large_eq
   rw [hlm2_eq]
   exact ⟨rbAgrees_trans hin.ag ⟨rfl, rfl⟩, hlen2, by omega, by rw [hp1, hq1]; omega,
     by rw [hp1]; omega, hin.pn_le,
@@ -430,7 +509,7 @@ theorem rb_bin_keep_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullS
       dsimp only [st2]; rw [List.getElem?_set_ne (by omega)]; exact hin.tail_eq idx (by omega),
     fun idx hidx => by
       dsimp only [st2]; rw [List.getElem?_set_ne (by omega)]; exact hin.out_eq idx hidx,
-    hrem_p1, hkept2, hlm2, hin.pa⟩
+    hrem_p1, hkept2, hlarge2, hlm2, hin.pa⟩
 
 theorem rb_bin_push_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullState}
     {l off sz : Nat} {pn p q : BitVec 64} {rot : BitVec 32} {nb' : BitVec 64}
@@ -443,7 +522,8 @@ theorem rb_bin_push_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullS
       (cnfClause [(st.core.repr[l]'hl_rp).toNat, rot.toNat]))
     (hrem_p1 : WatchSliceOk F_cur st.core l (p + 1#64).toNat (off + sz - (p + 1#64).toNat))
     (hrot_lm : (BitVec.setWidth 64 rot).toNat < st1.core.lit_mark.length)
-    (hrl_lt : (st.core.repr[l]'hl_rp).toNat < 2 * st.core.cur_vars) :
+    (hrl_lt : (st.core.repr[l]'hl_rp).toNat < 2 * st.core.cur_vars)
+    (hw0_bin : (st.core.wstk[p.toNat]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) :
     let lm3 := st1.core.lit_mark.set (BitVec.setWidth 64 rot).toNat
       (BitVec.setWidth 8 (BitVec.setWidth 32
         (st1.core.lit_mark[(BitVec.setWidth 64 rot).toNat]'hrot_lm) ||| 2#32))
@@ -495,23 +575,42 @@ theorem rb_bin_push_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullS
       exact ⟨hrl_lt, hrot_lt, hent_sub⟩
     · rw [List.getElem?_set_ne (Ne.symm hkp), List.getElem?_set_ne (Ne.symm hkp)]
       exact hin.pa k (by omega)
+  have hlarge3 : watchLargePairs st3.core.wstk off (q.toNat - off) ++
+      watchLargePairs st.core.wstk (p + 1#64).toNat (off + sz - (p + 1#64).toNat) =
+      watchLargePairs st.core.wstk off sz := by
+    have hrem_split : watchLargePairs st.core.wstk p.toNat (off + sz - p.toNat) =
+        watchLargePairs st.core.wstk (p.toNat + 1) (off + sz - (p.toNat + 1)) := by
+      rw [show off + sz - p.toNat = (off + sz - (p.toNat + 1)) + 1 by omega]
+      exact wlp_bin_step hw0_bin
+    dsimp only [st3]; rw [hp1, ← hrem_split]; exact hin.large_eq
   rw [hlm3_eq]
   exact ⟨rbAgrees_trans hin.ag ⟨rfl, rfl⟩, hlen3, hq_lo, by rw [hp1]; omega,
     by rw [hp1]; omega, by rw [hpn1]; omega,
-    fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hlm3, hpa3⟩
+    fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hlarge3, hlm3,
+    hpa3⟩
 
 theorem rb_bin_nb_step {c : FullCfg} {F_cur : List (List Nat)} {st st1 : FullState}
     {l off sz : Nat} {pn p q : BitVec 64} {nb' : BitVec 64}
     (hin : RbInner1Core c F_cur st l off sz pn p q st1)
     (hp1 : (p + 1#64).toNat = p.toNat + 1) (hp_lt : p.toNat < off + sz)
-    (hrem_p1 : WatchSliceOk F_cur st.core l (p + 1#64).toNat (off + sz - (p + 1#64).toNat)) :
+    (hrem_p1 : WatchSliceOk F_cur st.core l (p + 1#64).toNat (off + sz - (p + 1#64).toNat))
+    (hw0_bin : (st.core.wstk[p.toNat]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) :
     RbInner1Core c F_cur st l off sz pn (p + 1#64) q
       { st1 with core := { st1.core with num_binary := nb' } } := by
   have := hin.qp
+  have hlarge2 : watchLargePairs st1.core.wstk off (q.toNat - off) ++
+      watchLargePairs st.core.wstk (p + 1#64).toNat (off + sz - (p + 1#64).toNat) =
+      watchLargePairs st.core.wstk off sz := by
+    have hrem_split : watchLargePairs st.core.wstk p.toNat (off + sz - p.toNat) =
+        watchLargePairs st.core.wstk (p.toNat + 1) (off + sz - (p.toNat + 1)) := by
+      rw [show off + sz - p.toNat = (off + sz - (p.toNat + 1)) + 1 by omega]
+      exact wlp_bin_step hw0_bin
+    rw [hp1, ← hrem_split]; exact hin.large_eq
   exact ⟨rbAgrees_trans hin.ag ⟨rfl, rfl⟩,
     ⟨{ hin.len.core_ok with wstk_len_arr := hin.len.core_ok.wstk_len_arr }, hin.len.scratch_ok⟩,
     hin.q_lo, by rw [hp1]; omega, by rw [hp1]; omega, hin.pn_le,
-    fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hin.lm, hin.pa⟩
+    fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hlarge2, hin.lm,
+    hin.pa⟩
 
 theorem rb_inner1_to_clear1 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 st st1 : FullState} {l pn p q : BitVec 64} {off sz : Nat}
@@ -714,7 +813,7 @@ theorem rb_finish_slice {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hsz_eq : (st.core.wvec[((l <<< 1#64) + 1#64).toNat]'(rb_wvec_shl_lt ho.sp.1
       ho.sp.1.core_ok.cur_vars_le (ho.cv_eq ▸ hl_lt)).2.2.2).toNat = sz)
     (hbound : off + sz ≤ st.core.wlen) (hq_hi : q.toNat ≤ off + sz)
-    (hci3_eq : ci3.toNat = off + sz) :
+    (hp_end : p.toNat = off + sz) (hci3_eq : ci3.toNat = off + sz) :
     let hwv := rb_wvec_shl_lt ho.sp.1 ho.sp.1.core_ok.cur_vars_le (ho.cv_eq ▸ hl_lt)
     let wv_off := st.core.wvec[(l <<< 1#64).toNat]'hwv.2.2.1
     let wv_sz := st.core.wvec[((l <<< 1#64) + 1#64).toNat]'hwv.2.2.2
@@ -764,6 +863,16 @@ theorem rb_finish_slice {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
           dsimp only [withWstk]; exact ht.out_eq (fullWatchOff st l.toNat + idx)
             (Or.inl (by have := hin.q_lo; omega)))
         hin.kept)
+      (by
+        have hcon := watchLargePairs_congr (w1 := st3.core.wstk) (w2 := st1.core.wstk)
+          (rem := q.toNat - fullWatchOff st l.toNat) (p1 := fullWatchOff st l.toNat)
+          (p2 := fullWatchOff st l.toNat) fun idx hidx =>
+            ht.out_eq (fullWatchOff st l.toNat + idx) (Or.inl (by omega))
+        have hle := hin.large_eq
+        rw [hp_end, Nat.sub_self] at hle
+        simp only [watchLargePairs, List.append_nil] at hle
+        rw [hcon, hle]
+        exact List.Sublist.refl _)
   have hwvec_eq4 : wv4 = st.core.wvec.set (2 * l.toNat + 1)
       (BitVec.ofNat 32 (q.toNat - fullWatchOff st l.toNat)) := by
     have hw3 : st3.core.wvec = st.core.wvec := rbAgrees_wvec ht.ag

@@ -63,6 +63,26 @@ private theorem ra_rl2_idx_eq {ar rp : List (BitVec 32)} {p : BitVec 64} {k : Bi
 
 public section
 
+private theorem ra_exit_true {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s' : FullState} (hsp : FullSparseInvW c F0 F_cur s') :
+    (true = true → FullLitMarksClear c s' ∧ FullArenaVarsNodup s' ∧ FullExtScratchOk c s' ∧
+      s'.core.dense_mode = 0#64 ∧
+      ∃ dm0 oom0, (s'.core.oom ≠ 0#64 → dm0 = 0#64) ∧
+        FullWitnessInv c F0 F_cur { s'.core with dense_mode := dm0, oom := oom0 }) :=
+  fun _ => ⟨hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2,
+    s'.core.dense_mode, s'.core.oom, fun _ => hsp.2.2.2.2.2, hsp.2.1⟩
+
+private theorem ra_exit_true_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s' : FullState} {oom0 : BitVec 64}
+    (hsp : FullSparseInvW c F0 F_cur { s' with core := { s'.core with oom := oom0 } }) :
+    (true = true → FullLitMarksClear c s' ∧ FullArenaVarsNodup s' ∧ FullExtScratchOk c s' ∧
+      s'.core.dense_mode = 0#64 ∧
+      ∃ dm0 oom1, (s'.core.oom ≠ 0#64 → dm0 = 0#64) ∧
+        FullWitnessInv c F0 F_cur { s'.core with dense_mode := dm0, oom := oom1 }) :=
+  fun _ => ⟨hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2, 0#64, oom0, fun _ => rfl, by
+    have hw := hsp.2.1; have hdm : s'.core.dense_mode = 0#64 := hsp.2.2.2.2.2
+    rcases s' with ⟨k, sc⟩; cases k; dsimp only at hdm hw ⊢; subst hdm; exact hw⟩
+
 theorem kissat_substitute_clauses_wp (Γ : Env)
     (hArenaNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
@@ -73,16 +93,20 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
   have hmx := c.hmaxv; have har_cap := c.harena; unfold dimacsBound at hmx har_cap
   unfold Func.wp kissat_substitute_clauses_body
   c0_hsplit
-  · c0_hsteps; exact hQ true s0 m hsp0 hl0 rfl rfl (fun h => by cases h) hm
+  · c0_hsteps
+    exact hQ true s0 m hsp0.1 (ra_exit_true hsp0) hl0 rfl rfl
+      (fun h => by cases h) hm
   · c0_hsteps_nogrp
     refine wp_loop_inv
       (fun (p, ()) ml => ∃ st, RaOuterCore c F0 F_cur s0 p st ∧ (FullMem c st ⋆ R) ml)
       (fun (p, ()) _ => s0.core.arena_len - p.toNat) ?_ ?_
     · intro J hJ; c0_hsteps
       exact hJ (0#64, ()) m
-        ⟨s0, ⟨hsp0, rfl, hl0, rfl, rfl, rfl, fullArenaClauseRefs_zero_mem hsp0.2.1.arena⟩, hm⟩
+        ⟨s0, ⟨⟨s0.core.oom, fun _ => rfl, hsp0⟩, rfl, hl0, rfl, rfl, rfl,
+          fullArenaClauseRefs_zero_mem hsp0.2.1.arena⟩, hm⟩
     · rintro J ⟨p, ⟨⟩⟩ ml ⟨st, ho, hml⟩ hJ
-      have hcl := ho.sp.1.core_ok; have hsl := ho.sp.1.scratch_ok
+      obtain ⟨hlen_st, har_inv, _, _⟩ := ho.inv
+      have hcl := hlen_st.core_ok; have hsl := hlen_st.scratch_ok
       have harl := hcl.arena_len_arr; have hale := hcl.arena_len_le
       have hcv_le := hcl.cur_vars_le; have hlml := hcl.lit_mark_len; have hrpl := hcl.repr_len
       have hrepr_st : FullReprEquiv F_cur st := fun l hl => by
@@ -91,14 +115,14 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
       · have hp_lt_alen : p.toNat < st.core.arena_len := by
           rw [Nat.mod_eq_of_lt (by omega)] at hc; omega
         have hp_ref : p.toNat ∈ fullArenaClauseRefs st := ho.p_pos.elim (fun he => by omega) id
-        have hpwf := ho.sp.2.1.arena.refs_wf p.toNat hp_ref
+        have hpwf := har_inv.refs_wf p.toNat hp_ref
         have hp2_eq : (p + 2#64).toNat = p.toNat + 2 := by
           rw [BitVec.toNat_add, ra_bv64_two, Nat.mod_eq_of_lt (by omega)]
         have hp2_lt : (p + 2#64).toNat < st.core.arena.length := by rw [hp2_eq, harl]; omega
         have hp_trunc : (BitVec.setWidth 32 p).toNat = p.toNat := bv32_trunc_toNat (by omega)
-        have hnp_lt_next := fullArenaClauseRefs_next_or_end ho.sp.2.1.arena hp_ref
+        have hnp_lt_next := fullArenaClauseRefs_next_or_end har_inv hp_ref
         c0_hsteps; c0_hcall hArenaNext
-        refine ⟨c, st, R, rfl, ho.sp.1, hml, ?_⟩; dsimp only
+        refine ⟨c, st, R, rfl, hlen_st, hml, ?_⟩; dsimp only
         let np := BitVec.setWidth 64 (BitVec.ofNat 32
           (fullArenaNextOff st.core.arena st.core.arena_len (BitVec.setWidth 32 p).toNat))
         have hnp_nat : np.toNat = fullArenaNextOff st.core.arena st.core.arena_len p.toNat := by
@@ -127,12 +151,12 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
           rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
         c0_hsplit
         · c0_hsteps
-          exact hJ (np, ()) ml hnp_meas ⟨st, ⟨ho.sp, ho.cv_eq, ho.hl0, ho.fuel_eq,
-            ho.repr_eq, ho.alen_eq, hnp_pos⟩, hml⟩
+          exact hJ (np, ()) ml hnp_meas ⟨st, ⟨ho.sp_oom, ho.cv_eq, ho.hl0,
+            ho.fuel_eq, ho.repr_eq, ho.alen_eq, hnp_pos⟩, hml⟩
         · c0_hsplit
           · c0_hsteps
-            exact hJ (np, ()) ml hnp_meas ⟨st, ⟨ho.sp, ho.cv_eq, ho.hl0, ho.fuel_eq,
-              ho.repr_eq, ho.alen_eq, hnp_pos⟩, hml⟩
+            exact hJ (np, ()) ml hnp_meas ⟨st, ⟨ho.sp_oom, ho.cv_eq, ho.hl0,
+              ho.fuel_eq, ho.repr_eq, ho.alen_eq, hnp_pos⟩, hml⟩
           · have hng : fullArenaClauseGarb st p.toNat = false := by
               unfold fullArenaClauseGarb fullArenaClauseGarbCore
               rw [show fullArenaHdrCore st.core p.toNat = hdr from hhdr_eq,
@@ -184,7 +208,7 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                       · rintro _ ⟨⟩ m4 ⟨st4, hd4, hm4⟩
                         c0_hsteps
                         exact hJ (np, ()) m4 hnp_meas
-                          ⟨st4, ⟨hd4.sp, hd4.cv_eq, hd4.hl0, hd4.fuel_eq,
+                          ⟨st4, ⟨hd4.sp_oom, hd4.cv_eq, hd4.hl0, hd4.fuel_eq,
                           hd4.repr_eq, hd4.alen_eq, by
                             rw [hd4.alen_eq, ← ho.alen_eq, hd4.refs_eq]; exact hnp_pos⟩, hm4⟩
                       · intro Jdone hDone; c0_hsteps_nogrp
@@ -194,9 +218,9 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                               (taut = true ∨ nsz.toNat ≤ 2))
                           ?_ ?_
                         · rintro _ ⟨⟩ mg ⟨_, hmg, _⟩
-                          obtain ⟨hp_lt3, hsp4, hcv4, hl04, hfl4, hrp4, hal4', hrefs4, _⟩ :=
-                            ra_garb_step ho hp_ref hsz_eq hhdr_eq hc3.sc_eq hc3.core_eq harl3 hlml3
-                              hlm3_zero har3_in_out rfl
+                          obtain ⟨hp_lt3, oom0_4, hoom4_imp, hsp4, hcv4, hl04, hfl4, hrp4,
+                            hal4', hrefs4, _⟩ := ra_garb_step ho hp_ref hsz_eq hhdr_eq hc3.sc_eq
+                              hc3.core_eq harl3 hlml3 hlm3_zero har3_in_out rfl
                           c0_hstraight
                           let st4 : FullState :=
                             { st3 with core := { st3.core with
@@ -218,16 +242,19 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                           · rintro _ ⟨⟩ m4a ⟨_, hm4a⟩
                             c0_hsteps_nogrp
                             refine wp_join_group (ts := [])
-                              (fun () m5 => ∃ st5 : FullState,
-                                st5.core.arena = st4.core.arena ∧ FullSparseInvW c F0 F_cur st5 ∧
+                              (fun () m5 => ∃ (st5 : FullState) (oom5 : BitVec 64),
+                                st5.core.arena = st4.core.arena ∧
+                                (st5.core.oom ≠ 0#64 → oom5 = st5.core.oom) ∧
+                                FullSparseInvW c F0 F_cur
+                                  { st5 with core := { st5.core with oom := oom5 } } ∧
                                 st5.core.cur_vars = s0.core.cur_vars ∧ st5.core.cur_level = 0 ∧
                                 st5.core.fuel = s0.core.fuel ∧ st5.core.repr = s0.core.repr ∧
                                 st5.core.arena_len = s0.core.arena_len ∧
                                 fullArenaClauseRefs st5 = fullArenaClauseRefs st ∧
                                 (FullMem c st5 ⋆ R) m5)
                               ?_ ?_
-                            · rintro _ ⟨⟩ m5 ⟨st5, har5_eq, hsp5, hcv5, hl05, hfl5, hrp5, hal5,
-                                hrefs5, hm5⟩
+                            · rintro _ ⟨⟩ m5 ⟨st5, oom5, har5_eq, hoom5, hsp5, hcv5, hl05, hfl5,
+                                hrp5, hal5, hrefs5, hm5⟩
                               c0_hsteps_nogrp
                               refine wp_join_group (ts := [])
                                 (fun () m6 => ∃ st6, RaDoneCore c F0 F_cur s0 st st6 ∧
@@ -235,8 +262,8 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                                 (fun _ ⟨⟩ m6 h6 => by c0_hsteps; exact hDone () m6 h6)
                                 (fun J2b hJ2b => ?_)
                               c0_hsplit
-                              · c0_hsteps; exact hJ2b () m5
-                                  ⟨st5, ⟨hsp5, hcv5, hl05, hfl5, hrp5, hal5, hrefs5⟩, hm5⟩
+                              · c0_hsteps; exact hJ2b () m5 ⟨st5,
+                                  ⟨⟨oom5, hoom5, hsp5⟩, hcv5, hl05, hfl5, hrp5, hal5, hrefs5⟩, hm5⟩
                               · have htaut_f2 : taut = false := by
                                   cases taut <;> first | rfl | contradiction | exact absurd rfl hc
                                 c0_hsplit
@@ -249,36 +276,38 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                                       have ⟨m', hm', heq⟩ := hent2 htaut_f2 j hj
                                       exact ⟨m', by omega, heq⟩)
                                   c0_hsteps; c0_hcall hAddBin
-                                  refine ⟨c, F0, F_cur, st5, R, rfl, hsp5.1, hsp5.2.1, hl05,
-                                    fun _ _ => hent_b, hm5, ?_⟩
+                                  refine ⟨c, F0, F_cur, st5, R, rfl, ra_lengthsOk_of_oom hsp5.1,
+                                    ⟨oom5, hoom5, hsp5.2.1⟩, hl05, fun _ _ => hent_b, hm5, ?_⟩
                                   intro r _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m6 st6
-                                    hlen6 hw6 _ hr20 _ hm6
-                                  have hsp6 := fullSparseInvW_afterAddBin hsp5 hlen6 hw6
+                                    hlen6 ⟨oom6, hoom6, hw6⟩ _ _ hr20 _ hm6
+                                  have hsp6 := ra_sparseInvW_afterAdd_oom hsp5 hlen6 hw6
+                                    ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl⟩
                                   c0_hsplit
-                                  · c0_hsteps
-                                    exact hQ false st6 m6 hsp6 hl05 hcv5 hfl5
-                                      (fun _ => (hr20 hc).1) hm6
-                                  · c0_hsteps_nogrp
-                                    refine wp_join_group (ts := [])
+                                  · c0_hsteps; exact hQ false st6 m6 hlen6 (fun h => by cases h)
+                                      hl05 hcv5 hfl5 (fun _ => (hr20 hc).1) hm6
+                                  · c0_hsteps_nogrp; refine wp_join_group (ts := [])
                                       (fun () m6' => (FullMem c st6 ⋆ R) m6')
                                       (fun _ ⟨⟩ m6' _ => by
                                         c0_hsteps
                                         let st6o : FullState :=
                                           { st6 with core := { st6.core with oom := 1#64 } }
-                                        exact hQ true st6o _ (fullSparseInvW_with_oom hsp6 1#64)
-                                          hl05 hcv5 hfl5 (fun h => by cases h) (by assumption))
+                                        have hsp6o := fullSparseInvW_with_oom hsp6 1#64
+                                        exact hQ true st6o _ (ra_lengthsOk_with_oom hlen6)
+                                          (ra_exit_true hsp6o) hl05 hcv5 hfl5
+                                          (fun h => by cases h) (by assumption))
                                       (fun Joom hOom => ?_)
                                     c0_hsplit
                                     · c0_hsteps; exact hOom () m6 hm6
                                     · c0_hsplit
                                       · c0_hsteps; exact hOom () m6 hm6
                                       · c0_hsteps; exact hJ2b () m6
-                                          ⟨st6, ⟨hsp6, hcv5, hl05, hfl5, hrp5, hal5, hrefs5⟩, hm6⟩
-                                · c0_hsteps; exact hJ2b () m5
-                                    ⟨st5, ⟨hsp5, hcv5, hl05, hfl5, hrp5, hal5, hrefs5⟩, hm5⟩
+                                          ⟨st6, ⟨⟨oom6, hoom6, hsp6⟩, hcv5, hl05, hfl5, hrp5, hal5,
+                                            hrefs5⟩, hm6⟩
+                                · c0_hsteps; exact hJ2b () m5 ⟨st5, ⟨⟨oom5, hoom5, hsp5⟩, hcv5,
+                                    hl05, hfl5, hrp5, hal5, hrefs5⟩, hm5⟩
                             · intro J_1 hJ_1; c0_hsplit
-                              · c0_hsteps; exact hJ_1 () m4a
-                                  ⟨st4, rfl, hsp4, hcv4, hl04, hfl4, hrp4, hal4', hrefs4, hm4a⟩
+                              · c0_hsteps; exact hJ_1 () m4a ⟨st4, oom0_4, rfl, hoom4_imp, hsp4,
+                                  hcv4, hl04, hfl4, hrp4, hal4', hrefs4, hm4a⟩
                               · have htaut_f1 : taut = false := by
                                   cases taut <;> first | rfl | contradiction | exact absurd rfl hc
                                 c0_hsplit
@@ -291,21 +320,24 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                                       have ⟨m', hm', heq⟩ := hent2 htaut_f1 j hj
                                       exact ⟨m', by omega, heq⟩)
                                   c0_hsteps; c0_hcall hAddUnit
-                                  refine ⟨c, F0, F_cur, st4, R, rfl, hsp4.1, hsp4.2.1,
-                                    fun _ => hlit_ent, hm4a, ?_⟩
+                                  refine ⟨c, F0, F_cur, st4, R, rfl, ra_lengthsOk_of_oom hsp4.1,
+                                    ⟨oom0_4, fun h => h.elim hoom4_imp (fun h0 => absurd hl04 h0),
+                                      hsp4.2.1⟩, fun _ => hlit_ent, hm4a, ?_⟩
                                   intro ok _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m5 st5
-                                    hlen5 hw5 hcl5 hfail5 _ hm5
-                                  have hsp5 := fullSparseInvW_afterAddUnit hsp4 hlen5 hw5
+                                    hlen5 ⟨oom5, hoom5, hw5⟩ _ hcl5 hfail5 _ hm5
+                                  have hsp5 := ra_sparseInvW_afterAdd_oom hsp4 hlen5 hw5
+                                    ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl⟩
                                   c0_hsplit
-                                  · c0_hsteps; exact hJ_1 () m5
-                                      ⟨st5, rfl, hsp5, hcv4, hcl5, hfl4, hrp4, hal4', hrefs4, hm5⟩
-                                  · c0_hsteps; exact hQ false st5 m5 hsp5 hcl5 hcv4 hfl4
+                                  · c0_hsteps; exact hJ_1 () m5 ⟨st5, oom5, rfl, hoom5, hsp5, hcv4,
+                                      hcl5, hfl4, hrp4, hal4', hrefs4, hm5⟩
+                                  · c0_hsteps; exact hQ false st5 m5 hlen5
+                                      (fun h => by cases h) hcl5 hcv4 hfl4
                                       (fun _ => (hfail5 hlit_lt_cv (by
                                         cases ok <;>
                                           first | rfl | contradiction | exact absurd rfl hc)).1)
                                       hm5
-                                · c0_hsteps; exact hJ_1 () m4a
-                                    ⟨st4, rfl, hsp4, hcv4, hl04, hfl4, hrp4, hal4', hrefs4, hm4a⟩
+                                · c0_hsteps; exact hJ_1 () m4a ⟨st4, oom0_4, rfl, hoom4_imp, hsp4,
+                                    hcv4, hl04, hfl4, hrp4, hal4', hrefs4, hm4a⟩
                           · intro J0 hJ0; c0_hsplit
                             · c0_hsteps; exact hJ0 () _ ⟨Or.inl hc, by assumption⟩
                             · have htaut_f0 : taut = false := by
@@ -337,7 +369,7 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                                   refine ⟨_, List.mem_map.mpr ⟨m', List.mem_range.mpr hm', rfl⟩, ?_⟩
                                   rw [List.getElem?_eq_getElem (by rw [harl]; omega),
                                     Option.getD_some] at heqv; exact heqv)
-                                  (ho.sp.2.1.arena.entails p.toNat hp_ref hng)
+                                  (har_inv.entails p.toNat hp_ref hng)
                               have hp1_eq : (p + 1#64).toNat = p.toNat + 1 := by
                                 rw [BitVec.toNat_add, ra_bv64_one, Nat.mod_eq_of_lt (by omega)]
                               c0_hsteps_nogrp
@@ -469,8 +501,8 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                   exact hL2 sz32.toNat (0#32, 0#32, ()) m1
                     ⟨rfl, st, ra_loop2_init ho hp_ref hng hsz_eq, hm1⟩
               · c0_hsteps
-                exact hJ (np, ()) m1 hnp_meas ⟨st, ⟨ho.sp, ho.cv_eq, ho.hl0, ho.fuel_eq,
-                  ho.repr_eq, ho.alen_eq, hnp_pos⟩, hm1⟩
+                exact hJ (np, ()) m1 hnp_meas ⟨st, ⟨ho.sp_oom, ho.cv_eq, ho.hl0,
+                  ho.fuel_eq, ho.repr_eq, ho.alen_eq, hnp_pos⟩, hm1⟩
             · rintro B1 L1 _ ⟨k, ⟨⟩⟩ m1 hB1 hL1 ⟨hk_n, hk_le, hm1⟩; subst hk_n
               c0_hsplit
               · have hk_lt : k.toNat < sz32.toNat := hc
@@ -496,7 +528,9 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
             · intro B1 L1 _ hL1; c0_hsteps
               exact hL1 sz32.toNat (0#32, ()) ml ⟨rfl, Nat.zero_le _, hml⟩
       · c0_hsteps
-        exact hQ true st ml ho.sp ho.hl0 ho.cv_eq (by rw [ho.fuel_eq]) (fun h => by cases h) hml
+        obtain ⟨_, _, hsp⟩ := ho.sp_oom
+        exact hQ true st ml hlen_st (ra_exit_true_oom hsp) ho.hl0 ho.cv_eq
+          (by rw [ho.fuel_eq]) (fun h => by cases h) hml
 
 end
 

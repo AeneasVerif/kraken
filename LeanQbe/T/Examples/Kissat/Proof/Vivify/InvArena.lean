@@ -100,7 +100,9 @@ private theorem viv_witness_eq {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
     (hcl : k'.cur_level = k.cur_level) (hte : k'.trail_end = k.trail_end) (htl : k'.trl = k.trl)
     (hvs : k'.vals = k.vals) (hlv : k'.lvl = k.lvl) (hrs : k'.rsns = k.rsns)
     (htp : k'.trail_pos = k.trail_pos) (hft : k'.frame_trail = k.frame_trail)
-    (hfd : k'.frame_dec = k.frame_dec) : FullWitnessInv c F0 F_cur k' := by
+    (hfd : k'.frame_dec = k.frame_dec)
+    (hoom : k'.oom = 0#64 → k.oom = 0#64 := by intro h; first | exact h | cases h) :
+    FullWitnessInv c F0 F_cur k' := by
   have hk : k' = { k with
       d_cur := k'.d_cur, d_val := k'.d_val, unassigned := k'.unassigned,
       arena_garbage := k'.arena_garbage, first_reducible := k'.first_reducible, num_irred := k'.num_irred,
@@ -114,13 +116,19 @@ private theorem viv_witness_eq {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
   rw [hk]; exact { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
-    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
+    bcp_ok := ⟨hw.bcp_ok.srch_ok, fun hdm' l hl =>
+      let h0 := hw.bcp_ok.watch_ok hdm' l hl
+      ⟨h0.1, fun pr hmem =>
+        let hp := h0.2 pr hmem
+        ⟨hp.1, hp.2.1, fun ho hg => hp.2.2 (hoom ho) hg⟩⟩⟩ }
 
 theorem viv_with_oomW {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
-    (h : FullSparseInvW c F0 F_cur s) (v : BitVec 64) :
+    (h : FullSparseInvW c F0 F_cur s) (v : BitVec 64)
+    (hoom : v = 0#64 → s.core.oom = 0#64 := by intro h; first | exact h | cases h) :
     FullSparseInvW c F0 F_cur { s with core := { s.core with oom := v } } :=
   ⟨⟨{ h.1.core_ok with vals_len := h.1.core_ok.vals_len }, h.1.scratch_ok⟩,
-   viv_witness_eq h.2.1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+   viv_witness_eq h.2.1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+     (hoom := hoom),
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩
 
 theorem viv_with_probing {c : FullCfg} {F0 : CNF Nat} {s : FullState}
@@ -1240,7 +1248,7 @@ theorem fullWatchPush_large_preserves_sparseInvW {c : FullCfg} {F0 : CNF Nat}
     | true =>
       obtain ⟨hlit, hsz, hpre, hw0, hw1⟩ := hok_t rfl
       exact hw.bcp_ok.push_large hw.watches rfl rfl rfl rfl hlit hsz hpre hw0 hw1 hflag
-        (fun _ => ⟨hw0lt, href, hnot_in, hsame⟩) hother
+        (fun _ => ⟨hw0lt, href, hnot_in, fun _ => hsame⟩) hother
   exact ⟨hlen', { hw with arena := harena', watches := hwat', bcp_ok := hbcp' }, hmc, hnd, hext, hdm⟩
 
 theorem ar_set_sz_props {ar0 ar_orig : List (BitVec 32)} {cref old_sz nsz : Nat}

@@ -106,9 +106,10 @@ theorem watch2_calls_wp (Γ : Env)
         pr.2.toNat ≠ cref.toNat)
     (hm : (FullMem c s_f ⋆ R) m)
     (hok : ∀ s' m', FullSparseInvW c F0 F_cur s' → s'.core.arena = s_f.core.arena →
-      s'.core.arena_len = s.core.arena_len → s'.core.cur_vars = s.core.cur_vars →
-      s'.core.probing = s.core.probing → s'.core.fuel = s.core.fuel →
-      s'.core.cur_level = s_f.core.cur_level → s'.scratch.red_refs = s_f.scratch.red_refs →
+      s'.core.oom = s_f.core.oom → s'.core.arena_len = s.core.arena_len →
+      s'.core.cur_vars = s.core.cur_vars → s'.core.probing = s.core.probing →
+      s'.core.fuel = s.core.fuel → s'.core.cur_level = s_f.core.cur_level →
+      s'.scratch.red_refs = s_f.scratch.red_refs →
       s'.scratch.tarjan_reach = s_f.scratch.tarjan_reach →
       fullArenaClauseRefs s' = fullArenaClauseRefs s → (FullMem c s' ⋆ R) m' → wp Γ Q X k_ok m')
     (hoom : ∀ s' m', FullSparseInvW c F0 F_cur s' → s'.core.arena = s_f.core.arena →
@@ -170,7 +171,7 @@ theorem watch2_calls_wp (Γ : Env)
       (fun h => let t := hok2_t h; ⟨t.1, t.2.2.1, t.2.2.2.1, t.2.2.2.2.1, t.2.2.2.2.2 rfl⟩)
       (fun h => (hok2_f h).1)
     viv_steps
-    · exact hok _ m5 hsp5 rfl hmeta.1 hmeta.2.1 hmeta.2.2.1 hmeta.2.2.2 rfl rfl rfl hsref hm5
+    · exact hok _ m5 hsp5 rfl rfl hmeta.1 hmeta.2.1 hmeta.2.2.1 hmeta.2.2.2 rfl rfl rfl hsref hm5
     · exact hJs () m5 ⟨_, hsp5, rfl, hmeta.1, hmeta.2.1, hmeta.2.2.1, hmeta.2.2.2,
         rfl, rfl, rfl, hsref, hm5⟩
   · exact hJs () m4 ⟨_, hsp4, rfl, hmeta.1, hmeta.2.1, hmeta.2.2.1, hmeta.2.2.2,
@@ -245,7 +246,8 @@ theorem s13_deduce_state_len {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c
     (hws1 : ws1'.length = 2 * c.max_vars) (hws2 : ws2'.length = 2 * c.max_vars) :
     ({ s with core := { s.core with mrk := mrk', lit_mark := lm' }
               scratch := { s.scratch with work_stk1 := ws1', work_stk2 := ws2',
-                                          ant_sz := asz', res_sz := rsz' } } : FullState).LengthsOk c :=
+                                          ant_sz := asz', res_sz := rsz' } } :
+        FullState).LengthsOk c :=
   ⟨{ hlen.core_ok with mrk_len := hmrk, lit_mark_len := hlm },
    { hlen.scratch_ok with work_stk1_len := hws1, work_stk2_len := hws2 }⟩
 theorem s13_deduce_state_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -260,8 +262,10 @@ theorem s13_deduce_state_noMark {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
     {mrk' lm' : List (BitVec 8)} {ws1' ws2' : List (BitVec 32)} {asz' rsz' : BitVec 64}
     (hmrk : mrk'.length = c.max_vars) (hlm : lm'.length = 2 * c.max_vars)
     (hws1 : ws1'.length = 2 * c.max_vars) (hws2 : ws2'.length = 2 * c.max_vars) :
-    S13SparseInvNoMark c F0 F_cur { s with core := { s.core with mrk := mrk', lit_mark := lm' }
-                                           scratch := { s.scratch with work_stk1 := ws1', work_stk2 := ws2', ant_sz := asz', res_sz := rsz' } } :=
+    S13SparseInvNoMark c F0 F_cur
+      { s with core := { s.core with mrk := mrk', lit_mark := lm' }
+               scratch := { s.scratch with
+                 work_stk1 := ws1', work_stk2 := ws2', ant_sz := asz', res_sz := rsz' } } :=
   ⟨s13_deduce_state_len hsp.1 hmrk hlm hws1 hws2, s13_deduce_state_witness hsp.2.1,
     hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2⟩
 

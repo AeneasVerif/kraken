@@ -97,7 +97,8 @@ private theorem fullDenseInvW_with_tmp_lm {c : FullCfg} {F0 : CNF Nat} {F_cur : 
     h.1.scratch_ok⟩,
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    ⟨h.2.2.1.1, hlm_clr⟩, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 private theorem fullArenaClauseLits_getElem_eq {c : FullCfg} {F_cur : List (List Nat)}

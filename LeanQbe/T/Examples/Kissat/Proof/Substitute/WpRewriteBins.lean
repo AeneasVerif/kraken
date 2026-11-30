@@ -157,6 +157,8 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                   omega
               · have hfl_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by assumption
                 let ot := w0 &&& 0x7FFFFFFF#32
+                have hw0_bin : (st.core.wstk[p.toNat]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
+                  rw [hw0_eq, Option.getD_some]; exact hfl_ne
                 obtain ⟨hfl_bin, hne_ff, hot_lt, hot_rp, hent_bin, hrem_p1, hrot_fn⟩ :=
                   rb_bin_prep ho hin hl_lt _hl_rp hp_lt hp1 hw0_eq hfl_ne
                 let rot := st1.core.repr[ot.toNat]'hot_rp
@@ -195,7 +197,7 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                           (FullMem c { st1 with core := { st1.core with num_binary := nb' } } ⋆ R)
                             m_nb)
                         (fun _ ⟨⟩ m_nb ⟨nb', hnb⟩ => ?_) (fun Jnb hNb => ?_)
-                      · have hin2 := rb_bin_nb_step hin hp1 hp_lt hrem_p1 (nb' := nb')
+                      · have hin2 := rb_bin_nb_step hin hp1 hp_lt hrem_p1 hw0_bin (nb' := nb')
                         c0_hsteps_nogrp
                         refine wp_join_group (ts := [i64, .bool])
                           (fun (pn', ovf', ()) m2 => ∃ st2 : FullState,
@@ -253,7 +255,8 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                                 c0_hsteps
                                 refine hPn (pn + 1#64, ovf, ()) _
                                   ⟨_, rb_bin_push_step hin hp1 hpn1 hp_lt hpn_lt (hcv ▸ hl_lt)
-                                    _hl_rp hrot_lt hent_sub hrem_p1 hrot_lm hrl_lt, by assumption⟩
+                                    _hl_rp hrot_lt hent_sub hrem_p1 hrot_lm hrl_lt hw0_bin,
+                                    by assumption⟩
                               · c0_hsteps; exact hPn (pn, true, ()) m_nb ⟨_, hin2, hnb⟩
                             · c0_hsteps; exact hLm (pn, ovf, ()) m_nb ⟨_, hin2, hnb⟩
                           · c0_hsteps; exact hRot2 (pn, true, ()) m_nb ⟨_, hin2, hnb⟩
@@ -262,7 +265,8 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                         · c0_hsteps; exact hNb () _ ⟨st1.core.num_binary - 1#64, by assumption⟩
                         · c0_hsteps; exact hNb () m_e ⟨st1.core.num_binary, hm_e⟩
                     · c0_hsteps
-                      exact hLc (pn, ovf, ()) m_e ⟨_, rb_bin_nb_step hin hp1 hp_lt hrem_p1, hm_e⟩
+                      exact hLc (pn, ovf, ()) m_e
+                        ⟨_, rb_bin_nb_step hin hp1 hp_lt hrem_p1 hw0_bin, hm_e⟩
                   · c0_hsplit
                     · c0_hsplit
                       · have hot_lm : (BitVec.setWidth 64 ot).toNat < st1.core.lit_mark.length := by
@@ -282,14 +286,16 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                             have := hin.qp; rw [hwsl1]; omega
                           c0_hsteps
                           exact hTh (q + 1#64, ()) _ ⟨_, rb_bin_keep_step hin rfl hp1 hq1 hp_lt
-                            hend_lt hfl_bin hne_ff hot_lt hent_bin hrem_p1 hot_lm, by assumption⟩
+                            hend_lt hfl_bin hne_ff hot_lt hent_bin hrem_p1 hot_lm hw0_eq,
+                            by assumption⟩
                         · c0_hsteps_nogrp
                           refine wp_join_group (ts := [])
                             (fun () m_nb => ∃ nb' : BitVec 64,
                               (FullMem c { st1 with core :=
                                 { st1.core with num_binary := nb' } } ⋆ R) m_nb)
                             (fun _ ⟨⟩ m_nb ⟨nb', hnb⟩ =>
-                              hTh (q, ()) m_nb ⟨_, rb_bin_nb_step hin hp1 hp_lt hrem_p1, hnb⟩)
+                              hTh (q, ()) m_nb
+                                ⟨_, rb_bin_nb_step hin hp1 hp_lt hrem_p1 hw0_bin, hnb⟩)
                             (fun Jt3 hT3 => by
                               c0_hsplit
                               · c0_hsplit
@@ -391,7 +397,7 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                           let st4 := rbEmitSt4 st st3 l q _h2l_lt _h2l1_lt
                           obtain ⟨_hwv_idx, hsp4, hsp_oom, hcv4, hl04, hfl4, hrepr4, hpa4,
                             he_init⟩ := rb_finish_slice ho hin ht hlm_zero hl_lt rfl rfl
-                              hoff_eq hsz_eq hbound hq_hi hci3_eq
+                              hoff_eq hsz_eq hbound hq_hi hp_end hci3_eq
                           c0_hsplit
                           · c0_hsteps
                             exact hQ true _ _ hsp_oom hl04 hcv4 hfl4 hrepr4 (fun h => by cases h)
@@ -429,11 +435,13 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                                   obtain ⟨hpa_lt5, hab_ent5⟩ := rb_emit_unit_facts he hpa4 hcv
                                     hci4_lt _hci4_w1 _hci4_w2 heq_ab
                                   c0_hsteps; c0_hcall hAddUnit
-                                  refine ⟨c, F0, F_cur, st5, R, rfl, he.sp.1, he.sp.2.1,
-                                    fun _ => hab_ent5, hm5, ?_⟩
+                                  refine ⟨c, F0, F_cur, st5, R, rfl, he.sp.1,
+                                    ⟨st5.core.oom, fun _ => rfl, he.sp.2.1⟩, fun _ => hab_ent5,
+                                    hm5, ?_⟩
                                   intro ok1 vals1 fl1 lvl1 rsns1 trl1 tp1 te1 prop1 cl1 unass1
                                     unfl1 inc1 ph1 ta1 ba1 pt1 pb1 hp1 ps1 hl1 qsi1 qss1 m6 _ hlen6
-                                    hw6 hcl6 hfail6 _ hm6
+                                    _ hw6_fn hcl6 hfail6 _ hm6
+                                  have hw6 := hw6_fn he.sp.2.1
                                   let st6 : FullState :=
                                     { core := { st5.core with
                                         vals := vals1, flags := fl1, lvl := lvl1, rsns := rsns1,
@@ -447,20 +455,21 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                                         q_search_stamp := qss1 } }
                                   have hsp6 := fullSparseInvW_afterAddUnit he.sp hlen6 hw6
                                   c0_hsplit
-                                  · c0_hsteps
-                                    exact hJ4s () m6 ⟨st6, ⟨hsp6, he.cv_eq, hcl6, he.fuel_eq,
-                                      he.repr, he.ws1_eq, he.ws2_eq, by omega⟩, hm6⟩
-                                  · c0_hsteps
-                                    exact hQ false st6 m6 hsp6 hcl6 he.cv_eq he.fuel_eq he.repr
-                                      (fun _ => (hfail6 hpa_lt5 (by
+                                  · c0_hsteps; exact hJ4s () m6 ⟨st6, ⟨hsp6, he.cv_eq, hcl6,
+                                      he.fuel_eq, he.repr, he.ws1_eq, he.ws2_eq, by omega⟩, hm6⟩
+                                  · c0_hsteps; exact hQ false st6 m6 hsp6 hcl6 he.cv_eq he.fuel_eq
+                                      he.repr (fun _ => (hfail6 hpa_lt5 (by
                                         cases ok1 <;> first | rfl | exact absurd hc (by decide))).1)
                                       hm6
                                 · c0_hsteps; c0_hcall hAddBin
-                                  refine ⟨c, F0, F_cur, st5, R, rfl, he.sp.1, he.sp.2.1, he.hl0,
+                                  refine ⟨c, F0, F_cur, st5, R, rfl, he.sp.1,
+                                    ⟨st5.core.oom, fun _ => rfl, he.sp.2.1⟩, he.hl0,
                                     fun _ _ => rb_emit_bin_facts he hpa4 hci4_lt _hci4_w1 _hci4_w2,
                                     hm5, ?_⟩
                                   intro r vals1 fl1 lvl1 rsns1 trl1 tp1 te1 unass1 unfl1 wv1 ws1
-                                    wl1 wu1 nb1 oom1 inc1 ph1 wsort1 m6 _ hlen6 hw6 _ hr20 _ hm6
+                                    wl1 wu1 nb1 oom1 inc1 ph1 wsort1 m6 _ hlen6 _ hw6_fn _ hr20
+                                    _ hm6
+                                  have hw6 := hw6_fn he.sp.2.1
                                   let st6 : FullState :=
                                     { core := { st5.core with
                                         vals := vals1, flags := fl1, lvl := lvl1, rsns := rsns1,
@@ -472,15 +481,12 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                                         phases := ph1, wsort := wsort1 } }
                                   have hsp6 := fullSparseInvW_afterAddBin he.sp hlen6 hw6
                                   c0_hsplit
-                                  · c0_hsteps
-                                    exact hQ false st6 m6 hsp6 he.hl0 he.cv_eq he.fuel_eq he.repr
-                                      (fun _ => (hr20 hc).1) hm6
-                                  · c0_hsteps_nogrp
-                                    refine wp_join_group (ts := [])
+                                  · c0_hsteps; exact hQ false st6 m6 hsp6 he.hl0 he.cv_eq
+                                      he.fuel_eq he.repr (fun _ => (hr20 hc).1) hm6
+                                  · c0_hsteps_nogrp; refine wp_join_group (ts := [])
                                       (fun () m6' => (FullMem c st6 ⋆ R) m6')
                                       (fun _ ⟨⟩ m6' hm6' => by
-                                        c0_hsteps
-                                        exact hQ true
+                                        c0_hsteps; exact hQ true
                                           { st6 with core := { st6.core with oom := 1#64 } }
                                           _ (fullSparseInvW_with_oom hsp6 1#64) he.hl0 he.cv_eq
                                           he.fuel_eq he.repr (fun h => by cases h) (by assumption))
@@ -489,11 +495,9 @@ theorem kissat_substitute_binaries_wp (Γ : Env)
                                     · c0_hsteps; exact hOom () m6 hm6
                                     · c0_hsplit
                                       · c0_hsteps; exact hOom () m6 hm6
-                                      · c0_hsteps
-                                        exact hJ4s () m6 ⟨st6, ⟨hsp6, he.cv_eq, he.hl0, he.fuel_eq,
-                                          he.repr, he.ws1_eq, he.ws2_eq, by omega⟩, hm6⟩
-                              · c0_hsteps
-                                exact hJ (l + 1#64, ()) m5 (by dsimp only; omega)
+                                      · c0_hsteps; exact hJ4s () m6 ⟨st6, ⟨hsp6, he.cv_eq, he.hl0,
+                                          he.fuel_eq, he.repr, he.ws1_eq, he.ws2_eq, by omega⟩, hm6⟩
+                              · c0_hsteps; exact hJ (l + 1#64, ()) m5 (by dsimp only; omega)
                                   ⟨st5, ⟨he.sp, he.cv_eq, he.hl0, he.fuel_eq, he.repr, by omega⟩,
                                     hm5⟩
       · c0_hsteps

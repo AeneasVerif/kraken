@@ -476,8 +476,8 @@ theorem kissat_vivify_root_simplify_wp (Γ : Env)
         s_bt.scratch.red_refs = s.scratch.red_refs ∧
         cref.toNat ∈ fullArenaClauseRefs s_bt ∧ fullArenaClauseGarb s_bt cref.toNat = false ∧
         (FullMem c s_bt ⋆ R) m_bt) ?_ ?_
-    · rintro _ ⟨⟩ m_bt ⟨s_bt, hoom_bt, hsp_bt, hcl_bt0, hcv_bt, hpr_bt, hfl_bt, hal_bt, hrefs_bt, hrr_bt,
-        href_bt, hng_bt, hm_bt⟩
+    · rintro _ ⟨⟩ m_bt ⟨s_bt, hoom_bt, hsp_bt, hcl_bt0, hcv_bt, hpr_bt, hfl_bt, hal_bt,
+        hrefs_bt, hrr_bt, href_bt, hng_bt, hm_bt⟩
       viv_steps
       viv_call hSimplify
       refine ⟨c, F0, F_cur, s_bt, R, rfl, hoom_bt, hsp_bt, hcl_bt0, href_bt, hng_bt, hm_bt,
@@ -502,8 +502,10 @@ theorem kissat_vivify_root_simplify_wp (Γ : Env)
           viv_sparseW_of_backtrack hsp0 (Nat.zero_le _) hlen_bt hpres_bt
             (hw_bt F0 F_cur hsp0.2.1 (Nat.zero_le _))
         rcases hsc_bt with ⟨_, _, _, _, _, _, _, _, _, rfl⟩
-        exact hJbt () m_bt ⟨_, hoom0, hsp_bt, by rw [hcl_bt]; simp, rfl, rfl, rfl, rfl, rfl, rfl,
-          href0, hng0, hm_bt⟩
+        refine hJbt () m_bt
+          ⟨_, ?_, hsp_bt, by rw [hcl_bt]; simp, rfl, rfl, rfl, rfl, rfl, rfl,
+           href0, hng0, hm_bt⟩
+        exact hoom0
       · have hcl0_eq : s.core.cur_level = 0 := by
           have h0 : (BitVec.ofNat 64 s.core.cur_level).toNat = 0 := by rw [hc]; rfl
           rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl0_lt] at h0
@@ -584,7 +586,7 @@ theorem kissat_vivify_reuse_prefix_wp (Γ : Env)
                 · exact hJi (kl, ()) m0 ⟨hkl_le, rfl⟩
             · viv_steps; exact hJj (kl, ()) m0 ⟨hkl_le, rfl⟩
             · viv_steps; exact hJj (kl, ()) m0 ⟨hkl_le, rfl⟩
-        all_goals try exact hQ s m0 hsp0 rfl rfl rfl rfl rfl rfl rfl hm0
+        all_goals try exact hQ s m0 hsp0 rfl rfl rfl rfl rfl rfl rfl rfl hm0
         all_goals
           have hkl_lt : kl.toNat < s.core.cur_level := by
             have hc0 : kl.toNat < clvl.toNat := by c0_bound
@@ -599,7 +601,7 @@ theorem kissat_vivify_reuse_prefix_wp (Γ : Env)
               (hw_bt F0 F_cur hsp0.2.1 (by omega))
           rcases hsc_bt with ⟨_, _, _, _, _, _, _, _, _, rfl⟩
           dsimp only; apply hJ; viv_steps
-          exact hQ _ m_bt hsp_bt rfl rfl rfl rfl rfl rfl rfl hm_bt
+          exact hQ _ m_bt hsp_bt rfl rfl rfl rfl rfl rfl rfl rfl hm_bt
     · intro B L rem ⟨keep, i, ⟨⟩⟩ mp hB hL ⟨hkp_le, hi_le, hrem, hmp⟩
       subst hrem; rw [hmp]
       viv_steps
@@ -654,7 +656,7 @@ private abbrev VivClauseBrkInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List 
   fun (ib, confl, implied, ()) mb =>
     ∃ (extb : List (BitVec 64)) (sb : FullState),
       M6HdrExtOk extb ∧ (M6HdrExtInitOk ext0 → M6HdrExtInitOk extb ∧ M6ExtW2bPres ext0 extb) ∧
-      FullSparseInvW c F0 F_cur sb ∧
+      FullSparseInvW c F0 F_cur sb ∧ sb.core.oom = 0#64 ∧
       sb.core.cur_vars = s.core.cur_vars ∧ sb.core.arena_len = s.core.arena_len ∧
       sb.core.probing = s.core.probing ∧ sb.core.tmp = tmp5 ∧
       sb.core.fuel.toNat ≤ s.core.fuel.toNat ∧
@@ -681,7 +683,7 @@ private abbrev VivClauseLoopInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List
     ∃ (extp : List (BitVec 64)) (sp : FullState),
       i.toNat ≤ sz.toNat ∧ rem = sz.toNat - i.toNat ∧ M6HdrExtOk extp ∧
       (M6HdrExtInitOk ext0 → M6HdrExtInitOk extp ∧ M6ExtW2bPres ext0 extp) ∧
-      FullSparseInvW c F0 F_cur sp ∧
+      FullSparseInvW c F0 F_cur sp ∧ sp.core.oom = 0#64 ∧
       sp.core.cur_vars = s.core.cur_vars ∧ sp.core.arena_len = s.core.arena_len ∧
       sp.core.probing = s.core.probing ∧ sp.core.tmp = tmp5 ∧
       sp.core.fuel.toNat ≤ s.core.fuel.toNat ∧
@@ -703,7 +705,7 @@ private abbrev VivClauseJoinInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List
     ∃ (ext_jn : List (BitVec 64)) (s_jn : FullState),
       M6HdrExtOk ext_jn ∧
       (M6HdrExtInitOk ext0 → M6HdrExtInitOk ext_jn ∧ M6ExtW2bPres ext0 ext_jn) ∧
-      FullSparseInvW c F0 F_cur s_jn ∧
+      FullSparseInvW c F0 F_cur s_jn ∧ s_jn.core.oom = 0#64 ∧
       s_jn.core.cur_vars = s.core.cur_vars ∧ s_jn.core.arena_len = s.core.arena_len ∧
       s_jn.core.probing = s.core.probing ∧ s_jn.core.tmp = tmp5 ∧
       s_jn.core.fuel.toNat ≤ s.core.fuel.toNat ∧
@@ -741,7 +743,8 @@ private theorem viv_clause_prop_step (Γ : Env)
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m')
     (hB : ∀ r m', VivClauseBrkInv c F0 F_cur ext0 s R cref sz tmp5 lits2 r m' → B r m')
     (hJ_jn : ∀ xs m, VivClauseJoinInv c F0 F_cur ext0 s R cref sz i tmp5 lits2 xs m → J_jn xs m)
-    (hsp_as : FullSparseInvW c F0 F_cur s_as) (hsz_le_mv : sz.toNat ≤ c.max_vars)
+    (hsp_as : FullSparseInvW c F0 F_cur s_as) (hoom_as : s_as.core.oom = 0#64)
+    (hsz_le_mv : sz.toNat ≤ c.max_vars)
     (hcvp : sp.core.cur_vars = s.core.cur_vars) (hcv_as : s_as.core.cur_vars = sp.core.cur_vars)
     (halp : sp.core.arena_len = s.core.arena_len)
     (hal_as : s_as.core.arena_len = sp.core.arena_len)
@@ -795,7 +798,7 @@ private theorem viv_clause_prop_step (Γ : Env)
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   viv_call hPropIgn
   refine ⟨c, F0, F_cur, ext_as, s_as, R, rfl, hcfg, hext_as, hsp_as.1, hsp_as.2.1,
-    hsp_as.2.2.2.2.2, fullM6HdrMem_unfocus_full hm_as, ?_⟩
+    hsp_as.2.2.2.1, hsp_as.2.2.2.2.2, fullM6HdrMem_unfocus_full hm_as, ?_⟩
   intro pr ext_p vals_p flags_p lvl_p rsns_p trl_p tp_p te_p prop_p unass_p unfl_p wvec_p
     arena_p wstk_p wlen_p wu_p fuel_p ctype_p cref_p c0_p c1_p oom_p sc_p m_p _ hext_p hinit_p
     hlen_p hw_p htr_p _ hperm_p hsc_pres hrr_p _ _ _ hfl_p hpr_disj hpr0 hpr1 _ _ hm_p
@@ -833,6 +836,8 @@ private theorem viv_clause_prop_step (Γ : Env)
   have hte_p' : s_as.core.trail_end ≤ s_p.core.trail_end := htr_p.1
   have htrl_p' : ∀ idx < s_as.core.trail_end, s_p.core.trl[idx]? = s_as.core.trl[idx]? := htr_p.2.1
   have hcok_p_fn : pr = 1#64 → FullConflictOkW F_cur s_p := fun h => (hpr1 h).2.2.1
+  have hoom_p1_fn : pr = 1#64 → s_p.core.oom = 0#64 := fun h => (hpr1 h).2.1
+  have hoom_p0_fn : pr = 0#64 → s_p.core.oom = 0#64 := fun h => (hpr0 h).2.2.1 hoom_as
   have hct_p0_fn : pr = 0#64 → s_p.core.confl_type = 0#64 := fun h => (hpr0 h).2.1.trans hct_as
   have hinit_p' := viv_ext_pres_trans hinit_as hinit_p
   clear_value s_p; clear hm_p hm_as hprops_p hperm_p htr_p
@@ -858,7 +863,8 @@ private theorem viv_clause_prop_step (Γ : Env)
       (fullM6HdrMem_unfocus_full hm_b)
   · have hpr_eq1 : pr = 1#64 := by c0_bound
     viv_steps
-    exact hB (i, true, 0xFFFFFFFF#32, ()) _ ⟨ext_p, s_p, hext_p, hinit_p', hsp_p, hcv_p, hal_p,
+    exact hB (i, true, 0xFFFFFFFF#32, ()) _ ⟨ext_p, s_p, hext_p, hinit_p', hsp_p,
+      hoom_p1_fn hpr_eq1, hcv_p, hal_p,
       hpr_p, htmp_p, hfl_p', hrefs_p', hrr_p, href_p, hng_p, hsz_p, hlits_p,
       fun _ => hcok_p_fn hpr_eq1, (fun h => by cases h), (fun h => by cases h), hm_p'⟩
   · have hpr_eq0 : pr = 0#64 := by
@@ -866,6 +872,7 @@ private theorem viv_clause_prop_step (Γ : Env)
       · rfl
       · exact absurd rfl (by c0_bound)
       · exact absurd rfl (by c0_bound)
+    have hoom_p0 : s_p.core.oom = 0#64 := hoom_p0_fn hpr_eq0
     have hct_p0 : s_p.core.confl_type = 0#64 := hct_p0_fn hpr_eq0
     have htmp_p_lt : ∀ k < sz.toNat, (s_p.core.tmp[k]?.getD 0#32).toNat < 2 * s_p.core.cur_vars :=
       fun k hk => by rw [htmp_p, hcv_p]; exact hlits2_lt _ (hlits2_mem k hk)
@@ -874,7 +881,8 @@ private theorem viv_clause_prop_step (Γ : Env)
       htmp_p_lt, hm_p', fun bi hbi => ?_⟩
     viv_steps
     · have hbi_ne : bi ≠ 0xFFFFFFFF#32 := by c0_bound
-      exact hB (i, false, bi, ()) _ ⟨ext_p, s_p, hext_p, hinit_p', hsp_p, hcv_p, hal_p, hpr_p,
+      exact hB (i, false, bi, ()) _ ⟨ext_p, s_p, hext_p, hinit_p', hsp_p, hoom_p0,
+        hcv_p, hal_p, hpr_p,
         htmp_p, hfl_p', hrefs_p', hrr_p, href_p, hng_p, hsz_p, hlits_p, (fun h => by cases h),
         fun _ _ => hbi hbi_ne, fun _ h => absurd h hbi_ne, hm_p'⟩
     · have hi1_nat : (i + 1#32).toNat = i.toNat + 1 := by bv_omega
@@ -889,7 +897,8 @@ private theorem viv_clause_prop_step (Γ : Env)
         · rw [← hlit_eq]
           exact falsified_preserved_of_trailExt hsp_as.2.1 hsp_p.2.1 hcv_p_as hte_p' htrl_p'
             (hcv_as ▸ hlit_lt) hlit_as_ff
-      exact hJ_jn _ _ ⟨ext_p, s_p, hext_p, hinit_p', hsp_p, hcv_p, hal_p, hpr_p, htmp_p, hfl_p',
+      exact hJ_jn _ _ ⟨ext_p, s_p, hext_p, hinit_p', hsp_p, hoom_p0,
+        hcv_p, hal_p, hpr_p, htmp_p, hfl_p',
         hrefs_p', hrr_p, href_p, hng_p, hsz_p, hlits_p, hct_p0, hfal_p1, hm_p'⟩
 
 private theorem viv_clr_hdr_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1045,7 +1054,8 @@ theorem kissat_vivify_clause_wp (Γ : Env)
     (hBacktrack : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     (hFinish : Γ.Has "kissat_vivify_finish" vivFinishM6Spec) :
     ∀ a m Q X, vivClauseM6Spec a m Q X → Func.wp Γ kissat_vivify_clause_body a m Q X := by
-  rintro ⟨h, cref, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hsp0, href0, hm0, hQ⟩
+  rintro ⟨h, cref, ⟨⟩⟩ m0 Q X
+    ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hsp0, hoom0, href0, hm0, hQ⟩
   have hmx := c.hmaxv; have har_cap := c.harena; unfold dimacsBound at hmx har_cap
   have hwf0 := hsp0.2.1.arena.refs_wf cref.toNat href0; have hcl0 := hsp0.1.core_ok
   have hcr0_nat : (cref.setWidth 64).toNat = cref.toNat := bv32_setWidth64_toNat cref
@@ -1080,8 +1090,8 @@ theorem kissat_vivify_clause_wp (Γ : Env)
       rw [hsz0_eq]; unfold fullArenaClauseSize fullArenaClauseSizeCore
       rw [List.getElem?_eq_getElem hcr2_lt0, Option.getD_some]
     viv_call hL0Simp
-    refine ⟨c, F0, F_cur, s, (m6ExtMem (m6ExtAddr c.hdr) ext0 ⋆ R), rfl, hsp0, href0, hng0,
-      hsz0_nat, hm0_f,
+    refine ⟨c, F0, F_cur, s, (m6ExtMem (m6ExtAddr c.hdr) ext0 ⋆ R), rfl, hoom0, hsp0, href0,
+      hng0, hsz0_nat, hm0_f,
       fun l0r s1 m1 hsp1 hcv1 hpr1 hfl1_eq hal1 hrefs1 hrr1 hl0r h20_1 h0_1 hm1 => ?_⟩
     have hfl1 : s1.core.fuel.toNat ≤ s.core.fuel.toNat := by rw [hfl1_eq]; exact Nat.le_refl _
     by_cases hl0 : l0r ≠ 0#64
@@ -1096,7 +1106,7 @@ theorem kissat_vivify_clause_wp (Γ : Env)
     obtain rfl : l0r = 0#64 := Classical.not_not.mp hl0
     viv_steps
     · contradiction
-    obtain ⟨href1, hng1⟩ := h0_1 rfl
+    obtain ⟨hoom1, href1, hng1⟩ := h0_1 rfl
     have hwf1 := hsp1.2.1.arena.refs_wf cref.toNat href1
     have hcl1 := hsp1.1.core_ok
     have hcr2_lt1 : cref.toNat + 2 < s1.core.arena.length := by
@@ -1196,7 +1206,7 @@ theorem kissat_vivify_clause_wp (Γ : Env)
       viv_call hReuse
       refine ⟨c, F0, F_cur, s4, (m6ExtMem (m6ExtAddr c.hdr) ext0 ⋆ R), rfl, hsp4,
         hsz_le_mv, htmp4_lt_cv, hm4,
-        fun s4r m4r hsp4r hcv4r har4r hal4r hpr4r hfl4r htmp4r hrr4r hm4r => ?_⟩
+        fun s4r m4r hsp4r hcv4r har4r hal4r hpr4r hfl4r htmp4r hrr4r hoom4r hm4r => ?_⟩
       let tmp5 := s4r.core.tmp
       let lits2 := fullArenaClauseLits s2 cref.toNat
       have hperm_lits5 : ((tmp5.take sz.toNat).map BitVec.toNat).Perm lits2 := by
@@ -1213,12 +1223,13 @@ theorem kissat_vivify_clause_wp (Γ : Env)
       have hlits2_mem : ∀ k < sz.toNat, (tmp5[k]?.getD 0#32).toNat ∈ lits2 := htmp5_mem
       have hlits2_inv : ∀ l ∈ lits2, ∃ k < sz.toNat, (tmp5[k]?.getD 0#32).toNat = l := hlits5_inv
       have hct5 : s5.core.confl_type = 0#64 := rfl
+      have hoom5 : s5.core.oom = 0#64 := hoom4r.trans hoom1
       have htmp5 : s5.core.tmp = tmp5 := rfl
       have htmp5_len : tmp5.length = c.max_vars := hsp4r.1.core_ok.tmp_len_arr
       have hm5 : (FullMem c s5 ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext0 ⋆ R)) m := hm
       clear_value s5 s4 s2 tmp5 lits2
       clear hSort hReuse har_cap hm hwf1 hperm4 hperm_lits4 htmp5_mem hlits5_inv hsp4 hsp2
-        s4 href2 hng2 hsz2 har2_len htmp2_len hbd2 htmpc_lits_lt hsp1 hcv1 hpr1
+        hoom4r s4 href2 hng2 hsz2 har2_len htmp2_len hbd2 htmpc_lits_lt hsp1 hcv1 hpr1
         hfl1 hal1 hrefs1 hrr1 href1 hng1 hcl1 hsz_nat hsz_le_cv hsp0 href0
         hng0 hm1 hm4 hsp4r hcv4r har4r hal4r hpr4r hfl4r htmp4r hrr4r htmp4_lt_cv
       try clear hi_eq ihc hmc hcp htc_len hi_le tmpc mc Jc i s2 s4r
@@ -1226,11 +1237,11 @@ theorem kissat_vivify_clause_wp (Γ : Env)
         (VivClauseBrkInv c F0 F_cur ext0 s R cref sz tmp5 lits2)
         (VivClauseLoopInv c F0 F_cur ext0 s R cref sz tmp5 lits2) ?_ ?_ ?_
       · rintro _ ⟨i_b, confl_b, impl_b, ⟨⟩⟩ mb
-          ⟨extb, sb, hextb, hinitb, hspb, hcvb, halb, hprb, htmpb, hflb, hrefsb, hrrb, hrefb, hngb,
-           hszb, hpermb, hcokb, himplb, hfalb, hmb⟩
+          ⟨extb, sb, hextb, hinitb, hspb, hoomb, hcvb, halb, hprb, htmpb, hflb, hrefsb, hrrb,
+           hrefb, hngb, hszb, hpermb, hcokb, himplb, hfalb, hmb⟩
         viv_steps
         viv_call hFinish
-        refine ⟨c, F0, F_cur, extb, sb, R, rfl, hcfg, hextb, hspb, hsz_le_mv,
+        refine ⟨c, F0, F_cur, extb, sb, R, rfl, hcfg, hextb, hspb, hoomb, hsz_le_mv,
           hrefb, hngb, hszb, (by rw [htmpb]; exact hperm_lits5.trans hpermb.symm),
           hcokb, himplb,
           fun hc hi hall => hfalb hc hi (by
@@ -1264,8 +1275,8 @@ theorem kissat_vivify_clause_wp (Γ : Env)
             (Nat.le_trans hflf hflb) (half.trans halb) (hrefsf.trans hrefsb) (hrrf.trans hrrb)
             hrf h20f hm_f
       · intro B L rem ⟨i, ⟨⟩⟩ mp hB hL
-          ⟨extp, sp, hi_le, hrem, hextp, hinitp, hspp, hcvp, halp, hprp, htmpp, hflp, hrefsp,
-           hrrp, hrefp, hngp, hszp, hpermp, hct0, hfalp, hmp⟩
+          ⟨extp, sp, hi_le, hrem, hextp, hinitp, hspp, hoomp, hcvp, halp, hprp, htmpp, hflp,
+           hrefsp, hrrp, hrefp, hngp, hszp, hpermp, hct0, hfalp, hmp⟩
         clear hFinish
         viv_steps
         · have hi_lt : i.toNat < sz.toNat := by c0_bound
@@ -1303,20 +1314,20 @@ theorem kissat_vivify_clause_wp (Γ : Env)
             refine ⟨c, F0, F_cur, sp, (m6ExtMem (m6ExtAddr c.hdr) extp ⋆ R), rfl, hspp,
               hsz_le_mv, htmp_sp_lt, hmp, fun bi hbi => ?_⟩
             viv_steps
-            exact hB (i, false, bi, ()) mp ⟨extp, sp, hextp, hinitp, hspp, hcvp, halp, hprp,
+            exact hB (i, false, bi, ()) mp ⟨extp, sp, hextp, hinitp, hspp, hoomp, hcvp, halp, hprp,
               htmpp, hflp, hrefsp, hrrp, hrefp, hngp, hszp, hpermp, (fun h => by cases h),
               fun _ hne => hbi hne, fun _ _ heq => absurd heq hi_ne_sz, hmp⟩
           · refine wp_join_group (ts := [.bool, i32])
               (VivClauseJoinInv c F0 F_cur ext0 s R cref sz i tmp5 lits2) ?_ ?_
             · rintro _ ⟨confl_j, impl_j, ⟨⟩⟩ m_jn ⟨ext_jn, s_jn, hext_jn, hinit_jn, hsp_jn,
-                hcv_jn, hal_jn, hpr_jn, htmp_jn, hfl_jn, hrefs_jn, hrr_jn, href_jn, hng_jn,
-                hsz_jn, hperm_jn, hct_jn, hfal_jn, hm_jn⟩
+                hoom_jn, hcv_jn, hal_jn, hpr_jn, htmp_jn, hfl_jn, hrefs_jn, hrr_jn, href_jn,
+                hng_jn, hsz_jn, hperm_jn, hct_jn, hfal_jn, hm_jn⟩
               have hi1_nat : (i + 1#32).toNat = i.toNat + 1 := by bv_omega
               viv_steps
               exact hL (sz.toNat - (i + 1#32).toNat) (i + 1#32, ()) _
                 (by (try dsimp only); (try rw [hi1_nat]); omega)
-                ⟨ext_jn, s_jn, by omega, rfl, hext_jn, hinit_jn, hsp_jn, hcv_jn, hal_jn, hpr_jn,
-                 htmp_jn, hfl_jn, hrefs_jn, hrr_jn, href_jn, hng_jn, hsz_jn,
+                ⟨ext_jn, s_jn, by omega, rfl, hext_jn, hinit_jn, hsp_jn, hoom_jn, hcv_jn, hal_jn,
+                 hpr_jn, htmp_jn, hfl_jn, hrefs_jn, hrr_jn, href_jn, hng_jn, hsz_jn,
                  hperm_jn, hct_jn, hfal_jn, hm_jn⟩
             · intro J_jn hJ_jn
               viv_steps
@@ -1386,15 +1397,15 @@ theorem kissat_vivify_clause_wp (Γ : Env)
                 try clear hm_as hlen_pre hguard hnot_guard
                 viv_steps
                 exact viv_clause_prop_step Γ hPropIgn hBacktrack hBestImpl hcfg hextp
-                  hinitp hQ hB hJ_jn hsp_as hsz_le_mv hcvp rfl halp rfl hprp rfl hflp rfl
+                  hinitp hQ hB hJ_jn hsp_as hoomp hsz_le_mv hcvp rfl halp rfl hprp rfl hflp rfl
                   hrefsp rfl hrrp hrefp hngp hszp hpermp rfl hct0 htmpp hlits2_lt hlits2_mem
                   hi_lt hlit_eq hlit_lt hfalp hfal_as hlit_as_ff hm_as
               · have hlv_ff := viv_vals_ff_of_ne hspp hlit_lt hlit_lt_vals'
                   (by assumption) (by assumption)
                 have hi1_nat : (i + 1#32).toNat = i.toNat + 1 := by bv_omega
                 viv_steps
-                exact hJ_jn _ _ ⟨extp, sp, hextp, hinitp, hspp, hcvp, halp, hprp, htmpp, hflp,
-                  hrefsp, hrrp, hrefp, hngp, hszp, hpermp, hct0, fun k hk => by
+                exact hJ_jn _ _ ⟨extp, sp, hextp, hinitp, hspp, hoomp, hcvp, halp, hprp, htmpp,
+                  hflp, hrefsp, hrrp, hrefp, hngp, hszp, hpermp, hct0, fun k hk => by
                     rw [hi1_nat] at hk
                     rcases (by omega : k < i.toNat ∨ k = i.toNat) with hk' | rfl
                     · exact hfalp k hk'
@@ -1407,14 +1418,14 @@ theorem kissat_vivify_clause_wp (Γ : Env)
             obtain ⟨k, hk, hget⟩ := hlits2_inv l (hpermp.mem_iff.mp hl)
             rw [← hget]; exact hfalp k (by omega)
           viv_steps
-          exact hB (i, false, 0xFFFFFFFF#32, ()) _ ⟨extp, sp, hextp, hinitp, hspp, hcvp, halp,
-            hprp, htmpp, hflp, hrefsp, hrrp, hrefp, hngp, hszp, hpermp, (fun h => by cases h),
+          exact hB (i, false, 0xFFFFFFFF#32, ()) _ ⟨extp, sp, hextp, hinitp, hspp, hoomp, hcvp,
+            halp, hprp, htmpp, hflp, hrefsp, hrrp, hrefp, hngp, hszp, hpermp, (fun h => by cases h),
             fun _ h => absurd rfl h, fun _ _ _ => ⟨hct0, hfal_all⟩, hmp⟩
       · intro B L _ hL
         viv_steps
         exact hL sz.toNat (0#32, ()) _ ⟨ext0, s5, Nat.zero_le _,
           by rw [BitVec.toNat_ofNat]; simp, hext0, hinit0,
-          hsp5, hcv5, hal5, hpr5, htmp5, hfl5, hrefs5, hrr5, href5, hng5, hsz5, hperm5, hct5,
+          hsp5, hoom5, hcv5, hal5, hpr5, htmp5, hfl5, hrefs5, hrr5, href5, hng5, hsz5, hperm5, hct5,
           fun _ hk => by simp at hk, hm5⟩
 
 end

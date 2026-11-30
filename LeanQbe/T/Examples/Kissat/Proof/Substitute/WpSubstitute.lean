@@ -63,11 +63,13 @@ theorem kissat_substitute_wp (Γ : Env)
     dsimp only at hinv1 hl01 hfl1 hm1_f
     c0_hsplit
     · c0_hsteps
-      exact hQ 1#64 ext1 st1 m1 hinv1 hl01 hfl1 (Or.inl rfl) (fun h => by cases h)
+      exact hQ 1#64 ext1 st1 m1 (fun _ => hinv1) hinv1.cfgOk hinv1.extOk hinv1.sparse.lengths
+        hl01 hfl1 (Or.inl rfl) (fun h => by cases h)
         (fullM6HdrMem_unfocus_full hm1_f)
     · c0_hsplit
       · c0_hsteps
-        exact hQ 1#64 ext1 st1 m1 hinv1 hl01 hfl1 (Or.inl rfl) (fun h => by cases h)
+        exact hQ 1#64 ext1 st1 m1 (fun _ => hinv1) hinv1.cfgOk hinv1.extOk hinv1.sparse.lengths
+          hl01 hfl1 (Or.inl rfl) (fun h => by cases h)
           (fullM6HdrMem_unfocus_full hm1_f)
       · c0_hsteps_nogrp
         refine wp_while_break_state (α := BitVec 64 × FullState × List (BitVec 64))
@@ -84,7 +86,8 @@ theorem kissat_substitute_wp (Γ : Env)
           ?_ ?_ ?_
         · rintro _ ⟨_r, stb, extb⟩ mb ⟨hinvb, hl0b, hflb, hmb_f⟩
           c0_hsteps
-          exact hQ 1#64 extb stb mb hinvb hl0b hflb (Or.inl rfl) (fun h => by cases h)
+          exact hQ 1#64 extb stb mb (fun _ => hinvb) hinvb.cfgOk hinvb.extOk hinvb.sparse.lengths
+            hl0b hflb (Or.inl rfl) (fun h => by cases h)
             (fullM6HdrMem_unfocus_full hmb_f)
         · rintro B L ⟨round, st, ext⟩ ml hB hL ⟨hinv, hl0_st, hfl_st, hr_le, hml⟩
           dsimp only at hinv hl0_st hfl_st hr_le hml
@@ -102,7 +105,9 @@ theorem kissat_substitute_wp (Γ : Env)
                 have hl01' : st1.core.cur_level = 0 := hl0_st
                 have hfl1' : st1.core.fuel.toNat ≤ s0.core.fuel.toNat := hfl_st
                 c0_hsplit
-                · c0_hsteps; exact hQ 20#64 ext st1 m1 hinvw1.toInv hl01' hfl1' (Or.inr rfl)
+                · c0_hsteps
+                  exact hQ 20#64 ext st1 m1 (fun h => by cases h) hinvw1.cfgOk hinvw1.extOk
+                    hspw1.1 hl01' hfl1' (Or.inr rfl)
                     (fun _ => hspw1.2.1.ext_sound.2 (hspw1.2.1.inconsistent_sound hc))
                     (fullM6HdrMem_unfocus_full hm1_f)
                 · c0_hsteps; c0_hcall hElimVars
@@ -126,22 +131,38 @@ theorem kissat_substitute_wp (Γ : Env)
                       c0_hsplit
                       · c0_hsplit
                         · c0_hsteps
-                          exact hQ 1#64 ext2 st3 m3 hinv3 hl03 hfl3' (Or.inl rfl)
+                          exact hQ 1#64 ext2 st3 m3 (fun _ => hinv3) hinv3.cfgOk hinv3.extOk
+                            hinv3.sparse.lengths hl03 hfl3' (Or.inl rfl)
                             (fun h => by cases h) (fullM6HdrMem_unfocus_full hm3_f)
                         · c0_hsteps; c0_hcall hRewriteAr
                           refine ⟨c, F0, F_cur, st3, _, rfl, hspw3, hl03, hrepr3, hm3_f, ?_⟩
-                          intro ok4 st4 m4 hspw4 hl04 _ hfl4 hfail4 hm4_f
-                          have hinv4 :=
-                            FullM6HdrInv.mk_inv hinvw2.cfgOk hinvw2.extOk hspw4.toSparse
+                          intro ok4 st4 m4 hlen4 hok_t4 hl04 _ hfl4 hfail4 hm4_f
                           have hfl4' : st4.core.fuel.toNat ≤ s0.core.fuel.toNat := hfl4 ▸ hfl3'
                           c0_hsplit
-                          · c0_hsplit
-                            · c0_hsteps
-                              exact hQ 1#64 ext2 st4 m4 hinv4 hl04 hfl4' (Or.inl rfl)
+                          · have hok4_t : ok4 = true := by
+                              cases ok4 <;> first | rfl | exact absurd hc (by decide)
+                            obtain ⟨hlm4, hnd4, hext4, hdm4, dm0, oom0, hdm0_imp, hw0_4⟩ :=
+                              hok_t4 hok4_t
+                            c0_hsplit
+                            · have hoom4 : st4.core.oom ≠ 0#64 := hc
+                              have hdm0_eq : dm0 = 0#64 := hdm0_imp hoom4
+                              rw [hdm0_eq] at hw0_4
+                              have hw4 : FullWitnessInv c F0 F_cur st4.core := by
+                                rw [← hdm4] at hw0_4
+                                exact fullWitnessInv_with_oom hw0_4 st4.core.oom
+                                  (fun h => absurd h hoom4)
+                              have hspw4 : FullSparseInvW c F0 F_cur st4 :=
+                                ⟨hlen4, hw4, hlm4, hnd4, hext4, hdm4⟩
+                              have hinv4 :=
+                                FullM6HdrInv.mk_inv hinvw2.cfgOk hinvw2.extOk hspw4.toSparse
+                              c0_hsteps
+                              exact hQ 1#64 ext2 st4 m4 (fun _ => hinv4) hinv4.cfgOk hinv4.extOk
+                                hlen4 hl04 hfl4' (Or.inl rfl)
                                 (fun h => by cases h) (fullM6HdrMem_unfocus_full hm4_f)
                             · c0_hsteps; c0_hcall hArenaSweep
-                              refine ⟨c, F0, F_cur, st4, _, rfl, hspw4.1, hspw4.2.1,
-                                hspw4.2.2.2.1, hspw4.2.2.2.2.2, fun hpos => by omega, hm4_f, ?_⟩
+                              refine ⟨c, F0, F_cur, st4, _, rfl, hlen4, ⟨dm0, oom0,
+                                fun h => by omega, hw0_4⟩, hnd4, hdm4,
+                                fun hpos => by omega, hm4_f, ?_⟩
                               intro sr vals5 fl5 lvl5 rsns5 trl5 tp5 te5 unass5 unfl5
                                 wvec5 wstk5 arena5 alen5 wlen5 wu5 fred5 ni5 nr5 nb5 oom5 sc5
                                 m5 _ hlen5 _ hext5 hws25 hll5 hw5 hnd5 _ _ _ hsr2 _ hm5_f
@@ -155,27 +176,30 @@ theorem kissat_substitute_wp (Γ : Env)
                                     first_reducible := fred5, num_irred := ni5,
                                     num_redundant := nr5, num_binary := nb5, oom := oom5 }
                                   scratch := sc5 }
-                              have hspw5 := fullSparseInvW_after_sweep hspw4 hlen5 hw5 hnd5 hll5
-                                hext5 rfl rfl rfl
+                              have hspw5 : FullSparseInvW c F0 F_cur st5 :=
+                                ⟨hlen5, hw5, hlm4, hnd5, ⟨hll5, hext5 ▸ hext4.2⟩, hdm4⟩
                               have hinv5 :=
                                 FullM6HdrInv.mk_inv hinvw2.cfgOk hinvw2.extOk hspw5.toSparse
                               have hl05 : st5.core.cur_level = 0 := hl04
                               c0_hsplit
                               · c0_hsteps
-                                exact hQ 20#64 ext2 st5 m5 hinv5 hl05 hfl4' (Or.inr rfl)
+                                exact hQ 20#64 ext2 st5 m5 (fun h => by cases h) hinvw2.cfgOk
+                                  hinvw2.extOk hlen5 hl05 hfl4' (Or.inr rfl)
                                   (fun _ => (hsr2 hc).2) (fullM6HdrMem_unfocus_full hm5_f)
                               · c0_hsplit
                                 · c0_hsteps
-                                  exact hQ 1#64 ext2 st5 m5 hinv5 hl05 hfl4' (Or.inl rfl)
+                                  exact hQ 1#64 ext2 st5 m5 (fun _ => hinv5) hinv5.cfgOk
+                                    hinv5.extOk hlen5 hl05 hfl4' (Or.inl rfl)
                                     (fun h => by cases h) (fullM6HdrMem_unfocus_full hm5_f)
                                 · c0_hsplit
                                   · c0_hsteps
-                                    exact hQ 1#64 ext2 st5 m5 hinv5 hl05 hfl4' (Or.inl rfl)
+                                    exact hQ 1#64 ext2 st5 m5 (fun _ => hinv5) hinv5.cfgOk
+                                      hinv5.extOk hlen5 hl05 hfl4' (Or.inl rfl)
                                       (fun h => by cases h) (fullM6HdrMem_unfocus_full hm5_f)
                                   · c0_hsteps; c0_hcall hProp
                                     refine ⟨c, F0, F_cur, ext2, st5, R, rfl, hinvw2.cfgOk,
-                                      hinvw2.extOk, hspw5.1, hspw5.2.1, hspw5.2.2.2.2.2,
-                                      fullM6HdrMem_unfocus_full hm5_f, ?_⟩
+                                      hinvw2.extOk, hspw5.1, hspw5.2.1, hspw5.2.2.2.1,
+                                      hspw5.2.2.2.2.2, fullM6HdrMem_unfocus_full hm5_f, ?_⟩
                                     intro pr ext6 vals6 fl6 lvl6 rsns6 trl6 tp6 te6 prop6
                                       unass6 unfl6 wvec6 arena6 wstk6 wlen6 wu6 fuel6 ctype6
                                       cref6 c06 c16 oom6 sc6 m6 _ hext6 _ hlen6 hw6 _ _ hperm6
@@ -199,21 +223,24 @@ theorem kissat_substitute_wp (Γ : Env)
                                       Nat.le_trans hfl6 hfl4'
                                     c0_hsplit
                                     · c0_hsteps
-                                      exact hQ 20#64 ext6 st6 m6 hinv6 hl05 hfl6' (Or.inr rfl)
+                                      exact hQ 20#64 ext6 st6 m6 (fun h => by cases h)
+                                        hinvw2.cfgOk hext6 hlen6 hl05 hfl6' (Or.inr rfl)
                                         (fun _ => level0_unsat_of_conflict_okW hw6 hl05
                                           (hpr1 hc).2.2) hm6
                                     · c0_hsteps
                                       exact hL (round + 1#64, st6, ext6) m6 (by dsimp only; omega)
                                         ⟨hinv6, hl05, hfl6', by dsimp only; omega,
                                           fullM6HdrMem_focus_full hm6⟩
-                          · c0_hsteps
-                            exact hQ 20#64 ext2 st4 m4 hinv4 hl04 hfl4' (Or.inr rfl)
-                              (fun _ => hfail4 (by
-                                cases ok4 <;>
-                                  first | rfl | exact absurd hc (by decide)))
+                          · have hok4_f : ok4 = false := by
+                              cases ok4 <;> first | rfl | exact absurd hc (by decide)
+                            c0_hsteps
+                            exact hQ 20#64 ext2 st4 m4 (fun h => by cases h) hinvw2.cfgOk
+                              hinvw2.extOk hlen4 hl04 hfl4' (Or.inr rfl)
+                              (fun _ => hfail4 hok4_f)
                               (fullM6HdrMem_unfocus_full hm4_f)
                       · c0_hsteps
-                        exact hQ 20#64 ext2 st3 m3 hinv3 hl03 hfl3' (Or.inr rfl)
+                        exact hQ 20#64 ext2 st3 m3 (fun h => by cases h) hinv3.cfgOk hinv3.extOk
+                          hinv3.sparse.lengths hl03 hfl3' (Or.inr rfl)
                           (fun _ => hfail3 (by
                             cases ok3 <;> first | rfl | exact absurd hc (by decide)))
                           (fullM6HdrMem_unfocus_full hm3_f)
@@ -230,7 +257,8 @@ theorem kissat_substitute_wp (Γ : Env)
                           | exact hB (round, st2, ext2) m2 ⟨hinvw2.toInv, hl02, hfl2', hm2_f⟩
                       · c0_hsteps_nogrp; exact hJc () m2 rfl
                   · c0_hsteps
-                    exact hQ 20#64 ext2 st2 m2 hinvw2.toInv hl02 hfl2' (Or.inr rfl)
+                    exact hQ 20#64 ext2 st2 m2 (fun h => by cases h) hinvw2.cfgOk hinvw2.extOk
+                      hinvw2.sparseW.1 hl02 hfl2' (Or.inr rfl)
                       (fun _ => hfail2 (by
                         cases ok2 <;> first | rfl | exact absurd hc (by decide))) hm2
               · c0_hsteps; exact hB (round, st, ext) ml ⟨hinv, hl0_st, hfl_st, hml⟩

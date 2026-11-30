@@ -118,7 +118,8 @@ private theorem commit_backtrack_call_wp (Γ : Env) (hBt : Γ.Has "kissat_backtr
     (hmv : target.toNat < c.max_vars) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ (s' : FullState) (m' : Mem 64), FullSparseInvW c F0 F_cur s' →
       s'.core.cur_level = target.toNat → VivCommitPres s s' → s'.core.arena = s.core.arena →
-      s'.scratch.work_stk2 = s.scratch.work_stk2 → (FullMem c s' ⋆ R) m' → J () m') :
+      s'.scratch.work_stk2 = s.scratch.work_stk2 → s'.core.oom = s.core.oom →
+      (FullMem c s' ⋆ R) m' → J () m') :
     wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
       (Arg.var c.hdr, Arg.var target, ()) fun _ => Expr.jump J ()) m := by
   have hcl_lt := (viv_cur_level_lt_u64 hsp).2
@@ -142,7 +143,7 @@ private theorem commit_backtrack_call_wp (Γ : Env) (hBt : Γ.Has "kissat_backtr
   have hpres : VivCommitPres s sb :=
     VivCommitPres.of_refs rfl rfl rfl rfl rfl (by simp [sb, hsc']) (by simp [sb, hsc'])
   viv_hfast
-  exact hk sb m' hsp_b hcl_eq hpres rfl (by simp [sb, hsc']) hmb
+  exact hk sb m' hsp_b hcl_eq hpres rfl (by simp [sb, hsc']) rfl hmb
 
 private def commitBacktrackZeroExpr (h : Val i64) (J : Cont []) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var h, Arg.imm 160, ()) }
@@ -163,7 +164,7 @@ private theorem commit_backtrack_zero_wp (Γ : Env)
     (hk : ∀ (s' : FullState) (m' : Mem 64),
       FullSparseInvW c F0 F_cur s' → s'.core.cur_level = 0 →
       VivCommitPres s s' → s'.core.arena = s.core.arena →
-      s'.scratch.work_stk2 = s.scratch.work_stk2 →
+      s'.scratch.work_stk2 = s.scratch.work_stk2 → s'.core.oom = s.core.oom →
       (FullMem c s' ⋆ R) m' → J () m') :
     wp Γ Q X (commitBacktrackZeroExpr c.hdr J) m := by
   dsimp only [commitBacktrackZeroExpr]
@@ -173,13 +174,13 @@ private theorem commit_backtrack_zero_wp (Γ : Env)
     have ⟨hcl_le, _⟩ := viv_cur_level_lt_u64 hsp
     have h0_lt_mv : (0#64 : BitVec 64).toNat < c.max_vars := by simp; omega
     exact commit_backtrack_call_wp Γ hBt hsp (by simp; omega) h0_lt_mv hm
-      fun s' m' hsp' hcl' hpr' har' hws2' hm' => hk s' m' hsp' hcl' hpr' har' hws2' hm'
+      fun s' m' hsp' hcl' hpr' har' hws2' hoom' hm' => hk s' m' hsp' hcl' hpr' har' hws2' hoom' hm'
   · have hcl0 : s.core.cur_level = 0 := by
       have ⟨_, hlt⟩ := viv_cur_level_lt_u64 hsp
       have hbv : BitVec.ofNat 64 s.core.cur_level = 0#64 := hc
       have := congrArg BitVec.toNat hbv
       simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] using this
-    exact hk s m hsp hcl0 (VivCommitPres.refl s) rfl rfl hm
+    exact hk s m hsp hcl0 (VivCommitPres.refl s) rfl rfl rfl hm
 
 private def commitBacktrackGtExpr (h : Val i64) (nl : Val i64) (J : Cont []) :
     Expr Val Cont [i64] :=
@@ -203,7 +204,7 @@ private theorem commit_backtrack_gt_wp (Γ : Env)
     (hk : ∀ (s' : FullState) (m' : Mem 64),
       FullSparseInvW c F0 F_cur s' → VivCommitPres s s' →
       s'.core.arena = s.core.arena → s'.scratch.work_stk2 = s.scratch.work_stk2 →
-      (FullMem c s' ⋆ R) m' → J () m') :
+      s'.core.oom = s.core.oom → (FullMem c s' ⋆ R) m' → J () m') :
     wp Γ Q X (commitBacktrackGtExpr c.hdr nl J) m := by
   dsimp only [commitBacktrackGtExpr]
   viv_steps
@@ -212,8 +213,8 @@ private theorem commit_backtrack_gt_wp (Γ : Env)
       rw [Nat.mod_eq_of_lt hcl64] at hc
       exact hc
     exact commit_backtrack_call_wp Γ hBt hsp hlt hmv hm
-      fun s' m' hsp' _ hpr' har' hws2' hm' => hk s' m' hsp' hpr' har' hws2' hm'
-  · exact hk s m hsp (VivCommitPres.refl s) rfl rfl hm
+      fun s' m' hsp' _ hpr' har' hws2' hoom' hm' => hk s' m' hsp' hpr' har' hws2' hoom' hm'
+  · exact hk s m hsp (VivCommitPres.refl s) rfl rfl rfl hm
 
 /-! ## 2. Short-clause commit cases (`olen = 0` and `1 ≤ olen ≤ 2`) -/
 
@@ -257,7 +258,7 @@ private theorem commit_nsz0_wp (Γ : Env)
       hpr2.trans (VivCommitPres.of_refs rfl rfl rfl rfl rfl rfl rfl)
     exact hQ 20#64 _ _ hsp3 hpr3 (Or.inr (Or.inr rfl)) (fun _ => hf0_uns) (by assumption)
   · intro J hJ
-    exact commit_backtrack_zero_wp Γ hBt hsp hm fun s2 m2 hsp2 _ hpr2 _ _ hm2 =>
+    exact commit_backtrack_zero_wp Γ hBt hsp hm fun s2 m2 hsp2 _ hpr2 _ _ _ hm2 =>
       hJ m2 ⟨s2, hsp2, hpr2, hm2⟩
 
 private def commitNsz12TailExpr (c : FullCfg) (olen : Val i32) : Expr Val Cont [i64] :=
@@ -332,9 +333,11 @@ private theorem commit_nsz12_tail_wp (Γ : Env)
           cases i with | zero => simp | succ => omega
       simpa [hol1, htk] using hent
     viv_call hUnit
-    refine ⟨c, F0, F_cur, sd, R, rfl, hsp_d.1, hsp_d.2.1, fun _ => hent0, hm_d, ?_⟩
+    refine ⟨c, F0, F_cur, sd, R, rfl, hsp_d.1,
+      ⟨sd.core.oom, fun _ => rfl, hsp_d.2.1⟩, fun _ => hent0, hm_d, ?_⟩
     rintro ok va' fl' lv' rs' tr' tp' te' pr' cl' un' uf' inc' ph' ta' ba' pt' pb' hp' ps'
-      hl' qsi' qss' mu _ hlen_u hw_u hcl_u hok_f _ hmu
+      hl' qsi' qss' mu _ hlen_u _ hw_u_fn hcl_u hok_f _ hmu
+    have hw_u := hw_u_fn hsp_d.2.1
     let su : FullState :=
       { core := { sd.core with vals := va', flags := fl', lvl := lv', rsns := rs', trl := tr',
                                trail_pos := tp', trail_end := te', propagated := pr',
@@ -372,9 +375,11 @@ private theorem commit_nsz12_tail_wp (Γ : Env)
           rcases i with _ | _ | _ <;> first | omega | simp
       simpa [hol2, htk] using hent
     viv_call hBin
-    refine ⟨c, F0, F_cur, sd, R, rfl, hsp_d.1, hsp_d.2.1, hcl_d, fun _ _ => hent2, hm_d, ?_⟩
+    refine ⟨c, F0, F_cur, sd, R, rfl, hsp_d.1,
+      ⟨sd.core.oom, fun _ => rfl, hsp_d.2.1⟩, hcl_d, fun _ _ => hent2, hm_d, ?_⟩
     rintro rb va' fl' lv' rs' tr' tp' te' un' uf' wv' ws' wl' wu' nb' oo' ic' ph' wso'
-      mb _ hlen_b hw_b hrb h20 _ hmb
+      mb _ hlen_b _ hw_b_fn hrb h20 _ hmb
+    have hw_b := hw_b_fn hsp_d.2.1
     let sb : FullState :=
       { core := { sd.core with vals := va', flags := fl', lvl := lv', rsns := rs', trl := tr',
                                trail_pos := tp', trail_end := te', unassigned := un',
@@ -584,7 +589,7 @@ private theorem commit_nsz12_wp (Γ : Env)
       rw [← heq_ar]
       exact (by assumption)
   · intro J hJ
-    exact commit_backtrack_zero_wp Γ hBt hsp1 hm1 fun s2 m2 hsp2 hcl2 hpr2 har2 hws2 hm2 =>
+    exact commit_backtrack_zero_wp Γ hBt hsp1 hm1 fun s2 m2 hsp2 hcl2 hpr2 har2 hws2 _ hm2 =>
       hJ m2 ⟨s2, hsp2, hcl2, hpr1.trans hpr2, har2.trans har1, hws2.trans hws2_1, hm2⟩
 
 /-! ## 3. In-place shrink (`3 ≤ olen < old_sz`) helpers & main proof -/
@@ -612,7 +617,7 @@ private theorem commit_oom_wp (Γ : Env) (hBt : Γ.Has "kissat_backtrack" fullBa
     viv_step
     exact hQ 2#64 s2 m2 hsp2 hpr2 (Or.inr (Or.inl rfl)) (fun h => by cases h) hm2
   · intro J hJ
-    exact commit_backtrack_zero_wp Γ hBt hsp_o (by assumption) fun s2 m2 hsp2 _ hpr2 _ _ hm2 =>
+    exact commit_backtrack_zero_wp Γ hBt hsp_o (by assumption) fun s2 m2 hsp2 _ hpr2 _ _ _ hm2 =>
       hJ m2 ⟨s2, hsp2, hpr_o.trans hpr2, hm2⟩
 
 private def commitWatchPairExpr (c : FullCfg) (cref : Val i32) : Expr Val Cont [i64] :=
@@ -1294,7 +1299,7 @@ private theorem commit_nsz_ge3_wp (Γ : Env)
     {Q : Post [i64]} {X : XPost}
     (hsp1 : FullSparseInvW c F0 F_cur s1) (hoom0 : s0.core.oom = 0#64) (hpr1 : VivCommitPres s0 s1)
     (har1 : s1.core.arena = s0.core.arena) (hws2_1 : s1.scratch.work_stk2 = s0.scratch.work_stk2)
-    (href : cref.toNat ∈ fullArenaClauseRefs s0)
+    (hoom1 : s1.core.oom = s0.core.oom) (href : cref.toNat ∈ fullArenaClauseRefs s0)
     (_hng : fullArenaClauseGarb s0 cref.toNat = false)
     (hsz : fullArenaClauseSize s0 cref.toNat = old_sz.toNat)
     (hol3 : 3 ≤ olen.toNat) (holt : olen.toNat < old_sz.toNat) (hol_mv : olen.toNat ≤ c.max_vars)
@@ -1308,11 +1313,11 @@ private theorem commit_nsz_ge3_wp (Γ : Env)
   viv_to_group
   refine wp_join0 (fun m2 => ∃ s2, FullSparseInvW c F0 F_cur s2 ∧ VivCommitPres s0 s2 ∧
       s2.core.arena = s0.core.arena ∧ s2.scratch.work_stk2 = s0.scratch.work_stk2 ∧
-      (FullMem c s2 ⋆ R) m2) ?_ ?_
-  · rintro _ m2 ⟨s2, hsp2, hpr2, har2, hws2_2, hm2⟩
+      s2.core.oom = s0.core.oom ∧ (FullMem c s2 ⋆ R) m2) ?_ ?_
+  · rintro _ m2 ⟨s2, hsp2, hpr2, har2, hws2_2, hoom2, hm2⟩
     viv_call hUnreason
     refine ⟨c, F0, F_cur, s2, R, rfl, hsp2, hm2, ?_⟩
-    intro su mu hsp_u hnonact hcv_u har_u hal_u hpr_u hfu_u _ hws2_u hrr_u htr_u _ _ hmu
+    intro su mu hsp_u hnonact hcv_u har_u hal_u hpr_u hfu_u _ hws2_u hrr_u htr_u _ _ hoom_u hmu
     have hrefs_u_eq : fullArenaClauseRefs su = fullArenaClauseRefs s2 := by
       unfold fullArenaClauseRefs fullArenaClauseRefsCore; rw [har_u, hal_u]
     have href_u : cref.toNat ∈ fullArenaClauseRefs su := by
@@ -1354,7 +1359,7 @@ private theorem commit_nsz_ge3_wp (Γ : Env)
     have hunwat_uw : s_uw.core.dense_mode = 0#64 → ∀ l < 2 * s_uw.core.cur_vars,
         ∀ pr ∈ watchLargePairs s_uw.core.wstk (fullWatchOff s_uw l) (fullWatchSize s_uw l),
           pr.2.toNat ≠ cref.toNat := fun hdm =>
-      viv_unwatch_pair_not_watched hsp_bw.2.1.bcp_ok hdm hoom0 hng_bw
+      viv_unwatch_pair_not_watched hsp_bw.2.1.bcp_ok hdm (hoom_u.trans (hoom2.trans hoom0)) hng_bw
         (s1 := su1) (s2 := s_uw)
         (l0 := (sbw.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'hc3_lt).toNat)
         (l1 := (sbw.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'hc4_lt).toNat)
@@ -1405,11 +1410,14 @@ private theorem commit_nsz_ge3_wp (Γ : Env)
     · have hdb : dimacsBound = 2 ^ 28 := rfl; have hmv_lt : c.max_vars < 2 * 2 ^ 28 := hdb ▸ c.hmaxv
       have hnl_mv : (BitVec.setWidth 64 (olen - 2#32)).toNat < c.max_vars := by bv_omega
       refine wp_join0 (fun m2 => ∃ s2, FullSparseInvW c F0 F_cur s2 ∧ VivCommitPres s0 s2 ∧
-          s2.core.arena = s0.core.arena ∧ s2.scratch.work_stk2 = s0.scratch.work_stk2 ∧ (FullMem c s2 ⋆ R) m2)
+          s2.core.arena = s0.core.arena ∧ s2.scratch.work_stk2 = s0.scratch.work_stk2 ∧
+          s2.core.oom = s0.core.oom ∧ (FullMem c s2 ⋆ R) m2)
         (fun _ m2 h => by dsimp only [Blocks.get]; viv_hfast; exact hJ m2 h) ?_
-      intro J1 hJ1; exact commit_backtrack_gt_wp Γ hBt hsp1 hnl_mv hm1 fun s2 m2 hsp2 hpr2 har2 hws2 hm2 =>
-        hJ1 m2 ⟨s2, hsp2, hpr1.trans hpr2, har2.trans har1, hws2.trans hws2_1, hm2⟩
-    · exact hJ m1 ⟨s1, hsp1, hpr1, har1, hws2_1, hm1⟩
+      intro J1 hJ1; exact commit_backtrack_gt_wp Γ hBt hsp1 hnl_mv hm1
+        fun s2 m2 hsp2 hpr2 har2 hws2 hoom2 hm2 =>
+        hJ1 m2 ⟨s2, hsp2, hpr1.trans hpr2, har2.trans har1, hws2.trans hws2_1,
+          hoom2.trans hoom1, hm2⟩
+    · exact hJ m1 ⟨s1, hsp1, hpr1, har1, hws2_1, hoom1, hm1⟩
 
 end
 
@@ -1480,8 +1488,8 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
     have hnz : olen.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq (by simpa using h))
     have hol3 : 3 ≤ olen.toNat := by omega
     simp only [hhdr0_sw]
-    exact commit_nsz_ge3_wp Γ hBt hUnwatch hWpush hUnreason hBestW hsp1 hoom0 hpr1 rfl rfl href0 hng0
-      (hsz_toNat _).symm hol3 ((hsz_toNat _).symm ▸ hol_lt)
+    exact commit_nsz_ge3_wp Γ hBt hUnwatch hWpush hUnreason hBestW hsp1 hoom0 hpr1 rfl rfl rfl
+      href0 hng0 (hsz_toNat _).symm hol3 ((hsz_toNat _).symm ▸ hol_lt)
       hol_mv hlits hnd hent (by assumption) hQ
 
 end LeanQbe.T.Examples.Kissat.Proof.Vivify

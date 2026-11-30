@@ -831,8 +831,9 @@ private theorem viv_tier_clause_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
         apply wp_load_of (a := Arg.var _) (load_full_oom hmF)
         step_jnz
         · rename_i hc_oom
-          have hoom' : s'.core.oom = 0#64 := bv64_eq_zero_of_eq_true
-            (by rw [← BitVec.toNat_ofNat]; exact (hsp'.1.lengths.core_ok.oom_lt64? (c := c) ...))
+          have hoom' : s'.core.oom = 0#64 := of_decide_eq_true hc_oom
+          step_lets
+          apply wp_load_of (a := Arg.var _) (load_full_fuel hmF)
           step_jnz
           · apply viv_watermark_step hGetWm hcfg hext' hpres' hsp' hm' 5#64
             intro wm ext1 s1 m1 hext1 hpres1 hsp1 hcore1 _ hrr1 hm1
@@ -909,7 +910,7 @@ private theorem viv_tier_clause_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                           (full_cur_level_lt64 (viv_sparseW_to_sparse hspW2)) hc
                       apply wp_call_of_spec
                       refine hProp _ _ _ _ ⟨c, F0, F_cur, ext2, s2, R, rfl, hcfg, hext2,
-                        hspW2.1, hspW2.2.1, hspW2.2.2.2.2.2, hm2, ?_⟩
+                        hspW2.1, hspW2.2.1, hspW2.2.2.2.1, hspW2.2.2.2.2.2, hm2, ?_⟩
                       intro pr ext3 vals3 flags3 lvl3 rsns3 trl3 tp3 te3 prop3 unass3 unfl3
                         wvec3 arena3 wstk3 wlen3 wu3 fuel3 ctype3 cref3 c0_3 c1_3 oom3 sc3 m3 s3
                         hext3 hpres3 hlen3 hw3 _ _ har3 hps3 hrr3 _ _ _ hfuel3 _ _ hconfl3 _ _ hm3

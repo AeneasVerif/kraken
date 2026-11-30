@@ -229,7 +229,7 @@ theorem kissat_vivify_unreason_wp (Γ : Env)
       rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl_lt] at h0
     viv_steps
     exact hQ s m0 hsp0 (nonActiveReason_of_level0 hw0 hcl_eq0 cref.toNat)
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) (fun _ => rfl) hm0
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) (fun _ => rfl) rfl hm0
   · have hcl_ne0 : s.core.cur_level ≠ 0 := by intro h0; simp [h0] at hc
     viv_to_group
     refine wp_loop_inv (ts := [i64])
@@ -275,7 +275,7 @@ theorem kissat_vivify_unreason_wp (Γ : Env)
           viv_steps
           exact hQ _ m_bt hsp_bt (nonActiveReason_of_level0 hsp_bt.2.1 hcl_bt0 cref.toNat)
             rfl rfl rfl rfl rfl rfl rfl rfl rfl (hcl_bt0 ▸ Nat.zero_le _)
-            (fun h0 => absurd h0 hcl_ne0) hm_bt
+            (fun h0 => absurd h0 hcl_ne0) rfl hm_bt
         · refine ih (i_v + 1#64, ()) m0 (by dsimp only; omega) ⟨rfl, by omega, fun idx hidx => ?_⟩
           rw [hi1] at hidx
           rcases (by omega : idx < i_v.toNat ∨ idx = i_v.toNat) with h1 | rfl
@@ -305,7 +305,7 @@ theorem kissat_vivify_unreason_wp (Γ : Env)
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hte_lt] at this; omega
         viv_steps
         exact hQ s m0 hsp0 (fun idx hidx => hpre idx (hi_eq ▸ hidx))
-          rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) (fun _ => rfl) hm0
+          rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) (fun _ => rfl) rfl hm0
 
 /-- `kissat_vivify_watch_rank` satisfies `fullVivWatchRankM6Spec` parametrically in `Γ`. -/
 theorem kissat_vivify_watch_rank_wp (Γ : Env) :
@@ -548,7 +548,7 @@ theorem kissat_vivify_mark_garbage_wp (Γ : Env)
   unfold Func.wp kissat_vivify_mark_garbage_body
   viv_call hUnreason
   refine ⟨c, F0, F_cur, s0, R, rfl, hsp0, hm0,
-    fun s1 m1 hsp1 hna1 hcv1 har1 hal1 hpr1 hfu1 _ _ hrr1 htr1 hcl_le1 _ hm1 => ?_⟩
+    fun s1 m1 hsp1 hna1 hcv1 har1 hal1 hpr1 hfu1 _ _ hrr1 htr1 hcl_le1 _ _ hm1 => ?_⟩
   have href1 : cref.toNat ∈ fullArenaClauseRefs s1 := by
     unfold fullArenaClauseRefs fullArenaClauseRefsCore; rw [har1, hal1]; exact href0
   have hrefs1 : fullArenaClauseRefs s1 = fullArenaClauseRefs s0 := by

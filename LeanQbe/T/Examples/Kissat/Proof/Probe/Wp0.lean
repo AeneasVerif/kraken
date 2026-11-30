@@ -207,12 +207,13 @@ theorem probe_subst_if {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {ext1 : List (Bit
   c0_hfast_nogrp
   · c0_call henv.subst
     refine ⟨c, F0, ext1, s1, R, rfl, hinv, fullM6HdrMem_unfocus hmf,
-      fun rSu extSu sSu mSu hinvSu hclSu hfuSu _ huSu hmSu => ?_⟩
+      fun rSu extSu sSu mSu hinv1Su hcfgSu hextSu hlenSu hclSu hfuSu hrSu huSu hmSu => ?_⟩
     have hfuSu' := Nat.le_trans hfuSu hfu
     c0_hfast_nogrp
-    · exact probe_ret_wm henv hinvSu.cfgOk hinvSu.extOk hinvSu.sparse.lengths hfuSu'
+    · exact probe_ret_wm henv hcfgSu hextSu hlenSu hfuSu'
         (Or.inr rfl) (fun _ => huSu ‹_›) (fun h => by cases h) hmSu hQ
-    · exact hk extSu sSu mSu ⟨hinvSu, hclSu, hfuSu', hmSu⟩
+    · have hinvSu := hinv1Su (hrSu.elim id (fun h => absurd h hc))
+      exact hk extSu sSu mSu ⟨hinvSu, hclSu, hfuSu', hmSu⟩
   · exact hk ext1 s1 m1 ⟨hinv, hcl, hfu, fullM6HdrMem_unfocus hmf⟩
 
 theorem probe_bone_if {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {ext1 : List (BitVec 64)}

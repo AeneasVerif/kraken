@@ -624,7 +624,8 @@ theorem fcutMid_with_watches_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
       (watchLargePairs ws
         (fullWatchOffCore { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)
         (fullWatchSizeCore { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)).Sublist
-        (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l))) :
+        (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l)))
+    (hoom : oom = 0#64 → k.oom = 0#64 := by intro h; first | exact h | cases h) :
     FullWitnessCutMid c F0 F_cur cut exc
       { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } := by
   obtain ⟨k0, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, har, _, hrefs, hp, hb⟩ := hm
@@ -632,7 +633,9 @@ theorem fcutMid_with_watches_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
     ⟨har.len_ok, har.refs_wf, har.shrk_term, har.lits_lt, har.entails⟩, hmw, hrefs, hp,
     ⟨hb.1, fun hdm l hl =>
       have hs := hsub hdm l hl
-      ⟨(hs.map (·.2.toNat)).nodup (hb.2 hdm l hl).1, fun pr hmem => (hb.2 hdm l hl).2 pr (hs.subset hmem)⟩⟩⟩
+      ⟨(hs.map (·.2.toNat)).nodup (hb.2 hdm l hl).1, fun pr hmem =>
+        let hp := (hb.2 hdm l hl).2 pr (hs.subset hmem)
+        ⟨hp.1, hp.2.1, fun hne ho hg => hp.2.2 hne (hoom ho) hg⟩⟩⟩⟩
 
 theorem fcutMid_update_arena {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut cut' exc : Nat} {k : FullCoreState} (hm : FullWitnessCutMid c F0 F_cur cut exc k)
@@ -692,7 +695,9 @@ theorem fcutMid_to_fullWitnessCut {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     · exact False.elim (hna idx hidx hc hne hlg hexc_r)
   exact
     ⟨{ ext_sound := hcv ▸ h0.ext_sound, inconsistent_sound := hinc ▸ h0.inconsistent_sound,
-       arena := har, watches := hmw, bcp_ok := hbcp.toFullBcpInv hsrch hexc,
+       arena := har, watches := hmw,
+       bcp_ok := hbcp.toFullBcpInv hsrch
+         (fun hdm _ hng l hl pr hm hre => hexc hdm hng l hl pr hm hre),
        cur_level_le := hcl ▸ hte ▸ h0.cur_level_le,
        trail_lits_lt := fun i hi => by rw [← hcv, ← htrl]; exact h0.trail_lits_lt i (hte ▸ hi),
        trail_vars_nodup := fun i j hi hj h => by rw [← htrl] at h; exact h0.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj) h,
@@ -740,9 +745,17 @@ theorem fcutMid_to_fullWitnessCut {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
        have ⟨_, _, hp⟩ := hact hidx_te (Or.inl hidx) hne hlg; simpa [hrsns, htrl] using hp.symm.mem_iff.mp (by simpa [hrsns, htrl] using hm0)⟩
 
 theorem fcut_with_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {cut : Nat} {k : FullCoreState} (h : FullWitnessCutInv c F0 F_cur cut k) (oom' : BitVec 64) :
+    {cut : Nat} {k : FullCoreState} (h : FullWitnessCutInv c F0 F_cur cut k) (oom' : BitVec 64)
+    (hoom : oom' = 0#64 → k.oom = 0#64 := by intro h; first | exact h | cases h) :
     FullWitnessCutInv c F0 F_cur cut { k with oom := oom' } :=
-  ⟨{ h.toFullOtfsWitnessInv with arena := { h.arena with len_ok := h.arena.len_ok }, watches := h.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr, bcp_ok := h.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+  ⟨{ h.toFullOtfsWitnessInv with
+     arena := { h.arena with len_ok := h.arena.len_ok },
+     watches := h.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr,
+     bcp_ok := ⟨h.bcp_ok.srch_ok, fun hdm l hl =>
+       let h0 := h.bcp_ok.watch_ok hdm l hl
+       ⟨h0.1, fun pr hm =>
+         let hp := h0.2 pr hm
+         ⟨hp.1, hp.2.1, fun ho hg => hp.2.2 (hoom ho) hg⟩⟩⟩ },
     h.cut_le, h.reason_inv_cut, h.reason_lit_mem_cut⟩
 
 theorem fcut_with_confl {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1033,7 +1046,8 @@ theorem fcutMid_hdrBitsUpdate {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
       dsimp only [k']; rw [har_ne (r + 1) (by by_cases hrc : r = cref; subst hrc; omega; rcases Nat.lt_or_gt_of_ne hrc with hlt | hgt; have := ha.disjoint hr hcref hlt; omega; have := hcref_wf.2.1; omega)]
     change 2 ≤ _ ∧ _ < _; rw [h1eq, (hprops r hr).1]; exact hb.1 r hr hng hne,
     fun hdm l hl => ⟨(hb.2 hdm l hl).1, fun pr hmem => by
-      obtain ⟨h1, hr, h3⟩ := (hb.2 hdm l hl).2 pr hmem; refine ⟨h1, hrefs ▸ hr, fun hne hng => ?_⟩
+      obtain ⟨h1, hr, h3⟩ := (hb.2 hdm l hl).2 pr hmem
+      refine ⟨h1, hrefs ▸ hr, fun hne ho hng => ?_⟩
       rw [(hprops _ hr).2.1] at hng; have := (ha.refs_wf _ hr).2.1
       have hne34 : pr.2.toNat + 3 ≠ cref ∧ pr.2.toNat + 4 ≠ cref := by
         by_cases hrc : pr.2.toNat = cref
@@ -1041,7 +1055,7 @@ theorem fcutMid_hdrBitsUpdate {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
         · rcases Nat.lt_or_gt_of_ne hrc with hlt | hgt
           · have := ha.disjoint hr hcref hlt; omega
           · have := hcref_wf.2.1; omega
-      dsimp only [k']; rw [har_ne _ hne34.1, har_ne _ hne34.2]; exact h3 hne hng⟩⟩
+      dsimp only [k']; rw [har_ne _ hne34.1, har_ne _ hne34.2]; exact h3 hne ho hng⟩⟩
   refine ⟨fcutMid_update_arena hm (Nat.le_refl _) harena' hrefs hbcp'
     (fun r hr => Or.inl ⟨(hprops r hr).2.1, List.Perm.of_eq (hprops r hr).2.2⟩), hrefs, hprops⟩
 
@@ -1191,9 +1205,11 @@ theorem fa_inPlaceShrink_preserves_fullWitnessCut {c : FullCfg} {F0 : CNF Nat}
     rw [hrefs] at hr; rw [(hother r hr hne).2.1] at hngr; rw [(hother r hr hne).1]
     simpa only [k', hdisj_field r hr hne 1 (by decide)] using hb.1 r hr hngr hne,
     fun hdm l hl => ⟨(hb.2 hdm l hl).1, fun pr hmem => by
-      obtain ⟨h1, hr, h3⟩ := (hb.2 hdm l hl).2 pr hmem; refine ⟨h1, hrefs ▸ hr, fun hne hngr => ?_⟩
+      obtain ⟨h1, hr, h3⟩ := (hb.2 hdm l hl).2 pr hmem
+      refine ⟨h1, hrefs ▸ hr, fun hne ho hngr => ?_⟩
       rw [(hother _ hr hne).2.1] at hngr; dsimp only [k']
-      rw [hdisj_field _ hr hne 3 (by decide), hdisj_field _ hr hne 4 (by decide)]; exact h3 hne hngr⟩⟩
+      rw [hdisj_field _ hr hne 3 (by decide), hdisj_field _ hr hne 4 (by decide)]
+      exact h3 hne ho hngr⟩⟩
   refine ⟨fcutMid_update_arena hm hcut harena' hrefs hbcp' fun r hr => by
     by_cases hrc : r = cref
     · exact Or.inr ⟨hrc, hnonact⟩
@@ -1301,9 +1317,11 @@ theorem fa_swapCl_preserves_fullWitnessCut {c : FullCfg} {F0 : CNF Nat}
     rw [hrefs] at hr; rw [(hother r hr hne).2.1] at hngr; rw [(hother r hr hne).1]
     simpa only [k', hdisj_field r hr hne 1 (by decide)] using hb.1 r hr hngr hne,
     fun hdm l hl => ⟨(hb.2 hdm l hl).1, fun pr hmem => by
-      obtain ⟨h1, hr, h3⟩ := (hb.2 hdm l hl).2 pr hmem; refine ⟨h1, hrefs ▸ hr, fun hne hngr => ?_⟩
+      obtain ⟨h1, hr, h3⟩ := (hb.2 hdm l hl).2 pr hmem
+      refine ⟨h1, hrefs ▸ hr, fun hne ho hngr => ?_⟩
       rw [(hother _ hr hne).2.1] at hngr; dsimp only [k']
-      rw [hdisj_field _ hr hne 3 (by decide), hdisj_field _ hr hne 4 (by decide)]; exact h3 hne hngr⟩⟩
+      rw [hdisj_field _ hr hne 3 (by decide), hdisj_field _ hr hne 4 (by decide)]
+      exact h3 hne ho hngr⟩⟩
   refine ⟨fcutMid_update_arena hm (Nat.le_refl _) harena' hrefs hbcp' fun r hr => by
     by_cases hrc : r = cref
     · subst r; exact Or.inl ⟨hng_c, hperm⟩

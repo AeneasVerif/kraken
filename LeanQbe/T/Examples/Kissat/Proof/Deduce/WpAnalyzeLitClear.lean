@@ -484,7 +484,13 @@ theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
           ⟨{ hlen1.core_ok with arena_len_arr := har1_len }, hlen.scratch_ok⟩
           (fcut_with_counts hw1 ni1 nr1) hnd1 hrefs1 (fun r hr =>
             ⟨(hprops1 r hr).2.1, fun hne => (hprops1 r hr).2.2 (hne rfl), fun hg =>
-              if heq : r = old_cref.toNat then by rw [heq, hgarb_c] at hg; cases hg else (hprops1 r hr).2.2 heq ▸ hg⟩) hml
+              if heq : r = old_cref.toNat then by
+                change fullArenaClauseGarbCore s1.core r = false at hg
+                rw [heq, hgarb_c] at hg; cases hg
+              else by
+                change fullArenaClauseGarbCore s1.core r = false at hg
+                change fullArenaClauseGarbCore s.core r = false
+                rw [(hprops1 r hr).2.2 heq] at hg; exact hg⟩) hml
       have hnc_z : (new_confl.setWidth 64).toNat = new_confl.toNat :=
         zext_toNat new_confl (by decide)
       have hcore1_eq {ml : Mem 64} {a' : List (BitVec 32)} {g' : BitVec 64}
@@ -541,8 +547,13 @@ theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
                   (fun r hr => have hr1 : r ∈ fullArenaClauseRefsCore s1.core := hrefs1 ▸ hr
                     ⟨(hprops2 r hr1).2.2.trans (hprops1 r hr).2.1,
                      (fun hne => (hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 (hne rfl))),
-                     fun hg => if heq : r = old_cref.toNat then by rw [heq, (hprops2 r hr1).2.1.trans hgarb_c] at hg; cases hg
-                       else ((hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 heq)) ▸ hg⟩) ?_
+                     fun hg =>
+                       if heq : r = old_cref.toNat then by
+                         unfold fullArenaClauseGarb at hg
+                         rw [(hprops2 r hr1).2.1, heq, hgarb_c] at hg; cases hg
+                       else by
+                         unfold fullArenaClauseGarb at hg ⊢
+                         rw [(hprops2 r hr1).2.1, (hprops1 r hr).2.2 heq] at hg; exact hg⟩) ?_
                 exact fullMem_of_eq (s1 := { s1 with core :=
                   { s1.core with arena := ar2_g, num_redundant := nr1 } })
                   ‹_› (by dsimp only [s1]; rw [har2_eq]) rfl
@@ -591,8 +602,13 @@ theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
                   (fun r hr => have hr1 : r ∈ fullArenaClauseRefsCore s1.core := hrefs1 ▸ hr
                     ⟨(hprops2 r hr1).2.2.trans (hprops1 r hr).2.1,
                      (fun hne => (hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 (hne rfl))),
-                     fun hg => if heq : r = old_cref.toNat then by rw [heq, (hprops2 r hr1).2.1.trans hgarb_c] at hg; cases hg
-                       else ((hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 heq)) ▸ hg⟩) hm2
+                     fun hg =>
+                       if heq : r = old_cref.toNat then by
+                         unfold fullArenaClauseGarb at hg
+                         rw [(hprops2 r hr1).2.1, heq, hgarb_c] at hg; cases hg
+                       else by
+                         unfold fullArenaClauseGarb at hg ⊢
+                         rw [(hprops2 r hr1).2.1, (hprops1 r hr).2.2 heq] at hg; exact hg⟩) hm2
               have hnot_ff : ~~~(4194304#32 : BitVec 32) = 0xFFBFFFFF#32 := by decide
               let ar2_c0 := s1.core.arena.set (new_confl.setWidth 64).toNat
                 (s1.core.arena[(new_confl.setWidth 64).toNat]'(by rw [hnc_z]; exact hnc_bd) &&&

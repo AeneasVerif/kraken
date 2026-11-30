@@ -490,7 +490,8 @@ theorem simplify_nsz_ge3_wp (Γ : Env)
       ∀ pr ∈ watchLargePairs s2.core.wstk (fullWatchOff s2 l) (fullWatchSize s2 l),
         pr.2.toNat ≠ cref.toNat)
     (hm : (FullMem c { s2 with core := { s2.core with arena := ar_c } } ⋆ R) m)
-    (hok : ∀ s' m', FullSparseInvW c F0 F_cur s' → s'.core.cur_level = 0 →
+    (hok : ∀ s' m', FullSparseInvW c F0 F_cur s' → s'.core.oom = s2.core.oom →
+      s'.core.cur_level = 0 →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.arena_len = s0.core.arena_len →
       s'.core.probing = s0.core.probing → s'.core.fuel = s0.core.fuel →
       fullArenaClauseRefs s' = fullArenaClauseRefs s0 →
@@ -597,10 +598,10 @@ theorem simplify_nsz_ge3_wp (Γ : Env)
         (by rw [← hs2_cv]; exact ha4_eq ▸ hl1_lt)
         (fun h => hne_ab (ha3_eq.trans (h.trans ha4_eq.symm)))
         (fun hdm l hl => hunwat hdm l (hs2_cv ▸ hl)) ?_
-        (fun so mo hspo haro halo hcvo hpro hfuo hclo hrro htro hrefso hmo => by
+        (fun so mo hspo haro hoomo halo hcvo hpro hfuo hclo hrro htro hrefso hmo => by
           have hgarb_o : fullArenaClauseGarb so cref.toNat = false := by
             unfold fullArenaClauseGarb fullArenaClauseGarbCore fullArenaHdrCore; rw [haro]; exact hgarb_f
-          exact hok so mo hspo (hclo.trans hcl2) hcvo halo hpro hfuo hrefso hrro htro
+          exact hok so mo hspo hoomo (hclo.trans hcl2) hcvo halo hpro hfuo hrefso hrro htro
             (hrefso.symm ▸ href0) hgarb_o hmo)
         (fun so mo hspo _ halo hcvo hpro hfuo hclo hrro htro hrefso hmo =>
           hoom so mo hspo (hclo.trans hcl2) hcvo halo hpro hfuo hrefso hrro htro hmo)
