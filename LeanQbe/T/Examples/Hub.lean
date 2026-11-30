@@ -67,6 +67,14 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_compact
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_mcmp
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_mhas_from
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_msig
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_munion
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_mvanish
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_sigbit
 public import LeanQbe.T.Examples.Arisca.Spec.Ctx
 public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
