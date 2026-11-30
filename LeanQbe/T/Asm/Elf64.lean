@@ -41,7 +41,9 @@ structure ElfReloc where
   addend : Int64
   deriving Repr, BEq, Inhabited
 
-/-- Symbol definition (or extern declaration when `isDefined = false`). -/
+/-- Symbol definition (or extern declaration when `isDefined = false`).
+`isFunc` emits `STT_FUNC` (`st_info` type `2`) with `st_size := size`;
+`isHidden` emits `STV_HIDDEN` (`st_other := 2`). -/
 structure ElfSymDef where
   name : String
   textOff : Nat
@@ -49,6 +51,7 @@ structure ElfSymDef where
   isDefined : Bool
   size : Nat := 0
   isFunc : Bool := false
+  isHidden : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Mapping symbol (`$x` or `$d`) at a byte offset in `.text`. -/
@@ -248,8 +251,9 @@ private def buildSymTab (inp : Elf64Input) :
     strtab := st'
     let idx := entries.size
     let stype : UInt8 := if s.isFunc then 2 else 0
+    let stOther : UInt8 := if s.isHidden then 2 else 0
     entries := entries.push {
-      stName := off, stInfo := stype, stOther := 0, stShndx := 1,
+      stName := off, stInfo := stype, stOther, stShndx := 1,
       stValue := UInt64.ofNat s.textOff, stSize := UInt64.ofNat s.size
     }
     idxMap := idxMap.insert s.name idx
@@ -262,11 +266,12 @@ private def buildSymTab (inp : Elf64Input) :
     let idx := entries.size
     let stype : UInt8 := if s.isFunc && s.isDefined then 2 else 0
     let stInfo : UInt8 := ((1 : UInt8) <<< 4) ||| stype
+    let stOther : UInt8 := if s.isHidden && s.isDefined then 2 else 0
     let shndx := if s.isDefined then 1 else 0
     let val := if s.isDefined then UInt64.ofNat s.textOff else 0
     let sz := if s.isDefined then UInt64.ofNat s.size else 0
     entries := entries.push {
-      stName := off, stInfo, stOther := 0, stShndx := shndx, stValue := val, stSize := sz
+      stName := off, stInfo, stOther, stShndx := shndx, stValue := val, stSize := sz
     }
     idxMap := idxMap.insert s.name idx
 
