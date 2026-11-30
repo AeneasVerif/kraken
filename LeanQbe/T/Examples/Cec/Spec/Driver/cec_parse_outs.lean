@@ -15,6 +15,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Cec.Spec.Driver
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.Header
 
@@ -27,10 +28,15 @@ open LeanQbe.T.Examples.Cec.Spec.Header
       1 ≤ s.n_out.toNat ∧ s.n_out.toNat ≤ cecMaxOutNat ∧
       (cecCtxMem cxPtr s ⋆ array64 s.out_pairs outW ⋆ bytesMem s.prob_ptr probBs ⋆ R) m ∧
       ∀ (ok : Bool) (s' : CecCtxState) (outW' : List (BitVec 64)) m',
+        outW'.length = s.n_out.toNat →
         { s with pos_ptr := s'.pos_ptr } = s' →
         (cecCtxMem cxPtr s' ⋆ array64 s.out_pairs outW' ⋆ bytesMem s.prob_ptr probBs ⋆ R) m' →
         (ok = true →
-          ∃ outs : List (UInt32 × UInt32), OutPairsInv s' outW' outs ∧ s'.pos_ptr = s.prob_end) →
+          ∃ outs : List (UInt32 × UInt32), OutPairsInv s' outW' outs ∧
+            parseOutPairs probBs s.orig_len.toNat s.n_out.toNat
+              (s.pos_ptr.toNat - s.prob_ptr.toNat) [] =
+                some (outs, s'.pos_ptr.toNat - s.prob_ptr.toNat) ∧
+            s'.pos_ptr = s.prob_end) →
         Q (ok, ()) m'
 
 end LeanQbe.T.Examples.Cec.Spec.Driver

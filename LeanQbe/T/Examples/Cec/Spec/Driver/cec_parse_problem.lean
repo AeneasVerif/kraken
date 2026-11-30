@@ -53,6 +53,7 @@ open LeanQbe.T.Examples.Bitblast.Ref
             CecModelInv s' b orig ng outs ∧
             SubstOk orig ng (b.sub.map UInt32.ofBitVec).toArray s'.cur.toNat ∧
             parseCecProb probBs = some ⟨orig, outs⟩ ∧
+            s'.orig_len.toNat ≤ s'.new_cap.toNat ∧
             (cecArenaMem s' b ⋆ bytesMem s.prob_ptr probBs ⋆ R) m') →
         (ok = false →
           s'.work_base = s.work_base ∧ s'.work_end = s.work_end ∧

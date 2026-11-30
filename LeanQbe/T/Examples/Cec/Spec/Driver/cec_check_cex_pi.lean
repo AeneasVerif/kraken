@@ -40,6 +40,7 @@ open LeanQbe.T.Examples.Bitblast.Ref
         (ok = true →
           4 ≤ opLen.toNat ∧
           s'.cex_found = 1#32 ∧ MiterNonEquiv ⟨orig, outs⟩) →
+        (ok = false → s'.cex_found = s.cex_found) →
         Q (ok, ()) m'
 
 end LeanQbe.T.Examples.Cec.Spec.Driver
