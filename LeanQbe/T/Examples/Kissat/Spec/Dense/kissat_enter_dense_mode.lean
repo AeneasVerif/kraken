@@ -1,0 +1,51 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
+
+/-!
+# Specification of `kissat_enter_dense_mode` (`Spec.Dense.kissat_enter_dense_mode`)
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Dense
+
+open Std.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+
+/-- Small-footprint M6 + `ArrSet` (`21` arrays) specification of `kissat_enter_dense_mode(h)`
+(thin wrapper calling `kissat_enter_dense_mode_extended(h, true)`). -/
+@[expose] def enterDenseModeSpec : Spec [i64] [.bool] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F0 : CNF Nat) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
+      ArrLensOk h enterDenseArrs vs ∧
+      (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      (h.dense_mode ≠ 0#64 → h.oom = 0#64) ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+        M6Geom hp ext' → M6ExtW2aRel ext ext' →
+        DenseHdrFrame h h' → DenseHdrBounds h' →
+        ArrLensOk h' enterDenseArrs vs' →
+        ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+        LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        h'.fuel.toNat ≤ h.fuel.toNat →
+        h'.cur_level = 0#64 →
+        (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
+        (ok = true → h'.dense_mode ≠ 0#64) →
+        (ok = false → h'.dense_mode = 0#64) →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆ R) m' →
+        Q (ok, ()) m'
+
+theorem enterDenseModeSpec_xfree : Spec.XFree enterDenseModeSpec := by xfree
+
+end LeanQbe.T.Examples.Kissat.Spec.Dense

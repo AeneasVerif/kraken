@@ -36,23 +36,31 @@ structure WValCtx where
   labels : List (List WValTy)
   deriving Repr, Inhabited
 
-/-- Abstract operand stack used during validation (head of `vals` is top of stack). -/
+/-- Abstract operand stack used during validation (head of `vals` is top of stack;
+`none` denotes an unknown polymorphic value produced in unreachable code). -/
 structure VStack where
-  vals : List WValTy
+  vals : List (Option WValTy)
   unreach : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
-/-- Pop any single value from `s` (synthesizes `.i32` if `vals = []` in unreachable code). -/
-def popAny (s : VStack) : Option (WValTy × VStack) :=
+/-- Pop any single value from `s` (returns `none` type if `vals = []` in unreachable code). -/
+def popAny (s : VStack) : Option (Option WValTy × VStack) :=
   match s.vals with
   | t :: rest => some (t, { s with vals := rest })
-  | [] => if s.unreach then some (.i32, s) else none
+  | [] => if s.unreach then some (none, s) else none
 
-/-- Pop a value of expected type `e` from `s` (succeeds on empty unreachable stack). -/
+/-- Pop a value of expected type `e` from `s` (matches `none` or empty unreachable stack). -/
 def popExpect (e : WValTy) (s : VStack) : Option VStack :=
   match s.vals with
-  | t :: rest => if t == e then some { s with vals := rest } else none
+  | some t :: rest => if t == e then some { s with vals := rest } else none
+  | none :: rest => some { s with vals := rest }
   | [] => if s.unreach then some s else none
+
+/-- Unify two optional operand types for polymorphic `select` in unreachable code. -/
+def unifyValTy? : Option WValTy → Option WValTy → Option (Option WValTy)
+  | none, t => some t
+  | t, none => some t
+  | some a, some b => if a == b then some (some a) else none
 
 /-- Pop a reversed signature list from the top of `s` (first element popped from head). -/
 def popListRev : List WValTy → VStack → Option VStack
@@ -67,7 +75,7 @@ def popList (ts : List WValTy) (s : VStack) : Option VStack :=
 
 /-- Push `ts` onto `s` (Wasm bottom-to-top order, so `ts.getLast` ends up on top). -/
 def pushList (ts : List WValTy) (s : VStack) : VStack :=
-  { s with vals := ts.reverse ++ s.vals }
+  { s with vals := (ts.map some).reverse ++ s.vals }
 
 /-- Pop `a` and push `res`. -/
 @[reducible] def popPush1 (a res : WValTy) (s : VStack) : Option VStack := do
@@ -97,6 +105,14 @@ def validateUnOp (w : WValTy) : WUnOp → Bool
   | .clz | .ctz | .popcnt | .extend8_s | .extend16_s => true
   | .extend32_s => w == .i64
 
+/-- Validate WebAssembly linear memory alignment (`2^align ≤ width.bytes`). -/
+def validateMemAlign (width : WMemWidth) (align : Nat) : Bool :=
+  match width with
+  | .w8 => align ≤ 0
+  | .w16 => align ≤ 1
+  | .w32 => align ≤ 2
+  | .w64 => align ≤ 3
+
 /-- Validate WebAssembly linear memory load width/signedness combination. -/
 def validateLoad (resTy : WValTy) (width : WMemWidth) (signed : Bool) : Bool :=
   (width.bits < resTy.bitWidth) || (width.bits == resTy.bitWidth && !signed)
@@ -117,20 +133,20 @@ def validateInstr (ctx : WValCtx) (s : VStack) : WInstr → Option VStack
     let ft ← bt.resolve ctx.types
     let sAfter ← popList ft.params s
     let ctx' := { ctx with labels := ft.results :: ctx.labels }
-    let sBody0 : VStack := { vals := ft.params.reverse, unreach := false }
+    let sBody0 : VStack := { vals := (ft.params.map some).reverse, unreach := false }
     let sBodyEnd ← validateSeq ctx' sBody0 body
     if validateEnd ft.results sBodyEnd then some (pushList ft.results sAfter) else none
   | .loop bt body => do
     let ft ← bt.resolve ctx.types
     let sAfter ← popList ft.params s
     let ctx' := { ctx with labels := ft.params :: ctx.labels }
-    let sBody0 : VStack := { vals := ft.params.reverse, unreach := false }
+    let sBody0 : VStack := { vals := (ft.params.map some).reverse, unreach := false }
     let sBodyEnd ← validateSeq ctx' sBody0 body
     if validateEnd ft.results sBodyEnd then some (pushList ft.results sAfter) else none
   | .if_ bt thenBody elseBody => do
     let ft ← bt.resolve ctx.types; let s1 ← popExpect .i32 s; let sAfter ← popList ft.params s1
     let ctx' := { ctx with labels := ft.results :: ctx.labels }
-    let sBody0 : VStack := { vals := ft.params.reverse, unreach := false }
+    let sBody0 : VStack := { vals := (ft.params.map some).reverse, unreach := false }
     let sThenEnd ← validateSeq ctx' sBody0 thenBody
     let sElseEnd ← validateSeq ctx' sBody0 elseBody
     if validateEnd ft.results sThenEnd && validateEnd ft.results sElseEnd then
@@ -151,16 +167,21 @@ def validateInstr (ctx : WValCtx) (s : VStack) : WInstr → Option VStack
     let ft ← ctx.fnTypes[fnIdx]?; let s1 ← popList ft.params s; some (pushList ft.results s1)
   | .drop => do let (_, s1) ← popAny s; some s1
   | .select => do
-    let s1 ← popExpect .i32 s; let (t2, s2) ← popAny s1; let s3 ← popExpect t2 s2
-    some (pushList [t2] s3)
+    let s1 ← popExpect .i32 s
+    let (t2, s2) ← popAny s1
+    let (t1, s3) ← popAny s2
+    let t ← unifyValTy? t1 t2
+    some { s3 with vals := t :: s3.vals }
   | .local_get idx => do let t ← ctx.locals[idx]?; some (pushList [t] s)
   | .local_set idx => do let t ← ctx.locals[idx]?; popExpect t s
   | .local_tee idx => do let t ← ctx.locals[idx]?; let s1 ← popExpect t s; some (pushList [t] s1)
   | .global_get idx => do let g ← ctx.globals[idx]?; some (pushList [g.ty] s)
-  | .load resTy width signed _ =>
-    if ctx.hasMem && validateLoad resTy width signed then popPush1 .i32 resTy s else none
-  | .store srcTy width _ => do
-    if ctx.hasMem && validateStore srcTy width then
+  | .load resTy width signed arg =>
+    if ctx.hasMem && validateLoad resTy width signed && validateMemAlign width arg.align then
+      popPush1 .i32 resTy s
+    else none
+  | .store srcTy width arg => do
+    if ctx.hasMem && validateStore srcTy width && validateMemAlign width arg.align then
       let s1 ← popExpect srcTy s; popExpect .i32 s1
     else none
   | .memory_size => if ctx.hasMem then some (pushList [.i32] s) else none
@@ -232,53 +253,103 @@ def validateModule (m : WModule) : Bool :=
 
 /-! ## Stack & Signature Inversion Lemmas -/
 
-theorem popAny_unreach {s : VStack} {t : WValTy} {s' : VStack}
+theorem popAny_unreach {s : VStack} {t : Option WValTy} {s' : VStack}
     (h : popAny s = some (t, s')) : s'.unreach = s.unreach := by
   rcases s with ⟨vs, ur⟩
-  cases vs <;> cases ur <;> simp_all [popAny] <;> rcases h with ⟨rfl, rfl⟩ <;> rfl
+  cases vs with
+  | nil =>
+    cases ur <;> simp only [popAny, Bool.false_eq_true, ↓reduceIte] at h
+    · cases h
+    · cases h; rfl
+  | cons hd tl => simp only [popAny, Option.some.injEq, Prod.mk.injEq] at h; rw [← h.2]
 
-theorem popAny_reach_spec {s : VStack} (hu : s.unreach = false) {t : WValTy} {s' : VStack}
+theorem popAny_reach_spec {s : VStack} (hu : s.unreach = false) {t : Option WValTy} {s' : VStack}
     (h : popAny s = some (t, s')) : s.vals = t :: s'.vals ∧ s'.unreach = false := by
-  rcases s with ⟨vs, ur⟩; cases ur <;> cases vs <;> simp_all [popAny]
-  rcases h with ⟨rfl, rfl⟩; exact ⟨rfl, rfl⟩
+  rcases s with ⟨vs, ur⟩
+  cases ur with
+  | true => cases hu
+  | false =>
+    cases vs with
+    | nil => simp only [popAny, Bool.false_eq_true, ↓reduceIte] at h; cases h
+    | cons hd tl =>
+      simp only [popAny, Option.some.injEq, Prod.mk.injEq] at h
+      exact ⟨by rw [h.1, ← h.2], by rw [← h.2]⟩
 
 theorem popExpect_unreach {e : WValTy} {s s' : VStack}
     (h : popExpect e s = some s') : s'.unreach = s.unreach := by
-  rcases s with ⟨vs, ur⟩; cases vs <;> cases ur <;> simp_all [popExpect] <;>
-    cases h <;> first | rfl | (rename_i _ h'; cases h'; rfl)
+  rcases s with ⟨vs, ur⟩
+  cases vs with
+  | nil =>
+    cases ur <;> simp only [popExpect, Bool.false_eq_true, ↓reduceIte] at h
+    · cases h
+    · cases h; rfl
+  | cons hd tl =>
+    cases hd with
+    | none => simp only [popExpect, Option.some.injEq] at h; rw [← h]
+    | some t =>
+      simp only [popExpect] at h
+      split at h
+      · cases h; rfl
+      · cases h
 
-theorem popExpect_reach_spec {e : WValTy} {s : VStack} (hu : s.unreach = false) {s' : VStack}
-    (h : popExpect e s = some s') : s.vals = e :: s'.vals ∧ s'.unreach = false := by
-  rcases s with ⟨vs, ur⟩; cases ur <;> cases vs <;> simp_all [popExpect]
-  rcases h with ⟨rfl, rfl⟩; exact ⟨rfl, rfl⟩
+theorem popExpect_reach_spec {e : WValTy} {s : VStack} (hu : s.unreach = false)
+    (hc : ∀ x ∈ s.vals, x.isSome) {s' : VStack} (h : popExpect e s = some s') :
+    s.vals = some e :: s'.vals ∧ s'.unreach = false ∧ ∀ x ∈ s'.vals, x.isSome := by
+  rcases s with ⟨vs, ur⟩
+  cases vs with
+  | nil =>
+    cases ur with
+    | true => cases hu
+    | false => simp only [popExpect, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | cons hd tl =>
+    cases hd with
+    | none =>
+      have hhd := hc none List.mem_cons_self
+      simp only [Option.isSome_none] at hhd
+      cases hhd
+    | some t =>
+      simp only [popExpect] at h
+      split at h
+      · next heq =>
+        cases h
+        have hte : t = e := beq_iff_eq.mp heq
+        subst hte
+        exact ⟨rfl, hu, fun x hx => hc x (List.mem_cons_of_mem _ hx)⟩
+      · cases h
 
 theorem popListRev_unreach : ∀ {ts : List WValTy} {s s' : VStack},
     popListRev ts s = some s' → s'.unreach = s.unreach
-  | [], _, _, h => by simp_all [popListRev]
+  | [], _, _, h => by simp only [popListRev, Option.some.injEq] at h; rw [h]
   | _ :: _, _, _, h => by
-    simp only [popListRev, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    simp only [popListRev, Bind.bind, Option.bind_eq_some_iff] at h
     rcases h with ⟨_, h1, h2⟩; exact (popListRev_unreach h2).trans (popExpect_unreach h1)
 
 theorem popListRev_reach_spec : ∀ {ts : List WValTy} {s s' : VStack},
-    s.unreach = false → popListRev ts s = some s' →
-    s.vals = ts ++ s'.vals ∧ s'.unreach = false
-  | [], _, _, hu, h => by simp_all [popListRev]
-  | _ :: _, _, _, hu, h => by
-    simp only [popListRev, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    rcases h with ⟨_, h1, h2⟩; obtain ⟨hs1, hu1⟩ := popExpect_reach_spec hu h1
-    obtain ⟨hs2, hu2⟩ := popListRev_reach_spec hu1 h2; exact ⟨by simp [hs1, hs2], hu2⟩
+    s.unreach = false → (∀ x ∈ s.vals, x.isSome) → popListRev ts s = some s' →
+    s.vals = ts.map some ++ s'.vals ∧ s'.unreach = false ∧ ∀ x ∈ s'.vals, x.isSome
+  | [], _, _, hu, hc, h => by
+    simp only [popListRev, Option.some.injEq] at h; subst h; exact ⟨rfl, hu, hc⟩
+  | _ :: _, _, _, hu, hc, h => by
+    simp only [popListRev, Bind.bind, Option.bind_eq_some_iff] at h
+    rcases h with ⟨_, h1, h2⟩
+    obtain ⟨hs1, hu1, hc1⟩ := popExpect_reach_spec hu hc h1
+    obtain ⟨hs2, hu2, hc2⟩ := popListRev_reach_spec hu1 hc1 h2
+    exact ⟨by simp [hs1, hs2], hu2, hc2⟩
 
 theorem popList_reach_spec {ts : List WValTy} {s s' : VStack}
-    (hu : s.unreach = false) (h : popList ts s = some s') :
-    s.vals = ts.reverse ++ s'.vals ∧ s'.unreach = false := popListRev_reach_spec hu h
+    (hu : s.unreach = false) (hc : ∀ x ∈ s.vals, x.isSome) (h : popList ts s = some s') :
+    s.vals = (ts.map some).reverse ++ s'.vals ∧ s'.unreach = false := by
+  have := popListRev_reach_spec hu hc h
+  simpa [List.map_reverse] using And.intro this.1 this.2.1
 
 theorem validateEnd_reach_eq {expected : List WValTy} {s : VStack}
-    (hu : s.unreach = false) (h : validateEnd expected s = true) :
-    s.vals = expected.reverse := by
+    (hu : s.unreach = false) (hc : ∀ x ∈ s.vals, x.isSome)
+    (h : validateEnd expected s = true) :
+    s.vals = (expected.map some).reverse := by
   simp only [validateEnd] at h; cases hp : popList expected s with
   | none => simp [hp] at h
   | some rem =>
-    simp only [hp] at h; obtain ⟨hs, _⟩ := popList_reach_spec hu hp
+    simp only [hp] at h; obtain ⟨hs, _⟩ := popList_reach_spec hu hc hp
     rw [hs, List.isEmpty_iff.mp h, List.append_nil]
 
 theorem distinctNames_nodup : ∀ {xs : List Sym}, distinctNames xs = true → xs.Nodup

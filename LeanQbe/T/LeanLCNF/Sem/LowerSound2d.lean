@@ -18,8 +18,6 @@ Part 2 of the container / external-primitive Stage 2 proofs on top of `LowerSoun
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
@@ -29,17 +27,37 @@ open Std.ExtHashMap
 
 /-! ## 1. `Array.*` Monotonicity & Simulation (`arrayPrim_sound`) -/
 
-theorem arrayPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
+private theorem lmMono_dite {c : Prop} [Decidable c] {t : c → LM LExpr} {e : ¬c → LM LExpr}
+    (ht : ∀ h, LMMono (t h)) (he : ∀ h, LMMono (e h)) : LMMono (dite c t e) := by
+  by_cases h : c
+  · rw [dite_eq_left h]; exact ht h
+  · rw [dite_eq_right h]; exact he h
+
+private theorem dite_true_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool}
+    {P : Prop} (ht : ∀ h : c, t h = true → P) (he : ∀ h : ¬c, e h = true → P) :
+    dite c t e = true → P := by
+  intro h
+  by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
+
+private theorem arrayPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (arrayPrim rt op args k) := by
-  unfold arrayPrim
+  unfold arrayPrim arrayPrim.match_1
   dsimp only
-  split
-  all_goals first
+  repeat (
+    first
     | exact lfail_mono
-    | exact hk _
-    | exact loadAt_mono fun _ => boxSmall_mono hk
-    | exact loadAt_mono hk
-    | exact rtCall1_mono hk
+    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
+    | (subst h
+       rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | _⟩⟩⟩⟩⟩⟩ <;>
+       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
+       first
+       | exact lfail_mono
+       | exact hk _
+       | exact loadAt_mono fun _ => boxSmall_mono hk
+       | exact loadAt_mono hk
+       | exact rtCall1_mono hk))
 
 private theorem isPhase1ArrayPrim_mem {op : String} {arity : Nat} {retTy : LcTy}
     (h : isPhase1ArrayPrim op arity retTy = true) :
@@ -54,8 +72,17 @@ private theorem isPhase1ArrayPrim_mem {op : String} {arity : Nat} {retTy : LcTy}
     (op = "propagateMark" ∧ arity = 4) ∨
     (op = "set!" ∧ arity = 4) ∨
     (op = "set" ∧ arity = 5) := by
-  unfold isPhase1ArrayPrim at h
-  split at h <;> simp_all
+  unfold isPhase1ArrayPrim isPhase1ArrayPrim.match_1 at h
+  dsimp only at h
+  revert h
+  repeat (
+    first
+    | exact fun h => False.elim (Bool.false_ne_true h)
+    | exact fun _ h => False.elim (Bool.false_ne_true h)
+    | refine dite_true_imp ?_ ?_
+    | (intro heq h; subst heq; dsimp only at h; revert h)
+    | (intro h; repeat (first | exact ⟨rfl, rfl⟩ | exact Or.inl ⟨rfl, rfl⟩ | apply Or.inr))
+    | intro _)
 
 private theorem arrayMkEmpty_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg capArg : LArg}
@@ -367,7 +394,7 @@ private theorem arraySet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : 
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
   exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
 
-theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+private theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {op : String} {args : List LArg}
     {retTy : LcTy} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -394,7 +421,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     rcases args with _ | ⟨a0, _ | _⟩ <;> simp at har
     rcases ws with _ | ⟨w0, _ | _⟩
     · simp [EvalWordArgs] at hargsEv
-    · simp only [HArrayPrimWp] at hwp
+    · unfold HArrayPrimWp at hwp; dsimp only at hwp
       unfold arrayPrim at hrun
       refine arrayMkEmpty_rtCall1_wp hΓ hrun hrt hnrt (argIdsBelow_imm i64 1#64 n)
         (evalRtArg_imm64 ρ 1) hinv hm hX ?_ fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv
@@ -412,7 +439,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwa : wa.toBV64? with
       | none => simp [hwa] at hwp
       | some arr =>
@@ -438,7 +465,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwa : wa.toBV64? with
       | none => simp [hwa] at hwp
       | some arr =>
@@ -462,7 +489,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have hcId := hargsIds capArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hcW := hargsEv.2 (capArg, wc) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwc : wc.toBV64? with
       | none => simp [hwc] at hwp
       | some cap =>
@@ -480,7 +507,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have hcId := hargsIds capArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hcW := hargsEv.2 (capArg, wc) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwc : wc.toBV64? with
       | none => simp [hwc] at hwp
       | some cap =>
@@ -503,7 +530,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
       have hvW := hargsEv.2 (vArg, wv)
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwa : wa.toBV64? with
       | none => simp [hwa] at hwp
       | some arr => cases hwv : wv.toBV64? with
@@ -534,7 +561,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
       have hiW := hargsEv.2 (idxArg, wi) (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwdv : wdv.toBV64? with
       | none => simp [hwdv] at hwp
       | some dv => cases hwa : wa.toBV64? with
@@ -569,7 +596,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
       have hiW := hargsEv.2 (idxArg, wi) (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwdv : wdv.toBV64? with
       | none => simp [hwdv] at hwp
       | some dv => cases hwa : wa.toBV64? with
@@ -599,7 +626,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hysW := hargsEv.2 (ysArg, wys) (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
       rcases hysW with ⟨bw, bv, _, rfl, hysEv⟩
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       unfold arrayPrim at hrun
       exact hk ysArg e ρ J n n' bw bv σ mem (Nat.le_refl n) hrun hysId
         (VEnvAgreeBelow.refl n ρ) (JEnvAgreeBelow.refl n J) hysEv hinv hm hwp.2
@@ -621,7 +648,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
       have hvW := hargsEv.2 (vArg, wv) (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwa : wa.toBV64? with
       | none => simp [hwa] at hwp
       | some arr => cases hwi : wi.toBV64? with
@@ -656,7 +683,7 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
       have hvW := hargsEv.2 (vArg, wv) (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-      simp only [HArrayPrimWp] at hwp
+      unfold HArrayPrimWp at hwp; dsimp only at hwp
       cases hwa : wa.toBV64? with
       | none => simp [hwa] at hwp
       | some arr => cases hwi : wi.toBV64? with
@@ -675,88 +702,123 @@ theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
 
 /-! ## 2. Miscellaneous `LMMono` Lemmas -/
 
-theorem floatPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
+private theorem floatPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (floatPrim rt op args k) := by
-  unfold floatPrim
-  split
-  all_goals first
+  unfold floatPrim floatPrim.match_3
+  dsimp only
+  repeat (
+    first
+    | exact lfail_mono
     | exact hk _
     | exact rtCall1_mono hk
-    | exact lfail_mono
-    | (split <;> first | exact rtCall1_mono hk | exact lfail_mono)
-
-theorem charPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
-    (hk : ∀ r, LMMono (k r)) : LMMono (charPrim rt op args k) := by
-  unfold charPrim
-  split
-  · exact rtCall1_mono hk
-  · exact uintPrim_mono fun _ => convW_mono hk
-  · exact rtCall1_mono hk
-  · exact lfail_mono
-
-theorem intPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
-    (hk : ∀ r, LMMono (k r)) : LMMono (intPrim rt op args k) := by
-  unfold intPrim
-  simp only [intCall]
-  split
-  all_goals first
-    | with_reducible exact lfail_mono
-    | with_reducible exact rtCall1_mono hk
-    | (with_reducible refine tagBin_mono (fun _ _ hslow => ?_) hk
+    | (cases floatUnCode op with | none => exact lfail_mono | some _ => exact rtCall1_mono hk)
+    | (cases floatBinCode op with | none => exact lfail_mono | some _ => exact rtCall1_mono hk)
+    | refine lmMono_dite (fun _ => ?_) (fun _ => ?_)
+    | (subst ‹_›; rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
+       first | exact hk _ | exact rtCall1_mono hk | exact lfail_mono)
+    | (rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
        first
-       | with_reducible exact cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _
-       | exact op1_mono fun _ => op1_mono fun _ => op1_mono fun _ =>
-           add64_mono fun _ => cmpOp_mono fun _ =>
-             bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
-               bind_mono hslow fun _ => pure_mono _)
-    | (with_reducible refine isScalarObj_mono fun _ => withJoin1_mono hk fun _ => ?_
-       exact bind_mono (lshr64_mono fun _ => cmpOp_mono fun _ =>
-         bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ => pure_mono _) fun _ =>
-         bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ => pure_mono _)
+       | exact lfail_mono
+       | (cases floatUnCode op with | none => exact lfail_mono | some _ => exact rtCall1_mono hk)
+       | (cases floatBinCode op with | none => exact lfail_mono | some _ => exact rtCall1_mono hk)))
 
-theorem int64Prim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
-    (hk : ∀ r, LMMono (k r)) : LMMono (int64Prim rt op args k) := by
-  unfold int64Prim
-  split
-  all_goals first
-    | exact uintOfNat_mono hk
-    | exact uintPrim_mono hk
-    | exact cmpOp_mono fun _ => boolToU8_mono hk
+private theorem charPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
+    (hk : ∀ r, LMMono (k r)) : LMMono (charPrim rt op args k) := by
+  unfold charPrim charPrim.match_1
+  dsimp only
+  repeat (
+    first
     | exact lfail_mono
-    | (refine convW_mono fun _ => withJoin1_mono hk fun _ => ?_
-       unfold intCall intFitsSmall
-       refine bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ =>
-         bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
-           add64_mono fun _ => cmpOp_mono fun _ => pure_mono _)
+    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
+    | (subst h; rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
+       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
+       first | exact rtCall1_mono hk | exact uintPrim_mono (fun _ => convW_mono hk) |
+         exact lfail_mono))
 
-theorem objTagNat_mono {x : LArg} {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
+private theorem intPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
+    (hk : ∀ r, LMMono (k r)) : LMMono (intPrim rt op args k) := by
+  unfold intPrim intPrim.match_1
+  simp only [intCall]
+  repeat (
+    first
+    | exact lfail_mono
+    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
+    | (subst h; rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
+       first
+       | with_reducible exact lfail_mono
+       | with_reducible exact rtCall1_mono hk
+       | (with_reducible refine tagBin_mono (fun _ _ hslow => ?_) hk
+          first
+          | with_reducible exact cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _
+          | exact op1_mono fun _ => op1_mono fun _ => op1_mono fun _ =>
+              add64_mono fun _ => cmpOp_mono fun _ =>
+                bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
+                  bind_mono hslow fun _ => pure_mono _)
+       | (with_reducible refine isScalarObj_mono fun _ => withJoin1_mono hk fun _ => ?_
+          exact bind_mono (lshr64_mono fun _ => cmpOp_mono fun _ =>
+            bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ => pure_mono _) fun _ =>
+            bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ => pure_mono _)))
+
+private theorem int64Prim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
+    (hk : ∀ r, LMMono (k r)) : LMMono (int64Prim rt op args k) := by
+  unfold int64Prim int64Prim.match_1
+  dsimp only
+  repeat (
+    first
+    | exact lfail_mono
+    | exact uintPrim_mono hk
+    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
+    | (subst h; rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
+       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
+       first
+       | exact uintOfNat_mono hk
+       | exact uintPrim_mono hk
+       | exact cmpOp_mono fun _ => boolToU8_mono hk
+       | exact lfail_mono
+       | (refine convW_mono fun _ => withJoin1_mono hk fun _ => ?_
+          unfold intCall intFitsSmall
+          refine bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ =>
+            bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
+              add64_mono fun _ => cmpOp_mono fun _ => pure_mono _)))
+
+private theorem objTagNat_mono {x : LArg} {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (objTagNat x k) := by
   unfold objTagNat
   refine isScalarObj_mono fun _ => withJoin1_mono hk fun _ => ?_
   exact bind_mono (loadAt_mono fun _ => convW_mono fun _ => boxSmall_mono fun _ => pure_mono _)
     fun _ => pure_mono _
 
-theorem externPrim_mono {rt : LArg} {name : String} {args : List LArg} {k : LArg → LM LExpr}
+public theorem externPrim_mono {rt : LArg} {name : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (externPrim rt name args k) := by
-  unfold externPrim
-  split
-  · exact natPrim_mono hk
-  · exact arrayPrim_mono hk
-  · exact stringPrim_mono hk
-  · exact byteArrayPrim_mono hk
-  · exact floatPrim_mono hk
-  · exact charPrim_mono hk
-  · exact intPrim_mono hk
-  · exact int64Prim_mono hk
-  · split <;> first | exact objTagNat_mono hk | exact lfail_mono
-  · exact hk _
-  · split <;> first | exact rtCall1_mono hk | exact lfail_mono
-  · split <;> first | exact uintPrim_mono hk | exact lfail_mono
+  unfold externPrim externPrim.match_5
+  rcases splitDot name with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;>
+    dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
   · exact lfail_mono
+  all_goals
+    repeat (
+      first
+      | exact lfail_mono
+      | exact natPrim_mono hk
+      | exact arrayPrim_mono hk
+      | exact stringPrim_mono hk
+      | exact byteArrayPrim_mono hk
+      | exact floatPrim_mono hk
+      | exact charPrim_mono hk
+      | exact intPrim_mono hk
+      | exact int64Prim_mono hk
+      | exact hk _
+      | (cases uintWidth? p0 with | none => exact lfail_mono | some _ => exact uintPrim_mono hk)
+      | (rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
+         dsimp only [call1._sparseCasesOn_2] <;>
+         first | exact objTagNat_mono hk | exact rtCall1_mono hk | exact lfail_mono)
+      | (refine lmMono_dite (fun h => ?_) (fun _ => ?_); subst h; dsimp only))
 
 /-! ## 3. `objTagNat_wp` and Top-Level `externPrim_sound` -/
 
-theorem objTagNat_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
+private theorem objTagNat_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {xArg : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt vx : BitVec 64} {σ : HState}
     {R : Mem 64 → Prop} {K : HPost}
@@ -833,54 +895,82 @@ private theorem externPrim_uint_reduce {rtArg : LArg} {name p0 p1 : String}
     isPhase1Prim name args.length retTy = isPhase1UintPrim w p1 args.length retTy ∧
     externPrim rtArg name args k = uintPrim rtArg w p1 args k ∧
     HPrim.wp rt name ws K X σ = HUintPrimWp rt w p1 ws K σ := by
-  unfold uintWidth? at hu
-  unfold isPhase1Prim externPrim HPrim.wp
-  rw [hsp]
-  split at hu <;> cases hu <;> simp [uintWidth?]
+  unfold uintWidth? uintWidth?.match_1 at hu
+  dsimp only at hu
+  revert hu
+  have step : ∀ {c : Prop} [Decidable c] {t : c → Option Nat} {e : ¬c → Option Nat}
+      {P : Prop}, (∀ hc : c, t hc = some w → P) → (∀ hnc : ¬c, e hnc = some w → P) →
+      dite c t e = some w → P := by
+    intro c _ t e P ht he h
+    by_cases hc : c
+    · rw [dite_eq_left hc] at h; exact ht hc h
+    · rw [dite_eq_right hc] at h; exact he hc h
+  refine step (fun h8 hu => ?_) (fun _ => step (fun h16 hu => ?_) (fun _ =>
+    step (fun h32 hu => ?_) (fun _ => step (fun h64 hu => ?_) (fun _ =>
+    step (fun hsz hu => ?_) (fun _ hu => by cases hu))))) <;>
+  · first | subst h8 | subst h16 | subst h32 | subst h64 | subst hsz
+    cases hu; unfold isPhase1Prim externPrim HPrim.wp; rw [hsp]; exact ⟨rfl, rfl, rfl⟩
 
 private theorem isPhase1Prim_split2_none {name p0 p1 : String} {arity : Nat} {retTy : LcTy}
     (hsp : splitDot name = [p0, p1])
     (hstr : p0 ≠ "String") (hnat : p0 ≠ "Nat") (harr : p0 ≠ "Array") (hba : p0 ≠ "ByteArray")
     (hu : uintWidth? p0 = none) (h : isPhase1Prim name arity retTy = true) : False := by
-  unfold isPhase1Prim at h
+  unfold isPhase1Prim isPhase1Prim.match_3 at h
   rw [hsp] at h
-  clear hsp
-  split at h
-  all_goals first
-    | cases h
-    | (rename_i heq; cases heq <;> first
-        | exact hnat rfl
-        | exact harr rfl
-        | exact hstr rfl
-        | exact hba rfl
-        | (rw [hu] at h; cases h))
+  dsimp only [isPhase1StringPrim._sparseCasesOn_1, isPhase1StringPrim._sparseCasesOn_2] at h
+  revert h
+  refine dite_true_imp (fun heq _ => absurd heq hnat) (fun _ => ?_)
+  refine dite_true_imp (fun heq _ => absurd heq harr) (fun _ => ?_)
+  refine dite_true_imp (fun heq _ => absurd heq hstr) (fun _ => ?_)
+  refine dite_true_imp (fun heq _ => absurd heq hba) (fun _ => ?_)
+  refine dite_true_imp (fun heq h => ?_) (fun _ => ?_)
+  · subst heq; dsimp only at h; revert h
+    refine dite_true_imp (fun heq h => ?_) (fun _ h => ?_)
+    · subst heq; rw [hu] at h; dsimp only at h; cases h
+    · rw [hu] at h; dsimp only at h; cases h
+  · refine dite_true_imp (fun heq h => ?_) (fun _ h => ?_)
+    · subst heq; rw [hu] at h; dsimp only at h; cases h
+    · rw [hu] at h; dsimp only at h; cases h
 
 private theorem isPhase1Prim_split3_absurd {name p0 p1 p2 : String} {arity : Nat} {retTy : LcTy}
     (hsp : splitDot name = [p0, p1, p2]) (hstr : p0 ≠ "String")
     (hsys : ¬ (p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"))
     (h : isPhase1Prim name arity retTy = true) : False := by
-  unfold isPhase1Prim at h
+  unfold isPhase1Prim isPhase1Prim.match_3 at h
   rw [hsp] at h
-  clear hsp
-  split at h
-  all_goals first
-    | cases h
-    | (rename_i heq; cases heq <;> first
-        | exact hstr rfl
-        | exact hsys ⟨rfl, rfl, rfl⟩)
+  dsimp only [isPhase1StringPrim._sparseCasesOn_1, isPhase1StringPrim._sparseCasesOn_2] at h
+  revert h
+  repeat (
+    first
+    | exact fun h => False.elim (Bool.false_ne_true h)
+    | exact fun _ h => False.elim (Bool.false_ne_true h)
+    | refine dite_true_imp ?_ ?_
+    | (intro heq h; subst heq; dsimp only at h
+       first
+       | exact absurd rfl hstr
+       | exact absurd ⟨rfl, rfl, rfl⟩ hsys
+       | revert h)
+    | intro _)
 
 private theorem isPhase1Prim_split4_absurd {name p0 p1 p2 p3 : String} {rest : List String}
     {arity : Nat} {retTy : LcTy} (hsp : splitDot name = p0 :: p1 :: p2 :: p3 :: rest)
     (hstr : p0 ≠ "String") (h : isPhase1Prim name arity retTy = true) : False := by
-  unfold isPhase1Prim at h
+  unfold isPhase1Prim isPhase1Prim.match_3 at h
   rw [hsp] at h
-  clear hsp
-  split at h
-  all_goals first
-    | cases h
-    | (rename_i heq; cases heq <;> exact hstr rfl)
+  dsimp only [isPhase1StringPrim._sparseCasesOn_1, isPhase1StringPrim._sparseCasesOn_2] at h
+  revert h
+  repeat (
+    first
+    | exact fun h => False.elim (Bool.false_ne_true h)
+    | exact fun _ h => False.elim (Bool.false_ne_true h)
+    | refine dite_true_imp ?_ ?_
+    | (intro heq h; subst heq; dsimp only at h
+       first
+       | exact absurd rfl hstr
+       | revert h)
+    | intro _)
 
-theorem externPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem externPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {name : String} {args : List LArg}
     {retTy : LcTy} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -947,7 +1037,17 @@ theorem externPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
                 simp only [hwx] at hwp
                 exact objTagNat_wp hrun hkMono hxId (hxW.toBV64? hwx) hinv hm hwp hk
             · simp [EvalWordArgs] at hargsEv
-        · simp [hstr, hg] at hprim
+        · unfold isPhase1Prim.match_3 at hprim
+          dsimp only at hprim
+          revert hprim
+          repeat (
+            first
+            | exact fun h => False.elim (Bool.false_ne_true h)
+            | exact fun _ h => False.elim (Bool.false_ne_true h)
+            | refine dite_true_imp ?_ ?_
+            | (intro heq h; subst heq; dsimp only at h
+               first | exact absurd rfl hg | exact absurd rfl hstr | cases h)
+            | intro _)
       · rcases rest2 with _ | ⟨p2, rest3⟩
         · by_cases hnat : p0 = "Nat"
           · subst hnat

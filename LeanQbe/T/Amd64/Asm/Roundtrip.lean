@@ -481,6 +481,22 @@ private theorem movImm_head_ok (r : Reg64) :
     legacyHeadB (UInt8.ofNat (0xB0 + (regLo3 r).toNat)) = true ∧
     legacyHeadB (UInt8.ofNat (0xB8 + (regLo3 r).toNat)) = true := by cases r <;> decide
 
+private theorem pushPop_head_ok (r : Reg64) :
+    legacyHeadB (UInt8.ofNat (0x50 + (regLo3 r).toNat)) = true ∧
+    legacyHeadB (UInt8.ofNat (0x58 + (regLo3 r).toNat)) = true := by cases r <;> decide
+
+private theorem decodeLegacy_50_step (h66 hF3 rexW rexR rexX rexB : Bool) (r0 : Reg64)
+    (r : List UInt8) :
+    decodeLegacyBody h66 hF3 rexW rexR rexX rexB
+        (UInt8.ofNat (0x50 + (regLo3 r0).toNat) :: r) =
+      some (.push (regOfBit3 rexB (regLo3 r0)), r) := by cases r0 <;> rfl
+
+private theorem decodeLegacy_58_step (h66 hF3 rexW rexR rexX rexB : Bool) (r0 : Reg64)
+    (r : List UInt8) :
+    decodeLegacyBody h66 hF3 rexW rexR rexX rexB
+        (UInt8.ofNat (0x58 + (regLo3 r0).toNat) :: r) =
+      some (.pop (regOfBit3 rexB (regLo3 r0)), r) := by cases r0 <;> rfl
+
 private theorem beq_rm_rax_false (dst : ResolvedRm) (h : dst ≠ .reg .rax) :
     (dst == .reg .rax) = false := by
   cases dst with
@@ -815,11 +831,23 @@ private theorem decode_encode_ctrl_vex_nop (i : ResolvedInstr) (hwf : WfM0 i) (r
     (hi : match i with
       | .bmi2Shift .. | .rorx .. | .mulx ..
       | .jcc8 .. | .jcc32 .. | .jmp8 .. | .jmp32 .. | .jmpInd ..
-      | .call32 .. | .callInd .. | .ret | .nop .. => True
+      | .call32 .. | .callInd .. | .push .. | .pop .. | .ret | .nop .. => True
       | _ => False) :
     decode (encodeResolved i ++ rest) = some (i, rest) := by
   cases i with
   | nop len => simp only [encodeResolved, decode, decodeNop_encodeNop len rest]
+  | push r =>
+    have henc : encodeLegacyBody (.push r) = [UInt8.ofNat (0x50 + (regLo3 r).toNat)] := rfl
+    refine decodeLegacy_of_rex_single _ rest false false false (regHi1 r) false rfl rfl
+      (by rw [henc]; exact legacyHeadB_sound _ (pushPop_head_ok r).1) ?_
+    rw [henc]; simp only [List.cons_append, List.nil_append, has66, hasF3]
+    rw [decodeLegacy_50_step, regOfBit3_enc]
+  | pop r =>
+    have henc : encodeLegacyBody (.pop r) = [UInt8.ofNat (0x58 + (regLo3 r).toNat)] := rfl
+    refine decodeLegacy_of_rex_single _ rest false false false (regHi1 r) false rfl rfl
+      (by rw [henc]; exact legacyHeadB_sound _ (pushPop_head_ok r).2) ?_
+    rw [henc]; simp only [List.cons_append, List.nil_append, has66, hasF3]
+    rw [decodeLegacy_58_step, regOfBit3_enc]
   | ret =>
     refine decodeLegacy_of_rex_single _ rest false false false false false rfl rfl
       (legacyHeadB_sound _ rfl) rfl
@@ -1490,10 +1518,30 @@ theorem decode_encode_eq_some (i : ResolvedInstr) (hwf : WfM0 i) (rest : List UI
     exact decode_encode_unary_shift_bit_carry _ hwf rest trivial
   | .bmi2Shift .., hwf | .rorx .., hwf | .mulx .., hwf | .jcc8 .., hwf | .jcc32 .., hwf
   | .jmp8 .., hwf | .jmp32 .., hwf | .jmpInd .., hwf | .call32 .., hwf | .callInd .., hwf
-  | .ret, hwf | .nop .., hwf =>
+  | .push .., hwf | .pop .., hwf | .ret, hwf | .nop .., hwf =>
     exact decode_encode_ctrl_vex_nop _ hwf rest trivial
   | .movAbs .., hwf | .movsx .., hwf | .movzx .., hwf | .setcc .., hwf
   | .cmovcc .., hwf | .lea .., hwf | .test .., hwf | .imul2 .., hwf =>
     exact decode_encode_movx_cond_lea_test_imul _ hwf rest trivial
+
+/-- Exact encoded byte length of 64-bit register `push` (`1` byte for `rax..rdi`, `2` bytes with
+`0x41` `REX.B` for `r8..r15`). -/
+theorem encodeResolved_push_length (r : Reg64) :
+    (encodeResolved (.push r)).length = if regHi1 r then 2 else 1 := by
+  cases r <;> rfl
+
+/-- Exact encoded byte length of 64-bit register `pop` (`1` byte for `rax..rdi`, `2` bytes with
+`0x41` `REX.B` for `r8..r15`). -/
+theorem encodeResolved_pop_length (r : Reg64) :
+    (encodeResolved (.pop r)).length = if regHi1 r then 2 else 1 := by
+  cases r <;> rfl
+
+/-- `encodeResolved (.push r)` is always non-empty (`1..2` bytes). -/
+theorem encodeResolved_push_ne_nil (r : Reg64) : encodeResolved (.push r) ≠ [] := by
+  cases r <;> exact List.cons_ne_nil _ _
+
+/-- `encodeResolved (.pop r)` is always non-empty (`1..2` bytes). -/
+theorem encodeResolved_pop_ne_nil (r : Reg64) : encodeResolved (.pop r) ≠ [] := by
+  cases r <;> exact List.cons_ne_nil _ _
 
 end LeanQbe.T.Amd64.Asm

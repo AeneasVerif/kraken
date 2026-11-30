@@ -14,8 +14,8 @@ import LeanQbe.T.Logic.MemLemmas
 
 Exercises:
 1. All 6 `LegalBase` builders (`emitBoolCmp`, `emitBoolSelect`, `emitMaskToN`, `emitSextToW`,
-   `emitTernlogBool`, `emitTernlogBits`) via `Emit` `rfl`-compatible compilation and single-pass
-   `LegalEmitSpec` bundles (`isLegal`, `Wf`, `wp`), plus a composed `Emit` pipeline.
+   `emitTernlogBool`, `emitTernlogBits`) via `Emit` compilation (`rfl` / `*_eq_emit*`) and
+   single-pass `LegalEmitSpec` bundles (`isLegal`, `Wf`, `wp`), plus a composed `Emit` pipeline.
 2. State-indexed PHOAS combinators (`wp_join_state`, `wp_join_state1`, `wp_while_state`,
    `wp_while_state1`, `wp_jnz_decide`) on real `LratBytes` code (`skipWs1Qbe` and `readLeb128`).
 3. Single-line `#print axioms` checks (`≤ 100` cols) strictly `⊆ [propext, Classical.choice,
@@ -34,7 +34,7 @@ open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.ProofUtil
 open Kraken.Bedrock2.Test
 
-/-! ## 1. Definitional (`rfl`) compatibility with all 6 `LegalBase` builders -/
+/-! ## 1. Definitional (`rfl`) / bridge compatibility with all 6 `LegalBase` builders -/
 
 section RflBridges
 
@@ -57,13 +57,17 @@ example {V L rs} (x : Arg V (.bits 32)) (k : Arg V (.bits 32) → Expr V L rs) :
 example {V L rs} (x : Arg V (.bits 32)) (k : Arg V (.bits 32) → Expr V L rs) :
     (sextToWEmit 7 32).run (x, ()) k = emitSextToW 7 32 x k := rfl
 example {V L rs} (a b c : Arg V .bool) (k : Arg V .bool → Expr V L rs) :
-    (ternlogBoolEmit 0#8).run (a, b, c, ()) k = emitTernlogBool a b c 0#8 k := rfl
+    (ternlogBoolEmit 0#8).run (a, b, c, ()) k = emitTernlogBool a b c 0#8 k :=
+  ternlogBoolEmit_eq_emitTernlogBool 0#8 a b c k
 example {V L rs} (a b c : Arg V .bool) (k : Arg V .bool → Expr V L rs) :
-    (ternlogBoolEmit 0xff#8).run (a, b, c, ()) k = emitTernlogBool a b c 0xff#8 k := rfl
+    (ternlogBoolEmit 0xff#8).run (a, b, c, ()) k = emitTernlogBool a b c 0xff#8 k :=
+  ternlogBoolEmit_eq_emitTernlogBool 0xff#8 a b c k
 example {V L rs} (a b c : Arg V (.bits 32)) (k : Arg V (.bits 32) → Expr V L rs) :
-    (ternlogBitsEmit 32 0#8).run (a, b, c, ()) k = emitTernlogBits 32 a b c 0#8 k := rfl
+    (ternlogBitsEmit 32 0#8).run (a, b, c, ()) k = emitTernlogBits 32 a b c 0#8 k :=
+  ternlogBitsEmit_eq_emitTernlogBits 32 0#8 a b c k
 example {V L rs} (a b c : Arg V (.bits 32)) (k : Arg V (.bits 32) → Expr V L rs) :
-    (ternlogBitsEmit 32 0xff#8).run (a, b, c, ()) k = emitTernlogBits 32 a b c 0xff#8 k := rfl
+    (ternlogBitsEmit 32 0xff#8).run (a, b, c, ()) k = emitTernlogBits 32 a b c 0xff#8 k :=
+  ternlogBitsEmit_eq_emitTernlogBits 32 0xff#8 a b c k
 
 end RflBridges
 
