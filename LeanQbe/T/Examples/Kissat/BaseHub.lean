@@ -412,10 +412,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Limits.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Limits.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Limits.Wp
 public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Cert
-public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Helpers
+public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Wp0
-public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.MinTactics
@@ -657,6 +655,12 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part1
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part2
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lucky
+public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky
+public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_order
+public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_polar
+public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_scan
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsSteps
