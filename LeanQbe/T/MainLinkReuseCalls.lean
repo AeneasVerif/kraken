@@ -1002,15 +1002,49 @@ theorem Func.lateLoopRotate_callsOk {allowed : List SigEntry} {exits : List Sym}
     rw [Func.lateCfgPost_eq]; exact Func.dceP_callsOk (Func.licm_wf hf) 0 (Func.licm_callsOk hf hc)
   exact Func.loopRotate_callsOk (Func.lateCfgPost_wf hf) LoopRotate.defaultRotConfig hpost
 
+/-- `Func.lateTailClean` preserves `Expr.callsOk`. -/
+theorem Func.lateTailClean_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateTailClean f) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+  rw [Func.lateTailClean_eq]
+  dsimp only
+  have hden : ((denoteFunc (as := as) (reifyFunc f)) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+    simpa [Func.renorm] using Func.renorm_callsOk hf hc
+  have hdwf : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote _ rfl
+  split
+  · have hf1 := Func.gvn_wf hdwf
+    have hc1 := Func.gvn_callsOk hdwf hden
+    have hf2 := Func.memLoad_wf hf1
+    have hc2 := Func.memLoad_callsOk hf1 hc1
+    have hf3 := Func.licmPure_wf hf2
+    have hc3 := Func.licmPure_callsOk hf2 hc2
+    have hf4 := Func.fold_wf hf3
+    have hc4 := Func.fold_callsOk hf3 hc3
+    have hf5 := Func.dceP_wf hf4
+    have hc5 := Func.dceP_callsOk hf4 0 hc4
+    exact Func.renorm_callsOk hf5 hc5
+  · exact hden
+
 /-- `Func.lateCondThread` preserves `Expr.callsOk`. -/
 theorem Func.lateCondThread_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.lateCondThread f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  rw [Func.lateCondThread_eq]; have h1 := Func.condThreadLateOpt_wf f; have h2 := Func.fold_wf h1
-  exact Func.mergeRets_callsOk (Func.tailDup_callsOk (Func.dceP_wf h2) {}
-    (Func.dceP_callsOk h2 0 (Func.fold_callsOk h1 (Func.condThreadLateOpt_callsOk hf hc))))
+  rw [Func.lateCondThread_eq]
+  have hf1 := Func.condThreadLateOpt_wf f
+  have hf2 := Func.fold_wf hf1
+  have hf3 := Func.dceP_wf hf2
+  have hf4 := Func.tailDup_wf hf3 {}
+  exact Func.mergeRets_callsOk
+    (Func.lateTailClean_callsOk hf4
+      (Func.tailDup_callsOk hf3 {}
+        (Func.dceP_callsOk hf2 0
+          (Func.fold_callsOk hf1
+            (Func.condThreadLateOpt_callsOk hf hc)))))
 
 /-- Full mid-end (`Fn.mid lt f`) satisfies `callsOk` with `(f.rawCalls.map (sigEntryLegal lt))`
 and `f.rawExits`, without evaluating `Fn.mid` in the kernel. -/

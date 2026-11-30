@@ -91,8 +91,8 @@ u64 kissat_vivify_watch_rank(FullHdr *h, u32 lit) {
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
   i8 v = vals[lit];
-  if (v > (i8)0) { return 0x200000000ULL + (0xFFFFFFFFULL - (u64)lvl[lit >> 1]); }
-  if (v == (i8)0) { return 0x100000000ULL; }
+  if (v == (i8)0) { return 0x200000000ULL; }
+  if (v > (i8)0) { return 0x100000000ULL + (0xFFFFFFFFULL - (u64)lvl[lit >> 1]); }
   return (u64)lvl[lit >> 1];
 }
 
@@ -789,7 +789,111 @@ void kissat_vivify_sort_sift(FullHdr *h, u64 bn, u64 mode) {
   u32 *rr = (u32 *)h->red_refs;
   u32 *ar = (u32 *)h->arena;
   u32 *cnt = (u32 *)h->tarjan_reach;
-  u64 nlits = h->cur_vars << 1;
+  u64 cv = h->cur_vars;
+  u64 nlits = cv << 1;
+  if (mode == 10ULL) {
+    u32 *tmp = (u32 *)h->tmp_lits;
+    i8 *vals = (i8 *)h->values;
+    u64 bi = 0ULL;
+    while (bi < bn) {
+      u32 cr = rr[bi];
+      if ((u64)cr + 3ULL <= h->arena_len) {
+        u32 hdr = ar[cr];
+        u32 sz = ar[(u64)cr + 2ULL];
+        if ((hdr & PH_GARB) == 0u && sz >= 3u && (u64)sz <= cv &&
+            (u64)cr + 3ULL + (u64)sz <= h->arena_len) {
+          u32 old0 = ar[(u64)cr + 3ULL];
+          u32 old1 = ar[(u64)cr + 4ULL];
+          u32 k = 0u;
+          while (k < sz) { tmp[k] = ar[(u64)cr + 3ULL + (u64)k]; k = k + 1u; }
+          kissat_vivify_sort_by_counts(h, sz);
+          k = 0u;
+          while (k < sz) { ar[(u64)cr + 3ULL + (u64)k] = tmp[k]; k = k + 1u; }
+          u32 l0 = ar[(u64)cr + 3ULL];
+          u32 l1 = ar[(u64)cr + 4ULL];
+          if (vals[l0] < (i8)0 || vals[l1] < (i8)0) {
+            u32 pos = 0u;
+            while (pos < 2u) {
+              u32 best = pos;
+              u64 brank = kissat_vivify_watch_rank(h, ar[(u64)cr + 3ULL + (u64)pos]);
+              u32 j = pos + 1u;
+              while (j < sz) {
+                u64 rk = kissat_vivify_watch_rank(h, ar[(u64)cr + 3ULL + (u64)j]);
+                if (rk > brank) { best = j; brank = rk; }
+                j = j + 1u;
+              }
+              if (best != pos) {
+                u32 sw = ar[(u64)cr + 3ULL + (u64)pos];
+                ar[(u64)cr + 3ULL + (u64)pos] = ar[(u64)cr + 3ULL + (u64)best];
+                ar[(u64)cr + 3ULL + (u64)best] = sw;
+              }
+              pos = pos + 1u;
+            }
+            l0 = ar[(u64)cr + 3ULL];
+            l1 = ar[(u64)cr + 4ULL];
+          }
+          if (!((l0 == old0 && l1 == old1) || (l0 == old1 && l1 == old0))) {
+            kissat_unwatch_large(h, old0, cr);
+            kissat_unwatch_large(h, old1, cr);
+            ar[(u64)cr + 1ULL] = 2u;
+            if (!kissat_push_watch(h, l0, l1 & PW_LIT_MASK, cr, 2u) ||
+                !kissat_push_watch(h, l1, l0 & PW_LIT_MASK, cr, 2u)) {
+              h->oom = 1ULL;
+              return;
+            }
+          }
+        }
+      }
+      bi = bi + 1ULL;
+    }
+    u64 bn3 = bn / 3ULL;
+    u64 gap = 1ULL;
+    while (gap < bn3) { gap = gap * 3ULL + 1ULL; }
+    while (gap > 0ULL) {
+      u64 si = gap;
+      while (si < bn) {
+        u32 cr = rr[si];
+        u32 sz = ar[(u64)cr + 2ULL];
+        bool v0 = ((ar[cr] & PH_VIV) != 0u);
+        u64 sj = si;
+        while (sj >= gap) {
+          u64 pj = sj - gap;
+          u32 pcr = rr[pj];
+          u32 psz = ar[(u64)pcr + 2ULL];
+          bool pv0 = ((ar[pcr] & PH_VIV) != 0u);
+          bool p_worse = false;
+          if (!pv0 && v0) {
+            p_worse = true;
+          } else if (pv0 == v0) {
+            u32 a = 0xFFFFFFFFu;
+            u32 b = 0xFFFFFFFFu;
+            u32 k = 0u;
+            bool decided = false;
+            while (k < psz && k < sz) {
+              a = ar[(u64)pcr + 3ULL + (u64)k];
+              b = ar[(u64)cr + 3ULL + (u64)k];
+              u32 pu = ((u64)a < nlits) ? cnt[a] : 0u;
+              u32 cu = ((u64)b < nlits) ? cnt[b] : 0u;
+              if (pu < cu) { p_worse = true; decided = true; break; }
+              if (pu > cu) { decided = true; break; }
+              k = k + 1u;
+            }
+            if (!decided) {
+              if (psz > sz) { p_worse = true; }
+              else if (psz == sz && (a < b || (a == b && pcr <= cr))) { p_worse = true; }
+            }
+          }
+          if (p_worse) { break; }
+          rr[sj] = pcr;
+          sj = pj;
+        }
+        rr[sj] = cr;
+        si = si + 1ULL;
+      }
+      gap = gap / 3ULL;
+    }
+    return;
+  }
   u32 *keys = (mode == 1ULL) ? (rr + bn) : ((u32 *)h->scratch_buf);
   u64 bi = 0ULL;
   while (bi < bn) {
@@ -865,8 +969,6 @@ void kissat_vivify_sort_schedule(FullHdr *h, u64 bn) {
   if (bn <= 1ULL) { return; }
   u64 rcap = h->red_cap;
   u64 scap = h->scratch_cap;
-  if (bn <= rcap / 3ULL) { kissat_vivify_sort_sift(h, bn, 1ULL); return; }
-  if (bn <= (scap >> 1)) { kissat_vivify_sort_sift(h, bn, 2ULL); return; }
   u32 *rr = (u32 *)h->red_refs;
   u32 *ar = (u32 *)h->arena;
   if (bn > (rcap >> 1) && bn > scap) {
@@ -978,7 +1080,13 @@ u64 kissat_vivify_tier(FullHdr *h, u64 tier_mode, u64 budget, u64 tick_lim) {
   }
   bool do_sort = (tier_mode != 0ULL || h->num_irred / 10ULL <= h->num_redundant);
   if (do_sort) {
-    kissat_vivify_sort_schedule(h, bn);
+    if (tier_mode != 0ULL && bn <= h->red_cap / 3ULL) {
+      kissat_vivify_sort_sift(h, bn, 1ULL);
+    } else if (tier_mode != 0ULL && bn <= (h->scratch_cap >> 1)) {
+      kissat_vivify_sort_sift(h, bn, 2ULL);
+    } else {
+      kissat_vivify_sort_schedule(h, bn);
+    }
   }
   u64 res = 1ULL;
   u64 bi = 0ULL;

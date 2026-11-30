@@ -34,9 +34,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySimplify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCommit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive
@@ -60,15 +60,14 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruence
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenInit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyze
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAddLiveClause
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepAddCone
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepFlipRound
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSimulate
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepEquivalenceClasses
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariable
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepCollectCandidates
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariables
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Forward.KissatForwardDenseRoundtrip
@@ -95,6 +94,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder.KissatReorderImpl
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Probe
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Probe.KissatProbe
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.KissatWalkPickLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Search
 import LeanQbe.T.FlatLemmas
 
@@ -150,13 +150,14 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part3,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part4,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part5,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part6,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute.cert,
@@ -187,21 +188,19 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenInit.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyze.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.cert.part2,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAddLiveClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepAddCone.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepFlipRound.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSimulate.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepEquivalenceClasses.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.cert.part2,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariable.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.cert.part3,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.cert.part2,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepCollectCandidates.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariables.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.cert.part4,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.cert.part3,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Forward.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Forward.KissatForwardDenseRoundtrip.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Forward.cert.part1,
@@ -234,7 +233,9 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Probe.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Probe.KissatProbe.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.cert.part0,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.KissatWalkPickLiteral.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Search.cert
 ]
 

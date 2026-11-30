@@ -34,9 +34,9 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
     "kissat_vivify_commit",
     "kissat_vivify_deduce",
     "kissat_vivify_instantiate",
+    "kissat_vivify_finish",
     "kissat_vivify_clause",
     "kissat_vivify_sort_sift",
-    "kissat_vivify_sort_schedule",
     "kissat_vivify_tier"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify

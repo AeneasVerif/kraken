@@ -39,7 +39,9 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
 `OPT-9` Arm B (`kissat_forward_scan_literal => 260`, `kissat_update_target_and_best_phases => 95`,
 `kissat_assign_unit => 0`), and live M6/M7/Fidelity PGO budgets in topological order. -/
 @[expose] def kissatPgoOverrides : List (Sym × Nat) :=
-  [ ("f64u_round_pack", 240)
+  [ ("f64u_round_pack", 0)
+  , ("f64u_add_slow", 0)
+  , ("f64u_add", 165)
   , ("kissat_skip_ws_comments", 45)
   , ("kissat_read_nat", 69)
   , ("kissat_next_lit", 0)
@@ -74,6 +76,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_assign_unit", 0)
   , ("kissat_tiers_init", 0)
   , ("kissat_tiers_ensure_init", 75)
+  , ("kissat_add_ticks", 80)
   , ("kissat_sync_tier_limits", 30)
   , ("kissat_update_tier_limits", 58)
   , ("kissat_record_glue_used", 60)
@@ -87,13 +90,14 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_decision_rate_allow", 50)
   , ("kissat_rescale_scores_impl", 36)
   , ("kissat_rescale_scores", 38)
-  , ("kissat_bump_variable", 175)
+  , ("kissat_bump_variable", 220)
   , ("kissat_reassign_queue_stamps", 46)
   , ("kissat_move_to_front", 240)
   , ("kissat_bump_queue_sift", 77)
   , ("kissat_deactivate_variable", 53)
   , ("kissat_flush_delayed_slow", 0)
   , ("kissat_flush_delayed_watches", 0)
+  , ("kissat_propagate_ignore_hot", 0)
   , ("kissat_flush_trail", 52)
   , ("kissat_collect_lit_rank", 30)
   , ("kissat_sparse_sweep_clause", 315)
@@ -109,8 +113,8 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_analyze_reason", 480)
   , ("kissat_reset_analyzed", 30)
   , ("kissat_on_the_fly_subsume", 130)
-  , ("kissat_minimize_mark", 90)
-  , ("kissat_shrink_lower_literal", 165)
+  , ("kissat_minimize_mark", 0)
+  , ("kissat_shrink_lower_literal", 0)
   , ("kissat_determine_new_level", 18)
   , ("kissat_decide_core", 265)
   , ("kissat_decide", 130)
@@ -218,8 +222,13 @@ and `OPT-9` Arm B `kissat_assign_unit` kept out of line). -/
       , "kissat_push_watch_slow"
       , "kissat_flush_delayed_slow"
       , "kissat_flush_delayed_watches"
+      , "kissat_propagate_ignore_hot"
       , "kitten_init"
-      , "kissat_next_lit" ] }
+      , "kissat_next_lit"
+      , "f64u_add_slow"
+      , "f64u_round_pack"
+      , "kissat_minimize_mark"
+      , "kissat_shrink_lower_literal" ] }
 
 /-- Zero-scan chunkable `InlinePolicy` matching `kissatInlPolicy`: sets `singleSiteMax := 0`,
 `maxTotalDup := 0`, and `requireLoopSite := false` so `inlSiteCounts` and `inlLoopCounts`

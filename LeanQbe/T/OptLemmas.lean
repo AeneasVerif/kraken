@@ -439,12 +439,47 @@ theorem Func.lateCfg_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : E
   have hs2r := Func.renorm_spec h2 hs2
   exact Func.lateCfgPost_spec h2r hs2r
 
+/-- `Func.lateTailClean` preserves well-formedness. -/
+theorem Func.lateTailClean_wf {as rs : List Ty} (f : Func as rs) :
+    (Func.lateTailClean f).Wf := by
+  rw [Func.lateTailClean_eq]
+  dsimp only
+  by_cases h : (tflatLoops (reifyFunc f) > 0 || tflatSize (reifyFunc f) ≥ 32) = true
+  · simp [h, Func.renorm_wf]
+  · simp [h]
+    exact Func.wf_of_denote _ rfl
+
+/-- `Func.lateTailClean` refines function contracts. -/
+theorem Func.lateTailClean_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateTailClean f) xs m Q X := by
+  have hdenWf : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote _ rfl
+  have hdenSp : Func.spec Γ (denoteFunc (as := as) (reifyFunc f)) xs m Q X :=
+    Func.renorm_spec hf h
+  rw [Func.lateTailClean_eq]
+  dsimp only
+  by_cases hc : (tflatLoops (reifyFunc f) > 0 || tflatSize (reifyFunc f) ≥ 32) = true
+  · simp only [hc, ↓reduceIte]
+    have h1 := Func.gvn_wf hdenWf
+    have hs1 := Func.gvn_spec hdenWf hdenSp
+    have h2 := Func.memLoad_wf h1
+    have hs2 := Func.memLoad_spec h1 hs1
+    have h3 := Func.licmPure_wf h2
+    have hs3 := Func.licmPure_spec h2 hs2
+    have h4 := Func.fold_wf h3
+    have hs4 := Func.fold_spec h3 hs3
+    have h5 := Func.dceP_wf h4
+    have hs5 := Func.dceP_spec h4 hs4
+    exact Func.renorm_spec h5 hs5
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+    exact hdenSp
+
 /-- `Func.lateCondThread` preserves well-formedness. -/
 theorem Func.lateCondThread_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
     (Func.lateCondThread f).Wf := by
   rw [Func.lateCondThread_eq]
-  exact Func.mergeRets_wf
-    (Func.tailDup_wf (Func.dceP_wf (Func.fold_wf (Func.condThreadLateOpt_wf f))))
+  exact Func.mergeRets_wf (Func.lateTailClean_wf
+    (Func.tailDup (Func.dceP (Func.fold (Func.condThreadLateOpt f)))))
 
 /-- `Func.lateCondThread` refines function contracts. -/
 theorem Func.lateCondThread_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
@@ -457,7 +492,9 @@ theorem Func.lateCondThread_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) 
   have hfd_sp := Func.fold_spec hct_wf hct_sp
   have hdp_wf := Func.dceP_wf hfd_wf
   have hdp_sp := Func.dceP_spec hfd_wf hfd_sp
-  exact Func.mergeRets_spec (Func.tailDup_wf hdp_wf) (tailDup_wp hdp_wf {} hdp_sp)
+  have htd_wf := Func.tailDup_wf hdp_wf {}
+  have htd_sp := tailDup_wp hdp_wf {} hdp_sp
+  exact Func.mergeRets_spec (Func.lateTailClean_wf _) (Func.lateTailClean_spec htd_wf htd_sp)
 
 /-- Post-`Legal` mid-end (`Func.lateOpt`) preserves well-formedness. -/
 theorem Func.lateOpt_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
@@ -476,6 +513,8 @@ theorem Func.lateOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : E
   rw [Func.lateOpt_eq]
   apply Func.renorm_spec (Func.mergeRets_wf (Func.renorm_wf _))
   apply Func.mergeRets_spec (Func.renorm_wf _)
+  apply Func.renorm_spec (Func.lateTailClean_wf _)
+  apply Func.lateTailClean_spec (Func.renorm_wf _)
   apply Func.renorm_spec (Func.tailDup_wf (Func.renorm_wf _) {})
   apply tailDup_wp (Func.renorm_wf _) {}
   apply Func.renorm_spec (Func.dceP_wf (Func.fold_wf (Func.renorm_wf _)))

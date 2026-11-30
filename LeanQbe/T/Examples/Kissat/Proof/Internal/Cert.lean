@@ -43,10 +43,10 @@ theorem cert : SegCert Spec.deps Src.Internal.fns Spec.specs := by
   have hHdr := Dimacs.Spec.has_kissat_parse_header hDi
   have hGet : Γ.Has "kissat_get_watermark4" (m6HdrW2aSpec [] [i64]) :=
     Float64.Spec.has_m6Wm4Get_to_w2a
-      (Env.Sat.has hFl (List.getElem_mem (l := Float64.Spec.specs) (n := 12) (by decide))
+      (Env.Sat.has hFl (List.getElem_mem (l := Float64.Spec.specs) (n := 13) (by decide))
         Float64.Spec.m6Wm4GetSpec_xfree)
   have hSet : Γ.Has "kissat_set_watermark4" (m6HdrW2aSpec [i64] []) :=
-    Env.Sat.has hFl (List.getElem_mem (l := Float64.Spec.specs) (n := 13) (by decide))
+    Env.Sat.has hFl (List.getElem_mem (l := Float64.Spec.specs) (n := 14) (by decide))
       (fun _ _ _ _ _ h => m6HdrW2aSpec_monoX h)
   have hUp := Heap.Spec.has_kissat_bubble_up hHp
   have hDown := Heap.Spec.has_kissat_bubble_down hHp

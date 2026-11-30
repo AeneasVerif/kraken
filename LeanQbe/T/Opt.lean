@@ -237,10 +237,22 @@ def Func.lateCfgPost {as rs : List Ty} (f : Func as rs) : Func as rs :=
 def Func.lateLoopRotate {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.loopRotate (Func.lateCfgPost f)
 
-/-- Post-`Legal` branch-threading, cleanup, tail-duplication, and shared-epilogue merge tail
-(`condThreadLateOpt → fold → dceP → tailDup → mergeRets`). -/
+/-- Post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold → dceP`) for functions with loops
+or `tflatSize ≥ 32`, reclaiming redundant expressions/loads exposed by rotation/duplication
+while leaving tiny acyclic helpers untouched. -/
+def Func.lateTailClean {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  let tf := reifyFunc f
+  if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
+    Func.renorm (Func.dceP (Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf))))))
+  else
+    denoteFunc tf
+
+/-- Post-`Legal` branch-threading, cleanup, tail-duplication, post-`tailDup` cleanup, and
+shared-epilogue merge tail
+(`condThreadLateOpt → fold → dceP → tailDup → lateTailClean → mergeRets`). -/
 def Func.lateCondThread {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.mergeRets (Func.tailDup (Func.dceP (Func.fold (Func.condThreadLateOpt f))))
+  Func.mergeRets (Func.lateTailClean (Func.tailDup (Func.dceP (Func.fold
+    (Func.condThreadLateOpt f)))))
 
 /-- Post-`Legal` CFG/cleanup core (`renorm → ifOptBits → simplifyGroupFast → deadLoadElim →
 assumeElim → fold → addrRangeOpt → gvn → renorm → licm → dceP`). -/
@@ -264,7 +276,8 @@ structure OptStageBody (as rs : List Ty) where
   let s5 := renormOptStage (Func.condThreadLateOpt s4.body)
   let s6 := renormOptStage (Func.dceP (Func.fold s5.body))
   let s7 := renormOptStage (Func.tailDup s6.body)
-  renormOptStage (Func.mergeRets s7.body)
+  let s8 := renormOptStage (Func.lateTailClean s7.body)
+  renormOptStage (Func.mergeRets s8.body)
 
 /-- Post-`Legal` mid-end (`lateOpt`): strength-reduce constant division, forward memory loads,
 run machine-width `.bits` if-conversion (`ifOptBits`), clean up dead loads/blocks, reassociate
@@ -346,9 +359,20 @@ theorem Func.lateLoopRotate_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateLoopRotate f = Func.loopRotate (Func.lateCfgPost f) :=
   rfl
 
+theorem Func.lateTailClean_eq {as rs : List Ty} (f : Func as rs) :
+    Func.lateTailClean f =
+      (let tf := reifyFunc f
+       if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
+         Func.renorm (Func.dceP (Func.fold (Func.licmPure (Func.memLoad
+           (Func.gvn (denoteFunc tf))))))
+       else
+         denoteFunc tf) :=
+  rfl
+
 theorem Func.lateCondThread_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateCondThread f =
-      Func.mergeRets (Func.tailDup (Func.dceP (Func.fold (Func.condThreadLateOpt f)))) :=
+      Func.mergeRets (Func.lateTailClean (Func.tailDup (Func.dceP (Func.fold
+        (Func.condThreadLateOpt f))))) :=
   rfl
 
 theorem Func.lateCfg_def {as rs : List Ty} (f : Func as rs) :
@@ -363,17 +387,18 @@ theorem Func.lateCfg_eq {as rs : List Ty} (f : Func as rs) :
 
 theorem Func.lateOpt_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateOpt f =
-      Func.renorm (Func.mergeRets (Func.renorm (Func.tailDup (Func.renorm (Func.dceP (Func.fold
-        (Func.renorm (Func.condThreadLateOpt (Func.renorm (Func.lateLoopRotate (Func.renorm
-          (Func.lateCfgPost (Func.renorm (Func.lateCfgPre (Func.renorm
-            (Func.lateCorePost (Func.renorm (Func.lateCorePre f)))))))))))))))))) := by
+      Func.renorm (Func.mergeRets (Func.renorm (Func.lateTailClean (Func.renorm (Func.tailDup
+        (Func.renorm (Func.dceP (Func.fold (Func.renorm (Func.condThreadLateOpt
+          (Func.renorm (Func.lateLoopRotate (Func.renorm (Func.lateCfgPost
+            (Func.renorm (Func.lateCfgPre (Func.renorm (Func.lateCorePost
+              (Func.renorm (Func.lateCorePre f)))))))))))))))))))) := by
   dsimp only [Func.lateOpt, lateOptStage, renormOptStage, Func.renorm]
 
 attribute [irreducible] Func.mergeRets Func.simplifyGroupFast Func.peelFast
 attribute [irreducible] Func.earlyCore Func.earlyOpt
 attribute [irreducible] Func.lateCorePre Func.lateCorePost Func.lateCore
 attribute [irreducible] Func.lateCfgPreWith Func.lateCfgPre Func.lateCfgPost
-attribute [irreducible] Func.lateLoopRotate Func.lateCondThread
+attribute [irreducible] Func.lateLoopRotate Func.lateTailClean Func.lateCondThread
 attribute [irreducible] Func.lateCfg Func.lateOpt
 
 /-- Renormalize a named function's body to flat canonical AST form once, preserving metadata. -/

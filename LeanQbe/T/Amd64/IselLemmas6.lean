@@ -552,373 +552,343 @@ private theorem opBin_leaReg_z [Host] {E : Int64 → MachineData → Prop} (z32 
       · simp at hlea
   · simp at hlea
 
+private theorem opBin_disp_spec [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
+    (k : AluBinKind) (rd rb : Reg64) (off : Int64) (va vb : BitVec w.bits)
+    {c : List Instr} {clob : FlagMask} (s : MachineData)
+    (hwf : ((w == .W32 || w == .W64) && fitsImm32 off.toBitVec) = true)
+    (heqv : (s.regs.get64 rb).setWidth w.bits + off.toBitVec.setWidth w.bits = k.eval va vb)
+    (hc_eq : c = [x64InsI w (.lea (regW w rd) (atDisp rb off))]) (hcl : clob = maskNone) :
+    _root_.Program.wp (emitClean c) (OpPostAluZ z32 w k rd (k.eval va vb) clob s) E s := by
+  subst hc_eq; subst hcl
+  simp only [emitClean_cons, emitClean_nil]
+  have hw3264 : w = .W32 ∨ w = .W64 := by
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_width_iff] at hwf; exact hwf.1
+  refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_leaDisp_z w hw3264 s rd rb off)) ?_
+  rintro s' ⟨rv, hrv, hrvz, rfl⟩
+  exact ⟨OpPostZ.of_set64 (by rw [hrv, heqv]) (fun _ hw => by rw [hrvz hw, heqv])
+    (updFlags_of_status_eq rfl _), fun h => absurd rfl h⟩
+
+private theorem opBin_immFb_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
+    (k : AluBinKind) (ra rd : Reg64) (cb va' : BitVec w.bits)
+    {c : List Instr} {clob : FlagMask} (s : MachineData)
+    (hrd : rd ∉ x64Scratch) (hra_sc : ra ∉ x64Scratch)
+    (hra : (s.regs.get64 ra).setWidth w.bits = va')
+    (hm : some ((opBinLeaImm? w k ra cb rd <|> opBinLeaMul? w k ra cb rd).getD
+      (if w != .W64 || fitsImm32 (cb.setWidth 64) then
+        ((if ra == rd then [] else [movWI w rd ra]) ++ [aluBinI w k rd (immBitsOp w cb)],
+          maskAll)
+      else
+        ([moviI .r10 (cb.setWidth 64)] ++ (if ra == rd then [] else [movWI w rd ra]) ++
+          [aluBinI w k rd (.reg (regW w .r10))], maskAll))) = some (c, clob)) :
+    _root_.Program.wp (emitClean c) (OpPostAluZ z32 w k rd (k.eval va' cb) clob s) E s := by
+  simp only [Option.some.injEq] at hm
+  cases hlea : opBinLeaImm? w k ra cb rd with
+  | some res =>
+    rw [hlea] at hm; change res = (c, clob) at hm
+    subst res; exact opBin_leaImm_z z32 w k ra rd cb va' s hlea hra
+  | none =>
+    rw [hlea] at hm
+    cases hmul : opBinLeaMul? w k ra cb rd with
+    | some res =>
+      rw [hmul] at hm; change res = (c, clob) at hm; subst res
+      have hkmul := opBinLeaMul_isMul hmul
+      refine Program.wp.mono (opBin_leaMul_z z32 w k ra rd cb va' s hmul hra) ?_
+      rintro s' hpost; exact ⟨hpost, fun _ => by subst hkmul; trivial⟩
+    | none =>
+      have hor : (none <|> (none : Option (List Instr × FlagMask))) = none := rfl
+      rw [hmul, hor, Option.getD_none] at hm
+      have hpair := @opBin_regImm_z _ E z32 w k ra rd cb va' s hrd hra_sc hra
+      dsimp +zetaHave only at hpair; rw [hm] at hpair; exact hpair
+
+private theorem opBin_core_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
+    (k : AluBinKind) (rd : Reg64) (s : MachineData) (hrd : rd ∉ x64Scratch)
+    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (va vb : BitVec w.bits)
+    {c : List Instr} {clob : FlagMask}
+    (hpa : x64Mach.PArgHolds s (.bits w.bits) pa va)
+    (hpb : x64Mach.PArgHolds s (.bits w.bits) pb vb)
+    (hargs : ∀ r ∈ pa.gprs ++ pb.gprs, r ∉ x64Scratch)
+    (hm : opBinIns w k pa pb rd .default = some (c, clob)) :
+    _root_.Program.wp (emitClean c) (OpPostAluZ z32 w k rd (k.eval va vb) clob s) E s := by
+  unfold opBinIns at hm; dsimp +zetaHave only at hm
+  cases pa <;> cases pb <;> simp only at hm <;> try contradiction
+  · rename_i ra rb; have hra := hpa.2; have hrb := hpb.2
+    by_cases h1 : ra == rd
+    · have h1eq := (beq_reg64_iff ra rd).1 h1; subst ra
+      simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
+      rcases hm with ⟨rfl, rfl⟩
+      simp only [emitClean_cons, emitClean_nil]
+      refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k s rd rb)) ?_
+      rintro s' ⟨rv, st, hrv, hrvz, halu, rfl⟩
+      exact ⟨OpPostZ.of_set64 (by rw [hrv, hra, hrb]) (fun _ hw => by rw [hrvz hw, hra, hrb])
+        (updFlags_maskAll _ _), fun _ => by simpa [hra, hrb] using halu⟩
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hm
+      by_cases h2 : k.isComm && (rb == rd)
+      · simp only [h2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
+        rcases hm with ⟨rfl, rfl⟩
+        simp only [emitClean_cons, emitClean_nil]
+        simp only [Bool.and_eq_true, beq_reg64_iff] at h2
+        rcases h2 with ⟨hcomm, hrb_eq⟩; subst rb
+        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k s rd ra)) ?_
+        rintro s' ⟨rv, st, hrv, hrvz, halu, rfl⟩
+        exact ⟨OpPostZ.of_set64 (by rw [hrv, hrb, hra, AluBinKind.comm_eq hcomm])
+          (fun _ hw => by rw [hrvz hw, hrb, hra, AluBinKind.comm_eq hcomm])
+          (updFlags_maskAll _ _), fun _ => by
+            simpa [hrb, hra, AluBinKind.comm_eq hcomm] using halu⟩
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hm
+        by_cases h3 : (k == .sub) && (rb == rd)
+        · simp only [h3, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
+          rcases hm with ⟨rfl, rfl⟩
+          simp only [emitClean_cons, emitClean_nil]
+          have h3' : k = .sub ∧ rb = rd := by cases k <;> simp_all [beq_reg64_iff]
+          rcases h3' with ⟨rfl, rfl⟩
+          have hra_ne : ra ≠ rb := fun h => h1 ((beq_reg64_iff ra rb).2 h)
+          refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_negW w s rb)) ?_
+          rintro s1 ⟨rv1, st1, hrv1, rfl⟩
+          refine Program.wp.mono
+            (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w .add _ rb ra)) ?_
+          rintro s2 ⟨rv2, st2, hrv2, hrv2z, halu, rfl⟩
+          have hres : rv2.setWidth w.bits = va - vb := by
+            rw [hrv2, Reg64s.get64_set64_same, hrv1, hrb,
+              Reg64s.get64_set64_of_ne _ rb ra _ hra_ne.symm, hra, AluBinKind.eval,
+              BitVec.add_comm, ← BitVec.sub_eq_add_neg]
+          have hadd : rv1.setWidth w.bits +
+              ((s.regs.set64 rb rv1).get64 ra).setWidth w.bits = va - vb := by
+            rw [hrv1, hrb, Reg64s.get64_set64_of_ne _ rb ra _ hra_ne.symm, hra,
+              BitVec.add_comm, ← BitVec.sub_eq_add_neg]
+          refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same]; exact hres),
+            rfl, x64_frame_of_eq (fun r hr => by
+              simp only [List.mem_cons, not_or] at hr; simp [hr.1])
+            rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
+            rw [Reg64s.get64_set64_same, hrv2z hw, ← hrv2, hres]; rfl⟩, fun _ => by
+            simp only [AluFlagOk, AluBinKind.eval] at halu ⊢
+            simp only [Reg64s.get64_set64_same] at halu
+            simp only [hadd] at halu; exact halu⟩
+        · simp only [h3, Bool.false_eq_true, ↓reduceIte] at hm
+          cases hlea : opBinLeaReg? w k ra rb rd with
+          | some res =>
+            rw [hlea] at hm; simp only [Option.some.injEq] at hm; subst res
+            exact opBin_leaReg_z z32 w k ra rb rd va vb s hlea hra hrb
+          | none =>
+            rw [hlea] at hm; dsimp only at hm
+            by_cases h4 : rb != rd
+            · simp only [h4, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
+              rcases hm with ⟨rfl, rfl⟩
+              simp only [emitClean_cons, emitClean_nil]
+              have hrb_ne := (bne_reg64_iff rb rd).1 h4
+              refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movW w s rd ra)) ?_
+              rintro s1 rfl
+              refine Program.wp.mono
+                (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k _ rd rb)) ?_
+              rintro s2 ⟨rv2, st2, hrv2, hrv2z, halu, rfl⟩
+              have hres : rv2.setWidth w.bits = k.eval va vb := by
+                rw [hrv2, Reg64s.get64_set64_same, setWidth_movWVal, hra,
+                  Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm, hrb]
+              refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same]; exact hres),
+                rfl, x64_frame_of_eq (fun r hr => by
+                  simp only [List.mem_cons, not_or] at hr; simp [hr.1])
+                rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
+                rw [Reg64s.get64_set64_same, hrv2z hw, Reg64s.get64_set64_same,
+                  setWidth_movWVal, hra, Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm,
+                  hrb]⟩, fun _ => by
+                rw [Reg64s.get64_set64_same, setWidth_movWVal, hra,
+                  Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm, hrb] at halu
+                exact halu⟩
+            · simp only [h4, Bool.false_eq_true, ↓reduceIte,
+                Option.some.injEq, Prod.mk.injEq] at hm
+              rcases hm with ⟨rfl, rfl⟩
+              simp only [emitClean_cons, emitClean_nil]
+              have hrb11 := (ne_of_not_mem_x64Scratch (hargs rb (by simp [PArg.gprs]))).2
+              refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movW w s .r11 ra)) ?_
+              rintro s1 rfl
+              refine Program.wp.cons
+                (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k _ .r11 rb)) ?_
+              rintro s2 ⟨rv2, st2, hrv2, _, halu, rfl⟩
+              refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w _ rd .r11)) ?_
+              rintro s3 rfl
+              have h11 : (rv2.setWidth w.bits) = k.eval va vb := by
+                rw [hrv2, Reg64s.get64_set64_same, setWidth_movWVal, hra,
+                  Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb]
+              refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by
+                  rw [Reg64s.get64_set64_same, setWidth_movWVal,
+                    Reg64s.get64_set64_same, h11]),
+                rfl, x64_frame_of_eq (fun r hr => by
+                  simp only [List.mem_cons, not_or] at hr; simp [hr.1, hr.2.2.1])
+                rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
+                subst hw; dsimp only [movWVal]
+                rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same, h11]⟩,
+                fun _ => by
+                  rw [Reg64s.get64_set64_same, setWidth_movWVal, hra,
+                    Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb] at halu
+                  exact halu⟩
+  · rename_i ra cb; rcases hpb with rfl
+    exact opBin_immFb_z z32 w k ra rd cb va s hrd (hargs ra (by simp [PArg.gprs])) hpa.2 hm
+  · rename_i ca rb; rcases hpa with rfl; have hrb := hpb.2
+    split at hm
+    · rename_i hsub0
+      have hsub0' : k = .sub ∧ ca = 0#w.bits := by cases k <;> simp_all [beq_iff_eq]
+      rcases hsub0' with ⟨rfl, rfl⟩
+      simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
+      simp only [emitClean_append, emitClean_ite, emitClean_cons, emitClean_nil]
+      rw [AluBinKind.eval, BitVec.zero_sub]
+      refine Program.wp.append (wp_optMovW w s rd rb hrb) ?_
+      rintro s1 ⟨hrd1, hr1, hm1, hz1, _⟩
+      refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_negW_z w s1 rd)) ?_
+      rintro s2 ⟨rv, st, hrv, hrvz, hzf, rfl⟩
+      refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same, hrv, hrd1]),
+        hm1, x64_frame_of_eq (fun r hr => by
+          simp only [List.mem_cons, not_or] at hr
+          rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1), hr1 r hr.1])
+        hz1 (updFlags_maskAll _ _)⟩, fun _ hw => by
+        rw [Reg64s.get64_set64_same, hrvz hw, hrd1]⟩, fun _ => by
+        simpa [AluFlagOk, hrd1] using hzf⟩
+    · split at hm
+      · rename_i hcomm
+        rw [AluBinKind.comm_eq hcomm]
+        exact opBin_immFb_z z32 w k rb rd ca vb s hrd (hargs rb (by simp [PArg.gprs])) hrb hm
+      · rename_i hnotcomm
+        have hk : k = .sub := by cases k <;> simp_all [AluBinKind.isComm]
+        subst hk
+        simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
+        simp only [emitClean_cons, emitClean_nil]
+        have hrb11 := (ne_of_not_mem_x64Scratch (hargs rb (by simp [PArg.gprs]))).2
+        refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_moviD s .r11 (ca.setWidth 64))) ?_
+        rintro s1 rfl
+        refine Program.wp.cons
+          (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w .sub _ .r11 rb)) ?_
+        rintro s2 ⟨rv2, st2, hrv2, _, halu, rfl⟩
+        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w _ rd .r11)) ?_
+        rintro s3 rfl
+        have h11 : rv2.setWidth w.bits = ca - vb := by
+          rw [hrv2, Reg64s.get64_set64_same, setWidth_64_setWidth,
+            Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb]; simp [AluBinKind.eval]
+        refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by
+            rw [Reg64s.get64_set64_same, setWidth_movWVal, Reg64s.get64_set64_same, h11]
+            simp [AluBinKind.eval]),
+          rfl, x64_frame_of_eq (fun r hr => by
+            simp only [List.mem_cons, not_or] at hr; simp [hr.1, hr.2.2.1])
+          rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
+          subst hw; dsimp only [movWVal]
+          rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same, h11]
+          simp [AluBinKind.eval]⟩, fun _ => by
+          simp only [AluFlagOk, AluBinKind.eval, Width.bits] at halu ⊢
+          simp only [Reg64s.get64_set64_same, setWidth_64_setWidth,
+            Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb] at halu
+          exact halu⟩
+  · rename_i ca cb; rcases hpa with rfl; rcases hpb with rfl
+    simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
+    simp only [emitClean_cons, emitClean_nil]
+    refine Program.wp.mono
+      (Directive.FallsTo.wp (fallsTo_moviD s rd ((k.eval ca cb).setWidth 64))) ?_
+    rintro s' rfl
+    exact ⟨OpPostZ.of_set64 (setWidth_64_setWidth w _) (fun _ _ => rfl)
+      (updFlags_of_status_eq rfl _), fun h => absurd rfl h⟩
+
+private theorem opBinIns_disp_nonAddSub (w : Width) (k : AluBinKind)
+    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) (off : Int64)
+    (hk1 : k ≠ .add) (hk2 : k ≠ .sub) :
+    opBinIns w k pa pb rd (.disp off) = opBinIns w k pa pb rd .default := by
+  cases k with
+  | add => exact absurd rfl hk1
+  | sub => exact absurd rfl hk2
+  | _ =>
+    unfold opBinIns; dsimp +zetaHave only
+    by_cases hwf : ((w == .W32 || w == .W64) && fitsImm32 off.toBitVec) = true
+    · simp only [hwf, ↓reduceIte]
+    · simp only [hwf, Bool.false_eq_true, ↓reduceIte]
+
+private theorem opBinIns_decInc_nonAddSub (w : Width) (k : AluBinKind)
+    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64)
+    (hk1 : k ≠ .add) (hk2 : k ≠ .sub) :
+    opBinIns w k pa pb rd .decInc = opBinIns w k pa pb rd .default := by
+  cases k with
+  | add => exact absurd rfl hk1
+  | sub => exact absurd rfl hk2
+  | _ => unfold opBinIns; dsimp +zetaHave only
+
 private theorem opBin_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
     (k : AluBinKind) {pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {rd : Reg64}
     {vh : VariantHint} {c : List Instr} {clob : FlagMask} {va vb : BitVec w.bits}
-    {s : MachineData} (hz32 : z32 = true → w = .W32)
+    {s : MachineData} (_hz32 : z32 = true → w = .W32)
     (hc : opBinIns w k pa pb rd vh = some (c, clob))
     (hrd : rd ∉ x64Scratch) (hargs : ∀ r ∈ pa.gprs ++ pb.gprs, r ∉ x64Scratch)
     (hpa : x64Mach.PArgHolds s (.bits w.bits) pa va)
     (hpb : x64Mach.PArgHolds s (.bits w.bits) pb vb) :
     _root_.Program.wp (emitClean c) (OpPostAluZ z32 w k rd (k.eval va vb) clob s) E s := by
-  have hdisp_spec (off : Int64)
-      (hwf : ((w == .W32 || w == .W64) && fitsImm32 off.toBitVec) = true)
-      (rb : Reg64)
-      (heqv : (s.regs.get64 rb).setWidth w.bits + off.toBitVec.setWidth w.bits = k.eval va vb)
-      (hc_eq : c = [x64InsI w (.lea (regW w rd) (atDisp rb off))]) (hcl : clob = maskNone) :
-      _root_.Program.wp (emitClean c) (OpPostAluZ z32 w k rd (k.eval va vb) clob s) E s := by
-    subst hc_eq; subst hcl
-    simp only [emitClean_cons, emitClean_nil]
-    have hw3264 : w = .W32 ∨ w = .W64 := by
-      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_width_iff] at hwf; exact hwf.1
-    refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_leaDisp_z w hw3264 s rd rb off)) ?_
-    rintro s' ⟨rv, hrv, hrvz, rfl⟩
-    exact ⟨OpPostZ.of_set64 (by rw [hrv, heqv]) (fun _ hw => by rw [hrvz hw, heqv])
-      (updFlags_of_status_eq rfl _), fun h => absurd rfl h⟩
-  have himm_fb : ∀ (ra : Reg64) (cb va' : BitVec w.bits),
-      ra ∉ x64Scratch → (s.regs.get64 ra).setWidth w.bits = va' →
-      some ((opBinLeaImm? w k ra cb rd <|> opBinLeaMul? w k ra cb rd).getD
-        (if w != .W64 || fitsImm32 (cb.setWidth 64) then
-          ((if ra == rd then [] else [movWI w rd ra]) ++ [aluBinI w k rd (immBitsOp w cb)],
-            maskAll)
-        else
-          ([moviI .r10 (cb.setWidth 64)] ++ (if ra == rd then [] else [movWI w rd ra]) ++
-            [aluBinI w k rd (.reg (regW w .r10))], maskAll))) = some (c, clob) →
-      _root_.Program.wp (emitClean c) (OpPostAluZ z32 w k rd (k.eval va' cb) clob s) E s := by
-    intro ra cb va' hra_sc hra hm
-    simp only [Option.some.injEq] at hm
-    cases hlea : opBinLeaImm? w k ra cb rd with
-    | some res =>
-      rw [hlea] at hm; change res = (c, clob) at hm
-      subst res; exact opBin_leaImm_z z32 w k ra rd cb va' s hlea hra
-    | none =>
-      rw [hlea] at hm
-      cases hmul : opBinLeaMul? w k ra cb rd with
-      | some res =>
-        rw [hmul] at hm; change res = (c, clob) at hm; subst res
-        have hkmul := opBinLeaMul_isMul hmul
-        refine Program.wp.mono (opBin_leaMul_z z32 w k ra rd cb va' s hmul hra) ?_
-        rintro s' hpost; exact ⟨hpost, fun _ => by subst hkmul; trivial⟩
-      | none =>
-        have hor : (none <|> (none : Option (List Instr × FlagMask))) = none := rfl
-        rw [hmul, hor, Option.getD_none] at hm
-        have hpair := @opBin_regImm_z _ E z32 w k ra rd cb va' s hrd hra_sc hra
-        dsimp +zetaHave only at hpair; rw [hm] at hpair; exact hpair
-  have hcore : ∀ (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (va vb : BitVec w.bits),
-      x64Mach.PArgHolds s (.bits w.bits) pa va → x64Mach.PArgHolds s (.bits w.bits) pb vb →
-      (∀ r ∈ pa.gprs ++ pb.gprs, r ∉ x64Scratch) →
-      (match pa, pb with
-      | .imm ca, .imm cb => some ([moviI rd ((k.eval ca cb).setWidth 64)], maskNone)
-      | .gpr ra, .gpr rb =>
-        if ra == rd then some ([aluBinI w k rd (.reg (regW w rb))], maskAll)
-        else if k.isComm && rb == rd then some ([aluBinI w k rd (.reg (regW w ra))], maskAll)
-        else if k == .sub && rb == rd then
-          some ([x64InsI w (.neg (.reg (regW w rd))),
-                 aluBinI w .add rd (.reg (regW w ra))], maskAll)
-        else match opBinLeaReg? w k ra rb rd with
-          | some res => some res
-          | none =>
-            if rb != rd then
-              some ([movWI w rd ra, aluBinI w k rd (.reg (regW w rb))], maskAll)
-            else
-              some ([movWI w .r11 ra, aluBinI w k .r11 (.reg (regW w rb)),
-                     movWI w rd .r11], maskAll)
-      | .gpr ra, .imm cb =>
-        some ((opBinLeaImm? w k ra cb rd <|> opBinLeaMul? w k ra cb rd).getD
-          (if w != .W64 || fitsImm32 (cb.setWidth 64) then
-            ((if ra == rd then [] else [movWI w rd ra]) ++
-              [aluBinI w k rd (immBitsOp w cb)], maskAll)
-          else
-            ([moviI .r10 (cb.setWidth 64)] ++ (if ra == rd then [] else [movWI w rd ra]) ++
-              [aluBinI w k rd (.reg (regW w .r10))], maskAll)))
-      | .imm ca, .gpr rb =>
-        if k == .sub && ca == 0 then
-          some ((if rb == rd then [] else [movWI w rd rb]) ++
-            [x64InsI w (.neg (.reg (regW w rd)))], maskAll)
-        else if k.isComm then
-          some ((opBinLeaImm? w k rb ca rd <|> opBinLeaMul? w k rb ca rd).getD
-            (if w != .W64 || fitsImm32 (ca.setWidth 64) then
-              ((if rb == rd then [] else [movWI w rd rb]) ++
-                [aluBinI w k rd (immBitsOp w ca)], maskAll)
-            else
-              ([moviI .r10 (ca.setWidth 64)] ++ (if rb == rd then [] else [movWI w rd rb]) ++
-                [aluBinI w k rd (.reg (regW w .r10))], maskAll)))
-        else
-          some ([moviI .r11 (ca.setWidth 64), aluBinI w .sub .r11 (.reg (regW w rb)),
-                 movWI w rd .r11], maskAll)
-      | _, _ => none) = some (c, clob) →
-      _root_.Program.wp (emitClean c) (OpPostAluZ z32 w k rd (k.eval va vb) clob s) E s := by
-    intro pa' pb' va' vb' hpa' hpb' hargs' hm
-    cases pa' <;> cases pb' <;> simp only at hm <;> try contradiction
-    · rename_i ra rb; have hra := hpa'.2; have hrb := hpb'.2
-      by_cases h1 : ra == rd
-      · have h1eq := (beq_reg64_iff ra rd).1 h1; subst ra
-        simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-        rcases hm with ⟨rfl, rfl⟩
-        simp only [emitClean_cons, emitClean_nil]
-        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k s rd rb)) ?_
-        rintro s' ⟨rv, st, hrv, hrvz, halu, rfl⟩
-        exact ⟨OpPostZ.of_set64 (by rw [hrv, hra, hrb]) (fun _ hw => by rw [hrvz hw, hra, hrb])
-          (updFlags_maskAll _ _), fun _ => by simpa [hra, hrb] using halu⟩
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hm
-        by_cases h2 : k.isComm && (rb == rd)
-        · simp only [h2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          simp only [emitClean_cons, emitClean_nil]
-          simp only [Bool.and_eq_true, beq_reg64_iff] at h2
-          rcases h2 with ⟨hcomm, hrb_eq⟩; subst rb
-          refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k s rd ra)) ?_
-          rintro s' ⟨rv, st, hrv, hrvz, halu, rfl⟩
-          exact ⟨OpPostZ.of_set64 (by rw [hrv, hrb, hra, AluBinKind.comm_eq hcomm])
-            (fun _ hw => by rw [hrvz hw, hrb, hra, AluBinKind.comm_eq hcomm])
-            (updFlags_maskAll _ _), fun _ => by
-              simpa [hrb, hra, AluBinKind.comm_eq hcomm] using halu⟩
-        · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hm
-          by_cases h3 : (k == .sub) && (rb == rd)
-          · simp only [h3, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-            rcases hm with ⟨rfl, rfl⟩
-            simp only [emitClean_cons, emitClean_nil]
-            have h3' : k = .sub ∧ rb = rd := by cases k <;> simp_all [beq_reg64_iff]
-            rcases h3' with ⟨rfl, rfl⟩
-            have hra_ne : ra ≠ rb := fun h => h1 ((beq_reg64_iff ra rb).2 h)
-            refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_negW w s rb)) ?_
-            rintro s1 ⟨rv1, st1, hrv1, rfl⟩
-            refine Program.wp.mono
-              (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w .add _ rb ra)) ?_
-            rintro s2 ⟨rv2, st2, hrv2, hrv2z, halu, rfl⟩
-            have hres : rv2.setWidth w.bits = va' - vb' := by
-              rw [hrv2, Reg64s.get64_set64_same, hrv1, hrb,
-                Reg64s.get64_set64_of_ne _ rb ra _ hra_ne.symm, hra, AluBinKind.eval,
-                BitVec.add_comm, ← BitVec.sub_eq_add_neg]
-            have hadd : rv1.setWidth w.bits +
-                ((s.regs.set64 rb rv1).get64 ra).setWidth w.bits = va' - vb' := by
-              rw [hrv1, hrb, Reg64s.get64_set64_of_ne _ rb ra _ hra_ne.symm, hra,
-                BitVec.add_comm, ← BitVec.sub_eq_add_neg]
-            refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same]; exact hres),
-              rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
-              rw [Reg64s.get64_set64_same, hrv2z hw, ← hrv2, hres]; rfl⟩, fun _ => by
-              simp only [AluFlagOk, AluBinKind.eval] at halu ⊢
-              simp only [Reg64s.get64_set64_same] at halu
-              simp only [hadd] at halu; exact halu⟩
-            · intro r hr; simp only [List.mem_cons, not_or] at hr
-              rw [Reg64s.get64_set64_of_ne _ rb r _ (Ne.symm hr.1),
-                Reg64s.get64_set64_of_ne _ rb r _ (Ne.symm hr.1)]
-          · simp only [h3, Bool.false_eq_true, ↓reduceIte] at hm
-            cases hlea : opBinLeaReg? w k ra rb rd with
-            | some res =>
-              rw [hlea] at hm; simp only [Option.some.injEq] at hm; subst res
-              exact opBin_leaReg_z z32 w k ra rb rd va' vb' s hlea hra hrb
-            | none =>
-              rw [hlea] at hm; dsimp only at hm
-              by_cases h4 : rb != rd
-              · simp only [h4, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-                rcases hm with ⟨rfl, rfl⟩
-                simp only [emitClean_cons, emitClean_nil]
-                have hrb_ne := (bne_reg64_iff rb rd).1 h4
-                refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movW w s rd ra)) ?_
-                rintro s1 rfl
-                refine Program.wp.mono
-                  (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k _ rd rb)) ?_
-                rintro s2 ⟨rv2, st2, hrv2, hrv2z, halu, rfl⟩
-                have hres : rv2.setWidth w.bits = k.eval va' vb' := by
-                  rw [hrv2, Reg64s.get64_set64_same, setWidth_movWVal, hra,
-                    Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm, hrb]
-                refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same]; exact hres),
-                  rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
-                  rw [Reg64s.get64_set64_same, hrv2z hw, Reg64s.get64_set64_same,
-                    setWidth_movWVal, hra, Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm,
-                    hrb]⟩, fun _ => by
-                  rw [Reg64s.get64_set64_same, setWidth_movWVal, hra,
-                    Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm, hrb] at halu
-                  exact halu⟩
-                · intro r hr; simp only [List.mem_cons, not_or] at hr
-                  rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1),
-                    Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1)]
-              · simp only [h4, Bool.false_eq_true, ↓reduceIte,
-                  Option.some.injEq, Prod.mk.injEq] at hm
-                rcases hm with ⟨rfl, rfl⟩
-                simp only [emitClean_cons, emitClean_nil]
-                have hrb11 := (ne_of_not_mem_x64Scratch (hargs' rb (by simp [PArg.gprs]))).2
-                refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movW w s .r11 ra)) ?_
-                rintro s1 rfl
-                refine Program.wp.cons
-                  (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k _ .r11 rb)) ?_
-                rintro s2 ⟨rv2, st2, hrv2, _, halu, rfl⟩
-                refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w _ rd .r11)) ?_
-                rintro s3 rfl
-                have h11 : (rv2.setWidth w.bits) = k.eval va' vb' := by
-                  rw [hrv2, Reg64s.get64_set64_same, setWidth_movWVal, hra,
-                    Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb]
-                refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by
-                    rw [Reg64s.get64_set64_same, setWidth_movWVal,
-                      Reg64s.get64_set64_same, h11]),
-                  rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
-                  subst hw; dsimp only [movWVal]
-                  rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same, h11]⟩,
-                  fun _ => by
-                    rw [Reg64s.get64_set64_same, setWidth_movWVal, hra,
-                      Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb] at halu
-                    exact halu⟩
-                · intro r hr; simp only [List.mem_cons, not_or] at hr
-                  rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1),
-                    Reg64s.get64_set64_of_ne _ .r11 r _ (Ne.symm hr.2.2.1),
-                    Reg64s.get64_set64_of_ne _ .r11 r _ (Ne.symm hr.2.2.1)]
-    · rename_i ra cb; rcases hpb' with rfl
-      exact himm_fb ra cb va' (hargs' ra (by simp [PArg.gprs])) hpa'.2 hm
-    · rename_i ca rb; rcases hpa' with rfl; have hrb := hpb'.2
-      split at hm
-      · rename_i hsub0
-        have hsub0' : k = .sub ∧ ca = 0#w.bits := by cases k <;> simp_all [beq_iff_eq]
-        rcases hsub0' with ⟨rfl, rfl⟩
-        simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
-        simp only [emitClean_append, emitClean_ite, emitClean_cons, emitClean_nil]
-        rw [AluBinKind.eval, BitVec.zero_sub]
-        refine Program.wp.append (wp_optMovW w s rd rb hrb) ?_
-        rintro s1 ⟨hrd1, hr1, hm1, hz1, _⟩
-        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_negW_z w s1 rd)) ?_
-        rintro s2 ⟨rv, st, hrv, hrvz, hzf, rfl⟩
-        refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same, hrv, hrd1]),
-          hm1, x64_frame_of_eq ?_ hz1 (updFlags_maskAll _ _)⟩, fun _ hw => by
-          rw [Reg64s.get64_set64_same, hrvz hw, hrd1]⟩, fun _ => by
-          simpa [AluFlagOk, hrd1] using hzf⟩
-        intro r hr; simp only [List.mem_cons, not_or] at hr
-        rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1), hr1 r hr.1]
-      · split at hm
-        · rename_i hcomm
-          rw [AluBinKind.comm_eq hcomm]
-          exact himm_fb rb ca vb' (hargs' rb (by simp [PArg.gprs])) hrb hm
-        · rename_i hnotcomm
-          have hk : k = .sub := by cases k <;> simp_all [AluBinKind.isComm]
-          subst hk
-          simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
-          simp only [emitClean_cons, emitClean_nil]
-          have hrb11 := (ne_of_not_mem_x64Scratch (hargs' rb (by simp [PArg.gprs]))).2
-          refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_moviD s .r11 (ca.setWidth 64))) ?_
-          rintro s1 rfl
-          refine Program.wp.cons
-            (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w .sub _ .r11 rb)) ?_
-          rintro s2 ⟨rv2, st2, hrv2, _, halu, rfl⟩
-          refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w _ rd .r11)) ?_
-          rintro s3 rfl
-          have h11 : rv2.setWidth w.bits = ca - vb' := by
-            rw [hrv2, Reg64s.get64_set64_same, setWidth_64_setWidth,
-              Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb]; simp [AluBinKind.eval]
-          refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by
-              rw [Reg64s.get64_set64_same, setWidth_movWVal, Reg64s.get64_set64_same, h11]
-              simp [AluBinKind.eval]),
-            rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
-            subst hw; dsimp only [movWVal]
-            rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same, h11]
-            simp [AluBinKind.eval]⟩, fun _ => by
-            simp only [AluFlagOk, AluBinKind.eval, Width.bits] at halu ⊢
-            simp only [Reg64s.get64_set64_same, setWidth_64_setWidth,
-              Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb] at halu
-            exact halu⟩
-          · intro r hr; simp only [List.mem_cons, not_or] at hr
-            rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1),
-              Reg64s.get64_set64_of_ne _ .r11 r _ (Ne.symm hr.2.2.1),
-              Reg64s.get64_set64_of_ne _ .r11 r _ (Ne.symm hr.2.2.1)]
-    · rename_i ca cb; rcases hpa' with rfl; rcases hpb' with rfl
-      simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
-      simp only [emitClean_cons, emitClean_nil]
-      refine Program.wp.mono
-        (Directive.FallsTo.wp (fallsTo_moviD s rd ((k.eval ca cb).setWidth 64))) ?_
-      rintro s' rfl
-      exact ⟨OpPostZ.of_set64 (setWidth_64_setWidth w _) (fun _ _ => rfl)
-        (updFlags_of_status_eq rfl _), fun h => absurd rfl h⟩
-  unfold opBinIns at hc; dsimp +zetaHave only at hc
   cases vh with
   | default | adcx | adox | mulxFast | noFlags =>
-    cases pa with
-    | vec _ => simp at hc
-    | gpr ra =>
-      cases pb with
-      | vec _ => simp at hc
-      | gpr rb => dsimp +zetaHave only at hc; exact hcore (.gpr ra) (.gpr rb) va vb hpa hpb hargs hc
-      | imm cb => dsimp +zetaHave only at hc; exact hcore (.gpr ra) (.imm cb) va vb hpa hpb hargs hc
-    | imm ca =>
-      cases pb with
-      | vec _ => simp at hc
-      | gpr rb => dsimp +zetaHave only at hc; exact hcore (.imm ca) (.gpr rb) va vb hpa hpb hargs hc
-      | imm cb => dsimp +zetaHave only at hc; exact hcore (.imm ca) (.imm cb) va vb hpa hpb hargs hc
+    exact opBin_core_z z32 w k rd s hrd pa pb va vb hpa hpb hargs hc
   | disp off =>
     by_cases hwf : ((w == .W32 || w == .W64) && fitsImm32 off.toBitVec) = true
-    · simp only [hwf, ↓reduceIte] at hc
-      cases k <;> cases pa <;> cases pb <;> (try dsimp +zetaHave only at hc) <;> (
-        try (rename_i ra rb; exact hcore (.gpr ra) (.gpr rb) va vb hpa hpb hargs hc);
-        try (rename_i ra cb; exact hcore (.gpr ra) (.imm cb) va vb hpa hpb hargs hc);
-        try (rename_i ca rb; exact hcore (.imm ca) (.gpr rb) va vb hpa hpb hargs hc);
-        try (rename_i ca cb; exact hcore (.imm ca) (.imm cb) va vb hpa hpb hargs hc);
-        try contradiction)
-      · rename_i rb cb; rcases hpb with rfl
-        by_cases hoff : (off.toBitVec.setWidth w.bits == cb) = true
-        · simp only [hoff, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
-          exact hdisp_spec off hwf rb (by rw [hpa.2, beq_iff_eq.mp hoff]; rfl) hc.1.symm hc.2.symm
-        · simp only [hoff, Bool.false_eq_true, ↓reduceIte] at hc
-          exact hcore (.gpr rb) (.imm cb) va cb hpa rfl hargs hc
-      · rename_i ca rb; rcases hpa with rfl
-        by_cases hoff : (off.toBitVec.setWidth w.bits == ca) = true
-        · simp only [hoff, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
-          exact hdisp_spec off hwf rb
-            (by rw [hpb.2, beq_iff_eq.mp hoff, AluBinKind.eval, BitVec.add_comm])
-            hc.1.symm hc.2.symm
-        · simp only [hoff, Bool.false_eq_true, ↓reduceIte] at hc
-          exact hcore (.imm ca) (.gpr rb) ca vb rfl hpb hargs hc
-      · rename_i rb cb; rcases hpb with rfl
+    · cases k with
+      | add =>
+        unfold opBinIns at hc; simp only [hwf, ↓reduceIte] at hc
+        cases pa <;> cases pb <;>
+          try exact opBin_core_z z32 w .add rd s hrd _ _ _ _ hpa hpb hargs hc
+        · rename_i rb cb; rcases hpb with rfl
+          by_cases hoff : (off.toBitVec.setWidth w.bits == cb) = true
+          · simp only [hoff, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
+            exact opBin_disp_spec z32 w .add rd rb off va cb s hwf
+              (by rw [hpa.2, beq_iff_eq.mp hoff]; rfl) hc.1.symm hc.2.symm
+          · simp only [hoff, Bool.false_eq_true, ↓reduceIte] at hc
+            exact opBin_core_z z32 w .add rd s hrd (.gpr rb) (.imm cb) va cb hpa rfl hargs hc
+        · rename_i ca rb; rcases hpa with rfl
+          by_cases hoff : (off.toBitVec.setWidth w.bits == ca) = true
+          · simp only [hoff, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
+            exact opBin_disp_spec z32 w .add rd rb off ca vb s hwf
+              (by rw [hpb.2, beq_iff_eq.mp hoff, AluBinKind.eval, BitVec.add_comm])
+              hc.1.symm hc.2.symm
+          · simp only [hoff, Bool.false_eq_true, ↓reduceIte] at hc
+            exact opBin_core_z z32 w .add rd s hrd (.imm ca) (.gpr rb) ca vb rfl hpb hargs hc
+      | sub =>
+        unfold opBinIns at hc; simp only [hwf, ↓reduceIte] at hc
+        cases pa <;> cases pb <;>
+          try exact opBin_core_z z32 w .sub rd s hrd _ _ _ _ hpa hpb hargs hc
+        rename_i rb cb; rcases hpb with rfl
         by_cases hoff : ((-off.toBitVec).setWidth w.bits == cb) = true
         · simp only [hoff, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
           have hn : off.toBitVec.setWidth w.bits = -cb := by
             rw [← beq_iff_eq.mp hoff, setWidth_neg_le (width_bits_le_64 w), BitVec.neg_neg]
-          exact hdisp_spec off hwf rb
+          exact opBin_disp_spec z32 w .sub rd rb off va cb s hwf
             (by rw [hpa.2, hn, AluBinKind.eval, BitVec.sub_eq_add_neg]) hc.1.symm hc.2.symm
         · simp only [hoff, Bool.false_eq_true, ↓reduceIte] at hc
-          exact hcore (.gpr rb) (.imm cb) va cb hpa rfl hargs hc
-    · simp only [hwf, Bool.false_eq_true, ↓reduceIte] at hc
-      cases pa with
-      | vec _ => simp at hc
-      | gpr ra =>
-        cases pb with
-        | vec _ => simp at hc
-        | gpr rb =>
-          dsimp +zetaHave only at hc; exact hcore (.gpr ra) (.gpr rb) va vb hpa hpb hargs hc
-        | imm cb =>
-          dsimp +zetaHave only at hc; exact hcore (.gpr ra) (.imm cb) va vb hpa hpb hargs hc
-      | imm ca =>
-        cases pb with
-        | vec _ => simp at hc
-        | gpr rb =>
-          dsimp +zetaHave only at hc; exact hcore (.imm ca) (.gpr rb) va vb hpa hpb hargs hc
-        | imm cb =>
-          dsimp +zetaHave only at hc; exact hcore (.imm ca) (.imm cb) va vb hpa hpb hargs hc
+          exact opBin_core_z z32 w .sub rd s hrd (.gpr rb) (.imm cb) va cb hpa rfl hargs hc
+      | _ =>
+        rw [opBinIns_disp_nonAddSub w _ pa pb rd off (by decide) (by decide)] at hc
+        exact opBin_core_z z32 w _ rd s hrd pa pb va vb hpa hpb hargs hc
+    · unfold opBinIns at hc; simp only [hwf, Bool.false_eq_true, ↓reduceIte] at hc
+      exact opBin_core_z z32 w k rd s hrd pa pb va vb hpa hpb hargs hc
   | decInc =>
-    cases k <;> cases pa <;> cases pb <;> (try dsimp +zetaHave only at hc) <;> (
-      try (rename_i ra rb; exact hcore (.gpr ra) (.gpr rb) va vb hpa hpb hargs hc);
-      try (rename_i ra cb; exact hcore (.gpr ra) (.imm cb) va vb hpa hpb hargs hc);
-      try (rename_i ca rb; exact hcore (.imm ca) (.gpr rb) va vb hpa hpb hargs hc);
-      try (rename_i ca cb; exact hcore (.imm ca) (.imm cb) va vb hpa hpb hargs hc);
-      try contradiction)
-    · rename_i ra cb; rcases hpb with rfl
-      by_cases h1 : (cb == 1#w.bits) = true
-      · simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
-        rcases hc with ⟨rfl, rfl⟩; rcases beq_iff_eq.mp h1 with rfl
-        exact opBin_incDec_z z32 w .add (Or.inl rfl) true ra rd va s hpa.2
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hc
-        by_cases h2 : (cb == -1#w.bits) = true
-        · simp only [h2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
-          rcases hc with ⟨rfl, rfl⟩; rcases beq_iff_eq.mp h2 with rfl
-          simpa [AluBinKind.eval, BitVec.sub_eq_add_neg] using
-            opBin_incDec_z z32 w .add (Or.inl rfl) false ra rd va s hpa.2
-        · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hc
-          exact hcore (.gpr ra) (.imm cb) va cb hpa rfl hargs hc
-    · rename_i ca rb; rcases hpa with rfl
-      by_cases h1 : (ca == 1#w.bits) = true
-      · simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
-        rcases hc with ⟨rfl, rfl⟩; rcases beq_iff_eq.mp h1 with rfl
-        simpa [AluBinKind.eval, BitVec.add_comm] using
-          opBin_incDec_z z32 w .add (Or.inl rfl) true rb rd vb s hpb.2
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hc
-        exact hcore (.imm ca) (.gpr rb) ca vb rfl hpb hargs hc
-    · rename_i ra cb; rcases hpb with rfl
+    cases k with
+    | add =>
+      unfold opBinIns at hc; dsimp +zetaHave only at hc
+      cases pa <;> cases pb <;>
+        try exact opBin_core_z z32 w .add rd s hrd _ _ _ _ hpa hpb hargs hc
+      · rename_i ra cb; rcases hpb with rfl
+        by_cases h1 : (cb == 1#w.bits) = true
+        · simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
+          rcases hc with ⟨rfl, rfl⟩; rcases beq_iff_eq.mp h1 with rfl
+          exact opBin_incDec_z z32 w .add (Or.inl rfl) true ra rd va s hpa.2
+        · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hc
+          by_cases h2 : (cb == -1#w.bits) = true
+          · simp only [h2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
+            rcases hc with ⟨rfl, rfl⟩; rcases beq_iff_eq.mp h2 with rfl
+            simpa [AluBinKind.eval, BitVec.sub_eq_add_neg] using
+              opBin_incDec_z z32 w .add (Or.inl rfl) false ra rd va s hpa.2
+          · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hc
+            exact opBin_core_z z32 w .add rd s hrd (.gpr ra) (.imm cb) va cb hpa rfl hargs hc
+      · rename_i ca rb; rcases hpa with rfl
+        by_cases h1 : (ca == 1#w.bits) = true
+        · simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
+          rcases hc with ⟨rfl, rfl⟩; rcases beq_iff_eq.mp h1 with rfl
+          simpa [AluBinKind.eval, BitVec.add_comm] using
+            opBin_incDec_z z32 w .add (Or.inl rfl) true rb rd vb s hpb.2
+        · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hc
+          exact opBin_core_z z32 w .add rd s hrd (.imm ca) (.gpr rb) ca vb rfl hpb hargs hc
+    | sub =>
+      unfold opBinIns at hc; dsimp +zetaHave only at hc
+      cases pa <;> cases pb <;>
+        try exact opBin_core_z z32 w .sub rd s hrd _ _ _ _ hpa hpb hargs hc
+      rename_i ra cb; rcases hpb with rfl
       by_cases h1 : (cb == 1#w.bits) = true
       · simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
         rcases hc with ⟨rfl, rfl⟩; rcases beq_iff_eq.mp h1 with rfl
@@ -930,7 +900,10 @@ private theorem opBin_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
           simpa [AluBinKind.eval, BitVec.sub_eq_add_neg, BitVec.neg_neg] using
             opBin_incDec_z z32 w .sub (Or.inr rfl) true ra rd va s hpa.2
         · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hc
-          exact hcore (.gpr ra) (.imm cb) va cb hpa rfl hargs hc
+          exact opBin_core_z z32 w .sub rd s hrd (.gpr ra) (.imm cb) va cb hpa rfl hargs hc
+    | _ =>
+      rw [opBinIns_decInc_nonAddSub w _ pa pb rd (by decide) (by decide)] at hc
+      exact opBin_core_z z32 w _ rd s hrd pa pb va vb hpa hpb hargs hc
 
 theorem opBin_spec [Host] {E : Int64 → MachineData → Prop} (w : Width) (k : AluBinKind)
     {pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {rd : Reg64} {vh : VariantHint}

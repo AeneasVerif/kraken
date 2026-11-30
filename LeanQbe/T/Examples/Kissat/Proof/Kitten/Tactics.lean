@@ -13,8 +13,8 @@ import Kraken.SeparationTactics
 /-!
 # Scoped Pointer Tactics & Pure Array/BitVector Helpers (`Kissat.Proof.Kitten.Tactics`)
 
-Provides `K6PtrTactics` (`bv_c0` pointer-base normalization, `c0_load`/`c0_store` dynamic-array
-rules for all `17` `K6State` arrays, `k6_call`, `k6_maxV_call_step`, `k6Focus_hdr`,
+Provides `K6PtrTactics` (`bv_c0` pointer-base normalization for `K6Layout` & compact `K6Sub`,
+`c0_load`/`c0_store` dynamic-array rules, `k6_call`, `k6_maxV_call_step`, `k6Focus_hdr`,
 `k6Unfocus_hdr`) and pure bitvector/list/nodup/swap helpers shared across Kitten proofs.
 
 Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas.
@@ -41,26 +41,31 @@ open scoped K6MemATactics
 
 namespace K6PtrTactics
 
-attribute [scoped bv_c0] k6_bv32_zero k6_bv32_one k6_bv32_two k6_mv32_toNat
+attribute [scoped bv_c0] k6_bv32_zero k6_bv32_one k6_bv32_two k6_bv8_zero k6_bv8_one k6_bv8_two
+  k6_mv32_toNat k6_sub_mv32_toNat k6_sub_mc32_toNat
 
 @[scoped bv_c0] theorem k6_shl1_toNat (x : BitVec 32) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat % 2 ^ 32 := by
   simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
 
-private theorem k6_ptr_sw_mul (L : K6Layout) (kPtr : BitVec 64) (c off : Nat)
-    (hc : c ≤ 38) (hoff : off = 32 + c * L.maxV) :
-    kPtr + ((32 : BitVec 32) + BitVec.ofNat 32 c * L.mv32).setWidth 64 * 4 =
+@[scoped bv_c0] theorem k6_shl1_bv (x : BitVec 32) : x <<< 1#32 = x <<< (1 : Nat) := rfl
+@[scoped bv_c0] theorem k6_shl2_bv (x : BitVec 32) : x <<< 2#32 = x <<< (2 : Nat) := rfl
+@[scoped bv_c0] theorem k6_shr1_bv (x : BitVec 32) : x >>> 1#32 = x >>> (1 : Nat) := rfl
+
+private theorem k6_ptr_sw_mul (E : K6Sub) (kPtr : BitVec 64) (c off : Nat)
+    (hc : c ≤ 12) (hoff : off = 32 + c * E.effV) :
+    kPtr + ((32 : BitVec 32) + BitVec.ofNat 32 c * E.mv32).setWidth 64 * 4 =
       kPtr + BitVec.ofNat 64 (4 * off) := by
   subst hoff
-  have hm := L.hmaxV
-  have hmul : c * L.maxV ≤ 38 * 8192 := Nat.mul_le_mul hc hm.2
+  have hm := E.effV_bounds
+  have hmul : c * E.effV ≤ 12 * 8192 := Nat.mul_le_mul hc hm.2.1
   have hc32 : c % 2 ^ 32 = c := Nat.mod_eq_of_lt (by omega)
-  have hv32 : L.maxV % 2 ^ 32 = L.maxV := Nat.mod_eq_of_lt (by omega)
-  have hcm : (BitVec.ofNat 32 c * L.mv32).toNat = c * L.maxV := by
-    unfold K6Layout.mv32
+  have hv32 : E.effV % 2 ^ 32 = E.effV := Nat.mod_eq_of_lt (by omega)
+  have hcm : (BitVec.ofNat 32 c * E.mv32).toNat = c * E.effV := by
+    unfold K6Sub.mv32
     rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hc32, hv32,
       Nat.mod_eq_of_lt (by omega)]
-  have hadd : ((32 : BitVec 32) + BitVec.ofNat 32 c * L.mv32).toNat = 32 + c * L.maxV := by
+  have hadd : ((32 : BitVec 32) + BitVec.ofNat 32 c * E.mv32).toNat = 32 + c * E.effV := by
     rw [BitVec.toNat_add, hcm, show (32 : BitVec 32).toNat = 32 from rfl,
       Nat.mod_eq_of_lt (by omega)]
   congr 1; bv_omega
@@ -76,137 +81,281 @@ private theorem k6_ptr_sw_mul (L : K6Layout) (kPtr : BitVec 64) (c off : Nat)
   rw [show L.mv32 <<< 1#32 = L.mv32 <<< (1 : Nat) from rfl]
   exact k6_ptr_base L pScr
 
-@[scoped bv_c0] theorem k6_ptr_lvl_sw (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + (32 : BitVec 32).setWidth 64 * 4 = kPtr + BitVec.ofNat 64 (4 * L.oLvl) :=
-  k6_ptr_lvl L kPtr
+@[scoped bv_c0] theorem k6_ptr_lvl_sw (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + (32 : BitVec 32).setWidth 64 * 4 = kPtr + BitVec.ofNat 64 (4 * E.oLvl) :=
+  k6_ptr_lvl E kPtr
 
-@[scoped bv_c0] theorem k6_ptr_lvl_64 (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + 32#64 * 4 = kPtr + BitVec.ofNat 64 (4 * L.oLvl) :=
-  k6_ptr_lvl L kPtr
+@[scoped bv_c0] theorem k6_ptr_lvl_64 (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + 32#64 * 4 = kPtr + BitVec.ofNat 64 (4 * E.oLvl) :=
+  k6_ptr_lvl E kPtr
 
-@[scoped bv_c0] theorem k6_ptr_rsn (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + L.mv32).setWidth 64 * 4 = kPtr + BitVec.ofNat 64 (4 * L.oRsn) := by
-  have hm := L.hmaxV
-  unfold K6Layout.oRsn K6Layout.mv32
-  congr 1; bv_omega
+private theorem k6_ptr_chain (kPtr : BitVec 64) {o1 o2 : Nat} {d : BitVec 32}
+    (ho1 : o1 < 2 ^ 28) (hd : d.toNat + o1 = o2) :
+    (kPtr + BitVec.ofNat 64 (4 * o1)) + d.setWidth 64 * 4 = kPtr + BitVec.ofNat 64 (4 * o2) := by
+  have hdlt := d.isLt
+  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+  rw [show (4 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega : 4 * o1 < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : d.toNat < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : d.toNat * 4 < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 4 * o1 + d.toNat * 4 < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 4 * o2 < 2 ^ 64)]
+  omega
 
-@[scoped bv_c0] theorem k6_ptr_qprev (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (2 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oQPrev) :=
-  k6_ptr_sw_mul L kPtr 2 L.oQPrev (by decide) (by unfold K6Layout.oQPrev; omega)
+private theorem k6_ptr_direct (kPtr : BitVec 64) {o : Nat} {d : BitVec 32}
+    (hd : d.toNat = o) :
+    kPtr + d.setWidth 64 * 4 = kPtr + BitVec.ofNat 64 (4 * o) := by
+  have hdlt := d.isLt
+  congr 1; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, hd]
+  rw [show (4 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega : o < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : o * 4 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : 4 * o < 2 ^ 64)]
+  omega
 
-@[scoped bv_c0] theorem k6_ptr_qnext (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (3 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oQNext) :=
-  k6_ptr_sw_mul L kPtr 3 L.oQNext (by decide) (by unfold K6Layout.oQNext; omega)
+@[scoped bv_c0] theorem k6_ptr_rsn (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + E.mv32).setWidth 64 * 4 = kPtr + BitVec.ofNat 64 (4 * E.oRsn) := by
+  have hm := E.effV_bounds; have hmv := k6_sub_mv32_toNat E
+  exact k6_ptr_direct kPtr (by unfold K6Sub.oRsn; bv_omega)
 
-@[scoped bv_c0] theorem k6_ptr_qstampArr (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (4 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oQStamp) :=
-  k6_ptr_sw_mul L kPtr 4 L.oQStamp (by decide) (by unfold K6Layout.oQStamp; omega)
+@[scoped bv_c0] theorem k6_ptr_rsn_from_lvl (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) + E.mv32.setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oRsn) := by
+  have hm := E.effV_bounds; have hmv := k6_sub_mv32_toNat E
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oLvl; omega) (by unfold K6Sub.oLvl K6Sub.oRsn; omega)
 
-@[scoped bv_c0] theorem k6_ptr_trl (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (5 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oTrl) :=
-  k6_ptr_sw_mul L kPtr 5 L.oTrl (by decide) (by unfold K6Layout.oTrl; omega)
+@[scoped bv_c0] theorem k6_ptr_qprev (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (2 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oQPrev) :=
+  k6_ptr_sw_mul E kPtr 2 E.oQPrev (by decide) (by unfold K6Sub.oQPrev; omega)
 
-@[scoped bv_c0] theorem k6_ptr_flags (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (6 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oFlags) :=
-  k6_ptr_sw_mul L kPtr 6 L.oFlags (by decide) (by unfold K6Layout.oFlags; omega)
+@[scoped bv_c0] theorem k6_ptr_qnext (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (3 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oQNext) :=
+  k6_ptr_sw_mul E kPtr 3 E.oQNext (by decide) (by unfold K6Sub.oQNext; omega)
 
-@[scoped bv_c0] theorem k6_ptr_ana (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (7 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oAna) :=
-  k6_ptr_sw_mul L kPtr 7 L.oAna (by decide) (by unfold K6Layout.oAna; omega)
+@[scoped bv_c0] theorem k6_ptr_qstampArr (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (4 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oQStamp) :=
+  k6_ptr_sw_mul E kPtr 4 E.oQStamp (by decide) (by unfold K6Sub.oQStamp; omega)
 
-@[scoped bv_c0] theorem k6_ptr_kl (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oKl) :=
-  k6_ptr_sw_mul L kPtr 8 L.oKl (by decide) (by unfold K6Layout.oKl; omega)
+@[scoped bv_c0] theorem k6_ptr_trl (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (5 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oTrl) :=
+  k6_ptr_sw_mul E kPtr 5 E.oTrl (by decide) (by unfold K6Sub.oTrl; omega)
 
-@[scoped bv_c0] theorem k6_ptr_assump (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (9 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oAssump) :=
-  k6_ptr_sw_mul L kPtr 9 L.oAssump (by decide) (by unfold K6Layout.oAssump; omega)
+@[scoped bv_c0] theorem k6_ptr_trl_from_lvl (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) + ((5 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oTrl) := by
+  have hm := E.effV_bounds; have hmv := k6_sub_mv32_toNat E
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oLvl; omega) (by unfold K6Sub.oLvl K6Sub.oTrl; bv_omega)
 
-@[scoped bv_c0] theorem k6_ptr_vals (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (10 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oVals) :=
-  k6_ptr_sw_mul L kPtr 10 L.oVals (by decide) (by unfold K6Layout.oVals; omega)
+@[scoped bv_c0] theorem k6_ptr_flags (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (6 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oFlags) :=
+  k6_ptr_sw_mul E kPtr 6 E.oFlags (by decide) (by unfold K6Sub.oFlags; omega)
 
-@[scoped bv_c0] theorem k6_ptr_whead (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (12 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oWHead) :=
-  k6_ptr_sw_mul L kPtr 12 L.oWHead (by decide) (by unfold K6Layout.oWHead; omega)
+@[scoped bv_c0] theorem k6_ptr_flags_from_trl (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) + E.mv32.setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oFlags) := by
+  have hm := E.effV_bounds; have hmv := k6_sub_mv32_toNat E
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oTrl; omega) (by unfold K6Sub.oTrl K6Sub.oFlags; omega)
 
-@[scoped bv_c0] theorem k6_ptr_wnext (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (14 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oWNext) :=
-  k6_ptr_sw_mul L kPtr 14 L.oWNext (by decide) (by unfold K6Layout.oWNext; omega)
+@[scoped bv_c0] theorem k6_ptr_ana (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (7 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oAna) :=
+  k6_ptr_sw_mul E kPtr 7 E.oAna (by decide) (by unfold K6Sub.oAna; omega)
 
-@[scoped bv_c0] theorem k6_ptr_wblit (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (22 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oWBlit) :=
-  k6_ptr_sw_mul L kPtr 22 L.oWBlit (by decide) (by unfold K6Layout.oWBlit; rfl)
+@[scoped bv_c0] theorem k6_ptr_kl (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oKl) :=
+  k6_ptr_sw_mul E kPtr 8 E.oKl (by decide) (by unfold K6Sub.oKl; omega)
 
-@[scoped bv_c0] theorem k6_ptr_clOff (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (30 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oClOff) :=
-  k6_ptr_sw_mul L kPtr 30 L.oClOff (by decide) (by unfold K6Layout.oClOff; rfl)
+@[scoped bv_c0] theorem k6_ptr_assump (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (9 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oAssump) :=
+  k6_ptr_sw_mul E kPtr 9 E.oAssump (by decide) (by unfold K6Sub.oAssump; omega)
 
-@[scoped bv_c0] theorem k6_ptr_clSz (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (34 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oClSz) :=
-  k6_ptr_sw_mul L kPtr 34 L.oClSz (by decide) (by unfold K6Layout.oClSz; rfl)
+@[scoped bv_c0] theorem k6_ptr_vals (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oVals) :=
+  k6_ptr_sw_mul E kPtr 10 E.oVals (by decide) (by unfold K6Sub.oVals; omega)
 
-@[scoped bv_c0] theorem k6_ptr_arena (L : K6Layout) (kPtr : BitVec 64) :
-    kPtr + ((32 : BitVec 32) + (38 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oArena) :=
-  k6_ptr_sw_mul L kPtr 38 L.oArena (by decide) (by unfold K6Layout.oArena; rfl)
+@[scoped bv_c0] theorem k6_ptr_vals_from_flags (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) + (E.mv32 <<< (2 : Nat)).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oVals) := by
+  have hm := E.effV_bounds; have hmv := k6_sub_mv32_toNat E
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oFlags; omega)
+    (by unfold K6Sub.oFlags K6Sub.oVals; bv_omega)
+
+@[scoped bv_c0] theorem k6_ptr_whead (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + (((32 : BitVec 32) + (10 : BitVec 32) * E.mv32) + (E.mv32 >>> (1 : Nat))).setWidth 64 *
+        4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oWHead) := by
+  have hm := E.effV_bounds; have hmv := k6_sub_mv32_toNat E
+  have hshr : (E.mv32 >>> (1 : Nat)).toNat = E.effV / 2 := by rw [bv32_lshr_1, hmv]
+  exact k6_ptr_direct kPtr (by unfold K6Sub.oWHead; bv_omega)
+
+@[scoped bv_c0] theorem k6_ptr_whead_from_vals (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oVals)) + (E.mv32 >>> (1 : Nat)).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oWHead) := by
+  have hm := E.effV_bounds; have hmv := k6_sub_mv32_toNat E
+  have hshr : (E.mv32 >>> (1 : Nat)).toNat = E.effV / 2 := by rw [bv32_lshr_1, hmv]
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oVals; omega)
+    (by unfold K6Sub.oVals K6Sub.oWHead; omega)
+
+@[scoped bv_c0] theorem k6_ptr_wlink_from_whead (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) + (E.mv32 <<< (1 : Nat)).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oWLink) := by
+  have hm := E.effV_bounds; have hmv := k6_sub_mv32_toNat E
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oWHead; omega)
+    (by unfold K6Sub.oWHead K6Sub.oWLink; bv_omega)
+
+@[scoped bv_c0] theorem k6_ptr_clOff_from_wlink (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) + (E.mc32 <<< (2 : Nat)).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oClOff) := by
+  have hm := E.effV_bounds; have hmc := E.maxCl_bounds; have hmct := k6_sub_mc32_toNat E
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oWLink; omega)
+    (by unfold K6Sub.oClOff K6Sub.oWLink; bv_omega)
+
+@[scoped bv_c0] theorem k6_ptr_clOff (E : K6Sub) (kPtr : BitVec 64) :
+    kPtr + ((((32 : BitVec 32) + (12 : BitVec 32) * E.mv32) + (E.mv32 >>> (1 : Nat))) +
+        (E.mc32 <<< (2 : Nat))).setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oClOff) := by
+  have hm := E.effV_bounds; have hmc := E.maxCl_bounds
+  have hmv := k6_sub_mv32_toNat E; have hmct := k6_sub_mc32_toNat E
+  have hshr : (E.mv32 >>> (1 : Nat)).toNat = E.effV / 2 := by rw [bv32_lshr_1, hmv]
+  have hshl : (E.mc32 <<< (2 : Nat)).toNat = 4 * E.maxCl := by bv_omega
+  exact k6_ptr_direct kPtr (by unfold K6Sub.oClOff K6Sub.oWLink; bv_omega)
+
+@[scoped bv_c0] theorem k6_ptr_clSz_from_clOff (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) + E.mc32.setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oClSz) := by
+  have hm := E.effV_bounds; have hmc := E.maxCl_bounds; have hmct := k6_sub_mc32_toNat E
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oClOff K6Sub.oWLink; omega)
+    (by unfold K6Sub.oClSz K6Sub.oClOff; omega)
+
+@[scoped bv_c0] theorem k6_ptr_arena_from_clSz (E : K6Sub) (kPtr : BitVec 64) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) + E.mc32.setWidth 64 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oArena) := by
+  have hm := E.effV_bounds; have hmc := E.maxCl_bounds; have hmct := k6_sub_mc32_toNat E
+  exact k6_ptr_chain kPtr (by unfold K6Sub.oClSz K6Sub.oClOff K6Sub.oWLink; omega)
+    (by unfold K6Sub.oArena K6Sub.oClSz; omega)
 
 section DynArrMem
-variable {L : K6Layout} {kPtr : BitVec 64} {ks : K6State} {R : Mem 64 → Prop} {m : Mem 64}
+variable {E : K6Sub} {kPtr : BitVec 64} {ks : K6State} {R : Mem 64 → Prop} {m : Mem 64}
 
-@[scoped c0_load] theorem load_k6_lvlArr_dyn {i : BitVec 32} (hi : i.toNat < szV L)
-    (hm : (K6MemA L kPtr ks ⋆ R) m) :
+@[scoped c0_load] theorem load_k6_lvlArr_dyn {i : BitVec 32} (hi : i.toNat < szV E)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
     loadVal m i32 ((kPtr + 32#64 * 4) + i.setWidth 64 * 4) =
       some (ks.lvlArr[i.toNat]?.getD 0#32) := by
-  rw [k6_ptr_lvl_64 L kPtr]; exact load_k6_lvlArr hi hm
+  rw [k6_ptr_lvl_64 E kPtr]; exact load_k6_lvlArr hi hm
 
 @[scoped c0_store] theorem store_k6_lvlArr_dyn (v : BitVec 32) {i : BitVec 32}
-    (hi : i.toNat < szV L) (hm : (K6MemA L kPtr ks ⋆ R) m) :
+    (hi : i.toNat < szV E) (hm : (K6MemA E kPtr ks ⋆ R) m) :
     storeOk m i32 ((kPtr + 32#64 * 4) + i.setWidth 64 * 4) ∧
-      (K6MemA L kPtr (ks.putArr .lvlArr i.toNat v) ⋆ R)
+      (K6MemA E kPtr (ks.putArr .lvlArr i.toNat v) ⋆ R)
         (storeMem m i32 ((kPtr + 32#64 * 4) + i.setWidth 64 * 4) v) := by
-  rw [k6_ptr_lvl_64 L kPtr]; exact store_k6_lvlArr v hi hm
+  rw [k6_ptr_lvl_64 E kPtr]; exact store_k6_lvlArr v hi hm
 
-@[scoped c0_load] theorem load_k6_lvlArr_sw {i : BitVec 32} (hi : i.toNat < szV L)
-    (hm : (K6MemA L kPtr ks ⋆ R) m) :
+@[scoped c0_load] theorem load_k6_lvlArr_sw {i : BitVec 32} (hi : i.toNat < szV E)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
     loadVal m i32 ((kPtr + (32 : BitVec 32).setWidth 64 * 4) + i.setWidth 64 * 4) =
       some (ks.lvlArr[i.toNat]?.getD 0#32) := by
-  rw [k6_ptr_lvl_sw L kPtr]; exact load_k6_lvlArr hi hm
+  rw [k6_ptr_lvl_sw E kPtr]; exact load_k6_lvlArr hi hm
 
 @[scoped c0_store] theorem store_k6_lvlArr_sw (v : BitVec 32) {i : BitVec 32}
-    (hi : i.toNat < szV L) (hm : (K6MemA L kPtr ks ⋆ R) m) :
+    (hi : i.toNat < szV E) (hm : (K6MemA E kPtr ks ⋆ R) m) :
     storeOk m i32 ((kPtr + (32 : BitVec 32).setWidth 64 * 4) + i.setWidth 64 * 4) ∧
-      (K6MemA L kPtr (ks.putArr .lvlArr i.toNat v) ⋆ R)
+      (K6MemA E kPtr (ks.putArr .lvlArr i.toNat v) ⋆ R)
         (storeMem m i32 ((kPtr + (32 : BitVec 32).setWidth 64 * 4) + i.setWidth 64 * 4) v) := by
-  rw [k6_ptr_lvl_sw L kPtr]; exact store_k6_lvlArr v hi hm
+  rw [k6_ptr_lvl_sw E kPtr]; exact store_k6_lvlArr v hi hm
 
-@[scoped c0_load] theorem load_k6_rsn_dyn {i : BitVec 32} (hi : i.toNat < szV L)
-    (hm : (K6MemA L kPtr ks ⋆ R) m) :
-    loadVal m i32 ((kPtr + ((32 : BitVec 32) + L.mv32).setWidth 64 * 4) + i.setWidth 64 * 4) =
+@[scoped c0_load] theorem load_k6_rsn_dyn {i : BitVec 32} (hi : i.toNat < szV E)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    loadVal m i32 ((kPtr + ((32 : BitVec 32) + E.mv32).setWidth 64 * 4) + i.setWidth 64 * 4) =
       some (ks.rsn[i.toNat]?.getD 0#32) := by
-  rw [k6_ptr_rsn L kPtr]; exact load_k6_rsn hi hm
+  rw [k6_ptr_rsn E kPtr]; exact load_k6_rsn hi hm
 
 @[scoped c0_store] theorem store_k6_rsn_dyn (v : BitVec 32) {i : BitVec 32}
-    (hi : i.toNat < szV L) (hm : (K6MemA L kPtr ks ⋆ R) m) :
-    storeOk m i32 ((kPtr + ((32 : BitVec 32) + L.mv32).setWidth 64 * 4) + i.setWidth 64 * 4) ∧
-      (K6MemA L kPtr (ks.putArr .rsn i.toNat v) ⋆ R)
+    (hi : i.toNat < szV E) (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    storeOk m i32 ((kPtr + ((32 : BitVec 32) + E.mv32).setWidth 64 * 4) + i.setWidth 64 * 4) ∧
+      (K6MemA E kPtr (ks.putArr .rsn i.toNat v) ⋆ R)
         (storeMem m i32
-          ((kPtr + ((32 : BitVec 32) + L.mv32).setWidth 64 * 4) + i.setWidth 64 * 4) v) := by
-  rw [k6_ptr_rsn L kPtr]; exact store_k6_rsn v hi hm
+          ((kPtr + ((32 : BitVec 32) + E.mv32).setWidth 64 * 4) + i.setWidth 64 * 4) v) := by
+  rw [k6_ptr_rsn E kPtr]; exact store_k6_rsn v hi hm
+
+@[scoped c0_load] theorem load_k6_vals_dyn {i : BitVec 32} (hi : i.toNat < sz2V E)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    loadVal m i8 ((kPtr + ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32).setWidth 64 * 4) +
+        i.setWidth 64) =
+      some (ks.vals[i.toNat]?.getD 0#8) := by
+  rw [k6_ptr_vals E kPtr]; exact load_k6_vals hi hm
+
+@[scoped c0_store] theorem store_k6_vals_dyn (v : BitVec 8) {i : BitVec 32} (hi : i.toNat < sz2V E)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    storeOk m i8 ((kPtr + ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32).setWidth 64 * 4) +
+        i.setWidth 64) ∧
+      (K6MemA E kPtr (ks.putVal i.toNat v) ⋆ R)
+        (storeMem m i8 ((kPtr + ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32).setWidth 64 * 4) +
+          i.setWidth 64) v) := by
+  rw [k6_ptr_vals E kPtr]; exact store_k6_vals v hi hm
+
+@[scoped c0_load] theorem load_k6_whead_dyn {i : BitVec 32} (hi : i.toNat < sz2V E)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    loadVal m i32 ((kPtr + (((32 : BitVec 32) + (10 : BitVec 32) * E.mv32) +
+        (E.mv32 >>> (1 : Nat))).setWidth 64 * 4) + i.setWidth 64 * 4) =
+      some (ks.whead[i.toNat]?.getD 0#32) := by
+  rw [k6_ptr_whead E kPtr]; exact load_k6_whead hi hm
+
+@[scoped c0_store] theorem store_k6_whead_dyn (v : BitVec 32) {i : BitVec 32}
+    (hi : i.toNat < sz2V E) (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    storeOk m i32 ((kPtr + (((32 : BitVec 32) + (10 : BitVec 32) * E.mv32) +
+        (E.mv32 >>> (1 : Nat))).setWidth 64 * 4) + i.setWidth 64 * 4) ∧
+      (K6MemA E kPtr (ks.putArr .whead i.toNat v) ⋆ R)
+        (storeMem m i32 ((kPtr + (((32 : BitVec 32) + (10 : BitVec 32) * E.mv32) +
+          (E.mv32 >>> (1 : Nat))).setWidth 64 * 4) + i.setWidth 64 * 4) v) := by
+  rw [k6_ptr_whead E kPtr]; exact store_k6_whead v hi hm
+
+@[scoped c0_load] theorem load_k6_wlink_even_bv {w : BitVec 32} (hw : w.toNat < sz2Cl E)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    loadVal m i32 ((kPtr + BitVec.ofNat 64 (4 * E.oWLink)) + (w <<< 1#32).setWidth 64 * 4) =
+      some (ks.wnext[w.toNat]?.getD 0#32) :=
+  load_k6_wlink_even hw hm
+
+@[scoped c0_load] theorem load_k6_wlink_odd_bv {w : BitVec 32} (hw : w.toNat < sz2Cl E)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    loadVal m i32
+        ((kPtr + BitVec.ofNat 64 (4 * E.oWLink)) +
+          ((w <<< (1 : Nat)) + (1 : BitVec 32)).setWidth 64 * 4) =
+      some (ks.wblit[w.toNat]?.getD 0#32) :=
+  load_k6_wlink_odd hw hm
+
+@[scoped c0_store] theorem store_k6_wlink_even_bv (v : BitVec 32) {w : BitVec 32}
+    (hw : w.toNat < sz2Cl E) (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    storeOk m i32 ((kPtr + BitVec.ofNat 64 (4 * E.oWLink)) + (w <<< 1#32).setWidth 64 * 4) ∧
+      (K6MemA E kPtr (ks.putArr .wnext w.toNat v) ⋆ R)
+        (storeMem m i32
+          ((kPtr + BitVec.ofNat 64 (4 * E.oWLink)) + (w <<< 1#32).setWidth 64 * 4) v) :=
+  store_k6_wlink_even v hw hm
+
+@[scoped c0_store] theorem store_k6_wlink_odd_bv (v : BitVec 32) {w : BitVec 32}
+    (hw : w.toNat < sz2Cl E) (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    storeOk m i32
+        ((kPtr + BitVec.ofNat 64 (4 * E.oWLink)) +
+          ((w <<< (1 : Nat)) + (1 : BitVec 32)).setWidth 64 * 4) ∧
+      (K6MemA E kPtr (ks.putArr .wblit w.toNat v) ⋆ R)
+        (storeMem m i32
+          ((kPtr + BitVec.ofNat 64 (4 * E.oWLink)) +
+            ((w <<< (1 : Nat)) + (1 : BitVec 32)).setWidth 64 * 4) v) :=
+  store_k6_wlink_odd v hw hm
+
+scoped macro "k6_ptrs" : tactic => `(tactic|
+  try simp only [k6_ptr_lvl_sw, k6_ptr_lvl_64, k6_ptr_rsn, k6_ptr_rsn_from_lvl,
+    k6_ptr_qprev, k6_ptr_qnext, k6_ptr_qstampArr, k6_ptr_trl, k6_ptr_trl_from_lvl,
+    k6_ptr_flags, k6_ptr_flags_from_trl, k6_ptr_ana, k6_ptr_kl, k6_ptr_assump,
+    k6_ptr_vals, k6_ptr_vals_from_flags, k6_ptr_whead, k6_ptr_whead_from_vals,
+    k6_ptr_wlink_from_whead, k6_ptr_clOff, k6_ptr_clOff_from_wlink,
+    k6_ptr_clSz_from_clOff, k6_ptr_arena_from_clSz])
 
 end DynArrMem
 
@@ -220,25 +369,25 @@ local macro_rules
     let tag := Lean.mkIdent (`K6ArrField ++ fld.getId)
     let ii := Lean.mkIdent (Lean.Name.mkSimple "i")
     `(
-      @[scoped c0_load] theorem $dlnm {L : K6Layout} {kPtr : BitVec 64} {ks : K6State}
-          {R : Mem 64 → Prop} {m : Mem 64} {$ii : BitVec 32} (hi : ($ii).toNat < ($szfn L))
-          (hm : (K6MemA L kPtr ks ⋆ R) m) :
+      @[scoped c0_load] theorem $dlnm {E : K6Sub} {kPtr : BitVec 64} {ks : K6State}
+          {R : Mem 64 → Prop} {m : Mem 64} {$ii : BitVec 32} (hi : ($ii).toNat < ($szfn E))
+          (hm : (K6MemA E kPtr ks ⋆ R) m) :
           loadVal m i32
-            ((kPtr + ((32 : BitVec 32) + ($c : BitVec 32) * L.mv32).setWidth 64 * 4) +
+            ((kPtr + ((32 : BitVec 32) + ($c : BitVec 32) * E.mv32).setWidth 64 * 4) +
               ($ii).setWidth 64 * 4) =
             some ((ks.$fld)[($ii).toNat]?.getD 0#32) := by
-        rw [$plem L kPtr]; exact $lbase hi hm
-      @[scoped c0_store] theorem $dsnm {L : K6Layout} {kPtr : BitVec 64} {ks : K6State}
+        rw [$plem E kPtr]; exact $lbase hi hm
+      @[scoped c0_store] theorem $dsnm {E : K6Sub} {kPtr : BitVec 64} {ks : K6State}
           {R : Mem 64 → Prop} {m : Mem 64} (v : BitVec 32) {$ii : BitVec 32}
-          (hi : ($ii).toNat < ($szfn L)) (hm : (K6MemA L kPtr ks ⋆ R) m) :
+          (hi : ($ii).toNat < ($szfn E)) (hm : (K6MemA E kPtr ks ⋆ R) m) :
           storeOk m i32
-            ((kPtr + ((32 : BitVec 32) + ($c : BitVec 32) * L.mv32).setWidth 64 * 4) +
+            ((kPtr + ((32 : BitVec 32) + ($c : BitVec 32) * E.mv32).setWidth 64 * 4) +
               ($ii).setWidth 64 * 4) ∧
-            (K6MemA L kPtr (ks.putArr $tag ($ii).toNat v) ⋆ R)
+            (K6MemA E kPtr (ks.putArr $tag ($ii).toNat v) ⋆ R)
               (storeMem m i32
-                ((kPtr + ((32 : BitVec 32) + ($c : BitVec 32) * L.mv32).setWidth 64 * 4) +
+                ((kPtr + ((32 : BitVec 32) + ($c : BitVec 32) * E.mv32).setWidth 64 * 4) +
                   ($ii).setWidth 64 * 4) v) := by
-        rw [$plem L kPtr]; exact $sbase v hi hm
+        rw [$plem E kPtr]; exact $sbase v hi hm
     )
 
 def_k6_dyn_arr qprev 2 szV k6_ptr_qprev
@@ -249,82 +398,75 @@ def_k6_dyn_arr flags 6 szV k6_ptr_flags
 def_k6_dyn_arr ana 7 szV k6_ptr_ana
 def_k6_dyn_arr kl 8 szV k6_ptr_kl
 def_k6_dyn_arr assump 9 szV k6_ptr_assump
-def_k6_dyn_arr vals 10 sz2V k6_ptr_vals
-def_k6_dyn_arr whead 12 sz2V k6_ptr_whead
-def_k6_dyn_arr wnext 14 sz2Cl k6_ptr_wnext
-def_k6_dyn_arr wblit 22 sz2Cl k6_ptr_wblit
-def_k6_dyn_arr clOff 30 szCl k6_ptr_clOff
-def_k6_dyn_arr clSz 34 szCl k6_ptr_clSz
-def_k6_dyn_arr arena 38 szAr k6_ptr_arena
 
 @[scoped bv_c0] theorem k6_sext_1 :
     BitVec.signExtend 64 1#32 = BitVec.ofNat 64 1 := rfl
 
 section DynKlMem
-variable {L : K6Layout} {kPtr : BitVec 64} {ks : K6State} {R : Mem 64 → Prop} {m : Mem 64}
+variable {E : K6Sub} {kPtr : BitVec 64} {ks : K6State} {R : Mem 64 → Prop} {m : Mem 64}
 
-@[scoped c0_load] theorem load_k6_kl_dyn_z0 (hm : (K6MemA L kPtr ks ⋆ R) m) :
+@[scoped c0_load] theorem load_k6_kl_dyn_z0 (hm : (K6MemA E kPtr ks ⋆ R) m) :
     loadVal m i32
-      ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * L.mv32).setWidth 64 * 4) +
+      ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * E.mv32).setWidth 64 * 4) +
         BitVec.ofNat 64 0 * 4) = some (ks.kl[0]?.getD 0#32) := by
-  rw [k6_ptr_kl L kPtr]; exact load_k6_kl0 hm
+  rw [k6_ptr_kl E kPtr]; exact load_k6_kl0 hm
 
-@[scoped c0_store] theorem store_k6_kl_dyn_z0 (v : BitVec 32) (hm : (K6MemA L kPtr ks ⋆ R) m) :
+@[scoped c0_store] theorem store_k6_kl_dyn_z0 (v : BitVec 32) (hm : (K6MemA E kPtr ks ⋆ R) m) :
     storeOk m i32
-      ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * L.mv32).setWidth 64 * 4) +
+      ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * E.mv32).setWidth 64 * 4) +
         BitVec.ofNat 64 0 * 4) ∧
-      (K6MemA L kPtr (ks.putArr .kl 0 v) ⋆ R)
+      (K6MemA E kPtr (ks.putArr .kl 0 v) ⋆ R)
         (storeMem m i32
-          ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * L.mv32).setWidth 64 * 4) +
+          ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * E.mv32).setWidth 64 * 4) +
             BitVec.ofNat 64 0 * 4) v) := by
-  rw [k6_ptr_kl L kPtr]; exact store_k6_kl0 v hm
+  rw [k6_ptr_kl E kPtr]; exact store_k6_kl0 v hm
 
-@[scoped c0_load] theorem load_k6_kl_dyn_z1 (hm : (K6MemA L kPtr ks ⋆ R) m) :
+@[scoped c0_load] theorem load_k6_kl_dyn_z1 (hm : (K6MemA E kPtr ks ⋆ R) m) :
     loadVal m i32
-      ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * L.mv32).setWidth 64 * 4) +
+      ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * E.mv32).setWidth 64 * 4) +
         BitVec.ofNat 64 1 * 4) = some (ks.kl[1]?.getD 0#32) := by
-  rw [k6_ptr_kl L kPtr]; exact load_k6_kl1 hm
+  rw [k6_ptr_kl E kPtr]; exact load_k6_kl1 hm
 
-@[scoped c0_store] theorem store_k6_kl_dyn_z1 (v : BitVec 32) (hm : (K6MemA L kPtr ks ⋆ R) m) :
+@[scoped c0_store] theorem store_k6_kl_dyn_z1 (v : BitVec 32) (hm : (K6MemA E kPtr ks ⋆ R) m) :
     storeOk m i32
-      ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * L.mv32).setWidth 64 * 4) +
+      ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * E.mv32).setWidth 64 * 4) +
         BitVec.ofNat 64 1 * 4) ∧
-      (K6MemA L kPtr (ks.putArr .kl 1 v) ⋆ R)
+      (K6MemA E kPtr (ks.putArr .kl 1 v) ⋆ R)
         (storeMem m i32
-          ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * L.mv32).setWidth 64 * 4) +
+          ((kPtr + ((32 : BitVec 32) + (8 : BitVec 32) * E.mv32).setWidth 64 * 4) +
             BitVec.ofNat 64 1 * 4) v) := by
-  rw [k6_ptr_kl L kPtr]; exact store_k6_kl1 v hm
+  rw [k6_ptr_kl E kPtr]; exact store_k6_kl1 v hm
 
 end DynKlMem
 
-theorem k6_arena_addr_eq (L : K6Layout) (kPtr : BitVec 64) {off j : BitVec 32}
+theorem k6_arena_addr_eq (E : K6Sub) (kPtr : BitVec 64) {off j : BitVec 32}
     (hsum : off.toNat + j.toNat < 2 ^ 32) :
-    kPtr + BitVec.ofNat 64 (4 * L.oArena) +
+    kPtr + BitVec.ofNat 64 (4 * E.oArena) +
         BitVec.setWidth 64 off * 4 + BitVec.setWidth 64 j * 4 =
-      kPtr + BitVec.ofNat 64 (4 * L.oArena) + BitVec.setWidth 64 (off + j) * 4 := by
-  rw [BitVec.add_assoc (kPtr + BitVec.ofNat 64 (4 * L.oArena))]; congr 1
+      kPtr + BitVec.ofNat 64 (4 * E.oArena) + BitVec.setWidth 64 (off + j) * 4 := by
+  rw [BitVec.add_assoc (kPtr + BitVec.ofNat 64 (4 * E.oArena))]; congr 1
   c0_grind
 
-@[scoped c0_load] theorem load_k6_arena_split {L : K6Layout} {kPtr : BitVec 64}
+@[scoped c0_load] theorem load_k6_arena_split {E : K6Sub} {kPtr : BitVec 64}
     {ks : K6State} {R : Mem 64 → Prop} {m : Mem 64} {off j : BitVec 32}
-    (hsum : off.toNat + j.toNat < 2 ^ 32) (hcap : off.toNat + j.toNat < L.acap)
-    (hm : (K6MemA L kPtr ks ⋆ R) m) :
-    loadVal m i32 (kPtr + BitVec.ofNat 64 (4 * L.oArena) +
+    (hsum : off.toNat + j.toNat < 2 ^ 32) (hcap : off.toNat + j.toNat < E.acap)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    loadVal m i32 (kPtr + BitVec.ofNat 64 (4 * E.oArena) +
         BitVec.setWidth 64 off * 4 + BitVec.setWidth 64 j * 4) =
       some (ks.arena[(off + j).toNat]?.getD 0#32) := by
-  rw [k6_arena_addr_eq L kPtr hsum, BitVec.toNat_add, Nat.mod_eq_of_lt hsum]
+  rw [k6_arena_addr_eq E kPtr hsum, BitVec.toNat_add, Nat.mod_eq_of_lt hsum]
   exact load_k6_arena_off hsum hcap hm
 
-@[scoped c0_store] theorem store_k6_arena_split {L : K6Layout} {kPtr : BitVec 64}
+@[scoped c0_store] theorem store_k6_arena_split {E : K6Sub} {kPtr : BitVec 64}
     {ks : K6State} {R : Mem 64 → Prop} {m : Mem 64} (v : BitVec 32) {off j : BitVec 32}
-    (hsum : off.toNat + j.toNat < 2 ^ 32) (hcap : off.toNat + j.toNat < L.acap)
-    (hm : (K6MemA L kPtr ks ⋆ R) m) :
-    storeOk m i32 (kPtr + BitVec.ofNat 64 (4 * L.oArena) +
+    (hsum : off.toNat + j.toNat < 2 ^ 32) (hcap : off.toNat + j.toNat < E.acap)
+    (hm : (K6MemA E kPtr ks ⋆ R) m) :
+    storeOk m i32 (kPtr + BitVec.ofNat 64 (4 * E.oArena) +
         BitVec.setWidth 64 off * 4 + BitVec.setWidth 64 j * 4) ∧
-      (K6MemA L kPtr (ks.putArr .arena (off + j).toNat v) ⋆ R)
-        (storeMem m i32 (kPtr + BitVec.ofNat 64 (4 * L.oArena) +
+      (K6MemA E kPtr (ks.putArr .arena (off + j).toNat v) ⋆ R)
+        (storeMem m i32 (kPtr + BitVec.ofNat 64 (4 * E.oArena) +
           BitVec.setWidth 64 off * 4 + BitVec.setWidth 64 j * 4) v) := by
-  rw [k6_arena_addr_eq L kPtr hsum, BitVec.toNat_add, Nat.mod_eq_of_lt hsum]
+  rw [k6_arena_addr_eq E kPtr hsum, BitVec.toNat_add, Nat.mod_eq_of_lt hsum]
   exact store_k6_arena_off v hsum hcap hm
 
 end K6PtrTactics
@@ -353,18 +495,18 @@ theorem k6_maxV_call_step {Γ : Env} {rs : List Ty}
   change wp Γ Q X (k (BitVec.ofNat 64 (k6MaxV (BitVec.ofNat 64 n).toNat), ())) m
   rw [h1]; exact hk
 
-theorem k6Focus_hdr {L : K6Layout} {kPtr : BitVec 64} {ks : K6State}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (K6Mem L kPtr ks ⋆ R) m) :
-    (array (t := i32) kPtr (k6HdrWords ks) ⋆ ((K6Tree L kPtr ks).rest (k6Path 0) ⋆ R)) m :=
-  SepTree.focus (t := K6Tree L kPtr ks) (k6Path 0) hm
+theorem k6Focus_hdr {E : K6Sub} {kPtr : BitVec 64} {ks : K6State}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (K6Mem E kPtr ks ⋆ R) m) :
+    (array (t := i32) kPtr (k6HdrWords ks) ⋆ ((K6Tree E kPtr ks).rest (k6Path 0) ⋆ R)) m :=
+  SepTree.focus (t := K6Tree E kPtr ks) (k6Path 0) hm
 
-theorem k6Unfocus_hdr {L : K6Layout} {kPtr : BitVec 64} {ks ks' : K6State}
+theorem k6Unfocus_hdr {E : K6Sub} {kPtr : BitVec 64} {ks ks' : K6State}
     {hdr' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (heq : ((K6Tree L kPtr ks).set (k6Path 0) (array (t := i32) kPtr hdr')).eval =
-      K6Mem L kPtr ks')
-    (hm : (array (t := i32) kPtr hdr' ⋆ ((K6Tree L kPtr ks).rest (k6Path 0) ⋆ R)) m) :
-    (K6Mem L kPtr ks' ⋆ R) m :=
-  SepTree.unfocus_eq (t := K6Tree L kPtr ks) (k6Path 0) heq hm
+    (heq : ((K6Tree E kPtr ks).set (k6Path 0) (array (t := i32) kPtr hdr')).eval =
+      K6Mem E kPtr ks')
+    (hm : (array (t := i32) kPtr hdr' ⋆ ((K6Tree E kPtr ks).rest (k6Path 0) ⋆ R)) m) :
+    (K6Mem E kPtr ks' ⋆ R) m :=
+  SepTree.unfocus_eq (t := K6Tree E kPtr ks) (k6Path 0) heq hm
 
 /-! ## 2. Pure BitVector, List, Nodup, & Slab Helpers -/
 
@@ -414,39 +556,43 @@ theorem k6_bv32_shl1_or_bit {pick ph : BitVec 32} {nv mv : Nat}
       exact (Nat.two_pow_add_eq_or_of_lt (by decide : 1 < 2 ^ 1) pick.toNat).symm
   exact ⟨h2, by omega⟩
 
-theorem k6_vals_some {L : K6Layout} {ks : K6State} (hsh : ks.ShapesOk L)
-    {l : Nat} {v : BitVec 32} (hl : l < sz2V L) (hv : ks.vals[l]?.getD 0#32 = v) :
+theorem k6_vals_some {E : K6Sub} {ks : K6State} (hsh : ks.ShapesOk E)
+    {l : Nat} {v : BitVec 8} (hl : l < sz2V E) (hv : ks.vals[l]?.getD 0#8 = v) :
     ks.vals[l]? = some v := by
   have hvl : l < ks.vals.length := by rw [hsh.vals_len]; exact hl
   rw [List.getElem?_eq_getElem hvl, Option.getD_some] at hv
   rw [List.getElem?_eq_getElem hvl, hv]
 
 theorem k6TailEq_putArr_nonTail {L : K6Layout} {ks : K6State} {f : K6ArrField}
-    (hf : f ≠ .lvlArr ∧ f ≠ .rsn ∧ f ≠ .flags ∧ f ≠ .vals ∧ f ≠ .whead)
+    (hf : f ≠ .lvlArr ∧ f ≠ .rsn ∧ f ≠ .flags ∧ f ≠ .whead)
     (i : Nat) (val : BitVec 32) : K6TailEq L ks (ks.putArr f i val) := by
-  refine ⟨by cases f <;> rfl, fun v _ _ => ?_⟩
+  refine ⟨by cases f <;> rfl, by cases f <;> rfl, fun v _ _ => ?_⟩
   cases f <;> simp only [ne_eq, not_true_eq_false, false_and, and_false] at hf <;>
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem k6TailEq_putArr_var {L : K6Layout} {ks : K6State} {f : K6ArrField}
     (hf : f = .lvlArr ∨ f = .rsn ∨ f = .flags) {i : Nat} (hi : i < ks.nv.toNat)
     (val : BitVec 32) : K6TailEq L ks (ks.putArr f i val) := by
-  refine ⟨by cases f <;> rfl, fun v hv _ => ?_⟩
+  refine ⟨by cases f <;> rfl, by cases f <;> rfl, fun v hv _ => ?_⟩
   have hne : i ≠ v := by omega
   rcases hf with rfl | rfl | rfl <;> dsimp only [K6State.putArr]
   · exact ⟨List.getElem?_set_ne hne, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · exact ⟨rfl, List.getElem?_set_ne hne, rfl, rfl, rfl, rfl, rfl⟩
   · exact ⟨rfl, rfl, List.getElem?_set_ne hne, rfl, rfl, rfl, rfl⟩
 
-theorem k6TailEq_putArr_lit {L : K6Layout} {ks : K6State} {f : K6ArrField}
-    (hf : f = .vals ∨ f = .whead) {i : Nat} (hi : i < 2 * ks.nv.toNat)
-    (val : BitVec 32) : K6TailEq L ks (ks.putArr f i val) := by
-  refine ⟨by cases f <;> rfl, fun v hv _ => ?_⟩
+theorem k6TailEq_putVal {L : K6Layout} {ks : K6State} {i : Nat} (hi : i < 2 * ks.nv.toNat)
+    (val : BitVec 8) : K6TailEq L ks (ks.putVal i val) := by
+  refine ⟨rfl, rfl, fun v hv _ => ?_⟩
   have hne0 : i ≠ 2 * v := by omega
   have hne1 : i ≠ 2 * v + 1 := by omega
-  rcases hf with rfl | rfl <;> dsimp only [K6State.putArr]
-  · exact ⟨rfl, rfl, rfl, List.getElem?_set_ne hne0, List.getElem?_set_ne hne1, rfl, rfl⟩
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, List.getElem?_set_ne hne0, List.getElem?_set_ne hne1⟩
+  exact ⟨rfl, rfl, rfl, List.getElem?_set_ne hne0, List.getElem?_set_ne hne1, rfl, rfl⟩
+
+theorem k6TailEq_putArr_whead {L : K6Layout} {ks : K6State} {i : Nat} (hi : i < 2 * ks.nv.toNat)
+    (val : BitVec 32) : K6TailEq L ks (ks.putArr .whead i val) := by
+  refine ⟨rfl, rfl, fun v hv _ => ?_⟩
+  have hne0 : i ≠ 2 * v := by omega
+  have hne1 : i ≠ 2 * v + 1 := by omega
+  exact ⟨rfl, rfl, rfl, rfl, rfl, List.getElem?_set_ne hne0, List.getElem?_set_ne hne1⟩
 
 theorem k6_list_nodup_getElem_inj {α : Type} {xs : List α} (hnd : xs.Nodup)
     {i j : Nat} (hi : i < xs.length) (hj : j < xs.length) (hij : xs[i] = xs[j]) : i = j := by

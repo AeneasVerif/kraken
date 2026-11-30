@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Lucky
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Lucky
-public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
@@ -11,7 +10,6 @@ import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Lucky
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Lucky
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
@@ -35,8 +33,7 @@ open scoped LeanQbe.T
 inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Lucky.fns
   (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Lucky.plan)
   (deps :=
-    LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports.fns
+    LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports.fns)
 

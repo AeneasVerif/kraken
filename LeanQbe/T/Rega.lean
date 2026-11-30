@@ -1421,6 +1421,22 @@ def fnPrologue (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
 def fnEpilogue (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
   if isZeroLeaf I h E then [] else (I.frame.epilogue h.totalSlots).1
 
+/-- Combined prologue + callee-save directives (`[]` for a zero-frame leaf). Uses fused
+`pushPrologue?` when both `pushPrologue?` and `popEpilogue?` are provided by `I.frame`. -/
+def fnPrologueSave (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
+  if isZeroLeaf I h E then []
+  else match I.frame.pushPrologue?, I.frame.popEpilogue? with
+    | some pro, some _ => (pro h.nslots h.saved).1
+    | _, _ => (I.frame.prologue h.totalSlots).1 ++ saveCs I h.nslots h.saved
+
+/-- Combined callee-restore + epilogue directives (`[]` for a zero-frame leaf). Uses fused
+`popEpilogue?` when both `pushPrologue?` and `popEpilogue?` are provided by `I.frame`. -/
+def fnRestoreEpilogue (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
+  if isZeroLeaf I h E then []
+  else match I.frame.pushPrologue?, I.frame.popEpilogue? with
+    | some _, some epi => (epi h.nslots h.saved).1
+    | _, _ => restoreCs I h.nslots h.saved ++ (I.frame.epilogue h.totalSlots).1
+
 def lowerTail {ts : List Ty} (I : Isa) (h : I.Hints) (E : Ext) (st1 : SymState I)
     (mc tail : List I.Directive)
     (args : Tup (Arg VNat) ts) (locs : Tup (AbiReg I.Reg I.VReg) ts) (nv nl ip : Nat) : Res I :=
@@ -1430,7 +1446,7 @@ def lowerTail {ts : List Ty} (I : Isa) (h : I.Hints) (E : Ext) (st1 : SymState I
     | none => .error "tail: shuffle"
     | some (sc, st') =>
       .ok (mc ++ sc ++ canonAbiCode I locs (abiSkips I st'.regs st'.zeroExt32 args locs) ++
-        restoreCs I h.nslots h.saved ++ fnEpilogue I h E ++ tail, nv, nl, ip + 1)
+        fnRestoreEpilogue I h E ++ tail, nv, nl, ip + 1)
 
 /-- Lookahead deferring `.cmp` against `0`/bit-test feeding a single-use `.jnz` via
 `I.gpr.cmpZeroJcc` / `I.gpr.testJcc`. Single-use-ness (the flag is dead in both `jnz` arms) is read
@@ -1957,7 +1973,7 @@ def lowerFn (I : Isa) (h : I.Hints) (E : Ext) (f : Fn) : Except String (List I.D
         match lowerExpr I h E f.name (f.body VNat LNat (Tup.levels f.as 0))
             f.as.length 0 0 st0 none with
         | .ok (c, _, _, _) =>
-          .ok (I.frame.label f.name :: (fnPrologue I h E ++ saveCs I h.nslots h.saved ++ c))
+          .ok (I.frame.label f.name :: (fnPrologueSave I h E ++ c))
         | .error e => .error e
     | _, _ => .error "fn: abi"
 

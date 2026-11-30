@@ -10,6 +10,7 @@ public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepVariable
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepCollectCandidates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepVariables
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward
@@ -39,22 +40,27 @@ private theorem h_sw9_0 :
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Sweep
 
 private theorem h_sw9_1 :
-    [Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_candidate_sift,
-      Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_collect_candidates] =
+    [Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_candidate_sift] =
       chunksHints
-        (Kissat.Build.Arm64.Sweep.cert.part3.chunks) := by
+        (Kissat.Build.Arm64.Sweep.cert.part2.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Sweep
 
 private theorem h_sw9_2 :
+    [Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_collect_candidates] =
+      chunksHints
+        (Kissat.Build.Arm64.Sweep.KissatSweepCollectCandidates.cert.chunks) := by
+  kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Sweep
+
+private theorem h_sw9_3 :
     [Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_variables] =
       chunksHints
         (Kissat.Build.Arm64.Sweep.KissatSweepVariables.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Sweep
 
-private theorem h_sw9_3 :
+private theorem h_sw9_4 :
     [Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep] =
       chunksHints
-        (Kissat.Build.Arm64.Sweep.cert.part4.chunks) := by
+        (Kissat.Build.Arm64.Sweep.cert.part3.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Sweep
 
 @[expose] def swLhs : List armIsa.Hints :=
@@ -67,21 +73,25 @@ private theorem h_sw9_3 :
 private theorem sw9_eq :
     swLhs =
       chunksHints (SegChunks.allChunks [Kissat.Build.Arm64.Sweep.KissatSweepVariable.cert,
-        Kissat.Build.Arm64.Sweep.cert.part3, Kissat.Build.Arm64.Sweep.KissatSweepVariables.cert,
-        Kissat.Build.Arm64.Sweep.cert.part4]) := by
+        Kissat.Build.Arm64.Sweep.cert.part2,
+        Kissat.Build.Arm64.Sweep.KissatSweepCollectCandidates.cert,
+        Kissat.Build.Arm64.Sweep.KissatSweepVariables.cert,
+        Kissat.Build.Arm64.Sweep.cert.part3]) := by
   change
       [Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_variable] ++
-      ([Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_candidate_sift,
-      Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_collect_candidates] ++
+      ([Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_candidate_sift] ++
+      ([Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_collect_candidates] ++
       ([Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep_variables] ++
-      [Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep])) = _
+      [Kissat.Build.Oracle.Arm64.Sweep.hint_kissat_sweep]))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_sw9_0
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_sw9_1
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_sw9_2
-  exact hints_singleton_eq (T := armTarget) h_sw9_3
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_sw9_3
+  exact hints_singleton_eq (T := armTarget) h_sw9_4
 
 private theorem h_fw9_0 :
     [Kissat.Build.Oracle.Arm64.Forward.hint_kissat_remove_duplicated_binaries,
@@ -132,17 +142,20 @@ private theorem fw9_eq :
 theorem hints_eq :
     lhs =
       chunksHints (SegChunks.allChunks [Kissat.Build.Arm64.Sweep.KissatSweepVariable.cert,
-        Kissat.Build.Arm64.Sweep.cert.part3, Kissat.Build.Arm64.Sweep.KissatSweepVariables.cert,
-        Kissat.Build.Arm64.Sweep.cert.part4, Kissat.Build.Arm64.Forward.cert.part0,
+        Kissat.Build.Arm64.Sweep.cert.part2,
+        Kissat.Build.Arm64.Sweep.KissatSweepCollectCandidates.cert,
+        Kissat.Build.Arm64.Sweep.KissatSweepVariables.cert,
+        Kissat.Build.Arm64.Sweep.cert.part3, Kissat.Build.Arm64.Forward.cert.part0,
         Kissat.Build.Arm64.Forward.KissatForwardDenseRoundtrip.cert,
         Kissat.Build.Arm64.Forward.cert.part1]) := by
   dsimp only [lhs]
   change _ =
       chunksHints (SegChunks.allChunks
         ([Kissat.Build.Arm64.Sweep.KissatSweepVariable.cert,
-          Kissat.Build.Arm64.Sweep.cert.part3,
+          Kissat.Build.Arm64.Sweep.cert.part2,
+          Kissat.Build.Arm64.Sweep.KissatSweepCollectCandidates.cert,
           Kissat.Build.Arm64.Sweep.KissatSweepVariables.cert,
-          Kissat.Build.Arm64.Sweep.cert.part4] ++
+          Kissat.Build.Arm64.Sweep.cert.part3] ++
         [Kissat.Build.Arm64.Forward.cert.part0,
           Kissat.Build.Arm64.Forward.KissatForwardDenseRoundtrip.cert,
           Kissat.Build.Arm64.Forward.cert.part1]))

@@ -1034,8 +1034,14 @@ end
         (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
   .group (sig := [[.bits w]]) (.cons wb .nil) kCheck
 
-/-- Attempt order-preserving `2×`/`4×` unrolling on a single-block counted store loop `(body, k)`.
--/
+/-- Maximum `zpSize (stripJnzTrue body)` eligible for `2×` unrolling of pure read-only
+single-block counted loops (`!hasStore step`). -/
+@[expose]
+def unrollPureMaxSize : Nat := 16
+
+/-- Attempt order-preserving `2×`/`4×` unrolling on a single-block counted loop `(body, k)`
+(store loops up to `zpSize ≤ 64`, pure read-only inner loops up to `zpSize ≤ unrollPureMaxSize` at
+`2×`). -/
 @[expose]
 def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
     Option (TFlat rs) :=
@@ -1043,9 +1049,10 @@ def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k :
   else
     let step := stripJnzTrue body
     let sz := zpSize step
-    if zpLoops step > 0 || sz > 64 || !hasStore step then none
+    let hasSt := hasStore step
+    if zpLoops step > 0 || sz > (if hasSt then 64 else unrollPureMaxSize) then none
     else
-      let u := if sz ≤ 36 then min unrollN 4 else min unrollN 2
+      let u := if hasSt && sz ≤ 36 then min unrollN 4 else min unrollN 2
       if u < 2 then none
       else match ts0, k with
         | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>

@@ -29,6 +29,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Kitten.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Kitten.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kitten_init", "kitten_analyze", "kitten_add_live_clause"])
+  (exclude := ["kitten_init", "kitten_analyze", "kitten_solve"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten

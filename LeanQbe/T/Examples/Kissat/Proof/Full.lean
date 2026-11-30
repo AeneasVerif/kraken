@@ -352,7 +352,7 @@ private theorem fullCerts_deps :
     simp only [PropSearch.Spec.deps, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl
     · exact h5 _ Watch.Spec.mem_kissat_push_watch
-    · exact h1 _ (List.getElem_mem (l := Float64.Spec.specs) (n := 12) (by decide))
+    · exact h1 _ (List.getElem_mem (l := Float64.Spec.specs) (n := 13) (by decide))
     · exact h9 _ (List.getElem_mem (l := Tiers.Spec.specs) (n := 2) (by decide))
     · exact h7 _ (List.getElem_mem (l := Backtrack.Spec.specs) (n := 4) (by decide))
   intro c hc

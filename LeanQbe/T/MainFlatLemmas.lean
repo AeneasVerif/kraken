@@ -631,12 +631,59 @@ delegate_flat_pass_cfg tailDupFlat Func.tailDup TailDup.TailDupConfig, {},
 
 section PipelineProofs
 
+private theorem denoteFunc_licmPureFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (OptFlatLoop.licmPureFlat as tf) =
+      Func.licmPure (denoteFunc (as := as) tf) :=
+  OptFlatSimKit.denoteFunc_of_flat_eq Func.licmPure_wf tf hwf
+    (OptFlatLoop.licmPureFlat_eq tf hwf)
+
+theorem lateTailCleanFlat_wfCheck (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (lateTailCleanFlat as tf).wfCheck (pushTypes as []) [] = true := by
+  dsimp only [lateTailCleanFlat]
+  split
+  · have h1 := OptFlatValue.gvnFlat_wfCheck tf hwf
+    have h2 := OptFlatMem.memLoadFlat_wfCheck _ h1
+    have h3 := OptFlatLoop.licmPureFlat_wfCheck _ h2
+    have h4 := OptFlatValue.foldFlat_wfCheck _ h3
+    exact OptFlatCfg.dcePFlat_wfCheck _ h4
+  · exact hwf
+
+theorem denoteFunc_lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (lateTailCleanFlat as tf) =
+      Func.lateTailClean (denoteFunc (as := as) tf) := by
+  rw [Func.lateTailClean_eq, reifyFunc_denoteFunc_eq tf hwf]
+  dsimp only [lateTailCleanFlat]
+  by_cases hg : (tflatLoops tf > 0 || tflatSize tf ≥ 32) = true
+  · simp only [hg, ↓reduceIte]
+    have h1 := OptFlatValue.gvnFlat_wfCheck tf hwf
+    have d1 := OptFlatValue.denoteFunc_gvnFlat tf hwf
+    have h2 := OptFlatMem.memLoadFlat_wfCheck _ h1
+    have d2 := OptFlatMem.denoteFunc_memLoadFlat _ h1
+    have h3 := OptFlatLoop.licmPureFlat_wfCheck _ h2
+    have d3 := denoteFunc_licmPureFlat as _ h2
+    have h4 := OptFlatValue.foldFlat_wfCheck _ h3
+    have d4 := OptFlatValue.denoteFunc_foldFlat _ h3
+    have d5 := OptFlatCfg.denoteFunc_dcePFlat _ h4
+    have hEq : Func.dceP (Func.fold (Func.licmPure (Func.memLoad
+        (Func.gvn (denoteFunc (as := as) tf))))) =
+        denoteFunc (as := as) (OptFlatCfg.dcePFlat as (OptFlatValue.foldFlat as
+          (OptFlatLoop.licmPureFlat as (OptFlatMem.memLoadFlat as
+            (OptFlatValue.gvnFlat as tf))))) := by
+      rw [d5, d4, d3, d2, d1]
+    rw [hEq]
+    exact (Func.renorm_eq_self (Func.wf_of_denote _ rfl)).symm
+  · simp only [hg, Bool.false_eq_true, ↓reduceIte]
+
 attribute [local irreducible]
   OptFlatValue.foldFlat OptFlatValue.copyFlat OptFlatValue.canonFlat OptFlatValue.gvnFlat
   OptFlatMem.memLoadFlat OptFlatMem.assumeBitsFlat OptFlatMem.divConstFlat
   OptFlatCfg.dcePFlat OptFlatCfg.deadLoadElimFlat OptFlatCfg.ifOptFlat
   simplifyGroupFastFlat peelFastFlat licmFlat loopRotateFlat TFlat.zeroPeelWith
   legalFlat addrRangeOptFlatWith addrRangeOptFlat condThreadLateOptFlat tailDupFlat
+  lateTailCleanFlat
 
 private abbrev mkFS {as rs : List Ty} (flat : TFlat rs → TFlat rs) (phoas : Func as rs → Func as rs)
     (wf : ∀ tf, tf.wfCheck (pushTypes as []) [] = true →
@@ -712,6 +759,8 @@ private abbrev midStages (foldAddrDisp : Bool) (as rs : List Ty) :
     fsFold as rs, fsDceP as rs,
     mkFS (tailDupFlat as · {}) (Func.tailDup · {})
       (tailDupFlat_wfCheck as · {}) (denoteFunc_tailDupFlat as · {}),
+    mkFS (lateTailCleanFlat as) Func.lateTailClean
+      (lateTailCleanFlat_wfCheck as) (denoteFunc_lateTailCleanFlat as),
     mkFS mergeRetsFlat Func.mergeRets (fun _ => TFlat.wfCheck_mergeRets) denoteFunc_mergeRetsFlat ]
 
 /-- `earlyOptFlat` preserves `TFlatFn.wfCheck`. -/

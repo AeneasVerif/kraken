@@ -262,6 +262,10 @@ theorem x64Scalar_frameSpec :
   label_spec := x64FrameSpec.spec.label_spec
   prologue_spec h1 h2 h3 h4 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.prologue_spec h1 h2 h3 h4)
   epilogue_spec h1 h2 h3 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.epilogue_spec h1 h2 h3)
+  pushPrologue_spec h1 h2 h3 h4 h5 h6 h7 :=
+    fallsTo_scalar_of_x64 (x64FrameSpec.spec.pushPrologue_spec h1 h2 h3 h4 h5 h6 h7)
+  popEpilogue_spec h1 h2 h3 h4 h5 h6 :=
+    fallsTo_scalar_of_x64 (x64FrameSpec.spec.popEpilogue_spec h1 h2 h3 h4 h5 h6)
   slotSt_spec h1 h2 h3 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.slotSt_spec h1 h2 h3)
   slotLd_spec h1 h2 h3 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.slotLd_spec h1 h2 h3)
   canonAbi_spec h1 h2 h3 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.canonAbi_spec h1 h2 h3)
@@ -318,6 +322,8 @@ theorem x64ScalarLabelClean : Rega.LabelClean x64ScalarTarget.toIsa where
   vstore _ s := s.elim
   prologue := x64Prologue_noLab
   epilogue := x64Epilogue_noLab
+  pushPrologue _ nslots saved h l := by cases h; exact x64PushPrologue_noLab nslots saved l
+  popEpilogue _ nslots saved h l := by cases h; exact x64PopEpilogue_noLab nslots saved l
   slotSt := x64SlotSt_noLab
   slotLd := x64SlotLd_noLab
   canonAbi := x64CanonAbi_noLab

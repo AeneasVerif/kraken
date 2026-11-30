@@ -53,6 +53,20 @@ abbrev x64AddSpI (c : Int64) : Instr :=
 /-- `addq $c, %rsp`. -/
 def x64AddSpD (c : Int64) : Directive := .instr (x64AddSpI c)
 
+/-- `pushq %r`. -/
+abbrev x64PushI (r : Reg64) : Instr :=
+  insI (.push (.reg (q r)))
+
+/-- `pushq %r`. -/
+def x64PushD (r : Reg64) : Directive := .instr (x64PushI r)
+
+/-- `popq %r`. -/
+abbrev x64PopI (r : Reg64) : Instr :=
+  insI (.pop (.reg (q r)))
+
+/-- `popq %r`. -/
+def x64PopD (r : Reg64) : Directive := .instr (x64PopI r)
+
 /-- `movabs $c, %rd` (64-bit immediate move, preserving flags). -/
 abbrev x64MoviI (rd : Reg64) (c : BitVec 64) : Instr :=
   insI (.mov (.reg (q rd)) (.imm (.int64 (Int64.ofBitVec c))))
@@ -101,6 +115,36 @@ def x64EpilogueIns (ns : Nat) : List Instr :=
 /-- Deallocate `x64FrameSize ns` bytes on `%rsp`. -/
 def x64Epilogue (ns : Nat) : List Directive × FlagMask :=
   (emitClean (x64EpilogueIns ns), maskAll)
+
+/-- Subtract `rem` bytes from `%rsp` (`[]` when `rem = 0`). -/
+def x64SubSpRemIns (rem : Nat) : List Instr :=
+  if rem == 0 then []
+  else if x64FitsImm31 rem then [x64SubSpI (Int64.ofNat rem)]
+  else [x64MoviI .r10 (BitVec.ofNat 64 rem), insI (.sub (.reg (q .rsp)) (.reg (q .r10)))]
+
+/-- Add `rem` bytes to `%rsp` (`[]` when `rem = 0`). -/
+def x64AddSpRemIns (rem : Nat) : List Instr :=
+  if rem == 0 then []
+  else if x64FitsImm31 rem then [x64AddSpI (Int64.ofNat rem)]
+  else [x64MoviI .r10 (BitVec.ofNat 64 rem), insI (.add (.reg (q .rsp)) (.reg (q .r10)))]
+
+/-- Fused callee-save `pushq` + residual `%rsp` allocation (`X64-2`). -/
+def x64PushPrologueIns (nslots : Nat) (saved : List Reg64) : List Instr :=
+  let rem := x64FrameSize (nslots + saved.length) - 8 * saved.length
+  saved.map x64PushI ++ x64SubSpRemIns rem
+
+/-- Fused callee-save `pushq` + residual `subq` prologue (`X64-2`). -/
+def x64PushPrologue (nslots : Nat) (saved : List Reg64) : List Directive × FlagMask :=
+  (emitClean (x64PushPrologueIns nslots saved), maskAll)
+
+/-- Fused residual `%rsp` deallocation + reversed `popq` epilogue (`X64-2`). -/
+def x64PopEpilogueIns (nslots : Nat) (saved : List Reg64) : List Instr :=
+  let rem := x64FrameSize (nslots + saved.length) - 8 * saved.length
+  x64AddSpRemIns rem ++ saved.reverse.map x64PopI
+
+/-- Fused residual `addq` + reversed `popq` epilogue (`X64-2`). -/
+def x64PopEpilogue (nslots : Nat) (saved : List Reg64) : List Directive × FlagMask :=
+  (emitClean (x64PopEpilogueIns nslots saved), maskAll)
 
 /-- Internal instruction stream for `x64SlotSt`. -/
 def x64SlotStIns (i : Nat) (r : Reg64) : List Instr :=
@@ -190,6 +234,8 @@ def x64JmpReg (r : Reg64) : List Directive := emitClean [x64JmpRegI r]
   frameSize := x64FrameSize
   prologue := x64Prologue
   epilogue := x64Epilogue
+  pushPrologue? := some x64PushPrologue
+  popEpilogue? := some x64PopEpilogue
   slotSt := x64SlotSt
   slotLd := x64SlotLd
   canonAbi := x64CanonAbi

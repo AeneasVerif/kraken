@@ -44,7 +44,8 @@ private abbrev IngestClauseCont (c : FullCfg) (accCnf : CNF Nat) (s0 : FullState
   ∀ r s' j m',
     (∀ lit ∈ cl.literals, 1 ≤ lit.1) →
     i0 < j → j ≤ cnfBytes.length → cnfBytes.drop j = rest →
-    s'.LengthsOk c → s'.core.cur_vars = c.mv →
+    s'.LengthsOk c →
+    s'.core.cur_vars = (if c.mv < c.extend_cap then s'.scratch.extend_len else c.mv) →
     s'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j →
     s'.core.cur_level = 0 → s'.core.fuel = s0.core.fuel → s'.core.oom = s0.core.oom →
     s'.core.probing = s0.core.probing →
@@ -91,7 +92,8 @@ private theorem ingest_exit_keep_Fcur {c : FullCfg} {accCnf : CNF Nat} {F_cur : 
     (hent0 : (CNF.relabel (tumblePi (decide (c.mv < c.extend_cap)) s0.core.frame_dec)
       (shiftDownCnf accCnf)).Entails (cnfOfClauses F_cur))
     (hi0_j : i0 < j) (hj_hi : j ≤ cnfBytes.length) (hdrop : cnfBytes.drop j = rest)
-    (hcv' : s'.core.cur_vars = c.mv) (hdcur' : s'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
+    (hcv' : s'.core.cur_vars = (if c.mv < c.extend_cap then s'.scratch.extend_len else c.mv))
+    (hdcur' : s'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
     (hcl0' : s'.core.cur_level = 0) (hfuel' : s'.core.fuel = s0.core.fuel)
     (hoom' : s'.core.oom = s0.core.oom) (hprob' : s'.core.probing = s0.core.probing)
     (hfd' : s'.core.frame_dec = s.core.frame_dec)
@@ -200,16 +202,14 @@ private theorem ingest_unit_rel_post {c : FullCfg} {accCnf : CNF Nat}
   have hacc : acc = [l] := ingest_singleton_acc hcl
   have hkept0 := hf.hkept 0 (by simp)
   have htmp_pos : 0 < s.core.tmp.length := by
-    rw [hcs.hlen.core_ok.tmp_len_arr]; have := hcs.hlen.core_ok.cur_vars_le
-    have := hcs.hcv; omega
+    rw [hcs.hlen.core_ok.tmp_len_arr]; have := c.hbva; omega
   have hmem0 : l0.toNat ∈ [(s.core.tmp[0]?.getD 0#32).toNat] := by
     rw [hl0, ← ingest_take_one_eq htmp_pos, ← hcnt1]; exact hkept0.2.2
   have hl0_eq : l0.toNat = tumbleLit (decide (c.mv < c.extend_cap)) s.core.frame_dec l := by
     simpa [h0_eq] using hmem0
   obtain ⟨hr1, hu1⟩ := hcs.hval_rel vext hvl hrel hunz
   have hvl_int : 2 * c.mv ≤ s.core.vals.length := by
-    rw [hcs.hlen.core_ok.vals_len]; have := hcs.hlen.core_ok.cur_vars_le
-    have := hcs.hcv; omega
+    rw [hcs.hlen.core_ok.vals_len]; have := c.hbva; omega
   have hmap_l : decide (c.mv < c.extend_cap) = true →
       s.core.frame_dec[l / 2]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 :=
     fun ht => hcs.hacc_map ht l (by rw [hacc]; exact List.mem_cons_self)
@@ -235,8 +235,7 @@ private theorem ingest_unit_false_absurd {c : FullCfg} {accCnf : CNF Nat}
   have ⟨hcnt1, h0_eq⟩ := ingest_singleton_tmp0 hcs rfl hcl
   have hkept0 := hf.hkept 0 (by simp)
   have htmp_pos : 0 < s.core.tmp.length := by
-    rw [hcs.hlen.core_ok.tmp_len_arr]; have := hcs.hlen.core_ok.cur_vars_le
-    have := hcs.hcv; omega
+    rw [hcs.hlen.core_ok.tmp_len_arr]; have := c.hbva; omega
   have hmem0 : (tmp[0]?.getD 0#32).toNat ∈ [(s.core.tmp[0]?.getD 0#32).toNat] := by
     rw [← ingest_take_one_eq htmp_pos, ← hcnt1]; exact hkept0.2.2
   have hl0_eq : (tmp[0]?.getD 0#32).toNat =
@@ -254,7 +253,8 @@ private theorem ingest_exit_ge2 {c : FullCfg} {accCnf : CNF Nat} {F_cur F_cur' :
     (hvb0 : CnfVarsLt c.mv (shiftDownCnf accCnf))
     (hle : new_cnt.toNat ≤ cnt.toNat) (hge2 : 2 ≤ new_cnt.toNat)
     (hi0_j : i0 < j) (hj_hi : j ≤ cnfBytes.length) (hdrop : cnfBytes.drop j = rest)
-    (hcv' : s'.core.cur_vars = c.mv) (hdcur' : s'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
+    (hcv' : s'.core.cur_vars = (if c.mv < c.extend_cap then s'.scratch.extend_len else c.mv))
+    (hdcur' : s'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
     (hcl0' : s'.core.cur_level = 0) (hfuel' : s'.core.fuel = s0.core.fuel)
     (hoom' : s'.core.oom = s0.core.oom) (hprob' : s'.core.probing = s0.core.probing)
     (hfd' : s'.core.frame_dec = s.core.frame_dec)
@@ -397,7 +397,7 @@ private theorem ingest_assign_call_wp (Γ : Env)
     rw [List.getElem?_eq_getElem h0_tmp, Option.getD_some]
   have hkept0 := hf.hkept 0 (by simp)
   have hl0_lt : l0.toNat < 2 * s_a.core.cur_vars := by
-    change l0.toNat < 2 * s.core.cur_vars; rw [hcs.hcv, hl0_eq]; exact hkept0.1
+    change l0.toNat < 2 * s.core.cur_vars; rw [hl0_eq]; exact hkept0.1
   have hl0_val0 : s_a.core.vals[l0.toNat]?.getD 0#8 = 0#8 := by rw [hl0_eq]; exact hkept0.2.1
   have hte_lt : s_a.core.trail_end < c.max_vars :=
     Nat.lt_of_lt_of_le (ha_sp.2.1.trail_end_lt_of_unassigned hl0_lt hl0_val0)
@@ -419,7 +419,8 @@ private theorem ingest_assign_call_wp (Γ : Env)
     rw [h1, ingest_take_one_eq h0_tmp, ← hl0_eq]
   have hsp_u := ingest_sparseInvW_assign_level0 (unass' := unass2) hact_sp' hcs.hcl0 hl0_lt hl0_val0
     (by rw [← htk1]; exact hmem_head) hfl2 hph2
-  refine hQ 1#64 _ j m5 hpos hi0_j hj_hi hdrop hsp_u.1 hcs.hcv hdcur hcs.hcl0
+  refine hQ 1#64 _ j m5 hpos hi0_j hj_hi hdrop hsp_u.1
+    (by dsimp only [s_a]; rw [ha_ext]; exact hcs.hcv) hdcur hcs.hcl0
     hcs.hfuel hcs.hoom hcs.hprob (ha_ext ▸ hcs.htm) hcov' hvb' (Or.inl rfl)
     (fun _ => ⟨_, hsp_u, hent'⟩) (fun h => by cases h)
     (fun vext l hvl hl hr hu hcl _ => by
@@ -489,9 +490,11 @@ private theorem ingest_add_cl_call_wp (Γ : Env)
       ⟨hlen2, hw2, hact_sp'.2.2.1, hact_sp'.2.2.2.1,
        ⟨fun i hi => hact_sp'.2.2.2.2.1.1 i hi, hact_sp'.2.2.2.2.1.2⟩, hcs.hdense⟩
     c0_hfast_nogrp
-    · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop hcs.hcv hdcur
+    · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop
+        (by dsimp only [s2, s_a]; rw [ha_ext]; exact hcs.hcv) hdcur
         hcs.hcl0 hcs.hfuel hcs.hoom hcs.hprob rfl ha_ext (Or.inr rfl) hsp2 (hnc2 ▸ hent') hm5 hQ
-    · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop hcs.hcv hdcur
+    · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop
+        (by dsimp only [s2, s_a]; rw [ha_ext]; exact hcs.hcv) hdcur
         hcs.hcl0 hcs.hfuel hcs.hoom hcs.hprob rfl ha_ext (Or.inl rfl) hsp2 (hnc2 ▸ hent') hm5 hQ
   · simp only [hnc2, ↓reduceIte]
     intro r_ac arena2 alen2 wvec2 wstk2 wlen2 wu2 fr2 ni2 nr2 ws2 m5 _ hlen2 hw2 hrefs hnd2 _ hm5
@@ -509,10 +512,82 @@ private theorem ingest_add_cl_call_wp (Γ : Env)
           · exact Or.inr (hrefs _ h2),
         hact_sp'.2.2.2.2.1.2⟩, hcs.hdense⟩
     c0_hfast_nogrp
-    · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop hcs.hcv hdcur
+    · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop
+        (by dsimp only [s2, s_a]; rw [ha_ext]; exact hcs.hcv) hdcur
         hcs.hcl0 hcs.hfuel hcs.hoom hcs.hprob rfl ha_ext (Or.inr rfl) hsp2 hent' hm5 hQ
-    · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop hcs.hcv hdcur
+    · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop
+        (by dsimp only [s2, s_a]; rw [ha_ext]; exact hcs.hcv) hdcur
         hcs.hcl0 hcs.hfuel hcs.hoom hcs.hprob rfl ha_ext (Or.inl rfl) hsp2 hent' hm5 hQ
+
+private theorem ingest_tumble_shift_aux {n : Nat} (hn : n < 2 ^ 60) :
+    (BitVec.ofNat 64 n <<< (1 : Nat)).toNat = 2 * n ∧
+    ((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)).toNat = 2 * n + 1 ∧
+    ((BitVec.ofNat 64 n <<< (1 : Nat)) <<< (1 : Nat)).toNat = 4 * n ∧
+    (((BitVec.ofNat 64 n <<< (1 : Nat)) <<< (1 : Nat)) + (1 : BitVec 64)).toNat = 4 * n + 1 ∧
+    (((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)) <<< (1 : Nat)).toNat = 4 * n + 2 ∧
+    ((((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)) <<< (1 : Nat)) +
+      (1 : BitVec 64)).toNat = 4 * n + 3 := by
+  have h0 : (BitVec.ofNat 64 n <<< (1 : Nat)).toNat = 2 * n := by
+    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
+    simp only [Nat.pow_one, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : n * 2 < 2 ^ 64)]; omega
+  have h1 : ((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)).toNat = 2 * n + 1 := by
+    rw [BitVec.toNat_add, h0, show (1 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have h2 : ((BitVec.ofNat 64 n <<< (1 : Nat)) <<< (1 : Nat)).toNat = 4 * n := by
+    rw [BitVec.toNat_shiftLeft, h0, Nat.shiftLeft_eq]
+    simp only [Nat.pow_one, Nat.mod_eq_of_lt (by omega : 2 * n * 2 < 2 ^ 64)]; omega
+  have h3 : (((BitVec.ofNat 64 n <<< (1 : Nat)) <<< (1 : Nat)) + (1 : BitVec 64)).toNat =
+      4 * n + 1 := by
+    rw [BitVec.toNat_add, h2, show (1 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have h4 : (((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)) <<< (1 : Nat)).toNat =
+      4 * n + 2 := by
+    rw [BitVec.toNat_shiftLeft, h1, Nat.shiftLeft_eq]
+    simp only [Nat.pow_one, Nat.mod_eq_of_lt (by omega : (2 * n + 1) * 2 < 2 ^ 64)]; omega
+  have h5 : ((((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)) <<< (1 : Nat)) +
+      (1 : BitVec 64)).toNat = 4 * n + 3 := by
+    rw [BitVec.toNat_add, h4, show (1 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  exact ⟨h0, h1, h2, h3, h4, h5⟩
+
+private theorem ingest_tumble_ilit_eq {c : FullCfg} {fd : List (BitVec 32)} {ivar : BitVec 32}
+    {l : Nat} (htum : decide (c.mv < c.extend_cap) = true) (hivar_lt : ivar.toNat < c.mv)
+    (hivar_eq : ivar = fd[l / 2]?.getD 0xFFFFFFFF#32)
+    (hlit32 : (BitVec.setWidth 32 (BitVec.ofNat 64 l)).toNat = l)
+    (hmv_lt : c.mv < 2 ^ 31) :
+    ((ivar <<< (1 : Nat)) |||
+      (BitVec.setWidth 32 (BitVec.ofNat 64 l) &&& (1 : BitVec 32))).toNat =
+      tumbleLit (decide (c.mv < c.extend_cap)) fd l ∧
+    ((ivar <<< (1 : Nat)) |||
+      (BitVec.setWidth 32 (BitVec.ofNat 64 l) &&& (1 : BitVec 32))).toNat / 2 = ivar.toNat := by
+  have heq : ((ivar <<< (1 : Nat)) |||
+      (BitVec.setWidth 32 (BitVec.ofNat 64 l) &&& (1 : BitVec 32))).toNat =
+      tumbleLit (decide (c.mv < c.extend_cap)) fd l := by
+    change ((ivar <<< 1#32) ||| (BitVec.setWidth 32 (BitVec.ofNat 64 l) &&& 1#32)).toNat = _
+    rw [ing_bv32_shl1_or_and1 (by omega), hlit32, hivar_eq]
+    unfold tumbleLit tumblePi; simp [htum]
+  refine ⟨heq, ?_⟩
+  rw [heq]; unfold tumbleLit tumblePi; simp [htum, hivar_eq]; omega
+
+private theorem ingest_cs_cur_vars_le_mv {c : FullCfg} {accCnf : CNF Nat}
+    {F_cur : List (List Nat)} {s0 s : FullState} {acc : List Nat} {cnt : BitVec 32} {taut : Bool}
+    (hcs : IngestClauseState c accCnf F_cur s0 acc cnt taut s) : s.core.cur_vars ≤ c.mv := by
+  rw [hcs.hcv]; split
+  · exact (hcs.htm (decide_eq_true ‹_›)).1
+  · exact Nat.le_refl _
+
+private theorem ingest_parseClause_lit_step {cnfBytes : List UInt8} {mv i0 k j l : Nat}
+    {acc : List Nat} {rest : List UInt8}
+    (hn : nextLitPure mv (cnfBytes.drop k) = .lit l rest) (hdrop : cnfBytes.drop j = rest)
+    (hkj : k < j) (hj_hi : j ≤ cnfBytes.length)
+    (hpca : parseClauseAux (cnfBytes.length - k + 1) mv (acc.map kissatLitToDimacsLiteral)
+      (cnfBytes.drop k) = parseClause mv (cnfBytes.drop i0)) :
+    parseClauseAux (cnfBytes.length - j + 1) mv ((l :: acc).map kissatLitToDimacsLiteral)
+      (cnfBytes.drop j) = parseClause mv (cnfBytes.drop i0) := by
+  rw [← hpca, parseClauseAux_eq_nextLitPure (bs := cnfBytes.drop k), hn, ← hdrop, List.map_cons]
+  exact parseClauseAux_fuel_irrel (by simp [List.length_drop])
+    (by simp [List.length_drop]; omega)
 
 /-! ## 2. Soundness Proof for `kissat_parse_clause` -/
 
@@ -530,7 +605,7 @@ theorem kissat_parse_clause_wp (Γ : Env)
      hcv0, hdcur0, hcl0, htm0, hcov0, hvb0, hsp0, hent0, hm0, hQ⟩
   have hmv_lt := c.hmv; have hmx_lt := c.hmaxv; have hext_lt := c.hext
   unfold dimacsBound at hmv_lt hmx_lt hext_lt
-  have hmv_le_mx : c.mv ≤ c.max_vars := hcv0 ▸ hsp0.1.core_ok.cur_vars_le
+  have hmv_le_mx : c.mv ≤ c.max_vars := by have := c.hbva; omega
   have hm0' := fullMem_split_bytes hm0
   unfold Func.wp kissat_parse_clause_body
   c0_hfast_nogrp
@@ -590,6 +665,7 @@ theorem kissat_parse_clause_wp (Γ : Env)
           · refine hJc m2 ⟨mrk1, hmrk1_len, hm2, fun hef => ?_⟩
             obtain ⟨_, _, _, _, _, _, _, _, hcs⟩ := herr_f hef
             have hlt := (hcs.htmp_wf k.toNat hk_lt).1
+            have hcv_le_mv := ingest_cs_cur_vars_le_mv hcs
             rw [List.getElem?_eq_getElem hk_tmp, Option.getD_some] at hlt; omega)
     · /- Loop 1 done (`err = true`): `ret 0#64` -/
       have hnone := herr_t (by assumption)
@@ -637,12 +713,11 @@ theorem kissat_parse_clause_wp (Γ : Env)
           hf.hrest idx.toNat (Nat.le_refl _) hidx_lt
         have hl_get : tmp1[idx.toNat]'hidx_tmp = s.core.tmp[idx.toNat]?.getD 0#32 := by
           rw [← hl_eq, List.getElem?_eq_getElem hidx_tmp, Option.getD_some]
-        have hl_lt : (tmp1[idx.toNat]'hidx_tmp).toNat < 2 * c.mv := by
+        have hl_lt : (tmp1[idx.toNat]'hidx_tmp).toNat < 2 * s.core.cur_vars := by
           rw [hl_get]; exact (hcs.htmp_wf idx.toNat hidx_lt).1
         have hl_vals : (tmp1[idx.toNat]'hidx_tmp).toNat < s.core.vals.length := by
-          rw [hclr_sp.1.core_ok.vals_len]; omega
-        have hlv_dom := hclr_sp.2.1.vals_domain (tmp1[idx.toNat]'hidx_tmp).toNat
-          (by rw [hcs.hcv]; exact hl_lt)
+          rw [hclr_sp.1.core_ok.vals_len]; have := hcs.hlen.core_ok.cur_vars_le; omega
+        have hlv_dom := hclr_sp.2.1.vals_domain (tmp1[idx.toNat]'hidx_tmp).toNat hl_lt
         rw [List.getElem?_eq_getElem hl_vals, Option.getD_some] at hlv_dom
         c0_hfast_nogrp
         · /- `lv > 0` (`lv = 1#8`): early `ret 1#64` -/
@@ -736,7 +811,8 @@ theorem kissat_parse_clause_wp (Γ : Env)
           obtain ⟨hpos, hcov', hvb', _, _⟩ := ingest_clause_common hcs hvb0
           have hnil := ingest_filt_done_entails hcs hclr_sp hent0 hf
           simp only [BitVec.toNat_ofNat, Nat.zero_mod, List.take_zero, List.map_nil] at hnil
-          exact hQ 2#64 s_a j m4 hpos hi0_j hj_hi hdrop ha_sp.1 hcs.hcv hdcur hcs.hcl0
+          exact hQ 2#64 s_a j m4 hpos hi0_j hj_hi hdrop ha_sp.1
+            (by dsimp only [s_a]; rw [ha_pres.2]; exact hcs.hcv) hdcur hcs.hcl0
             hcs.hfuel hcs.hoom hcs.hprob (ha_pres.2 ▸ hcs.htm) hcov' hvb' (Or.inr (Or.inl rfl))
             (fun h => by cases h)
             (fun _ => cnf_unsat_of_relabel_tumble hcs.htm hcov' hvb' (unsat_of_entails_nil hnil))
@@ -804,13 +880,7 @@ theorem kissat_parse_clause_wp (Γ : Env)
           have hev_lt : l / 2 < c.mv := by omega
           have ⟨_, _, _, hlit32_toNat, hev_toNat, hsw_ev⟩ :=
             ingest_tumble_bv_aux (n := 0) (by omega) hl_bd
-          have hpca' : parseClauseAux (cnfBytes.length - j + 1) c.mv
-              ((l :: acc).map kissatLitToDimacsLiteral) (cnfBytes.drop j) =
-              parseClause c.mv (cnfBytes.drop i0) := by
-            rw [← hpca, parseClauseAux_eq_nextLitPure (bs := cnfBytes.drop k), hn, ← hdrop,
-              List.map_cons]
-            exact parseClauseAux_fuel_irrel (by simp [List.length_drop])
-              (by simp [List.length_drop]; omega)
+          have hpca' := ingest_parseClause_lit_step hn hdrop hkj hj_hi hpca
           c0_hfast_nogrp
           · cases (by assumption : 2#64 = 0#64)
           · cases (by assumption : 2#64 = 1#64)
@@ -911,17 +981,10 @@ theorem kissat_parse_clause_wp (Γ : Env)
                   (fun _ ⟨terr, ivar, ⟨⟩⟩ m3
                       ⟨hterr, s2, hdcur2, hcs2, hmap2, hivar_eq, hivar_lt, hm3⟩ => by
                     subst hterr; c0_hfast; dsimp only
-                    have hilit_eq : ((ivar <<< (1 : Nat)) |||
-                        (BitVec.setWidth 32 (BitVec.ofNat 64 l) &&& (1 : BitVec 32))).toNat =
-                        tumbleLit (decide (c.mv < c.extend_cap)) s2.core.frame_dec l := by
-                      change ((ivar <<< 1#32) |||
-                        (BitVec.setWidth 32 (BitVec.ofNat 64 l) &&& 1#32)).toNat = _
-                      rw [ing_bv32_shl1_or_and1 (by omega), hlit32_toNat, hivar_eq]
-                      unfold tumbleLit tumblePi; simp [htum]
-                    exact hJ2 (false, _, ivar, ()) m3 ⟨rfl, s2, hdcur2, hcs2, (fun _ => hmap2),
-                      hilit_eq, (by
-                        rw [hilit_eq]; unfold tumbleLit tumblePi; simp [htum, hivar_eq]; omega),
-                      hm3⟩)
+                    have ⟨hilit_eq, hivar_div⟩ := ingest_tumble_ilit_eq htum hivar_lt hivar_eq
+                      hlit32_toNat (by omega)
+                    exact hJ2 (false, _, ivar, ()) m3
+                      ⟨rfl, s2, hdcur2, hcs2, (fun _ => hmap2), hilit_eq, hivar_div.symm, hm3⟩)
                   (fun J3 hJ3 => by
                     have hget_l2 : s.core.frame_dec[l / 2]'hfd_l2 =
                         s1.core.frame_dec[l / 2]?.getD 0xFFFFFFFF#32 := by
@@ -938,12 +1001,27 @@ theorem kissat_parse_clause_wp (Γ : Env)
                       obtain ⟨hnext_lt, hget_self, hne_ff, hcs2⟩ :=
                         ingest_cs_tumble_map hcs1 htum hev_lt hun
                       dsimp only [s1] at hnext_lt
+                      have hcv_eq_el : s.core.cur_vars = s.scratch.extend_len := by
+                        have h := hcs1.hcv; dsimp only [s1] at h
+                        rw [ite_eq_left (of_decide_eq_true htum)] at h; exact h
                       have ⟨hto32, hsucc64, hto_nat, _, _, _⟩ :=
                         ingest_tumble_bv_aux (n := s.scratch.extend_len) (by omega) hl_bd
+                      have hv0_lt : 2 * s.scratch.extend_len + 1 < s.core.vals.length := by
+                        rw [hcs1.hlen.core_ok.vals_len]; omega
+                      have hw0_lt : 4 * s.scratch.extend_len + 3 < s.core.wvec.length := by
+                        rw [hcs1.hlen.core_ok.wvec_len]; omega
+                      have ⟨hl0_nat, hl1_nat, hw0_nat, hw1_nat, hw2_nat, hw3_nat⟩ :=
+                        ingest_tumble_shift_aux (n := s.scratch.extend_len) (by omega)
                       dsimp only [s1] at *
-                      simp only [hsw_ev, hto32, hsucc64] at *
-                      exact hJ3 (false, _, ()) _ ⟨rfl, _, rfl, hcs2, hne_ff,
-                        hget_self.symm, (by rw [hto_nat]; exact hnext_lt), by assumption⟩
+                      c0_hfast
+                      · simp only [hsw_ev, hto32, hsucc64, hl0_nat, hl1_nat, hw0_nat, hw1_nat,
+                          hw2_nat, hw3_nat] at *
+                        exact hJ3 (false, _, ()) _ ⟨rfl, _, rfl, hcs2, hne_ff,
+                          hget_self.symm, (by rw [hto_nat]; exact hnext_lt), by assumption⟩
+                      · exfalso
+                        have hle_neg : ¬ s.core.cur_vars % 2 ^ 64 ≤ s.scratch.extend_len % 2 ^ 64 :=
+                          by assumption
+                        rw [hcv_eq_el] at hle_neg; exact hle_neg (Nat.le_refl _)
                     · have hmap1 : s1.core.frame_dec[l / 2]?.getD 0xFFFFFFFF#32 ≠
                           0xFFFFFFFF#32 := by
                         rw [← hev_toNat, List.getElem?_eq_getElem hev_fd, Option.getD_some]

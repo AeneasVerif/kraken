@@ -36,22 +36,26 @@ theorem cert : SegCert [] Src.Float64.fns Spec.specs := by
   have hPack : Γ.Has "f64u_round_pack" f64uPure2Spec :=
     Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 1) (by decide))
       f64uPure2Spec_xfree
+  have hAddSlow : Γ.Has "f64u_add_slow" f64uPure2Spec :=
+    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 2) (by decide))
+      f64uPure2Spec_xfree
   have hMul : Γ.Has "f64u_mul" f64uPure2Spec :=
-    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 4) (by decide))
+    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 5) (by decide))
       f64uPure2Spec_xfree
   have hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec :=
-    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 7) (by decide))
+    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 8) (by decide))
       f64uPure1Spec_xfree
   have hMul128 : Γ.Has "u64_mul128" u64Mul128Spec :=
-    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 9) (by decide))
+    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 10) (by decide))
       u64Mul128Spec_xfree
   have hLog : Γ.Has "f64u_log10_u64" f64uPure1Spec :=
-    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 10) (by decide))
+    Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 11) (by decide))
       f64uPure1Spec_xfree
   exact
     ⟨ SpecEntry.Impl.of (f64u_msb64_wp Γ)
     , SpecEntry.Impl.of (f64u_round_pack_wp Γ hMsbP)
-    , SpecEntry.Impl.of (f64u_add_wp Γ hPack)
+    , SpecEntry.Impl.of (f64u_add_slow_wp Γ hPack)
+    , SpecEntry.Impl.of (f64u_add_wp Γ hAddSlow)
     , SpecEntry.Impl.of (f64u_sub_wp Γ hPack)
     , SpecEntry.Impl.of (f64u_mul_wp Γ hMsbP hPack)
     , SpecEntry.Impl.of (f64u_div_wp Γ hMsbP hPack)

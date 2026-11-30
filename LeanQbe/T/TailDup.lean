@@ -57,7 +57,7 @@ structure TailDupConfig where
   /-- Allow duplicating tiny `.jnz` loop-latch blocks whose arms both `.jump`. -/
   allowJnzLatch : Bool := true
   /-- Maximum non-terminator instructions in an eligible `.jnz` latch block. -/
-  maxLatchInstrs : Nat := 1
+  maxLatchInstrs : Nat := 2
   /-- Maximum incoming jump count (`1 .. maxLatchPreds`) for an eligible `.jnz` latch block. -/
   maxLatchPreds : Nat := 8
   /-- Require `.jnz` latch candidates to target an enclosing self-loop header block. -/

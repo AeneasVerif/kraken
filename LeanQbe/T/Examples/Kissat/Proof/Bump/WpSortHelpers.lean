@@ -273,6 +273,27 @@ theorem array32_prefix256_replace (a : BitVec 64) (sbuf : List (BitVec 32))
   rw [array32_nil_eq_emp, sep_comm emp, sep_emp] at hrep
   exact hrep.symm
 
+theorem array32_cnt256_focus (a : BitVec 64) (sbuf : List (BitVec 32))
+    (hge : 256 ≤ sbuf.length) :
+    array (t := i32) a sbuf =
+      (array (t := i32) a (sbuf.take 256) ⋆
+        array (t := i32) (a + 1024#64) (sbuf.drop 256)) := by
+  have hsplit := array_slice_focus (t := i32) a sbuf (off := 0) (len := 256) hge
+  simp only [Nat.mul_zero, BitVec.add_zero, List.drop_zero, List.take_zero, Nat.zero_add,
+    show Ty.bytes i32 * 256 = 1024 from rfl] at hsplit
+  rw [array32_nil_eq_emp, sep_comm emp, sep_emp] at hsplit
+  exact hsplit
+
+theorem array32_cnt256_replace (a : BitVec 64) (sbuf cnt : List (BitVec 32))
+    (hge : 256 ≤ sbuf.length) (hcnt : cnt.length = 256) :
+    (array (t := i32) a cnt ⋆ array (t := i32) (a + 1024#64) (sbuf.drop 256)) =
+      array (t := i32) a (cnt ++ sbuf.drop 256) := by
+  have hrep := array_slice_replace (t := i32) a sbuf cnt (off := 0) (len := 256) hge hcnt
+  simp only [List.take_zero, List.nil_append, Nat.mul_zero, BitVec.add_zero, Nat.zero_add,
+    show Ty.bytes i32 * 256 = 1024 from rfl] at hrep
+  rw [array32_nil_eq_emp, sep_comm emp, sep_emp] at hrep
+  exact hrep.symm
+
 /-! ## 2. `FullMem` Focus & Reconstruction Helpers -/
 
 @[expose] def FullCoreReprRest (c : FullCfg) (k : FullCoreState) : Mem 64 → Prop :=

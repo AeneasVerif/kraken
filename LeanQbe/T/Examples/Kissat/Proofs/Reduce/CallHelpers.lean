@@ -1232,9 +1232,7 @@ public theorem redEndSt_of_redSt {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
     (hr : r = 0#64 ∨ r = 1#64 ∨ r = 20#64) (hu : r = 20#64 → F0.Unsat)
     (hoom : r = 1#64 → h0.oom = 0#64 → h.oom = 0#64) :
     RedEndSt F0 F_cur hp h0 vs0 R force r h ext vs m :=
-  ⟨ReduceCfgCompat.of_cfgEq hst.cfg_eq hbva0 (fun hle => by
-      have hmv : h.d.mv = h0.d.mv := congrArg FullHdrCfg.mv hst.cfg_eq
-      rw [hmv, hst.cur_vars_eq]; exact hle),
+  ⟨ReduceCfgCompat.of_cfgEq hst.cfg_eq hbva0,
    hst.invW.toInv, hr, Nat.le_of_eq (congrArg BitVec.toNat hst.cur_vars_eq), hst.fuel_le,
    hst.tmp_len_eq, hst.min_clr_len_eq, hu, fun _ => hst.cur_level_le,
    fun _ => redSt_toForcePost hst hoom, hst.mem⟩
@@ -1258,8 +1256,7 @@ public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
     {force : Bool} {k : Tup Val [i64] → Expr Val Cont rs}
     (hCmp : Γ.Has "kissat_compact" compactSpec)
     (hbva0 : h0.bva_cap.toNat = h0.max_vars.toNat - h0.d.mv.toNat)
-    (hf : force = false)
-    (hmv0 : h0.d.mv.toNat ≤ h0.cur_vars.toNat) (hdel0 : h0.delayed_cap.toNat < dimacsBound)
+    (hf : force = false) (hdel0 : h0.delayed_cap.toNat < dimacsBound)
     (hst : RedSt F0 F_cur hp h0 vs0 R h ext vs m)
     (hcont : ∀ cr h' ext' vs' m',
       RedEndSt F0 F_cur hp h0 vs0 R force
@@ -1268,16 +1265,13 @@ public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_compact"
       (Arg.var hp, ()) k) m := by
   refine wp_call_of_spec _ _ (hCmp _ _ _ _ ?_)
-  have hmv_eq : h.d.mv = h0.d.mv := congrArg FullHdrCfg.mv hst.cfg_eq
   have hdel_eq : h.delayed_cap = h0.delayed_cap := congrArg FullHdrCfg.delayed_cap hst.cfg_eq
-  have hmv_h : h.d.mv.toNat ≤ h.cur_vars.toNat := by
-    rw [hmv_eq, hst.cur_vars_eq]; exact hmv0
   have hdel_h : h.delayed_cap.toNat < dimacsBound := hdel_eq ▸ hdel0
   obtain ⟨hcoreD, hndD, hllD⟩ := reduceCore_to_denseCore hst.invW.core
   have hm_carve := reduceMem_carve compactArrs compactArrs_subset_reduce compactArrs_nodup hst.mem
   refine ⟨h, F0, ext, vs,
     ArrSet h (reduceArrays.filter (· ∉ compactArrs)) vs ⋆ R,
-    hst.invW.m6, compactHdrBounds_of_reduceLengths hst.invW.lengths hmv_h hdel_h,
+    hst.invW.m6, compactHdrBounds_of_reduceLengths hst.invW.lengths hdel_h,
     compactArrLens_of_reduceLengths hst.invW.lengths, ⟨F_cur, hcoreD⟩, hndD, hllD,
     hst.invW.core.dense_zero, sep_eq_mp (by ac_rfl) hm_carve,
     fun cr h' ext' vs' m' hm6' _ hfr hb' hal' hcw' hnd' hll' hdm' hfd_cases hcr hcv_le hfu_le
