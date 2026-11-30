@@ -347,6 +347,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Forward.Wp3
 public import LeanQbe.T.Examples.Kissat.Proof.Forward.Wp4
 public import LeanQbe.T.Examples.Kissat.Proof.Full
 public import LeanQbe.T.Examples.Kissat.Proof.FullNv
+public import LeanQbe.T.Examples.Kissat.Proof.FullNvCec
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.WpHelpers
@@ -370,6 +371,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp2
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp3
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Cert
+public import LeanQbe.T.Examples.Kissat.Proof.Kitten.KittenNv
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Layout
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.LemmasBtAdd
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.LemmasTrail

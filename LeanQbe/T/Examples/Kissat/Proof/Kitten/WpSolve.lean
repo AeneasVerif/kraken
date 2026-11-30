@@ -343,7 +343,7 @@ private abbrev K6SolveQ (L : K6Layout) (P : (Nat → Bool) → Prop) (c : FullCf
     K6Inv L P ks' → K6TrailSynced ks' → ks'.nv = ks.nv → K6TailEq L ks ks' →
     ks'.nassump = ks.nassump →
     k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
-    (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+    (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) → (ks.lvl = 0#32 ∧ ks.incons ≠ 0#32 → r = 20#64) →
     (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLitsS L scr')).Sat β) →
     (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
@@ -354,7 +354,8 @@ private theorem k6_solve_post_finish {c : FullCfg} {s : FullState} {P : (Nat →
     (hlen_L : scr.length = E.cap.scrLen) (hof_ks0 : k6StateOfScratch E.cap scr = ks0)
     (hinv' : K6Inv E.cap P ks') (hmv' : ks'.max_v = E.mv32) (hsync' : K6TrailSynced ks')
     (hfuel : fuel'.toNat ≤ s.core.fuel.toNat) (hframe : K6SolveFrame E.cap ks0 ks')
-    (hr : r = 0#64 ∨ r = 10#64 ∨ r = 20#64)
+    (hr : (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) ∧
+      (ks0.lvl = 0#32 ∧ ks0.incons ≠ 0#32 → r = 20#64))
     (hr20 : r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLits ks')).Sat β)
     (hm' : (FullK6Frame c E.cap { s with core := { s.core with fuel := fuel' } } ⋆
       K6Mem E (E.cap.kPtr c.pScratchBuf) ks' ⋆ R) m')
@@ -372,25 +373,20 @@ private theorem k6_solve_post_finish {c : FullCfg} {s : FullState} {P : (Nat →
     rw [show scr' = scr.take E.cap.k6Base ++ ks'.toSlab from rfl,
       k6_slab_drop_exact _ ks'.toSlab htk_len]
     exact K6State.ofSlab_toSlab hsh' hmv'
-  have hlen' := k6_fullState_lengthsOk_scratch
-    (⟨{ hlen.core_ok with vals_len := hlen.core_ok.vals_len }, hlen.scratch_ok⟩ : sFuel.LengthsOk c)
-    hscr'_len
-  have hm_join := fullMem_join_k6 (c := c) (E := E) (s := sFuel) (ks' := ks') (R := R)
-    (by change E.cap.k6Base ≤ sFuel.scratch.scratch_buf.length; rw [hscr_eq]; exact hkbase_le)
-    hsh' hm'
-  refine hQ r fuel' scr' m' hlen' hfuel
-    (fun i hi => by
+  have hlen' := k6_fullState_lengthsOk_scratch (⟨{ hlen.core_ok with vals_len :=
+    hlen.core_ok.vals_len }, hlen.scratch_ok⟩ : sFuel.LengthsOk c) hscr'_len
+  have hm_join := fullMem_join_k6 (c := c) (E := E) (s := sFuel) (ks' := ks') (R := R) (by
+    change E.cap.k6Base ≤ sFuel.scratch.scratch_buf.length; rw [hscr_eq]; exact hkbase_le) hsh' hm'
+  refine hQ r fuel' scr' m' hlen' hfuel (fun i hi => by
       rw [hscr_eq, List.getElem?_append_left (by rw [htk_len]; exact hi),
         List.getElem?_take_of_lt hi])
-    (hof' ▸ hinv') (hof' ▸ hsync')
-    (by rw [hof', hscr_eq, hof_ks0]; exact hframe.nv)
+    (hof' ▸ hinv') (hof' ▸ hsync') (by rw [hof', hscr_eq, hof_ks0]; exact hframe.nv)
     (by rw [hof', hscr_eq, hof_ks0]; exact hframe.tail)
     (by rw [hof', hscr_eq, hof_ks0]; exact hframe.nassump)
-    (by
-      unfold k6AssumpLitsS k6AssumpLits
-      rw [hof', hscr_eq, hof_ks0, hframe.nassump, hframe.assump])
-    (by rw [hof', hscr_eq, hof_ks0]; exact hframe.neq)
-    hr (fun h20 => by unfold k6AssumpLitsS; rw [hof']; exact hr20 h20)
+    (by unfold k6AssumpLitsS k6AssumpLits; rw [hof', hscr_eq, hof_ks0, hframe.nassump,
+      hframe.assump])
+    (by rw [hof', hscr_eq, hof_ks0]; exact hframe.neq) hr.1 (by rw [hscr_eq, hof_ks0]; exact hr.2)
+    (fun h20 => by unfold k6AssumpLitsS; rw [hof']; exact hr20 h20)
     (by simpa [sFuel, scr', hscr_eq] using hm_join)
 
 private theorem k6_solve_setStatus_finish {c : FullCfg} {s : FullState} {P : (Nat → Bool) → Prop}
@@ -401,7 +397,9 @@ private theorem k6_solve_setStatus_finish {c : FullCfg} {s : FullState} {P : (Na
     (hinv : K6Inv E.cap P ks) (hmv : ks.max_v = E.mv32) (hsync : K6TrailSynced ks)
     (hfuel : fuel'.toNat ≤ s.core.fuel.toNat)
     (hframe : K6SolveFrame E.cap (k6StateOfScratch E.cap s.scratch.scratch_buf) ks)
-    (hr : r = 0#64 ∨ r = 10#64 ∨ r = 20#64)
+    (hr : (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) ∧
+      ((k6StateOfScratch E.cap s.scratch.scratch_buf).lvl = 0#32 ∧
+        (k6StateOfScratch E.cap s.scratch.scratch_buf).incons ≠ 0#32 → r = 20#64))
     (hr20 : r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLits ks)).Sat β)
     (hm' : (K6MemA E (E.cap.kPtr c.pScratchBuf) (ks.putHdr .status st) ⋆
       (FullK6Frame c E.cap { s with core := { s.core with fuel := fuel' } } ⋆ R)) m')
@@ -548,8 +546,7 @@ theorem kitten_solve_wp (Γ : Env)
       Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hmF0 : (FullK6Frame c L s ⋆ K6Mem E kPtr ks0 ⋆ R) m := by
     rw [fullMem_eq_k6Frame hlen_L] at hm
-    have hsub_slab : k6SubOfSlab L (scr.drop L.k6Base) = E := by
-      unfold k6SubOfSlab; exact hsub_eq
+    have hsub_slab : k6SubOfSlab L (scr.drop L.k6Base) = E := by unfold k6SubOfSlab; exact hsub_eq
     rwa [hsub_slab] at hm
   clear hm; c0_hsteps_nogrp; refine k6_maxV_call_step hMaxV hsc_lt ?_; c0_hsplit
   · exfalso; have hmv0' : L.mv32 = 0#32 := by rw [← hmv32_eq]; exact ‹_›
@@ -560,28 +557,28 @@ theorem kitten_solve_wp (Γ : Env)
     clear hmF0; c0_hsteps_nogrp; rw [hmv0]
     refine wp_join_state0 (α := K6State)
       (fun ks1 m1 => K6Inv L P ks1 ∧ K6TrailSynced ks1 ∧ ks1.lvl = 0#32 ∧
-        K6SolveFrame L ks0 ks1 ∧ (K6MemA E kPtr ks1 ⋆ (FullK6Frame c L s ⋆ R)) m1)
-      ?_ ?_
-    · intro _ ks1 m1 ⟨hinv1, hsync1, hlvl1, hframe1, hmA1⟩
+        (ks0.lvl = 0#32 → ks1.incons = ks0.incons) ∧ K6SolveFrame L ks0 ks1 ∧
+        (K6MemA E kPtr ks1 ⋆ (FullK6Frame c L s ⋆ R)) m1) ?_ ?_
+    · intro _ ks1 m1 ⟨hinv1, hsync1, hlvl1, hinc_eq, hframe1, hmA1⟩
       have hmv1 : ks1.max_v = E.mv32 := hframe1.tail.2.1.trans hmv0
       c0_hsplit
       · have hinc1 : ks1.incons ≠ 0#32 := ‹_›; c0_hsteps!
         exact k6_solve_setStatus_finish hlen hL_scr hlen_L hinv1 hmv1 hsync1 (le_refl _) hframe1
-          (Or.inr (Or.inr rfl)) (fun _ β hP _ => hinv1.clauses.incons_ok hinc1 β hP) hm hQ
-      · c0_hsteps_nogrp
-        refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
-          (fun tlim => (tlim, ())) (fun _ => True) ?_ (fun _ hJt => by
-            c0_hsplit <;> (c0_hsteps!; exact hJt _ trivial))
+          ⟨Or.inr (Or.inr rfl), fun _ => rfl⟩ (fun _ β hP _ => hinv1.clauses.incons_ok hinc1 β hP)
+          hm hQ
+      · have hno_inc : ¬ (ks0.lvl = 0#32 ∧ ks0.incons ≠ 0#32) := fun ⟨h0, hi⟩ =>
+          hi (by rw [← hinc_eq h0]; assumption)
+        c0_hsteps_nogrp
+        refine wp_join_state_pure (ts := [i32]) (α := BitVec 32) (fun tlim => (tlim, ()))
+          (fun _ => True) ?_ (fun _ hJt => by c0_hsplit <;> (c0_hsteps!; exact hJt _ trivial))
         rintro _ tlim _; c0_hsteps_nogrp
         let ks2 := (ks1.putHdr .tick_lim tlim).putHdr .status 0#32
-        have hinv2 := k6SetStatus_preserves_inv
-          (k6_inv_set_hdr_nc hinv1 .tick_lim (Or.inl rfl) tlim)
-          0#32
+        have hinv2 := k6SetStatus_preserves_inv (k6_inv_set_hdr_nc hinv1 .tick_lim (Or.inl rfl)
+          tlim) 0#32
         have hmv2 : ks2.max_v = E.mv32 := by dsimp only [ks2]; k6_field; exact hmv1
         have hsync2 : K6TrailSynced ks2 := k6TrailSynced_cast hsync1
         have htl2 : K6TailEq L ks1 ks2 := k6TailEq_trans
-          (k6TailEq_of_putHdr_ne_nv (L := L) (ks := ks1) (f := .tick_lim) (by decide)
-            tlim)
+          (k6TailEq_of_putHdr_ne_nv (L := L) (ks := ks1) (f := .tick_lim) (by decide) tlim)
           (k6TailEq_of_putHdr_ne_nv (L := L) (f := .status) (by decide) 0#32)
         have hframe2 : K6SolveFrame L ks0 ks2 :=
           K6SolveFrame.trans hframe1 ⟨rfl, htl2, rfl, rfl, rfl⟩
@@ -599,28 +596,24 @@ theorem kitten_solve_wp (Γ : Env)
           have huns := k6_conflict_unsat_lvl0 hinv_p (hp_p.lvl.trans hlvl1) hc_lt hc_fals
           have hframe_i := K6SolveFrame.trans hframe2
             ⟨by k6_field; exact hp_p.nv,
-             k6TailEq_trans htl_p
-               (k6TailEq_of_putHdr_ne_nv (f := .incons) (by decide) 1#32),
+             k6TailEq_trans htl_p (k6TailEq_of_putHdr_ne_nv (f := .incons) (by decide) 1#32),
              by k6_field; exact hp_p.nassump, by k6_field; exact hp_p.assump,
              by k6_field; exact hp_p.neq⟩
           exact k6_solve_setStatus_finish hlen hL_scr hlen_L (k6SetIncons_preserves_inv hinv_p huns)
             (by k6_field; exact hmv_p) (k6TrailSynced_cast hsync_p) (le_refl _) hframe_i
-            (Or.inr (Or.inr rfl)) (fun _ β hP _ => huns β hP) hm hQ
+            ⟨Or.inr (Or.inr rfl), fun h => absurd h hno_inc⟩ (fun _ β hP _ => huns β hP) hm hQ
         · have hc_ff : confl_p = 0xFFFFFFFF#32 := by
             first | exact ‹_› | exact Classical.not_not.mp ‹_›
-          have hframe_p := K6SolveFrame.trans hframe2
-            ⟨hp_p.nv, htl_p, hp_p.nassump, hp_p.assump, hp_p.neq⟩
+          have hframe_p :=
+            K6SolveFrame.trans hframe2 ⟨hp_p.nv, htl_p, hp_p.nassump, hp_p.assump, hp_p.neq⟩
           have hsi_p := k6_solveLoopInv_of_lvl0 hinv_p hsync_p (hp_p.lvl.trans hlvl1) hframe_p
           have hmA_p := k6Mem_to_amem hsh_p hm_p'; clear hm_p'
           c0_hsteps_nogrp; k6_ptrs; c0_hsteps_nogrp
-          refine wp_while_state (ts := [i32, i64])
-            (α := BitVec 32 × K6State × BitVec 64)
-            (fun st => (st.1, st.2.2, ()))
-            (fun st => st.2.2.toNat)
+          refine wp_while_state (ts := [i32, i64]) (α := BitVec 32 × K6State × BitVec 64)
+            (fun st => (st.1, st.2.2, ())) (fun st => st.2.2.toNat)
             (fun st m_l => st.2.2.toNat ≤ s.core.fuel.toNat ∧
               K6SolveLoopInv L P ks0 st.2.1 st.1 ∧
-              (K6MemA E kPtr st.2.1 ⋆ (FullK6Frame c L s ⋆ R)) m_l)
-            ?_ ?_
+              (K6MemA E kPtr st.2.1 ⋆ (FullK6Frame c L s ⋆ R)) m_l) ?_ ?_
           · intro Jm hJm; rw [hc_ff]
             exact wp_jump_state (proj := fun st : BitVec 32 × K6State × BitVec 64 =>
               (st.1, st.2.2, ())) (0xFFFFFFFF#32, ks_p, s.core.fuel) rfl
@@ -638,7 +631,8 @@ theorem kitten_solve_wp (Γ : Env)
               ?_ ?_
             · intro _ mEx hmEx; c0_hsteps!
               exact k6_solve_setStatus_finish hlen hL_scr hlen_L hsi_m.inv hmv_m hsi_m.sync
-                hfuel_m hsi_m.frame (Or.inl rfl) (fun h => absurd h (by decide)) hm hQ
+                hfuel_m hsi_m.frame ⟨Or.inl rfl, fun h => absurd h hno_inc⟩
+                (fun h => absurd h (by decide)) hm hQ
             · intro Jex hJex; c0_hsplit
               · c0_hsplit
                 · have hfuel_pos : 0 < fuel_m.toNat := by bv_omega
@@ -662,7 +656,8 @@ theorem kitten_solve_wp (Γ : Env)
                       exact k6_solve_setStatus_finish hlen hL_scr hlen_L
                         (k6SetIncons_preserves_inv hsi_m.inv huns) (by k6_field; exact hmv_m)
                         (k6TrailSynced_cast hsi_m.sync) hfuel_le1 hframe_i
-                        (Or.inr (Or.inr rfl)) (fun _ β hP _ => huns β hP) hm hQ
+                        ⟨Or.inr (Or.inr rfl), fun h => absurd h hno_inc⟩
+                        (fun _ β hP _ => huns β hP) hm hQ
                     · have hlvl_pos : 0 < km.lvl.toNat := by bv_omega
                       obtain ⟨hc_lt, hc_fals⟩ := hsi_m.confl_ok hconfl_ne
                       obtain ⟨iw, hiw, hiw_lvl⟩ := hsi_m.lvlne km.lvl.toNat hlvl_pos (le_refl _)
@@ -691,7 +686,8 @@ theorem kitten_solve_wp (Γ : Env)
                         c0_hsteps!
                         exact k6_solve_setStatus_finish hlen hL_scr hlen_L hinv_a hmv_a hsync_a
                           hfuel_le1 (K6SolveFrame.trans hsi_m.frame ⟨e_nv, htl_a, e_na, e_as, e_nq⟩)
-                          (Or.inl rfl) (fun h => absurd h (by decide)) hm hQ
+                          ⟨Or.inl rfl, fun h => absurd h hno_inc⟩
+                          (fun h => absurd h (by decide)) hm hQ
                   · have hconfl_ff : confl_m = 0xFFFFFFFF#32 := by
                       first | exact ‹_› | exact Classical.not_not.mp ‹_›
                     refine wp_join_state (ts := [i32]) (α := BitVec 32) (fun x => (x, ()))
@@ -701,7 +697,8 @@ theorem kitten_solve_wp (Γ : Env)
                       c0_hsplit
                       · c0_hsteps!
                         exact k6_solve_setStatus_finish hlen hL_scr hlen_L hsi_m.inv hmv_m
-                          hsi_m.sync hfuel_le1 hsi_m.frame (Or.inr (Or.inl rfl))
+                          hsi_m.sync hfuel_le1 hsi_m.frame
+                          ⟨Or.inr (Or.inl rfl), fun h => absurd h hno_inc⟩
                           (fun h => absurd h (by decide)) hm hQ
                       · have hnv_m := hcl_m.nv_le; c0_hsteps_nogrp
                         refine wp_while_break_state (β := BitVec 32 × BitVec 32 × BitVec 32)
@@ -724,7 +721,8 @@ theorem kitten_solve_wp (Γ : Env)
                               dsimp only at hpick3 hm_v3; c0_hsplit
                               · c0_hsteps!
                                 exact k6_solve_setStatus_finish hlen hL_scr hlen_L hsi_m.inv hmv_m
-                                  hsi_m.sync hfuel_le1 hsi_m.frame (Or.inr (Or.inl rfl))
+                                  hsi_m.sync hfuel_le1 hsi_m.frame
+                                  ⟨Or.inr (Or.inl rfl), fun h => absurd h hno_inc⟩
                                   (fun h => absurd h (by decide)) hm hQ
                               · have hpk_ne : pick3 ≠ 0xFFFFFFFF#32 := ‹_›
                                 rcases hpick3 with rfl | ⟨hpk_lt, hpk_val⟩
@@ -873,7 +871,8 @@ theorem kitten_solve_wp (Γ : Env)
                                 (k6s_u8_of_sw32 ‹_›)
                               c0_hsteps!
                               exact k6_solve_setStatus_finish hlen hL_scr hlen_L hsi_m.inv hmv_m
-                                hsi_m.sync hfuel_le1 hsi_m.frame (Or.inr (Or.inr rfl))
+                                hsi_m.sync hfuel_le1 hsi_m.frame
+                                ⟨Or.inr (Or.inr rfl), fun h => absurd h hno_inc⟩
                                 (fun _ β hP hsat => k6_allDecisionsInAssumps_of_late hsi_m.inv
                                   hsi_m.sync hsi_m.late had_lt hav2' β hP hsat) hm hQ
                             · c0_hsplit
@@ -944,12 +943,12 @@ theorem kitten_solve_wp (Γ : Env)
         refine ⟨E, P, ks0, FullK6Frame c L s ⋆ R, hinv0, hmv0, Or.inl rfl, (k6MemA_to_mem hmA0).2,
           fun ks1 m1 hinv1 hsync1 hlvl1 _ hbt1 htl1 _ _ hm1 => ?_⟩
         c0_hsteps!
-        exact hJbt ks1 m1 ⟨hinv1, hsync1, hlvl1,
+        exact hJbt ks1 m1 ⟨hinv1, hsync1, hlvl1, fun h0 => absurd h0 ‹_›,
           ⟨hbt1.nv, htl1, hbt1.nassump, hbt1.assump, hbt1.neq⟩,
           k6Mem_to_amem (hinv1.shapes_at (htl1.2.1.trans hmv0)) hm1⟩
       · have hlvl0 : ks0.lvl = 0#32 := by bv_omega
         c0_hsteps!
-        exact hJbt ks0 m ⟨hinv0, k6_trailSynced_of_lvl0 hinv0 hlvl0, hlvl0,
+        exact hJbt ks0 m ⟨hinv0, k6_trailSynced_of_lvl0 hinv0 hlvl0, hlvl0, fun _ => rfl,
           ⟨rfl, k6TailEq_refl L ks0, rfl, rfl, rfl⟩, hmA0⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Kitten

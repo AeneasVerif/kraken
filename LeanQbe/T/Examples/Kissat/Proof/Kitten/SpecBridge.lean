@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Full
 import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp0
 import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridge
-import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -81,11 +81,11 @@ theorem kittenSpecs_xfree : ∀ e ∈ Spec.Kitten.specs, e.spec.XFree := by
 
 /-! ## 2. `K6` ↔ `Spec.Kitten` State & Invariant Bridges -/
 
-private def toKittenLayout (L : K6Layout) : KittenLayout := ⟨L.maxV, L.acap⟩
+@[expose] public def toKittenLayout (L : K6Layout) : KittenLayout := ⟨L.maxV, L.acap⟩
 
 private def toKittenSub (E : K6Sub) : KittenSub := ⟨toKittenLayout E.cap, E.effV⟩
 
-private def toKittenState (ks : K6State) : KittenState where
+@[expose] public def toKittenState (ks : K6State) : KittenState where
   nv := ks.nv
   nc := ks.nc
   lvl := ks.lvl
@@ -173,7 +173,7 @@ private theorem toKittenState_ofSlab (L : K6Layout) (xs : List (BitVec 32)) :
   unfold K6State.ofSlab KittenState.ofSlab
   rw [toKittenState_ofSlabAt, toKittenSub_ofSlab]
 
-private theorem toKittenState_ofScratch (L : K6Layout) (scr : List (BitVec 32)) :
+public theorem toKittenState_ofScratch (L : K6Layout) (scr : List (BitVec 32)) :
     toKittenState (k6StateOfScratch L scr) = kittenStateOfScratch (toKittenLayout L) scr :=
   toKittenState_ofSlab L (scr.drop L.k6Base)
 
@@ -231,7 +231,7 @@ private theorem k6ReasonOk_iff {ks : K6State} :
     K6ReasonOk ks ↔ KittenReasonOk (toKittenState ks) := by
   rfl
 
-private theorem k6Inv_iff {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State} :
+public theorem k6Inv_iff {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State} :
     K6Inv L P ks ↔ KittenInv (toKittenLayout L) P (toKittenState ks) := by
   constructor
   · intro h
@@ -245,17 +245,17 @@ private theorem k6Inv_iff {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6S
     · have := h.shapes; rw [← k6SubOf_toKitten] at this; exact k6ShapesOk_iff.mpr this
     · have := h.clauses; rw [← k6SubOf_toKitten] at this; exact k6ClausesOk_iff.mpr this
 
-private theorem k6TrailSynced_iff {ks : K6State} :
+public theorem k6TrailSynced_iff {ks : K6State} :
     K6TrailSynced ks ↔ KittenTrailSynced (toKittenState ks) := by
   rfl
 
-private theorem k6HwmClean_iff {L : K6Layout} {hw : BitVec 32} {ks : K6State} :
+public theorem k6HwmClean_iff {L : K6Layout} {hw : BitVec 32} {ks : K6State} :
     K6HwmClean L hw ks ↔ KittenHwmClean (toKittenLayout L) hw (toKittenState ks) := by
   rfl
 
 /-! ## 3. `KittenHdrOk` -> `FullCfg`, Base `FullState`, and `toFullHdr` -/
 
-private def cfgOfKittenHdr (h : FullHdr) (hp : BitVec 64) (avail maxV : Nat)
+@[expose] public def cfgOfKittenHdr (h : FullHdr) (hp : BitVec 64) (avail maxV : Nat)
     (hk : KittenHdrOk h hp avail maxV) : FullCfg where
   hdr := hp
   avail := avail
@@ -431,7 +431,7 @@ private theorem cfgOfKittenHdr_pArena {h : FullHdr} {hp : BitVec 64} {avail maxV
     (cfgOfKittenHdr h hp avail maxV hk).pArena = h.arena :=
   congrArg FullHdr.arena hk.ptrs_eq
 
-private theorem cfgOfKittenHdr_pGlueUsed {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
+public theorem cfgOfKittenHdr_pGlueUsed {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
     (hk : KittenHdrOk h hp avail maxV) :
     (cfgOfKittenHdr h hp avail maxV hk).pGlueUsed = h.glue_used :=
   congrArg FullHdr.glue_used hk.ptrs_eq
@@ -469,7 +469,7 @@ private theorem cfgOfKittenHdr_pExtendStk {h : FullHdr} {hp : BitVec 64} {avail 
   unfold FullCfg.pExtendStk cfgOfKittenHdr at hr ⊢
   rw [hr, hk.extend_stk_eq]
 
-private theorem cfgOfKittenHdr_pScratchBuf {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
+public theorem cfgOfKittenHdr_pScratchBuf {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
     (hk : KittenHdrOk h hp avail maxV) :
     (cfgOfKittenHdr h hp avail maxV hk).pScratchBuf = h.scratch_buf := by
   have he := cfgOfKittenHdr_pExtendStk hk
@@ -1253,7 +1253,7 @@ private theorem peel_all_to_fullArrs (c : FullCfg) {gu : List (BitVec 32)} (hgu 
   unfold FullArrs FullCfg.pad FullCfg.padU32A FullCfg.padU32B FullCfg.padU32C
   exact h_ws_arrs
 
-private theorem kittenWorkMem_to_fullMem_parts {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
+public theorem kittenWorkMem_to_fullMem_parts {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
     {gu scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hk : KittenHdrOk h hp avail maxV) (hgu : gu.length = 64)
     (hscr : scr.length = h.scratch_cap.toNat)
@@ -1287,7 +1287,7 @@ private theorem kittenWorkMem_to_fullMem_parts {h : FullHdr} {hp : BitVec 64} {a
   exact ⟨s0, hlok, (withHdr_scratch_glue_used s0 h).trans hsc_gu,
     (withHdr_scratch_scratch_buf s0 h).trans hsc_scr, htoh, hm_full⟩
 
-private theorem fullMem_to_kittenWorkMem {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
+public theorem fullMem_to_kittenWorkMem {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
     {s : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     (hk : KittenHdrOk h hp avail maxV)
     (hlok : s.LengthsOk (cfgOfKittenHdr h hp avail maxV hk))
@@ -1311,7 +1311,7 @@ private theorem k6MaxV_eq_kittenMaxVars (n : Nat) : k6MaxV n = kittenMaxVars n :
   unfold k6MaxV kittenMaxVars k6MinScr kittenMinScr k6MaxVCap kittenMaxVCap
   rfl
 
-private theorem toKittenLayout_k6LayoutOfCap {cap : Nat} (hge : k6MinScr ≤ cap)
+public theorem toKittenLayout_k6LayoutOfCap {cap : Nat} (hge : k6MinScr ≤ cap)
     (hlt : cap < dimacsBound) :
     toKittenLayout (k6LayoutOfCap cap hge hlt) = kittenLayoutOfCap cap := by
   dsimp only [toKittenLayout, k6LayoutOfCap, kittenLayoutOfCap]
@@ -1539,13 +1539,22 @@ public theorem kittenSolveSpec_le_step13 :
     hinv_st, hm_full, ?_⟩
   intro r fuel' scr' m'
   dsimp only
-  intro hlok' hfuel _hpref _hinv' _hsync' _hnv' _htail hnass_eq _hass_eq _hneq hr hunsat hm'
+  intro hlok' hfuel _hpref _hinv' _hsync' _hnv' _htail hnass_eq _hass_eq _hneq hr hinc hunsat hm'
   let h' : FullHdr := { h with fuel := fuel' }
   have hk' : KittenHdrOk h' hp avail maxV := Proofs.Kitten.kittenHdrOk_with_fuel hk fuel'
   have hscr' : scr'.length = h.scratch_cap.toNat := hlok'.scratch_ok.scratch_buf_len
   have hfuel_le : fuel'.toNat ≤ h.fuel.toNat := by
     have hsf : s.core.fuel = h.fuel := by have := congrArg FullHdr.fuel htoh; exact this
     rwa [← hsf]
+  have hinc' :
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).incons ≠ 0#32 →
+        r = 20#64 := fun hne => by
+    have hl0 : (k6StateOfScratch L s.scratch.scratch_buf).lvl = 0#32 := by
+      have hk0 := hkLive.lvl_zero
+      rwa [← hL, ← toKittenState_ofScratch, ← hs_scr] at hk0
+    have hi0 : (k6StateOfScratch L s.scratch.scratch_buf).incons ≠ 0#32 := by
+      rwa [← hL, ← toKittenState_ofScratch, ← hs_scr] at hne
+    exact hinc ⟨hl0, hi0⟩
   have hunsat' : r = 20#64 → ∀ β, ¬ P β := fun hr20 β hβ => by
     have hn0 : (k6StateOfScratch L scr').nassump = 0#32 := by
       have hna0 := hkLive.nassump_zero
@@ -1569,7 +1578,7 @@ public theorem kittenSolveSpec_le_step13 :
   have hm_out := fullMem_to_kittenWorkMem hk' hlok' htoh' hm'
   change (Eq (h'.At hp) ⋆ kittenWorkMem h' hp avail s.scratch.glue_used scr' ⋆ R) m' at hm_out
   rw [hs_gu] at hm_out
-  exact hQ r fuel' scr' m' hk' hscr' hfuel_le hr hunsat' hm_out
+  exact hQ r fuel' scr' m' hk' hscr' hfuel_le hr hunsat' hinc' hm_out
 
 /-- Project `Γ.Has "kitten_max_vars" Spec.Kitten.kittenMaxVarsSpec` from
 `Γ.Sat Proof.Kitten.Spec.specs`. -/

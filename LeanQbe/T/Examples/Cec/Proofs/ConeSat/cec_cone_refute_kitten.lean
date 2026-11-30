@@ -377,7 +377,7 @@ private theorem wp_kittenSolveStep {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     exact repack_solve_pre _ _ _ (Eq (h.At kh)) _ R m hm
   refine ⟨h, subAvail - 2304, maxV, nv, coneKittenPred newW n2l cone lhs rhs nCone,
     gu, scr, R_slv, hLive, hm_pre, ?_⟩
-  intro r0 fuel' scr' m' h' hkh' hscr' _ _ hno hm'
+  intro r0 fuel' scr' m' h' hkh' hscr' _ _ hno _ hm'
   have hm'_col : (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf xs ⋆
       cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
         (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R) m' := by
