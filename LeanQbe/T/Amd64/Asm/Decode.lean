@@ -277,6 +277,10 @@ def decodeLegacyBody (h66 hF3 rexW rexR rexX rexB : Bool) :
       decodeTwoByte h66 hF3 rexW rexR rexX rexB rest
     else if op <= 0x3D && (op.toNat &&& 7) <= 5 then
       decodeAluOp w rexR rexX rexB op rest
+    else if 0x50 <= op && op <= 0x57 then
+      pure (.push (regOfBit3 rexB (BitVec.ofNat 3 (op.toNat - 0x50))), rest)
+    else if 0x58 <= op && op <= 0x5F then
+      pure (.pop (regOfBit3 rexB (BitVec.ofNat 3 (op.toNat - 0x58))), rest)
     else if op == 0x63 then
       if !rexW then none
       else do

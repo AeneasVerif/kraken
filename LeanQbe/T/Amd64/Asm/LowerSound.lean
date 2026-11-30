@@ -816,7 +816,32 @@ public theorem resolveNonBranchInstr_wfM0
           | ok _ => simp only [hr, Except.ok.injEq] at h; subst h; trivial
         | mem a => exact resolveRmOp_wf .callInd (.mem a) resolveRip ri (fun _ hr => hr) h
       | ret => injection h with hri; subst hri; trivial
-      | push _ | pop _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std
+      | push src =>
+        cases src with
+        | imm _ => simp [resolveNonBranchInstr] at h
+        | regOrMem rm =>
+          cases rm with
+          | mem _ => simp [resolveNonBranchInstr] at h
+          | reg r =>
+            dsimp only [resolveNonBranchInstr] at h; simp only [bind, Except.bind] at h
+            by_cases hw : (w != .W64) = true
+            · simp [hw, throw, throwThe, MonadExceptOf.throw] at h
+            · simp only [hw, Bool.false_eq_true, ↓reduceIte] at h
+              cases hr : resolveReg64 r with
+              | error _ => simp [hr] at h
+              | ok _ => simp only [hr, Except.ok.injEq] at h; subst h; trivial
+      | pop dst =>
+        cases dst with
+        | mem _ => simp [resolveNonBranchInstr] at h
+        | reg r =>
+          dsimp only [resolveNonBranchInstr] at h; simp only [bind, Except.bind] at h
+          by_cases hw : (w != .W64) = true
+          · simp [hw, throw, throwThe, MonadExceptOf.throw] at h
+          · simp only [hw, Bool.false_eq_true, ↓reduceIte] at h
+            cases hr : resolveReg64 r with
+            | error _ => simp [hr] at h
+            | ok _ => simp only [hr, Except.ok.injEq] at h; subst h; trivial
+      | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std
       | jcc _ _ | nop _ | nopalign _ _ => simp [resolveNonBranchInstr] at h
 
 /-! ## 3. Lowering Invariants (`LoweredInsnWf`, `LoweredModuleWf`) & `lowerDirectives_wf` -/
