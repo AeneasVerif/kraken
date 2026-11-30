@@ -10,6 +10,7 @@ public import LeanQbe.Claims.X64.Arisca
 public import LeanQbe.Claims.X64.LcnfRuntime
 public import LeanQbe.Claims.X64.Kernels
 public import LeanQbe.Claims.X64.Bootstrap0
+public import LeanQbe.Claims.X64.Vibesat
 
 set_option autoImplicit false
 

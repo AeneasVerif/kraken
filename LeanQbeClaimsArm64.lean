@@ -9,6 +9,7 @@ public import LeanQbe.Claims.Arm64.Lrat
 public import LeanQbe.Claims.Arm64.Arisca
 public import LeanQbe.Claims.Arm64.LcnfRuntime
 public import LeanQbe.Claims.Arm64.Kernels
+public import LeanQbe.Claims.Arm64.Vibesat
 
 set_option autoImplicit false
 
