@@ -364,6 +364,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Heap.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.ShimInit
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Spec
+public import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridge
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp0
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp2
@@ -375,6 +376,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Kitten.LemmasTrail
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.LemmasWatch
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Mem
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
+public import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecBridge
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.State
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAddClause
@@ -665,6 +667,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_header
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_ptrs
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part1
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part2
+public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.InvHelpers
@@ -881,8 +884,15 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_header
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
+public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part1
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part2
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Learn
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_determine_new_level
