@@ -12,14 +12,18 @@ public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Lucky
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proof.Lucky.Wp0
-import LeanQbe.T.Examples.Kissat.Proof.Lucky.Wp1
+import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_order
+import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_polar
+import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_scan
+import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky
+import LeanQbe.T.Examples.Kissat.Proof.Lucky.Shim
 
 /-!
-# Canonical Segment Certificate for `Kissat.Src.Lucky` (`Proof.Lucky.Cert`)
+# Stage-2a Segment Certificate Shell for `Kissat.Src.Lucky` (`Proof.Lucky.Cert`)
 
-Defines `deps`, `specs_sigs`, `specs_nodup`, `specs_noExit`, and assembles
-`cert : SegCert deps Src.Lucky.fns Spec.specs`.
+Re-exports `deps`, `specs_sigs`, `specs_nodup`, `specs_noExit`, and `cert` by delegating all `4`
+functions (`kissat_lucky_order`, `kissat_lucky_scan`, `kissat_lucky_polar`, `kissat_lucky`) to
+the per-function FrameCalc WP proofs in `Proofs.Lucky.*` via `Proof.Lucky.Shim`.
 -/
 
 set_option autoImplicit false
@@ -29,10 +33,12 @@ public section
 namespace LeanQbe.T.Examples.Kissat.Proof.Lucky
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Proof.Lib
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.Src.Lucky
 open LeanQbe.T.Examples.Kissat.Proof.Lucky.Spec
+open LeanQbe.T.Examples.Kissat.Proof.Lucky.Shim
 
 /-- Canonical upstream specification table covering all `extern` callees of
 `Src.Lucky` (`Arena`, `Backtrack`, `PropSearch`, `Analyze`). -/
@@ -72,27 +78,22 @@ theorem cert : SegCert deps Src.Lucky.fns Spec.specs := by
   have hAssign := Backtrack.Spec.has_kissat_assign hBk
   have hBt := Backtrack.Spec.has_kissat_backtrack hBk
   have hProp := PropSearch.Spec.has_kissat_search_propagate hPr
-  have hAnaRaw := SpecTable.has_at hAn 4 rfl
+  have hAna := SpecTable.has_at hAn 4 rfl
     (by unfold Analyze.Spec.analyzeSpec; exact M6HdrContract.toSpec_xfree _)
-  have hAna : Γ.Has "kissat_analyze" m6HdrAnalyzeSpec := fun ⟨a0, ⟨⟩⟩ m Q X hs => by
-    obtain ⟨c, F0, F_cur, ext, s, R, rfl, hinv, hcf, hm, hQ⟩ := m6HdrAnalyzeSpec_elim hs
-    refine hAnaRaw (c.hdr, ()) m Q X ?_
-    dsimp only [Analyze.Spec.analyzeSpec]
-    exact M6HdrContract.intro (w := (F0, F_cur))
-      hinv.cfgOk hinv.extOk hinv.sparseW.1 ⟨hinv.sparseW, hcf⟩ hm
-      fun ⟨r, ⟨⟩⟩ ext' s' m' hext' _ hlen' ⟨hr, hcv', hfu', hws2', h20', h0', h1'⟩ hm' =>
-        hQ r ext' s' m' hext' hlen' hr hcv' hfu'
-          ⟨hws2', fun eq20 => let ⟨_, ho, hcl, hdm⟩ := h20' eq20; ⟨ho, hcl, hdm⟩⟩
-          (fun eq20 => (h20' eq20).1) h0'
-          (fun eq1 => let ⟨hsp', hcl'⟩ := h1' eq1
-                      ⟨FullM6HdrInvW.mk_inv hinv.cfgOk hext' hsp', hcl'⟩)
-          hm'
-  have hNext := Arena.Spec.has_kissat_arena_next hAr
+  have hNext := LeanQbe.T.Examples.Kissat.Spec.Arena.has_kissat_arena_next hAr
   exact
-    ⟨ SpecEntry.Impl.of (kissat_lucky_order_wp Γ)
-    , SpecEntry.Impl.of (kissat_lucky_scan_wp Γ hOrd hAssign hBt hProp hAna)
-    , SpecEntry.Impl.of (kissat_lucky_polar_wp Γ hNext)
-    , SpecEntry.Impl.of (kissat_lucky_wp Γ hPolar hScan hAssign hBt hProp)
+    ⟨ SpecEntry.Impl.of (fun a m Q X hs =>
+        Proofs.Lucky.kissat_lucky_order_wp Γ a m Q X (luckyOrder_legacy_le a m Q X hs))
+    , SpecEntry.Impl.of (legacy_luckyScan_of_framed fun c =>
+        Proofs.Lucky.kissat_lucky_scan_wp_framed Γ (luckyExtraFrame c) (luckyExtraFrame_cfgEq c)
+          (adapt_luckyOrder c hOrd) (adapt_assign c hAssign) (adapt_backtrack c hBt)
+          (adapt_propagate c hProp) (adapt_analyze c hAna))
+    , SpecEntry.Impl.of (fun a m Q X hs =>
+        Proofs.Lucky.kissat_lucky_polar_wp Γ hNext a m Q X (luckyPolar_legacy_le a m Q X hs))
+    , SpecEntry.Impl.of (legacy_lucky_of_framed fun c =>
+        Proofs.Lucky.kissat_lucky_wp_framed Γ false (luckyExtraFrame c) (luckyExtraFrame_cfgEq c)
+          (adapt_luckyPolar c hPolar) (adapt_luckyScan c hScan) (adapt_assign c hAssign)
+          (adapt_backtrack c hBt) (adapt_propagate c hProp))
     , trivial
     ⟩
 
