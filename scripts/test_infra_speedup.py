@@ -562,7 +562,12 @@ class TestPreflightAndGateParity(unittest.TestCase):
             root = Path(tmp)
             scripts = root / "scripts"
             scripts.mkdir()
-            for name in ("preflight.sh", "lean_imports.py"):
+            for name in (
+                "preflight.sh",
+                "lean_imports.py",
+                "c0_layout.py",
+                "c0_legacy_baseline.json",
+            ):
                 shutil.copy2(SCRIPTS_DIR / name, scripts / name)
             (scripts / "check_firewall.py").write_text(
                 "import sys\nsys.exit(0)\n", encoding="utf-8"
@@ -1013,7 +1018,12 @@ class TestPreflightAndGateParity(unittest.TestCase):
             root = Path(tmp)
             scripts = root / "scripts"
             scripts.mkdir()
-            for name in ("preflight.sh", "lean_imports.py"):
+            for name in (
+                "preflight.sh",
+                "lean_imports.py",
+                "c0_layout.py",
+                "c0_legacy_baseline.json",
+            ):
                 shutil.copy2(SCRIPTS_DIR / name, scripts / name)
             (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
