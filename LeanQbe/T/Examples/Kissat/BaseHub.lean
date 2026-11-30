@@ -673,6 +673,13 @@ public import LeanQbe.T.Examples.Kissat.Solver
 public import LeanQbe.T.Examples.Kissat.SolverArena
 public import LeanQbe.T.Examples.Kissat.SolverIngestLemmas1
 public import LeanQbe.T.Examples.Kissat.SolverSpec
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_core
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_failed_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_reason_side_literals
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_restore_bump_analyzed_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
