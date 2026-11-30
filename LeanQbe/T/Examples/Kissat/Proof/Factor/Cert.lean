@@ -53,7 +53,7 @@ theorem cert : SegCert Spec.deps Src.Factor.fns Spec.specs := by
   · exact impl_of_noExit_wp (kissat_factor_heap_down_wp Γ)
   · exact impl_of_noExit_wp (kissat_factor_count_literal_degree_wp Γ)
   · exact impl_of_noExit_wp (kissat_factor_connect_clauses_wp Γ
-      (Spec.deps_has_kissat_forward_flush_large hDeps)
+      (Spec.deps_has_kissat_factor_flush_large hDeps)
       (Spec.deps_has_kissat_arena_next hDeps)
       (Spec.deps_has_kissat_push_watch hDeps)
       (Spec.has_kissat_factor_count_literal_degree hΓ))
@@ -69,11 +69,10 @@ theorem cert : SegCert Spec.deps Src.Factor.fns Spec.specs := by
       (Spec.deps_has_kissat_defrag_vectors hDeps)
       (Spec.deps_has_kissat_fill_u64 hDeps)
       (Spec.deps_has_kissat_init_fresh_variable hDeps)
-      (Spec.deps_has_kissat_new_binary_clause hDeps)
+      (Spec.deps_has_kissat_assign_at_level hDeps)
       (Spec.deps_has_kissat_allocate_clause hDeps)
       (Spec.deps_has_kissat_push_watch hDeps)
-      (Spec.deps_has_kissat_unwatch_large hDeps)
-      (Spec.deps_has_kissat_delete_binary hDeps))
+      (Spec.deps_has_kissat_factor_unwatch_large hDeps))
   · exact impl_of_noExit_wp (kissat_factor_try_literal_wp Γ
       (Spec.has_kissat_factor_steps_cap hΓ)
       (Spec.has_kissat_factor_scan_candidates hΓ)
@@ -87,6 +86,7 @@ theorem cert : SegCert Spec.deps Src.Factor.fns Spec.specs := by
   · exact impl_of_noExit_wp (kissat_factor_wp Γ
       (Spec.has_kissat_factor_steps_cap hΓ)
       (Spec.has_kissat_factor_connect_clauses hΓ)
+      (Spec.deps_has_kissat_factor_flush_large hDeps)
       (Spec.has_kissat_factor_heap_up hΓ)
       (Spec.has_kissat_factor_heap_down hΓ)
       (Spec.has_kissat_factor_try_literal hΓ)

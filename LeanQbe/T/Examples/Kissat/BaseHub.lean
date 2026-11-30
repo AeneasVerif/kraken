@@ -586,6 +586,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp5a
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp6
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7a
+public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp8
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_allocate_clause

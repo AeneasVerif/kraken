@@ -60,15 +60,15 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {row_off cur_qn : Val i32} {init_lits : Val i64} {J Jq : Cont [i32, i32, i32, i64]}
     {nql ncntd qi : Val i32} {ticks r_clines : Val i64} {qw : Val i32}
     {Js : Cont [i32, i32, i64]} {ar ws ws1 ws2 : List (BitVec 32)} {ant : BitVec 64} {ml : Mem 64}
-    (hslen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
-    (hdw : DenseWatchesInv F_cur s.core) (hcl0 : s.core.cur_level = 0)
+    (hslen : s.LengthsOk c) (hw : FullFactorWitnessInv c F0 F_cur s.core)
+    (hdw : FactorWatchesInv F_cur s.core) (hcl0 : s.core.cur_level = 0)
     (hlm_clr : ∀ l < 2 * c.max_vars, (s.core.lit_mark[l]?.getD 0#8 &&& 0xFE#8) = 0#8)
     (hqw_ref : qw.toNat ∈ fullArenaClauseRefsCore s.core)
     (hqw_ng : fullArenaClauseGarb s qw.toNat = false)
     (hws_l : ws.length = 2 * c.max_vars) (hws1_l : ws1.length = 2 * c.max_vars)
     (har_l : ar.length = c.arena_cap) (hnc_le : ncntd.toNat ≤ 2 * c.max_vars)
     (hbvaq : S13ScanArBvaqInv c s ar ws2 0 nql.toNat)
-    (hw_ar : FullWitnessInv c F0 F_cur { s.core with arena := ar })
+    (hw_ar : FullFactorWitnessInv c F0 F_cur { s.core with arena := ar })
     (hcntd_ok : ∀ i < ncntd.toNat,
       (ws1[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧ (ws1[i]?.getD 0#32).toNat < 2 * s.core.cur_vars)
     (hml : (FullMem c
@@ -79,7 +79,7 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hExit : ∀ (nql_j nc_j : BitVec 32) (ticks_j : BitVec 64) ar_j ws_j ws1_j ql_j mj,
       nc_j.toNat ≤ 2 * c.max_vars → ws_j.length = 2 * c.max_vars → ws1_j.length = 2 * c.max_vars →
       S13ScanArBvaqInv c s ar_j ql_j 0 nql_j.toNat →
-      FullWitnessInv c F0 F_cur { s.core with arena := ar_j } →
+      FullFactorWitnessInv c F0 F_cur { s.core with arena := ar_j } →
       (∀ i < nc_j.toNat,
         (ws1_j[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧
         (ws1_j[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) →
@@ -106,7 +106,7 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       scratch :=
         { s.scratch with wsort := ws', work_stk1 := ws1', work_stk2 := ws2', ant_sz := ant' } }
   dsimp only [mkSt] at hml
-  have hqw_wf := hw.arena.refs_wf qw.toNat hqw_ref
+  have hqw_wf := (factorArena hw).refs_wf qw.toNat hqw_ref
   have hqw_sz_s : (s.core.arena[qw.toNat + 2]'(by omega)).toNat =
       fullArenaClauseSizeCore s.core qw.toNat := by
     unfold fullArenaClauseSizeCore; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
@@ -150,7 +150,7 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         ws_j.length = 2 * c.max_vars ∧
         ws1_j.length = 2 * c.max_vars ∧
         S13ScanArBvaqInv c s ar_j ql_j 0 nql_j.toNat ∧
-        FullWitnessInv c F0 F_cur { s.core with arena := ar_j } ∧
+        FullFactorWitnessInv c F0 F_cur { s.core with arena := ar_j } ∧
         (∀ i < nc_j.toNat,
           (ws1_j[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧
           (ws1_j[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
@@ -183,7 +183,7 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           exact Option.some.inj h1
         have hcj_lt : (s.core.arena[qw.toNat + 3 + j.toNat]'(by omega)).toNat <
             2 * s.core.cur_vars :=
-          hw.arena.lits_lt qw.toNat hqw_ref hqw_ng _ (List.mem_of_getElem?
+          (factorArena hw).lits_lt qw.toNat hqw_ref hqw_ng _ (List.mem_of_getElem?
             (fullArenaClauseLitsCore_getElem (by omega) (by omega)))
         have hj1 : (j + 1#32).toNat = j.toNat + 1 := by simp only [bv_c0]; omega
         have hidx_n : (BitVec.setWidth 64 qw + 3 + BitVec.setWidth 64 j).toNat =
@@ -250,96 +250,39 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           fid_call hClines
           intro r_clines_min
           c0_hfast_nogrp
-          refine wp_join_state (α := BitVec 32 × BitVec 32 × BitVec 64 × BitVec 64 × BitVec 32 ×
-              List (BitVec 32) × List (BitVec 8) × List (BitVec 32) × List (BitVec 32) ×
-              List (BitVec 32))
-            (fun ⟨nql2, nc2, ticks2, mp2, nnou2, _, _, _, _, _⟩ =>
-              (nql2, nc2, ticks2, mp2, nnou2, ()))
-            (fun ⟨nql2, nc2, _, _, nnou2, ar2, lm2, ws2', ws12, ql2⟩ mmp =>
-              nc2.toNat ≤ 2 * c.max_vars ∧ ws2'.length = 2 * c.max_vars ∧
-              ws12.length = 2 * c.max_vars ∧ S13ScanArBvaqInv c s ar2 ql2 0 nql2.toNat ∧
-              S13LmBit4Inv c lm1 ql2 0 nnou2.toNat lm2 ∧
-              FullWitnessInv c F0 F_cur { s.core with arena := ar2 } ∧
-              (∀ i < nc2.toNat,
-                (ws12[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧
-                (ws12[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
-              (FullMem c (mkSt ar2 lm2 ws2' ws12 ql2 ant) ⋆ R) mmp)
-            (fun _ ⟨nql2, nc2, ticks2, _mp2, nnou2, ar2, lm2, ws2', ws12, ql2⟩ mmp
-                ⟨hnc2, hws2'_l, hws12_l, hbvaq2, hlm4_2, hw2, hcntd2, hmmp⟩ => ?_)
-            (fun Jmp hJmp => ?_)
-          · clear hmf
-            dsimp only [mkSt] at hmmp
-            have hql2_l := hbvaq2.2.1
-            refine wp_loop_inv
-              (fun (j, ()) mj4 => ∃ lmj4,
-                j.toNat ≤ nnou2.toNat ∧ S13LmBit4Inv c lm1 ql2 j.toNat nnou2.toNat lmj4 ∧
-                (FullMem c (mkSt ar2 lmj4 ws2' ws12 ql2 ant) ⋆ R) mj4)
-              (fun (j, ()) _ => nnou2.toNat - j.toNat)
-              (fun Jc4 hJc4 => by
-                c0_hfast; exact hJc4 (0#32, ()) mmp ⟨lm2, Nat.zero_le _, hlm4_2, hmmp⟩)
-              (fun Jc4 (j, ()) mj4 ⟨lmj4, hj4_le, hlmj4, hmj4⟩ ihc4 => ?_)
-            clear hmmp; dsimp only [mkSt] at hmj4
-            have hlmj4_l := hlmj4.1; have hnn2_le := hlmj4.2.1
-            c0_hsplit
-            · have hj4_lt : j.toNat < nnou2.toNat := by assumption
-              have hj4_1 : (j + 1#32).toNat = j.toNat + 1 := by simp only [bv_c0]; omega
-              have hmxj : (BitVec.ofNat 64 c.max_vars + BitVec.setWidth 64 j).toNat =
-                  c.max_vars + j.toNat := by simp only [bv_c0]; omega
-              have hmxj_ql : (BitVec.ofNat 64 c.max_vars + BitVec.setWidth 64 j).toNat <
-                  ql2.length := by rw [hmxj, hql2_l]; omega
-              have ⟨hcl_lt, hstep4⟩ := s13LmBit4Inv_clear_step hlm1_inv.1 hql2_l
-                (fun l hl => by
-                  rw [lmBit2Inv_preserves_bit2 hlm1_inv hl]
-                  exact (bv8_bit_zero_of_and_fe (hlm_clr l hl)).2)
-                hlmj4 hj4_lt
-              have hcl_lm : (BitVec.setWidth 64 (ql2[(BitVec.ofNat 64 c.max_vars +
-                  BitVec.setWidth 64 j).toNat]'hmxj_ql)).toNat < lmj4.length := by
-                simp only [hmxj, hset]; omega
-              c0_hfast
-              simp only [hmxj] at hm; simp only [hset] at hm
-              try simp only [bv8_trunc_and_fb] at hm
-              exact ihc4 (j + 1#32, ()) m (by dsimp only; rw [hj4_1]; omega)
-                ⟨_, by rw [hj4_1]; omega, by rw [hj4_1]; exact hstep4, hm⟩
-            · have hj4_eq : j.toNat = nnou2.toNat := by omega
-              rw [hj4_eq] at hlmj4
-              have hlm_eq1 : lmj4 = lm1 := s13LmBit4Inv_done hlm1_inv.1 hlmj4
-              rw [hlm_eq1] at hmj4
-              c0_hfast
-              exact hJc_join ⟨nql2, nc2, ticks2, j, ar2, ws2', ws12, ql2⟩ _
-                ⟨hnc2, hws2'_l, hws12_l, hbvaq2, hw2, hcntd2, hmj4⟩
-          · have h21 : ((BitVec.setWidth 64 min_l <<< (1 : Nat)) + 1).toNat =
-                2 * min_l.toNat + 1 := by
-              change ((BitVec.setWidth 64 min_l <<< (1 : Nat)) + 1#64).toNat = _
-              simp only [bv_c0]; omega
-            have hmp := s13_scan_mp_wp (Γ := Γ) (Q := Q) (X := X) (c := c) (F0 := F0)
-              (F_cur := F_cur) (s := s) (R := R) (row_off := row_off) (cur_qn := cur_qn)
-              (init_lits := init_lits) (J := fun _ _ => False) (Jq := fun _ _ => False)
-              (nql := nql) (ncntd := ncntd) (qi := qi) (ticks := ticks) (r_clines := r_clines)
-              (qw := qw) (Js := Js) (csz_bv := csz_bv) (Jm := fun _ _ => False)
-              (min_l := min_l) (min_d := min_d) (fc := fc) (jf := 0#32) (Jc_join := Jc_join)
-              (moff := s.core.wvec[(BitVec.setWidth 64 min_l <<< (1 : Nat)).toNat]'h2ml_wv)
-              (msz := s.core.wvec[((BitVec.setWidth 64 min_l <<< (1 : Nat)) +
-                1).toNat]'h2ml1_wv)
-              (r_clines_min := r_clines_min) (Jmp := Jmp)
-              hslen hw hdw hcl0
-                (fun x hx => Or.inr (hw.arena.lits_lt qw.toNat hqw_ref hqw_ng x hx))
-                (fun l hl => by
-                  have h1 := congrArg (· &&& 6#8) (hlm_clr l (by omega))
-                  rwa [BitVec.and_assoc, show (0xFE#8 &&& 6#8) = 6#8 from rfl,
-                    BitVec.zero_and] at h1)
-                hqw_ref hcsz_nat hlm1_inv
-                hml_lt (by simpa only [h2ml_n] using hmoff_eq)
-                (by simpa only [h21] using hmsz_eq)
-                hnc_le hws_l hws1_l hbvaq hw_ar hcntd_ok hmf
-              (fun nql2 nc2 ticks2 mp2 nnou2 ar2 lm2 ws2' ws12 ql2 mmp
-                hnc2 hws2' hws12 hbvaq2 hlm42 hw2 hcntd2 hmmp =>
-                hJmp ⟨nql2, nc2, ticks2, mp2, nnou2, ar2, lm2, ws2', ws12, ql2⟩ mmp
-                  ⟨hnc2, hws2', hws12, hbvaq2, hlm42, hw2, hcntd2, hmmp⟩)
-            dsimp only [s13ScanMp, s13ScanLarge, s13ScanHdr, s13Step, s13Steps, s13StepZ,
-              s13StepsZ, s13Ld64, s13Ld32, s13Call64, s13Then, s13Else, s13GrpK4q, s13GrpB4q,
-              s13GrpK3s, s13GrpB4m, s13GrpK4c, s13GrpK5mp, s13DummyVal, s13DummyTup,
-              kissat_factor_scan_candidates_body] at hmp
-            exact hmp
+          have h21 : ((BitVec.setWidth 64 min_l <<< (1 : Nat)) + 1).toNat =
+              2 * min_l.toNat + 1 := by
+            change ((BitVec.setWidth 64 min_l <<< (1 : Nat)) + 1#64).toNat = _
+            simp only [bv_c0]; omega
+          have hmp := s13_scan_mp_wp (Γ := Γ) (Q := Q) (X := X) (c := c) (F0 := F0)
+            (F_cur := F_cur) (s := s) (R := R) (row_off := row_off) (cur_qn := cur_qn)
+            (init_lits := init_lits) (J := fun _ _ => False) (Jq := fun _ _ => False)
+            (nql := nql) (ncntd := ncntd) (qi := qi) (ticks := ticks) (r_clines := r_clines)
+            (qw := qw) (Js := Js) (csz_bv := csz_bv) (Jm := fun _ _ => False)
+            (min_l := min_l) (min_d := min_d) (fc := fc) (jf := 0#32) (Jc_join := Jc_join)
+            (moff := s.core.wvec[(BitVec.setWidth 64 min_l <<< (1 : Nat)).toNat]'h2ml_wv)
+            (msz := s.core.wvec[((BitVec.setWidth 64 min_l <<< (1 : Nat)) +
+              1).toNat]'h2ml1_wv)
+            (r_clines_min := r_clines_min)
+            hslen hw hdw hcl0
+              (fun x hx => Or.inr ((factorArena hw).lits_lt qw.toNat hqw_ref hqw_ng x hx))
+              (fun l hl => by
+                have h1 := congrArg (· &&& 6#8) (hlm_clr l hl)
+                rwa [BitVec.and_assoc, show (0xFE#8 &&& 6#8) = 6#8 from rfl,
+                  BitVec.zero_and] at h1)
+              hqw_ref hcsz_nat hlm1_inv
+              hml_lt (by simpa only [h2ml_n] using hmoff_eq)
+              (by simpa only [h21] using hmsz_eq)
+              hnc_le hws_l hws1_l hbvaq hw_ar hcntd_ok hmf
+            (fun nql2 nc2 ticks2 j ar2 ws2' ws12 ql2 mmp
+              hnc2 hws2' hws12 hbvaq2 hw2 hcntd2 hmmp =>
+              hJc_join ⟨nql2, nc2, ticks2, j, ar2, ws2', ws12, ql2⟩ mmp
+                ⟨hnc2, hws2', hws12, hbvaq2, hw2, hcntd2, hmmp⟩)
+          dsimp only [s13ScanMp, s13ScanLarge, s13ScanHdr, s13Step, s13Steps, s13StepZ,
+            s13StepsZ, s13Ld64, s13Ld32, s13Call64, s13Then, s13Else, s13GrpK4q, s13GrpB4q,
+            s13GrpK3s, s13GrpB4m, s13GrpK4c, s13DummyVal, s13DummyTup,
+            kissat_factor_scan_candidates_body] at hmp
+          exact hmp
         · have hmin_eq : min_l = 0xFFFFFFFF#32 := hc; clear hc
           c0_hfast
           exact hJc_join ⟨nql, ncntd, ticks + 1#64, _, ar, ws, ws1, ws2⟩ mf
@@ -377,7 +320,7 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at h1
         exact Option.some.inj h1
       have hl_lt : (ar[qw.toNat + 3 + j.toNat]'(by omega)).toNat < 2 * s.core.cur_vars := by
-        rw [hl_eq]; exact hw.arena.lits_lt qw.toNat hqw_ref hqw_ng _ (List.mem_of_getElem?
+        rw [hl_eq]; exact (factorArena hw).lits_lt qw.toNat hqw_ref hqw_ng _ (List.mem_of_getElem?
           (fullArenaClauseLitsCore_getElem hj_sz (by omega)))
       have h2l1_n : ((BitVec.setWidth 64 (ar[qw.toNat + 3 + j.toNat]'(by omega)) <<<
           (1 : Nat)) + 1).toNat = 2 * (ar[qw.toNat + 3 + j.toNat]'(by omega)).toNat + 1 := by
@@ -487,7 +430,7 @@ private theorem s13_scan_clear_ret_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {R : Mem 64 → Prop} {init_lits : Val i64} {nql_s nc_s : Val i32}
     {ar_s ws_s ws1_s ql_s : List (BitVec 32)} {ant_s : BitVec 64} {m0 : Mem 64}
     (hcl : s.core.LengthsOk c) (hsc : s.scratch.LengthsOk c)
-    (hw : FullWitnessInv c F0 F_cur s.core)
+    (hw : FullFactorWitnessInv c F0 F_cur s.core)
     (hnc_s : nc_s.toNat ≤ 2 * c.max_vars)
     (hws_s_l : ws_s.length = 2 * c.max_vars) (hws1_s_l : ws1_s.length = 2 * c.max_vars)
     (hbvaq_s : S13ScanArBvaqInv c s ar_s ql_s 0 nql_s.toNat)
@@ -527,7 +470,7 @@ private theorem s13_scan_clear_ret_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     have hci1 : (ci + 1#32).toNat = ci.toNat + 1 := by simp only [bv_c0]; omega
     have hidx_ref := (hbvaq_ci.2.2.2.1 ci.toNat (Nat.le_refl _) hci_lt).1
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hidx_ref
-    have hidx_wf := hw.arena.refs_wf _ hidx_ref
+    have hidx_wf := (factorArena hw).refs_wf _ hidx_ref
     have hstep := s13ScanArBvaqInv_clear_step har_len hbvaq_ci hci_lt (by omega)
     have hci_ql : (BitVec.setWidth 64 ci).toNat < ql_s.length := by rw [hset, hql_s_l]; omega
     have hidx_ar : (BitVec.setWidth 64 (ql_s[(BitVec.setWidth 64 ci).toNat]'hci_ql)).toNat <
@@ -563,8 +506,7 @@ theorem kissat_factor_scan_candidates_wp (Γ : Env)
   have hsb_len := hsc.scratch_buf_len; have hwsort_len := hsc.wsort_len
   have hws1_len := hsc.work_stk1_len; have hws2_len := hsc.work_stk2_len
   have hset : ∀ x : BitVec 32, (BitVec.setWidth 64 x).toNat = x.toNat := bv64_setWidth_32
-  have hdw : DenseWatchesInv F_cur s.core := by
-    have h1 := hw.watches; unfold ModeWatchesInv at h1; rwa [ite_eq_right hdm] at h1
+  have hdw : FactorWatchesInv F_cur s.core := hw.watches
   let mkSt (ar : List (BitVec 32)) (lm : List (BitVec 8)) (ws ws1 ws2 : List (BitVec 32))
       (ant : BitVec 64) : FullState :=
     { core := { s.core with arena := ar, lit_mark := lm }
@@ -578,7 +520,7 @@ theorem kissat_factor_scan_candidates_wp (Γ : Env)
       qi.toNat ≤ cur_qn.toNat ∧ ncntd.toNat ≤ 2 * c.max_vars ∧
       ws.length = 2 * c.max_vars ∧ ws1.length = 2 * c.max_vars ∧
       S13ScanArBvaqInv c s ar ws2 0 nql.toNat ∧
-      FullWitnessInv c F0 F_cur { s.core with arena := ar } ∧
+      FullFactorWitnessInv c F0 F_cur { s.core with arena := ar } ∧
       (∀ i < ncntd.toNat,
         (ws1[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧
         (ws1[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
@@ -616,7 +558,7 @@ theorem kissat_factor_scan_candidates_wp (Γ : Env)
       (fun ⟨nql_s, nc_s, _ticks_s, ar_s, ws_s, ws1_s, ql_s, ant_s⟩ ms =>
         nc_s.toNat ≤ 2 * c.max_vars ∧ ws_s.length = 2 * c.max_vars ∧
         ws1_s.length = 2 * c.max_vars ∧ S13ScanArBvaqInv c s ar_s ql_s 0 nql_s.toNat ∧
-        FullWitnessInv c F0 F_cur { s.core with arena := ar_s } ∧
+        FullFactorWitnessInv c F0 F_cur { s.core with arena := ar_s } ∧
         (∀ i < nc_s.toNat,
           (ws1_s[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧
           (ws1_s[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
@@ -706,7 +648,7 @@ theorem kissat_factor_scan_candidates_wp (Γ : Env)
       have hci1 : (ci + 1#32).toNat = ci.toNat + 1 := by simp only [bv_c0]; omega
       have hidx_ref := (hbvaq_ci.2.2.2.1 ci.toNat (Nat.le_refl _) hci_lt).1
       rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hidx_ref
-      have hidx_wf := hw.arena.refs_wf _ hidx_ref
+      have hidx_wf := (factorArena hw).refs_wf _ hidx_ref
       have hstep := s13ScanArBvaqInv_clear_step har_len hbvaq_ci hci_lt (by omega)
       have hci_ws2 : (BitVec.setWidth 64 ci).toNat < ws2.length := by rw [hset, hws2_l]; omega
       have hidx_ar : (BitVec.setWidth 64 (ws2[(BitVec.setWidth 64 ci).toNat]'hci_ws2)).toNat <

@@ -12,7 +12,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 /-!
 # Kissat Flat `Watch` Canonical `Spec` Table (`Proof.Watch.Spec`)
 
-Canonical UNSAT-only `Spec` contracts (`1` per function in `Src.Watch.fns`, `15` rows), `XFree`
+Canonical UNSAT-only `Spec` contracts (`1` per function in `Src.Watch.fns`, `17` rows), `XFree`
 witnesses (`by xfree`), `SpecEntry` membership/env projections, and literal `sigs := rfl` alignment
 against `Src.Watch.fns`.
 -/
@@ -129,6 +129,125 @@ slice in place using `scratch_buf`, preserving `FullSparseInvW` and all non-watc
         WatchesInv F_cur s'.core →
         (FullMem c s' ⋆ R) m' → Q () m'
 
+/-- Word-wise flushable watch slice (`OPT-B9a`): every word in `[p .. p + rem)` is either a
+valid 1-word binary watch (`bit 31 = 1`) or has `bit 31 = 0` (covering both 2-word
+`DenseWatchSliceOk` and 1-word `FactorWatchSliceOk`). -/
+inductive BinFlushSliceOk (F_cur : List (List Nat)) (k : FullCoreState) (lit : Nat) :
+    Nat → Nat → Prop where
+  | empty {p} : BinFlushSliceOk F_cur k lit p 0
+  | bin {p rem w0} :
+      k.wstk[p]? = some w0 → (w0 &&& 0x80000000#32) ≠ 0#32 → w0 ≠ 0xFFFFFFFF#32 →
+      (w0 &&& 0x7FFFFFFF#32).toNat < 2 * k.cur_vars →
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat]) →
+      BinFlushSliceOk F_cur k lit (p + 1) rem → BinFlushSliceOk F_cur k lit p (rem + 1)
+  | nonbin {p rem w0} :
+      k.wstk[p]? = some w0 → (w0 &&& 0x80000000#32) = 0#32 →
+      BinFlushSliceOk F_cur k lit (p + 1) rem → BinFlushSliceOk F_cur k lit p (rem + 1)
+
+theorem BinFlushSliceOk.mono {F F' : List (List Nat)} {k k' : FullCoreState} {lit p rem : Nat}
+    (hF : (cnfOfClauses F').Entails (cnfOfClauses F)) (hvars : k.cur_vars ≤ k'.cur_vars)
+    (hwstk : ∀ idx, p ≤ idx → idx < p + rem → k'.wstk[idx]? = k.wstk[idx]?)
+    (h : BinFlushSliceOk F k lit p rem) : BinFlushSliceOk F' k' lit p rem := by
+  induction h with
+  | empty => exact .empty
+  | @bin p rem w0 hp hflag hne hlt hent _ ih =>
+    exact .bin (by rw [hwstk p (by omega) (by omega), hp]) hflag hne (by omega)
+      (CNF.entails_clause_trans hF hent) (ih fun idx hi1 hi2 => hwstk idx (by omega) (by omega))
+  | @nonbin p rem w0 hp hflag _ ih =>
+    exact .nonbin (by rw [hwstk p (by omega) (by omega), hp]) hflag
+      (ih fun idx hi1 hi2 => hwstk idx (by omega) (by omega))
+
+private theorem bv32_and_bin_zero_of_lt {x : BitVec 32} (hlt : x.toNat < 0x80000000) :
+    (x &&& 0x80000000#32) = 0#32 := by
+  ext i hi
+  simp only [BitVec.getElem_and, BitVec.getElem_zero]
+  by_cases h31 : i = 31
+  · subst h31
+    have hf : x[31] = false := by
+      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
+      simp [show x.toNat / 2 ^ 31 = 0 by omega]
+    simp [hf]
+  · have hmask : (0x80000000#32 : BitVec 32)[i] = false := by
+      rw [BitVec.getElem_eq_testBit_toNat]
+      change Nat.testBit (2 ^ 31) i = false
+      rw [Nat.testBit_two_pow]; exact decide_eq_false (Ne.symm h31)
+    simp [hmask]
+
+theorem denseWatchSliceOk_toBinFlush {F_cur : List (List Nat)} {k : FullCoreState}
+    {lit p rem : Nat} (h : DenseWatchSliceOk F_cur k lit p rem) :
+    BinFlushSliceOk F_cur k lit p rem := by
+  induction h with
+  | empty => exact .empty
+  | @bin p rem w0 hp hflag hne hlt hent _ ih => exact .bin hp hflag hne hlt hent ih
+  | @occ p rem w0 cref hp hp1 hflag _ hlt _ _ ih =>
+    have hcflag : (cref &&& 0x80000000#32) = 0#32 := bv32_and_bin_zero_of_lt hlt
+    exact .nonbin hp hflag (.nonbin hp1 hcflag ih)
+
+theorem factorWatchSliceOk_toBinFlush {F_cur : List (List Nat)} {k : FullCoreState}
+    {lit p rem : Nat} (h : FactorWatchSliceOk F_cur k lit p rem) :
+    BinFlushSliceOk F_cur k lit p rem := by
+  induction h with
+  | empty => exact .empty
+  | @bin p rem w0 hp hflag hne hlt hent _ ih => exact .bin hp hflag hne hlt hent ih
+  | @occ p rem cref hp hflag _ _ _ ih => exact .nonbin hp hflag ih
+
+/-- Watch-stack invariant where every entry in `0 ..< 2 * k.cur_vars` is either a valid binary
+watch (`bit 31 = 1`) or has `bit 31 = 0`. -/
+structure BinFlushWatchesInv (F_cur : List (List Nat)) (k : FullCoreState) : Prop where
+  layout : WatchStackLayout k
+  slices : ∀ l < 2 * k.cur_vars,
+    BinFlushSliceOk F_cur k l (fullWatchOffCore k l) (fullWatchSizeCore k l)
+
+theorem denseWatchesInv_toBinFlush {F_cur : List (List Nat)} {k : FullCoreState}
+    (h : DenseWatchesInv F_cur k) : BinFlushWatchesInv F_cur k :=
+  ⟨h.layout, fun l hl => denseWatchSliceOk_toBinFlush (h.slices l hl)⟩
+
+theorem factorWatchesInv_toBinFlush {F_cur : List (List Nat)} {k : FullCoreState}
+    (h : FactorWatchesInv F_cur k) : BinFlushWatchesInv F_cur k :=
+  ⟨h.layout, fun l hl => factorWatchSliceOk_toBinFlush (h.slices l hl)⟩
+
+/-- Canonical contract for `kissat_factor_unwatch_large`: removes 1-word watch `cref` from `lit`'s
+slice, preserving `WatchStackLayout` and `FactorWatchesInv`. -/
+@[expose] def fullFactorUnwatchSpec : Spec [i64, i32, i32] [] :=
+  fun (h, lit, _cref, ()) m Q _ =>
+    ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
+      h = c.hdr ∧ s.LengthsOk c ∧ WatchStackLayout s.core ∧ (FullMem c s ⋆ R) m ∧
+      ∀ wvec' wstk' wu' m',
+        let s' : FullState :=
+          { s with core := { s.core with wvec := wvec', wstk := wstk', wusable := wu' } }
+        s'.LengthsOk c → WatchStackLayout s'.core →
+        (∀ l < 2 * s.core.cur_vars, l ≠ lit.toNat →
+          fullWatchOff s' l = fullWatchOff s l ∧
+          fullWatchSize s' l = fullWatchSize s l ∧
+          ∀ k < fullWatchSize s l,
+            s'.core.wstk[fullWatchOff s' l + k]? = s.core.wstk[fullWatchOff s l + k]?) →
+        (lit.toNat < 2 * s.core.cur_vars →
+          fullWatchOff s' lit.toNat = fullWatchOff s lit.toNat ∧
+          fullWatchSize s' lit.toNat ≤ fullWatchSize s lit.toNat ∧
+          ∀ k < fullWatchSize s' lit.toNat,
+            ∃ j < fullWatchSize s lit.toNat,
+              s'.core.wstk[fullWatchOff s' lit.toNat + k]? =
+                s.core.wstk[fullWatchOff s lit.toNat + j]?) →
+        (∀ F_cur, FactorWatchesInv F_cur s.core → FactorWatchesInv F_cur s'.core) →
+        (FullMem c s' ⋆ R) m' → Q () m'
+
+/-- Canonical contract for `kissat_factor_flush_large`: strips all `(w & PW_BIN_FLAG) = 0` words
+in 1-word stride across `0 ..< 2 * cur_vars` and optionally defrags, producing binary-only
+`DenseWatchesInv` and `FactorWatchesInv`. -/
+@[expose] def fullFactorFlushLargeSpec : Spec [i64] [] :=
+  fun (h, ()) m Q _ =>
+    ∃ (c : FullCfg) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
+      h = c.hdr ∧ s.LengthsOk c ∧ BinFlushWatchesInv F_cur s.core ∧ (FullMem c s ⋆ R) m ∧
+      ∀ wvec' wstk' wlen' wu' wsort' m',
+        let s' : FullState :=
+          { s with
+            core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu' }
+            scratch := { s.scratch with wsort := wsort' } }
+        s'.LengthsOk c →
+        DenseWatchesInv F_cur s'.core →
+        FactorWatchesInv F_cur s'.core →
+        (FullMem c s' ⋆ R) m' → Q () m'
+
 /-! ## 2. Canonical `SpecEntry` Rows & Table (`specs : List SpecEntry`) -/
 
 @[expose] def e_kissat_vector_sift : SpecEntry :=
@@ -177,7 +296,13 @@ slice in place using `scratch_buf`, preserving `FullSparseInvW` and all non-watc
 @[expose] def e_kissat_has_ternary : SpecEntry :=
   ⟨"kissat_has_ternary", [i64, i32, i32, i32], [.bool], Proof.Spec.fullHasTernarySpec, true⟩
 
-/-- Canonical `15`-row contract table matching `Src.Watch.fns` 1:1. -/
+@[expose] def e_kissat_factor_unwatch_large : SpecEntry :=
+  ⟨"kissat_factor_unwatch_large", [i64, i32, i32], [], fullFactorUnwatchSpec, true⟩
+
+@[expose] def e_kissat_factor_flush_large : SpecEntry :=
+  ⟨"kissat_factor_flush_large", [i64], [], fullFactorFlushLargeSpec, true⟩
+
+/-- Canonical `17`-row contract table matching `Src.Watch.fns` 1:1. -/
 @[expose] def specs : List SpecEntry :=
   [ e_kissat_vector_sift
   , e_kissat_vector_radix_sort
@@ -193,7 +318,9 @@ slice in place using `scratch_buf`, preserving `FullSparseInvW` and all non-watc
   , e_kissat_delete_binary
   , e_kissat_prioritize_binaries
   , e_kissat_sort_binary_watches
-  , e_kissat_has_ternary ]
+  , e_kissat_has_ternary
+  , e_kissat_factor_unwatch_large
+  , e_kissat_factor_flush_large ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Watch.fns.map Fn.sig := rfl
 
@@ -214,6 +341,8 @@ theorem fullDeleteBinarySpec_xfree : Spec.XFree fullDeleteBinarySpec := by xfree
 theorem fullPrioritizeBinariesM6Spec_xfree : Spec.XFree fullPrioritizeBinariesM6Spec := by xfree
 theorem fullSortBinWatchesSpec_xfree : Spec.XFree fullSortBinWatchesSpec := by xfree
 theorem fullHasTernarySpec_xfree : Spec.XFree Proof.Spec.fullHasTernarySpec := by xfree
+theorem fullFactorUnwatchSpec_xfree : Spec.XFree fullFactorUnwatchSpec := by xfree
+theorem fullFactorFlushLargeSpec_xfree : Spec.XFree fullFactorFlushLargeSpec := by xfree
 
 theorem mem_kissat_vector_sift : e_kissat_vector_sift ∈ specs := by simp [specs]
 theorem mem_kissat_vector_radix_sort : e_kissat_vector_radix_sort ∈ specs := by simp [specs]
@@ -230,6 +359,8 @@ theorem mem_kissat_delete_binary : e_kissat_delete_binary ∈ specs := by simp [
 theorem mem_kissat_prioritize_binaries : e_kissat_prioritize_binaries ∈ specs := by simp [specs]
 theorem mem_kissat_sort_binary_watches : e_kissat_sort_binary_watches ∈ specs := by simp [specs]
 theorem mem_kissat_has_ternary : e_kissat_has_ternary ∈ specs := by simp [specs]
+theorem mem_kissat_factor_unwatch_large : e_kissat_factor_unwatch_large ∈ specs := by simp [specs]
+theorem mem_kissat_factor_flush_large : e_kissat_factor_flush_large ∈ specs := by simp [specs]
 
 theorem has_kissat_vector_sift {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vector_sift" Proof.Spec.fullWsortSiftSpec :=
@@ -290,5 +421,13 @@ theorem has_kissat_sort_binary_watches {Γ : Env} (h : Γ.Sat specs) :
 theorem has_kissat_has_ternary {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_has_ternary" Proof.Spec.fullHasTernarySpec :=
   h.has mem_kissat_has_ternary fullHasTernarySpec_xfree
+
+theorem has_kissat_factor_unwatch_large {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_unwatch_large" fullFactorUnwatchSpec :=
+  h.has mem_kissat_factor_unwatch_large fullFactorUnwatchSpec_xfree
+
+theorem has_kissat_factor_flush_large {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_flush_large" fullFactorFlushLargeSpec :=
+  h.has mem_kissat_factor_flush_large fullFactorFlushLargeSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Proof.Watch.Spec

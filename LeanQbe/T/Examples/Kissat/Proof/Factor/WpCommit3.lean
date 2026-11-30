@@ -93,16 +93,15 @@ private theorem cmt_matrix_of_eq {c : FullCfg} {F_cur : List (List Nat)} {s0 s1 
 
 private theorem cmt_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hFill : Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec)
-    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hAssignLvl : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     (hAllocCl : Γ.Has "kissat_allocate_clause" fullAllocClSpec)
     (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
-    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
-    (hDelBin : Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec)
+    (hFactorUnwatch : Γ.Has "kissat_factor_unwatch_large" Watch.Spec.fullFactorUnwatchSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s_z : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn : Val i32} {dd0 : Bool}
     {cv64 nar nw nw_b : Val i64} {bump : Nat} {mz : Mem 64}
-    (hl0 : s0.LengthsOk c) (hw0 : FullWitnessInv c F0 F_cur s0.core)
-    (hinv_z : FullDenseInvW c F0 F_next s_z)
+    (hl0 : s0.LengthsOk c) (hw0 : FullFactorWitnessInv c F0 F_cur s0.core)
+    (hinv_z : FullFactorInvW c F0 F_next s_z)
     (hcv_z : s_z.core.cur_vars = s0.core.cur_vars + 1)
     (hcv64 : cv64 = BitVec.ofNat 64 s0.core.cur_vars)
     (hbk1 : 1 ≤ best_k.toNat) (hbk_sc : best_k.toNat < fidStepsCap c.scratch_cap)
@@ -128,7 +127,7 @@ private theorem cmt_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (htr_z : s_z.scratch.tarjan_reach = s0.scratch.tarjan_reach)
     (hm_z : (FullMem c s_z ⋆ R) mz)
     (hQ : ∀ (ok : Bool) s' m',
-      FullDenseInv c F0 s' → s0.core.cur_vars ≤ s'.core.cur_vars →
+      FullFactorDenseInv c F0 s' → s0.core.cur_vars ≤ s'.core.cur_vars →
       (ok = true → s0.core.cur_vars < s'.core.cur_vars) →
       (ok = true → Step7BvaCommittedOk c s' best_k.toNat) →
       s'.core.fuel = s0.core.fuel →
@@ -136,11 +135,12 @@ private theorem cmt_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
     wp Γ Q X (cmtP1GrpExpr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc c.pArena
-      c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp) mz := by
+      c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp
+      c.pVals c.pWstk) mz := by
   refine wp_join_state (α := BitVec 32 × Bool × Bool × FullState)
     (fun x => (x.1, x.2.1, x.2.2.1, ()))
     (fun (_, _, _, s1) m1 =>
-      FullDenseInvW c F0 F_next s1 ∧
+      FullFactorInvW c F0 F_next s1 ∧
       s1.core.cur_vars = s0.core.cur_vars + 1 ∧
       s1.core.arena = s0.core.arena ∧ s1.core.arena_len = s0.core.arena_len ∧
       s1.scratch.scratch_buf = s0.scratch.scratch_buf ∧
@@ -154,7 +154,7 @@ private theorem cmt_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       refine wp_join_state (α := BitVec 32 × Bool × Bool × BitVec 64 × BitVec 64 × FullState)
         (fun x => (x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, ()))
         (fun (_, _, _, _, _, s2) m2 =>
-          FullDenseInvW c F0 F_next s2 ∧ CommitArenaExt s0 s2 ∧
+          FullFactorInvW c F0 F_next s2 ∧ CommitArenaExt s0 s2 ∧
           s2.core.cur_vars = s0.core.cur_vars + 1 ∧
           s2.scratch.scratch_buf = s0.scratch.scratch_buf ∧
           s2.scratch.res_sz = BitVec.ofNat 64 best_k.toNat ∧
@@ -168,13 +168,13 @@ private theorem cmt_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             (dd0 := dd0) (cv64 := cv64) (si := si1) (dd1 := dd1) (ok1 := ok1)
             (m_v := mv) (dd2 := dd2) (ok2 := ok2) (garb := ga) (irred := ir)
             (nar := nar) (nw := nw) (nw_b := nw_b)
-            hFill hDelBin hUnwatch hl0 hw0 hinv2 hext2 hcv2
+            hFill hFactorUnwatch hl0 hw0 hinv2 hext2 hcv2
             hcv64 hbk1 hbk_sc hsc hmn_eq hmat hsb2 hrs2 hfl2 htm2 htr2 hm2 hQ)
         (fun J_p2 hJ_p2 =>
           cmt_phase2_wp (best_k := best_k) (sc := sc) (brow_off := brow_off) (mn := mn)
             (dd0 := dd0) (cv64 := cv64) (si := si1) (dd1 := dd1) (ok1 := ok1) (J_p2 := J_p2)
             (nar := nar) (nw := nw) (nw_b := nw_b)
-            hAddBin hAllocCl hWatchPush hUnwatch hl0 hw0 hinv1 hcv1
+            hAssignLvl hAllocCl hWatchPush hFactorUnwatch hl0 hw0 hinv1 hcv1
             hcv64 hbk1 hbk_sc hbro_eq hmn_eq hmat hrow_res0 har1 hal1 hsb1 hrs1 hfl1
             htm1 htr1 hm1 fun mv dd2 ok2 ga ir s2 m2 h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
               hJ_p2 (mv, dd2, ok2, ga, ir, s2) m2 ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩))
@@ -182,7 +182,7 @@ private theorem cmt_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       cmt_phase1_wp (best_k := best_k) (sc := sc) (brow_off := brow_off) (mn := mn)
         (dd0 := dd0) (cv64 := cv64) (J_p1 := J_p1)
         (nar := nar) (nw := nw) (nw_b := nw_b)
-        hAddBin hl0 hinv_z hcv_z hcv64 hbk1 hbk_sc hmat hent_pos
+        hAssignLvl hWatchPush hl0 hinv_z hcv_z hcv64 hbk1 hbk_sc hmat hent_pos
         har_z hal_z hsb_z hrs_z hfl_z htm_z htr_z hm_z
         fun si1 dd1 ok1 s1 m1 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
           hJ_p1 (si1, dd1, ok1, s1) m1 ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩)
@@ -201,7 +201,7 @@ private theorem cmt_pass1b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn mi : Val i32} {nar : Val i64} {bump : Nat}
     {ws : List (BitVec 32)} {m' : Mem 64} {Jb : Cont [i64, i32]}
-    (hinv0 : FullDenseInvW c F0 F_cur s0)
+    (hinv0 : FullFactorInvW c F0 F_cur s0)
     (hbk_sc : best_k.toNat < fidStepsCap c.scratch_cap)
     (hsc_nat : sc.toNat = fidStepsCap c.scratch_cap)
     (hbro_eq : brow_off.toNat =
@@ -261,7 +261,7 @@ private theorem cmt_pass1b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · have hnb : (c_top &&& 0x80000000#32) = 0#32 := by simpa [hct_hc] using hc
       unfold FidBvaRowEntryOk at hres_ok; rw [ite_eq_right (fun h => h hnb)] at hres_ok
       obtain ⟨hct_ref, hct_ng, _, _, _, _, _⟩ := hres_ok
-      have hct_wf := hinv0.2.1.arena.refs_wf c_top.toNat hct_ref
+      have hct_wf := (factorArena hinv0.2.1).refs_wf c_top.toNat hct_ref
       have hct2 : (BitVec.setWidth 64 c_top + 2#64).toNat < s0.core.arena.length := by
         rw [hinv0.1.core_ok.arena_len_arr]; have := hinv0.1.core_ok.arena_len_le; c0_bound
       have hbk_sb : (BitVec.setWidth 64 best_k).toNat < s0.scratch.scratch_buf.length := by
@@ -319,7 +319,7 @@ private theorem cmt_pass1b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   s0.core.arena[c_top.toNat + 3 + j.toNat]'(by rw [← hi]; exact hj_ar) from
                   cmt3_getElem_eq hi]
                 exact h1
-              exact hinv0.2.1.arena.lits_lt c_top.toNat hct_ref hct_ng _ hmem
+              exact (factorArena hinv0.2.1).lits_lt c_top.toNat hct_ref hct_ng _ hmem
             have hl_ws : (BitVec.setWidth 64 (s0.core.arena[(BitVec.setWidth 64 c_top + 3#64 +
                 BitVec.setWidth 64 j).toNat]'hj_ar)).toNat < wsj.length := by
               rw [hwsj, fid_bv64_32]; have := hinv0.1.core_ok.cur_vars_le; omega
@@ -344,7 +344,7 @@ private theorem cmt_pass2b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn mi : Val i32} {nw_b : Val i64} {bump : Nat}
     {ws3 : List (BitVec 32)} {m'' : Mem 64} {Jb2 : Cont [i64, i32]}
-    (hinv0 : FullDenseInvW c F0 F_cur s0)
+    (hinv0 : FullFactorInvW c F0 F_cur s0)
     (hbk_sc : best_k.toNat < fidStepsCap c.scratch_cap)
     (hsc_nat : sc.toNat = fidStepsCap c.scratch_cap)
     (hbro_eq : brow_off.toNat =
@@ -419,7 +419,7 @@ private theorem cmt_pass2b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · have hnb : (c_top &&& 0x80000000#32) = 0#32 := by simpa [hct_hc] using hc
       unfold FidBvaRowEntryOk at hres_ok; rw [ite_eq_right (fun h => h hnb)] at hres_ok
       obtain ⟨hct_ref, hct_ng, _, _, _, _, _⟩ := hres_ok
-      have hct_wf := hinv0.2.1.arena.refs_wf c_top.toNat hct_ref
+      have hct_wf := (factorArena hinv0.2.1).refs_wf c_top.toNat hct_ref
       have hct2 : (BitVec.setWidth 64 c_top + 2#64).toNat < s0.core.arena.length := by
         rw [hinv0.1.core_ok.arena_len_arr]; have := hinv0.1.core_ok.arena_len_le; c0_bound
       have hbk_sb : (BitVec.setWidth 64 best_k).toNat < s0.scratch.scratch_buf.length := by
@@ -477,7 +477,7 @@ private theorem cmt_pass2b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   s0.core.arena[c_top.toNat + 3 + j.toNat]'(by rw [← hi]; exact hj_ar) from
                   cmt3_getElem_eq hi]
                 exact h1
-              exact hinv0.2.1.arena.lits_lt c_top.toNat hct_ref hct_ng _ hmem
+              exact (factorArena hinv0.2.1).lits_lt c_top.toNat hct_ref hct_ng _ hmem
             have hl_ws : (BitVec.setWidth 64 (s0.core.arena[(BitVec.setWidth 64 c_top + 3#64 +
                 BitVec.setWidth 64 j).toNat]'hj_ar)).toNat < wsj.length := by
               rw [hwsj, fid_bv64_32]; have := hinv0.1.core_ok.cur_vars_le; omega
@@ -516,15 +516,14 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
     (hFill : Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec)
     (hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.Spec.fullInitFreshVarSpec)
-    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hAssignLvl : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     (hAllocCl : Γ.Has "kissat_allocate_clause" fullAllocClSpec)
     (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
-    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
-    (hDelBin : Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec)
+    (hFactorUnwatch : Γ.Has "kissat_factor_unwatch_large" Watch.Spec.fullFactorUnwatchSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn : Val i32} {nar nw nw_b : Val i64} {bump : Nat}
     {ws3 : List (BitVec 32)} {m'' : Mem 64}
-    (hinv0 : FullDenseInvW c F0 F_cur s0)
+    (hinv0 : FullFactorInvW c F0 F_cur s0)
     (hbk1 : 1 ≤ best_k.toNat) (hbk_sc : best_k.toNat < fidStepsCap c.scratch_cap)
     (hsc : sc = BitVec.ofNat 32 (fidStepsCap c.scratch_cap))
     (hbro_eq : brow_off.toNat =
@@ -537,7 +536,7 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hm'' : (FullMem c { s0 with scratch := { s0.scratch with wsort := ws3 } } ⋆ R) m'')
     (hcv_lt : s0.core.cur_vars < c.max_vars)
     (hQ : ∀ (ok : Bool) s' m',
-      FullDenseInv c F0 s' → s0.core.cur_vars ≤ s'.core.cur_vars →
+      FullFactorDenseInv c F0 s' → s0.core.cur_vars ≤ s'.core.cur_vars →
       (ok = true → s0.core.cur_vars < s'.core.cur_vars) →
       (ok = true → Step7BvaCommittedOk c s' best_k.toNat) →
       s'.core.fuel = s0.core.fuel →
@@ -552,19 +551,19 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hsc_nat : sc.toNat = fidStepsCap c.scratch_cap := by
     rw [hsc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hsb0_l := hinv0.1.scratch_ok.scratch_buf_len
-  have hfail : ∀ s' m', FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s0.core.cur_vars →
+  have hfail : ∀ s' m', FullFactorInvW c F0 F_cur s' → s'.core.cur_vars = s0.core.cur_vars →
       s'.core.fuel = s0.core.fuel → s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach → (FullMem c s' ⋆ R) m' →
       Q (false, ()) m' := fun s' m' hi hcv hfl htm htr hm' =>
-    hQ false s' m' hi.toDense (by omega) (fun h => by cases h) (fun h => by cases h)
+    hQ false s' m' hi.toFactorDense (by omega) (fun h => by cases h) (fun h => by cases h)
       hfl htm htr hm'
   let s_pre : FullState := { s0 with scratch := { s0.scratch with wsort := ws3 } }
-  have hinv_pre : FullDenseInvW c F0 F_cur s_pre := cmt_fullDenseInvW_set_wsort hinv0 hws3
+  have hinv_pre : FullFactorInvW c F0 F_cur s_pre := cmt_fullFactorInvW_set_wsort hinv0 hws3
   dsimp only [cmtDefragGrpExpr, cmtRunNav, kissat_factor_commit_body]
   -- Defrag guard (`group [[.bool]]`)
   refine wp_join_state1 (t := .bool) (α := Bool × FullState) (fun x => x.1)
     (fun (_, sd) md =>
-      FullDenseInvW c F0 F_cur sd ∧
+      FullFactorInvW c F0 F_cur sd ∧
       sd.core.cur_vars = s0.core.cur_vars ∧
       sd.core.arena = s0.core.arena ∧ sd.core.arena_len = s0.core.arena_len ∧
       sd.core.fuel = s0.core.fuel ∧
@@ -580,7 +579,7 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           rw [hm']
           refine wp_join_state1 (t := .bool) (α := Bool × FullState) (fun x => x.1)
             (fun (_, sd) md =>
-              FullDenseInvW c F0 F_cur sd ∧
+              FullFactorInvW c F0 F_cur sd ∧
               sd.core.cur_vars = s0.core.cur_vars ∧
               sd.core.arena = s0.core.arena ∧ sd.core.arena_len = s0.core.arena_len ∧
               sd.core.fuel = s0.core.fuel ∧
@@ -595,14 +594,14 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rw [hm''']
                   refine wp_join0 (fun m3 => ∃ ws4,
                       let s3 := { sd with scratch := { sd.scratch with wsort := ws4 } }
-                      FullDenseInvW c F0 F_cur s3 ∧ (FullMem c s3 ⋆ R) m3)
+                      FullFactorInvW c F0 F_cur s3 ∧ (FullMem c s3 ⋆ R) m3)
                     (fun _ m3 ⟨ws4, hi3, hm3⟩ => by
                       c0_hfast; exact hfail _ m3 hi3 hcv hfl htm htr hm3)
                     (fun Jfl hJfl => by
                       c0_hfast_nogrp
                       · fid_call hFill
                         refine cmt_fill_wsort_spec hi.1 hmd fun ws4 m3 hws4 hm3 => ?_
-                        c0_hfast; exact hJfl m3 ⟨ws4, cmt_fullDenseInvW_set_wsort hi hws4, hm3⟩
+                        c0_hfast; exact hJfl m3 ⟨ws4, cmt_fullFactorInvW_set_wsort hi hws4, hm3⟩
                       · c0_hfast; exact hJfl md ⟨sd.scratch.wsort, hi, hmd⟩))
                 (fun Jre hJre => by
                   c0_hfast_nogrp
@@ -613,11 +612,11 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             (fun Jdg hJdg => by
               c0_hfast_nogrp
               · fid_call hDefrag
-                refine ⟨c, s_pre, R, rfl, hinv_pre.1, (m6_denseWatchesInv_of_w hinv_pre).layout,
+                refine ⟨c, s_pre, R, rfl, hinv_pre.1, (m6_factorWatchesInv_of_w hinv_pre).layout,
                   hm'', fun wv' ws' wl' wso' md hlen' hlay' _ hpres hmd => ?_⟩
                 c0_hfast
                 exact hJdg (true, _) md
-                  ⟨cmt_fullDenseInvW_defrag hinv_pre hlen' hlay' hpres,
+                  ⟨cmt_fullFactorInvW_defrag hinv_pre hlen' hlay' hpres,
                    rfl, rfl, rfl, rfl, rfl, hres0, rfl, rfl, hmd⟩
               · c0_hfast
                 exact hJdg (false, s_pre) m''
@@ -710,12 +709,12 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   let s_z : FullState :=
     { s_fv with core := { s_fv.core with repr := rp' },
                 scratch := { s_fv.scratch with wsort := ws' } }
-  have hinv_z : FullDenseInvW c F0 F_next s_z :=
-    cmt_fullDenseInvW_set_wsort (fullDenseInvW_set_repr hinv_fv hrp') hws'
+  have hinv_z : FullFactorInvW c F0 F_next s_z :=
+    cmt_fullFactorInvW_set_wsort (fullFactorInvW_set_repr hinv_fv hrp') hws'
   exact cmt_phases_wp (best_k := best_k) (sc := sc) (brow_off := brow_off) (mn := mn)
     (dd0 := dd0) (cv64 := BitVec.ofNat 64 sd.core.cur_vars)
     (nar := nar) (nw := nw) (nw_b := nw_b)
-    hFill hAddBin hAllocCl hWatchPush hUnwatch hDelBin hinv0.1 hinv0.2.1 hinv_z
+    hFill hAssignLvl hAllocCl hWatchPush hFactorUnwatch hinv0.1 hinv0.2.1 hinv_z
     (by dsimp only [s_z, s_fv]; omega) (by rw [hcv_d]) hbk1 hbk_sc hsc hbro_eq hmn_eq hmat
     hent_pos hrow_res0 har_d hal_d (by dsimp only [s_z, s_fv]; rw [hsb_fv, hsb_d])
     (by dsimp only [s_z, s_fv]; rw [hrs_fv, hrs_d]) hfl_d
@@ -742,15 +741,14 @@ private theorem cmt_pass2_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
     (hFill : Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec)
     (hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.Spec.fullInitFreshVarSpec)
-    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hAssignLvl : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     (hAllocCl : Γ.Has "kissat_allocate_clause" fullAllocClSpec)
     (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
-    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
-    (hDelBin : Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec)
+    (hFactorUnwatch : Γ.Has "kissat_factor_unwatch_large" Watch.Spec.fullFactorUnwatchSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {R : Mem 64 → Prop} {best_k sc : Val i32} {nar nw0 : Val i64} {bump : Nat}
     {ws : List (BitVec 32)} {m' : Mem 64}
-    (hinv0 : FullDenseInvW c F0 F_cur s0)
+    (hinv0 : FullFactorInvW c F0 F_cur s0)
     (hbk1 : 1 ≤ best_k.toNat) (hbk_sc : best_k.toNat < fidStepsCap c.scratch_cap)
     (hsc : sc = BitVec.ofNat 32 (fidStepsCap c.scratch_cap))
     (hbro_i : (BitVec.setWidth 64 (sc + best_k)).toNat < s0.scratch.scratch_buf.length)
@@ -760,7 +758,7 @@ private theorem cmt_pass2_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hws : ws.length = 2 * c.max_vars)
     (hm' : (FullMem c { s0 with scratch := { s0.scratch with wsort := ws } } ⋆ R) m')
     (hQ : ∀ (ok : Bool) s' m',
-      FullDenseInv c F0 s' → s0.core.cur_vars ≤ s'.core.cur_vars →
+      FullFactorDenseInv c F0 s' → s0.core.cur_vars ≤ s'.core.cur_vars →
       (ok = true → s0.core.cur_vars < s'.core.cur_vars) →
       (ok = true → Step7BvaCommittedOk c s' best_k.toNat) →
       s'.core.fuel = s0.core.fuel →
@@ -791,11 +789,11 @@ private theorem cmt_pass2_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         2 * fidStepsCap c.scratch_cap + best_k.toNat := by rw [fid_bv64_32]; c0_bound
     dsimp only [mn]; rw [← hi, List.getElem?_eq_getElem hmn_i, Option.getD_some]
   have hdm_nat : (best_k + 1#32).toNat = best_k.toNat + 1 := by c0_bound
-  have hfail : ∀ s' m', FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s0.core.cur_vars →
+  have hfail : ∀ s' m', FullFactorInvW c F0 F_cur s' → s'.core.cur_vars = s0.core.cur_vars →
       s'.core.fuel = s0.core.fuel → s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach → (FullMem c s' ⋆ R) m' →
       Q (false, ()) m' := fun s' m' hi hcv hfl htm htr hm' =>
-    hQ false s' m' hi.toDense (by omega) (fun h => by cases h) (fun h => by cases h)
+    hQ false s' m' hi.toFactorDense (by omega) (fun h => by cases h) (fun h => by cases h)
       hfl htm htr hm'
   dsimp only [cmtPass2aExpr, cmtRunNav, kissat_factor_commit_body]
   c0_hfast_nogrp
@@ -866,13 +864,13 @@ private theorem cmt_pass2_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   c0_hfast_nogrp
   · c0_hfast
     exact hfail { s0 with scratch := { s0.scratch with wsort := ws3 } } m''
-      (cmt_fullDenseInvW_set_wsort hinv0 hws3) rfl rfl rfl rfl hm''
+      (cmt_fullFactorInvW_set_wsort hinv0 hws3) rfl rfl rfl rfl hm''
   · c0_hfast
     exact hfail { s0 with scratch := { s0.scratch with wsort := ws3 } } m''
-      (cmt_fullDenseInvW_set_wsort hinv0 hws3) rfl rfl rfl rfl hm''
+      (cmt_fullFactorInvW_set_wsort hinv0 hws3) rfl rfl rfl rfl hm''
   · c0_hfast
     exact hfail { s0 with scratch := { s0.scratch with wsort := ws3 } } m''
-      (cmt_fullDenseInvW_set_wsort hinv0 hws3) rfl rfl rfl rfl hm''
+      (cmt_fullFactorInvW_set_wsort hinv0 hws3) rfl rfl rfl rfl hm''
   have hcv_lt : s0.core.cur_vars < c.max_vars := by
     have h1 : ¬ ((BitVec.ofNat 64 c.max_vars).toNat ≤ (BitVec.ofNat 64 s0.core.cur_vars).toNat) :=
       by assumption
@@ -881,7 +879,7 @@ private theorem cmt_pass2_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       Nat.mod_eq_of_lt (by omega)] at h1
     omega
   have hdef := cmt_defrag_phases_wp (X := X) (nar := nar) (nw := nw) (nw_b := nw_b) hDefrag hFill
-    hInitFresh hAddBin hAllocCl hWatchPush hUnwatch hDelBin hinv0 hbk1 hbk_sc hsc hbro_eq hmn_eq
+    hInitFresh hAssignLvl hAllocCl hWatchPush hFactorUnwatch hinv0 hbk1 hbk_sc hsc hbro_eq hmn_eq
     hmat hres0 hws3 hm'' hcv_lt hQ
   dsimp only [cmtDefragGrpExpr, cmtRunNav, kissat_factor_commit_body] at hdef
   exact hdef
@@ -891,11 +889,10 @@ theorem kissat_factor_commit_wp (Γ : Env)
     (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
     (hFill : Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec)
     (hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.Spec.fullInitFreshVarSpec)
-    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hAssignLvl : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     (hAllocCl : Γ.Has "kissat_allocate_clause" fullAllocClSpec)
     (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
-    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
-    (hDelBin : Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec) :
+    (hFactorUnwatch : Γ.Has "kissat_factor_unwatch_large" Watch.Spec.fullFactorUnwatchSpec) :
     ∀ a m Q X, step7BvaCommitSpec a m Q X → Func.wp Γ kissat_factor_commit_body a m Q X := by
   rintro ⟨h, best_k, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, R, bump, rfl, hinv0, hbk1, hbk_sc, hmat, hres0, hm0, hQ⟩
@@ -904,11 +901,11 @@ theorem kissat_factor_commit_wp (Γ : Env)
   have hsc_le := fidStepsCap_le_256 c.scratch_cap
   have h4sc := fidStepsCap_mul4_le c.scratch_cap
   have hsc_pos : 0 < fidStepsCap c.scratch_cap := hmat.1.1
-  have hfail : ∀ s' m', FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s0.core.cur_vars →
+  have hfail : ∀ s' m', FullFactorInvW c F0 F_cur s' → s'.core.cur_vars = s0.core.cur_vars →
       s'.core.fuel = s0.core.fuel → s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach → (FullMem c s' ⋆ R) m' →
       Q (false, ()) m' := fun s' m' hi hcv hfl htm htr hm' =>
-    hQ false s' m' hi.toDense (by omega) (fun h => by cases h) (fun h => by cases h)
+    hQ false s' m' hi.toFactorDense (by omega) (fun h => by cases h) (fun h => by cases h)
       hfl htm htr hm'
   c0_hfast_nogrp
   · c0_hfast; exact hfail s0 m0 hinv0 rfl rfl rfl rfl hm0
@@ -991,7 +988,7 @@ theorem kissat_factor_commit_wp (Γ : Env)
       hws hm' fun nar' m'' hle hws'' => ihb (nar', mi + 1#32) m'' (by c0_bound) ⟨hle, hws''⟩
   have hp2 := cmt_pass2_guards_wp (X := X) (nar := nar)
     (nw0 := ((BitVec.setWidth 64 (best_k + 1#32) + BitVec.setWidth 64 mn + 8#64) <<< (3 : Nat)))
-    hDefrag hFill hInitFresh hAddBin hAllocCl hWatchPush hUnwatch hDelBin hinv0 hbk1 hbk_sc rfl
+    hDefrag hFill hInitFresh hAssignLvl hAllocCl hWatchPush hFactorUnwatch hinv0 hbk1 hbk_sc rfl
     hbro_i hmn_i hmat hres0 hws hm' hQ
   dsimp only [cmtPass2aExpr, cmtRunNav, kissat_factor_commit_body] at hp2
   exact hp2

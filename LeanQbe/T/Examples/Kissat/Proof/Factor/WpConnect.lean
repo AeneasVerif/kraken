@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Examples.Kissat.Proof.Factor.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Forward.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Factor.Helpers
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
@@ -23,7 +22,7 @@ import Kraken.Separation
 # Clause-Connection WP Proof for `Src.Factor` (`kissat_factor_connect_clauses`)
 
 Proves `kissat_factor_connect_clauses_wp` (`fidBvaConnectClausesSpec`) using
-`Forward.Spec.fullFwdFlushLargeM7Spec`, `Arena.Spec.fullArenaNextSpec`,
+`Watch.Spec.fullFactorFlushLargeSpec`, `Arena.Spec.fullArenaNextSpec`,
 `Watch.Spec.fullWatchPushSpec`, and `kissat_factor_count_literal_degree_wp` (`0` legacy imports,
 `0` placeholders, `XPost`-polymorphic).
 -/
@@ -52,7 +51,7 @@ section ConnHelpers
 
 private def ConnStateOk (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s0 st : FullState) : Prop :=
-  FullDenseInvW c F0 F_cur st ∧
+  FullFactorInvW c F0 F_cur st ∧
   st.core.cur_vars = s0.core.cur_vars ∧
   st.core.fuel = s0.core.fuel ∧
   st.core.arena = s0.core.arena ∧
@@ -68,18 +67,18 @@ private theorem connStateOk_set_scr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     (htm : tm.length = 2 * c.max_vars) (hws1 : ws1.length = 2 * c.max_vars)
     (hws2 : ws2.length = 2 * c.max_vars) :
     ConnStateOk c F0 F_cur s0 (connSetScr st tm ws1 ws2) :=
-  ⟨fullDenseInvW_set_scr_arrs h.1 htm hws1 hws2, h.2⟩
+  ⟨fullFactorInvW_set_scr_arrs h.1 htm hws1 hws2, h.2⟩
 
 private theorem connStateOk_set_repr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 st : FullState} (h : ConnStateOk c F0 F_cur s0 st) {rp : List (BitVec 32)}
     (hrp : rp.length = 2 * c.max_vars) :
     ConnStateOk c F0 F_cur s0 { st with core := { st.core with repr := rp } } :=
-  ⟨fullDenseInvW_set_repr h.1 hrp, h.2⟩
+  ⟨fullFactorInvW_set_repr h.1 hrp, h.2⟩
 
 private theorem connStateOk_set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 st : FullState} (h : ConnStateOk c F0 F_cur s0 st) (v : BitVec 64) :
     ConnStateOk c F0 F_cur s0 { st with core := { st.core with oom := v } } :=
-  ⟨fullDenseInvW_set_oom h.1 v, h.2⟩
+  ⟨fullFactorInvW_set_oom h.1 v, h.2⟩
 
 private theorem conn_zero_mem_refs {c : FullCfg} {F_cur : List (List Nat)} {k : FullCoreState}
     (ha : FullArenaClausesInv c F_cur k) (hpos : 0 < k.arena_len) :
@@ -257,7 +256,7 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
     (fun J5 hJ5 => by
       c0_hfast
       refine hJ5 (0#64, st) m ⟨hst, Nat.zero_le _, fun hpos =>
-        conn_zero_mem_refs hst.1.2.1.arena hpos, hm⟩)
+        conn_zero_mem_refs (factorArena hst.1.2.1) hpos, hm⟩)
     (fun J5 (p, st5) m5 ⟨hst5, hp_le, hp_ref_f, hm5⟩ ih5 => ?_)
   have hsl5 := hst5.1.1; have hcl5 := hsl5.core_ok; have hw5 := hst5.1.2.1
   have hal5_le := hcl5.arena_len_le; have har5_len := hcl5.arena_len_arr
@@ -280,7 +279,7 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
           rw [hnl_eq, hst.2.1, ← hst6.2.1] at hc; exact hc
         have hdl32 : (BitVec.setWidth 32 dl).toNat = dl.toNat := by c0_bound
         fid_call hDeg
-        refine ⟨c, F0, F_cur, stL, R, rfl, hstL.1, ?_, hmL, fun degv => ?_⟩
+        refine ⟨c, stL, R, rfl, hstL.1.1, ?_, hmL, fun degv => ?_⟩
         · change (BitVec.setWidth 32 dl).toNat < 2 * stL.core.cur_vars
           rw [hdl32, hcvL]; exact hdl_lt
         have hdl1 : (dl + 1#64).toNat = dl.toNat + 1 := by c0_bound
@@ -298,7 +297,7 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
       · c0_hfast; exact hJexit st5 m5 ⟨hst5, hm5⟩
       have hp_lt : p.toNat < st5.core.arena_len := by c0_bound
       have hp_ref : p.toNat ∈ fullArenaClauseRefsCore st5.core := hp_ref_f hp_lt
-      have hwf := hw5.arena.refs_wf p.toNat hp_ref
+      have hwf := (factorArena hw5).refs_wf p.toNat hp_ref
       have hp2_mod : (p.toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = p.toNat + 2 := by
         rw [show BitVec.toNat (2 : BitVec 64) = 2 from rfl]; omega
       have hp32 : (BitVec.setWidth 32 p).toNat = p.toNat := by c0_bound
@@ -309,7 +308,7 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
       c0_hfast_nogrp
       let np32 := BitVec.ofNat 32 (fullArenaNextOff st5.core.arena st5.core.arena_len p.toNat)
       let np := BitVec.setWidth 64 np32
-      have hnxt := conn_next_ref hw5.arena hp_lt hp_ref (by omega)
+      have hnxt := conn_next_ref (factorArena hw5) hp_lt hp_ref (by omega)
       refine wp_join0 (fun mnext => ∃ st', ConnStateOk c F0 F_cur s0 st' ∧
           st'.core.arena = st5.core.arena ∧ st'.core.arena_len = st5.core.arena_len ∧
           (FullMem c st' ⋆ R) mnext)
@@ -383,7 +382,7 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
                           (fun Jp_brk Jp (k2, stp) mp2 hBp ihp
                             ⟨hstp, har_p, hal_p, hcv_p, hk2_le, hmp2⟩ => by
                             have hsl_p := hstp.1.1; have hcl_p := hsl_p.core_ok
-                            have hw_p := hstp.1.2.1; have hdw_p := m6_denseWatchesInv_of_w hstp.1
+                            have hw_p := hstp.1.2.1; have hdw_p := m6_factorWatchesInv_of_w hstp.1
                             have har_pl := hcl_p.arena_len_arr
                             have hp_ref_p : p.toNat ∈ fullArenaClauseRefsCore stp.core := by
                               unfold fullArenaClauseRefsCore; rw [har_p, hal_p]; exact hp_ref
@@ -396,89 +395,32 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
                               have hk2_lt_ar : (p + 3#64 + BitVec.setWidth 64 k2).toNat <
                                   stp.core.arena.length := by rw [hk2_idx, har_pl]; omega
                               c0_hfast_nogrp
-                              let sz_bv := st5.core.arena[p.toNat + 2]'(by omega)
-                              have hsz_bv_nat : sz_bv.toNat =
-                                  fullArenaClauseSizeCore st5.core p.toNat := by
-                                dsimp only [sz_bv]; exact hsz_eq
-                              have hsz_and_eq :
-                                  ((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32).toNat =
-                                    2 ^ 30 + (sz_bv &&& 0x3FFFFFFF#32).toNat := by
-                                have h1 : (sz_bv &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by
-                                  rw [BitVec.toNat_and,
-                                    show (0x3FFFFFFF#32 : BitVec 32).toNat = 2 ^ 30 - 1 from rfl,
-                                    Nat.and_two_pow_sub_one_eq_mod]
-                                  exact Nat.mod_lt _ (by decide)
-                                rw [BitVec.toNat_or,
-                                  show (0x40000000#32 : BitVec 32).toNat = 2 ^ 30 from rfl]
-                                generalize (sz_bv &&& 0x3FFFFFFF#32).toNat = a at h1 ⊢
-                                apply Nat.eq_of_testBit_eq; intro i
-                                rw [Nat.testBit_or, show 2 ^ 30 + a = 2 ^ 30 * 1 + a by omega,
-                                  Nat.testBit_two_pow_mul_add 1 h1]
-                                by_cases hi : i < 30
-                                · rw [Nat.testBit_two_pow, decide_eq_false (by omega)]; simp [hi]
-                                · by_cases hi30 : i = 30
-                                  · subst hi30; rw [Nat.testBit_two_pow]; simp
-                                  · have hlt2 : a.testBit i = false := Nat.testBit_lt_two_pow
-                                      (Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by decide)
-                                        (by omega)))
-                                    have h1b : (1 : Nat).testBit (i - 30) = false :=
-                                      Nat.testBit_lt_two_pow (by
-                                        have : 2 ^ 1 ≤ 2 ^ (i - 30) :=
-                                          Nat.pow_le_pow_right (by decide) (by omega)
-                                        omega)
-                                    rw [Nat.testBit_two_pow, decide_eq_false (by omega), hlt2, h1b]
-                                    simp [hi]
-                              have hsz_and_lt :
-                                  ((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32).toNat < 2 ^ 31 := by
-                                have h1 : (sz_bv &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by
-                                  rw [BitVec.toNat_and,
-                                    show (0x3FFFFFFF#32 : BitVec 32).toNat = 2 ^ 30 - 1 from rfl,
-                                    Nat.and_two_pow_sub_one_eq_mod]
-                                  exact Nat.mod_lt _ (by decide)
-                                omega
-                              have hsz_and_ne :
-                                  ((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32) ≠
-                                    0xFFFFFFFF#32 :=
-                                fid_bv32_ne_sent hsz_and_lt
-                              have hsz_and_ge3 :
-                                  3 ≤ ((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32).toNat := by
-                                omega
-                              have hsz_and_nbin :
-                                  (((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32) &&&
-                                    0x80000000#32) = 0#32 :=
-                                fid_bv32_bin_flag_zero_of_lt hsz_and_lt
                               have hp32_lt : (BitVec.setWidth 32 p).toNat < 2 ^ 31 := by
                                 rw [hp32]; omega
                               have hp32_ne : BitVec.setWidth 32 p ≠ 0xFFFFFFFF#32 :=
                                 fid_bv32_ne_sent hp32_lt
+                              have hp32_nbin :
+                                  ((BitVec.setWidth 32 p) &&& 0x80000000#32) = 0#32 :=
+                                fid_bv32_bin_flag_zero_of_lt hp32_lt
                               have hp32_ref :
                                   (BitVec.setWidth 32 p).toNat ∈ fullArenaClauseRefs stp := by
                                 rw [hp32]; exact hp_ref_p
-                              have hp2_ar_eq : st5.core.arena[(p + 2).toNat]'(by
-                                  have h1 : (p + 2).toNat = p.toNat + 2 := by c0_bound
-                                  rw [h1, har5_len]; omega) = sz_bv := by
-                                have h1 : (p + 2).toNat = p.toNat + 2 := by c0_bound
-                                dsimp only [sz_bv]; simp only [h1]
                               fid_call hPush
                               refine ⟨c, stp, R, rfl, hsl_p, hdw_p.layout,
-                                fun h => absurd h (by decide), ?_, hmp2,
+                                (fun _ => hp32_ne), (fun h => absurd h (by decide)), hmp2,
                                 fun ok wvec' wstk' wlen' wu' wsort' mp3 hlp3 hlay3
                                   h2_1 h2_2 h3 hmp3 => ?_⟩
-                              · intro _; dsimp only; rw [hp2_ar_eq]; exact ⟨hsz_and_ne, hp32_ne⟩
                               let stp' : FullState :=
                                 { stp with
                                   core := { stp.core with
                                     wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu' }
                                   scratch := { stp.scratch with wsort := wsort' } }
-                              have hinv' : FullDenseInvW c F0 F_cur stp' :=
-                                m6_fullDenseInvW_of_watchPush_occ hstp.1 hlp3 hlay3 hsz_and_nbin
-                                  hsz_and_ge3 hp32_lt hp32_ref h2_1
+                              have hinv' : FullFactorInvW c F0 F_cur stp' :=
+                                m6_fullFactorInvW_of_watchPush_occ hstp.1 hlp3 hlay3 hp32_nbin
+                                  hp32_lt hp32_ref h2_1
                                   (fun ht => by
                                     have hok := h2_2 ht
-                                    refine ⟨hok.1, hok.2.2.1, hok.2.2.2.1, ?_,
-                                      hok.2.2.2.2.2 rfl⟩
-                                    have h4 := hok.2.2.2.2.1
-                                    dsimp only at h4; rw [hp2_ar_eq] at h4; exact h4)
+                                    exact ⟨hok.1, hok.2.2.1, hok.2.2.2.1, hok.2.2.2.2.1⟩)
                                   (fun hf => (h3 hf).1)
                               have hstp' : ConnStateOk c F0 F_cur s0 stp' :=
                                 ⟨hinv', hstp.2.1, hstp.2.2.1, hstp.2.2.2.1,
@@ -505,7 +447,7 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
                       conn_bv32_garb_false_of_and_480000 (by omega) (by assumption)
                     have hl_lt : (st5.core.arena[p.toNat + 3 + k.toNat]'(by omega)).toNat <
                         2 * st5.core.cur_vars :=
-                      conn_clause_lit_lt hw5.arena har5_len hal5_le hp_ref hgarb hk_lt
+                      conn_clause_lit_lt (factorArena hw5) har5_len hal5_le hp_ref hgarb hk_lt
                     have hcv5 := hcl5.cur_vars_le
                     have hl_sw_vals : (BitVec.setWidth 64
                         (st5.core.arena[(p + 3#64 + BitVec.setWidth 64 k).toNat]'(by
@@ -611,7 +553,7 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
           (fun JA hJA => by
             c0_hfast
             exact hJA (0#64, 0#64, stT) mt ⟨hstT, Nat.zero_le _, fun hpos =>
-              conn_zero_mem_refs hstT.1.2.1.arena hpos, hmt⟩)
+              conn_zero_mem_refs (factorArena hstT.1.2.1) hpos, hmt⟩)
           (fun JA (p, nc, stA) ma ⟨hstA, hp_le, hp_ref_f, hma⟩ ihA => ?_)
         have hslA := hstA.1.1; have hclA := hslA.core_ok; have hwA := hstA.1.2.1
         have halA_le := hclA.arena_len_le; have harA_len := hclA.arena_len_arr
@@ -652,7 +594,7 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
               ⟨hstC, by rw [hrnd1]; omega, hmc⟩
         have hp_lt : p.toNat < stA.core.arena_len := by c0_bound
         have hp_ref : p.toNat ∈ fullArenaClauseRefsCore stA.core := hp_ref_f hp_lt
-        have hwf := hwA.arena.refs_wf p.toNat hp_ref
+        have hwf := (factorArena hwA).refs_wf p.toNat hp_ref
         have hp2_mod : (p.toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = p.toNat + 2 := by
           rw [show BitVec.toNat (2 : BitVec 64) = 2 from rfl]; omega
         have hp32 : (BitVec.setWidth 32 p).toNat = p.toNat := by c0_bound
@@ -663,7 +605,7 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
         c0_hfast_nogrp
         let np32 := BitVec.ofNat 32 (fullArenaNextOff stA.core.arena stA.core.arena_len p.toNat)
         let np := BitVec.setWidth 64 np32
-        have hnxt := conn_next_ref hwA.arena hp_lt hp_ref (by omega)
+        have hnxt := conn_next_ref (factorArena hwA) hp_lt hp_ref (by omega)
         refine wp_join_state1 (α := BitVec 64 × FullState) (fun (nc', _) => nc')
           (fun (_, stJ) mnext =>
             ConnStateOk c F0 F_cur s0 stJ ∧ stJ.core.arena = stA.core.arena ∧
@@ -757,7 +699,7 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                         have hgarbA : fullArenaClauseGarbCore stA.core p.toNat = false := by
                           unfold fullArenaClauseGarbCore fullArenaHdrCore at hgarbK ⊢
                           simp only [harK] at hgarbK; exact hgarbK
-                        have hl_ltA := conn_clause_lit_lt hwA.arena harA_len halA_le hp_ref
+                        have hl_ltA := conn_clause_lit_lt (factorArena hwA) harA_len halA_le hp_ref
                           hgarbA hk2_lt
                         have hl_lt : (stK.core.arena[p.toNat + 3 + k2.toNat]'(by
                             rw [harK, harA_len]; omega)).toNat < 2 * stK.core.cur_vars := by
@@ -797,7 +739,7 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                   conn_bv32_garb_false_of_and_480000 (by omega) (by assumption)
                 have hl_lt : (stA.core.arena[p.toNat + 3 + k.toNat]'(by omega)).toNat <
                     2 * stA.core.cur_vars :=
-                  conn_clause_lit_lt hwA.arena harA_len halA_le hp_ref hgarb hk_lt
+                  conn_clause_lit_lt (factorArena hwA) harA_len halA_le hp_ref hgarb hk_lt
                 have hcvA := hclA.cur_vars_le
                 have hl_sw_vals : (BitVec.setWidth 64
                     (stA.core.arena[(p + 3 + BitVec.setWidth 64 k).toNat]'(by
@@ -850,7 +792,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
     (fun J3 hJ3 => by
       c0_hfast
       exact hJ3 (0#64, 0#64, st) m ⟨hst, Nat.zero_le _, fun hpos =>
-        conn_zero_mem_refs hst.1.2.1.arena hpos, hm⟩)
+        conn_zero_mem_refs (factorArena hst.1.2.1) hpos, hm⟩)
     (fun J3 (ca, p, st3) m3 ⟨hst3, hp_le, hp_ref_f, hm3⟩ ih3 => ?_)
   have hsl3 := hst3.1.1; have hcl3 := hsl3.core_ok; have hw3 := hst3.1.2.1
   have hal3_le := hcl3.arena_len_le; have har3_len := hcl3.arena_len_arr
@@ -864,7 +806,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
     exact h4
   have hp_lt : p.toNat < st3.core.arena_len := by c0_bound
   have hp_ref : p.toNat ∈ fullArenaClauseRefsCore st3.core := hp_ref_f hp_lt
-  have hwf := hw3.arena.refs_wf p.toNat hp_ref
+  have hwf := (factorArena hw3).refs_wf p.toNat hp_ref
   have hp2_mod : (p.toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = p.toNat + 2 := by
     rw [show BitVec.toNat (2 : BitVec 64) = 2 from rfl]; omega
   have hp32 : (BitVec.setWidth 32 p).toNat = p.toNat := by c0_bound
@@ -875,7 +817,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
   c0_hfast_nogrp
   let np32 := BitVec.ofNat 32 (fullArenaNextOff st3.core.arena st3.core.arena_len p.toNat)
   let np := BitVec.setWidth 64 np32
-  have hnxt := conn_next_ref hw3.arena hp_lt hp_ref (by omega)
+  have hnxt := conn_next_ref (factorArena hw3) hp_lt hp_ref (by omega)
   refine wp_join_state1 (α := BitVec 64 × FullState) (fun (ca', _) => ca')
     (fun (_, stJ) mnext =>
       ConnStateOk c F0 F_cur s0 stJ ∧ stJ.core.arena = st3.core.arena ∧
@@ -966,7 +908,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
                   have hgarb3 : fullArenaClauseGarbCore st3.core p.toNat = false := by
                     unfold fullArenaClauseGarbCore fullArenaHdrCore at hgarbK ⊢
                     simp only [harK] at hgarbK; exact hgarbK
-                  have hl_lt3 := conn_clause_lit_lt hw3.arena har3_len hal3_le hp_ref
+                  have hl_lt3 := conn_clause_lit_lt (factorArena hw3) har3_len hal3_le hp_ref
                     hgarb3 hk2_lt
                   have hl_lt : (stK.core.arena[p.toNat + 3 + k2.toNat]'(by
                       rw [harK, har3_len]; omega)).toNat < 2 * stK.core.cur_vars := by
@@ -1006,7 +948,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
             conn_bv32_garb_false_of_and_480000 (by omega) (by assumption)
           have hl_lt : (st3.core.arena[p.toNat + 3 + k.toNat]'(by omega)).toNat <
               2 * st3.core.cur_vars :=
-            conn_clause_lit_lt hw3.arena har3_len hal3_le hp_ref hgarb hk_lt
+            conn_clause_lit_lt (factorArena hw3) har3_len hal3_le hp_ref hgarb hk_lt
           have hcv3 := hcl3.cur_vars_le
           have hl_sw_vals : (BitVec.setWidth 64
               (st3.core.arena[(p + 3 + BitVec.setWidth 64 k).toNat]'(by
@@ -1112,7 +1054,7 @@ private theorem conn_loop12_wp {Γ : Env} {Q : Post []} {X : XPost}
         c0_hfast_nogrp
         rotate_left 1
         · c0_hfast; exact hJnext st2 m2 ⟨hst2, hcv2, hm2⟩
-        have hdw := m6_denseWatchesInv_of_w hst2.1
+        have hdw := m6_factorWatchesInv_of_w hst2.1
         have hbd := hdw.layout.bounds ci.toNat hci_lt
         have hsl := hdw.slices ci.toNat hci_lt
         have hshl := conn_bv64_shl1_eq hci_lt (by omega)
@@ -1160,7 +1102,8 @@ private theorem conn_loop12_wp {Γ : Env} {Q : Post []} {X : XPost}
           (fun (qp, _) => qoff.toNat + qsz.toNat - qp.toNat)
           (fun (qp, _) mp =>
             qoff.toNat ≤ qp.toNat ∧ qp.toNat ≤ qoff.toNat + qsz.toNat ∧
-            DenseWatchSliceOk F_cur st2.core ci.toNat qp.toNat (qoff.toNat + qsz.toNat - qp.toNat) ∧
+            FactorWatchSliceOk F_cur st2.core ci.toNat qp.toNat
+              (qoff.toNat + qsz.toNat - qp.toNat) ∧
             (FullMem c st2 ⋆ R) mp)
           (fun Jp hJp => by
             c0_hfast
@@ -1193,11 +1136,11 @@ private theorem conn_loop12_wp {Γ : Env} {Q : Post []} {X : XPost}
         have hqp_ws : qp.toNat < st2.core.wstk.length := by
           rw [hcl2.wstk_len_arr]; rw [hqoff_nat, hqsz_nat] at hqp_lt; omega
         c0_hfast
-        · have hbin := bva_slice_bin_info hslice hrem_pos hqp_ws (by assumption)
+        · have hbin := bva_factor_bin_info hslice hrem_pos hqp_ws (by assumption)
           have hqp1 : (qp + 1#64).toNat = qp.toNat + 1 := by c0_bound
           have hqp1_inv : qoff.toNat ≤ (qp + 1#64).toNat ∧
               (qp + 1#64).toNat ≤ qoff.toNat + qsz.toNat ∧
-              DenseWatchSliceOk F_cur st2.core ci.toNat (qp + 1#64).toNat
+              FactorWatchSliceOk F_cur st2.core ci.toNat (qp + 1#64).toNat
                 (qoff.toNat + qsz.toNat - (qp + 1#64).toNat) ∧
               (FullMem c st2 ⋆ R) mp :=
             ⟨by rw [hqp1]; omega, by rw [hqp1]; omega,
@@ -1223,30 +1166,18 @@ private theorem conn_loop12_wp {Γ : Env} {Q : Post []} {X : XPost}
           · exact ihp (qp + 1#64, bin) mp (by dsimp only; rw [hqp1]; omega) hqp1_inv
           · exact ihp (qp + 1#64, bin) mp (by dsimp only; rw [hqp1]; omega) hqp1_inv
           · exact ihp (qp + 1#64, bin) mp (by dsimp only; rw [hqp1]; omega) hqp1_inv
-        · have hocc := bva_slice_occ_info hslice hrem_pos hqp_ws (by assumption)
-          have hqp2 : (qp + 2#64).toNat = qp.toNat + 2 := by c0_bound
-          dsimp only
-          refine Eq.mpr (congrArg (fun v => Jp (v, bin, ()) mp) ?_)
-            (ihp (qp + 2#64, bin) mp (by dsimp only; rw [hqp2]; omega)
-              ⟨by rw [hqp2]; omega, by rw [hqp2]; omega,
-               by rw [hqp2, show qoff.toNat + qsz.toNat - (qp.toNat + 2) =
-                 qoff.toNat + qsz.toNat - qp.toNat - 2 from by omega]; exact hocc.2, hmp⟩)
-          apply BitVec.eq_of_toNat_eq; c0_bound
-        · exfalso
-          have hocc := bva_slice_occ_info hslice hrem_pos hqp_ws (by assumption)
-          have hqp1_lt64 : qp.toNat + 1 < 2 ^ 64 := by
-            rw [hqoff_nat, hqsz_nat] at hqp_lt; omega
-          have hqend_lt64 : qoff.toNat + qsz.toNat < 2 ^ 64 := by
-            rw [hqoff_nat, hqsz_nat]; omega
-          rw [hq_sum_eq, show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-            Nat.mod_eq_of_lt hqp1_lt64, Nat.mod_eq_of_lt hqend_lt64] at hc
-          omega)
+        · have hocc := bva_factor_occ_info hslice hrem_pos hqp_ws (by assumption)
+          have hqp1 : (qp + 1#64).toNat = qp.toNat + 1 := by c0_bound
+          exact ihp (qp + 1#64, bin) mp (by dsimp only; rw [hqp1]; omega)
+            ⟨by rw [hqp1]; omega, by rw [hqp1]; omega,
+             by rw [hqp1, show qoff.toNat + qsz.toNat - (qp.toNat + 1) =
+               qoff.toNat + qsz.toNat - qp.toNat - 1 from by omega]; exact hocc.2, hmp⟩)
 
 end ConnSubProofs
 
 theorem kissat_factor_connect_clauses_wp (Γ : Env)
-    (hFlush : ∀ a m Q X, Forward.Spec.fullFwdFlushLargeM7Spec a m Q X →
-      Γ "kissat_forward_flush_large" [i64] [] a m Q X)
+    (hFlush : ∀ a m Q X, Watch.Spec.fullFactorFlushLargeSpec a m Q X →
+      Γ "kissat_factor_flush_large" [i64] [] a m Q X)
     (hNext : ∀ a m Q X, fullArenaNextSpec a m Q X →
       Γ "kissat_arena_next" [i64, i32] [i32] a m Q X)
     (hPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
@@ -1260,13 +1191,16 @@ theorem kissat_factor_connect_clauses_wp (Γ : Env)
   rcases hspec with ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
   unfold Func.wp kissat_factor_connect_clauses_body
   fid_call hFlush
-  refine ⟨c, F0, F_cur, s, R, rfl, hinv.1, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1,
-    hinv.2.2.2.2.1, hm, fun s1 m1 h1_l h1_w h1_lm h1_nd h1_es h1_cv h1_cl h1_dm h1_ar h1_al
-      _ _ _ h1_fu _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1_sb _ _ _ hm1 => ?_⟩
-  have hinv1 : FullDenseInvW c F0 F_cur s1 :=
-    ⟨h1_l, h1_w, h1_lm, h1_nd, h1_es, by rw [h1_cl]; exact hinv.2.2.2.2.2.1,
-     by rw [h1_dm]; exact hinv.2.2.2.2.2.2⟩
-  have hst1 : ConnStateOk c F0 F_cur s s1 := ⟨hinv1, h1_cv, h1_fu, h1_ar, h1_al, h1_sb⟩
+  refine ⟨c, F_cur, s, R, rfl, hinv.1,
+    Watch.Spec.denseWatchesInv_toBinFlush (m6_denseWatchesInv_of_w hinv), hm,
+    fun wvec' wstk' wlen' wu' wsort' m1 hl1 hd1 hf1 hm1 => ?_⟩
+  let s1 : FullState :=
+    { s with
+      core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu' }
+      scratch := { s.scratch with wsort := wsort' } }
+  have hinv1 : FullFactorInvW c F0 F_cur s1 :=
+    fullFactorInvW_of_dense_flush hinv hl1 hd1 hf1
+  have hst1 : ConnStateOk c F0 F_cur s s1 := ⟨hinv1, rfl, rfl, rfl, rfl, rfl⟩
   have h12 := conn_loop12_wp (X := X) hNext hPush hDeg hst1 hm1 fun s' m' hst' hm' =>
     hQ s' m' hst'.1 hst'.2.1 hst'.2.2.1 hst'.2.2.2.1 hst'.2.2.2.2.1 hst'.2.2.2.2.2 hm'
   unfold connInitExpr at h12
