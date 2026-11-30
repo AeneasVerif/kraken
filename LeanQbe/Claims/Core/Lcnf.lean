@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.Perceus
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound4
-public import LeanQbe.T.LeanLCNF.LcnfC0FullProof
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 /-!
 # Lean LCNF Pipeline & Runtime Soundness (`LeanQbe/Claims/Core/Lcnf.lean`)

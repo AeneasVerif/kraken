@@ -390,15 +390,16 @@ struct SubstQuery {
 };
 
 /// Cache-friendly indexed active polynomial using an open-addressed backward-shift flat hash table
-/// (`HashBucket`, 8 bytes/bucket, zero duplicate `Term` storage) and dense `VarSpace`-indexed
-/// active `VarBucket`s (inline linear scan for tiny `<= 16`-var cone polynomials, `O(1)` flat
-/// `var_to_bucket_` array once larger).
+/// (`HashBucket`, 8 bytes/bucket, zero duplicate `Term` storage), SoA `slot_coeffs_` + compact
+/// `PolySlot` (no `u128` alignment padding), and compact inline-2 `VarBucket`s indexed by a
+/// proportional open-addressed `var_ht_` table.
 class IndexedPoly {
  public:
   [[nodiscard]] static IndexedPoly zero(const CoeffRing& ring, VarSpace vs);
   [[nodiscard]] static IndexedPoly from_polynomial(Polynomial p, VarSpace vs);
 
   void reset_from_polynomial(Polynomial p);
+  void copy_from(const IndexedPoly& src);
 
   [[nodiscard]] CoeffRing ring() const noexcept { return ring_; }
   [[nodiscard]] VarSpace var_space() const noexcept { return vs_; }
@@ -424,12 +425,17 @@ class IndexedPoly {
 
  private:
   struct PolySlot {
-    u128 coeff{0};
-    Term term;
-    uint64_t sig{0};
+    static constexpr uint32_t kOccBit = 0x80000000U;
+    static constexpr uint32_t kGenMask = 0x7FFFFFFFU;
+
     uint64_t hash{0};
-    uint32_t gen{0};
-    bool occupied{false};
+    uint32_t gen_occ{0};
+    Term term;
+
+    [[nodiscard]] bool occupied() const noexcept { return (gen_occ & kOccBit) != 0U; }
+    [[nodiscard]] uint32_t gen() const noexcept { return gen_occ & kGenMask; }
+    void set_occupied(uint32_t g) noexcept { gen_occ = kOccBit | (g & kGenMask); }
+    void clear_occupied() noexcept { gen_occ = (gen_occ + 1U) & kGenMask; }
   };
 
   struct HashBucket {
@@ -443,13 +449,143 @@ class IndexedPoly {
   };
 
   struct VarBucket {
+    static constexpr uint32_t kInlineCap = 2U;
+    static constexpr uint32_t kExtTag = 0xFFFFFFFFU;
+
     VarId key{0};
-    std::size_t count{0};
-    std::vector<SlotRef> sids;
+    uint32_t count{0};
+    uint32_t inl_len{0};
+    union Storage {
+      std::array<SlotRef, kInlineCap> inl;
+      std::vector<SlotRef> ext;
+      Storage() noexcept : inl{} {}
+      ~Storage() noexcept {}
+    } data_;
+
+    VarBucket() noexcept = default;
+    explicit VarBucket(VarId k) noexcept : key(k), count(0U), inl_len(0U) {}
+    ~VarBucket() noexcept {
+      if (inl_len == kExtTag) {
+        data_.ext.~vector();
+      }
+    }
+    VarBucket(const VarBucket& o) : key(o.key), count(o.count), inl_len(o.inl_len) {
+      if (inl_len <= kInlineCap) {
+        data_.inl = o.data_.inl;
+      } else {
+        ::new (&data_.ext) std::vector<SlotRef>(o.data_.ext);
+      }
+    }
+    VarBucket(VarBucket&& o) noexcept : key(o.key), count(o.count), inl_len(o.inl_len) {
+      if (inl_len <= kInlineCap) {
+        data_.inl = o.data_.inl;
+      } else {
+        ::new (&data_.ext) std::vector<SlotRef>(std::move(o.data_.ext));
+        o.data_.ext.~vector();
+        o.inl_len = 0U;
+        o.data_.inl = {};
+      }
+    }
+    VarBucket& operator=(const VarBucket& o) {
+      if (this == &o) {
+        return *this;
+      }
+      if (inl_len == kExtTag) {
+        if (o.inl_len == kExtTag) {
+          data_.ext = o.data_.ext;
+          key = o.key;
+          count = o.count;
+          return *this;
+        }
+        data_.ext.~vector();
+      }
+      key = o.key;
+      count = o.count;
+      inl_len = o.inl_len;
+      if (inl_len <= kInlineCap) {
+        data_.inl = o.data_.inl;
+      } else {
+        ::new (&data_.ext) std::vector<SlotRef>(o.data_.ext);
+      }
+      return *this;
+    }
+    VarBucket& operator=(VarBucket&& o) noexcept {
+      if (this == &o) {
+        return *this;
+      }
+      if (inl_len == kExtTag) {
+        data_.ext.~vector();
+      }
+      key = o.key;
+      count = o.count;
+      inl_len = o.inl_len;
+      if (inl_len <= kInlineCap) {
+        data_.inl = o.data_.inl;
+      } else {
+        ::new (&data_.ext) std::vector<SlotRef>(std::move(o.data_.ext));
+        o.data_.ext.~vector();
+        o.inl_len = 0U;
+        o.data_.inl = {};
+      }
+      return *this;
+    }
+
+    [[nodiscard]] std::span<const SlotRef> refs() const noexcept ARISCA_LIFETIMEBOUND {
+      if (inl_len <= kInlineCap) {
+        return std::span<const SlotRef>{data_.inl}.first(static_cast<std::size_t>(inl_len));
+      }
+      return std::span<const SlotRef>{data_.ext};
+    }
+
+    void push_ref(SlotRef r) {
+      if (inl_len < kInlineCap) {
+        data_.inl[inl_len++] = r;
+        return;
+      }
+      if (inl_len == kInlineCap) {
+        std::vector<SlotRef> v;
+        v.reserve(4U);
+        for (uint32_t i = 0U; i < kInlineCap; ++i) {
+          v.push_back(data_.inl[i]);
+        }
+        v.push_back(r);
+        inl_len = kExtTag;
+        ::new (&data_.ext) std::vector<SlotRef>(std::move(v));
+        return;
+      }
+      data_.ext.push_back(r);
+    }
+
+    template <typename Pred>
+    void prune_if_oversized(std::size_t max_len, Pred&& is_live) {
+      if (inl_len != kExtTag || data_.ext.size() <= max_len) {
+        return;
+      }
+      std::erase_if(data_.ext, [&](const SlotRef& r) { return !is_live(r); });
+      if (data_.ext.size() <= kInlineCap) {
+        std::array<SlotRef, kInlineCap> tmp{};
+        const uint32_t n = static_cast<uint32_t>(data_.ext.size());
+        for (uint32_t i = 0U; i < n; ++i) {
+          tmp[i] = data_.ext[i];
+        }
+        data_.ext.~vector();
+        inl_len = n;
+        data_.inl = tmp;
+      }
+    }
   };
 
   static constexpr uint32_t kEmptyBucket = 0xFFFFFFFFU;
   static constexpr std::size_t kDenseVarThreshold = 16U;
+
+  [[nodiscard]] static constexpr uint32_t hash_var(VarId v) noexcept {
+    uint32_t x = static_cast<uint32_t>(v);
+    x ^= x >> 16U;
+    x *= 0x85EBCA6BU;
+    x ^= x >> 13U;
+    x *= 0xC2B2AE35U;
+    return x ^ (x >> 16U);
+  }
 
   [[nodiscard]] std::optional<uint32_t> table_find(const Term& term, uint64_t h) const noexcept;
   void table_rehash(std::size_t new_cap);
@@ -457,13 +593,17 @@ class IndexedPoly {
   void table_erase(const Term& term, uint64_t h) noexcept;
 
   [[nodiscard]] std::optional<std::size_t> find_var_bucket(VarId v) const noexcept;
-  void materialize_var_index();
+  void var_ht_rehash(std::size_t new_cap);
+  void var_ht_insert(VarId v, uint32_t bi);
+  void var_ht_erase(VarId v) noexcept;
+  void var_ht_update(VarId v, uint32_t new_bi) noexcept;
   [[nodiscard]] VarBucket& get_or_add_var_bucket(VarId v);
   [[nodiscard]] std::optional<VarBucket> take_var_bucket(VarId v);
   void restore_var_bucket(VarBucket bucket);
 
   void dec_var_count(VarId v);
   void add_var_slot(VarId v, uint32_t sid, uint32_t gen);
+  void shrink_if_sparse();
 
   struct ProbeScratch {
     std::vector<uint32_t> ht;
@@ -476,12 +616,14 @@ class IndexedPoly {
 
   CoeffRing ring_{};
   VarSpace vs_{};
+  std::vector<u128> slot_coeffs_;
   std::vector<PolySlot> slots_;
   std::vector<uint32_t> free_slots_;
   std::size_t active_count_{0};
   std::vector<HashBucket> table_;
   std::size_t table_mask_{0};
-  std::vector<uint32_t> var_to_bucket_;
+  std::vector<uint32_t> var_ht_;
+  std::size_t var_ht_mask_{0};
   std::vector<VarBucket> buckets_;
   mutable ProbeScratch probe_scratch_;
 };

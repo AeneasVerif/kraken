@@ -29,6 +29,7 @@ open LeanQbe.T.Examples.Bitblast.Ref
       l2n.length = s.new_cap.toNat ∧
       lits.length = 4 ∧
       64 ≤ s.dimacs_cap.toNat ∧
+      s.dimacs_buf.toNat + s.dimacs_cap.toNat < 2 ^ 64 ∧
       dimBs.length = s.dimacs_cap.toNat ∧
       s.sub_work.toNat ≤ s.work_end.toNat ∧
       ConeBufValid s.n_pi.toNat s.new_len.toNat nCone.toNat cone ∧

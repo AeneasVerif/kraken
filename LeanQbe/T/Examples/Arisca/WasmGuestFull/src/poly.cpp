@@ -300,6 +300,7 @@ IndexedPoly IndexedPoly::zero(const CoeffRing& ring, VarSpace vs) {
 
 IndexedPoly IndexedPoly::from_polynomial(Polynomial p, VarSpace vs) {
   IndexedPoly ip = IndexedPoly::zero(p.ring, vs);
+  ip.slot_coeffs_.reserve(p.terms.size());
   ip.slots_.reserve(p.terms.size());
   for (Mono& m : p.terms) {
     ip.insert_or_add(std::move(m.term), m.sig, m.coeff);
@@ -309,12 +310,10 @@ IndexedPoly IndexedPoly::from_polynomial(Polynomial p, VarSpace vs) {
 
 void IndexedPoly::reset_from_polynomial(Polynomial p) {
   ring_ = p.ring;
-  if (!var_to_bucket_.empty()) {
-    for (const VarBucket& b : buckets_) {
-      var_to_bucket_[vs_.index(b.key)] = kEmptyBucket;
-    }
-  }
   buckets_.clear();
+  var_ht_.clear();
+  var_ht_mask_ = 0U;
+  slot_coeffs_.clear();
   slots_.clear();
   free_slots_.clear();
   active_count_ = 0U;
@@ -329,16 +328,36 @@ void IndexedPoly::reset_from_polynomial(Polynomial p) {
   }
 }
 
+void IndexedPoly::copy_from(const IndexedPoly& src) {
+  if (this == &src) {
+    return;
+  }
+  ring_ = src.ring_;
+  vs_ = src.vs_;
+  slot_coeffs_ = src.slot_coeffs_;
+  slots_ = src.slots_;
+  free_slots_ = src.free_slots_;
+  active_count_ = src.active_count_;
+  table_ = src.table_;
+  table_mask_ = src.table_mask_;
+  var_ht_ = src.var_ht_;
+  var_ht_mask_ = src.var_ht_mask_;
+  buckets_ = src.buckets_;
+}
+
 std::optional<std::size_t> IndexedPoly::find_var_bucket(VarId v) const noexcept {
-  if (!var_to_bucket_.empty()) {
-    if (!vs_.valid(v)) {
-      return std::nullopt;
+  if (!var_ht_.empty()) {
+    std::size_t slot = static_cast<std::size_t>(hash_var(v)) & var_ht_mask_;
+    for (;;) {
+      const uint32_t bi = var_ht_[slot];
+      if (bi == kEmptyBucket) {
+        return std::nullopt;
+      }
+      if (buckets_[bi].key == v) {
+        return static_cast<std::size_t>(bi);
+      }
+      slot = (slot + 1U) & var_ht_mask_;
     }
-    const uint32_t bi = var_to_bucket_[vs_.index(v)];
-    if (bi != kEmptyBucket) {
-      return static_cast<std::size_t>(bi);
-    }
-    return std::nullopt;
   }
   for (std::size_t i = 0U; i < buckets_.size(); ++i) {
     if (buckets_[i].key == v) {
@@ -348,10 +367,81 @@ std::optional<std::size_t> IndexedPoly::find_var_bucket(VarId v) const noexcept 
   return std::nullopt;
 }
 
-void IndexedPoly::materialize_var_index() {
-  var_to_bucket_.assign(vs_.size(), kEmptyBucket);
-  for (std::size_t i = 0U; i < buckets_.size(); ++i) {
-    var_to_bucket_[vs_.index(buckets_[i].key)] = static_cast<uint32_t>(i);
+void IndexedPoly::var_ht_rehash(std::size_t new_cap) {
+  std::size_t cap = 32U;
+  while (cap < new_cap) {
+    cap <<= 1U;
+  }
+  var_ht_.assign(cap, kEmptyBucket);
+  var_ht_mask_ = cap - 1U;
+  for (uint32_t bi = 0U; bi < static_cast<uint32_t>(buckets_.size()); ++bi) {
+    std::size_t slot = static_cast<std::size_t>(hash_var(buckets_[bi].key)) & var_ht_mask_;
+    while (var_ht_[slot] != kEmptyBucket) {
+      slot = (slot + 1U) & var_ht_mask_;
+    }
+    var_ht_[slot] = bi;
+  }
+}
+
+void IndexedPoly::var_ht_insert(VarId v, uint32_t bi) {
+  if (var_ht_.empty() || (buckets_.size() + 1U) * 10U >= var_ht_.size() * 7U) {
+    const std::size_t new_cap = var_ht_.empty() ? 32U : (var_ht_.size() * 2U);
+    var_ht_rehash(new_cap);
+    return;
+  }
+  std::size_t slot = static_cast<std::size_t>(hash_var(v)) & var_ht_mask_;
+  while (var_ht_[slot] != kEmptyBucket) {
+    slot = (slot + 1U) & var_ht_mask_;
+  }
+  var_ht_[slot] = bi;
+}
+
+void IndexedPoly::var_ht_erase(VarId v) noexcept {
+  if (var_ht_.empty()) {
+    return;
+  }
+  std::size_t hole = static_cast<std::size_t>(hash_var(v)) & var_ht_mask_;
+  for (;;) {
+    const uint32_t bi = var_ht_[hole];
+    if (bi == kEmptyBucket) {
+      return;
+    }
+    if (buckets_[bi].key == v) {
+      break;
+    }
+    hole = (hole + 1U) & var_ht_mask_;
+  }
+  std::size_t cur = (hole + 1U) & var_ht_mask_;
+  for (;;) {
+    const uint32_t bi = var_ht_[cur];
+    if (bi == kEmptyBucket) {
+      break;
+    }
+    const std::size_t home = static_cast<std::size_t>(hash_var(buckets_[bi].key)) & var_ht_mask_;
+    if (((hole - home) & var_ht_mask_) < ((cur - home) & var_ht_mask_)) {
+      var_ht_[hole] = bi;
+      hole = cur;
+    }
+    cur = (cur + 1U) & var_ht_mask_;
+  }
+  var_ht_[hole] = kEmptyBucket;
+}
+
+void IndexedPoly::var_ht_update(VarId v, uint32_t new_bi) noexcept {
+  if (var_ht_.empty()) {
+    return;
+  }
+  std::size_t slot = static_cast<std::size_t>(hash_var(v)) & var_ht_mask_;
+  for (;;) {
+    const uint32_t bi = var_ht_[slot];
+    if (bi == kEmptyBucket) {
+      return;
+    }
+    if (buckets_[bi].key == v) {
+      var_ht_[slot] = new_bi;
+      return;
+    }
+    slot = (slot + 1U) & var_ht_mask_;
   }
 }
 
@@ -360,11 +450,11 @@ IndexedPoly::VarBucket& IndexedPoly::get_or_add_var_bucket(VarId v) {
     return buckets_[*bi];
   }
   const uint32_t new_bi = static_cast<uint32_t>(buckets_.size());
-  buckets_.push_back(VarBucket{v, 0U, {}});
-  if (!var_to_bucket_.empty()) {
-    var_to_bucket_[vs_.index(v)] = new_bi;
-  } else if (buckets_.size() > kDenseVarThreshold && vs_.size() > 0U) {
-    materialize_var_index();
+  buckets_.emplace_back(v);
+  if (!var_ht_.empty()) {
+    var_ht_insert(v, new_bi);
+  } else if (buckets_.size() > kDenseVarThreshold) {
+    var_ht_rehash(buckets_.size() * 2U);
   }
   return buckets_.back();
 }
@@ -375,18 +465,22 @@ std::optional<IndexedPoly::VarBucket> IndexedPoly::take_var_bucket(VarId v) {
     return std::nullopt;
   }
   const std::size_t bi = *bi_opt;
+  if (!var_ht_.empty()) {
+    var_ht_erase(v);
+  }
   VarBucket removed = std::move(buckets_[bi]);
   const std::size_t last = buckets_.size() - 1U;
   if (bi != last) {
     const VarId moved_key = buckets_[last].key;
     buckets_[bi] = std::move(buckets_[last]);
-    if (!var_to_bucket_.empty()) {
-      var_to_bucket_[vs_.index(moved_key)] = static_cast<uint32_t>(bi);
+    if (!var_ht_.empty()) {
+      var_ht_update(moved_key, static_cast<uint32_t>(bi));
     }
   }
   buckets_.pop_back();
-  if (!var_to_bucket_.empty()) {
-    var_to_bucket_[vs_.index(v)] = kEmptyBucket;
+  if (!var_ht_.empty() && buckets_.size() <= 8U) {
+    var_ht_.clear();
+    var_ht_mask_ = 0U;
   }
   return removed;
 }
@@ -395,10 +489,10 @@ void IndexedPoly::restore_var_bucket(VarBucket bucket) {
   const VarId v = bucket.key;
   const uint32_t new_bi = static_cast<uint32_t>(buckets_.size());
   buckets_.push_back(std::move(bucket));
-  if (!var_to_bucket_.empty()) {
-    var_to_bucket_[vs_.index(v)] = new_bi;
-  } else if (buckets_.size() > kDenseVarThreshold && vs_.size() > 0U) {
-    materialize_var_index();
+  if (!var_ht_.empty()) {
+    var_ht_insert(v, new_bi);
+  } else if (buckets_.size() > kDenseVarThreshold) {
+    var_ht_rehash(buckets_.size() * 2U);
   }
 }
 
@@ -409,7 +503,7 @@ bool IndexedPoly::contains_var(VarId v) const noexcept {
 
 std::size_t IndexedPoly::occ_count(VarId v) const noexcept {
   const auto idx = find_var_bucket(v);
-  return idx.has_value() ? buckets_[*idx].count : 0U;
+  return idx.has_value() ? static_cast<std::size_t>(buckets_[*idx].count) : 0U;
 }
 
 std::optional<uint32_t> IndexedPoly::table_find(const Term& term, uint64_t h) const noexcept {
@@ -438,7 +532,7 @@ void IndexedPoly::table_rehash(std::size_t new_cap) {
   table_.assign(cap, HashBucket{kEmptyBucket, 0U});
   table_mask_ = cap - 1U;
   for (uint32_t sid = 0; sid < static_cast<uint32_t>(slots_.size()); ++sid) {
-    if (!slots_[sid].occupied) {
+    if (!slots_[sid].occupied()) {
       continue;
     }
     const uint64_t h = slots_[sid].hash;
@@ -512,15 +606,15 @@ void IndexedPoly::dec_var_count(VarId v) {
 void IndexedPoly::add_var_slot(VarId v, uint32_t sid, uint32_t gen) {
   VarBucket& bucket = get_or_add_var_bucket(v);
   ++bucket.count;
-  bucket.sids.push_back(SlotRef{sid, gen});
-  if (bucket.sids.size() > sat_add(sat_mul(bucket.count, 2U), 16U)) {
-    std::erase_if(bucket.sids, [this](const SlotRef& r) {
-      return !(slots_[r.sid].occupied && slots_[r.sid].gen == r.gen);
-    });
-  }
+  bucket.push_ref(SlotRef{sid, gen});
+  const std::size_t max_len = sat_add(sat_mul(static_cast<std::size_t>(bucket.count), 2U), 16U);
+  bucket.prune_if_oversized(max_len, [this](const SlotRef& r) {
+    return slots_[r.sid].occupied() && slots_[r.sid].gen() == r.gen;
+  });
 }
 
 void IndexedPoly::insert_or_add(Term term, uint64_t sig, const u128& coeff_in) {
+  (void)sig;
   const u128 coeff = ring_.trunc(coeff_in);
   if (coeff == 0) {
     return;
@@ -528,20 +622,18 @@ void IndexedPoly::insert_or_add(Term term, uint64_t sig, const u128& coeff_in) {
   const uint64_t h = term.hash();
   if (const auto sid_opt = table_find(term, h); sid_opt.has_value()) {
     const uint32_t sid = *sid_opt;
-    PolySlot& slot = slots_[sid];
-    const u128 new_c = ring_.add(slot.coeff, coeff);
+    const u128 new_c = ring_.add(slot_coeffs_[sid], coeff);
     if (new_c != 0) {
-      slot.coeff = new_c;
+      slot_coeffs_[sid] = new_c;
       return;
     }
+    PolySlot& slot = slots_[sid];
     table_erase(slot.term, slot.hash);
     const Term removed_term = std::move(slot.term);
     slot.term = Term::empty();
-    slot.coeff = 0;
-    slot.sig = 0;
+    slot_coeffs_[sid] = 0;
     slot.hash = 0;
-    slot.occupied = false;
-    slot.gen += 1U;
+    slot.clear_occupied();
     free_slots_.push_back(sid);
     --active_count_;
     for (VarId u : removed_term.vars()) {
@@ -555,21 +647,20 @@ void IndexedPoly::insert_or_add(Term term, uint64_t sig, const u128& coeff_in) {
   if (!free_slots_.empty()) {
     sid = free_slots_.back();
     free_slots_.pop_back();
-    gen = slots_[sid].gen;
+    gen = slots_[sid].gen();
   } else {
     sid = static_cast<uint32_t>(slots_.size());
     slots_.emplace_back();
+    slot_coeffs_.emplace_back(0);
     gen = 0;
   }
-  // Keep `slots_[sid].occupied == false` across `table_insert_new` so any rehash skips `sid`.
+  // Keep `slots_[sid].occupied() == false` across `table_insert_new` so any rehash skips `sid`.
   table_insert_new(sid, h);
   PolySlot& slot = slots_[sid];
-  slot.coeff = coeff;
+  slot_coeffs_[sid] = coeff;
   slot.term = std::move(term);
-  slot.sig = sig;
   slot.hash = h;
-  slot.gen = gen;
-  slot.occupied = true;
+  slot.set_occupied(gen);
   ++active_count_;
   for (VarId u : slot.term.vars()) {
     add_var_slot(u, sid, gen);
@@ -585,7 +676,7 @@ Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(const ProbeQuer
     return active_count_;
   }
   const VarBucket& bucket = buckets_[*idx];
-  const std::size_t cnt = bucket.count;
+  const std::size_t cnt = static_cast<std::size_t>(bucket.count);
   if (cnt == 0U) {
     return active_count_;
   }
@@ -598,22 +689,23 @@ Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(const ProbeQuer
 
   struct ProbeMono {
     u128 coeff{0};
-    Term term;
     uint64_t hash{0};
+    Term term;
   };
   std::vector<ProbeMono> prods;
-  prods.reserve(std::min<std::size_t>(max_prod, 1'000'000U));
-  for (const SlotRef& r : bucket.sids) {
+  prods.reserve(std::min<std::size_t>(max_prod, 8192U));
+  for (const SlotRef& r : bucket.refs()) {
     const PolySlot& slot = slots_[r.sid];
-    if (!slot.occupied || slot.gen != r.gen) {
+    if (!slot.occupied() || slot.gen() != r.gen) {
       continue;
     }
+    const u128 sc = slot_coeffs_[r.sid];
     for (const Mono& rm : rhs.terms) {
-      const u128 c = ring_.mul(slot.coeff, rm.coeff);
+      const u128 c = ring_.mul(sc, rm.coeff);
       if (c != 0) {
         if (auto res = slot.term.union_without(v, rm.term); res.has_value()) {
           const uint64_t h = res->first.hash();
-          prods.push_back(ProbeMono{c, std::move(res->first), h});
+          prods.push_back(ProbeMono{c, h, std::move(res->first)});
         }
       }
     }
@@ -673,7 +765,7 @@ Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(const ProbeQuer
     }
     if (const auto sid_opt = table_find(prods[uid].term, prods[uid].hash); !sid_opt.has_value()) {
       ++new_len;
-    } else if (ring_.add(slots_[*sid_opt].coeff, prods[uid].coeff) == 0) {
+    } else if (ring_.add(slot_coeffs_[*sid_opt], prods[uid].coeff) == 0) {
       --new_len;
     }
   }
@@ -693,16 +785,16 @@ std::size_t IndexedPoly::probe_neg_var_size(VarId v) const {
     return active_count_;
   }
   std::size_t new_len = active_count_;
-  for (const SlotRef& r : bucket.sids) {
+  for (const SlotRef& r : bucket.refs()) {
     const PolySlot& slot = slots_[r.sid];
-    if (!slot.occupied || slot.gen != r.gen) {
+    if (!slot.occupied() || slot.gen() != r.gen) {
       continue;
     }
     if (const auto rest = slot.term.remove_var(v); rest.has_value()) {
       const uint64_t h = rest->hash();
       if (const auto rsid = table_find(*rest, h); !rsid.has_value()) {
         ++new_len;
-      } else if (ring_.add(slots_[*rsid].coeff, slot.coeff) == 0) {
+      } else if (ring_.add(slot_coeffs_[*rsid], slot_coeffs_[r.sid]) == 0) {
         --new_len;
       }
     }
@@ -713,9 +805,9 @@ std::size_t IndexedPoly::probe_neg_var_size(VarId v) const {
 namespace {
 
 struct NegAddition {
-  Term term;
-  uint64_t sig{0};
   u128 coeff{0};
+  uint64_t sig{0};
+  Term term;
 };
 
 ARISCA_NOINLINE void apply_neg_additions(
@@ -733,22 +825,43 @@ void IndexedPoly::neg_var(VarId v) {
   if (!idx.has_value()) {
     return;
   }
-  const std::vector<SlotRef> raw_sids = buckets_[*idx].sids;
+  const auto refs_span = buckets_[*idx].refs();
+  std::vector<SlotRef> raw_sids(refs_span.begin(), refs_span.end());
   std::vector<NegAddition> additions;
   additions.reserve(raw_sids.size());
   for (const SlotRef& r : raw_sids) {
-    PolySlot& slot = slots_[r.sid];
-    if (!slot.occupied || slot.gen != r.gen) {
+    const PolySlot& slot = slots_[r.sid];
+    if (!slot.occupied() || slot.gen() != r.gen) {
       continue;
     }
-    const u128 old_c = slot.coeff;
-    slot.coeff = ring_.neg(old_c);
+    const u128 old_c = slot_coeffs_[r.sid];
+    slot_coeffs_[r.sid] = ring_.neg(old_c);
     if (auto rest = slot.term.remove_var(v); rest.has_value()) {
       const uint64_t s = rest->sig();
-      additions.push_back(NegAddition{std::move(*rest), s, old_c});
+      additions.push_back(NegAddition{old_c, s, std::move(*rest)});
     }
   }
   apply_neg_additions(*this, additions);
+}
+
+void IndexedPoly::shrink_if_sparse() {
+  if (active_count_ == 0U) {
+    slot_coeffs_.clear();
+    slots_.clear();
+    free_slots_.clear();
+    table_.clear();
+    table_mask_ = 0U;
+    buckets_.clear();
+    var_ht_.clear();
+    var_ht_mask_ = 0U;
+    return;
+  }
+  if (table_.size() > 1024U && active_count_ * 8U < table_.size()) {
+    table_rehash(std::max<std::size_t>(active_count_ * 2U, 256U));
+  }
+  if (!var_ht_.empty() && var_ht_.size() > 1024U && buckets_.size() * 8U < var_ht_.size()) {
+    var_ht_rehash(std::max<std::size_t>(buckets_.size() * 2U, 64U));
+  }
 }
 
 Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQuery& q) {
@@ -761,7 +874,7 @@ Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQue
   }
   VarBucket bucket = std::move(*taken);
   const std::size_t n_rhs = rhs.terms.size();
-  const std::size_t max_prod = sat_mul(bucket.count, n_rhs);
+  const std::size_t max_prod = sat_mul(static_cast<std::size_t>(bucket.count), n_rhs);
   if (q.prod_limit.has_value() && max_prod > *q.prod_limit) {
     restore_var_bucket(std::move(bucket));
     return make_unexpected(SizeLimitExceeded{max_prod, *q.prod_limit});
@@ -779,21 +892,19 @@ Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQue
     Term term;
   };
   std::vector<TakenMono> taken_v;
-  taken_v.reserve(bucket.count);
-  for (const SlotRef& r : bucket.sids) {
+  taken_v.reserve(static_cast<std::size_t>(bucket.count));
+  for (const SlotRef& r : bucket.refs()) {
     PolySlot& slot = slots_[r.sid];
-    if (!slot.occupied || slot.gen != r.gen) {
+    if (!slot.occupied() || slot.gen() != r.gen) {
       continue;
     }
     table_erase(slot.term, slot.hash);
     Term m_term = std::move(slot.term);
-    const u128 m_coeff = slot.coeff;
+    const u128 m_coeff = slot_coeffs_[r.sid];
     slot.term = Term::empty();
-    slot.coeff = 0;
-    slot.sig = 0;
+    slot_coeffs_[r.sid] = 0;
     slot.hash = 0;
-    slot.occupied = false;
-    slot.gen += 1U;
+    slot.clear_occupied();
     free_slots_.push_back(r.sid);
     --active_count_;
 
@@ -816,6 +927,7 @@ Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQue
     }
   }
 
+  shrink_if_sparse();
   if (limit.has_value() && active_count_ > *limit) {
     return make_unexpected(SizeLimitExceeded{active_count_, *limit});
   }
@@ -825,9 +937,10 @@ Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQue
 Polynomial IndexedPoly::to_polynomial() const {
   std::vector<Mono> monos;
   monos.reserve(active_count_);
-  for (const PolySlot& s : slots_) {
-    if (s.occupied) {
-      monos.push_back(Mono{s.coeff, s.term, s.sig});
+  for (std::size_t sid = 0U; sid < slots_.size(); ++sid) {
+    const PolySlot& s = slots_[sid];
+    if (s.occupied()) {
+      monos.push_back(Mono{slot_coeffs_[sid], s.term, s.term.sig()});
     }
   }
   sort_and_combine(monos, ring_);

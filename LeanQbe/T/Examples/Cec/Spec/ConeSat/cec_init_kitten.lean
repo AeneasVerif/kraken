@@ -22,6 +22,7 @@ open LeanQbe.T.Examples.Cec.Spec
   fun (cxPtr, ()) m Q _ =>
     ∃ (s : CecCtxState) (dimBs : List UInt8) (R : Mem 64 → Prop),
       64 ≤ s.dimacs_cap.toNat ∧
+      s.dimacs_buf.toNat + s.dimacs_cap.toNat < 2 ^ 64 ∧
       dimBs.length = s.dimacs_cap.toNat ∧
       s.sub_work.toNat ≤ s.work_end.toNat ∧
       s.kitten_ok = 0#32 ∧

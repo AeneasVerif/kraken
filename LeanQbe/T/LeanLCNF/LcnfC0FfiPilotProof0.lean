@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0FfiPilot
-public import LeanQbe.T.LeanLCNF.LcnfC0FfiProof
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
+public import LeanQbe.T.LeanLCNF.LcnfC0FfiSpec
+public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.FfiPilot
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FfiPilot
 public import LeanQbe.T.Examples.Kissat.PlainLemmas

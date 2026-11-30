@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.H
 public import LeanQbe.T.LeanLCNF.Sem.P
 public import LeanQbe.T.LeanLCNF.Sem.RcCheck
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof1
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.Logic.ProofKit
 
 /-!

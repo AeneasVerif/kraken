@@ -47,6 +47,7 @@ open LeanQbe.T.Examples.Bitblast.Ref
           s'.out_ok = 1#32 ∧
           ConeBufValid s'.n_pi.toNat s'.new_len.toNat nCone.toNat b'.cone ∧
           MiterEquiv ⟨orig, outs⟩) →
+        (ok = false → s'.out_ok = s.out_ok) →
         Q (ok, ()) m'
 
 end LeanQbe.T.Examples.Cec.Spec.ConeSat

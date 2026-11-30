@@ -1,156 +1,67 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof1
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof2
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof3
+public import LeanQbe.T.LeanLCNF.LcnfC0Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_oob
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_empty
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_get
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_set
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_push
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_cmp_op
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_array_get
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_array_set
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_array_push
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_array_pop
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_array_swap
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.Cell
+import LeanQbe.T.Logic.FrameCalc.Std.Region
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
-# Top-Level `ModuleOk` & Non-Vacuity Proofs for `LeanLCNF` C0 Containers (`Milestone R2 Part 1`)
+# Concrete `Mem 64` Container Non-Vacuity & Slab Helpers (`Runtime.Proofs.Lib.ContainersNv`)
 
-Composes the decomposed `Func.wp` proofs from:
-- `LcnfC0ContainersProof1`: RC/bounds/slice helpers + `r2_inc_obj`, `r2_dec_obj`,
-  `r2_mem_copy_bytes`, `r2_cmp_byte_slices`, `lcnf_oob`
-- `LcnfC0ContainersProof2`: `ByteArray` (`tag = 248`, `m_other = 1`) primitives + COW proofs
-- `LcnfC0ContainersProof3`: `Array` (`tag = 246`) primitives + COW/recursive-RC proofs
+Symbolic slab & byte-serialization builders (`u64ListBytes`, `nvRtAddr`, `nvHdr`, `nvRtSt`,
+`nvR2RtBytes`, `nvRtSt_inv`) plus concrete `Mem 64` `ByteArray` and `Array` slab fixtures and
+`Γ`-parametric non-vacuity (`XPost := False`) witnesses.
 
-Delivers:
-1. `rtR2Mod_tableImpl : TableImpl rtR2Env rtR2Mod.fns rtR2SpecEntries`
-2. `rtR2Mod_moduleOk : ModuleOk rtR2Env rtR2Mod` (pure `std3` axioms, acyclic C0)
-3. Public `*_sound` theorems for all 14 R2 primitives (`lcnf_ba_*`, `lcnf_array_*`, `lcnf_oob`)
-4. Concrete `Mem 64` non-vacuity (`XPost := (fun _ _ _ _ => False)`) proofs over a concrete
-   `RtC0State` slab (`nvRtSt`) exercising `lcnf_ba_empty`, exclusive vs shared `ByteArray`
-   (`push`/`set`/`get`/`cmp_op`), and exclusive vs shared `Array`
-   (`push`/`set`/`pop`/`swap`/`get`/`lcnf_oob`).
+Zero legacy `LcnfC0*Proof/Spec` imports, zero `public section`, zero hub imports,
+`framecalc.check = true`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
-@[expose] public section
+namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-namespace LeanQbe.T.LeanLCNF
-
+open Std Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0Step
+open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 
-/-! ## 1. Whole-Module `TableImpl` and `ModuleOk` -/
-
-private theorem allFns_of_mem {P : Fn → Prop} :
-    ∀ {fs : List Fn}, (∀ f ∈ fs, P f) → AllFns P fs
-  | [], _ => trivial
-  | _ :: _, h =>
-      ⟨h _ List.mem_cons_self, allFns_of_mem (fun _ hm => h _ (List.mem_cons_of_mem _ hm))⟩
-
-/-- All 22 functions in `rtR2Mod` conform to `rtR2SpecEntries` under `rtR2Env`. -/
-theorem rtR2Mod_tableImpl : TableImpl rtR2Env rtR2Mod.fns rtR2SpecEntries := by
-  dsimp only [rtR2Mod, rtR2_fns, rtR2SpecEntries]
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, r2_inc_obj_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, r2_dec_obj_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, r2_mem_copy_bytes_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, r2_cmp_byte_slices_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_oob_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, r2_alloc_sarray_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, r2_ensure_excl_ba_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_ba_empty_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_ba_mk_empty_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_ba_mk_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_ba_get_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_ba_set_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_ba_push_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_ba_cmp_op_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, r2_alloc_array_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, r2_ensure_excl_array_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_array_mk_empty_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_array_get_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_array_set_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_array_push_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_array_pop_wp⟩,
-    ⟨⟨⟨rfl, rfl, rfl⟩, lcnf_array_swap_wp⟩, trivial⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-
-/-- All 22 functions in `rtR2Mod` satisfy `Fn.Wf`. -/
-theorem rtR2Mod_allFns_wf : AllFns Fn.Wf rtR2Mod.fns :=
-  allFns_of_mem rtR2_fns_wf
-
-/-- Top-level acyclic C0 module correctness proof for `rtR2Mod` under `rtR2Env`. -/
-theorem rtR2Mod_moduleOk : ModuleOk rtR2Env rtR2Mod :=
-  Env.ofTable_moduleOk rtR2_checkAcyclic rtR2Mod_allFns_wf rtR2Mod_tableImpl
-
-/-- Lookup-indexed `ModuleOk` WP corollary for every function in `rtR2Mod`. -/
-theorem rtR2Mod_fn_sound {fn : Fn} (hfn : fn ∈ rtR2Mod.fns)
-    {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
-    (hpre : rtR2Env fn.name fn.as fn.rs xs m Q X) :
-    Func.wp rtR2Env fn.body xs m Q X :=
-  Env.ofTable_sound (List.nodup_append.mp rtR2Mod_moduleOk.nodup).1
-    rtR2Mod_tableImpl fn hfn xs m Q X hpre
-
-/-! ## 2. Public R2 Target Soundness Theorems -/
-
-theorem lcnf_oob_sound :
-    ∀ xs m Q X, lcnfOobSpec xs m Q X → Func.wp rtR2Env lcnf_oob_body xs m Q X :=
-  lcnf_oob_wp
-
-theorem lcnf_ba_empty_sound :
-    ∀ xs m Q X, lcnfBaEmptySpec xs m Q X → Func.wp rtR2Env lcnf_ba_empty_body xs m Q X :=
-  lcnf_ba_empty_wp
-
-theorem lcnf_ba_mk_empty_sound :
-    ∀ xs m Q X, lcnfBaMkEmptySpec xs m Q X → Func.wp rtR2Env lcnf_ba_mk_empty_body xs m Q X :=
-  lcnf_ba_mk_empty_wp
-
-theorem lcnf_ba_mk_sound :
-    ∀ xs m Q X, lcnfBaMkSpec xs m Q X → Func.wp rtR2Env lcnf_ba_mk_body xs m Q X :=
-  lcnf_ba_mk_wp
-
-theorem lcnf_ba_get_sound :
-    ∀ xs m Q X, lcnfBaGetSpec xs m Q X → Func.wp rtR2Env lcnf_ba_get_body xs m Q X :=
-  lcnf_ba_get_wp
-
-theorem lcnf_ba_set_sound :
-    ∀ xs m Q X, lcnfBaSetSpec xs m Q X → Func.wp rtR2Env lcnf_ba_set_body xs m Q X :=
-  lcnf_ba_set_wp
-
-theorem lcnf_ba_push_sound :
-    ∀ xs m Q X, lcnfBaPushSpec xs m Q X → Func.wp rtR2Env lcnf_ba_push_body xs m Q X :=
-  lcnf_ba_push_wp
-
-theorem lcnf_ba_cmp_op_sound :
-    ∀ xs m Q X, lcnfBaCmpOpSpec xs m Q X → Func.wp rtR2Env lcnf_ba_cmp_op_body xs m Q X :=
-  lcnf_ba_cmp_op_wp
-
-theorem lcnf_array_mk_empty_sound :
-    ∀ xs m Q X, lcnfArrayMkEmptySpec xs m Q X →
-      Func.wp rtR2Env lcnf_array_mk_empty_body xs m Q X :=
-  lcnf_array_mk_empty_wp
-
-theorem lcnf_array_get_sound :
-    ∀ xs m Q X, lcnfArrayGetSpec xs m Q X → Func.wp rtR2Env lcnf_array_get_body xs m Q X :=
-  lcnf_array_get_wp
-
-theorem lcnf_array_set_sound :
-    ∀ xs m Q X, lcnfArraySetSpec xs m Q X → Func.wp rtR2Env lcnf_array_set_body xs m Q X :=
-  lcnf_array_set_wp
-
-theorem lcnf_array_push_sound :
-    ∀ xs m Q X, lcnfArrayPushSpec xs m Q X → Func.wp rtR2Env lcnf_array_push_body xs m Q X :=
-  lcnf_array_push_wp
-
-theorem lcnf_array_pop_sound :
-    ∀ xs m Q X, lcnfArrayPopSpec xs m Q X → Func.wp rtR2Env lcnf_array_pop_body xs m Q X :=
-  lcnf_array_pop_wp
-
-theorem lcnf_array_swap_sound :
-    ∀ xs m Q X, lcnfArraySwapSpec xs m Q X → Func.wp rtR2Env lcnf_array_swap_body xs m Q X :=
-  lcnf_array_swap_wp
-
-/-! ## 3. Symbolic Slab & Byte-Serialization Builders for Concrete `Mem 64` Non-Vacuity -/
+/-! ## Symbolic Slab & Byte-Serialization Builders -/
 
 /-- Serialize a list of 64-bit words in little-endian byte order matching `cell64`. -/
-def u64ListBytes : List (BitVec 64) → List UInt8
+@[expose] public def u64ListBytes : List (BitVec 64) → List UInt8
   | [] => []
   | v :: vs => Int.toBytes 8 v.toInt ++ u64ListBytes vs
 
-private theorem u64ListBytes_length (vs : List (BitVec 64)) :
+public theorem u64ListBytes_length (vs : List (BitVec 64)) :
     (u64ListBytes vs).length = 8 * vs.length := by
   induction vs with
   | nil => rfl
@@ -177,7 +88,8 @@ private theorem zero_u64ListBytes (n : Nat) :
       List.replicate a (0 : UInt8) ++ List.replicate b 0 = List.replicate (a + b) 0 := by
     intro a b; induction a with
     | zero => simp
-    | succ k ih => rw [List.replicate_succ, List.cons_append, ih, Nat.succ_add, List.replicate_succ]
+    | succ k ih =>
+      rw [List.replicate_succ, List.cons_append, ih, Nat.succ_add, List.replicate_succ]
   induction n with
   | zero => rfl
   | succ k ih =>
@@ -189,11 +101,11 @@ private theorem array64_replicate_zero (a : BitVec 64) {n : Nat} (hle : 8 * n �
     array64 a (List.replicate n 0#64) = bytes a (List.replicate (8 * n) 0) := by
   rw [array64_eq_bytes a (List.replicate n 0#64) (by simpa using hle), zero_u64ListBytes]
 
-private def bytesSeq (a : BitVec 64) : List (List UInt8) → Mem 64 → Prop
+@[expose] public def bytesSeq (a : BitVec 64) : List (List UInt8) → Mem 64 → Prop
   | [] => Std.ExtHashMap.emp
   | bs :: bss => bytes a bs ⋆ bytesSeq (a + BitVec.ofNat 64 bs.length) bss
 
-private theorem bytesSeq_of_bytes (a : BitVec 64) (bss : List (List UInt8))
+public theorem bytesSeq_of_bytes (a : BitVec 64) (bss : List (List UInt8))
     (hfit : bss.flatten.length ≤ 2 ^ 64) {m : Mem 64}
     (h : bytes a bss.flatten m) : bytesSeq a bss m := by
   induction bss generalizing a m with
@@ -234,13 +146,13 @@ private theorem nvLargeFree_emp : largeFreeList 0#64 [] = Std.ExtHashMap.emp := 
   funext m; simp [largeFreeList, largeSeg]
 
 /-- Concrete base address of the `RtC0State` header struct (`65536`, 8-byte aligned). -/
-def nvRtAddr : BitVec 64 := 0x10000#64
+@[expose] public def nvRtAddr : BitVec 64 := 0x10000#64
 
 /-- Concrete 512-byte bump arena capacity for non-vacuity proofs. -/
-def nvArenaCap : Nat := 512
+@[expose] public def nvArenaCap : Nat := 512
 
 /-- Concrete `LcnfC0Rt` header: zeroed pools/stats, `512B` bump arena, `4`-slot worklist. -/
-def nvHdr : LcnfC0Rt :=
+@[expose] public def nvHdr : LcnfC0Rt :=
   { s_large_free := 0#64
     s_ba_empty := 0#64
     s_cur := nvRtAddr + 33672#64
@@ -260,7 +172,7 @@ def nvHdr : LcnfC0Rt :=
     s_st_bytes := 0#64 }
 
 /-- Concrete initial `RtC0State` used across non-vacuity theorems. -/
-def nvRtSt : RtC0State :=
+@[expose] public def nvRtSt : RtC0State :=
   { extraArgs := List.replicate rtExtraSlots 0#64
     globals := List.replicate rtGlobalSlots 0#64
     freeList := List.replicate rtNumClasses 0#64
@@ -277,21 +189,21 @@ def nvRtSt : RtC0State :=
     curNz := by decide }
 
 /-- Serialized 17 header words (`136` bytes) of `nvHdr`. -/
-def nvR2HdrWords : List (BitVec 64) :=
+@[expose] public def nvR2HdrWords : List (BitVec 64) :=
   [nvHdr.s_large_free, nvHdr.s_ba_empty, nvHdr.s_cur, nvHdr.s_end, nvHdr.s_work,
    nvHdr.s_work_cap, nvHdr.s_chunks, nvHdr.s_nchunks, nvHdr.s_chunks_cap,
    nvHdr.s_st_allocs, nvHdr.s_st_frees, nvHdr.s_st_live, nvHdr.s_st_peak_live,
    nvHdr.s_st_persistent, nvHdr.s_st_reused, nvHdr.s_st_cold_decs, nvHdr.s_st_bytes]
 
 /-- Concrete byte image (`34216` bytes) of `nvRtSt` starting at `nvRtAddr`. -/
-def nvR2RtBytes : List UInt8 :=
+@[expose] public def nvR2RtBytes : List UInt8 :=
   List.replicate 256 0 ++ List.replicate 32768 0 ++ List.replicate 512 0 ++
     u64ListBytes nvR2HdrWords ++ List.replicate nvArenaCap 0 ++ List.replicate 32 0
 
 private theorem nvR2HdrWords_len : (u64ListBytes nvR2HdrWords).length = 136 := by
   rw [u64ListBytes_length]; decide
 
-private theorem nvR2RtBytes_length : nvR2RtBytes.length = 34216 := by
+public theorem nvR2RtBytes_length : nvR2RtBytes.length = 34216 := by
   dsimp only [nvR2RtBytes]
   simp only [List.length_append, List.length_replicate, nvR2HdrWords_len, nvArenaCap]
 
@@ -306,7 +218,7 @@ private theorem nvHdr_eq_bytes :
   simp only [h8, hof, Nat.reduceAdd]
   ac_rfl
 
-private theorem nvRtSt_inv_mem {m : Mem 64} (hm : bytes nvRtAddr nvR2RtBytes m) :
+public theorem nvRtSt_inv_mem {m : Mem 64} (hm : bytes nvRtAddr nvR2RtBytes m) :
     rtC0Inv nvRtAddr nvRtSt m := by
   have hrem : nvRtSt.rem = 512 := by decide
   have hm0 : bytes nvRtAddr
@@ -334,7 +246,7 @@ private theorem nvRtSt_inv_mem {m : Mem 64} (hm : bytes nvRtAddr nvR2RtBytes m) 
   framecalc using hm1
 
 /-- Splitting `nvR2RtBytes` establishes `rtC0Inv nvRtAddr nvRtSt` symbolically. -/
-theorem nvRtSt_inv {R : Mem 64 → Prop} {m : Mem 64}
+public theorem nvRtSt_inv {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes nvRtAddr nvR2RtBytes ⋆ R) m) :
     (rtC0Inv nvRtAddr nvRtSt ⋆ R) m :=
   sep_mono (fun _ => nvRtSt_inv_mem) hm
@@ -393,16 +305,17 @@ private theorem arrObjMem_of_bytes {o : LcnfObj} (hcanon : ArrCanon o) {m : Mem 
     array64_eq_bytes (o.addr + 24#64) o.fields hfitF]
   framecalc using hc1
 
-/-! ## 4. Non-Vacuity (`XPost := False`) Concrete `Mem 64` Theorems -/
+/-! ## Non-Vacuity (`XPost := False`) Concrete `Mem 64` Theorems -/
 
-/-- Non-vacuity (`XPost := False`) for `lcnf_ba_empty` on the concrete `nvR2RtBytes` memory. -/
-theorem nv_lcnf_ba_empty :
-    Func.wp rtR2Env lcnf_ba_empty_body (nvRtAddr, ()) (nvR2RtBytes.At nvRtAddr)
+/-- `Γ`-parametric non-vacuity (`XPost := False`) for `lcnf_ba_empty` on `nvR2RtBytes`. -/
+public theorem nv_lcnf_ba_empty_of {Γ : Env}
+    (hSound : ∀ xs m Q X, lcnfBaEmptySpec xs m Q X → Func.wp Γ lcnf_ba_empty_body xs m Q X) :
+    Func.wp Γ lcnf_ba_empty_body (nvRtAddr, ()) (nvR2RtBytes.At nvRtAddr)
       (fun (p, _) m' => p ≠ 0#64 ∧ p.toNat % 8 = 0 ∧
         ∃ st' : RtC0State, st'.hdr.s_ba_empty = p ∧
           (rtC0Inv nvRtAddr st' ⋆ lcnfObjMem (mkBaObj p 0#32 0 [])) m')
       (fun _ _ _ _ => False) := by
-  apply lcnf_ba_empty_sound
+  apply hSound
   have hmRt : (rtC0Inv nvRtAddr nvRtSt ⋆ Std.ExtHashMap.emp) (nvR2RtBytes.At nvRtAddr) :=
     nvRtSt_inv (by rw [Std.ExtHashMap.sep_emp]; rfl)
   rw [Std.ExtHashMap.sep_emp] at hmRt
@@ -416,25 +329,25 @@ theorem nv_lcnf_ba_empty :
     exact ⟨hp0, hp8, st', hba, hm'⟩
 
 /-- Concrete exclusive `ByteArray` (`rc = 1`, `cap = 8`, `[65, 66]`) at `nvBa1Addr`. -/
-def nvBa1Addr : BitVec 64 := nvRtAddr + 34216#64
+@[expose] public def nvBa1Addr : BitVec 64 := nvRtAddr + 34216#64
 
-def nvBa1 : LcnfObj := mkBaObj nvBa1Addr 1#32 8 [65, 66]
+@[expose] public def nvBa1 : LcnfObj := mkBaObj nvBa1Addr 1#32 8 [65, 66]
 
-def nvBa1Bytes : List UInt8 :=
+@[expose] public def nvBa1Bytes : List UInt8 :=
   u64ListBytes [nvBa1.header, BitVec.ofNat 64 nvBa1.arrSize, BitVec.ofNat 64 nvBa1.cap] ++
     nvBa1.scalarData ++ List.replicate (nvBa1.totalBytes - (24 + nvBa1.scalarData.length)) 0
 
 /-- Concrete shared `ByteArray` (`rc = 2`, `cap = 8`, `[65, 66]`) at `nvBa2Addr`. -/
-def nvBa2Addr : BitVec 64 := nvBa1Addr + 32#64
+@[expose] public def nvBa2Addr : BitVec 64 := nvBa1Addr + 32#64
 
-def nvBa2 : LcnfObj := mkBaObj nvBa2Addr 2#32 8 [65, 66]
+@[expose] public def nvBa2 : LcnfObj := mkBaObj nvBa2Addr 2#32 8 [65, 66]
 
-def nvBa2Bytes : List UInt8 :=
+@[expose] public def nvBa2Bytes : List UInt8 :=
   u64ListBytes [nvBa2.header, BitVec.ofNat 64 nvBa2.arrSize, BitVec.ofNat 64 nvBa2.cap] ++
     nvBa2.scalarData ++ List.replicate (nvBa2.totalBytes - (24 + nvBa2.scalarData.length)) 0
 
 /-- Combined concrete `Mem 64` slab with `nvRtSt`, exclusive `nvBa1`, and shared `nvBa2`. -/
-def nvBaSlabMem : Mem 64 :=
+@[expose] public def nvBaSlabMem : Mem 64 :=
   (nvR2RtBytes ++ nvBa1Bytes ++ nvBa2Bytes).At nvRtAddr
 
 private theorem nvBa1Bytes_len : nvBa1Bytes.length = 32 := by
@@ -479,14 +392,15 @@ private theorem nvBaSlabMem_split :
   dsimp only [nvBa1Bytes, nvBa2Bytes] at hm
   framecalc [← nvRtSt_inv_mem, ← baObjMem_of_bytes]
 
-/-- Concrete `Mem 64` (`XPost := False`): exclusive `lcnf_ba_push` mutates in-place. -/
-theorem nv_lcnf_ba_push_excl :
-    Func.wp rtR2Env lcnf_ba_push_body (nvRtAddr, nvBa1Addr, 67#64, ()) nvBaSlabMem
+/-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): exclusive `lcnf_ba_push` in-place. -/
+public theorem nv_lcnf_ba_push_excl_of {Γ : Env}
+    (hSound : ∀ xs m Q X, lcnfBaPushSpec xs m Q X → Func.wp Γ lcnf_ba_push_body xs m Q X) :
+    Func.wp Γ lcnf_ba_push_body (nvRtAddr, nvBa1Addr, 67#64, ()) nvBaSlabMem
       (fun (r, _) m' => r = nvBa1Addr ∧
         (rtC0Inv nvRtAddr nvRtSt ⋆
           lcnfObjMem (mkBaObj nvBa1Addr 1#32 8 [65, 66, 67]) ⋆ lcnfObjMem nvBa2) m')
       (fun _ _ _ _ => False) := by
-  apply lcnf_ba_push_sound
+  apply hSound
   refine ⟨nvRtSt, nvBa1, lcnfObjMem nvBa2, rfl, nvBa1_canon,
     sep_cast nvBaSlabMem_split (by ac_rfl), ?_⟩
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
@@ -495,15 +409,16 @@ theorem nv_lcnf_ba_push_excl :
   rcases hin rfl (by decide) with ⟨rfl, rfl⟩
   exact ⟨rfl, sep_cast hm' (by ac_rfl)⟩
 
-/-- Concrete `Mem 64` (`XPost := False`): shared `lcnf_ba_push` copies + decrements `rc`. -/
-theorem nv_lcnf_ba_push_shared :
-    Func.wp rtR2Env lcnf_ba_push_body (nvRtAddr, nvBa2Addr, 67#64, ()) nvBaSlabMem
+/-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): shared `lcnf_ba_push` copies. -/
+public theorem nv_lcnf_ba_push_shared_of {Γ : Env}
+    (hSound : ∀ xs m Q X, lcnfBaPushSpec xs m Q X → Func.wp Γ lcnf_ba_push_body xs m Q X) :
+    Func.wp Γ lcnf_ba_push_body (nvRtAddr, nvBa2Addr, 67#64, ()) nvBaSlabMem
       (fun (r, _) m' => r ≠ 0#64 ∧ r.toNat % 8 = 0 ∧
         (∃ st' : RtC0State,
           (rtC0Inv nvRtAddr st' ⋆ lcnfObjMem (mkBaObj r 1#32 8 [65, 66, 67]) ⋆
             lcnfObjMem (nvBa2.withRc 1#32) ⋆ lcnfObjMem nvBa1) m'))
       (fun _ _ _ _ => False) := by
-  apply lcnf_ba_push_sound
+  apply hSound
   refine ⟨nvRtSt, nvBa2, lcnfObjMem nvBa1, rfl, nvBa2_canon,
     sep_cast nvBaSlabMem_split (by ac_rfl), ?_⟩
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
@@ -512,14 +427,15 @@ theorem nv_lcnf_ba_push_shared :
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide)), hdec] at hm'
   exact ⟨hr0, hr8, st', sep_cast hm' (by ac_rfl)⟩
 
-/-- Concrete `Mem 64` (`XPost := False`): exclusive `lcnf_ba_set` mutates in-place. -/
-theorem nv_lcnf_ba_set_excl :
-    Func.wp rtR2Env lcnf_ba_set_body (nvRtAddr, nvBa1Addr, 1#64, 90#64, 1#64, ()) nvBaSlabMem
+/-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): exclusive `lcnf_ba_set` in-place. -/
+public theorem nv_lcnf_ba_set_excl_of {Γ : Env}
+    (hSound : ∀ xs m Q X, lcnfBaSetSpec xs m Q X → Func.wp Γ lcnf_ba_set_body xs m Q X) :
+    Func.wp Γ lcnf_ba_set_body (nvRtAddr, nvBa1Addr, 1#64, 90#64, 1#64, ()) nvBaSlabMem
       (fun (r, _) m' => r = nvBa1Addr ∧
         (rtC0Inv nvRtAddr nvRtSt ⋆
           lcnfObjMem (mkBaObj nvBa1Addr 1#32 8 [65, 90]) ⋆ lcnfObjMem nvBa2) m')
       (fun _ _ _ _ => False) := by
-  apply lcnf_ba_set_sound
+  apply hSound
   refine ⟨nvRtSt, nvBa1, lcnfObjMem nvBa2, rfl, nvBa1_canon,
     sep_cast nvBaSlabMem_split (by ac_rfl), ?_⟩
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
@@ -527,40 +443,42 @@ theorem nv_lcnf_ba_set_excl :
   rcases hin rfl with ⟨rfl, rfl⟩
   exact ⟨rfl, sep_cast hm' (by ac_rfl)⟩
 
-/-- Concrete `Mem 64` (`XPost := False`): `lcnf_ba_get` & `lcnf_ba_cmp_op` on `nvBaSlabMem`. -/
-theorem nv_lcnf_ba_get_and_cmp :
-    Func.wp rtR2Env lcnf_ba_get_body (nvRtAddr, nvBa1Addr, 1#64, 1#64, ()) nvBaSlabMem
+/-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): `lcnf_ba_get` & `lcnf_ba_cmp_op`. -/
+public theorem nv_lcnf_ba_get_and_cmp_of {Γ : Env}
+    (hGet : ∀ xs m Q X, lcnfBaGetSpec xs m Q X → Func.wp Γ lcnf_ba_get_body xs m Q X)
+    (hCmp : ∀ xs m Q X, lcnfBaCmpOpSpec xs m Q X → Func.wp Γ lcnf_ba_cmp_op_body xs m Q X) :
+    Func.wp Γ lcnf_ba_get_body (nvRtAddr, nvBa1Addr, 1#64, 1#64, ()) nvBaSlabMem
       (fun (v, _) _ => v = 66#64) (fun _ _ _ _ => False) ∧
-    Func.wp rtR2Env lcnf_ba_cmp_op_body (nvRtAddr, 0#64, nvBa1Addr, nvBa2Addr, ()) nvBaSlabMem
+    Func.wp Γ lcnf_ba_cmp_op_body (nvRtAddr, 0#64, nvBa1Addr, nvBa2Addr, ()) nvBaSlabMem
       (fun (v, _) _ => v = 1#64) (fun _ _ _ _ => False) := by
   constructor
-  · apply lcnf_ba_get_sound
+  · apply hGet
     exact ⟨nvBa1, lcnfObjMem nvBa2 ⋆ rtC0Inv nvRtAddr nvRtSt, rfl, nvBa1_canon,
       sep_cast nvBaSlabMem_split (by ac_rfl), rfl⟩
-  · apply lcnf_ba_cmp_op_sound
+  · apply hCmp
     refine ⟨nvBa1, nvBa2, rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvBa2,
       rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvBa1, rfl, rfl, nvBa1_canon, nvBa2_canon,
       sep_cast nvBaSlabMem_split (by ac_rfl), sep_cast nvBaSlabMem_split (by ac_rfl), ?_⟩
     decide
 
 /-- Concrete exclusive `Array` (`rc = 1`, `cap = 4`, tagged scalars `[3, 5]`) at `nvArr1Addr`. -/
-def nvArr1Addr : BitVec 64 := nvRtAddr + 34216#64
+@[expose] public def nvArr1Addr : BitVec 64 := nvRtAddr + 34216#64
 
-def nvArr1 : LcnfObj := mkArrObj nvArr1Addr 1#32 4 [3#64, 5#64]
+@[expose] public def nvArr1 : LcnfObj := mkArrObj nvArr1Addr 1#32 4 [3#64, 5#64]
 
-def nvArr1Bytes : List UInt8 :=
+@[expose] public def nvArr1Bytes : List UInt8 :=
   u64ListBytes ([nvArr1.header, 2#64, 4#64] ++ nvArr1.fields) ++ List.replicate 16 0
 
 /-- Concrete shared `Array` (`rc = 2`, `cap = 4`, tagged scalars `[3, 5]`) at `nvArr2Addr`. -/
-def nvArr2Addr : BitVec 64 := nvArr1Addr + 56#64
+@[expose] public def nvArr2Addr : BitVec 64 := nvArr1Addr + 56#64
 
-def nvArr2 : LcnfObj := mkArrObj nvArr2Addr 2#32 4 [3#64, 5#64]
+@[expose] public def nvArr2 : LcnfObj := mkArrObj nvArr2Addr 2#32 4 [3#64, 5#64]
 
-def nvArr2Bytes : List UInt8 :=
+@[expose] public def nvArr2Bytes : List UInt8 :=
   u64ListBytes ([nvArr2.header, 2#64, 4#64] ++ nvArr2.fields) ++ List.replicate 16 0
 
 /-- Combined concrete `Mem 64` slab with `nvRtSt`, exclusive `nvArr1`, and shared `nvArr2`. -/
-def nvArrSlabMem : Mem 64 :=
+@[expose] public def nvArrSlabMem : Mem 64 :=
   (nvR2RtBytes ++ nvArr1Bytes ++ nvArr2Bytes).At nvRtAddr
 
 private theorem nvArr1Bytes_len : nvArr1Bytes.length = 56 := by
@@ -592,14 +510,15 @@ private theorem nvArrSlabMem_split :
   dsimp only [nvArr1Bytes, nvArr2Bytes] at hm
   framecalc [← nvRtSt_inv_mem, ← arrObjMem_of_bytes]
 
-/-- Concrete `Mem 64` (`XPost := False`): exclusive `lcnf_array_push` mutates in-place. -/
-theorem nv_lcnf_array_push_excl :
-    Func.wp rtR2Env lcnf_array_push_body (nvRtAddr, nvArr1Addr, 7#64, ()) nvArrSlabMem
+/-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): exclusive `lcnf_array_push`. -/
+public theorem nv_lcnf_array_push_excl_of {Γ : Env}
+    (hSound : ∀ xs m Q X, lcnfArrayPushSpec xs m Q X → Func.wp Γ lcnf_array_push_body xs m Q X) :
+    Func.wp Γ lcnf_array_push_body (nvRtAddr, nvArr1Addr, 7#64, ()) nvArrSlabMem
       (fun (r, _) m' => r = nvArr1Addr ∧
         (rtC0Inv nvRtAddr nvRtSt ⋆
           lcnfObjMem (mkArrObj nvArr1Addr 1#32 4 [3#64, 5#64, 7#64]) ⋆ lcnfObjMem nvArr2) m')
       (fun _ _ _ _ => False) := by
-  apply lcnf_array_push_sound
+  apply hSound
   refine ⟨nvRtSt, nvArr1, [], lcnfObjMem nvArr2, rfl, nvArr1_canon,
     (fun _ h => nomatch h), sep_cast nvArrSlabMem_split (by ac_rfl),
     (fun h => absurd rfl h), ?_⟩
@@ -615,15 +534,16 @@ theorem nv_lcnf_array_push_excl :
   rw [Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_emp] at hm'
   exact ⟨rfl, sep_cast hm' (by ac_rfl)⟩
 
-/-- Concrete `Mem 64` (`XPost := False`): shared `lcnf_array_push` copies + decrements `rc`. -/
-theorem nv_lcnf_array_push_shared :
-    Func.wp rtR2Env lcnf_array_push_body (nvRtAddr, nvArr2Addr, 7#64, ()) nvArrSlabMem
+/-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): shared `lcnf_array_push`. -/
+public theorem nv_lcnf_array_push_shared_of {Γ : Env}
+    (hSound : ∀ xs m Q X, lcnfArrayPushSpec xs m Q X → Func.wp Γ lcnf_array_push_body xs m Q X) :
+    Func.wp Γ lcnf_array_push_body (nvRtAddr, nvArr2Addr, 7#64, ()) nvArrSlabMem
       (fun (r, _) m' => r ≠ 0#64 ∧ r.toNat % 8 = 0 ∧
         (∃ st' : RtC0State,
           (rtC0Inv nvRtAddr st' ⋆ lcnfObjMem (mkArrObj r 1#32 4 [3#64, 5#64, 7#64]) ⋆
             lcnfObjMem (nvArr2.withRc 1#32) ⋆ lcnfObjMem nvArr1) m'))
       (fun _ _ _ _ => False) := by
-  apply lcnf_array_push_sound
+  apply hSound
   refine ⟨nvRtSt, nvArr2, [], lcnfObjMem nvArr1, rfl, nvArr2_canon,
     (fun _ h => nomatch h), sep_cast nvArrSlabMem_split (by ac_rfl),
     (fun _ => ⟨fun f hf1 hf2 => by
@@ -642,20 +562,25 @@ theorem nv_lcnf_array_push_shared :
   rw [Std.ExtHashMap.sep_emp] at hm'
   exact ⟨hr0, hr8, st', sep_cast hm' (by ac_rfl)⟩
 
-/-- Concrete `Mem 64` (`XPost := False`): exclusive `set`, `pop`, `swap`, `get`, and `oob`. -/
-theorem nv_lcnf_array_ops_and_oob :
-    Func.wp rtR2Env lcnf_array_set_body
+/-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): `set`, `pop`, `swap`, `get`, and `oob`. -/
+public theorem nv_lcnf_array_ops_and_oob_of {Γ : Env}
+    (hSet : ∀ xs m Q X, lcnfArraySetSpec xs m Q X → Func.wp Γ lcnf_array_set_body xs m Q X)
+    (hPop : ∀ xs m Q X, lcnfArrayPopSpec xs m Q X → Func.wp Γ lcnf_array_pop_body xs m Q X)
+    (hSwap : ∀ xs m Q X, lcnfArraySwapSpec xs m Q X → Func.wp Γ lcnf_array_swap_body xs m Q X)
+    (hGet : ∀ xs m Q X, lcnfArrayGetSpec xs m Q X → Func.wp Γ lcnf_array_get_body xs m Q X)
+    (hOob : ∀ xs m Q X, lcnfOobSpec xs m Q X → Func.wp Γ lcnf_oob_body xs m Q X) :
+    Func.wp Γ lcnf_array_set_body
       (nvRtAddr, nvArr1Addr, 1#64, 9#64, 1#64, ()) nvArrSlabMem
       (fun (r, _) _ => r = nvArr1Addr) (fun _ _ _ _ => False) ∧
-    Func.wp rtR2Env lcnf_array_pop_body (nvRtAddr, nvArr1Addr, ()) nvArrSlabMem
+    Func.wp Γ lcnf_array_pop_body (nvRtAddr, nvArr1Addr, ()) nvArrSlabMem
       (fun (r, _) _ => r = nvArr1Addr) (fun _ _ _ _ => False) ∧
-    Func.wp rtR2Env lcnf_array_swap_body
+    Func.wp Γ lcnf_array_swap_body
       (nvRtAddr, nvArr1Addr, 1#64, 3#64, 1#64, ()) nvArrSlabMem
       (fun (r, _) _ => r = nvArr1Addr) (fun _ _ _ _ => False) ∧
-    Func.wp rtR2Env lcnf_array_get_body
+    Func.wp Γ lcnf_array_get_body
       (nvRtAddr, 1#64, nvArr1Addr, 1#64, 3#64, ()) nvArrSlabMem
       (fun (v, _) _ => v = 5#64) (fun _ _ _ _ => False) ∧
-    Func.wp rtR2Env lcnf_oob_body (nvRtAddr, 1#64, ()) nvArrSlabMem
+    Func.wp Γ lcnf_oob_body (nvRtAddr, 1#64, ()) nvArrSlabMem
       (fun (v, _) _ => v = 1#64) (fun _ _ _ _ => False) := by
   have hwfObjs : ∀ o ∈ [nvArr1, nvArr2], o.Wf := by
     intro o ho
@@ -680,7 +605,7 @@ theorem nv_lcnf_array_ops_and_oob :
     rw [Std.ExtHashMap.sep_emp]
     exact sep_cast nvArrSlabMem_split (by ac_rfl)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · apply lcnf_array_set_sound
+  · apply hSet
     refine ⟨nvRtSt, [nvArr1, nvArr2], 0, by decide, Std.ExtHashMap.emp,
       rfl, nvArr1_canon, by decide, hwfObjs, hclosed,
       by rw [Std.ExtHashMap.sep_emp]; exact sep_cast hheap (by ac_rfl), ?_⟩
@@ -688,24 +613,24 @@ theorem nv_lcnf_array_ops_and_oob :
     exact ⟨fun h => absurd rfl h, fun _ _ h5 => by simp [nvArr1, mkArrObj] at h5,
       fun _ _ hfe => absurd hfe (by decide),
       fun r _ _ _ _ _ _ _ hr _ _ _ _ _ _ _ _ _ => hr rfl⟩
-  · apply lcnf_array_pop_sound
+  · apply hPop
     refine ⟨nvRtSt, [nvArr1, nvArr2], 0, by decide, Std.ExtHashMap.emp,
       rfl, nvArr1_canon, by decide, hwfObjs, hclosed,
       by rw [Std.ExtHashMap.sep_emp]; exact sep_cast hheap (by ac_rfl),
       fun h => absurd rfl h, fun _ _ _ h5 => by simp [nvArr1, mkArrObj] at h5,
       fun r _ _ _ _ _ _ _ hr _ _ _ _ _ _ _ _ _ => hr rfl⟩
-  · apply lcnf_array_swap_sound
+  · apply hSwap
     refine ⟨nvRtSt, nvArr1, [], lcnfObjMem nvArr2, rfl, nvArr1_canon,
       (fun _ h => nomatch h), sep_cast nvArrSlabMem_split (by ac_rfl), ?_⟩
     rw [dite_eq_left (by decide)]
     exact ⟨fun h => absurd rfl h, fun r _ _ _ _ _ _ _ hin _ _ _ _ => (hin rfl).1⟩
-  · apply lcnf_array_get_sound
+  · apply hGet
     refine ⟨nvArr1, [nvArr1, nvArr2], rtC0Inv nvRtAddr nvRtSt, List.mem_cons_self, rfl,
       nvArr1_canon, hwfObjs, sep_cast hheap (by ac_rfl), ?_⟩
     rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
     exact ⟨fun ⟨hb, _⟩ => absurd hb (by decide), fun _ _ _ => rfl⟩
-  · apply lcnf_oob_sound
+  · apply hOob
     dsimp only [lcnfOobSpec]
     rw [ite_eq_left_of_eq_true _ _ (eq_true (Or.inr (by decide)))]
 
-end LeanQbe.T.LeanLCNF
+end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib

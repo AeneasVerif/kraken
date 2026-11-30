@@ -1,14 +1,16 @@
 module
 
 import LeanQbe.T.LeanLCNF.LcnfC0Full
-import LeanQbe.T.LeanLCNF.LcnfC0FullProof
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
+import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
-meta import LeanQbe.T.LeanLCNF.LcnfC0FullProof
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
+meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Coverage
 meta import LeanQbe.T.LeanLCNF.Lower1

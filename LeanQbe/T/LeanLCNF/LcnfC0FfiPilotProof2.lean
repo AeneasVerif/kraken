@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0FfiPilotProof1
-public import LeanQbe.T.LeanLCNF.LcnfC0FfiProof
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.ControlComb

@@ -1,7 +1,8 @@
 module
 
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof
-public import LeanQbe.T.LeanLCNF.LcnfC0RtProofNv
+public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 public import LeanQbe.T.Logic.Arith
 
 /-!

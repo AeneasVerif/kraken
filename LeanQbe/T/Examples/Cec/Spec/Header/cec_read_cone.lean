@@ -28,6 +28,7 @@ open LeanQbe.T.Examples.Cec.Spec
       ∀ (ok : Bool) (s' : CecCtxState) (cone' : List (BitVec 32)) m',
         (cecCtxMem cxPtr s' ⋆ array (t := i32) s.cone_buf cone' ⋆
           bytesMem s.hints_ptr bs ⋆ R) m' →
+        cone'.length = cone.length →
         (ok = true →
           s'.hints_pos = s.hints_pos + BitVec.ofNat 64 (4 * nCone.toNat) ∧
           { s with hints_pos := s'.hints_pos } = s' ∧
