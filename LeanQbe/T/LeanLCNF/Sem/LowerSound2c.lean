@@ -19,8 +19,6 @@ Part 1 of the container / external-primitive Stage 2 proofs:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
@@ -30,7 +28,7 @@ open Std.ExtHashMap
 
 /-! ## 1. Heap-Split & Container-Header Load Helpers -/
 
-theorem hmem_focus_obj {rt : BitVec 64} {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64}
+public theorem hmem_focus_obj {rt : BitVec 64} {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64}
     {idx : Nat} (hidx : idx < σ.objs.length) (hm : (σ.mem rt ⋆ R) mem) :
     ∃ F : Mem 64 → Prop, (lcnfObjMem σ.objs[idx] ⋆ F) mem := by
   rw [hstate_mem_unfold, lcnfHeap_focus σ.objs hidx] at hm
@@ -39,7 +37,7 @@ theorem hmem_focus_obj {rt : BitVec 64} {σ : HState} {R : Mem 64 → Prop} {mem
     cell64 (rt + 33672#64) σ.scr ⋆ cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆ R,
     sep_cast hm (by ac_rfl)⟩
 
-theorem lcnfHeap_eraseIdx :
+public theorem lcnfHeap_eraseIdx :
     ∀ (objs : List LcnfObj) {k : Nat} (_hk : k < objs.length),
       lcnfHeap objs = (lcnfObjMem objs[k] ⋆ lcnfHeap (objs.eraseIdx k))
   | [], _, hk => by simp at hk
@@ -51,7 +49,7 @@ theorem lcnfHeap_eraseIdx :
     rw [ih, ← sep_assoc (lcnfObjMem x), sep_comm (lcnfObjMem x) (lcnfObjMem xs[k]),
       sep_assoc (lcnfObjMem xs[k])]
 
-theorem lcnfHeap_focus_two {objs : List LcnfObj} {o1 o2 : LcnfObj} {F : Mem 64 → Prop}
+public theorem lcnfHeap_focus_two {objs : List LcnfObj} {o1 o2 : LcnfObj} {F : Mem 64 → Prop}
     {m : Mem 64} (h1 : o1 ∈ objs) (h2 : o2 ∈ objs) (hneAddr : o1.addr ≠ o2.addr)
     (hm : (lcnfHeap objs ⋆ F) m) :
     ∃ R' : Mem 64 → Prop, (lcnfObjMem o1 ⋆ lcnfObjMem o2 ⋆ R') m := by
@@ -74,7 +72,7 @@ theorem lcnfHeap_focus_two {objs : List LcnfObj} {o1 o2 : LcnfObj} {F : Mem 64 �
     exact ⟨lcnfHeap (objs.take k1) ⋆ lcnfHeap ((objs.drop (k1 + 1)).take (k2 - k1 - 1)) ⋆
       lcnfHeap ((objs.drop (k1 + 1)).drop (k2 - k1 - 1 + 1)) ⋆ F, sep_cast hm (by ac_rfl)⟩
 
-theorem lcnfObjMem_load_arrSize_string {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
+private theorem lcnfObjMem_load_arrSize_string {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     (hc : StrCanon o) (hm : (lcnfObjMem o ⋆ F) m) :
     loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.arrSize) := by
   have htag := hc.2.2.2.2.2.1
@@ -91,7 +89,7 @@ theorem lcnfObjMem_load_arrSize_string {o : LcnfObj} {F : Mem 64 → Prop} {m : 
     sep_cast hm (by ac_rfl)
   exact loadVal_cell64 hm'
 
-theorem lcnfObjMem_load_strLen_string {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
+private theorem lcnfObjMem_load_strLen_string {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     (hc : StrCanon o) (hm : (lcnfObjMem o ⋆ F) m) :
     loadVal m i64 (o.addr + 24#64) = some (BitVec.ofNat 64 o.strLen) := by
   have htag := hc.2.2.2.2.2.1
@@ -108,7 +106,7 @@ theorem lcnfObjMem_load_strLen_string {o : LcnfObj} {F : Mem 64 → Prop} {m : M
     sep_cast hm (by ac_rfl)
   exact loadVal_cell64 hm'
 
-theorem lcnfObjMem_load_fieldsLen_array {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
+public theorem lcnfObjMem_load_fieldsLen_array {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     (hc : ArrCanon o) (hm : (lcnfObjMem o ⋆ F) m) :
     loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.fields.length) := by
   have htag := hc.2.2.2.2.2.1
@@ -122,7 +120,7 @@ theorem lcnfObjMem_load_fieldsLen_array {o : LcnfObj} {F : Mem 64 → Prop} {m :
     sep_cast hm (by ac_rfl)
   exact loadVal_cell64 hm'
 
-theorem lcnfObjMem_load_arrSize_ba {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
+private theorem lcnfObjMem_load_arrSize_ba {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     (hc : BaCanon o) (hm : (lcnfObjMem o ⋆ F) m) :
     loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.arrSize) := by
   have htag := hc.2.2.2.2.2.1
@@ -137,7 +135,7 @@ theorem lcnfObjMem_load_arrSize_ba {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 
     sep_cast hm (by ac_rfl)
   exact loadVal_cell64 hm'
 
-theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
+private theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
     (h : word.toBits? w = some bv) : word.zext64 = bv.setWidth 64 := by
   cases word with
   | mk t v =>
@@ -149,7 +147,7 @@ theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
       · cases h
     | _ => cases h
 
-theorem bv64_sub1_ofNat_eq {n : Nat} (h1 : 1 ≤ n) (hlt : n < 2 ^ 64) :
+private theorem bv64_sub1_ofNat_eq {n : Nat} (h1 : 1 ≤ n) (hlt : n < 2 ^ 64) :
     BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
@@ -157,28 +155,65 @@ theorem bv64_sub1_ofNat_eq {n : Nat} (h1 : 1 ≤ n) (hlt : n < 2 ^ 64) :
     Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)]
   omega
 
-theorem uintWidth?_cases {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
+public theorem uintWidth?_cases {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
     w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by
   unfold uintWidth? at h
   split at h <;> cases h <;> omega
 
 /-! ## 2. `String.*` Monotonicity & Simulation (`stringPrim_sound`) -/
 
-theorem stringPrim_mono {rt : LArg} {parts : List String} {args : List LArg}
+private theorem lmMono_dite {c : Prop} [Decidable c] {t : c → LM LExpr} {e : ¬c → LM LExpr}
+    (ht : ∀ h, LMMono (t h)) (he : ∀ h, LMMono (e h)) : LMMono (dite c t e) := by
+  by_cases h : c
+  · rw [dite_eq_left h]; exact ht h
+  · rw [dite_eq_right h]; exact he h
+
+private theorem dite_true_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool}
+    {P : Prop} (ht : ∀ h : c, t h = true → P) (he : ∀ h : ¬c, e h = true → P) :
+    dite c t e = true → P := by
+  intro h
+  by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
+
+private theorem lmMono_lrec1 {α : Type} {xs : List α}
+    {c : (hd : α) → (tl : List α) → ((Nat.hasNotBit 2 tl.ctorIdx → LM LExpr) → LM LExpr) →
+      (Nat.hasNotBit 2 (hd :: tl).ctorIdx → LM LExpr) → LM LExpr}
+    {e : Nat.hasNotBit 2 xs.ctorIdx → LM LExpr}
+    (hc : ∀ hd tl ih e', LMMono (c hd tl ih e')) (he : ∀ h, LMMono (e h)) :
+    LMMono (@List.rec α (fun t => (Nat.hasNotBit 2 t.ctorIdx → LM LExpr) → LM LExpr)
+      (fun e' => e' (by unfold List.ctorIdx Nat.hasNotBit; simp)) c xs e) := by
+  cases xs with
+  | nil => exact he _
+  | cons hd tl => exact hc hd tl _ _
+
+private theorem lmMono_lrec2 {α : Type} {xs : List α} {t : LM LExpr}
+    {e : Nat.hasNotBit 1 xs.ctorIdx → LM LExpr}
+    (ht : LMMono t) (he : ∀ h, LMMono (e h)) :
+    LMMono (@List.rec α (fun t' => (Nat.hasNotBit 1 t'.ctorIdx → LM LExpr) → LM LExpr)
+      (fun _ => t) (fun _ _ _ e' => e' (by unfold List.ctorIdx Nat.hasNotBit; simp)) xs e) := by
+  cases xs with
+  | nil => exact ht
+  | cons hd tl => exact he _
+
+public theorem stringPrim_mono {rt : LArg} {parts : List String} {args : List LArg}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (stringPrim rt parts args k) := by
-  unfold stringPrim
-  split
-  all_goals first
-    | exact lfail_mono
-    | (dsimp only
-       split
-       all_goals first
-         | exact lfail_mono
-         | exact hk _
-         | exact loadAt_mono fun _ => boxSmall_mono hk
-         | exact loadAt_mono fun _ => sub64_mono fun _ => boxSmall_mono hk
-         | exact rtCall1_mono hk)
+  unfold stringPrim stringPrim.match_1 stringPrim.match_3 stringPrim.match_5 stringPrim.match_7
+  rcases args with _ | ⟨s, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+  dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
+  · exact lfail_mono
+  all_goals
+    repeat (
+      first
+      | exact lfail_mono
+      | exact hk _
+      | exact loadAt_mono fun _ => boxSmall_mono hk
+      | exact loadAt_mono fun _ => sub64_mono fun _ => boxSmall_mono hk
+      | exact rtCall1_mono hk
+      | (refine lmMono_dite (fun h => ?_) (fun _ => ?_); subst h; dsimp only)
+      | refine lmMono_lrec1 (fun _ _ _ _ => ?_) (fun _ => ?_)
+      | refine lmMono_lrec2 ?_ (fun _ => ?_))
 
 private theorem isPhase1StringPrim_mem {parts : List String} {arity : Nat} {retTy : LcTy}
     (h : isPhase1StringPrim parts arity retTy = true) :
@@ -190,8 +225,20 @@ private theorem isPhase1StringPrim_mem {parts : List String} {arity : Nat} {retT
     (parts = ["Internal", "append"] ∧ arity = 2) ∨
     (parts = ["decEq"] ∧ arity = 2) ∨
     (parts = ["decidableLT"] ∧ arity = 2) := by
-  unfold isPhase1StringPrim at h
-  split at h <;> simp_all
+  unfold isPhase1StringPrim isPhase1StringPrim.match_1 at h
+  rcases parts with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩
+  · dsimp only [isPhase1StringPrim._sparseCasesOn_1] at h; cases h
+  all_goals
+    dsimp only [isPhase1StringPrim._sparseCasesOn_1, isPhase1StringPrim._sparseCasesOn_2] at h
+    revert h
+    repeat (
+      first
+      | exact fun h => False.elim (Bool.false_ne_true h)
+      | exact fun _ h => False.elim (Bool.false_ne_true h)
+      | refine dite_true_imp ?_ ?_
+      | (intro heq h; subst heq; dsimp only at h; revert h)
+      | (intro h; repeat (first | exact ⟨rfl, rfl⟩ | exact Or.inl ⟨rfl, rfl⟩ | apply Or.inr))
+      | intro _)
 
 private theorem stringAppend_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg s1Arg s2Arg : LArg}
@@ -316,7 +363,7 @@ private theorem stringCmpOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
   rw [hP.1]
   exact hk r ek ρ' nr (ret.setWidth 8) σ mem hnr hek hr hagr hrEv hinv hm hP.2
 
-theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {parts : List String} {args : List LArg}
     {retTy : LcTy} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -345,7 +392,7 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have hsId := hargsIds sArg List.mem_cons_self
       have hsW := hargsEv.2 (sArg, ws0) List.mem_cons_self
-      simp only [HStringPrimWp] at hwp
+      unfold HStringPrimWp at hwp
       cases hws : ws0.toBV64? with
       | none => simp [hws] at hwp
       | some s =>
@@ -370,7 +417,7 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have hsId := hargsIds sArg List.mem_cons_self
       have hsW := hargsEv.2 (sArg, ws0) List.mem_cons_self
-      simp only [HStringPrimWp] at hwp
+      unfold HStringPrimWp at hwp
       cases hws : ws0.toBV64? with
       | none => simp [hws] at hwp
       | some s =>
@@ -395,7 +442,7 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have hsId := hargsIds sArg List.mem_cons_self
       have hsW := hargsEv.2 (sArg, ws0) List.mem_cons_self
-      simp only [HStringPrimWp] at hwp
+      unfold HStringPrimWp at hwp
       cases hws : ws0.toBV64? with
       | none => simp [hws] at hwp
       | some s =>
@@ -432,7 +479,7 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · have hiId := hargsIds iArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hiW := hargsEv.2 (iArg, wi) (List.mem_cons_of_mem _ List.mem_cons_self)
       rcases hiW with ⟨bw, bv, _, rfl, hiEv⟩
-      simp only [HStringPrimWp] at hwp
+      unfold HStringPrimWp at hwp
       unfold stringPrim at hrun
       exact hk iArg e ρ J n n' bw bv σ mem (Nat.le_refl n) hrun hiId
         (VEnvAgreeBelow.refl n ρ) (JEnvAgreeBelow.refl n J) hiEv hinv hm hwp.2
@@ -446,7 +493,7 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hs2Id := hargsIds s2Arg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hs1W := hargsEv.2 (s1Arg, w1) List.mem_cons_self
       have hs2W := hargsEv.2 (s2Arg, w2) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HStringPrimWp] at hwp
+      unfold HStringPrimWp at hwp
       cases hw1 : w1.toBV64? with
       | none => simp [hw1] at hwp
       | some s1 => cases hw2 : w2.toBV64? with
@@ -469,7 +516,7 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hs2Id := hargsIds s2Arg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hs1W := hargsEv.2 (s1Arg, w1) List.mem_cons_self
       have hs2W := hargsEv.2 (s2Arg, w2) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HStringPrimWp] at hwp
+      unfold HStringPrimWp at hwp
       cases hw1 : w1.toBV64? with
       | none => simp [hw1] at hwp
       | some s1 => cases hw2 : w2.toBV64? with
@@ -492,7 +539,7 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hs2Id := hargsIds s2Arg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hs1W := hargsEv.2 (s1Arg, w1) List.mem_cons_self
       have hs2W := hargsEv.2 (s2Arg, w2) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HStringPrimWp] at hwp
+      unfold HStringPrimWp at hwp
       cases hw1 : w1.toBV64? with
       | none => simp [hw1] at hwp
       | some s1 => cases hw2 : w2.toBV64? with
@@ -515,7 +562,7 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hs2Id := hargsIds s2Arg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hs1W := hargsEv.2 (s1Arg, w1) List.mem_cons_self
       have hs2W := hargsEv.2 (s2Arg, w2) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HStringPrimWp] at hwp
+      unfold HStringPrimWp at hwp
       cases hw1 : w1.toBV64? with
       | none => simp [hw1] at hwp
       | some s1 => cases hw2 : w2.toBV64? with
@@ -532,16 +579,23 @@ theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
 
 /-! ## 3. `ByteArray.*` Monotonicity & Simulation (`byteArrayPrim_sound`) -/
 
-theorem byteArrayPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
+public theorem byteArrayPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (byteArrayPrim rt op args k) := by
-  unfold byteArrayPrim
-  split
-  all_goals first
+  unfold byteArrayPrim byteArrayPrim.match_1
+  dsimp only
+  repeat (
+    first
     | exact lfail_mono
-    | exact hk _
-    | exact loadAt_mono fun _ => boxSmall_mono hk
-    | exact loadAt_mono hk
-    | exact rtCall1_mono hk
+    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
+    | (subst h
+       rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
+       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
+       first
+       | exact lfail_mono
+       | exact hk _
+       | exact loadAt_mono fun _ => boxSmall_mono hk
+       | exact loadAt_mono hk
+       | exact rtCall1_mono hk))
 
 private theorem isPhase1ByteArrayPrim_mem {op : String} {arity : Nat} {retTy : LcTy}
     (h : isPhase1ByteArrayPrim op arity retTy = true) :
@@ -551,8 +605,17 @@ private theorem isPhase1ByteArrayPrim_mem {op : String} {arity : Nat} {retTy : L
     (op = "push" ∧ arity = 2) ∨
     (op = "get!" ∧ arity = 2) ∨
     (op = "get" ∧ arity = 3) := by
-  unfold isPhase1ByteArrayPrim at h
-  split at h <;> simp_all
+  unfold isPhase1ByteArrayPrim isPhase1ByteArrayPrim.match_1 at h
+  dsimp only at h
+  revert h
+  repeat (
+    first
+    | exact fun h => False.elim (Bool.false_ne_true h)
+    | exact fun _ h => False.elim (Bool.false_ne_true h)
+    | refine dite_true_imp ?_ ?_
+    | (intro heq h; subst heq; dsimp only at h; revert h)
+    | (intro h; repeat (first | exact ⟨rfl, rfl⟩ | exact Or.inl ⟨rfl, rfl⟩ | apply Or.inr))
+    | intro _)
 
 private theorem baGet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg baArg idxArg : LArg}
@@ -681,7 +744,7 @@ private theorem baPush_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
   exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
 
-theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {op : String} {args : List LArg}
     {retTy : LcTy} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -709,7 +772,7 @@ theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have hbaId := hargsIds baArg List.mem_cons_self
       have hbaW := hargsEv.2 (baArg, wba) List.mem_cons_self
-      simp only [HByteArrayPrimWp] at hwp
+      unfold HByteArrayPrimWp at hwp; dsimp only at hwp
       cases hwba : wba.toBV64? with
       | none => simp [hwba] at hwp
       | some ba =>
@@ -734,7 +797,7 @@ theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · simp [EvalWordArgs] at hargsEv
     · have hbaId := hargsIds baArg List.mem_cons_self
       have hbaW := hargsEv.2 (baArg, wba) List.mem_cons_self
-      simp only [HByteArrayPrimWp] at hwp
+      unfold HByteArrayPrimWp at hwp; dsimp only at hwp
       cases hwba : wba.toBV64? with
       | none => simp [hwba] at hwp
       | some ba =>
@@ -759,7 +822,7 @@ theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · have hbId := hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hbW := hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self)
       rcases hbW with ⟨bw, bv, _, rfl, hbEv⟩
-      simp only [HByteArrayPrimWp] at hwp
+      unfold HByteArrayPrimWp at hwp; dsimp only at hwp
       unfold byteArrayPrim at hrun
       exact hk bArg e ρ J n n' bw bv σ mem (Nat.le_refl n) hrun hbId
         (VEnvAgreeBelow.refl n ρ) (JEnvAgreeBelow.refl n J) hbEv hinv hm hwp.2
@@ -773,7 +836,7 @@ theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hbId := hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hbaW := hargsEv.2 (baArg, wba) List.mem_cons_self
       have hbW := hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HByteArrayPrimWp] at hwp
+      unfold HByteArrayPrimWp at hwp; dsimp only at hwp
       cases hwba : wba.toBV64? with
       | none => simp [hwba] at hwp
       | some ba => cases hwb : wb.toBits? 8 with
@@ -798,7 +861,7 @@ theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hiId := hargsIds idxArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hbaW := hargsEv.2 (baArg, wba) List.mem_cons_self
       have hiW := hargsEv.2 (idxArg, wi) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HByteArrayPrimWp] at hwp
+      unfold HByteArrayPrimWp at hwp; dsimp only at hwp
       cases hwba : wba.toBV64? with
       | none => simp [hwba] at hwp
       | some ba => cases hwi : wi.toBV64? with
@@ -822,7 +885,7 @@ theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hiId := hargsIds idxArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have hbaW := hargsEv.2 (baArg, wba) List.mem_cons_self
       have hiW := hargsEv.2 (idxArg, wi) (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [HByteArrayPrimWp] at hwp
+      unfold HByteArrayPrimWp at hwp; dsimp only at hwp
       cases hwba : wba.toBV64? with
       | none => simp [hwba] at hwp
       | some ba => cases hwi : wi.toBV64? with
