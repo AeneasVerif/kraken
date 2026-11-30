@@ -392,6 +392,9 @@ public import LeanQbe.T.Examples.BvDecideBridge
 public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 public import LeanQbe.T.Examples.Cec.Model.Strash
+public import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
+public import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
+public import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash
