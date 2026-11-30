@@ -143,7 +143,7 @@ def propIgnoreM6Spec : Spec [i64, i64] [i64] :=
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
-      FullWitnessInv c F0 F_cur s.core ∧ s.core.dense_mode = 0#64 ∧
+      FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧
       (FullM6HdrMem c ext s ⋆ R) m ∧
       ∀ r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
         wu' fuel' ctype' cref' c0' c1' oom' (sc' : FullScratch) m',
@@ -185,7 +185,7 @@ def propagateM6Spec : Spec [i64] [i64] :=
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
-      FullWitnessInv c F0 F_cur s.core ∧ s.core.dense_mode = 0#64 ∧
+      FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧
       (FullM6HdrMem c ext s ⋆ R) m ∧
       ∀ r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
         wu' fuel' ctype' cref' c0' c1' oom' (sc' : FullScratch) m',
@@ -254,7 +254,7 @@ def propagateBeyondM6Spec : Spec [i64] [i64] :=
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
-      FullWitnessInv c F0 F_cur s.core ∧ s.core.dense_mode = 0#64 ∧
+      FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧
       (FullM6HdrMem c ext s ⋆ R) m ∧
       ∀ r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
         wu' fuel' oom' (sc' : FullScratch) m',
