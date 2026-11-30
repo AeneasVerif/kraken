@@ -45,6 +45,12 @@ private def normalizeQbeConfigStx (item : Lean.Elab.ConfigEval.ConfigItem) : Ter
       | `(Parser.Term.structInstField| mode := .enhanced) =>
         Unhygienic.run
           `(Parser.Term.structInstField| mode := some BvDecideQbe.QbeMode.enhanced)
+      | `(Parser.Term.structInstField| backend := .aot) =>
+        Unhygienic.run
+          `(Parser.Term.structInstField| backend := some BvDecideQbe.SolverBackend.aot)
+      | `(Parser.Term.structInstField| backend := .jit) =>
+        Unhygienic.run
+          `(Parser.Term.structInstField| backend := some BvDecideQbe.SolverBackend.jit)
       | _ => field
     match src with
     | some s => Unhygienic.run `({ $s:term with $[$fields':structInstField],* })
@@ -78,7 +84,8 @@ def evalBvDecideQbe : Tactic := fun
     let ref ← getRef
     let qcfg ← elabQbeConfigFast cfgStx
     let mode ← resolveQbeMode qcfg.mode
-    let features := resolveQbeFeatures mode qcfg
+    let backend ← resolveSolverBackend qcfg.backend
+    let features := resolveQbeFeatures mode qcfg (defaultBackend := backend)
     let bvCfg := qcfg.toBVDecideConfig
     let types ← elabBVDecideTypes types bvCfg
     liftMetaFinishingTactic fun g => do
@@ -109,7 +116,8 @@ def evalBvDecideQbeGrind : Grind.GrindTactic := fun
     let recover := (← read).recover
     let qcfg ← elabQbeConfigGrind cfgStx g.mvarId `bv_decide_qbe recover
     let mode ← resolveQbeMode qcfg.mode
-    let features := resolveQbeFeatures mode qcfg
+    let backend ← resolveSolverBackend qcfg.backend
+    let features := resolveQbeFeatures mode qcfg (defaultBackend := backend)
     let bvCfg ←
       if features.autoAcNf then
         resolveAutoAcNfGrind cfgStx qcfg.toBVDecideConfig g
@@ -149,7 +157,8 @@ def evalBvCutQbe : Tactic := fun
     let ref ← getRef
     let qcfg ← elabQbeConfigFast cfgStx
     let mode := qcfg.mode.getD .enhanced
-    let features := resolveQbeFeatures mode qcfg (inCut := true)
+    let backend ← resolveSolverBackend qcfg.backend
+    let features := resolveQbeFeatures mode qcfg (inCut := true) (defaultBackend := backend)
     let bvCfg := qcfg.toBVDecideConfig
     let types ← elabBVDecideTypes types bvCfg
     let g ← getMainGoal
