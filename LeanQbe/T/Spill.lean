@@ -153,6 +153,10 @@ def isTrivialTerm : Tree → Bool
   | .jump .. | .ret .. | .exit .. | .stop _ => true
   | _ => false
 
+def isExitTerm : Tree → Bool
+  | .ret .. | .exit .. | .stop _ => true
+  | _ => false
+
 /-- Precomputed per-`jnz` branch properties (`hasLoop`, `hasCall`, jump targets) for O(1) lookup
 in `gatherAt`, avoiding repeated O(N) subtree traversals on nested branches. -/
 structure JnzInfo where
@@ -209,14 +213,30 @@ def defVarsRange (nv0 n : Nat) : List Nat :=
   | 1 => [nv0]
   | _ => (List.range n).map (nv0 + ·)
 
+@[inline] private def isSelectOpCode {sig ts : List Ty} : OpCode sig ts → Bool
+  | .select _ => true
+  | _ => false
+
+@[inline] private def addSegUseW (mult : Nat) (isSel : Bool) (uses seen : List Nat)
+    (ws : List (Nat × List Nat)) : List (Nat × List Nat) × List Nat :=
+  if uses.isEmpty then (ws, seen)
+  else if !isSel then
+    let fresh := uses.filter (!natMem · seen)
+    ((mult, uses) :: ws, fresh ++ seen)
+  else
+    let (fresh, rep) := uses.partition (!natMem · seen)
+    let ws1 := if fresh.isEmpty then ws else (mult, fresh) :: ws
+    let ws2 := if rep.isEmpty then ws1 else (max 1 (mult / 4), rep) :: ws1
+    (ws2, fresh ++ seen)
+
 mutual
 def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array Bool)
     (jnzMap : Std.HashMap Nat JnzInfo) (blk? : Option Nat)
     (rematRoot : Trie Nat := .empty) (rematOpIps : Trie Bool := .empty)
     (blkZ32 : Trie (Trie Bool) := .empty) :
     List Nat → Std.HashSet Nat → List Nat → Std.HashSet Nat → Nat → Nat → Trie Bool →
-    Option (List Nat × List Nat) → Tree → GatherAcc → GatherAcc
-  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, .let_ lv ip nv0 ts op k, acc =>
+    Option (List Nat × List Nat) → List Nat → Tree → GatherAcc → GatherAcc
+  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .let_ lv ip nv0 ts op k, acc =>
     let la := k.lv
     let defs := defVarsRange nv0 ts.length
     let uses := dedup (c.addrDeps.getD ip (opVarIds op))
@@ -286,16 +306,17 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
       if c.cfg.costPrio && I.supportsCmpMem i64 && !lps.isEmpty then
         mult + mult / 2
       else mult
-    let ws' := addWeight defW defs (addWeight mult uses acc.weights)
+    let (wsU, seen1) := addSegUseW mult (isSelectOpCode op.code) uses seen acc.weights
+    let ws' := addWeight defW defs wsU
     let (ipW, ipWA) := if 0 < acc.ipWArr.size then (acc.ipW, setArr acc.ipWArr ip mult)
       else (acc.ipW.insert ip mult, acc.ipWArr)
     gatherAtFast c banksArr flagArr jnzMap blk? rematRoot rematOpIps blkZ32
-      lps lpsS lr lrS mult loopMult isZ32' (some laBank) k
+      lps lpsS lr lrS mult loopMult isZ32' (some laBank) seen1 k
       { acc with
         ipW, ipWArr := ipWA, weights := ws', defInterf := di, affEdges := aff,
         gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts,
         defWT := dw, defWArr := dwA, zextElide := ze, zextElideArr := zeA, zextEdges := zed }
-  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, .load lv ip x t a k, acc =>
+  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .load lv ip x t a k, acc =>
     let la := k.lv
     let uses := dedup (c.addrDeps.getD ip (argVarIds a))
     let di := if natMem x la then (x, la) :: acc.defInterf else acc.defInterf
@@ -326,13 +347,14 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
       else (acc.ipW.insert ip mult, acc.ipWArr)
     let (dw, dwA) := if 0 < acc.defWArr.size then (acc.defWT, setArr acc.defWArr x mult)
       else (acc.defWT.insert x mult, acc.defWArr)
+    let (wsU, seen1) := addSegUseW mult false uses seen acc.weights
     gatherAtFast c banksArr flagArr jnzMap blk? rematRoot rematOpIps blkZ32
-      lps lpsS lr lrS mult loopMult isZ32' (some laBank) k
+      lps lpsS lr lrS mult loopMult isZ32' (some laBank) seen1 k
       { acc with
-        ipW, ipWArr := ipWA, weights := (mult, x :: uses) :: acc.weights, defInterf := di,
+        ipW, ipWArr := ipWA, weights := (mult, [x]) :: wsU, defInterf := di,
         gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts,
         defWT := dw, defWArr := dwA }
-  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, .store lv ip _ v a k, acc =>
+  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .store lv ip _ v a k, acc =>
     let uses := storeVarIds c.addrDeps c.rmwDeps ip v a
     let (gUse, vUse) := splitBankArr c.banks c.flagHome banksArr flagArr uses
     let (gLv, vLv) :=
@@ -349,12 +371,13 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
       else addVecPt c.nVec vUse.length (eraseMany vUse vLv) acc.vecPts
     let (ipW, ipWA) := if 0 < acc.ipWArr.size then (acc.ipW, setArr acc.ipWArr ip mult)
       else (acc.ipW.insert ip mult, acc.ipWArr)
+    let (wsU, seen1) := addSegUseW mult false uses seen acc.weights
     gatherAtFast c banksArr flagArr jnzMap blk? rematRoot rematOpIps blkZ32
-      lps lpsS lr lrS mult loopMult isZ32 none k
+      lps lpsS lr lrS mult loopMult isZ32 none seen1 k
       { acc with
-        ipW, ipWArr := ipWA, weights := addWeight mult uses acc.weights,
+        ipW, ipWArr := ipWA, weights := wsU,
         gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts }
-  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, _, .call _ ip nv0 _ as bs args k, acc =>
+  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, _, _, .call _ ip nv0 _ as bs args k, acc =>
     let defs := defVarsRange nv0 bs.length
     let la := k.lv
     let across := eraseMany defs la
@@ -379,14 +402,14 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
     let (ipW, ipWA) := if 0 < acc.ipWArr.size then (acc.ipW, setArr acc.ipWArr ip mult)
       else (acc.ipW.insert ip mult, acc.ipWArr)
     gatherAtFast c banksArr flagArr jnzMap blk? rematRoot rematOpIps blkZ32
-      lps lpsS lr lrS mult loopMult isZ32' none k
+      lps lpsS lr lrS mult loopMult isZ32' none [] k
       { acc with
         ipW, ipWArr := ipWA,
         weights := addWeight mult (defs ++ mapRematVars rematRoot (tupVarIds args)) acc.weights,
         defInterf := di, abiGpr := ag2, abiVec := av2,
         callW := addWeight mult across acc.callW, loopCall := lc,
         defWT := dw, defWArr := dwA }
-  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, .jnz lv ip cx _ t e, acc =>
+  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, _, .jnz lv ip cx _ t e, acc =>
     let (gUse, _) := splitBankArr c.banks c.flagHome banksArr flagArr [cx]
     let (gPts, gBlks, gIps) :=
       if gUse.isEmpty then (acc.gprPts, acc.gprPtBlks, acc.gprPtIps)
@@ -418,9 +441,16 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
           let rE := info.jumpsE.any (lrS.contains ·)
           if rT && !rE then (keepM, exitM)
           else if rE && !rT then (exitM, keepM)
-          else if tt && !te then (guardM, contM)
-          else if te && !tt then (contM, guardM)
-          else (halfM, remHalf)
+          else
+            let lt := info.hasLoopT; let le := info.hasLoopE
+            let ct := info.hasCallT; let ce := info.hasCallE
+            if !lt && !le && ct && !ce && !isExitTerm e then
+              (if te then (exitM, keepM) else (asymM, mainM))
+            else if !lt && !le && ce && !ct && !isExitTerm t then
+              (if tt then (keepM, exitM) else (mainM, asymM))
+            else if tt && !te then (guardM, contM)
+            else if te && !tt then (contM, guardM)
+            else (halfM, remHalf)
       else
         let lt := info.hasLoopT; let le := info.hasLoopE
         let ct := info.hasCallT; let ce := info.hasCallE
@@ -440,16 +470,16 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
       else
         (if Nat.blt mE mT then acc.invertJnz.insert ip true else acc.invertJnz, acc.invertJnzArr)
     let acc1 := gatherAtFast c banksArr flagArr jnzMap blk? rematRoot rematOpIps blkZ32
-      lps lpsS lr lrS mE loopMult isZ32 none e
+      lps lpsS lr lrS mE loopMult isZ32 none [] e
       { acc with
         weights := (mult, [cx]) :: acc.weights, gprPts := gPts, gprPtBlks := gBlks,
         gprPtIps := gIps, brW, brWArr := brWA, invertJnz := inv, invertJnzArr := invA }
     gatherAtFast c banksArr flagArr jnzMap blk? rematRoot rematOpIps blkZ32
-      lps lpsS lr lrS mT loopMult isZ32 none t acc1
-  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, .skip _ _ k, acc =>
+      lps lpsS lr lrS mT loopMult isZ32 none [] t acc1
+  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .skip _ _ k, acc =>
     gatherAtFast c banksArr flagArr jnzMap blk? rematRoot rematOpIps blkZ32
-      lps lpsS lr lrS mult loopMult isZ32 lvBank? k acc
-  | lps, lpsS, _, _, mult, _, _, _, .jump _ ip j _ args, acc =>
+      lps lpsS lr lrS mult loopMult isZ32 lvBank? seen k acc
+  | lps, lpsS, _, _, mult, _, _, _, _, .jump _ ip j _ args, acc =>
     let (jmpW, jmpWA) :=
       if 0 < acc.jmpWArr.size then (acc.jmpW, setArr acc.jmpWArr ip mult)
       else (acc.jmpW.insert ip mult, acc.jmpWArr)
@@ -465,7 +495,7 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
         match ao with
         | some x =>
           let x' := rematRoot.getD x x
-          if Nat.beq x' p then a else x' :: p :: a
+          if Nat.beq x p then a else x' :: p :: a
         | none => p :: a) [])
     let (aff', antiW) :=
       if c.cfg.backEdgeCoal then
@@ -477,7 +507,7 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
       else (antiW, as, ps) :: acc.antiJumps
     { acc with weights := addWeight mult nonSelf acc.weights,
                affEdges := aff', antiJumps := antiJmps' }
-  | _, _, _, _, mult, _, _, _, .ret _ ip rs vs, acc =>
+  | _, _, _, _, mult, _, _, _, _, .ret _ ip rs vs, acc =>
     let (ag, av) := match I.assignRets rs with
       | some locs =>
         addAbiArgs (tupArgsToList vs) (abiIdList c.allGpr c.allVec locs) (4 * mult)
@@ -487,7 +517,7 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
       else (acc.ipW.insert ip mult, acc.ipWArr)
     { acc with weights := addWeight mult (mapRematVars rematRoot (tupVarIds vs)) acc.weights,
                abiGpr := ag, abiVec := av, ipW, ipWArr := ipWA }
-  | _, _, _, _, mult, _, _, _, .exit _ ip _ as args, acc =>
+  | _, _, _, _, mult, _, _, _, _, .exit _ ip _ as args, acc =>
     let (ag, av) := match I.assignArgs as with
       | some locs =>
         addAbiArgs (tupArgsToList args) (abiIdList c.allGpr c.allVec locs) (4 * mult)
@@ -497,12 +527,12 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
       else (acc.ipW.insert ip mult, acc.ipWArr)
     { acc with weights := addWeight mult (mapRematVars rematRoot (tupVarIds args)) acc.weights,
                abiGpr := ag, abiVec := av, ipW, ipWArr := ipWA }
-  | _, _, _, _, _, _, _, _, .stop _, acc => acc
-  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, _, .group _ bs k, acc =>
+  | _, _, _, _, _, _, _, _, _, .stop _, acc => acc
+  | lps, lpsS, lr, lrS, mult, loopMult, isZ32, _, seen, .group _ bs k, acc =>
     gatherAtFastB c banksArr flagArr jnzMap rematRoot rematOpIps blkZ32
       lps lpsS lr lrS mult loopMult bs
       (gatherAtFast c banksArr flagArr jnzMap blk? rematRoot rematOpIps blkZ32
-        lps lpsS lr lrS mult loopMult isZ32 none k acc)
+        lps lpsS lr lrS mult loopMult isZ32 none seen k acc)
 
 def gatherAtFastB {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array Bool)
     (jnzMap : Std.HashMap Nat JnzInfo) (rematRoot : Trie Nat := .empty)
@@ -517,8 +547,10 @@ def gatherAtFastB {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array
       if natMem p le then (p, union pvars le) :: d else d) acc.defInterf
     let isLoop := c.loops.getD l false
     let blkLps := if c.cfg.backEdgeCoal then c.blkLoops.getD l [] else []
-    let lps' := union blkLps (if isLoop then l :: lps else lps)
-    let extraDepth := lps'.length - lps.length
+    let dropped := c.cfg.backEdgeCoal && !isLoop && !lps.isEmpty && lps.any (!natMem · blkLps)
+    let lps' := if dropped then blkLps else union blkLps (if isLoop then l :: lps else lps)
+    let extraDepth := if dropped then 0 else lps'.length - lps.length
+    let dropDepth := if dropped then lps.length - lps'.length else 0
     let pow10 : Nat → Nat
       | 0 => 1 | 1 => 10 | 2 => 100 | 3 => 1000 | _ => 10000
     let pow4 : Nat → Nat
@@ -529,11 +561,14 @@ def gatherAtFastB {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array
         let f := if coldLoop then pow4 extraDepth else pow10 extraDepth
         let scaled := if lps.isEmpty then max (f * mult) (f * baseMult) else f * max mult 1
         min scaled (if coldLoop then max 1 (4 * mult) else 160000)
+      else if Nat.ble 1 dropDepth then
+        max 1 (mult / pow10 dropDepth)
       else mult
-    let loopMult' := if Nat.ble 1 extraDepth then mB else loopMult
+    let loopMult' := if Nat.ble 1 extraDepth || dropped then mB else loopMult
     let (lr', lpsS', lrS') :=
-      if Nat.ble 1 extraDepth then
-        let lrN := lps'.foldl (fun a lh => union (c.loopReach.getD lh []) a) lr
+      if Nat.ble 1 extraDepth || dropped then
+        let lrN := lps'.foldl (fun a lh => union (c.loopReach.getD lh []) a)
+          (if dropped then [] else lr)
         (lrN, hashSetOfList lps', hashSetOfList lrN)
       else (lr, lpsS, lrS)
     let (dw, dwA) :=
@@ -546,7 +581,7 @@ def gatherAtFastB {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array
     gatherAtFastB c banksArr flagArr jnzMap rematRoot rematOpIps blkZ32
       lps lpsS lr lrS mult loopMult bs
       (gatherAtFast c banksArr flagArr jnzMap (some l) rematRoot rematOpIps blkZ32
-        lps' lpsS' lr' lrS' mB loopMult' (blkZ32.getD l .empty) none b
+        lps' lpsS' lr' lrS' mB loopMult' (blkZ32.getD l .empty) none [] b
         { acc with weights := addWeight pW pvars acc.weights,
                    defInterf := di, defWT := dw, defWArr := dwA, isBP := bp, isBPArr := bpA })
 end
@@ -559,7 +594,7 @@ end
   let bArr := if banksArr.isEmpty then #[] else banksArr
   let fArr := if flagArr.isEmpty then #[] else flagArr
   gatherAtFast c bArr fArr jnzMap none rematRoot rematOpIps blkZ32
-    lps (hashSetOfList lps) lr (hashSetOfList lr) mult 0 isZ32 none t acc
+    lps (hashSetOfList lps) lr (hashSetOfList lr) mult 0 isZ32 none [] t acc
 
 def sumWeights (ws : List (Nat × List Nat)) : Trie Nat :=
   ws.foldl (fun t (w, vs) => vs.foldl (fun t x => t.insert x (t.getD x 0 + w)) t) .empty
@@ -705,18 +740,26 @@ end
   | .cmp _ (.bits _) .bool _ => true
   | _ => false
 
+@[expose] def isFoldCmpCode (I : Isa) {sig ts : List Ty} : OpCode sig ts → Bool
+  | .cmp _ (.bits n) .bool _ => I.supportsCmpMem (.bits n)
+  | _ => false
+
 mutual
-def foldIpsSetT : Tree → Std.HashSet Nat → Std.HashSet Nat
-  | .let_ _ ip _ _ op k, acc => foldIpsSetT k (if isCmpBitsCode op.code then acc.insert ip else acc)
+def foldIpsSetT (I : Isa) : Tree → Std.HashSet Nat → Std.HashSet Nat
+  | .let_ _ ip _ _ op k, acc =>
+    foldIpsSetT I k (if isFoldCmpCode I op.code then acc.insert ip else acc)
   | .load _ _ _ _ _ k, acc | .store _ _ _ _ _ k, acc | .call _ _ _ _ _ _ _ k, acc
-  | .skip _ _ k, acc => foldIpsSetT k acc
-  | .jnz _ ip _ _ t e, acc => foldIpsSetT t (foldIpsSetT e (acc.insert ip))
-  | .group _ bs k, acc => foldIpsSetTB bs (foldIpsSetT k acc)
+  | .skip _ _ k, acc => foldIpsSetT I k acc
+  | .jnz _ ip _ _ t e, acc =>
+    let hasJnzMem := (I.gpr.jnzMem (.baseDisp I.frame.sp 0) false "").isSome
+    let acc1 := if hasJnzMem then acc.insert ip else acc
+    foldIpsSetT I t (foldIpsSetT I e acc1)
+  | .group _ bs k, acc => foldIpsSetTB I bs (foldIpsSetT I k acc)
   | .jump .., acc | .ret .., acc | .exit .., acc | .stop _, acc => acc
 
-def foldIpsSetTB : TreeBlocks → Std.HashSet Nat → Std.HashSet Nat
+def foldIpsSetTB (I : Isa) : TreeBlocks → Std.HashSet Nat → Std.HashSet Nat
   | .nil, acc => acc
-  | .cons _ _ b bs, acc => foldIpsSetTB bs (foldIpsSetT b acc)
+  | .cons _ _ b bs, acc => foldIpsSetTB I bs (foldIpsSetT I b acc)
 end
 
 /-- Pre-indexed arrays and hash maps shared across `colorVars` / eviction / recoloring passes,
@@ -763,6 +806,7 @@ structure ColorPre (I : Isa) where
   jmpWArr : Array Nat := #[]
   brWArr : Array (Option (Nat × Nat × Nat)) := #[]
   isFnParamArr : Array Bool := #[]
+  isRematDefArr : Array Bool := #[]
 
 /-- Array-backed mutable-style coloring state converted back to `ColorSt` once at the end. -/
 structure ColorStArr (C : Type) where
@@ -993,8 +1037,8 @@ completely unused: evict `x` to a backup slot on loop entry and reload on loop e
 keeps a GPR outside while freeing that GPR for hot inner-loop variables. -/
 def tryLoopBoundarySplitFast {I : Isa} (c : Ctx I) (p : ColorPre I) (x : Nat) (xI pids : List Nat)
     (hArr : Array (Home I.Cond)) (bkArr : Array (Option (Nat × SlotWidth × Bool)))
-    (gPbArr : Array Nat) (hintArr : Array (Option (Nat × Nat))) (usedCs : List Nat)
-    (isBp isX : Bool) (dw cw wx _slotCost : Nat) :
+    (gPbArr : Array Nat) (_hintArr : Array (Option (Nat × Nat))) (usedCs : List Nat)
+    (isBp isX : Bool) (dw cw csThresh wx _slotCost : Nat) :
     Option (Nat × Nat × Bool × Bool × List Nat × List Nat) :=
   if !(c.cfg.regEntry && c.cfg.sink && c.cfg.armEvict && c.cfg.armLoops && c.cfg.backEdgeCoal) ||
       !Nat.ble (2 * baseMult) wx || (isX && !c.cfg.armX) then none
@@ -1007,67 +1051,108 @@ def tryLoopBoundarySplitFast {I : Isa} (c : Ctx I) (p : ColorPre I) (x : Nat) (x
             !(isBp && (p.bparamsSets.getD b2 {}).contains x)
     if unusedLoops.isEmpty then none
     else
-      let evBlks := unusedLoops.foldl (fun acc lh =>
-        union (union [lh] (c.loopReach.getD lh [])) acc) []
-      let evBlkSet := hashSetOfList evBlks
-      let inEvBlk (pid : Nat) : Bool := match p.ptBlks[pid]? with
-        | some (some b) => evBlkSet.contains b | _ => false
-      let pidsOut := pids.filter (!inEvBlk ·)
-      let callerOk := pidsOut.all fun pid => Nat.ble 1 (gPbArr.getD pid 0)
-      let (wEnter, nEnter) := evBlks.foldl (fun (we, ne) b =>
-        (p.edgesByDst.getD b []).foldl (fun (we, ne) (src, dst, w, _) =>
-          if !evBlkSet.contains src && (p.lTrieSets.getD dst {}).contains x then
-            (we + w, ne + 1)
-          else (we, ne)) (we, ne)) (0, 0)
-      let (wExit, nExit, exitArgSet) := evBlks.foldl (fun (wx0, nx0, eas) b =>
-        (p.edgesBySrc.getD b []).foldl (fun (wx0, nx0, eas) (_, dst, w, args) =>
-          if !evBlkSet.contains dst then
-            let liveOrArg := (p.lTrieSets.getD dst {}).contains x || natMem x args
-            let wx1 := if liveOrArg then wx0 + w else wx0
-            let nx1 := if liveOrArg then nx0 + 1 else nx0
-            let eas1 := args.foldl (fun t v => t.insert v) eas
-            (wx1, nx1, eas1)
-          else (wx0, nx0, eas)) (wx0, nx0, eas)) (0, 0, ({} : Std.HashSet Nat))
       let uses := (p.useIpsArr.getD x []).filter (!p.foldIpsSet.contains ·)
       let usesOut := uses.length
-      let usesOutW := uses.foldl (fun n u =>
-        n + (ipWeightOf c p u)) 0
-      let baseOps := (if isBp then 0 else 1) + usesOut
-      if !Nat.ble 1 wEnter || !Nat.ble nExit 4 || Nat.beq usesOut 0 then none
+      if Nat.beq usesOut 0 then none
       else
-        let isInterior (y : Nat) : Bool :=
-          let ybs := p.varBlksArr.getD y []
-          !ybs.isEmpty && !exitArgSet.contains y && ybs.all (evBlkSet.contains ·)
-        let forbOut := Id.run do
-          let mut fb := Array.replicate p.numG false
+        let usesOutW := uses.foldl (fun n u => n + (ipWeightOf c p u)) 0
+        let baseOps := (if isBp then 0 else 1) + usesOut
+        let loopInfo := unusedLoops.map fun lh =>
+          let bs := union [lh] (c.loopReach.getD lh [])
+          (lh, bs, hashSetOfList bs)
+        let allEvBlks := loopInfo.foldl (fun acc (_, bs, _) => union bs acc) []
+        let allEvSet := hashSetOfList allEvBlks
+        let conflByReg : Array (List Nat) := Id.run do
+          let mut arr := Array.replicate p.numG []
           for y in xI do
-            if let .gpr r := hArr.getD y .none then
-              if !fb.getD r false && !isInterior y && r < fb.size then fb := fb.set! r true
-          fb
-        let evalReg (r : Nat) : Option Bool :=
+            if let .gpr ry := hArr.getD y .none then
+              arr := pushArr arr ry y
+          arr
+        let callerZeroPts := pids.filter fun pid => !Nat.ble 1 (gPbArr.getD pid 0)
+        let newCs := if Nat.ble csThresh wx then c.csIds.filter (!natMem · usedCs) else []
+        let addLoop (ls : List (Nat × List Nat × Std.HashSet Nat))
+            (e : Nat × List Nat × Std.HashSet Nat) :
+            List (Nat × List Nat × Std.HashSet Nat) :=
+          if ls.any (fun d => Nat.beq d.1 e.1) then ls else e :: ls
+        let evalReg (r : Nat) : Option (Nat × Bool × List Nat × List Nat) :=
           let isCaller := Nat.blt r c.nGpr
-          let callW := if isX && isCaller then cw else 0
-          let canEagerEv := !isBp && Nat.ble dw (wEnter + callW)
-          let evCost := (if canEagerEv then dw + callW else 2 * callW + wEnter) + min wEnter wExit
-          let splitOps := (if canEagerEv then 1 else nEnter) + nExit
-          if Nat.blt splitOps baseOps && Nat.ble (2 * evCost + baseMult) usesOutW then
-            some canEagerEv
-          else none
-        let cands :=
-          (((if callerOk then c.gAlloc else []) ++ usedCs).filter (!forbOut.getD · false)).filter
-            fun r => (evalReg r).isSome
-        let r? := match cands with
-          | [] => none
-          | [r0] => some r0
-          | _ =>
-            let (pa, _, _, av) := calcScoresFast p.numG x c.cfg.backEdgeCoal hArr hintArr
-              p.abiGArr p.affArr p.antiArr p.interfMult p.hasAffOrAbi
-            bestRegPrefArr pa av cands
-        match r? with
+          let confl := conflByReg.getD r []
+          let zeroPts := if isCaller then callerZeroPts else []
+          if confl.isEmpty && zeroPts.isEmpty then none
+          else
+            let okAll :=
+              confl.all (fun y =>
+                let ybs := p.varBlksArr.getD y []
+                !ybs.isEmpty && ybs.all (allEvSet.contains ·)) &&
+              zeroPts.all (fun pid =>
+                match p.ptBlks[pid]? with
+                | some (some b) => allEvSet.contains b
+                | _ => false)
+            if !okAll then none
+            else
+              let need0 : List (Nat × List Nat × Std.HashSet Nat) :=
+                confl.foldl (fun acc y =>
+                  let ybs := p.varBlksArr.getD y []
+                  match loopInfo.find? (fun (_, _, s) => ybs.all (s.contains ·)) with
+                  | some e => addLoop acc e
+                  | none =>
+                    loopInfo.foldl (fun a2 e@(_, _, s) =>
+                      if ybs.any (s.contains ·) then addLoop a2 e else a2) acc) []
+              let need := zeroPts.foldl (fun acc pid =>
+                match p.ptBlks[pid]? with
+                | some (some b) =>
+                  match loopInfo.find? (fun (_, _, s) => s.contains b) with
+                  | some e => addLoop acc e
+                  | none => acc
+                | _ => acc) need0
+              let evBlks := need.foldl (fun acc (_, bs, _) => union bs acc) []
+              if evBlks.isEmpty then none
+              else
+                let evBlkSet := hashSetOfList evBlks
+                let (wEnter, nEnter) := evBlks.foldl (fun (we, ne) b =>
+                  (p.edgesByDst.getD b []).foldl (fun (we, ne) (src, dst, w, _) =>
+                    if !evBlkSet.contains src && (p.lTrieSets.getD dst {}).contains x then
+                      (we + w, ne + 1)
+                    else (we, ne)) (we, ne)) (0, 0)
+                let (wExit, nExit, exitArgSet) := evBlks.foldl
+                  (fun ((wx0, nx0, eas) : Nat × Nat × Std.HashSet Nat) b =>
+                    (p.edgesBySrc.getD b []).foldl
+                      (fun ((wx0, nx0, eas) : Nat × Nat × Std.HashSet Nat) (_, dst, w, args) =>
+                        if !evBlkSet.contains dst then
+                          let liveOrArg := (p.lTrieSets.getD dst {}).contains x || natMem x args
+                          let wx1 := if liveOrArg then wx0 + w else wx0
+                          let nx1 := if liveOrArg then nx0 + 1 else nx0
+                          let eas1 := args.foldl (fun t v => t.insert v) eas
+                          (wx1, nx1, eas1)
+                        else (wx0, nx0, eas)) (wx0, nx0, eas)) (0, 0, ({} : Std.HashSet Nat))
+                if !Nat.ble 1 wEnter || !Nat.ble nExit 4 ||
+                    confl.any (exitArgSet.contains ·) then none
+                else
+                  let callW := if isX && isCaller then cw else 0
+                  let canEagerEv := !isBp && Nat.ble dw (wEnter + callW)
+                  let evCost :=
+                    (if canEagerEv then dw + callW else 2 * callW + wEnter) + min wEnter wExit
+                  let splitOps := (if canEagerEv then 1 else nEnter) + nExit
+                  if (Nat.blt splitOps baseOps || Nat.ble (4 * evCost + baseMult) usesOutW) &&
+                      Nat.ble (2 * evCost + baseMult) usesOutW then
+                    let inEvBlk (pid : Nat) : Bool := match p.ptBlks[pid]? with
+                      | some (some b) => evBlkSet.contains b | _ => false
+                    let pidsOut := pids.filter (!inEvBlk ·)
+                    if isCaller && !pidsOut.all (fun pid => Nat.ble 1 (gPbArr.getD pid 0)) then
+                      none
+                    else some (evCost, canEagerEv, pidsOut, evBlks)
+                  else none
+        let best := (c.gAlloc ++ usedCs ++ newCs).foldl
+          (fun (b : Option (Nat × Nat × Bool × List Nat × List Nat)) r =>
+            match evalReg r, b with
+            | none, _ => b
+            | some (cost, eg, pOut, ebs), some (_, bc, _, _, _) =>
+              if Nat.blt cost bc then some (r, cost, eg, pOut, ebs) else b
+            | some (cost, eg, pOut, ebs), none => some (r, cost, eg, pOut, ebs)) none
+        match best with
         | none => none
-        | some r =>
+        | some (r, _, canEagerEv, pidsOut, evBlks) =>
           let isCaller := Nat.blt r c.nGpr
-          let canEagerEv := (evalReg r).getD false
           let (mFbk, ovFbk) := calcForbFbkMaskFast hArr bkArr xI (p.zextArr.getD x [])
           let bSlot := firstFreeSlotMaskFast 1 mFbk ovFbk
           some (r, bSlot, canEagerEv, isCaller, pidsOut, evBlks)
@@ -1109,9 +1194,10 @@ def pickSlotFast {C : Type} (affs : List (Nat × Nat)) (hArr : Array (Home C))
 /-- Color one variable `x` of weight `wx` with unbundled `ColorStArr` fields so arrays keep
 refcount 1 for in-place `Array.set!` mutation. -/
 def colorOneFast {I : Isa} (c : Ctx I) (p : ColorPre I) :
-    ColorStArr I.Cond → Nat → Nat → ColorStArr I.Cond
+    ColorStArr I.Cond → Nat → Nat → (remIsXCnt : Nat := 0) → (remIsXMaxW : Nat := 0) →
+    ColorStArr I.Cond
   | ⟨hArr, usedCs, nslots, gPbArr, vPbArr, bkArr, hintArr, forceEv, armEvArr, aSum, pSum⟩,
-      wx, x =>
+      wx, x, remIsXCnt, remIsXMaxW =>
   let xI := p.interfDedup.getD x []
   let peers := p.zextArr.getD x []
   let isX := p.crossArr.getD x false
@@ -1207,11 +1293,17 @@ def colorOneFast {I : Isa} (c : Ctx I) (p : ColorPre I) :
         let csThresh := max baseCsThresh c.csCost
         let newCs := if Nat.ble csThresh wx then
             c.csIds.filter (fun r => !natMem r usedCs && !hasBit forb r) else []
+        let csOkForLocal :=
+          Nat.blt c.nGpr 12 ||
+          Nat.blt (usedCs.length + remIsXCnt) c.csIds.length ||
+          (if isBp || p.isRematDefArr.getD x false then Nat.ble (3 * remIsXMaxW) wx
+           else Nat.ble remIsXMaxW wx)
+        let newCsLocal := if csOkForLocal then newCs else []
         let regChoice? : Option (Nat × Bool) :=
           if !isX then
             match pickGprCandFast c p hArr hintArr aSum pSum x (caller ++ csFree) with
             | some r => some (r, false)
-            | none => (pickGprCandFast c p hArr hintArr aSum pSum x newCs).map (·, true)
+            | none => (pickGprCandFast c p hArr hintArr aSum pSum x newCsLocal).map (·, true)
           else
             match pickGprCandFast c p hArr hintArr aSum pSum x csFree with
             | some r => some (r, false)
@@ -1265,13 +1357,14 @@ def colorOneFast {I : Isa} (c : Ctx I) (p : ColorPre I) :
             | none =>
               let loopEv? := if !peers.isEmpty then none
                 else tryLoopBoundarySplitFast c p x xI pids hArr bkArr gPbArr hintArr usedCs
-                  isBp isX dw cw wx slotCost
+                  isBp isX dw cw csThresh wx slotCost
               match loopEv? with
               | some (r, bSlot, eager, isCaller, pidsOut, evBlks) =>
+                let usedCs' := if !isCaller && !natMem r usedCs then usedCs ++ [r] else usedCs
                 let fe := evBlks.foldl (fun t b => triePush t b x) forceEv
-                let gPb1 := if isCaller then decPtsArr pidsOut gPbArr else gPbArr
+                let gPb1 := if isCaller then decPtsArr pidsOut gPbArr else incPtsArr cpids gPbArr
                 let (aS1, pS1) := updAntiSt p x r aSum pSum
-                ⟨hArr.set! x (.gpr r), usedCs, max nslots (bSlot + 1), gPb1, vPbArr,
+                ⟨hArr.set! x (.gpr r), usedCs', max nslots (bSlot + 1), gPb1, vPbArr,
                   bkArr.set! x (some (bSlot, .w64, eager)), hintArr, fe, armEvArr, aS1, pS1⟩
               | none =>
                 let b := pickSlotFast (p.affArr.getD x []) hArr bkArr xI peers .w64
@@ -1424,7 +1517,8 @@ def colorVarsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
     (useIpsArr : Array (List Nat)) (foldIpsSet : Std.HashSet Nat)
     (lTrieSets blkUsesSets bparamsSets : Std.HashMap Nat (Std.HashSet Nat))
     (edgesBySrc edgesByDst : Std.HashMap Nat (List (Nat × Nat × Nat × List Nat)))
-    (varBlksArr : Array (List Nat)) (crossList? : Option (List Nat) := none) :
+    (varBlksArr : Array (List Nat)) (crossList? : Option (List Nat) := none)
+    (isRematDefArr : Array Bool := #[]) :
     ColorStArr I.Cond × Array Nat :=
   let (abiG, abiV) :=
     addAbiArgs (fnParams.map some) fnAbi (4 * baseMult) acc.abiGpr acc.abiVec
@@ -1503,17 +1597,31 @@ def colorVarsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
     armMap, armsByVar, armExitArgs, armExitIps, varExtArr, useIpsArr, foldIpsSet,
     lTrieSets, blkUsesSets, bparamsSets, edgesBySrc, edgesByDst, varBlksArr,
     useJumps, varAnti, ipWArr := acc.ipWArr, jmpWArr := acc.jmpWArr, brWArr := acc.brWArr,
-    isFnParamArr }
+    isFnParamArr, isRematDefArr }
   let initHome := foldTrie flagHome 0 1 (Array.replicate nv .none) fun h x cc =>
     setArr h x (.flag cc)
-  let cs0 := order.foldl (fun st (wx, x) =>
+  let hotIsXThresh := max (10 * baseMult) c.csCost
+  let orderWithRem : List (Nat × Nat × Nat × Nat) :=
+    if Nat.blt c.nGpr 12 || c.isLeaf then
+      order.map fun (wx, x) => (wx, x, 0, 0)
+    else
+      (order.foldr (fun (wx, x) (acc, cnt, mxW) =>
+        let isHotX :=
+          crossArr.getD x false && !(banksArr.getD x .gpr).isVec &&
+            (match initHome.getD x .none with | .flag _ => false | _ => true) &&
+            Nat.ble hotIsXThresh wx
+        ((wx, x, cnt, mxW) :: acc,
+          if isHotX then cnt + 1 else cnt,
+          if isHotX then max mxW wx else mxW)) ([], 0, 0)).1
+  let cs0 := orderWithRem.foldl (fun st (wx, x, remCnt, remMaxW) =>
     let ⟨hArr, usedCs, nslots, gPbArr, vPbArr, bkArr, hintArr, forceEv, armEvArr, aS, pS⟩ := st
     match hArr.getD x .none with
     | .flag _ =>
       ⟨hArr, usedCs, nslots, gPbArr, vPbArr, bkArr, hintArr, forceEv, armEvArr, aS, pS⟩
     | _ =>
       colorOneFast c pre
-        ⟨hArr, usedCs, nslots, gPbArr, vPbArr, bkArr, hintArr, forceEv, armEvArr, aS, pS⟩ wx x)
+        ⟨hArr, usedCs, nslots, gPbArr, vPbArr, bkArr, hintArr, forceEv, armEvArr, aS, pS⟩
+        wx x remCnt remMaxW)
     ({ hArr := initHome, gPbArr := gPb0, vPbArr := vPb0,
        bkArr := Array.replicate nv none, hintArr := Array.replicate nv none,
        armEvArr := Array.replicate nv [],
@@ -1901,6 +2009,74 @@ def pickEvIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       let sel' := forced.foldl (fun s x => if natMem x s then s else x :: s) sel
       if sel'.isEmpty then acc else acc.insert l sel') .empty
 
+private def collectJmpLatch (dsts : Std.HashSet Nat) : Tree → Trie Bool → Trie Bool
+  | .let_ _ _ _ _ _ k, m | .load _ _ _ _ _ k, m | .store _ _ _ _ _ k, m
+  | .call _ _ _ _ _ _ _ k, m | .skip _ _ k, m | .group _ _ k, m => collectJmpLatch dsts k m
+  | .jnz _ _ _ _ t e, m => collectJmpLatch dsts t (collectJmpLatch dsts e m)
+  | .jump _ ip j _ _, m =>
+    if dsts.contains j then m.insert ip true else m
+  | _, m => m
+
+private def collectDirectVars (adp rmwDeps : Trie (List Nat)) (rematRoot : Trie Nat) :
+    Tree → List Nat → List Nat
+  | .let_ _ ip nv0 ts op k, acc =>
+    defVarsRange nv0 ts.length ++
+      (adp.getD ip (opVarIds op) ++ collectDirectVars adp rmwDeps rematRoot k acc)
+  | .load _ ip x _ a k, acc =>
+    x :: (adp.getD ip (argVarIds a) ++ collectDirectVars adp rmwDeps rematRoot k acc)
+  | .store _ ip _ v a k, acc =>
+    storeVarIds adp rmwDeps ip v a ++ collectDirectVars adp rmwDeps rematRoot k acc
+  | .call _ _ nv0 _ _ bs args k, acc =>
+    defVarsRange nv0 bs.length ++
+      (mapRematVars rematRoot (tupVarIds args) ++ collectDirectVars adp rmwDeps rematRoot k acc)
+  | .jnz _ _ cx _ t e, acc =>
+    cx :: collectDirectVars adp rmwDeps rematRoot t (collectDirectVars adp rmwDeps rematRoot e acc)
+  | .skip _ _ k, acc | .group _ _ k, acc => collectDirectVars adp rmwDeps rematRoot k acc
+  | .jump _ _ _ _ args, acc => mapRematVars rematRoot (tupVarIds args) ++ acc
+  | .ret _ _ _ vs, acc | .exit _ _ _ _ vs, acc =>
+    mapRematVars rematRoot (tupVarIds vs) ++ acc
+  | .stop _, acc => acc
+
+private def collectJmpEdges (brWArr : Array (Option (Nat × Nat × Nat))) (rematRoot : Trie Nat)
+    (src : Nat) (w : Nat) : Tree → List (Nat × Nat × Nat × List Nat)
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .call _ _ _ _ _ _ _ k | .skip _ _ k | .group _ _ k =>
+    collectJmpEdges brWArr rematRoot src w k
+  | .jnz _ ip _ _ t e =>
+    let (_, mT, mE) := (brWArr.getD ip none).getD (w, w, w)
+    collectJmpEdges brWArr rematRoot src mT t ++ collectJmpEdges brWArr rematRoot src mE e
+  | .jump _ _ j _ args => [(src, j, w, mapRematVars rematRoot (tupVarIds args))]
+  | _ => []
+
+private def checkAluBadIps (I : Isa)
+    (aluCands : List (Nat × Nat × Nat × Option Nat × List Nat))
+    (cs : ColorStArr I.Cond) (cCtx : Ctx I) (out : FastEmitOut I) : List Nat :=
+  if aluCands.isEmpty then []
+  else aluCands.filterMap fun (ipL, ipA, nv0, pbVar?, ldeps) =>
+    let bad := match out.destArr.getD nv0 none with
+      | some (.gpr rd) =>
+        let moves := match out.preArr.getD ipA none with
+          | some ps => ps.moves | none => []
+        let preWrites (r : I.Reg) : Bool := moves.any fun
+          | .mov d _ | .movi d _ | .ld d _ | .setcc d _ => d == r
+          | _ => false
+        let pbReg? : Option I.Reg := pbVar?.bind fun y =>
+          match cs.hArr.getD y .none with
+          | .gpr ry => cCtx.gReg.find? ry
+          | _ => none
+        let pbSpilledNoLoad := match pbVar?, pbReg? with
+          | some _, none => !(moves.any fun | .ld _ _ => true | _ => false)
+          | _, _ => false
+        let ldepBad := ldeps.any fun v =>
+          match cs.hArr.getD v .none with
+          | .gpr rv => match cCtx.gReg.find? rv with
+            | some rg => preWrites rg || (pbReg? != some rd && rg == rd)
+            | none => true
+          | _ => true
+        ldepBad || pbSpilledNoLoad || preWrites rd
+      | _ => true
+    if bad then some ipL else none
+
 /-- Compute untrusted `Hints` for `Rega.lowerFn` via per-bank priority graph coloring.  -/
 def hints (I : Isa) (f : Fn)
     (condCands : List I.Cond :=
@@ -1935,16 +2111,9 @@ def hints (I : Isa) (f : Fn)
     (union [lh] (loopReach.getD lh [])).foldl (fun m b =>
       if natMem lh (m.getD b []) then m else triePush m b lh) m)
     (.empty : Trie (List Nat))
-  let rec jmpLatch (dsts : Std.HashSet Nat) : Tree → Trie Bool → Trie Bool
-    | .let_ _ _ _ _ _ k, m | .load _ _ _ _ _ k, m | .store _ _ _ _ _ k, m
-    | .call _ _ _ _ _ _ _ k, m | .skip _ _ k, m | .group _ _ k, m => jmpLatch dsts k m
-    | .jnz _ _ _ _ t e, m => jmpLatch dsts t (jmpLatch dsts e m)
-    | .jump _ ip j _ _, m =>
-      if dsts.contains j then m.insert ip true else m
-    | _, m => m
   let latchIps := bsBase.foldl (fun m (l, _, body) =>
     let hdrs := blkLoops.getD l []
-    if hdrs.isEmpty then m else jmpLatch (hashSetOfList hdrs) body m) .empty
+    if hdrs.isEmpty then m else collectJmpLatch (hashSetOfList hdrs) body m) .empty
   let gReg := (allGpr.foldl (fun (t, i) r => (t.insert i r, i + 1)) (.empty, 0)).1
   let vReg := (allVec.foldl (fun (t, i) v => (t.insert i v, i + 1)) (.empty, 0)).1
   let gRegArr := allGpr.toArray
@@ -1962,6 +2131,13 @@ def hints (I : Isa) (f : Fn)
   let csCost := 2 * baseMult
   let rmwDepsArr0 := trieToOptArr nip rmwDeps
   let latchIpsArr0 := trieToArrD nip false latchIps
+  let rematDefArr0 : Array Bool :=
+    if Nat.blt nGpr 12 then #[]
+    else
+      let sc0 := scanRematTree I elideIps_0 addrDeps_0 rmwDeps .empty {} t0
+      sc0.cands.foldl (fun a cd =>
+        if sc0.bad.getD cd.x false || Nat.beq cd.x cd.base then a else setArr a cd.x true)
+        (Array.replicate nv false)
   let colorPass (t1p : Tree) (adp : Trie (List Nat)) (useRemat : Bool) (rematRoot : Trie Nat)
       (rematOpIps : Trie Bool) (dropFlags : List Nat)
       (cachedFh? : Option (FlagHints I.Cond) := none) :
@@ -1995,21 +2171,7 @@ def hints (I : Isa) (f : Fn)
       bparams := bparamsTrie, lTrie, addrDeps := adp, rmwDeps, isLeaf, cfg, csCost,
       r0? := I.frame.allocatable.head?, latchIps }
     let regionReused := (buildRegionReused c t .empty).2
-    let directVars : Tree → List Nat :=
-      let rec go : Tree → List Nat → List Nat
-        | .let_ _ ip nv0 ts op k, acc =>
-          defVarsRange nv0 ts.length ++ (adp.getD ip (opVarIds op) ++ go k acc)
-        | .load _ ip x _ a k, acc => x :: (adp.getD ip (argVarIds a) ++ go k acc)
-        | .store _ ip _ v a k, acc => storeVarIds adp rmwDeps ip v a ++ go k acc
-        | .call _ _ nv0 _ _ bs args k, acc =>
-          defVarsRange nv0 bs.length ++ (mapRematVars rematRoot (tupVarIds args) ++ go k acc)
-        | .jnz _ _ cx _ t e, acc => cx :: go t (go e acc)
-        | .skip _ _ k, acc | .group _ _ k, acc => go k acc
-        | .jump _ _ _ _ args, acc => mapRematVars rematRoot (tupVarIds args) ++ acc
-        | .ret _ _ _ vs, acc | .exit _ _ _ _ vs, acc =>
-          mapRematVars rematRoot (tupVarIds vs) ++ acc
-        | .stop _, acc => acc
-      (go · [])
+    let directVars (tr : Tree) : List Nat := collectDirectVars adp rmwDeps rematRoot tr []
     let blkZ32 : Trie (Trie Bool) :=
       if tBlocks.isEmpty then .empty
       else
@@ -2026,14 +2188,7 @@ def hints (I : Isa) (f : Fn)
       isBPArr := Array.replicate nv false, invertJnzArr := Array.replicate nip false,
       brWArr := Array.replicate nip none, zextElideArr := Array.replicate nip none }
     let acc := gather c [] [] baseMult initZ32 t acc0 rematRoot rematOpIps banksArr flagArr blkZ32
-    let rec jmpEdges (src : Nat) (w : Nat) : Tree → List (Nat × Nat × Nat × List Nat)
-      | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
-      | .call _ _ _ _ _ _ _ k | .skip _ _ k | .group _ _ k => jmpEdges src w k
-      | .jnz _ ip _ _ t e =>
-        let (_, mT, mE) := (acc.brWArr.getD ip none).getD (w, w, w)
-        jmpEdges src mT t ++ jmpEdges src mE e
-      | .jump _ _ j _ args => [(src, j, w, mapRematVars rematRoot (tupVarIds args))]
-      | _ => []
+    let jmpEdges := collectJmpEdges acc.brWArr rematRoot
     let rootUses := directVars t
     let (blkUses, blkUsesSets) := tBlocks.foldl (fun (m, ms) (l, _, body) =>
       let us := directVars body
@@ -2070,11 +2225,11 @@ def hints (I : Isa) (f : Fn)
         let ext0 := fnPs.foldl (fun e (p, _) => extendExtArr e p (firstIp t))
           (Array.replicate nv none)
         let (vext, uips) := varScanArr c t (ext0, Array.replicate nv [])
-        (arms, arms.foldl (fun m a => m.insert a.key a) .empty, vext, uips, foldIpsSetT t {})
+        (arms, arms.foldl (fun m a => m.insert a.key a) .empty, vext, uips, foldIpsSetT I t {})
     let c := { c with armT }
     let (cs, wArr) := colorVarsArr c nv banksArr fh.flagHome acc fnParamIds fnAbi
       arms varExtArr useIpsArr foldIpsSet lTrieSets blkUsesSets bparamsSets
-      edgesBySrc edgesByDst varBlksArr (some crossList)
+      edgesBySrc edgesByDst varBlksArr (some crossList) rematDefArr0
     let (armEvAtMap, fe0) := Id.run do
       let mut aem : Std.HashMap Nat (List Nat) := {}
       let mut fe := cs.forceEv
@@ -2106,32 +2261,7 @@ def hints (I : Isa) (f : Fn)
       (trieToArrD nip false fh.clearAt) latchIpsArr0 gRegArr vRegArr armEvAtMap
       (trieToArrD nl [] c.evIn) (trieToOptArr nip fh.variant) adp
     (out, c, acc, fh, t, tBlocks)
-  let aluBadIps (cs : ColorStArr I.Cond) (cCtx : Ctx I) (out : FastEmitOut I) : List Nat :=
-    if aluCands.isEmpty then []
-    else aluCands.filterMap fun (ipL, ipA, nv0, pbVar?, ldeps) =>
-      let bad := match out.destArr.getD nv0 none with
-        | some (.gpr rd) =>
-          let moves := match out.preArr.getD ipA none with
-            | some ps => ps.moves | none => []
-          let preWrites (r : I.Reg) : Bool := moves.any fun
-            | .mov d _ | .movi d _ | .ld d _ | .setcc d _ => d == r
-            | _ => false
-          let pbReg? : Option I.Reg := pbVar?.bind fun y =>
-            match cs.hArr.getD y .none with
-            | .gpr ry => cCtx.gReg.find? ry
-            | _ => none
-          let pbSpilledNoLoad := match pbVar?, pbReg? with
-            | some _, none => !(moves.any fun | .ld _ _ => true | _ => false)
-            | _, _ => false
-          let ldepBad := ldeps.any fun v =>
-            match cs.hArr.getD v .none with
-            | .gpr rv => match cCtx.gReg.find? rv with
-              | some rg => preWrites rg || (pbReg? != some rd && rg == rd)
-              | none => true
-            | _ => true
-          ldepBad || pbSpilledNoLoad || preWrites rd
-        | _ => true
-      if bad then some ipL else none
+  let aluBadIps := checkAluBadIps I aluCands
   let baseRes0 := colorPass t1_0 addrDeps_0 false .empty .empty [] none
   let (_, _, _, _, fhBase00, cs10, _, _, _, _, _) := baseRes0
   let (outBase0, cBase0, accBase0, fhBase0_em, tBase0, tBlocksBase0) := emitWithRefine baseRes0
@@ -2156,7 +2286,100 @@ def hints (I : Isa) (f : Fn)
     if sel0.isEmpty then
       (elideIps, outBase, cBase, accBase, fhBase, tBase, tBlocksBase)
     else
-      let (wBase, cntBase) := emitSlotMetricsArr accBase.ipWArr outBase.preArr
+      let (wBase, cntBase) :=
+        emitSlotMetricsArr accBase.ipWArr outBase.preArr accBase.brWArr accBase.jmpWArr
+      let evalInPlace (sel : List RematDef) :
+          Option (Trie Bool × FastEmitOut I × Ctx I × GatherAcc × FlagHints I.Cond ×
+            Tree × List (Nat × List (Nat × Ty) × Tree) × Nat × Nat × Nat) :=
+        -- Monotonic in-place remat: elide candidates whose `base` is already in a GPR with no
+        -- backup/eviction and either already live everywhere `x` is live (for caller-saved) or
+        -- interference-free on its existing callee-saved register (for callee-saved).
+        let kept := sel.filter
+          (rematIsSimpleCand scan cs1.hArr cs1.bkArr cs1.armEvArr tBlocksBase cBase.forceEv)
+        if kept.isEmpty then none
+        else
+          let gprCapBase := nGpr + cs1.usedCs.length
+          let candSafeOn := rematCandSafeOn nGpr gprCapBase accBase.zextEdges cs1.hArr
+            cs1.bkArr banksArr rmwDeps tBase
+          let trySet (cur : List RematDef) :
+              Option (Trie Bool × FastEmitOut I × Ctx I × GatherAcc × FlagHints I.Cond ×
+                Tree × List (Nat × List (Nat × Ty) × Tree) × Nat × Nat × Nat) ×
+                List RematDef :=
+            if cur.isEmpty then (none, [])
+            else
+              let rRoot := cur.foldl (fun m cd => m.insert cd.x cd.base) (.empty : Trie Nat)
+              let elide2 := cur.foldl (fun m cd => m.insert cd.ip true) elideIps
+              let t1p := rewriteCmpElide elide2 t1
+              let adp := rewriteRematAddrDeps rRoot addrDeps t1p
+              let bs0 := t1p.blocks
+              let lTrie2 := liveLabelsRemat bs0 adp rmwDeps rRoot
+              let (_, t2) := fillLiveRemat lTrie2 adp rmwDeps rRoot t1p
+              let t2Blocks := t2.blocks
+              let hArr2 := cur.foldl (fun a cd => setArr a cd.x .none) cs1.hArr
+              let crossList2 := acrossCalls t2
+              let crossSet2 := hashSetOfList crossList2
+              let safeSub := cur.filter (candSafeOn hArr2 crossSet2 adp t2)
+              if !Nat.beq safeSub.length cur.length then (none, safeSub)
+              else
+                let crossTrie2 := crossList2.foldl (fun a x => a.insert x true) .empty
+                let flagArr2 := foldTrie fhBase0.flagHome 0 1 (Array.replicate nv false)
+                  fun a x _ => setArr a x true
+                let c2 : Ctx I := {
+                  cBase with cross := crossTrie2, lTrie := lTrie2, addrDeps := adp,
+                             isLeaf := crossList2.isEmpty }
+                let regionReused2 := (buildRegionReused c2 t2 .empty).2
+                let blkZ32_2 : Trie (Trie Bool) :=
+                  if t2Blocks.isEmpty then .empty
+                  else
+                    let (inZ, inP) := computeBlockInZ32 I c2.r0? tys fnPs elide2 .empty .empty
+                      lTrie2 t2 t2Blocks
+                    t2Blocks.foldl (fun m (l, ps, _) =>
+                      let z0 := inZ.getD l .empty
+                      let zp := inP.getD l []
+                      m.insert l ((ps.zip zp).foldl (fun z ((p, _), b) =>
+                        if b then z.insert p true else z) z0)) .empty
+                let acc0_2 : GatherAcc := {
+                  ipWArr := Array.replicate nip 0, defWArr := Array.replicate nv baseMult,
+                  jmpWArr := Array.replicate nip 0, inWArr := Array.replicate nl 0,
+                  isBPArr := Array.replicate nv false, invertJnzArr := Array.replicate nip false,
+                  brWArr := Array.replicate nip none, zextElideArr := Array.replicate nip none }
+                let acc2 := gather c2 [] [] baseMult initZ32 t2 acc0_2 rRoot .empty
+                  banksArr flagArr2 blkZ32_2
+                let lTrieArr2 := trieToArrD nl [] lTrie2
+                let lTrieSetArr2 : Array (Std.HashSet Nat) := Id.run do
+                  let mut a := Array.replicate nl ({} : Std.HashSet Nat)
+                  for (l, _, _) in t2Blocks do
+                    let s := hashSetOfList (lTrieArr2.getD l [])
+                    if h : l < a.size then a := a.set l s
+                  a
+                let wArr2 : Array Nat := acc2.weights.foldl (fun arr (w, vs) =>
+                  vs.foldl (fun a x => if h : x < a.size then a.set x (a[x] + w) else a) arr)
+                  (Array.replicate nv 0)
+                let (hArr2', fe2, nslots2) :=
+                  fitBlockGprsArr c2 nv banksArr wArr2 lTrieArr2 bparamsArr cs1.bkArr cs1.usedCs
+                    cs1.nslots hArr2 cBase.forceEv t2 t2Blocks
+                if !(cur.all (rematCandValidArr scan hArr2' cs1.bkArr)) then (none, [])
+                else
+                  let (_, _, _, _, _, _, _, _, _, armEvAtMapBase, _) := baseRes
+                  let c2' := { c2 with regionReused := regionReused2, forceEv := fe2, evIn := fe2 }
+                  let cs2' := { cs1 with hArr := hArr2' }
+                  let (out2, c2'', acc2', fh2, t2', bs2') := emitWithRefine
+                    (t2, t2Blocks, c2', acc2, fhBase0, cs2', nslots2, lTrieArr2, lTrieSetArr2,
+                      armEvAtMapBase, adp)
+                  let (w2, cnt2) :=
+                    emitSlotMetricsArr acc2.ipWArr out2.preArr acc2.brWArr acc2.jmpWArr
+                  let better := (aluBadIps cs2' c2'' out2).isEmpty &&
+                    (Nat.ble (w2 + 1) wBase ||
+                      (Nat.beq w2 wBase && Nat.ble (out2.finalSlots + 1) outBase.finalSlots)) &&
+                    Nat.ble out2.finalSlots outBase.finalSlots
+                  if better then
+                    (some (elide2, out2, c2'', acc2', fh2, t2', bs2', w2, cnt2, cur.length), cur)
+                  else (none, [])
+          match trySet kept with
+          | (some r, _) => some r
+          | (none, safeSub) =>
+            if safeSub.isEmpty || Nat.ble kept.length safeSub.length then none
+            else (trySet safeSub).1
       let evalSel (sel : List RematDef) (seen0 : List (List Nat)) :
           Option (Trie Bool × FastEmitOut I × Ctx I × GatherAcc × FlagHints I.Cond ×
             Tree × List (Nat × List (Nat × Ty) × Tree) × Nat × Nat) × List (List Nat) :=
@@ -2188,7 +2411,8 @@ def hints (I : Isa) (f : Fn)
               let cur' := cur.filter (rematCandValidArr scan cs2.hArr cs2.bkArr)
               if Nat.beq cur'.length cur.length then
                 let (out2, c2, acc2', fh2, t2, bs2) := emitWithRefine res2
-                let (w2, cnt2) := emitSlotMetricsArr acc2.ipWArr out2.preArr
+                let (w2, cnt2) :=
+                  emitSlotMetricsArr acc2.ipWArr out2.preArr acc2.brWArr acc2.jmpWArr
                 let better := (aluBadIps cs2 c2 out2).isEmpty &&
                   (Nat.ble (w2 + 1) wBase ||
                       (Nat.beq w2 wBase && Nat.ble (out2.finalSlots + 1) outBase.finalSlots))
@@ -2198,29 +2422,38 @@ def hints (I : Isa) (f : Fn)
                 else (none, seen1)
               else evalLoop seen1 fuel cur'
         evalLoop seen0 3 sel
-      match evalSel sel0 [] with
-      | (some (el2, out2, c2, a2, fh2, t2, bs2, _, _), _) =>
+      let pickBetter
+          (a b : Option (Trie Bool × FastEmitOut I × Ctx I × GatherAcc × FlagHints I.Cond ×
+            Tree × List (Nat × List (Nat × Ty) × Tree) × Nat × Nat)) :=
+        match a, b with
+        | none, x | x, none => x
+        | some ra@(_, outA, _, _, _, _, _, wA, cntA),
+          some rb@(_, outB, _, _, _, _, _, wB, cntB) =>
+          if Nat.ble (wB + 1) wA || (Nat.beq wB wA && (Nat.ble (cntB + 1) cntA ||
+              (Nat.beq cntB cntA && Nat.ble (outB.finalSlots + 1) outA.finalSlots))) then
+            some rb
+          else some ra
+      let inPlaceRaw := evalInPlace sel0
+      let inPlaceAll := match inPlaceRaw with
+        | some (_, _, _, _, _, _, _, _, _, nEl) => Nat.ble sel0.length nEl
+        | none => false
+      let inPlaceRes := inPlaceRaw.map fun (el2, o2, c2, a2, fh2, t2, bs2, w2, cnt2, _) =>
+        (el2, o2, c2, a2, fh2, t2, bs2, w2, cnt2)
+      let recolorRes :=
+        if inPlaceAll then none
+        else match evalSel sel0 [] with
+          | (some r, _) => some r
+          | (none, seen1) =>
+            if Nat.ble sel0.length 1 then none
+            else
+              (sel0.foldl (fun (accBest, seen) cd =>
+                match evalSel [cd] seen with
+                | (none, seen') => (accBest, seen')
+                | (some r, seen') => (pickBetter accBest (some r), seen')) (none, seen1)).1
+      match pickBetter inPlaceRes recolorRes with
+      | some (el2, out2, c2, a2, fh2, t2, bs2, _, _) =>
         (el2, out2, c2, a2, fh2, t2, bs2)
-      | (none, seen1) =>
-        if Nat.ble sel0.length 1 then
-          (elideIps, outBase, cBase, accBase, fhBase, tBase, tBlocksBase)
-        else
-          let (best, _) := sel0.foldl (fun (accBest, seen) cd =>
-            match evalSel [cd] seen with
-            | (none, seen') => (accBest, seen')
-            | (some r@(_, outR, _, _, _, _, _, w, cnt), seen') =>
-              let nextBest := match accBest with
-                | none => some r
-                | some (_, outB, _, _, _, _, _, bw, bcnt) =>
-                  if Nat.ble (w + 1) bw || (Nat.beq w bw && (Nat.ble (cnt + 1) bcnt ||
-                      (Nat.beq cnt bcnt && Nat.ble (outR.finalSlots + 1) outB.finalSlots))) then
-                    some r
-                  else accBest
-              (nextBest, seen')) (none, seen1)
-          match best with
-          | some (el2, out2, c2, a2, fh2, t2, bs2, _, _) =>
-            (el2, out2, c2, a2, fh2, t2, bs2)
-          | none => (elideIps, outBase, cBase, accBase, fhBase, tBase, tBlocksBase)
+      | none => (elideIps, outBase, cBase, accBase, fhBase, tBase, tBlocksBase)
   let destT := optArrToTrie outF.destArr
   let entryT := optArrToTrie outF.entArr
   let preT := optArrToTrie outF.preArr
