@@ -398,6 +398,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpPropagate
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpSolve
 public import LeanQbe.T.Examples.Kissat.Proof.Learn.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Learn.Helpers
+public import LeanQbe.T.Examples.Kissat.Proof.Learn.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Learn.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Learn.WpDetNewLevel
 public import LeanQbe.T.Examples.Kissat.Proof.Learn.WpEagerSub
@@ -641,6 +642,19 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_header
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_ptrs
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part1
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part2
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.InvHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClauseHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClausePhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClausePost
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitBin
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitLarge
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_determine_new_level
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_eagerly_subsume_last_learned
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_learn_clause
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
