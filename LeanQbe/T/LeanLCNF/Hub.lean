@@ -81,6 +81,7 @@ public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2eHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add_one
@@ -106,6 +107,10 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub_one
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_trim
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_zero
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_addsub_cmp
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_addsub_cmp_cases
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_muldiv
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_muldiv_divmod
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_alloc
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_arith
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_arith_ops
