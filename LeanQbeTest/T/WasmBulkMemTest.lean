@@ -1397,6 +1397,21 @@ local macro "wasm_bm_void3_head"
   refine wp_load_ctx $hm (Or.inl ⟨rfl, rfl⟩) ?_; wasm_wp_let
   refine wp_load_ctx $hm (Or.inr (Or.inl ⟨rfl, rfl⟩)) ?_))
 
+private theorem bulkFuelCost_ule_true {n : BitVec 32} {fuel : BitVec 64}
+    (h : bulkFuelCost n.toNat ≤ fuel.toNat) :
+    ((n.setWidth 64 >>> (3#64 : BitVec 64).toNat) + (n.setWidth 64 &&& 7#64)).ule fuel = true := by
+  simp only [bulkFuelCost] at h
+  rw [BitVec.ule_eq_decide, decide_eq_true_eq]
+  have h1 : (n.setWidth 64 >>> (3#64 : BitVec 64).toNat).toNat = n.toNat / 8 := by
+    simp only [BitVec.toNat_ushiftRight, bv32_toNat_setWidth64,
+      show (3#64 : BitVec 64).toNat = 3 from rfl, Nat.shiftRight_eq_div_pow]
+  have h2 : (n.setWidth 64 &&& 7#64).toNat = n.toNat % 8 := by
+    rw [BitVec.toNat_and, bv32_toNat_setWidth64,
+      show (7#64 : BitVec 64).toNat = 2 ^ 3 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+  have hn := n.isLt
+  rw [BitVec.toNat_add, h1, h2, Nat.mod_eq_of_lt (by omega)]
+  exact h
+
 private theorem fnFill_wp_step {Γ : Env} {X : XPost}
     {vmCtx memBase memLen memCap fuel : BitVec 64} {dst val n : BitVec 32}
     {R' : Mem 64 → Prop} {mem : Mem 64}
@@ -1407,6 +1422,9 @@ private theorem fnFill_wp_step {Γ : Env} {X : XPost}
     (hDone : ∀ fA m', LoopPost fA m' → PostQ (0#32, fA, ()) m')
     (hTrap : (dst.setWidth 64 + n.setWidth 64).ule memLen = false →
       PostQ (1#32, fuel, ()) mem)
+    (hOOF : (dst.setWidth 64 + n.setWidth 64).ule memLen = true →
+      ((n.setWidth 64 >>> (3#64 : BitVec 64).toNat) + (n.setWidth 64 &&& 7#64)).ule fuel = false →
+      PostQ (2#32, 0#64, ()) mem)
     (hIn : (dst.setWidth 64 + n.setWidth 64).ule memLen = true →
       ∀ jAfter : Cont [i64], (∀ fA m', LoopPost fA m' → jAfter (fA, ()) m') →
         wp Γ PostQ X (emitMemFillLoop [] jAfter (.var (val.setWidth 8)) (.var fuel)
@@ -1415,13 +1433,19 @@ private theorem fnFill_wp_step {Γ : Env} {X : XPost}
   wasm_bm_void3_head fnFill LoopPost jBlk hjBlk hnNz, hm, hDone
   wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hok => ?_, fun hnot => by rw [wp_ret_]; exact hTrap (by simpa [Arg.val] using hnot)⟩
+  have hokB : (dst.setWidth 64 + n.setWidth 64).ule memLen = true := by simpa [Arg.val] using hok
+  simp only [emitBulkFuelCheck]; wasm_wp_lets
+  simp only [show ((3#64 : BitVec 64).toNat % 64) = 3 from rfl]
+  rw [wp_jnz_]
+  refine ⟨fun _ => ?_, fun hoof => by
+    rw [wp_ret_]; exact hOOF hokB (by simpa [Arg.val] using hoof)⟩
   wasm_wp_lets
   refine wp_join_group (fun xs m' => LoopPost xs.1 m')
     (fun _ ⟨fA, ⟨⟩⟩ m' h => by
       dsimp only [Blocks.get_here, lowerSeq, popArgsAux, varsTup, tupMaskProject]
       rw [wp_jump_]; exact hjBlk (fA, ()) m' h)
     fun jAfter hjAfter =>
-      hIn (by simpa [Arg.val] using hok) jAfter fun fA m' h => hjAfter (fA, ()) m' h
+      hIn hokB jAfter fun fA m' h => hjAfter (fA, ()) m' h
 
 private theorem u32Add_ule_true {a b : BitVec 32} {memLen : BitVec 64}
     (h : a.toNat + b.toNat ≤ memLen.toNat) :
@@ -1454,6 +1478,7 @@ theorem bm_fill_ok (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
     (R' := array (t := i8) memBase bs ⋆ R) hnNz (sep_cast hm (by ac_rfl))
     (fun _ _ ⟨hfEq, hm'⟩ => ⟨by rw [hfEq], hm'⟩)
     (fun hnot => by exfalso; rw [u32Add_ule_true hleLen] at hnot; cases hnot)
+    (fun _ hoof => by exfalso; rw [bulkFuelCost_ule_true hfn] at hoof; cases hoof)
     fun _ jAfter hjAfter => by
       refine emitMemFillLoop_bytes jAfter (n64 := n.setWidth 64) (dstOff := dst.toNat)
         (byteVal := val.setWidth 8) (by rwa [bv32_toNat_setWidth64])
@@ -1471,6 +1496,10 @@ private theorem fnCopy_wp_step {Γ : Env} {X : XPost}
     (hDone : ∀ fA m', LoopPost fA m' → PostQ (0#32, fA, ()) m')
     (hTrap : ((dst.setWidth 64 + n.setWidth 64).ule memLen &&
         (src.setWidth 64 + n.setWidth 64).ule memLen) = false → PostQ (1#32, fuel, ()) mem)
+    (hOOF : ((dst.setWidth 64 + n.setWidth 64).ule memLen &&
+        (src.setWidth 64 + n.setWidth 64).ule memLen) = true →
+      ((n.setWidth 64 >>> (3#64 : BitVec 64).toNat) + (n.setWidth 64 &&& 7#64)).ule fuel = false →
+      PostQ (2#32, 0#64, ()) mem)
     (hFwd : ((dst.setWidth 64 + n.setWidth 64).ule memLen &&
         (src.setWidth 64 + n.setWidth 64).ule memLen) = true →
       (dst.setWidth 64).ule (src.setWidth 64) = true →
@@ -1490,6 +1519,11 @@ private theorem fnCopy_wp_step {Γ : Env} {X : XPost}
   refine ⟨fun hok => ?_, fun hnot => by rw [wp_ret_]; exact hTrap (by simpa [Arg.val] using hnot)⟩
   have hokB : ((dst.setWidth 64 + n.setWidth 64).ule memLen &&
       (src.setWidth 64 + n.setWidth 64).ule memLen) = true := by simpa [Arg.val] using hok
+  simp only [emitBulkFuelCheck]; wasm_wp_lets
+  simp only [show ((3#64 : BitVec 64).toNat % 64) = 3 from rfl]
+  rw [wp_jnz_]
+  refine ⟨fun _ => ?_, fun hoof => by
+    rw [wp_ret_]; exact hOOF hokB (by simpa [Arg.val] using hoof)⟩
   refine wp_join_group (fun xs m' => LoopPost xs.1 m')
     (fun _ ⟨fA, ⟨⟩⟩ m' h => by
       dsimp only [Blocks.get_here, lowerSeq, popArgsAux, varsTup, tupMaskProject]
@@ -1523,6 +1557,7 @@ theorem bm_copy_fwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
     (R' := array (t := i8) memBase bs ⋆ R) hnNz (sep_cast hm (by ac_rfl))
     (fun _ _ ⟨hfEq, hm'⟩ => ⟨by rw [hfEq], hm'⟩)
     (fun hnot => by exfalso; rw [u32Add_ule_true hdLen, u32Add_ule_true hsLen] at hnot; cases hnot)
+    (fun _ hoof => by exfalso; rw [bulkFuelCost_ule_true hfn] at hoof; cases hoof)
     (fun _ _ jAfter hjAfter => by
       refine emitMemCopyLoop_fwd_bytes jAfter (n64 := n.setWidth 64) (dstOff := dst.toNat)
         (srcOff := src.toNat) hfwd (by rwa [bv32_toNat_setWidth64])
@@ -1557,6 +1592,7 @@ theorem bm_copy_bwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
     (R' := array (t := i8) memBase bs ⋆ R) hnNz (sep_cast hm (by ac_rfl))
     (fun _ _ ⟨hfEq, hm'⟩ => ⟨by rw [hfEq], hm'⟩)
     (fun hnot => by exfalso; rw [u32Add_ule_true hdLen, u32Add_ule_true hsLen] at hnot; cases hnot)
+    (fun _ hoof => by exfalso; rw [bulkFuelCost_ule_true hfn] at hoof; cases hoof)
     (fun _ hdir _ _ => by exfalso; rw [u32_ule_false hbwd] at hdir; cases hdir)
     fun _ _ jAfter hjAfter => by
       refine emitMemCopyLoop_bwd_bytes jAfter (n64 := n.setWidth 64) (dstOff := dst.toNat)
@@ -1637,6 +1673,7 @@ theorem bm_fill_oob (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
         WasmMemInv true vmCtx memBase 65536#64 memCap R m') X :=
   fnFill_wp_step (LoopPost := fun _ _ => False) (R' := region memBase memCap.toNat ⋆ R) (by decide)
     (sep_cast hm.2 (by ac_rfl)) (fun _ _ h => False.elim h) (fun _ => ⟨rfl, rfl, hm⟩)
+    (fun hok _ => by exfalso; revert hok; decide)
     (fun hok _ _ => by exfalso; revert hok; decide)
 
 /-- Adversarial `u32` wraparound OOB `memory.copy (dst = 0xFFFFFFF0, src = 0, n = 32)` on 64 KiB
@@ -1649,6 +1686,7 @@ theorem bm_copy_wrap (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
         WasmMemInv true vmCtx memBase 65536#64 memCap R m') X :=
   fnCopy_wp_step (LoopPost := fun _ _ => False) (R' := region memBase memCap.toNat ⋆ R) (by decide)
     (sep_cast hm.2 (by ac_rfl)) (fun _ _ h => False.elim h) (fun _ => ⟨rfl, rfl, hm⟩)
+    (fun hok _ => by exfalso; revert hok; decide)
     (fun hok _ _ _ => by exfalso; revert hok; decide)
     (fun hok _ _ _ => by exfalso; revert hok; decide)
 

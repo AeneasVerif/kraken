@@ -378,9 +378,20 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
                    .jump lWord (.var fNext.1, .var remN.1, .var ptrN.1, ()))))) .nil)
     (fun (lWord, ()) => .jump lWord (fuel, n64, dstPtr0, ()))
 
+/-- Check up front that `fuel ≥ (n64 >>> 3) + (n64 &&& 7#64)` before executing a chunked bulk
+memory loop (`memory.fill`/`memory.copy`), returning `status = 2` with zero guest writes on OOF. -/
+@[expose] def emitBulkFuelCheck {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
+    (fuel n64 : Arg V T.i64) (kOk : Expr V L (wasmRetSig retTys)) :
+    Expr V L (wasmRetSig retTys) :=
+  .let_ (.mk (.lshr T.i64) (n64, .imm 3#64, ())) fun nWords =>
+  .let_ (.mk (.and T.i64) (n64, .imm 7#64, ())) fun nTail =>
+  .let_ (.mk (.add T.i64) (.var nWords.1, .var nTail.1, ())) fun needFuel =>
+  .let_ (.mk (.cmp .ule T.i64) (.var needFuel.1, fuel, ())) fun hasFuel =>
+  .jnz (.var hasFuel.1) kOk (mkTrapExpr retTys 2#32 (.imm 0#64))
+
 /-- Emit `memory.fill` (`0xFC 0x0B 0x00`): checks `zext32(dst) + zext32(n) ≤ᵤ memLen` in 64-bit
-before filling `n` bytes with `val & 0xFF` in a fuel-metered loop; traps with zero writes if
-OOB. -/
+and verifies upfront fuel sufficiency before filling `n` bytes with `val & 0xFF`; traps with zero
+writes on OOB or OOF. -/
 @[expose] def emitMemFill {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
     (vmCtx fuel : Arg V T.i64) (dst32 val32 n32 : Arg V T.i32)
     (k : Arg V T.i64 → Expr V L (wasmRetSig retTys)) : Expr V L (wasmRetSig retTys) :=
@@ -390,12 +401,13 @@ OOB. -/
     .let_ (.mk (.add T.i64) (.var dst64.1, .var n64.1, ())) fun endOff =>
     .let_ (.mk (.cmp .ule T.i64) (.var endOff.1, memLen, ())) fun inBnd =>
     .jnz (.var inBnd.1)
-      (.let_ (.mk (.trunc 32 8) (val32, ())) fun byteVal =>
-       .let_ (.mk (.add T.i64) (memBase, .var dst64.1, ())) fun dstPtr0 =>
-       .group (sig := [[T.i64]])
-         (fun _ => .cons (fun xs => k (.var xs.1)) .nil)
-         (fun (jAfter, ()) =>
-           emitMemFillLoop retTys jAfter (.var byteVal.1) fuel (.var n64.1) (.var dstPtr0.1)))
+      (emitBulkFuelCheck retTys fuel (.var n64.1)
+        (.let_ (.mk (.trunc 32 8) (val32, ())) fun byteVal =>
+         .let_ (.mk (.add T.i64) (memBase, .var dst64.1, ())) fun dstPtr0 =>
+         .group (sig := [[T.i64]])
+           (fun _ => .cons (fun xs => k (.var xs.1)) .nil)
+           (fun (jAfter, ()) =>
+             emitMemFillLoop retTys jAfter (.var byteVal.1) fuel (.var n64.1) (.var dstPtr0.1))))
       (mkTrapExpr retTys 1#32 fuel)
 
 /-- Shared forward (`fwd = true`) / backward (`fwd = false`) fuel-metered tail byte-copy loop
@@ -469,9 +481,9 @@ copy loop (`1` fuel per 8B word + `0..7`B byte tail) for `memory.copy`. Overlap-
         .nil)
     (fun (lWord, ()) => .jump lWord (fuel, n64, dstPtr0, srcPtr0, ()))
 
-/-- Emit `memory.copy` (`0xFC 0x0A 0x00 0x00`): checks `zext32(dst) + zext32(n) ≤ᵤ memLen` and
-`zext32(src) + zext32(n) ≤ᵤ memLen` in 64-bit before executing overlap-safe forward/backward copy;
-traps with zero writes if OOB. -/
+/-- Emit `memory.copy` (`0xFC 0x0A 0x00 0x00`): checks `zext32(dst) + zext32(n) ≤ᵤ memLen`,
+`zext32(src) + zext32(n) ≤ᵤ memLen`, and upfront fuel sufficiency before executing overlap-safe
+forward/backward copy; traps with zero writes on OOB or OOF. -/
 @[expose] def emitMemCopy {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
     (vmCtx fuel : Arg V T.i64) (dst32 src32 n32 : Arg V T.i32)
     (k : Arg V T.i64 → Expr V L (wasmRetSig retTys)) : Expr V L (wasmRetSig retTys) :=
@@ -485,18 +497,19 @@ traps with zero writes if OOB. -/
     .let_ (.mk (.cmp .ule T.i64) (.var srcEnd.1, memLen, ())) fun okSrc =>
     .let_ (.mk (.and .bool) (.var okDst.1, .var okSrc.1, ())) fun inBnd =>
     .jnz (.var inBnd.1)
-      (.group (sig := [[T.i64]])
-        (fun _ => .cons (fun xs => k (.var xs.1)) .nil)
-        (fun (jAfter, ()) =>
-          .let_ (.mk (.cmp .ule T.i64) (.var dst64.1, .var src64.1, ())) fun isFwd =>
-          .jnz (.var isFwd.1)
-            (.let_ (.mk (.add T.i64) (memBase, .var dst64.1, ())) fun dFwd =>
-             .let_ (.mk (.add T.i64) (memBase, .var src64.1, ())) fun sFwd =>
-               emitMemCopyLoop true retTys jAfter fuel (.var n64.1) (.var dFwd.1) (.var sFwd.1))
-            (.let_ (.mk (.add T.i64) (memBase, .var dstEnd.1, ())) fun dBwd =>
-             .let_ (.mk (.add T.i64) (memBase, .var srcEnd.1, ())) fun sBwd =>
-               emitMemCopyLoop false retTys jAfter fuel (.var n64.1)
-                 (.var dBwd.1) (.var sBwd.1))))
+      (emitBulkFuelCheck retTys fuel (.var n64.1)
+        (.group (sig := [[T.i64]])
+          (fun _ => .cons (fun xs => k (.var xs.1)) .nil)
+          (fun (jAfter, ()) =>
+            .let_ (.mk (.cmp .ule T.i64) (.var dst64.1, .var src64.1, ())) fun isFwd =>
+            .jnz (.var isFwd.1)
+              (.let_ (.mk (.add T.i64) (memBase, .var dst64.1, ())) fun dFwd =>
+               .let_ (.mk (.add T.i64) (memBase, .var src64.1, ())) fun sFwd =>
+                 emitMemCopyLoop true retTys jAfter fuel (.var n64.1) (.var dFwd.1) (.var sFwd.1))
+              (.let_ (.mk (.add T.i64) (memBase, .var dstEnd.1, ())) fun dBwd =>
+               .let_ (.mk (.add T.i64) (memBase, .var srcEnd.1, ())) fun sBwd =>
+                 emitMemCopyLoop false retTys jAfter fuel (.var n64.1)
+                   (.var dBwd.1) (.var sBwd.1)))))
       (mkTrapExpr retTys 1#32 fuel)
 
 /-! ## Relational Stack & Well-Formedness (`Wf`) Preservation -/
