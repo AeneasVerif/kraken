@@ -271,6 +271,12 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Watch
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Oracle
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail0
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail1
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail2
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail3
 
 set_option autoImplicit false
 

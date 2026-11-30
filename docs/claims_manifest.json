@@ -690,6 +690,9 @@
       "file": "LeanQbe/Claims/Core/VibesatGf2.lean",
       "module": "LeanQbe.Claims.Core.VibesatGf2",
       "theorems": [
+        "LeanQbe.Claims.Core.VibesatGf2.vibesatHostModule_ok",
+        "LeanQbe.Claims.Core.VibesatGf2.vibesat_solve_bytes_unsat",
+        "LeanQbe.Claims.Core.VibesatGf2.vibesat_unsat_nv",
         "LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc",
         "LeanQbe.Claims.Core.VibesatGf2.host_wf"
       ],
@@ -697,7 +700,7 @@
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "Wasm Vibesat SCC pilot validity theorems (C0 host WP and LinkedCerts are WIP)."
+      "notes": "Vibesat 436-fn C0 host ModuleOk, IR execution UNSAT soundness/NV, and Wasm XorGauss SFI isolation (dual-arch LinkedCerts live in Vibesat/Link/{Amd64,Arm64}.lean)."
     },
     {
       "id": "lcnf_perceus",

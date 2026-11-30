@@ -12,6 +12,9 @@ LeanQbe.Claims.Core.Xed LeanQbe.Claims.Core.Xed.decodes_prefix_free
 LeanQbe.Claims.Core.Xed LeanQbe.Claims.Core.Xed.decodeOne_sound
 LeanQbe.Claims.Core.Xed LeanQbe.Claims.Core.Xed.decodeOne_complete
 LeanQbe.Claims.Core.ExportCnf LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.vibesatHostModule_ok
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.vibesat_solve_bytes_unsat
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.vibesat_unsat_nv
 LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.unsat_of_xorVars_nil
 LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.xorPackedRowSound_xor
 LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc
