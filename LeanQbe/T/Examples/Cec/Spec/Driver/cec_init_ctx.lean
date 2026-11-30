@@ -32,6 +32,8 @@ open LeanQbe.T.Examples.Bitblast.Ref
             ctxAddr = workPtr ∧
             s.work_base = workPtr ∧
             s.work_end.toNat = workPtr.toNat + workCap.toNat ∧
+            s.prob_ptr = probPtr ∧
+            (¬ hintsBs.isEmpty → s.hints_ptr = hintsPtr) ∧
             s.out_ok = 0#32 ∧ s.cex_found = 0#32 ∧
             CecExecInv s b probBs hintsBs orig ng outs ∧
             (cecFullMem s b probBs hintsBs ⋆ R) m') →
