@@ -675,34 +675,37 @@ into a `NatSem` operating directly on `Nat`-encoded code blobs. -/
     (entryName : String := "main") : NatSem where
   arch := sem.arch
   wp := fun code entry input Q =>
+    let abi := NativeAbi.ofArgs #[.imm input.toUInt64]
     sem.wp
       { arch := sem.arch, text := decodeByteArray code, entries := [(entryName, entry)] }
-      entryName #[.imm input.toUInt64]
+      entryName abi (abi.guardDom fun ins => ins.isEmpty)
       (fun ins rc => ins = #[] → Q rc.toNat)
   wp_mono := fun himpl hwp =>
-    sem.wp_mono (fun _ rc hP hins => himpl rc.toNat (hP hins)) hwp
+    sem.wp_mono (fun _ rc _ hP hins => himpl rc.toNat (hP hins)) hwp
 
 public theorem mayReturn_of_codeImage_returns
     {sem : NativeSem} {entryName : String} {blob : NatCodeBlob}
     {input : Nat} {rc : BitVec 64}
     (hret : (blob.toCodeImage entryName).Returns sem entryName
-      #[.imm input.toUInt64] #[] rc) :
+      (NativeAbi.ofArgs #[.imm input.toUInt64]) #[] rc) :
     NatMayReturn (NatSem.ofNativeSem sem entryName) blob input rc.toNat := by
   intro Q hspec
-  rcases hspec with ⟨harch, ⟨_, hlt⟩, hwp⟩
+  rcases hspec with ⟨harch, _, hwp⟩
   have harch' : blob.arch = sem.arch := harch
   have himg : blob.toCodeImage entryName =
       { arch := sem.arch, text := decodeByteArray blob.code,
         entries := [(entryName, blob.entry)] } := by
     simp [NatCodeBlob.toCodeImage, harch']
-  have hwf : (blob.toCodeImage entryName).WellFormed sem entryName #[.imm input.toUInt64] := by
-    refine ⟨harch', ⟨blob.entry, ?_, ?_⟩, by simp⟩
-    · simp [NatCodeBlob.toCodeImage, CodeImage.entry?]
-    · simpa [NatCodeBlob.toCodeImage, decodeByteArray_size] using hlt
-  have hwp' : sem.wp (blob.toCodeImage entryName) entryName #[.imm input.toUInt64]
-      (fun ins r => ins = #[] → Q r.toNat) := by
+  have hdom :
+      ((NativeAbi.ofArgs #[.imm input.toUInt64]).guardDom fun ins => ins.isEmpty) #[] = true := by
+    simp [NativeAbi.guardDom, NativeAbi.wellFormed, NativeAbi.ofArgs]
+  have hwp' :
+      sem.wp (blob.toCodeImage entryName) entryName
+        (NativeAbi.ofArgs #[.imm input.toUInt64])
+        ((NativeAbi.ofArgs #[.imm input.toUInt64]).guardDom fun ins => ins.isEmpty)
+        (fun ins r => ins = #[] → Q r.toNat) := by
     rw [himg]
     exact hwp
-  exact hret (fun ins r => ins = #[] → Q r.toNat) ⟨hwf, hwp'⟩ rfl
+  exact sem.wp_sound hwp' hdom hret rfl
 
 end LeanQbe.T.Native
