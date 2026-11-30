@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Heap
 
@@ -36,7 +36,6 @@ public theorem kissat_pop_heap_wp (Γ : Env)
     ∀ xs m Q X, popHeapSpec xs m Q X → Func.wp Γ kissat_pop_heap_body xs m Q X := by
   rintro ⟨p, ⟨⟩⟩ m Q X ⟨h, hp, ps, sc, R, hok, hm, hQ⟩
   obtain ⟨hcv_lt, hhp_len, hps_len, hsc_len⟩ := hok
-  dsimp only [HeapMem] at hm
   have hself := fullHdr_set_heap_len_self h
   sym =>
     fsteps_nogrp
@@ -109,13 +108,10 @@ public theorem kissat_pop_heap_wp (Γ : Env)
                         heapOk_upd (heapOk_set_heap_len _ ⟨hcv_lt, hhp_len, hps_len, hsc_len⟩)
                           (by simp [hhp1]) (by simp [hps1]),
                         ?_, ?_⟩
-                      · dsimp only [HeapMem]
-                        rw [hh1.1, hh1.2.1, hh1.2.2.1]
-                        framecalc
+                      · framecalc
                       · intro hp2 ps2 m2 hhp2 hps2 hm2
-                        dsimp only [HeapMem] at hm2
-                        rw [hh1.1, hh1.2.1, hh1.2.2.1] at hm2
-                        exact hJ2 (hp2, ps2) m2 ⟨by simp [hhp1, hhp2], by simp [hps1, hps2], hm2⟩
+                        exact hJ2 (hp2, ps2) m2
+                          ⟨by simp [hhp1, hhp2], by simp [hps1, hps2], by framecalc⟩
                   · ftactic => exact hJ2 (hp1, ps1) m1 ⟨hhp1, hps1, hm1⟩
                   · ftactic => exact hJ2 (hp1, ps1) m1 ⟨hhp1, hps1, hm1⟩
             · intro J1 hJ1

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.Base
+public import LeanQbe.T.Logic.FrameCalc.Registry
 
 /-!
 # Shared Pure Helper Lemmas for `Proofs.Heap` (`Proofs.Heap.Basic`)
@@ -18,8 +19,18 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Heap
 
+open Std.ExtHashMap
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
+
+/-- `framecalc` definitional equation for `HeapMem` (enables on-demand unfolding and repacking). -/
+@[framecalc] public theorem heapMem_eq (p : BitVec 64) (h : FullHdr)
+    (hp ps : List (BitVec 32)) (sc : List (BitVec 64)) :
+    HeapMem p h hp ps sc =
+      (Eq (h.At p) ⋆ array (t := i32) h.heap hp ⋆ array (t := i32) h.pos ps ⋆
+        array64 h.score sc) :=
+  rfl
 
 /-- Updating `FullHdr.heap_len` preserves `HeapOk`. -/
 public theorem heapOk_set_heap_len {h : FullHdr} {hp ps : List (BitVec 32)} {sc : List (BitVec 64)}
