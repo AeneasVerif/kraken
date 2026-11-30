@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.MainLemmas
+public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.Arm64.Targ
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.IselLemmas4
@@ -18,19 +19,26 @@ public import LeanQbe.T.Logic.Mem
    module `M`, and `compileModule armTarget.toIsa armLegalTarget ... = .ok (code, bounds)`,
    every compiled function in `bounds` is defined in `host.prog` and satisfies `armTarget.FnSpec`
    against the legalized `Env.ofModule M Γ` contract.
-2. `armTarget_toIsa`, `armGprSpec`, `armFrameSpec`, `armLabelClean`: Verify scalar AAPCS64
-   instruction selection (`GprTarget`), `X30`/`SP` frame rules, and clean labels.
-3. `isEven_arm64_correct` & `tracer_arm64_correct` (+ concrete `*_nonvacuous` runs): Closed
-   `Eventually (step1 Host.exe)` soundness for mutual recursion and stateful loads/stores.
+2. `linkedCert_arm64_fnSpec`: Arbitrary-`Host` soundness for any closed acyclic AAPCS64
+   `LinkedCert` (symmetric with `Claims/X64/Compiler.lean`).
+3. `armTarget_toIsa`, `armGprSpec`, `armFrameSpec` / `arm_frameSpec`, `armLabelClean`: Verify
+   scalar AAPCS64 instruction selection (`GprTarget`), exact `FrameSpec armMach armFrame
+   armCondReads armFramePreds` (`SP % 16 = 0`, `X30 = ra`, `region sp 0`), and clean labels.
+4. `isEven_arm64_correct` & `tracer_arm64_correct` (+ concrete `isEven_4`, `isEven_5`,
+   `recSum_normal`, `recSum_out_of_fuel`, `tracer` non-vacuity runs): Closed
+   `Eventually (step1 Host.exe)` soundness for mutual recursion, fuel-guarded exit calls, and
+   stateful loads/stores.
 
 ## Trusted Definitions (TCB)
-* Kraken AArch64 semantics (`Host`, `step1`, `Host.exe`, `MachineData`, `Mem 64`).
+* Kraken AArch64 semantics (`Host`, `step1`, `Host.exe`, `MachineData`, `Mem 64`, restated in
+  `LeanQbe/Claims/Arm64/Machine.lean`).
 * QBE IR AST, `Func.wp`, `Env.ofModule`, `Module.checkAcyclic`, `LegalTarget`, `cell64`, `region`.
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **Abstract Kraken directives**: Targets directives (`code.IsInfixAt`); assembled bytes, ELF
+## Explicit Non-Claims / Known Gaps
+* **L2 Kraken assembly directives**: Targets directives (`code.IsInfixAt`); assembled bytes, ELF
   `.o`, and JIT mapping live in `AsmAndJit.lean`.
-* **Scalar AAPCS64 only**: Disables FP/vector banks (`VReg := Empty`).
+* **Scalar AAPCS64 only**: Disables FP/vector banks (`VReg := Empty`); `X18` and `d8..d15` are
+  unstated in `Restored`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
 -/
 
@@ -111,6 +119,19 @@ theorem compile_arm64_sound (host : Host) (M : Module) (Γ : Env)
   LeanQbe.T.compile_sound armTarget host armLegalTarget M Γ extCallees exits nX hints
     code bounds k₀ hcm hc hu hacyc hwf hsupp hwp hext hext_uniq hexits
 
+/-- Arbitrary-`Host` Kraken AArch64 soundness for any closed acyclic AAPCS64 `LinkedCert`. -/
+theorem linkedCert_arm64_fnSpec {mod : Module} {nX maxBound : Nat}
+    (cert : LinkedCert armTarget armLayout armLegalTarget armLabelClean mod [] [] nX maxBound)
+    (h : _root_.Host) (Γ : Env) (k₀ : Nat) (hc : cert.code.IsInfixAt h.prog k₀)
+    (hu : armTarget.LabelsUnique h) (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
+    (hleg : LegalSigAll armLegalTarget mod.fns)
+    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X)
+    {f : Fn} (hf : f ∈ mod.fns)
+    (hnoex : ∀ args m Q X X', Γ f.name f.as f.rs args m Q X → Γ f.name f.as f.rs args m Q X') :
+    armTarget.Defined h f.name ∧
+      armTarget.FnSpec h f.name (Γ f.name f.as f.rs) (cert.bound f.name) nX :=
+  cert.fnSpec_noExit_of_legalSigAll h Γ k₀ hc hu hacyc hwf hleg hwp hf hnoex
+
 /-- Unfolded `armTarget.toIsa` projection (scalar `Reg`, `VReg := Empty`). -/
 theorem armTarget_toIsa :
     armTarget.toIsa =
@@ -125,9 +146,14 @@ theorem armTarget_toIsa :
 /-- Verified AArch64 GPR instruction selection contract. -/
 theorem armGprSpec : GprTarget armMach armGpr armScratch := LeanQbe.T.Arm64.armGprSpec
 
-/-- Verified AAPCS64 `X30`/`SP` frame prologue/epilogue contract. -/
-theorem armFrameSpec : Nonempty (FrameTarget armMach armFrame armCondReads) :=
-  ⟨LeanQbe.T.Arm64.armFrameSpec⟩
+/-- Exact verified AAPCS64 `X30`/`SP` frame contract (`T/Arm64/Targ.lean:196`, binding
+`armFramePreds`: `SP % 16 = 0`, `X30 = ra`, `region sp 0`). -/
+theorem armFrameSpec : FrameSpec armMach armFrame armCondReads armFramePreds :=
+  LeanQbe.T.Arm64.arm_frameSpec
+
+/-- Alias matching `LeanQbe.T.Arm64.arm_frameSpec` naming. -/
+theorem arm_frameSpec : FrameSpec armMach armFrame armCondReads armFramePreds :=
+  LeanQbe.T.Arm64.arm_frameSpec
 
 /-- Label hygiene (`Rega.LabelClean`) for lowered AArch64 instructions. -/
 theorem armLabelClean : Rega.LabelClean armTarget.toIsa := LeanQbe.T.Arm64.armLabelClean
@@ -172,6 +198,31 @@ theorem isEven_4_arm64_nonvacuous :
       ⟨evenOddState 4 4#64, Labels.label "isEven"⟩ :=
   LeanQbe.T.Arm64.LinkRec.isEven_4_arm64_nonvacuous
 
+/-- Concrete second-verdict witness: `isEven(5) = 0` on `evenOddCompiled.host`. -/
+theorem isEven_5_arm64_nonvacuous :
+    letI : Host := evenOddHost
+    Eventually (step1 Host.exe)
+      (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
+      ⟨evenOddState 5 5#64, Labels.label "isEven"⟩ :=
+  LeanQbe.T.Arm64.LinkRec.isEven_5_arm64_nonvacuous
+
+/-- Concrete recursive witness: `recSum(3, 5) = 6` (`T/Arm64/LinkRec.lean:238`). -/
+theorem recSum_normal_arm64_nonvacuous :
+    letI : Host := recSumHost
+    Eventually (step1 Host.exe)
+      (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 6#64)
+      ⟨recSumState 5 3#64 5#64, Labels.label "recSum"⟩ :=
+  LeanQbe.T.Arm64.LinkRec.recSum_normal_arm64_nonvacuous
+
+/-- Concrete exit-path witness: `recSum(5, 2)` transfers to `"out_of_fuel"` with `X0 = 3`. -/
+theorem recSum_out_of_fuel_arm64_nonvacuous :
+    letI : Host := recSumHost
+    Eventually (step1 Host.exe)
+      (fun st => st.pc = Labels.label "out_of_fuel" ∧
+        (st.data.regs.getXReg .X0).toBitVec = 3#64)
+      ⟨recSumState 2 5#64 2#64, Labels.label "recSum"⟩ :=
+  LeanQbe.T.Arm64.LinkRec.recSum_out_of_fuel_arm64_nonvacuous
+
 /-- Concrete non-vacuous execution witness of `tracer(40, 2, 0x1000)` -> `42#64`. -/
 theorem tracer_arm64_nonvacuous :
     letI : Host := tracerHost
@@ -184,16 +235,42 @@ theorem tracer_arm64_nonvacuous :
   LeanQbe.T.Arm64.Litmus.tracer_arm64_nonvacuous
 end
 
-#print axioms LeanQbe.Claims.Arm64.Compiler.armDefined_def
-#print axioms LeanQbe.Claims.Arm64.Compiler.armFnSpec_def
-#print axioms LeanQbe.Claims.Arm64.Compiler.isEvenVal_def
-#print axioms LeanQbe.Claims.Arm64.Compiler.compile_arm64_sound
-#print axioms LeanQbe.Claims.Arm64.Compiler.armTarget_toIsa
-#print axioms LeanQbe.Claims.Arm64.Compiler.armGprSpec
-#print axioms LeanQbe.Claims.Arm64.Compiler.armFrameSpec
-#print axioms LeanQbe.Claims.Arm64.Compiler.armLabelClean
-#print axioms LeanQbe.Claims.Arm64.Compiler.isEven_arm64_correct
-#print axioms LeanQbe.Claims.Arm64.Compiler.tracer_arm64_correct
-#print axioms LeanQbe.Claims.Arm64.Compiler.isEven_4_arm64_nonvacuous
-#print axioms LeanQbe.Claims.Arm64.Compiler.tracer_arm64_nonvacuous
+/--
+info: 'LeanQbe.Claims.Arm64.Compiler.compile_arm64_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms LeanQbe.Claims.Arm64.Compiler.compile_arm64_sound
+/--
+info: 'LeanQbe.Claims.Arm64.Compiler.linkedCert_arm64_fnSpec' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.Compiler.linkedCert_arm64_fnSpec
+/--
+info: 'LeanQbe.Claims.Arm64.Compiler.armFrameSpec' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms LeanQbe.Claims.Arm64.Compiler.armFrameSpec
+/--
+info: 'LeanQbe.Claims.Arm64.Compiler.isEven_arm64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms LeanQbe.Claims.Arm64.Compiler.isEven_arm64_correct
+/--
+info: 'LeanQbe.Claims.Arm64.Compiler.tracer_arm64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms LeanQbe.Claims.Arm64.Compiler.tracer_arm64_correct
+/--
+info: 'LeanQbe.Claims.Arm64.Compiler.recSum_normal_arm64_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.Compiler.recSum_normal_arm64_nonvacuous
+/--
+info: 'LeanQbe.Claims.Arm64.Compiler.recSum_out_of_fuel_arm64_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.Compiler.recSum_out_of_fuel_arm64_nonvacuous
 end LeanQbe.Claims.Arm64.Compiler
