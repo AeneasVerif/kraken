@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/check_readme_claims.py and its preflight/check hooks."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import check_readme_claims as crc  # noqa: E402
+
+
+def _write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _make_sample_repo(
+    tmp: Path,
+    *,
+    readme: str | None = None,
+    manifest: dict | None = None,
+    lean_files: dict[str, str] | None = None,
+    headline_files: dict[str, str] | None = None,
+) -> Path:
+    default_lean = {
+        "LeanQbe/T/Sample.lean": (
+            "section Generic\n"
+            "variable [hh : Host]\n"
+            "theorem sample_arbitrary : x64Target.FnSpec hh \"f\" env 0 0 := sorry\n"
+            "end Generic\n"
+            "theorem direct_host (host : T.mach.Host) : T.FnSpec host \"g\" env 0 0 := by exact h\n"
+        )
+    }
+    for rel, body in (lean_files if lean_files is not None else default_lean).items():
+        _write(tmp / rel, body)
+
+    default_headlines = {
+        "scripts/headlines.d/sample.txt": (
+            "LeanQbe.T.Sample LeanQbe.T.Sample.sample_arbitrary\n"
+            "LeanQbe.T.Sample LeanQbe.T.Sample.direct_host\n"
+        )
+    }
+    for rel, body in (headline_files if headline_files is not None else default_headlines).items():
+        _write(tmp / rel, body)
+
+    default_readme = (
+        "# Sample\n\n"
+        "See [Sample](LeanQbe/T/Sample.lean#L1-L4) and [dir](LeanQbe/T).\n"
+        "Files: <!-- count:sample_src -->1<!-- /count -->.\n\n"
+        "## Work in Progress\n"
+        "- `XedMatchesKraken` is WIP.\n"
+    )
+    _write(tmp / "LeanQbe-README.md", readme if readme is not None else default_readme)
+
+    default_manifest = {
+        "schema_version": 1,
+        "readme": "LeanQbe-README.md",
+        "counts": {"sample_src": "LeanQbe/T/*.lean"},
+        "unlanded_denylist_in_status_table": ["XedMatchesKraken", "CecSound"],
+        "claims": [
+            {
+                "id": "sample_claim",
+                "workstream": "Sample",
+                "status": "landed",
+                "file": "LeanQbe/T/Sample.lean",
+                "module": "LeanQbe.T.Sample",
+                "theorems": [
+                    "LeanQbe.T.Sample.sample_arbitrary",
+                    "LeanQbe.T.Sample.direct_host",
+                ],
+                "layout": "arbitrary_host",
+                "forbid_hypotheses": ["ModuleOk"],
+                "axioms": "std3",
+                "headlines_file": "scripts/headlines.d/sample.txt",
+            }
+        ],
+    }
+    _write(
+        tmp / "docs" / "claims_manifest.json",
+        json.dumps(manifest if manifest is not None else default_manifest, indent=2),
+    )
+    return tmp
+
+
+class TestRealRepoClaimsGuard(unittest.TestCase):
+    def test_real_repo_passes_fast_and_verify_headlines(self) -> None:
+        errors = crc.run_checks(REPO_ROOT, fast=True, verify_headlines=True)
+        self.assertEqual(errors, [])
+
+    def test_real_repo_live_count_globs(self) -> None:
+        manifest = json.loads(
+            (REPO_ROOT / "docs" / "claims_manifest.json").read_text(encoding="utf-8")
+        )
+        counts = {
+            k: crc.compute_glob_count(REPO_ROOT, pat)
+            for k, pat in manifest["counts"].items()
+        }
+        for key in ("kissat_src_files", "kissat_spec_files", "kissat_proofs_files", "xed_datafiles"):
+            self.assertIn(key, counts)
+            self.assertGreater(counts[key], 0)
+
+    def test_hooks_present_in_preflight_and_check_scripts(self) -> None:
+        preflight = (REPO_ROOT / "scripts" / "preflight.sh").read_text(encoding="utf-8")
+        check = (REPO_ROOT / "scripts" / "check.sh").read_text(encoding="utf-8")
+        self.assertIn("check_readme_claims.py", preflight)
+        self.assertIn("--fast", preflight)
+        self.assertIn("check_readme_claims.py", check)
+        self.assertIn("--verify-headlines", check)
+
+
+class TestLinksAndCounts(unittest.TestCase):
+    def test_valid_links_external_fragments_and_fences_pass(self) -> None:
+        readme = (
+            "# Title\n\n"
+            "[ok](LeanQbe/T/Sample.lean#L1-L4) "
+            "[dir](LeanQbe/T) "
+            "[ext](https://example.com/missing.md) "
+            "[anchor](#title) "
+            "[mail](mailto:test@example.com) "
+            "`[inline](Missing/File.lean)`\n\n"
+            "```markdown\n[fenced](Also/Missing.lean)\n```\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), readme=readme)
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=True), [])
+
+    def test_broken_relative_link_rejected(self) -> None:
+        readme = "# Title\n\nSee [broken](LeanQbe/T/Missing.lean#L10).\n"
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), readme=readme)
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertTrue(any("broken relative link" in e and "Missing.lean" in e for e in errs))
+
+    def test_escaping_relative_link_rejected(self) -> None:
+        readme = "# Title\n\nSee [escape](../../etc/passwd).\n"
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), readme=readme)
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertTrue(any("escapes repo root" in e for e in errs))
+
+    def test_stale_count_tag_rejected(self) -> None:
+        readme = "# Title\n\nCount: <!-- count:sample_src -->99<!-- /count --> files.\n"
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), readme=readme)
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("stale count tag 'sample_src'" in e and "99" in e and "1" in e for e in errs)
+            )
+
+    def test_unknown_count_id_rejected(self) -> None:
+        readme = "# Title\n\nCount: <!-- count:nonexistent -->1<!-- /count -->.\n"
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), readme=readme)
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertTrue(any("unknown count tag id 'nonexistent'" in e for e in errs))
+
+    def test_compute_glob_count_brace_and_recursive_exact(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write(root / "a" / "x.lean", "")
+            _write(root / "a" / "sub" / "y.lean", "")
+            _write(root / "b" / "z.txt", "")
+            _write(root / "c" / "w.txt", "")
+            self.assertEqual(crc.compute_glob_count(root, "a/**/*.lean"), 2)
+            self.assertEqual(crc.compute_glob_count(root, "{b,c}/*.txt"), 2)
+
+
+class TestUnlandedDenylist(unittest.TestCase):
+    def test_denylist_in_table_above_wip_rejected(self) -> None:
+        readme = (
+            "# Status\n\n"
+            "| Workstream | Status | Theorem |\n"
+            "| --- | --- | --- |\n"
+            "| XED | Verified | `XedMatchesKraken` |\n\n"
+            "## Work in Progress\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), readme=readme)
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertTrue(any("unlanded identifier 'XedMatchesKraken'" in e for e in errs))
+
+    def test_denylist_positive_claim_same_line_with_second_wip_sentence_rejected(self) -> None:
+        readme = (
+            "# Status\n\n"
+            "We proved `CecSound`. Other modules are in progress.\n\n"
+            "## Work in Progress\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), readme=readme)
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertTrue(any("unlanded identifier 'CecSound'" in e for e in errs))
+
+    def test_denylist_in_progress_sentence_exempt_and_below_wip_allowed(self) -> None:
+        readme = (
+            "# Status\n\n"
+            "- Connecting `XedDb.Decodes` to x86-64 (`XedMatchesKraken`) is in progress.\n\n"
+            "## Work in Progress\n"
+            "- `CecSound` is planned.\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), readme=readme)
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
+
+    def test_denylist_allowed_once_landed_in_manifest(self) -> None:
+        readme = "# Status\n\n`CecSound` is proved in `LeanQbe/T/Sample.lean`.\n"
+        lean = {
+            "LeanQbe/T/Sample.lean": "theorem CecSound [hh : Host] : T.FnSpec hh \"c\" env 0 0 := sorry\n"
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {},
+            "unlanded_denylist_in_status_table": ["CecSound"],
+            "claims": [
+                {
+                    "id": "cec_landed",
+                    "workstream": "CEC",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "module": "LeanQbe.T.Sample",
+                    "theorems": ["CecSound"],
+                    "layout": "arbitrary_host",
+                    "forbid_hypotheses": ["ModuleOk"],
+                    "axioms": "std3",
+                    "headlines_file": "",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td), readme=readme, manifest=manifest, lean_files=lean, headline_files={}
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
+
+
+class TestSignatureAndHypothesisGuards(unittest.TestCase):
+    def test_arbitrary_host_violated_by_cert_host_conclusion(self) -> None:
+        lean = {
+            "LeanQbe/T/Sample.lean": (
+                "theorem bad_host [hh : Host] (wf : Foo := bar) :\n"
+                "    x64Target.FnSpec cert.host \"f\" env 0 0 := by exact h\n"
+            )
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {"sample_src": "LeanQbe/T/*.lean"},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "bad_host_claim",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "module": "LeanQbe.T.Sample",
+                    "theorems": ["bad_host"],
+                    "layout": "arbitrary_host",
+                    "forbid_hypotheses": ["ModuleOk"],
+                    "axioms": "std3",
+                    "headlines_file": "",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td), manifest=manifest, lean_files=lean, headline_files={}
+            )
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("concludes FnSpec over concrete 'cert.host'", errs[0])
+
+    def test_theorem_name_substring_of_keyword_and_parenthesized_cert_host(self) -> None:
+        lean = {
+            "LeanQbe/T/Sample.lean": (
+                "  public theorem rem [hh : Host] : x64Target.FnSpec hh \"rem\" env 0 0 := sorry\n"
+                "theorem bad_paren [hh : Host] : x64Target.FnSpec (cert.host) \"bad\" env 0 0 := sorry\n"
+            )
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {"sample_src": "LeanQbe/T/*.lean"},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "sub_ok",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "module": "LeanQbe.T.Sample",
+                    "theorems": ["rem"],
+                    "layout": "arbitrary_host",
+                    "forbid_hypotheses": ["ModuleOk"],
+                    "axioms": "std3",
+                    "headlines_file": "",
+                },
+                {
+                    "id": "paren_bad",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "module": "LeanQbe.T.Sample",
+                    "theorems": ["bad_paren"],
+                    "layout": "arbitrary_host",
+                    "forbid_hypotheses": ["ModuleOk"],
+                    "axioms": "std3",
+                    "headlines_file": "",
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td), manifest=manifest, lean_files=lean, headline_files={}
+            )
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("concludes FnSpec over concrete '(cert.host)'", errs[0])
+
+    def test_arbitrary_host_missing_quantifier_even_if_in_comment(self) -> None:
+        lean = {
+            "LeanQbe/T/Sample.lean": (
+                "/-- fake binder [hh : Host] in docstring -/\n"
+                "theorem no_host_binder : x64Target.FnSpec myHost \"f\" env 0 0 := sorry\n"
+            )
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {"sample_src": "LeanQbe/T/*.lean"},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "no_quant",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "module": "LeanQbe.T.Sample",
+                    "theorems": ["no_host_binder"],
+                    "layout": "arbitrary_host",
+                    "forbid_hypotheses": [],
+                    "axioms": "std3",
+                    "headlines_file": "",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td), manifest=manifest, lean_files=lean, headline_files={}
+            )
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("does not quantify over a Host binder", errs[0])
+
+    def test_landed_forbids_module_ok_parameter_but_compilation_only_allows(self) -> None:
+        lean = {
+            "LeanQbe/T/Sample.lean": (
+                "theorem bad_landed [hh : Host] (hM : ModuleOk G m) :\n"
+                "    T.FnSpec hh \"f\" env 0 0 := sorry\n"
+                "theorem concludes_module_ok (hValid : Valid m) :\n"
+                "    ModuleOk G m := sorry\n"
+            )
+        }
+        for status, expect_error in (("landed", True), ("compilation_only", False)):
+            manifest = {
+                "readme": "LeanQbe-README.md",
+                "counts": {"sample_src": "LeanQbe/T/*.lean"},
+                "unlanded_denylist_in_status_table": [],
+                "claims": [
+                    {
+                        "id": "c1",
+                        "workstream": "Sample",
+                        "status": status,
+                        "file": "LeanQbe/T/Sample.lean",
+                        "module": "LeanQbe.T.Sample",
+                        "theorems": ["bad_landed"],
+                        "layout": "arbitrary_host",
+                        "forbid_hypotheses": ["ModuleOk"],
+                        "axioms": "std3",
+                        "headlines_file": "",
+                    },
+                    {
+                        "id": "c2",
+                        "workstream": "Sample",
+                        "status": "landed",
+                        "file": "LeanQbe/T/Sample.lean",
+                        "module": "LeanQbe.T.Sample",
+                        "theorems": ["concludes_module_ok"],
+                        "layout": "n/a",
+                        "forbid_hypotheses": ["ModuleOk"],
+                        "axioms": "std3",
+                        "headlines_file": "",
+                    },
+                ],
+            }
+            with tempfile.TemporaryDirectory() as td:
+                root = _make_sample_repo(
+                    Path(td), manifest=manifest, lean_files=lean, headline_files={}
+                )
+                errs = crc.run_checks(root, fast=True, verify_headlines=False)
+                if expect_error:
+                    self.assertEqual(len(errs), 1)
+                    self.assertIn("forbidden hypothesis 'ModuleOk'", errs[0])
+                else:
+                    self.assertEqual(errs, [])
+
+    def test_private_or_missing_theorem_rejected(self) -> None:
+        lean = {
+            "LeanQbe/T/Sample.lean": "private theorem hidden [Host] : True := trivial\n"
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {"sample_src": "LeanQbe/T/*.lean"},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "priv",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "theorems": ["hidden"],
+                    "layout": "n/a",
+                    "axioms": "std3",
+                    "headlines_file": "",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td), manifest=manifest, lean_files=lean, headline_files={}
+            )
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("not found as theorem/public theorem", errs[0])
+
+
+class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
+    def test_claims_dir_clean_passes_ignoring_comments_and_strings(self) -> None:
+        boundary_file = "\n".join(["-- line"] * 399) + "\ntheorem core_ok : True := trivial\n"
+        lean = {
+            "LeanQbe/T/Sample.lean": "theorem ok [Host] : True := trivial\n",
+            "LeanQbe/Claims/Core/Summary.lean": (
+                "import LeanQbe.T.MainLemmas\n"
+                "/-- Comments may mention sorry, axiom, Kraken.X64 safely. -/\n"
+                "def note : String := \"native_decide\"\n"
+                "theorem core_ok : True := trivial\n"
+            ),
+            "LeanQbe/Claims/Core/AtLimit.lean": boundary_file,
+            "LeanQbe/Claims/X64/Summary.lean": (
+                "import LeanQbe.T.Amd64.KissatPlain\n"
+                "theorem x64_ok [Host] : True := trivial\n"
+            ),
+            "LeanQbe/Claims/Arm64/Summary.lean": (
+                "import LeanQbe.T.Arm64.KissatPlain\n"
+                "theorem arm_ok [Host] : True := trivial\n"
+            ),
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Ok\n",
+                manifest=manifest,
+                lean_files=lean,
+                headline_files={},
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
+
+    def test_claims_dir_line_limit_forbidden_tokens_and_isa_isolation(self) -> None:
+        long_file = "\n".join(["-- line"] * 401) + "\n"
+        lean = {
+            "LeanQbe/Claims/Core/TooLong.lean": long_file,
+            "LeanQbe/Claims/Core/BadImport.lean": "import Kraken.X64.Semantics\n",
+            "LeanQbe/Claims/Core/BadSorry.lean": "theorem bad : False := by sorry\n",
+            "LeanQbe/Claims/X64/BadCross.lean": "import LeanQbe.T.Arm64.LratBytes\n",
+            "LeanQbe/Claims/Arm64/BadCross.lean": "import Kraken.X64.Semantics\n",
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Claims\n",
+                manifest=manifest,
+                lean_files=lean,
+                headline_files={},
+            )
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertTrue(any("401 lines (limit <= 400)" in e for e in errs))
+            self.assertTrue(any("Core/ Claims file must not import ISA module" in e for e in errs))
+            self.assertTrue(any("forbidden token 'sorry'" in e for e in errs))
+            self.assertTrue(any("X64/ Claims file must not import Arm64" in e for e in errs))
+            self.assertTrue(any("Arm64/ Claims file must not import X64" in e for e in errs))
+
+    def test_verify_headlines_detects_missing_entry_and_cli_exit_codes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                headline_files={
+                    "scripts/headlines.d/sample.txt": "LeanQbe.T.Sample LeanQbe.T.Sample.sample_arbitrary\n"
+                },
+            )
+            errs = crc.run_checks(root, fast=False, verify_headlines=True)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("direct_host", errs[0])
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "check_readme_claims.py"),
+                    "--root",
+                    str(root),
+                    "--fast",
+                    "--verify-headlines",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("direct_host", proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

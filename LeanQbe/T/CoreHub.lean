@@ -154,6 +154,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.Region
 public import LeanQbe.T.Logic.FrameCalc.Std.Store
 public import LeanQbe.T.Logic.FrameCalc.Steps
 public import LeanQbe.T.Logic.FrameCalc.Tactic
+public import LeanQbe.T.Logic.FrameCalcUpdNf
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops
@@ -166,6 +167,7 @@ public import LeanQbe.T.Logic.SepTree
 public import LeanQbe.T.Logic.SlabChain
 public import LeanQbe.T.Logic.SlabLayout
 public import LeanQbe.T.Logic.SpecTable
+public import LeanQbe.T.Logic.TailrecLoop
 public import LeanQbe.T.Logic.Vec
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.LoopRotate

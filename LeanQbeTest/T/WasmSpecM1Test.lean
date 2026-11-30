@@ -184,12 +184,17 @@ theorem m1_memFill_oof_atomic (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
     (sep_cast hm (by ac_rfl)), ?_⟩
+  simp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_, arg_var_val]
+  refine ⟨memLen, loadVal_cell64 (R := cell64 vmCtx memBase ⋆
+      cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
+    (sep_cast hm (by ac_rfl)), ?_⟩
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
   dsimp only [appendZeroLocals, zeroArgs, varsTup]
   have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
   repeat
     rw [lowerSeq_simple_step (hi := rfl)]
-    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, hLen, ↓reduceIte, SVal.ofArg]
+    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, getLocalWithOrigin, hLen,
+      ↓reduceIte]
   simp only [lowerSeq, emitMemFill, emitLoadMemLen]
   wasm_wp_let
   rw [wp_load_, arg_var_val]
@@ -224,12 +229,17 @@ theorem m1_memCopy_oof_atomic (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
     (sep_cast hm (by ac_rfl)), ?_⟩
+  simp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_, arg_var_val]
+  refine ⟨memLen, loadVal_cell64 (R := cell64 vmCtx memBase ⋆
+      cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
+    (sep_cast hm (by ac_rfl)), ?_⟩
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
   dsimp only [appendZeroLocals, zeroArgs, varsTup]
   have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
   repeat
     rw [lowerSeq_simple_step (hi := rfl)]
-    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, hLen, ↓reduceIte, SVal.ofArg]
+    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, getLocalWithOrigin, hLen,
+      ↓reduceIte]
   simp only [lowerSeq, emitMemCopy, emitLoadMemLen]
   wasm_wp_let
   rw [wp_load_, arg_var_val]
