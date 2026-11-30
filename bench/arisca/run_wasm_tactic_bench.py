@@ -31,8 +31,18 @@ import time
 from pathlib import Path
 from typing import Any
 
+def default_full_wasm_dir() -> Path:
+    """Resolve private per-user ARiSCA Wasm cache dir unless `$ARISCA_WASM_DIR` overrides."""
+    env_dir = os.environ.get("ARISCA_WASM_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".cache"
+    return base / "leanqbe" / "arisca_wasm_full"
+
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_FULL_WASM_DIR = Path("/tmp/leanqbe_wasm_arisca_full")
+DEFAULT_FULL_WASM_DIR = default_full_wasm_dir()
 DEFAULT_OUT_DIR = Path("/tmp/arisca_wasm_tactic_bench_out")
 GM_FLOOR_MS = 1.0
 
@@ -303,6 +313,9 @@ def run_part_a(args: argparse.Namespace, out_dir: Path,
     lean_tmp.mkdir(parents=True, exist_ok=True)
     wasm_dir = Path(args.wasm_dir)
     wasm_dir.mkdir(parents=True, exist_ok=True)
+    if wasm_dir.parent.name == "leanqbe":
+        os.chmod(wasm_dir.parent, 0o700)
+    os.chmod(wasm_dir, 0o700)
 
     # Resolve `lean` binary and `LEAN_PATH` once to avoid per-invocation `lake` overhead
     lean_bin = subprocess.check_output(

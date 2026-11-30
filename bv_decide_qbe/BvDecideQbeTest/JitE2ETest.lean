@@ -495,6 +495,7 @@ private def runBvSolveSuite : IO Unit := do
     s!"10/10 AOT-diff exact, {nRep}x DeMorgan={dtRep / nRep / 1000} us/call): PASS")
 
 def runAll : IO Unit := do
+  BvDecideQbe.selfTestJitObjSecurity
   runLatencyBenchmarks
   runLratSuite
   runKissatSuites
