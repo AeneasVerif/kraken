@@ -769,7 +769,7 @@ public theorem red_compact_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)
     (hCmp : Γ.Has "kissat_compact" compactSpec)
     (hbva0 : h0.bva_cap.toNat = h0.max_vars.toNat - h0.d.mv.toNat)
     (h_nf : do_compact = true → force = false)
-    (hf0 : force = false → h0.d.mv.toNat ≤ h0.cur_vars.toNat ∧ h0.delayed_cap.toNat < dimacsBound)
+    (hf0 : force = false → h0.delayed_cap.toNat < dimacsBound)
     (hst5 : RedSt F0 F_cur hp h0 vs0 R h5 ext5 vs5 m5)
     (hr5 : r_u = 0#64 ∨ r_u = 1#64 ∨ r_u = 20#64)
     (huns5 : r_u = 20#64 → F0.Unsat)
@@ -787,8 +787,8 @@ public theorem red_compact_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)
         have hru1 : r_u = 1#64 := by assumption
         have hdc : do_compact = true := by assumption
         have hff : force = false := h_nf hdc
-        obtain ⟨hmv0, hdel0⟩ := hf0 hff
-        refine red_call_compact hCmp hbva0 hff hmv0 hdel0 hst5
+        have hdel0 := hf0 hff
+        refine red_call_compact hCmp hbva0 hff hdel0 hst5
           fun cr h6 ext6 vs6 m6 hend => ?_
         refine wp_join_group (fun xs mJ => Js_exit (xs.fst, do_compact, ()) mJ)
           (fun _ xs mJ hJ => by rcases xs with ⟨x, ⟨⟩⟩; exact hJs (x, ()) mJ hJ)

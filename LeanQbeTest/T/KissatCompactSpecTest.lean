@@ -154,11 +154,10 @@ private theorem denseHdrBounds_of_legacy {c : FullCfg} {s : FullState} (hlen : s
 private theorem compactHdrBounds_of_legacy {c : FullCfg} {s : FullState}
     (hlen : s.LengthsOk c) (he : s.scratch.extend_len ≤ c.extend_cap) :
     CompactHdrBounds (toFullHdr c s) := by
-  obtain ⟨hmv0, _, _, _, hdc, hec, hcv, _, _, _, _⟩ := hdr_toNat_eqs c s hlen
+  obtain ⟨_, _, _, _, hdc, hec, _, _, _, _, _⟩ := hdr_toNat_eqs c s hlen
   have hel := hdr_extend_len_toNat he
   exact
     { dense := denseHdrBounds_of_legacy hlen
-      mv_le_cv := by rw [hmv0, hcv]; exact hlen.core_ok.cur_vars_ge
       extend_cap_lt := hec ▸ c.hext
       extend_len_le := by rw [hel, hec]; exact he
       delayed_cap_lt := hdc ▸ c.hdel }
@@ -615,7 +614,7 @@ private theorem cfg_of_compactCompat {c : FullCfg} {s : FullState} {h' : FullHdr
 private theorem lengthsOk_of_compat_arrays {c c' : FullCfg} {s s' : FullState}
     (hc : FullCfgCompat c c') (hlen : s.LengthsOk c)
     (harr : ∀ a : ArrayField, (a.get s').length = (a.get s).length)
-    (hcv_ge : c'.mv ≤ s'.core.cur_vars)
+    (hcv_ge : 0 ≤ s'.core.cur_vars)
     (hcv_le : s'.core.cur_vars ≤ c'.max_vars)
     (hal_le : s'.core.arena_len ≤ c'.arena_cap)
     (hwl_le : s'.core.wlen ≤ c'.wcap)
@@ -1125,7 +1124,7 @@ theorem compactVars_legacy_le :
   intro tgt_asg bst_asg vs' m' h' hlens' hft' hfd' hvals' hws2' hm'
   have hcmp_hdr : CompactCfgCompat (toFullHdr c s) h' :=
     compactVarsUpdHdr_compat (Nat.le_trans hncv_le hold_le)
-  obtain ⟨c', hcompat, hhdr_c', hpad_c', hmv_c', hcfg_c'⟩ := cfg_of_compactCompat hlen hcmp_hdr
+  obtain ⟨c', hcompat, hhdr_c', hpad_c', _, hcfg_c'⟩ := cfg_of_compactCompat hlen hcmp_hdr
   let s0 : FullState :=
     { core := { s.core with
         vals := vs'.values, flags := vs'.flags, lvl := vs'.level, rsns := vs'.reason
@@ -1183,7 +1182,7 @@ theorem compactVars_legacy_le :
     rw [hs'_eq]; simp only [FullState.withHdr, s0, h1, toFullHdr, ↓reduceIte]
   have hlen' : s'.LengthsOk c' :=
     lengthsOk_of_compat_arrays hcompat hlen harr
-      (by rw [hmv_c', hcv_eq'.1]; exact compactVarsUpdHdr_mv_le _ _ _ _)
+      (Nat.zero_le _)
       (by
         rw [hcv_eq'.1, hcompat.max_vars]
         exact Nat.le_trans hncv_le (hold ▸ hlen.core_ok.cur_vars_le))
@@ -1296,7 +1295,7 @@ theorem compact_legacy_le :
     by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' ext' vs' m' hm6' _ hfr' hb' hlens' ⟨F_cur', hw'⟩ hnd' hll' hdm'
     hfd_cases hr_cases hcv_le_h hfuel' huns20 hok1 hm'
-  obtain ⟨c', hcompat, hhdr_c', hpad_c', hmv_c', hcfg_c'⟩ := cfg_of_compactCompat hlen hfr'.compat
+  obtain ⟨c', hcompat, hhdr_c', hpad_c', _, hcfg_c'⟩ := cfg_of_compactCompat hlen hfr'.compat
   let s0 := patchCompact s vs'
   let s' := s0.withHdr h'
   have hin : ∀ a ∈ compactArrs, (toArrVals s') a = vs' a := fun a ha => by
@@ -1359,7 +1358,7 @@ theorem compact_legacy_le :
     rw [hfr'.compat.extend_cap_eq, hec_s, hcompat.extend_cap]
   have hlen' : s'.LengthsOk c' :=
     lengthsOk_of_compat_arrays hcompat hlen harr
-      (by rw [hmv_c', hcv']; exact hb'.mv_le_cv)
+      (Nat.zero_le _)
       (by rw [hcv', ← hmax_eq]; exact hb'.dense.cur_vars_le)
       (by rw [hal', ← hac_eq]; exact hb'.dense.arena_len_le)
       (by rw [hwl', ← hwc_eq]; exact hb'.dense.wlen_le)

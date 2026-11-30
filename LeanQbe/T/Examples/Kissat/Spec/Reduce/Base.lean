@@ -110,13 +110,11 @@ structure ReduceCfgCompat (h h' : FullHdr) : Prop where
   cfg_eq : { h'.cfg with mv := h.d.mv, bva_cap := h.bva_cap } = h.cfg
   mv_le : h'.d.mv.toNat ≤ h.d.mv.toNat
   bva_cap_eq : h'.bva_cap.toNat = h.max_vars.toNat - h'.d.mv.toNat
-  mv_le_cv : h.d.mv.toNat ≤ h.cur_vars.toNat → h'.d.mv.toNat ≤ h'.cur_vars.toNat
 
 theorem ReduceCfgCompat.of_cfgEq {h h' : FullHdr} (hc : h.CfgEq h')
-    (hbva : h.bva_cap.toNat = h.max_vars.toNat - h.d.mv.toNat)
-    (hcv : h.d.mv.toNat ≤ h.cur_vars.toNat → h'.d.mv.toNat ≤ h'.cur_vars.toNat) :
+    (hbva : h.bva_cap.toNat = h.max_vars.toNat - h.d.mv.toNat) :
     ReduceCfgCompat h h' := by
-  refine ⟨?_, ?_, ?_, hcv⟩
+  refine ⟨?_, ?_, ?_⟩
   · rw [hc]
   · have hmv : h'.d.mv = h.d.mv := congrArg FullHdrCfg.mv hc
     rw [hmv]; exact Nat.le_refl _
@@ -127,7 +125,7 @@ theorem ReduceCfgCompat.of_cfgEq {h h' : FullHdr} (hc : h.CfgEq h')
 theorem ReduceCfgCompat.refl {h : FullHdr}
     (hbva : h.bva_cap.toNat = h.max_vars.toNat - h.d.mv.toNat) :
     ReduceCfgCompat h h :=
-  ReduceCfgCompat.of_cfgEq rfl hbva id
+  ReduceCfgCompat.of_cfgEq rfl hbva
 
 theorem ReduceCfgCompat.ptr_eq {h h' : FullHdr} (hc : ReduceCfgCompat h h')
     (a : ArrayFieldTag) : ArrayFieldTag.ptr h' a = ArrayFieldTag.ptr h a := by

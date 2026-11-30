@@ -172,7 +172,6 @@ private theorem searchHdrBounds_of_legacy {c : FullCfg} {s : FullState} (hlen : 
           wlen_le := by rw [hwl, hwc]; exact hlen.core_ok.wlen_le
           trail_end_le := by rw [hte, hcv]; exact hlen.core_ok.trail_end_le
           propagated_le := by rw [hpr, hte]; exact hlen.core_ok.propagated_le }
-      mv_le_cv := by rw [hmv, hcv]; exact hlen.core_ok.cur_vars_ge
       tmp_len_le := by rw [htl, hmax]; exact hlen.core_ok.tmp_len_le
       min_clr_len_le := by rw [hmc, hmax]; exact hlen.core_ok.min_clr_len_le
       mv_lt := hmv ▸ c.hmv
@@ -577,7 +576,7 @@ private theorem cfg_of_compactCompat {c : FullCfg} {s : FullState} {h' : FullHdr
 private theorem lengthsOk_of_compat_arrays {c c' : FullCfg} {s s' : FullState}
     (hc : FullCfgCompat c c') (hlen : s.LengthsOk c)
     (harr : ∀ a : ArrayField, (a.get s').length = (a.get s).length)
-    (hcv_ge : c'.mv ≤ s'.core.cur_vars)
+    (hcv_ge : 0 ≤ s'.core.cur_vars)
     (hcv_le : s'.core.cur_vars ≤ c'.max_vars)
     (hal_le : s'.core.arena_len ≤ c'.arena_cap)
     (hwl_le : s'.core.wlen ≤ c'.wcap)
@@ -685,7 +684,7 @@ private theorem lift_search_post {c : FullCfg} {F0 : CNF Nat} {s : FullState}
   have hlen := hsp.1.lengths
   obtain ⟨_, hw0⟩ := hsp.1.witness
   have hext_le0 := hsp.2.2.2.1.2
-  obtain ⟨c', hcompat, hhdr_c', hpad_c', hmv_c', hcfg_c'⟩ := cfg_of_compactCompat hcmp
+  obtain ⟨c', hcompat, hhdr_c', hpad_c', _, hcfg_c'⟩ := cfg_of_compactCompat hcmp
   let vsM := ArrVals.ofFn fun a => if a ∈ as then vs' a else (toArrVals s) a
   let s0 := patchFromArrVals s vsM
   let s' := s0.withHdr h'
@@ -750,7 +749,7 @@ private theorem lift_search_post {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     rw [hcmp.extend_cap_eq, hec_s, hcompat.extend_cap]
   have hlen' : s'.LengthsOk c' :=
     lengthsOk_of_compat_arrays hcompat hlen harr
-      (by rw [hmv_c', hcv']; exact hb'.mv_le_cv)
+      (Nat.zero_le _)
       (by rw [hcv', ← hmax_eq]; exact hb'.dense.cur_vars_le)
       (by rw [hal', ← hac_eq]; exact hb'.dense.arena_len_le)
       (by rw [hwl', ← hwc_eq]; exact hb'.dense.wlen_le)

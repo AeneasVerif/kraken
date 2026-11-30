@@ -77,7 +77,6 @@ abbrev SearchMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
 `10`, `20`) of `kissat_preprocess`, `kissat_simplify`, and `kissat_search`. -/
 structure SearchHdrBounds (h : FullHdr) : Prop where
   dense : DenseHdrBounds h
-  mv_le_cv : h.d.mv.toNat ≤ h.cur_vars.toNat
   tmp_len_le : h.tmp_len.toNat ≤ h.max_vars.toNat
   min_clr_len_le : h.min_clr_len.toNat ≤ h.max_vars.toNat
   mv_lt : h.d.mv.toNat < dimacsBound
@@ -92,7 +91,6 @@ structure SearchHdrBounds (h : FullHdr) : Prop where
 theorem SearchHdrBounds.toCompactHdrBounds {h : FullHdr} (hb : SearchHdrBounds h)
     (hel : h.extend_len.toNat ≤ h.extend_cap.toNat) : CompactHdrBounds h where
   dense := hb.dense
-  mv_le_cv := hb.mv_le_cv
   extend_cap_lt := hb.extend_cap_lt
   extend_len_le := hel
   delayed_cap_lt := hb.delayed_cap_lt

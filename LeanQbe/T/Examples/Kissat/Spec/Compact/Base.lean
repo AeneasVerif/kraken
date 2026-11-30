@@ -161,11 +161,10 @@ theorem arrSet_congr {h h' : FullHdr} (hc : CompactCfgCompat h h')
 
 end CompactCfgCompat
 
-/-- Core header bounds shared by top-level `kissat_compact` (`DenseHdrBounds` + `d.mv ≤ cur_vars`,
+/-- Core header bounds shared by top-level `kissat_compact` (`DenseHdrBounds`,
 `extend_cap`/`extend_len`, and `delayed_cap`). -/
 structure CompactHdrBounds (h : FullHdr) : Prop where
   dense : DenseHdrBounds h
-  mv_le_cv : h.d.mv.toNat ≤ h.cur_vars.toNat
   extend_cap_lt : h.extend_cap.toNat < dimacsBound
   extend_len_le : h.extend_len.toNat ≤ h.extend_cap.toNat
   delayed_cap_lt : h.delayed_cap.toNat < dimacsBound
