@@ -231,6 +231,14 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_lits_alloc
 public import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_lits_mark
 public import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_lits_release
 public import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_mk_and
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_node
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_ops_core
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_ops_div_cpop
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_ops_shift_mul
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_program
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Driver0Helpers
