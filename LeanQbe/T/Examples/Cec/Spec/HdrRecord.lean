@@ -23,6 +23,10 @@ namespace LeanQbe.T.Examples.Cec.Spec
 
 open LeanQbe.T.Frontend.C0
 
+public section
+
 c0_header_record_bytes! [CecCtx] "cec_internal.h"
+
+end
 
 end LeanQbe.T.Examples.Cec.Spec
