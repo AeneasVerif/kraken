@@ -109,7 +109,7 @@ public theorem kissat_reduce_purge_wp (Γ : Env)
     have hrm3 : ReasonsMarked h2 vs3 := hrm3' rfl
     have hm3 : (Eq (h2.At hp) ⋆ array64 (hp - 2304#64) ext2 ⋆
         ArrSet h2 reducePurgeArrays vs3 ⋆ R) m3 := by
-      have hm := hst3.mem; unfold ReducePurgeMem at hm; framecalc
+      have hm := hst3.mem; framecalc
     sym =>
       fsteps_nogrp
       ftactic =>

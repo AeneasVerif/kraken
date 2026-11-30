@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Heap
 
@@ -36,7 +36,6 @@ public theorem kissat_push_heap_wp (Γ : Env)
     ∀ xs m Q X, pushHeapSpec xs m Q X → Func.wp Γ kissat_push_heap_body xs m Q X := by
   rintro ⟨p, v, ⟨⟩⟩ m Q X ⟨h, hp, ps, sc, R, hok, hm, hQ⟩
   obtain ⟨hcv_lt, hhp_len, hps_len, hsc_len⟩ := hok
-  dsimp only [HeapMem] at hm
   have hself := fullHdr_set_heap_len_self h
   sym =>
     fsteps_nogrp
@@ -61,8 +60,7 @@ public theorem kissat_push_heap_wp (Γ : Env)
               heapOk_upd (heapOk_set_heap_len _ ⟨hcv_lt, hhp_len, hps_len, hsc_len⟩)
                 (by simp) (by simp),
               ?_, ?_⟩
-            · dsimp only [HeapMem]
-              framecalc
+            · framecalc
             · intro hp' ps' m' hhp' hps' hm'
               exact hQ (h.heap_len + 1#64) hp' ps' m' (by simp [hhp']) (by simp [hps']) hm'
 
