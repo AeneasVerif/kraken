@@ -278,6 +278,13 @@ if errs:
 print(f"preflight P0-1 / Kissat guards: OK ({len(changed_lines_map)} changed .lean file(s))")
 PY
 
+# 3c. README claims & manifest soundness guard (<0.5s; skipped in minimal sandbox tests where the
+# helper script isn't staged into the temporary git worktree).
+if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
+  echo "== preflight: 3c. README soundness claims & manifest guard (<1s) =="
+  timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --fast
+fi
+
 # 4. If any Kissat C0 source changed, run <1s C99 extract + clang syntax/warning check!
 kissat_c0_changed="$({
   if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
