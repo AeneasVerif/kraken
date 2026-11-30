@@ -1,0 +1,571 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_clauses_to_end
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_buffered
+public import LeanQbe.T.Examples.Kissat.Src.Collect
+import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
+
+/-!
+# WP Soundness Proof for `kissat_move_redundant_clauses_to_end`
+(`Proofs.Collect.kissat_move_redundant_clauses_to_end`)
+-/
+
+set_option autoImplicit false
+set_option framecalc.check false
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
+
+open Classical
+open LeanQbe.T
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
+open Std.ExtHashMap
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Collect
+open LeanQbe.T.Examples.Kissat.Src.Collect
+
+private theorem end_buf_post_to_end_post {h : FullHdr}
+    {ar arPre arOut arTail scr scr' scrOut rsns rsns' : List (BitVec 32)} {vals : List (BitVec 8)}
+    {fr dst mid rw0 : Nat}
+    (hfr_dst : fr < dst) (hdst_cap : dst ≤ h.arena_cap.toNat)
+    (har_len : ar.length = h.arena_cap.toNat)
+    (harPre_def : arPre = ar.take dst) (harTail_len : arTail.length = h.arena_cap.toNat - dst)
+    (hbuf_post : MoveBufPost h arPre scr rsns arOut scr' rsns' vals fr mid dst)
+    (hscrOut_len : scrOut.length = h.scratch_cap.toNat)
+    (hmv_orig : MoveRangeChain ar fr dst rw0) :
+    MoveEndPost h ar (arOut ++ arTail) scrOut rsns rsns' vals fr dst (dst - mid) := by
+  obtain ⟨harOut_len, _, hrsnsOut_len, hfr_mid, hmid_dst, hpre_out, hmv_irred, hmv_red,
+    hblk, hrsn⟩ := hbuf_post
+  let ar' := arOut ++ arTail
+  have har_eq : ∀ i, i < dst → ar'[i]? = arOut[i]? := fun i hi =>
+    List.getElem?_append_left (by omega)
+  have hpre_eq : ∀ i, i < dst → arPre[i]? = ar[i]? := fun i hi => by
+    rw [harPre_def, List.getElem?_take_of_lt hi]
+  have hmv_pre_orig : MoveRangeChain arPre fr dst rw0 :=
+    moveRangeChain_congr hmv_orig (fun i _ hi => hpre_eq i hi)
+  have hmv_irred' : MoveRangeChain ar' fr mid 0 :=
+    moveRangeChain_congr hmv_irred (fun i _ hi => har_eq i (by omega))
+  have hmv_red' : MoveRangeChain ar' mid dst (dst - mid) :=
+    moveRangeChain_congr hmv_red (fun i _ hi => har_eq i hi)
+  have hmv_full : MoveRangeChain ar' fr dst (dst - mid) := by
+    simpa only [Nat.zero_add] using moveRangeChain_append hmv_irred' hmv_red'
+  refine ⟨by rw [List.length_append, harOut_len, harTail_len]; omega, hscrOut_len, hrsnsOut_len,
+    fun i hi => by rw [har_eq i (by omega), hpre_out i hi, hpre_eq i (by omega)],
+    hmv_full, fun r hr => ?_, fun v hv => ?_⟩
+  · have hr_fit := (refInChain_of_moveRangeChain hmv_full hr).2.2.2
+    have hr_b := refInChain_bounds hr
+    have hsplit : RefInChain arOut fr mid r ∨ RefInChain arOut mid dst r := by
+      rcases refInChain_split hmv_irred' hr with h1 | h2
+      · exact Or.inl (refInChain_congr h1 (fun i _ hi => (har_eq i (by omega)).symm))
+      · exact Or.inr (refInChain_congr h2 (fun i _ hi => (har_eq i hi).symm))
+    obtain ⟨h0, _, src, hsrc, hsz_s, hcp_s⟩ := hblk r hsplit
+    have hsrc_fit := (refInChain_of_moveRangeChain hmv_pre_orig hsrc).2.2.2
+    have har_r2 := har_eq (r + 2) (by omega)
+    have hpre_s2 := hpre_eq (src + 2) (by omega)
+    have hfit_out : r + 3 + (arOut[r + 2]?.getD 0#32).toNat ≤ dst := by
+      rw [← har_r2]; exact hr_fit
+    refine ⟨by rw [har_eq r (by omega)]; exact h0, src,
+      refInChain_congr hsrc (fun i _ hi => (hpre_eq i hi).symm), ?_, fun j hj => ?_⟩
+    · rw [har_r2, ← hsz_s, hpre_s2]
+    · have hj' : j < (arOut[r + 2]?.getD 0#32).toNat := by rw [← hsz_s, hpre_s2]; exact hj
+      rw [har_eq (r + 3 + j) (by omega), ← hpre_eq (src + 3 + j) (by omega)]
+      exact hcp_s j hj'
+  · dsimp only
+    have h1 := hrsn v hv; dsimp only at h1
+    by_cases hcond : MoveLiveRsn ar vals rsns fr dst v
+    · have hr0_fit := (refInChain_of_moveRangeChain hmv_orig hcond.2.2.1).2.2.2
+      have hcond_pre : MoveLiveRsn arPre vals rsns fr dst v := by
+        refine ⟨hcond.1, hcond.2.1, refInChain_congr hcond.2.2.1 (fun i _ hi => hpre_eq i hi),
+          by rw [hpre_eq _ hcond.2.1]; exact hcond.2.2.2.1, ?_⟩
+        obtain ⟨j, hj, hlit, hval⟩ := hcond.2.2.2.2
+        exact ⟨j, by rw [hpre_eq _ (by omega)]; exact hj,
+          by rw [hpre_eq _ (by omega)]; exact hlit, by rw [hpre_eq _ (by omega)]; exact hval⟩
+      rw [ite_eq_left hcond]
+      rw [ite_eq_left hcond_pre] at h1
+      obtain ⟨ha, hb, hc, hd, he, hf⟩ := h1
+      have hd' : RefInChain ar' fr dst (rsns'[v]?.getD 0xFFFFFFFF#32).toNat := by
+        rcases hd with hd1 | hd2
+        · exact refInChain_append_left hmid_dst
+            (refInChain_congr hd1 (fun i _ hi => har_eq i (by omega)))
+        · exact refInChain_append_right hmv_irred'
+            (refInChain_congr hd2 (fun i _ hi => har_eq i hi))
+      have hr'_fit := (refInChain_of_moveRangeChain hmv_full hd').2.2.2
+      have har_r2 := har_eq ((rsns'[v]?.getD 0xFFFFFFFF#32).toNat + 2) (by omega)
+      have hpre_r02 := hpre_eq ((rsns[v]?.getD 0xFFFFFFFF#32).toNat + 2) (by omega)
+      have hfit_out : (rsns'[v]?.getD 0xFFFFFFFF#32).toNat + 3 +
+          (arOut[(rsns'[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat ≤ dst := by
+        rw [← har_r2]; exact hr'_fit
+      refine ⟨ha, hb, hc, hd', by rw [har_r2, he, hpre_r02], fun j hj => ?_⟩
+      have hj_pre : j < (arPre[(rsns[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat := by
+        rw [hpre_r02]; exact hj
+      have hj_out : j < (arOut[(rsns'[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat := by
+        rw [he]; exact hj_pre
+      rw [har_eq _ (by omega), ← hpre_eq _ (by omega)]
+      exact hf j hj_pre
+    · have hcond_npre : ¬ MoveLiveRsn arPre vals rsns fr dst v := by
+        intro hp; apply hcond
+        have hr0_fit := (refInChain_of_moveRangeChain hmv_pre_orig hp.2.2.1).2.2.2
+        refine ⟨hp.1, hp.2.1, refInChain_congr hp.2.2.1 (fun i _ hi => (hpre_eq i hi).symm),
+          by rw [← hpre_eq _ hp.2.1]; exact hp.2.2.2.1, ?_⟩
+        obtain ⟨j, hj, hlit, hval⟩ := hp.2.2.2.2
+        exact ⟨j, by rw [← hpre_eq _ (by omega)]; exact hj,
+          by rw [← hpre_eq _ (by omega)]; exact hlit, by rw [← hpre_eq _ (by omega)]; exact hval⟩
+      rw [ite_eq_right hcond]
+      rw [ite_eq_right hcond_npre] at h1
+      exact h1
+
+private theorem count_inv_exit {ar : List (BitVec 32)} {fr dst rw0 p rwc : Nat}
+    (hp_dst : p ≤ dst) (hnl : ¬ (p % 2 ^ 64 < dst)) (hdst_lt : dst < 2 ^ 64)
+    (hrwc_le : rwc ≤ rw0)
+    (hmv_pre : MoveRangeChain ar fr p rwc) (hmv_rem : MoveRangeChain ar p dst (rw0 - rwc)) :
+    p = dst ∧ rwc = rw0 ∧ MoveRangeChain (ar.take dst) fr dst rw0 := by
+  have hp_eq : p = dst := by
+    have : p % 2 ^ 64 = p := Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hp_dst hdst_lt)
+    omega
+  subst hp_eq
+  have hrw_rem : rw0 - rwc = 0 := moveRangeChain_empty_rw hmv_rem
+  have hrwc_eq : rwc = rw0 := by omega
+  subst hrwc_eq
+  exact ⟨rfl, rfl, moveRangeChain_congr hmv_pre fun _ _ hi => List.getElem?_take_of_lt hi⟩
+
+private theorem buf_call_spec {Γ : Env}
+    (hBuf : Γ.Has "kissat_move_redundant_buffered" moveBufSpec)
+    (h : FullHdr) (arPre buf0 rsns : List (BitVec 32)) (vals : List (BitVec 8)) (rw0 : Nat) :
+    ∀ xs m' Q' X',
+      (fun (hp', fr', dst', buf', ()) m' Q' _ =>
+        ∃ R' : Mem 64 → Prop,
+          MoveBufPre h arPre buf0 rsns vals fr'.toNat dst'.toNat rw0 ∧
+          (Eq (h.At hp') ⋆ array (t := i32) h.arena arPre ⋆ array (t := i8) h.values vals ⋆
+            array (t := i32) h.reason rsns ⋆ array (t := i32) buf' buf0 ⋆ R') m' ∧
+          ∀ (arOut bufOut rsns'' : List (BitVec 32)) (mid : Nat) m'',
+            let fred' := if mid < dst'.toNat then BitVec.ofNat 64 mid else 0xFFFFFFFF#64
+            MoveBufPost h arPre buf0 rsns arOut bufOut rsns'' vals fr'.toNat mid dst'.toNat →
+            (Eq ((h.set_first_reducible fred').At hp') ⋆ array (t := i32) h.arena arOut ⋆
+              array (t := i8) h.values vals ⋆ array (t := i32) h.reason rsns'' ⋆
+              array (t := i32) buf' bufOut ⋆ R') m'' →
+            Q' () m'') xs m' Q' X' →
+      Γ "kissat_move_redundant_buffered" [i64, i64, i64, i64] [] xs m' Q' X' := by
+  rintro ⟨hp', fr', dst', buf', ⟨⟩⟩ m' Q' X' ⟨R', h1, h2, h3⟩
+  exact hBuf (hp', fr', dst', buf', ()) m' Q' X' ⟨h, arPre, buf0, rsns, vals, rw0, R', h1, h2, h3⟩
+
+public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
+    (hBuf : Γ.Has "kissat_move_redundant_buffered" moveBufSpec) :
+    ∀ xs m Q X, moveEndSpec xs m Q X →
+      Func.wp Γ kissat_move_redundant_clauses_to_end_body xs m Q X := by
+  rintro ⟨hp, first_red, dst, ⟨⟩⟩ m Q X ⟨h, ar, scr, rsns, vals, rw0, R, hpre, hm, hQ⟩
+  obtain ⟨hfr_dst, hdst_cap, har_cap_bd, har_len, hscr_cap_bd, hscr_len, hcv_bd, hcv_vals,
+    hvals_bd, hcv_rsn, hrsn_bd, hrw0_pos, hmv_orig, hvals_tri, huniq⟩ := hpre
+  have hdb : dimacsBound = 2 ^ 28 := rfl
+  have hdst_bd : dst.toNat < 2 * dimacsBound := by omega
+  have hrw0_le : rw0 ≤ dst.toNat - first_red.toNat := (moveRangeChain_le hmv_orig).2
+  let CountInv : (Nat × Nat) → Mem 64 → Prop := fun (p, rwc) mC =>
+    mC = m ∧ first_red.toNat ≤ p ∧ p ≤ dst.toNat ∧ rwc ≤ rw0 ∧
+    MoveRangeChain ar first_red.toNat p rwc ∧ MoveRangeChain ar p dst.toNat (rw0 - rwc)
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_while_state
+        (fun (p, rwc) => (BitVec.ofNat 64 p, BitVec.ofNat 64 rwc, ()))
+        (fun (p, _) => dst.toNat - p) CountInv ?_ ?_
+      · intro JL hLoop
+        have hfr64 : BitVec.ofNat 64 first_red.toNat = first_red := by bv_omega
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rw [← hfr64]
+            exact hLoop (first_red.toNat, 0) m ⟨rfl, Nat.le_refl _, by omega, Nat.zero_le _,
+              .empty, by simpa only [Nat.sub_zero] using hmv_orig⟩
+      · intro JL ⟨p, rwc⟩ mL ⟨hmL_eq, hfr_p, hp_dst, hrwc_le, hmv_pre, hmv_rem⟩ hLoop
+        subst mL
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hp_lt : p < dst.toNat := by bv_omega
+              obtain ⟨rwRem, hclean_p, hsz3_p, hfit_p, hrw_step, hmv_rem'⟩ :=
+                moveRangeChain_uncons hmv_rem hp_lt
+              have hp0_lt : p < ar.length := by rw [har_len]; omega
+              have hp2_lt : p + 2 < ar.length := by rw [har_len]; omega
+              let hdr := ar[p]
+              let sz := ar[p + 2]
+              have hhdr_ar : ar[p]? = some hdr := List.getElem?_eq_getElem hp0_lt
+              have hsz_ar : ar[p + 2]? = some sz := List.getElem?_eq_getElem hp2_lt
+              have hsz3 : 3 ≤ sz.toNat := by rwa [hsz_ar, Option.getD_some] at hsz3_p
+              have hfit : p + 3 + sz.toNat ≤ dst.toNat := by
+                rwa [hsz_ar, Option.getD_some] at hfit_p
+              have har_0 : ar[p % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
+                  have : p % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = p := by omega
+                  rw [har_len]; omega) = hdr := by dsimp [hdr]; congr 1; omega
+              have har_2 : ar[((BitVec.ofNat 64 p + 2#64) * 4#64).toNat / 4]'(by
+                  have : ((BitVec.ofNat 64 p + 2#64) * 4#64).toNat / 4 = p + 2 := by bv_omega
+                  omega) = sz := by dsimp [sz]; congr 1; bv_omega
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_join_state1 (fun rwc' => BitVec.ofNat 64 rwc')
+                    (fun rwc' mJ => mJ = m ∧
+                      rwc' = rwc + (if (hdr &&& 0x00400000#32) ≠ 0#32 then 3 + sz.toNat else 0) ∧
+                      rwc' ≤ rw0) ?_ ?_
+                  · intro _ rwc' mJ ⟨hmJ, hrwc', hrwc'_le⟩
+                    subst mJ
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        rw [har_2]
+                        have hp_next_64 : BitVec.ofNat 64 p + (3 + BitVec.setWidth 64 sz) =
+                            BitVec.ofNat 64 (p + 3 + sz.toNat) := by bv_omega
+                        rw [hp_next_64]
+                        refine hLoop (p + 3 + sz.toNat, rwc') m (by dsimp only; omega)
+                          ⟨rfl, by omega, by omega, hrwc'_le, ?_, ?_⟩
+                        · exact moveRangeChain_snoc_rw hmv_pre (by omega) hclean_p hsz3_p
+                            (by rw [hsz_ar, Option.getD_some])
+                            (by rw [hhdr_ar, hsz_ar, Option.getD_some, Option.getD_some]
+                                exact hrwc'.symm)
+                        · have hrem_eq : rw0 - rwc' = rwRem := by
+                            rw [hhdr_ar, hsz_ar, Option.getD_some, Option.getD_some] at hrw_step
+                            omega
+                          rw [hrem_eq]
+                          simpa only [hsz_ar, Option.getD_some] using hmv_rem'
+                  · intro Js_w hJs_w
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          simp only [har_0] at hc
+                          have hred : (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_omega
+                          have hadd_le : rwc + (3 + sz.toNat) ≤ rw0 := by
+                            rw [hhdr_ar, hsz_ar, Option.getD_some, Option.getD_some,
+                              ite_eq_left hred] at hrw_step
+                            omega
+                          rw [har_2]
+                          have hsz_add : (BitVec.ofNat 64 rwc).toNat +
+                              (3 + BitVec.setWidth 64 sz).toNat = rwc + (3 + sz.toNat) := by
+                            have := sz.isLt; bv_omega
+                          rw [hsz_add, ite_eq_left hred]
+                          exact ⟨rfl, rfl, hadd_le⟩
+                      · ftactic =>
+                          simp only [har_0] at hc
+                          have hirr : (hdr &&& 0x00400000#32) = 0#32 := by bv_omega
+                          rw [ite_eq_right (fun h => h hirr), Nat.add_zero]
+                          exact ⟨rfl, rfl, hrwc_le⟩
+          · ftactic =>
+              obtain ⟨hp_eq, hrwc_eq, _⟩ :=
+                count_inv_exit hp_dst (by assumption) (by omega) hrwc_le hmv_pre hmv_rem
+              subst p; subst rwc
+              have hrw0_lt : rw0 < 2 ^ 64 := by omega
+              bv_omega
+          · ftactic =>
+              obtain ⟨hp_eq, hrwc_eq, hmv_take⟩ :=
+                count_inv_exit hp_dst (by assumption) (by omega) hrwc_le hmv_pre hmv_rem
+              subst p; subst rwc
+              have hrw_scr : rw0 ≤ h.scratch_cap.toNat := by bv_omega
+              have htake_len : (ar.take dst.toNat).length = dst.toNat := by
+                rw [List.length_take, har_len]; exact Nat.min_eq_left hdst_cap
+              have hm_split := hm
+              clear hm
+              rw [array_i32_split_at h.arena ar dst.toNat (by omega)] at hm_split
+              sym =>
+                fsteps_nogrp; fcall (buf_call_spec hBuf h (ar.take dst.toNat) scr rsns vals rw0)
+                fsteps_nogrp
+                · ftactic =>
+                    rename_i arOut scrOut rsns' mid m' hbuf_post
+                    have htail_len :
+                        (ar.drop dst.toNat).length = h.arena_cap.toNat - dst.toNat := by
+                      simp [har_len]
+                    have hscrOut_len : scrOut.length = h.scratch_cap.toNat :=
+                      hbuf_post.2.1.trans hscr_len
+                    have hend := end_buf_post_to_end_post
+                      (scrOut := scrOut) (arTail := ar.drop dst.toNat)
+                      hfr_dst hdst_cap har_len rfl htail_len hbuf_post hscrOut_len hmv_orig
+                    refine hQ (arOut ++ ar.drop dst.toNat) scrOut rsns'
+                      (if mid < dst.toNat then BitVec.ofNat 64 mid else 0xFFFFFFFF#64)
+                      (dst.toNat - mid) m' hend ?_
+                    have harOut_len := hbuf_post.1
+                    rw [array_i32_split_at h.arena (arOut ++ ar.drop dst.toNat) dst.toNat
+                        (by rw [List.length_append, harOut_len, htail_len]; omega),
+                      List.take_left' harOut_len, List.drop_left' harOut_len]
+                    framecalc
+                · ftactic =>
+                    exact ⟨Nat.le_of_lt hfr_dst, hdst_bd, htake_len,
+                      by rw [hscr_len]; exact hrw_scr,
+                      by rw [hscr_len]; exact hscr_cap_bd, hcv_bd, hcv_vals, hvals_bd, hcv_rsn,
+                      hrsn_bd, hmv_take, hvals_tri, huniq⟩
+          · ftactic =>
+              obtain ⟨hp_eq, hrwc_eq, hmv_take⟩ :=
+                count_inv_exit hp_dst (by assumption) (by omega) hrwc_le hmv_pre hmv_rem
+              subst p; subst rwc
+              have hrw_ar : dst.toNat + rw0 ≤ h.arena_cap.toNat := by bv_omega
+              have htake_len : (ar.take dst.toNat).length = dst.toNat := by
+                rw [List.length_take, har_len]; exact Nat.min_eq_left hdst_cap
+              have htail_len : (ar.drop dst.toNat).length = h.arena_cap.toNat - dst.toNat := by
+                simp [har_len]
+              have hp_eq2 : h.arena + BitVec.ofNat 64 (4 * dst.toNat) =
+                  h.arena + dst * 4#64 := by congr 1; bv_omega
+              have hm_split := hm
+              clear hm
+              rw [array_i32_split_at h.arena ar dst.toNat (by omega), hp_eq2] at hm_split
+              sym =>
+                fsteps_nogrp
+                fcall (buf_call_spec hBuf h (ar.take dst.toNat) (ar.drop dst.toNat) rsns vals rw0)
+                fsteps_nogrp
+                · ftactic =>
+                    rename_i arOut bufOut rsns' mid m' hbuf_post
+                    have harOut_len := hbuf_post.1
+                    have hbufOut_len : bufOut.length = h.arena_cap.toNat - dst.toNat :=
+                      hbuf_post.2.1.trans htail_len
+                    have hend := end_buf_post_to_end_post (scrOut := scr) (arTail := bufOut)
+                      hfr_dst hdst_cap har_len rfl hbufOut_len hbuf_post hscr_len hmv_orig
+                    refine hQ (arOut ++ bufOut) scr rsns'
+                      (if mid < dst.toNat then BitVec.ofNat 64 mid else 0xFFFFFFFF#64)
+                      (dst.toNat - mid) m' hend ?_
+                    rw [array_i32_split_at h.arena (arOut ++ bufOut) dst.toNat
+                        (by rw [List.length_append, harOut_len, hbufOut_len]; omega),
+                      List.take_left' harOut_len, List.drop_left' harOut_len, hp_eq2]
+                    framecalc
+                · ftactic =>
+                    exact ⟨Nat.le_of_lt hfr_dst, hdst_bd, htake_len, by omega, by omega, hcv_bd,
+                      hcv_vals, hvals_bd, hcv_rsn, hrsn_bd, hmv_take, hvals_tri, huniq⟩
+          · ftactic =>
+              obtain ⟨hp_eq, hrwc_eq, _⟩ :=
+                count_inv_exit hp_dst (by assumption) (by omega) hrwc_le hmv_pre hmv_rem
+              subst p; subst rwc
+              let FbInv : Nat → Mem 64 → Prop := fun q mF =>
+                first_red.toNat ≤ q ∧ q ≤ dst.toNat ∧
+                ∃ arCurr : List (BitVec 32), arCurr.length = h.arena_cap.toNat ∧
+                  (∀ i < first_red.toNat, arCurr[i]? = ar[i]?) ∧
+                  (∀ i, q ≤ i → i < h.arena_cap.toNat → arCurr[i]? = ar[i]?) ∧
+                  ∃ rwPre rwRem, rwPre + rwRem = rw0 ∧
+                    MoveRangeChain ar first_red.toNat q rwPre ∧
+                    MoveRangeChain ar q dst.toNat rwRem ∧
+                    MoveRangeChain arCurr first_red.toNat q rwPre ∧
+                    (∀ r, RefInChain ar first_red.toNat q r →
+                      RefInChain arCurr first_red.toNat q r) ∧
+                    (∀ r, RefInChain arCurr first_red.toNat q r →
+                      (arCurr[r]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
+                      RefInChain ar first_red.toNat dst.toNat r ∧
+                      (arCurr[r + 2]?.getD 0#32).toNat = (ar[r + 2]?.getD 0#32).toNat ∧
+                      ∀ j < (ar[r + 2]?.getD 0#32).toNat, arCurr[r + 3 + j]? = ar[r + 3 + j]?) ∧
+                    (Eq (h.At hp) ⋆ array (t := i32) h.arena arCurr ⋆
+                      array (t := i32) h.scratch_buf scr ⋆ array (t := i8) h.values vals ⋆
+                      array (t := i32) h.reason rsns ⋆ R) mF
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_while_state1 (fun q => BitVec.ofNat 64 q)
+                    (fun q => dst.toNat - q) FbInv ?_ ?_
+                  · intro Jf hFb
+                    have hfr64 : BitVec.ofNat 64 first_red.toNat = first_red := by bv_omega
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        rw [← hfr64]
+                        exact hFb first_red.toNat m ⟨Nat.le_refl _, by omega, ar, har_len,
+                          fun _ _ => rfl, fun _ _ _ => rfl, 0, rw0, Nat.zero_add _,
+                          .empty, hmv_orig, .empty,
+                          fun _ hr =>
+                            absurd (refInChain_bounds hr).2
+                              (by have := refInChain_bounds hr; omega),
+                          fun _ hr =>
+                            absurd (refInChain_bounds hr).2
+                              (by have := refInChain_bounds hr; omega),
+                          hm⟩
+                  · intro Jf q mF ⟨hfr_q, hq_dst, arCurr, harC_len, harC_pre, harC_suf,
+                        rwPre, rwRem, hrw_sum, hmv_p, hmv_r, hmvC_p, hrc_fwd, hblkC, hmF⟩ hFb
+                    dsimp only
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hq_lt : q < dst.toNat := by bv_omega
+                          obtain ⟨rwRem', hclean_q, hsz3_q, hfit_q, hrw_step, hmv_r'⟩ :=
+                            moveRangeChain_uncons hmv_r hq_lt
+                          have hq0_lt : q < arCurr.length := by rw [harC_len]; omega
+                          have hq2_lt : q + 2 < arCurr.length := by rw [harC_len]; omega
+                          let hdr := arCurr[q]
+                          let sz := arCurr[q + 2]
+                          have hhdr_ar : ar[q]? = some hdr := by
+                            dsimp [hdr]; rw [← harC_suf q (Nat.le_refl _) (by omega)]
+                            exact List.getElem?_eq_getElem hq0_lt
+                          have hsz_ar : ar[q + 2]? = some sz := by
+                            have h1 : arCurr[q + 2]? = some sz := List.getElem?_eq_getElem hq2_lt
+                            rw [harC_suf (q + 2) (by omega) (by omega)] at h1; exact h1
+                          have hclean : (hdr &&& 0x00880000#32) = 0#32 := by
+                            rwa [hhdr_ar, Option.getD_some] at hclean_q
+                          have hsz3 : 3 ≤ sz.toNat := by rwa [hsz_ar, Option.getD_some] at hsz3_q
+                          have hfit : q + 3 + sz.toNat ≤ dst.toNat := by
+                            rwa [hsz_ar, Option.getD_some] at hfit_q
+                          let arCurr' := arCurr.set q (hdr &&& ~~~0x00200000#32)
+                          have hcl_p := bv32_clear_0020_props hclean
+                          have harC'_pre_m : MoveRangeChain arCurr' first_red.toNat q rwPre :=
+                            moveRangeChain_congr hmvC_p fun i _ hi => by
+                              dsimp [arCurr']; exact List.getElem?_set_ne (by omega)
+                          have harC'_0 : arCurr'[q]? = some (hdr &&& ~~~0x00200000#32) := by
+                            dsimp [arCurr']; exact List.getElem?_set_self hq0_lt
+                          have harC'_2 : arCurr'[q + 2]? = some sz := by
+                            dsimp [arCurr']; rw [List.getElem?_set_ne (by omega), ← hsz_ar]
+                            exact harC_suf (q + 2) (by omega) (by omega)
+                          have hmvC'_next : MoveRangeChain arCurr' first_red.toNat
+                              (q + 3 + sz.toNat)
+                              (rwPre + if (hdr &&& 0x00400000#32) ≠ 0#32 then
+                                3 + sz.toNat else 0) :=
+                            moveRangeChain_snoc_rw harC'_pre_m (by omega)
+                              (by rw [harC'_0, Option.getD_some]; exact hcl_p.1)
+                              (by rw [harC'_2, Option.getD_some]; exact hsz3)
+                              (by rw [harC'_2, Option.getD_some])
+                              (by
+                                rw [harC'_0, harC'_2, Option.getD_some, Option.getD_some,
+                                  hcl_p.2.1])
+                          have hmv_next : MoveRangeChain ar first_red.toNat (q + 3 + sz.toNat)
+                              (rwPre + if (hdr &&& 0x00400000#32) ≠ 0#32 then
+                                3 + sz.toNat else 0) :=
+                            moveRangeChain_snoc_rw hmv_p (by omega) hclean_q hsz3_q
+                              (by rw [hsz_ar, Option.getD_some])
+                              (by rw [hhdr_ar, hsz_ar, Option.getD_some, Option.getD_some])
+                          have hrw_sum_next :
+                              (rwPre + if (hdr &&& 0x00400000#32) ≠ 0#32 then 3 + sz.toNat else 0) +
+                                rwRem' = rw0 := by
+                            rw [hhdr_ar, hsz_ar, Option.getD_some, Option.getD_some] at hrw_step
+                            omega
+                          have hmv_r_next :
+                              MoveRangeChain ar (q + 3 + sz.toNat) dst.toNat rwRem' := by
+                            simpa only [hsz_ar, Option.getD_some] using hmv_r'
+                          have hrc_fwd_next :
+                              ∀ r, RefInChain ar first_red.toNat (q + 3 + sz.toNat) r →
+                              RefInChain arCurr' first_red.toNat (q + 3 + sz.toNat) r := by
+                            intro r hr
+                            rcases refInChain_split hmv_p hr with hr1 | hr2
+                            · have hrc1 := hrc_fwd r hr1
+                              have hrc1_b := refInChain_bounds hrc1
+                              have hrc1' : RefInChain arCurr' first_red.toNat q r :=
+                                refInChain_congr hrc1 fun i _ hi => by
+                                  dsimp [arCurr']; exact List.getElem?_set_ne (by omega)
+                              exact refInChain_append_left (by omega) hrc1'
+                            · cases hr2 with
+                              | head =>
+                                exact refInChain_append_right harC'_pre_m
+                                  (.head (by omega)
+                                    (by rw [harC'_0, Option.getD_some]; exact hcl_p.1)
+                                    (by rw [harC'_2, Option.getD_some]; exact hsz3)
+                                    (Nat.le_of_eq (by rw [harC'_2, Option.getD_some])))
+                              | tail _ _ _ _ hr_tl =>
+                                exfalso
+                                have h1 := refInChain_bounds hr_tl
+                                rw [hsz_ar, Option.getD_some] at h1
+                                omega
+                          have hblkC_next :
+                              ∀ r, RefInChain arCurr' first_red.toNat (q + 3 + sz.toNat) r →
+                              (arCurr'[r]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
+                              RefInChain ar first_red.toNat dst.toNat r ∧
+                              (arCurr'[r + 2]?.getD 0#32).toNat = (ar[r + 2]?.getD 0#32).toNat ∧
+                              ∀ j < (ar[r + 2]?.getD 0#32).toNat,
+                                arCurr'[r + 3 + j]? = ar[r + 3 + j]? := by
+                            intro r hr
+                            rcases refInChain_split harC'_pre_m hr with hr1 | hr2
+                            · have hr1_b := refInChain_bounds hr1
+                              have harC'_r2 : arCurr'[r + 2]? = arCurr[r + 2]? := by
+                                dsimp [arCurr']; exact List.getElem?_set_ne (by omega)
+                              have hr1_c : RefInChain arCurr first_red.toNat q r :=
+                                refInChain_congr hr1 fun i _ hi => by
+                                  dsimp [arCurr']; exact (List.getElem?_set_ne (by omega)).symm
+                              obtain ⟨hfl0, hrf0, hsz0, hcp0⟩ := hblkC r hr1_c
+                              have hr_lt_q : r + 3 + (ar[r + 2]?.getD 0#32).toNat ≤ q := by
+                                have h1 := (refInChain_bounds hr1_c).2
+                                rw [← hsz0]; exact h1
+                              refine ⟨?_, hrf0, ?_, fun j hj => ?_⟩
+                              · dsimp [arCurr']; rw [List.getElem?_set_ne (by omega)]; exact hfl0
+                              · rw [harC'_r2]; exact hsz0
+                              · dsimp [arCurr']
+                                rw [List.getElem?_set_ne (by omega)]; exact hcp0 j hj
+                            · cases hr2 with
+                              | head =>
+                                refine ⟨by rw [harC'_0, Option.getD_some]; exact hcl_p.2.2,
+                                  refInChain_append_left hfit (refInChain_append_right hmv_p
+                                    (.head (by omega) hclean_q hsz3_q
+                                      (Nat.le_of_eq (by rw [hsz_ar, Option.getD_some])))),
+                                  by rw [harC'_2, hsz_ar],
+                                  fun j hj => ?_⟩
+                                rw [hsz_ar, Option.getD_some] at hj
+                                dsimp [arCurr']
+                                rw [List.getElem?_set_ne (by omega)]
+                                exact harC_suf (q + 3 + j) (by omega) (by omega)
+                              | tail _ _ _ _ hr_tl =>
+                                exfalso
+                                have h1 := refInChain_bounds hr_tl
+                                rw [harC'_2, Option.getD_some] at h1
+                                omega
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                have hidx :
+                                    ((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4 = q + 2 := by
+                                  bv_omega
+                                have harC_2 :
+                                    arCurr[((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4]'(by
+                                    rw [hidx, harC_len]; omega) = sz := by
+                                  dsimp [sz]; congr 1
+                                rw [harC_2]
+                                have := sz.isLt
+                                bv_omega
+                            · ftactic =>
+                                rename_i pk hpk _ hmem
+                                have hpk_eq : pk = arCurr' := by
+                                  rw [hpk]; dsimp [arCurr', hdr]
+                                  congr 1
+                                  · bv_omega
+                                  · congr 2; bv_omega
+                                rw [hpk_eq] at hmem
+                                have hidx :
+                                    ((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4 = q + 2 := by
+                                  bv_omega
+                                have harC_2 :
+                                    arCurr[((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4]'(by
+                                    rw [hidx, harC_len]; omega) = sz := by
+                                  dsimp [sz]; congr 1
+                                have hq_next_eq :
+                                    (BitVec.ofNat 64 q + 3).toNat +
+                                      (BitVec.setWidth 64 sz).toNat =
+                                    q + 3 + sz.toNat := by
+                                  have := sz.isLt; bv_omega
+                                rw [harC_2, hq_next_eq]
+                                refine ⟨by omega, hfit, arCurr', by simp [arCurr', harC_len],
+                                  fun i hi => by
+                                    dsimp [arCurr']
+                                    rw [List.getElem?_set_ne (by omega)]; exact harC_pre i hi,
+                                  fun i hi1 hi2 => by
+                                    dsimp [arCurr']
+                                    rw [List.getElem?_set_ne (by omega)]
+                                    exact harC_suf i (by omega) hi2,
+                                  _, rwRem', hrw_sum_next, hmv_next, hmv_r_next, hmvC'_next,
+                                  hrc_fwd_next, hblkC_next, by framecalc⟩
+                      · ftactic =>
+                          have hq_eq : q = dst.toNat := by bv_omega
+                          subst q
+                          have hrw_rem0 : rwRem = 0 := moveRangeChain_empty_rw hmv_r
+                          have hrw_pre_eq : rwPre = rw0 := by omega
+                          rw [hrw_pre_eq] at hmvC_p
+                          sym =>
+                            fsteps_nogrp
+                            ftactic =>
+                              refine hQ arCurr scr rsns first_red rw0 _ ⟨harC_len, hscr_len,
+                                rfl, harC_pre, hmvC_p, fun r hr => ?_, fun v hv => ?_⟩
+                                (by framecalc)
+                              · obtain ⟨h0, hsrc, hsz_r, hcp_r⟩ := hblkC r hr
+                                exact ⟨h0, r, hsrc, hsz_r, hcp_r⟩
+                              · dsimp only
+                                by_cases hcond : MoveLiveRsn ar vals rsns first_red.toNat
+                                    dst.toNat v
+                                · rw [ite_eq_left hcond]
+                                  have hr0_fit := (refInChain_of_moveRangeChain hmv_orig
+                                    hcond.2.2.1).2.2.2
+                                  have hrc_curr := hrc_fwd _ hcond.2.2.1
+                                  have h1 := hblkC _ hrc_curr
+                                  refine ⟨hcond.1, hcond.2.1, by omega, hrc_curr,
+                                    h1.2.2.1, h1.2.2.2⟩
+                                · rw [ite_eq_right hcond]
+
+end LeanQbe.T.Examples.Kissat.Proofs.Collect
