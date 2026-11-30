@@ -174,6 +174,21 @@ lean_lib BvDecideQbe where
     `BvDecideQbe.FFIProof
   ]
 
+lean_lib BvDecideQbeJit where
+  roots := #[]
+  globs := #[`BvDecideQbe.JitRaw]
+  precompileModules := true
+
+lean_lib BvDecideQbeJitApi where
+  roots := #[]
+  globs := #[
+    `BvDecideQbe.JitRuntime,
+    `BvDecideQbe.JitSolvers
+  ]
+
 lean_lib BvDecideQbeTest where
   roots := #[]
   globs := #[Glob.submodules `BvDecideQbeTest]
+
+lean_exe jit_e2e_test where
+  root := `BvDecideQbeTest.JitE2ETest
