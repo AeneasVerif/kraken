@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Spec
+public import LeanQbe.T.Examples.Kissat.Proof.Minimize.LegacySpec
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_sort_deduced_clause
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Logic.FrameCalc.Std.C0

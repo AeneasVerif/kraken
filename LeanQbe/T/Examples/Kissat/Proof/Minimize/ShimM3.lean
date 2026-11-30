@@ -4,10 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Spec
+public import LeanQbe.T.Examples.Kissat.Proof.Minimize.LegacySpec
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize_impl
-import LeanQbe.T.Examples.Kissat.Proof.Minimize.Helpers
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
@@ -35,6 +34,54 @@ open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.Proof.LegacyBridge
 open Kraken.Bedrock2.Test
+
+private theorem fullOtfsWitness_with_min {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {k : FullCoreState} (hw : FullOtfsWitnessInv c F0 F_cur k)
+    {tmp1 : List (BitVec 32)} {tl1 : Nat} {mrk1 : List (BitVec 8)}
+    {mstk1 mclr1 : List (BitVec 32)} {mcl1 : Nat} {mcf1 : BitVec 64} :
+    FullOtfsWitnessInv c F0 F_cur
+      { k with tmp := tmp1, tmp_len := tl1, mrk := mrk1, min_stk := mstk1,
+               min_clr := mclr1, min_clr_len := mcl1, min_clr_full := mcf1 } :=
+  { hw with
+    arena := { hw.arena with len_ok := hw.arena.len_ok }
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+
+private theorem fullOtfsCoreInv_with_min_tmp {c : FullCfg} {F0 : CNF Nat} {s : FullState}
+    (hcore : FullOtfsCoreInv c F0 s) {tmp1 : List (BitVec 32)} {tl1 : Nat}
+    {mrk1 : List (BitVec 8)} {mstk1 mclr1 : List (BitVec 32)}
+    {mcl1 : Nat} {mcf1 : BitVec 64} {sc1 : FullScratch}
+    (htmp : tmp1.length = c.max_vars) (htl : tl1 ≤ c.max_vars)
+    (hmrk : mrk1.length = c.max_vars) (hmstk : mstk1.length = 2 * c.minDepth)
+    (hmclr : mclr1.length = c.max_vars) (hmcl : mcl1 ≤ c.max_vars) (hsc : sc1.LengthsOk c) :
+    FullOtfsCoreInv c F0 {
+      core := { s.core with
+        tmp := tmp1, tmp_len := tl1, mrk := mrk1, min_stk := mstk1,
+        min_clr := mclr1, min_clr_len := mcl1, min_clr_full := mcf1 }
+      scratch := sc1 } := by
+  obtain ⟨F_cur, hw⟩ := hcore.2
+  exact ⟨⟨{ hcore.1.core_ok with
+      tmp_len_arr := htmp, tmp_len_le := htl, mrk_len := hmrk,
+      min_stk_len := hmstk, min_clr_len_arr := hmclr, min_clr_len_le := hmcl }, hsc⟩,
+    F_cur, fullOtfsWitness_with_min hw⟩
+
+private abbrev m8ShrinkBlkBoolState (s : FullState) (tmp : List (BitVec 32))
+    (mrk : List (BitVec 8)) (mclr sstk wsort : List (BitVec 32))
+    (mcl : Nat) (mcf ticks : BitVec 64) : FullState :=
+  { core := { s.core with
+      tmp := tmp, mrk := mrk, min_clr := mclr, min_clr_len := mcl, min_clr_full := mcf },
+    scratch := { s.scratch with
+      shrink_stk := sstk, wsort := wsort, search_ticks := ticks } }
+
+private abbrev fullMinShrinkState (s : FullState) (tmp : List (BitVec 32)) (tl : Nat)
+    (mrk : List (BitVec 8)) (mclr sstk wsort ws1 : List (BitVec 32)) (mcl : Nat)
+    (mcf conf llits mrem ticks resSz : BitVec 64) : FullState :=
+  { core := { s.core with
+      tmp := tmp, tmp_len := tl, mrk := mrk, min_clr := mclr,
+      min_clr_len := mcl, min_clr_full := mcf },
+    scratch := { s.scratch with
+      conflicts := conf, learned_lits := llits, min_removed := mrem,
+      shrink_stk := sstk, wsort := wsort, search_ticks := ticks,
+      work_stk1 := ws1, res_sz := resSz } }
 
 private theorem arenaSkipShrk_eq_full (ar : List (BitVec 32)) (alen p : Nat) :
     ∀ fuel, arenaSkipShrk ar alen p fuel = fullArenaSkipShrk ar alen p fuel
