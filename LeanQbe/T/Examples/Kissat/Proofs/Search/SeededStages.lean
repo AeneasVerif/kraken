@@ -83,48 +83,57 @@ private theorem searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs vs' 
       extend_len_le := hw.extend_len_le
       dense_zero := hw.dense_zero }⟩
 
-private theorem seeded_merge_prep {hp : BitVec 64} {h h' : FullHdr} {ext' : List (BitVec 64)}
-    {vs vs' : ArrVals} {Pre R : Mem 64 → Prop} {m' : Mem 64}
-    (hc : CompactCfgCompat h h')
-    (hl : ArrLensOk h ArrayFieldTag.all vs) (hl' : ArrLensOk h' preprocessArrs vs')
+private theorem seeded_merge_prep {hp : BitVec 64} {h' : FullHdr} {ext' : List (BitVec 64)}
+    {vs_ex vs' : ArrVals} {Pre R : Mem 64 → Prop} {m' : Mem 64}
+    (hl_ex : ArrLensOk h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex)
+    (hl' : ArrLensOk h' preprocessArrs vs')
     (hm : (Pre ⋆ SearchPrepMem hp h' ext' vs' ⋆
-      (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs ⋆ R)) m') :
-    let vs'' := ArrVals.ofFn fun a => if a ∈ preprocessArrs then vs' a else vs a
+      (ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ R)) m') :
+    let vs'' := ArrVals.ofFn fun a => if a ∈ preprocessArrs then vs' a else vs_ex a
     (∀ a ∈ preprocessArrs, vs'' a = vs' a) ∧
     ArrLensOk h' ArrayFieldTag.all vs'' ∧
     (Pre ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
       ArrSet h' ArrayFieldTag.all vs'' ⋆ R) m' := by
   intro vs''
   have heq_in : ∀ a ∈ preprocessArrs, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
-  have heq_out : ∀ a ∉ preprocessArrs, vs'' a = vs a := fun _ ha => arrVals_merge_eq_right ha
+  have heq_out : ∀ a ∉ preprocessArrs, vs'' a = vs_ex a := fun _ ha => arrVals_merge_eq_right ha
   have hset_in : ArrSet h' preprocessArrs vs' = ArrSet h' preprocessArrs vs'' :=
     ArrSet.congr_vals fun a ha => (heq_in a ha).symm
-  have hset_rest : ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs =
+  have hset_rest : ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex =
       ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs'' := by
-    rw [hc.arrSet_congr]
     refine ArrSet.congr_vals fun a ha => ?_
     simp only [List.mem_filter, decide_eq_true_eq] at ha
     exact (heq_out a ha.2).symm
-  refine ⟨heq_in,
-    arrLensOk_compat_merge hc (fun a ha => by rw [heq_in a ha]; exact hl' a ha) hl heq_out, ?_⟩
-  unfold SearchPrepMem at hm
-  rw [hset_in, hset_rest] at hm
-  rw [ArrSet.carve preprocessArrs preprocessArrs_subset_all
-    ArrayFieldTag.all_nodup preprocessArrs_nodup]
-  framecalc using hm
+  refine ⟨heq_in, ?_, ?_⟩
+  · intro a _
+    by_cases ha : a ∈ preprocessArrs
+    · rw [heq_in a ha]; exact hl' a ha
+    · rw [heq_out a ha]; exact hl_ex a (by
+        simp only [List.mem_filter, decide_eq_true_eq]
+        exact ⟨ArrayFieldTag.mem_all a, ha⟩)
+  · unfold SearchPrepMem at hm
+    rw [hset_in, hset_rest] at hm
+    rw [ArrSet.carve preprocessArrs preprocessArrs_subset_all
+      ArrayFieldTag.all_nodup preprocessArrs_nodup]
+    framecalc using hm
 
 private theorem seeded_call_preprocess {Γ : Env}
-    (hPrep : Γ.Has "kissat_preprocess" preprocessSpec)
+    {Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop} (hOk : CompactOkFrame Ok)
+    (Pad : Mem 64 → Prop)
+    (hPrep : Γ.Has "kissat_preprocess"
+      (preprocessSpecWith (extraArrFrame Ok preprocessArrs Pad)))
     {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {cnf : CNF Nat}
     {h0 h1 : FullHdr} {ext1 : List (BitVec 64)} {vs1 : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hok1 : Ok hp h1 Pad)
     (hm61 : M6Geom hp ext1) (hcomp1 : CompactCfgCompat h0 h1) (hb1 : SearchHdrBounds h1)
     (hl1 : ArrLensOk h1 ArrayFieldTag.all vs1) (hsp1 : SearchSparseInv (shiftDownCnf cnf) h1 vs1)
     (hlvl1 : h1.cur_level = 0#64)
     (hm : (bytes cnf_ptr cnfBytes ⋆ Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-      ArrSet h1 ArrayFieldTag.all vs1 ⋆ R) m)
+      ArrSet h1 ArrayFieldTag.all vs1 ⋆ (Pad ⋆ R)) m)
     {rs : List Ty} {k : Tup Val [i64] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
     (hk : ∀ (r : BitVec 64) (h2 : FullHdr) (ext2 : List (BitVec 64)) (vs2 : ArrVals)
         (m2 : Mem 64),
+      Ok hp h2 Pad →
       M6Geom hp ext2 → CompactCfgCompat h0 h2 → SearchHdrBounds h2 →
       ArrLensOk h2 ArrayFieldTag.all vs2 →
       (r = 0#64 ∨ r = 1#64 ∨ r = 10#64 ∨ r = 20#64) →
@@ -132,38 +141,54 @@ private theorem seeded_call_preprocess {Γ : Env}
       (r = 1#64 → SearchSparseInv (shiftDownCnf cnf) h2 vs2 ∧ h2.cur_level = 0#64) →
       (r = 10#64 → h2.extend_len.toNat ≤ h2.extend_cap.toNat) →
       (bytes cnf_ptr cnfBytes ⋆ Eq (h2.At hp) ⋆ array64 (hp - 2304#64) ext2 ⋆
-        ArrSet h2 ArrayFieldTag.all vs2 ⋆ R) m2 →
+        ArrSet h2 ArrayFieldTag.all vs2 ⋆ (Pad ⋆ R)) m2 →
       wp Γ Q X (k (r, ())) m2) :
     wp Γ Q X (.call (as := [i64]) (bs := [i64]) "kissat_preprocess" (Arg.var hp, ()) k) m := by
   rw [ArrSet.carve preprocessArrs preprocessArrs_subset_all
     ArrayFieldTag.all_nodup preprocessArrs_nodup] at hm
   have hm_prep : (SearchPrepMem hp h1 ext1 vs1 ⋆
-      (bytes cnf_ptr cnfBytes ⋆
-        ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs1 ⋆ R)) m := by
+      extraArrFrame Ok preprocessArrs Pad hp h1 ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m := by
+    refine sep_cast (sep_mono_r (P := SearchPrepMem hp h1 ext1 vs1)
+      (Q := (ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs1 ⋆ Pad) ⋆
+        (bytes cnf_ptr cnfBytes ⋆ R))
+      (Q' := extraArrFrame Ok preprocessArrs Pad hp h1 ⋆ (bytes cnf_ptr cnfBytes ⋆ R))
+      (fun _ hx => sep_mono (fun _ hy => ⟨hok1, vs1,
+        fun a ha => hl1 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
     unfold SearchPrepMem
     exact sep_cast hm (by ac_rfl)
   c0_hcall hPrep
-  refine ⟨shiftDownCnf cnf, h1, ext1, vs1,
-    bytes cnf_ptr cnfBytes ⋆ ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs1 ⋆ R,
+  refine ⟨shiftDownCnf cnf, h1, ext1, vs1, bytes cnf_ptr cnfBytes ⋆ R,
     hm61, hb1, arrLensOk_subset preprocessArrs_subset_all hl1, hsp1, hlvl1, hm_prep, ?_⟩
   intro r h2 ext2 vs2 m2 hm62 hcomp2 hb2 hl2 hr _ h20 h1p h10 hm2
+  have hok2 : Ok hp h2 Pad := hOk hp h1 h2 Pad hcomp2 hok1
+  rw [sep_iff] at hm2
+  rcases hm2 with ⟨m_ab, m_r, hu_o, hd_o, hm_ab, h_r⟩
+  rw [sep_iff] at hm_ab
+  rcases hm_ab with ⟨m_p, m_ex, hu_i, hd_i, hm_p, ⟨_, vs_ex, hl_ex, hm_ex⟩⟩
+  have hm2_raw : (SearchPrepMem hp h2 ext2 vs2 ⋆
+      (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad) ⋆
+      (bytes cnf_ptr cnfBytes ⋆ R)) m2 :=
+    sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o, sep_iff.mpr ⟨m_p, m_ex, hu_i, hd_i, hm_p, hm_ex⟩, h_r⟩
   have hm2' : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h2 ext2 vs2 ⋆
-      (ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs1 ⋆ R)) m2 :=
-    sep_cast hm2 (by ac_rfl)
-  obtain ⟨heq_in, hl2', hm2''⟩ := seeded_merge_prep hcomp2 hl1 hl2 hm2'
-  refine hk r h2 ext2 _ m2 hm62 (hcomp1.trans hcomp2) hb2 hl2' hr h20
+      (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m2 :=
+    sep_cast hm2_raw (by ac_rfl)
+  obtain ⟨heq_in, hl2', hm2''⟩ := seeded_merge_prep hl_ex hl2 hm2'
+  refine hk r h2 ext2 _ m2 hok2 hm62 (hcomp1.trans hcomp2) hb2 hl2' hr h20
     (fun eq1 => ⟨searchSparseInv_congr_prep heq_in (h1p eq1).1, (h1p eq1).2⟩)
     h10 hm2''
 
 private theorem seeded_call_search {Γ : Env}
-    (hSearch : Γ.Has "kissat_search" searchSpec)
+    {Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop} (_hOk : CompactOkFrame Ok)
+    (Pad : Mem 64 → Prop)
+    (hSearch : Γ.Has "kissat_search" (searchSpecWith (extraArrFrame Ok searchArrs Pad)))
     {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {cnf : CNF Nat}
     {h0 h2 : FullHdr} {ext2 : List (BitVec 64)} {vs2 : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hok2 : Ok hp h2 Pad)
     (hm62 : M6Geom hp ext2) (hcomp2 : CompactCfgCompat h0 h2) (hb2 : SearchHdrBounds h2)
     (hl2 : ArrLensOk h2 ArrayFieldTag.all vs2) (hsp2 : SearchSparseInv (shiftDownCnf cnf) h2 vs2)
     (hlvl2 : h2.cur_level = 0#64)
     (hm : (bytes cnf_ptr cnfBytes ⋆ Eq (h2.At hp) ⋆ array64 (hp - 2304#64) ext2 ⋆
-      ArrSet h2 ArrayFieldTag.all vs2 ⋆ R) m)
+      ArrSet h2 ArrayFieldTag.all vs2 ⋆ (Pad ⋆ R)) m)
     {rs : List Ty} {k : Tup Val [i64] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
     (hk : ∀ (r : BitVec 64) (h3 : FullHdr) (ext3 : List (BitVec 64)) (vs3 : ArrVals)
         (m3 : Mem 64),
@@ -173,41 +198,57 @@ private theorem seeded_call_search {Γ : Env}
       (r = 20#64 → (shiftDownCnf cnf).Unsat) →
       (r = 10#64 → h3.extend_len.toNat ≤ h3.extend_cap.toNat) →
       (bytes cnf_ptr cnfBytes ⋆ Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
-        ArrSet h3 ArrayFieldTag.all vs3 ⋆ R) m3 →
+        ArrSet h3 ArrayFieldTag.all vs3 ⋆ (Pad ⋆ R)) m3 →
       wp Γ Q X (k (r, ())) m3) :
     wp Γ Q X (.call (as := [i64]) (bs := [i64]) "kissat_search" (Arg.var hp, ()) k) m := by
   rw [ArrSet.carve searchArrs searchArrs_subset_all
     ArrayFieldTag.all_nodup searchArrs_nodup] at hm
   have hm_s : (SearchMem hp h2 ext2 vs2 ⋆
-      (bytes cnf_ptr cnfBytes ⋆
-        ArrSet h2 (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs2 ⋆ R)) m := by
+      extraArrFrame Ok searchArrs Pad hp h2 ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m := by
+    refine sep_cast (sep_mono_r (P := SearchMem hp h2 ext2 vs2)
+      (Q := (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs2 ⋆ Pad) ⋆
+        (bytes cnf_ptr cnfBytes ⋆ R))
+      (Q' := extraArrFrame Ok searchArrs Pad hp h2 ⋆ (bytes cnf_ptr cnfBytes ⋆ R))
+      (fun _ hx => sep_mono (fun _ hy => ⟨hok2, vs2,
+        fun a ha => hl2 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
     unfold SearchMem
     exact sep_cast hm (by ac_rfl)
   c0_hcall hSearch
-  refine ⟨shiftDownCnf cnf, h2, ext2, vs2,
-    bytes cnf_ptr cnfBytes ⋆ ArrSet h2 (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs2 ⋆ R,
+  refine ⟨shiftDownCnf cnf, h2, ext2, vs2, bytes cnf_ptr cnfBytes ⋆ R,
     hm62, hb2, arrLensOk_subset searchArrs_subset_all hl2, hsp2, hlvl2, hm_s, ?_⟩
   intro r h3 ext3 vs3 m3 hm63 hcomp3 hb3 hl3 hr h20 h10 hm3
-  let vs3' := ArrVals.ofFn fun a => if a ∈ searchArrs then vs3 a else vs2 a
+  rw [sep_iff] at hm3
+  rcases hm3 with ⟨m_ab, m_r, hu_o, hd_o, hm_ab, h_r⟩
+  rw [sep_iff] at hm_ab
+  rcases hm_ab with ⟨m_s, m_ex, hu_i, hd_i, hm_s, ⟨_, vs_ex, hl_ex, hm_ex⟩⟩
+  have hm3_raw : (SearchMem hp h3 ext3 vs3 ⋆
+      (ArrSet h3 (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs_ex ⋆ Pad) ⋆
+      (bytes cnf_ptr cnfBytes ⋆ R)) m3 :=
+    sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o, sep_iff.mpr ⟨m_s, m_ex, hu_i, hd_i, hm_s, hm_ex⟩, h_r⟩
+  let vs3' := ArrVals.ofFn fun a => if a ∈ searchArrs then vs3 a else vs_ex a
   have heq_in : ∀ a ∈ searchArrs, vs3' a = vs3 a := fun _ ha => arrVals_merge_eq_left ha
-  have heq_out : ∀ a ∉ searchArrs, vs3' a = vs2 a := fun _ ha => arrVals_merge_eq_right ha
+  have heq_out : ∀ a ∉ searchArrs, vs3' a = vs_ex a := fun _ ha => arrVals_merge_eq_right ha
   have hset_in : ArrSet h3 searchArrs vs3 = ArrSet h3 searchArrs vs3' :=
     ArrSet.congr_vals fun a ha => (heq_in a ha).symm
-  have hset_rest : ArrSet h2 (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs2 =
+  have hset_rest : ArrSet h3 (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs_ex =
       ArrSet h3 (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs3' := by
-    rw [hcomp3.arrSet_congr]
     refine ArrSet.congr_vals fun a ha => ?_
     simp only [List.mem_filter, decide_eq_true_eq] at ha
     exact (heq_out a ha.2).symm
-  have hl3' : ArrLensOk h3 ArrayFieldTag.all vs3' :=
-    arrLensOk_compat_merge hcomp3 (fun a ha => by rw [heq_in a ha]; exact hl3 a ha) hl2 heq_out
+  have hl3' : ArrLensOk h3 ArrayFieldTag.all vs3' := by
+    intro a _
+    by_cases ha : a ∈ searchArrs
+    · rw [heq_in a ha]; exact hl3 a ha
+    · rw [heq_out a ha]; exact hl_ex a (by
+        simp only [List.mem_filter, decide_eq_true_eq]
+        exact ⟨ArrayFieldTag.mem_all a, ha⟩)
   have hm3' : (bytes cnf_ptr cnfBytes ⋆ Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
-      ArrSet h3 ArrayFieldTag.all vs3' ⋆ R) m3 := by
-    unfold SearchMem at hm3
-    rw [hset_in, hset_rest] at hm3
+      ArrSet h3 ArrayFieldTag.all vs3' ⋆ (Pad ⋆ R)) m3 := by
+    unfold SearchMem at hm3_raw
+    rw [hset_in, hset_rest] at hm3_raw
     rw [ArrSet.carve searchArrs searchArrs_subset_all
       ArrayFieldTag.all_nodup searchArrs_nodup]
-    exact sep_cast hm3 (by ac_rfl)
+    exact sep_cast hm3_raw (by ac_rfl)
   exact hk r h3 ext3 vs3' m3 hm63 (hcomp2.trans hcomp3) hb3 hl3' hr h20 h10 hm3'
 
 private def L30Inv (cnf_ptr work_ptr : BitVec 64) (cnfBytes : List UInt8)
@@ -260,11 +301,15 @@ public abbrev solveBytesAfterInitExpr (cnf_ptr cend hp seed : Val i64) :
               (solveBytesPostParseExpr cnf_ptr cend hp seed))
 
 private theorem solve_bytes_post_prep_wp {Γ : Env}
-    (hSearch : Γ.Has "kissat_search" searchSpec)
+    (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
+    (Pad : Mem 64 → Prop)
+    (hSearch : Γ.Has "kissat_search" (searchSpecWith (extraArrFrame Ok searchArrs Pad)))
     {cnf_ptr work_ptr : BitVec 64} {cnfBytes : List UInt8}
-    {Pad R : Mem 64 → Prop} {h0 h2 : FullHdr} {ext2 : List (BitVec 64)} {vs2 : ArrVals}
+    {R : Mem 64 → Prop} {h0 h2 : FullHdr} {ext2 : List (BitVec 64)} {vs2 : ArrVals}
     {cnf : CNF Nat} {seed pp : BitVec 64} {m2 : Mem 64} {Q : Post [i64]} {X : XPost}
     {J : Cont [i64]}
+    (hok2 : Ok (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
+      BitVec.ofNat 64 fullM6ExtBytes) h2 Pad)
     (hm62 : M6Geom
       (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes) ext2)
     (hcomp2 : CompactCfgCompat h0 h2) (hb2 : SearchHdrBounds h2)
@@ -315,12 +360,13 @@ private theorem solve_bytes_post_prep_wp {Γ : Env}
                 have hsp2r := searchSparseInv_of_view hv_rng hsp2
                 have hcr : CompactCfgCompat h0 h2_rng := hcomp2.trans (.of_cfgEq rfl)
                 dsimp only
+                have hok2r : Ok hp h2_rng Pad := hOk hp h2 h2_rng Pad (.of_cfgEq rfl) hok2
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    refine seeded_call_search (cnf_ptr := cnf_ptr) (cnfBytes := cnfBytes)
-                      (R := Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)
-                      hSearch hm62 hcr hb2r hl2r hsp2r hlvl2 ?_
+                    refine seeded_call_search hOk Pad hSearch (cnf_ptr := cnf_ptr)
+                      (cnfBytes := cnfBytes) (R := region work_ptr (alignPad work_ptr) ⋆ R)
+                      hok2r hm62 hcr hb2r hl2r hsp2r hlvl2 ?_
                       fun rs h3 ext3 vs3 m3 hm63 hcomp3 hb3 hl3 hrs h20_3 h10_3 hm3 => ?_
                     · dsimp only [h2_rng]
                       rw [← ArrSet.congr_hdr (h := h2) (h' := h2_rng) rfl]
@@ -336,18 +382,23 @@ private theorem solve_bytes_post_prep_wp {Γ : Env}
                   (by framecalc using hm2)⟩
 
 private theorem solve_bytes_post_parse_wp {Γ : Env}
-    (hPrep : Γ.Has "kissat_preprocess" preprocessSpec)
-    (hSearch : Γ.Has "kissat_search" searchSpec)
+    (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
+    (Pad : Mem 64 → Prop)
+    (hPrep : Γ.Has "kissat_preprocess"
+      (preprocessSpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hSearch : Γ.Has "kissat_search" (searchSpecWith (extraArrFrame Ok searchArrs Pad)))
     (hExtend : Γ.Has "kissat_extend" extendSpec)
     (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec)
     {cnf_ptr work_ptr : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
-    {Pad R : Mem 64 → Prop} {h0 h1 : FullHdr} {ext1 : List (BitVec 64)} {vs1 : ArrVals}
+    {R : Mem 64 → Prop} {h0 h1 : FullHdr} {ext1 : List (BitVec 64)} {vs1 : ArrVals}
     {cnf : CNF Nat} {seed : BitVec 64} {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
     (hfit_cnf : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
     (hfit_w : alignPad work_ptr ≤ wlen) (hwlen : wlen ≤ 2 ^ 64)
     (hmd0 : h0.min_depth.toNat ≤ 1000) (hb0 : SearchHdrBounds h0)
     (hparse : parseDimacs cnfBytes = some cnf)
     (hmv_eq : h1.d.mv = h0.d.mv)
+    (hok1 : Ok (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
+      BitVec.ofNat 64 fullM6ExtBytes) h1 Pad)
     (hm61 : M6Geom
       (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes) ext1)
     (hcomp1 : CompactCfgCompat h0 h1) (hb1 : SearchHdrBounds h1)
@@ -381,8 +432,9 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
   rw [wp_load]
   dsimp only [Arg.val]
   refine ⟨h1.d.mv, fullHdr_load_mv (by framecalc using hm1), ?_⟩
-  refine seeded_call_preprocess hPrep hm61 hcomp1 hb1 hl1 hsp1 hlvl1 hm1
-    fun pp h2 ext2 vs2 m2 hm62 hcomp2 hb2 hl2 hpp h20_2 h1_2 h10_2 hm2 => ?_
+  refine seeded_call_preprocess hOk Pad hPrep (R := region work_ptr (alignPad work_ptr) ⋆ R)
+    hok1 hm61 hcomp1 hb1 hl1 hsp1 hlvl1 (by framecalc using hm1)
+    fun pp h2 ext2 vs2 m2 hok2 hm62 hcomp2 hb2 hl2 hpp h20_2 h1_2 h10_2 hm2 => ?_
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -400,23 +452,29 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
           exact solve_bytes_l30_wp hExtend hCheck hfit_cnf hfit_w hwlen hmd0 hb0 hparse
             hm63 hcomp3 hb3 hl3 hrv h20_3 h10_3 hreg (by framecalc using hm_j) hk_done.1
         · intro J hJ
-          exact solve_bytes_post_prep_wp hSearch hm62 hcomp2 hb2 hl2 hpp (by assumption)
-            h1_2 h10_2 hm2 hJ
+          exact solve_bytes_post_prep_wp Ok hOk Pad hSearch hok2 hm62 hcomp2 hb2 hl2 hpp
+            (by assumption) h1_2 h10_2 (by framecalc using hm2) hJ
 
 /-- WP proof for the post-`kissat_init_workspace` execution of `kissat_solve_bytes_seeded`. -/
 public theorem solve_bytes_after_init_wp {Γ : Env}
-    (hParseBody : Γ.Has "kissat_parse_dimacs_body" parseDimacsBodySpec)
-    (hPrep : Γ.Has "kissat_preprocess" preprocessSpec)
-    (hSearch : Γ.Has "kissat_search" searchSpec)
+    (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
+    (Pad : Mem 64 → Prop)
+    (hParseBody : Γ.Has "kissat_parse_dimacs_body"
+      (parseDimacsBodySpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hPrep : Γ.Has "kissat_preprocess"
+      (preprocessSpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hSearch : Γ.Has "kissat_search" (searchSpecWith (extraArrFrame Ok searchArrs Pad)))
     (hExtend : Γ.Has "kissat_extend" extendSpec)
     (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec)
     {cnf_ptr work_ptr fuel seed : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
-    {Pad R : Mem 64 → Prop} {h0 : FullHdr} {ext0 : List (BitVec 64)} {vs0 : ArrVals}
+    {R : Mem 64 → Prop} {h0 : FullHdr} {ext0 : List (BitVec 64)} {vs0 : ArrVals}
     {j : Nat} {rest : List UInt8} {m' : Mem 64} {Q : Post [i64]} {X : XPost}
     (hfit_cnf : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
     (hfit_w : alignPad work_ptr ≤ wlen) (hwlen : wlen ≤ 2 ^ 64)
     (hne0 : work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes ≠
       0#64)
+    (hok0 : Ok (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
+      BitVec.ofNat 64 fullM6ExtBytes) h0 Pad)
     (hm60 : M6Geom
       (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes) ext0)
     (hb0 : SearchHdrBounds h0) (hmd0 : h0.min_depth.toNat ≤ 1000)
@@ -465,23 +523,45 @@ public theorem solve_bytes_after_init_wp {Γ : Env}
     exact decide_eq_false hne0
   rw [ArrSet.carve preprocessArrs preprocessArrs_subset_all
     ArrayFieldTag.all_nodup preprocessArrs_nodup] at hm'
-  have hm_pb : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h0 ext0 vs0 ⋆
-      (ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆
-        (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m' := by
+  have hm_pb : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h0 ext0 vs0) ⋆
+      extraArrFrame Ok preprocessArrs Pad hp h0 ⋆
+      (region work_ptr (alignPad work_ptr) ⋆ R)) m' := by
+    refine sep_cast (sep_mono_r (P := bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h0 ext0 vs0)
+      (Q := (ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆ Pad) ⋆
+        (region work_ptr (alignPad work_ptr) ⋆ R))
+      (Q' := extraArrFrame Ok preprocessArrs Pad hp h0 ⋆
+        (region work_ptr (alignPad work_ptr) ⋆ R))
+      (fun _ hx => sep_mono (fun _ hy => ⟨hok0, vs0,
+        fun a ha => hl0 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
     unfold SearchPrepMem
     dsimp only [hp]
     framecalc using hm'
   c0_hcall hParseBody
-  refine ⟨h0, ext0, vs0, cnf_ptr, cnfBytes, j,
-    ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆
-      (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R),
+  refine ⟨h0, ext0, vs0, cnf_ptr, cnfBytes, j, region work_ptr (alignPad work_ptr) ⋆ R,
     rfl, hfit_cnf, hj, hdrop ▸ hph0, hcv0, hdcur0, hlvl0, hte0, hpr0, halen0, hoom0,
     hprob0, hinc0, hvals0, hwvec0, hm60, hb0,
-    arrLensOk_subset preprocessArrs_subset_all hl0, hsp0, hm_pb, ?_⟩
+    arrLensOk_subset preprocessArrs_subset_all hl0, hsp0,
+    sep_cast hm_pb (by ac_rfl), ?_⟩
   intro pb h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hpb hfl1 hoom1 hprob1 h20_1 h1_1 hunit_1 hm1
   have hcomp1 : CompactCfgCompat h0 h1 := .of_cfgEq hce1
+  have hok1 : Ok hp h1 Pad := hOk hp h0 h1 Pad hcomp1 hok0
+  have hm1_sep : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1) ⋆
+      extraArrFrame Ok preprocessArrs Pad hp h1 ⋆
+      (region work_ptr (alignPad work_ptr) ⋆ R)) m1 := sep_cast hm1 (by ac_rfl)
+  rw [sep_iff] at hm1_sep
+  rcases hm1_sep with ⟨m_ab, m_r, hu_o, hd_o, hm_ab, h_r⟩
+  rw [sep_iff] at hm_ab
+  rcases hm_ab with ⟨m_p, m_ex, hu_i, hd_i, hm_p, ⟨_, vs_ex, hl_ex, hm_ex⟩⟩
+  have hm1_raw : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1) ⋆
+      (ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad) ⋆
+      (region work_ptr (alignPad work_ptr) ⋆ R)) m1 :=
+    sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o, sep_iff.mpr ⟨m_p, m_ex, hu_i, hd_i, hm_p, hm_ex⟩, h_r⟩
+  have hm1' : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1 ⋆
+      (ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆
+        (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m1 :=
+    sep_cast hm1_raw (by ac_rfl)
   obtain ⟨heq_in1, hl1', hm1_all⟩ :=
-    seeded_merge_prep (Pre := bytes cnf_ptr cnfBytes) hcomp1 hl0 hl1 hm1
+    seeded_merge_prep (Pre := bytes cnf_ptr cnfBytes) hl_ex hl1 hm1'
   have hunit_force : Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen →
       pb = 20#64 := by
     rintro ⟨mv, nc, i0, _, _, _, _, _, hph_u, hu⟩
@@ -527,8 +607,8 @@ public theorem solve_bytes_after_init_wp {Γ : Env}
         have hsp1' := searchSparseInv_congr_prep heq_in1 hsp1
         dsimp only [hp] at hm61 hm1_all ⊢
         have hmv_eq : h1.d.mv = h0.d.mv := by simpa using congrArg FullHdrCfg.mv hce1
-        exact solve_bytes_post_parse_wp hPrep hSearch hExtend hCheck hfit_cnf hfit_w hwlen
-          hmd0 hb0 hparse hmv_eq hm61 hcomp1 hb1 hl1' hsp1' hlvl1
+        exact solve_bytes_post_parse_wp Ok hOk Pad hPrep hSearch hExtend hCheck hfit_cnf hfit_w
+          hwlen hmd0 hb0 hparse hmv_eq hok1 hm61 hcomp1 hb1 hl1' hsp1' hlvl1
           hreg (by framecalc using hm1_all) hk_nu.1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

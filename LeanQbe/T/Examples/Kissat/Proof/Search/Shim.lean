@@ -8,8 +8,10 @@ public import LeanQbe.T.Examples.Kissat.Proof.Search.Spec
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Src.Search
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
-import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
-import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeM6
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeM6
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -18,8 +20,8 @@ import LeanQbe.T.Logic.MemLemmas
 Proves `oldSpec.Le newSpec` via `LegacyBridge` / `LegacyBridgeArrSet` / `LegacyBridgeM6` for all
 `5/5` functions of `Src.Search.fns` (`kissat_preprocess`, `kissat_simplify`, `kissat_search`,
 `kissat_solve_bytes_seeded`, `kissat_solve_bytes`), plus `search_specRowsLe` against
-`Proof.Search.Spec.specs`. Keeps `Proof/Search/{Spec,Cert,Helpers,Wp0,Wp1,Wp2}.lean` untouched
-until all upstream dependencies of `Search.Cert` have FrameCalc adapters.
+`Proof.Search.Spec.specs`. Supports Stage-2a retirement in `Proof/Search/Cert.lean`
+via `CalleeShim0` and `CalleeShim1`.
 -/
 
 set_option autoImplicit false
@@ -36,6 +38,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.Proof.LegacyBridge
+open LeanQbe.T.Examples.Kissat.Spec.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Search
 
 /-! ## 1. Table Length & Signature Parity (`5` Functions) -/
 
@@ -79,7 +83,7 @@ private theorem arenaScanRefs_eq_legacy (ar : List (BitVec 32)) (alen : Nat) :
     · rw [arenaNextOff_eq_legacy, arenaScanRefs_eq_legacy]
     · rfl
 
-private theorem arenaClauseRefs_eq_legacy (k : FullCoreState) :
+public theorem arenaClauseRefs_eq_legacy (k : FullCoreState) :
     arenaClauseRefs k.arena k.arena_len = fullArenaClauseRefsCore k :=
   arenaScanRefs_eq_legacy k.arena k.arena_len 0 k.arena_len
 
@@ -93,7 +97,7 @@ private theorem keep_nat_eq {n : Nat} (hlt : n < 2 ^ 64) (x : BitVec 64) :
   · simp only [h, ↓reduceIte]; rw [← h, ofNat64_toNat_of_lt hlt]
   · simp only [h, ↓reduceIte]
 
-private theorem hdr_cap_toNat_eqs (c : FullCfg) (s : FullState) :
+public theorem hdr_cap_toNat_eqs (c : FullCfg) (s : FullState) :
     let h := toFullHdr c s
     h.d.mv.toNat = c.mv ∧
     h.d.nc.toNat = c.nc ∧
@@ -116,7 +120,7 @@ private theorem hdr_cap_toNat_eqs (c : FullCfg) (s : FullState) :
     ofNat64_toNat_of_lt (by omega), ofNat64_toNat_of_lt (by omega),
     ofNat64_toNat_of_lt (by omega), ofNat64_toNat_of_lt (by omega)⟩
 
-private theorem hdr_cur_toNat_eqs (c : FullCfg) (s : FullState) (hlen : s.LengthsOk c) :
+public theorem hdr_cur_toNat_eqs (c : FullCfg) (s : FullState) (hlen : s.LengthsOk c) :
     let h := toFullHdr c s
     h.cur_vars.toNat = s.core.cur_vars ∧
     h.arena_len.toNat = s.core.arena_len ∧
@@ -140,7 +144,7 @@ private theorem hdr_cur_toNat_eqs (c : FullCfg) (s : FullState) (hlen : s.Length
     ofNat64_toNat_of_lt (by omega), ofNat64_toNat_of_lt (by omega),
     ofNat64_toNat_of_lt (by omega)⟩
 
-private theorem hdr_cur_level_toNat {c : FullCfg} {s : FullState}
+public theorem hdr_cur_level_toNat {c : FullCfg} {s : FullState}
     (hlen : s.LengthsOk c) (hcl : s.core.cur_level ≤ s.core.trail_end) :
     (toFullHdr c s).cur_level.toNat = s.core.cur_level := by
   have hm := c.hmaxv; unfold dimacsBound at hm
@@ -149,14 +153,14 @@ private theorem hdr_cur_level_toNat {c : FullCfg} {s : FullState}
   dsimp only [toFullHdr]
   exact ofNat64_toNat_of_lt (by omega)
 
-private theorem hdr_extend_len_toNat {c : FullCfg} {s : FullState}
+public theorem hdr_extend_len_toNat {c : FullCfg} {s : FullState}
     (he : s.scratch.extend_len ≤ c.extend_cap) :
     (toFullHdr c s).extend_len.toNat = s.scratch.extend_len := by
   have hec := c.hext; unfold dimacsBound at hec
   dsimp only [toFullHdr]
   exact ofNat64_toNat_of_lt (by omega)
 
-private theorem searchHdrBounds_of_legacy {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c) :
+public theorem searchHdrBounds_of_legacy {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c) :
     SearchHdrBounds (toFullHdr c s) := by
   obtain ⟨hmv, hnc, hmax, hbva, hac, hwc, hdc, hrc, hec, hsc⟩ := hdr_cap_toNat_eqs c s
   obtain ⟨hcv, hal, hwl, hte, hpr, htl, hmc⟩ := hdr_cur_toNat_eqs c s hlen
@@ -170,7 +174,6 @@ private theorem searchHdrBounds_of_legacy {c : FullCfg} {s : FullState} (hlen : 
           wlen_le := by rw [hwl, hwc]; exact hlen.core_ok.wlen_le
           trail_end_le := by rw [hte, hcv]; exact hlen.core_ok.trail_end_le
           propagated_le := by rw [hpr, hte]; exact hlen.core_ok.propagated_le }
-      mv_le_cv := by rw [hmv, hcv]; exact hlen.core_ok.cur_vars_ge
       tmp_len_le := by rw [htl, hmax]; exact hlen.core_ok.tmp_len_le
       min_clr_len_le := by rw [hmc, hmax]; exact hlen.core_ok.min_clr_len_le
       mv_lt := hmv ▸ c.hmv
@@ -181,7 +184,7 @@ private theorem searchHdrBounds_of_legacy {c : FullCfg} {s : FullState} (hlen : 
       extend_cap_lt := hec ▸ c.hext
       scratch_cap_lt := hsc ▸ c.hscr }
 
-private theorem arrLensOk_of_legacy {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c)
+public theorem arrLensOk_of_legacy {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c)
     (as : List ArrayFieldTag) : ArrLensOk (toFullHdr c s) as (toArrVals s) := by
   obtain ⟨_, _, hmax, _, hac, hwc, hdc, hrc, hec, hsc⟩ := hdr_cap_toNat_eqs c s
   have hmd : (toFullHdr c s).min_depth.toNat = c.minDepth := by
@@ -443,17 +446,17 @@ private theorem fullWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat}
         exact hrs
       reason_lit_mem := fun idx hidx => hw.reason_lit_mem idx (hte.symm ▸ hidx) }
 
-private theorem searchSparseInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    (hsp : FullSparseInv c F0 s) :
-    SearchSparseInv F0 (toFullHdr c s) (toArrVals s) := by
-  obtain ⟨hcore, hlm, hnd, hext_ok, hdm0⟩ := hsp
-  have hlen := hcore.lengths
-  obtain ⟨F_cur, hw0⟩ := hcore.witness
+public theorem searchSparseInvW_of_legacy {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {s : FullState}
+    (hlen : s.LengthsOk c) (hw0 : FullWitnessInv c F0 F_cur s.core)
+    (hlm : FullLitMarksClear c s) (hnd : FullArenaVarsNodup s)
+    (hext_ok : FullExtScratchOk c s) (hdm0 : s.core.dense_mode = 0#64) :
+    SearchSparseInvW F0 F_cur (toFullHdr c s) (toArrVals s) := by
   obtain ⟨_, _, hmax, _, _, _, _, _, hec, _⟩ := hdr_cap_toNat_eqs c s
   obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
   have hcl := hdr_cur_level_toNat hlen hw0.cur_level_le
   have hel := hdr_extend_len_toNat hext_ok.2
-  refine ⟨F_cur,
+  exact
     { witness := coreWitnessInv_of_legacy hlen hw0
       frame_dec_ok := fun L h1 hL => by
         rw [hcv]; exact hw0.frame_dec_lt L h1 (hcl ▸ hL)
@@ -461,9 +464,17 @@ private theorem searchSparseInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {s : Full
       arena_nodup := hal.symm ▸ arenaVarsNodup_of_legacy hnd
       last_learned := hal.symm ▸ lastLearnedWf_of_legacy hext_ok.1
       extend_len_le := by rw [hel, hec]; exact hext_ok.2
-      dense_zero := hdm0 }⟩
+      dense_zero := hdm0 }
 
-private theorem searchSparseInv_to_legacy {c' : FullCfg} {F0 : CNF Nat} {s' : FullState}
+public theorem searchSparseInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {s : FullState}
+    (hsp : FullSparseInv c F0 s) :
+    SearchSparseInv F0 (toFullHdr c s) (toArrVals s) := by
+  obtain ⟨hcore, hlm, hnd, hext_ok, hdm0⟩ := hsp
+  obtain ⟨F_cur, hw0⟩ := hcore.witness
+  exact ⟨F_cur, searchSparseInvW_of_legacy hcore.lengths hw0 hlm hnd hext_ok hdm0⟩
+
+public theorem searchSparseInvW_to_legacy {c' : FullCfg} {F0 : CNF Nat}
+    {F_cur' : List (List Nat)} {s' : FullState}
     {h' : FullHdr} {as : List ArrayFieldTag} {vs' : ArrVals}
     (hsub : preprocessArrs ⊆ as)
     (hhdr : toFullHdr c' s' = h')
@@ -471,9 +482,9 @@ private theorem searchSparseInv_to_legacy {c' : FullCfg} {F0 : CNF Nat} {s' : Fu
     (hcl' : s'.core.cur_level = h'.cur_level.toNat)
     (hel' : s'.scratch.extend_len = h'.extend_len.toNat)
     (hin : ∀ a ∈ as, (toArrVals s') a = vs' a)
-    (hsp' : SearchSparseInv F0 h' vs') :
-    FullSparseInv c' F0 s' := by
-  obtain ⟨F_cur', hw', hfd', hmk', hnd', hll', hel_le', hdm'⟩ := hsp'
+    (hspW' : SearchSparseInvW F0 F_cur' h' vs') :
+    FullSparseInv c' F0 s' ∧ FullWitnessInv c' F0 F_cur' s'.core := by
+  obtain ⟨hw', hfd', hmk', hnd', hll', hel_le', hdm'⟩ := hspW'
   obtain ⟨_, _, hmax', _, _, _, _, _, hec', _⟩ := hdr_cap_toNat_eqs c' s'
   obtain ⟨_, hal', _, _, _, _, _⟩ := hdr_cur_toNat_eqs c' s' hlen'
   have hget : ∀ a ∈ preprocessArrs, (toArrVals s') a = vs' a := fun a ha => hin a (hsub ha)
@@ -511,7 +522,20 @@ private theorem searchSparseInv_to_legacy {c' : FullCfg} {F0 : CNF Nat} {s' : Fu
     rw [hel', ← hec', hhdr]; exact hel_le'
   have hdm_leg : s'.core.dense_mode = 0#64 := by
     change (toFullHdr c' s').dense_mode = 0#64; rw [hhdr]; exact hdm'
-  exact ⟨⟨hlen', ⟨F_cur', hw_leg⟩⟩, hlm_leg, hnd_leg, ⟨hll_leg, hel_leg⟩, hdm_leg⟩
+  exact ⟨⟨⟨hlen', ⟨F_cur', hw_leg⟩⟩, hlm_leg, hnd_leg, ⟨hll_leg, hel_leg⟩, hdm_leg⟩, hw_leg⟩
+
+public theorem searchSparseInv_to_legacy {c' : FullCfg} {F0 : CNF Nat} {s' : FullState}
+    {h' : FullHdr} {as : List ArrayFieldTag} {vs' : ArrVals}
+    (hsub : preprocessArrs ⊆ as)
+    (hhdr : toFullHdr c' s' = h')
+    (hlen' : s'.LengthsOk c')
+    (hcl' : s'.core.cur_level = h'.cur_level.toNat)
+    (hel' : s'.scratch.extend_len = h'.extend_len.toNat)
+    (hin : ∀ a ∈ as, (toArrVals s') a = vs' a)
+    (hsp' : SearchSparseInv F0 h' vs') :
+    FullSparseInv c' F0 s' :=
+  let ⟨_, hspW'⟩ := hsp'
+  (searchSparseInvW_to_legacy hsub hhdr hlen' hcl' hel' hin hspW').1
 
 /-! ## 3. Generic `ArrSet` State Patching, `CompactCfgCompat` Lift & Postcondition Adapter -/
 
@@ -577,7 +601,6 @@ private theorem cfg_of_compactCompat {c : FullCfg} {s : FullState} {h' : FullHdr
 private theorem lengthsOk_of_compat_arrays {c c' : FullCfg} {s s' : FullState}
     (hc : FullCfgCompat c c') (hlen : s.LengthsOk c)
     (harr : ∀ a : ArrayField, (a.get s').length = (a.get s).length)
-    (hcv_ge : c'.mv ≤ s'.core.cur_vars)
     (hcv_le : s'.core.cur_vars ≤ c'.max_vars)
     (hal_le : s'.core.arena_len ≤ c'.arena_cap)
     (hwl_le : s'.core.wlen ≤ c'.wcap)
@@ -607,7 +630,7 @@ private theorem lengthsOk_of_compat_arrays {c c' : FullCfg} {s s' : FullState}
             (by simp only [FullCfg.minDepth, hmax]; exact hlen.core_ok.min_stk_len)
           arena_len_arr := (harr .arena).trans (har ▸ hlen.core_ok.arena_len_arr)
           wstk_len_arr := (harr .wstk).trans (hwc ▸ hlen.core_ok.wstk_len_arr)
-          cur_vars_ge := hcv_ge
+          cur_vars_ge := Nat.zero_le _
           cur_vars_le := hcv_le
           arena_len_le := hal_le
           wlen_le := hwl_le
@@ -750,7 +773,6 @@ private theorem lift_search_post {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     rw [hcmp.extend_cap_eq, hec_s, hcompat.extend_cap]
   have hlen' : s'.LengthsOk c' :=
     lengthsOk_of_compat_arrays hcompat hlen harr
-      (by rw [hmv_c', hcv']; exact hb'.mv_le_cv)
       (by rw [hcv', ← hmax_eq]; exact hb'.dense.cur_vars_le)
       (by rw [hal', ← hac_eq]; exact hb'.dense.arena_len_le)
       (by rw [hwl', ← hwc_eq]; exact hb'.dense.wlen_le)
@@ -764,9 +786,459 @@ private theorem lift_search_post {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     hec_eq, hin,
     close_fullM6HdrMem_arrSet_compat hnd hhdr_c' hpad_c' hhdr hcmp hin hout hm'⟩
 
-/-! ## 4. `Spec.UnsatPkg` ↔ Legacy `Proof.Spec.Solver` Equivalence -/
+/-! ## 4. Shared `legacyPadOk` & Split `SearchPrepMem` / `SearchMem` Reconstructors -/
 
-private theorem unitUnsatTrace_iff (mv : Nat) (vals : List (BitVec 8))
+private theorem fullCfgCompat_pad {c c' : FullCfg} (hc : FullCfgCompat c c') :
+    c'.pad = c.pad := by
+  simp only [FullCfg.pad, FullCfg.padBytes, FullCfg.padU32A, FullCfg.padU32B, FullCfg.padU32C,
+    FullCfg.pSlack, FullCfg.slack, FullCfg.pVals, FullCfg.pWalkVals, FullCfg.pLitMark,
+    FullCfg.pMark, FullCfg.pPhases, FullCfg.pPhasesTarget, FullCfg.pPhasesBest, FullCfg.pWalkBest,
+    FullCfg.pFlags, FullCfg.pLevel, FullCfg.pReason, FullCfg.pTrail, FullCfg.pTrailPos,
+    FullCfg.pTmp, FullCfg.pHeap, FullCfg.pPos, FullCfg.pMinClr, FullCfg.pShrinkStk,
+    FullCfg.pQPrev, FullCfg.pQNext, FullCfg.pQStamp, FullCfg.pFrameTrail, FullCfg.pFrameDec,
+    FullCfg.pWvec, FullCfg.pRepr, FullCfg.pWsort, FullCfg.pWorkStk1, FullCfg.pWorkStk2,
+    FullCfg.pTarjanMark, FullCfg.pTarjanReach, FullCfg.pScore, FullCfg.pSimSig, FullCfg.pGlueUsed,
+    FullCfg.pLastLearned, FullCfg.pDelayed, FullCfg.pRedRefs, FullCfg.pExtendStk,
+    FullCfg.pScratchBuf, FullCfg.pArena, FullCfg.pWstk, FullCfg.pMinStk, FullCfg.minDepth,
+    hc.hdr, hc.avail, hc.max_vars, hc.arena_cap, hc.wcap, hc.delayed_cap, hc.red_cap,
+    hc.extend_cap, hc.scratch_cap]
+
+public theorem fullM6HdrMem_eq_init_arrSet (c : FullCfg) (ext : List (BitVec 64))
+    (s : FullState) :
+    FullM6HdrMem c ext s =
+      (Eq ((toFullHdr c s).At c.hdr) ⋆ array64 (c.hdr - 2304#64) ext ⋆
+        ArrSet (toFullHdr c s) ArrayFieldTag.all (toArrVals s) ⋆ c.pad) := by
+  rw [fullM6HdrMem_eq_hdr, fullArrs_eq_arrSet]
+  have hsub : (c.hdr - 2304 : BitVec 64) = c.hdr - 2304#64 := rfl
+  rw [hsub]
+  simp only [sep_assoc]
+
+public theorem init_body_to_region (c : FullCfg) (s : FullState) {work_base : BitVec 64}
+    {avail : Nat} (hwb : c.hdr = work_base + BitVec.ofNat 64 fullM6ExtBytes)
+    (hav : c.avail = avail - fullM6ExtBytes) (hle : fullM6ExtBytes ≤ avail)
+    (hfit : avail ≤ 2 ^ 64) {m_body : Mem 64}
+    (hm : (region c.hdr 1152 ⋆ region (c.hdr - 2304#64) 2304 ⋆
+      ArrRegionSet (toFullHdr c s) ArrayFieldTag.all ⋆ c.pad) m_body) :
+    region work_base avail m_body := by
+  obtain ⟨_, _, hmax, _, hac, hwc, hdc, hrc, hec, hsc⟩ := hdr_cap_toNat_eqs c s
+  have hmd : (toFullHdr c s).min_depth.toNat = c.minDepth := by
+    have hle_m := fullMinDepthOf_le c.max_vars
+    dsimp only [toFullHdr, FullCfg.minDepth] at hle_m ⊢
+    exact ofNat64_toNat_of_lt (by omega)
+  have hh1 : region c.hdr 1152 =
+      (region c.hdr 32 ⋆ region (c.hdr + BitVec.ofNat 64 32) 1120) := by
+    simpa only using region_split (a := c.hdr) (n1 := 32) (n2 := 1120) (by decide)
+  have harr : ArrRegionSet (toFullHdr c s) ArrayFieldTag.all =
+      (((region c.pVals (2 * c.max_vars) ⋆ region c.pWalkVals (2 * c.max_vars) ⋆
+        region c.pLitMark (2 * c.max_vars)) ⋆
+       (region c.pMark c.max_vars ⋆ region c.pPhases c.max_vars ⋆
+        region c.pPhasesTarget c.max_vars ⋆ region c.pPhasesBest c.max_vars ⋆
+        region c.pWalkBest c.max_vars)) ⋆
+      (region c.pFlags (4 * c.max_vars) ⋆ region c.pLevel (4 * c.max_vars) ⋆
+       region c.pReason (4 * c.max_vars) ⋆ region c.pTrail (4 * c.max_vars) ⋆
+       region c.pTrailPos (4 * c.max_vars)) ⋆
+      (region c.pTmp (4 * c.max_vars) ⋆ region c.pHeap (4 * c.max_vars) ⋆
+       region c.pPos (4 * c.max_vars) ⋆ region c.pMinClr (4 * c.max_vars) ⋆
+       region c.pShrinkStk (4 * c.max_vars)) ⋆
+      (region c.pQPrev (4 * c.max_vars) ⋆ region c.pQNext (4 * c.max_vars) ⋆
+       region c.pQStamp (4 * c.max_vars) ⋆ region c.pFrameTrail (4 * (c.max_vars + 1)) ⋆
+       region c.pFrameDec (4 * (c.max_vars + 1))) ⋆
+      (region c.pWvec (16 * c.max_vars) ⋆ region c.pRepr (8 * c.max_vars) ⋆
+       region c.pWsort (8 * c.max_vars) ⋆ region c.pWorkStk1 (8 * c.max_vars) ⋆
+       region c.pWorkStk2 (8 * c.max_vars) ⋆ region c.pTarjanMark (8 * c.max_vars) ⋆
+       region c.pTarjanReach (8 * c.max_vars) ⋆ region c.pScore (8 * c.max_vars) ⋆
+       region c.pSimSig (8 * c.max_vars)) ⋆
+      (region c.pMinStk (8 * c.minDepth) ⋆ region c.pGlueUsed 256 ⋆
+       region c.pLastLearned 64 ⋆ region c.pArena (4 * c.arena_cap) ⋆
+       region c.pWstk (4 * c.wcap) ⋆ region c.pDelayed (12 * c.delayed_cap) ⋆
+       region c.pRedRefs (4 * c.red_cap) ⋆ region c.pExtendStk (4 * c.extend_cap) ⋆
+       region c.pScratchBuf (4 * c.scratch_cap))) := by
+    unfold ArrRegionSet ArrayFieldTag.all ArrayFieldTag.coreArrays ArrayFieldTag.scratchArrays
+    dsimp only [toFullHdr]
+    have hmax' : (BitVec.ofNat 64 c.max_vars).toNat = c.max_vars := hmax
+    have hmd' : (BitVec.ofNat 64 c.minDepth).toNat = c.minDepth := hmd
+    have hac' : (BitVec.ofNat 64 c.arena_cap).toNat = c.arena_cap := hac
+    have hwc' : (BitVec.ofNat 64 c.wcap).toNat = c.wcap := hwc
+    have hdc' : (BitVec.ofNat 64 c.delayed_cap).toNat = c.delayed_cap := hdc
+    have hrc' : (BitVec.ofNat 64 c.red_cap).toNat = c.red_cap := hrc
+    have hec' : (BitVec.ofNat 64 c.extend_cap).toNat = c.extend_cap := hec
+    have hsc' : (BitVec.ofNat 64 c.scratch_cap).toNat = c.scratch_cap := hsc
+    simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL,
+      expectedArrLen, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, Ty.bytes, Ty.size, i8, i32, i64,
+      hmax', hmd', hac', hwc', hdc', hrc', hec', hsc']
+    have hdiv8 : (8 + 7) / 8 = 1 := rfl
+    have h4m : c.max_vars * ((32 + 7) / 8) = 4 * c.max_vars := by
+      have : (32 + 7) / 8 = 4 := rfl; rw [this, Nat.mul_comm]
+    have h8mv : c.max_vars * ((64 + 7) / 8) = 8 * c.max_vars := by
+      have : (64 + 7) / 8 = 8 := rfl; rw [this, Nat.mul_comm]
+    have h4mp : (c.max_vars + 1) * ((32 + 7) / 8) = 4 * (c.max_vars + 1) := by
+      have : (32 + 7) / 8 = 4 := rfl; rw [this, Nat.mul_comm]
+    have h8m : 2 * c.max_vars * ((32 + 7) / 8) = 8 * c.max_vars := by
+      have : (32 + 7) / 8 = 4 := rfl; omega
+    have h16 : 4 * c.max_vars * ((32 + 7) / 8) = 16 * c.max_vars := by
+      have : (32 + 7) / 8 = 4 := rfl; omega
+    have h8d : 2 * c.minDepth * ((32 + 7) / 8) = 8 * c.minDepth := by
+      have : (32 + 7) / 8 = 4 := rfl; omega
+    have h4a : c.arena_cap * ((32 + 7) / 8) = 4 * c.arena_cap := by
+      have : (32 + 7) / 8 = 4 := rfl; rw [this, Nat.mul_comm]
+    have h4w : c.wcap * ((32 + 7) / 8) = 4 * c.wcap := by
+      have : (32 + 7) / 8 = 4 := rfl; rw [this, Nat.mul_comm]
+    have h12 : 3 * c.delayed_cap * ((32 + 7) / 8) = 12 * c.delayed_cap := by
+      have : (32 + 7) / 8 = 4 := rfl; omega
+    have h4r : c.red_cap * ((32 + 7) / 8) = 4 * c.red_cap := by
+      have : (32 + 7) / 8 = 4 := rfl; rw [this, Nat.mul_comm]
+    have h4e : c.extend_cap * ((32 + 7) / 8) = 4 * c.extend_cap := by
+      have : (32 + 7) / 8 = 4 := rfl; rw [this, Nat.mul_comm]
+    have h4s : c.scratch_cap * ((32 + 7) / 8) = 4 * c.scratch_cap := by
+      have : (32 + 7) / 8 = 4 := rfl; rw [this, Nat.mul_comm]
+    have h256 : 64 * ((32 + 7) / 8) = 256 := rfl
+    have h64 : 16 * ((32 + 7) / 8) = 64 := rfl
+    rw [hdiv8, h4m, h8mv, h4mp, h8m, h16, h8d, h4a, h4w, h12, h4r, h4e, h4s, h256, h64]
+    simp only [Nat.mul_one]
+    funext x
+    apply propext
+    exact ⟨fun hx => sep_cast hx (by ac_rfl), fun hx => sep_cast hx (by ac_rfl)⟩
+  rw [hh1, harr] at hm
+  have hm_ext : (region (c.hdr - 2304#64) 2304 ⋆
+      (((region c.hdr 32 ⋆ region (c.hdr + BitVec.ofNat 64 32) 1120) ⋆
+        ((region c.pVals (2 * c.max_vars) ⋆ region c.pWalkVals (2 * c.max_vars) ⋆
+          region c.pLitMark (2 * c.max_vars)) ⋆
+         (region c.pMark c.max_vars ⋆ region c.pPhases c.max_vars ⋆
+          region c.pPhasesTarget c.max_vars ⋆ region c.pPhasesBest c.max_vars ⋆
+          region c.pWalkBest c.max_vars)) ⋆
+        (region c.pFlags (4 * c.max_vars) ⋆ region c.pLevel (4 * c.max_vars) ⋆
+         region c.pReason (4 * c.max_vars) ⋆ region c.pTrail (4 * c.max_vars) ⋆
+         region c.pTrailPos (4 * c.max_vars)) ⋆
+        (region c.pTmp (4 * c.max_vars) ⋆ region c.pHeap (4 * c.max_vars) ⋆
+         region c.pPos (4 * c.max_vars) ⋆ region c.pMinClr (4 * c.max_vars) ⋆
+         region c.pShrinkStk (4 * c.max_vars)) ⋆
+        (region c.pQPrev (4 * c.max_vars) ⋆ region c.pQNext (4 * c.max_vars) ⋆
+         region c.pQStamp (4 * c.max_vars) ⋆ region c.pFrameTrail (4 * (c.max_vars + 1)) ⋆
+         region c.pFrameDec (4 * (c.max_vars + 1))) ⋆
+        (region c.pWvec (16 * c.max_vars) ⋆ region c.pRepr (8 * c.max_vars) ⋆
+         region c.pWsort (8 * c.max_vars) ⋆ region c.pWorkStk1 (8 * c.max_vars) ⋆
+         region c.pWorkStk2 (8 * c.max_vars) ⋆ region c.pTarjanMark (8 * c.max_vars) ⋆
+         region c.pTarjanReach (8 * c.max_vars) ⋆ region c.pScore (8 * c.max_vars) ⋆
+         region c.pSimSig (8 * c.max_vars)) ⋆
+        (region c.pMinStk (8 * c.minDepth) ⋆ region c.pGlueUsed 256 ⋆
+         region c.pLastLearned 64 ⋆ region c.pArena (4 * c.arena_cap) ⋆
+         region c.pWstk (4 * c.wcap) ⋆ region c.pDelayed (12 * c.delayed_cap) ⋆
+         region c.pRedRefs (4 * c.red_cap) ⋆ region c.pExtendStk (4 * c.extend_cap) ⋆
+         region c.pScratchBuf (4 * c.scratch_cap)) ⋆
+        c.pad))) m_body :=
+    sep_cast hm (by ac_rfl)
+  have hm_av : (region (c.hdr - 2304#64) 2304 ⋆ region c.hdr c.avail) m_body :=
+    sep_mono_r (fun _ hsub => c.regions_to_avail hsub) hm_ext
+  have hsub : c.hdr - 2304#64 = work_base := by
+    rw [hwb]; change work_base + 2304#64 - 2304#64 = work_base
+    exact BitVec.add_sub_cancel work_base 2304#64
+  have hext : fullM6ExtBytes = 2304 := rfl
+  have hadd : work_base + BitVec.ofNat 64 2304 = c.hdr := hwb.symm
+  rw [hsub, ← hadd, hav] at hm_av
+  exact (congrFun (region_merge_eq (a := work_base) (n1 := 2304)
+    (n2 := avail - fullM6ExtBytes) (by omega) hfit) m_body).mp hm_av
+
+private theorem reduceArenaScanRefs_eq_legacy (ar : List (BitVec 32)) (alen : Nat) :
+    ∀ pos fuel, Reduce.arenaScanRefs ar alen pos fuel = fullArenaScanRefs ar alen pos fuel
+  | _, 0 => rfl
+  | pos, fuel + 1 => by
+    unfold Reduce.arenaScanRefs fullArenaScanRefs
+    split
+    · rw [arenaNextOff_eq_legacy, reduceArenaScanRefs_eq_legacy]
+    · rfl
+
+public theorem learnConflictOkW_of_legacy {c : FullCfg} {F_cur : List (List Nat)} {s : FullState}
+    (hlen : s.LengthsOk c) (hcf : FullConflictOkW F_cur s) :
+    LearnConflictOkW F_cur (toFullHdr c s) (toArrVals s) := by
+  obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs : Reduce.arenaClauseRefs (toFullHdr c s) (toArrVals s).arena =
+      fullArenaClauseRefsCore s.core := by
+    unfold Reduce.arenaClauseRefs
+    rw [hal]
+    exact reduceArenaScanRefs_eq_legacy s.core.arena s.core.arena_len 0 s.core.arena_len
+  rcases hcf with ⟨ht, h0, h1, hf0, hf1, he⟩ | ⟨ht, hr, hg, hf⟩
+  · exact Or.inl ⟨ht, hcv.symm ▸ h0, hcv.symm ▸ h1, hf0, hf1, he⟩
+  · exact Or.inr ⟨ht, hrefs.symm ▸ hr, hg, hf⟩
+
+public theorem fullConflictOkW_of_learn {c : FullCfg} {F_cur : List (List Nat)} {s : FullState}
+    (hlen : s.LengthsOk c) (hcf : LearnConflictOkW F_cur (toFullHdr c s) (toArrVals s)) :
+    FullConflictOkW F_cur s := by
+  obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs : Reduce.arenaClauseRefs (toFullHdr c s) (toArrVals s).arena =
+      fullArenaClauseRefsCore s.core := by
+    unfold Reduce.arenaClauseRefs
+    rw [hal]
+    exact reduceArenaScanRefs_eq_legacy s.core.arena s.core.arena_len 0 s.core.arena_len
+  rcases hcf with ⟨ht, h0, h1, hf0, hf1, he⟩ | ⟨ht, hr, hg, hf⟩
+  · exact Or.inl ⟨ht, hcv ▸ h0, hcv ▸ h1, hf0, hf1, he⟩
+  · exact Or.inr ⟨ht,
+      by change s.core.confl_ref.toNat ∈ fullArenaClauseRefsCore s.core; exact hrefs ▸ hr,
+      hg, hf⟩
+
+/-- Rooted legacy `Ok` predicate threaded through `extraArrFrame (legacyPadOkFrom r) as Pad hp h`:
+asserts `Pad = c0.pad` for some valid M6 `c0, s_ex` compatible with any fixed root `cr ∈ r`. -/
+@[expose] public def legacyPadOkFrom (r : Option FullCfg)
+    (hp : BitVec 64) (h : FullHdr) (Pad : Mem 64 → Prop) : Prop :=
+  ∃ (c0 : FullCfg) (s_ex : FullState),
+    (∀ cr, r = some cr → FullCfgCompat cr c0) ∧
+    c0.hdr = hp ∧ FullM6HdrCfgOk c0 ∧
+    CompactCfgCompat (toFullHdr c0 s_ex) h ∧ s_ex.LengthsOk c0 ∧ Pad = c0.pad
+
+/-- Unrooted legacy `Ok` predicate for dynamically allocated workspace (`kissat_solve_bytes`). -/
+@[expose] public def legacyPadOk : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop :=
+  legacyPadOkFrom none
+
+public theorem legacyPadOkFrom_ok (r : Option FullCfg) :
+    CompactOkFrame (legacyPadOkFrom r) := by
+  rintro hp h h' Pad hc ⟨c0, s_ex, hrt, hhp, hcfg0, hcmp0, hlen0, hpad⟩
+  exact ⟨c0, s_ex, hrt, hhp, hcfg0, hcmp0.trans hc, hlen0, hpad⟩
+
+private def zeroNatScalars (s : FullState) : FullState :=
+  { core :=
+      { s.core with
+        cur_vars := 0, arena_len := 0, wlen := 0, trail_end := 0,
+        propagated := 0, tmp_len := 0, min_clr_len := 0, cur_level := 0 }
+    scratch := { s.scratch with extend_len := 0 } }
+
+private theorem toArrVals_zeroNatScalars (s : FullState) :
+    toArrVals (zeroNatScalars s) = toArrVals s := by
+  ext a; cases a <;> rfl
+
+public theorem open_m6_split (r : Option FullCfg) (as : List ArrayFieldTag) (hnd : as.Nodup)
+    {c c' : FullCfg} {ext' : List (BitVec 64)} {s' : FullState}
+    {Pad R : Mem 64 → Prop} {m' : Mem 64}
+    (hroot : ∀ cr, r = some cr → FullCfgCompat cr c)
+    (hcomp : FullCfgCompat c c') (hpad_eq : Pad = c.pad)
+    (hcfg' : FullM6HdrCfgOk c') (hext' : M6HdrExtOk ext') (hlen' : s'.LengthsOk c')
+    (hm' : (FullM6HdrMem c' ext' s' ⋆ R) m') :
+    let h' := toFullHdr c' s'
+    M6Geom c.hdr ext' ∧ SearchHdrBounds h' ∧ ArrLensOk h' as (toArrVals s') ∧
+      (Eq (h'.At c.hdr) ⋆ array64 (c.hdr - 2304#64) ext' ⋆ ArrSet h' as (toArrVals s') ⋆
+        extraArrFrame (legacyPadOkFrom r) as Pad c.hdr h' ⋆ R) m' := by
+  intro h'
+  have hm6' : M6Geom c.hdr ext' := by
+    rw [← hcomp.hdr]; exact m6Geom_of_legacy hcfg' hext'
+  have hb' := searchHdrBounds_of_legacy hlen'
+  have hl' := arrLensOk_of_legacy hlen' as
+  have hl_ex := arrLensOk_of_legacy hlen' (ArrayFieldTag.all.filter (· ∉ as))
+  have hpad' : Pad = c'.pad := hpad_eq.trans (fullCfgCompat_pad hcomp).symm
+  have hok' : legacyPadOkFrom r c.hdr h' Pad :=
+    ⟨c', s', fun cr hr => (hroot cr hr).trans hcomp, hcomp.hdr, hcfg', .refl h', hlen', hpad'⟩
+  rw [fullM6HdrMem_eq_hdr, fullArrs_carve_arrSet c' s' as hnd, hcomp.hdr, ← hpad'] at hm'
+  have hsub : (c.hdr - 2304 : BitVec 64) = c.hdr - 2304#64 := rfl
+  rw [hsub] at hm'
+  have hm_raw : ((Eq (h'.At c.hdr) ⋆ array64 (c.hdr - 2304#64) ext' ⋆ ArrSet h' as (toArrVals s')) ⋆
+      ((ArrSet h' (ArrayFieldTag.all.filter (· ∉ as)) (toArrVals s') ⋆ Pad) ⋆ R)) m' :=
+    sep_cast hm' (by ac_rfl)
+  refine ⟨hm6', hb', hl', sep_cast (sep_mono_r
+    (P := Eq (h'.At c.hdr) ⋆ array64 (c.hdr - 2304#64) ext' ⋆ ArrSet h' as (toArrVals s'))
+    (Q := (ArrSet h' (ArrayFieldTag.all.filter (· ∉ as)) (toArrVals s') ⋆ Pad) ⋆ R)
+    (Q' := extraArrFrame (legacyPadOkFrom r) as Pad c.hdr h' ⋆ R)
+    (fun _ hx => sep_mono (fun _ hy => ⟨hok', toArrVals s', hl_ex, hy⟩) hx) hm_raw) (by ac_rfl)⟩
+
+/-- Reconstruct `(c, s)` and `FullM6HdrMem c ext s ⋆ R` without assuming `M6HdrExtOk ext`
+(`ext.length = 288`), for callers needing only `FullMem c s` (e.g. `schedScaleDeltaSpec`,
+`compactNeededSpec`). -/
+public theorem reconstruct_fullMem_split (r : Option FullCfg) (as : List ArrayFieldTag)
+    (hnd : as.Nodup) {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    {Pad R : Mem 64 → Prop} {m : Mem 64}
+    (hb : SearchHdrBounds h) (hl : ArrLensOk h as vs)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h as vs ⋆
+      extraArrFrame (legacyPadOkFrom r) as Pad hp h ⋆ R) m) :
+    ∃ (c : FullCfg) (s : FullState),
+      (∀ cr, r = some cr → FullCfgCompat cr c) ∧
+      c.hdr = hp ∧ Pad = c.pad ∧ FullM6HdrCfgOk c ∧ s.LengthsOk c ∧
+      toFullHdr c s = h ∧
+      s.core.cur_vars = h.cur_vars.toNat ∧
+      s.core.arena_len = h.arena_len.toNat ∧
+      s.core.trail_end = h.trail_end.toNat ∧
+      s.core.cur_level = h.cur_level.toNat ∧
+      s.scratch.extend_len = h.extend_len.toNat ∧
+      s.core.fuel = h.fuel ∧
+      s.core.oom = h.oom ∧
+      s.core.inconsistent = h.inconsistent ∧
+      (∀ a ∈ as, (toArrVals s) a = vs a) ∧
+      (FullM6HdrMem c ext s ⋆ R) m := by
+  have hm_sep : ((Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h as vs) ⋆
+      extraArrFrame (legacyPadOkFrom r) as Pad hp h ⋆ R) m := sep_cast hm (by ac_rfl)
+  rw [sep_iff] at hm_sep
+  rcases hm_sep with ⟨m_ab, m_r, hu_o, hd_o, hm_ab, h_r⟩
+  rw [sep_iff] at hm_ab
+  rcases hm_ab with ⟨m_p, m_ex, hu_i, hd_i, hm_p,
+    ⟨⟨c0, s_ex, hcroot0, rfl, hcfg0, hcmp0, hlen0, hpad0⟩, vs_ex, hl_ex, hm_ex⟩⟩
+  obtain ⟨c, hcompat, hhdr_c, hpad_c, _, hcfg_c⟩ := cfg_of_compactCompat hcmp0
+  let vsM := ArrVals.ofFn fun a => if a ∈ as then vs a else vs_ex a
+  let s0 := zeroNatScalars (patchFromArrVals s_ex vsM)
+  let s := s0.withHdr h
+  have hhdr : toFullHdr c s = h := toFullHdr_withHdr hcfg_c
+  have hin : ∀ a ∈ as, (toArrVals s) a = vs a := fun a ha => by
+    rw [toArrVals_withHdr, toArrVals_zeroNatScalars, toArrVals_patchFromArrVals]
+    simp only [vsM, ArrVals.get_ofFn, ha, ↓reduceIte]
+  have hout : ∀ a ∉ as, (toArrVals s) a = vs_ex a := fun a ha => by
+    rw [toArrVals_withHdr, toArrVals_zeroNatScalars, toArrVals_patchFromArrVals]
+    simp only [vsM, ArrVals.get_ofFn, ha, ↓reduceIte]
+  have hcv : s.core.cur_vars = h.cur_vars.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_core_cur_vars]
+    exact keep_nat_eq (by decide) _
+  have hal : s.core.arena_len = h.arena_len.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_core_arena_len]
+    exact keep_nat_eq (by decide) _
+  have hwl : s.core.wlen = h.wlen.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_core_wlen]
+    exact keep_nat_eq (by decide) _
+  have hte : s.core.trail_end = h.trail_end.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_core_trail_end]
+    exact keep_nat_eq (by decide) _
+  have hpr : s.core.propagated = h.propagated.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_core_propagated]
+    exact keep_nat_eq (by decide) _
+  have htl : s.core.tmp_len = h.tmp_len.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_core_tmp_len]
+    exact keep_nat_eq (by decide) _
+  have hmc : s.core.min_clr_len = h.min_clr_len.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_core_min_clr_len]
+    exact keep_nat_eq (by decide) _
+  have hcl : s.core.cur_level = h.cur_level.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_core_cur_level]
+    exact keep_nat_eq (by decide) _
+  have hel : s.scratch.extend_len = h.extend_len.toNat := by
+    simp only [s, s0, zeroNatScalars, patchFromArrVals, withHdr_scratch_extend_len]
+    exact keep_nat_eq (by decide) _
+  obtain ⟨_, _, hmax_0, _, hac_0, hwc_0, hdc_0, hrc_0, hec_0, hsc_0⟩ := hdr_cap_toNat_eqs c0 s_ex
+  have hmax_eq : h.max_vars.toNat = c.max_vars := by
+    rw [hcmp0.max_vars_eq, hmax_0, hcompat.max_vars]
+  have hac_eq : h.arena_cap.toNat = c.arena_cap := by
+    rw [hcmp0.arena_cap_eq, hac_0, hcompat.arena_cap]
+  have hwc_eq : h.wcap.toNat = c.wcap := by
+    rw [hcmp0.wcap_eq, hwc_0, hcompat.wcap]
+  have hdc_eq : h.delayed_cap.toNat = c.delayed_cap := by
+    rw [hcmp0.delayed_cap_eq, hdc_0, hcompat.delayed_cap]
+  have hrc_eq : h.red_cap.toNat = c.red_cap := by
+    rw [hcmp0.red_cap_eq, hrc_0, hcompat.red_cap]
+  have hec_eq : h.extend_cap.toNat = c.extend_cap := by
+    rw [hcmp0.extend_cap_eq, hec_0, hcompat.extend_cap]
+  have hsc_eq : h.scratch_cap.toNat = c.scratch_cap := by
+    rw [hcmp0.scratch_cap_eq, hsc_0, hcompat.scratch_cap]
+  have hmd_eq : h.min_depth.toNat = c.minDepth := by
+    have hmd0 : (toFullHdr c0 s_ex).min_depth.toNat = c0.minDepth := by
+      have hle := fullMinDepthOf_le c0.max_vars
+      dsimp only [toFullHdr, FullCfg.minDepth] at hle ⊢
+      exact ofNat64_toNat_of_lt (by omega)
+    have hmde : h.min_depth = (toFullHdr c0 s_ex).min_depth := by
+      simpa only using congrArg (fun g : FullHdrCfg => g.min_depth) hcmp0.cfg_eq
+    change h.min_depth.toNat = c.minDepth
+    rw [hmde, hmd0]
+    simp only [FullCfg.minDepth, hcompat.max_vars]
+  have hl_all : ∀ a : ArrayFieldTag, ((toArrVals s) a).length = expectedArrLen h a := by
+    intro a
+    by_cases hm_a : a ∈ as
+    · rw [hin a hm_a]; exact hl a hm_a
+    · rw [hout a hm_a]
+      exact hl_ex a (List.mem_filter.mpr ⟨ArrayFieldTag.mem_all a, decide_eq_true hm_a⟩)
+  have hlen : s.LengthsOk c :=
+    { core_ok :=
+        { vals_len := hmax_eq ▸ hl_all .values
+          lit_mark_len := hmax_eq ▸ hl_all .lit_mark
+          mrk_len := hmax_eq ▸ hl_all .mark
+          flags_len := hmax_eq ▸ hl_all .flags
+          lvl_len := hmax_eq ▸ hl_all .level
+          rsns_len := hmax_eq ▸ hl_all .reason
+          trl_len := hmax_eq ▸ hl_all .trail
+          trail_pos_len := hmax_eq ▸ hl_all .trail_pos
+          tmp_len_arr := hmax_eq ▸ hl_all .tmp_lits
+          min_clr_len_arr := hmax_eq ▸ hl_all .min_clr
+          frame_trail_len := hmax_eq ▸ hl_all .frame_trail
+          frame_dec_len := hmax_eq ▸ hl_all .frame_dec
+          wvec_len := hmax_eq ▸ hl_all .watch_vec
+          repr_len := hmax_eq ▸ hl_all .repr
+          min_stk_len := hmd_eq ▸ hl_all .min_stk
+          arena_len_arr := hac_eq ▸ hl_all .arena
+          wstk_len_arr := hwc_eq ▸ hl_all .watch_stk
+          cur_vars_ge := Nat.zero_le _
+          cur_vars_le := by rw [hcv, ← hmax_eq]; exact hb.dense.cur_vars_le
+          arena_len_le := by rw [hal, ← hac_eq]; exact hb.dense.arena_len_le
+          wlen_le := by rw [hwl, ← hwc_eq]; exact hb.dense.wlen_le
+          trail_end_le := by rw [hte, hcv]; exact hb.dense.trail_end_le
+          propagated_le := by rw [hpr, hte]; exact hb.dense.propagated_le
+          tmp_len_le := by rw [htl, ← hmax_eq]; exact hb.tmp_len_le
+          min_clr_len_le := by rw [hmc, ← hmax_eq]; exact hb.min_clr_len_le }
+      scratch_ok :=
+        { walk_vals_len := hmax_eq ▸ hl_all .walk_vals
+          phases_len := hmax_eq ▸ hl_all .phases
+          phases_target_len := hmax_eq ▸ hl_all .phases_target
+          phases_best_len := hmax_eq ▸ hl_all .phases_best
+          walk_best_len := hmax_eq ▸ hl_all .walk_best
+          heap_len_arr := hmax_eq ▸ hl_all .heap
+          pos_len := hmax_eq ▸ hl_all .pos
+          shrink_stk_len := hmax_eq ▸ hl_all .shrink_stk
+          q_prev_len := hmax_eq ▸ hl_all .q_prev
+          q_next_len := hmax_eq ▸ hl_all .q_next
+          q_stamp_len := hmax_eq ▸ hl_all .q_stamp
+          wsort_len := hmax_eq ▸ hl_all .wsort
+          work_stk1_len := hmax_eq ▸ hl_all .work_stk1
+          work_stk2_len := hmax_eq ▸ hl_all .work_stk2
+          tarjan_mark_len := hmax_eq ▸ hl_all .tarjan_mark
+          tarjan_reach_len := hmax_eq ▸ hl_all .tarjan_reach
+          score_len := hmax_eq ▸ hl_all .score
+          sim_sig_len := hmax_eq ▸ hl_all .sim_sig
+          glue_used_len := hl_all .glue_used
+          last_learned_len := hl_all .last_learned
+          delayed_len_arr := hdc_eq ▸ hl_all .delayed
+          red_refs_len := hrc_eq ▸ hl_all .red_refs
+          extend_stk_len := hec_eq ▸ hl_all .extend_stk
+          scratch_buf_len := hsc_eq ▸ hl_all .scratch_buf } }
+  have hm_raw : (Eq (h.At c.hdr) ⋆ array64 (c.hdr - 2304#64) ext ⋆ ArrSet h as vs ⋆
+      (ArrSet h (ArrayFieldTag.all.filter (· ∉ as)) vs_ex ⋆ c.pad) ⋆ R) m := by
+    have hm1 : ((Eq (h.At c.hdr) ⋆ array64 (c.hdr - 2304#64) ext ⋆ ArrSet h as vs) ⋆
+        (ArrSet h (ArrayFieldTag.all.filter (· ∉ as)) vs_ex ⋆ c.pad) ⋆ R) m := by
+      rw [hhdr_c, hpad_c, ← hpad0]
+      exact sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o,
+        sep_iff.mpr ⟨m_p, m_ex, hu_i, hd_i, hm_p, hm_ex⟩, h_r⟩
+    exact sep_cast hm1 (by ac_rfl)
+  have hm_full : (FullM6HdrMem c ext s ⋆ R) m := by
+    rw [fullM6HdrMem_eq_hdr, fullArrs_carve_arrSet c s as hnd, hhdr]
+    have h1 : ArrSet h as (toArrVals s) = ArrSet h as vs := ArrSet.congr_vals hin
+    have h2 : ArrSet h (ArrayFieldTag.all.filter (· ∉ as)) (toArrVals s) =
+        ArrSet h (ArrayFieldTag.all.filter (· ∉ as)) vs_ex :=
+      ArrSet.congr_vals fun a ha => hout a (by
+        simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2)
+    have hsub : (c.hdr - 2304 : BitVec 64) = c.hdr - 2304#64 := rfl
+    rw [hsub, h1, h2]
+    exact sep_cast hm_raw (by ac_rfl)
+  have hcfg_ok : FullM6HdrCfgOk c := by
+    unfold FullM6HdrCfgOk; rw [hhdr_c]; exact hcfg0
+  exact ⟨c, s, fun cr hr => (hcroot0 cr hr).trans hcompat, hhdr_c, hpad0.trans hpad_c.symm,
+    hcfg_ok, hlen, hhdr, hcv, hal, hte, hcl, hel, rfl, rfl, rfl, hin, hm_full⟩
+
+public theorem reconstruct_m6_split (r : Option FullCfg) (as : List ArrayFieldTag) (hnd : as.Nodup)
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    {Pad R : Mem 64 → Prop} {m : Mem 64}
+    (hm6 : M6Geom hp ext) (hb : SearchHdrBounds h) (hl : ArrLensOk h as vs)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h as vs ⋆
+      extraArrFrame (legacyPadOkFrom r) as Pad hp h ⋆ R) m) :
+    ∃ (c : FullCfg) (s : FullState),
+      (∀ cr, r = some cr → FullCfgCompat cr c) ∧
+      c.hdr = hp ∧ Pad = c.pad ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
+      toFullHdr c s = h ∧
+      s.core.cur_vars = h.cur_vars.toNat ∧
+      s.core.arena_len = h.arena_len.toNat ∧
+      s.core.trail_end = h.trail_end.toNat ∧
+      s.core.cur_level = h.cur_level.toNat ∧
+      s.scratch.extend_len = h.extend_len.toNat ∧
+      s.core.fuel = h.fuel ∧
+      s.core.oom = h.oom ∧
+      s.core.inconsistent = h.inconsistent ∧
+      (∀ a ∈ as, (toArrVals s) a = vs a) ∧
+      (FullM6HdrMem c ext s ⋆ R) m := by
+  obtain ⟨c, s, hroot, hhdr, hpad, hcfg, hlen, hto, hcv, hal, hte, hcl, hel, hfl, hoom, hinc,
+      hin, hm_f⟩ :=
+    reconstruct_fullMem_split r as hnd hb hl hm
+  exact ⟨c, s, hroot, hhdr, hpad, hcfg, m6HdrExtOk_of_m6Geom (hhdr ▸ hm6), hlen, hto, hcv, hal, hte,
+    hcl, hel, hfl, hoom, hinc, hin, hm_f⟩
+
+/-! ## 5. `Spec.UnsatPkg` ↔ Legacy `Proof.Spec.Solver` Equivalence -/
+
+public theorem unitUnsatTrace_iff (mv : Nat) (vals : List (BitVec 8))
     (bs : List UInt8) (nc : Nat) :
     Kissat.Spec.UnitUnsatTrace mv vals bs nc ↔ Proof.Spec.UnitUnsatTrace mv vals bs nc := by
   constructor
@@ -869,6 +1341,13 @@ public theorem solveBytesSeeded_legacy_le :
   rintro ⟨cp, cl, wp, wl, fuel, seed, ⟨⟩⟩ m Q X ⟨⟨bs, w⟩, R, hpre, hm, hQ⟩
   refine ⟨⟨bs, w⟩, R, hpre, hm, fun ⟨r, ()⟩ () m' hp hm' => ?_⟩
   exact hQ (r, ()) () m' ((solveBytesPost_iff bs cp wp fuel w r).mp hp) hm'
+
+/-- Reverse `kissat_solve_bytes_seeded` entailment (`Spec.UnsatPkg` → `Proof.Spec.Solver`). -/
+public theorem solveBytesSeeded_new_le_legacy :
+    Spec.Search.solveBytesSeededSpec.Le Proof.Search.Spec.solveBytesSeededSpec := by
+  rintro ⟨cp, cl, wp, wl, fuel, seed, ⟨⟩⟩ m Q X ⟨⟨bs, w⟩, R, hpre, hm, hQ⟩
+  refine ⟨⟨bs, w⟩, R, hpre, hm, fun ⟨r, ()⟩ () m' hp hm' => ?_⟩
+  exact hQ (r, ()) () m' ((solveBytesPost_iff bs cp wp fuel w r).mpr hp) hm'
 
 /-- `4`: `kissat_solve_bytes` (`Spec.UnsatPkg` ↔ legacy `Proof.Spec.Solver` entailment). -/
 public theorem solveBytes_legacy_le :

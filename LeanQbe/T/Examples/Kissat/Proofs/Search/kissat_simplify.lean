@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_simplify`
@@ -30,7 +31,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
-open Std.Sat
+open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
@@ -45,14 +46,15 @@ private def SimpInv (F0 : CNF Nat) (hp : BitVec 64) (h0 h : FullHdr)
   M6Geom hp ext ∧ CompactCfgCompat h0 h ∧ SearchHdrBounds h ∧ ArrLensOk h preprocessArrs vs ∧
     SearchSparseInv F0 h vs ∧ h.cur_level = 0#64 ∧ h.fuel.toNat ≤ h0.fuel.toNat
 
-/-- WP soundness proof for `kissat_simplify` against `Spec.Search.simplifySpec`. -/
-public theorem kissat_simplify_wp (Γ : Env)
-    (hBack : Γ.Has "kissat_backtrack" backtrackSpec)
-    (hProbe : Γ.Has "kissat_probe" probeSpec)
-    (hElim : Γ.Has "kissat_eliminate" eliminateSpec)
-    (hCompacting : Γ.Has "kissat_compacting" compactNeededSpec)
-    (hCompact : Γ.Has "kissat_compact" compactSpec) :
-    ∀ xs m Q X, simplifySpec xs m Q X → Func.wp Γ kissat_simplify_body xs m Q X := by
+/-- Frame-parameterized WP soundness proof for `kissat_simplify`. -/
+public theorem kissat_simplify_wp_framed (Γ : Env)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (hBack : Γ.Has "kissat_backtrack" (backtrackSpecWith F))
+    (hProbe : Γ.Has "kissat_probe" (probeSpecWith F))
+    (hElim : Γ.Has "kissat_eliminate" (eliminateSpecWith F))
+    (hCompacting : Γ.Has "kissat_compacting" (prepCompactNeededSpecWith F))
+    (hCompact : Γ.Has "kissat_compact" (prepCompactSpecWith F)) :
+    ∀ xs m Q X, simplifySpecWith F xs m Q X → Func.wp Γ kissat_simplify_body xs m Q X := by
   rintro ⟨hp, dp, de, ⟨⟩⟩ m Q X
     ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hm0, hQ⟩
   unfold Func.wp kissat_simplify_body
@@ -61,7 +63,7 @@ public theorem kissat_simplify_wp (Γ : Env)
       (hb : SearchHdrBounds h) (hl : ArrLensOk h preprocessArrs vs)
       (hr : r = 0#64 ∨ r = 1#64 ∨ r = 20#64) (hfl : h.fuel.toNat ≤ h0.fuel.toNat)
       (h20 : r = 20#64 → F0.Unsat) (h1 : r = 1#64 → SearchSparseInv F0 h vs ∧ h.cur_level = 0#64)
-      (hm' : (SearchPrepMem hp h ext vs ⋆ R) m') =>
+      (hm' : (SearchPrepMem hp h ext vs ⋆ F hp h ⋆ R) m') =>
     hQ r h ext vs m' hm6 hc hb hl hr hfl h20 h1 hm'
   unfold SearchPrepMem at hm0
   sym =>
@@ -69,14 +71,15 @@ public theorem kissat_simplify_wp (Γ : Env)
     ftactic =>
       -- Join 1: after `if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }`
       refine wp_join0 (fun m1 => ∃ h1 ext1 vs1,
-          SimpInv F0 hp h0 h1 ext1 vs1 ∧ (SearchPrepMem hp h1 ext1 vs1 ⋆ R) m1) ?_ ?_
+          SimpInv F0 hp h0 h1 ext1 vs1 ∧ (SearchPrepMem hp h1 ext1 vs1 ⋆ F hp h1 ⋆ R) m1) ?_ ?_
       · intro _ m1 ⟨h1, ext1, vs1, ⟨hm61, hc1, hb1, hl1, hsp1, hcl1, hfl1⟩, hm1⟩
         sym =>
           fsteps_nogrp
           ftactic =>
             -- Join 2: after `if (do_probe && kissat_probe(h, false) == 20ULL)`
             refine wp_join0 (fun m2 => ∃ h2 ext2 vs2,
-                SimpInv F0 hp h0 h2 ext2 vs2 ∧ (SearchPrepMem hp h2 ext2 vs2 ⋆ R) m2) ?_ ?_
+                SimpInv F0 hp h0 h2 ext2 vs2 ∧
+                  (SearchPrepMem hp h2 ext2 vs2 ⋆ F hp h2 ⋆ R) m2) ?_ ?_
             · intro _ m2 ⟨h2, ext2, vs2, ⟨hm62, hc2, hb2, hl2, hsp2, hcl2, hfl2⟩, hm2⟩
               unfold SearchPrepMem at hm2
               sym =>
@@ -90,7 +93,8 @@ public theorem kissat_simplify_wp (Γ : Env)
                 · ftactic =>
                     -- Join 3: after `if (do_elim && kissat_eliminate(h, false) == 20ULL)`
                     refine wp_join0 (fun m3 => ∃ h3 ext3 vs3,
-                        SimpInv F0 hp h0 h3 ext3 vs3 ∧ (SearchPrepMem hp h3 ext3 vs3 ⋆ R) m3) ?_ ?_
+                        SimpInv F0 hp h0 h3 ext3 vs3 ∧
+                          (SearchPrepMem hp h3 ext3 vs3 ⋆ F hp h3 ⋆ R) m3) ?_ ?_
                     · intro _ m3 ⟨h3, ext3, vs3, ⟨hm63, hc3, hb3, hl3, hsp3, hcl3, hfl3⟩, hm3⟩
                       unfold SearchPrepMem at hm3
                       sym =>
@@ -107,7 +111,7 @@ public theorem kissat_simplify_wp (Γ : Env)
                             -- Join 4: after `if (kissat_compacting(h)) { ... }`
                             refine wp_join0 (fun m4 => ∃ h4 ext4 vs4,
                                 SimpInv F0 hp h0 h4 ext4 vs4 ∧
-                                  (SearchPrepMem hp h4 ext4 vs4 ⋆ R) m4) ?_ ?_
+                                  (SearchPrepMem hp h4 ext4 vs4 ⋆ F hp h4 ⋆ R) m4) ?_ ?_
                             · intro _ m4 ⟨h4, ext4, vs4,
                                   ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩, hm4⟩
                               unfold SearchPrepMem at hm4
@@ -129,18 +133,14 @@ public theorem kissat_simplify_wp (Γ : Env)
                                       (fun _ => ⟨hsp4, hcl4⟩) hm4
                             · intro J4 hJ4
                               c0_hcall hCompacting
-                              have hm3_split : (Eq (h3.At hp) ⋆ (array64 (hp - 2304#64) ext3 ⋆
-                                  ArrSet h3 preprocessArrs vs3 ⋆ R)) m3 := by
-                                framecalc using hm3
-                              refine ⟨h3, array64 (hp - 2304#64) ext3 ⋆
-                                ArrSet h3 preprocessArrs vs3 ⋆ R,
-                                searchHdrBounds_cur_vars_lt_2p60 hb3, hm3_split, fun b _ => ?_⟩
+                              refine ⟨h3, ext3, vs3, R, hb3, hl3, hm3, fun b m_c hm_c => ?_⟩
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    refine call_compact_prep hCompact hm63 hb3 hl3 hsp3 hm3
+                                    c0_hcall hCompact
+                                    refine ⟨F0, h3, ext3, vs3, R, hm63, hb3, hl3, hsp3, hm_c,
                                       fun rc hc' extc vsc mc hm6c hcc hbc hlc hrc hflc hc20 hc1
-                                        hmc => ?_
+                                        hmc => ?_⟩
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
@@ -161,7 +161,7 @@ public theorem kissat_simplify_wp (Γ : Env)
                                               Nat.le_trans hflc hfl3⟩, hmc⟩
                                 · ftactic =>
                                     exact ⟨h3, ext3, vs3,
-                                      ⟨hm63, hc3, hb3, hl3, hsp3, hcl3, hfl3⟩, hm3⟩
+                                      ⟨hm63, hc3, hb3, hl3, hsp3, hcl3, hfl3⟩, hm_c⟩
                     · intro J3 hJ3
                       sym =>
                         fsteps_nogrp
@@ -209,7 +209,7 @@ public theorem kissat_simplify_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               c0_hcall hBack
-              refine ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hm0,
+              refine ⟨F0, h0, ext0, vs0, R, Nat.zero_le _, hm60, hb0, hl0, hsp0, hm0,
                 fun h1 ext1 vs1 m1 hm61 hc1 hb1 hl1 hsp1 hcl1_nat hfl1 _ _ hm1 => ?_⟩
               have hcl1 : h1.cur_level = 0#64 := by
                 apply BitVec.eq_of_toNat_eq
@@ -224,5 +224,28 @@ public theorem kissat_simplify_wp (Γ : Env)
               have hcl0 : h0.cur_level = 0#64 := by bv_omega
               exact ⟨h0, ext0, vs0,
                 ⟨hm60, .refl h0, hb0, hl0, hsp0, hcl0, Nat.le_refl _⟩, hm0⟩
+
+/-- WP soundness proof for `kissat_simplify` against `Spec.Search.simplifySpec`. -/
+public theorem kissat_simplify_wp (Γ : Env)
+    (hBack : Γ.Has "kissat_backtrack" backtrackSpec)
+    (hProbe : Γ.Has "kissat_probe" probeSpec)
+    (hElim : Γ.Has "kissat_eliminate" eliminateSpec)
+    (hCompacting : Γ.Has "kissat_compacting" compactNeededSpec)
+    (hCompact : Γ.Has "kissat_compact" compactSpec) :
+    ∀ xs m Q X, simplifySpec xs m Q X → Func.wp Γ kissat_simplify_body xs m Q X := by
+  rintro ⟨hp, dp, de, ⟨⟩⟩ m Q X ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hm0, hQ⟩
+  have hm_e : (SearchPrepMem hp h0 ext0 vs0 ⋆ empHdrFrame hp h0 ⋆ R) m := by
+    unfold empHdrFrame; rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]; exact hm0
+  refine kissat_simplify_wp_framed Γ empHdrFrame
+    (hBack.of_le (backtrackSpecWith_of_spec empHdrFrame_ok))
+    (hProbe.of_le (probeSpecWith_of_spec empHdrFrame_ok))
+    (hElim.of_le (eliminateSpecWith_of_spec empHdrFrame_ok))
+    (hCompacting.of_le prepCompactNeededSpecWith_of_spec)
+    (hCompact.of_le (prepCompactSpecWith_of_spec empHdrFrame_ok))
+    (hp, dp, de, ()) m Q X ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hm_e, ?_⟩
+  intro r h' ext' vs' m' hm6' hc' hb' hl' hr hfl h20 h1 hm'
+  unfold empHdrFrame at hm'
+  rw [sep_emp] at hm'
+  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hr hfl h20 h1 hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

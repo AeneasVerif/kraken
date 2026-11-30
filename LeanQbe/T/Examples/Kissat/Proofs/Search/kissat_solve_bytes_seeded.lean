@@ -64,13 +64,16 @@ private theorem bv64_ugt_sub_allOnes_false (a b : BitVec 64)
   rw [decide_eq_false_iff_not, BitVec.lt_def, hsub]
   omega
 
-/-- WP soundness proof for `kissat_solve_bytes_seeded` against
-`Spec.Search.solveBytesSeededSpec`. -/
-public theorem kissat_solve_bytes_seeded_wp (Γ : Env)
-    (hInit : Γ.Has "kissat_init_workspace" initWorkspaceSpec)
-    (hParseBody : Γ.Has "kissat_parse_dimacs_body" parseDimacsBodySpec)
-    (hPrep : Γ.Has "kissat_preprocess" preprocessSpec)
-    (hSearch : Γ.Has "kissat_search" searchSpec)
+/-- Frame-parameterized WP soundness proof for `kissat_solve_bytes_seeded`. -/
+public theorem kissat_solve_bytes_seeded_wp_framed (Γ : Env)
+    (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
+    (hInit : Γ.Has "kissat_init_workspace" (initWorkspaceSpecWith Ok))
+    (hParseBody : ∀ Pad, Γ.Has "kissat_parse_dimacs_body"
+      (parseDimacsBodySpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hPrep : ∀ Pad, Γ.Has "kissat_preprocess"
+      (preprocessSpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hSearch : ∀ Pad, Γ.Has "kissat_search"
+      (searchSpecWith (extraArrFrame Ok searchArrs Pad)))
     (hExtend : Γ.Has "kissat_extend" extendSpec)
     (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec) :
     ∀ xs m Q X, solveBytesSeededSpec xs m Q X →
@@ -191,7 +194,7 @@ public theorem kissat_solve_bytes_seeded_wp (Γ : Env)
     · have := hshort mv nc (cnfBytes.drop i0) hhdr
       have hext : fullM6ExtBytes = 2304 := rfl
       omega
-  intro h0 ext0 vs0 j rest Pad m' hp hne0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop
+  intro h0 ext0 vs0 j rest Pad m' hp hne0 hok0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop
     hcv0 hdcur0 halen0 hwlen0 hte0 hpr0 hlvl0 hfl0 hoom0 hinc0 hprob0 hvals0 hwvec0
     hreg_raw hm'
   have hreg : ∀ m_body,
@@ -205,9 +208,55 @@ public theorem kissat_solve_bytes_seeded_wp (Γ : Env)
     intro m_body hbdy
     rw [← hav_eq]
     exact hreg_raw m_body hbdy
-  dsimp only [hp, work_base] at hne0 hm60 hm' ⊢
-  exact solve_bytes_after_init_wp hParseBody hPrep hSearch hExtend hCheck
-    hfit_cnf hfit_w' hwlen hne0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop hcv0 hdcur0
-    halen0 hte0 hpr0 hlvl0 hoom0 hinc0 hprob0 hvals0 hwvec0 hreg (by framecalc using hm') hk_done
+  dsimp only [hp, work_base] at hne0 hok0 hm60 hm' ⊢
+  exact solve_bytes_after_init_wp Ok hOk Pad (hParseBody Pad) (hPrep Pad) (hSearch Pad)
+    hExtend hCheck hfit_cnf hfit_w' hwlen hne0 hok0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop
+    hcv0 hdcur0 halen0 hte0 hpr0 hlvl0 hoom0 hinc0 hprob0 hvals0 hwvec0 hreg
+    (by framecalc using hm') hk_done
+
+private theorem preprocessSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    (hF : CompactCfgFrame F) :
+    (preprocessSpecWith F).Le preprocessSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl,
+    sep_cast hm (by ac_rfl),
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 hm' => ?_⟩
+  refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 ?_
+  exact sep_cast (sep_mono_r (P := SearchPrepMem hp h' ext' vs')
+    (Q := F hp h ⋆ R) (Q' := F hp h' ⋆ R)
+    (fun _ hx => sep_mono (fun _ hy => hF hp h h' hc' _ hy) hx) hm') (by ac_rfl)
+
+private theorem searchSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    (hF : CompactCfgFrame F) :
+    (searchSpecWith F).Le searchSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl,
+    sep_cast hm (by ac_rfl),
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 hm' => ?_⟩
+  refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 ?_
+  exact sep_cast (sep_mono_r (P := SearchMem hp h' ext' vs')
+    (Q := F hp h ⋆ R) (Q' := F hp h' ⋆ R)
+    (fun _ hx => sep_mono (fun _ hy => hF hp h h' hc' _ hy) hx) hm') (by ac_rfl)
+
+/-- WP soundness proof for `kissat_solve_bytes_seeded` against
+`Spec.Search.solveBytesSeededSpec`. -/
+public theorem kissat_solve_bytes_seeded_wp (Γ : Env)
+    (hInit : Γ.Has "kissat_init_workspace" initWorkspaceSpec)
+    (hParseBody : Γ.Has "kissat_parse_dimacs_body" parseDimacsBodySpec)
+    (hPrep : Γ.Has "kissat_preprocess" preprocessSpec)
+    (hSearch : Γ.Has "kissat_search" searchSpec)
+    (hExtend : Γ.Has "kissat_extend" extendSpec)
+    (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec) :
+    ∀ xs m Q X, solveBytesSeededSpec xs m Q X →
+      Func.wp Γ kissat_solve_bytes_seeded_body xs m Q X :=
+  kissat_solve_bytes_seeded_wp_framed Γ (fun _ _ _ => True) (fun _ _ _ _ _ h => h)
+    (hInit.of_le initWorkspaceSpecWith_true_of_spec)
+    (fun Pad => hParseBody.of_le (parseDimacsBodySpecWith_of_spec
+      (extraArrFrame_ok (fun _ _ _ _ _ h => h) preprocessArrs Pad)))
+    (fun Pad => hPrep.of_le (preprocessSpecWith_of_spec
+      (extraArrFrame_ok (fun _ _ _ _ _ h => h) preprocessArrs Pad)))
+    (fun Pad => hSearch.of_le (searchSpecWith_of_spec
+      (extraArrFrame_ok (fun _ _ _ _ _ h => h) searchArrs Pad)))
+    hExtend hCheck
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

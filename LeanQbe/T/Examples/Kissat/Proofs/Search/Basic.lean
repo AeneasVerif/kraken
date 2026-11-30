@@ -98,7 +98,6 @@ public theorem searchHdrBounds_of_view {h h' : FullHdr}
           wlen_le := hwl ▸ hwc ▸ hb.dense.wlen_le
           trail_end_le := hte ▸ hcv ▸ hb.dense.trail_end_le
           propagated_le := hpr ▸ hte ▸ hb.dense.propagated_le }
-      mv_le_cv := hmv ▸ hcv ▸ hb.mv_le_cv
       tmp_len_le := htl ▸ hmax ▸ hb.tmp_len_le
       min_clr_len_le := hmc ▸ hmax ▸ hb.min_clr_len_le
       mv_lt := hmv ▸ hb.mv_lt
@@ -507,7 +506,7 @@ public theorem searchSparseInv_toLucky {F0 : CNF Nat} {hp : BitVec 64} {h : Full
       lit_mark_zero := hw.marks_clear.2 }⟩
 
 public theorem searchHdrBounds_of_cfgEq_lucky {h h' : FullHdr} {vs' : ArrVals}
-    (hc : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars)
+    (hc : h.CfgEq h') (_hcv : h'.cur_vars = h.cur_vars)
     (hb : SearchHdrBounds h) (hl : LuckyLengthsOk h' vs') :
     SearchHdrBounds h' :=
   have hmv : h'.d.mv = h.d.mv := congrArg FullHdrCfg.mv hc
@@ -524,7 +523,6 @@ public theorem searchHdrBounds_of_cfgEq_lucky {h h' : FullHdr} {vs' : ArrVals}
         wlen_le := hl.wlen_le
         trail_end_le := hl.trail_end_le
         propagated_le := hl.propagated_le }
-    mv_le_cv := by rw [hmv, hcv]; exact hb.mv_le_cv
     tmp_len_le := hl.tmp_len_le
     min_clr_len_le := hl.min_clr_len_le
     mv_lt := hmv ▸ hb.mv_lt
@@ -583,7 +581,6 @@ public theorem searchHdrBounds_of_compact {h h' : FullHdr}
   have hred : h'.red_cap = h.red_cap := hf.compat.red_cap_eq
   have hscr : h'.scratch_cap = h.scratch_cap := hf.compat.scratch_cap_eq
   { dense := hcb.dense
-    mv_le_cv := hcb.mv_le_cv
     tmp_len_le := by rw [hf.tmp_len, hmax]; exact hb.tmp_len_le
     min_clr_len_le := by rw [hf.min_clr_len, hmax]; exact hb.min_clr_len_le
     mv_lt := lt_of_le_of_lt hmv hb.mv_lt
@@ -705,7 +702,6 @@ public theorem searchHdrBounds_of_reduce {h h' : FullHdr} {vs' : ArrVals}
         wlen_le := hl.wlen_le
         trail_end_le := hl.trail_end_le
         propagated_le := hl.propagated_le }
-    mv_le_cv := hc.mv_le_cv hb.mv_le_cv
     tmp_len_le := by rw [htl, hmax]; exact hb.tmp_len_le
     min_clr_len_le := by rw [hmc, hmax]; exact hb.min_clr_len_le
     mv_lt := lt_of_le_of_lt hmv hb.mv_lt
@@ -797,7 +793,7 @@ public theorem searchSparseInvW_toAnalyze {F0 : CNF Nat} {F_cur : List (List Nat
     lit_mark_zero := hw.marks_clear.2 }
 
 public theorem searchHdrBounds_of_analyze {h h' : FullHdr} {vs' : ArrVals}
-    (hc : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars)
+    (hc : h.CfgEq h') (_hcv : h'.cur_vars = h.cur_vars)
     (hb : SearchHdrBounds h) (hl : AnalyzeLengthsOk h' vs') :
     SearchHdrBounds h' :=
   have hmv : h'.d.mv = h.d.mv := congrArg FullHdrCfg.mv hc
@@ -814,7 +810,6 @@ public theorem searchHdrBounds_of_analyze {h h' : FullHdr} {vs' : ArrVals}
         wlen_le := hl.wlen_le
         trail_end_le := hl.trail_end_le
         propagated_le := hl.propagated_le }
-    mv_le_cv := by rw [hmv, hcv]; exact hb.mv_le_cv
     tmp_len_le := hl.tmp_len_le
     min_clr_len_le := hl.min_clr_len_le
     mv_lt := hmv ▸ hb.mv_lt

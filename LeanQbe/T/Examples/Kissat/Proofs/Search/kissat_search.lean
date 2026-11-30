@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_search` (`Proofs.Search.kissat_search`)
@@ -33,7 +34,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
-open Std.Sat
+open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
@@ -58,22 +59,23 @@ private theorem cfgEq_of_searchView {h h' : FullHdr}
     (hv : searchView h' = searchView h) : h.CfgEq h' :=
   congrArg SearchCoreView.cfg hv
 
-/-- WP soundness proof for `kissat_search` against `Spec.Search.searchSpec`. -/
-public theorem kissat_search_wp (Γ : Env)
-    (hLucky : Γ.Has "kissat_lucky" luckySpec)
-    (hClassify : Γ.Has "kissat_classify" (m6ScalarUpdateSpec []))
-    (hSetWm : Γ.Has "kissat_set_watermark" (m6ScalarUpdateSpec [i64, i64]))
-    (hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec)
-    (hAnalyze : Γ.Has "kissat_analyze" analyzeSpec)
-    (hReduce : Γ.Has "kissat_reduce" reduceSpec)
-    (hSwitch : Γ.Has "kissat_switch_search_mode" (m6ScalarUpdateSpec []))
-    (hRestarting : Γ.Has "kissat_restarting" restartingSpec)
-    (hRestart : Γ.Has "kissat_restart" restartSpec)
-    (hReorder : Γ.Has "kissat_reorder" reorderSpec)
-    (hRephase : Γ.Has "kissat_rephase" rephaseSpec)
-    (hSimp : Γ.Has "kissat_simplify" simplifySpec)
-    (hDec : Γ.Has "kissat_decide" decideSpec) :
-    ∀ xs m Q X, searchSpec xs m Q X → Func.wp Γ kissat_search_body xs m Q X := by
+/-- Frame-parameterized WP soundness proof for `kissat_search`. -/
+public theorem kissat_search_wp_framed (Γ : Env)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) (hF : CompactCfgFrame F)
+    (hLucky : Γ.Has "kissat_lucky" (searchLuckySpecWith F))
+    (hClassify : Γ.Has "kissat_classify" (searchM6ScalarSpecWith [] F))
+    (hSetWm : Γ.Has "kissat_set_watermark" (searchM6ScalarSpecWith [i64, i64] F))
+    (hProp : Γ.Has "kissat_search_propagate" (searchPropagateSrchSpecWith F))
+    (hAnalyze : Γ.Has "kissat_analyze" (searchAnalyzeSpecWith F))
+    (hReduce : Γ.Has "kissat_reduce" (searchReduceSpecWith F))
+    (hSwitch : Γ.Has "kissat_switch_search_mode" (searchM6ScalarSpecWith [] F))
+    (hRestarting : Γ.Has "kissat_restarting" (searchRestartingSpecWith F))
+    (hRestart : Γ.Has "kissat_restart" (restartSpecWith F))
+    (hReorder : Γ.Has "kissat_reorder" (reorderSpecWith F))
+    (hRephase : Γ.Has "kissat_rephase" (rephaseSpecWith F))
+    (hSimp : Γ.Has "kissat_simplify" (searchSimplifySpecWith F))
+    (hDec : Γ.Has "kissat_decide" (decideSpecWith F)) :
+    ∀ xs m Q X, searchSpecWith F xs m Q X → Func.wp Γ kissat_search_body xs m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, _hcl0, hm0, hQ⟩
   unfold Func.wp kissat_search_body
   let mkPost := fun (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
@@ -81,22 +83,24 @@ public theorem kissat_search_wp (Γ : Env)
       (hb' : SearchHdrBounds h') (hl' : ArrLensOk h' searchArrs vs')
       (hr : r = 0#64 ∨ r = 10#64 ∨ r = 20#64) (h20 : r = 20#64 → F0.Unsat)
       (h10 : r = 10#64 → h'.extend_len.toNat ≤ h'.extend_cap.toNat)
-      (hm' : (SearchMem hp h' ext' vs' ⋆ R) m') =>
+      (hm' : (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m') =>
     hQ r h' ext' vs' m' hm6' hcomp' hb' hl' hr h20 h10 hm'
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine search_call_lucky hLucky hm60 hb0 hl0 hsp0 hm0
-        fun r1 h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hr1 h20_1 h02_1 hex1 hm1 => ?_
+      c0_hcall hLucky
+      refine ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hm0,
+        fun r1 h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hr1 h20_1 h02_1 hex1 hm1 => ?_⟩
       have hcomp1 : CompactCfgCompat h0 h1 := .of_cfgEq hce1
       unfold SearchMem at hm1
       sym =>
         fsteps_nogrp
         · ftactic =>
             have hr1_eq : r1 = 10#64 := by assumption
+            have hex1' := hex1 hr1_eq
             rw [hr1_eq]
             exact mkPost 10#64 h1 ext1 vs1 m1 hm61 hcomp1 hb1 hl1 (.inr (.inl rfl))
-              (fun h => absurd h (by decide)) (fun _ => hex1) hm1
+              (fun h => absurd h (by decide)) (fun _ => hex1') hm1
         · ftactic =>
             have hr1_eq : r1 = 20#64 := by assumption
             rw [hr1_eq]
@@ -116,27 +120,21 @@ public theorem kissat_search_wp (Γ : Env)
             have hl2 := arrLensOk_of_cfgEq rfl hl1
             have hsp2 := searchSparseInv_of_view hv2 hsp1
             c0_hcall hClassify
-            refine ⟨h2, ext1, ArrSet h2 searchArrs vs1 ⋆ R, hm61, ?_, ?_⟩
-            · rw [← ArrSet.congr_hdr (h := h1) (h' := h2) rfl]
-              framecalc
-            intro h3 ext3 m3 hm63 hv3 _ _ hm3
+            simp only []
+            refine ⟨F0, h2, ext1, vs1, R, hm61, hb2, hl2, hsp2,
+              searchFrame_set_hdr hF h1 h2 rfl (by framecalc), ?_⟩
+            intro h3 ext3 vs3 m3 hm63 hv3 _ _ hl3 hsp3 hm3
             have hce3 : h2.CfgEq h3 := cfgEq_of_searchView hv3
             have hb3 := searchHdrBounds_of_view hv3 hb2
-            have hl3 := arrLensOk_of_cfgEq hce3 hl2
-            have hsp3 := searchSparseInv_of_view hv3 hsp2
-            have hm3' : (Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
-                (ArrSet h3 searchArrs vs1 ⋆ R)) m3 := by
-              rw [← ArrSet.congr_hdr hce3]
-              framecalc using hm3
             c0_hcall hSetWm
-            refine ⟨h3, ext3, ArrSet h3 searchArrs vs1 ⋆ R, hm63, hm3', ?_⟩
-            intro h4 ext4 m4 hm64 hv4 _ _ hm4
+            simp only []
+            refine ⟨F0, h3, ext3, vs3, R, hm63, hb3, hl3, hsp3, hm3, ?_⟩
+            intro h4 ext4 vs4 m4 hm64 hv4 _ _ hl4 hsp4 hm4
             have hce4 : h3.CfgEq h4 := cfgEq_of_searchView hv4
             have hb4 := searchHdrBounds_of_view hv4 hb3
-            have hl4 := arrLensOk_of_cfgEq hce4 hl3
-            have hsp4 := searchSparseInv_of_view hv4 hsp3
             have hcomp4 : CompactCfgCompat h0 h4 :=
               hcomp1.trans (.of_cfgEq (FullHdr.CfgEq.trans hce3 hce4))
+            unfold SearchMem at hm4
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -146,7 +144,6 @@ public theorem kissat_search_wp (Γ : Env)
                 have hl5 := arrLensOk_of_cfgEq rfl hl4
                 have hsp5 := searchSparseInv_of_view hv5 hsp4
                 have hce45 : h4.CfgEq h5 := rfl
-                have hce35 : h3.CfgEq h5 := FullHdr.CfgEq.trans hce4 hce45
                 have hcomp5 : CompactCfgCompat h0 h5 := hcomp4.trans (.of_cfgEq hce45)
                 refine wp_while_state
                   (fun st : SearchLoopSt => (st.nr, st.rc, st.ls, ()))
@@ -154,12 +151,10 @@ public theorem kissat_search_wp (Γ : Env)
                   (fun st m' =>
                     M6Geom hp st.ext ∧ CompactCfgCompat h0 st.h ∧ SearchHdrBounds st.h ∧
                     ArrLensOk st.h searchArrs st.vs ∧ SearchSparseInv F0 st.h st.vs ∧
-                    (SearchMem hp st.h st.ext st.vs ⋆ R) m')
-                  (fun _ hJ => hJ ⟨h5, ext4, vs1, 10000#64, 0#64,
-                    0xFFFFFFFFFFFFFFFF#64⟩ _ ⟨hm64, hcomp5, hb5, hl5, hsp5, by
-                      dsimp only [SearchMem]
-                      rw [← ArrSet.congr_hdr (h := h3) (h' := h5) hce35]
-                      framecalc⟩)
+                    (SearchMem hp st.h st.ext st.vs ⋆ F hp st.h ⋆ R) m')
+                  (fun _ hJ => hJ ⟨h5, ext4, vs4, 10000#64, 0#64,
+                    0xFFFFFFFFFFFFFFFF#64⟩ _ ⟨hm64, hcomp5, hb5, hl5, hsp5,
+                      searchFrame_set_hdr hF h4 h5 hce45 (by framecalc)⟩)
                   (fun _ ⟨hs, exts, vss, nr, rc, ls⟩ m'
                     ⟨hm6s, hcs, hbs, hls, hsps, hms⟩ ih => ?_)
                 unfold SearchMem at hms
@@ -173,9 +168,10 @@ public theorem kissat_search_wp (Γ : Env)
                         (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) hms
                   · ftactic =>
                       obtain ⟨F_cur, hws⟩ := hsps
-                      refine search_call_propagate hProp hm6s hbs hls hws hms
+                      c0_hcall hProp
+                      refine ⟨F0, F_cur, hs, exts, vss, R, hm6s, hbs, hls, hws, hms,
                         fun rp hp_p extp vsp mp hm6p hcep hbp hlp hwp hflp htep hrp h1p
-                          hmp => ?_
+                          hmp => ?_⟩
                       have hcomp_p := hcs.trans (.of_cfgEq hcep)
                       have hspp : SearchSparseInv F0 hp_p vsp := ⟨F_cur, hwp⟩
                       unfold SearchMem at hmp
@@ -192,7 +188,7 @@ public theorem kissat_search_wp (Γ : Env)
                                 M6Geom hp ext' ∧ CompactCfgCompat h0 h' ∧ SearchHdrBounds h' ∧
                                 ArrLensOk h' searchArrs vs' ∧ SearchSparseInv F0 h' vs' ∧
                                 searchMeasure h' < searchMeasure hs ∧
-                                (SearchMem hp h' ext' vs' ⋆ R) m'') ?_ ?_
+                                (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m'') ?_ ?_
                             · intro _ ⟨nr', rc', ls'⟩ m''
                                 ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm''⟩
                               exact ih ⟨h', ext', vs', nr', rc', ls'⟩ m'' hlt
@@ -202,9 +198,10 @@ public theorem kissat_search_wp (Γ : Env)
                                 fsteps_nogrp
                                 · ftactic =>
                                     have ⟨hfl_lt, hconfl⟩ := h1p (by assumption)
-                                    refine search_call_analyze hAnalyze hm6p hbp hlp hwp hconfl
-                                      hmp fun ra ha exta vsa ma hm6a hcea hba hla hra hfla h20a
-                                        h1a hma => ?_
+                                    c0_hcall hAnalyze
+                                    refine ⟨F0, F_cur, hp_p, extp, vsp, R, hm6p, hbp, hlp, hwp,
+                                      hconfl, hmp, fun ra ha exta vsa ma hm6a hcea hba hla hra
+                                        hfla h20a h1a hma => ?_⟩
                                     have hcomp_a := hcomp_p.trans (.of_cfgEq hcea)
                                     unfold SearchMem at hma
                                     sym =>
@@ -237,7 +234,7 @@ public theorem kissat_search_wp (Γ : Env)
                                       (fun h => absurd h (by decide)) hmp
                                 · ftactic =>
                                     have hflp0 : hp_p.fuel ≠ 0#64 := by assumption
-                                    exact search_post_prop_wp hDec hSimp hRephase hReorder
+                                    exact search_post_prop_wp hF hDec hSimp hRephase hReorder
                                       hRestarting hRestart hSwitch hReduce hcs hm6p hcomp_p hbp
                                       hlp hspp hflp0 hflp htep hmp
                                       (fun nr' rc' ls' h' ext' vs' m'' hm6' hcomp' hb' hl'
@@ -247,5 +244,44 @@ public theorem kissat_search_wp (Γ : Env)
                                             hm''⟩)
                                       (fun r' h' ext' vs' m'' hm6' hcomp' hb' hl' hr h20 h10 hm'' =>
                                         hQ r' h' ext' vs' m'' hm6' hcomp' hb' hl' hr h20 h10 hm'')
+
+/-- WP soundness proof for `kissat_search` against `Spec.Search.searchSpec`. -/
+public theorem kissat_search_wp (Γ : Env)
+    (hLucky : Γ.Has "kissat_lucky" luckySpec)
+    (hClassify : Γ.Has "kissat_classify" (m6ScalarUpdateSpec []))
+    (hSetWm : Γ.Has "kissat_set_watermark" (m6ScalarUpdateSpec [i64, i64]))
+    (hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec)
+    (hAnalyze : Γ.Has "kissat_analyze" analyzeSpec)
+    (hReduce : Γ.Has "kissat_reduce" reduceSpec)
+    (hSwitch : Γ.Has "kissat_switch_search_mode" (m6ScalarUpdateSpec []))
+    (hRestarting : Γ.Has "kissat_restarting" restartingSpec)
+    (hRestart : Γ.Has "kissat_restart" restartSpec)
+    (hReorder : Γ.Has "kissat_reorder" reorderSpec)
+    (hRephase : Γ.Has "kissat_rephase" rephaseSpec)
+    (hSimp : Γ.Has "kissat_simplify" simplifySpec)
+    (hDec : Γ.Has "kissat_decide" decideSpec) :
+    ∀ xs m Q X, searchSpec xs m Q X → Func.wp Γ kissat_search_body xs m Q X := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hcl0, hm0, hQ⟩
+  have hm_e : (SearchMem hp h0 ext0 vs0 ⋆ empHdrFrame hp h0 ⋆ R) m := by
+    unfold empHdrFrame; rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]; exact hm0
+  refine kissat_search_wp_framed Γ empHdrFrame empHdrFrame_ok
+    (hLucky.of_le (searchLuckySpecWith_of_spec empHdrFrame_ok))
+    (hClassify.of_le (searchM6ScalarSpecWith_of_spec empHdrFrame_ok))
+    (hSetWm.of_le (searchM6ScalarSpecWith_of_spec empHdrFrame_ok))
+    (hProp.of_le (searchPropagateSrchSpecWith_of_spec empHdrFrame_ok))
+    (hAnalyze.of_le (searchAnalyzeSpecWith_of_spec empHdrFrame_ok))
+    (hReduce.of_le (searchReduceSpecWith_of_spec empHdrFrame_ok))
+    (hSwitch.of_le (searchM6ScalarSpecWith_of_spec empHdrFrame_ok))
+    (hRestarting.of_le (searchRestartingSpecWith_of_spec empHdrFrame_ok))
+    (hRestart.of_le (restartSpecWith_of_spec empHdrFrame_ok))
+    (hReorder.of_le (reorderSpecWith_of_spec empHdrFrame_ok))
+    (hRephase.of_le (rephaseSpecWith_of_spec empHdrFrame_ok))
+    (hSimp.of_le (searchSimplifySpecWith_of_spec empHdrFrame_ok))
+    (hDec.of_le (decideSpecWith_of_spec empHdrFrame_ok))
+    (hp, ()) m Q X ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hcl0, hm_e, ?_⟩
+  intro r h' ext' vs' m' hm6' hc' hb' hl' hr h20 h10 hm'
+  unfold empHdrFrame at hm'
+  rw [sep_emp] at hm'
+  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hr h20 h10 hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

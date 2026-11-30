@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compacting
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Logic.FrameCalc
@@ -39,6 +41,73 @@ open LeanQbe.T.Examples.Kissat.Spec.Search
 
 private theorem compactArrs_subset_preprocessArrs : compactArrs ⊆ preprocessArrs := by decide
 
+/-- Discharges a `kissat_compacting(hp)` call site against `compactNeededSpec` over
+`SearchPrepMem`. -/
+public theorem prepCompactNeededSpecWith_of_spec
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop} :
+    (prepCompactNeededSpecWith F).Le compactNeededSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hb, _, hm, hQ⟩
+  have hm0 := hm
+  unfold SearchPrepMem at hm
+  have hm_split :
+      (Eq (h.At hp) ⋆ (array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆ F hp h ⋆ R))
+        m := by
+    framecalc using hm
+  exact ⟨h, array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆ F hp h ⋆ R,
+    searchHdrBounds_cur_vars_lt_2p60 hb, hm_split, fun b _ => hQ b m hm0⟩
+
+/-- Refines `prepCompactSpecWith F` into `Spec.Compact.compactSpec` for any `CompactCfgFrame F`. -/
+public theorem prepCompactSpecWith_of_spec
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F) :
+    (prepCompactSpecWith F).Le compactSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
+  obtain ⟨F_cur, hw⟩ := hsp
+  unfold SearchPrepMem at hm
+  rw [ArrSet.carve compactArrs compactArrs_subset_preprocessArrs preprocessArrs_nodup
+    compactArrs_nodup] at hm
+  have hm_carved : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h compactArrs vs ⋆
+      (ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs ⋆ F hp h ⋆ R)) m := by
+    simpa only [sep_assoc] using hm
+  refine ⟨h, F0, ext, vs, ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs ⋆ F hp h ⋆ R,
+    hm6, hb.toCompactHdrBounds hw.extend_len_le,
+    arrLensOk_subset compactArrs_subset_preprocessArrs hl, ⟨F_cur, hw.witness⟩, hw.arena_nodup,
+    hw.last_learned, hw.dense_zero, hm_carved, ?_⟩
+  intro r h' ext' vs' m' hm6' _ hfrm hcb hl' hw' hnd' hll' hdm' _ hr _ hfl' h20 h1 hm'
+  let vs'' : ArrVals := ArrVals.ofFn fun a => if a ∈ compactArrs then vs' a else vs a
+  have hcomp : CompactCfgCompat h h' := hfrm.compat
+  have heq_sub : ∀ a ∈ compactArrs, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
+  have heq_out : ∀ a ∉ compactArrs, vs'' a = vs a := fun _ ha => arrVals_merge_eq_right ha
+  have hset_in : ArrSet h' compactArrs vs' = ArrSet h' compactArrs vs'' :=
+    ArrSet.congr_vals fun a ha => (heq_sub a ha).symm
+  have hset_rest : ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs =
+      ArrSet h' (preprocessArrs.filter (· ∉ compactArrs)) vs'' := by
+    rw [hcomp.arrSet_congr]
+    exact ArrSet.congr_vals fun a ha => by
+      simp only [List.mem_filter, decide_eq_true_eq] at ha
+      exact (heq_out a ha.2).symm
+  have hm_prep : (SearchPrepMem hp h' ext' vs'' ⋆ F hp h' ⋆ R) m' := by
+    have hm1 : (SearchPrepMem hp h' ext' vs'' ⋆ (F hp h ⋆ R)) m' := by
+      unfold SearchPrepMem
+      rw [← ArrSet.merge compactArrs compactArrs_subset_preprocessArrs preprocessArrs_nodup
+        compactArrs_nodup, ← hset_in, ← hset_rest]
+      exact sep_cast hm' (by ac_rfl)
+    exact sep_cast (sep_mono_r (P := SearchPrepMem hp h' ext' vs'') (Q := F hp h ⋆ R)
+      (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' hcomp _ hy) hx) hm1)
+      (by ac_rfl)
+  have hl'' : ArrLensOk h' preprocessArrs vs'' :=
+    arrLensOk_compat_merge hcomp (fun a ha => by rw [heq_sub a ha]; exact hl' a ha) hl heq_out
+  have hb' : SearchHdrBounds h' := searchHdrBounds_of_compact hb hfrm hcb
+  refine hQ r h' ext' vs'' m' hm6' hcomp hb' hl'' hr hfl' h20 (fun eq1 => ?_) hm_prep
+  have hl0' := h1 eq1
+  obtain ⟨Fc, hwc⟩ := hw'
+  have har_eq : vs''.arena = vs'.arena := heq_sub .arena (by decide)
+  have hll_eq : vs''.last_learned = vs'.last_learned := heq_sub .last_learned (by decide)
+  have hsp'' : SearchSparseInv F0 h' vs'' :=
+    searchSparseInv_of_compact hcomp hw.marks_clear heq_out hcb
+      ⟨Fc, coreWitnessInv_congr_compact heq_sub hwc⟩
+      (har_eq ▸ hnd') (har_eq ▸ hll_eq ▸ hll') hdm' hl0'
+  exact ⟨hsp'', hl0'⟩
+
 /-- Discharges a `kissat_compact(hp)` call site against `compactSpec`, carving and merging
 `compactArrs` within `SearchPrepMem`. -/
 public theorem call_compact_prep {Γ : Env}
@@ -59,49 +128,16 @@ public theorem call_compact_prep {Γ : Env}
       (SearchPrepMem hp h' ext' vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (.call (as := [i64]) (bs := [i64]) "kissat_compact" (Arg.var hp, ()) k) m := by
-  obtain ⟨F_cur, hw⟩ := hsp
-  unfold SearchPrepMem at hm
-  rw [ArrSet.carve compactArrs compactArrs_subset_preprocessArrs preprocessArrs_nodup
-    compactArrs_nodup] at hm
-  have hm_carved : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h compactArrs vs ⋆
-      (ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs ⋆ R)) m := by
-    simpa only [sep_assoc] using hm
-  c0_hcall hCompact
-  refine ⟨h, F0, ext, vs, ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs ⋆ R,
-    hm6, hb.toCompactHdrBounds hw.extend_len_le,
-    arrLensOk_subset compactArrs_subset_preprocessArrs hl, ⟨F_cur, hw.witness⟩, hw.arena_nodup,
-    hw.last_learned, hw.dense_zero, hm_carved, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hfrm hcb hl' hw' hnd' hll' hdm' _ hr _ hfl' h20 h1 hm'
-  let vs'' : ArrVals := ArrVals.ofFn fun a => if a ∈ compactArrs then vs' a else vs a
-  have hcomp : CompactCfgCompat h h' := hfrm.compat
-  have heq_sub : ∀ a ∈ compactArrs, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
-  have heq_out : ∀ a ∉ compactArrs, vs'' a = vs a := fun _ ha => arrVals_merge_eq_right ha
-  have hset_in : ArrSet h' compactArrs vs' = ArrSet h' compactArrs vs'' :=
-    ArrSet.congr_vals fun a ha => (heq_sub a ha).symm
-  have hset_rest : ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs =
-      ArrSet h' (preprocessArrs.filter (· ∉ compactArrs)) vs'' := by
-    rw [hcomp.arrSet_congr]
-    exact ArrSet.congr_vals fun a ha => by
-      simp only [List.mem_filter, decide_eq_true_eq] at ha
-      exact (heq_out a ha.2).symm
-  have hm_prep : (SearchPrepMem hp h' ext' vs'' ⋆ R) m' := by
-    unfold SearchPrepMem
-    rw [← ArrSet.merge compactArrs compactArrs_subset_preprocessArrs preprocessArrs_nodup
-      compactArrs_nodup]
-    rw [← hset_in, ← hset_rest]
-    simpa only [sep_assoc] using hm'
-  have hl'' : ArrLensOk h' preprocessArrs vs'' :=
-    arrLensOk_compat_merge hcomp (fun a ha => by rw [heq_sub a ha]; exact hl' a ha) hl heq_out
-  have hb' : SearchHdrBounds h' := searchHdrBounds_of_compact hb hfrm hcb
-  refine hk r h' ext' vs'' m' hm6' hcomp hb' hl'' hr hfl' h20 (fun eq1 => ?_) hm_prep
-  have hl0' := h1 eq1
-  obtain ⟨Fc, hwc⟩ := hw'
-  have har_eq : vs''.arena = vs'.arena := heq_sub .arena (by decide)
-  have hll_eq : vs''.last_learned = vs'.last_learned := heq_sub .last_learned (by decide)
-  have hsp'' : SearchSparseInv F0 h' vs'' :=
-    searchSparseInv_of_compact hcomp hw.marks_clear heq_out hcb
-      ⟨Fc, coreWitnessInv_congr_compact heq_sub hwc⟩
-      (har_eq ▸ hnd') (har_eq ▸ hll_eq ▸ hll') hdm' hl0'
-  exact ⟨hsp'', hl0'⟩
+  have hm0 : (SearchPrepMem hp h ext vs ⋆ empHdrFrame hp h ⋆ R) m := by
+    unfold empHdrFrame
+    rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]
+    exact hm
+  c0_hcall (hCompact.of_le (prepCompactSpecWith_of_spec empHdrFrame_ok))
+  exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm0,
+    fun r h' ext' vs' m' hm6' hcomp hb' hl' hr hfl h20 h1 hm' =>
+      hk r h' ext' vs' m' hm6' hcomp hb' hl' hr hfl h20 h1 (by
+        unfold empHdrFrame at hm'
+        rw [sep_emp] at hm'
+        exact hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

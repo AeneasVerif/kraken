@@ -472,13 +472,11 @@ public import LeanQbe.T.Examples.Kissat.Proof.Restart.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Restart.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Restart.Wp0
 public import LeanQbe.T.Examples.Kissat.Proof.Restart.Wp1
+public import LeanQbe.T.Examples.Kissat.Proof.Search.CalleeShim0
+public import LeanQbe.T.Examples.Kissat.Proof.Search.CalleeShim1
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Cert
-public import LeanQbe.T.Examples.Kissat.Proof.Search.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Search.Wp0
-public import LeanQbe.T.Examples.Kissat.Proof.Search.Wp1
-public import LeanQbe.T.Examples.Kissat.Proof.Search.Wp2
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
