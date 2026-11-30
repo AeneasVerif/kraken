@@ -354,10 +354,9 @@ CEC = C0Scope(
     mod_prefix="LeanQbe.T.Examples.Cec",
     src_map={
         "Header": ("LeanQbe/T/Examples/Cec/Src/Header.lean",),
-        "Driver": ("LeanQbe/T/Examples/Cec/Src/Driver.lean",),
         "AigStrash": ("LeanQbe/T/Examples/Cec/Src/AigStrash.lean",),
-        "DimacsLrat": ("LeanQbe/T/Examples/Cec/Src/DimacsLrat.lean",),
-        "ArtBridge": ("LeanQbe/T/Examples/Cec/Src/ArtBridge.lean",),
+        "ConeSat": ("LeanQbe/T/Examples/Cec/Src/ConeSat.lean",),
+        "Driver": ("LeanQbe/T/Examples/Cec/Src/Driver.lean",),
         "Module": ("LeanQbe/T/Examples/Cec/Src/Module.lean",),
     },
     src_dir="LeanQbe/T/Examples/Cec/Src",
@@ -367,6 +366,7 @@ CEC = C0Scope(
     ),
     legacy_import_re=re.compile(r"(?:^|\.)Cec\.Proof(?:\.|$)"),
     legacy_label="Cec.Proof.*",
+    exempt_spec_top=frozenset({"HdrRecord", "HdrFrame", "Ref", "Core"}),
 )
 
 VIBESAT = C0Scope(
