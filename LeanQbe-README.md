@@ -218,7 +218,7 @@ and concrete accepting and rejecting witnesses in
 
 | Solver | Entry Point | Scope Proved (`≤ std3`) | Machine-Code Artifacts |
 | :--- | :--- | :--- | :--- |
-| **Kissat 4.0.4 (`KissatFidelity`)** | `kissat_solve_bytes` (`419` C0 fns) | **UNSAT soundness** (`ret = 20 → ∃ cnf, parseDimacs bytes = some cnf ∧ cnf.Unsat`), framing (`XPost := False`), concrete accepting UNSAT non-vacuity (`ret = 20`). SAT models are checked at runtime ([kissat_verify.h](test/kissat/kissat_verify.h)). | Layout-polymorphic dual-arch theorems in [Amd64/KissatFidelity.lean](LeanQbe/T/Amd64/KissatFidelity.lean) (`1,720 B` stack) and [Arm64/KissatFidelity.lean](LeanQbe/T/Arm64/KissatFidelity.lean) (`1,488 B` stack), backed by segmented `LinkedCert`s in `Kissat/Build/{Amd64,Arm64}/Full.lean`. |
+| **Kissat 4.0.4 (`KissatFidelity`)** | `kissat_solve_bytes` (`421` C0 fns) | **UNSAT soundness** (`ret = 20 → ∃ cnf, parseDimacs bytes = some cnf ∧ cnf.Unsat`), framing (`XPost := False`), concrete accepting UNSAT non-vacuity (`ret = 20`). SAT models are checked at runtime ([kissat_verify.h](test/kissat/kissat_verify.h)). | Layout-polymorphic dual-arch theorems in [Amd64/KissatFidelity.lean](LeanQbe/T/Amd64/KissatFidelity.lean) (`1,784 B` stack) and [Arm64/KissatFidelity.lean](LeanQbe/T/Arm64/KissatFidelity.lean) (`1,520 B` stack), backed by segmented `LinkedCert`s in `Kissat/Build/{Amd64,Arm64}/Full.lean`. |
 | **Minimal CDCL (`KissatPlain`)** | `kissat_solve_bytes` | **Dual SAT + UNSAT soundness** (`ret = 20 → Unsat`, `ret = 10 → ∃ α, Sat α`) for a minimal conflict-driven clause learning (CDCL) solver, framing, and concrete accepting SAT and UNSAT non-vacuity. | Dual-arch `LinkedCert`s (`≤ 2,048 B` stack) restated in [KissatPlainAuditX64.lean](LeanQbeTest/T/KissatPlainAuditX64.lean) and [KissatPlainAuditArm64.lean](LeanQbeTest/T/KissatPlainAuditArm64.lean). |
 | **Simplified-CNF Exporter (`ExportCnf`)** | `kissat_simplify_export_bytes` (`12` C0 fns, `4` Kissat externs) | Parseable DIMACS output, **UNSAT preservation** (`cnfOut.Unsat → F0.Unsat`, not equisatisfiability), and `Mem 64` non-vacuity. | IR-level `ModuleOk` + WP proofs ([ExportCnfEntry.lean](LeanQbe/T/Examples/Kissat/ExportCnfEntry.lean), [ExportCnfEntryProof.lean](LeanQbe/T/Examples/Kissat/ExportCnfEntryProof.lean)); not yet linked into a closed `LinkedCert`. |
 
@@ -271,7 +271,7 @@ bitblaster (`bv_solve_bytes`) against Lean's `Std.Tactic.BVDecide.BVLogicalExpr.
 with an in-Lean interpreter bridge in [BvDecideBridge.lean](LeanQbe/T/Examples/BvDecideBridge.lean).
 Two modular dual-arch certificates compose it without recompiling Kissat or ARiSCA:
 
-- **`kbCert` (`Kissat + Bitblast`, `483` functions = `419` Kissat + `64` Bitblast) — end-to-end UNSAT verified:**
+- **`kbCert` (`Kissat + Bitblast`, `485` functions = `421` Kissat + `64` Bitblast) — end-to-end UNSAT verified:**
   [Amd64/BitblastPlanFidelity.lean](LeanQbe/T/Amd64/BitblastPlanFidelity.lean) and
   [Arm64/BitblastPlanFidelity.lean](LeanQbe/T/Arm64/BitblastPlanFidelity.lean) prove
   layout-polymorphic UNSAT soundness (`kb_x64_unsat_of_host` / `kb_arm64_unsat_of_host`,
@@ -449,7 +449,7 @@ ARiSCA cut-cone hybrid mode, and dual-arch machine-code certificates are in prog
     resolution, and the production-flag gap (`loopAlign = true` on x86-64,
     `bindDefinedGlobalsLocally = true`) vs. `LayoutBridge`/`JitBridge`; in all cases, the linker,
     OS loader, and flat `Mem 64` vs. virtual memory, signals, and stack limits (proved stack
-    bounds: `1,720 B`/`1,488 B` Kissat 4.0.4, `704 B`/`672 B` ARiSCA checker, `≤ 2,048 B` `kbCert`,
+    bounds: `1,784 B`/`1,520 B` Kissat 4.0.4, `704 B`/`672 B` ARiSCA checker, `≤ 2,048 B` `kbCert`,
     `≤ 272 B` `LCNF` runtime).
   - *Wrappers & experimental tactics:* [kissat_cli.c](bench/kissat/kissat_cli.c), runtime SAT
     checking for full-fidelity Kissat ([kissat_verify.h](test/kissat/kissat_verify.h)), uncertified

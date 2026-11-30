@@ -220,7 +220,7 @@
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1720 B stack)."
+      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1784 B stack)."
     },
     {
       "id": "kissat_fidelity_x64_nv",
@@ -252,7 +252,7 @@
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 Kissat 4.0.4 (421 fns, entry_bound = 1488B) UNSAT soundness."
+      "notes": "Arbitrary-host AArch64 Kissat 4.0.4 (421 fns, entry_bound = 1520B) UNSAT soundness."
     },
     {
       "id": "kissat_fidelity_arm64_nv",

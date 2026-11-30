@@ -13,9 +13,9 @@ import Kraken.Separation
 import LeanQbe.T.FlatLemmas
 
 /-!
-# Materialized SysV x86-64 UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`418` fns)
-Composes `Build.Amd64.Full.fullCert` with `Proof.Full.full_moduleOk` (`418` fns, `<= std3`,
-`XPost := False`): whole-module `FnSpec`, entry UNSAT soundness, exact stack bound (`1704` B),
+# Materialized SysV x86-64 UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`421` fns)
+Composes `Build.Amd64.Full.fullCert` with `Proof.Full.full_moduleOk` (`421` fns, `<= std3`,
+`XPost := False`): whole-module `FnSpec`, entry UNSAT soundness, exact stack bound (`1784` B),
 and concrete `Mem 64` UNSAT non-vacuity (`run_unsat`, `run_unsat_maxB`).
 -/
 
@@ -33,12 +33,12 @@ private theorem mem_allChunks {s : SegChunks x64Target x64LegalTarget [] 0 2048}
   | _ :: _, hs => (List.mem_cons.mp hs).elim (fun h => List.mem_append_left _ (h ▸ hc))
       (fun h => List.mem_append_right _ (mem_allChunks hc h))
 
-/-- All `418` signatures in `Src.Full.kissatModule` are fixed by `x64LegalTarget.legalSig`. -/
+/-- All `421` signatures in `Src.Full.kissatModule` are fixed by `x64LegalTarget.legalSig`. -/
 theorem legalSigAll : LegalSigAll x64LegalTarget kissatModule.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Exact SysV x86-64 stack bound (`1704` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
-theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1704 :=
+/-- Exact SysV x86-64 stack bound (`1784` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1784 :=
   (fullCert.bound_eq_chunk (mem_allChunks (List.getElem_mem (l := Build.Amd64.Search.cert.chunks)
     (n := 4) (by decide)) (List.mem_of_getElem? (rfl : allSegChunks[118]? = some _)))
     (by decide)).trans rfl
@@ -50,7 +50,7 @@ private theorem entry_fnSpec (hh : Host) (k₀ : Nat)
   (fullCert.fnSpec_noExit_id_inlinePlan hh fullEnv k₀ hc hu full_moduleOk
     fullSolveBytesFn_mem rfl rfl (fullEnv_noExit _ fullSolveBytesFn_mem)).2
 
-/-- Whole-module SysV x86-64 `Defined` + `FnSpec` for all `418` functions in `kissatModule`. -/
+/-- Whole-module SysV x86-64 `Defined` + `FnSpec` for all `421` functions in `kissatModule`. -/
 theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
     (hu : Host.LabelsUnique) {f : Fn} (hf : f ∈ kissatModule.fns) :
     x64Target.Defined hh f.name ∧

@@ -7,7 +7,7 @@ public import LeanQbe.T.Arm64.KissatFidelity
 
 ## Plain-English Claim
 1. `entry_bound` & `module_fnspec`: All `421` functions in `Src.Full.kissatModule` compile into
-   `fullCert` with exact entry stack `fullCert.bound "kissat_solve_bytes" = 1488` bytes, satisfying
+   `fullCert` with exact entry stack `fullCert.bound "kissat_solve_bytes" = 1520` bytes, satisfying
    `armTarget.Defined` and `armTarget.FnSpec` on any AArch64 `Host` embedding `fullCert.code`.
 2. `solve_bytes_unsat_arm64` & `unsat_correct`: Executing `kissat_solve_bytes` (`X0..X4`) returns
    `X0 ∈ {0, 10, 20}`, restores `X19..X29`/`SP` and disjoint memory, and whenever `X0 = 20#64`
@@ -77,8 +77,8 @@ public theorem armExit_def (sp : BitVec 64) (n : Nat) :
 public theorem fullEnv_def : fullEnv = Env.ofTable fullSpecs := rfl
 end KeyDefinitions
 
-/-- Exact AAPCS64 Arm64 stack bound (`1488` bytes) for `"kissat_solve_bytes"`. -/
-theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1488 :=
+/-- Exact AAPCS64 Arm64 stack bound (`1520` bytes) for `"kissat_solve_bytes"`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1520 :=
   LeanQbe.T.Arm64.KissatFidelity.entry_bound
 
 /-- Whole-module AArch64 `Defined` + `FnSpec` for all functions in `Src.Full.kissatModule`. -/
@@ -143,7 +143,7 @@ theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
   LeanQbe.T.Arm64.KissatFidelity.unsat_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem
 
-/-- Unconditional concrete-host UNSAT execution (`ret0 = 20#64`) at exact bound `1488`. -/
+/-- Unconditional concrete-host UNSAT execution (`ret0 = 20#64`) at exact bound `1520`. -/
 theorem run_unsat :
     Eventually (armTarget.mach.step fullCert.host)
       (fun st => armTarget.mach.pc st = armInit.ra0 ∧
