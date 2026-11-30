@@ -19,12 +19,12 @@ namespace LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Ext
 open LeanQbe.T
 
 @[expose] def allExt : List (SigEntry × Nat) :=
-  [(("arisca_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 656),
-   (("ar_check_main", [i64, i64, i64, i64, i64], [.bool]), 640),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 608),
+  [(("arisca_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 672),
+   (("ar_check_main", [i64, i64, i64, i64, i64], [.bool]), 656),
+   (("arisca_check_aig", [i64, i64, i64], [.bool]), 624),
    (("ar_setup_dynamic", [i64], [.bool]), 64),
-   (("ar_do_cone", [i64], [.bool]), 560),
-   (("ar_do_gate", [i64], [.bool]), 240),
+   (("ar_do_cone", [i64], [.bool]), 576),
+   (("ar_do_gate", [i64], [.bool]), 256),
    (("ar_mask6", [i32], [i64]), 0),
    (("ar_install_rule", [i64, i32, i32], [.bool]), 112),
    (("ar_dcanon", [i64, i64], [i32]), 96),
@@ -32,13 +32,13 @@ open LeanQbe.T
    (("ar_dmul", [i64, i64, i64], []), 32),
    (("ar_dlit", [i64, i32, i32], []), 32),
    (("ar_dzero", [i64], []), 0),
-   (("ar_ttsim", [i64, i32, i32, i64], [.bool, i64]), 64),
+   (("ar_ttsim", [i64, i32, i32, i64], [.bool, i64]), 80),
    (("ar_build_R", [i64, i32], [.bool]), 128),
    (("ar_store_rule", [i64, i32], [.bool]), 0),
    (("ar_load_rule", [i64, i32], [.bool]), 144),
    (("ar_build_sp0", [i64], [.bool]), 384),
    (("ar_add_q", [i64, i32, i32, i32, i64, i64], [.bool]), 112),
-   (("ar_apply", [i64, i32], [.bool]), 512),
+   (("ar_apply", [i64, i32], [.bool]), 528),
    (("ar_merge_products", [i64, i32], []), 304),
    (("ar_gallop", [i64, i64, i32, i32, i64], [i32]), 80),
    (("ar_sort_combine", [i64], [i32]), 128),
@@ -52,7 +52,7 @@ open LeanQbe.T
    (("ar_parse_art_header_and_tables", [i64, i64, i64], [.bool]), 112),
    (("ar_parse_aig", [i64, i64, i64], [.bool]), 96),
    (("ar_pvarint", [i64, i64, i64], [.bool, i64, i32]), 0),
-   (("ar_pch", [i64, i64, i64, i8], [.bool, i64]), 0),
+   (("ar_pch", [i64, i64, i64, .bits 8], [.bool, i64]), 0),
    (("ar_pnum", [i64, i64, i64], [.bool, i64, i32]), 0),
    (("ar_cpow2", [i64, i32], [i64, i64]), 0),
    (("ar_cfrom_small", [i64, i64], [i64, i64]), 0),
@@ -64,7 +64,6 @@ open LeanQbe.T
    (("ar_aalloc", [i64, i64], [i64]), 0),
    (("ar_next_word", [i64], [.bool, i32]), 16),
    (("ar_rd32", [i64], [i32]), 0)]
-
 /-- Pre-verified callee accumulator `(sig, stackBound)` covering `ariscaModule.fns.take k`. -/
 @[expose] def extBefore (k : Nat) : List (SigEntry × Nat) :=
   allExt.drop (45 - k)
