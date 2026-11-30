@@ -451,6 +451,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpPost
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpProp
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.ShimR1
+public import LeanQbe.T.Examples.Kissat.Proof.Reduce.ShimR2
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.WpLessSift
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.WpPurge
@@ -660,6 +661,12 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_lower_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_sort_deduced_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.CallHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.ReducePhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reduce
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reduce_purge
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_less
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_sift
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_sort_reducibles
