@@ -206,6 +206,7 @@ structure ElideScan where
   badVars : Trie Bool := .empty
   defs : Trie DefFact := .empty
   z32 : Trie Bool := .empty
+  domRoot : Trie Nat := .empty
 
 def isElideCand (I : Isa) : DefFact → Bool
   | .zextVar 32 64 _ => I.supportsAddrZextIdx i64 .s1 0#64
@@ -252,8 +253,9 @@ def addAddrUse (t : Ty) (a : Arg VNat i64) (st : ElideScan) : ElideScan :=
   | .imm _ => st
 
 mutual
-def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) : Tree → ElideScan
-  | .let_ _ ip nv0 ts op k =>
+def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
+    Tree → (roots0 : Std.HashMap (Nat × Nat × Nat) Nat := {}) → ElideScan
+  | .let_ _ ip nv0 ts op k, roots0 =>
     let df? := if ts == [i64] then
       match recordDefC I.gpr.addrCse defs op.code op.args with
       | some df => if isElideCand I df then some df else none
@@ -265,32 +267,49 @@ def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) : Tree → El
           cands := ⟨nv0, ip, opVarIds op, df⟩ :: st.cands
           defs := st.defs.insert nv0 df }
       | none => markBad (opVarIds op) st
+    let (st0', roots1) := match df? with
+      | some (.addrSum b i sh d) =>
+        if !Nat.beq sh 0 then
+          if d == 0#64 then
+            if roots0.contains (b, i, sh) then (st0, roots0)
+            else (st0, roots0.insert (b, i, sh) nv0)
+          else match roots0[(b, i, sh)]? with
+            | some p0 => ({ st0 with domRoot := st0.domRoot.insert nv0 p0 }, roots0)
+            | none => (st0, roots0)
+        else (st0, roots0)
+      | _ => (st0, roots0)
     let st1 :=
-      if isCanonZ32Op I ts op then { st0 with z32 := st0.z32.insert nv0 true } else st0
+      if isCanonZ32Op I ts op then { st0' with z32 := st0'.z32.insert nv0 true } else st0'
     let defs1 := match df? with
       | some df => defs.insert nv0 df
       | none => defs
-    scanElideTree I defs1 st1 k
-  | .load _ _ x t a k =>
+    scanElideTree I defs1 st1 k roots1
+  | .load _ _ x t a k, roots0 =>
     let st0 := addAddrUse t a st
     let st1 :=
       if (I.gpr.zeroExtLoad && isGprTy I t) || (I.gpr.zeroUpper32Load && tyEq t (.bits 32)) then
         { st0 with z32 := st0.z32.insert x true }
       else st0
-    scanElideTree I defs st1 k
-  | .store _ _ t v a k => scanElideTree I defs (addAddrUse t a (markBad (argVarIds v) st)) k
-  | .call _ _ _ _ _ _ args k => scanElideTree I defs (markBad (tupVarIds args) st) k
-  | .jnz _ _ c _ t e => scanElideTree I defs (scanElideTree I defs (markBad [c] st) t) e
-  | .skip _ _ k => scanElideTree I defs st k
-  | .jump _ _ _ _ args => markBad (tupVarIds args) st
-  | .ret _ _ _ vs => markBad (tupVarIds vs) st
-  | .exit _ _ _ _ args => markBad (tupVarIds args) st
-  | .stop _ => st
-  | .group _ bs k => scanElideTree I defs (scanElideBlocks I defs st bs) k
+    scanElideTree I defs st1 k roots0
+  | .store _ _ t v a k, roots0 =>
+    scanElideTree I defs (addAddrUse t a (markBad (argVarIds v) st)) k roots0
+  | .call _ _ _ _ _ _ args k, roots0 =>
+    scanElideTree I defs (markBad (tupVarIds args) st) k roots0
+  | .jnz _ _ c _ t e, roots0 =>
+    scanElideTree I defs (scanElideTree I defs (markBad [c] st) t roots0) e roots0
+  | .skip _ _ k, roots0 => scanElideTree I defs st k roots0
+  | .jump _ _ _ _ args, _ => markBad (tupVarIds args) st
+  | .ret _ _ _ vs, _ => markBad (tupVarIds vs) st
+  | .exit _ _ _ _ args, _ => markBad (tupVarIds args) st
+  | .stop _, _ => st
+  | .group _ bs k, roots0 =>
+    scanElideTree I defs (scanElideBlocks I defs st bs roots0) k roots0
 
-def scanElideBlocks (I : Isa) (defs : Trie DefFact) (st : ElideScan) : TreeBlocks → ElideScan
-  | .nil => st
-  | .cons _ _ b bs => scanElideBlocks I defs (scanElideTree I defs st b) bs
+def scanElideBlocks (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
+    TreeBlocks → (roots0 : Std.HashMap (Nat × Nat × Nat) Nat := {}) → ElideScan
+  | .nil, _ => st
+  | .cons _ _ b bs, roots0 =>
+    scanElideBlocks I defs (scanElideTree I defs st b roots0) bs roots0
 end
 
 def defFactRoots : DefFact → List Nat
@@ -428,6 +447,18 @@ def addrCseView (I : Isa) (st : ElideScan) (cnt : Trie Nat) (df : DefFact) : Def
     else df
   | _ => df
 
+/-- Per dominating scaled `d = 0` root `p0`: total memory accesses of dominated `addrSum`
+siblings with `d ≠ 0` that fit `I.supportsAddrDisp` (`GprIsa.addrCse`, untrusted policy input). -/
+def addrDomNzUses (I : Isa) (st : ElideScan) : Trie Nat :=
+  st.cands.foldl (fun cnt c =>
+    match c.df, st.domRoot.find? c.x with
+    | .addrSum _ _ _ d, some p0 =>
+      let ts := st.addrUses.getD c.x []
+      if !ts.isEmpty && ts.all (I.supportsAddrDisp · d) then
+        cnt.insert p0 (cnt.getD p0 0 + ts.length)
+      else cnt
+    | _, _ => cnt) .empty
+
 /-- Elide address-only `add64`/`sub64`/`shl64` chains whose uses are all valid `[base + disp]` or
 SIB `[base + idx*scale + disp]` load/store addresses per `I.supportsAddrDisp`/`I.supportsAddrIdx`,
 returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
@@ -435,12 +466,21 @@ returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
     Tree × Trie Bool × Trie (List Nat) :=
   let st := scanElideTree I .empty { z32 := zxInit } t
   let cseCnt := addrCseUses st
+  let domCnt := if I.gpr.addrCse then addrDomNzUses I st else .empty
   let (_, _, eb, eip) := st.cands.foldl
     (fun (bad, used, eb, eip) c =>
       let ts := st.addrUses.getD c.x []
       let c := { c with df := addrCseView I st cseCnt c.df }
       let (okUses, roots) := resolveAddrCand I st.defs st.z32 bad used c ts
       if !bad.getD c.x false && okUses then
+        let roots := match st.domRoot.find? c.x, c.df with
+          | some p0, .addrSum _ _ _ d =>
+            if I.gpr.addrCse && !ts.isEmpty && ts.all (I.supportsAddrDisp · d) &&
+                (!Nat.blt (domCnt.getD p0 0) 2 || st.badVars.getD p0 false ||
+                  !Nat.blt (cseCnt.getD p0 0) 2) then
+              if natMem p0 roots then roots else p0 :: roots
+            else roots
+          | _, _ => roots
         let bad' := roots.foldl (fun b r => b.insert r true) bad
         let used' := c.opVars.foldl (fun u v =>
           if natMem v roots then u else u.insert v true) used
