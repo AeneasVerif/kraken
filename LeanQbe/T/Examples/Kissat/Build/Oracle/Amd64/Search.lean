@@ -172,12 +172,12 @@ termination_by t + f
   "avofXaioWWuuoammWeZWvoecWfJ0YYWWWWaWWWWWWWWWW00oebWYanYaoeWnaYnXWWWYYqomXYaoeqY40mWWWW",
   "WWWWWWWWWWWWWWWWWWWWWW00////+xln/xmzxsxl+ztuzz///xwcu/zxsxkdxN0000202"]
 @[expose] def ext_kissat_preprocess : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1576),
-   (("kissat_search_propagate", [i64], [i64]), 1048),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
-   (("kissat_compact", [i64], [i64]), 1112),
+  [(("kissat_lucky", [i64], [i64]), 1560),
+   (("kissat_search_propagate", [i64], [i64]), 1032),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 552),
+   (("kissat_compact", [i64], [i64]), 1096),
    (("kissat_scale_delta_probe", [i64, i64], [i64]), 48),
-   (("kissat_probe", [i64, .bool], [i64]), 1320)]
+   (("kissat_probe", [i64, .bool], [i64]), 1304)]
 
 @[expose] def hint_kissat_simplify : x64Isa.Hints := _decH #[
   "L5011202111201020201305160406060511001010036001300100347685903000124768020004147010004",
@@ -185,9 +185,9 @@ termination_by t + f
   "W00d+xyl+yhtkxzzxz/N000210"]
 @[expose] def ext_kissat_simplify : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_probe", [i64, .bool], [i64]), 1320),
+   (("kissat_probe", [i64, .bool], [i64]), 1304),
    (("kissat_eliminate", [i64, .bool], [i64]), 1416),
-   (("kissat_compact", [i64], [i64]), 1112)]
+   (("kissat_compact", [i64], [i64]), 1096)]
 
 @[expose] def hint_kissat_search : x64Isa.Hints := _decH #[
   "Z9210133260403060430131A03032030O0411101110301100B14031100111604061604061011130510090B",
@@ -202,10 +202,10 @@ termination_by t + f
   "XWWWWWWmYWXWmmWA0mWWWWWWWWWWWWWWWWXeWXWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00Z/ln/s//+z+d",
   "y+j+dyx/tt/zxl/t/x/+byztrzzkxztjttln++xjjz/////+/x/z++//300026028976"]
 @[expose] def ext_kissat_search : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1576),
+  [(("kissat_lucky", [i64], [i64]), 1560),
    (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_search_propagate", [i64], [i64]), 1048),
-   (("kissat_reduce", [i64, .bool], [i64]), 1208),
+   (("kissat_search_propagate", [i64], [i64]), 1032),
+   (("kissat_reduce", [i64, .bool], [i64]), 1192),
    (("f64u_mul", [i64, i64], [i64]), 32),
    (("f64u_sub", [i64, i64], [i64]), 16),
    (("f64u_log10_u64", [i64], [i64]), 16),
@@ -215,7 +215,7 @@ termination_by t + f
    (("kissat_simplify", [i64, .bool, .bool], [i64]), 1448),
    (("kissat_decide", [i64], [i64]), 152),
    (("kissat_switch_search_mode", [i64], []), 208),
-   (("kissat_analyze_core", [i64], [i64]), 1352),
+   (("kissat_analyze_core", [i64], [i64]), 1336),
    (("kissat_decision_rate_update", [i64], []), 80)]
 
 @[expose] def hint_kissat_solve_bytes_seeded : x64Isa.Hints := _decH #[
@@ -224,31 +224,31 @@ termination_by t + f
   "t/YztvuoL0003202"]
 @[expose] def ext_kissat_solve_bytes_seeded : List (SigEntry × Nat) :=
   [(("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]), 200),
-   (("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1112),
-   (("kissat_preprocess", [i64], [i64]), 1608),
-   (("kissat_search", [i64], [i64]), 1656),
+   (("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1096),
+   (("kissat_preprocess", [i64], [i64]), 1592),
+   (("kissat_search", [i64], [i64]), 1640),
    (("kissat_extend_stack", [i64], []), 40),
    (("kissat_unpermute_model", [i64], []), 24),
    (("kissat_check_model", [i64, i64, i64, i64, i64], [i64]), 48)]
 
 @[expose] def hint_kissat_solve_bytes : x64Isa.Hints := _decH #["000000000000300000"]
 @[expose] def ext_kissat_solve_bytes : List (SigEntry × Nat) :=
-  [(("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]), 1704)]
+  [(("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]), 1688)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_preprocess, hint_kissat_simplify,
     hint_kissat_search, hint_kissat_solve_bytes_seeded, hint_kissat_solve_bytes]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1576),
-   (("kissat_search_propagate", [i64], [i64]), 1048),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
-   (("kissat_compact", [i64], [i64]), 1112),
+  [(("kissat_lucky", [i64], [i64]), 1560),
+   (("kissat_search_propagate", [i64], [i64]), 1032),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 552),
+   (("kissat_compact", [i64], [i64]), 1096),
    (("kissat_scale_delta_probe", [i64, i64], [i64]), 48),
-   (("kissat_probe", [i64, .bool], [i64]), 1320),
+   (("kissat_probe", [i64, .bool], [i64]), 1304),
    (("kissat_backtrack", [i64, i64], []), 216),
    (("kissat_eliminate", [i64, .bool], [i64]), 1416),
    (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_reduce", [i64, .bool], [i64]), 1208),
+   (("kissat_reduce", [i64, .bool], [i64]), 1192),
    (("f64u_mul", [i64, i64], [i64]), 32),
    (("f64u_sub", [i64, i64], [i64]), 16),
    (("f64u_log10_u64", [i64], [i64]), 16),
@@ -257,10 +257,10 @@ termination_by t + f
    (("kissat_rephase", [i64], []), 856),
    (("kissat_decide", [i64], [i64]), 152),
    (("kissat_switch_search_mode", [i64], []), 208),
-   (("kissat_analyze_core", [i64], [i64]), 1352),
+   (("kissat_analyze_core", [i64], [i64]), 1336),
    (("kissat_decision_rate_update", [i64], []), 80),
    (("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]), 200),
-   (("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1112),
+   (("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1096),
    (("kissat_extend_stack", [i64], []), 40),
    (("kissat_unpermute_model", [i64], []), 24),
    (("kissat_check_model", [i64, i64, i64, i64, i64], [i64]), 48)]
