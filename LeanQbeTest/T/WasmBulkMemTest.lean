@@ -1245,6 +1245,7 @@ theorem bm_size_ok (Γ : Env) (vmCtx memBase curLen memCap fuel : BitVec 64)
     get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append, List.nil_append,
     WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
   rw [wp_load_]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
+  refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
   refine wp_join_group (fun xs m' => xs = (fuel, (curLen >>> 16).setWidth 32, ()) ∧ m' = mem ∧
       WasmMemInv true vmCtx memBase curLen memCap R m')
     (fun _ ⟨_, _, ⟨⟩⟩ _ ⟨hxs, rfl, hRm⟩ => by
@@ -1280,12 +1281,14 @@ private theorem fnGrow_wp_step {Γ : Env} {X : XPost}
     List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy,
     labelSig, ↓reduceIte]
   refine wp_load_ctx hm (Or.inl ⟨rfl, rfl⟩) ?_
+  simp only [emitLoadMemLen]; wasm_wp_let
+  refine wp_load_ctx hm (Or.inr (Or.inl ⟨rfl, rfl⟩)) ?_
   refine wp_join_group (fun xs m' => P xs.1 xs.2.1 m')
     (fun _ ⟨fRet, rRet, ⟨⟩⟩ m' h => by
       dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact hDone fRet rRet m' h)
     fun _ _ => ?_
-  simp only [lowerSeq, lowerSimpleInstr, pop32, popArgsAux, popExpectS, Bind.bind, Option.bind,
-    varsTup, ↓reduceIte, emitMemGrow]
+  simp only [lowerSeq, lowerSimpleInstr, pop32, popArgsAux, popExpectS, getLocal,
+    Bind.bind, Option.bind, varsTup, ↓reduceIte, emitMemGrow]
   refine wp_join_group (fun xs m' => P xs.1 xs.2.1 m')
     (fun _ ⟨fD, rD, ⟨⟩⟩ m' h => by
       dsimp only [Blocks.get_here]; rw [wp_ret_]; exact hDone fD rD m' h)
@@ -1378,20 +1381,23 @@ local macro "wasm_bm_void3_head"
     List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
     WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
   refine wp_load_ctx $hm (Or.inl ⟨rfl, rfl⟩) ?_
+  simp only [emitLoadMemLen]; wasm_wp_let
+  refine wp_load_ctx $hm (Or.inr (Or.inl ⟨rfl, rfl⟩)) ?_
   refine wp_join_group (fun xs m' => $loopPost:ident xs.1 m')
     (fun _ xs m' h => by
       rcases xs with ⟨fRet, ⟨⟩⟩
       dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact $hDone fRet m' h)
     (fun _ _ => ?_)
   simp only [lowerSeq, WBlockTy.resolve, varsTup, popArgsAux, List.map,
-    writtenLocals, writtenSeq, writtenInstr, maskedLocTys, tupMaskProject, tupMaskMerge]
+    writtenLocals, writtenSeq, writtenInstr, maskedLocTys, tupMaskProject, tupMaskMerge,
+    clearStkOriginMask]
   refine wp_join_group (fun xs m' => $loopPost:ident xs.1 m')
     (fun _ xs m' h => by
       rcases xs with ⟨fBlk, ⟨⟩⟩
       dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact $hDone fBlk m' h)
     (fun $jBlk:ident $hjBlk:ident => ?_)
   simp only [lowerSimpleInstr, emitBrIfBranch]
-  dsimp only [appendZeroLocals, zeroArgs, pushArgsAux, getLocal,
+  dsimp only [appendZeroLocals, zeroArgs, pushArgsAux, getLocal, getLocalWithOrigin,
     GetElem?.getElem?, List.get?Internal]
   simp only [popArgsAux, pop32,
     show ([WValTy.i32, WValTy.i32, WValTy.i32] : List WValTy).length ≤ 32 from by decide,

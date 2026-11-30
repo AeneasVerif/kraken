@@ -283,6 +283,11 @@ theorem memBounds_toNat {idx32 off32 : BitVec 32} {bytes : Nat} {memLen : BitVec
       BitVec.ofNat 64 bytes).ule memLen) = true) :
     (idx32.setWidth 64 + BitVec.ofNat 64 off32.toNat).toNat + bytes ≤ memLen.toNat := by c0_bv_omega
 
+theorem memBounds_end_toNat {idx32 : BitVec 32} {checkEnd : Nat} {memLen : BitVec 64}
+    (hEnd : checkEnd ≤ 2 ^ 32 + 8)
+    (hule : (idx32.setWidth 64 + BitVec.ofNat 64 checkEnd).ule memLen = true) :
+    idx32.toNat + checkEnd ≤ memLen.toNat := by c0_bv_omega
+
 theorem u32Add_toNat {a b : BitVec 32} {memLen : BitVec 64}
     (hule : (a.setWidth 64 + b.setWidth 64).ule memLen = true) :
     a.toNat + b.toNat ≤ memLen.toNat := by c0_bv_omega
@@ -552,26 +557,47 @@ theorem emitLoadMemLen_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   simp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_]
   exact ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, hk⟩
 
+theorem emitMemAddrUnchecked_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {memBase : BitVec 64} (mb : Arg Val T.i64) (hmb : mb.val = memBase)
+    (idx : Arg Val T.i32) (arg : WMemArg) (k : Arg Val T.i64 → Expr Val Cont rs) {mem : Mem 64}
+    (hk : wp Γ Q X
+      (k (.var (memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat)))) mem) :
+    wp Γ Q X (emitMemAddrUnchecked mb idx arg k) mem := by
+  simp only [emitMemAddrUnchecked]; wasm_wp_lets
+  rw [hmb, show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
+      memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_omega]
+  exact hk
+
 theorem emitMemBounds_wp {Γ : Env} {X : XPost}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {retTys : List WValTy}
-    (vc mb f : Arg Val T.i64) (hvc : vc.val = vmCtx) (hmb : mb.val = memBase)
+    (vc mb ml0 f : Arg Val T.i64) (hvc : vc.val = vmCtx) (hmb : mb.val = memBase)
+    (hml0 : ml0.val.toNat ≤ curLen.toNat)
     (hf : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat)
     {R : Mem 64 → Prop} {mem : Mem 64}
     (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) (idx : Arg Val T.i32)
-    (arg : WMemArg) (w : WMemWidth) (k : Arg Val T.i64 → Expr Val Cont (wasmRetSig retTys))
-    (hk : ∀ (ea : Nat), ea + w.bytes ≤ memCap.toNat →
+    (arg : WMemArg) (checkEnd : Nat) (hEnd : checkEnd ≤ 2 ^ 32 + 8)
+    (k : Arg Val T.i64 → Expr Val Cont (wasmRetSig retTys))
+    (hk : idx.val.toNat + checkEnd ≤ curLen.toNat →
       wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
-        (k (.var (memBase + BitVec.ofNat 64 ea))) mem) :
+        (k (.var (memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat)))) mem) :
     wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
-      (emitMemBounds retTys vc mb f idx arg w.bytes k) mem := by
-  have hcap : curLen.toNat ≤ memCap.toNat := hm.1
-  simp only [emitMemBounds]; refine emitLoadMemLen_wp vc hvc hm _ ?_; wasm_wp_lets; rw [wp_jnz_]
-  refine ⟨fun hin => ?_, fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
-  wasm_wp_lets; have hnat := memBounds_toNat (by cases w <;> decide : w.bytes ≤ 8) hin
-  rw [hmb, show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
-      memBase + BitVec.ofNat 64 (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat).toNat by
-    c0_bv_omega]
-  exact hk _ (Nat.le_trans hnat hcap)
+      (emitMemBounds retTys vc mb ml0 f idx arg checkEnd k) mem := by
+  simp only [emitMemBounds]; wasm_wp_lets
+  refine wp_join_group (fun _ m' => m' = mem ∧ idx.val.toNat + checkEnd ≤ curLen.toNat)
+    (fun _ _ m' ⟨hmEq, hLe⟩ => by
+      subst hmEq; dsimp only [Blocks.get_here]; wasm_wp_lets
+      rw [hmb, show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
+          memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_omega]
+      exact hk hLe)
+    (fun jOk hjOk => ?_)
+  wasm_wp_let; rw [wp_jnz_]
+  refine ⟨fun hin0 => ?_, fun _ => ?_⟩
+  · rw [wp_jump_]
+    exact hjOk () mem ⟨rfl, Nat.le_trans (memBounds_end_toNat hEnd hin0) hml0⟩
+  · refine emitLoadMemLen_wp vc hvc hm _ ?_; wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun hin => ?_,
+      fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
+    rw [wp_jump_]; exact hjOk () mem ⟨rfl, memBounds_end_toNat hEnd hin⟩
 
 theorem emitMemSize_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
@@ -1001,11 +1027,19 @@ theorem emitLoadMemLen_callsOk (allowed : List SigEntry) (exits : List Sym) {rs 
     (hk : ∀ ml, (k ml).callsOk allowed exits) :
     (emitLoadMemLen vc k).callsOk allowed exits := hk _
 
+theorem emitMemAddrUnchecked_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
+    (mb : Arg (fun _ => Unit) T.i64) (idx : Arg (fun _ => Unit) T.i32) (arg : WMemArg)
+    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (hk : ∀ p, (k p).callsOk allowed exits) :
+    (emitMemAddrUnchecked mb idx arg k).callsOk allowed exits := hk _
+
 theorem emitMemBounds_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys : List WValTy)
-    (vc mb f : Arg (fun _ => Unit) T.i64) (idx : Arg (fun _ => Unit) T.i32) (arg : WMemArg)
-    (bytes : Nat) (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit)
+    (vc mb ml0 f : Arg (fun _ => Unit) T.i64) (idx : Arg (fun _ => Unit) T.i32) (arg : WMemArg)
+    (checkEnd : Nat) (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit)
       (wasmRetSig retTys)) (hk : ∀ p, (k p).callsOk allowed exits) :
-    (emitMemBounds retTys vc mb f idx arg bytes k).callsOk allowed exits := ⟨hk _, trivial⟩
+    (emitMemBounds retTys vc mb ml0 f idx arg checkEnd k).callsOk allowed exits := by
+  simp only [emitMemBounds, emitLoadMemLen, mkTrapExpr, Expr.callsOk, Blocks.callsOk]
+  exact ⟨⟨hk _, trivial⟩, trivial, trivial, trivial⟩
 
 theorem emitMemSize_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
     (vc : Arg (fun _ => Unit) T.i64)
