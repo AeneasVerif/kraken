@@ -184,3 +184,16 @@ LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_closed_linked_
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_solve_bytes_unsat
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_unsat_correct
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_run_unsat
+# LeanQbe.Claims.X64.Machine
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.step1_def
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.Effects.All_divide_error_def
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.Effects.All_undefined_def
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.x64Restored_def
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.x64_frameSpec
+# LeanQbe.Claims.X64.WasmSfi
+LeanQbe.Claims.X64.WasmSfi LeanQbe.Claims.X64.WasmSfi.x64_wasm_legalSig
+LeanQbe.Claims.X64.WasmSfi LeanQbe.Claims.X64.WasmSfi.x64_wasm_fnspec
+LeanQbe.Claims.X64.WasmSfi LeanQbe.Claims.X64.WasmSfi.x64_wasm_host
+LeanQbe.Claims.X64.WasmSfi LeanQbe.Claims.X64.WasmSfi.x64_wasm_sum_safe
+LeanQbe.Claims.X64.WasmSfi LeanQbe.Claims.X64.WasmSfi.x64_wasm_write_safe
+LeanQbe.Claims.X64.WasmSfi LeanQbe.Claims.X64.WasmSfi.x64_wasm_oob_safe

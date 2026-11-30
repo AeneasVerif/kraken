@@ -1,6 +1,8 @@
 module
 
+public import LeanQbe.Claims.X64.Machine
 public import LeanQbe.Claims.X64.Compiler
+public import LeanQbe.Claims.X64.WasmSfi
 public import LeanQbe.Claims.X64.AsmAndJit
 public import LeanQbe.Claims.X64.KissatFidelity
 public import LeanQbe.Claims.X64.KissatPlain

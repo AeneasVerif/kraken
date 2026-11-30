@@ -122,3 +122,22 @@ LeanQbe.Claims.Arm64.Vibesat LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_closed_l
 LeanQbe.Claims.Arm64.Vibesat LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_solve_bytes_unsat
 LeanQbe.Claims.Arm64.Vibesat LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_unsat_correct
 LeanQbe.Claims.Arm64.Vibesat LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_run_unsat
+# LeanQbe.Claims.Arm64.Compiler (additions)
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.linkedCert_arm64_fnSpec
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.arm_frameSpec
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.isEven_5_arm64_nonvacuous
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.recSum_normal_arm64_nonvacuous
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.recSum_out_of_fuel_arm64_nonvacuous
+# LeanQbe.Claims.Arm64.Machine
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.step1_def
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.Effects.All_unaligned_sp_def
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.Effects.All_undefined_def
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.armRestored_def
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.arm_frameSpec
+# LeanQbe.Claims.Arm64.WasmSfi
+LeanQbe.Claims.Arm64.WasmSfi LeanQbe.Claims.Arm64.WasmSfi.arm_wasm_legalSig
+LeanQbe.Claims.Arm64.WasmSfi LeanQbe.Claims.Arm64.WasmSfi.arm_wasm_fnspec
+LeanQbe.Claims.Arm64.WasmSfi LeanQbe.Claims.Arm64.WasmSfi.arm_wasm_host
+LeanQbe.Claims.Arm64.WasmSfi LeanQbe.Claims.Arm64.WasmSfi.arm_wasm_sum_safe
+LeanQbe.Claims.Arm64.WasmSfi LeanQbe.Claims.Arm64.WasmSfi.arm_wasm_write_safe
+LeanQbe.Claims.Arm64.WasmSfi LeanQbe.Claims.Arm64.WasmSfi.arm_wasm_oob_safe
