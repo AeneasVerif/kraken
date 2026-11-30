@@ -11,9 +11,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce_purge
 public import LeanQbe.T.Examples.Kissat.Src.Learn
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClauseCtx
 import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClausePhases
 import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClausePost
+import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -56,26 +58,27 @@ private theorem lc_zext64_lshr1_mul4_div4 (y : BitVec 32) :
     rw [Nat.mod_eq_of_lt (by omega)]; omega
   rw [h4]; omega
 
-/-- FrameCalc WP proof of `Src.Learn.kissat_learn_clause_body` against
-`Spec.Learn.learnClauseSpec`. -/
-public theorem kissat_learn_clause_wp (Γ : Env)
-    (hBt : ∀ a m Q X, backtrackAfterConflictSpec a m Q X →
+/-- Framed FrameCalc WP proof of `Src.Learn.kissat_learn_clause_body` parameterized by an extra
+heap frame `F : LearnExtraFrame`. -/
+public theorem kissat_learn_clause_wp_framed (Γ : Env) (F : LearnExtraFrame)
+    (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
+    (hBt : ∀ a m Q X, learnBtSpecWith F a m Q X →
       Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
-    (hAsgn : ∀ a m Q X, assignAtLevelSpec a m Q X →
+    (hAsgn : ∀ a m Q X, learnAsgnSpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
-    (hDnl : ∀ a m Q X, detNewLevelSpec a m Q X →
+    (hDnl : ∀ a m Q X, learnDnlSpecWith F a m Q X →
       Γ "kissat_determine_new_level" [i64, i64] [i64] a m Q X)
-    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+    (hDefrag : ∀ a m Q X, learnDefragSpecWith F a m Q X →
       Γ "kissat_defrag_vectors" [i64] [] a m Q X)
-    (hRed : ∀ a m Q X, reduceSpec a m Q X →
+    (hRed : ∀ a m Q X, learnRedSpecWith F a m Q X →
       Γ "kissat_reduce" [i64, .bool] [i64] a m Q X)
-    (hRedPurge : ∀ a m Q X, reducePurgeSpec a m Q X →
+    (hRedPurge : ∀ a m Q X, learnRedPurgeSpecWith F a m Q X →
       Γ "kissat_reduce_purge" [i64] [i64] a m Q X)
-    (hAddCl : ∀ a m Q X, newClauseSpec a m Q X →
+    (hAddCl : ∀ a m Q X, learnNewClauseSpecWith F a m Q X →
       Γ "kissat_new_clause" [i64, i32, i32, .bool] [i64] a m Q X)
-    (hEsub : ∀ a m Q X, eagerSubsumeSpec a m Q X →
+    (hEsub : ∀ a m Q X, learnEsubSpecWith F a m Q X →
       Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X) :
-    ∀ args m Q X, learnClauseSpec args m Q X →
+    ∀ args m Q X, learnClauseSpecWith F args m Q X →
       Func.wp Γ kissat_learn_clause_body args m Q X := by
   rintro ⟨hp, glue, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hpre, hm, hQ⟩
   have hinv := hpre.otfs_inv
@@ -104,9 +107,9 @@ public theorem kissat_learn_clause_wp (Γ : Env)
         have htl_is1 : h.tmp_len.toNat = 1 := by
           have h1 : h.tmp_len = 1#64 := by assumption
           rw [h1]; rfl
-        have hm0 : (LearnClauseMem hp h ext vs ⋆ R) m := by
+        have hm0 : (LearnClauseMem hp h ext vs ⋆ (F hp h ⋆ R)) m := by
           rw [← hvs_self]; exact learnMem_repack_tmp_level hm
-        exact learn_unit_wp hDnl hBt hAsgn hEsub hinv hpre.level_pos htl_is1 huip_0 huip_lt
+        exact learn_unit_wp hF hDnl hBt hAsgn hEsub hinv hpre.level_pos htl_is1 huip_0 huip_lt
           hpre.entails hm0 hQ
     · ftactic =>
         have htl_ne1 : h.tmp_len ≠ 1#64 := by assumption
@@ -125,7 +128,7 @@ public theorem kissat_learn_clause_wp (Γ : Env)
             (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits t2 ⋆
               array (t := i32) h.level vs.level ⋆
               (ArrSet h ((learnClauseArrays.erase .tmp_lits).erase .level) vs ⋆
-                (array64 (hp - 2304#64) ext ⋆ R))) m2) ?_ ?_
+                (array64 (hp - 2304#64) ext ⋆ (F hp h ⋆ R)))) m2) ?_ ?_
         · intro _ hL
           sym =>
             fsteps_nogrp
@@ -194,7 +197,7 @@ public theorem kissat_learn_clause_wp (Γ : Env)
                       rcases hm_ml.symm with rfl; rcases hml_eq with rfl; rw [Blocks.get_here]
                       let tmp_sw := t2
                       let vs_sw := vs.set .tmp_lits tmp_sw
-                      have hm_sw : (LearnClauseMem hp h ext vs_sw ⋆ R) m2 :=
+                      have hm_sw : (LearnClauseMem hp h ext vs_sw ⋆ (F hp h ⋆ R)) m2 :=
                         learnMem_repack_tmp_level hm2
                       have hsw_inv := learnOtfs_with_tmp hinv (ht2l.trans htmp_len_arr)
                       have hent_sw := lc_entails_of_iff hpre.entails hsw_iff
@@ -215,19 +218,15 @@ public theorem kissat_learn_clause_wp (Γ : Env)
                         have := hsw_lits_lt _ hmem; omega
                       refine wp_call_of_spec _ _ ?_
                       dsimp only [vals, Arg.val]
-                      refine hDnl _ _ _ _ ⟨h, _, learnMem_focus_hdr hm_sw, ?_⟩
-                      let nlvl := detNewLevel h.cur_level h.chrono_levels ml_bv
-                      have ⟨hnlvl_ge, hnlvl_lt⟩ := detNewLevel_bounds
-                        (chronoLevels := h.chrono_levels) (jump := ml_bv) hpre.level_pos
+                      refine hDnl _ _ _ _ ⟨h, ext, vs_sw, R, hsw_inv.lengths, hm_sw,
+                        fun nlvl m2' _ hnlvl_bds hm_sw' => ?_⟩
+                      have ⟨hnlvl_ge, hnlvl_lt⟩ := hnlvl_bds hpre.level_pos
                         (by rw [hml_bv_toNat]; exact hml_lt)
-                      have hnlvl_pos : 0 < nlvl.toNat := by dsimp only [nlvl]; omega
-                      have hbt_in := learnMem_carve_sub backtrackArrays_subset_learn
-                        backtrackArrays_nodup hm_sw
+                      have hnlvl_pos : 0 < nlvl.toNat := by omega
                       refine wp_call_of_spec _ _ ?_
                       dsimp only [vals, Arg.val]
-                      refine hBt _ _ _ _ ⟨F0, F_cur, h, vs_sw, _,
-                        LearnClauseLengthsOk.toBacktrack hsw_inv.lengths, hsw_inv.core,
-                        fun _ => by omega, hbt_in, ?_⟩
+                      refine hBt _ _ _ _ ⟨F0, F_cur, h, ext, vs_sw, R, hsw_inv,
+                        fun _ => by omega, hm_sw', ?_⟩
                       intro te_bt prop_bt cl_bt unass_bt ta_bt ba_bt hl_bt qsi_bt qss_bt
                         vs_bt m_bt _ hbt hm_bt
                       let h_bt := backtrackHdr h te_bt prop_bt cl_bt unass_bt ta_bt ba_bt
@@ -274,22 +273,22 @@ public theorem kissat_learn_clause_wp (Γ : Env)
                         rcases hsw_mem q hq with rfl | ⟨j, hj1, hj2, hjeq⟩
                         · exact Or.inl rfl
                         · right; rw [← hjeq]; exact hlow_on_bt j hj1 hj2
-                      have hm_bt' : (LearnClauseMem hp h_bt ext vs_bt ⋆ R) m_bt :=
-                        learnMem_merge_sub backtrackArrays_subset_learn backtrackArrays_nodup rfl
-                          hbt.unowned_eq hm_bt
+                      have hm_bt' : (LearnClauseMem hp h_bt ext vs_bt ⋆ (F hp h ⋆ R)) m_bt := by
+                        rwa [← hF hp h h_bt ⟨rfl, rfl, rfl⟩] at hm_bt
+                      clear hm_bt
                       have hbt_pre : LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vs_bt.values
                           vs_bt.level vs_bt.trail h_bt.trail_end h_bt ext vs_bt :=
                         ⟨rfl, hbt_sp, hcl_bt, rfl, Nat.le_refl _,
                           hbt.unowned_eq .tmp_lits (by decide), rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                           hbt.unowned_eq .work_stk1 (by decide),
                           hbt.unowned_eq .work_stk2 (by decide)⟩
-                      refine learn_pre_gc_wp hDefrag hRed hbt_pre huip_lt hnlvl_pos hnlvl_lt
+                      refine learn_pre_gc_wp hF hDefrag hRed hbt_pre huip_lt hnlvl_pos hnlvl_lt
                         hm_bt' hQ fun h_gc ext_gc vs_gc m_gc hgc_pre hm_gc => ?_
                       replace hm_gc := learnMem_focus_hdr hm_gc
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          refine learn_add_call_wp hAddCl htl_ge2 htl_cv hsw_0 hsw_1 hsw_lits_lt
+                          refine learn_add_call_wp hF hAddCl htl_ge2 htl_cv hsw_0 hsw_1 hsw_lits_lt
                             hsw_nd hent_sw hgc_pre (learnMem_unfocus_hdr hm_gc)
                             fun new_ref0 h_ac0 vs_ac0 m_ac0 h0_pre h0_nr hm_ac0 => ?_
                           refine wp_while_state (ts := [i64, i64])
@@ -301,7 +300,7 @@ public theorem kissat_learn_clause_wp (Γ : Env)
                               LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vs_bt.values vs_bt.level
                                 vs_bt.trail h_bt.trail_end h_lp ext_lp vs_lp ∧
                               LcNrSpec F_cur h uip wm tmp_sw h_lp vs_lp nr_v ∧
-                              (LearnClauseMem hp h_lp ext_lp vs_lp ⋆ R) mL) ?_ ?_
+                              (LearnClauseMem hp h_lp ext_lp vs_lp ⋆ (F hp h ⋆ R)) mL) ?_ ?_
                           · intro _ hL_r
                             sym =>
                               fsteps_nogrp
@@ -315,7 +314,7 @@ public theorem kissat_learn_clause_wp (Γ : Env)
                             · intro _ _ m_ex hmex
                               rcases hmex.symm with rfl; rw [Blocks.get_here]
                               refine (congrArg (fun e => wp Γ Q X e mL) ?_).mpr
-                                (learn_post_ac_wp hAsgn hEsub hlp_pre.cfg_eq hlp_pre.sparse
+                                (learn_post_ac_wp hF hAsgn hEsub hlp_pre.cfg_eq hlp_pre.sparse
                                   (by rw [hlp_pre.cur_level_eq]; exact hnlvl_lt)
                                   (by rw [hml_bv_toNat]; exact hml_pos)
                                   (by rw [hlp_pre.cur_level_eq]; exact hnlvl_ge)
@@ -340,14 +339,15 @@ public theorem kissat_learn_clause_wp (Γ : Env)
                                       (fun st : FullHdr × List (BitVec 64) × ArrVals => fun m_p =>
                                         LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vs_bt.values
                                           vs_bt.level vs_bt.trail h_bt.trail_end st.1 st.2.1 st.2.2
-                                          ∧ (LearnClauseMem hp st.1 st.2.1 st.2.2 ⋆ R) m_p) ?_ ?_
+                                          ∧ (LearnClauseMem hp st.1 st.2.1 st.2.2 ⋆
+                                              (F hp h ⋆ R)) m_p) ?_ ?_
                                     · intro _ ⟨h_p, ext_p, vs_p⟩ m_p ⟨hp_pre, hm_p⟩
                                       dsimp only at hp_pre hm_p; rw [Blocks.get_here]
                                       replace hm_p := learnMem_focus_hdr hm_p
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
-                                          refine learn_add_call_wp hAddCl htl_ge2 htl_cv hsw_0
+                                          refine learn_add_call_wp hF hAddCl htl_ge2 htl_cv hsw_0
                                             hsw_1 hsw_lits_lt hsw_nd hent_sw hp_pre
                                             (learnMem_unfocus_hdr hm_p)
                                             fun nr' h_ac' vs_ac' m_ac' hac_pre hac_nr hm_ac' => ?_
@@ -358,7 +358,7 @@ public theorem kissat_learn_clause_wp (Γ : Env)
                                                 m_ac' (by dsimp only; omega)
                                                 ⟨by dsimp only; omega, hac_pre, hac_nr, hm_ac'⟩
                                     · intro J1 hJ1
-                                      exact learn_retry_step_wp hDefrag hRed hRedPurge hlp_pre
+                                      exact learn_retry_step_wp hF hDefrag hRed hRedPurge hlp_pre
                                         huip_lt hnlvl_pos hnlvl_lt hmL hQ J1
                                         (fun h_p ext_p vs_p m_p hp_pre hm_p =>
                                           hJ1 (h_p, ext_p, vs_p) m_p ⟨hp_pre, hm_p⟩)
@@ -371,5 +371,35 @@ public theorem kissat_learn_clause_wp (Γ : Env)
                           refine ⟨rfl, ?_⟩
                           dsimp only [ml_bv, wm]
                           congr 1
+
+/-- Pure small-footprint FrameCalc WP proof of `Src.Learn.kissat_learn_clause_body` against
+`Spec.Learn.learnClauseSpec`. -/
+public theorem kissat_learn_clause_wp (Γ : Env)
+    (hBt : ∀ a m Q X, backtrackAfterConflictSpec a m Q X →
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
+    (hAsgn : ∀ a m Q X, assignAtLevelSpec a m Q X →
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
+    (hDnl : ∀ a m Q X, detNewLevelSpec a m Q X →
+      Γ "kissat_determine_new_level" [i64, i64] [i64] a m Q X)
+    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X)
+    (hRed : ∀ a m Q X, reduceSpec a m Q X →
+      Γ "kissat_reduce" [i64, .bool] [i64] a m Q X)
+    (hRedPurge : ∀ a m Q X, reducePurgeSpec a m Q X →
+      Γ "kissat_reduce_purge" [i64] [i64] a m Q X)
+    (hAddCl : ∀ a m Q X, newClauseSpec a m Q X →
+      Γ "kissat_new_clause" [i64, i32, i32, .bool] [i64] a m Q X)
+    (hEsub : ∀ a m Q X, eagerSubsumeSpec a m Q X →
+      Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X) :
+    ∀ args m Q X, learnClauseSpec args m Q X →
+      Func.wp Γ kissat_learn_clause_body args m Q X := by
+  rintro ⟨hp, glue, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hpre, hm, hQ⟩
+  refine kissat_learn_clause_wp_framed Γ learnEmpFrame learnEmpFrame_inv
+    (learnBt_of_small hBt) (learnAsgn_of_small hAsgn) (learnDnl_of_small hDnl)
+    (learnDefrag_of_small hDefrag) (learnRed_of_small hRed) (learnRedPurge_of_small hRedPurge)
+    (learnNewClause_of_small hAddCl) (learnEsub_of_small hEsub) (hp, glue, ()) m Q X
+    ⟨F0, F_cur, h, ext, vs, R, hpre, ?_, fun r h' ext' vs' m' hpst hm' => ?_⟩
+  · simpa only [learnEmpFrame, emp_sep] using hm
+  · exact hQ r h' ext' vs' m' hpst (by simpa only [learnEmpFrame, emp_sep] using hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Learn

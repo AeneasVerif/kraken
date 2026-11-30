@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClauseHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClauseCtx
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -42,11 +42,12 @@ open LeanQbe.T.Examples.Kissat.Spec.Learn
 /-! ## 1. `kissat_new_clause` Call Wrapper (`learn_add_call_wp`) -/
 
 public theorem learn_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : LearnExtraFrame} (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp nlvl glue te_bt : BitVec 64}
     {h h_g : FullHdr} {vs vs_g : ArrVals} {ext_g : List (BitVec 64)}
     {uip wm : BitVec 32} {tmp_sw lvl_bt trl_bt : List (BitVec 32)} {vals_bt : List (BitVec 8)}
     {R : Mem 64 → Prop} {m_g : Mem 64} {k : Tup Val [i64] → Expr Val Cont [i64]}
-    (hAddCl : ∀ a m Q X, newClauseSpec a m Q X →
+    (hAddCl : ∀ a m Q X, learnNewClauseSpecWith F a m Q X →
       Γ "kissat_new_clause" [i64, i32, i32, .bool] [i64] a m Q X)
     (htl_2 : 2 ≤ h.tmp_len.toNat) (htl_cv : h.tmp_len.toNat ≤ h.cur_vars.toNat)
     (hsw_0 : tmp_sw[0]? = some uip) (hsw_1 : tmp_sw[1]? = some wm)
@@ -55,11 +56,11 @@ public theorem learn_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hent_sw : (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((tmp_sw.take h.tmp_len.toNat).map BitVec.toNat)))
     (hpre : LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt h_g ext_g vs_g)
-    (hm_g : (LearnClauseMem hp h_g ext_g vs_g ⋆ R) m_g)
+    (hm_g : (LearnClauseMem hp h_g ext_g vs_g ⋆ (F hp h ⋆ R)) m_g)
     (hk : ∀ new_ref64 h_ac vs_ac m_ac,
       LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt h_ac ext_g vs_ac →
       LcNrSpec F_cur h uip wm tmp_sw h_ac vs_ac new_ref64 →
-      (LearnClauseMem hp h_ac ext_g vs_ac ⋆ R) m_ac →
+      (LearnClauseMem hp h_ac ext_g vs_ac ⋆ (F hp h ⋆ R)) m_ac →
       wp Γ Q X (k (new_ref64, ())) m_ac) :
     wp Γ Q X
       (Expr.call (as := [i64, i32, i32, .bool]) (bs := [i64]) (rs := [i64])
@@ -74,50 +75,24 @@ public theorem learn_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   rw [hcv_g] at hcv_le
   have htl_tr32 : (h_g.tmp_len.setWidth 32).toNat = h.tmp_len.toNat := by
     rw [hpre.tmp_len_eq, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  have hm_c := learnMem_carve_sub newClauseArrays_subset_learn newClauseArrays_nodup hm_g
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
-  refine hAddCl _ _ _ _ ⟨F_cur, h_g, vs_g, _,
-    LearnClauseLengthsOk.toNewClause hlen, hpre.sparse.core.dense_zero,
-    hpre.sparse.core.arena, hpre.sparse.core.arena_nodup, hpre.sparse.core.watches,
-    by rw [htl_tr32]; omega,
-    fun _ => by rw [htl_tr32, hpre.tmp_eq, hpre.cur_vars_eq]; exact ⟨hsw_lits_lt, hsw_nd, hent_sw⟩,
-    hm_c, ?_⟩
-  rw [htl_tr32]
-  simp only [show ¬ h.tmp_len.toNat < 2 by omega, ↓reduceIte]
-  by_cases htl2 : h.tmp_len.toNat = 2
-  · simp only [htl2, ↓reduceIte]
-    intro r_ac wlen' wu' nb' flags' wvec' wstk' wsort' m_ac hr_ac hnl' hw' hm_ac
-    let h_ac := newClauseBinHdr h_g wlen' wu' nb'
-    let vs_ac : ArrVals :=
-      { vs_g with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
-    have hm_ac' : (LearnClauseMem hp h_ac ext_g vs_ac ⋆ R) m_ac :=
-      learnMem_merge_sub newClauseArrays_subset_learn newClauseArrays_nodup rfl
-        (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm_ac
-    have hsp' := learnSparse_of_newClauseBin hpre.sparse hnl' hw'
-    have hnr : LcNrSpec F_cur h uip wm tmp_sw h_ac vs_ac r_ac := by
-      rcases hr_ac with rfl | rfl
+  refine hAddCl _ _ _ _ ⟨F0, F_cur, h_g, ext_g, vs_g, R, hpre.sparse,
+    by rw [htl_tr32]; exact htl_2, by rw [htl_tr32]; omega,
+    by rw [htl_tr32, hpre.tmp_eq, hpre.cur_vars_eq]; exact hsw_lits_lt,
+    by rw [htl_tr32, hpre.tmp_eq]; exact hsw_nd,
+    by rw [htl_tr32, hpre.tmp_eq]; exact hent_sw,
+    by rwa [← hF hp h h_g ⟨hpre.cfg_eq, hpre.cur_vars_eq, hpre.min_clr_len_eq⟩], ?_⟩
+  intro r_ac h_ac vs_ac m_ac hpst hm_ac
+  have hnr : LcNrSpec F_cur h uip wm tmp_sw h_ac vs_ac r_ac := by
+    by_cases htl2 : h.tmp_len.toNat = 2
+    · rcases hpst.ret_bin (htl_tr32.trans htl2) with rfl | rfl
       · exact Or.inl rfl
       · right; refine ⟨by decide, ?_⟩; simp only [↓reduceIte]
         have hlen2 : 2 ≤ tmp_sw.length := by
           have := hlen.tmp_lits_len; rw [hpre.tmp_eq] at this; omega
         rwa [htl2, list_take2_eq hlen2 hsw_0 hsw_1] at hent_sw
-    exact hk r_ac h_ac vs_ac m_ac
-      ⟨hpre.cfg_eq, hsp', hpre.cur_level_eq, hpre.cur_vars_eq, hpre.fuel_le, hpre.tmp_eq,
-        hpre.tmp_len_eq, hpre.vals_eq, hpre.lvl_eq, hpre.trl_eq, hpre.te_eq, hpre.probing_eq,
-        hpre.min_clr_len_eq, hpre.work_stk1_eq, hpre.work_stk2_eq⟩
-      hnr hm_ac'
-  · simp only [htl2, ↓reduceIte]
-    intro r_ac alen' wlen' wu' fred' ni' nr' ar' wvec' wstk' wsort' m_ac
-      hr_ac hnl' ha' hnd' hw' hpres hok_a hm_ac
-    let h_ac := newClauseLargeHdr h_g alen' wlen' wu' fred' ni' nr'
-    let vs_ac : ArrVals :=
-      { vs_g with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
-    have hm_ac' : (LearnClauseMem hp h_ac ext_g vs_ac ⋆ R) m_ac :=
-      learnMem_merge_sub newClauseArrays_subset_learn newClauseArrays_nodup rfl
-        (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm_ac
-    have hsp' := learnSparse_of_newClauseLarge hpre.sparse hnl' ha' hnd' hw' hpres
-    have hnr : LcNrSpec F_cur h uip wm tmp_sw h_ac vs_ac r_ac := by
+    · obtain ⟨hr_ac, hok_a⟩ := hpst.ret_large (by rw [htl_tr32]; omega)
       rcases hr_ac with rfl | rfl
       · exact Or.inl rfl
       · obtain ⟨_, href_a, hng_a, hlits_a⟩ := hok_a rfl
@@ -132,9 +107,9 @@ public theorem learn_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hfe : (0xFFFFFFFE#64 : BitVec 64).toNat = 2 ^ 32 - 2 := rfl
           rw [hfe] at h1; omega
         right; refine ⟨hne_ff, ?_⟩; simp only [hne_fe, ↓reduceIte]
-        have hlits_eq : arenaClauseLits ar' h_g.arena_len.toNat =
+        have hlits_eq : arenaClauseLits vs_ac.arena h_g.arena_len.toNat =
             (tmp_sw.take h.tmp_len.toNat).map BitVec.toNat := by
-          rwa [hpre.tmp_eq] at hlits_a
+          rwa [htl_tr32, hpre.tmp_eq] at hlits_a
         refine ⟨hal_lt31, href_a, hng_a, fun q hq => by rwa [hlits_eq] at hq, ?_⟩
         rw [hlits_eq, List.mem_map]
         have h0_sw : 0 < tmp_sw.length := by
@@ -143,11 +118,17 @@ public theorem learn_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (Option.some.inj (by rw [← List.getElem?_eq_getElem h0_sw, hsw_0])).symm
         exact ⟨uip, List.mem_iff_getElem.mpr ⟨0, by rw [List.length_take]; omega,
           by rw [List.getElem_take]; exact hu_sw⟩, rfl⟩
-    exact hk r_ac h_ac vs_ac m_ac
-      ⟨hpre.cfg_eq, hsp', hpre.cur_level_eq, hpre.cur_vars_eq, hpre.fuel_le, hpre.tmp_eq,
-        hpre.tmp_len_eq, hpre.vals_eq, hpre.lvl_eq, hpre.trl_eq, hpre.te_eq, hpre.probing_eq,
-        hpre.min_clr_len_eq, hpre.work_stk1_eq, hpre.work_stk2_eq⟩
-      hnr hm_ac'
+  exact hk r_ac h_ac vs_ac m_ac
+    ⟨hpre.cfg_eq.trans hpst.cfg_eq, hpst.sparse, hpst.cur_level_eq.trans hpre.cur_level_eq,
+      hpst.cur_vars_eq.trans hpre.cur_vars_eq, hpst.fuel_eq ▸ hpre.fuel_le,
+      hpst.tmp_eq.trans hpre.tmp_eq, hpst.tmp_len_eq.trans hpre.tmp_len_eq,
+      hpst.vals_eq.trans hpre.vals_eq, hpst.lvl_eq.trans hpre.lvl_eq,
+      hpst.trl_eq.trans hpre.trl_eq, hpst.te_eq.trans hpre.te_eq,
+      hpst.probing_eq.trans hpre.probing_eq, hpst.min_clr_len_eq.trans hpre.min_clr_len_eq,
+      hpst.work_stk1_eq.trans hpre.work_stk1_eq, hpst.work_stk2_eq.trans hpre.work_stk2_eq⟩
+    hnr (by
+      rwa [← hF hp h h_ac ⟨hpre.cfg_eq.trans hpst.cfg_eq, hpst.cur_vars_eq.trans hpre.cur_vars_eq,
+        hpst.min_clr_len_eq.trans hpre.min_clr_len_eq⟩] at hm_ac)
 
 /-! ## 2. Post-Add-Clause AST & Proof (`learnPostAcAst`, `learn_post_ac_wp`) -/
 
@@ -333,12 +314,13 @@ private def LcRsnOk (F_cur : List (List Nat)) (h_u : FullHdr) (vs_u : ArrVals)
 
 /-- Helper for the `assign_at_level` + `eagerly_subsume_last_learned` + `ret 1` tail. -/
 private theorem learn_post_assign_esub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : LearnExtraFrame} (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp new_ref64 max_lvl : BitVec 64}
     {h h_u : FullHdr} {ext_u : List (BitVec 64)} {vs vs_u : ArrVals}
     {uip_lit : BitVec 32} {rsn_bv : BitVec 32} {R : Mem 64 → Prop} {m_u : Mem 64}
-    (hAsgn : ∀ a m Q X, assignAtLevelSpec a m Q X →
+    (hAsgn : ∀ a m Q X, learnAsgnSpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
-    (hEsub : ∀ a m Q X, eagerSubsumeSpec a m Q X →
+    (hEsub : ∀ a m Q X, learnEsubSpecWith F a m Q X →
       Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X)
     (hcfg : h.CfgEq h_u) (hsp : LearnClauseSparseInvW F0 F_cur hp h_u ext_u vs_u)
     (hcur_lt : h_u.cur_level.toNat < h.cur_level.toNat)
@@ -352,9 +334,9 @@ private theorem learn_post_assign_esub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
       (vs_u.tmp_lits[k]?.getD 0#32).toNat < 2 * h_u.max_vars.toNat)
     (hnr_esub : new_ref64.toNat < 0x80000000 → new_ref64.toNat ∈ arenaClauseRefs h_u vs_u.arena)
     (hrsn_ok : LcRsnOk F_cur h_u vs_u uip_lit max_lvl rsn_bv)
-    (hm_u : (LearnClauseMem hp h_u ext_u vs_u ⋆ R) m_u)
+    (hm_u : (LearnClauseMem hp h_u ext_u vs_u ⋆ (F hp h ⋆ R)) m_u)
     (hQ : ∀ r h' ext' vs' m', LearnClausePost F0 F_cur hp h h' ext' vs vs' r →
-      (LearnClauseMem hp h' ext' vs' ⋆ R) m' → Q (r, ()) m') :
+      (LearnClauseMem hp h' ext' vs' ⋆ (F hp h' ⋆ R)) m' → Q (r, ()) m') :
     wp Γ Q X
       (Expr.call (as := [i64, i32, i32, i32]) (bs := []) (rs := [i64])
         "kissat_assign_at_level"
@@ -377,19 +359,16 @@ private theorem learn_post_assign_esub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
   have hml_nz : max_lvl.setWidth 32 ≠ 0#32 := fun heq => by
     have h0 := congrArg BitVec.toNat heq; rw [hml_tr] at h0
     have hz : (0#32 : BitVec 32).toNat = 0 := rfl; omega
-  have hm_as_in := learnMem_carve_sub assignLvlArrays_subset_learn assignLvlArrays_nodup hm_u
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
-  refine hAsgn _ _ _ _ ⟨h_u, vs_u, _, LearnClauseLengthsOk.toAssignLvl hlen, hm_as_in, ?_⟩
+  refine hAsgn _ _ _ _ ⟨h_u, ext_u, vs_u, R, hlen,
+    by rwa [← hF hp h h_u ⟨hcfg, hcv_eq, hmcl⟩], ?_⟩
   rw [ite_eq_right (fun hbad => by
     simp only [huip_z, ne_eq, not_true_eq_false, or_false] at hbad
     rw [hcv_eq] at hbad hte_lt hcv_le; omega)]
   intro flags' unass' phases' m_as hfl' hph' _ _ hm_as
   let h_as := assignLvlHdr h_u (max_lvl.setWidth 32) unass'
   let vs_as := assignLvlArrVals h_u vs_u uip_lit rsn_bv (max_lvl.setWidth 32) flags' phases'
-  have hm_as' : (LearnClauseMem hp h_as ext_u vs_as ⋆ R) m_as :=
-    learnMem_merge_sub assignLvlArrays_subset_learn assignLvlArrays_nodup rfl
-      (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm_as
   have has_sp : LearnClauseSparseInvW F0 F_cur hp h_as ext_u vs_as :=
     learnSparse_of_assignLvl hsp hfl' hph' (hcv_eq ▸ huip_lt) huip_z (by rw [hml_tr]; exact hml_le)
       (fun _ => hrsn_ok.1) (fun h0 => absurd h0 hml_nz)
@@ -402,34 +381,31 @@ private theorem learn_post_assign_esub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
       (fun _ _ hlg => by
         have hp := hrsn_ok.2; dsimp only at hp
         rw [ite_eq_right (fun hc => hc hlg)] at hp; exact hp.2.2.2)
-  have hm_es_in := learnMem_open_eagerSub hm_as'
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
-  refine hEsub _ _ _ _ ⟨h_as, vs_as.lit_mark, vs_as.values, vs_as.tmp_lits, vs_as.arena,
-    vs_as.last_learned, vs_as.level, vs_as.reason, _,
-    LearnClauseSparseInvW.toEagerPre has_sp htmp_lt hnr_esub, hm_es_in, ?_⟩
-  intro ag' nr' es' ar' ll' m_fin _ hrel hll_len hll_wf hm_fin
-  let h_fin := eagerSubsumeHdr h_as ag' nr' es'
-  let vs_fin : ArrVals := { vs_as with arena := ar', last_learned := ll' }
-  have hfin_sp := learnSparse_of_eagerSubsume has_sp hrel hll_len hll_wf
-  have hm_fin' : (LearnClauseMem hp h_fin ext_u vs_fin ⋆ R) m_fin :=
-    learnMem_close_eagerSub rfl hm_fin
+  refine hEsub _ _ _ _ ⟨F0, F_cur, h_as, ext_u, vs_as, R, has_sp, htmp_lt, hnr_esub, hm_as, ?_⟩
+  intro h_fin vs_fin m_fin hpst_es hm_fin
   sym =>
     fsteps_nogrp
     ftactic =>
       exact hQ 1#64 h_fin ext_u vs_fin m_fin
-        ⟨hcfg, Or.inr (Or.inl rfl), hcv_eq, hfu_le, hprb, hmcl, hws1, hws2,
-          (fun hc => by cases hc), (fun hc => by cases hc), (fun _ => ⟨hfin_sp, hcur_lt⟩)⟩
-        hm_fin'
+        ⟨FullHdr.CfgEq.trans hcfg (show h_u.CfgEq h_fin from hpst_es.cfg_eq), Or.inr (Or.inl rfl),
+          hpst_es.cur_vars_eq.trans hcv_eq, hpst_es.fuel_eq ▸ hfu_le,
+          hpst_es.probing_eq.trans hprb, hpst_es.min_clr_len_eq.trans hmcl,
+          hpst_es.work_stk1_eq.trans hws1, hpst_es.work_stk2_eq.trans hws2,
+          (fun hc => by cases hc), (fun hc => by cases hc),
+          (fun _ => ⟨hpst_es.sparse, hpst_es.cur_level_eq.symm ▸ hcur_lt⟩)⟩
+        hm_fin
 
 /-- FrameCalc proof for `learnPostAcAst` (lines 249–266 of `kissat_learn_clause`). -/
 public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : LearnExtraFrame} (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp new_ref64 max_lvl : BitVec 64}
     {h h_ac : FullHdr} {ext_ac : List (BitVec 64)} {vs vs_ac : ArrVals}
     {uip_lit wm : BitVec 32} {tmp_sw : List (BitVec 32)} {R : Mem 64 → Prop} {m_ac : Mem 64}
-    (hAsgn : ∀ a m Q X, assignAtLevelSpec a m Q X →
+    (hAsgn : ∀ a m Q X, learnAsgnSpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
-    (hEsub : ∀ a m Q X, eagerSubsumeSpec a m Q X →
+    (hEsub : ∀ a m Q X, learnEsubSpecWith F a m Q X →
       Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X)
     (hcfg : h.CfgEq h_ac) (hac_sp : LearnClauseSparseInvW F0 F_cur hp h_ac ext_ac vs_ac)
     (hcur_lt : h_ac.cur_level.toNat < h.cur_level.toNat)
@@ -450,9 +426,9 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (vs_ac.trail[idx]?.getD 0#32).toNat = q ^^^ 1 ∧
         (vs_ac.level[q / 2]?.getD 0#32).toNat ≤ max_lvl.toNat)
     (hr_spec : LcNrSpec F_cur h uip_lit wm tmp_sw h_ac vs_ac new_ref64)
-    (hm_ac : (LearnClauseMem hp h_ac ext_ac vs_ac ⋆ R) m_ac)
+    (hm_ac : (LearnClauseMem hp h_ac ext_ac vs_ac ⋆ (F hp h ⋆ R)) m_ac)
     (hQ : ∀ r h' ext' vs' m', LearnClausePost F0 F_cur hp h h' ext' vs vs' r →
-      (LearnClauseMem hp h' ext' vs' ⋆ R) m' → Q (r, ()) m') :
+      (LearnClauseMem hp h' ext' vs' ⋆ (F hp h' ⋆ R)) m' → Q (r, ()) m') :
     wp Γ Q X (learnPostAcAst hp h.values h.tmp_lits uip_lit new_ref64 max_lvl) m_ac := by
   unfold learnPostAcAst
   have hlen := hac_sp.lengths
@@ -475,10 +451,13 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               ⟨hcfg, Or.inl rfl, hcv_eq, hfu_le, hprb, hmcl, hws1, hws2,
                 (fun hc => by cases hc), (fun _ => learnSparse_of_set_oom hac_sp 1#64),
                 (fun hc => by cases hc)⟩
-              (learnMem_unfocus_hdr ?_)
-            change (Eq ((h_ac.set_oom 1#64).toBytes.At hp) ⋆
-              (array64 (hp - 2304#64) ext_ac ⋆ ArrSet h_ac learnClauseArrays vs_ac ⋆ R)) _
-            clear hm_ac; simp only [sep_assoc]; assumption
+              (by
+                rw [← hF hp h (h_ac.set_oom 1#64) ⟨hcfg, hcv_eq, hmcl⟩]
+                refine learnMem_unfocus_hdr ?_
+                change (Eq ((h_ac.set_oom 1#64).toBytes.At hp) ⋆
+                  (array64 (hp - 2304#64) ext_ac ⋆ ArrSet h_ac learnClauseArrays vs_ac ⋆
+                    (F hp h ⋆ R))) _
+                clear hm_ac; simp only [sep_assoc]; assumption)
     · ftactic =>
         have hne_ff : new_ref64 ≠ 0xFFFFFFFF#64 := by assumption
         have hnr_ok := (hr_spec.resolve_left hne_ff).2
@@ -491,7 +470,9 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               exact hQ 0#64 h_ac ext_ac vs_ac m_ac
                 ⟨hcfg, Or.inl rfl, hcv_eq, hfu_le, hprb, hmcl, hws1, hws2,
                   (fun hc => by cases hc), (fun _ => hac_sp), (fun hc => by cases hc)⟩
-                (learnMem_repack_values hm_ac)
+                (by
+                  rw [← hF hp h h_ac ⟨hcfg, hcv_eq, hmcl⟩]
+                  exact learnMem_repack_values hm_ac)
           · ftactic =>
               have huip_z : vs_ac.values[uip_lit.toNat]?.getD 0#8 = 0#8 := by
                 have hraw : (vs_ac.values[(uip_lit.setWidth 64).toNat]'huip_vbd).signExtend 32 =
@@ -510,7 +491,7 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (∀ r ∈ arenaClauseRefs h_ac vs_ac.arena,
                   arenaClauseGarb ar_u r = arenaClauseGarb vs_ac.arena r ∧
                   arenaClauseLits ar_u r = arenaClauseLits vs_ac.arena r) ∧
-                (LearnClauseMem hp h_ac ext_ac vs_u ⋆ R) m_u) ?_ ?_
+                (LearnClauseMem hp h_ac ext_ac vs_u ⋆ (F hp h ⋆ R)) m_u) ?_ ?_
               · intro _ ar_u m_u ⟨hu_sp, hrefs_u, hprops_u, hm_u⟩
                 rw [Blocks.get_here]
                 let vs_u := vs_ac.set .arena ar_u
@@ -525,7 +506,7 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          exact learn_post_assign_esub_wp hAsgn hEsub hcfg hu_sp hcur_lt hml_pos
+                          exact learn_post_assign_esub_wp hF hAsgn hEsub hcfg hu_sp hcur_lt hml_pos
                             hml_le hcv_eq hfu_le hprb hmcl hws1 hws2 huip_lt huip_z
                             (fun k hk => by
                               change (vs_ac.tmp_lits[k]?.getD 0#32).toNat < 2 * h_ac.max_vars.toNat
@@ -694,7 +675,7 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 (vs_ac.arena[(new_ref64 * 4#64).toNat / 4]'hnr_bd |||
                                   4160749568#32)) ⋆
                             (ArrSet h_ac (learnClauseArrays.erase .arena) vs_ac ⋆
-                              (array64 (hp - 2304#64) ext_ac ⋆ R))) _
+                              (array64 (hp - 2304#64) ext_ac ⋆ (F hp h ⋆ R)))) _
                           framecalc
                   · ftactic =>
                       have hse : vs_ac.set .arena vs_ac.arena = vs_ac := by cases vs_ac; rfl

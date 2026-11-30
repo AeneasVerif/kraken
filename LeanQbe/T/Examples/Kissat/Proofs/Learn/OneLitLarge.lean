@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_determine_new_level
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitCtx
 public import LeanQbe.T.Examples.Kissat.Src.Learn
 import LeanQbe.T.Examples.Kissat.Proofs.Learn.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Learn.InvHelpers
@@ -139,12 +140,12 @@ private abbrev oneLitLargeTailAst (hp jlvlv : BitVec 64) (forcedv cref : BitVec 
 private theorem oneLit_large_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut1 csz_val : Nat} {hp clvlv jlvlv : BitVec 64} {cref forcedv : BitVec 32}
     {h h1 h_c : FullHdr} {vs vs1 vs_c : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
-    {m_c : Mem 64}
-    (hDet : ∀ a m Q X, detNewLevelSpec a m Q X →
+    {m_c : Mem 64} {F : OneLitExtraFrame}
+    (hDet : ∀ a m Q X, oneLitDetSpecWith F a m Q X →
       Γ "kissat_determine_new_level" [i64, i64] [i64] a m Q X)
-    (hBt : ∀ a m Q X, backtrackAfterConflictSpec a m Q X →
+    (hBt : ∀ a m Q X, oneLitBtSpecWith F a m Q X →
       Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
-    (hAss : ∀ a m Q X, assignAtLevelSpec a m Q X →
+    (hAss : ∀ a m Q X, oneLitAsgnSpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hpi : OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_c vs vs1 vs_c)
     (hcl_pos : 0 < clvlv.toNat) (hcl_le : clvlv.toNat ≤ h.cur_level.toNat)
@@ -155,30 +156,25 @@ private theorem oneLit_large_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
         (vs_c.level[q / 2]?.getD 0#32).toNat ≤ jlvlv.toNat))
     (hflv_c : (vs_c.level[forcedv.toNat / 2]?.getD 0#32).toNat = clvlv.toNat)
     (hfm_lt : forcedv.toNat < 2 * h_c.cur_vars.toNat)
-    (hm_c : (OneLitMem hp h_c vs_c ⋆ R) m_c)
-    (hQ : OneLitPost F0 F_cur hp h vs R Q) :
+    (hm_c : (OneLitMem hp h_c vs_c ⋆ (F hp h_c ⋆ R)) m_c)
+    (hQ : OneLitPostF F0 F_cur hp h vs F R Q) :
     wp Γ Q X (oneLitLargeTailAst hp jlvlv forcedv cref) m_c := by
   dsimp only [oneLitLargeTailAst]
   apply wp_call_of_spec; apply hDet
-  refine ⟨h_c, ArrSet h_c oneLitArrays vs_c ⋆ R,
-    by dsimp only [OneLitMem] at hm_c; rw [sep_assoc] at hm_c; exact hm_c, ?_⟩
-  have ⟨hjl_le_nl, hnl_lt⟩ :
-      jlvlv.toNat ≤ (detNewLevel h_c.cur_level h_c.chrono_levels jlvlv).toNat ∧
-      (detNewLevel h_c.cur_level h_c.chrono_levels jlvlv).toNat < h_c.cur_level.toNat :=
-    detNewLevel_bounds (hpi.cl.symm ▸ hcl_pos) (hpi.cl.symm ▸ hjl_lt)
+  dsimp only [vals, Arg.val]
+  refine ⟨h_c, vs_c, R, hpi.len, hm_c, fun nlvl m_c' _ hnlvl_bds hm_c' => ?_⟩
+  obtain ⟨hjl_le_nl, hnl_lt⟩ := hnlvl_bds (hpi.cl.symm ▸ hcl_pos) (hpi.cl.symm ▸ hjl_lt)
   rw [hpi.cl] at hnl_lt
   apply wp_call_of_spec; apply hBt
-  refine ⟨F0, F_cur, h_c, vs_c,
-    ArrSet h_c (oneLitArrays.filter (· ∉ backtrackArrays)) vs_c ⋆ R,
-    OneLitLengthsOk.toBacktrack hpi.len, hpi.hw.toLearnOtfsCoreInvW,
+  dsimp only [vals, Arg.val]
+  refine ⟨F0, F_cur, h_c, vs_c, R, hpi.len, hpi.hw.toLearnOtfsCoreInvW,
     fun hlt => by
       have := hpi.hw.cur_level_le; have := hpi.len.trail_end_le
       have := hpi.len.cur_vars_le; omega,
-    oneLitMem_carve_bt hm_c,
-    fun te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2 vs2 m2 hbt2 hm2_c => ?_⟩
-  dsimp only [Arg.val] at hbt2 ⊢
+    hm_c',
+    fun te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2 vs2 m2 hbt2 hm2 => ?_⟩
+  dsimp only [Arg.val] at hbt2 hm2 ⊢
   let h2 := backtrackHdr h_c te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2
-  have hm2 : (OneLitMem hp h2 vs2 ⋆ R) m2 := oneLitMem_merge_bt rfl hbt2.unowned_eq hm2_c
   have hlen2 : OneLitLengthsOk h2 vs2 := oneLitLengths_of_backtrack hpi.len hbt2
   have hcref_ne : cref ≠ 0xFFFFFFFF#32 := bv32_lit_neq_ff hcr32
   have hcref_lg : (cref &&& 0x80000000#32) = 0#32 :=
@@ -195,8 +191,8 @@ private theorem oneLit_large_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; apply hAss
-      refine ⟨h2, vs2, ArrSet h2 (oneLitArrays.filter (· ∉ assignLvlArrays)) vs2 ⋆ R,
-        OneLitLengthsOk.toAssignLvl hlen2, oneLitMem_carve_assign hm2, ?_⟩
+      dsimp only [vals, Arg.val]
+      refine ⟨h2, vs2, R, hlen2, hm2, ?_⟩
       dsimp only [Arg.val]
       have hng : ¬ (h2.cur_vars.toNat ≤ forcedv.toNat / 2 ∨
           h2.max_vars.toNat ≤ h2.trail_end.toNat ∨ vs2.values[forcedv.toNat]?.getD 0#8 ≠ 0#8) :=
@@ -204,12 +200,12 @@ private theorem oneLit_large_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
           (flags3 := vs2.flags) (phases3 := vs2.phases) (unass3 := h2.unassigned)
           hlen2.flags_len hlen2.phases_len).1
       simp only [hng, ↓reduceIte]
-      intro flags3 unass3 phases3 m3 hfl3 hph3 hm3_c
+      intro flags3 unass3 phases3 m3 hfl3 hph3 hm3
       have hpost := (oneLit_assign_ret1_post hpre rfl hjl_le_nl hnl_lt hbt2
         (unass3 := unass3) hfl3 hph3).2
       sym =>
         fsteps_nogrp
-        ftactic => exact hQ 1#64 _ _ m3 hpost (oneLitMem_merge_assign rfl hm3_c)
+        ftactic => exact hQ 1#64 _ _ m3 hpost hm3
 
 /-! ## 3. Watch-Stack Ensure-2 & Swap-Push Branch -/
 
@@ -283,15 +279,17 @@ private abbrev oneLitEnsure2Ast (hp : BitVec 64) (Jd : Cont []) : Expr Val Cont 
 private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut1 csz_val : Nat} {hp clvlv : BitVec 64} {cref : BitVec 32}
     {h h1 h_in : FullHdr} {vs vs1 vs_in : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]}
-    {X : XPost} {Jd : Cont []} {m_in : Mem 64}
-    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+    {X : XPost} {Jd : Cont []} {m_in : Mem 64} {F : OneLitExtraFrame}
+    (hF : ∀ hp h₁ h₂, OneLitFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
+    (hDefrag : ∀ a m Q X, oneLitDefragSpecWith F a m Q X →
       Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hpi : OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_in vs vs1 vs_in)
     (hcl_le : clvlv.toNat ≤ h.cur_level.toNat)
-    (hm_in : (OneLitMem hp h_in vs_in ⋆ R) m_in)
-    (hQ : OneLitPost F0 F_cur hp h vs R Q)
+    (hm_in : (OneLitMem hp h_in vs_in ⋆ (F hp h_in ⋆ R)) m_in)
+    (hQ : OneLitPostF F0 F_cur hp h vs F R Q)
     (hJd : ∀ (h_d : FullHdr) (vs_d : ArrVals) (m_d : Mem 64),
-      OneLitWState F_cur h_in vs_in h_d vs_d → (OneLitMem hp h_d vs_d ⋆ R) m_d → Jd () m_d) :
+      OneLitWState F_cur h_in vs_in h_d vs_d →
+      (OneLitMem hp h_d vs_d ⋆ (F hp h_d ⋆ R)) m_d → Jd () m_d) :
     wp Γ Q X (oneLitEnsure2Ast hp Jd) m_in := by
   dsimp only [oneLitEnsure2Ast]
   have hws0 : OneLitWState F_cur h_in vs_in h_in vs_in :=
@@ -302,7 +300,8 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
     fsteps_nogrp
     · ftactic =>
         refine wp_join_state0 (fun st : FullHdr × ArrVals => fun m_i =>
-          OneLitWState F_cur h_in vs_in st.1 st.2 ∧ (OneLitMem hp st.1 st.2 ⋆ R) m_i) ?_ ?_
+          OneLitWState F_cur h_in vs_in st.1 st.2 ∧
+          (OneLitMem hp st.1 st.2 ⋆ (F hp st.1 ⋆ R)) m_i) ?_ ?_
         · intro _ ⟨h_i, vs_i⟩ m_i ⟨hwi, hm_i⟩
           dsimp only [OneLitMem] at hwi hm_i; rw [Blocks.get_here]
           sym =>
@@ -313,7 +312,8 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
                   hwi.el_eq hwi.ar_eq hwi.trl_eq hwi.vals_eq hwi.lvl_eq hwi.rsn_eq hwi.tp_eq
                   hwi.ft_eq hwi.len hwi.watches
                 exact hQ 2#64 (h_i.set_oom 1#64) vs_i _ hpost (by
-                  rw [← ArrSet.congr_hdr (h := h_i) (h' := h_i.set_oom 1#64) rfl]
+                  rw [← hF hp h_i (h_i.set_oom 1#64) ⟨rfl, rfl, rfl, rfl, rfl⟩,
+                    ← ArrSet.congr_hdr (h := h_i) (h' := h_i.set_oom 1#64) rfl]
                   framecalc)
             · ftactic => exact hJd h_i vs_i m_i hwi hm_i
         · intro Ji hJi
@@ -321,10 +321,8 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
             fsteps_nogrp
             · ftactic =>
                 apply wp_call_of_spec; apply hDefrag
-                refine ⟨h_in, vs_in,
-                  ArrSet h_in (oneLitArrays.filter (· ∉ watchSortArrays)) vs_in ⋆ R,
-                  OneLitLengthsOk.toWatchSort hpi.len, SparseWatchesInv.toLayout hpi.hw.watches,
-                  oneLitMem_carve_wsort hm_in,
+                dsimp only [vals, Arg.val]
+                refine ⟨h_in, vs_in, R, hpi.len, SparseWatchesInv.toLayout hpi.hw.watches, hm_in,
                   fun wv' ws' wso' wl' m' hlen' hlay' _ hsame hm' => ?_⟩
                 let h' := defragHdr h_in wl'
                 let vs' := { vs_in with watch_vec := wv', watch_stk := ws', wsort := wso' }
@@ -336,7 +334,7 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
                     exact hJi (h', vs') m'
                       ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                         rfl, rfl, rfl, rfl, rfl, rfl, oneLitLengths_of_defrag hpi.len hlen',
-                        hsw'⟩, oneLitMem_merge_wsort rfl hm'⟩
+                        hsw'⟩, hm'⟩
             · ftactic => exact hJi (h_in, vs_in) m_in ⟨hws0, hm_in⟩
     · ftactic => exact hJd h_in vs_in m_in hws0 hm_in
 
@@ -458,12 +456,13 @@ private theorem oneLit_posInv_of_wstate {F0 : CNF Nat} {F_cur : List (List Nat)}
 private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut1 csz_val pos_n hp_n : Nat} {hp clvlv : BitVec 64} {cref lit_pos high_lit : BitVec 32}
     {h h1 h_in : FullHdr} {vs vs1 vs_in : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]}
-    {X : XPost} {Js_out : Cont []} {m_in : Mem 64}
-    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+    {X : XPost} {Js_out : Cont []} {m_in : Mem 64} {F : OneLitExtraFrame}
+    (hF : ∀ hp h₁ h₂, OneLitFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
+    (hDefrag : ∀ a m Q X, oneLitDefragSpecWith F a m Q X →
       Γ "kissat_defrag_vectors" [i64] [] a m Q X)
-    (hPush : ∀ a m Q X, pushWatchSpec a m Q X →
+    (hPush : ∀ a m Q X, oneLitPushSpecWith F a m Q X →
       Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
-    (hUnw : ∀ a m Q X, unwatchLargeSpec a m Q X →
+    (hUnw : ∀ a m Q X, oneLitUnwSpecWith F a m Q X →
       Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
     (hpi : OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_in vs vs1 vs_in)
     (hcl_le : clvlv.toNat ≤ h.cur_level.toNat)
@@ -473,11 +472,11 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
     (hlit_pos : lit_pos = vs_in.arena[cref.toNat + 3 + pos_n]?.getD 0#32)
     (hhigh : high_lit = vs_in.arena[cref.toNat + 3 + hp_n]?.getD 0#32)
     (hhi_lt : high_lit.toNat < 2 * h_in.cur_vars.toNat)
-    (hm_in : (OneLitMem hp h_in vs_in ⋆ R) m_in)
-    (hQ : OneLitPost F0 F_cur hp h vs R Q)
+    (hm_in : (OneLitMem hp h_in vs_in ⋆ (F hp h_in ⋆ R)) m_in)
+    (hQ : OneLitPostF F0 F_cur hp h vs F R Q)
     (hJs : ∀ (h_out : FullHdr) (vs_out : ArrVals) (m_out : Mem 64),
       OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_out vs vs1 vs_out →
-      (OneLitMem hp h_out vs_out ⋆ R) m_out → Js_out () m_out) :
+      (OneLitMem hp h_out vs_out ⋆ (F hp h_out ⋆ R)) m_out → Js_out () m_out) :
     wp Γ Q X
       (oneLitLargeSwapAst hp h_in.arena cref lit_pos high_lit (BitVec.ofNat 32 pos_n)
         (BitVec.ofNat 32 hp_n) Js_out) m_in := by
@@ -519,23 +518,22 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
         have hcr_ne : cref ≠ 0xFFFFFFFF#32 := bv32_lit_neq_ff hcr32
         replace hm_in := oneLitMem_repack_arena_level hm_in
         refine wp_join_state0 (fun st : FullHdr × ArrVals => fun m_d =>
-          OneLitWState F_cur h_in vs_in st.1 st.2 ∧ (OneLitMem hp st.1 st.2 ⋆ R) m_d) ?_ ?_
+          OneLitWState F_cur h_in vs_in st.1 st.2 ∧
+          (OneLitMem hp st.1 st.2 ⋆ (F hp st.1 ⋆ R)) m_d) ?_ ?_
         · intro _ ⟨h_d, vs_d⟩ m_d ⟨hwd, hm_d⟩
           dsimp only at hwd hm_d; rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
             ftactic =>
               apply wp_call_of_spec; apply hPush
-              refine ⟨h_d, vs_d,
-                ArrSet h_d (oneLitArrays.filter (· ∉ watchSortArrays)) vs_d ⋆ R,
-                OneLitLengthsOk.toWatchSort hwd.len, SparseWatchesInv.toLayout hwd.watches,
-                fun hc => absurd hc (by decide), fun _ => ⟨hoth_m_ne, hcr_ne⟩,
-                oneLitMem_carve_wsort hm_d,
-                fun ok_p wv_p ws_p wso_p wl_p wu_p m_p hlen_p hlay_p hoth_p hT hF hm_p_c => ?_⟩
-              dsimp only [Arg.val] at hT hF ⊢
+              dsimp only [vals, Arg.val]
+              refine ⟨h_d, vs_d, R, hwd.len, SparseWatchesInv.toLayout hwd.watches,
+                fun hc => absurd hc (by decide), fun _ => ⟨hoth_m_ne, hcr_ne⟩, hm_d,
+                fun ok_p wv_p ws_p wso_p wl_p wu_p m_p hlen_p hlay_p hoth_p hT hF_p hm_p => ?_⟩
+              dsimp only [Arg.val] at hT hF_p ⊢
               let h_p := pushWatchHdr h_d wl_p wu_p
               let vs_p := { vs_d with watch_vec := wv_p, watch_stk := ws_p, wsort := wso_p }
-              have hm_p : (OneLitMem hp h_p vs_p ⋆ R) m_p := oneLitMem_merge_wsort rfl hm_p_c
+              change (OneLitMem hp h_p vs_p ⋆ (F hp h_p ⋆ R)) m_p at hm_p
               have hlen_p' : OneLitLengthsOk h_p vs_p := oneLitLengths_of_pushWatch hwd.len hlen_p
               have hcref_d : cref.toNat ∈ arenaClauseRefs h_d vs_d.arena := by
                 unfold arenaClauseRefs; rw [hwd.al_eq, hwd.ar_eq]; exact hpi.cref_mem
@@ -543,7 +541,7 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hok_t : ok_p = true := by cases ok_p <;> simp_all
+                    have hok_t : ok_p = true := by assumption
                     obtain ⟨_, _, hsz_p, hsame_p, hw0_p, hw1_p⟩ := hT hok_t
                     have hsw_p := sparseWatches_of_push_large (h' := h_p) hwd.watches rfl rfl
                       hlay_p hoth_p hsz_p hsame_p hw0_p (hw1_p rfl) hoth_m.2.1 (by omega) hcref_d
@@ -575,31 +573,27 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                           (cref.toNat + 3 + hp_n) lit_pos
                         let vs_sw := { vs_p with arena := ar_sw }
                         apply wp_call_of_spec; apply hUnw
-                        refine ⟨h_p, vs_sw,
-                          ArrSet h_p (oneLitArrays.filter (· ∉ unwatchLargeArrays)) vs_sw ⋆ R,
-                          hpi_sw.len.max_vars_lt, hpi_sw.len.wcap_lt, hpi_sw.len.cur_vars_le,
-                          hpi_sw.len.wlen_le, hpi_sw.len.watch_vec_len, hpi_sw.len.watch_stk_len,
-                          SparseWatchesInv.toLayout hpi_sw.hw.watches,
-                          oneLitMem_carve_unw (oneLitMem_repack_arena_level (by
-                            dsimp only [Arg.val]
+                        dsimp only [vals, Arg.val]
+                        refine ⟨F_cur, h_p, vs_sw, R, hpi_sw.len, hpi_sw.hw.dense_zero,
+                          hpi_sw.hw.watches,
+                          oneLitMem_repack_arena_level (by
                             rw [har_p_ptr]; dsimp only [ar_sw]; rw [← hpos_idx, ← hhp_idx]
-                            framecalc)),
-                          fun wv_u ws_u wu_u m_u hwv_u hws_u _ hsw_u hm_u_c => ?_⟩
+                            framecalc),
+                          fun wv_u ws_u wu_u m_u hwv_u hws_u _ hsw_u hm_u => ?_⟩
                         let h_u := h_p.set_wusable wu_u
                         let vs_u := { vs_sw with watch_vec := wv_u, watch_stk := ws_u }
                         have hwu : OneLitWState F_cur h_p vs_sw h_u vs_u :=
                           ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                            rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                           oneLitLengths_of_unwatchLarge hpi_sw.len hwv_u hws_u,
-                           hsw_u F_cur vs_sw.arena hpi_sw.hw.watches⟩
+                           oneLitLengths_of_unwatchLarge hpi_sw.len hwv_u hws_u, hsw_u⟩
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            exact hJs h_u vs_u m_u (oneLit_posInv_of_wstate hpi_sw hwu)
-                              (oneLitMem_merge_unw rfl hm_u_c)
+                            exact hJs h_u vs_u m_u (oneLit_posInv_of_wstate hpi_sw hwu) hm_u
                 · ftactic =>
-                    have hok_f : ok_p = false := by cases ok_p <;> simp_all
-                    have hsame_f := hF hok_f
+                    have hok_f : ok_p = false := by
+                      first | assumption | exact Bool.eq_false_iff.mpr (by assumption)
+                    have hsame_f := hF_p hok_f
                     have hsw_pf := sparseWatches_of_same_slices (h' := h_p) hwd.watches rfl hlay_p
                       (fun _ hr => hr) fun l hl =>
                         if hle : l = high_lit.toNat then hle ▸ hsame_f (hwd.cv_eq ▸ hhi_lt)
@@ -609,10 +603,11 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                       hwd.fuel_eq hwd.prob_eq hwd.tl_eq hwd.mcl_eq hwd.el_eq hwd.ar_eq hwd.trl_eq
                       hwd.vals_eq hwd.lvl_eq hwd.rsn_eq hwd.tp_eq hwd.ft_eq hlen_p' hsw_pf
                     exact hQ 2#64 (h_p.set_oom 1#64) vs_p _ hpost (by
-                      rw [← ArrSet.congr_hdr (h := h_p) (h' := h_p.set_oom 1#64) rfl]
+                      rw [← hF hp h_p (h_p.set_oom 1#64) ⟨rfl, rfl, rfl, rfl, rfl⟩,
+                        ← ArrSet.congr_hdr (h := h_p) (h' := h_p.set_oom 1#64) rfl]
                       framecalc)
         · intro Jd hJd
-          exact oneLit_wstack_ensure2_wp hDefrag hpi hcl_le hm_in hQ fun h_d vs_d m_d hwd hm_d =>
+          exact oneLit_wstack_ensure2_wp hF hDefrag hpi hcl_le hm_in hQ fun h_d vs_d m_d hwd hm_d =>
             hJd (h_d, vs_d) m_d ⟨hwd, hm_d⟩
     · ftactic =>
         have hpi_sw := oneLit_swap_arena_inv hpi (show pos_n < csz_val by omega) hhp_lt
@@ -733,18 +728,19 @@ private abbrev oneLitLargePosLoopAst (hp ar_ptr lvl_ptr jlvlv cntv : BitVec 64)
 private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut1 csz_val : Nat} {hp clvlv jlvlv cntv : BitVec 64} {cref forcedv : BitVec 32}
     {h h1 : FullHdr} {vs vs1 : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
-    {m1 : Mem 64}
-    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+    {m1 : Mem 64} {F : OneLitExtraFrame}
+    (hF : ∀ hp h₁ h₂, OneLitFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
+    (hDefrag : ∀ a m Q X, oneLitDefragSpecWith F a m Q X →
       Γ "kissat_defrag_vectors" [i64] [] a m Q X)
-    (hDet : ∀ a m Q X, detNewLevelSpec a m Q X →
+    (hDet : ∀ a m Q X, oneLitDetSpecWith F a m Q X →
       Γ "kissat_determine_new_level" [i64, i64] [i64] a m Q X)
-    (hBt : ∀ a m Q X, backtrackAfterConflictSpec a m Q X →
+    (hBt : ∀ a m Q X, oneLitBtSpecWith F a m Q X →
       Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
-    (hAss : ∀ a m Q X, assignAtLevelSpec a m Q X →
+    (hAss : ∀ a m Q X, oneLitAsgnSpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
-    (hUnw : ∀ a m Q X, unwatchLargeSpec a m Q X →
+    (hUnw : ∀ a m Q X, oneLitUnwSpecWith F a m Q X →
       Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
-    (hPush : ∀ a m Q X, pushWatchSpec a m Q X →
+    (hPush : ∀ a m Q X, oneLitPushSpecWith F a m Q X →
       Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hbin : h.confl_type ≠ 1#64) (hobt : OneLitBtInv F0 F_cur h h1 vs vs1 cut1 clvlv.toNat)
     (hcr_ref : h.confl_ref.toNat ∈ arenaClauseRefs h vs.arena)
@@ -767,7 +763,8 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
       ∀ q' < csz_val, q' ≠ q_f →
         (vs.level[(vs.arena[cref.toNat + 3 + q']?.getD 0#32).toNat / 2]?.getD
           0#32).toNat ≤ jlvlv.toNat)
-    (hm1 : (OneLitMem hp h1 vs1 ⋆ R) m1) (hQ : OneLitPost F0 F_cur hp h vs R Q) :
+    (hm1 : (OneLitMem hp h1 vs1 ⋆ (F hp h1 ⋆ R)) m1)
+    (hQ : OneLitPostF F0 F_cur hp h vs F R Q) :
     wp Γ Q X (oneLitLargePosLoopAst hp h.arena h.level jlvlv cntv cref (BitVec.ofNat 32 csz_val)
       forcedv) m1 := by
   dsimp only [oneLitLargePosLoopAst]
@@ -790,7 +787,7 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
     (fun (pos_n, h_c, vs_c) m_c =>
       pos_n ≤ 2 ∧
       OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_c vs vs1 vs_c ∧
-      (OneLitMem hp h_c vs_c ⋆ R) m_c) ?_ ?_
+      (OneLitMem hp h_c vs_c ⋆ (F hp h_c ⋆ R)) m_c) ?_ ?_
   · intro _ hLp
     sym =>
       fsteps_nogrp
@@ -898,7 +895,7 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
                       rcases hj_eq.symm with rfl
                       refine wp_join_state0 (fun st : FullHdr × ArrVals => fun mb =>
                         OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 st.1 vs vs1 st.2 ∧
-                        (OneLitMem hp st.1 st.2 ⋆ R) mb) ?_ ?_
+                        (OneLitMem hp st.1 st.2 ⋆ (F hp st.1 ⋆ R)) mb) ?_ ?_
                       · intro _ ⟨h_x, vs_x⟩ mb ⟨hpi_x, hm_x⟩
                         dsimp only at hpi_x hm_x; rw [Blocks.get_here]
                         sym =>
@@ -928,7 +925,8 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
                                   rw [hhi_raw]
                                   refine wp_join_state0 (fun st : FullHdr × ArrVals => fun mb =>
                                     OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 st.1
-                                      vs vs1 st.2 ∧ (OneLitMem hp st.1 st.2 ⋆ R) mb) ?_ ?_
+                                      vs vs1 st.2 ∧ (OneLitMem hp st.1 st.2 ⋆ (F hp st.1 ⋆ R)) mb)
+                                    ?_ ?_
                                   · intro _ st mb hst
                                     rw [Blocks.get_here]
                                     sym =>
@@ -936,7 +934,7 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
                                       ftactic => exact hJinc st mb hst
                                   · intro Jsw hJsw
                                     rw [← hca_ptr]
-                                    exact oneLit_large_swap_wp hDefrag hPush hUnw hpi hcl_le
+                                    exact oneLit_large_swap_wp hF hDefrag hPush hUnw hpi hcl_le
                                       hcr32 hcsz_ge3 hpos_lt2 hhp_lt hcsz_bd_c hlit_pos_eq
                                       hhi_eq (by rwa [hhi_eq])
                                       (oneLitMem_repack_arena_level (by
@@ -963,24 +961,26 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
 
 /-- FrameCalc WP proof of the large-clause branch (`h.confl_type ≠ 1#64`) of
 `kissat_one_literal_on_conflict_level`. -/
-public theorem oneLit_large_branch_wp (Γ : Env)
-    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+public theorem oneLit_large_branch_wp (Γ : Env) (F : OneLitExtraFrame)
+    (hF : ∀ hp h₁ h₂, OneLitFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
+    (hDefrag : ∀ a m Q X, oneLitDefragSpecWith F a m Q X →
       Γ "kissat_defrag_vectors" [i64] [] a m Q X)
-    (hDet : ∀ a m Q X, detNewLevelSpec a m Q X →
+    (hDet : ∀ a m Q X, oneLitDetSpecWith F a m Q X →
       Γ "kissat_determine_new_level" [i64, i64] [i64] a m Q X)
-    (hBt : ∀ a m Q X, backtrackAfterConflictSpec a m Q X →
+    (hBt : ∀ a m Q X, oneLitBtSpecWith F a m Q X →
       Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
-    (hAss : ∀ a m Q X, assignAtLevelSpec a m Q X →
+    (hAss : ∀ a m Q X, oneLitAsgnSpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
-    (hUnw : ∀ a m Q X, unwatchLargeSpec a m Q X →
+    (hUnw : ∀ a m Q X, oneLitUnwSpecWith F a m Q X →
       Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
-    (hPush : ∀ a m Q X, pushWatchSpec a m Q X →
+    (hPush : ∀ a m Q X, oneLitPushSpecWith F a m Q X →
       Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat} {hp : BitVec 64}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hlen : OneLitLengthsOk h vs) (hw : LearnCutCoreInvW F0 F_cur cut h vs)
     (hconfl : LearnConflictOkCut F_cur cut h vs) (hbin : h.confl_type ≠ 1#64)
-    (hm : (OneLitMem hp h vs ⋆ R) m) (hQ : OneLitPost F0 F_cur hp h vs R Q) :
+    (hm : (OneLitMem hp h vs ⋆ (F hp h ⋆ R)) m)
+    (hQ : OneLitPostF F0 F_cur hp h vs F R Q) :
     Func.wp Γ kissat_one_literal_on_conflict_level_body (hp, ()) m Q X := by
   have hmv := hlen.max_vars_lt; have hac := hlen.arena_cap_lt
   unfold dimacsBound at hmv hac
@@ -1294,10 +1294,10 @@ public theorem oneLit_large_branch_wp (Γ : Env)
                 have hbt_lt := oneLit_large_bt_lt hbin hcref_eq rfl hall_le
                 refine wp_join_state0 (fun st : FullHdr × ArrVals × Nat => fun m1 =>
                   OneLitBtInv F0 F_cur h st.1 vs st.2.1 st.2.2 clvlv.toNat ∧
-                  (OneLitMem hp st.1 st.2.1 ⋆ R) m1) ?_ ?_
+                  (OneLitMem hp st.1 st.2.1 ⋆ (F hp st.1 ⋆ R)) m1) ?_ ?_
                 · intro _ ⟨h1, vs1, cut1⟩ m1 ⟨hobt, hm1⟩
                   dsimp only at hobt hm1; rw [Blocks.get_here]
-                  exact oneLit_large_pos_loop_wp hDefrag hDet hBt hAss hUnw hPush hbin hobt
+                  exact oneLit_large_pos_loop_wp hF hDefrag hDet hBt hAss hUnw hPush hbin hobt
                     hcr_ref hcr_ng hcr_f hcref_eq hcr32 rfl hcsz_ge3 hcsz_bd hcsz_lt32 hscan_lits
                     hcl_pos hcl_le (hipos (by omega)).1 (huniq (by omega)) hm1 hQ
                 · intro Jbt hJbt
@@ -1306,20 +1306,17 @@ public theorem oneLit_large_branch_wp (Γ : Env)
                     · ftactic =>
                         have hlt_cl : clvlv.toNat < h.cur_level.toNat := by assumption
                         apply wp_call_of_spec; apply hBt
-                        refine ⟨F0, F_cur, h, vs,
-                          ArrSet h (oneLitArrays.filter (· ∉ backtrackArrays)) vs ⋆ R,
-                          OneLitLengthsOk.toBacktrack hlen, hw.toLearnOtfsCoreInvW,
+                        dsimp only [vals, Arg.val]
+                        refine ⟨F0, F_cur, h, vs, R, hlen, hw.toLearnOtfsCoreInvW,
                           fun _ => by
                             have := hw.cur_level_le; have := hlen.trail_end_le; omega,
-                          oneLitMem_carve_bt (oneLitMem_repack_arena_level hm),
+                          oneLitMem_repack_arena_level hm,
                           fun te1 prop1 cl1 unass1 ta1 ba1 hl1 qsi1 qss1 vs1 m1 hbt1 hm1_c => ?_⟩
                         obtain ⟨cut1, hobt⟩ := oneLit_after_bt_call hlen hw hconfl rfl hcl_pos
                           hlt_cl hbt_lt hbt1
                         sym =>
                           fsteps_nogrp
-                          ftactic =>
-                            exact hJbt (_, vs1, cut1) m1
-                              ⟨hobt, oneLitMem_merge_bt rfl hbt1.unowned_eq hm1_c⟩
+                          ftactic => exact hJbt (_, vs1, cut1) m1 ⟨hobt, hm1_c⟩
                     · ftactic =>
                         have hle_cl : h.cur_level.toNat ≤ clvlv.toNat := by
                           have hnot : ¬ clvlv.toNat < h.cur_level.toNat := by assumption

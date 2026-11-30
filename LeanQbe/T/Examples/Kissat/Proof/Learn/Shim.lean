@@ -5,10 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Learn.Spec
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Learn
 public import LeanQbe.T.Examples.Kissat.Src.Learn
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
-import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeM6
 import LeanQbe.T.Logic.MemLemmas
 
@@ -79,24 +80,24 @@ private theorem arenaScanRefs_eq_legacy (ar : List (BitVec 32)) (alen : Nat) :
     · rw [arenaNextOff_eq_legacy, arenaScanRefs_eq_legacy]
     · rfl
 
-private theorem arenaClauseRefs_eq_legacy {h : FullHdr} {k : FullCoreState}
+public theorem arenaClauseRefs_eq_legacy {h : FullHdr} {k : FullCoreState}
     (hal : h.arena_len.toNat = k.arena_len) :
     arenaClauseRefs h k.arena = fullArenaClauseRefsCore k := by
   unfold arenaClauseRefs fullArenaClauseRefsCore
   rw [hal]
   exact arenaScanRefs_eq_legacy k.arena k.arena_len 0 k.arena_len
 
-private theorem ofNat64_toNat_of_lt {n : Nat} (h : n < 2 ^ 64) :
+public theorem ofNat64_toNat_of_lt {n : Nat} (h : n < 2 ^ 64) :
     (BitVec.ofNat 64 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
-private theorem keep_nat_eq {n : Nat} (hlt : n < 2 ^ 64) (x : BitVec 64) :
+public theorem keep_nat_eq {n : Nat} (hlt : n < 2 ^ 64) (x : BitVec 64) :
     (if BitVec.ofNat 64 n = x then n else x.toNat) = x.toNat := by
   by_cases h : BitVec.ofNat 64 n = x
   · simp only [h, ↓reduceIte]; rw [← h, ofNat64_toNat_of_lt hlt]
   · simp only [h, ↓reduceIte]
 
-private theorem hdr_cap_toNat_eqs (c : FullCfg) (s : FullState) :
+public theorem hdr_cap_toNat_eqs (c : FullCfg) (s : FullState) :
     let h := toFullHdr c s
     h.max_vars.toNat = c.max_vars ∧
     h.arena_cap.toNat = c.arena_cap ∧
@@ -118,7 +119,7 @@ private theorem hdr_cap_toNat_eqs (c : FullCfg) (s : FullState) :
     ofNat64_toNat_of_lt (by omega), ofNat64_toNat_of_lt (by omega),
     ofNat64_toNat_of_lt (by omega)⟩
 
-private theorem hdr_cur_toNat_eqs (c : FullCfg) (s : FullState) (hlen : s.LengthsOk c) :
+public theorem hdr_cur_toNat_eqs (c : FullCfg) (s : FullState) (hlen : s.LengthsOk c) :
     let h := toFullHdr c s
     h.cur_vars.toNat = s.core.cur_vars ∧
     h.arena_len.toNat = s.core.arena_len ∧
@@ -142,7 +143,7 @@ private theorem hdr_cur_toNat_eqs (c : FullCfg) (s : FullState) (hlen : s.Length
     ofNat64_toNat_of_lt (by omega), ofNat64_toNat_of_lt (by omega),
     ofNat64_toNat_of_lt (by omega)⟩
 
-private theorem hdr_cur_level_toNat {c : FullCfg} {s : FullState}
+public theorem hdr_cur_level_toNat {c : FullCfg} {s : FullState}
     (hlen : s.LengthsOk c) (hcl : s.core.cur_level ≤ s.core.trail_end) :
     (toFullHdr c s).cur_level.toNat = s.core.cur_level := by
   have hm := c.hmaxv; unfold dimacsBound at hm
@@ -151,14 +152,14 @@ private theorem hdr_cur_level_toNat {c : FullCfg} {s : FullState}
   dsimp only [toFullHdr]
   exact ofNat64_toNat_of_lt (by omega)
 
-private theorem hdr_extend_len_toNat {c : FullCfg} {s : FullState}
+public theorem hdr_extend_len_toNat {c : FullCfg} {s : FullState}
     (hext : s.scratch.extend_len ≤ c.extend_cap) :
     (toFullHdr c s).extend_len.toNat = s.scratch.extend_len := by
   have he := c.hext; unfold dimacsBound at he
   dsimp only [toFullHdr]
   exact ofNat64_toNat_of_lt (by omega)
 
-private theorem arenaClausesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
+public theorem arenaClausesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (h : FullArenaClausesInv c F_cur s.core) :
     ArenaClausesInv F_cur (toFullHdr c s) s.core.arena := by
   obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
@@ -173,7 +174,7 @@ private theorem arenaClausesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)
   · rw [hrefs] at hr; rw [hcv]; exact h.lits_lt r hr
   · rw [hrefs] at hr; exact h.entails r hr
 
-private theorem arenaClausesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
+public theorem arenaClausesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c)
     (h : ArenaClausesInv F_cur (toFullHdr c s) s.core.arena) :
     FullArenaClausesInv c F_cur s.core := by
@@ -189,7 +190,7 @@ private theorem arenaClausesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)
   · rw [← hrefs] at hr; have hl := h.lits_lt r hr; rwa [hcv] at hl
   · rw [← hrefs] at hr; exact h.entails r hr
 
-private theorem arenaVarsNodup_of_legacy {c : FullCfg} {s : FullState}
+public theorem arenaVarsNodup_of_legacy {c : FullCfg} {s : FullState}
     (hlen : s.LengthsOk c) (h : FullArenaVarsNodup s) :
     ArenaVarsNodup (toFullHdr c s) s.core.arena := by
   obtain ⟨_, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
@@ -197,7 +198,7 @@ private theorem arenaVarsNodup_of_legacy {c : FullCfg} {s : FullState}
   rw [arenaClauseRefs_eq_legacy hal] at hr
   exact h r hr hng
 
-private theorem arenaVarsNodup_to_legacy {c : FullCfg} {s : FullState}
+public theorem arenaVarsNodup_to_legacy {c : FullCfg} {s : FullState}
     (hlen : s.LengthsOk c) (h : ArenaVarsNodup (toFullHdr c s) s.core.arena) :
     FullArenaVarsNodup s := by
   obtain ⟨_, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
@@ -206,7 +207,7 @@ private theorem arenaVarsNodup_to_legacy {c : FullCfg} {s : FullState}
   rw [← arenaClauseRefs_eq_legacy hal] at hr
   exact h r hr hng
 
-private theorem lastLearnedWf_of_legacy {c : FullCfg} {s : FullState}
+public theorem lastLearnedWf_of_legacy {c : FullCfg} {s : FullState}
     (hlen : s.LengthsOk c) (h : FullLastLearnedWf s) :
     LastLearnedWf (toFullHdr c s) s.core.arena s.scratch.last_learned := by
   obtain ⟨_, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
@@ -215,7 +216,7 @@ private theorem lastLearnedWf_of_legacy {c : FullCfg} {s : FullState}
   dsimp only at h0 ⊢
   rwa [arenaClauseRefs_eq_legacy hal]
 
-private theorem lastLearnedWf_to_legacy {c : FullCfg} {s : FullState}
+public theorem lastLearnedWf_to_legacy {c : FullCfg} {s : FullState}
     (hlen : s.LengthsOk c) (h : LastLearnedWf (toFullHdr c s) s.core.arena s.scratch.last_learned) :
     FullLastLearnedWf s := by
   obtain ⟨_, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
@@ -246,7 +247,23 @@ private theorem sparseWatchSliceOk_to_legacy {c : FullCfg} {F_cur : List (List N
   | bin h1 h2 h3 h4 h5 _ ih => exact .bin h1 h2 h3 (hcv ▸ h4) h5 ih
   | large h1 h2 h3 h4 h5 _ ih => exact .large h1 h2 h3 h4 (hrefs ▸ h5) ih
 
-private theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
+public theorem watchStackLayout_of_legacy {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c)
+    (h : Proof.Spec.WatchStackLayout s.core) :
+    Proofs.Learn.WatchStackLayout (toFullHdr c s) s.core.wvec s.core.wstk := by
+  obtain ⟨hcv, _, hwl, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  exact ⟨by rw [hcv, hwl]; exact h.bounds, by rw [hcv]; exact h.pos_off,
+    by rw [hcv]; exact h.disjoint, by rw [hcv]; exact h.no_sentinel⟩
+
+public theorem watchStackLayout_to_legacy {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c)
+    (h : Proofs.Learn.WatchStackLayout (toFullHdr c s) s.core.wvec s.core.wstk) :
+    Proof.Spec.WatchStackLayout s.core := by
+  obtain ⟨hcv, _, hwl, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  exact ⟨by have hb := h.bounds; rwa [hcv, hwl] at hb,
+    by have hp := h.pos_off; rwa [hcv] at hp,
+    by have hd := h.disjoint; rwa [hcv] at hd,
+    by have hn := h.no_sentinel; rwa [hcv] at hn⟩
+
+public theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
     (h : Proof.Spec.ModeWatchesInv F_cur s.core) :
     SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk := by
@@ -259,7 +276,7 @@ private theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat
       no_sentinel := by rw [hcv]; exact h.layout.no_sentinel
       slices := fun l hl => sparseWatchSliceOk_of_legacy hlen (h.slices l (hcv ▸ hl)) }
 
-private theorem sparseWatchesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
+public theorem sparseWatchesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
     (h : SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk) :
     Proof.Spec.ModeWatchesInv F_cur s.core := by
@@ -286,7 +303,7 @@ private theorem watchSliceOk_of_refs_eq {F_cur : List (List Nat)} {k k' : FullCo
 
 /-! ## 3. Witness & Conflict Bridges (`of_legacy`, `congr_vals`, `to_legacy`) -/
 
-private theorem learnOtfsCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem learnOtfsCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
     (hnd : FullArenaVarsNodup s) (hw : FullOtfsWitnessInv c F0 F_cur s.core) :
     LearnOtfsCoreInvW F0 F_cur (toFullHdr c s) (toArrVals s) := by
@@ -324,7 +341,36 @@ private theorem learnOtfsCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur 
         rw [hte] at hidx; rw [hcl] at hlv
         exact hw.reason_lit_mem_below idx hidx hlv hne hlg }
 
-private theorem learnCutCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem learnSparseCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
+    (hnd : FullArenaVarsNodup s) (hw : FullWitnessInv c F0 F_cur s.core) :
+    LearnSparseCoreInvW F0 F_cur (toFullHdr c s) (toArrVals s) := by
+  obtain ⟨hcv, hal, _, hte, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy (h := toFullHdr c s) hal
+  have hotfs : FullOtfsWitnessInv c F0 F_cur s.core :=
+    { ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound
+      arena := hw.arena, watches := hw.watches, cur_level_le := hw.cur_level_le
+      trail_lits_lt := hw.trail_lits_lt, trail_vars_nodup := hw.trail_vars_nodup
+      vals_domain := hw.vals_domain, vals_true_iff := hw.vals_true_iff
+      vals_false_iff := hw.vals_false_iff, lvl_le := hw.lvl_le, dec_earliest := hw.dec_earliest
+      levels_inhabited := hw.levels_inhabited, level0_sound := hw.level0_sound
+      trail_pos_inv := hw.trail_pos_inv, level0_rsn_none := hw.level0_rsn_none
+      frame_trail_lt := hw.frame_trail_lt, frame_trail_mono := hw.frame_trail_mono
+      frame_trail_before_lt := hw.frame_trail_before_lt, frame_dec_lt := hw.frame_dec_lt
+      reason_inv_below := fun i hi _ => hw.reason_inv i hi
+      reason_lit_mem_below := fun i hi _ => hw.reason_lit_mem i hi }
+  exact
+    { toLearnOtfsCoreInvW := learnOtfsCoreInvW_of_legacy hlen hdm hnd hotfs
+      reason_inv := fun idx hidx hne => by
+        rw [hte] at hidx
+        have hrs := hw.reason_inv idx hidx hne
+        dsimp only [toArrVals] at hrs ⊢
+        rw [hcv, hrefs]; exact hrs
+      reason_lit_mem := fun idx hidx hne hlg => by
+        rw [hte] at hidx
+        exact hw.reason_lit_mem idx hidx hne hlg }
+
+public theorem learnCutCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut : Nat} {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
     (hnd : FullArenaVarsNodup s) (hw : FullWitnessCutInv c F0 F_cur cut s.core) :
     LearnCutCoreInvW F0 F_cur cut (toFullHdr c s) (toArrVals s) := by
@@ -339,7 +385,7 @@ private theorem learnCutCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur :
         rw [hcv, hrefs]; exact hrs
       reason_lit_mem_cut := hw.reason_lit_mem_cut }
 
-private theorem learnConflictOkCut_of_legacy {c : FullCfg} {F_cur : List (List Nat)} {cut : Nat}
+public theorem learnConflictOkCut_of_legacy {c : FullCfg} {F_cur : List (List Nat)} {cut : Nat}
     {s : FullState} (hlen : s.LengthsOk c) (hcl_le : s.core.cur_level ≤ s.core.trail_end)
     (hcf : FullConflictOkCut F_cur cut s) :
     LearnConflictOkCut F_cur cut (toFullHdr c s) (toArrVals s) := by
@@ -354,7 +400,7 @@ private theorem learnConflictOkCut_of_legacy {c : FullCfg} {F_cur : List (List N
     dsimp only [toFullHdr, toArrVals] at hcl ⊢
     rw [hcl]; exact h2
 
-private theorem learnOtfsCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem learnOtfsCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
     (hva : vs₂.values = vs₁.values) (hlv : vs₂.level = vs₁.level)
     (hrs : vs₂.reason = vs₁.reason) (htr : vs₂.trail = vs₁.trail)
@@ -386,7 +432,7 @@ private theorem learnOtfsCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List 
     reason_inv_below := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv_below
     reason_lit_mem_below := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_lit_mem_below }
 
-private theorem learnCutCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
+public theorem learnCutCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
     (hva : vs₂.values = vs₁.values) (hlv : vs₂.level = vs₁.level)
     (hrs : vs₂.reason = vs₁.reason) (htr : vs₂.trail = vs₁.trail)
@@ -400,7 +446,7 @@ private theorem learnCutCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List N
     reason_inv_cut := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv_cut
     reason_lit_mem_cut := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem_cut }
 
-private theorem learnSparseCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem learnSparseCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
     (hva : vs₂.values = vs₁.values) (hlv : vs₂.level = vs₁.level)
     (hrs : vs₂.reason = vs₁.reason) (htr : vs₂.trail = vs₁.trail)
@@ -413,7 +459,7 @@ private theorem learnSparseCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (Lis
     reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
     reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem }
 
-private theorem learnConflictOkCut_congr_vals {F_cur : List (List Nat)} {cut : Nat}
+public theorem learnConflictOkCut_congr_vals {F_cur : List (List Nat)} {cut : Nat}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
     (hva : vs₂.values = vs₁.values) (hlv : vs₂.level = vs₁.level)
     (htr : vs₂.trail = vs₁.trail) (har : vs₂.arena = vs₁.arena)
@@ -422,7 +468,7 @@ private theorem learnConflictOkCut_congr_vals {F_cur : List (List Nat)} {cut : N
   rw [hva, hlv, htr, har]
   exact hcf
 
-private theorem fullOtfsWitnessInv_of_learn {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem fullOtfsWitnessInv_of_learn {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s' : FullState} (hlen' : s'.LengthsOk c)
     (hcl' : (toFullHdr c s').cur_level.toNat = s'.core.cur_level)
     (hfd' : FrameDecOk (toFullHdr c s') s'.core.frame_dec)
@@ -459,7 +505,7 @@ private theorem fullOtfsWitnessInv_of_learn {c : FullCfg} {F0 : CNF Nat} {F_cur 
       reason_lit_mem_below := fun idx hidx hlv hne hlg =>
         hw.reason_lit_mem_below idx (hte.symm ▸ hidx) (hcl'.symm ▸ hlv) hne hlg }
 
-private theorem fullWitnessCutInv_of_learn {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem fullWitnessCutInv_of_learn {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut : Nat} {s' : FullState} (hlen' : s'.LengthsOk c)
     (hcl' : (toFullHdr c s').cur_level.toNat = s'.core.cur_level)
     (hfd' : FrameDecOk (toFullHdr c s') s'.core.frame_dec)
@@ -476,7 +522,7 @@ private theorem fullWitnessCutInv_of_learn {c : FullCfg} {F0 : CNF Nat} {F_cur :
         rw [hcv, hrefs] at hrs; exact hrs
       reason_lit_mem_cut := hw.reason_lit_mem_cut }
 
-private theorem fullWitnessInv_of_learnSparse {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem fullWitnessInv_of_learnSparse {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s' : FullState} (hlen' : s'.LengthsOk c)
     (hcl' : (toFullHdr c s').cur_level.toNat = s'.core.cur_level)
     (hfd' : FrameDecOk (toFullHdr c s') s'.core.frame_dec)
@@ -513,7 +559,7 @@ private theorem fullWitnessInv_of_learnSparse {c : FullCfg} {F0 : CNF Nat} {F_cu
       reason_lit_mem := fun idx hidx hne hlg =>
         hw.reason_lit_mem idx (hte.symm ▸ hidx) hne hlg }
 
-private theorem fullConflictOkCut_of_learn {c : FullCfg} {F_cur : List (List Nat)} {cut : Nat}
+public theorem fullConflictOkCut_of_learn {c : FullCfg} {F_cur : List (List Nat)} {cut : Nat}
     {s' : FullState} (hlen' : s'.LengthsOk c)
     (hcl' : (toFullHdr c s').cur_level.toNat = s'.core.cur_level)
     (hcf : LearnConflictOkCut F_cur cut (toFullHdr c s') (toArrVals s')) :
@@ -531,7 +577,12 @@ private theorem fullConflictOkCut_of_learn {c : FullCfg} {F_cur : List (List Nat
 
 /-! ## 4. Array-Patch Reconstructors & Generic `ArrSet` Close Helpers -/
 
-private def patchOneLit (s : FullState) (vs' : ArrVals) : FullState :=
+@[expose] public def zeroNatScalars (s : FullState) : FullState :=
+  { s with
+    core := { s.core with cur_level := 0 }
+    scratch := { s.scratch with extend_len := 0 } }
+
+@[expose] public def patchOneLit (s : FullState) (vs' : ArrVals) : FullState :=
   { core :=
       { s.core with
         vals := vs'.values, flags := vs'.flags, lvl := vs'.level, rsns := vs'.reason
@@ -543,7 +594,7 @@ private def patchOneLit (s : FullState) (vs' : ArrVals) : FullState :=
         phases_best := vs'.phases_best, heap := vs'.heap, pos := vs'.pos
         q_stamp := vs'.q_stamp, wsort := vs'.wsort, score := vs'.score } }
 
-private def patchLearnClause (s : FullState) (vs' : ArrVals) : FullState :=
+@[expose] public def patchLearnClause (s : FullState) (vs' : ArrVals) : FullState :=
   { core :=
       { s.core with
         vals := vs'.values, lit_mark := vs'.lit_mark, flags := vs'.flags, lvl := vs'.level
@@ -600,7 +651,7 @@ private theorem close_fullM6HdrMem_arrSet {c : FullCfg} {s s' : FullState} {h' :
   rw [hsub, h1, h2]
   simpa only [sep_assoc] using hm'
 
-private theorem oneLitLengthsOk_of_legacy {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c) :
+public theorem oneLitLengthsOk_of_legacy {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c) :
     OneLitLengthsOk (toFullHdr c s) (toArrVals s) := by
   obtain ⟨hmv, hac, hwc, _, _, _, _, _, _⟩ := hdr_cap_toNat_eqs c s
   obtain ⟨hcv, hal, hwl, hte, hpr, _, _⟩ := hdr_cur_toNat_eqs c s hlen
@@ -632,7 +683,7 @@ private theorem oneLitLengthsOk_of_legacy {c : FullCfg} {s : FullState} (hlen : 
       wsort_len := hmv.symm ▸ hlen.scratch_ok.wsort_len
       score_len := hmv.symm ▸ hlen.scratch_ok.score_len }
 
-private theorem learnClauseLengthsOk_of_legacy {c : FullCfg} {s : FullState}
+public theorem learnClauseLengthsOk_of_legacy {c : FullCfg} {s : FullState}
     (hlen : s.LengthsOk c) (hext_le : s.scratch.extend_len ≤ c.extend_cap) :
     LearnClauseLengthsOk (toFullHdr c s) (toArrVals s) := by
   obtain ⟨hmv, hac, hwc, hdc, hsc, hrc, hec, hcmv, hbva⟩ := hdr_cap_toNat_eqs c s

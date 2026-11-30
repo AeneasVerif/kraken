@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClauseHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClauseCtx
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -51,25 +51,26 @@ private theorem hdr_set_wusable_zero {h : FullHdr} (hz : h.wusable = 0#64) :
   cases h; dsimp only at hz; subst hz; rfl
 
 public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : LearnExtraFrame} (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {uip : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hDnl : ∀ a m Q X, detNewLevelSpec a m Q X →
+    (hDnl : ∀ a m Q X, learnDnlSpecWith F a m Q X →
       Γ "kissat_determine_new_level" [i64, i64] [i64] a m Q X)
-    (hBt : ∀ a m Q X, backtrackAfterConflictSpec a m Q X →
+    (hBt : ∀ a m Q X, learnBtSpecWith F a m Q X →
       Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
-    (hAsgn : ∀ a m Q X, assignAtLevelSpec a m Q X →
+    (hAsgn : ∀ a m Q X, learnAsgnSpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
-    (hEsub : ∀ a m Q X, eagerSubsumeSpec a m Q X →
+    (hEsub : ∀ a m Q X, learnEsubSpecWith F a m Q X →
       Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X)
     (hinv : LearnClauseOtfsInvW F0 F_cur hp h ext vs)
     (hcur_pos : 0 < h.cur_level.toNat) (htl_is1 : h.tmp_len.toNat = 1)
     (huip_0 : vs.tmp_lits[0]? = some uip) (huip_lt : uip.toNat < 2 * h.cur_vars.toNat)
     (hent : (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((vs.tmp_lits.take h.tmp_len.toNat).map BitVec.toNat)))
-    (hm : (LearnClauseMem hp h ext vs ⋆ R) m)
+    (hm : (LearnClauseMem hp h ext vs ⋆ (F hp h ⋆ R)) m)
     (hQ : ∀ r h' ext' vs' m', LearnClausePost F0 F_cur hp h h' ext' vs vs' r →
-      (LearnClauseMem hp h' ext' vs' ⋆ R) m' → Q (r, ()) m') :
+      (LearnClauseMem hp h' ext' vs' ⋆ (F hp h' ⋆ R)) m' → Q (r, ()) m') :
     wp Γ Q X
       (Expr.call (as := [i64, i64]) (bs := [i64]) (rs := [i64])
         "kissat_determine_new_level" (Arg.var hp, Arg.imm 0, ()) fun nlvl_res =>
@@ -121,16 +122,13 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rwa [htl_is1, list_take1_eq huip_in huip_0] at hent
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
-  refine hDnl _ _ _ _ ⟨h, _, learnMem_focus_hdr hm, ?_⟩
-  let nlvl_u := detNewLevel h.cur_level h.chrono_levels 0#64
+  refine hDnl _ _ _ _ ⟨h, ext, vs, R, hlen, hm, fun nlvl_u m' _ hnlvl_bds hm' => ?_⟩
   have hnlvl_lt : nlvl_u.toNat < h.cur_level.toNat :=
-    (detNewLevel_bounds hcur_pos (by simpa using hcur_pos)).2
-  have hbt_in := learnMem_carve_sub backtrackArrays_subset_learn backtrackArrays_nodup hm
+    (hnlvl_bds hcur_pos (by simpa using hcur_pos)).2
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
-  refine hBt _ _ _ _ ⟨F0, F_cur, h, vs, _,
-    LearnClauseLengthsOk.toBacktrack hlen, hinv.core,
-    fun _ => by have := hinv.core.cur_level_le; have := hlen.trail_end_le; omega, hbt_in, ?_⟩
+  refine hBt _ _ _ _ ⟨F0, F_cur, h, ext, vs, R, hinv,
+    fun _ => by have := hinv.core.cur_level_le; have := hlen.trail_end_le; omega, hm', ?_⟩
   intro te' prop' cl' unass' ta' ba' hl' qsi' qss' vs_bt m_bt _ hbt hm_bt
   let h_bt := backtrackHdr h te' prop' cl' unass' ta' ba' hl' qsi' qss'
   have hbt_sp := learnSparse_of_backtrack hinv hbt hnlvl_lt
@@ -139,8 +137,8 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hws1_bt : vs_bt.work_stk1 = vs.work_stk1 := hbt.unowned_eq .work_stk1 (by decide)
   have hws2_bt : vs_bt.work_stk2 = vs.work_stk2 := hbt.unowned_eq .work_stk2 (by decide)
   have htmp_bt : vs_bt.tmp_lits = vs.tmp_lits := hbt.unowned_eq .tmp_lits (by decide)
-  have hm_bt' : (LearnClauseMem hp h_bt ext vs_bt ⋆ R) m_bt :=
-    learnMem_merge_sub backtrackArrays_subset_learn backtrackArrays_nodup rfl hbt.unowned_eq hm_bt
+  have hm_bt' : (LearnClauseMem hp h_bt ext vs_bt ⋆ (F hp h_bt ⋆ R)) m_bt := hm_bt
+  clear hm_bt
   have huip_vbd : (uip.setWidth 64).toNat < vs_bt.values.length := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := uip.isLt; omega),
       hbt_sp.lengths.values_len]
@@ -170,12 +168,9 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hte_lt : h_bt.trail_end.toNat < h_bt.cur_vars.toNat :=
           learnOtfs_trail_end_lt_of_unassigned
             (ReduceSparseCoreInvW.toLearnSparse hbt_sp.core).toLearnOtfsCoreInvW huip_lt huip_z
-        have hm_as_in := learnMem_carve_sub assignLvlArrays_subset_learn
-          assignLvlArrays_nodup hm_bt'
         refine wp_call_of_spec _ _ ?_
         dsimp only [vals, Arg.val]
-        refine hAsgn _ _ _ _ ⟨h_bt, vs_bt, _,
-          LearnClauseLengthsOk.toAssignLvl hbt_sp.lengths, hm_as_in, ?_⟩
+        refine hAsgn _ _ _ _ ⟨h_bt, ext, vs_bt, R, hbt_sp.lengths, hm_bt', ?_⟩
         rw [ite_eq_right (fun hbad => by
           simp only [huip_z, ne_eq, not_true_eq_false, or_false] at hbad
           change h.cur_vars.toNat ≤ uip.toNat / 2 ∨ h.max_vars.toNat ≤ h_bt.trail_end.toNat at hbad
@@ -187,11 +182,10 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (unass' := unass') hfl' hph' huip_lt huip_z (Nat.zero_le _)
           (fun h0 => by simp at h0) (fun _ => hent_unit)
           (fun h0 _ => by simp at h0) (fun h0 _ _ => by simp at h0)
-        have hm_f' : (LearnClauseMem hp h_fin ext vs_fin ⋆ R) m_f :=
-          learnMem_merge_sub assignLvlArrays_subset_learn assignLvlArrays_nodup rfl
-            (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm_f
+        have hm_f' : (LearnClauseMem hp h_fin ext vs_fin ⋆ (F hp h_fin ⋆ R)) m_f := hm_f
+        clear hm_f
         refine wp_join_state0 (fun it_v : BitVec 64 => fun m_it =>
-          (LearnClauseMem hp (h_fin.set_iterating it_v) ext vs_fin ⋆ R) m_it) ?_ ?_
+          (LearnClauseMem hp (h_fin.set_iterating it_v) ext vs_fin ⋆ (F hp h_fin ⋆ R)) m_it) ?_ ?_
         · intro _ it_v m_it hm_it
           rw [Blocks.get_here]
           let h_it := h_fin.set_iterating it_v
@@ -204,33 +198,28 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [htmp_bt, huip_0, Option.getD_some]; omega
           refine wp_call_of_spec _ _ ?_
           dsimp only [vals, Arg.val]
-          refine hEsub _ _ _ _ ⟨h_it, vs_fin.lit_mark, vs_fin.values,
-            vs_fin.tmp_lits, vs_fin.arena, vs_fin.last_learned, vs_fin.level, vs_fin.reason, _,
-            LearnClauseSparseInvW.toEagerPre hit_sp htmp_lt (fun hlt => absurd hlt (by decide)),
-            learnMem_open_eagerSub hm_it, ?_⟩
-          intro ag' nr' es' ar' ll' m_sub _ hrel hll_len hll_wf hm_sub
-          let h_sub := eagerSubsumeHdr h_it ag' nr' es'
-          let vs_sub : ArrVals := { vs_fin with arena := ar', last_learned := ll' }
-          have hsub_sp := learnSparse_of_eagerSubsume hit_sp hrel hll_len hll_wf
-          have hm_sub' : (LearnClauseMem hp h_sub ext vs_sub ⋆ R) m_sub :=
-            learnMem_close_eagerSub rfl hm_sub
+          refine hEsub _ _ _ _ ⟨F0, F_cur, h_it, ext, vs_fin, R, hit_sp, htmp_lt,
+            fun hlt => absurd hlt (by decide), by rwa [← hF hp h_fin h_it ⟨rfl, rfl, rfl⟩], ?_⟩
+          intro h_sub vs_sub m_sub hpst_es hm_sub
           sym =>
             fsteps_nogrp
             ftactic =>
               exact hQ 1#64 h_sub ext vs_sub m_sub
-                ⟨rfl, Or.inr (Or.inl rfl), rfl, Nat.le_refl _, rfl, rfl, hws1_bt, hws2_bt,
+                ⟨(show h.CfgEq h_sub from hpst_es.cfg_eq), Or.inr (Or.inl rfl), hpst_es.cur_vars_eq,
+                  hpst_es.fuel_eq ▸ Nat.le_refl _, hpst_es.probing_eq, hpst_es.min_clr_len_eq,
+                  hpst_es.work_stk1_eq.trans hws1_bt, hpst_es.work_stk2_eq.trans hws2_bt,
                   (fun hc => by cases hc), (fun hc => by cases hc),
-                  (fun _ => ⟨hsub_sp, hcl_lt⟩)⟩
-                hm_sub'
+                  (fun _ => ⟨hpst_es.sparse, hpst_es.cur_level_eq.symm ▸ hcl_lt⟩)⟩
+                hm_sub
         · intro Jit hJit
-          clear hm_f
           replace hm_f' := learnMem_focus_hdr hm_f'
           sym =>
             fsteps_nogrp
             · ftactic =>
                 refine hJit 1#64 _ (learnMem_unfocus_hdr ?_)
                 change (Eq ((h_fin.set_iterating 1#64).toBytes.At hp) ⋆
-                  (array64 (hp - 2304#64) ext ⋆ ArrSet h_fin learnClauseArrays vs_fin ⋆ R)) _
+                  (array64 (hp - 2304#64) ext ⋆ ArrSet h_fin learnClauseArrays vs_fin ⋆
+                    (F hp h_fin ⋆ R))) _
                 clear hm_f'; simp only [sep_assoc]; assumption
             · ftactic =>
                 exact hJit h_fin.iterating m_f
@@ -511,6 +500,7 @@ public theorem learn_ins_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-- Shared post-`reduce`/`reduce_purge` exit-and-guard proof used by both pre-GC and retry loop. -/
 private theorem learn_gc_check_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : LearnExtraFrame} (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp nlvl te_bt rr : BitVec 64}
     {h h_r : FullHdr} {ext_r : List (BitVec 64)} {vs vs_r : ArrVals} {uip : BitVec 32}
     {tmp_sw lvl_bt trl_bt : List (BitVec 32)} {vals_bt : List (BitVec 8)}
@@ -527,11 +517,11 @@ private theorem learn_gc_check_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hr_pos : 0 < h_r.cur_level.toNat →
       h_r.cur_level = nlvl ∧ vs_r.values = vals_bt ∧ vs_r.level = lvl_bt ∧
       vs_r.trail = trl_bt ∧ h_r.trail_end = te_bt)
-    (hm_r : (LearnClauseMem hp h_r ext_r vs_r ⋆ R) m_r)
+    (hm_r : (LearnClauseMem hp h_r ext_r vs_r ⋆ (F hp h ⋆ R)) m_r)
     (hQ : ∀ r h' ext' vs' m', LearnClausePost F0 F_cur hp h h' ext' vs vs' r →
-      (LearnClauseMem hp h' ext' vs' ⋆ R) m' → Q (r, ()) m')
+      (LearnClauseMem hp h' ext' vs' ⋆ (F hp h' ⋆ R)) m' → Q (r, ()) m')
     (hJ_ok : ∀ m', (LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt
-      h_r ext_r vs_r ∧ (LearnClauseMem hp h_r ext_r vs_r ⋆ R) m') → J_ok () m') :
+      h_r ext_r vs_r ∧ (LearnClauseMem hp h_r ext_r vs_r ⋆ (F hp h ⋆ R)) m') → J_ok () m') :
     wp Γ Q X
       (Expr.let_
         { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
@@ -585,17 +575,17 @@ private theorem learn_gc_check_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           ⟨hcfg, Or.inr (Or.inr rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2,
             (fun _ => ⟨hr_20 h20, hr_sp, hcl_lt_h⟩),
             (fun hc => by cases hc), (fun hc => by cases hc)⟩
-          (learnMem_unfocus_hdr hm_r)
+          (by rw [← hF hp h h_r ⟨hcfg, hr_cv, hr_mcl⟩]; exact learnMem_unfocus_hdr hm_r)
     · ftactic =>
         exact hQ 0#64 h_r ext_r vs_r m_r
           ⟨hcfg, Or.inl rfl, hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2,
             (fun hc => by cases hc), (fun _ => hr_sp), (fun hc => by cases hc)⟩
-          (learnMem_unfocus_hdr hm_r)
+          (by rw [← hF hp h h_r ⟨hcfg, hr_cv, hr_mcl⟩]; exact learnMem_unfocus_hdr hm_r)
     · ftactic =>
         exact hQ 1#64 h_r ext_r vs_r m_r
           ⟨hcfg, Or.inr (Or.inl rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2,
             (fun hc => by cases hc), (fun hc => by cases hc), (fun _ => ⟨hr_sp, hcl_lt_h⟩)⟩
-          (learnMem_unfocus_hdr hm_r)
+          (by rw [← hF hp h h_r ⟨hcfg, hr_cv, hr_mcl⟩]; exact learnMem_unfocus_hdr hm_r)
     · ftactic =>
         have hcl_eq : h_r.cur_level = nlvl := by assumption
         replace hm_r := learnMem_extract_values (learnMem_unfocus_hdr hm_r)
@@ -607,7 +597,7 @@ private theorem learn_gc_check_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               exact hQ 1#64 h_r ext_r vs_r m_r
                 ⟨hcfg, Or.inr (Or.inl rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2,
                   (fun hc => by cases hc), (fun hc => by cases hc), (fun _ => ⟨hr_sp, hcl_lt_h⟩)⟩
-                (learnMem_repack_values hm_r)
+                (by rw [← hF hp h h_r ⟨hcfg, hr_cv, hr_mcl⟩]; exact learnMem_repack_values hm_r)
           · ftactic =>
               rw [← hvals_ptr] at hm_r
               obtain ⟨_, hr_vals, hr_lvl, hr_trl, hr_te⟩ := hr_pos (hcl_eq ▸ hnlvl_pos)
@@ -616,17 +606,18 @@ private theorem learn_gc_check_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-- Helper executing `if (h->wusable > 0) kissat_defrag_vectors(h);` and jumping to `Jd`. -/
 private theorem learn_opt_defrag_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : LearnExtraFrame} (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp nlvl te_bt : BitVec 64}
     {h h_c : FullHdr} {ext_c : List (BitVec 64)} {vs vs_c : ArrVals}
     {tmp_sw lvl_bt trl_bt : List (BitVec 32)} {vals_bt : List (BitVec 8)}
     {R : Mem 64 → Prop} {m_c : Mem 64} (Jd : Cont [])
-    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+    (hDefrag : ∀ a m Q X, learnDefragSpecWith F a m Q X →
       Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hpre : LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt h_c ext_c vs_c)
-    (hm_c : (LearnClauseMem hp h_c ext_c vs_c ⋆ R) m_c)
+    (hm_c : (LearnClauseMem hp h_c ext_c vs_c ⋆ (F hp h ⋆ R)) m_c)
     (hJd : ∀ h_d vs_d m_d,
       LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt h_d ext_c vs_d →
-      (LearnClauseMem hp h_d ext_c vs_d ⋆ R) m_d → Jd () m_d) :
+      (LearnClauseMem hp h_d ext_c vs_d ⋆ (F hp h ⋆ R)) m_d → Jd () m_d) :
     wp Γ Q X
       (Expr.let_
         { sig := [i64, i64], code := OpCode.add i64,
@@ -643,20 +634,17 @@ private theorem learn_opt_defrag_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hm_d_in := learnMem_carve_sub watchSortArrays_subset_learn watchSortArrays_nodup
-          (learnMem_unfocus_hdr hm_c)
         refine wp_call_of_spec _ _ ?_
         dsimp only [vals, Arg.val]
-        refine hDefrag _ _ _ _ ⟨h_c, vs_c, _,
-          LearnClauseLengthsOk.toWatchSort hpre.sparse.lengths,
-          SparseWatchesInv.toLayout hpre.sparse.core.watches, hm_d_in, ?_⟩
+        refine hDefrag _ _ _ _ ⟨h_c, ext_c, vs_c, R, hpre.sparse.lengths,
+          SparseWatchesInv.toLayout hpre.sparse.core.watches,
+          by
+            rw [← hF hp h h_c ⟨hpre.cfg_eq, hpre.cur_vars_eq, hpre.min_clr_len_eq⟩]
+            exact learnMem_unfocus_hdr hm_c, ?_⟩
         intro wvec' wstk' wsort' wlen' m_d _ _ hwl' hlay' _ hsame' hm_d
         let h_d := defragHdr h_c wlen'
         let vs_d : ArrVals :=
           { vs_c with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
-        have hm_d' : (LearnClauseMem hp h_d ext_c vs_d ⋆ R) m_d :=
-          learnMem_merge_sub watchSortArrays_subset_learn watchSortArrays_nodup rfl
-            (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm_d
         have hd_sp := learnSparse_of_defrag hpre.sparse hwl' hlay' hsame'
         sym =>
           fsteps_nogrp
@@ -665,29 +653,31 @@ private theorem learn_opt_defrag_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               ⟨hpre.cfg_eq, hd_sp, hpre.cur_level_eq, hpre.cur_vars_eq, hpre.fuel_le, hpre.tmp_eq,
                 hpre.tmp_len_eq, hpre.vals_eq, hpre.lvl_eq, hpre.trl_eq, hpre.te_eq,
                 hpre.probing_eq, hpre.min_clr_len_eq, hpre.work_stk1_eq, hpre.work_stk2_eq⟩
-              hm_d'
+              (by
+                rwa [← hF hp h h_d ⟨hpre.cfg_eq, hpre.cur_vars_eq, hpre.min_clr_len_eq⟩] at hm_d)
     · ftactic => exact hJd h_c vs_c m_c hpre (learnMem_unfocus_hdr hm_c)
 
 public theorem learn_pre_gc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : LearnExtraFrame} (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp nlvl te_bt : BitVec 64}
     {h h_bt : FullHdr} {ext : List (BitVec 64)} {vs vs_bt : ArrVals} {uip : BitVec 32}
     {tmp_sw lvl_bt trl_bt : List (BitVec 32)} {vals_bt : List (BitVec 8)}
     {R : Mem 64 → Prop} {m_bt : Mem 64}
-    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+    (hDefrag : ∀ a m Q X, learnDefragSpecWith F a m Q X →
       Γ "kissat_defrag_vectors" [i64] [] a m Q X)
-    (hRed : ∀ a m Q X, reduceSpec a m Q X →
+    (hRed : ∀ a m Q X, learnRedSpecWith F a m Q X →
       Γ "kissat_reduce" [i64, .bool] [i64] a m Q X)
     (hbt_pre : LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt
       h_bt ext vs_bt)
     (huip_lt : uip.toNat < 2 * h.cur_vars.toNat)
     (hnlvl_pos : 0 < nlvl.toNat) (hnlvl_lt : nlvl.toNat < h.cur_level.toNat)
-    (hm_bt : (LearnClauseMem hp h_bt ext vs_bt ⋆ R) m_bt)
+    (hm_bt : (LearnClauseMem hp h_bt ext vs_bt ⋆ (F hp h ⋆ R)) m_bt)
     (hQ : ∀ r h' ext' vs' m', LearnClausePost F0 F_cur hp h h' ext' vs vs' r →
-      (LearnClauseMem hp h' ext' vs' ⋆ R) m' → Q (r, ()) m')
+      (LearnClauseMem hp h' ext' vs' ⋆ (F hp h' ⋆ R)) m' → Q (r, ()) m')
     {k : Expr Val Cont [i64]}
     (hk : ∀ h_gc ext_gc vs_gc m_gc,
       LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt h_gc ext_gc vs_gc →
-      (LearnClauseMem hp h_gc ext_gc vs_gc ⋆ R) m_gc → wp Γ Q X k m_gc) :
+      (LearnClauseMem hp h_gc ext_gc vs_gc ⋆ (F hp h ⋆ R)) m_gc → wp Γ Q X k m_gc) :
     wp Γ Q X
       (Expr.group (sig := [[]])
         (fun _Jgc => Blocks.cons (fun _ => k) Blocks.nil)
@@ -823,7 +813,7 @@ public theorem learn_pre_gc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 Expr.jnz (Arg.var cmp2.1) (Expr.jump J_in.1 ()) (Expr.jump Jgc.1 ()))))) m_bt := by
   refine wp_join_state0 (fun st : FullHdr × List (BitVec 64) × ArrVals => fun m_gc =>
     LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt st.1 st.2.1 st.2.2 ∧
-    (LearnClauseMem hp st.1 st.2.1 st.2.2 ⋆ R) m_gc) ?_ ?_
+    (LearnClauseMem hp st.1 st.2.1 st.2.2 ⋆ (F hp h ⋆ R)) m_gc) ?_ ?_
   · intro _ ⟨h_gc, ext_gc, vs_gc⟩ m_gc ⟨hgc_pre, hm_gc⟩
     dsimp only at hgc_pre hm_gc; rw [Blocks.get_here]
     exact hk h_gc ext_gc vs_gc m_gc hgc_pre hm_gc
@@ -833,12 +823,12 @@ public theorem learn_pre_gc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       rcases hmin.symm with rfl; rw [Blocks.get_here]
       refine wp_join_state0 (fun st : FullHdr × ArrVals => fun m_d =>
         LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt st.1 ext st.2 ∧
-        (LearnClauseMem hp st.1 ext st.2 ⋆ R) m_d) ?_ ?_
+        (LearnClauseMem hp st.1 ext st.2 ⋆ (F hp h ⋆ R)) m_d) ?_ ?_
       · intro _ ⟨h_d, vs_d⟩ m_d ⟨hd_pre, hm_d⟩
         dsimp only at hd_pre hm_d; rw [Blocks.get_here]
         refine wp_join_state0 (fun st : FullHdr × List (BitVec 64) × ArrVals => fun m_3 =>
           LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt st.1 st.2.1 st.2.2 ∧
-          (LearnClauseMem hp st.1 st.2.1 st.2.2 ⋆ R) m_3) ?_ ?_
+          (LearnClauseMem hp st.1 st.2.1 st.2.2 ⋆ (F hp h ⋆ R)) m_3) ?_ ?_
         · intro _ ⟨h_3, ext_3, vs_3⟩ m_3 ⟨h3_pre, hm_3⟩
           dsimp only at h3_pre hm_3; rw [Blocks.get_here]
           sym =>
@@ -849,48 +839,35 @@ public theorem learn_pre_gc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hm_r_in := learnMem_carve_ext_sub reduceArrays_subset_learnClause
-                  reduceArrays_nodup (learnMem_unfocus_hdr hm_d)
                 refine wp_call_of_spec _ _ ?_
                 dsimp only [vals, Arg.val]
-                refine hRed _ _ _ _ ⟨F0, F_cur, h_d, ext, vs_d, _,
-                  hd_pre.sparse.toReduceInvW, hm_r_in, ?_⟩
-                intro rr h_r ext_r vs_r m_r _ _ hr_dom _ hr_fu _ _ hr_20 _ hr_force hm_r
-                have hf := hr_force rfl
-                let vs_p := patchArrs vs_d reduceArrays vs_r
-                have hsp_p := learnSparse_of_reduce hd_pre.sparse hf
-                have hm_p : (LearnClauseMem hp h_r ext_r vs_p ⋆ R) m_r :=
-                  learnMem_merge_patch_ext_sub reduceArrays_subset_learnClause reduceArrays_nodup
-                    hf.cfg_eq hm_r
-                have hws1_p : vs_p.work_stk1 = vs.work_stk1 :=
-                  (patchArrs_mem vs_d reduceArrays vs_r (a := .work_stk1) (by decide)).trans
-                    (hf.work_stk1_eq.trans hd_pre.work_stk1_eq)
-                have hws2_p : vs_p.work_stk2 = vs.work_stk2 :=
-                  (patchArrs_mem vs_d reduceArrays vs_r (a := .work_stk2) (by decide)).trans
-                    (hf.work_stk2_eq.trans hd_pre.work_stk2_eq)
-                have htmp_p : vs_p.tmp_lits = tmp_sw :=
-                  (patchArrs_not_mem vs_d reduceArrays vs_r (a := .tmp_lits) (by decide)).trans
-                    hd_pre.tmp_eq
-                exact learn_gc_check_wp J3 (hd_pre.cfg_eq.trans hf.cfg_eq) hsp_p hr_dom hr_20
-                  hnlvl_pos hnlvl_lt (by rw [← hd_pre.cur_level_eq]; exact hf.cur_level_le)
-                  (hf.cur_vars_eq.trans hd_pre.cur_vars_eq) (Nat.le_trans hr_fu hd_pre.fuel_le)
-                  htmp_p (hf.tmp_len_eq.trans hd_pre.tmp_len_eq)
-                  (hf.probing_eq.trans hd_pre.probing_eq)
-                  (hf.min_clr_len_eq.trans hd_pre.min_clr_len_eq) hws1_p hws2_p huip_lt
+                refine hRed _ _ _ _ ⟨rfl, F0, F_cur, h_d, ext, vs_d, R, hd_pre.sparse,
+                  by
+                    rw [← hF hp h h_d ⟨hd_pre.cfg_eq, hd_pre.cur_vars_eq, hd_pre.min_clr_len_eq⟩]
+                    exact learnMem_unfocus_hdr hm_d, ?_⟩
+                intro rr h_r ext_r vs_r m_r hpst hm_r
+                exact learn_gc_check_wp hF J3 (hd_pre.cfg_eq.trans hpst.cfg_eq) hpst.sparse
+                  hpst.ret_cases hpst.unsat_of_20 hnlvl_pos hnlvl_lt
+                  (by rw [← hd_pre.cur_level_eq]; exact hpst.cur_level_le)
+                  (hpst.cur_vars_eq.trans hd_pre.cur_vars_eq)
+                  (Nat.le_trans hpst.fuel_le hd_pre.fuel_le)
+                  (hpst.tmp_eq.trans hd_pre.tmp_eq) (hpst.tmp_len_eq.trans hd_pre.tmp_len_eq)
+                  (hpst.probing_eq.trans hd_pre.probing_eq)
+                  (hpst.min_clr_len_eq.trans hd_pre.min_clr_len_eq)
+                  (hpst.work_stk1_eq.trans hd_pre.work_stk1_eq)
+                  (hpst.work_stk2_eq.trans hd_pre.work_stk2_eq) huip_lt
                   (fun hpos => by
-                    obtain ⟨h1, h2, h3, h4, _, h6⟩ := hf.trail_pres hpos
-                    exact ⟨h1.trans hd_pre.cur_level_eq,
-                      (patchArrs_mem vs_d reduceArrays vs_r (a := .values) (by decide)).trans
-                        (h2.trans hd_pre.vals_eq),
-                      (patchArrs_mem vs_d reduceArrays vs_r (a := .level) (by decide)).trans
-                        (h3.trans hd_pre.lvl_eq),
-                      (patchArrs_mem vs_d reduceArrays vs_r (a := .trail) (by decide)).trans
-                        (h4.trans hd_pre.trl_eq),
-                      h6.trans hd_pre.te_eq⟩)
-                  hm_p hQ (fun m' hst => hJ3 (h_r, ext_r, vs_p) m' hst)
+                    obtain ⟨h1, h2, h3, h4, h5⟩ := hpst.trail_pres hpos
+                    exact ⟨h1.trans hd_pre.cur_level_eq, h2.trans hd_pre.vals_eq,
+                      h3.trans hd_pre.lvl_eq, h4.trans hd_pre.trl_eq, h5.trans hd_pre.te_eq⟩)
+                  (by
+                    rwa [← hF hp h h_r ⟨hd_pre.cfg_eq.trans hpst.cfg_eq,
+                      hpst.cur_vars_eq.trans hd_pre.cur_vars_eq,
+                      hpst.min_clr_len_eq.trans hd_pre.min_clr_len_eq⟩] at hm_r)
+                  hQ (fun m' hst => hJ3 (h_r, ext_r, vs_r) m' hst)
             · ftactic => exact hJ3 (h_d, ext, vs_d) m_d ⟨hd_pre, learnMem_unfocus_hdr hm_d⟩
       · intro Jdef hJdef
-        exact learn_opt_defrag_wp Jdef hDefrag hbt_pre hm_bt
+        exact learn_opt_defrag_wp hF Jdef hDefrag hbt_pre hm_bt
           (fun h_d vs_d m_d hd hm => hJdef (h_d, vs_d) m_d ⟨hd, hm⟩)
     · intro J_in hJ_in
       have hm_btf := learnMem_focus_hdr hm_bt
@@ -905,27 +882,28 @@ public theorem learn_pre_gc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 /-! ## 4. 3-Step Retry Loop Step (`learn_retry_step_wp`) -/
 
 public theorem learn_retry_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : LearnExtraFrame} (hF : ∀ hp h₁ h₂, LearnFrameInv h₁ h₂ → F hp h₁ = F hp h₂)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp nlvl step te_bt : BitVec 64}
     {h h_lp : FullHdr} {ext_lp : List (BitVec 64)} {vs vs_lp : ArrVals} {uip : BitVec 32}
     {tmp_sw lvl_bt trl_bt : List (BitVec 32)} {vals_bt : List (BitVec 8)}
     {R : Mem 64 → Prop} {mL : Mem 64}
-    (hDefrag : ∀ a m Q X, defragVectorsSpec a m Q X →
+    (hDefrag : ∀ a m Q X, learnDefragSpecWith F a m Q X →
       Γ "kissat_defrag_vectors" [i64] [] a m Q X)
-    (hRed : ∀ a m Q X, reduceSpec a m Q X →
+    (hRed : ∀ a m Q X, learnRedSpecWith F a m Q X →
       Γ "kissat_reduce" [i64, .bool] [i64] a m Q X)
-    (hRedPurge : ∀ a m Q X, reducePurgeSpec a m Q X →
+    (hRedPurge : ∀ a m Q X, learnRedPurgeSpecWith F a m Q X →
       Γ "kissat_reduce_purge" [i64] [i64] a m Q X)
     (hlp_pre : LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt
       h_lp ext_lp vs_lp)
     (huip_lt : uip.toNat < 2 * h.cur_vars.toNat)
     (hnlvl_pos : 0 < nlvl.toNat) (hnlvl_lt : nlvl.toNat < h.cur_level.toNat)
-    (hmL : (LearnClauseMem hp h_lp ext_lp vs_lp ⋆ R) mL)
+    (hmL : (LearnClauseMem hp h_lp ext_lp vs_lp ⋆ (F hp h ⋆ R)) mL)
     (hQ : ∀ r h' ext' vs' m', LearnClausePost F0 F_cur hp h h' ext' vs vs' r →
-      (LearnClauseMem hp h' ext' vs' ⋆ R) m' → Q (r, ()) m')
+      (LearnClauseMem hp h' ext' vs' ⋆ (F hp h' ⋆ R)) m' → Q (r, ()) m')
     (J1 : Cont [])
     (hJ1 : ∀ h_pre ext_pre vs_pre m_pre,
       LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt h_pre ext_pre vs_pre →
-      (LearnClauseMem hp h_pre ext_pre vs_pre ⋆ R) m_pre → J1 () m_pre) :
+      (LearnClauseMem hp h_pre ext_pre vs_pre ⋆ (F hp h ⋆ R)) m_pre → J1 () m_pre) :
     wp Γ Q X
       (Expr.let_
         { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
@@ -1002,14 +980,14 @@ public theorem learn_retry_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic =>
         refine wp_join_state0 (fun st : FullHdr × ArrVals => fun m_d =>
           LcAddClPre F0 F_cur hp h vs nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt st.1 ext_lp st.2 ∧
-          (LearnClauseMem hp st.1 ext_lp st.2 ⋆ R) m_d) ?_ ?_
+          (LearnClauseMem hp st.1 ext_lp st.2 ⋆ (F hp h ⋆ R)) m_d) ?_ ?_
         · intro _ ⟨h_d, vs_d⟩ m_d ⟨hd_pre, hm_d⟩
           dsimp only at hd_pre hm_d; rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
             ftactic => exact hJ1 h_d ext_lp vs_d m_d hd_pre hm_d
         · intro Jd hJd
-          exact learn_opt_defrag_wp Jd hDefrag hlp_pre hmL
+          exact learn_opt_defrag_wp hF Jd hDefrag hlp_pre hmL
             (fun h_d vs_d m_d hd hm => hJd (h_d, vs_d) m_d ⟨hd, hm⟩)
     · ftactic =>
         refine wp_join_state (ts := [i64])
@@ -1024,99 +1002,78 @@ public theorem learn_retry_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (0 < h_r.cur_level.toNat →
               h_r.cur_level = nlvl ∧ vs_r.values = vals_bt ∧ vs_r.level = lvl_bt ∧
               vs_r.trail = trl_bt ∧ h_r.trail_end = te_bt) ∧
-            (LearnClauseMem hp h_r ext_r vs_r ⋆ R) m_r) ?_ ?_
+            (LearnClauseMem hp h_r ext_r vs_r ⋆ (F hp h ⋆ R)) m_r) ?_ ?_
         · intro _ ⟨gr, h_r, ext_r, vs_r⟩ m_r
             ⟨hcfg, hr_sp, hr_dom, hr_20, hr_cl, hr_cv, hr_fu, hr_tmp, hr_tl, hr_prb, hr_mcl,
               hr_ws1, hr_ws2, hr_pos, hm_r⟩
           rw [Blocks.get_here]
-          exact learn_gc_check_wp J1 hcfg hr_sp hr_dom hr_20 hnlvl_pos hnlvl_lt hr_cl hr_cv hr_fu
-            hr_tmp hr_tl hr_prb hr_mcl hr_ws1 hr_ws2 huip_lt hr_pos hm_r hQ
+          exact learn_gc_check_wp hF J1 hcfg hr_sp hr_dom hr_20 hnlvl_pos hnlvl_lt hr_cl hr_cv
+            hr_fu hr_tmp hr_tl hr_prb hr_mcl hr_ws1 hr_ws2 huip_lt hr_pos hm_r hQ
             (fun m' ⟨hpre', hm'⟩ => hJ1 h_r ext_r vs_r m' hpre' hm')
         · intro Jr hJr
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hm_r_in := learnMem_carve_ext_sub reduceArrays_subset_learnClause
-                  reduceArrays_nodup hmL
                 refine wp_call_of_spec _ _ ?_
                 dsimp only [vals, Arg.val]
-                refine hRed _ _ _ _ ⟨F0, F_cur, h_lp, ext_lp, vs_lp, _,
-                  hlp_pre.sparse.toReduceInvW, hm_r_in, ?_⟩
-                intro rr h_r ext_r vs_r m_r _ _ hr_dom _ hr_fu _ _ hr_20 _ hr_force hm_r
-                have hf := hr_force rfl
-                let vs_p := patchArrs vs_lp reduceArrays vs_r
-                have hsp_p := learnSparse_of_reduce hlp_pre.sparse hf
-                have hm_p : (LearnClauseMem hp h_r ext_r vs_p ⋆ R) m_r :=
-                  learnMem_merge_patch_ext_sub reduceArrays_subset_learnClause reduceArrays_nodup
-                    hf.cfg_eq hm_r
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    exact hJr (rr, h_r, ext_r, vs_p) m_r
-                      ⟨hlp_pre.cfg_eq.trans hf.cfg_eq, hsp_p, hr_dom, hr_20,
-                        by rw [← hlp_pre.cur_level_eq]; exact hf.cur_level_le,
-                        hf.cur_vars_eq.trans hlp_pre.cur_vars_eq,
-                        Nat.le_trans hr_fu hlp_pre.fuel_le,
-                        (patchArrs_not_mem vs_lp reduceArrays vs_r (a := .tmp_lits)
-                          (by decide)).trans hlp_pre.tmp_eq,
-                        hf.tmp_len_eq.trans hlp_pre.tmp_len_eq,
-                        hf.probing_eq.trans hlp_pre.probing_eq,
-                        hf.min_clr_len_eq.trans hlp_pre.min_clr_len_eq,
-                        (patchArrs_mem vs_lp reduceArrays vs_r (a := .work_stk1)
-                          (by decide)).trans (hf.work_stk1_eq.trans hlp_pre.work_stk1_eq),
-                        (patchArrs_mem vs_lp reduceArrays vs_r (a := .work_stk2)
-                          (by decide)).trans (hf.work_stk2_eq.trans hlp_pre.work_stk2_eq),
-                        fun hpos => by
-                          obtain ⟨h1, h2, h3, h4, _, h6⟩ := hf.trail_pres hpos
-                          exact ⟨h1.trans hlp_pre.cur_level_eq,
-                            (patchArrs_mem vs_lp reduceArrays vs_r (a := .values)
-                              (by decide)).trans (h2.trans hlp_pre.vals_eq),
-                            (patchArrs_mem vs_lp reduceArrays vs_r (a := .level)
-                              (by decide)).trans (h3.trans hlp_pre.lvl_eq),
-                            (patchArrs_mem vs_lp reduceArrays vs_r (a := .trail)
-                              (by decide)).trans (h4.trans hlp_pre.trl_eq),
-                            h6.trans hlp_pre.te_eq⟩,
-                        hm_p⟩
-            · ftactic =>
-                have hm_r_in := learnMem_carve_ext_sub reducePurgeArrays_subset_learn
-                  reducePurgeArrays_nodup hmL
-                refine wp_call_of_spec _ _ ?_
-                dsimp only [vals, Arg.val]
-                refine hRedPurge _ _ _ _ ⟨F0, F_cur, h_lp, ext_lp, vs_lp, _,
-                  LearnClauseSparseInvW.toReducePurgeInvW hlp_pre.sparse, hm_r_in, ?_⟩
+                refine hRed _ _ _ _ ⟨rfl, F0, F_cur, h_lp, ext_lp, vs_lp, R, hlp_pre.sparse,
+                  by rwa [← hF hp h h_lp ⟨hlp_pre.cfg_eq, hlp_pre.cur_vars_eq,
+                    hlp_pre.min_clr_len_eq⟩], ?_⟩
                 intro rr h_r ext_r vs_r m_r hpst hm_r
-                let vs_p := patchArrs vs_lp reducePurgeArrays vs_r
-                have hsp_p := learnSparse_of_reducePurge hlp_pre.sparse hpst
-                have hm_p : (LearnClauseMem hp h_r ext_r vs_p ⋆ R) m_r :=
-                  learnMem_merge_patch_ext_sub reducePurgeArrays_subset_learn
-                    reducePurgeArrays_nodup hpst.cfg_eq hm_r
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    exact hJr (rr, h_r, ext_r, vs_p) m_r
-                      ⟨hlp_pre.cfg_eq.trans hpst.cfg_eq, hsp_p, hpst.ret_cases, hpst.unsat_of_20,
+                    exact hJr (rr, h_r, ext_r, vs_r) m_r
+                      ⟨hlp_pre.cfg_eq.trans hpst.cfg_eq, hpst.sparse, hpst.ret_cases,
+                        hpst.unsat_of_20,
                         by rw [← hlp_pre.cur_level_eq]; exact hpst.cur_level_le,
                         hpst.cur_vars_eq.trans hlp_pre.cur_vars_eq,
                         Nat.le_trans hpst.fuel_le hlp_pre.fuel_le,
-                        (patchArrs_not_mem vs_lp reducePurgeArrays vs_r (a := .tmp_lits)
-                          (by decide)).trans hlp_pre.tmp_eq,
+                        hpst.tmp_eq.trans hlp_pre.tmp_eq,
                         hpst.tmp_len_eq.trans hlp_pre.tmp_len_eq,
                         hpst.probing_eq.trans hlp_pre.probing_eq,
                         hpst.min_clr_len_eq.trans hlp_pre.min_clr_len_eq,
-                        (patchArrs_not_mem vs_lp reducePurgeArrays vs_r (a := .work_stk1)
-                          (by decide)).trans hlp_pre.work_stk1_eq,
-                        (patchArrs_not_mem vs_lp reducePurgeArrays vs_r (a := .work_stk2)
-                          (by decide)).trans hlp_pre.work_stk2_eq,
+                        hpst.work_stk1_eq.trans hlp_pre.work_stk1_eq,
+                        hpst.work_stk2_eq.trans hlp_pre.work_stk2_eq,
                         fun hpos => by
-                          obtain ⟨h1, h2, h3, h4, _, h6⟩ := hpst.trail_pres hpos
-                          exact ⟨h1.trans hlp_pre.cur_level_eq,
-                            (patchArrs_mem vs_lp reducePurgeArrays vs_r (a := .values)
-                              (by decide)).trans (h2.trans hlp_pre.vals_eq),
-                            (patchArrs_mem vs_lp reducePurgeArrays vs_r (a := .level)
-                              (by decide)).trans (h3.trans hlp_pre.lvl_eq),
-                            (patchArrs_mem vs_lp reducePurgeArrays vs_r (a := .trail)
-                              (by decide)).trans (h4.trans hlp_pre.trl_eq),
-                            h6.trans hlp_pre.te_eq⟩,
-                        hm_p⟩
+                          obtain ⟨h1, h2, h3, h4, h5⟩ := hpst.trail_pres hpos
+                          exact ⟨h1.trans hlp_pre.cur_level_eq, h2.trans hlp_pre.vals_eq,
+                            h3.trans hlp_pre.lvl_eq, h4.trans hlp_pre.trl_eq,
+                            h5.trans hlp_pre.te_eq⟩,
+                        by
+                          rwa [← hF hp h h_r ⟨hlp_pre.cfg_eq.trans hpst.cfg_eq,
+                            hpst.cur_vars_eq.trans hlp_pre.cur_vars_eq,
+                            hpst.min_clr_len_eq.trans hlp_pre.min_clr_len_eq⟩] at hm_r⟩
+            · ftactic =>
+                refine wp_call_of_spec _ _ ?_
+                dsimp only [vals, Arg.val]
+                refine hRedPurge _ _ _ _ ⟨F0, F_cur, h_lp, ext_lp, vs_lp, R, hlp_pre.sparse,
+                  by rwa [← hF hp h h_lp ⟨hlp_pre.cfg_eq, hlp_pre.cur_vars_eq,
+                    hlp_pre.min_clr_len_eq⟩], ?_⟩
+                intro rr h_r ext_r vs_r m_r hpst hm_r
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    exact hJr (rr, h_r, ext_r, vs_r) m_r
+                      ⟨hlp_pre.cfg_eq.trans hpst.cfg_eq, hpst.sparse, hpst.ret_cases,
+                        hpst.unsat_of_20,
+                        by rw [← hlp_pre.cur_level_eq]; exact hpst.cur_level_le,
+                        hpst.cur_vars_eq.trans hlp_pre.cur_vars_eq,
+                        Nat.le_trans hpst.fuel_le hlp_pre.fuel_le,
+                        hpst.tmp_eq.trans hlp_pre.tmp_eq,
+                        hpst.tmp_len_eq.trans hlp_pre.tmp_len_eq,
+                        hpst.probing_eq.trans hlp_pre.probing_eq,
+                        hpst.min_clr_len_eq.trans hlp_pre.min_clr_len_eq,
+                        hpst.work_stk1_eq.trans hlp_pre.work_stk1_eq,
+                        hpst.work_stk2_eq.trans hlp_pre.work_stk2_eq,
+                        fun hpos => by
+                          obtain ⟨h1, h2, h3, h4, h5⟩ := hpst.trail_pres hpos
+                          exact ⟨h1.trans hlp_pre.cur_level_eq, h2.trans hlp_pre.vals_eq,
+                            h3.trans hlp_pre.lvl_eq, h4.trans hlp_pre.trl_eq,
+                            h5.trans hlp_pre.te_eq⟩,
+                        by
+                          rwa [← hF hp h h_r ⟨hlp_pre.cfg_eq.trans hpst.cfg_eq,
+                            hpst.cur_vars_eq.trans hlp_pre.cur_vars_eq,
+                            hpst.min_clr_len_eq.trans hlp_pre.min_clr_len_eq⟩] at hm_r⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Learn

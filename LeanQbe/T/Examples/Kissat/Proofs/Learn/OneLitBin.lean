@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_one_literal_on_conflic
 public import LeanQbe.T.Examples.Kissat.Src.Learn
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitCtx
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -209,18 +210,19 @@ private theorem oneLit_bin_ret0_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     on_0 := fun _ => ⟨cut1, hobt.hw1.cut_le, hobt.hw1,
       hobt.cl1_eq.symm ▸ hcl_pos, hobt.confl1⟩ }
 
-public theorem oneLit_bin_branch_wp (Γ : Env)
-    (hDet : ∀ args m Q X, detNewLevelSpec args m Q X →
+public theorem oneLit_bin_branch_wp (Γ : Env) (F : OneLitExtraFrame)
+    (hDet : ∀ args m Q X, oneLitDetSpecWith F args m Q X →
       Γ "kissat_determine_new_level" [i64, i64] [i64] args m Q X)
-    (hBt : ∀ args m Q X, backtrackAfterConflictSpec args m Q X →
+    (hBt : ∀ args m Q X, oneLitBtSpecWith F args m Q X →
       Γ "kissat_backtrack_after_conflict" [i64, i64] [] args m Q X)
-    (hAss : ∀ args m Q X, assignAtLevelSpec args m Q X →
+    (hAss : ∀ args m Q X, oneLitAsgnSpecWith F args m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] args m Q X)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat} {hp : BitVec 64}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hlen : OneLitLengthsOk h vs) (hw : LearnCutCoreInvW F0 F_cur cut h vs)
     (hconfl : LearnConflictOkCut F_cur cut h vs) (hbin : h.confl_type = 1#64)
-    (hm : (OneLitMem hp h vs ⋆ R) m) (hQ : OneLitPost F0 F_cur hp h vs R Q) :
+    (hm : (OneLitMem hp h vs ⋆ (F hp h ⋆ R)) m)
+    (hQ : OneLitPostF F0 F_cur hp h vs F R Q) :
     Func.wp Γ kissat_one_literal_on_conflict_level_body (hp, ()) m Q X := by
   have hmv := hlen.max_vars_lt; unfold dimacsBound at hmv
   have hcv_le := hlen.cur_vars_le
@@ -295,7 +297,7 @@ public theorem oneLit_bin_branch_wp (Γ : Env)
                 exact Nat.pos_of_ne_zero fun hz => hne (BitVec.eq_of_toNat_eq hz)
               refine wp_join_state0 (fun st : FullHdr × ArrVals × Nat => fun m1 =>
                 OneLitBtInv F0 F_cur h st.1 vs st.2.1 st.2.2 clvlv.toNat ∧
-                (OneLitMem hp st.1 st.2.1 ⋆ R) m1) ?_ ?_
+                (OneLitMem hp st.1 st.2.1 ⋆ (F hp st.1 ⋆ R)) m1) ?_ ?_
               · intro _ ⟨h1, vs1, cut1⟩ m1 ⟨hobt, hm1⟩
                 dsimp only at hobt hm1
                 rw [Blocks.get_here]
@@ -333,30 +335,27 @@ public theorem oneLit_bin_branch_wp (Γ : Env)
                           · intro _ jv m_j ⟨hm_j, hj_eq⟩
                             rcases hm_j.symm with rfl; subst hj_eq; rw [Blocks.get_here]
                             apply wp_call_of_spec; apply hDet
-                            refine ⟨h1, ArrSet h1 oneLitArrays vs1 ⋆ R,
-                              by rw [sep_assoc] at hm1; exact hm1, ?_⟩
-                            let nlvl := detNewLevel h1.cur_level h1.chrono_levels jlvlv
-                            obtain ⟨hjl_le_nl, hnl_lt⟩ := detNewLevel_bounds
+                            dsimp only [vals, Arg.val]
+                            refine ⟨h1, vs1, R, hobt.len1, hm1, fun nlvl m1' _ hnlvl_bds hm1' => ?_⟩
+                            obtain ⟨hjl_le_nl, hnl_lt⟩ := hnlvl_bds
                               (hobt.cl1_eq.symm ▸ hcl_pos) (hobt.cl1_eq.symm ▸ hjlt)
                             rw [hobt.cl1_eq] at hnl_lt
                             apply wp_call_of_spec; apply hBt
-                            refine ⟨F0, F_cur, h1, vs1,
-                              ArrSet h1 (oneLitArrays.filter (· ∉ backtrackArrays)) vs1 ⋆ R,
-                              OneLitLengthsOk.toBacktrack hobt.len1,
+                            dsimp only [vals, Arg.val]
+                            refine ⟨F0, F_cur, h1, vs1, R, hobt.len1,
                               hobt.hw1.toLearnOtfsCoreInvW,
                               fun hlt => by
                                 have := hobt.hw1.cur_level_le; have := hobt.len1.trail_end_le
                                 have hmv1 := hobt.len1.max_vars_lt
                                 have hcv1 := hobt.len1.cur_vars_le
                                 unfold dimacsBound at hmv1; omega,
-                              oneLitMem_carve_bt hm1,
-                              fun te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2 vs2 m2 hbt2 hm2_c =>
+                              hm1',
+                              fun te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2 vs2 m2 hbt2 hm2 =>
                                 ?_⟩
-                            dsimp only [Arg.val] at hbt2 ⊢
+                            dsimp only [Arg.val] at hbt2 hm2 ⊢
                             let h2 := backtrackHdr h1 te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2
+                            change (OneLitMem hp h2 vs2 ⋆ (F hp h2 ⋆ R)) m2 at hm2
                             have hcv2n : h2.cur_vars.toNat = h1.cur_vars.toNat := rfl
-                            have hm2 : (OneLitMem hp h2 vs2 ⋆ R) m2 :=
-                              oneLitMem_merge_bt rfl hbt2.unowned_eq hm2_c
                             have hw2 : LearnSparseCoreInvW F0 F_cur h2 vs2 :=
                               hbt2.sparse_of_otfs (by rw [hobt.cl1_eq]; exact hnl_lt)
                             have hlen2 : OneLitLengthsOk h2 vs2 :=
@@ -456,11 +455,8 @@ public theorem oneLit_bin_branch_wp (Γ : Env)
                                     fsteps_nogrp
                                     ftactic =>
                                       apply wp_call_of_spec; apply hAss
-                                      refine ⟨h2, vs2,
-                                        ArrSet h2 (oneLitArrays.filter (· ∉ assignLvlArrays))
-                                          vs2 ⋆ R,
-                                        OneLitLengthsOk.toAssignLvl hlen2,
-                                        oneLitMem_carve_assign hm2, ?_⟩
+                                      dsimp only [vals, Arg.val]
+                                      refine ⟨h2, vs2, R, hlen2, hm2, ?_⟩
                                       dsimp only [Arg.val]
                                       have hng : ¬ (h2.cur_vars.toNat ≤ forced.toNat / 2 ∨
                                           h2.max_vars.toNat ≤ h2.trail_end.toNat ∨
@@ -471,15 +467,13 @@ public theorem oneLit_bin_branch_wp (Γ : Env)
                                           (unass3 := h2.unassigned) hlen2.flags_len
                                           hlen2.phases_len).1
                                       simp only [hng, ↓reduceIte]
-                                      intro flags3 unass3 phases3 m3 hfl3 hph3 hm3_c
+                                      intro flags3 unass3 phases3 m3 hfl3 hph3 hm3
                                       have hpost := (bin_jr_ret1_post hobt hjl_le_nl hnl_lt hbt2
                                         hforced_lt hforced_lvl hjr_ne hjr_hi hot_lt hent_j hot_f
                                         hot_lv (unass3 := unass3) hfl3 hph3).2
                                       sym =>
                                         fsteps_nogrp
-                                        ftactic =>
-                                          exact hQ 1#64 _ _ m3 hpost
-                                            (oneLitMem_merge_assign rfl hm3_c)
+                                        ftactic => exact hQ 1#64 _ _ m3 hpost hm3
                                 · intro Jol hJol
                                   replace hm2 := oneLitMem_extract_reason hm2
                                   have ho_rsn : ((other >>> 1#32).setWidth 64).toNat <
@@ -578,12 +572,11 @@ public theorem oneLit_bin_branch_wp (Γ : Env)
                   · ftactic =>
                       have hlt_cl : clvlv.toNat < h.cur_level.toNat := by assumption
                       apply wp_call_of_spec; apply hBt
-                      refine ⟨F0, F_cur, h, vs,
-                        ArrSet h (oneLitArrays.filter (· ∉ backtrackArrays)) vs ⋆ R,
-                        OneLitLengthsOk.toBacktrack hlen, hw.toLearnOtfsCoreInvW,
+                      dsimp only [vals, Arg.val]
+                      refine ⟨F0, F_cur, h, vs, R, hlen, hw.toLearnOtfsCoreInvW,
                         fun _ => by
                           have := hw.cur_level_le; have := hlen.trail_end_le; omega,
-                        oneLitMem_carve_bt (oneLitMem_repack_level hm),
+                        oneLitMem_repack_level hm,
                         fun te1 prop1 cl1 unass1 ta1 ba1 hl1 qsi1 qss1 vs1 m1 hbt1 hm1_c => ?_⟩
                       have hbt_lt : ∀ l,
                           (h.confl_type = 1#64 ∧ (l = h.confl_lit0.toNat ∨
@@ -600,9 +593,7 @@ public theorem oneLit_bin_branch_wp (Γ : Env)
                         hlt_cl hbt_lt hbt1
                       sym =>
                         fsteps_nogrp
-                        ftactic =>
-                          exact hJbt (_, vs1, cut1) m1
-                            ⟨hobt, oneLitMem_merge_bt rfl hbt1.unowned_eq hm1_c⟩
+                        ftactic => exact hJbt (_, vs1, cut1) m1 ⟨hobt, hm1_c⟩
                   · ftactic =>
                       have hle_cl : h.cur_level.toNat ≤ clvlv.toNat := by
                         have hnot : ¬ clvlv.toNat < h.cur_level.toNat := by assumption
