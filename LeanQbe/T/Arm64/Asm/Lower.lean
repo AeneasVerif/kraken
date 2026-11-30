@@ -161,7 +161,7 @@ public structure Pass1State where
   poolMap : Std.HashMap UInt64 Nat := {}
   poolVals : Array UInt64 := #[]
 
-public def runPass1 (loopAlign : Bool) (loopHdrs : Std.HashSet String)
+@[expose] public def runPass1 (loopAlign : Bool) (loopHdrs : Std.HashSet String)
     (dirs : List Directive) : Except String Pass1State := do
   let mut st : Pass1State := {}
   for d in dirs do
@@ -201,7 +201,7 @@ public def runPass1 (loopAlign : Bool) (loopHdrs : Std.HashSet String)
       throw "Lower: .word directive is not supported in AArch64 code stream"
   pure st
 
-public def buildGlobalSet (globals : List String)
+@[expose] public def buildGlobalSet (globals : List String)
     (labelsMap : Std.HashMap String Nat) : Except String (Std.HashSet String) := do
   let mut gset : Std.HashSet String := {}
   for g in globals do
@@ -216,9 +216,11 @@ public def buildGlobalSet (globals : List String)
 
 /-- Lower `dirs : List Kraken.AArch64.Directive` with exported `.globl` names `globals`
 into a `LoweredModule`. When `loopAlign = true`, backward-branch loop headers are padded
-with `.p2align 4` `NOP` words. -/
+with `.p2align 4` `NOP` words. When `bindDefinedGlobalsLocally = true`, intra-module `B`/`BL`
+calls/jumps to defined globals resolve directly to PC-relative offsets with zero relocations. -/
 @[expose] public def lowerDirectives (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String LoweredModule := do
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
+    Except String LoweredModule := do
   let loopHdrs : Std.HashSet String :=
     if loopAlign then
       (LeanQbe.T.Arm64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
@@ -231,7 +233,7 @@ with `.p2align 4` `NOP` words. -/
   let poolStart := if needPadWord then codeEnd + 4 else codeEnd
   let isLoopHdr : String → Bool := fun l => loopAlign && loopHdrs.contains l
   let isGlobalOrExt : String → Bool := fun sym =>
-    globalSet.contains sym || !st.labelsMap.contains sym
+    (!bindDefinedGlobalsLocally && globalSet.contains sym) || !st.labelsMap.contains sym
   let resolveLabelAt : Nat → String → Except String Int := fun insPc sym =>
     match st.labelsMap.get? sym with
     | some targetPc => .ok ((targetPc : Int) - (insPc : Int))
@@ -258,11 +260,12 @@ with `.p2align 4` `NOP` words. -/
 
 /-- Lower a single named AArch64 function (`name`, `dirs`) into a `LoweredModule`. -/
 @[expose] public def lowerFn (name : String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String LoweredModule :=
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
+    Except String LoweredModule :=
   let body := match dirs with
     | .label l :: _ => if l == name then dirs else .label name :: dirs
     | _ => .label name :: dirs
-  lowerDirectives [name] body loopAlign
+  lowerDirectives [name] body loopAlign bindDefinedGlobalsLocally
 
 /-- Normalize `(name, dirs)` pairs into a flat directive stream and global symbol list. -/
 @[expose] public def flattenDirModule (fns : List (String × List Directive)) :
@@ -276,17 +279,20 @@ with `.p2align 4` `NOP` words. -/
   (globals, dirs)
 
 /-- Lower a module of named AArch64 functions (`List (String × List Directive)`) into a
-single `LoweredModule` with intra-module `.globl` call relocations preserved. -/
+single `LoweredModule`. -/
 @[expose] public def lowerDirModule (fns : List (String × List Directive))
-    (loopAlign : Bool := true) : Except String LoweredModule :=
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
+    Except String LoweredModule :=
   let (globals, dirs) := flattenDirModule fns
-  lowerDirectives globals dirs loopAlign
+  lowerDirectives globals dirs loopAlign bindDefinedGlobalsLocally
 
 /-- Lower a module of named AArch64 instruction lists (`List (String × List Instr)`)
 into a `LoweredModule`. -/
 @[expose] public def lowerInstrModule (fns : List (String × List Instr))
-    (loopAlign : Bool := true) : Except String LoweredModule :=
-  lowerDirModule (fns.map fun (nm, is) => (nm, is.map Kraken.Directive.instr)) loopAlign
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
+    Except String LoweredModule :=
+  lowerDirModule (fns.map fun (nm, is) => (nm, is.map Kraken.Directive.instr))
+    loopAlign bindDefinedGlobalsLocally
 
 /-- Append little-endian encoded 32-bit machine words for `insns` onto `buf`. -/
 @[expose] public def emitInsns (insns : List LoweredInsn)

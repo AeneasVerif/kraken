@@ -76,6 +76,7 @@ timeout 30 python3 -B - "$BASE" "$ROOT" <<'PY'
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 base = sys.argv[1]
@@ -85,18 +86,38 @@ from lean_imports import (  # noqa: E402
     TOP_DECL_RE,
     is_kraken_path,
     parse_diff_changed_lines,
+    parse_imports_text,
     strip_lean_code,
 )
 
 UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
 PUBLIC_SECTION_RE = re.compile(r"^(?:@\[[^\]]*\]\s+)*public\s+section(?:\s|$)")
+KISSAT_SPEC_PREFIX = "LeanQbe/T/Examples/Kissat/Spec/"
 KISSAT_PROOFS_PREFIX = "LeanQbe/T/Examples/Kissat/Proofs/"
+KISSAT_SPEC_HUB_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Spec/[^/]+\.lean$")
+KISSAT_SPEC_SUB_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Spec/([^/]+)/(.+\.lean)$")
 KISSAT_SPEC_BASE_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Spec/[^/]+/Base\.lean$")
+KISSAT_PROOFS_WP_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Proofs/.+/Wp[^/]*\.lean$")
+KISSAT_LEGACY_PROOF_IMP_RE = re.compile(r"(?:^|\.)Kissat\.Proof(?:\.|$)")
+EXEMPT_SPEC_TOP_MODULES: frozenset[str] = frozenset({
+    "LeanQbe/T/Examples/Kissat/Spec/HdrRecord.lean",
+    "LeanQbe/T/Examples/Kissat/Spec/HdrFrame.lean",
+    "LeanQbe/T/Examples/Kissat/Spec/Ref.lean",
+    "LeanQbe/T/Examples/Kissat/Spec/UnsatPkg.lean",
+})
+EXEMPT_SPEC_GRAB_BAG_FILES: frozenset[str] = frozenset({
+    "LeanQbe/T/Examples/Kissat/Spec/Lib/Contracts.lean",
+})
+GRAB_BAG_SPEC_NAME_RE = re.compile(r"^(?:Specs?|Contracts|All)[0-9]*\.lean$", re.IGNORECASE)
+C_FN_STEM_RE = re.compile(r"^(?!wp_|spec_|contracts_)[a-z][a-z0-9_]*$")
+THIN_WRAPPER_SUFFIXES: tuple[str, ...] = (
+    "impl", "core", "aux", "helper", "wrapper", "inner", "raw", "fast", "level",
+)
 DEF_START_RE = re.compile(
     r"^(?:@\[[^\]]*\]\s+)*(?:(?:public|private|protected|noncomputable|unsafe|"
-    r"partial|local|scoped|meta|nonrec)\s+)*def\b(?:\s+([^\s:({\[<\"|]+))?"
+    r"partial|local|scoped|meta|nonrec)\s+)*(?:def|abbrev)\b(?:\s+([^\s:({\[<\"|]+))?"
 )
-SPEC_TYPE_AFTER_COLON_RE = re.compile(r"\s*Spec(?:\s|\[|$)")
+SPEC_TYPE_AFTER_COLON_RE = re.compile(r"\s*(?:[A-Za-z_][A-Za-z0-9_.]*\.)?Spec(?:\s|\[|$)")
 
 # TODO: remove grandfathered Proofs/ files once refactored from `public section` to `public theorem`.
 GRANDFATHERED_PROOFS_PUBLIC_SECTION: frozenset[str] = frozenset({
@@ -142,6 +163,16 @@ def run_git(*args: str, text: bool = True) -> subprocess.CompletedProcess:
     )
 
 
+@dataclass
+class SpecDefInfo:
+    """Extracted top-level `: Spec` definition signature and body span."""
+
+    start_ln: int
+    name: str
+    sig_lines: set[int]
+    body_end_ln: int
+
+
 def scan_top_level_sig(text: str, depth: int = 0) -> tuple[str, bool, bool, int]:
     """Return `(prefix_before_assign, has_top_assign, returns_spec, end_depth)` at depth 0."""
     returns_spec = False
@@ -162,31 +193,29 @@ def scan_top_level_sig(text: str, depth: int = 0) -> tuple[str, bool, bool, int]
     return text, False, returns_spec, depth
 
 
-def check_spec_base_file(
-    rel: str,
-    raw_lines: list[str],
-    cleaned_lines: list[str],
-    changed_lines: set[int],
-) -> list[str]:
-    """Reject newly added/changed `: Spec` function contracts in `Kissat/Spec/*/Base.lean`."""
-    allowed_defs = GRANDFATHERED_SPEC_BASE_DEFS.get(rel, frozenset())
-    errs: list[str] = []
+def extract_spec_defs(raw_lines: list[str], cleaned_lines: list[str]) -> list[SpecDefInfo]:
+    """Return all top-level `def`/`abbrev` declarations whose return type is `Spec`."""
+    specs: list[SpecDefInfo] = []
     in_def: tuple[str, int, int, list[tuple[int, str]]] | None = None
+    open_body: tuple[int, int] | None = None
 
     def flush_def_sig() -> None:
-        nonlocal in_def
+        nonlocal in_def, open_body
         if in_def is None:
             return
-        d_name, _, _, sig_parts = in_def
+        d_name, d_indent, _, sig_parts = in_def
         sig_text = " ".join(part for _, part in sig_parts)
         _, _, returns_spec, _ = scan_top_level_sig(sig_text)
-        if returns_spec and d_name not in allowed_defs:
-            if any(sln in changed_lines for sln, _ in sig_parts):
-                d_start = sig_parts[0][0]
-                errs.append(
-                    f"{rel}:{d_start}: function `Spec` contract `{d_name}` belongs in "
-                    "Spec/<File>/<fn>.lean, not Base.lean"
+        if returns_spec:
+            specs.append(
+                SpecDefInfo(
+                    start_ln=sig_parts[0][0],
+                    name=d_name,
+                    sig_lines={sln for sln, _ in sig_parts},
+                    body_end_ln=len(cleaned_lines),
                 )
+            )
+            open_body = (len(specs) - 1, d_indent)
         in_def = None
 
     for ln, raw_clean in enumerate(cleaned_lines, 1):
@@ -195,6 +224,13 @@ def check_spec_base_file(
             continue
         raw_ln = raw_lines[ln - 1]
         indent = len(raw_ln) - len(raw_ln.lstrip())
+        if open_body is not None:
+            idx, b_indent = open_body
+            if (code.startswith("@[") and indent <= b_indent) or (
+                indent <= b_indent and TOP_DECL_RE.match(code)
+            ):
+                specs[idx].body_end_ln = ln - 1
+                open_body = None
         if in_def is not None:
             d_name, d_indent, sig_depth, sig_parts = in_def
             if code.startswith(("@[", "|")) or (indent <= d_indent and TOP_DECL_RE.match(code)):
@@ -225,6 +261,100 @@ def check_spec_base_file(
                 if has_assign:
                     flush_def_sig()
     flush_def_sig()
+    return specs
+
+
+def _strip_spec_suffix(name: str) -> str:
+    short = name.rsplit(".", 1)[-1]
+    return re.sub(r"_?[Ss]pec$", "", short).replace("_", "").lower()
+
+
+def _is_thin_spec_pair(
+    d1: SpecDefInfo, d2: SpecDefInfo, cleaned_lines: list[str]
+) -> bool:
+    """Allow 2 `: Spec` defs in `<fn>.lean` only if they form a thin wrapper/impl pair."""
+    s1 = d1.name.rsplit(".", 1)[-1]
+    s2 = d2.name.rsplit(".", 1)[-1]
+    if s1 == s2:
+        return False
+    b1 = _strip_spec_suffix(d1.name)
+    b2 = _strip_spec_suffix(d2.name)
+    if b1 and b2:
+        for suf in THIN_WRAPPER_SUFFIXES:
+            if b1 == b2 + suf or b2 == b1 + suf:
+                return True
+    body1 = "\n".join(cleaned_lines[d1.start_ln - 1 : d1.body_end_ln])
+    body2 = "\n".join(cleaned_lines[d2.start_ln - 1 : d2.body_end_ln])
+    if s2 != "<anon>" and re.search(rf"(?<![A-Za-z0-9_'.]){re.escape(s2)}(?![A-Za-z0-9_'])", body1):
+        return True
+    if s1 != "<anon>" and re.search(rf"(?<![A-Za-z0-9_'.]){re.escape(s1)}(?![A-Za-z0-9_'])", body2):
+        return True
+    return False
+
+
+def check_kissat_spec_file(
+    rel: str,
+    raw_lines: list[str],
+    cleaned_lines: list[str],
+    changed_lines: set[int],
+) -> list[str]:
+    """Enforce per-function `Kissat/Spec/` layout and `: Spec` cardinality guards."""
+    errs: list[str] = []
+    if KISSAT_SPEC_BASE_RE.fullmatch(rel):
+        allowed_defs = GRANDFATHERED_SPEC_BASE_DEFS.get(rel, frozenset())
+        for sd in extract_spec_defs(raw_lines, cleaned_lines):
+            if sd.name not in allowed_defs and (sd.sig_lines & changed_lines):
+                errs.append(
+                    f"{rel}:{sd.start_ln}: function `Spec` contract `{sd.name}` belongs in "
+                    "Spec/<File>/<fn>.lean, not Base.lean"
+                )
+        return errs
+
+    if KISSAT_SPEC_HUB_RE.fullmatch(rel):
+        if rel not in EXEMPT_SPEC_TOP_MODULES:
+            for sd in extract_spec_defs(raw_lines, cleaned_lines):
+                errs.append(
+                    f"{rel}:{sd.start_ln}: function `Spec` contract `{sd.name}` forbidden in "
+                    "Spec/<Subsys>.lean hub (put in Spec/<Subsys>/<fn>.lean)"
+                )
+        return errs
+
+    m_sub = KISSAT_SPEC_SUB_RE.fullmatch(rel)
+    if not m_sub:
+        return errs
+
+    subsys, sub_rest = m_sub.group(1), m_sub.group(2)
+    filename = Path(rel).name
+    stem = Path(rel).stem
+    if rel not in EXEMPT_SPEC_GRAB_BAG_FILES and GRAB_BAG_SPEC_NAME_RE.fullmatch(filename):
+        errs.append(
+            f"{rel}:1: grab-bag Spec filename `{filename}` forbidden in Kissat/Spec/{subsys}/ "
+            "(use one Spec/<Subsys>/<fn>.lean per C function)"
+        )
+        return errs
+
+    if subsys in ("Lib", "Ref"):
+        return errs
+
+    spec_defs = extract_spec_defs(raw_lines, cleaned_lines)
+    if not spec_defs:
+        return errs
+
+    if "/" in sub_rest or not C_FN_STEM_RE.fullmatch(stem):
+        errs.append(
+            f"{rel}:{spec_defs[0].start_ln}: file defining `: Spec` contract `{spec_defs[0].name}` "
+            "must be named `Spec/<Subsys>/<c_fn_name>.lean` (lowercase snake_case C fn name, "
+            "not `Wp*`/`Spec*`/`Contracts*`)"
+        )
+    if len(spec_defs) > 2 or (
+        len(spec_defs) == 2 and not _is_thin_spec_pair(spec_defs[0], spec_defs[1], cleaned_lines)
+    ):
+        names = ", ".join(sd.name for sd in spec_defs)
+        errs.append(
+            f"{rel}:{spec_defs[1].start_ln}: at most 1 `: Spec` contract per "
+            f"Spec/<Subsys>/<fn>.lean (found {len(spec_defs)}: {names}; only a thin "
+            "wrapper/impl pair of <= 2 may colocate)"
+        )
     return errs
 
 
@@ -260,6 +390,16 @@ if base_ref is not None:
     )
     if diff_res.returncode == 0:
         changed_lines_map.update(parse_diff_changed_lines(diff_res.stdout))
+    name_res = run_git(
+        "-c", "core.quotepath=false",
+        "diff", "--name-only", "-z", "--no-renames", "--diff-filter=ACMR",
+        base_ref, "--", "*.lean",
+        text=False,
+    )
+    if name_res.returncode == 0:
+        for raw_b in name_res.stdout.split(b"\0"):
+            if raw_b:
+                changed_lines_map.setdefault(raw_b.decode("utf-8"), set())
 else:
     add_full_file_lines(changed_lines_map, "ls-files", "-z", "--cached", "--", "*.lean")
 
@@ -275,8 +415,6 @@ for rel in sorted(changed_lines_map):
     if not p.is_file():
         continue
     changed_lines = changed_lines_map[rel]
-    if not changed_lines:
-        continue
     raw_text = p.read_text(encoding="utf-8")
     raw_lines = raw_text.splitlines()
     cleaned_lines = strip_lean_code(raw_text).splitlines()
@@ -294,20 +432,32 @@ for rel in sorted(changed_lines_map):
                 continue
             errs.append(f"{rel}:{ln}: forbidden TCB token `unsafe` in `{code[:90]}`")
 
-    if (
-        rel.startswith(KISSAT_PROOFS_PREFIX)
-        and rel.endswith(".lean")
-        and rel not in GRANDFATHERED_PROOFS_PUBLIC_SECTION
-    ):
-        for ln, code in changed_code:
-            if PUBLIC_SECTION_RE.match(code):
+    if rel.startswith(KISSAT_PROOFS_PREFIX) and rel.endswith(".lean"):
+        if KISSAT_PROOFS_WP_RE.fullmatch(rel):
+            errs.append(
+                f"{rel}:1: legacy `Wp*.lean` grab-bag filename forbidden in Kissat/Proofs/ "
+                "(use `Proofs/<Subsys>/<fn>.lean` or `Basic*.lean`)"
+            )
+        if rel not in GRANDFATHERED_PROOFS_PUBLIC_SECTION:
+            for ln, code in changed_code:
+                if PUBLIC_SECTION_RE.match(code):
+                    errs.append(
+                        f"{rel}:{ln}: module-wide `public section` forbidden in Kissat/Proofs/ "
+                        "(mark exported theorems `public theorem` directly)"
+                    )
+
+    if rel.startswith((KISSAT_SPEC_PREFIX, KISSAT_PROOFS_PREFIX)) and rel.endswith(".lean"):
+        _, imps = parse_imports_text(raw_text)
+        kind_dir = "Spec" if rel.startswith(KISSAT_SPEC_PREFIX) else "Proofs"
+        for imp in imps:
+            if KISSAT_LEGACY_PROOF_IMP_RE.search(imp.module):
                 errs.append(
-                    f"{rel}:{ln}: module-wide `public section` forbidden in Kissat/Proofs/ "
-                    "(mark exported theorems `public theorem` directly)"
+                    f"{rel}:{imp.line}: forbidden legacy `Kissat.Proof.*` import `{imp.module}` "
+                    f"in Kissat/{kind_dir}/ (must not pull in FullMem or legacy Proof.*)"
                 )
 
-    if KISSAT_SPEC_BASE_RE.fullmatch(rel):
-        errs.extend(check_spec_base_file(rel, raw_lines, cleaned_lines, changed_lines))
+    if rel.startswith(KISSAT_SPEC_PREFIX) and rel.endswith(".lean"):
+        errs.extend(check_kissat_spec_file(rel, raw_lines, cleaned_lines, changed_lines))
 
 if errs:
     print("\n".join(f"FAIL: {e}" for e in errs[:40]), file=sys.stderr)

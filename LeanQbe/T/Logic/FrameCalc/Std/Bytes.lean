@@ -277,6 +277,87 @@ theorem toBytes_ofInt_ofBytes_eq (n : Nat) (bs : List UInt8) (h : bs.length = n)
     rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]]
   exact Int.toBytes_bmod_ofBytes n bs h
 
+/-- Unconditional normalization of `Int.toBytes k z` to
+`Int.toBytes k (BitVec.ofInt (8 * k) z).toInt`, so ground `Int` literals (e.g. from `normMemSym`
+reducing `(1#64).toInt` to `1`) match `@[fc_bytes]` `BitVec.toInt` patterns during `storeHeap`
+repack. -/
+theorem int_toBytes_eq_bv_toInt (k : Nat) (z : Int) :
+    Int.toBytes k z = Int.toBytes k (BitVec.ofInt (8 * k) z).toInt := by
+  symm
+  rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := z)]
+  congr 1
+  simp only [Int.take, BitVec.toInt_eq_msb_cond]
+  have hpos : (0 : Int) < 2 ^ (8 * k) := Int.pow_pos (by decide)
+  have hx : ((BitVec.ofInt (8 * k) z).toNat : Int) = z % (2 ^ (8 * k) : Int) := by
+    rw [BitVec.toNat_ofInt]
+    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
+  rw [hx]
+  cases (BitVec.ofInt (8 * k) z).msb
+  · simp
+  · simp only [↓reduceIte]
+    rw [show (2 : Int) ^ (8 * k) = ((2 ^ (8 * k) : Nat) : Int) by push_cast; rfl]
+    rw [Int.sub_emod_right, Int.emod_emod]
+
+private theorem int_toBytes_intOfNat_eq (k w n : Nat) (hw : w = 8 * k) :
+    Int.toBytes k (Int.ofNat n) = Int.toBytes k (BitVec.ofNat w n).toInt := by
+  subst hw
+  have h : BitVec.ofInt (8 * k) (Int.ofNat n) = BitVec.ofNat (8 * k) n :=
+    BitVec.ofInt_natCast (8 * k) n
+  rw [← h]
+  exact int_toBytes_eq_bv_toInt k (Int.ofNat n)
+
+private theorem int_toBytes_ofNat_eq (k w n : Nat) (hw : w = 8 * k) :
+    Int.toBytes k (OfNat.ofNat n) = Int.toBytes k (BitVec.ofNat w n).toInt :=
+  int_toBytes_intOfNat_eq k w n hw
+
+theorem int_toBytes_1_eq_bv_toInt (z : Int) :
+    Int.toBytes 1 z = Int.toBytes 1 (BitVec.ofInt 8 z).toInt :=
+  int_toBytes_eq_bv_toInt 1 z
+
+theorem int_toBytes_2_eq_bv_toInt (z : Int) :
+    Int.toBytes 2 z = Int.toBytes 2 (BitVec.ofInt 16 z).toInt :=
+  int_toBytes_eq_bv_toInt 2 z
+
+theorem int_toBytes_4_eq_bv_toInt (z : Int) :
+    Int.toBytes 4 z = Int.toBytes 4 (BitVec.ofInt 32 z).toInt :=
+  int_toBytes_eq_bv_toInt 4 z
+
+theorem int_toBytes_8_eq_bv_toInt (z : Int) :
+    Int.toBytes 8 z = Int.toBytes 8 (BitVec.ofInt 64 z).toInt :=
+  int_toBytes_eq_bv_toInt 8 z
+
+theorem int_toBytes_1_ofNat_eq (n : Nat) :
+    Int.toBytes 1 (OfNat.ofNat n) = Int.toBytes 1 (BitVec.ofNat 8 n).toInt :=
+  int_toBytes_ofNat_eq 1 8 n rfl
+
+theorem int_toBytes_2_ofNat_eq (n : Nat) :
+    Int.toBytes 2 (OfNat.ofNat n) = Int.toBytes 2 (BitVec.ofNat 16 n).toInt :=
+  int_toBytes_ofNat_eq 2 16 n rfl
+
+theorem int_toBytes_4_ofNat_eq (n : Nat) :
+    Int.toBytes 4 (OfNat.ofNat n) = Int.toBytes 4 (BitVec.ofNat 32 n).toInt :=
+  int_toBytes_ofNat_eq 4 32 n rfl
+
+theorem int_toBytes_8_ofNat_eq (n : Nat) :
+    Int.toBytes 8 (OfNat.ofNat n) = Int.toBytes 8 (BitVec.ofNat 64 n).toInt :=
+  int_toBytes_ofNat_eq 8 64 n rfl
+
+theorem int_toBytes_1_intOfNat_eq (n : Nat) :
+    Int.toBytes 1 (Int.ofNat n) = Int.toBytes 1 (BitVec.ofNat 8 n).toInt :=
+  int_toBytes_intOfNat_eq 1 8 n rfl
+
+theorem int_toBytes_2_intOfNat_eq (n : Nat) :
+    Int.toBytes 2 (Int.ofNat n) = Int.toBytes 2 (BitVec.ofNat 16 n).toInt :=
+  int_toBytes_intOfNat_eq 2 16 n rfl
+
+theorem int_toBytes_4_intOfNat_eq (n : Nat) :
+    Int.toBytes 4 (Int.ofNat n) = Int.toBytes 4 (BitVec.ofNat 32 n).toInt :=
+  int_toBytes_intOfNat_eq 4 32 n rfl
+
+theorem int_toBytes_8_intOfNat_eq (n : Nat) :
+    Int.toBytes 8 (Int.ofNat n) = Int.toBytes 8 (BitVec.ofNat 64 n).toInt :=
+  int_toBytes_intOfNat_eq 8 64 n rfl
+
 theorem bytes_of_region_bij {R : Type} (toB : R → List UInt8) (fromB : List UInt8 → R)
     (n : Nat) (h : ∀ bs, bs.length = n → toB (fromB bs) = bs) {a : BitVec 64} {m : Mem 64}
     (hm : region a n m) : ∃ s : R, bytes a (toB s) m := by
@@ -569,12 +650,92 @@ private def hasGroundSpineIndices (e : Expr) : Bool :=
     lhsOk && rhsOk
   else true
 
+/-- Normalize `Int.toBytes k z` (for `k ∈ {1, 2, 4, 8}` when `z` is not already
+`BitVec.toInt (8 * k) _`, e.g. concrete `Int` literals produced by `normMemSym` evaluating
+`(1#64).toInt` to `1`) to `Int.toBytes k (BitVec.toInt v)` with an O(1) kernel proof so
+`@[fc_bytes]` replace rules match without falling back to `take ++ ... ++ drop`. -/
+private def normIntToBytes? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  unless e.isAppOfArity ``Int.toBytes 2 do return none
+  let kExpr := e.getArg! 0
+  let some k := FC.natLit? kExpr | return none
+  let (w, ofNatThm, intOfNatThm, bvThm) ← match k with
+    | 1 => pure (8, ``LeanQbe.T.FC.int_toBytes_1_ofNat_eq,
+      ``LeanQbe.T.FC.int_toBytes_1_intOfNat_eq, ``LeanQbe.T.FC.int_toBytes_1_eq_bv_toInt)
+    | 2 => pure (16, ``LeanQbe.T.FC.int_toBytes_2_ofNat_eq,
+      ``LeanQbe.T.FC.int_toBytes_2_intOfNat_eq, ``LeanQbe.T.FC.int_toBytes_2_eq_bv_toInt)
+    | 4 => pure (32, ``LeanQbe.T.FC.int_toBytes_4_ofNat_eq,
+      ``LeanQbe.T.FC.int_toBytes_4_intOfNat_eq, ``LeanQbe.T.FC.int_toBytes_4_eq_bv_toInt)
+    | 8 => pure (64, ``LeanQbe.T.FC.int_toBytes_8_ofNat_eq,
+      ``LeanQbe.T.FC.int_toBytes_8_intOfNat_eq, ``LeanQbe.T.FC.int_toBytes_8_eq_bv_toInt)
+    | _ => return none
+  let z := e.getArg! 1
+  if z.isAppOfArity ``BitVec.toInt 2 && FC.natLit? (z.getArg! 0) == some w then
+    return none
+  let kLit := mkNatLit k
+  let wLit := mkNatLit w
+  let (bvExpr, rawPf) ←
+    if z.isAppOfArity ``Int.ofNat 1 then
+      let n := z.appArg!
+      pure (mkApp2 (mkConst ``BitVec.ofNat) wLit n, mkApp (mkConst intOfNatThm) n)
+    else if z.isAppOfArity ``OfNat.ofNat 3 && (z.getArg! 0).isConstOf ``Int &&
+        (z.getArg! 2).isAppOfArity ``instOfNat 1 && (z.getArg! 2).appArg! == z.getArg! 1 then
+      let n := z.getArg! 1
+      pure (mkApp2 (mkConst ``BitVec.ofNat) wLit n, mkApp (mkConst ofNatThm) n)
+    else
+      pure (mkApp2 (mkConst ``BitVec.ofInt) wLit z, mkApp (mkConst bvThm) z)
+  let rhs := mkApp2 (mkConst ``Int.toBytes) kLit (mkApp2 (mkConst ``BitVec.toInt) wLit bvExpr)
+  let pf ← if kExpr == kLit then pure rawPf
+    else mkExpectedTypeHint rawPf (← mkEq e rhs)
+  return some (rhs, pf)
+
+/-- Normalize the replaced slice `ys'` inside an outer replace expression (`(pre ++ ys') ++ suf`,
+`ys' ++ suf`, or `wholeReplace xs ys'`) via `normIntToBytes?` in O(1), returning `(e', pf?)`. -/
+private def normReplaceSlice? (e : Expr) : MetaM (Expr × Option Expr) := do
+  if e.isAppOfArity ``LeanQbe.T.FC.wholeReplace 2 then
+    if let some (ys'', hys) ← normIntToBytes? e.appArg! then
+      return (mkApp e.appFn! ys'', some (← mkCongrArg e.appFn! hys))
+    return (e, none)
+  if e.isAppOfArity ``HAppend.hAppend 6 then
+    let f := e.appFn!.appFn!
+    let lhs := e.getArg! 4
+    let suf := e.getArg! 5
+    if lhs.isAppOfArity ``HAppend.hAppend 6 then
+      let lf := lhs.appFn!.appFn!
+      let pre := lhs.getArg! 4
+      let ys := lhs.getArg! 5
+      if let some (ys'', hys) ← normIntToBytes? ys then
+        let lhs' := mkApp2 lf pre ys''
+        let hl ← mkCongrArg (mkApp lf pre) hys
+        return (mkApp2 f lhs' suf, some (← mkCongrFun (← mkCongrArg f hl) suf))
+    else if let some (ys'', hys) ← normIntToBytes? lhs then
+      return (mkApp2 f ys'' suf, some (← mkCongrFun (← mkCongrArg f hys) suf))
+  return (e, none)
+
+/-- Proof-producing reduction of record projection chains inside a carved slice `mid`
+(`Int.toBytes k (BitVec.toInt <proj>)` or `<S>.toBytes <proj>`). Used only when a carved slice
+flows into a caller-visible stand-in (e.g. `kframe` loads), never on stores. -/
+private def reduceMidProjProof? (mid : Expr) : MetaM (Option (Expr × Expr)) := do
+  if mid.isAppOfArity ``Int.toBytes 2 then
+    let vInt := mid.getArg! 1
+    if vInt.isAppOfArity ``BitVec.toInt 2 then
+      if let some (val', hv) ← FC.reduceRecordProjChainProof? (vInt.getArg! 1) then
+        let hInt ← mkCongrArg vInt.appFn! hv
+        let hToB ← mkCongrArg mid.appFn! hInt
+        return some (mkApp mid.appFn! (mkApp vInt.appFn! val'), hToB)
+    return none
+  if mid.isApp && mid.appFn!.isConst then
+    if let some (val', hv) ← FC.reduceRecordProjChainProof? mid.appArg! then
+      return some (mkApp mid.appFn! val', ← mkCongrArg mid.appFn! hv)
+  return none
+
 /-- Rewrite a slice or replace expression over `xs` using registered `@[fc_bytes]` theorems in
 `SymM`. Returns `none` immediately if `xs` is a list/scalar bytes constructor, no `@[fc_bytes]`
 theorems are registered, or outer `take`/`drop` indices are non-ground (computed offsets). Folds
-only outer spine `Nat` index/length arguments in O(1) (never traversing `xs` or `ys'`), applies a
-single root-level `Sym.Simp.Theorems.rewrite`, and reduces any resulting struct projection chain
-over `set_*`/constructors. -/
+only outer spine `Nat` index/length arguments in O(1) (never traversing `xs` or `ys'`),
+normalizes ground `Int` literals in replaced slices to `BitVec.toInt`, and applies a single
+root-level `Sym.Simp.Theorems.rewrite`. Does NOT reduce struct projection chains here (so stores
+do O(1) work with zero wasted projection reduction; loads and `solverProve?` reduce projections
+via proof-producing `FC.reduceRecordProjChainProof?`). -/
 def rewriteFcBytesSym? (xs e : Expr) : Sym.SymM (Option (Expr × Expr)) := do
   let fn := xs.getAppFn
   unless fn.isConst do return none
@@ -590,30 +751,18 @@ def rewriteFcBytesSym? (xs e : Expr) : Sym.SymM (Option (Expr × Expr)) := do
   if thms.isEmpty then return none
   let (e1, pf1?) ← foldSpineNat? e
   unless hasGroundSpineIndices e1 do return none
-  let e1 ← Sym.shareCommonWithoutChecks (← Sym.foldProjs e1)
-  let res ← Sym.Simp.SimpM.run' (thms.rewrite (d := Sym.Simp.dischargeNone) e1)
+  let (e2, pfNorm?) ← normReplaceSlice? e1
+  let e2 ← Sym.shareCommonWithoutChecks (← Sym.foldProjs e2)
+  let res ← Sym.Simp.SimpM.run' (thms.rewrite (d := Sym.Simp.dischargeNone) e2)
   let .step rExpr pf2 _ _ := res | return none
-  let mut pf ← match pf1? with
-    | some p1 => mkEqTrans p1 pf2
+  let pf12? ← match pf1?, pfNorm? with
+    | some p1, some pn => pure (some (← mkEqTrans p1 pn))
+    | some p1, none => pure (some p1)
+    | none, some pn => pure (some pn)
+    | none, none => pure none
+  let pf ← match pf12? with
+    | some p12 => mkEqTrans p12 pf2
     | none => pure pf2
-  let mut rExpr := rExpr
-  let reduced? : Option Expr ← do
-    if rExpr.isAppOfArity ``Int.toBytes 2 then
-      let vInt := rExpr.getArg! 1
-      if vInt.isAppOfArity ``BitVec.toInt 2 then
-        if let some val' ← FC.reduceRecordProjChain? (vInt.getArg! 1) then
-          pure (some (mkApp2 rExpr.appFn!.appFn! (rExpr.getArg! 0) (mkApp vInt.appFn! val')))
-        else pure none
-      else pure none
-    else if rExpr.isApp && rExpr.appFn!.isConst then
-      if let some val' ← FC.reduceRecordProjChain? rExpr.appArg! then
-        pure (some (mkApp rExpr.appFn! val'))
-      else pure none
-    else pure none
-  if let some rExpr' := reduced? then
-    if ← withNewMCtxDepth (withDefault (isDefEq rExpr rExpr')) then
-      rExpr := rExpr'
-      pf ← mkExpectedTypeHint pf (← mkEq e rExpr)
   return some (rExpr, pf)
 
 /-- Rewrite a whole-buffer 1-field unpadded struct `xs` via `@[fc_bytes]` `wholeSlice` rules in
@@ -783,10 +932,16 @@ private def expandSrcAppendPrefixFromLCtx? (b xs ys : Expr) :
           let some (_, lhs, rhs) := (← inferType eq).eq? | return none
           return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hz])
         return .rewrite rhs eq m!"split append {inp.src} at length {len}" fold
+    let isStandIn := ys.isMVar && (← get).standIns.any (·.2 == ys.mvarId!)
     let sliceE ← mkAppM ``List.take #[len, xs]
     let eq ← match ← FC.withCtx <|
         Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
       | some (mid, hmid) =>
+        let (mid, hmid) ← if isStandIn then
+          match ← FC.withCtx (reduceMidProjProof? mid) with
+          | some (mid', hm') => pure (mid', ← FC.withCtx (mkEqTrans hmid hm'))
+          | none => pure (mid, hmid)
+        else pure (mid, hmid)
         mkAppM ``LeanQbe.T.FC.bytes_prefix_rw #[b, xs, mid, len, p1, p2, hmid]
       | none =>
         mkAppM ``LeanQbe.T.FC.bytes_prefix #[b, xs, len, p1, p2]
@@ -807,10 +962,16 @@ private def expandSrcAppendPrefixFromLCtx? (b xs ys : Expr) :
       let some (_, lhs, rhs) := (← inferType eq).eq? | return none
       return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
     return .rewrite rhs eq m!"slice {inp.src} at offset 0, length {len}" fold
+  let isStandIn := ys.isMVar && (← get).standIns.any (·.2 == ys.mvarId!)
   let sliceE ← mkAppM ``List.take #[len, ← mkAppM ``List.drop #[off, xs]]
   let eq ← match ← FC.withCtx <|
       Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
     | some (mid, hmid) =>
+      let (mid, hmid) ← if isStandIn then
+        match ← FC.withCtx (reduceMidProjProof? mid) with
+        | some (mid', hm') => pure (mid', ← FC.withCtx (mkEqTrans hmid hm'))
+        | none => pure (mid, hmid)
+      else pure (mid, hmid)
       mkAppM ``LeanQbe.T.FC.bytes_slice_rw #[b, xs, mid, off, len, p1, p2, hmid]
     | none =>
       mkAppM ``LeanQbe.T.FC.bytes_slice #[b, xs, off, len, p1, p2]

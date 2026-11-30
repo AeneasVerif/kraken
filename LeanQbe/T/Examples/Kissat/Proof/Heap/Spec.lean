@@ -5,15 +5,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Src.Heap
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proof.Heap.Shim
 
 /-!
-# Canonical Specification Table for `Kissat.Src.Heap` (`Proof.Heap.Spec`)
+# Flipped Specification Table & Legacy Adapters for `Kissat.Src.Heap` (`Proof.Heap.Spec`)
 
-Reuses `Proof.Spec.fullHeapUpSpec`, `fullHeapDownSpec`, `fullHeapPushSpec`, and
-`fullHeapPopSpec` directly (`0` spec duplication, `0` legacy imports, `0` `@[expose]` on
-theorems/lemmas).
+Flips `specs` to the small-footprint `Spec.Heap.specs` table while preserving all legacy
+`has_*` contracts (`fullHeapUpSpec`, `fullHeapDownSpec`, `fullHeapPushSpec`, `fullHeapPopSpec`)
+via `Proof.Heap.Shim` (`LegacyBridge`).
 -/
 
 set_option autoImplicit false
@@ -34,33 +36,31 @@ theorem fullHeapPushSpec_xfree : Spec.XFree fullHeapPushSpec := by xfree
 
 theorem fullHeapPopSpec_xfree : Spec.XFree fullHeapPopSpec := by xfree
 
-/-- Canonical `SpecEntry` table matching `Src.Heap.fns` 1-to-1. -/
-@[expose] def specs : List SpecEntry :=
-  [ ⟨"kissat_bubble_up", [i64, i32], [], fullHeapUpSpec, true⟩
-  , ⟨"kissat_bubble_down", [i64, i32], [], fullHeapDownSpec, true⟩
-  , ⟨"kissat_push_heap", [i64, i32], [], fullHeapPushSpec, true⟩
-  , ⟨"kissat_pop_heap", [i64], [i64], fullHeapPopSpec, true⟩ ]
+/-- Flipped canonical `SpecEntry` table (`Spec.Heap.specs`), matching `Src.Heap.fns` 1-to-1. -/
+abbrev specs : List SpecEntry := Examples.Kissat.Spec.Heap.specs
 
 theorem specs_sigs : specs.map SpecEntry.sig = Heap.fns.map Fn.sig := rfl
 
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+theorem specs_nodup : (specs.map SpecEntry.name).Nodup :=
+  Examples.Kissat.Spec.Heap.specs_nodup
 
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+theorem specs_noExit : specs.all SpecEntry.noExit = true :=
+  Examples.Kissat.Spec.Heap.specs_noExit
 
 theorem has_kissat_bubble_up {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_bubble_up" fullHeapUpSpec :=
-  Env.Sat.has h List.mem_cons_self fullHeapUpSpec_xfree
+  (Examples.Kissat.Spec.Heap.has_kissat_bubble_up h).of_le Proof.Heap.bubbleUp_legacy_le
 
 theorem has_kissat_bubble_down {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_bubble_down" fullHeapDownSpec :=
-  Env.Sat.has h (.tail _ List.mem_cons_self) fullHeapDownSpec_xfree
+  (Examples.Kissat.Spec.Heap.has_kissat_bubble_down h).of_le Proof.Heap.bubbleDown_legacy_le
 
 theorem has_kissat_push_heap {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_push_heap" fullHeapPushSpec :=
-  Env.Sat.has h (.tail _ (.tail _ List.mem_cons_self)) fullHeapPushSpec_xfree
+  (Examples.Kissat.Spec.Heap.has_kissat_push_heap h).of_le Proof.Heap.pushHeap_legacy_le
 
 theorem has_kissat_pop_heap {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_pop_heap" fullHeapPopSpec :=
-  Env.Sat.has h (.tail _ (.tail _ (.tail _ List.mem_cons_self))) fullHeapPopSpec_xfree
+  (Examples.Kissat.Spec.Heap.has_kissat_pop_heap h).of_le Proof.Heap.popHeap_legacy_le
 
 end LeanQbe.T.Examples.Kissat.Proof.Heap.Spec

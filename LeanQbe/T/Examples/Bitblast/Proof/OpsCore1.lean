@@ -7,12 +7,12 @@ module
 public import LeanQbe.T.Examples.Bitblast.Proof.OpsCoreHelpers
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proof.DriverHelpers
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.C0HeadStepGuard
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Bitwise & Carry Adder WP Proofs (`Bitblast.Proof.OpsCore1`)
@@ -26,41 +26,21 @@ Proves canonical `Γ`-parametric `Func.wp` theorems for:
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Bitblast.Proof
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+open scoped LeanQbe.T.FC
 
-/-! ## Local Array32 Load/Store Rules -/
-
-@[local c0_load] private theorem oc1_load_lits_add {R : Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {off k : BitVec 32} {xs : List (BitVec 32)}
-    (h : (array (t := i32) a xs ⋆ R) m)
-    (hwrap : off.toNat + k.toNat < 2 ^ 32) (hi : off.toNat + k.toNat < xs.length) :
-    loadVal m i32 (a + BitVec.setWidth 64 (off + k) * 4) =
-      some (xs[off.toNat + k.toNat]'hi) :=
-  ops_load_array32_u32_add_mul4 h hwrap hi
-
-@[local c0_store] private theorem oc1_store_lits_add {R : Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {off k : BitVec 32} {xs : List (BitVec 32)} (v : BitVec 32)
-    (h : (array (t := i32) a xs ⋆ R) m)
-    (hwrap : off.toNat + k.toNat < 2 ^ 32) (hi : off.toNat + k.toNat < xs.length) :
-    storeOk m i32 (a + BitVec.setWidth 64 (off + k) * 4) ∧
-      (array (t := i32) a (xs.set (off.toNat + k.toNat) v) ⋆ R)
-        (storeMem m i32 (a + BitVec.setWidth 64 (off + k) * 4) v) :=
-  ops_store_array32_u32_add_mul4 v h hwrap hi
+attribute [local framecalc] bvHdrMem_eq_bytes
 
 /-! ## Loop State & Pure Invariant Helpers for `bv_blast_bin_bitwise` -/
 
 private theorem aig_le_refl (g : Ref.Aig) : g ≤ g :=
   ⟨rfl, Nat.le_refl _, fun _ hi => Array.getElem?_eq_getElem hi⟩
-
-private theorem ops_sep5_emp_all {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (R ⋆ Std.ExtHashMap.emp))))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m :=
-  (by simp only [Std.ExtHashMap.sep_emp]; ac_rfl :
-    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (R ⋆ Std.ExtHashMap.emp))))) = (A ⋆ B ⋆ C ⋆ D ⋆ R)) ▸ h
 
 private structure BitwiseSt where
   j : BitVec 32
@@ -146,20 +126,19 @@ private theorem bitwise_gate_branch {Γ : Env} {Q : Post [i32]} {X : XPost} {J :
     exact ⟨Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0, Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0⟩
   c0_hcall hFn
   · refine ⟨st.hdr, st.g, st.aigW, st.htS, array (t := i32) st.hdr.lits_ptr st.xs ⋆ R,
-      hinv.2.2.2.2.2.2.1, hbnd, ops_sep5_aig_focus hm, ?_⟩
+      hinv.2.2.2.2.2.2.1, hbnd, by framecalc, ?_⟩
     intro ret hdr' g' aigW' htS' m' hfr hgg' hsz' hinv' hoom' hok' hpost' hm'
-    dsimp only [Arg.val]
-    c0_hstraight
-    refine hJ (ret, ⟨⟩) m' ⟨hdr', g', aigW', htS', hinv.2.1.trans hfr.mono,
-      hfr.lits_len.trans rfl, hgg', by omega, hinv', hoom', ?_, ?_, ?_⟩
-    · intro ho hcap hgmax
-      exact hok' ho (by omega) (by omega)
-    · intro ho0
-      obtain ⟨hrb, hev⟩ := hpost' ho0
-      exact ⟨hrb, fun ρ => by rw [← hop_fn]; exact hev ρ⟩
-    · have hlp : hdr'.lits_ptr = st.hdr.lits_ptr := hfr.lits_ptr
-      rw [hlp]
-      exact ops_sep5_aig_unfocus hm'
+    sym =>
+      fsteps
+      · ftactic =>
+          have _ := hfr.lits_ptr
+          refine ⟨hdr', g', aigW', htS', hinv.2.1.trans hfr.mono,
+            hfr.lits_len.trans rfl, hgg', by omega, hinv', hoom', ?_, ?_, ?_⟩
+          · intro ho hcap hgmax; exact hok' ho (by omega) (by omega)
+          · intro ho0
+            obtain ⟨hrb, hev⟩ := hpost' ho0
+            exact ⟨hrb, fun ρ => by rw [← hop_fn]; exact hev ρ⟩
+        fframe
 
 private theorem bitwiseInv_step {a_off b_off w op : BitVec 32}
     {hdr0 : BVHdrState} {g0 : Ref.Aig} {aig0 : List (BitVec 64)} {ht0 : List (BitVec 32)}
@@ -246,58 +225,51 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
         (fun _ ml2 => ml2 = ml ∧ ¬ (hdr.oom = 0#32 ∧
           sliceBoundsOk hdr a_off w = true ∧ sliceBoundsOk hdr b_off w = true))
         (fun _ _ ml2 ⟨hml2, hfail⟩ => by
-          subst hml2; dsimp only [Blocks.get_here]
-          c0_hstraight
-          let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
-          have hfr : hdr.BlastFrame hdr' := Modifies.set_oom _ hdr 1#32
-          exact hQ 0xFFFFFFFF#32 hdr' g aigW htS lits0 _ hfr (aig_le_refl g)
-            (Nat.le_add_right _ _) (aigInv_set_oom (1 : BitVec 32) hinv0) rfl (fun _ _ => rfl)
-            (Nat.le_refl _) (Nat.le_add_right _ _) (fun _ => by simp [hdr'])
-            (fun h0 _ h1 h2 _ _ _ => False.elim (hfail ⟨h0, h1, h2⟩))
-            (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl)
-            (ops_sep5_emp_all hm))
+          subst hml2
+          sym =>
+            fsteps
+            ftactic =>
+              let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
+              have hfr : hdr.BlastFrame hdr' := Modifies.set_oom _ hdr 1#32
+              refine hQ 0xFFFFFFFF#32 hdr' g aigW htS lits0 _ hfr (aig_le_refl g)
+                (Nat.le_add_right _ _) (aigInv_set_oom (1 : BitVec 32) hinv0) rfl
+                (fun _ _ => rfl) (Nat.le_refl _) (Nat.le_add_right _ _)
+                (fun _ => by simp [hdr'])
+                (fun h0 _ h1 h2 _ _ _ => False.elim (hfail ⟨h0, h1, h2⟩))
+                (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) ?_
+            fframe)
         (fun J2 hJ2 => by
-          c0_hstraight
-          c0_hsplit
-          · exact hJ2 () ml ⟨rfl, fun ⟨h0, _⟩ => hc h0⟩
-          · have h0 : hdr.oom = 0#32 := by bv_omega
-            clear hc
-            c0_hcall hSliceOk
-            · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-                  array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-              dsimp only [Arg.val]
-              c0_hsplit
-              · have hsA : sliceBoundsOk hdr a_off w = true := hc
-                obtain ⟨hsA_cap, _, hsA_sum⟩ := sliceBoundsOk_sum hsA
-                clear hc
-                c0_hcall hSliceOk
-                · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-                      array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-                  dsimp only [Arg.val]
-                  c0_hsplit
-                  · have hsB : sliceBoundsOk hdr b_off w = true := hc
+          sym =>
+            fsteps
+            · tactic => exact ⟨rfl, fun ⟨h0, _⟩ => hc h0⟩
+            · ftactic =>
+                have h0 : hdr.oom = 0#32 := hc; clear hc
+                fcall
+              fsteps
+              · ftactic =>
+                  have hsA : sliceBoundsOk hdr a_off w = true := hc; clear hc
+                  obtain ⟨hsA_cap, _, hsA_sum⟩ := sliceBoundsOk_sum hsA
+                  fcall
+                fsteps
+                · ftactic =>
+                    have hsB : sliceBoundsOk hdr b_off w = true := hc; clear hc
                     obtain ⟨_, _, hsB_sum⟩ := sliceBoundsOk_sum hsB
-                    clear hc
                     obtain ⟨hwfA, hwfB⟩ := hwf h0 hop hsA hsB
-                    c0_hcall hLitsAlloc
-                    · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-                          array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-                      dsimp only [Arg.val]
-                      split
-                      · next hroom =>
-                        intro m1 hm1
-                        obtain ⟨_, _, hroom'⟩ := hroom
-                        let hdr1 : BVHdrState := { hdr with lits_len := hdr.lits_len + w }
-                        have hm1' : (bvHdrMem h hdr1 ⋆ array64 hdr1.aig_ptr aigW ⋆
-                            array (t := i32) hdr1.ht_ptr htS ⋆
-                            array (t := i32) hdr1.lits_ptr lits0 ⋆ R) m1 :=
-                          ops_sep5_hdr_unfocus hm1
-                        c0_hstraight
-                        c0_hsplit
-                        · exfalso; exact hc h0
-                        · c0_hstraight
-                          have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_lits_len _ hdr _
-                          have hinv1 := aigInv_set_litsLen (hdr.lits_len + w) hinv0
+                    fcall
+                    split
+                    · next hroom =>
+                      intro m1 hm1
+                      obtain ⟨_, _, hroom'⟩ := hroom
+                      let hdr1 : BVHdrState := { hdr with lits_len := hdr.lits_len + w }
+                      have hm1' : (bvHdrMem h hdr1 ⋆ array64 hdr1.aig_ptr aigW ⋆
+                          array (t := i32) hdr1.ht_ptr htS ⋆
+                          array (t := i32) hdr1.lits_ptr lits0 ⋆ R) m1 := by framecalc
+                      clear hm1
+                      have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_lits_len _ hdr _
+                      have hinv1 := aigInv_set_litsLen (hdr.lits_len + w) hinv0
+                      sym =>
+                        fsteps_nogrp
+                        tactic =>
                           refine wp_while_record
                             (proj := fun st : BitwiseSt => (st.j, ⟨⟩))
                             (μ := fun st => w.toNat - st.j.toNat)
@@ -308,208 +280,186 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                               array (t := i32) st.hdr.lits_ptr st.xs)
                             (R := R)
                             (fun Jw hJw => by
-                              c0_hstraight
-                              have hz : (0#32 : BitVec 32).toNat = 0 := rfl
-                              exact hJw ⟨0#32, hdr1, g, aigW, htS, lits0⟩ m1
-                                ⟨by dsimp only; rw [hz]; omega, hfr1, rfl, h0, aig_le_refl g,
-                                  by dsimp only; rw [hz]; omega, hinv1, rfl, fun _ _ => rfl,
-                                  fun i hi => by dsimp only at hi; rw [hz] at hi; omega,
-                                  fun i hi => by dsimp only at hi; rw [hz] at hi; omega⟩ hm1')
+                              sym =>
+                                fsteps
+                                tactic =>
+                                  have hz : (0#32 : BitVec 32).toNat = 0 := rfl
+                                  exact hJw ⟨0#32, hdr1, g, aigW, htS, lits0⟩ m1
+                                    ⟨by dsimp only; rw [hz]; omega, hfr1, rfl, h0,
+                                      aig_le_refl g, by dsimp only; rw [hz]; omega, hinv1, rfl,
+                                      fun _ _ => rfl,
+                                      fun i hi => by dsimp only at hi; rw [hz] at hi; omega,
+                                      fun i hi => by dsimp only at hi; rw [hz] at hi; omega⟩ hm1')
                             (fun Jw st ml3 hinv hml3 hrec => by
-                              dsimp only [Blocks.get_here] at *
-                              c0_hstraight
-                              c0_hsplit
-                              · have hlt : st.j.toNat < w.toNat := hc
-                                clear hc
-                                have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
-                                  have := hdr.lits_len.isLt; omega
-                                have hia : a_off.toNat + st.j.toNat < st.xs.length := by
-                                  have := hinv.2.2.2.2.2.2.2.1; omega
-                                have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
-                                  have := hdr.lits_len.isLt; omega
-                                have hib : b_off.toNat + st.j.toNat < st.xs.length := by
-                                  have := hinv.2.2.2.2.2.2.2.1; omega
-                                have hwo : hdr.lits_len.toNat + st.j.toNat < 2 ^ 32 := by
-                                  have := hdr.lits_cap.isLt; omega
-                                have hio : hdr.lits_len.toNat + st.j.toNat < st.xs.length := by
-                                  have := hinv.2.2.2.2.2.2.2.1; omega
-                                have hml3_l : (array (t := i32) hdr.lits_ptr st.xs ⋆
-                                    (bvHdrMem h st.hdr ⋆ array64 st.hdr.aig_ptr st.aigW ⋆
-                                      array (t := i32) st.hdr.ht_ptr st.htS ⋆ R)) ml3 := by
-                                  have h0l := ops_sep5_lits_focus hml3
-                                  rwa [hinv.2.1.lits_ptr] at h0l
-                                c0_hstraight
-                                have hml3_r : (bvHdrMem h st.hdr ⋆ array64 st.hdr.aig_ptr st.aigW ⋆
-                                    array (t := i32) st.hdr.ht_ptr st.htS ⋆
-                                    array (t := i32) st.hdr.lits_ptr st.xs ⋆ R) ml3 := by
-                                  rw [← hinv.2.1.lits_ptr] at hml3_l
-                                  exact ops_sep5_lits_unfocus hml3_l
-                                rw [ops_list_getElem_eq_getD st.xs 0#32 _
-                                    (ops_setWidth64_add_u32 hwa),
-                                  ops_list_getElem_eq_getD st.xs 0#32 _
-                                    (ops_setWidth64_add_u32 hwb)]
-                                refine wp_join_group
-                                  (BitwiseGateJoin h a_off b_off op hdr st R)
-                                  (fun Jg ⟨g_res, ⟨⟩⟩ ml4 ⟨hdr4, g4, aig4, ht4, hfr04, hlen4,
-                                      hgg4, hsz4, hinv4, _, hok4, hpost4, hml4⟩ => by
-                                    dsimp only [Blocks.get_here] at *
-                                    c0_hstraight
-                                    c0_hsplit
-                                    · have hne4 : hdr4.oom ≠ 0#32 := hc
-                                      clear hc
-                                      c0_hstraight
-                                      have hlen_le : hdr.lits_len.toNat ≤ hdr4.lits_len.toNat := by
-                                        have := hdr.lits_cap.isLt
-                                        rw [hlen4, hinv.2.2.1, BitVec.toNat_add,
-                                          Nat.mod_eq_of_lt (by omega)]
-                                        omega
-                                      have hlen_sum :
-                                          hdr4.lits_len.toNat ≤ hdr.lits_len.toNat + w.toNat := by
-                                        rw [hlen4, hinv.2.2.1, BitVec.toNat_add]
-                                        exact Nat.mod_le _ _
-                                      have hmul_le : bitwiseUnitGates op * (st.j.toNat + 1) ≤
-                                          bitwiseUnitGates op * w.toNat :=
-                                        Nat.mul_le_mul_left _ (by omega)
-                                      rw [Nat.mul_succ] at hmul_le
-                                      refine hQ 0xFFFFFFFF#32 hdr4 g4 aig4 ht4 st.xs ml4 hfr04
-                                        (Ref.Aig.extends_trans hinv.2.2.2.2.1 hgg4)
-                                        (by have := hinv.2.2.2.2.2.1; omega) hinv4
-                                        hinv.2.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.2.1 hlen_le
-                                        hlen_sum (fun _ => hne4) ?_
-                                        (fun h0' => absurd h0' hne4) (fun _ => rfl) hml4
-                                      intro _ _ _ _ _ haig_cap hmaxg
-                                      apply hok4 hinv.2.2.2.1
-                                      · rw [← hinv.2.2.2.2.1.1, hinv.2.1.aig_cap]
-                                        have := hinv.2.2.2.2.2.1; omega
-                                      · have := hinv.2.2.2.2.2.1; omega
-                                    · have hoom04 : hdr4.oom = 0#32 := by bv_omega
-                                      clear hc
-                                      have hml4_l : (array (t := i32) hdr.lits_ptr st.xs ⋆
-                                          (bvHdrMem h hdr4 ⋆ array64 hdr4.aig_ptr aig4 ⋆
-                                            array (t := i32) hdr4.ht_ptr ht4 ⋆ R)) ml4 := by
-                                        have h0l := ops_sep5_lits_focus hml4
-                                        rwa [hfr04.lits_ptr] at h0l
-                                      c0_hstraight
-                                      have hm' : (bvHdrMem h hdr4 ⋆ array64 hdr4.aig_ptr aig4 ⋆
-                                          array (t := i32) hdr4.ht_ptr ht4 ⋆
-                                          array (t := i32) hdr4.lits_ptr
-                                            (st.xs.set (hdr.lits_len.toNat + st.j.toNat) g_res) ⋆
-                                          R) m := by
-                                        rw [← hfr04.lits_ptr] at hm
-                                        rw [ops_setWidth64_add_u32 hwo] at hm
-                                        exact ops_sep5_lits_unfocus hm
-                                      obtain ⟨hrb4, hev4⟩ := hpost4 hoom04
-                                      obtain ⟨hj1, hinv'⟩ := bitwiseInv_step hsA_sum hsB_sum hwfA
-                                        hwfB hinv0 hinv hlt hfr04 hlen4 hoom04 hgg4 hsz4 hinv4
-                                        hrb4 hev4 hio
-                                      exact hrec ⟨st.j + 1#32, hdr4, g4, aig4, ht4,
-                                          st.xs.set (hdr.lits_len.toNat + st.j.toNat) g_res⟩ m
-                                        (by dsimp only; omega) hinv' hm')
-                                  (fun Jg hJg => by
-                                    have hlen0 := aigInv_aigLen_mono hinv0 hinv.2.2.2.2.2.2.1
-                                      hinv.2.2.2.2.1
-                                    c0_hstraight
-                                    c0_hsplit
-                                    · have hop3 : op = 3#32 := hc
-                                      exact bitwise_gate_branch hMkAnd hsA_sum hsB_sum hwfA hwfB
-                                        hlen0 hinv hlt (by rw [hop3]; rfl)
-                                        (by rw [hop3]; simp [bitwiseUnitGates]) hml3_r hJg
-                                    · have hne3 : op ≠ 3#32 := by bv_omega
-                                      clear hc
-                                      refine wp_join_group
-                                        (BitwiseGateJoin h a_off b_off op hdr st R)
-                                        (fun Jg2 ⟨g_r2, ⟨⟩⟩ ml4 h4 => by
-                                          dsimp only [Blocks.get_here]
-                                          c0_hstraight
-                                          exact hJg (g_r2, ⟨⟩) ml4 h4)
-                                        (fun Jg2 hJg2 => by
-                                          c0_hstraight
-                                          c0_hsplit
-                                          · have hop4 : op = 4#32 := hc
-                                            exact bitwise_gate_branch hAigOr hsA_sum hsB_sum
-                                              hwfA hwfB hlen0 hinv hlt (by rw [hop4]; rfl)
-                                              (by rw [hop4]; simp [bitwiseUnitGates]) hml3_r hJg2
-                                          · have hne4 : op ≠ 4#32 := by bv_omega
-                                            have hop5 : op = 5#32 := by
-                                              have := hop
-                                              simp only [bitwiseOpValid, decide_eq_true_eq] at this
-                                              rcases this with rfl | rfl | rfl
-                                              · exact absurd rfl hne3
-                                              · exact absurd rfl hne4
-                                              · rfl
-                                            exact bitwise_gate_branch hAigXor hsA_sum hsB_sum
-                                              hwfA hwfB hlen0 hinv hlt (by rw [hop5]; rfl)
-                                              (by rw [hop5]; simp [bitwiseUnitGates]) hml3_r hJg2))
-                              · have hge : w.toNat ≤ st.j.toNat := by bv_omega
-                                have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
-                                c0_hstraight
-                                have hlen_le : hdr.lits_len.toNat ≤ st.hdr.lits_len.toNat := by
-                                  have := hdr.lits_cap.isLt
-                                  rw [hinv.2.2.1, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                                  omega
-                                have hlen_sum :
-                                    st.hdr.lits_len.toNat ≤ hdr.lits_len.toNat + w.toNat := by
-                                  rw [hinv.2.2.1, BitVec.toNat_add]; exact Nat.mod_le _ _
-                                refine hQ hdr.lits_len st.hdr st.g st.aigW st.htS st.xs ml3
-                                  hinv.2.1 hinv.2.2.2.2.1 (heq ▸ hinv.2.2.2.2.2.1)
-                                  hinv.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.1
-                                  hinv.2.2.2.2.2.2.2.2.1 hlen_le hlen_sum
-                                  (fun hne => absurd h0 hne) (fun _ _ _ _ _ _ _ => hinv.2.2.2.1)
-                                  ?_ (fun hne => absurd hinv.2.2.2.1 hne) hml3
-                                intro _
-                                exact ⟨h0, hop, hsA, hsB, hroom', rfl, hinv.2.2.1,
-                                  heq ▸ hinv.2.2.2.2.2.2.2.2.2.1,
-                                  fun i hi => hinv.2.2.2.2.2.2.2.2.2.2 i (heq ▸ hi)⟩)
-                      · next hnroom =>
-                        intro m1 hm1
-                        let hdr1 : BVHdrState :=
-                          { hdr with oom := if hdr.oom ≠ 0#32 then hdr.oom else 1#32 }
-                        have hoom1 : hdr1.oom = 1#32 := by simp [hdr1, h0]
-                        have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_oom _ hdr _
-                        c0_hstraight
-                        c0_hsplit
-                        · c0_hstraight
-                          exact hQ 0xFFFFFFFF#32 hdr1 g aigW htS lits0 m1 hfr1
-                            (aig_le_refl g) (Nat.le_add_right _ _)
-                            (aigInv_set_oom _ hinv0) rfl (fun _ _ => rfl) (Nat.le_refl _)
-                            (Nat.le_add_right _ _) (fun hne => absurd h0 hne)
-                            (fun _ _ _ _ hr _ _ => False.elim (hnroom ⟨h0, hsA_cap, hr⟩))
-                            (fun h0' => absurd h0' (by rw [hoom1]; decide)) (fun _ => rfl)
-                            (ops_sep5_hdr_unfocus hm1)
-                        · exfalso; simp [h0] at hc
-                  · exact hJ2 () ml ⟨rfl, fun ⟨_, _, hs⟩ => by simp [hs] at hc⟩
-              · exact hJ2 () ml ⟨rfl, fun ⟨_, hs, _⟩ => by simp [hs] at hc⟩))
+                              sym =>
+                                fsteps
+                                · ftactic =>
+                                    have hlt : st.j.toNat < w.toNat := hc; clear hc
+                                    have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
+                                      have := hdr.lits_len.isLt; omega
+                                    have hia : a_off.toNat + st.j.toNat < st.xs.length := by
+                                      have := hinv.2.2.2.2.2.2.2.1; omega
+                                    have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
+                                      have := hdr.lits_len.isLt; omega
+                                    have hib : b_off.toNat + st.j.toNat < st.xs.length := by
+                                      have := hinv.2.2.2.2.2.2.2.1; omega
+                                    have hwo : hdr.lits_len.toNat + st.j.toNat < 2 ^ 32 := by
+                                      have := hdr.lits_cap.isLt; omega
+                                    have hio : hdr.lits_len.toNat + st.j.toNat < st.xs.length := by
+                                      have := hinv.2.2.2.2.2.2.2.1; omega
+                                    have _ := hinv.2.1.lits_ptr
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    rw [ops_list_getElem_eq_getD st.xs 0#32 _
+                                        (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwa]),
+                                      ops_list_getElem_eq_getD st.xs 0#32 _
+                                        (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwb])]
+                                    refine wp_join_group
+                                      (BitwiseGateJoin h a_off b_off op hdr st R)
+                                      (fun Jg ⟨g_res, ⟨⟩⟩ ml4 ⟨hdr4, g4, aig4, ht4, hfr04, hlen4,
+                                          hgg4, hsz4, hinv4, _, hok4, hpost4, hml4⟩ => by
+                                        sym =>
+                                          fsteps_nogrp
+                                          · tactic =>
+                                              have hne4 : hdr4.oom ≠ 0#32 := hc
+                                              have hlen_le :
+                                                  hdr.lits_len.toNat ≤ hdr4.lits_len.toNat := by
+                                                have := hdr.lits_cap.isLt
+                                                rw [hlen4, hinv.2.2.1, BitVec.toNat_add,
+                                                  Nat.mod_eq_of_lt (by omega)]
+                                                omega
+                                              have hlen_sum :
+                                                  hdr4.lits_len.toNat ≤
+                                                    hdr.lits_len.toNat + w.toNat := by
+                                                rw [hlen4, hinv.2.2.1, BitVec.toNat_add]
+                                                exact Nat.mod_le _ _
+                                              have hmul_le :
+                                                  bitwiseUnitGates op * (st.j.toNat + 1) ≤
+                                                    bitwiseUnitGates op * w.toNat :=
+                                                Nat.mul_le_mul_left _ (by omega)
+                                              rw [Nat.mul_succ] at hmul_le
+                                              refine hQ 0xFFFFFFFF#32 hdr4 g4 aig4 ht4
+                                                st.xs ml4 hfr04
+                                                (Ref.Aig.extends_trans hinv.2.2.2.2.1 hgg4)
+                                                (by have := hinv.2.2.2.2.2.1; omega) hinv4
+                                                hinv.2.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.2.1 hlen_le
+                                                hlen_sum (fun _ => hne4) ?_
+                                                (fun h0' => absurd h0' hne4) (fun _ => rfl) hml4
+                                              intro _ _ _ _ _ haig_cap hmaxg
+                                              apply hok4 hinv.2.2.2.1
+                                              · rw [← hinv.2.2.2.2.1.1, hinv.2.1.aig_cap]
+                                                have := hinv.2.2.2.2.2.1; omega
+                                              · have := hinv.2.2.2.2.2.1; omega
+                                          · ftactic =>
+                                              have hoom04 : hdr4.oom = 0#32 := hc; clear hc
+                                              have _ := hfr04.lits_ptr
+                                            fsteps
+                                            ftactic =>
+                                              obtain ⟨hrb4, hev4⟩ := hpost4 hoom04
+                                              obtain ⟨hj1, hinv'⟩ := bitwiseInv_step hsA_sum hsB_sum
+                                                hwfA hwfB hinv0 hinv hlt hfr04 hlen4 hoom04 hgg4
+                                                hsz4 hinv4 hrb4 hev4 hio
+                                              refine hrec ⟨st.j + 1#32, hdr4, g4, aig4, ht4,
+                                                  st.xs.set (hdr.lits_len.toNat + st.j.toNat) g_res⟩
+                                                _ (by dsimp only; omega) hinv' ?_
+                                            fframe)
+                                      (fun Jg hJg => by
+                                        have hlen0 := aigInv_aigLen_mono hinv0
+                                          hinv.2.2.2.2.2.2.1 hinv.2.2.2.2.1
+                                        sym =>
+                                          fsteps_nogrp
+                                          · tactic =>
+                                              exact bitwise_gate_branch hMkAnd hsA_sum hsB_sum
+                                                hwfA hwfB hlen0 hinv hlt (by rw [hc]; rfl)
+                                                (by rw [hc]; simp [bitwiseUnitGates]) hml3 hJg
+                                          · ftactic =>
+                                              have hne3 : op ≠ 3#32 := hc; clear hc
+                                              refine wp_join_group
+                                                (BitwiseGateJoin h a_off b_off op hdr st R)
+                                                (fun Jg2 ⟨g_r2, ⟨⟩⟩ ml4 h4 => by
+                                                  sym =>
+                                                    fsteps
+                                                    tactic => exact h4)
+                                                (fun Jg2 hJg2 => by
+                                                  sym =>
+                                                    fsteps
+                                                    · tactic =>
+                                                        exact bitwise_gate_branch hAigOr hsA_sum
+                                                          hsB_sum hwfA hwfB hlen0 hinv hlt
+                                                          (by rw [hc]; rfl)
+                                                          (by rw [hc]; simp [bitwiseUnitGates])
+                                                          hml3 hJg2
+                                                    · tactic =>
+                                                        have hne4 : op ≠ 4#32 := hc
+                                                        have hop5 : op = 5#32 := by
+                                                          have := hop
+                                                          simp only [bitwiseOpValid,
+                                                            decide_eq_true_eq] at this
+                                                          rcases this with rfl | rfl | rfl
+                                                          · exact absurd rfl hne3
+                                                          · exact absurd rfl hne4
+                                                          · rfl
+                                                        exact bitwise_gate_branch hAigXor hsA_sum
+                                                          hsB_sum hwfA hwfB hlen0 hinv hlt
+                                                          (by rw [hop5]; rfl)
+                                                          (by rw [hop5]; simp [bitwiseUnitGates])
+                                                          hml3 hJg2))
+                                · tactic =>
+                                    have hge : w.toNat ≤ st.j.toNat := Nat.le_of_not_lt hc
+                                    have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
+                                    have hlen_le : hdr.lits_len.toNat ≤ st.hdr.lits_len.toNat := by
+                                      have := hdr.lits_cap.isLt
+                                      rw [hinv.2.2.1, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                                      omega
+                                    have hlen_sum :
+                                        st.hdr.lits_len.toNat ≤ hdr.lits_len.toNat + w.toNat := by
+                                      rw [hinv.2.2.1, BitVec.toNat_add]; exact Nat.mod_le _ _
+                                    refine hQ hdr.lits_len st.hdr st.g st.aigW st.htS st.xs ml3
+                                      hinv.2.1 hinv.2.2.2.2.1 (heq ▸ hinv.2.2.2.2.2.1)
+                                      hinv.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.1
+                                      hinv.2.2.2.2.2.2.2.2.1 hlen_le hlen_sum
+                                      (fun hne => absurd h0 hne) (fun _ _ _ _ _ _ _ => hinv.2.2.2.1)
+                                      ?_ (fun hne => absurd hinv.2.2.2.1 hne) hml3
+                                    intro _
+                                    exact ⟨h0, hop, hsA, hsB, hroom', rfl, hinv.2.2.1,
+                                      heq ▸ hinv.2.2.2.2.2.2.2.2.2.1,
+                                      fun i hi => hinv.2.2.2.2.2.2.2.2.2.2 i (heq ▸ hi)⟩)
+                    · next hnroom =>
+                      intro m1 hm1
+                      let hdr1 : BVHdrState :=
+                        { hdr with oom := if hdr.oom ≠ 0#32 then hdr.oom else 1#32 }
+                      have hoom1 : hdr1.oom = 1#32 := by simp [hdr1, h0]
+                      have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_oom _ hdr _
+                      sym =>
+                        fsteps
+                        · ftactic =>
+                            refine hQ 0xFFFFFFFF#32 hdr1 g aigW htS lits0 m1 hfr1
+                              (aig_le_refl g) (Nat.le_add_right _ _)
+                              (aigInv_set_oom _ hinv0) rfl (fun _ _ => rfl) (Nat.le_refl _)
+                              (Nat.le_add_right _ _) (fun hne => absurd h0 hne)
+                              (fun _ _ _ _ hr _ _ => False.elim (hnroom ⟨h0, hsA_cap, hr⟩))
+                              (fun h0' => absurd h0' (by rw [hoom1]; decide)) (fun _ => rfl) ?_
+                          fframe
+                · tactic => refine ⟨rfl, fun ⟨_, _, hs⟩ => by simp [hs] at hc⟩
+              · tactic => refine ⟨rfl, fun ⟨_, hs, _⟩ => by simp [hs] at hc⟩))
     (fun J1 hJ1 => by
-      c0_hstraight
-      c0_hsplit
-      · have hne3 : op ≠ 3#32 := hc; clear hc
-        c0_hstraight
-        c0_hsplit
-        · have hne4 : op ≠ 4#32 := hc; clear hc
-          c0_hstraight
-          c0_hsplit
-          · have hne5 : op ≠ 5#32 := hc; clear hc
-            c0_hstraight
+      sym =>
+        fsteps
+        · ftactic =>
             let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
             have hfr : hdr.BlastFrame hdr' := Modifies.set_oom _ hdr 1#32
             have hinv_bad : bitwiseOpValid op = false := by
               simp only [bitwiseOpValid, decide_eq_false_iff_not]
               rintro (rfl | rfl | rfl) <;> contradiction
-            exact hQ 0xFFFFFFFF#32 hdr' g aigW htS lits0 _ hfr (aig_le_refl g)
+            refine hQ 0xFFFFFFFF#32 hdr' g aigW htS lits0 _ hfr (aig_le_refl g)
               (Nat.le_add_right _ _) (aigInv_set_oom (1 : BitVec 32) hinv0) rfl
               (fun _ _ => rfl) (Nat.le_refl _) (Nat.le_add_right _ _)
               (fun _ => by simp [hdr']) (fun _ hv => by rw [hinv_bad] at hv; cases hv)
-              (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl)
-              (ops_sep5_emp_all hm)
-          · have heq5 : op = 5#32 := by bv_omega
-            have hv : bitwiseOpValid op = true := by simp [bitwiseOpValid, heq5]
-            exact hJ1 () m ⟨rfl, hv⟩
-        · have heq4 : op = 4#32 := by bv_omega
-          have hv : bitwiseOpValid op = true := by simp [bitwiseOpValid, heq4]
-          exact hJ1 () m ⟨rfl, hv⟩
-      · have heq3 : op = 3#32 := by bv_omega
-        have hv : bitwiseOpValid op = true := by simp [bitwiseOpValid, heq3]
-        exact hJ1 () m ⟨rfl, hv⟩)
+              (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) ?_
+          fframe
+        · tactic => simp [bitwiseOpValid, hc]
+        · tactic => simp [bitwiseOpValid, hc]
+        · tactic => simp [bitwiseOpValid, hc])
 
 end
 
@@ -539,27 +489,33 @@ theorem bv_blast_and_wp (Γ : Env)
       Γ "bv_blast_bin_bitwise" [i64, i32, i32, i32, i32] [i32] xs m Q X) :
     ∀ xs m Q X, bvBlastAndSpec xs m Q X → Func.wp Γ bv_blast_and_body xs m Q X := by
   rintro ⟨h, a_off, b_off, w, ⟨⟩⟩ m Q X hspec
-  c0_hstraight
-  c0_hcall hBin
-  exact bitwise_spec_adapter (op := 3#32) (by decide) rfl rfl hspec
+  sym =>
+    fsteps
+    tactic =>
+      c0_hcall hBin
+      exact bitwise_spec_adapter (op := 3#32) (by decide) rfl rfl hspec
 
 theorem bv_blast_or_wp (Γ : Env)
     (hBin : ∀ xs m Q X, bvBlastBinBitwiseSpec xs m Q X →
       Γ "bv_blast_bin_bitwise" [i64, i32, i32, i32, i32] [i32] xs m Q X) :
     ∀ xs m Q X, bvBlastOrSpec xs m Q X → Func.wp Γ bv_blast_or_body xs m Q X := by
   rintro ⟨h, a_off, b_off, w, ⟨⟩⟩ m Q X hspec
-  c0_hstraight
-  c0_hcall hBin
-  exact bitwise_spec_adapter (op := 4#32) (by decide) rfl rfl hspec
+  sym =>
+    fsteps
+    tactic =>
+      c0_hcall hBin
+      exact bitwise_spec_adapter (op := 4#32) (by decide) rfl rfl hspec
 
 theorem bv_blast_xor_wp (Γ : Env)
     (hBin : ∀ xs m Q X, bvBlastBinBitwiseSpec xs m Q X →
       Γ "bv_blast_bin_bitwise" [i64, i32, i32, i32, i32] [i32] xs m Q X) :
     ∀ xs m Q X, bvBlastXorSpec xs m Q X → Func.wp Γ bv_blast_xor_body xs m Q X := by
   rintro ⟨h, a_off, b_off, w, ⟨⟩⟩ m Q X hspec
-  c0_hstraight
-  c0_hcall hBin
-  exact bitwise_spec_adapter (op := 5#32) (by decide) rfl rfl hspec
+  sym =>
+    fsteps
+    tactic =>
+      c0_hcall hBin
+      exact bitwise_spec_adapter (op := 5#32) (by decide) rfl rfl hspec
 
 end
 
@@ -603,108 +559,98 @@ theorem bv_full_adder_carry_wp (Γ : Env)
     ∀ xs m Q X, bvFullAdderCarrySpec xs m Q X →
       Func.wp Γ bv_full_adder_carry_body xs m Q X := by
   rintro ⟨h, a, b, cin, ⟨⟩⟩ m Q X ⟨hdr, g, aigW, htS, R, hinv0, hbnd, hm, hQ⟩
-  c0_hstraight
-  c0_hsplit
-  · c0_hstraight
-    exact hQ 0#32 hdr g aigW htS m (Modifies.refl _ hdr) (aig_le_refl g)
-      (Nat.le_add_right _ _) hinv0 (fun hne => hne) (fun h0 _ _ => absurd h0 hc)
-      (fun h0 => absurd h0 hc) (fun _ => rfl) hm
-  · have h0 : hdr.oom = 0#32 := by bv_omega
-    clear hc
-    obtain ⟨ha0, hb0, hc0⟩ := hbnd h0
-    c0_hcall hAigXor
-    · refine ⟨hdr, g, aigW, htS, R, hinv0, fun _ => ⟨ha0, hb0⟩, hm, ?_⟩
-      intro p1 hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 hm1
-      dsimp only [Arg.val]
-      c0_hstraight
-      c0_hsplit
-      · c0_hstraight
-        exact fac_oom_exit (k := 3) (by decide) hfr1 hgg1 hsz1 hinv1 hc hok1 hm1 hQ
-      · have h01 : hdr1.oom = 0#32 := by bv_omega
-        clear hc
-        obtain ⟨hp1_lt, hp1_ev⟩ := hpost1 h01
-        have hlen1 := aigInv_aigLen_mono hinv0 hinv1 hgg1
-        c0_hcall hMkAnd
-        · refine ⟨hdr1, g1, aig1, ht1, R, hinv1,
+  sym =>
+    fsteps
+    · tactic =>
+        exact hQ 0#32 hdr g aigW htS m (Modifies.refl _ hdr) (aig_le_refl g)
+          (Nat.le_add_right _ _) hinv0 (fun hne => hne) (fun h0 _ _ => absurd h0 hc)
+          (fun h0 => absurd h0 hc) (fun _ => rfl) hm
+    · ftactic =>
+        have h0 : hdr.oom = 0#32 := hc; clear hc
+        obtain ⟨ha0, hb0, hc0⟩ := hbnd h0
+        c0_hcall hAigXor
+        refine ⟨hdr, g, aigW, htS, R, hinv0, fun _ => ⟨ha0, hb0⟩, hm, ?_⟩
+        intro p1 hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 hm1
+      fsteps
+      · tactic => exact fac_oom_exit (k := 3) (by decide) hfr1 hgg1 hsz1 hinv1 hc hok1 hm1 hQ
+      · ftactic =>
+          have h01 : hdr1.oom = 0#32 := hc; clear hc
+          obtain ⟨hp1_lt, hp1_ev⟩ := hpost1 h01
+          have hlen1 := aigInv_aigLen_mono hinv0 hinv1 hgg1
+          c0_hcall hMkAnd
+          refine ⟨hdr1, g1, aig1, ht1, R, hinv1,
             fun _ => ⟨hp1_lt, Nat.lt_of_lt_of_le hc0 hlen1⟩, hm1, ?_⟩
           intro c2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2 hpost2 hm2
-          dsimp only [Arg.val]
-          c0_hstraight
-          c0_hsplit
-          · c0_hstraight
+        fsteps
+        · tactic =>
             refine fac_oom_exit (k := 4) (by decide) (hfr1.trans hfr2)
               (Ref.Aig.extends_trans hgg1 hgg2) (by omega) hinv2 hc
               (fun _ hcap hmaxg => ?_) hm2 hQ
             apply hok2 h01
             · rw [← hgg1.1, hfr1.aig_cap]; omega
             · omega
-          · have h02 : hdr2.oom = 0#32 := by bv_omega
-            clear hc
+        · ftactic =>
+            have h02 : hdr2.oom = 0#32 := hc; clear hc
             obtain ⟨hc2_lt, hc2_ev⟩ := hpost2 h02
             have hlen2 := aigInv_aigLen_mono hinv1 hinv2 hgg2
             c0_hcall hMkAnd
-            · refine ⟨hdr2, g2, aig2, ht2, R, hinv2,
-                fun _ => ⟨Nat.lt_of_lt_of_le ha0 (Nat.le_trans hlen1 hlen2),
-                  Nat.lt_of_lt_of_le hb0 (Nat.le_trans hlen1 hlen2)⟩, hm2, ?_⟩
-              intro c1 hdr3 g3 aig3 ht3 m3 hfr3 hgg3 hsz3 hinv3 _ hok3 hpost3 hm3
-              dsimp only [Arg.val]
-              c0_hstraight
-              c0_hsplit
-              · c0_hstraight
-                have hgg12 := Ref.Aig.extends_trans hgg1 hgg2
-                refine fac_oom_exit (k := 5) (by decide) ((hfr1.trans hfr2).trans hfr3)
-                  (Ref.Aig.extends_trans hgg12 hgg3) (by omega) hinv3 hc
-                  (fun _ hcap hmaxg => ?_) hm3 hQ
-                apply hok3 h02
-                · rw [← hgg12.1, (hfr1.trans hfr2).aig_cap]; omega
+            refine ⟨hdr2, g2, aig2, ht2, R, hinv2,
+              fun _ => ⟨Nat.lt_of_lt_of_le ha0 (Nat.le_trans hlen1 hlen2),
+                Nat.lt_of_lt_of_le hb0 (Nat.le_trans hlen1 hlen2)⟩, hm2, ?_⟩
+            intro c1 hdr3 g3 aig3 ht3 m3 hfr3 hgg3 hsz3 hinv3 _ hok3 hpost3 hm3
+          fsteps
+          · tactic =>
+              have hgg12 := Ref.Aig.extends_trans hgg1 hgg2
+              refine fac_oom_exit (k := 5) (by decide) ((hfr1.trans hfr2).trans hfr3)
+                (Ref.Aig.extends_trans hgg12 hgg3) (by omega) hinv3 hc
+                (fun _ hcap hmaxg => ?_) hm3 hQ
+              apply hok3 h02
+              · rw [← hgg12.1, (hfr1.trans hfr2).aig_cap]; omega
+              · omega
+          · ftactic =>
+              have h03 : hdr3.oom = 0#32 := hc; clear hc
+              obtain ⟨hc1_lt, hc1_ev⟩ := hpost3 h03
+              have hlen3 := aigInv_aigLen_mono hinv2 hinv3 hgg3
+              c0_hcall hAigOr
+              refine ⟨hdr3, g3, aig3, ht3, R, hinv3,
+                fun _ => ⟨Nat.lt_of_lt_of_le hc2_lt hlen3, hc1_lt⟩, hm3, ?_⟩
+              intro res hdr4 g4 aig4 ht4 m4 hfr4 hgg4 hsz4 hinv4 _ hok4 hpost4 hm4
+            fsteps
+            · tactic =>
+                have hgg123 := Ref.Aig.extends_trans (Ref.Aig.extends_trans hgg1 hgg2) hgg3
+                refine fac_oom_exit (k := 6) (by decide)
+                  (((hfr1.trans hfr2).trans hfr3).trans hfr4)
+                  (Ref.Aig.extends_trans hgg123 hgg4) (by omega) hinv4 hc
+                  (fun _ hcap hmaxg => ?_) hm4 hQ
+                apply hok4 h03
+                · rw [← hgg123.1, ((hfr1.trans hfr2).trans hfr3).aig_cap]; omega
                 · omega
-              · have h03 : hdr3.oom = 0#32 := by bv_omega
-                clear hc
-                obtain ⟨hc1_lt, hc1_ev⟩ := hpost3 h03
-                have hlen3 := aigInv_aigLen_mono hinv2 hinv3 hgg3
-                c0_hcall hAigOr
-                · refine ⟨hdr3, g3, aig3, ht3, R, hinv3,
-                    fun _ => ⟨Nat.lt_of_lt_of_le hc2_lt hlen3, hc1_lt⟩, hm3, ?_⟩
-                  intro res hdr4 g4 aig4 ht4 m4 hfr4 hgg4 hsz4 hinv4 _ hok4 hpost4 hm4
-                  dsimp only [Arg.val]
-                  c0_hstraight
-                  c0_hsplit
-                  · c0_hstraight
-                    have hgg123 := Ref.Aig.extends_trans (Ref.Aig.extends_trans hgg1 hgg2) hgg3
-                    refine fac_oom_exit (k := 6) (by decide)
-                      (((hfr1.trans hfr2).trans hfr3).trans hfr4)
-                      (Ref.Aig.extends_trans hgg123 hgg4) (by omega) hinv4 hc
-                      (fun _ hcap hmaxg => ?_) hm4 hQ
-                    apply hok4 h03
-                    · rw [← hgg123.1, ((hfr1.trans hfr2).trans hfr3).aig_cap]; omega
-                    · omega
-                  · have h04 : hdr4.oom = 0#32 := by bv_omega
-                    clear hc
-                    c0_hstraight
-                    obtain ⟨hres_lt, hres_ev⟩ := hpost4 h04
-                    have hgg12 := Ref.Aig.extends_trans hgg1 hgg2
-                    have hgg13 := Ref.Aig.extends_trans hgg12 hgg3
-                    have hfr04 := ((hfr1.trans hfr2).trans hfr3).trans hfr4
-                    have hgg04 := Ref.Aig.extends_trans hgg13 hgg4
-                    refine hQ res hdr4 g4 aig4 ht4 m4 hfr04 hgg04 (by omega) hinv4
-                      (fun hne => absurd h0 hne) (fun _ _ _ => h04) ?_
-                      (fun hne => absurd h04 hne) hm4
-                    refine fun _ => ⟨h0, hres_lt, fun ρ => ?_⟩
-                    have hc2_eq : g3.evalLit ρ (UInt32.ofBitVec c2) =
-                        (((g.evalLit ρ (UInt32.ofBitVec a)) ^^
-                          (g.evalLit ρ (UInt32.ofBitVec b))) &&
-                        g.evalLit ρ (UInt32.ofBitVec cin)) := by
-                      rw [evalLit_extend_of_lt hinv2 hgg3 hc2_lt ρ, hc2_ev ρ, hp1_ev ρ,
-                        evalLit_extend_of_lt hinv0 hgg1 hc0 ρ]
-                    have hc1_eq : g3.evalLit ρ (UInt32.ofBitVec c1) =
-                        ((g.evalLit ρ (UInt32.ofBitVec a)) &&
-                        (g.evalLit ρ (UInt32.ofBitVec b))) := by
-                      rw [hc1_ev ρ,
-                        evalLit_extend_of_lt hinv0 hgg12 ha0 ρ,
-                        evalLit_extend_of_lt hinv0 hgg12 hb0 ρ]
-                    rw [hres_ev ρ, hc2_eq, hc1_eq]
-                    dsimp only
-                    rw [bool_atLeastTwo_eq_adder]
+            · tactic =>
+                have h04 : hdr4.oom = 0#32 := hc; clear hc
+                obtain ⟨hres_lt, hres_ev⟩ := hpost4 h04
+                have hgg12 := Ref.Aig.extends_trans hgg1 hgg2
+                have hgg13 := Ref.Aig.extends_trans hgg12 hgg3
+                have hfr04 := ((hfr1.trans hfr2).trans hfr3).trans hfr4
+                have hgg04 := Ref.Aig.extends_trans hgg13 hgg4
+                refine hQ res hdr4 g4 aig4 ht4 m4 hfr04 hgg04 (by omega) hinv4
+                  (fun hne => absurd h0 hne) (fun _ _ _ => h04) ?_
+                  (fun hne => absurd h04 hne) hm4
+                refine fun _ => ⟨h0, hres_lt, fun ρ => ?_⟩
+                have hc2_eq : g3.evalLit ρ (UInt32.ofBitVec c2) =
+                    (((g.evalLit ρ (UInt32.ofBitVec a)) ^^
+                      (g.evalLit ρ (UInt32.ofBitVec b))) &&
+                    g.evalLit ρ (UInt32.ofBitVec cin)) := by
+                  rw [evalLit_extend_of_lt hinv2 hgg3 hc2_lt ρ, hc2_ev ρ, hp1_ev ρ,
+                    evalLit_extend_of_lt hinv0 hgg1 hc0 ρ]
+                have hc1_eq : g3.evalLit ρ (UInt32.ofBitVec c1) =
+                    ((g.evalLit ρ (UInt32.ofBitVec a)) &&
+                    (g.evalLit ρ (UInt32.ofBitVec b))) := by
+                  rw [hc1_ev ρ,
+                    evalLit_extend_of_lt hinv0 hgg12 ha0 ρ,
+                    evalLit_extend_of_lt hinv0 hgg12 hb0 ρ]
+                rw [hres_ev ρ, hc2_eq, hc1_eq]
+                dsimp only
+                rw [bool_atLeastTwo_eq_adder]
 
 end
 

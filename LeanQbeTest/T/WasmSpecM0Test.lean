@@ -187,7 +187,7 @@ private def gap1DataCountAfterCodeBytes : ByteArray := ⟨#[
   0x00, 0x00, 0x0a, 0x06, 0x01, 0x04, 0x00, 0x41, 0x2a, 0x0b, 0x0c, 0x01, 0x00
 ]⟩
 
-#guard !(decodeWasmBytes gap1DataCount0Bytes).isOk &&
+#guard (decodeAndLowerWasm gap1DataCount0Bytes).isOk &&
   (decodeNormalizeAndLowerWasm {} gap1DataCount0Bytes).isOk &&
   !(decodeWasmBytes gap1DataCountAfterCodeBytes).isOk &&
   !(decodeRawWasmBytes gap1DataCountAfterCodeBytes).isOk
@@ -221,15 +221,16 @@ private def gap2OobMemExportBytes : ByteArray := ⟨#[
 ]⟩
 
 #guard (match decodeWasmBytes gap2AliasBytes with
-    | .ok wm => wm.funcs.map (·.name) == ["primary"]
+    | .ok wm => wm.funcs.map (·.name) == ["primary", "alias"]
     | .error _ => false) &&
   (match decodeNormalizeWasm {} gap2AliasBytes with
-    | .ok wm => wm.funcs.map (·.name) == ["primary"]
+    | .ok wm => wm.funcs.map (·.name) == ["primary", "alias"]
     | .error _ => false) &&
-  (decodeWasmBytes gap2WasmFn0CollisionBytes).isOk &&
-  !(decodeAndLowerWasm gap2WasmFn0CollisionBytes).isOk &&
-  (decodeAndLowerWasm gap2DupExportFuncMemBytes).isOk &&
-  (decodeAndLowerWasm gap2OobMemExportBytes).isOk
+  (match decodeAndLowerWasm gap2WasmFn0CollisionBytes with
+    | .ok (wm, _) => wm.funcs.map (·.name) == ["wasm_fn_0_0", "wasm_fn_0"]
+    | .error _ => false) &&
+  !(decodeAndLowerWasm gap2DupExportFuncMemBytes).isOk &&
+  !(decodeAndLowerWasm gap2OobMemExportBytes).isOk
 
 -- Gap 3: Illegal WMemArg.align (2^align > width.bytes) falsely accepted
 private def gap3InvalidLoadAlign8Bytes : ByteArray := ⟨#[
@@ -244,11 +245,11 @@ private def gap3BadAlignAst : WModule :=
       [.local_get 0, .load .i32 .w32 false { offset := 0, align := 3 }] }]
     memory := some { initPages := 1 } }
 
-#guard (decodeAndLowerWasm gap3InvalidLoadAlign8Bytes).isOk &&
-  (decodeNormalizeAndLowerWasm {} gap3InvalidLoadAlign8Bytes).isOk &&
-  validateModule gap3BadAlignAst
+#guard !(decodeAndLowerWasm gap3InvalidLoadAlign8Bytes).isOk &&
+  !(decodeNormalizeAndLowerWasm {} gap3InvalidLoadAlign8Bytes).isOk &&
+  !validateModule gap3BadAlignAst
 
--- Gap 4: Polymorphic unreachable stack (`unreachable; select; i64.eqz`) falsely rejected
+-- Gap 4: Polymorphic unreachable stack (`unreachable; select; i64.eqz`) now validated
 private def gap4PolyStackBytes : ByteArray := ⟨#[
   0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60,
   0x00, 0x01, 0x7f, 0x03, 0x02, 0x01, 0x00, 0x07, 0x05, 0x01, 0x01, 0x66,
@@ -259,9 +260,9 @@ private def gap4PolyStackAst : WModule :=
   { types := [{ params := [], results := [.i32] }]
     funcs := [{ name := "poly_sel", typeIdx := 0, body := [.unreachable, .select, .eqz .i64] }] }
 
-#guard !(decodeAndLowerWasm gap4PolyStackBytes).isOk &&
-  !(decodeNormalizeAndLowerWasm {} gap4PolyStackBytes).isOk &&
-  !validateModule gap4PolyStackAst
+#guard (decodeAndLowerWasm gap4PolyStackBytes).isOk &&
+  (decodeNormalizeAndLowerWasm {} gap4PolyStackBytes).isOk &&
+  validateModule gap4PolyStackAst
 
 -- Gap 5: Normalize [0..1024) aliasing, initFlagSlot overlap, initPages=0, OOB data
 private def gap5MutGlobBytes : ByteArray := ⟨#[
@@ -314,9 +315,9 @@ private def instrUsesMemSlot (addr : BitVec 32) : WInstr → Bool
     | .error _ => false) &&
   !(decodeNormalizeWasm {} gap5LowMemDataBytes).isOk &&
   (decodeNormalizeAndLowerWasm {} gap5InitPages0Bytes).isOk &&
-  (decodeNormalizeAndLowerWasm {} gap5OobDataBytes).isOk
+  !(decodeNormalizeAndLowerWasm {} gap5OobDataBytes).isOk
 
-/-! ## 3. Gap 6 Formal WP Witness (`BulkLower.lean` Partial Write on OOF) -/
+/-! ## 3. Gap 6 Formal WP Witness (`BulkLower.lean` Atomic OOF on `memory.fill`) -/
 
 private def fnGap6Fill : WFunc :=
   { name := "gap6_fill", typeIdx := 0, locals := []
@@ -327,65 +328,28 @@ private def gap6Mod : WModule :=
     funcs := [fnGap6Fill]
     memory := some { initPages := 1, maxPages := none } }
 
-private theorem emitMemFillLoop_partial_oof {Γ : Env} {X : XPost} {Q : Post (wasmRetSig [])}
-    {memBase : BitVec 64} {byteVal : BitVec 8} {bs : List (BitVec 8)}
-    {R' : Mem 64 → Prop} {mem : Mem 64} (jAfter : Cont [i64]) (hbs : 0 < bs.length)
-    (hm : (array (t := i8) memBase bs ⋆ R') mem)
-    (hTrapPost : ∀ m', (array (t := i8) memBase (bs.set 0 byteVal) ⋆ R') m' →
-      Q (2#32, 0#64, ()) m') :
-    wp Γ Q X (emitMemFillLoop [] jAfter (.var byteVal) (.var 1#64) (.var 4#64) (.var memBase))
-      mem := by
-  simp only [emitMemFillLoop]
-  let Inv : BitVec 64 → BitVec 64 → Tup Val [i64] → Mem 64 → Prop := fun fHdr rem st m' =>
-    (fHdr = 1#64 ∧ rem = 4#64 ∧ st.1 = memBase ∧ (array (t := i8) memBase bs ⋆ R') m') ∨
-    (fHdr = 0#64 ∧ rem = 3#64 ∧ st.1 = memBase + 1#64 ∧
-      (array (t := i8) memBase (bs.set 0 byteVal) ⋆ R') m')
-  refine wp_fuel_loop_group Inv (.var 1#64, .var 4#64, .var memBase, ()) mem
-    (fun fHdr _ => .jump jAfter (.var fHdr, ()))
-    (fun lLoop fNext rem st =>
-      .store (t := i8) (.var byteVal) (.var st.1)
-        (.let_ (.mk (.sub i64) (.var rem, .imm 1#64, ())) fun remN =>
-         .let_ (.mk (.add i64) (.var st.1, .imm 1#64, ())) fun ptrN =>
-           .jump lLoop (.var fNext, .var remN.1, .var ptrN.1, ())))
-    (Or.inl ⟨rfl, rfl, rfl, hm⟩)
-    (fun _ _ _ h => by rcases h with ⟨_, hr, _⟩ | ⟨_, hr, _⟩ <;> cases hr)
-    (fun fHdr _ _ m' _ hf0 hinv => by
-      rcases hinv with ⟨hf1, _⟩ | ⟨hf0', _, _, hm'⟩
-      · rw [hf1] at hf0; cases hf0
-      · subst hf0'; rw [mkTrapExpr, wp_ret_]; exact hTrapPost m' hm')
-    fun lLoop fHdr rem st m' _ hneF _ hRec hinv => by
-      rcases hinv with ⟨hf1, hrem, hptr, hm'⟩ | ⟨hf0, _⟩
-      · subst hf1; subst hrem
-        rw [wp_store_]
-        obtain ⟨hsok, hm''⟩ := store_array (t := i8) byteVal (by decide) hbs hm'
-        rw [show (i8 : Ty).bytes = 1 from rfl, Nat.one_mul,
-          show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hsok hm''
-        refine ⟨by simpa [arg_var_val, hptr] using hsok, ?_⟩
-        wasm_wp_lets; rw [wp_jump_]
-        exact hRec (1#64 - 1#64) (4#64 - 1#64) (st.1 + 1#64, ()) _ (by decide)
-          (Or.inr ⟨rfl, rfl, by rw [hptr], by rw [hptr]; exact hm''⟩)
-      · exact False.elim (hneF hf0)
-
-/-- Machine-checked GAP-6 witness: calling `memory.fill(0, 0xAB, 4)` with `fuel = 1`
-returns `status = 2#32` (OOF) while leaving byte `0` overwritten with `0xAB#8`! -/
-theorem gap6_memFill_partial_write_on_oof (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
+/-- Machine-checked GAP-6 fix witness: calling `memory.fill(0, 0xAB, 4)` with `fuel = 1`
+returns `status = 2#32` (OOF) atomically with zero guest writes (`array (t := i8) memBase bs`). -/
+theorem gap6_memFill_atomic_on_oof (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
     (bs : List (BitVec 8)) (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
-    (hleLen : 4 ≤ memLen.toNat) (hbs : 4 ≤ bs.length)
+    (hleLen : 4 ≤ memLen.toNat)
     (hm : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R) mem) :
     Func.wp Γ (lowerFn gap6Mod fnGap6Fill).body (vmCtx, 1#64, 0#32, 0xAB#32, 4#32, ()) mem
       (fun ys m' => ys = (2#32, 0#64, ()) ∧
         (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-          cell64 (vmCtx + 16#64) memCap ⋆
-          array (t := i8) memBase (bs.set 0 0xAB#8) ⋆ R) m') X := by
+          cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R) m') X := by
   simp only [Func.wp, lowerFn, lowerFuncBody, gap6Mod, fnGap6Fill, GetElem?.getElem?,
     List.get?Internal, Option.getD, Option.map, Option.isSome, List.map, List.append,
     List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages,
     WValTy.toTy, labelSig]
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
   dsimp only [appendZeroLocals, zeroArgs, varsTup]
-  simp only [lowerSeq.eq_9, lowerSeq.eq_1, lowerSimpleInstr, popArgsAux, pop32, getLocal,
-    ↓reduceIte, SVal.ofArg, emitMemFill, emitLoadVmCtx]
+  have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
+  repeat
+    rw [lowerSeq_simple_step _ _ _ _ _ _ _ rfl]
+    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, hLen, ↓reduceIte, SVal.ofArg]
+  simp only [lowerSeq, emitMemFill, emitLoadVmCtx]
   rw [wp_load_, arg_var_val]
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
@@ -399,14 +363,10 @@ theorem gap6_memFill_partial_write_on_oof (Γ : Env) (vmCtx memBase memLen memCa
   have hBnd : ((0#32 : BitVec 32).setWidth 64 + (4#32 : BitVec 32).setWidth 64).ule memLen =
       true := by c0_bv_omega
   refine ⟨fun _ => ?_, fun hnot => by exfalso; rw [arg_var_val, hBnd] at hnot; cases hnot⟩
-  wasm_wp_lets
-  refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun jAfter _ => ?_)
-  have hmArr : (array (t := i8) memBase bs ⋆
-      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-       cell64 (vmCtx + 16#64) memCap ⋆ R)) mem := sep_cast hm (by ac_rfl)
-  simpa [arg_var_val, BitVec.add_zero] using
-    emitMemFillLoop_partial_oof jAfter (by omega) hmArr fun m' hm' =>
-      ⟨rfl, sep_cast hm' (by ac_rfl)⟩
+  simp only [emitBulkFuelCheck]; wasm_wp_lets; rw [wp_jnz_]
+  refine ⟨fun hok => by exfalso; revert hok; decide, fun _ => ?_⟩
+  rw [mkTrapExpr, wp_ret_]
+  exact ⟨rfl, hm⟩
 
 /-! ## 4. End-to-End `semScc` Soundness & Axiom Audit (`<= std3`) -/
 
@@ -420,7 +380,7 @@ theorem m0_normGlobData_semScc {m : WModule} {qm : Module}
     ∀ i : Nat, ((WasmSandboxEnv m i).restrict (qm.fns.map Fn.sig)).le (Env.semScc qm Γext) :=
   decodeNormalizeAndLowerWasm_semScc h Γext
 
-#print axioms gap6_memFill_partial_write_on_oof
+#print axioms gap6_memFill_atomic_on_oof
 #print axioms m0_coreMem_semScc
 #print axioms m0_normGlobData_semScc
 

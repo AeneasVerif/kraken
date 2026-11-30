@@ -828,8 +828,9 @@ private theorem lowerDirsAux_wf
 
 /-- Every `LoweredModule` returned by `lowerDirectives` satisfies `LoweredModuleWf`. -/
 public theorem lowerDirectives_wf (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool) (lm : LoweredModule)
-    (h : lowerDirectives globals dirs loopAlign = .ok lm) : LoweredModuleWf lm := by
+    (loopAlign : Bool) {bindDefinedGlobalsLocally : Bool} (lm : LoweredModule)
+    (h : lowerDirectives globals dirs loopAlign bindDefinedGlobalsLocally = .ok lm) :
+    LoweredModuleWf lm := by
   unfold lowerDirectives at h; simp only [bind, Except.bind] at h
   let loopHdrs : Std.HashSet String :=
     if loopAlign then
@@ -864,17 +865,21 @@ public theorem lowerDirectives_wf (globals : List String) (dirs : List Directive
             by_cases h8 : st.pc % 8 = 0 <;> simp [h8] <;> omega
 
 /-- Every `LoweredModule` returned by `lowerFn` satisfies `LoweredModuleWf`. -/
-public theorem lowerFn_wf (n : String) (ds : List Directive) (la : Bool) (lm : LoweredModule)
-    (h : lowerFn n ds la = .ok lm) : LoweredModuleWf lm := lowerDirectives_wf _ _ la lm h
+public theorem lowerFn_wf (n : String) (ds : List Directive) (la : Bool)
+    {bindLocal : Bool} (lm : LoweredModule)
+    (h : lowerFn n ds la bindLocal = .ok lm) : LoweredModuleWf lm :=
+  lowerDirectives_wf _ _ la lm h
 
 /-- Every `LoweredModule` returned by `lowerDirModule` satisfies `LoweredModuleWf`. -/
 public theorem lowerDirModule_wf (fns : List (String × List Directive)) (la : Bool)
-    (lm : LoweredModule) (h : lowerDirModule fns la = .ok lm) : LoweredModuleWf lm :=
+    {bindLocal : Bool} (lm : LoweredModule)
+    (h : lowerDirModule fns la bindLocal = .ok lm) : LoweredModuleWf lm :=
   lowerDirectives_wf _ _ la lm h
 
 /-- Every `LoweredModule` returned by `lowerInstrModule` satisfies `LoweredModuleWf`. -/
 public theorem lowerInstrModule_wf (fns : List (String × List Instr)) (la : Bool)
-    (lm : LoweredModule) (h : lowerInstrModule fns la = .ok lm) : LoweredModuleWf lm :=
+    {bindLocal : Bool} (lm : LoweredModule)
+    (h : lowerInstrModule fns la bindLocal = .ok lm) : LoweredModuleWf lm :=
   lowerDirModule_wf _ la lm h
 
 /-! ## 6. Headline Soundness & Roundtrip Theorems -/
@@ -919,8 +924,8 @@ public theorem emitText_decode_insn (lm : LoweredModule) (hwf : LoweredModuleWf 
 /-- End-to-end roundtrip: for any `lowerDirectives` output `lm`, decoding every 4-byte
 word in `emitText lm` up to `lm.codeEnd` recovers every lowered `ResolvedInstr`. -/
 public theorem lowerDirectives_decode_insn (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool) (lm : LoweredModule)
-    (h : lowerDirectives globals dirs loopAlign = .ok lm)
+    (loopAlign : Bool) {bindLocal : Bool} (lm : LoweredModule)
+    (h : lowerDirectives globals dirs loopAlign bindLocal = .ok lm)
     (i : Nat) (hi : i < lm.insns.length) :
     decode (readU32LE (emitText lm) (4 * i)) = some lm.insns[i].resolved :=
   emitText_decode_insn lm (lowerDirectives_wf globals dirs loopAlign lm h) i hi
@@ -974,11 +979,12 @@ public theorem emitText_reloc_sound (lm : LoweredModule) (hwf : LoweredModuleWf 
   · left; exact ⟨hk, by rw [hread, hres]⟩
   · right; exact ⟨hk, by rw [hread, hres]⟩
 
-/-- ELF64 input well-formedness: `toElf64Input lm` targets `EM_AARCH64`, carries `$x` at
+/-- ELF64 input well-formedness: `toElf64Input lm exportSyms?` targets `EM_AARCH64`, carries `$x` at
 `0` (and 8-byte aligned `$d` at `lm.poolStart` when literal pools are non-empty), and every
 relocation is 4-byte aligned and strictly within `.text`. -/
-public theorem toElf64Input_wf (lm : LoweredModule) (hwf : LoweredModuleWf lm) :
-    let inp := toElf64Input lm
+public theorem toElf64Input_wf (lm : LoweredModule) (hwf : LoweredModuleWf lm)
+    (exportSyms? : Option (List String) := none) :
+    let inp := toElf64Input lm exportSyms?
     inp.mach = .aarch64 ∧ inp.text = emitText lm ∧
     { name := "$x", textOff := 0 } ∈ inp.mapSyms ∧
     (lm.poolEntries ≠ [] → inp.textAlign = 8 ∧ lm.poolStart % 8 = 0 ∧
@@ -992,5 +998,41 @@ public theorem toElf64Input_wf (lm : LoweredModule) (hwf : LoweredModuleWf lm) :
     simp [hbe, (hwf.2.2.1 hne).1]
   · intro r hr; have hrs := emitText_reloc_sound lm hwf r hr
     exact ⟨hrs.1, Nat.le_trans hrs.2.1 hrs.2.2.1⟩
+
+/-- Every defined symbol in `toElf64Input lm exportSyms?` is marked `STT_FUNC` (`isFunc = true`). -/
+public theorem toElf64Input_syms_func (lm : LoweredModule)
+    (exportSyms? : Option (List String) := none) :
+    ∀ s ∈ (toElf64Input lm exportSyms?).syms, s.isDefined = true → s.isFunc = true := by
+  intro s hs hdef
+  dsimp only [toElf64Input] at hs
+  rcases List.mem_append.mp hs with hMem | hMem
+  · clear hdef; dsimp only [collectDefinedSyms] at hMem
+    suffices hAux : ∀ (isH : String → Bool) (ls : List LoweredLabel),
+        s ∈ computeDefinedSymsAux lm.codeEnd isH ls → s.isFunc = true from
+      hAux _ _ hMem
+    intro isH ls hM
+    induction ls with
+    | nil => cases hM
+    | cons lbl rest ih =>
+      simp only [computeDefinedSymsAux, List.mem_cons] at hM
+      rcases hM with rfl | hR; · rfl
+      · exact ih hR
+  · exfalso
+    suffices hAux : ∀ (seen : Std.HashSet String) (acc : List ElfSymDef)
+        (rs : List ElfReloc), (∀ a ∈ acc, a.isDefined = false) →
+        s ∈ collectExternSymsAux seen acc rs → s.isDefined = false by
+      have hf := hAux _ _ _ (fun _ h0 => by cases h0) hMem
+      rw [hdef] at hf; cases hf
+    intro seen acc rs hacc hM
+    induction rs generalizing seen acc with
+    | nil => exact hacc s (List.mem_reverse.mp hM)
+    | cons r rest ih =>
+      simp only [collectExternSymsAux] at hM
+      split at hM
+      · exact ih seen acc hacc hM
+      · exact ih _ _ (fun a ha => by
+          rcases List.mem_cons.mp ha with rfl | ha'
+          · rfl
+          · exact hacc a ha') hM
 
 end LeanQbe.T.Arm64.Asm

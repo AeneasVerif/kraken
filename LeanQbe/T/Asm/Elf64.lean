@@ -10,7 +10,7 @@ Emits a standard little-endian `ET_REL` object with `.text`, optional `.rodata`,
 `.note.GNU-stack`, `.rela.text`, `.symtab` (strictly `STB_LOCAL` before `STB_GLOBAL`
 with `sh_info` equal to the first global symbol index), `.strtab`, and `.shstrtab`.
 Supports AArch64 mapping symbols (`$x`, `$d`), `R_AARCH64_CALL26`, `R_AARCH64_JUMP26`,
-and `R_X86_64_PLT32`.
+`R_X86_64_PLT32`, and `R_X86_64_PC32`.
 -/
 
 set_option autoImplicit false
@@ -30,6 +30,7 @@ inductive RelocKind where
   | aarch64Call26
   | aarch64Jump26
   | x86_64Plt32
+  | x86_64Pc32
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Single `.rela.text` relocation entry. -/
@@ -40,7 +41,9 @@ structure ElfReloc where
   addend : Int64
   deriving Repr, BEq, Inhabited
 
-/-- Symbol definition (or extern declaration when `isDefined = false`). -/
+/-- Symbol definition (or extern declaration when `isDefined = false`).
+`isFunc` emits `STT_FUNC` (`st_info` type `2`) with `st_size := size`;
+`isHidden` emits `STV_HIDDEN` (`st_other := 2`). -/
 structure ElfSymDef where
   name : String
   textOff : Nat
@@ -48,6 +51,7 @@ structure ElfSymDef where
   isDefined : Bool
   size : Nat := 0
   isFunc : Bool := false
+  isHidden : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Mapping symbol (`$x` or `$d`) at a byte offset in `.text`. -/
@@ -125,6 +129,7 @@ private def relocTypeCode : RelocKind → Nat
   | .aarch64Call26 => 283
   | .aarch64Jump26 => 282
   | .x86_64Plt32 => 4
+  | .x86_64Pc32 => 2
 
 private structure SymEntry where
   stName : Nat
@@ -193,6 +198,7 @@ private def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String U
   | .aarch64, .aarch64Call26 => .ok ()
   | .aarch64, .aarch64Jump26 => .ok ()
   | .x86_64, .x86_64Plt32 => .ok ()
+  | .x86_64, .x86_64Pc32 => .ok ()
   | _, _ => .error "Elf64: relocation kind does not match target machine"
 
 /-- Build `.symtab` (local entries first, then global entries), `.strtab`, and `symIdxMap`. -/
@@ -245,8 +251,9 @@ private def buildSymTab (inp : Elf64Input) :
     strtab := st'
     let idx := entries.size
     let stype : UInt8 := if s.isFunc then 2 else 0
+    let stOther : UInt8 := if s.isHidden then 2 else 0
     entries := entries.push {
-      stName := off, stInfo := stype, stOther := 0, stShndx := 1,
+      stName := off, stInfo := stype, stOther, stShndx := 1,
       stValue := UInt64.ofNat s.textOff, stSize := UInt64.ofNat s.size
     }
     idxMap := idxMap.insert s.name idx
@@ -259,11 +266,12 @@ private def buildSymTab (inp : Elf64Input) :
     let idx := entries.size
     let stype : UInt8 := if s.isFunc && s.isDefined then 2 else 0
     let stInfo : UInt8 := ((1 : UInt8) <<< 4) ||| stype
+    let stOther : UInt8 := if s.isHidden && s.isDefined then 2 else 0
     let shndx := if s.isDefined then 1 else 0
     let val := if s.isDefined then UInt64.ofNat s.textOff else 0
     let sz := if s.isDefined then UInt64.ofNat s.size else 0
     entries := entries.push {
-      stName := off, stInfo, stOther := 0, stShndx := shndx, stValue := val, stSize := sz
+      stName := off, stInfo, stOther, stShndx := shndx, stValue := val, stSize := sz
     }
     idxMap := idxMap.insert s.name idx
 
