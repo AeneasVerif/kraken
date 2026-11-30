@@ -6,6 +6,8 @@ public import LeanQbe.T.AddrRangeOptLemmas
 public import LeanQbe.T.AddrRangeOptLemmas0
 public import LeanQbe.T.Asm.Ar
 public import LeanQbe.T.Asm.Elf64
+public import LeanQbe.T.Asm.Elf64Read
+public import LeanQbe.T.Asm.JitImage
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.AssumeBitsLemmas
 public import LeanQbe.T.Bedrock2.Flat

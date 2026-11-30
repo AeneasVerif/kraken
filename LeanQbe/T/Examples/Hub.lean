@@ -156,6 +156,18 @@ public import LeanQbe.T.Examples.Vibesat.Src.Full
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
+public import LeanQbe.T.Examples.Xed.Spec
+public import LeanQbe.T.Examples.Xed.Spec.ActionParser
+public import LeanQbe.T.Examples.Xed.Spec.Ast
+public import LeanQbe.T.Examples.Xed.Spec.IldSpec
+public import LeanQbe.T.Examples.Xed.Spec.Lex
+public import LeanQbe.T.Examples.Xed.Spec.MetaEnumParser
+public import LeanQbe.T.Examples.Xed.Spec.MetaParser
+public import LeanQbe.T.Examples.Xed.Spec.MetaParser1
+public import LeanQbe.T.Examples.Xed.Spec.MetaParser2
+public import LeanQbe.T.Examples.Xed.Spec.MetaParser3
+public import LeanQbe.T.Examples.Xed.Spec.PatParser
+public import LeanQbe.T.Examples.Xed.Spec.PatTokParser
 
 set_option autoImplicit false
 
