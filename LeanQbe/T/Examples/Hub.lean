@@ -214,6 +214,16 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_coi_mark
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dec_len
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_lit_bytes
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_write_clause_end
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_write_dec
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_write_dimacs_hdr
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_write_lit
 public import LeanQbe.T.Examples.Bitblast.Proofs.Validate
 public import LeanQbe.T.Examples.Bitblast.Proofs.Validate.bv_count_atoms
 public import LeanQbe.T.Examples.Bitblast.Proofs.Validate.bv_read_u32
