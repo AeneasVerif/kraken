@@ -179,7 +179,7 @@ set_option autoImplicit false
 
 open Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Amd64
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked
 open LeanQbe.T.Amd64.BitblastPlanFidelity
@@ -281,7 +281,7 @@ set_option autoImplicit false
 
 open Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Arm64
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked
 open LeanQbe.T.Arm64.BitblastPlanFidelity

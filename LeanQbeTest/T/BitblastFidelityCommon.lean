@@ -14,7 +14,7 @@ meta import LeanQbe.T.Examples.Kissat.Proof.Full
 
 Re-exports the legacy-free parametric `Bitblast` + `Proof.Spec.KissatUnsatPkg` linked WP bridge
 from `LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas` and instantiates it on the canonical
-`418 + 64 = 482`-function `Proof.Full` + `Bitblast.Src.Full` linked module (`<= std3`,
+`419 + 64 = 483`-function `Proof.Full` + `Bitblast.Src.Full` linked module (`<= std3`,
 `0` externs, `0` exits, `0` legacy `Full*` imports), alongside concrete `#guard` sanity checks.
 -/
 
@@ -57,7 +57,7 @@ private theorem fidFull_bitblast_names_disj_bool :
       (fun s => !(bitblastModule.fns.map Fn.name).contains s) = true := by
   t_kernel_rfl
 
-/-- Zero name collisions between `Src.Full.kissatModule.fns` (`418` fns) and
+/-- Zero name collisions between `Src.Full.kissatModule.fns` (`419` fns) and
 `bitblastModule.fns` (`64` fns). -/
 theorem fidFull_bitblast_names_disj :
     ∀ s ∈ kissatModule.fns.map Fn.name, s ∉ bitblastModule.fns.map Fn.name := by
@@ -66,18 +66,18 @@ theorem fidFull_bitblast_names_disj :
   rw [List.contains_iff_mem.mpr hbb] at h1
   cases h1
 
-/-- Closed `482`-function un-inlined `Kissat Src.Full + Bitblast` module
+/-- Closed `483`-function un-inlined `Kissat Src.Full + Bitblast` module
 (`0` externs, `0` exits). -/
 def bitblastFidFullLinkedMod : Module :=
   { fns := kissatModule.fns ++ bitblastModule.fns, externs := [], exits := [] }
 
-/-- Closed `482`-function PGO-inlined `Kissat Src.Full + Bitblast` module (`0` externs,
+/-- Closed `483`-function PGO-inlined `Kissat Src.Full + Bitblast` module (`0` externs,
 `0` exits) — exact module emitted by `bv_decide_qbe`. -/
 def bitblastFidFullInlLinkedMod : Module :=
   { fns := (kissatModule.optInlinePolicy kissatInlPolicy).fns ++ bitblastModule.fns,
     externs := [], exits := [] }
 
-/-- Closed `482`-function `Env` for `Kissat Proof.Full + Bitblast`. -/
+/-- Closed `483`-function `Env` for `Kissat Proof.Full + Bitblast`. -/
 def bitblastFidFullLinkedEnv : Env :=
   bitblastLinkedEnvOfPkg kissatUnsatPkg
 
@@ -99,7 +99,7 @@ theorem bitblastFidFullInl_checkAcyclic : bitblastFidFullInlLinkedMod.checkAcycl
 
 theorem bitblastFidFull_bvSolveBytesSpec
     {xs : Tup Val [i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (h : LeanQbe.T.Examples.Bitblast.Proof.bvSolveBytesSpec xs m Q X) :
+    (h : LeanQbe.T.Examples.Bitblast.Spec.Driver.bvSolveBytesSpec xs m Q X) :
     bitblastFidFullLinkedEnv "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64] xs m Q X :=
   bitblastLinked_bvSolveBytesSpec kissatUnsatPkg h
 
@@ -107,7 +107,7 @@ end LeanQbeTest.T.BitblastFidelityCommon
 
 end
 
-#guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullLinkedMod.fns.length == 482
-#guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullInlLinkedMod.fns.length == 482
+#guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullLinkedMod.fns.length == 483
+#guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullInlLinkedMod.fns.length == 483
 #guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullLinkedMod.externs.isEmpty
 #guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullLinkedMod.exits.isEmpty

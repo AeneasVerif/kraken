@@ -28,7 +28,7 @@ namespace LeanQbeTest.T.BitblastCertX64Test
 
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Build
 open LeanQbeTest.T.BitblastCertCommon
 open LeanQbeTest.T.BitblastCertX64
