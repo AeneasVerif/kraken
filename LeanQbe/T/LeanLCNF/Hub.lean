@@ -79,6 +79,16 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add_one
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_bitwise
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_divmod
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shl
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shr
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub_one
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
