@@ -37,10 +37,12 @@ Self-contained audit for the Lean 4 impure-LCNF (`LeanQbe.T.LeanLCNF`) frontend 
 
 ## Trusted Computing Base (TCB)
 * Lean 4 kernel (`propext`, `Classical.choice`, `Quot.sound`) for all `Fn.Wf` proofs.
-* **Important scope note**: semantic preservation of the `lcnf_of_lean!` meta extractor and of
-  the `LeanLCNF` lowering passes themselves is currently validated by differential execution
-  against Lean 4 (`test/lcnf/run.sh`) rather than by a Lean-level semantic refinement proof;
-  only structural `Fn.Wf` + `Func.checkTFlat` + codegen invariants are formally proved here.
+* **Important scope note**: formal semantic preservation of Perceus (`perceus_sound`),
+  first-order lowering (`lowerModule_moduleOk`, `rtC0CoreMod_moduleOk`), and compiled targets
+  (`lean_fn_compiled_*`) lives in `LeanQbe.T.LeanLCNF.Sem.*` (`LeanQbe/Claims/Core/Lcnf.lean`).
+  The `lcnf_of_lean!` meta extractor runs outside the Lean kernel and is validated by
+  differential execution against Lean 4 (`test/lcnf/run.sh`); this test file audits structural
+  `Fn.Wf` + `Func.checkTFlat` + codegen invariants for the `Demo`/`Coverage` modules.
 -/
 
 set_option autoImplicit false

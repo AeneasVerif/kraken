@@ -1,0 +1,18 @@
+# Arch-free Core Claims presentation theorems (`LeanQbe/Claims/Core/*.lean`).
+LeanQbe.Claims.Core.Compiler LeanQbe.Claims.Core.Compiler.compileModule_sound
+LeanQbe.Claims.Core.Compiler LeanQbe.Claims.Core.Compiler.compileFlatFn_eq_compileFn
+LeanQbe.Claims.Core.Compiler LeanQbe.Claims.Core.Compiler.compileModuleFlat_eq
+LeanQbe.Claims.Core.WasmSfi LeanQbe.Claims.Core.WasmSfi.wasm_preserves_host_mem
+LeanQbe.Claims.Core.WasmSfi LeanQbe.Claims.Core.WasmSfi.lowerModule_moduleOk
+LeanQbe.Claims.Core.Lcnf LeanQbe.Claims.Core.Lcnf.perceus_sound
+LeanQbe.Claims.Core.Lcnf LeanQbe.Claims.Core.Lcnf.lowerModule_moduleOk
+LeanQbe.Claims.Core.Lcnf LeanQbe.Claims.Core.Lcnf.rtC0CoreMod_moduleOk
+LeanQbe.Claims.Core.Xed LeanQbe.Claims.Core.Xed.decodes_deterministic
+LeanQbe.Claims.Core.Xed LeanQbe.Claims.Core.Xed.decodes_prefix_free
+LeanQbe.Claims.Core.Xed LeanQbe.Claims.Core.Xed.decodeOne_sound
+LeanQbe.Claims.Core.Xed LeanQbe.Claims.Core.Xed.decodeOne_complete
+LeanQbe.Claims.Core.ExportCnf LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.unsat_of_xorVars_nil
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.xorPackedRowSound_xor
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.host_wf
