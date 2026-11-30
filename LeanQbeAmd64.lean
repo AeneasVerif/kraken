@@ -21,6 +21,10 @@ public import LeanQbe.T.Amd64.AriscaCertWasmFull
 public import LeanQbe.T.Amd64.Asm.Decode
 public import LeanQbe.T.Amd64.Asm.EmitElf
 public import LeanQbe.T.Amd64.Asm.Encode
+public import LeanQbe.T.Amd64.Asm.LayoutBridge
+public import LeanQbe.T.Amd64.Asm.LayoutCheck
+public import LeanQbe.T.Amd64.Asm.LayoutElab
+public import LeanQbe.T.Amd64.Asm.LoopAlign
 public import LeanQbe.T.Amd64.Asm.Lower
 public import LeanQbe.T.Amd64.Asm.LowerSound
 public import LeanQbe.T.Amd64.Asm.Resolved
