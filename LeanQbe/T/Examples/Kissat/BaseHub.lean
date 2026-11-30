@@ -730,6 +730,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_header
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part1
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part2
+public import LeanQbe.T.Examples.Kissat.Spec.Learn
+public import LeanQbe.T.Examples.Kissat.Spec.Learn.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_determine_new_level
+public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_eagerly_subsume_last_learned
+public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_learn_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.Base
