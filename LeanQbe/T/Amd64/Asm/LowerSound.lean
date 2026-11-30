@@ -816,8 +816,13 @@ public theorem resolveNonBranchInstr_wfM0
           | ok _ => simp only [hr, Except.ok.injEq] at h; subst h; trivial
         | mem a => exact resolveRmOp_wf .callInd (.mem a) resolveRip ri (fun _ hr => hr) h
       | ret => injection h with hri; subst hri; trivial
+      | nop len =>
+        dsimp only [resolveNonBranchInstr] at h
+        cases hnl : NopLen.ofNat? len with
+        | none => rw [hnl] at h; cases h
+        | some nl => rw [hnl] at h; injection h with hri; subst hri; trivial
       | push _ | pop _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std
-      | jcc _ _ | nop _ | nopalign _ _ => simp [resolveNonBranchInstr] at h
+      | jcc _ _ | nopalign _ _ => simp [resolveNonBranchInstr] at h
 
 /-! ## 3. Lowering Invariants (`LoweredInsnWf`, `LoweredModuleWf`) & `lowerDirectives_wf` -/
 
