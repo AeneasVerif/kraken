@@ -776,6 +776,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_eagerly_subsume_last_l
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_learn_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky_order
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky_polar
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky_scan
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_literal
