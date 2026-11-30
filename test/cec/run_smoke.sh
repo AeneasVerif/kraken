@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end native C++20 ASan+UBSan smoke test for LeanQbe CEC v2 (Stage P0).
+# End-to-end native C++20 ASan+UBSan smoke test for LeanQbe CEC v2 (Stage P0 + M3a Hybrid).
 # Generates C++20, circuit buffers, and binaries strictly under /tmp/.
 set -euo pipefail
 
@@ -17,14 +17,15 @@ trap cleanup EXIT
 mkdir -p "$OUT/cases" "$OUT/aiger"
 echo "outputs in $OUT"
 
-echo "== 1. build CEC/Kissat/Bitblast/PrintCpp & emit C++20 into $OUT =="
+echo "== 1. build CEC/Kissat/Bitblast/Arisca/PrintCpp & emit C++20 into $OUT =="
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   timeout 300 bash "$ROOT/scripts/build_bounded.sh" -t 300 \
     LeanQbe.T.PrintCpp \
     LeanQbe.T.Examples.Bitblast.Src.Aig \
     LeanQbe.T.Examples.Bitblast.Src.Tseitin \
     LeanQbe.T.Examples.Kissat.Src.Full \
-    LeanQbe.T.Examples.Cec.Src.Module
+    LeanQbe.T.Examples.Arisca.WasmFull.Module \
+    LeanQbe.T.Examples.Cec.Src.HybModule
 fi
 timeout 120 lake env lean --run "$ROOT/test/cec/emit_cec_cpp.lean" "$OUT"
 
@@ -62,7 +63,6 @@ def write_aig(p: pathlib.Path, n_in: int, gates: list[tuple[int, int]], outs: li
         enc_uleb(hi - lo)
     p.write_bytes(hdr + out_b + bytes(body))
 
-# Generate .aag pair from produce_cec2 builders (8-bit ripple vs CLA)
 sys.path.insert(0, str(pathlib.Path("test/cec").resolve()))
 import produce_cec2 as p2
 
@@ -97,7 +97,7 @@ PY
 
 gen_case() {
   local name="$1"; shift
-  timeout 30 python3 -B "$ROOT/test/cec/produce_cec2.py" "$@" \
+  timeout 60 python3 -B "$ROOT/test/cec/produce_cec2.py" "$@" \
     --prob-out "$OUT/cases/$name.prob" --hints-out "$OUT/cases/$name.hints"
 }
 
@@ -120,13 +120,30 @@ gen_case aag_pair_adder8         --aig0 "$OUT/aiger/add8_rip.aag" --aig1 "$OUT/a
 gen_case aig_pair_mul4           --aig0 "$OUT/aiger/mul4_wal.aig" --aig1 "$OUT/aiger/mul4_arr.aig"
 gen_case aig_pair_bug            --aig0 "$OUT/aiger/mul4_wal.aig" --aig1 "$OUT/aiger/mul4_bug.aig"
 
-echo "== 3. compile C++20 harness under clang++ -fsanitize=address,undefined =="
+# M3a ARiSCA cut-cone cases: 8/16/32-bit Booth-vs-array multiplier-in-netlist + random glue
+gen_case booth_net_eq_8          --circuit booth_net_eq   --width 8  --art-cut
+gen_case booth_net_eq_16         --circuit booth_net_eq   --width 16 --art-cut
+gen_case booth_net_eq_32         --circuit booth_net_eq   --width 32 --art-cut
+gen_case two_mul_net_eq_8        --circuit two_mul_net_eq --width 8  --art-cut
+gen_case booth_net_bug_8         --circuit booth_net_bug  --width 8  --art-cut
+gen_case booth_net_bug_8_lie     --circuit booth_net_bug  --width 8  --force-art-cut
+
+echo "== 3. compile C++20 harness & native ARiSCA solver under clang++ -fsanitize=address,undefined =="
 CXX_FLAGS="-std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DTQBE_NATIVE_MEM"
 RT_INC="$ROOT/LeanQbe/T/Runtime"
-timeout 120 clang++ $CXX_FLAGS -I"$RT_INC" -I"$OUT" -c "$OUT/cec_linked.cpp" -o "$OUT/cec_linked.o"
-timeout 60 clang++ $CXX_FLAGS -I"$RT_INC" -I"$OUT" "$ROOT/test/cec/smoke_driver.cpp" "$OUT/cec_linked.o" -o "$OUT/cec_smoke_asan"
+AR_SRC="$ROOT/LeanQbe/T/Examples/Arisca/WasmGuestFull/src"
 
-echo "== 4. run end-to-end ASan+UBSan CEC v2 smoke suite =="
-timeout 120 "$OUT/cec_smoke_asan" "$OUT/cases"
+timeout 120 clang++ $CXX_FLAGS -I"$RT_INC" -I"$OUT" -c "$OUT/cec_linked.cpp" -o "$OUT/cec_linked.o"
+AR_OBJS=()
+for mod in circuit poly art_emit reduce; do
+  timeout 60 clang++ -std=c++20 -O2 -fsanitize=address,undefined -DARISCA_FREESTANDING=1 \
+    -Werror=unsafe-buffer-usage -I"$AR_SRC" -c "$AR_SRC/${mod}.cpp" -o "$OUT/ar_${mod}.o"
+  AR_OBJS+=("$OUT/ar_${mod}.o")
+done
+timeout 60 clang++ $CXX_FLAGS -I"$RT_INC" -I"$AR_SRC" -I"$OUT" \
+  "$ROOT/test/cec/smoke_driver.cpp" "$OUT/cec_linked.o" "${AR_OBJS[@]}" -o "$OUT/cec_smoke_asan"
+
+echo "== 4. run end-to-end ASan+UBSan CEC v2 hybrid smoke suite =="
+timeout 180 "$OUT/cec_smoke_asan" "$OUT/cases"
 
 echo "== test/cec/run_smoke.sh: ALL PASSED =="

@@ -357,7 +357,9 @@ CEC = C0Scope(
         "AigStrash": ("LeanQbe/T/Examples/Cec/Src/AigStrash.lean",),
         "ConeSat": ("LeanQbe/T/Examples/Cec/Src/ConeSat.lean",),
         "Driver": ("LeanQbe/T/Examples/Cec/Src/Driver.lean",),
+        "ArtBridge": ("LeanQbe/T/Examples/Cec/Src/ArtBridge.lean",),
         "Module": ("LeanQbe/T/Examples/Cec/Src/Module.lean",),
+        "HybModule": ("LeanQbe/T/Examples/Cec/Src/HybModule.lean",),
     },
     src_dir="LeanQbe/T/Examples/Cec/Src",
     legacy_globs=(
