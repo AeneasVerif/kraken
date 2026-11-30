@@ -218,7 +218,7 @@ and concrete accepting and rejecting witnesses in
 
 | Solver | Entry Point | Scope Proved (`≤ std3`) | Machine-Code Artifacts |
 | :--- | :--- | :--- | :--- |
-| **Kissat 4.0.4 (`KissatFidelity`)** | `kissat_solve_bytes` (`418` C0 fns) | **UNSAT soundness** (`ret = 20 → ∃ cnf, parseDimacs bytes = some cnf ∧ cnf.Unsat`), framing (`XPost := False`), concrete accepting UNSAT non-vacuity (`ret = 20`). SAT models are checked at runtime ([kissat_verify.h](test/kissat/kissat_verify.h)). | Layout-polymorphic dual-arch theorems in [Amd64/KissatFidelity.lean](LeanQbe/T/Amd64/KissatFidelity.lean) (`1,592 B` stack) and [Arm64/KissatFidelity.lean](LeanQbe/T/Arm64/KissatFidelity.lean) (`1,392 B` stack), backed by segmented `LinkedCert`s in `Kissat/Build/{Amd64,Arm64}/Full.lean`. |
+| **Kissat 4.0.4 (`KissatFidelity`)** | `kissat_solve_bytes` (`419` C0 fns) | **UNSAT soundness** (`ret = 20 → ∃ cnf, parseDimacs bytes = some cnf ∧ cnf.Unsat`), framing (`XPost := False`), concrete accepting UNSAT non-vacuity (`ret = 20`). SAT models are checked at runtime ([kissat_verify.h](test/kissat/kissat_verify.h)). | Layout-polymorphic dual-arch theorems in [Amd64/KissatFidelity.lean](LeanQbe/T/Amd64/KissatFidelity.lean) (`1,720 B` stack) and [Arm64/KissatFidelity.lean](LeanQbe/T/Arm64/KissatFidelity.lean) (`1,488 B` stack), backed by segmented `LinkedCert`s in `Kissat/Build/{Amd64,Arm64}/Full.lean`. |
 | **Minimal CDCL (`KissatPlain`)** | `kissat_solve_bytes` | **Dual SAT + UNSAT soundness** (`ret = 20 → Unsat`, `ret = 10 → ∃ α, Sat α`) for a minimal conflict-driven clause learning (CDCL) solver, framing, and concrete accepting SAT and UNSAT non-vacuity. | Dual-arch `LinkedCert`s (`≤ 2,048 B` stack) restated in [KissatPlainAuditX64.lean](LeanQbeTest/T/KissatPlainAuditX64.lean) and [KissatPlainAuditArm64.lean](LeanQbeTest/T/KissatPlainAuditArm64.lean). |
 | **Simplified-CNF Exporter (`ExportCnf`)** | `kissat_simplify_export_bytes` (`12` C0 fns, `4` Kissat externs) | Parseable DIMACS output, **UNSAT preservation** (`cnfOut.Unsat → F0.Unsat`, not equisatisfiability), and `Mem 64` non-vacuity. | IR-level `ModuleOk` + WP proofs ([ExportCnfEntry.lean](LeanQbe/T/Examples/Kissat/ExportCnfEntry.lean), [ExportCnfEntryProof.lean](LeanQbe/T/Examples/Kissat/ExportCnfEntryProof.lean)); not yet linked into a closed `LinkedCert`. |
 
@@ -271,7 +271,7 @@ bitblaster (`bv_solve_bytes`) against Lean's `Std.Tactic.BVDecide.BVLogicalExpr.
 with an in-Lean interpreter bridge in [BvDecideBridge.lean](LeanQbe/T/Examples/BvDecideBridge.lean).
 Two modular dual-arch certificates compose it without recompiling Kissat or ARiSCA:
 
-- **`kbCert` (`Kissat + Bitblast`, `482` functions) — end-to-end UNSAT verified:**
+- **`kbCert` (`Kissat + Bitblast`, `483` functions = `419` Kissat + `64` Bitblast) — end-to-end UNSAT verified:**
   [Amd64/BitblastPlanFidelity.lean](LeanQbe/T/Amd64/BitblastPlanFidelity.lean) and
   [Arm64/BitblastPlanFidelity.lean](LeanQbe/T/Arm64/BitblastPlanFidelity.lean) prove
   layout-polymorphic UNSAT soundness (`kb_x64_unsat_of_host` / `kb_arm64_unsat_of_host`,
@@ -279,12 +279,17 @@ Two modular dual-arch certificates compose it without recompiling Kissat or ARiS
   unconditional accepting non-vacuity (`kb_x64_nv_unsat_run` / `kb_arm64_nv_unsat_run`).
   [so_layout_audit.sh](bv_decide_qbe/scripts/so_layout_audit.sh) instantiates
   `binary_layout_{x64,arm64}!` on `libkissat_qbe.so` and cross-checks `.text` against `llvm-mc`.
-- **`baCert` (`Bitblast + ARiSCA`, `114` functions) — compilation-only on `main`:**
-  [Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean) and
-  [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean) prove compilation,
-  `≤ 2,048 B` stack bound, emission equality (`ba_x64_emit_eq` / `ba_arm64_emit_eq`), and
-  `ModuleOk`-parametric lifting—where `ModuleOk` is currently assumed because the `6` `ArtSolver`
-  glue functions do not yet have WP proofs.
+- **`baCert` (`Bitblast + ARiSCA`, `114` functions) — IR/WP proofs landed; dual-arch machine-code linking in progress:**
+  [ArtSolver.lean](LeanQbe/T/Examples/Bitblast/Src/ArtSolver.lean) consolidates the front door onto
+  `4` C0 functions (`bv_solve_bytes_arisca` + `3` helpers) in `baHostMod` (`114` functions +
+  `wasmGuestExtern`), with `FrameCalc` WP proofs (`Proofs.ArtSolver.cert` in
+  [Proofs/ArtSolver.lean](LeanQbe/T/Examples/Bitblast/Proofs/ArtSolver.lean), `baHostMod_ok`,
+  target-generic `linked_certScc_bv_arisca_fnSpec`, and concrete `bv_solve_bytes_arisca_nv` in
+  [Proofs/AriscaFull.lean](LeanQbe/T/Examples/Bitblast/Proofs/AriscaFull.lean)). Existing
+  dual-arch `baCert` modules ([Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean),
+  [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean)) still link the legacy
+  `6`-function bridge (`compilation_only` in [claims_manifest.json](docs/claims_manifest.json));
+  re-targeting `baCert` onto `baHostMod` for closed dual-arch machine-code soundness is in progress.
 
 **Experimental `bv_decide_qbe` tactic:** The Lake package under `bv_decide_qbe/`
 ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean)) runs `bv_solve_bytes` + Kissat
@@ -328,7 +333,7 @@ vs. upstream `bv_decide`).
   (ART v1/v1.5) checker for unsigned/signed multipliers and `w`-bit And-Inverter Graph (AIGER)
   miters (`1 ≤ w ≤ 128`). [Amd64/Arisca.lean](LeanQbe/T/Amd64/Arisca.lean) and
   [Arm64/Arisca.lean](LeanQbe/T/Arm64/Arisca.lean) prove layout-polymorphic dual-arch soundness
-  (`check_bytes_x64_correct` / `check_bytes_arm64_correct`, `688 B` x86-64 / `656 B` AArch64
+  (`check_bytes_x64_correct` / `check_bytes_arm64_correct`, `704 B` x86-64 / `672 B` AArch64
   stack). Machine-code non-vacuity (`x64_nonvacuous` / `arm64_nonvacuous`) currently exercises a
   rejecting input (`[0, 0, 0, 0]`), proving precondition satisfiability and termination rather than
   an unconditional accepting (`20`) machine-code run (`ArtSound.checkArt_sound` is proved in
@@ -346,17 +351,27 @@ vs. upstream `bv_decide`).
   [WasmAriscaFullCompileGuardArm64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardArm64.lean))
   rather than materialized inside a kernel `LinkedCert`.
 
-  On the `619`-circuit `64×64` multiplier benchmark (`60 s` limit, commit `e361a768`, `0` bad
-  certificates accepted):
+  On the `619`-circuit `64×64` `Multiplier-Benchmark` suite (`310` unsigned, `309` signed; AMD EPYC
+  Zen 5, `10,000 s` two-tier protocol matching the ARiSCA paper's `10^4 s` timeout, `128 GiB`
+  `RLIMIT_AS` for upstream Rust vs. `3,968 MiB` Wasm32 cap + `8,192 MiB` C0 checker work buffer;
+  `0` C0 rejections and `0` host OOMs):
 
-  | Configuration | AMD EPYC Zen 5 (x86-64) | Arm Neoverse-V2 (AArch64) |
-  | :--- | :---: | :---: |
-  | Wasm generator + verified C0 checker | `528/619` | `522/619`¹ |
-  | Native `clang++ -O3` generator + C0 checker | `533/619` | `530/619` |
-  | Wasm / native end-to-end time on mutual solves (`> 1` = slower) | `1.48× W-GM / 1.43× W-AM` | `1.36× W-GM / 1.32× W-AM` |
+  | Configuration (`@ 10,000 s`) | Solved (`U / S`) | `PAR-2` | `bp16-*` | C0 Verified | vs. Paper-Exact Wall (`W-GM / W-AM`) |
+  | :--- | :---: | :---: | :---: | :---: | :---: |
+  | Upstream Rust HEAD (`ba259cd`, `9`T, `128 GiB`) | `576/619` (`288 / 288`) | `1,419.67 s` | `0/36` | `0` | — |
+  | Upstream Rust paper-exact (`-e adder`, `7`T, `128 GiB`) | `583/619` (`292 / 291`) | `1,206.53 s` | `1/36` | `0` | `1.000× W-GM / 1.000× W-AM` |
+  | **LeanQbe Wasm32-SFI + C0** (`1`T `.checked`, `3,968 MiB`) | **`586/619`** (`293 / 293`) | `1,095.25 s` | `22/36` | **`586/586` (`100%`)** | **`7.350× W-GM / 1.179× W-AM`** (`n = 564`) |
+  | **LeanQbe Native C++20 + C0** (`1`T) | **`594/619`** (`297 / 297`) | **`862.49 s`** | **`24/36`** | **`594/594` (`100%`)** | **`9.465× W-GM / 0.748× W-AM`*** (`n = 570`) |
 
-  *¹ Includes `13` runs killed by a host cgroup memory limit (`11` of which also time out on Zen 5).
-  Per-instance (`I-GM` / `I-AM`) ratios match wall ratios within `0.01×`.*
+  *\* `0.748× W-AM` on `n = 570` reflects `6` newly solved `bp8` instances (`1,840–3,733 s` in
+  `1`-thread sequential fallback vs. `7`-thread parallel `Worker4`); in total CPU-seconds,
+  `Native + C0` uses `51.670× W-GM / 3.809× W-AM` less CPU time (`40.337× W-GM / 5.805× W-AM` for
+  `Wasm32 + C0`). At `300 s`, `Wasm32 + C0` solves `574/619` (`8.046× W-GM / 1.733× W-AM`) and
+  `Native + C0` solves `582/619` (`10.319× W-GM / 1.950× W-AM`) vs. `565/619` for upstream HEAD;
+  same-host strict `.checked` Wasm-SFI end-to-end overhead vs. `Native + C0` is `1.353× W-GM /
+  1.323× W-AM` (`n = 586`). A subsequent guest parity and Wasm32 compaction update (`fc15debf`) is
+  currently completing its `10,000 s` full re-run—already reaching `598/619` at `1,200 s` under
+  Wasm32's `4 GiB` ceiling, leaving at most `14–18` `64×64` multipliers above the Wasm32 memory cap.*
 
 - **Experimental `arisca_wasm_decide` tactic:**
   [WasmAriscaPilotTactic.lean](LeanQbeTest/T/WasmAriscaPilotTactic.lean) pairs `BVExpr` DAG
@@ -395,6 +410,21 @@ vs. upstream `bv_decide`).
   `2.04× W-GM` (Arm Neoverse-V2) of native C++ and gives a `143× W-AM` end-to-end speedup on
   XOR-heavy CNF benchmarks over Kissat alone.
 
+### Combinational Equivalence Checking (`Cec/`)
+
+[Cec/Src/Module.lean](LeanQbe/T/Examples/Cec/Src/Module.lean) implements a zero-LRAT
+Combinational Equivalence Checker (`CEC2`/`CEH2`) built over Kitten and Kissat (`cecCoreModule`,
+`35` C0 functions with `12` externs linking `Bitblast.Src.{Aig,Tseitin}` and `Kissat.Src`), paired
+with a pure executable model ([Cec/Model/Checker.lean](LeanQbe/T/Examples/Cec/Model/Checker.lean))
+and interpreter/model tests ([CecModelTest.lean](LeanQbeTest/T/CecModelTest.lean),
+[CecSrcTest.lean](LeanQbeTest/T/CecSrcTest.lean)). All `35/35` C0 functions are WP-proved under
+`FrameCalc` across `Header` (`6`), `AigStrash` (`4`), `ConeSat` (`13`), and `Driver` (`12`)
+([Proofs/Header.lean](LeanQbe/T/Examples/Cec/Proofs/Header.lean),
+[Proofs/AigStrash.lean](LeanQbe/T/Examples/Cec/Proofs/AigStrash.lean),
+[Proofs/ConeSat.lean](LeanQbe/T/Examples/Cec/Proofs/ConeSat.lean),
+[Proofs/Driver.lean](LeanQbe/T/Examples/Cec/Proofs/Driver.lean)); closed module-level linking,
+ARiSCA cut-cone hybrid mode, and dual-arch machine-code certificates are in progress.
+
 ---
 
 ## Trusted Computing Base and Known Boundaries
@@ -419,7 +449,7 @@ vs. upstream `bv_decide`).
     resolution, and the production-flag gap (`loopAlign = true` on x86-64,
     `bindDefinedGlobalsLocally = true`) vs. `LayoutBridge`/`JitBridge`; in all cases, the linker,
     OS loader, and flat `Mem 64` vs. virtual memory, signals, and stack limits (proved stack
-    bounds: `1,592 B`/`1,392 B` Kissat 4.0.4, `688 B`/`656 B` ARiSCA checker, `≤ 2,048 B` `kbCert`,
+    bounds: `1,720 B`/`1,488 B` Kissat 4.0.4, `704 B`/`672 B` ARiSCA checker, `≤ 2,048 B` `kbCert`,
     `≤ 272 B` `LCNF` runtime).
   - *Wrappers & experimental tactics:* [kissat_cli.c](bench/kissat/kissat_cli.c), runtime SAT
     checking for full-fidelity Kissat ([kissat_verify.h](test/kissat/kissat_verify.h)), uncertified
@@ -437,12 +467,20 @@ vs. upstream `bv_decide`).
   separate scalar soundness and codec checks in
   [Bootstrap0Audit.lean](LeanQbeBootstrap0Test/Bootstrap0Audit.lean). Extraction is out-of-kernel and
   no self-hosted semantic fixpoint is proved.
-- **Intel XED ↔ x86-64 Assembler Bridge:** Proving full `XedDb.Wf` disjointness and connecting
-  `XedDb.Decodes` to `LayoutBridge` / `JitBridge` and `Kraken.X64` (`XedMatchesKraken`) so
-  assembled x86-64 bytes are verified against Intel's tables rather than only our own decoder.
-- **Per-Function `FrameCalc` Specs and Pending WP Proofs:** Migrating C0 verification across
-  Kissat, ARiSCA, Bitblast, and Vibesat onto per-function `Spec/` and `Proofs/` modules built with
-  `FrameCalc`, and proving WP correctness for the `6` `ArtSolver` glue functions in `baCert`.
+- **Clean-Slate Table-Driven Assemblers, Intel XED, and Portable JIT:** Proving full `XedDb.Wf`
+  disjointness and connecting `XedDb.Decodes` to `LayoutBridge` / `JitBridge` and `Kraken.X64`
+  (`XedMatchesKraken`); alongside ongoing work on minimal table-driven assemblers—x86-64 backed
+  verbatim by Intel XED and AArch64 backed by Arm's `ISA_A64_xml`—and a portable zero-dependency
+  native execution boundary with WP-gated observation axioms (Linux x86-64/AArch64; macOS
+  currently unsupported).
+- **Per-Function `FrameCalc` Cutover (`1,138` vs. `465`):** Bitblast, ARiSCA, LeanLCNF C0 Runtime,
+  `LratBytes`, and `Cec` are cut over to per-function `FrameCalc` `Spec/`/`Proofs/` modules
+  (`1,138` `Spec/`/`Proofs/` modules vs. `465` remaining legacy/compatibility modules tracked by
+  [c0_layout.py](scripts/c0_layout.py)), with active C0 migration remaining in Kissat and Vibesat.
+- **Pending Machine-Code Links (`baCert` and `Cec/`):** Dual-arch `LinkedCert` migration for
+  `baHostMod` (`4`-function `ArtSolver` + `bv_solve_bytes_arisca`) onto `baCert`, and closed
+  `Kissat + Bitblast + Cec` module linking, ARiSCA cut-cone hybrid mode (`CutArtOracle`), and
+  dual-arch machine-code certificates for `Cec/`.
 
 ---
 
@@ -499,10 +537,11 @@ timeout 120 env CHECK_SCOPE=auto CHECK_BASE=HEAD~1 bash scripts/check.sh
 | **WebAssembly SFI** | [Wasm/Safety.lean](LeanQbe/T/Wasm/Safety.lean), [Wasm/BulkSafety.lean](LeanQbe/T/Wasm/BulkSafety.lean), [Wasm/Normalize.lean](LeanQbe/T/Wasm/Normalize.lean) | [WasmAuditSpec.lean](LeanQbeTest/T/WasmAuditSpec.lean), [WasmAuditX64.lean](LeanQbeTest/T/WasmAuditX64.lean), [WasmAuditArm64.lean](LeanQbeTest/T/WasmAuditArm64.lean), [run_wast_diff.py](test/wasm_spec/run_wast_diff.py) |
 | **Lean `LCNF` & C0 Runtime** | [LcnfC0Full.lean](LeanQbe/T/LeanLCNF/LcnfC0Full.lean), [Sem/Perceus.lean](LeanQbe/T/LeanLCNF/Sem/Perceus.lean), [Sem/E2E.lean](LeanQbe/T/LeanLCNF/Sem/E2E.lean), [LcnfC0Ffi.lean](LeanQbe/T/LeanLCNF/LcnfC0Ffi.lean) | [LcnfAudit.lean](LeanQbeTest/T/LcnfAudit.lean), [LcnfE2EDemos.lean](LeanQbeTest/T/LcnfE2EDemos.lean), [LcnfE2ECertX64.lean](LeanQbeTest/T/LcnfE2ECertX64.lean), [LcnfE2ECertArm64.lean](LeanQbeTest/T/LcnfE2ECertArm64.lean), [test/lcnf/run.sh](test/lcnf/run.sh), [test/lcnf/run_c0rt.sh](test/lcnf/run_c0rt.sh) |
 | **Bedrock2 & `Xcap`** | [CfgRecovery.lean](LeanQbe/T/Unified/CfgRecovery.lean), [CfgRecoveryProof.lean](LeanQbe/T/Unified/CfgRecoveryProof.lean), [Xcap/Bridge.lean](LeanQbe/T/Xcap/Bridge.lean) | [BedrockCfgRecoveryTest.lean](LeanQbeTest/T/BedrockCfgRecoveryTest.lean), [XcapBridgeX64Test.lean](LeanQbeTest/T/XcapBridgeX64Test.lean), [XcapBridgeArm64Test.lean](LeanQbeTest/T/XcapBridgeArm64Test.lean) |
-| **Kernels & LRAT** | [ChaCha.lean](LeanQbe/T/Examples/ChaCha.lean), [Bignum.lean](LeanQbe/T/Examples/Bignum.lean), [UnionFind.lean](LeanQbe/T/Examples/UnionFind.lean), [LratBytes.lean](LeanQbe/T/Examples/LratBytes.lean) | Restated: [WorkloadsAuditSpec.lean](LeanQbeTest/T/WorkloadsAuditSpec.lean), [WorkloadsAuditX64.lean](LeanQbeTest/T/WorkloadsAuditX64.lean), [WorkloadsAuditArm64.lean](LeanQbeTest/T/WorkloadsAuditArm64.lean), [LratAuditSpec.lean](LeanQbeTest/T/LratAuditSpec.lean), [LratAuditX64.lean](LeanQbeTest/T/LratAuditX64.lean), [LratAuditArm64.lean](LeanQbeTest/T/LratAuditArm64.lean); [test/t_lrat/run.sh](test/t_lrat/run.sh) |
+| **Kernels & LRAT** | [ChaCha.lean](LeanQbe/T/Examples/ChaCha.lean), [Bignum.lean](LeanQbe/T/Examples/Bignum.lean), [UnionFind.lean](LeanQbe/T/Examples/UnionFind.lean), [LratBytes.lean](LeanQbe/T/Examples/LratBytes.lean), [LratBytes/Proofs/Prog.lean](LeanQbe/T/Examples/LratBytes/Proofs/Prog.lean) | Restated: [WorkloadsAuditSpec.lean](LeanQbeTest/T/WorkloadsAuditSpec.lean), [WorkloadsAuditX64.lean](LeanQbeTest/T/WorkloadsAuditX64.lean), [WorkloadsAuditArm64.lean](LeanQbeTest/T/WorkloadsAuditArm64.lean), [LratAuditSpec.lean](LeanQbeTest/T/LratAuditSpec.lean), [LratAuditX64.lean](LeanQbeTest/T/LratAuditX64.lean), [LratAuditArm64.lean](LeanQbeTest/T/LratAuditArm64.lean); [test/t_lrat/run.sh](test/t_lrat/run.sh) |
 | **Kissat, `Plain`, `ExportCnf`** | [Amd64/KissatFidelity.lean](LeanQbe/T/Amd64/KissatFidelity.lean), [Arm64/KissatFidelity.lean](LeanQbe/T/Arm64/KissatFidelity.lean), [Src/Full.lean](LeanQbe/T/Examples/Kissat/Src/Full.lean), [Proof/Full.lean](LeanQbe/T/Examples/Kissat/Proof/Full.lean), [Plain.lean](LeanQbe/T/Examples/Kissat/Plain.lean), [ExportCnfEntry.lean](LeanQbe/T/Examples/Kissat/ExportCnfEntry.lean) | Restated: [KissatPlainAuditX64.lean](LeanQbeTest/T/KissatPlainAuditX64.lean), [KissatPlainAuditArm64.lean](LeanQbeTest/T/KissatPlainAuditArm64.lean); axiom drivers: [KissatFidelityParamAuditX64.lean](LeanQbeTest/T/KissatFidelityParamAuditX64.lean), [KissatFidelityParamAuditArm64.lean](LeanQbeTest/T/KissatFidelityParamAuditArm64.lean); [test/kissat/run.sh](test/kissat/run.sh), [test/kissat/test_cli_solver.sh](test/kissat/test_cli_solver.sh) |
-| **Bitblaster & `bv_decide_qbe`** | [Amd64/BitblastPlanFidelity.lean](LeanQbe/T/Amd64/BitblastPlanFidelity.lean), [Arm64/BitblastPlanFidelity.lean](LeanQbe/T/Arm64/BitblastPlanFidelity.lean), [Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean), [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean), [BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean) | Axiom drivers: [BitblastPlanFidelityAuditX64.lean](LeanQbeTest/T/BitblastPlanFidelityAuditX64.lean), [BitblastPlanFidelityAuditArm64.lean](LeanQbeTest/T/BitblastPlanFidelityAuditArm64.lean); [bv_decide_qbe/scripts/check.sh](bv_decide_qbe/scripts/check.sh), [so_layout_audit.sh](bv_decide_qbe/scripts/so_layout_audit.sh) |
+| **Bitblaster & `bv_decide_qbe`** | [Amd64/BitblastPlanFidelity.lean](LeanQbe/T/Amd64/BitblastPlanFidelity.lean), [Arm64/BitblastPlanFidelity.lean](LeanQbe/T/Arm64/BitblastPlanFidelity.lean), [Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean), [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean), [Proofs/ArtSolver.lean](LeanQbe/T/Examples/Bitblast/Proofs/ArtSolver.lean), [Proofs/AriscaFull.lean](LeanQbe/T/Examples/Bitblast/Proofs/AriscaFull.lean), [BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean) | Axiom drivers: [BitblastPlanFidelityAuditX64.lean](LeanQbeTest/T/BitblastPlanFidelityAuditX64.lean), [BitblastPlanFidelityAuditArm64.lean](LeanQbeTest/T/BitblastPlanFidelityAuditArm64.lean); [bv_decide_qbe/scripts/check.sh](bv_decide_qbe/scripts/check.sh), [so_layout_audit.sh](bv_decide_qbe/scripts/so_layout_audit.sh) |
 | **ARiSCA & Vibesat** | [Amd64/Arisca.lean](LeanQbe/T/Amd64/Arisca.lean), [Arm64/Arisca.lean](LeanQbe/T/Arm64/Arisca.lean), [Amd64/AriscaCertWasmFull.lean](LeanQbe/T/Amd64/AriscaCertWasmFull.lean), [Arm64/AriscaCertWasmFull.lean](LeanQbe/T/Arm64/AriscaCertWasmFull.lean), [Claims/X64/Arisca.lean](LeanQbe/Claims/X64/Arisca.lean), [Claims/Arm64/Arisca.lean](LeanQbe/Claims/Arm64/Arisca.lean), [Vibesat/Proof/Full.lean](LeanQbe/T/Examples/Vibesat/Proof/Full.lean), [Vibesat/Link/Amd64.lean](LeanQbe/T/Examples/Vibesat/Link/Amd64.lean), [Vibesat/Link/Arm64.lean](LeanQbe/T/Examples/Vibesat/Link/Arm64.lean), [Claims/Core/VibesatGf2.lean](LeanQbe/Claims/Core/VibesatGf2.lean), [Claims/X64/Vibesat.lean](LeanQbe/Claims/X64/Vibesat.lean), [Claims/Arm64/Vibesat.lean](LeanQbe/Claims/Arm64/Vibesat.lean) | Axiom drivers: [WasmAriscaFullAuditX64.lean](LeanQbeTest/T/WasmAriscaFullAuditX64.lean), [WasmAriscaFullAuditArm64.lean](LeanQbeTest/T/WasmAriscaFullAuditArm64.lean), [WasmVibesatAuditSpec.lean](LeanQbeTest/T/WasmVibesatAuditSpec.lean), [WasmVibesatAuditX64.lean](LeanQbeTest/T/WasmVibesatAuditX64.lean), [WasmVibesatAuditArm64.lean](LeanQbeTest/T/WasmVibesatAuditArm64.lean); compile guards: [WasmAriscaFullCompileGuardX64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardX64.lean), [WasmAriscaFullCompileGuardArm64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardArm64.lean); [test/binary_layout/run_arisca_full.sh](test/binary_layout/run_arisca_full.sh), [WasmVibesatPilotTest.lean](LeanQbeTest/T/WasmVibesatPilotTest.lean) |
+| **CEC v2 (`Cec/`)** | [Cec/Src/Module.lean](LeanQbe/T/Examples/Cec/Src/Module.lean), [Cec/Model/Checker.lean](LeanQbe/T/Examples/Cec/Model/Checker.lean), [Proofs/Header.lean](LeanQbe/T/Examples/Cec/Proofs/Header.lean), [Proofs/AigStrash.lean](LeanQbe/T/Examples/Cec/Proofs/AigStrash.lean), [Proofs/ConeSat.lean](LeanQbe/T/Examples/Cec/Proofs/ConeSat.lean), [Proofs/Driver.lean](LeanQbe/T/Examples/Cec/Proofs/Driver.lean) | [CecModelTest.lean](LeanQbeTest/T/CecModelTest.lean), [CecSrcTest.lean](LeanQbeTest/T/CecSrcTest.lean), [test/cec/run_smoke.sh](test/cec/run_smoke.sh) |
 | **Stage-0 Bootstrap & CLI** | [Mod0.lean](LeanQbe/T/Bootstrap0/Mod0.lean), [Cert.lean](LeanQbe/T/Bootstrap0/Cert.lean), [Main.lean](Main.lean), [MainArm64.lean](MainArm64.lean), [Driver.lean](LeanQbe/T/Driver.lean) | Restated: [Bootstrap0Audit.lean](LeanQbeBootstrap0Test/Bootstrap0Audit.lean); [test/bootstrap0/run_stage_c_native.sh](test/bootstrap0/run_stage_c_native.sh) |
 
 ### Claims Presentation Index (`LeanQbe/Claims/`)
