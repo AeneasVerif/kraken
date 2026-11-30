@@ -1,0 +1,45 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Extend
+public import LeanQbe.T.Examples.Kissat.Src.Extend
+public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_weaken_binary
+import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_weaken_clause
+import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_extend_stack
+import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_unpermute_model
+import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_extend
+
+/-!
+# Canonical Upward-Only Certificate Hub for `Extend` (`Proofs.Extend`)
+
+Assembles `SegCert [] Src.Extend.fns Spec.Extend.specs` from the `5` leaf WP proofs
+in `LeanQbe.T.Examples.Kissat.Proofs.Extend.*`.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Extend
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Src.Extend
+
+public theorem specs_sigs : Spec.Extend.specs.map SpecEntry.sig = Src.Extend.fns.map Fn.sig :=
+  rfl
+
+public theorem cert : SegCert ([] : List SpecEntry) Src.Extend.fns Spec.Extend.specs := by
+  intro Γ _ hOwn
+  have hStack := Spec.Extend.has_kissat_extend_stack hOwn
+  have hUnperm := Spec.Extend.has_kissat_unpermute_model hOwn
+  simp only [TableImpl, Src.Extend.fns, Src.Extend.extend_fns, Spec.Extend.specs]
+  refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_weaken_binary_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_weaken_clause_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_extend_stack_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_unpermute_model_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_extend_wp Γ hStack hUnperm⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Extend
