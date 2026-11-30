@@ -90,6 +90,9 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dLoop
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_nat_to_str
 public import LeanQbe.T.LeanLCNF.Runtime.Ref.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
