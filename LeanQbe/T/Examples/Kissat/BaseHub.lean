@@ -776,6 +776,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduce_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduction
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_sort_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Src.Arena
