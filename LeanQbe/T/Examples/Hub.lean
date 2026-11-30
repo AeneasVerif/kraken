@@ -74,6 +74,11 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_parse_art_header_and_tab
 public import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pch
 public import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pnum
 public import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pvarint
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1MergeHelpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_gallop
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_merge_products
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_sort_combine
 public import LeanQbe.T.Examples.Arisca.Spec.Ctx
 public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
