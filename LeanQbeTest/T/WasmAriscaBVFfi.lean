@@ -48,12 +48,35 @@ private structure ServeProc where
 
 initialize gServeMutex : Std.Mutex (Option ServeProc) ← Std.Mutex.new none
 
+private def ariscaCacheSubdir : System.FilePath :=
+  System.FilePath.mk "leanqbe" / "arisca_wasm_full"
+
+private def mode0700 : IO.FileRight :=
+  { user := { read := true, write := true, execution := true } }
+
+private def resolveDefaultAriscaDir : IO System.FilePath := do
+  if let some xdg ← IO.getEnv "XDG_CACHE_HOME" then
+    if !xdg.isEmpty && (System.FilePath.mk xdg).isAbsolute then
+      return System.FilePath.mk xdg / ariscaCacheSubdir
+  if let some home ← IO.getEnv "HOME" then
+    if !home.isEmpty then
+      return System.FilePath.mk home / ".cache" / ariscaCacheSubdir
+  throw <| IO.userError
+    "arisca_wasm_decide: cannot resolve private cache dir (set ARISCA_WASM_DIR or HOME)"
+
 private def ariscaDir : IO System.FilePath := do
   match ← IO.getEnv "ARISCA_WASM_DIR" with
   | some d =>
-    if d.isEmpty then return "/tmp/leanqbe_wasm_arisca_full"
+    if d.isEmpty then resolveDefaultAriscaDir
     else return System.FilePath.mk d
-  | none => return "/tmp/leanqbe_wasm_arisca_full"
+  | none => resolveDefaultAriscaDir
+
+private def ensurePrivateCacheDir (dir : System.FilePath) : IO Unit := do
+  IO.FS.createDirAll dir
+  if let some parent := dir.parent then
+    if parent.fileName == some "leanqbe" then
+      IO.setAccessRights parent mode0700
+  IO.setAccessRights dir mode0700
 
 private def collectCalls (f : LeanQbe.T.Fn) : List String :=
   let rec goExpr {rs : List LeanQbe.T.Ty} :
@@ -202,7 +225,7 @@ private def ensureFullSo (dir : System.FilePath) : IO System.FilePath := do
 
 private def ensureSolverAndHelper : IO (System.FilePath × System.FilePath × Float) := do
   let dir ← ariscaDir
-  IO.FS.createDirAll dir
+  ensurePrivateCacheDir dir
   let tSo0 ← IO.monoNanosNow
   let soPath ← ensureFullSo dir
   let tSo1 ← IO.monoNanosNow

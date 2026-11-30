@@ -17,7 +17,7 @@ Kept strictly separate from `WasmAriscaFullCompileGuardArm64.lean` (`Kraken.X64`
 Verifies:
 1. `hostAriscaFullMod` (`47/47` fns) compiles cleanly via `Driver.compileFns` and
    `compileModuleFlat` on SysV x86-64.
-2. On-demand `/tmp` `arisca_certgen_cpp.wasm` passes `decodeNormalizeAndLowerWasm`
+2. On-demand cached `arisca_certgen_cpp.wasm` passes `decodeNormalizeAndLowerWasm`
    (`maxParams := 4`, `resetSpOnExportedEntry := true`) with `770` fns, `0` cyclic SCCs,
    and `topoMod.checkAcyclic = true`.
 3. Supports `ARISCA_REQUIRE_770=1` guest codegen verification once `c4a-wasm770-gate` lands.
@@ -112,13 +112,35 @@ meta def topoOrderIndices (names : Array String) (calls : Array (List String)) :
       for x in comp do topoIdxs := x :: topoIdxs
   .ok topoIdxs
 
+meta def resolveWasmCacheDir : IO System.FilePath := do
+  if let some d ← IO.getEnv "ARISCA_WASM_DIR" then
+    if !d.isEmpty then return ⟨d⟩
+  let sub := System.FilePath.mk "leanqbe" / "arisca_wasm_full"
+  if let some xdg ← IO.getEnv "XDG_CACHE_HOME" then
+    if !xdg.isEmpty && (System.FilePath.mk xdg).isAbsolute then
+      return System.FilePath.mk xdg / sub
+  if let some home ← IO.getEnv "HOME" then
+    if !home.isEmpty then
+      return System.FilePath.mk home / ".cache" / sub
+  throw <| IO.userError
+    "WasmAriscaFullCompileGuardX64: set ARISCA_WASM_DIR, XDG_CACHE_HOME, or HOME"
+
 #eval show IO Unit from do
-  let wasmDir := (← IO.getEnv "ARISCA_WASM_DIR").getD "/tmp/leanqbe_wasm_arisca_full"
-  let wasmPath : System.FilePath := System.FilePath.mk wasmDir / "arisca_certgen_cpp.wasm"
+  let wasmDir ← resolveWasmCacheDir
+  let mode0700 : IO.FileRight :=
+    { user := { read := true, write := true, execution := true } }
+  IO.FS.createDirAll wasmDir
+  if let some p := wasmDir.parent then
+    if p.fileName == some "leanqbe" then IO.setAccessRights p mode0700
+  IO.setAccessRights wasmDir mode0700
+  let wasmPath : System.FilePath := wasmDir / "arisca_certgen_cpp.wasm"
   if !(← wasmPath.pathExists) then
     let out ← IO.Process.output {
       cmd := "python3"
-      args := #["LeanQbe/T/Examples/Arisca/WasmGuestFull/build_wasm.py", "--out-dir", wasmDir]
+      args := #[
+        "LeanQbe/T/Examples/Arisca/WasmGuestFull/build_wasm.py",
+        "--out-dir", wasmDir.toString
+      ]
     }
     if out.exitCode != 0 then
       throw <| IO.userError s!"build_wasm.py failed: {out.stderr}"
