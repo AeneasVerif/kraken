@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Arisca.ArtSoundB
 public import LeanQbe.T.Examples.Arisca.ArtSoundPoly
 public import LeanQbe.T.Examples.Arisca.Build.CertCommon
 public import LeanQbe.T.Examples.Arisca.Build.Flat
+public import LeanQbe.T.Examples.Arisca.Build.WasmFullFlat
 public import LeanQbe.T.Examples.Arisca.Proof.Arena
 public import LeanQbe.T.Examples.Arisca.Proof.Arith
 public import LeanQbe.T.Examples.Arisca.Proof.BitblastBridge
