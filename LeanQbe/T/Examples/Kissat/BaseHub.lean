@@ -603,6 +603,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Arena.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_allocate_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Collect.MoveRedBufferedHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_mark_reason_clauses
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_mark_reason_clauses_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_move_redundant_buffered
