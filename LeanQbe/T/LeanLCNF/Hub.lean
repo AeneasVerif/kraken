@@ -137,6 +137,14 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_s_to_ba
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_wrap_ok
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_restore_scratch
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_sentinel_byte_idx
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.Basic
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.c0_xor_bytes
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.lcnf_c0_kissat_raw
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.lcnf_c0_kissat_solve_ba
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.lcnf_c0_kissat_solve_nat
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.lcnf_c0_xor_ba
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.lcnf_c0_xor_nat
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
