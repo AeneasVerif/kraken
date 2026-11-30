@@ -311,13 +311,14 @@ def sinkCost {I : Isa} (c : Ctx I) (x : Nat) : Nat → Bool → Tree → Nat
   | w, _, .skip _ _ k => if natMem x k.lv then sinkCost c x w false k else 0
   | w, _, .call _ _ _ _ _ _ _ k => if natMem x k.lv then w else 0
   | w, _, .jnz _ ip _ _ t e =>
-    let (_, mT, mE) := c.brW.getD ip (w, w, w)
+    let (m, mT, mE) := c.brW.getD ip (w, w, w)
     let cT := if natMem x t.lv then sinkCost c x mT true t else 0
     let cE := if natMem x e.lv then sinkCost c x mE true e else 0
-    cT + cE
-  | w, _, .jump _ _ j _ _ =>
+    min m (cT + cE)
+  | w, arm, .jump _ _ j _ _ =>
     if natMem x (c.lTrie.getD j []) &&
-        !((c.regIn.getD j []).any fun (y, _, inS) => Nat.beq y x && !inS) then 2 * w
+        !((c.regIn.getD j []).any fun (y, _, inS) => Nat.beq y x && !inS) then
+      if arm then 2 * w else w
     else 0
   | w, arm, .group _ _ k => sinkCost c x w arm k
   | _, _, .ret .. | _, _, .exit .. | _, _, .stop _ => 0
@@ -1022,7 +1023,7 @@ private def blkUseWeight {I : Isa} (c : Ctx I) (x : Nat) : Tree → Nat
   | .exit _ ip _ _ args => if natMem x (tupVarIds args) then c.ipW.getD ip 0 else 0
   | .stop _ => 0
 
-private def blkHasCall : Tree → Bool
+def blkHasCall : Tree → Bool
   | .call .. => true
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
   | .skip _ _ k | .group _ _ k => blkHasCall k
