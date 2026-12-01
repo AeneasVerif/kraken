@@ -135,11 +135,14 @@ def Fn.ext (f : Fn) : Rega.Ext :=
 
 /-! ## Certified backend compilation and module linking -/
 
-/-- Compile a single function with mid-end (`Opt → Legal lt → Opt`) and external `hints`. -/
+/-- Compile a single function with mid-end (`Opt → Legal lt → Opt`), external `hints`, and the
+target's optional `postPair` peephole pass. -/
 def compileFn (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
     Except String (List I.Directive) :=
   let mf := f.mid lt
-  Rega.lowerFn I hints mf.ext mf
+  match Rega.lowerFn I hints mf.ext mf with
+  | .ok c => .ok (I.postPair c)
+  | .error e => .error e
 
 /-- Compile a list of functions with aligned externally provided `hints`. -/
 def compile (I : Isa) (lt : LegalTarget) :
@@ -208,7 +211,7 @@ def compileModule (I : Isa) (lt : LegalTarget) (raBytes : Nat)
             checkAndBoundExt I raBytes exits nX extCallees h ext with
       | .ok c, some b =>
         match compileModule I lt raBytes ((mf.sig, b) :: extCallees) exits nX fs hs with
-        | .ok (cs, bs) => .ok (c ++ cs, (f.name, b) :: bs)
+        | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
         | .error e => .error e
       | .error e, _ => .error s!"{f.name}: {e}"
       | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"
@@ -281,5 +284,58 @@ def extractBounds {D : Type} : Except String (List D × List (Sym × Nat)) → L
   | .error _ => []
 
 attribute [irreducible] extractCode extractBounds
+
+/-- Reducible boolean tag for whether `I.postPair?` is installed (used to index `PostPairOkAux`
+with a 0-argument `Bool` constructor so typeclass synthesis matches identity targets cleanly). -/
+@[reducible] def Isa.hasPostPair (I : Isa) : Bool :=
+  match I.postPair? with
+  | none => false
+  | some _ => true
+
+/-- Indexed soundness contract for the target's optional `Isa.postPair?` pass. Indexing by
+`Bool` (`hasPostPair`) lets `postPairOk_id` match `false` for every identity target (such as
+`x64Target` and `x64ScalarTarget`) at reducible transparency without unfolding `FrameTarget`. -/
+class PostPairOkAux (T : Target) (hasPP : Bool) : Prop where
+  label_mem : T.toIsa.hasPostPair = hasPP →
+    ∀ (ds : List T.Directive) (l : Sym),
+      T.frame.label l ∈ T.toIsa.postPair ds ↔ T.frame.label l ∈ ds
+  lowerFn_correct : T.toIsa.hasPostPair = hasPP →
+    ∀ (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
+      (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+      {origCode : List T.Directive} {k₀ : Nat},
+      f.Wf → Rega.lowerFn T.toIsa hints E f = .ok origCode →
+      (T.toIsa.postPair origCode).IsInfixAt (T.mach.prog host) k₀ →
+      T.LabelsUnique host → Rega.effFrame T.toIsa hints E ≤ n → n + T.frame.raBytes ≤ 2 ^ 64 →
+      (∀ g as bs, (g, as, bs) ∈ E.callees →
+        T.FnSpec host g (Γ g as bs) (bound g) nX ∧
+          Rega.effFrame T.toIsa hints E + T.frame.raBytes + bound g ≤ n) →
+      (∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n) →
+      T.FnSpec host f.name (Func.spec Γ f.body) n nX
+
+/-- Soundness contract for the target's optional `Isa.postPair?` post-lowering directive pass.
+Auto-synthesized via `postPairOk_id` for any target whose `postPair? = none` (e.g. x86-64), and
+instantiated on Arm64 via `Arm64.lowerFn_pair_correct`. -/
+abbrev PostPairOk (T : Target) : Prop := PostPairOkAux T T.toIsa.hasPostPair
+
+theorem PostPairOk.label_mem {T : Target} [h : PostPairOk T]
+    (ds : List T.Directive) (l : Sym) :
+    T.frame.label l ∈ T.toIsa.postPair ds ↔ T.frame.label l ∈ ds :=
+  @PostPairOkAux.label_mem T T.toIsa.hasPostPair h rfl ds l
+
+theorem PostPairOk.lowerFn_correct {T : Target} [h : PostPairOk T]
+    (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
+    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn T.toIsa hints E f = .ok origCode)
+    (hc : (T.toIsa.postPair origCode).IsInfixAt (T.mach.prog host) k₀)
+    (hu : T.LabelsUnique host) (hfr : Rega.effFrame T.toIsa hints E ≤ n)
+    (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame T.toIsa hints E + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n) :
+    T.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  @PostPairOkAux.lowerFn_correct T T.toIsa.hasPostPair h rfl host hints E f Γ n nX bound
+    origCode k₀ hwf hl hc hu hfr hn hcal hex
 
 end LeanQbe.T

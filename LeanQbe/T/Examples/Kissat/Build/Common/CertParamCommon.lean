@@ -244,7 +244,7 @@ private theorem noExit_of_fn_sig (P : KissatUnsatPkg) {f f' : Fn} (hf : f ∈ P.
 /-- Derive whole-module `Defined ∧ FnSpec` for every `f ∈ P.mod.fns` from ANY compiled module
 `M'` satisfying `ModuleOk P.env M'` and matching `P.mod.fns` signatures (e.g. `optInlinePolicy`
 or `InlinePlan`). -/
-theorem module_fnspec_of_cert_moduleOk (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem module_fnspec_of_cert_moduleOk (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} {maxB : Nat} (cert : LinkedCert A.T A.L A.lt A.hcl M' [] [] 0 maxB)
     (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (hleg : LegalSigAll A.lt P.mod.fns) (hh : A.T.mach.Host) (k₀ : Nat)
@@ -265,7 +265,8 @@ theorem module_fnspec_of_cert_moduleOk (A : ArchKissatAbi) (P : KissatUnsatPkg)
   exact hspec
 
 /-- Fixed-`tgtB` stack-monotonic variant of `module_fnspec_of_cert_moduleOk`. -/
-theorem module_fnspec_maxB_of_cert_moduleOk (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem module_fnspec_maxB_of_cert_moduleOk
+    (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} {maxB tgtB : Nat} (cert : LinkedCert A.T A.L A.lt A.hcl M' [] [] 0 maxB)
     (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (hleg : LegalSigAll A.lt P.mod.fns) (hble : maxB ≤ tgtB := by omega)
@@ -279,7 +280,7 @@ theorem module_fnspec_maxB_of_cert_moduleOk (A : ArchKissatAbi) (P : KissatUnsat
 
 /-- Extract `A.T.FnSpec` for `P.entryFn` from ANY `LinkedCert` over `M'` with `ModuleOk P.env M'`
 and matching entry signature. -/
-theorem entryFn_spec_of_cert_moduleOk (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem entryFn_spec_of_cert_moduleOk (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} {maxB : Nat} (cert : LinkedCert A.T A.L A.lt A.hcl M' [] [] 0 maxB)
     (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
@@ -302,7 +303,7 @@ theorem entryFn_spec_of_cert_moduleOk (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Extract `A.T.Defined ∧ A.T.FnSpec` for any `f ∈ P.mod.fns` from raw `compileModule` over
 ANY `M' : Module` satisfying `ModuleOk P.env M'` and matching `P.mod.fns` signatures. -/
-theorem module_fnspec_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem module_fnspec_of_compile_mod (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M')
     (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig) (hleg : LegalSigAll A.lt P.mod.fns)
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -336,7 +337,7 @@ theorem module_fnspec_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
   exact ⟨hdef, hfn⟩
 
 /-- Fixed-`maxB` raw `compileModule` `Defined ∧ FnSpec` for ANY `M'` refining `P.mod`. -/
-theorem module_fnspec_maxB_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem module_fnspec_maxB_of_compile_mod (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M')
     (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig) (hleg : LegalSigAll A.lt P.mod.fns)
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -362,7 +363,7 @@ theorem module_fnspec_maxB_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPk
 
 /-- Extract `A.T.FnSpec` for `P.entryFn` from raw `compileModule` over ANY `M'` with
 `ModuleOk P.env M'` and matching signatures. -/
-theorem entryFn_spec_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem entryFn_spec_of_compile_mod (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -626,7 +627,7 @@ private theorem optInlinePolicy_fn_sigs_eq (P : KissatUnsatPkg) :
   simp only [Module.sigs, Module.optInlinePolicy_externs] at h
   exact List.append_cancel_right h
 
-private theorem entryFn_spec_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+private theorem entryFn_spec_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64]) (hh : A.T.mach.Host) (k₀ : Nat)
@@ -636,7 +637,7 @@ private theorem entryFn_spec_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
   entryFn_spec_of_cert_moduleOk A P cert (Module.optInlinePolicy_ok P.inlPolicy P.moduleOk)
     (optInlinePolicy_fn_sigs_eq P) has hrs hh k₀ hc hu
 
-private theorem entryFn_spec_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
+private theorem entryFn_spec_of_compile (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -650,7 +651,7 @@ private theorem entryFn_spec_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Whole-module `Defined ∧ FnSpec` over `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`
 (exact `cert.bound`). -/
-theorem module_fnspec_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem module_fnspec_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll A.lt P.mod.fns) (hh : A.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
@@ -662,7 +663,7 @@ theorem module_fnspec_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Whole-module `Defined ∧ FnSpec` over `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`
 (fixed `2048B`). -/
-theorem module_fnspec_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem module_fnspec_maxB_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll A.lt P.mod.fns)
     (hmax : 2048 + A.T.frame.raBytes ≤ 2 ^ 64 := by decide)
@@ -674,7 +675,7 @@ theorem module_fnspec_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
   ⟨hdef, Target.FnSpec.mono_stack A.T hfn (cert.bound_le_max f.name) hmax⟩
 
 /-- Whole-module `Defined ∧ FnSpec` over raw `compileModuleOptInlinePolicy` (exact bound `b`). -/
-theorem module_fnspec_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem module_fnspec_of_compile (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (hleg : LegalSigAll A.lt P.mod.fns)
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
     (hcm : compileModuleOptInlinePolicy A.T.toIsa A.lt A.T.frame.raBytes [] [] 0
@@ -686,7 +687,7 @@ theorem module_fnspec_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
   fnSpec_of_compileModuleOptInlinePolicy hh k₀ hcm hc hu P.moduleOk hleg hf (P.noExit f hf) hb
 
 /-- Whole-module `Defined ∧ FnSpec` over raw `compileModuleOptInlinePolicy` (fixed `maxB`). -/
-theorem module_fnspec_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem module_fnspec_of_compile_maxB (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (hleg : LegalSigAll A.lt P.mod.fns)
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
     {maxB : Nat} (hble : ∀ p ∈ bounds, p.2 ≤ maxB)
@@ -704,7 +705,7 @@ theorem module_fnspec_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- UNSAT soundness + framing over `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`
 using `LegalSigAll`. -/
-theorem solve_bytes_unsat_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem solve_bytes_unsat_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll A.lt P.mod.fns) (hh : A.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
@@ -736,7 +737,7 @@ theorem solve_bytes_unsat_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Answer-only UNSAT soundness over `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`
 using `LegalSigAll`. -/
-theorem unsat_correct_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_correct_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll A.lt P.mod.fns) (hh : A.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
@@ -764,7 +765,7 @@ theorem unsat_correct_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Concrete `Mem 64` UNSAT non-vacuity over `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`
 using `LegalSigAll`. -/
-theorem unsat_nonvacuous_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_nonvacuous_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll A.lt P.mod.fns) (hh : A.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh) :
@@ -787,7 +788,7 @@ theorem unsat_nonvacuous_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
     A.maxStack_ge
 
 /-- Closed concrete-host `A.init` UNSAT execution on `cert.host` using `LegalSigAll`. -/
-theorem run_unsat_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem run_unsat_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll A.lt P.mod.fns) :
     Eventually (A.T.mach.step cert.host)
@@ -815,7 +816,7 @@ theorem run_unsat_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Exact-bound UNSAT soundness + framing over
 `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`. -/
-theorem solve_bytes_unsat_entry_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem solve_bytes_unsat_entry_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64]) (hh : A.T.mach.Host) (k₀ : Nat)
@@ -846,7 +847,7 @@ theorem solve_bytes_unsat_entry_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Exact-bound answer-only UNSAT soundness over
 `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`. -/
-theorem unsat_correct_entry_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_correct_entry_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64]) (hh : A.T.mach.Host) (k₀ : Nat)
@@ -874,7 +875,7 @@ theorem unsat_correct_entry_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Exact-bound concrete `Mem 64` UNSAT non-vacuity over
 `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`. -/
-theorem unsat_nonvacuous_entry_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_nonvacuous_entry_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64]) (hh : A.T.mach.Host) (k₀ : Nat)
@@ -896,7 +897,7 @@ theorem unsat_nonvacuous_entry_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
     A.maxStack_ge
 
 /-- Exact-bound closed-host `A.init` UNSAT execution on `cert.host`. -/
-theorem run_unsat_entry_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem run_unsat_entry_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64]) :
@@ -921,7 +922,7 @@ theorem run_unsat_entry_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Fixed-`2048B` UNSAT soundness + framing over
 `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`. -/
-theorem solve_bytes_unsat_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem solve_bytes_unsat_maxB_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -954,7 +955,7 @@ theorem solve_bytes_unsat_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Fixed-`2048B` answer-only UNSAT soundness over
 `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`. -/
-theorem unsat_correct_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_correct_maxB_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -984,7 +985,7 @@ theorem unsat_correct_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Fixed-`2048B` concrete `Mem 64` UNSAT non-vacuity over
 `LinkedCert ... (P.mod.optInlinePolicy P.inlPolicy)`. -/
-theorem unsat_nonvacuous_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_nonvacuous_maxB_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1007,7 +1008,7 @@ theorem unsat_nonvacuous_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
     (entryFn_spec_of_abi A P cert has hrs hh k₀ hc hu) (Nat.le_refl _) hmax A.maxStack_ge
 
 /-- Fixed-`2048B` closed-host `A.init` UNSAT execution on `cert.host`. -/
-theorem run_unsat_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem run_unsat_maxB_of_abi (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (cert : LinkedCert A.T A.L A.lt A.hcl (P.mod.optInlinePolicy P.inlPolicy))
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1034,7 +1035,7 @@ theorem run_unsat_maxB_of_abi (A : ArchKissatAbi) (P : KissatUnsatPkg)
 /-! ### Raw `compileModule` & `compileModuleOptInlinePolicy` Combinators -/
 
 /-- Exact-bound raw `compileModule` UNSAT soundness + framing for ANY `M'` refining `P.mod`. -/
-theorem solve_bytes_unsat_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem solve_bytes_unsat_of_compile_mod (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1069,7 +1070,7 @@ theorem solve_bytes_unsat_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp hmem
 
 /-- Exact-bound raw `compileModule` answer-only UNSAT soundness for ANY `M'` refining `P.mod`. -/
-theorem unsat_correct_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_correct_of_compile_mod (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1101,7 +1102,7 @@ theorem unsat_correct_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp hmem
 
 /-- Exact-bound raw `compileModule` concrete `Mem 64` UNSAT non-vacuity for ANY `M'`. -/
-theorem unsat_nonvacuous_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_nonvacuous_of_compile_mod (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1129,7 +1130,8 @@ theorem unsat_nonvacuous_of_compile_mod (A : ArchKissatAbi) (P : KissatUnsatPkg)
     hb_stack
 
 /-- Fixed-`maxB` raw `compileModule` UNSAT soundness + framing for ANY `M'` refining `P.mod`. -/
-theorem solve_bytes_unsat_of_compile_mod_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem solve_bytes_unsat_of_compile_mod_maxB
+    (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1167,7 +1169,7 @@ theorem solve_bytes_unsat_of_compile_mod_maxB (A : ArchKissatAbi) (P : KissatUns
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp hmem
 
 /-- Fixed-`maxB` raw `compileModule` answer-only UNSAT soundness for ANY `M'`. -/
-theorem unsat_correct_of_compile_mod_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_correct_of_compile_mod_maxB (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1202,7 +1204,8 @@ theorem unsat_correct_of_compile_mod_maxB (A : ArchKissatAbi) (P : KissatUnsatPk
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp hmem
 
 /-- Fixed-`maxB` raw `compileModule` concrete `Mem 64` UNSAT non-vacuity for ANY `M'`. -/
-theorem unsat_nonvacuous_of_compile_mod_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_nonvacuous_of_compile_mod_maxB
+    (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1233,7 +1236,7 @@ theorem unsat_nonvacuous_of_compile_mod_maxB (A : ArchKissatAbi) (P : KissatUnsa
     hmstack
 
 /-- Fixed-`maxB` raw `compileModule` closed `A.init` UNSAT execution for ANY `M'`. -/
-theorem run_unsat_of_compile_mod_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem run_unsat_of_compile_mod_maxB (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     {M' : Module} (hM' : ModuleOk P.env M') (hsigs : M'.fns.map Fn.sig = P.mod.fns.map Fn.sig)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
@@ -1266,7 +1269,7 @@ theorem run_unsat_of_compile_mod_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
     hmstack
 
 /-- Exact-bound raw `compileModuleOptInlinePolicy` UNSAT soundness + framing. -/
-theorem solve_bytes_unsat_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem solve_bytes_unsat_of_compile (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -1300,7 +1303,7 @@ theorem solve_bytes_unsat_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp hmem
 
 /-- Exact-bound raw `compileModuleOptInlinePolicy` answer-only UNSAT soundness. -/
-theorem unsat_correct_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_correct_of_compile (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -1331,7 +1334,7 @@ theorem unsat_correct_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp hmem
 
 /-- Exact-bound raw `compileModuleOptInlinePolicy` concrete `Mem 64` UNSAT non-vacuity. -/
-theorem unsat_nonvacuous_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_nonvacuous_of_compile (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -1357,7 +1360,7 @@ theorem unsat_nonvacuous_of_compile (A : ArchKissatAbi) (P : KissatUnsatPkg)
     (entryFn_spec_of_compile A P has hrs hints code bounds hcm hb hh k₀ hc hu) hb_stack
 
 /-- Fixed-`maxB` raw `compileModuleOptInlinePolicy` UNSAT soundness + framing. -/
-theorem solve_bytes_unsat_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem solve_bytes_unsat_of_compile_maxB (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -1393,7 +1396,7 @@ theorem solve_bytes_unsat_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPk
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp hmem
 
 /-- Fixed-`maxB` raw `compileModuleOptInlinePolicy` answer-only UNSAT soundness. -/
-theorem unsat_correct_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_correct_of_compile_maxB (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -1426,7 +1429,7 @@ theorem unsat_correct_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp hmem
 
 /-- Fixed-`maxB` raw `compileModuleOptInlinePolicy` concrete `Mem 64` UNSAT non-vacuity. -/
-theorem unsat_nonvacuous_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem unsat_nonvacuous_of_compile_maxB (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))
@@ -1455,7 +1458,7 @@ theorem unsat_nonvacuous_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg
     hmstack
 
 /-- Fixed-`maxB` raw `compileModuleOptInlinePolicy` closed `A.init` UNSAT execution. -/
-theorem run_unsat_of_compile_maxB (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem run_unsat_of_compile_maxB (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
     (hrs : A.lt.legalSig [i64] = [i64])
     (hints : List A.T.toIsa.Hints) (code : List A.T.Directive) (bounds : List (Sym × Nat))

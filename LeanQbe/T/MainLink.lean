@@ -904,7 +904,7 @@ theorem linkCompiledList_bound {T : Target} {L : TargetLayout T} {lt : LegalTarg
 
 /-- Direct `Defined` + `FnSpec` theorem for every function in `mod.fns = fs₁ ++ fs₂` over the
 linked host of `linkCompiled`. -/
-theorem linkCompiled_fnSpec {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+theorem linkCompiled_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     (hcl : Rega.LabelClean T.toIsa)
     {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {fs₁ : List Fn} {hints₁ : List T.toIsa.Hints} {maxB₁ : Nat}
@@ -933,7 +933,7 @@ theorem linkCompiled_fnSpec {T : Target} {L : TargetLayout T} {lt : LegalTarget}
 
 /-- Direct `Defined` + `FnSpec` theorem for every function in `mod.fns = chunksFns chunks` over
 the linked host of `linkCompiledList`. -/
-theorem linkCompiledList_fnSpec {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+theorem linkCompiledList_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     (hcl : Rega.LabelClean T.toIsa) {exits : List Sym} {nX : Nat}
     (ext₀ : List (SigEntry × Nat)) (chunks : List (CompiledChunk T lt exits nX))
     (hchk : checkLinkList L ext₀ chunks = true)

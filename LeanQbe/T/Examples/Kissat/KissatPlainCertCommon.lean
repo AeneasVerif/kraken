@@ -92,7 +92,7 @@ balanced depth-3 binary tree: `((c1 ++ c2) ++ (c3 ++ c4)) ++ (c5 ++ c6)`. -/
         exact (List.take_append_drop 47 plainFns).symm)
     hlink16
 
-theorem plain_mk_module_fnspec {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+theorem plain_mk_module_fnspec {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa}
     (cert : LinkedCert T L lt hcl plainModule [] [] 0 2048)
     (hleg : LegalSigAll lt plainModule.fns)
@@ -109,7 +109,7 @@ theorem plain_mk_module_fnspec {T : Target} {L : TargetLayout T} {lt : LegalTarg
 
 /-! ## 2. End-to-End Top-Level `KissatPlain` Theorems over `ArchKissatAbi` -/
 
-theorem plain_module_fnspec_abi (A : ArchKissatAbi)
+theorem plain_module_fnspec_abi (A : ArchKissatAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl plainModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt plainModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -120,7 +120,7 @@ theorem plain_module_fnspec_abi (A : ArchKissatAbi)
   plain_mk_module_fnspec cert hleg hh plainEnv plainEnv_sound
     (fun _ _ => plainEnv_noExit _ _ _) k₀ hc hu hf
 
-private theorem plain_mk_entry_fnspec_abi (A : ArchKissatAbi)
+private theorem plain_mk_entry_fnspec_abi (A : ArchKissatAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl plainModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt plainModule.fns)
     (hh : A.T.mach.Host)
@@ -137,7 +137,7 @@ private theorem plain_mk_entry_fnspec_abi (A : ArchKissatAbi)
       (f := Plain.kissat_solve_bytes) (by simp [plainModule, plainFns, plain2_fns])).2
     (mkPlainEnv_solve_bytes mainSpec hno)
 
-theorem plain_solve_correct_abi (A : ArchKissatAbi)
+theorem plain_solve_correct_abi (A : ArchKissatAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl plainModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt plainModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -195,7 +195,7 @@ theorem plain_solve_correct_abi (A : ArchKissatAbi)
   rw [← sep_assoc] at hm_dmem'
   exact ⟨hpc, hdom, hu', hs, hcal, hm_dmem'⟩
 
-theorem plain_solve_sound_abi (A : ArchKissatAbi)
+theorem plain_solve_sound_abi (A : ArchKissatAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl plainModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt plainModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -229,7 +229,7 @@ theorem plain_solve_sound_abi (A : ArchKissatAbi)
   (plainNvCnfPtr, BitVec.ofNat 64 cnfBytes.length,
     plainNvWorkPtr cnfBytes, 2048#64, 16#64, ())
 
-private theorem plain_nv_run_ret1 (A : ArchKissatAbi)
+private theorem plain_nv_run_ret1 (A : ArchKissatAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl plainModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt plainModule.fns)
     (mainSpec : Spec [i64, i64, i64, i64, i64] [i64])
@@ -258,7 +258,7 @@ private theorem plain_nv_run_ret1 (A : ArchKissatAbi)
   · exact ⟨hpc, A.retGpr_eq_of_retsIn hrets, hP⟩
   · exact hx.elim
 
-theorem plain_unsat_nv_abi (A : ArchKissatAbi)
+theorem plain_unsat_nv_abi (A : ArchKissatAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl plainModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt plainModule.fns) :
     Eventually (A.T.mach.step cert.host)
@@ -276,7 +276,7 @@ theorem plain_unsat_nv_abi (A : ArchKissatAbi)
       by rw [sep_emp]; exact plainPayload_sep plainNvUnsatBytes (by decide),
       fun _ hu _ => ⟨rfl, hu⟩⟩
 
-theorem plain_sat_nv_abi (A : ArchKissatAbi)
+theorem plain_sat_nv_abi (A : ArchKissatAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl plainModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt plainModule.fns) :
     Eventually (A.T.mach.step cert.host)

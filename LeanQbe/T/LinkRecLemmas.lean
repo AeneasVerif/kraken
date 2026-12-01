@@ -332,7 +332,7 @@ theorem compileRec_of_compileModuleRecAux {I : Isa} {lt : LegalTarget} {raBytes 
     rcases h with ⟨rfl, _, _⟩; rfl
   | [], _ :: _, _, _, _, h => by dsimp only [compileModuleRecAux] at h; cases h
   | _ :: _, [], _, _, _, h => by dsimp only [compileModuleRecAux] at h; cases h
-  | _ :: _, _ :: _, _, _, _, h => by
+  | f :: _, hint :: _, _, _, _, h => by
     dsimp only [compileModuleRecAux] at h
     split at h
     · rename_i c bf sf hl _
@@ -340,7 +340,7 @@ theorem compileRec_of_compileModuleRecAux {I : Isa} {lt : LegalTarget} {raBytes 
       · rename_i cs brest srest hrest
         simp only [Except.ok.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, _, _⟩
-        have h1 : compileFn I lt _ _ = .ok c := hl
+        have h1 : compileFn I lt hint f = .ok (I.postPair c) := by simp [compileFn, hl]
         have h2 := compileRec_of_compileModuleRecAux hrest
         simp [compile, h1, h2]
       · simp at h
@@ -373,7 +373,7 @@ theorem compileModuleRecAux_mem {I : Isa} {lt : LegalTarget} {raBytes : Nat}
         .ok (code, base, step) →
       ∀ f ∈ fs, ∃ hint c k_f bf sf,
         Rega.lowerFn I hint (f.mid lt).ext (f.mid lt) = .ok c ∧
-        c.IsInfixAt code k_f ∧ k_f ≤ code.length ∧
+        (I.postPair c).IsInfixAt code k_f ∧ k_f ≤ code.length ∧
         checkAndBoundRecExt I raBytes recSigs extCallees exits nX hint (f.mid lt).ext =
           some (bf, sf) ∧
         bf ≤ base ∧ sf ≤ step
@@ -392,12 +392,12 @@ theorem compileModuleRecAux_mem {I : Isa} {lt : LegalTarget} {raBytes : Nat}
             Nat.le_max_left _ _, Nat.le_max_left _ _⟩
         · obtain ⟨hint', c', k', bf', sf', hl', hinf', hklen', hchk', hbf', hsf'⟩ :=
             compileModuleRecAux_mem hrest f hf'
-          refine ⟨hint', c', c.length + k', bf', sf', hl', ?_, by simp; exact hklen', hchk',
-            Nat.le_trans hbf' (Nat.le_max_right _ _),
+          refine ⟨hint', c', (I.postPair c).length + k', bf', sf', hl', ?_, by simp; exact hklen',
+            hchk', Nat.le_trans hbf' (Nat.le_max_right _ _),
             Nat.le_trans hsf' (Nat.le_max_right _ _)⟩
           obtain ⟨tail, htail⟩ := hinf'
           exact ⟨tail, by
-            have e : (c ++ cs).drop (c.length + k') = cs.drop k' := by
+            have e : (I.postPair c ++ cs).drop ((I.postPair c).length + k') = cs.drop k' := by
               rw [← List.drop_drop, List.drop_left' rfl]
             rw [e, htail]⟩
       · simp at h
@@ -434,20 +434,21 @@ theorem compileModuleRecAux_code_labels {T : Target} (hcl : Rega.LabelClean T.to
         rcases hcm with ⟨rfl, _, _⟩
         obtain ⟨ih_mem, ih_uniq⟩ := compileModuleRecAux_code_labels hcl lt raBytes recSigs
           extCallees exits nX hrest hnd.2 hok.2
-        have hc_mem : ∀ (i : Nat) (l : Sym), c[i]? = some (T.frame.label l) →
+        have hc_mem : ∀ (i : Nat) (l : Sym),
+            (T.toIsa.postPair c)[i]? = some (T.frame.label l) →
             l = f.name ∨ ∃ a, l = Rega.lname f.name a :=
-          fun i l hi => Rega.lowerFn_label_mem hcl hl hi
-        have hc_uniq := Rega.lowerFn_labelsUnique hcl hl
+          fun i l hi => lowerFn_postPair_label_mem hcl hl i l hi
+        have hc_uniq := lowerFn_postPair_labelsUnique hcl hl
         constructor
         · intro i l hi
-          by_cases hlt : i < c.length
+          by_cases hlt : i < (T.toIsa.postPair c).length
           · rw [List.getElem?_append_left hlt] at hi
             exact ⟨f, List.mem_cons_self, hc_mem i l hi⟩
           · rw [List.getElem?_append_right (Nat.le_of_not_lt hlt)] at hi
-            obtain ⟨g, hg, hl'⟩ := ih_mem (i - c.length) l hi
+            obtain ⟨g, hg, hl'⟩ := ih_mem (i - (T.toIsa.postPair c).length) l hi
             exact ⟨g, List.mem_cons_of_mem f hg, hl'⟩
         · intro i j l hi hj
-          have disj : ∀ {i₁ j₁ : Nat}, c[i₁]? = some (T.frame.label l) →
+          have disj : ∀ {i₁ j₁ : Nat}, (T.toIsa.postPair c)[i₁]? = some (T.frame.label l) →
               cs[j₁]? = some (T.frame.label l) → False := by
             intro i₁ j₁ hi₁ hj₁
             obtain ⟨g, hg, hlg⟩ := ih_mem j₁ l hj₁
@@ -457,7 +458,8 @@ theorem compileModuleRecAux_code_labels {T : Target} (hcl : Rega.LabelClean T.to
             · exact lname_ne_cross hok.1 hgl.symm
             · exact lname_ne_cross hgok hgl
             · exact hnd.1 g hg (lname_inj_cross hok.1 hgok hgl).1.symm
-          by_cases hic : i < c.length <;> by_cases hjc : j < c.length
+          by_cases hic : i < (T.toIsa.postPair c).length <;>
+            by_cases hjc : j < (T.toIsa.postPair c).length
           · rw [List.getElem?_append_left hic] at hi
             rw [List.getElem?_append_left hjc] at hj
             exact hc_uniq i j l hi hj
@@ -469,7 +471,8 @@ theorem compileModuleRecAux_code_labels {T : Target} (hcl : Rega.LabelClean T.to
             exact absurd hj (fun h' => disj h' hi)
           · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
             rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
-            have heq := ih_uniq (i - c.length) (j - c.length) l hi hj
+            have heq := ih_uniq (i - (T.toIsa.postPair c).length)
+              (j - (T.toIsa.postPair c).length) l hi hj
             omega
       · simp at hcm
     · simp at hcm
@@ -820,13 +823,14 @@ private theorem compileFn_stepRec_mid {lt : LegalTarget} {f : Fn} (hwf : f.Wf)
     hel.choose_spec.choose_spec.choose_spec.2.2.1
     (hsound _ m _ _ hel.choose_spec.choose_spec.choose_spec.2.2.2)
 
-private theorem compileFn_correct_stepRec (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+private theorem compileFn_correct_stepRec (T : Target) [PostPairOk T]
+    (host : T.mach.Host) (lt : LegalTarget)
     (hints : T.toIsa.Hints) (E : Rega.Ext) (f : Fn)
     (recSigs extSigs : List SigEntry) (Γrec : Nat → Env) (Γext : Env) (k : Nat)
     (n nX : Nat) (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat}
     (hwf : f.Wf) (hsupp : (f.earlyOpt).body.supportsSource lt = true)
     (hl : Rega.lowerFn T.toIsa hints E (f.mid lt) = .ok code)
-    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hc : (T.toIsa.postPair code).IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
     (hfr : Rega.frame T hints ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
     (hsound : ∀ xs m P E', Γrec k f.name f.as f.rs xs m P E' →
       Func.wp (Env.stepRec recSigs extSigs Γrec Γext k) f.body xs m P E')
@@ -840,7 +844,7 @@ private theorem compileFn_correct_stepRec (T : Target) (host : T.mach.Host) (lt 
       n nX :=
   fnSpec_of_spec_rec
     (compileFn_stepRec_mid hwf hsupp recSigs extSigs Γrec Γext k hsound)
-    (Rega.lowerFn_correct T host hints E (f.mid lt)
+    (PostPairOk.lowerFn_correct host hints E (f.mid lt)
       (legalEnv lt (Env.stepRec recSigs extSigs Γrec Γext k)) n nX bound
       (fn_mid_wf hwf) hl hc hu (Nat.le_trans (Rega.effFrame_le T.toIsa hints E) hfr) hn
       (fun g as bs hg =>
@@ -909,7 +913,7 @@ private def recCallBound (mod : Module) (extCallees : List (SigEntry × Nat))
 
 /-- Core strong-induction soundness theorem for `compileModuleRec` over any host `h` containing
 `code` at `k₀` with `T.LabelsUnique h`. -/
-theorem compileRec_sound (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+theorem compileRec_sound (T : Target) [PostPairOk T] (host : T.mach.Host) (lt : LegalTarget)
     (mod : Module) (Γrec : Nat → Env) (Γext : Env)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX fuel maxBound : Nat)
     (hints : List T.toIsa.Hints) (code : List T.Directive) (baseBound stepBound k₀ : Nat)
@@ -942,8 +946,9 @@ theorem compileRec_sound (T : Target) (host : T.mach.Host) (lt : LegalTarget)
     intro hk f hf
     obtain ⟨hint, c, k_f, bf, sf, hl, hinf, hklen, hchk, hbf, hsf⟩ :=
       compileModuleRecAux_mem haux f hf
-    have hc_f : c.IsInfixAt (T.mach.prog host) (k₀ + k_f) := infix_trans hklen hinf hc
-    have hfdef : T.Defined host f.name := defined_of_lowerFn (f := f.mid lt) hl hc_f
+    have hc_f : (T.toIsa.postPair c).IsInfixAt (T.mach.prog host) (k₀ + k_f) :=
+      infix_trans hklen hinf hc
+    have hfdef : T.Defined host f.name := defined_of_lowerFn_postPair (f := f.mid lt) hl hc_f
     obtain ⟨hsf_eq, hfr_b, hcal_b, hex_b⟩ := checkAndBoundRecExt_spec hchk
     have hfr : Rega.frame T hint ≤ baseBound + k * stepBound :=
       Nat.le_trans hfr_b (Nat.le_trans hbf (Nat.le_add_right _ _))
@@ -1056,7 +1061,7 @@ theorem fnSpec_of_legalEnv_onlyFn {T : Target} {host : T.mach.Host} {lt : LegalT
 
 /-- **Main cyclic-linking theorem:** measure-indexed linking over any `CompiledRec` certificate and
 compatible host `h`. -/
-theorem link_rec_compiled {T : Target} {lt : LegalTarget}
+theorem link_rec_compiled {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -1084,7 +1089,7 @@ theorem link_rec_compiled {T : Target} {lt : LegalTarget}
     hext hext_uniq hexits
 
 /-- Specialization of `link_rec_compiled` to `M.host` with `extCallees = []`. -/
-theorem link_rec_compiled_host {T : Target} {lt : LegalTarget}
+theorem link_rec_compiled_host {T : Target} [PostPairOk T] {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -1104,7 +1109,7 @@ theorem link_rec_compiled_host {T : Target} {lt : LegalTarget}
 
 /-- Source-level specialization of `link_rec_compiled_host` when `lt.legalSig` fixes
 `(f.as, f.rs)`. -/
-theorem link_rec_compiled_src {T : Target} {lt : LegalTarget}
+theorem link_rec_compiled_src {T : Target} [PostPairOk T] {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -1126,7 +1131,7 @@ theorem link_rec_compiled_src {T : Target} {lt : LegalTarget}
   ⟨hd, fnSpec_of_legalEnv_onlyFn has hbs hs⟩
 
 /-- Non-exiting source-level specialization of `link_rec_compiled_host`. -/
-theorem link_rec_compiled_src_noExit {T : Target} {lt : LegalTarget}
+theorem link_rec_compiled_src_noExit {T : Target} [PostPairOk T] {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
