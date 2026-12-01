@@ -11,7 +11,16 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_count_occurrences
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_flush_units
-public import LeanQbe.T.Examples.Kissat.Spec.Forward
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_remove_duplicated_binaries
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_flush_large
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_dense_roundtrip
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_reconnect_irredundant
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_scan_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_check_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_connect_subsumer
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_collect_and_sort
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_subsume_during_elimination
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 
