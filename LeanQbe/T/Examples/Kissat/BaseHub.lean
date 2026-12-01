@@ -269,9 +269,6 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.ShimM7a
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.ShimM7b
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.SpecHelpers
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert0
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract0
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers0
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers1
@@ -615,6 +612,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1PropLoop
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2CorePhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2Helpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2SolvePhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbCallees
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbPhase1
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbPhase2
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcCallees
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractBin
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractInit
@@ -622,6 +623,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractLoop
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractSolve
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7Helpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_certify_unit
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze_clause
