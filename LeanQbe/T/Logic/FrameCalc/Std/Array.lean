@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Std.Cell
 public meta import LeanQbe.T.Logic.FrameCalc.Std.Cell
-meta import LeanQbe.T.Logic.FrameCalc.Std.AddrCanon
 public import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -242,8 +241,10 @@ private def focusElem (view : View) (off : Expr) (pMod : Expr) :
     return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[])
   return .rewrite rhs eq m!"array element at offset {off}" fold
 
-private def focusSliceBody (view : View) (b xs a len : Expr) :
-    FC.GrindContextM FC.ProcResult := do
+private def focusSlice (view : View) (a ys : Expr) : FC.GrindContextM FC.ProcResult := do
+  let b := view.addr
+  let xs := view.list
+  let some len ← targetLen? ys | return .noProgress
   let some off ← FC.Addr.offsetChecked? b a | return .noProgress
   let isZero := FC.natLit? off == some 0
   let xsLen ← FC.withCtx (mkAppM ``List.length #[xs])
@@ -271,62 +272,9 @@ private def focusSliceBody (view : View) (b xs a len : Expr) :
     return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
   return .rewrite rhs eq m!"array slice at offset {off}, len {len}" fold
 
-private def focusSlice (view : View) (a ys : Expr) : FC.GrindContextM FC.ProcResult :=
-    FC.withSolverCaller .array do
-  let b := view.addr
-  let xs := view.list
-  let some len ← targetLen? ys | return .noProgress
-  let mayOwnAddr ← FC.addrMayOwnAddrHookRef.get
-  unless ← mayOwnAddr b a do
-    if framecalc.addr.pruneCheck.get (← getOptions) then
-      let st0 ← get
-      let b0 : Lean.Elab.Tactic.Grind.SavedState ←
-        (saveState : Lean.Elab.Tactic.Grind.GrindTacticM _)
-      let res ← focusSliceBody view b xs a len
-      FC.rollbackTo st0 b0
-      if let .rewrite .. := res then
-        FC.recordFalsePrune m!"Array.focusSlice pruned {b} vs {a} but succeeded"
-    return .noProgress
-  focusSliceBody view b xs a len
-
-private def procElemBody (view : View) (n : Nat) (b xs a : Expr) (bs? : Option Expr) :
-    FC.GrindContextM FC.ProcResult := do
-  let some off ← FC.Addr.offsetChecked? b a | return .noProgress
-  let nE := mkNatLit n
-  -- A `cons`-prefixed list at a literal offset or a provably past-head offset (`n ≤ off`) is
-  -- left to the `cons` equation, which peels the head cell and refolds to `c :: ...`,
-  -- whereas focusing would hide the head inside `xs[k]` and `take`/`drop`.
-  if xs.isAppOf ``List.cons then
-    if (FC.natLit? off).isSome then return .noProgress
-    if (← FC.discharge? (← FC.withCtx (mkEq off (mkNatLit 0)))).isSome then
-      return .noProgress
-    if (← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[nE, off]))).isSome then
-      return .noProgress
-  if let some k := scaledBvToNatIdx? n off then
-    return ← focusElemMul view off k
-  let c1 ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, nE]) (mkNatLit 0)
-  if let some pMod ← FC.discharge? c1 then
-    return ← focusElem view off pMod
-  if let some bs := bs? then
-    if let some len ← FC.Bytes.targetLen? bs then
-      -- An inner-element byte read requires `len < n`; when `len ≥ n`, `off % n + len ≤ n`
-      -- either reduces to `off % n = 0` (already failed above) or is impossible.
-      if (FC.natLit? len).all (· < n) then
-        let cIn ← FC.withCtx do
-          mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[← mkAppM ``HMod.hMod #[off, nE], len], nE]
-        if (← FC.discharge? cIn).isSome then
-          let elemOff ← FC.withCtx do
-            match FC.natLit? off with
-            | some offN => pure (mkNatLit (n * (offN / n)))
-            | none => mkAppM ``HMul.hMul #[nE, ← mkAppM ``HDiv.hDiv #[off, nE]]
-          let c1' ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[elemOff, nE]) (mkNatLit 0)
-          if let some pMod ← FC.discharge? c1' then
-            return ← focusElem view elemOff pMod
-  return .blocked #[m!"{c1} (guard)"]
-
 /-- Generic source procedure for an array family described by `kind`. Focuses an element for an
 element target or a `bytes` target inside an element, or a slice for an array target. -/
-def proc (kind : Kind) : FC.FrameProc := fun inp => FC.withSolverCaller .array do
+def proc (kind : Kind) : FC.FrameProc := fun inp => do
   let some view ← FC.withCtx (kind inp.src) | return .noProgress
   let n := view.elemBytes
   if n == 0 then return .noProgress
@@ -338,18 +286,38 @@ def proc (kind : Kind) : FC.FrameProc := fun inp => FC.withSolverCaller .array d
     if let some (a, bs) := FC.Bytes.bytesView? tgt then return some (a, some bs)
     return none
   if let some (a, bs?) := elemTgt? then
-    let mayOwnAddr ← FC.addrMayOwnAddrHookRef.get
-    unless ← mayOwnAddr b a do
-      if framecalc.addr.pruneCheck.get (← getOptions) then
-        let st0 ← get
-        let b0 : Lean.Elab.Tactic.Grind.SavedState ←
-          (saveState : Lean.Elab.Tactic.Grind.GrindTacticM _)
-        let res ← procElemBody view n b xs a bs?
-        FC.rollbackTo st0 b0
-        if let .rewrite .. := res then
-          FC.recordFalsePrune m!"Array.proc pruned {b} vs {a} but succeeded"
-      return .noProgress
-    return ← procElemBody view n b xs a bs?
+    let some off ← FC.Addr.offsetChecked? b a | return .noProgress
+    let nE := mkNatLit n
+    -- A `cons`-prefixed list at a literal offset or a provably past-head offset (`n ≤ off`) is
+    -- left to the `cons` equation, which peels the head cell and refolds to `c :: ...`,
+    -- whereas focusing would hide the head inside `xs[k]` and `take`/`drop`.
+    if xs.isAppOf ``List.cons then
+      if (FC.natLit? off).isSome then return .noProgress
+      if (← FC.discharge? (← FC.withCtx (mkEq off (mkNatLit 0)))).isSome then
+        return .noProgress
+      if (← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[nE, off]))).isSome then
+        return .noProgress
+    if let some k := scaledBvToNatIdx? n off then
+      return ← focusElemMul view off k
+    let c1 ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, nE]) (mkNatLit 0)
+    if let some pMod ← FC.discharge? c1 then
+      return ← focusElem view off pMod
+    if let some bs := bs? then
+      if let some len ← FC.Bytes.targetLen? bs then
+        -- An inner-element byte read requires `len < n`; when `len ≥ n`, `off % n + len ≤ n`
+        -- either reduces to `off % n = 0` (already failed above) or is impossible.
+        if (FC.natLit? len).all (· < n) then
+          let cIn ← FC.withCtx do
+            mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[← mkAppM ``HMod.hMod #[off, nE], len], nE]
+          if (← FC.discharge? cIn).isSome then
+            let elemOff ← FC.withCtx do
+              match FC.natLit? off with
+              | some offN => pure (mkNatLit (n * (offN / n)))
+              | none => mkAppM ``HMul.hMul #[nE, ← mkAppM ``HDiv.hDiv #[off, nE]]
+            let c1' ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[elemOff, nE]) (mkNatLit 0)
+            if let some pMod ← FC.discharge? c1' then
+              return ← focusElem view elemOff pMod
+    return .blocked #[m!"{c1} (guard)"]
   if let some (a, ys) ← FC.withCtx (twoArgApp? view.arr tgt) then
     return ← focusSlice view a ys
   return .noProgress

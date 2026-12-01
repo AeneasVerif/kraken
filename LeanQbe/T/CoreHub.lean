@@ -144,7 +144,6 @@ public import LeanQbe.T.Logic.FrameCalc.Rules
 public import LeanQbe.T.Logic.FrameCalc.Session
 public import LeanQbe.T.Logic.FrameCalc.Std
 public import LeanQbe.T.Logic.FrameCalc.Std.Addr
-public import LeanQbe.T.Logic.FrameCalc.Std.AddrCanon
 public import LeanQbe.T.Logic.FrameCalc.Std.Array
 public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Logic.FrameCalc.Std.Bytes

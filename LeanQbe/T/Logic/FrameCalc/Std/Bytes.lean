@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Std.Addr
 public meta import LeanQbe.T.Logic.FrameCalc.Std.Addr
-meta import LeanQbe.T.Logic.FrameCalc.Std.AddrCanon
 public import LeanQbe.T.Logic.FrameCalc.Std.List
 public meta import LeanQbe.T.Logic.FrameCalc.Std.List
 public import Kraken.SeparationMem
@@ -868,7 +867,17 @@ private def expandSrcAppendPrefixFromLCtx? (b xs ys : Expr) :
       return some (← mkCongrArg (mkApp (mkConst ``LeanQbe.T.bytes) b) hEq)
   return none
 
-private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.ProcResult := do
+@[frameproc LeanQbe.T.bytes] def bytesSlice : FC.FrameProc := fun inp => do
+  let some (b, xs) := bytesView? inp.src | return .noProgress
+  let tgt ← instantiateMVars inp.tgt
+  let some (a, ys) := bytesView? tgt | return .noProgress
+  if ys.isAppOfArity ``List.nil 1 then return .noProgress
+  if let some (tLhs, tRhs) := FC.listAppendView? ys then
+    if (FC.listAppendView? xs).isNone then
+      if let some eq ← expandSrcAppendFromLCtx? b xs a tLhs tRhs then
+        let some (_, _, rhs) := (← inferType eq).eq? | return .noProgress
+        return .rewrite rhs eq m!"expand {inp.src} via append hypothesis" (fun _ => pure none)
+  let some len ← targetLen? ys | return .noProgress
   let off ← match ← FC.Addr.offsetChecked? b a with
     | some off => pure off
     | none =>
@@ -895,7 +904,7 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
     if isZero && !ys.hasExprMVar && (FC.listAppendView? xs).isNone then
       if let some eq ← expandSrcAppendPrefixFromLCtx? b xs ys then
         let some (_, _, rhs) := (← inferType eq).eq? | return .blocked #[m!"{c1} (guard)"]
-        return .rewrite rhs eq m!"expand {src} via append hypothesis" (fun _ => pure none)
+        return .rewrite rhs eq m!"expand {inp.src} via append hypothesis" (fun _ => pure none)
     return .blocked #[m!"{c1} (guard)"]
   let p2 ← match ← FC.discharge? c2 with
     | some p2 => pure p2
@@ -922,7 +931,7 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
           let eq ← mkAppM ``LeanQbe.T.FC.bytes_append_replace #[b, sLhs, sRhs, zs, len, hl, hz, p2]
           let some (_, lhs, rhs) := (← inferType eq).eq? | return none
           return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hz])
-        return .rewrite rhs eq m!"split append {src} at length {len}" fold
+        return .rewrite rhs eq m!"split append {inp.src} at length {len}" fold
     let isStandIn := ys.isMVar && (← get).standIns.any (·.2 == ys.mvarId!)
     let sliceE ← mkAppM ``List.take #[len, xs]
     let eq ← match ← FC.withCtx <|
@@ -952,7 +961,7 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
           mkAppM ``LeanQbe.T.FC.bytes_prefix_replace #[b, xs, ys', len, p1, hy, p2]
       let some (_, lhs, rhs) := (← inferType eq).eq? | return none
       return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
-    return .rewrite rhs eq m!"slice {src} at offset 0, length {len}" fold
+    return .rewrite rhs eq m!"slice {inp.src} at offset 0, length {len}" fold
   let isStandIn := ys.isMVar && (← get).standIns.any (·.2 == ys.mvarId!)
   let sliceE ← mkAppM ``List.take #[len, ← mkAppM ``List.drop #[off, xs]]
   let eq ← match ← FC.withCtx <|
@@ -986,32 +995,7 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
         mkAppM ``LeanQbe.T.FC.bytes_slice_replace #[b, xs, ys', off, len, p1, hy, p2]
     let some (_, lhs, rhs) := (← inferType eq).eq? | return none
     return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
-  return .rewrite rhs eq m!"slice {src} at offset {off}, length {len}" fold
-
-@[frameproc LeanQbe.T.bytes] def bytesSlice : FC.FrameProc := fun inp =>
-    FC.withSolverCaller .bytes do
-  let some (b, xs) := bytesView? inp.src | return .noProgress
-  let tgt ← instantiateMVars inp.tgt
-  let some (a, ys) := bytesView? tgt | return .noProgress
-  if ys.isAppOfArity ``List.nil 1 then return .noProgress
-  if let some (tLhs, tRhs) := FC.listAppendView? ys then
-    if (FC.listAppendView? xs).isNone then
-      if let some eq ← expandSrcAppendFromLCtx? b xs a tLhs tRhs then
-        let some (_, _, rhs) := (← inferType eq).eq? | return .noProgress
-        return .rewrite rhs eq m!"expand {inp.src} via append hypothesis" (fun _ => pure none)
-  let some len ← targetLen? ys | return .noProgress
-  let mayOwnAddr ← FC.addrMayOwnAddrHookRef.get
-  unless ← mayOwnAddr b a do
-    if framecalc.addr.pruneCheck.get (← getOptions) then
-      let st0 ← get
-      let b0 : Lean.Elab.Tactic.Grind.SavedState ←
-        (saveState : Lean.Elab.Tactic.Grind.GrindTacticM _)
-      let res ← bytesSliceOffset inp.src b xs a ys len
-      FC.rollbackTo st0 b0
-      if let .rewrite .. := res then
-        FC.recordFalsePrune m!"bytesSlice pruned {b} vs {a} but succeeded"
-    return .noProgress
-  bytesSliceOffset inp.src b xs a ys len
+  return .rewrite rhs eq m!"slice {inp.src} at offset {off}, length {len}" fold
 
 /-- Target procedure for `bytes a ys`:
 * a zero-length target (concrete `[]` / provably empty, or existential with `len = 0`) is `emp`;
@@ -1024,59 +1008,7 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
   `off + len ≤ |xs|` when `off > 0`), split the target at `a + (|xs| - off)` as
   `bytes a ?X₁ ⋆ bytes (a + |?X₁|) ?X₂` with `?Y := ?X₁ ++ ?X₂`, so pass 1 and `bytesSlice` handle
   the pieces one by one (including possibly-0 trailing/padding pieces). -/
-private def tryBytesMergeSrc (a ys listTy len : Expr) (fastProp : Bool)
-    (lenNat? : Option (Nat × Option Expr)) (s : Expr) :
-    FC.GrindContextM (Option FC.TProcResult) := do
-  let some (b, xs) := bytesView? s | return none
-  let xl ← mkAppM ``List.length #[xs]
-  let (isZero, off) ← match ← FC.Addr.offsetChecked? b a with
-    | some off =>
-      if FC.natLit? off == some 0 then
-        pure (true, off)
-      else if off.isAppOfArity ``BitVec.toNat 2 then
-        if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else return none
-      else
-        pure (false, off)
-    | none =>
-      unless ← FC.withCtx (FC.Addr.mayEq b a) do return none
-      if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else return none
-  unless isZero do
-    if off == xl then return none
-    let some _ ← FC.discharge? (← mkAppM ``LT.lt #[off, xl]) | return none
-  let endOff ← if isZero then pure len else mkAppM ``HAdd.hAdd #[off, len]
-  let some _ ← FC.discharge? (← mkAppM ``LE.le #[xl, endOff]) | return none
-  if isZero then
-    if xl == len then return none
-    let xlNat? ← if fastProp then FC.evalNatViaEGraph? xl else pure none
-    match xlNat? with
-    | some (0, _) => return none
-    | some _ => pure ()
-    | none => if (← FC.discharge? (← mkEq xl (mkNatLit 0))).isSome then return none
-    match xlNat?, lenNat? with
-    | some (n1, _), some (n2, _) => if n1 == n2 then return none
-    | _, _ => if (← FC.discharge? (← mkEq xl len)).isSome then return none
-  else
-    if (← FC.discharge? (← mkAppM ``LE.le #[endOff, xl])).isSome then return none
-  let takeLen ← if isZero then pure xl else mkAppM ``HSub.hSub #[xl, off]
-  let x1 ← FC.newUnknown listTy `pre
-  let x2 ← FC.newUnknown listTy `suf
-  ys.mvarId!.assign (← mkAppM ``HAppend.hAppend #[x1, x2])
-  -- lengths of the pieces, as coupled goals (they guide matching and slicing)
-  discard <| FC.newPure (← mkEq (← mkAppM ``List.length #[x1]) takeLen)
-  let remLen ← mkAppM ``HSub.hSub #[len, takeLen]
-  discard <| FC.newPure (← mkEq (← mkAppM ``List.length #[x2]) remLen)
-  let hfit ← FC.newPure (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd
-    #[← mkAppM ``List.length #[x1], ← mkAppM ``List.length #[x2]],
-    ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]])
-  let a2 ← mkAppM ``HAdd.hAdd
-    #[a, ← mkAppM ``BitVec.ofNat #[mkNatLit 64, ← mkAppM ``List.length #[x1]]]
-  let P ← mkAppM ``Std.ExtHashMap.sep
-    #[← mkAppM ``LeanQbe.T.bytes #[a, x1], ← mkAppM ``LeanQbe.T.bytes #[a2, x2]]
-  let imp ← mkAppM ``LeanQbe.T.FC.bytes_append_imp #[a, x1, x2, hfit]
-  return some (.split P imp m!"merge at {a}")
-
-@[frametproc LeanQbe.T.bytes] def bytesMerge : FC.TargetProc := fun inp =>
-    FC.withSolverCaller .bytes do
+@[frametproc LeanQbe.T.bytes] def bytesMerge : FC.TargetProc := fun inp => do
   let tgt ← instantiateMVars inp.tgt
   let some (a, ys) := bytesView? tgt | return .noProgress
   if ys.isAppOfArity ``List.nil 1 then
@@ -1129,37 +1061,60 @@ private def tryBytesMergeSrc (a ys listTy len : Expr) (fastProp : Bool)
     let sc ← FC.getSC
     let imp ← mkAppM ``LeanQbe.T.FC.bytes_nil_imp #[a]
     return .split sc.empE imp m!"empty buffer at {a}"
-  -- Try exact-address (`b == a`), then same E-graph bucket, then relevant `otherSrcs`.
+  -- Try exact-address (`b == a`) sources before offset/equality queries on unrelated bases.
   let mut exactSrcs := #[]
-  let mut bucketSrcs := #[]
   let mut otherSrcs := #[]
-  let bucketKey ← FC.addrBaseBucketKeyHookRef.get
-  let mayOwnAddr ← FC.addrMayOwnAddrHookRef.get
-  let tgtKey? ← bucketKey a
   for s in inp.srcs do
     let some (b, _) := bytesView? s | continue
-    if b == a then exactSrcs := exactSrcs.push s
+    if b == a then exactSrcs := exactSrcs.push s else otherSrcs := otherSrcs.push s
+  for s in exactSrcs ++ otherSrcs do
+    let some (b, xs) := bytesView? s | continue
+    let xl ← mkAppM ``List.length #[xs]
+    let (isZero, off) ← match ← FC.Addr.offsetChecked? b a with
+      | some off =>
+        if FC.natLit? off == some 0 then
+          pure (true, off)
+        else if off.isAppOfArity ``BitVec.toNat 2 then
+          if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else continue
+        else
+          pure (false, off)
+      | none =>
+        unless ← FC.withCtx (FC.Addr.mayEq b a) do continue
+        if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else continue
+    unless isZero do
+      if off == xl then continue
+      let some _ ← FC.discharge? (← mkAppM ``LT.lt #[off, xl]) | continue
+    let endOff ← if isZero then pure len else mkAppM ``HAdd.hAdd #[off, len]
+    let some _ ← FC.discharge? (← mkAppM ``LE.le #[xl, endOff]) | continue
+    if isZero then
+      if xl == len then continue
+      let xlNat? ← if fastProp then FC.evalNatViaEGraph? xl else pure none
+      match xlNat? with
+      | some (0, _) => continue
+      | some _ => pure ()
+      | none => if (← FC.discharge? (← mkEq xl (mkNatLit 0))).isSome then continue
+      match xlNat?, lenNat? with
+      | some (n1, _), some (n2, _) => if n1 == n2 then continue
+      | _, _ => if (← FC.discharge? (← mkEq xl len)).isSome then continue
     else
-      let sameBucket ← match tgtKey? with
-        | some tk => pure ((← bucketKey b) == some tk)
-        | none => pure false
-      if sameBucket then bucketSrcs := bucketSrcs.push s
-      else otherSrcs := otherSrcs.push s
-  for s in exactSrcs ++ bucketSrcs ++ otherSrcs do
-    let some (b, _) := bytesView? s | continue
-    if b != a then
-      unless ← mayOwnAddr b a do
-        if framecalc.addr.pruneCheck.get (← getOptions) then
-          let st0 ← get
-          let b0 : Lean.Elab.Tactic.Grind.SavedState ←
-            (saveState : Lean.Elab.Tactic.Grind.GrindTacticM _)
-          let res? ← tryBytesMergeSrc a ys listTy len fastProp lenNat? s
-          FC.rollbackTo st0 b0
-          if res?.isSome then
-            FC.recordFalsePrune m!"bytesMerge pruned {b} vs {a} but succeeded"
-        continue
-    if let some res ← tryBytesMergeSrc a ys listTy len fastProp lenNat? s then
-      return res
+      if (← FC.discharge? (← mkAppM ``LE.le #[endOff, xl])).isSome then continue
+    let takeLen ← if isZero then pure xl else mkAppM ``HSub.hSub #[xl, off]
+    let x1 ← FC.newUnknown listTy `pre
+    let x2 ← FC.newUnknown listTy `suf
+    ys.mvarId!.assign (← mkAppM ``HAppend.hAppend #[x1, x2])
+    -- lengths of the pieces, as coupled goals (they guide matching and slicing)
+    discard <| FC.newPure (← mkEq (← mkAppM ``List.length #[x1]) takeLen)
+    let remLen ← mkAppM ``HSub.hSub #[len, takeLen]
+    discard <| FC.newPure (← mkEq (← mkAppM ``List.length #[x2]) remLen)
+    let hfit ← FC.newPure (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd
+      #[← mkAppM ``List.length #[x1], ← mkAppM ``List.length #[x2]],
+      ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]])
+    let a2 ← mkAppM ``HAdd.hAdd
+      #[a, ← mkAppM ``BitVec.ofNat #[mkNatLit 64, ← mkAppM ``List.length #[x1]]]
+    let P ← mkAppM ``Std.ExtHashMap.sep
+      #[← mkAppM ``LeanQbe.T.bytes #[a, x1], ← mkAppM ``LeanQbe.T.bytes #[a2, x2]]
+    let imp ← mkAppM ``LeanQbe.T.FC.bytes_append_imp #[a, x1, x2, hfit]
+    return .split P imp m!"merge at {a}"
   return .noProgress
 
 end FC.Bytes

@@ -270,31 +270,14 @@ namespace FC.C0
 
 open Lean Meta
 
-initialize c0KindMemoRef : IO.Ref (Std.HashMap Expr (Option Nat)) ← IO.mkRef {}
-
-initialize FC.registerAddrCacheClearer (c0KindMemoRef.set {})
-
-private def evalElemBytesMemo (t : Expr) : MetaM (Option Nat) := do
-  let cacheable := !t.hasFVar && !t.hasMVar && !t.hasLooseBVars
-  if cacheable then
-    if let some res := (← c0KindMemoRef.get)[t]? then
-      return res
-  let bytesWhnf ← whnf (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t)
-  let n? := match FC.natLit? bytesWhnf with
-    | some n => if n > 0 then some n else none
-    | none => none
-  if cacheable then
-    c0KindMemoRef.modify fun m =>
-      let m := if m.size > 1024 then {} else m
-      m.insert t n?
-  return n?
-
 /-- Recognises `array (t := t) a xs` for any type `t` whose `t.bytes` evaluates to a positive
-numeral (memoized by `t`). -/
+numeral. -/
 def arrayKind : FC.Array.Kind := fun e => do
   unless e.isAppOfArity ``LeanQbe.T.array 3 do return none
   let t := e.getArg! 0
-  let some n ← evalElemBytesMemo t | return none
+  let bytesWhnf ← whnf (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t)
+  let some n := FC.natLit? bytesWhnf | return none
+  unless n > 0 do return none
   let nE := mkNatLit n
   let hn ← mkEqRefl nE
   return some {
