@@ -5,6 +5,7 @@ public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Arm64.LratBytes
 public import LeanQbe.T.Examples.Native.LratBytes
+import LeanQbe.T.FlatLemmas
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Arm64.LratBytes
@@ -14,8 +15,9 @@ meta import LeanQbe.T.Arm64.LratBytes
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`:
 - `lratImg`: kernel-validated `Nat`-literal image of `Arm64.LratBytes.lratCert.code`.
-- `lratReal : Realization pinnedSem lratUnit`: closed realization for `["lrat_check_bytes"]`.
-- Closed operational `Arm64Steps` `Returns` witnesses for RUP+deletion accept (`1#64`),
+- `lratReal : Realization byteSem lratUnit`: closed host-free realization for
+  `["lrat_check_bytes"]`, checked for `abiClean` (`x18`/`d8–d15`/raw-data cleanliness).
+- Closed operational `ByteSteps` (`byteSem`) `Returns` witnesses for RUP+deletion accept (`1#64`),
   non-RUP RAT accept (`1#64`), and invalid proof reject (`0#64`), plus `consistent`.
 -/
 
@@ -47,17 +49,36 @@ open LeanQbe.T.Arm64.AsmV2.ImageCheck in
 arm64_image_check lratImg := LeanQbe.T.Arm64.LratBytes.lratCert.code
   exports ["lrat_check_bytes"] unique lratCode_unique
 
-/-- Closed AArch64 realization of `lratUnit` (`0` build hypotheses, `@[expose]` for
-`runAttested`'s kernel reduction). -/
-@[expose] public noncomputable def lratReal : Realization pinnedSem lratUnit :=
+public theorem lrat_abiClean : abiClean LeanQbe.T.Arm64.LratBytes.lratCert.code = true := by
+  t_kernel_rfl
+
+public theorem lrat_noLitAddr :
+    ∀ base : Int64, base.toUInt64.toNat + lratImg.image.text.size < 2 ^ 64 →
+      noLitAddrProg (imageHostOf lratImg.core base).prog = true := by
+  intro base _
+  rw [imageHostOf_prog]
+  t_kernel_rfl
+
+/-- Closed host-free AArch64 realization of `lratUnit` (`0` build hypotheses, `abiClean`,
+`@[expose]` for `runAttested`'s kernel reduction). -/
+@[expose] public noncomputable def lratReal : Realization byteSem lratUnit :=
   realizeLinked lratUnit LeanQbe.T.Arm64.LratBytes.lratCert (Nat.le_refl _)
     lratImg.image ["lrat_check_bytes"]
     (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core))
-    (imageHostOf lratImg.core) lratImg.hosts
+    (imageHostOf lratImg.core) lratImg.hosts lrat_abiClean lrat_noLitAddr
 
-/-- Closed AArch64 `CodeImage.Spec` for `lrat_check_bytes`. -/
+/-- Host-pinned AArch64 `CodeImage.Spec` for `lrat_check_bytes` (used for operational lifting and
+reflection tests). -/
+public theorem lratArm64_pinned_spec (workLen : Nat := 512) :
+    lratImg.image.Spec (pinnedSem (imageHostOf lratImg.core)) (lratDom workLen)
+      "lrat_check_bytes" (lratAbi workLen) lratPost :=
+  spec_of_linkedCert lratUnit LeanQbe.T.Arm64.LratBytes.lratCert (Nat.le_refl _)
+    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)) lratImg.hosts
+    List.mem_cons_self (lrat_callSpec workLen)
+
+/-- Closed host-free AArch64 `CodeImage.Spec` (`byteSem`) for `lrat_check_bytes`. -/
 public theorem lratArm64_spec (workLen : Nat := 512) :
-    lratImg.image.Spec (pinnedSem lratReal.host) (lratDom workLen) "lrat_check_bytes"
+    lratImg.image.Spec byteSem (lratDom workLen) "lrat_check_bytes"
       (lratAbi workLen) lratPost :=
   lratReal.lift List.mem_cons_self (lrat_callSpec workLen)
 
@@ -260,11 +281,11 @@ private theorem lratArm64_nv_run_core
     hent hoff (lratInBufs cnfBytes prfBytes) (lratScrBufs cnfBytes prfBytes workLen) s 0x1234 R
     hload hconf hev
 
-private theorem lratArm64_nv_run (cnfBytes prfBytes : List UInt8) (workLen : Nat)
+private theorem lratArm64_nv_run_pinned (cnfBytes prfBytes : List UInt8) (workLen : Nat)
     (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048)
     (b : Bool) (hrun : runLratCheckBytes cnfBytes prfBytes workLen = b) :
-    lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi workLen)
-      #[cnfBytes, prfBytes] { rc := if b then 1#64 else 0#64 } :=
+    lratImg.image.Returns (pinnedSem (imageHostOf lratImg.core)) "lrat_check_bytes"
+      (lratAbi workLen) #[cnfBytes, prfBytes] { rc := if b then 1#64 else 0#64 } :=
   lratArm64_nv_run_core (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core))
     lratImg.hosts
     (fun h hc huniq => by
@@ -277,26 +298,40 @@ private theorem lratArm64_nv_run (cnfBytes prfBytes : List UInt8) (workLen : Nat
     cnfBytes prfBytes workLen hcb hpb hw b hrun
     (lrat_conforming cnfBytes prfBytes workLen hcb hpb hw)
 
-/-- Closed AArch64 operational `Arm64Steps` `Returns` witness for accepting RUP+del
+private theorem lratArm64_nv_run (cnfBytes prfBytes : List UInt8) (workLen : Nat)
+    (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048)
+    (b : Bool) (hrun : runLratCheckBytes cnfBytes prfBytes workLen = b) :
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi workLen)
+      #[cnfBytes, prfBytes] { rc := if b then 1#64 else 0#64 } := by
+  have hdom : lratDom workLen #[cnfBytes, prfBytes] = true := by
+    simp [lratDom, nativeArenaDom, NativeAbi.guardDom, NativeAbi.wellFormed,
+      NativeAbi.outsWellFormed, lratAbi, NativeAbi.ofArgs, maxNativeArenaBytes]
+    omega
+  exact returns_byteSem_of_pinned (lratArm64_pinned_spec workLen)
+    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)).size_lt
+    hdom lrat_noLitAddr (lratArm64_nv_run_pinned cnfBytes prfBytes workLen hcb hpb hw b hrun)
+
+/-- Closed host-free AArch64 operational `ByteSteps` `Returns` witness for accepting RUP+del
 (`X0 = 1#64`). -/
 public theorem lratArm64_returns_accept :
-    lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
       #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
   lratArm64_nv_run nvDimacsBytes nvLratAcceptBytes 512 (by simp) (by simp) (by decide)
     true nvAccept_run
 
-/-- Closed AArch64 operational `Arm64Steps` `Returns` witness for accepting non-RUP RAT
+/-- Closed host-free AArch64 operational `ByteSteps` `Returns` witness for accepting non-RUP RAT
 (`X0 = 1#64`). -/
 public theorem lratArm64_returns_rat_accept :
-    lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 1024)
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 1024)
       #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
   lratArm64_nv_run nvRatDimacsBytes nvRatAcceptBytes 1024
     (by rw [nvRatDimacsBytes_eq]; simp) (by rw [nvRatAcceptBytes_eq]; simp) (by decide)
     true nvRatAccept_run
 
-/-- Closed AArch64 operational `Arm64Steps` `Returns` witness for rejecting LRAT (`X0 = 0#64`). -/
+/-- Closed host-free AArch64 operational `ByteSteps` `Returns` witness for rejecting LRAT
+(`X0 = 0#64`). -/
 public theorem lratArm64_returns_reject :
-    lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
       #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
   lratArm64_nv_run nvDimacsBytes nvLratRejectBytes 512 (by simp) (by simp) (by decide)
     false nvReject_run

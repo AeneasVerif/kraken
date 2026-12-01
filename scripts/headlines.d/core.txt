@@ -287,3 +287,9 @@ LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Li
 LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.curve25519Dom_sized32
 LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.mul4x4_of_post
 LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.mod25519_of_post
+LeanQbe.T.MainCertSeg LeanQbe.T.SegChunks.chunksCode_append
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.bvSolve_callSpec
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.bvSolveDom_of_len_le
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.bvWordsBodyEncode_eq
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.bvWordsEncodeSplit_eq
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.unsat_of_bv_solve_sizedBytes

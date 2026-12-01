@@ -13,7 +13,8 @@ reads procedures and realizations through kernel WHNF in the caller's environmen
 modules that import this one need the definitions' bodies. Nothing here is compiled-evaluated.
 
 1. Toy unit (`toy_id(x) = x`, `toy_seven() = 7`, `toy_write(p, v)` stores `i64` `v` at `p` and
-   returns `v`), the toy pinned family `toySemOf`, and one generic realization builder (`toyReal`).
+   returns `v`), the toy pinned semantics `toySemX64` / `toySemArm64`, and one generic realization
+   builder (`toyReal`).
 2. Images as `Nat` literals, with real machine code for x86-64 and AArch64: good code, a second
    good image, and a trapping image (`ud2` / `udf`) that kills the process if a rejected call
    ever reaches execution.
@@ -75,24 +76,30 @@ def toyRun (entry : String) (args : List (BitVec 64)) (m : Mem 64)
   (entry = "toy_write" ∧ ∃ p v, args = [p, v] ∧ rc = v ∧
     storeOk m i64 p ∧ m' = storeMem m i64 p v)
 
-/-- Toy machine for the image `img0`: a run of `entry` happens on ANY conforming arena (the
+/-- Toy machine for architecture `arch`: a run of `entry` happens on ANY conforming arena (the
 loader chooses where the buffers live) and reads back declared scratch slices from final memory. -/
-def toyExec (img0 img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs)
-    (obs : NativeObs) : Prop :=
-  img = img0 ∧ ∃ (inBufs scrBufs : List (BitVec 64 × List UInt8)) (m m' : Mem 64),
+def toyExec (arch : NativeArch) (img : CodeImage) (entry : String) (abi : NativeAbi)
+    (ins : NativeInputs) (obs : NativeObs) : Prop :=
+  img.arch = arch ∧ ∃ (inBufs scrBufs : List (BitVec 64 × List UInt8)) (m m' : Mem 64),
     ArenaMatchesInputs inBufs ins ∧ ArenaMatchesScratch scrBufs abi.scratch ∧
     ArenaNoWrap inBufs ∧ ArenaNoWrap scrBufs ∧ (arenaMem inBufs ⋆ arenaMem scrBufs) m ∧
     toyRun entry (abi.args.toList.map (evalNativeArg inBufs scrBufs)) m obs.rc m' ∧
     ArenaReadsOuts m' scrBufs abi.outs obs.outs
 
-/-- The toy "pinned family": the host parameter is the image the toy machine runs. The tests
-pin this constant in place of `Amd64.Native.pinnedSem` / `Arm64.Native.pinnedSem`. -/
-def toySemOf (img0 : CodeImage) : NativeSem :=
-  NativeSem.ofExec img0.arch (fun _ _ _ _ => True) (toyExec img0)
+/-- The toy host-free semantics per architecture. The tests pin `toySemX64` / `toySemArm64` in
+place of `Amd64.Native.byteSem` / `Arm64.Native.byteSem`. -/
+def toySem (arch : NativeArch) : NativeSem :=
+  NativeSem.ofExec arch (fun _ _ _ _ => True) (toyExec arch)
 
-/-- A second family, not definitionally equal to `toySemOf`: nothing is realized against it. -/
-def otherSemOf (img0 : CodeImage) : NativeSem :=
-  NativeSem.ofExec img0.arch (fun _ _ _ _ => True) (fun _ _ _ _ _ => False)
+def toySemX64 : NativeSem := toySem .x86_64
+def toySemArm64 : NativeSem := toySem .aarch64
+
+/-- Second semantics, not definitionally equal to `toySem*`: nothing is realized against them. -/
+def otherSemX64 : NativeSem :=
+  NativeSem.ofExec .x86_64 (fun _ _ _ _ => True) (fun _ _ _ _ _ => False)
+
+def otherSemArm64 : NativeSem :=
+  NativeSem.ofExec .aarch64 (fun _ _ _ _ => True) (fun _ _ _ _ _ => False)
 
 theorem toy_body_run {fn : Sym} {args : List NativeArg}
     {body : Func (nativeSig args) [i64]}
@@ -144,10 +151,11 @@ theorem toy_body_run {fn : Sym} {args : List NativeArg}
       List.mem_cons, List.not_mem_nil, or_false] at hmem
     rcases hmem with h | h | h <;> cases h
 
-/-- The statement of `Realization.lift` for the toy family at image `img`. -/
+/-- The statement of `Realization.lift` for the toy semantics at image `img`. -/
 abbrev LiftTy (img : CodeImage) (exports : List Sym) : Prop :=
   ∀ {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost},
-    fn ∈ exports → QbeCallSpec toyUnit fn abi dom post → img.Spec (toySemOf img) dom fn abi post
+    fn ∈ exports → QbeCallSpec toyUnit fn abi dom post →
+      img.Spec (toySem img.arch) dom fn abi post
 
 /-- **Generic toy lift**: for any image with in-bounds entries for `exports`, every
 `QbeCallSpec` of an exported toy function is a machine-level `CodeImage.Spec`. -/
@@ -182,13 +190,13 @@ theorem toy_lift {img : CodeImage} {exports : List Sym}
 /-- A toy realization from an image and a proof of its `lift` field (the negative tests pass
 `sorryAx`, an axiom, a free variable or a metavariable here). -/
 def realOfLift (img : CodeImage) (exports : List Sym) (lift : LiftTy img exports) :
-    Realization toySemOf toyUnit :=
-  ⟨img, img, exports, lift⟩
+    Realization (toySem img.arch) toyUnit :=
+  ⟨img, exports, lift⟩
 
 /-- A toy realization of a `Nat`-literal image, validated in the kernel by `checkValidNat`. -/
 def toyReal (arch : NativeArch) (n len : Nat) (entries : List (String × Nat))
     (exports : List Sym) (h : CodeImage.checkValidNat n len entries exports = true) :
-    Realization toySemOf toyUnit :=
+    Realization (toySem arch) toyUnit :=
   realOfLift (CodeImage.ofNat arch n entries) exports <| toy_lift fun _ hfn => by
     obtain ⟨off, hoff, hlt⟩ := CodeImage.checkValidNat_entry (arch := arch) h hfn
     exact ⟨off, hoff, (CodeImage.checkValidNat_spec (arch := arch) h).1 ▸ hlt⟩
@@ -213,17 +221,17 @@ def goodArm64Text : Nat := 0x01d65f03c0aa0103e0f9000001d65f03c0d28000e0d65f03c0
   #[0xc0, 0x03, 0x5f, 0xd6, 0xe0, 0x00, 0x80, 0xd2, 0xc0, 0x03, 0x5f, 0xd6,
     0x01, 0x00, 0x00, 0xf9, 0xe0, 0x03, 0x01, 0xaa, 0xc0, 0x03, 0x5f, 0xd6]
 
-def goodX64 : Realization toySemOf toyUnit :=
+def goodX64 : Realization toySemX64 toyUnit :=
   toyReal .x86_64 goodX64Text 19 toyEntries toyExports (by decide)
 
-def goodArm64 : Realization toySemOf toyUnit :=
+def goodArm64 : Realization toySemArm64 toyUnit :=
   toyReal .aarch64 goodArm64Text 24 toyEntries toyExports (by decide)
 
 /-- The same code followed by one `nop`: different content, hence a different mapping. -/
-def good2X64 : Realization toySemOf toyUnit :=
+def good2X64 : Realization toySemX64 toyUnit :=
   toyReal .x86_64 0x0190c3f089483789489090c300000007b8c3f88948 20 toyEntries toyExports (by decide)
 
-def good2Arm64 : Realization toySemOf toyUnit :=
+def good2Arm64 : Realization toySemArm64 toyUnit :=
   toyReal .aarch64 0x01d503201fd65f03c0aa0103e0f9000001d65f03c0d28000e0d65f03c0 28
     toyEntries toyExports (by decide)
 
@@ -233,17 +241,17 @@ def trapX64Text : Nat := 0x010b0f0b0f0b0f0b0f0b0f0b0f0b0f0b0f0b0f0b0f
 /-- AArch64 trap image: `udf #0` at every entry. -/
 def trapArm64Text : Nat := 0x01000000000000000000000000000000000000000000000000
 
-def trapX64 : Realization toySemOf toyUnit :=
+def trapX64 : Realization toySemX64 toyUnit :=
   toyReal .x86_64 trapX64Text 20 toyEntries toyExports (by decide)
 
-def trapArm64 : Realization toySemOf toyUnit :=
+def trapArm64 : Realization toySemArm64 toyUnit :=
   toyReal .aarch64 trapArm64Text 24 toyEntries toyExports (by decide)
 
 /-- Trap images exporting `toy_id` only. -/
-def trapIdOnlyX64 : Realization toySemOf toyUnit :=
+def trapIdOnlyX64 : Realization toySemX64 toyUnit :=
   toyReal .x86_64 trapX64Text 20 toyEntries ["toy_id"] (by decide)
 
-def trapIdOnlyArm64 : Realization toySemOf toyUnit :=
+def trapIdOnlyArm64 : Realization toySemArm64 toyUnit :=
   toyReal .aarch64 trapArm64Text 24 toyEntries ["toy_id"] (by decide)
 
 /-- Trap images as `CodeImage` constants (for `realOfLift`). -/
@@ -267,10 +275,10 @@ theorem raw_entry {img : CodeImage} (hent : img.entries = toyEntries)
   · exact ⟨4, by simp [CodeImage.entry?, hent, toyEntries], by omega⟩
   · exact ⟨12, by simp [CodeImage.entry?, hent, toyEntries], hsz⟩
 
-def rawX64 : Realization toySemOf toyUnit :=
+def rawX64 : Realization toySemX64 toyUnit :=
   realOfLift rawImgX64 toyExports (toy_lift (raw_entry rfl (by decide)))
 
-def rawArm64 : Realization toySemOf toyUnit :=
+def rawArm64 : Realization toySemArm64 toyUnit :=
   realOfLift rawImgArm64 toyExports (toy_lift (raw_entry rfl (by decide)))
 
 /-! ## 3. Six Procedures over Two Entry Points -/
@@ -487,8 +495,10 @@ meta section
 
 open Lean Meta Elab Tactic LeanQbe.Native
 
-/-- The test pin table: `toySemOf` on every host. -/
-def toyPins : Arch → Option Name := fun _ => some ``toySemOf
+/-- The test pin table: `toySemX64` on x86-64, `toySemArm64` on AArch64. -/
+def toyPins : Arch → Option Name
+  | .x86_64 => some ``toySemX64
+  | .aarch64 => some ``toySemArm64
 
 /-- The constant for the host architecture (x86-64 unless the host is AArch64). -/
 def host (x64 arm64 : Name) : Expr :=

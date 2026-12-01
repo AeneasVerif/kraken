@@ -25,11 +25,10 @@ Arch-isolated (`0` x86-64 imports), `<= std3`, `0` `@[extern]`, `0` custom axiom
    same certificate lifted to `LinkedCertScc`).
 2. Two arch-free `NativeProc`s over two different entry points: `scale` on a buffer length
    (pure) and `inc` on a zeroed scratch cell and a buffer length (loads and stores scratch).
-3. `certReal` / `certRealScc`: ONE realization at the pinned type
-   `Realization Arm64.Native.pinnedSem certUnit` with two exports, built by
-   `realizeLinked` / `realize` with no per-procedure machine-level obligation. The only
-   open hypothesis is the assembler equation `assembleArm64CodeImage … = .ok img`, which the
-   image validator discharges by kernel evaluation.
+3. `certReal` / `certRealScc`: ONE realization at the pinned host-free type
+   `Realization Arm64.Native.byteSem certUnit` with two exports, built by
+   `realizeLinked` / `realize` (with `abiClean` checked) and no per-procedure machine-level
+   obligation.
 4. End to end, for both entries of the one image: `Realization.consistent`,
    `Realization.returns` (every machine-level return value satisfies the QBE postcondition),
    `Realization.exists_returns` (a machine run exists and returns the specified value), the
@@ -150,17 +149,27 @@ closes by kernel evaluation. -/
 abbrev Built (code : _root_.Program) (img : CodeImage) : Prop :=
   assembleArm64CodeImage {} certExports code = .ok img
 
-/-- From the acyclic `LinkedCert`. -/
-noncomputable def certReal {img : CodeImage} (hbuild : Built armCert.code img) :
-    Realization pinnedSem certUnit :=
-  realizeLinked certUnit armCert (by decide) img certExports (ImageOk.of_build hbuild) _
-    (hostsImage_of_build _ _ _ hbuild)
+theorem armCert_abiClean : abiClean armCert.code = true := by t_kernel_rfl
 
-/-- From the `LinkedCertScc`. -/
+theorem armCert_noLitAddr : noLitAddrProg armCert.code = true := by t_kernel_rfl
+
+theorem armCertScc_abiClean : abiClean armCertScc.code = true := by t_kernel_rfl
+
+theorem armCertScc_noLitAddr : noLitAddrProg armCertScc.code = true := by t_kernel_rfl
+
+/-- From the acyclic `LinkedCert`, targeting host-free `byteSem` (`abiClean` checked). -/
+noncomputable def certReal {img : CodeImage} (hbuild : Built armCert.code img) :
+    Realization byteSem certUnit :=
+  realizeLinked certUnit armCert (by decide) img certExports (ImageOk.of_build hbuild) _
+    (hostsImage_of_build _ _ _ hbuild) armCert_abiClean
+    (noLitAddr_of_build _ _ _ hbuild armCert_noLitAddr)
+
+/-- From the `LinkedCertScc`, targeting host-free `byteSem` (`abiClean` checked). -/
 noncomputable def certRealScc {img : CodeImage} (hbuild : Built armCertScc.code img) :
-    Realization pinnedSem certUnit :=
+    Realization byteSem certUnit :=
   realize certUnit armCertScc armCertScc_allAcyc (by decide) img certExports
-    (ImageOk.of_build hbuild) _ (hostsImage_of_build _ _ _ hbuild)
+    (ImageOk.of_build hbuild) _ (hostsImage_of_build _ _ _ hbuild) armCertScc_abiClean
+    (noLitAddr_of_build _ _ _ hbuild armCertScc_noLitAddr)
 
 theorem certReal_image {img : CodeImage} (hbuild : Built armCert.code img) :
     (certReal hbuild).image = img := rfl
@@ -193,27 +202,23 @@ theorem inc_consistent {img : CodeImage} (hbuild : Built armCert.code img) :
 
 /-- Every value a machine run of `scale` returns on a 3-byte input is `6`. -/
 theorem scale_returns_6 {img : CodeImage} (hbuild : Built armCert.code img) {obs : NativeObs}
-    (r : (certReal hbuild).image.Returns (pinnedSem (certReal hbuild).host) "scale" scaleAbi
-      insABC obs) :
+    (r : (certReal hbuild).image.Returns byteSem "scale" scaleAbi insABC obs) :
     scaleProc.Returns insABC obs ∧ obs.rc = 6#64 := by
   have h := (certReal hbuild).returns (P := scaleProc) (scale_exported hbuild) scale_dom r
   exact ⟨h, NativeProc.post_of_returns h⟩
 
 /-- Every value a machine run of `inc` returns on a 3-byte input is `3`. -/
 theorem inc_returns_3 {img : CodeImage} (hbuild : Built armCert.code img) {obs : NativeObs}
-    (r : (certReal hbuild).image.Returns (pinnedSem (certReal hbuild).host) "inc" incAbi
-      insABC obs) :
+    (r : (certReal hbuild).image.Returns byteSem "inc" incAbi insABC obs) :
     incProc.Returns insABC obs ∧ obs.rc = 3#64 := by
   have h := (certReal hbuild).returns (P := incProc) (inc_exported hbuild) inc_dom r
   exact ⟨h, NativeProc.post_of_returns h⟩
 
-/-- A machine run of each entry exists under the pinned semantics and returns the specified
-value: the realization is not vacuous. -/
+/-- A machine run of each entry exists under `byteSem` and returns the specified value: the
+realization is not vacuous. -/
 theorem both_entries_run {img : CodeImage} (hbuild : Built armCert.code img) :
-    (∃ obs, img.Returns (pinnedSem (certReal hbuild).host) "scale" scaleAbi insABC obs ∧
-      obs.rc = 6#64) ∧
-    (∃ obs, img.Returns (pinnedSem (certReal hbuild).host) "inc" incAbi insABC obs ∧
-      obs.rc = 3#64) := by
+    (∃ obs, img.Returns byteSem "scale" scaleAbi insABC obs ∧ obs.rc = 6#64) ∧
+    (∃ obs, img.Returns byteSem "inc" incAbi insABC obs ∧ obs.rc = 3#64) := by
   obtain ⟨obs₁, hr₁, _, hp₁⟩ :=
     (certReal hbuild).exists_returns (P := scaleProc) (scale_exported hbuild) scale_dom
   obtain ⟨obs₂, hr₂, _, hp₂⟩ :=
@@ -223,8 +228,8 @@ theorem both_entries_run {img : CodeImage} (hbuild : Built armCert.code img) :
 /-- The `LinkedCertScc` realization serves the same procedures. -/
 theorem scale_returns_6_scc {img : CodeImage} (hbuild : Built armCertScc.code img)
     {obs : NativeObs}
-    (r : (certRealScc hbuild).image.Returns (pinnedSem (certRealScc hbuild).host) "scale"
-      scaleAbi insABC obs) : obs.rc = 6#64 :=
+    (r : (certRealScc hbuild).image.Returns byteSem "scale" scaleAbi insABC obs) :
+    obs.rc = 6#64 :=
   NativeProc.post_of_returns
     ((certRealScc hbuild).returns (P := scaleProc) List.mem_cons_self scale_dom r)
 

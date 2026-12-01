@@ -132,42 +132,36 @@ theorem decodeRel_det_sample {base : Int64} {labelsNat : String → Option Nat}
 
 theorem collatz_noLitAddr :
     ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + collatzImg.image.text.size < 2 ^ 64 →
-      noLitAddrProg (collatzReal.host baseAddr).prog = true := by
-  intro baseAddr _
-  change noLitAddrProg (imageHostOf collatzImg.core baseAddr).prog = true
-  rw [imageHostOf_prog]
-  decide
+      noLitAddrProg (imageHostOf collatzImg.core baseAddr).prog = true :=
+  LeanQbe.T.Arm64.Examples.NativeCollatz.collatz_noLitAddr
 
-noncomputable def collatzByteReal : Realization (fun _ : Unit => byteSem) collatzUnit :=
-  realize_byteSem collatzReal
-    (ImageOk.of_checkValidNat (checkImageCore_validNat collatzImg.core)).size_lt
-    collatz_noLitAddr
+noncomputable def collatzByteReal : Realization byteSem collatzUnit :=
+  collatzReal
 
 theorem collatz_byteSem_spec (n fuel : UInt64) :
     collatzImg.image.Spec byteSem (collatzDom n fuel) "collatz_check"
       (collatzAbi n fuel) (collatzPost n fuel) :=
-  spec_byteSem_of_pinned
-    (ImageOk.of_checkValidNat (checkImageCore_validNat collatzImg.core)).size_lt
-    collatz_noLitAddr (collatz_arm64_spec n fuel)
+  collatz_arm64_spec n fuel
 
 theorem collatz_byteSem_consistent (n fuel : UInt64) :
     ¬ QbeCallSpec collatzUnit "collatz_check" (collatzAbi n fuel) (collatzDom n fuel)
         (fun _ _ => False) :=
-  collatzByteReal.consistent (P := collatzProc n fuel) List.mem_cons_self
-    (collatzDom_empty n fuel)
+  collatz_arm64_consistent n fuel
 
 theorem collatz_byteSem_exists_returns (n fuel : UInt64) :
     ∃ obs, collatzImg.image.Returns byteSem "collatz_check" (collatzAbi n fuel) #[] obs ∧
       (collatzProc n fuel).Returns #[] obs ∧ collatzPost n fuel #[] obs :=
-  collatzByteReal.exists_returns (P := collatzProc n fuel) List.mem_cons_self
-    (collatzDom_empty n fuel)
+  collatz_arm64_exists_returns n fuel
 
 theorem collatz_returns_pinned_of_byteSem (n fuel : UInt64) (obs : NativeObs)
     (hret : collatzImg.image.Returns byteSem "collatz_check" (collatzAbi n fuel) #[] obs) :
-    collatzImg.image.Returns (pinnedSem collatzReal.host) "collatz_check"
+    collatzImg.image.Returns (pinnedSem (imageHostOf collatzImg.core)) "collatz_check"
       (collatzAbi n fuel) #[] obs :=
-  returns_pinned_of_byteSem (collatz_arm64_spec n fuel) (collatzDom_empty n fuel)
-    collatz_noLitAddr hret
+  returns_pinned_of_byteSem
+    (spec_of_linkedCert collatzUnit collatzCert (Nat.le_refl _)
+      (ImageOk.of_checkValidNat (checkImageCore_validNat collatzImg.core)) collatzImg.hosts
+      List.mem_cons_self (collatz_callSpec n fuel))
+    (collatzDom_empty n fuel) collatz_noLitAddr hret
 
 #assert_std3 collatz_noLitAddr
 #assert_std3 collatz_byteSem_spec
@@ -179,61 +173,45 @@ theorem collatz_returns_pinned_of_byteSem (n fuel : UInt64) (obs : NativeObs)
 
 theorem lrat_noLitAddr :
     ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + lratImg.image.text.size < 2 ^ 64 →
-      noLitAddrProg (lratReal.host baseAddr).prog = true := by
-  intro baseAddr _
-  change noLitAddrProg (imageHostOf lratImg.core baseAddr).prog = true
-  rw [imageHostOf_prog]
-  t_kernel_rfl
+      noLitAddrProg (imageHostOf lratImg.core baseAddr).prog = true :=
+  LeanQbe.T.Arm64.Examples.NativeLratBytes.lrat_noLitAddr
 
-noncomputable def lratByteReal : Realization (fun _ : Unit => byteSem) lratUnit :=
-  realize_byteSem lratReal
-    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)).size_lt
-    lrat_noLitAddr
+noncomputable def lratByteReal : Realization byteSem lratUnit :=
+  lratReal
 
 theorem lratArm64_byteSem_spec (workLen : Nat := 512) :
     lratImg.image.Spec byteSem (lratDom workLen) "lrat_check_bytes"
       (lratAbi workLen) lratPost :=
-  spec_byteSem_of_pinned
-    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)).size_lt
-    lrat_noLitAddr (lratArm64_spec workLen)
+  lratArm64_spec workLen
 
 theorem lratArm64_byteSem_consistent :
-    ¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512) (fun _ _ => False) := by
-  intro h
-  have hfn : "lrat_check_bytes" ∈ lratByteReal.exports := List.mem_cons_self
-  exact CodeImage.domOk_not_spec_false lratDom_nvAccept (lratByteReal.lift hfn h)
+    ¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512) (fun _ _ => False) :=
+  lratArm64_consistent
 
 theorem lratArm64_byteSem_returns_accept :
     lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
       #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
-  returns_byteSem_of_pinned (lratArm64_spec 512)
-    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)).size_lt
-    lratDom_nvAccept lrat_noLitAddr lratArm64_returns_accept
+  lratArm64_returns_accept
 
 theorem lratArm64_byteSem_returns_rat_accept :
     lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 1024)
       #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
-  returns_byteSem_of_pinned (lratArm64_spec 1024)
-    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)).size_lt
-    lratDom_nvRatAccept lrat_noLitAddr lratArm64_returns_rat_accept
+  lratArm64_returns_rat_accept
 
 theorem lratArm64_byteSem_returns_reject :
     lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
       #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
-  returns_byteSem_of_pinned (lratArm64_spec 512)
-    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)).size_lt
-    lratDom_nvReject lrat_noLitAddr lratArm64_returns_reject
+  lratArm64_returns_reject
 
 theorem lratArm64_pinned_of_byteSem_rat_accept :
-    lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 1024)
+    lratImg.image.Returns (pinnedSem (imageHostOf lratImg.core)) "lrat_check_bytes" (lratAbi 1024)
       #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
-  returns_pinned_of_byteSem (lratArm64_spec 1024) lratDom_nvRatAccept
-    lrat_noLitAddr lratArm64_byteSem_returns_rat_accept
+  returns_pinned_of_byteSem (lratArm64_pinned_spec 1024) lratDom_nvRatAccept
+    lrat_noLitAddr lratArm64_returns_rat_accept
 
 theorem lratProc_byteSem_returns_rat_accept :
     (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
-  lratByteReal.returns (P := lratProc 1024) List.mem_cons_self
-    lratDom_nvRatAccept lratArm64_byteSem_returns_rat_accept
+  lratProc_arm64_returns_rat_accept
 
 #assert_std3 lrat_noLitAddr
 #assert_std3 lratArm64_byteSem_spec
