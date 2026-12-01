@@ -2261,24 +2261,44 @@ def hints (I : Isa) (f : Fn)
       (trieToArrD nip false fh.clearAt) latchIpsArr0 gRegArr vRegArr armEvAtMap
       (trieToArrD nl [] c.evIn) (trieToOptArr nip fh.variant) adp
     (out, c, acc, fh, t, tBlocks)
-  let aluBadIps := checkAluBadIps I aluCands
+  let rec pruneBadAlu (fuel : Nat)
+      (kept : List (Nat × Nat × Nat × Option Nat × List Nat))
+      (t1C : Tree) (elideC : Trie Bool) (depsC : Trie (List Nat))
+      (resC : Tree × List (Nat × List (Nat × Ty) × Tree) × Ctx I × GatherAcc ×
+        FlagHints I.Cond × ColorStArr I.Cond × Nat × Array (List Nat) × Array (Std.HashSet Nat) ×
+        Std.HashMap Nat (List Nat) × Trie (List Nat))
+      (emC : FastEmitOut I × Ctx I × GatherAcc × FlagHints I.Cond × Tree ×
+        List (Nat × List (Nat × Ty) × Tree)) :
+      List (Nat × Nat × Nat × Option Nat × List Nat) ×
+        Tree × Trie Bool × Trie (List Nat) ×
+        (Tree × List (Nat × List (Nat × Ty) × Tree) × Ctx I × GatherAcc ×
+          FlagHints I.Cond × ColorStArr I.Cond × Nat × Array (List Nat) × Array (Std.HashSet Nat) ×
+          Std.HashMap Nat (List Nat) × Trie (List Nat)) ×
+        (FastEmitOut I × Ctx I × GatherAcc × FlagHints I.Cond × Tree ×
+          List (Nat × List (Nat × Ty) × Tree)) :=
+    let (_, _, _, _, _, csC, _, _, _, _, _) := resC
+    let (outC, cC, _, _, _, _) := emC
+    let bad := checkAluBadIps I kept csC cC outC
+    if bad.isEmpty then (kept, t1C, elideC, depsC, resC, emC)
+    else match fuel with
+      | 0 =>
+        let t1K := rewriteCmpElide elideIpsR t1r
+        let resK := colorPass t1K addrDeps2 false .empty .empty [] none
+        ([], t1K, elideIpsR, addrDeps2, resK, emitWithRefine resK)
+      | fuel' + 1 =>
+        let kept' := kept.filter fun (ipL, _, _, _, _) => !natMem ipL bad
+        let (elideK, depsK) := kept'.foldl (fun (eip, adeps) (ipL, ipA, _, ov?, ldeps) =>
+          (eip.insert ipL true, adeps.insert ipA (dedup (ldeps ++ ov?.toList))))
+          (elideIpsR, addrDeps2)
+        let t1K := rewriteCmpElide elideK t1r
+        let resK := colorPass t1K depsK false .empty .empty [] none
+        pruneBadAlu fuel' kept' t1K elideK depsK resK (emitWithRefine resK)
   let baseRes0 := colorPass t1_0 addrDeps_0 false .empty .empty [] none
-  let (_, _, _, _, fhBase00, cs10, _, _, _, _, _) := baseRes0
-  let (outBase0, cBase0, accBase0, fhBase0_em, tBase0, tBlocksBase0) := emitWithRefine baseRes0
-  let badAlu0 := aluBadIps cs10 cBase0 outBase0
-  let (t1, elideIps, addrDeps, baseRes, outBase, cBase, accBase, fhBase, tBase, tBlocksBase) :=
-    if badAlu0.isEmpty then
-      (t1_0, elideIps_0, addrDeps_0, baseRes0, outBase0, cBase0, accBase0, fhBase0_em, tBase0,
-        tBlocksBase0)
-    else
-      let kept := aluCands.filter fun (ipL, _, _, _, _) => !natMem ipL badAlu0
-      let (elideK, depsK) := kept.foldl (fun (eip, adeps) (ipL, ipA, _, ov?, ldeps) =>
-        (eip.insert ipL true, adeps.insert ipA (dedup (ldeps ++ ov?.toList))))
-        (elideIpsR, addrDeps2)
-      let t1K := rewriteCmpElide elideK t1r
-      let resK := colorPass t1K depsK false .empty .empty [] none
-      let (outK, cK, accK, fhK, tK, bsK) := emitWithRefine resK
-      (t1K, elideK, depsK, resK, outK, cK, accK, fhK, tK, bsK)
+  let emBase0 := emitWithRefine baseRes0
+  let (keptAlu, t1, elideIps, addrDeps, baseRes,
+      (outBase, cBase, accBase, fhBase, tBase, tBlocksBase)) :=
+    pruneBadAlu aluCands.length aluCands t1_0 elideIps_0 addrDeps_0 baseRes0 emBase0
+  let aluBadIps := checkAluBadIps I keptAlu
   let (_, _, _, _, fhBase0, cs1, _, _, _, _, _) := baseRes
   let scan := scanRematTree I elideIps addrDeps rmwDeps .empty {} t0
   let sel0 := selectRematCandsArr scan cs1.hArr cs1.bkArr
