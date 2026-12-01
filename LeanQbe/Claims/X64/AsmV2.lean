@@ -85,6 +85,7 @@ public theorem x64V2HostNativeSem_mayReturn_def
       ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
         (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
         baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+        X64V2CodeLoaded DecodeRel img baseAddr (hostOf baseAddr) ∧
         img.entry? entry = some off ∧ off < img.text.size ∧
         X64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R ∧
         (letI := hostOf baseAddr
