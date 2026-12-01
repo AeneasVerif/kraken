@@ -332,8 +332,6 @@
   "LeanQbe/T/Examples/Kissat/Proof/Parse/WpIngestInv.lean": 964,
   "LeanQbe/T/Examples/Kissat/Proof/Probe/Cert.lean": 84,
   "LeanQbe/T/Examples/Kissat/Proof/Probe/Spec.lean": 144,
-  "LeanQbe/T/Examples/Kissat/Proof/Probe/Wp0.lean": 573,
-  "LeanQbe/T/Examples/Kissat/Proof/Probe/Wp1.lean": 901,
   "LeanQbe/T/Examples/Kissat/Proof/PropSearch/BcpFlushHelpers.lean": 813,
   "LeanQbe/T/Examples/Kissat/Proof/PropSearch/BcpPropHelpers.lean": 972,
   "LeanQbe/T/Examples/Kissat/Proof/PropSearch/BcpWatchHelpers.lean": 1496,
