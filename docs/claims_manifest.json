@@ -2023,6 +2023,87 @@
       "witness": "cec_x64_nv_accept_run (nvProbBs) + cec_x64_nv_cex_run (nvBadProbBs)"
     },
     {
+      "id": "cec_arm64_bounds",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/Cec.lean",
+      "module": "LeanQbe.Claims.Arm64.Cec",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_legalSigAll",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_bound_le",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_bound_eq",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_bounds_le",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_emit_eq"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Zero-recompilation AAPCS64 Arm64 CEC v2 SAT-only LinkedCert (519 fns = 421 Kissat + 63 Bitblast Core + 35 CEC Core, 0 externs) legality, 1776 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "sig_legality",
+        "stack_bound_1776",
+        "emit_eq"
+      ],
+      "witness": "cec_arm64_emit_eq"
+    },
+    {
+      "id": "cec_arm64_host",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/Cec.lean",
+      "module": "LeanQbe.Claims.Arm64.Cec",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_fnSpec",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_accept_sound",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_cex_sound"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Arbitrary-host AAPCS64 Arm64 SAT-only CEC soundness: 0 ModuleOk hypotheses, X0 = 20#64 -> MiterEquiv and X0 = 10#64 -> MiterNonEquiv with X19..X29 callee-saved, SP, and three-buffer memory framing.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cec_arm64_nv_accept_run + cec_arm64_nv_cex_run"
+    },
+    {
+      "id": "cec_arm64_nv",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/Cec.lean",
+      "module": "LeanQbe.Claims.Arm64.Cec",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_accept_run",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_cex_run"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Unconditional concrete-host AAPCS64 Arm64 machine-code non-vacuity runs on Linked.cecCert.host returning X0 = 20#64 (MiterEquiv) and X0 = 10#64 (MiterNonEquiv).",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv"
+      ],
+      "witness": "cec_arm64_nv_accept_run (nvProbBs) + cec_arm64_nv_cex_run (nvBadProbBs)"
+    },
+    {
       "id": "x64v2_asm_codeimage_bridge",
       "workstream": "Amd64AsmV2",
       "status": "landed",
