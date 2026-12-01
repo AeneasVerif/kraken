@@ -17,9 +17,9 @@ declared `abi.outs` scratch slices) together with a proof of `proc.post ins obs`
 
 Seven steps, in this order. Nothing is loaded or executed before step 6:
 
-1. Host architecture (`hostArch?`) and the pinned family of machine semantics for it:
-   `Amd64.Native.pinnedSem` / `Arm64.Native.pinnedSem`, accepted only if the constant of that
-   name is the one defined in `LeanQbe.T.{Amd64,Arm64}.Native.Realize`. A same-named constant
+1. Host architecture (`hostArch?`) and the pinned host-free byte-fetching semantics for it:
+   `Amd64.Native.byteSem` / `Arm64.Native.byteSem`, accepted only if the constant of that
+   name is the one defined in `LeanQbe.T.{Amd64,Arm64}.Native.ByteSem`. A same-named constant
    declared in the caller's file or in any other module is rejected.
 2. `proc` and `real` are closed, kernel-valid and `std3`-only (`Std3Guard`): no `sorryAx`, no
    custom or minted axiom, no `unsafe` / `@[extern]` / `@[implemented_by]` in their closure.
@@ -42,12 +42,12 @@ Seven steps, in this order. Nothing is loaded or executed before step 6:
 
 By `Realization.returns`, `proc.Returns ins obs` follows from `proc.fn ∈ real.exports` (step 4),
 `proc.dom ins = true` (step 5) and a machine-level run
-`real.image.Returns (pinned real.host) proc.fn proc.abi ins obs`. Step 6 performs that run: the
+`real.image.Returns byteSem proc.fn proc.abi ins obs`. Step 6 performs that run: the
 mapped bytes are `real.image.text`, the entry is `real.image.entry? proc.fn`, the register
 arguments follow `proc.abi`, the input buffers hold exactly `ins`, the scratch buffers are
 zero-filled with the sizes in `proc.abi.scratch`, and `res.outputs` reads each declared
-`proc.abi.outs` prefix before unmapping. That the pinned semantics describes this run is the ISA
-and loader assumption; the pin is checked in step 3.
+`proc.abi.outs` prefix before unmapping. That `byteSem` describes this run is the ISA
+and loader assumption (A1/A2); the pin is checked in step 3.
 
 ## Notes for callers
 
@@ -78,13 +78,13 @@ public meta section
 
 open Lean Meta LeanQbe.Native
 
-/-- The pinned family of machine semantics per host architecture, with the module that defines
-it. A realization is accepted only at type `Realization <this constant> proc.unit`, and only
-if the constant of that name comes from that module (the two modules cannot both be imported
+/-- The pinned host-free byte-fetching semantics per host architecture, with the module that
+defines it. A realization is accepted only at type `Realization <this constant> proc.unit`, and
+only if the constant of that name comes from that module (the two modules cannot both be imported
 here: their instruction-set models declare clashing names). -/
 def pinnedSems : Arch → Name × Name
-  | .x86_64 => (`LeanQbe.T.Amd64.Native.pinnedSem, `LeanQbe.T.Amd64.Native.Realize)
-  | .aarch64 => (`LeanQbe.T.Arm64.Native.pinnedSem, `LeanQbe.T.Arm64.Native.Realize)
+  | .x86_64 => (`LeanQbe.T.Amd64.Native.byteSem, `LeanQbe.T.Amd64.Native.ByteSem)
+  | .aarch64 => (`LeanQbe.T.Arm64.Native.byteSem, `LeanQbe.T.Arm64.Native.ByteSem)
 
 /-- Loaded images, keyed by content: `(arch, image literal, mapping)`. Private, so a mapping can
 only be paired with the literal it was loaded from. -/

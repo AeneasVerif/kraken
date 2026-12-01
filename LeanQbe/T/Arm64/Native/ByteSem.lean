@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Arm64.Native.ByteSemDecode
 public import LeanQbe.T.Arm64.Native.ByteSemInterp
-public import LeanQbe.T.Arm64.Native.Realize
+public import LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 /-!
 # AArch64 Byte-Fetching Semantics (`stepB` & `byteSem : NativeSem`)
@@ -15,12 +15,14 @@ img.text.size)` and each step:
 3. Executes the decoded instruction under Kraken AArch64 semantics (`Instr.interp`).
 
 Proves decode/execution equivalence against `Arm64V2CodeLoaded` hosts and exports:
-- `spec_byteSem_of_pinned`: lifts `img.Spec (Arm64.Native.pinnedSem hostOf)` to `img.Spec byteSem`.
-- `realize_byteSem`: lifts `Realization Arm64.Native.pinnedSem U` to
-  `Realization (fun _ : Unit => byteSem) U`.
+- `spec_byteSem_of_pinned`: lifts `img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf _)`
+  to `img.Spec byteSem`.
+- `realize_byteSem`: lifts `Realization (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf _) U`
+  to `Realization byteSem U`.
 - `returns_pinned_of_byteSem`: reflects `img.Returns byteSem` traces back into
-  `img.Returns (Arm64.Native.pinnedSem hostOf)`.
-- `returns_byteSem_of_pinned`: lifts `img.Returns (Arm64.Native.pinnedSem hostOf)` traces into
+  `img.Returns (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf _)`.
+- `returns_byteSem_of_pinned`: lifts
+  `img.Returns (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf _)` traces into
   `img.Returns byteSem`.
 -/
 
@@ -206,6 +208,39 @@ Models execution directly on `img.text` via `stepB` (`readU32LE` + official Arm 
     exact ⟨⟨(st'.data.regs.getXReg .X0).toBitVec, outs⟩,
       baseAddr, off, inBufs, scrBufs, s, ra, R, st',
       hfit, hsz, hent, hoff, hconfMax, hsteps, hpc, rfl, houts⟩
+
+public theorem byteSem_arch : byteSem.arch = .aarch64 := rfl
+
+public theorem byteSem_mayReturn_iff (img : CodeImage) (entry : String) (abi : NativeAbi)
+    (ins : NativeInputs) (obs : NativeObs) :
+    byteSem.mayReturn img entry abi ins obs ↔
+      ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+        (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
+        baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+        img.text.size < 2 ^ 63 ∧
+        img.entry? entry = some off ∧ off < img.text.size ∧
+        Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxNativeStack R ∧
+        ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
+        st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = obs.rc ∧
+        ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs := Iff.rfl
+
+public theorem byteSem_wp_mono {img : CodeImage} {entry : String} {abi : NativeAbi}
+    {domOk : NativeDom} {P Q : NativePost}
+    (himpl : ∀ ins obs, domOk ins = true → P ins obs → Q ins obs) :
+    byteSem.wp img entry abi domOk P → byteSem.wp img entry abi domOk Q :=
+  byteSem.wp_mono himpl
+
+public theorem byteSem_wp_sound {img : CodeImage} {entry : String} {abi : NativeAbi}
+    {domOk : NativeDom} {Q : NativePost} {ins : NativeInputs} {obs : NativeObs}
+    (hwp : byteSem.wp img entry abi domOk Q) (hdom : domOk ins = true)
+    (hmay : byteSem.mayReturn img entry abi ins obs) : Q ins obs :=
+  byteSem.wp_sound hwp hdom hmay
+
+public theorem byteSem_wp_total {img : CodeImage} {entry : String} {abi : NativeAbi}
+    {domOk : NativeDom} {Q : NativePost} {ins : NativeInputs}
+    (hwp : byteSem.wp img entry abi domOk Q) (hdom : domOk ins = true) :
+    ∃ obs, byteSem.mayReturn img entry abi ins obs :=
+  byteSem.wp_total hwp hdom
 
 /-! ## 3. Host `Executable.step` = `stepB` Equivalence Along Safe Traces -/
 
@@ -607,18 +642,20 @@ private theorem byteSteps_of_arm64Steps
         exact hcont st₁ (@arm64StepRel_sound h.layout (@Host.exe h) s st₁ Q hs hrel)
     exact .step hb (ih hev₁)
 
-/-- **PR-13 Specification Bridge (`<= std3`):** any `CodeImage.Spec` under
-`Arm64.Native.pinnedSem hostOf` on an image with `< 2^63` text bytes whose host programs contain
-no `.lit (.addr _)` directives lifts unconditionally to the host-free byte-fetching semantics
-`byteSem`. -/
+/-- **PR-13 / PR-17 Specification Bridge (`<= std3`):** any `CodeImage.Spec` under
+`arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack` on an image with `< 2^63` text
+bytes whose host programs contain no `.lit (.addr _)` directives lifts unconditionally to the
+host-free byte-fetching semantics `byteSem`. -/
 public theorem spec_byteSem_of_pinned {hostOf : Int64 → _root_.Host} {img : CodeImage}
     {dom : NativeDom} {fn : Sym} {abi : NativeAbi} {post : NativePost}
     (hsz : img.text.size < 2 ^ 63)
     (hnoAddr : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noLitAddrProg (hostOf baseAddr).prog = true)
-    (hspec : img.Spec (Arm64.Native.pinnedSem hostOf) dom fn abi post) :
+    (hspec : img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack)
+      dom fn abi post) :
     img.Spec byteSem dom fn abi post := by
-  refine CodeImage.Spec.mono_sem (sem₁ := Arm64.Native.pinnedSem hostOf) (sem₂ := byteSem)
+  refine CodeImage.Spec.mono_sem
+    (sem₁ := arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack) (sem₂ := byteSem)
     rfl ?_ hspec
   intro Q ⟨bound, hle, hM, hconfEx, hwp⟩
   refine ⟨hsz, bound, hle, hM, hconfEx,
@@ -628,31 +665,33 @@ public theorem spec_byteSem_of_pinned {hostOf : Int64 → _root_.Host} {img : Co
   exact eventually_byte_of_eventually_host hload hsz (hnoAddr baseAddr hfit) hconf.ra_outside
     (fun st hpost => hpost.1) hev
 
-/-- **Realization Wrapper (`<= std3`):** lifts any `Realization Arm64.Native.pinnedSem U` to a
-host-free `Realization (fun _ : Unit => byteSem) U`. -/
-@[expose] public def realize_byteSem {U : QbeUnit}
-    (R : Realization Arm64.Native.pinnedSem U)
+/-- **Realization Wrapper (`<= std3`):** lifts any host-pinned `Realization` to a host-free
+`Realization byteSem U`. -/
+@[expose] public def realize_byteSem {U : QbeUnit} {hostOf : Int64 → _root_.Host}
+    (R : Realization (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack) U)
     (hsz : R.image.text.size < 2 ^ 63)
     (hnoAddr : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + R.image.text.size < 2 ^ 64 →
-      noLitAddrProg (R.host baseAddr).prog = true) :
-    Realization (fun _ : Unit => byteSem) U where
-  host := ()
+      noLitAddrProg (hostOf baseAddr).prog = true) :
+    Realization byteSem U where
   image := R.image
   exports := R.exports
   lift := fun hfn hcall => spec_byteSem_of_pinned hsz hnoAddr (R.lift hfn hcall)
 
-/-- **PR-13 Operational Reflection (`<= std3`):** any operational `byteSem` run on a domain-valid
-input (`dom ins = true`) of a pinned specification whose host programs have no `.lit (.addr _)`
-reflects back into a pinned `Arm64Steps` run under `Arm64.Native.pinnedSem hostOf`. -/
+/-- **PR-13 / PR-17 Operational Reflection (`<= std3`):** any operational `byteSem` run on a
+domain-valid input (`dom ins = true`) of a pinned specification whose host programs have no
+`.lit (.addr _)` reflects back into a pinned `Arm64Steps` run under
+`arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack`. -/
 public theorem returns_pinned_of_byteSem {hostOf : Int64 → _root_.Host} {img : CodeImage}
     {dom : NativeDom} {fn : Sym} {abi : NativeAbi} {post : NativePost}
     {ins : NativeInputs} {obs : NativeObs}
-    (hspec : img.Spec (Arm64.Native.pinnedSem hostOf) dom fn abi post)
+    (hspec : img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack)
+      dom fn abi post)
     (hdom : dom ins = true)
     (hnoAddr : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noLitAddrProg (hostOf baseAddr).prog = true)
     (hret : img.Returns byteSem fn abi ins obs) :
-    img.Returns (Arm64.Native.pinnedSem hostOf) fn abi ins obs := by
+    img.Returns (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack)
+      fn abi ins obs := by
   rcases hret with ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
     hfit, hsz, hent, hoff, hconfMax, hbsteps, hpc, hx0, houts⟩
   rcases hspec.2.2 with ⟨bound, hle, hM, _, hwp⟩
@@ -664,17 +703,20 @@ public theorem returns_pinned_of_byteSem {hostOf : Int64 → _root_.Host} {img :
   exact ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
     hfit, hload, hent, hoff, hconfMax, hsteps, hpc, hx0, houts⟩
 
-/-- **Operational Lifting (`<= std3`):** any operational `Arm64.Native.pinnedSem hostOf` run on
-a domain-valid input lifts to a host-free `byteSem` run. -/
+/-- **Operational Lifting (`<= std3`):** any operational
+`arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack` run on a domain-valid input
+lifts to a host-free `byteSem` run. -/
 public theorem returns_byteSem_of_pinned {hostOf : Int64 → _root_.Host} {img : CodeImage}
     {dom : NativeDom} {fn : Sym} {abi : NativeAbi} {post : NativePost}
     {ins : NativeInputs} {obs : NativeObs}
-    (hspec : img.Spec (Arm64.Native.pinnedSem hostOf) dom fn abi post)
+    (hspec : img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack)
+      dom fn abi post)
     (hsz : img.text.size < 2 ^ 63)
     (hdom : dom ins = true)
     (hnoAddr : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noLitAddrProg (hostOf baseAddr).prog = true)
-    (hret : img.Returns (Arm64.Native.pinnedSem hostOf) fn abi ins obs) :
+    (hret : img.Returns (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxNativeStack)
+      fn abi ins obs) :
     img.Returns byteSem fn abi ins obs := by
   rcases hret with ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
     hfit, hload, hent, hoff, hconfMax, hsteps, hpc, hx0, houts⟩
@@ -686,5 +728,15 @@ public theorem returns_byteSem_of_pinned {hostOf : Int64 → _root_.Host} {img :
     (fun st hpost => hpost.1) hsteps hev
   exact ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
     hfit, hsz, hent, hoff, hconfMax, hbsteps, hpc, hx0, houts⟩
+
+public theorem noLitAddrProg_arm64PoolTailDirs (ablob : Arm64CodeBlob) :
+    noLitAddrProg (arm64PoolTailDirs ablob) = true := by
+  unfold arm64PoolTailDirs noLitAddrProg
+  rw [List.all_append, Bool.and_eq_true]
+  refine ⟨by cases ablob.needPadWord <;> rfl, ?_⟩
+  rw [List.all_eq_true]
+  intro d hd
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hd
+  rfl
 
 end LeanQbe.T.Arm64.Native

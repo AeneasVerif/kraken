@@ -9,6 +9,7 @@ import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.LratBytes
 import LeanQbe.T.Amd64.Examples.NativeLratBytes
 import LeanQbe.T.Amd64.Native.Realize
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSeg
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -24,7 +25,7 @@ Exercises the full sharded x86-64 validator (`x64_sketch_shard`, `x64_img_meta` 
 on the `8`-chunk `Amd64.LratBytes.lratCert` partitioned into `K = 4` chunks via `chunksCode_append`
 (zero `take`/`drop`), proving:
 1. `HostsImage lratChunkImg lratCert.code lratChunkImg.hostOf` (`0` `hbuild`).
-2. `lratChunkReal : Realization pinnedSem lratUnit` (`0` `hbuild`).
+2. `lratChunkReal : Realization byteSem lratUnit` (`0` `hbuild`, `abiClean` checked).
 3. Differential match `lratChunkImg.textNat = NativeLratBytes.lratImg.textNat`.
 4. `#assert_std3` on every headline theorem (`≤ std3`).
 -/
@@ -110,15 +111,21 @@ theorem lratChunk_hosts :
     HostsImage lratChunkImg lratCert.code lratChunkImg.hostOf :=
   lratChunkImg.loaded
 
-/-- Closed x86-64 `Realization pinnedSem lratUnit` (`0` `hbuild`) from the 4-chunk path. -/
-noncomputable def lratChunkReal : Realization pinnedSem lratUnit :=
+/-- Closed host-free x86-64 `Realization byteSem lratUnit` (`0` `hbuild`, `abiClean`) from the
+4-chunk path. -/
+noncomputable def lratChunkReal : Realization byteSem lratUnit :=
   realizeLinked lratUnit lratCert (Nat.le_refl _)
     lratChunkImg ["lrat_check_bytes"] (ImageOk.of_checkValidNat lratChunkImg.valid)
     lratChunkImg.hostOf lratChunk_hosts
+    LeanQbe.T.Amd64.Examples.NativeLratBytes.lrat_abiClean
+    (fun _ _ => by
+      change noBareRelLabelProg lratCert.code = true
+      t_kernel_rfl)
 
-/-- Closed `CodeImage.Spec` for `lrat_check_bytes` from the 4-chunk x86-64 realization. -/
+/-- Closed host-free `CodeImage.Spec` (`byteSem`) for `lrat_check_bytes` from the 4-chunk x86-64
+realization. -/
 theorem lratChunk_spec (workLen : Nat := 512) :
-    lratChunkImg.Spec (pinnedSem lratChunkReal.host) (lratDom workLen) "lrat_check_bytes"
+    lratChunkImg.Spec byteSem (lratDom workLen) "lrat_check_bytes"
       (lratAbi workLen) lratPost :=
   lratChunkReal.lift List.mem_cons_self (lrat_callSpec workLen)
 

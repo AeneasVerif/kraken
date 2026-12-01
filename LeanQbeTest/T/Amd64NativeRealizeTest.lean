@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Amd64.Native.Realize
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.Native.Std3Guard
@@ -25,12 +26,12 @@ x86-64 only (`<= std3`, `0` `@[extern]`, `0` custom axioms, `0` Arm64, `0` legac
    once, at QBE level, with no machine-level obligation.
 3. `twoCert` (`compile_linked_chunks!`, acyclic `LinkedCert`) and `twoCertScc` (the same
    certificate as an all-acyclic `LinkedCertScc`).
-4. `twoReal` (`realizeLinked`) and `twoRealScc` (`realize`): one `Realization pinnedSem twoUnit`
-   exporting BOTH entry points of one image, for every `assembleX64CodeImage` build of the
-   certificate's code. The build equation is the only hypothesis; the image validator closes it.
-5. End to end, per entry point: machine run under `pinnedSem` -> `Realization.returns` ->
+4. `twoReal` (`realizeLinked`) and `twoRealScc` (`realize`): one `Realization byteSem twoUnit`
+   exporting BOTH entry points of one image, with `abiClean` checked, for every
+   `assembleX64CodeImage` build of the certificate's code.
+5. End to end, per entry point: machine run under `byteSem` -> `Realization.returns` ->
    `NativeProc.Returns` -> `NativeProc.post_of_returns`; `Realization.consistent`;
-   `Realization.exists_returns`; every observation mentions the loaded image.
+   `Realization.exists_returns`; plus pinned-host `realizeLinked_pinned` reflection.
 6. The build hypothesis is satisfiable: the assembler accepts the certificate's code.
 7. `#assert_std3` on every new headline theorem and on the procedures and realizations.
 -/
@@ -136,19 +137,29 @@ theorem twoCertScc_allAcyc : twoCertScc.AllAcyc :=
 /-- Both functions are entry points of the one image. -/
 def twoExports : List Sym := ["bump", "doubleBump"]
 
-/-- `realizeLinked`: from the acyclic `LinkedCert`, for every build of its code. -/
+theorem twoCert_abiClean : abiClean twoCert.code = true := by t_kernel_rfl
+
+theorem twoCert_noBareRelLabel : noBareRelLabelProg twoCert.code = true := by t_kernel_rfl
+
+theorem twoCertScc_abiClean : abiClean twoCertScc.code = true := by t_kernel_rfl
+
+theorem twoCertScc_noBareRelLabel : noBareRelLabelProg twoCertScc.code = true := by t_kernel_rfl
+
+/-- `realizeLinked`: from the acyclic `LinkedCert`, targeting host-free `byteSem` (`abiClean`). -/
 noncomputable def twoReal (img : CodeImage)
     (hbuild : assembleX64CodeImage .allRel32 twoExports twoCert.code = .ok img) :
-    Realization pinnedSem twoUnit :=
+    Realization byteSem twoUnit :=
   realizeLinked twoUnit twoCert (Nat.le_refl _) img twoExports
     (ImageOk.of_build hbuild) _ (hostsImage_of_build _ _ _ _ hbuild)
+    twoCert_abiClean (noBareRelLabel_of_build _ _ _ _ hbuild twoCert_noBareRelLabel)
 
-/-- `realize`: from the all-acyclic `LinkedCertScc`, for every build of its code. -/
+/-- `realize`: from the all-acyclic `LinkedCertScc`, targeting host-free `byteSem` (`abiClean`). -/
 noncomputable def twoRealScc (img : CodeImage)
     (hbuild : assembleX64CodeImage .allRel32 twoExports twoCertScc.code = .ok img) :
-    Realization pinnedSem twoUnit :=
+    Realization byteSem twoUnit :=
   realize twoUnit twoCertScc twoCertScc_allAcyc (Nat.le_refl _) img twoExports
     (ImageOk.of_build hbuild) _ (hostsImage_of_build _ _ _ _ hbuild)
+    twoCertScc_abiClean (noBareRelLabel_of_build _ _ _ _ hbuild twoCertScc_noBareRelLabel)
 
 theorem twoReal_exports (img : CodeImage)
     (hbuild : assembleX64CodeImage .allRel32 twoExports twoCert.code = .ok img) :
@@ -165,24 +176,27 @@ section EndToEnd
 variable (img : CodeImage)
   (hbuild : assembleX64CodeImage .allRel32 twoExports twoCert.code = .ok img)
 
+include hbuild in
 /-- Entry 1: every machine-level return value of `bump` is a `NativeProc.Returns` observation. -/
 theorem bump_returns (d : UInt64) {ins : NativeInputs} {obs : NativeObs}
     (hdom : cellDom d ins = true)
-    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "bump" (cellAbi d) ins obs) :
+    (r : img.Returns byteSem "bump" (cellAbi d) ins obs) :
     (bumpProc d).Returns ins obs :=
   (twoReal img hbuild).returns (P := bumpProc d) List.mem_cons_self hdom r
 
+include hbuild in
 /-- Entry 1, end to end: a machine run of `bump` returns the increment. -/
 theorem bump_end_to_end (d : UInt64) {ins : NativeInputs} {obs : NativeObs}
     (hdom : cellDom d ins = true)
-    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "bump" (cellAbi d) ins obs) :
+    (r : img.Returns byteSem "bump" (cellAbi d) ins obs) :
     obs.rc = d.toBitVec :=
   NativeProc.post_of_returns (bump_returns img hbuild d hdom r)
 
+include hbuild in
 /-- Entry 2 of the same image, end to end: `doubleBump` runs `bump` twice. -/
 theorem doubleBump_end_to_end (x : UInt64) {ins : NativeInputs} {obs : NativeObs}
     (hdom : cellDom x ins = true)
-    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "doubleBump" (cellAbi x) ins obs) :
+    (r : img.Returns byteSem "doubleBump" (cellAbi x) ins obs) :
     obs.rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) :=
   NativeProc.post_of_returns
     ((twoReal img hbuild).returns (P := doubleBumpProc x)
@@ -200,16 +214,21 @@ theorem doubleBump_consistent (x : UInt64) :
   (twoReal img hbuild).consistent (P := doubleBumpProc x)
     (List.mem_cons_of_mem _ List.mem_cons_self) (cellDom_empty x)
 
-/-- Totality: the pinned semantics has a run of `doubleBump` on the empty input, it returns
-`x + (x + (x + 1))`, and it is a run of the loaded image bytes. -/
+/-- Totality: `byteSem` has a run of `doubleBump` on the empty input, returning
+`x + (x + (x + 1))`, and reflecting to a loaded pinned host. -/
 theorem doubleBump_exists_run (x : UInt64) :
-    ∃ obs, img.Returns (pinnedSem (twoReal img hbuild).host) "doubleBump" (cellAbi x) #[] obs ∧
+    ∃ obs, img.Returns byteSem "doubleBump" (cellAbi x) #[] obs ∧
       obs.rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) ∧
       ∃ base : Int64, X64V2CodeLoaded XedKrakenDecodeRel img base
-        ((twoReal img hbuild).host base) := by
+        (x64V2HostOfBuild .allRel32 twoExports twoCert.code img hbuild base) := by
   obtain ⟨obs, hret, _, hpost⟩ := (twoReal img hbuild).exists_returns (P := doubleBumpProc x)
     (List.mem_cons_of_mem _ List.mem_cons_self) (cellDom_empty x)
-  exact ⟨obs, hret, hpost, pinnedSem_returns_loaded hret⟩
+  have hpSpec := spec_of_linkedCert twoUnit twoCert (Nat.le_refl _) (ImageOk.of_build hbuild)
+    (hostsImage_of_build _ _ _ _ hbuild) (List.mem_cons_of_mem _ List.mem_cons_self)
+    (doubleBump_callSpec x)
+  have hpin := returns_pinned_of_byteSem hpSpec (cellDom_empty x)
+    (noBareRelLabel_of_build _ _ _ _ hbuild twoCert_noBareRelLabel) hret
+  exact ⟨obs, hret, hpost, pinnedSem_returns_loaded hpin⟩
 
 end EndToEnd
 
@@ -217,7 +236,7 @@ end EndToEnd
 theorem doubleBump_end_to_end_scc (img : CodeImage)
     (hbuild : assembleX64CodeImage .allRel32 twoExports twoCertScc.code = .ok img)
     (x : UInt64) {ins : NativeInputs} {obs : NativeObs} (hdom : cellDom x ins = true)
-    (r : img.Returns (pinnedSem (twoRealScc img hbuild).host) "doubleBump" (cellAbi x) ins obs) :
+    (r : img.Returns byteSem "doubleBump" (cellAbi x) ins obs) :
     obs.rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) :=
   NativeProc.post_of_returns
     ((twoRealScc img hbuild).returns (P := doubleBumpProc x)

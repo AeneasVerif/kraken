@@ -79,8 +79,8 @@ distinguishing **Assembly (closed `∀ Host`)**, **Assembly (guest-parametric / 
 | **Full Binary LRAT Checker (`LratBytes`)** | **Assembly** — closed (`∀ Host`) + `AsmV2` closed `Realization` | x86-64, Arm64 | Untrusted-bytes full Binary LRAT (`RUP + RAT + deletion`, `≤ 2,048 B` stack): unconditional termination, `ret = 1 → cnf.Unsat`, parser-free `ValidDimacsCnf` corollary, RUP+del & non-RUP RAT accept + reject witnesses | [X64/Lrat](LeanQbe/Claims/X64/Lrat.lean), [Arm64/Lrat](LeanQbe/Claims/Arm64/Lrat.lean) |
 | **WebAssembly SFI Sandbox (`WasmSfi`)** | **QBE** universal + **Assembly** closed (`∀ Host`) | Core, x86-64, Arm64 | Universal host-memory isolation for all validated freestanding `.wasm` modules (`Env.semScc`, status `∈ {0, 1, 2}`); closed `3`-chunk dual-arch Assembly safety certs | [Core/WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [X64/WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Arm64/WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean) |
 | **Zero-LRAT CEC v2 (`Cec` & `CecHybrid`)** | **QBE** — closed (`Cec`) / guest-parametric (`CecHybrid`, `0` `ModuleOk`) | Core | `519`-fn Kitten+Kissat CEC & `579`-fn Hybrid Kitten+Kissat+ARiSCA (`45/45` C0 WP): `20 → MiterEquiv`, `10 → MiterNonEquiv`, concrete accept & CEX witnesses | [Core/Cec](LeanQbe/Claims/Core/Cec.lean), [Core/CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean) |
-| **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + closed `Realization` | x86-64, Arm64 | `Amd64/AsmV2` (`292` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`148` Arm `ISA_A64_xml` rows, `100%` vs GAS on `8,935` insns), generic `LinkedCert` lifting & closed `Collatz` / `LratBytes` realizations | [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean) |
-| **WP-Guarded Native Execution & `runAttested`** | **Assembly** — operational bridge + `Std3Guard` | Core, x86-64, Arm64 | `23`-line-C zero-dep W^X loader (`LeanQbeNative`), `runAttested` ([LeanQbeAttest](attest/LeanQbeAttest.lean)), arch-free `Portable` + closed dual-arch `Realization`s (`0` `hbuild`), `NatBytes` (`SizedBytes`), `assert_std3` guard | [Portable](LeanQbe/T/Native/Portable.lean), [NatBytes](LeanQbe/T/Native/NatBytes.lean), [Std3Guard](LeanQbe/T/Native/Std3Guard.lean) |
+| **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + closed `byteSem` `Realization` | x86-64, Arm64 | `Amd64/AsmV2` (`292` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`148` Arm `ISA_A64_xml` rows, `100%` vs GAS on `8,935` insns), host-free `byteSem` (`stepB`/`ByteSteps`) + `abiClean`-checked `Collatz` / `LratBytes` / `Curve25519Limbs` realizations | [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean) |
+| **WP-Guarded Native Execution & `runAttested`** | **Assembly** — host-free `byteSem` bridge + `Std3Guard` | Core, x86-64, Arm64 | `23`-line-C zero-dep W^X loader (`LeanQbeNative`), `runAttested` ([LeanQbeAttest](attest/LeanQbeAttest.lean)) pinned to host-free `{Amd64,Arm64}.Native.byteSem` (`host` eliminated from `Realization`, `abiClean` enforced), arch-free `Portable` (`0` `hbuild`), `NatBytes` (`SizedBytes`), `assert_std3` guard | [Portable](LeanQbe/T/Native/Portable.lean), [NatBytes](LeanQbe/T/Native/NatBytes.lean), [Std3Guard](LeanQbe/T/Native/Std3Guard.lean) |
 | **Vibesat GF(2) + `VXG1` Verifier** | **QBE** host `ModuleOk` + **Assembly** guest-parametric | Core, x86-64, Arm64 | `436`-fn host `ModuleOk`, `VXG1` witness-verifier WP (`vibesat_verify_vxg1_wp`), dual-arch parametric host certs (`1,832 B` / `1,568 B` host stack) | [Core/VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [X64/Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [Arm64/Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean) |
 | **Lean `LCNF` Runtime & First-Order Pipeline** | **QBE** pipeline + **Assembly** fixed `cert.host` | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 272 B` stack), Perceus RC checker (`≤` monotonicity), first-order lowering, `5` compiled E2E demos (`cert.host`) | [Core/Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
 | **Systems & Crypto Kernels** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | ChaCha20 single-block permutation (RFC 8439 vector), Curve25519 primitives (`mul4x4`, `addMod25519`, `subMod25519`), Union-Find per-op triples (functional only; no CT claim) | [X64/Kernels](LeanQbe/Claims/X64/Kernels.lean), [Arm64/Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
@@ -338,16 +338,19 @@ ad-hoc conclusion axioms with WP-verified execution observations:
   ([Amd64/AsmV2/NativeBridge.lean](LeanQbe/T/Amd64/AsmV2/NativeBridge.lean),
   [Arm64/AsmV2/NativeBridge.lean](LeanQbe/T/Arm64/AsmV2/NativeBridge.lean); claims in
   [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean))
-  and `{Amd64,Arm64}/Native/Realize.lean` produce closed dual-arch `Realization`s (`0` `hbuild`)
-  for `Collatz`, full-RAT `LratBytes` (with RUP+del `1#64`, non-RUP RAT `1#64`, and reject
-  `0#64` operational witnesses), and multi-entry Curve25519 limb arithmetic
+  and `{Amd64,Arm64}/Native/Realize.lean` produce closed, host-free dual-arch
+  `Realization byteSem`s (`0` `hbuild`, no `host` parameter in `Realization`, `abiClean` enforced
+  at realization for `DF`/`MXCSR`/`x18`/`d8–d15`, shrinking Assumption A1 to `CPU = byteSem`)
+  for `Collatz`, full-RAT `LratBytes` (with host-free `ByteSteps` RUP+del `1#64`, non-RUP RAT
+  `1#64`, and reject `0#64` operational witnesses), and multi-entry Curve25519 limb arithmetic
   (`Curve25519Limbs`: `mul4x4_limbs`, `addMod25519_limbs`, `subMod25519_limbs`).
 - **Unified `runAttested` Showcases (`examples/native_collatz`, `examples/native_lrat`, `examples/native_limbs`):**
   [examples/native_collatz](examples/native_collatz/CollatzDemo.lean),
   [examples/native_lrat](examples/native_lrat/LratDemo.lean), and
   [examples/native_limbs](examples/native_limbs/Curve25519LimbsDemo.lean) dispatch arch-free
-  `NativeProc`s paired with closed dual-arch `Realization`s directly through the single attestation
-  hook [LeanQbeAttest.lean](attest/LeanQbeAttest.lean) (`runAttested`), running live native code
+  `NativeProc`s paired with closed dual-arch `Realization byteSem`s directly through the single
+  attestation hook [LeanQbeAttest.lean](attest/LeanQbeAttest.lean) (`runAttested`, pinned by
+  module origin to `LeanQbe.T.{Amd64,Arm64}.Native.ByteSem.byteSem`), running live native code
   for Collatz (`27`, `837799`), Binary LRAT (RUP+del & non-RUP RAT), and Curve25519 limb kernels
   (all three entries sharing one `mmap`ped image via `NativeObs.outs` and pure-Lean `SizedBytes`
   with `0` GMP `mpz_t` assumptions) while minting only pinned `_native_obs` axioms (`≤ std3 + obs`).

@@ -83,11 +83,11 @@ theorem lratArm64_reject_post :
 `lratReal`. -/
 theorem lratArm64_consistent_and_total :
     (¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512) (fun _ _ => False)) ∧
-    (¬ lratImg.image.Spec (pinnedSem lratReal.host) (lratDom 512) "lrat_check_bytes"
+    (¬ lratImg.image.Spec byteSem (lratDom 512) "lrat_check_bytes"
         (lratAbi 512) (fun _ _ => False)) ∧
     (¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512)
         (fun ins' _ => ins' ≠ #[nvDimacsBytes, nvLratAcceptBytes])) ∧
-    ∃ obs, lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes"
+    ∃ obs, lratImg.image.Returns byteSem "lrat_check_bytes"
         (lratAbi 512) #[nvDimacsBytes, nvLratAcceptBytes] obs ∧
       (lratProc 512).Returns #[nvDimacsBytes, nvLratAcceptBytes] obs ∧
       lratPost #[nvDimacsBytes, nvLratAcceptBytes] obs :=

@@ -9,6 +9,7 @@ import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Arm64.LratBytes
 import LeanQbe.T.Arm64.Examples.NativeLratBytes
 import LeanQbe.T.Arm64.Native.Realize
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSeg
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -24,7 +25,7 @@ Exercises the full sharded AArch64 validator (`arm64_meta_shard`, `arm64_img_met
 `arm64_chain_image` using `compileModule_labelsUnique`) on `Arm64.LratBytes.lratCert` partitioned
 into `K = 4` chunks via `chunksCode_append` (zero `take`/`drop`), proving:
 1. `HostsImage lratChunkLit.image lratCert.code (imageHostOf lratChunkLit.core)` (`0` `hbuild`).
-2. `lratChunkReal : Realization pinnedSem lratUnit` (`0` `hbuild`).
+2. `lratChunkReal : Realization byteSem lratUnit` (`0` `hbuild`, `abiClean` checked).
 3. Differential match `lratChunkLit.textNat = NativeLratBytes.lratImg.textNat`.
 4. `#assert_std3` on every headline theorem (`≤ std3`).
 -/
@@ -121,16 +122,20 @@ theorem lratChunk_hosts :
     HostsImage lratChunkLit.image lratCert.code (imageHostOf lratChunkLit.core) :=
   lratChunkLit.hosts
 
-/-- Closed AArch64 `Realization pinnedSem lratUnit` (`0` `hbuild`) from the 4-chunk path. -/
-noncomputable def lratChunkReal : Realization pinnedSem lratUnit :=
+/-- Closed host-free AArch64 `Realization byteSem lratUnit` (`0` `hbuild`, `abiClean`) from the
+4-chunk path. -/
+noncomputable def lratChunkReal : Realization byteSem lratUnit :=
   realizeLinked lratUnit lratCert (Nat.le_refl _)
     lratChunkLit.image ["lrat_check_bytes"]
     (ImageOk.of_checkValidNat (checkImageCore_validNat lratChunkLit.core))
     (imageHostOf lratChunkLit.core) lratChunk_hosts
+    LeanQbe.T.Arm64.Examples.NativeLratBytes.lrat_abiClean
+    (fun _ _ => by rw [imageHostOf_prog]; t_kernel_rfl)
 
-/-- Closed `CodeImage.Spec` for `lrat_check_bytes` from the 4-chunk AArch64 realization. -/
+/-- Closed host-free `CodeImage.Spec` (`byteSem`) for `lrat_check_bytes` from the 4-chunk
+AArch64 realization. -/
 theorem lratChunk_spec (workLen : Nat := 512) :
-    lratChunkLit.image.Spec (pinnedSem lratChunkReal.host) (lratDom workLen) "lrat_check_bytes"
+    lratChunkLit.image.Spec byteSem (lratDom workLen) "lrat_check_bytes"
       (lratAbi workLen) lratPost :=
   lratChunkReal.lift List.mem_cons_self (lrat_callSpec workLen)
 

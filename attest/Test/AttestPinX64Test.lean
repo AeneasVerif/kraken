@@ -2,23 +2,23 @@ module
 
 public import LeanQbeAttest
 public import AttestToy
-import LeanQbe.T.Amd64.Native.Realize
+import LeanQbe.T.Amd64.Native.ByteSem
 meta import LeanQbeAttest
 meta import AttestToy
 
 /-!
 # The Genuine Amd64 Pin (`AttestPinX64Test`)
 
-This module imports `LeanQbe.T.Amd64.Native.Realize`, the module that defines the pinned family
-`LeanQbe.T.Amd64.Native.pinnedSem` (the two architectures cannot be imported together, so
-each has its own test module).
+This module imports `LeanQbe.T.Amd64.Native.ByteSem`, the module that defines the host-free
+byte-fetching semantics `LeanQbe.T.Amd64.Native.byteSem` (the two architectures cannot be imported
+together, so each has its own test module).
 
 - The hook's pin table names exactly this constant (checked with a double-backtick name) and
   exactly its defining module.
 - On a host of this architecture the production `runAttested` accepts the pin and rejects a toy
-  realization at the kernel type check (`Realization toySemOf _` is not
-  `Realization pinnedSem _`), with zero loads. On another host the pin for THAT host is absent
-  from this environment and the call is rejected by the origin check.
+  realization at the kernel type check (`Realization toySemX64 _` is not `Realization byteSem _`),
+  with zero loads. On another host the pin for THAT host is absent from this environment and the
+  call is rejected by the origin check.
 -/
 
 set_option autoImplicit false
@@ -26,7 +26,7 @@ set_option autoImplicit false
 open Lean Meta Elab LeanQbe.Native LeanQbe.Attest AttestTest in
 run_meta do
   let (pin, mod) := pinnedSems .x86_64
-  unless pin == ``LeanQbe.T.Amd64.Native.pinnedSem do
+  unless pin == ``LeanQbe.T.Amd64.Native.byteSem do
     throwError "pin table names {pin}, not the genuine constant"
   let env ← getEnv
   unless (env.getModuleIdxFor? pin).bind (env.header.moduleNames[·]?) == some mod do

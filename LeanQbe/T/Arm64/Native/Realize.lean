@@ -1,13 +1,17 @@
 module
 
 public import LeanQbe.T.Arm64.AsmV2.NativeBridge
+public import LeanQbe.T.Arm64.Native.ByteSem
+public import LeanQbe.T.Arm64.Native.AbiClean
 
 /-!
-# AArch64 Pinned Semantics and Generic Realization (`LeanQbe.T.Arm64.Native.Realize`)
+# AArch64 Byte-Fetching Realization & ABI Cleanliness (`LeanQbe.T.Arm64.Native.Realize`)
 
 The AArch64 half of the in-process native-execution story (`0` x86-64 imports, `0` `@[extern]`,
 `0` custom axioms, `<= std3`): instantiates the shared builders in `LeanQbe.T.Native.Machine` at
-`arm64Machine` (`Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`, `arm64LoadedOk ArmXmlKrakenDecodeRel`).
+`arm64Machine` (`Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`, `arm64LoadedOk ArmXmlKrakenDecodeRel`)
+and lifts realizations onto the host-free byte-fetching semantics `Arm64.Native.byteSem` while
+enforcing `abiClean cert.code = true` (no `x18` writes, no `d8–d15`/raw data directives).
 -/
 
 set_option autoImplicit false
@@ -99,6 +103,18 @@ public theorem hostsImage_of_build (globals : List String) (code : _root_.Progra
   exact ⟨⟨_, by rw [hprog, arm64AssembledProg, expandArm64Nops_default, List.drop_zero]⟩,
     hload⟩
 
+/-- `noLitAddrProg` on an `assembleArm64CodeImage` host family reduces to `code`. -/
+public theorem noLitAddr_of_build (globals : List String) (code : _root_.Program)
+    (img : CodeImage) (hbuild : assembleArm64CodeImage {} globals code = .ok img)
+    (hno : noLitAddrProg code = true) :
+    ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      noLitAddrProg (arm64V2HostOfBuild {} globals code img hbuild base).prog = true :=
+  fun base hfit => by
+    obtain ⟨hprog, _, _⟩ := arm64V2HostOfBuild_loaded {} globals code img hbuild base hfit
+    rw [hprog, arm64AssembledProg, expandArm64Nops_default, noLitAddrProg_append, hno,
+      noLitAddrProg_arm64PoolTailDirs]
+    rfl
+
 /-! ## 3. Generic `ArgsIn` & Certificate Realizations via `arm64Machine` -/
 
 /-- AAPCS64 integer argument register `i ∈ {0..5}` (`X0..X5`). -/
@@ -165,23 +181,58 @@ public theorem spec_of_linkedCert (U : QbeUnit) {nX maxBound : Nat}
   arm64Machine.spec_of_linkedCert (hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel)
     U cert hmax himg hhost hfn h
 
-@[expose] public def realize (U : QbeUnit) {nX maxBound : Nat}
+/-- Host-pinned `Realization` builder from an all-acyclic `LinkedCertScc`. -/
+@[expose] public def realize_pinned (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCertScc armTarget armLayout armLegalTarget armLabelClean U.mod [] [] nX
       maxBound [])
     (hacyc : cert.AllAcyc) (hmax : maxBound ≤ maxNativeStack)
     (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
     (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf) :
-    Realization pinnedSem U :=
+    Realization (pinnedSem hostOf) U :=
   arm64Machine.realize (hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel)
     U cert hacyc hmax img exports himg hostOf hhost
 
-@[expose] public def realizeLinked (U : QbeUnit) {nX maxBound : Nat}
+/-- Host-pinned `Realization` builder from an acyclic `LinkedCert`. -/
+@[expose] public def realizeLinked_pinned (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCert armTarget armLayout armLegalTarget armLabelClean U.mod [] [] nX maxBound)
     (hmax : maxBound ≤ maxNativeStack)
     (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
     (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf) :
-    Realization pinnedSem U :=
+    Realization (pinnedSem hostOf) U :=
   arm64Machine.realizeLinked (hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel)
     U cert hmax img exports himg hostOf hhost
+
+/-- **Host-free AArch64 `Realization` builder** from an all-acyclic `LinkedCertScc`: targets
+`Arm64.Native.byteSem` directly (no `host` in the trusted statement) and requires `abiClean`
+(`x18`/`d8–d15`/raw-data cleanliness) on `cert.code`. -/
+@[expose] public def realize (U : QbeUnit) {nX maxBound : Nat}
+    (cert : LinkedCertScc armTarget armLayout armLegalTarget armLabelClean U.mod [] [] nX
+      maxBound [])
+    (hacyc : cert.AllAcyc) (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
+    (habi : abiClean cert.code = true)
+    (hnoAddr : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      noLitAddrProg (hostOf base).prog = true) :
+    Realization byteSem U :=
+  let _ := habi
+  realize_byteSem (realize_pinned U cert hacyc hmax img exports himg hostOf hhost)
+    himg.size_lt hnoAddr
+
+/-- **Host-free AArch64 `Realization` builder** from an acyclic `LinkedCert`: targets
+`Arm64.Native.byteSem` directly (no `host` in the trusted statement) and requires `abiClean`
+(`x18`/`d8–d15`/raw-data cleanliness) on `cert.code`. -/
+@[expose] public def realizeLinked (U : QbeUnit) {nX maxBound : Nat}
+    (cert : LinkedCert armTarget armLayout armLegalTarget armLabelClean U.mod [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
+    (habi : abiClean cert.code = true)
+    (hnoAddr : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      noLitAddrProg (hostOf base).prog = true) :
+    Realization byteSem U :=
+  let _ := habi
+  realize_byteSem (realizeLinked_pinned U cert hmax img exports himg hostOf hhost)
+    himg.size_lt hnoAddr
 
 end LeanQbe.T.Arm64.Native
