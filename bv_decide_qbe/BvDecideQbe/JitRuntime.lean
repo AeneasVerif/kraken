@@ -272,4 +272,12 @@ and 8-byte alignment check on `work`. -/
   ensureAlive ep
   call6BytesRaw ep.fn a b work
 
+/-- Call a 6-arg bundled ARiSCA entry `u64 bv_solve_bytes_arisca(...)` with 3-way alias
+isolation, CoW exclusivity, `[0 .. 0x110000)` low-mem reset, and stack-local `vm_ctx[3]`. -/
+@[inline] def JitEntryPoint.call6Arisca (ep : JitEntryPoint) (prog : @& ByteArray)
+    (wmem : ByteArray) (memInitLen : UInt64) (fuel : UInt64) (work : ByteArray) :
+    IO (UInt64 × ByteArray × ByteArray) := do
+  ensureAlive ep
+  call6AriscaRaw ep.fn prog wmem memInitLen fuel work
+
 end BvDecideQbe.JitRuntime

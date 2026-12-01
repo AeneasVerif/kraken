@@ -51,6 +51,12 @@ private def normalizeQbeConfigStx (item : Lean.Elab.ConfigEval.ConfigItem) : Ter
       | `(Parser.Term.structInstField| backend := .jit) =>
         Unhygienic.run
           `(Parser.Term.structInstField| backend := some BvDecideQbe.SolverBackend.jit)
+      | `(Parser.Term.structInstField| arisca := true) =>
+        Unhygienic.run
+          `(Parser.Term.structInstField| arisca := some true)
+      | `(Parser.Term.structInstField| arisca := false) =>
+        Unhygienic.run
+          `(Parser.Term.structInstField| arisca := some false)
       | _ => field
     match src with
     | some s => Unhygienic.run `({ $s:term with $[$fields':structInstField],* })
@@ -85,7 +91,9 @@ def evalBvDecideQbe : Tactic := fun
     let qcfg ← elabQbeConfigFast cfgStx
     let mode ← resolveQbeMode qcfg.mode
     let backend ← resolveSolverBackend qcfg.backend
+    let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg (defaultBackend := backend)
+      (defaultArisca := defaultArisca)
     let bvCfg := qcfg.toBVDecideConfig
     let types ← elabBVDecideTypes types bvCfg
     liftMetaFinishingTactic fun g => do
@@ -117,7 +125,9 @@ def evalBvDecideQbeGrind : Grind.GrindTactic := fun
     let qcfg ← elabQbeConfigGrind cfgStx g.mvarId `bv_decide_qbe recover
     let mode ← resolveQbeMode qcfg.mode
     let backend ← resolveSolverBackend qcfg.backend
+    let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg (defaultBackend := backend)
+      (defaultArisca := defaultArisca)
     let bvCfg ←
       if features.autoAcNf then
         resolveAutoAcNfGrind cfgStx qcfg.toBVDecideConfig g
@@ -158,7 +168,9 @@ def evalBvCutQbe : Tactic := fun
     let qcfg ← elabQbeConfigFast cfgStx
     let mode := qcfg.mode.getD .enhanced
     let backend ← resolveSolverBackend qcfg.backend
+    let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg (inCut := true) (defaultBackend := backend)
+      (defaultArisca := defaultArisca)
     let bvCfg := qcfg.toBVDecideConfig
     let types ← elabBVDecideTypes types bvCfg
     let g ← getMainGoal

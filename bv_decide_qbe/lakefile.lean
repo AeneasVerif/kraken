@@ -17,19 +17,24 @@ private def hostArch : String :=
   else
     "x64"
 
+private def fetchModuleTransTrace (ctx : String) (modName : Lean.Name) : FetchM (Job Unit) := do
+  let some mod ← findModule? modName
+    | error s!"{ctx}: module '{modName}' not found in workspace"
+  (← mod.metaExportInfo.fetch).mapM (sync := true) fun info => do
+    addTrace info.allArtsTrace
+    addTrace info.allTransTrace
+
 private def buildPureAr (pkg : Package) (libFile : FilePath)
     (members : Array (String × Job FilePath)) : FetchM (Job FilePath) := do
-  let some arMod ← findModule? `LeanQbe.T.Asm.Ar
-    | error "buildPureAr: module 'LeanQbe.T.Asm.Ar' not found in workspace"
-  let arModJob ← arMod.olean.fetch
+  let arModJob ← fetchModuleTransTrace "buildPureAr" `LeanQbe.T.Asm.Ar
   let scriptJob ← inputTextFile (pkg.dir / "c" / "pack_ar.lean")
   let objJobs := members.map Prod.snd
   let names := members.map Prod.fst
-  let depJob := Job.collectArray (#[arModJob, scriptJob] ++ objJobs)
+  let depJob := arModJob.zipWith (fun _ p => p) (Job.collectArray (#[scriptJob] ++ objJobs))
   depJob.mapM fun paths => do
     addPlatformTrace
     addPureTrace names "ar_members"
-    let objPaths := paths.extract 2 paths.size
+    let objPaths := paths.extract 1 paths.size
     let art ← buildArtifactUnlessUpToDate libFile (build := do
       let lean ← getLeanInstall
       let leanPath ← getAugmentedLeanPath
@@ -58,13 +63,11 @@ target kissat_obj (pkg : NPackage __name__) : FilePath := do
         , `LeanQbe.T.Amd64.Isa
         , `LeanQbe.T.Amd64.Asm.Lower
         , `LeanQbe.T.Amd64.Asm.EmitElf ]
-  let modJobs ← needMods.mapM fun modName => do
-    let some mod ← findModule? modName
-      | error s!"kissat_obj: module '{modName}' not found in workspace"
-    mod.olean.fetch
+  let modJobs ← needMods.mapM (fetchModuleTransTrace "kissat_obj")
   let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_obj.lean")
   let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_obj_{arch}.lean")
-  let depJob := Job.collectArray (modJobs ++ #[scriptJob, archScriptJob])
+  let depJob := (Job.mixArray modJobs).zipWith (fun _ _ => ())
+    (Job.mixArray #[scriptJob, archScriptJob])
   let outFile := pkg.buildDir / "c" / "kissat_solver.o"
   depJob.mapM fun _ => do
     addPlatformTrace
@@ -96,7 +99,8 @@ target libkissat_qbe : Dynlib := do
 
 target arisca_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
-  let needMods : Array Lean.Name := #[ `LeanQbe.T.Main ] ++ if arch == "arm64" then
+  let needMods : Array Lean.Name :=
+    #[ `LeanQbe.T.Main, `LeanQbe.T.Examples.Arisca.WasmFull.Module ] ++ if arch == "arm64" then
       #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
        , `LeanQbe.T.Arm64.Isa
        , `LeanQbe.T.Arm64.Asm.Lower
@@ -106,13 +110,12 @@ target arisca_obj (pkg : NPackage __name__) : FilePath := do
        , `LeanQbe.T.Amd64.Isa
        , `LeanQbe.T.Amd64.Asm.Lower
        , `LeanQbe.T.Amd64.Asm.EmitElf ]
-  let modJobs ← needMods.mapM fun modName => do
-    let some mod ← findModule? modName | error s!"arisca_obj: module '{modName}' not found"
-    mod.olean.fetch
-  let depJob := Job.collectArray <| modJobs ++ #[
-    ← inputTextFile (pkg.dir / "c" / "emit_arisca_obj.lean"),
-    ← inputTextFile (pkg.dir / "c" / s!"emit_arisca_obj_{arch}.lean")]
-  let outFile := pkg.buildDir / "c" / "arisca_chk.o"
+  let modJobs ← needMods.mapM (fetchModuleTransTrace "arisca_obj")
+  let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_arisca_obj.lean")
+  let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_arisca_obj_{arch}.lean")
+  let depJob := (Job.mixArray modJobs).zipWith (fun _ _ => ())
+    (Job.mixArray #[scriptJob, archScriptJob])
+  let outFile := pkg.buildDir / "c" / "arisca_host.o"
   depJob.mapM fun _ => do
     addPlatformTrace
     addPureTrace arch "arch"
@@ -126,13 +129,82 @@ target arisca_obj (pkg : NPackage __name__) : FilePath := do
       }) (ext := "o") (restore := true)
     return art.path
 
+private def wasmGuestRelFiles : Array FilePath := #[
+  "build_wasm.py",
+  "src" / "art_emit.cpp", "src" / "art_emit.hpp",
+  "src" / "circuit.cpp", "src" / "circuit.hpp",
+  "src" / "io.hpp",
+  "src" / "poly.cpp", "src" / "poly.hpp",
+  "src" / "reduce.cpp", "src" / "reduce.hpp",
+  "src" / "safe_annotations.hpp",
+  "wasm_shim" / "freestanding_stl.hpp", "wasm_shim" / "wasm_entry.cpp",
+  "wasm_shim" / "include" / "algorithm", "wasm_shim" / "include" / "array",
+  "wasm_shim" / "include" / "cstddef", "wasm_shim" / "include" / "cstdint",
+  "wasm_shim" / "include" / "initializer_list", "wasm_shim" / "include" / "limits",
+  "wasm_shim" / "include" / "new", "wasm_shim" / "include" / "optional",
+  "wasm_shim" / "include" / "span", "wasm_shim" / "include" / "type_traits",
+  "wasm_shim" / "include" / "utility", "wasm_shim" / "include" / "vector"
+]
+
+target arisca_guest_wasm (pkg : NPackage __name__) : FilePath := do
+  let guestDir := pkg.dir / ".." / "LeanQbe" / "T" / "Examples" / "Arisca" / "WasmGuestFull"
+  let srcJobs ← wasmGuestRelFiles.mapM fun rel => inputTextFile (guestDir / rel)
+  let depJob := Job.collectArray srcJobs
+  let outDir := pkg.buildDir / "c"
+  let outFile := outDir / "arisca_certgen_cpp.wasm"
+  depJob.mapM fun _ => do
+    addPureTrace "arisca_guest_wasm_v1" "wasm_build"
+    let art ← buildArtifactUnlessUpToDate outFile (build := do
+      createParentDirs outFile
+      proc {
+        cmd := "python3"
+        args := #[ "-B", (guestDir / "build_wasm.py").toString,
+                   "--out-dir", outDir.toString ]
+      }) (ext := "wasm") (restore := true)
+    return art.path
+
+target arisca_guest_obj (pkg : NPackage __name__) : FilePath := do
+  let arch := hostArch
+  let needMods : Array Lean.Name :=
+    #[ `LeanQbe.T.Driver, `LeanQbe.T.Wasm.Normalize ] ++ if arch == "arm64" then
+      #[ `LeanQbe.T.Arm64.Isa
+       , `LeanQbe.T.Arm64.Asm.Lower
+       , `LeanQbe.T.Arm64.Asm.EmitElf ]
+    else
+      #[ `LeanQbe.T.Amd64.Isa
+       , `LeanQbe.T.Amd64.Asm.Lower
+       , `LeanQbe.T.Amd64.Asm.EmitElf ]
+  let modJobs ← needMods.mapM (fetchModuleTransTrace "arisca_guest_obj")
+  let wasmJob ← arisca_guest_wasm.fetch
+  let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_arisca_guest_obj.lean")
+  let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_arisca_guest_obj_{arch}.lean")
+  let depJob := (Job.mixArray modJobs).zipWith (fun _ p => p)
+    (Job.collectArray #[wasmJob, scriptJob, archScriptJob])
+  let outFile := pkg.buildDir / "c" / "arisca_guest.o"
+  depJob.mapM fun paths => do
+    addPlatformTrace
+    addPureTrace arch "arch"
+    let wasmPath := paths[0]!
+    let art ← buildArtifactUnlessUpToDate outFile (build := do
+      let lean ← getLeanInstall; let leanPath ← getAugmentedLeanPath; createParentDirs outFile
+      proc {
+        cmd := lean.lean.toString
+        args := #[ "--run", (pkg.dir / "c" / "emit_arisca_guest_obj.lean").toString,
+                   "--arch", arch, "--dir", (pkg.dir / "c").toString,
+                   "--wasm", wasmPath.toString, outFile.toString ]
+        env := #[("LEAN_PATH", leanPath.toString)]
+      }) (ext := "o") (restore := true)
+    return art.path
+
 target libarisca_qbe_static (pkg : NPackage __name__) : FilePath := do
-  let objJob ← arisca_obj.fetch
+  let hostJob ← arisca_obj.fetch
+  let guestJob ← arisca_guest_obj.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "arisca_qbe"
-  buildPureAr pkg.toPackage libFile #[("arisca_chk.o", objJob)]
+  buildPureAr pkg.toPackage libFile #[("arisca_host.o", hostJob), ("arisca_guest.o", guestJob)]
 
 target libarisca_qbe : Dynlib := do
-  (← buildLeanSharedLibOfStatic (← libarisca_qbe_static.fetch)).mapM fun path =>
+  let symFlags := if System.Platform.isOSX then #[] else #["-Wl,-Bsymbolic"]
+  (← buildLeanSharedLibOfStatic (← libarisca_qbe_static.fetch) #[] symFlags).mapM fun path =>
     return { path, name := "arisca_qbe" }
 
 lean_lib BvDecideQbeArisca where
@@ -140,6 +212,11 @@ lean_lib BvDecideQbeArisca where
   globs := #[`BvDecideQbe.AriscaFFI]
   precompileModules := true
   moreLinkLibs := #[libarisca_qbe]
+
+target bvdq_arisca_shared (pkg : NPackage __name__) : Dynlib := do
+  let some lib := pkg.findLeanLib? `BvDecideQbeArisca
+    | error "bvdq_arisca_shared: library 'BvDecideQbeArisca' not found"
+  lib.shared.fetch
 
 lean_lib BvDecideQbeSyntax where
   roots := #[]
@@ -174,7 +251,7 @@ lean_lib BvDecideQbeNative where
     `BvDecideQbe.TacticImpl
   ]
   precompileModules := true
-  moreLinkLibs := #[libkissat_qbe]
+  moreLinkLibs := #[libkissat_qbe, libarisca_qbe]
 
 target bvdq_native_shared (pkg : NPackage __name__) : Dynlib := do
   let some lib := pkg.findLeanLib? `BvDecideQbeNative
@@ -184,7 +261,8 @@ target bvdq_native_shared (pkg : NPackage __name__) : Dynlib := do
 lean_lib BvDecideQbePlugin where
   roots := #[`BvDecideQbePlugin]
   precompileModules := true
-  moreLinkLibs := #[libkissat_qbe, bvdq_jit_shared, bvdq_native_shared]
+  moreLinkLibs := #[libkissat_qbe, libarisca_qbe, bvdq_arisca_shared, bvdq_jit_shared,
+                    bvdq_native_shared]
 
 @[default_target]
 lean_lib BvDecideQbe where
