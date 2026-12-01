@@ -17,8 +17,11 @@ Catches all subtle soundness & split-brain loopholes:
    (rejects `sorryAx`, custom axioms, compiler-trust axioms, and minted observation axioms, even
    nested multiple lemmas deep).
 3. `unsafe` declarations anywhere in the transitive constant closure (zero exceptions), plus
-   `@[implemented_by]` and `@[extern]` overrides (rejecting all non-`Init` overrides and all
-   `opaque` overrides even inside `Init`, preventing kernel-vs-compiler split-brain attacks).
+   `@[implemented_by]` and `@[extern]` overrides (rejecting all non-`Init` overrides except
+   verified compiler-generated `T.ctorIdx` -> `T.ctorIdx._impl` on safe inductives, and rejecting
+   untrusted `Init` `opaque` overrides such as `IO`/`System`/`Dynamic`/`ShareCommon` while
+   allowing pure `Init` runtime helpers like `mixHash`, `System.Platform.getNumBits`, and
+   `String.Internal.*`).
 4. Direct C++ kernel validation via `Lean.Kernel.check` (with empty `LocalContext`) and optional
    `Lean.Kernel.isDefEq` against an expected type, never trusting elaborator `inferType` alone.
 -/
@@ -54,9 +57,11 @@ def allowedStd3Axioms : Array Name :=
 
 /-- Configuration controlling `@[extern]` / `@[implemented_by]` strictness. -/
 structure Std3Config where
-  /-- Allow Lean's built-in `Init.*` non-`opaque` runtime-accelerated definitions (such as
-  `Nat.add` or `Array.foldlM`) whose kernel bodies are pure safe Lean. All non-`Init` overrides,
-  all `opaque` overrides, and all `unsafe` declarations are ALWAYS rejected. -/
+  /-- Allow Lean's built-in `Init.*` pure runtime helpers (non-`opaque` `Init.*` defs such as
+  `Nat.add` / `Array.foldlM` plus pure `Init` `opaque` `@[extern]` primitives such as `mixHash`,
+  `System.Platform.getNumBits`, and `String.Internal.*`). Non-`Init` overrides (except genuine
+  compiler-generated `T.ctorIdx._impl`), `IO`/`ST`/`System.Platform.getIs*`/`Dynamic` opaques,
+  and all `unsafe` declarations are ALWAYS rejected. -/
   allowInitRuntime : Bool := true
   deriving Repr, BEq, Inhabited
 
@@ -84,14 +89,18 @@ def Std3Report.formatErrors (label : String) (r : Std3Report) : String :=
   let header := s!"std3 guard failed for {label} ({r.violations.size} violation(s)):"
   r.violations.foldl (init := header) fun acc v => acc ++ "\n  - " ++ v
 
-private def isInitModule (env : Environment) (c : Name) : Bool :=
+private def getModuleName? (env : Environment) (c : Name) : Option Name :=
   match env.getModuleIdxFor? c with
   | some modIdx =>
     if h : modIdx.toNat < env.header.moduleNames.size then
-      let modName := env.header.moduleNames[modIdx.toNat]
-      modName == `Init || modName.getRoot == `Init
+      some env.header.moduleNames[modIdx.toNat]
     else
-      false
+      none
+  | none => none
+
+private def isInitModule (env : Environment) (c : Name) : Bool :=
+  match getModuleName? env c with
+  | some modName => modName == `Init || modName.getRoot == `Init
   | none => false
 
 private def isOpaqueDecl (env : Environment) (c : Name) (ci : ConstantInfo) : Bool :=
@@ -99,9 +108,34 @@ private def isOpaqueDecl (env : Environment) (c : Name) (ci : ConstantInfo) : Bo
   | .opaqueInfo _ => true
   | _ => Lean.getOriginalConstKind? env c == some .opaque
 
+private def isTrustedInitOpaqueExtern (env : Environment) (c : Name)
+    (ci : ConstantInfo) : Bool :=
+  if ci.isUnsafe || !Lean.isExtern env c then
+    false
+  else if (Lean.Compiler.getImplementedBy? env c).isSome then
+    false
+  else
+    match getModuleName? env c with
+    | some `Init.Prelude =>
+      c == ``mixHash || c == ``mixHash32 || c == ``String.hash ||
+        c == ``System.Platform.getNumBits
+    | some `Init.Data.ByteArray.Basic =>
+      c == ``ByteArray.hash
+    | some `Init.Data.String.Bootstrap =>
+      c.getPrefix == `String.Internal ||
+        c.getPrefix == `Substring.Raw.Internal ||
+        c.getPrefix == `String.Pos.Raw.Internal
+    | _ => false
+
 private def isTrustedInitDef (env : Environment) (cfg : Std3Config)
     (c : Name) (ci : ConstantInfo) : Bool :=
-  cfg.allowInitRuntime && isInitModule env c && !isOpaqueDecl env c ci
+  cfg.allowInitRuntime && !ci.isUnsafe && isInitModule env c &&
+    (!isOpaqueDecl env c ci || isTrustedInitOpaqueExtern env c ci)
+
+private def isTrustedInitImplementedBy (env : Environment) (cfg : Std3Config)
+    (c impName : Name) (ci : ConstantInfo) : Bool :=
+  cfg.allowInitRuntime && !ci.isUnsafe && !isOpaqueDecl env c ci &&
+    isInitModule env c && isInitModule env impName
 
 private def pushUniqueName (arr : Array Name) (n : Name) : Array Name :=
   if arr.contains n then arr else arr.push n
@@ -123,6 +157,68 @@ private def findConstInfo? (privateEnv : Environment) (checkedEnv : Kernel.Envir
   match checkedEnv.find? c with
   | some ci => some ci
   | none => privateEnv.find? c
+
+private def peelNLams (n : Nat) (e : Expr) : Option Expr :=
+  match n, e with
+  | 0, e => some e
+  | k + 1, .lam _ _ body _ => peelNLams k body
+  | _, _ => none
+
+/-- Verify that `(c, impName)` is genuinely Lean 4's compiler-synthesized `T.ctorIdx` and
+`T.ctorIdx._impl` for a safe multi/zero-constructor `inductive` `T` in the same module, matching
+both the `T.casesOn` kernel body (`0 .. numCtors - 1`) and `getObjTagNat` `_impl` body. -/
+private def isGenuineCtorIdxImpl (privateEnv : Environment)
+    (checkedEnv : Kernel.Environment) (c impName : Name) (ci : ConstantInfo) : Bool := Id.run do
+  let .str indName "ctorIdx" := c | return false
+  unless impName == Name.str c "_impl" do return false
+  let some (.inductInfo indVal) := findConstInfo? privateEnv checkedEnv indName
+    | return false
+  if indVal.isUnsafe || indVal.numCtors == 1 then return false
+  let some (.defnInfo cVal) := some ci | return false
+  if cVal.safety != .safe || Lean.isExtern privateEnv c then return false
+  unless Lean.isProtected privateEnv c && Lean.isProtected privateEnv impName do
+    return false
+  unless privateEnv.getModuleIdxFor? c == privateEnv.getModuleIdxFor? indName do
+    return false
+  unless privateEnv.getModuleIdxFor? impName == privateEnv.getModuleIdxFor? indName do
+    return false
+  unless cVal.levelParams == indVal.levelParams do return false
+  let arity := indVal.numParams + indVal.numIndices + 1
+  let some cBody := peelNLams arity cVal.value | return false
+  let fn := cBody.getAppFn
+  let args := cBody.getAppArgs
+  let expectedArgs := indVal.numParams + 1 + indVal.numIndices + 1 + indVal.numCtors
+  let expectedCasesOn := mkCasesOnName indName
+  let expectedLvls := Level.one :: indVal.levelParams.map Level.param
+  unless fn == Expr.const expectedCasesOn expectedLvls && args.size == expectedArgs do
+    return false
+  for j in [:indVal.numParams] do
+    unless args[j]! == Expr.bvar (indVal.numIndices + indVal.numParams - j) do
+      return false
+  for k in [:indVal.numIndices] do
+    unless args[indVal.numParams + 1 + k]! == Expr.bvar (indVal.numIndices - k) do
+      return false
+  unless args[indVal.numParams + 1 + indVal.numIndices]! == Expr.bvar 0 do
+    return false
+  let altsStart := indVal.numParams + 1 + indVal.numIndices + 1
+  for i in [:indVal.numCtors] do
+    let some ctorName := indVal.ctors[i]? | return false
+    let some (.ctorInfo ctorVal) := findConstInfo? privateEnv checkedEnv ctorName
+      | return false
+    let some altBody := peelNLams ctorVal.numFields args[altsStart + i]! | return false
+    unless altBody == Expr.lit (.natVal i) do
+      return false
+  let some (.defnInfo impVal) := findConstInfo? privateEnv checkedEnv impName
+    | return false
+  unless impVal.levelParams == indVal.levelParams && impVal.type == cVal.type do
+    return false
+  unless impVal.safety == .unsafe && impVal.hints == .opaque do
+    return false
+  let some impBody := peelNLams arity impVal.value | return false
+  let .app (.app (.const tagFn [_]) indTy) (.bvar 0) := impBody | return false
+  unless tagFn == ``getObjTagNat && indTy.getAppFn.constName? == some indName do
+    return false
+  return true
 
 private structure ClosureScan where
   axioms : Array Name := #[]
@@ -161,7 +257,8 @@ private def scanConstantClosure (roots : Array Name) (cfg : Std3Config) :
         scan := { scan with unsafeDecls := pushUniqueName scan.unsafeDecls c }
       if let some impName := Lean.Compiler.getImplementedBy? privateEnv c then
         let impTrusted :=
-          isTrustedInitDef privateEnv cfg c ci && isInitModule privateEnv impName
+          isTrustedInitImplementedBy privateEnv cfg c impName ci ||
+          isGenuineCtorIdxImpl privateEnv checkedEnv c impName ci
         if !impTrusted then
           let pair := (c, impName)
           if !scan.implementedByDecls.contains pair then
