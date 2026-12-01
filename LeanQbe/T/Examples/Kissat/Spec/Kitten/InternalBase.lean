@@ -266,4 +266,16 @@ structure KittenAnaInv (E : KittenSub) (P : (Nat → Bool) → Prop)
     ks.lvlArr[v]?.getD 0#32 = ks.lvl →
     ∃ j < ks.trl_end.toNat, (ks.trl[j]?.getD 0#32).toNat / 2 = v
 
+/-- Trail decision literals (`lvl > 0`, `rsn = 0xFFFFFFFF`). -/
+@[expose] def kittenTrailDecisions (ks : KittenState) : List Nat :=
+  (ks.trl.take ks.trl_end.toNat).filterMap fun l =>
+    if 0 < (ks.lvlArr[l.toNat / 2]?.getD 0#32).toNat ∧
+       ks.rsn[l.toNat / 2]?.getD 0#32 = 0xFFFFFFFF#32
+    then some l.toNat else none
+
+/-- Bound on all clause literals and watch blockers (`< 2 * M`). -/
+@[expose] def KittenLitsBounded (M : Nat) (ks : KittenState) : Prop :=
+  (∀ cid < ks.nc.toNat, ∀ l ∈ kittenClauseLits ks cid, l < 2 * M) ∧
+  (∀ w < 2 * ks.nc.toNat, (ks.wblit[w]?.getD 0#32 &&& 0x7FFFFFFF#32).toNat < 2 * M)
+
 end LeanQbe.T.Examples.Kissat.Spec.Kitten

@@ -8,11 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.ShimK1
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpInit
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAddClause
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAddLive
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAnalyze
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpSolve
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.ShimK2
 
 /-!
 # Canonical Segment Certificate for `Kissat.Src.Kitten` (`Kissat.Proof.Kitten.Cert`)
@@ -48,18 +44,18 @@ theorem cert : SegCert Spec.deps Src.Kitten.fns Spec.specs := by
   exact
     ⟨ SpecEntry.Impl.of (kitten_max_vars_shim Γ)
     , SpecEntry.Impl.of (kitten_add_ticks_shim Γ)
-    , SpecEntry.Impl.of (kitten_init_wp Γ hMaxV)
+    , SpecEntry.Impl.of (kitten_init_shim Γ hMaxV)
     , SpecEntry.Impl.of (kitten_watch_clause_shim Γ)
     , SpecEntry.Impl.of (kitten_assign_shim Γ)
-    , SpecEntry.Impl.of (kitten_add_clause_wp Γ hMaxV hAssign hAddTicks hWatch)
+    , SpecEntry.Impl.of (kitten_add_clause_shim Γ hMaxV hAssign hAddTicks hWatch)
     , SpecEntry.Impl.of (kitten_move_to_front_shim Γ)
     , SpecEntry.Impl.of (kitten_backtrack_shim Γ)
     , SpecEntry.Impl.of (kitten_propagate_shim Γ)
     , SpecEntry.Impl.of (kitten_analyze_clause_shim Γ)
-    , SpecEntry.Impl.of (kitten_analyze_wp Γ hAnaCl hBt hMtf hWatch hAssign)
-    , SpecEntry.Impl.of (kitten_solve_wp Γ hMaxV hBt hAssign hProp hAna)
+    , SpecEntry.Impl.of (kitten_analyze_shim Γ hAnaCl hBt hMtf hWatch hAssign)
+    , SpecEntry.Impl.of (kitten_solve_shim Γ hMaxV hBt hAssign hProp hAna)
     , SpecEntry.Impl.of (kitten_flip_literal_shim Γ hMaxV hAddTicks)
-    , SpecEntry.Impl.of (kitten_add_live_clause_wp Γ hMaxV hBt hAssign hWatch hProp)
+    , SpecEntry.Impl.of (kitten_add_live_clause_shim Γ hMaxV hBt hAssign hWatch hProp)
     , trivial
     ⟩
 

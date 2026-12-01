@@ -8,21 +8,26 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_watch_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_move_to_front
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
-# Internal K1 Specification Table (`Spec.Kitten.Internal`)
+# Internal Kitten Specification Tables (`Spec.Kitten.Internal`)
 
-Re-exports all `9` pure `FullMem`-free K1 contracts (`kitten_max_vars` plus the `8` internal K1
-functions) and provides `k1Specs : List SpecEntry` without modifying the `4`-row CEC public table
-`Spec.Kitten.specs` (`0` `Proof.*` imports, `0` theorems, `0` `meta import`, `P-Spec = 0`).
+Re-exports all `14` pure `FullMem`-free Kitten contracts and provides both `k1Specs` (`9` rows)
+and `allSpecs` (full `14`-row table aligned 1:1 with `Src.Kitten.fns`) without modifying the
+`4`-row CEC public table `Spec.Kitten.specs` (`0` `Proof.*` imports, `0` theorems, `P-Spec = 0`).
 -/
 
 set_option autoImplicit false
@@ -44,5 +49,22 @@ open LeanQbe.T
   , ⟨"kitten_propagate",      [i64],                [i32],   kittenPropagateSpec,     true⟩
   , ⟨"kitten_analyze_clause", [i64, i32, i32],      [],      kittenAnalyzeClauseSpec, true⟩
   , ⟨"kitten_flip_literal",   [i64, i32],           [.bool], kittenFlipLiteralSpec,   true⟩ ]
+
+/-- Full `14`-row canonical `SpecEntry` table aligned 1:1 with `Src.Kitten.fns`. -/
+@[expose] def allSpecs : List SpecEntry :=
+  [ ⟨"kitten_max_vars",        [i64],                [i64],   kittenMaxVarsSpec,       true⟩
+  , ⟨"kitten_add_ticks",       [i64, i64],           [],      kittenAddTicksSpec,      true⟩
+  , ⟨"kitten_init",            [i64, i32],           [],      kittenInitSpec,          true⟩
+  , ⟨"kitten_watch_clause",    [i64, i32, i32, i32], [],      kittenWatchClauseSpec,   true⟩
+  , ⟨"kitten_assign",          [i64, i32, i32],      [],      kittenAssignSpec,        true⟩
+  , ⟨"kitten_add_clause",      [i64, i64, i32],      [.bool], kittenAddClauseSpec,     true⟩
+  , ⟨"kitten_move_to_front",   [i64, i32],           [],      kittenMoveToFrontSpec,   true⟩
+  , ⟨"kitten_backtrack",       [i64, i32],           [],      kittenBacktrackSpec,     true⟩
+  , ⟨"kitten_propagate",       [i64],                [i32],   kittenPropagateSpec,     true⟩
+  , ⟨"kitten_analyze_clause",  [i64, i32, i32],      [],      kittenAnalyzeClauseSpec, true⟩
+  , ⟨"kitten_analyze",         [i64, i32],           [.bool], kittenAnalyzeSpec,       true⟩
+  , ⟨"kitten_solve",           [i64, i64],           [i64],   kittenSolveSpec,         true⟩
+  , ⟨"kitten_flip_literal",    [i64, i32],           [.bool], kittenFlipLiteralSpec,   true⟩
+  , ⟨"kitten_add_live_clause", [i64, i32, i32],      [],      kittenAddLiveClauseSpec, true⟩ ]
 
 end LeanQbe.T.Examples.Kissat.Spec.Kitten
