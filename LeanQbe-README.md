@@ -74,7 +74,7 @@ distinguishing **Assembly (closed `∀ Host`)**, **Assembly (guest-parametric / 
 | **Verified Kissat 4.0.4 (`KissatFidelity`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `421`-fn C0 CDCL solver (`1,784 B` / `1,520 B` stack): total termination, `ret = 20 → cnf.Unsat` on parsed DIMACS bytes, framing, UNSAT witness | [X64/KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [Arm64/KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean) |
 | **Minimal CDCL Solver (`KissatPlain`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `59`-fn CDCL solver (`≤ 2,048 B` stack): dual **SAT + UNSAT** soundness (`20 → Unsat`, `10 → ∃ α, Sat α`), concrete SAT & UNSAT witnesses | [X64/KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Arm64/KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean) |
 | **Bitblaster + Kissat (`kbCert`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `485` fns (`421` Kissat + `64` Bitblast, `≤ 2,048 B` stack): `ret = 20 → BVLogicalExpr.Unsat` (Lean `Std` semantics), kernel `emit_eq`, UNSAT witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
-| **Bitblaster + ARiSCA (`baCert`)** | **Assembly** — guest-parametric (`∀ Host`, `0` `ModuleOk`) | x86-64, Arm64 | `114`-fn host (`30,992 ≤ 32,768 B` stack) + any validated acyclic `.wasm` guest (`≤ 30,720 B`): `ret = 20 → BVLogicalExpr.Unsat`, kernel `emit_eq`, miter witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
+| **Bitblaster + ARiSCA (`baCert`)** | **Assembly** — guest-parametric (`∀ Host`, `0` `ModuleOk`) | x86-64, Arm64 | `114`-fn host (`≤ 32,768 B` proved; `30,992 B` in `claims_manifest.json`) + any validated acyclic `.wasm` guest (`≤ 30,720 B`): `ret = 20 → BVLogicalExpr.Unsat`, kernel `emit_eq`, miter witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
 | **ARiSCA Algebraic Checker** | **Assembly** — closed (standalone) + guest-parametric (Wasm host) | Core, x86-64, Arm64 | Pure-Lean `checkArt_sound` (`4×4`/`8×8` Booth kernel witnesses); `45`-fn C0 checker (`704 B` / `672 B` stack), cert-opaque unsigned/signed multiplier corollaries, `20#64` accept (`2×2` mul) & `0#64` reject witnesses; `47`-fn Wasm host (`≤ 32,768 B`) | [Core/Arisca](LeanQbe/Claims/Core/Arisca.lean), [X64/Arisca](LeanQbe/Claims/X64/Arisca.lean), [Arm64/Arisca](LeanQbe/Claims/Arm64/Arisca.lean) |
 | **RUP-Only Binary LRAT Checker (`LratBytes`)** | **Assembly** — closed (`∀ Host`) + `AsmV2` `VerifiedProc` | x86-64, Arm64 | Untrusted-bytes RUP-only checker (`≤ 2,048 B` stack): unconditional termination, `ret = 1 → cnf.Unsat`, parser-free `ValidDimacsCnf` corollary, 3-step RUP accept & reject witnesses | [X64/Lrat](LeanQbe/Claims/X64/Lrat.lean), [Arm64/Lrat](LeanQbe/Claims/Arm64/Lrat.lean) |
 | **WebAssembly SFI Sandbox (`WasmSfi`)** | **QBE** universal + **Assembly** closed (`∀ Host`) | Core, x86-64, Arm64 | Universal host-memory isolation for all validated freestanding `.wasm` modules (`Env.semScc`, status `∈ {0, 1, 2}`); closed `3`-chunk dual-arch Assembly safety certs | [Core/WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [X64/WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Arm64/WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean) |
@@ -82,7 +82,7 @@ distinguishing **Assembly (closed `∀ Host`)**, **Assembly (guest-parametric / 
 | **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + `Native.Spec` | x86-64, Arm64 | `Amd64/AsmV2` (`292` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`148` Arm `ISA_A64_xml` rows, `100%` vs GAS on `8,935` insns), generic `LinkedCert` lifting & `LratBytes` `VerifiedProc`s | [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean) |
 | **WP-Guarded Native Execution & `Std3Guard`** | **Assembly** — operational bridge + kernel guard | Core, x86-64, Arm64 | `23`-line-C zero-dep W^X loader (`LeanQbeNative`), domain-gated operational `Native.Spec` + dual-arch `lrat{X64,Arm64}Proc` / `AsmV2` bridges, `NatBytes` encoding, `assert_std3` guard | [Spec](LeanQbe/T/Native/Spec.lean), [NatBytes](LeanQbe/T/Native/NatBytes.lean), [Std3Guard](LeanQbe/T/Native/Std3Guard.lean) |
 | **Vibesat GF(2) + `VXG1` Verifier** | **QBE** host `ModuleOk` + **Assembly** guest-parametric | Core, x86-64, Arm64 | `436`-fn host `ModuleOk`, `VXG1` witness-verifier WP (`vibesat_verify_vxg1_wp`), dual-arch parametric host certs (`1,832 B` / `1,568 B` host stack) | [Core/VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [X64/Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [Arm64/Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean) |
-| **Lean `LCNF` Runtime & First-Order Pipeline** | **QBE** pipeline + **Assembly** fixed `cert.host` | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 272 B` stack), Perceus RC checker (`≤`), first-order lowering, `5` compiled E2E demos (`cert.host`) | [Core/Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
+| **Lean `LCNF` Runtime & First-Order Pipeline** | **QBE** pipeline + **Assembly** fixed `cert.host` | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 272 B` stack), Perceus RC checker (`≤` monotonicity), first-order lowering, `5` compiled E2E demos (`cert.host`) | [Core/Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
 | **Systems & Crypto Kernels** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | ChaCha20 single-block permutation (RFC 8439 vector), Curve25519 primitives (`mul4x4`, `addMod25519`, `subMod25519`), Union-Find per-op triples (functional only; no CT claim) | [X64/Kernels](LeanQbe/Claims/X64/Kernels.lean), [Arm64/Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
 
 ---
@@ -186,7 +186,10 @@ and do not yet carry a standalone emission-equality proof tying them to `fullCer
 of per-instance wall-time ratios on commonly solved instances (`20 ms` floor); **`W-AM`** is the
 total wall-time ratio (lower is faster). Harnesses:
 [run_4way_stage1.py](bench/kissat/run_4way_stage1.py),
-[plot_dual_arch_survival.py](bench/kissat/plot_dual_arch_survival.py).*
+[plot_dual_arch_survival.py](bench/kissat/plot_dual_arch_survival.py). Note on `e618f7d0`
+figures: Zen 5 Extracted C0 vs. Upstream C is `0.9968× W-GM` in the archived `survival.csv.xz`
+(`0.9967× W-GM` in the run summary); the SVG legend prints `62973/76239` for Arm Extracted C0
+(matching `survival.csv.xz`) vs. `62,974` above.*
 
 ---
 
@@ -205,17 +208,23 @@ without recompiling Kissat or ARiSCA:
   `BCONST false`).
 - **`baCert` (`Bitblast + ARiSCA + WasmFull`, `114` fns, guest-parametric Assembly, `0` `ModuleOk`
   hypotheses):** Dual-arch zero-recompilation certificates link `arisca{X64,Arm64}WasmFullCert` +
-  Bitblast Core + `ArtSolver` (`30,992 ≤ 32,768 B` stack on both x86-64 and Arm64), proving
-  `ba_{x64,arm64}_unsat_eventually`, kernel `ba_{x64,arm64}_emit_eq`, and concrete
-  `nvMiterProgBytes` non-vacuity (`ba_{x64,arm64}_unsat_nv`) parametric over any validated acyclic
-  `.wasm` guest `LinkedCertScc` (`≤ 30,720 B` stack).
+  Bitblast Core + `ArtSolver` (`≤ 32,768 B` proved stack bound on both ISAs; `30,992 B` in
+  `claims_manifest.json`), proving `ba_{x64,arm64}_unsat_eventually`, kernel `ba_{x64,arm64}_emit_eq`,
+  and concrete `nvMiterProgBytes` non-vacuity (`ba_{x64,arm64}_unsat_nv`) parametric over any
+  validated acyclic `.wasm` guest `LinkedCertScc` (`≤ 30,720 B` stack).
 - **Experimental `bv_decide_qbe` tactic ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean)):**
   Passes **`59/59`** applicable upstream Lean 4 `bv_decide` tests
-  ([run_upstream_suite.py](bv_decide_qbe/scripts/run_upstream_suite.py)) in both `upstream`
-  (`0.881× W-GM / 0.914× W-AM`) and `enhanced` (`0.894× W-GM / 0.882× W-AM`, lower is faster)
-  presets vs. upstream `bv_decide`, with pure-Lean ELF64 `.o` + `.a` emission (no host `cc`/`as`/`ar`). *Trust
-  boundary:* mints a per-goal conclusion axiom (`_leanqbe.bv_solve.ax`) outside `kbCert`'s kernel
-  cone; `.aot` omits binary digest checks; production `.o` enables `loopAlign = true` on x86-64 and
+  ([run_upstream_suite.py](bv_decide_qbe/scripts/run_upstream_suite.py); measured at `ae853589` with
+  default `arisca := false`) in both `upstream` (`0.881× W-GM / 0.914× W-AM`) and `enhanced`
+  (`0.894× W-GM / 0.882× W-AM`, lower is faster) presets vs. upstream `bv_decide`, using pure-Lean
+  ELF64 `.o` + `.a` emission (no host `cc`/`as`/`ar`) and optionally dispatching algebraic miters
+  (`bv_decide_qbe.arisca`, landed in `20d6703f`) to bundled **`libarisca_qbe.so`** (`baCert` host +
+  `T/Wasm`-lowered `arisca_wasm_solve_aig` guest, reusable zero-copy `WasmArena` FFI in
+  [AriscaFFI.lean](bv_decide_qbe/BvDecideQbe/AriscaFFI.lean), audited live via
+  [so_layout_audit.sh](bv_decide_qbe/scripts/so_layout_audit.sh) `--arisca` and
+  [AriscaTest.lean](bv_decide_qbe/BvDecideQbeTest/AriscaTest.lean)). *Trust boundary:* mints a
+  per-goal conclusion axiom (`_leanqbe.bv_solve.ax`) outside `kbCert`/`baCert`'s kernel cone; `.aot`
+  omits binary digest checks; production `.o` enables `loopAlign = true` on x86-64 and
   `bindDefinedGlobalsLocally = true` on both ISAs (outside `LayoutBridge`/`JitBridge`).
 
 ---
@@ -302,8 +311,8 @@ and invoking host `python3`/`cc` on cache miss.*
 - **Vibesat GF(2) (`Claims/Core/VibesatGf2.lean`, `Claims/{X64,Arm64}/Vibesat.lean`):** Proves
   **QBE** `436`-function host `ModuleOk`, `VXG1` witness-verifier WP soundness
   (`vibesat_verify_vxg1_wp`, sound on accept / reject-vacuous), and dual-arch **Assembly**
-  guest-parametric host certificates (`1,832 B` x86-64 / `1,568 B` Arm64 host stack) carrying `16`
-  undischarged guest hypotheses.
+  guest-parametric host certificates (`1,832 B` x86-64 / `1,568 B` Arm64 host stack) carrying `12–16`
+  undischarged guest hypotheses (`12` for arbitrary `Host`, `16` on `vibesatClosedHost`).
 
 ---
 
@@ -357,7 +366,7 @@ ad-hoc conclusion axioms with WP-verified execution observations:
   [Claims/X64/LcnfRuntime.lean](LeanQbe/Claims/X64/LcnfRuntime.lean),
   [Claims/Arm64/LcnfRuntime.lean](LeanQbe/Claims/Arm64/LcnfRuntime.lean)):** Pairs an `80`-function
   pure-C0 runtime (`≤ 272 B` stack, `lcnf_panic` exit) with Perceus RC checker soundness
-  (`perceus_sound`, `≤`, no leak freedom) and first-order SSA lowering (`inFirstOrderFragment`,
+  (`perceus_sound`, `HandlesRcSound` `≤` monotonicity, no leak freedom) and first-order SSA lowering (`inFirstOrderFragment`,
   excluding `reset`/`reuse`/`isShared`). Compiled runtime and `5` E2E demo certificates currently
   target fixed `cert.host` (not arbitrary `Host`), `lcnf_of_lean!` extraction is out-of-kernel, `3`
   float ops remain external, and C `lcnf_rt_init` is unverified.
