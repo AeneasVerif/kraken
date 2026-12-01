@@ -6,7 +6,7 @@ import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 /-!
 # Kissat Simplify-Export Entry Soundness (`LeanQbe/Claims/Core/ExportCnf.lean`)
 
-**Assurance Level:** **L1 (`ir_conditional`)** — IR `Func.wp` wrapper proof over `exportCnfEntryMod`
+**Assurance Level:** **QBE** (`ir_conditional` — IR `Func.wp` wrapper over `exportCnfEntryMod`
 conditional on `hMemInit` and `hLoaded`.
 
 ## Plain-English Claim

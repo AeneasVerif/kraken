@@ -5,10 +5,9 @@ public import LeanQbe.T.Arm64.AsmV2.NativeBridge
 /-!
 # AArch64 External-ISA Assembler & Native Execution Bridge (`LeanQbe/Claims/Arm64/AsmV2.lean`)
 
-**Assurance Level:** **L4 (external-ISA-grounded encoder/decoder against `148` official Arm
-`ISA_A64_xml` `<regdiagram>` rows via `ArmXmlKrakenDecodeRel` and `CodeBlobRefinesProg`)**
-composed with **L2 (Kraken assembly-level `step1` / `Arm64Steps` trace semantics &
-`LeanQbe.T.Native.Spec`)**.
+**Assurance Level:** **Assembly** (vendor-ISA-grounded encoder/decoder against `148` official Arm
+`ISA_A64_xml` `<regdiagram>` rows via `ArmXmlKrakenDecodeRel` and `CodeBlobRefinesProg`, composed
+with Kraken assembly-level `step1` / `Arm64Steps` trace semantics & `LeanQbe.T.Native.Spec`).
 
 ## Plain-English Claim
 1. `assembleArm64CodeImage_spec` & `arm64V2HostOfBuild_loaded`: Relocation-free assembly of any

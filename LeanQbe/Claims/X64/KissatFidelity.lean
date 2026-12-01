@@ -6,7 +6,7 @@ public import LeanQbe.T.Amd64.KissatFidelity
 /-!
 # Materialized 421-Fn Kissat UNSAT Soundness on x86-64 (`LeanQbe/Claims/X64/KissatFidelity.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; UNSAT-only)**.
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic; UNSAT-only).
 
 ## Plain-English Claim
 `kissatModule` (syntactic translation of Kissat's C solver into `421` typed QBE IR functions,

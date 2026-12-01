@@ -32,7 +32,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Single-module compiler soundness parameterized over arbitrary (host : T.mach.Host).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "core",
       "verdicts": [
         "return_q_or_exit_x"
@@ -57,7 +57,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Flat-compiled bridge theorems equating compileModuleFlat and compileModule.",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "directive_eq"
@@ -81,7 +81,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/core.txt",
       "notes": "Compositional multi-chunk linking soundness specialized to the linked certificate host.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "core",
       "verdicts": [
         "return_q_or_exit_x"
@@ -108,7 +108,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "x86-64 assembled code layout correspondence for linked compilation certificates.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "return_q_or_exit_x",
@@ -134,7 +134,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "AArch64 assembled code layout correspondence (Arm64DecodeRel, loopAlign = false, fixed 4B + literal pool).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "return_q_or_exit_x",
@@ -162,7 +162,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "x86-64 JIT execution bridge for assembled linked certificates.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "return_q",
@@ -189,7 +189,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "AArch64 JIT execution and ELF64 .o roundtrip bridge (Arm64DecodeRel, readable pool, FFI obligations O1-O6).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "return_q",
@@ -219,7 +219,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "SysV x86-64 backend ISA contract audit theorems.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "target_contract"
@@ -244,7 +244,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host SysV x86-64 LinkedCert soundness and kernel witnesses.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "return_q_or_exit_x"
@@ -271,7 +271,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "AAPCS64 AArch64 backend ISA, GPR, frame, and label-hygiene contract theorems.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "target_contract"
@@ -296,7 +296,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AAPCS64 compiler, mutual recursion, and litmus soundness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "return_q_or_exit_x"
@@ -322,7 +322,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1784 B stack).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat",
@@ -347,7 +347,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Concrete certificate-host non-vacuity run for x86-64 Kissat.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat"
@@ -372,7 +372,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AArch64 Kissat 4.0.4 (421 fns, entry_bound = 1520B) UNSAT soundness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat",
@@ -398,7 +398,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Unconditional concrete certificate-host non-vacuity runs (ret0 = 20#64) for AArch64 Kissat.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat"
@@ -423,7 +423,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host x86-64 D-Plain SAT+UNSAT soundness via section Generic variable [hh : Host].",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat",
@@ -449,7 +449,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Concrete non-vacuity SAT and UNSAT witnesses for x86-64 D-Plain.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat",
@@ -475,7 +475,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AArch64 D-Plain dual SAT+UNSAT soundness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat",
@@ -501,7 +501,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Concrete non-vacuity SAT (X0 = 10#64) and UNSAT (X0 = 20#64) witnesses for AArch64 D-Plain.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat",
@@ -525,7 +525,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/kissat_plain.txt",
       "notes": "Standalone expanded audit of x86-64 D-Plain correctness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat",
@@ -551,7 +551,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host x86-64 bitblaster+Kissat plan fidelity soundness (kbCert).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat",
@@ -575,7 +575,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Concrete certificate-host UNSAT execution witness for kbCert on x86-64.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat"
@@ -599,7 +599,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AArch64 bitblaster+Kissat plan fidelity soundness (kbCert).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat",
@@ -623,7 +623,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Concrete certificate-host UNSAT execution witness for kbCert on AArch64.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat"
@@ -649,7 +649,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Zero-recompilation SysV x86-64 baCert legality, <= 32768 B stack bounds (30992 B), and kernel emit_eq over (ariscaX64WasmFullCert ++ coreLC ++ artLC).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "sig_legality",
@@ -676,7 +676,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Closed 114-fn SysV x86-64 Bitblast+ARiSCA UNSAT soundness (ModuleOk discharged via Proofs.AriscaFull; zero relinkLinkedCertCover) parametric over any validated .wasm guest LinkedCertScc <= 30720 B, plus concrete nvMiterProgBytes witness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat"
@@ -714,7 +714,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Zero-recompilation AAPCS64 Arm64 baCert legality, <= 32768 B stack bounds (30992 B), and kernel emit_eq over (ariscaArm64WasmFullCert ++ coreLC ++ artLC).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "sig_legality",
@@ -741,7 +741,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Closed 114-fn AAPCS64 Arm64 Bitblast+ARiSCA UNSAT soundness (ModuleOk discharged via Proofs.AriscaFull; zero relinkLinkedCertCover) parametric over any validated .wasm guest LinkedCertScc <= 30720 B, plus concrete nvMiterProgBytes witness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat"
@@ -778,7 +778,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host x86-64 LRAT proof checker soundness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "1_unsat_rup_only",
@@ -803,7 +803,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Concrete x86-64 LRAT accept and reject witnesses.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "1_unsat_rup_only",
@@ -829,7 +829,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AArch64 LRAT proof checker soundness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "1_unsat_rup_only",
@@ -854,7 +854,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Concrete AArch64 LRAT accept and reject witnesses.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "1_unsat_rup_only",
@@ -880,7 +880,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host x86-64 Arisca ART proof checker soundness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_prop_selected_by_art_word2",
@@ -904,7 +904,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Unconditional concrete x86-64 Arisca termination and framing witness on rejecting nvArtBytes = [0,0,0,0] (return register unconstrained).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "termination_and_frame_only"
@@ -928,7 +928,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AArch64 45-fn Arisca ART proof checker soundness (entry_bound = 672B).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_prop_selected_by_art_word2",
@@ -952,7 +952,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Concrete AArch64 Arisca termination and framing witness on rejecting nvArtBytes = [0,0,0,0].",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "termination_and_frame_only"
@@ -976,7 +976,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Full SCC multi-chunk Arisca Wasm x86-64 machine soundness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_prop_selected_by_spec",
@@ -1015,7 +1015,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Full SCC multi-chunk 47-fn Arisca Wasm AArch64 host-only parametric soundness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_prop_selected_by_spec",
@@ -1054,7 +1054,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Wasm SFI lowering ModuleOk theorem and host memory frame preservation (not functional Wasm conformance).",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "sfi_mem_frame"
@@ -1078,7 +1078,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/wasm_layout.txt",
       "notes": "Arbitrary-host x86-64 Wasm sandboxed multi-chunk execution safety.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "sfi_safe_status_0_1_2"
@@ -1101,7 +1101,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/wasm_layout.txt",
       "notes": "Certificate-host FnSpec theorem for Wasm sum_mix on x86-64.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "sfi_safe_status_0_1_2"
@@ -1125,7 +1125,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/wasm_layout.txt",
       "notes": "Arbitrary-host AArch64 Wasm sandboxed multi-chunk execution safety.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "sfi_safe_status_0_1_2"
@@ -1148,7 +1148,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/wasm_layout.txt",
       "notes": "Certificate-host FnSpec theorem for Wasm sum_mix on AArch64.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "sfi_safe_status_0_1_2"
@@ -1172,7 +1172,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Vibesat GF(2) packed XOR row soundness theorems.",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "unsat_of_xorVars_nil"
@@ -1199,7 +1199,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Vibesat 436-fn C0 host ModuleOk, IR execution UNSAT soundness/NV, and Wasm XorGauss SFI isolation (machine-code LinkedCerts are in LeanQbe/Claims/{X64,Arm64}/Vibesat.lean).",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "20_unsat",
@@ -1225,7 +1225,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "SysV x86-64 entry stack bound (1832 <= 2048 B) for vibesat_solve_bytes.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "stack_bound_1832"
@@ -1249,7 +1249,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-Host SysV x86-64 FnSpec linking vibesatX64HostCert with any validated acyclic Wasm XorGauss guest (<= 1048 B).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat",
@@ -1291,7 +1291,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Closed uniform-4B vibesatClosedHost SysV x86-64 UNSAT soundness, callee-saved/heap framing, and concrete %rax = 20#64 witness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat",
@@ -1335,7 +1335,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "AAPCS64 Arm64 entry stack bound (1568 <= 2048 B) for vibesat_solve_bytes.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "stack_bound_1568"
@@ -1359,7 +1359,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-Host AAPCS64 Arm64 FnSpec linking vibesatArm64HostCert with any validated acyclic Wasm XorGauss guest (<= 864 B).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat",
@@ -1401,7 +1401,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Closed uniform-4B vibesatClosedHost AAPCS64 Arm64 UNSAT soundness, callee-saved/heap framing, and concrete x0 = 20#64 witness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat",
@@ -1444,7 +1444,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "LCNF Perceus reference-counting pass soundness.",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "HModuleOk_of_PModuleOk"
@@ -1469,7 +1469,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "First-order LCNF lowering + 80-fn C0 runtime ModuleOk theorems (out-of-kernel lcnf_of_lean!, external float primitives).",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "ModuleOk"
@@ -1495,7 +1495,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/lcnf.txt",
       "notes": "End-to-end Lean LCNF compiler theorems quantified on cert.host.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "core",
       "verdicts": [
         "return_encoded_val"
@@ -1523,7 +1523,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/lcnf.txt",
       "notes": "Concrete x86-64 compiled Lean LCNF example certificate FnSpec theorems.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "return_encoded_val"
@@ -1551,7 +1551,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "x86-64 Lean LCNF C0 runtime certificate (80 functions, <= 272 B) and 5 E2E executable demo witnesses.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "return_q_or_panic"
@@ -1583,7 +1583,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "AArch64 80-fn rtC0CoreArm64Cert + 5 compiled Lean LCNF E2E FnSpec theorems (uniform cert.host layout).",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "return_encoded_val"
@@ -1606,7 +1606,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host x86-64 ChaCha20 SIMD kernel correctness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "1block_perm_void"
@@ -1629,7 +1629,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AArch64 scalarized ChaCha20 kernel correctness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "1block_perm_void"
@@ -1654,7 +1654,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host x86-64 Curve25519 bignum kernel correctness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "per_op_void"
@@ -1679,7 +1679,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AArch64 Curve25519 bignum kernel correctness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "per_op_void"
@@ -1704,7 +1704,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Arbitrary-host x86-64 Union-Find kernel correctness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "find_rep",
@@ -1729,7 +1729,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Arbitrary-host AArch64 Union-Find kernel correctness.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "find_rep",
@@ -1759,7 +1759,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/amd64.txt",
       "notes": "Standalone expanded x86-64 workloads audit headlines.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "per_op_void",
@@ -1790,7 +1790,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/arm64.txt",
       "notes": "Standalone expanded AArch64 workloads audit headlines.",
-      "level": "L2",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "per_op_void",
@@ -1817,8 +1817,8 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "L0 compilation-only stack-bound (<= 1152 B) and syntactic checks for separate baseline compiler leanqbe0Compile (124 baseline fns + 80 rtC0CoreMod = 204 fns); not WS1 compileModule and 0 behavioral/WP proofs.",
-      "level": "L0",
+      "notes": "Assembly compilation-only stack-bound (<= 1152 B) and syntactic checks for separate baseline compiler leanqbe0Compile (124 baseline fns + 80 rtC0CoreMod = 204 fns); not WS1 compileModule and 0 behavioral/WP proofs.",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "none (compilation_only)"
@@ -1844,7 +1844,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Decoder metatheory conditional on unproved hWf : XedDb.Wf db (0 LoweredXedDb terms in library; XedMatchesKraken unimplemented).",
-      "level": "L0",
+      "level": "Assembly",
       "arch": "core",
       "verdicts": [
         "none (conditional on XedDb.Wf)"
@@ -1867,7 +1867,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "IR-only 12-fn wrapper conditional on hMemInit and hLoaded (whose spec kissatSimplifyExportLoadedSpec already assumes cnfOut.Unsat -> F0.Unsat); ExportCnfEntryProof0 unlinked here.",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "20_unsat",
@@ -1901,7 +1901,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "CEC v2 Kitten+Kissat 35-fn core ModuleOk, closed 519-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts belong in M4).",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "20_equiv",
@@ -1933,7 +1933,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "CEC v2 hybrid Kitten+Kissat+ARiSCA 45-fn ModuleOk, 579-fn linked ModuleOk (un-inlined and plan-inlined, sole extern arisca_wasm_solve_aig), guest-parameterized IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts and Wasm guest linking belong in M4d).",
-      "level": "L1",
+      "level": "QBE",
       "arch": "core",
       "verdicts": [
         "accept=20",
@@ -1961,7 +1961,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Relocation-free x86-64 CodeImage assembly & operational Native.Spec lifting grounded in 292 verbatim Intel XED blocks via XedKrakenDecodeRel (no stepB byte-fetch yet; OS/W^X external).",
-      "level": "L4",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "CodeBlobRefinesProg",
@@ -1986,7 +1986,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Generic zero-reproof LinkedCert/LinkedCertScc lifting onto operational CodeImage.Spec under x64V2HostNativeSem XedKrakenDecodeRel (292 Intel XED blocks; no stepB yet).",
-      "level": "L4",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "CodeImage.Spec",
@@ -2016,7 +2016,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
       "notes": "Concrete zero-reproof LratBytes VerifiedProc assembled via Amd64/AsmV2 (292 Intel XED blocks) with operational X64Steps accepting (1#64) and rejecting (0#64) Returns witnesses.",
-      "level": "L4",
+      "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "1_unsat_rup_only",
@@ -2044,7 +2044,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Relocation-free AArch64 CodeImage assembly & operational Native.Spec lifting grounded in 148 official Arm ISA_A64_xml rows via ArmXmlKrakenDecodeRel (readable pool; no stepB yet).",
-      "level": "L4",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "CodeBlobRefinesProg",
@@ -2069,7 +2069,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Generic zero-reproof LinkedCert/LinkedCertScc lifting onto operational CodeImage.Spec under arm64V2HostNativeSem ArmXmlKrakenDecodeRel (148 Arm ISA_A64_xml rows; no stepB yet).",
-      "level": "L4",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "CodeImage.Spec",
@@ -2099,7 +2099,7 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
       "notes": "Concrete zero-reproof LratBytes VerifiedProc assembled via Arm64/AsmV2 (148 official Arm ISA_A64_xml rows) with operational Arm64Steps accepting (1#64) and rejecting (0#64) Returns witnesses.",
-      "level": "L4",
+      "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "1_unsat_rup_only",

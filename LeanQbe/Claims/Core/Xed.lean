@@ -5,7 +5,7 @@ public import LeanQbe.T.Examples.Xed.Db.Semantics
 /-!
 # Intel XED Decoder Semantics (`LeanQbe/Claims/Core/Xed.lean`)
 
-**Assurance Level:** `L0` (`metatheory_only` — abstract `db : LoweredXedDb`; `hWf : XedDb.Wf db`
+**Assurance Level:** **Assembly** (`metatheory_only` — abstract `db : LoweredXedDb`; `XedDb.Wf`
 is not proved for the full Intel XED database or any concrete shard).
 
 ## Plain-English Claim
@@ -28,7 +28,7 @@ For any lowered Intel XED database `db : LoweredXedDb`:
   kernel-checked equivalences).
 
 ## Explicit Non-Claims / Known Gaps
-* **`metatheory_only` (`L0`) — `hWf : XedDb.Wf db` is NOT proved for any concrete XED database**:
+* **`metatheory_only` — `hWf : XedDb.Wf db` is NOT proved for any concrete XED database**:
   Neither the full `11,018`-form XED table nor its `3` lowered shard modules currently carry a
   proof of `XedDb.Wf db`; `0` concrete `LoweredXedDb` constants in the library discharge `hWf`, so
   `decodes_deterministic` and `decodeOne_complete` remain conditional on `hWf`.

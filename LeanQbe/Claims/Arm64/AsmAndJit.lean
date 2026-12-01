@@ -4,8 +4,8 @@ public import LeanQbe.T.Arm64.Asm.JitBridge
 /-!
 # AArch64 Assembled Layout, ELF `.o` Roundtrip & JIT Spec (`LeanQbe/Claims/Arm64/AsmAndJit.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level `step1` over directives)** paired with **static
-L3 byte-image correspondence predicates** (`CodeImageRefinesHost Arm64DecodeRel`, `JitCodeLoaded`).
+**Assurance Level:** **Assembly** (Kraken assembly-level `step1` over directives, paired with
+static byte-image correspondence predicates `CodeImageRefinesHost Arm64DecodeRel`, `JitCodeLoaded`).
 
 ## Plain-English Claim
 1. **Assembled layout bridge (`linkedCert_assembled_sound`, `linkedCert_assembled_sound_src`)**:

@@ -20,7 +20,7 @@ import LeanQbe.T.Logic.MemLemmas
 4. Concrete dual-verdict IR witnesses (`wasm_status0_witness`, `wasm_status1_witness`): On a
    validated Wasm `i32.div_u` guest (`wasmDivMod`), `(10, 2)` reaches normal return
    `(status = 0#32, res = 5#32)` and `(10, 0)` safely traps with `status = 1#32` under `Func.wp`.
-5. Target-abstract L2 certification helpers (`wasmAuditMod`, `wasm_fnSpec_noExit`,
+5. Target-abstract Assembly certification helpers (`wasmAuditMod`, `wasm_fnSpec_noExit`,
    `wasm_of_returns_ret1_i32`) back closed dual-arch theorems in `Claims/{X64,Arm64}/WasmSfi.lean`
    with zero `LeanQbeTest` imports.
 
@@ -33,7 +33,7 @@ import LeanQbe.T.Logic.MemLemmas
 ## Explicit Non-Claims / Known Gaps
 * **SFI memory safety ONLY, NOT functional Wasm conformance**: Does not equate lowered execution
   with the WebAssembly spec on arbitrary guest computations.
-* **IR-level scope here**: Concrete x86-64 / AArch64 L2 Kraken certificates live in
+* **QBE IR-level scope here**: Concrete x86-64 / AArch64 Assembly certificates live in
   `Claims/X64/WasmSfi.lean` and `Claims/Arm64/WasmSfi.lean`.
 * **Validator scope**: Single linear memory only; floats/SIMD rejected by `validateModule`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
@@ -210,7 +210,7 @@ theorem wasm_status1_witness (Γ : Env) (m : Mem 64) (Q : Post [i32, i64, i32]) 
       Q (1#32, 10#64, 0#32, ()) m := by
   simpa using wasm_divU_wp Γ m Q X 10#32 0#32
 
-/-! ## Audit Guest & Target-Abstract L2 Helpers (`Claims/{X64,Arm64}/WasmSfi.lean`) -/
+/-! ## Audit Guest & Target-Abstract Assembly Helpers (`Claims/{X64,Arm64}/WasmSfi.lean`) -/
 @[expose] def fnMix32 : WFunc :=
   { name := "mix32", typeIdx := 0, locals := [], body :=
       [ .local_get 0, .local_get 1, .unop .i32 .popcnt, .binop .i32 .add,

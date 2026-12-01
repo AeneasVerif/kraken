@@ -5,7 +5,7 @@ public import LeanQbe.T.Amd64.LratBytes
 /-!
 # Verified Standalone RUP-Only LRAT Checker on x86-64 (`LeanQbe/Claims/X64/Lrat.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; RUP-only)**.
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic; RUP-only).
 
 ## Plain-English Claim
 The standalone byte-level RUP-only LRAT UNSAT proof checker (`lratBytesModule`, entry

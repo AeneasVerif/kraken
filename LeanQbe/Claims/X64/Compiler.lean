@@ -10,7 +10,7 @@ public import LeanQbe.T.Amd64.Litmus
 /-!
 # SysV x86-64 Backend Contracts & Linked Certificate Soundness (`LeanQbe/Claims/X64/Compiler.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)** for
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic over directives) for
 `linkedCert_x64_fnSpec`, `isEven_x64_correct`, and `tracer_x64_correct`; concrete non-vacuity runs
 fix `*.host` (`x64UniformLayout`).
 

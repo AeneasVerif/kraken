@@ -5,7 +5,7 @@ public import LeanQbe.T.Arm64.LratBytes
 /-!
 # Untrusted-Bytes RUP-Only LRAT Checker on AAPCS64 (`LeanQbe/Claims/Arm64/Lrat.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; RUP-only)**.
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic; RUP-only).
 
 ## Plain-English Claim
 1. `compiled_check` & `lrat_bytes_module_fnspec`: Compiles the raw QBE IR untrusted-bytes RUP-only

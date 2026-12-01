@@ -8,7 +8,7 @@ public import LeanQbe.T.Amd64.UnionFind
 /-!
 # Verified Native x86-64 Algorithmic Kernels (`LeanQbe/Claims/X64/Kernels.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)**.
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic over directives).
 
 ## Plain-English Claim
 1. **ChaCha20 single-block permutation (`chacha20Block_x64_correct`,

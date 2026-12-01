@@ -5,7 +5,7 @@ public import LeanQbe.T.Amd64.KissatPlain
 /-!
 # Plain 59-Fn Dual SAT+UNSAT Kissat Soundness on x86-64 (`LeanQbe/Claims/X64/KissatPlain.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; SAT+UNSAT)**.
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic; SAT+UNSAT).
 
 ## Plain-English Claim
 `plainModule` (`59` typed QBE IR functions implementing a CDCL SAT/UNSAT solver, entry

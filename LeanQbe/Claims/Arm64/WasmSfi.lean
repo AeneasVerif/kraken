@@ -33,10 +33,10 @@ hypotheses, `0` `LeanQbeTest` imports, `≤ std3` axioms):
   (restated inline in `LeanQbe/Claims/Core/WasmSfi.lean`).
 
 ## Explicit Non-Claims / Known Gaps
-* **L2 Kraken assembly-directive level**: Governs `step1 Host.exe` over directives
+* **Assembly directive level**: Governs `step1 Host.exe` over directives
   (`code.IsInfixAt`), not byte-fetching `stepB`.
 * **SFI memory safety ONLY**: Does not prove functional conformance to the Wasm specification.
-* **Specific guest certificate**: Proves closed L2 safety for `wasmAuditMod` (`3` fns, stack
+* **Specific guest certificate**: Proves closed Assembly safety for `wasmAuditMod` (`3` fns, stack
   bound `≤ 2048` B); universal IR safety for all validated guests lives in
   `Claims/Core/WasmSfi.lean`.
 * **ISA isolation**: Imports only `Kraken.AArch64.*` / `LeanQbe.T.Arm64.*` (`0` x86-64 imports).

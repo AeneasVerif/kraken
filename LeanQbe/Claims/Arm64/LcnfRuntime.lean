@@ -8,7 +8,7 @@ public import LeanQbeTest.T.LcnfE2ECertArm64
 /-!
 # Lean LCNF Runtime & E2E Demos on AAPCS64 (`LeanQbe/Claims/Arm64/LcnfRuntime.lean`)
 
-**Assurance Level:** **L2 at fixed `cert.host`** (`armLayout`, `step1` over directives — NOT
+**Assurance Level:** **Assembly** (at fixed `cert.host`, `armLayout`, `step1` over directives — NOT
 arbitrary `[hh : Host]`).
 
 ## Plain-English Claim

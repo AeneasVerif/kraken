@@ -35,7 +35,7 @@ public import LeanQbe.T.Logic.Mem
 * QBE IR AST, `Func.wp`, `Env.ofModule`, `Module.checkAcyclic`, `LegalTarget`, `cell64`, `region`.
 
 ## Explicit Non-Claims / Known Gaps
-* **L2 Kraken assembly directives**: Targets directives (`code.IsInfixAt`); assembled bytes, ELF
+* **Assembly directive level**: Targets directives (`code.IsInfixAt`); assembled bytes, ELF
   `.o`, and JIT mapping live in `AsmAndJit.lean`.
 * **Scalar AAPCS64 only**: Disables FP/vector banks (`VReg := Empty`); `X18` and `d8..d15` are
   unstated in `Restored`.

@@ -6,8 +6,8 @@ public import LeanQbe.T.Amd64.Asm.JitBridge
 /-!
 # x86-64 Assembly Layout & Relocatable JIT Soundness (`LeanQbe/Claims/X64/AsmAndJit.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level `step1` over directives)** paired with **static
-L3 byte-image correspondence predicates** (`CodeImageRefinesHost`, `JitCodeLoaded`).
+**Assurance Level:** **Assembly** (Kraken assembly-level `step1` over directives, paired with
+static byte-image correspondence predicates `CodeImageRefinesHost`, `JitCodeLoaded`).
 
 ## Plain-English Claim
 1. `linkedCert_assembled_sound_rel` & `linkedCertScc_assembled_sound_rel`: For ANY `DecodeRel`
