@@ -3,30 +3,38 @@ module
 public import LeanQbe.T.Arm64.LratBytes
 
 /-!
-# Untrusted-Bytes LRAT Proof Checker on AAPCS64 (`LeanQbe/Claims/Arm64/Lrat.lean`)
+# Untrusted-Bytes RUP-Only LRAT Checker on AAPCS64 (`LeanQbe/Claims/Arm64/Lrat.lean`)
+
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; RUP-only)**.
 
 ## Plain-English Claim
-1. `compiled_check` & `lrat_bytes_module_fnspec`: Compiles the pure-C0 untrusted-bytes LRAT proof
-   checker (`lratBytesModule`) onto AAPCS64 AArch64 (`stackBound ≤ 2048`), proving
-   `armTarget.Defined` and `armTarget.FnSpec` for all functions on any `[hh : Host]`.
+1. `compiled_check` & `lrat_bytes_module_fnspec`: Compiles the raw QBE IR untrusted-bytes RUP-only
+   LRAT proof checker (`lratBytesModule`, `LratBytesProg.lean`) onto AAPCS64 AArch64 (`stackBound
+   ≤ 2048`), proving `armTarget.Defined` and `armTarget.FnSpec` for all functions on `[hh : Host]`.
 2. `lrat_check_bytes_arm64_correct`: On any AArch64 `Host` embedding `compiled.code`, executing
    `lrat_check_bytes` (`cnf_ptr`, `cnf_len`, `prf_ptr`, `prf_len`, `work_ptr`, `work_len` in
    `X0..X5`) terminates at `ra`, returns `X0 ∈ {0, 1}`, preserves `X19..X29`, `SP`, and
    disjoint memory (`cnfBytes`, `prfBytes`, `region work_ptr work_len`, stack, `R`), and
    guarantees `X0 = 1 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat`.
 3. `lrat_check_bytes_arm64_unsat`: Parser-free corollary for `ValidDimacsCnf cnf` (`encodeDimacs`).
-4. `lrat_check_bytes_arm64_accepts` & `lrat_check_bytes_arm64_rejects`: Concrete witnesses
-   returning `X0 = 1` on `nvBytesCnf.Unsat` and `X0 = 0` on a rejected proof.
+4. `lrat_check_bytes_arm64_accepts` & `lrat_check_bytes_arm64_rejects`: Concrete Kraken witnesses
+   on `lratBytesHost` (`armLayout`) returning `X0 = 1` (3-step `'a'`/`'d'` + 2-hint RUP derivation
+   for `nvBytesCnf.Unsat`) and `X0 = 0` on a rejected proof.
 
 ## Trusted Definitions (TCB)
 * DIMACS parser/encoder and CNF semantics (`parseDimacs`, `encodeDimacs`, `ValidDimacsCnf`,
   `CNF.Unsat`).
 * Kraken AArch64 semantics (`Host`, `step1`, `Host.exe`, `MachineData`, `Mem 64`).
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **UNSAT certificate verification only**: Only `X0 = 1` certifies UNSAT (`X0 = 0` means
-  malformed input or rejected proof; no completeness claim for arbitrary valid LRAT proofs).
-* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+## Explicit Non-Claims / Known Gaps
+* **RUP-only & UNSAT-sound only (no completeness)**: All RAT hints are rejected
+  (`LratBytesProg.lean:498-500` checks `odd` and jumps to `@fail`). Only `X0 = 1` certifies UNSAT;
+  `X0 = 0` means malformed input, RAT hint, insufficient workspace, or rejected proof (no
+  completeness claim even for valid RUP proofs).
+* **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Static
+  byte-image / JIT bridges live in `AsmAndJit.lean`.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -181,13 +189,40 @@ end
 
 example : lratBytesModule.exits = [] := rfl
 
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.validDimacsCnf_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.validDimacsCnf_def
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.lratCheckBytesSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.lratCheckBytesSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.armFnSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.armFnSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.compiled_check'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.compiled_check
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.lrat_bytes_module_fnspec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.lrat_bytes_module_fnspec
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_correct
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_unsat'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_unsat
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_accepts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_accepts
+/-- info: 'LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_rejects'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_rejects
 end LeanQbe.Claims.Arm64.Lrat

@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "base_commit": "d4132466828ac0c1c6b1aa25325686a5e32cd6f7",
+  "schema_version": 2,
+  "base_commit": "17fecef5c1e20e476198b6093f4da548c01afe4e",
   "readme": "LeanQbe-README.md",
   "counts": {
     "kissat_src_files": "LeanQbe/T/Examples/Kissat/Src/**/*.lean",
@@ -13,8 +13,7 @@
     "CecSound",
     "XedMatchesKraken",
     "CodeImage.Returns",
-    "CodeBlobRefinesHost",
-    "vibesat_verify_vxg1_wp"
+    "CodeBlobRefinesHost"
   ],
   "claims": [
     {
@@ -27,10 +26,19 @@
         "LeanQbe.Claims.Core.Compiler.compileModule_sound"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "Single-module compiler soundness parameterized over arbitrary (host : T.mach.Host)."
+      "notes": "Single-module compiler soundness parameterized over arbitrary (host : T.mach.Host).",
+      "level": "L2",
+      "arch": "core",
+      "verdicts": [
+        "return_q_or_exit_x"
+      ],
+      "witness": "none (empty checkAcyclic check only)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "core_flat_lemmas",
@@ -43,10 +51,18 @@
         "LeanQbe.Claims.Core.Compiler.compileModuleFlat_eq"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "Flat-compiled bridge theorems equating compileModuleFlat and compileModule."
+      "notes": "Flat-compiled bridge theorems equating compileModuleFlat and compileModule.",
+      "level": "L1",
+      "arch": "core",
+      "verdicts": [
+        "directive_eq"
+      ],
+      "witness": "none"
     },
     {
       "id": "core_main_link",
@@ -59,10 +75,19 @@
         "LeanQbe.T.linkCompiledList_fnSpec"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/core.txt",
-      "notes": "Compositional multi-chunk linking soundness specialized to the linked certificate host."
+      "notes": "Compositional multi-chunk linking soundness specialized to the linked certificate host.",
+      "level": "L2",
+      "arch": "core",
+      "verdicts": [
+        "return_q_or_exit_x"
+      ],
+      "witness": "none (cert_host)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "amd64_asm_layout_bridge",
@@ -77,10 +102,20 @@
         "LeanQbe.Claims.X64.AsmAndJit.linkedCertScc_assembled_sound_rel"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "x86-64 assembled code layout correspondence for linked compilation certificates."
+      "notes": "x86-64 assembled code layout correspondence for linked compilation certificates.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "return_q_or_exit_x",
+        "CodeImageRefinesHost"
+      ],
+      "witness": "none (generic over LinkedCert)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "arm64_asm_layout_bridge",
@@ -93,10 +128,20 @@
         "LeanQbe.Claims.Arm64.AsmAndJit.linkedCert_assembled_sound_src"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "AArch64 assembled code layout correspondence (Arm64DecodeRel, loopAlign = false, fixed 4B + literal pool)."
+      "notes": "AArch64 assembled code layout correspondence (Arm64DecodeRel, loopAlign = false, fixed 4B + literal pool).",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "return_q_or_exit_x",
+        "CodeImageRefinesHost"
+      ],
+      "witness": "none (generic over LinkedCert)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "amd64_jit_bridge",
@@ -111,10 +156,20 @@
         "LeanQbe.Claims.X64.AsmAndJit.jitExecSpec_eventually_returns"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "x86-64 JIT execution bridge for assembled linked certificates."
+      "notes": "x86-64 JIT execution bridge for assembled linked certificates.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "return_q",
+        "JitCodeLoaded"
+      ],
+      "witness": "none (generic over LinkedCert)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "arm64_jit_bridge",
@@ -128,10 +183,20 @@
         "LeanQbe.Claims.Arm64.AsmAndJit.jitImage_ofObj_linkedCert_sound_src"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "AArch64 JIT execution and ELF64 .o roundtrip bridge (Arm64DecodeRel, readable pool, FFI obligations O1-O6)."
+      "notes": "AArch64 JIT execution and ELF64 .o roundtrip bridge (Arm64DecodeRel, readable pool, FFI obligations O1-O6).",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "return_q",
+        "JitCodeLoaded"
+      ],
+      "witness": "none (generic over LinkedCert)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "compiler_audit_x64",
@@ -148,10 +213,18 @@
         "LeanQbe.Claims.X64.Compiler.x64SupportsOp_parity"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "SysV x86-64 backend ISA contract audit theorems."
+      "notes": "SysV x86-64 backend ISA contract audit theorems.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "target_contract"
+      ],
+      "witness": "none (ISA contract defs)"
     },
     {
       "id": "compiler_x64_host",
@@ -165,10 +238,19 @@
         "LeanQbe.Claims.X64.Compiler.tracer_x64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host SysV x86-64 LinkedCert soundness and kernel witnesses."
+      "notes": "Arbitrary-host SysV x86-64 LinkedCert soundness and kernel witnesses.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "return_q_or_exit_x"
+      ],
+      "witness": "isEven_4 + recSum_normal + tracer (cert_host)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "compiler_audit_arm64",
@@ -183,10 +265,18 @@
         "LeanQbe.Claims.Arm64.Compiler.armLabelClean"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "AAPCS64 AArch64 backend ISA, GPR, frame, and label-hygiene contract theorems."
+      "notes": "AAPCS64 AArch64 backend ISA, GPR, frame, and label-hygiene contract theorems.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "target_contract"
+      ],
+      "witness": "none (ISA contract defs)"
     },
     {
       "id": "compiler_arm64_sound",
@@ -200,10 +290,19 @@
         "LeanQbe.Claims.Arm64.Compiler.tracer_arm64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AAPCS64 compiler, mutual recursion, and litmus soundness."
+      "notes": "Arbitrary-host AAPCS64 compiler, mutual recursion, and litmus soundness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "return_q_or_exit_x"
+      ],
+      "witness": "isEven_4 + tracer (cert_host)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "kissat_fidelity_x64_host",
@@ -217,10 +316,20 @@
         "LeanQbe.Claims.X64.KissatFidelity.unsat_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (419 functions, <= 1720 B stack)."
+      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (419 functions, <= 1720 B stack).",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat",
+        "10_unverified",
+        "0_unknown_unverified"
+      ],
+      "witness": "run_unsat (unit_forced (x1)&(~x1))"
     },
     {
       "id": "kissat_fidelity_x64_nv",
@@ -232,10 +341,18 @@
         "LeanQbe.Claims.X64.KissatFidelity.run_unsat"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Concrete certificate-host non-vacuity run for x86-64 Kissat."
+      "notes": "Concrete certificate-host non-vacuity run for x86-64 Kissat.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat"
+      ],
+      "witness": "run_unsat (unit_forced (x1)&(~x1) on fullCert.host)"
     },
     {
       "id": "kissat_fidelity_arm64_host",
@@ -249,10 +366,20 @@
         "LeanQbe.Claims.Arm64.KissatFidelity.unsat_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 Kissat 4.0.4 (419 fns, entry_bound = 1488B) UNSAT soundness."
+      "notes": "Arbitrary-host AArch64 Kissat 4.0.4 (419 fns, entry_bound = 1488B) UNSAT soundness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat",
+        "10_unverified",
+        "0_unknown_unverified"
+      ],
+      "witness": "run_unsat + run_unsat_maxB (unit_forced)"
     },
     {
       "id": "kissat_fidelity_arm64_nv",
@@ -265,10 +392,18 @@
         "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_maxB"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Unconditional concrete certificate-host non-vacuity runs (ret0 = 20#64) for AArch64 Kissat."
+      "notes": "Unconditional concrete certificate-host non-vacuity runs (ret0 = 20#64) for AArch64 Kissat.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat"
+      ],
+      "witness": "run_unsat + run_unsat_maxB (unit_forced (x1)&(~x1))"
     },
     {
       "id": "kissat_plain_x64_host",
@@ -282,10 +417,20 @@
         "LeanQbe.Claims.X64.KissatPlain.solve_x64_sound"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 D-Plain SAT+UNSAT soundness via section Generic variable [hh : Host]."
+      "notes": "Arbitrary-host x86-64 D-Plain SAT+UNSAT soundness via section Generic variable [hh : Host].",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat",
+        "10_sat_existential",
+        "0_unknown_unverified"
+      ],
+      "witness": "x64_unsat_nonvacuous + x64_sat_nonvacuous"
     },
     {
       "id": "kissat_plain_x64_nv",
@@ -298,10 +443,19 @@
         "LeanQbe.Claims.X64.KissatPlain.x64_sat_nonvacuous"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Concrete non-vacuity SAT and UNSAT witnesses for x86-64 D-Plain."
+      "notes": "Concrete non-vacuity SAT and UNSAT witnesses for x86-64 D-Plain.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat",
+        "10_sat_existential"
+      ],
+      "witness": "x64_unsat_nonvacuous ((x1)&(~x1)) + x64_sat_nonvacuous ((x1))"
     },
     {
       "id": "kissat_plain_arm64_host",
@@ -315,10 +469,20 @@
         "LeanQbe.Claims.Arm64.KissatPlain.solve_arm64_sound"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 D-Plain dual SAT+UNSAT soundness."
+      "notes": "Arbitrary-host AArch64 D-Plain dual SAT+UNSAT soundness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat",
+        "10_sat_existential",
+        "0_unknown_unverified"
+      ],
+      "witness": "arm64_unsat_nonvacuous + arm64_sat_nonvacuous"
     },
     {
       "id": "kissat_plain_arm64_nv",
@@ -331,10 +495,19 @@
         "LeanQbe.Claims.Arm64.KissatPlain.arm64_sat_nonvacuous"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Concrete non-vacuity SAT (X0 = 10#64) and UNSAT (X0 = 20#64) witnesses for AArch64 D-Plain."
+      "notes": "Concrete non-vacuity SAT (X0 = 10#64) and UNSAT (X0 = 20#64) witnesses for AArch64 D-Plain.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat",
+        "10_sat_existential"
+      ],
+      "witness": "arm64_unsat_nonvacuous ((x1)&(~x1)) + arm64_sat_nonvacuous ((x1))"
     },
     {
       "id": "kissat_plain_audit_x64",
@@ -346,10 +519,20 @@
         "audit_plain_x64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/kissat_plain.txt",
-      "notes": "Standalone expanded audit of x86-64 D-Plain correctness."
+      "notes": "Standalone expanded audit of x86-64 D-Plain correctness.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat",
+        "10_sat_existential",
+        "0_unknown_unverified"
+      ],
+      "witness": "audit_plain_x64_correct"
     },
     {
       "id": "bitblast_kb_x64_host",
@@ -362,10 +545,19 @@
         "LeanQbe.Claims.X64.Bitblast.kb_x64_unsat_of_host"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 bitblaster+Kissat plan fidelity soundness (kbCert)."
+      "notes": "Arbitrary-host x86-64 bitblaster+Kissat plan fidelity soundness (kbCert).",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat",
+        "other_unverified"
+      ],
+      "witness": "kb_x64_nv_unsat_run (BCONST false)"
     },
     {
       "id": "bitblast_kb_x64_nv",
@@ -377,10 +569,18 @@
         "LeanQbe.Claims.X64.Bitblast.kb_x64_nv_unsat_run"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Concrete certificate-host UNSAT execution witness for kbCert on x86-64."
+      "notes": "Concrete certificate-host UNSAT execution witness for kbCert on x86-64.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat"
+      ],
+      "witness": "kb_x64_nv_unsat_run (BCONST false on kbCert.host)"
     },
     {
       "id": "bitblast_kb_arm64_host",
@@ -393,10 +593,19 @@
         "LeanQbe.Claims.Arm64.Bitblast.kb_arm64_unsat_of_host"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 bitblaster+Kissat plan fidelity soundness (kbCert)."
+      "notes": "Arbitrary-host AArch64 bitblaster+Kissat plan fidelity soundness (kbCert).",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat",
+        "other_unverified"
+      ],
+      "witness": "kb_arm64_nv_unsat_run (BCONST false)"
     },
     {
       "id": "bitblast_kb_arm64_nv",
@@ -408,10 +617,18 @@
         "LeanQbe.Claims.Arm64.Bitblast.kb_arm64_nv_unsat_run"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Concrete certificate-host UNSAT execution witness for kbCert on AArch64."
+      "notes": "Concrete certificate-host UNSAT execution witness for kbCert on AArch64.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat"
+      ],
+      "witness": "kb_arm64_nv_unsat_run (BCONST false on kbCert.host)"
     },
     {
       "id": "bitblast_ba_x64",
@@ -425,10 +642,18 @@
         "LeanQbe.Claims.X64.Bitblast.ba_x64_entry_eventually_of_moduleOk"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Parameterized on (hM : ModuleOk Gamma ALinked.baMod); must remain marked compilation_only until ModuleOk is discharged."
+      "notes": "Parameterized on (hM : ModuleOk Gamma ALinked.baMod); must remain marked compilation_only until ModuleOk is discharged.",
+      "level": "L0",
+      "arch": "x64",
+      "verdicts": [
+        "none (ModuleOk unproved)"
+      ],
+      "witness": "none"
     },
     {
       "id": "bitblast_ba_arm64",
@@ -442,10 +667,18 @@
         "LeanQbe.Claims.Arm64.Bitblast.ba_arm64_entry_eventually_of_moduleOk"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Parameterized on (hM : ModuleOk Gamma ALinked.baMod); must remain marked compilation_only until ModuleOk is discharged."
+      "notes": "Parameterized on (hM : ModuleOk Gamma ALinked.baMod); must remain marked compilation_only until ModuleOk is discharged.",
+      "level": "L0",
+      "arch": "arm64",
+      "verdicts": [
+        "none (ModuleOk unproved)"
+      ],
+      "witness": "none"
     },
     {
       "id": "lrat_bytes_x64_host",
@@ -459,10 +692,19 @@
         "LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_unsat"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 LRAT proof checker soundness."
+      "notes": "Arbitrary-host x86-64 LRAT proof checker soundness.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "1_unsat_rup_only",
+        "0_reject"
+      ],
+      "witness": "lrat_check_bytes_x64_accepts + rejects"
     },
     {
       "id": "lrat_bytes_x64_nv",
@@ -475,10 +717,19 @@
         "LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_rejects"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Concrete x86-64 LRAT accept and reject witnesses."
+      "notes": "Concrete x86-64 LRAT accept and reject witnesses.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "1_unsat_rup_only",
+        "0_reject"
+      ],
+      "witness": "lrat_check_bytes_x64_accepts (3-step RUP) + rejects"
     },
     {
       "id": "lrat_bytes_arm64_host",
@@ -492,10 +743,19 @@
         "LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_unsat"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 LRAT proof checker soundness."
+      "notes": "Arbitrary-host AArch64 LRAT proof checker soundness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "1_unsat_rup_only",
+        "0_reject"
+      ],
+      "witness": "lrat_check_bytes_arm64_accepts + rejects"
     },
     {
       "id": "lrat_bytes_arm64_nv",
@@ -508,10 +768,19 @@
         "LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_rejects"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Concrete AArch64 LRAT accept and reject witnesses."
+      "notes": "Concrete AArch64 LRAT accept and reject witnesses.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "1_unsat_rup_only",
+        "0_reject"
+      ],
+      "witness": "lrat_check_bytes_arm64_accepts (3-step RUP) + rejects"
     },
     {
       "id": "arisca_x64_host",
@@ -525,10 +794,19 @@
         "LeanQbe.Claims.X64.Arisca.check_bytes_x64_sound"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 Arisca ART proof checker soundness."
+      "notes": "Arbitrary-host x86-64 Arisca ART proof checker soundness.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_prop_selected_by_art_word2",
+        "0_reject"
+      ],
+      "witness": "x64_nonvacuous ([0,0,0,0] termination only)"
     },
     {
       "id": "arisca_x64_nv",
@@ -540,10 +818,18 @@
         "LeanQbe.Claims.X64.Arisca.x64_nonvacuous"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Concrete x86-64 Arisca ART execution witness (conditional on termination)."
+      "notes": "Unconditional concrete x86-64 Arisca termination and framing witness on rejecting nvArtBytes = [0,0,0,0] (return register unconstrained).",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "termination_and_frame_only"
+      ],
+      "witness": "x64_nonvacuous ([0,0,0,0], rax unconstrained)"
     },
     {
       "id": "arisca_arm64_host",
@@ -556,10 +842,19 @@
         "LeanQbe.Claims.Arm64.Arisca.check_bytes_arm64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 45-fn Arisca ART proof checker soundness (entry_bound = 672B)."
+      "notes": "Arbitrary-host AArch64 45-fn Arisca ART proof checker soundness (entry_bound = 672B).",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_prop_selected_by_art_word2",
+        "0_reject"
+      ],
+      "witness": "arm64_nonvacuous ([0,0,0,0] termination only)"
     },
     {
       "id": "arisca_arm64_nv",
@@ -571,15 +866,23 @@
         "LeanQbe.Claims.Arm64.Arisca.arm64_nonvacuous"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Concrete AArch64 Arisca termination and framing witness on rejecting nvArtBytes = [0,0,0,0]."
+      "notes": "Concrete AArch64 Arisca termination and framing witness on rejecting nvArtBytes = [0,0,0,0].",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "termination_and_frame_only"
+      ],
+      "witness": "arm64_nonvacuous ([0,0,0,0], x0 unconstrained)"
     },
     {
       "id": "arisca_wasm_full_x64",
       "workstream": "Arisca",
-      "status": "landed",
+      "status": "parametric",
       "file": "LeanQbe/Claims/X64/Arisca.lean",
       "module": "LeanQbe.Claims.X64.Arisca",
       "theorems": [
@@ -587,15 +890,38 @@
         "LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_bytes_eventually"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Full SCC multi-chunk Arisca Wasm x86-64 machine soundness."
+      "notes": "Full SCC multi-chunk Arisca Wasm x86-64 machine soundness.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_prop_selected_by_spec",
+        "0_reject"
+      ],
+      "witness": "none (14 undischarged guest hypotheses)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hwf",
+        "hname",
+        "hmem",
+        "hft",
+        "hmemTopo/hcEntry",
+        "guestCert/guestChunks",
+        "hacyc",
+        "hchkExt/hcalls/hnd",
+        "hfEntry",
+        "hbound"
+      ]
     },
     {
       "id": "arisca_wasm_full_arm64",
       "workstream": "Arisca",
-      "status": "landed",
+      "status": "parametric",
       "file": "LeanQbe/Claims/Arm64/Arisca.lean",
       "module": "LeanQbe.Claims.Arm64.Arisca",
       "theorems": [
@@ -603,10 +929,33 @@
         "LeanQbe.Claims.Arm64.Arisca.ariscaArm64WasmFull_bytes_eventually"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Full SCC multi-chunk 47-fn Arisca Wasm AArch64 host-only parametric soundness."
+      "notes": "Full SCC multi-chunk 47-fn Arisca Wasm AArch64 host-only parametric soundness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_prop_selected_by_spec",
+        "0_reject"
+      ],
+      "witness": "none (14 undischarged guest hypotheses)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hwf",
+        "hname",
+        "hmem",
+        "hft",
+        "hmemTopo/hcEntry",
+        "guestCert/guestChunks",
+        "hacyc",
+        "hchkExt/hcalls/hnd",
+        "hfEntry",
+        "hbound"
+      ]
     },
     {
       "id": "wasm_sfi_safety",
@@ -619,10 +968,18 @@
         "LeanQbe.Claims.Core.WasmSfi.wasm_preserves_host_mem"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "Wasm SFI lowering ModuleOk theorem and host memory frame preservation (not functional Wasm conformance)."
+      "notes": "Wasm SFI lowering ModuleOk theorem and host memory frame preservation (not functional Wasm conformance).",
+      "level": "L1",
+      "arch": "core",
+      "verdicts": [
+        "sfi_mem_frame"
+      ],
+      "witness": "none (IR-only)"
     },
     {
       "id": "wasm_audit_x64_host",
@@ -635,10 +992,18 @@
         "x64_wasm_sum_safe"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
-      "headlines_file": "",
-      "notes": "Arbitrary-host x86-64 Wasm sandboxed multi-chunk execution safety."
+      "headlines_file": "scripts/headlines.d/wasm_layout.txt",
+      "notes": "Arbitrary-host x86-64 Wasm sandboxed multi-chunk execution safety.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "sfi_safe_status_0_1_2"
+      ],
+      "witness": "x64_wasm_sum_safe"
     },
     {
       "id": "wasm_audit_x64_cert",
@@ -650,10 +1015,18 @@
         "x64_wasm_host"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
-      "headlines_file": "",
-      "notes": "Certificate-host FnSpec theorem for Wasm sum_mix on x86-64."
+      "headlines_file": "scripts/headlines.d/wasm_layout.txt",
+      "notes": "Certificate-host FnSpec theorem for Wasm sum_mix on x86-64.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "sfi_safe_status_0_1_2"
+      ],
+      "witness": "x64_wasm_host (cert_host)"
     },
     {
       "id": "wasm_audit_arm64_host",
@@ -666,10 +1039,18 @@
         "arm_wasm_sum_safe"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
-      "headlines_file": "",
-      "notes": "Arbitrary-host AArch64 Wasm sandboxed multi-chunk execution safety."
+      "headlines_file": "scripts/headlines.d/wasm_layout.txt",
+      "notes": "Arbitrary-host AArch64 Wasm sandboxed multi-chunk execution safety.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "sfi_safe_status_0_1_2"
+      ],
+      "witness": "arm_wasm_sum_safe"
     },
     {
       "id": "wasm_audit_arm64_cert",
@@ -681,10 +1062,18 @@
         "arm_wasm_host"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
-      "headlines_file": "",
-      "notes": "Certificate-host FnSpec theorem for Wasm sum_mix on AArch64."
+      "headlines_file": "scripts/headlines.d/wasm_layout.txt",
+      "notes": "Certificate-host FnSpec theorem for Wasm sum_mix on AArch64.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "sfi_safe_status_0_1_2"
+      ],
+      "witness": "arm_wasm_host (cert_host)"
     },
     {
       "id": "vibesat_xor_f2",
@@ -697,10 +1086,18 @@
         "LeanQbe.Claims.Core.VibesatGf2.xorPackedRowSound_xor"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "Vibesat GF(2) packed XOR row soundness theorems."
+      "notes": "Vibesat GF(2) packed XOR row soundness theorems.",
+      "level": "L1",
+      "arch": "core",
+      "verdicts": [
+        "unsat_of_xorVars_nil"
+      ],
+      "witness": "none (pure GF(2) lemmas)"
     },
     {
       "id": "vibesat_wasm_pilot",
@@ -716,10 +1113,20 @@
         "LeanQbe.Claims.Core.VibesatGf2.host_wf"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "Vibesat 436-fn C0 host ModuleOk, IR execution UNSAT soundness/NV, and Wasm XorGauss SFI isolation (machine-code LinkedCerts are in LeanQbe/Claims/{X64,Arm64}/Vibesat.lean)."
+      "notes": "Vibesat 436-fn C0 host ModuleOk, IR execution UNSAT soundness/NV, and Wasm XorGauss SFI isolation (machine-code LinkedCerts are in LeanQbe/Claims/{X64,Arm64}/Vibesat.lean).",
+      "level": "L1",
+      "arch": "core",
+      "verdicts": [
+        "20_unsat",
+        "10_unverified",
+        "0_unknown_unverified"
+      ],
+      "witness": "vibesat_unsat_nv (unit_forced, host only)"
     },
     {
       "id": "vibesat_x64_bounds",
@@ -732,15 +1139,23 @@
         "LeanQbe.Claims.X64.Vibesat.vibesat_x64_entry_bound_le"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "SysV x86-64 entry stack bound (1768 <= 2048 B) for vibesat_solve_bytes."
+      "notes": "SysV x86-64 entry stack bound (1768 <= 2048 B) for vibesat_solve_bytes.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "stack_bound_1768"
+      ],
+      "witness": "vibesat_x64_entry_bound"
     },
     {
       "id": "vibesat_x64_host",
       "workstream": "VibesatGf2",
-      "status": "landed",
+      "status": "parametric",
       "file": "LeanQbe/Claims/X64/Vibesat.lean",
       "module": "LeanQbe.Claims.X64.Vibesat",
       "theorems": [
@@ -748,15 +1163,39 @@
         "LeanQbe.Claims.X64.Vibesat.vibesat_x64_linked_fnSpec"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-Host SysV x86-64 FnSpec linking vibesatX64HostCert with any validated acyclic Wasm XorGauss guest (<= 1048 B)."
+      "notes": "Arbitrary-Host SysV x86-64 FnSpec linking vibesatX64HostCert with any validated acyclic Wasm XorGauss guest (<= 1048 B).",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat",
+        "10_unverified",
+        "0_unknown_unverified"
+      ],
+      "witness": "none (parametric over guestCert)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hacyc",
+        "hext",
+        "hexits",
+        "hwf",
+        "hnm",
+        "hmem",
+        "hty",
+        "hfEntry",
+        "guestCert",
+        "hble"
+      ]
     },
     {
       "id": "vibesat_x64_closed",
       "workstream": "VibesatGf2",
-      "status": "landed",
+      "status": "parametric",
       "file": "LeanQbe/Claims/X64/Vibesat.lean",
       "module": "LeanQbe.Claims.X64.Vibesat",
       "theorems": [
@@ -766,10 +1205,38 @@
         "LeanQbe.Claims.X64.Vibesat.vibesat_x64_run_unsat"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Closed uniform-4B vibesatClosedHost SysV x86-64 UNSAT soundness, callee-saved/heap framing, and concrete %rax = 20#64 witness."
+      "notes": "Closed uniform-4B vibesatClosedHost SysV x86-64 UNSAT soundness, callee-saved/heap framing, and concrete %rax = 20#64 witness.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat",
+        "10_unverified",
+        "0_unknown_unverified"
+      ],
+      "witness": "vibesat_x64_run_unsat (unit_forced, 6144 B < 1 MiB, guest unreachable)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hacyc",
+        "hext",
+        "hexits",
+        "hwf",
+        "hnm",
+        "hmem",
+        "hty",
+        "hfEntry",
+        "guestCert",
+        "hble",
+        "hsmall",
+        "hndG",
+        "hokG",
+        "hdisj"
+      ]
     },
     {
       "id": "vibesat_arm64_bounds",
@@ -782,15 +1249,23 @@
         "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_entry_bound_le"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "AAPCS64 Arm64 entry stack bound (1536 <= 2048 B) for vibesat_solve_bytes."
+      "notes": "AAPCS64 Arm64 entry stack bound (1536 <= 2048 B) for vibesat_solve_bytes.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "stack_bound_1536"
+      ],
+      "witness": "vibesat_arm64_entry_bound"
     },
     {
       "id": "vibesat_arm64_host",
       "workstream": "VibesatGf2",
-      "status": "landed",
+      "status": "parametric",
       "file": "LeanQbe/Claims/Arm64/Vibesat.lean",
       "module": "LeanQbe.Claims.Arm64.Vibesat",
       "theorems": [
@@ -798,15 +1273,39 @@
         "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_linked_fnSpec"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-Host AAPCS64 Arm64 FnSpec linking vibesatArm64HostCert with any validated acyclic Wasm XorGauss guest (<= 864 B)."
+      "notes": "Arbitrary-Host AAPCS64 Arm64 FnSpec linking vibesatArm64HostCert with any validated acyclic Wasm XorGauss guest (<= 864 B).",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat",
+        "10_unverified",
+        "0_unknown_unverified"
+      ],
+      "witness": "none (parametric over guestCert)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hacyc",
+        "hext",
+        "hexits",
+        "hwf",
+        "hnm",
+        "hmem",
+        "hty",
+        "hfEntry",
+        "guestCert",
+        "hble"
+      ]
     },
     {
       "id": "vibesat_arm64_closed",
       "workstream": "VibesatGf2",
-      "status": "landed",
+      "status": "parametric",
       "file": "LeanQbe/Claims/Arm64/Vibesat.lean",
       "module": "LeanQbe.Claims.Arm64.Vibesat",
       "theorems": [
@@ -816,10 +1315,38 @@
         "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_run_unsat"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Closed uniform-4B vibesatClosedHost AAPCS64 Arm64 UNSAT soundness, callee-saved/heap framing, and concrete x0 = 20#64 witness."
+      "notes": "Closed uniform-4B vibesatClosedHost AAPCS64 Arm64 UNSAT soundness, callee-saved/heap framing, and concrete x0 = 20#64 witness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat",
+        "10_unverified",
+        "0_unknown_unverified"
+      ],
+      "witness": "vibesat_arm64_run_unsat (unit_forced, 6144 B < 1 MiB, guest unreachable)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hacyc",
+        "hext",
+        "hexits",
+        "hwf",
+        "hnm",
+        "hmem",
+        "hty",
+        "hfEntry",
+        "guestCert",
+        "hble",
+        "hsmall",
+        "hndG",
+        "hokG",
+        "hdisj"
+      ]
     },
     {
       "id": "lcnf_perceus",
@@ -831,10 +1358,19 @@
         "LeanQbe.Claims.Core.Lcnf.perceus_sound"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "LCNF Perceus reference-counting pass soundness."
+      "notes": "LCNF Perceus reference-counting pass soundness.",
+      "level": "L1",
+      "arch": "core",
+      "verdicts": [
+        "HModuleOk_of_PModuleOk"
+      ],
+      "witness": "none",
+      "generic_compiler_theorem": true
     },
     {
       "id": "lcnf_lowering_core",
@@ -847,10 +1383,19 @@
         "LeanQbe.Claims.Core.Lcnf.rtC0CoreMod_moduleOk"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "First-order LCNF lowering + 80-fn C0 runtime ModuleOk theorems (out-of-kernel lcnf_of_lean!, external float primitives)."
+      "notes": "First-order LCNF lowering + 80-fn C0 runtime ModuleOk theorems (out-of-kernel lcnf_of_lean!, external float primitives).",
+      "level": "L1",
+      "arch": "core",
+      "verdicts": [
+        "ModuleOk"
+      ],
+      "witness": "none (rtC0CoreMod dimension examples only)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "lcnf_sem_e2e",
@@ -864,10 +1409,19 @@
         "LeanQbe.T.LeanLCNF.Sem.lean_fn_compiled_scc"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/lcnf.txt",
-      "notes": "End-to-end Lean LCNF compiler theorems quantified on cert.host."
+      "notes": "End-to-end Lean LCNF compiler theorems quantified on cert.host.",
+      "level": "L2",
+      "arch": "core",
+      "verdicts": [
+        "return_encoded_val"
+      ],
+      "witness": "none (cert_host)",
+      "generic_compiler_theorem": true
     },
     {
       "id": "lcnf_e2e_cert_x64",
@@ -883,10 +1437,18 @@
         "LeanQbeTest.T.LcnfE2ECertX64.e2eTreeSizeX64_fnSpec"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/lcnf.txt",
-      "notes": "Concrete x86-64 compiled Lean LCNF example certificate FnSpec theorems."
+      "notes": "Concrete x86-64 compiled Lean LCNF example certificate FnSpec theorems.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "return_encoded_val"
+      ],
+      "witness": "none in Claims (runs in Test)"
     },
     {
       "id": "lcnf_rt_c0_x64",
@@ -903,10 +1465,18 @@
         "LeanQbe.Claims.X64.LcnfRuntime.mutRecDemoX64_roseSum_sample_run"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "x86-64 Lean LCNF C0 runtime certificate (80 functions, <= 272 B) and 5 E2E executable demo witnesses."
+      "notes": "x86-64 Lean LCNF C0 runtime certificate (80 functions, <= 272 B) and 5 E2E executable demo witnesses.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "return_q_or_panic"
+      ],
+      "witness": "recDemo + treeDemo + mutRecDemo (rt=0, cert_host)"
     },
     {
       "id": "lcnf_e2e_cert_arm64",
@@ -927,10 +1497,18 @@
         "LeanQbe.Claims.Arm64.LcnfRuntime.recDemoArm64_listSum_10_20_30_run"
       ],
       "layout": "cert_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "AArch64 80-fn rtC0CoreArm64Cert + 5 compiled Lean LCNF E2E FnSpec theorems (uniform cert.host layout)."
+      "notes": "AArch64 80-fn rtC0CoreArm64Cert + 5 compiled Lean LCNF E2E FnSpec theorems (uniform cert.host layout).",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "return_encoded_val"
+      ],
+      "witness": "recDemoArm64_listSum_10_20_30_run (rt=0, hand-proved spec)"
     },
     {
       "id": "kernels_chacha_x64",
@@ -942,10 +1520,18 @@
         "LeanQbe.Claims.X64.Kernels.chacha20Block_x64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 ChaCha20 SIMD kernel correctness."
+      "notes": "Arbitrary-host x86-64 ChaCha20 SIMD kernel correctness.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "1block_perm_void"
+      ],
+      "witness": "rfc8439_vector_x64_nonvacuous (64 B vector)"
     },
     {
       "id": "kernels_chacha_arm64",
@@ -957,10 +1543,18 @@
         "LeanQbe.Claims.Arm64.Kernels.chacha20Block_arm64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 scalarized ChaCha20 kernel correctness."
+      "notes": "Arbitrary-host AArch64 scalarized ChaCha20 kernel correctness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "1block_perm_void"
+      ],
+      "witness": "rfc8439_vector_arm64_nonvacuous (64 B vector)"
     },
     {
       "id": "kernels_bignum_x64",
@@ -974,10 +1568,18 @@
         "LeanQbe.Claims.X64.Kernels.subMod25519_x64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 Curve25519 bignum kernel correctness."
+      "notes": "Arbitrary-host x86-64 Curve25519 bignum kernel correctness.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "per_op_void"
+      ],
+      "witness": "mul4x4_x64_nonvacuous"
     },
     {
       "id": "kernels_bignum_arm64",
@@ -991,10 +1593,18 @@
         "LeanQbe.Claims.Arm64.Kernels.subMod25519_arm64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 Curve25519 bignum kernel correctness."
+      "notes": "Arbitrary-host AArch64 Curve25519 bignum kernel correctness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "per_op_void"
+      ],
+      "witness": "addMod25519_arm64_nonvacuous"
     },
     {
       "id": "kernels_unionfind_x64",
@@ -1008,10 +1618,19 @@
         "LeanQbe.Claims.X64.Kernels.unionInline_x64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 Union-Find kernel correctness."
+      "notes": "Arbitrary-host x86-64 Union-Find kernel correctness.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "find_rep",
+        "union_merge"
+      ],
+      "witness": "none in Claims"
     },
     {
       "id": "kernels_unionfind_arm64",
@@ -1024,10 +1643,19 @@
         "LeanQbe.Claims.Arm64.Kernels.union_arm64_correct"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Arbitrary-host AArch64 Union-Find kernel correctness."
+      "notes": "Arbitrary-host AArch64 Union-Find kernel correctness.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "find_rep",
+        "union_merge"
+      ],
+      "witness": "union_arm64_nonvacuous"
     },
     {
       "id": "workloads_audit_x64",
@@ -1045,10 +1673,20 @@
         "WorkloadsAuditX64.audit_union_in"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/amd64.txt",
-      "notes": "Standalone expanded x86-64 workloads audit headlines."
+      "notes": "Standalone expanded x86-64 workloads audit headlines.",
+      "level": "L2",
+      "arch": "x64",
+      "verdicts": [
+        "per_op_void",
+        "find_rep",
+        "union_merge"
+      ],
+      "witness": "in WorkloadsAuditX64"
     },
     {
       "id": "workloads_audit_arm64",
@@ -1066,15 +1704,25 @@
         "WorkloadsAuditArm64.audit_union_in"
       ],
       "layout": "arbitrary_host",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/arm64.txt",
-      "notes": "Standalone expanded AArch64 workloads audit headlines."
+      "notes": "Standalone expanded AArch64 workloads audit headlines.",
+      "level": "L2",
+      "arch": "arm64",
+      "verdicts": [
+        "per_op_void",
+        "find_rep",
+        "union_merge"
+      ],
+      "witness": "in WorkloadsAuditArm64"
     },
     {
       "id": "bootstrap0_cert",
       "workstream": "Bootstrap0",
-      "status": "landed",
+      "status": "compilation_only",
       "file": "LeanQbe/Claims/X64/Bootstrap0.lean",
       "module": "LeanQbe.Claims.X64.Bootstrap0",
       "theorems": [
@@ -1084,15 +1732,23 @@
         "LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le_max"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Self-hosted Bootstrap0 compiler compilation certificates and stack-bound witnesses (204 linked functions = 80 rtC0CoreMod + 124 leanqbe0Mod0)."
+      "notes": "L0 compilation-only stack-bound (<= 1136 B) and syntactic checks for separate baseline compiler leanqbe0Compile (124 baseline fns + 80 rtC0CoreMod = 204 fns); not WS1 compileModule and 0 behavioral/WP proofs.",
+      "level": "L0",
+      "arch": "x64",
+      "verdicts": [
+        "none (compilation_only)"
+      ],
+      "witness": "none (0 WP/FnSpec proofs)"
     },
     {
       "id": "xed_db_semantics",
       "workstream": "Xed",
-      "status": "landed",
+      "status": "metatheory_only",
       "file": "LeanQbe/Claims/Core/Xed.lean",
       "module": "LeanQbe.Claims.Core.Xed",
       "theorems": [
@@ -1102,25 +1758,44 @@
         "LeanQbe.Claims.Core.Xed.decodeOne_complete"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "XED decode semantics (conditional on hWf : XedDb.Wf db, unproved for the 11,018-form DB or 3 shards; XedMatchesKraken correspondence remains WIP)."
+      "notes": "Decoder metatheory conditional on unproved hWf : XedDb.Wf db (0 LoweredXedDb terms in library; XedMatchesKraken unimplemented).",
+      "level": "L0",
+      "arch": "core",
+      "verdicts": [
+        "none (conditional on XedDb.Wf)"
+      ],
+      "witness": "none (XedMode.long64.toNat = 2 only)"
     },
     {
       "id": "export_cnf_sound",
       "workstream": "Kissat",
-      "status": "landed",
+      "status": "ir_conditional",
       "file": "LeanQbe/Claims/Core/ExportCnf.lean",
       "module": "LeanQbe.Claims.Core.ExportCnf",
       "theorems": [
         "LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "IR-only 12-fn module (4 assumed externs) proving UNSAT preservation for kissat_simplify_export_bytes_body (not full equisatisfiability, not LinkedCert)."
+      "notes": "IR-only 12-fn wrapper conditional on hMemInit and hLoaded (whose spec kissatSimplifyExportLoadedSpec already assumes cnfOut.Unsat -> F0.Unsat); ExportCnfEntryProof0 unlinked here.",
+      "level": "L1",
+      "arch": "core",
+      "verdicts": [
+        "20_unsat",
+        "10_sat_unverified",
+        "1_unsat_pres",
+        "0_err"
+      ],
+      "witness": "none (example counts only)"
     },
     {
       "id": "cec_core",
@@ -1140,10 +1815,20 @@
         "LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv"
       ],
       "layout": "n/a",
-      "forbid_hypotheses": ["ModuleOk"],
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "CEC v2 Kitten+Kissat 35-fn core ModuleOk, closed 517-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts belong in M4)."
+      "notes": "CEC v2 Kitten+Kissat 35-fn core ModuleOk, closed 517-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts belong in M4).",
+      "level": "L1",
+      "arch": "core",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cec_check_bytes_accept_nv + cex_nv (0-gate miter)"
     }
   ]
 }

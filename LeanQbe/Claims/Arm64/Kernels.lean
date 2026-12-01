@@ -6,17 +6,29 @@ public import LeanQbe.T.Arm64.UnionFind
 /-!
 # Verified Algorithmic Kernels on AAPCS64 (`LeanQbe/Claims/Arm64/Kernels.lean`)
 
-## Plain-English Claim
-1. **Scalarized ChaCha20**: `chacha20Block_arm64_correct` (`keepsPacked v4i32 = false`) computes
-   `rfcChaCha20Core init` into `out` on any `[hh : Host]`; `rfc8439_vector_arm64_nonvacuous`
-   checks RFC 8439 §2.3.2 across all 64 bytes.
-2. **Curve25519 4-limb arithmetic**: `mul4x4_arm64_correct`, `addMod25519_arm64_correct`,
-   `subMod25519_arm64_correct` on `[hh : Host]`, plus witness `addMod25519_arm64_nonvacuous`.
-3. **Union-Find**: `find_arm64_correct`, `union_arm64_correct`, and `union_arm64_nonvacuous`.
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)**.
 
-## Trusted Definitions (TCB) & Explicit Non-Claims / Known Gaps (at `7b775244`)
+## Plain-English Claim
+1. **Scalarized ChaCha20 single-block permutation (`chacha20Block_arm64_correct`)**: Computes
+   `rfcChaCha20Core init` into `out` (`keepsPacked v4i32 = false`, `out` disjoint from `inp`) on
+   any `[hh : Host]`; `rfc8439_vector_arm64_nonvacuous` checks RFC 8439 §2.3.2 on one 64B block.
+2. **Curve25519 primitives**: Unreduced 4×4→8 limb multiplication (`mul4x4_arm64_correct`) and
+   mod `p25519` add/sub (`addMod25519_arm64_correct`, `subMod25519_arm64_correct`) on `[hh : Host]`
+   with disjoint operands, plus witness `addMod25519_arm64_nonvacuous`.
+3. **Union-Find per-operation triples**: `find_arm64_correct`, `union_arm64_correct`, and
+   `union_arm64_nonvacuous`.
+
+## Trusted Definitions (TCB) & Explicit Non-Claims / Known Gaps
 * `rfcChaCha20Core`, `limbsVal`, `p25519`, `uf`, `merge`, `Forest`, Kraken AArch64 (`Mem 64`).
-* On AAPCS64 (`VReg := Empty`), `v4i32` lowers to GPRs; non-vacuity binds `*.host` (`std3`).
+* **No constant-time / side-channel claim**: Functional I/O only; timing/cache side-channels
+  are NOT modeled or proved (notwithstanding source docstrings in `BignumProg.lean`).
+* **Scope of primitives & NV witnesses**: ChaCha20 is 1-block only (not full stream/AEAD);
+  `mul4x4` is unreduced (cannot chain directly; no X25519 scalar mult; no `mul4x4` NV here);
+  Union-Find proves per-op triples only (no `unionInline` on Arm64; `union_arm64_nonvacuous` does
+  not call `find` afterwards).
+* **Kraken assembly-level (`step1` over directives)**: On AAPCS64 (`VReg := Empty`), `v4i32`
+  lowers to GPRs; NV runs fix `*.host`. Standard Lean kernel axioms (`std3`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.Kernels
@@ -180,19 +192,61 @@ theorem union_arm64_nonvacuous : letI : Host := ufHost
   T.Arm64.UnionFind.union_arm64_nonvacuous
 end
 
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.chacha20BlockSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.chacha20BlockSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.rfcChaCha20Core_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.rfcChaCha20Core_def
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.p25519_def' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.p25519_def
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.limbsVal_def' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.limbsVal_def
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.uf_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.uf_def
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.merge_def' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.merge_def
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.chacha20Block_arm64_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.chacha20Block_arm64_correct
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.rfc8439_vector_arm64_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.rfc8439_vector_arm64_nonvacuous
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.mul4x4_arm64_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.mul4x4_arm64_correct
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.addMod25519_arm64_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.addMod25519_arm64_correct
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.subMod25519_arm64_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.subMod25519_arm64_correct
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.addMod25519_arm64_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.addMod25519_arm64_nonvacuous
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.find_arm64_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.find_arm64_correct
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.union_arm64_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.union_arm64_correct
+/-- info: 'LeanQbe.Claims.Arm64.Kernels.union_arm64_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Kernels.union_arm64_nonvacuous
 end LeanQbe.Claims.Arm64.Kernels

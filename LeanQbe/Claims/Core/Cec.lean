@@ -11,6 +11,8 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 /-!
 # CEC v2 Kitten+Kissat Combinational Equivalence Checker (`LeanQbe/Claims/Core/Cec.lean`)
 
+**Assurance Level:** **L1** (arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness).
+
 ## Plain-English Claim
 1. `cec_moduleOk` & `cecCoreModule_wf`: The `35`-function CEC v2 C0 core module (`cecCoreModule`,
    `12` typed externs into Bitblast Core + Kissat/Kitten, `0` LRAT externs, `0` exits) satisfies
@@ -40,13 +42,16 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
   `cecPlanLinkedMod` (restated inline below).
 
 ## Explicit Non-Claims / Known Gaps
-* **Core IR scope & machine-code claims**: This file establishes arch-free C0 typed-IR `ModuleOk`
-  and `Func.wp` soundness; dual-arch x86-64 / AArch64 `LinkedCert` machine-code soundness and
-  stack-bound claims belong in `LeanQbe/Claims/{X64,Arm64}/Cec.lean` (`M4`).
-* **ARiSCA cut-cone path & Kitten/Kissat completeness**: Bundled ARiSCA cut-cone verification
-  (`CEC_OP_EQUIV_ART_CUT`) belongs in `M3`; `NV-1` exercises the closed `517`-function Tier-0
-  accept (`20#64`) and `CEX_PI` (`10#64`) paths (Kitten/Kissat SAT-solver completeness is not
-  claimed). Standard Lean kernel axioms (`≤ std3`) only.
+* **Core IR scope only (no Kraken assembly / machine-byte proof here)**: This file establishes
+  arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness; dual-arch x86-64 / AArch64 `LinkedCert`
+  Kraken assembly-level claims belong in `LeanQbe/Claims/{X64,Arm64}/Cec.lean`.
+* **0-gate NV witness, ARiSCA cut-cone & SAT completeness**: `NV-1` (`cec_check_bytes_accept_nv`,
+  `cec_check_bytes_cex_nv`) exercises the closed `517`-function Tier-0 accept (`20#64`) and
+  `CEX_PI` (`10#64`) paths on a `0`-gate miter (`outputs = [(2, 2)]`), exercising neither Kitten
+  nor Kissat SAT search. Bundled ARiSCA cut-cone verification (`CEC_OP_EQUIV_ART_CUT`) is not
+  proved here, and Kitten/Kissat SAT-solver completeness is not claimed.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -278,14 +283,41 @@ theorem cec_check_bytes_cex_nv :
 
 end
 
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_moduleOk
+/-- info: 'LeanQbe.Claims.Core.Cec.cecCoreModule_wf' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cecCoreModule_wf
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_linked_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_linked_moduleOk
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_planLinked_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_planLinked_moduleOk
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_check_bytes_linked_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_linked_sound
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_nv_parse_equiv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_nv_parse_equiv
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_nv_parse_nonequiv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_nv_parse_nonequiv
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_check_bytes_accept_nv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_accept_nv
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv
 
 end LeanQbe.Claims.Core.Cec

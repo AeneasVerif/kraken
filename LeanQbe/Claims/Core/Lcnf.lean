@@ -7,6 +7,9 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 /-!
 # Lean LCNF Pipeline & Runtime Soundness (`LeanQbe/Claims/Core/Lcnf.lean`)
 
+**Assurance Level:** **L1** (uncomposed IR/LCNF pipeline halves: `RcCheck` checker soundness,
+first-order lowering `ModuleOk`, and `80`-function C0 runtime `ModuleOk`).
+
 ## Plain-English Claim
 1. `perceus_sound`: Perceus reference-counting verification (`RcCheck m = true`,
    `perceusModWf m = true`) lifts pure functional correctness (`PModuleOk Δp m`) into heap
@@ -23,17 +26,19 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
   `ModuleOk`, restated inline in `section KeyDefinitions` via kernel-checked equivalences).
 * Lowering and runtime linking (`lowerModule`, `linkLcnfWithRtC0`, `rtC0CoreEnv`).
 
-## Explicit Non-Claims / Known Gaps (at `d0ed72e5`)
-* **First-order, non-self-looping fragment**: `lowerModule_moduleOk` requires
-  `m.inFirstOrderFragment = true` and `hasSelfTail ... = false` (higher-order PAP/closure calls
-  and general self/mutual recursion use separate theorems or remain outside this contract).
-* **Out-of-kernel meta extraction**: `lcnf_of_lean!` translates Lean 4 kernel terms into `LcModule`
-  outside the Lean kernel and is checked by differential testing rather than a kernel proof.
-* **External float primitives**: `3` of the `38` `Lower.rtCalls` entries (`lcnf_float_bin`,
-  `lcnf_float_un`, `lcnf_float_of_sci`) are external to `rtC0CoreMod` (`80` functions) and remain
-  trusted specifications when linking float-using LCNF programs.
-* Concrete x86-64/AArch64 target certificates (`lean_fn_compiled_*` / `LcnfE2ECert*`) live outside
-  `Claims/Core/`. Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+## Explicit Non-Claims / Known Gaps
+* **Uncomposed IR halves & fragment restrictions**: `perceus_sound` checks Lean's own RC
+  annotations (`RcCheck` with `HandlesRcSound` `≤` monotonicity, not an RC insertion pass or
+  leak-freedom proof). `inFirstOrderFragment` excludes `reset`/`reuse`/`isShared`/`oset`, and
+  `lowerModule_moduleOk` requires `hasSelfTail ... = false`; composed end-to-end theorems
+  (`lean_fn_compiled_*` in `LeanLCNF/Sem/E2E.lean`) and target certificates (`LcnfRuntime.lean`)
+  live outside `Claims/Core/`.
+* **Out-of-kernel meta extraction & float externs**: `lcnf_of_lean!` translates Lean 4 kernel
+  terms into `LcModule` outside the Lean kernel. Three float runtime ops (`lcnf_float_bin`,
+  `lcnf_float_un`, `lcnf_float_of_sci`) remain external to `rtC0CoreMod`.
+* **Non-vacuity**: Only `rtC0CoreMod` dimension checks (`example`) appear here (0 runtime runs).
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -182,8 +187,17 @@ example : rtC0CoreMod.fns.length = 80 := rtC0CoreFns_length
 example : rtC0CoreMod.externs = [] := rtC0CoreMod_externs_nil
 example : rtC0CoreMod.exits = ["lcnf_panic"] := rtC0CoreMod_exits_eq
 
+/-- info: 'LeanQbe.Claims.Core.Lcnf.perceus_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Lcnf.perceus_sound
+/-- info: 'LeanQbe.Claims.Core.Lcnf.lowerModule_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Lcnf.lowerModule_moduleOk
+/-- info: 'LeanQbe.Claims.Core.Lcnf.rtC0CoreMod_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Lcnf.rtC0CoreMod_moduleOk
 
 end LeanQbe.Claims.Core.Lcnf

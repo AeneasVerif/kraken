@@ -10,22 +10,34 @@ public import LeanQbe.T.Amd64.Litmus
 /-!
 # SysV x86-64 Backend Contracts & Linked Certificate Soundness (`LeanQbe/Claims/X64/Compiler.lean`)
 
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)** for
+`linkedCert_x64_fnSpec`, `isEven_x64_correct`, and `tracer_x64_correct`; concrete non-vacuity runs
+fix `*.host` (`x64UniformLayout`).
+
 ## Plain-English Claim
 1. **Target contracts (`x64_gprSpec`, `x64_vecSpec`, `x64_frameSpec`, `x64_labelClean`,
    `x64Target_toIsa`, `x64SupportsOp_parity`):** GPR/SIMD isel, frame, regalloc, ISA, legalization.
 2. **Arbitrary-host module soundness (`linkedCert_x64_fnSpec`):** Any closed acyclic `LinkedCert`
    on any `[hh : Host]` (`IsInfixAt`, `LabelsUnique`) yields `x64Target.Defined` and `FnSpec`.
-3. **Closed recursive & stateful workloads:** `isEven`, `recSum`, and `tracer` satisfy `arbitrary`
-   `Host` correctness plus concrete runs (`isEven(4) = 1`, `recSum(3, 5) = 6`, `tracer = 42`).
+3. **Closed recursive & stateful workloads:** `isEven` and `tracer` satisfy arbitrary-`Host`
+   Kraken assembly-level correctness, with concrete single-verdict runs on `*.host`
+   (`isEven(4) = 1`, `recSum(3, 5) = 6`, `tracer = 42`; `recSum` has only a concrete run here).
 
 ## Trusted Definitions (TCB)
 * Kraken x86-64 ISA & separation memory (`x64Mach`, `x64Target`, `Host`, `step1`, `Eventually`),
   QBE IR semantics (`Module`, `Func.wp`, `Env`, `LinkedCert`).
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* Requires caller `checkAcyclic`, `Wf`, `LegalSigAll`, & `Func.wp`; SCCs use `MainCertScc`.
-* Arbitrary-`Host` quantifies over symbolic `Host.prog`; binary/JIT emission lives in `AsmAndJit`.
-  Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+## Explicit Non-Claims / Known Gaps
+* **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Arbitrary-`Host`
+  quantifies over symbolic `Host.prog` directives; static byte-image refinement and JIT/ELF
+  bridges live in `AsmAndJit.lean`.
+* **Residual obligations & missing general `compile_x64_sound`**: `linkedCert_x64_fnSpec` takes
+  `checkAcyclic`, `Wf`, `LegalSigAll`, and `Func.wp`; SCCs use `MainCertScc`. General
+  `compile_x64_sound` is not surfaced here.
+* **ABI & witness scope**: `AbiGprHolds` requires 64-bit zero-extended sub-64-bit args; `Restored`
+  omits `DF`/`MXCSR`. Non-vacuity witnesses omit negative verdicts (`isEven 5 = 0`) and exit paths.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -157,7 +169,8 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
       x64LegalTarget.isLegalOp .sha256msg2 false = false) :=
   LeanQbe.T.Amd64.x64SupportsOp_parity t hp imm u1 u2 u3 uSha1 uSha2
 
-/-- Arbitrary-`Host` machine-code soundness for any closed acyclic SysV x86-64 `LinkedCert`. -/
+/-- Arbitrary-`Host` Kraken assembly-level soundness for any closed acyclic SysV x86-64
+`LinkedCert`. -/
 theorem linkedCert_x64_fnSpec {mod : Module} {nX maxBound : Nat}
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound)
     (h : _root_.Host) (Γ : Env) (k₀ : Nat) (hc : cert.code.IsInfixAt h.prog k₀)
@@ -170,7 +183,7 @@ theorem linkedCert_x64_fnSpec {mod : Module} {nX maxBound : Nat}
       x64Target.FnSpec h f.name (Γ f.name f.as f.rs) (cert.bound f.name) nX :=
   cert.fnSpec_noExit_of_legalSigAll h Γ k₀ hc hu hacyc hwf hleg hwp hf hnoex
 
-/-- Arbitrary-`Host` mutually-recursive `isEven` machine correctness (`n ≤ k ≤ 32`). -/
+/-- Arbitrary-`Host` mutually-recursive `isEven` Kraken assembly-level spec (`n ≤ k ≤ 32`). -/
 theorem isEven_x64_correct [hh : Host] (k₀ : Nat)
     (hc : LinkRec.evenOddCompiled.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
     {k : Nat} (hk : k ≤ 32) (n : BitVec 64) (hn : n.toNat ≤ k) (s : MachineData) (ra : Int64)
@@ -229,23 +242,76 @@ theorem tracer_x64_nonvacuous :
 
 end
 
+/-- info: 'LeanQbe.Claims.X64.Compiler.x64Target_Defined_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64Target_Defined_def
+/-- info: 'LeanQbe.Claims.X64.Compiler.x64Target_FnSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64Target_FnSpec_def
+/-- info: 'LeanQbe.Claims.X64.Compiler.Env_ofModule_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.Env_ofModule_def
+/-- info: 'LeanQbe.Claims.X64.Compiler.legalEnv_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.legalEnv_def
+/-- info: 'LeanQbe.Claims.X64.Compiler.Rega_NoLab_def' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.Rega_NoLab_def
+/-- info: 'LeanQbe.Claims.X64.Compiler.isEvenVal_def' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.isEvenVal_def
+/-- info: 'LeanQbe.Claims.X64.Compiler.x64_gprSpec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64_gprSpec
+/-- info: 'LeanQbe.Claims.X64.Compiler.x64_vecSpec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64_vecSpec
+/-- info: 'LeanQbe.Claims.X64.Compiler.x64_frameSpec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64_frameSpec
+/-- info: 'LeanQbe.Claims.X64.Compiler.x64_labelClean' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64_labelClean
+/-- info: 'LeanQbe.Claims.X64.Compiler.x64Target_toIsa' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64Target_toIsa
+/-- info: 'LeanQbe.Claims.X64.Compiler.x64SupportsOp_parity' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64SupportsOp_parity
+/-- info: 'LeanQbe.Claims.X64.Compiler.linkedCert_x64_fnSpec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.linkedCert_x64_fnSpec
+/-- info: 'LeanQbe.Claims.X64.Compiler.isEven_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.isEven_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Compiler.tracer_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.tracer_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Compiler.isEven_4_x64_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.isEven_4_x64_nonvacuous
+/-- info: 'LeanQbe.Claims.X64.Compiler.recSum_normal_x64_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.recSum_normal_x64_nonvacuous
+/-- info: 'LeanQbe.Claims.X64.Compiler.tracer_x64_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.tracer_x64_nonvacuous
 
 end LeanQbe.Claims.X64.Compiler

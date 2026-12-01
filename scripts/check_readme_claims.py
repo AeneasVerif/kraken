@@ -43,7 +43,31 @@ _POSITIVE_CLAIM_RE = re.compile(
     re.IGNORECASE,
 )
 _FORBIDDEN_CLAIMS_TOKENS_RE = re.compile(
-    r"\b(sorry|admit|axiom|unsafe|native_decide|bv_decide)\b"
+    r"\b(sorry|admit|axiom|unsafe|native_decide|bv_decide|opaque|partial|"
+    r"ofReduceBool|ofReduceNat|trustCompiler|macro|macro_rules|elab|elab_rules)\b"
+)
+_FORBIDDEN_CLAIMS_ATTR_RE = re.compile(
+    r"@\[[^\]]*\b(?:implemented_by|extern)\b"
+)
+_BARE_PRINT_AXIOMS_ALLOWLIST = frozenset(
+    {
+        "LeanQbe/Claims/X64/Arisca.lean",
+        "LeanQbe/Claims/Arm64/Arisca.lean",
+        "LeanQbe/Claims/Core/VibesatGf2.lean",
+        "LeanQbe/Claims/Core/Xed.lean",
+        "LeanQbe/Claims/Core/WasmSfi.lean",
+        "LeanQbe/Claims/Arm64/Compiler.lean",
+    }
+)
+_KEY_DEFINITIONS_RE = re.compile(r"\bsection\s+KeyDefinitions\b")
+_ANY_PRINT_AXIOMS_RE = re.compile(r"#print\s+axioms\b")
+_GUARDED_PRINT_AXIOMS_RE = re.compile(
+    r"#guard_msgs(?:\s*\([^)]*\))?\s+in\s+#print\s+axioms\b"
+)
+_VALID_CLAIM_LEVELS = frozenset({"L0", "L1", "L2", "L3", "L4", "L5"})
+_VALID_CLAIM_ARCHES = frozenset({"core", "x64", "arm64"})
+_VALID_CLAIM_STATUSES = frozenset(
+    {"landed", "parametric", "compilation_only", "metatheory_only", "ir_conditional"}
 )
 _IMPORT_STMT_RE = re.compile(
     r"^\s*(?:(?:public|meta)\s+)*import\s+([A-Za-z0-9_.']+)"
@@ -578,13 +602,41 @@ def _match_declaration(decls: list[dict[str, Any]], theorem_name: str) -> dict[s
     return None
 
 
-def check_manifest_claims(root: Path, claims: list[dict[str, Any]]) -> list[str]:
-    """Check 4: Validate every claim file, theorem existence, arbitrary_host, and forbid_hypotheses."""
+def check_manifest_claims(
+    root: Path, claims: list[dict[str, Any]], *, require_v2_meta: bool = False
+) -> list[str]:
+    """Check 4: Validate claim files, metadata, theorem existence, arbitrary_host, and hyps."""
     errors: list[str] = []
     parsed_cache: dict[Path, list[dict[str, Any]]] = {}
 
     for claim in claims:
         cid = claim.get("id", "<unknown>")
+        status = claim.get("status", "")
+        if require_v2_meta or "status" in claim:
+            if status not in _VALID_CLAIM_STATUSES:
+                errors.append(f"claim '{cid}': invalid status '{status}'")
+        if require_v2_meta or "level" in claim:
+            if claim.get("level") not in _VALID_CLAIM_LEVELS:
+                errors.append(f"claim '{cid}': invalid or missing 'level' ({claim.get('level')!r})")
+        if require_v2_meta or "arch" in claim:
+            if claim.get("arch") not in _VALID_CLAIM_ARCHES:
+                errors.append(f"claim '{cid}': invalid or missing 'arch' ({claim.get('arch')!r})")
+        if require_v2_meta or "verdicts" in claim:
+            verdicts = claim.get("verdicts")
+            if not isinstance(verdicts, list) or not verdicts or not all(
+                isinstance(v, str) and v for v in verdicts
+            ):
+                errors.append(f"claim '{cid}': 'verdicts' must be a non-empty list of strings")
+        if require_v2_meta or "witness" in claim:
+            witness = claim.get("witness")
+            if not isinstance(witness, str) or not witness.strip():
+                errors.append(f"claim '{cid}': 'witness' must be a non-empty string")
+        if status == "parametric":
+            undisch = claim.get("undischarged_for_shipped")
+            if not isinstance(undisch, list) or not undisch:
+                errors.append(
+                    f"claim '{cid}': parametric claim must declare non-empty 'undischarged_for_shipped'"
+                )
         rel_file = claim.get("file", "")
         if not rel_file:
             errors.append(f"claim '{cid}': missing 'file'")
@@ -642,13 +694,14 @@ def check_manifest_claims(root: Path, claims: list[dict[str, Any]]) -> list[str]
 
 
 def check_claims_dir_hygiene(root: Path) -> list[str]:
-    """Check 5: Enforce <=400 lines, 0 sorry/axiom/unsafe, and strict ISA isolation in LeanQbe/Claims/."""
+    """Check 5: Enforce <=400 lines, TCB bans, KeyDefinitions, #guard_msgs, and ISA isolation."""
     claims_dir = root / "LeanQbe" / "Claims"
     if not claims_dir.is_dir():
         return []
     errors: list[str] = []
     for path in sorted(claims_dir.rglob("*.lean")):
         rel = path.relative_to(root)
+        rel_posix = rel.as_posix()
         raw = path.read_text(encoding="utf-8")
         lines = raw.splitlines()
         if len(lines) > CLAIMS_MAX_LINES:
@@ -659,6 +712,23 @@ def check_claims_dir_hygiene(root: Path) -> list[str]:
         stripped = strip_lean_comments_and_strings(raw)
         rel_parts = path.relative_to(claims_dir).parts
         dir_parts = rel_parts[:-1]
+
+        if not _KEY_DEFINITIONS_RE.search(stripped):
+            errors.append(f"{rel}: Claims/ file missing 'section KeyDefinitions'")
+
+        any_pa = len(_ANY_PRINT_AXIOMS_RE.findall(stripped))
+        guarded_pa = len(_GUARDED_PRINT_AXIOMS_RE.findall(stripped))
+        if rel_posix in _BARE_PRINT_AXIOMS_ALLOWLIST:
+            if any_pa == 0:
+                errors.append(f"{rel}: Claims/ file missing '#print axioms'")
+        else:
+            if guarded_pa == 0:
+                errors.append(f"{rel}: Claims/ file missing '#guard_msgs in #print axioms'")
+            elif any_pa != guarded_pa:
+                errors.append(
+                    f"{rel}: Claims/ file has {any_pa - guarded_pa} bare '#print axioms' "
+                    f"without '#guard_msgs'"
+                )
 
         for lineno, sline in enumerate(stripped.splitlines(), 1):
             m_imp = _IMPORT_STMT_RE.match(sline)
@@ -688,6 +758,10 @@ def check_claims_dir_hygiene(root: Path) -> list[str]:
                 errors.append(
                     f"{rel}:{lineno}: forbidden token '{tok_m.group(1)}' in LeanQbe/Claims/"
                 )
+            for attr_m in _FORBIDDEN_CLAIMS_ATTR_RE.finditer(sline):
+                errors.append(
+                    f"{rel}:{lineno}: forbidden attribute '{attr_m.group(0)}' in LeanQbe/Claims/"
+                )
 
     return errors
 
@@ -706,17 +780,18 @@ def _read_headlines_set(headlines_path: Path) -> set[tuple[str, str]]:
 
 
 def check_headlines(root: Path, claims: list[dict[str, Any]]) -> list[str]:
-    """Check 6: Verify every std3 claim theorem with headlines_file appears in that headlines file."""
+    """Check 6: Verify every std3 claim has non-empty headlines_file and all theorems appear."""
     errors: list[str] = []
     cache: dict[Path, set[tuple[str, str]]] = {}
 
     for claim in claims:
         if claim.get("axioms") != "std3":
             continue
+        cid = claim.get("id", "<unknown>")
         hfile = (claim.get("headlines_file") or "").strip()
         if not hfile:
+            errors.append(f"claim '{cid}': std3 claim has empty 'headlines_file'")
             continue
-        cid = claim.get("id", "<unknown>")
         hpath = root / hfile
         if not hpath.is_file():
             errors.append(f"claim '{cid}': missing headlines_file '{hfile}'")
@@ -780,7 +855,8 @@ def run_checks(root: Path, fast: bool, verify_headlines: bool) -> list[str]:
                     claims,
                 )
             )
-        errors.extend(check_manifest_claims(root, claims))
+        require_v2 = int(manifest.get("schema_version", 1)) >= 2
+        errors.extend(check_manifest_claims(root, claims, require_v2_meta=require_v2))
         errors.extend(check_claims_dir_hygiene(root))
 
     if verify_headlines:

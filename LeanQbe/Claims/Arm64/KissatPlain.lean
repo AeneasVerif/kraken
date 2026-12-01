@@ -3,24 +3,31 @@ module
 public import LeanQbe.T.Arm64.KissatPlain
 
 /-!
-# Kissat `D-Plain` Dual SAT+UNSAT Soundness on AAPCS64 (`LeanQbe/Claims/Arm64/KissatPlain.lean`)
+# Kissat 59-Fn Plain Dual SAT+UNSAT Soundness on AAPCS64 (`LeanQbe/Claims/Arm64/KissatPlain.lean`)
+
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; SAT+UNSAT)**.
 
 ## Plain-English Claim
 1. `module_fnspec`: All `59` functions in standalone `plainModule` satisfy `armTarget.Defined`
    and `armTarget.FnSpec` under `plainEnv` on any `[hh : Host]`.
 2. `solve_arm64_correct` & `solve_arm64_sound`: Returns `X0 ∈ {0#64, 10#64, 20#64}`, preserves
    `X19..X29`/`SP`/memory: `X0 = 20#64` implies `cnf.Unsat`, `X0 = 10#64` implies `∃ α, cnf.Sat α`.
-3. `arm64_unsat_nonvacuous` & `arm64_sat_nonvacuous`: Concrete witnesses on `plainCert.host`
-   terminating at `0x1234` with `X0 = 20#64` and `X0 = 10#64`.
+3. `arm64_unsat_nonvacuous` & `arm64_sat_nonvacuous`: Concrete Kraken runs on `plainHost`
+   terminating at `0x1234` with `X0 = 20#64` on `(x1) ∧ (¬x1)` and `X0 = 10#64` on `(x1)`.
 
 ## Trusted Definitions (TCB)
 * DIMACS parser & CNF SAT/UNSAT semantics (`parseDimacs`, `CNF.Unsat`, `CNF.Sat`).
 * Kraken AArch64 semantics (`Host`, `step1`, `Host.exe`, `MachineData`, `Mem 64`).
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **`59`-fn `D-Plain` standalone solver**: Adds SAT model soundness; faithful `419`-fn Kissat
-  4.0.4 lives in `KissatFidelity.lean`. No completeness (`0#64` unknown is always allowed).
-* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+## Explicit Non-Claims / Known Gaps
+* **`59`-fn plain solver (existential SAT, no completeness)**: Adds existential `∃ α, cnf.Sat α`
+  (model buffer in memory is not exposed); faithful `419`-fn Kissat 4.0.4 lives in
+  `KissatFidelity.lean`. No completeness (`0#64` unknown is always allowed).
+* **Trivial 1-var NV witnesses**: `arm64_unsat_nonvacuous` (`(x1) ∧ (¬x1)`) and
+  `arm64_sat_nonvacuous` (`(x1)`) fix `plainHost` (`armLayout`) without exercising CDCL learning.
+* **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -169,12 +176,36 @@ end
 
 example : plainFns.length = 59 := rfl
 
+/-- info: 'LeanQbe.Claims.Arm64.KissatPlain.plainEnv_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatPlain.plainEnv_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatPlain.plainSolveBytesSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatPlain.plainSolveBytesSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatPlain.armFnSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatPlain.armFnSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatPlain.module_fnspec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatPlain.module_fnspec
+/-- info: 'LeanQbe.Claims.Arm64.KissatPlain.solve_arm64_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatPlain.solve_arm64_correct
+/-- info: 'LeanQbe.Claims.Arm64.KissatPlain.solve_arm64_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatPlain.solve_arm64_sound
+/-- info: 'LeanQbe.Claims.Arm64.KissatPlain.arm64_unsat_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatPlain.arm64_unsat_nonvacuous
+/-- info: 'LeanQbe.Claims.Arm64.KissatPlain.arm64_sat_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatPlain.arm64_sat_nonvacuous
 end LeanQbe.Claims.Arm64.KissatPlain
