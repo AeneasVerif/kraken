@@ -539,7 +539,6 @@ public import LeanQbe.T.Examples.Cec.Src.Module
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
 public import LeanQbe.T.Examples.CollatzNative
-public import LeanQbe.T.Examples.CollatzQbeDemo
 public import LeanQbe.T.Examples.DimacsLratBridge
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
@@ -588,6 +587,8 @@ public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytesRupLemmas
 public import LeanQbe.T.Examples.LratBytesSpec
 public import LeanQbe.T.Examples.LratTrimProg
+public import LeanQbe.T.Examples.Native.Collatz
+public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas

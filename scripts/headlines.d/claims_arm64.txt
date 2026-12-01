@@ -153,7 +153,9 @@ LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2HostOfBuild_loaded
 LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2_hostSpec_of_fnSpec
 LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2_linkedCert_native_spec
 LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2_linkedCertScc_native_spec
-LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratBuildArm64V2_sound
-LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_accept
-LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_reject
-LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64V2Proc_nonVacuous
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_spec
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_accept
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_rat_accept
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_reject
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_consistent
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratProc_arm64_returns_rat_accept

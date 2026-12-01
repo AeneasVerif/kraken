@@ -208,10 +208,12 @@ LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2HostOfBuild_loaded
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2_hostSpec_of_fnSpec
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2_linkedCert_native_spec
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2_linkedCertScc_native_spec
-LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratBuildX64V2_sound
-LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_accept
-LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_reject
-LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2Proc_nonVacuous
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_spec
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_returns_accept
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_returns_rat_accept
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_returns_reject
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_consistent
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratProc_x64_returns_rat_accept
 # LeanQbe.Claims.X64.Cec
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.x64Target_Defined_def
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.x64Target_FnSpec_def
