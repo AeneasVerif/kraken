@@ -450,7 +450,10 @@ theorem sweepBuildPht_legacy_le :
     ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ sweepBuildPhtArrs)) (toArrVals s) ⋆
       c.pad ⋆ R,
     hmv ▸ c.hmaxv, hsc ▸ c.hscr, by rw [hcv, hmv]; exact hlen.core_ok.cur_vars_le,
-    arrLensOk_of_legacy hlen sweepBuildPhtArrs, by rw [← hkL]; exact hnv, hmv ▸ hnv2,
+    arrLensOk_of_legacy hlen sweepBuildPhtArrs,
+    (by rw [← hkL]; dsimp only [toKittenLayout]; have := L.hmaxV.1; omega :
+      0 < (kittenLayoutOfCap (toFullHdr c s).scratch_cap.toNat).maxV),
+    by rw [← hkL]; exact hnv, hmv ▸ hnv2,
     fun i hi => hcv.symm ▸ hws i hi, by simpa only [sep_assoc] using hm, ?_⟩
   intro scr' m' hscr' hpref' hpht' hm'
   let s' : FullState := { s with scratch := { s.scratch with scratch_buf := scr' } }
