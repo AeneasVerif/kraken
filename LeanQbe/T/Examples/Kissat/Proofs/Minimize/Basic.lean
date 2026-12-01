@@ -59,23 +59,11 @@ public theorem bv8_bit4_or_self :
 
 public theorem bv8_zext32_zero_iff (a : BitVec 8) :
     a.setWidth 32 = 0#32 ↔ a = 0#8 := by
-  refine ⟨fun h => BitVec.eq_of_toNat_eq ?_, fun h => by subst h; rfl⟩
-  have ha : a.toNat < 2 ^ 32 := by have := a.isLt; omega
-  simpa [BitVec.toNat_setWidth, Nat.mod_eq_of_lt ha] using congrArg BitVec.toNat h
+  grind
 
 public theorem bv8_and_zext32_zero_iff (a b : BitVec 8) :
     (a.setWidth 32 &&& b.setWidth 32 = 0#32) ↔ (a &&& b = 0#8) := by
-  have ha := a.isLt; have hb := b.isLt
-  have hab : (a.toNat &&& b.toNat) < 2 ^ 8 := Nat.and_lt_two_pow a.toNat hb
-  refine ⟨fun h => BitVec.eq_of_toNat_eq ?_, fun h => BitVec.eq_of_toNat_eq ?_⟩
-  · simpa [BitVec.toNat_and, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 32),
-      Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 32),
-      Nat.mod_eq_of_lt (by omega : (a.toNat &&& b.toNat) < 2 ^ 32)] using
-      congrArg BitVec.toNat h
-  · simpa [BitVec.toNat_and, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 32),
-      Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 32)] using congrArg BitVec.toNat h
+  grind [Nat.and_lt_two_pow]
 
 public theorem bv8_or_zext32_trunc8 (a b : BitVec 8) :
     (a.setWidth 32 ||| b.setWidth 32).setWidth 8 = a ||| b := by
@@ -99,10 +87,7 @@ public theorem xor1_xor1 (n : Nat) : (n ^^^ 1) ^^^ 1 = n := by
 
 public theorem bv32_xor1_toNat_lt {x : BitVec 32} {mv : Nat} (hx : x.toNat < 2 * mv) :
     (x ^^^ 1#32).toNat = x.toNat ^^^ 1 ∧ (x ^^^ 1#32).toNat < 2 * mv := by
-  have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-  have hto : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by rw [BitVec.toNat_xor, h1]
-  have hv := xor1_div2 x.toNat
-  exact ⟨hto, by omega⟩
+  have := xor1_div2 x.toNat; grind
 
 public theorem min_bv64_add1 {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
     (x + 1).toNat = x.toNat + 1 := by bv_omega
