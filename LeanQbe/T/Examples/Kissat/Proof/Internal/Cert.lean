@@ -13,8 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Internal
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp0
 import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp1
-import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp2
-import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp3
+import LeanQbe.T.Examples.Kissat.Proof.Internal.Shim
 
 /-!
 # Canonical Segment Certificate for `Kissat.Src.Internal` (`Proof.Internal.Cert`)
@@ -74,12 +73,13 @@ theorem cert : SegCert Spec.deps Src.Internal.fns Spec.specs := by
     , SpecEntry.Impl.of (kissat_calc_scratch_cap_wp Γ)
     , SpecEntry.Impl.of (kissat_init_arenas_wp Γ hPtrs)
     , SpecEntry.Impl.of
-        (kissat_init_state_impl_wp Γ hHdr hFixed hMaxV hExt hScr hArenas hInitHdr hZt1 hZt2)
-    , SpecEntry.Impl.of (kissat_init_state_wp Γ hInitM5)
-    , SpecEntry.Impl.of (kissat_init_workspace_wp Γ hInitState hHdrInit)
-    , SpecEntry.Impl.of (kissat_deactivate_variable_wp Γ hUp hDown)
-    , SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hHeapPush)
-    , SpecEntry.Impl.of (kissat_classify_wp Γ hGet hSet)
+        (Shim.kissat_init_state_impl_shim Γ hHdr hFixed hMaxV hExt hScr hArenas hInitHdr
+          hZt1 hZt2)
+    , SpecEntry.Impl.of (Shim.kissat_init_state_shim Γ hInitM5)
+    , SpecEntry.Impl.of (Shim.kissat_init_workspace_shim Γ hInitState hHdrInit)
+    , SpecEntry.Impl.of (Shim.kissat_deactivate_variable_shim Γ hUp hDown)
+    , SpecEntry.Impl.of (Shim.kissat_init_fresh_variable_shim Γ hHeapPush)
+    , SpecEntry.Impl.of (Shim.kissat_classify_shim Γ hGet hSet)
     , trivial
     ⟩
 
