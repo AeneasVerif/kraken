@@ -298,7 +298,7 @@ private theorem gatesCallFrame_open {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     {s0 : FullState} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
     {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs ⋆
-      gatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0) hp h vs ⋆ R) m) :
+      m7bGatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0) hp h vs ⋆ R) m) :
     ∃ s : FullState,
       hp = c.hdr ∧ h = toFullHdr c s ∧ (∀ a ∈ defGatesArrs, toArrVals s a = vs a) ∧
       FullDenseInvW c F0 F_cur s ∧
@@ -308,7 +308,7 @@ private theorem gatesCallFrame_open {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   have hm_g : (Eq (h.At hp) ⋆ ArrSet h defGatesArrs vs ⋆
       denseArrFrame defGatesArrs c F0 F_cur s0 hp h vs ⋆ R) m := by
     rw [defGatesArrs_carve_gateCall]
-    unfold gatesCallFrame at hm
+    unfold m7bGatesCallFrame at hm
     simpa only [sep_assoc] using hm
   exact denseArrFrame_open defGatesArrs_nodup hm_g
 
@@ -319,18 +319,18 @@ private theorem gatesCallFrame_close {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     (hal : s.core.arena_len = s0.core.arena_len) (hfl : s.core.fuel.toNat ≤ s0.core.fuel.toNat)
     (hm : (FullMem c s ⋆ R) m) :
     (Eq ((toFullHdr c s).At c.hdr) ⋆ ArrSet (toFullHdr c s) defGateCallArrs vs ⋆
-      gatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0) c.hdr
+      m7bGatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0) c.hdr
         (toFullHdr c s) vs ⋆ R) m := by
   have hm_g := denseArrFrame_close defGatesArrs_nodup hag hdw hcv har hal hfl hm
   rw [defGatesArrs_carve_gateCall] at hm_g
-  unfold gatesCallFrame
+  unfold m7bGatesCallFrame
   simpa only [sep_assoc] using hm_g
 
 private theorem adapt_equiv_gates {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s0 : FullState}
     (h_eq : Γ.Has "kissat_find_equivalence_gate_fallback" fullBveFindEquivM7Spec) :
     Γ.Has "kissat_find_equivalence_gate_fallback"
-      (findEquivGateM7SpecWith (gatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0))) := by
+      (findEquivGateM7SpecWith (m7bGatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0))) := by
   rintro ⟨hp, np, nn, ⟨⟩⟩ m Q X ⟨h, vs, R, _, _, _, h1088, hnp, hnn, hpos, hneg, hm, hQ⟩
   obtain ⟨s, rfl, rfl, hag, hdw, hcv, har, hal, hfl, hm_f⟩ := gatesCallFrame_open hm
   have hcv_s : (toFullHdr c s).cur_vars.toNat = s.core.cur_vars := hdr_cur_vars_toNat hdw.1
@@ -380,7 +380,7 @@ private theorem adapt_and_gates {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     (h_and : Γ.Has "kissat_find_and_gate_fallback" fullBveFindAndM7Spec) :
     Γ.Has "kissat_find_and_gate_fallback"
       (findAndGateM7CallSpecWith (legacyEntry F_cur s0 hdw0)
-        (gatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0))) := by
+        (m7bGatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0))) := by
   rintro ⟨hp, lit, lit_n, opp_n, ⟨⟩⟩ m Q X
     ⟨h, _F_cur', vs, R, _, _, _, h1088, hlit, hln, hon, hpos, hneg, hm, hQ⟩
   obtain ⟨s, rfl, rfl, hag, hdw, hcv, har, hal, hfl, hm_f⟩ := gatesCallFrame_open hm
@@ -422,7 +422,7 @@ private theorem adapt_ite_gates {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     (h_ite : Γ.Has "kissat_find_if_then_else_gate_fallback" fullBveFindIteM7Spec) :
     Γ.Has "kissat_find_if_then_else_gate_fallback"
       (findIteGateM7CallSpecWith (legacyEntry F_cur s0 hdw0)
-        (gatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0))) := by
+        (m7bGatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0))) := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
     ⟨h, _F_cur', vs, R, _, _, _, h1066, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
   obtain ⟨s, rfl, rfl, hag, hdw, hcv, har, hal, hfl, hm_f⟩ := gatesCallFrame_open hm
@@ -456,7 +456,7 @@ private theorem adapt_xor_gates {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     (h_xor : Γ.Has "kissat_find_xor_gate" fullBveFindXorM7Spec) :
     Γ.Has "kissat_find_xor_gate"
       (findXorGateM7CallSpecWith (legacyEntry F_cur s0 hdw0)
-        (gatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0))) := by
+        (m7bGatesCallFrame (denseArrFrame defGatesArrs c F0 F_cur s0))) := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
     ⟨h, _F_cur', vs, R, _, _, _, h1088, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
   obtain ⟨s, rfl, rfl, hag, hdw, hcv, har, hal, hfl, hm_f⟩ := gatesCallFrame_open hm

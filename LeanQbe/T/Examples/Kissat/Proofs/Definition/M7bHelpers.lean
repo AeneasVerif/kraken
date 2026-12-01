@@ -31,7 +31,7 @@ Provides:
 2. `array (t := i32)` split/append lemmas at `k6Base = 1096` (`4384` bytes).
 3. Abstract `DefEntryOps`, `DefUnitFrameOps`, `DefUnitPostOps`, `DefGatesPostOps`, and framed
    contracts (`defCertifyUnitSpecWith`, `findDefinitionFallbackSpecWith`,
-   `findGatesFallbackSpecWith`) plus `gatesCallFrame` / `defFromGatesFrame` adapters.
+   `findGatesFallbackSpecWith`) plus `m7bGatesCallFrame` / `defFromGatesFrame` adapters.
 4. `K6ScanInv`, `TmkScanInv`, `DefUnitExt` length/cfg preservation, and pure `BitVec`/`List`
    lemmas for `kissat_find_definition_fallback` and `kissat_find_gates_fallback`.
 -/
@@ -496,7 +496,7 @@ public theorem findGatesFallbackSpec_le_framed :
 
 /-- Extra-frame wrapper adding the `10` non-`defGateCallArrs` arrays of `defGatesArrs` when
 `kissat_find_gates_fallback` calls a `Deps` gate extractor. -/
-@[expose] public def gatesCallFrame (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+@[expose] public def m7bGatesCallFrame (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
     BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop :=
   fun hp h vs => ArrSet h (defGatesArrs.filter (· ∉ defGateCallArrs)) vs ⋆ F hp h vs
 
@@ -565,13 +565,13 @@ public theorem gatesCall_remerge_scr {h : FullHdr} {vs : ArrVals} {scr' : List (
     ArrSet.merge defGateCallArrs defGateCallArrs_sub_gates defGatesArrs_nodup defGateCallArrs_nodup]
 
 public theorem findEquivGateM7SpecWith_le_emp :
-    (findEquivGateM7SpecWith (gatesCallFrame defGatesEmpFrame)).Le
+    (findEquivGateM7SpecWith (m7bGatesCallFrame defGatesEmpFrame)).Le
       (findEquivGateM7SpecWith defGatesEmpFrame) := by
   rintro ⟨hp, np, nn, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hb, hl, hlm, hcap, hnp, hnn, hpos, hneg, hm, hQ⟩
   refine ⟨h, vs, ArrSet h (defGatesArrs.filter (· ∉ defGateCallArrs)) vs ⋆ R,
     hb, hl, hlm, hcap, hnp, hnn, hpos, hneg, ?_, ?_⟩
-  · simpa only [gatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
+  · simpa only [m7bGatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
   · intro ok lm' scr' m'
     dsimp only
     intro hlm_len hlm_clr hscr hm'
@@ -582,18 +582,18 @@ public theorem findEquivGateM7SpecWith_le_emp :
       have hna : a ∉ defGateCallArrs := by
         simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2
       cases a <;> first | exact absurd (by decide) hna | rfl
-    rw [gatesCallFrame, defGatesEmpFrame, ArrSet.congr_vals heq]
+    rw [m7bGatesCallFrame, defGatesEmpFrame, ArrSet.congr_vals heq]
     simp only [defGatesEmpFrame, sep_emp, sep_assoc] at hm' ⊢
     exact hm'
 
 public theorem findAndGateM7SpecWith_le_emp :
-    (findAndGateM7SpecWith (gatesCallFrame defGatesEmpFrame)).Le
+    (findAndGateM7SpecWith (m7bGatesCallFrame defGatesEmpFrame)).Le
       (findAndGateM7SpecWith defGatesEmpFrame) := by
   rintro ⟨hp, lit, lit_n, opp_n, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hb, hl, hlm, hcap, hlit, hln, hon, hpos, hneg, hm, hQ⟩
   refine ⟨h, vs, ArrSet h (defGatesArrs.filter (· ∉ defGateCallArrs)) vs ⋆ R,
     hb, hl, hlm, hcap, hlit, hln, hon, hpos, hneg, ?_, ?_⟩
-  · simpa only [gatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
+  · simpa only [m7bGatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
   · intro ok lm' scr' m'
     dsimp only
     intro hlm_len hlm_clr hscr hm'
@@ -604,18 +604,18 @@ public theorem findAndGateM7SpecWith_le_emp :
       have hna : a ∉ defGateCallArrs := by
         simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2
       cases a <;> first | exact absurd (by decide) hna | rfl
-    rw [gatesCallFrame, defGatesEmpFrame, ArrSet.congr_vals heq]
+    rw [m7bGatesCallFrame, defGatesEmpFrame, ArrSet.congr_vals heq]
     simp only [defGatesEmpFrame, sep_emp, sep_assoc] at hm' ⊢
     exact hm'
 
 public theorem findIteGateM7SpecWith_le_emp :
-    (findIteGateM7SpecWith (gatesCallFrame defGatesEmpFrame)).Le
+    (findIteGateM7SpecWith (m7bGatesCallFrame defGatesEmpFrame)).Le
       (findIteGateM7SpecWith defGatesEmpFrame) := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hb, hl, hlm, hcap, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
   refine ⟨h, vs, ArrSet h (defGatesArrs.filter (· ∉ defGateCallArrs)) vs ⋆ R,
     hb, hl, hlm, hcap, hv, hnp, hnn, hpos, hneg, ?_, ?_⟩
-  · simpa only [gatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
+  · simpa only [m7bGatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
   · intro ok scr' m'
     dsimp only
     intro hscr hm'
@@ -626,18 +626,18 @@ public theorem findIteGateM7SpecWith_le_emp :
       have hna : a ∉ defGateCallArrs := by
         simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2
       cases a <;> first | exact absurd (by decide) hna | rfl
-    rw [gatesCallFrame, defGatesEmpFrame, ArrSet.congr_vals heq]
+    rw [m7bGatesCallFrame, defGatesEmpFrame, ArrSet.congr_vals heq]
     simp only [defGatesEmpFrame, sep_emp, sep_assoc] at hm' ⊢
     exact hm'
 
 public theorem findXorGateM7SpecWith_le_emp :
-    (findXorGateM7SpecWith (gatesCallFrame defGatesEmpFrame)).Le
+    (findXorGateM7SpecWith (m7bGatesCallFrame defGatesEmpFrame)).Le
       (findXorGateM7SpecWith defGatesEmpFrame) := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hb, hl, hlm, hcap, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
   refine ⟨h, vs, ArrSet h (defGatesArrs.filter (· ∉ defGateCallArrs)) vs ⋆ R,
     hb, hl, hlm, hcap, hv, hnp, hnn, hpos, hneg, ?_, ?_⟩
-  · simpa only [gatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
+  · simpa only [m7bGatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
   · intro ok lm' scr' m'
     dsimp only
     intro hlm_len hlm_clr hscr hm'
@@ -648,7 +648,7 @@ public theorem findXorGateM7SpecWith_le_emp :
       have hna : a ∉ defGateCallArrs := by
         simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2
       cases a <;> first | exact absurd (by decide) hna | rfl
-    rw [gatesCallFrame, defGatesEmpFrame, ArrSet.congr_vals heq]
+    rw [m7bGatesCallFrame, defGatesEmpFrame, ArrSet.congr_vals heq]
     simp only [defGatesEmpFrame, sep_emp, sep_assoc] at hm' ⊢
     exact hm'
 
@@ -725,7 +725,7 @@ public theorem adapt_and_m7_canon {Γ : Env}
     {Entry : List (List Nat) → FullHdr → ArrVals → Nat → BitVec 32 → Prop} (hE : DefEntryOps Entry)
     (hAnd : Γ.Has "kissat_find_and_gate_fallback" (findAndGateM7SpecWith defGatesEmpFrame)) :
     Γ.Has "kissat_find_and_gate_fallback"
-      (findAndGateM7CallSpecWith Entry (gatesCallFrame defGatesEmpFrame)) := by
+      (findAndGateM7CallSpecWith Entry (m7bGatesCallFrame defGatesEmpFrame)) := by
   rintro ⟨hp, lit, lit_n, opp_n, ⟨⟩⟩ m Q X
     ⟨h, _, vs, R, hb, hl, hlm, hcap, hlit, hln, hon, hpos, hneg, hm, hQ⟩
   exact hAnd (hp, lit, lit_n, opp_n, ()) m Q X
@@ -738,7 +738,7 @@ public theorem adapt_ite_m7_canon {Γ : Env}
     (hIte : Γ.Has "kissat_find_if_then_else_gate_fallback"
       (findIteGateM7SpecWith defGatesEmpFrame)) :
     Γ.Has "kissat_find_if_then_else_gate_fallback"
-      (findIteGateM7CallSpecWith Entry (gatesCallFrame defGatesEmpFrame)) := by
+      (findIteGateM7CallSpecWith Entry (m7bGatesCallFrame defGatesEmpFrame)) := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
     ⟨h, _, vs, R, hb, hl, hlm, hcap, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
   exact hIte (hp, v, np, nn, ()) m Q X
@@ -750,7 +750,7 @@ public theorem adapt_xor_m7_canon {Γ : Env}
     {Entry : List (List Nat) → FullHdr → ArrVals → Nat → BitVec 32 → Prop} (hE : DefEntryOps Entry)
     (hXor : Γ.Has "kissat_find_xor_gate" (findXorGateM7SpecWith defGatesEmpFrame)) :
     Γ.Has "kissat_find_xor_gate"
-      (findXorGateM7CallSpecWith Entry (gatesCallFrame defGatesEmpFrame)) := by
+      (findXorGateM7CallSpecWith Entry (m7bGatesCallFrame defGatesEmpFrame)) := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
     ⟨h, _, vs, R, hb, hl, hlm, hcap, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
   exact hXor (hp, v, np, nn, ()) m Q X

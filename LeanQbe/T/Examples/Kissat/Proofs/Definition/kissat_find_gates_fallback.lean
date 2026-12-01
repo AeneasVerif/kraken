@@ -116,9 +116,9 @@ private theorem fg_gatesCall_repack
     {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop} {hp : BitVec 64} {h : FullHdr}
     {vs vs' : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (heq : ∀ a ∈ defGatesArrs.filter (· ∉ defGateCallArrs), vs' a = vs a)
-    (hm : (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ gatesCallFrame F hp h vs' ⋆ R) m) :
+    (hm : (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ m7bGatesCallFrame F hp h vs' ⋆ R) m) :
     (Eq (h.At hp) ⋆ ArrSet h defGatesArrs vs' ⋆ F hp h vs' ⋆ R) m := by
-  unfold gatesCallFrame at hm
+  unfold m7bGatesCallFrame at hm
   rw [ArrSet.congr_vals heq] at hm
   have hm1 : (Eq (h.At hp) ⋆
       (ArrSet h defGateCallArrs vs' ⋆ ArrSet h (defGatesArrs.filter (· ∉ defGateCallArrs)) vs) ⋆
@@ -167,13 +167,13 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
     (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop)
     (hF : DefUnitFrameOps F)
     (h_eq : Γ.Has "kissat_find_equivalence_gate_fallback"
-      (findEquivGateM7SpecWith (gatesCallFrame F)))
+      (findEquivGateM7SpecWith (m7bGatesCallFrame F)))
     (h_and : Γ.Has "kissat_find_and_gate_fallback"
-      (findAndGateM7CallSpecWith Entry (gatesCallFrame F)))
+      (findAndGateM7CallSpecWith Entry (m7bGatesCallFrame F)))
     (h_ite : Γ.Has "kissat_find_if_then_else_gate_fallback"
-      (findIteGateM7CallSpecWith Entry (gatesCallFrame F)))
+      (findIteGateM7CallSpecWith Entry (m7bGatesCallFrame F)))
     (h_xor : Γ.Has "kissat_find_xor_gate"
-      (findXorGateM7CallSpecWith Entry (gatesCallFrame F)))
+      (findXorGateM7CallSpecWith Entry (m7bGatesCallFrame F)))
     (h_k6 : Γ.Has "kissat_find_definition_fallback"
       (findDefinitionFallbackSpecWith Entry Post (defFromGatesFrame F))) :
     ∀ a m Q X, findGatesFallbackSpecWith Entry Post F a m Q X →
@@ -280,7 +280,7 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                 hlm0, hcap0, hnp, hnn,
                 fun i hi => fg_entry_to_bin hE (hpos1 i hi),
                 fun j hj => fg_entry_to_bin hE (hneg1 j hj), ?_, ?_⟩
-              · dsimp only [Arg.val, FullHdr.At, vs1]; rw [gatesCallFrame]; framecalc
+              · dsimp only [Arg.val, FullHdr.At, vs1]; rw [m7bGatesCallFrame]; framecalc
               · intro ok1 lm1 scr1 m1
                 dsimp only
                 intro hlm1_len hlm1_clr hscr1 hm1
@@ -320,7 +320,7 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                         fun j hj => by
                           rw [ite_eq_right (by rw [h0_and]; simp), hl_eq.1, fg_xor_two_mul]
                           exact hneg_e j hj, ?_, ?_⟩
-                      · dsimp only [Arg.val, FullHdr.At, vs_e]; rw [gatesCallFrame]; framecalc
+                      · dsimp only [Arg.val, FullHdr.At, vs_e]; rw [m7bGatesCallFrame]; framecalc
                       · intro ok2 lm2 scr2 m2
                         dsimp only
                         intro hlm2_len hlm2_clr hscr2 hm2
@@ -366,7 +366,7 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                   rw [ite_eq_left (by rw [h1_and]; simp), Nat.zero_add, hl_eq.2,
                                     fg_xor_two_mul_add1]
                                   exact hpos_a1 j hj, ?_, ?_⟩
-                              · dsimp only [Arg.val, FullHdr.At, vs_a1]; rw [gatesCallFrame]
+                              · dsimp only [Arg.val, FullHdr.At, vs_a1]; rw [m7bGatesCallFrame]
                                 framecalc
                               · intro ok3 lm3 scr3 m3
                                 dsimp only
@@ -411,7 +411,8 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                         defArrLensOk_sub defGateCallArrs_sub_gates hlen_a2,
                                         hlm3_clr, by change 1066 ≤ _; omega, hv_lt, hnp, hnn,
                                         hpos_a2, hneg_a2, ?_, ?_⟩
-                                      · dsimp only [Arg.val, FullHdr.At, vs_a2]; rw [gatesCallFrame]
+                                      · dsimp only [Arg.val, FullHdr.At, vs_a2]
+                                        rw [m7bGatesCallFrame]
                                         framecalc
                                       · intro ok4 scr4 m4
                                         dsimp only
@@ -462,7 +463,7 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                                 hlm3_clr, hcap0, hv_lt, hnp, hnn,
                                                 hpos_i, hneg_i, ?_, ?_⟩
                                               · dsimp only [Arg.val, FullHdr.At, vs_i]
-                                                rw [gatesCallFrame]; framecalc
+                                                rw [m7bGatesCallFrame]; framecalc
                                               · intro ok5 lm5 scr5 m5
                                                 dsimp only
                                                 intro hlm5_len hlm5_clr hscr5 hm5
