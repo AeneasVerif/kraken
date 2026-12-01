@@ -449,16 +449,8 @@ private theorem div2_eq_iff {l : Nat} {lit : BitVec 32} :
   · intro h
     by_cases hpar : l % 2 = lit.toNat % 2
     · left; omega
-    · right
-      have hl : (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 := nat_xor1_div2 lit.toNat
-      have hmod : (lit.toNat ^^^ 1) % 2 ≠ lit.toNat % 2 := by
-        intro heq
-        apply nat_ne_xor1 lit.toNat
-        omega
-      omega
-  · rintro (rfl | rfl)
-    · rfl
-    · exact nat_xor1_div2 _
+    · right; apply Nat.eq_of_testBit_eq; intro k; cases k <;> grind
+  · rintro (rfl | rfl) <;> simp [nat_xor1_div2]
 
 private theorem mem_map_div2_take_succ {trl0 : List (BitVec 32)} {p v : Nat}
     (hp : p < trl0.length)
@@ -608,15 +600,10 @@ public theorem btRaw_inv_keep {h0 hcur : FullHdr} {vals0 vals : List (BitVec 8)}
       hcur (p + 1#64) (q + 1#64) q_idx q_stamp vals lvl rsns
       (trl.set q.toNat (trl[p.toNat]?.getD 0#32))
       (tpos.set ((trl[p.toNat]?.getD 0#32).toNat / 2) (q.setWidth 32)) hp ps := by
-  have hp_add : p.toNat + 1 < 2 ^ 64 := by
-    have := hok.trail_end_le; have := hok.cur_vars_le; have := hok.max_vars_lt; omega
+  have := hok.trail_end_le; have := hok.cur_vars_le; have := hok.max_vars_lt
   have hq_lt_te : q.toNat < h0.trail_end.toNat := Nat.lt_of_le_of_lt hi.qp hp_lt
-  have hq_add : q.toNat + 1 < 2 ^ 64 := by
-    have := hok.trail_end_le; have := hok.cur_vars_le; have := hok.max_vars_lt; omega
-  have hq_u32 : q.toNat < 2 ^ 32 := by
-    have := hok.trail_end_le; have := hok.cur_vars_le; have := hok.max_vars_lt; omega
-  have hp1 : (p + 1#64).toNat = p.toNat + 1 := bv64_add1_toNat hp_add
-  have hq1 : (q + 1#64).toNat = q.toNat + 1 := bv64_add1_toNat hq_add
+  have hp1 : (p + 1#64).toNat = p.toNat + 1 := by grind
+  have hq1 : (q + 1#64).toNat = q.toNat + 1 := by grind
   have htrl_len : h0.trail_end.toNat ≤ trl0.length := Nat.le_trans hok.trail_end_le hok.trl_len
   have htrl_len_cur : h0.trail_end.toNat ≤ trl.length := by rw [hi.trl_len]; exact htrl_len
   have hq_trl : q.toNat < trl.length := Nat.lt_of_lt_of_le hq_lt_te htrl_len_cur
@@ -736,7 +723,8 @@ public theorem btRaw_inv_keep {h0 hcur : FullHdr} {vals0 vals : List (BitVec 8)}
           have hset : (btLoopKept q_start p.toNat target_lvl.toNat lvl0 trl0 ++
               [trl0[p.toNat]])[q.toNat]? = some trl0[p.toNat] := by simp [hst.q_eq] at hget ⊢
           rw [hset, Option.getD_some, ← hlit_eq]
-          rw [List.getElem?_set_self hv_tpos, Option.getD_some, bv32_trunc64_toNat hq_u32]
+          rw [List.getElem?_set_self hv_tpos, Option.getD_some,
+            show (q.setWidth 32).toNat = q.toNat by grind]
         · have hil : i < q.toNat := by omega
           have hget := List.getElem?_append_left (by rw [← hst.q_eq]; exact hil)
             (l₂ := [trl0[p.toNat]])
