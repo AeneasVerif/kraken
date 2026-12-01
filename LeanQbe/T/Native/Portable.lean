@@ -14,10 +14,11 @@ The portable common denominator of in-process native execution: zero ISA imports
 - `QbeUnit`: a verified QBE module (`ModuleOk env mod`), the unit of compilation and of `mmap`.
 - `QbeCallSpec U fn abi dom post`: the QBE-level contract of one exported function over byte
   buffers. For every `dom`-admitted input and every arena laid out as the loader lays it out,
-  `Func.wp` of the function body returns a word `rc` with `post ins rc` and never exits.
+  `Func.wp` of the function body returns a word `rc` and final scratch outputs `outs`
+  (`ArenaReadsOuts`) with `post ins ⟨rc, outs⟩` and never exits.
 - `NativeProc`: `QbeUnit` + entry name + ABI + domain + postcondition + a proof of `QbeCallSpec`.
-- `NativeProc.Returns P ins rc`: THE observation judgment. Arch-free, `Prop`-only, domain-gated
-  strongest postcondition: `rc` satisfies every postcondition provable for `P`'s function.
+- `NativeProc.Returns P ins obs`: THE observation judgment. Arch-free, `Prop`-only, domain-gated
+  strongest postcondition: `obs` satisfies every postcondition provable for `P`'s function.
   `NativeProc.post_of_returns` eliminates it.
 - `Realization semOf U`: the per-architecture certificate that one loaded image realizes every
   export of `U` under the machine semantics `semOf host`, parametrically in the postcondition.
@@ -68,12 +69,13 @@ buffers `inBufs` and scratch buffers `scrBufs` (pointer or length of a buffer, o
 /-- Arch-free contract of exported function `fn` of `U` over byte buffers.
 
 `U.mod` defines `fn` with one `i64` parameter per `abi` argument and one `i64` result; `abi`
-references only scratch buffers it declares; `dom` admits only inputs the loader can lay out
-(`nativeArenaDom`: buffer counts fit `abi`, input plus scratch bytes `≤ 2^40`); and for every
-admitted `ins`, every placement of the input buffers (`inBufs`, holding exactly `ins`) and
-zero-filled scratch buffers (`scrBufs`, sized by `abi.scratch`) at non-wrapping addresses,
-running the body from a memory `m` that consists of exactly those buffers returns a word `rc`
-with `post ins rc` and never takes an abnormal exit. -/
+references only scratch buffers and output slices it declares; `dom` admits only inputs the loader
+can lay out (`nativeArenaDom`: buffer counts fit `abi`, input plus scratch bytes `≤ 2^40`); and
+for every admitted `ins`, every placement of the input buffers (`inBufs`, holding exactly `ins`)
+and zero-filled scratch buffers (`scrBufs`, sized by `abi.scratch`) at non-wrapping addresses,
+running the body from a memory `m` that consists of exactly those buffers returns a word `rc` and
+final memory `m'` reading `outs` (`ArenaReadsOuts m' scrBufs abi.outs outs`) with
+`post ins ⟨rc, outs⟩` and never takes an abnormal exit. -/
 @[expose] public def QbeCallSpec (U : QbeUnit) (fn : Sym) (abi : NativeAbi) (dom : NativeDom)
     (post : NativePost) : Prop :=
   ∃ body : Func (nativeSig abi.args.toList) [i64],
@@ -85,7 +87,9 @@ with `post ins rc` and never takes an abnormal exit. -/
       ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
       ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
         Func.wp U.env body (nativeArgs inBufs scrBufs abi.args.toList) m
-          (fun rets _ => post ins rets.1) (fun _ _ _ _ => False)
+          (fun rets m' => ∃ outs : NativeOutputs,
+            ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
+          (fun _ _ _ _ => False)
 
 /-- A verified native procedure: one exported function of a verified QBE module together with
 its byte-buffer ABI, decidable input domain, postcondition, and contract proof. Arch-free: the
@@ -98,15 +102,16 @@ public structure NativeProc where
   post : NativePost
   spec : QbeCallSpec unit fn abi dom post
 
-/-- **The observation judgment.** A native run of `P` on the admitted input `ins` returned `rc`:
-`rc` satisfies every postcondition that can be proved for `P`'s function, ABI and domain.
+/-- **The observation judgment.** A native run of `P` on the admitted input `ins` produced
+observation `obs` (`rc` and read-back scratch outputs `outs`): `obs` satisfies every postcondition
+that can be proved for `P`'s function, ABI and domain.
 
 Arch-free and `Prop`-only. The `dom` conjunct keeps out-of-domain inputs out of the judgment;
 on admitted inputs of a realized procedure `Realization.consistent` rules out the vacuous
 postcondition, and `Realization.returns` shows the judgment true of every machine-level run. -/
-@[expose] public def NativeProc.Returns (P : NativeProc) (ins : NativeInputs) (rc : BitVec 64) :
+@[expose] public def NativeProc.Returns (P : NativeProc) (ins : NativeInputs) (obs : NativeObs) :
     Prop :=
-  P.dom ins = true ∧ ∀ post', QbeCallSpec P.unit P.fn P.abi P.dom post' → post' ins rc
+  P.dom ins = true ∧ ∀ post', QbeCallSpec P.unit P.fn P.abi P.dom post' → post' ins obs
 
 /-- Per-architecture certificate: under the machine semantics `semOf host`, the loaded `image`
 realizes every function in `exports` of `U`. `semOf` is the architecture's pinned family of
@@ -122,13 +127,13 @@ public structure Realization {H : Type} (semOf : H → NativeSem) (U : QbeUnit) 
 
 /-! ## 2. Elimination, Soundness and Consistency of `Returns` -/
 
-/-- Eliminate an observation: the observed `rc` satisfies `P`'s own postcondition. -/
-public theorem NativeProc.post_of_returns {P : NativeProc} {ins : NativeInputs} {rc : BitVec 64}
-    (h : P.Returns ins rc) : P.post ins rc :=
+/-- Eliminate an observation: the observed `obs` satisfies `P`'s own postcondition. -/
+public theorem NativeProc.post_of_returns {P : NativeProc} {ins : NativeInputs} {obs : NativeObs}
+    (h : P.Returns ins obs) : P.post ins obs :=
   h.2 _ P.spec
 
-public theorem NativeProc.dom_of_returns {P : NativeProc} {ins : NativeInputs} {rc : BitVec 64}
-    (h : P.Returns ins rc) : P.dom ins = true :=
+public theorem NativeProc.dom_of_returns {P : NativeProc} {ins : NativeInputs} {obs : NativeObs}
+    (h : P.Returns ins obs) : P.dom ins = true :=
   h.1
 
 /-- Every `dom`-admitted input lies in the default length-only arena domain. -/
@@ -151,17 +156,17 @@ public theorem QbeCallSpec.scratchWellFormed {U : QbeUnit} {fn : Sym} {abi : Nat
   obtain ⟨_, _, hscr, _⟩ := h
   exact hscr
 
-/-- **Soundness of minting.** If `R` realizes `P`'s unit and exports `P.fn`, then every return
-value `rc` that the machine semantics admits for the loaded image on an admitted input is a true
-`P.Returns ins rc`. -/
+/-- **Soundness of minting.** If `R` realizes `P`'s unit and exports `P.fn`, then every
+observation `obs` that the machine semantics admits for the loaded image on an admitted input is
+a true `P.Returns ins obs`. -/
 public theorem Realization.returns {H : Type} {semOf : H → NativeSem} {P : NativeProc}
     (R : Realization semOf P.unit) (hfn : P.fn ∈ R.exports)
-    {ins : NativeInputs} {rc : BitVec 64} (hdom : P.dom ins = true)
-    (r : R.image.Returns (semOf R.host) P.fn P.abi ins rc) : P.Returns ins rc :=
+    {ins : NativeInputs} {obs : NativeObs} (hdom : P.dom ins = true)
+    (r : R.image.Returns (semOf R.host) P.fn P.abi ins obs) : P.Returns ins obs :=
   ⟨hdom, fun _ h => CodeImage.post_of_returns (R.lift hfn h) hdom r⟩
 
 /-- **Consistency.** A realized procedure has no vacuous contract on any admitted input: the
-impredicative quantifier in `P.Returns ins rc` never ranges over a proof of the `False`
+impredicative quantifier in `P.Returns ins obs` never ranges over a proof of the `False`
 postcondition when `P.dom ins = true`. From `wp_total`. -/
 public theorem Realization.consistent {H : Type} {semOf : H → NativeSem} {P : NativeProc}
     (R : Realization semOf P.unit) (hfn : P.fn ∈ R.exports)
@@ -176,38 +181,40 @@ public theorem Realization.consistent_input {H : Type} {semOf : H → NativeSem}
     ¬ QbeCallSpec P.unit P.fn P.abi P.dom (fun ins' _ => ins' ≠ ins) :=
   fun h => CodeImage.domOk_consistent hdom (R.lift hfn h)
 
-/-- Totality: on every admitted input the machine semantics has a run, and its return value is
+/-- Totality: on every admitted input the machine semantics has a run, and its observation is
 a `P.Returns` observation satisfying `P.post`. -/
 public theorem Realization.exists_returns {H : Type} {semOf : H → NativeSem} {P : NativeProc}
     (R : Realization semOf P.unit) (hfn : P.fn ∈ R.exports)
     {ins : NativeInputs} (hdom : P.dom ins = true) :
-    ∃ rc, R.image.Returns (semOf R.host) P.fn P.abi ins rc ∧ P.Returns ins rc ∧ P.post ins rc := by
-  obtain ⟨rc, hret, _⟩ := CodeImage.exists_returns_of_spec (R.lift hfn P.spec) hdom
+    ∃ obs, R.image.Returns (semOf R.host) P.fn P.abi ins obs ∧
+      P.Returns ins obs ∧ P.post ins obs := by
+  obtain ⟨obs, hret, _⟩ := CodeImage.exists_returns_of_spec (R.lift hfn P.spec) hdom
   have h := R.returns hfn hdom hret
-  exact ⟨rc, hret, h, NativeProc.post_of_returns h⟩
+  exact ⟨obs, hret, h, NativeProc.post_of_returns h⟩
 
 /-! ## 3. Monotonicity and Weakening -/
 
 /-- Postcondition monotonicity of `QbeCallSpec` on admitted inputs (from `wp_mono`). -/
 public theorem QbeCallSpec.mono {U : QbeUnit} {fn : Sym} {abi : NativeAbi} {dom : NativeDom}
     {post post' : NativePost}
-    (himpl : ∀ ins rc, dom ins = true → post ins rc → post' ins rc)
+    (himpl : ∀ ins obs, dom ins = true → post ins obs → post' ins obs)
     (h : QbeCallSpec U fn abi dom post) : QbeCallSpec U fn abi dom post' := by
   obtain ⟨body, hmem, hsw, hwf, hwp⟩ := h
   refine ⟨body, hmem, hsw, hwf, fun ins hdom inBufs scrBufs hin hscr hnwi hnws m hm => ?_⟩
-  exact wp_mono (fun (rets : Tup Val [i64]) _ hq => himpl ins rets.1 hdom hq)
+  exact wp_mono (fun (rets : Tup Val [i64]) _ ⟨outs, houts, hq⟩ =>
+      ⟨outs, houts, himpl ins ⟨rets.1, outs⟩ hdom hq⟩)
     (fun _ _ _ _ hx => hx) _ m (hwp ins hdom inBufs scrBufs hin hscr hnwi hnws m hm)
 
 /-- Weaken a `NativeProc`'s postcondition on admitted inputs. -/
 @[expose] public def NativeProc.weaken (P : NativeProc) {post' : NativePost}
-    (himpl : ∀ ins rc, P.dom ins = true → P.post ins rc → post' ins rc) : NativeProc :=
+    (himpl : ∀ ins obs, P.dom ins = true → P.post ins obs → post' ins obs) : NativeProc :=
   { P with post := post', spec := P.spec.mono himpl }
 
 /-- `Returns` does not depend on the stated postcondition, only on function, ABI and domain. -/
 public theorem NativeProc.returns_weaken_iff (P : NativeProc) {post' : NativePost}
-    (himpl : ∀ ins rc, P.dom ins = true → P.post ins rc → post' ins rc)
-    (ins : NativeInputs) (rc : BitVec 64) :
-    (P.weaken himpl).Returns ins rc ↔ P.Returns ins rc :=
+    (himpl : ∀ ins obs, P.dom ins = true → P.post ins obs → post' ins obs)
+    (ins : NativeInputs) (obs : NativeObs) :
+    (P.weaken himpl).Returns ins obs ↔ P.Returns ins obs :=
   Iff.rfl
 
 /-! ## 4. Contract-Environment Form of `QbeCallSpec` (Bridge to Compiler Certificates) -/
@@ -224,7 +231,9 @@ shape consumed by the compiler's `legalEnv`-based native-spec theorems. -/
     ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
     ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
       Γ fn (nativeSig abi.args.toList) [i64] (nativeArgs inBufs scrBufs abi.args.toList) m
-        (fun rets _ => post ins rets.1) (fun _ _ _ _ => False)
+        (fun rets m' => ∃ outs : NativeOutputs,
+          ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
+        (fun _ _ _ _ => False)
 
 /-- `U.env` extended with the body semantics of every function of `U.mod`. -/
 @[expose] public def QbeUnit.bodyEnv (U : QbeUnit) : Env :=
@@ -288,6 +297,10 @@ public theorem QbeCallSpec.ofIn {U : QbeUnit} {fn : Sym} {abi : NativeAbi} {dom 
 
 /-- The inputs denoted by an array of `SizedBytes` literals. -/
 @[expose] public def sizedInputs (bs : Array SizedBytes) : NativeInputs :=
+  bs.map SizedBytes.toList
+
+/-- The read-back scratch outputs denoted by an array of `SizedBytes` literals. -/
+@[expose] public def sizedOutputs (bs : Array SizedBytes) : NativeOutputs :=
   bs.map SizedBytes.toList
 
 /-- Length-only evaluation of the default domain `nativeArenaDom` on `SizedBytes` literals: it

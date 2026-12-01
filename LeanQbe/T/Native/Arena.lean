@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.OpsLemmas
 
 /-!
 # Arch-Free Native Call Arena & Domain Helpers (`LeanQbe.T.Native.Arena`)
@@ -182,5 +183,71 @@ public theorem layoutBufs_arenaMem (p : BitVec 64) (bss : List (List UInt8))
         ((bs ++ rest.flatten).At p) := by
       rw [← hsep]
     exact sep_mono_r (fun _ heq => heq ▸ ih (p + BitVec.ofNat 64 bs.length) (by omega)) hmem
+
+/-! ## Output Buffer Read-Back (`ArenaReadsOuts`) -/
+
+/-- Exact read-back of `outsSpec : Array (Nat × Nat)` from `m : Mem 64` using the scratch buffer
+base addresses in `scrBufs`. Each `(j, len)` entry in `outsSpec` reads `len` bytes starting at
+`(scrBufs.getD j (0#64, [])).1`. -/
+@[expose] public def ArenaReadsOuts (m : Mem 64)
+    (scrBufs : List (BitVec 64 × List UInt8))
+    (outsSpec : Array (Nat × Nat)) (outs : NativeOutputs) : Prop :=
+  ∃ hlen : outs.size = outsSpec.size,
+    ∀ (k : Nat) (hk : k < outsSpec.size),
+      m.loadBytes (scrBufs.getD outsSpec[k].1 (0#64, [])).1 outsSpec[k].2 =
+        some (outs[k]'(hlen ▸ hk))
+
+public theorem ArenaReadsOuts.empty {m : Mem 64} {scrBufs : List (BitVec 64 × List UInt8)} :
+    ArenaReadsOuts m scrBufs #[] #[] :=
+  ⟨rfl, fun _ hk => nomatch hk⟩
+
+public theorem ArenaReadsOuts.singleton {m : Mem 64} {scrBufs : List (BitVec 64 × List UInt8)}
+    {j len : Nat} {bs : List UInt8}
+    (h : m.loadBytes (scrBufs.getD j (0#64, [])).1 len = some bs) :
+    ArenaReadsOuts m scrBufs #[(j, len)] #[bs] :=
+  ⟨rfl, fun k hk => by
+    have hk0 : k = 0 := by simp at hk; omega
+    subst hk0
+    exact h⟩
+
+public theorem ArenaReadsOuts.unique {m : Mem 64} {scrBufs : List (BitVec 64 × List UInt8)}
+    {outsSpec : Array (Nat × Nat)} {o₁ o₂ : NativeOutputs}
+    (h₁ : ArenaReadsOuts m scrBufs outsSpec o₁)
+    (h₂ : ArenaReadsOuts m scrBufs outsSpec o₂) : o₁ = o₂ := by
+  obtain ⟨hl₁, hg₁⟩ := h₁
+  obtain ⟨hl₂, hg₂⟩ := h₂
+  apply Array.ext
+  · exact hl₁.trans hl₂.symm
+  · intro k hk₁ hk₂
+    have hk : k < outsSpec.size := hl₁ ▸ hk₁
+    have eq1 := hg₁ k hk
+    have eq2 := hg₂ k hk
+    rw [eq1] at eq2
+    exact Option.some.inj eq2
+
+public theorem loadBytes_mono_sep {m mBig : Mem 64} {F : Mem 64 → Prop}
+    {a : BitVec 64} {n : Nat} {bs : List UInt8}
+    (hsep : (Eq m ⋆ F) mBig) (hload : m.loadBytes a n = some bs) :
+    mBig.loadBytes a n = some bs := by
+  obtain ⟨m₁, f, rfl, hd, rfl, _⟩ := sep_iff.mp hsep
+  rw [← hload, mem_loadBytes_def, mem_loadBytes_def]
+  congr 1
+  apply List.map_congr_left
+  intro i hi
+  have hmem : a + BitVec.ofNat 64 i ∈ m := Mem.mem_of_loadBytes hload (List.mem_range.mp hi)
+  have hnf : a + BitVec.ofNat 64 i ∉ f := fun hf =>
+    (ExtHashMap.eq_empty_iff_forall_not_mem.mp hd _)
+      (by rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff]; exact ⟨hmem, hf⟩)
+  rw [ExtHashMap.get?_eq_getElem?, ExtHashMap.get?_eq_getElem?,
+    ExtHashMap.union_eq, ExtHashMap.getElem?_union, ExtHashMap.getElem?_eq_none hnf]
+  simp
+
+public theorem ArenaReadsOuts.mono_sep {m mBig : Mem 64} {F : Mem 64 → Prop}
+    {scrBufs : List (BitVec 64 × List UInt8)} {outsSpec : Array (Nat × Nat)}
+    {outs : NativeOutputs}
+    (hsep : (Eq m ⋆ F) mBig) (h : ArenaReadsOuts m scrBufs outsSpec outs) :
+    ArenaReadsOuts mBig scrBufs outsSpec outs := by
+  obtain ⟨hlen, hget⟩ := h
+  exact ⟨hlen, fun k hk => loadBytes_mono_sep hsep (hget k hk)⟩
 
 end LeanQbe.T.Native

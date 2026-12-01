@@ -56,7 +56,7 @@ private partial def evalUInt8List (e : Expr) : MetaM (List UInt8) := do
   go (← Meta.reduce e)
 
 private def runAttestedLrat (workLen : Nat) (cnfBytes prfBytes : ByteArray) :
-    MetaM (UInt64 × Expr) := do
+    MetaM (LeanQbe.Native.RunResult × Expr) := do
   let procE := mkApp (mkConst ``lratProc) (mkNatLit workLen)
   let realE := mkConst ``LratDemo.hostLratReal
   LeanQbe.Attest.runAttested procE realE #[cnfBytes, prfBytes]
@@ -83,7 +83,8 @@ elab_rules : tactic
     let prfList ← evalUInt8List prfE
     let cnfBA := ByteArray.mk cnfList.toArray
     let prfBA := ByteArray.mk prfList.toArray
-    let (rc, hPost) ← runAttestedLrat workLen cnfBA prfBA
+    let (res, hPost) ← runAttestedLrat workLen cnfBA prfBA
+    let rc := res.rc
     unless rc == 1 do
       throwError "native_lrat_unsat: proof rejected natively (rc = {rc})"
     let sb0 := mkApp2 (mkConst ``SizedBytes.mk)
@@ -187,11 +188,13 @@ run_meta do
     for ax in axs do
       unless allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
-  let (rcRej, _) ← runAttestedLrat 512
+  let (rejRes, _) ← runAttestedLrat 512
     (ByteArray.mk nvDimacsBytes.toArray) (ByteArray.mk nvLratRejectBytes.toArray)
+  let rcRej := rejRes.rc
   unless rcRej == 0 do throwError "expected rc=0 on nvLratRejectBytes, got {rcRej}"
-  let (rcRatRej, _) ← runAttestedLrat 1024
+  let (ratRejRes, _) ← runAttestedLrat 1024
     (ByteArray.mk nvRatDimacsBytes.toArray) (ByteArray.mk nvRatRejectOmitBytes.toArray)
+  let rcRatRej := ratRejRes.rc
   unless rcRatRej == 0 do throwError "expected rc=0 on nvRatRejectOmitBytes, got {rcRatRej}"
   let arch := LeanQbe.Native.hostArch?
   IO.println ("LratDemo (" ++ s!"{repr arch}" ++

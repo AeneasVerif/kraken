@@ -55,9 +55,9 @@ public theorem collatz_x64_consistent (n fuel : UInt64) :
 
 /-- Totality: every `(n, fuel)` has an x86-64 run satisfying `collatzPost`. -/
 public theorem collatz_x64_exists_returns (n fuel : UInt64) :
-    ∃ rc, collatzImg.Returns (pinnedSem collatzReal.host) "collatz_check"
-        (collatzAbi n fuel) #[] rc ∧
-      (collatzProc n fuel).Returns #[] rc ∧ collatzPost n fuel #[] rc :=
+    ∃ obs, collatzImg.Returns (pinnedSem collatzReal.host) "collatz_check"
+        (collatzAbi n fuel) #[] obs ∧
+      (collatzProc n fuel).Returns #[] obs ∧ collatzPost n fuel #[] obs :=
   collatzReal.exists_returns (P := collatzProc n fuel) List.mem_cons_self
     (collatzDom_empty n fuel)
 

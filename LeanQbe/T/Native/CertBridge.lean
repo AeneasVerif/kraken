@@ -68,9 +68,11 @@ public theorem QbeCallSpec.nativeSpec {U : QbeUnit} {fn : Sym} {abi : NativeAbi}
     (hnwi : ArenaNoWrap inBufs) (hnws : ArenaNoWrap scrBufs)
     {m : Mem 64} (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m) (X : XPost) :
     U.nativeSpec fn abi.args.toList (nativeArgs inBufs scrBufs abi.args.toList) m
-      (fun rets _ => ∃ rc, rets = (rc, ()) ∧ post ins rc) X := by
+      (fun rets m' => ∃ rc outs, rets = (rc, ()) ∧
+        ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rc, outs⟩) X := by
   obtain ⟨body, hmem, _, _, hwp⟩ := h
-  exact ⟨body, hmem, wp_mono (fun (rets : Tup Val [i64]) _ hq => ⟨rets.1, rfl, hq⟩)
+  exact ⟨body, hmem, wp_mono (fun (rets : Tup Val [i64]) _ ⟨outs, houts, hq⟩ =>
+      ⟨rets.1, outs, rfl, houts, hq⟩)
     (fun _ _ _ _ hx => hx) _ m (hwp ins hdom inBufs scrBufs hin hscr hnwi hnws m hm)⟩
 
 /-- Every function of a verified unit is well-formed. -/
