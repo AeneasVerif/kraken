@@ -1,4 +1,4 @@
-# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (173 theorems)
+# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (213 theorems)
 # Format: <LeanModule> <FullyQualifiedTheoremName>
 # LeanQbe.Claims.X64.Compiler
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_Defined_def
@@ -212,3 +212,19 @@ LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratBuildX64V2_sound
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_accept
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_reject
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2Proc_nonVacuous
+# LeanQbe.Claims.X64.Cec
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.x64Target_Defined_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.x64Target_FnSpec_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.MiterEquiv_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.MiterNonEquiv_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cecCheckBytesSpec_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_legalSigAll
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_bound_le
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_bound_eq
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_bounds_le
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_emit_eq
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_fnSpec
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_accept_sound
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_cex_sound
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_accept_run
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run

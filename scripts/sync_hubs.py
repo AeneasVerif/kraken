@@ -29,6 +29,8 @@ from lean_imports import (
     ARM_PFX,
     BITBLAST_ARM_PFX,
     BITBLAST_X64_PFX,
+    CEC_ARM_PFX,
+    CEC_X64_PFX,
     IMPORT_LINE_RE,
     KISSAT_ARM_PFX,
     KISSAT_X64_PFX,
@@ -155,7 +157,8 @@ def parse_barrel_file(path: Path) -> tuple[list[ImportStmt], list[str]]:
 
 
 ARCH_CORE_EXCLUDE_RE = re.compile(
-    r"^(?:Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|AriscaCert)|Kissat.*|LcnfC0.*Cert.*)$"
+    r"^(?:Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|AriscaCert)"
+    r"|Cec(?:Cert.*|HybCert.*)?|Kissat.*|LcnfC0.*Cert.*)$"
 )
 
 
@@ -260,12 +263,12 @@ def classify_module(mod: str) -> str | None:
         return None
     if mod.startswith((
         "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
-        *VIBESAT_X64_PFX,
+        *VIBESAT_X64_PFX, *CEC_X64_PFX,
     )):
         return "LeanQbeAmd64"
     if mod.startswith((
         "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-        *VIBESAT_ARM_PFX,
+        *VIBESAT_ARM_PFX, *CEC_ARM_PFX,
     )):
         return "LeanQbeArm64"
     if mod in NONCORE_LOGIC_MODULES:

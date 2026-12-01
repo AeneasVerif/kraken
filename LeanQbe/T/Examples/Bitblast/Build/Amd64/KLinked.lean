@@ -110,7 +110,7 @@ theorem kb_fns_eq : KEmitData.fns = chunksFns kbCert.chunks := by
 theorem kb_bound_le : kbCert.bound "bv_solve_bytes" ≤ 2048 :=
   kbCert.bound_le_max "bv_solve_bytes"
 
-private theorem h_kissat_hints :
+theorem h_kissat_hints :
     KEmitData.kissatHints =
       chunksHints LeanQbe.T.Examples.Kissat.Build.Amd64.Full.fullCert.chunks := by
   have hlhs :
