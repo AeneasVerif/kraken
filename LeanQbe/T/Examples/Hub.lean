@@ -395,7 +395,10 @@ public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge
 public import LeanQbe.T.Examples.Cec.Build.Flat
+public import LeanQbe.T.Examples.Cec.Build.FlatArt
+public import LeanQbe.T.Examples.Cec.Build.HybHelpers
 public import LeanQbe.T.Examples.Cec.HybLink
+public import LeanQbe.T.Examples.Cec.HybLinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.HybSlab
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.LinkedPlanBridge

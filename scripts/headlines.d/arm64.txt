@@ -153,3 +153,12 @@ LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCu
 LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.mul4x4_arm64_exists_returns
 LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.addMod25519_arm64_exists_returns
 LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.subMod25519_arm64_exists_returns
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_legalSigAll
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_bound_le
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_bound_eq
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_bounds_le
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_emit_eq
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_fnSpec
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_sound_of_host
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_accept_sound
+LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_cex_sound
