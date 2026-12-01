@@ -335,8 +335,6 @@ public import LeanQbe.T.Examples.Kissat.Proof.Internal.ShimInit
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridge
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridgeCore
-public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp0
-public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.KittenNv
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Layout

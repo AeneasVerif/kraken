@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.State
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
-import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp0
 import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridgeCore
 import LeanQbe.T.Logic.MemLemmas
 

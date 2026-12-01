@@ -5,165 +5,61 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Spec
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part1
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part2
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_header
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_extend_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_scratch_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
+public import LeanQbe.T.Examples.Kissat.Src.Internal
+public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part1
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part2
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_header
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_max_vars
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_extend_cap
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_scratch_cap
+import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part1
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part2
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_fixed_bytes
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_ptrs
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_header
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_max_vars
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_extend_cap
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_scratch_cap
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_arenas
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # LegacyBridge Compatibility Shims for Wave 3 `INT-init` (`Proof.Internal.ShimInit`)
 
-Proves `oldSpec.Le newSpec` refinements bridging `Proof.Internal.Spec` (`FullCfg`/`FullState`
-legacy contracts) to `Spec.Internal.*` across all `9` zero-Wave-2-dependency `INT-init` rows
-(rows `0..8`). Does not modify `Proof/Internal/Cert.lean` or `Proof/Full.lean`.
+Bridges `Proof.Internal.Spec` (`FullCfg`/`FullState` legacy contracts) onto canonical
+`Proofs.Internal` WP proofs across all `9` `INT-init` rows (`0..8`), without module-wide
+`public section` or public `*_wp` definitions (R10b).
 -/
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Kissat.Proof.Internal
+namespace LeanQbe.T.Examples.Kissat.Proof.Internal.ShimInit
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Proof.Spec LeanQbe.T.Examples.Kissat.Proof.LegacyBridge
+open LeanQbe.T.Examples.Kissat.Proofs.Internal
+open LeanQbe.T.Examples.Kissat.Src.Internal
 open scoped LeanQbe.T.FC ProofUtil
 
 private theorem fullFixedBytes_eq (n : Nat) :
     Proof.Spec.fullFixedBytes n = Spec.Internal.fullFixedBytes n := rfl
 
-private theorem bytesOf_i64_inj :
-    ∀ (xs ys : List (BitVec 64)), xs.length = ys.length →
-      bytesOf (t := i64) xs = bytesOf (t := i64) ys → xs = ys
-  | [], [], _, _ => rfl
-  | x :: xs, y :: ys, hlen, h => by
-    have h1 := Int.toBytes_length 8 ((toBits i64 x).setWidth 64).toInt
-    have h2 := Int.toBytes_length 8 ((toBits i64 y).setWidth 64).toInt
-    obtain ⟨hb, hr⟩ := List.append_inj (h : Int.toBytes 8 _ ++ _ = Int.toBytes 8 _ ++ _)
-      (h1.trans h2.symm)
-    have hxy : x = y := by
-      have hi := congrArg (fun bs => BitVec.ofInt 64 (Int.ofBytes bs)) hb
-      simpa only [toBits, i64, Ty.bytes, Ty.size, show (8 * 8 : Nat) = 64 from rfl,
-        BitVec.setWidth_eq, BitVec.ofInt_ofBytes_toBytes 64 8 rfl] using hi
-    rw [hxy, bytesOf_i64_inj xs ys (Nat.succ.inj hlen) hr]
+private def dummyDimacs : KissatDimacs := ⟨0#64, 0#64, 0#64, 0#64⟩
 
-private def hdrChunkA (h : FullHdr) : List (BitVec 64) :=
-  [ h.arena_cap, h.wcap, h.arena_len, h.wlen, h.values, h.mark, h.level, h.reason, h.trail,
-    h.watch_vec, h.arena, h.watch_stk, h.delayed, h.tmp_lits, h.trail_end, h.propagated,
-    h.cur_level, h.fuel, h.confl_ref, h.tmp_cnt, h.tmp_len, h.heap, h.pos, h.score, h.phases,
-    h.min_stk, h.min_clr, h.heap_len, h.scinc, h.min_depth, h.min_clr_len, h.min_clr_full,
-    h.rel_period, h.rel_limit, h.rel_wait ]
-
-private def hdrChunkB (h : FullHdr) : List (BitVec 64) :=
-  [ h.rel_u, h.rel_v, h.rel_trigger, h.conflicts, h.learned_lits, h.min_removed, h.trail_pos,
-    h.q_prev, h.q_next, h.q_stamp, h.phases_target, h.phases_best, h.wsort, h.shrink_stk,
-    h.red_refs, h.glue_used, h.red_cap, h.delayed_cap, h.delayed_len, h.wusable, h.arena_garbage,
-    h.first_reducible, h.num_irred, h.num_redundant, h.num_binary, h.unflushed, h.probing,
-    h.confl_type, h.confl_lit0, h.confl_lit1, h.stable, h.switched, h.mode_count,
-    h.mode_confl_lim, h.mode_tick_lim ]
-
-private def hdrChunkC (h : FullHdr) : List (BitVec 64) :=
-  [ h.mode_saved_ticks, h.search_ticks, h.q_first, h.q_last, h.q_search_idx, h.q_search_stamp,
-    h.q_cur_stamp, h.target_assigned, h.best_assigned, h.rephase_limit, h.rephased,
-    h.reduce_limit, h.reductions, h.tier1, h.tier2, h.restarts, h.restart_limit,
-    h.ema_fast_biased, h.ema_fast_exp, h.ema_slow_biased, h.ema_slow_exp, h.oom, h.max_vars,
-    h.cur_vars, h.bva_cap, h.unassigned, h.flags, h.lit_mark, h.repr, h.sim_sig, h.frame_trail,
-    h.frame_dec, h.work_stk1, h.work_stk2, h.tarjan_mark ]
-
-private def hdrChunkD (h : FullHdr) : List (BitVec 64) :=
-  [ h.tarjan_reach, h.walk_vals, h.walk_best, h.extend_stk, h.extend_cap, h.extend_len,
-    h.scratch_buf, h.scratch_cap, h.last_learned, h.rng_state, h.chrono_levels, h.otfs_cnt,
-    h.eager_sub_cnt, h.probe_limit, h.probings, h.elim_limit, h.eliminations, h.elim_bound,
-    h.dense_mode, h.inconsistent, h.iterating, h.hbr_cnt, h.trans_cnt, h.viv_cnt, h.subst_cnt,
-    h.cong_cnt, h.sweep_cnt, h.bve_cnt, h.bce_cnt, h.bva_cnt, h.walk_cnt_stat, h.fwd_sub_cnt,
-    h.fwd_str_cnt, h.ant_sz, h.res_sz ]
-
-private def hdrWords140 (h : FullHdr) : List (BitVec 64) :=
-  hdrChunkA h ++ (hdrChunkB h ++ (hdrChunkC h ++ hdrChunkD h))
-
-private theorem hdrWords140_len (h : FullHdr) : (hdrWords140 h).length = 140 := by
-  simp only [hdrWords140, hdrChunkA, hdrChunkB, hdrChunkC, hdrChunkD, List.length_append,
-    List.length_cons, List.length_nil]
-private theorem hdrChunkA_len (h : FullHdr) : (hdrChunkA h).length = 35 := rfl
-private theorem hdrChunkB_len (h : FullHdr) : (hdrChunkB h).length = 35 := rfl
-private theorem hdrChunkC_len (h : FullHdr) : (hdrChunkC h).length = 35 := rfl
-
-private theorem hdrWords140_lt35 (h : FullHdr) {i : Nat} (hi : i < 35) :
-    (hdrWords140 h)[i]? = (hdrChunkA h)[i]? := by
-  rw [hdrWords140, List.getElem?_append_left (by rw [hdrChunkA_len]; exact hi)]
-
-private theorem hdrWords140_lt70 (h : FullHdr) {i : Nat} (h1 : 35 ≤ i) (h2 : i < 70) :
-    (hdrWords140 h)[i]? = (hdrChunkB h)[i - 35]? := by
-  rw [hdrWords140, List.getElem?_append_right (by rw [hdrChunkA_len]; exact h1),
-    hdrChunkA_len, List.getElem?_append_left (by rw [hdrChunkB_len]; omega)]
-
-private theorem hdrWords140_lt105 (h : FullHdr) {i : Nat} (h1 : 70 ≤ i) (h2 : i < 105) :
-    (hdrWords140 h)[i]? = (hdrChunkC h)[i - 70]? := by
-  rw [hdrWords140, List.getElem?_append_right (by rw [hdrChunkA_len]; omega), hdrChunkA_len,
-    List.getElem?_append_right (by rw [hdrChunkB_len]; omega), hdrChunkB_len,
-    List.getElem?_append_left (by rw [hdrChunkC_len]; omega), Nat.sub_sub]
-
-private theorem hdrWords140_ge105 (h : FullHdr) {i : Nat} (h1 : 105 ≤ i) :
-    (hdrWords140 h)[i]? = (hdrChunkD h)[i - 105]? := by
-  rw [hdrWords140, List.getElem?_append_right (by rw [hdrChunkA_len]; omega), hdrChunkA_len,
-    List.getElem?_append_right (by rw [hdrChunkB_len]; omega), hdrChunkB_len,
-    List.getElem?_append_right (by rw [hdrChunkC_len]; omega), hdrChunkC_len,
-    Nat.sub_sub, Nat.sub_sub]
-
-private theorem fullHdr_toBytes_hdrWords140 (h : FullHdr) :
-    FullHdr.toBytes h = h.d.toBytes ++ bytesOf (t := i64) (hdrWords140 h) := by
-  unfold FullHdr.toBytes KissatDimacs.toBytes hdrWords140 hdrChunkA hdrChunkB hdrChunkC hdrChunkD
-    bytesOf toBits Ty.bytes Ty.size i64
-  simp only [List.append_assoc]; rfl
-
-private theorem hdrAt_eq_dimacs_array64 (hp : BitVec 64) (h : FullHdr) :
-    Eq (h.At hp) = (Eq (h.d.At hp) ⋆ array64 (hp + 32) (hdrWords140 h)) := by
-  have hfit : 8 * (hdrWords140 h).length ≤ 2 ^ 64 := by rw [hdrWords140_len]; decide
-  have hlen_d := KissatDimacs.toBytes_length h.d
-  have hsplit := FC.bytes_prefix hp (FullHdr.toBytes h) 32
-    (by rw [FullHdr.toBytes_length]; decide) (by rw [FullHdr.toBytes_length]; decide)
-  rw [fullHdr_toBytes_hdrWords140, List.take_left' hlen_d, List.drop_left' hlen_d,
-    show (BitVec.ofNat 64 32 : BitVec 64) = 32 from rfl] at hsplit
-  rw [show Eq (h.At hp) = bytes hp (FullHdr.toBytes h) from rfl, fullHdr_toBytes_hdrWords140,
-    hsplit, show bytes hp h.d.toBytes = Eq (h.d.At hp) from rfl, array64_eq_array]
-  congr 1; funext m; apply propext; constructor
-  · intro hm; have hb := array_bytes (t := i64) (hp + 32) (hdrWords140 h) hfit
-    change (bytesOf (t := i64) (hdrWords140 h)).At (hp + 32) = m at hm; rwa [hm] at hb
-  · intro hm; exact (array_eq_bytesOf (t := i64) (hp + 32) _ hfit hm).symm
-
-private noncomputable def hdrOfDimacsTail (d : KissatDimacs) (ws : List (BitVec 64)) : FullHdr :=
-  FullHdr.fromBytes (d.toBytes ++ bytesOf (t := i64) ws)
-
-private theorem hdrOfDimacsTail_d {d : KissatDimacs} {ws : List (BitVec 64)}
-    (hws : ws.length = 140) :
-    (hdrOfDimacsTail d ws).d = d ∧ hdrWords140 (hdrOfDimacsTail d ws) = ws := by
-  have hlen : (d.toBytes ++ bytesOf (t := i64) ws).length = FullHdr.sizeof := by
-    simp only [List.length_append, KissatDimacs.toBytes_length, bytesOf_length, Ty.bytes,
-      Ty.size, i64, hws]; decide
-  have hto := FullHdr.toBytes_fromBytes _ hlen; rw [fullHdr_toBytes_hdrWords140] at hto
-  obtain ⟨hd, htl⟩ := List.append_inj hto
-    ((KissatDimacs.toBytes_length _).trans (KissatDimacs.toBytes_length d).symm)
-  exact ⟨KissatDimacs.toBytes_inj hd,
-    bytesOf_i64_inj _ _ ((hdrWords140_len _).trans hws.symm) htl⟩
-
-private theorem hdrOfDimacsTail_At (hp : BitVec 64) {d : KissatDimacs} {ws : List (BitVec 64)}
-    (hws : ws.length = 140) :
-    Eq ((hdrOfDimacsTail d ws).At hp) = (Eq (d.At hp) ⋆ array64 (hp + 32) ws) := by
-  obtain ⟨hd, htl⟩ := hdrOfDimacsTail_d hws; rw [hdrAt_eq_dimacs_array64, hd, htl]
-
-public theorem fullZeroTables1Spec_le_kissat :
+private theorem fullZeroTables1Spec_le_kissat :
     Spec.fullZeroTables1Spec.Le kissatZeroTables1Spec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   legacy_open [.vals, .walk_vals, .lit_mark, .wvec, .repr, .tarjan_mark, .tarjan_reach,
     .wstk, .min_stk, .glue_used, .last_learned] at hm
   have hco := hlen.core_ok; have hsc := hlen.scratch_ok
-  have hmx := c.hmaxv; have hmdepth : c.minDepth ≤ 1000 := fullMinDepthOf_le c.max_vars
+  have hmx := c.hmaxv; have hmdepth : c.minDepth ≤ 1000 := Proof.Spec.fullMinDepthOf_le c.max_vars
   have hwcap := c.hwcap
   have hmx_bv : (toFullHdr c s).max_vars.toNat = c.max_vars := by
     unfold dimacsBound at hmx; dsimp [toFullHdr]; bv_omega
@@ -228,7 +124,7 @@ public theorem fullZeroTables1Spec_le_kissat :
   rw [hhole, show toFullHdr c s' = toFullHdr c s from rfl]
   dsimp only [s', sc', wstk', mstk', repr']; dsimp only [toFullHdr] at hpost ⊢; exact sep_ac hpost
 
-public theorem fullZeroTables2Spec_le_kissat :
+private theorem fullZeroTables2Spec_le_kissat :
     Spec.fullZeroTables2Spec.Le kissatZeroTables2Spec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   legacy_open [.mrk, .phases, .phases_target, .phases_best, .walk_best, .flags, .lvl, .rsns,
@@ -307,66 +203,85 @@ public theorem fullZeroTables2Spec_le_kissat :
   rw [hhole, show toFullHdr c s' = toFullHdr c s from rfl]
   dsimp only [s', sc', flags', fdec']; dsimp only [toFullHdr] at hpost ⊢; exact sep_ac hpost
 
-public theorem fullFixedBytesSpec_le_kissat :
+private theorem fullFixedBytesSpec_le_kissat :
     Spec.fullFixedBytesSpec.Le kissatFixedBytesSpec := by
   rintro ⟨max_v, ⟨⟩⟩ m Q X ⟨hmax, hQ⟩
   exact ⟨hmax, fullFixedBytes_eq max_v.toNat ▸ hQ⟩
 
-public theorem fullCalcMaxVSpec_le_kissat :
+private theorem fullCalcMaxVSpec_le_kissat :
     Spec.fullCalcMaxVSpec.Le kissatCalcMaxVarsSpec := by
   rintro ⟨avail, mv, nc, f0, ⟨⟩⟩ m Q X ⟨hmv, hnc, hf0, hfit, hQ⟩
   refine ⟨hmv, hnc, fullFixedBytes_eq mv.toNat ▸ hf0, hfit, fun r hr1 hr2 hr3 => ?_⟩
   exact hQ r hr1 hr2 (fullFixedBytes_eq r.toNat ▸ hr3)
 
-public theorem fullCalcExtCapM5Spec_le_kissat :
+private theorem fullCalcExtCapM5Spec_le_kissat :
     LeanQbe.T.Spec.Le Spec.fullCalcExtCapM5Spec kissatCalcExtendCapSpec :=
   fun _ _ _ _ h => h
 
-public theorem fullCalcScrCapM5Spec_le_kissat :
+private theorem fullCalcScrCapM5Spec_le_kissat :
     LeanQbe.T.Spec.Le Spec.fullCalcScrCapM5Spec kissatCalcScratchCapSpec :=
   fun _ _ _ _ h => h
 
-@[expose] public def fullInitPtrsPrefixSpec (d : KissatDimacs) : Spec [i64, i64, i64] [] :=
-  fun (h, hdr_addr, max_v, ()) m Q _ =>
-    ∃ (ws : List (BitVec 64)) (R : Mem 64 → Prop),
-      h = hdr_addr ∧ ws.length = 140 ∧ max_v.toNat < 2 * dimacsBound ∧
-      hdr_addr.toNat + Proof.Spec.fullFixedBytes max_v.toNat < 2 ^ 64 ∧
-      (Eq (d.At h) ⋆ array64 (hdr_addr + 32) ws ⋆ R) m ∧
-      ∀ ws' m', ws'.length = 140 →
-        (∀ (c : FullCfg), c.hdr = hdr_addr → c.max_vars = max_v.toNat →
-          ws'[4]? = some c.pVals ∧ ws'[5]? = some c.pMark ∧ ws'[6]? = some c.pLevel ∧
-          ws'[7]? = some c.pReason ∧ ws'[8]? = some c.pTrail ∧ ws'[9]? = some c.pWvec ∧
-          ws'[10]? = some c.pArena ∧ ws'[13]? = some c.pTmp ∧ ws'[21]? = some c.pHeap ∧
-          ws'[22]? = some c.pPos ∧ ws'[23]? = some c.pScore ∧ ws'[24]? = some c.pPhases ∧
-          ws'[25]? = some c.pMinStk ∧ ws'[26]? = some c.pMinClr ∧
-          ws'[29]? = some (BitVec.ofNat 64 c.minDepth) ∧ ws'[41]? = some c.pTrailPos ∧
-          ws'[42]? = some c.pQPrev ∧ ws'[43]? = some c.pQNext ∧ ws'[44]? = some c.pQStamp ∧
-          ws'[45]? = some c.pPhasesTarget ∧ ws'[46]? = some c.pPhasesBest ∧
-          ws'[47]? = some c.pWsort ∧ ws'[48]? = some c.pShrinkStk ∧
-          ws'[50]? = some c.pGlueUsed ∧ ws'[96]? = some c.pFlags ∧
-          ws'[97]? = some c.pLitMark ∧ ws'[98]? = some c.pRepr ∧ ws'[99]? = some c.pSimSig ∧
-          ws'[100]? = some c.pFrameTrail ∧ ws'[101]? = some c.pFrameDec ∧
-          ws'[102]? = some c.pWorkStk1 ∧ ws'[103]? = some c.pWorkStk2 ∧
-          ws'[104]? = some c.pTarjanMark ∧ ws'[105]? = some c.pTarjanReach ∧
-          ws'[106]? = some c.pWalkVals ∧ ws'[107]? = some c.pWalkBest ∧
-          ws'[113]? = some c.pLastLearned) →
-        (∀ i ∈ [0, 1, 11, 12, 49, 51, 52, 108, 109, 111, 112], ws'[i]? = ws[i]?) →
-        (Eq (d.At h) ⋆ array64 (hdr_addr + 32) ws' ⋆ R) m' → Q () m'
+/-- `Proof.Internal` shim for row 0 (`kissat_zero_tables_part1`). -/
+public theorem kissat_zero_tables_part1_shim (Γ : Env) :
+    ∀ a m Q X, Proof.Internal.Spec.fullZeroTables1Spec a m Q X →
+      Func.wp Γ kissat_zero_tables_part1_body a m Q X :=
+  fun a m Q X h =>
+    Proofs.Internal.kissat_zero_tables_part1_wp Γ a m Q X (fullZeroTables1Spec_le_kissat a m Q X h)
 
-public theorem fullInitPtrsPrefixSpec_le_kissat (d : KissatDimacs) :
-    (fullInitPtrsPrefixSpec d).Le kissatInitPtrsSpec := by
+/-- `Proof.Internal` shim for row 1 (`kissat_zero_tables_part2`). -/
+public theorem kissat_zero_tables_part2_shim (Γ : Env) :
+    ∀ a m Q X, Proof.Internal.Spec.fullZeroTables2Spec a m Q X →
+      Func.wp Γ kissat_zero_tables_part2_body a m Q X :=
+  fun a m Q X h =>
+    Proofs.Internal.kissat_zero_tables_part2_wp Γ a m Q X (fullZeroTables2Spec_le_kissat a m Q X h)
+
+/-- `Proof.Internal` shim for row 2 (`kissat_fixed_bytes`). -/
+public theorem kissat_fixed_bytes_shim (Γ : Env) :
+    ∀ a m Q X, Proof.Internal.Spec.fullFixedBytesSpec a m Q X →
+      Func.wp Γ kissat_fixed_bytes_body a m Q X :=
+  fun a m Q X h =>
+    Proofs.Internal.kissat_fixed_bytes_wp Γ a m Q X (fullFixedBytesSpec_le_kissat a m Q X h)
+
+/-- `Proof.Internal` shim for row 5 (`kissat_calc_max_vars`). -/
+public theorem kissat_calc_max_vars_shim (Γ : Env)
+    (hFixed : ∀ a m Q X, Proof.Internal.Spec.fullFixedBytesSpec a m Q X →
+      Γ "kissat_fixed_bytes" [i64] [i64] a m Q X) :
+    ∀ a m Q X, Proof.Internal.Spec.fullCalcMaxVSpec a m Q X →
+      Func.wp Γ kissat_calc_max_vars_body a m Q X := by
+  have hFixed' : Γ.Has "kissat_fixed_bytes" kissatFixedBytesSpec := by
+    rintro ⟨max_v, ⟨⟩⟩ m Q X ⟨hmax, hQ⟩
+    exact hFixed (max_v, ()) m Q X ⟨hmax, fullFixedBytes_eq max_v.toNat ▸ hQ⟩
+  exact fun a m Q X h =>
+    Proofs.Internal.kissat_calc_max_vars_wp Γ hFixed' a m Q X (fullCalcMaxVSpec_le_kissat a m Q X h)
+
+/-- `Proof.Internal` shim for row 6 (`kissat_calc_extend_cap`). -/
+public theorem kissat_calc_extend_cap_shim (Γ : Env) :
+    ∀ a m Q X, Proof.Internal.Spec.fullCalcExtCapM5Spec a m Q X →
+      Func.wp Γ kissat_calc_extend_cap_body a m Q X :=
+  fun a m Q X h =>
+    Proofs.Internal.kissat_calc_extend_cap_wp Γ a m Q X (fullCalcExtCapM5Spec_le_kissat a m Q X h)
+
+/-- `Proof.Internal` shim for row 7 (`kissat_calc_scratch_cap`). -/
+public theorem kissat_calc_scratch_cap_shim (Γ : Env) :
+    ∀ a m Q X, Proof.Internal.Spec.fullCalcScrCapM5Spec a m Q X →
+      Func.wp Γ kissat_calc_scratch_cap_body a m Q X :=
+  fun a m Q X h =>
+    Proofs.Internal.kissat_calc_scratch_cap_wp Γ a m Q X (fullCalcScrCapM5Spec_le_kissat a m Q X h)
+
+/-- `Proof.Internal` shim for row 3 (`kissat_init_ptrs`). -/
+public theorem kissat_init_ptrs_shim (Γ : Env) :
+    ∀ a m Q X, Proof.Internal.Spec.fullInitPtrsSpec a m Q X →
+      Func.wp Γ kissat_init_ptrs_body a m Q X := by
   rintro ⟨hp, hdr_addr, max_v, ⟨⟩⟩ m Q X ⟨ws, R, rfl, hws, hmax, _, hm, hQ⟩
-  obtain ⟨hdd, htl⟩ := hdrOfDimacsTail_d hws
-  obtain ⟨hd, hdd, htl, hm'⟩ : ∃ hd : FullHdr,
-      hd.d = d ∧ hdrWords140 hd = ws ∧ (Eq (hd.At hp) ⋆ R) m :=
-    ⟨hdrOfDimacsTail d ws, hdd, htl, by rw [hdrOfDimacsTail_At hp hws]; exact sep_ac hm⟩
-  refine ⟨hd, R, hmax, hm', fun m' hpost => ?_⟩
-  let hd' := initPtrsUpd hd hp max_v.toNat; let ws' := hdrWords140 hd'
-  have hd'd : hd'.d = d := by dsimp only [hd', initPtrsUpd]; exact hdd
-  rw [hdrAt_eq_dimacs_array64, hd'd] at hpost
-  refine hQ ws' m' (hdrWords140_len hd') (fun c hc hmv => ?_) (fun i hi => ?_)
-    (by dsimp only [ws', hd'] at hpost ⊢; exact sep_ac hpost)
-  · simp only [ws', hd']
+  obtain ⟨hd, htl⟩ : ∃ hd : FullHdr, hdrWords140 hd = ws :=
+    ⟨hdrOfDimacsTail dummyDimacs ws, (hdrOfDimacsTail_d (d := dummyDimacs) hws).2⟩
+  rw [← htl] at hm
+  refine kissat_init_ptrs_wp_gen Γ hd hp hp max_v m R Q X hmax hm
+    fun m' hpost => ?_
+  let ws' := hdrWords140 (initPtrsUpd hd hp max_v.toNat)
+  refine hQ ws' m' (hdrWords140_len _) (fun c hc hmv => ?_) (fun i hi => ?_) hpost
+  · simp only [ws']
     repeat' first
       | rw [hdrWords140_lt35 _ (by omega)] | rw [hdrWords140_lt70 _ (by omega) (by omega)]
       | rw [hdrWords140_lt105 _ (by omega) (by omega)] | rw [hdrWords140_ge105 _ (by omega)]
@@ -385,7 +300,7 @@ public theorem fullInitPtrsPrefixSpec_le_kissat (d : KissatDimacs) :
       Proof.Spec.markBytes, Spec.Internal.markBytes]
     rw [hc, hmv]; simp only [and_self]
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
-    rw [← htl]; simp only [ws', hd']
+    rw [← htl]; simp only [ws']
     rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     · repeat' first
         | rw [hdrWords140_lt35 _ (by omega)] | rw [hdrWords140_lt70 _ (by omega) (by omega)]
@@ -484,17 +399,16 @@ private def sInitHdr (c : FullCfg) (mv fuel : BitVec 64) : FullState :=
         s.core.inconsistent = 0#64 → s.scratch.extend_len = 0 →
         (Eq (d.At h) ⋆ array64 (c.hdr + 32) (hdrTailWords c s) ⋆ R) m' → Q () m'
 
-public theorem fullInitHdrPrefixSpec_le_kissat (d : KissatDimacs) :
-    (fullInitHdrPrefixSpec d).Le kissatInitHeaderSpec := by
+/-- `Proof.Internal` shim for row 4 (`kissat_init_header`). -/
+public theorem kissat_init_header_shim (Γ : Env) :
+    ∀ a m Q X, Proof.Internal.Spec.fullInitHdrSpec a m Q X →
+      Func.wp Γ kissat_init_header_body a m Q X := by
   rintro ⟨hp, mv, max_v, fuel, ⟨⟩⟩ m Q X ⟨c, ws, R, rfl, hmv, hmax, hws, hagree, hm, hQ⟩
-  obtain ⟨hdd, htl⟩ := hdrOfDimacsTail_d hws
-  obtain ⟨hd, hdd, htl, hm'⟩ : ∃ hd : FullHdr,
-      hd.d = d ∧ hdrWords140 hd = ws ∧ (Eq (hd.At c.hdr) ⋆ R) m :=
-    ⟨hdrOfDimacsTail d ws, hdd, htl, by rw [hdrOfDimacsTail_At c.hdr hws]; exact sep_ac hm⟩
-  refine ⟨hd, R, hm', fun m' hpost => ?_⟩
+  obtain ⟨hd, htl⟩ : ∃ hd : FullHdr, hdrWords140 hd = ws :=
+    ⟨hdrOfDimacsTail dummyDimacs ws, (hdrOfDimacsTail_d (d := dummyDimacs) hws).2⟩
+  rw [← htl] at hm
+  refine kissat_init_header_wp_gen Γ hd c.hdr mv max_v fuel m R Q X hm fun m' hpost => ?_
   let s := sInitHdr c mv fuel; let hd' := initHeaderUpd hd mv max_v fuel
-  have hd'd : hd'.d = d := by dsimp only [hd', initHeaderUpd]; exact hdd
-  rw [hdrAt_eq_dimacs_array64, hd'd] at hpost
   have hbva : max_v - mv = BitVec.ofNat 64 c.bva_cap := by
     have hmx := c.hmaxv; unfold dimacsBound at hmx
     have hsum : c.mv + c.bva_cap < 2 ^ 64 := by have := c.hbva; omega
@@ -567,56 +481,33 @@ public theorem fullInitHdrPrefixSpec_le_kissat (d : KissatDimacs) :
   have htail : hdrWords140 hd' = hdrTailWords c s := by
     simp only [hdrWords140, hdrTailWords, hA, hB, hC, hD, List.append_assoc]
   exact hQ s m' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    (by rw [← htail]; exact sep_ac hpost)
+    (by rw [← htail]; exact hpost)
 
-@[expose] public def fullInitArenasPrefixSpec (d : KissatDimacs) : Spec [i64, i64, i64, i64] [] :=
-  fun (h, hdr_addr, max_v, avail_dyn, ()) m Q _ =>
-    ∃ (ws : List (BitVec 64)) (dcap ecap scap : Nat) (R : Mem 64 → Prop),
-      h = hdr_addr ∧ ws.length = 140 ∧ max_v.toNat < 2 * dimacsBound ∧
-      dcap < dimacsBound ∧ ecap < dimacsBound ∧ scap < dimacsBound ∧
-      ws[52]? = some (BitVec.ofNat 64 dcap) ∧ ws[109]? = some (BitVec.ofNat 64 ecap) ∧
-      ws[112]? = some (BitVec.ofNat 64 scap) ∧
-      hdr_addr.toNat + Proof.Spec.fullFixedBytes max_v.toNat + avail_dyn.toNat +
-        12 * dcap + 4 * ecap + 4 * scap < 2 ^ 64 ∧
-      (Eq (d.At h) ⋆ array64 (hdr_addr + 32) ws ⋆ R) m ∧
-      ∀ (acap wcap rcap : Nat) (ws' : List (BitVec 64)) m',
-        ws'.length = 140 →
-        acap < 2 * dimacsBound → wcap < 2 * dimacsBound → rcap < 2 * dimacsBound →
-        4 * acap + 4 * wcap + 4 * rcap ≤ avail_dyn.toNat → (40 ≤ avail_dyn.toNat → 1 ≤ wcap) →
-        (∀ (c : FullCfg), c.hdr = hdr_addr → c.max_vars = max_v.toNat →
-          c.arena_cap = acap → c.wcap = wcap → c.delayed_cap = dcap → c.red_cap = rcap →
-          c.extend_cap = ecap → c.scratch_cap = scap →
-          ws'[0]? = some (BitVec.ofNat 64 c.arena_cap) ∧ ws'[1]? = some (BitVec.ofNat 64 c.wcap) ∧
-          ws'[4]? = some c.pVals ∧ ws'[5]? = some c.pMark ∧ ws'[6]? = some c.pLevel ∧
-          ws'[7]? = some c.pReason ∧ ws'[8]? = some c.pTrail ∧ ws'[9]? = some c.pWvec ∧
-          ws'[10]? = some c.pArena ∧ ws'[11]? = some c.pWstk ∧ ws'[12]? = some c.pDelayed ∧
-          ws'[13]? = some c.pTmp ∧ ws'[21]? = some c.pHeap ∧ ws'[22]? = some c.pPos ∧
-          ws'[23]? = some c.pScore ∧ ws'[24]? = some c.pPhases ∧ ws'[25]? = some c.pMinStk ∧
-          ws'[26]? = some c.pMinClr ∧ ws'[29]? = some (BitVec.ofNat 64 c.minDepth) ∧
-          ws'[41]? = some c.pTrailPos ∧ ws'[42]? = some c.pQPrev ∧ ws'[43]? = some c.pQNext ∧
-          ws'[44]? = some c.pQStamp ∧ ws'[45]? = some c.pPhasesTarget ∧
-          ws'[46]? = some c.pPhasesBest ∧ ws'[47]? = some c.pWsort ∧
-          ws'[48]? = some c.pShrinkStk ∧ ws'[49]? = some c.pRedRefs ∧
-          ws'[50]? = some c.pGlueUsed ∧ ws'[51]? = some (BitVec.ofNat 64 c.red_cap) ∧
-          ws'[52]? = some (BitVec.ofNat 64 c.delayed_cap) ∧ ws'[96]? = some c.pFlags ∧
-          ws'[97]? = some c.pLitMark ∧ ws'[98]? = some c.pRepr ∧ ws'[99]? = some c.pSimSig ∧
-          ws'[100]? = some c.pFrameTrail ∧ ws'[101]? = some c.pFrameDec ∧
-          ws'[102]? = some c.pWorkStk1 ∧ ws'[103]? = some c.pWorkStk2 ∧
-          ws'[104]? = some c.pTarjanMark ∧ ws'[105]? = some c.pTarjanReach ∧
-          ws'[106]? = some c.pWalkVals ∧ ws'[107]? = some c.pWalkBest ∧
-          ws'[108]? = some c.pExtendStk ∧ ws'[109]? = some (BitVec.ofNat 64 c.extend_cap) ∧
-          ws'[111]? = some c.pScratchBuf ∧ ws'[112]? = some (BitVec.ofNat 64 c.scratch_cap) ∧
-          ws'[113]? = some c.pLastLearned) →
-        (Eq (d.At h) ⋆ array64 (hdr_addr + 32) ws' ⋆ R) m' → Q () m'
+private theorem arenasTailUpd_same (hd1 : FullHdr) (adyn : Nat) {i : Nat}
+    (hi : i ∈ [4, 5, 6, 7, 8, 9, 10, 13, 21, 22, 23, 24, 25, 26, 29, 41, 42, 43, 44, 45, 46,
+      47, 48, 50, 52, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 109, 112, 113]) :
+    (hdrWords140 (arenasTailUpd hd1 adyn))[i]? = (hdrWords140 hd1)[i]? := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+  rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  · repeat' first
+      | rw [hdrWords140_lt35 _ (by omega)] | rw [hdrWords140_lt70 _ (by omega) (by omega)]
+      | rw [hdrWords140_lt105 _ (by omega) (by omega)] | rw [hdrWords140_ge105 _ (by omega)]
+    simp only [hdrChunkA, hdrChunkB, hdrChunkC, hdrChunkD, Nat.sub_self,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, arenasTailUpd]
 
-public theorem fullInitArenasPrefixSpec_le_kissat (d : KissatDimacs) :
-    (fullInitArenasPrefixSpec d).Le kissatInitArenasSpec := by
+/-- `Proof.Internal` shim for row 8 (`kissat_init_arenas`). -/
+public theorem kissat_init_arenas_shim (Γ : Env)
+    (hPtrs : ∀ a m Q X, Proof.Internal.Spec.fullInitPtrsSpec a m Q X →
+      Γ "kissat_init_ptrs" [i64, i64, i64] [] a m Q X) :
+    ∀ a m Q X, Proof.Internal.Spec.fullInitArenasSpec a m Q X →
+      Func.wp Γ kissat_init_arenas_body a m Q X := by
   rintro ⟨hp, hdr_addr, max_v, avail_dyn, ⟨⟩⟩ m Q X
-    ⟨ws, dcap, ecap, scap, R, rfl, hws, hmax, hdcap, hecap, hscap, h52, h109, h112, _, hm, hQ⟩
-  obtain ⟨hdd, htl⟩ := hdrOfDimacsTail_d hws
-  obtain ⟨hd, hdd, htl, hm'⟩ : ∃ hd : FullHdr,
-      hd.d = d ∧ hdrWords140 hd = ws ∧ (Eq (hd.At hp) ⋆ R) m :=
-    ⟨hdrOfDimacsTail d ws, hdd, htl, by rw [hdrOfDimacsTail_At hp hws]; exact sep_ac hm⟩
+    ⟨ws, dcap, ecap, scap, R, rfl, hws, hmax, hdcap, hecap, hscap, h52, h109, h112, hfit, hm, hQ⟩
+  obtain ⟨hd, htl⟩ : ∃ hd : FullHdr, hdrWords140 hd = ws :=
+    ⟨hdrOfDimacsTail dummyDimacs ws, (hdrOfDimacsTail_d (d := dummyDimacs) hws).2⟩
+  rw [← htl] at hm
   have hdel_eq : hd.delayed_cap = BitVec.ofNat 64 dcap := by
     have h0 : (hdrChunkB hd)[52 - 35]? = some (BitVec.ofNat 64 dcap) := by
       rw [← hdrWords140_lt70 hd (by omega) (by omega), htl]; exact h52
@@ -633,50 +524,145 @@ public theorem fullInitArenasPrefixSpec_le_kissat (d : KissatDimacs) :
     have hb := hdcap; unfold dimacsBound at hb ⊢; rw [hdel_eq]; bv_omega
   have he_lt : hd.extend_cap.toNat < dimacsBound := by
     have hb := hecap; unfold dimacsBound at hb ⊢; rw [hext_eq]; bv_omega
-  refine ⟨hd, R, hmax, hd_lt, he_lt, hm', fun m' hpost => ?_⟩
-  let ap := fullInitAp avail_dyn.toNat; let rp := fullInitRp avail_dyn.toNat
-  let wp := fullInitWp avail_dyn.toNat; let hd' := initArenasUpd hd hp max_v.toNat avail_dyn.toNat
-  let ws' := hdrWords140 hd'
-  have hd'd : hd'.d = d := by dsimp only [hd', initArenasUpd, initPtrsUpd]; exact hdd
-  rw [hdrAt_eq_dimacs_array64, hd'd] at hpost
-  have hap_rp : ap + rp ≤ avail_dyn.toNat / 8 := by
-    have : ap ≤ (avail_dyn.toNat / 8 * 3) / 5 := Nat.min_le_left _ _
-    dsimp [ap, rp]; unfold fullInitRp; omega
-  have hap_b : 2 * ap < 2 * dimacsBound := by dsimp [ap]; unfold fullInitAp dimacsBound; omega
-  have hwp_b : 2 * wp < 2 * dimacsBound := by dsimp [wp]; unfold fullInitWp dimacsBound; omega
-  have hrp_b : 2 * rp < 2 * dimacsBound := by
-    dsimp [rp]; unfold fullInitRp fullInitAp dimacsBound; omega
-  refine hQ (2 * ap) (2 * wp) (2 * rp) ws' m' (hdrWords140_len hd') hap_b hwp_b hrp_b
-    (by dsimp [wp]; unfold fullInitWp; omega)
-    (fun h40 => by dsimp [wp, rp, ap]; unfold fullInitWp fullInitRp fullInitAp; omega)
-    (fun c hc hmv hac hwc hdc hrc hec hsc => ?_)
-    (by dsimp only [ws', hd'] at hpost ⊢; exact sep_ac hpost)
-  simp only [ws', hd']
-  repeat' first
-    | rw [hdrWords140_lt35 _ (by omega)] | rw [hdrWords140_lt70 _ (by omega) (by omega)]
-    | rw [hdrWords140_lt105 _ (by omega) (by omega)] | rw [hdrWords140_ge105 _ (by omega)]
-  simp only [hdrChunkA, hdrChunkB, hdrChunkC, hdrChunkD, Nat.sub_self,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq]
-  dsimp only [ap, rp, wp, initArenasUpd, initPtrsUpd, FullCfg.pVals, FullCfg.pWalkVals,
-    FullCfg.pLitMark, FullCfg.pMark, FullCfg.pPhases, FullCfg.pPhasesTarget, FullCfg.pPhasesBest,
-    FullCfg.pWalkBest, FullCfg.pFlags, FullCfg.pLevel, FullCfg.pReason, FullCfg.pTrail,
-    FullCfg.pTrailPos, FullCfg.pTmp, FullCfg.pHeap, FullCfg.pPos, FullCfg.pMinClr,
-    FullCfg.pShrinkStk, FullCfg.pQPrev, FullCfg.pQNext, FullCfg.pQStamp, FullCfg.pFrameTrail,
-    FullCfg.pFrameDec, FullCfg.pWvec, FullCfg.pRepr, FullCfg.pWsort, FullCfg.pWorkStk1,
-    FullCfg.pWorkStk2, FullCfg.pTarjanMark, FullCfg.pTarjanReach, FullCfg.pScore, FullCfg.pSimSig,
-    FullCfg.pMinStk, FullCfg.pGlueUsed, FullCfg.pLastLearned, FullCfg.pArena, FullCfg.pWstk,
-    FullCfg.pDelayed, FullCfg.pRedRefs, FullCfg.pExtendStk, FullCfg.pScratchBuf, FullCfg.minDepth,
-    Proof.Spec.fullMinDepthOf, Spec.Internal.fullMinDepthOf, Proof.Spec.u32FullBytes,
-    Spec.Internal.u32FullBytes, Proof.Spec.valsBytes, Spec.Internal.valsBytes,
-    Proof.Spec.markBytes, Spec.Internal.markBytes]
-  rw [hc, hmv, hac, hwc, hdc, hrc, hec, hsc]
-  dsimp only [ap, rp, wp]
-  have hx2 (n : Nat) : (BitVec.ofNat 64 n <<< (2 : Nat) : BitVec 64) = BitVec.ofNat 64 (4 * n) := by
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
-  have hmul12 : BitVec.ofNat 64 dcap * 12#64 = BitVec.ofNat 64 (12 * dcap) := by
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, Nat.mul_comm]
-  have hm2 (n : Nat) : 4 * (2 * n) = 8 * n := by omega
-  rw [hdel_eq, hext_eq, hscr_eq]
-  simp only [hx2, hmul12, hm2, and_self]
+  let P1 : FullHdr → Prop := fun hd1 =>
+    let ws1 := hdrWords140 hd1
+    hd1.scratch_cap = hd.scratch_cap ∧
+    ∀ (c : FullCfg), c.hdr = hp → c.max_vars = max_v.toNat →
+      ws1[4]? = some c.pVals ∧ ws1[5]? = some c.pMark ∧ ws1[6]? = some c.pLevel ∧
+      ws1[7]? = some c.pReason ∧ ws1[8]? = some c.pTrail ∧ ws1[9]? = some c.pWvec ∧
+      ws1[10]? = some c.pArena ∧ ws1[13]? = some c.pTmp ∧ ws1[21]? = some c.pHeap ∧
+      ws1[22]? = some c.pPos ∧ ws1[23]? = some c.pScore ∧ ws1[24]? = some c.pPhases ∧
+      ws1[25]? = some c.pMinStk ∧ ws1[26]? = some c.pMinClr ∧
+      ws1[29]? = some (BitVec.ofNat 64 c.minDepth) ∧ ws1[41]? = some c.pTrailPos ∧
+      ws1[42]? = some c.pQPrev ∧ ws1[43]? = some c.pQNext ∧ ws1[44]? = some c.pQStamp ∧
+      ws1[45]? = some c.pPhasesTarget ∧ ws1[46]? = some c.pPhasesBest ∧
+      ws1[47]? = some c.pWsort ∧ ws1[48]? = some c.pShrinkStk ∧ ws1[50]? = some c.pGlueUsed ∧
+      ws1[96]? = some c.pFlags ∧ ws1[97]? = some c.pLitMark ∧ ws1[98]? = some c.pRepr ∧
+      ws1[99]? = some c.pSimSig ∧ ws1[100]? = some c.pFrameTrail ∧
+      ws1[101]? = some c.pFrameDec ∧ ws1[102]? = some c.pWorkStk1 ∧
+      ws1[103]? = some c.pWorkStk2 ∧ ws1[104]? = some c.pTarjanMark ∧
+      ws1[105]? = some c.pTarjanReach ∧ ws1[106]? = some c.pWalkVals ∧
+      ws1[107]? = some c.pWalkBest ∧ ws1[113]? = some c.pLastLearned
+  refine kissat_init_arenas_wp_gen Γ hd P1 hp hp max_v avail_dyn m R Q X
+    (fun m0 Q0 X0 hm0 hQ0 => ?_) hmax hd_lt he_lt hm
+    fun hd1 m' hp1 hdel1 hext1 hpost => ?_
+  · refine hPtrs (hp, hp, max_v, ()) m0 Q0 X0
+      ⟨hdrWords140 hd, R, rfl, hdrWords140_len hd, hmax, by omega, hm0,
+        fun ws1 m1 hws1 hfields hpres hm1 => ?_⟩
+    obtain ⟨_, htl1⟩ := hdrOfDimacsTail_d (d := dummyDimacs) hws1
+    let hd1 := hdrOfDimacsTail dummyDimacs ws1
+    have hdel1 : hd1.delayed_cap = hd.delayed_cap := by
+      have hp52 := hpres 52 (by decide)
+      rw [← htl1, hdrWords140_lt70 hd1 (by omega) (by omega),
+        hdrWords140_lt70 hd (by omega) (by omega)] at hp52
+      exact Option.some.inj hp52
+    have hext1 : hd1.extend_cap = hd.extend_cap := by
+      have hp109 := hpres 109 (by decide)
+      rw [← htl1, hdrWords140_ge105 hd1 (by omega),
+        hdrWords140_ge105 hd (by omega)] at hp109
+      exact Option.some.inj hp109
+    have hscr1 : hd1.scratch_cap = hd.scratch_cap := by
+      have hp112 := hpres 112 (by decide)
+      rw [← htl1, hdrWords140_ge105 hd1 (by omega),
+        hdrWords140_ge105 hd (by omega)] at hp112
+      exact Option.some.inj hp112
+    exact hQ0 hd1 m1 ⟨hscr1, fun c hc hmv => by rw [htl1]; exact hfields c hc hmv⟩
+      hdel1 hext1 (by rw [htl1]; exact hm1)
+  · let ap := fullInitAp avail_dyn.toNat; let rp := fullInitRp avail_dyn.toNat
+    let wp := fullInitWp avail_dyn.toNat; let hd2 := arenasTailUpd hd1 avail_dyn.toNat
+    let ws' := hdrWords140 hd2
+    have hap_rp : ap + rp ≤ avail_dyn.toNat / 8 := by
+      have : ap ≤ (avail_dyn.toNat / 8 * 3) / 5 := Nat.min_le_left _ _
+      dsimp [ap, rp]; unfold fullInitRp; omega
+    have hap_b : 2 * ap < 2 * dimacsBound := by dsimp [ap]; unfold fullInitAp dimacsBound; omega
+    have hwp_b : 2 * wp < 2 * dimacsBound := by dsimp [wp]; unfold fullInitWp dimacsBound; omega
+    have hrp_b : 2 * rp < 2 * dimacsBound := by
+      dsimp [rp]; unfold fullInitRp fullInitAp dimacsBound; omega
+    refine hQ (2 * ap) (2 * wp) (2 * rp) ws' m' (hdrWords140_len hd2) hap_b hwp_b hrp_b
+      (by dsimp [wp]; unfold fullInitWp; omega)
+      (fun h40 => by dsimp [wp, rp, ap]; unfold fullInitWp fullInitRp fullInitAp; omega)
+      (fun c hc hmv hac hwc hdc hrc hec hsc => ?_) hpost
+    have hfields := hp1.2 c hc hmv
+    have h10 : hd1.arena = c.pArena := by
+      have h0 := hfields.2.2.2.2.2.2.1
+      rw [hdrWords140_lt35 hd1 (by omega)] at h0
+      exact Option.some.inj h0
+    have hd1_del : hd1.delayed_cap = BitVec.ofNat 64 c.delayed_cap := by
+      rw [hdel1, hdel_eq, hdc]
+    have hd1_ext : hd1.extend_cap = BitVec.ofNat 64 c.extend_cap := by
+      rw [hext1, hext_eq, hec]
+    have hx2 (n : Nat) : (BitVec.ofNat 64 n <<< (2 : Nat) : BitVec 64) =
+        BitVec.ofNat 64 (4 * n) := by
+      apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
+    have hmul12 : BitVec.ofNat 64 dcap * 12#64 = BitVec.ofNat 64 (12 * dcap) := by
+      apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, Nat.mul_comm]
+    have hm2 (n : Nat) : 4 * (2 * n) = 8 * n := by omega
+    have hsame (i : Nat) (hi : i ∈ [4, 5, 6, 7, 8, 9, 10, 13, 21, 22, 23, 24, 25, 26, 29, 41, 42,
+        43, 44, 45, 46, 47, 48, 50, 52, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107,
+        109, 112, 113] := by decide) :
+        ws'[i]? = (hdrWords140 hd1)[i]? := arenasTailUpd_same hd1 avail_dyn.toNat hi
+    have hw_mod : ws'[0]? = some (BitVec.ofNat 64 c.arena_cap) ∧
+        ws'[1]? = some (BitVec.ofNat 64 c.wcap) ∧ ws'[11]? = some c.pWstk ∧
+        ws'[12]? = some c.pDelayed ∧ ws'[49]? = some c.pRedRefs ∧
+        ws'[51]? = some (BitVec.ofNat 64 c.red_cap) ∧
+        ws'[52]? = some (BitVec.ofNat 64 c.delayed_cap) ∧
+        ws'[108]? = some c.pExtendStk ∧ ws'[109]? = some (BitVec.ofNat 64 c.extend_cap) ∧
+        ws'[111]? = some c.pScratchBuf ∧ ws'[112]? = some (BitVec.ofNat 64 c.scratch_cap) := by
+      simp only [ws', hd2, arenasTailUpd]
+      rw [hdrWords140_lt35 _ (by omega), hdrWords140_lt35 _ (by omega),
+        hdrWords140_lt35 _ (by omega), hdrWords140_lt35 _ (by omega),
+        hdrWords140_lt70 _ (by omega) (by omega), hdrWords140_lt70 _ (by omega) (by omega),
+        hdrWords140_lt70 _ (by omega) (by omega), hdrWords140_ge105 _ (by omega),
+        hdrWords140_ge105 _ (by omega), hdrWords140_ge105 _ (by omega),
+        hdrWords140_ge105 _ (by omega)]
+      simp only [hdrChunkA, hdrChunkB, hdrChunkD, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.some.injEq]
+      dsimp only [ap, rp, wp, FullCfg.pWstk, FullCfg.pDelayed, FullCfg.pRedRefs,
+        FullCfg.pExtendStk, FullCfg.pScratchBuf]
+      rw [h10, hd1_del, hd1_ext, hp1.1, hscr_eq, hac, hwc, hdc, hrc, hec, hsc]
+      dsimp only [ap, rp, wp]
+      simp only [hx2, hmul12, hm2, and_self]
+    refine ⟨hw_mod.1, hw_mod.2.1,
+      (hsame 4).trans hfields.1, (hsame 5).trans hfields.2.1, (hsame 6).trans hfields.2.2.1,
+      (hsame 7).trans hfields.2.2.2.1, (hsame 8).trans hfields.2.2.2.2.1,
+      (hsame 9).trans hfields.2.2.2.2.2.1, (hsame 10).trans hfields.2.2.2.2.2.2.1,
+      hw_mod.2.2.1, hw_mod.2.2.2.1,
+      (hsame 13).trans hfields.2.2.2.2.2.2.2.1,
+      (hsame 21).trans hfields.2.2.2.2.2.2.2.2.1,
+      (hsame 22).trans hfields.2.2.2.2.2.2.2.2.2.1,
+      (hsame 23).trans hfields.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 24).trans hfields.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 25).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 26).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 29).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 41).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 42).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 43).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 44).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 45).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 46).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 47).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 48).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hw_mod.2.2.2.2.1,
+      (hsame 50).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hw_mod.2.2.2.2.2.1, hw_mod.2.2.2.2.2.2.1,
+      (hsame 96).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 97).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 98).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 99).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 100).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 101).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 102).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 103).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 104).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 105).trans hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 106).trans
+        hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      (hsame 107).trans
+        hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hw_mod.2.2.2.2.2.2.2.1, hw_mod.2.2.2.2.2.2.2.2.1,
+      hw_mod.2.2.2.2.2.2.2.2.2.1, hw_mod.2.2.2.2.2.2.2.2.2.2,
+      (hsame 113).trans
+        hfields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
 
-end LeanQbe.T.Examples.Kissat.Proof.Internal
+end LeanQbe.T.Examples.Kissat.Proof.Internal.ShimInit
