@@ -33,6 +33,8 @@ public import LeanQbe.T.Arm64.AsmV2.ArmMatchesKraken
 public import LeanQbe.T.Arm64.AsmV2.ArmXmlSpec
 public import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
 public import LeanQbe.T.Arm64.AsmV2.Encode
+public import LeanQbe.T.Arm64.AsmV2.ImageCheck
+public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Arm64.AsmV2.NativeBridge
 public import LeanQbe.T.Arm64.AsmV2.Sound
 public import LeanQbe.T.Arm64.AsmV2.SoundCore
