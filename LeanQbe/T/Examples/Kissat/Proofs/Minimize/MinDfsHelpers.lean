@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
 public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Combinatorial DFS Stack & State Invariants for `kissat_minimize_literal`
@@ -25,6 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
 open Std Std.Sat
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
@@ -39,9 +41,7 @@ public theorem m8_bv32_mask31_hi_eq0 :
 
 public theorem m8_bv32_and_mask31_lt (x : BitVec 32) :
     (x &&& 0x7FFFFFFF#32).toNat < 2147483648 := by
-  rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_lt _ (by decide)
+  grind
 
 public theorem m8_bv32_mask31_zero_eq0 : ((0#32 : BitVec 32) &&& 0x7FFFFFFF#32).toNat = 0 := by
   decide
@@ -52,33 +52,23 @@ public theorem m8_bv32_mask31_or1_eq {pword : BitVec 32} (h : (pword &&& 0x7FFFF
 
 public theorem m8_bv32_mask31_hi_or_add1 (pword y : BitVec 32) (hy : y.toNat < 2 ^ 31) :
     (((pword &&& 0x80000000#32) ||| y) &&& 0x7FFFFFFF#32).toNat = y.toNat := by
-  have hz : (pword &&& 0x80000000#32) &&& 0x7FFFFFFF#32 = 0#32 := by
-    rw [BitVec.and_assoc, show (0x80000000#32 : BitVec 32) &&& 0x7FFFFFFF#32 = 0#32 from rfl,
-      BitVec.and_zero]
-  rw [BitVec.and_or_distrib_right, hz, BitVec.zero_or, BitVec.toNat_and,
-    show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hy]
+  apply congrArg BitVec.toNat; c0_bv_bit_grind
 
 public theorem m8_bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)).toNat = 2 * x.toNat := by
-  have hs : (BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64 = 1 := rfl
-  rw [hs, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm, Nat.pow_one,
-    Nat.mod_eq_of_lt hx]
+  grind
 
 public theorem m8_bv64_shl1_add1_toNat {x : BitVec 64} (hx : 2 * x.toNat + 1 < 2 ^ 64) :
     (x <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64) + 1).toNat = 2 * x.toNat + 1 := by
-  have h1 : (1 : BitVec 64).toNat = 1 := rfl
-  rw [BitVec.toNat_add, m8_bv64_shl1_toNat (by omega), h1, Nat.mod_eq_of_lt hx]
+  grind
 
 public theorem min_bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm, Nat.pow_one,
-    Nat.mod_eq_of_lt hx]
+  grind
 
 public theorem min_bv64_shl1_add1_toNat {x : BitVec 64} (hx : 2 * x.toNat + 1 < 2 ^ 64) :
     (x <<< (1 : Nat) + 1).toNat = 2 * x.toNat + 1 := by
-  have h1 : (1 : BitVec 64).toNat = 1 := rfl
-  rw [BitVec.toNat_add, min_bv64_shl1_toNat (by omega), h1, Nat.mod_eq_of_lt hx]
+  grind
 
 /-! ## 2. Frame Coverage & Stack Invariant (`DfsFrameCov`, `DfsMinStkInv`) -/
 
@@ -727,6 +717,20 @@ private theorem minMarkPost_mark {h : FullHdr} {mrk0 mrk1 : List (BitVec 8)}
   exact ⟨⟨hmrk', hmclr', hsi.wsort_len, hmcl', hab',
     fun w hw hws => hmono_prev w hw (hsi.bit2_mono w hw hws), hbit8', hmin'⟩, hmono_prev⟩
 
+private theorem dfsScratch_lens {h : FullHdr} {vals mrk0 : List (BitVec 8)}
+    {mclr0 wsort0 lvl rsns sstk ar trl : List (BitVec 32)} {keepSet : List Nat}
+    {d : DfsScratch}
+    (hb : MinBaseBounds h mrk0 mclr0 lvl rsns sstk wsort0 ar trl vals)
+    (hsi : d.Inv h mrk0 mclr0 wsort0 trl lvl rsns ar keepSet) :
+    (d.hdr h).cur_vars.toNat < 2 ^ 32 ∧
+      (d.hdr h).cur_vars.toNat ≤ d.mrk.length ∧
+      (d.hdr h).cur_vars.toNat ≤ d.min_clr.length := by
+  have := hb.cv_le; have := hb.mv_lt; have := hb.mrk_len; have := hb.mclr_len
+  have := hsi.mrk_len; have := hsi.mclr_len
+  change h.cur_vars.toNat < 2 ^ 32 ∧
+    h.cur_vars.toNat ≤ d.mrk.length ∧ h.cur_vars.toNat ≤ d.min_clr.length
+  omega
+
 public theorem dfs_minMarkSpec_zero_inv {h : FullHdr}
     {vals mrk0 : List (BitVec 8)} {mclr0 wsort0 lvl rsns sstk ar trl : List (BitVec 32)}
     {keepSet : List Nat} {d : DfsScratch} {hp : Val i64} {R : Mem 64 → Prop} {m1 : Mem 64}
@@ -745,14 +749,7 @@ public theorem dfs_minMarkSpec_zero_inv {h : FullHdr}
           mcf := h'.min_clr_full }
       DfsMem hp h d' rsns lvl ar sstk R m' → Q' () m') :
     kissatMinimizeMarkSpec (hp, v, tag, ()) m1 Q' X' := by
-  have hcv32 : (d.hdr h).cur_vars.toNat < 2 ^ 32 := by
-    change h.cur_vars.toNat < 2 ^ 32; have := hb.cv_le; have := hb.mv_lt; omega
-  have hmrk_len : (d.hdr h).cur_vars.toNat ≤ d.mrk.length := by
-    change h.cur_vars.toNat ≤ d.mrk.length
-    rw [hsi.mrk_len]; exact Nat.le_trans hb.cv_le hb.mrk_len
-  have hmclr_len : (d.hdr h).cur_vars.toNat ≤ d.min_clr.length := by
-    change h.cur_vars.toNat ≤ d.min_clr.length
-    rw [hsi.mclr_len]; exact Nat.le_trans hb.cv_le hb.mclr_len
+  have ⟨hcv32, hmrk_len, hmclr_len⟩ := dfsScratch_lens hb hsi
   let R' := array (t := i32) h.reason rsns ⋆ array (t := i32) h.level lvl ⋆
     array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort d.wsort ⋆
     array (t := i32) h.shrink_stk sstk ⋆ R
@@ -845,14 +842,7 @@ public theorem dfsMinLitDfs_poison_leaf {F_cur : List (List Nat)} {h : FullHdr}
     ((4 : BitVec 32).setWidth 8) fun m' hm' => ?_
   have h4 : (4 : BitVec 32).setWidth 8 = 4#8 := rfl
   rw [h4] at hm'
-  have hcv32 : (d.hdr h).cur_vars.toNat < 2 ^ 32 := by
-    change h.cur_vars.toNat < 2 ^ 32; have := hb.cv_le; have := hb.mv_lt; omega
-  have hmrk_len : (d.hdr h).cur_vars.toNat ≤ d.mrk.length := by
-    change h.cur_vars.toNat ≤ d.mrk.length
-    rw [hsi.mrk_len]; exact Nat.le_trans hb.cv_le hb.mrk_len
-  have hmclr_len : (d.hdr h).cur_vars.toNat ≤ d.min_clr.length := by
-    change h.cur_vars.toNat ≤ d.min_clr.length
-    rw [hsi.mclr_len]; exact Nat.le_trans hb.cv_le hb.mclr_len
+  have ⟨hcv32, hmrk_len, hmclr_len⟩ := dfsScratch_lens hb hsi
   have hmin_p := minMarkInv_step_poison hcv32 hmrk_len hmclr_len
     (minTrailInv_hdrUpd d.mcl d.mcf d.ticks htr) hsi.min_inv hu_lt hno8_u
   obtain ⟨hsi', _⟩ := minMarkPost_mark hb.cv_le hsi hb.mrk_len hu_lt hz 4#8 (Or.inr rfl) hmin_p
@@ -910,14 +900,7 @@ public theorem dfsMinLitDfs_pop_state {F_cur : List (List Nat)} {h : FullHdr}
   rw [h2] at hm'
   have hrs := dfsFrameCov_to_hrsn htr hb.ar_len (hstk.bd sp hsp_idxs)
     (Nat.lt_of_le_of_lt (hstk.lvl_le_root sp hsp_idxs) hi0_lvl) hcov hlim_lt hlim
-  have hcv32 : (d.hdr h).cur_vars.toNat < 2 ^ 32 := by
-    change h.cur_vars.toNat < 2 ^ 32; have := hb.cv_le; have := hb.mv_lt; omega
-  have hmrk_len : (d.hdr h).cur_vars.toNat ≤ d.mrk.length := by
-    change h.cur_vars.toNat ≤ d.mrk.length
-    rw [hsi.mrk_len]; exact Nat.le_trans hb.cv_le hb.mrk_len
-  have hmclr_len : (d.hdr h).cur_vars.toNat ≤ d.min_clr.length := by
-    change h.cur_vars.toNat ≤ d.min_clr.length
-    rw [hsi.mclr_len]; exact Nat.le_trans hb.cv_le hb.mclr_len
+  have ⟨hcv32, hmrk_len, hmclr_len⟩ := dfsScratch_lens hb hsi
   have hno8_v : (d.mrk[(trl[idxs[sp]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 8#8) = 0#8 := by
     rw [← hv_nat, hz]; decide
   have hmin' := minMarkInv_mark_rem hcv32 hmrk_len hmclr_len
@@ -993,14 +976,7 @@ public theorem dfsMinLitDfs_ok_final {F_cur : List (List Nat)} {h : FullHdr}
     simpa only [← hl, hi0_eq] using hrs
   have hno8_r : (d.mrk[root_lit.toNat / 2]?.getD 0#8 &&& 8#8) = 0#8 := by
     rw [hsi.bit8_pres (root_lit.toNat / 2) hr_bd]; exact hno8 _ hr_bd (Nat.le_refl _)
-  have hcv32 : (d.hdr h).cur_vars.toNat < 2 ^ 32 := by
-    change h.cur_vars.toNat < 2 ^ 32; have := hb.cv_le; have := hb.mv_lt; omega
-  have hmrk_len : (d.hdr h).cur_vars.toNat ≤ d.mrk.length := by
-    change h.cur_vars.toNat ≤ d.mrk.length
-    rw [hsi.mrk_len]; exact Nat.le_trans hb.cv_le hb.mrk_len
-  have hmclr_len : (d.hdr h).cur_vars.toNat ≤ d.min_clr.length := by
-    change h.cur_vars.toNat ≤ d.min_clr.length
-    rw [hsi.mclr_len]; exact Nat.le_trans hb.cv_le hb.mclr_len
+  have ⟨hcv32, hmrk_len, hmclr_len⟩ := dfsScratch_lens hb hsi
   refine ⟨fun keep' hsub => minMarkInv_drop htr hsi.min_inv hsub hrl_lvl hi0 hi0_eq hrs_lit, ?_⟩
   have hmr := minMarkInv_mark_rem (h := d.hdr h) hcv32 hmrk_len hmclr_len
     (minTrailInv_hdrUpd d.mcl d.mcf d.ticks htr) hsi.min_inv hi0
@@ -1041,14 +1017,7 @@ public theorem dfsMinLit_unwind_post {F_cur : List (List Nat)} {h : FullHdr}
     dj1.Inv h mrk0 mclr0 wsort0 trl lvl rsns ar keepSet ∧
     ∀ k, (j_bv + 1#64).toNat ≤ k → ∀ hk : k < idxs_b.length,
       dj1.mrk[(trl[idxs_b[k]'hk]?.getD 0#32).toNat / 2]?.getD 0#8 = 0#8 := by
-  have hcv32 : (dj.hdr h).cur_vars.toNat < 2 ^ 32 := by
-    change h.cur_vars.toNat < 2 ^ 32; have := hb.cv_le; have := hb.mv_lt; omega
-  have hmrk_len : (dj.hdr h).cur_vars.toNat ≤ dj.mrk.length := by
-    change h.cur_vars.toNat ≤ dj.mrk.length
-    rw [hsi_j.mrk_len]; exact Nat.le_trans hb.cv_le hb.mrk_len
-  have hmclr_len : (dj.hdr h).cur_vars.toNat ≤ dj.min_clr.length := by
-    change h.cur_vars.toNat ≤ dj.min_clr.length
-    rw [hsi_j.mclr_len]; exact Nat.le_trans hb.cv_le hb.mclr_len
+  have ⟨hcv32, hmrk_len, hmclr_len⟩ := dfsScratch_lens hb hsi_j
   have hmin_j1 := minMarkInv_step_poison hcv32 hmrk_len hmclr_len
     (minTrailInv_hdrUpd dj.mcl dj.mcf dj.ticks htr) hsi_j.min_inv hsv_lt hno8_sv
   obtain ⟨hsi_j1, _⟩ := minMarkPost_mark hb.cv_le hsi_j hb.mrk_len hsv_lt hz_sv 4#8
@@ -1185,8 +1154,7 @@ public theorem dfsMinLit_init_stk0 {F_cur : List (List Nat)} {h : FullHdr}
     subst this; refine ⟨fun h1 => by simp at h1, ?_⟩
     simp only [List.length_cons, List.length_nil, Nat.zero_add, ↓reduceIte]
     have hpos0 : (((wsort0.set 0 (root_lit >>> 1)).set 1 0#32)[1]?.getD 0#32 &&&
-        0x7FFFFFFF#32).toNat = 0 := by
-      rw [List.getElem?_set_self (by rw [List.length_set]; omega), Option.getD_some]; decide
+        0x7FFFFFFF#32).toNat = 0 := by grind
     rw [h0se, h1se, hpos0]
     exact dfsFrameCov_zero htr mrk0 hi0 hi0_lvl hrsn_ne0
 
