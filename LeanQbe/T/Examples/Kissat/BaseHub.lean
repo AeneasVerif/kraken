@@ -272,11 +272,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.SpecHelpers
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidBasic
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert0
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract0
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract1
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract2
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidGates
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers0
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers1
@@ -617,6 +613,12 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1PropLoop
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2CorePhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2Helpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2SolvePhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcCallees
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractBin
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractInit
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractLoop
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractSolve
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7Helpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze
@@ -629,6 +631,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_back
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_backtrack_fallback
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_core
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_core_fallback
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_extract_and_solve
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_mtf
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_mtf_fallback
@@ -638,6 +641,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_solv
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_solve_fallback
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_watch_fallback
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
