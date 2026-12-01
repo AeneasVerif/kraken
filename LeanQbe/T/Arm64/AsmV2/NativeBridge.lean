@@ -180,7 +180,7 @@ private theorem dropWhile_eq_nil_of_forall {α : Type _} (p : α → Bool) :
     exact dropWhile_eq_nil_of_forall p xs (fun y hy => hall y (List.mem_cons_of_mem _ hy))
 
 private theorem arm64_directivesAtAddress_eq_nil_of_ra_outside
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    {DecodeRel : Arm64V2DecodeRel}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded DecodeRel img baseAddr h)
     {ra : Int64} (hra : RaOutsideImage baseAddr img.text.size ra) :
@@ -189,7 +189,7 @@ private theorem arm64_directivesAtAddress_eq_nil_of_ra_outside
   have hstartE : Kraken.Executable.startAddr exe = baseAddr := hload.layout_start
   have htot : Kraken.Executable.sizeBefore exe (Kraken.Executable.program exe).length =
       img.text.size := by
-    have hs := hload.refines_prog.1
+    have hs := hload.text_size_eq
     have hlen : (Kraken.Executable.program exe).length = h.prog.length := by
       simp [exe, Host.exe, Kraken.Layout.apply]
     rw [hlen]; exact hs.symm
@@ -237,7 +237,7 @@ private theorem arm64_directivesAtAddress_eq_nil_of_ra_outside
 /-- When `ra` lies strictly outside `[baseAddr, baseAddr + img.text.size]` of an `Arm64V2CodeLoaded`
 image, `arm64StepRel` stutters at `pc = ra`. -/
 public theorem arm64_stepRel_stutter_of_ra_outside
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    {DecodeRel : Arm64V2DecodeRel}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host} {ra : Int64}
     (hload : Arm64V2CodeLoaded DecodeRel img baseAddr h)
     (hra : RaOutsideImage baseAddr img.text.size ra) :
@@ -430,15 +430,19 @@ public theorem arm64_conformingCall_of_dom
       Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R
 
 /-- Host-pinned operational AAPCS64 `NativeSem` grounded directly in `Arm64V2CodeLoaded` (`148`
-official Arm `ISA_A64_xml` rows) and `Arm64Steps`. -/
+official Arm `ISA_A64_xml` rows) and `Arm64Steps`. A run `mayReturn img entry abi ins rc` is a
+conforming call into `img` loaded at some `baseAddr`, where `img.text` refines the directives of
+`hostOf baseAddr` (`Arm64V2CodeLoaded`), followed by an `Arm64Steps` trace of that host from the
+entry to the return address with `X0 = rc`. -/
 @[expose] public def arm64V2HostNativeSem
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+    (DecodeRel : Arm64V2DecodeRel)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat := maxNativeStack) : NativeSem where
   arch := .aarch64
   mayReturn := fun img entry abi ins rc =>
     ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
       (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
       baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+      Arm64V2CodeLoaded DecodeRel img baseAddr (hostOf baseAddr) ∧
       img.entry? entry = some off ∧ off < img.text.size ∧
       Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R ∧
       (letI := hostOf baseAddr
@@ -467,8 +471,8 @@ official Arm `ISA_A64_xml` rows) and `Arm64Steps`. -/
   wp_sound := by
     intro img entry abi domOk Q ins rc ⟨bound, hle, hM, _, hwp⟩ hdom hmay
     rcases hmay with ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
-      hfit, hent, hoff, hconfMax, hsteps, hpc, hx0⟩
-    obtain ⟨hload, hcall⟩ := hwp baseAddr hfit
+      hfit, hload, hent, hoff, hconfMax, hsteps, hpc, hx0⟩
+    obtain ⟨_, hcall⟩ := hwp baseAddr hfit
     obtain ⟨R', hconf⟩ := hconfMax.shrink_bound hle hM
     letI := hostOf baseAddr
     have hev : Eventually (step1 (@Host.exe (hostOf baseAddr)))
@@ -483,17 +487,17 @@ official Arm `ISA_A64_xml` rows) and `Arm64Steps`. -/
     intro img entry abi domOk Q ins ⟨bound, hle, hM, hconfEx, hwp⟩ hdom
     obtain ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, hfit, hent, hoff, hconfMax⟩ :=
       hconfEx ins hdom
-    obtain ⟨_, hcall⟩ := hwp baseAddr hfit
+    obtain ⟨hload, hcall⟩ := hwp baseAddr hfit
     obtain ⟨R', hconf⟩ := hconfMax.shrink_bound hle hM
     letI := hostOf baseAddr
     obtain ⟨st', hsteps, hpost⟩ := arm64_eventually_exists_steps
       (hcall off hent hoff ins hdom inBufs scrBufs s ra R' hconf)
     exact ⟨(st'.data.regs.getXReg .X0).toBitVec, baseAddr, off, inBufs, scrBufs, s, ra, R, st',
-      hfit, hent, hoff, hconfMax, hsteps, hpost.1, rfl⟩
+      hfit, hload, hent, hoff, hconfMax, hsteps, hpost.1, rfl⟩
 
 /-- Host-independent conforming-call existence obligation over domain `domOk`. -/
 @[expose] public def Arm64V2NativeConfEx
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+    (DecodeRel : Arm64V2DecodeRel)
     (img : CodeImage) (entry : String) (abi : NativeAbi)
     (domOk : NativeDom) (maxStack : Nat) : Prop :=
   ∀ ins, domOk ins = true →
@@ -508,7 +512,7 @@ official Arm `ISA_A64_xml` rows) and `Arm64Steps`. -/
 /-- Host-independent operational AAPCS64 `NativeSem` universal over all `Arm64V2CodeLoaded`
 hosts. -/
 @[expose] public def arm64V2NativeSem
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+    (DecodeRel : Arm64V2DecodeRel)
     (maxStack : Nat := maxNativeStack) : NativeSem where
   arch := .aarch64
   mayReturn := fun img entry abi ins rc =>
@@ -566,25 +570,23 @@ hosts. -/
     exact ⟨(st'.data.regs.getXReg .X0).toBitVec, baseAddr, h, off, inBufs, scrBufs, s, ra, R, st',
       hfit, hload, hent, hoff, hconfMax, hsteps, hpost.1, rfl⟩
 
-/-- Any operational `Returns` witness on a verified `hostOf` lifts into host-free
-`arm64V2NativeSem`. -/
+/-- Any operational `Returns` witness on a pinned `hostOf` lifts into host-free
+`arm64V2NativeSem`: the run itself carries the `Arm64V2CodeLoaded` fact. -/
 public theorem arm64V2HostNativeSem_returns_to_arm64V2NativeSem
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {entry : String} {abi : NativeAbi}
     {ins : NativeInputs} {rc : BitVec 64}
-    (hloadAll : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
-      Arm64V2CodeLoaded DecodeRel img baseAddr (hostOf baseAddr))
     (hret : img.Returns (arm64V2HostNativeSem DecodeRel hostOf maxStack) entry abi ins rc) :
     img.Returns (arm64V2NativeSem DecodeRel maxStack) entry abi ins rc :=
   CodeImage.Returns.mono_sem (sem₁ := arm64V2NativeSem DecodeRel maxStack)
     (sem₂ := arm64V2HostNativeSem DecodeRel hostOf maxStack)
-    (fun ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st', hfit, hent, hoff, hconf, hsteps,
+    (fun ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st', hfit, hload, hent, hoff, hconf, hsteps,
         hpc, hx0⟩ => ⟨baseAddr, hostOf baseAddr, off, inBufs, scrBufs, s, ra, R, st',
-      hfit, hloadAll baseAddr hfit, hent, hoff, hconf, hsteps, hpc, hx0⟩) hret
+      hfit, hload, hent, hoff, hconf, hsteps, hpc, hx0⟩) hret
 
 /-- Any universal `arm64V2NativeSem` specification refines any `Arm64V2CodeLoaded` `hostOf`. -/
 public theorem arm64V2NativeSem_refines_arm64V2HostNativeSem
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {domOk : NativeDom} {entry : String}
     {abi : NativeAbi} {Q : NativePost}
     (hloadAll : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
@@ -602,9 +604,10 @@ public theorem arm64V2NativeSem_refines_arm64V2HostNativeSem
 
 /-- Decoder-narrowing monotonicity for `arm64V2HostNativeSem`. -/
 public theorem arm64V2HostNativeSem_mono_decode
-    {DecodeRel₁ DecodeRel₂ : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
-    (himpl : ∀ bs sz inst pc labels,
-      DecodeRel₁ bs sz inst pc labels → DecodeRel₂ bs sz inst pc labels)
+    {DecodeRel₁ DecodeRel₂ : Arm64V2DecodeRel}
+    (himpl : ∀ base labelsNat poolAddr bs sz inst pc labels,
+      DecodeRel₁ base labelsNat poolAddr bs sz inst pc labels →
+      DecodeRel₂ base labelsNat poolAddr bs sz inst pc labels)
     {hostOf : Int64 → _root_.Host} {maxStack : Nat} {img : CodeImage}
     {domOk : NativeDom} {entry : String} {abi : NativeAbi} {Q : NativePost}
     (hspec : img.Spec (arm64V2HostNativeSem DecodeRel₁ hostOf maxStack) domOk entry abi Q) :
@@ -618,7 +621,7 @@ public theorem arm64V2HostNativeSem_mono_decode
 /-- Generic `FnSpec` -> domain-gated `CodeImage.Spec` lifting theorem for a pinned `Host` family
 `hostOf` loaded via `Arm64V2CodeLoaded`. -/
 public theorem arm64V2_hostSpec_of_fnSpec
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {domOk : NativeDom} {entry : String} {abi : NativeAbi}
     {as : List Ty} {spec : Spec as [i64]} {bound nX : Nat} {Q : NativePost}
     (hwf : img.WellFormed (arm64V2HostNativeSem DecodeRel hostOf maxStack) entry abi)
@@ -651,13 +654,14 @@ public theorem arm64V2_hostSpec_of_fnSpec
 
 /-- Operational observation constructor for `arm64V2HostNativeSem`. -/
 public theorem arm64V2_returns_of_eventually
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {entry : String} {abi : NativeAbi}
     {ins : NativeInputs} {rc : BitVec 64}
     (baseAddr₀ : Int64) (hfit₀ : baseAddr₀.toUInt64.toNat + img.text.size < 2 ^ 64)
     (off : Nat) (hent : img.entry? entry = some off) (hoff : off < img.text.size)
     (inBufs scrBufs : List (BitVec 64 × List UInt8)) (s : MachineData) (ra : Int64)
     (R : Mem 64 → Prop)
+    (hload : Arm64V2CodeLoaded DecodeRel img baseAddr₀ (hostOf baseAddr₀))
     (hconf : Arm64ConformingCall img baseAddr₀ abi ins inBufs scrBufs s ra maxStack R)
     (hev : letI := hostOf baseAddr₀
       Eventually (step1 (@Host.exe (hostOf baseAddr₀)))
@@ -666,8 +670,8 @@ public theorem arm64V2_returns_of_eventually
     img.Returns (arm64V2HostNativeSem DecodeRel hostOf maxStack) entry abi ins rc := by
   letI := hostOf baseAddr₀
   obtain ⟨st', hsteps, hpc, hx0⟩ := arm64_eventually_exists_steps hev
-  exact ⟨baseAddr₀, off, inBufs, scrBufs, s, ra, R, st', hfit₀, hent, hoff, hconf, hsteps,
-    hpc, hx0⟩
+  exact ⟨baseAddr₀, off, inBufs, scrBufs, s, ra, R, st', hfit₀, hload, hent, hoff, hconf,
+    hsteps, hpc, hx0⟩
 
 private theorem arm64_fnSpec_cast_rs {h : _root_.Host} {nm : Sym} {as rs : List Ty}
     {bound nX : Nat} {S : Spec as rs} (heq : rs = [i64])
@@ -1104,7 +1108,7 @@ private theorem lratArm64V2_nv_run_spec (img : CodeImage) (hbuild : lratBuildArm
   obtain ⟨R, hconf⟩ := lratNv_conforming img cnfBytes prfBytes hcb hpb
   exact arm64V2_returns_of_eventually (hostOf := lratArm64V2HostOf img hbuild) 0x400000 hfit0 off
     hent hoff (lratNvInBufs cnfBytes prfBytes) (lratNvScrBufs cnfBytes prfBytes) s 0x1234 R
-    hconf hev
+    hload hconf hev
 
 /-- Operational Kraken AArch64 `Arm64Steps` `Returns` witness for accepting LRAT (`X0 = 1`). -/
 public theorem lratArm64V2_returns_accept (img : CodeImage) (hbuild : lratBuildArm64V2 = .ok img) :
