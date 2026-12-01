@@ -277,6 +277,7 @@ public theorem backtrackArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
         NonActiveReason h' vs' cref.toNat →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         (h.cur_level = 0#64 → h' = h ∧ vs' = vs) →
+        vs'.frame_trail = vs.frame_trail →
         (∀ a, a ∉ vivUnreasonArrs → vs' a = vs a) →
         ((h' = h ∧ vs' = vs) ∨
           (h'.cur_level = 0#64 ∧ 0 < h.cur_level.toNat ∧
@@ -301,13 +302,13 @@ public theorem vivUnreasonArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag
   refine h (hp, cref, ()) m Q X
     ⟨hdr, vs, ArrSet hdr (as.filter (· ∉ vivUnreasonArrs)) vs ⋆ R,
       h1, h2, h3, h4, h5, h6, h7, by simpa only [sep_assoc] using hm,
-      fun hdr' vs' m' hmpr hlen' hna hle hz hun hbt hm' => ?_⟩
+      fun hdr' vs' m' hmpr hlen' hna hle hz hft hun hbt hm' => ?_⟩
   have hm'' : (Eq (hdr'.At hp) ⋆ ArrSet hdr' as vs' ⋆ R) m' := by
     rw [ArrSet.carve (h := hdr') (as := as) (vs := vs') vivUnreasonArrs hsub hnd
       vivUnreasonArrs_nodup]
     rw [← viv_arrSet_congr_unowned (h := hdr) (h' := hdr') (vs := vs) (vs' := vs') hmpr.cfg hun]
     simpa only [sep_assoc] using hm'
-  exact hQ hdr' vs' m' hmpr hlen' hna hle hz hun hbt hm''
+  exact hQ hdr' vs' m' hmpr hlen' hna hle hz hft hun hbt hm''
 
 /-- `ArrSet`-indexed wrapper for `vivWatchRankSpec` over any `as ⊇ vivWatchRankArrs`. -/
 @[expose] public def vivWatchRankArrSetSpec (as : List ArrayFieldTag) :

@@ -42,6 +42,7 @@ guaranteeing `NonActiveReason h' vs' cref.toNat`. -/
         NonActiveReason h' vs' cref.toNat →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         (h.cur_level = 0#64 → h' = h ∧ vs' = vs) →
+        vs'.frame_trail = vs.frame_trail →
         (∀ a, a ∉ vivUnreasonArrs → vs' a = vs a) →
         ((h' = h ∧ vs' = vs) ∨
           (h'.cur_level = 0#64 ∧ 0 < h.cur_level.toNat ∧
