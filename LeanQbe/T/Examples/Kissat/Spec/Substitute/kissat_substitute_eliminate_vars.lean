@@ -1,0 +1,46 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Substitute.Base
+
+/-!
+# Specification of `kissat_substitute_eliminate_vars`
+(`Spec.Substitute.kissat_substitute_eliminate_vars`)
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Substitute
+
+open Std.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+
+/-- Exact `24`-array (`substElimArrs`) + `M6HdrExt` specification of
+`kissat_substitute_eliminate_vars(h, ucnt)`: assigns collected SCC units, runs level-`0` BCP, and
+deactivates substituted non-representative active variables (weakening equivalence binaries onto
+`extend_stk` when space permits, else resetting `repr[lit] = lit`). -/
+@[expose] public def substElimVarsSpec : Spec [i64, i64] [.bool] :=
+  fun (hp, ucnt, ()) m Q _ =>
+    ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
+      (vs : ArrVals) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substElimArrs vs ∧
+      SubstCoreInvW F0 F_cur h vs ∧ ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      ucnt.toNat ≤ h.max_vars.toNat ∧
+      UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat ∧
+      (SubstM6Mem hp h ext substElimArrs vs ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+        M6Geom hp ext' → M6ExtW2aRel ext ext' → SubstHdrFrame h h' → SubstHdrBounds h' →
+        ArrLensOk h' substElimArrs vs' → SubstCoreInvW F0 F_cur h' vs' →
+        h'.fuel.toNat ≤ h.fuel.toNat → h'.arena_len = h.arena_len →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
+        ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
+        (SubstM6Mem hp h' ext' substElimArrs vs' ⋆ R) m' →
+        Q (ok, ()) m'
+
+end LeanQbe.T.Examples.Kissat.Spec.Substitute
