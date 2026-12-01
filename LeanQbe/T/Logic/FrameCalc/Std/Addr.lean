@@ -34,6 +34,25 @@ namespace FC.Addr
 
 open Lean Meta
 
+/-- Result of canonical index extraction for target address `a` relative to base `b` at stride
+`n`. -/
+inductive FocusIndexResult where
+  /-- Exact alignment `a = b + BitVec.ofNat 64 (n * k)` with `wnf`-normalized `k : Nat` and a lazy
+  ring-certificate builder `proveAddrEq`. -/
+  | winner (k : Expr) (proveAddrEq : FC.GrindContextM (Option Expr))
+  /-- Same base bucket, but misaligned (`rem > 0`) or failed non-negativity guard (`neg ≤ pos`). -/
+  | blocked (rem : Nat) (msg : MessageData)
+  /-- Unaligned / different base bucket (never falls back to `(a - b).toNat`). -/
+  | notCandidate
+  deriving Inhabited
+
+initialize canonOffsetCheckedHookRef : IO.Ref (Expr → Expr → FC.GrindContextM (Option Expr)) ←
+  IO.mkRef fun _ _ => pure none
+
+initialize canonFocusIndexHookRef :
+    IO.Ref (Expr → Expr → Nat → FC.GrindContextM FocusIndexResult) ←
+  IO.mkRef fun _ _ _ => pure .notCandidate
+
 /-- `base + Σ consts + Σ ofNat syms`. -/
 structure Affine where
   base   : Expr
@@ -273,6 +292,8 @@ private def alignBasesViaEGraph? (db da : Affine) :
 `pos - neg` is produced, and collapses provably-zero `HSub` offsets to `0`. -/
 def offsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) := do
   if b == a then return some (mkNatLit 0)
+  if FC.framecalc.canonAddr.get (← getOptions) then
+    return ← (← canonOffsetCheckedHookRef.get) b a
   let (db, da) ← FC.withCtx do
     let db := decomp (← zetaReduce (← instantiateMVars b))
     let da := decomp (← zetaReduce (← instantiateMVars a))

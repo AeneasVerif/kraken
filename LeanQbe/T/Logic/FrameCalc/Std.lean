@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.FrameCalc.Std.Addr
+public import LeanQbe.T.Logic.FrameCalc.Std.AddrCanon
 public import LeanQbe.T.Logic.FrameCalc.Std.List
 public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 public import LeanQbe.T.Logic.FrameCalc.Std.Region

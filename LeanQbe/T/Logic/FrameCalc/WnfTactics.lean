@@ -1121,11 +1121,12 @@ private def wnfEvalGround : Sym.Simp.Simproc := fun e => do
           let resE ← Sym.share (mkNatLit res)
           let pf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) resE
           return .step resE pf (done := true)
-  if let some v := evalConstNat? e0 then
-    let vE ← Sym.share (mkNatLit v)
-    if Sym.isSameExpr e vE then return .rfl
-    let pf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) vE
-    return .step vE pf (done := true)
+  if !e0.isRawNatLit && (← inferType e0).isConstOf ``Nat then
+    if let some v := evalConstNat? e0 then
+      let vE ← Sym.share (mkNatLit v)
+      if Sym.isSameExpr e vE then return .rfl
+      let pf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) vE
+      return .step vE pf (done := true)
   Sym.Simp.evalGround {} e0
 
 /-- Rule N3: send non-atom `BitVec` equations to `.toNat`, keeping atom/literal equations intact. -/
@@ -1321,7 +1322,7 @@ private def buildGrindGoalFor (mvarId : MVarId) (methods : Meta.Grind.MethodsRef
 /-- Lazily build an `MVarId`-keyed Tier 2 bounded `Grind` discharger inside `GrindM` (sharing
 `Sym.State`). Reuses `initGoal?` while `curMVarId` matches it, and rebuilds a fresh `Grind.Goal`
 and proof memo whenever hypothesis normalization advances to a new `MVarId`. -/
-private def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
+def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
     Meta.Grind.GrindM (MVarId → Expr → Sym.SymM (Option Expr)) := do
   let methods ← Meta.Grind.getMethodsRef
   let ctx ← readThe Meta.Grind.Context
@@ -1374,6 +1375,18 @@ def wnfExprSym (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option
   if !active.isEmpty then
     trace[wnf] "{← formatRetainedWraps active}"
   return (e', pf?, active)
+
+/-- Normalize `e` in `GrindM` using `wnfExprSym`, reusing `egoal` for Tier 2 bounded `grind`
+and an optional `IntervalEnv` (rebuilt via `buildIntervalEnv` when `none`). -/
+def wnfExprOnSession (egoal : Meta.Grind.Goal) (e : Expr)
+    (env? : Option IntervalEnv := none) :
+    Meta.Grind.GrindM (Expr × Option Expr × IntervalEnv) := do
+  let env ← match env? with
+    | some env => pure env
+    | none => buildIntervalEnv
+  let tier2For ← mkGrindTier2Factory (some egoal)
+  let (e', pf?, _) ← wnfExprSym e env (tier2For egoal.mvarId)
+  return (e', pf?, env)
 
 /-- Run `wnf` over a `Location` on `mvarId` inside `SymM`, refreshing Tier 1 `IntervalEnv` and
 Tier 2 `Grind.Goal` whenever hypothesis normalization advances `cur`. -/
