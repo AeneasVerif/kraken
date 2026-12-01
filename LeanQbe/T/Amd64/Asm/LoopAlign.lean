@@ -39,14 +39,14 @@ emitting zero-size `.nopalign` directives that would violate `Kraken.Layout.inst
 @[expose] public def nopDir (k : Nat) : _root_.Directive :=
   Kraken.Directive.instr (.regular .W64 .W64 (.nop k))
 
-/-- Insert `nopDir k` immediately before `.label l` whenever `1 ≤ padOf l ∧ padOf l ≤ 12`
+/-- Insert `nopDir k` immediately before `.label l` whenever `1 ≤ padOf l ∧ padOf l ≤ 15`
 (emitting `0` directives when `padOf l = 0` or out of bounds). -/
 @[expose] public def insertLoopNopsWith (padOf : Kraken.Label → Nat) :
     _root_.Program → _root_.Program
   | [] => []
   | .label l :: rest =>
     let k := padOf l
-    if 1 ≤ k ∧ k ≤ 12 then
+    if 1 ≤ k ∧ k ≤ 15 then
       nopDir k :: .label l :: insertLoopNopsWith padOf rest
     else
       .label l :: insertLoopNopsWith padOf rest
@@ -129,7 +129,7 @@ public theorem labelsUnique_insertLoopNopsWith (padOf : Kraken.Label → Nat)
 
 public theorem insertedNops_bounds (padOf : Kraken.Label → Nat) (prog : _root_.Program) :
     ∀ d ∈ insertLoopNopsWith padOf prog,
-      d ∈ prog ∨ ∃ k, 1 ≤ k ∧ k ≤ 12 ∧ d = nopDir k := by
+      d ∈ prog ∨ ∃ k, 1 ≤ k ∧ k ≤ 15 ∧ d = nopDir k := by
   induction prog with
   | nil => intro d hd; simp [insertLoopNopsWith] at hd
   | cons x rest ih =>

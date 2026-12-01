@@ -381,7 +381,7 @@ private theorem emitLegacyPrefixes_nonNop_nonVex_0F (h66 hF3 : Bool)
   | some r =>
     have hr := rex40_ne r (hrex r rfl)
     cases h66 <;> cases hF3 <;>
-      simp [emitLegacyPrefixes, decodeNop, hop2, hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1,
+      simp [emitLegacyPrefixes, decodeNop, hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1,
         hr.2.2.2.2.1]
 
 private theorem decodeLegacy_of_rex_single (i : ResolvedInstr) (rest : List UInt8)

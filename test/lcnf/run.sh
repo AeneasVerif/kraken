@@ -40,7 +40,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   timeout 600 lake build --wfail LeanQbe.T.LeanLCNF.Demo LeanQbe.T.LeanLCNF.Coverage \
     LeanQbeTest.T.LeanLCNFTest LeanQbeTest.T.LcnfP5Test LeanQbeTest.T.LcnfAudit \
     LeanQbe.T.Driver LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign \
-    LeanQbe.T.Arm64.Targ Kraken.AArch64.Print "${EXTRA_C0RT_MODS[@]}" 2>&1 | tail -n 3
+    LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign "${EXTRA_C0RT_MODS[@]}" 2>&1 | tail -n 3
 else
   echo "SKIP_BUILD=1: skipping lake build LeanLCNF + tests"
 fi
@@ -81,7 +81,7 @@ import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.Driver
 import LeanQbe.T.Arm64.Targ
-import Kraken.AArch64.Print
+import LeanQbe.T.Arm64.PrintAlign
 
 set_option autoImplicit false
 
@@ -93,8 +93,7 @@ private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO U
   let fns := Frontend.C0.tflatFnsToFns tfs
   let hints := fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
   let dirs ← IO.ofExcept (LeanQbe.T.compile armTarget.toIsa armLegalTarget fns hints)
-  let pp := fun c =>
-    ".p2align 2\n" ++ String.intercalate "\n" (c.map Kraken.AArch64.Print.directive)
+  let pp := fun c => ".p2align 2\n" ++ toAsmAligned c
   IO.FS.writeFile out (Driver.emitAsm (fun c => pp c ++ "\n") fns dirs)
   IO.eprintln s!"emit_arm64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
 
@@ -127,7 +126,7 @@ probe_closure lcnf_emit_x64 LeanQbe.T.LeanLCNF.Lower1 LeanQbe.T.LeanLCNF.Demo \
 pid_c3=$!
 probe_closure lcnf_emit_arm64 LeanQbe.T.LeanLCNF.Lower1 LeanQbe.T.LeanLCNF.Demo \
   LeanQbe.T.LeanLCNF.Coverage LeanQbe.T.Driver LeanQbe.T.Arm64.Targ \
-  Kraken.AArch64.Print &
+  LeanQbe.T.Arm64.PrintAlign &
 pid_c4=$!
 wait "$pid_c1"; wait "$pid_c2"; wait "$pid_c3"; wait "$pid_c4"
 

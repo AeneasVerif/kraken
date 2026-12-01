@@ -9,7 +9,7 @@
 # 1. `lake build`s the solver module `LeanQbe.T.Examples.Kissat.<Module>` and the code generator
 #    (skipped when `STAGE_LEAN_PATH` is set).
 # 2. Compiles `<Module>Module` with `Driver.compileFns` (matching `LinkedCert`) for x86-64
-#    (`toATTAligned`) or AArch64 (`Kraken.AArch64.Print.directive`) into a `.s` file. Default
+#    (`toATTAligned`) or AArch64 (`toAsmAligned`) into a `.s` file. Default
 #    `--inline-max 0` emits the exact certified policy/IR (`Src.Full.kissatModule` under
 #    `Src.InlPolicy.kissatInlPolicy` for `KissatFidelity`, `inline=0` for `Plain`);
 #    `--inline-max <N>` (`N > 0`) and `--debug` apply uncertified transforms outside `LinkedCert`.
@@ -171,12 +171,11 @@ else
   if [ "$(uname -m)" = aarch64 ]; then CC="${CC:-gcc}"; else CC="${CC:-aarch64-linux-gnu-gcc}"; fi
   CFLAGS_ARCH=()
   IMPORTS="import LeanQbe.T.Arm64.Targ
-import Kraken.AArch64.Print"
+import LeanQbe.T.Arm64.PrintAlign"
   OPENS="open LeanQbe.T LeanQbe.T.Arm64"
   TGT=armTarget; LEGAL=armLegalTarget
-  PRINT='fun c => ".p2align 2\n" ++'
-  PRINT="$PRINT"' String.intercalate "\n" (c.map Kraken.AArch64.Print.directive) ++ "\n"'
-  LAKE_EXTRA=(LeanQbe.T.Arm64.Targ Kraken.AArch64.Print)
+  PRINT='fun c => ".p2align 2\n" ++ toAsmAligned c ++ "\n"'
+  LAKE_EXTRA=(LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign)
   if [ "$DEBUG" = 1 ]; then
     IMPORTS="$IMPORTS
 import LeanQbe.T.Arm64.DebugAsm"

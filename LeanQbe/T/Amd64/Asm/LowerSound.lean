@@ -1182,7 +1182,11 @@ private theorem lowerItemsAux_wf
     cases it with
     | label l =>
       dsimp only at h
-      cases hnop : NopLen.ofNat? (if isLoopHdr l then alignPadLen curPc else 0) with
+      cases hnop : NopLen.ofNat?
+          (if isLoopHdr l then
+            (if LeanQbe.T.PrintAlignCommon.isLocalLabel l then alignPadLen curPc
+             else entryAlignPadLen curPc)
+           else 0) with
       | none =>
         rw [hnop] at h
         exact ih curPc acc _ hwfRest hpc hacc (fun lbl hlbl => by

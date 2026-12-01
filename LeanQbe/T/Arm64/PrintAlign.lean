@@ -48,9 +48,12 @@ def toAsm (p : List Directive) : String :=
   String.intercalate "\n" (p.map Print.directive)
 
 /-- Print `p` as AArch64 assembly, optionally inserting `alignDir?` before backward-branch
-loop-header labels. When `alignDir? = none`, output matches `toAsm p` verbatim. -/
-def toAsmWithAlign (alignDir? : Option String) (p : List Directive) : String :=
-  PrintAlignCommon.printWithAlign labelOf? jmpTarget? toAsm Print.directive alignDir? p
+loop-header labels and `entryAlign?` before non-local function-entry labels. When both are `none`,
+output matches `toAsm p` verbatim. -/
+def toAsmWithAlign (alignDir? : Option String) (p : List Directive)
+    (entryAlign? : Option String := none) : String :=
+  PrintAlignCommon.printWithAlign labelOf? jmpTarget? toAsm Print.directive
+    alignDir? p entryAlign?
 
 /-- Print `p` as AArch64 assembly with `.p2align 4` before backward-branch loop headers. -/
 def toAsmAligned (p : List Directive) : String :=
