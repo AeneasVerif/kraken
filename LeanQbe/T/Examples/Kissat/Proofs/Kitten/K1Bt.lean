@@ -162,14 +162,9 @@ public theorem k1BtLoopInv_step {E : KittenSub} {P : (Nat → Bool) → Prop} {k
       lvlArr_len := by simp [st', hbt.sh.lvlArr_len]
       rsn_len := by simp [st', hbt.sh.rsn_len]
       vals_len := by simp [st', hbt.sh.vals_len] }
-  have hun_lt : st.unass.toNat + 1 < 2 ^ 32 := by have := hbt.unass_eq; omega
-  have hte_sub : (te - 1#32).toNat = te.toNat - 1 := by
-    have hle : (1#32 : BitVec 32) ≤ te := by change 1 ≤ te.toNat; omega
-    rw [BitVec.toNat_sub_of_le hle]; rfl
+  have hte_sub : (te - 1#32).toNat = te.toNat - 1 := by grind
   have hun' : st'.unass.toNat + (te - 1#32).toNat = ks.nv.toNat := by
-    change (st.unass + 1#32).toNat + (te - 1#32).toNat = ks.nv.toNat
-    rw [hte_sub, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have := hbt.unass_eq; omega
+    have := hbt.unass_eq; dsimp only [st']; grind
   have hlvl_st : st'.lvlArr = st.lvlArr.set v 0#32 := rfl
   have hrsn_st : st'.rsn = st.rsn.set v 0xFFFFFFFF#32 := rfl
   have hvals_st : st'.vals = (st.vals.set lit.toNat 0#8).set (lit.toNat ^^^ 1) 0#8 := by

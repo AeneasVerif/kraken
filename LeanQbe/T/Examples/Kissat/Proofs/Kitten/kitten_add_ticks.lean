@@ -31,28 +31,6 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
-private theorem k1_ticks_rem_toNat (t : BitVec 32) :
-    (4294967295 - BitVec.setWidth 64 t).toNat = 0xFFFFFFFF - t.toNat := by
-  have ht := t.isLt
-  have h42 : (4294967295 : BitVec 64).toNat = 0xFFFFFFFF := by decide
-  have hlt64 : t.toNat < 2 ^ 64 := Nat.lt_trans ht (by decide)
-  have hsw : (BitVec.setWidth 64 t).toNat = t.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt64]
-  have hle : BitVec.setWidth 64 t ≤ (4294967295 : BitVec 64) := by
-    rw [BitVec.le_def, hsw, h42]; omega
-  rw [BitVec.toNat_sub_of_le hle, h42, hsw]
-
-private theorem k1_ticks_add_bv (t : BitVec 32) (delta : BitVec 64)
-    (hlt : ¬ 0xFFFFFFFF - t.toNat ≤ delta.toNat) :
-    BitVec.setWidth 32 (BitVec.setWidth 64 t + delta) =
-      BitVec.ofNat 32 (t.toNat + delta.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  have ht := t.isLt
-  have hlt64 : t.toNat < 2 ^ 64 := Nat.lt_trans ht (by decide)
-  have hsum : t.toNat + delta.toNat < 2 ^ 64 := by omega
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt hlt64, Nat.mod_eq_of_lt hsum]
-
 private theorem k1_hdr_set_ticks (ks : KittenState) (tk : BitVec 32) :
     (kittenHdrWords ks).set (44 / 4) tk = kittenHdrWords { ks with ticks := tk } := rfl
 
@@ -87,21 +65,8 @@ public theorem kitten_add_ticks_wp (Γ : Env) :
       · intro J hJ
         rw [h11]
         t_wp_unfold
-        by_cases hcond : 0xFFFFFFFF - ks.ticks.toNat ≤ delta.toNat
-        · have hval : (4294967295 : BitVec 32) = kittenAddTicksVal ks.ticks delta := by
-            unfold kittenAddTicksVal; simp only [ge_iff_le, hcond, ↓reduceIte]; rfl
-          refine ⟨fun _ => by rw [hval]; exact hJ, fun hc => ?_⟩
-          exfalso
-          have : (4294967295 - BitVec.setWidth 64 ks.ticks).ule delta = true := by
-            simp only [BitVec.ule, decide_eq_true_eq, k1_ticks_rem_toNat]; exact hcond
-          rw [this] at hc; cases hc
-        · have hval : BitVec.setWidth 32 (BitVec.setWidth 64 ks.ticks + delta) =
-              kittenAddTicksVal ks.ticks delta := by
-            rw [k1_ticks_add_bv ks.ticks delta hcond]
-            unfold kittenAddTicksVal; simp only [ge_iff_le, hcond, ↓reduceIte]
-          refine ⟨fun hc => ?_, fun _ => by rw [hval]; exact hJ⟩
-          exfalso
-          simp only [BitVec.ule, decide_eq_true_eq, k1_ticks_rem_toNat] at hc
-          exact hcond hc
+        unfold kittenAddTicksVal at hJ
+        simp only [LeanQbe.T.vals, LeanQbe.T.Arg.val] at *
+        grind [BitVec.ule]
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

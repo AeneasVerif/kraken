@@ -142,15 +142,12 @@ public theorem kittenLayout_mv32_toNat {L : KittenLayout} (h : L.Valid) :
 
 public theorem k1_ptr_add (p : BitVec 64) (a b : Nat) :
     (p + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.add_assoc]; congr 1
-  exact BitVec.eq_of_toNat_eq (by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    exact (Nat.add_mod_mod _ _ _).symm ▸ Nat.mod_add_mod _ _ _)
+  grind
 
 public theorem k1_ptr_add4 (p : BitVec 64) (k1 k2 : Nat) :
     (p + BitVec.ofNat 64 (4 * k1)) + BitVec.ofNat 64 (4 * k2) =
       p + BitVec.ofNat 64 (4 * (k1 + k2)) := by
-  rw [k1_ptr_add, show 4 * k1 + 4 * k2 = 4 * (k1 + k2) by omega]
+  grind
 
 public theorem k1_bv32_lshr_1 (l : BitVec 32) : (l >>> (1 : Nat)).toNat = l.toNat / 2 := by
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
@@ -160,15 +157,11 @@ public theorem k1_bv32_xor_1 (l : BitVec 32) : (l ^^^ 1#32).toNat = litNeg l.toN
 
 public theorem k1_bv32_div2_lt {nv : Nat} {l : BitVec 32} (hl : l.toNat < 2 * nv) :
     (l >>> (1 : Nat)).toNat = l.toNat / 2 ∧ (l >>> (1 : Nat)).toNat < nv := by
-  have hd := k1_bv32_lshr_1 l
-  exact ⟨hd, by omega⟩
+  grind
 
 public theorem k1_bv32_xor1_lt {nv : Nat} {l : BitVec 32} (hl : l.toNat < 2 * nv) :
     (l ^^^ 1#32).toNat = litNeg l.toNat ∧ (l ^^^ 1#32).toNat < 2 * nv := by
-  have hx := k1_bv32_xor_1 l
-  have hlt : litNeg l.toNat < 2 * nv := by
-    have h := litNeg_eq l.toNat; split at h <;> omega
-  exact ⟨hx, by rw [hx]; exact hlt⟩
+  have := litNeg_eq l.toNat; grind [litNeg]
 
 public theorem k1_nat_xor1_cases (x : Nat) :
     (x % 2 = 0 ∧ x ^^^ 1 = x + 1) ∨ (x % 2 = 1 ∧ x ^^^ 1 = x - 1) := by
@@ -183,35 +176,22 @@ public theorem k1_nat_xor1_xor1 (x : Nat) : (x ^^^ 1) ^^^ 1 = x :=
 
 public theorem k1_u8_of_sw32 {b : BitVec 8} {n : Nat} (hn : n < 256)
     (h : BitVec.setWidth 32 b = BitVec.ofNat 32 n) : b = BitVec.ofNat 8 n := by
-  have h1 := congrArg BitVec.toNat h
-  have hlt := b.isLt
-  exact BitVec.eq_of_toNat_eq (by
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)] at h1
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]; exact h1)
+  grind
 
 public theorem k1_u8_ne_of_sw32 {b : BitVec 8} {n : Nat} (hn : n < 256)
-    (h : BitVec.setWidth 32 b ≠ BitVec.ofNat 32 n) : b ≠ BitVec.ofNat 8 n :=
-  fun heq => h (by rw [heq]; apply BitVec.eq_of_toNat_eq; simp; omega)
+    (h : BitVec.setWidth 32 b ≠ BitVec.ofNat 32 n) : b ≠ BitVec.ofNat 8 n := by
+  grind
 
 public theorem k1_bv32_cid_w0 {nc : Nat} {cid : BitVec 32} (hc : cid.toNat < nc)
     (_hnc : nc ≤ 32768) : (cid <<< 1).toNat = 2 * cid.toNat ∧ (cid <<< 1).toNat < 2 * nc := by
-  have h1 : (cid <<< 1).toNat = 2 * cid.toNat := by bv_omega
-  exact ⟨h1, by omega⟩
+  grind
 
 public theorem k1_bv32_cid_w1 {nc : Nat} {cid : BitVec 32} (hc : cid.toNat < nc)
     (_hnc : nc ≤ 32768) :
     ((cid <<< 1) ||| 1#32).toNat = 2 * cid.toNat + 1 ∧ ((cid <<< 1) ||| 1#32).toNat < 2 * nc := by
-  have h0 : (cid <<< 1).toNat = 2 * cid.toNat := by bv_omega
-  have h1 : ((cid <<< 1) ||| 1#32).toNat = 2 * cid.toNat + 1 := by
-    rw [BitVec.toNat_or, show (1#32 : BitVec 32).toNat = 1 from rfl, h0]
-    apply Nat.eq_of_testBit_eq; intro i
-    cases i with
-    | zero => simp [Nat.testBit_zero]
-    | succ j =>
-      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-      simp [show (2 * cid.toNat + 1) / 2 = cid.toNat by omega]
-  exact ⟨h1, by omega⟩
+  have : ((cid <<< 1) ||| 1#32).toNat = 2 * cid.toNat + 1 := by
+    apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
+  grind
 
 /-! ## 3. `u8`↔`u32` Packing & `wlink` Interleaving Lemmas -/
 
@@ -225,27 +205,17 @@ public theorem k1_bv32_cid_w1 {nc : Nat} {cid : BitVec 32} (hc : cid.toNat < nc)
 public theorem kittenPackWord_toNat (b0 b1 b2 b3 : BitVec 8) :
     (kittenPackWord b0 b1 b2 b3).toNat =
       b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat := by
-  have h0 := b0.isLt; have h1 := b1.isLt; have h2 := b2.isLt; have h3 := b3.isLt
-  unfold kittenPackWord; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  unfold kittenPackWord; grind
 
 public theorem kittenPackWord_unpack (w : BitVec 32) :
     kittenPackWord (w.setWidth 8) ((w >>> 8).setWidth 8) ((w >>> 16).setWidth 8)
       ((w >>> 24).setWidth 8) = w := by
-  apply BitVec.eq_of_toNat_eq; rw [kittenPackWord_toNat]
-  have hw := w.isLt
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  omega
+  grind [kittenPackWord_toNat]
 
 public theorem kittenUnpackWord_pack (b0 b1 b2 b3 : BitVec 8) :
     kittenUnpackWord (kittenPackWord b0 b1 b2 b3) = [b0, b1, b2, b3] := by
-  have hp := kittenPackWord_toNat b0 b1 b2 b3
-  have h0 := b0.isLt; have h1 := b1.isLt; have h2 := b2.isLt; have h3 := b3.isLt
-  unfold kittenUnpackWord
-  simp only [List.cons.injEq, and_true]
-  refine ⟨?_, ?_, ?_, ?_⟩ <;>
-    (apply BitVec.eq_of_toNat_eq
-     simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hp]
-     omega)
+  unfold kittenUnpackWord; simp only [List.cons.injEq, and_true]
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> grind [kittenPackWord_toNat]
 
 public theorem kittenPackU8x4_length : ∀ (bs : List (BitVec 8)),
     (kittenPackU8x4 bs).length = bs.length / 4
@@ -600,9 +570,7 @@ private theorem k1_int_toBytes_bv_toInt_eq {n b : Nat} (hn : n = 8 * b) (v : Bit
 
 private theorem k1_uint8_ofNat_toNat_bv8 (b : BitVec 8) :
     (UInt8.ofNat b.toNat).toNat = b.toNat := by
-  have hb := b.isLt
-  simp only [UInt8.toNat, UInt8.ofNat, BitVec.toNat_ofNat]
-  exact Nat.mod_eq_of_lt hb
+  grind
 
 private theorem k1_int_toBytes_1_bv8 (b : BitVec 8) :
     Int.toBytes 1 b.toInt = [UInt8.ofNat b.toNat] := by
