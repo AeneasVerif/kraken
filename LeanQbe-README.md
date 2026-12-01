@@ -279,12 +279,14 @@ Two modular dual-arch certificates compose it without recompiling Kissat or ARiS
   unconditional accepting non-vacuity (`kb_x64_nv_unsat_run` / `kb_arm64_nv_unsat_run`).
   [so_layout_audit.sh](bv_decide_qbe/scripts/so_layout_audit.sh) instantiates
   `binary_layout_{x64,arm64}!` on `libkissat_qbe.so` and cross-checks `.text` against `llvm-mc`.
-- **`baCert` (`Bitblast + ARiSCA`, `114` functions) — compilation-only on `main`:**
+- **`baCert` (`Bitblast + ARiSCA + WasmFull`, `114` functions):**
   [Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean) and
-  [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean) prove compilation,
-  `≤ 2,048 B` stack bound, emission equality (`ba_x64_emit_eq` / `ba_arm64_emit_eq`), and
-  `ModuleOk`-parametric lifting—where `ModuleOk` is currently assumed because the `6` `ArtSolver`
-  glue functions do not yet have WP proofs.
+  [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean) certify
+  `ALinked.baCert` (`≤ 32,768 B` stack bound via `ariscaWasmFullCert ++ coreLC ++ artLC`, zero
+  recompilation of ARiSCA or Bitblast Core, kernel-proven `ba_x64_emit_eq` / `ba_arm64_emit_eq`),
+  discharging `ModuleOk` via [Proofs/AriscaFull.lean](LeanQbe/T/Examples/Bitblast/Proofs/AriscaFull.lean)
+  into closed guest-linked UNSAT soundness (`ba_x64_unsat_eventually` / `ba_arm64_unsat_eventually`)
+  and concrete non-vacuity (`ba_x64_unsat_nv` / `ba_arm64_unsat_nv`).
 
 **Experimental `bv_decide_qbe` tactic:** The Lake package under `bv_decide_qbe/`
 ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean)) runs `bv_solve_bytes` + Kissat

@@ -416,36 +416,36 @@
     {
       "id": "bitblast_ba_x64",
       "workstream": "BitblastAriscaCert",
-      "status": "compilation_only",
+      "status": "landed",
       "file": "LeanQbe/Claims/X64/Bitblast.lean",
       "module": "LeanQbe.Claims.X64.Bitblast",
       "theorems": [
-        "LeanQbe.Claims.X64.Bitblast.ba_x64_module_fnSpec_of_moduleOk",
-        "LeanQbe.Claims.X64.Bitblast.ba_x64_entry_fnSpec_of_moduleOk",
-        "LeanQbe.Claims.X64.Bitblast.ba_x64_entry_eventually_of_moduleOk"
+        "LeanQbe.Claims.X64.Bitblast.ba_x64_linked_certScc_fnSpec",
+        "LeanQbe.Claims.X64.Bitblast.ba_x64_unsat_eventually",
+        "LeanQbe.Claims.X64.Bitblast.ba_x64_unsat_nv"
       ],
       "layout": "arbitrary_host",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Parameterized on (hM : ModuleOk Gamma ALinked.baMod); must remain marked compilation_only until ModuleOk is discharged."
+      "notes": "Zero-recompilation 114-fn Bitblast + ARiSCA + WasmFull x86-64 end-to-end UNSAT soundness and concrete accepting NV witness (ModuleOk discharged via Proofs.AriscaFull)."
     },
     {
       "id": "bitblast_ba_arm64",
       "workstream": "BitblastAriscaCert",
-      "status": "compilation_only",
+      "status": "landed",
       "file": "LeanQbe/Claims/Arm64/Bitblast.lean",
       "module": "LeanQbe.Claims.Arm64.Bitblast",
       "theorems": [
-        "LeanQbe.Claims.Arm64.Bitblast.ba_arm64_module_fnSpec_of_moduleOk",
-        "LeanQbe.Claims.Arm64.Bitblast.ba_arm64_entry_fnSpec_of_moduleOk",
-        "LeanQbe.Claims.Arm64.Bitblast.ba_arm64_entry_eventually_of_moduleOk"
+        "LeanQbe.Claims.Arm64.Bitblast.ba_arm64_linked_certScc_fnSpec",
+        "LeanQbe.Claims.Arm64.Bitblast.ba_arm64_unsat_eventually",
+        "LeanQbe.Claims.Arm64.Bitblast.ba_arm64_unsat_nv"
       ],
       "layout": "arbitrary_host",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Parameterized on (hM : ModuleOk Gamma ALinked.baMod); must remain marked compilation_only until ModuleOk is discharged."
+      "notes": "Zero-recompilation 114-fn Bitblast + ARiSCA + WasmFull AArch64 end-to-end UNSAT soundness and concrete accepting NV witness (ModuleOk discharged via Proofs.AriscaFull)."
     },
     {
       "id": "lrat_bytes_x64_host",
