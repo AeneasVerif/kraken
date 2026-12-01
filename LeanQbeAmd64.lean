@@ -35,6 +35,8 @@ public import LeanQbe.T.Amd64.AsmV2.Codec
 public import LeanQbe.T.Amd64.AsmV2.DecodeEnv
 public import LeanQbe.T.Amd64.AsmV2.DecodeSound
 public import LeanQbe.T.Amd64.AsmV2.FramingLemmas
+public import LeanQbe.T.Amd64.AsmV2.ImageCheck
+public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.AsmV2.InstrSound
 public import LeanQbe.T.Amd64.AsmV2.InstrSound2
 public import LeanQbe.T.Amd64.AsmV2.InstrSound3
