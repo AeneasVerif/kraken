@@ -73,8 +73,7 @@ public theorem tarjan_discover_node {F_cur : List (List Nat)} {ar : List (BitVec
   have hcv_le := hb0.cur_vars_le
   have hmv_eq : h.max_vars = h0.max_vars := tarjanHdrEq_max_vars hd.hdr_eq
   have hact_ot := hedge.2.1; have hreach_lt := hd.reached_lt_of_unvisited hact_ot.1 h0m
-  have hr32 : (BitVec.ofNat 32 (reached + 1)).toNat = reached + 1 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hr32 : (BitVec.ofNat 32 (reached + 1)).toNat = reached + 1 := by grind
   have hscc_l : vs.work_stk1.length = 2 * h0.max_vars.toNat := by
     rw [← hmv_eq]; exact hd.len_ok .work_stk1 (by decide)
   have hdv_l : vs.work_stk2.length = 2 * h0.max_vars.toNat := by
@@ -849,10 +848,7 @@ public theorem tarjan_fill_set_repr {F_cur : List (List Nat)} {h0 h : FullHdr} {
       exact ⟨hl, LitEquiv.refl _ _⟩
     · rw [List.getElem?_set_ne (Ne.symm hli)] at hne ⊢; exact hpr l hl hne
   have hfill_i : vs1.repr[idx]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
-    dsimp only [vs1]; rw [List.getElem?_set_self (by omega), Option.getD_some]; intro heq'
-    have := congrArg BitVec.toNat heq'
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this
-    revert this; simp; omega
+    dsimp only [vs1]; rw [List.getElem?_set_self (by omega), Option.getD_some]; grind
   exact ⟨tarjan_arrLensOk_upd heq heq hlen (by simp [vs1]) rfl rfl rfl rfl rfl rfl rfl rfl rfl,
     hpr1, hfill_i, fun l hl => by
       dsimp only [vs1]; rw [List.getElem?_set_ne (by omega)]; exact hfill l hl⟩

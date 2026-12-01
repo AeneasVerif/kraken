@@ -503,10 +503,9 @@ public theorem tarjan_init_root {F_cur : List (List Nat)} {ar : List (BitVec 32)
   have hmx := hb0.max_vars_lt; unfold dimacsBound at hmx
   have hcv_le := hb0.cur_vars_le
   have hreach_lt := hd.reached_lt_of_unvisited hact.1 h0m
-  have hr32 : (BitVec.ofNat 32 (reached + 1)).toNat = reached + 1 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hrt32 : (BitVec.ofNat 32 root).toNat = root := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := hact.1; omega)]
+  have hrt_lt : root < 2 * h0.max_vars.toNat := by have := hact.1; omega
+  have hr32 : (BitVec.ofNat 32 (reached + 1)).toNat = reached + 1 := by grind
+  have hrt32 : (BitVec.ofNat 32 root).toNat = root := by grind
   have hmv_eq : h.max_vars = h0.max_vars := tarjanHdrEq_max_vars hd.hdr_eq
   have hscc_l : vs.work_stk1.length = 2 * h0.max_vars.toNat := by
     rw [← hmv_eq]; exact hd.len_ok .work_stk1 (by decide)
@@ -518,7 +517,6 @@ public theorem tarjan_init_root {F_cur : List (List Nat)} {ar : List (BitVec 32)
     rw [← hmv_eq]; exact hd.len_ok .tarjan_mark (by decide)
   have htrc_l : vs.tarjan_reach.length = 2 * h0.max_vars.toNat := by
     rw [← hmv_eq]; exact hd.len_ok .tarjan_reach (by decide)
-  have hrt_lt : root < 2 * h0.max_vars.toNat := by have := hact.1; omega
   have h0_lt : 0 < 2 * h0.max_vars.toNat := by omega
   intro reached' r32 rt32 h' vs'
   have heq' : TarjanHdrEq h0 h' := tarjanHdrEq_set_tmp_cnt hd.hdr_eq 1#64
@@ -565,7 +563,7 @@ public theorem tarjan_init_root {F_cur : List (List Nat)} {ar : List (BitVec 32)
           have hlr : root = l := by grind
           subst hlr; refine ⟨by grind, fun heq => ?_⟩
           rw [List.getElem?_set_self (by omega), Option.getD_some] at heq
-          have := congrArg BitVec.toNat heq; rw [hr32] at this; revert this; simp; omega
+          grind
         · rintro ⟨hpos, hne⟩; by_cases hlr : l = root; · subst hlr; exact ⟨0, by omega, by grind⟩
           · rw [List.getElem?_set_ne (Ne.symm hlr)] at hpos hne
             obtain ⟨_, hj, _⟩ := (hd.scc_iff_trc l hl).mpr ⟨hpos, hne⟩; omega
@@ -697,8 +695,7 @@ public theorem tarjan_back_edge {F_cur : List (List Nat)} {ar : List (BitVec 32)
   have hlit_rng := hd.trc_range jlit hjlit
   dsimp only at hlit_rng; rw [hjliteq] at hlit_rng
   have hlit_tmk := hd.tmk_le lit hlit_lt; have hre := hd.reached_le
-  have htrc_ot_ne_ff : vs.tarjan_reach[ot.toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 :=
-    fun heq => by rw [← htrc_ot] at heq; rw [heq] at hlt_trc; revert hlt_trc; simp; omega
+  have htrc_ot_ne_ff : vs.tarjan_reach[ot.toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 := by grind
   obtain ⟨jot, hjot, hjoteq⟩ := (hd.scc_iff_trc ot.toNat hot_lt).mpr ⟨h0_pos, htrc_ot_ne_ff⟩
   have hot_rng := hd.trc_range jot hjot
   dsimp only at hot_rng; rw [hjoteq, ← htrc_ot] at hot_rng
