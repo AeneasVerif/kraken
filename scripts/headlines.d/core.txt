@@ -261,3 +261,11 @@ LeanQbe.T.Native.Portable LeanQbe.T.Native.QbeCallSpec.toIn
 LeanQbe.T.Native.Portable LeanQbe.T.Native.QbeCallSpec.ofIn
 LeanQbe.T.Native.Portable LeanQbe.T.Native.nativeArenaDom_sizedInputs
 LeanQbe.T.Native.Portable LeanQbe.T.Native.exists_arena_of_nativeArenaDom
+LeanQbe.T.Native.CertBridge LeanQbe.T.Native.nativeSig_legalSig
+LeanQbe.T.Native.CertBridge LeanQbe.T.Native.QbeCallSpec.nativeSpec
+LeanQbe.T.Native.CertBridge LeanQbe.T.Native.QbeUnit.bodyEnv_of_nativeSpec
+LeanQbe.T.Native.CertBridge LeanQbe.T.Native.semChunks_of_moduleOk
+LeanQbe.T.Native.CertBridge LeanQbe.T.LinkedCertScc.allAcyc_ofLinkedCert
+LeanQbe.T.Native.CertBridge LeanQbe.T.LinkedCertScc.sem_of_moduleOk
+LeanQbe.T.Native.CertBridge LeanQbe.T.Native.fnSpec_native_of_linkedCert
+LeanQbe.T.Native.CertBridge LeanQbe.T.Native.fnSpec_native_of_linkedCertScc
