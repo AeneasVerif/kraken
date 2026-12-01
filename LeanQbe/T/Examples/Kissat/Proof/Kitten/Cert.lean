@@ -7,13 +7,10 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpLeaf
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.ShimK1
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpInit
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAddClause
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpBtFlip
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAddLive
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpPropagate
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAnaClause
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAnalyze
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpSolve
 
@@ -49,19 +46,19 @@ theorem cert : SegCert Spec.deps Src.Kitten.fns Spec.specs := by
   have hAnaCl := has_kitten_analyze_clause hrows
   have hAna := has_kitten_analyze hrows
   exact
-    ⟨ SpecEntry.Impl.of (kitten_max_vars_wp Γ)
-    , SpecEntry.Impl.of (kitten_add_ticks_wp Γ)
+    ⟨ SpecEntry.Impl.of (kitten_max_vars_shim Γ)
+    , SpecEntry.Impl.of (kitten_add_ticks_shim Γ)
     , SpecEntry.Impl.of (kitten_init_wp Γ hMaxV)
-    , SpecEntry.Impl.of (kitten_watch_clause_wp Γ)
-    , SpecEntry.Impl.of (kitten_assign_wp Γ)
+    , SpecEntry.Impl.of (kitten_watch_clause_shim Γ)
+    , SpecEntry.Impl.of (kitten_assign_shim Γ)
     , SpecEntry.Impl.of (kitten_add_clause_wp Γ hMaxV hAssign hAddTicks hWatch)
-    , SpecEntry.Impl.of (kitten_move_to_front_wp Γ)
-    , SpecEntry.Impl.of (kitten_backtrack_wp Γ)
-    , SpecEntry.Impl.of (kitten_propagate_wp Γ)
-    , SpecEntry.Impl.of (kitten_analyze_clause_wp Γ)
+    , SpecEntry.Impl.of (kitten_move_to_front_shim Γ)
+    , SpecEntry.Impl.of (kitten_backtrack_shim Γ)
+    , SpecEntry.Impl.of (kitten_propagate_shim Γ)
+    , SpecEntry.Impl.of (kitten_analyze_clause_shim Γ)
     , SpecEntry.Impl.of (kitten_analyze_wp Γ hAnaCl hBt hMtf hWatch hAssign)
     , SpecEntry.Impl.of (kitten_solve_wp Γ hMaxV hBt hAssign hProp hAna)
-    , SpecEntry.Impl.of (kitten_flip_literal_wp Γ hMaxV hAddTicks)
+    , SpecEntry.Impl.of (kitten_flip_literal_shim Γ hMaxV hAddTicks)
     , SpecEntry.Impl.of (kitten_add_live_clause_wp Γ hMaxV hBt hAssign hWatch hProp)
     , trivial
     ⟩
