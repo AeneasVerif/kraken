@@ -158,8 +158,8 @@ private theorem compactArena_exit_phase {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hli_lt : st.li.toNat < 16 := hc
               have hli_bd := st.hli_le
               have hll_st := st.hll_len
-              have hli1_eq : (st.li + 1#64).toNat = st.li.toNat + 1 := bv64_add1_toNat (by omega)
-              have hm4 : (st.li * 4#64).toNat / 4 = st.li.toNat := bv64_mul4_div4 (by omega)
+              have hli1_eq : (st.li + 1#64).toNat = st.li.toNat + 1 := by grind (instances := 0)
+              have hm4 : (st.li * 4#64).toNat / 4 = st.li.toNat := by grind (instances := 0)
               have hm4_lt : (st.li * 4#64).toNat / 4 < st.llL.length := by rw [hm4, hll_st]; omega
               clear hc
               dsimp only [LlInv] at hmLi
@@ -329,10 +329,9 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hsrc3_le : st.src.toNat + 3 ≤ h.arena_len.toNat := hwf.1
   have hsrc_lt_ar : st.src.toNat < arL.length := by omega
   have hsrc2_lt_ar : st.src.toNat + 2 < arL.length := by omega
-  have hsrc0_eq : (st.src * 4#64).toNat / 4 = st.src.toNat := bv64_mul4_div4 (by omega)
-  have hsrc2_nat : (st.src + 2#64).toNat = st.src.toNat + 2 := bv64_add2_toNat (by omega)
-  have hsrc2_m4 : ((st.src + 2#64) * 4#64).toNat / 4 = st.src.toNat + 2 :=
-    (arena_bv64_mul4_eq (by rw [hsrc2_nat]; omega)).trans hsrc2_nat
+  have hsrc0_eq : (st.src * 4#64).toNat / 4 = st.src.toNat := by grind (instances := 0)
+  have hsrc2_m4 : ((st.src + 2#64) * 4#64).toNat / 4 = st.src.toNat + 2 := by
+    grind (instances := 0)
   have har_s0 : arL[st.src.toNat]? = ar_orig[st.src.toNat]? :=
     har_tail st.src.toNat (Nat.le_refl _) hsrc_lt
   have har_s2 : arL[st.src.toNat + 2]? = ar_orig[st.src.toNat + 2]? :=
@@ -352,8 +351,7 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
   have har_src2_m4 :
       arL[((st.src + 2#64) * 4#64).toNat / 4]'(by rw [hsrc2_m4]; exact hsrc2_lt_ar) = old_sz :=
     (h_ar_eq _ hsrc2_lt_ar hsrc2_m4).trans hosz_arL
-  have hsrc32_eq : (st.src.setWidth 32).toNat = st.src.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+  have hsrc32_eq : (st.src.setWidth 32).toNat = st.src.toNat := by grind (instances := 0)
   have har_s0_def : ar_orig[st.src.toNat]?.getD 0#32 = hdr := by
     rw [List.getElem?_eq_getElem (by rw [har0_len]; omega), Option.getD_some]
   have hnxt_eq : arenaNextOff arL h.arena_len.toNat st.src.toNat =
@@ -370,11 +368,8 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     ⟨hosz_eq ▸ hwf.2.2.1, hwf.2.2.2.1, hwf.2.2.2.2⟩
   have hnsrc_le := hnsrc_bounds.2.1
   have hnsrc64 : (BitVec.ofNat 32 nsrc_nat).setWidth 64 = BitVec.ofNat 64 nsrc_nat := by
-    apply BitVec.eq_of_toNat_eq
-    rw [bv32_setWidth64_toNat, bv32_ofNat_toNat (by omega),
-      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnsrc_to : (BitVec.ofNat 64 nsrc_nat).toNat = nsrc_nat := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    grind (instances := 0)
+  have hnsrc_to : (BitVec.ofNat 64 nsrc_nat).toNat = nsrc_nat := by grind (instances := 0)
   have hnsrc_mem : nsrc_nat = h.arena_len.toNat ∨
       nsrc_nat ∈ arenaClauseRefs ar_orig h.arena_len.toNat := by
     rcases hwf.2.2.2.2 with heq | h3
@@ -489,8 +484,7 @@ public theorem kissat_compact_arena_wp_framed (Γ : Env)
   have hmx := hmax_lt; have hac := hcap_lt; have hwc := hwc_lt
   unfold dimacsBound at hmx hac hwc
   have hcv_le' : old_cv.toNat ≤ h.max_vars.toNat := hcur ▸ hcv_le
-  have hnlits : (old_cv <<< (1 : BitVec 64)).toNat = 2 * old_cv.toNat :=
-    bv64_shl1_toNat (by omega)
+  have hnlits : (old_cv <<< (1 : BitVec 64)).toNat = 2 * old_cv.toNat := by grind (instances := 0)
   have hsrc0 : h.arena_len.toNat = 0 ∨ 0 ∈ arenaClauseRefs ar h.arena_len.toNat := by
     rcases har_inv.len_ok with hz | h3
     · exact Or.inl hz

@@ -124,8 +124,7 @@ public theorem arena_frame_upd {F : BitVec 64 → FullHdr → Mem 64 → Prop}
       sep_mono (fun y hy => hF hp h1 h2 y hrel hy))))))))) hm
 
 public theorem arena_bv64_mul4_eq {x : BitVec 64} (h : 4 * x.toNat < 2 ^ 64) :
-    (x * 4#64).toNat / 4 = x.toNat :=
-  bv64_mul4_div4 (by omega)
+    (x * 4#64).toNat / 4 = x.toNat := by grind
 
 /-! ## 2. Extracted Sub-Expressions of `Src.Compact.kissat_compact_arena_body` -/
 
@@ -392,12 +391,8 @@ public theorem kissat_compact_arena_keep_bin {Γ : Env} {Q : Post [i64]} {X : XP
     · exact Or.inl (by simp)
   have hbw0 := bv32_bin_word_props (show l1.toNat < 0x7FFFFFFF by omega)
   have hbw1 := bv32_bin_word_props (show l0.toNat < 0x7FFFFFFF by omega)
-  have hd3_nat : (dst + 3#64).toNat = dst.toNat + 3 := bv64_add3_toNat (by omega)
-  have hd4_nat : (dst + 4#64).toNat = dst.toNat + 4 := bv64_add4_toNat (by omega)
-  have hd3_m4 : ((dst + 3#64) * 4#64).toNat / 4 = dst.toNat + 3 :=
-    (arena_bv64_mul4_eq (by rw [hd3_nat]; omega)).trans hd3_nat
-  have hd4_m4 : ((dst + 4#64) * 4#64).toNat / 4 = dst.toNat + 4 :=
-    (arena_bv64_mul4_eq (by rw [hd4_nat]; omega)).trans hd4_nat
+  have hd3_m4 : ((dst + 3#64) * 4#64).toNat / 4 = dst.toNat + 3 := by grind
+  have hd4_m4 : ((dst + 4#64) * 4#64).toNat / 4 = dst.toNat + 4 := by grind
   have h_ar_eq : ∀ {i j} (hi : i < arI.length) (hj : j < arI.length),
       i = j → arI[i]'hi = arI[j]'hj := by rintro _ _ _ _ rfl; rfl
   rw [arenaArrSet_loopHdr] at hmI
@@ -699,21 +694,13 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hne0 : new_sz ≠ 0#32 := by assumption
               have hne1 : new_sz ≠ 1#32 := by assumption
               have hne2 : new_sz ≠ 2#32 := by assumption
-              have hns3 : 3 ≤ new_sz.toNat := by
-                have h0 : new_sz.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq h)
-                have h1 : new_sz.toNat ≠ 1 := fun h => hne1 (BitVec.eq_of_toNat_eq h)
-                have h2 : new_sz.toNat ≠ 2 := fun h => hne2 (BitVec.eq_of_toNat_eq h)
-                omega
+              have hns3 : 3 ≤ new_sz.toNat := by grind
               have hd_lt_cap : dst.toNat + 3 + new_sz.toNat ≤ h.arena_len.toNat := by omega
-              have hd1_nat : (dst + 1#64).toNat = dst.toNat + 1 := bv64_add1_toNat (by omega)
-              have hd2_nat : (dst + 2#64).toNat = dst.toNat + 2 := bv64_add2_toNat (by omega)
               have hd3_eq : (dst + 3#64 + new_sz.setWidth 64).toNat =
-                  dst.toNat + 3 + new_sz.toNat := bv64_add3_zext_toNat (by omega)
-              have hd0_m4 : (dst * 4#64).toNat / 4 = dst.toNat := arena_bv64_mul4_eq (by omega)
-              have hd1_m4 : ((dst + 1#64) * 4#64).toNat / 4 = dst.toNat + 1 :=
-                (arena_bv64_mul4_eq (by rw [hd1_nat]; omega)).trans hd1_nat
-              have hd2_m4 : ((dst + 2#64) * 4#64).toNat / 4 = dst.toNat + 2 :=
-                (arena_bv64_mul4_eq (by rw [hd2_nat]; omega)).trans hd2_nat
+                  dst.toNat + 3 + new_sz.toNat := by grind
+              have hd0_m4 : (dst * 4#64).toNat / 4 = dst.toNat := by grind
+              have hd1_m4 : ((dst + 1#64) * 4#64).toNat / 4 = dst.toNat + 1 := by grind
+              have hd2_m4 : ((dst + 2#64) * 4#64).toNat / 4 = dst.toNat + 2 := by grind
               let arW :=
                 ((arI.set dst.toNat (hdr &&& ~~~(0x00800000#32 ||| 0x00200000#32))).set
                   (dst.toNat + 1) 2#32).set (dst.toNat + 2) new_sz
@@ -971,10 +958,9 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
               have hst_ns := stI.hns_le
               have hst_hi := stI.hi_le
               have hsi_eq : (src + 3#64 + stI.i.setWidth 64).toNat =
-                  src.toNat + 3 + stI.i.toNat := bv64_add3_zext_toNat (by omega)
+                  src.toNat + 3 + stI.i.toNat := by grind
               have hsi_m4 : ((src + 3#64 + stI.i.setWidth 64) * 4#64).toNat / 4 =
-                  src.toNat + 3 + stI.i.toNat :=
-                (arena_bv64_mul4_eq (by rw [hsi_eq]; omega)).trans hsi_eq
+                  src.toNat + 3 + stI.i.toNat := by grind
               have hsi_lt : src.toNat + 3 + stI.i.toNat < arI.length := by omega
               have hsi_ar : arI[src.toNat + 3 + stI.i.toNat]? =
                   ar_orig[src.toNat + 3 + stI.i.toNat]? :=
@@ -997,7 +983,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                   a = b → arI[a]'ha = arI[b]'hb := by rintro _ _ _ _ rfl; rfl
               have h_lit_eq : arI[((src + 3#64 + stI.i.setWidth 64) * 4#64).toNat / 4]'(by
                   rw [hsi_m4]; exact hsi_lt) = lit := h_ar_eq _ hsi_lt hsi_m4
-              have hi1_val : (stI.i + 1#32).toNat = stI.i.toNat + 1 := bv32_add1_toNat (by omega)
+              have hi1_val : (stI.i + 1#32).toNat = stI.i.toNat + 1 := by grind
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -1015,10 +1001,8 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                   · intro Js_3 hJs3
                     have hlit_lt64 : lit.toNat < 2 * old_cv.toNat := hlit_lt_cv
                     have hlit_vals : lit.toNat < vals.length := by omega
-                    have hlit_z64 : (lit.setWidth 64).toNat = lit.toNat :=
-                      bv32_setWidth64_toNat lit
-                    have hlit_ws1 : (lit >>> (1 : Nat)).toNat < ws1.length := by
-                      rw [bv32_shr1_toNat]; omega
+                    have hlit_z64 : (lit.setWidth 64).toNat = lit.toNat := by grind
+                    have hlit_ws1 : (lit >>> (1 : Nat)).toNat < ws1.length := by grind
                     have h_vals_eq :
                         ∀ {a b} (ha : a < vals.length) (hb : b < vals.length),
                           a = b → vals[a]'ha = vals[b]'hb := by
@@ -1042,8 +1026,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                               · ftactic =>
                                   have hneq_raw := hc
                                   have hl4 : 4 * ((lit >>> (1 : Nat)).setWidth 64).toNat <
-                                      2 ^ 64 := by
-                                    rw [bv32_setWidth64_toNat, bv32_shr1_toNat]; omega
+                                      2 ^ 64 := by grind
                                   have hmap_ne : ws1[lit.toNat / 2]? ≠ some 0xFFFFFFFF#32 :=
                                     fun heq => by
                                       rw [List.getElem?_eq_getElem
@@ -1056,12 +1039,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                       have hidx_e :
                                           (src.toNat + 3 + stI.i.toNat) % 2 ^ 64 *
                                             (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                          src.toNat + 3 + stI.i.toNat := by
-                                        change (src.toNat + 3 + stI.i.toNat) % 2 ^ 64 *
-                                          4 % 2 ^ 64 / 4 = _
-                                        rw [Nat.mod_eq_of_lt (by omega),
-                                          Nat.mod_eq_of_lt (by omega)]
-                                        omega
+                                          src.toNat + 3 + stI.i.toNat := by grind
                                       have hi_eq :
                                           ((arI[(src.toNat + 3 + stI.i.toNat) % 2 ^ 64 *
                                             (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
@@ -1080,17 +1058,11 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                     let lnew : BitVec 32 :=
                                       (BitVec.ofNat 32 nv <<< 1#32) ||| (lit &&& 1#32)
                                     have hns1_eq : (stI.new_sz + 1#32).toNat =
-                                        stI.new_sz.toNat + 1 :=
-                                      bv32_add1_toNat (by omega)
-                                    have hd_eq :
-                                        (dst + 3#64 + stI.new_sz.setWidth 64).toNat =
-                                        dst.toNat + 3 + stI.new_sz.toNat :=
-                                      bv64_add3_zext_toNat (by omega)
+                                        stI.new_sz.toNat + 1 := by grind
                                     have hd_m4 :
                                         ((dst + 3#64 + stI.new_sz.setWidth 64) *
                                           4#64).toNat / 4 =
-                                        dst.toNat + 3 + stI.new_sz.toNat :=
-                                      (arena_bv64_mul4_eq (by rw [hd_eq]; omega)).trans hd_eq
+                                        dst.toNat + 3 + stI.new_sz.toNat := by grind
                                     have hd_lt :
                                         dst.toNat + 3 + stI.new_sz.toNat < arI.length := by
                                       omega
@@ -1101,9 +1073,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                           stI.i.setWidth 64) * 4#64).toNat / 4]'(by
                                           rw [hsi_m4]; exact hsi_lt)) >>>
                                           (1 : Nat)).setWidth 64 * 4#64).toNat / 4 =
-                                        lit.toNat / 2 := by
-                                      erw [h_lit_eq, arena_bv64_mul4_eq hl4,
-                                        bv32_setWidth64_toNat, bv32_shr1_toNat]
+                                        lit.toNat / 2 := by rw [h_lit_eq]; grind
                                     have hws1_nv :
                                         ws1[(arI[((src + 3#64 + stI.i.setWidth 64) *
                                           4#64).toNat / 4]'(by rw [hsi_m4]; exact hsi_lt) >>>
@@ -1124,26 +1094,17 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                         have hinv_new :
                                             (inv[lnew.toNat / 2]?.getD 0#32).toNat =
                                             lit.toNat / 2 := by
-                                          rw [show lnew.toNat = 2 * nv + lit.toNat % 2
-                                              from hpack,
-                                            show (2 * nv + lit.toNat % 2) / 2 = nv by omega,
-                                            hi_l, Option.getD_some,
-                                            bv32_ofNat_toNat (by omega)]
+                                          have : lnew.toNat / 2 = nv := by grind
+                                          rw [this, hi_l, Option.getD_some]; grind
                                         have hum_new :
                                             compactUnmapLit inv lnew.toNat = lit.toNat := by
                                           have h1 := compactUnmapLit_pair (inv := inv)
                                             (nv := nv) (ov := lit.toNat / 2)
                                             (p := lit.toNat % 2)
-                                            (by rw [hi_l, Option.getD_some,
-                                                  bv32_ofNat_toNat (by omega)])
+                                            (by rw [hi_l, Option.getD_some]; grind)
                                             (Nat.mod_lt _ (by decide))
-                                          rw [show lnew.toNat = 2 * nv + lit.toNat % 2
-                                              from hpack, h1]
-                                          omega
-                                        have hlnew_lt : lnew.toNat < 2 * ncv := by
-                                          rw [show lnew.toNat = 2 * nv + lit.toNat % 2
-                                              from hpack]
-                                          omega
+                                          rw [hpack, h1]; omega
+                                        have hlnew_lt : lnew.toNat < 2 * ncv := by grind
                                         have hpost := arena_inner_post_step hd_lt rfl
                                           hol_nd htake_succ hjl hndK hcovK hsubK
                                           hlnew_lt hinv_new hum_new
@@ -1169,11 +1130,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                   have hidx_e :
                                       (src.toNat + 3 + stI.i.toNat) % 2 ^ 64 *
                                         (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                      src.toNat + 3 + stI.i.toNat := by
-                                    change (src.toNat + 3 + stI.i.toNat) % 2 ^ 64 * 4 % 2 ^ 64 / 4 =
-                                      _
-                                    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                                    omega
+                                      src.toNat + 3 + stI.i.toNat := by grind
                                   have h_lit_raw :
                                       arI[(src.toNat + 3 + stI.i.toNat) % 2 ^ 64 *
                                         (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hidx_e]; exact hsi_lt) =
@@ -1215,9 +1172,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
           · ftactic =>
               have hi_lt_le := stI.hi_le
               have hi_eq : stI.i.toNat = old_sz.toNat := by
-                have h1 : ¬ stI.i.toNat < old_sz.toNat := by
-                  simpa [BitVec.lt_def] using hc
-                omega
+                have := stI.hi_le; grind
               clear hLoopI Ji'
               sym =>
                 fsteps
