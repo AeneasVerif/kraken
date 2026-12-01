@@ -2122,7 +2122,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Relocation-free x86-64 CodeImage assembly & operational Native.Spec lifting grounded in 292 verbatim Intel XED blocks via XedKrakenDecodeRel (no stepB byte-fetch yet; OS/W^X external).",
+      "notes": "Relocation-free x86-64 CodeImage assembly & operational Native.Spec lifting grounded in 292 verbatim Intel XED blocks via XedKrakenDecodeRel, lifted to host-free byte-fetching byteSem (stepB/ByteSteps; OS/W^X external).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
@@ -2147,7 +2147,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Generic zero-reproof LinkedCert/LinkedCertScc lifting onto operational CodeImage.Spec under x64V2HostNativeSem XedKrakenDecodeRel (292 Intel XED blocks; no stepB yet).",
+      "notes": "Generic zero-reproof LinkedCert/LinkedCertScc lifting onto operational CodeImage.Spec under x64V2HostNativeSem XedKrakenDecodeRel (292 Intel XED blocks; lifts to host-free byteSem via spec_byteSem_of_pinned).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
@@ -2179,7 +2179,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Closed dual-arch LratBytes Realization assembled via Amd64/AsmV2 (292 Intel XED blocks, 0 hbuild hypotheses) with operational X64Steps RUP+del accept (1#64), non-RUP RAT accept (1#64), and reject (0#64) Returns witnesses.",
+      "notes": "Closed dual-arch host-free LratBytes Realization byteSem assembled via Amd64/AsmV2 (292 Intel XED blocks, 0 hbuild, abiClean checked) with operational ByteSteps RUP+del accept (1#64), non-RUP RAT accept (1#64), and reject (0#64) Returns witnesses.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
@@ -2207,7 +2207,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Relocation-free AArch64 CodeImage assembly & operational Native.Spec lifting grounded in 148 official Arm ISA_A64_xml rows via ArmXmlKrakenDecodeRel (readable pool; no stepB yet).",
+      "notes": "Relocation-free AArch64 CodeImage assembly & operational Native.Spec lifting grounded in 148 official Arm ISA_A64_xml rows via ArmXmlKrakenDecodeRel, lifted to host-free byte-fetching byteSem (stepB/ByteSteps; readable pool; OS/W^X external).",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
@@ -2232,7 +2232,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Generic zero-reproof LinkedCert/LinkedCertScc lifting onto operational CodeImage.Spec under arm64V2HostNativeSem ArmXmlKrakenDecodeRel (148 Arm ISA_A64_xml rows; no stepB yet).",
+      "notes": "Generic zero-reproof LinkedCert/LinkedCertScc lifting onto operational CodeImage.Spec under arm64V2HostNativeSem ArmXmlKrakenDecodeRel (148 Arm ISA_A64_xml rows; lifts to host-free byteSem via spec_byteSem_of_pinned).",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
@@ -2264,7 +2264,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Closed dual-arch LratBytes Realization assembled via Arm64/AsmV2 (148 official Arm ISA_A64_xml rows, 0 hbuild hypotheses) with operational Arm64Steps RUP+del accept (1#64), non-RUP RAT accept (1#64), and reject (0#64) Returns witnesses.",
+      "notes": "Closed dual-arch host-free LratBytes Realization byteSem assembled via Arm64/AsmV2 (148 official Arm ISA_A64_xml rows, 0 hbuild, abiClean checked) with operational ByteSteps RUP+del accept (1#64), non-RUP RAT accept (1#64), and reject (0#64) Returns witnesses.",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [

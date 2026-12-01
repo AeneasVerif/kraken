@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Amd64.Native.ByteSemDecode
 public import LeanQbe.T.Amd64.Native.ByteSemInterp
-public import LeanQbe.T.Amd64.Native.Realize
+public import LeanQbe.T.Amd64.AsmV2.NativeBridge
 
 /-!
 # x86-64 Byte-Fetching Semantics (`stepB` & `byteSem : NativeSem`)
@@ -14,13 +14,14 @@ img.text.size)` and each step:
 3. Executes the decoded instruction under Kraken x86-64 semantics (`Instr.interp`).
 
 Proves decode/execution equivalence against `X64V2CodeLoaded XedKrakenDecodeRel` hosts and exports:
-- `spec_byteSem_of_pinned`: lifts `img.Spec (Amd64.Native.pinnedSem hostOf)` to `img.Spec byteSem`.
-- `realize_byteSem`: lifts `Realization Amd64.Native.pinnedSem U` to
-  `Realization (fun _ : Unit => byteSem) U`.
+- `spec_byteSem_of_pinned`: lifts `img.Spec (x64V2HostNativeSem XedKrakenDecodeRel hostOf _)` to
+  `img.Spec byteSem`.
+- `realize_byteSem`: lifts `Realization (x64V2HostNativeSem XedKrakenDecodeRel hostOf _) U` to
+  `Realization byteSem U`.
 - `returns_pinned_of_byteSem`: reflects `img.Returns byteSem` traces back into
-  `img.Returns (Amd64.Native.pinnedSem hostOf)`.
-- `returns_byteSem_of_pinned`: lifts `img.Returns (Amd64.Native.pinnedSem hostOf)` traces into
-  `img.Returns byteSem`.
+  `img.Returns (x64V2HostNativeSem XedKrakenDecodeRel hostOf _)`.
+- `returns_byteSem_of_pinned`: lifts `img.Returns (x64V2HostNativeSem XedKrakenDecodeRel hostOf _)`
+  traces into `img.Returns byteSem`.
 -/
 
 set_option autoImplicit false
@@ -210,6 +211,21 @@ Intel XED blocks `decodeXed?` + `decodeToKraken` + Kraken `Instr.interp`), with 
     exact ⟨⟨st'.data.regs.get64 .rax, outs⟩,
       baseAddr, off, inBufs, scrBufs, s, ra, R, st',
       hfit, hsz, hent, hoff, hconfMax, hsteps, hpc, rfl, houts⟩
+
+public theorem byteSem_arch : byteSem.arch = .x86_64 := rfl
+
+public theorem byteSem_mayReturn_iff (img : CodeImage) (entry : String) (abi : NativeAbi)
+    (ins : NativeInputs) (obs : NativeObs) :
+    byteSem.mayReturn img entry abi ins obs ↔
+      ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+        (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
+        baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+        img.text.size < 2 ^ 63 ∧
+        img.entry? entry = some off ∧ off < img.text.size ∧
+        X64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxNativeStack R ∧
+        ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
+        st'.pc = ra ∧ st'.data.regs.get64 .rax = obs.rc ∧
+        ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs := Iff.rfl
 
 public theorem byteSem_wp_mono {img : CodeImage} {entry : String} {abi : NativeAbi}
     {domOk : NativeDom} {P Q : NativePost}
@@ -690,16 +706,19 @@ private theorem byteSteps_of_x64Steps
     exact .step hb (ih hev₁)
 
 /-- **PR-12 / PR-17 Specification Bridge (`<= std3`):** any `CodeImage.Spec` under
-`Amd64.Native.pinnedSem hostOf` on an image with `< 2^63` text bytes whose host programs satisfy
-`noBareRelLabelProg` lifts unconditionally to the host-free byte-fetching semantics `byteSem`. -/
+`x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack` on an image with `< 2^63` text bytes
+whose host programs satisfy `noBareRelLabelProg` lifts unconditionally to the host-free
+byte-fetching semantics `byteSem`. -/
 public theorem spec_byteSem_of_pinned {hostOf : Int64 → _root_.Host} {img : CodeImage}
     {dom : NativeDom} {fn : Sym} {abi : NativeAbi} {post : NativePost}
     (hsz : img.text.size < 2 ^ 63)
     (hnoRel : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noBareRelLabelProg (hostOf baseAddr).prog = true)
-    (hspec : img.Spec (Amd64.Native.pinnedSem hostOf) dom fn abi post) :
+    (hspec : img.Spec (x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack)
+      dom fn abi post) :
     img.Spec byteSem dom fn abi post := by
-  refine CodeImage.Spec.mono_sem (sem₁ := Amd64.Native.pinnedSem hostOf) (sem₂ := byteSem)
+  refine CodeImage.Spec.mono_sem
+    (sem₁ := x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack) (sem₂ := byteSem)
     rfl ?_ hspec
   intro Q ⟨bound, hle, hM, hconfEx, hwp⟩
   refine ⟨hsz, bound, hle, hM, hconfEx,
@@ -709,31 +728,32 @@ public theorem spec_byteSem_of_pinned {hostOf : Int64 → _root_.Host} {img : Co
   exact eventually_byte_of_eventually_host hload (hnoRel baseAddr hfit) hconf.ra_outside
     (fun st hpost => hpost.1) hev
 
-/-- **Realization Wrapper (`<= std3`):** lifts any `Realization Amd64.Native.pinnedSem U` to a
-host-free `Realization (fun _ : Unit => byteSem) U`. -/
-@[expose] public def realize_byteSem {U : QbeUnit}
-    (R : Realization Amd64.Native.pinnedSem U)
+/-- **Realization Wrapper (`<= std3`):** lifts any host-pinned `Realization` to a host-free
+`Realization byteSem U`. -/
+@[expose] public def realize_byteSem {U : QbeUnit} {hostOf : Int64 → _root_.Host}
+    (R : Realization (x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack) U)
     (hsz : R.image.text.size < 2 ^ 63)
     (hnoRel : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + R.image.text.size < 2 ^ 64 →
-      noBareRelLabelProg (R.host baseAddr).prog = true) :
-    Realization (fun _ : Unit => byteSem) U where
-  host := ()
+      noBareRelLabelProg (hostOf baseAddr).prog = true) :
+    Realization byteSem U where
   image := R.image
   exports := R.exports
   lift := fun hfn hcall => spec_byteSem_of_pinned hsz hnoRel (R.lift hfn hcall)
 
 /-- **PR-17 Operational Reflection (`<= std3`):** any operational `byteSem` run on a domain-valid
 input (`dom ins = true`) of a pinned specification whose host programs satisfy `noBareRelLabelProg`
-reflects back into a pinned `X64Steps` run under `Amd64.Native.pinnedSem hostOf`. -/
+reflects back into a pinned `X64Steps` run under
+`x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack`. -/
 public theorem returns_pinned_of_byteSem {hostOf : Int64 → _root_.Host} {img : CodeImage}
     {dom : NativeDom} {fn : Sym} {abi : NativeAbi} {post : NativePost}
     {ins : NativeInputs} {obs : NativeObs}
-    (hspec : img.Spec (Amd64.Native.pinnedSem hostOf) dom fn abi post)
+    (hspec : img.Spec (x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack)
+      dom fn abi post)
     (hdom : dom ins = true)
     (hnoRel : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noBareRelLabelProg (hostOf baseAddr).prog = true)
     (hret : img.Returns byteSem fn abi ins obs) :
-    img.Returns (Amd64.Native.pinnedSem hostOf) fn abi ins obs := by
+    img.Returns (x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack) fn abi ins obs := by
   rcases hret with ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
     hfit, _, hent, hoff, hconfMax, hbsteps, hpc, hrax, houts⟩
   rcases hspec.2.2 with ⟨bound, hle, hM, _, hwp⟩
@@ -745,17 +765,20 @@ public theorem returns_pinned_of_byteSem {hostOf : Int64 → _root_.Host} {img :
   exact ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
     hfit, hload, hent, hoff, hconfMax, hsteps, hpc, hrax, houts⟩
 
-/-- **PR-17 Operational Lifting (`<= std3`):** any operational `Amd64.Native.pinnedSem hostOf`
-run on a domain-valid input lifts to a host-free `byteSem` run. -/
+/-- **PR-17 Operational Lifting (`<= std3`):** any operational
+`x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack` run on a domain-valid input lifts to
+a host-free `byteSem` run. -/
 public theorem returns_byteSem_of_pinned {hostOf : Int64 → _root_.Host} {img : CodeImage}
     {dom : NativeDom} {fn : Sym} {abi : NativeAbi} {post : NativePost}
     {ins : NativeInputs} {obs : NativeObs}
-    (hspec : img.Spec (Amd64.Native.pinnedSem hostOf) dom fn abi post)
+    (hspec : img.Spec (x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack)
+      dom fn abi post)
     (hsz : img.text.size < 2 ^ 63)
     (hdom : dom ins = true)
     (hnoRel : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noBareRelLabelProg (hostOf baseAddr).prog = true)
-    (hret : img.Returns (Amd64.Native.pinnedSem hostOf) fn abi ins obs) :
+    (hret : img.Returns (x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack)
+      fn abi ins obs) :
     img.Returns byteSem fn abi ins obs := by
   rcases hret with ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
     hfit, hload, hent, hoff, hconfMax, hsteps, hpc, hrax, houts⟩

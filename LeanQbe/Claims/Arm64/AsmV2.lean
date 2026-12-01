@@ -8,8 +8,8 @@ public import LeanQbe.T.Arm64.Examples.NativeLratBytes
 # AArch64 External-ISA Assembler & Native Execution Bridge (`LeanQbe/Claims/Arm64/AsmV2.lean`)
 
 **Assurance Level:** **Assembly** (vendor-ISA-grounded encoder/decoder against `148` official Arm
-`ISA_A64_xml` `<regdiagram>` rows via `ArmXmlKrakenDecodeRel` and `CodeBlobRefinesProg`, composed
-with Kraken assembly-level `step1` / `Arm64Steps` trace semantics and
+`ISA_A64_xml` `<regdiagram>` rows via `ArmXmlKrakenDecodeRel` and `CodeBlobRefinesProg`, lifted
+onto host-free byte-fetching `stepB` / `ByteSteps` semantics `Arm64.Native.byteSem` and
 `LeanQbe.T.Native.{Spec,Portable}`).
 
 ## Plain-English Claim
@@ -24,25 +24,27 @@ with Kraken assembly-level `step1` / `Arm64Steps` trace semantics and
    `arm64V2_linkedCertScc_native_spec`: Zero-reproof composition lifting any closed AArch64
    `LinkedCert` or `LinkedCertScc` directly onto operational `CodeImage.Spec` under
    `arm64V2HostNativeSem ArmXmlKrakenDecodeRel` (`wp_mono`, `wp_sound`, per-input `wp_total`
-   against `Arm64Steps`). Its `mayReturn` states `Arm64V2CodeLoaded` for the run's load address,
-   so an observation is a statement about `img.text`.
-3. **Closed End-to-End Workload (`LratBytes`, `0` `hbuild`):** `lratArm64_spec`,
-   `lratArm64_returns_accept` (RUP+del `1#64`), `lratArm64_returns_rat_accept` (non-RUP RAT
-   `1#64`), `lratArm64_returns_reject` (`0#64`), `lratArm64_consistent`, and
-   `lratProc_arm64_returns_rat_accept` deliver a closed `Realization pinnedSem lratUnit`
-   (`lratReal`, zero build hypotheses), supporting full Binary LRAT (`RUP + RAT + deletion`).
+   against `Arm64Steps`), which lifts to host-free `Arm64.Native.byteSem` via
+   `spec_byteSem_of_pinned`.
+3. **Closed End-to-End Workload (`LratBytes`, `0` `hbuild`, host-free `byteSem`):**
+   `lratArm64_spec`, `lratArm64_returns_accept` (RUP+del `1#64`), `lratArm64_returns_rat_accept`
+   (non-RUP RAT `1#64`), `lratArm64_returns_reject` (`0#64`), `lratArm64_consistent`, and
+   `lratProc_arm64_returns_rat_accept` deliver a closed `Realization byteSem lratUnit`
+   (`lratReal`, zero build hypotheses, no `host` parameter, `abiClean` enforced at realization),
+   supporting full Binary LRAT (`RUP + RAT + deletion`).
 
 ## Trusted Definitions (TCB)
 * `ArmXmlSpec` (`148` official Arm `ISA_A64_xml` rows), `ArmMatchesKraken`,
   `ArmXmlKrakenDecodeRel`, `Arm64PoolSound`, `arm64EvalWord`, `Arm64V2CodeLoaded`,
   `CodeBlobRefinesProg`, `CodeImage`, `NativeAbi`, `NativeDom`, `NativeSem`, `QbeUnit`,
-  `QbeCallSpec`, `NativeProc`, `Realization`, `pinnedSem`, `Arm64ConformingCall`,
-  `Arm64ReturnPost`, `parseDimacs`, `Formula.Unsat`.
+  `QbeCallSpec`, `NativeProc`, `Realization`, `byteSem` (`stepB` / `ByteSteps`), `abiClean`,
+  `Arm64ConformingCall`, `Arm64ReturnPost`, `parseDimacs`, `Formula.Unsat`.
 
 ## Explicit Non-Claims / Known Gaps
-* **No byte-fetching step relation (`stepB`) yet**: `Arm64Steps` and `Eventually (step1 h.exe)`
-  execute over Kraken AST directives whose encoded 32-bit words statically refine
-  `ArmXmlKrakenDecodeRel`.
+* **Assumption A1 (`CPU = byteSem`):** Physical CPU execution from `img.text` is modeled by
+  `Arm64.Native.byteSem` (`stepB`: fetch 4-byte LE word, decode by the `148` official Arm XML
+  rows, execute via Kraken `Instr.interp`). `abiClean` statically rules out unmodeled `x18`
+  writes and `d8–d15`/raw data directives at realization.
 * **External OS / Runtime TCB**: `CodeImage` is relocation-free and non-ELF with an inline
   readable literal pool in `.text` (not XOM); OS `mmap`/`mprotect`, W^X enforcement, icache
   invalidation, C ABI FFI shims, toolchain, and microarchitecture/hardware sit outside the formal
@@ -113,6 +115,21 @@ public theorem arm64V2HostNativeSem_mayReturn_def (DecodeRel : Arm64V2DecodeRel)
         img.entry? entry = some off ∧ off < img.text.size ∧
         Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R ∧
         Arm64Steps (hostOf baseAddr) ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
+        st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = obs.rc ∧
+        ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs := Iff.rfl
+
+/-- Operational host-free byte-fetching `mayReturn` trace semantics of `Arm64.Native.byteSem`
+(fetch 4-byte word from `img.text`, decode by the `148` Arm XML rows, step by Kraken). -/
+public theorem byteSem_mayReturn_def (img : CodeImage) (entry : String) (abi : NativeAbi)
+    (ins : NativeInputs) (obs : NativeObs) :
+    byteSem.mayReturn img entry abi ins obs ↔
+      ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+        (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
+        baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+        img.text.size < 2 ^ 63 ∧
+        img.entry? entry = some off ∧ off < img.text.size ∧
+        Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxNativeStack R ∧
+        ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
         st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = obs.rc ∧
         ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs := Iff.rfl
 
@@ -238,28 +255,30 @@ public theorem arm64V2_linkedCertScc_native_spec
   NativeBridge.arm64V2_linkedCertScc_native_spec cert hbuild hwfFns hf hg hbound hM
     hscrWf hdomAbi hconfEx hleg hpre
 
-/-- Closed domain-gated machine-level `CodeImage.Spec` for AArch64 `lrat_check_bytes`
-(`0` `hbuild`). -/
+/-- Closed host-free domain-gated `CodeImage.Spec` (`byteSem`) for AArch64 `lrat_check_bytes`
+(`0` `hbuild`, `abiClean` checked). -/
 public theorem lratArm64_spec (workLen : Nat := 512) :
-    lratImg.image.Spec (pinnedSem lratReal.host) (lratDom workLen) "lrat_check_bytes"
+    lratImg.image.Spec byteSem (lratDom workLen) "lrat_check_bytes"
       (lratAbi workLen) lratPost :=
   LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_spec workLen
 
-/-- Closed operational `Arm64Steps` `Returns` witness for accepting RUP+del (`X0 = 1#64`). -/
+/-- Closed host-free operational `ByteSteps` `Returns` witness for accepting RUP+del
+(`X0 = 1#64`). -/
 public theorem lratArm64_returns_accept :
-    lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
       #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
   LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_accept
 
-/-- Closed operational `Arm64Steps` `Returns` witness for accepting non-RUP RAT (`X0 = 1#64`). -/
+/-- Closed host-free operational `ByteSteps` `Returns` witness for accepting non-RUP RAT
+(`X0 = 1#64`). -/
 public theorem lratArm64_returns_rat_accept :
-    lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 1024)
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 1024)
       #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
   LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_rat_accept
 
-/-- Closed operational `Arm64Steps` `Returns` witness for rejecting LRAT (`X0 = 0#64`). -/
+/-- Closed host-free operational `ByteSteps` `Returns` witness for rejecting LRAT (`X0 = 0#64`). -/
 public theorem lratArm64_returns_reject :
-    lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
       #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
   LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_reject
 
@@ -287,6 +306,10 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmV2.arm64V2HostNativeSem_mayReturn_def
+/-- info: 'LeanQbe.Claims.Arm64.AsmV2.byteSem_mayReturn_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.AsmV2.byteSem_mayReturn_def
 /-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratPost_def'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
