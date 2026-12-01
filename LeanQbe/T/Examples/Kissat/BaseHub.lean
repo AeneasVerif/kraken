@@ -276,11 +276,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert0
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCore
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCoreHelpers
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract0
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract1
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract2
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidGates
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidProp
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidSolve
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Analyze
@@ -623,6 +619,15 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_target
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_set_configuration
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcCallees
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractBin
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractInit
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractLoop
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractSolve
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_extract_and_solve
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
