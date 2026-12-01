@@ -1,0 +1,43 @@
+module
+
+public import LeanQbeAttest
+public import AttestToy
+import LeanQbe.T.Amd64.Native.Realize
+meta import LeanQbeAttest
+meta import AttestToy
+
+/-!
+# The Genuine Amd64 Pin (`AttestPinX64Test`)
+
+This module imports `LeanQbe.T.Amd64.Native.Realize`, the module that defines the pinned family
+`LeanQbe.T.Amd64.Native.pinnedSem` (the two architectures cannot be imported together, so
+each has its own test module).
+
+- The hook's pin table names exactly this constant (checked with a double-backtick name) and
+  exactly its defining module.
+- On a host of this architecture the production `runAttested` accepts the pin and rejects a toy
+  realization at the kernel type check (`Realization toySemOf _` is not
+  `Realization pinnedSem _`), with zero loads. On another host the pin for THAT host is absent
+  from this environment and the call is rejected by the origin check.
+-/
+
+set_option autoImplicit false
+
+open Lean Meta Elab LeanQbe.Native LeanQbe.Attest AttestTest in
+run_meta do
+  let (pin, mod) := pinnedSems .x86_64
+  unless pin == ``LeanQbe.T.Amd64.Native.pinnedSem do
+    throwError "pin table names {pin}, not the genuine constant"
+  let env ← getEnv
+  unless (env.getModuleIdxFor? pin).bind (env.header.moduleNames[·]?) == some mod do
+    throwError "{pin} is not defined in module {mod}"
+  let onHost := hostArch? == some .x86_64
+  let needle := if onHost then "not defeq to expected type"
+    else "is not the constant defined in module"
+  let count ← IO.mkRef 0
+  for real in [host ``trapX64 ``trapArm64, host ``goodX64 ``goodArm64] do
+    expectReject count "production runAttested, toy realization" needle <|
+      runAttested (mkConst ``toyLenProc) real #[bytes [1, 2, 3]]
+  let how := if onHost then "at the kernel type check" else "(the host's pin is absent)"
+  logInfo m!"attest pin test (Amd64): PASS (pin table = genuine constant and module; toy \
+    realization rejected {how}, 0 images loaded)"

@@ -801,7 +801,9 @@ KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
     "Kraken.lean", "KrakenAArch64.lean", "KrakenBedrock2.lean",
     "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "Att2Intel.lean", "Bedrock2C.lean",
 })
-STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset({"bv_decide_qbe", "native", "archive", "test"})
+STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset(
+    {"bv_decide_qbe", "native", "attest", "archive", "test"}
+)
 KISSAT_X64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.Kissat.Build.Amd64.",
     "LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.",

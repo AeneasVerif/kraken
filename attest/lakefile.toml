@@ -1,0 +1,31 @@
+name = "leanqbe_attest"
+version = "0.1.0"
+defaultTargets = ["LeanQbeAttest"]
+requiresModuleSystem = true
+enableArtifactCache = true
+restoreAllArtifacts = true
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "leanqbe_native"
+path = "../native"
+
+[[require]]
+name = "LeanQbe"
+path = ".."
+
+# The trusted hook: the only code in the tree that mints observation axioms.
+[[lean_lib]]
+name = "LeanQbeAttest"
+roots = ["LeanQbeAttest"]
+
+# End-to-end and negative tests (the only place `runAttestedWith` may be referenced).
+# Modules live in `attest/Test/` but are named without a `Test.` prefix: `native/` owns that
+# prefix (its `Test` library globs `Test.+`).
+[[lean_lib]]
+name = "AttestTest"
+srcDir = "Test"
+roots = ["AttestToy", "AttestTest", "AttestPinX64Test", "AttestPinArm64Test"]
