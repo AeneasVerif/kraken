@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.C0HeadStep
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 public section
 
@@ -36,18 +36,15 @@ private theorem ne_of_not_zext32_eq {bs : List UInt8} {idx : Nat} {k : UInt8}
     (hlt : idx < bs.length)
     (hne : ¬(BitVec.ofInt 8 (Int.ofBytes ((bs.drop idx).take 1))).setWidth 32 =
       BitVec.ofNat 32 k.toNat) :
-    bs[idx] ≠ k := fun h => by
-  apply hne
-  rw [ofInt_ofBytes_take1 bs idx hlt, u8_toBitVec_zext32, h]
+    bs[idx] ≠ k := by
+  have := ofInt_ofBytes_take1 bs idx hlt; grind
 
 private theorem eq_of_zext32_eq {bs : List UInt8} {idx : Nat} {k : UInt8}
     (hlt : idx < bs.length)
     (heq : (BitVec.ofInt 8 (Int.ofBytes ((bs.drop idx).take 1))).setWidth 32 =
       BitVec.ofNat 32 k.toNat) :
     bs[idx] = k := by
-  apply bv32_u8_eq.mp
-  rw [← u8_toBitVec_zext32, ← ofInt_ofBytes_take1 bs idx hlt]
-  exact heq
+  have := ofInt_ofBytes_take1 bs idx hlt; grind
 
 private theorem parseHeaderAfterP_bad_cnf {bs bs1 : List UInt8} {j2 : Nat}
     (hge3 : j2 + 3 ≤ bs.length)
@@ -65,22 +62,14 @@ private theorem sub_lt3_of_mod {cnf_ptr : BitVec 64} {j n : Nat}
     (hlt : (2 ^ 64 - (cnf_ptr.toNat + j) % 2 ^ 64 + (cnf_ptr.toNat + n)) % 2 ^ 64 <
       BitVec.toNat (3 : BitVec 64)) :
     n - j < 3 := by
-  rw [Nat.mod_eq_of_lt (by omega : cnf_ptr.toNat + j < 2 ^ 64),
-    show BitVec.toNat (3 : BitVec 64) = 3 from rfl] at hlt
-  rw [show 2 ^ 64 - (cnf_ptr.toNat + j) + (cnf_ptr.toNat + n) = 2 ^ 64 + (n - j) from by omega,
-    Nat.add_mod_left, Nat.mod_eq_of_lt (by omega : n - j < 2 ^ 64)] at hlt
-  omega
+  grind
 
 private theorem ge3_of_not_mod_sub_lt3 {cnf_ptr : BitVec 64} {j n : Nat}
     (hbound : cnf_ptr.toNat + n < 2 ^ 64) (hj : j ≤ n)
     (hlt : ¬(2 ^ 64 - (cnf_ptr.toNat + j) % 2 ^ 64 + (cnf_ptr.toNat + n)) % 2 ^ 64 <
       BitVec.toNat (3 : BitVec 64)) :
     j + 3 ≤ n := by
-  rw [Nat.mod_eq_of_lt (by omega : cnf_ptr.toNat + j < 2 ^ 64),
-    show BitVec.toNat (3 : BitVec 64) = 3 from rfl] at hlt
-  rw [show 2 ^ 64 - (cnf_ptr.toNat + j) + (cnf_ptr.toNat + n) = 2 ^ 64 + (n - j) from by omega,
-    Nat.add_mod_left, Nat.mod_eq_of_lt (by omega : n - j < 2 ^ 64)] at hlt
-  omega
+  grind
 
 theorem kissat_parse_header_wp (Γ : Env)
     (hSwc : Γ.Has "kissat_skip_ws_comments" kissatSkipWsCommentsSpec)

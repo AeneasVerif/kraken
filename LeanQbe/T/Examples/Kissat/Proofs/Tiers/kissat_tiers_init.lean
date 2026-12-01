@@ -48,30 +48,21 @@ public theorem kissat_tiers_init_wp_gen (Γ : Env)
             framecalc)
       · intro J xs' m' ⟨cur, hlen, hle, hzero, hm'⟩ hrec
         by_cases hlt : xs'.1.toNat < 288
-        · have hidx : (xs'.1 * 8#64).toNat / 8 = xs'.1.toNat := by
-            rw [BitVec.toNat_mul, show (8#64).toNat = 8 from rfl]
-            omega
+        · have hidx : (xs'.1 * 8#64).toNat / 8 = xs'.1.toNat := by grind (instances := 0)
           sym =>
             fsteps_nogrp
             all_goals ftactic => (
               first
               | (exfalso; rw [BitVec.lt_def] at *; contradiction)
-              | (dsimp only [μ]
-                 rw [BitVec.toNat_add, show BitVec.toNat (1 : BitVec 64) = 1 from rfl]
-                 omega)
+              | (dsimp only [μ]; grind (instances := 0))
               | (rename_i _ pk pk_h _ _
-                 refine ⟨pk, by omega,
-                   by rw [BitVec.toNat_add, show BitVec.toNat (1 : BitVec 64) = 1 from rfl]; omega,
-                   ?_, by framecalc⟩
+                 refine ⟨pk, by omega, by grind (instances := 0), ?_, by framecalc⟩
                  intro j hj
                  rw [pk_h, hidx]
                  by_cases hje : j = xs'.1.toNat
                  · subst hje; rw [List.getElem?_set_self (by omega)]
                  · rw [List.getElem?_set_ne (Ne.symm hje)]
-                   exact hzero j
-                     (by
-                       rw [BitVec.toNat_add, show BitVec.toNat (1 : BitVec 64) = 1 from rfl] at hj
-                       omega)))
+                   exact hzero j (by grind (instances := 0))))
         · have heq288 : xs'.1.toNat = 288 := by omega
           have hrep : cur = List.replicate 288 0#64 := by
             refine List.ext_getElem (by simp only [hlen, List.length_replicate]) (fun j hj1 _ => ?_)

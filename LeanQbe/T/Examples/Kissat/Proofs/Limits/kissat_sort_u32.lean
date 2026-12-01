@@ -30,23 +30,10 @@ open LeanQbe.T.Examples.Kissat.Src.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 
 private theorem bv_mul4_div4 {k : BitVec 64} (hk : k.toNat < 2 ^ 32) :
-    (k * 4#64).toNat / 4 = k.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 by decide,
-    Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by omega)]
+    (k * 4#64).toNat / 4 = k.toNat := by grind
 
 private theorem bv_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
-
-private theorem bv_add_toNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem bv_div3_toNat (n : BitVec 32) :
-    (n.setWidth 64 / (3 : BitVec 64)).toNat = n.toNat / 3 := by
-  rw [BitVec.toNat_udiv, BitVec.toNat_setWidth,
-    show (3 : BitVec 64).toNat = 3 by decide,
-    Nat.mod_eq_of_lt (by have := n.isLt; omega)]
+    (a - b).toNat = a.toNat - b.toNat := by grind
 
 private def SortArrOk (arr0 arr1 : List (BitVec 32)) (len : Nat) : Prop :=
   arr1.length = arr0.length ∧ List.Perm (arr1.take len) (arr0.take len) ∧
@@ -141,8 +128,6 @@ public theorem kissat_sort_u32_wp (_Γ : Env) :
       (∀ k, n.toNat ≤ k → arr'[k]? = arr[k]?) →
       (array (t := i32) arr_ptr arr' ⋆ R) m' → Q () m') := Or.inr hQ
   clear hQ
-  have hn64 : (n.setWidth 64).toNat = n.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := n.isLt; omega)]
   unfold Func.wp kissat_sort_u32_body
   sym =>
     fsteps_nogrp
@@ -151,10 +136,7 @@ public theorem kissat_sort_u32_wp (_Γ : Env) :
         · exact hF.elim
         exact hQ arr m rfl (List.Perm.refl _) (fun _ _ => rfl) hm)
     · ftactic => (
-        have heq2 : n.toNat = 2 := by
-          have h2 : n.setWidth 64 = 2#64 := by assumption
-          have h2n : (n.setWidth 64).toNat = 2 := by rw [h2]; decide
-          omega
+        have heq2 : n.toNat = 2 := by grind (instances := 0)
         refine wp_join_group (ts := []) (fun _ ml => ∃ arr1,
           SortArrOk arr arr1 n.toNat ∧ (array (t := i32) arr_ptr arr1 ⋆ R) ml) ?_ ?_
         · rintro _ ⟨⟩ ml ⟨arr1, ⟨hl, hp, hs⟩, hml⟩
@@ -181,14 +163,7 @@ public theorem kissat_sort_u32_wp (_Γ : Env) :
                 assumption)
             · ftactic => exact ⟨arr, sortArrOk_refl arr n.toNat, hm⟩)
     · ftactic => (
-        have hgt2 : 2 < n.toNat := by
-          have hn_lt := n.isLt
-          have h1 : ¬ n.toNat % 2 ^ 64 ≤ BitVec.toNat (1 : BitVec 64) := by assumption
-          have h2 : ¬ n.setWidth 64 = (2 : BitVec 64) := by assumption
-          have h2n : n.toNat ≠ 2 := fun h =>
-            h2 (BitVec.eq_of_toNat_eq (by rw [hn64, h]; decide))
-          rw [Nat.mod_eq_of_lt (by omega), show BitVec.toNat (1 : BitVec 64) = 1 by decide] at h1
-          omega
+        have hgt2 : 2 < n.toNat := by grind (instances := 0)
         refine wp_join_group (ts := [i64])
           (fun (gap, ()) ml => ml = m ∧ 1 ≤ gap.toNat ∧ gap.toNat ≤ n.toNat) ?_ ?_
         · rintro _ ⟨gap0, ⟨⟩⟩ ml ⟨rfl, hgap1, hgap_le⟩
@@ -222,21 +197,14 @@ public theorem kissat_sort_u32_wp (_Γ : Env) :
                       fsteps_nogrp
                       · ftactic => (
                           have hn_lt := n.isLt
-                          have hi_lt : i.toNat < n.toNat := by
-                            have hlt' : i.toNat < n.toNat % 2 ^ 64 := by assumption
-                            rw [Nat.mod_eq_of_lt (by omega)] at hlt'
-                            exact hlt'
+                          have hi_lt : i.toNat < n.toNat := by grind (instances := 0)
                           have harr2_len : arr2.length = arr.length := hok2.1
-                          have hi_bd : i.toNat < 2 ^ 32 := by omega
-                          have hidxi : (i * (4 : BitVec 64)).toNat / 4 = i.toNat :=
-                            bv_mul4_div4 hi_bd
+                          have hidxi : (i * (4 : BitVec 64)).toNat / 4 = i.toNat := by
+                            grind (instances := 0)
                           have hi4_lt : (i * (4 : BitVec 64)).toNat / 4 < arr2.length := by
                             rw [hidxi, harr2_len]; omega
                           have hi4_mod : (i * (4 : BitVec 64)).toNat % 4 = 0 := by
-                            have hi_mul4 : i.toNat * 4 < 2 ^ 64 := by omega
-                            rw [BitVec.toNat_mul, show (4 : BitVec 64).toNat = 4 by decide,
-                              Nat.mod_eq_of_lt hi_mul4]
-                            omega
+                            grind (instances := 0)
                           sym =>
                             fsteps_nogrp
                             ftactic => (
@@ -291,21 +259,14 @@ public theorem kissat_sort_u32_wp (_Γ : Env) :
                                           · ftactic => (
                                               have hge_g : ¬ j.toNat < gap.toNat := by assumption
                                               have hsub_le : gap.toNat ≤ j.toNat := by omega
-                                              have hsub_bd : (j - gap).toNat < 2 ^ 32 := by
-                                                rw [bv_sub_toNat hsub_le]; omega
                                               have hidxjg : ((j - gap) * 4#64).toNat / 4 =
                                                   j.toNat - gap.toNat := by
-                                                rw [bv_mul4_div4 hsub_bd, bv_sub_toNat hsub_le]
+                                                grind (instances := 0)
                                               have hjg_lt : ((j - gap) * 4#64).toNat / 4 <
                                                   arr3.length := by
                                                 rw [hidxjg]; omega
                                               have hjg_mod : ((j - gap) * 4#64).toNat % 4 = 0 := by
-                                                have hm4 : (j - gap).toNat * 4 < 2 ^ 64 := by
-                                                  rw [bv_sub_toNat hsub_le]; omega
-                                                rw [BitVec.toNat_mul,
-                                                  show (4#64 : BitVec 64).toNat = 4 by decide,
-                                                  Nat.mod_eq_of_lt hm4]
-                                                omega
+                                                grind (instances := 0)
                                               sym =>
                                                 fsteps_nogrp
                                                 ftactic => (
@@ -343,39 +304,23 @@ public theorem kissat_sort_u32_wp (_Γ : Env) :
                                                           exact hsh))))
                                 · have hgof : go = false := Bool.eq_false_iff.mpr hgo
                                   subst hgof
-                                  have hidxj : (j * 4#64).toNat / 4 = j.toNat :=
-                                    bv_mul4_div4 (by omega)
+                                  have hidxj : (j * 4#64).toNat / 4 = j.toNat := by
+                                    grind (instances := 0)
                                   have hj4_lt : (j * 4#64).toNat / 4 < arr3.length := by
                                     rw [hidxj]; omega
                                   have hj4_mod : (j * 4#64).toNat % 4 = 0 := by
-                                    have hm4 : j.toNat * 4 < 2 ^ 64 := by omega
-                                    rw [BitVec.toNat_mul,
-                                      show (4#64 : BitVec 64).toNat = 4 by decide,
-                                      Nat.mod_eq_of_lt hm4]
-                                    omega
-                                  have hi1_bd : i.toNat + (1 : BitVec 64).toNat < 2 ^ 64 := by
-                                    rw [show (1 : BitVec 64).toNat = 1 by decide]; omega
+                                    grind (instances := 0)
                                   sym =>
                                     fsteps_nogrp
+                                    · ftactic => grind (instances := 0)
                                     · ftactic => (
-                                        rw [bv_add_toNat hi1_bd,
-                                          show (1 : BitVec 64).toNat = 1 by decide]
-                                        omega)
-                                    · ftactic => (
-                                        rw [bv_add_toNat hi1_bd,
-                                          show (1 : BitVec 64).toNat = 1 by decide]
                                         subst_eqs
-                                        refine ⟨by omega, by omega, _, ?_, by assumption⟩
+                                        refine ⟨by grind (instances := 0),
+                                          by grind (instances := 0), _, ?_, by assumption⟩
                                         rw [hidxj]
                                         exact hok3)))
-                      · ftactic => (
-                          have hg1 : 1 ≤ gap.toNat := by assumption
-                          rw [BitVec.toNat_udiv, show (3 : BitVec 64).toNat = 3 by decide]
-                          omega)
-                      · ftactic => (
-                          have hg1 : 1 ≤ gap.toNat := by assumption
-                          rw [BitVec.toNat_udiv, show (3 : BitVec 64).toNat = 3 by decide]
-                          exact ⟨by omega, arr2, hok2, hml2⟩))
+                      · ftactic => grind (instances := 0)
+                      · ftactic => exact ⟨by grind (instances := 0), arr2, hok2, hml2⟩)
               · ftactic => (
                   rcases hQw with hF | hQ
                   · exact hF.elim
@@ -397,28 +342,9 @@ public theorem kissat_sort_u32_wp (_Γ : Env) :
                   rw [Blocks.get_here]; dsimp only
                   sym =>
                     fsteps_nogrp
-                    · ftactic => (
-                        have hn_lt := n.isLt
-                        have hglt : g.toNat < (n.setWidth 64 / 3).toNat := by assumption
-                        rw [bv_div3_toNat] at hglt
-                        have h3 : g.toNat * 3 < n.toNat := by omega
-                        have hm3 : (g * 3 : BitVec 64).toNat = g.toNat * 3 := by
-                          rw [BitVec.toNat_mul, show (3 : BitVec 64).toNat = 3 by decide,
-                            Nat.mod_eq_of_lt (by omega)]
-                        have hmul1 : (g * 3 + 1 : BitVec 64).toNat = g.toNat * 3 + 1 := by
-                          rw [bv_add_toNat (by rw [hm3]; omega), hm3]; rfl
-                        rw [hmul1]; omega)
-                    · ftactic => (
-                        have hn_lt := n.isLt
-                        have hglt : g.toNat < (n.setWidth 64 / 3).toNat := by assumption
-                        rw [bv_div3_toNat] at hglt
-                        have h3 : g.toNat * 3 < n.toNat := by omega
-                        have hm3 : (g * 3 : BitVec 64).toNat = g.toNat * 3 := by
-                          rw [BitVec.toNat_mul, show (3 : BitVec 64).toNat = 3 by decide,
-                            Nat.mod_eq_of_lt (by omega)]
-                        have hmul1 : (g * 3 + 1 : BitVec 64).toNat = g.toNat * 3 + 1 := by
-                          rw [bv_add_toNat (by rw [hm3]; omega), hm3]; rfl
-                        refine ⟨rfl, by rw [hmul1]; omega, by rw [hmul1]; omega⟩)
+                    · ftactic => grind (instances := 0)
+                    · ftactic =>
+                        refine ⟨rfl, by grind (instances := 0), by grind (instances := 0)⟩
                     · ftactic => exact ⟨rfl, hg1, hgle⟩)
             · ftactic => exact ⟨rfl, by decide, by omega⟩)
 

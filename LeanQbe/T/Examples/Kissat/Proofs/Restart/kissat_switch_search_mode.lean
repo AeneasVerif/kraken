@@ -54,7 +54,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Restart
 
 private theorem u32_setWidth64_toNat (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 64))]
+  grind
 
 private theorem heapOk_of_switch {h h1 : FullHdr} {vs : ArrVals}
     {hp1 ps1 : List (BitVec 32)} (hok : SwitchModeOk h vs)
@@ -125,25 +125,17 @@ private theorem m6Geom_wm4Write {hp : BitVec 64} {ext : List (BitVec 64)}
 private theorem idx_mul4_lt {x : BitVec 64} {n m : Nat}
     (hx : x.toNat < n) (hnm : n ≤ m) (hm : m < 2 ^ 32) :
     (x * 4#64).toNat / 4 < m := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    show (x.toNat * 4) % 2 ^ 64 = x.toNat * 4 from Nat.mod_eq_of_lt (by omega),
-    Nat.mul_div_cancel _ (by decide)]
-  omega
+  let _ := hm; grind
 
 private theorem idx_mul4_m4 {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
     (x * 4#64).toNat % 4 = 0 := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    show (x.toNat * 4) % 2 ^ 64 = x.toNat * 4 from Nat.mod_eq_of_lt (by omega)]
-  exact Nat.mul_mod_left _ 4
+  have _ := hx; grind
 
 private theorem setWidth32_toNat_lt {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (BitVec.setWidth 32 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
+    (BitVec.setWidth 32 x).toNat = x.toNat := by grind
 
 private theorem sub_one_toNat {n : BitVec 64} (h0 : 0 < n.toNat) :
-    (n - 1#64).toNat = n.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def]; omega)]
-  rfl
+    (n - 1#64).toNat = n.toNat - 1 := by grind
 
 private theorem gu_set64_step {base gu : List (BitVec 32)} (hlen : gu.length = 64)
     (hpre : GuPrefixPres base gu) (idx val : BitVec 64)
@@ -763,11 +755,7 @@ private theorem sw_last_lt_of_hc {hl cv : BitVec 64} {hp_l : List (BitVec 32)}
       (4 % 2 ^ 64) % 2 ^ 64 / 4 < hp_l.length}
     (hc : (hp_l[(2 ^ 64 - 1 % 2 ^ 64 + hl.toNat) % 2 ^ 64 *
       (4 % 2 ^ 64) % 2 ^ 64 / 4]'hb2).toNat % 2 ^ 64 < cv.toNat) :
-    (BitVec.setWidth 64 (hp_l[((hl - 1#64) * 4#64).toNat / 4]'hb1)).toNat < cv.toNat := by
-  rw [BitVec.toNat_setWidth]
-  simpa only [BitVec.toNat_mul, BitVec.toNat_sub,
-    show (1#64 : BitVec 64).toNat = 1 % 2 ^ 64 from rfl,
-    show (4#64 : BitVec 64).toNat = 4 % 2 ^ 64 from rfl] using hc
+    (BitVec.setWidth 64 (hp_l[((hl - 1#64) * 4#64).toNat / 4]'hb1)).toNat < cv.toNat := by grind
 
 @[reducible] private def swRmSwapExpr (hp hpos hheap cv v : BitVec 64)
     (last_v p_v : BitVec 32) (Js : Cont []) : Expr Val Cont [] :=
@@ -976,14 +964,10 @@ private theorem switchMode_stable_rm
                                 fsteps_nogrp
                                 · ftactic => (
                                     let p_v := ps_l[(v * 4#64).toNat / 4]
-                                    have hhl_pos : 0 < hl.toNat := by
-                                      first
-                                      | assumption
-                                      | exact Nat.lt_of_le_of_lt (Nat.zero_le _) (by assumption)
+                                    have hhl_pos : 0 < hl.toNat := by grind (instances := 0)
                                     have hhl_le : hl.toNat ≤ h.cur_vars.toNat := by assumption
                                     have hpv_lt : (BitVec.setWidth 64 p_v).toNat < hl.toNat := by
-                                      dsimp only [p_v]; rw [BitVec.toNat_setWidth]
-                                      simpa [BitVec.toNat_mul] using hc
+                                      dsimp only [p_v]; grind (instances := 0)
                                     have hpv_hp := Nat.lt_of_lt_of_le
                                       (idx_mul4_lt hpv_lt hhl_le hok.cur_vars_lt)
                                       (hhp_l ▸ hok.heap_le)
@@ -1249,13 +1233,12 @@ private theorem kissat_switch_search_mode_to_stable
                                   · ftactic => (
                                       have hv_lt : v.toNat < h.cur_vars.toNat := by assumption
                                       have hv_bd := switchMode_wm0_step hv_lt hps_l hok
-                                      have hv1_eq : (v + 1#64).toNat = v.toNat + 1 :=
-                                        bv64_add1_toNat (by have := hok.cur_vars_lt; omega)
                                       sym => fsteps_nogrp; ftactic =>
                                         exact ih (v + 1#64, ps_l.set ((v * 4#64).toNat / 4)
-                                          0xFFFFFFFF#32) _ (by dsimp only; rw [hv1_eq]; omega)
-                                          ⟨by omega, by rw [List.length_set]; exact hps_l, by
-                                            rw [switchMode_mem_unfold]; framecalc⟩)
+                                          0xFFFFFFFF#32) _ (by dsimp only; grind (instances := 0))
+                                          ⟨by grind (instances := 0),
+                                            by rw [List.length_set]; exact hps_l,
+                                            by rw [switchMode_mem_unfold]; framecalc⟩)
                                   · ftactic => (
                                       let h1_0 := h1.set_heap_len 0#64
                                       let vs_ps := { vs with pos := ps_l }

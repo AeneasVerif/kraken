@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.C0HeadStep
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 public section
 
@@ -121,12 +121,7 @@ theorem kissat_skip_clause_wp (Γ : Env)
                         have hl := loadVal_dimacs_cur d' d_ptr (bytes cnf_ptr bs ⋆ R) m'
                           (by framecalc)
                         rw [hl]; rfl
-                      rw [hload_j, hload_j', cursor_sub_eq hbound hj'l, cursor_sub_eq hbound hjl,
-                        BitVec.toNat_ofNat,
-                        Nat.mod_eq_of_lt (by omega : bs.length - j' < 2 ^ 64),
-                        BitVec.toNat_ofNat,
-                        Nat.mod_eq_of_lt (by omega : bs.length - j < 2 ^ 64)]
-                      omega
+                      rw [hload_j, hload_j']; grind (instances := 0)
                   · ftactic =>
                       have hacc' : ∀ lit ∈ kissatLitToDimacsLiteral l :: acc, 1 ≤ lit.1 := by
                         intro lit hmem
