@@ -67,8 +67,8 @@ private theorem moduleOk_wp {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
   obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
   exact (hM.fnsOk pre f post hsp).2.2
 
-private theorem cec_check_bytes_rawFnSpec_gen {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa} {maxB : Nat}
+private theorem cec_check_bytes_rawFnSpec_gen {T : Target} [PostPairOk T] {L : TargetLayout T}
+    {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxB : Nat}
     (cert : LinkedCert T L lt hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll lt cecPlanLinkedMod.fns)
     (hh : T.mach.Host) (k₀ : Nat)
@@ -87,7 +87,7 @@ private theorem cec_check_bytes_rawFnSpec_gen {T : Target} {L : TargetLayout T} 
 
 /-- Target-generic arbitrary-host `Defined` + `FnSpec` for `"cec_check_bytes"` (`cecCheckBytesSpec`)
 discharging `cecPlanLinked_moduleOk` with `0` `ModuleOk` hypotheses. -/
-theorem cec_check_bytes_fnSpec_of_plan_cert_gen {T : Target} {L : TargetLayout T}
+theorem cec_check_bytes_fnSpec_of_plan_cert_gen {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxB : Nat}
     (cert : LinkedCert T L lt hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll lt cecPlanLinkedMod.fns)
@@ -100,7 +100,7 @@ theorem cec_check_bytes_fnSpec_of_plan_cert_gen {T : Target} {L : TargetLayout T
     (fun _ _ _ _ hs => cecLinkedEnvOf_cecCheckBytesSpec _ hs)⟩
 
 /-- Arbitrary-host `Defined` + `FnSpec` for `"cec_check_bytes"` over `ArchKissatAbi`. -/
-theorem cec_check_bytes_fnSpec_of_plan_cert (A : ArchKissatAbi) {maxB : Nat}
+theorem cec_check_bytes_fnSpec_of_plan_cert (A : ArchKissatAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -110,7 +110,7 @@ theorem cec_check_bytes_fnSpec_of_plan_cert (A : ArchKissatAbi) {maxB : Nat}
   cec_check_bytes_fnSpec_of_plan_cert_gen cert hleg hh k₀ hc hu
 
 /-- Arbitrary-host `Defined` + `FnSpec` for `"cec_check_bytes"` over `BenchAbi`. -/
-theorem cec_check_bytes_fnSpec_of_bench_cert (A : BenchAbi) {maxB : Nat}
+theorem cec_check_bytes_fnSpec_of_bench_cert (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -124,7 +124,7 @@ theorem cec_check_bytes_fnSpec_of_bench_cert (A : BenchAbi) {maxB : Nat}
 /-- Arbitrary-host `BenchAbi` `Eventually` soundness for `"cec_check_bytes"` covering both
 `retGpr = 20#64 → MiterEquiv` and `retGpr = 10#64 → MiterNonEquiv`, return-code domain
 `{20#64, 10#64, 0#64}`, callee-saved/SP restoration, and disjoint 3-buffer frame preservation. -/
-theorem cec_check_bytes_sound_of_plan_cert (A : BenchAbi) {maxB : Nat}
+theorem cec_check_bytes_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -182,7 +182,7 @@ theorem cec_check_bytes_sound_of_plan_cert (A : BenchAbi) {maxB : Nat}
 
 /-- Arbitrary-host `BenchAbi` `Eventually` accept-soundness (`retGpr = 20#64 → MiterEquiv`)
 with callee-saved/SP/frame preservation. -/
-theorem cec_check_bytes_accept_sound_of_plan_cert (A : BenchAbi) {maxB : Nat}
+theorem cec_check_bytes_accept_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -221,7 +221,7 @@ theorem cec_check_bytes_accept_sound_of_plan_cert (A : BenchAbi) {maxB : Nat}
 
 /-- Arbitrary-host `BenchAbi` `Eventually` counterexample-soundness projection
 (`retGpr = 10#64 → MiterNonEquiv`) with callee-saved/SP/frame preservation. -/
-theorem cec_check_bytes_cex_sound_of_plan_cert (A : BenchAbi) {maxB : Nat}
+theorem cec_check_bytes_cex_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -260,8 +260,8 @@ theorem cec_check_bytes_cex_sound_of_plan_cert (A : BenchAbi) {maxB : Nat}
 
 /-! ## 3. Concrete Machine-Code Non-Vacuity Witnesses (Arbitrary-Host & Closed `A.init`) -/
 
-private theorem cec_check_bytes_nvFnSpec_gen {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa} {maxB : Nat}
+private theorem cec_check_bytes_nvFnSpec_gen {T : Target} [PostPairOk T] {L : TargetLayout T}
+    {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxB : Nat}
     (cert : LinkedCert T L lt hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll lt cecPlanLinkedMod.fns)
     (hh : T.mach.Host) (k₀ : Nat)
@@ -276,7 +276,7 @@ private theorem cec_check_bytes_nvFnSpec_gen {T : Target} {L : TargetLayout T} {
 
 /-- Arbitrary-host concrete accepting (`retGpr = 20#64`) machine-code non-vacuity witness on
 `nvMem` (`nvProbBs`, empty hints, `640` B workspace). -/
-theorem cec_check_bytes_nv_accept_of_host (A : BenchAbi) {maxB : Nat}
+theorem cec_check_bytes_nv_accept_of_host (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -304,7 +304,7 @@ theorem cec_check_bytes_nv_accept_of_host (A : BenchAbi) {maxB : Nat}
 
 /-- Arbitrary-host concrete counterexample (`retGpr = 10#64`) machine-code non-vacuity witness on
 `nvCexMem` (`nvBadProbBs`, `nvCexHintsBs`, `640` B workspace). -/
-theorem cec_check_bytes_nv_cex_of_host (A : BenchAbi) {maxB : Nat}
+theorem cec_check_bytes_nv_cex_of_host (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -332,7 +332,7 @@ theorem cec_check_bytes_nv_cex_of_host (A : BenchAbi) {maxB : Nat}
 
 /-- Closed `A.init` machine execution non-vacuity witness returning `20#64` for `nvProbBs` on
 `cert.host` (requiring only `cert.bound "cec_check_bytes" ≤ A.maxStack`). -/
-theorem cec_check_bytes_nv_accept_run_of_plan_cert (A : BenchAbi) {maxB : Nat}
+theorem cec_check_bytes_nv_accept_run_of_plan_cert (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hb : cert.bound "cec_check_bytes" ≤ A.maxStack) :
@@ -374,7 +374,7 @@ theorem cec_check_bytes_nv_accept_run_of_plan_cert (A : BenchAbi) {maxB : Nat}
 
 /-- Closed `A.init` machine execution non-vacuity witness returning `10#64` for `nvBadProbBs` +
 `nvCexHintsBs` on `cert.host` (requiring only `cert.bound "cec_check_bytes" ≤ A.maxStack`). -/
-theorem cec_check_bytes_nv_cex_run_of_plan_cert (A : BenchAbi) {maxB : Nat}
+theorem cec_check_bytes_nv_cex_run_of_plan_cert (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecPlanLinkedMod [] [] 0 maxB)
     (hleg : LegalSigAll A.lt cecPlanLinkedMod.fns)
     (hb : cert.bound "cec_check_bytes" ≤ A.maxStack) :
