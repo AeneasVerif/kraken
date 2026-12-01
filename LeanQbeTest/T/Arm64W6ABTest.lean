@@ -299,11 +299,11 @@ meta def ldrshCmpFn : Fn :=
 
 #guard armChk [ldrsbCmpFn, ldrshCmpFn]
 
-#guard countDirs isSbfmExtDir (armCodeOff [ldrsbCmpFn]) == 1 &&
+#guard countDirs isSbfmExtDir (armCodeOff [ldrsbCmpFn]) == 0 &&
   countDirs isLdrsbOrLdrshDir (armCodeOff [ldrsbCmpFn]) == 0
 #guard countDirs isSbfmExtDir (armCode [ldrsbCmpFn]) == 0 &&
   countDirs isLdrsbOrLdrshDir (armCode [ldrsbCmpFn]) == 1
-#guard insnCount (armCode [ldrsbCmpFn]) + 1 == insnCount (armCodeOff [ldrsbCmpFn])
+#guard insnCount (armCode [ldrsbCmpFn]) == insnCount (armCodeOff [ldrsbCmpFn])
 
 #guard countDirs isSbfmExtDir (armCode [ldrshCmpFn]) == 0 &&
   countDirs isLdrsbOrLdrshDir (armCode [ldrshCmpFn]) == 1
@@ -356,6 +356,71 @@ meta def shiftCmpLhsAsrFn : Fn :=
 #guard countDirs isShiftStandaloneDir (armCode [shiftCmpLhsAsrFn]) == 0 &&
   countDirs isShiftedSubsDir (armCode [shiftCmpLhsAsrFn]) == 1
 #guard insnCount (armCode [shiftCmpLhsAsrFn]) + 1 == insnCount (armCodeOff [shiftCmpLhsAsrFn])
+
+meta def isCmnLsl24Dir : Directive → Bool
+  | .instr { operation := .ADDS_s (.low .XZR .W32) (.low .XZR .W32) sr, .. } =>
+    sr.amount == 24 && sr.shift == .LSL
+  | _ => false
+
+/-! ## 5b. F4a litmus: 1-instruction signed narrow compare (`cmn wzr, wA, lsl #(32-n)`) -/
+
+/-- Signed `i8 > 0` as a conditional branch (`cmn wzr, w0, lsl #24` + `b.gt`, `0` `sxtb`). -/
+meta def scmpI8SgtBranchFn : Fn :=
+  ⟨"f4a_scmp_i8_sgt_br", [i8, i64, i64, i64], [i64], fun _ _ (v, a, b, dst, ()) =>
+    .let_ (op2 (.cmp .sgt i8) (.var v) (.imm 0)) fun (c, ()) =>
+    .jnz (.var c) (.store (.var a) (.var dst) (.ret (.var a, ()))) (.ret (.var b, ()))⟩
+
+/-- Signed `i8 <= 0` as a conditional branch (`cmn wzr, w0, lsl #24` + `b.le`, `0` `sxtb`). -/
+meta def scmpI8SleBranchFn : Fn :=
+  ⟨"f4a_scmp_i8_sle_br", [i8, i64, i64, i64], [i64], fun _ _ (v, a, b, dst, ()) =>
+    .let_ (op2 (.cmp .sle i8) (.var v) (.imm 0)) fun (c, ()) =>
+    .jnz (.var c) (.store (.var a) (.var dst) (.ret (.var a, ()))) (.ret (.var b, ()))⟩
+
+/-- Signed `i8 > 0` materialized via `cset` (`cmn wzr, w0, lsl #24` + `csinc`, `0` `sxtb`). -/
+meta def scmpI8SgtCsetFn : Fn :=
+  ⟨"f4a_scmp_i8_sgt_cset", [i8], [.bool], fun _ _ (v, ()) =>
+    .let_ (op2 (.cmp .sgt i8) (.var v) (.imm 0)) fun (c, ()) => .ret (.var c, ())⟩
+
+/-- Signed `i8 <= 0` materialized via `cset` (`cmn wzr, w0, lsl #24` + `csinc`, `0` `sxtb`). -/
+meta def scmpI8SleCsetFn : Fn :=
+  ⟨"f4a_scmp_i8_sle_cset", [i8], [.bool], fun _ _ (v, ()) =>
+    .let_ (op2 (.cmp .sle i8) (.var v) (.imm 0)) fun (c, ()) => .ret (.var c, ())⟩
+
+/-- Flag-contract regression: `cmn` (`C = 0`) is NOT reused for a subsequent unsigned `> 0`. -/
+meta def scmpI8NoUnsignedReuseFn : Fn :=
+  ⟨"f4a_scmp_i8_no_ureuse", [i8, i64, i64], [i64], fun _ _ (v, a, b, ()) =>
+    .let_ (op2 (.cmp .sgt i8) (.var v) (.imm 0)) fun (cs, ()) =>
+    .let_ (op2 (.cmp .ugt i8) (.var v) (.imm 0)) fun (cu, ()) =>
+    .let_ (op1 (.ofBool 64) (.var cs)) fun (xs, ()) =>
+    .let_ (op1 (.ofBool 64) (.var cu)) fun (xu, ()) =>
+    .let_ (op2 (.add i64) (.var xs) (.var xu)) fun (sum, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.var b)) fun (ab, ()) =>
+    .let_ (op2 (.add i64) (.var sum) (.var ab)) fun (r, ()) => .ret (.var r, ())⟩
+
+#guard armChk [scmpI8SgtBranchFn, scmpI8SleBranchFn, scmpI8SgtCsetFn, scmpI8SleCsetFn,
+  scmpI8NoUnsignedReuseFn]
+
+#guard countDirs isExtDir (armCode [scmpI8SgtBranchFn]) == 0 &&
+  countDirs isCmnLsl24Dir (armCode [scmpI8SgtBranchFn]) == 1 &&
+  countDirs isBcondDir (armCode [scmpI8SgtBranchFn]) == 1
+
+#guard countDirs isExtDir (armCode [scmpI8SleBranchFn]) == 0 &&
+  countDirs isCmnLsl24Dir (armCode [scmpI8SleBranchFn]) == 1 &&
+  countDirs isBcondDir (armCode [scmpI8SleBranchFn]) == 1
+
+#guard countDirs isExtDir (armCode [scmpI8SgtCsetFn]) == 0 &&
+  countDirs isCmnLsl24Dir (armCode [scmpI8SgtCsetFn]) == 1 &&
+  countDirs isCsetDir (armCode [scmpI8SgtCsetFn]) == 1
+
+#guard countDirs isExtDir (armCode [scmpI8SleCsetFn]) == 0 &&
+  countDirs isCmnLsl24Dir (armCode [scmpI8SleCsetFn]) == 1 &&
+  countDirs isCsetDir (armCode [scmpI8SleCsetFn]) == 1
+
+#guard countDirs isCmnLsl24Dir (armCode [scmpI8NoUnsignedReuseFn]) == 1 &&
+  countDirs isCsetDir (armCode [scmpI8NoUnsignedReuseFn]) == 2
+
+#guard armCmpFlagsOut .sgt 8 (.gpr (.reg .X0)) (.imm 0#8) (.flag .gt) == none
+#guard armCmpFlagsOut .sle 8 (.imm 0#8) (.gpr (.reg .X0)) (.flag .ge) == none
 
 /-! ## 6. Real `Kissat.Plain` hot-function activation (not dead code) -/
 
