@@ -128,6 +128,8 @@ globs = [
   "LeanQbe.T.Arm64.AsmV2.ArmXmlSpec",
   "LeanQbe.T.Arm64.AsmV2.CodeImageBridge",
   "LeanQbe.T.Arm64.AsmV2.Encode",
+  "LeanQbe.T.Arm64.AsmV2.ImageCheck",
+  "LeanQbe.T.Arm64.AsmV2.ImageCheckElab",
   "LeanQbe.T.Arm64.AsmV2.NativeBridge",
   "LeanQbe.T.Arm64.AsmV2.Sound",
   "LeanQbe.T.Arm64.AsmV2.SoundCore",

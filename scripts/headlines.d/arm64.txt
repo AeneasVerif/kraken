@@ -72,3 +72,17 @@ LeanQbeTest.T.WorkloadsAuditArm64 WorkloadsAuditArm64.audit_uf_find
 LeanQbeTest.T.WorkloadsAuditArm64 WorkloadsAuditArm64.audit_uf_union
 LeanQbeTest.T.WorkloadsAuditArm64 WorkloadsAuditArm64.audit_union_in
 LeanQbeTest.T.WorkloadsAuditArm64 WorkloadsAuditArm64.audit_uf_nv
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_loaded
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_loaded
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_labelsUnique
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_of_walk
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.walk_append
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.prog_labelsUnique
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf_infixAt
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_hosts
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_hosts
+LeanQbeTest.T.Arm64ImageCheckTest LeanQbeTest.T.Arm64ImageCheckTest.small_loaded
+LeanQbeTest.T.Arm64ImageCheckTest LeanQbeTest.T.Arm64ImageCheckTest.small_entry_addrs
+LeanQbeTest.T.Arm64ImageCheckTest LeanQbeTest.T.Arm64ImageCheckTest.lrat_loaded
+LeanQbeTest.T.Arm64ImageCheckTest LeanQbeTest.T.Arm64ImageCheckTest.lrat_hosts
+LeanQbeTest.T.Arm64ImageCheckTest LeanQbeTest.T.Arm64ImageCheckTest.lratU_loaded
