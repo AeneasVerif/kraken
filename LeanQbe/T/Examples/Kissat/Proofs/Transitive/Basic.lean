@@ -38,67 +38,52 @@ open LeanQbe.T.Examples.Kissat.Spec.Transitive
 /-! ## 1. Pure BitVec & Literal Arithmetic Helpers -/
 
 public theorem tr_bv32_setWidth64 (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+  grind
 
 public theorem tr_bv32_xor1 (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
   simp [BitVec.toNat_xor]
 
 public theorem tr_bv64_sub1 {f : BitVec 64} (hf : f ≠ 0#64) : (f - 1#64).toNat = f.toNat - 1 := by
-  bv_omega
+  grind
 
 public theorem tr_bv64_add1 {f : BitVec 64} (hf : f.toNat + 1 < 2 ^ 64) :
     (f + 1#64).toNat = f.toNat + 1 := by
-  bv_omega
+  grind
 
 public theorem tr_bv64_add2 {f : BitVec 64} (hf : f.toNat + 2 < 2 ^ 64) :
     (f + 2#64).toNat = f.toNat + 2 := by
-  bv_omega
+  grind
 
 public theorem tr_bv64_shl1 {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
-  omega
-
-private theorem tr_nat_two_mul_or_one (k : Nat) : (2 * k) ||| 1 = 2 * k + 1 := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or]
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ j => simp [Nat.testBit_succ, show (2 * k + 1) / 2 = k by omega, Nat.div_eq_of_lt]
+  grind
 
 public theorem tr_bv64_shl1_or1_toNat {x : BitVec 64} (hx : 2 * x.toNat + 1 < 2 ^ 64) :
     ((x <<< (1 : Nat)) ||| 1#64).toNat = 2 * x.toNat + 1 := by
-  rw [BitVec.toNat_or, tr_bv64_shl1 (by omega),
-    show (1#64 : BitVec 64).toNat = 1 from rfl, tr_nat_two_mul_or_one]
+  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
 
 public theorem tr_bv32_shl1_lt {v : BitVec 32} {cv : Nat} (hv : v.toNat < cv)
     (hcv : 2 * cv < 2 ^ 32) :
     (v <<< (1 : Nat)).toNat = 2 * v.toNat ∧
     ((v <<< (1 : Nat)) ||| 1#32).toNat = 2 * v.toNat + 1 ∧
     (v <<< (1 : Nat)).toNat < 2 * cv ∧ ((v <<< (1 : Nat)) ||| 1#32).toNat < 2 * cv := by
-  have hsh : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
-    omega
   have hor : ((v <<< (1 : Nat)) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-    rw [BitVec.toNat_or, hsh, show (1#32 : BitVec 32).toNat = 1 from rfl, tr_nat_two_mul_or_one]
-  exact ⟨hsh, hor, by omega, by omega⟩
+    apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
+  exact ⟨by grind, hor, by grind, by omega⟩
 
 public theorem tr_bv32_ofNat_eq {n : Nat} (hn : n < 2 ^ 32) :
     (BitVec.ofNat 32 n).toNat = n := by
-  simp [Nat.mod_eq_of_lt hn]
+  grind
 
 public theorem tr_bv32_ofNat_toNat (x : BitVec 32) : BitVec.ofNat 32 x.toNat = x := by simp
 
 public theorem tr_bv32_lshr_1 (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  change (x >>> (1 : Nat)).toNat = x.toNat / 2
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+  grind
 
 public theorem tr_bv64_sub_sz (a b r : BitVec 64) {bn rn : Nat}
     (hb : b.toNat = bn) (hr : r.toNat = rn) (h : rn ≤ bn) (hbn : bn < 2 ^ 32) :
     BitVec.setWidth 32 (a + b - a - r) = BitVec.ofNat 32 (bn - rn) := by
-  apply BitVec.eq_of_toNat_eq
-  have : (a + b - a - r).toNat = bn - rn := by bv_omega
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, this, Nat.mod_eq_of_lt (by omega)]
+  grind
 
 public theorem tr_vals_ff_of_domain {v : BitVec 8} {z : BitVec 32}
     (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) (hz : z = 0#32)
@@ -111,9 +96,7 @@ public theorem tr_vals_zero_of_domain {v : BitVec 8} {z : BitVec 32}
   subst hz; rcases hdom with rfl | rfl | rfl <;> first | rfl | exact absurd heq (by decide)
 
 public theorem litNeg_lt_two_mul {l mv : Nat} (hl : l < 2 * mv) : (l ^^^ 1) < 2 * mv := by
-  change litNeg l < 2 * mv
-  rw [litNeg_eq]
-  split <;> omega
+  change litNeg l < 2 * mv; rw [litNeg_eq]; grind
 
 public theorem tr_xor1_div2 (n : Nat) : (n ^^^ 1) / 2 = n / 2 :=
   litVar_litNeg n

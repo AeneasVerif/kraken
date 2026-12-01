@@ -32,48 +32,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
 open LeanQbe.T.Examples.Kissat.Src.Lucky
 
-private theorem bv64_add1_lt {x : Val i64} {bound : Nat} (hlt : x.toNat < bound)
-    (hb : bound < 2 ^ 64) : bound - (x + 1).toNat < bound - x.toNat := by
-  have hx : ((x : BitVec 64) + 1#64).toNat = x.toNat + 1 := by
-    rw [BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; omega
-  change bound - ((x : BitVec 64) + 1#64).toNat < bound - x.toNat
-  omega
-
-private theorem bv64_lt_add1 {x : Val i64} (hlt : x.toNat + 1 < 2 ^ 64) :
-    x.toNat < (x + 1).toNat := by
-  have hx : ((x : BitVec 64) + 1#64).toNat = x.toNat + 1 := by
-    rw [BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; omega
-  change x.toNat < ((x : BitVec 64) + 1#64).toNat
-  omega
-
-private theorem bv64_lt_add2 {x : Val i64} (hlt : x.toNat + 2 < 2 ^ 64) :
-    x.toNat < (x + 2).toNat := by
-  have hx : ((x : BitVec 64) + 2#64).toNat = x.toNat + 2 := by
-    rw [BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; omega
-  change x.toNat < ((x : BitVec 64) + 2#64).toNat
-  omega
-
-private theorem bv32_add1_lt {x : Val i32} {bound : Nat} (hlt : x.toNat < bound)
-    (hb : bound < 2 ^ 32) : bound - (x + 1).toNat < bound - x.toNat := by
-  have hx : ((x : BitVec 32) + 1#32).toNat = x.toNat + 1 := by
-    rw [BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; omega
-  change bound - ((x : BitVec 32) + 1#32).toNat < bound - x.toNat
-  omega
-
-private theorem wvec_off_le {a : BitVec 32} {wl : Nat} (h1 : a.toNat % 2 ^ 64 ≤ wl) :
-    (a.setWidth 64).toNat ≤ wl := by
-  have hlt := a.isLt
-  rw [bv32_setWidth64_toNat]; omega
-
-private theorem wvec_sz_le {a b : BitVec 32} {wl : Nat}
-    (ha : (a.setWidth 64).toNat ≤ wl)
-    (h1 : b.toNat % 2 ^ 64 ≤ (2 ^ 64 - a.toNat % 2 ^ 64 + wl) % 2 ^ 64) :
-    (b.setWidth 64).toNat ≤ wl - (a.setWidth 64).toNat := by
-  have ha_lt := a.isLt
-  have hb_lt := b.isLt
-  rw [bv32_setWidth64_toNat] at ha ⊢
-  rw [bv32_setWidth64_toNat]; omega
-
 private theorem polar_watch_loop_wp (Γ : Env) {Q : Tup Val [i64] → Mem 64 → Prop}
     {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
     {m : Mem 64} {h : FullHdr} (vals : List (BitVec 8)) (wstk : List (BitVec 32))
@@ -213,7 +171,7 @@ private theorem polar_watch_loop_wp (Γ : Env) {Q : Tup Val [i64] → Mem 64 →
                     rw [Blocks.get_here]; dsimp only
                     sym =>
                       fsteps_nogrp
-                      ftactic => exact ⟨rfl, bv64_lt_add1 (by omega)⟩
+                      ftactic => exact ⟨rfl, by grind⟩
                   · intro _ hBin
                     sym =>
                       fsteps_nogrp
@@ -233,7 +191,7 @@ private theorem polar_watch_loop_wp (Γ : Env) {Q : Tup Val [i64] → Mem 64 →
                                 fsteps_nogrp
                                 all_goals ftactic => exact rfl
                       · ftactic => exact rfl
-              · ftactic => exact ⟨rfl, bv64_lt_add2 (by omega)⟩
+              · ftactic => exact ⟨rfl, by grind⟩
       · ftactic => exact rfl
 
 private theorem polar_lit_loop_wp (Γ : Env) {Q : Tup Val [i64] → Mem 64 → Prop}
@@ -354,7 +312,7 @@ private theorem polar_lit_loop_wp (Γ : Env) {Q : Tup Val [i64] → Mem 64 → P
             rw [Blocks.get_here]; dsimp only
             sym =>
               fsteps_nogrp
-              · ftactic => exact bv32_add1_lt hk_lt hsz32
+              · ftactic => grind
               · ftactic => exact rfl
           · intro _ hKNext
             sym =>
@@ -422,8 +380,7 @@ public theorem kissat_lucky_polar_wp (Γ : Env)
                   have hv_lt : v.toNat < h.cur_vars.toNat := by assumption
                   have hv_30 : v.toNat < 2 ^ 30 := by omega
                   have hv_fl : v.toNat < fl.length := by omega
-                  have hv2_eq : (v <<< (1 : Nat)).toNat = 2 * v.toNat :=
-                    bv64_shl1_nat_toNat (by omega)
+                  have hv2_eq : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by grind
                   have hv2_vl : (v <<< (1 : Nat)).toNat < vals.length := by rw [hv2_eq]; omega
                   have hwi1_0 :
                       ((BitVec.setWidth 64 (BitVec.setWidth 32 ((v <<< (1 : Nat)) ||| 1#64))) <<<
@@ -439,7 +396,7 @@ public theorem kissat_lucky_polar_wp (Γ : Env)
                       rw [Blocks.get_here]; dsimp only
                       sym =>
                         fsteps_nogrp
-                        · ftactic => exact bv64_add1_lt hv_lt (by omega)
+                        · ftactic => grind
                         · ftactic => exact rfl
                     · intro _ hNextV
                       sym =>
@@ -463,148 +420,41 @@ public theorem kissat_lucky_polar_wp (Γ : Env)
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
-                                          have hidx0 :
-                                              (BitVec.setWidth 64
-                                                (BitVec.setWidth 32 (v <<< (1 : Nat))) <<<
-                                                  (1 : Nat)).toNat *
-                                                (4 % 2 ^ 64) % 2 ^ 64 / 4 = 4 * v.toNat := by
-                                            rw [hwi0_0]; omega
-                                          have hidx1 :
-                                              ((BitVec.setWidth 64
-                                                (BitVec.setWidth 32 (v <<< (1 : Nat))) <<<
-                                                  (1 : Nat)).toNat + 1) % 2 ^ 64 *
-                                                (4 % 2 ^ 64) % 2 ^ 64 / 4 = 4 * v.toNat + 1 := by
-                                            rw [hwi0_0]; omega
                                           have hidx0_bv :
                                               (BitVec.setWidth 64
                                                 (BitVec.setWidth 32 (v <<< (1 : Nat))) <<<
                                                   (1 : Nat) * 4#64).toNat / 4 = 4 * v.toNat := by
-                                            rw [BitVec.toNat_mul, hwi0_0]
-                                            simp only [BitVec.toNat_ofNat]; omega
+                                            grind
                                           have hidx1_bv :
                                               ((BitVec.setWidth 64
                                                 (BitVec.setWidth 32 (v <<< (1 : Nat))) <<<
                                                   (1 : Nat) + 1#64) * 4#64).toNat / 4 =
                                                 4 * v.toNat + 1 := by
-                                            rw [BitVec.toNat_mul, BitVec.toNat_add, hwi0_0]
-                                            simp only [BitVec.toNat_ofNat]; omega
-                                          have hoff2_le :
-                                              ((wvec[4 * v.toNat]'(by omega)).setWidth 64).toNat ≤
-                                                h.wlen.toNat := by
-                                            have h1 :
-                                                (wvec[(BitVec.setWidth 64
-                                                  (BitVec.setWidth 32 (v <<< (1 : Nat))) <<<
-                                                    (1 : Nat)).toNat *
-                                                  (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                                    rw [hidx0]; omega)).toNat % 2 ^ 64 ≤
-                                                  h.wlen.toNat := by assumption
-                                            simp only [hidx0] at h1
-                                            exact wvec_off_le h1
-                                          have hsz2_le :
-                                              ((wvec[4 * v.toNat + 1]'(by omega)).setWidth 64).toNat
-                                                ≤ h.wlen.toNat -
-                                                  ((wvec[4 * v.toNat]'(by omega)).setWidth 64).toNat
-                                              := by
-                                            have h1 :
-                                                (wvec[((BitVec.setWidth 64
-                                                  (BitVec.setWidth 32 (v <<< (1 : Nat))) <<<
-                                                    (1 : Nat)).toNat + 1) % 2 ^ 64 *
-                                                  (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                                    rw [hidx1]; omega)).toNat % 2 ^ 64 ≤
-                                                  (2 ^ 64 -
-                                                    (wvec[(BitVec.setWidth 64
-                                                      (BitVec.setWidth 32 (v <<< (1 : Nat))) <<<
-                                                        (1 : Nat)).toNat *
-                                                      (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                                        rw [hidx0]; omega)).toNat % 2 ^ 64 +
-                                                    h.wlen.toNat) % 2 ^ 64 := by assumption
-                                            simp only [hidx0, hidx1] at h1
-                                            exact wvec_sz_le hoff2_le h1
-                                          have hend2_le :
-                                              ((wvec[4 * v.toNat]'(by omega)).setWidth 64 +
-                                                (wvec[4 * v.toNat + 1]'(by omega)).setWidth
-                                                  64).toNat ≤ wstk.length := by
-                                            rw [BitVec.toNat_add]; omega
+                                            grind
                                           simp only [hidx0_bv, hidx1_bv]
                                           exact polar_watch_loop_wp Γ vals wstk true hnlits
-                                            (by omega) hend2_le (by omega) (by framecalc) hW2Done
+                                            (by omega) (by grind) (by omega) (by framecalc) hW2Done
                                       all_goals ftactic => exact rfl
                             · intro _ hW1Done
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    have hidx0 :
-                                        (BitVec.setWidth 64
-                                          (BitVec.setWidth 32
-                                            ((v <<< (1 : Nat)) ||| 1#64)) <<<
-                                            (1 : Nat)).toNat *
-                                          (4 % 2 ^ 64) % 2 ^ 64 / 4 = 4 * v.toNat + 2 := by
-                                      rw [hwi1_0]; omega
-                                    have hidx1 :
-                                        ((BitVec.setWidth 64
-                                          (BitVec.setWidth 32
-                                            ((v <<< (1 : Nat)) ||| 1#64)) <<<
-                                            (1 : Nat)).toNat + 1) % 2 ^ 64 *
-                                          (4 % 2 ^ 64) % 2 ^ 64 / 4 = 4 * v.toNat + 3 := by
-                                      rw [hwi1_0]; omega
                                     have hidx0_bv :
                                         (BitVec.setWidth 64
                                           (BitVec.setWidth 32
                                             ((v <<< (1 : Nat)) ||| 1#64)) <<<
                                             (1 : Nat) * 4#64).toNat / 4 = 4 * v.toNat + 2 := by
-                                      rw [BitVec.toNat_mul, hwi1_0]
-                                      simp only [BitVec.toNat_ofNat]; omega
+                                      grind [bv64_shl1_nat_or1_toNat]
                                     have hidx1_bv :
                                         ((BitVec.setWidth 64
                                           (BitVec.setWidth 32
                                             ((v <<< (1 : Nat)) ||| 1#64)) <<<
                                             (1 : Nat) + 1#64) * 4#64).toNat / 4 =
                                           4 * v.toNat + 3 := by
-                                      rw [BitVec.toNat_mul, BitVec.toNat_add, hwi1_0]
-                                      simp only [BitVec.toNat_ofNat]; omega
-                                    have hoff1_le :
-                                        ((wvec[4 * v.toNat + 2]'(by omega)).setWidth 64).toNat ≤
-                                          h.wlen.toNat := by
-                                      have h1 :
-                                          (wvec[(BitVec.setWidth 64
-                                            (BitVec.setWidth 32
-                                              ((v <<< (1 : Nat)) ||| 1#64)) <<<
-                                              (1 : Nat)).toNat *
-                                            (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                              rw [hidx0]; omega)).toNat % 2 ^ 64 ≤
-                                            h.wlen.toNat := by assumption
-                                      simp only [hidx0] at h1
-                                      exact wvec_off_le h1
-                                    have hsz1_le :
-                                        ((wvec[4 * v.toNat + 3]'(by omega)).setWidth 64).toNat ≤
-                                          h.wlen.toNat -
-                                            ((wvec[4 * v.toNat + 2]'(by omega)).setWidth 64).toNat
-                                        := by
-                                      have h1 :
-                                          (wvec[((BitVec.setWidth 64
-                                            (BitVec.setWidth 32
-                                              ((v <<< (1 : Nat)) ||| 1#64)) <<<
-                                              (1 : Nat)).toNat + 1) % 2 ^ 64 *
-                                            (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                              rw [hidx1]; omega)).toNat % 2 ^ 64 ≤
-                                            (2 ^ 64 -
-                                              (wvec[(BitVec.setWidth 64
-                                                (BitVec.setWidth 32
-                                                  ((v <<< (1 : Nat)) ||| 1#64)) <<<
-                                                  (1 : Nat)).toNat *
-                                                (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                                  rw [hidx0]; omega)).toNat % 2 ^ 64 +
-                                              h.wlen.toNat) % 2 ^ 64 := by assumption
-                                      simp only [hidx0, hidx1] at h1
-                                      exact wvec_sz_le hoff1_le h1
-                                    have hend1_le :
-                                        ((wvec[4 * v.toNat + 2]'(by omega)).setWidth 64 +
-                                          (wvec[4 * v.toNat + 3]'(by omega)).setWidth 64).toNat ≤
-                                          wstk.length := by
-                                      rw [BitVec.toNat_add]; omega
+                                      grind [bv64_shl1_nat_or1_toNat]
                                     simp only [hidx0_bv, hidx1_bv]
                                     exact polar_watch_loop_wp Γ vals wstk false hnlits (by omega)
-                                      hend1_le (by omega) (by framecalc) hW1Done
+                                      (by grind) (by omega) (by framecalc) hW1Done
                                 all_goals ftactic => exact rfl
                         all_goals ftactic => exact rfl
                   · intro _ hGuard
@@ -645,22 +495,13 @@ public theorem kissat_lucky_polar_wp (Γ : Env)
                             sym =>
                               fsteps_nogrp
                               · ftactic => exact rfl
-                              · ftactic =>
-                                  have hnot : ¬ arenaNextOff ar h.arena_len.toNat
-                                      (p.toNat % 2 ^ 32) % 2 ^ 32 % 2 ^ 64 ≤ p.toNat := by
-                                    assumption
-                                  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-                                    BitVec.toNat_setWidth]
-                                  omega
+                              · ftactic => grind
                               · ftactic => exact rfl
                           · intro _ hAfterCl
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hp3_le : p.toNat + 3 ≤ h.arena_len.toNat := by
-                                    have h1 : (p.toNat + 3) % 2 ^ 64 ≤ h.arena_len.toNat := by
-                                      assumption
-                                    rw [Nat.mod_eq_of_lt (by omega)] at h1; exact h1
+                                  have hp3_le : p.toNat + 3 ≤ h.arena_len.toNat := by grind
                                   have hp_ar : p.toNat < ar.length := by omega
                                   have hp2_ar : p.toNat + 2 < ar.length := by omega
                                   sym =>
@@ -677,24 +518,11 @@ public theorem kissat_lucky_polar_wp (Γ : Env)
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic =>
-                                              have hidx_p2 :
-                                                  (p.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 /
-                                                    4 = p.toNat + 2 := by omega
-                                              have hidx_p2_bv :
-                                                  ((p + 2#64) * 4#64).toNat / 4 = p.toNat + 2 := by
-                                                rw [BitVec.toNat_mul, BitVec.toNat_add]
-                                                simp only [BitVec.toNat_ofNat]; omega
-                                              have hp3sz :
-                                                  p.toNat + 3 + (ar[p.toNat + 2]'hp2_ar).toNat ≤
-                                                    ar.length := by
-                                                have hsz32 := (ar[p.toNat + 2]'hp2_ar).isLt
-                                                have h1 : (p.toNat + BitVec.toNat (3#64) +
-                                                    (ar[(p.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                                      2 ^ 64 / 4]'(by omega)).toNat) % 2 ^ 64 ≤
-                                                    h.arena_len.toNat := by assumption
-                                                simp only [hidx_p2] at h1
-                                                have h3n : (3#64 : BitVec 64).toNat = 3 := rfl
-                                                rw [h3n] at h1; omega
+                                              have hidx_p2_bv : ((p + 2#64) * 4#64).toNat / 4 =
+                                                  p.toNat + 2 := by grind
+                                              have hp3sz : p.toNat + 3 +
+                                                  (ar[p.toNat + 2]'hp2_ar).toNat ≤ ar.length := by
+                                                grind
                                               refine wp_join_group
                                                 (ts := [.bool, .bool, .bool, i32])
                                                 (fun _ m4 => m = m4) ?_ ?_
