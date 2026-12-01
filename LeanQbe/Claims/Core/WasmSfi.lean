@@ -252,7 +252,7 @@ private theorem wasm_wp_all {wm : WModule} (hv : validateModule wm = true)
   have hok := lowerModule_moduleOk hv hacyc
   intro f hf; rcases List.mem_iff_append.mp hf with ⟨pre, post, hsp⟩
   exact (hok.fnsOk pre f post hsp).2.2
-theorem wasm_fnSpec_noExit {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+theorem wasm_fnSpec_noExit {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxB : Nat} {wm : WModule}
     (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB)
     (hv : validateModule wm = true) (hacyc : (lowerModule wm).checkAcyclic = true)
@@ -263,7 +263,7 @@ theorem wasm_fnSpec_noExit {T : Target} {L : TargetLayout T} {lt : LegalTarget}
       T.FnSpec h f.name (WasmSandboxEnvAny wm f.name f.as f.rs) (cert.bound f.name) 0 :=
   cert.fnSpec_noExit_of_legalSigAll h (WasmSandboxEnvAny wm) k₀ hc hu
     hacyc (lowerModule_wf wm) hleg (wasm_wp_all hv hacyc) hf (fun _ _ _ _ _ x => x)
-theorem wasm_fnSpec_wf {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+theorem wasm_fnSpec_wf {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxB : Nat} {wm : WModule}
     (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB)
     (hv : validateModule wm = true) (hacyc : (lowerModule wm).checkAcyclic = true)

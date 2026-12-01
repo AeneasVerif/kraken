@@ -207,14 +207,21 @@ def midStageFlat (lt : LegalTarget) (ef : TFlatFn) : TFlatFn :=
     (OptFlatValue.foldFlat as' (condThreadLateOptFlat as' tf4)))))
   ⟨ef.name, as', rs', tf5⟩
 
+/-- Run `Rega.lowerFlatFn` followed by the target's optional `postPair` peephole pass. -/
+def lowerFlatFnPost (I : Isa) (h : I.Hints) (ext : Rega.Ext) (mf : TFlatFn) :
+    Except String (List I.Directive) :=
+  match Rega.lowerFlatFn I h ext mf with
+  | .ok c => .ok (I.postPair c)
+  | .error e => .error e
+
 /-- Compile a single `TFlatFn` through `earlyOptFlat → midStageFlat → TFlat.ext →
-`Rega.lowerFlatFn`. -/
+`Rega.lowerFlatFn → I.postPair`. -/
 def compileFlatFn (I : Isa) (lt : LegalTarget) (h : I.Hints) (f : TFlatFn) :
     Except String (List I.Directive) :=
   if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
   else
     let mf := midStageFlat lt (earlyOptFlat f)
-    Rega.lowerFlatFn I h (TFlat.ext mf.body) mf
+    lowerFlatFnPost I h (TFlat.ext mf.body) mf
 
 /-- First-order mirror of `compileModule` over `List TFlatFn`. -/
 def compileModuleFlat (I : Isa) (lt : LegalTarget) (raBytes : Nat)
@@ -233,7 +240,7 @@ def compileModuleFlat (I : Isa) (lt : LegalTarget) (raBytes : Nat)
         | .ok c, some b =>
           match compileModuleFlat I lt raBytes (((mf.name, mf.as, mf.rs), b) :: extCallees)
               exits nX fs hs with
-          | .ok (cs, bs) => .ok (c ++ cs, (f.name, b) :: bs)
+          | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
           | .error e => .error e
         | .error e, _ => .error s!"{f.name}: {e}"
         | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"

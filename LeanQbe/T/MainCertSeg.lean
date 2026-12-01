@@ -228,6 +228,10 @@ per-group `checkChunksExt` proofs run independently in parallel. -/
     (checkLinkList_of_checkChunksExt
       (CheckedSegGroup.checkChunksExt_allChunks groups ext₀ hchain) hmeta)
 
+section WithPostPair
+
+variable [PostPairOk T]
+
 /-- Lift a `LinkedCert` over `mod.inlinePlan plan` and source `ModuleOk Γ mod` to
 `T.Defined ∧ T.FnSpec` over any host `h` containing `cert.code` at `k₀`. -/
 theorem fnSpec_inlinePlan
@@ -342,6 +346,8 @@ theorem eventually_ret1_i64_inlinePlan
 
 end ConcreteInit
 
+end WithPostPair
+
 end LinkedCert
 
 /-! ## 4. Staged Per-Pass `compileModuleFlat` Kernel Bridge Lemmas -/
@@ -443,13 +449,20 @@ theorem compileModuleFlat_single
     (hsupp : ef.supportsSource lt = true)
     (hmf : midStageFlat lt ef = mf)
     (hext : TFlat.ext mf.body = ext)
-    (hlow : Rega.lowerFlatFn I h ext mf = .ok code)
+    (hlow : lowerFlatFnPost I h ext mf = .ok code)
     (hbnd : checkAndBoundExt I raBytes exits nX extCallees h ext = some b) :
     compileModuleFlat I lt raBytes extCallees exits nX [f] [h] =
       .ok (code, [(f.name, b)]) := by
   dsimp only [compileModuleFlat]
-  rw [hwf, hef, hsupp, hmf, hext, hlow, hbnd]
-  simp
+  rw [hwf, hef, hsupp, hmf, hext]
+  dsimp only [lowerFlatFnPost] at hlow
+  cases hl : Rega.lowerFlatFn I h ext mf with
+  | error e => simp [hl] at hlow
+  | ok c0 =>
+    simp only [hl, Except.ok.injEq] at hlow
+    subst hlow
+    rw [hbnd]
+    simp
 
 /-- Prepend one staged function equality step onto a `compileModuleFlat` suffix certificate. -/
 theorem compileModuleFlat_cons
@@ -463,14 +476,21 @@ theorem compileModuleFlat_cons
     (hsupp : ef.supportsSource lt = true)
     (hmf : midStageFlat lt ef = mf)
     (hext : TFlat.ext mf.body = ext)
-    (hlow : Rega.lowerFlatFn I h ext mf = .ok c)
+    (hlow : lowerFlatFnPost I h ext mf = .ok c)
     (hbnd : checkAndBoundExt I raBytes exits nX extCallees h ext = some b)
     (hrest : compileModuleFlat I lt raBytes (((mf.name, mf.as, mf.rs), b) :: extCallees)
       exits nX fs hs = .ok (cs, bs)) :
     compileModuleFlat I lt raBytes extCallees exits nX (f :: fs) (h :: hs) =
       .ok (c ++ cs, (f.name, b) :: bs) := by
   dsimp only [compileModuleFlat]
-  rw [hwf, hef, hsupp, hmf, hext, hlow, hbnd]
-  simp [hrest]
+  rw [hwf, hef, hsupp, hmf, hext]
+  dsimp only [lowerFlatFnPost] at hlow
+  cases hl : Rega.lowerFlatFn I h ext mf with
+  | error e => simp [hl] at hlow
+  | ok c0 =>
+    simp only [hl, Except.ok.injEq] at hlow
+    subst hlow
+    rw [hbnd]
+    simp [hrest]
 
 end LeanQbe.T

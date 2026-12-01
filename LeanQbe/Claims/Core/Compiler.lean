@@ -146,7 +146,7 @@ end KeyDefinitions
 /-- Acyclic, host-parametric module compiler soundness (`std3` axioms only). See
 `Target.Defined_def`, `Target.FnSpec_def`, `Env.ofModule_def`, and `legalEnv_def` above for the
 unfolded machine-level refinement contract. -/
-theorem compileModule_sound (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+theorem compileModule_sound (T : Target) [PostPairOk T] (host : T.mach.Host) (lt : LegalTarget)
     (M : Module) (Γ : Env) (extCallees : List (SigEntry × Nat)) (exits : List Sym)
     (nX : Nat) (hints : List T.toIsa.Hints) (code : List T.Directive)
     (bounds : List (Sym × Nat)) (k₀ : Nat)

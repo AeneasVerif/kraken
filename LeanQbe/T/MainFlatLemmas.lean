@@ -858,16 +858,17 @@ attribute [local irreducible] earlyOptFlat midStageFlat
 theorem compileFlatFn_eq_compileFn (I : Isa) (lt : LegalTarget) (h : I.Hints)
     (f : TFlatFn) (hwf : f.wfCheck = true) :
     compileFlatFn I lt h f = compileFn I lt h f.toFn := by
-  dsimp only [compileFlatFn, compileFn, Fn.mid]
+  dsimp only [compileFlatFn, lowerFlatFnPost, compileFn, Fn.mid]
   rw [hwf]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   have heowf := earlyOptFlat_wfCheck f hwf
   have heoto := earlyOptFlat_toFn f hwf
   have hmwf := midStageFlat_wfCheck lt (earlyOptFlat f) heowf
   have hmto := midStageFlat_toFn lt (earlyOptFlat f) heowf
-  rw [← heoto, ← hmto, TFlat.ext_eq_fn_ext _ hmwf]
-  exact Rega.lowerFlatFn_eq_lowerFn I h (Fn.ext (midStageFlat lt (earlyOptFlat f)).toFn)
-    (midStageFlat lt (earlyOptFlat f)) hmwf
+  rw [← heoto, ← hmto, TFlat.ext_eq_fn_ext _ hmwf,
+    Rega.lowerFlatFn_eq_lowerFn I h (Fn.ext (midStageFlat lt (earlyOptFlat f)).toFn)
+      (midStageFlat lt (earlyOptFlat f)) hmwf]
+  rfl
 
 /-- Any successful `compileModuleFlat` run implies the exact same output on `compileModule` over
 `fs.map TFlatFn.toFn` (`std3` axioms only). -/

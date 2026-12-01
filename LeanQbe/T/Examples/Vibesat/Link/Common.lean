@@ -559,7 +559,7 @@ public theorem vibesat_wasm_moduleOk_of_acyclic {wm : WModule} (hv : validateMod
 
 /-- Lift a guest `T.FnSpec` for `"vibesat_wasm_xorgauss"` (`vibesatWasmExternSpec`) across
 any `hostCert` for `vibesatHostInlMod` onto `"vibesat_solve_bytes"`. -/
-public theorem vibesat_hostCert_solve_bytes_fnSpec {T : Target} {L : TargetLayout T}
+public theorem vibesat_hostCert_solve_bytes_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {guestBound maxBH : Nat}
     (hostCert : LinkedCert T L lt hcl vibesatHostInlMod [(vibesatWasmExtSig, guestBound)]
       [] 0 maxBH)
@@ -633,7 +633,7 @@ private theorem lowerFn_wasm_sig {wm : WModule} {wf : WFunc}
 
 /-- Extract a `vibesatWasmExternSpec` `T.FnSpec` for `"vibesat_wasm_xorgauss"` from arbitrary
 acyclic Wasm `guestChunks` via `MainLinkScc.linkChunks_fnSpec`. -/
-public theorem vibesat_guestChunks_wasmExtern_fnSpec {T : Target} {lt : LegalTarget}
+public theorem vibesat_guestChunks_wasmExtern_fnSpec {T : Target} [PostPairOk T] {lt : LegalTarget}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -731,7 +731,7 @@ public theorem vibesat_guestChunks_wasmExtern_fnSpec {T : Target} {lt : LegalTar
 /-- Generic SCC-chunk linking (`Arisca.WasmFull.linked_scc_chunks_full_fnSpec` analog): composes
 arbitrary acyclic lowered-Wasm `guestChunks` (bounded by `guestBound`) with any `hostCert` for
 `vibesatHostInlMod` via `linkChunks_fnSpec`, `mono_stack`, and `fnSpec_inlinePlan`. -/
-public theorem vibesat_linked_scc_chunks_fnSpec {T : Target} {L : TargetLayout T}
+public theorem vibesat_linked_scc_chunks_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
@@ -766,7 +766,7 @@ public theorem vibesat_linked_scc_chunks_fnSpec {T : Target} {L : TargetLayout T
     (Target.FnSpec.mono_stack T hguest hble hmax)
 
 /-- Generic `LinkedCertScc` linking (`Arisca.WasmFull.linked_certScc_full_fnSpec` analog). -/
-public theorem vibesat_linked_certScc_fnSpec {T : Target} {L : TargetLayout T}
+public theorem vibesat_linked_certScc_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
@@ -818,7 +818,7 @@ public theorem vibesat_linked_certScc_fnSpec {T : Target} {L : TargetLayout T}
 
 /-- Acyclic `LinkedCert` composition linking any `guestCert` for `topoMod` (`[]` externs) with
 `hostCert` (`vibesatHostInlMod`) over any host `h` containing both code streams. -/
-public theorem vibesat_linked_fnSpec {T : Target} {L : TargetLayout T}
+public theorem vibesat_linked_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
@@ -978,7 +978,7 @@ public theorem vibesatClosedHost_labelsUnique {T : Target} (L : TargetLayout T)
     omega
 
 /-- Closed concrete-binary linking combining `guestCert` and `hostCert` onto `vibesatClosedHost`. -/
-public theorem vibesat_closed_linked_fnSpec {T : Target} (L : TargetLayout T)
+public theorem vibesat_closed_linked_fnSpec {T : Target} [PostPairOk T] (L : TargetLayout T)
     {lt : LegalTarget} (hcl : Rega.LabelClean T.toIsa) {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))

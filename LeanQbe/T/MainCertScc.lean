@@ -73,7 +73,7 @@ theorem supportsAll_budget_leaf (lt : LegalTarget) (bfs : List BudgetFn)
             checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h mf.ext bfn with
       | .ok c, true =>
         match compileModuleBudgetRecAuxSupp I lt raBytes recSigs extCallees exits nX bfs hs with
-        | .ok cs => .ok (c ++ cs) | .error e => .error e
+        | .ok cs => .ok (I.postPair c ++ cs) | .error e => .error e
       | .error e, _ => .error s!"{f.name}: {e}"
       | _, false => .error s!"{f.name}: budget check failed"
     else .error s!"{f.name}: unsupported source op for target"
@@ -151,7 +151,7 @@ structure FlatBudgetFn where
               checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h ext fakeBfn with
         | .ok c, true =>
           match compileModuleBudgetRecAuxFlat I lt raBytes recSigs extCallees exits nX bfs hs with
-          | .ok cs => .ok (c ++ cs) | .error e => .error e
+          | .ok cs => .ok (I.postPair c ++ cs) | .error e => .error e
         | .error e, _ => .error s!"{f.name}: {e}"
         | _, false => .error s!"{f.name}: budget check failed"
       else .error s!"{f.name}: unsupported source op for target"
@@ -399,7 +399,8 @@ private theorem mem_chunk_of_mem_sccChunksFns {T : Target} {lt : LegalTarget}
         exact ⟨c', List.mem_cons_of_mem _ hc', hfc'⟩
 
 /-- General linked-host `FnSpec` over `cert.sem Γ₀`. -/
-theorem fnSpec_linked (cert : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs)
+theorem fnSpec_linked [PostPairOk T]
+    (cert : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs)
     (Γ₀ : Env) (hnd_ext : (extSigs.map Prod.fst).Nodup)
     (hdisj_ext : ∀ nm ∈ mod.fns.map Fn.name, nm ∉ extSigs.map Prod.fst)
     (hwf : ∀ f ∈ mod.fns, f.Wf)
@@ -421,7 +422,7 @@ theorem fnSpec_linked (cert : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBo
 
 /-- Self-contained (`ext₀ = []`, `extSigs = []`) whole-module `Defined` + `FnSpec` on
 `cert.host` against canonical `cert.sem`. -/
-theorem fnSpec_host (cert : LinkedCertScc T L lt hcl mod [] exits nX maxBound [])
+theorem fnSpec_host [PostPairOk T] (cert : LinkedCertScc T L lt hcl mod [] exits nX maxBound [])
     (hwf : ∀ f ∈ mod.fns, f.Wf) {f : Fn} (hf : f ∈ mod.fns) :
     T.Defined cert.host f.name ∧
       T.FnSpec cert.host f.name
@@ -433,7 +434,8 @@ theorem fnSpec_host (cert : LinkedCertScc T L lt hcl mod [] exits nX maxBound []
 
 /-- Source-level `Defined` + `FnSpec` on `cert.host` (`ext₀ = []`, `extSigs = []`) for any user
 specification `spec` lying below `cert.sem`. -/
-theorem fnSpec_host_src_of_le (cert : LinkedCertScc T L lt hcl mod [] exits nX maxBound [])
+theorem fnSpec_host_src_of_le [PostPairOk T]
+    (cert : LinkedCertScc T L lt hcl mod [] exits nX maxBound [])
     (hwf : ∀ f ∈ mod.fns, f.Wf) {f : Fn} (hf : f ∈ mod.fns) (spec : Spec f.as f.rs)
     (has : lt.legalSig f.as = f.as) (hrs : lt.legalSig f.rs = f.rs)
     (hnoex : ∀ args m Q X X', spec args m Q X → spec args m Q X')
@@ -528,7 +530,7 @@ theorem run_ret1_i64 (cert : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBou
     hQ hbound
 /-- Closed end-to-end `Eventually` theorem from `cert.sem` to `cert.host` execution for any
 non-exiting `i64`-returning function `f ∈ mod.fns` (`ext₀ = []`, `extSigs = []`). -/
-theorem eventually_ret1_i64_of_le
+theorem eventually_ret1_i64_of_le [PostPairOk T]
     (cert : LinkedCertScc T L lt hcl mod [] exits nX maxBound [])
     (I : TargetInit T maxStack maxMem) (hwf : ∀ f ∈ mod.fns, f.Wf)
     {f : Fn} (hf : f ∈ mod.fns) (hret : f.rs = [i64])

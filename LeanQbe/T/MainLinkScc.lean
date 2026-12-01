@@ -84,12 +84,13 @@ theorem legalEnv_pullEnv_le (lt : LegalTarget) {G : Env}
   exact hconseq f (lt.legalSig as) (lt.legalSig bs) (encodeTup lt as xs) m
     (legalPost lt P) Q' (legalXPost lt E) X' hQ' hX hpull
 
-private theorem compileFn_body_correct (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+private theorem compileFn_body_correct (T : Target) [PostPairOk T] (host : T.mach.Host)
+    (lt : LegalTarget)
     (hints : T.toIsa.Hints) (E : Rega.Ext) (f : Fn) (Γcall : Env) (n nX : Nat) (bound : Sym → Nat)
     {code : List T.Directive} {k₀ : Nat} (hwf : f.Wf)
     (hsupp : (f.earlyOpt).body.supportsSource lt = true)
     (hl : Rega.lowerFn T.toIsa hints E (f.mid lt) = .ok code)
-    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hc : (T.toIsa.postPair code).IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
     (hfr : Rega.effFrame T.toIsa hints E ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
     (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
       T.FnSpec host g (legalEnv lt Γcall g as bs) (bound g) nX ∧
@@ -102,7 +103,7 @@ private theorem compileFn_body_correct (T : Target) (host : T.mach.Host) (lt : L
   have hspec : T.FnSpec host f.name (fun args' m' Q' X' =>
       args' = encodeTup lt f.as xs ∧ m' = m ∧
       Q' = legalPost lt P ∧ X' = legalXPost lt E') n nX := by
-    refine Target.FnSpec.of_spec T (Rega.lowerFn_correct T host hints E (f.mid lt)
+    refine Target.FnSpec.of_spec T (PostPairOk.lowerFn_correct host hints E (f.mid lt)
       (legalEnv lt Γcall) n nX bound (fn_mid_wf hwf) hl hc hu hfr hn hcal hex) ?_
     rintro args' m' Q' X' ⟨rfl, hm, rfl, rfl⟩; subst m'
     exact @fn_mid_spec lt f hwf hsupp Γcall xs (encodeTup lt f.as xs) rfl m P E'
@@ -233,7 +234,7 @@ and `checkLinkSccList`. -/
           checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h mf.ext bfn with
     | .ok c, true =>
       match compileModuleBudgetRecAux I lt raBytes recSigs extCallees exits nX bfs hs with
-      | .ok cs => .ok (c ++ cs) | .error e => .error e
+      | .ok cs => .ok (I.postPair c ++ cs) | .error e => .error e
     | .error e, _ => .error s!"{f.name}: {e}"
     | _, false => .error s!"{f.name}: frame/callee budget exceeded or unknown callee/exit"
   | _, _ => .error "compileModuleBudgetRec: fn/hints length mismatch"
@@ -332,7 +333,7 @@ private def budgetLoopStep (I : Isa) (lt : LegalTarget) (raBytes : Nat) (recSigs
   let f := bfn.toFn; let mf := f.mid lt
   match Rega.lowerFn I h mf.ext mf,
         checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h mf.ext bfn with
-  | .ok c, true => .ok (c, ())
+  | .ok c, true => .ok (I.postPair c, ())
   | .error e, _ => .error s!"{f.name}: {e}"
   | _, false => .error s!"{f.name}: frame/callee budget exceeded or unknown callee/exit"
 
@@ -428,7 +429,10 @@ theorem compile_of_compileModuleBudgetRec {I : Isa} {lt : LegalTarget} {raBytes 
           (bfs.map fun b => (b.toFn.name, lt.legalSig b.toFn.as, lt.legalSig b.toFn.rs))
           extCallees exits nX hint (bfn.toFn.mid lt).ext bfn with
       | false => simp [hl, hc] at hst
-      | true => simp only [hl, hc, Except.ok.injEq, Prod.mk.injEq] at hst; rw [← hst.1]; exact hl
+      | true =>
+        simp only [hl, hc, Except.ok.injEq, Prod.mk.injEq] at hst
+        rw [← hst.1]
+        simp [compileFn, hl]
 
 theorem compileModuleBudgetRec_bounds_le {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
@@ -450,7 +454,7 @@ private theorem compileModuleBudgetRecAux_mem {I : Isa} {lt : LegalTarget} {raBy
     (h : compileModuleBudgetRecAux I lt raBytes recSigs extCallees exits nX bfs hints = .ok code) :
     ∀ bfn ∈ bfs, ∃ hint c k_f,
       Rega.lowerFn I hint (bfn.toFn.mid lt).ext (bfn.toFn.mid lt) = .ok c ∧
-      c.IsInfixAt code k_f ∧ k_f ≤ code.length ∧
+      (I.postPair c).IsInfixAt code k_f ∧ k_f ≤ code.length ∧
       checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX hint
         (bfn.toFn.mid lt).ext bfn = true := by
   rw [compileModuleBudgetRecAux_eq_loop] at h; intro bfn hbfn
@@ -458,13 +462,13 @@ private theorem compileModuleBudgetRecAux_mem {I : Isa} {lt : LegalTarget} {raBy
   dsimp only [budgetLoopStep] at hst
   cases hl : Rega.lowerFn I hint (bfn.toFn.mid lt).ext (bfn.toFn.mid lt) with
   | error _ => simp [hl] at hst
-  | ok _ =>
+  | ok c0 =>
       cases hc : checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX hint
           (bfn.toFn.mid lt).ext bfn with
       | false => simp [hl, hc] at hst
       | true =>
           simp only [hl, hc, Except.ok.injEq, Prod.mk.injEq] at hst
-          rcases hst with ⟨rfl, _⟩; exact ⟨hint, _, k_f, hl, hinf, hklen, hc⟩
+          rcases hst with ⟨rfl, _⟩; exact ⟨hint, c0, k_f, hl, hinf, hklen, hc⟩
 
 theorem compileModuleBudgetRec_labelsUnique {T : Target} (hcl : Rega.LabelClean T.toIsa)
     {lt : LegalTarget} {raBytes : Nat} {extCallees : List (SigEntry × Nat)}
@@ -692,7 +696,7 @@ private theorem legalEnv_budgetCallSlot_ext {BM : BudgetModule} {lt : LegalTarge
   · exact ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hsig, hΓ⟩
 
 /-- **Single-shot `BudgetEnv.lfp` SCC linking theorem (`link_scc_budget_lfp`).** -/
-theorem link_scc_budget_lfp {T : Target} {lt : LegalTarget}
+theorem link_scc_budget_lfp {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {bfs : List BudgetFn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     {exportBounds : List (Sym × Nat)}
@@ -757,11 +761,11 @@ theorem link_scc_budget_lfp {T : Target} {lt : LegalTarget}
   intro sb hsb bfn hbfn
   have hsb_cap : sb ≤ cap := by dsimp only [cap]; omega
   obtain ⟨hint, c, k_f, hl, hinf, hklen, _⟩ := compileModuleBudgetRecAux_mem haux bfn hbfn
-  exact ⟨defined_of_lowerFn (f := bfn.toFn.mid lt) hl (list_isInfixAt_trans hklen hinf hc),
+  exact ⟨defined_of_lowerFn_postPair (f := bfn.toFn.mid lt) hl (list_isInfixAt_trans hklen hinf hc),
     link_scc_extract_fnSpec fun xs₀ m P₀ E₀ hsem =>
       hlfp sb hsb_cap bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs₀ m P₀ E₀ hsem⟩
 
-theorem link_scc_budget_lfp_host {T : Target} {lt : LegalTarget}
+theorem link_scc_budget_lfp_host {T : Target} [PostPairOk T] {lt : LegalTarget}
     {exits : List Sym} {nX : Nat}
     {bfs : List BudgetFn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     {exportBounds : List (Sym × Nat)}
@@ -1120,7 +1124,8 @@ theorem semChunks_agree_earlier {T : Target} {lt : LegalTarget}
         hnot.2 (List.mem_append_right _ hmem) xs m Q X]
       exact c.sem_iff_of_not_mem hnot.1 hmem xs m Q X
 
-private theorem chunk_step_wp {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+private theorem chunk_step_wp {T : Target} [PostPairOk T] {lt : LegalTarget}
+    {exits : List Sym} {nX : Nat}
     (h : T.mach.Host) (c : Chunk T lt exits nX) (k₀ : Nat) (acc : List (SigEntry × Nat))
     (extSigs : List SigEntry) (Γcur : Env) (hinf_c : c.code.IsInfixAt (T.mach.prog h) k₀)
     (hu : T.LabelsUnique h)
@@ -1264,7 +1269,8 @@ private theorem chunk_sig_decomp {T : Target} {lt : LegalTarget} {exits : List S
       exact hnd_fns.2.2 g.name (List.mem_map_of_mem hg) g.name hm rfl
     · exact hacc_disj p hp_acc (by rw [List.map_append]; exact List.mem_append_right _ hm)
 
-theorem linkChunks_fnSpec {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+theorem linkChunks_fnSpec {T : Target} [PostPairOk T] {lt : LegalTarget}
+    {exits : List Sym} {nX : Nat}
     (h : T.mach.Host) (ext₀ : List (SigEntry × Nat)) (extSigs : List SigEntry) (Γ₀ : Env)
     (chunks : List (Chunk T lt exits nX)) (k₀ : Nat)
     (hc : (sccChunksCode chunks).IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
@@ -1316,7 +1322,7 @@ theorem linkChunks_fnSpec {T : Target} {lt : LegalTarget} {exits : List Sym} {nX
           (fun g hg => hsupp g (List.mem_append_right _ hg))
           hacc' hacc_uniq' hacc_disj' hexits c' hcs f hf
 
-theorem linkChunks_fnSpec_linked {T : Target} (L : TargetLayout T)
+theorem linkChunks_fnSpec_linked {T : Target} [PostPairOk T] (L : TargetLayout T)
     (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
     (ext₀ : List (SigEntry × Nat)) (extSigs : List SigEntry) (Γ₀ : Env)
     (chunks : List (Chunk T lt exits nX)) (hchk : checkLinkSccList L ext₀ chunks = true)
@@ -1344,7 +1350,7 @@ theorem linkChunks_fnSpec_linked {T : Target} (L : TargetLayout T)
     (fun _ hg => sccDefined_exit_host L ext₀ chunks hchk hg) c hc f hf
   rw [sccBound_eq_chunk chunks hnd_fns c hc (List.mem_map_of_mem hf)]; exact hres
 
-theorem linkChunks_fnSpec_host {T : Target} (L : TargetLayout T)
+theorem linkChunks_fnSpec_host {T : Target} [PostPairOk T] (L : TargetLayout T)
     (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
     (chunks : List (Chunk T lt exits nX)) (hchk : checkLinkSccList L [] chunks = true)
     (hcalls : checkChunksCalls exits [] chunks = true) (hwf : ∀ f ∈ sccChunksFns chunks, f.Wf)

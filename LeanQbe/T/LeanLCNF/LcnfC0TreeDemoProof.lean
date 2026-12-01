@@ -672,8 +672,8 @@ private theorem treeDemoSizeFn_mem_linked : treeDemoSizeFn ∈ treeDemoLinkedMod
 
 /-- Target-generic `T.Defined` + `T.FnSpec` bridge for `TreeDemo.treeSum`. -/
 theorem treeDemoCert_treeSum_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound : Nat}
     (cert : LinkedCertScc T L lt hcl treeDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (has : lt.legalSig [i64, i64] = [i64, i64])
     (hrs : lt.legalSig [i64] = [i64])
@@ -688,8 +688,8 @@ theorem treeDemoCert_treeSum_fnSpec
 
 /-- Target-generic `T.Defined` + `T.FnSpec` bridge for `TreeDemo.treeSize`. -/
 theorem treeDemoCert_treeSize_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound : Nat}
     (cert : LinkedCertScc T L lt hcl treeDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (has : lt.legalSig [i64, i64] = [i64, i64])
     (hrs : lt.legalSig [i64] = [i64])
@@ -704,8 +704,8 @@ theorem treeDemoCert_treeSize_fnSpec
 
 /-- Target-generic closed `Eventually` machine-execution bridge for `TreeDemo.treeSum`. -/
 theorem treeDemoCert_treeSum_eventually
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound maxStack maxMem : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound maxStack maxMem : Nat}
     (cert : LinkedCertScc T L lt hcl treeDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (I : TargetInit T maxStack maxMem)
     (has : lt.legalSig [i64, i64] = [i64, i64])
@@ -734,8 +734,8 @@ theorem treeDemoCert_treeSum_eventually
 
 /-- Target-generic closed `Eventually` machine-execution bridge for `TreeDemo.treeSize`. -/
 theorem treeDemoCert_treeSize_eventually
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound maxStack maxMem : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound maxStack maxMem : Nat}
     (cert : LinkedCertScc T L lt hcl treeDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (I : TargetInit T maxStack maxMem)
     (has : lt.legalSig [i64, i64] = [i64, i64])

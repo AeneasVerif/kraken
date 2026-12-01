@@ -111,7 +111,7 @@ def compileDirectModule (I : Isa) (raBytes : Nat)
           checkAndBoundExt I raBytes exits nX extCallees h ext with
     | .ok c, some b =>
       match compileDirectModule I raBytes ((mf.sig, b) :: extCallees) exits nX fs hs with
-      | .ok (cs, bs) => .ok (c ++ cs, (mf.name, b) :: bs)
+      | .ok (cs, bs) => .ok (I.postPair c ++ cs, (mf.name, b) :: bs)
       | .error e => .error e
     | .error e, _ => .error s!"{mf.name}: {e}"
     | _, none => .error s!"{mf.name}: unknown callee, undeclared exit, or stack overflow"
@@ -159,19 +159,20 @@ private theorem compileDirectModule_code_labels {T : Target} (hcl : Rega.LabelCl
         rcases hcm with ⟨rfl, rfl⟩
         obtain ⟨ih_mem, ih_uniq⟩ :=
           compileDirectModule_code_labels hcl raBytes exits nX hrest hnd.2 hok.2
-        have hc_mem : ∀ (i : Nat) (l : Sym), c[i]? = some (T.frame.label l) →
-            l = f.name ∨ ∃ a, l = Rega.lname f.name a := fun i l hi =>
-          Rega.lowerFn_label_mem hcl hl hi
-        have hc_uniq := Rega.lowerFn_labelsUnique hcl hl
+        have hc_mem : ∀ (i : Nat) (l : Sym),
+            (T.toIsa.postPair c)[i]? = some (T.frame.label l) →
+            l = f.name ∨ ∃ a, l = Rega.lname f.name a :=
+          lowerFn_postPair_label_mem hcl hl
+        have hc_uniq := lowerFn_postPair_labelsUnique hcl hl
         constructor
         · intro i l hi
-          by_cases hlt : i < c.length
+          by_cases hlt : i < (T.toIsa.postPair c).length
           · rw [List.getElem?_append_left hlt] at hi; exact ⟨f, List.mem_cons_self, hc_mem i l hi⟩
           · rw [List.getElem?_append_right (Nat.le_of_not_lt hlt)] at hi
-            obtain ⟨g, hg, hl'⟩ := ih_mem (i - c.length) l hi
+            obtain ⟨g, hg, hl'⟩ := ih_mem (i - (T.toIsa.postPair c).length) l hi
             exact ⟨g, List.mem_cons_of_mem f hg, hl'⟩
         · intro i j l hi hj
-          have disj : ∀ {i₁ j₁ : Nat}, c[i₁]? = some (T.frame.label l) →
+          have disj : ∀ {i₁ j₁ : Nat}, (T.toIsa.postPair c)[i₁]? = some (T.frame.label l) →
               cs[j₁]? = some (T.frame.label l) → False := by
             intro i₁ j₁ hi₁ hj₁
             obtain ⟨g, hg, hlg⟩ := ih_mem j₁ l hj₁
@@ -181,7 +182,8 @@ private theorem compileDirectModule_code_labels {T : Target} (hcl : Rega.LabelCl
             · exact lname_ne_cross hok.1 hgl.symm
             · exact lname_ne_cross hgok hgl
             · exact hnd.1 g hg (lname_inj_cross hok.1 hgok hgl).1.symm
-          by_cases hic : i < c.length <;> by_cases hjc : j < c.length
+          by_cases hic : i < (T.toIsa.postPair c).length <;>
+            by_cases hjc : j < (T.toIsa.postPair c).length
           · rw [List.getElem?_append_left hic] at hi
             rw [List.getElem?_append_left hjc] at hj
             exact hc_uniq i j l hi hj
@@ -191,11 +193,12 @@ private theorem compileDirectModule_code_labels {T : Target} (hcl : Rega.LabelCl
           · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
             rw [List.getElem?_append_left hjc] at hj
             exact absurd hj (fun h' => disj h' hi)
-          · have hi' : c.length ≤ i := Nat.le_of_not_lt hic
-            have hj' : c.length ≤ j := Nat.le_of_not_lt hjc
+          · have hi' : (T.toIsa.postPair c).length ≤ i := Nat.le_of_not_lt hic
+            have hj' : (T.toIsa.postPair c).length ≤ j := Nat.le_of_not_lt hjc
             rw [List.getElem?_append_right hi'] at hi
             rw [List.getElem?_append_right hj'] at hj
-            have heq := ih_uniq (i - c.length) (j - c.length) l hi hj
+            have heq := ih_uniq (i - (T.toIsa.postPair c).length)
+              (j - (T.toIsa.postPair c).length) l hi hj
             omega
       · cases hcm
     · cases hcm
@@ -253,7 +256,7 @@ theorem compileDirectModule_labelsUnique {T : Target} (hcl : Rega.LabelClean T.t
       have heq := nodup_getElem?_inj hnd_split.2.1 (hEx _ _ hi) (hEx _ _ hj)
       omega
 
-private theorem compileDirectModule_sound_aux (T : Target) (host : T.mach.Host)
+private theorem compileDirectModule_sound_aux (T : Target) [PostPairOk T] (host : T.mach.Host)
     (exits : List Sym) (nX : Nat) (hexits : ∀ g ∈ exits, T.Defined host g) (Γ : Env) :
     ∀ {fs : List Fn} {hints : List T.toIsa.Hints} {extCallees : List (SigEntry × Nat)}
       {code : List T.Directive} {bounds : List (Sym × Nat)} {k₀ : Nat},
@@ -318,9 +321,9 @@ private theorem compileDirectModule_sound_aux (T : Target) (host : T.mach.Host)
             rw [hbd_eq]; exact ⟨hext ((g, as, bs'), bg) hmem, hle⟩
           have hex : ∀ g, g ∈ mf.ext.exits → T.Defined host g ∧ nX ≤ b := fun g hg =>
             ⟨hexits g (hex_b g hg).1, (hex_b g hg).2⟩
-          have hfdef : T.Defined host mf.name := defined_of_lowerFn hl hc_inf
+          have hfdef : T.Defined host mf.name := defined_of_lowerFn_postPair hl hc_inf
           have hfspec : T.FnSpec host mf.name (Func.spec Γ mf.body) b nX :=
-            Rega.lowerFn_correct T host hint mf.ext mf Γ b nX bound
+            PostPairOk.lowerFn_correct host hint mf.ext mf Γ b nX bound
               hfwf hl hc_inf hu hfr hn hcal hex
           have hfspec' : T.FnSpec host mf.name (Γ mf.name mf.as mf.rs) b nX := fun xs m Q X hq =>
             hfspec xs m Q X (hfwp xs m Q X hq)
@@ -356,7 +359,7 @@ private theorem compileDirectModule_sound_aux (T : Target) (host : T.mach.Host)
 
 /-- Top-level soundness for `compileDirectModule` over any already-mid-compiled function list
 whose functions satisfy `Fn.Wf` and `Func.wp Γ`. -/
-theorem compileDirectModule_sound (T : Target) (host : T.mach.Host)
+theorem compileDirectModule_sound (T : Target) [PostPairOk T] (host : T.mach.Host)
     (Γ : Env) (fs : List Fn) (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (hints : List T.toIsa.Hints) (code : List T.Directive) (bounds : List (Sym × Nat)) (k₀ : Nat)
     (hcm : compileDirectModule T.toIsa T.frame.raBytes extCallees exits nX fs hints =
@@ -491,7 +494,7 @@ private theorem midPolicy_fn_spec {lt : LegalTarget} {M : Module} {Γ : Env}
 /-- End-to-end compilation soundness for `compileLateInlined` (`Module.midThenLateInline` +
 `compileDirectModule`), proving `T.Defined` and `T.FnSpec` at `legalEnv lt (Env.ofModule M Γ)`
 for any `ModuleOk Γ M`. -/
-theorem compileLateInlined_sound (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+theorem compileLateInlined_sound (T : Target) [PostPairOk T] (host : T.mach.Host) (lt : LegalTarget)
     (M : Module) (policyOf : Sym → SnippetOptPolicy) (inlPol : InlinePolicy) (Γ : Env)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (hints : List T.toIsa.Hints) (code : List T.Directive) (bounds : List (Sym × Nat)) (k₀ : Nat)

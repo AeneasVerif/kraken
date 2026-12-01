@@ -47,7 +47,8 @@ theorem relinkChunkListCover_hints {T : Target} {lt : LegalTarget} {exits : List
 
 /-- Target-generic `bv_solve_bytes_arisca` `FnSpec` discharging `baHostMod_ok` via
 `Bitblast.Proofs.AriscaFull.linked_certScc_bv_arisca_fnSpec`. -/
-theorem ba_linked_certScc_fnSpec_gen {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+theorem ba_linked_certScc_fnSpec_gen {T : Target} [PostPairOk T]
+    {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))

@@ -268,7 +268,8 @@ private theorem compileModule_bounds_map_fst {I : Isa} {lt : LegalTarget} {raByt
                   rcases h with ⟨_, rfl⟩
                   simpa using compileModule_bounds_map_fst hrest
 
-private theorem compileModule_spec_at (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+private theorem compileModule_spec_at (T : Target) [hpp : PostPairOk T] (host : T.mach.Host)
+    (lt : LegalTarget)
     (Γ_src : Env) (exits : List Sym) (nX : Nat)
     (hexits : ∀ g ∈ exits, T.Defined host g) :
     ∀ {fs : List Fn} {hints : List T.toIsa.Hints} {extCallees : List (SigEntry × Nat)}
@@ -340,10 +341,10 @@ private theorem compileModule_spec_at (T : Target) (host : T.mach.Host) (lt : Le
                   have hex : ∀ nm, nm ∈ (f.mid lt).ext.exits → T.Defined host nm ∧ nX ≤ b :=
                     fun nm hnm => ⟨hexits nm (hex_b nm hnm).1, (hex_b nm hnm).2⟩
                   have hfdef : T.Defined host f.name :=
-                    defined_of_lowerFn (f := f.mid lt) hl hc_inf
+                    defined_of_lowerFn_postPair (f := f.mid lt) hl hc_inf
                   have hfspec_mid :
                       T.FnSpec host f.name (Func.spec (legalEnv lt Γ_src) (f.mid lt).body) b nX :=
-                    Rega.lowerFn_correct T host hint (f.mid lt).ext (f.mid lt)
+                    hpp.lowerFn_correct host hint (f.mid lt).ext (f.mid lt)
                       (legalEnv lt Γ_src) b nX bound (fn_mid_wf (hwfAll f List.mem_cons_self))
                       hl hc_inf hu hfr hn hcal hex
                   rcases List.mem_cons.mp hg with rfl | hg'
@@ -390,7 +391,8 @@ private theorem compileModule_spec_at (T : Target) (host : T.mach.Host) (lt : Le
                         hext' hext_eq' hext_disj' (fun x hx => hΓ x (List.mem_cons_of_mem f hx)) hg'
                     exact ⟨bg, List.mem_cons_of_mem (f.name, b) hbgMem, hgdef, hgspec⟩
 
-private theorem compiled_lift_fnSpec {T : Target} {lt : LegalTarget} {exits : List Sym}
+private theorem compiled_lift_fnSpec {T : Target} [PostPairOk T] {lt : LegalTarget}
+    {exits : List Sym}
     {nX : Nat} {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : Compiled T lt [] exits nX fs hints maxBound)
     (Γ_src : Env) (hnd : (fs.map Fn.name).Nodup) (hwf : ∀ f ∈ fs, f.Wf)
@@ -638,7 +640,7 @@ private theorem regionEntry_to_targetSafe {T : Target} {C : AddrCodec T}
 
 /-- **Stage-0 End-to-End Compiled Soundness:** connects `checkAndLiftWitness` + `Compiled` on any
 `T : Target` to `embedTargetSafe` (and `TargetSafe T C M.host H_mach` at every region entry). -/
-theorem recoverCfg_compiled_sound {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem recoverCfg_compiled_sound {T : Target} [PostPairOk T] (C : AddrCodec T) {lt : LegalTarget}
     (cm : CodeMap) (wit : CfgWitness) (H : HaltPost) (H_mach : T.mach.State → Prop)
     {exits : List Sym} {nX : Nat} {hints : List T.toIsa.Hints} {maxBound : Nat}
     {fns : List Fn} {wRes : CodeMap}
@@ -727,7 +729,8 @@ theorem recoverCfg_compiled_sound {T : Target} (C : AddrCodec T) {lt : LegalTarg
 
 /-- **Stage-0 Read-Only Table Compiled Soundness:** handles `.memTableRo` regions guarded by
 `WitRoOk wit st.mem` (e.g. `threadedVM` ELIDED-BOUNDS RO dispatch tables). -/
-theorem recoverCfg_ro_compiled_sound {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem recoverCfg_ro_compiled_sound {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {lt : LegalTarget}
     (cm : CodeMap) (wit : CfgWitness) (H : HaltPost) (H_mach : T.mach.State → Prop)
     {exits : List Sym} {nX : Nat} {hints : List T.toIsa.Hints} {maxBound : Nat}
     {fns : List Fn} {wRes : CodeMap}
@@ -821,7 +824,8 @@ theorem recoverCfg_ro_compiled_sound {T : Target} (C : AddrCodec T) {lt : LegalT
 /-- **Stage-1 End-to-End Compiled Soundness:** connects `checkAndLiftContify` (with private
 stack-frame promotion and `ContifyRegion`) + `Compiled` on any `T : Target` to
 `embedTargetSafe` (and `TargetSafe T C M.host H_mach` at every region entry). -/
-theorem recoverCfg_contify_compiled_sound {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem recoverCfg_contify_compiled_sound {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {lt : LegalTarget}
     (cm : CodeMap) (wit : ContifyWitness) (H : HaltPost) (H_mach : T.mach.State → Prop)
     {exits : List Sym} {nX : Nat} {hints : List T.toIsa.Hints} {maxBound : Nat}
     {fns : List Fn} {wRes : CodeMap}
@@ -919,7 +923,7 @@ theorem recoverCfg_contify_compiled_sound {T : Target} (C : AddrCodec T) {lt : L
 /-- Direct execution corollary for `recoverCfg_compiled_sound`: from `cm.wp H rw.entryPc ⟨r₀, m₀⟩`
 and concrete machine entry frame `(s, ra, R)` matching `(r₀, m₀)`, execute `T.mach.step M.host`
 from `T.mach.labelAddr M.host rw.name` to `H_mach`. -/
-theorem recoverCfg_run_compiled {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem recoverCfg_run_compiled {T : Target} [PostPairOk T] (C : AddrCodec T) {lt : LegalTarget}
     {cm : CodeMap} {wit : CfgWitness} {H : HaltPost} {H_mach : T.mach.State → Prop}
     {exits : List Sym} {nX : Nat} {hints : List T.toIsa.Hints} {maxBound : Nat}
     {fns : List Fn} {wRes : CodeMap}
@@ -969,7 +973,8 @@ theorem recoverCfg_run_compiled {T : Target} (C : AddrCodec T) {lt : LegalTarget
 
 /-- Direct execution corollary for `recoverCfg_ro_compiled_sound` (guarding RO-table lookups
 with `WitRoOk wit m₀`). -/
-theorem recoverCfg_ro_run_compiled {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem recoverCfg_ro_run_compiled {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {lt : LegalTarget}
     {cm : CodeMap} {wit : CfgWitness} {H : HaltPost} {H_mach : T.mach.State → Prop}
     {exits : List Sym} {nX : Nat} {hints : List T.toIsa.Hints} {maxBound : Nat}
     {fns : List Fn} {wRes : CodeMap}
@@ -1017,7 +1022,8 @@ theorem recoverCfg_ro_run_compiled {T : Target} (C : AddrCodec T) {lt : LegalTar
   rwa [C.of_to] at hSafe
 
 /-- Direct execution corollary for `recoverCfg_contify_compiled_sound`. -/
-theorem recoverCfg_contify_run_compiled {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem recoverCfg_contify_run_compiled {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {lt : LegalTarget}
     {cm : CodeMap} {wit : ContifyWitness} {H : HaltPost} {H_mach : T.mach.State → Prop}
     {exits : List Sym} {nX : Nat} {hints : List T.toIsa.Hints} {maxBound : Nat}
     {fns : List Fn} {wRes : CodeMap}

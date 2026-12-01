@@ -240,7 +240,8 @@ private theorem hostAriscaFullMod_wpAll :
   exact (hostAriscaFullMod_ok.fnsOk pre f post hsplit).2.2 xs m Q X hsp
 
 private theorem hostCert_entries_of_guestFnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {guestBound maxBH : Nat}
     (hostCert : LinkedCert T L lt hcl hostAriscaFullMod
       [(wasmGuestExtern.sig, guestBound)] [] 0 maxBH)
@@ -407,7 +408,8 @@ using `Target.FnSpec.mono_stack` so `hostCert` can fix any uniform `guestBound`
 (`guestCert.bound "arisca_wasm_solve_aig" ≤ guestBound`), producing verified `T.FnSpec` contracts
 for both `"arisca_full_solve_and_check_aig"` and `"arisca_full_solve_and_check_bytes"`. -/
 theorem linked_full_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
@@ -476,7 +478,8 @@ Composes ANY multi-chunk `.acyc` compilation `guestChunks : List (Chunk T lt [] 
 host `h` (`IsInfixAt` + `LabelsUnique`), yielding verified `T.FnSpec` contracts for BOTH
 `"arisca_full_solve_and_check_aig"` and `"arisca_full_solve_and_check_bytes"`. -/
 theorem linked_scc_chunks_full_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
@@ -590,7 +593,8 @@ Directly composes a `LinkedCertScc` guest certificate (whose chunks are `.acyc` 
 come from `(lowerModule wm).fns`) with `hostCert` on any shared host `h` (e.g. a live `.so` binary
 host bridged via `LinkedCertScc.{code_infix_of_prog, labelsUnique_of_prog}`). -/
 theorem linked_certScc_full_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
@@ -700,7 +704,8 @@ invoking `"arisca_full_solve_and_check_bytes"` on `h` preserves host
 outcome (`0`/`1`/`2`), and `ret = 20#64 → spec.toNat ≤ 2 ∧ ariscaCircuitProp (spec.setWidth 32) g`.
 -/
 theorem linked_full_bytes_sound
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))

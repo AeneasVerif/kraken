@@ -581,8 +581,8 @@ private theorem mutRecDemoForestFn_mem_linked :
     (List.mem_map_of_mem (List.mem_cons_of_mem _ List.mem_cons_self))
 
 theorem mutRecDemoCert_roseSum_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound : Nat}
     (cert : LinkedCertScc T L lt hcl mutRecDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (has : lt.legalSig [i64, i64] = [i64, i64]) (hrs : lt.legalSig [i64] = [i64])
     (hsem : ∀ xs m Q X, roseSumSpec mutRecDemoDepthBudget xs m Q X →
@@ -595,8 +595,8 @@ theorem mutRecDemoCert_roseSum_fnSpec
     (fun _ _ _ _ _ h => h) hsem
 
 theorem mutRecDemoCert_forestSum_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound : Nat}
     (cert : LinkedCertScc T L lt hcl mutRecDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (has : lt.legalSig [i64, i64] = [i64, i64]) (hrs : lt.legalSig [i64] = [i64])
     (hsem : ∀ xs m Q X, forestSumSpec mutRecDemoDepthBudget xs m Q X →
@@ -609,8 +609,8 @@ theorem mutRecDemoCert_forestSum_fnSpec
     (fun _ _ _ _ _ h => h) hsem
 
 theorem mutRecDemoCert_roseSum_eventually
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound maxStack maxMem : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound maxStack maxMem : Nat}
     (cert : LinkedCertScc T L lt hcl mutRecDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (I : TargetInit T maxStack maxMem)
     (has : lt.legalSig [i64, i64] = [i64, i64]) (hrs : lt.legalSig [i64] = [i64])
@@ -637,8 +637,8 @@ theorem mutRecDemoCert_roseSum_eventually
     (boxNat (MutRecDemo.roseSum r)) hbs hargs hsp (fun _ _ h => h) hbound
 
 theorem mutRecDemoCert_forestSum_eventually
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound maxStack maxMem : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound maxStack maxMem : Nat}
     (cert : LinkedCertScc T L lt hcl mutRecDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (I : TargetInit T maxStack maxMem)
     (has : lt.legalSig [i64, i64] = [i64, i64]) (hrs : lt.legalSig [i64] = [i64])

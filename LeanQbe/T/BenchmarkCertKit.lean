@@ -61,7 +61,7 @@ theorem legalSig_six_i64 {lt : LegalTarget} (hi64 : lt.legalSig [i64] = [i64]) :
     List.nil_append]
 
 /-- Generic closed `FnSpec` wrapper for single-function modules `{ fns := [f] }`. -/
-theorem single_fnspec_gen {T : Target} {lt : LegalTarget} {maxBound : Nat}
+theorem single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {maxBound : Nat}
     {f : Fn} {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] [] 0 [f] hints maxBound)
     (hh : T.mach.Host) (Γ : Env)
