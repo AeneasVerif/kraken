@@ -282,3 +282,5 @@ LeanQbeTest.T.RegaLitmusTest LeanQbe.T.RegaLitmus.addrCall_nonvacuous
 LeanQbeTest.T.CompilerAuditSpec CompilerAuditSpec.audit_late_cfg_wf
 LeanQbeTest.T.CompilerAuditSpec CompilerAuditSpec.audit_late_cfg
 LeanQbeTest.T.CompilerAuditSpec CompilerAuditSpec.audit_rec_elide
+LeanQbeTest.T.NativeBvSolveSpecTest LeanQbeTest.T.NativeBvSolveSpecTest.nv_unsat_of_post
+LeanQbeTest.T.NativeBvSolveSpecTest LeanQbeTest.T.NativeBvSolveSpecTest.big_unsat_of_post

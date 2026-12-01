@@ -179,9 +179,45 @@ the next label, collected `(program string, label index)` pairs. -/
   | e :: es, h :: hs =>
     decide (h ≤ nLabels) && (t.get? h).map (·.off) == some e.2 && entriesOk t nLabels es hs
 
+/-- Expected pairs for a list of label indices. -/
+@[expose] public def ImageWitness.expectedOf (t : LabelTree) (ks : List Nat) :
+    List (String × Nat) :=
+  ks.map fun k => (t.name k, k)
+
 /-- Expected pairs. -/
 @[expose] public def ImageWitness.expected (w : ImageWitness) : List (String × Nat) :=
-  w.syms.map fun k => (w.labels.name k, k)
+  ImageWitness.expectedOf w.labels w.syms
+
+/-- Number of `.instr` directives in a program. -/
+@[expose] public def instrCount : _root_.Program → Nat
+  | [] => 0
+  | .instr _ :: ds => instrCount ds + 1
+  | _ :: ds => instrCount ds
+
+/-- Key of the label at rank `r` in `t` (`0` if missing). -/
+@[expose] public def sortedLastKey (t : LabelTree) (r : Nat) : Nat :=
+  match t.get? r with
+  | some a => match t.get? a.sorted with | some e => codeKey e.codes | none => 0
+  | none => 0
+
+/-- Per-chunk validation witness: `ds` consumes `hs` hints and runs `checkDirs` from
+`(pc₀, br₀, li₀, [])` to `(pc₁, br₁, li₁, ImageWitness.expectedOf t syms)`. -/
+public structure DirChunkOk (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
+    (ds : _root_.Program) (hs : List Nat) (pc₀ pc₁ br₀ br₁ li₀ li₁ : Nat)
+    (syms : List Nat) : Prop where
+  lenOk : hs.length = instrCount ds
+  dirsOk : checkDirs rc t nL n ds hs pc₀ br₀ li₀ [] =
+    some (pc₁, br₁, li₁, ImageWitness.expectedOf t syms)
+
+/-- Composable `Prop`-only chain of validated program chunks from `(pc₀, br₀, li₀)` to
+`(pc₁, br₁, li₁)`. -/
+@[expose] public def DirChainOk (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
+    List _root_.Program → Nat → Nat → Nat → Nat → Nat → Nat → Prop
+  | [], pc₀, pc₁, br₀, br₁, li₀, li₁ => pc₀ = pc₁ ∧ br₀ = br₁ ∧ li₀ = li₁
+  | ds :: rest, pc₀, pc₁, br₀, br₁, li₀, li₁ =>
+    ∃ hs syms pcMid brMid liMid,
+      DirChunkOk rc t nL n ds hs pc₀ pcMid br₀ brMid li₀ liMid syms ∧
+      DirChainOk rc t nL n rest pcMid pc₁ brMid br₁ liMid li₁
 
 /-- The image validator. -/
 @[expose] public def checkImage (rc : RelaxChoices) (prog : _root_.Program) (w : ImageWitness)
@@ -250,6 +286,44 @@ private theorem sortedFrom_spec (t : LabelTree) :
         · obtain ⟨a', e', ha', he', hval', hlt, hnext⟩ := ih' r' (by omega) (by omega)
           refine ⟨a', e', ha', he', hval', Nat.lt_trans hprev hlt, fun r'' h3 h4 => ?_⟩
           exact hnext r'' h3 (by omega)
+
+/-- Split `sortedFrom t (f₁ + f₂) r prev` at `f₁ > 0` for chunked label-order checks. -/
+public theorem sortedFrom_add (t : LabelTree) (f₁ f₂ : Nat) (hf₁ : 0 < f₁) (r prev : Nat) :
+    sortedFrom t (f₁ + f₂) r prev =
+      (sortedFrom t f₁ r prev &&
+        sortedFrom t f₂ (r + f₁) (sortedLastKey t (r + f₁ - 1))) := by
+  induction f₁ generalizing r prev with
+  | zero => omega
+  | succ f₁' ih =>
+    rw [Nat.add_right_comm]
+    cases f₁' with
+    | zero =>
+      simp only [Nat.zero_add, Nat.add_sub_cancel]
+      cases ha : t.get? r with
+      | none => simp [sortedFrom, ha]
+      | some a =>
+        cases he : t.get? a.sorted with
+        | none => simp [sortedFrom, ha, he]
+        | some e =>
+          simp only [sortedFrom, ha, he, sortedLastKey, Bool.and_true, Bool.and_assoc]
+    | succ k =>
+      cases ha : t.get? r with
+      | none => simp [sortedFrom, ha]
+      | some a =>
+        cases he : t.get? a.sorted with
+        | none => simp [sortedFrom, ha, he]
+        | some e =>
+          have ih' := ih (by omega) (r + 1) (codeKey e.codes)
+          rw [sortedFrom]; simp only [ha, he]
+          conv => rhs; lhs; rw [sortedFrom]; simp only [ha, he]
+          rw [ih', show r + 1 + (k + 1) = r + (k + 1 + 1) from by omega, ← Bool.and_assoc]
+
+/-- Combine two adjacent `sortedFrom` slices into `sortedFrom t (f₁ + f₂) r prev = true`. -/
+public theorem sortedFrom_add_of {t : LabelTree} {f₁ f₂ : Nat} (hf₁ : 0 < f₁) {r prev : Nat}
+    (h₁ : sortedFrom t f₁ r prev = true)
+    (h₂ : sortedFrom t f₂ (r + f₁) (sortedLastKey t (r + f₁ - 1)) = true) :
+    sortedFrom t (f₁ + f₂) r prev = true := by
+  rw [sortedFrom_add t f₁ f₂ hf₁ r prev, h₁, h₂]; rfl
 
 /-- Two table entries with the same name are the same entry. -/
 private theorem label_index_unique {t : LabelTree} {N : Nat} (hs : sortedFrom t N 1 0 = true)
@@ -446,8 +520,8 @@ private theorem encodeDirectiveAt_target_congr {rc : RelaxChoices} {L L' : Strin
 /-! ## 5. Soundness of the Walk -/
 
 /-- What a successful walk establishes about directive `d` at index `j`. -/
-private def DirFact (rc : RelaxChoices) (prog : _root_.Program) (base : Int64) (t : LabelTree)
-    (N n j : Nat) : _root_.Directive → Prop
+private def DirFact (rc : RelaxChoices) (prog : _root_.Program) (base : Int64)
+    (t : LabelTree) (N n j : Nat) : _root_.Directive → Prop
   | .label l => ∃ e, t.get? (lblIdx prog j) = some e ∧ l = strOf e.codes ∧
       e.off = offAt rc prog base j ∧ e.rank ≤ N ∧
       (t.get? e.rank).map (·.sorted) = some (lblIdx prog j)
@@ -606,14 +680,210 @@ private theorem checkDirs_sound (rc : RelaxChoices) (prog : _root_.Program) (bas
                 exact hemit
               · cases h
 
-/-! ## 6. Soundness of `checkImage` -/
+/-! ## 6. Soundness of `checkImage` and Chunked Chains -/
 
-private theorem expected_name (w : ImageWitness) :
-    ∀ p ∈ w.expected, p.1 = w.labels.name p.2 := by
+/-- Every pair produced by `ImageWitness.expectedOf t ks` names row `p.2` in `t`. -/
+public theorem ImageWitness.mem_expectedOf (t : LabelTree) (ks : List Nat) :
+    ∀ p ∈ ImageWitness.expectedOf t ks, p.1 = t.name p.2 := by
   intro p hp
-  simp only [ImageWitness.expected, List.mem_map] at hp
+  simp only [ImageWitness.expectedOf, List.mem_map] at hp
   obtain ⟨k, _, rfl⟩ := hp
   rfl
+
+private theorem expected_name (w : ImageWitness) :
+    ∀ p ∈ w.expected, p.1 = w.labels.name p.2 :=
+  ImageWitness.mem_expectedOf w.labels w.syms
+
+/-- Shifting the initial accumulator `acc₁` of `checkDirs` by `++ acc₂` appends `++ acc₂` to the
+output list. -/
+public theorem checkDirs_acc_shift (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
+    ∀ (ds : _root_.Program) (hs : List Nat) (pc br li : Nat)
+      (acc₁ acc₂ col : List (String × Nat)) {pc' br' li' : Nat},
+      checkDirs rc t nL n ds hs pc br li acc₁ = some (pc', br', li', col) →
+      checkDirs rc t nL n ds hs pc br li (acc₁ ++ acc₂) = some (pc', br', li', col ++ acc₂) := by
+  intro ds
+  induction ds with
+  | nil =>
+    intro hs pc br li acc₁ acc₂ col pc' br' li' h
+    simp only [checkDirs, Option.some.injEq, Prod.mk.injEq] at h ⊢
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  | cons d rest ih =>
+    intro hs pc br li acc₁ acc₂ col pc' br' li' h
+    cases d with
+    | label l =>
+      simp only [checkDirs] at h ⊢
+      cases hg : t.get? li with
+      | none => simp [hg] at h
+      | some e =>
+        simp only [hg] at h ⊢
+        split at h
+        · next hc => simp only [hc]; exact ih hs pc br (li + 1) ((l, li) :: acc₁) acc₂ col h
+        · cases h
+    | byteArray a =>
+      simp only [checkDirs] at h ⊢
+      split at h
+      · next hsl =>
+        simp only [hsl, ↓reduceIte]
+        exact ih hs (pc + a.data.toList.length) br li acc₁ acc₂ col h
+      · cases h
+    | word w e =>
+      simp only [checkDirs] at h ⊢
+      cases hew : evalWordBytesX64 w e with
+      | none => simp [hew] at h
+      | some bs =>
+        simp only [hew] at h ⊢
+        split at h
+        · next hsl =>
+          simp only [hsl, ↓reduceIte]
+          exact ih hs (pc + bs.length) br li acc₁ acc₂ col h
+        · cases h
+    | instr ins =>
+      cases hs with
+      | nil => simp [checkDirs] at h
+      | cons hh hs' =>
+        simp only [checkDirs] at h ⊢
+        cases ht : instrTarget ins with
+        | some sym =>
+          simp only [ht] at h ⊢
+          cases hg : (if hh ≤ nL then t.get? hh else none) with
+          | none => simp [hg] at h
+          | some e =>
+            simp only [hg] at h ⊢
+            cases henc : encodeDirectiveAt rc (fun _ => some e.off) pc br (.instr ins) with
+            | error _ => simp [henc] at h
+            | ok r =>
+              rcases r with ⟨bs, br'⟩
+              simp only [henc] at h ⊢
+              split at h
+              · next hsl =>
+                simp only [hsl, ↓reduceIte]
+                exact ih hs' (pc + bs.length) br' li ((sym, hh) :: acc₁) acc₂ col h
+              · cases h
+        | none =>
+          simp only [ht] at h ⊢
+          cases henc : encodeDirectiveAt rc (hintLookup t nL hh) pc br (.instr ins) with
+          | error _ => simp [henc] at h
+          | ok r =>
+            rcases r with ⟨bs, br'⟩
+            simp only [henc] at h ⊢
+            split at h
+            · next hsl =>
+              simp only [hsl, ↓reduceIte]
+              exact ih hs' (pc + bs.length) br' li acc₁ acc₂ col h
+            · cases h
+
+/-- Starting `checkDirs` from `acc` instead of `[]` appends `acc` onto the collected pairs. -/
+public theorem checkDirs_acc (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
+    (ds : _root_.Program) (hs : List Nat) (pc br li : Nat)
+    (acc col : List (String × Nat)) {pc' br' li' : Nat}
+    (h : checkDirs rc t nL n ds hs pc br li [] = some (pc', br', li', col)) :
+    checkDirs rc t nL n ds hs pc br li acc = some (pc', br', li', col ++ acc) :=
+  checkDirs_acc_shift rc t nL n ds hs pc br li [] acc col h
+
+/-- Append composition for `checkDirs` when `hs₁.length = instrCount ds₁`. -/
+public theorem checkDirs_append_of (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
+    ∀ {ds₁ ds₂ : _root_.Program} {hs₁ hs₂ : List Nat},
+      hs₁.length = instrCount ds₁ →
+      ∀ {pc₀ pc₁ pc₂ br₀ br₁ br₂ li₀ li₁ li₂ : Nat} {acc col₁ col₂ : List (String × Nat)},
+        checkDirs rc t nL n ds₁ hs₁ pc₀ br₀ li₀ acc = some (pc₁, br₁, li₁, col₁) →
+        checkDirs rc t nL n ds₂ hs₂ pc₁ br₁ li₁ col₁ = some (pc₂, br₂, li₂, col₂) →
+        checkDirs rc t nL n (ds₁ ++ ds₂) (hs₁ ++ hs₂) pc₀ br₀ li₀ acc =
+          some (pc₂, br₂, li₂, col₂) := by
+  intro ds₁
+  induction ds₁ with
+  | nil =>
+    intro ds₂ hs₁ hs₂ hlen pc₀ pc₁ pc₂ br₀ br₁ br₂ li₀ li₁ li₂ acc col₁ col₂ h₁ h₂
+    have hnil : hs₁ = [] := List.eq_nil_of_length_eq_zero (by simpa [instrCount] using hlen)
+    subst hnil
+    simp only [checkDirs, Option.some.injEq, Prod.mk.injEq] at h₁
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := h₁
+    exact h₂
+  | cons d rest ih =>
+    intro ds₂ hs₁ hs₂ hlen pc₀ pc₁ pc₂ br₀ br₁ br₂ li₀ li₁ li₂ acc col₁ col₂ h₁ h₂
+    cases d with
+    | label l =>
+      simp only [List.cons_append, checkDirs] at h₁ ⊢
+      cases hg : t.get? li₀ with
+      | none => simp [hg] at h₁
+      | some e =>
+        simp only [hg] at h₁ ⊢
+        split at h₁
+        · next hc => simp only [hc]; exact ih (by simpa [instrCount] using hlen) h₁ h₂
+        · cases h₁
+    | byteArray a =>
+      simp only [List.cons_append, checkDirs] at h₁ ⊢
+      split at h₁
+      · next hsl => simp only [hsl, ↓reduceIte]; exact ih (by simpa [instrCount] using hlen) h₁ h₂
+      · cases h₁
+    | word w e =>
+      simp only [List.cons_append, checkDirs] at h₁ ⊢
+      cases hew : evalWordBytesX64 w e with
+      | none => simp [hew] at h₁
+      | some bs =>
+        simp only [hew] at h₁ ⊢
+        split at h₁
+        · next hsl => simp only [hsl, ↓reduceIte]; exact ih (by simpa [instrCount] using hlen) h₁ h₂
+        · cases h₁
+    | instr ins =>
+      cases hs₁ with
+      | nil => simp [instrCount] at hlen
+      | cons hh hs₁' =>
+        have hlen' : hs₁'.length = instrCount rest := by
+          simp only [instrCount, List.length_cons, Nat.add_right_cancel_iff] at hlen; exact hlen
+        simp only [List.cons_append, checkDirs] at h₁ ⊢
+        cases ht : instrTarget ins with
+        | some sym =>
+          simp only [ht] at h₁ ⊢
+          cases hg : (if hh ≤ nL then t.get? hh else none) with
+          | none => simp [hg] at h₁
+          | some e =>
+            simp only [hg] at h₁ ⊢
+            cases henc : encodeDirectiveAt rc (fun _ => some e.off) pc₀ br₀ (.instr ins) with
+            | error _ => simp [henc] at h₁
+            | ok r =>
+              rcases r with ⟨bs, br'⟩
+              simp only [henc] at h₁ ⊢
+              split at h₁
+              · next hsl => simp only [hsl, ↓reduceIte]; exact ih hlen' h₁ h₂
+              · cases h₁
+        | none =>
+          simp only [ht] at h₁ ⊢
+          cases henc : encodeDirectiveAt rc (hintLookup t nL hh) pc₀ br₀ (.instr ins) with
+          | error _ => simp [henc] at h₁
+          | ok r =>
+            rcases r with ⟨bs, br'⟩
+            simp only [henc] at h₁ ⊢
+            split at h₁
+            · next hsl => simp only [hsl, ↓reduceIte]; exact ih hlen' h₁ h₂
+            · cases h₁
+
+private theorem dirChainOk_sound (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
+    ∀ (chunks : List _root_.Program) (pc₀ pc₁ br₀ br₁ li₀ li₁ : Nat)
+      (acc : List (String × Nat)),
+      (∀ p ∈ acc, p.1 = t.name p.2) →
+      DirChainOk rc t nL n chunks pc₀ pc₁ br₀ br₁ li₀ li₁ →
+      ∃ hs col,
+        checkDirs rc t nL n chunks.flatten hs pc₀ br₀ li₀ acc = some (pc₁, br₁, li₁, col) ∧
+        ∀ p ∈ col, p.1 = t.name p.2
+  | [], pc₀, pc₁, br₀, br₁, li₀, li₁, acc, hacc, ⟨hpc, hbr, hli⟩ => by
+    subst hpc hbr hli
+    exact ⟨[], acc, rfl, hacc⟩
+  | ds :: rest, pc₀, pc₁, br₀, br₁, li₀, li₁, acc, hacc,
+      ⟨hs, syms, pcMid, brMid, liMid, hchunk, hrest⟩ => by
+    have h₁ : checkDirs rc t nL n ds hs pc₀ br₀ li₀ acc =
+        some (pcMid, brMid, liMid, ImageWitness.expectedOf t syms ++ acc) :=
+      checkDirs_acc rc t nL n ds hs pc₀ br₀ li₀ acc _ hchunk.dirsOk
+    have hacc' : ∀ p ∈ ImageWitness.expectedOf t syms ++ acc, p.1 = t.name p.2 := by
+      intro p hp
+      rcases List.mem_append.mp hp with hp | hp
+      · exact ImageWitness.mem_expectedOf t syms p hp
+      · exact hacc p hp
+    obtain ⟨hsRest, col, h₂, hcol⟩ :=
+      dirChainOk_sound rc t nL n rest pcMid pc₁ brMid br₁ liMid li₁
+        (ImageWitness.expectedOf t syms ++ acc) hacc' hrest
+    exact ⟨hs ++ hsRest, col,
+      checkDirs_append_of rc t nL n hchunk.lenOk h₁ h₂, hcol⟩
 
 private theorem checkImage_parts {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
     {n len : Nat} {entries : List (String × Nat)}
@@ -712,81 +982,128 @@ private theorem sliceOk_extract {n len pc : Nat} {bs : List UInt8}
   exact (CodeImage.ofNat_text_slice_eq_iff .x86_64 n entries bs
     (by rw [byteLen_of_shiftRight_eq_one hsh]; exact hle)).mpr (by simpa [sliceOk] using h)
 
-/-- Everything a successful `checkImage` establishes, at one base address. -/
-private theorem checkImage_facts {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
-    {n len : Nat} {entries : List (String × Nat)}
-    (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) :
+/-- Everything a chain of validated chunks establishes, at one base address. -/
+private theorem checkImageFacts_of_chain
+    {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree} {nL n len : Nat}
+    {entries : List (String × Nat)} {entryHints hs : List Nat} {br₁ : Nat}
+    {col : List (String × Nat)}
+    (hsh : n >>> (8 * len) = 1) (hlen : len < 2 ^ 64)
+    (hsort : sortedFrom t nL 1 0 = true)
+    (hent : entriesOk t nL entries entryHints = true)
+    (hwalk : checkDirs rc t nL n prog hs 0 0 1 (entryPairs entries entryHints) =
+      some (len, br₁, nL + 1, col))
+    (hacc : ∀ p ∈ col, p.1 = t.name p.2) (base : Int64) :
     n >>> (8 * len) = 1 ∧ len < 2 ^ 64 ∧ offAt rc prog base prog.length = len ∧
-    (∀ j d, prog[j]? = some d → DirFact rc prog base w.labels w.nLabels n j d) ∧
+    (∀ j d, prog[j]? = some d → DirFact rc prog base t nL n j d) ∧
     (∀ (i j : Nat) (l : String),
       prog[i]? = some (.label l) → prog[j]? = some (.label l) → i = j) ∧
-    (∀ hh sym tpc, hintLookup w.labels w.nLabels hh sym = some tpc →
+    (∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
       ∃ k, prog[k]? = some (.label sym) ∧ offAt rc prog base k = tpc) ∧
     (∀ e ∈ entries, ∃ k, prog[k]? = some (.label e.1) ∧ offAt rc prog base k = e.2) := by
-  obtain ⟨hsh, hlen, hsorted, hent, br, hwalk⟩ := checkImage_parts h
-  obtain ⟨hpcF, hliF, hacc, hfacts⟩ := checkDirs_sound rc prog base w.labels w.nLabels n len br
-    (w.nLabels + 1) w.expected (expected_name w) prog w.hints 0 0 0 1 _ (Nat.zero_le _) rfl
+  obtain ⟨hpcF, hliF, hmem, hfacts⟩ := checkDirs_sound rc prog base t nL n len br₁
+    (nL + 1) col hacc prog hs 0 0 0 1 _ (Nat.zero_le _) rfl
     (by simp [offAt, Kraken.Executable.sizeBefore]) (by cases prog <;> rfl) (by simp [lblIdx])
     hwalk
-  have hfacts' : ∀ j d, prog[j]? = some d → DirFact rc prog base w.labels w.nLabels n j d :=
+  have hfacts' : ∀ j d, prog[j]? = some d → DirFact rc prog base t nL n j d :=
     fun j d hd => hfacts j d (Nat.zero_le _) hd
-  have hres : ∀ hh sym tpc, hintLookup w.labels w.nLabels hh sym = some tpc →
+  have hres : ∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
       ∃ k, prog[k]? = some (.label sym) ∧ offAt rc prog base k = tpc :=
     fun hh sym tpc hl => resolve_of_facts hfacts' hliF.symm hl
-  refine ⟨hsh, hlen, hpcF.symm, hfacts', labels_unique_of_facts hsorted hfacts', hres,
+  refine ⟨hsh, hlen, hpcF.symm, hfacts', labels_unique_of_facts hsort hfacts', hres,
     fun e he => ?_⟩
-  obtain ⟨hint, en, hmem, hle, hg, hoff⟩ := entriesOk_spec entries w.entryHints hent e he
-  have hname : e.1 = w.labels.name hint := expected_name w (e.1, hint) (hacc _ hmem)
+  obtain ⟨hint, en, hmem', hle, hg, hoff⟩ := entriesOk_spec entries entryHints hent e he
+  have hname : e.1 = t.name hint := hacc (e.1, hint) (hmem _ hmem')
   rw [LabelTree.name, hg] at hname
   exact hres hint e.1 e.2 (by simp [hintLookup, hle, hg, hname, hoff])
 
-/-- A validated image literal has exactly `len` bytes. -/
-public theorem checkImage_text_size {rc : RelaxChoices} {prog : _root_.Program}
-    {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
-    (h : checkImage rc prog w n len entries = some w.expected) (arch : NativeArch) :
-    (CodeImage.ofNat arch n entries).text.size = len :=
-  CodeImage.ofNat_text_size_of_shiftRight (checkImage_parts h).1
+/-- Prop-level summary of a validated image (from either single-shot `checkImage` or a chunked
+`DirChainOk`). -/
+public structure CheckImageOk (rc : RelaxChoices) (prog : _root_.Program)
+    (t : LabelTree) (nL n len : Nat) (entries : List (String × Nat)) : Prop where
+  shift_ok : n >>> (8 * len) = 1
+  len_lt : len < 2 ^ 64
+  sorted_ok : sortedFrom t nL 1 0 = true
+  walk_exists : ∃ (entryHints hints : List Nat) (brFinal : Nat) (col : List (String × Nat)),
+    entriesOk t nL entries entryHints = true ∧
+    checkDirs rc t nL n prog hints 0 0 1 (entryPairs entries entryHints) =
+      some (len, brFinal, nL + 1, col) ∧
+    ∀ p ∈ col, p.1 = t.name p.2
 
-/-- The layout of a validated program is smaller than `2 ^ 64` bytes at every base. -/
-public theorem checkImage_small {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
-    {n len : Nat} {entries : List (String × Nat)}
-    (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) :
+/-- Build `CheckImageOk` from a single-shot `checkImage` certificate. -/
+public theorem CheckImageOk.of_checkImage {rc : RelaxChoices} {prog : _root_.Program}
+    {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
+    (h : checkImage rc prog w n len entries = some w.expected) :
+    CheckImageOk rc prog w.labels w.nLabels n len entries :=
+  let ⟨hsh, hlen, hsort, hent, br, hwalk⟩ := checkImage_parts h
+  ⟨hsh, hlen, hsort, ⟨w.entryHints, w.hints, br, w.expected, hent, hwalk, expected_name w⟩⟩
+
+/-- Build `CheckImageOk` from a chunked `DirChainOk` certificate. -/
+public theorem CheckImageOk.of_chain {rc : RelaxChoices} {prog : _root_.Program}
+    {chunks : List _root_.Program} {t : LabelTree} {nL n len br₁ : Nat}
+    {entries : List (String × Nat)} {entryHints : List Nat}
+    (hprog : prog = chunks.flatten)
+    (hsh : n >>> (8 * len) = 1) (hlen : len < 2 ^ 64)
+    (hsort : sortedFrom t nL 1 0 = true)
+    (hent : entriesOk t nL entries entryHints = true)
+    (hentNames : entryPairs entries entryHints = ImageWitness.expectedOf t entryHints)
+    (hchain : DirChainOk rc t nL n chunks 0 len 0 br₁ 1 (nL + 1)) :
+    CheckImageOk rc prog t nL n len entries := by
+  have hacc0 : ∀ p ∈ entryPairs entries entryHints, p.1 = t.name p.2 := by
+    rw [hentNames]; exact ImageWitness.mem_expectedOf t entryHints
+  obtain ⟨hs, col, hwalk, hcol⟩ :=
+    dirChainOk_sound rc t nL n chunks 0 len 0 br₁ 1 (nL + 1) _ hacc0 hchain
+  exact ⟨hsh, hlen, hsort, ⟨entryHints, hs, br₁, col, hent, hprog ▸ hwalk, hcol⟩⟩
+
+private theorem checkImageOk_facts {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+    {nL n len : Nat} {entries : List (String × Nat)}
+    (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) :
+    n >>> (8 * len) = 1 ∧ len < 2 ^ 64 ∧ offAt rc prog base prog.length = len ∧
+    (∀ j d, prog[j]? = some d → DirFact rc prog base t nL n j d) ∧
+    (∀ (i j : Nat) (l : String),
+      prog[i]? = some (.label l) → prog[j]? = some (.label l) → i = j) ∧
+    (∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
+      ∃ k, prog[k]? = some (.label sym) ∧ offAt rc prog base k = tpc) ∧
+    (∀ e ∈ entries, ∃ k, prog[k]? = some (.label e.1) ∧ offAt rc prog base k = e.2) := by
+  obtain ⟨entryHints, hints, brFinal, col, hent, hwalk, hcol⟩ := hc.walk_exists
+  exact checkImageFacts_of_chain hc.shift_ok hc.len_lt hc.sorted_ok hent hwalk hcol base
+
+/-- The layout of a `CheckImageOk` program is smaller than `2 ^ 64` bytes at every base. -/
+public theorem checkImageOk_small {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+    {nL n len : Nat} {entries : List (String × Nat)}
+    (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) :
     (Kraken.Layout.apply (mkX64V2Layout rc prog base) prog).sizeBefore prog.length < 2 ^ 64 := by
-  obtain ⟨_, hlen, hsz, _⟩ := checkImage_facts h base
+  obtain ⟨_, hlen, hsz, _⟩ := checkImageOk_facts hc base
   show offAt rc prog base prog.length < 2 ^ 64
   rw [hsz]; exact hlen
 
-/-- The Kraken x86-64 `Host` family of a validated image: `prog` laid out by `mkX64V2Layout` at
-each base address. -/
-@[expose, instance_reducible] public noncomputable def x64V2HostOfCheck {rc : RelaxChoices}
-    {prog : _root_.Program} {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
-    (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) : _root_.Host :=
-  mkX64V2Host prog (mkX64V2Layout rc prog base) (checkImage_small h base)
+/-- The Kraken x86-64 `Host` family of any `CheckImageOk` validated image. -/
+@[expose, instance_reducible] public noncomputable def x64V2HostOfOk {rc : RelaxChoices}
+    {prog : _root_.Program} {t : LabelTree} {nL n len : Nat} {entries : List (String × Nat)}
+    (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) : _root_.Host :=
+  mkX64V2Host prog (mkX64V2Layout rc prog base) (checkImageOk_small hc base)
 
-/-- The bytes of a validated image literal refine `prog` under the Intel XED decode relation, at
-every base address. -/
-public theorem checkImage_refines {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
-    {n len : Nat} {entries : List (String × Nat)}
-    (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) :
-    @_root_.Host.LabelsUnique (x64V2HostOfCheck h base) ∧
+private theorem checkImageOk_refines {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+    {nL n len : Nat} {entries : List (String × Nat)}
+    (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) :
+    @_root_.Host.LabelsUnique (x64V2HostOfOk hc base) ∧
     CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf prog
       (mkX64V2Layout rc prog base)
       (CodeBlob.mkChecked .x86_64 (CodeImage.ofNat .x86_64 n entries).text) := by
-  obtain ⟨hsh, hlen, hsz, hfacts, hu0, hres, _⟩ := checkImage_facts h base
-  have hu : @_root_.Host.LabelsUnique (x64V2HostOfCheck h base) :=
+  obtain ⟨hsh, hlen, hsz, hfacts, hu0, hres, _⟩ := checkImageOk_facts hc base
+  have hu : @_root_.Host.LabelsUnique (x64V2HostOfOk hc base) :=
     fun i j l hi hj => hu0 i j l hi hj
-  have hlbl : ∀ hh sym tpc, hintLookup w.labels w.nLabels hh sym = some tpc →
+  have hlbl : ∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
       x64LabelsOf (Kraken.Layout.apply (mkX64V2Layout rc prog base) prog) sym =
         base + Int64.ofNat tpc := by
     intro hh sym tpc hl
     obtain ⟨k, hk, hoff⟩ := hres hh sym tpc hl
     have hlab := x64V2Host_label_eq_addrOf_of_unique prog (mkX64V2Layout rc prog base)
-      (checkImage_small h base) hu hk
+      (checkImageOk_small hc base) hu hk
     rw [hlab, Kraken.Executable.addrOf, ← hoff]
     rfl
-  refine ⟨hu, ?_, checkImage_small h base, fun i hi => ?_⟩
+  refine ⟨hu, ?_, checkImageOk_small hc base, fun i hi => ?_⟩
   · change (CodeImage.ofNat .x86_64 n entries).text.size = _
-    rw [checkImage_text_size h]; exact hsz.symm
+    rw [CodeImage.ofNat_text_size_of_shiftRight hc.shift_ok]; exact hsz.symm
   have hgi : prog[i]? = some prog[i] := List.getElem?_eq_getElem hi
   have hf := hfacts i _ hgi
   have hsb := sizeBefore_succ' rc prog base hgi
@@ -798,8 +1115,7 @@ public theorem checkImage_refines {rc : RelaxChoices} {prog : _root_.Program} {w
   | byteArray a =>
     rw [hd] at hf hsb hgi
     have hlen' : a.data.toList.length = a.size := Array.length_toList
-    have hext := sliceOk_extract entries hsh hf
-      (by rw [hlen']; exact hsb ▸ hle)
+    have hext := sliceOk_extract entries hsh hf (by rw [hlen']; exact hsb ▸ hle)
     rw [hlen'] at hext
     exact hext
   | word wd e =>
@@ -821,6 +1137,79 @@ public theorem checkImage_refines {rc : RelaxChoices} {prog : _root_.Program} {w
     rw [hext, hszI]
     exact hins.2 tail
 
+private theorem checkImageOk_loaded {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+    {nL n len : Nat} {entries : List (String × Nat)}
+    (hc : CheckImageOk rc prog t nL n len entries) (base : Int64)
+    (hfit : base.toUInt64.toNat + (CodeImage.ofNat .x86_64 n entries).text.size < 2 ^ 64) :
+    (x64V2HostOfOk hc base).prog = prog ∧
+    (x64V2HostOfOk hc base).layout = mkX64V2Layout rc prog base ∧
+    X64V2CodeLoaded XedKrakenDecodeRel (CodeImage.ofNat .x86_64 n entries) base
+      (x64V2HostOfOk hc base) := by
+  obtain ⟨hu, href⟩ := checkImageOk_refines hc base
+  obtain ⟨_, _, _, _, _, _, hentries⟩ := checkImageOk_facts hc base
+  refine ⟨rfl, rfl, {
+    arch_eq := rfl
+    blob_digest_ok := CodeBlob.verifyDigest_mkChecked .x86_64 _
+    fits_addr := hfit
+    layout_start := rfl
+    labels_unique := hu
+    refines_prog := href
+    entry_addr := fun e he => ?_ }⟩
+  obtain ⟨k, hk, hoff⟩ := hentries e he
+  have hlab : (letI := x64V2HostOfOk hc base;
+      Labels.label e.1 = (x64V2HostOfOk hc base).addrOf k) := by
+    letI : _root_.Host := x64V2HostOfOk hc base
+    exact _root_.Host.label_eq_addrOf_of_unique hu hk
+  have haddr : (x64V2HostOfOk hc base).addrOf k = base + Int64.ofNat e.2 := by
+    change base + Int64.ofNat (offAt rc prog base k) = _
+    rw [hoff]
+  exact ⟨k, hk, hoff, hlab.trans haddr⟩
+
+private theorem checkImageOk_hostsImage {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+    {nL n len : Nat} {entries : List (String × Nat)}
+    (hc : CheckImageOk rc prog t nL n len entries) :
+    ∀ base : Int64,
+      base.toUInt64.toNat + (CodeImage.ofNat .x86_64 n entries).text.size < 2 ^ 64 →
+      prog.IsInfixAt (x64V2HostOfOk hc base).prog 0 ∧
+      X64V2CodeLoaded XedKrakenDecodeRel (CodeImage.ofNat .x86_64 n entries) base
+        (x64V2HostOfOk hc base) := by
+  intro base hfit
+  obtain ⟨hprog, _, hload⟩ := checkImageOk_loaded hc base hfit
+  refine ⟨?_, hload⟩
+  rw [hprog]; exact List.prefix_refl _
+
+/-- A validated image literal has exactly `len` bytes. -/
+public theorem checkImage_text_size {rc : RelaxChoices} {prog : _root_.Program}
+    {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
+    (h : checkImage rc prog w n len entries = some w.expected) (arch : NativeArch) :
+    (CodeImage.ofNat arch n entries).text.size = len :=
+  CodeImage.ofNat_text_size_of_shiftRight (checkImage_parts h).1
+
+/-- The layout of a validated program is smaller than `2 ^ 64` bytes at every base. -/
+public theorem checkImage_small {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
+    {n len : Nat} {entries : List (String × Nat)}
+    (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) :
+    (Kraken.Layout.apply (mkX64V2Layout rc prog base) prog).sizeBefore prog.length < 2 ^ 64 :=
+  checkImageOk_small (CheckImageOk.of_checkImage h) base
+
+/-- The Kraken x86-64 `Host` family of a validated image: `prog` laid out by `mkX64V2Layout` at
+each base address. -/
+@[expose, instance_reducible] public noncomputable def x64V2HostOfCheck {rc : RelaxChoices}
+    {prog : _root_.Program} {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
+    (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) : _root_.Host :=
+  x64V2HostOfOk (CheckImageOk.of_checkImage h) base
+
+/-- The bytes of a validated image literal refine `prog` under the Intel XED decode relation, at
+every base address. -/
+public theorem checkImage_refines {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
+    {n len : Nat} {entries : List (String × Nat)}
+    (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) :
+    @_root_.Host.LabelsUnique (x64V2HostOfCheck h base) ∧
+    CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf prog
+      (mkX64V2Layout rc prog base)
+      (CodeBlob.mkChecked .x86_64 (CodeImage.ofNat .x86_64 n entries).text) :=
+  checkImageOk_refines (CheckImageOk.of_checkImage h) base
+
 /-- **Soundness of `checkImage`** (closes the build equation): a validated `Nat` image literal,
 loaded at any non-wrapping base address, is `X64V2CodeLoaded` for the host `x64V2HostOfCheck`,
 with the decode relation grounded in the Intel XED blocks. No assembler run is assumed. -/
@@ -831,26 +1220,8 @@ public theorem checkImage_loaded {rc : RelaxChoices} {prog : _root_.Program} {w 
     (x64V2HostOfCheck h base).prog = prog ∧
     (x64V2HostOfCheck h base).layout = mkX64V2Layout rc prog base ∧
     X64V2CodeLoaded XedKrakenDecodeRel (CodeImage.ofNat .x86_64 n entries) base
-      (x64V2HostOfCheck h base) := by
-  obtain ⟨hu, href⟩ := checkImage_refines h base
-  obtain ⟨_, _, _, _, _, _, hentries⟩ := checkImage_facts h base
-  refine ⟨rfl, rfl, {
-    arch_eq := rfl
-    blob_digest_ok := CodeBlob.verifyDigest_mkChecked .x86_64 _
-    fits_addr := hfit
-    layout_start := rfl
-    labels_unique := hu
-    refines_prog := href
-    entry_addr := fun e he => ?_ }⟩
-  obtain ⟨k, hk, hoff⟩ := hentries e he
-  have hlab : (letI := x64V2HostOfCheck h base;
-      Labels.label e.1 = (x64V2HostOfCheck h base).addrOf k) := by
-    letI : _root_.Host := x64V2HostOfCheck h base
-    exact _root_.Host.label_eq_addrOf_of_unique hu hk
-  have haddr : (x64V2HostOfCheck h base).addrOf k = base + Int64.ofNat e.2 := by
-    change base + Int64.ofNat (offAt rc prog base k) = _
-    rw [hoff]
-  exact ⟨k, hk, hoff, hlab.trans haddr⟩
+      (x64V2HostOfCheck h base) :=
+  checkImageOk_loaded (CheckImageOk.of_checkImage h) base hfit
 
 /-- `checkImage_loaded` with the fit condition stated on the literal length `len`. -/
 public theorem checkImage_loaded_of_len {rc : RelaxChoices} {prog : _root_.Program}
@@ -870,17 +1241,54 @@ public theorem checkImage_hostsImage {rc : RelaxChoices} {prog : _root_.Program}
       base.toUInt64.toNat + (CodeImage.ofNat .x86_64 n entries).text.size < 2 ^ 64 →
       prog.IsInfixAt (x64V2HostOfCheck h base).prog 0 ∧
       X64V2CodeLoaded XedKrakenDecodeRel (CodeImage.ofNat .x86_64 n entries) base
-        (x64V2HostOfCheck h base) := by
-  intro base hfit
-  obtain ⟨hprog, _, hload⟩ := checkImage_loaded h base hfit
-  refine ⟨?_, hload⟩
-  rw [hprog]; exact List.prefix_refl _
+        (x64V2HostOfCheck h base) :=
+  checkImageOk_hostsImage (CheckImageOk.of_checkImage h)
+
+/-- The Kraken x86-64 `Host` family of a chunked-validated image (`DirChainOk`). -/
+@[expose, instance_reducible] public noncomputable def x64V2HostOfChain
+    {rc : RelaxChoices} {prog : _root_.Program} {chunks : List _root_.Program}
+    {t : LabelTree} {nL n len br₁ : Nat}
+    {entries : List (String × Nat)} {entryHints : List Nat}
+    (hprog : prog = chunks.flatten)
+    (hsh : n >>> (8 * len) = 1) (hlen : len < 2 ^ 64)
+    (hsort : sortedFrom t nL 1 0 = true)
+    (hent : entriesOk t nL entries entryHints = true)
+    (hentNames : entryPairs entries entryHints = ImageWitness.expectedOf t entryHints)
+    (hchain : DirChainOk rc t nL n chunks 0 len 0 br₁ 1 (nL + 1))
+    (base : Int64) : _root_.Host :=
+  x64V2HostOfOk (CheckImageOk.of_chain hprog hsh hlen hsort hent hentNames hchain) base
+
+/-- **Soundness of chunked `DirChainOk`** in the shape consumed by `Amd64.Native.realize`:
+at every non-wrapping base, `prog` is the host program and the image literal is loaded. -/
+public theorem checkImage_hostsImage_of_chain
+    {rc : RelaxChoices} {prog : _root_.Program} {chunks : List _root_.Program}
+    {t : LabelTree} {nL n len br₁ : Nat}
+    {entries : List (String × Nat)} {entryHints : List Nat}
+    (hprog : prog = chunks.flatten)
+    (hsh : n >>> (8 * len) = 1) (hlen : len < 2 ^ 64)
+    (hsort : sortedFrom t nL 1 0 = true)
+    (hent : entriesOk t nL entries entryHints = true)
+    (hentNames : entryPairs entries entryHints = ImageWitness.expectedOf t entryHints)
+    (hchain : DirChainOk rc t nL n chunks 0 len 0 br₁ 1 (nL + 1)) :
+    ∀ base : Int64,
+      base.toUInt64.toNat + (CodeImage.ofNat .x86_64 n entries).text.size < 2 ^ 64 →
+      prog.IsInfixAt
+        (x64V2HostOfChain hprog hsh hlen hsort hent hentNames hchain base).prog 0 ∧
+      X64V2CodeLoaded XedKrakenDecodeRel (CodeImage.ofNat .x86_64 n entries) base
+        (x64V2HostOfChain hprog hsh hlen hsort hent hentNames hchain base) :=
+  checkImageOk_hostsImage (CheckImageOk.of_chain hprog hsh hlen hsort hent hentNames hchain)
 
 /-! ## 7. Untrusted Witness Helpers
 
 Kernel-evaluable summaries used by `ImageCheckElab` to build the image literal and its witness
 without compiled evaluation of the program term. No theorem depends on them: whatever they
 return, the result is accepted only if `checkImage` validates it. -/
+
+/-- Untrusted Pass-1 sketch metadata emitted by `x64_sketch_shard`. -/
+public structure X64ChunkSketch where
+  byteLen : Nat
+  brCount : Nat
+  labels : List (String × Nat)
 
 /-- Label named by a RIP-relative operand of a non-branch instruction, if any (best effort). -/
 @[expose] public def ripLabel (ins : _root_.Instr) : Option String :=

@@ -113,6 +113,15 @@ theorem allChunks_append (ss₁ ss₂ : List (SegChunks T lt exits nX maxBound))
       dsimp only [List.cons_append, allChunks]
       rw [ih, List.append_assoc]
 
+theorem chunksCode_append {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (c₁ c₂ : List (CompiledChunk T lt exits nX)) :
+    chunksCode (c₁ ++ c₂) = chunksCode c₁ ++ chunksCode c₂ := by
+  induction c₁ with
+  | nil => rfl
+  | cons c cs ih =>
+      dsimp only [List.cons_append, chunksCode]
+      rw [ih, List.append_assoc]
+
 theorem allFns_eq_chunksFns :
     ∀ (segs : List (SegChunks T lt exits nX maxBound)),
       allFns segs = chunksFns (allChunks segs)

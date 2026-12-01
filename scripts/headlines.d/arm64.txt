@@ -144,3 +144,12 @@ LeanQbeTest.T.Arm64ByteSemTest LeanQbeTest.T.Arm64ByteSemTest.lratArm64_byteSem_
 LeanQbeTest.T.Arm64ByteSemTest LeanQbeTest.T.Arm64ByteSemTest.lratArm64_byteSem_returns_reject
 LeanQbeTest.T.Arm64ByteSemTest LeanQbeTest.T.Arm64ByteSemTest.lratArm64_pinned_of_byteSem_rat_accept
 LeanQbeTest.T.Arm64ByteSemTest LeanQbeTest.T.Arm64ByteSemTest.lratProc_byteSem_returns_rat_accept
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.walk_of_chain
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.core
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.loaded
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.hosts
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_hosts
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_spec
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_consistent
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_text_eq
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_valid_entry

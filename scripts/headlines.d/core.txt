@@ -280,3 +280,9 @@ LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.argsIn_nativeArgs
 LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_nativeFnSpec
 LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_linkedCertScc
 LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_linkedCert
+LeanQbe.T.MainCertSeg LeanQbe.T.SegChunks.chunksCode_append
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.bvSolve_callSpec
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.bvSolveDom_of_len_le
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.bvWordsBodyEncode_eq
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.bvWordsEncodeSplit_eq
+LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.BvSolve.unsat_of_bv_solve_sizedBytes
