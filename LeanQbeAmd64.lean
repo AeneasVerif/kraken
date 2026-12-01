@@ -41,6 +41,7 @@ public import LeanQbe.T.Amd64.AsmV2.InstrSound3
 public import LeanQbe.T.Amd64.AsmV2.InstrSound4
 public import LeanQbe.T.Amd64.AsmV2.InstrSound5
 public import LeanQbe.T.Amd64.AsmV2.InstrSound6
+public import LeanQbe.T.Amd64.AsmV2.NativeBridge
 public import LeanQbe.T.Amd64.AsmV2.OpRoleSound
 public import LeanQbe.T.Amd64.AsmV2.PacketSound
 public import LeanQbe.T.Amd64.AsmV2.RuleTable

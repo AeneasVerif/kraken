@@ -1940,6 +1940,172 @@
         "cex=10"
       ],
       "witness": "768-byte concrete slab accept (20#64) & CEX (10#64) non-vacuity via interpHybSlab_func_wp_sound"
+    },
+    {
+      "id": "x64v2_asm_codeimage_bridge",
+      "workstream": "Amd64AsmV2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/AsmV2.lean",
+      "module": "LeanQbe.Claims.X64.AsmV2",
+      "theorems": [
+        "LeanQbe.Claims.X64.AsmV2.assembleX64CodeImage_spec",
+        "LeanQbe.Claims.X64.AsmV2.x64V2HostOfBuild_loaded",
+        "LeanQbe.Claims.X64.AsmV2.x64V2_hostSpec_of_fnSpec"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert",
+        "LinkedCertScc"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Relocation-free x86-64 CodeImage assembly & operational Native.Spec lifting grounded in 292 verbatim Intel XED blocks via XedKrakenDecodeRel (no stepB byte-fetch yet; OS/W^X external).",
+      "level": "L4",
+      "arch": "x64",
+      "verdicts": [
+        "CodeBlobRefinesProg",
+        "CodeImage.Spec"
+      ],
+      "witness": "lratBuildX64V2_sound + accept/reject Returns"
+    },
+    {
+      "id": "x64v2_asm_native_generic",
+      "workstream": "Amd64AsmV2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/AsmV2.lean",
+      "module": "LeanQbe.Claims.X64.AsmV2",
+      "theorems": [
+        "LeanQbe.Claims.X64.AsmV2.x64V2_linkedCert_native_spec",
+        "LeanQbe.Claims.X64.AsmV2.x64V2_linkedCertScc_native_spec"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Generic zero-reproof LinkedCert/LinkedCertScc lifting onto operational CodeImage.Spec under x64V2HostNativeSem XedKrakenDecodeRel (292 Intel XED blocks; no stepB yet).",
+      "level": "L4",
+      "arch": "x64",
+      "verdicts": [
+        "CodeImage.Spec",
+        "CodeBlobRefinesProg"
+      ],
+      "witness": "lrat_bytes_x64v2_native",
+      "generic_compiler_theorem": true
+    },
+    {
+      "id": "lrat_bytes_x64v2_native",
+      "workstream": "Amd64AsmV2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/AsmV2.lean",
+      "module": "LeanQbe.Claims.X64.AsmV2",
+      "theorems": [
+        "LeanQbe.Claims.X64.AsmV2.lratBuildX64V2_sound",
+        "LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_accept",
+        "LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_reject",
+        "LeanQbe.Claims.X64.AsmV2.lratX64V2Proc_nonVacuous"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert",
+        "LinkedCertScc"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Concrete zero-reproof LratBytes VerifiedProc assembled via Amd64/AsmV2 (292 Intel XED blocks) with operational X64Steps accepting (1#64) and rejecting (0#64) Returns witnesses.",
+      "level": "L4",
+      "arch": "x64",
+      "verdicts": [
+        "1_unsat_rup_only",
+        "0_reject"
+      ],
+      "witness": "lratX64V2_returns_accept (3-step RUP) + lratX64V2_returns_reject"
+    },
+    {
+      "id": "arm64v2_asm_codeimage_bridge",
+      "workstream": "Arm64AsmV2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/AsmV2.lean",
+      "module": "LeanQbe.Claims.Arm64.AsmV2",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.AsmV2.assembleArm64CodeImage_spec",
+        "LeanQbe.Claims.Arm64.AsmV2.arm64V2HostOfBuild_loaded",
+        "LeanQbe.Claims.Arm64.AsmV2.arm64V2_hostSpec_of_fnSpec"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert",
+        "LinkedCertScc"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Relocation-free AArch64 CodeImage assembly & operational Native.Spec lifting grounded in 148 official Arm ISA_A64_xml rows via ArmXmlKrakenDecodeRel (readable pool; no stepB yet).",
+      "level": "L4",
+      "arch": "arm64",
+      "verdicts": [
+        "CodeBlobRefinesProg",
+        "CodeImage.Spec"
+      ],
+      "witness": "lratBuildArm64V2_sound + accept/reject Returns"
+    },
+    {
+      "id": "arm64v2_asm_native_generic",
+      "workstream": "Arm64AsmV2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/AsmV2.lean",
+      "module": "LeanQbe.Claims.Arm64.AsmV2",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.AsmV2.arm64V2_linkedCert_native_spec",
+        "LeanQbe.Claims.Arm64.AsmV2.arm64V2_linkedCertScc_native_spec"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Generic zero-reproof LinkedCert/LinkedCertScc lifting onto operational CodeImage.Spec under arm64V2HostNativeSem ArmXmlKrakenDecodeRel (148 Arm ISA_A64_xml rows; no stepB yet).",
+      "level": "L4",
+      "arch": "arm64",
+      "verdicts": [
+        "CodeImage.Spec",
+        "CodeBlobRefinesProg"
+      ],
+      "witness": "lrat_bytes_arm64v2_native",
+      "generic_compiler_theorem": true
+    },
+    {
+      "id": "lrat_bytes_arm64v2_native",
+      "workstream": "Arm64AsmV2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/AsmV2.lean",
+      "module": "LeanQbe.Claims.Arm64.AsmV2",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.AsmV2.lratBuildArm64V2_sound",
+        "LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_accept",
+        "LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_reject",
+        "LeanQbe.Claims.Arm64.AsmV2.lratArm64V2Proc_nonVacuous"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert",
+        "LinkedCertScc"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Concrete zero-reproof LratBytes VerifiedProc assembled via Arm64/AsmV2 (148 official Arm ISA_A64_xml rows) with operational Arm64Steps accepting (1#64) and rejecting (0#64) Returns witnesses.",
+      "level": "L4",
+      "arch": "arm64",
+      "verdicts": [
+        "1_unsat_rup_only",
+        "0_reject"
+      ],
+      "witness": "lratArm64V2_returns_accept (3-step RUP) + lratArm64V2_returns_reject"
     }
   ]
 }
