@@ -279,17 +279,19 @@ Two modular dual-arch certificates compose it without recompiling Kissat or ARiS
   unconditional accepting non-vacuity (`kb_x64_nv_unsat_run` / `kb_arm64_nv_unsat_run`).
   [so_layout_audit.sh](bv_decide_qbe/scripts/so_layout_audit.sh) instantiates
   `binary_layout_{x64,arm64}!` on `libkissat_qbe.so` and cross-checks `.text` against `llvm-mc`.
-- **`baCert` (`Bitblast + ARiSCA`, `114` functions) — IR/WP proofs landed; dual-arch machine-code linking in progress:**
+- **`baCert` (`Bitblast + ARiSCA`, `114` functions) — guest-parametric UNSAT verified (`0` `ModuleOk` hypotheses):**
   [ArtSolver.lean](LeanQbe/T/Examples/Bitblast/Src/ArtSolver.lean) consolidates the front door onto
   `4` C0 functions (`bv_solve_bytes_arisca` + `3` helpers) in `baHostMod` (`114` functions +
-  `wasmGuestExtern`), with `FrameCalc` WP proofs (`Proofs.ArtSolver.cert` in
-  [Proofs/ArtSolver.lean](LeanQbe/T/Examples/Bitblast/Proofs/ArtSolver.lean), `baHostMod_ok`,
-  target-generic `linked_certScc_bv_arisca_fnSpec`, and concrete `bv_solve_bytes_arisca_nv` in
-  [Proofs/AriscaFull.lean](LeanQbe/T/Examples/Bitblast/Proofs/AriscaFull.lean)). Existing
-  dual-arch `baCert` modules ([Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean),
-  [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean)) still link the legacy
-  `6`-function bridge (`compilation_only` in [claims_manifest.json](docs/claims_manifest.json));
-  re-targeting `baCert` onto `baHostMod` for closed dual-arch machine-code soundness is in progress.
+  `wasmGuestExtern`, `baHostMod_ok` proved in
+  [Proofs/AriscaFull.lean](LeanQbe/T/Examples/Bitblast/Proofs/AriscaFull.lean)).
+  [Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean) and
+  [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean) link
+  `arisca{X64,Arm64}WasmFullCert` + `Core` + `ArtSolver` without recompiling `AriscaCert*` or
+  `Core`, proving layout-polymorphic UNSAT soundness (`ba_x64_unsat_eventually` /
+  `ba_arm64_unsat_eventually`, `≤ 32,768 B` stack), kernel-checked emission equality
+  (`ba_x64_emit_eq` / `ba_arm64_emit_eq`), and concrete accepting `nvMiterProgBytes` non-vacuity
+  (`ba_x64_unsat_nv` / `ba_arm64_unsat_nv`) parametric over any validated `.wasm` guest
+  `LinkedCertScc` (`≤ 30,720 B` stack).
 
 **Experimental `bv_decide_qbe` tactic:** The Lake package under `bv_decide_qbe/`
 ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean)) runs `bv_solve_bytes` + Kissat
@@ -434,7 +436,7 @@ ARiSCA cut-cone hybrid mode, and dual-arch machine-code certificates are in prog
   assembly round-trips and `LayoutBridge`/`JitBridge` (under the constraints above), compositional
   linking, Wasm SFI host-memory isolation, and machine-code soundness for the systems kernels,
   LRAT, `KissatPlain`, `KissatFidelity` (UNSAT), `kbCert` (Bitblast + Kissat UNSAT), standalone
-  ARiSCA, and parametric Wasm-ARiSCA and Wasm-Vibesat hosts.
+  ARiSCA, and parametric Wasm-ARiSCA, `baCert`, and Wasm-Vibesat hosts.
 - **Kraken ISA semantics:** `Kraken.X64` and `Kraken.AArch64` are hand-written models outside the
   kernel, differentially tested by [test/kraken_isa/run.sh](test/kraken_isa/run.sh)
   ([README](test/kraken_isa/README.md)) against native x86-64 hardware, `qemu-aarch64`, Intel
@@ -449,7 +451,7 @@ ARiSCA cut-cone hybrid mode, and dual-arch machine-code certificates are in prog
     resolution, and the production-flag gap (`loopAlign = true` on x86-64,
     `bindDefinedGlobalsLocally = true`) vs. `LayoutBridge`/`JitBridge`; in all cases, the linker,
     OS loader, and flat `Mem 64` vs. virtual memory, signals, and stack limits (proved stack
-    bounds: `1,720 B`/`1,488 B` Kissat 4.0.4, `704 B`/`672 B` ARiSCA checker, `≤ 2,048 B` `kbCert`,
+    bounds: `1,720 B`/`1,488 B` Kissat 4.0.4, `704 B`/`672 B` ARiSCA checker, `≤ 2,048 B` `kbCert`, `≤ 32,768 B` `baCert`,
     `≤ 272 B` `LCNF` runtime).
   - *Wrappers & experimental tactics:* [kissat_cli.c](bench/kissat/kissat_cli.c), runtime SAT
     checking for full-fidelity Kissat ([kissat_verify.h](test/kissat/kissat_verify.h)), uncertified
@@ -477,10 +479,8 @@ ARiSCA cut-cone hybrid mode, and dual-arch machine-code certificates are in prog
   `LratBytes`, and `Cec` are cut over to per-function `FrameCalc` `Spec/`/`Proofs/` modules
   (`1,138` `Spec/`/`Proofs/` modules vs. `465` remaining legacy/compatibility modules tracked by
   [c0_layout.py](scripts/c0_layout.py)), with active C0 migration remaining in Kissat and Vibesat.
-- **Pending Machine-Code Links (`baCert` and `Cec/`):** Dual-arch `LinkedCert` migration for
-  `baHostMod` (`4`-function `ArtSolver` + `bv_solve_bytes_arisca`) onto `baCert`, and closed
-  `Kissat + Bitblast + Cec` module linking, ARiSCA cut-cone hybrid mode (`CutArtOracle`), and
-  dual-arch machine-code certificates for `Cec/`.
+- **Pending Machine-Code Links (`Cec/`):** Closed `Kissat + Bitblast + Cec` module linking,
+  ARiSCA cut-cone hybrid mode (`CutArtOracle`), and dual-arch machine-code certificates for `Cec/`.
 
 ---
 

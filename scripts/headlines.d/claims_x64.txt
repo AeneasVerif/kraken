@@ -61,7 +61,7 @@ LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.x64Target_Defined_def
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.x64Target_FnSpec_def
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.bvSolveTrivialUnsatCond_def
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.bvSolveBytesSpec_def
-LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ModuleOk_def
+LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.bvSolveBytesAriscaSpec_def
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.kb_x64_legalSigAll
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.kb_x64_bound_le
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.kb_x64_emit_eq
@@ -70,10 +70,11 @@ LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.kb_x64_unsat_of_host
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.kb_x64_nv_unsat_run
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_legalSigAll
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_bound_le
+LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_bounds_le
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_emit_eq
-LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_module_fnSpec_of_moduleOk
-LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_entry_fnSpec_of_moduleOk
-LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_entry_eventually_of_moduleOk
+LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_linked_certScc_fnSpec
+LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_unsat_eventually
+LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_unsat_nv
 # LeanQbe.Claims.X64.Lrat
 LeanQbe.Claims.X64.Lrat LeanQbe.Claims.X64.Lrat.x64Target_Defined_def
 LeanQbe.Claims.X64.Lrat LeanQbe.Claims.X64.Lrat.x64Target_FnSpec_def
