@@ -72,13 +72,9 @@ public theorem kissat_init_arenas_wp_gen (Γ : Env) (hd0 : FullHdr)
   have hus3 : (avail_dyn >>> OfNat.ofNat 3 : BitVec 64) = BitVec.ofNat 64 (avail_dyn.toNat / 8) :=
     bv64_ushr_eq 3 avail_dyn
   have hap3 : BitVec.ofNat 64 (avail_dyn.toNat / 8) * 3 =
-      BitVec.ofNat 64 ((avail_dyn.toNat / 8) * 3) := by
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, Nat.mul_mod]
+      BitVec.ofNat 64 ((avail_dyn.toNat / 8) * 3) := by grind
   have hap_div : BitVec.ofNat 64 ((avail_dyn.toNat / 8) * 3) / 5 =
-      BitVec.ofNat 64 (((avail_dyn.toNat / 8) * 3) / 5) := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_udiv, Nat.mod_eq_of_lt (by omega : (avail_dyn.toNat / 8) * 3 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : ((avail_dyn.toNat / 8) * 3) / 5 < 2 ^ 64)]
+      BitVec.ofNat 64 (((avail_dyn.toNat / 8) * 3) / 5) := by grind
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -86,15 +82,10 @@ public theorem kissat_init_arenas_wp_gen (Γ : Env) (hd0 : FullHdr)
       refine wp_join_group (ts := [i64])
         (fun (ap_v, ()) ma => ap_v = BitVec.ofNat 64 ap ∧ ma = m) ?_ ?_
       · rintro _ ⟨ap_v, ⟨⟩⟩ ma ⟨rfl, rfl⟩
-        have hrp_div : (BitVec.ofNat 64 ap + 5) / 6 = BitVec.ofNat 64 rp := by
-          apply BitVec.eq_of_toNat_eq
-          simp [rp, fullInitRp, ap, BitVec.toNat_udiv, BitVec.toNat_add,
-            Nat.mod_eq_of_lt (by omega : ap + 5 < 2 ^ 64),
-            Nat.mod_eq_of_lt (by omega : (ap + 5) / 6 < 2 ^ 64)]
+        have hrp_div : (BitVec.ofNat 64 ap + 5) / 6 = BitVec.ofNat 64 rp := by grind [fullInitRp]
         have hsub_wp :
             BitVec.ofNat 64 (avail_dyn.toNat / 8) - BitVec.ofNat 64 ap - BitVec.ofNat 64 rp =
-            BitVec.ofNat 64 (avail_dyn.toNat / 8 - ap - rp) := by
-          apply BitVec.eq_of_toNat_eq; bv_omega
+            BitVec.ofNat 64 (avail_dyn.toNat / 8 - ap - rp) := by grind
         rw [Blocks.get_here]; dsimp only
         sym =>
           fsteps_nogrp
@@ -111,8 +102,7 @@ public theorem kissat_init_arenas_wp_gen (Γ : Env) (hd0 : FullHdr)
                   intro hd1 m0 hp1 hdel1 hext1 hm0
                   have hshl (k n : Nat) (hn : 2 ^ k * n < 2 ^ 64) (hn0 : n < 2 ^ 64) :
                       (BitVec.ofNat 64 n <<< k : BitVec 64) = BitVec.ofNat 64 (2 ^ k * n) := by
-                    rw [bv64_shl_eq k (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn0]; exact hn),
-                      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn0]
+                    exact (fun _ _ => by grind) hn hn0
                   have hs3a := hshl 3 ap (by omega) (by omega)
                   have hs3w := hshl 3 wp_c (by omega) (by omega)
                   have hs3r := hshl 3 rp (by omega) (by omega)
@@ -142,21 +132,11 @@ public theorem kissat_init_arenas_wp_gen (Γ : Env) (hd0 : FullHdr)
             · intro _ hJw
               sym =>
                 fsteps
-                · ftactic =>
-                    exact ⟨bv64_min_cap_gt (by decide) (by omega)
-                      ‹(134217727#64 : BitVec 64).toNat < _›, rfl⟩
-                · ftactic =>
-                    exact ⟨bv64_min_cap_le (by decide) (by omega)
-                      ‹¬ (134217727#64 : BitVec 64).toNat < _›, rfl⟩
+                all_goals ftactic => exact ⟨by grind [fullInitWp], rfl⟩
       · intro _ hJa
         sym =>
           fsteps
-          · ftactic =>
-              exact ⟨bv64_min_cap_gt (by decide) (by omega)
-                ‹(134217727#64 : BitVec 64).toNat < _›, rfl⟩
-          · ftactic =>
-              exact ⟨bv64_min_cap_le (by decide) (by omega)
-                ‹¬ (134217727#64 : BitVec 64).toNat < _›, rfl⟩
+          all_goals ftactic => exact ⟨by grind [fullInitAp], rfl⟩
 
 /-- WP soundness proof for `kissat_init_arenas`. -/
 public theorem kissat_init_arenas_wp (Γ : Env)

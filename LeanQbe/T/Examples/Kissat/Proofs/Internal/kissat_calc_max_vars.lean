@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
 
@@ -38,9 +39,8 @@ public theorem kissat_calc_max_vars_wp (Γ : Env)
       refine wp_join_group (ts := [i64])
         (fun (bva_cap, ()) m0 => m0 = m ∧ bva_cap.toNat ≤ 32768) ?_ ?_
       · rintro _ ⟨bva_cap, ⟨⟩⟩ m0 ⟨rfl, hbva⟩
-        have hmv_sum : mv.toNat + bva_cap.toNat < 2 * dimacsBound := by
-          unfold dimacsBound; omega
-        have hmaxv_eq : (mv + bva_cap).toNat = mv.toNat + bva_cap.toNat := by bv_omega
+        have hmv_sum : mv.toNat + bva_cap.toNat < 2 * dimacsBound := by grind [dimacsBound]
+        have hmaxv_eq : (mv + bva_cap).toNat = mv.toNat + bva_cap.toNat := by grind [dimacsBound]
         have hfx_lt := fullFixedBytes_lt hmv_sum
         sym =>
           fsteps_nogrp
@@ -92,15 +92,7 @@ public theorem kissat_calc_max_vars_wp (Γ : Env)
                      · intro _ hJc1
                        sym =>
                          fsteps
-                         · ftactic =>
-                             have hlt : mv.toNat < 8192 := by
-                               simpa only [BitVec.toNat_ofNat] using ‹mv.toNat < (8192#64).toNat›
-                             have hsh2 := bv64_shl_eq 2 (x := mv) (by omega)
-                             refine ⟨rfl, ?_⟩
-                             change (mv <<< (2 : Nat)).toNat ≤ 32768
-                             rw [hsh2, BitVec.toNat_ofNat,
-                               Nat.mod_eq_of_lt (by omega : 4 * mv.toNat < 2 ^ 64)]
-                             omega
+                         · ftactic => exact ⟨rfl, by grind⟩
                          · ftactic => exact ⟨rfl, by decide⟩))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

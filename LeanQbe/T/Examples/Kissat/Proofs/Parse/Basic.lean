@@ -434,24 +434,10 @@ public theorem parseSparseInvW_tumble_init {F0 : CNF Nat} {h : FullHdr} {vs : Ar
       dense_zero := hdm0 }
 
 private theorem nat_two_mul_xor_one (k : Nat) : (2 * k) ^^^ 1 = 2 * k + 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_xor]
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ j =>
-    simp [Nat.testBit_succ, show (2 * k) / 2 = k by omega, show (2 * k + 1) / 2 = k by omega,
-      show (1 : Nat) / 2 = 0 by omega]
+  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind [Nat.testBit_succ]
 
 private theorem nat_two_mul_add_one_xor_one (k : Nat) : (2 * k + 1) ^^^ 1 = 2 * k := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_xor]
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ j =>
-    simp [Nat.testBit_succ, show (2 * k) / 2 = k by omega, show (2 * k + 1) / 2 = k by omega,
-      show (1 : Nat) / 2 = 0 by omega]
+  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind [Nat.testBit_succ]
 
 /-- Fresh tumble variable activation in `kissat_parse_clause`: increments `extend_len` &
 `cur_vars` from `nxt` to `nxt + 1`, sets `frame_dec[ev] := nxt`, and zeros `values[2*nxt..+1]`
@@ -480,9 +466,7 @@ public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List
   have hmv32 : h.d.mv.toNat < dimacsBound := hb.mv_lt
   have hmv_max : h.d.mv.toNat ≤ h.max_vars.toNat := hb.mv_le_max
   have hn1_le_max : nxt + 1 ≤ h.max_vars.toNat := by omega
-  have hn1_lt64 : nxt + 1 < 2 ^ 64 := by unfold dimacsBound at hmv32; omega
-  have hn1_toNat : (BitVec.ofNat 64 (nxt + 1)).toNat = nxt + 1 :=
-    bv64_ofNat_toNat hn1_lt64
+  have hn1_toNat : (BitVec.ofNat 64 (nxt + 1)).toNat = nxt + 1 := by grind [dimacsBound]
   have hcv'_eq : h'.cur_vars = BitVec.ofNat 64 (nxt + 1) := rfl
   have hel'_eq : h'.extend_len = BitVec.ofNat 64 (nxt + 1) := rfl
   have hmax_eq : h'.max_vars = h.max_vars := rfl
@@ -536,32 +520,15 @@ public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List
       dsimp only [vals']
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
   have hvals_get_0 : vals'[2 * nxt]?.getD 0#8 = 0#8 := by
-    dsimp only [vals']
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]; rfl
+    grind [List.getElem?_set_ne, List.getElem?_set_self, List.length_set]
   have hvals_get_1 : vals'[2 * nxt + 1]?.getD 0#8 = 0#8 := by
-    dsimp only [vals']; rw [List.getElem?_set_self (by simp; omega)]; rfl
+    grind [List.getElem?_set_self, List.length_set]
   have hwv_get_lt : ∀ i < 4 * nxt, wvec'[i]? = vs.watch_vec[i]? := fun i hi => by
-    dsimp only [wvec']
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-      List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    grind [List.getElem?_set_ne]
   have hwv_new0 : watchOff wvec' (2 * nxt) = 0 ∧ watchSize wvec' (2 * nxt) = 0 := by
-    refine ⟨?_, ?_⟩
-    · dsimp only [watchOff, wvec']
-      rw [show 2 * (2 * nxt) = 4 * nxt by omega,
-        List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-        List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]; rfl
-    · dsimp only [watchSize, wvec']
-      rw [show 2 * (2 * nxt) + 1 = 4 * nxt + 1 by omega,
-        List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-        List.getElem?_set_self (by simp; omega)]; rfl
+    grind [watchOff, watchSize, List.getElem?_set_ne, List.getElem?_set_self, List.length_set]
   have hwv_new1 : watchOff wvec' (2 * nxt + 1) = 0 ∧ watchSize wvec' (2 * nxt + 1) = 0 := by
-    refine ⟨?_, ?_⟩
-    · dsimp only [watchOff, wvec']
-      rw [show 2 * (2 * nxt + 1) = 4 * nxt + 2 by omega,
-        List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp; omega)]; rfl
-    · dsimp only [watchSize, wvec']
-      rw [show 2 * (2 * nxt + 1) + 1 = 4 * nxt + 3 by omega,
-        List.getElem?_set_self (by simp; omega)]; rfl
+    grind [watchOff, watchSize, List.getElem?_set_ne, List.getElem?_set_self, List.length_set]
   have hdm0 : h'.dense_mode = 0#64 := hsp.dense_zero
   have hwat_old : WatchesInv F_cur nxt h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by

@@ -126,20 +126,14 @@ public theorem ingest_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
       fsteps
       · ftactic => {
           next hc m1 pk hpkeq hpklen hm1 =>
-          have hk_lt : st.1 < cnt.toNat := by
-            have := hinv.hi
-            omega
+          have hk_lt : st.1 < cnt.toNat := by have := hinv.hi; grind
           have hv_lt : (vs_tmp[st.1]?.getD 0#32).toNat / 2 < h.d.mv.toNat := htmp_lt st.1 hk_lt
-          have hidx_eq : (BitVec.ofNat 32 st.1).toNat = st.1 := by
-            rw [BitVec.toNat_ofNat]
-            omega
+          have hidx_eq : (BitVec.ofNat 32 st.1).toNat = st.1 := by grind
           have hlit_get : vs_tmp[(BitVec.ofNat 32 st.1).toNat] = vs_tmp[st.1]?.getD 0#32 := by
             simp only [hidx_eq]
             rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
           have hshift : (vs_tmp[(BitVec.ofNat 32 st.1).toNat] >>> 1).toNat =
-              (vs_tmp[st.1]?.getD 0#32).toNat / 2 := by
-            rw [hlit_get, BitVec.toNat_ushiftRight]
-            simp [Nat.shiftRight_eq_div_pow]
+              (vs_tmp[st.1]?.getD 0#32).toNat / 2 := by rw [hlit_get]; grind
           have hbv_add : BitVec.ofNat 32 st.1 + 1 = BitVec.ofNat 32 (st.1 + 1) := by
             simp [BitVec.ofNat_add]
           rw [hbv_add]
@@ -151,24 +145,15 @@ public theorem ingest_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
         }
       · ftactic => {
           exfalso
-          have hk_lt : st.1 < cnt.toNat := by
-            have := hinv.hi
-            omega
+          have hk_lt : st.1 < cnt.toNat := by have := hinv.hi; grind
           have hv_lt : (vs_tmp[st.1]?.getD 0#32).toNat / 2 < h.d.mv.toNat := htmp_lt st.1 hk_lt
           have hlit_get : vs_tmp[st.1 % 2 ^ 32] = vs_tmp[st.1]?.getD 0#32 := by
             simp only [Nat.mod_eq_of_lt (show st.1 < 2 ^ 32 by omega)]
             rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-          rw [hlit_get, BitVec.toNat_ushiftRight] at hc
-          simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one] at hc
-          have hmod : (vs_tmp[st.1]?.getD 0#32).toNat / 2 % 2 ^ 64 =
-              (vs_tmp[st.1]?.getD 0#32).toNat / 2 :=
-            Nat.mod_eq_of_lt (by have := hmax_le; omega)
-          omega
+          rw [hlit_get] at hc; have := hmax_le; grind
         }
       · ftactic => {
-          have hst_eq : st.1 = cnt.toNat := by
-            have := hinv.hi
-            omega
+          have hst_eq : st.1 = cnt.toNat := by have := hinv.hi; omega
           exact hafter m' st.2 (hst_eq ▸ hinv) hlen hm'
         }
 
@@ -346,13 +331,9 @@ public theorem ingest_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
     sym =>
       fsteps
       · ftactic => {
-          have hi_lt : i < cnt.toNat := by
-            have : i < 2 ^ 32 := by omega
-            rwa [Nat.mod_eq_of_lt this] at hc
-          have hidx_mod : i % 2 ^ 32 = i := Nat.mod_eq_of_lt (by omega)
-          have hidx_i : (BitVec.setWidth 64 (BitVec.ofNat 32 i)).toNat = i := by
-            rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, hidx_mod]
-            exact Nat.mod_eq_of_lt (by omega)
+          have hi_lt : i < cnt.toNat := by grind
+          have hidx_mod : i % 2 ^ 32 = i := by grind
+          have hidx_i : (BitVec.setWidth 64 (BitVec.ofNat 32 i)).toNat = i := by grind
           have htmp_i : tmp[i]?.getD 0#32 = vs0.tmp_lits[i]?.getD 0#32 :=
             hinv.hsuffix i (Nat.le_refl i) hi_lt
           have hi_lt_len : i < tmp.length := by rw [hlen_tmp]; omega
@@ -371,10 +352,7 @@ public theorem ingest_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
             hwf i hi_lt
           have hlit_vlen : (BitVec.setWidth 64 (tmp[(BitVec.setWidth 64
               (BitVec.ofNat 32 i)).toNat])).toNat < vs0.values.length := by
-            rw [hlit_eq, BitVec.toNat_setWidth, hvals_len]
-            have h32 : (vs0.tmp_lits[i]?.getD 0#32).toNat < 2 ^ 32 := BitVec.isLt _
-            rw [Nat.mod_eq_of_lt (by have := hcv_le; omega)]
-            omega
+            rw [hlit_eq]; have := hcv_le; grind
           have hlt_v : (vs0.tmp_lits[i]?.getD 0#32).toNat < vs0.values.length := by
             rw [hvals_len]; omega
           have hval_get : vs0.values[tmp[i % 2 ^ 32].toNat] =
@@ -403,17 +381,11 @@ public theorem ingest_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
                 rename_i m1 pk hpkeq hpklen hm1
                 rcases hvals_dom (vs0.tmp_lits[i]?.getD 0#32).toNat hlit_lt with hv | hv | hv
                 · have hstep := ingest_filt_step_keep hinv hi_lt htmp_i.symm hv
-                  have hkept_mod : (BitVec.ofNat 32 kept).toNat = kept := by
-                    rw [BitVec.toNat_ofNat]
-                    exact Nat.mod_eq_of_lt (by omega)
-                  have hbi : (BitVec.ofNat 32 i).toNat = i := by
-                    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-                  have hlt_bi : (BitVec.ofNat 32 i).toNat < tmp.length := by
-                    rw [hbi]; exact hi_lt_len
+                  have hkept_mod : (BitVec.ofNat 32 kept).toNat = kept := by grind
+                  have hbi : (BitVec.ofNat 32 i).toNat = i := by grind
                   have hlit_bv : tmp[(BitVec.ofNat 32 i).toNat] = tmp[i]?.getD 0#32 := by
                     simp only [hbi]
-                    have hget := List.getElem?_eq_getElem (l := tmp) (i := i) hi_lt_len
-                    rw [← Option.getD_some (a := tmp[i]) (b := 0#32), ← hget]
+                    rw [List.getElem?_eq_getElem hi_lt_len, Option.getD_some]
                   have hpk' : pk = tmp.set kept (tmp[i]?.getD 0#32) := by
                     rw [hpkeq, hkept_mod, hlit_bv]
                   have hvs' : ({ vs0 with tmp_lits := tmp.set kept (vs0.tmp_lits[i]?.getD 0#32) } :
@@ -447,10 +419,7 @@ public theorem ingest_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
               }
         }
       · ftactic => {
-          have hst_eq : i = cnt.toNat := by
-            have : i < 2 ^ 32 := by omega
-            rw [Nat.mod_eq_of_lt this] at hc
-            omega
+          have hst_eq : i = cnt.toNat := by grind
           exact hafter kept tmp m' (hst_eq ▸ hkept_le) (hst_eq ▸ hinv) hm'
         }
 
@@ -556,9 +525,7 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
     sym =>
       fsteps
       · ftactic => {
-          have hk_lt : k < kept.toNat := by
-            have : k < 2 ^ 32 := by omega
-            rwa [Nat.mod_eq_of_lt this] at hc
+          have hk_lt : k < kept.toNat := by grind
           have htmp_len : vs.tmp_lits.length = h.max_vars.toNat := hlens .tmp_lits (by decide)
           have hcv_le' : h0.cur_vars.toNat ≤ h.max_vars.toNat := hcv_eq ▸ hbounds.dense.cur_vars_le
           have hlt32 := parseHdrBounds_max_vars_lt32 hbounds
@@ -575,15 +542,7 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
                 F hp h ⋆ Rest)) m' := sep_cast hm_tmp (by ac_rfl)
           have haddr : h0.tmp_lits + BitVec.setWidth 64 (BitVec.ofNat 32 k) * 4#64 =
               h0.tmp_lits + BitVec.ofNat 64 (i32.bytes * k) := by
-            congr 1
-            apply BitVec.eq_of_toNat_eq
-            simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-              Ty.bytes, Ty.size]
-            rw [Nat.mod_eq_of_lt (show k < 2 ^ 32 by omega),
-              Nat.mod_eq_of_lt (show k < 2 ^ 64 by omega),
-              Nat.mod_eq_of_lt (show 4 < 2 ^ 64 by decide),
-              Nat.mod_eq_of_lt (show (32 + 7) / 8 * k < 2 ^ 64 by omega)]
-            omega
+            have : i32.bytes = 4 := rfl; grind
           have hload := loadVal_array (t := i32) (i := k) (by decide) hk_lt_len hm_tmp'
           rw [← haddr] at hload
           dsimp only
@@ -873,50 +832,36 @@ public theorem ingest_loop0_tumble_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             rw [← hfd_get32]; exact hc_eq
           obtain ⟨hnxt_lt, hfd_new, hfd_ne, hcs'⟩ :=
             ingest_cs_tumble_map hcs htum (by omega) hfd_unm
-          have h64 : BitVec.ofNat 64 h.extend_len.toNat = h.extend_len :=
-            BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-          have h32 : BitVec.setWidth 32 h.extend_len = BitVec.ofNat 32 h.extend_len.toNat :=
-            BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat])
+          have h64 : BitVec.ofNat 64 h.extend_len.toNat = h.extend_len := by grind
+          have h32 : BitVec.setWidth 32 h.extend_len = BitVec.ofNat 32 h.extend_len.toNat := by
+            grind
           have hfd_eq : fd1 = vs.frame_dec.set (l / 2) (BitVec.ofNat 32 h.extend_len.toNat) := by
             rw [hfd1, hbv.2.2.2.2.1, h32]
-          have hv1_idx : (h.extend_len <<< 1).toNat / 1 = 2 * h.extend_len.toNat := by
-            simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
+          have hv1_idx : (h.extend_len <<< 1).toNat / 1 = 2 * h.extend_len.toNat := by grind
           have hv2_idx : (h.extend_len <<< 1 + 1#64).toNat / 1 = 2 * h.extend_len.toNat + 1 := by
-            simp [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
+            grind
           have hv_eq : v2 = (vs.values.set (2 * h.extend_len.toNat) 0#8).set
               (2 * h.extend_len.toNat + 1) 0#8 := by
             rw [hv2, hv1, hv1_idx, hv2_idx]
           have hw1_idx : (h.extend_len <<< 1 <<< 1 * 4#64).toNat / 4 =
-              4 * h.extend_len.toNat := by
-            simp [BitVec.toNat_mul, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
+              4 * h.extend_len.toNat := by grind
           have hw2_idx : ((h.extend_len <<< 1 <<< 1 + 1#64) * 4#64).toNat / 4 =
-              4 * h.extend_len.toNat + 1 := by
-            simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_shiftLeft,
-              Nat.shiftLeft_eq]; omega
+              4 * h.extend_len.toNat + 1 := by grind
           have hw3_idx : ((h.extend_len <<< 1 + 1#64) <<< 1 * 4#64).toNat / 4 =
-              4 * h.extend_len.toNat + 2 := by
-            simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_shiftLeft,
-              Nat.shiftLeft_eq]; omega
+              4 * h.extend_len.toNat + 2 := by grind
           have hw4_idx : (((h.extend_len <<< 1 + 1#64) <<< 1 + 1#64) * 4#64).toNat / 4 =
-              4 * h.extend_len.toNat + 3 := by
-            simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_shiftLeft,
-              Nat.shiftLeft_eq]; omega
+              4 * h.extend_len.toNat + 3 := by grind
           have hw_eq : w4 = (((vs.watch_vec.set (4 * h.extend_len.toNat) 0#32).set
               (4 * h.extend_len.toNat + 1) 0#32).set
               (4 * h.extend_len.toNat + 2) 0#32).set
               (4 * h.extend_len.toNat + 3) 0#32 := by
             rw [hw4, hw3, hw2, hw1, hw1_idx, hw2_idx, hw3_idx, hw4_idx]
-          have hext1 : h.extend_len + 1#64 = BitVec.ofNat 64 (h.extend_len.toNat + 1) := by
-            apply BitVec.eq_of_toNat_eq
-            have hmod : h.extend_len.toNat + 1 < 2 ^ 64 := by omega
-            simp [BitVec.toNat_add, Nat.mod_eq_of_lt hmod]
+          have hext1 : h.extend_len + 1#64 = BitVec.ofNat 64 (h.extend_len.toNat + 1) := by grind
           rw [hext1, hv_eq, hfd_eq, hw_eq] at hm9
           have hfd_lt : (vs.frame_dec.set (l / 2)
               (BitVec.ofNat 32 h.extend_len.toNat))[l / 2]?.getD 4294967295#32 =
               BitVec.ofNat 32 h.extend_len.toNat := hfd_new
-          have hnxt32 : (BitVec.ofNat 32 h.extend_len.toNat).toNat < h0.d.mv.toNat := by
-            have hmod32 : h.extend_len.toNat < 2 ^ 32 := by omega
-            simpa [Nat.mod_eq_of_lt hmod32] using hnxt_lt
+          have hnxt32 : (BitVec.ofNat 32 h.extend_len.toNat).toNat < h0.d.mv.toNat := by grind
           have hilit := ing_tumble_ilit_eq htum (by rw [hfd_lt]; exact hnxt32)
             rfl hbv.2.2.2.1 (by omega)
           have hilit' : (BitVec.setWidth 32 h.extend_len <<< 1 |||

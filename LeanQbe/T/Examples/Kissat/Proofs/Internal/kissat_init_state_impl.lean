@@ -144,11 +144,7 @@ private theorem split_hdr_dimacs {hdr_addr : BitVec 64} {avail : Nat}
 
 /-! ## 2. `KissatDimacs` to `FullHdr` Equivalence -/
 
-private theorem bv64_ofInt_toInt_eq (x : BitVec 64) : BitVec.ofInt 64 x.toInt = x := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ofInt, BitVec.toInt_eq_msb_cond]
-  have hlt := x.isLt
-  cases x.msb <;> simp <;> omega
+private theorem bv64_ofInt_toInt_eq (x : BitVec 64) : BitVec.ofInt 64 x.toInt = x := by grind
 
 private theorem bv64_of_toBytes_eq {x1 x2 : BitVec 64}
     (h : Int.toBytes 8 x1.toInt = Int.toBytes 8 x2.toInt) : x1 = x2 := by
@@ -203,10 +199,6 @@ private theorem dimacs_region_to_fullHdr {hdr_addr : BitVec 64} {d' : KissatDima
 
 /-! ## 3. Post-Header Arithmetic & `InitStateHdrOk` Builder -/
 
-private theorem bv64_shl2_val {x : BitVec 64} (hx : 4 * x.toNat < 2 ^ 64) :
-    (x <<< 2).toNat = 4 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm, Nat.mod_eq_of_lt hx]
-
 private theorem wcap_pos_of_avail_dyn {adyn : Nat} (had : 40 ≤ adyn) :
     1 ≤ fullInitWp adyn := by
   have h1 : fullInitAp adyn ≤ (adyn / 8 * 3) / 5 := Nat.min_le_left _ _
@@ -259,10 +251,8 @@ private theorem initArenas_initHeader_hdrOk
   have hd3_nc : hd3.d.nc = BitVec.ofNat 64 nc := by rw [hd3_d, hdnc]
   have hd3_cur : hd3.d.cur = cnf_ptr + BitVec.ofNat 64 j := by rw [hd3_d, hdcur]
   have hd3_val : hd3.d.val = BitVec.ofNat 64 nc := by rw [hd3_d, hdval]
-  have hmv_to : (BitVec.ofNat 64 mv).toNat = mv := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnc_to : (BitVec.ofNat 64 nc).toNat = nc := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hmv_to : (BitVec.ofNat 64 mv).toNat = mv := by grind
+  have hnc_to : (BitVec.ofNat 64 nc).toNat = nc := by grind
   have hd3_maxv : hd3.max_vars = max_v := rfl
   have hd3_bva : hd3.bva_cap = max_v - BitVec.ofNat 64 mv := rfl
   have hd3_del : hd3.delayed_cap = del_cap := by
@@ -277,22 +267,12 @@ private theorem initArenas_initHeader_hdrOk
   have hd3_ac : hd3.arena_cap = BitVec.ofNat 64 (2 * fullInitAp avail_dyn) := rfl
   have hd3_wc : hd3.wcap = BitVec.ofNat 64 (2 * fullInitWp avail_dyn) := rfl
   have hd3_rc : hd3.red_cap = BitVec.ofNat 64 (2 * fullInitRp avail_dyn) := rfl
-  have hac_to : hd3.arena_cap.toNat = 2 * fullInitAp avail_dyn := by
-    rw [hd3_ac, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hwc_to : hd3.wcap.toNat = 2 * fullInitWp avail_dyn := by
-    rw [hd3_wc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hrc_to : hd3.red_cap.toNat = 2 * fullInitRp avail_dyn := by
-    rw [hd3_rc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hbva_to : hd3.bva_cap.toNat = max_v.toNat - mv := by
-    rw [hd3_bva, BitVec.toNat_sub, hmv_to]
-    have hlt := max_v.isLt; omega
-  have hec_shl : ext_cap <<< (2 : Nat) = BitVec.ofNat 64 (4 * ext_cap.toNat) :=
-    bv64_shl_eq 2 (by omega)
-  have hdel_mul : del_cap * 12#64 = BitVec.ofNat 64 (12 * del_cap.toNat) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, show (12#64 : BitVec 64).toNat = 12 from rfl,
-      Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
-      Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  have hac_to : hd3.arena_cap.toNat = 2 * fullInitAp avail_dyn := by grind
+  have hwc_to : hd3.wcap.toNat = 2 * fullInitWp avail_dyn := by grind
+  have hrc_to : hd3.red_cap.toNat = 2 * fullInitRp avail_dyn := by grind
+  have hbva_to : hd3.bva_cap.toNat = max_v.toNat - mv := by grind
+  have hec_shl : ext_cap <<< (2 : Nat) = BitVec.ofNat 64 (4 * ext_cap.toNat) := by grind
+  have hdel_mul : del_cap * 12#64 = BitVec.ofNat 64 (12 * del_cap.toNat) := by grind
   have hd3_wstk_eq : hd3.watch_stk = hd3.arena + BitVec.ofNat 64 (4 * hd3.arena_cap.toNat) := by
     rw [hac_to, show 4 * (2 * fullInitAp avail_dyn) = 8 * fullInitAp avail_dyn by omega]
     rfl
@@ -430,20 +410,6 @@ private theorem init_state_pack_arrs {hd3 : FullHdr} {hdr_addr : BitVec 64} {ava
 
 /-! ## 4. Main WP Proof for `kissat_init_state_impl` -/
 
-private theorem rem_expr_eq (av f : Nat) (hf : f < 2 ^ 64) (hfa : f ≤ av) (hav : av < 2 ^ 64) :
-    (2 ^ 64 - f % 2 ^ 64 + av) % 2 ^ 64 = av - f := by
-  rw [Nat.mod_eq_of_lt hf]
-  have : 2 ^ 64 - f + av = 2 ^ 64 + (av - f) := by omega
-  rw [this, Nat.add_mod, Nat.mod_self, Nat.zero_add, Nat.mod_mod, Nat.mod_eq_of_lt (by omega)]
-
-private theorem sub_rem_lt_le (av f dn tail : Nat)
-    (hfa : f ≤ av) (hav : av < 2 ^ 64) (hdn : dn < 2 ^ 64) (hdnf : dn ≤ av - f) :
-    ¬ (2 ^ 64 - dn % 2 ^ 64 + (av - f)) % 2 ^ 64 < tail → dn + tail ≤ av - f := by
-  rw [Nat.mod_eq_of_lt hdn]
-  have : 2 ^ 64 - dn + (av - f) = 2 ^ 64 + (av - f - dn) := by omega
-  rw [this, Nat.add_mod, Nat.mod_self, Nat.zero_add, Nat.mod_mod, Nat.mod_eq_of_lt (by omega)]
-  omega
-
 private theorem init_state_post_arenas (Γ : Env)
     (hArenas : Γ.Has "kissat_init_arenas" kissatInitArenasSpec)
     (hInitHdr : Γ.Has "kissat_init_header" kissatInitHeaderSpec)
@@ -497,15 +463,8 @@ private theorem init_state_post_arenas (Γ : Env)
         region (hdr_addr + 1152#64) (avail.toNat - 1152) ⋆ R)) m2 := sep_ac hm
   have hfx_lt : fullFixedBytes max_v.toNat < 2 ^ 64 :=
     Nat.lt_trans (fullFixedBytes_lt hmax_lt) (by decide)
-  have hf1_bv : (BitVec.ofNat 64 (fullFixedBytes max_v.toNat)).toNat =
-      fullFixedBytes max_v.toNat := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hfx_lt]
-  have hrem_to : (avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat)).toNat =
-      avail.toNat - fullFixedBytes max_v.toNat := by
-    rw [BitVec.toNat_sub, hf1_bv]; omega
   have hadyn_to : (avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat) - dn).toNat =
-      avail.toNat - fullFixedBytes max_v.toNat - dn.toNat := by
-    rw [BitVec.toNat_sub, hrem_to]; omega
+      avail.toNat - fullFixedBytes max_v.toNat - dn.toNat := by grind
   c0_hcall hArenas
   refine ⟨_, _, hmax_lt, hdc_lt, hec_lt, hm', ?_⟩
   intro m1 hm1
@@ -514,10 +473,9 @@ private theorem init_state_post_arenas (Γ : Env)
   refine ⟨_, _, hm1, ?_⟩
   intro m3 hm3
   have hadyn_40 : 40 ≤ (avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat) - dn).toNat := by
-    rw [hadyn_to]; omega
+    grind
   have hsz_ok : fullFixedBytes max_v.toNat + 12 * dc.toNat + 4 * ec.toNat + 4 * sc.toNat +
-      (avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat) - dn).toNat ≤ avail.toNat := by
-    rw [hadyn_to]; omega
+      (avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat) - dn).toNat ≤ avail.toNat := by grind
   have hsOk := initArenas_initHeader_hdrOk (fuel := fuel) hd_eq hmv_lt hnc_lt
     rfl rfl rfl rfl hparse hj hdrop h1152 hfit
     hmax_ge hmax_lt hdc_lt hec_lt hsc_lt hadyn_40 hsz_ok
@@ -674,12 +632,8 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
     · clear hc
       have hmv_lt' : mv < 268435456 := by unfold dimacsBound at hmv_lt; exact hmv_lt
       have hnc_lt' : nc < 268435456 := by unfold dimacsBound at hnc_lt; exact hnc_lt
-      have hmv_bv : (BitVec.ofNat 64 mv).toNat = mv := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hnc_bv : (BitVec.ofNat 64 nc).toNat = nc := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hmv_mod : mv % 2 ^ 64 = mv := Nat.mod_eq_of_lt (by omega)
-      have hnc_mod : nc % 2 ^ 64 = nc := Nat.mod_eq_of_lt (by omega)
+      have hmv_bv : (BitVec.ofNat 64 mv).toNat = mv := by grind
+      have hnc_bv : (BitVec.ofNat 64 nc).toNat = nc := by grind
       have hm'_f := sep_st_focus_hdr hm'
       have hld_mv : loadVal m' i64 hdr_addr = some (BitVec.ofNat 64 mv) := by
         simpa using load_dimacs_mv hm'_f
@@ -694,49 +648,14 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
       have hf0_lt : fullFixedBytes mv < 2 ^ 64 := by
         have hlt := fullFixedBytes_lt (mx := mv) (by unfold dimacsBound; omega)
         omega
-      have hf0_bv : (BitVec.ofNat 64 (fullFixedBytes mv)).toNat = fullFixedBytes mv := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hf0_lt]
-      have hf0_mod : fullFixedBytes mv % 2 ^ 64 = fullFixedBytes mv := Nat.mod_eq_of_lt hf0_lt
-      have hn12_val : BitVec.toNat (12 : BitVec 64) = 12 := by
-        change (BitVec.ofNat 64 12).toNat = 12
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hn40_val : BitVec.toNat (40 : BitVec 64) = 40 := by
-        change (BitVec.ofNat 64 40).toNat = 40
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hn136_val : BitVec.toNat (136 : BitVec 64) = 136 := by
-        change (BitVec.ofNat 64 136).toNat = 136
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have htail_mod : (nc * 40 + 136) % 2 ^ 64 = nc * 40 + 136 :=
-        Nat.mod_eq_of_lt (by omega)
+      have hf0_bv : (BitVec.ofNat 64 (fullFixedBytes mv)).toNat = fullFixedBytes mv := by grind
       c0_hfast_nogrp
-      · rw [hmv_mod, hf0_mod] at hc
-        exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
+      · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
+          (fun mv' nc' rest' hp => by grind)
+      · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
           (fun mv' nc' rest' hp => by
-            rw [hparse] at hp; rcases Option.some.inj hp with ⟨rfl, rfl, rfl⟩; omega)
-      · rename_i hge_f0
-        rw [hmv_mod, hf0_mod] at hge_f0
-        rw [hmv_mod, hf0_mod, hnc_mod, hn40_val, hn136_val, htail_mod] at hc
-        have hsub_mod : (2 ^ 64 - fullFixedBytes mv + avail.toNat) % 2 ^ 64 =
-            avail.toNat - fullFixedBytes mv := by
-          have : 2 ^ 64 - fullFixedBytes mv + avail.toNat =
-              2 ^ 64 + (avail.toNat - fullFixedBytes mv) := by omega
-          rw [this, Nat.add_mod, Nat.mod_self, Nat.zero_add, Nat.mod_mod,
-            Nat.mod_eq_of_lt (by omega)]
-        rw [hsub_mod] at hc
-        exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
-          (fun mv' nc' rest' hp => by
-            rw [hparse] at hp; rcases Option.some.inj hp with ⟨rfl, rfl, rfl⟩; omega)
-      · rename_i hge_f0
-        rw [hmv_mod, hf0_mod] at hge_f0
-        rw [hmv_mod, hf0_mod, hnc_mod, hn40_val, hn136_val, htail_mod] at hc
-        have hsub_mod : (2 ^ 64 - fullFixedBytes mv + avail.toNat) % 2 ^ 64 =
-            avail.toNat - fullFixedBytes mv := by
-          have : 2 ^ 64 - fullFixedBytes mv + avail.toNat =
-              2 ^ 64 + (avail.toNat - fullFixedBytes mv) := by omega
-          rw [this, Nat.add_mod, Nat.mod_self, Nat.zero_add, Nat.mod_mod,
-            Nat.mod_eq_of_lt (by omega)]
-        rw [hsub_mod] at hc
-        have hge_tot : fullFixedBytes mv + nc * 40 + 136 ≤ avail.toNat := by omega
+            rw [hparse] at hp; rcases Option.some.inj hp with ⟨rfl, rfl, rfl⟩; grind)
+      · have hge_tot : fullFixedBytes mv + nc * 40 + 136 ≤ avail.toNat := by grind
         c0_hcall hMaxV
         refine ⟨by rw [hmv_bv]; exact hmv_lt, by rw [hnc_bv]; exact hnc_lt,
           by rw [hmv_bv]; exact hf0_bv, by rw [hmv_bv, hnc_bv, hf0_bv]; exact hge_tot, ?_⟩
@@ -747,16 +666,11 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
         refine ⟨hmax_lt, ?_⟩
         have hfx_lt : fullFixedBytes max_v.toNat < 2 ^ 64 :=
           Nat.lt_trans (fullFixedBytes_lt hmax_lt) (by decide)
-        have hf1_bv : (BitVec.ofNat 64 (fullFixedBytes max_v.toNat)).toNat =
-            fullFixedBytes max_v.toNat := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hfx_lt]
         let rem : BitVec 64 := avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat)
-        have hrem_to : rem.toNat = avail.toNat - fullFixedBytes max_v.toNat := by
-          dsimp only [rem]; rw [BitVec.toNat_sub, hf1_bv]; omega
+        have hrem_to : rem.toNat = avail.toNat - fullFixedBytes max_v.toNat := by grind
         have hrem_exp :
             (2 ^ 64 - fullFixedBytes max_v.toNat % 2 ^ 64 + avail.toNat) % 2 ^ 64 = rem.toNat := by
-          rw [hrem_to]; exact rem_expr_eq avail.toNat (fullFixedBytes max_v.toNat)
-            hfx_lt (by omega) avail.isLt
+          grind
         have hnc_rem : nc * 40 + 136 ≤ rem.toNat := by omega
         obtain ⟨hd0, hd_eq, hm_hd⟩ :=
           sep_st_dimacs_to_full_hdr (sep_st_unfocus_hdr hm'_f)
@@ -771,15 +685,9 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
           have hdc_lt : dc.toNat < dimacsBound := by
             rcases hdc_or with rfl | rfl <;> unfold dimacsBound <;> decide
           have hdb_eq : (dc * 12#64).toNat = 12 * dc.toNat := by
-            rw [BitVec.toNat_mul, show (12#64 : BitVec 64).toNat = 12 from rfl,
-              Nat.mul_comm, Nat.mod_eq_of_lt (by unfold dimacsBound at hdc_lt; omega)]
+            unfold dimacsBound at hdc_lt; grind
           have hdb_le : 12 * dc.toNat + 40 ≤ rem.toNat := by
-            rcases hdc_or with rfl | rfl
-            · have h524 := hdc1 rfl
-              have h4096 : (4096#64 : BitVec 64).toNat = 4096 := rfl
-              omega
-            · have h8 : (8#64 : BitVec 64).toNat = 8 := rfl
-              omega
+            rcases hdc_or with rfl | rfl <;> grind
           c0_hfast_nogrp
           c0_hcall hExt
           refine fun ext_cap hec_bnd hec_0 hec_sz => ?_
@@ -806,19 +714,9 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
                 exact hPost hd_eq hmv_lt hnc_lt hparse hj hdrop hmax_ge' hmax_lt hdc_lt hec' hsc'
                   hmax_sz hdn_eq (by omega) ‹_›
           · intro J_out hJ_out
-            have hec4 : (ext_cap <<< 2).toNat = 4 * ext_cap.toNat :=
-              bv64_shl2_val (by unfold dimacsBound at hec_lt; omega)
-            have hsc4 : (scr_cap <<< 2).toNat = 4 * scr_cap.toNat :=
-              bv64_shl2_val (by unfold dimacsBound at hsc_lt; omega)
-            have hlt1 : 12 * dc.toNat + 4 * ext_cap.toNat < 2 ^ 64 := by
-              unfold dimacsBound at hdc_lt hec_lt; omega
-            have hab : (dc * 12#64 + ext_cap <<< 2).toNat = 12 * dc.toNat + 4 * ext_cap.toNat := by
-              rw [BitVec.toNat_add, hdb_eq, hec4, Nat.mod_eq_of_lt hlt1]
-            have hlt2 : 12 * dc.toNat + 4 * ext_cap.toNat + 4 * scr_cap.toNat < 2 ^ 64 := by
-              unfold dimacsBound at hdc_lt hec_lt hsc_lt; omega
             have hdyn_nat : ((dc * 12#64 + ext_cap <<< 2) + scr_cap <<< 2).toNat =
                 12 * dc.toNat + 4 * ext_cap.toNat + 4 * scr_cap.toNat := by
-              rw [BitVec.toNat_add, hab, hsc4, Nat.mod_eq_of_lt hlt2]
+              unfold dimacsBound at hdc_lt hec_lt hsc_lt; grind
             c0_hfast_nogrp
             · rename_i hlt_rem
               refine wp_join_group (ts := [i64, i64])
@@ -845,52 +743,33 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
                   · exact hJ_in (0#64, 0#64, dc * 12#64, PUnit.unit) m'
                       ⟨rfl, by unfold dimacsBound; decide, by unfold dimacsBound; decide,
                        by simp [hdb_eq], by omega⟩
-                  · rw [hrem_exp, hrem_to, hnc_mod, hn40_val, hn136_val] at hc
-                    rw [Nat.mod_eq_of_lt (by
-                      unfold dimacsBound at hdc_lt hec_lt hsc' hnc_lt; omega)] at hc
+                  · unfold dimacsBound at hdc_lt hec_lt hsc' hnc_lt
                     exact hJ_in (ext_cap, sc', dn', PUnit.unit) m'
-                      ⟨rfl, hec_lt, hsc', hdn', by omega⟩
+                      ⟨rfl, by unfold dimacsBound; exact hec_lt,
+                        by unfold dimacsBound; exact hsc', hdn', by grind⟩
               · intro J_mid hJ_mid
                 c0_hfast_nogrp
                 · have h8m_lt : (8388608#64 : BitVec 64).toNat < dimacsBound := by
                     unfold dimacsBound; decide
-                  have h8m4 : ((8388608#64 : BitVec 64) <<< 2).toNat = 4 * 8388608 := by
-                    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; decide
-                  have hlt8 : 12 * dc.toNat + 4 * ext_cap.toNat + 4 * 8388608 < 2 ^ 64 := by
-                    unfold dimacsBound at hdc_lt hec_lt; omega
                   have hdn8 : ((dc * 12#64 + ext_cap <<< 2) + (8388608#64 <<< 2)).toNat =
                       12 * dc.toNat + 4 * ext_cap.toNat + 4 * 8388608 := by
-                    rw [BitVec.toNat_add, hab, h8m4, Nat.mod_eq_of_lt hlt8]
+                    unfold dimacsBound at hdc_lt hec_lt; grind
                   exact hJ_mid (8388608#64,
                     (dc * 12#64 + ext_cap <<< 2) + 8388608#64 <<< 2, PUnit.unit)
                     m' ⟨rfl, h8m_lt, hdn8⟩
                 · exact hJ_mid (scr_cap, (dc * 12#64 + ext_cap <<< 2) + scr_cap <<< 2, PUnit.unit)
                     m' ⟨rfl, hsc_lt, hdyn_nat⟩
-            · have hdn_mod : (dc.toNat * BitVec.toNat (12 : BitVec 64) + (ext_cap <<< 2).toNat +
-                  (scr_cap <<< 2).toNat + nc % 2 ^ 64 * BitVec.toNat (40 : BitVec 64) +
-                  BitVec.toNat (136 : BitVec 64)) % 2 ^ 64 =
-                  12 * dc.toNat + 4 * ext_cap.toNat + 4 * scr_cap.toNat + nc * 40 + 136 := by
-                rw [hn12_val, hec4, hsc4, hnc_mod, hn40_val, hn136_val,
-                  Nat.mod_eq_of_lt (by unfold dimacsBound at hdc_lt hec_lt hsc_lt hnc_lt; omega),
-                  Nat.mul_comm dc.toNat 12]
-              rw [hrem_exp, hrem_to, hdn_mod] at hc
+            · unfold dimacsBound at hdc_lt hec_lt hsc_lt hnc_lt
               exact hJ_out (ext_cap, scr_cap,
                 (dc * 12#64 + ext_cap <<< 2) + scr_cap <<< 2, PUnit.unit)
-                m' ⟨rfl, hec_lt, hsc_lt, hdyn_nat, by omega⟩
+                m' ⟨rfl, by unfold dimacsBound; exact hec_lt,
+                  by unfold dimacsBound; exact hsc_lt, hdyn_nat, by grind⟩
         · intro J_dc hJ_dc
           c0_hfast_nogrp
-          · have h524 : (524288 : BitVec 64).toNat = 524288 := by
-              change (BitVec.ofNat 64 524288).toNat = 524288
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-            rw [hrem_exp, h524] at hc
-            exact hJ_dc (4096#64, PUnit.unit) m'
-              ⟨rfl, Or.inl rfl, (fun _ => by omega), (fun h => by cases h)⟩
-          · have h524 : (524288 : BitVec 64).toNat = 524288 := by
-              change (BitVec.ofNat 64 524288).toNat = 524288
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-            rw [hrem_exp, h524] at hc
-            exact hJ_dc (8#64, PUnit.unit) m'
-              ⟨rfl, Or.inr rfl, (fun h => by cases h), (fun _ => by omega)⟩
+          · exact hJ_dc (4096#64, PUnit.unit) m'
+              ⟨rfl, Or.inl rfl, (fun _ => by grind), (fun h => by cases h)⟩
+          · exact hJ_dc (8#64, PUnit.unit) m'
+              ⟨rfl, Or.inr rfl, (fun h => by cases h), (fun _ => by grind)⟩
     · cases hc
 
 /-- WP soundness proof for `kissat_init_state_impl`. -/

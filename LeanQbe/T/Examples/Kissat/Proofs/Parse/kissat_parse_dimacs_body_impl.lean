@@ -692,13 +692,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                             fsteps_nogrp
                             · ftactic =>
                                 obtain ⟨_, _, _, _, st_w⟩ := hinv
-                                have hnc_eq : h.d.nc = h_init.d.nc := cfgEq_nc st_w.cfg
-                                have hi_lt0 : i.toNat < h_init.d.nc.toNat := by
-                                  rw [← hnc_eq]; exact hc_lt
-                                have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                                change h_init.d.nc.toNat - (i + 1).toNat <
-                                  h_init.d.nc.toNat - i.toNat
-                                rw [hi1]; omega
+                                have := cfgEq_nc st_w.cfg; grind
                             · ftactic => exact ⟨h', ext', vs', hinv', hm_next⟩
                         · intro J1 hJ1
                           cases unsat
@@ -969,25 +963,20 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              have he_lt : e.toNat < h_init.d.mv.toNat := by bv_omega
-                              have he1_eq : (e + 1).toNat = e.toNat + 1 := by bv_omega
                               change h_init.d.mv.toNat - (e + 1).toNat <
                                 h_init.d.mv.toNat - e.toNat
-                              rw [he1_eq]; omega
+                              grind
                           · ftactic =>
                               rename_i m_fd' pk_fd hpk_fd hlen_fd hm_fd'
-                              have he_lt : e.toNat < h_init.d.mv.toNat := by bv_omega
                               have he_fd : e.toNat < fd.length := by rw [hfdl]; omega
-                              have he1_eq : (e + 1).toNat = e.toNat + 1 := by bv_omega
-                              have he_d4 : (e * 4#64).toNat / 4 = e.toNat := by bv_omega
-                              refine ⟨pk_fd, by rw [he1_eq]; omega, by rw [hlen_fd]; exact hfdl,
+                              have he_d4 : (e * 4#64).toNat / 4 = e.toNat := by grind
+                              refine ⟨pk_fd, by grind, by rw [hlen_fd]; exact hfdl,
                                 fun k hk => ?_, sep_cast hm_fd' (by ac_rfl)⟩
-                              rw [he1_eq] at hk
                               rw [hpk_fd, he_d4]
                               by_cases hke : k = e.toNat
                               · subst hke; simp [List.getElem?_set_self he_fd]
                               · rw [List.getElem?_set_ne (Ne.symm hke)]
-                                exact hfd_pre k (by omega)
+                                exact hfd_pre k (by grind)
                           · ftactic =>
                               have he_eq : e.toNat = h_init.d.mv.toNat := by bv_omega
                               have hfd_all : ∀ k < h_init.d.mv.toNat,
