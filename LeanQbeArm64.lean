@@ -49,6 +49,7 @@ public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Arm64.ChaCha
 public import LeanQbe.T.Arm64.DebugAsm
 public import LeanQbe.T.Arm64.Examples.NativeCollatz
+public import LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs
 public import LeanQbe.T.Arm64.Examples.NativeLratBytes
 public import LeanQbe.T.Arm64.Frame
 public import LeanQbe.T.Arm64.FrameLemmas
@@ -115,6 +116,9 @@ public import LeanQbe.T.Arm64.LinkRec
 public import LeanQbe.T.Arm64.Litmus
 public import LeanQbe.T.Arm64.LratBytes
 public import LeanQbe.T.Arm64.Native.AbiClean
+public import LeanQbe.T.Arm64.Native.ByteSem
+public import LeanQbe.T.Arm64.Native.ByteSemDecode
+public import LeanQbe.T.Arm64.Native.ByteSemInterp
 public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.PrintAlign
 public import LeanQbe.T.Arm64.Snippet

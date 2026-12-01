@@ -49,11 +49,6 @@ register_option bv_decide_qbe.mode : String := {
   descr := "Preset mode for `bv_decide_qbe`: \"enhanced\" (default) or \"upstream\"."
 }
 
-register_option bv_decide_qbe.backend : String := {
-  defValue := "aot"
-  descr := "Solver execution backend for `bv_decide_qbe`: \"aot\" (default) or \"jit\"."
-}
-
 register_option bv_decide_qbe.arisca : Bool := {
   defValue := false
   descr := "Enable in-process verified ARiSCA algebraic miter dispatch for `bv_decide_qbe`."
@@ -79,22 +74,6 @@ def parseQbeMode (raw : String) : CoreM QbeMode :=
 def resolveQbeMode (mode? : Option QbeMode) : CoreM QbeMode := do
   let envMode ← parseQbeMode (bv_decide_qbe.mode.get (← getOptions))
   return mode?.getD envMode
-
-/-- Parse a `bv_decide_qbe.backend` string (`"aot"` or `"jit"`), throwing a clean error
-on invalid values. -/
-def parseSolverBackend (raw : String) : CoreM SolverBackend :=
-  match raw with
-  | "aot" => return .aot
-  | "jit" => return .jit
-  | _ =>
-    throwError "Invalid value `{raw}` for option `bv_decide_qbe.backend` \
-      (expected \"aot\" or \"jit\")"
-
-/-- Resolve the active `SolverBackend`, validating `bv_decide_qbe.backend` and preferring
-explicit `backend?`. -/
-def resolveSolverBackend (backend? : Option SolverBackend) : CoreM SolverBackend := do
-  let envBackend ← parseSolverBackend (bv_decide_qbe.backend.get (← getOptions))
-  return backend?.getD envBackend
 
 /-- Configuration for `BvDecideQbe`'s trust-pure `UnsatProver`. -/
 structure QbeContext where
@@ -275,7 +254,7 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
       let probeOutcome ←
         withTraceNode `Meta.Tactic.sat (fun _ => return "Short Kissat probe before ARiSCA") do
           (solveBVProgArrayWithStats enc.words initWork.toUInt64
-            ctx.maxWorkBytes.toUInt64 probeFuel ctx.features.backend : IO SolveOutcome)
+            ctx.maxWorkBytes.toUInt64 probeFuel : IO SolveOutcome)
       match probeOutcome.result with
       | .unsat witness =>
         return .ok (witness, probeOutcome.workBytesUsed, probeOutcome.attempts)
@@ -299,7 +278,7 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
   let outcome ←
     withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 problem in-process") do
       (solveBVProgArrayWithStats enc.words initWork.toUInt64
-        ctx.maxWorkBytes.toUInt64 ctx.fuel ctx.features.backend : IO SolveOutcome)
+        ctx.maxWorkBytes.toUInt64 ctx.fuel : IO SolveOutcome)
   match outcome.result with
   | .unsat witness =>
     return .ok (witness, outcome.workBytesUsed, outcome.attempts)

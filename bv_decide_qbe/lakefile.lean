@@ -266,16 +266,6 @@ lean_lib BvDecideQbeSyntax where
     `BvDecideQbe.Syntax
   ]
 
-lean_lib BvDecideQbeJit where
-  roots := #[]
-  globs := #[`BvDecideQbe.JitRaw]
-  precompileModules := true
-
-target bvdq_jit_shared (pkg : NPackage __name__) : Dynlib := do
-  let some lib := pkg.findLeanLib? `BvDecideQbeJit
-    | error "bvdq_jit_shared: library 'BvDecideQbeJit' not found"
-  lib.shared.fetch
-
 lean_lib BvDecideQbeNative where
   roots := #[]
   globs := #[
@@ -304,7 +294,7 @@ lean_lib BvDecideQbePlugin where
   roots := #[`BvDecideQbePlugin]
   precompileModules := true
   moreLinkLibs := #[libkissat_qbe, libarisca_qbe, libcec_qbe, bvdq_arisca_shared,
-                    bvdq_cec_shared, bvdq_jit_shared, bvdq_native_shared]
+                    bvdq_cec_shared, bvdq_native_shared]
 
 @[default_target]
 lean_lib BvDecideQbe where
@@ -315,20 +305,9 @@ lean_lib BvDecideQbe where
     `BvDecideQbe.FFIProof
   ]
 
-lean_lib BvDecideQbeJitApi where
-  roots := #[]
-  globs := #[
-    `BvDecideQbe.JitRuntime,
-    `BvDecideQbe.JitSolvers,
-    `BvDecideQbe.JitLimbs
-  ]
-
 lean_lib BvDecideQbeTest where
   roots := #[]
   globs := #[Glob.submodules `BvDecideQbeTest]
-
-lean_exe jit_e2e_test where
-  root := `BvDecideQbeTest.JitE2ETest
 
 lean_exe bvdq_smoke where
   root := `BvDecideQbeTest.FfiTest
