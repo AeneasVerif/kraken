@@ -211,7 +211,7 @@ def hasVarGprW (I : Isa) (R : List (SymArg × RegLoc I.Reg I.VReg I.Cond))
 /-- Attempt to elide a same-register `.zext`, `.trunc`, `.ofBool`, `.copy`, or `.bitcast` op,
 returning `some (rd, isGprZ, addZ32)` where `isGprZ` marks canonical `.gprZ rd` and `addZ32`
 adds `rd` to `zeroExt32`. -/
-def elideRegOp? (I : Isa) (st : SymState I) :
+def elideRegOp? (I : Isa) (st : SymState I) (lazyT : Bool := false) :
     {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig →
     Tup (PDst I.Reg I.VReg I.Cond) ts → Option (I.Reg × Bool × Bool)
   | _, _, .zext m n, (.var x, ()), (.gpr rd, ()) =>
@@ -224,7 +224,9 @@ def elideRegOp? (I : Isa) (st : SymState I) :
     if !(Nat.ble n m && Nat.ble n 64 && hasVarGprW I st.regs x rd) then none
     else if I.gpr.elideZext32 && Nat.beq n 32 &&
         I.gpr.zeroUpper32Op (.trunc m n) (.gpr rd, ()) (.gpr rd, ()) then
-      if st.zeroExt32.contains rd then some (rd, true, true) else none
+      if st.zeroExt32.contains rd then some (rd, true, true)
+      else if lazyT then some (rd, false, false)
+      else none
     else
       let isZ := Nat.beq n 32 && st.zeroExt32.contains rd
       some (rd, isZ, isZ)

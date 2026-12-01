@@ -748,6 +748,9 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     match zextShare? with
     | some (rx, slotOpt) =>
       let dest := st.dest.insert nv0 (.gpr (c.gReg.getD rx I.frame.sp))
+      let { sig := _, code, args := _ } := op
+      let isTrunc : Bool := match code with | .trunc _ _ => true | _ => false
+      let var' := if isTrunc then st.variant.insert ip .noFlags else st.variant
       let (gSt', df2, gC2) :
           List (Nat × Nat × Nat) × List (Nat × Nat × Nat) × List (Nat × Nat) :=
         match slotOpt with
@@ -764,7 +767,8 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       let vC2 := vC1.filter fun (x, _) => natMem x k.lv
       emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', gDf := df2 }
         evAfter sv gC2 vC2
-        { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs0 st.pre }
+        { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs0 st.pre,
+                  variant := var' }
     | none =>
       let noLoad := (slotOpNoLoad c home r0 lv laAfter pd rl gC ip nv0 op).filter
         (!natMem · (c.regionReused.getD ip []))
