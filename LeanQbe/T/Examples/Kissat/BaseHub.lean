@@ -208,6 +208,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpBin0
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpBin1
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpCore
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpDense
+public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpDense0
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEnqVar
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGate
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGate0

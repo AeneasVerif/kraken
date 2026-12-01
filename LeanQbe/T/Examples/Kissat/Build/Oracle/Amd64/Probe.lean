@@ -208,7 +208,7 @@ termination_by t + f
   [(("kissat_probe_delta_ticks", [i64, .bool], [i64]), 16),
    (("kissat_tiers_init", [i64], []), 0),
    (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 1112),
-   (("kissat_congruence", [i64, i64], [i64]), 1000),
+   (("kissat_congruence", [i64, i64], [i64]), 1048),
    (("kissat_forward_dense_roundtrip", [i64], []), 392),
    (("kissat_resume_sparse_nosort", [i64], [i64]), 1048),
    (("kissat_substitute", [i64], [i64]), 1144),
@@ -229,7 +229,7 @@ termination_by t + f
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 1112),
-   (("kissat_congruence", [i64, i64], [i64]), 1000),
+   (("kissat_congruence", [i64, i64], [i64]), 1048),
    (("kissat_forward_dense_roundtrip", [i64], []), 392),
    (("kissat_resume_sparse_nosort", [i64], [i64]), 1048),
    (("kissat_substitute", [i64], [i64]), 1144),
