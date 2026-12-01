@@ -113,7 +113,7 @@ def benchOne {w : Nat} (label : String) (lhs rhs : BVExpr w)
     let fuel := fuelOfMillis kissatTimeoutMs
     let t0 ← IO.monoNanosNow
     let out ← solveBVProgArrayWithStats encP.words initWork.toUInt64
-      maxWorkBytes.toUInt64 fuel .aot
+      maxWorkBytes.toUInt64 fuel
     let t1 ← IO.monoNanosNow
     let ms := (t1 - t0) / 1000000
     kOk := match out.result with

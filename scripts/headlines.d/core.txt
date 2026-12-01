@@ -280,3 +280,10 @@ LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.argsIn_nativeArgs
 LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_nativeFnSpec
 LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_linkedCertScc
 LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_linkedCert
+LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.curve25519Mod_ok
+LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.mul4x4_callSpec
+LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.addMod25519_callSpec
+LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.subMod25519_callSpec
+LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.curve25519Dom_sized32
+LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.mul4x4_of_post
+LeanQbe.T.Examples.Native.Curve25519Limbs LeanQbe.T.Examples.Native.Curve25519Limbs.mod25519_of_post

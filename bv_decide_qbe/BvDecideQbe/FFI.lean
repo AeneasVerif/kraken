@@ -2,7 +2,6 @@ module
 
 public import BvDecideQbe.Config
 import BvDecideQbe.AriscaFFI
-import BvDecideQbe.JitRaw
 public import Lean.Meta.Basic
 public import Lean.Elab.DeclarationRange
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
@@ -195,7 +194,7 @@ private def isBvInitOom (prog : ByteArray) (avail : Nat) : Bool := Id.run do
   return rem < aigBytes + htBytes
 
 /-- Decode `(rc, alignOff, workAddr, work)` produced by `bv_solve_bytes` into `RawSolveResult`
-in pure Lean, matching `JitSolvers.decodeBvWorkResult` 1:1. -/
+in pure Lean. -/
 private def decodeBvWorkResult (prog : ByteArray) (work : ByteArray) (rc : UInt64)
     (alignOff workAddr : Nat) : RawSolveResult := Id.run do
   if work.size < bvAlignPad + m6HdrTotalBytes then
@@ -259,347 +258,14 @@ private def decodeBvWorkResult (prog : ByteArray) (work : ByteArray) (rc : UInt6
       return .unknown
   return .unknown
 
-private def fnv1a64OffsetBasis : UInt64 := 0xcbf29ce484222325
-private def fnv1a64Prime : UInt64 := 0x00000100000001b3
-
-@[inline] private def fnv1a64Step (h : UInt64) (b : UInt8) : UInt64 :=
-  (h ^^^ b.toUInt64) * fnv1a64Prime
-
-/-- Pure 64-bit FNV-1a digest matching `LeanQbe.T.Asm.fnv1a64`. -/
-private def fnv1a64Bytes (bs : ByteArray) : UInt64 :=
-  bs.foldl fnv1a64Step fnv1a64OffsetBasis
-
-private def readCStr (ba : ByteArray) (secOff secSz strOff : Nat) : Option String := Id.run do
-  if strOff >= secSz || secOff + secSz > ba.size then
-    return none
-  let mut i := secOff + strOff
-  let hi := secOff + secSz
-  let mut out := ByteArray.empty
-  while i < hi do
-    let b := ba.get! i
-    if b == 0 then
-      return String.fromUTF8? out
-    out := out.push b
-    i := i + 1
-  return none
-
-/-- Strict zero-`LeanQbe`-dep reader for verified relocation-free ELF64 `ET_REL`
-`kissat_solver.o`, validating ELF headers, `.note.GNU-stack`, zero `.text` relocations,
-empty `.rodata`, zero undefined symbols, `STT_FUNC` / visibility hygiene, and returning
-`(archTag, textBytes, bvSolveOffset)`. -/
-private def readRelocFreeBvSolveObj (ba : ByteArray) :
-    Except String (UInt8 × ByteArray × Nat) := do
-  if ba.size < 64 then
-    throw "ffi-jit: kissat_solver.o truncated (< 64B)"
-  if ba.get! 0 != 0x7f || ba.get! 1 != 0x45 || ba.get! 2 != 0x4c || ba.get! 3 != 0x46 ||
-      ba.get! 4 != 2 || ba.get! 5 != 1 || ba.get! 6 != 1 then
-    throw "ffi-jit: kissat_solver.o is not a valid 64-bit little-endian ELF"
-  if readU16LE ba 16 != 1 then
-    throw "ffi-jit: kissat_solver.o is not ET_REL"
-  let mach := readU16LE ba 18
-  let archTag : UInt8 ←
-    if mach == 0x003e then pure 1
-    else if mach == 0x00b7 then pure 2
-    else throw s!"ffi-jit: unsupported ELF machine {mach}"
-  if readU32LE ba 20 != 1 || readU16LE ba 52 != 64 then
-    throw "ffi-jit: invalid ELF64 header version or e_ehsize"
-  let shoff := (readU64LE ba 40).toNat
-  let shentsz := readU16LE ba 58
-  let shnum := readU16LE ba 60
-  let shstrndx := readU16LE ba 62
-  if shentsz != 64 || shnum == 0 || shstrndx >= shnum || shoff + shnum * shentsz > ba.size then
-    throw "ffi-jit: malformed ELF64 section header table"
-  if (readU32LE ba (shoff + 4)).toNat != 0 then
-    throw "ffi-jit: ELF64 section 0 is not SHT_NULL"
-  let shstrHdr := shoff + shstrndx * shentsz
-  let shstrOff := (readU64LE ba (shstrHdr + 24)).toNat
-  let shstrSz := (readU64LE ba (shstrHdr + 32)).toNat
-  if shstrOff + shstrSz > ba.size then
-    throw "ffi-jit: malformed .shstrtab bounds"
-  let mut textInfo? : Option (Nat × Nat × Nat) := none
-  let mut symInfo? : Option (Nat × Nat × Nat × Nat) := none
-  let mut hasGnuStack := false
-  for i in [:shnum] do
-    let hdr := shoff + i * shentsz
-    let nameOff := (readU32LE ba hdr).toNat
-    let shType := (readU32LE ba (hdr + 4)).toNat
-    let shFlags := (readU64LE ba (hdr + 8)).toNat
-    let sOff := (readU64LE ba (hdr + 24)).toNat
-    let sSz := (readU64LE ba (hdr + 32)).toNat
-    let sLink := (readU32LE ba (hdr + 40)).toNat
-    let sEntSz := (readU64LE ba (hdr + 56)).toNat
-    let some name := readCStr ba shstrOff shstrSz nameOff
-      | throw "ffi-jit: malformed section name in .shstrtab"
-    if name == ".text" then
-      if textInfo?.isSome then
-        throw "ffi-jit: duplicate .text section"
-      if shType != 1 || (shFlags &&& 6) != 6 then
-        throw "ffi-jit: invalid .text section type or flags"
-      textInfo? := some (i, sOff, sSz)
-    else if name == ".note.GNU-stack" then
-      if (shFlags &&& 4) != 0 then
-        throw "ffi-jit: executable .note.GNU-stack unsupported"
-      hasGnuStack := true
-    else if name == ".rodata" && sSz != 0 then
-      throw "ffi-jit: non-empty .rodata unsupported"
-    else if shType == 2 then
-      if symInfo?.isSome then
-        throw "ffi-jit: duplicate .symtab section"
-      symInfo? := some (sOff, sSz, sEntSz, sLink)
-  if !hasGnuStack then
-    throw "ffi-jit: missing .note.GNU-stack section"
-  let some (textIdx, textOff, textSz) := textInfo?
-    | throw "ffi-jit: missing .text section"
-  if textSz == 0 || textOff + textSz > ba.size then
-    throw "ffi-jit: invalid .text section bounds"
-  for i in [:shnum] do
-    let hdr := shoff + i * shentsz
-    let nameOff := (readU32LE ba hdr).toNat
-    let shType := (readU32LE ba (hdr + 4)).toNat
-    let sSz := (readU64LE ba (hdr + 32)).toNat
-    let sInfo := (readU32LE ba (hdr + 44)).toNat
-    let name := (readCStr ba shstrOff shstrSz nameOff).getD ""
-    if (shType == 4 || shType == 9) &&
-        (sInfo == textIdx || name == ".rela.text" || name == ".rel.text") && sSz != 0 then
-      throw "ffi-jit: non-empty .text relocations unsupported"
-  let some (symOff, symSz, symEntSz, symLink) := symInfo?
-    | throw "ffi-jit: missing .symtab section"
-  if symEntSz != 24 || symSz < 24 || symSz % 24 != 0 ||
-      symOff + symSz > ba.size || symLink >= shnum then
-    throw "ffi-jit: invalid .symtab section"
-  let strHdr := shoff + symLink * shentsz
-  let strOff := (readU64LE ba (strHdr + 24)).toNat
-  let strSz := (readU64LE ba (strHdr + 32)).toNat
-  if strOff + strSz > ba.size then
-    throw "ffi-jit: invalid .strtab section"
-  let nSyms := symSz / 24
-  let mut entryOff? : Option Nat := none
-  let mut hasFuncAtZero := false
-  for i in [1:nSyms] do
-    let eOff := symOff + i * 24
-    let stName := (readU32LE ba eOff).toNat
-    let stInfo := ba.get! (eOff + 4)
-    let stOther := ba.get! (eOff + 5)
-    let stShndx := readU16LE ba (eOff + 6)
-    let stVal := (readU64LE ba (eOff + 8)).toNat
-    let stSize := (readU64LE ba (eOff + 16)).toNat
-    if stShndx == 0 && stName != 0 then
-      throw "ffi-jit: unresolved undefined symbol in kissat_solver.o"
-    let stBind := stInfo >>> 4
-    let stType := stInfo &&& 0x0f
-    if stBind == 1 then
-      let some symName := readCStr ba strOff strSz stName
-        | throw "ffi-jit: malformed symbol name in .strtab"
-      if symName.isEmpty || stShndx != textIdx || stType != 2 || stSize == 0 ||
-          stVal + stSize > textSz then
-        throw s!"ffi-jit: invalid global symbol '{symName}' in kissat_solver.o"
-      if stVal == 0 then
-        hasFuncAtZero := true
-      if symName == "bv_solve_bytes" then
-        if entryOff?.isSome then
-          throw "ffi-jit: duplicate 'bv_solve_bytes' symbol in kissat_solver.o"
-        if stOther != 0 then
-          throw "ffi-jit: 'bv_solve_bytes' must have STV_DEFAULT visibility"
-        entryOff? := some stVal
-      else if stOther != 2 then
-        throw s!"ffi-jit: internal symbol '{symName}' must have STV_HIDDEN visibility"
-    else if stBind == 0 && stShndx == textIdx && stType == 2 && stVal == 0 && stSize > 0 then
-      hasFuncAtZero := true
-  if !hasFuncAtZero then
-    throw "ffi-jit: no defined function symbol at .text offset 0"
-  let some entryOff := entryOff?
-    | throw "ffi-jit: symbol 'bv_solve_bytes' not found in kissat_solver.o"
-  return (archTag, ba.extract textOff (textOff + textSz), entryOff)
-
-/-- Verify `kissat_solver.o` `.text` FNV-1a digest and exact bytes against the loaded
-ELF64 `libkissat_qbe.so` anchored at dynamic symbol `bv_solve_bytes`. -/
-private def verifyObjMatchesSharedLib (archTag : UInt8) (textBytes : ByteArray) (entryOff : Nat)
-    (soBytes : ByteArray) : Except String Unit := do
-  if soBytes.size < 64 then
-    throw "ffi-jit: libkissat_qbe.so truncated (< 64B)"
-  if soBytes.get! 0 != 0x7f || soBytes.get! 1 != 0x45 || soBytes.get! 2 != 0x4c ||
-      soBytes.get! 3 != 0x46 || soBytes.get! 4 != 2 || soBytes.get! 5 != 1 ||
-      soBytes.get! 6 != 1 then
-    throw "ffi-jit: libkissat_qbe.so is not a valid 64-bit little-endian ELF"
-  if readU16LE soBytes 16 != 3 then
-    throw "ffi-jit: libkissat_qbe.so is not ET_DYN"
-  let expectedMach : Nat := if archTag == 2 then 0x00b7 else 0x003e
-  if readU16LE soBytes 18 != expectedMach || readU32LE soBytes 20 != 1 ||
-      readU16LE soBytes 52 != 64 then
-    throw "ffi-jit: libkissat_qbe.so header mismatch"
-  let phoff := (readU64LE soBytes 32).toNat
-  let phentsz := readU16LE soBytes 54
-  let phnum := readU16LE soBytes 56
-  if phnum > 0 then
-    if phentsz < 56 || phoff + phnum * phentsz > soBytes.size then
-      throw "ffi-jit: malformed ELF64 program header table in libkissat_qbe.so"
-    for i in [:phnum] do
-      let ph := phoff + i * phentsz
-      if readU32LE soBytes ph == 0x6474e551 then
-        if (readU32LE soBytes (ph + 4) &&& 1) != 0 then
-          throw "ffi-jit: executable PT_GNU_STACK in libkissat_qbe.so"
-  let shoff := (readU64LE soBytes 40).toNat
-  let shentsz := readU16LE soBytes 58
-  let shnum := readU16LE soBytes 60
-  let shstrndx := readU16LE soBytes 62
-  if shentsz != 64 || shnum == 0 || shstrndx >= shnum ||
-      shoff + shnum * shentsz > soBytes.size then
-    throw "ffi-jit: malformed ELF64 section header table in libkissat_qbe.so"
-  let shstrHdr := shoff + shstrndx * shentsz
-  let shstrOff := (readU64LE soBytes (shstrHdr + 24)).toNat
-  let shstrSz := (readU64LE soBytes (shstrHdr + 32)).toNat
-  if shstrOff + shstrSz > soBytes.size then
-    throw "ffi-jit: malformed .shstrtab bounds in libkissat_qbe.so"
-  let mut textInfo? : Option (Nat × Nat × Nat) := none
-  let mut dynSymInfo? : Option (Nat × Nat × Nat × Nat) := none
-  for i in [:shnum] do
-    let hdr := shoff + i * shentsz
-    let nameOff := (readU32LE soBytes hdr).toNat
-    let shType := (readU32LE soBytes (hdr + 4)).toNat
-    let sAddr := (readU64LE soBytes (hdr + 16)).toNat
-    let sOff := (readU64LE soBytes (hdr + 24)).toNat
-    let sSz := (readU64LE soBytes (hdr + 32)).toNat
-    let sLink := (readU32LE soBytes (hdr + 40)).toNat
-    let sEntSz := (readU64LE soBytes (hdr + 56)).toNat
-    let name := (readCStr soBytes shstrOff shstrSz nameOff).getD ""
-    if name == ".text" && shType == 1 then
-      textInfo? := some (sAddr, sOff, sSz)
-    else if shType == 11 then
-      dynSymInfo? := some (sOff, sSz, sEntSz, sLink)
-  let some (soTextVma, soTextOff, soTextSz) := textInfo?
-    | throw "ffi-jit: missing .text section in libkissat_qbe.so"
-  if soTextSz == 0 || soTextOff + soTextSz > soBytes.size then
-    throw "ffi-jit: invalid .text section bounds in libkissat_qbe.so"
-  let some (dsOff, dsSz, dsEntSz, dsLink) := dynSymInfo?
-    | throw "ffi-jit: missing .dynsym section in libkissat_qbe.so"
-  if dsEntSz != 24 || dsSz < 24 || dsSz % 24 != 0 ||
-      dsOff + dsSz > soBytes.size || dsLink >= shnum then
-    throw "ffi-jit: invalid .dynsym section in libkissat_qbe.so"
-  let dynStrHdr := shoff + dsLink * shentsz
-  let dynStrOff := (readU64LE soBytes (dynStrHdr + 24)).toNat
-  let dynStrSz := (readU64LE soBytes (dynStrHdr + 32)).toNat
-  if dynStrOff + dynStrSz > soBytes.size then
-    throw "ffi-jit: invalid .dynstr section in libkissat_qbe.so"
-  let nSyms := dsSz / 24
-  let mut bvVma? : Option Nat := none
-  for i in [1:nSyms] do
-    let eOff := dsOff + i * 24
-    let stName := (readU32LE soBytes eOff).toNat
-    let stInfo := soBytes.get! (eOff + 4)
-    let stShndx := readU16LE soBytes (eOff + 6)
-    let stVal := (readU64LE soBytes (eOff + 8)).toNat
-    if stShndx != 0 && (stInfo >>> 4) == 1 && (stInfo &&& 0x0f) == 2 then
-      if readCStr soBytes dynStrOff dynStrSz stName == some "bv_solve_bytes" then
-        if bvVma?.isSome then
-          throw "ffi-jit: duplicate 'bv_solve_bytes' in libkissat_qbe.so .dynsym"
-        bvVma? := some stVal
-  let some bvVma := bvVma?
-    | throw "ffi-jit: 'bv_solve_bytes' not exported in libkissat_qbe.so .dynsym"
-  if bvVma < soTextVma then
-    throw "ffi-jit: libkissat_qbe.so bv_solve_bytes VMA below .text VMA"
-  let soBvOff := bvVma - soTextVma
-  if soBvOff < entryOff then
-    throw "ffi-jit: kissat_solver.o entry offset precedes libkissat_qbe.so .text"
-  let relOff := soBvOff - entryOff
-  if relOff + textBytes.size > soTextSz then
-    throw "ffi-jit: kissat_solver.o .text slice exceeds libkissat_qbe.so .text"
-  let soSlice := soBytes.extract (soTextOff + relOff) (soTextOff + relOff + textBytes.size)
-  let objDigest := fnv1a64Bytes textBytes
-  let soDigest := fnv1a64Bytes soSlice
-  if objDigest != soDigest || textBytes != soSlice then
-    throw "ffi-jit: kissat_solver.o .text digest/parity mismatch against libkissat_qbe.so"
-
-private def parseProcMapsPath (line : String) : Option System.FilePath :=
-  match line.splitOn " /" with
-  | _ :: first :: rest =>
-    let raw := ("/" ++ String.intercalate " /" (first :: rest)).trimAscii.toString
-    if raw.endsWith " (deleted)" then none else some ⟨raw⟩
-  | _ => none
-
-private def findObjFromProcMaps : IO (Option (System.FilePath × Option System.FilePath)) := do
-  if System.Platform.isOSX || System.Platform.isWindows then
-    return none
-  let maps ← try IO.FS.readFile "/proc/self/maps" catch _ => pure ""
-  for line in maps.splitOn "\n" do
-    if let some p := parseProcMapsPath line then
-      if p.fileName == some "libkissat_qbe.so" then
-        if let some libDir := p.parent then
-          if libDir.fileName == some "lib" then
-            if let some buildDir := libDir.parent then
-              let cand := buildDir / "c" / "kissat_solver.o"
-              if (← p.pathExists) && (← cand.pathExists) then
-                return some (cand, some p)
-  return none
-
-/-- Locate `kissat_solver.o` and its sibling `libkissat_qbe` strictly relative to the
-process's loaded `libkissat_qbe` library (or built executable's sibling `lib/`/`c/` dir).
-Never consults `BVDQ_JIT_OBJ` or current-working-directory paths. -/
-private def findKissatBuildArtifacts : IO (System.FilePath × Option System.FilePath) := do
-  if let some res ← findObjFromProcMaps then
-    return res
-  if let some appDir := (← IO.appPath).parent then
-    if appDir.fileName == some "bin" then
-      if let some buildDir := appDir.parent then
-        let libName :=
-          if System.Platform.isOSX then "libkissat_qbe.dylib" else "libkissat_qbe.so"
-        let soCand := buildDir / "lib" / libName
-        let objCand := buildDir / "c" / "kissat_solver.o"
-        if (← soCand.pathExists) && (← objCand.pathExists) then
-          let soOpt := if System.Platform.isOSX then none else some soCand
-          return (objCand, soOpt)
-  throw (IO.userError
-    "ffi-jit: could not locate kissat_solver.o relative to loaded libkissat_qbe library")
-
-private initialize jitBvSolveCacheRef : IO.Ref (Option (USize × USize × USize)) ← IO.mkRef none
-private initialize jitBackendCallsRef : IO.Ref Nat ← IO.mkRef 0
-
-/-- Number of `bv_solve_bytes` calls executed through the W^X `.jit` backend in this process. -/
-def jitBackendCallCount : IO Nat :=
-  jitBackendCallsRef.get
-
-private def loadVerifiedBvSolveText (objBytes : ByteArray) (soBytes? : Option ByteArray) :
-    Except String (UInt8 × ByteArray × Nat) := do
-  if !BvDecideQbe.JitRaw.isSupportedHost then
-    throw s!"ffi-jit: unsupported host platform '{System.Platform.target}'"
-  let (archTag, textBytes, entryOff) ← readRelocFreeBvSolveObj objBytes
-  let hostTag := BvDecideQbe.JitRaw.compiledHostArchTag ()
-  if hostTag == 0 || archTag != hostTag then
-    throw s!"ffi-jit: object arch tag {archTag} does not match compiled host arch {hostTag}"
-  if !System.Platform.isOSX && !System.Platform.isWindows then
-    let some soBytes := soBytes?
-      | throw "ffi-jit: missing loaded libkissat_qbe.so for digest/parity verification"
-    verifyObjMatchesSharedLib archTag textBytes entryOff soBytes
-  return (archTag, textBytes, entryOff)
-
-private def getOrLoadJitBvSolveFn : IO USize := do
-  if let some (_, _, fn) ← jitBvSolveCacheRef.get then
-    return fn
-  let (objPath, soPath?) ← findKissatBuildArtifacts
-  let objBytes ← IO.FS.readBinFile objPath
-  let soBytes? ← soPath?.mapM IO.FS.readBinFile
-  let (archTag, textBytes, entryOff) ←
-    match loadVerifiedBvSolveText objBytes soBytes? with
-    | .ok v => pure v
-    | .error e => throw (IO.userError e)
-  let base ← BvDecideQbe.JitRaw.mapRxRaw textBytes BvDecideQbe.JitRaw.hostMapFlags
-    BvDecideQbe.JitRaw.hostUseMapJit archTag
-  let fn := base + entryOff.toUSize
-  jitBvSolveCacheRef.set (some (base, textBytes.size.toUSize, fn))
-  return fn
-
-private def solveBVBytesRaw (prog : @& ByteArray) (work : ByteArray) (fuel : UInt64)
-    (backend : SolverBackend := .aot) : IO (RawSolveResult × ByteArray) := do
+private def solveBVBytesRaw (prog : @& ByteArray) (work : ByteArray) (fuel : UInt64) :
+    IO (RawSolveResult × ByteArray) := do
   if work.size < bvAlignPad + m6HdrTotalBytes then
     return (.workTooSmall, work)
   if fuel == 0 then
     return (.timeout, work)
   let (rc, alignOff, workAddr, work') ←
-    match backend with
-    | .aot => bvSolveBytesCallRaw prog work fuel m6HdrTotalBytes.toUSize
-    | .jit => do
-      let fn ← getOrLoadJitBvSolveFn
-      jitBackendCallsRef.modify (· + 1)
-      BvDecideQbe.JitRaw.call5BytesAlignedRaw fn prog work fuel m6HdrTotalBytes.toUSize
+    bvSolveBytesCallRaw prog work fuel m6HdrTotalBytes.toUSize
   return (decodeBvWorkResult prog work' rc alignOff.toNat workAddr.toNat, work')
 
 /-- Default initial scratch workspace size (`256 KiB`; auto-doubles on `.workTooSmall`). -/
@@ -902,8 +568,7 @@ private def mkUnsatWitnessArray (words : Array Nat) : UnsatWitness :=
   }
 
 private def solvePackedBVProg (progBA : ByteArray) (mkWitness : Unit → UnsatWitness)
-    (initWorkBytes maxWorkBytes fuel : UInt64)
-    (backend : SolverBackend := .aot) : IO SolveOutcome := do
+    (initWorkBytes maxWorkBytes fuel : UInt64) : IO SolveOutcome := do
   let clampedMax := min defaultMaxWorkBytes (max 1 maxWorkBytes)
   let clampedInit := min clampedMax (max 1 initWorkBytes)
   go clampedMax 32 clampedInit 1
@@ -913,7 +578,7 @@ where
       return { result := .workTooSmall, workBytesUsed := curWork.toNat, attempts := attempts }
     | steps + 1, curWork, attempts => do
       let work := allocWorkBuf curWork
-      let (rawRes, _) ← solveBVBytesRaw progBA work fuel backend
+      let (rawRes, _) ← solveBVBytesRaw progBA work fuel
       match rawRes with
       | .unsat =>
         return {
@@ -956,12 +621,11 @@ with deterministic `2x` workspace retry on `.workTooSmall`. Zero axioms are emit
 def solveBVProgArrayWithStats (words : Array Nat)
     (initWorkBytes : UInt64 := defaultInitWorkBytes)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
-    (fuel : UInt64 := defaultFuel)
-    (backend : SolverBackend := .aot) : IO SolveOutcome := do
+    (fuel : UInt64 := defaultFuel) : IO SolveOutcome := do
   let some progBA := packWordsArrayU32LE words
     | return { result := .unknown, workBytesUsed := 0, attempts := 0 }
   solvePackedBVProg progBA (fun () => mkUnsatWitnessArray words)
-    initWorkBytes maxWorkBytes fuel backend
+    initWorkBytes maxWorkBytes fuel
 
 /-- Solve a `BVP1` 32-bit word stream in-process via verified `bv_solve_bytes`, with deterministic
 `2x` workspace retry on `.workTooSmall` up to `min 1GiB maxWorkBytes`, returning `SolveOutcome`.
@@ -969,20 +633,18 @@ Zero axioms are emitted until `witness.addAxiom` is explicitly invoked. -/
 def solveBVProgWithStats (words : List Nat)
     (initWorkBytes : UInt64 := defaultInitWorkBytes)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
-    (fuel : UInt64 := defaultFuel)
-    (backend : SolverBackend := .aot) : IO SolveOutcome := do
+    (fuel : UInt64 := defaultFuel) : IO SolveOutcome := do
   let some progBA := packWordsU32LE words
     | return { result := .unknown, workBytesUsed := 0, attempts := 0 }
   solvePackedBVProg progBA (fun () => mkUnsatWitness words)
-    initWorkBytes maxWorkBytes fuel backend
+    initWorkBytes maxWorkBytes fuel
 
 /-- Solve a `BVP1` 32-bit word stream in-process via verified `bv_solve_bytes`. -/
 def solveBVProg (words : List Nat)
     (initWorkBytes : UInt64 := defaultInitWorkBytes)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
-    (fuel : UInt64 := defaultFuel)
-    (backend : SolverBackend := .aot) : IO VerifiedSolveResult := do
-  return (← solveBVProgWithStats words initWorkBytes maxWorkBytes fuel backend).result
+    (fuel : UInt64 := defaultFuel) : IO VerifiedSolveResult := do
+  return (← solveBVProgWithStats words initWorkBytes maxWorkBytes fuel).result
 
 /-- Try to certify a `BVP1` miter `Array Nat` word stream in-process via verified bundled
 `bv_solve_bytes_arisca` inside the trusted `FFI` boundary. Mints an `UnsatWitness` strictly
@@ -1054,32 +716,5 @@ def selfTestFfiInvariants (words : List Nat) (expectUnsat : Bool)
   let _ ← solveBVBytesRaw padBA padBA 100000
   if padBA != snap then
     throw (IO.userError "selfTestFfiInvariants: aliased prog==work mutated input")
-
-/-- Internal self-test verifying `.jit` object resolution and header/digest/parity validation:
-locates `kissat_solver.o` strictly beside loaded `libkissat_qbe`, accepts the genuine pair,
-and rejects tampered `.text`, forged headers, and missing `.so` parity checks. -/
-def selfTestJitObjSecurity : IO Unit := do
-  let (objPath, soPath?) ← findKissatBuildArtifacts
-  let objBytes ← IO.FS.readBinFile objPath
-  let soBytes? ← soPath?.mapM IO.FS.readBinFile
-  let (archTag, textBytes, entryOff) ←
-    match loadVerifiedBvSolveText objBytes soBytes? with
-    | .ok v => pure v
-    | .error e => throw (IO.userError s!"selfTestJitObjSecurity: valid load failed: {e}")
-  if archTag != BvDecideQbe.JitRaw.compiledHostArchTag () || textBytes.isEmpty ||
-      entryOff >= textBytes.size then
-    throw (IO.userError "selfTestJitObjSecurity: unexpected validated object metadata")
-  let mut badObj := ByteArray.mk objBytes.data
-  let flipIdx := min (objBytes.size - 1) (64 + entryOff)
-  badObj := badObj.set! flipIdx (badObj.get! flipIdx ^^^ 0xFF)
-  if (loadVerifiedBvSolveText badObj soBytes?).isOk then
-    throw (IO.userError "selfTestJitObjSecurity: tampered kissat_solver.o was not rejected")
-  let mut badHdr := ByteArray.mk objBytes.data
-  badHdr := badHdr.set! 16 3 -- corrupt ET_REL -> ET_DYN
-  if (loadVerifiedBvSolveText badHdr soBytes?).isOk then
-    throw (IO.userError "selfTestJitObjSecurity: non-ET_REL header was not rejected")
-  if !System.Platform.isOSX && !System.Platform.isWindows then
-    if (loadVerifiedBvSolveText objBytes none).isOk then
-      throw (IO.userError "selfTestJitObjSecurity: missing .so parity check was not rejected")
 
 end BvDecideQbe
