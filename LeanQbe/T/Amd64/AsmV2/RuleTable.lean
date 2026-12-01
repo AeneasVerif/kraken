@@ -1,0 +1,481 @@
+module
+
+public import LeanQbe.T.Amd64.AsmV2.FramingLemmas
+
+/-!
+# Verified XED Rule Schema & Chunk-Indexed Lookup Lemmas (`RuleTable`)
+
+Defines the compact `XedFormKey`, `ImmShape`, `OpRole`, and `XedFormDesc` schema extracted
+from parsed `XedSpec.XedForm`s, plus the structural `xedSubsetBlocks_getElem_of_chunk` lemma
+connecting sharded `xedSubsetRawChunks` (`18` chunks of `<= 18` blocks) to `xedSubsetBlocks`
+without triggering kernel `maxRecDepth` on the full `292`-element array.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Amd64.AsmV2
+
+/-! ## 1. Schema Types (`ImmShape`, `XedFormKey`, `OpRole`, `XedFormDesc`) -/
+
+inductive ImmShape where
+  | none | one | simm8 | uimm8 | simmz | uimmv | brdisp8 | brdisp32
+  deriving DecidableEq, Repr, Inhabited
+
+structure XedFormKey where
+  iclass : String
+  isVex : Bool
+  opcodes : List UInt8
+  srmBase? : Option UInt8
+  modIs3? : Option Bool
+  regFixed? : Option Nat
+  req66? : Option Bool
+  reqF3 : Bool
+  reqRexW? : Option Bool
+  vexPp : Nat
+  immShape : ImmShape
+  deriving DecidableEq, Repr, Inhabited
+
+inductive OpRole where
+  | mem
+  | reg8R | reg8B | reg8SB
+  | regvR | regvB | regvSB
+  | reg16R | reg16B
+  | reg32R | reg32B | reg32N
+  | reg64R | reg64B | reg64N
+  | regzR | regzB
+  | orAX | al | cl
+  | imm | relbr
+  deriving DecidableEq, Repr, Inhabited
+
+structure XedFormDesc where
+  key : XedFormKey
+  mapNo : Nat
+  hasDf64 : Bool
+  hasForce64 : Bool
+  reqNovsr : Bool
+  roles : List OpRole
+  deriving DecidableEq, Repr, Inhabited
+
+structure XedRuleEntry where
+  desc : XedFormDesc
+  chunkIdx : Nat
+  blkInChunk : Nat
+  formIdx : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+@[expose] def eqImmShape : ImmShape → ImmShape → Bool
+  | .none, .none => true | .one, .one => true | .simm8, .simm8 => true
+  | .uimm8, .uimm8 => true | .simmz, .simmz => true | .uimmv, .uimmv => true
+  | .brdisp8, .brdisp8 => true | .brdisp32, .brdisp32 => true
+  | _, _ => false
+
+theorem eqImmShape_eq_true_iff (a b : ImmShape) : eqImmShape a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [eqImmShape]
+
+@[expose] def eqOpRole : OpRole → OpRole → Bool
+  | .mem, .mem => true
+  | .reg8R, .reg8R => true | .reg8B, .reg8B => true | .reg8SB, .reg8SB => true
+  | .regvR, .regvR => true | .regvB, .regvB => true | .regvSB, .regvSB => true
+  | .reg16R, .reg16R => true | .reg16B, .reg16B => true
+  | .reg32R, .reg32R => true | .reg32B, .reg32B => true | .reg32N, .reg32N => true
+  | .reg64R, .reg64R => true | .reg64B, .reg64B => true | .reg64N, .reg64N => true
+  | .regzR, .regzR => true | .regzB, .regzB => true
+  | .orAX, .orAX => true | .al, .al => true | .cl, .cl => true
+  | .imm, .imm => true | .relbr, .relbr => true
+  | _, _ => false
+
+theorem eqOpRole_eq_true_iff (a b : OpRole) : eqOpRole a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [eqOpRole]
+
+@[expose] def eqRoleList : List OpRole → List OpRole → Bool
+  | [], [] => true
+  | a :: as, b :: bs => eqOpRole a b && eqRoleList as bs
+  | _, _ => false
+
+theorem eqRoleList_eq_true_iff : ∀ a b : List OpRole, eqRoleList a b = true ↔ a = b
+  | [], [] => by simp [eqRoleList]
+  | _ :: _, [] | [], _ :: _ => by simp [eqRoleList]
+  | a :: as, b :: bs => by
+    simp [eqRoleList, eqOpRole_eq_true_iff, eqRoleList_eq_true_iff as bs]
+
+@[expose] def eqFormKey (a b : XedFormKey) : Bool :=
+  (a.iclass == b.iclass) && (a.isVex == b.isVex) && (a.opcodes == b.opcodes) &&
+  (a.srmBase? == b.srmBase?) && (a.modIs3? == b.modIs3?) && (a.regFixed? == b.regFixed?) &&
+  (a.req66? == b.req66?) && (a.reqF3 == b.reqF3) && (a.reqRexW? == b.reqRexW?) &&
+  (a.vexPp == b.vexPp) && eqImmShape a.immShape b.immShape
+
+theorem eqFormKey_eq_true_iff (a b : XedFormKey) : eqFormKey a b = true ↔ a = b := by
+  rcases a with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩
+  rcases b with ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11⟩
+  simp [eqFormKey, eqImmShape_eq_true_iff, and_assoc]
+
+@[expose] def eqFormDesc (a b : XedFormDesc) : Bool :=
+  eqFormKey a.key b.key && (a.mapNo == b.mapNo) && (a.hasDf64 == b.hasDf64) &&
+  (a.hasForce64 == b.hasForce64) && (a.reqNovsr == b.reqNovsr) && eqRoleList a.roles b.roles
+
+theorem eqFormDesc_eq_true_iff (a b : XedFormDesc) : eqFormDesc a b = true ↔ a = b := by
+  rcases a with ⟨ak, a1, a2, a3, a4, a5⟩
+  rcases b with ⟨bk, b1, b2, b3, b4, b5⟩
+  simp [eqFormDesc, eqFormKey_eq_true_iff, eqRoleList_eq_true_iff, and_assoc]
+
+/-! ## 2. Structural `XedForm` Checker (`extractFormDesc`) -/
+
+@[expose] def bitsToNatAux (acc : Nat) : List XedBitVal → Option Nat
+  | [] => some acc
+  | .b0 :: rest => bitsToNatAux (acc * 2) rest
+  | .b1 :: rest => bitsToNatAux (acc * 2 + 1) rest
+  | .wild :: _ => none
+
+@[expose] def bits8ToByte? (bs : List XedBitVal) : Option UInt8 :=
+  if bs.length == 8 then (bitsToNatAux 0 bs).map UInt8.ofNat else none
+
+@[expose] def bits5ToNat? (bs : List XedBitVal) : Option Nat :=
+  if bs.length == 5 then bitsToNatAux 0 bs else none
+
+@[expose] def parseRegPat? (bs : List XedBitVal) : Option (Option Nat) :=
+  if bs == [.wild, .wild, .wild] then some none
+  else if bs.length == 3 then (bitsToNatAux 0 bs).map some
+  else none
+
+@[expose] def opSpecToRole? (op : XedOpSpec) : Option OpRole :=
+  if op.lhs == "MEM0" || op.lhs == "AGEN" then
+    if op.rhs.isEmpty then some .mem else none
+  else if op.lhs == "IMM0" then
+    if op.rhs.isEmpty then some .imm else none
+  else if op.lhs == "RELBR" then
+    if op.rhs.isEmpty then some .relbr else none
+  else
+    match op.rhs with
+    | "GPR8_R()" => some .reg8R
+    | "GPR8_B()" => some .reg8B
+    | "GPR8_SB()" => some .reg8SB
+    | "GPRv_R()" => some .regvR
+    | "GPRv_B()" => some .regvB
+    | "GPRv_SB()" => some .regvSB
+    | "GPR16_R()" => some .reg16R
+    | "GPR16_B()" => some .reg16B
+    | "GPR32_R()" | "VGPR32_R()" => some .reg32R
+    | "GPR32_B()" | "VGPR32_B()" => some .reg32B
+    | "GPR32_N()" | "VGPR32_N()" => some .reg32N
+    | "GPR64_R()" | "VGPR64_R()" => some .reg64R
+    | "GPR64_B()" | "VGPR64_B()" => some .reg64B
+    | "GPR64_N()" | "VGPR64_N()" => some .reg64N
+    | "GPRz_R()" => some .regzR
+    | "GPRz_B()" => some .regzB
+    | "OrAX()" => some .orAX
+    | "XED_REG_AL" => some .al
+    | "XED_REG_CL" => some .cl
+    | _ => none
+
+@[expose] def collectOpRoles : List XedOpSpec → Option (List OpRole)
+  | [] => some []
+  | op :: rest => do
+    let tl ← collectOpRoles rest
+    if op.vis == "SUPP" then pure tl
+    else
+      let r ← opSpecToRole? op
+      pure (r :: tl)
+
+structure PatScanState where
+  seenVex : Bool := false
+  reqMap? : Option Nat := none
+  seenVexPp : Bool := false
+  vexPp : Nat := 0
+  reqNovsr : Bool := false
+  req66? : Option Bool := none
+  seenRep0 : Bool := false
+  reqF3 : Bool := false
+  reqRexW? : Option Bool := none
+  opcodes : List UInt8 := []
+  srmBase? : Option UInt8 := none
+  modIs3? : Option Bool := none
+  regFixed? : Option Nat := none
+  seenModrmNt : Bool := false
+  hasDf64 : Bool := false
+  hasForce64 : Bool := false
+  immShape : ImmShape := .none
+
+@[expose] def applyGuardState (st : PatScanState) (fld : String) (op : XedGuardOp) (v : Nat) :
+    Option PatScanState :=
+  match fld, op, v with
+  | "MODE", .eq, 2 => some st
+  | "REX2", .eq, 0 => some st
+  | "LOCK", .eq, 0 => some st
+  | "LZCNT", .eq, 1 => some st
+  | "TZCNT", .eq, 1 => some st
+  | "OSZ", .eq, 1 =>
+    if st.req66? == some false then none else some { st with req66? := some true }
+  | "OSZ", .eq, 0 =>
+    if st.req66? == some true then none else some { st with req66? := some false }
+  | "REP", .eq, 0 =>
+    if st.reqF3 then none else some { st with seenRep0 := true }
+  | "REP", .eq, 3 =>
+    if st.seenRep0 then none else some { st with reqF3 := true }
+  | "REXW", .eq, 0 =>
+    if st.reqRexW? == some true then none else some { st with reqRexW? := some false }
+  | "REXW", .eq, 1 =>
+    if st.reqRexW? == some false then none else some { st with reqRexW? := some true }
+  | "VEXVALID", .eq, 1 => some { st with seenVex := true }
+  | "MAP", .eq, m =>
+    match st.reqMap? with
+    | some m0 => if m == m0 then some st else none
+    | none => some { st with reqMap? := some m }
+  | "VEX_PREFIX", .eq, pp =>
+    if st.seenVexPp && st.vexPp != pp then none
+    else some { st with seenVexPp := true, vexPp := pp }
+  | "VL", .eq, 0 => some st
+  | "VEXDEST3", .eq, 1 => some { st with reqNovsr := true }
+  | "VEXDEST210", .eq, 7 => some { st with reqNovsr := true }
+  | _, _, _ => none
+
+@[expose] def ntImmShape? : String → Option ImmShape
+  | "ONE" => some .one
+  | "SIMM8" => some .simm8
+  | "UIMM8" => some .uimm8
+  | "SIMMz" => some .simmz
+  | "UIMMv" => some .uimmv
+  | "BRDISP8" => some .brdisp8
+  | "BRDISP32" => some .brdisp32
+  | _ => none
+
+@[expose] def scanPatToks (st : PatScanState) : List XedPatTok → Option PatScanState
+  | [] => some st
+  | .guard fld op v :: rest => do
+    let st' ← applyGuardState st fld op v
+    scanPatToks st' rest
+  | .bits bs :: rest =>
+    match bits8ToByte? bs with
+    | some b =>
+      if st.srmBase?.isSome || st.modIs3?.isSome || st.immShape != .none || st.seenModrmNt then none
+      else scanPatToks { st with opcodes := st.opcodes ++ [b] } rest
+    | none =>
+      match rest with
+      | .capture "SRM" [.wild, .wild, .wild] :: rest' =>
+        match bits5ToNat? bs with
+        | some hi =>
+          if st.srmBase?.isSome || st.modIs3?.isSome || st.immShape != .none then none
+          else scanPatToks { st with srmBase? := some (UInt8.ofNat (hi * 8)) } rest'
+        | none => none
+      | _ => none
+  | .capture "MOD" [.b1, .b1] :: .guard "MOD" .eq 3 ::
+      .capture "REG" rp :: .capture "RM" [.wild, .wild, .wild] :: rest => do
+    if st.modIs3?.isSome || st.srmBase?.isSome || st.immShape != .none then none
+    else
+      let rf ← parseRegPat? rp
+      scanPatToks { st with modIs3? := some true, regFixed? := rf } rest
+  | .capture "MOD" [.wild, .wild] :: .guard "MOD" .neq 3 ::
+      .capture "REG" rp :: .capture "RM" [.wild, .wild, .wild] :: rest => do
+    if st.modIs3?.isSome || st.srmBase?.isSome || st.immShape != .none then none
+    else
+      let rf ← parseRegPat? rp
+      scanPatToks { st with modIs3? := some false, regFixed? := rf } rest
+  | .nt nm :: rest =>
+    if nm == "MODRM" then
+      if st.modIs3? != some false || st.seenModrmNt || st.immShape != .none then none
+      else scanPatToks { st with seenModrmNt := true } rest
+    else if nm == "DF64" then
+      scanPatToks { st with hasDf64 := true } rest
+    else if nm == "FORCE64" then
+      scanPatToks { st with hasForce64 := true } rest
+    else if nm == "IMMUNE66" || nm == "IMMUNE66_LOOP64" || nm == "BRANCH_HINT" ||
+        nm == "CET_NO_TRACK" || nm == "REMOVE_SEGMENT" then
+      scanPatToks st rest
+    else
+      match ntImmShape? nm with
+      | some ish =>
+        if st.immShape != .none then none
+        else scanPatToks { st with immShape := ish } rest
+      | none => none
+  | _ => none
+
+@[expose] def expectedLegacyMap (ops : List UInt8) : Nat :=
+  match ops with
+  | 0x0F :: 0x38 :: _ => 2
+  | 0x0F :: 0x3A :: _ => 3
+  | 0x0F :: _ => 1
+  | _ => 0
+
+@[expose] def extractFormDesc (form : XedForm) : Option XedFormDesc := do
+  let st ← scanPatToks {} form.pattern
+  let roles ← collectOpRoles form.operands
+  let okMod := (st.modIs3? == some false) == st.seenModrmNt
+  let okSpace := form.space == (if st.seenVex then .vex else .legacy)
+  let okMap :=
+    if st.seenVex then
+      form.mapNo == st.reqMap?.getD 1 && st.req66?.isNone && !st.reqF3
+    else
+      form.mapNo == expectedLegacyMap st.opcodes && st.reqMap?.all (· == form.mapNo)
+  if !okMod || !okSpace || !okMap then none
+  else
+    pure
+      { key :=
+          { iclass := form.iclass
+          , isVex := st.seenVex
+          , opcodes := st.opcodes
+          , srmBase? := st.srmBase?
+          , modIs3? := st.modIs3?
+          , regFixed? := st.regFixed?
+          , req66? := st.req66?
+          , reqF3 := st.reqF3
+          , reqRexW? := st.reqRexW?
+          , vexPp := st.vexPp
+          , immShape := st.immShape }
+      , mapNo := form.mapNo
+      , hasDf64 := st.hasDf64
+      , hasForce64 := st.hasForce64
+      , reqNovsr := st.reqNovsr
+      , roles }
+
+/-! ## 3. Chunk Offset Indexing & Kernel Entry Verification -/
+
+@[expose] def rawBlockNoNewline (lines : List String) : Bool :=
+  lines.all (fun l => !(l.toByteArray.data.toList.any (· == 10)))
+
+@[expose] def descExpectedMemWidth (d : XedFormDesc) : String :=
+  if d.key.iclass == "LEA" then ""
+  else if d.key.iclass ∈ ["ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX"] then
+    if d.key.reqRexW? == some true then "q" else "d"
+  else if d.key.iclass == "MOVSXD" then
+    if d.key.reqRexW? == some true then "d" else "z"
+  else if d.key.iclass == "MOVSX" || d.key.iclass == "MOVZX" then
+    match d.key.opcodes with
+    | [0x0F, 0xBE] | [0x0F, 0xB6] => "b"
+    | _ => "w"
+  else
+    match d.key.opcodes with
+    | [0x0F, b] => if 0x90 ≤ b.toNat && b.toNat ≤ 0x9F then "b" else "v"
+    | [0x80] | [0xF6] | [0xFE] | [0xD0] | [0xD2] | [0xC0] | [0xC6]
+    | [0x88] | [0x8A] | [0x84] => "b"
+    | [b] =>
+      if b.toNat < 0x40 && (b.toNat % 8 == 0 || b.toNat % 8 == 2) then "b" else "v"
+    | _ => "v"
+
+@[expose] def formMemWidthsOk (form : XedForm) (d : XedFormDesc) : Bool :=
+  form.operands.all fun op =>
+    if op.vis != "SUPP" && (op.lhs == "MEM0" || op.lhs == "AGEN") then
+      op.width == descExpectedMemWidth d
+    else true
+
+@[expose] def checkEntryAgainstChunk (chunk : List (String × List String))
+    (e : XedRuleEntry) : Bool :=
+  match chunk[e.blkInChunk]? with
+  | none => false
+  | some (_, lines) =>
+    match lines with
+    | [] => false
+    | a :: rest =>
+      rawBlockNoNewline (a :: rest) &&
+      match parseXedLinesAux "" "" none none [] ((a :: rest).map (·.toByteArray.data.toList)) with
+      | .error _ => false
+      | .ok forms =>
+        match forms[e.formIdx]? with
+        | none => false
+        | some form =>
+          match extractFormDesc form with
+          | none => false
+          | some d => eqFormDesc d e.desc && formMemWidthsOk form e.desc
+
+@[expose] def chunkPrefixSum : List (List (String × List String)) → Nat → Nat
+  | [], _ => 0
+  | _ :: _, 0 => 0
+  | c :: rest, k + 1 => c.length + chunkPrefixSum rest k
+
+@[expose] def entryBlkIdx (e : XedRuleEntry) : Nat :=
+  chunkPrefixSum xedSubsetRawChunks e.chunkIdx + e.blkInChunk
+
+private theorem getElem?_flatten_chunks :
+    ∀ (cs : List (List (String × List String))) (ci bi : Nat)
+      (hlt : ci < cs.length) (hbi : bi < (cs[ci]'hlt).length),
+      (cs.flatten.map fun p => (p.1, xedJoinLines p.2))[chunkPrefixSum cs ci + bi]? =
+        some ((cs[ci]'hlt)[bi].1, xedJoinLines ((cs[ci]'hlt)[bi].2))
+  | [], ci, _, hlt, _ => by cases hlt
+  | c :: rest, 0, bi, _, hbi => by
+    have hbi' : bi < c.length := hbi
+    simp only [chunkPrefixSum, Nat.zero_add, List.flatten_cons, List.map_append]
+    rw [List.getElem?_append_left (by simp [hbi']), List.getElem?_map,
+      List.getElem?_eq_getElem hbi']
+    rfl
+  | c :: rest, ci + 1, bi, hlt, hbi => by
+    simp only [chunkPrefixSum, List.flatten_cons, List.map_append]
+    have hlt' : ci < rest.length := Nat.lt_of_succ_lt_succ hlt
+    have hle : (c.map fun p => (p.1, xedJoinLines p.2)).length ≤
+        c.length + (chunkPrefixSum rest ci + bi) := by
+      simp only [List.length_map]; omega
+    rw [Nat.add_assoc, List.getElem?_append_right hle]
+    have hsub : c.length + (chunkPrefixSum rest ci + bi) -
+        (c.map fun p => (p.1, xedJoinLines p.2)).length = chunkPrefixSum rest ci + bi := by
+      simp only [List.length_map]; omega
+    rw [hsub]
+    exact getElem?_flatten_chunks rest ci bi hlt' hbi
+
+theorem checkEntryAgainstChunk_sound {ci : Nat} (hci : ci < xedSubsetRawChunks.length)
+    {e : XedRuleEntry} (hchunk : e.chunkIdx = ci)
+    (hok : checkEntryAgainstChunk (xedSubsetRawChunks[ci]'hci) e = true) :
+    ∃ (hlt : entryBlkIdx e < xedSubsetBlocks.size) (forms : List XedForm) (form : XedForm),
+      parseXedBlock (xedSubsetBlocks[entryBlkIdx e]'hlt).2 = .ok forms ∧
+      form ∈ forms ∧
+      extractFormDesc form = some e.desc ∧
+      formMemWidthsOk form e.desc = true := by
+  unfold checkEntryAgainstChunk at hok
+  cases hblk : (xedSubsetRawChunks[ci]'hci)[e.blkInChunk]? with
+  | none => rw [hblk] at hok; cases hok
+  | some p =>
+    rw [hblk] at hok
+    rcases p with ⟨ic, lines⟩
+    cases lines with
+    | nil => cases hok
+    | cons a rest =>
+      dsimp only at hok
+      simp only [Bool.and_eq_true] at hok
+      have hno : rawBlockNoNewline (a :: rest) = true := hok.1
+      have hparse := hok.2
+      cases hp : parseXedLinesAux "" "" none none []
+          ((a :: rest).map (·.toByteArray.data.toList)) with
+      | error _ => rw [hp] at hparse; cases hparse
+      | ok forms =>
+        rw [hp] at hparse; dsimp only at hparse
+        cases hf : forms[e.formIdx]? with
+        | none => rw [hf] at hparse; cases hparse
+        | some form =>
+          rw [hf] at hparse; dsimp only at hparse
+          cases hd : extractFormDesc form with
+          | none => rw [hd] at hparse; cases hparse
+          | some desc =>
+            rw [hd] at hparse; dsimp only at hparse
+            simp only [Bool.and_eq_true] at hparse
+            have hdescEq : desc = e.desc := (eqFormDesc_eq_true_iff desc e.desc).mp hparse.1
+            have hmw : formMemWidthsOk form e.desc = true := hparse.2
+            have hdesc : extractFormDesc form = some e.desc := by rw [hd, hdescEq]
+            have hbi : e.blkInChunk < (xedSubsetRawChunks[ci]'hci).length :=
+              (List.getElem?_eq_some_iff.mp hblk).1
+            have heq : (xedSubsetRawChunks[ci]'hci)[e.blkInChunk] = (ic, a :: rest) :=
+              (List.getElem?_eq_some_iff.mp hblk).2
+            have hflat := getElem?_flatten_chunks xedSubsetRawChunks ci e.blkInChunk hci hbi
+            rw [heq] at hflat
+            have hidxEq : entryBlkIdx e = chunkPrefixSum xedSubsetRawChunks ci + e.blkInChunk := by
+              simp [entryBlkIdx, hchunk]
+            have hltFlat := (List.getElem?_eq_some_iff.mp hflat).1
+            have hlt : entryBlkIdx e < xedSubsetBlocks.size := by
+              show entryBlkIdx e <
+                (xedSubsetRawChunks.flatten.map fun p => (p.1, xedJoinLines p.2)).length
+              rw [hidxEq]
+              exact hltFlat
+            have hblkVal : (xedSubsetBlocks[entryBlkIdx e]'hlt).2 = xedJoinLines (a :: rest) := by
+              have h2 := (List.getElem?_eq_some_iff.mp hflat).2
+              have hidxEq' : (xedSubsetBlocks[entryBlkIdx e]'hlt) =
+                  ((xedSubsetRawChunks.flatten.map fun p => (p.1, xedJoinLines p.2))[
+                    chunkPrefixSum xedSubsetRawChunks ci + e.blkInChunk]'hltFlat) := by
+                have hk : ∀ {α : Type} {xs : List α} {i j : Nat} (hi : i < xs.toArray.size)
+                    (hj : j < xs.length), i = j → xs.toArray[i]'hi = xs[j]'hj := by
+                  intro α xs i j hi hj he; subst he; rfl
+                exact hk hlt hltFlat hidxEq
+              rw [hidxEq', h2]
+            have hp2 : parseXedBlock (xedSubsetBlocks[entryBlkIdx e]'hlt).2 = .ok forms := by
+              have hjn := parseXedBlock_xedJoinLines a rest (by simpa [rawBlockNoNewline] using hno)
+              rw [hblkVal, hjn]
+              exact hp
+            exact ⟨hlt, forms, form, hp2, List.mem_of_getElem? hf, hdesc, hmw⟩
+
+end LeanQbe.T.Amd64.AsmV2

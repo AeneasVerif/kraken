@@ -1,0 +1,848 @@
+module
+
+public import Kraken.X64.Syntax
+public import Kraken.ToBytes
+public import LeanQbe.T.Asm.CodeBlob
+public import LeanQbe.T.Amd64.AsmV2.XedMatchesKraken
+import Std.Data.HashMap
+import Std.Data.HashSet
+
+/-!
+# Clean-Slate Table-Driven x86-64 Encoder & 2-Pass `CodeBlob` Assembler (`Codec`)
+
+Table-driven minimal x86-64 encoder covering all `Kraken.X64` instructions emitted by LeanQbe:
+1. Uniform packet framing (`EncPacket`: `Spine`, `opcodes`, `srm?`, `modrm?`, `imm`).
+2. `resolveAndEncodeNonBranch` & `encodeBranchPacket` parameterized over `RelaxChoices`
+   (defaulting to `RelaxChoices.allRel32` fixed-width `rel32`, zero loop alignment).
+3. 2-pass `assembleX64With` / `assembleX64` producing a relocation-free `CodeBlob` with entry
+   at byte offset `0` (using a 1-instruction `jmp` trampoline iff `entry?` is not at `0`).
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Amd64.AsmV2
+
+open Kraken
+open LeanQbe.T.Asm
+
+/-! ## 1. Bitfield & Low-Level Framing Types -/
+
+@[expose] def regLo3 (r : Reg64) : BitVec 3 :=
+  BitVec.ofNat 3 (reg64Index r % 8)
+
+@[expose] def regHi1 (r : Reg64) : Bool :=
+  reg64Index r >= 8
+
+@[expose] def isLow8Rex : Reg64 → Bool
+  | .rsp | .rbp | .rsi | .rdi => true
+  | _ => false
+
+@[expose] def encReg64 (r : Reg64) : BitVec 4 :=
+  BitVec.ofNat 4 (reg64Index r)
+
+@[expose] def encCond : CondCode → BitVec 4
+  | .o => 0#4 | .no => 1#4 | .c => 2#4 | .nc => 3#4
+  | .z => 4#4 | .nz => 5#4 | .be => 6#4 | .a => 7#4
+  | .s => 8#4 | .ns => 9#4 | .p => 10#4 | .np => 11#4
+  | .l => 12#4 | .ge => 13#4 | .le => 14#4 | .g => 15#4
+
+@[expose] def encScale : Width → BitVec 2
+  | .W8 => 0#2 | .W16 => 1#2 | .W32 => 2#2 | .W64 => 3#2
+
+inductive Disp where
+  | none
+  | disp8 (d : BitVec 8)
+  | disp32 (d : BitVec 32)
+  deriving Repr, DecidableEq
+
+inductive MemAddr where
+  | baseDisp (base : Reg64) (disp : Disp)
+  | sib (base idx : Reg64) (scale : Width) (disp : Disp)
+  | idxOnly (idx : Reg64) (scale : Width) (disp32 : BitVec 32)
+  | ripRel (disp32 : BitVec 32)
+  deriving Repr, DecidableEq
+
+inductive Rm where
+  | reg (r : Reg64)
+  | mem (a : MemAddr)
+  deriving Repr, DecidableEq
+
+inductive Spine where
+  | legacy (has66 hasF3 : Bool) (rex : Option (Bool × Bool × Bool × Bool))
+  | vex3 (r x b : Bool) (map : BitVec 5) (w : Bool) (vvvv : BitVec 4) (pp : BitVec 2)
+  deriving Repr, DecidableEq
+
+inductive Imm where
+  | none
+  | u8 (v : BitVec 8)
+  | u16 (v : BitVec 16)
+  | u32 (v : BitVec 32)
+  | u64 (v : BitVec 64)
+  deriving Repr, DecidableEq
+
+structure EncPacket where
+  iclass : String
+  spine : Spine
+  opcodes : List UInt8
+  srm? : Option (UInt8 × Reg64) := none
+  modrm? : Option (BitVec 3 × Rm) := none
+  imm : Imm := .none
+  deriving Repr, DecidableEq
+
+/-! ## 2. Uniform Byte-Packet Serializer (`encodePacket`) -/
+
+@[inline, expose] def u8 (v : BitVec 8) : UInt8 := UInt8.ofNat v.toNat
+
+@[expose] def u16LE (v : BitVec 16) : List UInt8 :=
+  let n := v.toNat
+  [UInt8.ofNat (n &&& 0xff), UInt8.ofNat ((n >>> 8) &&& 0xff)]
+
+@[expose] def u32LE (v : BitVec 32) : List UInt8 :=
+  let n := v.toNat
+  [ UInt8.ofNat (n &&& 0xff)
+  , UInt8.ofNat ((n >>> 8) &&& 0xff)
+  , UInt8.ofNat ((n >>> 16) &&& 0xff)
+  , UInt8.ofNat ((n >>> 24) &&& 0xff) ]
+
+@[expose] def u64LE (v : BitVec 64) : List UInt8 :=
+  let n := v.toNat
+  u32LE (BitVec.ofNat 32 (n &&& 0xffffffff)) ++ u32LE (BitVec.ofNat 32 (n >>> 32))
+
+@[expose] def mkModRM (mod : BitVec 2) (reg rm : BitVec 3) : UInt8 :=
+  UInt8.ofNat (mod.toNat * 64 + reg.toNat * 8 + rm.toNat)
+
+@[expose] def mkSIB (ss : BitVec 2) (idx base : BitVec 3) : UInt8 :=
+  UInt8.ofNat (ss.toNat * 64 + idx.toNat * 8 + base.toNat)
+
+@[expose] def dispMod : Disp → BitVec 2
+  | .none => 0#2
+  | .disp8 _ => 1#2
+  | .disp32 _ => 2#2
+
+@[expose] def dispBytes : Disp → List UInt8
+  | .none => []
+  | .disp8 d => [u8 d]
+  | .disp32 d => u32LE d
+
+@[expose] def encodeMemAddr (reg3 : BitVec 3) : MemAddr → List UInt8
+  | .baseDisp base disp =>
+    if base == .rsp || base == .r12 then
+      [mkModRM (dispMod disp) reg3 4#3, mkSIB 0#2 4#3 4#3] ++ dispBytes disp
+    else
+      [mkModRM (dispMod disp) reg3 (regLo3 base)] ++ dispBytes disp
+  | .sib base idx sc disp =>
+    [mkModRM (dispMod disp) reg3 4#3,
+     mkSIB (encScale sc) (regLo3 idx) (regLo3 base)] ++ dispBytes disp
+  | .idxOnly idx sc disp32 =>
+    [mkModRM 0#2 reg3 4#3, mkSIB (encScale sc) (regLo3 idx) 5#3] ++ u32LE disp32
+  | .ripRel disp32 =>
+    [mkModRM 0#2 reg3 5#3] ++ u32LE disp32
+
+@[expose] def encodeRm (reg3 : BitVec 3) : Rm → List UInt8
+  | .reg r => [mkModRM 3#2 reg3 (regLo3 r)]
+  | .mem a => encodeMemAddr reg3 a
+
+@[expose] def mkRexByte (w r x b : Bool) : UInt8 :=
+  UInt8.ofNat (0x40 + (if w then 8 else 0) + (if r then 4 else 0) +
+    (if x then 2 else 0) + (if b then 1 else 0))
+
+@[expose] def encodeSpine : Spine → List UInt8
+  | .legacy h66 hF3 rex? =>
+    (if h66 then [0x66] else []) ++
+    (if hF3 then [0xF3] else []) ++
+    (match rex? with | none => [] | some (w, r, x, b) => [mkRexByte w r x b])
+  | .vex3 r x b mmmmm w vvvv pp =>
+    let r' := if r then 0 else 1
+    let x' := if x then 0 else 1
+    let b' := if b then 0 else 1
+    let b1 := UInt8.ofNat (r' * 128 + x' * 64 + b' * 32 + mmmmm.toNat)
+    let v' := 15 - vvvv.toNat
+    let b2 := UInt8.ofNat ((if w then 128 else 0) + v' * 8 + pp.toNat)
+    [0xC4, b1, b2]
+
+@[expose] def encodeImm : Imm → List UInt8
+  | .none => []
+  | .u8 v => [u8 v]
+  | .u16 v => u16LE v
+  | .u32 v => u32LE v
+  | .u64 v => u64LE v
+
+@[expose] def encodePacket (p : EncPacket) : List UInt8 :=
+  encodeSpine p.spine ++
+  p.opcodes ++
+  (match p.srm? with
+  | none => []
+  | some (base, r) => [UInt8.ofNat (base.toNat + (regLo3 r).toNat)]) ++
+  (match p.modrm? with | none => [] | some (reg3, rm) => encodeRm reg3 rm) ++
+  encodeImm p.imm
+
+/-! ## 3. Table-Driven Opcode & Packet Construction -/
+
+@[expose] def fitsImm8 (w : Width) (v : BitVec 32) : Bool :=
+  match w with
+  | .W8 => false
+  | .W16 => ((v.truncate 8).signExtend 16) == v.truncate 16
+  | .W32 | .W64 => ((v.truncate 8).signExtend 32) == v
+
+@[expose] def fitsImm32 (v : BitVec 64) : Bool :=
+  (v.truncate 32).signExtend 64 == v
+
+@[expose] def addrRexXB : MemAddr → Bool × Bool
+  | .baseDisp base _ => (false, regHi1 base)
+  | .sib base idx _ _ => (regHi1 idx, regHi1 base)
+  | .idxOnly idx _ _ => (regHi1 idx, false)
+  | .ripRel _ => (false, false)
+
+@[expose] def rmRexXB : Rm → Bool × Bool
+  | .reg r => (false, regHi1 r)
+  | .mem a => addrRexXB a
+
+@[expose] def rmNeed8 (w : Width) : Rm → Bool
+  | .reg r => w == .W8 && isLow8Rex r
+  | .mem _ => false
+
+@[expose] def mkRex? (w r x b need8 : Bool) : Option (Bool × Bool × Bool × Bool) :=
+  if w || r || x || b || need8 then some (w, r, x, b) else none
+
+@[expose] def mkLegacySpine (w : Width) (hF3 : Bool := false)
+    (rBit : Bool := false) (rm : Rm) (extraNeed8 : Bool := false) : Spine :=
+  let (x, b) := rmRexXB rm
+  .legacy (w == .W16) hF3 (mkRex? (w == .W64) rBit x b (rmNeed8 w rm || extraNeed8))
+
+@[expose] def mkImmWidth (w : Width) (v : BitVec 32) : Imm :=
+  match w with
+  | .W8 => .u8 (v.truncate 8)
+  | .W16 => .u16 (v.truncate 16)
+  | .W32 | .W64 => .u32 v
+
+@[expose] def checkSignedBits (name : String) (bits : Nat) (val : Int) :
+    Except String (BitVec bits) :=
+  let lo : Int := -(Int.ofNat (1 <<< (bits - 1)))
+  let hi : Int := Int.ofNat ((1 <<< (bits - 1)) - 1)
+  if val < lo || val > hi then
+    .error s!"{name}: signed offset {val} out of {bits}-bit range [{lo}, {hi}]"
+  else
+    .ok (BitVec.ofInt bits val)
+
+@[expose] def resolveReg64 {w : Width} : Reg w → Except String Reg64
+  | .low r _ => .ok r
+  | _ => .error "high 8-bit registers (%ah/%bh/%ch/%dh) not supported"
+
+@[expose] def resolveDisp (base : Reg64) (disp : ConstExpr) : Except String Disp := do
+  let v ← evalConstInt disp
+  let d32 ← checkSignedBits "disp32" 32 v
+  if d32 == 0#32 then
+    if base == .rbp || base == .r13 then .ok (.disp8 0#8)
+    else .ok .none
+  else if -128 <= v && v <= 127 then
+    .ok (.disp8 (BitVec.ofInt 8 v))
+  else
+    .ok (.disp32 d32)
+
+@[expose] def resolveMemAddr (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (insLen : Nat) (a : AddrExpr) : Except String MemAddr := do
+  match a.base, a.idx with
+  | none, none => .error "pure absolute memory address [disp] not supported"
+  | some .rip, some _ => .error "RIP-relative address cannot have index"
+  | some .rip, none => .ok (.ripRel (← resRip insLen a.disp))
+  | some (.reg rb), none => .ok (.baseDisp rb (← resolveDisp rb a.disp))
+  | some (.reg rb), some ⟨ri, sc⟩ =>
+    if ri == .rsp then .error "%rsp cannot be a SIB index"
+    .ok (.sib rb ri sc (← resolveDisp rb a.disp))
+  | none, some ⟨ri, sc⟩ =>
+    if ri == .rsp then .error "%rsp cannot be a SIB index"
+    let v ← evalConstInt a.disp
+    .ok (.idxOnly ri sc (← checkSignedBits "idxOnly disp32" 32 v))
+
+@[expose] def resolveRm (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (insLen : Nat) {w : Width} : RegOrMem w → Except String Rm
+  | .reg r => do .ok (.reg (← resolveReg64 r))
+  | .mem a => do .ok (.mem (← resolveMemAddr resRip insLen a))
+
+@[expose] def resolveImmVal (w : Width) (c : ConstExpr) : Except String (BitVec 32) := do
+  let v ← evalConstInt c
+  let bv64 := BitVec.ofInt 64 v
+  match w with
+  | .W8 => .ok ((bv64.setWidth 8).setWidth 32)
+  | .W16 => .ok ((bv64.setWidth 16).setWidth 32)
+  | .W32 => .ok (bv64.setWidth 32)
+  | .W64 =>
+    if fitsImm32 bv64 then .ok (bv64.setWidth 32)
+    else .error s!"64-bit immediate {v} does not fit in signed 32-bit"
+
+@[expose] def resolveImm8Const (name : String) (c : ConstExpr) : Except String (BitVec 8) := do
+  let v ← evalConstInt c
+  if v < 0 || v >= 256 then .error s!"{name}: imm8 {v} out of range [0, 255]"
+  .ok (BitVec.ofNat 8 v.toNat)
+
+inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
+  deriving Repr, BEq, DecidableEq
+
+@[expose] def aluInfo : AluKind → String × BitVec 3
+  | .add => ("ADD", 0#3) | .or  => ("OR",  1#3) | .adc => ("ADC", 2#3) | .sbb => ("SBB", 3#3)
+  | .and => ("AND", 4#3) | .sub => ("SUB", 5#3) | .xor => ("XOR", 6#3) | .cmp => ("CMP", 7#3)
+
+@[expose] def aluImmPacket (k : AluKind) (w : Width) (dst : Rm) (v : BitVec 32) : EncPacket :=
+  let (ic, grp) := aluInfo k
+  let base := grp.toNat * 8
+  if w == .W8 then
+    if dst == .reg .rax then
+      { iclass := ic, spine := .legacy false false none,
+        opcodes := [UInt8.ofNat (base + 4)], imm := .u8 (v.truncate 8) }
+    else
+      { iclass := ic, spine := mkLegacySpine .W8 false false dst,
+        opcodes := [0x80], modrm? := some (grp, dst), imm := .u8 (v.truncate 8) }
+  else if fitsImm8 w v then
+    { iclass := ic, spine := mkLegacySpine w false false dst,
+      opcodes := [0x83], modrm? := some (grp, dst), imm := .u8 (v.truncate 8) }
+  else if dst == .reg .rax then
+    { iclass := ic, spine := .legacy (w == .W16) false (mkRex? (w == .W64) false false false false),
+      opcodes := [UInt8.ofNat (base + 5)], imm := mkImmWidth w v }
+  else
+    { iclass := ic, spine := mkLegacySpine w false false dst,
+      opcodes := [0x81], modrm? := some (grp, dst), imm := mkImmWidth w v }
+
+@[expose] def aluRegRmPacket (k : AluKind) (w : Width) (dst : Rm) (r : Reg64) : EncPacket :=
+  let (ic, grp) := aluInfo k
+  let base := grp.toNat * 8
+  let op := UInt8.ofNat (if w == .W8 then base else base + 1)
+  let e8 := w == .W8 && isLow8Rex r
+  { iclass := ic, spine := mkLegacySpine w false (regHi1 r) dst e8,
+    opcodes := [op], modrm? := some (regLo3 r, dst) }
+
+@[expose] def aluMemSrcPacket (k : AluKind) (w : Width) (d : Reg64) (a : MemAddr) : EncPacket :=
+  let (ic, grp) := aluInfo k
+  let base := grp.toNat * 8
+  let op := UInt8.ofNat (if w == .W8 then base + 2 else base + 3)
+  let e8 := w == .W8 && isLow8Rex d
+  { iclass := ic, spine := mkLegacySpine w false (regHi1 d) (.mem a) e8,
+    opcodes := [op], modrm? := some (regLo3 d, .mem a) }
+
+@[expose] def withRipEst
+    (mk : (Nat → ConstExpr → Except String (BitVec 32)) → Except String EncPacket)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket := do
+  let p0 ← mk (fun _ _ => .ok 0#32)
+  mk (fun _ disp => resRip (encodePacket p0).length disp)
+
+@[expose] def encodeAluOp (k : AluKind) (w : Width) (dst : Dst w) (src : Operand w)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket :=
+  withRipEst (fun rr => do
+    let d ← resolveRm rr 0 dst
+    match src with
+    | .imm c => do
+      let iv ← resolveImmVal w c
+      .ok (aluImmPacket k w d iv)
+    | .regOrMem (.reg sr) => do
+      let rs ← resolveReg64 sr
+      .ok (aluRegRmPacket k w d rs)
+    | .regOrMem (.mem sa) =>
+      match d with
+      | .mem _ => throw "ALU instruction cannot have two memory operands"
+      | .reg rd => do
+        let a ← resolveMemAddr rr 0 sa
+        .ok (aluMemSrcPacket k w rd a)) resRip
+
+@[expose] def encodeRmGrp (ic : String) (grp : BitVec 3) (op8 opV : UInt8) (w : Width)
+    (rm : RegOrMem w) (resRip : Nat → ConstExpr → Except String (BitVec 32)) :
+    Except String EncPacket :=
+  withRipEst (fun rr => do
+    let r ← resolveRm rr 0 rm
+    let op := if w == .W8 then op8 else opV
+    .ok { iclass := ic, spine := mkLegacySpine w false false r,
+          opcodes := [op], modrm? := some (grp, r) }) resRip
+
+@[expose] def encodeShiftOp (ic : String) (grp : BitVec 3) (w : Width) (dst : Dst w)
+    (cnt : ShiftCountExpr) (resRip : Nat → ConstExpr → Except String (BitVec 32)) :
+    Except String EncPacket :=
+  withRipEst (fun rr => do
+    let d ← resolveRm rr 0 dst
+    let (op, imm) ← match cnt with
+      | .cl => .ok (if w == .W8 then (0xD2 : UInt8) else 0xD3, Imm.none)
+      | .imm8 c => do
+        let v ← resolveImm8Const "shift count" c
+        if v == 1#8 then .ok (if w == .W8 then (0xD0 : UInt8) else 0xD1, Imm.none)
+        else .ok (if w == .W8 then (0xC0 : UInt8) else 0xC1, Imm.u8 v)
+    .ok { iclass := ic, spine := mkLegacySpine w false false d,
+          opcodes := [op], modrm? := some (grp, d), imm }) resRip
+
+@[expose] def encodeDoubleShiftOp (ic : String) (opCl opImm : UInt8) (w : Width)
+    (dst : Dst w) (src : Reg w) (cnt : ShiftCountExpr)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket := do
+  if w == .W8 then throw s!"{ic} does not support W8"
+  let rs ← resolveReg64 src
+  withRipEst (fun rr => do
+    let d ← resolveRm rr 0 dst
+    let (op2, imm) ← match cnt with
+      | .cl => .ok (opCl, Imm.none)
+      | .imm8 c => do .ok (opImm, Imm.u8 (← resolveImm8Const "shift count" c))
+    .ok { iclass := ic, spine := mkLegacySpine w false (regHi1 rs) d,
+          opcodes := [0x0F, op2], modrm? := some (regLo3 rs, d), imm }) resRip
+
+@[expose] def encodeBmi2ShiftOp (ic : String) (pp : BitVec 2) (w : Width)
+    (dst : Reg w) (src1 : RegOrMem w) (src2 : Reg w)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket := do
+  if w != .W32 && w != .W64 then throw s!"{ic} requires W32/W64"
+  let rd ← resolveReg64 dst
+  let r2 ← resolveReg64 src2
+  withRipEst (fun rr => do
+    let s1 ← resolveRm rr 0 src1
+    let (xBit, bBit) := rmRexXB s1
+    .ok { iclass := ic,
+          spine := .vex3 (regHi1 rd) xBit bBit 2#5 (w == .W64) (encReg64 r2) pp,
+          opcodes := [0xF7], modrm? := some (regLo3 rd, s1) }) resRip
+
+@[expose] def encodeMovOp (w : Width) (dst : Dst w) (src : Operand w)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket :=
+  withRipEst (fun rr => do
+    match src with
+    | .imm c =>
+      let v ← evalConstInt c
+      let bv64 := BitVec.ofInt 64 v
+      match dst with
+      | .reg dr =>
+        let r ← resolveReg64 dr
+        if w == .W64 && !fitsImm32 bv64 then
+          .ok { iclass := "MOV",
+                spine := .legacy false false (mkRex? true false false (regHi1 r) false),
+                opcodes := [], srm? := some (0xB8, r), imm := .u64 bv64 }
+        else if w == .W64 then
+          let iv ← resolveImmVal w c
+          .ok { iclass := "MOV", spine := mkLegacySpine .W64 false false (.reg r),
+                opcodes := [0xC7], modrm? := some (0#3, .reg r), imm := .u32 iv }
+        else
+          let iv ← resolveImmVal w c
+          let base : UInt8 := if w == .W8 then 0xB0 else 0xB8
+          let rex := mkRex? false false false (regHi1 r) (w == .W8 && isLow8Rex r)
+          .ok { iclass := "MOV", spine := .legacy (w == .W16) false rex,
+                opcodes := [], srm? := some (base, r), imm := mkImmWidth w iv }
+      | .mem ma =>
+        let iv ← resolveImmVal w c
+        let a ← resolveMemAddr rr 0 ma
+        let op : UInt8 := if w == .W8 then 0xC6 else 0xC7
+        .ok { iclass := "MOV", spine := mkLegacySpine w false false (.mem a),
+              opcodes := [op], modrm? := some (0#3, .mem a), imm := mkImmWidth w iv }
+    | .regOrMem (.reg sr) =>
+      let d ← resolveRm rr 0 dst
+      let rs ← resolveReg64 sr
+      let op : UInt8 := if w == .W8 then 0x88 else 0x89
+      let e8 := w == .W8 && isLow8Rex rs
+      .ok { iclass := "MOV", spine := mkLegacySpine w false (regHi1 rs) d e8,
+            opcodes := [op], modrm? := some (regLo3 rs, d) }
+    | .regOrMem (.mem sa) =>
+      match dst with
+      | .mem _ => throw "mov cannot have two memory operands"
+      | .reg dr =>
+        let rd ← resolveReg64 dr
+        let a ← resolveMemAddr rr 0 sa
+        let op : UInt8 := if w == .W8 then 0x8A else 0x8B
+        let e8 := w == .W8 && isLow8Rex rd
+        .ok { iclass := "MOV", spine := mkLegacySpine w false (regHi1 rd) (.mem a) e8,
+              opcodes := [op], modrm? := some (regLo3 rd, .mem a) }) resRip
+
+@[expose] def encodeMovsxOp (w wSrc : Width) (dst : Dst w) (src : RegOrMem wSrc)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket := do
+  let rd ← match dst with | .reg r => resolveReg64 r | .mem _ => throw "movsx dst must be reg"
+  let ok := (wSrc == .W8 && w != .W8) ||
+    (wSrc == .W16 && (w == .W32 || w == .W64)) || (wSrc == .W32 && w == .W64)
+  if !ok then throw "invalid movsx width pair"
+  withRipEst (fun rr => do
+    let s ← resolveRm rr 0 src
+    let (ic, ops) : String × List UInt8 := match wSrc with
+      | .W8 => ("MOVSX", [0x0F, 0xBE])
+      | .W16 => ("MOVSX", [0x0F, 0xBF])
+      | _ => ("MOVSXD", [0x63])
+    let (x, b) := rmRexXB s
+    let rex := mkRex? (w == .W64) (regHi1 rd) x b (rmNeed8 wSrc s)
+    .ok { iclass := ic, spine := .legacy (w == .W16) false rex,
+          opcodes := ops, modrm? := some (regLo3 rd, s) }) resRip
+
+@[expose] def encodeMovzxOp (w wSrc : Width) (dst : Dst w) (src : RegOrMem wSrc)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket := do
+  let rd ← match dst with | .reg r => resolveReg64 r | .mem _ => throw "movzx dst must be reg"
+  let ok := (wSrc == .W8 && w != .W8) || (wSrc == .W16 && (w == .W32 || w == .W64))
+  if !ok then throw "invalid movzx width pair"
+  withRipEst (fun rr => do
+    let s ← resolveRm rr 0 src
+    let op2 : UInt8 := match wSrc with | .W8 => 0xB6 | _ => 0xB7
+    let (x, b) := rmRexXB s
+    let rex := mkRex? (w == .W64) (regHi1 rd) x b (rmNeed8 wSrc s)
+    .ok { iclass := "MOVZX", spine := .legacy (w == .W16) false rex,
+          opcodes := [0x0F, op2], modrm? := some (regLo3 rd, s) }) resRip
+
+@[expose] def encodeTestOp (w : Width) (a : RegOrMem w) (b : Operand w)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket :=
+  withRipEst (fun rr => do
+    let ra ← resolveRm rr 0 a
+    match b with
+    | .imm c =>
+      let iv ← resolveImmVal w c
+      if ra == .reg .rax then
+        .ok { iclass := "TEST",
+              spine := .legacy (w == .W16) false (mkRex? (w == .W64) false false false false),
+              opcodes := [if w == .W8 then 0xA8 else 0xA9], imm := mkImmWidth w iv }
+      else
+        .ok { iclass := "TEST", spine := mkLegacySpine w false false ra,
+              opcodes := [if w == .W8 then 0xF6 else 0xF7],
+              modrm? := some (0#3, ra), imm := mkImmWidth w iv }
+    | .regOrMem (.reg sr) =>
+      let rs ← resolveReg64 sr
+      let e8 := w == .W8 && isLow8Rex rs
+      .ok { iclass := "TEST", spine := mkLegacySpine w false (regHi1 rs) ra e8,
+            opcodes := [if w == .W8 then 0x84 else 0x85], modrm? := some (regLo3 rs, ra) }
+    | .regOrMem (.mem _) => throw "test second operand cannot be memory") resRip
+
+@[expose] def encodeImul2Op (w : Width) (d : Reg w) (s : Operand w)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) : Except String EncPacket := do
+  if w == .W8 then throw "2-op imul does not support W8"
+  let rd ← resolveReg64 d
+  withRipEst (fun rr => do
+    match s with
+    | .imm c =>
+      let iv ← resolveImmVal w c
+      let spine := mkLegacySpine w false (regHi1 rd) (.reg rd)
+      if fitsImm8 w iv then
+        .ok { iclass := "IMUL", spine, opcodes := [0x6B],
+              modrm? := some (regLo3 rd, .reg rd), imm := .u8 (iv.truncate 8) }
+      else
+        .ok { iclass := "IMUL", spine, opcodes := [0x69],
+              modrm? := some (regLo3 rd, .reg rd), imm := mkImmWidth w iv }
+    | .regOrMem rm =>
+      let srm ← resolveRm rr 0 rm
+      .ok { iclass := "IMUL", spine := mkLegacySpine w false (regHi1 rd) srm,
+            opcodes := [0x0F, 0xAF], modrm? := some (regLo3 rd, srm) }) resRip
+
+/-- Resolve and encode any non-branch `Kraken.X64.Instr` into an `EncPacket`. -/
+@[expose] def encodeNonBranchPacket (resRip : Nat → ConstExpr → Except String (BitVec 32)) :
+    Instr → Except String EncPacket
+  | .regular .W64 w op =>
+    match op with
+    | .add d s => encodeAluOp .add w d s resRip
+    | .or  d s => encodeAluOp .or  w d s resRip
+    | .adc d s => encodeAluOp .adc w d s resRip
+    | .sbb d s => encodeAluOp .sbb w d s resRip
+    | .and d s => encodeAluOp .and w d s resRip
+    | .sub d s => encodeAluOp .sub w d s resRip
+    | .xor d s => encodeAluOp .xor w d s resRip
+    | .cmp a b => encodeAluOp .cmp w a b resRip
+    | .not d => encodeRmGrp "NOT" 2#3 0xF6 0xF7 w d resRip
+    | .neg d => encodeRmGrp "NEG" 3#3 0xF6 0xF7 w d resRip
+    | .mul d => encodeRmGrp "MUL" 4#3 0xF6 0xF7 w d resRip
+    | .imul1 d => encodeRmGrp "IMUL" 5#3 0xF6 0xF7 w d resRip
+    | .div d => encodeRmGrp "DIV" 6#3 0xF6 0xF7 w d resRip
+    | .idiv d => encodeRmGrp "IDIV" 7#3 0xF6 0xF7 w d resRip
+    | .inc d => encodeRmGrp "INC" 0#3 0xFE 0xFF w d resRip
+    | .dec d => encodeRmGrp "DEC" 1#3 0xFE 0xFF w d resRip
+    | .rol d c => encodeShiftOp "ROL" 0#3 w d c resRip
+    | .ror d c => encodeShiftOp "ROR" 1#3 w d c resRip
+    | .shl d c => encodeShiftOp "SHL" 4#3 w d c resRip
+    | .shr d c => encodeShiftOp "SHR" 5#3 w d c resRip
+    | .sar d c => encodeShiftOp "SAR" 7#3 w d c resRip
+    | .shld d s c => encodeDoubleShiftOp "SHLD" 0xA5 0xA4 w d s c resRip
+    | .shrd d s c => encodeDoubleShiftOp "SHRD" 0xAD 0xAC w d s c resRip
+    | .shlx d s1 s2 => encodeBmi2ShiftOp "SHLX" 1#2 w d s1 s2 resRip
+    | .sarx d s1 s2 => encodeBmi2ShiftOp "SARX" 2#2 w d s1 s2 resRip
+    | .shrx d s1 s2 => encodeBmi2ShiftOp "SHRX" 3#2 w d s1 s2 resRip
+    | .popcnt d s | .tzcnt d s | .lzcnt d s => do
+      if w == .W8 then throw "bitcnt does not support W8"
+      let (ic, op2) := match op with
+        | .popcnt .. => ("POPCNT", (0xB8 : UInt8))
+        | .tzcnt .. => ("TZCNT", 0xBC)
+        | _ => ("LZCNT", 0xBD)
+      let rd ← resolveReg64 d
+      withRipEst (fun rr => do
+        let srm ← resolveRm rr 0 s
+        .ok { iclass := ic, spine := mkLegacySpine w true (regHi1 rd) srm,
+              opcodes := [0x0F, op2], modrm? := some (regLo3 rd, srm) }) resRip
+    | .adcx d s | .adox d s => do
+      if w != .W32 && w != .W64 then throw "adcx/adox requires W32/W64"
+      let isO := match op with | .adox .. => true | _ => false
+      let rd ← resolveReg64 d
+      withRipEst (fun rr => do
+        let srm ← resolveRm rr 0 s
+        let (x, b) := rmRexXB srm
+        let rex := mkRex? (w == .W64) (regHi1 rd) x b false
+        .ok { iclass := if isO then "ADOX" else "ADCX",
+              spine := .legacy (!isO) isO rex,
+              opcodes := [0x0F, 0x38, 0xF6], modrm? := some (regLo3 rd, srm) }) resRip
+    | .mov d s => encodeMovOp w d s resRip
+    | .movsx (w' := wSrc) d s => encodeMovsxOp w wSrc d s resRip
+    | .movzx (w' := wSrc) d s => encodeMovzxOp w wSrc d s resRip
+    | .setcc cc d => do
+      if w != .W8 then throw "setcc requires W8"
+      withRipEst (fun rr => do
+        let rm ← resolveRm rr 0 d
+        .ok { iclass := "SET" ++ condIclass cc,
+              spine := .legacy false false
+                (mkRex? false false (rmRexXB rm).1 (rmRexXB rm).2 (rmNeed8 .W8 rm)),
+              opcodes := [0x0F, UInt8.ofNat (0x90 + (encCond cc).toNat)],
+              modrm? := some (0#3, rm) }) resRip
+    | .cmovcc cc d s => do
+      if w == .W8 then throw "cmovcc does not support W8"
+      let rd ← resolveReg64 d
+      withRipEst (fun rr => do
+        let rm ← resolveRm rr 0 s
+        .ok { iclass := "CMOV" ++ condIclass cc,
+              spine := mkLegacySpine w false (regHi1 rd) rm,
+              opcodes := [0x0F, UInt8.ofNat (0x40 + (encCond cc).toNat)],
+              modrm? := some (regLo3 rd, rm) }) resRip
+    | .lea d a => do
+      if w == .W8 then throw "lea does not support W8"
+      let rd ← resolveReg64 d
+      withRipEst (fun rr => do
+        let ma ← resolveMemAddr rr 0 a
+        .ok { iclass := "LEA", spine := mkLegacySpine w false (regHi1 rd) (.mem ma),
+              opcodes := [0x8D], modrm? := some (regLo3 rd, .mem ma) }) resRip
+    | .test a b => encodeTestOp w a b resRip
+    | .imul none (.reg d) s => encodeImul2Op w d s resRip
+    | .imul .. => throw "only 2-op reg-dst imul supported"
+    | .bswap d => do
+      if w != .W32 && w != .W64 then throw "bswap requires W32/W64"
+      let rd ← resolveReg64 d
+      .ok { iclass := "BSWAP",
+            spine := .legacy false false (mkRex? (w == .W64) false false (regHi1 rd) false),
+            opcodes := [0x0F], srm? := some (0xC8, rd) }
+    | .rorx d s c => do
+      if w != .W32 && w != .W64 then throw "rorx requires W32/W64"
+      let rd ← resolveReg64 d
+      let imm ← resolveImm8Const "rorx" c
+      withRipEst (fun rr => do
+        let srm ← resolveRm rr 0 s
+        let (x, b) := rmRexXB srm
+        .ok { iclass := "RORX",
+              spine := .vex3 (regHi1 rd) x b 3#5 (w == .W64) 0#4 3#2,
+              opcodes := [0xF0], modrm? := some (regLo3 rd, srm), imm := .u8 imm }) resRip
+    | .mulx hi lo s => do
+      if w != .W32 && w != .W64 then throw "mulx requires W32/W64"
+      let rhi ← resolveReg64 hi; let rlo ← resolveReg64 lo
+      withRipEst (fun rr => do
+        let srm ← resolveRm rr 0 s
+        let (x, b) := rmRexXB srm
+        .ok { iclass := "MULX",
+              spine := .vex3 (regHi1 rhi) x b 2#5 (w == .W64) (encReg64 rlo) 3#2,
+              opcodes := [0xF6], modrm? := some (regLo3 rhi, srm) }) resRip
+    | .jmp (.reg r) => do
+      if w != .W64 then throw "jmp reg requires W64"
+      let rr ← resolveReg64 r
+      .ok { iclass := "JMP",
+            spine := .legacy false false (mkRex? false false false (regHi1 rr) false),
+            opcodes := [0xFF], modrm? := some (4#3, .reg rr) }
+    | .jmp (.mem a) => do
+      if w != .W64 then throw "jmp mem requires W64"
+      withRipEst (fun rr => do
+        let ma ← resolveMemAddr rr 0 a
+        let (x, b) := addrRexXB ma
+        .ok { iclass := "JMP", spine := .legacy false false (mkRex? false false x b false),
+              opcodes := [0xFF], modrm? := some (4#3, .mem ma) }) resRip
+    | .call (.reg r) => do
+      if w != .W64 then throw "call reg requires W64"
+      let rr ← resolveReg64 r
+      .ok { iclass := "CALL_NEAR",
+            spine := .legacy false false (mkRex? false false false (regHi1 rr) false),
+            opcodes := [0xFF], modrm? := some (2#3, .reg rr) }
+    | .call (.mem a) => do
+      if w != .W64 then throw "call mem requires W64"
+      withRipEst (fun rr => do
+        let ma ← resolveMemAddr rr 0 a
+        let (x, b) := addrRexXB ma
+        .ok { iclass := "CALL_NEAR", spine := .legacy false false (mkRex? false false x b false),
+              opcodes := [0xFF], modrm? := some (2#3, .mem ma) }) resRip
+    | .push (.regOrMem (.reg r)) => do
+      if w != .W64 then throw "push requires W64"
+      let rr ← resolveReg64 r
+      .ok { iclass := "PUSH",
+            spine := .legacy false false (mkRex? false false false (regHi1 rr) false),
+            opcodes := [], srm? := some (0x50, rr) }
+    | .pop (.reg r) => do
+      if w != .W64 then throw "pop requires W64"
+      let rr ← resolveReg64 r
+      .ok { iclass := "POP",
+            spine := .legacy false false (mkRex? false false false (regHi1 rr) false),
+            opcodes := [], srm? := some (0x58, rr) }
+    | .ret => do
+      if w != .W64 then throw "ret requires W64"
+      .ok { iclass := "RET_NEAR", spine := .legacy false false none, opcodes := [0xC3] }
+    | _ => throw "unsupported Kraken.X64 operation"
+  | _ => throw "unsupported Kraken.X64 instruction"
+
+/-! ## 4. 2-Pass Parameterized `CodeBlob` Assembler (`assembleX64With`) -/
+
+@[expose] def evalWordBytesX64 (n : Nat) (e : ConstExpr) : Option (List UInt8) :=
+  if n != 1 && n != 2 && n != 4 && n != 8 then none
+  else
+    match evalConstInt e with
+    | .ok v => some (Int.toBytes n v)
+    | .error _ => none
+
+@[expose] def isRelBranchInstr : Instr → Option (Bool × CondCode × Except String (Sum String Int))
+  | .regular .W64 .W64 (.jcc cc l) =>
+    if l.isEmpty then some (true, cc, .error "jcc: empty label")
+    else some (true, cc, .ok (.inl l))
+  | .regular .W64 .W64 (.jmp (.rel c)) =>
+    match extractRelLabel? c with
+    | some l =>
+      if l.isEmpty then some (false, .o, .error "jmp: empty label")
+      else some (false, .o, .ok (.inl l))
+    | none => some (false, .o, (evalConstInt c).map .inr)
+  | _ => none
+
+@[expose] def isRelCallInstr : Instr → Option (Except String (Sum String Int))
+  | .regular .W64 .W64 (.call (.rel c)) =>
+    match extractRelLabel? c with
+    | some l =>
+      if l.isEmpty then some (.error "call: empty label")
+      else some (.ok (.inl l))
+    | none => some ((evalConstInt c).map .inr)
+  | _ => none
+
+@[expose] def dirByteLen (rc : RelaxChoices) (brIdx : Nat) : Directive → Except String (Nat × Nat)
+  | .label l => if l.isEmpty then throw "empty label" else .ok (0, brIdx)
+  | .byteArray bs => .ok (bs.size, brIdx)
+  | .word n e =>
+    match evalWordBytesX64 n e with
+    | some bs => .ok (bs.length, brIdx)
+    | none => throw s!"invalid .word width={n}"
+  | .instr ins =>
+    match isRelBranchInstr ins with
+    | some (isJcc, _, res) => do
+      let _ ← res
+      let isShort := rc.isShortBranch brIdx
+      .ok (if isShort then 2 else if isJcc then 6 else 5, brIdx + 1)
+    | none =>
+      match isRelCallInstr ins with
+      | some res => do let _ ← res; .ok (5, brIdx)
+      | none => do
+        let pkt ← encodeNonBranchPacket (fun _ _ => .ok 0#32) ins
+        .ok ((encodePacket pkt).length, brIdx)
+
+@[expose] def resolveBranchPacket (isJcc isShort : Bool) (cc : CondCode)
+    (delta : Int) : Except String EncPacket := do
+  if isShort then
+    let d8 ← checkSignedBits "short branch" 8 delta
+    pure (if isJcc then
+      { iclass := "J" ++ condIclass cc, spine := .legacy false false none,
+        opcodes := [UInt8.ofNat (0x70 + (encCond cc).toNat)], imm := .u8 d8 }
+    else
+      { iclass := "JMP", spine := .legacy false false none,
+        opcodes := [0xEB], imm := .u8 d8 })
+  else
+    let d32 ← checkSignedBits "near branch" 32 delta
+    pure (if isJcc then
+      { iclass := "J" ++ condIclass cc, spine := .legacy false false none,
+        opcodes := [0x0F, UInt8.ofNat (0x80 + (encCond cc).toNat)], imm := .u32 d32 }
+    else
+      { iclass := "JMP", spine := .legacy false false none,
+        opcodes := [0xE9], imm := .u32 d32 })
+
+@[expose] def encodeDirectiveAt (rc : RelaxChoices) (lookup : String → Option Nat)
+    (curPc brIdx : Nat) : Directive → Except String (List UInt8 × Nat)
+  | .label _ => .ok ([], brIdx)
+  | .byteArray bs => .ok (bs.data.toList, brIdx)
+  | .word n e =>
+    match evalWordBytesX64 n e with
+    | some bs => .ok (bs, brIdx)
+    | none => throw s!"invalid .word width={n}"
+  | .instr ins =>
+    match isRelBranchInstr ins with
+    | some (isJcc, cc, res) => do
+      let tgt ← res
+      let isShort := rc.isShortBranch brIdx
+      let len := if isShort then 2 else if isJcc then 6 else 5
+      let delta ← match tgt with
+        | .inl sym =>
+          let some tpc := lookup sym | throw s!"undefined branch target '{sym}'"
+          .ok ((tpc : Int) - ((curPc + len : Nat) : Int))
+        | .inr d => .ok d
+      let pkt ← resolveBranchPacket isJcc isShort cc delta
+      .ok (encodePacket pkt, brIdx + 1)
+    | none =>
+      match isRelCallInstr ins with
+      | some res => do
+        let tgt ← res
+        let delta ← match tgt with
+          | .inl sym =>
+            let some tpc := lookup sym | throw s!"undefined call target '{sym}'"
+            .ok ((tpc : Int) - ((curPc + 5 : Nat) : Int))
+          | .inr d => .ok d
+        let d32 ← checkSignedBits "call rel32" 32 delta
+        let pkt : EncPacket :=
+          { iclass := "CALL_NEAR", spine := .legacy false false none,
+            opcodes := [0xE8], imm := .u32 d32 }
+        .ok (encodePacket pkt, brIdx)
+      | none => do
+        let rr : Nat → ConstExpr → Except String (BitVec 32) := fun len disp =>
+          match extractRelLabel? disp with
+          | some sym =>
+            match lookup sym with
+            | some tpc => checkSignedBits "ripRel32" 32 ((tpc : Int) - ((curPc + len : Nat) : Int))
+            | none => .error s!"undefined RIP-relative target '{sym}'"
+          | none => do checkSignedBits "ripRel32" 32 (← evalConstInt disp)
+        let pkt ← encodeNonBranchPacket rr ins
+        .ok (encodePacket pkt, brIdx)
+
+@[expose] def pushBytes (buf : ByteArray) (bs : List UInt8) : ByteArray :=
+  bs.foldl ByteArray.push buf
+
+@[expose] def pass1Aux (rc : RelaxChoices) :
+    List Directive → Nat → Nat → Std.HashMap String Nat →
+    Except String (Std.HashMap String Nat × Nat)
+  | [], pc, _, labels => .ok (labels, pc)
+  | d :: rest, pc, brIdx, labels => do
+    let labels' ← match d with
+      | .label l =>
+        if l.isEmpty then throw "empty label"
+        if labels.contains l then throw s!"duplicate label '{l}'"
+        .ok (labels.insert l pc)
+      | _ => .ok labels
+    let (sz, brIdx') ← dirByteLen rc brIdx d
+    pass1Aux rc rest (pc + sz) brIdx' labels'
+
+/-- Pass 1: collect unique labels -> byte offsets and total `.text` size. -/
+@[expose] def pass1Layout (rc : RelaxChoices) (prog : Program) :
+    Except String (Std.HashMap String Nat × Nat) :=
+  pass1Aux rc prog 0 0 {}
+
+@[expose] def emitProgAux (rc : RelaxChoices) (lookup : String → Option Nat) :
+    List Directive → Nat → Nat → ByteArray → Except String ByteArray
+  | [], _, _, acc => .ok acc
+  | d :: rest, pc, brIdx, acc => do
+    let (bs, brIdx') ← encodeDirectiveAt rc lookup pc brIdx d
+    emitProgAux rc lookup rest (pc + bs.length) brIdx' (pushBytes acc bs)
+
+/-- Prepend a 1-instruction `jmp rel32 entry` trampoline iff `entry? = some e` is not already
+at byte offset `0`. Returns `(effectiveProg, infixStartIdx)`. -/
+@[expose] def placeEntryZero (rc : RelaxChoices) (prog : Program) (entry? : Option String) :
+    Except String (Program × Nat) := do
+  match entry? with
+  | none => pure (prog, 0)
+  | some entryLbl =>
+    let (lbls, _) ← pass1Layout rc prog
+    let some off := lbls[entryLbl]?
+      | throw s!"entry symbol '{entryLbl}' not defined"
+    if off == 0 then
+      pure (prog, 0)
+    else
+      let jmpTramp : Directive := .instr (.regular .W64 .W64 (.jmp (.rel (.label entryLbl))))
+      pure (jmpTramp :: prog, 1)
+
+/-- Assemble `prog` into a closed, relocation-free `CodeBlob` (entry at offset `0`),
+parameterized over `rc : RelaxChoices`. -/
+@[expose] def assembleX64With (rc : RelaxChoices) (prog : Program)
+    (entry? : Option String := none) :
+    Except String CodeBlob := do
+  if rc.alignLoopHeaders then
+    throw "assembleX64With: loop-header alignment disabled in minimal v2"
+  let (effProg, _) ← placeEntryZero rc prog entry?
+  let (lbls, totalSz) ← pass1Layout rc effProg
+  if !(totalSz < 2 ^ 64) then
+    throw "assembleX64With: code size exceeds 2^64 bytes"
+  let out ← emitProgAux rc (fun s => lbls[s]?) effProg 0 0 (ByteArray.emptyWithCapacity totalSz)
+  pure (CodeBlob.mkChecked .x86_64 out)
+
+/-- Default fixed-width `rel32` x86-64 assembler (`RelaxChoices.allRel32`). -/
+@[expose] def assembleX64 (prog : Program) (entry? : Option String := none) :
+    Except String CodeBlob :=
+  assembleX64With .allRel32 prog entry?
+
+end LeanQbe.T.Amd64.AsmV2

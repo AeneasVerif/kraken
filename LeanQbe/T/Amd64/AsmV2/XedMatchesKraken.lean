@@ -1,0 +1,354 @@
+module
+
+public import Kraken.X64.Syntax
+public import LeanQbe.T.Amd64.AsmV2.XedSpec
+
+/-!
+# Trusted Bridge: `XedDecodedInst` ↔ `Kraken.X64.Instr` (`XedMatchesKraken`)
+
+Concise, human-auditable specification relating `XedSpec.XedDecodes` directly to
+`Kraken.X64.Instr` at runtime address `pc`, byte length `sz`, and label environment `labels`
+(without any intermediate `ResolvedInstr` AST hop).
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Amd64.AsmV2
+
+open Kraken
+
+/-! ## 1. Helper Predicates & ConstExpr Evaluation -/
+
+@[expose] def evalConstInt : ConstExpr → Except String Int
+  | .int64 i => .ok i.toInt
+  | .add a b => do .ok ((← evalConstInt a) + (← evalConstInt b))
+  | .sub a b => do .ok ((← evalConstInt a) - (← evalConstInt b))
+  | _ => .error "expected constant integer expression"
+
+@[expose] def extractRelLabel? : ConstExpr → Option String
+  | .label l => some l
+  | .sub (.label l) .after_current_instruction => some l
+  | _ => none
+
+@[expose] def reg64Index : Reg64 → Nat
+  | .rax => 0 | .rcx => 1 | .rdx => 2 | .rbx => 3
+  | .rsp => 4 | .rbp => 5 | .rsi => 6 | .rdi => 7
+  | .r8  => 8 | .r9  => 9 | .r10 => 10 | .r11 => 11
+  | .r12 => 12 | .r13 => 13 | .r14 => 14 | .r15 => 15
+
+@[expose] def regName (w : Width) (r : Reg64) : String :=
+  let idx := reg64Index r
+  match w with
+  | .W8 => gpr8RexNames.getD idx "AL"
+  | .W16 => gpr16Names.getD idx "AX"
+  | .W32 => gpr32Names.getD idx "EAX"
+  | .W64 => gpr64Names.getD idx "RAX"
+
+@[expose] def condIclass : CondCode → String
+  | .o => "O" | .no => "NO" | .c => "B" | .nc => "NB"
+  | .z => "Z" | .nz => "NZ" | .be => "BE" | .a => "NBE"
+  | .s => "S" | .ns => "NS" | .p => "P" | .np => "NP"
+  | .l => "L" | .ge => "NL" | .le => "LE" | .g => "NLE"
+
+@[expose] def xedRegMatches {w : Width} (r : Reg w) (nm : String) : Prop :=
+  ∃ r64 : Reg64, r = .low r64 w ∧ nm = regName w r64
+
+@[expose] def xedDispMatches (c : ConstExpr) (disp dispWidth : Nat) : Prop :=
+  ∃ v : Int, evalConstInt c = .ok v ∧
+    ((dispWidth = 0 ∧ v = 0) ∨
+     (dispWidth = 8 ∧ (BitVec.ofNat 8 disp).signExtend 64 = BitVec.ofInt 64 v) ∨
+     (dispWidth = 32 ∧ (BitVec.ofNat 32 disp).signExtend 64 = BitVec.ofInt 64 v))
+
+@[expose] def xedMemMatches (a : AddrExpr) (m : XedMem)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match a.base, a.idx with
+  | some .rip, none =>
+    m.base? = some "RIP" ∧ m.index? = none ∧ m.scale = 1 ∧ m.dispWidth = 32 ∧
+    let d32 := BitVec.ofNat 32 m.disp
+    match extractRelLabel? a.disp with
+    | some sym => pc + Int64.ofNat sz + Int64.ofBitVec (d32.signExtend 64) = labels sym
+    | none => ∃ v : Int, evalConstInt a.disp = .ok v ∧ d32.signExtend 64 = BitVec.ofInt 64 v
+  | some (.reg rb), idx? =>
+    m.base? = some (regName .W64 rb) ∧
+    m.index? = idx?.map (fun i => regName .W64 i.reg) ∧
+    m.scale = (match idx? with | some i => i.scale.bytes | none => 1) ∧
+    (∀ i, idx? = some i → i.reg ≠ .rsp) ∧
+    xedDispMatches a.disp m.disp m.dispWidth
+  | none, some i =>
+    m.base? = none ∧
+    m.index? = some (regName .W64 i.reg) ∧
+    m.scale = i.scale.bytes ∧
+    i.reg ≠ .rsp ∧
+    m.dispWidth = 32 ∧
+    (∃ v : Int, evalConstInt a.disp = .ok v ∧
+      (BitVec.ofNat 32 m.disp).signExtend 64 = BitVec.ofInt 64 v)
+  | none, none => False
+  | some .rip, some _ => False
+
+@[expose] def xedMemWidthMatches (w : Width) (op : XedDecOp) (env : FieldEnv) : Prop :=
+  match w with
+  | .W8 => op.width = "b"
+  | .W16 => op.width = "v" ∧ env.get "EOSZ" = 1
+  | .W32 => op.width = "v" ∧ env.get "EOSZ" = 2
+  | .W64 => op.width = "v" ∧ env.get "EOSZ" = 3
+
+@[expose] def xedMemFixedWidthMatches (w : Width) (op : XedDecOp) (env : FieldEnv) : Prop :=
+  match w with
+  | .W32 => op.width = "d" ∧ env.get "REXW" = 0
+  | .W64 => op.width = "q" ∧ env.get "EOSZ" = 3
+  | _ => False
+
+@[expose] def xedMemSrcWidthMatches (wSrc : Width) (op : XedDecOp) (env : FieldEnv) : Prop :=
+  match wSrc with
+  | .W8 => op.width = "b"
+  | .W16 => op.width = "w"
+  | .W32 => op.width = "d" ∧ env.get "EOSZ" = 3
+  | .W64 => False
+
+@[expose] def xedRmMatches {w : Width} (rm : RegOrMem w) (op : XedDecOp) (env : FieldEnv)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match rm with
+  | .reg r => ∃ nm, op.reg? = some nm ∧ xedRegMatches r nm
+  | .mem a =>
+    ∃ m, op.mem? = some m ∧ xedMemMatches a m pc sz labels ∧ xedMemWidthMatches w op env
+
+@[expose] def xedFixedRmMatches {w : Width} (rm : RegOrMem w) (op : XedDecOp) (env : FieldEnv)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match rm with
+  | .reg r => ∃ nm, op.reg? = some nm ∧ xedRegMatches r nm
+  | .mem a =>
+    ∃ m, op.mem? = some m ∧ xedMemMatches a m pc sz labels ∧ xedMemFixedWidthMatches w op env
+
+@[expose] def xedMovExtSrcMatches {wSrc : Width} (rm : RegOrMem wSrc) (op : XedDecOp)
+    (env : FieldEnv) (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match rm with
+  | .reg r => ∃ nm, op.reg? = some nm ∧ xedRegMatches r nm
+  | .mem a =>
+    ∃ m, op.mem? = some m ∧ xedMemMatches a m pc sz labels ∧
+      xedMemSrcWidthMatches wSrc op env
+
+@[expose] def xedImmMatches (w : Width) (immWidth immVal : Nat) (c : ConstExpr) : Prop :=
+  ∃ v : Int, evalConstInt c = .ok v ∧
+    ((immWidth = 8 ∧ (BitVec.ofNat 8 immVal).signExtend w.bits = BitVec.ofInt w.bits v) ∨
+     (immWidth = w.bits ∧ BitVec.ofNat w.bits immVal = BitVec.ofInt w.bits v) ∨
+     (w = .W64 ∧ immWidth = 32 ∧
+       (BitVec.ofNat 32 immVal).signExtend 64 = BitVec.ofInt 64 v))
+
+@[expose] def xedOpdMatches {w : Width} (opd : Operand w) (op : XedDecOp)
+    (env : FieldEnv) (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match opd with
+  | .regOrMem rm => xedRmMatches rm op env pc sz labels
+  | .imm c => ∃ iv, op.imm? = some iv ∧ xedImmMatches w (env.get "IMM_WIDTH") iv c
+
+@[expose] def xedShiftMatches (cnt : ShiftCountExpr) (op : XedDecOp) : Prop :=
+  match cnt with
+  | .cl => op.reg? = some "CL"
+  | .imm8 c => ∃ n : Int, evalConstInt c = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ op.imm? = some n.toNat
+
+@[expose] def xedRelMatches (c : ConstExpr) (op : XedDecOp) (dispWidth : Nat)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  op.lhs = "RELBR" ∧ (dispWidth = 8 ∨ dispWidth = 32) ∧
+  ∃ disp : Nat, op.imm? = some disp ∧
+    let ext := (BitVec.ofNat dispWidth disp).signExtend 64
+    match extractRelLabel? c with
+    | some sym => pc + Int64.ofNat sz + Int64.ofBitVec ext = labels sym
+    | none => ∃ v : Int, evalConstInt c = .ok v ∧ ext = BitVec.ofInt 64 v
+
+/-! ## 2. Direct `XedMatchesKraken` Specification -/
+
+@[expose] def xedUsesF3 : Instr → Bool
+  | .regular .W64 _ (.popcnt _ _)
+  | .regular .W64 _ (.tzcnt _ _)
+  | .regular .W64 _ (.lzcnt _ _)
+  | .regular .W64 _ (.adox _ _) => true
+  | _ => false
+
+@[expose] def xedPrefixOk (x : XedDecodedInst) (inst : Instr) : Prop :=
+  x.env.get "ASZ" = 0 ∧
+  x.env.get "SEG_OVD" = 0 ∧
+  x.env.get "LOCK" = 0 ∧
+  x.env.get "REP" = (if xedUsesF3 inst then 3 else 0)
+
+/-- Direct trusted relation stating that decoded XED instruction `x` matches `Kraken.X64.Instr`
+`inst` at `(pc, sz, labels)`. -/
+@[expose] def XedMatchesKraken (x : XedDecodedInst) (inst : Instr)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  let ops := x.ops.filter (fun o => o.vis != "SUPP")
+  let dw := x.env.get "DISP_WIDTH"
+  x.len = sz ∧
+  xedPrefixOk x inst ∧
+  match inst with
+  | .regular .W64 w op =>
+    match op with
+    | .add d s | .or d s | .adc d s | .sbb d s | .and d s | .sub d s | .xor d s | .cmp d s =>
+      let ic := match op with
+        | .add .. => "ADD" | .or .. => "OR" | .adc .. => "ADC" | .sbb .. => "SBB"
+        | .and .. => "AND" | .sub .. => "SUB" | .xor .. => "XOR" | _ => "CMP"
+      x.iclass = ic ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        xedRmMatches d o0 x.env pc sz labels ∧ xedOpdMatches s o1 x.env pc sz labels
+    | .not d | .neg d | .mul d | .imul1 d | .div d | .idiv d =>
+      let ic := match op with
+        | .not .. => "NOT" | .neg .. => "NEG" | .mul .. => "MUL"
+        | .imul1 .. => "IMUL" | .div .. => "DIV" | _ => "IDIV"
+      x.iclass = ic ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0, ops = [o0] ∧ xedRmMatches d o0 x.env pc sz labels
+    | .inc d | .dec d =>
+      let ic := match op with | .inc .. => "INC" | _ => "DEC"
+      x.iclass = ic ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0, ops = [o0] ∧ xedRmMatches d o0 x.env pc sz labels
+    | .rol d cnt | .ror d cnt | .shl d cnt | .shr d cnt | .sar d cnt =>
+      let ic := match op with
+        | .rol .. => "ROL" | .ror .. => "ROR" | .shl .. => "SHL"
+        | .shr .. => "SHR" | _ => "SAR"
+      x.iclass = ic ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧ xedRmMatches d o0 x.env pc sz labels ∧ xedShiftMatches cnt o1
+    | .shld d s cnt | .shrd d s cnt =>
+      let ic := match op with | .shld .. => "SHLD" | _ => "SHRD"
+      w ≠ .W8 ∧ x.iclass = ic ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
+        xedRmMatches d o0 x.env pc sz labels ∧
+        (∃ nm, o1.reg? = some nm ∧ xedRegMatches s nm) ∧
+        xedShiftMatches cnt o2
+    | .shlx d s1 s2 | .sarx d s1 s2 | .shrx d s1 s2 =>
+      let ic := match op with | .shlx .. => "SHLX" | .sarx .. => "SARX" | _ => "SHRX"
+      (w = .W32 ∨ w = .W64) ∧ x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+      ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+        xedFixedRmMatches s1 o1 x.env pc sz labels ∧
+        (∃ nm, o2.reg? = some nm ∧ xedRegMatches s2 nm)
+    | .popcnt d s | .tzcnt d s | .lzcnt d s =>
+      let ic := match op with
+        | .popcnt .. => "POPCNT" | .tzcnt .. => "TZCNT" | _ => "LZCNT"
+      w ≠ .W8 ∧ x.iclass = ic ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+        xedRmMatches s o1 x.env pc sz labels
+    | .adcx d s =>
+      (w = .W32 ∨ w = .W64) ∧ x.iclass = "ADCX" ∧ x.env.get "OSZ" = 1 ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+        xedFixedRmMatches s o1 x.env pc sz labels
+    | .adox d s =>
+      (w = .W32 ∨ w = .W64) ∧ x.iclass = "ADOX" ∧ x.env.get "OSZ" = 0 ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+        xedFixedRmMatches s o1 x.env pc sz labels
+    | .mov d s =>
+      x.iclass = "MOV" ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        xedRmMatches d o0 x.env pc sz labels ∧ xedOpdMatches s o1 x.env pc sz labels
+    | .movsx (w' := wSrc) d s =>
+      ((wSrc = .W8 ∧ w ≠ .W8) ∨
+       (wSrc = .W16 ∧ (w = .W32 ∨ w = .W64)) ∨
+       (wSrc = .W32 ∧ w = .W64)) ∧
+      x.iclass = (if wSrc == .W32 then "MOVSXD" else "MOVSX") ∧
+      x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        xedRmMatches d o0 x.env pc sz labels ∧ (match d with | .reg _ => True | .mem _ => False) ∧
+        xedMovExtSrcMatches s o1 x.env pc sz labels
+    | .movzx (w' := wSrc) d s =>
+      ((wSrc = .W8 ∧ w ≠ .W8) ∨ (wSrc = .W16 ∧ (w = .W32 ∨ w = .W64))) ∧
+      x.iclass = "MOVZX" ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        xedRmMatches d o0 x.env pc sz labels ∧ (match d with | .reg _ => True | .mem _ => False) ∧
+        xedMovExtSrcMatches s o1 x.env pc sz labels
+    | .setcc cc d =>
+      w = .W8 ∧ x.iclass = "SET" ++ condIclass cc ∧ x.env.get "OSZ" = 0 ∧
+      ∃ o0, ops = [o0] ∧ xedRmMatches d o0 x.env pc sz labels
+    | .cmovcc cc d s =>
+      w ≠ .W8 ∧ x.iclass = "CMOV" ++ condIclass cc ∧
+      x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+        xedRmMatches s o1 x.env pc sz labels
+    | .lea d a =>
+      w ≠ .W8 ∧ x.iclass = "LEA" ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+        (∃ m, o1.mem? = some m ∧ xedMemMatches a m pc sz labels)
+    | .test a b =>
+      x.iclass = "TEST" ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        xedRmMatches a o0 x.env pc sz labels ∧ xedOpdMatches b o1 x.env pc sz labels
+    | .imul none (.reg d) s2 =>
+      w ≠ .W8 ∧ x.iclass = "IMUL" ∧ x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
+      (match s2 with
+      | .regOrMem rm =>
+        ∃ o0 o1, ops = [o0, o1] ∧
+          (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+          xedRmMatches rm o1 x.env pc sz labels
+      | .imm c =>
+        ∃ o0 o1 o2 iv, ops = [o0, o1, o2] ∧
+          (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+          (∃ nm, o1.reg? = some nm ∧ xedRegMatches d nm) ∧
+          o2.imm? = some iv ∧ xedImmMatches w (x.env.get "IMM_WIDTH") iv c)
+    | .bswap d =>
+      (w = .W32 ∨ w = .W64) ∧ x.iclass = "BSWAP" ∧ x.env.get "OSZ" = 0 ∧
+      ∃ o0, ops = [o0] ∧ (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm)
+    | .rorx d s c =>
+      (w = .W32 ∨ w = .W64) ∧ x.iclass = "RORX" ∧ x.env.get "OSZ" = 0 ∧
+      ∃ o0 o1 o2 n, ops = [o0, o1, o2] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+        xedFixedRmMatches s o1 x.env pc sz labels ∧
+        evalConstInt c = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat
+    | .mulx hi lo s =>
+      (w = .W32 ∨ w = .W64) ∧ x.iclass = "MULX" ∧ x.env.get "OSZ" = 0 ∧
+      ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches hi nm) ∧
+        (∃ nm, o1.reg? = some nm ∧ xedRegMatches lo nm) ∧
+        xedFixedRmMatches s o2 x.env pc sz labels
+    | .jcc cc l =>
+      w = .W64 ∧ x.iclass = "J" ++ condIclass cc ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      ∃ o0, ops = [o0] ∧ xedRelMatches (.label l) o0 dw pc sz labels
+    | .jmp (.rel c) =>
+      w = .W64 ∧ x.iclass = "JMP" ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      ∃ o0, ops = [o0] ∧ xedRelMatches c o0 dw pc sz labels
+    | .jmp (.reg r) =>
+      w = .W64 ∧ x.iclass = "JMP" ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
+    | .jmp (.mem a) =>
+      w = .W64 ∧ x.iclass = "JMP" ∧
+      x.env.get "OSZ" = 0 ∧
+      ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ xedMemMatches a m pc sz labels ∧
+        xedMemWidthMatches .W64 o0 x.env
+    | .call (.rel c) =>
+      w = .W64 ∧ x.iclass = "CALL_NEAR" ∧ dw = 32 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      ∃ o0, ops = [o0] ∧ xedRelMatches c o0 dw pc sz labels
+    | .call (.reg r) =>
+      w = .W64 ∧ x.iclass = "CALL_NEAR" ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
+    | .call (.mem a) =>
+      w = .W64 ∧ x.iclass = "CALL_NEAR" ∧
+      x.env.get "OSZ" = 0 ∧
+      ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ xedMemMatches a m pc sz labels ∧
+        xedMemWidthMatches .W64 o0 x.env
+    | .push (.regOrMem (.reg r)) =>
+      w = .W64 ∧ x.iclass = "PUSH" ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
+    | .pop (.reg r) =>
+      w = .W64 ∧ x.iclass = "POP" ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
+    | .ret =>
+      w = .W64 ∧ x.iclass = "RET_NEAR" ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧ ops = []
+    | _ => False
+  | _ => False
+
+/-- Combined `DecodeRel` for `CodeBlobRefinesProg`: bytes decode under verbatim XED (`XedDecodes`)
+to an instruction `x` matching `Kraken.X64.Instr` (`XedMatchesKraken`). -/
+@[expose] def XedKrakenDecodeRel (bs : List UInt8) (sz : Nat) (inst : Instr)
+    (pc : Int64) (labels : Kraken.Label → Int64) : Prop :=
+  ∃ x : XedDecodedInst,
+    XedDecodes (ByteArray.mk bs.toArray) x ∧ XedMatchesKraken x inst pc sz labels
+
+end LeanQbe.T.Amd64.AsmV2
