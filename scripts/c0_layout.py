@@ -222,6 +222,24 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/Kissat/Proof/Reduce/WpSort.lean": frozenset({
         "kissat_sort_reducibles_wp",
     }),
+    # Pre-existing legacy Wp files not yet retired after Deduce Proofs land.
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpAnalyzeLitClear.lean": frozenset({
+        "kissat_analyze_literal_wp",
+        "kissat_reset_analyzed_wp",
+        "kissat_on_the_fly_subsume_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpAnalyzeRsn.lean": frozenset({
+        "kissat_analyze_reason_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpDeduce3.lean": frozenset({
+        "kissat_deduce_first_uip_clause_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpOtfsBin.lean": frozenset({
+        "kissat_binary_on_the_fly_strengthen_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpOtfsLarge2b.lean": frozenset({
+        "kissat_large_on_the_fly_strengthen_wp",
+    }),
 }
 
 KISSAT = C0Scope(
