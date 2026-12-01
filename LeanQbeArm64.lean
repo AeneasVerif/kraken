@@ -45,6 +45,7 @@ public import LeanQbe.T.Arm64.BinaryLayout
 public import LeanQbe.T.Arm64.BitblastAriscaCert
 public import LeanQbe.T.Arm64.BitblastFidelityParam
 public import LeanQbe.T.Arm64.BitblastPlanFidelity
+public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Arm64.ChaCha
 public import LeanQbe.T.Arm64.DebugAsm
 public import LeanQbe.T.Arm64.Examples.NativeCollatz
@@ -156,6 +157,10 @@ public import LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Art
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Core
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.KEntry
+public import LeanQbe.T.Examples.Cec.Build.Arm64.Core
+public import LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
+public import LeanQbe.T.Examples.Cec.Build.Arm64.Linked
+public import LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.Core
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Arena
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone
