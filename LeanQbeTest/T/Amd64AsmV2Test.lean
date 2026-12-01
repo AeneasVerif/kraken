@@ -1,0 +1,417 @@
+module
+
+import LeanQbe.T.Amd64.AsmV2.Sound
+import LeanQbe.T.Amd64.AsmV2.InstrSound6
+import LeanQbe.T.Asm.MiniElf64
+import LeanQbeTest.T.Common.Fixtures
+import LeanQbeTest.T.Common.AxiomAudit
+meta import Lean
+meta import LeanQbe.T.MainCertElab
+meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Driver
+meta import LeanQbe.T.Amd64.AsmV2.Sound
+meta import LeanQbe.T.Asm.MiniElf64
+meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
+meta import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
+meta import LeanQbe.T.Examples.LratBytes
+meta import LeanQbeTest.T.Common.Fixtures
+meta import LeanQbeTest.T.Common.AxiomAudit
+
+/-!
+# Clean-Slate Authoritative x86-64 Assembler Test Suite (`Amd64AsmV2Test`)
+
+1. Comprehensive instruction coverage across all supported `Kraken.X64` operations, widths
+   (`W8/W16/W32/W64`), addressing modes (`baseDisp`, `sib`, `idxOnly`, `ripRel`), `CondCode`s,
+   `RelaxChoices` (`allRel32` & `shortBranches`), `placeEntryZero` (`k₀ = 0` & `k₀ = 1` trampoline),
+   negative rejection tests (`alignLoopHeaders = true`, unsupported `.cld`), `CodeBlob` `.bin`
+   roundtrip & digest check, and `MiniElf64` `.o` structure validation (`readelf`).
+2. `LinkedCert` and `LinkedCertScc` soundness instantiation (`linkedCert_codeBlob_sound` and
+   `linkedCertScc_codeBlob_sound`), `<= std3` axiom audit (`checkAllowedAxioms`), and module
+   isolation (`0` Arm64 / `Vll`).
+3. Verbatim Intel XED `292`-block containment check against
+   `third_party/xed-v2026.08.23/dgen/all-dec-instructions.txt`.
+4. Differential disassembly via `objdump -d` and `llvm-objdump -d` across the full op suite and
+   compiled corpus (`KissatPlain`, `Bitblast+ARiSCA`, `ArrayDemo C0`, `LratBytes`).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbeTest.T.Amd64AsmV2Test
+
+open Lean Lean.Meta
+open Kraken LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Asm
+open LeanQbeTest.T.Common.Fixtures
+open LeanQbeTest.T.Common.AxiomAudit
+
+/-! ## 1. Verified `LinkedCert` & `LinkedCertScc` `CodeBlob` Instantiation -/
+
+compile_linked_chunks! x64V2Cert
+  x64Target x64Layout x64LegalTarget x64LabelClean certMod 2 (compile := true)
+
+private theorem x64V2Cert_calls :
+    checkChunksCalls [] [] (x64V2Cert.chunks.map Chunk.acyc) = true := by
+  rfl
+
+noncomputable def x64V2Scc :
+    LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean certMod [] [] 0 2048 [] :=
+  LinkedCertScc.ofLinkedCert x64V2Cert rfl x64V2Cert_calls
+
+theorem x64V2Cert_codeBlob_sound
+    {rc : RelaxChoices} {entry? : Option String} {blob : CodeBlob}
+    (hasm : assembleX64With rc x64V2Cert.code entry? = .ok blob) (baseAddr : Int64)
+    (Γ : Env) (hwf : ∀ f ∈ certMod.fns, f.Wf)
+    (hwp : ∀ f ∈ certMod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
+    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
+      h.prog = effProg ∧ h.layout = mkX64V2Layout rc effProg baseAddr ∧
+      x64V2Cert.code.IsInfixAt h.prog k₀ ∧
+      blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
+      @_root_.Host.LabelsUnique h ∧
+      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
+        effProg h.layout blob ∧
+      (∀ f ∈ certMod.fns,
+        x64Target.Defined h f.name ∧
+        x64Target.FnSpec h f.name
+          (legalEnv x64LegalTarget (Env.ofModule certMod Γ) f.name
+            (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
+          (x64V2Cert.bound f.name) 0) :=
+  linkedCert_codeBlob_sound x64V2Cert hasm baseAddr Γ rfl hwf hwp
+
+theorem x64V2Scc_codeBlob_sound
+    {rc : RelaxChoices} {entry? : Option String} {blob : CodeBlob}
+    (hasm : assembleX64With rc x64V2Scc.code entry? = .ok blob) (baseAddr : Int64)
+    (hwf : ∀ f ∈ certMod.fns, f.Wf) :
+    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
+      h.prog = effProg ∧ h.layout = mkX64V2Layout rc effProg baseAddr ∧
+      x64V2Scc.code.IsInfixAt h.prog k₀ ∧
+      blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
+      @_root_.Host.LabelsUnique h ∧
+      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
+        effProg h.layout blob ∧
+      (∀ f ∈ certMod.fns,
+        x64Target.Defined h f.name ∧
+        x64Target.FnSpec h f.name
+          (legalEnv x64LegalTarget
+            (Env.onlyFn f (x64V2Scc.sem (fun _ _ _ _ _ _ _ => False)))
+            f.name (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
+          (x64V2Scc.bound f.name) 0) :=
+  linkedCertScc_codeBlob_sound x64V2Scc hasm baseAddr hwf
+
+/-! ## 2. Comprehensive Instruction & Addressing-Mode Coverage Fixtures -/
+
+private meta def r (g : Reg64) (w : Width) : Reg w := .low g w
+private meta def rm (g : Reg64) (w : Width) : RegOrMem w := .reg (.low g w)
+private meta def opR (g : Reg64) (w : Width) : Operand w := .reg (.low g w)
+private meta def opI {w : Width} (v : Int64) : Operand w := .imm (.int64 v)
+private meta def ins (w : Width) (op : Operation w) : _root_.Directive :=
+  .instr (.regular .W64 w op)
+
+private meta def addrZero : AddrExpr := { base := some (.reg .rax), idx := none, disp := .int64 0 }
+private meta def addrDisp8 : AddrExpr :=
+  { base := some (.reg .rsp), idx := none, disp := .int64 16 }
+private meta def addrDisp32 : AddrExpr :=
+  { base := some (.reg .r13), idx := none, disp := .int64 0x1234 }
+private meta def addrSib : AddrExpr :=
+  { base := some (.reg .rbp), idx := some { reg := .r12, scale := .W64 }, disp := .int64 (-8) }
+private meta def addrIdxOnly : AddrExpr :=
+  { base := none, idx := some { reg := .rcx, scale := .W32 }, disp := .int64 0x40 }
+private meta def addrRipLbl : AddrExpr := { base := some .rip, idx := none, disp := .label "L_end" }
+private meta def addrRipNum : AddrExpr := { base := some .rip, idx := none, disp := .int64 32 }
+
+private meta def allCondCodes : List CondCode :=
+  [.o, .no, .c, .nc, .z, .nz, .be, .a, .s, .ns, .p, .np, .l, .ge, .le, .g]
+
+meta def allOpsTestProg : _root_.Program :=
+  [ .label "entry_fn"
+  , ins .W64 (.push (.regOrMem (.reg (r .rbp .W64))))
+  , ins .W64 (.push (.regOrMem (.reg (r .r15 .W64))))
+  , ins .W64 (.mov (rm .rbp .W64) (opR .rsp .W64))
+  -- Widths W8/W16/W32/W64 + low8 REX + mem modes
+  , ins .W8  (.mov (rm .rsp .W8) (opR .r9 .W8))
+  , ins .W8  (.mov (rm .rax .W8) (opI (-1)))
+  , ins .W16 (.mov (rm .rbx .W16) (opI 0x1234))
+  , ins .W32 (.mov (rm .rcx .W32) (opI 0x12345678))
+  , ins .W64 (.mov (rm .rdx .W64) (opI (-5)))
+  , ins .W64 (.mov (rm .r10 .W64) (opI 0x1122334455667788))
+  , ins .W64 (.mov (.mem addrZero) (opR .rax .W64))
+  , ins .W64 (.mov (rm .rax .W64) (.mem addrDisp8))
+  , ins .W64 (.mov (rm .rsi .W64) (.mem addrDisp32))
+  , ins .W64 (.mov (rm .rdi .W64) (.mem addrSib))
+  , ins .W64 (.mov (rm .r8  .W64) (.mem addrIdxOnly))
+  , ins .W64 (.mov (rm .r11 .W64) (.mem addrRipLbl))
+  , ins .W32 (.mov (rm .r12 .W32) (.mem addrRipNum))
+  -- movsx / movzx
+  , ins .W16 (.movsx (w' := .W8)  (rm .rax .W16) (rm .rsi .W8))
+  , ins .W32 (.movsx (w' := .W8)  (rm .rcx .W32) (.mem addrZero))
+  , ins .W64 (.movsx (w' := .W8)  (rm .r8  .W64) (rm .rsp .W8))
+  , ins .W32 (.movsx (w' := .W16) (rm .rdx .W32) (rm .rdi .W16))
+  , ins .W64 (.movsx (w' := .W16) (rm .r9  .W64) (.mem addrDisp8))
+  , ins .W64 (.movsx (w' := .W32) (rm .r10 .W64) (rm .r11 .W32))
+  , ins .W16 (.movzx (w' := .W8)  (rm .rax .W16) (rm .rcx .W8))
+  , ins .W32 (.movzx (w' := .W8)  (rm .rbx .W32) (.mem addrSib))
+  , ins .W64 (.movzx (w' := .W8)  (rm .r12 .W64) (rm .rbp .W8))
+  , ins .W32 (.movzx (w' := .W16) (rm .rdx .W32) (rm .rsi .W16))
+  , ins .W64 (.movzx (w' := .W16) (rm .r13 .W64) (.mem addrDisp32))
+  -- ALU ops across widths
+  , ins .W8  (.add (rm .rax .W8)  (opR .rcx .W8))
+  , ins .W16 (.or  (rm .rbx .W16) (opI 0x0f0f))
+  , ins .W32 (.adc (rm .rcx .W32) (.mem addrZero))
+  , ins .W64 (.sbb (rm .rdx .W64) (opI (-16)))
+  , ins .W64 (.and (.mem addrDisp8) (opR .rsi .W64))
+  , ins .W32 (.sub (rm .r8  .W32) (opI 42))
+  , ins .W64 (.xor (rm .r9  .W64) (opR .r9 .W64))
+  , ins .W64 (.cmp (rm .r10 .W64) (.mem addrSib))
+  -- Unary rmGrp
+  , ins .W8  (.not   (rm .rax .W8))
+  , ins .W16 (.neg   (rm .rbx .W16))
+  , ins .W32 (.mul   (rm .rcx .W32))
+  , ins .W64 (.imul1 (.mem addrZero))
+  , ins .W32 (.div   (rm .rdx .W32))
+  , ins .W64 (.idiv  (rm .r8  .W64))
+  , ins .W8  (.inc   (rm .rsi .W8))
+  , ins .W64 (.dec   (.mem addrDisp8))
+  -- Shifts & Double shifts & BMI2
+  , ins .W8  (.rol  (rm .rax .W8)  (.imm8 (.int64 3)))
+  , ins .W16 (.ror  (rm .rbx .W16) .cl)
+  , ins .W32 (.shl  (rm .rcx .W32) (.imm8 (.int64 1)))
+  , ins .W64 (.shr  (rm .rdx .W64) (.imm8 (.int64 7)))
+  , ins .W64 (.sar  (.mem addrSib) .cl)
+  , ins .W32 (.shld (rm .rax .W32) (r .rcx .W32) (.imm8 (.int64 4)))
+  , ins .W64 (.shrd (rm .r8  .W64) (r .r9  .W64) .cl)
+  , ins .W32 (.shlx (r .rax .W32) (.mem addrZero) (r .rcx .W32))
+  , ins .W64 (.sarx (r .r10 .W64) (rm .r11 .W64) (r .r12 .W64))
+  , ins .W64 (.shrx (r .r13 .W64) (.mem addrDisp8) (r .r14 .W64))
+  -- Bitcnt & ADX & BMI2 RORX/MULX
+  , ins .W32 (.popcnt (r .rax .W32) (rm .rcx .W32))
+  , ins .W64 (.tzcnt  (r .r8  .W64) (.mem addrSib))
+  , ins .W64 (.lzcnt  (r .r9  .W64) (rm .r10 .W64))
+  , ins .W32 (.adcx   (r .rax .W32) (rm .rbx .W32))
+  , ins .W64 (.adox   (r .rcx .W64) (.mem addrDisp32))
+  , ins .W32 (.rorx   (r .rdx .W32) (rm .rsi .W32) (.int64 5))
+  , ins .W64 (.rorx   (r .r11 .W64) (.mem addrZero) (.int64 13))
+  , ins .W32 (.mulx   (r .rax .W32) (r .rcx .W32) (rm .rdx .W32))
+  , ins .W64 (.mulx   (r .r12 .W64) (r .r13 .W64) (.mem addrSib))
+  -- LEA, TEST, IMUL2, BSWAP
+  , ins .W32 (.lea (r .rax .W32) addrDisp8)
+  , ins .W64 (.lea (r .r14 .W64) addrSib)
+  , ins .W64 (.lea (r .r15 .W64) addrRipLbl)
+  , ins .W8  (.test (rm .rax .W8)  (opI 0x7f))
+  , ins .W32 (.test (rm .rcx .W32) (opR .rdx .W32))
+  , ins .W64 (.test (.mem addrZero) (opI (-1)))
+  , ins .W16 (.imul none (.reg (r .rax .W16)) (.regOrMem (rm .rbx .W16)))
+  , ins .W32 (.imul none (.reg (r .rcx .W32)) (.imm (.int64 7)))
+  , ins .W64 (.imul none (.reg (r .r8  .W64)) (.imm (.int64 0x12345)))
+  , ins .W64 (.imul none (.reg (r .r9  .W64)) (.regOrMem (.mem addrDisp8)))
+  , ins .W32 (.bswap (r .rax .W32))
+  , ins .W64 (.bswap (r .r15 .W64))
+  ] ++
+  (allCondCodes.map fun cc => ins .W8 (.setcc cc (rm .rax .W8))) ++
+  (allCondCodes.map fun cc => ins .W64 (.cmovcc cc (r .r8 .W64) (rm .r9 .W64))) ++
+  (allCondCodes.map fun cc => ins .W64 (.jcc cc "L_end")) ++
+  [ ins .W64 (.call (.rel (.label "helper_fn")))
+  , ins .W64 (.call (.rel (.int64 0)))
+  , ins .W64 (.call (.reg (r .r10 .W64)))
+  , ins .W64 (.call (.mem addrZero))
+  , ins .W64 (.jmp (.rel (.label "L_end")))
+  , ins .W64 (.jmp (.rel (.int64 0)))
+  , ins .W64 (.jmp (.reg (r .r11 .W64)))
+  , ins .W64 (.jmp (.mem addrDisp8))
+  , .label "L_end"
+  , ins .W64 (.pop (rm .r15 .W64))
+  , ins .W64 (.pop (rm .rbp .W64))
+  , ins .W64 .ret
+  , .label "helper_fn"
+  , ins .W64 .ret
+  ]
+
+private meta def branchRelaxProg : _root_.Program :=
+  [ .label "fn0"
+  , ins .W64 (.jcc .z "fn1")
+  , ins .W64 (.jmp (.rel (.label "fn1")))
+  , .label "fn1"
+  , ins .W64 .ret
+  ]
+
+/-! ## 3. Unit Tests, XED Verbatim Containment, `MiniElf64`, & Differential Disassembly -/
+
+private meta def containsSubstr (haystack needle : String) : Bool :=
+  needle.isEmpty || (haystack.splitOn needle).length > 1
+
+private meta def checkVerbatimXedBlocks : IO Unit := do
+  let xedPath := "third_party/xed-v2026.08.23/dgen/all-dec-instructions.txt"
+  let xedText ← IO.FS.readFile xedPath
+  let blocks := xedSubsetBlocks
+  if blocks.size == 0 then
+    throw <| IO.userError "XedSubsetText.xedSubsetBlocks is empty"
+  for i in [:blocks.size] do
+    let (iclass, blkText) := blocks[i]!
+    if !containsSubstr xedText blkText then
+      throw <| IO.userError
+        s!"XED block #{i} ({iclass}) is NOT a verbatim substring of {xedPath}"
+  IO.println s!"OK (XED verbatim check): {blocks.size}/{blocks.size} blocks verified verbatim"
+
+private meta def checkCodeBlobRoundtripAndRelax : IO Unit := do
+  let blob32 ← IO.ofExcept <| assembleX64With .allRel32 branchRelaxProg (some "fn0")
+  if blob32.bytes.size != 12 then
+    throw <| IO.userError s!"expected 12 bytes under allRel32, got {blob32.bytes.size}"
+  let rcShort : RelaxChoices := { shortBranches := #[true, true], alignLoopHeaders := false }
+  let blobShort ← IO.ofExcept <| assembleX64With rcShort branchRelaxProg (some "fn0")
+  if blobShort.bytes.size != 5 then
+    throw <| IO.userError s!"expected 5 bytes under shortBranches, got {blobShort.bytes.size}"
+  let blobTramp ← IO.ofExcept <| assembleX64With .allRel32 branchRelaxProg (some "fn1")
+  if blobTramp.bytes.size != 17 then
+    throw <| IO.userError s!"expected 17 bytes with 5B tramp, got {blobTramp.bytes.size}"
+  -- alignLoopHeaders = true must fail closed
+  match assembleX64With { alignLoopHeaders := true } branchRelaxProg none with
+  | .ok _ => throw <| IO.userError "expected alignLoopHeaders=true to fail"
+  | .error _ => pure ()
+  -- Unsupported operation (.cld) must fail closed
+  match assembleX64 [.instr (.regular .W64 .W64 .cld)] with
+  | .ok _ => throw <| IO.userError "expected unsupported .cld to fail"
+  | .error _ => pure ()
+  -- CodeBlob .bin roundtrip + digest tamper rejection
+  let bin := blob32.toBin
+  let blobDec ← IO.ofExcept <| CodeBlob.ofBin bin
+  if blobDec != blob32 then
+    throw <| IO.userError "CodeBlob.toBin/ofBin roundtrip mismatch"
+  let tampered := bin.set! 24 (bin.get! 24 ^^^ 0xff)
+  match CodeBlob.ofBin tampered with
+  | .ok _ => throw <| IO.userError "tampered CodeBlob.ofBin unexpectedly passed"
+  | .error _ => pure ()
+  -- .byteArray + .word (1/2/4/8) coverage
+  let dataProg : _root_.Program :=
+    [ .label "d0"
+    , ins .W64 (.jmp (.rel (.label "d1")))
+    , .byteArray ⟨#[0x90, 0x90]⟩
+    , .word 1 (.int64 0x42)
+    , .word 2 (.int64 0x1234)
+    , .word 4 (.int64 0x12345678)
+    , .word 8 (.int64 0x1122334455667788)
+    , .label "d1"
+    , ins .W64 .ret
+    ]
+  let dataBlob ← IO.ofExcept <| assembleX64 dataProg (some "d0")
+  if dataBlob.bytes.size != 23 then
+    throw <| IO.userError s!"expected 23 bytes for dataProg, got {dataBlob.bytes.size}"
+
+private meta def runTool (cmd : String) (args : Array String) : IO String := do
+  let out ← IO.Process.output { cmd, args }
+  if out.exitCode != 0 then
+    throw <| IO.userError s!"{cmd} {args.toList} failed (exit {out.exitCode}): {out.stderr}"
+  pure out.stdout
+
+private meta def isHexChar (c : Char) : Bool :=
+  ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
+
+private meta def countDisasmBytesAndInsns (outText : String) : Nat × Nat :=
+  let lines := outText.splitOn "\n"
+  lines.foldl (fun (bytesAcc, insnsAcc) ln =>
+    let trimmed := ln.trimAsciiStart.toString
+    if trimmed.isEmpty then (bytesAcc, insnsAcc)
+    else
+      match trimmed.splitOn ":" with
+      | addrPart :: rhsParts =>
+        if !addrPart.isEmpty && addrPart.toList.all isHexChar then
+          let rhs := (String.intercalate ":" rhsParts).trimAsciiStart.toString
+          let cols := rhs.splitOn "\t"
+          let hexCol := cols.head!
+          let byteToks := (hexCol.splitOn " ").filter fun tok =>
+            tok.length == 2 && tok.toList.all isHexChar
+          let hasMnemonic := cols.length >= 2 && !cols[1]!.trimAsciiStart.toString.isEmpty
+          (bytesAcc + byteToks.length, insnsAcc + if hasMnemonic then 1 else 0)
+        else (bytesAcc, insnsAcc)
+      | _ => (bytesAcc, insnsAcc)) (0, 0)
+
+private meta def checkObjdumpParity (tag : String) (prog : _root_.Program)
+    (entry? : Option String) (verifyReadelf : Bool := false) : IO (Nat × Nat × Nat) := do
+  let blob ← IO.ofExcept <| assembleX64 prog entry?
+  let elfBytes ← IO.ofExcept <| serializeMiniElf64 blob "main_fn"
+  let pid ← IO.Process.getPID
+  let tmpPath : System.FilePath := s!"/tmp/leanqbe_asmv2_{tag}_{pid}.o"
+  IO.FS.writeBinFile tmpPath elfBytes
+  try
+    if verifyReadelf then
+      let hdr ← runTool "readelf" #["-h", tmpPath.toString]
+      let secs ← runTool "readelf" #["-S", "-W", tmpPath.toString]
+      let syms ← runTool "readelf" #["-s", "-W", tmpPath.toString]
+      let rels ← runTool "readelf" #["-r", tmpPath.toString]
+      if !containsSubstr hdr "REL (Relocatable file)" ||
+          !containsSubstr hdr "Advanced Micro Devices X86-64" then
+        throw <| IO.userError s!"readelf header mismatch:\n{hdr}"
+      if !containsSubstr secs ".text" || !containsSubstr secs ".note.GNU-stack" then
+        throw <| IO.userError s!"readelf missing expected sections:\n{secs}"
+      if !containsSubstr syms "FUNC    GLOBAL DEFAULT    1 main_fn" then
+        throw <| IO.userError s!"readelf missing global main_fn symbol:\n{syms}"
+      if !containsSubstr rels "There are no relocations in this file." then
+        throw <| IO.userError s!"expected 0 relocations, got:\n{rels}"
+    let objOut ← runTool "objdump" #["-d", "-M", "intel", tmpPath.toString]
+    let llvmOut ← runTool "llvm-objdump" #["-d", "--x86-asm-syntax=intel", tmpPath.toString]
+    for (tool, txt) in [("objdump", objOut), ("llvm-objdump", llvmOut)] do
+      if containsSubstr txt "(bad)" || containsSubstr txt "<unknown>" then
+        throw <| IO.userError s!"{tag}: {tool} reported bad instruction:\n{txt}"
+    let (objBytes, objInsns) := countDisasmBytesAndInsns objOut
+    let (llvmBytes, llvmInsns) := countDisasmBytesAndInsns llvmOut
+    let instrDirs := prog.foldl (fun n d => match d with | .instr _ => n + 1 | _ => n) 0
+    let dataDirs := prog.foldl (fun n d =>
+      match d with | .byteArray _ | .word _ _ => n + 1 | _ => n) 0
+    if dataDirs == 0 then
+      if objBytes != blob.bytes.size || llvmBytes != blob.bytes.size then
+        throw <| IO.userError
+          s!"{tag}: byte mismatch blob={blob.bytes.size} obj={objBytes} llvm={llvmBytes}"
+      let expInsns :=
+        if entry?.isSome && objInsns == instrDirs + 1 then instrDirs + 1 else instrDirs
+      if objInsns != expInsns || llvmInsns != expInsns then
+        throw <| IO.userError
+          s!"{tag}: insn count mismatch exp={expInsns} obj={objInsns} llvm={llvmInsns}"
+    pure (instrDirs, blob.bytes.size, objInsns)
+  finally
+    try IO.FS.removeFile tmpPath catch _ => pure ()
+
+private meta def compileCorpus (tag : String) (m : LeanQbe.T.Module) : IO _root_.Program := do
+  match Driver.compileFns x64Isa x64LegalTarget m.fns with
+  | .ok dirs => pure (dirs ++ m.exits.map x64Target.frame.label)
+  | .error e => throw <| IO.userError s!"{tag}: Driver.compileFns failed: {e}"
+
+run_meta do
+  checkVerbatimXedBlocks
+  checkCodeBlobRoundtripAndRelax
+  let (uDirs, uBytes, uInsns) ← checkObjdumpParity "allOps" allOpsTestProg (some "entry_fn") true
+  let kProg ← compileCorpus "kissat" LeanQbe.T.Examples.Kissat.Plain.plainModule
+  let bProg ← compileCorpus "bitblast"
+    LeanQbe.T.Examples.Bitblast.Src.ArtSolver.ariscaSolverModule
+  let aProg ← compileCorpus "arrayDemo" LeanQbe.T.LeanLCNF.arrayDemoLinkedMod
+  let lProg ← compileCorpus "lrat" LeanQbe.T.Examples.LratBytes.lratBytesModule
+  let (kDirs, kBytes, kInsns) ← checkObjdumpParity "kissat" kProg none
+  let (bDirs, bBytes, bInsns) ← checkObjdumpParity "bitblast" bProg none
+  let (aDirs, aBytes, aInsns) ← checkObjdumpParity "arrayDemo" aProg none
+  let (lDirs, lBytes, lInsns) ← checkObjdumpParity "lrat" lProg none
+  checkAllowedAxioms
+    [ ``LeanQbe.T.Asm.CodeBlob.verifyDigest_mkChecked
+    , ``LeanQbe.T.Asm.CodeBlob.eq_of_parts
+    , ``LeanQbe.T.Asm.CodeBlobRefinesProg.mono
+    , ``LeanQbe.T.Amd64.AsmV2.encodeDirectiveAt_instr_sound
+    , ``LeanQbe.T.Amd64.AsmV2.placeEntryZero_sound
+    , ``LeanQbe.T.Amd64.AsmV2.assembleX64With_refines
+    , ``LeanQbe.T.Amd64.AsmV2.x64AsmArch_assemble_refines
+    , ``LeanQbe.T.Amd64.AsmV2.linkedCert_codeBlob_sound
+    , ``LeanQbe.T.Amd64.AsmV2.linkedCertScc_codeBlob_sound
+    , ``LeanQbeTest.T.Amd64AsmV2Test.x64V2Cert_codeBlob_sound
+    , ``LeanQbeTest.T.Amd64AsmV2Test.x64V2Scc_codeBlob_sound
+    ]
+  let env ← getEnv
+  checkNoForbiddenMods "Amd64AsmV2Test" env.header.moduleNames
+    (fun m => isForbiddenArmMod m || isForbiddenVllMod m)
+  IO.println <|
+    s!"OK (Amd64AsmV2Test): allOps={uDirs}/{uInsns} ({uBytes}B), " ++
+    s!"kissat={kDirs}/{kInsns} ({kBytes}B), bitblast={bDirs}/{bInsns} ({bBytes}B), " ++
+    s!"arrayDemo={aDirs}/{aInsns} ({aBytes}B), lrat={lDirs}/{lInsns} ({lBytes}B)"
+
+#print axioms encodeDirectiveAt_instr_sound
+#print axioms assembleX64With_refines
+#print axioms x64AsmArch_assemble_refines
+#print axioms linkedCert_codeBlob_sound
+#print axioms linkedCertScc_codeBlob_sound
+#print axioms x64V2Cert_codeBlob_sound
+#print axioms x64V2Scc_codeBlob_sound
+
+end LeanQbeTest.T.Amd64AsmV2Test
