@@ -98,7 +98,7 @@ structure QbeFeatures where
 /-- Resolve per-feature switches from `mode` and explicit `Option` overrides in `cfg`.
 In `.upstream` mode, every `D1–D8` divergence defaults to `false`. -/
 def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false)
-    (defaultBackend : SolverBackend := .aot) : QbeFeatures :=
+    (defaultBackend : SolverBackend := .aot) (defaultArisca : Bool := false) : QbeFeatures :=
   match mode with
   | .upstream => {
       mode := .upstream
@@ -120,7 +120,7 @@ def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false
       extraNormalize := cfg.extraNormalize.getD inCut
       simCex := cfg.simCex.getD true
       ringDispatch := cfg.ringDispatch.getD inCut
-      arisca := cfg.arisca.getD false
+      arisca := cfg.arisca.getD defaultArisca
       ariscaProbeMs := cfg.ariscaProbeMs.getD 500
       ariscaTier2 := cfg.ariscaTier2.getD false
       fraigHints := cfg.fraigHints.getD false

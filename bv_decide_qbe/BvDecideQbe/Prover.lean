@@ -51,6 +51,11 @@ register_option bv_decide_qbe.backend : String := {
   descr := "Solver execution backend for `bv_decide_qbe`: \"aot\" (default) or \"jit\"."
 }
 
+register_option bv_decide_qbe.arisca : Bool := {
+  defValue := false
+  descr := "Enable in-process verified ARiSCA algebraic miter dispatch for `bv_decide_qbe`."
+}
+
 /-- Parse a `bv_decide_qbe.mode` string (`"enhanced"` or `"upstream"`), throwing a clean error
 on invalid values. -/
 def parseQbeMode (raw : String) : CoreM QbeMode :=
@@ -151,13 +156,50 @@ def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
       reflectionResult.satExpr.proveFalse unsatPrf
   return (auxAxiomName, exprDefName, falsePrf)
 
-/-- Encode `bvExpr` into `BVP1` and solve in-process via `FFI.solveBVProgArrayWithStats` without
-emitting any axioms. Shared by `unsatProver` and `+uf` CEGAR probing. -/
+/-- Encode `bvExpr` into `BVP1` and solve in-process via `FFI.solveBVProgArrayWithStats` (or
+verified bundled ARiSCA miter dispatch when `ctx.features.arisca` is enabled) without emitting
+any axioms. Shared by `unsatProver` and `+uf` CEGAR probing. -/
 def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
     ReifyM (Except (Array (Expr × Bool × BVExpr.PackedBitVec)) (UnsatWitness × Nat × Nat)) := do
   let some enc := BvDecideQbe.encodeForProver bvExpr
     | throwError "Tactic `bv_decide_qbe` failed: BVLogicalExpr exceeds BVP1 32-bit limits"
   let initWork := ctx.initWorkOverride?.getD (estimateWorkSize enc.stats).toNat
+  let isAriscaMiter := ctx.features.arisca && (miterEqWidth? bvExpr).isSome
+  if isAriscaMiter then
+    -- Fast deterministic 64-pattern simulation CEX bailout on nonequivalent miters (< 1 ms).
+    if ctx.features.simCex then
+      let atomsAssignment ← ReifyM.atomsAssignmentMap
+      if let some (_, eqs) := findSimCounterExample bvExpr enc.varTable atomsAssignment then
+        return .error eqs
+    -- Optional short Kissat probe before ARiSCA dispatch.
+    let probeFuel :=
+      if ctx.features.ariscaProbeMs == 0 || ctx.fuel == 0 then 0
+      else min ctx.fuel (fuelOfMillis ctx.features.ariscaProbeMs)
+    if probeFuel > 0 then
+      let probeOutcome ←
+        withTraceNode `Meta.Tactic.sat (fun _ => return "Short Kissat probe before ARiSCA") do
+          (solveBVProgArrayWithStats enc.words initWork.toUInt64
+            ctx.maxWorkBytes.toUInt64 probeFuel ctx.features.backend : IO SolveOutcome)
+      match probeOutcome.result with
+      | .unsat witness =>
+        return .ok (witness, probeOutcome.workBytesUsed, probeOutcome.attempts)
+      | .sat model =>
+        let atomsAssignment ← ReifyM.atomsAssignmentMap
+        match reconstructValidatedCounterExampleCore bvExpr enc.varTable enc.atomBase model
+            atomsAssignment with
+        | .error err =>
+          throwError m!"Tactic `bv_decide_qbe` internal error: {err}"
+        | .ok (_, eqs) =>
+          return .error eqs
+      | _ => pure ()
+    -- Trusted in-process ARiSCA miter certification (`bv_solve_bytes_arisca`).
+    if ctx.fuel > 0 then
+      let ariscaRes ←
+        withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 miter via ARiSCA") do
+          (solveBVProgArrayAriscaWithStats enc.words
+            ctx.maxWorkBytes.toUInt64 : IO (Option (UnsatWitness × Nat × Nat)))
+      if let some (witness, workUsed, attempts) := ariscaRes then
+        return .ok (witness, workUsed, attempts)
   let outcome ←
     withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 problem in-process") do
       (solveBVProgArrayWithStats enc.words initWork.toUInt64

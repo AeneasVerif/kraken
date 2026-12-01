@@ -1,12 +1,13 @@
 module
 
 public import BvDecideQbe.JitRuntime
+public import Std.Sync.Mutex
 
 /-!
 # Typed JIT Solver Wrappers (`BvDecideQbe.JitSolvers`)
 
 Clean, lightweight typed `ByteArray`-buffer wrappers over `BvDecideQbe.JitRuntime` for the
-four closed verified solver ABIs:
+five closed verified solver ABIs:
 - `LratJit` / `lratCheckBytes`:
   `lrat_check_bytes(cnf, cnf_len, prf, prf_len, work, work_len) -> {0,1}`
 - `KissatPlainJit` / `kissatPlainSolveBytes`:
@@ -15,6 +16,8 @@ four closed verified solver ABIs:
   `kissat_solve_bytes(cnf, len, work, len, fuel) -> {0,10,20}`
 - `BvSolveJit` / `bvSolveBytes`: `bv_solve_bytes(prog, len, work, cap, fuel) -> {0,10,20}` with
   pure-Lean header, model, timeout, and OOM decoding matching `BvDecideQbe.FFI` byte-for-byte.
+- `BvAriscaJit`: `bv_solve_bytes_arisca(prog, len, vm_ctx, fuel, work, cap) -> {0,20}` over a
+  combined host+guest `JitImage` with reusable `WasmArena` and 3-tier escalation.
 -/
 
 set_option autoImplicit false
@@ -344,5 +347,95 @@ def bvSolveBytes (h : JitExecHandle) (prog : @& ByteArray) (work : ByteArray)
   let ep ← h.resolve "bv_solve_bytes"
   let j : BvSolveJit := { entry := ep }
   j.solve prog work fuel
+
+/-! ## 5. Bundled Bitblast + ARiSCA + WasmFull (`bv_solve_bytes_arisca`) -/
+
+/-- Reusable Wasm linear-memory + host workspace arena for `BvAriscaJit`. -/
+structure JitWasmArena where
+  wmem : ByteArray
+  work : ByteArray
+  deriving Inhabited
+
+/-- Pre-resolved JIT handle for combined host+guest `bv_solve_bytes_arisca` with a
+`Std.Mutex`-guarded reusable `JitWasmArena`. -/
+structure BvAriscaJit where
+  private mk ::
+  entry : JitEntryPoint
+  arena : Std.Mutex (Option JitWasmArena)
+
+/-- Load a combined host+guest `JitImage` exporting `"bv_solve_bytes_arisca"`. -/
+def BvAriscaJit.load (img : JitImage) (cached : Bool := true) : IO BvAriscaJit := do
+  let h ← if cached then loadJitImageCached img else loadJitImage img
+  let ep ← h.resolve "bv_solve_bytes_arisca"
+  let arena ← Std.Mutex.new none
+  return { entry := ep, arena := arena }
+
+/-- Release underlying handle (no-op if loaded via process cache) and drop cached arena. -/
+def BvAriscaJit.free (j : BvAriscaJit) : IO Unit := do
+  j.arena.atomically (set (none : Option JitWasmArena))
+  j.entry.handle.free
+
+/-- Single-shot JIT invocation of `bv_solve_bytes_arisca` with explicit buffers. -/
+@[inline] def BvAriscaJit.solveOnce (j : BvAriscaJit) (prog : @& ByteArray)
+    (wmem : ByteArray) (memInitLen : UInt64) (fuel : UInt64) (work : ByteArray) :
+    IO (Bool × ByteArray × ByteArray) := do
+  let (rc, wmem', work') ← j.entry.call6Arisca prog wmem memInitLen fuel work
+  return (rc == 20, wmem', work')
+
+private def jitAriscaTiers : Array (UInt64 × UInt64 × UInt64 × UInt64) := #[
+  (32 * 1024 * 1024, 64 * 1024 * 1024, 16 * 1024 * 1024, 2000000000),
+  (256 * 1024 * 1024, 512 * 1024 * 1024, 512 * 1024 * 1024, 4000000000),
+  (512 * 1024 * 1024, 1024 * 1024 * 1024, 1024 * 1024 * 1024, 16000000000)
+]
+
+/-- Invoke `bv_solve_bytes_arisca` via JIT with reusable `JitWasmArena` and 3-tier escalation
+capped by `maxWorkBytes`. Returns `true` iff `rc == 20` (`AR_ACCEPT`). -/
+def BvAriscaJit.solve (j : BvAriscaJit) (prog : @& ByteArray)
+    (maxWorkBytes : UInt64 := 1024 * 1024 * 1024) : IO Bool := do
+  if prog.size < 32 || (prog.size &&& 3) != 0 ||
+      readU32LE prog 0 != bvMagic || readU32LE prog 4 != bvVersion then
+    return false
+  let (wmem0, work0) :=
+    match ← j.arena.atomically (modifyGet fun cur => (cur, (none : Option JitWasmArena))) with
+    | some a => (a.wmem, a.work)
+    | none => (ByteArray.empty, ByteArray.empty)
+  let mut wmem := wmem0
+  let mut work := work0
+  let cap := min (0xFFFF0000 : UInt64) maxWorkBytes
+  let mut accepted := false
+  let mut prevTier? : Option (UInt64 × UInt64 × UInt64 × UInt64) := none
+  for (tInit, tCap, tWork, tFuel) in jitAriscaTiers do
+    let effCap := min tCap cap
+    let effWork := min tWork cap
+    let effInit := (min tInit effCap) &&& (~~~(65535 : UInt64))
+    let curTier := (effInit, effCap, effWork, tFuel)
+    if effCap.toNat >= 0x120000 && effInit.toNat >= 0x120000 &&
+        effWork.toNat >= 16384 && prevTier? != some curTier then
+      prevTier? := some curTier
+      let needWmem := effCap.toNat + bvAlignPad
+      let needWork := effWork.toNat + bvAlignPad
+      if wmem.size < needWmem then
+        wmem := allocWorkBuf needWmem.toUSize
+      if work.size < needWork then
+        work := allocWorkBuf needWork.toUSize
+      let curWmem := wmem
+      let curWork := work
+      wmem := ByteArray.empty
+      work := ByteArray.empty
+      let (ok, wmem', work') ← j.solveOnce prog curWmem effInit tFuel curWork
+      wmem := wmem'
+      work := work'
+      if ok then
+        accepted := true
+        break
+  if wmem.size >= 0x120000 + bvAlignPad && work.size >= 16384 + bvAlignPad then
+    j.arena.atomically do
+      let next : Option JitWasmArena := some { wmem := wmem, work := work }
+      match ← get with
+      | none => set next
+      | some ex =>
+        if wmem.size + work.size >= ex.wmem.size + ex.work.size then
+          set next
+  return accepted
 
 end BvDecideQbe.JitSolvers

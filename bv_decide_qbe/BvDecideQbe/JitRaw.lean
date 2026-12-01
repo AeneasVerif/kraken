@@ -360,6 +360,105 @@ exclusivity, pointer alias isolation, and 8-byte alignment check on `work`. -/
 opaque call6BytesRaw (fn : USize) (a : @& ByteArray) (b : @& ByteArray)
     (work : ByteArray) : IO (UInt64 × ByteArray)
 
+/-- Call a 6-arg bundled ARiSCA entry
+`u64 bv_solve_bytes_arisca(prog, prog_len, vm_ctx, fuel, work, work_cap)` with 3-way pointer
+alias isolation (`prog`, `wmem`, `work`), CoW exclusivity, 64-byte alignment, wraparound guards,
+`[0 .. 0x110000)` low-memory reset, and stack-local `vm_ctx[3]`. -/
+@[extern c inline "({
+  lean_object *orig_m = #3;
+  lean_object *orig_w = #6;
+  lean_object *m = orig_m;
+  lean_object *w = orig_w;
+  size_t ml = lean_sarray_size(m);
+  size_t wl = lean_sarray_size(w);
+  lean_object *res;
+  if (ml < (size_t)(64u + 0x120000u) || wl < (size_t)(64u + 16384u)) {
+    lean_object *p2 = lean_alloc_ctor(0, 2, 0);
+    lean_ctor_set(p2, 0, m);
+    lean_ctor_set(p2, 1, w);
+    lean_object *p1 = lean_alloc_ctor(0, 2, 0);
+    lean_ctor_set(p1, 0, lean_box_uint64(0ULL));
+    lean_ctor_set(p1, 1, p2);
+    res = lean_io_result_mk_ok(p1);
+  } else {
+    int m_alias = (orig_m == #2 || orig_m == orig_w);
+    int m_uniq = lean_is_exclusive(m) ||
+      (lean_is_mt(m) &&
+        atomic_load_explicit(lean_get_rc_mt_addr(m), memory_order_acquire) == -1);
+    if (m_alias) {
+      m = lean_alloc_sarray(1, ml, ml);
+    } else if (!m_uniq) {
+      m = lean_copy_sarray(m, lean_sarray_capacity(m));
+    }
+    int w_alias = (orig_w == #2 || orig_w == orig_m);
+    int w_uniq = lean_is_exclusive(w) ||
+      (lean_is_mt(w) &&
+        atomic_load_explicit(lean_get_rc_mt_addr(w), memory_order_acquire) == -1);
+    if (w_alias) {
+      w = lean_alloc_sarray(1, wl, wl);
+    } else if (!w_uniq) {
+      w = lean_copy_sarray(w, lean_sarray_capacity(w));
+    }
+    const uint8_t *pp = lean_sarray_cptr(#2);
+    size_t pl = lean_sarray_size(#2);
+    uintptr_t m_raw = (uintptr_t)lean_sarray_cptr(m);
+    uintptr_t m_aligned = (m_raw + (uintptr_t)63u) & ~(uintptr_t)63u;
+    size_t mem_cap_raw = ml - 64u;
+    uint64_t mem_cap = (uint64_t)mem_cap_raw;
+    if (mem_cap > 0xFFFF0000ULL) mem_cap = 0xFFFF0000ULL;
+    uint64_t mem_len = (#4 <= mem_cap) ? #4 : mem_cap;
+    mem_len &= ~65535ULL;
+    uintptr_t w_raw = (uintptr_t)lean_sarray_cptr(w);
+    uintptr_t w_aligned = (w_raw + (uintptr_t)63u) & ~(uintptr_t)63u;
+    size_t work_cap = wl - 64u;
+    if ((uintptr_t)pp + pl < (uintptr_t)pp ||
+        m_aligned + (size_t)mem_cap < m_aligned ||
+        w_aligned + work_cap < w_aligned) {
+      lean_dec_ref(m);
+      if (m_alias) lean_dec_ref(orig_m);
+      lean_dec_ref(w);
+      if (w_alias) lean_dec_ref(orig_w);
+      res = lean_io_result_mk_error(lean_mk_io_user_error(
+        lean_mk_string(\"jit: call6Arisca buffer address wraparound\")));
+    } else if (mem_len < 0x120000ULL) {
+      if (m_alias) lean_dec_ref(orig_m);
+      if (w_alias) lean_dec_ref(orig_w);
+      lean_object *p2 = lean_alloc_ctor(0, 2, 0);
+      lean_ctor_set(p2, 0, m);
+      lean_ctor_set(p2, 1, w);
+      lean_object *p1 = lean_alloc_ctor(0, 2, 0);
+      lean_ctor_set(p1, 0, lean_box_uint64(0ULL));
+      lean_ctor_set(p1, 1, p2);
+      res = lean_io_result_mk_ok(p1);
+    } else {
+      __builtin_memset((void*)m_aligned, 0, 0x110000u);
+      uint64_t vm_ctx[3];
+      vm_ctx[0] = (uint64_t)m_aligned;
+      vm_ctx[1] = mem_len;
+      vm_ctx[2] = mem_cap;
+      uint64_t rc = ((uint64_t (*)(
+          uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))(#1))(
+        (uint64_t)(uintptr_t)pp, (uint64_t)pl,
+        (uint64_t)(uintptr_t)vm_ctx, #5,
+        (uint64_t)w_aligned, (uint64_t)work_cap);
+      if (m_alias) lean_dec_ref(orig_m);
+      if (w_alias) lean_dec_ref(orig_w);
+      uint64_t out_rc = (rc == 20ULL) ? 20ULL : 0ULL;
+      lean_object *p2 = lean_alloc_ctor(0, 2, 0);
+      lean_ctor_set(p2, 0, m);
+      lean_ctor_set(p2, 1, w);
+      lean_object *p1 = lean_alloc_ctor(0, 2, 0);
+      lean_ctor_set(p1, 0, lean_box_uint64(out_rc));
+      lean_ctor_set(p1, 1, p2);
+      res = lean_io_result_mk_ok(p1);
+    }
+  }
+  res;
+})"]
+opaque call6AriscaRaw (fn : USize) (prog : @& ByteArray) (wmem : ByteArray)
+    (memInitLen : UInt64) (fuel : UInt64) (work : ByteArray) :
+    IO (UInt64 × ByteArray × ByteArray)
+
 /-- Return `true` iff `n` is an immediate unboxed scalar `Nat` (`< 2^63`), `false` iff heap MPZ.
 Used to verify canonical `Nat` representation returned by `callLimbsRaw`. -/
 @[extern c inline "(lean_is_scalar(#1) ? 1 : 0)"]
