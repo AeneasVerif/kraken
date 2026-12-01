@@ -43,6 +43,7 @@ initialize registerTraceClass `framecalc.solver (inherited := true)
 initialize registerTraceClass `framecalc.ctx (inherited := true)
 initialize registerTraceClass `framecalc.repack (inherited := true)
 initialize registerTraceClass `framecalc.check (inherited := true)
+initialize registerTraceClass `framecalc.addr (inherited := true)
 
 register_option framecalc.check : Bool := {
   defValue := false
@@ -53,6 +54,131 @@ register_option framecalc.fastProp : Bool := {
   defValue := true
   descr := "use fast E-graph Nat/BitVec decision path before Grind solvers"
 }
+
+register_option framecalc.addr.prune : Bool := {
+  defValue := true
+  descr := "framecalc: prune address-disjoint candidates via CanonAddr and relevance components"
+}
+
+register_option framecalc.addr.pruneCheck : Bool := {
+  defValue := false
+  descr := "framecalc: debug check that pruned address candidates are never provable by solver"
+}
+
+register_option framecalc.addr.fullSolverFallback : Bool := {
+  defValue := true
+  descr := "framecalc: fall back to full solver (splits enabled) if addrGrindConfig fails"
+}
+
+/-! ## Address Indexing, Relevance Components and Telemetry -/
+
+/-- Caller category for `solverProve?` telemetry. -/
+inductive SolverCaller where
+  | array
+  | bytes
+  | match
+  | rule
+  | discharge
+  | other
+  deriving BEq, Inhabited, Repr
+
+/-- Solver configuration mode for `solverProveCore?`. -/
+inductive SolverMode where
+  | general
+  | addr
+  deriving BEq, Inhabited
+
+/-- Per-session / global counters for `trace.framecalc.addr` and unit tests. -/
+structure AddrStats where
+  candidates       : Nat := 0
+  candidatesPruned : Nat := 0
+  procs            : Nat := 0
+  solverArray      : Nat := 0
+  solverBytes      : Nat := 0
+  solverMatch      : Nat := 0
+  solverRule       : Nat := 0
+  solverDischarge  : Nat := 0
+  solverOther      : Nat := 0
+  memoHits         : Nat := 0
+  failedHits       : Nat := 0
+  addFactResets    : Nat := 0
+  addrGrindSolved  : Nat := 0
+  addrGrindRescued : Nat := 0
+  addrGrindFailed  : Nat := 0
+  distinctRejects  : Nat := 0
+  pruneFalsePrunes : Nat := 0
+  deriving Inhabited, Repr
+
+def AddrStats.totalSolverCalls (s : AddrStats) : Nat :=
+  s.solverArray + s.solverBytes + s.solverMatch +
+    s.solverRule + s.solverDischarge + s.solverOther
+
+def AddrStats.bumpSolver (s : AddrStats) (c : SolverCaller) : AddrStats :=
+  match c with
+  | .array     => { s with solverArray := s.solverArray + 1 }
+  | .bytes     => { s with solverBytes := s.solverBytes + 1 }
+  | .match     => { s with solverMatch := s.solverMatch + 1 }
+  | .rule      => { s with solverRule := s.solverRule + 1 }
+  | .discharge => { s with solverDischarge := s.solverDischarge + 1 }
+  | .other     => { s with solverOther := s.solverOther + 1 }
+
+initialize addrStatsRef : IO.Ref AddrStats ← IO.mkRef {}
+
+def resetAddrStats : IO Unit := addrStatsRef.set {}
+
+def getAddrStats : IO AddrStats := addrStatsRef.get
+
+/-- Union-find over `FVarId`s for Tier 3 relevance components. -/
+structure FVarUnionFind where
+  parent : Std.HashMap FVarId FVarId := {}
+  rank   : Std.HashMap FVarId Nat := {}
+  deriving Inhabited
+
+partial def FVarUnionFind.find (uf : FVarUnionFind) (x : FVarId) : FVarId × FVarUnionFind :=
+  match uf.parent[x]? with
+  | none => (x, uf)
+  | some p =>
+    if p == x then (x, uf)
+    else
+      let (r, uf') := uf.find p
+      (r, { uf' with parent := uf'.parent.insert x r })
+
+partial def FVarUnionFind.root (uf : FVarUnionFind) (x : FVarId) : FVarId :=
+  match uf.parent[x]? with
+  | none => x
+  | some p => if p == x then x else uf.root p
+
+def FVarUnionFind.union (uf : FVarUnionFind) (x y : FVarId) : FVarUnionFind :=
+  let (rx, uf) := uf.find x
+  let (ry, uf) := uf.find y
+  if rx == ry then uf
+  else
+    let kx := uf.rank[rx]?.getD 0
+    let ky := uf.rank[ry]?.getD 0
+    if kx < ky then { uf with parent := uf.parent.insert rx ry }
+    else if ky < kx then { uf with parent := uf.parent.insert ry rx }
+    else { parent := uf.parent.insert ry rx, rank := uf.rank.insert rx (kx + 1) }
+
+def FVarUnionFind.unionAll (uf : FVarUnionFind) (fvs : Array FVarId) : FVarUnionFind :=
+  if h : fvs.size ≤ 1 then uf
+  else
+    let r0 := fvs[0]
+    (fvs.extract 1 fvs.size).foldl (fun acc fv => acc.union r0 fv) uf
+
+def FVarUnionFind.sameComponent (uf : FVarUnionFind) (xs ys : Array FVarId) : Bool :=
+  if xs.isEmpty || ys.isEmpty then false
+  else
+    let xRoots := xs.map uf.root
+    ys.any fun y => xRoots.contains (uf.root y)
+
+/-- Per-session address index, invalidated lazily when `egEpoch` changes. -/
+structure AddrIndex where
+  epoch      : Nat := 0
+  baseKey    : Std.HashMap Expr Expr := {}
+  pinnedLit  : Std.HashMap Expr Bool := {}
+  srcHash?   : Option UInt64 := none
+  srcBuckets : Std.HashMap Expr (Array Nat) := {}
+  deriving Inhabited
 
 /-! ## `GrindContextM` -/
 
@@ -143,12 +269,58 @@ structure FrameState where
   /-- cached mvar-free `LocalContext` for `checkPf` (G1), avoiding O(N) `instantiateLCtxMVars`
   rebuilds on every kernel check -/
   checkedLCtx : CheckedLCtx := .dirty
+  /-- per-epoch E-graph address root & bucket index (`AddrCanon`) -/
+  addr?       : Option AddrIndex := none
+  /-- incremental relevance union-find over local variables from pure facts -/
+  comps       : FVarUnionFind := {}
+  compsSeeded : Bool := false
+  /-- current caller tag for `solverProve?` telemetry -/
+  solverCaller : SolverCaller := .other
+  /-- per-session address/solver telemetry counters -/
+  addrStats   : AddrStats := {}
+
+initialize clearAddrCachesHookRef : IO.Ref (Array (IO Unit)) ← IO.mkRef #[]
+
+def registerAddrCacheClearer (k : IO Unit) : IO Unit :=
+  clearAddrCachesHookRef.modify (·.push k)
+
+def clearAddrCaches : IO Unit := do
+  for k in ← clearAddrCachesHookRef.get do k
 
 def FrameState.opened (s : FrameState) : Array Opened :=
   s.binders.filterMap fun | .ex o => some o | _ => none
 
 /-- One shared, growing context with an E-graph on top of `GrindTacticM` (§3.3). -/
 abbrev GrindContextM := StateRefT FrameState GrindTacticM
+
+initialize addrDistinctHookRef : IO.Ref (Expr → Expr → GrindContextM Bool) ←
+  IO.mkRef fun _ _ => pure false
+
+initialize addrMayAliasBv64HookRef : IO.Ref (Expr → Expr → GrindContextM Bool) ←
+  IO.mkRef fun _ _ => pure true
+
+initialize addrMayOwnHookRef : IO.Ref (Expr → Expr → GrindContextM Bool) ←
+  IO.mkRef fun _ _ => pure true
+
+initialize addrMayOwnAddrHookRef : IO.Ref (Expr → Expr → GrindContextM Bool) ←
+  IO.mkRef fun _ _ => pure true
+
+initialize addrBaseBucketKeyHookRef : IO.Ref (Expr → GrindContextM (Option Expr)) ←
+  IO.mkRef fun _ => pure none
+
+def recordAddrStat (f : AddrStats → AddrStats) : GrindContextM Unit := do
+  modify fun s => { s with addrStats := f s.addrStats }
+  addrStatsRef.modify f
+
+def recordFalsePrune (msg : MessageData) : GrindContextM Unit := do
+  recordAddrStat fun st => { st with pruneFalsePrunes := st.pruneFalsePrunes + 1 }
+  trace[framecalc.addr] "PRUNE_CHECK FALSE PRUNE: {msg}"
+  logWarning m!"framecalc.addr.pruneCheck: FALSE PRUNE: {msg}"
+
+def withSolverCaller {α} (c : SolverCaller) (k : GrindContextM α) : GrindContextM α := do
+  let prev := (← get).solverCaller
+  modify fun s => { s with solverCaller := c }
+  try k finally modify fun s => { s with solverCaller := prev }
 
 def withCtx {α} (k : GrindContextM α) : GrindContextM α := do
   let s ← get
@@ -296,13 +468,80 @@ def skipDataEq (α lhs rhs : Expr) : MetaM Bool := do
   if !(← isDataTy α) then return false
   return isDataUpdateExpr lhs || isDataUpdateExpr rhs
 
+/-- Is `ty` a heap fact `P m` (kept out of the E-graph)? -/
+def isHeapFact (ty : Expr) : MetaM Bool := do
+  unless ty.isApp do return false
+  if ty.isAppOfArity ``Eq 3 then return false
+  isMemTy (← inferType ty.appArg!)
+
+/-- Pure (non-spatial) hypotheses only enter the E-graph. -/
+def isSpatialHyp (ty : Expr) : MetaM Bool := do
+  if ty.isAppOf ``LeanQbe.T.FC.contains then return true
+  isHeapFact ty
+
+private def mentionsMemOrWp (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    sub.isConstOf ``Std.ExtHashMap ||
+    sub.isConstOf `LeanQbe.T.Mem ||
+    sub.isConstOf `Kraken.Mem ||
+    sub.isConstOf `LeanQbe.T.wp ||
+    sub.isConstOf `LeanQbe.T.Func.wp ||
+    sub.isConstOf `LeanQbe.T.Post ||
+    sub.isConstOf `LeanQbe.T.XPost).isSome
+
+/-- Add the free variables of a pure non-quantified, non-spatial proposition to `uf`. -/
+partial def addPurePropToComps (uf : FVarUnionFind) (prop : Expr) : MetaM FVarUnionFind := do
+  let prop := prop.consumeMData
+  if prop.isAppOfArity ``And 2 then
+    let uf ← addPurePropToComps uf (prop.getArg! 0)
+    return ← addPurePropToComps uf (prop.getArg! 1)
+  if let .forallE _ _ b _ := prop then
+    if b.hasLooseBVar 0 then return uf
+  if mentionsMemOrWp prop then return uf
+  if ← isSpatialHyp prop then return uf
+  return uf.unionAll (collectFVars {} prop).fvarIds
+
+/-- Seed `FVarUnionFind` from pure declarations and non-data `let` bindings in `lctx`. -/
+def seedCompsFromLCtx (lctx : LocalContext) (uf0 : FVarUnionFind := {}) :
+    MetaM FVarUnionFind := do
+  let mut uf := uf0
+  for d in lctx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasExprMVar then continue
+    if ← isProp ty then
+      if ← isSpatialHyp ty then continue
+      if let some (α, lhs, rhs) := ty.eq? then
+        if ← skipDataEq α lhs rhs then continue
+      uf ← addPurePropToComps uf ty
+    else if let some v := d.value? then
+      if ← isDataTy ty then continue
+      if (← isMemTy ty) || (← isHeapPredTy ty) || ty.isForall || mentionsMemOrWp ty then
+        continue
+      let v ← instantiateMVars v
+      unless v.hasExprMVar do
+        uf := uf.unionAll (#[d.fvarId] ++ (collectFVars {} v).fvarIds)
+  return uf
+
+/-- Ensure `s.comps` has been seeded from `s.lctx` (needed in `sym =>` mode where `internaliseDecls`
+never runs). -/
+def ensureCompsSeeded : GrindContextM Unit := do
+  if (← get).compsSeeded then return
+  let s ← get
+  let uf ← withCtx (seedCompsFromLCtx s.lctx s.comps)
+  modify fun st => { st with comps := uf, compsSeeded := true }
+
 /-- Add a pure fact to the E-graph (pure facts only; spatial facts never enter it). Update
 equations between data (`skipDataEq`) are not facts for it either. -/
 def addFact (prop proof : Expr) : GrindContextM Unit := do
   let s ← get
   if let some (α, lhs, rhs) := prop.eq? then
     if ← withLCtx s.lctx s.insts (skipDataEq α lhs rhs) then return
-  modify fun s => { s with failed := {}, listEqFailed := {}, egEpoch := s.egEpoch + 1 }
+  let uf ← withLCtx s.lctx s.insts (addPurePropToComps s.comps prop)
+  recordAddrStat fun st => { st with addFactResets := st.addFactResets + 1 }
+  modify fun s => { s with
+    failed := {}, listEqFailed := {}, egEpoch := s.egEpoch + 1,
+    comps := uf, addr? := none }
   let s ← get
   let g ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' s.egoal do
     let r ← Meta.Grind.preprocess prop
@@ -316,7 +555,8 @@ private def pushBinder (lctx : LocalContext) (b : Binder)
   let egMVar ← mkFreshExprMVarAt lctx s.insts (mkConst ``False)
   set { s with
     lctx, binders := s.binders.push b, listEqFailed := {}, checkedLCtx,
-    egoal := { s.egoal with mvarId := egMVar.mvarId! }, egEpoch := s.egEpoch + 1 }
+    egoal := { s.egoal with mvarId := egMVar.mvarId! },
+    egEpoch := s.egEpoch + 1, addr? := none }
   extendUnknowns
 
 /-- Retire a hypothesis from the session's context (mark it `.implDetail`) and give pending
@@ -334,7 +574,7 @@ def retireHyp (h : Expr) : GrindContextM Unit := do
   let egMVar ← mkFreshExprMVarAt lctx s.insts (mkConst ``False)
   set { s with
     lctx, checkedLCtx, egoal := { s.egoal with mvarId := egMVar.mvarId! },
-    egEpoch := s.egEpoch + 1 }
+    egEpoch := s.egEpoch + 1, addr? := none }
   extendUnknowns
 
 /-- Open `h : ∃ x, p x` on the still-unassigned root (rule 2). Returns `(x, hx)`. -/
@@ -377,20 +617,11 @@ def curSearch : GrindContextM Search := do
   let some c := (← get).cur? | throwError "framecalc: no active search"
   return c
 
-/-- Is `ty` a heap fact `P m` (kept out of the E-graph)? -/
-def isHeapFact (ty : Expr) : MetaM Bool := do
-  unless ty.isApp do return false
-  if ty.isAppOfArity ``Eq 3 then return false
-  isMemTy (← inferType ty.appArg!)
-
-/-- Pure (non-spatial) hypotheses only enter the E-graph. -/
-def isSpatialHyp (ty : Expr) : MetaM Bool := do
-  if ty.isAppOf ``LeanQbe.T.FC.contains then return true
-  isHeapFact ty
-
-/-- Internalise the pure declarations of `lctx` that are not in `known`: hypotheses as facts,
-local definitions as `x = v`. -/
-def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
+/-- Internalise the pure declarations of `lctx` that are not in `known`, returning the updated
+relevance union-find `FVarUnionFind`. -/
+def internaliseDeclsWithComps (lctx known : LocalContext) (uf0 : FVarUnionFind := {}) :
+    Meta.Grind.GoalM FVarUnionFind := do
+  let mut uf := uf0
   for d in lctx do
     if d.isImplementationDetail then continue
     if known.contains d.fvarId then continue
@@ -400,15 +631,18 @@ def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
       if ← isSpatialHyp ty then continue
       if let some (α, lhs, rhs) := ty.eq? then
         if ← skipDataEq α lhs rhs then continue
+      uf ← addPurePropToComps uf ty
       -- a proof-valued `let` is a fact like any hypothesis
       let r ← Meta.Grind.preprocess ty
       let pf ← r.getProof
       Meta.Grind.add r.expr (mkApp4 (mkConst ``Eq.mp [Level.zero]) ty r.expr pf d.toExpr)
     else if let some v := d.value? then
       if ← isDataTy ty then continue
-      -- local definitions: the E-graph learns `x = v`
       let v ← instantiateMVars v
       unless v.hasExprMVar do
+        unless (← isMemTy ty) || (← isHeapPredTy ty) || ty.isForall || mentionsMemOrWp ty do
+          uf := uf.unionAll (#[d.fvarId] ++ (collectFVars {} v).fvarIds)
+        -- local definitions: the E-graph learns `x = v`
         try
           let eq ← mkEq d.toExpr v
           let r ← Meta.Grind.preprocess eq
@@ -416,16 +650,22 @@ def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
           let prf := mkApp4 (mkConst ``Eq.mp [Level.zero]) eq r.expr pf (← mkEqRefl d.toExpr)
           Meta.Grind.add r.expr prf
         catch _ => pure ()
+  return uf
+
+/-- Internalise the pure declarations of `lctx` that are not in `known`: hypotheses as facts,
+local definitions as `x = v`. -/
+def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
+  discard <| internaliseDeclsWithComps lctx known {}
 
 /-- Internalise any pending pure declarations from the initial context into `egoal` once. -/
 def ensureInternalised : GrindContextM Unit := do
   let some (pendLctx, _pendInsts, known) := (← get).pendingDecls? | return
   modify fun s => { s with pendingDecls? := none, failed := {}, listEqFailed := {} }
   let s ← get
-  let g ← withTraceNode `framecalc.ctx (fun _ => return m!"internalise context") do
-    Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' s.egoal <|
-      withLCtx s.lctx s.insts (internaliseDecls pendLctx known)
-  modify fun s => { s with egoal := g }
+  let (uf, g) ← withTraceNode `framecalc.ctx (fun _ => return m!"internalise context") do
+    Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run s.egoal <|
+      withLCtx s.lctx s.insts (internaliseDeclsWithComps pendLctx known s.comps)
+  modify fun s => { s with egoal := g, comps := uf, compsSeeded := true, addr? := none }
 
 /-- Add a local definition `n : ty := val` to the shared context (a `let` in the root proof). The
 E-graph learns `n = val` (or the fact itself, for a pure proposition). -/
@@ -480,9 +720,12 @@ def rollbackTo (s0 : FrameState) (b0 : Lean.Elab.Tactic.Grind.SavedState) : Grin
   let triggeredInit := s0.pendingDecls?.isSome && cur.pendingDecls?.isNone
   (restoreState b0 : GrindTacticM Unit)
   if cur.egEpoch == s0.egEpoch && cur.lctx.decls.size == s0.lctx.decls.size then
-    set { s0 with memo := cur.memo, failed := cur.failed, listEqFailed := cur.listEqFailed }
+    set { s0 with
+      memo := cur.memo, failed := cur.failed, listEqFailed := cur.listEqFailed,
+      addr? := cur.addr?, comps := cur.comps, compsSeeded := cur.compsSeeded,
+      addrStats := cur.addrStats }
   else
-    set s0
+    set { s0 with addrStats := cur.addrStats }
   if triggeredInit then
     ensureInternalised
 
@@ -751,16 +994,33 @@ private def reduceRecordProjOrDecodeProof? (e : Expr) : MetaM (Option (Expr × E
                 | none => return some (x, hDec)
   reduceRecordProjChainProof? e
 
+/-- Bounded Grind config for address-equality and offset-bound queries (no E-matching or splits). -/
+def addrGrindConfig (base : Lean.Grind.Config := {}) : Lean.Grind.Config :=
+  { base with
+    hom := true
+    ematch := 0
+    branches := 0
+    splits := 0
+    splitIte := false
+    splitMatch := false
+    splitIndPred := false
+    splitImp := false
+    ext := false
+    funext := false
+    mbtc := false }
+
 /-- Prove a pure proposition by contradiction on a copy of the E-graph with Grind's search
 (normaliser, `[grind hom]` rules, ring, CutSat, case splits) and E-matching off. -/
-def solverProve? (prop : Expr) : GrindContextM (Option Expr) := do
+def solverProve? (prop : Expr) (mode : SolverMode := .general) : GrindContextM (Option Expr) := do
   let prop ← instantiateMVars prop
   let cacheable := !prop.hasExprMVar
   if cacheable then
     if let some pf := (← get).memo[prop]? then
+      recordAddrStat fun st => { st with memoHits := st.memoHits + 1 }
       trace[framecalc.solver] "memo: {prop}"
       return some pf
     if (← get).failed.contains prop then
+      recordAddrStat fun st => { st with failedHits := st.failedHits + 1 }
       trace[framecalc.solver] "memo (failed): {prop}"
       return none
   if let some (_, a, b) := prop.eq? then
@@ -799,9 +1059,11 @@ where
     let cacheable := !prop.hasExprMVar
     if checkMemo && cacheable then
       if let some pf := (← get).memo[prop]? then
+        recordAddrStat fun st => { st with memoHits := st.memoHits + 1 }
         trace[framecalc.solver] "memo: {prop}"
         return some pf
       if (← get).failed.contains prop then
+        recordAddrStat fun st => { st with failedHits := st.failedHits + 1 }
         trace[framecalc.solver] "memo (failed): {prop}"
         return none
     let tryFastProp : GrindContextM (Option (Option Expr)) := do
@@ -831,21 +1093,21 @@ where
     let r ← withTraceNode `framecalc.solver (fun
       | .ok (some _) => withCtx <| addMessageContext m!"proved: {prop}"
       | _ => withCtx <| addMessageContext m!"failed: {prop}") do
-      solverProveCore? prop
+      solverProveCore? prop mode
     if cacheable then
       match r with
       | some pf => modify fun s => { s with memo := s.memo.insert prop pf }
       | none => modify fun s => { s with failed := s.failed.insert prop }
     return r
-  solverProveCore? (prop : Expr) : GrindContextM (Option Expr) := do
+  runCoreConfig (prop : Expr) (mkCfg : Lean.Grind.Config → Lean.Grind.Config) :
+      GrindContextM (Option Expr) := do
     let s ← get
     let p ← mkFreshExprMVarAt s.lctx s.insts prop
     let g := { s.egoal with mvarId := p.mvarId! }
     let ka := fun _ => throwError "framecalc: solver action not applicable"
     let kp := fun goal => return Meta.Grind.ActionResult.stuck [goal]
     let ok ← try
-      -- Grind's own search (normaliser, hom rules, ring, CutSat, case splits) with E-matching off
-      withReader (fun c => { c with ctx.config := { c.ctx.config with ematch := 0 } }) <|
+      withReader (fun c => { c with ctx.config := mkCfg c.ctx.config }) <|
       Lean.Elab.Tactic.Grind.liftGrindM do
         match ← (Meta.Grind.Action.intros 0 >> Meta.Grind.Action.assertAll) g ka kp with
         | .closed _ => return true
@@ -856,6 +1118,24 @@ where
     let pf ← instantiateMVars p
     if pf.hasExprMVar then return none
     return some (← share pf)
+  solverProveCore? (prop : Expr) (mode : SolverMode) : GrindContextM (Option Expr) := do
+    let caller := (← get).solverCaller
+    recordAddrStat fun st => st.bumpSolver caller
+    match mode with
+    | .general =>
+      runCoreConfig prop (fun c => { c with ematch := 0 })
+    | .addr =>
+      if let some pf ← runCoreConfig prop (addrGrindConfig ·) then
+        recordAddrStat fun st => { st with addrGrindSolved := st.addrGrindSolved + 1 }
+        return some pf
+      let opts ← getOptions
+      if framecalc.addr.fullSolverFallback.get opts then
+        if let some pf ← runCoreConfig prop (fun c => { c with ematch := 0 }) then
+          recordAddrStat fun st => { st with addrGrindRescued := st.addrGrindRescued + 1 }
+          trace[framecalc.addr] "fullSolverFallback rescued ({repr caller}): {prop}"
+          return some pf
+      recordAddrStat fun st => { st with addrGrindFailed := st.addrGrindFailed + 1 }
+      return none
 
 /-- Try `FastProp.fastBitVecEq?` on `a = b`; returns `some (some pf)` if proved,
 `some none` if refuted, or `none` if undecided / not a `BitVec`. -/
@@ -1297,6 +1577,7 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
   let cacheable := !eqProp.hasExprMVar
   if cacheable then
     if let some pf := (← get).memo[eqProp]? then
+      recordAddrStat fun st => { st with memoHits := st.memoHits + 1 }
       return some (some pf)
   let mut triedEGraph := false
   if (← get).pendingDecls?.isNone then
@@ -1385,7 +1666,19 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
           if cacheable then modify fun s => { s with failed := s.failed.insert eqProp }
           return none
     return none
-  if let some h ← solverProve? eqProp then return some (some h)
+  let aTy ← inferType a
+  let isBv64 := FastProp.bitVecWidth? aTy == some 64 ||
+    FastProp.bitVecWidth? (← whnfR aTy) == some 64
+  if isBv64 then
+    let mayAlias ← (← addrMayAliasBv64HookRef.get) a b
+    unless mayAlias do
+      if framecalc.addr.pruneCheck.get (← getOptions) then
+        if let some h ← solverProve? eqProp (mode := .addr) then
+          recordFalsePrune m!"proveArgEq? pruned {a} = {b} but solver proved it"
+          return some (some h)
+      return none
+  let mode : SolverMode := if isBv64 then .addr else .general
+  if let some h ← solverProve? eqProp (mode := mode) then return some (some h)
   if allowListFallback && (!cacheable || !(← get).listEqFailed.contains eqProp) then
     let aTy ← whnfR (← inferType a)
     if aTy.isAppOf ``List then
@@ -1425,6 +1718,7 @@ def discharge? (prop : Expr) (tac? : Option Syntax := none) :
   let cacheable := !prop.hasExprMVar
   if cacheable then
     if let some pf := (← get).memo[prop]? then
+      recordAddrStat fun st => { st with memoHits := st.memoHits + 1 }
       return some pf
   let lctx ← getLCtx
   if let some h := lctx.findDecl? fun d =>
@@ -1443,7 +1737,13 @@ def discharge? (prop : Expr) (tac? : Option Syntax := none) :
       if !propSpatial && (← isSpatialHyp d.type) then return none
       if ← withReducible (isDefEq d.type prop) then return some d.toExpr else return none then
     return some h
-  if let some h ← solverProve? prop then return some h
+  let curCaller := (← get).solverCaller
+  let mode : SolverMode :=
+    if curCaller == .array || curCaller == .bytes then .addr else .general
+  let solverCall := solverProve? prop (mode := mode)
+  let solverRes ←
+    if curCaller == .other then withSolverCaller .discharge solverCall else solverCall
+  if let some h := solverRes then return some h
   if let some tac := tac? then return ← runTac? prop tac
   return none
 
