@@ -12,6 +12,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 import LeanQbe.T.Logic.C0HeadStep
@@ -169,7 +170,7 @@ public theorem lb_check_prf_wp (Γ : Env)
                     ⟨PoolUsed, sep_comm PoolUsed (ZeroTermInts c_ptr clits)⟩, hm1,
                     fun r m2 hr => hr⟩) ?_
                 rintro rok m2 hrup_res; c0_hstraight; rw [hbs3_drop] at hrup_res
-                cases hrup_eq : rupCheckPure c.mv id clits table bs3 with
+                cases hrup_eq : clauseCheckPure c.mv id clits table bs3 with
                 | none =>
                   rw [hrup_eq] at hrup_res; obtain ⟨rfl, hm2_reg⟩ := hrup_res
                   c0_hstep; c0_hstraight; fail_leaf
@@ -204,7 +205,7 @@ public theorem lb_check_prf_wp (Γ : Env)
                     obtain ⟨hok_cb, hm3⟩ := workState_store_cb hid_lt_cap htr_new hm2
                     refine ⟨hok_cb, ?_⟩; c0_hstraight
                     have hbs3_lt := readAddLitsPure_lt hread_eq
-                    have hbs4_lt := rupCheckPure_lt hrup_eq
+                    have hbs4_lt := clauseCheckPure_lt hrup_eq
                     have hidx4_gt : idx < idx4 := by dsimp [idx4, idx2] at hidx2_gt ⊢; omega
                     refine ih ⟨idx4, poolUsed + (clits.length + 1), poolRem',
                       ptrs.set id c_ptr, table.set id (some clits), PoolUsed1⟩ _

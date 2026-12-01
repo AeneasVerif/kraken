@@ -11,7 +11,7 @@ Verifies under normal `public import LeanQbe.T.ZeroPeel` (zero `import all`) tha
 `ZeroPeel.peelSingle` reduce cleanly in the Lean kernel (`decide +kernel` / `rfl`):
 1. 1st-iteration loop peeling (`peelSingle`) on an LEB128-style byte-scanning loop (`peelLoop`);
 2. Wide constant-fill loop widening (`widenFillSingle`) on a byte zero-fill loop (`fillLoop`);
-3. `LratBytesProg` (`lratBytesFns`, 6 fns) total `zpSize` and `checkTFlat` checks.
+3. `LratBytesProg` (`lratBytesFns`, 8 fns) total `zpSize` and `checkTFlat` checks.
 -/
 
 set_option autoImplicit false
@@ -48,7 +48,7 @@ def fillLoop : Func [i64, i64] [i64] := fun _ _ (ptr, n, ()) =>
         (.ret (.var ptr, ())))
     (fun loop => .jump loop (.imm 0, ()))
 
-/-- Total post-`ZeroPeel` `TFlat` node count across `LratBytesProg` (`6` functions). -/
+/-- Total post-`ZeroPeel` `TFlat` node count across `LratBytesProg` (`8` functions). -/
 def lratZpSize : Nat :=
   Examples.LratBytes.lratBytesFns.foldl
     (fun acc f => acc + ZeroPeel.zpSize (reifyFunc (Func.zeroPeel f.body))) 0

@@ -21,7 +21,7 @@ open Std.ExtHashMap
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 
-/-- Exact contract for `lb_rup_check(hdr, id, c_ptr, prf_end)`. -/
+/-- Exact RUP/RAT check contract for `lb_rup_check(hdr, id, c_ptr, prf_end)`. -/
 @[expose] def lbRupCheckSpec : Spec [i64, i64, i64, i64] [i64] := fun args m Q _ =>
   ∃ (c : WorkCfg) (id : Nat) (c_ptr prf_ptr : BitVec 64) (prfBytes : List UInt8)
     (idx0 poolUsed poolRem : Nat) (clits ptrs : List (BitVec 64))
@@ -35,7 +35,7 @@ open LeanQbe.T
     (Eq (prfBytes.At prf_ptr) ⋆
       WorkState c poolUsed poolRem (prf_ptr + BitVec.ofNat 64 idx0) ptrs table PoolUsed ⋆ R) m ∧
     ∀ (r : BitVec 64) (m' : Mem 64),
-      (match rupCheckPure c.mv id clits table (prfBytes.drop idx0) with
+      (match clauseCheckPure c.mv id clits table (prfBytes.drop idx0) with
        | none =>
          r = 0 ∧ (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m'
        | some bs' =>

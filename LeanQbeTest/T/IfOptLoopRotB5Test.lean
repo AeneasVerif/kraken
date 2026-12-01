@@ -480,7 +480,7 @@ theorem advKeepOutsideCont_noop :
 
 /-! ## 3. Real-corpus validation (`LratBytes` + `Kissat.Plain` partial & nested) -/
 
-#guard lratBytesFns.length == 6
+#guard lratBytesFns.length == 8
 #guard lratBytesFns.all fun fn =>
   (Func.loopRotate (Func.ifOptBits (Func.earlyCore fn.body))).checkTFlat
 

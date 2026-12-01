@@ -27,7 +27,7 @@ public theorem assignBytes_getD {mv : Nat} (assign : Assignment) {lit : BitVec 6
   have hi' : (bvAbs lit).toNat < (assignBytes mv assign).length := by simpa using hi
   simp [List.getD, List.getElem?_eq_getElem hi', getElem_assignBytes mv assign hi, toLiteral]
 
-private def InnerSt (mv : Nat) (clits : List (BitVec 64)) (curAssign : Assignment) (i : Nat)
+public def InnerSt (mv : Nat) (clits : List (BitVec 64)) (curAssign : Assignment) (i : Nat)
     (unit : BitVec 64) (assign : Assignment) : Prop :=
   (unit = 0 ∧ assign = curAssign ∧
       ∀ x : Literal Nat, x ∈ (clits.take i).map toLiteral → curAssign.get? x.1 = some !x.2) ∨
@@ -36,6 +36,10 @@ private def InnerSt (mv : Nat) (clits : List (BitVec 64)) (curAssign : Assignmen
         assign = curAssign.insert (toLiteral unit).1 (toLiteral unit).2) ∨ assign = curAssign) ∧
       ∀ x : Literal Nat, x ∈ (clits.take i).map toLiteral →
         x = toLiteral unit ∨ curAssign.get? x.1 = some !x.2)
+
+public theorem innerSt_init (mv : Nat) (clits : List (BitVec 64)) (curAssign : Assignment) :
+    InnerSt mv clits curAssign 0 0 curAssign :=
+  Or.inl ⟨rfl, rfl, by simp⟩
 
 private theorem innerSt_step_falsified {mv : Nat} {clits : List (BitVec 64)}
     {curAssign : Assignment} {i : Nat} {unit : BitVec 64} {assign : Assignment}
@@ -107,7 +111,7 @@ private theorem entails_insert_of_entailsClause_unit_prop {F : CNF Nat}
     (CNF.entails_trans (entails_insert_of_unit_prop (CNF.mem_add.mpr (Or.inl rfl)) hent' hall)
       (cnf_append_left hadd_F))
 
-private theorem rupPhase1Pure_loop_sound {mv : Nat} {clits : List (BitVec 64)}
+public theorem rupPhase1Pure_loop_sound {mv : Nat} {clits : List (BitVec 64)}
     (hvalid : ∀ x ∈ clits, IsValidLit mv x) :
     ∀ (rem i : Nat) (assign : Assignment) (trailLen : Nat),
       i ≤ clits.length → rem = clits.length - i →
@@ -149,7 +153,7 @@ private theorem rupPhase1Pure_loop_sound {mv : Nat} {clits : List (BitVec 64)}
       exact rupPhase1Pure_loop_sound hvalid rem (i + 1) assign trailLen hlt (by omega)
         (phase1_step_already_falsified hlt hinv (hcases.1 hneg))
 
-private theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F : CNF Nat}
+public theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F : CNF Nat}
     {initAssign curAssign : Assignment} (hvalid : ∀ x ∈ alits, IsValidLit mv x)
     (hcl : CNF.EntailsClause F (toClause alits))
     (hent : CNF.Entails (F ++ initAssign.toCNF) (F ++ curAssign.toCNF)) :
@@ -221,7 +225,7 @@ private theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F
           (innerSt_step_falsified hlt hlit hst (hcases.1 hneg) (beq_eq_false_iff_ne.mp heq)) hres
       · simp [heq] at hres
 
-private theorem rupPhase2Aux_sound {mv id : Nat} {table : List (Option (List (BitVec 64)))}
+public theorem rupPhase2Aux_sound {mv id : Nat} {table : List (Option (List (BitVec 64)))}
     {F : CNF Nat} {initAssign : Assignment}
     (htable : ∀ aid < id, ∀ alits, table[aid]? = some (some alits) →
       (∀ x ∈ alits, IsValidLit mv x) ∧ CNF.EntailsClause F (toClause alits)) :

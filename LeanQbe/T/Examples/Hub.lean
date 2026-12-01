@@ -552,6 +552,8 @@ public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.PropState
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Wf
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
@@ -560,6 +562,8 @@ public import LeanQbe.T.Examples.LratBytes.Proofs.Prog
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_check_prf
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_body
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_header
+public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_check
+public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_exhaustive
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_read_add_lits
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rup_check
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lrat_check_bytes
@@ -571,6 +575,8 @@ public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_check_prf
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_parse_dimacs_body
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_parse_dimacs_header
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rat_check
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rat_exhaustive
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_read_add_lits
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rup_check
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lrat_check_bytes
