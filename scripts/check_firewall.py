@@ -98,6 +98,8 @@ AMD64_PREFIXES = (
     "LeanQbe.T.Examples.Arisca.Build.Amd64.",
     "LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.",
     "LeanQbe.T.Examples.Vibesat.Link.Amd64",
+    "LeanQbe.T.Examples.Cec.Build.Amd64.",
+    "LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.",
     "Kraken.X64",
 )
 ARM64_PREFIXES = (
@@ -109,6 +111,8 @@ ARM64_PREFIXES = (
     "LeanQbe.T.Examples.Arisca.Build.Arm64.",
     "LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.",
     "LeanQbe.T.Examples.Vibesat.Link.Arm64",
+    "LeanQbe.T.Examples.Cec.Build.Arm64.",
+    "LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.",
     "Kraken.AArch64",
 )
 ARCH_PREFIXES = (*AMD64_PREFIXES, *ARM64_PREFIXES)

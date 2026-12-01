@@ -394,13 +394,16 @@ public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge
+public import LeanQbe.T.Examples.Cec.Build.Flat
 public import LeanQbe.T.Examples.Cec.HybLink
 public import LeanQbe.T.Examples.Cec.HybSlab
 public import LeanQbe.T.Examples.Cec.KissatLink
+public import LeanQbe.T.Examples.Cec.LinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 public import LeanQbe.T.Examples.Cec.Model.CutArt
 public import LeanQbe.T.Examples.Cec.Model.Strash
+public import LeanQbe.T.Examples.Cec.NvSlabWp
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.StrashLemmas

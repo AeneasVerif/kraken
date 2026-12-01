@@ -1942,6 +1942,87 @@
       "witness": "768-byte concrete slab accept (20#64) & CEX (10#64) non-vacuity via interpHybSlab_func_wp_sound"
     },
     {
+      "id": "cec_x64_bounds",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/Cec.lean",
+      "module": "LeanQbe.Claims.X64.Cec",
+      "theorems": [
+        "LeanQbe.Claims.X64.Cec.cec_x64_legalSigAll",
+        "LeanQbe.Claims.X64.Cec.cec_x64_bound_le",
+        "LeanQbe.Claims.X64.Cec.cec_x64_bound_eq",
+        "LeanQbe.Claims.X64.Cec.cec_x64_bounds_le",
+        "LeanQbe.Claims.X64.Cec.cec_x64_emit_eq"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Zero-recompilation SysV x86-64 CEC v2 SAT-only LinkedCert (519 fns = 421 Kissat + 63 Bitblast Core + 35 CEC Core, 0 externs) legality, 2040 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "sig_legality",
+        "stack_bound_2040",
+        "emit_eq"
+      ],
+      "witness": "cec_x64_emit_eq"
+    },
+    {
+      "id": "cec_x64_host",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/Cec.lean",
+      "module": "LeanQbe.Claims.X64.Cec",
+      "theorems": [
+        "LeanQbe.Claims.X64.Cec.cec_x64_fnSpec",
+        "LeanQbe.Claims.X64.Cec.cec_x64_accept_sound",
+        "LeanQbe.Claims.X64.Cec.cec_x64_cex_sound"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Arbitrary-host SysV x86-64 SAT-only CEC soundness: 0 ModuleOk hypotheses, %rax = 20#64 -> MiterEquiv and %rax = 10#64 -> MiterNonEquiv with callee-saved register, rsp+8, and three-buffer memory framing.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cec_x64_nv_accept_run + cec_x64_nv_cex_run"
+    },
+    {
+      "id": "cec_x64_nv",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/Cec.lean",
+      "module": "LeanQbe.Claims.X64.Cec",
+      "theorems": [
+        "LeanQbe.Claims.X64.Cec.cec_x64_nv_accept_run",
+        "LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Unconditional concrete-host x86-64 machine-code non-vacuity runs on Linked.cecCert.host returning %rax = 20#64 (MiterEquiv) and %rax = 10#64 (MiterNonEquiv).",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv"
+      ],
+      "witness": "cec_x64_nv_accept_run (nvProbBs) + cec_x64_nv_cex_run (nvBadProbBs)"
+    },
+    {
       "id": "x64v2_asm_codeimage_bridge",
       "workstream": "Amd64AsmV2",
       "status": "landed",
