@@ -389,6 +389,8 @@ public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge
+public import LeanQbe.T.Examples.Cec.HybLink
+public import LeanQbe.T.Examples.Cec.HybSlab
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
@@ -458,6 +460,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_rd32
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_rd32_at
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_read_cone
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_subst_lit
+public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash

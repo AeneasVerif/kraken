@@ -1144,6 +1144,28 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "CEC v2 Kitten+Kissat 35-fn core ModuleOk, closed 517-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts belong in M4)."
+    },
+    {
+      "id": "cec_hybrid_core",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Core/CecHybrid.lean",
+      "module": "LeanQbe.Claims.Core.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.Core.CecHybrid.cecHyb_moduleOk",
+        "LeanQbe.Claims.Core.CecHybrid.cecHybModule_wf",
+        "LeanQbe.Claims.Core.CecHybrid.cecHybLinked_moduleOk",
+        "LeanQbe.Claims.Core.CecHybrid.cecHybPlanLinked_moduleOk",
+        "LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_linked_sound",
+        "LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_planLinked_sound",
+        "LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_accept",
+        "LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_cex"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "notes": "CEC v2 hybrid Kitten+Kissat+ARiSCA 45-fn ModuleOk, 577-fn linked ModuleOk (un-inlined and plan-inlined, sole extern arisca_wasm_solve_aig), guest-parameterized IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts and Wasm guest linking belong in M4d)."
     }
   ]
 }
