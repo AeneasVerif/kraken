@@ -39,7 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
         let h' := anaLitHdr h mcl' tc' tl' ant' res'
         let vs' := { vs with mark := mrk', tmp_lits := tmp', min_clr := mclr',
                               arena := arena', work_stk1 := ws1' }
-        M6Geom hp ext' → (M6ExtInitOk ext → M6ExtW2bPres ext ext') →
+        M6Geom hp ext' → M6ExtW2aRel ext ext' →
         AnalyzeRsnOk h' vs' → DeduceCutCoreInvW F0 F_cur cut h' vs' →
         AnaMarksCov h' mrk' ws1' →
         h.tmp_len.toNat ≤ tl'.toNat → tl'.toNat ≤ h.cur_vars.toNat →
