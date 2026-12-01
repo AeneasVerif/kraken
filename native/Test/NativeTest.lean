@@ -158,32 +158,16 @@ private def testLoadAndCallErrors (arch : Arch) (cAdd : Code) : IO Unit := do
   assertTrue "in-scope Code.run readback succeeds"
     (rInBounds.outputs.size == 1 && rInBounds.outputs[0]! == bytesOfList [42])
 
-private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
-  -- 1. 6-arg register kernel with zero buffers
-  let cAdd ← Code.load arch (add6Bytes arch)
-  let rAdd ← cAdd.run 0 #[] #[.imm 10, .imm 20, .imm 30, .imm 40, .imm 50, .imm 60]
-  assertTrue s!"add6(10..60) == 210 (got {rAdd.rc})" (rAdd.rc == 210)
-  let rAddWrap ← cAdd.run 0 #[] #[.imm 0xffffffffffffffff, .imm 2, .imm 0, .imm 0, .imm 0, .imm 0]
-  assertTrue s!"add6 wraparound == 1 (got {rAddWrap.rc})" (rAddWrap.rc == 1)
-
-  -- 2. Multi-entry blob dispatch
-  let (multiBytes, subOff) := multiEntryBytes arch
-  let cMulti ← Code.load arch multiBytes
-  let rInc ← cMulti.run 0 #[] #[.imm 41]
-  let rDec ← cMulti.run subOff #[] #[.imm 43]
-  assertTrue s!"multi entry 0: 41 + 1 == 42 (got {rInc.rc})" (rInc.rc == 42)
-  assertTrue s!"multi entry {subOff}: 43 - 1 == 42 (got {rDec.rc})" (rDec.rc == 42)
-
-  -- 3. Multi-buffer fresh arena: init + zeros tail, disjointness, xorCopy
-  let cXor ← Code.load arch (xorCopyBytes arch)
+private def checkXorArenaSpan (cXor : Code) (totalLen : Nat) : IO Unit := do
+  -- `4096` in `Code.call` is only intra-arena buffer spacing inside one `mmap` (not an OS page-size
+  -- assumption); test spans crossing both 4 KiB (`4100`) and 64 KiB (`65540`) boundaries.
   let srcInit := bytesOfList [0x10, 0x20, 0x30, 0x40]
   let srcSnap := ByteArray.mk srcInit.data
   let key : UInt8 := 0x5a
-  let totalLen : Nat := 4100 -- 4 init bytes + 4096 zero tail bytes
   let bufs : Array Buf := #[
     { init := srcInit, zeros := totalLen - srcInit.size },
     { zeros := totalLen },
-    { zeros := 5000 }
+    { zeros := totalLen + 900 }
   ]
   let args : Array Arg := #[.ptr 0, .len 0, .ptr 1, .imm key.toUInt64]
   let rXor ← cXor.run 0 bufs args #[(1, 0, totalLen), (1, 0, 0), (2, 0, 16)]
@@ -200,6 +184,40 @@ private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
     assertTrue s!"xorCopy byte {i} mismatch" (out.get! i == want)
     wantSum := wantSum + want.toUInt64
   assertTrue s!"xorCopy sum {rXor.rc} == {wantSum}" (rXor.rc == wantSum)
+
+private def reportHostPageSize : IO Unit := do
+  let res? ←
+    try
+      pure (some (← IO.Process.output { cmd := "getconf", args := #["PAGESIZE"] }))
+    catch _ =>
+      pure none
+  if let some res := res? then
+    if res.exitCode == 0 then
+      if let some ps := res.stdout.trimAscii.toString.toNat? then
+        assertTrue s!"host page size positive & >= 4096 (got {ps})"
+          (ps >= 4096 && ps % 4096 == 0)
+        IO.println s!"[NativeTest] host page_size={ps} B (page-size-agnostic arena OK)"
+
+private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
+  -- 1. 6-arg register kernel with zero buffers
+  let cAdd ← Code.load arch (add6Bytes arch)
+  let rAdd ← cAdd.run 0 #[] #[.imm 10, .imm 20, .imm 30, .imm 40, .imm 50, .imm 60]
+  assertTrue s!"add6(10..60) == 210 (got {rAdd.rc})" (rAdd.rc == 210)
+  let rAddWrap ← cAdd.run 0 #[] #[.imm 0xffffffffffffffff, .imm 2, .imm 0, .imm 0, .imm 0, .imm 0]
+  assertTrue s!"add6 wraparound == 1 (got {rAddWrap.rc})" (rAddWrap.rc == 1)
+
+  -- 2. Multi-entry blob dispatch
+  let (multiBytes, subOff) := multiEntryBytes arch
+  let cMulti ← Code.load arch multiBytes
+  let rInc ← cMulti.run 0 #[] #[.imm 41]
+  let rDec ← cMulti.run subOff #[] #[.imm 43]
+  assertTrue s!"multi entry 0: 41 + 1 == 42 (got {rInc.rc})" (rInc.rc == 42)
+  assertTrue s!"multi entry {subOff}: 43 - 1 == 42 (got {rDec.rc})" (rDec.rc == 42)
+
+  -- 3. Multi-buffer fresh arena: page-size-agnostic spans crossing 4 KiB and 64 KiB
+  let cXor ← Code.load arch (xorCopyBytes arch)
+  checkXorArenaSpan cXor 4100
+  checkXorArenaSpan cXor 65540
   return (cAdd, cXor)
 
 private def runOverheadBench (cAdd cXor : Code) : IO Unit := do
@@ -264,6 +282,7 @@ def runAll : IO Unit := do
     return
   let some arch := hostArch?
     | throw (IO.userError s!"unsupported host target: {System.Platform.target}")
+  reportHostPageSize
   let (cAdd, cXor) ← testKernelsAndLayout arch
   testLoadAndCallErrors arch cAdd
   runOverheadBench cAdd cXor
