@@ -13,9 +13,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Limits.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Tiers.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Decide
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proof.Decide.Wp0
-import LeanQbe.T.Examples.Kissat.Proof.Decide.Wp1
-import LeanQbe.T.Examples.Kissat.Proof.Decide.Wp2
+import LeanQbe.T.Examples.Kissat.Proof.Decide.Shim
+import LeanQbe.T.Examples.Kissat.Spec.Heap
 
 /-!
 # Canonical Segment Certificate for `Kissat.Src.Decide` (`Proof.Decide.Cert`)
@@ -71,7 +70,7 @@ theorem cert : SegCert deps Src.Decide.fns Spec.specs := by
   have hLim : Γ.Sat Limits.Spec.specs := hdeps.left.right
   have hTr : Γ.Sat Tiers.Spec.specs := hdeps.right
   have hAssign := Backtrack.Spec.has_kissat_assign hBk
-  have hPop := Heap.Spec.has_kissat_pop_heap hHp
+  have hPop := Examples.Kissat.Spec.Heap.has_kissat_pop_heap hHp
   have hDrInit := Tiers.Spec.has_kissat_decision_rate_init hTr
   have hMul := SpecTable.has_at hFl 5 rfl f64uPure2Spec_xfree
   have hTo := SpecTable.has_at hFl 9 rfl f64uPure1Spec_xfree
@@ -85,12 +84,11 @@ theorem cert : SegCert deps Src.Decide.fns Spec.specs := by
   have hRandec := SpecTable.has_at hSat 2 rfl randecVarSpec_xfree
   have hDecide := SpecTable.has_at hSat 3 rfl decideCoreSpec_xfree
   exact
-    ⟨ SpecEntry.Impl.of (kissat_next_decision_variable_wp Γ hPop)
-    , SpecEntry.Impl.of (kissat_next_random_decision_level_wp Γ hInit hGet64 hSet64 hLog hMul hTo
-        hLcg)
-    , SpecEntry.Impl.of (kissat_next_random_decision_wp Γ hRandecLvl)
-    , SpecEntry.Impl.of (kissat_decide_core_wp Γ hRandec hNextDec hAssign)
-    , SpecEntry.Impl.of (kissat_decide_wp Γ hDecide hDrInit)
+    ⟨ Shim.nextDecVar_impl Γ hPop
+    , Shim.randecVarLvl_impl Γ hInit hGet64 hSet64 hLog hMul hTo hLcg
+    , Shim.randecVar_impl Γ hRandecLvl
+    , Shim.decideCore_impl Γ hRandec hNextDec hAssign
+    , Shim.decide_impl Γ hDecide hDrInit
     , trivial
     ⟩
 
