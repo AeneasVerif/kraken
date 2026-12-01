@@ -1,6 +1,7 @@
 module
 
 public import LeanQbeNative
+public import Test.VerifiedKernelTest
 
 /-!
 # Runnable Tests & Overhead Benchmarks for `LeanQbe.Native` (`Test.NativeTest`)
@@ -271,6 +272,7 @@ def runWxDenyCheck : IO Unit := do
 /-- Run all portable and native execution tests plus overhead benchmarks. -/
 def runAll : IO Unit := do
   testPortableUnits
+  Test.VerifiedKernelTest.runAll
   if System.Platform.isOSX then
     expectIOError "macos_unsupported" "macOS host is currently unsupported"
       (Code.load .aarch64 (add6Bytes .aarch64))
