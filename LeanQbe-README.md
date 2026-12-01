@@ -10,11 +10,13 @@ assembly directives and ELF64 relocatable objects (plus QBE IL and C++20 printer
 All verified theorems in `LeanQbe` depend exclusively on Lean 4's three standard axioms
 (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`), with zero `sorry`, zero `unsafe`
 code, zero custom axioms, and zero reflection tactics (`native_decide`, `bv_decide`,
-`ofReduceBool`). Every top-level claim is presented in a self-contained auditor file under
-`LeanQbe/Claims/` (`37` modules, each `≤ 400` lines with inline `KeyDefinitions` and
-`#guard_msgs in #print axioms`) and audited against
-[docs/claims_manifest.json](docs/claims_manifest.json) via compiled `.olean` axiom and binder
-checks.
+`ofReduceBool`). Top-level claims are presented across `37` self-contained auditor modules under
+`LeanQbe/Claims/` (each `≤ 400` lines with inline `KeyDefinitions` and
+`#guard_msgs in #print axioms`): `29` of them—together with `8` entry and audit modules
+(`MainLink`, `LeanLCNF.Sem.E2E`, and `6` `LeanQbeTest/T/` audit/cert modules)—are indexed across
+`70` entries in [docs/claims_manifest.json](docs/claims_manifest.json) and audited via compiled
+`.olean` axiom and binder checks, while the remaining `8` `Claims/` modules are shared
+specification/facade summaries checked directly via `#guard_msgs in #print axioms`.
 
 **Honest scope & TCB boundary:** Execution theorems are stated against **Kraken**
 ([README.md](README.md)), which provides hand-written separation-logic semantics for x86-64
@@ -323,10 +325,11 @@ ad-hoc conclusion axioms with WP-verified execution observations:
   node, `1.00×` `.olean` footprint, `O(1)`-heartbeat kernel length/sentinel check
   `(n >>> (8*L)) == 1`, and a verified pure-Lean `O(N log N)` codec compatible with both x86-64
   GMP and AArch64 non-GMP `mpn` runtimes. [Std3Guard.lean](LeanQbe/T/Native/Std3Guard.lean)
-  provides `assert_std3` / `#assert_std3` and `ensureStd3ClosedOfType` (verified against `16`
-  adversarial tests in [Std3GuardTest.lean](LeanQbeTest/T/Std3GuardTest.lean), rejecting FVars,
-  MVars, `sorryAx`, `nativeEqTrue`, `unsafe`, and `@[implemented_by]` split-brain attacks before
-  execution), exercised end-to-end in
+  provides `assert_std3` / `#assert_std3` and `ensureStd3ClosedOfType` (verified against adversarial
+  tactic (`fail_if_success`) and programmatic (`expectReject`) negative tests in
+  [Std3GuardTest.lean](LeanQbeTest/T/Std3GuardTest.lean), rejecting FVars, MVars, `sorryAx`,
+  `nativeEqTrue`, `unsafe`, and `@[implemented_by]` split-brain attacks before execution),
+  exercised end-to-end in
   [examples/native_kernel_proto](examples/native_kernel_proto/KernelNativeProto.lean).
 
 ---
@@ -363,10 +366,14 @@ python3 -B scripts/check_readme_claims.py --root . --fast --verify-headlines
 bash scripts/preflight.sh
 bash native/check.sh --static-only
 
-# 3. Build Claims presentation hubs + single-session compiled axiom & binder auditor
+# 3. Build audit_axioms + all 37 modules indexed in docs/claims_manifest.json, then run the
+#    single-session compiled axiom & binder audit (`lake env` sets `LEAN_PATH` for `initSearchPath`)
 scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
-  audit_axioms LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64
-timeout 300 .lake/build/bin/audit_axioms --check-binders docs/claims_manifest.json
+  audit_axioms LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 \
+  LeanQbeTest.T.KissatPlainAuditX64 LeanQbeTest.T.LcnfE2ECertX64 \
+  LeanQbeTest.T.WasmAuditX64 LeanQbeTest.T.WasmAuditArm64 \
+  LeanQbeTest.T.WorkloadsAuditX64 LeanQbeTest.T.WorkloadsAuditArm64
+timeout 300 lake env .lake/build/bin/audit_axioms --check-binders docs/claims_manifest.json
 
 # 4. Run the WP-guarded native Collatz showcase (also: native_collatz_asm, native_collatz_qbe)
 timeout 300 bash -c 'cd examples/native_collatz && lake build'
@@ -382,9 +389,12 @@ timeout 3600 bash scripts/check.sh
 
 ### Auditor Entrypoint Map (`LeanQbe/Claims/`, `37` Modules)
 
-Every module below is `≤ 400` lines, restates its TCB definitions in `section KeyDefinitions`,
-enforces `≤ std3` inline via `#guard_msgs in #print axioms`, and is indexed in
-[docs/claims_manifest.json](docs/claims_manifest.json):
+Every module below is `≤ 400` lines, restates its TCB definitions in `section KeyDefinitions`, and
+enforces `≤ std3` inline via `#guard_msgs in #print axioms`. Of these `37` modules, `29` are
+indexed directly in [docs/claims_manifest.json](docs/claims_manifest.json) (alongside `MainLink`,
+`LeanLCNF.Sem.E2E`, and `6` `LeanQbeTest/T/` audit/cert modules across `70` claim entries), while
+the other `8` (`Core/{MachineModel,Dimacs,Bitblast,Arisca}`, `{X64,Arm64}/{Machine,WasmSfi}`) are
+shared specification/facade summaries imported by the theorem modules:
 
 | Scope | Hub | Claim Modules |
 | :--- | :--- | :--- |
