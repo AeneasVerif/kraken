@@ -38,6 +38,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
         SweepDenseFrame h h' → h'.cur_vars = h.cur_vars → h'.fuel.toNat ≤ h.fuel.toNat →
         SweepKittenHdr h' hp → SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepVarArrs vs' →
         (∀ a : ArrayFieldTag, a ∉ sweepVarArrs → vs' a = vs a) →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         SweepTmkZero h'.cur_vars.toNat vs'.tarjan_mark →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
         (∀ i < 64, i ≠ swpGuHwm → vs'.glue_used[i]? = vs.glue_used[i]?) →

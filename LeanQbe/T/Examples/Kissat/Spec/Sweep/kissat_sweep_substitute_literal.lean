@@ -38,6 +38,7 @@ of `rl` under `CongReprInv` and `LitEquiv`, returning `false` only on level-0 `F
         SweepDenseFrame h h' → h'.cur_vars = h.cur_vars → h'.fuel = h.fuel →
         SweepHdrBounds h' → SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepElsArArrs vs' →
         (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs a) →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
         (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
         (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' →

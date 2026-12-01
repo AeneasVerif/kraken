@@ -245,6 +245,47 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp4.lean": frozenset({
         "kissat_forward_subsume_during_elimination_wp",
     }),
+    # Sweep legacy WP proofs kept untouched while waved-s2345-bcp finishes; retire on follow-up:
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpCands.lean": frozenset({
+        "kissat_sweep_candidate_sift_wp",
+        "kissat_sweep_collect_candidates_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpCone.lean": frozenset({
+        "kissat_sweep_add_cone_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpDriver.lean": frozenset({
+        "kissat_sweep_variables_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpDriver0.lean": frozenset({
+        "kissat_sweep_backbone_units_wp",
+        "kissat_sweep_variable_wp",
+        "kissat_sweep_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpDriver1.lean": frozenset({
+        "kissat_sweep_equivalence_classes_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpEls0.lean": frozenset({
+        "kissat_sweep_substitute_arena_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpEls1.lean": frozenset({
+        "kissat_sweep_substitute_literal_wp",
+        "kissat_sweep_dense_substitute_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpPart0.lean": frozenset({
+        "kissat_sweep_rearm_wp",
+        "kissat_sweep_build_partition_table_wp",
+        "kissat_sweep_extract_partition_table_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpPart1.lean": frozenset({
+        "kissat_sweep_refine_partition_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpSim.lean": frozenset({
+        "kissat_sweep_refine_signatures_wp",
+        "kissat_sweep_randomize_phases_wp",
+        "kissat_sweep_solve_wp",
+        "kissat_sweep_flip_round_wp",
+        "kissat_sweep_simulate_wp",
+    }),
 }
 
 KISSAT = C0Scope(

@@ -33,6 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         SweepDenseFrame h h' → h'.cur_vars = h.cur_vars → h'.fuel.toNat ≤ h.fuel.toNat →
         SweepHdrGeom h' hp → SweepDenseInv F0 h' vs' → ArrLensOk h' sweepVarsArrs vs' →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         SweepTmkZero h'.cur_vars.toNat vs'.tarjan_mark →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' sweepVarsArrs vs' ⋆ R) m' →

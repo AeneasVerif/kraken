@@ -39,6 +39,7 @@ into `repr`, runs `substitute_literal` and `dense_propagate`, returning `false` 
         ArrLensOk h' sweepDenseElsArrs vs' →
         (∀ a : ArrayFieldTag, a ∉ sweepDenseElsArrs → vs' a = vs a) →
         vs'.work_stk2 = vs.work_stk2 →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
         (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
         (Eq (h'.At hp) ⋆ ArrSet h' sweepDenseElsArrs vs' ⋆ R) m' →

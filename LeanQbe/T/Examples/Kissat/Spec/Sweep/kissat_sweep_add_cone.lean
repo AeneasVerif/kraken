@@ -37,8 +37,8 @@ explicit HWM lower bound when `2 ≤ nv`. -/
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         let nv := (r &&& 0xFFFF#64).toNat
         let nc := (r >>> 16).toNat
-        SweepDenseFrame h h' → SweepHdrBounds h' →
-        h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.inconsistent = h.inconsistent →
+        h' = h →
+        (∀ a : ArrayFieldTag, a ∉ sweepConeArrs → vs' a = vs a) →
         vs'.values = vs.values → vs'.flags = vs.flags → vs'.watch_vec = vs.watch_vec →
         vs'.arena = vs.arena → vs'.watch_stk = vs.watch_stk →
         SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepConeArrs vs' →

@@ -37,7 +37,7 @@ and installs level-0 unit clauses into the dense formula while preserving `Sweep
         SweepDenseFrame h h' → h'.cur_vars = h.cur_vars → h'.fuel.toNat ≤ h.fuel.toNat →
         SweepHdrBounds h' → SweepCoreInvW F0 F_cur h' vs' → ArrLensOk h' sweepUnitsArrs vs' →
         (∀ a : ArrayFieldTag, a ∉ sweepUnitsArrs → vs' a = vs a) →
-        vs'.work_stk1 = vs.work_stk1 →
+        vs'.arena = vs.arena → vs'.work_stk1 = vs.work_stk1 →
         SweepConeOk F_cur h' vs' nv.toNat →
         SweepHwmOk h' vs'.glue_used vs'.scratch_buf →
         (r = 0xFFFFFFFFFFFFFFFF#64 → F0.Unsat) →
