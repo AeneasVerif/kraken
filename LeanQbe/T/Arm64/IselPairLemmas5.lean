@@ -135,13 +135,15 @@ theorem armCmpOpScrIns_pure {scr o n pa pb dst ci cl scr'}
                 | some _ =>
                   rw [hc] at h
                   exact armCmpDstScr_pure (PureIns.bound 7 (armCmpImmIns?_pure hc) (by decide)) h
-              · cases hc : armCmpImmIns? RegWidth.W32 XReg.X16 0#32 with
-                | none => rw [hc] at h; exact absurd h (by simp)
-                | some _ =>
-                  rw [hc] at h
-                  refine armCmpDstScr_pure (PureIns.bound 7
-                    (PureIns.cons ?_ (armCmpImmIns?_pure hc)) (by decide)) h
-                  exact armExt32I_pure _ n XReg.X16 ra
+              · split at h
+                · exact armCmpDstScr_pure (PureIns.bound 7 (PureIns.single rfl) (by decide)) h
+                · cases hc : armCmpImmIns? RegWidth.W32 XReg.X16 0#32 with
+                  | none => rw [hc] at h; exact absurd h (by simp)
+                  | some _ =>
+                    rw [hc] at h
+                    refine armCmpDstScr_pure (PureIns.bound 7
+                      (PureIns.cons ?_ (armCmpImmIns?_pure hc)) (by decide)) h
+                    exact rfl
           · split at h
             · cases hc : armCmpImmIns? (armWidthOf n) ra cb with
               | some _ =>
@@ -210,13 +212,15 @@ theorem armCmpOpScrIns_pure {scr o n pa pb dst ci cl scr'}
                 | some _ =>
                   rw [hc] at h
                   exact armCmpDstScr_pure (PureIns.bound 7 (armCmpImmIns?_pure hc) (by decide)) h
-              · cases hc : armCmpImmIns? RegWidth.W32 XReg.X16 0#32 with
-                | none => rw [hc] at h; exact absurd h (by simp)
-                | some _ =>
-                  rw [hc] at h
-                  refine armCmpDstScr_pure (PureIns.bound 7
-                    (PureIns.cons ?_ (armCmpImmIns?_pure hc)) (by decide)) h
-                  exact armExt32I_pure _ n XReg.X16 rb
+              · split at h
+                · exact armCmpDstScr_pure (PureIns.bound 7 (PureIns.single rfl) (by decide)) h
+                · cases hc : armCmpImmIns? RegWidth.W32 XReg.X16 0#32 with
+                  | none => rw [hc] at h; exact absurd h (by simp)
+                  | some _ =>
+                    rw [hc] at h
+                    refine armCmpDstScr_pure (PureIns.bound 7
+                      (PureIns.cons ?_ (armCmpImmIns?_pure hc)) (by decide)) h
+                    exact rfl
           · split at h
             · cases hc : armCmpImmIns? (armWidthOf n) rb ca with
               | some _ =>
