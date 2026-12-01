@@ -5,9 +5,11 @@ public import LeanQbe.T.AddrRangeOpt
 public import LeanQbe.T.AddrRangeOptLemmas
 public import LeanQbe.T.AddrRangeOptLemmas0
 public import LeanQbe.T.Asm.Ar
+public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.Elf64Read
 public import LeanQbe.T.Asm.JitImage
+public import LeanQbe.T.Asm.MiniElf64
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.AssumeBitsLemmas
 public import LeanQbe.T.Bedrock2.Flat
@@ -154,6 +156,9 @@ public import LeanQbe.T.Logic.FrameCalc.Std.Region
 public import LeanQbe.T.Logic.FrameCalc.Std.Store
 public import LeanQbe.T.Logic.FrameCalc.Steps
 public import LeanQbe.T.Logic.FrameCalc.Tactic
+public import LeanQbe.T.Logic.FrameCalc.WnfAttr
+public import LeanQbe.T.Logic.FrameCalc.WnfTactics
+public import LeanQbe.T.Logic.FrameCalcUpdNf
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops
@@ -166,6 +171,7 @@ public import LeanQbe.T.Logic.SepTree
 public import LeanQbe.T.Logic.SlabChain
 public import LeanQbe.T.Logic.SlabLayout
 public import LeanQbe.T.Logic.SpecTable
+public import LeanQbe.T.Logic.TailrecLoop
 public import LeanQbe.T.Logic.Vec
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.LoopRotate
@@ -205,6 +211,14 @@ public import LeanQbe.T.MainSplice
 public import LeanQbe.T.MemLoad
 public import LeanQbe.T.MemLoadLemmas
 public import LeanQbe.T.Module
+public import LeanQbe.T.ModuleLink
+public import LeanQbe.T.Native.Arena
+public import LeanQbe.T.Native.NatBytes
+public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Native.Std3Guard
+public import LeanQbe.T.Native.Std3GuardElab
+public import LeanQbe.T.Native.VerifiedImage
+public import LeanQbe.T.Native.VerifiedImageElab
 public import LeanQbe.T.Notation
 public import LeanQbe.T.NotationSugar
 public import LeanQbe.T.Ops

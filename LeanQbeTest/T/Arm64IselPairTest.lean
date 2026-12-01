@@ -1,0 +1,386 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+import LeanQbe.T.Arm64.IselPair
+import LeanQbe.T.Arm64.IselPairLemmas5
+import LeanQbe.T.Arm64.Asm.Roundtrip
+import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.Arm64DirPreds
+meta import LeanQbe.T.Arm64.IselPair
+meta import LeanQbe.T.Arm64.Asm.Encode
+meta import LeanQbe.T.Arm64.Asm.Decode
+meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.Arm64DirPreds
+
+/-!
+# AArch64 Post-ISel Adjacent `STR`/`LDR` -> `STP`/`LDP` Pairing Tests
+
+Verifies `LeanQbe.T.Arm64.IselPair` and `LeanQbe.T.Arm64.IselPairLemmas5`:
+1. Positive pairing (`W64`/`W32`, GPR/`SP`, reversed offset order, `XZR`/`WZR` stores,
+   7-bit scaled offset bounds `[-512, 504]` / `[-256, 252]`, greedy non-overlapping triples).
+2. Negative hazard checks (`LDP` `rt1 == rt2` including `XZR`/`WZR`, `LDP` `rt1 == base`
+   in forward and reversed order, unaligned/out-of-range/non-adjacent/expression/indexed
+   offsets, base mismatches, width mismatches, mixed `STR`/`LDR`, intervening labels/nops).
+3. Post-lowering `pairDirs` label preservation, pair compression, and full `Arm64.Asm`
+   `encodeResolved` / `decode` roundtrip checks + `#print axioms` audit (`<= std3`).
+-/
+
+set_option autoImplicit false
+
+section
+
+namespace LeanQbeTest.T.Arm64IselPairTest
+
+open Lean Meta
+open Kraken.AArch64
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.Asm
+open LeanQbeTest.T.Arm64DirPreds
+
+/-! ## Helpers -/
+
+def gpr (w : RegWidth) (r : XReg) : RegOrZr w := .low (.reg r) w
+def zr (w : RegWidth) : RegOrZr w := .low .XZR w
+def baseReg (r : XReg) : RegOrSp .W64 := .low (.reg r) .W64
+def baseSp : RegOrSp .W64 := .low .SP .W64
+
+def strD (w : RegWidth) (rt : RegOrZr w) (b : RegOrSp .W64) (off : Int) : Directive :=
+  .instr ⟨w, .STR rt (mkUnindexedImm b (Int64.ofInt off))⟩
+
+def ldrD (w : RegWidth) (rt : RegOrZr w) (b : RegOrSp .W64) (off : Int) : Directive :=
+  .instr ⟨w, .LDR rt (.addr (mkUnindexedImm b (Int64.ofInt off)))⟩
+
+def stpD (w : RegWidth) (t1 t2 : RegOrZr w) (b : RegOrSp .W64) (off : Int) : Directive :=
+  .instr ⟨w, .STP t1 t2 (mkUnindexedImm b (Int64.ofInt off))⟩
+
+def ldpD (w : RegWidth) (t1 t2 : RegOrZr w) (b : RegOrSp .W64) (off : Int) : Directive :=
+  .instr ⟨w, .LDP t1 t2 (mkUnindexedImm b (Int64.ofInt off))⟩
+
+def nopD : Directive := .instr ⟨.W64, .NOP⟩
+
+def isStpD : Directive → Bool
+  | .instr ⟨_, .STP ..⟩ => true
+  | _ => false
+
+def isLdpD : Directive → Bool
+  | .instr ⟨_, .LDP ..⟩ => true
+  | _ => false
+
+/-! ## 1. Positive `pairDirs` pairing checks (`W64` & `W32`, GPR & `SP`, reversed, `ZR`, bounds) -/
+
+#guard pairDirs [strD .W64 (gpr .W64 .X1) (baseReg .X10) 0,
+    strD .W64 (gpr .W64 .X2) (baseReg .X10) 8] ==
+  [stpD .W64 (gpr .W64 .X1) (gpr .W64 .X2) (baseReg .X10) 0]
+
+#guard pairDirs [ldrD .W64 (gpr .W64 .X1) (baseReg .X10) 0,
+    ldrD .W64 (gpr .W64 .X2) (baseReg .X10) 8] ==
+  [ldpD .W64 (gpr .W64 .X1) (gpr .W64 .X2) (baseReg .X10) 0]
+
+#guard pairDirs [strD .W64 (gpr .W64 .X3) baseSp 16,
+    strD .W64 (gpr .W64 .X4) baseSp 24] ==
+  [stpD .W64 (gpr .W64 .X3) (gpr .W64 .X4) baseSp 16]
+
+#guard pairDirs [ldrD .W64 (gpr .W64 .X3) baseSp 16,
+    ldrD .W64 (gpr .W64 .X4) baseSp 24] ==
+  [ldpD .W64 (gpr .W64 .X3) (gpr .W64 .X4) baseSp 16]
+
+#guard pairDirs [strD .W32 (gpr .W32 .X1) (baseReg .X10) 0,
+    strD .W32 (gpr .W32 .X2) (baseReg .X10) 4] ==
+  [stpD .W32 (gpr .W32 .X1) (gpr .W32 .X2) (baseReg .X10) 0]
+
+#guard pairDirs [ldrD .W32 (gpr .W32 .X1) baseSp 8,
+    ldrD .W32 (gpr .W32 .X2) baseSp 12] ==
+  [ldpD .W32 (gpr .W32 .X1) (gpr .W32 .X2) baseSp 8]
+
+-- Reversed offset order swaps transfer registers and anchors at `#lo`.
+#guard pairDirs [strD .W64 (gpr .W64 .X2) (baseReg .X10) 24,
+    strD .W64 (gpr .W64 .X1) (baseReg .X10) 16] ==
+  [stpD .W64 (gpr .W64 .X1) (gpr .W64 .X2) (baseReg .X10) 16]
+
+#guard pairDirs [ldrD .W32 (gpr .W32 .X2) baseSp 12,
+    ldrD .W32 (gpr .W32 .X1) baseSp 8] ==
+  [ldpD .W32 (gpr .W32 .X1) (gpr .W32 .X2) baseSp 8]
+
+-- Duplicate `XZR`/`WZR` allowed on `STP`, plus `src == base` on `STP`, plus `rt2 == base` on `LDP`.
+#guard pairDirs [strD .W64 (zr .W64) baseSp 0, strD .W64 (zr .W64) baseSp 8] ==
+  [stpD .W64 (zr .W64) (zr .W64) baseSp 0]
+
+#guard pairDirs [strD .W32 (zr .W32) (baseReg .X10) 4,
+    strD .W32 (zr .W32) (baseReg .X10) 8] ==
+  [stpD .W32 (zr .W32) (zr .W32) (baseReg .X10) 4]
+
+#guard pairDirs [strD .W64 (gpr .W64 .X10) (baseReg .X10) 0,
+    strD .W64 (gpr .W64 .X11) (baseReg .X10) 8] ==
+  [stpD .W64 (gpr .W64 .X10) (gpr .W64 .X11) (baseReg .X10) 0]
+
+#guard pairDirs [ldrD .W64 (gpr .W64 .X11) (baseReg .X10) 0,
+    ldrD .W64 (gpr .W64 .X10) (baseReg .X10) 8] ==
+  [ldpD .W64 (gpr .W64 .X11) (gpr .W64 .X10) (baseReg .X10) 0]
+
+-- Signed 7-bit scaled offset limits (`W64`: `[-512, 504]`, `W32`: `[-256, 252]`).
+#guard pairDirs [strD .W64 (gpr .W64 .X1) (baseReg .X10) (-512),
+    strD .W64 (gpr .W64 .X2) (baseReg .X10) (-504)] ==
+  [stpD .W64 (gpr .W64 .X1) (gpr .W64 .X2) (baseReg .X10) (-512)]
+
+#guard pairDirs [ldrD .W64 (gpr .W64 .X1) baseSp 504,
+    ldrD .W64 (gpr .W64 .X2) baseSp 512] ==
+  [ldpD .W64 (gpr .W64 .X1) (gpr .W64 .X2) baseSp 504]
+
+#guard pairDirs [strD .W32 (gpr .W32 .X1) baseSp (-256),
+    strD .W32 (gpr .W32 .X2) baseSp (-252)] ==
+  [stpD .W32 (gpr .W32 .X1) (gpr .W32 .X2) baseSp (-256)]
+
+#guard pairDirs [ldrD .W32 (gpr .W32 .X1) (baseReg .X10) 252,
+    ldrD .W32 (gpr .W32 .X2) (baseReg .X10) 256] ==
+  [ldpD .W32 (gpr .W32 .X1) (gpr .W32 .X2) (baseReg .X10) 252]
+
+-- Greedy non-overlapping triple and skipping an unpaired prefix.
+#guard pairDirs [strD .W64 (gpr .W64 .X1) baseSp 0,
+    strD .W64 (gpr .W64 .X2) baseSp 8,
+    strD .W64 (gpr .W64 .X3) baseSp 16] ==
+  [stpD .W64 (gpr .W64 .X1) (gpr .W64 .X2) baseSp 0,
+   strD .W64 (gpr .W64 .X3) baseSp 16]
+
+#guard pairDirs [strD .W64 (gpr .W64 .X0) baseSp 0,
+    strD .W64 (gpr .W64 .X1) baseSp 24,
+    strD .W64 (gpr .W64 .X2) baseSp 32] ==
+  [strD .W64 (gpr .W64 .X0) baseSp 0,
+   stpD .W64 (gpr .W64 .X1) (gpr .W64 .X2) baseSp 24]
+
+/-! ## 2. Negative hazard & boundary checks (`pairDirs` must leave untouched) -/
+
+-- `LDP` destination overlap (`rt1 == rt2`, including `XZR`/`WZR`).
+#guard let ds := [ldrD .W64 (gpr .W64 .X1) (baseReg .X10) 0,
+    ldrD .W64 (gpr .W64 .X1) (baseReg .X10) 8]
+  pairDirs ds == ds
+
+#guard let ds := [ldrD .W32 (gpr .W32 .X3) baseSp 0,
+    ldrD .W32 (gpr .W32 .X3) baseSp 4]
+  pairDirs ds == ds
+
+#guard let ds := [ldrD .W64 (zr .W64) baseSp 0, ldrD .W64 (zr .W64) baseSp 8]
+  pairDirs ds == ds
+
+-- `LDP` `rt1 == base` hazard (`W64` & `W32`, forward and reversed offset order).
+#guard let ds := [ldrD .W64 (gpr .W64 .X10) (baseReg .X10) 0,
+    ldrD .W64 (gpr .W64 .X11) (baseReg .X10) 8]
+  pairDirs ds == ds
+
+#guard let ds := [ldrD .W64 (gpr .W64 .X10) (baseReg .X10) 8,
+    ldrD .W64 (gpr .W64 .X11) (baseReg .X10) 0]
+  pairDirs ds == ds
+
+#guard let ds := [ldrD .W32 (gpr .W32 .X10) (baseReg .X10) 0,
+    ldrD .W32 (gpr .W32 .X11) (baseReg .X10) 4]
+  pairDirs ds == ds
+
+-- Out-of-range and unaligned offsets.
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp (-520),
+    strD .W64 (gpr .W64 .X2) baseSp (-512)]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp 512,
+    strD .W64 (gpr .W64 .X2) baseSp 520]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W32 (gpr .W32 .X1) baseSp (-260),
+    strD .W32 (gpr .W32 .X2) baseSp (-256)]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W32 (gpr .W32 .X1) baseSp 256,
+    strD .W32 (gpr .W32 .X2) baseSp 260]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp 4,
+    strD .W64 (gpr .W64 .X2) baseSp 12]
+  pairDirs ds == ds
+
+#guard let ds := [ldrD .W32 (gpr .W32 .X1) baseSp 2,
+    ldrD .W32 (gpr .W32 .X2) baseSp 6]
+  pairDirs ds == ds
+
+-- Non-adjacent, equal offsets, different base, different width, or mixed load/store.
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp 0,
+    strD .W64 (gpr .W64 .X2) baseSp 16]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp 0,
+    strD .W64 (gpr .W64 .X2) baseSp 0]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W64 (gpr .W64 .X1) (baseReg .X10) 0,
+    strD .W64 (gpr .W64 .X2) (baseReg .X11) 8]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp 0,
+    strD .W32 (gpr .W32 .X2) baseSp 4]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp 0,
+    ldrD .W64 (gpr .W64 .X2) baseSp 8]
+  pairDirs ds == ds
+
+-- Non-`int64` expr, `.Pre`/`.Post`, `.reg` address modes, and intervening label/`NOP`.
+#guard let aAdd : AddrExpr :=
+    { base := baseSp, off := .imm { imm := .add (.int64 0) (.int64 8), index := none } }
+  let ds : List Directive :=
+    [strD .W64 (gpr .W64 .X1) baseSp 0, .instr ⟨.W64, .STR (gpr .W64 .X2) aAdd⟩]
+  pairDirs ds == ds
+
+#guard let aPre : AddrExpr :=
+    { base := baseSp, off := .imm { imm := .int64 0, index := some .Pre } }
+  let ds : List Directive :=
+    [.instr ⟨.W64, .STR (gpr .W64 .X1) aPre⟩, strD .W64 (gpr .W64 .X2) baseSp 8]
+  pairDirs ds == ds
+
+#guard let aPost : AddrExpr :=
+    { base := baseSp, off := .imm { imm := .int64 0, index := some .Post } }
+  let ds : List Directive :=
+    [.instr ⟨.W64, .STR (gpr .W64 .X1) aPost⟩, strD .W64 (gpr .W64 .X2) baseSp 8]
+  pairDirs ds == ds
+
+#guard let aReg : AddrExpr :=
+    { base := baseSp
+      off := .reg { reg := ⟨.W32, .low (.reg .X3) .W32⟩, ext := { type := .UXTW, amount := .E0 } } }
+  let ds : List Directive :=
+    [ldrD .W64 (gpr .W64 .X1) baseSp 0, .instr ⟨.W64, .LDR (gpr .W64 .X2) (.addr aReg)⟩]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp 0, .label "L",
+    strD .W64 (gpr .W64 .X2) baseSp 8]
+  pairDirs ds == ds
+
+#guard let ds := [strD .W64 (gpr .W64 .X1) baseSp 0, nopD,
+    strD .W64 (gpr .W64 .X2) baseSp 8]
+  pairDirs ds == ds
+
+/-! ## 3. `Arm64.Asm` `encodeResolved` / `decode` roundtrip on paired instructions -/
+
+private def sampleStp64Neg : ResolvedInstr :=
+  .stp .W64 (gpr .W64 .X1) (gpr .W64 .X2) (baseReg .X10) (-64#7)
+
+private def sampleStp64SpMax : ResolvedInstr :=
+  .stp .W64 (zr .W64) (gpr .W64 .X3) baseSp 63#7
+
+private def sampleLdp32Gpr : ResolvedInstr :=
+  .ldp .W32 (gpr .W32 .X4) (gpr .W32 .X5) (baseReg .X10) (-64#7)
+
+private def sampleLdp32SpMax : ResolvedInstr :=
+  .ldp .W32 (gpr .W32 .X6) (gpr .W32 .X7) baseSp 63#7
+
+theorem stp64Neg_roundtrip :
+    decode (encodeResolved sampleStp64Neg) = some sampleStp64Neg :=
+  decode_encode_eq_some sampleStp64Neg trivial
+
+theorem stp64SpMax_roundtrip :
+    decode (encodeResolved sampleStp64SpMax) = some sampleStp64SpMax :=
+  decode_encode_eq_some sampleStp64SpMax trivial
+
+theorem ldp32Gpr_roundtrip :
+    decode (encodeResolved sampleLdp32Gpr) = some sampleLdp32Gpr :=
+  decode_encode_eq_some sampleLdp32Gpr trivial
+
+theorem ldp32SpMax_roundtrip :
+    decode (encodeResolved sampleLdp32SpMax) = some sampleLdp32SpMax :=
+  decode_encode_eq_some sampleLdp32SpMax trivial
+
+private meta def checkPairedDirsRoundtrip (name : String) (dirs : List Directive) : MetaM Unit := do
+  for d in dirs do
+    match d with
+    | .instr ins =>
+      let ri ← match resolveInstr (fun _ => .ok 0) (fun _ => .ok 0) ins with
+        | .ok r => pure r
+        | .error e => throwError "{name}: resolveInstr failed: {e}"
+      if decode (encodeResolved ri) != some ri then
+        throwError "{name}: roundtrip mismatch for {repr ri}"
+    | _ => pure ()
+
+run_meta do
+  let pairedSamples := pairDirs
+    [ strD .W64 (gpr .W64 .X2) (baseReg .X10) (-504)
+    , strD .W64 (gpr .W64 .X1) (baseReg .X10) (-512)
+    , ldrD .W64 (gpr .W64 .X3) baseSp 504
+    , ldrD .W64 (gpr .W64 .X4) baseSp 512
+    , strD .W32 (zr .W32) (baseReg .X10) (-256)
+    , strD .W32 (zr .W32) (baseReg .X10) (-252)
+    , ldrD .W32 (gpr .W32 .X5) baseSp 252
+    , ldrD .W32 (gpr .W32 .X6) baseSp 256 ]
+  if countDirs isStpD pairedSamples != 2 || countDirs isLdpD pairedSamples != 2 then
+    throwError "pairedSamples expected 2 stp + 2 ldp, got {pairedSamples.length}"
+  checkPairedDirsRoundtrip "pairedSamples" pairedSamples
+
+/-! ## 4. Lowered code pairing, label preservation & binary roundtrip -/
+
+private meta def readU32LE (bs : ByteArray) (off : Nat) : BitVec 32 :=
+  let b0 := bs[off]!.toNat
+  let b1 := bs[off + 1]!.toNat
+  let b2 := bs[off + 2]!.toNat
+  let b3 := bs[off + 3]!.toNat
+  BitVec.ofNat 32 (b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24))
+
+meta def pairStructFn : Fn :=
+  ⟨"pairStruct", [i64, i64, i64], [i64], fun _ _ (p, a, b, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 8)) fun (p8, ()) =>
+    .store (.var a) (.var p) <|
+    .store (.var b) (.var p8) <|
+    .load i64 (.var p) fun v0 =>
+    .load i64 (.var p8) fun v1 =>
+    .let_ (op2 (.add i64) (.var v0) (.var v1)) fun (sum, ()) =>
+    .ret (.var sum, ())⟩
+
+#guard armChk [pairStructFn]
+#guard (pairDirs (armCode [pairStructFn])).filterMap dirLabelOf? ==
+  (armCode [pairStructFn]).filterMap dirLabelOf?
+
+run_meta do
+  let fns := Examples.Kissat.Plain.plain1Module.fns ++ [pairStructFn]
+  let orig := armCode fns
+  let paired := pairDirs orig
+  if paired.filterMap dirLabelOf? != orig.filterMap dirLabelOf? then
+    throwError "pairDirs altered label sequence"
+  let stpPaired := countDirs isStpD paired - countDirs isStpD orig
+  let ldpPaired := countDirs isLdpD paired - countDirs isLdpD orig
+  if paired.length ≥ orig.length || (stpPaired + ldpPaired == 0) then
+    throwError "expected pairDirs compression (orig={orig.length}, paired={paired.length})"
+  let globals := fns.map (·.name)
+  let obj ← match assembleProgram globals paired false with
+    | .ok o => pure o
+    | .error e => throwError "assembleProgram failed on paired Plain1+pairStruct: {e}"
+  let mut off := 0
+  while off < obj.codeEnd do
+    let w := readU32LE obj.text off
+    if (decode w).isNone then
+      throwError "decode failed at paired+0x{off}: {w}"
+    off := off + 4
+  IO.println (s!"OK (Arm64IselPairTest): orig={orig.length}, paired={paired.length}, " ++
+    s!"+stp={stpPaired}, +ldp={ldpPaired}")
+
+/-! ## 5. End-to-end semantic correctness witness & axiom audit (`<= std3`) -/
+
+theorem arm64_lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) (E : Rega.Ext)
+    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf)
+    (hl : Rega.lowerFn armIsa hints E f = .ok origCode)
+    (hc : (pairDirs origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armIsa hints E ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armIsa hints E + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n) :
+    armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  lowerFn_pair_correct host hints E f Γ n nX bound hwf hl hc hu hfr hn hcal hex
+
+#print axioms LeanQbe.T.Arm64.pairDirs_filterMap_label
+#print axioms LeanQbe.T.Arm64.label_mem_pairDirs_iff
+#print axioms LeanQbe.T.Arm64.lowerFn_pair_correct
+#print axioms LeanQbeTest.T.Arm64IselPairTest.stp64Neg_roundtrip
+#print axioms LeanQbeTest.T.Arm64IselPairTest.ldp32Gpr_roundtrip
+#print axioms LeanQbeTest.T.Arm64IselPairTest.arm64_lowerFn_pair_correct
+
+end LeanQbeTest.T.Arm64IselPairTest

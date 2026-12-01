@@ -3,7 +3,8 @@ module
 import LeanQbe.T.LeanLCNF.Sem.H
 import LeanQbe.T.LeanLCNF.Sem.SpecNorm
 import LeanQbe.T.LeanLCNF.LcnfC0Demo
-import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof
+import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
 namespace LeanQbeTest.T.LcnfSemHTest
 

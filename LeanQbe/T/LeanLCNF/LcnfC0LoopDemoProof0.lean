@@ -1,12 +1,12 @@
 module
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
-public import LeanQbe.T.LeanLCNF.LcnfC0FullProof
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof1
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof4
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof5
-public import LeanQbe.T.LeanLCNF.LcnfC0RtProofNv
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
+public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
+public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsProof1
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 public import LeanQbe.T.Logic.C0HeadStep
 public import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.ProofKit

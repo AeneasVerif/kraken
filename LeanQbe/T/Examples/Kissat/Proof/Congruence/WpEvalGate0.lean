@@ -1288,8 +1288,9 @@ theorem ev_unit_wp (Γ : Env)
   c0_call hUnit
   refine ⟨c, F0, F_cur, s, R, rfl, hok.1.1, hok.1.2.1, hok.1.2.2.1, hok.1.2.2.2.1,
     hok.1.2.2.2.2.1, hok.1.2.2.2.2.2.1, hok.1.2.2.2.2.2.2, hok.2.1 ▸ hok.2.2.2.2.1,
-    hok.2.1 ▸ hlit, hent, hm, fun r s' m' hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' hal'
-      htmp' hsb' hrepr' _ hr2 hm' => ?_⟩
+    Or.inr ⟨hok.2.1 ▸ hlit, hent⟩, hm,
+    fun r s' m' hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' hal' htmp' hsb' hrepr' _ hr2 hm' =>
+      ?_⟩
   have hok' := evCoreOk_unit_equiv hok hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' hal'
     hsb' hrepr'
   ev_split

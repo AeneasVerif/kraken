@@ -29,3 +29,9 @@ LeanQbe.T.Arm64.AriscaCertWasmFull LeanQbe.T.Arm64.AriscaCertWasmFull.ariscaArm6
 LeanQbe.T.Arm64.AriscaCertWasmFull LeanQbe.T.Arm64.AriscaCertWasmFull.ariscaArm64WasmFull_linked_scc_chunks_fnSpec
 LeanQbe.T.Arm64.AriscaCertWasmFull LeanQbe.T.Arm64.AriscaCertWasmFull.ariscaArm64WasmFull_linked_certScc_fnSpec
 LeanQbe.T.Arm64.AriscaCertWasmFull LeanQbe.T.Arm64.AriscaCertWasmFull.ariscaArm64WasmFull_bytes_eventually
+LeanQbeTest.T.WasmAuditX64 LeanQbeTest.T.WasmAuditX64.x64_wasm_fnspec
+LeanQbeTest.T.WasmAuditX64 LeanQbeTest.T.WasmAuditX64.x64_wasm_sum_safe
+LeanQbeTest.T.WasmAuditX64 LeanQbeTest.T.WasmAuditX64.x64_wasm_host
+LeanQbeTest.T.WasmAuditArm64 LeanQbeTest.T.WasmAuditArm64.arm_wasm_fnspec
+LeanQbeTest.T.WasmAuditArm64 LeanQbeTest.T.WasmAuditArm64.arm_wasm_sum_safe
+LeanQbeTest.T.WasmAuditArm64 LeanQbeTest.T.WasmAuditArm64.arm_wasm_host

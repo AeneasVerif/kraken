@@ -1,0 +1,894 @@
+#!/usr/bin/env python3
+"""Verify LeanQbe-README.md links, live counts, denylist, manifest claims, and Claims/ hygiene.
+
+Modes:
+  --fast              Fast (<0.5s) preflight checks:
+                        1. Relative markdown link resolution in README
+                        2. Live count tags <!-- count:<id> -->N<!-- /count --> vs manifest globs
+                        3. Unlanded premature-claim denylist above WIP section
+                        4. Manifest claim files, theorem signatures, arbitrary_host, ModuleOk
+                        5. LeanQbe/Claims/**/*.lean hygiene (<=400 lines, 0 sorry/axiom/unsafe, ISA isolation)
+  --verify-headlines  Verify every std3 manifest theorem with headlines_file exists in headlines.d/*.txt.
+
+If neither --fast nor --verify-headlines is passed, runs both.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+
+MANIFEST_REL_PATH = Path("docs/claims_manifest.json")
+CLAIMS_MAX_LINES = 400
+
+_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
+_COUNT_TAG_RE = re.compile(
+    r"<!--\s*count:([A-Za-z0-9_.-]+)\s*-->\s*([0-9]+)\s*<!--\s*/count(?::[A-Za-z0-9_.-]+)?\s*-->"
+)
+_WIP_HEADING_RE = re.compile(
+    r"^\s*#{1,6}\s+(?:work\s+in\s+progress|active\s+workstreams)\b", re.IGNORECASE
+)
+_IN_PROGRESS_SENTENCE_RE = re.compile(
+    r"\b(?:is|are)\s+(?:currently\s+)?(?:in\s+progress|work\s+in\s+progress|wip|unlanded|"
+    r"not\s+yet\s+(?:landed|proved|verified|completed?))\b",
+    re.IGNORECASE,
+)
+_POSITIVE_CLAIM_RE = re.compile(
+    r"\b(?:proved|proven|verified|landed|established|discharged|completed)\b",
+    re.IGNORECASE,
+)
+_FORBIDDEN_CLAIMS_TOKENS_RE = re.compile(
+    r"\b(sorry|admit|axiom|unsafe|native_decide|bv_decide|opaque|partial|"
+    r"ofReduceBool|ofReduceNat|trustCompiler|macro|macro_rules|elab|elab_rules)\b"
+)
+_FORBIDDEN_CLAIMS_ATTR_RE = re.compile(
+    r"@\[[^\]]*\b(?:implemented_by|extern)\b"
+)
+_BARE_PRINT_AXIOMS_ALLOWLIST: frozenset[str] = frozenset()
+_KEY_DEFINITIONS_RE = re.compile(r"\bsection\s+KeyDefinitions\b")
+_ANY_PRINT_AXIOMS_RE = re.compile(r"#print\s+axioms\b")
+_GUARDED_PRINT_AXIOMS_RE = re.compile(
+    r"#guard_msgs(?:\s*\([^)]*\))?\s+in\s+#print\s+axioms\b"
+)
+_VALID_CLAIM_LEVELS = frozenset({"L0", "L1", "L2", "L3", "L4", "L5"})
+_VALID_CLAIM_ARCHES = frozenset({"core", "x64", "arm64"})
+_VALID_CLAIM_STATUSES = frozenset(
+    {"landed", "parametric", "compilation_only", "metatheory_only", "ir_conditional"}
+)
+_IMPORT_STMT_RE = re.compile(
+    r"^\s*(?:(?:public|meta)\s+)*import\s+([A-Za-z0-9_.']+)"
+)
+_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.']*")
+_THEOREM_DECL_RE = re.compile(
+    r"^(?:@\[[^\]]*\]\s*)*(?:(public|protected|private)\s+)?theorem\s+([^\s:(\[{⟨]+)"
+)
+_SCOPE_CMD_RE = re.compile(r"^(namespace|section|end)(?:\s+([^\s]+))?\b")
+_VARIABLE_CMD_RE = re.compile(r"^variable\b(.*)$")
+
+
+def strip_lean_comments_and_strings(src: str) -> str:
+    """Strip Lean line/block comments and string literals, preserving newline positions."""
+    out: list[str] = []
+    n = len(src)
+    i = 0
+    block_depth = 0
+    in_line_comment = False
+    in_string = False
+
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                out.append("\n")
+            else:
+                out.append(" ")
+            i += 1
+            continue
+
+        if block_depth > 0:
+            if ch == "/" and nxt == "-":
+                block_depth += 1
+                out.append("  ")
+                i += 2
+                continue
+            if ch == "-" and nxt == "/":
+                block_depth -= 1
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if ch == "\n" else " ")
+            i += 1
+            continue
+
+        if in_string:
+            if ch == "\\" and i + 1 < n:
+                out.append("\n" if nxt == "\n" else "  ")
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+                out.append(" ")
+                i += 1
+                continue
+            out.append("\n" if ch == "\n" else " ")
+            i += 1
+            continue
+
+        if ch == "-" and nxt == "-":
+            in_line_comment = True
+            out.append("  ")
+            i += 2
+            continue
+        if ch == "/" and nxt == "-":
+            block_depth = 1
+            out.append("  ")
+            i += 2
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(" ")
+            i += 1
+            continue
+
+        out.append(ch)
+        i += 1
+
+    return "".join(out)
+
+
+def _strip_inline_code(line: str) -> str:
+    """Replace markdown inline backtick spans with spaces so code examples are ignored cleanly."""
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] == "`":
+            tick_len = 1
+            while i + tick_len < n and line[i + tick_len] == "`":
+                tick_len += 1
+            closer = "`" * tick_len
+            end = line.find(closer, i + tick_len)
+            if end != -1:
+                out.append(" " * (end + tick_len - i))
+                i = end + tick_len
+                continue
+        out.append(line[i])
+        i += 1
+    return "".join(out)
+
+
+def _iter_readme_lines_outside_fences(text: str) -> list[tuple[int, str]]:
+    """Return 1-based (lineno, line) pairs outside fenced markdown code blocks."""
+    result: list[tuple[int, str]] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for lineno, line in enumerate(text.splitlines(), 1):
+        stripped = line.lstrip()
+        m = re.match(r"^(`{3,}|~{3,})", stripped)
+        if m:
+            marker = m.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+            continue
+        if not in_fence:
+            result.append((lineno, line))
+    return result
+
+
+def check_readme_links(root: Path, readme_path: Path, readme_text: str) -> list[str]:
+    """Check 1: Verify every relative markdown link in README resolves on HEAD."""
+    errors: list[str] = []
+    for lineno, line in _iter_readme_lines_outside_fences(readme_text):
+        cleaned = _strip_inline_code(line)
+        for m in _LINK_RE.finditer(cleaned):
+            raw_target = m.group(1).strip()
+            if not raw_target:
+                continue
+            if raw_target.startswith("<") and ">" in raw_target:
+                raw_target = raw_target[1 : raw_target.index(">")].strip()
+            else:
+                # Strip optional markdown link title: path "title" or path 'title'
+                raw_target = raw_target.split()[0]
+            if not raw_target:
+                continue
+            lower = raw_target.lower()
+            if (
+                lower.startswith("http://")
+                or lower.startswith("https://")
+                or lower.startswith("mailto:")
+                or raw_target.startswith("#")
+            ):
+                continue
+            rel_part = raw_target.split("#", 1)[0].split("?", 1)[0]
+            if not rel_part:
+                continue
+            target = (readme_path.parent / rel_part).resolve()
+            try:
+                target.relative_to(root.resolve())
+            except ValueError:
+                errors.append(
+                    f"{readme_path.relative_to(root)}:{lineno}: relative link escapes repo root: {raw_target}"
+                )
+                continue
+            if not target.exists():
+                errors.append(
+                    f"{readme_path.relative_to(root)}:{lineno}: broken relative link '{raw_target}' "
+                    f"(missing {rel_part})"
+                )
+    return errors
+
+
+def _expand_braces(pattern: str) -> list[str]:
+    """Expand bash-style {a,b} alternatives in a glob pattern."""
+    m = re.search(r"\{([^{}]+)\}", pattern)
+    if not m:
+        return [pattern]
+    prefix = pattern[: m.start()]
+    suffix = pattern[m.end() :]
+    expanded: list[str] = []
+    for alt in m.group(1).split(","):
+        expanded.extend(_expand_braces(prefix + alt + suffix))
+    return expanded
+
+
+def compute_glob_count(root: Path, pattern: str) -> int:
+    """Count unique existing regular files matched by a manifest glob pattern."""
+    matched: set[Path] = set()
+    for subpat in _expand_braces(pattern):
+        for hit in root.glob(subpat):
+            if hit.is_file():
+                matched.add(hit.resolve())
+    return len(matched)
+
+
+def check_live_counts(
+    root: Path, readme_path: Path, readme_text: str, counts_cfg: dict[str, str]
+) -> list[str]:
+    """Check 2: Verify any <!-- count:<id> -->N<!-- /count --> tags match live glob counts."""
+    errors: list[str] = []
+    rel_readme = readme_path.relative_to(root)
+    cache: dict[str, int] = {}
+    for lineno, line in _iter_readme_lines_outside_fences(readme_text):
+        for m in _COUNT_TAG_RE.finditer(line):
+            cid = m.group(1)
+            declared = int(m.group(2))
+            if cid not in counts_cfg:
+                errors.append(f"{rel_readme}:{lineno}: unknown count tag id '{cid}'")
+                continue
+            if cid not in cache:
+                cache[cid] = compute_glob_count(root, counts_cfg[cid])
+            actual = cache[cid]
+            if declared != actual:
+                errors.append(
+                    f"{rel_readme}:{lineno}: stale count tag '{cid}': README says {declared}, "
+                    f"live glob '{counts_cfg[cid]}' matched {actual}"
+                )
+    return errors
+
+
+def _landed_identifiers(root: Path, claims: list[dict[str, Any]]) -> set[str]:
+    """Collect theorem identifiers backed by a 'landed' claim whose file exists on disk."""
+    landed: set[str] = set()
+    for claim in claims:
+        if claim.get("status") != "landed":
+            continue
+        rel_file = claim.get("file", "")
+        if not rel_file or not (root / rel_file).is_file():
+            continue
+        for thm in claim.get("theorems", []):
+            landed.add(thm)
+            landed.add(thm.rsplit(".", 1)[-1])
+        for extra in claim.get("satisfies_identifiers", []):
+            landed.add(extra)
+    return landed
+
+
+def _sentence_for_match(line: str, start: int, end: int) -> str:
+    """Extract the containing sentence substring on a line around [start, end)."""
+    left_dot = max(line.rfind(". ", 0, start), line.rfind("; ", 0, start))
+    s_start = 0 if left_dot == -1 else left_dot + 2
+    right_candidates = [idx for idx in (line.find(". ", end), line.find("; ", end)) if idx != -1]
+    s_end = len(line) if not right_candidates else min(right_candidates) + 1
+    return line[s_start:s_end]
+
+
+def check_unlanded_denylist(
+    root: Path,
+    readme_path: Path,
+    readme_text: str,
+    denylist: list[str],
+    claims: list[dict[str, Any]],
+) -> list[str]:
+    """Check 3: Fail if unlanded denylist terms appear above WIP without a landed manifest entry."""
+    if not denylist:
+        return []
+    errors: list[str] = []
+    rel_readme = readme_path.relative_to(root)
+    landed = _landed_identifiers(root, claims)
+
+    wip_line: int | None = None
+    lines_outside = _iter_readme_lines_outside_fences(readme_text)
+    for lineno, line in lines_outside:
+        if _WIP_HEADING_RE.match(line):
+            wip_line = lineno
+            break
+
+    active_denylist = [ident for ident in denylist if ident not in landed]
+    if not active_denylist:
+        return []
+
+    patterns = [
+        (ident, re.compile(rf"(?<![A-Za-z0-9_.]){re.escape(ident)}(?![A-Za-z0-9_])"))
+        for ident in active_denylist
+    ]
+
+    for lineno, line in lines_outside:
+        if wip_line is not None and lineno >= wip_line:
+            break
+        is_table_row = line.lstrip().startswith("|")
+        for ident, pat in patterns:
+            for m in pat.finditer(line):
+                if not is_table_row:
+                    sentence = _sentence_for_match(line, m.start(), m.end())
+                    if (
+                        _IN_PROGRESS_SENTENCE_RE.search(sentence)
+                        and not _POSITIVE_CLAIM_RE.search(sentence)
+                    ):
+                        continue
+                errors.append(
+                    f"{rel_readme}:{lineno}: unlanded identifier '{ident}' appears above "
+                    f"Work-in-Progress section without a matching landed manifest entry"
+                )
+    return errors
+
+
+def _extract_balanced_sig(lines: list[str], start_idx: int, col_offset: int) -> tuple[str, int]:
+    """Collect a declaration signature starting at (start_idx, col_offset) up to top-level ':=' or 'where'."""
+    depth = 0
+    chunks: list[str] = []
+    n_lines = len(lines)
+    for idx in range(start_idx, n_lines):
+        line = lines[idx]
+        j = col_offset if idx == start_idx else 0
+        line_buf: list[str] = []
+        m_len = len(line)
+        while j < m_len:
+            ch = line[j]
+            nxt = line[j + 1] if j + 1 < m_len else ""
+            if depth == 0:
+                if ch == ":" and nxt == "=":
+                    chunks.append("".join(line_buf))
+                    return "\n".join(chunks), idx
+                if line[j : j + 5] == "where":
+                    prev_ok = j == 0 or not (line[j - 1].isalnum() or line[j - 1] in "_'.")
+                    next_ok = j + 5 == m_len or not (line[j + 5].isalnum() or line[j + 5] in "_'.")
+                    if prev_ok and next_ok:
+                        chunks.append("".join(line_buf))
+                        return "\n".join(chunks), idx
+            if ch in "([{⟨":
+                depth += 1
+            elif ch in ")]}⟩" and depth > 0:
+                depth -= 1
+            line_buf.append(ch)
+            j += 1
+        chunks.append("".join(line_buf))
+    return "\n".join(chunks), n_lines - 1
+
+
+def _split_sig_params_and_return(sig: str) -> tuple[str, str]:
+    """Split a Lean signature at the first top-level ':' (not ':=') into (params, return_type)."""
+    depth = 0
+    n = len(sig)
+    for i, ch in enumerate(sig):
+        if ch in "([{⟨":
+            depth += 1
+        elif ch in ")]}⟩" and depth > 0:
+            depth -= 1
+        elif ch == ":" and depth == 0:
+            nxt = sig[i + 1] if i + 1 < n else ""
+            if nxt != "=":
+                return sig[:i], sig[i + 1 :]
+    return sig, ""
+
+
+def _parse_theorems_in_file(src: str) -> list[dict[str, Any]]:
+    """Parse theorem/public theorem declarations with active section variables and signatures."""
+    stripped = strip_lean_comments_and_strings(src)
+    lines = stripped.splitlines()
+    scopes: list[tuple[str, str | None, list[str]]] = [("file", None, [])]
+    decls: list[dict[str, Any]] = []
+
+    i = 0
+    n_lines = len(lines)
+    while i < n_lines:
+        raw_line = lines[i]
+        s = raw_line.strip()
+        if not s:
+            i += 1
+            continue
+
+        # Handle attribute lines preceding a theorem declaration (`@[simp]\ntheorem ...`)
+        if s.startswith("@[") and "]" in s and not _THEOREM_DECL_RE.match(s):
+            i += 1
+            continue
+
+        m_scope = _SCOPE_CMD_RE.match(s)
+        if m_scope and raw_line == raw_line.lstrip():
+            kind, name = m_scope.group(1), m_scope.group(2)
+            if kind in ("namespace", "section"):
+                scopes.append((kind, name, []))
+            elif kind == "end":
+                if len(scopes) > 1:
+                    if name is None:
+                        scopes.pop()
+                    else:
+                        for idx in range(len(scopes) - 1, 0, -1):
+                            if scopes[idx][1] == name:
+                                del scopes[idx:]
+                                break
+                        else:
+                            scopes.pop()
+            i += 1
+            continue
+
+        m_var = _VARIABLE_CMD_RE.match(s)
+        if m_var and raw_line == raw_line.lstrip():
+            scopes[-1][2].append(m_var.group(1).strip())
+            i += 1
+            continue
+
+        m_thm = _THEOREM_DECL_RE.match(s)
+        if m_thm and (len(raw_line) - len(raw_line.lstrip()) <= 2):
+            vis = m_thm.group(1) or "public"
+            decl_name = m_thm.group(2)
+            col_after_name = (len(raw_line) - len(raw_line.lstrip())) + m_thm.end(2)
+            sig, end_idx = _extract_balanced_sig(lines, i, col_after_name)
+            params, ret_type = _split_sig_params_and_return(sig)
+            ns_parts = [sc[1] for sc in scopes if sc[0] == "namespace" and sc[1]]
+            active_vars = [v for sc in scopes for v in sc[2]]
+            fqn = ".".join(ns_parts + [decl_name]) if ns_parts else decl_name
+            decls.append(
+                {
+                    "lineno": i + 1,
+                    "visibility": vis,
+                    "raw_name": decl_name,
+                    "leaf": decl_name.rsplit(".", 1)[-1],
+                    "fqn": fqn,
+                    "params": "\n".join(active_vars + ([params] if params else [])),
+                    "return_type": ret_type,
+                    "sig": sig,
+                }
+            )
+            i = max(i + 1, end_idx + 1)
+            continue
+
+        i += 1
+
+    return decls
+
+
+def _has_host_quantifier(params_text: str) -> bool:
+    """Check whether signature/section binders quantify over a Kraken Host."""
+    # Match binders in [...], (...), or {...}
+    for open_c, close_c in (("[", "]"), ("(", ")"), ("{", "}")):
+        depth = 0
+        start = -1
+        for idx, ch in enumerate(params_text):
+            if ch == open_c:
+                if depth == 0:
+                    start = idx + 1
+                depth += 1
+            elif ch == close_c and depth > 0:
+                depth -= 1
+                if depth == 0 and start != -1:
+                    inner = params_text[start:idx].strip()
+                    # [Host] or [Kraken.X64.Host]
+                    if open_c == "[" and re.fullmatch(r"(?:[A-Za-z0-9_.]+\.)?Host", inner):
+                        return True
+                    # [... : ...Host] or (... : ...Host) or {... : ...Host}
+                    if ":" in inner:
+                        ty_part = inner.split(":", 1)[1]
+                        if re.search(r"\bHost\b", ty_part):
+                            return True
+                    start = -1
+    return False
+
+
+def _concludes_concrete_fnspec_host(return_type: str) -> str | None:
+    """Detect whether return_type applies FnSpec to a concrete `*.host` expression."""
+    for m in re.finditer(r"\bFnSpec\b", return_type):
+        pos = m.end()
+        n = len(return_type)
+        while pos < n and return_type[pos].isspace():
+            pos += 1
+        if pos >= n:
+            continue
+        atom_start = pos
+        depth = 0
+        while pos < n:
+            ch = return_type[pos]
+            if ch in "([{⟨":
+                depth += 1
+                pos += 1
+                continue
+            if ch in ")]}⟩":
+                if depth > 0:
+                    depth -= 1
+                    pos += 1
+                    continue
+                break
+            if depth == 0 and (ch.isspace() or ch in ",;:=∧"):
+                break
+            pos += 1
+        atom = return_type[atom_start:pos]
+        if atom.strip("()").endswith(".host"):
+            return atom
+    return None
+
+
+def _split_top_level_arrows(expr: str) -> list[str]:
+    """Split a Lean type expression on top-level '→' or '->' arrows."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    i = 0
+    n = len(expr)
+    while i < n:
+        ch = expr[i]
+        if ch in "([{⟨":
+            depth += 1
+        elif ch in ")]}⟩" and depth > 0:
+            depth -= 1
+        elif depth == 0:
+            if ch == "→":
+                parts.append(expr[start:i])
+                start = i + 1
+            elif ch == "-" and i + 1 < n and expr[i + 1] == ">":
+                parts.append(expr[start:i])
+                start = i + 2
+                i += 1
+        i += 1
+    parts.append(expr[start:])
+    return parts
+
+
+def _signature_takes_hypothesis(decl: dict[str, Any], hyp_name: str) -> bool:
+    """Return True if declaration parameters (or arrow antecedents) take `hyp_name`."""
+    pat = re.compile(rf"\b{re.escape(hyp_name)}\b")
+    if pat.search(decl["params"]):
+        return True
+    arrow_parts = _split_top_level_arrows(decl["return_type"])
+    for antecedent in arrow_parts[:-1]:
+        if pat.search(antecedent):
+            return True
+    return False
+
+
+def _match_declaration(decls: list[dict[str, Any]], theorem_name: str) -> dict[str, Any] | None:
+    """Find matching public/protected theorem declaration by FQN, raw name, or stripped leaf."""
+    public_decls = [d for d in decls if d["visibility"] != "private"]
+    leaf = theorem_name.rsplit(".", 1)[-1]
+    for d in public_decls:
+        if d["fqn"] == theorem_name or d["raw_name"] == theorem_name:
+            return d
+    for d in public_decls:
+        if theorem_name.endswith("." + d["raw_name"]) or d["fqn"].endswith("." + theorem_name):
+            return d
+    for d in public_decls:
+        if d["leaf"] == leaf:
+            return d
+    return None
+
+
+def check_manifest_claims(
+    root: Path, claims: list[dict[str, Any]], *, require_v2_meta: bool = False
+) -> list[str]:
+    """Check 4: Validate claim files, metadata, theorem existence, arbitrary_host, and hyps."""
+    errors: list[str] = []
+    parsed_cache: dict[Path, list[dict[str, Any]]] = {}
+
+    for claim in claims:
+        cid = claim.get("id", "<unknown>")
+        status = claim.get("status", "")
+        if require_v2_meta or "status" in claim:
+            if status not in _VALID_CLAIM_STATUSES:
+                errors.append(f"claim '{cid}': invalid status '{status}'")
+        if require_v2_meta or "level" in claim:
+            if claim.get("level") not in _VALID_CLAIM_LEVELS:
+                errors.append(f"claim '{cid}': invalid or missing 'level' ({claim.get('level')!r})")
+        if require_v2_meta or "arch" in claim:
+            if claim.get("arch") not in _VALID_CLAIM_ARCHES:
+                errors.append(f"claim '{cid}': invalid or missing 'arch' ({claim.get('arch')!r})")
+        if require_v2_meta or "verdicts" in claim:
+            verdicts = claim.get("verdicts")
+            if not isinstance(verdicts, list) or not verdicts or not all(
+                isinstance(v, str) and v for v in verdicts
+            ):
+                errors.append(f"claim '{cid}': 'verdicts' must be a non-empty list of strings")
+        if require_v2_meta or "witness" in claim:
+            witness = claim.get("witness")
+            if not isinstance(witness, str) or not witness.strip():
+                errors.append(f"claim '{cid}': 'witness' must be a non-empty string")
+        if status == "parametric":
+            undisch = claim.get("undischarged_for_shipped")
+            if not isinstance(undisch, list) or not undisch:
+                errors.append(
+                    f"claim '{cid}': parametric claim must declare non-empty 'undischarged_for_shipped'"
+                )
+        rel_file = claim.get("file", "")
+        if not rel_file:
+            errors.append(f"claim '{cid}': missing 'file'")
+            continue
+        file_path = root / rel_file
+        if not file_path.is_file():
+            errors.append(f"claim '{cid}': file does not exist: {rel_file}")
+            continue
+        if file_path not in parsed_cache:
+            parsed_cache[file_path] = _parse_theorems_in_file(
+                file_path.read_text(encoding="utf-8")
+            )
+        decls = parsed_cache[file_path]
+
+        theorems = claim.get("theorems", [])
+        if not theorems:
+            errors.append(f"claim '{cid}': 'theorems' list is empty")
+            continue
+
+        layout = claim.get("layout", "")
+        status = claim.get("status", "")
+        forbid_hyps = claim.get("forbid_hypotheses", []) or []
+
+        for thm in theorems:
+            decl = _match_declaration(decls, thm)
+            if decl is None:
+                errors.append(
+                    f"claim '{cid}' ({rel_file}): theorem '{thm}' not found as "
+                    f"theorem/public theorem"
+                )
+                continue
+
+            if layout == "arbitrary_host":
+                if not _has_host_quantifier(decl["params"]):
+                    errors.append(
+                        f"claim '{cid}' ({rel_file}:{decl['lineno']}): '{thm}' is marked "
+                        f"layout='arbitrary_host' but does not quantify over a Host binder"
+                    )
+                bad_host = _concludes_concrete_fnspec_host(decl["return_type"])
+                if bad_host is not None:
+                    errors.append(
+                        f"claim '{cid}' ({rel_file}:{decl['lineno']}): '{thm}' is marked "
+                        f"layout='arbitrary_host' but concludes FnSpec over concrete '{bad_host}'"
+                    )
+
+            if status == "landed" and forbid_hyps:
+                for hyp in forbid_hyps:
+                    if _signature_takes_hypothesis(decl, hyp):
+                        errors.append(
+                            f"claim '{cid}' ({rel_file}:{decl['lineno']}): landed theorem '{thm}' "
+                            f"takes forbidden hypothesis '{hyp}'"
+                        )
+
+    return errors
+
+
+def check_claims_dir_hygiene(root: Path) -> list[str]:
+    """Check 5: Enforce <=400 lines, TCB bans, KeyDefinitions, #guard_msgs, and ISA isolation."""
+    claims_dir = root / "LeanQbe" / "Claims"
+    if not claims_dir.is_dir():
+        return []
+    errors: list[str] = []
+    for path in sorted(claims_dir.rglob("*.lean")):
+        rel = path.relative_to(root)
+        rel_posix = rel.as_posix()
+        raw = path.read_text(encoding="utf-8")
+        lines = raw.splitlines()
+        if len(lines) > CLAIMS_MAX_LINES:
+            errors.append(
+                f"{rel}: Claims/ file has {len(lines)} lines (limit <= {CLAIMS_MAX_LINES})"
+            )
+
+        stripped = strip_lean_comments_and_strings(raw)
+        rel_parts = path.relative_to(claims_dir).parts
+        dir_parts = rel_parts[:-1]
+
+        if not _KEY_DEFINITIONS_RE.search(stripped):
+            errors.append(f"{rel}: Claims/ file missing 'section KeyDefinitions'")
+
+        any_pa = len(_ANY_PRINT_AXIOMS_RE.findall(stripped))
+        guarded_pa = len(_GUARDED_PRINT_AXIOMS_RE.findall(stripped))
+        if rel_posix in _BARE_PRINT_AXIOMS_ALLOWLIST:
+            if any_pa == 0:
+                errors.append(f"{rel}: Claims/ file missing '#print axioms'")
+        else:
+            if guarded_pa == 0:
+                errors.append(f"{rel}: Claims/ file missing '#guard_msgs in #print axioms'")
+            elif any_pa != guarded_pa:
+                errors.append(
+                    f"{rel}: Claims/ file has {any_pa - guarded_pa} bare '#print axioms' "
+                    f"without '#guard_msgs'"
+                )
+
+        for lineno, sline in enumerate(stripped.splitlines(), 1):
+            m_imp = _IMPORT_STMT_RE.match(sline)
+            if m_imp:
+                mod = m_imp.group(1)
+                if "Core" in dir_parts:
+                    if re.search(
+                        r"\bKraken\.(?:X64|AArch64)\b|\b(?:X64|Amd64|Arm64|AArch64)\b|Audit(?:X64|Arm64)\b",
+                        mod,
+                    ):
+                        errors.append(
+                            f"{rel}:{lineno}: Core/ Claims file must not import ISA module '{mod}'"
+                        )
+                if "X64" in dir_parts or "Amd64" in dir_parts:
+                    if re.search(r"Arm64|AArch64", mod, re.IGNORECASE):
+                        errors.append(
+                            f"{rel}:{lineno}: X64/ Claims file must not import Arm64/AArch64 module '{mod}'"
+                        )
+                if "Arm64" in dir_parts or "AArch64" in dir_parts:
+                    if re.search(r"X64|Amd64", mod, re.IGNORECASE):
+                        errors.append(
+                            f"{rel}:{lineno}: Arm64/ Claims file must not import X64/Amd64 module '{mod}'"
+                        )
+                continue
+
+            for tok_m in _FORBIDDEN_CLAIMS_TOKENS_RE.finditer(sline):
+                errors.append(
+                    f"{rel}:{lineno}: forbidden token '{tok_m.group(1)}' in LeanQbe/Claims/"
+                )
+            for attr_m in _FORBIDDEN_CLAIMS_ATTR_RE.finditer(sline):
+                errors.append(
+                    f"{rel}:{lineno}: forbidden attribute '{attr_m.group(0)}' in LeanQbe/Claims/"
+                )
+
+    return errors
+
+
+def _read_headlines_set(headlines_path: Path) -> set[tuple[str, str]]:
+    """Parse `<Module> <constant>` pairs from a scripts/headlines.d/*.txt file."""
+    entries: set[tuple[str, str]] = set()
+    for raw in headlines_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) >= 2:
+            entries.add((parts[0], parts[1]))
+    return entries
+
+
+def check_headlines(root: Path, claims: list[dict[str, Any]]) -> list[str]:
+    """Check 6: Verify every std3 claim has non-empty headlines_file and all theorems appear."""
+    errors: list[str] = []
+    cache: dict[Path, set[tuple[str, str]]] = {}
+
+    for claim in claims:
+        if claim.get("axioms") != "std3":
+            continue
+        cid = claim.get("id", "<unknown>")
+        hfile = (claim.get("headlines_file") or "").strip()
+        if not hfile:
+            errors.append(f"claim '{cid}': std3 claim has empty 'headlines_file'")
+            continue
+        hpath = root / hfile
+        if not hpath.is_file():
+            errors.append(f"claim '{cid}': missing headlines_file '{hfile}'")
+            continue
+        if hpath not in cache:
+            cache[hpath] = _read_headlines_set(hpath)
+        entries = cache[hpath]
+
+        mod = (claim.get("module") or "").strip()
+        for thm in claim.get("theorems", []):
+            if mod:
+                if "." in thm:
+                    found = (mod, thm) in entries
+                else:
+                    found = (mod, thm) in entries or any(
+                        m == mod and c.endswith("." + thm) for m, c in entries
+                    )
+            else:
+                found = any(
+                    c == thm or c.endswith("." + thm) for _, c in entries
+                )
+            if not found:
+                errors.append(
+                    f"claim '{cid}': theorem '{thm}' (module '{mod or '*'}') missing from {hfile}"
+                )
+
+    return errors
+
+
+def run_checks(root: Path, fast: bool, verify_headlines: bool) -> list[str]:
+    """Run requested README/claims checks against `root` and return list of error strings."""
+    manifest_path = root / MANIFEST_REL_PATH
+    if not manifest_path.is_file():
+        return [f"missing manifest file: {MANIFEST_REL_PATH}"]
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"invalid JSON in {MANIFEST_REL_PATH}: {exc}"]
+
+    claims = manifest.get("claims", [])
+    errors: list[str] = []
+
+    if fast:
+        readme_rel = manifest.get("readme", "LeanQbe-README.md")
+        readme_path = root / readme_rel
+        if not readme_path.is_file():
+            errors.append(f"missing README file: {readme_rel}")
+        else:
+            readme_text = readme_path.read_text(encoding="utf-8")
+            errors.extend(check_readme_links(root, readme_path, readme_text))
+            errors.extend(
+                check_live_counts(root, readme_path, readme_text, manifest.get("counts", {}))
+            )
+            errors.extend(
+                check_unlanded_denylist(
+                    root,
+                    readme_path,
+                    readme_text,
+                    manifest.get("unlanded_denylist_in_status_table", []),
+                    claims,
+                )
+            )
+        require_v2 = int(manifest.get("schema_version", 1)) >= 2
+        errors.extend(check_manifest_claims(root, claims, require_v2_meta=require_v2))
+        errors.extend(check_claims_dir_hygiene(root))
+
+    if verify_headlines:
+        errors.extend(check_headlines(root, claims))
+
+    return errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check LeanQbe-README.md claims and manifest.")
+    parser.add_argument("--root", required=True, help="Repository root directory")
+    parser.add_argument("--fast", action="store_true", help="Run fast preflight checks (1-5)")
+    parser.add_argument(
+        "--verify-headlines",
+        action="store_true",
+        help="Verify std3 manifest theorems appear in scripts/headlines.d/*.txt",
+    )
+    args = parser.parse_args(argv)
+
+    run_fast = args.fast or not args.verify_headlines
+    run_headlines = args.verify_headlines or not args.fast
+
+    root = Path(args.root).resolve()
+    errors = run_checks(root, fast=run_fast, verify_headlines=run_headlines)
+    if errors:
+        for err in errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        print(
+            f"check_readme_claims: FAILED ({len(errors)} error(s))",
+            file=sys.stderr,
+        )
+        return 1
+
+    modes = []
+    if run_fast:
+        modes.append("fast")
+    if run_headlines:
+        modes.append("verify-headlines")
+    print(f"check_readme_claims ({'+'.join(modes)}): OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

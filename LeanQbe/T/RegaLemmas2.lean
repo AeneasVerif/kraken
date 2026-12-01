@@ -1445,14 +1445,14 @@ private theorem extractLea64_addImm {G : VCtx} {defs : Trie DefFact}
       | zero =>
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, rfl, rfl, rfl⟩
-        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok vx hmx
+        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
         exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
           simp [hrv, hvx, AddrScale.shift, Int64.toBitVec_ofBitVec, BitVec.add_assoc]⟩
       | succ sh' =>
         simp only [recordAddVarImm, hdx, Nat.beq_eq, Nat.add_one_ne_zero, ↓reduceIte] at h
         obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp h
         cases he
-        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok vx hmx
+        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
         exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
           simp [hrv, hvx, addrScale_ofShift_eq hsc, BitVec.add_assoc]⟩
 
@@ -1513,7 +1513,7 @@ private theorem extractLea64_varVar_aux {G : VCtx} {defs : Trie DefFact}
                 · simp only [hc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hk
                   subst hk
                   obtain ⟨vi, hi, hvy⟩ := hdefs y _ hdy vy hmy
-                  obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2 vx hmx
+                  obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2.1 vx hmx
                   exact ⟨b, idx0, sh0, d1 + d2, rfl, vb, vi, hb, hi, by rw [hvy, hvx]; ac_rfl⟩
               | _ =>
                 rw [hdx] at hk; simp only [Option.some.injEq] at hk; subst hk
@@ -1535,18 +1535,18 @@ private theorem extractLea64_varVar_aux {G : VCtx} {defs : Trie DefFact}
           | some dx => cases dx with
             | addImm64 b2 d2 =>
               simp only [hdx, Option.some.injEq] at hk; subst hk
-              obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2 vy hmy
-              obtain ⟨vb2, hb2, hvx⟩ := (hdefs x _ hdx).2 vx hmx
+              obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2.1 vy hmy
+              obtain ⟨vb2, hb2, hvx⟩ := (hdefs x _ hdx).2.1 vx hmx
               exact ⟨b, b2, 0, d1 + d2, rfl, vb, vb2, hb, hb2, by
                 simp only [BitVec.shiftLeft_zero]; rw [hvy, hvx]; ac_rfl⟩
             | _ =>
               simp only [hdx, Option.some.injEq] at hk; subst hk
-              obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2 vy hmy
+              obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2.1 vy hmy
               exact ⟨b, x, 0, d1, rfl, vb, vx, hb, hmx, by
                 simp only [BitVec.shiftLeft_zero]; rw [hvy]; ac_rfl⟩
           | none =>
             simp only [hdx, Option.some.injEq] at hk; subst hk
-            obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2 vy hmy
+            obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2.1 vy hmy
             exact ⟨b, x, 0, d1, rfl, vb, vx, hb, hmx, by
               simp only [BitVec.shiftLeft_zero]; rw [hvy]; ac_rfl⟩
         | _ => simp at hk
@@ -1670,7 +1670,7 @@ private theorem extractLea64_recAddVarImm {G : VCtx} {defs : Trie DefFact}
       | succ _ =>
         simp only [recordAddVarImm, hdx, Nat.beq_eq, Nat.add_one_ne_zero, ↓reduceIte] at h
         obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp h; cases he
-        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok vx hmx
+        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
         exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
           simp [hrv, hvx, addrScale_ofShift_eq hsc, BitVec.add_assoc]⟩
 
@@ -1725,7 +1725,7 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
                     · simp only [hc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hk
                       subst hk
                       obtain ⟨vi, hi, hvx⟩ := hdefs x _ hdx _ hmx
-                      obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2 _ hmy
+                      obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2.1 _ hmy
                       exact ⟨b, idx0, sh0, d1 + d2, rfl, vb, vi, hb, hi, by
                         rw [hvx, hvy]; ac_rfl⟩
                   | _ =>
@@ -1747,18 +1747,18 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
               | some dy => cases dy with
                 | addImm64 b2 d2 =>
                   simp only [hdy, Option.some.injEq] at hk; subst hk
-                  obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2 _ hmx
-                  obtain ⟨vb2, hb2, hvy⟩ := (hdefs y _ hdy).2 _ hmy
+                  obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2.1 _ hmx
+                  obtain ⟨vb2, hb2, hvy⟩ := (hdefs y _ hdy).2.1 _ hmy
                   exact ⟨b, b2, 0, d1 + d2, rfl, vb, vb2, hb, hb2, by
                     simp only [BitVec.shiftLeft_zero]; rw [hvx, hvy]; ac_rfl⟩
                 | _ =>
                   simp only [hdy, Option.some.injEq] at hk; subst hk
-                  obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2 _ hmx
+                  obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2.1 _ hmx
                   exact ⟨b, y, 0, d1, rfl, vb, _, hb, hmy, by
                     simp only [BitVec.shiftLeft_zero]; rw [hvx]; ac_rfl⟩
               | none =>
                 simp only [hdy, Option.some.injEq] at hk; subst hk
-                obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2 _ hmx
+                obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2.1 _ hmx
                 exact ⟨b, y, 0, d1, rfl, vb, _, hb, hmy, by
                   simp only [BitVec.shiftLeft_zero]; rw [hvx]; ac_rfl⟩
             | _ => simp at hk) hdf h
@@ -1839,7 +1839,7 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
                 Bool.not_true, Bool.false_eq_true] at hext
               split at hext; · cases hext
               obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp hext; cases he
-              obtain ⟨vb, hb, hvx⟩ := hxok.2 vx hmx
+              obtain ⟨vb, hb, hvx⟩ := hxok.2.1 vx hmx
               rw [Nat.mod_eq_of_lt hk] at hwp
               exact ⟨_, vb, hwp, hb, 0#64, by simp, by
                 simp [hvx, addrScale_ofShift_eq hsc, Int64.toBitVec_ofBitVec]⟩
@@ -2262,7 +2262,7 @@ private theorem zextScalePart_ok {G : VCtx} {defs : Trie DefFact}
     | addImm64 z d0 =>
       obtain ⟨idx0, hdz, he⟩ := Option.map_eq_some_iff.mp h
       simp only [Prod.mk.injEq] at he; rcases he with ⟨rfl, rfl, rfl⟩
-      obtain ⟨vz, hz, hvv⟩ := hvok.2 vv hmv
+      obtain ⟨vz, hz, hvv⟩ := hvok.2.1 vv hmv
       obtain ⟨vi32, hi, hvz⟩ := asZext32_ok hdefs hdz vz hz
       exact ⟨vi32, hi, by simp [hvv, hvz]⟩
     | scaleOff z sh0 d0 =>
@@ -2286,7 +2286,7 @@ private theorem baseDispPart_ok {G : VCtx} {defs : Trie DefFact}
     have hvok := hdefs v df hdv
     rw [hdv] at h
     cases df with
-    | addImm64 b0 d0 => rcases h with ⟨rfl, rfl⟩; exact hvok.2 vv hmv
+    | addImm64 b0 d0 => rcases h with ⟨rfl, rfl⟩; exact hvok.2.1 vv hmv
     | _ => simp at h; rcases h with ⟨rfl, rfl⟩; exact ⟨vv, hmv, by simp⟩
 
 private theorem extractLeaZextImm_ok {G : VCtx} {defs : Trie DefFact}
@@ -2326,7 +2326,7 @@ private theorem extractLeaZextImm_ok {G : VCtx} {defs : Trie DefFact}
     | addrSum b i sh d =>
       obtain ⟨⟨rb, ridx, zv⟩, hz, he⟩ := Option.map_eq_some_iff.mp h
       simp only [Prod.mk.injEq] at he; rcases he with ⟨rfl, rfl, rfl, rfl⟩
-      obtain ⟨vb0, vi0, hb0, hi0, hvx⟩ := hdefs x _ hdx vx hmx
+      obtain ⟨vb0, vi0, hb0, hi0, hvx⟩ := (hdefs x _ hdx).1 vx hmx
       obtain ⟨vb, vi, hmb, hmi, hsum⟩ := zextAddrSumVar_ok hdefs hb0 hi0 hz
       refine ⟨vi, hmi, vb, fun _ hb' => by cases hb'; exact hmb, ?_⟩
       simp [hvx, Int64.toBitVec_ofBitVec]

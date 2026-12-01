@@ -83,8 +83,18 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let m4 := loopRotateFlat as' m4a
   let m5a := pathCondOptFlat as' m4
   let m5b := condThreadPassFlat as' m5a
-  let m5 := mergeRetsFlat (lateTailCleanFlat as' (tailDupFlat as' (OptFlatCfg.dcePFlat as'
-    (OptFlatValue.foldFlat as' m5b)) {}))
+  let m5c := tailDupFlat as' (OptFlatCfg.dcePFlat as' (OptFlatValue.foldFlat as' m5b)) {}
+  let doCleanPath := tflatLoops m5c > 0 && tflatSize m5c ≥ 400
+  let m5d := if doCleanPath then
+    OptFlatValue.foldFlat as' (OptFlatLoop.licmPureFlat as'
+      (OptFlatMem.memLoadFlat as' (OptFlatValue.gvnFlat as' m5c)))
+    else m5c
+  let m5e := if doCleanPath then pathCondOptFlat as' m5d else m5d
+  let m5 :=
+    if doCleanPath then
+      mergeRetsFlat (OptFlatCfg.dcePFlat as' (OptFlatValue.foldFlat as' m5e))
+    else
+      mergeRetsFlat (lateTailCleanFlat as' m5c)
   let mf : TFlatFn := ⟨ef.name, as', rs', m5⟩
   let ext := TFlat.ext mf.body
   let code ← match Rega.lowerFlatFn I h ext mf with
@@ -95,11 +105,16 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let tflatTyMidE := mkApp (Lean.mkConst ``LeanQbe.T.TFlat) (listTyToExpr rs')
   let mkM (lbl : String) (v : TFlat rs') : String × Lean.Expr :=
     (lbl, tflatToExpr rs' v)
-  let mLits := #[
-    mkM "m0" m0, mkM "m1" m1, mkM "m2a" m2a, mkM "m2b" m2b, mkM "m2" m2,
-    mkM "m3a" m3a, mkM "m3b" m3b, mkM "m3" m3, mkM "m4a" m4a, mkM "m4" m4,
-    mkM "m5a" m5a, mkM "m5b" m5b, mkM "m5" m5
-  ]
+  let mLits :=
+    let base := #[
+      mkM "m0" m0, mkM "m1" m1, mkM "m2a" m2a, mkM "m2b" m2b, mkM "m2" m2,
+      mkM "m3a" m3a, mkM "m3b" m3b, mkM "m3" m3, mkM "m4a" m4a, mkM "m4" m4,
+      mkM "m5a" m5a, mkM "m5b" m5b
+    ]
+    if doCleanPath then
+      base ++ #[mkM "m5c" m5c, mkM "m5d" m5d, mkM "m5e" m5e, mkM "m5" m5]
+    else
+      base ++ #[mkM "m5" m5]
   let extCtorLit := mkApp2 (Lean.mkConst ``LeanQbe.T.Rega.Ext.mk)
     (listSigToExpr ext.callees) (listSymToExpr ext.exits)
   let hintsListE := Lean.toExpr [h]
@@ -211,9 +226,13 @@ private def emitMidThms (auxNs : Name) (ltE efC : Lean.Expr) (sd : EvalStagedPas
   let mut mNms : Array Name := #[]
   for (lbl, lit) in sd.mLits do
     mNms := mNms.push (← addPrivDef (auxNs ++ Name.mkSimple s!"s_{lbl}") sd.tflatTyMidE lit)
-  let #[m0Nm, m1Nm, m2aNm, m2bNm, m2Nm, m3aNm, m3bNm, m3Nm,
-        m4aNm, m4Nm, m5aNm, m5bNm, m5Nm] := mNms
-    | throwError "emitMidThms: expected 13 mid-stage pass literals"
+  if mNms.size != 13 && mNms.size != 16 then
+    throwError "emitMidThms: expected 13 or 16 mid-stage pass literals"
+  let m0Nm := mNms[0]!; let m1Nm := mNms[1]!; let m2aNm := mNms[2]!
+  let m2bNm := mNms[3]!; let m2Nm := mNms[4]!; let m3aNm := mNms[5]!
+  let m3bNm := mNms[6]!; let m3Nm := mNms[7]!; let m4aNm := mNms[8]!
+  let m4Nm := mNms[9]!; let m5aNm := mNms[10]!; let m5bNm := mNms[11]!
+  let m5Nm := mNms[mNms.size - 1]!
   let efAsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.as) efC
   let efRsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.rs) efC
   let efBodyE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.body) efC
@@ -256,20 +275,65 @@ private def emitMidThms (auxNs : Name) (ltE efC : Lean.Expr) (sd : EvalStagedPas
     (appF ``LeanQbe.T.pathCondOptFlat lAsE lRsE (Lean.mkConst m4Nm)) m5aNm
   let hM5b ← mkEq "h_m5b"
     (appF ``LeanQbe.T.condThreadPassFlat lAsE lRsE (Lean.mkConst m5aNm)) m5bNm
-  let hM5 ← mkEq "h_m5" (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE
-    (appF ``LeanQbe.T.lateTailCleanFlat lAsE lRsE
-      (mkApp4 (Lean.mkConst ``LeanQbe.T.tailDupFlat) lAsE lRsE
+  let pf ←
+    if mNms.size == 16 then
+      let m5cNm := mNms[12]!; let m5dNm := mNms[13]!; let m5eNm := mNms[14]!
+      let hM5c ← mkEq "h_m5c" (mkApp4 (Lean.mkConst ``LeanQbe.T.tailDupFlat) lAsE lRsE
         (appF ``LeanQbe.T.OptFlatCfg.dcePFlat lAsE lRsE
           (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m5bNm)))
-        (Lean.mkConst ``LeanQbe.T.TailDup.defaultConfig)))) m5Nm
-  let pf := mkAppN (Lean.mkConst `LeanQbe.T.midStageFlat_eq)
-    #[ltE, efC, Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
-      Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,
-      Lean.mkConst m4aNm, Lean.mkConst m4Nm, Lean.mkConst m5aNm, Lean.mkConst m5bNm,
-      Lean.mkConst m5Nm, Lean.mkConst hM0, Lean.mkConst hM1, Lean.mkConst hM2a,
-      Lean.mkConst hM2b, Lean.mkConst hM2, Lean.mkConst hM3a, Lean.mkConst hM3b,
-      Lean.mkConst hM3, Lean.mkConst hM4a, Lean.mkConst hM4, Lean.mkConst hM5a,
-      Lean.mkConst hM5b, Lean.mkConst hM5]
+        (Lean.mkConst ``LeanQbe.T.TailDup.defaultConfig)) m5cNm
+      let loopsE := mkApp2 (Lean.mkConst ``LeanQbe.T.tflatLoops) lRsE (Lean.mkConst m5cNm)
+      let sizeE := mkApp2 (Lean.mkConst ``LeanQbe.T.tflatSize) lRsE (Lean.mkConst m5cNm)
+      let gt0E := mkApp2 (Lean.mkConst ``decide)
+        (mkApp4 (Lean.mkConst ``GT.gt [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLTNat)
+          loopsE (mkNatLit 0))
+        (mkApp2 (Lean.mkConst ``Nat.decLt) (mkNatLit 0) loopsE)
+      let ge32E := mkApp2 (Lean.mkConst ``decide)
+        (mkApp4 (Lean.mkConst ``GE.ge [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat)
+          sizeE (mkNatLit 32))
+        (mkApp2 (Lean.mkConst ``Nat.decLe) (mkNatLit 32) sizeE)
+      let ge400E := mkApp2 (Lean.mkConst ``decide)
+        (mkApp4 (Lean.mkConst ``GE.ge [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat)
+          sizeE (mkNatLit 400))
+        (mkApp2 (Lean.mkConst ``Nat.decLe) (mkNatLit 400) sizeE)
+      let hG ← addPrivEq (auxNs ++ `h_m5g) (Lean.mkConst ``Bool)
+        (mkApp2 (Lean.mkConst ``or) gt0E ge32E) (Lean.mkConst ``Bool.true)
+      let hP ← addPrivEq (auxNs ++ `h_m5p) (Lean.mkConst ``Bool)
+        (mkApp2 (Lean.mkConst ``and) gt0E ge400E) (Lean.mkConst ``Bool.true)
+      let hM5d ← mkEq "h_m5d" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
+        (appF ``LeanQbe.T.OptFlatLoop.licmPureFlat lAsE lRsE
+          (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE
+            (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m5cNm))))) m5dNm
+      let hM5e ← mkEq "h_m5e"
+        (appF ``LeanQbe.T.pathCondOptFlat lAsE lRsE (Lean.mkConst m5dNm)) m5eNm
+      let hM5 ← mkEq "h_m5" (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE
+        (appF ``LeanQbe.T.OptFlatCfg.dcePFlat lAsE lRsE
+          (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m5eNm)))) m5Nm
+      pure <| mkAppN (Lean.mkConst `LeanQbe.T.midStageFlat_eq_clean_path)
+        #[ltE, efC, Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
+          Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,
+          Lean.mkConst m4aNm, Lean.mkConst m4Nm, Lean.mkConst m5aNm, Lean.mkConst m5bNm,
+          Lean.mkConst m5cNm, Lean.mkConst m5dNm, Lean.mkConst m5eNm,
+          Lean.mkConst m5Nm, Lean.mkConst hM0, Lean.mkConst hM1, Lean.mkConst hM2a,
+          Lean.mkConst hM2b, Lean.mkConst hM2, Lean.mkConst hM3a, Lean.mkConst hM3b,
+          Lean.mkConst hM3, Lean.mkConst hM4a, Lean.mkConst hM4, Lean.mkConst hM5a,
+          Lean.mkConst hM5b, Lean.mkConst hM5c, Lean.mkConst hG, Lean.mkConst hP,
+          Lean.mkConst hM5d, Lean.mkConst hM5e, Lean.mkConst hM5]
+    else
+      let hM5 ← mkEq "h_m5" (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE
+        (appF ``LeanQbe.T.lateTailCleanFlat lAsE lRsE
+          (mkApp4 (Lean.mkConst ``LeanQbe.T.tailDupFlat) lAsE lRsE
+            (appF ``LeanQbe.T.OptFlatCfg.dcePFlat lAsE lRsE
+              (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m5bNm)))
+            (Lean.mkConst ``LeanQbe.T.TailDup.defaultConfig)))) m5Nm
+      pure <| mkAppN (Lean.mkConst `LeanQbe.T.midStageFlat_eq)
+        #[ltE, efC, Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
+          Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,
+          Lean.mkConst m4aNm, Lean.mkConst m4Nm, Lean.mkConst m5aNm, Lean.mkConst m5bNm,
+          Lean.mkConst m5Nm, Lean.mkConst hM0, Lean.mkConst hM1, Lean.mkConst hM2a,
+          Lean.mkConst hM2b, Lean.mkConst hM2, Lean.mkConst hM3a, Lean.mkConst hM3b,
+          Lean.mkConst hM3, Lean.mkConst hM4a, Lean.mkConst hM4, Lean.mkConst hM5a,
+          Lean.mkConst hM5b, Lean.mkConst hM5]
   let ty := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) flatTy
     (mkApp2 (Lean.mkConst ``LeanQbe.T.midStageFlat) ltE efC) mfC
   let hMfNm ← addPrivThm (auxNs ++ `h_mf) ty pf

@@ -17,6 +17,8 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import c0_layout  # noqa: E402
+import check_readme_claims as crc  # noqa: E402
+import l2_audit  # noqa: E402
 from lean_imports import parse_imports_text, strip_lean_code  # noqa: E402
 
 
@@ -287,13 +289,9 @@ class TestPreflightGuards(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
                 self.assertIn("not Base.lean", res.stderr)
 
-        # Adding a NEW `: Spec` in Config/Base.lean must still fail.
+        # Adding a `: Spec` (including former `wmGetSpec`) in Config/Base.lean must fail.
         res_cfg_new = _run_preflight(
-            {
-                "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": (
-                    "module\n@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n"
-                )
-            },
+            {"LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": "module\n"},
             {
                 "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": (
                     "module\n"
@@ -304,9 +302,9 @@ class TestPreflightGuards(unittest.TestCase):
         )
         self.assertNotEqual(res_cfg_new.returncode, 0)
         self.assertIn("newUnexpectedSpec", res_cfg_new.stderr)
+        self.assertIn("wmGetSpec", res_cfg_new.stderr)
 
-        # Valid Base.lean helpers (including `(s : Spec ...)` param), grandfathered
-        # `wmGetSpec`/`wmSetSpec` in Spec/Config/Base.lean, and per-fn Spec files must pass.
+        # Valid Base.lean helpers (including `(s : Spec ...)` param) and per-fn Spec files must pass.
         res_ok = _run_preflight(
             {"README.md": "ok\n"},
             {
@@ -319,13 +317,19 @@ class TestPreflightGuards(unittest.TestCase):
                     "end\n"
                 ),
                 "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": (
-                    "module\n"
-                    "@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n"
-                    "@[expose] def wmSetSpec : Spec [i64, i64, i64] [] := id\n"
+                    "module\npublic section\n@[expose] def cfgOk (n : Nat) : Prop := n > 0\nend\n"
                 ),
                 "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean": (
                     "module\n"
                     "@[expose] def tiersInitSpec : Spec [i64] [] := id\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_get_watermark.lean": (
+                    "module\n"
+                    "@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_set_watermark.lean": (
+                    "module\n"
+                    "@[expose] def wmSetSpec : Spec [i64, i64, i64] [] := id\n"
                 ),
             },
         )
@@ -708,19 +712,28 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertEqual(res_gf_fixed.returncode, 0, res_gf_fixed.stdout + res_gf_fixed.stderr)
 
     def test_r10_legacy_ratchet_and_new_legacy_wp_ban(self) -> None:
-        # (e) Arisca/Proof/Poly1.lean +1 line above baseline (848) -> FAIL; -10 lines -> PASS.
-        poly1 = "LeanQbe/T/Examples/Arisca/Proof/Poly1.lean"
-        base_lines = ["module"] + [f"-- line {i}" for i in range(847)]
+        # (e) Self-contained legacy ratchet fixture: +1 line above baseline -> FAIL; -10 lines -> PASS.
+        legacy_path = "LeanQbe/T/Examples/Arisca/Proof/SynthLegacy.lean"
+        base_loc = 120
+        base_lines = ["module"] + [f"-- line {i}" for i in range(base_loc - 1)]
+        synth_baseline = {legacy_path: base_loc}
+        synth_baseline_txt = json.dumps(synth_baseline, indent=2) + "\n"
         res_grow = _run_preflight(
-            {poly1: "\n".join(base_lines) + "\n"},
-            {poly1: "\n".join(base_lines + ["-- extra"]) + "\n"},
+            {
+                legacy_path: "\n".join(base_lines) + "\n",
+                "scripts/c0_legacy_baseline.json": synth_baseline_txt,
+            },
+            {legacy_path: "\n".join(base_lines + ["-- extra"]) + "\n"},
         )
         self.assertNotEqual(res_grow.returncode, 0, res_grow.stdout + res_grow.stderr)
-        self.assertIn("legacy file grew from 848 to 849 LOC", res_grow.stderr)
+        self.assertIn(f"legacy file grew from {base_loc} to {base_loc + 1} LOC", res_grow.stderr)
 
         res_shrink = _run_preflight(
-            {poly1: "\n".join(base_lines) + "\n"},
-            {poly1: "\n".join(base_lines[:-10]) + "\n"},
+            {
+                legacy_path: "\n".join(base_lines) + "\n",
+                "scripts/c0_legacy_baseline.json": synth_baseline_txt,
+            },
+            {legacy_path: "\n".join(base_lines[:-10]) + "\n"},
         )
         self.assertEqual(res_shrink.returncode, 0, res_shrink.stdout + res_shrink.stderr)
 
@@ -763,13 +776,14 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertEqual(res_shim.returncode, 0, res_shim.stdout + res_shim.stderr)
 
         # Bumping baseline JSON without `C0-Legacy-Growth:` commit trailer -> FAIL; with trailer -> PASS.
-        base_json = json.loads((SCRIPTS_DIR / "c0_legacy_baseline.json").read_text(encoding="utf-8"))
-        bumped_json = dict(base_json)
-        bumped_json[poly1] = base_json[poly1] + 1
+        bumped_json = {legacy_path: base_loc + 1}
         res_no_trailer = _run_preflight(
-            {poly1: "\n".join(base_lines) + "\n"},
             {
-                poly1: "\n".join(base_lines + ["-- extra"]) + "\n",
+                legacy_path: "\n".join(base_lines) + "\n",
+                "scripts/c0_legacy_baseline.json": synth_baseline_txt,
+            },
+            {
+                legacy_path: "\n".join(base_lines + ["-- extra"]) + "\n",
                 "scripts/c0_legacy_baseline.json": json.dumps(bumped_json, indent=2) + "\n",
             },
         )
@@ -777,9 +791,12 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertIn("C0-Legacy-Growth:", res_no_trailer.stderr)
 
         res_with_trailer = _run_preflight(
-            {poly1: "\n".join(base_lines) + "\n"},
             {
-                poly1: "\n".join(base_lines + ["-- extra"]) + "\n",
+                legacy_path: "\n".join(base_lines) + "\n",
+                "scripts/c0_legacy_baseline.json": synth_baseline_txt,
+            },
+            {
+                legacy_path: "\n".join(base_lines + ["-- extra"]) + "\n",
                 "scripts/c0_legacy_baseline.json": json.dumps(bumped_json, indent=2) + "\n",
             },
             commit_msg="chore: temporary growth\n\nC0-Legacy-Growth: test approved growth\n",
@@ -1059,6 +1076,310 @@ class TestPreflightGuards(unittest.TestCase):
 
         audit = c0_layout.audit_scopes(REPO_ROOT)
         self.assertTrue(audit["ok"], f"Unexpected audit violations: {audit['violations']}")
+
+
+class TestNativeStaticGuard(unittest.TestCase):
+    """Positive and negative regression tests for `native/check.sh --static-only`."""
+
+    def _run_native_static(self, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+            (root / "lean-toolchain").write_text("leanprover/lean4:nightly-2026-11-08\n", encoding="utf-8")
+            (root / "native" / "lean-toolchain").parent.mkdir(parents=True, exist_ok=True)
+            (root / "native" / "lean-toolchain").write_text(
+                "leanprover/lean4:nightly-2026-11-08\n", encoding="utf-8"
+            )
+            chk = root / "native" / "check.sh"
+            chk.write_text((REPO_ROOT / "native" / "check.sh").read_text(encoding="utf-8"), encoding="utf-8")
+            for rel, body in files.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+            return subprocess.run(
+                ["bash", str(chk), "--static-only"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_native_static_guard_rejects_violations(self) -> None:
+        good_native = (
+            "module\n"
+            '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+            "private opaque okPrim : IO Unit\n"
+        )
+        ok = self._run_native_static({"native/LeanQbeNative.lean": good_native})
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+        bad_imp = self._run_native_static(
+            {"native/LeanQbeNative.lean": "module\nimport LeanQbe.T.IL\n" + good_native[7:]}
+        )
+        self.assertNotEqual(bad_imp.returncode, 0)
+        self.assertIn("must import Init only", bad_imp.stderr)
+
+        bad_pub = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": (
+                    'module\n@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+                    "opaque badPub : IO Unit\n"
+                )
+            }
+        )
+        self.assertNotEqual(bad_pub.returncode, 0)
+        self.assertIn("must be `private`", bad_pub.stderr)
+
+        bad_rc = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": (
+                    'module\n@[extern c inline "({ lean_dec_ref(#1); lean_io_result_mk_ok(lean_box(0)); })"]\n'
+                    "private opaque badRc (x : ByteArray) : IO Unit\n"
+                )
+            }
+        )
+        self.assertNotEqual(bad_rc.returncode, 0)
+        self.assertIn("forbidden refcount op", bad_rc.stderr)
+
+        bad_digraph = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": (
+                    'module\n@[extern c inline "({ %:if 1\\n lean_io_result_mk_ok(lean_box(0)); %:endif\\n })"]\n'
+                    "private opaque badDg : IO Unit\n"
+                )
+            }
+        )
+        self.assertNotEqual(bad_digraph.returncode, 0)
+        self.assertIn("forbidden `%:` digraph", bad_digraph.stderr)
+
+        many_lines = "\n".join(f"  int x{i} = {i};" for i in range(42))
+        bad_cap = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": (
+                    f'module\n@[extern c inline "({{\n{many_lines}\n  lean_io_result_mk_ok(lean_box(0));\n}})"]\n'
+                    "private opaque badCap : IO Unit\n"
+                )
+            }
+        )
+        self.assertNotEqual(bad_cap.returncode, 0)
+        self.assertIn("exceeds <= 40 limit", bad_cap.stderr)
+
+        bad_import_all = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "LeanQbeTest/T/Bypass.lean": "module\nimport all LeanQbeNative\n",
+            }
+        )
+        self.assertNotEqual(bad_import_all.returncode, 0)
+        self.assertIn("forbidden `import all LeanQbeNative`", bad_import_all.stderr)
+
+        bad_root_collision = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/LeanQbe/Collision.lean": "module\ndef x : Nat := 1\n",
+            }
+        )
+        self.assertNotEqual(bad_root_collision.returncode, 0)
+        self.assertIn("collides with root LeanQbe", bad_root_collision.stderr)
+
+
+class TestL2AuditNativeExclusion(unittest.TestCase):
+    """Covers `scripts/l2_audit.py` `native/` exemptions, target planning, and static checks."""
+
+    def _init_repo(self, root: Path, files: dict[str, str]) -> str:
+        _git(root, "init", "-b", "leanqbe/main")
+        _git(root, "config", "user.name", "Test")
+        _git(root, "config", "user.email", "test@example.com")
+        _git(root, "config", "commit.gpgsign", "false")
+        for rel, body in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body, encoding="utf-8")
+        _git(root, "add", "-A")
+        _git(root, "commit", "-m", "base")
+        return _git(root, "rev-parse", "HEAD").stdout.strip()
+
+    def _commit_files(self, root: Path, files: dict[str, str], msg: str) -> str:
+        for rel, body in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body, encoding="utf-8")
+        _git(root, "add", "-A")
+        _git(root, "commit", "-m", msg)
+        return _git(root, "rev-parse", "HEAD").stdout.strip()
+
+    def test_audit_lean_text_exempts_native_extern_only(self) -> None:
+        clean_native = (
+            "module\n"
+            "import Init\n"
+            '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+            "private opaque okPrim : IO Unit\n"
+        )
+        rep_ok = l2_audit.audit_lean_text("native/LeanQbeNative.lean", clean_native)
+        self.assertEqual(rep_ok["banned_hits"], [])
+
+        # Real banned tokens, @[implemented_by], and width violations in native/ still fail.
+        bad_mixed = (
+            "module\n"
+            '@[extern "foo", implemented_by bar] private opaque p1 : Nat\n'
+            '@[extern "bar"] private def p2 : Nat := sorry\n'
+            "axiom badAx : False\n"
+            f"def wide : String := \"{'x' * 105}\"\n"
+        )
+        rep_bad = l2_audit.audit_lean_text("native/LeanQbeNative.lean", bad_mixed)
+        hit_lines = [h["line"] for h in rep_bad["banned_hits"]]
+        self.assertEqual(hit_lines, [2, 3, 4])
+        self.assertEqual(len(rep_bad["long_lines"]), 1)
+
+        # Non-native files still ban @[extern].
+        rep_root = l2_audit.audit_lean_text(
+            "LeanQbe/T/BadExtern.lean",
+            'module\n@[extern "foo"] private opaque bad : Nat\n',
+        )
+        self.assertEqual([h["line"] for h in rep_root["banned_hits"]], [2])
+
+    def test_run_audit_excludes_native_targets_and_runs_native_check(self) -> None:
+        tc = "leanprover/lean4:nightly-2026-11-08\n"
+        native_check_src = (REPO_ROOT / "native" / "check.sh").read_text(encoding="utf-8")
+        good_native = (
+            "module\n"
+            "import Init\n"
+            '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+            "private opaque okPrim : IO Unit\n"
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            base_sha = self._init_repo(
+                repo,
+                {
+                    "lean-toolchain": tc,
+                    "LeanQbe.lean": "module\n",
+                    "scripts/sync_hubs.py": "import sys\nsys.exit(0)\n",
+                    "scripts/check_firewall.py": "import sys\nprint('{}')\nsys.exit(0)\n",
+                },
+            )
+
+            # 1. Clean native-only change: ok=True, native_check=pass, build_targets=[].
+            native_only_sha = self._commit_files(
+                repo,
+                {
+                    "native/lean-toolchain": tc,
+                    "native/check.sh": native_check_src,
+                    "native/lakefile.toml": 'name = "leanqbe_native"\n',
+                    "native/LeanQbeNative.lean": good_native,
+                    "native/Test/NativeTest.lean": "module\nimport LeanQbeNative\n",
+                },
+                "add native package",
+            )
+            rep_native = l2_audit.run_audit(
+                repo,
+                base_sha,
+                native_only_sha,
+                main_ref=base_sha,
+                worktree_pool=None,
+                dry_run=True,
+            )
+            self.assertTrue(rep_native["ok"], rep_native)
+            st_n = rep_native["steps"]
+            self.assertEqual(st_n["static_hygiene"]["status"], "pass")
+            self.assertEqual(st_n["native_check"]["status"], "pass")
+            self.assertEqual(st_n["rdeps_canary"]["build_targets"], [])
+
+            # 2. Mixed native/ + root LeanQbe/ change: only root targets planned.
+            mixed_sha = self._commit_files(
+                repo,
+                {"LeanQbe/T/Native/Spec.lean": "module\ndef ok : Nat := 1\n"},
+                "add root spec",
+            )
+            rep_mixed = l2_audit.run_audit(
+                repo,
+                base_sha,
+                mixed_sha,
+                main_ref=base_sha,
+                worktree_pool=None,
+                dry_run=True,
+            )
+            self.assertTrue(rep_mixed["ok"], rep_mixed)
+            self.assertEqual(
+                rep_mixed["steps"]["rdeps_canary"]["build_targets"],
+                ["LeanQbe.T.Native.Spec"],
+            )
+
+            # 3. Non-native change: native_check is skipped.
+            rep_non_native = l2_audit.run_audit(
+                repo,
+                native_only_sha,
+                mixed_sha,
+                main_ref=native_only_sha,
+                worktree_pool=None,
+                dry_run=True,
+            )
+            self.assertTrue(rep_non_native["ok"], rep_non_native)
+            self.assertEqual(rep_non_native["steps"]["native_check"]["status"], "skip")
+
+            # 4. Illicit @[extern] in native/Test/*.lean passes root exemption but fails native_check.
+            bad_extern_sha = self._commit_files(
+                repo,
+                {
+                    "native/Test/NativeTest.lean": (
+                        'module\n@[extern c inline "0"] private opaque illicit : Nat\n'
+                    )
+                },
+                "bad extern outside Native.lean",
+            )
+            rep_bad_native = l2_audit.run_audit(
+                repo,
+                native_only_sha,
+                bad_extern_sha,
+                main_ref=native_only_sha,
+                worktree_pool=None,
+                dry_run=True,
+            )
+            self.assertFalse(rep_bad_native["ok"])
+            self.assertEqual(rep_bad_native["failed_steps"], ["native_check"])
+            self.assertIn("only allowed in native/LeanQbeNative.lean", rep_bad_native["steps"]["native_check"]["output"])
+
+    def test_claims_dir_bans_opaque_partial_extern_implemented_by_reducebool_macro(self) -> None:
+        bad_cases = [
+            ("opaque", "opaque hidden : Nat", "forbidden token 'opaque'"),
+            ("partial", "partial def loop : Nat := loop", "forbidden token 'partial'"),
+            ("implemented_by", "@[implemented_by fooImpl] def foo : Nat := 0", "forbidden attribute '@[implemented_by'"),
+            ("extern", '@[extern "c_fn"] def bar : Nat := 0', "forbidden attribute '@[extern'"),
+            ("ofReduceBool", "theorem t : True := Lean.ofReduceBool true rfl", "forbidden token 'ofReduceBool'"),
+            ("trustCompiler", "theorem t : True := Lean.trustCompiler", "forbidden token 'trustCompiler'"),
+            ("macro", 'macro "my_tac" : tactic => `(tactic| trivial)', "forbidden token 'macro'"),
+        ]
+        for label, snippet, expected in bad_cases:
+            with self.subTest(label=label):
+                with tempfile.TemporaryDirectory() as td:
+                    root = Path(td)
+                    p = root / "LeanQbe" / "Claims" / "Core" / "Bad.lean"
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text(
+                        "section KeyDefinitions\nend KeyDefinitions\n"
+                        f"{snippet}\n"
+                        "#guard_msgs in #print axioms t\n",
+                        encoding="utf-8",
+                    )
+                    errs = crc.check_claims_dir_hygiene(root)
+                    self.assertTrue(any(expected in e for e in errs), errs)
+
+        # Partial bare #print axioms mixed with #guard_msgs must also be rejected.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            p = root / "LeanQbe" / "Claims" / "Core" / "Mixed.lean"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(
+                "section KeyDefinitions\nend KeyDefinitions\n"
+                "theorem a : True := trivial\n"
+                "theorem b : True := trivial\n"
+                "#guard_msgs in #print axioms a\n"
+                "#print axioms b\n",
+                encoding="utf-8",
+            )
+            errs = crc.check_claims_dir_hygiene(root)
+            self.assertTrue(any("bare '#print axioms'" in e for e in errs), errs)
 
 
 if __name__ == "__main__":

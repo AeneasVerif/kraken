@@ -31,6 +31,30 @@ public import LeanQbe.T.Amd64.Asm.Lower
 public import LeanQbe.T.Amd64.Asm.LowerSound
 public import LeanQbe.T.Amd64.Asm.Resolved
 public import LeanQbe.T.Amd64.Asm.Roundtrip
+public import LeanQbe.T.Amd64.AsmV2.Codec
+public import LeanQbe.T.Amd64.AsmV2.DecodeEnv
+public import LeanQbe.T.Amd64.AsmV2.DecodeSound
+public import LeanQbe.T.Amd64.AsmV2.FramingLemmas
+public import LeanQbe.T.Amd64.AsmV2.InstrSound
+public import LeanQbe.T.Amd64.AsmV2.InstrSound2
+public import LeanQbe.T.Amd64.AsmV2.InstrSound3
+public import LeanQbe.T.Amd64.AsmV2.InstrSound4
+public import LeanQbe.T.Amd64.AsmV2.InstrSound5
+public import LeanQbe.T.Amd64.AsmV2.InstrSound6
+public import LeanQbe.T.Amd64.AsmV2.NativeBridge
+public import LeanQbe.T.Amd64.AsmV2.OpRoleSound
+public import LeanQbe.T.Amd64.AsmV2.PacketSound
+public import LeanQbe.T.Amd64.AsmV2.RuleTable
+public import LeanQbe.T.Amd64.AsmV2.RuleTableData
+public import LeanQbe.T.Amd64.AsmV2.Sound
+public import LeanQbe.T.Amd64.AsmV2.XedMatchesKraken
+public import LeanQbe.T.Amd64.AsmV2.XedSpec
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetText
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextAlu
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextAlu2
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextCc
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextMisc1
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextMisc2
 public import LeanQbe.T.Amd64.Base
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Amd64.Bignum
@@ -39,6 +63,8 @@ public import LeanQbe.T.Amd64.BitblastAriscaCert
 public import LeanQbe.T.Amd64.BitblastFidelityParam
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
 public import LeanQbe.T.Amd64.ChaCha
+public import LeanQbe.T.Amd64.CollatzAsmDemo
+public import LeanQbe.T.Amd64.CollatzNative
 public import LeanQbe.T.Amd64.DebugAsm
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.FrameLemmas
@@ -95,6 +121,7 @@ public import LeanQbe.T.Amd64.LcnfC0TreeDemoCertX64
 public import LeanQbe.T.Amd64.LinkRec
 public import LeanQbe.T.Amd64.Litmus
 public import LeanQbe.T.Amd64.LratBytes
+public import LeanQbe.T.Amd64.NativeBridge
 public import LeanQbe.T.Amd64.PrintATTAlign
 public import LeanQbe.T.Amd64.PrintAsm0
 public import LeanQbe.T.Amd64.PrintAsm0Lemmas
@@ -103,8 +130,10 @@ public import LeanQbe.T.Amd64.Snippet
 public import LeanQbe.T.Amd64.Targ
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Amd64.UnionFind
+public import LeanQbe.T.Examples.Arisca.Build.Amd64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Ext
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Hints
+public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmFull
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.Art
@@ -271,6 +300,12 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Watch
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Oracle
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail0
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail1
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail2
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail3
 
 set_option autoImplicit false
 

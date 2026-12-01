@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Heap
 
@@ -34,7 +34,6 @@ public theorem kissat_bubble_up_wp (Γ : Env) :
     ∀ xs m Q X, bubbleUpSpec xs m Q X → Func.wp Γ kissat_bubble_up_body xs m Q X := by
   rintro ⟨p, v, ⟨⟩⟩ m Q X ⟨h, hp, ps, sc, R, hok, hm, hQ⟩
   obtain ⟨hcv_lt, hhp_len, hps_len, hsc_len⟩ := hok
-  dsimp only [HeapMem] at hm
   sym =>
     fsteps_nogrp
     · ftactic => exact hQ hp ps m rfl rfl hm
@@ -72,7 +71,6 @@ public theorem kissat_bubble_up_wp (Γ : Env) :
           dsimp only
           rw [Blocks.get_here]
           dsimp only
-          dsimp only [HeapMem] at hm'
           sym =>
             fsteps_nogrp
             · ftactic => exact hB ⟨i, hp', ps'⟩ m' ⟨hi_lt, hhp', hps', hm'⟩

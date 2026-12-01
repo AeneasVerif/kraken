@@ -6,26 +6,23 @@ module
 
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Amd64.AriscaCert
-public import LeanQbe.T.Amd64.AriscaCertBounds
 public import LeanQbe.T.MainLinkReuseCover
 public import LeanQbe.T.Examples.Arisca.WasmFull.Link
-import LeanQbe.T.MainCertElab
+public import LeanQbe.T.Examples.Arisca.Build.Amd64.WasmFullWrappers
 import LeanQbe.T.MainLinkReuseElab
-import LeanQbe.T.FlatLemmas
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Amd64.AriscaCertBounds
 meta import LeanQbe.T.Examples.Arisca.Src.Module
-meta import LeanQbe.T.Examples.Arisca.WasmFull.Module
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` for Track-1B Full Wasm-ARiSCA (`Amd64.AriscaCertWasmFull`)
 
 Reuses the frozen 45-function `ariscaX64Cert` (`AriscaCertS0`..`S4`, zero edits / zero
 recompilation) via `MainLinkReuseCover.relinkLinkedCertCover` (`CompiledChunk.relinkCover`),
-compiles only the `2` Track-1B host wrappers (`fullHostFns`, `maxBound := 32768`,
-`wasmGuestStackBound := 30720`), appends them into `ariscaX64WasmFullCert` (`47` fns), and
-exports dual-entry `FnSpec` + concrete Kraken x64 `Eventually` guest-linking soundness theorems.
+imports the `seg_cert!`-verified `2` Track-1B host wrappers (`WasmFullWrappers.wrapperLC`,
+`maxBound := 32768`, `wasmGuestStackBound := 30720`), appends them into `ariscaX64WasmFullCert`
+(`47` fns), and exports dual-entry `FnSpec` + concrete Kraken x64 `Eventually` guest-linking
+soundness theorems.
 -/
 
 set_option autoImplicit false
@@ -39,7 +36,7 @@ open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
 open LeanQbe.T.Amd64.AriscaCert
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src.Module
-open LeanQbe.T.Examples.Arisca.Proof
+open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.WasmFull
 
 /-! ## 1. Relink Frozen `ariscaX64Cert` (`0` `AriscaCertS*` Edits) & Compile 2 Wrappers -/
@@ -86,12 +83,9 @@ theorem ariscaX64Relinked_preserves_code_bounds :
       ariscaX64Relinked.bounds = ariscaX64Cert.bounds :=
   ⟨relinkLinkedCertCover_code _ _ _ _ _ _ _, relinkLinkedCertCover_bounds _ _ _ _ _ _ _⟩
 
-compile_linked_chunks! ariscaX64FullWrapperCert
-  x64Target x64Layout x64LegalTarget x64LabelClean
-  ({ fns := fullHostFns } : Module) 2
-  (maxBound := 32768)
-  (ext := (wasmGuestExtern.sig, 30720) :: ariscaX64AllExt)
-  (pruneExt := true)
+/-- Pre-certified `2`-wrapper `LinkedCert` imported from `Arisca.Build.Amd64.WasmFullWrappers`. -/
+noncomputable abbrev ariscaX64FullWrapperCert :=
+  LeanQbe.T.Examples.Arisca.Build.Amd64.WasmFullWrappers.wrapperLC
 
 theorem ariscaX64WasmFull_link_chk :
     checkLinkList x64Layout ariscaX64WasmFullExt

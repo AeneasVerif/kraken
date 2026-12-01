@@ -97,8 +97,8 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     ⟨ SpecEntry.Impl.of (kissat_congruence_find_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_merge_wp Γ hFind hAddBin)
     , SpecEntry.Impl.of (kissat_congruence_mark_trail_wp Γ hFind)
-    , SpecEntry.Impl.of (kissat_congruence_unit_fold_wp Γ hAddUnit hDenseProp hMark)
-    , SpecEntry.Impl.of (kissat_congruence_equiv_fold_wp Γ hFind hMerge hAddUnit hDenseProp hMark)
+    , SpecEntry.Impl.of (kissat_congruence_unit_fold_wp Γ hNext hAddUnit hDenseProp hMark)
+    , SpecEntry.Impl.of (kissat_congruence_equiv_fold_wp Γ hFind hMerge hUnit hAddUnit hMark)
     , SpecEntry.Impl.of (kissat_congruence_emit_xor_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_has_clause_k_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_emit_xor4_wp Γ)
@@ -108,7 +108,7 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     , SpecEntry.Impl.of (kissat_congruence_match_binary_wp Γ hHasBin)
     , SpecEntry.Impl.of (kissat_congruence_extract_binaries_wp Γ hCountBins hNext hEb hHasBin
         hAddBin)
-    , SpecEntry.Impl.of (kissat_congruence_find_units_equivs_wp Γ hAddUnit hEquiv hDenseProp)
+    , SpecEntry.Impl.of (kissat_congruence_find_units_equivs_wp Γ hAddUnit hUnit hEquiv)
     , SpecEntry.Impl.of (kissat_congruence_extract_and_clause_wp (Γ := Γ))
     , SpecEntry.Impl.of
         (kissat_congruence_extract_gates_wp hNext hCountBins hExtAnd hTryXorIte hExtractXorK)

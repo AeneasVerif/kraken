@@ -56,6 +56,12 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   rmwMem _ _ _ _ _ _ h l := x64Gpr_rmwMem_noLab h l
   leaArith _ _ _ _ _ _ _ _ h l := x64Gpr_leaArith_noLab h l
   moviDeadFlags _ d c h l := by cases h; exact x64Gpr_moviDeadFlags_noLab d c l
+  storeScr _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact x64Gpr_storeScr_noLab h2 l
+  loadScr _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact x64Gpr_loadScr_noLab h2 l
+  opScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact x64Gpr_opScr_noLab h2 l
+  opAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact x64Gpr_opAddrScr_noLab h2 l
+  cmpMemAddrScr _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; exact x64Gpr_cmpMemAddrScr_noLab h2 l
   load _ _ _ _ _ h l := x64Gpr_load_noLab h l
   store _ _ _ _ _ h l := x64Gpr_store_noLab h l
   clearFlags l := x64Gpr_clearFlags_noLab l

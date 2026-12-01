@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_mark
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
+public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
@@ -18,7 +19,7 @@ Purely structural `DfsFrameCov`, `DfsMinStkInv`, `DfsScratch`, and pop/leaf/push
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
@@ -608,6 +609,16 @@ public abbrev DfsMem (hp : Val i64) (h : FullHdr) (d : DfsScratch)
   array (t := i32) h.wsort d.wsort ⋆ array (t := i32) h.shrink_stk sstk ⋆
   array (t := i32) h.min_clr d.min_clr ⋆ R
 
+/-- `framecalc` definitional equation for `DfsMem`. -/
+@[framecalc] public theorem dfsMem_eq (hp : Val i64) (h : FullHdr) (d : DfsScratch)
+    (rsns lvl ar sstk : List (BitVec 32)) (R : Mem 64 → Prop) :
+    DfsMem hp h d rsns lvl ar sstk R =
+      (Eq ((d.hdr h).At hp) ⋆ array (t := i32) h.reason rsns ⋆ array (t := i8) h.mark d.mrk ⋆
+        array (t := i32) h.level lvl ⋆ array (t := i32) h.arena ar ⋆
+        array (t := i32) h.wsort d.wsort ⋆ array (t := i32) h.shrink_stk sstk ⋆
+        array (t := i32) h.min_clr d.min_clr ⋆ R) :=
+  rfl
+
 private theorem minTrailInv_hdrUpd {F_cur : List (List Nat)} {h : FullHdr}
     {vals : List (BitVec 8)} {lvl rsns trl ar : List (BitVec 32)}
     (mcl mcf ticks : BitVec 64)
@@ -746,8 +757,7 @@ public theorem dfs_minMarkSpec_zero_inv {h : FullHdr}
     array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort d.wsort ⋆
     array (t := i32) h.shrink_stk sstk ⋆ R
   refine ⟨d.hdr h, d.mrk, d.min_clr, R', hcv32, hmrk_len, hmclr_len, ?_, ?_⟩
-  · dsimp only [DfsMem] at hm1
-    dsimp only [R']
+  · dsimp only [R']
     framecalc
   · intro m' hm'
     refine hpost m' ?_

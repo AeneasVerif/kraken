@@ -294,71 +294,13 @@ theorem kissat_factor_heap_down_wp (Γ : Env) :
 theorem kissat_factor_count_literal_degree_wp (Γ : Env) :
     ∀ a m Q X, fidBvaCountLitDegSpec a m Q X →
       Func.wp Γ kissat_factor_count_literal_degree_body a m Q X := by
-  rintro ⟨h, lit, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hdw, hlit_lt, hm, hQ⟩
-  have hmx := c.hmaxv; have hwcap := c.hwcap; unfold dimacsBound at hmx hwcap
-  have hcl := hdw.1.core_ok
+  rintro ⟨h, lit, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hcl_ok, hlit_lt, hm, hQ⟩
+  have hmx := c.hmaxv; unfold dimacsBound at hmx
+  have hcl := hcl_ok.core_ok
   have hcv_le := hcl.cur_vars_le; have hwv_len := hcl.wvec_len
-  have hws_len := hcl.wstk_len_arr; have hwl_le := hcl.wlen_le
-  have hlay := (m6_denseWatchesInv_of_w hdw).layout
-  have hwb := hlay.bounds lit.toNat hlit_lt
-  have hlit2 : (BitVec.setWidth 64 lit <<< (1 : Nat)).toNat = 2 * lit.toNat := by c0_bound
-  have hlit21 : ((BitVec.setWidth 64 lit <<< (1 : Nat)) + 1#64).toNat = 2 * lit.toNat + 1 := by
-    c0_bound
-  have hoff_eq :
-      (s.core.wvec[(BitVec.setWidth 64 lit <<< (1 : Nat)).toNat]'(by omega)).toNat =
-        fullWatchOffCore s.core lit.toNat := by
-    unfold fullWatchOffCore
-    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-    exact congrArg BitVec.toNat (by simp only [hlit2])
-  have hsz_eq :
-      (s.core.wvec[((BitVec.setWidth 64 lit <<< (1 : Nat)) + 1#64).toNat]'(by omega)).toNat =
-        fullWatchSizeCore s.core lit.toNat := by
-    unfold fullWatchSizeCore
-    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-    exact congrArg BitVec.toNat (by simp only [hlit21])
   unfold Func.wp kissat_factor_count_literal_degree_body
-  c0_hsteps_nogrp
-  let off_bv := BitVec.setWidth 64 (s.core.wvec[(BitVec.setWidth 64 lit <<< (1 : Nat)).toNat]'(by
-    omega))
-  let sz_bv := BitVec.setWidth 64 (s.core.wvec[((BitVec.setWidth 64 lit <<< (1 : Nat)) +
-    1#64).toNat]'(by omega))
-  let end_bv := off_bv + sz_bv
-  have hend_nat : end_bv.toNat =
-      fullWatchOffCore s.core lit.toNat + fullWatchSizeCore s.core lit.toNat := by
-    dsimp only [end_bv, off_bv, sz_bv]
-    rw [BitVec.toNat_add, fid_bv64_32, fid_bv64_32, hoff_eq, hsz_eq]
-    exact Nat.mod_eq_of_lt (by omega)
-  refine wp_loop_inv
-    (fun (p, _cnt, ()) ml => ml = m ∧ p.toNat ≤ end_bv.toNat)
-    (fun (p, _, _) _ => end_bv.toNat - p.toNat)
-    (fun J hJ => by
-      c0_hsteps
-      exact hJ (off_bv, 0#32, ()) m ⟨rfl, by
-        dsimp only [off_bv]; rw [fid_bv64_32, hoff_eq, hend_nat]; omega⟩)
-    (fun J (p, cnt, ()) ml ⟨hml, hp_le⟩ ih => ?_)
-  rcases hml with rfl
-  c0_hsteps_nogrp
-  · have hp_lt : p.toNat < end_bv.toNat := by c0_bound
-    have hp1 : (p + 1#64).toNat = p.toNat + 1 := by c0_bound
-    c0_hsteps
-    · exact ih (p + 1#64, cnt + 1#32, ()) ml (by dsimp only; omega) ⟨rfl, by omega⟩
-    · have hp2 : (p + 1#64 + 1#64).toNat = p.toNat + 2 := by c0_bound
-      have hp1_lt : p.toNat + 1 < end_bv.toNat := by
-        have h1' : (BitVec.toNat p + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 = p.toNat + 1 := by
-          rw [show BitVec.toNat (1 : BitVec 64) = 1 from rfl]; omega
-        have h2m : 2 * lit.toNat % 2 ^ 64 = 2 * lit.toNat := Nat.mod_eq_of_lt (by omega)
-        have h21m : (2 * lit.toNat + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 =
-            2 * lit.toNat + 1 := by
-          rw [show BitVec.toNat (1 : BitVec 64) = 1 from rfl]; omega
-        have hoff' : s.core.wvec[2 * lit.toNat % 2 ^ 64].toNat =
-            fullWatchOffCore s.core lit.toNat := by simpa only [hlit2, h2m] using hoff_eq
-        have hsz' : s.core.wvec[(2 * lit.toNat + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64].toNat =
-            fullWatchSizeCore s.core lit.toNat := by simpa only [hlit21, h21m] using hsz_eq
-        rw [h1', hoff', hsz', Nat.mod_eq_of_lt (by omega)] at hc
-        omega
-      exact ih (p + 1#64 + 1#64, cnt + 1#32, ()) ml (by dsimp only; omega) ⟨rfl, by omega⟩
-    · exact ih (p + 1#64, cnt, ()) ml (by dsimp only; omega) ⟨rfl, by omega⟩
-  · c0_hsteps; exact hQ cnt
+  c0_hsteps
+  exact hQ _
 
 theorem kissat_factor_match_large_wp (Γ : Env) :
     ∀ a m Q X, fidBvaMatchLargeBvaSpec a m Q X →
@@ -369,8 +311,8 @@ theorem kissat_factor_match_large_wp (Γ : Env) :
   have hmx := c.hmaxv; have har_b := c.harena; unfold dimacsBound at hmx har_b
   have hcl := hslen.core_ok; have har_len := hcl.arena_len_arr; have hal_le := hcl.arena_len_le
   have hlm_len := hcl.lit_mark_len; have hcv_le := hcl.cur_vars_le
-  have hcur_wf := hw.arena.refs_wf cur_cr.toNat hcur_ref
-  have hd_wf := hw.arena.refs_wf d_ref.toNat hd_ref
+  have hcur_wf := (factorArena hw).refs_wf cur_cr.toNat hcur_ref
+  have hd_wf := (factorArena hw).refs_wf d_ref.toNat hd_ref
   have hcur_sz_eq : (s.core.arena[cur_cr.toNat + 2]'(by omega)).toNat =
       fullArenaClauseSize s cur_cr.toNat := by
     unfold fullArenaClauseSize fullArenaClauseSizeCore
@@ -444,7 +386,7 @@ theorem kissat_factor_match_large_wp (Γ : Env) :
       have hdl_mem : (s.core.arena[d_ref.toNat + 3 + j.toNat]'(by omega)).toNat ∈
           fullArenaClauseLits s d_ref.toNat :=
         List.mem_of_getElem? (fullArenaClauseLitsCore_getElem hj_lt_d (by omega))
-      have hdl_lt := hw.arena.lits_lt d_ref.toNat hd_ref hd_ng _ hdl_mem
+      have hdl_lt := (factorArena hw).lits_lt d_ref.toNat hd_ref hd_ng _ hdl_mem
       have hdl_lt_lm : (s.core.arena[(BitVec.setWidth 64 d_ref + 3 +
           BitVec.setWidth 64 j).toNat]'(by rw [hdl_idx]; omega)).toNat <
             s.core.lit_mark.length := by
@@ -517,7 +459,7 @@ theorem kissat_factor_match_large_wp (Γ : Env) :
       have ⟨hperm, hfilt⟩ := bva_match_large_perm hR_nd hD_nd hnext_in
         (by rw [hd_lits_len, hsz_bv_nat, hcur_sz]) hsub
       exact ⟨hd_ng, hd_nbvaq, hsz_eq, hnext_in, hperm, hfilt,
-        clause_entails_of_perm hperm (hw.arena.entails d_ref.toNat hd_ref hd_ng)⟩
+        clause_entails_of_perm hperm ((factorArena hw).entails d_ref.toNat hd_ref hd_ng)⟩
 
 theorem kissat_has_factor_candidates_wp (Γ : Env) :
     ∀ a m Q X, step13HasFactorCandsSpec a m Q X →

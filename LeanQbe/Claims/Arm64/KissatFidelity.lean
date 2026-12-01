@@ -1,0 +1,224 @@
+module
+
+public import LeanQbe.T.Arm64.KissatFidelity
+
+/-!
+# Kissat 4.0.4 Full-Fidelity UNSAT Soundness on AAPCS64 (`LeanQbe/Claims/Arm64/KissatFidelity.lean`)
+
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; UNSAT-only)**.
+
+## Plain-English Claim
+1. `entry_bound` & `module_fnspec`: All `421` functions in `Src.Full.kissatModule` compile into
+   `fullCert` with exact entry stack `fullCert.bound "kissat_solve_bytes" = 1520` bytes, satisfying
+   `armTarget.Defined` and `armTarget.FnSpec` on any AArch64 `Host` embedding `fullCert.code`.
+2. `solve_bytes_unsat_arm64` & `unsat_correct`: Executing `kissat_solve_bytes` (`X0..X4`) returns
+   `X0 ∈ {0, 10, 20}`, restores `X19..X29`/`SP` and disjoint memory, and whenever `X0 = 20#64`
+   proves `∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat`.
+3. `run_unsat` & `run_unsat_maxB`: Unconditional Kraken runs on `fullCert.host` (`armLayout`) on
+   `(x1) ∧ (¬x1)` (`nvM6UnsatBytes`) terminating at `ret0 = 20#64` with `nvM6UnsatCnf.Unsat`
+   (`1520B` exact and `2048B` ceiling).
+
+## Trusted Definitions (TCB)
+* DIMACS parser & CNF semantics (`parseDimacs`, `Std.Sat.CNF.Unsat`).
+* Kraken AArch64 operational semantics (`Host`, `step1`, `Host.exe`, `MachineData`, `Mem 64`).
+
+## Explicit Non-Claims / Known Gaps
+* **UNSAT-only**: Does NOT claim `X0 = 10#64` implies SAT or solver completeness (`0#64` unknown).
+* **Parse-time unit-forced NV witness**: `run_unsat` and `run_unsat_maxB` run `(x1) ∧ (¬x1)`,
+  returning `20#64` via `UnitUnsatForced` at DIMACS parse time without entering CDCL search.
+* **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Targets
+  `fullCert.code.IsInfixAt Host.prog` directives (`run_unsat*` fix `fullCert.host`).
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.Claims.Arm64.KissatFidelity
+
+open Std.Sat Std.ExtHashMap Kraken
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Src.Full LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proof.Spec LeanQbe.T.Examples.Kissat.Build.Arm64.Full
+open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
+
+public section
+
+section KeyDefinitions
+/-- Meaning of `armTarget.FnSpec`: every `(args, m)` satisfying `spec` reaches return `ra` with
+`Q rets m'`, restored `X19..X29`/`SP`, and `Exit` stack, or a valid tail/exit call (`X`). -/
+public theorem armFnSpec_def (h : Host) (sym : Sym) {as bs : List Ty} (spec : Spec as bs)
+    (n nX : Nat) :
+    armTarget.FnSpec h sym spec n nX ↔
+      ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+      ∀ (s : armTarget.mach.MData) (ra : armTarget.mach.Addr) (R : Mem 64 → Prop),
+        armTarget.ArgsIn args s → armTarget.frameSpec.raReg s ra →
+        armTarget.frameSpec.spEntry (armTarget.mach.getGpr s armTarget.frame.sp) →
+        (armTarget.mach.mem s =⋆ Eq m ⋆
+          armTarget.Entry (armTarget.mach.getGpr s armTarget.frame.sp) ra n ⋆ R) →
+        Eventually (armTarget.mach.step h) (fun st =>
+          (armTarget.mach.pc st = ra ∧ ∃ rets m', Q rets m' ∧
+            armTarget.RetsIn rets (armTarget.mach.data st) ∧
+            armTarget.Restored s (armTarget.mach.data st) ∧
+            (armTarget.mach.mem (armTarget.mach.data st) =⋆
+              Eq m' ⋆ armTarget.Exit (armTarget.mach.getGpr s armTarget.frame.sp) n ⋆ R)) ∨
+          (∃ sym' cs xs m', X sym' cs xs m' ∧ armTarget.Defined h sym' ∧
+            armTarget.mach.pc st = armTarget.mach.labelAddr h sym' ∧
+            armTarget.ArgsIn xs (armTarget.mach.data st) ∧
+            armTarget.frameSpec.spEntry
+              (armTarget.mach.getGpr (armTarget.mach.data st) armTarget.frame.sp) ∧
+            ∃ (ra' : armTarget.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+              nX ≤ n' ∧ n' + armTarget.frame.raBytes ≤ 2 ^ 64 ∧
+              armTarget.frameSpec.raReg (armTarget.mach.data st) ra' ∧
+              (armTarget.mach.mem (armTarget.mach.data st) =⋆ Eq m' ⋆
+                armTarget.Entry (armTarget.mach.getGpr (armTarget.mach.data st) armTarget.frame.sp)
+                  ra' n' ⋆ F ⋆ R)))
+          (armTarget.mach.mkState s (armTarget.mach.labelAddr h sym)) :=
+  Iff.rfl
+
+/-- `armTarget.Exit` denotes the `n`-byte AAPCS64 stack region `[sp - n, sp)`. -/
+public theorem armExit_def (sp : BitVec 64) (n : Nat) :
+    armTarget.Exit sp n = region (sp - BitVec.ofNat 64 n) (n + armTarget.frame.raBytes) := rfl
+
+/-- `fullEnv` is the canonical `421`-function Kissat 4.0.4 specification table. -/
+public theorem fullEnv_def : fullEnv = Env.ofTable fullSpecs := rfl
+end KeyDefinitions
+
+/-- Exact AAPCS64 Arm64 stack bound (`1520` bytes) for `"kissat_solve_bytes"`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1520 :=
+  LeanQbe.T.Arm64.KissatFidelity.entry_bound
+
+/-- Whole-module AArch64 `Defined` + `FnSpec` for all functions in `Src.Full.kissatModule`. -/
+theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
+    (hu : Host.LabelsUnique) {f : Fn} (hf : f ∈ kissatModule.fns) :
+    armTarget.Defined hh f.name ∧
+      armTarget.FnSpec hh f.name (fullEnv f.name f.as f.rs) (fullCert.bound f.name) 0 :=
+  LeanQbe.T.Arm64.KissatFidelity.module_fnspec k₀ hc hu hf
+
+/-- Unconditional arbitrary-host AArch64 UNSAT soundness + framing (`XPost := False`). -/
+theorem solve_bytes_unsat_arm64 [hh : Host] (k₀ : Nat)
+    (hc : fullCert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8) (wlen : Nat)
+    (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
+    (hwfit : work_ptr.toNat + wlen < 2 ^ 64)
+    (s : MachineData) (ra : Int64) (R : Mem 64 → Prop)
+    (hx0 : (s.regs.getXReg .X0).toBitVec = cnf_ptr)
+    (hx1 : (s.regs.getXReg .X1).toBitVec = BitVec.ofNat 64 cnfBytes.length)
+    (hx2 : (s.regs.getXReg .X2).toBitVec = work_ptr)
+    (hx3 : (s.regs.getXReg .X3).toBitVec = BitVec.ofNat 64 wlen)
+    (hx4 : (s.regs.getXReg .X4).toBitVec = fuel) (hra : s.regs.X30 = ra.toUInt64)
+    (hsp : s.regs.SP.toNat % 16 = 0)
+    (hmem : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
+      region (s.regs.SP.toBitVec - BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
+        (fullCert.bound "kissat_solve_bytes") ⋆ R) s.dmem) :
+    Eventually (step1 Host.exe)
+      (fun st => st.pc = ra ∧ ((st.data.regs.getXReg .X0).toBitVec = 0#64 ∨
+        (st.data.regs.getXReg .X0).toBitVec = 10#64 ∨
+        (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
+        ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
+          ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
+          st.data.regs.getXReg r = s.regs.getXReg r) ∧ st.data.regs.SP = s.regs.SP ∧
+        (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ region (s.regs.SP.toBitVec -
+          BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
+          (fullCert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
+      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+  LeanQbe.T.Arm64.KissatFidelity.solve_bytes_unsat_arm64 k₀ hc hu cnf_ptr work_ptr fuel cnfBytes
+    wlen hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem
+
+/-- Concise arbitrary-host UNSAT soundness (`X0 = 20#64 → ∃ cnf, parse = some cnf ∧ Unsat`). -/
+theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
+    (hu : Host.LabelsUnique) (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8)
+    (wlen : Nat) (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
+    (hwfit : work_ptr.toNat + wlen < 2 ^ 64) (s : MachineData) (ra : Int64) (R : Mem 64 → Prop)
+    (hx0 : (s.regs.getXReg .X0).toBitVec = cnf_ptr)
+    (hx1 : (s.regs.getXReg .X1).toBitVec = BitVec.ofNat 64 cnfBytes.length)
+    (hx2 : (s.regs.getXReg .X2).toBitVec = work_ptr)
+    (hx3 : (s.regs.getXReg .X3).toBitVec = BitVec.ofNat 64 wlen)
+    (hx4 : (s.regs.getXReg .X4).toBitVec = fuel) (hra : s.regs.X30 = ra.toUInt64)
+    (hsp : s.regs.SP.toNat % 16 = 0)
+    (hmem : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ region (s.regs.SP.toBitVec -
+      BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
+      (fullCert.bound "kissat_solve_bytes") ⋆ R) s.dmem) :
+    Eventually (step1 Host.exe)
+      (fun st => st.pc = ra ∧ ((st.data.regs.getXReg .X0).toBitVec = 0#64 ∨
+        (st.data.regs.getXReg .X0).toBitVec = 10#64 ∨
+        (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
+        ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
+          ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
+      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+  LeanQbe.T.Arm64.KissatFidelity.unsat_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
+    hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem
+
+/-- Unconditional concrete-host UNSAT execution (`ret0 = 20#64`) at exact bound `1520`. -/
+theorem run_unsat :
+    Eventually (armTarget.mach.step fullCert.host)
+      (fun st => armTarget.mach.pc st = armInit.ra0 ∧
+        armTarget.mach.getGpr (armTarget.mach.data st) armInit.ret0 = 20#64 ∧
+        (armTarget.mach.mem (armTarget.mach.data st) =⋆
+          (fun m' => nvM6UnsatCnf.Unsat ∧
+            (bytes nvM6CnfPtr nvM6UnsatBytes ⋆ region nvM6UnsatWorkPtr m6NvWorkLen ⋆ emp) m') ⋆
+          armTarget.Exit armInit.sp0 (fullCert.bound "kissat_solve_bytes") ⋆ emp))
+      (armTarget.mach.mkState (armInit.initState (as := [i64, i64, i64, i64, i64])
+        (fullCert.bound "kissat_solve_bytes") (m6NvPayload nvM6UnsatBytes)
+        (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,
+          nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ()))
+        (armTarget.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
+  LeanQbe.T.Arm64.KissatFidelity.run_unsat
+
+/-- Unconditional concrete-host UNSAT execution (`ret0 = 20#64`) at `2048B` ceiling. -/
+theorem run_unsat_maxB :
+    Eventually (armTarget.mach.step fullCert.host)
+      (fun st => armTarget.mach.pc st = armInit.ra0 ∧
+        armTarget.mach.getGpr (armTarget.mach.data st) armInit.ret0 = 20#64 ∧
+        (armTarget.mach.mem (armTarget.mach.data st) =⋆
+          (fun m' => nvM6UnsatCnf.Unsat ∧
+            (bytes nvM6CnfPtr nvM6UnsatBytes ⋆ region nvM6UnsatWorkPtr m6NvWorkLen ⋆ emp) m') ⋆
+          armTarget.Exit armInit.sp0 2048 ⋆ emp))
+      (armTarget.mach.mkState (armInit.initState (as := [i64, i64, i64, i64, i64]) 2048
+        (m6NvPayload nvM6UnsatBytes) (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,
+          nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ()))
+        (armTarget.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
+  LeanQbe.T.Arm64.KissatFidelity.run_unsat_maxB
+end
+
+example : kissatModule.externs = [] := kissatModule_noExterns
+example : kissatModule.exits = [] := kissatModule_noExit
+
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.armFnSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.armFnSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.armExit_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.armExit_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.entry_bound'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.entry_bound
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.module_fnspec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.module_fnspec
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.solve_bytes_unsat_arm64'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.solve_bytes_unsat_arm64
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.unsat_correct'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.unsat_correct
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.run_unsat'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.run_unsat
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_maxB'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_maxB
+end LeanQbe.Claims.Arm64.KissatFidelity

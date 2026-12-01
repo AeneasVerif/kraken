@@ -468,9 +468,19 @@ theorem Func.lateTailClean_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {
     have hs3 := Func.licmPure_spec h2 hs2
     have h4 := Func.fold_wf h3
     have hs4 := Func.fold_spec h3 hs3
-    have h5 := Func.dceP_wf h4
-    have hs5 := Func.dceP_spec h4 hs4
-    exact Func.renorm_spec h5 hs5
+    by_cases hp : (tflatLoops (reifyFunc f) > 0 && tflatSize (reifyFunc f) ≥ 400) = true
+    · simp only [hp, ↓reduceIte]
+      have h5 := Func.pathCondOpt_wf h4
+      have hs5 := Func.pathCondOpt_spec h4 hs4
+      have h6 := Func.fold_wf h5
+      have hs6 := Func.fold_spec h5 hs5
+      have h7 := Func.dceP_wf h6
+      have hs7 := Func.dceP_spec h6 hs6
+      exact Func.renorm_spec h7 hs7
+    · simp only [hp, Bool.false_eq_true, ↓reduceIte]
+      have h7 := Func.dceP_wf h4
+      have hs7 := Func.dceP_spec h4 hs4
+      exact Func.renorm_spec h7 hs7
   · simp only [hc, Bool.false_eq_true, ↓reduceIte]
     exact hdenSp
 

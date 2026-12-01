@@ -262,45 +262,46 @@ private def evalSinkMap (m : Std.HashMap Nat (Bool × Nat)) (w : Nat) : Std.Hash
 
 private def computeSinkTree {I : Isa} (brW : Array (Option (Nat × Nat × Nat)))
     (homeArr : Array (Home I.Cond)) (lTrieArr : Array (List Nat))
-    (regInArr : Array (List (Nat × Nat × Bool))) (needJnz : Bool := true) :
+    (regInArr : Array (List (Nat × Nat × Bool))) (needJnz : Bool := true) (arm : Bool := false) :
     Tree → Std.HashMap Nat (Std.HashMap Nat Nat × Std.HashMap Nat Nat) →
     Std.HashMap Nat (Bool × Nat) ×
       Std.HashMap Nat (Std.HashMap Nat Nat × Std.HashMap Nat Nat)
   | .let_ _ _ _ _ _ k, jMap | .load _ _ _ _ _ k, jMap | .store _ _ _ _ _ k, jMap
   | .skip _ _ k, jMap =>
-    computeSinkTree brW homeArr lTrieArr regInArr needJnz k jMap
+    computeSinkTree brW homeArr lTrieArr regInArr needJnz false k jMap
   | .call _ _ _ _ _ _ _ k, jMap =>
     let jMap1 :=
-      if needJnz then (computeSinkTree brW homeArr lTrieArr regInArr true k jMap).2
+      if needJnz then (computeSinkTree brW homeArr lTrieArr regInArr true false k jMap).2
       else jMap
     let m := k.lv.foldl (fun acc x =>
       if isSlotHomeArr homeArr x then acc.insert x (true, 1) else acc)
       (Std.HashMap.emptyWithCapacity 16)
     (m, jMap1)
   | .jnz _ ip _ _ t e, jMap =>
-    let (tm, jMap1) := computeSinkTree brW homeArr lTrieArr regInArr needJnz t jMap
-    let (em, jMap2) := computeSinkTree brW homeArr lTrieArr regInArr needJnz e jMap1
+    let (tm, jMap1) := computeSinkTree brW homeArr lTrieArr regInArr needJnz true t jMap
+    let (em, jMap2) := computeSinkTree brW homeArr lTrieArr regInArr needJnz true e jMap1
     match brW.getD ip none with
-    | some (_, mT, mE) =>
+    | some (m, mT, mE) =>
       let tC := evalSinkMap tm mT
       let eC := evalSinkMap em mE
       let jMap3 := if needJnz then jMap2.insert ip (tC, eC) else jMap2
-      let comb := tC.fold (fun acc x c1 => acc.insert x (false, c1))
+      let comb := tC.fold (fun acc x c1 => acc.insert x (false, min m c1))
         (Std.HashMap.emptyWithCapacity (tC.size + eC.size))
       let comb2 := eC.fold (fun acc x c2 =>
         let prev := match acc.get? x with | some (_, c1) => c1 | none => 0
-        acc.insert x (false, prev + c2)) comb
+        acc.insert x (false, min m (prev + c2))) comb
       (comb2, jMap3)
     | none => ({}, jMap2)
   | .jump _ _ j _ _, jMap =>
     let rin := regInArr.getD j []
     let lvJ := lTrieArr.getD j []
+    let sc := if arm then 2 else 1
     let m := lvJ.foldl (fun acc x =>
       if isSlotHomeArr homeArr x && !(rin.any fun (y, _, inS) => Nat.beq y x && !inS) then
-        acc.insert x (true, 2)
+        acc.insert x (true, sc)
       else acc) (Std.HashMap.emptyWithCapacity 16)
     (m, jMap)
-  | .group _ _ k, jMap => computeSinkTree brW homeArr lTrieArr regInArr needJnz k jMap
+  | .group _ _ k, jMap => computeSinkTree brW homeArr lTrieArr regInArr needJnz arm k jMap
   | _, jMap => ({}, jMap)
 
 private def precomputeSinkMaps {I : Isa} (brW : Array (Option (Nat × Nat × Nat)))
@@ -310,9 +311,9 @@ private def precomputeSinkMaps {I : Isa} (brW : Array (Option (Nat × Nat × Nat
     Std.HashMap Nat (Std.HashMap Nat Nat × Std.HashMap Nat Nat) ×
       Std.HashMap Nat (Std.HashMap Nat Nat) :=
   let (_, jMap0) :=
-    if needJnz then computeSinkTree brW homeArr lTrieArr regInArr true t {} else ({}, {})
+    if needJnz then computeSinkTree brW homeArr lTrieArr regInArr true false t {} else ({}, {})
   tBlocks.foldl (fun (jm, bm) (l, _, body) =>
-    let (m, jm1) := computeSinkTree brW homeArr lTrieArr regInArr needJnz body jm
+    let (m, jm1) := computeSinkTree brW homeArr lTrieArr regInArr needJnz false body jm
     let bm1 := bm.insert l (evalSinkMap m (inWArr.getD l 0))
     (if needJnz then jm1 else {}, bm1)) (jMap0, {})
 
@@ -362,7 +363,7 @@ private def buildPreFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
     (ipLive : List Nat) (inLa : Nat → Bool) (ops : List Nat) (pd : Pend) (extra : List I.Move)
     (extraWG extraWV : List Nat) (gCache vCache : List (Nat × Nat))
     (noLoadOps : List Nat := []) (evAfter : List Nat := [])
-    (checkIpCache : Bool := false) :
+    (checkIpCache : Bool := false) (avoidGMask : UInt64 := 0) :
     List I.Move × List (Nat × Nat) × List (Nat × Nat) × List (Nat × Nat × Nat) :=
   let gOf (r : Nat) := fc.gRegArr.getD r fc.spReg
   let wG := pd.gRg.map fun (_, d, _) => d
@@ -455,10 +456,11 @@ private def buildPreFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
           else if natMem x noLoadOps then (gb, vb, gc, vc, mvs)
           else
             let cachedGMask := gc.foldl (fun m (_, r) => m ||| regBit r) 0
+            let avOp := if inLa x then avoidGMask else 0
             let hReg? := (fc.hintArr.getD x none).bind fun (rh, _) =>
               if (Nat.ble (rh + 1) fc.c.nGpr || natMem rh usedCs) &&
-                  !hasBit gb rh && !hasBit cachedGMask rh then some rh else none
-            let rCand := hReg? <|> freshMaskAvoid candsG gb cachedGMask keepGMask
+                  !hasBit gb rh && !hasBit cachedGMask rh && !hasBit avOp rh then some rh else none
+            let rCand := hReg? <|> freshMaskAvoid candsG gb (cachedGMask ||| avOp) keepGMask
             match rCand with
             | some r =>
               let gc1 := (x, r) :: gc.filter fun (_, r') => !Nat.beq r' r
@@ -827,10 +829,11 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
         | .slot sx .w64, .slot sy .w64 =>
           if Nat.beq sx sy then some (0, some sy) else none
         | _, _ => none
+    let defAvoidG := gprHomeMask fc.homeArr defs
     match zextShare? with
     | some (rx0, slotOpt) =>
       let (mvs0, gC1, vC1, df1) := buildPreFast fc uCs lv inLa ops pd
-        (splitMovesFast fc false rl) rlWG rlWV gC vC [] evAfter
+        (splitMovesFast fc false rl) rlWG rlWV gC vC [] evAfter false defAvoidG
       let shareOk? : Option (Nat × Option Nat) := match slotOpt with
         | none => some (rx0, none)
         | some sy =>
@@ -865,7 +868,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
         let (mvs0, gC1, vC1, df1) :=
           if noLoad.isEmpty then (mvs0, gC1, vC1, df1)
           else buildPreFast fc uCs lv inLa ops pd
-            (splitMovesFast fc false rl) rlWG rlWV gC vC noLoad evAfter
+            (splitMovesFast fc false rl) rlWG rlWV gC vC noLoad evAfter false defAvoidG
         let (dA1, pA1, vA1, pd1, sv', gC2, vC2) := emitLetStepFast fc r0 r1 ip nv0 defs k.lv
           op anySlot noLoad mvs0 gC1 vC1 df1 evAfter sv uCs dA pA vA
         emitAllocFast fc r0 r1 k pd1 evAfter sv' gC2 vC2
@@ -877,7 +880,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
             (!natMem · (fc.regionReusedArr.getD ip []))
         else []
       let (mvs0, gC1, vC1, df1) := buildPreFast fc uCs lv inLa ops pd
-        (splitMovesFast fc false rl) rlWG rlWV gC vC noLoad evAfter
+        (splitMovesFast fc false rl) rlWG rlWV gC vC noLoad evAfter false defAvoidG
       let (dA1, pA1, vA1, pd1, sv', gC2, vC2) := emitLetStepFast fc r0 r1 ip nv0 defs k.lv
         op anySlot noLoad mvs0 gC1 vC1 df1 evAfter sv uCs dA pA vA
       emitAllocFast fc r0 r1 k pd1 evAfter sv' gC2 vC2
@@ -888,8 +891,9 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
     let evAfter := if rl.isEmpty then ev else eraseMany rl ev
     let (rlWG, rlWV) := if rl.isEmpty then ([], []) else splitReloadRegsFast fc.homeArr rl
     let inLa (y : Nat) : Bool := !Nat.beq y x && natMem y k.lv
+    let defAvoidG := gprHomeMask fc.homeArr [x]
     let (mvs0, gC1, vC1, df1) := buildPreFast fc uCs lv inLa ops pd
-      (splitMovesFast fc false rl) rlWG rlWV gC vC [] evAfter
+      (splitMovesFast fc false rl) rlWG rlWV gC vC [] evAfter false defAvoidG
     let gC1Live := if gC1.isEmpty then []
       else gC1.filter fun (y, _) => !Nat.beq y x && natMem y k.lv
     let (destArr, gSt', vSt', wG, wV) := allocDefsFast fc uCs [x] k.lv none
@@ -1169,7 +1173,7 @@ private def addLoopRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
         !loopSet.contains src && loopSet.contains dst
       let hasCall := loopBlks.any fun b =>
         match blkMap.get? b with
-        | some (_, body) => hasCallTree body
+        | some (_, body) => blkHasCall body
         | none => false
       let pool := if hasCall then usedCs else fc.c.gAlloc ++ usedCs
       let staticLoopMask : UInt64 := if !useMask then 0 else

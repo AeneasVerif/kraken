@@ -78,6 +78,84 @@ class CheckObjTextParityTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not found"):
                 cotp.read_elf_section_bytes(elf_path, ".rodata")
 
+    def test_reloc_regex_parses_x64_and_arm64(self) -> None:
+        m_x64 = cotp.REL_ENT_RE.match(
+            "0000000000005c31  0000007300000004 R_X86_64_PLT32         0000000000000000 arisca_wasm_solve_aig - 4"
+        )
+        self.assertIsNotNone(m_x64)
+        assert m_x64 is not None
+        self.assertEqual(int(m_x64.group(1), 16), 0x5C31)
+        self.assertEqual(m_x64.group(3), "R_X86_64_PLT32")
+        self.assertEqual(m_x64.group(5), "arisca_wasm_solve_aig")
+
+        m_arm = cotp.REL_ENT_RE.match(
+            "0000000000004120  000000730000011b R_AARCH64_CALL26       0000000000000000 arisca_wasm_solve_aig + 0"
+        )
+        self.assertIsNotNone(m_arm)
+        assert m_arm is not None
+        self.assertEqual(int(m_arm.group(1), 16), 0x4120)
+        self.assertEqual(m_arm.group(3), "R_AARCH64_CALL26")
+        self.assertEqual(m_arm.group(5), "arisca_wasm_solve_aig")
+        self.assertEqual(m_arm.group(6), "+")
+        self.assertEqual(m_arm.group(7), "0")
+
+    def test_resolve_ref_obj_text_patches_local_globl_calls(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            # x64: `fn_a` at +0 (c3 = ret), `fn_b` at +1 calls `fn_a` at +2 (e8 00 00 00 00)
+            x64_obj = Path(td) / "x64.o"
+            x64_obj.write_bytes(make_minimal_elf64_text(b"\xc3\xe8\x00\x00\x00\x00"))
+            with (
+                mock.patch.object(
+                    cotp,
+                    "parse_syms",
+                    return_value=[
+                        (0, 1, "FUNC", "GLOBAL", "DEFAULT", "1", "fn_a"),
+                        (1, 5, "FUNC", "GLOBAL", "DEFAULT", "1", "fn_b"),
+                    ],
+                ),
+                mock.patch.object(
+                    cotp,
+                    "parse_relocs_with_addend",
+                    return_value=[
+                        (".rela.text", 2, "R_X86_64_PLT32", "fn_a", -4),
+                        (".rela.text", 6, "R_X86_64_PLT32", "ext_fn", -4),
+                    ],
+                ),
+            ):
+                resolved, n_loc = cotp.resolve_ref_obj_text(
+                    x64_obj, "x64", [(6, "R_X86_64_PLT32", "ext_fn")]
+                )
+                self.assertEqual(n_loc, 1)
+                # target=0, r_off=2, addend=-4 => disp = 0 + (-4) - 2 = -6
+                self.assertEqual(resolved, b"\xc3\xe8" + struct.pack("<i", -6))
+
+            # arm64: `fn_a` at +0, `fn_b` at +4 has `bl fn_a` (`0x94000000`)
+            arm_obj = Path(td) / "arm64.o"
+            arm_obj.write_bytes(make_minimal_elf64_text(struct.pack("<II", 0xD65F03C0, 0x94000000)))
+            with (
+                mock.patch.object(
+                    cotp,
+                    "parse_syms",
+                    return_value=[
+                        (0, 4, "FUNC", "GLOBAL", "DEFAULT", "1", "fn_a"),
+                        (4, 4, "FUNC", "GLOBAL", "DEFAULT", "1", "fn_b"),
+                    ],
+                ),
+                mock.patch.object(
+                    cotp,
+                    "parse_relocs_with_addend",
+                    return_value=[(".rela.text", 4, "R_AARCH64_CALL26", "fn_a", 0)],
+                ),
+            ):
+                resolved_a, n_loc_a = cotp.resolve_ref_obj_text(arm_obj, "arm64", [])
+                self.assertEqual(n_loc_a, 1)
+                # delta = 0 - 4 = -4 => imm26 = (-1) & 0x03FFFFFF = 0x03FFFFFF
+                self.assertEqual(
+                    resolved_a, struct.pack("<II", 0xD65F03C0, 0x94000000 | 0x03FFFFFF)
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

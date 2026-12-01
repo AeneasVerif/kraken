@@ -216,13 +216,19 @@ def isScaledAddrSum (defs : Trie DefFact) (x : Nat) : Bool :=
   | some (.addrSum _ _ sh _) => !Nat.beq sh 0
   | _ => false
 
+/-- Return `some x` when `code, args` is `x ± c` (`GprIsa.addrCse`). -/
+def addrCseVar? : {sig rs : List Ty} → OpCode sig rs → Tup (Arg VNat) sig → Option Nat
+  | _, _, .add (.bits _), (.var x, .imm _, ()) => some x
+  | _, _, .add (.bits _), (.imm _, .var x, ()) => some x
+  | _, _, .sub (.bits _), (.var x, .imm _, ()) => some x
+  | _, _, _, _ => none
+
 /-- `x ± c` over a scaled `addrSum` `x` (see `GprIsa.addrCse`). -/
 def addrCseHit (defs : Trie DefFact) :
     {sig rs : List Ty} → OpCode sig rs → Tup (Arg VNat) sig → Bool
-  | _, _, .add (.bits _), (.var x, .imm _, ()) => isScaledAddrSum defs x
-  | _, _, .add (.bits _), (.imm _, .var x, ()) => isScaledAddrSum defs x
-  | _, _, .sub (.bits _), (.var x, .imm _, ()) => isScaledAddrSum defs x
-  | _, _, _, _ => false
+  | _, _, code, args => match addrCseVar? code args with
+    | some x => isScaledAddrSum defs x
+    | none => false
 
 /-- Lookup a non-scratch canonical `.gprZ` register holding `.var x`. -/
 def tryGprZ (I : Isa) (R : List (SymArg × RegLoc I.Reg I.VReg I.Cond)) {α : Type}

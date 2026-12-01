@@ -249,8 +249,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧
       s.core.cur_level = 0 ∧ s.core.dense_mode ≠ 0#64 ∧
       FullCongReprInv F_cur (2 * s.core.cur_vars) s.core.repr ∧
-      lit.toNat < 2 * s.core.cur_vars ∧
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]) ∧
+      (lit = 0xFFFFFFFF#32 ∨ (lit.toNat < 2 * s.core.cur_vars ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))) ∧
       (FullMem c s ⋆ R) m ∧
       ∀ r s' m',
         s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
@@ -776,7 +776,7 @@ strengthening. -/
   fun (h, cond, pos_n, neg_n, g_len, g_cap, ()) m Q _ =>
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (wk1 wk2 : List (BitVec 64)) (R : Mem 64 → Prop),
-      3 ≤ maxA ∧ maxA ≤ 64 ∧
+      3 ≤ maxA ∧ maxA ≤ congAndArityMax ∧
       h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
       3 ≤ s.core.cur_vars ∧ cond.toNat < 2 * s.core.cur_vars ∧
       g_cap.toNat ≤ c.scratch_cap ∧
@@ -802,7 +802,7 @@ strengthening. -/
   fun (h, g_len, g_cap, _tick_lim, ()) m Q _ =>
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
-      3 ≤ maxA ∧ maxA ≤ 64 ∧
+      3 ≤ maxA ∧ maxA ≤ congAndArityMax ∧
       h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧
       g_len.toNat ≤ g_cap.toNat ∧ g_cap.toNat ≤ c.scratch_cap ∧
       CongGateSeqOk maxA F_cur s.core.cur_vars s.scratch.scratch_buf g_len.toNat 0 ∧

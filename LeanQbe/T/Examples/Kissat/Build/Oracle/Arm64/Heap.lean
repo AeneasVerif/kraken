@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Heap
 open LeanQbe.T LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[
-  (XRegOrSp.reg (XReg.X3)), (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X0))]
+  (XRegOrSp.reg (XReg.X3)), (XRegOrSp.reg (XReg.X5)), (XRegOrSp.reg (XReg.X0))]
 @[expose] def _vregs : Array armIsa.VReg := #[]
 @[expose] def _conds : Array armIsa.Cond := #[]
 @[expose] def _locs : Array (Loc armIsa.Reg armIsa.VReg armIsa.Cond) := #[
@@ -23,9 +23,9 @@ open LeanQbe.T LeanQbe.T.Arm64
   (.flag LeanQbe.T.Arm64.ArmCond.hi), (.flag LeanQbe.T.Arm64.ArmCond.ne),
   (.gpr (XRegOrSp.reg (XReg.X9))), (.gpr (XRegOrSp.reg (XReg.X6))),
   (.flag LeanQbe.T.Arm64.ArmCond.ls), (.gpr (XRegOrSp.reg (XReg.X0))),
-  (.gpr (XRegOrSp.reg (XReg.X13))), (.gpr (XRegOrSp.reg (XReg.X12))),
-  (.gpr (XRegOrSp.reg (XReg.X11))), (.flag LeanQbe.T.Arm64.ArmCond.cc),
-  (.gpr (XRegOrSp.reg (XReg.X14))), (.gpr (XRegOrSp.reg (XReg.X10))),
+  (.gpr (XRegOrSp.reg (XReg.X13))), (.gpr (XRegOrSp.reg (XReg.X11))),
+  (.gpr (XRegOrSp.reg (XReg.X10))), (.flag LeanQbe.T.Arm64.ArmCond.cc),
+  (.gpr (XRegOrSp.reg (XReg.X14))), (.gpr (XRegOrSp.reg (XReg.X12))),
   (.gpr (XRegOrSp.reg (XReg.X15))), (.flag LeanQbe.T.Arm64.ArmCond.eq), (.slot 0 .w64)]
 
 @[expose] def _d64 (c : Char) : Nat :=
@@ -177,8 +177,8 @@ termination_by t + f
 @[expose] def ext_kissat_bubble_up : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_bubble_down : armIsa.Hints := _decH #[
-  "X535000C111E1F2G1A0G0C0H2D092I070D0C66060C230B08270708240H0D0603325J0G070D0C4000000044",
-  "DE8050B11J441108DE8050B1FF75KAUI4G7DJ84482AX5JDE8050B1FF75KAX2GUI3D63A93200yWXxWZWucZW",
+  "X53B000C111E1F2G140G0C0H2D092I070D0C66060C2A03082707082J0H0D060732550G070D0C4000000044",
+  "DE8050B115441108DE8050B1FF7BK4UI4G7D584482AX55DE8050B1FF7BK4X2GUI3D67A93200yWXxWZWucZW",
   "ccWsr10eYWWWWWWWW00YWWeWaXWmYWmqWW80iWWvWXWeYXWYYWYW00d//v//iltz+/v++d//F00000"]
 @[expose] def ext_kissat_bubble_down : List (SigEntry × Nat) := []
 
@@ -189,9 +189,9 @@ termination_by t + f
 @[expose] def ext_kissat_push_heap : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_pop_heap : armIsa.Hints := _decH #[
-  "XL2K100L0H161701012I0008290I082502060F1G1J0A0J0C0H2D092E010D0C60000C2703082101082B0H0D",
-  "000732540J010D0C4D0C0D6001D0010276KFMJI4DE7C6G107600126KFM02200666KFMX0FPIJIV6146I110A",
-  "6KFMX0FPIJIV6X2GT5X5AXFE4J1D4AI482CXM46KFMX0FPIJIV6X2GT5X5AXJJXFE3D07CX5323D230042210Z",
+  "XL2K100L0H161701012I0008290I082B02060J1G1A050A0C0H2D092E010D0C60000C2407082101082F0H0D",
+  "000132530A010D0C4D0C0D6001D0010276KFMJI4DE7C6G107600126KFM02200666KFMX0JPIJIV6136I110A",
+  "6KFMX0JPIJIV6X2GTBX55XFE4A1D3AI482CXM36KFMX0JPIJIV6X2GTBX55XJAXFE3D01CX5323D230042210Z",
   "822200XuWZsWcXmicWiiWqXmWiZXe50maWWWWWWWWYaXWWW00aWWmWeYXWaXXeWeXYWmWYG0uWXoWYWmaYWaaW",
   "WWWWaXWW00+///p/+u/lxz/pzyl/Xrx+//uV00010"]
 @[expose] def ext_kissat_pop_heap : List (SigEntry × Nat) := []

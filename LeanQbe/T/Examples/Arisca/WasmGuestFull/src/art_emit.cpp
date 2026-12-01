@@ -1079,8 +1079,6 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
     return std::nullopt;
   }
 
-  const ArtSimState sim = simulate_art_sigs(ctx);
-
   const std::size_t nn = circuit.nets().size();
   const auto c_inputs = circuit.inputs();
   const auto c_outputs = circuit.outputs();
@@ -1094,7 +1092,12 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
   }
 
   ArtBindState bst;
-  bind_art_passes(ctx, sim, pref, bst);
+  {
+    const ArtSimState sim = simulate_art_sigs(ctx);
+    bind_art_passes(ctx, sim, pref, bst);
+  }
+  pref.clear();
+  pref.shrink_to_fit();
   const auto& bind = bst.bind;
   const auto& explicit_leaves = bst.explicit_leaves;
 
@@ -1220,7 +1223,15 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
     }
   }
 
-  std::vector<uint32_t> w = {
+  const std::size_t est_words = 10U + bind.size() + c_inputs.size() + out_ref.size() +
+                                emitted_nodes.size() * 6U + cones_enc.size() * 4U +
+                                main_ops.size();
+  const auto est_bytes = checked_mul_size(est_words, 4U);
+  std::vector<uint8_t> bytes;
+  if (est_bytes.has_value()) {
+    bytes.reserve(*est_bytes);
+  }
+  const std::array<uint32_t, 10> hdr = {
       AR_ART_MAGIC,
       1U,
       spec_kind_as_u32(spec),
@@ -1232,49 +1243,55 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
       static_cast<uint32_t>(main_ops.size()),
       0U,
   };
-  w.insert(w.end(), bind.begin(), bind.end());
-  for (NetId net : c_inputs) {
-    w.push_back(static_cast<uint32_t>(net));
+  for (uint32_t word : hdr) {
+    append_u32_le(bytes, word);
   }
-  w.insert(w.end(), out_ref.begin(), out_ref.end());
+  for (uint32_t b : bind) {
+    append_u32_le(bytes, b);
+  }
+  for (NetId net : c_inputs) {
+    append_u32_le(bytes, static_cast<uint32_t>(net));
+  }
+  for (uint32_t r : out_ref) {
+    append_u32_le(bytes, r);
+  }
 
   for (std::size_t ni : emitted_nodes) {
     const Node& node = c_nodes[ni];
     const uint32_t code = gate_code(node.gate());
     const uint8_t elen = explicit_leaves[ni].len;
-    w.push_back(elen > 0U ? (code | 0x100U) : code);
+    append_u32_le(bytes, elen > 0U ? (code | 0x100U) : code);
     for (NetId o : node.outputs()) {
-      w.push_back(static_cast<uint32_t>(o));
+      append_u32_le(bytes, static_cast<uint32_t>(o));
     }
     for (const NetLit& l : node.inputs()) {
-      w.push_back((static_cast<uint32_t>(l.net()) << 1U) | (l.negative() ? 1U : 0U));
+      append_u32_le(bytes, (static_cast<uint32_t>(l.net()) << 1U) | (l.negative() ? 1U : 0U));
     }
     if (elen > 0U) {
-      w.push_back(static_cast<uint32_t>(elen));
+      append_u32_le(bytes, static_cast<uint32_t>(elen));
       for (std::size_t li = 0; li < static_cast<std::size_t>(elen); ++li) {
-        w.push_back(explicit_leaves[ni].ids[li]);
+        append_u32_le(bytes, explicit_leaves[ni].ids[li]);
       }
     }
   }
 
   for (const EncCone& c : cones_enc) {
-    w.push_back(c.root);
-    w.push_back(static_cast<uint32_t>(c.vs.size()));
-    w.insert(w.end(), c.vs.begin(), c.vs.end());
+    append_u32_le(bytes, c.root);
+    append_u32_le(bytes, static_cast<uint32_t>(c.vs.size()));
+    for (uint32_t v : c.vs) {
+      append_u32_le(bytes, v);
+    }
   }
 
-  w.insert(w.end(), main_ops.begin(), main_ops.end());
-  w[9] = static_cast<uint32_t>(w.size());
+  for (uint32_t op : main_ops) {
+    append_u32_le(bytes, op);
+  }
 
-  std::vector<uint8_t> bytes;
-  const auto nbytes = checked_mul_size(w.size(), 4U);
-  if (!nbytes.has_value()) {
-    return std::nullopt;
-  }
-  bytes.reserve(*nbytes);
-  for (uint32_t word : w) {
-    append_u32_le(bytes, word);
-  }
+  const uint32_t total_words = static_cast<uint32_t>(bytes.size() / 4U);
+  bytes[36U] = static_cast<uint8_t>(total_words & 0xFFU);
+  bytes[37U] = static_cast<uint8_t>((total_words >> 8U) & 0xFFU);
+  bytes[38U] = static_cast<uint8_t>((total_words >> 16U) & 0xFFU);
+  bytes[39U] = static_cast<uint8_t>((total_words >> 24U) & 0xFFU);
   return bytes;
 }
 

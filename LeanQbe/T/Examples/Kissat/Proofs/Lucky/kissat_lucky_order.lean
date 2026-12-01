@@ -50,7 +50,6 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
       (Eq (h.At hp) ⋆ (array (t := i32) h.tarjan_reach ord1 ⋆
         (array (t := i32) h.tarjan_mark tmk1 ⋆ (array (t := i32) h.extend_stk ext ⋆ R)))) ml
   unfold Func.wp kissat_lucky_order_body
-  dsimp only [LuckyOrderMem] at hm hQ
   sym =>
     fsteps_nogrp
     ftactic =>

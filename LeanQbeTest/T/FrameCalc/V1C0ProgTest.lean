@@ -4,9 +4,10 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
-import LeanQbe.T.Examples.Bitblast.Proof.OpsCoreHelpers
 import LeanQbe.T.Examples.Bitblast.Src.OpsCore
-import LeanQbe.T.Examples.Bitblast.Proof.DriverHelpers
+import LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStepGuard
 import LeanQbe.T.Logic.ControlComb
@@ -30,7 +31,9 @@ namespace FCV1C0ProgTest
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 /-! ## Local bridges (library gaps) -/
 

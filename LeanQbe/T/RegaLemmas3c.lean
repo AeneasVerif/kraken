@@ -337,6 +337,11 @@ theorem tryLeaArith_ok {zl : Bool} {G : VCtx} {nv k : Nat} {st : SymState T.toIs
         | vec _ => simp [tryLeaArith] at h
         | gpr rd =>
           unfold tryLeaArith at h; dsimp only at h
+          generalize (Nat.beq w 64 && T.gpr.addrCse && _) = skip at h
+          cases skip
+          case true => simp at h
+          case false =>
+          simp only [Bool.false_eq_true, ↓reduceIte] at h
           have hrd : rd ∉ T.frame.scratch := hdg rd (by simp [tupDstGprs])
           rcases orElse_eq_some h with h | hsa
           case inr =>

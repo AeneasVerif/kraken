@@ -299,6 +299,61 @@ theorem pickPArgs_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.M
     · cases pa <;> simp_all [tupArgGprs, PArg.gprs]
     · cases pa <;> simp_all [tupArgVecs]
 
+theorem findAddrCseGpr_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
+    {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {base idx sh : Nat} {d : BitVec 64}
+    {r : T.Reg} {off : Int64} (h : findAddrCseGpr T.toIsa st base idx sh d = some (r, off))
+    {vb vi : BitVec 64} (hmb : ⟨i64, vb, base⟩ ∈ G) (hmi : ⟨i64, vi, idx⟩ ∈ G) :
+    r ∉ T.frame.scratch ∧
+      T.mach.getGpr s r + off.toBitVec = vb + (vi <<< sh) + d := by
+  unfold findAddrCseGpr at h
+  split at h; · simp at h
+  obtain ⟨⟨sa', rl⟩, hmem, hb⟩ := List.exists_of_findSome?_eq_some h
+  cases sa' with
+  | immBool _ | immBits _ _ | immVec _ _ => cases rl <;> simp at hb
+  | var p =>
+    have check : ∀ (r' : T.Reg), GprSym G (T.mach.getGpr s r') (.var p) →
+        (if T.frame.scratch.contains r' then none
+         else match addrDefOf true st.defs p with
+           | some (.addrSum b' i' sh' d') =>
+             if Nat.beq b' base && Nat.beq i' idx && Nat.beq sh' sh &&
+                 (d' == d || d' == 0#64) then
+               some (r', Int64.ofBitVec (d - d'))
+             else none
+           | _ => none) = some (r, off) →
+        r ∉ T.frame.scratch ∧
+          T.mach.getGpr s r + off.toBitVec = vb + (vi <<< sh) + d := by
+      intro r' hgp hc
+      split at hc; · simp at hc
+      rename_i hns
+      have hrns : r' ∉ T.frame.scratch := by simpa using hns
+      cases hdef : addrDefOf true st.defs p with
+      | none => simp [hdef] at hc
+      | some df =>
+        cases df with
+        | addrSum b' i' sh' d' =>
+          simp only [hdef] at hc; split at hc
+          · rename_i hcond
+            simp only [Option.some.injEq, Prod.mk.injEq] at hc
+            rcases hc with ⟨rfl, rfl⟩
+            simp only [Bool.and_eq_true, Nat.beq_eq] at hcond
+            obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, _⟩ := hcond
+            have hdp := addrDefOf_ok hA.defs hdef
+            obtain ⟨vp, hmp⟩ := hdp.2
+            obtain ⟨vb', vi', hmb', hmi', hvp⟩ := hdp.1 vp hmp
+            obtain rfl := hA.ctx_uniq hmb' hmb
+            obtain rfl := hA.ctx_uniq hmi' hmi
+            have hgr : T.mach.getGpr s r' = vp := by
+              simpa [GprHolds, BitVec.setWidth_eq] using (hgp i64 vp hmp).2
+            refine ⟨hrns, ?_⟩
+            rw [hgr, hvp, Int64.toBitVec_ofBitVec, BitVec.add_assoc,
+              BitVec.add_comm d' (d - d'), BitVec.sub_add_cancel]
+          · simp at hc
+        | _ => simp [hdef] at hc
+    cases rl with
+    | gpr r' => exact check r' (hA.regs _ hmem) hb
+    | gprZ r' => exact check r' (hA.regs _ hmem).1 hb
+    | vec _ | flag _ => simp at hb
+
 theorem tryAddr_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {vh : VariantHint} {α : Type}
     {a₁ : Arg Val i64} {a : Arg VNat i64} {k : AddrArg T.Reg → Option α} {res : α}
@@ -331,7 +386,7 @@ theorem tryAddr_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MDa
         split at h
         · next hd =>
           obtain ⟨rb, hr, hk⟩ := Option.bind_eq_some_iff.mp h
-          obtain ⟨vb, hmb, hv⟩ := (hA.defs _ _ hdef).2 v hm
+          obtain ⟨vb, hmb, hv⟩ := (hA.defs _ _ hdef).2.1 v hm
           exact reg hk (Or.inr ⟨_, _, hr, hmb, rfl⟩) (by simp_all [Arg.val])
         · simp at h
       · simp at h
@@ -342,61 +397,71 @@ theorem tryAddr_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MDa
     · split at h
       · next base d hdef =>
         obtain ⟨rb, hr, hk⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨vb, hmb, hv⟩ := (hA.defs _ _ hdef).2 v hm
+        obtain ⟨vb, hmb, hv⟩ := (hA.defs _ _ hdef).2.1 v hm
         exact reg hk (Or.inr ⟨_, _, hr, hmb, rfl⟩)
           (by simp [Arg.val, hv, Int64.toBitVec_ofBitVec])
       · next base idx sh d hdef =>
-        obtain ⟨sc, hsc, r1⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp r1
-        obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
-        obtain ⟨vb, vi, hmb, hmi, hv⟩ := hA.defs _ _ hdef v hm
-        obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
-        obtain ⟨hsi, hgi⟩ := findGprFor_ok hA hri
-        have hb := (hgb _ _ hmb).2
-        have hi := (hgi _ _ hmi).2
-        simp only [BitVec.setWidth_eq] at hb hi
-        have hsh : sc.shift = sh := by
-          rcases sh with _ | _ | _ | _ | _ <;> simp [AddrScale.ofShift?] at hsc <;>
-            subst hsc <;> rfl
-        refine ⟨.baseIdxDisp rb ri sc (Int64.ofBitVec d), hk, fun r hr => ?_, ?_⟩
-        · simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
-          rcases hr with rfl | rfl <;> assumption
-        · simp [Arg.val, AddrArg.eval, hb, hi, hv, hsh, Int64.toBitVec_ofBitVec]
-      · next c hdef => exact ⟨.imm c, h, by simp [AddrArg.regs], (hA.defs _ _ hdef v hm).symm⟩
-      · simp at h
-    · split at h
-      · next base idx sh d hdef =>
-        obtain ⟨sc, hsc, r0⟩ := Option.bind_eq_some_iff.mp h
-        have hsh : sc.shift = sh := by
-          rcases sh with _ | _ | _ | _ | _ <;> simp [AddrScale.ofShift?] at hsc <;>
-            subst hsc <;> rfl
-        obtain ⟨vb, vi, hmb, hmi, hv⟩ := addrDefOf_ok hA.defs hdef v hm
-        rcases orElse_eq_some r0 with r1 | h2
-        · obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp r1
+        obtain ⟨vb, vi, hmb, hmi, hv⟩ := (hA.defs _ _ hdef).1 v hm
+        rcases orElse_eq_some h with h1 | h1
+        · obtain ⟨⟨rp, off⟩, hfc, hk⟩ := Option.bind_eq_some_iff.mp h1
+          obtain ⟨hrns, hev⟩ := findAddrCseGpr_ok hA hfc hmb hmi
+          exact ⟨.baseDisp rp off, hk, by simpa [AddrArg.regs] using hrns,
+            by simp [Arg.val, AddrArg.eval, hev, hv]⟩
+        · obtain ⟨sc, hsc, r1⟩ := Option.bind_eq_some_iff.mp h1
+          obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp r1
           obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
           obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
           obtain ⟨hsi, hgi⟩ := findGprFor_ok hA hri
           have hb := (hgb _ _ hmb).2
           have hi := (hgi _ _ hmi).2
           simp only [BitVec.setWidth_eq] at hb hi
+          have hsh : sc.shift = sh := by
+            rcases sh with _ | _ | _ | _ | _ <;> simp [AddrScale.ofShift?] at hsc <;>
+              subst hsc <;> rfl
           refine ⟨.baseIdxDisp rb ri sc (Int64.ofBitVec d), hk, fun r hr => ?_, ?_⟩
           · simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
             rcases hr with rfl | rfl <;> assumption
           · simp [Arg.val, AddrArg.eval, hb, hi, hv, hsh, Int64.toBitVec_ofBitVec]
-        · split at h2; · simp at h2
-          obtain ⟨⟨rbVar, ridxVar, zv⟩, hzx, h2⟩ := Option.bind_eq_some_iff.mp h2
-          obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp h2
-          obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
-          obtain ⟨vb', vi', hmb', hmi', hsum⟩ := zextAddrSumVar_ok (d := d) hA.defs hmb hmi hzx
-          obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
-          obtain ⟨hsi, hgi⟩ := findGprZFor_ok hA hri
-          have hb := (hgb _ _ hmb').2
-          have hi := (hgi _ _ hmi').2
-          simp only [BitVec.setWidth_eq] at hb
-          refine ⟨.baseIdxDisp rb ri sc (Int64.ofBitVec d), hk, fun r hr => ?_, ?_⟩
-          · simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
-            rcases hr with rfl | rfl <;> assumption
-          · simp [Arg.val, AddrArg.eval, hb, hi, hv, hsum, hsh, Int64.toBitVec_ofBitVec]
+      · next c hdef => exact ⟨.imm c, h, by simp [AddrArg.regs], (hA.defs _ _ hdef v hm).symm⟩
+      · simp at h
+    · split at h
+      · next base idx sh d hdef =>
+        obtain ⟨vb, vi, hmb, hmi, hv⟩ := (addrDefOf_ok hA.defs hdef).1 v hm
+        rcases orElse_eq_some h with h1 | h1
+        · obtain ⟨⟨rp, off⟩, hfc, hk⟩ := Option.bind_eq_some_iff.mp h1
+          obtain ⟨hrns, hev⟩ := findAddrCseGpr_ok hA hfc hmb hmi
+          exact ⟨.baseDisp rp off, hk, by simpa [AddrArg.regs] using hrns,
+            by simp [Arg.val, AddrArg.eval, hev, hv]⟩
+        · obtain ⟨sc, hsc, r0⟩ := Option.bind_eq_some_iff.mp h1
+          have hsh : sc.shift = sh := by
+            rcases sh with _ | _ | _ | _ | _ <;> simp [AddrScale.ofShift?] at hsc <;>
+              subst hsc <;> rfl
+          rcases orElse_eq_some r0 with r1 | h2
+          · obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp r1
+            obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
+            obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
+            obtain ⟨hsi, hgi⟩ := findGprFor_ok hA hri
+            have hb := (hgb _ _ hmb).2
+            have hi := (hgi _ _ hmi).2
+            simp only [BitVec.setWidth_eq] at hb hi
+            refine ⟨.baseIdxDisp rb ri sc (Int64.ofBitVec d), hk, fun r hr => ?_, ?_⟩
+            · simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
+              rcases hr with rfl | rfl <;> assumption
+            · simp [Arg.val, AddrArg.eval, hb, hi, hv, hsh, Int64.toBitVec_ofBitVec]
+          · split at h2; · simp at h2
+            obtain ⟨⟨rbVar, ridxVar, zv⟩, hzx, h2⟩ := Option.bind_eq_some_iff.mp h2
+            obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp h2
+            obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
+            obtain ⟨vb', vi', hmb', hmi', hsum⟩ := zextAddrSumVar_ok (d := d) hA.defs hmb hmi hzx
+            obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
+            obtain ⟨hsi, hgi⟩ := findGprZFor_ok hA hri
+            have hb := (hgb _ _ hmb').2
+            have hi := (hgi _ _ hmi').2
+            simp only [BitVec.setWidth_eq] at hb
+            refine ⟨.baseIdxDisp rb ri sc (Int64.ofBitVec d), hk, fun r hr => ?_, ?_⟩
+            · simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
+              rcases hr with rfl | rfl <;> assumption
+            · simp [Arg.val, AddrArg.eval, hb, hi, hv, hsum, hsh, Int64.toBitVec_ofBitVec]
       · simp at h
 
 theorem tryAddrZext_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
@@ -427,7 +492,7 @@ theorem tryAddrZext_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach
           obtain ⟨sc, hsc, r1⟩ := Option.bind_eq_some_iff.mp h
           obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp r1
           obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
-          obtain ⟨vb0, vi0, hb0, hi0, hv⟩ := addrDefOf_ok hA.defs hdef v hm
+          obtain ⟨vb0, vi0, hb0, hi0, hv⟩ := (addrDefOf_ok hA.defs hdef).1 v hm
           obtain ⟨vb, vi, hmb, hmi, hsum⟩ := zextAddrSumVar_ok (d := d) hA.defs hb0 hi0 hz
           obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
           have hriOk : ri ∉ T.frame.scratch ∧ GprHolds (T.mach.getGpr s ri) (.bits 32) vi := by

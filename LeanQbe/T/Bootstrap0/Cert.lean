@@ -15,8 +15,8 @@ meta import LeanQbe.T.Bootstrap0.Mod0
 Combines the three group certificates (`CertA` `[0, 45)`, `CertB` `[45, 86)`, `CertC` `[86, 124)`)
 via two balanced `LinkedCert.append` steps into `leanqbe0Cert` over `leanqbe0Mod0` (`124` functions)
 parameterized by real verified `rtC0CoreAllExt` stack bounds (`≤ 272` B), and links `leanqbe0Cert`
-onto `rtC0CoreCert` (`86` pure-C0 runtime functions) via `rtC0CoreCert.append` into the closed
-`210`-function `0`-extern certificate `leanqbe0LinkedCert` over `leanqbe0LinkedMod`.
+onto `rtC0CoreCert` (`80` pure-C0 runtime functions) via `rtC0CoreCert.append` into the closed
+`204`-function `0`-extern certificate `leanqbe0LinkedCert` over `leanqbe0LinkedMod`.
 -/
 
 set_option autoImplicit false
@@ -66,31 +66,31 @@ theorem leanqbe0Cert_bounds_le :
     leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 2048) = true := by
   t_kernel_rfl
 
-/-- Kernel check that every stack bound in `leanqbe0Cert` is at most `1136` bytes. -/
+/-- Kernel check that every stack bound in `leanqbe0Cert` is at most `1152` bytes. -/
 theorem leanqbe0Cert_bounds_le_max :
-    leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 1136) = true := by
+    leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 1152) = true := by
   t_kernel_rfl
 
 /-- Kernel check that `leanqbe0Cert.code` is non-empty. -/
 theorem leanqbe0Cert_code_nonempty : (!leanqbe0Cert.code.isEmpty) = true := by
   t_kernel_rfl
 
-/-- Closed `210`-function native x64 compilation certificate linking `rtC0CoreCert` (`86` fns)
+/-- Closed `204`-function native x64 compilation certificate linking `rtC0CoreCert` (`80` fns)
 and `leanqbe0Cert` (`124` fns) over `leanqbe0LinkedMod` (`0` externs, `rtExitSyms`, `nX = 64`). -/
 noncomputable def leanqbe0LinkedCert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       leanqbe0LinkedMod [] rtExitSyms 64 2048 :=
   rtC0CoreCert.append leanqbe0Cert rfl (by t_kernel_rfl)
 
-/-- Every function signature in `leanqbe0LinkedMod.fns` (`210` fns) satisfies `x64LegalTarget`. -/
+/-- Every function signature in `leanqbe0LinkedMod.fns` (`204` fns) satisfies `x64LegalTarget`. -/
 theorem leanqbe0LinkedMod_legalSig : LegalSigAll x64LegalTarget leanqbe0LinkedMod.fns := by
   intro f hf
   rcases List.mem_append.mp hf with hrt | huser
   · exact rtC0CoreMod_legalSig f hrt
   · exact leanqbe0Mod0_legalSig f huser
 
-/-- Kernel check that `leanqbe0LinkedCert.bounds` covers all `210` linked functions. -/
-theorem leanqbe0LinkedCert_bounds_len : leanqbe0LinkedCert.bounds.length = 210 := by
+/-- Kernel check that `leanqbe0LinkedCert.bounds` covers all `204` linked functions. -/
+theorem leanqbe0LinkedCert_bounds_len : leanqbe0LinkedCert.bounds.length = 204 := by
   t_kernel_rfl
 
 /-- Kernel check that `leanqbe0LinkedCert` has positive chunk count. -/
@@ -102,9 +102,9 @@ theorem leanqbe0LinkedCert_bounds_le :
     leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 2048) = true := by
   t_kernel_rfl
 
-/-- Kernel check that every stack bound in `leanqbe0LinkedCert` is at most `1136` bytes. -/
+/-- Kernel check that every stack bound in `leanqbe0LinkedCert` is at most `1152` bytes. -/
 theorem leanqbe0LinkedCert_bounds_le_max :
-    leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 1136) = true := by
+    leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 1152) = true := by
   t_kernel_rfl
 
 /-- Kernel check that `leanqbe0LinkedCert.code` is non-empty. -/

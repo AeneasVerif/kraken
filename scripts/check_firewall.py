@@ -97,6 +97,7 @@ AMD64_PREFIXES = (
     "LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.",
     "LeanQbe.T.Examples.Arisca.Build.Amd64.",
     "LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.",
+    "LeanQbe.T.Examples.Vibesat.Link.Amd64",
     "Kraken.X64",
 )
 ARM64_PREFIXES = (
@@ -107,6 +108,7 @@ ARM64_PREFIXES = (
     "LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.",
     "LeanQbe.T.Examples.Arisca.Build.Arm64.",
     "LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.",
+    "LeanQbe.T.Examples.Vibesat.Link.Arm64",
     "Kraken.AArch64",
 )
 ARCH_PREFIXES = (*AMD64_PREFIXES, *ARM64_PREFIXES)
@@ -1247,7 +1249,7 @@ def _discover_modsys_files(
     rels = list_lean_files(
         root,
         *present,
-        excludes=("Kraken", "bv_decide_qbe", "archive", ".lake", ".git"),
+        excludes=("Kraken", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
     )
     return [
         r.as_posix()

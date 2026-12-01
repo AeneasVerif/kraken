@@ -212,39 +212,6 @@ included for cold `kissat_tiers_init`. -/
   if init then array64 (h - BitVec.ofNat 64 m6ExtBytes) ext
   else array64 (h - BitVec.ofNat 64 m6ExtBytes) ext ⋆ cell64 (h + m6SwitchedOff) sw
 
-/-- Small-footprint contract for `kissat_get_watermark(h, kind)` (`kind < 8`). -/
-@[expose] def wmGetSpec : Spec [i64, i64] [i64] :=
-  fun (h, kind, ()) m Q _ =>
-    ∃ (init : Bool) (ext : List (BitVec 64)) (sw : BitVec 64) (R : Mem 64 → Prop),
-      kind.toNat < 8 ∧ M6ExtOk ext ∧ (init = true → M6ExtInitOk ext) ∧
-      (wmMem init h sw ext ⋆ R) m ∧
-      ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (m' : Mem 64),
-        M6ExtInitOk ext' →
-        (M6ExtInitOk ext → ext' = ext) →
-        (¬ M6ExtInitOk ext → ∀ j, 26 ≤ j → j < 32 → ext'[j]? = some 0#64) →
-        r = ext'[m6WWmBase + kind.toNat]?.getD 0#64 →
-        (wmMem init h sw ext' ⋆ R) m' →
-        Q (r, ()) m'
-
-/-- Small-footprint contract for `kissat_set_watermark(h, kind, val)` (`kind < 8`). -/
-@[expose] def wmSetSpec : Spec [i64, i64, i64] [] :=
-  fun (h, kind, val, ()) m Q _ =>
-    ∃ (init : Bool) (ext : List (BitVec 64)) (sw : BitVec 64) (R : Mem 64 → Prop),
-      kind.toNat < 8 ∧ M6ExtOk ext ∧ (init = true → M6ExtInitOk ext) ∧
-      (wmMem init h sw ext ⋆ R) m ∧
-      ∀ (ext' : List (BitVec 64)) (m' : Mem 64),
-        M6ExtInitOk ext' →
-        (M6ExtInitOk ext → ext' = ext.set (m6WWmBase + kind.toNat) val) →
-        (¬ M6ExtInitOk ext →
-          ext'[m6WWmBase + kind.toNat]? = some val ∧
-          ∀ j, 26 ≤ j → j < 32 → j ≠ m6WWmBase + kind.toNat → ext'[j]? = some 0#64) →
-        (wmMem init h sw ext' ⋆ R) m' →
-        Q () m'
-
-theorem wmGetSpec_xfree : Spec.XFree wmGetSpec := by xfree
-
-theorem wmSetSpec_xfree : Spec.XFree wmSetSpec := by xfree
-
 end
 
 end LeanQbe.T.Examples.Kissat.Spec.Config

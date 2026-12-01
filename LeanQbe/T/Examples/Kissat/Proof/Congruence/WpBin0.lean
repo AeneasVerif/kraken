@@ -76,14 +76,14 @@ theorem kissat_congruence_match_binary_wp (Γ : Env)
       c0_hsteps!; exact hQ ok hok
     · intro J hJ
       c0_hsteps!; c0_call hHasBin
-      refine ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨s.core.oom, hw⟩, hm0, fun ok1 hok1 => ?_⟩
+      refine ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hm0, fun ok1 hok1 => ?_⟩
       cong_split
       · c0_hsteps!
         refine hJ (true, ()) m0 ⟨rfl, fun _ => Or.inl ?_⟩
         have h := (hok1 hc).2.2.2.2
         rwa [show (x ^^^ (1 : BitVec 32)).toNat = x.toNat ^^^ 1 from bv32_xor1_eq_litNeg x] at h
       · clear hc; c0_hsteps!; c0_call hHasBin
-        refine ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨s.core.oom, hw⟩, hm0, fun ok2 hok2 => ?_⟩
+        refine ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hm0, fun ok2 hok2 => ?_⟩
         cong_split
         · c0_hsteps!
           refine hJ (true, ()) m0 ⟨rfl, fun _ => Or.inr ?_⟩
@@ -338,9 +338,41 @@ private theorem eb_oom_dense {c : Spec.FullCfg} {F0 : Std.Sat.CNF Nat}
   have h1 : Spec.FullDenseInvW c F0 F_cur
       { core := { s.core with oom := 0#64 }, scratch := s.scratch } :=
     eb_addBin_dense hinv ⟨{ hinv.1.core_ok with }, hinv.1.scratch_ok⟩
-      (fullWitnessInv_with_oom hinv.2.1 0#64 (fun hd => absurd hd hinv.2.2.2.2.2.2))
-        rfl rfl rfl rfl rfl rfl rfl rfl
+      (fullWitnessInv_with_oom hinv.2.1 0#64) rfl rfl rfl rfl rfl rfl rfl rfl
   exact fullDenseInvW_with_antsz_ressz h1 1#64 s.scratch.res_sz
+
+private theorem eb_pairs_push {F_cur : List (List Nat)} {cv cap npairs : Nat}
+    {scr : List (BitVec 32)} {la lb : BitVec 32}
+    (hlen : scr.length = cap) (hfit : npairs + 2 ≤ cap) (heven : npairs % 2 = 0)
+    (hla : la.toNat < 2 * cv) (hlb : lb.toNat < 2 * cv)
+    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [la.toNat, lb.toNat]))
+    (hold : ∀ j, 2 * j + 1 < npairs →
+      (scr[2 * j]?.getD 0#32).toNat < 2 * cv ∧
+      (scr[2 * j + 1]?.getD 0#32).toNat < 2 * cv ∧
+      (cnfOfClauses F_cur).EntailsClause
+        (cnfClause [(scr[2 * j]?.getD 0#32).toNat, (scr[2 * j + 1]?.getD 0#32).toNat])) :
+    let scr' := (scr.set npairs la).set (npairs + 1) lb
+    ∀ j, 2 * j + 1 < npairs + 2 →
+      (scr'[2 * j]?.getD 0#32).toNat < 2 * cv ∧
+      (scr'[2 * j + 1]?.getD 0#32).toNat < 2 * cv ∧
+      (cnfOfClauses F_cur).EntailsClause
+        (cnfClause [(scr'[2 * j]?.getD 0#32).toNat, (scr'[2 * j + 1]?.getD 0#32).toNat]) := by
+  intro scr' j hj
+  by_cases hcur : 2 * j = npairs
+  · have hn0 : npairs < scr.length := by omega
+    have hn1 : npairs + 1 < (scr.set npairs la).length := by simp [hlen]; omega
+    have g0 : scr'[2 * j]?.getD 0#32 = la := by
+      dsimp only [scr']; rw [hcur, List.getElem?_set_ne (by omega), List.getElem?_set_self hn0]
+      rfl
+    have g1 : scr'[2 * j + 1]?.getD 0#32 = lb := by
+      dsimp only [scr']; rw [hcur, List.getElem?_set_self hn1]; rfl
+    rw [g0, g1]; exact ⟨hla, hlb, hent⟩
+  · have hj_old : 2 * j + 1 < npairs := by omega
+    have g0 : scr'[2 * j]? = scr[2 * j]? := by
+      dsimp only [scr']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    have g1 : scr'[2 * j + 1]? = scr[2 * j + 1]? := by
+      dsimp only [scr']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    rw [g0, g1]; exact hold j hj_old
 
 /-- Canonical `Func.wp` proof for `kissat_congruence_extract_binaries`. -/
 theorem kissat_congruence_extract_binaries_wp (Γ : Env)
@@ -363,209 +395,332 @@ theorem kissat_congruence_extract_binaries_wp (Γ : Env)
     let s1 : Spec.FullState := { core := s.core, scratch := { s.scratch with work_stk1 := ws1' } }
     have har32 : c.arena_cap < 4294967296 := by
       have := c.harena; unfold LeanQbe.T.Examples.Kissat.Ref.dimacsBound at this; omega
+    have hscr32 : c.scratch_cap < 2 ^ 31 := by
+      have := c.hscr; unfold LeanQbe.T.Examples.Kissat.Ref.dimacsBound at this; omega
     have har_len32 : s.core.arena_len < 4294967296 := by
       have := hinv.1.core_ok.arena_len_le; omega
     have har_b64 : (BitVec.ofNat 64 s.core.arena_len).toNat = s.core.arena_len :=
       bv64_ofNat_toNat_lt (by omega)
+    have hscr_b64 : (BitVec.ofNat 64 c.scratch_cap).toNat = c.scratch_cap :=
+      bv64_ofNat_toNat_lt (by omega)
     c0_hsteps_nogrp
-    let J_exit : Tup Val [i64, i64] → Mem 64 → Prop := fun _ me =>
-      ∃ se, Spec.FullDenseInvW c F0 F_cur se ∧ se.core.cur_vars = s.core.cur_vars ∧
-        se.core.fuel = s.core.fuel ∧ (Spec.FullMem c se ⋆ R) me
-    refine LeanQbe.T.wp_join_group (ts := [i64, i64]) J_exit ?_ ?_
-    · rintro J_ex ⟨_cr, _tk, ⟨⟩⟩ me ⟨se, hse, hcv, hfu, hme⟩
-      c0_hsteps_nogrp
-      refine LeanQbe.T.wp_join_group (ts := [i64]) (fun (r, ()) mf =>
-        ∃ se', Spec.FullDenseInvW c F0 F_cur se' ∧ se'.core.cur_vars = s.core.cur_vars ∧
-          se'.core.fuel = s.core.fuel ∧ (r = 1#64 ∨ r = 20#64) ∧
-          (r = 20#64 → F0.Unsat) ∧ (Spec.FullMem c se' ⋆ R) mf) ?_ ?_
-      · rintro J_ret ⟨r, ⟨⟩⟩ mf ⟨se', hse', hcv', hfu', hr, huns, hmf⟩
-        c0_hsteps!; exact hQ r se' mf hse' hcv' hfu' hr huns hmf
-      · intro J_ret hJret; c0_hsteps!; c0_hsplit
-        · c0_hsteps!; exact hJret (20#64, ()) me
-            ⟨se, hse, hcv, hfu, Or.inr rfl, fun _ => unsat_of_inconsistent_w hse.2.1 hc, hme⟩
-        · c0_hsteps!; exact hJret (1#64, ()) me
-            ⟨se, hse, hcv, hfu, Or.inl rfl, fun h => absurd h (by decide), hme⟩
-    · intro J_ex hJex
-      let I_lp : Tup Val [i64, i64] → Mem 64 → Prop := fun (cr, _tk, ⟨⟩) ml =>
-        ∃ sl, Spec.FullDenseInvW c F0 F_cur sl ∧ sl.core.cur_vars = s.core.cur_vars ∧
-          sl.core.fuel = s.core.fuel ∧ sl.core.arena = s.core.arena ∧
-          sl.core.arena_len = s.core.arena_len ∧ cr.toNat ≤ sl.core.arena_len ∧
-          (cr.toNat = sl.core.arena_len ∨ cr.toNat ∈ Spec.fullArenaClauseRefs sl) ∧
-          (Spec.FullMem c sl ⋆ R) ml
-      refine LeanQbe.T.wp_loop_inv I_lp (fun (cr, _, ⟨⟩) _ => s.core.arena_len - cr.toNat) ?_ ?_
-      · intro J_lp hJlp; c0_hsteps!
-        refine hJlp (0#64, 0#64, ()) m1 ⟨s1, hinv1, rfl, rfl, rfl, rfl, Nat.zero_le _, ?_, hm1⟩
-        by_cases hz : 0 < s.core.arena_len
+    let I_lp : Tup Val [i64, i64, i64] → Mem 64 → Prop := fun (npairs, cr, _tk, ⟨⟩) ml =>
+        ∃ scr_l, scr_l.length = c.scratch_cap ∧ npairs.toNat ≤ c.scratch_cap ∧
+          npairs.toNat % 2 = 0 ∧
+          (∀ j, 2 * j + 1 < npairs.toNat →
+            (scr_l[2 * j]?.getD 0#32).toNat < 2 * s1.core.cur_vars ∧
+            (scr_l[2 * j + 1]?.getD 0#32).toNat < 2 * s1.core.cur_vars ∧
+            (cnfOfClauses F_cur).EntailsClause
+              (cnfClause [(scr_l[2 * j]?.getD 0#32).toNat, (scr_l[2 * j + 1]?.getD 0#32).toNat])) ∧
+          cr.toNat ≤ s1.core.arena_len ∧
+          (cr.toNat = s1.core.arena_len ∨ cr.toNat ∈ Spec.fullArenaClauseRefs s1) ∧
+          (Spec.FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scr_l } } ⋆ R) ml
+    refine LeanQbe.T.wp_loop_inv I_lp (fun (_, cr, _, ⟨⟩) _ => s1.core.arena_len - cr.toNat) ?_ ?_
+    ·
+        intro J_lp hJlp; c0_hsteps!
+        refine hJlp (0#64, 0#64, 0#64, ()) m1 ⟨s1.scratch.scratch_buf,
+          hinv1.1.scratch_ok.scratch_buf_len, Nat.zero_le _, by decide,
+          fun _ hj => absurd hj (Nat.not_lt_zero _), Nat.zero_le _, ?_, hm1⟩
+        by_cases hz : 0 < s1.core.arena_len
         · exact Or.inr (fullArenaClauseRefs_zero_mem hinv1.2.1 hz)
-        · exact Or.inl (by change (0#64).toNat = s.core.arena_len; simp; omega)
-      · rintro J_lp ⟨cr, ticks, ⟨⟩⟩ ml
-          ⟨sl, hsl, hcv, hfu, har_eq, harl_eq, hcr_le, hcr_ref, hml⟩ ih
-        c0_hsteps_nogrp
-        · have hcr_lt : cr.toNat < sl.core.arena_len := by omega
-          have hcr_mem : cr.toNat ∈ Spec.fullArenaClauseRefs sl := by
-            rcases hcr_ref with h | h; · omega
-            · exact h
-          have hwf := hsl.2.1.arena.refs_wf cr.toNat hcr_mem
-          have hc0 : cr.toNat < sl.core.arena.length := by
-            have := hsl.1.core_ok.arena_len_le; have := hsl.1.core_ok.arena_len_arr; omega
-          have hcr2_nat : (cr + 2#64).toNat = cr.toNat + 2 := by bv_omega
-          have hc2 : (cr + 2#64).toNat < sl.core.arena.length := by
-            have := hsl.1.core_ok.arena_len_le; have := hsl.1.core_ok.arena_len_arr; omega
-          clear hc; c0_hsteps_nogrp
-          refine wp_call_of_spec _ _ (hNext _ _ _ _ ⟨c, sl, R, rfl, hsl.1, hml, ?_⟩)
-          have hcr_w32 : (cr.setWidth 32).toNat = cr.toNat := by
-            change cr.toNat % 4294967296 = cr.toNat
-            exact Nat.mod_eq_of_lt (by omega)
-          let ncr := BitVec.ofNat 32 (Spec.fullArenaNextOff sl.core.arena sl.core.arena_len
-            (cr.setWidth 32).toNat)
-          have hnxt_bnd := Spec.fullArenaNextOff_bounds (ar := sl.core.arena)
-            (alen := sl.core.arena_len) (cref := cr.toNat) hwf.1
-          have hncr64_nat : (ncr.setWidth 64).toNat =
-              Spec.fullArenaNextOff sl.core.arena sl.core.arena_len cr.toNat := by
-            dsimp only [ncr]; rw [bv_zext32_toNat, hcr_w32]
-            exact bv32_ofNat_toNat_lt (by omega)
-          have hdec : sl.core.arena_len - (ncr.setWidth 64).toNat <
-              sl.core.arena_len - cr.toNat := by rw [hncr64_nat]; omega
-          have hncr_ref := fullArenaClauseRefs_next_or_end hsl.2.1 hcr_mem
-          c0_hsteps_nogrp
-          let J_nxt : Tup Val [i64] → Mem 64 → Prop := fun (_ntk, ⟨⟩) mn =>
-            ∃ sn, Spec.FullDenseInvW c F0 F_cur sn ∧ sn.core.cur_vars = s.core.cur_vars ∧
-              sn.core.fuel = s.core.fuel ∧ sn.core.arena = s.core.arena ∧
-              sn.core.arena_len = s.core.arena_len ∧ (Spec.FullMem c sn ⋆ R) mn
-          refine LeanQbe.T.wp_join_group (ts := [i64]) J_nxt ?_ ?_
-          · rintro J_nxt_c ⟨ntk, ⟨⟩⟩ mn ⟨sn, hsn, hsncv, hsnfu, hsnar, hsnarl, hmn⟩
-            c0_hsteps!
-            have hncr_ref' : (ncr.setWidth 64).toNat = sn.core.arena_len ∨
-                (ncr.setWidth 64).toNat ∈ Spec.fullArenaClauseRefs sn := by
-              rw [hncr64_nat, hsnarl, ← harl_eq]
-              change _ = sl.core.arena_len ∨
-                Spec.fullArenaNextOff sl.core.arena sl.core.arena_len cr.toNat ∈
-                  Spec.fullArenaScanRefs sn.core.arena sn.core.arena_len 0 sn.core.arena_len
-              rw [hsnar, ← har_eq, hsnarl, ← harl_eq]; exact hncr_ref
-            exact ih (ncr.setWidth 64, ntk, ()) mn (by dsimp only; rw [← harl_eq]; exact hdec)
-              ⟨sn, hsn, hsncv, hsnfu, hsnar, hsnarl,
-                by rw [hncr64_nat, hsnarl, ← harl_eq]; exact hnxt_bnd.2, hncr_ref', hmn⟩
-          · intro J2 hJ2; c0_hsteps_nogrp
-            · have hhdr0 : (sl.core.arena[cr.toNat]?.getD 0#32 &&& (524288#32 ||| 4194304#32)) =
-                  0#32 := by rw [List.getElem?_eq_getElem hc0, Option.getD_some]; assumption
-              have hsz3 : sl.core.arena[cr.toNat + 2]?.getD 0#32 = 3#32 := by
-                rw [← hcr2_nat, List.getElem?_eq_getElem hc2, Option.getD_some]
-                simpa using hc
-              have ⟨hcr6, hcl3⟩ := eb_clause3_lits hsl hcr_mem hhdr0 hsz3
-              have ⟨hl0_lt, hl1_lt, hl2_lt, hent3⟩ := hcl3 hcr6
-              have hc3 : (cr + 3#64).toNat < sl.core.arena.length := by bv_omega
-              have hc4 : (cr + 4#64).toNat < sl.core.arena.length := by bv_omega
-              have hc5 : (cr + 5#64).toNat < sl.core.arena.length := by bv_omega
-              clear hc; c0_hsteps_nogrp
-              let l0 := sl.core.arena[(cr + 3#64).toNat]'hc3
-              let l1 := sl.core.arena[(cr + 4#64).toNat]'hc4
-              let l2 := sl.core.arena[(cr + 5#64).toNat]'hc5
-              have hl0_eq : l0 = sl.core.arena[cr.toNat + 3]'(by omega) := by
-                dsimp only [l0]; congr 1; bv_omega
-              have hl1_eq : l1 = sl.core.arena[cr.toNat + 4]'(by omega) := by
-                dsimp only [l1]; congr 1; bv_omega
-              have hl2_eq : l2 = sl.core.arena[cr.toNat + 5]'(by omega) := by
-                dsimp only [l2]; congr 1; bv_omega
-              simp only [← hl0_eq] at hl0_lt hent3
-              simp only [← hl1_eq] at hl1_lt hent3
-              simp only [← hl2_eq] at hl2_lt hent3
-              have hv0 : (l0.setWidth 64).toNat < sl.core.vals.length := by
-                rw [bv_zext32_toNat]; have := hsl.1.core_ok.vals_len
-                have := hsl.1.core_ok.cur_vars_le; omega
-              have hv1 : (l1.setWidth 64).toNat < sl.core.vals.length := by
-                rw [bv_zext32_toNat]; have := hsl.1.core_ok.vals_len
-                have := hsl.1.core_ok.cur_vars_le; omega
-              have hv2 : (l2.setWidth 64).toNat < sl.core.vals.length := by
-                rw [bv_zext32_toNat]; have := hsl.1.core_ok.vals_len
-                have := hsl.1.core_ok.cur_vars_le; omega
-              dsimp only [l0, l1, l2] at hv0 hv1 hv2
-              refine LeanQbe.T.wp_join_group (ts := [i64]) J_nxt ?_ ?_
-              · rintro _ ⟨ntk, ⟨⟩⟩ mn hmn
-                c0_hsteps!; exact hJ2 (ntk, ()) mn hmn
-              · intro J3 hJ3; c0_hsteps_nogrp
-                · clear hc
-                  let J_add : Tup Val [i32, i32, .bool] → Mem 64 → Prop :=
-                    fun (ba, bb, found, ⟨⟩) ma =>
-                      ma = ml ∧ (found = true →
-                        ba.toNat < 2 * sl.core.cur_vars ∧
-                        bb.toNat < 2 * sl.core.cur_vars ∧
-                        (cnfOfClauses F_cur).EntailsClause (cnfClause [ba.toNat, bb.toNat]))
-                  refine LeanQbe.T.wp_join_group (ts := [i32, i32, .bool]) J_add ?_ ?_
-                  · rintro _ ⟨ba, bb, found, ⟨⟩⟩ ma ⟨hma_eq, hfound⟩; subst ma
-                    refine LeanQbe.T.wp_join_group (ts := [i64]) J_nxt ?_ ?_
-                    · rintro _ ⟨ntk, ⟨⟩⟩ mn hmn
-                      c0_hsteps!; exact hJ3 (ntk, ()) mn hmn
-                    · intro J5 hJ5; c0_hsteps_nogrp
-                      · have ⟨hba, hbb, hbin_ent⟩ := hfound hc
-                        clear hc
-                        refine wp_call_of_spec _ _ (hHasBin _ _ _ _
-                          ⟨c, F0, F_cur, sl, R, rfl, hsl.1, ⟨sl.core.oom, hsl.2.1⟩, hml,
-                            fun ok hok => ?_⟩)
-                        c0_hsteps_nogrp
-                        · exact hJ5 (ticks + 1#64, ()) ml ⟨sl, hsl, hcv, hfu, har_eq, harl_eq, hml⟩
-                        · clear hc
-                          refine wp_call_of_spec _ _ (hAddBin _ _ _ _
-                            ⟨c, F0, F_cur, sl, R, rfl, hsl.1,
-                              ⟨sl.core.oom, fun _ => rfl, hsl.2.1⟩, hsl.2.2.2.2.2.1,
-                              fun _ _ => hbin_ent, hml, fun r vals' flags' lvl' rsns' trl' tp'
-                              te' unass' unfl' wvec' wstk' wlen' wu' nb' oom' inc' phases'
-                              wsort' m2 hl2 _ hw2_fn hr h20 hoom hm2 => ?_⟩)
-                          have hw2 := hw2_fn hsl.2.1
-                          let s2 : Spec.FullState := {
-                            core := { sl.core with
-                              vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                              trl := trl', trail_pos := tp', trail_end := te',
-                              unassigned := unass', unflushed := unfl', wvec := wvec',
-                              wstk := wstk', wlen := wlen', wusable := wu',
-                              num_binary := nb', oom := oom', inconsistent := inc' }
-                            scratch := { sl.scratch with phases := phases', wsort := wsort' } }
-                          have hinv2 := eb_addBin_dense hsl hl2 hw2 rfl rfl rfl rfl rfl rfl rfl rfl
-                          c0_hsteps_nogrp
-                          · have hr20 : r = 20#64 := by assumption
-                            exact hQ 20#64 s2 m2 hinv2 hcv hfu (Or.inr rfl)
-                              (fun _ => (h20 hr20).1) hm2
-                          · exact hJex (cr, ticks + 1#64 + 2#64, ()) _
-                              ⟨_, eb_oom_dense hinv2, hcv, hfu, ‹_›⟩
-                          · exact hJ5 (ticks + 1#64 + 2#64, ()) m2
-                              ⟨s2, hinv2, hcv, hfu, har_eq, harl_eq, hm2⟩
-                      · exact hJ5 (ticks + 1#64, ()) ml ⟨sl, hsl, hcv, hfu, har_eq, harl_eq, hml⟩
-                  · intro Jadd hJadd
-                    dsimp only [l0, l1, l2] at hl0_lt hl1_lt hl2_lt hent3
-                    refine wp_call_of_spec _ _ (hEb _ _ _ _ ⟨c, F0, F_cur, sl, R, rfl,
-                      hsl.1, hsl.2.1, hl0_lt, hml, fun ok1 hok1 => ?_⟩)
+        · exact Or.inl (by change (0#64).toNat = s1.core.arena_len; simp; omega)
+    ·
+        rintro J_lp ⟨npairs, cr, ticks, ⟨⟩⟩ ml
+          ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hcr_le, hcr_ref, hml⟩ ih
+        let sl : Spec.FullState := { s1 with scratch := { s1.scratch with scratch_buf := scr_l } }
+        have hsl : Spec.FullDenseInvW c F0 F_cur sl := fullDenseInvW_with_scr hinv1 hscr_l
+        let J_scan : Tup Val [] → Mem 64 → Prop := fun _ ms =>
+          ∃ scr_s, scr_s.length = c.scratch_cap ∧ npairs.toNat ≤ c.scratch_cap ∧
+            npairs.toNat % 2 = 0 ∧
+            (∀ j, 2 * j + 1 < npairs.toNat →
+              (scr_s[2 * j]?.getD 0#32).toNat < 2 * s1.core.cur_vars ∧
+              (scr_s[2 * j + 1]?.getD 0#32).toNat < 2 * s1.core.cur_vars ∧
+              (cnfOfClauses F_cur).EntailsClause (cnfClause
+                [(scr_s[2 * j]?.getD 0#32).toNat, (scr_s[2 * j + 1]?.getD 0#32).toNat])) ∧
+            (Spec.FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scr_s } } ⋆ R) ms
+        refine LeanQbe.T.wp_join_group (ts := []) J_scan ?_ ?_
+        · rintro _ ⟨⟩ ms ⟨scr_s, hscr_l, hnp_le, hnp_ev, hpairs, hms⟩
+          let ss : Spec.FullState := { s1 with scratch := { s1.scratch with scratch_buf := scr_s } }
+          have hss : Spec.FullDenseInvW c F0 F_cur ss := fullDenseInvW_with_scr hinv1 hscr_l
+          let J_exit : Tup Val [i64] → Mem 64 → Prop := fun _ me =>
+            ∃ se, Spec.FullDenseInvW c F0 F_cur se ∧ se.core.cur_vars = s.core.cur_vars ∧
+              se.core.fuel = s.core.fuel ∧ (Spec.FullMem c se ⋆ R) me
+          refine LeanQbe.T.wp_join_group (ts := [i64]) J_exit ?_ ?_
+          · rintro _ ⟨_, ⟨⟩⟩ me ⟨se, hse, hcv, hfu, hme⟩
+            c0_hsteps_nogrp
+            refine LeanQbe.T.wp_join_group (ts := [i64]) (fun (r, ()) mf =>
+              ∃ se', Spec.FullDenseInvW c F0 F_cur se' ∧ se'.core.cur_vars = s.core.cur_vars ∧
+                se'.core.fuel = s.core.fuel ∧ (r = 1#64 ∨ r = 20#64) ∧
+                (r = 20#64 → F0.Unsat) ∧ (Spec.FullMem c se' ⋆ R) mf) ?_ ?_
+            · rintro _ ⟨r, ⟨⟩⟩ mf ⟨se', hse', hcv', hfu', hr, huns, hmf⟩
+              c0_hsteps!; exact hQ r se' mf hse' hcv' hfu' hr huns hmf
+            · intro J_ret hJret; c0_hsteps!; c0_hsplit
+              · c0_hsteps!; exact hJret (20#64, ()) me
+                  ⟨se, hse, hcv, hfu, Or.inr rfl, fun _ => unsat_of_inconsistent_w hse.2.1 hc, hme⟩
+              · c0_hsteps!; exact hJret (1#64, ()) me
+                  ⟨se, hse, hcv, hfu, Or.inl rfl, fun h => absurd h (by decide), hme⟩
+          · intro J_ex hJex
+            let I_add : Tup Val [i64] → Mem 64 → Prop := fun (bi, ⟨⟩) ma =>
+              ∃ sa, Spec.FullDenseInvW c F0 F_cur sa ∧ sa.core.cur_vars = s.core.cur_vars ∧
+                sa.core.fuel = s.core.fuel ∧ sa.scratch.scratch_buf = scr_s ∧
+                bi.toNat ≤ npairs.toNat ∧ bi.toNat % 2 = 0 ∧ (Spec.FullMem c sa ⋆ R) ma
+            refine LeanQbe.T.wp_loop_inv I_add (fun (bi, ⟨⟩) _ => npairs.toNat - bi.toNat) ?_ ?_
+            · intro J_a hJa; c0_hsteps!
+              exact hJa (0#64, ()) ms ⟨ss, hss, rfl, rfl, rfl, Nat.zero_le _, by decide, hms⟩
+            · rintro J_a ⟨bi, ⟨⟩⟩ ma ⟨sa, hsa, hcv, hfu, hscr_sa, hbi_le, hbi_ev, hma⟩ iha
+              c0_hsteps_nogrp
+              · have hbi_lt : bi.toNat < npairs.toNat := by assumption
+                have hbi1_lt : bi.toNat + 1 < npairs.toNat := by omega
+                have hbi_arr : bi.toNat < sa.scratch.scratch_buf.length := by
+                  rw [hsa.1.scratch_ok.scratch_buf_len]; omega
+                have hbi1_arr : (bi + 1#64).toNat < sa.scratch.scratch_buf.length := by
+                  rw [hsa.1.scratch_ok.scratch_buf_len, bv64_add1_lt (by omega)]; omega
+                have hbi2_nat : (bi + 2#64).toNat = bi.toNat + 2 :=
+                  bv64_addk_lt_of (by decide) (by omega)
+                let la := sa.scratch.scratch_buf[bi.toNat]'hbi_arr
+                let kb := sa.scratch.scratch_buf[(bi + 1#64).toNat]'hbi1_arr
+                have hla_eq : la = scr_s[2 * (bi.toNat / 2)]?.getD 0#32 := by
+                  have hidx : 2 * (bi.toNat / 2) = bi.toNat := by omega
+                  have hs : some la = scr_s[bi.toNat]? := by
+                    rw [← hscr_sa]; exact (List.getElem?_eq_getElem hbi_arr).symm
+                  rw [hidx, ← hs]; rfl
+                have hkb_eq : kb = scr_s[2 * (bi.toNat / 2) + 1]?.getD 0#32 := by
+                  have hidx : 2 * (bi.toNat / 2) + 1 = (bi + 1#64).toNat := by
+                    rw [bv64_add1_lt (by omega)]; omega
+                  have hs : some kb = scr_s[(bi + 1#64).toNat]? := by
+                    rw [← hscr_sa]; exact (List.getElem?_eq_getElem hbi1_arr).symm
+                  rw [hidx, ← hs]; rfl
+                have ⟨hla_lt, hkb_lt, hbin_ent⟩ := hpairs (bi.toNat / 2) (by omega)
+                rw [← hla_eq] at hla_lt hbin_ent
+                rw [← hkb_eq] at hkb_lt hbin_ent
+                clear hc; c0_hsteps_nogrp
+                let J_cont : Tup Val [] → Mem 64 → Prop := fun _ mc =>
+                  ∃ sc, Spec.FullDenseInvW c F0 F_cur sc ∧ sc.core.cur_vars = s.core.cur_vars ∧
+                    sc.core.fuel = s.core.fuel ∧ sc.scratch.scratch_buf = scr_s ∧
+                    (Spec.FullMem c sc ⋆ R) mc
+                refine LeanQbe.T.wp_join_group (ts := []) J_cont ?_ ?_
+                · rintro _ ⟨⟩ mc ⟨sc, hsc, hcvc, hfuc, hscr_c, hmc⟩
+                  c0_hsteps!
+                  exact iha (bi + 2#64, ()) mc (by dsimp only; omega)
+                    ⟨sc, hsc, hcvc, hfuc, hscr_c, by omega, by omega, hmc⟩
+                · intro J_co hJco
+                  refine wp_call_of_spec _ _ (hHasBin _ _ _ _
+                    ⟨c, F0, F_cur, sa, R, rfl, hsa.1, hsa.2.1, hma, fun ok hok => ?_⟩)
+                  c0_hsteps_nogrp
+                  · exact hJco () ma ⟨sa, hsa, hcv, hfu, hscr_sa, hma⟩
+                  · clear hc
+                    refine wp_call_of_spec _ _ (hAddBin _ _ _ _
+                      ⟨c, F0, F_cur, sa, R, rfl, hsa.1, hsa.2.1, hsa.2.2.2.2.2.1,
+                        fun _ _ => hbin_ent, hma, fun r vals' flags' lvl' rsns' trl' tp' te'
+                        unass' unfl' wvec' wstk' wlen' wu' nb' oom' inc' phases' wsort' m2 hl2 hw2
+                        hr h20 hoom hm2 => ?_⟩)
+                    let s2 : Spec.FullState := {
+                      core := { sa.core with
+                        vals := vals', flags := flags', lvl := lvl', rsns := rsns',
+                        trl := trl', trail_pos := tp', trail_end := te', unassigned := unass',
+                        unflushed := unfl', wvec := wvec', wstk := wstk', wlen := wlen',
+                        wusable := wu', num_binary := nb', oom := oom', inconsistent := inc' }
+                      scratch := { sa.scratch with phases := phases', wsort := wsort' } }
+                    have hinv2 := eb_addBin_dense hsa hl2 hw2 rfl rfl rfl rfl rfl rfl rfl rfl
                     c0_hsteps_nogrp
-                    · refine hJadd (l1, l2, true, ()) ml ⟨rfl, fun _ => ⟨hl1_lt, hl2_lt, ?_⟩⟩
-                      exact eb_resolve_pair (eb_entails3_rot1 hent3) (hok1 hc)
-                    · clear hc
-                      refine LeanQbe.T.wp_join_group (ts := [i32, i32, .bool]) J_add ?_ ?_
-                      · rintro _ ⟨ba, bb, found, ⟨⟩⟩ ma hma
-                        c0_hsteps!; exact hJadd (ba, bb, found, ()) ma hma
-                      · intro Jadd2 hJadd2
-                        refine wp_call_of_spec _ _ (hEb _ _ _ _ ⟨c, F0, F_cur, sl, R, rfl,
-                          hsl.1, hsl.2.1, hl1_lt, hml, fun ok2 hok2 => ?_⟩)
-                        c0_hsteps_nogrp
-                        · refine hJadd2 (l0, l2, true, ()) ml ⟨rfl, fun _ => ⟨hl0_lt, hl2_lt, ?_⟩⟩
-                          exact eb_resolve_pair (eb_entails3_swap23 hent3) (hok2 hc)
-                        · clear hc
-                          refine LeanQbe.T.wp_join_group (ts := [i32, i32, .bool]) J_add ?_ ?_
-                          · rintro _ ⟨ba, bb, found, ⟨⟩⟩ ma hma
-                            c0_hsteps!; exact hJadd2 (ba, bb, found, ()) ma hma
-                          · intro Jadd3 hJadd3
-                            refine wp_call_of_spec _ _ (hEb _ _ _ _ ⟨c, F0, F_cur, sl, R, rfl,
-                              hsl.1, hsl.2.1, hl2_lt, hml, fun ok3 hok3 => ?_⟩)
-                            c0_hsteps_nogrp
-                            · refine hJadd3 (l0, l1, true, ()) ml
-                                ⟨rfl, fun _ => ⟨hl0_lt, hl1_lt, ?_⟩⟩
-                              exact eb_resolve_pair hent3 (hok3 hc)
-                            · exact hJadd3 (0#32, 0#32, false, ()) ml
-                                ⟨rfl, fun hf => Bool.noConfusion hf⟩
-                · exact hJ3 (ticks + 1#64, ()) ml ⟨sl, hsl, hcv, hfu, har_eq, harl_eq, hml⟩
-                · exact hJ3 (ticks + 1#64, ()) ml ⟨sl, hsl, hcv, hfu, har_eq, harl_eq, hml⟩
-                · exact hJ3 (ticks + 1#64, ()) ml ⟨sl, hsl, hcv, hfu, har_eq, harl_eq, hml⟩
-            · exact hJ2 (ticks + 1#64, ()) ml ⟨sl, hsl, hcv, hfu, har_eq, harl_eq, hml⟩
-            · exact hJ2 (ticks + 1#64, ()) ml ⟨sl, hsl, hcv, hfu, har_eq, harl_eq, hml⟩
-        · exact hJex (cr, ticks, ()) ml ⟨sl, hsl, hcv, hfu, hml⟩
-        · exact hJex (cr, ticks, ()) ml ⟨sl, hsl, hcv, hfu, hml⟩
+                    · have hr20 : r = 20#64 := by assumption
+                      exact hQ 20#64 s2 m2 hinv2 hcv hfu (Or.inr rfl) (fun _ => (h20 hr20).1) hm2
+                    · c0_hsteps!
+                      exact hJex (bi + 2#64, ()) _ ⟨_, eb_oom_dense hinv2, hcv, hfu, ‹_›⟩
+                    · exact hJco () m2 ⟨s2, hinv2, hcv, hfu, hscr_sa, hm2⟩
+              · exact hJex (bi, ()) ma ⟨sa, hsa, hcv, hfu, hma⟩
+        · intro J_sc hJsc; c0_hsteps_nogrp
+          · have hcr_lt : cr.toNat < s1.core.arena_len := by
+              rename_i hcr_c
+              change cr.toNat < s.core.arena_len
+              rw [Nat.mod_eq_of_lt (by omega)] at hcr_c
+              exact hcr_c
+            have hcr_mem : cr.toNat ∈ Spec.fullArenaClauseRefs sl := by
+              rcases hcr_ref with h | h; · omega
+              · exact h
+            have hwf := hsl.2.1.arena.refs_wf cr.toNat hcr_mem
+            have hc0 : cr.toNat < sl.core.arena.length := by
+              have := hsl.1.core_ok.arena_len_le; have := hsl.1.core_ok.arena_len_arr; omega
+            have hcr2_nat : (cr + 2#64).toNat = cr.toNat + 2 := by bv_omega
+            have hc2 : (cr + 2#64).toNat < sl.core.arena.length := by
+              have := hsl.1.core_ok.arena_len_le; have := hsl.1.core_ok.arena_len_arr; omega
+            c0_hsteps_nogrp
+            refine wp_call_of_spec _ _ (hNext _ _ _ _ ⟨c, sl, R, rfl, hsl.1, hml, ?_⟩)
+            have hcr_w32 : (cr.setWidth 32).toNat = cr.toNat := by
+              change cr.toNat % 4294967296 = cr.toNat; exact Nat.mod_eq_of_lt (by omega)
+            let ncr := BitVec.ofNat 32 (Spec.fullArenaNextOff sl.core.arena sl.core.arena_len
+              (cr.setWidth 32).toNat)
+            have hnxt_bnd := Spec.fullArenaNextOff_bounds (ar := sl.core.arena)
+              (alen := sl.core.arena_len) (cref := cr.toNat) hwf.1
+            have hncr64_nat : (ncr.setWidth 64).toNat =
+                Spec.fullArenaNextOff sl.core.arena sl.core.arena_len cr.toNat := by
+              dsimp only [ncr]; rw [bv_zext32_toNat, hcr_w32]
+              have := hnxt_bnd.2
+              have : sl.core.arena_len = s.core.arena_len := rfl
+              exact bv32_ofNat_toNat_lt (by omega)
+            have hdec : s1.core.arena_len - (ncr.setWidth 64).toNat <
+                s1.core.arena_len - cr.toNat := by
+              rw [hncr64_nat]
+              have := hnxt_bnd.1; have := hnxt_bnd.2
+              have : sl.core.arena_len = s1.core.arena_len := rfl; omega
+            have hncr_ref := fullArenaClauseRefs_next_or_end hsl.2.1 hcr_mem
+            c0_hsteps_nogrp
+            let J_nxt : Tup Val [i64, i64] → Mem 64 → Prop := fun (np', _ntk, ⟨⟩) mn =>
+              ∃ scr_n, scr_n.length = c.scratch_cap ∧ np'.toNat ≤ c.scratch_cap ∧
+                np'.toNat % 2 = 0 ∧
+                (∀ j, 2 * j + 1 < np'.toNat →
+                  (scr_n[2 * j]?.getD 0#32).toNat < 2 * s1.core.cur_vars ∧
+                  (scr_n[2 * j + 1]?.getD 0#32).toNat < 2 * s1.core.cur_vars ∧
+                  (cnfOfClauses F_cur).EntailsClause (cnfClause
+                    [(scr_n[2 * j]?.getD 0#32).toNat, (scr_n[2 * j + 1]?.getD 0#32).toNat])) ∧
+                (Spec.FullMem c { s1 with scratch :=
+                  { s1.scratch with scratch_buf := scr_n } } ⋆ R) mn
+            refine LeanQbe.T.wp_join_group (ts := [i64, i64]) J_nxt ?_ ?_
+            · rintro _ ⟨np', ntk, ⟨⟩⟩ mn ⟨scr_n, hscr_n, hnp'_le, hnp'_ev, hpairs', hmn⟩
+              c0_hsteps!
+              exact ih (np', ncr.setWidth 64, ntk, ()) mn (by dsimp only; exact hdec)
+                ⟨scr_n, hscr_n, hnp'_le, hnp'_ev, hpairs',
+                  by rw [hncr64_nat]; exact hnxt_bnd.2,
+                  by rw [hncr64_nat]; exact hncr_ref, hmn⟩
+            · intro J2 hJ2; c0_hsteps_nogrp
+              · have hhdr0 : (sl.core.arena[cr.toNat]?.getD 0#32 &&& (524288#32 ||| 4194304#32)) =
+                    0#32 := by rw [List.getElem?_eq_getElem hc0, Option.getD_some]; assumption
+                have hsz3 : sl.core.arena[cr.toNat + 2]?.getD 0#32 = 3#32 := by
+                  rw [← hcr2_nat, List.getElem?_eq_getElem hc2, Option.getD_some]; simpa using hc
+                have ⟨hcr6, hcl3⟩ := eb_clause3_lits hsl hcr_mem hhdr0 hsz3
+                have ⟨hl0_lt, hl1_lt, hl2_lt, hent3⟩ := hcl3 hcr6
+                have hc3 : (cr + 3#64).toNat < sl.core.arena.length := by bv_omega
+                have hc4 : (cr + 4#64).toNat < sl.core.arena.length := by bv_omega
+                have hc5 : (cr + 5#64).toNat < sl.core.arena.length := by bv_omega
+                clear hc; c0_hsteps_nogrp
+                let l0 := sl.core.arena[(cr + 3#64).toNat]'hc3
+                let l1 := sl.core.arena[(cr + 4#64).toNat]'hc4
+                let l2 := sl.core.arena[(cr + 5#64).toNat]'hc5
+                have hl0_eq : l0 = sl.core.arena[cr.toNat + 3]'(by omega) := by
+                  dsimp only [l0]; congr 1; bv_omega
+                have hl1_eq : l1 = sl.core.arena[cr.toNat + 4]'(by omega) := by
+                  dsimp only [l1]; congr 1; bv_omega
+                have hl2_eq : l2 = sl.core.arena[cr.toNat + 5]'(by omega) := by
+                  dsimp only [l2]; congr 1; bv_omega
+                simp only [← hl0_eq] at hl0_lt hent3
+                simp only [← hl1_eq] at hl1_lt hent3
+                simp only [← hl2_eq] at hl2_lt hent3
+                have hv0 : (l0.setWidth 64).toNat < sl.core.vals.length := by
+                  rw [bv_zext32_toNat]; have := hsl.1.core_ok.vals_len
+                  have := hsl.1.core_ok.cur_vars_le; omega
+                have hv1 : (l1.setWidth 64).toNat < sl.core.vals.length := by
+                  rw [bv_zext32_toNat]; have := hsl.1.core_ok.vals_len
+                  have := hsl.1.core_ok.cur_vars_le; omega
+                have hv2 : (l2.setWidth 64).toNat < sl.core.vals.length := by
+                  rw [bv_zext32_toNat]; have := hsl.1.core_ok.vals_len
+                  have := hsl.1.core_ok.cur_vars_le; omega
+                dsimp only [l0, l1, l2] at hv0 hv1 hv2
+                refine LeanQbe.T.wp_join_group (ts := [i64, i64]) J_nxt ?_ ?_
+                · rintro _ ⟨np', ntk, ⟨⟩⟩ mn hmn
+                  c0_hsteps!; exact hJ2 (np', ntk, ()) mn hmn
+                · intro J3 hJ3; c0_hsteps_nogrp
+                  · clear hc
+                    let J_add : Tup Val [i32, i32, .bool] → Mem 64 → Prop :=
+                      fun (ba, bb, found, ⟨⟩) ma =>
+                        ma = ml ∧ (found = true →
+                          ba.toNat < 2 * s1.core.cur_vars ∧
+                          bb.toNat < 2 * s1.core.cur_vars ∧
+                          (cnfOfClauses F_cur).EntailsClause (cnfClause [ba.toNat, bb.toNat]))
+                    refine LeanQbe.T.wp_join_group (ts := [i32, i32, .bool]) J_add ?_ ?_
+                    · rintro _ ⟨ba, bb, found, ⟨⟩⟩ ma ⟨hma_eq, hfound⟩; subst ma
+                      refine LeanQbe.T.wp_join_group (ts := [i64, i64]) J_nxt ?_ ?_
+                      · rintro _ ⟨np', ntk, ⟨⟩⟩ mn hmn
+                        c0_hsteps!; exact hJ3 (np', ntk, ()) mn hmn
+                      · intro J5 hJ5; c0_hsteps_nogrp
+                        · have ⟨hba, hbb, hbin_ent⟩ := hfound hc
+                          clear hc
+                          refine wp_call_of_spec _ _ (hHasBin _ _ _ _
+                            ⟨c, F0, F_cur, sl, R, rfl, hsl.1, hsl.2.1, hml, fun ok hok => ?_⟩)
+                          c0_hsteps_nogrp
+                          · exact hJ5 (npairs, ticks + 1#64, ()) ml
+                              ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+                          · clear hc
+                            refine LeanQbe.T.wp_join_group (ts := [i64])
+                              (fun (np', ()) mp =>
+                                ∃ scr_p, scr_p.length = c.scratch_cap ∧ np'.toNat ≤ c.scratch_cap ∧
+                                  np'.toNat % 2 = 0 ∧
+                                  (∀ j, 2 * j + 1 < np'.toNat →
+                                    (scr_p[2 * j]?.getD 0#32).toNat < 2 * s1.core.cur_vars ∧
+                                    (scr_p[2 * j + 1]?.getD 0#32).toNat < 2 * s1.core.cur_vars ∧
+                                    (cnfOfClauses F_cur).EntailsClause (cnfClause
+                                      [(scr_p[2 * j]?.getD 0#32).toNat,
+                                       (scr_p[2 * j + 1]?.getD 0#32).toNat])) ∧
+                                  (Spec.FullMem c { s1 with scratch :=
+                                    { s1.scratch with scratch_buf := scr_p } } ⋆ R) mp) ?_ ?_
+                            · rintro _ ⟨np', ⟨⟩⟩ mp ⟨scr_p, hscr_p, hnp'_le, hnp'_ev, hpairs', hmp⟩
+                              c0_hsteps!; exact hJ5 (np', ticks + 1#64 + 2#64, ()) mp
+                                ⟨scr_p, hscr_p, hnp'_le, hnp'_ev, hpairs', hmp⟩
+                            · intro J6 hJ6; c0_hsteps_nogrp
+                              · have hfit : npairs.toNat + 2 ≤ c.scratch_cap := by
+                                  change (npairs.toNat + 2) % 2 ^ 64 ≤ c.scratch_cap % 2 ^ 64 at hc
+                                  rw [Nat.mod_eq_of_lt (by omega),
+                                    Nat.mod_eq_of_lt (by omega)] at hc
+                                  exact hc
+                                have hnp0 : npairs.toNat < scr_l.length := by omega
+                                have hnp1 : (npairs + 1#64).toNat <
+                                    (scr_l.set npairs.toNat ba).length := by
+                                  rw [List.length_set, bv64_add1_lt (by omega)]; omega
+                                have hnp1_nat : (npairs + 1).toNat = npairs.toNat + 1 :=
+                                  bv64_add1_lt (by omega)
+                                have hnp2 : (npairs + 2#64).toNat = npairs.toNat + 2 :=
+                                  bv64_addk_lt_of (by decide) (by omega)
+                                c0_hsteps!
+                                rw [hnp1_nat] at hm
+                                exact hJ6 (npairs + 2#64, ()) _
+                                  ⟨(scr_l.set npairs.toNat ba).set (npairs.toNat + 1) bb,
+                                    by simp [hscr_l], by rw [hnp2]; exact hfit,
+                                    by rw [hnp2]; omega,
+                                    (fun j hj => eb_pairs_push hscr_l hfit hnp_ev hba hbb hbin_ent
+                                      hpairs j (by rw [hnp2] at hj; exact hj)), hm⟩
+                              · c0_hsteps!; exact hJ6 (npairs, ()) ml
+                                  ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+                        · exact hJ5 (npairs, ticks + 1#64, ()) ml
+                            ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+                    · intro Jadd hJadd
+                      dsimp only [l0, l1, l2] at hl0_lt hl1_lt hl2_lt hent3
+                      refine wp_call_of_spec _ _ (hEb _ _ _ _ ⟨c, F0, F_cur, sl, R, rfl,
+                        hsl.1, hsl.2.1, hl0_lt, hml, fun ok1 hok1 => ?_⟩)
+                      c0_hsteps_nogrp
+                      · refine hJadd (l1, l2, true, ()) ml ⟨rfl, fun _ => ⟨hl1_lt, hl2_lt, ?_⟩⟩
+                        exact eb_resolve_pair (eb_entails3_rot1 hent3) (hok1 hc)
+                      · clear hc
+                        refine LeanQbe.T.wp_join_group (ts := [i32, i32, .bool]) J_add ?_ ?_
+                        · rintro _ ⟨ba, bb, found, ⟨⟩⟩ ma hma
+                          c0_hsteps!; exact hJadd (ba, bb, found, ()) ma hma
+                        · intro Jadd2 hJadd2
+                          refine wp_call_of_spec _ _ (hEb _ _ _ _ ⟨c, F0, F_cur, sl, R, rfl,
+                            hsl.1, hsl.2.1, hl1_lt, hml, fun ok2 hok2 => ?_⟩)
+                          c0_hsteps_nogrp
+                          · refine hJadd2 (l0, l2, true, ()) ml ⟨rfl, fun _ => ⟨hl0_lt, hl2_lt, ?_⟩⟩
+                            exact eb_resolve_pair (eb_entails3_swap23 hent3) (hok2 hc)
+                          · clear hc
+                            refine LeanQbe.T.wp_join_group (ts := [i32, i32, .bool]) J_add ?_ ?_
+                            · rintro _ ⟨ba, bb, found, ⟨⟩⟩ ma hma
+                              c0_hsteps!; exact hJadd2 (ba, bb, found, ()) ma hma
+                            · intro Jadd3 hJadd3
+                              refine wp_call_of_spec _ _ (hEb _ _ _ _ ⟨c, F0, F_cur, sl, R, rfl,
+                                hsl.1, hsl.2.1, hl2_lt, hml, fun ok3 hok3 => ?_⟩)
+                              c0_hsteps_nogrp
+                              · refine hJadd3 (l0, l1, true, ()) ml
+                                  ⟨rfl, fun _ => ⟨hl0_lt, hl1_lt, ?_⟩⟩
+                                exact eb_resolve_pair hent3 (hok3 hc)
+                              · exact hJadd3 (0#32, 0#32, false, ()) ml
+                                  ⟨rfl, fun hf => Bool.noConfusion hf⟩
+                  · exact hJ3 (npairs, ticks + 1#64, ()) ml
+                      ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+                  · exact hJ3 (npairs, ticks + 1#64, ()) ml
+                      ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+                  · exact hJ3 (npairs, ticks + 1#64, ()) ml
+                      ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+              · exact hJ2 (npairs, ticks + 1#64, ()) ml ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+              · exact hJ2 (npairs, ticks + 1#64, ()) ml ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+          · exact hJsc () ml ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
+          · exact hJsc () ml ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩
 
 end
 

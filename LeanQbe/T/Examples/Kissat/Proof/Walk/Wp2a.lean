@@ -289,6 +289,13 @@ private theorem walkTblExpsOk_of_sb_eq {s1 s2 : FullState}
     WalkTblExpsOk s2 := by
   simp only [WalkTblExpsOk, ← h]; exact hx
 
+private theorem walk2_sb_b_lt {sb : List (BitVec 32)} {scap : Nat} {b : BitVec 32}
+    {exps : BitVec 64} (hsb : sb.length = scap) (hexps : exps.toNat ≤ 1080) (hsc : scap < 2 ^ 28)
+    (h5 : 2200 ≤ scap) (hlt : b.toNat < exps.toNat) :
+    2 * b.toNat + 1 < sb.length ∧ (b.setWidth 64 * 8#64).toNat / 4 + 1 < sb.length := by
+  have hz := bv32_lit_toNat_mod64 b
+  rw [hsb, BitVec.toNat_mul, BitVec.toNat_ofNat, hz, Nat.mod_eq_of_lt (by omega)]; omega
+
 private theorem walk_pick_arena_lit_lt {ar : List (BitVec 32)} {w0 j : BitVec 32} {cv : Nat}
     (hcv : cv < 2 ^ 63) (har : (w0.setWidth 64 + 3#64 + j.setWidth 64).toNat < ar.length)
     (h1 : (ar[(w0.toNat + 3 + j.toNat) % 2 ^ 64]'(by
@@ -350,6 +357,8 @@ theorem kissat_walk_pick_literal_wp (Γ : Env)
       rw [hsb_len, show (1080#64 * 8#64 : BitVec 64).toNat = 8640 from rfl]; omega
     have h2163 : (1081#64 * 8#64 : BitVec 64).toNat / 4 + 1 < s.scratch.scratch_buf.length := by
       rw [hsb_len, show (1081#64 * 8#64 : BitVec 64).toNat = 8648 from rfl]; omega
+    have h2165 : (1082#64 * 8#64 : BitVec 64).toNat / 4 + 1 < s.scratch.scratch_buf.length := by
+      rw [hsb_len, show (1082#64 * 8#64 : BitVec 64).toNat = 8656 from rfl]; omega
     have hcl_shl := bv64_shl1_toNat_lt (x := cl_id.setWidth 64)
       (by rw [bv32_lit_toNat_mod64]; omega)
     have hi0 : (2200#64 + (cl_id.setWidth 64 <<< (1 : Nat))).toNat =
@@ -357,17 +366,16 @@ theorem kissat_walk_pick_literal_wp (Γ : Env)
       rw [BitVec.toNat_add, BitVec.toNat_ofNat, hcl_shl, bv32_lit_toNat_mod64 cl_id]
     have hw0_lt : (2200#64 + (cl_id.setWidth 64 <<< (1 : Nat))).toNat <
         s.scratch.scratch_buf.length := by rw [hsb_len, hi0]; omega
-    have hw0_lt' : (2200 + 2 * cl_id.toNat) % 2 ^ 64 < s.scratch.scratch_buf.length :=
-      hi0 ▸ hw0_lt
+    have hw0_lt' : (2200 + 2 * cl_id.toNat) % 2 ^ 64 < s.scratch.scratch_buf.length := hi0 ▸ hw0_lt
     have hi1 : (2200#64 + (cl_id.setWidth 64 <<< (1 : Nat)) + 1#64).toNat =
         (2200 + 2 * cl_id.toNat + 1) % 2 ^ 64 := by
       have hz := bv32_lit_toNat_mod64 cl_id
-      rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hcl_shl, hz]
-      omega
+      rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+        hcl_shl, hz]; omega
     have hw1_lt : (2200#64 + (cl_id.setWidth 64 <<< (1 : Nat)) + 1#64).toNat <
         s.scratch.scratch_buf.length := by rw [hsb_len, hi1]; omega
-    have hw1_lt' : (2200 + 2 * cl_id.toNat + 1) % 2 ^ 64 < s.scratch.scratch_buf.length :=
-      hi1 ▸ hw1_lt
+    have hw1_lt' : (2200 + 2 * cl_id.toNat + 1) % 2 ^ 64 <
+        s.scratch.scratch_buf.length := hi1 ▸ hw1_lt
     let exps := pack64 s.scratch.scratch_buf[(1080#64 * 8#64 : BitVec 64).toNat / 4]
       s.scratch.scratch_buf[(1080#64 * 8#64 : BitVec 64).toNat / 4 + 1]
     have hexps_le : exps.toNat ≤ 1080 := walkTblExpsOk_imm1080 hexps (by decide) (hi_len := h2161)
@@ -401,20 +409,15 @@ theorem kissat_walk_pick_literal_wp (Γ : Env)
                   · rintro Js1 ⟨s1, ⟨⟩⟩ _ rfl; rw [Blocks.get_here]
                     c0_hfast_nogrp_nobound
                     refine wp_call_of_spec _ _ (hAdd _ _ _ _ fun sum => ?_)
-                    have h2165 : (1082#64 * 8#64 : BitVec 64).toNat / 4 + 1 <
-                        s.scratch.scratch_buf.length := by
-                      rw [hsb_len, show (1082#64 * 8#64 : BitVec 64).toNat = 8656 from rfl]; omega
                     c0_hfast_nogrp_nobound
                     refine wp_join_mem (ts := [i64]) ?_ ?_
                     · rintro Jrnd ⟨rnd, ⟨⟩⟩; rw [Blocks.get_here]
                       c0_hfast_nogrp_nobound
                       refine wp_call_of_spec _ _ (hMul _ _ _ _ fun thr => ?_)
                       have hn0 : (l0 ^^^ 1#32).toNat < s.scratch.tarjan_reach.length := by
-                        rw [htrc_len]
-                        exact Nat.lt_of_lt_of_le (bv32_lit_neg_lt hl0_lt) (by omega)
+                        rw [htrc_len]; exact Nat.lt_of_lt_of_le (bv32_lit_neg_lt hl0_lt) (by omega)
                       have hn1 : (l1 ^^^ 1#32).toNat < s.scratch.tarjan_reach.length := by
-                        rw [htrc_len]
-                        exact Nat.lt_of_lt_of_le (bv32_lit_neg_lt hl1_lt) (by omega)
+                        rw [htrc_len]; exact Nat.lt_of_lt_of_le (bv32_lit_neg_lt hl1_lt) (by omega)
                       c0_hfast_nogrp_nobound
                       refine wp_join_mem (ts := [i64]) ?_ ?_
                       · rintro Jps ⟨ps, ⟨⟩⟩; rw [Blocks.get_here]
@@ -433,36 +436,46 @@ theorem kissat_walk_pick_literal_wp (Γ : Env)
                       · refine wp_call_of_spec _ _ (hFrom _ _ _ _ fun fv => ?_)
                         c0_hfast_nogrp_nobound; exact hJrnd _
                   · intro Js1 hJs1; c0_hfast_nogrp_nobound
-                    · have hb1 : 2 * b1.toNat + 1 < s.scratch.scratch_buf.length := by
-                        have hlt : b1.toNat < exps.toNat := by assumption
-                        rw [hsb_len]; omega
-                      have hb1' : (b1.setWidth 64 * 8#64).toNat / 4 + 1 <
-                          s.scratch.scratch_buf.length := by
-                        have hz := bv32_lit_toNat_mod64 b1
-                        rw [BitVec.toNat_mul, BitVec.toNat_ofNat, hz, Nat.mod_eq_of_lt (by omega)]
-                        omega
+                    · obtain ⟨hb1, hb1'⟩ :=
+                        walk2_sb_b_lt hsb_len hexps_le hscr (by omega) (by assumption)
                       c0_hfast_nobound; exact hJs1 _ m2 rfl
                     · exact hJs1 _ m2 rfl
                 · intro Js0 hJs0; c0_hfast_nogrp_nobound
-                  · have hb0 : 2 * b0.toNat + 1 < s.scratch.scratch_buf.length := by
-                      have hlt : b0.toNat < exps.toNat := by assumption
-                      rw [hsb_len]; omega
-                    have hb0' : (b0.setWidth 64 * 8#64).toNat / 4 + 1 <
-                        s.scratch.scratch_buf.length := by
-                      have hz := bv32_lit_toNat_mod64 b0
-                      rw [BitVec.toNat_mul, BitVec.toNat_ofNat, hz, Nat.mod_eq_of_lt (by omega)]
-                      omega
+                  · obtain ⟨hb0, hb0'⟩ :=
+                      walk2_sb_b_lt hsb_len hexps_le hscr (by omega) (by assumption)
                     c0_hfast_nobound; exact hJs0 _ m2 rfl
                   · exact hJs0 _ m2 rfl
               · intro J3 hJ3; c0_hfast_nogrp_nobound
                 · exact hJ3 () ⟨by assumption, hl1_t⟩
-                · c0_hfast_nogrp_nobound
-                  exact hQ (l1.setWidth 64, ()) s m rfl hlen ⟨⟨rfl, rfl⟩, hexps⟩ hm
+                · have hl1_lt : l1.toNat < 2 * s.core.cur_vars := hok1 hl1_t
+                  have hn1 : (l1 ^^^ 1#32).toNat < s.scratch.tarjan_reach.length := by
+                    rw [htrc_len]; exact Nat.lt_of_lt_of_le (bv32_lit_neg_lt hl1_lt) (by omega)
+                  c0_hfast_nogrp_nobound
+                  refine walk_call_break_m7 hBrk rfl hlen hm fun _ _ _ => ?_
+                  c0_hfast_nogrp_nobound
+                  refine wp_join_mem (ts := [i64]) ?_ ?_
+                  · rintro Jp ⟨_, ⟨⟩⟩; rw [Blocks.get_here]; c0_hfast_nogrp_nobound
+                    refine hQ _ _ _ ?_ ?_ ?_ hm
+                    · rfl
+                    · exact walk2_lengthsOk_set_sb2 hlen
+                    · exact ⟨⟨rfl, rfl⟩, walkTblExpsOk_store_ne1080 _ (Or.inr (by decide)) hexps⟩
+                  · intro Jp hJp; c0_hfast_nogrp_nobound <;> exact hJp _
                 · simp_all
             · intro J2 hJ2; c0_hfast_nogrp_nobound
               · exact hJ2 () (by assumption)
-              · c0_hfast_nogrp_nobound
-                exact hQ (l0.setWidth 64, ()) s m rfl hlen ⟨⟨rfl, rfl⟩, hexps⟩ hm
+              · have hl0_lt : l0.toNat < 2 * s.core.cur_vars := hok0 (by assumption)
+                have hn0 : (l0 ^^^ 1#32).toNat < s.scratch.tarjan_reach.length := by
+                  rw [htrc_len]; exact Nat.lt_of_lt_of_le (bv32_lit_neg_lt hl0_lt) (by omega)
+                c0_hfast_nogrp_nobound
+                refine walk_call_break_m7 hBrk rfl hlen hm fun _ _ _ => ?_
+                c0_hfast_nogrp_nobound
+                refine wp_join_mem (ts := [i64]) ?_ ?_
+                · rintro Jp ⟨_, ⟨⟩⟩; rw [Blocks.get_here]; c0_hfast_nogrp_nobound
+                  refine hQ _ _ _ ?_ ?_ ?_ hm
+                  · rfl
+                  · exact walk2_lengthsOk_set_sb2 hlen
+                  · exact ⟨⟨rfl, rfl⟩, walkTblExpsOk_store_ne1080 _ (Or.inr (by decide)) hexps⟩
+                · intro Jp hJp; c0_hfast_nogrp_nobound <;> exact hJp _
               · exact hJ2 () (by rcases h1 with h0 | h1' <;> simp_all)
           · intro J1 hJ1; c0_hfast_nogrp_nobound
             · exact hJ1 () (Or.inl (by assumption))
@@ -586,14 +599,8 @@ theorem kissat_walk_pick_literal_wp (Γ : Env)
                             rfl hlenl ⟨hextl, hexpsl, hst_le, htl_le⟩
                   · intro Jsc hJsc; clear hQ hJl
                     c0_hfast_nogrp_nobound
-                    · have hb_lt : 2 * b.toNat + 1 < st.scratch.scratch_buf.length := by
-                        have hlt : b.toNat < exps.toNat := by assumption
-                        rw [hsbl]; omega
-                      have hb_lt' : (b.setWidth 64 * 8#64).toNat / 4 + 1 <
-                          st.scratch.scratch_buf.length := by
-                        have hz := bv32_lit_toNat_mod64 b
-                        rw [BitVec.toNat_mul, BitVec.toNat_ofNat, hz, Nat.mod_eq_of_lt (by omega)]
-                        omega
+                    · obtain ⟨hb_lt, hb_lt'⟩ :=
+                        walk2_sb_b_lt hsbl hexps_le hscr (by omega) (by assumption)
                       c0_hfast_nobound; exact hJsc _ m1 rfl
                     · exact hJsc _ m1 rfl
                 all_goals
@@ -601,7 +608,7 @@ theorem kissat_walk_pick_literal_wp (Γ : Env)
                     rfl hlenl ⟨hextl, hexpsl, hst_le, htl_le⟩
             · exact hQ (0xFFFFFFFF#64, ()) st ml hcorel hlenl ⟨hextl, hexpsl⟩ hml
             · exact hQ (0xFFFFFFFF#64, ()) st ml hcorel hlenl ⟨hextl, hexpsl⟩ hml
-            · have h2165 : (1082#64 * 8#64 : BitVec 64).toNat / 4 + 1 <
+            · have h2165' : (1082#64 * 8#64 : BitVec 64).toNat / 4 + 1 <
                   st.scratch.scratch_buf.length := by
                 rw [hsbl, show (1082#64 * 8#64 : BitVec 64).toNat = 8656 from rfl]; omega
               c0_hfast_nogrp_nobound
@@ -681,15 +688,8 @@ theorem kissat_walk_pick_literal_wp (Γ : Env)
                                     · exact hJb2 (acc', _, k, ()) m3 hm3
                                     · exact hJst (acc', ch0, ()) m3 hm3
                                   · intro Jsc hJsc; c0_hfast_nogrp_nobound
-                                    · have hb_lt : 2 * b.toNat + 1 <
-                                          st_r.scratch.scratch_buf.length := by
-                                        have hlt : b.toNat < exps.toNat := by assumption
-                                        rw [hsb_r]; omega
-                                      have hb_lt' : (b.setWidth 64 * 8#64).toNat / 4 + 1 <
-                                          st_r.scratch.scratch_buf.length := by
-                                        have hz := bv32_lit_toNat_mod64 b
-                                        rw [BitVec.toNat_mul, BitVec.toNat_ofNat, hz,
-                                          Nat.mod_eq_of_lt (by omega)]; omega
+                                    · obtain ⟨hb_lt, hb_lt'⟩ :=
+                                        walk2_sb_b_lt hsb_r hexps_le hscr (by omega) (by assumption)
                                       c0_hfast_nobound; exact hJsc _ m3 rfl
                                     · exact hJsc _ m3 rfl
                                 · exact hJst (acck, ch0, ()) mk hmk
@@ -733,6 +733,5 @@ theorem kissat_walk_pick_literal_wp (Γ : Env)
                 · exact hJrnd _
                 · refine wp_call_of_spec _ _ (hFrom _ _ _ _ fun fv => ?_)
                   c0_hfast_nogrp_nobound; exact hJrnd _
-
 
 end LeanQbe.T.Examples.Kissat.Proof.Walk

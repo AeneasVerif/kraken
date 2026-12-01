@@ -1176,4 +1176,129 @@ theorem FullCoreInv.level0_unsat_of_conflict {c : FullCfg} {F0 : CNF Nat} {s : F
   obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff l (hw.arena.lits_lt cref href hg l hl)).mp (hfals l hl)
   have hs := hw.level0_sound i hi (by have := hw.lvl_le i hi; omega); rwa [hieq] at hs
 
+/-! ## 4. Factor-Local 1-Word Watch Invariants (`OPT-B9a`) -/
+
+/-- Factor-local 1-word occurrence slice (`OPT-B9a`): binary watch (`w0 &&& 0x80000000 ≠ 0`) or
+1-word arena clause ref (`(w0 &&& 0x80000000) = 0`, `w0.toNat < 0x80000000`,
+`w0.toNat ∈ fullArenaClauseRefsCore k`). -/
+inductive FactorWatchSliceOk (F_cur : List (List Nat)) (k : FullCoreState) (lit : Nat) :
+    Nat → Nat → Prop where
+  | empty {p} : FactorWatchSliceOk F_cur k lit p 0
+  | bin {p rem w0} :
+      k.wstk[p]? = some w0 → (w0 &&& 0x80000000#32) ≠ 0#32 → w0 ≠ 0xFFFFFFFF#32 →
+      (w0 &&& 0x7FFFFFFF#32).toNat < 2 * k.cur_vars →
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat]) →
+      FactorWatchSliceOk F_cur k lit (p + 1) rem → FactorWatchSliceOk F_cur k lit p (rem + 1)
+  | occ {p rem cref} :
+      k.wstk[p]? = some cref →
+      (cref &&& 0x80000000#32) = 0#32 → cref.toNat < 0x80000000 →
+      cref.toNat ∈ fullArenaClauseRefsCore k →
+      FactorWatchSliceOk F_cur k lit (p + 1) rem → FactorWatchSliceOk F_cur k lit p (rem + 1)
+
+theorem FactorWatchSliceOk.mono {F F' : List (List Nat)} {k k' : FullCoreState} {lit p rem : Nat}
+    (hF : (cnfOfClauses F').Entails (cnfOfClauses F)) (hvars : k.cur_vars ≤ k'.cur_vars)
+    (hsub : ∀ r ∈ fullArenaClauseRefsCore k, r ∈ fullArenaClauseRefsCore k')
+    (hwstk : ∀ idx, p ≤ idx → idx < p + rem → k'.wstk[idx]? = k.wstk[idx]?)
+    (h : FactorWatchSliceOk F k lit p rem) : FactorWatchSliceOk F' k' lit p rem := by
+  induction h with
+  | empty => exact .empty
+  | @bin p rem w0 hp hflag hne hlt hent _ ih =>
+    exact .bin (by rw [hwstk p (by omega) (by omega), hp]) hflag hne (by omega)
+      (CNF.entails_clause_trans hF hent) (ih fun idx hi1 hi2 => hwstk idx (by omega) (by omega))
+  | @occ p rem cref hp hflag hlt href _ ih =>
+    exact .occ (by rw [hwstk p (by omega) (by omega), hp])
+      hflag hlt (hsub _ href) (ih fun idx hi1 hi2 => hwstk idx (by omega) (by omega))
+
+theorem FactorWatchSliceOk.ne_sentinel {F_cur : List (List Nat)} {k : FullCoreState}
+    {lit p rem : Nat} (h : FactorWatchSliceOk F_cur k lit p rem) :
+    ∀ idx < rem, k.wstk[p + idx]? ≠ some 0xFFFFFFFF#32 := by
+  induction h with
+  | empty => intro _ hk; omega
+  | @bin p rem w0 hp _ hne _ _ _ ih =>
+    intro idx hk; cases idx with
+    | zero => rw [Nat.add_zero, hp]; exact fun heq => hne (Option.some.inj heq)
+    | succ k' => simpa [Nat.add_assoc, Nat.add_comm 1 k'] using ih k' (by omega)
+  | @occ p rem cref hp hflag _ _ _ ih =>
+    intro idx hk; cases idx with
+    | zero =>
+      rw [Nat.add_zero, hp]; intro heq; have hc := Option.some.inj heq
+      subst hc; revert hflag; decide
+    | succ k' => simpa [Nat.add_assoc, Nat.add_comm 1 k'] using ih k' (by omega)
+
+/-- Factor-local 1-word dense watch invariant (`OPT-B9a`). -/
+structure FactorWatchesInv (F_cur : List (List Nat)) (k : FullCoreState) : Prop where
+  layout : WatchStackLayout k
+  slices : ∀ l < 2 * k.cur_vars,
+    FactorWatchSliceOk F_cur k l (fullWatchOffCore k l) (fullWatchSizeCore k l)
+
+theorem FactorWatchesInv.of_slices {F_cur : List (List Nat)} {k : FullCoreState}
+    (hb : ∀ l < 2 * k.cur_vars, fullWatchOffCore k l + fullWatchSizeCore k l ≤ k.wlen)
+    (hp : ∀ l < 2 * k.cur_vars, 0 < fullWatchSizeCore k l → 1 ≤ fullWatchOffCore k l)
+    (hd : ∀ l1 l2, l1 < 2 * k.cur_vars → l2 < 2 * k.cur_vars → l1 ≠ l2 →
+      0 < fullWatchSizeCore k l1 → 0 < fullWatchSizeCore k l2 →
+      fullWatchOffCore k l1 + fullWatchSizeCore k l1 ≤ fullWatchOffCore k l2 ∨
+      fullWatchOffCore k l2 + fullWatchSizeCore k l2 ≤ fullWatchOffCore k l1)
+    (hs : ∀ l < 2 * k.cur_vars,
+      FactorWatchSliceOk F_cur k l (fullWatchOffCore k l) (fullWatchSizeCore k l)) :
+    FactorWatchesInv F_cur k :=
+  ⟨⟨hb, hp, hd, fun l hl => (hs l hl).ne_sentinel⟩, hs⟩
+
+theorem FactorWatchesInv.mono {F F' : List (List Nat)} {k : FullCoreState}
+    (hF : (cnfOfClauses F').Entails (cnfOfClauses F)) (h : FactorWatchesInv F k) :
+    FactorWatchesInv F' k :=
+  ⟨h.layout, fun l hl =>
+    (h.slices l hl).mono hF (Nat.le_refl _) (fun _ r => r) (fun _ _ _ => rfl)⟩
+
+theorem FactorWatchesInv.with_wstk {F_cur : List (List Nat)} {k k' : FullCoreState}
+    (h : FactorWatchesInv F_cur k) (hvars : k'.cur_vars = k.cur_vars)
+    (hw : k'.wvec = k.wvec) (hs : k'.wstk = k.wstk) (hl : k'.wlen = k.wlen)
+    (ha : ∀ r ∈ fullArenaClauseRefsCore k, r ∈ fullArenaClauseRefsCore k') :
+    FactorWatchesInv F_cur k' := by
+  refine ⟨h.layout.with_wstk hvars hw hs hl, fun l hl' => ?_⟩
+  simpa [fullWatchOffCore, fullWatchSizeCore, hw] using
+    (h.slices l (hvars ▸ hl')).mono (by rw [CNF.entails_def]; exact fun _ p => p)
+      (by omega) ha (fun _ _ _ => by simp [hs])
+
+/-- Zero-watch projection of `FullCoreState` sharing all arena/trail/reason fields of
+`FullWitnessInv` across `ModeWatchesInv` and `FactorWatchesInv`. -/
+@[expose] def FullCoreState.stripWatches (k : FullCoreState) : FullCoreState :=
+  { k with dense_mode := 0#64, wvec := [], wstk := [], wlen := 0 }
+
+private theorem stripWatches_watchesInv (F_cur : List (List Nat)) (k : FullCoreState) :
+    ModeWatchesInv F_cur k.stripWatches := by
+  have hdm : k.stripWatches.dense_mode = 0#64 := rfl
+  simp only [ModeWatchesInv, hdm, ↓reduceIte]
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
+  · intro l _; simp [fullWatchOffCore, fullWatchSizeCore, FullCoreState.stripWatches]
+  · intro l _ hpos; simp [fullWatchSizeCore, FullCoreState.stripWatches] at hpos
+  · intro l1 _ _ _ _ hp1; simp [fullWatchSizeCore, FullCoreState.stripWatches] at hp1
+  · intro l _ idx hidx; simp [fullWatchSizeCore, FullCoreState.stripWatches] at hidx
+  · intro l _; simp [fullWatchSizeCore, FullCoreState.stripWatches]; exact .empty
+
+/-- Factor-local witness invariant (`OPT-B9a`): `FullWitnessInv` arena/trail/reason fields plus
+1-word `FactorWatchesInv`. -/
+structure FullFactorWitnessInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
+    (k : FullCoreState) : Prop where
+  base : FullWitnessInv c F0 F_cur k.stripWatches
+  watches : FactorWatchesInv F_cur k
+
+theorem FullWitnessInv.toFactor {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k) (hf : FactorWatchesInv F_cur k) :
+    FullFactorWitnessInv c F0 F_cur k :=
+  ⟨{ h with
+     arena := { h.arena with len_ok := h.arena.len_ok }
+     watches := stripWatches_watchesInv F_cur k }, hf⟩
+
+theorem FullFactorWitnessInv.toFullWitnessInv {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {k : FullCoreState} (h : FullFactorWitnessInv c F0 F_cur k)
+    (hm : ModeWatchesInv F_cur k) : FullWitnessInv c F0 F_cur k :=
+  { h.base with
+    arena := { h.base.arena with len_ok := h.base.arena.len_ok }
+    watches := hm }
+
+/-- Factor-local core invariant (`OPT-B9a`). -/
+structure FullFactorInv (c : FullCfg) (F0 : CNF Nat) (s : FullState) : Prop where
+  lengths : s.LengthsOk c
+  witness : ∃ F_cur, FullFactorWitnessInv c F0 F_cur s.core
+
 end LeanQbe.T.Examples.Kissat.Proof.Spec

@@ -196,30 +196,30 @@ termination_by t + f
    (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 328)]
 
 @[expose] def hint_kissat_tumble_finish : x64Isa.Hints := _decH #[
-  "X73E0213140500000E101D0002000202393D09193D09193D0918092D0800020730082D000700000E400000",
+  "X73E0213140500000E101D0002000202393D09193D09193D0918092D0800020738002D080700000E400000",
   "0023467EC40300004467EC4A319401004467EC4A310401000eWXpWWcekmzXxWWWnWb30YWWYWWWWWWWWWXWW",
   "XW00XWWXeWWWWWWWXemWWm80nWaYWYWaWfWaWWWW00d/zx/zdl+/z/x/ycz/+bF00000"]
 @[expose] def ext_kissat_tumble_finish : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_parse_dimacs_body_impl : x64Isa.Hints := _decH #[
-  "YF30340713050205A00902073007954D0D30175G1D0D0D000D0B170G0F1D0D3017200713090607090D0017",
-  "130D070007152E021319050205363D06163D06163D0618062D0800020730082D000700000EJ00100010024",
+  "YF30340713050205A00902073007954D0D30175G1D0D0D000D0B170G001D0D3017200713090607090D0017",
+  "130D070007152E021319050205363D06163D06163D0618062D0800020738002D080700000EJ00100010024",
   "C5102000124C5102000044CB4E351104010044CB4E35110401062514C14201002514C3BGA2030024C5133B",
   "02030024C512BA202013514CXHA343G303005XFBXGG514CXHA0500063514CXVA343G3030934CYL45110301",
   "0034C51YL4103010334C51YL4103010624CYL402000144CYL4ZDEZI904000054CYL4ZDEZI9ZG3165010054",
-  "CYL4ZDEZI9ZG31050101040010230YWWiuWXoZqdekuWYnmWWaWWWXWYWWWaWWWWaWWd+gWuWbgriWXXL0mWWm",
-  "WWWWWWWWWmWWefWmeWWWeWWWnWWWWmWWWWWeWmWWWWWee00eWWgWWWWWWWWgeaaaamWbWaWaWYWeXgWWeYmeWW",
-  "aWgWWWWbaa00aeXWmWmXWYeWWWWWWWWWWWWWWWWWWWWWWWWWWWWeXWWWaWWW00X///k//fx/t/l+//Xlttps/d",
-  "slt/p/Z/liZ//du/l//p/X////mttV00006204589"]
+  "CYL4ZDEZI9ZG3105010304001023ZG2306122700YWWiuWXoZqdekuWYnmWWaWWWXWYWWWaWWWWaWWd+gWuWbg",
+  "riWXXL0mWWmWWWWWWWWWmWWefWmeWWWeWWWWYmWWmWWWWWeWmWWWWWee00eWWgWWWWWWWWgeaaaamWbWaWaWYW",
+  "eXgWWeYmeWWaWgWWWWbaa00aeXWmWmXWYeWWWWWWWWWWWWWWWWWWWWWWWWWWWWeXWWWaWWW00X///k//fx/t/l",
+  "+//Xlttps/dslt/p/Z/liZ//du/l//p/X////mttV0001520458"]
 @[expose] def ext_kissat_parse_dimacs_body_impl : List (SigEntry × Nat) :=
   [(("kissat_next_lit", [i64, i64], [i64]), 0),
    (("kissat_parse_clause", [i64, i64], [i64]), 424),
-   (("kissat_search_propagate", [i64], [i64]), 1048),
+   (("kissat_search_propagate", [i64], [i64]), 1016),
    (("kissat_defrag_vectors_impl", [i64], []), 152)]
 
 @[expose] def hint_kissat_parse_dimacs_body : x64Isa.Hints := _decH #["000000000000300000"]
 @[expose] def ext_kissat_parse_dimacs_body : List (SigEntry × Nat) :=
-  [(("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1112)]
+  [(("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1080)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_activate_literal,
     hint_kissat_parse_clause, hint_kissat_tumble_finish, hint_kissat_parse_dimacs_body_impl,
@@ -230,7 +230,7 @@ termination_by t + f
    (("f64u_sub", [i64, i64], [i64]), 16),
    (("kissat_next_lit", [i64, i64], [i64]), 0),
    (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 328),
-   (("kissat_search_propagate", [i64], [i64]), 1048),
+   (("kissat_search_propagate", [i64], [i64]), 1016),
    (("kissat_defrag_vectors_impl", [i64], []), 152)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Parse

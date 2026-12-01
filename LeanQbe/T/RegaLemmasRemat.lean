@@ -130,7 +130,7 @@ theorem rematAddImm64_ok {zl : Bool} {G : VCtx} {nv x base k : Nat} {disp : BitV
     intro t v hmx
     have hti : t = i64 := (hA.defs x _ hdef).1 t v hmx
     subst hti
-    obtain ⟨vb, hmb, rfl⟩ := (hA.defs x _ hdef).2 v hmx
+    obtain ⟨vb, hmb, rfl⟩ := (hA.defs x _ hdef).2.1 v hmx
     have hvb : T.mach.getGpr s rb = vb := by
       simpa [GprHolds, BitVec.setWidth_eq] using (hgb i64 vb hmb).2
     exact ⟨by decide, by rw [hrd, hvb, BitVec.setWidth_eq]⟩
@@ -339,7 +339,7 @@ theorem tryRematDirect_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s : T
                 rcases rvs with ⟨rv, ⟨⟩⟩
                 obtain ⟨hrb_ns, hgb⟩ := findGprFor_ok hA hrb
                 have hbase_lt : base < nv := findGprFor_var_lt hA hrb
-                obtain ⟨vb, hmb', hrv⟩ := hdef.2 rv (by simp [Tup.zip, Tup.levels])
+                obtain ⟨vb, hmb', hrv⟩ := hdef.2.1 rv (by simp [Tup.zip, Tup.levels])
                 have hmb : ⟨i64, vb, base⟩ ∈ G := by
                   rcases List.mem_cons.mp hmb' with h | h
                   · cases h; exact absurd hbase_lt (Nat.lt_irrefl _)
@@ -427,7 +427,7 @@ theorem tryRematCmpEqImm_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {vh 
             split at hrun; · simp at hrun
             obtain ⟨⟨base, disp, rb⟩, hrem, hop⟩ := Option.bind_eq_some_iff.mp hrun
             obtain ⟨hdef, hrb⟩ := rematBaseOf?_spec hrem
-            obtain ⟨vb, hmb, hvx⟩ := (hA.defs x _ hdef).2 vx hmx
+            obtain ⟨vb, hmb, hvx⟩ := (hA.defs x _ hdef).2.1 vx hmx
             obtain ⟨hrb_ns, hgb⟩ := findGprFor_ok hA hrb
             have hvb : T.mach.getGpr s rb = vb := by
               simpa [GprHolds, BitVec.setWidth_eq] using (hgb i64 vb hmb).2
@@ -529,7 +529,7 @@ theorem tryRematAdd64SameDst_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
                 simp only [Prod.mk.injEq] at hp
                 obtain ⟨rfl, rfl⟩ := hp
                 obtain ⟨hdef, hrb⟩ := rematBaseOf?_spec hrem
-                obtain ⟨vb, hmb, hvrem⟩ := (hA.defs remVar _ hdef).2 vrem hmrem
+                obtain ⟨vb, hmb, hvrem⟩ := (hA.defs remVar _ hdef).2.1 vrem hmrem
                 obtain ⟨hrb_ns, hgb⟩ := findGprFor_ok hA hrb
                 obtain ⟨hry_ns, hgy⟩ := findGprFor_ok hA hry
                 have hvb : T.mach.getGpr s rb = vb := by

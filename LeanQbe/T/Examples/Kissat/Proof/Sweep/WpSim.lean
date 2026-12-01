@@ -186,7 +186,7 @@ private theorem m6_call_k6_solve {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       K6Inv L P ks' → K6TrailSynced ks' → ks'.nv = ks.nv → K6TailEq L ks ks' →
       ks'.nassump = ks.nassump →
       k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
-      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) → (ks.lvl = 0#32 ∧ ks.incons ≠ 0#32 → r = 20#64) →
       (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLitsS L scr')).Sat β) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "kitten_solve"
@@ -588,7 +588,7 @@ theorem kissat_sweep_solve_wp (Γ : Env)
     fun scr1 m1 hlen1 hpre1 hK1 hnv1 htl1 hna1 hass1 hnq1 hm1 => ?_
   m6_steps
   refine m6_call_k6_solve hSolve hlen1 hL_len hL_mv hK1 hm1
-    fun r fuel2 scr2 m2 hlen2 hfuel2 hpre2 hK2 hsync2 hnv2 htl2 hna2 hass2 hnq2 hr huns hm2 => ?_
+    fun r fuel2 scr2 m2 hlen2 hfuel2 hpre2 hK2 hsync2 hnv2 htl2 hna2 hass2 hnq2 hr _ huns hm2 => ?_
   m6_steps
   exact hQ r fuel2 scr2 m2 hlen2 hfuel2
     (fun i hi => (hpre2 i hi).trans (hpre1 i hi))

@@ -691,22 +691,29 @@ def tryLeaArith (I : Isa) (st : SymState I) {sig ts : List Ty}
     Option (List I.Directive × FlagMask × Bool × Option (ScrAddr I.Reg)) :=
   match ts, dsts with
   | [.bits w], (.gpr rd, ()) =>
-    let ext? :=
-      if Nat.beq w 64 then extractLea64 st.defs code args
-      else if Nat.beq w 32 then extractLea32 st.defs code args
-      else none
-    (ext?.bind (fun (base?, idx, sc, disp) =>
-      let rbOpt? : Option (Option I.Reg) := match base? with
-        | some b => (findGprFor I true st.regs (.var b)).map some
-        | none => some none
-      rbOpt?.bind fun rb? =>
-        (findGprFor I true st.regs (.var idx)).bind fun ri =>
-          let z32 := Nat.beq w 32 && I.gpr.zeroUpper32LeaArith
-          match I.gpr.leaArithScr? with
-          | some fn => (fn st.scrAddr w rb? ri sc disp rd).map fun (c, cl, sa) => (c, cl, z32, sa)
-          | none => (I.gpr.leaArith w rb? ri sc disp rd).map fun (c, cl) => (c, cl, z32, none)) <|>
-    tryLeaArithZext I st code args (ts := [.bits w]) (.gpr rd, ())) <|>
-    (tryShiftAlu I st w code args rd).map fun (c, cl, z32) => (c, cl, z32, st.scrAddr)
+    let skipCse := Nat.beq w 64 && I.gpr.addrCse &&
+      match addrCseVar? code args with
+      | some x => isScaledAddrSum st.defs x && (findGprFor I true st.regs (.var x)).isSome
+      | none => false
+    if skipCse then none
+    else
+      let ext? :=
+        if Nat.beq w 64 then extractLea64 st.defs code args
+        else if Nat.beq w 32 then extractLea32 st.defs code args
+        else none
+      ((ext?.bind (fun (base?, idx, sc, disp) =>
+        let rbOpt? : Option (Option I.Reg) := match base? with
+          | some b => (findGprFor I true st.regs (.var b)).map some
+          | none => some none
+        rbOpt?.bind fun rb? =>
+          (findGprFor I true st.regs (.var idx)).bind fun ri =>
+            let z32 := Nat.beq w 32 && I.gpr.zeroUpper32LeaArith
+            match I.gpr.leaArithScr? with
+            | some fn => (fn st.scrAddr w rb? ri sc disp rd).map fun (c, cl, sa) => (c, cl, z32, sa)
+            | none =>
+              (I.gpr.leaArith w rb? ri sc disp rd).map fun (c, cl) => (c, cl, z32, none))) <|>
+      tryLeaArithZext I st code args (ts := [.bits w]) (.gpr rd, ())) <|>
+      (tryShiftAlu I st w code args rd).map fun (c, cl, z32) => (c, cl, z32, st.scrAddr)
   | _, _ => none
 
 def normCmpOp {I : Isa} : {ts : List Ty} → Op VNat ts →

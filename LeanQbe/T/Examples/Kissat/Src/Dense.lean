@@ -306,36 +306,39 @@ void kissat_watch_large_clauses(FullHdr *h) {
   u32 *ar = (u32 *)h->arena;
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
-  bool at_root = (h->cur_level == 0ULL);
   u64 p = 0ULL;
   while (p < h->arena_len) {
     u32 hdr = ar[p];
     u32 sz = ar[p + 2ULL];
     u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & PH_GARB) == 0u && sz >= 3u && p + 3ULL + (u64)sz <= h->arena_len) {
-      if (!at_root) {
-        u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
-        u32 i = 1u;
-        while (i < sz) {
-          u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
-          if (rk > r0) { r0 = rk; i0 = i; }
-          i = i + 1u;
-        }
-        if (i0 != 0u) {
-          u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
-          ar[p + 3ULL + (u64)i0] = t;
-        }
-        u32 i1 = 1u; u64 r1 = kissat_collect_lit_rank(vals, lvl, ar[p + 4ULL]);
+      u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
+      u32 i = 1u;
+      while (i < sz) {
+        u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
+        if (rk > r0) { r0 = rk; i0 = i; }
+        i = i + 1u;
+      }
+      if (i0 != 0u) {
+        u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
+        ar[p + 3ULL + (u64)i0] = t;
+      }
+      bool sie1 = (vals[ar[p + 3ULL]] >= (i8)0);
+      u32 i1 = 1u;
+      if (!sie1 || vals[ar[p + 4ULL]] < (i8)0) {
+        u64 r1 = kissat_collect_lit_rank(vals, lvl, ar[p + 4ULL]);
         i = 2u;
         while (i < sz) {
-          u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
+          u32 li = ar[p + 3ULL + (u64)i];
+          if (sie1 && vals[li] >= (i8)0) { i1 = i; break; }
+          u64 rk = kissat_collect_lit_rank(vals, lvl, li);
           if (rk > r1) { r1 = rk; i1 = i; }
           i = i + 1u;
         }
-        if (i1 != 1u) {
-          u32 t = ar[p + 4ULL]; ar[p + 4ULL] = ar[p + 3ULL + (u64)i1];
-          ar[p + 3ULL + (u64)i1] = t;
-        }
+      }
+      if (i1 != 1u) {
+        u32 t = ar[p + 4ULL]; ar[p + 4ULL] = ar[p + 3ULL + (u64)i1];
+        ar[p + 3ULL + (u64)i1] = t;
       }
       ar[p + 1ULL] = 2u;
       u32 l0 = ar[p + 3ULL]; u32 l1 = ar[p + 4ULL];

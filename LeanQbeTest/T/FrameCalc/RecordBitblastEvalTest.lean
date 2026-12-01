@@ -6,9 +6,9 @@ module
 
 import LeanQbe.T.Examples.Bitblast.Src.Header
 import LeanQbe.T.Examples.Bitblast.Src.OpsCore
-import LeanQbe.T.Examples.Bitblast.Proof.Arena
-import LeanQbe.T.Examples.Bitblast.Proof.DriverHelpers
-import LeanQbe.T.Examples.Bitblast.Proof.OpsCoreHelpers
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -36,7 +36,9 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open scoped LeanQbe.T.FC
 
 namespace FCRecordBitblastEvalTest

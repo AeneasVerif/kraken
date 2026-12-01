@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Lucky
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -40,6 +41,21 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
+
+/-- `framecalc` definitional equation for `LuckyOrderMem`. -/
+@[framecalc] public theorem luckyOrderMem_eq (hp : BitVec 64) (h : FullHdr)
+    (ord tmk ext : List (BitVec 32)) :
+    LuckyOrderMem hp h ord tmk ext =
+      (Eq (h.At hp) ⋆ array (t := i32) h.tarjan_reach ord ⋆
+        array (t := i32) h.tarjan_mark tmk ⋆ array (t := i32) h.extend_stk ext) :=
+  rfl
+
+/-- `framecalc` definitional equation for `LuckyMem`. -/
+@[framecalc] public theorem luckyMem_eq (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) :
+    LuckyMem hp h ext vs =
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h luckyArrays vs) :=
+  rfl
 
 /-! ## 1. Pure BitVec & Literal Arithmetic Helpers -/
 

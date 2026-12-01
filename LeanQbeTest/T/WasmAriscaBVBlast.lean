@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
-public import LeanQbe.T.Examples.Arisca.Proof.BitblastBridge
+public import LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 import Init.Data.BitVec.Bitblast
 
 /-!
@@ -20,7 +20,7 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.WasmAriscaBVBlast
 
 open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Arisca.Proof
+open LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 
 public section
 

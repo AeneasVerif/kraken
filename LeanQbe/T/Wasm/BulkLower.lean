@@ -71,20 +71,131 @@ namespace LeanQbe.T.Wasm
     Expr V L (wasmRetSig retTys) :=
   .ret (status, fuel, zeroArgs retTys)
 
-/-- Typed operand on the lowered WebAssembly value stack. -/
+/-- Typed operand on the lowered WebAssembly value stack. `origin` records the Wasm local index
+when an `i32` value came directly from `local.get`/`local.tee`, enabling checked-mode bounds
+coalescing while keeping PHOAS structure identical across instantiations. -/
 inductive SVal (V : Ty → Type) where
-  | i32 (a : Arg V T.i32)
+  | i32 (a : Arg V T.i32) (origin : Option Nat := none)
   | i64 (a : Arg V T.i64)
 
 /-- WebAssembly value type tag of an `SVal`. -/
 @[expose, reducible] def SVal.ty {V : Ty → Type} : SVal V → WValTy
-  | .i32 _ => .i32
+  | .i32 _ _ => .i32
   | .i64 _ => .i64
 
-/-- Wrap an `Arg V t.toTy` as an `SVal V`. -/
+/-- Wrap an `Arg V t.toTy` as an `SVal V` with no local origin. -/
 @[expose, reducible] def SVal.ofArg {V : Ty → Type} : (t : WValTy) → Arg V t.toTy → SVal V
-  | .i32, a => .i32 a
+  | .i32, a => .i32 a none
   | .i64, a => .i64 a
+
+/-- Syntactic base-address target for checked-mode bounds coalescing. -/
+inductive BndTarget where
+  | local_ (idx : Nat)
+  | const (c : BitVec 32)
+  deriving DecidableEq, Repr
+
+/-- Extract the syntactic bounds-coalescing target of an `SVal`. -/
+@[expose] def SVal.bndTarget {V : Ty → Type} : SVal V → Option BndTarget
+  | .i32 (.imm c) _ => some (.const c)
+  | .i32 (.var _) (some i) => some (.local_ i)
+  | _ => none
+
+/-- Look up the maximum proven `off + bytes` bound for local `i` in `xs` (`0` if absent). -/
+@[expose] def lookupLocalAux : List (Nat × Nat) → Nat → Nat
+  | [], _ => 0
+  | (j, e) :: rest, i => if j == i then e else lookupLocalAux rest i
+
+/-- Record `off + bytes ≤ e` for local `i` in `xs`, retaining the maximum bound. -/
+@[expose] def recordLocalAux : List (Nat × Nat) → Nat → Nat → List (Nat × Nat)
+  | [], i, e => [(i, e)]
+  | (j, old) :: rest, i, e =>
+    if j == i then (j, max old e) :: rest else (j, old) :: recordLocalAux rest i e
+
+/-- Remove any cached bounds entries for local `i` (called on `local.set`/`local.tee`). -/
+@[expose] def invalidateLocalAux (i : Nat) : List (Nat × Nat) → List (Nat × Nat)
+  | [] => []
+  | (j, e) :: rest =>
+    if j == i then invalidateLocalAux i rest else (j, e) :: invalidateLocalAux i rest
+
+/-- Read bit `i` of a sparse `Bool` local-modification mask (`false` beyond tail). -/
+@[expose] def maskGet : List Bool → Nat → Bool
+  | [], _ => false
+  | b :: _, 0 => b
+  | _ :: bs, i + 1 => maskGet bs i
+
+/-- Retain only cached bounds for locals NOT marked modified in `mask`. -/
+@[expose] def filterMaskLocals (mask : List Bool) : List (Nat × Nat) → List (Nat × Nat)
+  | [] => []
+  | (j, e) :: rest =>
+    if maskGet mask j then filterMaskLocals mask rest else (j, e) :: filterMaskLocals mask rest
+
+/-- Monotone checked-mode bounds already proven `≤ curLen` along the current path:
+`locals` maps Wasm local index `i` to the maximum `off + bytes` proven for `locs[i]`,
+and `constMax` tracks the maximum `c + off + bytes` proven for constant-base accesses. -/
+structure CheckedBnd where
+  locals : List (Nat × Nat) := []
+  constMax : Nat := 0
+  deriving DecidableEq, Repr
+
+/-- Empty checked-bounds state. -/
+@[expose, reducible] def CheckedBnd.empty : CheckedBnd := {}
+
+/-- Maximum proven `off + bytes` for local `i` (`0` if unknown). -/
+@[expose, reducible] def CheckedBnd.lookupLocal (cb : CheckedBnd) (i : Nat) : Nat :=
+  lookupLocalAux cb.locals i
+
+/-- Record `locs[i] + e ≤ curLen`. -/
+@[expose, reducible] def CheckedBnd.recordLocal (cb : CheckedBnd) (i e : Nat) : CheckedBnd :=
+  { cb with locals := recordLocalAux cb.locals i e }
+
+/-- Record `e ≤ curLen` for constant-base accesses. -/
+@[expose, reducible] def CheckedBnd.recordConst (cb : CheckedBnd) (e : Nat) : CheckedBnd :=
+  { cb with constMax := max cb.constMax e }
+
+/-- Invalidate local `i` after `local.set`/`local.tee` (preserves `constMax` by monotonicity). -/
+@[expose, reducible] def CheckedBnd.invalidate (cb : CheckedBnd) (i : Nat) : CheckedBnd :=
+  { cb with locals := invalidateLocalAux i cb.locals }
+
+/-- Update `cb` for `local.set q` / `local.tee q`: invalidate `q` and, when the stored `.i32`
+operand carries `origin = some p` (`p ≠ q`) with `0 < cb.lookupLocal p`, inherit `p`'s proven
+bound for `q`. -/
+@[expose, reducible] def CheckedBnd.copyOnSet (cb : CheckedBnd) (q : Nat)
+    (orig : Option Nat) : CheckedBnd :=
+  let b := match orig with
+    | some p => if p == q then 0 else cb.lookupLocal p
+    | none => 0
+  let cb1 := cb.invalidate q
+  if 0 < b then cb1.recordLocal q b else cb1
+
+/-- Retain `constMax` and locals unmodified by `mask` across a structured control join or loop
+header. -/
+@[expose, reducible] def CheckedBnd.filterMask (cb : CheckedBnd) (mask : List Bool) : CheckedBnd :=
+  { cb with locals := filterMaskLocals mask cb.locals }
+
+/-- Clear `origin = some idx` on any stacked operand after local `idx` is overwritten. -/
+@[expose] def clearStkOrigin {V : Ty → Type} (idx : Nat) : List (SVal V) → List (SVal V)
+  | [] => []
+  | .i32 a (some j) :: rest =>
+    (if j == idx then .i32 a none else .i32 a (some j)) :: clearStkOrigin idx rest
+  | v :: rest => v :: clearStkOrigin idx rest
+
+/-- Clear `origin = some j` for every local `j` marked modified in `mask`. -/
+@[expose] def clearStkOriginMask {V : Ty → Type} (mask : List Bool) :
+    List (SVal V) → List (SVal V)
+  | [] => []
+  | .i32 a (some j) :: rest =>
+    (if maskGet mask j then .i32 a none else .i32 a (some j)) :: clearStkOriginMask mask rest
+  | v :: rest => v :: clearStkOriginMask mask rest
+
+/-- Tag an `SVal` with `origin = some idx` if it is an `.i32` (for `local.tee`). -/
+@[expose, reducible] def setSValOrigin {V : Ty → Type} (idx : Nat) : SVal V → SVal V
+  | .i32 a _ => .i32 a (some idx)
+  | .i64 a => .i64 a
+
+/-- Extract the local origin tag of an `i32` operand (`none` for `i64` or untagged `i32`). -/
+@[expose, reducible] def SVal.i32Origin {V : Ty → Type} : SVal V → Option Nat
+  | .i32 _ orig => orig
+  | .i64 _ => none
 
 /-- Set bit `idx` in a sparse `Bool` local-modification mask (`[]` represents all `false`). -/
 @[expose] def setMaskBit : Nat → List Bool → List Bool
@@ -159,12 +270,18 @@ structure WLowerCtx where
 
 /-- Continuation type passed to instruction emitters. -/
 abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WValTy) :=
-  Arg V T.i64 → Tup (Arg V) (locTys.map WValTy.toTy) → List (SVal V) →
+  Arg V T.i64 → Tup (Arg V) (locTys.map WValTy.toTy) → List (SVal V) → CheckedBnd →
   Expr V L (wasmRetSig retTys)
 
-/-- Pop an `i32` operand from `stk`. -/
+/-- Pop an `i32` operand from `stk` (ignoring local origin). -/
 @[expose] def pop32 {V : Ty → Type} : List (SVal V) → Option (Arg V T.i32 × List (SVal V))
-  | .i32 a :: rest => some (a, rest)
+  | .i32 a _ :: rest => some (a, rest)
+  | _ => none
+
+/-- Pop an `i32` operand along with its local origin tag from `stk`. -/
+@[expose] def pop32WithOrigin {V : Ty → Type} :
+    List (SVal V) → Option (Arg V T.i32 × Option Nat × List (SVal V))
+  | .i32 a orig :: rest => some (a, orig, rest)
   | _ => none
 
 /-- Pop an `i64` operand from `stk`. -/
@@ -176,7 +293,7 @@ abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WVal
 @[expose] def popExpectS {V : Ty → Type} (t : WValTy) (stk : List (SVal V)) :
     Option (Arg V t.toTy × List (SVal V)) :=
   match t, stk with
-  | .i32, .i32 a :: rest => some (a, rest)
+  | .i32, .i32 a _ :: rest => some (a, rest)
   | .i64, .i64 a :: rest => some (a, rest)
   | _, _ => none
 
@@ -196,19 +313,27 @@ abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WVal
   | [], (), stk => stk
   | t :: ts, (a, as), stk => pushArgsAux ts as (SVal.ofArg t a :: stk)
 
-/-- Look up local variable `idx` in `locs`. -/
-@[expose] def getLocal {V : Ty → Type} :
+/-- Look up local variable `idx` in `locs`, tagging `.i32` results with `origin = some orig`. -/
+@[expose] def getLocalWithOrigin {V : Ty → Type} (orig : Nat) :
     (ts : List WValTy) → Tup (Arg V) (ts.map WValTy.toTy) → Nat → Option (SVal V)
   | [], (), _ => none
-  | t :: _, (a, _), 0 => some (SVal.ofArg t a)
-  | _ :: ts, (_, as), idx + 1 => getLocal ts as idx
+  | t :: _, (a, _), 0 =>
+    match t, a with
+    | .i32, a => some (.i32 a (some orig))
+    | .i64, a => some (.i64 a)
+  | _ :: ts, (_, as), idx + 1 => getLocalWithOrigin orig ts as idx
+
+/-- Look up local variable `idx` in `locs` (tagging `.i32` results with `origin = some idx`). -/
+@[expose, reducible] def getLocal {V : Ty → Type}
+    (ts : List WValTy) (locs : Tup (Arg V) (ts.map WValTy.toTy)) (idx : Nat) : Option (SVal V) :=
+  getLocalWithOrigin idx ts locs idx
 
 /-- Update local variable `idx` in `locs`. -/
 @[expose] def setLocal {V : Ty → Type} :
     (ts : List WValTy) → Tup (Arg V) (ts.map WValTy.toTy) → Nat → SVal V →
     Option (Tup (Arg V) (ts.map WValTy.toTy))
   | [], (), _, _ => none
-  | .i32 :: _, (_, as), 0, .i32 a => some (a, as)
+  | .i32 :: _, (_, as), 0, .i32 a _ => some (a, as)
   | .i64 :: _, (_, as), 0, .i64 a => some (a, as)
   | _ :: _, (_, _), 0, _ => none
   | _t :: ts, (a, as), idx + 1, v => do
@@ -224,21 +349,40 @@ abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WVal
   .load T.i64 (.var pLen.1) fun memLen =>
     k (.var memLen)
 
-/-- 64-bit SFI memory bounds check via `vmCtx` + hoisted `memBase`: verify
-`zext32(idx) + off + bytes ≤ᵤ memLen` before forming host pointer `memBase + zext32(idx) + off`.
-Never wraps because `zext32 + off + bytes < 2^34`. -/
+/-- Unchecked linear-memory pointer computation `memBase + zext32(idx32) + arg.offset`, used only
+when `zext32(idx32) + arg.offset + bytes ≤ curLen` is already established by `CheckedBnd`. -/
+@[expose] def emitMemAddrUnchecked {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (memBase : Arg V T.i64) (idx32 : Arg V T.i32) (arg : WMemArg)
+    (kOk : Arg V T.i64 → Expr V L rs) : Expr V L rs :=
+  .let_ (.mk (.zext 32 64) (idx32, ())) fun idx64 =>
+  .let_ (.mk (.add T.i64) (.var idx64.1, .imm (BitVec.ofNat 64 arg.offset.toNat), ())) fun ea =>
+  .let_ (.mk (.add T.i64) (memBase, .var ea.1, ())) fun ptr =>
+    kOk (.var ptr.1)
+
+/-- 64-bit SFI memory bounds check via entry-snapshot `memLen0` fast path + cold `[vmCtx + 8]`
+reload slow path: verifies `zext32(idx) + checkEnd ≤ᵤ curLen` before forming host pointer
+`memBase + zext32(idx) + arg.offset`. Preserves 100% strict Wasm OOB-trap semantics across
+`memory.grow` without reloading `[vmCtx + 8]` on the hot path. Never wraps for `checkEnd ≤ 2^32+8`.
+The join-block shape deliberately keeps the hot/cold bounds check self-contained (hidden from
+lexical mid-end passes like `pathCondOpt`). -/
 @[expose] def emitMemBounds {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
-    (vmCtx memBase fuel : Arg V T.i64) (idx32 : Arg V T.i32) (arg : WMemArg) (bytes : Nat)
-    (kOk : Arg V T.i64 → Expr V L (wasmRetSig retTys)) : Expr V L (wasmRetSig retTys) :=
-  emitLoadMemLen vmCtx fun memLen =>
-    .let_ (.mk (.zext 32 64) (idx32, ())) fun idx64 =>
-    .let_ (.mk (.add T.i64) (.var idx64.1, .imm (BitVec.ofNat 64 arg.offset.toNat), ()))
-      fun ea =>
-    .let_ (.mk (.add T.i64) (.var ea.1, .imm (BitVec.ofNat 64 bytes), ())) fun endOff =>
-    .let_ (.mk (.cmp .ule T.i64) (.var endOff.1, memLen, ())) fun inBnd =>
-    .jnz (.var inBnd.1)
-      (.let_ (.mk (.add T.i64) (memBase, .var ea.1, ())) fun ptr => kOk (.var ptr.1))
-      (mkTrapExpr retTys 1#32 fuel)
+    (vmCtx memBase memLen0 fuel : Arg V T.i64) (idx32 : Arg V T.i32) (arg : WMemArg)
+    (checkEnd : Nat) (kOk : Arg V T.i64 → Expr V L (wasmRetSig retTys)) :
+    Expr V L (wasmRetSig retTys) :=
+  .let_ (.mk (.zext 32 64) (idx32, ())) fun idx64 =>
+  .let_ (.mk (.add T.i64) (.var idx64.1, .imm (BitVec.ofNat 64 checkEnd), ())) fun endOff =>
+  .group (sig := [[]])
+    (fun _ => .cons (fun _ =>
+      .let_ (.mk (.add T.i64) (.var idx64.1, .imm (BitVec.ofNat 64 arg.offset.toNat), ())) fun ea =>
+      .let_ (.mk (.add T.i64) (memBase, .var ea.1, ())) fun ptr =>
+        kOk (.var ptr.1)) .nil)
+    (fun (jOk, ()) =>
+      .let_ (.mk (.cmp .ule T.i64) (.var endOff.1, memLen0, ())) fun inBnd0 =>
+      .jnz (.var inBnd0.1)
+        (.jump jOk ())
+        (emitLoadMemLen vmCtx fun curLen =>
+          .let_ (.mk (.cmp .ule T.i64) (.var endOff.1, curLen, ())) fun inBnd =>
+          .jnz (.var inBnd.1) (.jump jOk ()) (mkTrapExpr retTys 1#32 fuel)))
 
 /-- Emit `memory.size` (`0x3F 0x00`): load `memLen` from `[vmCtx + 8]` and divide by 65536. -/
 @[expose] def emitMemSize {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -525,20 +669,57 @@ theorem TRel_ArgRel_mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂} (hG : 
   | [], (), (), .nil => .nil
   | _ :: _, (_, _), (_, _), .cons h hs => .cons (ArgRel.mono hG h) (TRel_ArgRel_mono hG hs)
 
-/-- Relational correspondence between lowered operand stack items. -/
+/-- Relational correspondence between lowered operand stack items (preserving local origin tags).
+-/
 @[expose] def SValRel {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) : SVal V₁ → SVal V₂ → Prop
-  | .i32 a₁, .i32 a₂ => ArgRel G T.i32 a₁ a₂
+  | .i32 a₁ o₁, .i32 a₂ o₂ => o₁ = o₂ ∧ ArgRel G T.i32 a₁ a₂
   | .i64 a₁, .i64 a₂ => ArgRel G T.i64 a₁ a₂
   | _, _ => False
 
 theorem SValRel.mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂} (hG : ∀ p ∈ G, p ∈ G')
     {v₁ : SVal V₁} {v₂ : SVal V₂} : SValRel G v₁ v₂ → SValRel G' v₁ v₂ := by
-  cases v₁ <;> cases v₂ <;> simp only [SValRel] <;> first | exact ArgRel.mono hG | exact id
+  cases v₁ <;> cases v₂ <;> simp only [SValRel]
+  · exact fun ⟨ho, ha⟩ => ⟨ho, ArgRel.mono hG ha⟩
+  · exact id
+  · exact id
+  · exact ArgRel.mono hG
 
 theorem SValRel.ofArg {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (t : WValTy) {a₁ : Arg V₁ t.toTy}
     {a₂ : Arg V₂ t.toTy} (h : ArgRel G t.toTy a₁ a₂) :
     SValRel G (SVal.ofArg t a₁) (SVal.ofArg t a₂) := by
-  cases t <;> exact h
+  cases t
+  · exact ⟨rfl, h⟩
+  · exact h
+
+theorem SValRel.bndTarget_eq {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
+    v₁.bndTarget = v₂.bndTarget := by
+  cases v₁ with
+  | i32 a₁ o₁ =>
+    cases v₂ with
+    | i32 a₂ o₂ =>
+      rcases hv with ⟨rfl, ha⟩
+      cases ha <;> cases o₁ <;> rfl
+    | i64 _ => cases hv
+  | i64 _ =>
+    cases v₂ with
+    | i32 _ _ => cases hv
+    | i64 _ => rfl
+
+theorem SValRel.setOrigin {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (idx : Nat)
+    {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
+    SValRel G (setSValOrigin idx v₁) (setSValOrigin idx v₂) := by
+  cases v₁ <;> cases v₂
+  · exact ⟨rfl, hv.2⟩
+  · cases hv
+  · cases hv
+  · exact hv
+
+theorem SValRel.i32Origin_eq {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
+    v₁.i32Origin = v₂.i32Origin := by
+  cases v₁ <;> cases v₂ <;> simp only [SValRel, SVal.i32Origin] at hv ⊢ <;> first
+  | exact hv.1 | exact rfl | exact False.elim hv
 
 /-- Pointwise relation over two lists of equal length. -/
 inductive ListRel {α β : Type} (R : α → β → Prop) : List α → List β → Prop
@@ -558,6 +739,47 @@ theorem ListRel.imp {α β : Type} {R S : α → β → Prop} (h : ∀ a b, R a 
 theorem StkRel.mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂} (hG : ∀ p ∈ G, p ∈ G')
     {s₁ : List (SVal V₁)} {s₂ : List (SVal V₂)} (hs : StkRel G s₁ s₂) : StkRel G' s₁ s₂ :=
   hs.imp fun _ _ => SValRel.mono hG
+
+theorem StkRel.map_bndTarget_eq {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {s₁ : List (SVal V₁)} {s₂ : List (SVal V₂)} (hs : StkRel G s₁ s₂) :
+    s₁.map SVal.bndTarget = s₂.map SVal.bndTarget := by
+  induction hs with
+  | nil => rfl
+  | cons hv _ ih => simp only [List.map_cons, hv.bndTarget_eq, ih]
+
+theorem clearStkOrigin_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (idx : Nat) :
+    {s₁ : List (SVal V₁)} → {s₂ : List (SVal V₂)} → StkRel G s₁ s₂ →
+    StkRel G (clearStkOrigin idx s₁) (clearStkOrigin idx s₂)
+  | [], [], .nil => .nil
+  | .i32 _ none :: _, .i32 _ none :: _, .cons hv hr => .cons hv (clearStkOrigin_rel idx hr)
+  | .i32 _ (some j₁) :: _, .i32 _ (some j₂) :: _, .cons hv hr => by
+    rcases hv with ⟨hjeq, ha⟩; cases hjeq
+    simp only [clearStkOrigin]
+    split
+    · exact .cons ⟨rfl, ha⟩ (clearStkOrigin_rel idx hr)
+    · exact .cons ⟨rfl, ha⟩ (clearStkOrigin_rel idx hr)
+  | .i64 _ :: _, .i64 _ :: _, .cons hv hr => .cons hv (clearStkOrigin_rel idx hr)
+  | .i32 _ none :: _, .i32 _ (some _) :: _, .cons hv _ => by cases hv.1
+  | .i32 _ (some _) :: _, .i32 _ none :: _, .cons hv _ => by cases hv.1
+  | .i32 _ _ :: _, .i64 _ :: _, .cons hv _ => by cases hv
+  | .i64 _ :: _, .i32 _ _ :: _, .cons hv _ => by cases hv
+
+theorem clearStkOriginMask_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (mask : List Bool) :
+    {s₁ : List (SVal V₁)} → {s₂ : List (SVal V₂)} → StkRel G s₁ s₂ →
+    StkRel G (clearStkOriginMask mask s₁) (clearStkOriginMask mask s₂)
+  | [], [], .nil => .nil
+  | .i32 _ none :: _, .i32 _ none :: _, .cons hv hr => .cons hv (clearStkOriginMask_rel mask hr)
+  | .i32 _ (some j₁) :: _, .i32 _ (some j₂) :: _, .cons hv hr => by
+    rcases hv with ⟨hjeq, ha⟩; cases hjeq
+    simp only [clearStkOriginMask]
+    split
+    · exact .cons ⟨rfl, ha⟩ (clearStkOriginMask_rel mask hr)
+    · exact .cons ⟨rfl, ha⟩ (clearStkOriginMask_rel mask hr)
+  | .i64 _ :: _, .i64 _ :: _, .cons hv hr => .cons hv (clearStkOriginMask_rel mask hr)
+  | .i32 _ none :: _, .i32 _ (some _) :: _, .cons hv _ => by cases hv.1
+  | .i32 _ (some _) :: _, .i32 _ none :: _, .cons hv _ => by cases hv.1
+  | .i32 _ _ :: _, .i64 _ :: _, .cons hv _ => by cases hv
+  | .i64 _ :: _, .i32 _ _ :: _, .cons hv _ => by cases hv
 
 /-- Relational correspondence across structured control labels. -/
 @[expose] def LabRel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (D : Ctx L₁ L₂)
@@ -589,9 +811,9 @@ theorem LabsRel.mono {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {D
     ∀ {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64}
       {locs₁ : Tup (Arg V₁) (locTys.map WValTy.toTy)}
       {locs₂ : Tup (Arg V₂) (locTys.map WValTy.toTy)}
-      {stk₁ : List (SVal V₁)} {stk₂ : List (SVal V₂)},
+      {stk₁ : List (SVal V₁)} {stk₂ : List (SVal V₂)} {cb : CheckedBnd},
       ArgRel G' T.i64 f₁ f₂ → TRel (ArgRel G') locs₁ locs₂ → StkRel G' stk₁ stk₂ →
-      Wf G' D' (k₁ f₁ locs₁ stk₁) (k₂ f₂ locs₂ stk₂)
+      Wf G' D' (k₁ f₁ locs₁ stk₁ cb) (k₂ f₂ locs₂ stk₂ cb)
 
 theorem ContWf.mono {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {locTys retTys : List WValTy}
     {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂} (hG : ∀ p ∈ G, p ∈ G') (hD : ∀ p ∈ D, p ∈ D')
@@ -691,7 +913,26 @@ theorem popExpectS_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (t : WValTy
   rcases popAny_rel hs with ⟨rfl, rfl⟩ | ⟨v₁, v₂, _, _, rfl, rfl, hv, hr⟩
   · cases t <;> exact Or.inl ⟨rfl, rfl⟩
   · cases t <;> cases v₁ <;> cases v₂ <;> simp only [SValRel] at hv <;> first
-    | exact Or.inr ⟨_, _, _, _, rfl, rfl, hv, hr⟩ | exact Or.inl ⟨rfl, rfl⟩
+    | exact Or.inr ⟨_, _, _, _, rfl, rfl, hv.2, hr⟩
+    | exact Or.inr ⟨_, _, _, _, rfl, rfl, hv, hr⟩
+    | exact Or.inl ⟨rfl, rfl⟩
+
+theorem pop32WithOrigin_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {s₁ : List (SVal V₁)}
+    {s₂ : List (SVal V₂)} (hs : StkRel G s₁ s₂) :
+    (pop32WithOrigin s₁ = none ∧ pop32WithOrigin s₂ = none) ∨
+    (∃ a₁ a₂ orig r₁ r₂, pop32WithOrigin s₁ = some (a₁, orig, r₁) ∧
+      pop32WithOrigin s₂ = some (a₂, orig, r₂) ∧ ArgRel G T.i32 a₁ a₂ ∧ StkRel G r₁ r₂) := by
+  rcases popAny_rel hs with ⟨rfl, rfl⟩ | ⟨v₁, v₂, _, _, rfl, rfl, hv, hr⟩
+  · exact Or.inl ⟨rfl, rfl⟩
+  · cases v₁ with
+    | i32 a₁ o₁ =>
+      cases v₂ with
+      | i32 a₂ o₂ => rcases hv with ⟨rfl, ha⟩; exact Or.inr ⟨_, _, _, _, _, rfl, rfl, ha, hr⟩
+      | i64 _ => cases hv
+    | i64 _ =>
+      cases v₂ with
+      | i32 _ _ => cases hv
+      | i64 _ => exact Or.inl ⟨rfl, rfl⟩
 
 theorem pop32_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {s₁ : List (SVal V₁)} {s₂ : List (SVal V₂)}
     (hs : StkRel G s₁ s₂) :
@@ -728,14 +969,23 @@ theorem pushArgsAux_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
   | t :: ts, (_, _), (_, _), _, _, .cons ha has, hs =>
     pushArgsAux_rel ts has (.cons (SValRel.ofArg t ha) hs)
 
-theorem getLocal_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
+theorem getLocalWithOrigin_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (orig : Nat) :
     ∀ (ts : List WValTy) {l₁ : Tup (Arg V₁) (ts.map WValTy.toTy)}
       {l₂ : Tup (Arg V₂) (ts.map WValTy.toTy)} (idx : Nat), TRel (ArgRel G) l₁ l₂ →
-      (getLocal ts l₁ idx = none ∧ getLocal ts l₂ idx = none) ∨
-      (∃ v₁ v₂, getLocal ts l₁ idx = some v₁ ∧ getLocal ts l₂ idx = some v₂ ∧ SValRel G v₁ v₂)
+      (getLocalWithOrigin orig ts l₁ idx = none ∧ getLocalWithOrigin orig ts l₂ idx = none) ∨
+      (∃ v₁ v₂, getLocalWithOrigin orig ts l₁ idx = some v₁ ∧
+        getLocalWithOrigin orig ts l₂ idx = some v₂ ∧ SValRel G v₁ v₂)
   | [], (), (), _, _ => Or.inl ⟨rfl, rfl⟩
-  | t :: _, (_, _), (_, _), 0, .cons ha _ => Or.inr ⟨_, _, rfl, rfl, SValRel.ofArg t ha⟩
-  | _ :: ts, (_, _), (_, _), idx + 1, .cons _ hls => getLocal_rel ts idx hls
+  | .i32 :: _, (_, _), (_, _), 0, .cons ha _ => Or.inr ⟨_, _, rfl, rfl, ⟨rfl, ha⟩⟩
+  | .i64 :: _, (_, _), (_, _), 0, .cons ha _ => Or.inr ⟨_, _, rfl, rfl, ha⟩
+  | _ :: ts, (_, _), (_, _), idx + 1, .cons _ hls => getLocalWithOrigin_rel orig ts idx hls
+
+theorem getLocal_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    (ts : List WValTy) {l₁ : Tup (Arg V₁) (ts.map WValTy.toTy)}
+    {l₂ : Tup (Arg V₂) (ts.map WValTy.toTy)} (idx : Nat) (h : TRel (ArgRel G) l₁ l₂) :
+    (getLocal ts l₁ idx = none ∧ getLocal ts l₂ idx = none) ∨
+    (∃ v₁ v₂, getLocal ts l₁ idx = some v₁ ∧ getLocal ts l₂ idx = some v₂ ∧ SValRel G v₁ v₂) :=
+  getLocalWithOrigin_rel idx ts idx h
 
 theorem setLocal_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
     ∀ (ts : List WValTy) {l₁ : Tup (Arg V₁) (ts.map WValTy.toTy)}
@@ -747,7 +997,9 @@ theorem setLocal_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
   | [], (), (), _, _, _, _, _ => Or.inl ⟨rfl, rfl⟩
   | t :: _, (_, _), (_, _), 0, v₁, v₂, .cons _ hls, hv => by
     cases t <;> cases v₁ <;> cases v₂ <;> simp only [setLocal, SValRel] at hv ⊢ <;> first
-    | exact Or.inr ⟨_, _, rfl, rfl, .cons hv hls⟩ | exact Or.inl ⟨trivial, trivial⟩
+    | exact Or.inr ⟨_, _, rfl, rfl, .cons hv.2 hls⟩
+    | exact Or.inr ⟨_, _, rfl, rfl, .cons hv hls⟩
+    | exact Or.inl ⟨trivial, trivial⟩
   | _ :: ts, (_, _), (_, _), idx + 1, v₁, v₂, .cons ha hls, hv => by
     rcases setLocal_rel ts idx hls hv with ⟨hn1, hn2⟩ | ⟨l₁', l₂', hs1, hs2, hr⟩
     · exact Or.inl ⟨by simp [setLocal, hn1], by simp [setLocal, hn2]⟩
@@ -873,21 +1125,32 @@ theorem emitLoadMemLen_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     Wf G D (emitLoadMemLen vc₁ k₁) (emitLoadMemLen vc₂ k₂) := by
   dsimp only [emitLoadMemLen]; wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg
 
+theorem emitMemAddrUnchecked_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {mb₁ : Arg V₁ T.i64} {mb₂ : Arg V₂ T.i64}
+    (hmb : ArgRel G T.i64 mb₁ mb₂) {i₁ : Arg V₁ T.i32} {i₂ : Arg V₂ T.i32}
+    (hi : ArgRel G T.i32 i₁ i₂) (arg : WMemArg)
+    {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ rs} {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ rs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ p₁ p₂, ArgRel G' T.i64 p₁ p₂ → Wf G' D (k₁ p₁) (k₂ p₂)) :
+    Wf G D (emitMemAddrUnchecked mb₁ i₁ arg k₁) (emitMemAddrUnchecked mb₂ i₂ arg k₂) := by
+  dsimp only [emitMemAddrUnchecked]; wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg
+
 theorem emitMemBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
-    {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
-    (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂) (hf : ArgRel G T.i64 f₁ f₂)
+    {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ ml₁ f₁ : Arg V₁ T.i64}
+    {vc₂ mb₂ ml₂ f₂ : Arg V₂ T.i64} (hvc : ArgRel G T.i64 vc₁ vc₂)
+    (hmb : ArgRel G T.i64 mb₁ mb₂) (hml : ArgRel G T.i64 ml₁ ml₂) (hf : ArgRel G T.i64 f₁ f₂)
     {i₁ : Arg V₁ T.i32} {i₂ : Arg V₂ T.i32} (hi : ArgRel G T.i32 i₁ i₂)
-    (arg : WMemArg) (bytes : Nat)
+    (arg : WMemArg) (checkEnd : Nat)
     {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ (wasmRetSig retTys)}
     {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ (wasmRetSig retTys)}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ p₁ p₂, ArgRel G' T.i64 p₁ p₂ → Wf G' D (k₁ p₁) (k₂ p₂)) :
-    Wf G D (emitMemBounds retTys vc₁ mb₁ f₁ i₁ arg bytes k₁)
-           (emitMemBounds retTys vc₂ mb₂ f₂ i₂ arg bytes k₂) :=
-  emitLoadMemLen_wf hvc fun h1 _ _ _ => by
-    have hmb' := ArgRel.mono h1 hmb; have hf' := ArgRel.mono h1 hf; have hi' := ArgRel.mono h1 hi
-    wasm_wf!; apply hk <;> first
-      | (intro _ hq; exact (by wasm_sub : ∀ p ∈ _, p ∈ _) _ (h1 _ hq))
-      | wasm_arg
+    (hk : ∀ {G' D'}, (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') → ∀ p₁ p₂,
+      ArgRel G' T.i64 p₁ p₂ → Wf G' D' (k₁ p₁) (k₂ p₂)) :
+    Wf G D (emitMemBounds retTys vc₁ mb₁ ml₁ f₁ i₁ arg checkEnd k₁)
+           (emitMemBounds retTys vc₂ mb₂ ml₂ f₂ i₂ arg checkEnd k₂) := by
+  dsimp only [emitMemBounds]; wasm_wf!
+  refine .group (sig := [[]])
+    (fun _ _ => .cons (fun _ _ => by
+      wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg) .nil)
+    fun _ _ => by wasm_wf!
 
 theorem emitMemSize_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
@@ -1244,12 +1507,21 @@ theorem emitLoadMemLen_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List T
     ∀ nv nl, (toTFlat (emitLoadMemLen vmCtx k) nv nl).supportsSource lt = true := fun _ _ => by
   tflat_bulk_ss! hv
 
+theorem emitMemAddrUnchecked_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
+    (mb : Arg K T.i64) (idx : Arg K T.i32) (arg : WMemArg)
+    (k : Arg K T.i64 → Expr K KL rs)
+    (hk : ∀ p nv' nl', (toTFlat (k p) nv' nl').supportsSource lt = true) : ∀ nv nl,
+    (toTFlat (emitMemAddrUnchecked mb idx arg k) nv nl).supportsSource lt = true := fun _ _ => by
+  simp only [emitMemAddrUnchecked]; tflat_bulk_ss! hv
+
 theorem emitMemBounds_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
-    (vmCtx mb f : Arg K T.i64) (idx : Arg K T.i32) (arg : WMemArg) (bytes : Nat)
+    (vmCtx mb ml0 f : Arg K T.i64) (idx : Arg K T.i32) (arg : WMemArg) (checkEnd : Nat)
     (k : Arg K T.i64 → Expr K KL (wasmRetSig retTys))
     (hk : ∀ p nv' nl', (toTFlat (k p) nv' nl').supportsSource lt = true) : ∀ nv nl,
-    (toTFlat (emitMemBounds retTys vmCtx mb f idx arg bytes k) nv nl).supportsSource lt = true :=
-  emitLoadMemLen_ss hv vmCtx _ fun _ _ _ => by tflat_bulk_ss! hv
+    (toTFlat (emitMemBounds retTys vmCtx mb ml0 f idx arg checkEnd k) nv nl).supportsSource lt =
+      true := fun _ _ => by
+  simp only [emitMemBounds]; tflat_bulk_ss! hv
+  refine tflat_group1_ss _ _ _ _ (by tflat_tys_ss hv) (by tflat_bulk_ss! hv) (by tflat_bulk_ss! hv)
 
 theorem emitMemSize_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (vmCtx : Arg K T.i64) (k : Arg K T.i32 → Expr K KL rs)

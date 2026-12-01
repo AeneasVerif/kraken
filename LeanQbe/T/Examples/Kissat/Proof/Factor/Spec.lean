@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Arena.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Clause.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Forward.Spec
+public import LeanQbe.T.Examples.Kissat.Proof.Backtrack.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Limits.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Spec
@@ -41,8 +40,38 @@ public section
 
 /-- Canonical upstream callee environment required by `Src.Factor`. -/
 @[expose] def deps : List SpecEntry :=
-  Arena.Spec.specs ++ Clause.Spec.specs ++ Forward.Spec.specs ++
-  Internal.Spec.specs ++ Limits.Spec.specs ++ Watch.Spec.specs
+  Arena.Spec.specs ++ Backtrack.Spec.specs ++ Internal.Spec.specs ++
+  Limits.Spec.specs ++ Watch.Spec.specs
+
+/-- Explicit-witness factor-local 1-word dense invariant (`OPT-B9a`). -/
+@[expose] def FullFactorInvW (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
+    (s : FullState) : Prop :=
+  s.LengthsOk c ∧ FullFactorWitnessInv c F0 F_cur s.core ∧ FullLitMarksClear c s ∧
+  FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧ s.core.cur_level = 0 ∧ s.core.dense_mode ≠ 0#64
+
+/-- `FullFactorInvW` without `FullLitMarksClear` (used while holding bit-0 marks). -/
+@[expose] def FullFactorInvNoLm (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
+    (s : FullState) : Prop :=
+  s.LengthsOk c ∧ FullFactorWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧
+  FullExtScratchOk c s ∧ s.core.cur_level = 0 ∧ s.core.dense_mode ≠ 0#64
+
+/-- Factor-local dense-mode invariant (`OPT-B9a`, mirrors `FullDenseInv`). -/
+@[expose] def FullFactorDenseInv (c : FullCfg) (F0 : CNF Nat) (s : FullState) : Prop :=
+  FullFactorInv c F0 s ∧ FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧
+  FullExtScratchOk c s ∧ s.core.cur_level = 0 ∧ s.core.dense_mode ≠ 0#64
+
+theorem FullFactorInvW.toFactorDense {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s : FullState} (h : FullFactorInvW c F0 F_cur s) : FullFactorDenseInv c F0 s :=
+  ⟨⟨h.1, F_cur, h.2.1⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
+
+theorem FullFactorDenseInv.exists_witness {c : FullCfg} {F0 : CNF Nat} {s : FullState}
+    (h : FullFactorDenseInv c F0 s) : ∃ F_cur, FullFactorInvW c F0 F_cur s :=
+  let ⟨F_cur, hw⟩ := h.1.witness
+  ⟨F_cur, h.1.lengths, hw, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩
+
+theorem FullFactorInvW.toNoLm {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s : FullState} (h : FullFactorInvW c F0 F_cur s) : FullFactorInvNoLm c F0 F_cur s :=
+  ⟨h.1, h.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 /-- Maximum dynamic BVA matrix depth (`sc`) permitted inside `scratch_buf[0 .. cap)`
 so that `4 * sc ≤ cap` when `64 ≤ cap`. -/
@@ -229,20 +258,20 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
         (array (t := i32) hp_ptr hp' ⋆ array (t := i32) ps_ptr ps' ⋆
           array (t := i32) deg_ptr deg ⋆ R) m' → Q () m'
 
-/-- Spec for `kissat_factor_count_literal_degree`: pure read-only count of dense watches on `lit`.
--/
+/-- Spec for `kissat_factor_count_literal_degree`: pure `O(1)` watch-vector count for `lit`. -/
 @[expose] def fidBvaCountLitDegSpec : Spec [i64, i32] [i32] := fun (h, lit, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ lit.toNat < 2 * s.core.cur_vars ∧
+  ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
+    h = c.hdr ∧ s.LengthsOk c ∧ lit.toNat < 2 * s.core.cur_vars ∧
     (FullMem c s ⋆ R) m ∧ ∀ r : BitVec 32, Q (r, ()) m
 
-/-- Spec for `kissat_factor_connect_clauses`: preserves `FullDenseInvW`, `cur_vars`, `fuel`,
-`arena`, `arena_len`, `scratch_buf`. -/
+/-- Spec for `kissat_factor_connect_clauses`: enters from `FullDenseInvW` and builds 1-word
+occurrence lists satisfying `FullFactorInvW`, preserving `cur_vars`, `fuel`, `arena`,
+`arena_len`, `scratch_buf`. -/
 @[expose] def fidBvaConnectClausesSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ (FullMem c s ⋆ R) m ∧
     ∀ s' m',
-      FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
+      FullFactorInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
       s'.core.fuel = s.core.fuel → s'.core.arena = s.core.arena →
       s'.core.arena_len = s.core.arena_len →
       s'.scratch.scratch_buf = s.scratch.scratch_buf →
@@ -253,7 +282,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
   fun (h, cur_cr, next_lit, d_ref, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R_mem : Mem 64 → Prop) (R_set : List Nat),
-      h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
+      h = c.hdr ∧ s.LengthsOk c ∧ FullFactorWitnessInv c F0 F_cur s.core ∧
       FullArenaVarsNodup s ∧ s.core.cur_level = 0 ∧ s.core.dense_mode ≠ 0#64 ∧
       cur_cr.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cur_cr.toNat = false ∧
       d_ref.toNat ∈ fullArenaClauseRefs s ∧ R_set.Nodup ∧
@@ -275,7 +304,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
 @[expose] def step13BvaScanCandsSpec : Spec [i64, i32, i32, i64] [i32] :=
   fun (h, row_off, cur_qn, init_lits, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-      h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
+      h = c.hdr ∧ s.LengthsOk c ∧ FullFactorWitnessInv c F0 F_cur s.core ∧
       FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧ s.core.cur_level = 0 ∧
       s.core.dense_mode ≠ 0#64 ∧
       init_lits.toNat ≤ 2 * s.core.cur_vars ∧
@@ -301,7 +330,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
 @[expose] def step13BvaPickCandSpec : Spec [i64, i32, i32] [i32] :=
   fun (h, ncntd, f0, ()) m Q _ =>
     ∃ c F0 F_cur s R,
-      h = c.hdr ∧ FullBvaHeapHelpers.FullDenseInvNoLm c F0 F_cur s ∧
+      h = c.hdr ∧ FullFactorInvNoLm c F0 F_cur s ∧
       f0.toNat < 2 * s.core.cur_vars ∧ ncntd.toNat ≤ 2 * c.max_vars ∧
       (∀ i < ncntd.toNat, (s.scratch.work_stk1[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
       (FullMem c s ⋆ R) m ∧
@@ -312,7 +341,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
           { core := { s.core with tmp_cnt := tc', tmp_len := tl', min_clr := mclr', repr := repr' }
             scratch := { s.scratch with ant_sz := ant', shrink_stk := shrk',
                                           wsort := wsort', sim_sig := sig' } }
-        FullBvaHeapHelpers.FullDenseInvNoLm c F0 F_cur s' →
+        FullFactorInvNoLm c F0 F_cur s' →
         (r = 0xFFFFFFFF#32 ∨ r.toNat < 2 * s.core.cur_vars) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
@@ -322,7 +351,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop) (step bump : Nat),
       let sc := fidStepsCap c.scratch_cap
-      h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
+      h = c.hdr ∧ s.LengthsOk c ∧ FullFactorWitnessInv c F0 F_cur s.core ∧
       FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧ s.core.cur_level = 0 ∧
       s.core.dense_mode ≠ 0#64 ∧
       0 < sc ∧ 1 ≤ step ∧ step < sc ∧
@@ -360,17 +389,17 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
 
 /-- Canonical spec for `kissat_factor_commit`: consumes `Step7BvaMatrixInv` over rows `0 ..= best_k`
 with `h->res_sz = best_k`, and on `ok = true` strictly increments `cur_vars` and exports the
-compacted matrix (`Step7BvaCommittedOk`). -/
+compacted matrix (`Step7BvaCommittedOk`) under `FullFactorDenseInv`. -/
 @[expose] def step7BvaCommitSpec : Spec [i64, i32] [.bool] := fun (h, best_k, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop) (bump : Nat),
-    h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧
+    h = c.hdr ∧ FullFactorInvW c F0 F_cur s ∧
     1 ≤ best_k.toNat ∧ best_k.toNat < fidStepsCap c.scratch_cap ∧
     Step7BvaMatrixInv c F_cur s (best_k.toNat + 1) bump ∧
     s.scratch.res_sz = BitVec.ofNat 64 best_k.toNat ∧
     (FullMem c s ⋆ R) m ∧
     ∀ (ok : Bool) s' m',
-      FullDenseInv c F0 s' → s.core.cur_vars ≤ s'.core.cur_vars →
+      FullFactorDenseInv c F0 s' → s.core.cur_vars ≤ s'.core.cur_vars →
       (ok = true → s.core.cur_vars < s'.core.cur_vars) →
       (ok = true → Step7BvaCommittedOk c s' best_k.toNat) →
       s'.core.fuel = s.core.fuel →
@@ -378,15 +407,15 @@ compacted matrix (`Step7BvaCommittedOk`). -/
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical spec for `kissat_factor_try_literal`: preserves `FullDenseInv`, strictly advances
-`cur_vars`
-and exports `Step7BvaCommittedOk` on `ok = true`. -/
+/-- Canonical spec for `kissat_factor_try_literal`: preserves `FullFactorDenseInv`, strictly
+advances `cur_vars` and exports `Step7BvaCommittedOk` on `ok = true`. -/
 @[expose] def step7BvaTryLitSpec : Spec [i64, i32, i64] [.bool] :=
   fun (h, f0, _init_cv, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
-      h = c.hdr ∧ FullDenseInv c F0 s ∧ f0.toNat < 2 * s.core.cur_vars ∧ (FullMem c s ⋆ R) m ∧
+      h = c.hdr ∧ FullFactorDenseInv c F0 s ∧ f0.toNat < 2 * s.core.cur_vars ∧
+      (FullMem c s ⋆ R) m ∧
       ∀ (ok : Bool) s' m',
-        FullDenseInv c F0 s' → s.core.cur_vars ≤ s'.core.cur_vars →
+        FullFactorDenseInv c F0 s' → s.core.cur_vars ≤ s'.core.cur_vars →
         (ok = true → s.core.cur_vars < s'.core.cur_vars) →
         (ok = true → ∃ bk, Step7BvaCommittedOk c s' bk) →
         s'.core.fuel = s.core.fuel →
@@ -401,7 +430,7 @@ and exports `Step7BvaCommittedOk` on `ok = true`. -/
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop) (hsz tl : BitVec 32),
       h = c.hdr ∧ fheap = c.pTarjanMark ∧ fpos = c.pTarjanReach ∧ deg = c.pRepr ∧
       hsz_tl = (BitVec.setWidth 64 hsz <<< (32 : Nat)) ||| BitVec.setWidth 64 tl ∧
-      FullDenseInv c F0 s ∧ cur_nl.toNat = 2 * s.core.cur_vars ∧
+      FullFactorDenseInv c F0 s ∧ cur_nl.toNat = 2 * s.core.cur_vars ∧
       tl.toNat < 2 * s.core.cur_vars ∧ hsz.toNat ≤ 2 * s.core.cur_vars ∧
       (∀ i < hsz.toNat, (s.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
       (FullMem c s ⋆ R) m ∧
@@ -409,7 +438,7 @@ and exports `Step7BvaCommittedOk` on `ok = true`. -/
         let s' : FullState :=
           { s with core := { s.core with repr := rp }
                    scratch := { s.scratch with tarjan_mark := hp, tarjan_reach := ps } }
-        FullDenseInv c F0 s' → hsz'.toNat ≤ 2 * s.core.cur_vars →
+        FullFactorDenseInv c F0 s' → hsz'.toNat ≤ 2 * s.core.cur_vars →
         (∀ i < hsz'.toNat, (hp[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) →
         (FullMem c s' ⋆ R) m' → Q (hsz', ()) m'
 
@@ -504,19 +533,15 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
 
 theorem deps_has_kissat_arena_next {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_arena_next" fullArenaNextSpec :=
-  Arena.Spec.has_kissat_arena_next h.left.left.left.left.left
+  Arena.Spec.has_kissat_arena_next h.left.left.left.left
 
 theorem deps_has_kissat_allocate_clause {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_allocate_clause" fullAllocClSpec :=
-  Arena.Spec.has_kissat_allocate_clause h.left.left.left.left.left
+  Arena.Spec.has_kissat_allocate_clause h.left.left.left.left
 
-theorem deps_has_kissat_new_binary_clause {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "kissat_new_binary_clause" fullAddBinSpec :=
-  Clause.Spec.has_kissat_new_binary_clause h.left.left.left.left.right
-
-theorem deps_has_kissat_forward_flush_large {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "kissat_forward_flush_large" Forward.Spec.fullFwdFlushLargeM7Spec :=
-  Forward.Spec.has_kissat_forward_flush_large h.left.left.left.right
+theorem deps_has_kissat_assign_at_level {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_assign_at_level" fullAssignLvlSpec :=
+  Backtrack.Spec.has_kissat_assign_at_level h.left.left.left.right
 
 theorem deps_has_kissat_init_fresh_variable {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_init_fresh_variable" Internal.Spec.fullInitFreshVarSpec :=
@@ -536,13 +561,13 @@ theorem deps_has_kissat_push_watch {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_push_watch" fullWatchPushSpec :=
   Watch.Spec.has_kissat_push_watch h.right
 
-theorem deps_has_kissat_unwatch_large {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec :=
-  Watch.Spec.has_kissat_unwatch_large h.right
+theorem deps_has_kissat_factor_unwatch_large {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_factor_unwatch_large" Watch.Spec.fullFactorUnwatchSpec :=
+  Watch.Spec.has_kissat_factor_unwatch_large h.right
 
-theorem deps_has_kissat_delete_binary {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec :=
-  Watch.Spec.has_kissat_delete_binary h.right
+theorem deps_has_kissat_factor_flush_large {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_factor_flush_large" Watch.Spec.fullFactorFlushLargeSpec :=
+  Watch.Spec.has_kissat_factor_flush_large h.right
 
 theorem has_kissat_factor_steps_cap {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec :=

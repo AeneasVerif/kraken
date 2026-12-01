@@ -583,7 +583,7 @@ theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w} {op : R
     · rename_i h64; replace h64 : w = 64 := by simpa using h64
       subst h64; simp only [Option.some.injEq, Prod.mk.injEq] at hf
       rcases hf with ⟨rfl, rfl, rfl⟩
-      obtain ⟨vb, hmb, rfl⟩ := hOk.2 vy hmy
+      obtain ⟨vb, hmb, rfl⟩ := hOk.2.1 vy hmy
       exact ⟨vb, .imm (d.setWidth 64), hmb, .imm _, by simp [RmwOp.eval, BitVec.setWidth_eq]⟩
     · simp at hf
   | addrSum b i sh d =>
@@ -592,7 +592,7 @@ theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w} {op : R
       obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc
       simp only [Option.some.injEq, Prod.mk.injEq] at hf
       rcases hf with ⟨rfl, rfl, rfl⟩
-      obtain ⟨vb, vi, hmb, hmi, rfl⟩ := hOk vy hmy
+      obtain ⟨vb, vi, hmb, hmi, rfl⟩ := hOk.1 vy hmy
       exact ⟨vb, .var vi, hmb, .var hmi, by simp [RmwOp.eval]⟩
     · simp at hf
   | binVarVar w' op' a b =>
@@ -885,23 +885,27 @@ theorem tryAddr_some {st : SymState I} {vh : VariantHint} {α : Type} {a : Arg V
     rcases orElse_eq_some h with h | h
     · split at h
       · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h; exact ⟨_, h⟩
-      · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-        exact ⟨_, h⟩
+      · rcases orElse_eq_some h with h1 | h1
+        · obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1; exact ⟨_, h1⟩
+        · obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
+          obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
+          obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
+          exact ⟨_, h1⟩
       · exact ⟨_, h⟩
       · simp at h
     · split at h
-      · obtain ⟨_, -, r0⟩ := Option.bind_eq_some_iff.mp h
-        rcases orElse_eq_some r0 with r1 | h2
-        · obtain ⟨_, -, r1⟩ := Option.bind_eq_some_iff.mp r1
-          obtain ⟨_, -, r1⟩ := Option.bind_eq_some_iff.mp r1
-          exact ⟨_, r1⟩
-        · split at h2; · simp at h2
-          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
-          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
-          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
-          exact ⟨_, h2⟩
+      · rcases orElse_eq_some h with h1 | h1
+        · obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1; exact ⟨_, h1⟩
+        · obtain ⟨_, -, r0⟩ := Option.bind_eq_some_iff.mp h1
+          rcases orElse_eq_some r0 with r1 | h2
+          · obtain ⟨_, -, r1⟩ := Option.bind_eq_some_iff.mp r1
+            obtain ⟨_, -, r1⟩ := Option.bind_eq_some_iff.mp r1
+            exact ⟨_, r1⟩
+          · split at h2; · simp at h2
+            obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+            obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+            obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+            exact ⟨_, h2⟩
       · simp at h
 
 theorem tryAddrZext_some {st : SymState I} {α : Type} {a : Arg VNat i64}

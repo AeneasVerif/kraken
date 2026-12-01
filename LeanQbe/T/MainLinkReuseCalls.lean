@@ -1023,9 +1023,17 @@ theorem Func.lateTailClean_callsOk {allowed : List SigEntry} {exits : List Sym}
     have hc3 := Func.licmPure_callsOk hf2 hc2
     have hf4 := Func.fold_wf hf3
     have hc4 := Func.fold_callsOk hf3 hc3
-    have hf5 := Func.dceP_wf hf4
-    have hc5 := Func.dceP_callsOk hf4 0 hc4
-    exact Func.renorm_callsOk hf5 hc5
+    split
+    · have hf5 := Func.pathCondOpt_wf hf4
+      have hc5 := Func.pathCondOpt_callsOk hf4 hc4
+      have hf6 := Func.fold_wf hf5
+      have hc6 := Func.fold_callsOk hf5 hc5
+      have hf7 := Func.dceP_wf hf6
+      have hc7 := Func.dceP_callsOk hf6 0 hc6
+      exact Func.renorm_callsOk hf7 hc7
+    · have hf7 := Func.dceP_wf hf4
+      have hc7 := Func.dceP_callsOk hf4 0 hc4
+      exact Func.renorm_callsOk hf7 hc7
   · exact hden
 
 /-- `Func.lateCondThread` preserves `Expr.callsOk`. -/

@@ -935,7 +935,7 @@ private theorem fue_pass2_wp (Γ : Env)
 
 private theorem fue_pass1_body_wp (Γ : Env)
     (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
-    (hDenseProp : Γ.Has "kissat_dense_propagate" Dense.Spec.fullDensePropSpec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {cv nl : Val i64}
     (hmax32 : 2 * c.max_vars < 4294967296) (hcv_le : s.core.cur_vars ≤ c.max_vars)
@@ -1139,30 +1139,20 @@ private theorem fue_pass1_body_wp (Γ : Env)
                           c0_hsteps_nogrp
                           · clear hc; c0_hsteps_nogrp
                             refine wp_call_of_spec _ _ ?_
-                            exact hDenseProp _ _ _ _
-                              ⟨c, F0, F_cur, s2, R, rfl, hs2_dense, hm2,
-                                fun okd s3 m3 hs3_dense hcv3 hfu3 hrepr3 _ _ _ _ _ hscr3 _ _ _ _
-                                  huns3 hm3 => by
+                            exact hUnit _ _ _ _
+                              ⟨c, F0, F_cur, s2, R, rfl, hs2_dense.1, hs2_dense.2.1,
+                                hs2_dense.2.2.1, hs2_dense.2.2.2.1, hs2_dense.2.2.2.2.1,
+                                hs2_dense.2.2.2.2.2.1, hs2_dense.2.2.2.2.2.2, hrss, Or.inl rfl, hm2,
+                                fun ru s3 m3 hl3 hw3 hlm3 hnd3 hext3 hcl3 hdm3 hcv3 hfu3 _ _ hscr3
+                                  hrepr3 _ hr2 hm3 => by
+                              have hs3_dense : FullDenseInvW c F0 F_cur s3 :=
+                                ⟨hl3, hw3, hlm3, hnd3, hext3, hcl3, hdm3⟩
                               c0_hsteps_nogrp
-                              · let s3c : FullState :=
-                                  { s3 with scratch :=
-                                    { s3.scratch with cong_cnt := s3.scratch.cong_cnt + 1#64 } }
-                                have hcv3_ss : s3c.core.cur_vars = ss.core.cur_vars := hcv3
-                                have hrss3 : FullCongReprInv F_cur (2 * s3c.core.cur_vars)
-                                    s3c.core.repr := by
-                                  rw [hcv3_ss, show s3c.core.repr = ss.core.repr from hrepr3]
-                                  exact hrss
-                                exact hJsn () _ ⟨s3c,
-                                  ⟨fullDenseInvW_with_cong_cnt hs3_dense _, hrss3,
-                                    hcv3_ss.trans hcvs, hfu3.trans hfus, hscr3.trans hscrs⟩, ‹_›⟩
-                              · have hrss3 : FullCongReprInv F_cur (2 * s3.core.cur_vars)
-                                    s3.core.repr := by
-                                  rw [show s3.core.cur_vars = ss.core.cur_vars from hcv3,
-                                    show s3.core.repr = ss.core.repr from hrepr3]
-                                  exact hrss
-                                exact hQ 20#64 s3 m3 hs3_dense (hcv3.trans hcvs)
-                                  (hfu3.trans hfus) (hscr3.trans hscrs) hrss3 (Or.inr rfl)
-                                  (fun _ => (huns3 (by assumption)).1) hm3⟩
+                              · have ⟨_, huns3⟩ := hr2 (by simpa using hc)
+                                exact hQ 20#64 s3 m3 hs3_dense (hcv3.trans hcvs) (hfu3.trans hfus)
+                                  (hscr3.trans hscrs) hrepr3 (Or.inr rfl) (fun _ => huns3) hm3
+                              · exact hJsn () _ ⟨s3, ⟨hs3_dense, hrepr3, hcv3.trans hcvs,
+                                  hfu3.trans hfus, hscr3.trans hscrs⟩, hm3⟩⟩
                           · exact hQ 20#64 s2 m2 hs2_dense hcvs hfus hscrs hrss (Or.inr rfl)
                               (fun _ => (h20 hlit_lt (by assumption)).1) hm2⟩
                       · exact hJsn () mc1 ⟨ss_c, ⟨hss_clean, hrss, hcvs, hfus, hscrs⟩, hmc1_full⟩
@@ -1256,8 +1246,8 @@ private theorem fue_pass1_body_wp (Γ : Env)
 /-- Canonical `Func.wp` proof for `kissat_congruence_find_units_equivs`. -/
 theorem kissat_congruence_find_units_equivs_wp (Γ : Env)
     (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
-    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hDenseProp : Γ.Has "kissat_dense_propagate" Dense.Spec.fullDensePropSpec) :
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec) :
     ∀ a m Q X, Spec.fullCongFindUnitsEquivsSpec a m Q X →
       Func.wp Γ kissat_congruence_find_units_equivs_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinv, hrepr, hm, hQ⟩
@@ -1283,7 +1273,7 @@ theorem kissat_congruence_find_units_equivs_wp (Γ : Env)
     · rintro _ ⟨⟩ mp2_0 ⟨sp2_0, hsp2_0, hmp2_0⟩
       exact fue_pass2_wp Γ hEquiv hmax32 hcv_le hcv64 hnl64 hwcap32 hsp2_0 hmp2_0 hQ
     · intro Jp2 hJp2
-      exact fue_pass1_body_wp Γ hAddUnit hDenseProp hmax32 hcv_le hcv64 hnl64 hwcap32 hsp1
+      exact fue_pass1_body_wp Γ hAddUnit hUnit hmax32 hcv_le hcv64 hnl64 hwcap32 hsp1
         hv1_le hmp1 (fun ys m' hd hy => ihp1 ys m' hd hy) hJp2 hQ
 
 end LeanQbe.T.Examples.Kissat.Proof.Congruence

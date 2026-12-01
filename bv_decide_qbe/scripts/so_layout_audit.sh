@@ -179,7 +179,7 @@ set_option autoImplicit false
 
 open Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Amd64
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked
 open LeanQbe.T.Amd64.BitblastPlanFidelity
@@ -281,7 +281,7 @@ set_option autoImplicit false
 
 open Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Arm64
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked
 open LeanQbe.T.Arm64.BitblastPlanFidelity
@@ -354,42 +354,82 @@ else
 fi
 
 if [ "$AUDIT_ARISCA" -eq 1 ]; then
-  echo "== [--arisca] Checking optional libarisca_qbe.so audit =="
+  echo "== [--arisca] Auditing bundled libarisca_qbe.so (arisca_host.o + arisca_guest.o) against baCert =="
   if grep -q 'target libarisca_qbe' "$BVDQ_DIR/lakefile.lean" && \
       [ -f "$ROOT/LeanQbe/T/Amd64/BitblastAriscaCert.lean" ]; then
     cd "$ROOT"
-    timeout 1200 "${LEAN_SCOPE[@]}" lake build --wfail \
-      LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked \
+    ARISCA_LEAN_MODS=(
+      LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
       LeanQbe.T.Amd64.BitblastAriscaCert
+    )
+    if [ "$SKIP_ARM64" -eq 0 ]; then
+      ARISCA_LEAN_MODS+=(
+        LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
+        LeanQbe.T.Examples.Bitblast.Build.Arm64.ALinked
+        LeanQbe.T.Arm64.BitblastAriscaCert
+        LeanQbe.T.Driver
+        LeanQbe.T.Wasm.Normalize
+      )
+    fi
+    timeout 1200 "${LEAN_SCOPE[@]}" lake build --wfail "${ARISCA_LEAN_MODS[@]}"
     cd "$BVDQ_DIR"
-    timeout 1200 "${BVDQ_SCOPE[@]}" lake build libarisca_qbe
+    timeout 1200 "${BVDQ_SCOPE[@]}" lake build libarisca_qbe bvdq_arisca_shared
     AR_SO="$(realpath "$BVDQ_DIR/.lake/build/lib/libarisca_qbe.so")"
     AR_AR="$BVDQ_DIR/.lake/build/lib/libarisca_qbe.a"
-    AR_OBJ="$BVDQ_DIR/.lake/build/c/arisca_chk.o"
+    AR_HOST_OBJ="$BVDQ_DIR/.lake/build/c/arisca_host.o"
+    AR_GUEST_OBJ="$BVDQ_DIR/.lake/build/c/arisca_guest.o"
+    AR_WASM="$BVDQ_DIR/.lake/build/c/arisca_certgen_cpp.wasm"
     test -f "$AR_SO"
     test -f "$AR_AR"
-    test -f "$AR_OBJ"
+    test -f "$AR_HOST_OBJ"
+    test -f "$AR_GUEST_OBJ"
+    test -f "$AR_WASM"
+
+    if readelf -d "$AR_SO" | grep -q TEXTREL; then
+      echo "ERROR: TEXTREL found in $AR_SO" >&2
+      exit 1
+    fi
+    if objdump -d "$AR_SO" | grep -qE '<(wasm_fn_|arisca_wasm_|arisca_full_|arisca_check_|bv_|ar_).*@plt>'; then
+      echo "ERROR: internal @plt call found in $AR_SO" >&2
+      objdump -d "$AR_SO" | grep -E '<(wasm_fn_|arisca_wasm_|arisca_full_|arisca_check_|bv_|ar_).*@plt>' | head -n 10 >&2
+      exit 1
+    fi
+    if nm -D --defined-only "$AR_SO" | grep -qE '\b(bv_solve_bytes_art|bv_bitblast_to_amit|arisca_check_amit_bytes)\b'; then
+      echo "ERROR: retired legacy .art/AMIT symbol still exported from $AR_SO" >&2
+      exit 1
+    fi
+
     cd "$ROOT"
     timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_asm_x64.lean" "$TMP_DIR/arisca_x64_ref.s"
     timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/arisca_x64_llvm.o" "$TMP_DIR/arisca_x64_ref.s"
     timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
-      --arch x64 --obj "$AR_OBJ" \
-      --export bv_solve_bytes_art --export bv_bitblast_to_amit \
-      --export arisca_check_bytes --export arisca_check_amit_bytes \
-      --ar "$AR_AR" --ar-member arisca_chk.o \
+      --arch x64 --obj "$AR_HOST_OBJ" \
+      --allow-extern-reloc arisca_wasm_solve_aig \
+      --export bv_solve_bytes_arisca --export arisca_full_solve_and_check_aig \
+      --export arisca_full_solve_and_check_bytes --export arisca_check_bytes \
+      --ar "$AR_AR" --ar-member arisca_host.o \
       --so "$AR_SO" \
-      --so-export bv_solve_bytes_art --so-export bv_bitblast_to_amit \
-      --so-export arisca_check_bytes --so-export arisca_check_amit_bytes \
+      --so-export bv_solve_bytes_arisca --so-export arisca_full_solve_and_check_aig \
+      --so-export arisca_full_solve_and_check_bytes --so-export arisca_check_bytes \
       --ref-obj "$TMP_DIR/arisca_x64_llvm.o"
+    timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+      --arch x64 --obj "$AR_GUEST_OBJ" \
+      --export arisca_wasm_solve_aig \
+      --ar "$AR_AR" --ar-member arisca_guest.o \
+      --so "$AR_SO" \
+      --so-export arisca_wasm_solve_aig
     cat > "$TMP_DIR/verify_arisca_x64.lean" <<EOF
+import LeanQbe.T.BinaryLayout
 import LeanQbe.T.BinaryLayoutElab
 import LeanQbe.T.Amd64.BinaryLayout
 import LeanQbe.T.MainCertBinaryHost
-import LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
+import LeanQbe.T.Amd64.BitblastAriscaCert
 
 set_option autoImplicit false
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64
+open LeanQbe.T.Amd64.AriscaCertWasmFull
+open LeanQbe.T.Amd64.BitblastAriscaCert
 open LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
 
 private noncomputable abbrev baProg : _root_.Program := baCert.code
@@ -406,6 +446,33 @@ theorem baSo_labelsUnique : @_root_.Host.LabelsUnique baSoHost :=
 theorem baSo_infix : baProg.IsInfixAt (@_root_.Host.prog baSoHost) 0 :=
   baCert.code_infix_of_prog baSoHost baSoHost_prog
 
+section
+attribute [local instance] baSoLayout baSoHost
+
+theorem baSo_linked_certScc_fnSpec {maxBG : Nat}
+    {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
+    {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
+    (hft : wm.types[wf.typeIdx]?.getD {} =
+      { params := [WValTy.i32, WValTy.i32, WValTy.i32],
+        results := [WValTy.i32] })
+    (hmemTopo : lowerFn wm wf ∈ topoMod.fns)
+    (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
+      topoMod [] [] 0 maxBG [])
+    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
+    (hbound : guestCert.bound "arisca_wasm_solve_aig" ≤ wasmGuestStackBoundX64)
+    (k_g : Nat) (hc_g : guestCert.code.IsInfixAt _root_.Host.prog k_g) :
+    x64Target.Defined baSoHost "bv_solve_bytes_arisca" ∧
+      x64Target.FnSpec baSoHost "bv_solve_bytes_arisca"
+        LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bvSolveBytesAriscaSpec
+        (baCert.bound "bv_solve_bytes_arisca") 0 :=
+  ba_x64_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+    hbound k_g 0 hc_g baSo_infix baSo_labelsUnique
+
+end
+
 /-- info: 'baSo_labelsUnique' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms baSo_labelsUnique
@@ -413,11 +480,110 @@ theorem baSo_infix : baProg.IsInfixAt (@_root_.Host.prog baSoHost) 0 :=
 /-- info: 'baSo_infix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms baSo_infix
+
+/-- info: 'baSo_linked_certScc_fnSpec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms baSo_linked_certScc_fnSpec
 EOF
     cd "$ROOT"
     timeout 1800 "${LEAN_SCOPE[@]}" lake env lean -DwarningAsError=true "$TMP_DIR/verify_arisca_x64.lean"
     timeout 60 python3 -B "$BVDQ_DIR/scripts/check_so_mnemonics.py" \
       --arch x64 --asm "$TMP_DIR/arisca_x64_ref.s" --so "$AR_SO"
+
+    if [ "$SKIP_ARM64" -eq 0 ]; then
+      echo "== [--arisca Arm64] Cross-emitting arisca_host/guest Arm64 + ld.lld -Bsymbolic + binary_layout_arm64! =="
+      LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
+      timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_obj_arm64.lean" "$TMP_DIR/arisca_host_arm64.o"
+      timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_guest_obj_arm64.lean" "$AR_WASM" "$TMP_DIR/arisca_guest_arm64.o"
+      timeout 60 "$LEAN_LLD" -shared -Bsymbolic -o "$TMP_DIR/libarisca_arm64.so" \
+        "$TMP_DIR/arisca_host_arm64.o" "$TMP_DIR/arisca_guest_arm64.o"
+      timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_asm_arm64.lean" "$TMP_DIR/arisca_arm64_ref.s"
+      ARM_AR_REF=()
+      if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
+        timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/arisca_arm64_gas.o" "$TMP_DIR/arisca_arm64_ref.s"
+        ARM_AR_REF=(--ref-obj "$TMP_DIR/arisca_arm64_gas.o")
+      fi
+      timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+        --arch arm64 --obj "$TMP_DIR/arisca_host_arm64.o" \
+        --allow-extern-reloc arisca_wasm_solve_aig \
+        --export bv_solve_bytes_arisca --export arisca_full_solve_and_check_aig \
+        --export arisca_full_solve_and_check_bytes --export arisca_check_bytes \
+        --so "$TMP_DIR/libarisca_arm64.so" "${ARM_AR_REF[@]}"
+      timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+        --arch arm64 --obj "$TMP_DIR/arisca_guest_arm64.o" \
+        --export arisca_wasm_solve_aig \
+        --so "$TMP_DIR/libarisca_arm64.so"
+      if llvm-objdump -d "$TMP_DIR/libarisca_arm64.so" | grep -qE '<(wasm_fn_|arisca_wasm_|arisca_full_|arisca_check_|bv_|ar_).*@plt>'; then
+        echo "ERROR: internal @plt call found in $TMP_DIR/libarisca_arm64.so" >&2
+        exit 1
+      fi
+      cat > "$TMP_DIR/verify_arisca_arm64.lean" <<EOF
+import LeanQbe.T.BinaryLayout
+import LeanQbe.T.BinaryLayoutElab
+import LeanQbe.T.Arm64.BinaryLayout
+import LeanQbe.T.MainCertBinaryHost
+import LeanQbe.T.Arm64.BitblastAriscaCert
+
+set_option autoImplicit false
+
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open LeanQbe.T.Arm64.AriscaCertWasmFull
+open LeanQbe.T.Arm64.BitblastAriscaCert
+open LeanQbe.T.Examples.Bitblast.Build.Arm64.ALinked
+
+private noncomputable abbrev baArmProg : _root_.Program := baCert.code
+
+binary_layout_arm64! baArmSo "$TMP_DIR/libarisca_arm64.so" for baArmProg
+  (absorbPadding := true) (interiorPadding := true)
+  (labels := false) (compileDefs := false)
+
+theorem baArmSo_vma_nonzero : baArmSoStart ≠ 0 := by decide
+
+theorem baArmSo_labelsUnique : @_root_.Host.LabelsUnique baArmSoHost :=
+  baCert.labelsUnique_of_prog baArmSoHost baArmSoHost_prog
+
+theorem baArmSo_infix : baArmProg.IsInfixAt (@_root_.Host.prog baArmSoHost) 0 :=
+  baCert.code_infix_of_prog baArmSoHost baArmSoHost_prog
+
+section
+attribute [local instance] baArmSoLayout baArmSoHost
+
+theorem baArmSo_linked_certScc_fnSpec {maxBG : Nat}
+    {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
+    {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
+    (hft : wm.types[wf.typeIdx]?.getD {} =
+      { params := [WValTy.i32, WValTy.i32, WValTy.i32],
+        results := [WValTy.i32] })
+    (hmemTopo : lowerFn wm wf ∈ topoMod.fns)
+    (guestCert : LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
+      topoMod [] [] 0 maxBG [])
+    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
+    (hbound : guestCert.bound "arisca_wasm_solve_aig" ≤ wasmGuestStackBoundArm64)
+    (k_g : Nat) (hc_g : guestCert.code.IsInfixAt _root_.Host.prog k_g) :
+    armTarget.Defined baArmSoHost "bv_solve_bytes_arisca" ∧
+      armTarget.FnSpec baArmSoHost "bv_solve_bytes_arisca"
+        LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bvSolveBytesAriscaSpec
+        (baCert.bound "bv_solve_bytes_arisca") 0 :=
+  ba_arm64_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+    hbound k_g 0 hc_g baArmSo_infix baArmSo_labelsUnique
+
+end
+
+/-- info: 'baArmSo_labelsUnique' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms baArmSo_labelsUnique
+
+/-- info: 'baArmSo_linked_certScc_fnSpec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms baArmSo_linked_certScc_fnSpec
+EOF
+      timeout 1800 "${LEAN_SCOPE[@]}" lake env lean -DwarningAsError=true "$TMP_DIR/verify_arisca_arm64.lean"
+      timeout 60 python3 -B "$BVDQ_DIR/scripts/check_so_mnemonics.py" \
+        --arch arm64 --asm "$TMP_DIR/arisca_arm64_ref.s" --so "$TMP_DIR/libarisca_arm64.so"
+    fi
   else
     echo "NOTE: --arisca requested, but libarisca_qbe / BitblastAriscaCert not present on this branch; skipping."
   fi

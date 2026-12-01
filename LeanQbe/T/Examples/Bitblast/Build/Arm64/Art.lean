@@ -19,9 +19,9 @@ meta import LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Art
 /-!
 # `ArtSolver` Bridge Certificate (`Bitblast.Build.Arm64.Art`)
 
-Certifies the `6` C0 bridge functions of `ArtSolver.artSolverModule` (`bv_write_u32_le`,
-`bv_check_miter_root`, `bv_eval_miter_with_retry`, `bv_bitblast_to_amit`, `bv_solve_bytes_art`,
-`arisca_check_amit_bytes`) against `Oracle.Arm64.Art.ext` (`bbCore` + `Arisca` callees).
+Certifies the `4` C0 bridge functions of `ArtSolver.bvAriscaModule` (`bv_check_miter_root`,
+`bv_eval_miter_with_retry`, `bv_fill_miter_olit`, `bv_solve_bytes_arisca`) against
+`Oracle.Arm64.Art.ext` (`bbCore` + `arisca_full_solve_and_check_aig` callees).
 -/
 
 set_option autoImplicit false
@@ -35,24 +35,24 @@ open LeanQbe.T.Examples.Bitblast.Src
 open scoped LeanQbe.T
 
 seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
-  LeanQbe.T.Examples.Bitblast.Build.artFlatMod.fns
+  LeanQbe.T.Examples.Bitblast.Build.bvAriscaFlatMod.fns
   (hints := LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Art.hints)
   (ext := LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Art.ext)
-  (chunkSize := 1) (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true)
 
-theorem art_fns_eq : ArtSolver.artSolverModule.fns = SegChunks.allFns [cert] := by
-  change ArtSolver.artSolverModule.fns = cert.fns ++ []
+theorem art_fns_eq : ArtSolver.bvAriscaModule.fns = SegChunks.allFns [cert] := by
+  change ArtSolver.bvAriscaModule.fns = cert.fns ++ []
   rw [List.append_nil]
-  exact artFlatMod_fns_eq.symm
+  exact bvAriscaFlatMod_fns_eq.symm
 
 theorem art_link :
     checkLinkList armLayout Oracle.Arm64.Art.ext (SegChunks.allChunks [cert]) = true := by
   t_kernel_rfl
 
-/-- `LinkedCert` for `ArtSolver.artSolverModule` (`6` fns, `maxBound = 2048`). -/
+/-- `LinkedCert` for `ArtSolver.bvAriscaModule` (`4` fns, `maxBound = 32768`). -/
 @[expose] noncomputable def artLC :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean
-      ArtSolver.artSolverModule Oracle.Arm64.Art.ext [] 0 2048 :=
+      ArtSolver.bvAriscaModule Oracle.Arm64.Art.ext [] 0 32768 :=
   LinkedCert.ofSegs [cert] art_fns_eq art_link
 
 end LeanQbe.T.Examples.Bitblast.Build.Arm64.Art

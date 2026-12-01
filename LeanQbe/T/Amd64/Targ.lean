@@ -27,6 +27,10 @@ open LeanQbe.T
 public theorem x64_gprSpec : GprTarget x64Mach x64Gpr x64Scratch :=
   x64GprSpec
 
+/-- Firewall theorem exposing `x64GprSpecExt` without exporting `*Lemmas*` proof terms. -/
+public theorem x64_gprSpecExt : GprTargetExt x64Mach x64Gpr x64Scratch :=
+  x64GprSpecExt
+
 /-- Firewall theorem exposing `x64VecSpec` without exporting `*Lemmas*` proof terms. -/
 public theorem x64_vecSpec :
     VecTarget x64Mach x64Vec x64CondReads x64Frame.sp x64Scratch x64FramePreds.spOk :=
@@ -49,7 +53,7 @@ specifications. -/
   gprSpec := x64_gprSpec
   frameSpec := x64FrameTarget
   vecSpec := x64_vecSpec
-  gprSpecExt := {}
+  gprSpecExt := x64_gprSpecExt
 
 theorem x64Target_toIsa :
     x64Target.toIsa =

@@ -173,7 +173,7 @@ termination_by t + f
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : armIsa.Hints := _decH #[
-  "C49031516050803120A0123011001600101040210030ZtZYWK000a00XpXWY10X///lmN00000"]
+  "E49031516050803120A01050503011001600101040210030ZtWYWK000a00XpXWY10X///lmN00000"]
 @[expose] def ext_kissat_allocate_clause : List (SigEntry × Nat) := []
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_arena_next, hint_kissat_allocate_clause]

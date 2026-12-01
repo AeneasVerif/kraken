@@ -251,12 +251,14 @@ theorem RmwOp.wp_eval {w : Nat} (op : RmwOp) (a b : BitVec w) (P : Tup Val [.bit
 @[expose]
 def DefOk (G : VCtx) (x : Nat) : DefFact → Prop
   | .addImm64 b d => (∀ t v, ⟨t, v, x⟩ ∈ G → t = i64) ∧
-      ∀ v, ⟨i64, v, x⟩ ∈ G → ∃ vb : BitVec 64, ⟨i64, vb, b⟩ ∈ G ∧ v = vb + d
+      (∀ v, ⟨i64, v, x⟩ ∈ G → ∃ vb : BitVec 64, ⟨i64, vb, b⟩ ∈ G ∧ v = vb + d) ∧
+      (∃ v : BitVec 64, ⟨i64, v, x⟩ ∈ G)
   | .scaleOff i sh d =>
     ∀ v, ⟨i64, v, x⟩ ∈ G → ∃ vi : BitVec 64, ⟨i64, vi, i⟩ ∈ G ∧ v = (vi <<< sh) + d
   | .addrSum b i sh d =>
-    ∀ v, ⟨i64, v, x⟩ ∈ G → ∃ vb vi : BitVec 64, ⟨i64, vb, b⟩ ∈ G ∧ ⟨i64, vi, i⟩ ∈ G ∧
-      v = vb + (vi <<< sh) + d
+    (∀ v, ⟨i64, v, x⟩ ∈ G → ∃ vb vi : BitVec 64, ⟨i64, vb, b⟩ ∈ G ∧ ⟨i64, vi, i⟩ ∈ G ∧
+      v = vb + (vi <<< sh) + d) ∧
+    (∃ v : BitVec 64, ⟨i64, v, x⟩ ∈ G)
   | .imm64 c => ∀ v, ⟨i64, v, x⟩ ∈ G → v = c
   | .andVarVar w a b => w ≤ 64 ∧ ∀ v : BitVec w, ⟨.bits w, v, x⟩ ∈ G →
     ∃ va vb : BitVec w, ⟨.bits w, va, a⟩ ∈ G ∧ ⟨.bits w, vb, b⟩ ∈ G ∧ v = va &&& vb
@@ -297,12 +299,14 @@ theorem DefOk.grow {G G' : VCtx} {nv x : Nat} {d : DefFact} (hG : ∀ p ∈ G', 
   have hm := mem_grow hG (sa := .var x) (by simp [symArgScopeOk, Nat.ble_eq]; omega) x rfl
   cases d with
   | addImm64 b c =>
-    refine ⟨fun t v hv => h.1 t v (hm _ _ hv), fun v hv => ?_⟩
-    obtain ⟨vb, h1, h2⟩ := h.2 v (hm _ _ hv); exact ⟨vb, hsub _ h1, h2⟩
+    refine ⟨fun t v hv => h.1 t v (hm _ _ hv), fun v hv => ?_,
+      let ⟨v, hv⟩ := h.2.2; ⟨v, hsub _ hv⟩⟩
+    obtain ⟨vb, h1, h2⟩ := h.2.1 v (hm _ _ hv); exact ⟨vb, hsub _ h1, h2⟩
   | scaleOff i sh d =>
     intro v hv; obtain ⟨vi, h1, h2⟩ := h v (hm _ _ hv); exact ⟨vi, hsub _ h1, h2⟩
   | addrSum b i sh d =>
-    intro v hv; obtain ⟨vb, vi, h1, h2, h3⟩ := h v (hm _ _ hv)
+    refine ⟨fun v hv => ?_, let ⟨v, hv⟩ := h.2; ⟨v, hsub _ hv⟩⟩
+    obtain ⟨vb, vi, h1, h2, h3⟩ := h.1 v (hm _ _ hv)
     exact ⟨vb, vi, hsub _ h1, hsub _ h2, h3⟩
   | imm64 c => intro v hv; exact h v (hm _ _ hv)
   | andVarVar w a b =>
@@ -372,7 +376,8 @@ private theorem defOk_addVarImm {G : VCtx} {nv x : Nat} {vx c : BitVec 64}
   unfold recordAddVarImm
   cases hd : defs.find? x with
   | none =>
-    refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_⟩
+    refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_,
+      ⟨vx + c, List.mem_cons_self⟩⟩
     cases mem_cons_top hlt hv
     exact ⟨vx, List.mem_cons_of_mem _ hm, rfl⟩
   | some d =>
@@ -382,9 +387,10 @@ private theorem defOk_addVarImm {G : VCtx} {nv x : Nat} {vx c : BitVec 64}
       intro v hv; cases mem_cons_top hlt hv
       have hx := hdx vx hm; rw [hx]
     | addImm64 b disp =>
-      refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_⟩
+      refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_,
+        ⟨vx + c, List.mem_cons_self⟩⟩
       cases mem_cons_top hlt hv
-      obtain ⟨vb, hb, hvx⟩ := hdx.2 vx hm
+      obtain ⟨vb, hb, hvx⟩ := hdx.2.1 vx hm
       exact ⟨vb, List.mem_cons_of_mem _ hb, by simp [hvx, BitVec.add_assoc]⟩
     | scaleOff idx sh disp =>
       intro v hv; cases mem_cons_top hlt hv
@@ -393,17 +399,20 @@ private theorem defOk_addVarImm {G : VCtx} {nv x : Nat} {vx c : BitVec 64}
     | addrSum b idx sh disp =>
       dsimp only
       split
-      · refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_⟩
+      · refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_,
+          ⟨vx + c, List.mem_cons_self⟩⟩
         cases mem_cons_top hlt hv
         exact ⟨vx, List.mem_cons_of_mem _ hm, rfl⟩
-      · intro v hv; cases mem_cons_top hlt hv
-        obtain ⟨vb, vi, hb, hi, hvx⟩ := hdx vx hm
+      · refine ⟨fun v hv => ?_, ⟨vx + c, List.mem_cons_self⟩⟩
+        cases mem_cons_top hlt hv
+        obtain ⟨vb, vi, hb, hi, hvx⟩ := hdx.1 vx hm
         exact ⟨vb, vi, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hi,
           by simp [hvx, BitVec.add_assoc]⟩
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
     | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _
     | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
-      refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_⟩
+      refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_,
+        ⟨vx + c, List.mem_cons_self⟩⟩
       cases mem_cons_top hlt hv
       exact ⟨vx, List.mem_cons_of_mem _ hm, rfl⟩
 
@@ -419,7 +428,8 @@ private theorem defOk_addScale {G : VCtx} {nv x y : Nat} {vx vy : BitVec 64}
     dsimp only at h
     split at h
     · have hfall : DefOk (⟨i64, vx + vy, nv⟩ :: G) nv (.addrSum y idx sh d1) := by
-        intro v hv; cases mem_cons_top hlt hv
+        refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
+        cases mem_cons_top hlt hv
         obtain ⟨vi, hi, hvx⟩ := hx vx hmx
         refine ⟨vy, vi, List.mem_cons_of_mem _ hmy, List.mem_cons_of_mem _ hi, ?_⟩
         rw [hvx]; ac_rfl
@@ -430,9 +440,10 @@ private theorem defOk_addScale {G : VCtx} {nv x y : Nat} {vx vy : BitVec 64}
           by_cases hc : isScaledAddrSum defs b = true
           · simp only [hc, ↓reduceIte, Option.some.injEq] at h; subst h; exact hfall
           · simp only [hc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h
-            intro v hv; cases mem_cons_top hlt hv
+            refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
+            cases mem_cons_top hlt hv
             obtain ⟨vi, hi, hvx⟩ := hx vx hmx
-            obtain ⟨vb, hb, hvy⟩ := (hy (.addImm64 b d2) rfl).2 vy hmy
+            obtain ⟨vb, hb, hvy⟩ := (hy (.addImm64 b d2) rfl).2.1 vy hmy
             refine ⟨vb, vi, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hi, ?_⟩
             rw [hvx, hvy]; ac_rfl
         | _ => cases h; exact hfall
@@ -453,19 +464,22 @@ private theorem defOk_addBase {G : VCtx} {nv x y : Nat} {vx vy : BitVec 64}
     | some dy =>
       cases dy with
       | addImm64 b2 d2 =>
-        cases h; intro v hv; cases mem_cons_top hlt hv
-        obtain ⟨vb, hb, hvx⟩ := hx.2 vx hmx
-        obtain ⟨vb2, hb2, hvy⟩ := (hy (.addImm64 b2 d2) rfl).2 vy hmy
+        cases h; refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
+        cases mem_cons_top hlt hv
+        obtain ⟨vb, hb, hvx⟩ := hx.2.1 vx hmx
+        obtain ⟨vb2, hb2, hvy⟩ := (hy (.addImm64 b2 d2) rfl).2.1 vy hmy
         refine ⟨vb, vb2, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hb2, ?_⟩
         rw [hvx, hvy]; simp only [BitVec.shiftLeft_zero]; ac_rfl
       | _ =>
-        cases h; intro v hv; cases mem_cons_top hlt hv
-        obtain ⟨vb, hb, hvx⟩ := hx.2 vx hmx
+        cases h; refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
+        cases mem_cons_top hlt hv
+        obtain ⟨vb, hb, hvx⟩ := hx.2.1 vx hmx
         refine ⟨vb, vy, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hmy, ?_⟩
         rw [hvx]; simp only [BitVec.shiftLeft_zero]; ac_rfl
     | none =>
-      cases h; intro v hv; cases mem_cons_top hlt hv
-      obtain ⟨vb, hb, hvx⟩ := hx.2 vx hmx
+      cases h; refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
+      cases mem_cons_top hlt hv
+      obtain ⟨vb, hb, hvx⟩ := hx.2.1 vx hmx
       refine ⟨vb, vy, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hmy, ?_⟩
       rw [hvx]; simp only [BitVec.shiftLeft_zero]; ac_rfl
   | _ => simp at h
@@ -479,7 +493,8 @@ private theorem defOk_addVarVar {G : VCtx} {nv x y : Nat} {vx vy : BitVec 64}
   let b1 := (defs.find? x).bind (recordAddBase · y (defs.find? y))
   let b2 := (defs.find? y).bind (recordAddBase · x (defs.find? x))
   have fall : DefOk (⟨i64, vx + vy, nv⟩ :: G) nv (.addrSum x y 0 0) := by
-    intro v hv; cases mem_cons_top hlt hv
+    refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
+    cases mem_cons_top hlt hv
     exact ⟨vx, vy, List.mem_cons_of_mem _ hmx, List.mem_cons_of_mem _ hmy, by simp⟩
   have hs1 : ∀ df, s1 = some df → DefOk (⟨i64, vx + vy, nv⟩ :: G) nv df := by
     intro df hs; obtain ⟨dx, hdx, hk⟩ := Option.bind_eq_some_iff.mp hs
@@ -722,7 +737,7 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
               | addImm64 b d =>
                 cases hd; intro v hv; simp only [Tup.zip, Tup.levels] at hv
                 cases mem_cons_top hlt hv
-                obtain ⟨vb, hb, hvx⟩ := hxok.2 _ hm
+                obtain ⟨vb, hb, hvx⟩ := hxok.2.1 _ hm
                 exact ⟨vb, List.mem_cons_of_mem _ hb, by simp [hvx]⟩
               | scaleOff idx sh d =>
                 dsimp only at hd; split at hd
@@ -807,7 +822,8 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
         | none =>
           rw [hdx] at hd; cases hd
           refine ⟨fun t v hv => by
-            simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv; rfl, fun v hv => ?_⟩
+            simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv; rfl,
+            fun v hv => ?_, ⟨_, List.mem_cons_self⟩⟩
           simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv
           exact ⟨_, List.mem_cons_of_mem _ hm, by simp⟩
         | some d =>
@@ -821,9 +837,10 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           | addImm64 b disp =>
             simp only [DefFact.isAddr, ↓reduceIte, Option.some.injEq] at hd; subst hd
             refine ⟨fun t v hv => by
-              simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv; rfl, fun v hv => ?_⟩
+              simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv; rfl,
+              fun v hv => ?_, ⟨_, List.mem_cons_self⟩⟩
             simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv
-            obtain ⟨vb, hb, hvx⟩ := h'.2 _ hm
+            obtain ⟨vb, hb, hvx⟩ := h'.2.1 _ hm
             exact ⟨vb, List.mem_cons_of_mem _ hb, hvx⟩
           | scaleOff idx sh disp =>
             simp only [DefFact.isAddr, ↓reduceIte, Option.some.injEq] at hd; subst hd
@@ -832,8 +849,9 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
             exact ⟨vi, List.mem_cons_of_mem _ hi, hvx⟩
           | addrSum b idx sh disp =>
             simp only [DefFact.isAddr, ↓reduceIte, Option.some.injEq] at hd; subst hd
-            intro v hv; simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv
-            obtain ⟨vb, vi, hb, hi, hvx⟩ := h' _ hm
+            refine ⟨fun v hv => ?_, ⟨_, List.mem_cons_self⟩⟩
+            simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv
+            obtain ⟨vb, vi, hb, hi, hvx⟩ := h'.1 _ hm
             exact ⟨vb, vi, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hi, hvx⟩
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _
@@ -841,7 +859,8 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
             simp only [DefFact.isAddr, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
             subst hd
             refine ⟨fun t v hv => by
-              simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv; rfl, fun v hv => ?_⟩
+              simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv; rfl,
+              fun v hv => ?_, ⟨_, List.mem_cons_self⟩⟩
             simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv
             exact ⟨_, List.mem_cons_of_mem _ hm, by simp⟩
     | _ => simp [recordDef] at hd
@@ -1009,9 +1028,9 @@ theorem addrDefOf_ok {G : VCtx} {cse : Bool} {defs : Trie DefFact}
     · split at h
       · rename_i b i sh d hp
         cases h
-        intro v hv
-        obtain ⟨vp, hmp, hvp⟩ := hdx.2 v hv
-        obtain ⟨vb, vi, hb, hi, hvb⟩ := hdefs p _ hp vp hmp
+        refine ⟨fun v hv => ?_, hdx.2.2⟩
+        obtain ⟨vp, hmp, hvp⟩ := hdx.2.1 v hv
+        obtain ⟨vb, vi, hb, hi, hvb⟩ := (hdefs p _ hp).1 vp hmp
         exact ⟨vb, vi, hb, hi, by rw [hvp, hvb, BitVec.add_assoc]⟩
       · cases h; exact hdx
     · cases h; exact hdx

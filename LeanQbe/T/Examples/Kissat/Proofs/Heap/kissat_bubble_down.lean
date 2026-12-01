@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Heap
 
@@ -34,7 +34,6 @@ public theorem kissat_bubble_down_wp (Γ : Env) :
     ∀ xs m Q X, bubbleDownSpec xs m Q X → Func.wp Γ kissat_bubble_down_body xs m Q X := by
   rintro ⟨p, v, ⟨⟩⟩ m Q X ⟨h, hp, ps, sc, R, hok, hm, hQ⟩
   obtain ⟨hcv_lt, hhp_len, hps_len, hsc_len⟩ := hok
-  dsimp only [HeapMem] at hm
   sym =>
     fsteps_nogrp
     · ftactic => exact hQ hp ps m rfl rfl hm
@@ -63,7 +62,6 @@ public theorem kissat_bubble_down_wp (Γ : Env) :
           dsimp only
           rw [Blocks.get_here]
           dsimp only
-          dsimp only [HeapMem] at hm'
           sym =>
             fsteps
             ftactic =>
@@ -73,7 +71,6 @@ public theorem kissat_bubble_down_wp (Γ : Env) :
           dsimp only
           rw [Blocks.get_here]
           dsimp only
-          dsimp only [HeapMem] at hm'
           have hcp_eq := bv64_shl1_add1_toNat i
           have hsp_eq := bv64_shl1_add2_toNat i
           sym =>

@@ -500,9 +500,9 @@ theorem kissat_walk_run_wp (Γ : Env)
             have hf_pos : 0 < fuelL.toNat := by simpa [hcoreL_fl] using hc
             have hfn_sub : (fuelL - 1#64).toNat = fn - 1 := by bv_omega
             have hlt_n : fn - 1 < fn := by omega
-            have hurem_lt : (flp % uc).toNat < uc.toNat := by
+            have hurem_lt : ((flp + 1#64) % uc).toNat < uc.toNat := by
               rw [BitVec.toNat_umod]; exact Nat.mod_lt _ huc_pos
-            have hslot_sb : (2200#64 + 4#64 * (rcol >>> 32#64) + flp % uc).toNat <
+            have hslot_sb : (2200#64 + 4#64 * (rcol >>> 32#64) + (flp + 1#64) % uc).toNat <
                 sL.scratch.scratch_buf.length := by
               rw [hlenL.scratch_ok.scratch_buf_len, BitVec.toNat_add,
                 show (2200#64 + 4#64 * (rcol >>> 32#64)).toNat = 2200 + 4 * ncl.toNat from hbase,
@@ -515,7 +515,7 @@ theorem kissat_walk_run_wp (Γ : Env)
             have hfuelL1 : (fuelL - 1#64).toNat ≤ sW.core.fuel.toNat := by omega
             have hlenL1 : sL1.LengthsOk c :=
               ⟨coreLengths_with_fuel hlenL.core_ok, hlenL.scratch_ok⟩
-            have hslot_sb1 : (2200#64 + 4#64 * (rcol >>> 32#64) + flp % uc).toNat <
+            have hslot_sb1 : (2200#64 + 4#64 * (rcol >>> 32#64) + (flp + 1#64) % uc).toNat <
                 sL1.scratch.scratch_buf.length := hslot_sb
             have hmL1 : (FullMem c sL1 ⋆ R) m := by rw [hcoreL_fl] at hm; exact hm
             refine C0HeadStep.head_wp_load rfl
