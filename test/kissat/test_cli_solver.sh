@@ -52,7 +52,7 @@ if [ -z "${STAGE_LEAN_PATH:-}" ]; then
       LeanQbe.T.Examples.Kissat.Src.InlPolicy \
       LeanQbe.T.Opt LeanQbe.T.Driver LeanQbe.T.MainInline \
       LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign \
-      LeanQbe.T.Arm64.Targ Kraken.AArch64.Print
+      LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign
   fi
   STAGE_LEAN_PATH="$(timeout "$RUN_TIMEOUT" lake env printenv LEAN_PATH)"
   export STAGE_LEAN_PATH

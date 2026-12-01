@@ -19,11 +19,11 @@ meta import Kraken.X64.PrintATT
 # x86-64 Printer/Parser Round-Trip Tests (`KrakenIsaRoundTripX64Test`)
 
 Verifies `Kraken.X64.Parser.Meta.parse (toATT p) == p` and aligned-printer round-trips
-(after dropping `.p2align 5,,12`) directly on compiled `LeanQbe.T` programs: all 17 distinct
-built-in programs from `LeanQbe.T.programs` plus a scalar/bitcnt/carry/SIMD coverage fixture.
-`Kraken.X64.Parser` does not accept base-less SIB memory operands (`lea disp(,%idx,scale), %rd`
-from `LeanQbe.T.Amd64.atIdx`), so those are verified to fail `Meta.parse` and to be the sole
-excluded directives (`3` in `lrat_bytes`).
+(after dropping `.p2align 4` and `.p2align 5,,12`) directly on compiled `LeanQbe.T` programs:
+all 17 distinct built-in programs from `LeanQbe.T.programs` plus a scalar/bitcnt/carry/SIMD
+coverage fixture. `Kraken.X64.Parser` does not accept base-less SIB memory operands
+(`lea disp(,%idx,scale), %rd` from `LeanQbe.T.Amd64.atIdx`), so those are verified to fail
+`Meta.parse` and to be the sole excluded directives (`4` in `lrat_bytes`).
 -/
 
 set_option autoImplicit false
@@ -87,7 +87,8 @@ private meta def isNoBaseDir : Directive → Bool
 
 private meta def stripAlignLines (asm : String) : String :=
   "\n".intercalate <| (asm.splitOn "\n").filter fun ln =>
-    ln.trimAscii.toString != loopAlignDirective
+    let t := ln.trimAscii.toString
+    t != loopAlignDirective && t != entryAlignDirective
 
 private meta def dedupProgs : List (String × List Fn) → List String → List (String × List Fn)
   | [], _ => []
@@ -123,8 +124,8 @@ run_meta do
     let (okCnt, nbCnt) ← checkOneSuite name fs
     totalDirs := totalDirs + okCnt
     totalNoBase := totalNoBase + nbCnt
-  if totalNoBase != 3 then
-    throwError "unexpected no-base SIB count: {totalNoBase} (expected 3 in lrat_bytes)"
+  if totalNoBase != 4 then
+    throwError "unexpected no-base SIB count: {totalNoBase} (expected 4 in lrat_bytes)"
   IO.println (s!"OK (KrakenIsaRoundTripX64Test): {suites.length} suites, " ++
     s!"{totalDirs} dirs round-tripped, {totalNoBase} no-base atIdx lea verified")
 

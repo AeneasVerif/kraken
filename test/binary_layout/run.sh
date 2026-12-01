@@ -160,7 +160,7 @@ binary_layout_x64! ufObj "$TMP_DIR/uf_x64.o" for ufProg
 binary_layout_x64! ufSo "$TMP_DIR/libuf_x64.so" for ufProg
 binary_layout_x64! ufRawFind "$TMP_DIR/libuf_x64.so" (symbols := ["find"])
 binary_layout_x64! ufAlignedSo "$TMP_DIR/libuf_x64_aligned.so" for ufProg
-  (interiorPadding := true) (labels := false) (compileDefs := false)
+  (absorbPadding := true) (interiorPadding := true) (labels := false) (compileDefs := false)
 
 theorem uf_so_vma_nonzero : ufSoStart ≠ 0 := by decide
 

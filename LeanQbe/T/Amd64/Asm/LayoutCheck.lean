@@ -52,7 +52,7 @@ private theorem emitLegacyPrefixes_length_le (h66 hF3 : Bool) (rex? : Option UIn
   cases h66 <;> cases hF3 <;> cases rex? <;> simp [emitLegacyPrefixes]
 
 private theorem encodeNop_length_bounds (len : NopLen) :
-    1 ≤ (encodeNop len).length ∧ (encodeNop len).length ≤ 12 := by
+    1 ≤ (encodeNop len).length ∧ (encodeNop len).length ≤ 15 := by
   cases len <;> decide
 
 private theorem u32LE_length (v : BitVec 32) : (u32LE v).length = 4 := rfl

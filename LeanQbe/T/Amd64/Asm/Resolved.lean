@@ -57,9 +57,9 @@ inductive AdcxKind where
   | adcx | adox
   deriving Repr, BEq, DecidableEq
 
-/-- Canonical multi-byte NOP length (`1..12` bytes for `.p2align 5,,12`). -/
+/-- Canonical multi-byte NOP length (`1..12` for `.p2align 5,,12`; `1..15` for `.p2align 4`). -/
 inductive NopLen where
-  | n1 | n2 | n3 | n4 | n5 | n6 | n7 | n8 | n9 | n10 | n11 | n12
+  | n1 | n2 | n3 | n4 | n5 | n6 | n7 | n8 | n9 | n10 | n11 | n12 | n13 | n14 | n15
   deriving Repr, BEq, DecidableEq
 
 /-- Byte count of a `NopLen`. -/
@@ -67,12 +67,14 @@ def NopLen.bytes : NopLen → Nat
   | .n1 => 1 | .n2 => 2 | .n3 => 3 | .n4 => 4
   | .n5 => 5 | .n6 => 6 | .n7 => 7 | .n8 => 8
   | .n9 => 9 | .n10 => 10 | .n11 => 11 | .n12 => 12
+  | .n13 => 13 | .n14 => 14 | .n15 => 15
 
-/-- Construct `NopLen` from `n ∈ [1..12]`. -/
+/-- Construct `NopLen` from `n ∈ [1..15]`. -/
 def NopLen.ofNat? : Nat → Option NopLen
   | 1 => some .n1 | 2 => some .n2 | 3 => some .n3 | 4 => some .n4
   | 5 => some .n5 | 6 => some .n6 | 7 => some .n7 | 8 => some .n8
   | 9 => some .n9 | 10 => some .n10 | 11 => some .n11 | 12 => some .n12
+  | 13 => some .n13 | 14 => some .n14 | 15 => some .n15
   | _ => none
 
 /-- Resolved displacement size for x86-64 memory operands. -/

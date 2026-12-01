@@ -169,7 +169,10 @@ private meta def isOrrMovXX (ln : String) : Bool :=
     countAlign (toAsmAligned sumDs) ≥ 1 &&
     countAlign (toAsmAligned ccDs) ≥ 1 &&
     countAlign (toAsmAligned lratDs) ≥ 1 &&
-    countAlign (toAsmAligned mulDs) == 0
+    countAlign (toAsmAligned mulDs) == 0 &&
+    alignPrecedesOnly (toAsmAligned ccDs) (detectLoopHeaders ccDs) &&
+    toAsmWithAlign none ccDs (some loopAlignDirective) ==
+      ".p2align 4\n" ++ toAsm ccDs
 
 -- Rank 4 + DebugAsm parity on Arm64 (`loopAlign := true` and `false`)
 #guard

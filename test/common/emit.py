@@ -49,7 +49,7 @@ public def main (args : List String) : IO Unit := do
 import LeanQbe.T.Examples.Kissat.Solver
 import LeanQbe.T.Driver
 import LeanQbe.T.Arm64.Targ
-import Kraken.AArch64.Print
+import LeanQbe.T.Arm64.PrintAlign
 
 open LeanQbe.T LeanQbe.T.Examples.Kissat LeanQbe.T.Arm64
 
@@ -61,8 +61,7 @@ public def main (args : List String) : IO Unit := do
   let dirs ← match LeanQbe.T.compile armTarget.toIsa armLegalTarget kissatFns hints with
     | .ok d => pure d
     | .error e => throw (IO.userError e)
-  let pp := fun c =>
-    ".p2align 2\\n" ++ String.intercalate "\\n" (c.map Kraken.AArch64.Print.directive)
+  let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
   IO.FS.writeFile outPath (Driver.emitAsm (fun c => pp c ++ "\\n") kissatFns dirs)
 """,
     ("x64", "plain"): """\
@@ -90,7 +89,7 @@ public def main (args : List String) : IO Unit := do
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Driver
 import LeanQbe.T.Arm64.Targ
-import Kraken.AArch64.Print
+import LeanQbe.T.Arm64.PrintAlign
 
 open LeanQbe.T LeanQbe.T.Examples.Kissat.Plain LeanQbe.T.Arm64
 
@@ -102,8 +101,7 @@ public def main (args : List String) : IO Unit := do
   let dirs ← match LeanQbe.T.compile armTarget.toIsa armLegalTarget plainFns hints with
     | .ok d => pure d
     | .error e => throw (IO.userError e)
-  let pp := fun c =>
-    ".p2align 2\\n" ++ String.intercalate "\\n" (c.map Kraken.AArch64.Print.directive)
+  let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
   IO.FS.writeFile outPath (Driver.emitAsm (fun c => pp c ++ "\\n") plainFns dirs)
 """,
     ("x64", "lcnf"): """\
@@ -140,7 +138,7 @@ import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.Driver
 import LeanQbe.T.Arm64.Targ
-import Kraken.AArch64.Print
+import LeanQbe.T.Arm64.PrintAlign
 
 set_option autoImplicit false
 
@@ -152,8 +150,7 @@ private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO U
   let fns := Frontend.C0.tflatFnsToFns tfs
   let hints := fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
   let dirs ← IO.ofExcept (LeanQbe.T.compile armTarget.toIsa armLegalTarget fns hints)
-  let pp := fun c =>
-    ".p2align 2\\n" ++ String.intercalate "\\n" (c.map Kraken.AArch64.Print.directive)
+  let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
   IO.FS.writeFile out (Driver.emitAsm (fun c => pp c ++ "\\n") fns dirs)
   IO.eprintln s!"emit_arm64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
 
@@ -187,22 +184,21 @@ def main (args : List String) : IO UInt32 := do
 """,
     ("arm64", "bignum"): """\
 import LeanQbe.T.Arm64.Bignum
-import Kraken.AArch64.Print
+import LeanQbe.T.Arm64.PrintAlign
 
 open LeanQbe.T.Arm64.Bignum
 
-private def emitFn (name : String) (body : List String) : String :=
-  ".text\\n.globl " ++ name ++ "\\n.p2align 2\\n" ++
-    String.intercalate "\\n" body ++ "\\n"
+private def emitFn (name body : String) : String :=
+  ".text\\n.globl " ++ name ++ "\\n.p2align 2\\n" ++ body ++ "\\n"
 
 def main (args : List String) : IO UInt32 := do
   let outDir := args.headD "/tmp/leanqbe-tbignum"
   IO.FS.writeFile s!"{outDir}/mul4x4_arm64.s"
-    (emitFn "mul4x4" (mul4x4Compiled.code.map Kraken.AArch64.Print.directive))
+    (emitFn "mul4x4" (LeanQbe.T.Arm64.toAsmAligned mul4x4Compiled.code))
   IO.FS.writeFile s!"{outDir}/addMod25519_arm64.s"
-    (emitFn "addMod25519" (addMod25519Compiled.code.map Kraken.AArch64.Print.directive))
+    (emitFn "addMod25519" (LeanQbe.T.Arm64.toAsmAligned addMod25519Compiled.code))
   IO.FS.writeFile s!"{outDir}/subMod25519_arm64.s"
-    (emitFn "subMod25519" (subMod25519Compiled.code.map Kraken.AArch64.Print.directive))
+    (emitFn "subMod25519" (LeanQbe.T.Arm64.toAsmAligned subMod25519Compiled.code))
   return 0
 """,
     ("x64", "chacha"): """\
@@ -222,7 +218,7 @@ def main (args : List String) : IO UInt32 := do
 """,
     ("arm64", "chacha"): """\
 import LeanQbe.T.Arm64.ChaCha
-import Kraken.AArch64.Print
+import LeanQbe.T.Arm64.PrintAlign
 
 open LeanQbe.T.Arm64.ChaCha
 
@@ -230,7 +226,7 @@ def main (args : List String) : IO UInt32 := do
   let outDir := args.headD "/tmp/leanqbe-tchacha"
   let asm :=
     ".text\\n.globl chacha20Block\\n.p2align 2\\n" ++
-      String.intercalate "\\n" (compiled.code.map Kraken.AArch64.Print.directive) ++ "\\n"
+      LeanQbe.T.Arm64.toAsmAligned compiled.code ++ "\\n"
   IO.FS.writeFile s!"{outDir}/chacha_arm64.s" asm
   return 0
 """,

@@ -107,6 +107,8 @@ private def qNopLen : NopLen → Lean.Expr
   | .n7 => mkConst ``NopLen.n7 | .n8 => mkConst ``NopLen.n8
   | .n9 => mkConst ``NopLen.n9 | .n10 => mkConst ``NopLen.n10
   | .n11 => mkConst ``NopLen.n11 | .n12 => mkConst ``NopLen.n12
+  | .n13 => mkConst ``NopLen.n13 | .n14 => mkConst ``NopLen.n14
+  | .n15 => mkConst ``NopLen.n15
 
 private def qDisp : ResolvedDisp → Lean.Expr
   | .none => mkConst ``ResolvedDisp.none

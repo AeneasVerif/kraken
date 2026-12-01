@@ -63,6 +63,9 @@ private def sampleRorx : ResolvedInstr :=
 private def sampleNop12 : ResolvedInstr :=
   .nop .n12
 
+private def sampleNop15 : ResolvedInstr :=
+  .nop .n15
+
 theorem sample_aluImm8_rt :
     decode (encodeResolved sampleAluImm8 ++ []) = some (sampleAluImm8, []) :=
   decode_encode_eq_some sampleAluImm8
@@ -84,6 +87,10 @@ theorem sample_rorx_rt :
 theorem sample_nop12_rt :
     decode (encodeResolved sampleNop12 ++ []) = some (sampleNop12, []) :=
   decode_encode_eq_some sampleNop12 trivial []
+
+theorem sample_nop15_rt :
+    decode (encodeResolved sampleNop15 ++ []) = some (sampleNop15, []) :=
+  decode_encode_eq_some sampleNop15 trivial []
 
 theorem sample_pushRbp_rt :
     decode (encodeResolved (.push .rbp) ++ []) = some (.push .rbp, []) :=
@@ -198,7 +205,10 @@ private meta def allResolvedSamples : List (String × ResolvedInstr) :=
   , ("nop.9", .nop .n9)
   , ("nop.10", .nop .n10)
   , ("nop.11", .nop .n11)
-  , ("nop.12", .nop .n12) ]
+  , ("nop.12", .nop .n12)
+  , ("nop.13", .nop .n13)
+  , ("nop.14", .nop .n14)
+  , ("nop.15", .nop .n15) ]
 
 /-! ## 3. Hardware Trap, Branch Relaxation & Relocation Checks -/
 
