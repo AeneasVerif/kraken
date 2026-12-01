@@ -22,7 +22,7 @@ specification/facade summaries checked directly via `#guard_msgs in #print axiom
 ([README.md](README.md)), which provides hand-written separation-logic semantics for x86-64
 (`Kraken.X64`) and AArch64 (`Kraken.AArch64`) at the **Assembly** directive level—i.e.,
 `Eventually (step1 Host.exe)` over directives in a layout-polymorphic `Host`, not a byte-fetching
-CPU model (`stepB`). Static byte-image bridges (`LayoutBridge`/`JitBridge`) and vendor-ISA-grounded
+CPU model (`stepB`). Static byte-image bridges (`LayoutBridge`) and vendor-ISA-grounded
 assemblers (`Amd64/AsmV2` against `292` verbatim Intel XED blocks; `Arm64/AsmV2` against `148` Arm
 `ISA_A64_xml` rows) connect emitted bytes to Kraken directives, while Kraken's ISA semantics
 (differentially tested against real silicon and assemblers), input decoders (`parseDimacs`,
@@ -52,10 +52,10 @@ Claims in this document and [docs/claims_manifest.json](docs/claims_manifest.jso
 | Level | Meaning | Where LeanQbe Stands |
 | :---: | :--- | :--- |
 | **`QBE`** | Typed QBE/SSA IR semantics, specifications, and pure mathematical/IR proofs (`Func.wp`, `ModuleOk`, `Env.semScc`) | Universal Wasm SFI IR isolation, `Cec` / `CecHybrid`, `Vibesat` host `ModuleOk` & GF(2) theory, `LCNF` Perceus/lowering IR proofs, flat-to-PHOAS IR parity, `ExportCnf` (`ir_conditional`) |
-| **`Assembly`** | Target x86-64 / AArch64 assembly & machine-code certificates (`Eventually (step1 Host.exe)`, `FnSpec`, byte-image bridges, and vendor-ISA encoders/decoders) | Closed dual-arch compiler, Kissat, `kbCert`, standalone ARiSCA, full Binary LRAT (`RUP + RAT + deletion`), Wasm SFI certs, algorithmic kernels, `X64`/`Arm64` `AsmV2` vendor-table assemblers + `Native.{Spec,Portable}` bridges, `LayoutBridge`/`JitBridge`; guest-parametric `baCert`, Wasm-ARiSCA, and Vibesat; fixed-layout `LcnfRuntime`; plus non-end-to-end `Bootstrap0` (`compilation_only`) and `Xed` (`metatheory_only`) |
+| **`Assembly`** | Target x86-64 / AArch64 assembly & machine-code certificates (`Eventually (step1 Host.exe)`, `FnSpec`, byte-image bridges, and vendor-ISA encoders/decoders) | Closed dual-arch compiler, Kissat, `kbCert`, standalone ARiSCA, full Binary LRAT (`RUP + RAT + deletion`), Wasm SFI certs, algorithmic kernels, `X64`/`Arm64` `AsmV2` vendor-table assemblers + `Native.{Spec,Portable}` bridges, `LayoutBridge`; guest-parametric `baCert`, Wasm-ARiSCA, and Vibesat; fixed-layout `LcnfRuntime`; plus non-end-to-end `Bootstrap0` (`compilation_only`) and `Xed` (`metatheory_only`) |
 
 Within **`Assembly`**, execution theorems govern symbolic Kraken assembly directives (`step1 Host.exe`),
-`LayoutBridge`/`JitBridge` pair directives with self-consistent byte-image predicates, and `AsmV2`
+`LayoutBridge` pairs directives with self-consistent byte-image predicates, and `AsmV2`
 grounds encoded machine bytes directly in verbatim vendor ISA tables (`292` Intel XED blocks; `148`
 Arm `ISA_A64_xml` rows). Connecting encoded bytes to a byte-fetching CPU step relation (`stepB`) is
 future work and is not yet claimed for any artifact.
@@ -134,11 +134,11 @@ proved SSA well-formedness in [ToFlat.lean](LeanQbe/T/Frontend/C0/ToFlat.lean)).
     `aarch64-linux-gnu-as` and `llvm-objdump` across all `148/148` rows and **`8,935` compiled
     instructions** (`7,991` default across `16` programs including `KissatPlain` and `LratBytes` +
     `944` `RelaxChoices` NOP-padded instructions).
-- **ELF64 emission & static byte bridges (`LayoutBridge` / `JitBridge`):** Pure-Lean assemblers
+- **ELF64 emission & static byte bridges (`LayoutBridge`):** Pure-Lean assemblers
   emit ELF64 `.o` objects ([Elf64.lean](LeanQbe/T/Asm/Elf64.lean)) and deterministic `.a` archives
   ([Ar.lean](LeanQbe/T/Asm/Ar.lean)). [Claims/X64/AsmAndJit.lean](LeanQbe/Claims/X64/AsmAndJit.lean)
   and [Claims/Arm64/AsmAndJit.lean](LeanQbe/Claims/Arm64/AsmAndJit.lean) prove Assembly `FnSpec`
-  preservation paired with static byte-image predicates (`CodeImageRefinesHost`, `JitCodeLoaded`)
+  preservation paired with static byte-image predicates (`CodeImageRefinesHost`)
   against each assembler's own decoder (`loopAlign = false`, `bindDefinedGlobalsLocally = false`).
 
 ---
@@ -225,7 +225,7 @@ without recompiling Kissat or ARiSCA:
   [AriscaTest.lean](bv_decide_qbe/BvDecideQbeTest/AriscaTest.lean)). *Trust boundary:* mints a
   per-goal conclusion axiom (`_leanqbe.bv_solve.ax`) outside `kbCert`/`baCert`'s kernel cone; `.aot`
   omits binary digest checks; production `.o` enables `loopAlign = true` on x86-64 and
-  `bindDefinedGlobalsLocally = true` on both ISAs (outside `LayoutBridge`/`JitBridge`).
+  `bindDefinedGlobalsLocally = true` on both ISAs (outside `LayoutBridge`).
 
 ---
 
@@ -451,7 +451,7 @@ shared specification/facade summaries imported by the theorem modules:
   extraction (`lcnf_of_lean!`), C `lcnf_rt_init`, and input decoders (`parseDimacs`, `parseAig`,
   `BVProg.parse`) are trusted specifications. Production `bv_decide_qbe` `.o` emission enables
   `loopAlign = true` (x86-64) and `bindDefinedGlobalsLocally = true` (both ISAs), which are outside
-  current `LayoutBridge`/`JitBridge` and `AsmV2` hypotheses.
+  current `LayoutBridge` and `AsmV2` hypotheses.
 - **Scoped / parametric claims:**
   - `KissatFidelity` (`421` fns) proves UNSAT only (`ret = 20`) and its concrete witness exercises
     parse-time unit forcing (`(x1) ∧ (¬x1)`); `kbCert`'s witness exercises `BCONST false`.

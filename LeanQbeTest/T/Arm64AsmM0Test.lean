@@ -3,6 +3,8 @@ module
 import LeanQbe.T.Arm64.Asm.Encode
 import LeanQbe.T.Arm64.Asm.Decode
 import LeanQbe.T.Arm64.Asm.Roundtrip
+import LeanQbe.T.Arm64.Asm.Lower
+import LeanQbe.T.Arm64.Asm.EmitElf
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
@@ -12,6 +14,8 @@ import LeanQbe.T.Notation
 meta import LeanQbe.T.Arm64.Asm.Encode
 meta import LeanQbe.T.Arm64.Asm.Decode
 meta import LeanQbe.T.Arm64.Asm.Roundtrip
+meta import LeanQbe.T.Arm64.Asm.Lower
+meta import LeanQbe.T.Arm64.Asm.EmitElf
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
@@ -28,7 +32,7 @@ Verifies:
    ctors across `.W32`/`.W64`, imm/ext/reg-mem/uimm12/literal forms).
 2. All 5 hardware/AST roundtrip traps (`TBZ`/`TBNZ` `W32`/`W64`, `LDRB`/`STRB`/`LDRSB` `#0` `S=1`,
    `AND_i`/`ORR_i`/`EOR_i .W32` negative masks, `ADD_e`/`_s` dispatch, `SP`/`XZR`).
-3. Full `assembleProgram` / `assembleToElf64` + 4-byte `decode` coverage on all 17 distinct
+3. Full `lowerDirectives` / `emitElf64` + 4-byte `decode` coverage on all 17 distinct
    built-in `LeanQbe.T.programs` + `scalarBitArmFn` (both unaligned and `.p2align 4`),
    literal pool 8-byte alignment & deduplication, and ELF64 `ET_REL` serialization.
 -/
@@ -312,11 +316,11 @@ private meta def checkPoolDedupElf : MetaM Unit := do
     , .instr ⟨.W64, .LDR (r0 .W64) (.lit (.pool { expr := .int64 0x123456789abcdef0 }))⟩
     , .instr ⟨.W64, .LDR (r1 .W64) (.lit (.pool { expr := .int64 0x123456789abcdef0 }))⟩
     , .instr ⟨.W64, .RET (r0 .W64)⟩ ]
-  let obj ← match assembleProgram ["pool_fn"] dirs false with
+  let lm ← match lowerDirectives ["pool_fn"] dirs false with
     | .ok o => pure o | .error e => throwError "pool test failed: {e}"
-  if obj.codeEnd != 12 || obj.poolStart != 16 || obj.poolEntries.size != 1 then
-    throwError "pool dedup/align mismatch: codeEnd={obj.codeEnd} poolStart={obj.poolStart}"
-  let elf ← match assembleToElf64 ["pool_fn"] dirs false with
+  if lm.codeEnd != 12 || lm.poolStart != 16 || lm.poolEntries.length != 1 then
+    throwError "pool dedup/align mismatch: codeEnd={lm.codeEnd} poolStart={lm.poolStart}"
+  let elf ← match emitElf64 lm with
     | .ok bs => pure bs | .error e => throwError "elf64 failed: {e}"
   -- Check ELF64 header: "\x7fELF", class=2, data=1, e_type=ET_REL(1), e_machine=EM_AARCH64(183)
   if elf.size < 64 || elf[0]! != 0x7f || elf[1]! != 0x45 || elf[4]! != 2 ||
@@ -331,23 +335,24 @@ private meta def checkSuiteAsm (name : String) (fs : List Fn) : MetaM Nat := do
     | .error e => throwError "compile failed for {name}: {e}"
   let mut totalBytes := 0
   for loopAlign in [false, true] do
-    let obj ← match assembleProgram globals ds loopAlign with
+    let lm ← match lowerDirectives globals ds loopAlign with
       | .ok o => pure o
-      | .error e => throwError "assembleProgram failed for {name} (align={loopAlign}): {e}"
-    if obj.codeEnd % 4 != 0 || (!obj.poolEntries.isEmpty && obj.poolStart % 8 != 0) then
-      throwError "bad alignment in {name}: codeEnd={obj.codeEnd}, poolStart={obj.poolStart}"
+      | .error e => throwError "lowerDirectives failed for {name} (align={loopAlign}): {e}"
+    let text := emitText lm
+    if lm.codeEnd % 4 != 0 || (!lm.poolEntries.isEmpty && lm.poolStart % 8 != 0) then
+      throwError "bad alignment in {name}: codeEnd={lm.codeEnd}, poolStart={lm.poolStart}"
     let mut off := 0
-    while off < obj.codeEnd do
-      let word := readU32LE obj.text off
+    while off < lm.codeEnd do
+      let word := readU32LE text off
       if (decode word).isNone then
         throwError "decode failed at {name}+0x{Nat.toDigits 16 off |> String.ofList}: {word}"
       off := off + 4
-    let elf ← match assembleToElf64 globals ds loopAlign with
+    let elf ← match emitElf64 lm with
       | .ok bs => pure bs
-      | .error e => throwError "assembleToElf64 failed for {name}: {e}"
+      | .error e => throwError "emitElf64 failed for {name}: {e}"
     if elf.size < 64 then
       throwError "truncated ELF64 for {name}"
-    totalBytes := totalBytes + obj.text.size
+    totalBytes := totalBytes + text.size
   return totalBytes
 
 run_meta do
