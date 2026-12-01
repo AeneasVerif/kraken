@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Quality and TCB gate for the zero-dependency `native/` package (`leanqbe_native`).
-# Usage: native/check.sh [--static-only]
+# Usage: native/check.sh [--static-only | --dynamic-only | --full]
 set -euo pipefail
 
 NATIVE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$NATIVE_DIR/.." && pwd)"
 STATIC_ONLY=0
+DYNAMIC_ONLY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -13,8 +14,17 @@ while [ $# -gt 0 ]; do
       STATIC_ONLY=1
       shift
       ;;
+    --dynamic-only|--dynamic)
+      DYNAMIC_ONLY=1
+      shift
+      ;;
+    --full)
+      STATIC_ONLY=0
+      DYNAMIC_ONLY=0
+      shift
+      ;;
     -h|--help)
-      echo "Usage: native/check.sh [--static-only]"
+      echo "Usage: native/check.sh [--static-only | --dynamic-only | --full]"
       exit 0
       ;;
     *)
@@ -24,6 +34,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$STATIC_ONLY" -eq 1 ] && [ "$DYNAMIC_ONLY" -eq 1 ]; then
+  echo "ERROR: --static-only and --dynamic-only are mutually exclusive" >&2
+  exit 2
+fi
+
+if [ "$DYNAMIC_ONLY" -eq 0 ]; then
 echo "== native/check: 1. static TCB, Init-only, C-line cap (<=40L), & import-all guard =="
 timeout 30 python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
 import re
@@ -116,19 +132,7 @@ else:
     no_comments = strip_comments_only(raw)
     code_only = strip_comments_and_strings(raw)
 
-    # 1a. Imports check: LeanQbeNative.lean may import ONLY Init (or no explicit imports).
-    imp_re = re.compile(
-        r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_'.]*)"
-    )
-    for lineno, line in enumerate(code_only.splitlines(), 1):
-        m = imp_re.match(line)
-        if m and m.group(1) != "Init":
-            errs.append(
-                f"native/LeanQbeNative.lean:{lineno}: forbidden import `{m.group(1)}` "
-                "(must import Init only)"
-            )
-
-    # 1b. Extract all `@[extern ...]` strings, check <= 40 C lines, 0 `%:` digraphs, 0 RC ops,
+    # 1a. Extract all `@[extern ...]` strings, check <= 40 C lines, 0 `%:` digraphs, 0 RC ops,
     # and every @[extern] decl must be `private`.
     extern_re = re.compile(r'@\[extern\s+c\s+inline\s+"((?:\\.|[^"\\])*)"\s*\]', re.DOTALL)
     rc_re = re.compile(r"\b(?:lean_dec|lean_dec_ref|lean_inc|lean_inc_ref|lean_copy_sarray|lean_is_exclusive)\b")
@@ -162,14 +166,17 @@ else:
     if c_lines > 40:
         errs.append(f"native/LeanQbeNative.lean: {c_lines} C lines exceeds <= 40 limit")
 
-    # 1c. Toolchain parity with root (when inside full repo).
+    # 1b. Toolchain parity with root (when inside full repo).
     root_tc = repo_root / "lean-toolchain"
     nat_tc = native_dir / "lean-toolchain"
     if root_tc.is_file() and nat_tc.is_file():
         if root_tc.read_text(encoding="utf-8").strip() != nat_tc.read_text(encoding="utf-8").strip():
             errs.append("native/lean-toolchain does not match root lean-toolchain")
 
-    # 1d. Token, width, and module-root hygiene across all native/**/*.lean files.
+    # 1c. Imports, token, width, and module-root hygiene across ALL native/**/*.lean files.
+    imp_re = re.compile(
+        r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_'.]*)"
+    )
     banned_tok = re.compile(
         r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|unsafe)\b"
         r"|decide\s+\+native"
@@ -183,7 +190,9 @@ else:
         if ".lake" in p.parts:
             continue
         rel = p.relative_to(repo_root).as_posix()
-        if p.relative_to(native_dir).parts[0] in ("LeanQbe", "LeanQbe.lean"):
+        rel_nat = p.relative_to(native_dir)
+        in_test = rel_nat.parts[0] == "Test"
+        if rel_nat.parts[0] in ("LeanQbe", "LeanQbe.lean"):
             errs.append(f"{rel}: forbidden top-level `LeanQbe.*` module in native/ (collides with root LeanQbe)")
         txt = p.read_text(encoding="utf-8")
         for lineno, raw_ln in enumerate(txt.splitlines(), 1):
@@ -191,6 +200,17 @@ else:
                 errs.append(f"{rel}:{lineno}: line width {len(raw_ln)} > 100")
         cleaned = strip_comments_and_strings(txt)
         for lineno, ln in enumerate(cleaned.splitlines(), 1):
+            m = imp_re.match(ln)
+            if m:
+                mod = m.group(1)
+                if not in_test:
+                    if mod != "Init":
+                        errs.append(f"{rel}:{lineno}: forbidden import `{mod}` (must import Init only)")
+                elif mod not in ("Init", "LeanQbeNative") and not mod.startswith("Test."):
+                    errs.append(
+                        f"{rel}:{lineno}: forbidden test import `{mod}` "
+                        "(tests may only import Init, LeanQbeNative, or Test.*)"
+                    )
             if banned_tok.search(ln) or axiom_re.search(ln) or imp_by_re.search(ln):
                 errs.append(f"{rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
             if p != native_mod and any_extern_re.search(ln):
@@ -233,6 +253,7 @@ print(
     f"{c_lines} C lines <= 40, 0 %:, 0 RC ops, 0 `import all LeanQbeNative` repo-wide)"
 )
 PY
+fi
 
 if [ "$STATIC_ONLY" -eq 1 ]; then
   exit 0
@@ -240,12 +261,19 @@ fi
 
 cd "$NATIVE_DIR"
 
-RUN_SCOPE=(
-  systemd-run --user --scope --quiet
-  --slice=leanqbe-builds.slice
-  -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill
-  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2
-)
+if [ "${CHECK_NO_SCOPE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 \
+    && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+  RUN_SCOPE=(
+    systemd-run --user --scope --quiet
+    --slice=leanqbe-builds.slice
+    -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill
+    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2
+  )
+else
+  RUN_SCOPE=(
+    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2
+  )
+fi
 
 echo "== native/check: 2. lake build --wfail LeanQbeNative Test native_test =="
 timeout 300 "${RUN_SCOPE[@]}" lake build --wfail LeanQbeNative Test native_test

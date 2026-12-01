@@ -1182,6 +1182,35 @@ class TestNativeStaticGuard(unittest.TestCase):
         self.assertNotEqual(bad_root_collision.returncode, 0)
         self.assertIn("collides with root LeanQbe", bad_root_collision.stderr)
 
+        bad_extra_imp = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Extra.lean": "module\nimport LeanQbeNative\n",
+            }
+        )
+        self.assertNotEqual(bad_extra_imp.returncode, 0)
+        self.assertIn("must import Init only", bad_extra_imp.stderr)
+
+        bad_test_imp = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Test/BadTest.lean": "module\nimport LeanQbe.T.IL\n",
+            }
+        )
+        self.assertNotEqual(bad_test_imp.returncode, 0)
+        self.assertIn("forbidden test import", bad_test_imp.stderr)
+
+        ok_test_imp = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Test/VerifiedKernelTest.lean": "module\nimport Init\nimport LeanQbeNative\n",
+                "native/Test/NativeTest.lean": (
+                    "module\npublic import LeanQbeNative\npublic import Test.VerifiedKernelTest\n"
+                ),
+            }
+        )
+        self.assertEqual(ok_test_imp.returncode, 0, ok_test_imp.stdout + ok_test_imp.stderr)
+
 
 class TestL2AuditNativeExclusion(unittest.TestCase):
     """Covers `scripts/l2_audit.py` `native/` exemptions, target planning, and static checks."""

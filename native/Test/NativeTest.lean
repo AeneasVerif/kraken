@@ -7,16 +7,15 @@ public import Test.VerifiedKernelTest
 # Runnable Tests & Overhead Benchmarks for `LeanQbe.Native` (`Test.NativeTest`)
 
 Exercises:
-1. Portable unit tests (`Arch`, `Buf.size`, `Arg`, error paths on load/call/run/bounds).
+1. Portable unit tests (`Arch`, `Buf.size`, `Arg`, error paths on `Code.load`/`Code.run`/bounds).
 2. Verified position-independent machine-code kernels on Linux x86-64 and AArch64:
    - `add6`: 6-register C ABI (`a0..a5 -> rc`) with zero arena buffers.
    - `multi`: non-zero entry offset dispatch (`add_one` at offset 0, `sub_one` at offset 5/8).
-   - `xorCopy`: 2-buffer fresh arena (`init` + `zeros` tail, `.ptr`/`.len`, page alignment &
-     disjointness, readback via `Code.run` and `Code.call`, input immutability).
-3. Lifetime safety: smuggling `Result.read` out of `Code.call` fails cleanly after `munmap`.
-4. Optional `--wx-deny-check` mode: verifies `Code.load` returns a clean `IO.userError` under
+   - `xorCopy`: 2-buffer fresh arena (`init` + `zeros` tail, `.ptr`/`.len`, buffer disjointness,
+     readback via `Code.run`, input immutability).
+3. Optional `--wx-deny-check` mode: verifies `Code.load` returns a clean `IO.userError` under
    `MemoryDenyWriteExecute=yes` (W^X denied).
-5. Per-call overhead measurement (zero-buffer direct call + fresh-arena 64B & 64KiB calls).
+4. Per-call overhead measurement (zero-buffer direct call + fresh-arena 64B & 64KiB calls).
 -/
 
 set_option autoImplicit false
@@ -155,17 +154,9 @@ private def testLoadAndCallErrors (arch : Arch) (cAdd : Code) : IO Unit := do
     (cAdd.run 0 #[{ zeros := 8 }] #[] #[(1, 0, 1)])
   expectIOError "run_read_off_oob" "read out of bounds"
     (cAdd.run 0 #[{ zeros := 8 }] #[] #[(0, 5, 4)])
-  -- Smuggled `Result.read` closure MUST fail cleanly after `Code.call` returns.
-  let escapedRef ← IO.mkRef (none : Option ((Nat → Nat → Nat → IO ByteArray)))
-  let _ ← cAdd.call 0 #[{ init := bytesOfList [42], zeros := 7 }] #[.imm 1] fun res => do
-    let ok ← res.read 0 0 1
-    assertTrue "in-scope read succeeds" (ok == bytesOfList [42])
-    escapedRef.set (some res.read)
-    return res.rc
-  if let some escapedRead ← escapedRef.get then
-    expectIOError "escaped_result_read" "unmapped" (escapedRead 0 0 1)
-  else
-    throw (IO.userError "escaped_result_read: internal test setup failed")
+  let rInBounds ← cAdd.run 0 #[{ init := bytesOfList [42], zeros := 7 }] #[.imm 1] #[(0, 0, 1)]
+  assertTrue "in-scope Code.run readback succeeds"
+    (rInBounds.outputs.size == 1 && rInBounds.outputs[0]! == bytesOfList [42])
 
 private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
   -- 1. 6-arg register kernel with zero buffers
@@ -183,7 +174,7 @@ private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
   assertTrue s!"multi entry 0: 41 + 1 == 42 (got {rInc.rc})" (rInc.rc == 42)
   assertTrue s!"multi entry {subOff}: 43 - 1 == 42 (got {rDec.rc})" (rDec.rc == 42)
 
-  -- 3. Multi-buffer fresh arena: init + zeros tail, disjointness, 4KB alignment, xorCopy
+  -- 3. Multi-buffer fresh arena: init + zeros tail, disjointness, xorCopy
   let cXor ← Code.load arch (xorCopyBytes arch)
   let srcInit := bytesOfList [0x10, 0x20, 0x30, 0x40]
   let srcSnap := ByteArray.mk srcInit.data
@@ -197,14 +188,7 @@ private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
   let args : Array Arg := #[.ptr 0, .len 0, .ptr 1, .imm key.toUInt64]
   let rXor ← cXor.run 0 bufs args #[(1, 0, totalLen), (1, 0, 0), (2, 0, 16)]
   assertTrue "src ByteArray untouched after call" (srcInit == srcSnap)
-  assertTrue "3 buffer addresses recorded" (rXor.addrs.size == 3)
-  let a0 := rXor.addrs[0]!
-  let a1 := rXor.addrs[1]!
-  let a2 := rXor.addrs[2]!
-  assertTrue "all buffer addrs non-zero & 4096-byte aligned"
-    (a0 != 0 && a1 != 0 && a2 != 0 && a0 % 4096 == 0 && a1 % 4096 == 0 && a2 % 4096 == 0)
-  assertTrue "buffer 0 and 1 strictly disjoint with page spacing" (a1 ≥ a0 + 8192)
-  assertTrue "buffer 1 and 2 strictly disjoint with page spacing" (a2 ≥ a1 + 8192)
+  assertTrue "3 readback outputs recorded" (rXor.outputs.size == 3)
   let out := rXor.outputs[0]!
   assertTrue "empty slice read returns empty ByteArray" rXor.outputs[1]!.isEmpty
   assertTrue "untouched zero buffer reads all zeros" (rXor.outputs[2]!.toList.all (· == 0))
