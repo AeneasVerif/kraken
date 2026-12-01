@@ -172,7 +172,7 @@ termination_by t + f
   "//ynl+d////dYL00040"]
 @[expose] def ext_bv_solve_bytes : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
-   (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 160),
+   (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),
    (("bv_eval_program", [i64], [.bool]), 560),
    (("bv_coi_mark", [i64, i32], []), 0),
    (("bv_dimacs_write", [i64, i32], [.bool]), 192),
@@ -182,7 +182,7 @@ termination_by t + f
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
-   (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 160),
+   (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),
    (("bv_eval_program", [i64], [.bool]), 560),
    (("bv_coi_mark", [i64, i32], []), 0),
    (("bv_dimacs_write", [i64, i32], [.bool]), 192),
