@@ -247,7 +247,7 @@ public abbrev evPureFastExpr (p : Tup Val [i64, i32]) (wvec : BitVec 64) (pl nl 
     ())))))))) Blocks.nil) fun Js => Expr.jump Js.fst (Arg.var p_39.fst, ()))) Blocks.nil) fun Js
     => Expr.jump Js.fst (Arg.var p_39.fst, ())) Blocks.nil) fun Js => Expr.let_ (Op.mk (OpCode.cmp
     CmpOp.eq i32 Ty.bool rfl) (Arg.var nn, Arg.imm 0, ())) fun p => Expr.jnz (Arg.var p.fst)
-    (Expr.jump Js.fst (Arg.var pl, ())) (Expr.jump Js.fst (Arg.var nl, ()))) 
+    (Expr.jump Js.fst (Arg.var pl, ())) (Expr.jump Js.fst (Arg.var nl, ())))
 
 public theorem elimVar_pure_fast_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {v pl nl nn : BitVec 32}

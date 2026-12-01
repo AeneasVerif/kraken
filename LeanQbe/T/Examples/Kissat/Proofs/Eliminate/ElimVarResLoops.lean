@@ -223,7 +223,7 @@ public abbrev evResLoopsExpr (p : Tup Val [i64, i32]) (ld scr vals tmp wvec res_
     Expr.jump Js.fst (Arg.var p_61.fst, Arg.var p_61.snd.fst, Arg.var p_61.snd.snd.fst, Arg.var
     p_61.snd.snd.snd.snd.fst, Arg.imm 0, ())) (Expr.jump Js.fst ())) (Expr.jump Js.fst ()))
     Blocks.nil) fun Js => Expr.jump Js.fst (Arg.var r_off, Arg.imm 0, Arg.imm 0, Arg.var fit0,
-    Arg.var res_sz0, Arg.imm 0, ()) 
+    Arg.var res_sz0, Arg.imm 0, ())
 
 /-! ## 2. Pure Helpers & Unit-Resolvent Sub-Proof -/
 
