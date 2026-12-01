@@ -10,7 +10,7 @@ public import LeanQbe.T.Amd64.LcnfC0MutRecDemoCertX64
 /-!
 # Lean LCNF C0 Runtime & Hand-Proved X64 Demo Certificates (`LeanQbe/Claims/X64/LcnfRuntime.lean`)
 
-**Assurance Level:** **L2 at fixed `cert.host`** (`x64UniformLayout`, `step1` over directives — NOT
+**Assurance Level:** **Assembly** (at fixed `cert.host`, `x64UniformLayout`, `step1` — NOT
 arbitrary `[hh : Host]` and NOT connected to `Perceus`/`LowerSound` here).
 
 ## Plain-English Claim

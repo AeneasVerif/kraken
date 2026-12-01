@@ -10,7 +10,7 @@ import LeanQbe.T.Examples.Vibesat.Proof.XorGaussWp6
 /-!
 # Vibesat GF(2) XOR, `VXG1` Verifier, Wasm SFI & C0 Solver Soundness (`Core/VibesatGf2.lean`)
 
-**Assurance Level:** `L1` (typed IR `ModuleOk` / `Func.wp` / `Env.semScc` + pure GF(2) theory;
+**Assurance Level:** **QBE** (typed IR `ModuleOk` / `Func.wp` / `Env.semScc` + pure GF(2) theory;
 Kraken assembly-level `LinkedCert`s live in `LeanQbe/Claims/{X64,Arm64}/Vibesat.lean` and remain
 parametric over an undischarged guest certificate).
 

@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 /-!
 # CEC v2 Kitten+Kissat Combinational Equivalence Checker (`LeanQbe/Claims/Core/Cec.lean`)
 
-**Assurance Level:** **L1** (arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness).
+**Assurance Level:** **QBE** (arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness).
 
 ## Plain-English Claim
 1. `cec_moduleOk` & `cecCoreModule_wf`: The `35`-function CEC v2 C0 core module (`cecCoreModule`,

@@ -8,8 +8,8 @@ import LeanQbe.T.MainFlatLemmas
 /-!
 # Core Compiler Soundness (`LeanQbe/Claims/Core/Compiler.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)** for
-`compileModule_sound`; **L1** IR-to-directive equivalence for `compileFlatFn_eq_compileFn` and
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic over directives) for
+`compileModule_sound`; **QBE** IR equivalence for `compileFlatFn_eq_compileFn` and
 `compileModuleFlat_eq`.
 
 ## Plain-English Claim

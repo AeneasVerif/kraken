@@ -5,9 +5,9 @@ public import LeanQbe.T.Amd64.AsmV2.NativeBridge
 /-!
 # x86-64 External-ISA Assembler & Native Execution Bridge (`LeanQbe/Claims/X64/AsmV2.lean`)
 
-**Assurance Level:** **L4 (external-ISA-grounded encoder/decoder against `292` verbatim Intel
-XED blocks via `XedKrakenDecodeRel` and `CodeBlobRefinesProg`)** composed with **L2 (Kraken
-assembly-level `step1` / `X64Steps` trace semantics & `LeanQbe.T.Native.Spec`)**.
+**Assurance Level:** **Assembly** (vendor-ISA-grounded encoder/decoder against `292` verbatim
+Intel XED blocks via `XedKrakenDecodeRel` and `CodeBlobRefinesProg`, composed with Kraken
+assembly-level `step1` / `X64Steps` trace semantics & `LeanQbe.T.Native.Spec`).
 
 ## Plain-English Claim
 1. `assembleX64CodeImage_spec` & `x64V2HostOfBuild_loaded`: Relocation-free assembly of any

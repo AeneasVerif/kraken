@@ -6,7 +6,7 @@ public import LeanQbe.T.Amd64.BitblastAriscaCert
 /-!
 # Bitblast + Kissat & Bitblast + ARiSCA Certificates on x86-64 (`LeanQbe/Claims/X64/Bitblast.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)** for
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic over directives) for
 `kbCert` and `baCert` (`baCert` is guest-parametric over any validated `.wasm` `LinkedCertScc`
 with stack `≤ 30720 B`; `0` `ModuleOk` hypotheses).
 
