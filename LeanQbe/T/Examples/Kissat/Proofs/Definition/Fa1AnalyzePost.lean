@@ -250,9 +250,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
                 fsteps_nogrp
                 · ftactic =>
                     have hbp_mod : (4224 + 7 % 2 ^ 32 * mv.toNat + j.toNat) % 2 ^ 32 =
-                        (4224#32 + 7#32 * mv + j).toNat := by
-                      show (4224 + 7 * mv.toNat + j.toNat) % 2 ^ 32 = _
-                      rw [hbp_n]; apply Nat.mod_eq_of_lt; omega
+                        (4224#32 + 7#32 * mv + j).toNat := by grind
                     have hbp_get : scra[(4224 + 7 % 2 ^ 32 * mv.toNat + j.toNat) % 2 ^ 32]'(by
                         rw [hbp_mod]; exact hbp_lt) = v := by
                       rw [← Option.some_inj,
@@ -292,16 +290,12 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
                 rw [fa1_bv32_shl1 (x := mv) (by omega)] at hnot; omega
               have hnkl_lo : 1 ≤ nkl.toNat := by
                 have hc' : scra[16836 / 4]'h4209_lt ≠ 0#32 := by assumption
-                change nkl ≠ 0#32 at hc'
-                exact Nat.pos_of_ne_zero
-                  (fun h0 => hc' (BitVec.eq_of_toNat_eq (by simpa using h0)))
+                change nkl ≠ 0#32 at hc'; grind
               have hnkl_hi : nkl.toNat ≤ mv.toNat := by
                 have hnot : ¬ mv.toNat < (scra[16836 / 4]'h4209_lt).toNat := by assumption
                 change ¬ mv.toNat < nkl.toNat at hnot
                 omega
-              have hkl0_n : (4224#32 + 8#32 * mv).toNat = 4224 + 8 * mv.toNat := by
-                have h1 := fa1_k6_off_add mv 0#32 (k := 8) hmv_hi (by decide) (by decide)
-                simp only [BitVec.add_zero, BitVec.toNat_ofNat] at h1; exact h1
+              have hkl0_n : (4224#32 + 8#32 * mv).toNat = 4224 + 8 * mv.toNat := by grind
               have hkl0_lt : (4224#32 + 8#32 * mv).toNat < scra.length := by
                 rw [hla, hkl0_n]; omega
               let scrb0 := scra.set (4224#32 + 8#32 * mv).toNat uip
@@ -359,9 +353,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
                                   · ftactic =>
                                       have hklr_mod : (4224 + 8 % 2 ^ 32 * mv.toNat +
                                           r_j.toNat) % 2 ^ 32 =
-                                          (4224#32 + 8#32 * mv + r_j).toNat := by
-                                        show (4224 + 8 * mv.toNat + r_j.toNat) % 2 ^ 32 = _
-                                        rw [hklr_n]; apply Nat.mod_eq_of_lt; omega
+                                          (4224#32 + 8#32 * mv + r_j).toNat := by grind
                                       have hklr_get : scrb0[(4224 + 8 % 2 ^ 32 * mv.toNat +
                                           r_j.toNat) % 2 ^ 32]'(by rw [hklr_mod]; exact hklr_lt) =
                                           lit := by
@@ -476,10 +468,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
                                         Option.getD_some]] at h1
                                     omega
                                   have hal_sum : ((alen + nkl) + nres).toNat =
-                                      alen.toNat + nkl.toNat + nres.toNat := by
-                                    rw [BitVec.toNat_add, BitVec.toNat_add]
-                                    have hs1 : alen.toNat + nkl.toNat < 2 ^ 32 := by omega
-                                    rw [Nat.mod_eq_of_lt hs1, Nat.mod_eq_of_lt (by omega)]
+                                      alen.toNat + nkl.toNat + nres.toNat := by grind
                                   have halen_le :
                                       alen.toNat + nkl.toNat + nres.toNat ≤ acap.toNat := by
                                     have hnot : ¬ (scre[16828 / 4]'h4207_lt).toNat <
@@ -489,11 +478,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
                                       assumption
                                     change ¬ acap.toNat <
                                       (alen.toNat + nkl.toNat + nres.toNat) % 2 ^ 32 at hnot
-                                    have hal_sum' :
-                                        (alen.toNat + nkl.toNat + nres.toNat) % 2 ^ 32 =
-                                          alen.toNat + nkl.toNat + nres.toNat :=
-                                      Nat.mod_eq_of_lt (by omega)
-                                    rw [hal_sum'] at hnot; omega
+                                    grind
                                   have hnc_eq : scr0[4193]? = some nc := by
                                     rw [← hke.2.1 4193 (by omega)]
                                     exact List.getElem?_eq_getElem h4193_lt

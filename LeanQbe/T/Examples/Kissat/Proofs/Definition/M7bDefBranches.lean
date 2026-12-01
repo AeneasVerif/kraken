@@ -319,27 +319,11 @@ private theorem du_k6_slot_off (c : Nat) (x : BitVec 32) (cap : Nat)
     (4384#64 + BitVec.setWidth 64 (BitVec.ofNat 32 c + x) * 4#64).toNat / 4 =
       1096 + c + x.toNat ∧
     (4384#64 + BitVec.setWidth 64 (BitVec.ofNat 32 c + x) * 4#64).toNat % 4 = 0 := by
-  have hd : dimacsBound = 2 ^ 28 := rfl
-  have hc0 : (BitVec.ofNat 32 c).toNat = c := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hcx : (BitVec.ofNat 32 c + x).toNat = c + x.toNat := by
-    rw [BitVec.toNat_add, hc0, Nat.mod_eq_of_lt (by omega)]
-  have hmul : (BitVec.setWidth 64 (BitVec.ofNat 32 c + x) * 4#64).toNat =
-      4 * (c + x.toNat) := by
-    rw [BitVec.toNat_mul, du_bv32_setWidth64_toNat, hcx,
-      show (4#64 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt (by omega : (c + x.toNat) * 4 < 2 ^ 64)]
-    omega
-  rw [BitVec.toNat_add, show (4384#64 : BitVec 64).toNat = 4384 from rfl, hmul,
-    Nat.mod_eq_of_lt (by omega : 4384 + 4 * (c + x.toNat) < 2 ^ 64)]
-  omega
+  have _ := hc; have : dimacsBound = 2 ^ 28 := rfl; grind
 
 private theorem du_zext_mul4_mod0 (x : BitVec 32) (hx : x.toNat < 2 ^ 30) :
     (BitVec.setWidth 64 x * 4#64).toNat % 4 = 0 := by
-  have hlt : x.toNat * 4 < 2 ^ 64 := by omega
-  rw [BitVec.toNat_mul, du_bv32_setWidth64_toNat, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt hlt]
-  omega
+  have _ := hx; grind
 
 private theorem m7b_scan_push_unit_arena
     {Post : List (List Nat) → (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop}
@@ -506,20 +490,14 @@ public theorem m7b_bin_wp
                     · ftactic =>
                         have hnc_lt : nc.toNat < 128 := by
                           have hnc : ¬(128#32 ≤ nc) := by assumption
-                          rw [BitVec.le_def] at hnc
-                          change ¬(128 ≤ nc.toNat) at hnc
-                          omega
+                          grind
                         have hd : dimacsBound = 2 ^ 28 := rfl
                         have hcap_lt := hk6_2.2.2.1
                         have hge := hk6_2.2.1
                         have : m7DefMinCap = 8192 := rfl
                         have hal_lt : alen.toNat + 1 ≤ h0.scratch_cap.toNat - 4008 := by
                           have hna : ¬(acap < alen + 1#32) := by assumption
-                          have hal_cur := hk6_2.2.2.2.2.2.2.1
-                          rw [BitVec.lt_def, hacap, BitVec.toNat_add,
-                            show (1#32 : BitVec 32).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega)] at hna
-                          omega
+                          have hal_cur := hk6_2.2.2.2.2.2.2.1; grind
                         have hlv_cv : (l >>> 1).toNat < h0.cur_vars.toNat := by
                           rw [du_lshr1_toNat]; exact du_lit_div2_lt hbin_lt
                         have hlv_tmk2 : (l >>> 1).toNat < tmk2.length := by
@@ -619,18 +597,12 @@ public theorem m7b_bin_wp
                     · ftactic =>
                         have hnv_64 : nv.toNat < 64 := by
                           have hnc : ¬(64#32 ≤ nv) := by assumption
-                          rw [BitVec.le_def] at hnc
-                          change ¬(64 ≤ nv.toNat) at hnc
-                          omega
+                          grind
                         have hnv_cv : nv.toNat < 2 * h0.cur_vars.toNat := by
                           have hnc : ¬(h0.cur_vars <<< (1 : Nat)).toNat ≤ nv.toNat % 2 ^ 64 := by
                             assumption
-                          have := hb.cur_vars_le
-                          have := hb.max_vars_lt
-                          have : dimacsBound = 2 ^ 28 := rfl
-                          rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one,
-                            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnc
-                          omega
+                          have := hb.cur_vars_le; have := hb.max_vars_lt
+                          have : dimacsBound = 2 ^ 28 := rfl; grind
                         have hnv_off := du_idx_zext_mul4 nv
                         have hnv_mod := du_zext_mul4_mod0 nv (by omega)
                         have hnv_exp : nv.toNat < exp.length := by
@@ -907,9 +879,7 @@ private theorem m7b_clause_lit_loop_wp
                                     · ftactic =>
                                         have hcsz_lt : csz1.toNat < mc.toNat := by
                                           have hnc : ¬(mc ≤ csz1) := by assumption
-                                          rw [BitVec.le_def] at hnc
-                                          change ¬(mc.toNat ≤ csz1.toNat) at hnc
-                                          omega
+                                          grind
                                         have hcsz_tmp : csz1.toNat < tmp1.length := by omega
                                         have hcsz_off := du_idx_zext_mul4 csz1
                                         have hcsz_mod := du_zext_mul4_mod0 csz1 (by omega)
@@ -958,19 +928,13 @@ private theorem m7b_clause_lit_loop_wp
                                     · ftactic =>
                                         have hnv_64 : nv1.toNat < 64 := by
                                           have hnc : ¬(64#32 ≤ nv1) := by assumption
-                                          rw [BitVec.le_def] at hnc
-                                          change ¬(64 ≤ nv1.toNat) at hnc
-                                          omega
+                                          grind
                                         have hnv_cv : nv1.toNat < 2 * h0.cur_vars.toNat := by
                                           have hnc :
                                               ¬(h0.cur_vars <<< (1 : Nat)).toNat ≤
                                                 nv1.toNat % 2 ^ 64 := by assumption
-                                          have := hb.cur_vars_le
-                                          have := hb.max_vars_lt
-                                          rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-                                            Nat.pow_one, Nat.mod_eq_of_lt (by omega),
-                                            Nat.mod_eq_of_lt (by omega)] at hnc
-                                          omega
+                                          have := hb.cur_vars_le; have := hb.max_vars_lt
+                                          have : dimacsBound = 2 ^ 28 := rfl; grind
                                         have hnv_off := du_idx_zext_mul4 nv1
                                         have hnv_mod := du_zext_mul4_mod0 nv1 (by omega)
                                         have hnv_exp : nv1.toNat < exp1.length := by
@@ -1104,22 +1068,18 @@ public theorem m7b_clause_wp
                   · ftactic =>
                       have hcsz_pos : 1 ≤ csz1.toNat := by
                         have hne : csz1 ≠ 0#32 := by assumption
-                        have : csz1.toNat ≠ 0 := fun hz =>
-                          hne (BitVec.eq_of_toNat_eq (by simp [hz]))
-                        omega
+                        grind
                       have hcsz_le100 : csz1.toNat ≤ 100 := by omega
                       have hnc_lt : nc.toNat < 128 := by
                         have hnc : ¬(128#32 ≤ nc) := by assumption
-                        rw [BitVec.le_def] at hnc; change ¬(128 ≤ nc.toNat) at hnc; omega
+                        grind
                       have hcap_lt := hk6_2.2.2.1
                       have hge := hk6_2.2.1
                       have : m7DefMinCap = 8192 := rfl
                       have hal_cur := hk6_2.2.2.2.2.2.2.1
                       have hal_csz : alen.toNat + csz1.toNat ≤ h0.scratch_cap.toNat - 4008 := by
                         have hna : ¬(acap < alen + csz1) := by assumption
-                        rw [BitVec.lt_def, hacap, BitVec.toNat_add,
-                          Nat.mod_eq_of_lt (by omega)] at hna
-                        omega
+                        grind
                       let CpSt := BitVec 32 × List (BitVec 32)
                       let projCp : CpSt → Tup Val [i32] := fun st => (st.1, ())
                       let CpInv : CpSt → Mem 64 → Prop :=
@@ -1143,26 +1103,16 @@ public theorem m7b_clause_wp
                               have hci_tmp : ci.toNat < tmp1.length := by omega
                               have hci_off := du_idx_zext_mul4 ci
                               have hci_mod := du_zext_mul4_mod0 ci (by omega)
-                              have hal_ci_sum : (2912#32 + alen + ci).toNat =
-                                  2912 + alen.toNat + ci.toNat := by bv_omega
-                              have hal_ci_eq : 2912#32 + alen + ci =
-                                  BitVec.ofNat 32 2912 + (alen + ci) := by bv_omega
                               have h_ka_lt : 1096 + 2912 + alen.toNat + ci.toNat < scr_c.length :=
                                 by omega
-                              have h_ka := du_k6_slot_off 2912 (alen + ci) h0.scratch_cap.toNat
-                                (by decide) hcap_lt (by
-                                  have : (alen + ci).toNat = alen.toNat + ci.toNat := by bv_omega
-                                  omega)
+                              have : dimacsBound = 2 ^ 28 := rfl
                               have h_ka_off :
                                   (4384#64 + BitVec.setWidth 64 (2912#32 + alen + ci) *
                                     4#64).toNat / 4 = 1096 + 2912 + alen.toNat + ci.toNat := by
-                                rw [hal_ci_eq, h_ka.1,
-                                  show (alen + ci).toNat = alen.toNat + ci.toNat by bv_omega]
-                                omega
+                                grind
                               have h_ka_mod :
                                   (4384#64 + BitVec.setWidth 64 (2912#32 + alen + ci) *
-                                    4#64).toNat % 4 = 0 := by
-                                rw [hal_ci_eq]; exact h_ka.2
+                                    4#64).toNat % 4 = 0 := by grind
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
@@ -1170,7 +1120,7 @@ public theorem m7b_clause_wp
                                   have hci1 : (ci + 1#32).toNat = ci.toNat + 1 := by bv_omega
                                   have hidx_ge :
                                       4008 ≤ (4 * (2912#32 + alen + ci).toNat + 4384) / 4 := by
-                                    rw [hal_ci_sum]; omega
+                                    grind
                                   refine hCpLoop (ci + 1#32, pk_c) _
                                     (by dsimp only; rw [hci1]; omega)
                                     ⟨by rw [hci1]; omega, ?_⟩

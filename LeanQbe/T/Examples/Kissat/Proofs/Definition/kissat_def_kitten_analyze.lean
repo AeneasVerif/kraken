@@ -167,15 +167,9 @@ public theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                     fsteps_nogrp
                     · ftactic => exact hJ (i, 4294967295#32, scrc) mc ⟨hkc, hmc⟩
                     · ftactic =>
-                        have hi1 : (i - 1#32).toNat = i.toNat - 1 := by
-                          have hc' : i ≠ 0#32 := by assumption
-                          exact fa1_bv32_sub1
-                            (Nat.pos_of_ne_zero
-                              (fun h0 => hc' (BitVec.eq_of_toNat_eq (by simpa using h0))))
-                        have hi_pos : 1 ≤ i.toNat := by
-                          have hc' : i ≠ 0#32 := by assumption
-                          exact Nat.pos_of_ne_zero
-                            (fun h0 => hc' (BitVec.eq_of_toNat_eq (by simpa using h0)))
+                        have hc' : i ≠ 0#32 := by assumption
+                        have hi1 : (i - 1#32).toNat = i.toNat - 1 := by grind
+                        have hi_pos : 1 ≤ i.toNat := by grind
                         have hana_e : (4224#32 + 5#32 * mv + (i - 1#32)).toNat =
                             4224 + 5 * mv.toNat + (i - 1#32).toNat :=
                           fa1_k6_off_add mv (i - 1#32) (k := 5) hmv_hi (by decide) (by omega)

@@ -186,31 +186,14 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
   Expr.jump (J306).1 (Arg.imm 0, ())
 
 public theorem du_core_zext_mul4_mod0 (x : BitVec 32) :
-    (BitVec.setWidth 64 x * 4#64).toNat % 4 = 0 := by
-  have hx := du_bv32_setWidth64_toNat x
-  have hlt := x.isLt
-  have hmul : (BitVec.setWidth 64 x).toNat * 4 < 2 ^ 64 := by omega
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt hmul]
-  omega
+    (BitVec.setWidth 64 x * 4#64).toNat % 4 = 0 := by grind
 
 public theorem du_core_add_const_ptr (c : Nat) (x : BitVec 32) (hc : c + x.toNat < 2 ^ 32) :
     BitVec.ofNat 64 (4 * (c + x.toNat)) = BitVec.setWidth 64 (BitVec.ofNat 32 c + x) * 4#64 := by
-  apply BitVec.eq_of_toNat_eq
-  have hc0 : (BitVec.ofNat 32 c).toNat = c := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsum : (BitVec.ofNat 32 c + x).toNat = c + x.toNat := by
-    rw [BitVec.toNat_add, hc0, Nat.mod_eq_of_lt hc]
-  have hsw := du_bv32_setWidth64_toNat (BitVec.ofNat 32 c + x)
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), BitVec.toNat_mul, hsw, hsum,
-    show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
+  grind
 
 public theorem du_core_zext_ptr (x : BitVec 32) :
-    BitVec.ofNat 64 (4 * x.toNat) = BitVec.setWidth 64 x * 4#64 := by
-  apply BitVec.eq_of_toNat_eq
-  have hsw := du_bv32_setWidth64_toNat x
-  have hlt := x.isLt
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), BitVec.toNat_mul, hsw,
-    show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
+    BitVec.ofNat 64 (4 * x.toNat) = BitVec.setWidth 64 x * 4#64 := by grind
 
 public theorem m7b_frame_step_slab {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop}
     {hp : BitVec 64} {h h' : FullHdr} {vs vs' : ArrVals}
@@ -341,26 +324,14 @@ public theorem du_core_reassemble_1056_1057 (p : BitVec 64) (xs pk : List (BitVe
     p xs' val 1056 (by simp only [xs', List.length_set]; omega)
   rwa [hset_idem, htake, hdrop, cell_i32_eq_bytes] at hsplit
 
-private theorem du_core_eid_and_lt (eid : BitVec 32) : (eid &&& 1023#32).toNat < 1024 := by
-  rw [BitVec.toNat_and, show (1023#32 : BitVec 32).toNat = 2 ^ 10 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_lt _ (by decide)
+private theorem du_core_eid_and_lt (eid : BitVec 32) : (eid &&& 1023#32).toNat < 1024 := by grind
 
 private theorem du_core_mark_widx (eid mbase : BitVec 32)
     (hm : mbase = 1024#32 ∨ mbase = 1040#32) :
     let widx := mbase + ((eid &&& 1023#32) >>> 5)
     1024 ≤ widx.toNat ∧ widx.toNat < k6Base := by
-  intro widx
-  have hand : (eid &&& 1023#32).toNat < 1024 := du_core_eid_and_lt eid
-  have hsh : ((eid &&& 1023#32) >>> 5).toNat < 32 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    omega
-  have hm_bd : mbase.toNat = 1024 ∨ mbase.toNat = 1040 := by
-    rcases hm with rfl | rfl <;> simp
-  have hk : k6Base = 1096 := rfl
-  have hsum : widx.toNat = mbase.toNat + ((eid &&& 1023#32) >>> 5).toNat := by
-    dsimp only [widx]; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  omega
+  have : k6Base = 1096 := rfl
+  rcases hm with rfl | rfl <;> grind
 
 public theorem du_core_exit_scan
     {Post : List (List Nat) → (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop}
@@ -955,11 +926,7 @@ public theorem m7b_mark_core_loop_wp
                       h2144_lt] at hm_m
                   have hdrop2400_idx :
                       (4 * (2400#32 + ci_m).toNat - (4 * (2144 + ci_m.toNat) + 4)) / 4 =
-                        255 := by
-                    have hsum2400 : (2400#32 + ci_m).toNat = 2400 + ci_m.toNat := by
-                      rw [BitVec.toNat_add, show (2400#32 : BitVec 32).toNat = 2400 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rw [hsum2400]; omega
+                        255 := by grind
                   have hdrop2400_lt : 255 < (sl_c.drop (2144 + ci_m.toNat + 1)).length := by
                     rw [List.length_drop]; omega
                   have hdrop2400_eq :
@@ -1000,11 +967,7 @@ public theorem m7b_mark_core_loop_wp
                           let bit := 1#32 <<< (eid &&& 1023#32 &&& 31#32)
                           have holdv : sp_m[widx.toNat] = sp_m[widx.toNat]?.getD 0#32 := by
                             rw [List.getElem?_eq_getElem hw_len, Option.getD_some]
-                          have hsh_lt : (eid &&& 1023#32 &&& 31#32).toNat < 32 := by
-                            rw [BitVec.toNat_and,
-                              show (31#32 : BitVec 32).toNat = 2 ^ 5 - 1 by decide,
-                              Nat.and_two_pow_sub_one_eq_mod]
-                            exact Nat.mod_lt _ (by decide)
+                          have hsh_lt : (eid &&& 1023#32 &&& 31#32).toNat < 32 := by grind
                           have hsh_eq :
                               (1#32 : BitVec 32) <<< (eid &&& 1023#32 &&& 31#32) =
                                 1#32 <<< ((eid &&& 1023#32 &&& 31#32).toNat % 32) := by

@@ -37,39 +37,16 @@ open LeanQbe.T.Examples.Kissat.Src.Definition
 
 private theorem fg_and_1_eq {v : BitVec 32} :
     ((v <<< 1) &&& 1#32) = 0#32 ∧ (((v <<< 1) ||| 1#32) &&& 1#32) = 1#32 := by
-  have hz : (v <<< 1).toNat % 2 = 0 := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-      ← Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 32)]
-    simp [Nat.mul_mod_right]
-  have h1bit : ∀ j : Nat, Nat.testBit 1 (j + 1) = false := fun j => by
-    simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt
-      (by have : 2 ≤ 2 ^ (j + 1) := Nat.le_self_pow (by omega) 2; omega : 1 < 2 ^ (j + 1))]
-    decide
-  have h0 : ((v <<< 1) &&& 1#32).toNat = 0 := by
-    rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod, hz]
-  have h1 : (((v <<< 1) ||| 1#32) &&& 1#32) = 1#32 := by
-    have h0' : ((v <<< 1) &&& 1#32) = 0#32 := BitVec.eq_of_toNat_eq h0
-    rw [BitVec.and_or_distrib_right, h0', BitVec.zero_or]
-    decide
-  exact ⟨BitVec.eq_of_toNat_eq h0, h1⟩
+  grind [BitVec.and_or_distrib_right]
 
 private theorem fg_v_shl1_toNat {cv : Nat} {v : BitVec 32}
     (hcv : cv < 2 * dimacsBound) (hv : v.toNat < cv) :
     (v <<< 1).toNat = 2 * v.toNat ∧
       ((v <<< 1) ||| 1#32).toNat = 2 * v.toNat + 1 := by
   have hd : dimacsBound = 2 ^ 28 := rfl
-  have hlt : 2 * v.toNat + 1 < 2 ^ 32 := by omega
-  have h0 : (v <<< 1).toNat = 2 * v.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
-  refine ⟨h0, ?_⟩
-  rw [BitVec.toNat_or, h0, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  apply Nat.eq_of_testBit_eq; intro i; cases i with
-  | zero => simp [show (2 * v.toNat + 1) % 2 = 1 by omega]
-  | succ j =>
-    rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ,
-      Nat.mul_add_div (by omega : 0 < 2), Nat.mul_div_right _ (by omega)]
-    simp
+  have : 2 * v.toNat ||| 1 = 2 * v.toNat + 1 :=
+    (Nat.two_pow_add_eq_or_of_lt (i := 1) (by omega) _).symm
+  grind
 
 private theorem fg_entry_to_bin
     {Entry : List (List Nat) → FullHdr → ArrVals → Nat → BitVec 32 → Prop}
@@ -81,16 +58,11 @@ private theorem fg_entry_to_bin
   unfold GateEntryOk at hdef
   rwa [ite_eq_left hbin] at hdef
 
-private theorem fg_xor_two_mul (n : Nat) : (2 * n) ^^^ 1 = 2 * n + 1 := by
-  apply Nat.eq_of_testBit_eq; intro k
-  cases k with
-  | zero => simp [Nat.testBit_zero, Nat.mul_mod_right, show (2 * n + 1) % 2 = 1 by omega]
-  | succ j =>
-    rw [Nat.testBit_xor, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-    simp [Nat.mul_div_right _ (by omega : 0 < 2), Nat.mul_add_div (by omega : 0 < 2)]
+private theorem fg_xor_two_mul (n : Nat) : (2 * n) ^^^ 1 = 2 * n + 1 :=
+  Nat.eq_of_testBit_eq fun i => by cases i <;> grind
 
-private theorem fg_xor_two_mul_add1 (n : Nat) : (2 * n + 1) ^^^ 1 = 2 * n := by
-  rw [← fg_xor_two_mul n, Nat.xor_assoc, show (1 ^^^ 1 : Nat) = 0 from rfl, Nat.xor_zero]
+private theorem fg_xor_two_mul_add1 (n : Nat) : (2 * n + 1) ^^^ 1 = 2 * n :=
+  Nat.eq_of_testBit_eq fun i => by cases i <;> grind
 
 private theorem fg_def_arrs_carve_scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h defGatesArrs vs =
