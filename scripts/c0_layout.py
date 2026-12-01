@@ -207,7 +207,7 @@ KISSAT_GF_HUB_IMPORTS: dict[str, frozenset[str]] = {
     }),
 }
 
-# Pre-existing legacy Wp files not yet retired after Reduce Proofs landed.
+# Pre-existing legacy Wp files not yet retired after Reduce / Forward Proofs landed.
 KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/Kissat/Proof/Reduce/WpLessSift.lean": frozenset({
         "kissat_reducible_less_wp",
@@ -221,6 +221,29 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     }),
     "LeanQbe/T/Examples/Kissat/Proof/Reduce/WpSort.lean": frozenset({
         "kissat_sort_reducibles_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp0.lean": frozenset({
+        "kissat_remove_duplicated_binaries_wp",
+        "kissat_forward_flush_large_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp1b.lean": frozenset({
+        "kissat_forward_dense_roundtrip_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp1c.lean": frozenset({
+        "kissat_forward_reconnect_irredundant_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp2a.lean": frozenset({
+        "kissat_forward_scan_literal_wp",
+        "kissat_forward_connect_subsumer_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp2b.lean": frozenset({
+        "kissat_forward_collect_and_sort_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp3.lean": frozenset({
+        "kissat_forward_check_clause_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp4.lean": frozenset({
+        "kissat_forward_subsume_during_elimination_wp",
     }),
 }
 
