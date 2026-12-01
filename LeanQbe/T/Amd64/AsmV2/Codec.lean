@@ -51,6 +51,10 @@ open LeanQbe.T.Asm
 @[expose] def encScale : Width → BitVec 2
   | .W8 => 0#2 | .W16 => 1#2 | .W32 => 2#2 | .W64 => 3#2
 
+-- `@[expose]`: the derived `DecidableEq` instances are evaluated by the kernel when the encoder
+-- is run on a program literal in an importing module (`ImageCheck.checkImage`).
+@[expose] section
+
 inductive Disp where
   | none
   | disp8 (d : BitVec 8)
@@ -68,6 +72,8 @@ inductive Rm where
   | reg (r : Reg64)
   | mem (a : MemAddr)
   deriving Repr, DecidableEq
+
+end
 
 inductive Spine where
   | legacy (has66 hasF3 : Bool) (rex : Option (Bool × Bool × Bool × Bool))
