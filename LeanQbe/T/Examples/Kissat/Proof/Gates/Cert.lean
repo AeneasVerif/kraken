@@ -6,9 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Gates.ShimG1
-import LeanQbe.T.Examples.Kissat.Proof.Gates.WpM8Equiv
-import LeanQbe.T.Examples.Kissat.Proof.Gates.WpM8And
-import LeanQbe.T.Examples.Kissat.Proof.Gates.WpM8Ite
+import LeanQbe.T.Examples.Kissat.Proof.Gates.ShimG2
 
 /-!
 # Kissat Gates Segment Certificate (`CanonicalEnv` + `SegCert`)
@@ -54,14 +52,14 @@ theorem cert : SegCert [] Gates.fns specs := by
   · exact SpecEntry.Impl.of (ShimG1.g1_xorPat_impl Γ)
   · exact SpecEntry.Impl.of
       (ShimG1.g1_xor_impl Γ (has_kissat_xor_gate_pattern hSat))
-  · exact SpecEntry.Impl.of (kissat_find_equivalence_gate_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_find_and_gate_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_match_ternary_clause_wp Γ)
+  · exact SpecEntry.Impl.of (ShimG2.g2_equiv_impl Γ)
+  · exact SpecEntry.Impl.of (ShimG2.g2_and_impl Γ)
+  · exact SpecEntry.Impl.of (ShimG2.g2_matchTern_impl Γ)
   · exact SpecEntry.Impl.of
-      (kissat_find_ite_gate_side_wp Γ
+      (ShimG2.g2_iteSide_impl Γ
         (has_kissat_get_ternary_clause hSat) (has_kissat_match_ternary_clause hSat))
   · exact SpecEntry.Impl.of
-      (kissat_find_if_then_else_gate_wp Γ (has_kissat_find_ite_gate_side hSat))
+      (ShimG2.g2_ite_impl Γ (has_kissat_find_ite_gate_side hSat))
 
 end
 
