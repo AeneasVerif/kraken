@@ -25,6 +25,14 @@ open Lean.Parser.Tactic
 + kernel `rfl`. -/
 syntax (name := bvDecideQbeStx) "bv_decide_qbe" optConfig (bvTypes)? : tactic
 
+/-- Verified CEC v2 combinational CEX pre-filter & trace (`bv_decide_qbe` with `cec := true`).
+Note: `cec_check_bytes` does not mint `_leanqbe.bv_solve.ax` from unverified `CEC2` encoding;
+UNSAT proofs still certify through the verified `BVP1` solver (`ARiSCA`/`Kissat`). -/
+macro (name := cecDecideStx) "cec_decide"
+    cfg:optConfig types:(bvTypes)? : tactic => do
+  let `(Lean.Parser.Tactic.optConfig| $items:configItem*) := cfg | Macro.throwUnsupported
+  `(tactic| bv_decide_qbe $items* (cec := true) $[$types]?)
+
 /-- Upstream-fidelity `bv_decide_qbe` alias (disables `D1–D8`, keeping only `D0`). -/
 macro (name := bvDecideQbeUpstreamStx) "bv_decide_qbe_upstream"
     cfg:optConfig types:(bvTypes)? : tactic => do

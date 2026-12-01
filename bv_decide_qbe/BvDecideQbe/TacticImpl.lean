@@ -57,6 +57,12 @@ private def normalizeQbeConfigStx (item : Lean.Elab.ConfigEval.ConfigItem) : Ter
       | `(Parser.Term.structInstField| arisca := false) =>
         Unhygienic.run
           `(Parser.Term.structInstField| arisca := some false)
+      | `(Parser.Term.structInstField| cec := true) =>
+        Unhygienic.run
+          `(Parser.Term.structInstField| cec := some true)
+      | `(Parser.Term.structInstField| cec := false) =>
+        Unhygienic.run
+          `(Parser.Term.structInstField| cec := some false)
       | _ => field
     match src with
     | some s => Unhygienic.run `({ $s:term with $[$fields':structInstField],* })
@@ -92,8 +98,9 @@ def evalBvDecideQbe : Tactic := fun
     let mode ← resolveQbeMode qcfg.mode
     let backend ← resolveSolverBackend qcfg.backend
     let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
+    let defaultCec := bv_decide_qbe.cec.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg (defaultBackend := backend)
-      (defaultArisca := defaultArisca)
+      (defaultArisca := defaultArisca) (defaultCec := defaultCec)
     let bvCfg := qcfg.toBVDecideConfig
     let types ← elabBVDecideTypes types bvCfg
     liftMetaFinishingTactic fun g => do
@@ -126,8 +133,9 @@ def evalBvDecideQbeGrind : Grind.GrindTactic := fun
     let mode ← resolveQbeMode qcfg.mode
     let backend ← resolveSolverBackend qcfg.backend
     let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
+    let defaultCec := bv_decide_qbe.cec.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg (defaultBackend := backend)
-      (defaultArisca := defaultArisca)
+      (defaultArisca := defaultArisca) (defaultCec := defaultCec)
     let bvCfg ←
       if features.autoAcNf then
         resolveAutoAcNfGrind cfgStx qcfg.toBVDecideConfig g
@@ -169,8 +177,9 @@ def evalBvCutQbe : Tactic := fun
     let mode := qcfg.mode.getD .enhanced
     let backend ← resolveSolverBackend qcfg.backend
     let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
+    let defaultCec := bv_decide_qbe.cec.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg (inCut := true) (defaultBackend := backend)
-      (defaultArisca := defaultArisca)
+      (defaultArisca := defaultArisca) (defaultCec := defaultCec)
     let bvCfg := qcfg.toBVDecideConfig
     let types ← elabBVDecideTypes types bvCfg
     let g ← getMainGoal
