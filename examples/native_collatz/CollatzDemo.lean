@@ -40,7 +40,8 @@ private def runAttestedCollatz (fuelNat nNat : Nat) : MetaM Expr := do
   let fuelExpr := mkApp (mkConst ``UInt64.ofNat) (mkNatLit fuelNat)
   let procE := mkApp2 (mkConst ``collatzProc) nExpr fuelExpr
   let realE := mkConst ``CollatzDemo.hostCollatzReal
-  let (rc, hPost) ← LeanQbe.Attest.runAttested procE realE #[]
+  let (res, hPost) ← LeanQbe.Attest.runAttested procE realE #[]
+  let rc := res.rc
   unless rc == 1 do
     throwError "native_collatz: collatz_check({nNat}, {fuelNat}) returned {rc} (expected 1)"
   let rcE := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 1)

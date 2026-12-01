@@ -61,20 +61,20 @@ theorem lratX64_codeBlob_and_entry :
 /-- Closed operational RUP+del accepting witness (`rc = 1#64`) certifies DIMACS UNSAT. -/
 theorem lratX64_unsat_from_returns :
     ∃ cnf, parseDimacs nvDimacsBytes = some cnf ∧ cnf.Unsat := by
-  have hpost : lratPost #[nvDimacsBytes, nvLratAcceptBytes] 1#64 :=
+  have hpost : lratPost #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
     CodeImage.post_of_returns (lratX64_spec 512) lratDom_nvAccept lratX64_returns_accept
   exact hpost.2 rfl (by simp)
 
 /-- Closed operational non-RUP RAT accepting witness (`rc = 1#64`) certifies DIMACS UNSAT. -/
 theorem lratX64_rat_unsat_from_returns :
     ∃ cnf, parseDimacs nvRatDimacsBytes = some cnf ∧ cnf.Unsat := by
-  have hpost : lratPost #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+  have hpost : lratPost #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
     NativeProc.post_of_returns lratProc_x64_returns_rat_accept
   exact hpost.2 rfl (by rw [nvRatDimacsBytes_eq]; simp)
 
 /-- Closed operational rejecting witness (`rc = 0#64`) satisfies `lratPost`. -/
 theorem lratX64_reject_post :
-    lratPost #[nvDimacsBytes, nvLratRejectBytes] 0#64 :=
+    lratPost #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
   CodeImage.post_of_returns (lratX64_spec 512) lratDom_nvReject lratX64_returns_reject
 
 /-- Closed consistency, `False`-impossibility, per-input consistency, and totality for
@@ -85,10 +85,10 @@ theorem lratX64_consistent_and_total :
         (lratAbi 512) (fun _ _ => False)) ∧
     (¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512)
         (fun ins' _ => ins' ≠ #[nvDimacsBytes, nvLratAcceptBytes])) ∧
-    ∃ rc, lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes"
-        (lratAbi 512) #[nvDimacsBytes, nvLratAcceptBytes] rc ∧
-      (lratProc 512).Returns #[nvDimacsBytes, nvLratAcceptBytes] rc ∧
-      lratPost #[nvDimacsBytes, nvLratAcceptBytes] rc :=
+    ∃ obs, lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes"
+        (lratAbi 512) #[nvDimacsBytes, nvLratAcceptBytes] obs ∧
+      (lratProc 512).Returns #[nvDimacsBytes, nvLratAcceptBytes] obs ∧
+      lratPost #[nvDimacsBytes, nvLratAcceptBytes] obs :=
   ⟨lratX64_consistent,
    CodeImage.not_spec_false_of_returns lratDom_nvAccept lratX64_returns_accept,
    lratReal.consistent_input (P := lratProc 512) List.mem_cons_self lratDom_nvAccept,

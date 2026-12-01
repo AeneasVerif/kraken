@@ -4,6 +4,7 @@ import LeanQbe.T.Native.Portable
 import LeanQbe.T.Native.Image
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.WPLemmas
+import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Image
 
@@ -141,11 +142,12 @@ def toyRun (entry : String) (args : List (BitVec 64)) (rc : BitVec 64) : Prop :=
 /-- Toy machine: a run of `entry` happens on ANY conforming arena (the loader chooses where the
 buffers live), so entry points that return pointers are genuinely nondeterministic. -/
 def toyExec (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs)
-    (rc : BitVec 64) : Prop :=
+    (obs : NativeObs) : Prop :=
   img = toyImg ∧ ∃ (inBufs scrBufs : List (BitVec 64 × List UInt8)) (m : Mem 64),
     ArenaMatchesInputs inBufs ins ∧ ArenaMatchesScratch scrBufs abi.scratch ∧
     ArenaNoWrap inBufs ∧ ArenaNoWrap scrBufs ∧ (arenaMem inBufs ⋆ arenaMem scrBufs) m ∧
-    toyRun entry (abi.args.toList.map (evalNativeArg inBufs scrBufs)) rc
+    toyRun entry (abi.args.toList.map (evalNativeArg inBufs scrBufs)) obs.rc ∧
+    ArenaReadsOuts m scrBufs abi.outs obs.outs
 
 def toySem : NativeSem := NativeSem.ofExec .x86_64 (fun _ _ _ _ => True) toyExec
 
@@ -161,10 +163,10 @@ private theorem toy_body_run {fn : Sym} {args : List NativeArg}
     (hmem : (⟨fn, nativeSig args, [i64], body⟩ : Fn) ∈ toyMod.fns)
     (inBufs scrBufs : List (BitVec 64 × List UInt8)) :
     (∃ rc, toyRun fn (args.map (evalNativeArg inBufs scrBufs)) rc) ∧
-    ∀ (m : Mem 64) (Q : BitVec 64 → Prop),
-      Func.wp toyEnv body (nativeArgs inBufs scrBufs args) m (fun rets _ => Q rets.1)
+    ∀ (m : Mem 64) (Q : BitVec 64 → Mem 64 → Prop),
+      Func.wp toyEnv body (nativeArgs inBufs scrBufs args) m (fun rets m' => Q rets.1 m')
         (fun _ _ _ _ => False) →
-      ∀ rc, toyRun fn (args.map (evalNativeArg inBufs scrBufs)) rc → Q rc := by
+      ∀ rc, toyRun fn (args.map (evalNativeArg inBufs scrBufs)) rc → Q rc m := by
   match args, body, hmem with
   | [], body, hmem =>
     simp only [toyMod, toyIdFn, toySevenFn, List.mem_cons, List.not_mem_nil, or_false] at hmem
@@ -190,6 +192,72 @@ private theorem toy_body_run {fn : Sym} {args : List NativeArg}
     simp only [toyMod, toyIdFn, toySevenFn, List.mem_cons, List.not_mem_nil, or_false] at hmem
     rcases hmem with h | h <;> cases h
 
+private theorem arenaMem_elem_sep :
+    ∀ (bufs : List (BitVec 64 × List UInt8)) (j : Nat) (hj : j < bufs.length) (m : Mem 64),
+      arenaMem bufs m → ∃ R, (Eq (bufs[j].2.At bufs[j].1) ⋆ R) m
+  | [], j, hj, _, _ => absurd hj (by simp)
+  | (p, bs) :: rest, 0, _, _, hm => ⟨arenaMem rest, hm⟩
+  | (p, bs) :: rest, j + 1, hj, m, hm => by
+    obtain ⟨m1, m2, hm12, hd, hm1, hrest⟩ := sep_iff.mp hm
+    have hj' : j < rest.length := by simpa using hj
+    obtain ⟨R, hr⟩ := arenaMem_elem_sep rest j hj' m2 hrest
+    refine ⟨Eq (bs.At p) ⋆ R, ?_⟩
+    have hm' : (Eq (bs.At p) ⋆ (Eq (rest[j].2.At rest[j].1) ⋆ R)) m :=
+      sep_iff.mpr ⟨m1, m2, hm12, hd, hm1, hr⟩
+    rw [sep_comm, sep_assoc] at hm'
+    simpa [sep_comm] using hm'
+
+private theorem arenaReadsOuts_of_arenaMem {inBufs scrBufs : List (BitVec 64 × List UInt8)}
+    {abi : NativeAbi} {m : Mem 64}
+    (houtsWf : abi.outsWellFormed = true)
+    (hsc : ArenaMatchesScratch scrBufs abi.scratch)
+    (hnws : ArenaNoWrap scrBufs)
+    (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m) :
+    ArenaReadsOuts m scrBufs abi.outs
+      (abi.outs.map fun (j, len) => (scrBufs.getD j (0#64, [])).2.take len) := by
+  refine ⟨by simp, fun k hk => ?_⟩
+  obtain ⟨hj, hle⟩ := NativeAbi.outsWellFormed_bound houtsWf hk
+  obtain ⟨hlenS, hgetS⟩ := hsc
+  have hjL : abi.outs[k].1 < scrBufs.length := by omega
+  have hscrk := hgetS abi.outs[k].1 hj
+  have hlenBs : scrBufs[abi.outs[k].1].2.length = abi.scratch[abi.outs[k].1] := by
+    rw [hscrk, List.length_replicate]
+  have hnwj : scrBufs[abi.outs[k].1].1.toNat + scrBufs[abi.outs[k].1].2.length < 2 ^ 64 :=
+    hnws _ (List.getElem_mem hjL)
+  rw [sep_comm] at hm
+  obtain ⟨mS, mI, hu, hd, hmS, _⟩ := sep_iff.mp hm
+  obtain ⟨R, hmElem⟩ := arenaMem_elem_sep scrBufs abi.outs[k].1 hjL mS hmS
+  have hmBig : (Eq (scrBufs[abi.outs[k].1].2.At scrBufs[abi.outs[k].1].1) ⋆ (R ⋆ Eq mI)) m := by
+    rw [← sep_assoc]; exact sep_iff.mpr ⟨_, _, hu, hd, hmElem, rfl⟩
+  let bs := scrBufs[abi.outs[k].1].2
+  let len := abi.outs[k].2
+  have hcat : bs = bs.take len ++ bs.drop len := (List.take_append_drop len bs).symm
+  have htakeLen : (bs.take len).length = len := by
+    dsimp only [bs, len]
+    rw [List.length_take, Nat.min_eq_left (hlenBs.symm ▸ hle)]
+  have hlenBound : (bs.take len).length + (bs.drop len).length ≤ 2 ^ 64 := by
+    dsimp only [bs]
+    rw [List.length_take, List.length_drop]
+    omega
+  have hsplit : Eq (bs.At scrBufs[abi.outs[k].1].1) =
+      (Eq ((bs.take len).At scrBufs[abi.outs[k].1].1) ⋆
+       Eq ((bs.drop len).At (scrBufs[abi.outs[k].1].1 + BitVec.ofNat 64 len))) := by
+    have hAt : bs.At scrBufs[abi.outs[k].1].1 =
+        (bs.take len ++ bs.drop len).At scrBufs[abi.outs[k].1].1 :=
+      congrArg (·.At scrBufs[abi.outs[k].1].1) hcat
+    rw [hAt]
+    have e := Mem.At_append_sep (bs.take len) (bs.drop len) scrBufs[abi.outs[k].1].1 hlenBound
+    rwa [htakeLen] at e
+  have hmTake : (Eq ((bs.take len).At scrBufs[abi.outs[k].1].1) ⋆
+      (Eq ((bs.drop len).At (scrBufs[abi.outs[k].1].1 + BitVec.ofNat 64 len)) ⋆
+        (R ⋆ Eq mI))) m := by
+    rw [← sep_assoc, ← hsplit]; exact hmBig
+  have hld := loadBytes_sep_At (by simp [htakeLen]; omega) hmTake
+  have hget : scrBufs.getD abi.outs[k].1 (0#64, []) = scrBufs[abi.outs[k].1] := by
+    simp [List.getD, hjL]
+  simp only [Array.getElem_map, hget]
+  simpa [htakeLen] using hld
+
 /-- **Generic lift at toy scale**: every `QbeCallSpec` of an exported toy function, for ANY
 ABI, domain and postcondition, is a machine-level `CodeImage.Spec` of the loaded image. -/
 theorem toy_lift {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost}
@@ -199,14 +267,26 @@ theorem toy_lift {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePo
   obtain ⟨body, hmem, _, harena, hwp⟩ := h
   refine ⟨⟨rfl, toyImg_entry hfn, hscr⟩,
     fun ins hd => NativeAbi.wellFormed_of_guardDom (harena ins hd), trivial,
-    fun ins hd => ?_, fun ins rc hd hex => ?_⟩
+    fun ins hd => ?_, fun ins obs hd hex => ?_⟩
   · obtain ⟨inBufs, scrBufs, m, hin, hsc, hnwi, hnws, hm⟩ :=
       exists_arena_of_nativeArenaDom (Nat.le_refl _) (harena ins hd)
     obtain ⟨rc, hrun⟩ := (toy_body_run hmem inBufs scrBufs).1
-    exact ⟨rc, rfl, inBufs, scrBufs, m, hin, hsc, hnwi, hnws, hm, hrun⟩
-  · obtain ⟨_, inBufs, scrBufs, m, hin, hsc, hnwi, hnws, hm, hrun⟩ := hex
-    exact (toy_body_run hmem inBufs scrBufs).2 m (post ins)
-      (hwp ins hd inBufs scrBufs hin hsc hnwi hnws m hm) rc hrun
+    have houtsWf := NativeAbi.outsWellFormed_of_scratchWellFormed hscr
+    let outs := abi.outs.map fun (j, len) => (scrBufs.getD j (0#64, [])).2.take len
+    have hreads := arenaReadsOuts_of_arenaMem houtsWf hsc hnws hm
+    exact ⟨⟨rc, outs⟩, rfl, inBufs, scrBufs, m, hin, hsc, hnwi, hnws, hm, hrun, hreads⟩
+  · obtain ⟨_, inBufs, scrBufs, m, hin, hsc, hnwi, hnws, hm, hrun, hreads⟩ := hex
+    have hwp' : Func.wp toyEnv body (nativeArgs inBufs scrBufs abi.args.toList) m
+        (fun rets m' => ∃ outs, ArenaReadsOuts m' scrBufs abi.outs outs ∧
+          post ins ⟨rets.1, outs⟩) (fun _ _ _ _ => False) :=
+      hwp ins hd inBufs scrBufs hin hsc hnwi hnws m hm
+    exact (toy_body_run hmem inBufs scrBufs).2 m
+      (fun rc m' => ∃ outs', ArenaReadsOuts m' scrBufs abi.outs outs' ∧ post ins ⟨rc, outs'⟩)
+      hwp' obs.rc hrun |>.elim fun outs' ⟨hreads', hp⟩ => by
+        have heq : outs' = obs.outs := hreads'.unique hreads
+        rcases obs with ⟨rc, outs⟩
+        dsimp only at heq ⊢
+        rwa [← heq]
 
 /-- One realization: one image, two exports, any number of procedures. -/
 def toyReal : Realization toySemOf toyUnit where
@@ -235,21 +315,22 @@ private theorem size_pos_of_dom {abi : NativeAbi} {ins : NativeInputs}
     have := Array.mem_of_getElem? ha
     simpa using this
   rcases h0 with h0 | h0
-  · simpa using hwf.2 _ (hmem _ h0)
-  · simpa using hwf.2 _ (hmem _ h0)
+  · simpa using hwf.2.1 _ (hmem _ h0)
+  · simpa using hwf.2.1 _ (hmem _ h0)
 
 /-- `toy_id` called with the byte length of input buffer `0`. -/
 def toyLenAbi : NativeAbi := NativeAbi.ofArgs #[.len 0]
 
-def toyLenPost : NativePost := fun ins rc => rc = BitVec.ofNat 64 (ins.getD 0 []).length
+def toyLenPost : NativePost := fun ins obs => obs.rc = BitVec.ofNat 64 (ins.getD 0 []).length
 
 theorem toyLen_spec :
     QbeCallSpec toyUnit "toy_id" toyLenAbi (nativeArenaDom toyLenAbi) toyLenPost := by
   refine ⟨toyIdFn.body, List.mem_cons_self, by decide, fun _ h => h,
     fun ins hdom inBufs scrBufs hin _ _ _ m _ => ?_⟩
   have hpos : 0 < ins.size := size_pos_of_dom (Or.inl rfl) hdom
-  simp only [Func.wp, toyIdFn, wp_ret, vals, Arg.val, toyLenPost]
-  exact congrArg (fun bs : List UInt8 => BitVec.ofNat 64 bs.length) (snd_getD_of_matches hin hpos)
+  simp only [Func.wp, toyIdFn, wp_ret, vals, Arg.val]
+  exact ⟨#[], ArenaReadsOuts.empty,
+    congrArg (fun bs : List UInt8 => BitVec.ofNat 64 bs.length) (snd_getD_of_matches hin hpos)⟩
 
 def toyLenProc : NativeProc :=
   { unit := toyUnit, fn := "toy_id", abi := toyLenAbi, dom := nativeArenaDom toyLenAbi
@@ -259,7 +340,7 @@ def toyLenProc : NativeProc :=
 places the arena. All the contract can say is that the buffer does not wrap around. -/
 def toyPtrAbi : NativeAbi := NativeAbi.ofArgs #[.ptr 0]
 
-def toyPtrPost : NativePost := fun ins rc => rc.toNat + (ins.getD 0 []).length < 2 ^ 64
+def toyPtrPost : NativePost := fun ins obs => obs.rc.toNat + (ins.getD 0 []).length < 2 ^ 64
 
 theorem toyPtr_spec :
     QbeCallSpec toyUnit "toy_id" toyPtrAbi (nativeArenaDom toyPtrAbi) toyPtrPost := by
@@ -271,7 +352,8 @@ theorem toyPtr_spec :
   have hsnd : inBufs[0].2 = ins.getD 0 [] := by
     rw [← h1]; exact snd_getD_of_matches hin hpos
   have hnw0 := hnw inBufs[0] (List.getElem_mem hi')
-  simp only [Func.wp, toyIdFn, wp_ret, vals, Arg.val, toyPtrPost]
+  simp only [Func.wp, toyIdFn, wp_ret, vals, Arg.val]
+  refine ⟨#[], ArenaReadsOuts.empty, ?_⟩
   show (inBufs.getD 0 (0#64, [])).1.toNat + (ins.getD 0 []).length < 2 ^ 64
   rw [h1, ← hsnd]
   exact hnw0
@@ -285,14 +367,15 @@ def toySevenAbi : NativeAbi := NativeAbi.ofArgs #[] #[64]
 
 theorem toySeven_spec :
     QbeCallSpec toyUnit "toy_seven" toySevenAbi (nativeArenaDom toySevenAbi)
-      (fun _ rc => rc = 7#64) := by
+      (fun _ obs => obs.rc = 7#64) := by
   refine ⟨toySevenFn.body, List.mem_cons_of_mem _ List.mem_cons_self, by decide, fun _ h => h,
     fun ins _ inBufs scrBufs _ _ _ _ m _ => ?_⟩
-  simp [Func.wp, toySevenFn, vals, Arg.val]
+  simp only [Func.wp, toySevenFn, wp_ret, vals, Arg.val]
+  exact ⟨#[], ArenaReadsOuts.empty, trivial⟩
 
 def toySevenProc : NativeProc :=
   { unit := toyUnit, fn := "toy_seven", abi := toySevenAbi, dom := nativeArenaDom toySevenAbi
-    post := fun _ rc => rc = 7#64, spec := toySeven_spec }
+    post := fun _ obs => obs.rc = 7#64, spec := toySeven_spec }
 
 /-! ## 6. End to End: Machine Run -> `Returns` -> Postcondition -/
 
@@ -317,15 +400,17 @@ private theorem toy_arena_at (p : BitVec 64) (bs : List UInt8) (scratch : Scratc
 
 theorem toyLen_machine_run (p : BitVec 64) (bs : List UInt8)
     (hp : p.toNat + bs.length < 2 ^ 64) :
-    toyImg.Returns toySem "toy_id" toyLenAbi #[bs] (BitVec.ofNat 64 bs.length) := by
+    toyImg.Returns toySem "toy_id" toyLenAbi #[bs] { rc := BitVec.ofNat 64 bs.length } := by
   obtain ⟨scrBufs, m, hin, hsc, hnwi, hnws, hm⟩ := toy_arena_at p bs toyLenAbi.scratch rfl hp
-  exact ⟨rfl, [(p, bs)], scrBufs, m, hin, hsc, hnwi, hnws, hm, Or.inl ⟨rfl, _, rfl, rfl⟩⟩
+  exact ⟨rfl, [(p, bs)], scrBufs, m, hin, hsc, hnwi, hnws, hm,
+    Or.inl ⟨rfl, _, rfl, rfl⟩, ArenaReadsOuts.empty⟩
 
 theorem toyPtr_machine_run (p : BitVec 64) (bs : List UInt8)
     (hp : p.toNat + bs.length < 2 ^ 64) :
-    toyImg.Returns toySem "toy_id" toyPtrAbi #[bs] p := by
+    toyImg.Returns toySem "toy_id" toyPtrAbi #[bs] { rc := p } := by
   obtain ⟨scrBufs, m, hin, hsc, hnwi, hnws, hm⟩ := toy_arena_at p bs toyPtrAbi.scratch rfl hp
-  exact ⟨rfl, [(p, bs)], scrBufs, m, hin, hsc, hnwi, hnws, hm, Or.inl ⟨rfl, _, rfl, rfl⟩⟩
+  exact ⟨rfl, [(p, bs)], scrBufs, m, hin, hsc, hnwi, hnws, hm,
+    Or.inl ⟨rfl, _, rfl, rfl⟩, ArenaReadsOuts.empty⟩
 
 /-- The input the hook would build: one `SizedBytes` literal (`01 02 03`). -/
 def toyInsLit : Array SizedBytes := #[⟨3, 0x01030201⟩]
@@ -338,12 +423,12 @@ theorem toyLen_dom : toyLenProc.dom (sizedInputs toyInsLit) = true :=
   nativeArenaDom_of_sized (by decide)
 
 /-- What the hook mints (here: proved from the toy machine run via `Realization.returns`). -/
-theorem toyLen_returns : toyLenProc.Returns (sizedInputs toyInsLit) 3#64 :=
+theorem toyLen_returns : toyLenProc.Returns (sizedInputs toyInsLit) { rc := 3#64 } :=
   toyReal.returns (P := toyLenProc) (by decide) toyLen_dom
     (toyIns_eq ▸ toyLen_machine_run 0x1000#64 [1, 2, 3] (by decide))
 
 /-- What the caller gets back: the postcondition at the observed value. -/
-theorem toyLen_post : toyLenPost (sizedInputs toyInsLit) 3#64 :=
+theorem toyLen_post : toyLenPost (sizedInputs toyInsLit) { rc := 3#64 } :=
   NativeProc.post_of_returns toyLen_returns
 
 /-- `Realization.consistent`: no vacuous contract exists for the realized procedure. -/
@@ -352,14 +437,14 @@ theorem toyLen_consistent :
   toyReal.consistent (P := toyLenProc) (by decide) toyLen_dom
 
 /-- A wrong observation is refutable: `Returns` is not trivially true. -/
-theorem toyLen_not_returns_4 : ¬ toyLenProc.Returns (sizedInputs toyInsLit) 4#64 :=
+theorem toyLen_not_returns_4 : ¬ toyLenProc.Returns (sizedInputs toyInsLit) { rc := 4#64 } :=
   fun h => by
-    have h' : toyLenPost (sizedInputs toyInsLit) 4#64 := NativeProc.post_of_returns h
+    have h' : toyLenPost (sizedInputs toyInsLit) { rc := 4#64 } := NativeProc.post_of_returns h
     rw [toyIns_eq] at h'
     exact absurd h' (by simp [toyLenPost])
 
 /-- Out-of-domain inputs (here: no input buffer for `.len 0`) never enter the judgment. -/
-theorem toyLen_out_of_dom (rc : BitVec 64) : ¬ toyLenProc.Returns #[] rc :=
+theorem toyLen_out_of_dom (obs : NativeObs) : ¬ toyLenProc.Returns #[] obs :=
   fun h => absurd (NativeProc.dom_of_returns h) (by decide)
 
 /-- Why the `dom` conjunct is needed: with an empty domain even the `False` postcondition has a
@@ -371,14 +456,14 @@ theorem empty_dom_spec_false :
 
 /-- The second entry point of the same image, through the same realization. -/
 theorem toySeven_total :
-    ∃ rc, toyImg.Returns toySem "toy_seven" toySevenAbi #[] rc ∧
-      toySevenProc.Returns #[] rc ∧ rc = 7#64 :=
+    ∃ obs, toyImg.Returns toySem "toy_seven" toySevenAbi #[] obs ∧
+      toySevenProc.Returns #[] obs ∧ obs.rc = 7#64 :=
   toyReal.exists_returns (P := toySevenProc) (by decide) (by decide)
 
 /-- Weakening the stated postcondition changes neither the observation judgment nor its proofs. -/
 theorem toyLen_weaken_returns :
-    (toyLenProc.weaken (post' := fun _ rc => rc.toNat < 2 ^ 64)
-      (fun _ rc _ _ => rc.isLt)).Returns (sizedInputs toyInsLit) 3#64 :=
+    (toyLenProc.weaken (post' := fun _ obs => obs.rc.toNat < 2 ^ 64)
+      (fun _ obs _ _ => obs.rc.isLt)).Returns (sizedInputs toyInsLit) { rc := 3#64 } :=
   (NativeProc.returns_weaken_iff toyLenProc _ _ _).mpr toyLen_returns
 
 /-- Compiler-facing bridge: a body-level contract is a contract of the sound environment
@@ -394,20 +479,23 @@ theorem toyLen_spec_withBodies :
 the buffer at different addresses). Both are `Returns` observations, both satisfy the
 postcondition, and nothing contradictory follows. -/
 theorem toyPtr_nondet :
-    toyPtrProc.Returns #[[1, 2, 3]] 0x1000#64 ∧ toyPtrProc.Returns #[[1, 2, 3]] 0x2000#64 ∧
-      (0x1000#64 : BitVec 64) ≠ 0x2000#64 ∧
-      toyPtrPost #[[1, 2, 3]] 0x1000#64 ∧ toyPtrPost #[[1, 2, 3]] 0x2000#64 := by
+    toyPtrProc.Returns #[[1, 2, 3]] { rc := 0x1000#64 } ∧
+      toyPtrProc.Returns #[[1, 2, 3]] { rc := 0x2000#64 } ∧
+      ({ rc := 0x1000#64 } : NativeObs) ≠ { rc := 0x2000#64 } ∧
+      toyPtrPost #[[1, 2, 3]] { rc := 0x1000#64 } ∧
+      toyPtrPost #[[1, 2, 3]] { rc := 0x2000#64 } := by
   have hdom : toyPtrProc.dom #[[1, 2, 3]] = true := by decide
   have h1 := toyReal.returns (P := toyPtrProc) (by decide) hdom
     (toyPtr_machine_run 0x1000#64 [1, 2, 3] (by decide))
   have h2 := toyReal.returns (P := toyPtrProc) (by decide) hdom
     (toyPtr_machine_run 0x2000#64 [1, 2, 3] (by decide))
-  exact ⟨h1, h2, by decide, NativeProc.post_of_returns h1, NativeProc.post_of_returns h2⟩
+  exact ⟨h1, h2, (fun h => by cases h),
+    NativeProc.post_of_returns h1, NativeProc.post_of_returns h2⟩
 
 /-- `Returns` does not pin the return value: no contract of `toyPtrProc` can force `rc = 0x1000`. -/
 theorem toyPtr_not_deterministic :
     ¬ QbeCallSpec toyUnit "toy_id" toyPtrAbi (nativeArenaDom toyPtrAbi)
-      (fun _ rc => rc = 0x1000#64) :=
+      (fun _ obs => obs.rc = 0x1000#64) :=
   fun h => absurd (toyPtr_nondet.2.1.2 _ h) (by decide)
 
 /-! ## 8. `std3` Audit of Every New Headline Theorem -/

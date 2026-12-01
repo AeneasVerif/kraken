@@ -139,9 +139,9 @@ public theorem collatzMod_ok : ModuleOk collatzEnv collatzMod :=
 @[expose] public def collatzDom (n fuel : UInt64) : NativeDom :=
   nativeArenaDom (collatzAbi n fuel)
 
-/-- Soundness postcondition: `rc = 1#64` implies `collatzReachesOne fuel.toNat n.toNat`. -/
+/-- Soundness postcondition: `obs.rc = 1#64` implies `collatzReachesOne fuel.toNat n.toNat`. -/
 @[expose] public def collatzPost (n fuel : UInt64) : NativePost :=
-  fun _ rc => rc = 1#64 → collatzReachesOne fuel.toNat n.toNat
+  fun _ obs => obs.rc = 1#64 → collatzReachesOne fuel.toNat n.toNat
 
 /-- Arch-free `QbeCallSpec` proof for `collatz_check`. -/
 public theorem collatz_callSpec (n fuel : UInt64) :
@@ -149,7 +149,8 @@ public theorem collatz_callSpec (n fuel : UInt64) :
       (collatzPost n fuel) := by
   refine ⟨collatzCheckFn.body, List.mem_cons_self, rfl, fun _ h => h, ?_⟩
   intro _ _ _ _ _ _ _ _ m _
-  exact collatzCheck_wp collatzEnv n.toBitVec fuel.toBitVec m _ _ (fun _ h => h)
+  exact collatzCheck_wp collatzEnv n.toBitVec fuel.toBitVec m _ _
+    fun _ h => ⟨#[], ArenaReadsOuts.empty, fun h1 => h h1⟩
 
 /-- Arch-free `NativeProc` for `collatz_check(n, fuel)`. -/
 @[expose] public def collatzProc (n fuel : UInt64) : NativeProc where

@@ -88,13 +88,13 @@ private theorem size_pos_of_len0 {abi : NativeAbi} {ins : NativeInputs}
     (hdom : nativeArenaDom abi maxNativeArenaBytes ins = true) : 0 < ins.size := by
   have hwf := NativeAbi.wellFormed_of_guardDom hdom
   simp only [NativeAbi.wellFormed, Bool.and_eq_true, List.all_eq_true] at hwf
-  simpa using hwf.2 _ h0
+  simpa using hwf.2.1 _ h0
 
 /-- `scale(x) = x + x`, called with the byte length of input buffer `0`. -/
 def scaleAbi : NativeAbi := NativeAbi.ofArgs #[.len 0]
 
-def scalePost : NativePost := fun ins rc =>
-  rc = BitVec.ofNat 64 (ins.getD 0 []).length + BitVec.ofNat 64 (ins.getD 0 []).length
+def scalePost : NativePost := fun ins obs =>
+  obs.rc = BitVec.ofNat 64 (ins.getD 0 []).length + BitVec.ofNat 64 (ins.getD 0 []).length
 
 theorem scale_spec :
     QbeCallSpec certUnit "scale" scaleAbi (nativeArenaDom scaleAbi) scalePost := by
@@ -103,6 +103,7 @@ theorem scale_spec :
   have hpos : 0 < ins.size := size_pos_of_len0 (by simp [scaleAbi, NativeAbi.ofArgs]) hdom
   refine scale_wp (xs := nativeArgs inBufs scrBufs [.len 0]) ?_
   have hb := snd_getD_of_matches hin hpos
+  refine ⟨#[], ArenaReadsOuts.empty, ?_⟩
   change BitVec.ofNat 64 (inBufs.getD 0 (0#64, [])).2.length +
       BitVec.ofNat 64 (inBufs.getD 0 (0#64, [])).2.length =
     BitVec.ofNat 64 (ins.getD 0 []).length + BitVec.ofNat 64 (ins.getD 0 []).length
@@ -116,7 +117,7 @@ def scaleProc : NativeProc :=
 zeroed 8-byte scratch cell and the byte length of input buffer `0`, it returns that length. -/
 def incAbi : NativeAbi := NativeAbi.ofArgs #[.scratchPtr 0, .len 0] #[8]
 
-def incPost : NativePost := fun ins rc => rc = BitVec.ofNat 64 (ins.getD 0 []).length
+def incPost : NativePost := fun ins obs => obs.rc = BitVec.ofNat 64 (ins.getD 0 []).length
 
 theorem inc_spec : QbeCallSpec certUnit "inc" incAbi (nativeArenaDom incAbi) incPost := by
   refine ⟨fnInc.body, List.mem_cons_self, by decide, fun _ h => h,
@@ -129,7 +130,7 @@ theorem inc_spec : QbeCallSpec certUnit "inc" incAbi (nativeArenaDom incAbi) inc
   · have hz : b = List.replicate 8 0 := hget 0 (by decide)
     subst hz
     refine inc_wp (xs := nativeArgs inBufs [(p, List.replicate 8 0)] [.scratchPtr 0, .len 0])
-      ⟨0#64, arenaMem inBufs, ?_, fun m' _ => ?_⟩
+      ⟨0#64, arenaMem inBufs, ?_, fun m' _ => ⟨#[], ArenaReadsOuts.empty, ?_⟩⟩
     · rw [sep_comm]
       change (arenaMem inBufs ⋆ Eq ((List.replicate 8 (0 : UInt8)).At p)) m
       simpa only [arenaMem, Std.ExtHashMap.sep_emp] using hm
@@ -191,47 +192,47 @@ theorem inc_consistent {img : CodeImage} (hbuild : Built armCert.code img) :
   (certReal hbuild).consistent (P := incProc) (inc_exported hbuild) inc_dom
 
 /-- Every value a machine run of `scale` returns on a 3-byte input is `6`. -/
-theorem scale_returns_6 {img : CodeImage} (hbuild : Built armCert.code img) {rc : BitVec 64}
+theorem scale_returns_6 {img : CodeImage} (hbuild : Built armCert.code img) {obs : NativeObs}
     (r : (certReal hbuild).image.Returns (pinnedSem (certReal hbuild).host) "scale" scaleAbi
-      insABC rc) :
-    scaleProc.Returns insABC rc ∧ rc = 6#64 := by
+      insABC obs) :
+    scaleProc.Returns insABC obs ∧ obs.rc = 6#64 := by
   have h := (certReal hbuild).returns (P := scaleProc) (scale_exported hbuild) scale_dom r
   exact ⟨h, NativeProc.post_of_returns h⟩
 
 /-- Every value a machine run of `inc` returns on a 3-byte input is `3`. -/
-theorem inc_returns_3 {img : CodeImage} (hbuild : Built armCert.code img) {rc : BitVec 64}
+theorem inc_returns_3 {img : CodeImage} (hbuild : Built armCert.code img) {obs : NativeObs}
     (r : (certReal hbuild).image.Returns (pinnedSem (certReal hbuild).host) "inc" incAbi
-      insABC rc) :
-    incProc.Returns insABC rc ∧ rc = 3#64 := by
+      insABC obs) :
+    incProc.Returns insABC obs ∧ obs.rc = 3#64 := by
   have h := (certReal hbuild).returns (P := incProc) (inc_exported hbuild) inc_dom r
   exact ⟨h, NativeProc.post_of_returns h⟩
 
 /-- A machine run of each entry exists under the pinned semantics and returns the specified
 value: the realization is not vacuous. -/
 theorem both_entries_run {img : CodeImage} (hbuild : Built armCert.code img) :
-    (∃ rc, img.Returns (pinnedSem (certReal hbuild).host) "scale" scaleAbi insABC rc ∧
-      rc = 6#64) ∧
-    (∃ rc, img.Returns (pinnedSem (certReal hbuild).host) "inc" incAbi insABC rc ∧
-      rc = 3#64) := by
-  obtain ⟨rc₁, hr₁, _, hp₁⟩ :=
+    (∃ obs, img.Returns (pinnedSem (certReal hbuild).host) "scale" scaleAbi insABC obs ∧
+      obs.rc = 6#64) ∧
+    (∃ obs, img.Returns (pinnedSem (certReal hbuild).host) "inc" incAbi insABC obs ∧
+      obs.rc = 3#64) := by
+  obtain ⟨obs₁, hr₁, _, hp₁⟩ :=
     (certReal hbuild).exists_returns (P := scaleProc) (scale_exported hbuild) scale_dom
-  obtain ⟨rc₂, hr₂, _, hp₂⟩ :=
+  obtain ⟨obs₂, hr₂, _, hp₂⟩ :=
     (certReal hbuild).exists_returns (P := incProc) (inc_exported hbuild) inc_dom
-  exact ⟨⟨rc₁, hr₁, hp₁⟩, ⟨rc₂, hr₂, hp₂⟩⟩
+  exact ⟨⟨obs₁, hr₁, hp₁⟩, ⟨obs₂, hr₂, hp₂⟩⟩
 
 /-- The `LinkedCertScc` realization serves the same procedures. -/
 theorem scale_returns_6_scc {img : CodeImage} (hbuild : Built armCertScc.code img)
-    {rc : BitVec 64}
+    {obs : NativeObs}
     (r : (certRealScc hbuild).image.Returns (pinnedSem (certRealScc hbuild).host) "scale"
-      scaleAbi insABC rc) : rc = 6#64 :=
+      scaleAbi insABC obs) : obs.rc = 6#64 :=
   NativeProc.post_of_returns
     ((certRealScc hbuild).returns (P := scaleProc) List.mem_cons_self scale_dom r)
 
 /-- A `Returns` fact under the pinned semantics is a statement about the image bytes: the run
 starts in `img` loaded as the pinned host, with a sound literal-pool table. -/
 theorem returns_states_loaded_image {hostOf : Int64 → _root_.Host} {img : CodeImage}
-    {entry : String} {abi : NativeAbi} {ins : NativeInputs} {rc : BitVec 64}
-    (r : img.Returns (pinnedSem hostOf) entry abi ins rc) :
+    {entry : String} {abi : NativeAbi} {ins : NativeInputs} {obs : NativeObs}
+    (r : img.Returns (pinnedSem hostOf) entry abi ins obs) :
     ∃ base : Int64, Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img base (hostOf base) ∧
       ∃ poolAddr, Arm64PoolSound img.text poolAddr := by
   obtain ⟨base, hload⟩ := pinnedSem_returns_loaded r

@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Amd64.Native.Realize
+import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
@@ -59,11 +60,11 @@ def cellAbi (v : UInt64) : NativeAbi := .ofArgs #[.scratchPtr 0, .imm v] #[8]
 def cellDom (v : UInt64) : NativeDom := nativeArenaDom (cellAbi v)
 
 /-- `bump` on a zero cell returns the increment. -/
-def bumpPost (d : UInt64) : NativePost := fun _ rc => rc = d.toBitVec
+def bumpPost (d : UInt64) : NativePost := fun _ obs => obs.rc = d.toBitVec
 
 /-- `doubleBump` on a zero cell returns `x + (x + (x + 1))`. -/
-def doubleBumpPost (x : UInt64) : NativePost := fun _ rc =>
-  rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64))
+def doubleBumpPost (x : UInt64) : NativePost := fun _ obs =>
+  obs.rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64))
 
 private theorem scratch_one {scrBufs : List (BitVec 64 × List UInt8)}
     (h : ArenaMatchesScratch scrBufs #[8]) : ∃ p, scrBufs = [(p, List.replicate 8 0)] := by
@@ -89,8 +90,8 @@ theorem bump_callSpec (d : UInt64) :
   intro ins _ inBufs scrBufs _ hscr _ _ m hm
   obtain ⟨p, rfl⟩ := scratch_one hscr
   refine twoChunkMod_wp fnBump List.mem_cons_self _ m _ _ ?_
-  exact ⟨0#64, arenaMem inBufs, arena_cell hm, fun _ _ => by
-    change 0#64 + d.toBitVec = d.toBitVec; rw [BitVec.zero_add]⟩
+  exact ⟨0#64, arenaMem inBufs, arena_cell hm, fun _ _ => ⟨#[], ArenaReadsOuts.empty, by
+    change 0#64 + d.toBitVec = d.toBitVec; rw [BitVec.zero_add]⟩⟩
 
 theorem doubleBump_callSpec (x : UInt64) :
     QbeCallSpec twoUnit "doubleBump" (cellAbi x) (cellDom x) (doubleBumpPost x) := by
@@ -98,9 +99,9 @@ theorem doubleBump_callSpec (x : UInt64) :
   intro ins _ inBufs scrBufs _ hscr _ _ m hm
   obtain ⟨p, rfl⟩ := scratch_one hscr
   refine twoChunkMod_wp fnDoubleBump (List.mem_cons_of_mem _ List.mem_cons_self) _ m _ _ ?_
-  exact ⟨0#64, arenaMem inBufs, arena_cell hm, fun _ _ => by
+  exact ⟨0#64, arenaMem inBufs, arena_cell hm, fun _ _ => ⟨#[], ArenaReadsOuts.empty, by
     change 0#64 + x.toBitVec + (0#64 + x.toBitVec + (x.toBitVec + 1#64)) = _
-    rw [BitVec.zero_add]⟩
+    rw [BitVec.zero_add]⟩⟩
 
 def bumpProc (d : UInt64) : NativeProc :=
   { unit := twoUnit, fn := "bump", abi := cellAbi d, dom := cellDom d, post := bumpPost d
@@ -125,7 +126,7 @@ example : twoCert.numChunks = 2 := rfl
 /-- The same certificate as a `LinkedCertScc`. -/
 noncomputable def twoCertScc :
     LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean twoChunkMod :=
-  LinkedCertScc.ofLinkedCert twoCert rfl (by t_kernel_rfl)
+  LinkedCertScc.ofLinkedCert twoCert rfl (by exact Eq.refl true)
 
 theorem twoCertScc_allAcyc : twoCertScc.AllAcyc :=
   LinkedCertScc.allAcyc_ofLinkedCert twoCert rfl _
@@ -165,24 +166,24 @@ variable (img : CodeImage)
   (hbuild : assembleX64CodeImage .allRel32 twoExports twoCert.code = .ok img)
 
 /-- Entry 1: every machine-level return value of `bump` is a `NativeProc.Returns` observation. -/
-theorem bump_returns (d : UInt64) {ins : NativeInputs} {rc : BitVec 64}
+theorem bump_returns (d : UInt64) {ins : NativeInputs} {obs : NativeObs}
     (hdom : cellDom d ins = true)
-    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "bump" (cellAbi d) ins rc) :
-    (bumpProc d).Returns ins rc :=
+    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "bump" (cellAbi d) ins obs) :
+    (bumpProc d).Returns ins obs :=
   (twoReal img hbuild).returns (P := bumpProc d) List.mem_cons_self hdom r
 
 /-- Entry 1, end to end: a machine run of `bump` returns the increment. -/
-theorem bump_end_to_end (d : UInt64) {ins : NativeInputs} {rc : BitVec 64}
+theorem bump_end_to_end (d : UInt64) {ins : NativeInputs} {obs : NativeObs}
     (hdom : cellDom d ins = true)
-    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "bump" (cellAbi d) ins rc) :
-    rc = d.toBitVec :=
+    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "bump" (cellAbi d) ins obs) :
+    obs.rc = d.toBitVec :=
   NativeProc.post_of_returns (bump_returns img hbuild d hdom r)
 
 /-- Entry 2 of the same image, end to end: `doubleBump` runs `bump` twice. -/
-theorem doubleBump_end_to_end (x : UInt64) {ins : NativeInputs} {rc : BitVec 64}
+theorem doubleBump_end_to_end (x : UInt64) {ins : NativeInputs} {obs : NativeObs}
     (hdom : cellDom x ins = true)
-    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "doubleBump" (cellAbi x) ins rc) :
-    rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) :=
+    (r : img.Returns (pinnedSem (twoReal img hbuild).host) "doubleBump" (cellAbi x) ins obs) :
+    obs.rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) :=
   NativeProc.post_of_returns
     ((twoReal img hbuild).returns (P := doubleBumpProc x)
       (List.mem_cons_of_mem _ List.mem_cons_self) hdom r)
@@ -202,22 +203,22 @@ theorem doubleBump_consistent (x : UInt64) :
 /-- Totality: the pinned semantics has a run of `doubleBump` on the empty input, it returns
 `x + (x + (x + 1))`, and it is a run of the loaded image bytes. -/
 theorem doubleBump_exists_run (x : UInt64) :
-    ∃ rc, img.Returns (pinnedSem (twoReal img hbuild).host) "doubleBump" (cellAbi x) #[] rc ∧
-      rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) ∧
+    ∃ obs, img.Returns (pinnedSem (twoReal img hbuild).host) "doubleBump" (cellAbi x) #[] obs ∧
+      obs.rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) ∧
       ∃ base : Int64, X64V2CodeLoaded XedKrakenDecodeRel img base
         ((twoReal img hbuild).host base) := by
-  obtain ⟨rc, hret, _, hpost⟩ := (twoReal img hbuild).exists_returns (P := doubleBumpProc x)
+  obtain ⟨obs, hret, _, hpost⟩ := (twoReal img hbuild).exists_returns (P := doubleBumpProc x)
     (List.mem_cons_of_mem _ List.mem_cons_self) (cellDom_empty x)
-  exact ⟨rc, hret, hpost, pinnedSem_returns_loaded hret⟩
+  exact ⟨obs, hret, hpost, pinnedSem_returns_loaded hret⟩
 
 end EndToEnd
 
 /-- The `LinkedCertScc` realization gives the same end-to-end statement. -/
 theorem doubleBump_end_to_end_scc (img : CodeImage)
     (hbuild : assembleX64CodeImage .allRel32 twoExports twoCertScc.code = .ok img)
-    (x : UInt64) {ins : NativeInputs} {rc : BitVec 64} (hdom : cellDom x ins = true)
-    (r : img.Returns (pinnedSem (twoRealScc img hbuild).host) "doubleBump" (cellAbi x) ins rc) :
-    rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) :=
+    (x : UInt64) {ins : NativeInputs} {obs : NativeObs} (hdom : cellDom x ins = true)
+    (r : img.Returns (pinnedSem (twoRealScc img hbuild).host) "doubleBump" (cellAbi x) ins obs) :
+    obs.rc = x.toBitVec + (x.toBitVec + (x.toBitVec + 1#64)) :=
   NativeProc.post_of_returns
     ((twoRealScc img hbuild).returns (P := doubleBumpProc x)
       (List.mem_cons_of_mem _ List.mem_cons_self) hdom r)

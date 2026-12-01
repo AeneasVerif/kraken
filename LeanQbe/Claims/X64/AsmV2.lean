@@ -85,23 +85,24 @@ public theorem X64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _roo
 public theorem x64V2HostNativeSem_mayReturn_def
     (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat)
-    (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs) (rc : BitVec 64) :
-    (x64V2HostNativeSem DecodeRel hostOf maxStack).mayReturn img entry abi ins rc ↔
+    (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs) (obs : NativeObs) :
+    (x64V2HostNativeSem DecodeRel hostOf maxStack).mayReturn img entry abi ins obs ↔
       ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
         (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
         baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
         X64V2CodeLoaded DecodeRel img baseAddr (hostOf baseAddr) ∧
         img.entry? entry = some off ∧ off < img.text.size ∧
         X64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R ∧
-        (letI := hostOf baseAddr
-         X64Steps (@Host.exe (hostOf baseAddr)) ⟨s, baseAddr + Int64.ofNat off⟩ st') ∧
-        st'.pc = ra ∧ st'.data.regs.get64 .rax = rc := Iff.rfl
+        X64Steps (hostOf baseAddr) ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
+        st'.pc = ra ∧ st'.data.regs.get64 .rax = obs.rc ∧
+        ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs := Iff.rfl
 
 /-- LRAT-bytes soundness postcondition: returns `0`/`1`, and `1` certifies CNF unsat. -/
-public theorem lratPost_def (ins : NativeInputs) (rc : BitVec 64) :
-    lratPost ins rc ↔
-      (rc = 0#64 ∨ rc = 1#64) ∧
-      (rc = 1#64 → (h : 0 < ins.size) → ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat) :=
+public theorem lratPost_def (ins : NativeInputs) (obs : NativeObs) :
+    lratPost ins obs ↔
+      (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+      (obs.rc = 1#64 → (h : 0 < ins.size) →
+        ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat) :=
   Iff.rfl
 
 end KeyDefinitions
@@ -146,7 +147,9 @@ public theorem x64V2_hostSpec_of_fnSpec
       X64ConformingCall img baseAddr abi ins inBufs scrBufs s ra bound R →
       ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
         ∃ args : Tup Val as, x64Target.ArgsIn args s ∧
-          spec args m (fun rets _ => ∃ rc, rets = (rc, ()) ∧ Q ins rc) (fun _ _ _ _ => False)) :
+          spec args m (fun rets m' => ∃ rc outs, rets = (rc, ()) ∧
+            ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rc, outs⟩)
+            (fun _ _ _ _ => False)) :
     img.Spec (x64V2HostNativeSem DecodeRel hostOf maxStack) domOk entry abi Q :=
   NativeBridge.x64V2_hostSpec_of_fnSpec hwf hdomAbi hbound hM hconfEx hloadAll hpre
 
@@ -172,8 +175,9 @@ public theorem x64V2_linkedCert_native_spec
         ∃ args : Tup Val (x64LegalTarget.legalSig f.as), x64Target.ArgsIn args s ∧
           legalEnv x64LegalTarget (Env.ofModule mod Γ) f.name
             (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs)
-            args m (fun rets _ => ∃ rv : BitVec 64,
-              rets = (hleg ▸ (rv, ()) : Tup Val (x64LegalTarget.legalSig f.rs)) ∧ Q ins rv)
+            args m (fun rets m' => ∃ (rv : BitVec 64) (outs : NativeOutputs),
+              rets = (hleg ▸ (rv, ()) : Tup Val (x64LegalTarget.legalSig f.rs)) ∧
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rv, outs⟩)
             (fun _ _ _ _ => False)) :
     img.Spec (x64V2HostNativeSem XedKrakenDecodeRel
         (x64V2HostOfBuild rc globals cert.code img hbuild) maxStack)
@@ -203,8 +207,9 @@ public theorem x64V2_linkedCertScc_native_spec
           legalEnv x64LegalTarget
             (Env.onlyFn f (cert.sem (fun _ _ _ _ _ _ _ => False))) f.name
             (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs)
-            args m (fun rets _ => ∃ rv : BitVec 64,
-              rets = (hleg ▸ (rv, ()) : Tup Val (x64LegalTarget.legalSig f.rs)) ∧ Q ins rv)
+            args m (fun rets m' => ∃ (rv : BitVec 64) (outs : NativeOutputs),
+              rets = (hleg ▸ (rv, ()) : Tup Val (x64LegalTarget.legalSig f.rs)) ∧
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rv, outs⟩)
             (fun _ _ _ _ => False)) :
     img.Spec (x64V2HostNativeSem XedKrakenDecodeRel
         (x64V2HostOfBuild rc globals cert.code img hbuild) maxStack)
@@ -222,19 +227,19 @@ public theorem lratX64_spec (workLen : Nat := 512) :
 /-- Closed operational `X64Steps` `Returns` witness for accepting RUP+del (`rc = 1#64`). -/
 public theorem lratX64_returns_accept :
     lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
-      #[nvDimacsBytes, nvLratAcceptBytes] 1#64 :=
+      #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
   LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_accept
 
 /-- Closed operational `X64Steps` `Returns` witness for accepting non-RUP RAT (`rc = 1#64`). -/
 public theorem lratX64_returns_rat_accept :
     lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 1024)
-      #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+      #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
   LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_rat_accept
 
 /-- Closed operational `X64Steps` `Returns` witness for rejecting LRAT (`rc = 0#64`). -/
 public theorem lratX64_returns_reject :
     lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
-      #[nvDimacsBytes, nvLratRejectBytes] 0#64 :=
+      #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
   LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_reject
 
 /-- Consistency: no contract of `lrat_check_bytes` is vacuous on admitted inputs (`<= std3`). -/
@@ -244,7 +249,7 @@ public theorem lratX64_consistent :
 
 /-- Closed arch-free `NativeProc.Returns` witness lifted from the x86-64 realization. -/
 public theorem lratProc_x64_returns_rat_accept :
-    (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+    (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
   LeanQbe.T.Amd64.Examples.NativeLratBytes.lratProc_x64_returns_rat_accept
 
 end

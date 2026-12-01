@@ -39,9 +39,9 @@ work_len)` with zero-initialized mutable scratch `#[workLen]`. -/
   nativeArenaDom (lratAbi workLen) maxNativeArenaBytes
 
 /-- Soundness postcondition: returns `0`/`1`, and `1` certifies `ins[0]` parses to an UNSAT CNF. -/
-@[expose] public def lratPost : NativePost := fun ins rc =>
-  (rc = 0#64 ∨ rc = 1#64) ∧
-  (rc = 1#64 → (h : 0 < ins.size) → ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat)
+@[expose] public def lratPost : NativePost := fun ins obs =>
+  (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+  (obs.rc = 1#64 → (h : 0 < ins.size) → ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat)
 
 /-- Arch-free `QbeCallSpec` proof for `lrat_check_bytes` at any scratch length `workLen`. -/
 public theorem lrat_callSpec (workLen : Nat := 512) :
@@ -85,9 +85,11 @@ public theorem lrat_callSpec (workLen : Nat := 512) :
           ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩
           (by simp [lratBytesFns])
           (nativeArgs ((p0, b0) :: (p1, b1) :: inRest) [(p2, b2)] (lratAbi workLen).args.toList)
-          m (fun rets _ => lratPost ins rets.1) (fun _ _ _ _ => False)
+          m (fun rets m' => ∃ outs : NativeOutputs,
+            ArenaReadsOuts m' [(p2, b2)] (lratAbi workLen).outs outs ∧
+            lratPost ins ⟨rets.1, outs⟩) (fun _ _ _ _ => False)
           ⟨p0, p1, p2, b0, b1, b2.length, arenaMem inRest, rfl, hnw0, hnw1, hnw2, hm',
-            fun r m' hr01 hunsat _ => ⟨hr01, fun h1' hpos => by
+            fun r m' hr01 hunsat _ => ⟨#[], ArenaReadsOuts.empty, hr01, fun h1' hpos => by
               have hb0 : b0 = ins[0] := hinEq 0 hpos
               rw [← hb0]; exact hunsat h1'⟩⟩
         exact hspec
@@ -106,7 +108,7 @@ private theorem lratDom_of_len_le {w : Nat} {a b : List UInt8}
     (ha : a.length ≤ 3000) (hb : b.length ≤ 3000) (hw : w ≤ 1000000) :
     lratDom w #[a, b] = true := by
   simp only [lratDom, nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, lratAbi, NativeAbi.ofArgs], ?_⟩
+  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, lratAbi, NativeAbi.ofArgs], ?_⟩
   simp only [lratAbi, NativeAbi.ofArgs, maxNativeArenaBytes, List.toList_toArray,
     List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
 

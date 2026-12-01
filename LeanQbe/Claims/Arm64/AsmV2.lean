@@ -104,23 +104,24 @@ public theorem Arm64V2CodeLoaded_def (DecodeRel : Arm64V2DecodeRel)
 starts in `img` loaded at `baseAddr` as the directives of `hostOf baseAddr`. -/
 public theorem arm64V2HostNativeSem_mayReturn_def (DecodeRel : Arm64V2DecodeRel)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat)
-    (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs) (rc : BitVec 64) :
-    (arm64V2HostNativeSem DecodeRel hostOf maxStack).mayReturn img entry abi ins rc ↔
+    (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs) (obs : NativeObs) :
+    (arm64V2HostNativeSem DecodeRel hostOf maxStack).mayReturn img entry abi ins obs ↔
       ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
         (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
         baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
         Arm64V2CodeLoaded DecodeRel img baseAddr (hostOf baseAddr) ∧
         img.entry? entry = some off ∧ off < img.text.size ∧
         Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R ∧
-        (letI := hostOf baseAddr
-         Arm64Steps (@Host.exe (hostOf baseAddr)) ⟨s, baseAddr + Int64.ofNat off⟩ st') ∧
-        st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = rc := Iff.rfl
+        Arm64Steps (hostOf baseAddr) ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
+        st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = obs.rc ∧
+        ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs := Iff.rfl
 
 /-- LRAT-bytes soundness postcondition: returns `0`/`1`, and `1` certifies CNF unsat. -/
-public theorem lratPost_def (ins : NativeInputs) (rc : BitVec 64) :
-    lratPost ins rc ↔
-      (rc = 0#64 ∨ rc = 1#64) ∧
-      (rc = 1#64 → (h : 0 < ins.size) → ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat) :=
+public theorem lratPost_def (ins : NativeInputs) (obs : NativeObs) :
+    lratPost ins obs ↔
+      (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+      (obs.rc = 1#64 → (h : 0 < ins.size) →
+        ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat) :=
   Iff.rfl
 
 end KeyDefinitions
@@ -167,7 +168,9 @@ public theorem arm64V2_hostSpec_of_fnSpec
       Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra bound R →
       ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
         ∃ args : Tup Val as, armTarget.ArgsIn args s ∧
-          spec args m (fun rets _ => ∃ rc, rets = (rc, ()) ∧ Q ins rc) (fun _ _ _ _ => False)) :
+          spec args m (fun rets m' => ∃ rc outs, rets = (rc, ()) ∧
+            ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rc, outs⟩)
+            (fun _ _ _ _ => False)) :
     img.Spec (arm64V2HostNativeSem DecodeRel hostOf maxStack) domOk entry abi Q :=
   NativeBridge.arm64V2_hostSpec_of_fnSpec hwf hdomAbi hbound hM hconfEx hloadAll hpre
 
@@ -193,8 +196,9 @@ public theorem arm64V2_linkedCert_native_spec
         ∃ args : Tup Val (armLegalTarget.legalSig f.as), armTarget.ArgsIn args s ∧
           legalEnv armLegalTarget (Env.ofModule mod Γ) f.name
             (armLegalTarget.legalSig f.as) (armLegalTarget.legalSig f.rs)
-            args m (fun rets _ => ∃ rv : BitVec 64,
-              rets = (hleg ▸ (rv, ()) : Tup Val (armLegalTarget.legalSig f.rs)) ∧ Q ins rv)
+            args m (fun rets m' => ∃ (rv : BitVec 64) (outs : NativeOutputs),
+              rets = (hleg ▸ (rv, ()) : Tup Val (armLegalTarget.legalSig f.rs)) ∧
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rv, outs⟩)
             (fun _ _ _ _ => False)) :
     img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel
         (arm64V2HostOfBuild {} globals cert.code img hbuild) maxStack)
@@ -224,8 +228,9 @@ public theorem arm64V2_linkedCertScc_native_spec
           legalEnv armLegalTarget
             (Env.onlyFn f (cert.sem (fun _ _ _ _ _ _ _ => False))) f.name
             (armLegalTarget.legalSig f.as) (armLegalTarget.legalSig f.rs)
-            args m (fun rets _ => ∃ rv : BitVec 64,
-              rets = (hleg ▸ (rv, ()) : Tup Val (armLegalTarget.legalSig f.rs)) ∧ Q ins rv)
+            args m (fun rets m' => ∃ (rv : BitVec 64) (outs : NativeOutputs),
+              rets = (hleg ▸ (rv, ()) : Tup Val (armLegalTarget.legalSig f.rs)) ∧
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rv, outs⟩)
             (fun _ _ _ _ => False)) :
     img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel
         (arm64V2HostOfBuild {} globals cert.code img hbuild) maxStack)
@@ -243,19 +248,19 @@ public theorem lratArm64_spec (workLen : Nat := 512) :
 /-- Closed operational `Arm64Steps` `Returns` witness for accepting RUP+del (`X0 = 1#64`). -/
 public theorem lratArm64_returns_accept :
     lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
-      #[nvDimacsBytes, nvLratAcceptBytes] 1#64 :=
+      #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
   LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_accept
 
 /-- Closed operational `Arm64Steps` `Returns` witness for accepting non-RUP RAT (`X0 = 1#64`). -/
 public theorem lratArm64_returns_rat_accept :
     lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 1024)
-      #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+      #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
   LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_rat_accept
 
 /-- Closed operational `Arm64Steps` `Returns` witness for rejecting LRAT (`X0 = 0#64`). -/
 public theorem lratArm64_returns_reject :
     lratImg.image.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
-      #[nvDimacsBytes, nvLratRejectBytes] 0#64 :=
+      #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
   LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_reject
 
 /-- Consistency: no contract of `lrat_check_bytes` is vacuous on admitted inputs (`<= std3`). -/
@@ -265,7 +270,7 @@ public theorem lratArm64_consistent :
 
 /-- Closed arch-free `NativeProc.Returns` witness lifted from the AArch64 realization. -/
 public theorem lratProc_arm64_returns_rat_accept :
-    (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+    (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
   LeanQbe.T.Arm64.Examples.NativeLratBytes.lratProc_arm64_returns_rat_accept
 
 end

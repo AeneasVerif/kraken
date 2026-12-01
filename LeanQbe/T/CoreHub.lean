@@ -216,6 +216,7 @@ public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.CertBridge
 public import LeanQbe.T.Native.Image
+public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Spec

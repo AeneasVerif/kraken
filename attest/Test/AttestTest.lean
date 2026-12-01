@@ -48,22 +48,28 @@ run_meta do
   unless (← loadedImages) == n0 + 1 do throwError "len: expected exactly one load"
   -- The minted statement is about exactly the bytes that were passed.
   let want ← Term.TermElabM.run' <| Term.elabTerm
-    (← `(toyLenProc.post (sizedInputs #[⟨3, 0x01030201⟩]) 3#64)) none
+    (← `(toyLenProc.post (sizedInputs #[⟨3, 0x01030201⟩]) { rc := 3#64, outs := sizedOutputs #[] }))
+    none
   unless ← isDefEq ty want do throwError "len: unexpected statement {ty}"
-  -- Entry point 2 (`toy_seven`, offset 4) of the SAME image: cache hit, no second load.
+  -- Entry point 2 (`toy_seven`, offset 4) and entry point 3 (`toy_write`, offset 12) share ONE
+  -- cached mapping; `toy_write` also exercises live scratch output-buffer readback (`outs`).
   discard <| expectRc "seven" 7 (mkConst ``toySevenProc) good #[]
+  let wantBytes := bytes [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]
+  discard <| expectRc "write scratch[0]" 0x1122334455667788
+    (mkConst ``toyWriteProc) good #[] #[wantBytes]
   discard <| expectRc "len again" 0 (mkConst ``toyLenProc) good #[bytes []]
   discard <| expectRc "imm" 0xdeadbeefcafef00d (mkConst ``toyImmProc) good #[]
   discard <| expectRc "scratchLen" 4096 (mkConst ``toyScrProc) good #[bytes [1], bytes [2, 3]]
   discard <| expectRc "custom dom" 2 (mkConst ``toyEvenProc) good #[bytes [5, 6]]
   unless (← loadedImages) == n0 + 1 do
-    throwError "two entry points of one image must share one mapping"
+    throwError "three entry points of one image must share one mapping"
   -- A 1 MiB input: the default domain is checked on lengths only (plain reduction of
   -- `nativeArenaDom` on this literal would decode it byte by byte in the kernel).
   discard <| expectRc "len 1M" 1048576 (mkConst ``toyLenProc) good
     #[⟨Array.replicate 1048576 0xff⟩]
   -- Nondeterministic return (the arena address): any value is a valid observation.
-  let (p, hp) ← runAttestedWith toyPins (mkConst ``toyPtrProc) good #[bytes [1, 2, 3]]
+  let (resPtr, hp) ← runAttestedWith toyPins (mkConst ``toyPtrProc) good #[bytes [1, 2, 3]]
+  let p := resPtr.rc
   unless p != 0 && p % 4096 == 0 do throwError "ptr: unexpected arena address {p}"
   Meta.check hp
   -- A different image is a different cache entry; using it again is a hit.
@@ -71,27 +77,45 @@ run_meta do
   discard <| expectRc "seven (image 2)" 7 (mkConst ``toySevenProc) good2 #[]
   discard <| expectRc "len (image 2)" 1 (mkConst ``toyLenProc) good2 #[bytes [9]]
   unless (← loadedImages) == n0 + 2 do throwError "expected exactly two loads in total"
-  logInfo "attest positive tests: PASS (10 attested calls, 2 entry points share 1 mapping, \
-    2 images loaded in total)"
+  logInfo "attest positive tests: PASS (11 attested calls, 3 entry points share 1 mapping, \
+    live output-buffer readback verified, 2 images loaded in total)"
 
 /-! ## 6. Minting from a Tactic, with and without Asynchronous Elaboration -/
 
 set_option Elab.async true in
 /-- Two observations (two entry points) minted inside ONE asynchronously elaborated proof. -/
 theorem two_entries_async :
-    toyLenProc.post (sizedInputs #[⟨3, 0x01030201⟩]) 3#64 ∧
-      toySevenProc.post (sizedInputs #[]) 7#64 := by
+    toyLenProc.post (sizedInputs #[⟨3, 0x01030201⟩]) { rc := 3#64, outs := sizedOutputs #[] } ∧
+      toySevenProc.post (sizedInputs #[]) { rc := 7#64, outs := sizedOutputs #[] } := by
   constructor
   · toy_attest toyLenProc [1, 2, 3]
   · toy_attest toySevenProc
 
 set_option Elab.async false in
-theorem seven_sync : toySevenProc.post (sizedInputs #[]) 7#64 := by
+theorem seven_sync :
+    toySevenProc.post (sizedInputs #[]) { rc := 7#64, outs := sizedOutputs #[] } := by
   toy_attest toySevenProc
+
+set_option Elab.async true in
+/-- End-to-end live output-buffer round-trip: native machine code writes `0x1122334455667788`
+into scratch buffer `0`, the hook reads back the 8 bytes via `abi.outs`, encodes them as a
+`SizedBytes` literal, and proves `toyWriteProc.post`. -/
+theorem write_scratch_roundtrip :
+    toyWriteProc.post (sizedInputs #[])
+      { rc := 0x1122334455667788#64
+        outs := sizedOutputs #[SizedBytes.mk 8 0x011122334455667788] } := by
+  toy_attest toyWriteProc
+
+/-- The minted output-buffer observation unfolds to concrete little-endian scratch bytes. -/
+theorem write_scratch_bytes :
+    sizedOutputs #[SizedBytes.mk 8 0x011122334455667788] =
+      #[Int.toBytes 8 (0x1122334455667788#64).toInt] :=
+  write_scratch_roundtrip.2
 
 /-- The observation is usable: the postcondition unfolds to a plain statement. -/
 theorem len_is_three : (3#64 : BitVec 64) = BitVec.ofNat 64 [(1 : UInt8), 2, 3].length := by
-  have h : toyLenPost (sizedInputs #[⟨3, 0x01030201⟩]) 3#64 := two_entries_async.1
+  have h : toyLenPost (sizedInputs #[⟨3, 0x01030201⟩])
+      { rc := 3#64, outs := sizedOutputs #[] } := two_entries_async.1
   have hins : sizedInputs #[⟨3, 0x01030201⟩] = #[[1, 2, 3]] := by
     simp [sizedInputs, SizedBytes.toList, decodeBytesAux]
   rw [hins] at h
@@ -100,7 +124,8 @@ theorem len_is_three : (3#64 : BitVec 64) = BitVec.ofNat 64 [(1 : UInt8), 2, 3].
 /-- A wrong claim is not provable by observation. -/
 example : True := by
   fail_if_success
-    have : toySevenProc.post (sizedInputs #[]) 8#64 := by toy_attest toySevenProc
+    have : toySevenProc.post (sizedInputs #[]) { rc := 8#64, outs := sizedOutputs #[] } := by
+      toy_attest toySevenProc
   trivial
 
 /--
@@ -127,7 +152,8 @@ open Lean Meta Elab in
 -- prefix `_native_obs`); every successful call minted exactly one axiom, all distinct.
 run_meta do
   let isObs (n : Name) : Bool := (n.toString.splitOn "_native_obs_unpinned").length > 1
-  for thm in [``two_entries_async, ``seven_sync, ``len_is_three] do
+  for thm in [``two_entries_async, ``seven_sync, ``write_scratch_roundtrip, ``write_scratch_bytes,
+      ``len_is_three] do
     let axs ← collectAxioms thm
     unless axs.any isObs do throwError "{thm}: no observation axiom"
     for ax in axs do
@@ -135,12 +161,13 @@ run_meta do
         throwError "{thm}: unexpected axiom {ax}"
   let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
     if ci.isAxiom && isObs n then k + 1 else k
-  unless minted == 13 do throwError "expected 13 minted observation axioms, found {minted}"
+  unless minted == 15 do throwError "expected 15 minted observation axioms, found {minted}"
   let production := (← getEnv).constants.fold (init := (0 : Nat)) fun k n _ =>
     if (n.toString.splitOn "_native_obs").length > 1 && !isObs n then k + 1 else k
   unless production == 0 do throwError "runAttestedWith minted under the production prefix"
-  logInfo "attest tactic tests: PASS (minting under Elab.async true and false, axioms are std3 \
-    + _native_obs_unpinned only, 13 distinct observation axioms, 0 under _native_obs)"
+  logInfo "attest tactic tests: PASS (minting under Elab.async true and false, live \
+    output-buffer round-trip, axioms are std3 + _native_obs_unpinned only, 15 distinct axioms, \
+    0 under _native_obs)"
 
 /-! ## 7. Negative Tests: Zero Loads, Zero Executions -/
 
@@ -186,7 +213,7 @@ run_meta do
     let arm := hostArch? == some .aarch64
     let real := mkApp6 (mkConst ``toyReal)
       (mkConst (if arm then ``NativeArch.aarch64 else ``NativeArch.x86_64)) (mkConst benign)
-      (mkRawNatLit (if arm then 12 else 10)) (mkConst ``toyEntries) exportsE
+      (mkRawNatLit (if arm then 24 else 19)) (mkConst ``toyEntries) exportsE
       (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
     expectReject "implemented_by" "@[implemented_by" <| run lenP real one
   -- A local hypothesis as the realization proof, and as the procedure.
@@ -242,8 +269,9 @@ run_meta do
       (pinnedSems .aarch64).1 == ``LeanQbe.T.Arm64.Native.pinnedSem do
     throwError "the spoofed constants do not have the pinned names"
   -- The fakes pass every OTHER gate: pinned by name alone they would run and mint.
-  let (rc, _) ← runAttestedWith (fun a => some (pinnedSems a).1) lenP
+  let (resSpoof, _) ← runAttestedWith (fun a => some (pinnedSems a).1) lenP
     (host ``goodX64 ``goodArm64) one
+  let rc := resSpoof.rc
   unless rc == 3 do throwError "spoofed pin: expected 3, got {rc}"
   -- The production entry rejects them before anything is loaded.
   let count ← IO.mkRef 0

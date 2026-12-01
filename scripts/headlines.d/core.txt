@@ -269,3 +269,14 @@ LeanQbe.T.Native.CertBridge LeanQbe.T.LinkedCertScc.allAcyc_ofLinkedCert
 LeanQbe.T.Native.CertBridge LeanQbe.T.LinkedCertScc.sem_of_moduleOk
 LeanQbe.T.Native.CertBridge LeanQbe.T.Native.fnSpec_native_of_linkedCert
 LeanQbe.T.Native.CertBridge LeanQbe.T.Native.fnSpec_native_of_linkedCertScc
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.hostNativeSem
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.universalNativeSem
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.hostNativeSem_returns_to_universal
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.universalNativeSem_refines_host
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.hostNativeSem_mono_loaded
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.hostSpec_of_fnSpec
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.returns_of_eventually
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.argsIn_nativeArgs
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_nativeFnSpec
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_linkedCertScc
+LeanQbe.T.Native.Machine LeanQbe.T.Native.NativeMachine.spec_of_linkedCert

@@ -12,8 +12,8 @@ public meta import LeanQbe.T.Native.Std3GuardElab
 
 The only code in the tree that mints observation axioms. `runAttested proc real inputs` runs the
 verified native procedure `proc : NativeProc` on `inputs` through the host-architecture
-certificate `real : Realization <pinned> proc.unit` and returns the observed return word `rc`
-together with a proof of `proc.post ins rc`.
+certificate `real : Realization <pinned> proc.unit` and returns the `RunResult` (`rc` plus any
+declared `abi.outs` scratch slices) together with a proof of `proc.post ins obs`.
 
 Seven steps, in this order. Nothing is loaded or executed before step 6:
 
@@ -31,20 +31,23 @@ Seven steps, in this order. Nothing is loaded or executed before step 6:
    of `proc.dom insE = true` (length-only through `nativeArenaDomSized` when `proc.dom` is the
    default `nativeArenaDom proc.abi`, by `nativeArenaDom_of_sized`; plain reduction otherwise).
 6. `Code.load` through a process-wide cache keyed by `(arch, n)` with full equality on hit, so
-   every entry point of one image shares one mapping; then `Code.run`.
-7. The axiom `<decl>._native_obs_<k> : NativeProc.Returns proc insE rc` (named by
+   every entry point of one image shares one mapping; then `Code.run` passing `reads` for each
+   `(j, len)` pair in `proc.abi.outs` (at scratch buffer `inputs.size + j`, offset `0`).
+7. Encode `res.outputs` as `SizedBytes` literals (`outsE := sizedOutputs #[..]`), mint
+   `<decl>._native_obs_<k> : NativeProc.Returns proc insE ⟨rcE, outsE⟩` (named by
    `mkAuxDeclName`, as `Lean.Meta.nativeEqTrue` names its axioms, so that minting works from a
-   tactic under asynchronous elaboration), and the proof `NativeProc.post_of_returns` of it.
+   tactic under asynchronous elaboration), and return `NativeProc.post_of_returns` of it.
 
 ## Why the minted axiom is true (assumptions A1 to A3 of the plan)
 
-By `Realization.returns`, `proc.Returns ins rc` follows from `proc.fn ∈ real.exports` (step 4),
+By `Realization.returns`, `proc.Returns ins obs` follows from `proc.fn ∈ real.exports` (step 4),
 `proc.dom ins = true` (step 5) and a machine-level run
-`real.image.Returns (pinned real.host) proc.fn proc.abi ins rc`. Step 6 performs that run: the
+`real.image.Returns (pinned real.host) proc.fn proc.abi ins obs`. Step 6 performs that run: the
 mapped bytes are `real.image.text`, the entry is `real.image.entry? proc.fn`, the register
-arguments follow `proc.abi`, the input buffers hold exactly `ins`, and the scratch buffers are
-zero-filled with the sizes in `proc.abi.scratch`. That the pinned semantics describes this run
-is the ISA and loader assumption; the pin is checked in step 3.
+arguments follow `proc.abi`, the input buffers hold exactly `ins`, the scratch buffers are
+zero-filled with the sizes in `proc.abi.scratch`, and `res.outputs` reads each declared
+`proc.abi.outs` prefix before unmapping. That the pinned semantics describes this run is the ISA
+and loader assumption; the pin is checked in step 3.
 
 ## Notes for callers
 
@@ -127,11 +130,22 @@ private def kArg (env : Environment) (nIn : Nat) (e : Expr) : MetaM Arg := do
   | ``NativeArg.scratchLen => pure (.len (nIn + n))
   | _ => throwError "attest: malformed ABI argument"
 
+private def mkSizedArray (bas : Array ByteArray) : MetaM Expr :=
+  mkArrayLit (mkConst ``SizedBytes) (bas.toList.map fun b =>
+    mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit b.size) (mkRawNatLit (encodeByteArray b)))
+
+private def kOutSlice (env : Environment) (nScr : Nat) (e : Expr) : MetaM (Nat × Nat) := do
+  let (``Prod.mk, #[_, _, jE, lenE]) := (← kwhnf env e).getAppFnArgs
+    | throwError "attest: malformed output slice"
+  let (j, len) := (← kNat env jE, ← kNat env lenE)
+  unless j < nScr do throwError "attest: output slice buffer {j} out of range"
+  return (j, len)
+
 /-- The seven steps. `pinOf` gives the pinned family for the host architecture; the observation
 axiom is named with the infix `kind`. Private: callers get `runAttested` (the production pins,
 kind `_native_obs`) or the test-only `runAttestedWith` (kind `_native_obs_unpinned`). -/
 private def attest (pinOf : Arch → MetaM Name) (kind : Name) (proc real : Expr)
-    (inputs : Array ByteArray) : MetaM (UInt64 × Expr) := do
+    (inputs : Array ByteArray) : MetaM (RunResult × Expr) := do
   -- 1. Host architecture and its pinned semantics.
   let some arch := hostArch? | throwError "attest: unsupported host architecture"
   let pin ← pinOf arch
@@ -164,9 +178,10 @@ private def attest (pinOf : Arch → MetaM Name) (kind : Name) (proc real : Expr
     (kArg env inputs.size)
   let scratch ← (← kList env (← mkAppM ``Array.toList
     #[mkApp (mkConst ``NativeAbi.scratch) abi])).mapM (kNat env)
+  let outsSpec ← (← kList env (← mkAppM ``Array.toList
+    #[mkApp (mkConst ``NativeAbi.outs) abi])).mapM (kOutSlice env scratch.size)
   -- 5. Inputs as `SizedBytes` literals; kernel check of the domain.
-  let bsE ← mkArrayLit (mkConst ``SizedBytes) (inputs.toList.map fun b =>
-    mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit b.size) (mkRawNatLit (encodeByteArray b)))
+  let bsE ← mkSizedArray inputs
   let insE := mkApp (mkConst ``sizedInputs) bsE
   let dom := mkApp (mkConst ``NativeProc.dom) proc
   let maxE := mkConst ``maxNativeArenaBytes
@@ -174,7 +189,7 @@ private def attest (pinOf : Arch → MetaM Name) (kind : Name) (proc real : Expr
     Kernel.isDefEq env {} dom (mkApp2 (mkConst ``nativeArenaDom) abi maxE) matches .ok true
   kTrue env "the input is outside the procedure's domain" <|
     if lengthOnly then mkApp3 (mkConst ``nativeArenaDomSized) abi bsE maxE else mkApp dom insE
-  -- 6. Load (once per image) and run.
+  -- 6. Load (once per image) and run, reading back any declared scratch output slices.
   let code ← match (← loaded.get).find? fun (a, n, _) => a == arch && n == text with
     | some (_, _, code) => pure code
     | none => do
@@ -182,19 +197,23 @@ private def attest (pinOf : Arch → MetaM Name) (kind : Name) (proc real : Expr
       loaded.modify (·.push (arch, text, code))
       pure code
   let bufs := inputs.map (fun b => { init := b }) ++ scratch.map (fun z => { zeros := z })
-  let rc := (← code.run entry bufs args).rc
+  let reads := outsSpec.map fun (j, len) => (inputs.size + j, 0, len)
+  let res ← code.run entry bufs args reads
   -- 7. Mint the observation and eliminate it.
-  let rcE := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit rc.toNat)
+  let rcE := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit res.rc.toNat)
+  let outsE := mkApp (mkConst ``sizedOutputs) (← mkSizedArray res.outputs)
+  let obsE := mkApp2 (mkConst ``NativeObs.mk) rcE outsE
   let ax ← mkAuxDeclName kind
-  let type := mkApp3 (mkConst ``NativeProc.Returns) proc insE rcE
+  let type := mkApp3 (mkConst ``NativeProc.Returns) proc insE obsE
   addDecl (.axiomDecl { name := ax, levelParams := [], type, isUnsafe := false })
-  return (rc, mkApp4 (mkConst ``NativeProc.post_of_returns) proc insE rcE (mkConst ax))
+  return (res, mkApp4 (mkConst ``NativeProc.post_of_returns) proc insE obsE (mkConst ax))
 
 /-- Run the verified native procedure `proc : NativeProc` on `inputs` through the host
-realization `real : Realization <pinned> proc.unit`. Returns the observed return word `rc` and
-a proof of `proc.post (sizedInputs #[⟨len, n⟩, ..]) rc`, where the `SizedBytes` literals encode
-`inputs`. The only function in the tree that mints observation axioms. -/
-def runAttested (proc real : Expr) (inputs : Array ByteArray) : MetaM (UInt64 × Expr) :=
+realization `real : Realization <pinned> proc.unit`. Returns the `RunResult` (`rc` and read-back
+`abi.outs` byte arrays) and a proof of `proc.post (sizedInputs #[..]) ⟨rc, sizedOutputs #[..]⟩`,
+where the `SizedBytes` literals encode `inputs` and `outputs`. The only function in the tree that
+mints observation axioms. -/
+def runAttested (proc real : Expr) (inputs : Array ByteArray) : MetaM (RunResult × Expr) :=
   attest (kind := `_native_obs) (proc := proc) (real := real) (inputs := inputs) fun arch => do
     let (pin, mod) := pinnedSems arch
     let env ← getEnv
@@ -205,7 +224,7 @@ def runAttested (proc real : Expr) (inputs : Array ByteArray) : MetaM (UInt64 ×
 /-- `runAttested` with an explicit pin table, for the tests under `attest/Test/` only. Its
 observations are named `_native_obs_unpinned`, never `_native_obs`. -/
 def runAttestedWith (pins : Arch → Option Name) (proc real : Expr) (inputs : Array ByteArray) :
-    MetaM (UInt64 × Expr) :=
+    MetaM (RunResult × Expr) :=
   attest (kind := `_native_obs_unpinned) (proc := proc) (real := real) (inputs := inputs)
     fun arch => do
       let some pin := pins arch

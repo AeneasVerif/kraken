@@ -160,7 +160,8 @@ private theorem lrat_conforming (cnfBytes prfBytes : List UInt8) (workLen : Nat)
         rcases hb with rfl; change (nvWorkPtr cnfBytes prfBytes).toNat + _ < 2 ^ 64
         simp only [nvWorkPtr, nvPrfPtr, nvCnfPtr, List.length_replicate,
           BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-      abi_wf := by simp [NativeAbi.wellFormed, lratAbi, NativeAbi.ofArgs]
+      abi_wf := by
+        simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, lratAbi, NativeAbi.ofArgs]
       ra_outside := Or.inl (by decide)
       args_in := fun i hi h6 => by
         match i, hi, h6 with
@@ -169,7 +170,7 @@ private theorem lrat_conforming (cnfBytes prfBytes : List UInt8) (workLen : Nat)
         | 5, _, _ =>
           change s.regs.get64 .r9 = BitVec.ofNat 64 (List.replicate workLen (0 : UInt8)).length
           rw [List.length_replicate]; exact hr9.2
-      sp_align := by rw [hspEq]; decide
+      stack_pre := by dsimp only [x64Machine, x64BenchAbi]; rw [hspEq]; decide
       mem_sep := hmemA }⟩
 
 private theorem lratX64_nv_run_core
@@ -187,7 +188,7 @@ private theorem lratX64_nv_run_core
       (x64InitState maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
         (lratArgsW cnfBytes prfBytes workLen)) 0x1234 maxNativeStack R) :
     img.Returns (pinnedSem hostOf) "lrat_check_bytes" (lratAbi workLen)
-      #[cnfBytes, prfBytes] (if b then 1#64 else 0#64) := by
+      #[cnfBytes, prfBytes] { rc := if b then 1#64 else 0#64 } := by
   obtain ⟨off, hent, hoff⟩ := himgOk.entry_ok "lrat_check_bytes" List.mem_cons_self
   have hfit0 : (0x400000 : Int64).toUInt64.toNat + img.text.size < 2 ^ 64 := by
     have hsz := himgOk.size_lt
@@ -220,13 +221,16 @@ private theorem lratX64_nv_run_core
     cases b <;> simp only [↓reduceIte, Bool.false_eq_true] at hr ⊢ <;> subst hr <;> rfl
   have hev : letI := hostOf 0x400000
       Eventually (step1 (@Host.exe (hostOf 0x400000)))
-        (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = (if b then 1#64 else 0#64))
+        (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = (if b then 1#64 else 0#64) ∧
+          ArenaReadsOuts st.data.dmem (lratScrBufs cnfBytes prfBytes workLen)
+            (lratAbi workLen).outs #[])
         ⟨s, (0x400000 : Int64) + Int64.ofNat off⟩ := by
     letI : _root_.Host := h; rw [← hlbl]
     refine eventually_weaken _ _ _ _ ?_
       (x64_of_returns (hh := h) hfn hspec s 0x1234 _ hargs (by rw [hspEq]; decide) hmem)
     rintro st ⟨hpc, _, _, _, _, rfl, hrets, _⟩
-    exact ⟨hpc, x64Init.retsIn_singleton (if b then 1#64 else 0#64) st.data hrets⟩
+    exact ⟨hpc, x64Init.retsIn_singleton (if b then 1#64 else 0#64) st.data hrets,
+      ArenaReadsOuts.empty⟩
   obtain ⟨R, hconf⟩ := hconfEx
   exact x64V2_returns_of_eventually (hostOf := hostOf) 0x400000 hfit0 hload
     off hent hoff (lratInBufs cnfBytes prfBytes) (lratScrBufs cnfBytes prfBytes workLen)
@@ -236,7 +240,7 @@ private theorem lratX64_nv_run (cnfBytes prfBytes : List UInt8) (workLen : Nat)
     (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048)
     (b : Bool) (hrun : runLratCheckBytes cnfBytes prfBytes workLen = b) :
     lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi workLen)
-      #[cnfBytes, prfBytes] (if b then 1#64 else 0#64) :=
+      #[cnfBytes, prfBytes] { rc := if b then 1#64 else 0#64 } :=
   lratX64_nv_run_core (ImageOk.of_checkValidNat lratImg.valid) lratImg.loaded
     (fun h hc huniq => by
       simpa [mkLratBytesEnv] using
@@ -251,7 +255,7 @@ private theorem lratX64_nv_run (cnfBytes prfBytes : List UInt8) (workLen : Nat)
 /-- Closed x86-64 operational `X64Steps` `Returns` witness for accepting RUP+del (`rc = 1#64`). -/
 public theorem lratX64_returns_accept :
     lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
-      #[nvDimacsBytes, nvLratAcceptBytes] 1#64 :=
+      #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
   lratX64_nv_run nvDimacsBytes nvLratAcceptBytes 512 (by simp) (by simp) (by decide)
     true nvAccept_run
 
@@ -259,7 +263,7 @@ public theorem lratX64_returns_accept :
 (`rc = 1#64`). -/
 public theorem lratX64_returns_rat_accept :
     lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 1024)
-      #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+      #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
   lratX64_nv_run nvRatDimacsBytes nvRatAcceptBytes 1024
     (by rw [nvRatDimacsBytes_eq]; simp) (by rw [nvRatAcceptBytes_eq]; simp) (by decide)
     true nvRatAccept_run
@@ -267,7 +271,7 @@ public theorem lratX64_returns_rat_accept :
 /-- Closed x86-64 operational `X64Steps` `Returns` witness for rejecting LRAT (`rc = 0#64`). -/
 public theorem lratX64_returns_reject :
     lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
-      #[nvDimacsBytes, nvLratRejectBytes] 0#64 :=
+      #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
   lratX64_nv_run nvDimacsBytes nvLratRejectBytes 512 (by simp) (by simp) (by decide)
     false nvReject_run
 
@@ -280,7 +284,7 @@ public theorem lratX64_consistent :
 
 /-- Closed arch-free `NativeProc.Returns` witness lifted from the x86-64 realization. -/
 public theorem lratProc_x64_returns_rat_accept :
-    (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+    (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
   let hfn : (lratProc 1024).fn ∈ lratReal.exports := List.mem_cons_self
   lratReal.returns (P := lratProc 1024) hfn lratDom_nvRatAccept lratX64_returns_rat_accept
 
