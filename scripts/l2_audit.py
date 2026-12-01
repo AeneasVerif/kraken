@@ -197,6 +197,12 @@ def _is_native_path(rel_path: str | Path) -> bool:
     return bool(p.parts) and p.parts[0] == "native"
 
 
+def _is_native_gate_path(rel_path: str | Path) -> bool:
+    """Return True if `rel_path` is covered by `native/check.sh` (`native/` or `attest/`)."""
+    p = rel_path if isinstance(rel_path, Path) else Path(rel_path)
+    return bool(p.parts) and p.parts[0] in ("native", "attest")
+
+
 def _native_banned_hits(text: str) -> list[dict[str, object]]:
     """Re-scan `native/` Lean source for banned tokens, exempting `@[extern` attrs."""
     cleaned = strip_lean_code(text)
@@ -380,8 +386,8 @@ def run_native_check(
     changed_files: list[str],
     deletions: set[str],
 ) -> dict[str, object]:
-    """Run `native/check.sh --static-only` when files under `native/` changed."""
-    native_changed = [f for f in changed_files if _is_native_path(f)]
+    """Run `native/check.sh --static-only` when files under `native/` or `attest/` changed."""
+    native_changed = [f for f in changed_files if _is_native_gate_path(f)]
     if not native_changed:
         return {"status": "skip", "reason": "no_native_changes"}
     if all(f in deletions for f in native_changed) and not (wt / "native").exists():
@@ -439,7 +445,7 @@ def plan_rdeps_and_canary(
     base_sha: str,
 ) -> dict[str, object]:
     """Compute `rdeps_scope.py` result and N9 Core Canary Frontier targets."""
-    root_changed = [f for f in changed_files if not _is_native_path(f)]
+    root_changed = [f for f in changed_files if not _is_native_gate_path(f)]
     if changed_files and not root_changed:
         capped_mods: list[str] | None = []
     else:
