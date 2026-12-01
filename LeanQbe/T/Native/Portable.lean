@@ -19,8 +19,10 @@ The portable common denominator of in-process native execution: zero ISA imports
 - `NativeProc.Returns P ins rc`: THE observation judgment. Arch-free, `Prop`-only, domain-gated
   strongest postcondition: `rc` satisfies every postcondition provable for `P`'s function.
   `NativeProc.post_of_returns` eliminates it.
-- `Realization sem U`: the per-architecture certificate that one loaded image `img` realizes
-  every export of `U` under machine semantics `sem`, parametrically in the postcondition.
+- `Realization semOf U`: the per-architecture certificate that one loaded image realizes every
+  export of `U` under the machine semantics `semOf host`, parametrically in the postcondition.
+  `semOf` is the pinned family of the architecture, so the type names the pin and the host is
+  a field.
   `Realization.returns`: every return value the machine semantics admits is a true `Returns`.
   `Realization.consistent`: a realized procedure has no vacuous contract on an admitted input,
   so `Returns` is satisfiable there (`Realization.exists_returns`).
@@ -29,8 +31,9 @@ The portable common denominator of in-process native execution: zero ISA imports
 
 An observation axiom `P.Returns ins rc` means what §1 says and nothing else: `QbeUnit`,
 `nativeSig`, `nativeArgs`, `QbeCallSpec`, `NativeProc`, `NativeProc.Returns` (plus `Func.wp`,
-`ModuleOk`, the arena predicates of `Arena.lean`, and the `Realization` type that names the
-machine semantics). Everything from §2 on is a kernel-checked consequence.
+`ModuleOk`, the arena predicates of `Arena.lean`, and the type `Realization semOf U`, whose
+parameter `semOf` names the pinned family of machine semantics). Everything from §2 on is a
+kernel-checked consequence.
 -/
 
 set_option autoImplicit false
@@ -105,14 +108,17 @@ postcondition, and `Realization.returns` shows the judgment true of every machin
     Prop :=
   P.dom ins = true ∧ ∀ post', QbeCallSpec P.unit P.fn P.abi P.dom post' → post' ins rc
 
-/-- Per-architecture certificate: under machine semantics `sem`, the loaded image `img` realizes
-every function in `exports` of `U`. `lift` is parametric in the ABI, domain and postcondition, so
-one realization serves every `NativeProc` over `U`. -/
-public structure Realization (sem : NativeSem) (U : QbeUnit) where
-  img : CodeImage
+/-- Per-architecture certificate: under the machine semantics `semOf host`, the loaded `image`
+realizes every function in `exports` of `U`. `semOf` is the architecture's pinned family of
+semantics, so the type `Realization semOf U` names the pin and `host` is data. `lift` is
+parametric in the ABI, domain and postcondition, so one realization serves every `NativeProc`
+over `U`. -/
+public structure Realization {H : Type} (semOf : H → NativeSem) (U : QbeUnit) where
+  host : H
+  image : CodeImage
   exports : List Sym
   lift : ∀ {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost},
-    fn ∈ exports → QbeCallSpec U fn abi dom post → img.Spec sem dom fn abi post
+    fn ∈ exports → QbeCallSpec U fn abi dom post → image.Spec (semOf host) dom fn abi post
 
 /-! ## 2. Elimination, Soundness and Consistency of `Returns` -/
 
@@ -148,34 +154,34 @@ public theorem QbeCallSpec.scratchWellFormed {U : QbeUnit} {fn : Sym} {abi : Nat
 /-- **Soundness of minting.** If `R` realizes `P`'s unit and exports `P.fn`, then every return
 value `rc` that the machine semantics admits for the loaded image on an admitted input is a true
 `P.Returns ins rc`. -/
-public theorem Realization.returns {sem : NativeSem} {P : NativeProc}
-    (R : Realization sem P.unit) (hfn : P.fn ∈ R.exports)
+public theorem Realization.returns {H : Type} {semOf : H → NativeSem} {P : NativeProc}
+    (R : Realization semOf P.unit) (hfn : P.fn ∈ R.exports)
     {ins : NativeInputs} {rc : BitVec 64} (hdom : P.dom ins = true)
-    (r : R.img.Returns sem P.fn P.abi ins rc) : P.Returns ins rc :=
+    (r : R.image.Returns (semOf R.host) P.fn P.abi ins rc) : P.Returns ins rc :=
   ⟨hdom, fun _ h => CodeImage.post_of_returns (R.lift hfn h) hdom r⟩
 
 /-- **Consistency.** A realized procedure has no vacuous contract on any admitted input: the
 impredicative quantifier in `P.Returns ins rc` never ranges over a proof of the `False`
 postcondition when `P.dom ins = true`. From `wp_total`. -/
-public theorem Realization.consistent {sem : NativeSem} {P : NativeProc}
-    (R : Realization sem P.unit) (hfn : P.fn ∈ R.exports)
+public theorem Realization.consistent {H : Type} {semOf : H → NativeSem} {P : NativeProc}
+    (R : Realization semOf P.unit) (hfn : P.fn ∈ R.exports)
     {ins : NativeInputs} (hdom : P.dom ins = true) :
     ¬ QbeCallSpec P.unit P.fn P.abi P.dom (fun _ _ => False) :=
   fun h => CodeImage.domOk_not_spec_false hdom (R.lift hfn h)
 
 /-- Per-input consistency: no contract of a realized procedure excludes an admitted input. -/
-public theorem Realization.consistent_input {sem : NativeSem} {P : NativeProc}
-    (R : Realization sem P.unit) (hfn : P.fn ∈ R.exports)
+public theorem Realization.consistent_input {H : Type} {semOf : H → NativeSem} {P : NativeProc}
+    (R : Realization semOf P.unit) (hfn : P.fn ∈ R.exports)
     {ins : NativeInputs} (hdom : P.dom ins = true) :
     ¬ QbeCallSpec P.unit P.fn P.abi P.dom (fun ins' _ => ins' ≠ ins) :=
   fun h => CodeImage.domOk_consistent hdom (R.lift hfn h)
 
 /-- Totality: on every admitted input the machine semantics has a run, and its return value is
 a `P.Returns` observation satisfying `P.post`. -/
-public theorem Realization.exists_returns {sem : NativeSem} {P : NativeProc}
-    (R : Realization sem P.unit) (hfn : P.fn ∈ R.exports)
+public theorem Realization.exists_returns {H : Type} {semOf : H → NativeSem} {P : NativeProc}
+    (R : Realization semOf P.unit) (hfn : P.fn ∈ R.exports)
     {ins : NativeInputs} (hdom : P.dom ins = true) :
-    ∃ rc, R.img.Returns sem P.fn P.abi ins rc ∧ P.Returns ins rc ∧ P.post ins rc := by
+    ∃ rc, R.image.Returns (semOf R.host) P.fn P.abi ins rc ∧ P.Returns ins rc ∧ P.post ins rc := by
   obtain ⟨rc, hret, _⟩ := CodeImage.exists_returns_of_spec (R.lift hfn P.spec) hdom
   have h := R.returns hfn hdom hret
   exact ⟨rc, hret, h, NativeProc.post_of_returns h⟩

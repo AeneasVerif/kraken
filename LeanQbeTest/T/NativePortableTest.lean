@@ -17,7 +17,7 @@ Arch-free, pure Lean (`<= std3`, `0` `@[extern]`, `0` custom axioms):
    `checkValidNat`, with kernel-fast slice comparisons.
 3. A toy `QbeUnit` (two functions, empty contract environment) and a toy machine semantics
    `toySem = NativeSem.ofExec ..` that is nondeterministic in where the loader places the arena.
-4. `toyReal : Realization toySem toyUnit`: one realization, proved once and parametrically in
+4. `toyReal : Realization toySemOf toyUnit`: one realization, proved once and parametrically in
    ABI / domain / postcondition, serving three `NativeProc`s over two entry points.
 5. End to end: machine run -> `Realization.returns` -> `NativeProc.Returns` ->
    `NativeProc.post_of_returns`, with the domain checked on `SizedBytes` literals by the
@@ -149,6 +149,9 @@ def toyExec (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeIn
 
 def toySem : NativeSem := NativeSem.ofExec .x86_64 (fun _ _ _ _ => True) toyExec
 
+/-- The toy "pinned family": the type `Realization toySemOf toyUnit` names it, the host is data. -/
+def toySemOf : Unit → NativeSem := fun _ => toySem
+
 /-! ## 4. One Realization for the Whole Unit, Parametric in ABI / Domain / Postcondition -/
 
 /-- The QBE bodies agree with the toy machine: whatever `Func.wp` guarantees about the return
@@ -206,8 +209,9 @@ theorem toy_lift {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePo
       (hwp ins hd inBufs scrBufs hin hsc hnwi hnws m hm) rc hrun
 
 /-- One realization: one image, two exports, any number of procedures. -/
-def toyReal : Realization toySem toyUnit where
-  img := toyImg
+def toyReal : Realization toySemOf toyUnit where
+  host := ()
+  image := toyImg
   exports := ["toy_id", "toy_seven"]
   lift := toy_lift
 
