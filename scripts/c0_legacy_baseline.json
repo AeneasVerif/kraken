@@ -118,8 +118,6 @@
   "LeanQbe/T/Examples/Kissat/Proof/Clause/Cert.lean": 46,
   "LeanQbe/T/Examples/Kissat/Proof/Clause/Helpers.lean": 746,
   "LeanQbe/T/Examples/Kissat/Proof/Clause/Spec.lean": 143,
-  "LeanQbe/T/Examples/Kissat/Proof/Clause/Wp0.lean": 704,
-  "LeanQbe/T/Examples/Kissat/Proof/Clause/Wp1.lean": 762,
   "LeanQbe/T/Examples/Kissat/Proof/Collect/BridgeMark.lean": 415,
   "LeanQbe/T/Examples/Kissat/Proof/Collect/Cert.lean": 84,
   "LeanQbe/T/Examples/Kissat/Proof/Collect/HelpersArena.lean": 1194,
