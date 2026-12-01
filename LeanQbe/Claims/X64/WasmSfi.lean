@@ -52,6 +52,15 @@ open LeanQbe.Claims.Core.WasmSfi
 
 public section
 
+section KeyDefinitions
+
+/-- Single x86-64 omnisemantic step `step1 e s post` evaluates `Executable.step` under
+`Effects.All`. -/
+theorem step1_def [Layout] (e : Executable) (s : MachineState) (post : MachineState → Prop) :
+    step1 e s post ↔ (Executable.step e s .done).All post := Iff.rfl
+
+end KeyDefinitions
+
 /-! ## 1. Multi-Chunk SysV x86-64 Compilation Certificate (`wasmAuditMod`) -/
 
 compile_linked_chunks! x64WasmCert

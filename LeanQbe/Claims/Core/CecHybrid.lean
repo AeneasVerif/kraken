@@ -344,13 +344,37 @@ theorem cec_check_bytes_hybrid_nv_cex (Γguest : Env) :
 
 end
 
+/-- info: 'LeanQbe.Claims.Core.CecHybrid.cecHyb_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecHybrid.cecHyb_moduleOk
+/-- info: 'LeanQbe.Claims.Core.CecHybrid.cecHybModule_wf' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecHybrid.cecHybModule_wf
+/-- info: 'LeanQbe.Claims.Core.CecHybrid.cecHybLinked_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecHybrid.cecHybLinked_moduleOk
+/-- info: 'LeanQbe.Claims.Core.CecHybrid.cecHybPlanLinked_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecHybrid.cecHybPlanLinked_moduleOk
+/-- info: 'LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_linked_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_linked_sound
+/-- info: 'LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_planLinked_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_planLinked_sound
+/-- info: 'LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_accept' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_accept
+/-- info: 'LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_cex' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_cex
 
 end LeanQbe.Claims.Core.CecHybrid

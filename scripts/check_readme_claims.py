@@ -49,16 +49,7 @@ _FORBIDDEN_CLAIMS_TOKENS_RE = re.compile(
 _FORBIDDEN_CLAIMS_ATTR_RE = re.compile(
     r"@\[[^\]]*\b(?:implemented_by|extern)\b"
 )
-_BARE_PRINT_AXIOMS_ALLOWLIST = frozenset(
-    {
-        "LeanQbe/Claims/X64/Arisca.lean",
-        "LeanQbe/Claims/Arm64/Arisca.lean",
-        "LeanQbe/Claims/Core/VibesatGf2.lean",
-        "LeanQbe/Claims/Core/Xed.lean",
-        "LeanQbe/Claims/Core/WasmSfi.lean",
-        "LeanQbe/Claims/Arm64/Compiler.lean",
-    }
-)
+_BARE_PRINT_AXIOMS_ALLOWLIST: frozenset[str] = frozenset()
 _KEY_DEFINITIONS_RE = re.compile(r"\bsection\s+KeyDefinitions\b")
 _ANY_PRINT_AXIOMS_RE = re.compile(r"#print\s+axioms\b")
 _GUARDED_PRINT_AXIOMS_RE = re.compile(
