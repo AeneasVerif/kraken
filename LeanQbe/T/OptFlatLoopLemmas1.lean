@@ -100,11 +100,13 @@ private def hdrΓ : HdrPlan → List Ty → List Ty
   | [], Γ => Γ
   | .let_ dts :: ss, Γ => hdrΓ ss (pushTypes dts Γ)
   | .load t :: ss, Γ => hdrΓ ss (t :: Γ)
+  | .test _ :: ss, Γ => hdrΓ ss Γ
 
 private def hdrVs : HdrPlan → List ((t : Ty) × K t) → List ((t : Ty) × K t)
   | [], vs => vs
   | .let_ dts :: ss, vs => hdrVs ss (pushTup (Tup.levels dts vs.length) vs)
   | .load t :: ss, vs => hdrVs ss (⟨t, vs.length⟩ :: vs)
+  | .test _ :: ss, vs => hdrVs ss vs
 
 private theorem validateHdr_nil_none {rs : List Ty} (nv : Nat) :
     {e : Expr K BoolL rs} → (match e with | .jnz _ _ _ => False | _ => True) →
@@ -127,13 +129,21 @@ private theorem validateHdr_load_none {rs : List Ty} (t : Ty) (ss : HdrPlan) (nv
   | .jnz _ _ _, _ | .let_ _ _, _ | .store _ _ _, _ | .call _ _ _, _ | .jump _ _, _ | .ret _, _
   | .exit _ _, _ | .hlt, _ | .group _ _, _ => rfl
 
+private theorem validateHdr_test_none {rs : List Ty} (tdir : Bool) (ss : HdrPlan) (nv : Nat) :
+    {e : Expr K BoolL rs} → (match e with | .jnz _ _ _ => False | _ => True) →
+    validateHdr (.test tdir :: ss) e nv = none
+  | .jnz _ _ _, h => False.elim h
+  | .let_ _ _, _ | .load _ _ _, _ | .store _ _ _, _ | .call _ _ _, _ | .jump _ _, _ | .ret _, _
+  | .exit _ _, _ | .hlt, _ | .group _ _, _ => rfl
+
 private inductive ValidateHdrSpec {rs : List Ty} (hdr : HdrPlan) (tf : TFlat rs)
-    (Γ : List Ty) (Δ : List (List Ty)) (vs : List ((t : Ty) × K t)) :
+    (Γ : List Ty) (Δ : List (List Ty)) (vs : List ((t : Ty) × K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × BoolL ts)) :
     Option (Trie Unit × TFlat rs × TFlat rs × Nat) → Prop
   | isNone :
-    (∀ {ls : List ((ts : List Ty) × BoolL ts)}, CtxTypes Δ ls →
+    (∀ {ls : List ((ts : List Ty) × BoolL ts)}, CtxTypes Δ ls → TrieCtxMatch inLD inLE ls →
       validateHdr hdr (denote K BoolL tf vs ls) vs.length = none) →
-    ValidateHdrSpec hdr tf Γ Δ vs none
+    ValidateHdrSpec hdr tf Γ Δ vs inLD inLE none
   | isSome (sh : Trie Unit) (tF eF : TFlat rs) (nv' : Nat) :
     nv' = vs.length + hdrStepCount hdr →
     CtxTypes (hdrΓ hdr Γ) (hdrVs hdr vs) →
@@ -141,29 +151,29 @@ private inductive ValidateHdrSpec {rs : List Ty} (hdr : HdrPlan) (tf : TFlat rs)
     (hdrVs hdr vs).length = vs.length + hdrStepCount hdr →
     tF.wfCheck (hdrΓ hdr Γ) Δ = true →
     eF.wfCheck (hdrΓ hdr Γ) Δ = true →
-    (∀ {ls : List ((ts : List Ty) × BoolL ts)}, CtxTypes Δ ls →
+    (∀ {ls : List ((ts : List Ty) × BoolL ts)}, CtxTypes Δ ls → TrieCtxMatch inLD inLE ls →
       validateHdr hdr (denote K BoolL tf vs ls) vs.length =
         some (sh, denote K BoolL tF (hdrVs hdr vs) ls, denote K BoolL eF (hdrVs hdr vs) ls, nv')) →
-    ValidateHdrSpec hdr tf Γ Δ vs (some (sh, tF, eF, nv'))
+    ValidateHdrSpec hdr tf Γ Δ vs inLD inLE (some (sh, tF, eF, nv'))
 
 local macro "vh_miss" h:ident : tactic => `(tactic| (
-  refine ValidateHdrSpec.isNone fun _ => ?_
+  refine ValidateHdrSpec.isNone fun _ _ => ?_
   dsimp only [denote]; repeat (first | split | (apply $h; trivial))))
 
 private theorem validateHdrFlat_spec {rs : List Ty} :
     (hdr : HdrPlan) → (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
-    {vs : List ((t : Ty) × K t)} →
+    {vs : List ((t : Ty) × K t)} → {inLD : Nat} → {inLE : Trie ((ts : List Ty) × BoolL ts)} →
     CtxTypes Γ vs → CtxLevels vs → tf.wfCheck Γ Δ = true →
-    ValidateHdrSpec hdr tf Γ Δ vs (validateHdrFlat hdr tf vs.length)
-  | [], tf, Γ, Δ, vs, hΓ, hvl, hwf => by
+    ValidateHdrSpec hdr tf Γ Δ vs inLD inLE (validateHdrFlat hdr tf vs.length inLD inLE)
+  | [], tf, Γ, Δ, vs, _, _, hΓ, hvl, hwf => by
     cases tf with
     | jnz c t e =>
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       refine ValidateHdrSpec.isSome (addArgKey (levelArg vs.length c) .empty) t e vs.length
-        rfl hΓ hvl rfl ht he fun _ => ?_
+        rfl hΓ hvl rfl ht he fun _ _ => ?_
       dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl c hc]; rfl
     | _ => vh_miss validateHdr_nil_none
-  | .let_ dts :: ss, tf, Γ, Δ, vs, hΓ, hvl, hwf => by
+  | .let_ dts :: ss, tf, Γ, Δ, vs, inLD, inLE, hΓ, hvl, hwf => by
     cases tf with
     | let_ op k =>
       rename_i dts'
@@ -171,29 +181,30 @@ private theorem validateHdrFlat_spec {rs : List Ty} :
       dsimp only [validateHdrFlat]
       cases hdec : tysDecEq dts dts' with
       | isFalse _ =>
-        refine ValidateHdrSpec.isNone fun _ => ?_
+        refine ValidateHdrSpec.isNone fun _ _ => ?_
         dsimp only [denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl op.args ha]
         dsimp only [validateHdr]; rw [hdec]
       | isTrue heq =>
         subst heq
         cases hsafe : isSafeHdrOp op.code with
         | false =>
-          refine ValidateHdrSpec.isNone fun _ => ?_
+          refine ValidateHdrSpec.isNone fun _ _ => ?_
           dsimp only [denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl op.args ha]
           dsimp only [validateHdr]; rw [hdec]; simp [hsafe]
         | true =>
           have ih := validateHdrFlat_spec ss k (CtxTypes.push _ hΓ) (CtxLevels_pushTup_k hvl) hk
+            (inLD := inLD) (inLE := inLE)
           have hlen : (pushTup (Tup.levels dts vs.length) vs).length = vs.length + dts.length :=
             pushTup_length _ vs
           rw [hlen] at ih
-          cases hvh : validateHdrFlat ss k (vs.length + dts.length) with
+          cases hvh : validateHdrFlat ss k (vs.length + dts.length) inLD inLE with
           | none =>
             rw [hvh] at ih
-            refine ValidateHdrSpec.isNone fun hΔ => ?_
+            refine ValidateHdrSpec.isNone fun hΔ hlm => ?_
             dsimp only [denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl op.args ha]
             dsimp only [validateHdr]; rw [hdec]
             cases ih with | isNone hnone =>
-              have hsub := hnone hΔ; rw [hlen] at hsub
+              have hsub := hnone hΔ hlm; rw [hlen] at hsub
               simp only [hsafe, ↓reduceIte]; rw [hsub]; rfl
           | some val =>
             rcases val with ⟨sh, tF, eF, nv'⟩; rw [hvh] at ih
@@ -201,34 +212,36 @@ private theorem validateHdrFlat_spec {rs : List Ty} :
               simp only [↓reduceIte]
               refine ValidateHdrSpec.isSome (addArgKeys (levelArgs vs.length op.args) sh) tF eF nv'
                 (by dsimp only [hdrStepCount, HdrStep.tys]; omega) hΓ' hvl'
-                (by dsimp only [hdrVs, hdrStepCount, HdrStep.tys]; omega) htF heF fun hΔ => ?_
+                (by dsimp only [hdrVs, hdrStepCount, HdrStep.tys]; omega) htF heF fun hΔ hlm => ?_
               dsimp only [denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl op.args ha]
               dsimp only [validateHdr, addArgsSet]; rw [hdec]
-              have hsub := hsome hΔ; rw [hlen] at hsub
+              have hsub := hsome hΔ hlm; rw [hlen] at hsub
               simp only [hsafe, ↓reduceIte]; rw [hsub]; rfl
     | _ => vh_miss validateHdr_let_none
-  | .load t :: ss, tf, Γ, Δ, vs, hΓ, hvl, hwf => by
+  | .load t :: ss, tf, Γ, Δ, vs, inLD, inLE, hΓ, hvl, hwf => by
     cases tf with
     | load t' a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [validateHdrFlat]
       cases hdec : tyDecEq t t' with
       | isFalse _ =>
-        refine ValidateHdrSpec.isNone fun _ => ?_
+        refine ValidateHdrSpec.isNone fun _ _ => ?_
         dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
         dsimp only [validateHdr]; rw [hdec]
       | isTrue heq =>
         subst heq
         have ih := validateHdrFlat_spec ss k (.cons hΓ) (CtxLevels_cons_k hvl) hk
+          (inLD := inLD) (inLE := inLE)
         dsimp only [List.length] at ih
-        cases hvh : validateHdrFlat ss k (vs.length + 1) with
+        cases hvh : validateHdrFlat ss k (vs.length + 1) inLD inLE with
         | none =>
           rw [hvh] at ih
-          refine ValidateHdrSpec.isNone fun hΔ => ?_
+          refine ValidateHdrSpec.isNone fun hΔ hlm => ?_
           dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
           dsimp only [validateHdr]; rw [hdec]
           cases ih with | isNone hnone =>
-            have hsub := hnone hΔ; dsimp only [List.length] at hsub; dsimp only; rw [hsub]; rfl
+            have hsub := hnone hΔ hlm; dsimp only [List.length] at hsub; dsimp only
+            rw [hsub]; rfl
         | some val =>
           rcases val with ⟨sh, tF, eF, nv'⟩; rw [hvh] at ih
           cases ih with | isSome _ _ _ _ hnv hΓ' hvl' hl' htF heF hsome =>
@@ -236,15 +249,86 @@ private theorem validateHdrFlat_spec {rs : List Ty} :
             refine ValidateHdrSpec.isSome (addArgKey (levelArg vs.length a) sh) tF eF nv'
               (by dsimp only [hdrStepCount, HdrStep.tys, List.length]; omega) hΓ' hvl'
               (by dsimp only [hdrVs, hdrStepCount, HdrStep.tys, List.length]; rw [hl']; omega)
-              htF heF fun hΔ => ?_
+              htF heF fun hΔ hlm => ?_
             dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
             dsimp only [validateHdr]; rw [hdec]
-            have hsub := hsome hΔ; dsimp only [List.length] at hsub; dsimp only; rw [hsub]; rfl
+            have hsub := hsome hΔ hlm; dsimp only [List.length] at hsub; dsimp only
+            rw [hsub]; rfl
     | _ => vh_miss validateHdr_load_none
+  | .test tdir :: ss, tf, Γ, Δ, vs, inLD, inLE, hΓ, hvl, hwf => by
+    cases tf with
+    | jnz c t e =>
+      obtain ⟨hc, ht, he⟩ := wf_jnz hwf
+      dsimp only [validateHdrFlat]
+      cases hsx : validateLeafFlat (if tdir then e else t) vs.length inLD inLE with
+      | none =>
+        refine ValidateHdrSpec.isNone fun hΔ hlm => ?_
+        dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl c hc]
+        dsimp only [validateHdr]
+        have hlex := validateLeafFlat_both.1 (if tdir then e else t) () hΓ hvl ⟨hΔ, hlm⟩
+          (by cases tdir <;> assumption)
+        rw [hsx] at hlex
+        cases tdir <;> (simp only [↓reduceIte, Bool.false_eq_true] at hlex ⊢; rw [hlex]; rfl)
+      | some sx =>
+        have ih := validateHdrFlat_spec ss (if tdir then t else e) hΓ hvl
+          (by cases tdir <;> assumption) (inLD := inLD) (inLE := inLE)
+        cases hvh : validateHdrFlat ss (if tdir then t else e) vs.length inLD inLE with
+        | none =>
+          rw [hvh] at ih
+          refine ValidateHdrSpec.isNone fun hΔ hlm => ?_
+          dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl c hc]
+          dsimp only [validateHdr]
+          have hlex := validateLeafFlat_both.1 (if tdir then e else t) () hΓ hvl ⟨hΔ, hlm⟩
+            (by cases tdir <;> assumption)
+          rw [hsx] at hlex
+          cases ih with | isNone hnone =>
+            have hsub := hnone hΔ hlm
+            cases tdir <;>
+              (simp only [↓reduceIte, Bool.false_eq_true] at hlex hsub ⊢; rw [hlex]
+               simp only [Bind.bind, Option.bind]; rw [hsub])
+        | some val =>
+          rcases val with ⟨sh, tF, eF, nv'⟩; rw [hvh] at ih
+          cases ih with | isSome _ _ _ _ hnv hΓ' hvl' hl' htF heF hsome =>
+            refine ValidateHdrSpec.isSome
+              (addArgKey (levelArg vs.length c) (trieUnion sx sh)) tF eF nv'
+              (by dsimp only [hdrStepCount, HdrStep.tys, List.length]; omega) hΓ' hvl'
+              (by dsimp only [hdrVs, hdrStepCount, HdrStep.tys, List.length]; omega)
+              htF heF fun hΔ hlm => ?_
+            dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl c hc]
+            dsimp only [validateHdr]
+            have hlex := validateLeafFlat_both.1 (if tdir then e else t) () hΓ hvl ⟨hΔ, hlm⟩
+              (by cases tdir <;> assumption)
+            rw [hsx] at hlex
+            have hsub := hsome hΔ hlm
+            cases tdir <;>
+              (simp only [↓reduceIte, Bool.false_eq_true] at hlex hsub ⊢; rw [hlex]
+               simp only [Bind.bind, Option.bind]; rw [hsub]; rfl)
+    | _ =>
+      refine ValidateHdrSpec.isNone fun _ _ => ?_
+      dsimp only [denote]; repeat (first | split | (apply validateHdr_test_none; trivial))
 
 local macro "val_rot_mismatch" : tactic => `(tactic| (
-  dsimp only [denote, validateRotPlanWithFlat]; repeat split
+  dsimp only [denote, validateRotPlanWithFlat, asSingleJoinGroup]; repeat split
   all_goals rw [validateRotPlanWith.eq_def]))
+
+private theorem tysDecEq_self (dts : List Ty) : tysDecEq dts dts = isTrue rfl := by
+  cases h : tysDecEq dts dts with
+  | isFalse hne => exact absurd rfl hne
+  | isTrue _ => rfl
+
+private theorem validateRotPlanWith_groupRotJoin_not_group {rs : List Ty}
+    (allowHdr dir : Bool) (hdr : HdrPlan) (contMasks : List (List Bool)) (exitMode : ExitMode)
+    (joinMask : List Bool) (joinP contP exitP entryP : RotPlan) {ts : List Ty}
+    {bs : Tup BoolL [ts] → Blocks K BoolL rs [ts]} {k : Tup BoolL [ts] → Expr K BoolL rs}
+    {nv : Nat}
+    (h1 : ∀ {sig} joinBs hdrBody,
+      (bs (true, ())).get .here (Tup.levels ts nv) ≠ .group (sig := sig) joinBs hdrBody) :
+    validateRotPlanWith allowHdr (.groupRotJoin dir hdr contMasks exitMode joinMask joinP contP
+      exitP entryP) (.group bs k) nv = none := by
+  rw [validateRotPlanWith.eq_def]; dsimp only
+  cases he : (bs (true, ())).get .here (Tup.levels ts nv) with
+  | group _ _ => exact absurd he (h1 _ _)
+  | let_ | load | store | call | jnz | jump | ret | exit | hlt => rfl
 
 mutual
 theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
@@ -346,44 +430,205 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
             obtain ⟨hb0, hk0⟩ := wf_group hwf; obtain ⟨hb1, _⟩ := wf_cons hb0
             dsimp only [denote, denoteB, validateRotPlanWithFlat]
             rw [validateRotPlanWith.eq_9]; simp only [Blocks.get]
-            have hspec := validateHdrFlat_spec hdr b (CtxTypes.push _ hΓ)
+            have hspecT := validateHdrFlat_spec hdr b (CtxTypes.push _ hΓ)
               (CtxLevels_pushTup_k hvl) hb1
+              (inLD := inLD + 1) (inLE := inLE.insert inLD ⟨ts, true⟩)
+            have hspecF := validateHdrFlat_spec hdr b (CtxTypes.push _ hΓ)
+              (CtxLevels_pushTup_k hvl) hb1
+              (inLD := inLD + 1) (inLE := inLE.insert inLD ⟨ts, false⟩)
             have hlen : (pushTup (Tup.levels ts vs.length) vs).length =
                 vs.length + ts.length := pushTup_length _ vs
-            rw [hlen] at hspec
-            cases hvh : validateHdrFlat hdr b (vs.length + ts.length) with
+            rw [hlen] at hspecT hspecF
+            have hle_t : insertTupEnv (ts := [ts]) inLD inLE (true, ()) =
+                inLE.insert inLD ⟨ts, true⟩ := rfl
+            have hle_f : insertTupEnv (ts := [ts]) inLD inLE (false, ()) =
+                inLE.insert inLD ⟨ts, false⟩ := rfl
+            have hlmT := hle_t ▸ trieCtxMatch_insertTupEnv (ts := [ts]) hlm (true, ())
+            have hlmF := hle_f ▸ trieCtxMatch_insertTupEnv (ts := [ts]) hlm (false, ())
+            simp only [List.length, Nat.zero_add] at hlmT hlmF
+            cases hvhT : validateHdrFlat hdr b (vs.length + ts.length) (inLD + 1)
+                (inLE.insert inLD ⟨ts, true⟩) with
             | none =>
-              rw [hvh] at hspec
-              cases hspec with | isNone hnone =>
-                have hT := hnone (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ)
+              rw [hvhT] at hspecT
+              cases hspecT with | isNone hnone =>
+                have hT := hnone (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ) hlmT
                 rw [hlen] at hT; rw [hT]; simp only [Bind.bind, Option.bind]
-            | some val =>
-              rcases val with ⟨sh, tF, eF, nv'⟩; rw [hvh] at hspec
-              cases hspec with | isSome _ _ _ _ hnv hΓ' hvl' hl' htF heF hsome =>
-                have hT := hsome (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ)
-                have hF := hsome (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ)
-                rw [hlen] at hT hF; rw [hT, hF]; simp only [Bind.bind, Option.bind]
-                have hsc := validateRotPlanWithFlat_eq (allowHdr || isPartialMasks hdr contMasks)
-                  contP (if dir then tF else eF) hΓ' hvl'
-                  (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ)
-                  (trieCtxMatch_insertTupEnv (ts := [ts]) hlm ((true, ()) : Tup BoolL [ts]))
-                  (by cases dir <;> assumption)
-                have hsx := validateRotPlanWithFlat_eq allowHdr exitP (if dir then eF else tF)
-                  hΓ' hvl' (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ)
-                  (trieCtxMatch_insertTupEnv (ts := [ts]) hlm ((false, ()) : Tup BoolL [ts]))
-                  (by cases dir <;> assumption)
-                have hse := validateRotPlanWithFlat_eq allowHdr entryP k hΓ hvl
-                  (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ)
-                  (trieCtxMatch_insertTupEnv (ts := [ts]) hlm ((true, ()) : Tup BoolL [ts])) hk0
-                rw [hl', hlen] at hsc hsx
-                dsimp only [pushTup, List.length] at hsc hsx hse ⊢
-                have hle_t : insertTupEnv (ts := [ts]) inLD inLE (true, ()) =
-                    inLE.insert inLD ⟨ts, true⟩ := rfl
-                have hle_f : insertTupEnv (ts := [ts]) inLD inLE (false, ()) =
-                    inLE.insert inLD ⟨ts, false⟩ := rfl
-                rw [hle_t] at hsc hse; rw [hle_f] at hsx; simp only [Nat.zero_add] at hsc hsx hse
-                cases dir <;> simp only [Bool.false_eq_true, ↓reduceIte] at hsc hsx ⊢ <;>
-                  (rw [hsc, hsx, hse]; rfl)
+            | some valT =>
+              rcases valT with ⟨sh, tF, eF, nv'⟩; rw [hvhT] at hspecT
+              cases hspecT with | isSome _ _ _ _ hnv hΓ' hvl' hl' htF heF hsomeT =>
+                have hT := hsomeT (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ) hlmT
+                rw [hlen] at hT; rw [hT]; simp only [Bind.bind, Option.bind]
+                cases hvhF : validateHdrFlat hdr b (vs.length + ts.length) (inLD + 1)
+                    (inLE.insert inLD ⟨ts, false⟩) with
+                | none =>
+                  rw [hvhF] at hspecF
+                  cases hspecF with | isNone hnoneF =>
+                    have hF := hnoneF (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ) hlmF
+                    rw [hlen] at hF; rw [hF]
+                | some valF =>
+                  rcases valF with ⟨shF, tFF, eFF, nv'F⟩; rw [hvhF] at hspecF
+                  cases hspecF with | isSome _ _ _ _ hnvF hΓ'F hvl'F hl'F htFF heFF hsomeF =>
+                    have hF := hsomeF (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ) hlmF
+                    rw [hlen] at hF; rw [hF]
+                    have hsc := validateRotPlanWithFlat_eq
+                      (allowHdr || isPartialMasks hdr contMasks) contP (if dir then tF else eF)
+                      hΓ' hvl' (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ) hlmT
+                      (by cases dir <;> assumption)
+                    have hsx := validateRotPlanWithFlat_eq allowHdr exitP
+                      (if dir then eFF else tFF) hΓ'F hvl'F
+                      (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ) hlmF
+                      (by cases dir <;> assumption)
+                    have hse := validateRotPlanWithFlat_eq allowHdr entryP k hΓ hvl
+                      (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ) hlmT hk0
+                    rw [hl', hlen] at hsc; rw [hl'F, hlen] at hsx
+                    dsimp only [pushTup, List.length] at hsc hsx hse ⊢
+                    cases dir <;> simp only [Bool.false_eq_true, ↓reduceIte] at hsc hsx ⊢ <;>
+                      (rw [hsc, hsx, hse]; rfl)
+    | _ => val_rot_mismatch
+  | .groupRotJoin dir hdr contMasks _ joinMask joinP contP exitP entryP, tf,
+      Γ, Δ, vs, ls, inLD, inLE, hΓ, hvl, hΔ, hlm, hwf => by
+    cases tf with
+    | group bs k =>
+      rename_i sig
+      cases sig with
+      | nil => cases bs; val_rot_mismatch
+      | cons ts sig' =>
+        cases sig' with
+        | cons _ _ => cases bs; rename_i bs'; cases bs'; val_rot_mismatch
+        | nil =>
+          cases bs with
+          | cons b bs' =>
+            cases bs'
+            obtain ⟨hb0, hk0⟩ := wf_group hwf; obtain ⟨hb1, _⟩ := wf_cons hb0
+            cases b with
+            | let_ | load | store | call | jnz | jump | ret | exit | hlt =>
+              dsimp only [denote, denoteB, validateRotPlanWithFlat, asSingleJoinGroup]
+              refine validateRotPlanWith_groupRotJoin_not_group _ _ _ _ _ _ _ _ _ _ ?_
+              intro _ _ _ h; simp only [Blocks.get] at h
+              try cases h
+              repeat split at h <;> cases h
+            | group joinBs hdrBody =>
+              rename_i jSig
+              cases jSig with
+              | nil =>
+                cases joinBs
+                dsimp only [denote, denoteB, validateRotPlanWithFlat, asSingleJoinGroup]
+                rw [validateRotPlanWith.eq_def]; dsimp only; simp only [Blocks.get]
+              | cons tsJoin jSig' =>
+                cases jSig' with
+                | cons _ _ =>
+                  cases joinBs; rename_i jb'; cases jb'
+                  dsimp only [denote, denoteB, validateRotPlanWithFlat, asSingleJoinGroup]
+                  rw [validateRotPlanWith.eq_def]; dsimp only; simp only [Blocks.get]
+                | nil =>
+                  cases joinBs with
+                  | cons joinBody jb' =>
+                    cases jb'
+                    obtain ⟨hjb0, hhb0⟩ := wf_group hb1; obtain ⟨hjb1, _⟩ := wf_cons hjb0
+                    dsimp only [denote, denoteB, validateRotPlanWithFlat, asSingleJoinGroup]
+                    rw [validateRotPlanWith.eq_def]
+                    dsimp only; simp only [Blocks.get, tysDecEq_self tsJoin]
+                    let vs0 := pushTup (Tup.levels ts vs.length) vs
+                    have hlen : vs0.length = vs.length + ts.length := pushTup_length _ vs
+                    have hvl0 : CtxLevels vs0 := CtxLevels_pushTup_k hvl
+                    have hlenJ : (pushTup (Tup.levels tsJoin vs0.length) vs0).length =
+                        vs.length + ts.length + tsJoin.length := by
+                      rw [pushTup_length, hlen]
+                    have hle_t : insertTupEnv (ts := [ts]) inLD inLE (true, ()) =
+                        inLE.insert inLD ⟨ts, true⟩ := rfl
+                    have hle_f : insertTupEnv (ts := [ts]) inLD inLE (false, ()) =
+                        inLE.insert inLD ⟨ts, false⟩ := rfl
+                    have hlmT := hle_t ▸ trieCtxMatch_insertTupEnv (ts := [ts]) hlm (true, ())
+                    have hlmF := hle_f ▸ trieCtxMatch_insertTupEnv (ts := [ts]) hlm (false, ())
+                    simp only [List.length, Nat.zero_add] at hlmT hlmF
+                    have hle_jt : insertTupEnv (ts := [tsJoin]) (inLD + 1)
+                        (inLE.insert inLD ⟨ts, true⟩) (true, ()) =
+                        (inLE.insert inLD ⟨ts, true⟩).insert (inLD + 1) ⟨tsJoin, true⟩ := rfl
+                    have hle_jf : insertTupEnv (ts := [tsJoin]) (inLD + 1)
+                        (inLE.insert inLD ⟨ts, false⟩) (true, ()) =
+                        (inLE.insert inLD ⟨ts, false⟩).insert (inLD + 1) ⟨tsJoin, true⟩ := rfl
+                    have hle_df : insertTupEnv (ts := [tsJoin]) (inLD + 1)
+                        (inLE.insert inLD ⟨ts, false⟩) (false, ()) =
+                        (inLE.insert inLD ⟨ts, false⟩).insert (inLD + 1) ⟨tsJoin, false⟩ := rfl
+                    have hlmJT :=
+                      hle_jt ▸ trieCtxMatch_insertTupEnv (ts := [tsJoin]) hlmT (true, ())
+                    have hlmJF :=
+                      hle_jf ▸ trieCtxMatch_insertTupEnv (ts := [tsJoin]) hlmF (true, ())
+                    have hlmDF :=
+                      hle_df ▸ trieCtxMatch_insertTupEnv (ts := [tsJoin]) hlmF (false, ())
+                    simp only [List.length, Nat.zero_add, Nat.add_assoc] at hlmJT hlmJF hlmDF
+                    have hsj := validateRotPlanWithFlat_eq allowHdr joinP joinBody
+                      (CtxTypes.push _ (CtxTypes.push _ hΓ)) (CtxLevels_pushTup_k hvl0)
+                      (CtxTypes.push ((false, ()) : Tup BoolL [tsJoin])
+                        (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ)) hlmDF hjb1
+                    rw [hlenJ, hlen] at hsj
+                    rw [hsj]
+                    cases hsjv : validateRotPlanWithFlat allowHdr joinP joinBody
+                        (vs.length + ts.length + tsJoin.length) (inLD + 2)
+                        ((inLE.insert inLD ⟨ts, false⟩).insert (inLD + 1) ⟨tsJoin, false⟩) with
+                    | none => rfl
+                    | some sj =>
+                      dsimp only [Bind.bind, Option.bind]
+                      cases checkDeadMask vs.length sj ts joinMask with
+                      | false => rfl
+                      | true =>
+                        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                        have hspecT := validateHdrFlat_spec hdr hdrBody (CtxTypes.push _ hΓ) hvl0
+                          hhb0 (inLD := inLD + 2)
+                          (inLE := (inLE.insert inLD ⟨ts, true⟩).insert (inLD + 1) ⟨tsJoin, true⟩)
+                        have hspecF := validateHdrFlat_spec hdr hdrBody (CtxTypes.push _ hΓ) hvl0
+                          hhb0 (inLD := inLD + 2)
+                          (inLE := (inLE.insert inLD ⟨ts, false⟩).insert (inLD + 1) ⟨tsJoin, true⟩)
+                        rw [hlen] at hspecT hspecF
+                        cases hvhT : validateHdrFlat hdr hdrBody (vs.length + ts.length) (inLD + 2)
+                            ((inLE.insert inLD ⟨ts, true⟩).insert (inLD + 1) ⟨tsJoin, true⟩) with
+                        | none =>
+                          rw [hvhT] at hspecT
+                          cases hspecT with | isNone hnone =>
+                            have hT := hnone (CtxTypes.push ((true, ()) : Tup BoolL [tsJoin])
+                              (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ)) hlmJT
+                            rw [hlen] at hT; rw [hT]
+                        | some valT =>
+                          rcases valT with ⟨sh, tF, eF, nv'⟩; rw [hvhT] at hspecT
+                          cases hspecT with | isSome _ _ _ _ _ hΓ' hvl' hl' htF heF hsomeT =>
+                            have hT := hsomeT (CtxTypes.push ((true, ()) : Tup BoolL [tsJoin])
+                              (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ)) hlmJT
+                            rw [hlen] at hT; rw [hT]
+                            cases hvhF : validateHdrFlat hdr hdrBody (vs.length + ts.length)
+                                (inLD + 2) ((inLE.insert inLD ⟨ts, false⟩).insert
+                                  (inLD + 1) ⟨tsJoin, true⟩) with
+                            | none =>
+                              rw [hvhF] at hspecF
+                              cases hspecF with | isNone hnoneF =>
+                                have hF := hnoneF (CtxTypes.push ((true, ()) : Tup BoolL [tsJoin])
+                                  (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ)) hlmJF
+                                rw [hlen] at hF; rw [hF]
+                            | some valF =>
+                              rcases valF with ⟨shF, tFF, eFF, nv'F⟩; rw [hvhF] at hspecF
+                              cases hspecF with
+                              | isSome _ _ _ _ _ hΓ'F hvl'F hl'F htFF heFF hsomeF =>
+                                have hF := hsomeF
+                                  (CtxTypes.push ((true, ()) : Tup BoolL [tsJoin])
+                                    (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ)) hlmJF
+                                rw [hlen] at hF; rw [hF]
+                                have hsc := validateRotPlanWithFlat_eq
+                                  (allowHdr || isPartialMasks hdr contMasks) contP
+                                  (if dir then tF else eF) hΓ' hvl'
+                                  (CtxTypes.push ((true, ()) : Tup BoolL [tsJoin])
+                                    (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ)) hlmJT
+                                  (by cases dir <;> assumption)
+                                have hsx := validateRotPlanWithFlat_eq allowHdr exitP
+                                  (if dir then eFF else tFF) hΓ'F hvl'F
+                                  (CtxTypes.push ((true, ()) : Tup BoolL [tsJoin])
+                                    (CtxTypes.push ((false, ()) : Tup BoolL [ts]) hΔ)) hlmJF
+                                  (by cases dir <;> assumption)
+                                have hse := validateRotPlanWithFlat_eq allowHdr entryP k hΓ hvl
+                                  (CtxTypes.push ((true, ()) : Tup BoolL [ts]) hΔ) hlmT hk0
+                                rw [hl', hlen] at hsc; rw [hl'F, hlen] at hsx
+                                dsimp only [pushTup, List.length] at hsc hsx hse ⊢
+                                cases dir <;>
+                                  simp only [Bool.false_eq_true, ↓reduceIte] at hsc hsx ⊢ <;>
+                                  (rw [hsc, hsx, hse]; rfl)
     | _ => val_rot_mismatch
 
 theorem validateKeepBFlat_eq {rs : List Ty} (allowHdr : Bool) :

@@ -177,6 +177,7 @@ public import LeanQbe.T.Logic.Vec
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.LoopRotate
 public import LeanQbe.T.LoopRotateLemmas
+public import LeanQbe.T.LoopRotateLemmas0
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainCertBinaryHost
 public import LeanQbe.T.MainCertCore
@@ -240,6 +241,7 @@ public import LeanQbe.T.OptFlatLoop
 public import LeanQbe.T.OptFlatLoopLemmas
 public import LeanQbe.T.OptFlatLoopLemmas0
 public import LeanQbe.T.OptFlatLoopLemmas1
+public import LeanQbe.T.OptFlatLoopLemmas2
 public import LeanQbe.T.OptFlatMem
 public import LeanQbe.T.OptFlatMemLemmas
 public import LeanQbe.T.OptFlatPathCond
