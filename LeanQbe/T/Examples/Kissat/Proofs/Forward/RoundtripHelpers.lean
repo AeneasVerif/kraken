@@ -768,9 +768,7 @@ public theorem rt_scan_slice_wp {Γ : Env} {Q : Post []} {X : XPost}
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have hnb_lt : nb.toNat < scap / 2 := by
-                                        have hlt : nb < scap_pairs := by assumption
-                                        rw [← hscap]; exact BitVec.lt_def.mp hlt
+                                      have hnb_lt : nb.toNat < scap / 2 := by grind (instances := 0)
                                       have h2nb_lt : 2 * nb.toNat < scrP.length := by
                                         have := hbpP.1; omega
                                       have h2nb1_lt : 2 * nb.toNat + 1 < scrP.length := by
@@ -955,9 +953,7 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hl_lt : l.toNat < 2 * h.cur_vars.toNat := by
-            have hlt : l < nlits := by assumption
-            rw [← hnlits]; exact BitVec.lt_def.mp hlt
+          have hl_lt : l.toNat < 2 * h.cur_vars.toNat := by grind (instances := 0)
           have h0_lt : 2 * l.toNat < wvecL.length := by omega
           have h1_lt : 2 * l.toNat + 1 < wvecL.length := by omega
           have hl1 : (l + 1).toNat = l.toNat + 1 := by bv_omega
@@ -974,9 +970,7 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                 exact ⟨by omega, (wvecL.set (2 * l.toNat) 0#32).set (2 * l.toNat + 1) 0#32,
                   by simp [hwvL], by rw [hl1]; exact rt_wvec_zero_step h1_lt hzeroL, by framecalc⟩
       · ftactic =>
-          have hl_eq : l.toNat = 2 * h.cur_vars.toNat := by
-            have hge : ¬ (l < nlits) := by assumption
-            have := BitVec.lt_def (x := l) (y := nlits); omega
+          have hl_eq : l.toNat = 2 * h.cur_vars.toNat := by grind (instances := 0)
           have hws_len : wstk0.length = h.wcap.toNat := hok0.wstk_len
           have hws0_lt : 0 < wstk0.length := by omega
           sym =>
@@ -1054,8 +1048,7 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                         have hwa := fwd_bv32_or_bin_flag (ot := scr[2 * k.toNat]'h2k_lt) (by omega)
                         have hwb :=
                           fwd_bv32_or_bin_flag (ot := scr[2 * k.toNat + 1]'h2k1_lt) (by omega)
-                        have hk1 : (k + 1).toNat = k.toNat + 1 := by
-                          have := hbp.2.1; bv_omega
+                        have hk1 : (k + 1).toNat = k.toNat + 1 := by grind (instances := 0)
                         sym =>
                           fsteps_nogrp
                           ftactic =>

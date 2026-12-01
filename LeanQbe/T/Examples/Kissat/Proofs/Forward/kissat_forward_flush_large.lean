@@ -222,16 +222,11 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                     unfold watchSize; rw [List.getElem?_eq_getElem h2l1_lt, Option.getD_some]
                   have hbd := hlayL.bounds l.toNat hl_lt
                   have hend_n : (offv + szv).toNat = offv.toNat + szv.toNat := by
-                    have : offv.toNat + szv.toNat < 2 ^ 64 := by omega
-                    bv_omega
+                    grind (instances := 0)
                   have hsum_eq :
                       ((wvecL[2 * l.toNat]'h2l_lt).toNat + (wvecL[2 * l.toNat + 1]'h2l1_lt).toNat) %
                         2 ^ 64 = (offv + szv).toNat := by
-                    have h1 : (wvecL[2 * l.toNat]'h2l_lt).toNat = offv.toNat := by
-                      dsimp only [offv]; rw [Dense.bv32_setWidth64_toNat]
-                    have h2 : (wvecL[2 * l.toNat + 1]'h2l1_lt).toNat = szv.toNat := by
-                      dsimp only [szv]; rw [Dense.bv32_setWidth64_toNat]
-                    rw [h1, h2, hend_n, Nat.mod_eq_of_lt (by omega)]
+                    grind (instances := 0)
                   have hl1_n : (l + 1#64).toNat = l.toNat + 1 := by bv_omega
                   let StepSt := BitVec 64 × List (BitVec 32) × List (BitVec 32)
                   let StepInv : StepSt → Mem 64 → Prop := fun (wu', wvec', wstk') m' =>
@@ -354,18 +349,9 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                             sym =>
                                               fsteps_nogrp
                                               · ftactic =>
-                                                  have h1 : (p.toNat +
-                                                      BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 =
-                                                      p.toNat + 1 := by
-                                                    have : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-                                                    rw [this, Nat.mod_eq_of_lt (by omega)]
-                                                  have hlt2 : p.toNat + 1 < (offv + szv).toNat := by
-                                                    have hc2 : (p.toNat +
-                                                        BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 <
-                                                        ((wvecL[2 * l.toNat]'h2l_lt).toNat +
-                                                          (wvecL[2 * l.toNat + 1]'h2l1_lt).toNat) %
-                                                          2 ^ 64 := by assumption
-                                                    rw [hsum_eq, h1] at hc2; exact hc2
+                                                  have hlt2 :
+                                                      p.toNat + 1 < (offv + szv).toNat := by
+                                                    grind (instances := 0)
                                                   have hp2_n :
                                                       (p + 1 + 1).toNat = p.toNat + 2 := by
                                                     bv_omega
@@ -377,19 +363,9 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                                       by rw [hp2_n]; exact hpres', hmP⟩,
                                                      by omega⟩
                                               · ftactic =>
-                                                  have h1 : (p.toNat +
-                                                      BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 =
-                                                      p.toNat + 1 := by
-                                                    have : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-                                                    rw [this, Nat.mod_eq_of_lt (by omega)]
                                                   have hge2 :
                                                       ¬ p.toNat + 1 < (offv + szv).toNat := by
-                                                    have hc2 : ¬ (p.toNat +
-                                                        BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 <
-                                                        ((wvecL[2 * l.toNat]'h2l_lt).toNat +
-                                                          (wvecL[2 * l.toNat + 1]'h2l1_lt).toNat) %
-                                                          2 ^ 64 := by assumption
-                                                    rw [hsum_eq, h1] at hc2; exact hc2
+                                                    grind (instances := 0)
                                                   have hpres' := (flushSlicePres_step_large
                                                     (by omega) hw0_eq hnb hpresP).2 (by omega)
                                                   exact ⟨⟨hq_ge, by omega, by omega, hwsP_len,
@@ -447,13 +423,9 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                               by simpa only [sep_assoc] using hm'⟩
                                       · ftactic =>
                                           rename_i pk pk_h _ _ mFin hm'
-                                          have hq_sub_n : (q - offv).toNat = q.toNat - offv.toNat :=
-                                            by bv_omega
                                           have hq_sub32 : (q - offv).setWidth 32 =
                                               BitVec.ofNat 32 (q.toNat - offv.toNat) := by
-                                            apply BitVec.eq_of_toNat_eq
-                                            rw [bv64_setWidth32_toNat (by omega), hq_sub_n,
-                                              bv32_ofNat_toNat (by omega)]
+                                            grind (instances := 0)
                                           have hlay' : WatchStackLayout h.cur_vars.toNat
                                               h.wlen.toNat (wvecL.set (2 * l.toNat + 1)
                                                 (BitVec.ofNat 32 (q.toNat - offv.toNat)))

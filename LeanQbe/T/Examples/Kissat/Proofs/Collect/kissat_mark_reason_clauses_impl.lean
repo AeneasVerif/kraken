@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -29,67 +29,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Src.Collect
-
-private theorem trl_shr1_eq {trl : List (BitVec 32)} {i j : Nat}
-    {hi : i < trl.length} {hj : j < trl.length} (hij : j = i) :
-    (trl[j]'hj >>> 1).toNat = (trl[i]'hi >>> 1#32).toNat := by
-  subst hij; rfl
-
-private theorem list_getElem_bv32_eq {l : List (BitVec 32)} {a b : Nat}
-    {ha : a < l.length} {hb : b < l.length} (h : a = b) : l[a]'ha = l[b]'hb := by
-  subst h; rfl
-
-private theorem set_op_congr {arL : List (BitVec 32)} (f : BitVec 32 → BitVec 32)
-    {r1 r2 : Nat} {hr1 : r1 < arL.length} {hr2 : r2 < arL.length} (h : r1 = r2) :
-    arL.set r1 (f (arL[r1]'hr1)) = arL.set r2 (f (arL[r2]'hr2)) := by
-  subst h; rfl
-
-private theorem mk_hv {v : Nat} (hv_mod : v % 2 ^ 64 = v) {cv idx : Nat}
-    (h1 : idx % 2 ^ 64 < cv) (hidx : idx = v) : v < cv := by
-  subst hidx; exact hv_mod ▸ h1
-
-private theorem mk_hnv {v : Nat} (hv_mod : v % 2 ^ 64 = v) {cv idx : Nat}
-    (h1 : ¬ (idx % 2 ^ 64 < cv)) (hidx : idx = v) : ¬ (v < cv) := by
-  subst hidx; exact hv_mod ▸ h1
-
-private theorem mk_hl {v : Nat} {lvl : List (BitVec 32)} {idx : Nat} {hlt : idx < lvl.length}
-    (h1 : BitVec.toNat (0#32) < (lvl[idx]'hlt).toNat) (hidx : idx = v) :
-    0 < (lvl[v]?.getD 0#32).toNat := by
-  subst hidx; rw [List.getElem?_eq_getElem hlt, Option.getD_some]; exact h1
-
-private theorem mk_hnl {v : Nat} {lvl : List (BitVec 32)} {idx : Nat} {hlt : idx < lvl.length}
-    (h1 : ¬ (BitVec.toNat (0#32) < (lvl[idx]'hlt).toNat)) (hidx : idx = v) :
-    ¬ (0 < (lvl[v]?.getD 0#32).toNat) := by
-  subst hidx; rw [List.getElem?_eq_getElem hlt, Option.getD_some]; exact h1
-
-private theorem mk_hr {v : Nat} {rsns : List (BitVec 32)} {idx : Nat} {hlt : idx < rsns.length}
-    (h1 : (rsns[idx]'hlt) < 2147483648#32) (hidx : idx = v) :
-    (rsns[v]?.getD 0xFFFFFFFF#32).toNat < 0x80000000 := by
-  subst hidx; rw [List.getElem?_eq_getElem hlt, Option.getD_some]; bv_omega
-
-private theorem mk_hnr {v : Nat} {rsns : List (BitVec 32)} {idx : Nat} {hlt : idx < rsns.length}
-    (h1 : ¬ ((rsns[idx]'hlt) < 2147483648#32)) (hidx : idx = v) :
-    ¬ ((rsns[v]?.getD 0xFFFFFFFF#32).toNat < 0x80000000) := by
-  subst hidx; rw [List.getElem?_eq_getElem hlt, Option.getD_some]; bv_omega
-
-private theorem mk_hr3 {v alen : Nat} {rsns : List (BitVec 32)} {idx : Nat}
-    {hlt : idx < rsns.length}
-    (hal_bd : alen < 2 ^ 29)
-    (h1 : ((rsns[idx]'hlt).toNat + BitVec.toNat (3#64)) % 2 ^ 64 ≤ alen)
-    (hr_lt : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < 0x80000000) (hidx : idx = v) :
-    (rsns[v]?.getD 0xFFFFFFFF#32).toNat + 3 ≤ alen := by
-  subst hidx; rw [List.getElem?_eq_getElem hlt, Option.getD_some] at hr_lt ⊢
-  have h1' : ((rsns[idx]'hlt).toNat + 3) % 2 ^ 64 ≤ alen := h1
-  bv_omega
-
-private theorem mk_hnr3 {v alen : Nat} {rsns : List (BitVec 32)} {idx : Nat}
-    {hlt : idx < rsns.length}
-    (h1 : ¬ (((rsns[idx]'hlt).toNat + BitVec.toNat (3#64)) % 2 ^ 64 ≤ alen))
-    (hr_lt : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < 0x80000000) (hidx : idx = v) :
-    ¬ ((rsns[v]?.getD 0xFFFFFFFF#32).toNat + 3 ≤ alen) := by
-  subst hidx; rw [List.getElem?_eq_getElem hlt, Option.getD_some] at hr_lt ⊢
-  have h1' : ¬ (((rsns[idx]'hlt).toNat + 3) % 2 ^ 64 ≤ alen) := h1
-  bv_omega
 
 private theorem mark_loop_step_ar {set_flag : Bool} {cv alen : Nat}
     {trl lvl rsns ar0 : List (BitVec 32)} {i0 i : Nat} (hi0 : i0 ≤ i)
@@ -152,9 +91,7 @@ public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
               sym =>
                 fsteps
                 ftactic =>
-                  have hstart : BitVec.setWidth 64 ftrl[1] = BitVec.ofNat 64 i0 := by
-                    rw [hftrl1]
-                    bv_omega
+                  have hstart : BitVec.setWidth 64 ftrl[1] = BitVec.ofNat 64 i0 := by grind
                   rw [hstart]
                   refine hJ i0 m ⟨Nat.le_refl _, hi0_le, ?_⟩
                   simpa [Nat.sub_self, markReasonsLoop] using hm
@@ -163,9 +100,7 @@ public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hi_lt : i < h.trail_end.toNat := by
-                      have hlt : BitVec.ofNat 64 i < h.trail_end := by assumption
-                      bv_omega
+                    have hi_lt : i < h.trail_end.toNat := by grind
                     have hi_trl : i < trl.length := by omega
                     let arL := markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat
                       trl lvl rsns (i - i0) i0 ar
@@ -192,7 +127,7 @@ public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
                       ?_ ?_
                     · intro J2 mJ hmJ
                       have hinc : (BitVec.ofNat 64 i).toNat + (1 : BitVec 64).toNat = i + 1 := by
-                        bv_omega
+                        grind
                       sym =>
                         fsteps
                         · ftactic => bv_omega
@@ -200,20 +135,15 @@ public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
                             rw [hinc]
                             exact ⟨by omega, by omega, hmJ⟩
                     · intro J2 hJ2
-                      have hv_mod : v32.toNat % 2 ^ 64 = v32.toNat :=
-                        Nat.mod_eq_of_lt (Nat.lt_trans v32.isLt (by decide))
                       sym =>
                         fsteps
                         · ftactic =>
-                            have hv_lt : v32.toNat < h.cur_vars.toNat :=
-                              mk_hv hv_mod (by assumption) (trl_shr1_eq (by omega))
-                            have hl_pos : 0 < (lvl[v32.toNat]?.getD 0#32).toNat :=
-                              mk_hl (by assumption) (trl_shr1_eq (by omega))
+                            have hv_lt : v32.toNat < h.cur_vars.toNat := by grind
+                            have hl_pos : 0 < (lvl[v32.toNat]?.getD 0#32).toNat := by grind
                             have hr_lt : (rsns[v32.toNat]?.getD 0xFFFFFFFF#32).toNat < 0x80000000 :=
-                              mk_hr (by assumption) (trl_shr1_eq (by omega))
+                              by grind
                             have hr3 : (rsns[v32.toNat]?.getD 0xFFFFFFFF#32).toNat + 3 ≤
-                                h.arena_len.toNat :=
-                              mk_hr3 hal_bd (by assumption) hr_lt (trl_shr1_eq (by omega))
+                                h.arena_len.toNat := by grind
                             have hsf : set_flag = true := by assumption
                             have hv_rs : v32.toNat < rsns.length := by omega
                             have hr_a : rsns[v32.toNat].toNat < arL.length := by
@@ -230,23 +160,16 @@ public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
                             rename_i pk hpk _ hmem
                             have hpk' : pk = markReasonsLoop set_flag h.cur_vars.toNat
                                 h.arena_len.toNat trl lvl rsns (i + 1 - i0) i0 ar := by
-                              rw [hpk, har'_eq]
-                              exact set_op_congr (· ||| 0x00200000#32)
-                                (congrArg BitVec.toNat
-                                  (list_getElem_bv32_eq (l := rsns) (b := v32.toNat)
-                                    (trl_shr1_eq (by bv_omega))))
+                              rw [hpk, har'_eq]; grind
                             rw [hpk'] at hmem
                             framecalc
                         · ftactic =>
-                            have hv_lt : v32.toNat < h.cur_vars.toNat :=
-                              mk_hv hv_mod (by assumption) (trl_shr1_eq (by omega))
-                            have hl_pos : 0 < (lvl[v32.toNat]?.getD 0#32).toNat :=
-                              mk_hl (by assumption) (trl_shr1_eq (by omega))
+                            have hv_lt : v32.toNat < h.cur_vars.toNat := by grind
+                            have hl_pos : 0 < (lvl[v32.toNat]?.getD 0#32).toNat := by grind
                             have hr_lt : (rsns[v32.toNat]?.getD 0xFFFFFFFF#32).toNat < 0x80000000 :=
-                              mk_hr (by assumption) (trl_shr1_eq (by omega))
+                              by grind
                             have hr3 : (rsns[v32.toNat]?.getD 0xFFFFFFFF#32).toNat + 3 ≤
-                                h.arena_len.toNat :=
-                              mk_hr3 hal_bd (by assumption) hr_lt (trl_shr1_eq (by omega))
+                                h.arena_len.toNat := by grind
                             have hsf : set_flag = false := by assumption
                             have hv_rs : v32.toNat < rsns.length := by omega
                             have hr_a : rsns[v32.toNat].toNat < arL.length := by
@@ -264,23 +187,16 @@ public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
                             rename_i pk hpk _ hmem
                             have hpk' : pk = markReasonsLoop set_flag h.cur_vars.toNat
                                 h.arena_len.toNat trl lvl rsns (i + 1 - i0) i0 ar := by
-                              rw [hpk, har'_eq]
-                              exact set_op_congr (· &&& ~~~0x00200000#32)
-                                (congrArg BitVec.toNat
-                                  (list_getElem_bv32_eq (l := rsns) (b := v32.toNat)
-                                    (trl_shr1_eq (by bv_omega))))
+                              rw [hpk, har'_eq]; grind
                             rw [hpk'] at hmem
                             framecalc
                         · ftactic =>
-                            have hv_lt : v32.toNat < h.cur_vars.toNat :=
-                              mk_hv hv_mod (by assumption) (trl_shr1_eq (by omega))
-                            have hl_pos : 0 < (lvl[v32.toNat]?.getD 0#32).toNat :=
-                              mk_hl (by assumption) (trl_shr1_eq (by omega))
+                            have hv_lt : v32.toNat < h.cur_vars.toNat := by grind
+                            have hl_pos : 0 < (lvl[v32.toNat]?.getD 0#32).toNat := by grind
                             have hr_lt : (rsns[v32.toNat]?.getD 0xFFFFFFFF#32).toNat < 0x80000000 :=
-                              mk_hr (by assumption) (trl_shr1_eq (by omega))
+                              by grind
                             have hnr3 : ¬ ((rsns[v32.toNat]?.getD 0xFFFFFFFF#32).toNat + 3 ≤
-                                h.arena_len.toNat) :=
-                              mk_hnr3 (by assumption) hr_lt (trl_shr1_eq (by omega))
+                                h.arena_len.toNat) := by grind
                             have har'_eq :
                                 markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat
                                   trl lvl rsns (i + 1 - i0) i0 ar = arL := by
@@ -288,13 +204,11 @@ public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
                                 ite_eq_right (fun hcnd => hnr3 hcnd.2)]
                             rw [har'_eq]; framecalc
                         · ftactic =>
-                            have hv_lt : v32.toNat < h.cur_vars.toNat :=
-                              mk_hv hv_mod (by assumption) (trl_shr1_eq (by omega))
-                            have hl_pos : 0 < (lvl[v32.toNat]?.getD 0#32).toNat :=
-                              mk_hl (by assumption) (trl_shr1_eq (by omega))
+                            have hv_lt : v32.toNat < h.cur_vars.toNat := by grind
+                            have hl_pos : 0 < (lvl[v32.toNat]?.getD 0#32).toNat := by grind
                             have hnr :
-                                ¬ ((rsns[v32.toNat]?.getD 0xFFFFFFFF#32).toNat < 0x80000000) :=
-                              mk_hnr (by assumption) (trl_shr1_eq (by omega))
+                                ¬ ((rsns[v32.toNat]?.getD 0xFFFFFFFF#32).toNat < 0x80000000) := by
+                              grind
                             have har'_eq :
                                 markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat
                                   trl lvl rsns (i + 1 - i0) i0 ar = arL := by
@@ -302,25 +216,21 @@ public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
                                 ite_eq_right (fun hcnd => hnr hcnd.1)]
                             rw [har'_eq]; framecalc
                         · ftactic =>
-                            have hnl : ¬ (0 < (lvl[v32.toNat]?.getD 0#32).toNat) :=
-                              mk_hnl (by assumption) (trl_shr1_eq (by omega))
+                            have hnl : ¬ (0 < (lvl[v32.toNat]?.getD 0#32).toNat) := by grind
                             have har'_eq :
                                 markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat
                                   trl lvl rsns (i + 1 - i0) i0 ar = arL := by
                               rw [hstep, ite_eq_right (fun hcnd => hnl hcnd.2)]
                             rw [har'_eq]; framecalc
                         · ftactic =>
-                            have hnv : ¬ (v32.toNat < h.cur_vars.toNat) :=
-                              mk_hnv hv_mod (by assumption) (trl_shr1_eq (by omega))
+                            have hnv : ¬ (v32.toNat < h.cur_vars.toNat) := by grind
                             have har'_eq :
                                 markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat
                                   trl lvl rsns (i + 1 - i0) i0 ar = arL := by
                               rw [hstep, ite_eq_right (fun hcnd => hnv hcnd.1)]
                             rw [har'_eq]; framecalc
                 · ftactic =>
-                    have hi_eq : i = h.trail_end.toNat := by
-                      have hnl : ¬ (BitVec.ofNat 64 i < h.trail_end) := by assumption
-                      bv_omega
+                    have hi_eq : i = h.trail_end.toNat := by grind
                     have heff :
                         markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat
                           trl lvl rsns (i - i0) i0 ar =

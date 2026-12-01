@@ -172,9 +172,7 @@ private theorem rt_insert_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hjj_pos : 0 < jj.toNat := by
-                          have h0 : (0 : BitVec 64) < jj := by assumption
-                          have := BitVec.lt_def.mp h0; omega
+                        have hjj_pos : 0 < jj.toNat := by grind (instances := 0)
                         have hprev_bd : 2 * (rs.toNat + jj.toNat - 1) + 1 < scrJ.length := by
                           have := hrunJ.1.1; omega
                         have hcur_bd : 2 * (rs.toNat + jj.toNat) + 1 < scrJ.length := by
@@ -331,10 +329,7 @@ private theorem rt_heap_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hhe_gt1 : 1 < he.toNat := by
-            have h1 : (1#64 : BitVec 64).toNat < he.toNat := by assumption
-            have h1_eq : (1#64 : BitVec 64).toNat = 1 := rfl
-            omega
+          have hhe_gt1 : 1 < he.toNat := by grind (instances := 0)
           refine wp_join_group (ts := [i64, i64, i64])
             (fun (ii', he', root0, ()) mS0 => ii'.toNat ≤ he'.toNat ∧ 1 ≤ he'.toNat ∧
               he'.toNat ≤ (re - rs).toNat ∧ root0.toNat < he'.toNat ∧
@@ -366,15 +361,12 @@ private theorem rt_heap_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
               · rintro _ ⟨root, ⟨⟩⟩ mSD ⟨hrt_lt, scrSD, hrunSD, hmSD⟩ hLoopSD
                 rw [Blocks.get_here]; dsimp only
                 have hch0_n : ((root <<< (1#64 : BitVec 64)) + 1#64).toNat =
-                    2 * root.toNat + 1 := by
-                  have := bv64_shl1_bv_toNat (x := root) (by omega); bv_omega
+                    2 * root.toNat + 1 := by grind (instances := 0)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
                       have hch0_lt : 2 * root.toNat + 1 < he'.toNat := by
-                        have hlt : ((root <<< (1#64 : BitVec 64)) + 1#64).toNat < he'.toNat := by
-                          assumption
-                        omega
+                        grind (instances := 0)
                       have hcv2_bd : 2 * (rs.toNat + (2 * root.toNat + 1)) + 1 < scrSD.length := by
                         have := hrunSD.1.1; omega
                       have hcv2_ok := runSliceOk_get hrunSD hre_le
@@ -435,16 +427,10 @@ private theorem rt_heap_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hshl1 : (root <<< (1#64 : BitVec 64)).toNat =
-                                      2 * root.toNat := bv64_shl1_bv_toNat (by omega)
-                                  have h1_eq : (1#64 : BitVec 64).toNat = 1 := rfl
                                   have hch1_n : ((root <<< (1#64 : BitVec 64)) + 1#64 + 1#64).toNat
-                                      = 2 * root.toNat + 2 := by bv_omega
+                                      = 2 * root.toNat + 2 := by grind (instances := 0)
                                   have hch1_lt : 2 * root.toNat + 2 < he'.toNat := by
-                                    have hlt : ((root <<< (1#64 : BitVec 64)).toNat +
-                                        (1#64 : BitVec 64).toNat + (1#64 : BitVec 64).toNat) %
-                                        2 ^ 64 < he'.toNat := by assumption
-                                    rw [hshl1, h1_eq] at hlt; omega
+                                    grind (instances := 0)
                                   have hcv3_bd :
                                       2 * (rs.toNat + (2 * root.toNat + 2)) + 1 < scrSD.length := by
                                     have := hrunSD.1.1; omega
@@ -499,16 +485,11 @@ private theorem rt_heap_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hii_pos : 0 < ii.toNat := by
-                    have h0 : (0#64 : BitVec 64).toNat < ii.toNat := by assumption
-                    omega
+                  have hii_pos : 0 < ii.toNat := by grind (instances := 0)
                   have hiim1 : (ii - 1).toNat = ii.toNat - 1 := by bv_omega
                   exact ⟨by omega, hhe_ge, hhe_le, by omega, by omega, scrH, hrunH, hmH⟩
               · ftactic =>
-                  have hii_z : ii.toNat = 0 := by
-                    have h0 : ¬ ((0#64 : BitVec 64).toNat < ii.toNat) := by assumption
-                    have h0_eq : (0#64 : BitVec 64).toNat = 0 := rfl
-                    omega
+                  have hii_z : ii.toNat = 0 := by grind (instances := 0)
                   have hhem1 : (he - 1).toNat = he.toNat - 1 := by bv_omega
                   have htv_bd : 2 * rs.toNat + 1 < scrH.length := by have := hrunH.1.1; omega
                   have hhe_bd : 2 * (rs.toNat + (he.toNat - 1)) + 1 < scrH.length := by
@@ -699,10 +680,7 @@ private theorem rt_sort_and_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []}
                           fsteps_nogrp
                           · ftactic =>
                               have hrn1 : 1 < (re - rs).toNat := by
-                                have h1 : (1#64 : BitVec 64).toNat < (re - rs).toNat := by
-                                  assumption
-                                have h1_eq : (1#64 : BitVec 64).toNat = 1 := rfl
-                                omega
+                                grind (instances := 0)
                               refine wp_join_group (ts := [])
                                 (fun () mS => ∃ scrS,
                                   BinPairsOk F_cur h.cur_vars.toNat h.scratch_cap.toNat nb.toNat
@@ -722,9 +700,7 @@ private theorem rt_sort_and_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []}
                                         (fun scrF mF hbpF hmF => hJsAlgo () mF ⟨scrF, hbpF, hmF⟩)
                                   · ftactic =>
                                       have hshr : ((re - rs) >>> (1 : Nat)).toNat =
-                                          (re - rs).toNat / 2 := by
-                                        rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-                                          Nat.pow_one]
+                                          (re - rs).toNat / 2 := by grind (instances := 0)
                                       exact rt_heap_sort_wp hok1.scratch_cap_lt hre_gt hre_le hrn1
                                         hshr hrunE hmR
                                         (fun scrF mF hbpF hmF => hJsAlgo () mF ⟨scrF, hbpF, hmF⟩)
@@ -885,9 +861,7 @@ public theorem kissat_forward_dense_roundtrip_wp_framed (Γ : Env) (F : FwdExtra
                           have hovF : ov = false := by cases ov <;> simp_all
                           subst hovF
                           have hl_lt : l.toNat < 2 * h.cur_vars.toNat := by
-                            have hlt : l.toNat < (h.cur_vars <<< (1#64 : BitVec 64)).toNat := by
-                              assumption
-                            rw [bv64_shl1_bv_toNat (by omega)] at hlt; exact hlt
+                            grind (instances := 0)
                           have hwv1 : wvec1.length = 4 * h.max_vars.toNat := hfl1.wvec_len
                           have h0_lt : 2 * l.toNat < wvec1.length := by omega
                           have h1_lt : 2 * l.toNat + 1 < wvec1.length := by omega

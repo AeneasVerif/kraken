@@ -38,34 +38,14 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 /-! ## 1. Pure `BitVec`, Domain & Indexing Helpers -/
 
 public theorem fwd_xor1_mod2 (a : Nat) : (a ^^^ 1) % 2 = 1 - a % 2 := by
-  have htb : (a ^^^ 1).testBit 0 = !(a.testBit 0) := by
-    rw [Nat.testBit_xor]; cases a.testBit 0 <;> decide
-  have h1 : ∀ n : Nat, n.testBit 0 = decide (n % 2 = 1) := fun n => Nat.testBit_zero n
-  rw [h1, h1] at htb
-  have ha : a % 2 = 0 ∨ a % 2 = 1 := by omega
-  have hb : (a ^^^ 1) % 2 = 0 ∨ (a ^^^ 1) % 2 = 1 := by omega
-  rcases ha with h0 | h1' <;> rcases hb with k0 | k1 <;> simp_all
+  have : (a ^^^ 1).testBit 0 = !(a.testBit 0) := by grind
+  grind
 
 public theorem fwd_bv32_bit_disj (x mask target : BitVec 32)
     (hm : (target &&& mask) = 0#32) :
     ((x ||| target) &&& mask) = (x &&& mask) ∧
     ((x &&& ~~~target) &&& mask) = (x &&& mask) := by
-  have h1 : ((x ||| target) &&& mask) = (x &&& mask) := by
-    ext i hi
-    have hmi := congrArg (·[i]) hm
-    simp only [BitVec.getElem_and, BitVec.getElem_zero] at hmi
-    simp only [BitVec.getElem_and, BitVec.getElem_or]
-    rw [Bool.and_or_distrib_right, hmi, Bool.or_false]
-  have h2 : ((x &&& ~~~target) &&& mask) = (x &&& mask) := by
-    ext i hi
-    have hmi := congrArg (·[i]) hm
-    simp only [BitVec.getElem_and, BitVec.getElem_zero] at hmi
-    simp only [BitVec.getElem_and, BitVec.getElem_not]
-    cases h : mask[i]
-    · simp
-    · simp only [h, Bool.and_true] at hmi ⊢
-      simp [hmi]
-  exact ⟨h1, h2⟩
+  refine ⟨?_, ?_⟩ <;> (ext i; have := congrArg (·[i]) hm; grind)
 
 public theorem fwd_bit24_or_pres (x : BitVec 32) :
     ((x ||| 0x01000000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) ∧
@@ -87,14 +67,10 @@ public theorem fwd_garb_sub_bits (x : BitVec 32) :
   exact ⟨by rw [h2.1]; exact h1.1, by rw [h2.2]; exact h1.2.2⟩
 
 public theorem fwd_bv32_ne_sent_of_lt {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
-    x ≠ 0xFFFFFFFF#32 := fun h => by
-  have := congrArg BitVec.toNat h; simp at this; omega
+    x ≠ 0xFFFFFFFF#32 := by grind
 
 public theorem fwd_bv32_mask_7fffffff_eq {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
-    (x &&& 0x7FFFFFFF#32) = x := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
+    (x &&& 0x7FFFFFFF#32) = x := by grind [BitVec.toNat_and, Nat.and_two_pow_sub_one_eq_mod]
 
 public theorem fwd_bv32_or_bin_flag {ot : BitVec 32} (hlt : ot.toNat < 2 ^ 31 - 1) :
     let w := (ot &&& 0x7FFFFFFF#32) ||| 0x80000000#32
@@ -102,24 +78,10 @@ public theorem fwd_bv32_or_bin_flag {ot : BitVec 32} (hlt : ot.toNat < 2 ^ 31 - 
     w ≠ 0xFFFFFFFF#32 ∧
     (w &&& 0x7FFFFFFF#32) = ot := by
   intro w
-  have hmask : (ot &&& 0x7FFFFFFF#32) = ot := fwd_bv32_mask_7fffffff_eq (by omega)
-  have hbit31 : (w &&& 0x80000000#32) = 0x80000000#32 := by
-    ext i hi
-    simp only [w, BitVec.getElem_and, BitVec.getElem_or]
-    cases (0x80000000#32 : BitVec 32)[i] <;> simp
-  have hnz : (w &&& 0x80000000#32) ≠ 0#32 := by rw [hbit31]; decide
   have hlo : (w &&& 0x7FFFFFFF#32) = ot := by
-    have h1 := (fwd_bv32_bit_disj (ot &&& 0x7FFFFFFF#32) 0x7FFFFFFF#32 0x80000000#32
-      (by decide)).1
-    rw [h1, BitVec.and_assoc, show (0x7FFFFFFF#32 &&& 0x7FFFFFFF#32) = 0x7FFFFFFF#32 by decide,
-      hmask]
-  have hne : w ≠ 0xFFFFFFFF#32 := by
-    intro heq
-    have := congrArg (· &&& 0x7FFFFFFF#32) heq
-    rw [hlo] at this
-    have hnat := congrArg BitVec.toNat this
-    simp at hnat; omega
-  exact ⟨hnz, hne, hlo⟩
+    grind [fwd_bv32_mask_7fffffff_eq, BitVec.and_or_distrib_right,
+      BitVec.and_assoc, BitVec.or_zero]
+  refine ⟨?_, ?_, hlo⟩ <;> grind [BitVec.and_or_distrib_right, BitVec.and_self, BitVec.or_zero]
 
 public theorem fwd_bv8_dom_pos_sle {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
     (h : (v.signExtend 32).sle 0#32 = false) : v = 1#8 := by

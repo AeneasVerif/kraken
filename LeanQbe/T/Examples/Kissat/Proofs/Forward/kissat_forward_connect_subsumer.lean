@@ -104,8 +104,7 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
   have hcr_lt : cref.toNat < ar.length := by omega
   have hcr2_lt : cref.toNat + 2 < ar.length := by omega
   have hcr_zext : (BitVec.setWidth 64 cref).toNat = cref.toNat := Dense.bv32_setWidth64_toNat cref
-  have hcr2_n : (BitVec.setWidth 64 cref + 2#64).toNat = cref.toNat + 2 := by
-    rw [BitVec.toNat_add, hcr_zext]; simp; omega
+  have hcr2_n : (BitVec.setWidth 64 cref + 2#64).toNat = cref.toNat + 2 := by grind (instances := 0)
   have hhdr_eq : ar[cref.toNat] = arenaHdr ar cref.toNat := by
     unfold arenaHdr; rw [List.getElem?_eq_getElem hcr_lt, Option.getD_some]
   have hsz_eq : (ar[cref.toNat + 2]).toNat = arenaClauseSize ar cref.toNat := by
@@ -230,9 +229,7 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                 have hl_eq : ar[cref.toNat + iv.toNat + 3] = ar[cref.toNat + 3 + iv.toNat] := by
                   congr 1; omega
                 have hidx3 : (BitVec.setWidth 64 cref + 3#64 + BitVec.setWidth 64 iv).toNat =
-                    cref.toNat + 3 + iv.toNat := by
-                  rw [BitVec.toNat_add, BitVec.toNat_add, hcr_zext, Dense.bv32_setWidth64_toNat]
-                  simp; omega
+                    cref.toNat + 3 + iv.toNat := by grind (instances := 0)
                 have hl_mem : (ar[cref.toNat + 3 + iv.toNat]).toNat ∈
                     arenaClauseLits ar cref.toNat := by
                   have hget : (arenaClauseLits ar cref.toNat)[iv.toNat]? =
@@ -244,11 +241,8 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                 have hl_lt : (ar[cref.toNat + 3 + iv.toNat]).toNat < 2 * h.cur_vars.toNat :=
                   hlive _ hl_mem
                 have hv_lt : (ar[cref.toNat + 3 + iv.toNat] >>> 1#32).toNat < fl.length := by
-                  simp only [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight]
-                  have : (1#32 : BitVec 32).toNat = 1 := rfl
-                  rw [this]; omega
-                have hiv1_n : (iv + 1).toNat = iv.toNat + 1 := by
-                  rw [BitVec.toNat_add]; simp; omega
+                  grind (instances := 0)
+                have hiv1_n : (iv + 1).toNat = iv.toNat + 1 := by grind (instances := 0)
                 let JSt := BitVec 32 × BitVec 32 × Bool
                 let JInv : JSt → Mem 64 → Prop := fun (bl', _bd', _asub') m2 =>
                   m2 = m ∧ (bl' ≠ 0xFFFFFFFF#32 → bl'.toNat < 2 * h.cur_vars.toNat)

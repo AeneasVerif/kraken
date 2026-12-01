@@ -116,16 +116,7 @@ private theorem denseWatchSliceOk_word_bin_lt {F_cur : List (List Nat)} {cv al :
       | zero =>
         have := Option.some.inj (hw.symm.trans hw1); subst this
         have hbit : (w &&& 0x80000000#32) = 0#32 := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_and, show (0x80000000#32 : BitVec 32).toNat = 2 ^ 31 by decide]
-          have htb : w.toNat.testBit 31 = false := Nat.testBit_lt_two_pow hcr_lt
-          have h0 : (w.toNat &&& 2 ^ 31) = 0 := by
-            apply Nat.eq_of_testBit_eq; intro i
-            rw [Nat.testBit_and, Nat.testBit_two_pow, Nat.zero_testBit]
-            by_cases hi : i = 31
-            · subst hi; simp [htb]
-            · simp [Ne.symm hi]
-          simpa using h0
+          have := fwd_bv32_mask_7fffffff_eq hcr_lt; grind [BitVec.and_assoc]
         exact absurd hbit hwb
       | succ k'' =>
         have hidx : p + (k'' + 1 + 1) = (p + 2) + k'' := by omega
@@ -607,11 +598,7 @@ private theorem dedup_pack_assign_post {hU : FullHdr} {vsU vs' : ArrVals}
   exact dedup_sep_to_assign.mpr hm'
 
 private theorem dedup_qsub32 {offv q : BitVec 64} (hoff_q : offv.toNat ≤ q.toNat) :
-    (q - offv).setWidth 32 = BitVec.ofNat 32 (q.toNat - offv.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_sub, BitVec.toNat_ofNat]
-  have h1 : (2 ^ 64 - offv.toNat + q.toNat) % 2 ^ 64 = q.toNat - offv.toNat := by omega
-  rw [h1]
+    (q - offv).setWidth 32 = BitVec.ofNat 32 (q.toNat - offv.toNat) := by grind
 
 private def dedupClearLmAst (wstkPtr lmPtr offv q : BitVec 64)
     (cont : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
