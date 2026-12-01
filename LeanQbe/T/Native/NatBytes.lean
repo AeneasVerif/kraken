@@ -23,6 +23,11 @@ endian limbs in BOTH GMP x86-64 AND non-GMP `mpn` AArch64/macOS Lean runtimes):
   `NatMayReturn`, `post_of_mayReturn`): `Prop`-only observation judgment preserving subject
   reduction, definitional equality, and confluence even for nondeterministic programs, witnessed
   by a concrete 2-outcome nondeterministic theorem (`nondetCoin_both_outcomes`).
+- Kernel-fast slices (`natSlice`, `slice_decodeBytesAux`, `decodeBytesAux_eq_iff`): a byte range
+  of the literal equals `bs` iff one native shift + modulus equals `littleEndian bs`.
+- `SizedBytes` (`⟨len, n⟩`, valid iff `n >>> (8 * len) = 1`): the wire format of native input
+  and output buffers, with total decoders (`toList` always has exactly `len` bytes) and roundtrip
+  bridges to the list and `ByteArray` codecs.
 -/
 
 set_option autoImplicit false
@@ -707,5 +712,222 @@ public theorem mayReturn_of_codeImage_returns
     rw [himg]
     exact hwp
   exact sem.wp_sound hwp' hdom hret rfl
+
+/-! ## 6. Kernel-Fast Byte Slices of a `Nat` Literal -/
+
+/-- Little-endian value of bytes `[off, off + len)` of `n`: one native shift and one modulus. -/
+@[expose] public def natSlice (n off len : Nat) : Nat :=
+  (n >>> (8 * off)) % 2 ^ (8 * len)
+
+public theorem littleEndian_decodeBytesAux_eq (n k : Nat) :
+    littleEndian (decodeBytesAux n k) = n % 2 ^ (8 * k) :=
+  littleEndian_decodeBytesAux n k
+
+public theorem decodeBytesAux_mod (n k : Nat) :
+    decodeBytesAux (n % 2 ^ (8 * k)) k = decodeBytesAux n k := by
+  have h := decodeBytesAux_add n k 0
+  simpa [decodeBytesAux] using h.symm
+
+/-- Decoding `bs.length` bytes of `n` yields `bs` iff the low `8 * bs.length` bits of `n` are
+`littleEndian bs`. -/
+public theorem decodeBytesAux_eq_iff (n : Nat) (bs : List UInt8) :
+    decodeBytesAux n bs.length = bs ↔ n % 2 ^ (8 * bs.length) = littleEndian bs := by
+  constructor
+  · intro h
+    rw [← littleEndian_decodeBytesAux_eq, h]
+  · intro h
+    rw [← decodeBytesAux_mod, h, decodeBytesAux_littleEndian]
+
+public theorem drop_decodeBytesAux (n k off : Nat) :
+    (decodeBytesAux n k).drop off = decodeBytesAux (n >>> (8 * off)) (k - off) := by
+  induction off generalizing n k with
+  | zero => simp
+  | succ off ih =>
+    cases k with
+    | zero => simp [decodeBytesAux]
+    | succ k =>
+      simp only [decodeBytesAux, List.drop_succ_cons, ih, Nat.add_sub_add_right]
+      rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul,
+        pow2_8_succ]
+
+public theorem take_decodeBytesAux (n : Nat) {k len : Nat} (h : len ≤ k) :
+    (decodeBytesAux n k).take len = decodeBytesAux n len := by
+  induction len generalizing n k with
+  | zero => simp [decodeBytesAux]
+  | succ len ih =>
+    cases k with
+    | zero => omega
+    | succ k =>
+      simp only [decodeBytesAux, List.take_succ_cons]
+      rw [ih (n / 256) (k := k) (by omega)]
+
+/-- Bytes `[off, off + len)` of the low `k` bytes of `n` are the low `len` bytes of
+`n >>> (8 * off)`. -/
+public theorem slice_decodeBytesAux (n : Nat) {k off len : Nat} (h : off + len ≤ k) :
+    ((decodeBytesAux n k).drop off).take len = decodeBytesAux (n >>> (8 * off)) len := by
+  rw [drop_decodeBytesAux, take_decodeBytesAux _ (by omega)]
+
+/-- Kernel-fast slice comparison: bytes `[off, off + bs.length)` of the low `k` bytes of `n`
+equal `bs` iff `natSlice n off bs.length = littleEndian bs`. -/
+public theorem slice_decodeBytesAux_eq_iff (n : Nat) {k off : Nat} (bs : List UInt8)
+    (h : off + bs.length ≤ k) :
+    ((decodeBytesAux n k).drop off).take bs.length = bs ↔
+      natSlice n off bs.length = littleEndian bs := by
+  rw [slice_decodeBytesAux n h, decodeBytesAux_eq_iff, natSlice]
+
+public theorem getElem_decodeBytesAux_eq (n k i : Nat) (hi : i < k) :
+    (decodeBytesAux n k)[i]'(by rw [decodeBytesAux_length]; exact hi) = getByteRaw n i := by
+  rw [getElem_decodeBytesAux n k i hi, getByteRaw, Nat.shiftRight_eq_div_pow]
+
+/-! ## 7. `SizedBytes`: Length-Tagged Byte Literals (Native Buffer Wire Format) -/
+
+/-- A byte string as two kernel `Nat` literals: its byte length `len` and its length-sentineled
+little-endian encoding `n` (`encodeBytes`). Wire format of every native input/output buffer. -/
+public structure SizedBytes where
+  len : Nat
+  n : Nat
+  deriving Repr, BEq, DecidableEq
+
+/-- `b` is well formed: bit `8 * b.len` is the top set bit (the sentinel) of `b.n`. -/
+@[expose] public def SizedBytes.Valid (b : SizedBytes) : Prop :=
+  b.n >>> (8 * b.len) = 1
+
+/-- Kernel-fast decision of `SizedBytes.Valid`: one native `Nat.shiftRight`. -/
+@[expose] public def SizedBytes.valid (b : SizedBytes) : Bool :=
+  decide (b.n >>> (8 * b.len) = 1)
+
+/-- The bytes denoted by `b`: always exactly `b.len` bytes, valid or not. -/
+@[expose] public def SizedBytes.toList (b : SizedBytes) : List UInt8 :=
+  decodeBytesAux b.n b.len
+
+/-- Runtime bytes of `b` via the portable `O(N log N)` decoder. -/
+@[expose] public def SizedBytes.toByteArray (b : SizedBytes) : ByteArray :=
+  decodeIntoBytes b.n b.len (ByteArray.emptyWithCapacity b.len)
+
+/-- Encode a byte list. -/
+@[expose] public def SizedBytes.ofList (bs : List UInt8) : SizedBytes :=
+  ⟨bs.length, encodeBytes bs⟩
+
+/-- Encode runtime bytes via the portable `O(N log N)` encoder. -/
+@[expose] public def SizedBytes.ofByteArray (ba : ByteArray) : SizedBytes :=
+  ⟨ba.size, encodeByteArray ba⟩
+
+/-- Encode `x mod 2 ^ (8 * len)` as `len` little-endian bytes (e.g. `len = 8 * k` for `k` limbs). -/
+@[expose] public def SizedBytes.ofNat (len x : Nat) : SizedBytes :=
+  ⟨len, x % 2 ^ (8 * len) + 2 ^ (8 * len)⟩
+
+/-- The little-endian `Nat` value of the bytes of `b` (`b.n` without its sentinel). -/
+@[expose] public def SizedBytes.toNat (b : SizedBytes) : Nat :=
+  b.n % 2 ^ (8 * b.len)
+
+public theorem SizedBytes.valid_iff (b : SizedBytes) : b.valid = true ↔ b.Valid := by
+  simp [SizedBytes.valid, SizedBytes.Valid]
+
+/-- **Kernel-fast validity**: the single shift `b.n >>> (8 * b.len) = 1` certifies both that
+`b.n` is a length-sentineled encoding and that it encodes exactly `b.len` bytes. -/
+public theorem SizedBytes.valid_iff_isEncodedBytes (b : SizedBytes) :
+    b.valid = true ↔ IsEncodedBytes b.n ∧ byteLen b.n = b.len := by
+  rw [SizedBytes.valid_iff]
+  exact isEncodedBytes_and_byteLen_iff_shiftRight.symm
+
+public theorem SizedBytes.toList_length (b : SizedBytes) : b.toList.length = b.len :=
+  decodeBytesAux_length b.n b.len
+
+public theorem SizedBytes.toList_eq_decodeBytes {b : SizedBytes} (h : b.Valid) :
+    b.toList = decodeBytes b.n := by
+  rw [SizedBytes.toList, decodeBytes, byteLen_of_shiftRight_eq_one h]
+
+public theorem SizedBytes.getElem_toList (b : SizedBytes) (i : Nat) (hi : i < b.len) :
+    b.toList[i]'(by rw [SizedBytes.toList_length]; exact hi) = getByteRaw b.n i :=
+  getElem_decodeBytesAux_eq b.n b.len i hi
+
+public theorem SizedBytes.littleEndian_toList (b : SizedBytes) :
+    littleEndian b.toList = b.toNat :=
+  littleEndian_decodeBytesAux_eq b.n b.len
+
+public theorem SizedBytes.ofList_valid (bs : List UInt8) : (SizedBytes.ofList bs).Valid :=
+  isEncodedBytes_and_byteLen_iff_shiftRight.mp
+    ⟨isEncodedBytes_encodeBytes bs, byteLen_encodeBytes bs⟩
+
+public theorem SizedBytes.toList_ofList (bs : List UInt8) :
+    (SizedBytes.ofList bs).toList = bs := by
+  have h := decodeBytes_encodeBytes bs
+  rwa [decodeBytes, byteLen_encodeBytes] at h
+
+/-- The encoding is canonical: a valid `b` is the encoding of its own bytes. -/
+public theorem SizedBytes.ofList_toList {b : SizedBytes} (h : b.Valid) :
+    SizedBytes.ofList b.toList = b := by
+  have henc := encodeBytes_decodeBytes (isEncodedBytes_of_shiftRight_eq_one h)
+  rw [← SizedBytes.toList_eq_decodeBytes h] at henc
+  cases b
+  simp only [SizedBytes.ofList, SizedBytes.mk.injEq]
+  exact ⟨SizedBytes.toList_length _, henc⟩
+
+/-- Valid `SizedBytes` are determined by the bytes they denote. -/
+public theorem SizedBytes.eq_of_toList_eq {a b : SizedBytes} (ha : a.Valid) (hb : b.Valid)
+    (h : a.toList = b.toList) : a = b := by
+  rw [← SizedBytes.ofList_toList ha, ← SizedBytes.ofList_toList hb, h]
+
+/-- A valid `b` is its little-endian value plus the sentinel `2 ^ (8 * b.len)`. -/
+public theorem SizedBytes.n_eq_toNat_add {b : SizedBytes} (h : b.Valid) :
+    b.n = b.toNat + 2 ^ (8 * b.len) := by
+  have henc := congrArg SizedBytes.n (SizedBytes.ofList_toList h)
+  simp only [SizedBytes.ofList, encodeBytes, SizedBytes.littleEndian_toList,
+    SizedBytes.toList_length] at henc
+  exact henc.symm
+
+public theorem SizedBytes.ofByteArray_eq_ofList (ba : ByteArray) :
+    SizedBytes.ofByteArray ba = SizedBytes.ofList ba.data.toList := by
+  simp only [SizedBytes.ofByteArray, SizedBytes.ofList, encodeByteArray_eq_encodeBytes]
+  rfl
+
+public theorem SizedBytes.ofByteArray_valid (ba : ByteArray) :
+    (SizedBytes.ofByteArray ba).Valid := by
+  rw [SizedBytes.ofByteArray_eq_ofList]
+  exact SizedBytes.ofList_valid _
+
+/-- Runtime-to-kernel bridge: the literal built from `ba` denotes exactly the bytes of `ba`. -/
+public theorem SizedBytes.toList_ofByteArray (ba : ByteArray) :
+    (SizedBytes.ofByteArray ba).toList = ba.data.toList := by
+  rw [SizedBytes.ofByteArray_eq_ofList, SizedBytes.toList_ofList]
+
+/-- Kernel-to-runtime bridge: the runtime decoder yields exactly the denoted bytes. -/
+public theorem SizedBytes.toByteArray_data_toList (b : SizedBytes) :
+    b.toByteArray.data.toList = b.toList := by
+  rw [SizedBytes.toByteArray, decodeIntoBytes_toList]
+  rfl
+
+private theorem byteArray_eq_of_toList_eq {a b : ByteArray}
+    (h : a.data.toList = b.data.toList) : a = b := by
+  cases a
+  cases b
+  congr 1
+  exact Array.ext' h
+
+public theorem SizedBytes.toByteArray_ofByteArray (ba : ByteArray) :
+    (SizedBytes.ofByteArray ba).toByteArray = ba :=
+  byteArray_eq_of_toList_eq
+    ((SizedBytes.toByteArray_data_toList _).trans (SizedBytes.toList_ofByteArray ba))
+
+public theorem SizedBytes.ofByteArray_toByteArray {b : SizedBytes} (h : b.Valid) :
+    SizedBytes.ofByteArray b.toByteArray = b := by
+  rw [SizedBytes.ofByteArray_eq_ofList, SizedBytes.toByteArray_data_toList,
+    SizedBytes.ofList_toList h]
+
+/-- On valid literals `toByteArray` is the existing `decodeByteArray` codec. -/
+public theorem SizedBytes.toByteArray_eq_decodeByteArray {b : SizedBytes} (h : b.Valid) :
+    b.toByteArray = decodeByteArray b.n :=
+  byteArray_eq_of_toList_eq (by
+    rw [SizedBytes.toByteArray_data_toList, decodeByteArray_data_toList,
+      SizedBytes.toList_eq_decodeBytes h])
+
+public theorem SizedBytes.ofNat_valid (len x : Nat) : (SizedBytes.ofNat len x).Valid := by
+  have hlt : x % 2 ^ (8 * len) < 2 ^ (8 * len) := Nat.mod_lt _ (Nat.two_pow_pos _)
+  simp only [SizedBytes.Valid, SizedBytes.ofNat, Nat.shiftRight_eq_div_pow]
+  rw [Nat.add_div_right _ (Nat.two_pow_pos _), Nat.div_eq_of_lt hlt]
+
+public theorem SizedBytes.toNat_ofNat (len x : Nat) :
+    (SizedBytes.ofNat len x).toNat = x % 2 ^ (8 * len) := by
+  simp only [SizedBytes.toNat, SizedBytes.ofNat, Nat.add_mod_right, Nat.mod_mod]
 
 end LeanQbe.T.Native
