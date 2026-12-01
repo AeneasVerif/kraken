@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
 
@@ -55,15 +56,9 @@ public theorem kissat_calc_scratch_cap_wp (Γ : Env) :
                   · ftactic => exact ⟨rfl, by decide, by bv_omega⟩
                   · ftactic => exact ⟨rfl, by bv_omega, h4⟩
         · intro _ hJb
-          have hs4 : (rem >>> OfNat.ofNat 4).toNat = rem.toNat / 16 := by
-            rw [bv64_ushr_eq 4 rem, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega : rem.toNat / 16 < 2 ^ 64)]
-          have hs5 : (rem >>> OfNat.ofNat 5).toNat = rem.toNat / 32 := by
-            rw [bv64_ushr_eq 5 rem, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega : rem.toNat / 32 < 2 ^ 64)]
           sym =>
             fsteps
-            · ftactic => exact ⟨rfl, by rw [hs4]; omega⟩
-            · ftactic => exact ⟨rfl, by rw [hs5]; omega⟩
+            · ftactic => exact ⟨rfl, by grind⟩
+            · ftactic => exact ⟨rfl, by grind⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

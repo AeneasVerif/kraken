@@ -100,13 +100,8 @@ public theorem tumbleMapInv_set {mv next ev : Nat} {fd : List (BitVec 32)}
     TumbleMapInv mv (next + 1) (fd.set ev (BitVec.ofNat 32 next)) := by
   have hnxt_lt : next < mv := tumbleMapInv_next_lt hm hev hun
   have hnxt32 : next < 2 ^ 32 - 1 := by omega
-  have hne_ff : BitVec.ofNat 32 next ≠ 0xFFFFFFFF#32 := by
-    intro h
-    have h1 := congrArg BitVec.toNat h
-    simp only [BitVec.toNat_ofNat] at h1
-    change next % 2 ^ 32 = 2 ^ 32 - 1 at h1
-    omega
-  have hto : (BitVec.ofNat 32 next).toNat = next := Nat.mod_eq_of_lt (by omega)
+  have hne_ff : BitVec.ofNat 32 next ≠ 0xFFFFFFFF#32 := by grind
+  have hto : (BitVec.ofNat 32 next).toNat = next := by grind
   let fd' := fd.set ev (BitVec.ofNat 32 next)
   have hget : ∀ e < mv, fd'[e]?.getD 0xFFFFFFFF#32 =
       if e = ev then BitVec.ofNat 32 next else fd[e]?.getD 0xFFFFFFFF#32 := fun e _ => by
@@ -133,13 +128,9 @@ public theorem tumbleMapInv_set {mv next ev : Nat} {fd : List (BitVec 32)}
     by_cases h1 : e₁ = ev <;> by_cases h2 : e₂ = ev
     · omega
     · simp only [h1, h2, ↓reduceIte] at heq
-      rcases hm.2.2.1 e₂ he₂ with hff | hlt
-      · rw [hff] at heq; exact absurd heq hne_ff
-      · have := congrArg BitVec.toNat heq; rw [hto] at this; omega
+      rcases hm.2.2.1 e₂ he₂ <;> grind
     · simp only [h1, h2, ↓reduceIte] at heq
-      rcases hm.2.2.1 e₁ he₁ with hff | hlt
-      · rw [hff] at heq; exact absurd heq.symm hne_ff
-      · have := congrArg BitVec.toNat heq; rw [hto] at this; omega
+      rcases hm.2.2.1 e₁ he₁ <;> grind
     · simp only [h1, h2, ↓reduceIte] at heq hne
       exact hm.2.2.2 e₁ he₁ e₂ he₂ heq hne
 
@@ -163,19 +154,8 @@ private theorem tum_nat_xor1_eq (l : Nat) :
     l ^^^ 1 = if l % 2 = 0 then l + 1 else l - 1 := by
   have h : l ^^^ 1 = 2 * (l / 2) + (1 - l % 2) := by
     apply Nat.eq_of_testBit_eq; intro i
-    rw [Nat.testBit_xor]
-    cases i with
-    | zero =>
-      simp only [Nat.testBit_zero, show (1 : Nat) % 2 = 1 from rfl, decide_true, Bool.xor_true]
-      by_cases he : l % 2 = 0
-      · simp [he]
-      · have hl1 : l % 2 = 1 := by omega
-        simp [hl1]
-    | succ k =>
-      have h1 : Nat.testBit 1 (k + 1) = false := by simp [Nat.testBit_succ]
-      rw [h1, Bool.xor_false, Nat.testBit_succ, Nat.testBit_succ,
-        show (2 * (l / 2) + (1 - l % 2)) / 2 = l / 2 by omega]
-  by_cases he : l % 2 = 0 <;> simp [he] <;> omega
+    cases i <;> grind [Nat.testBit_succ]
+  grind
 
 public theorem tum_nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
   rw [tum_nat_xor1_eq]; by_cases h : l % 2 = 0 <;> simp [h] <;> omega
@@ -417,11 +397,8 @@ public theorem tumbleValsRel_set_unmapped {tum : Bool} {mv next ev : Nat}
   cases tum with
   | false => simpa [tumbleLit_false] using h0
   | true =>
-    have hto : (BitVec.ofNat 32 next).toNat = next := Nat.mod_eq_of_lt (by omega)
-    have hne_ff : BitVec.ofNat 32 next ≠ 0xFFFFFFFF#32 := by
-      intro h; have := congrArg BitVec.toNat h
-      simp only [BitVec.toNat_ofNat] at this
-      change next % 2 ^ 32 = 2 ^ 32 - 1 at this; omega
+    have hto : (BitVec.ofNat 32 next).toNat = next := by grind
+    have hne_ff : BitVec.ofNat 32 next ≠ 0xFFFFFFFF#32 := by grind
     by_cases hlev : l / 2 = ev
     · rw [hlev] at h0
       simp only [hun, true_and, ↓reduceIte] at h0

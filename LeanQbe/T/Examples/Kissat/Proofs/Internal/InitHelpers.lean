@@ -748,15 +748,10 @@ private theorem initArrs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 
     simp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]; omega
   refine SlabChain.to_region_eq htot hub ?_
   simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
-  have hp1 : a1 + BitVec.ofNat 64 (4 * k1) + BitVec.ofNat 64 (ub - 4 * k1) = a2 := by
-    rw [ha2, BitVec.add_assoc, ← BitVec.ofNat_add, show 4 * k1 + (ub - 4 * k1) = ub by omega]
-  have hp2 : a2 + BitVec.ofNat 64 (4 * k2) + BitVec.ofNat 64 (ub - 4 * k2) = a3 := by
-    rw [ha3, BitVec.add_assoc, ← BitVec.ofNat_add, show 4 * k2 + (ub - 4 * k2) = ub by omega]
-  have hp3 : a3 + BitVec.ofNat 64 (4 * k3) + BitVec.ofNat 64 (ub - 4 * k3) = a4 := by
-    rw [ha4, BitVec.add_assoc, ← BitVec.ofNat_add, show 4 * k3 + (ub - 4 * k3) = ub by omega]
-  have hp4 : a4 + BitVec.ofNat 64 (4 * k4) + BitVec.ofNat 64 (ub - 4 * k4) = a5 := by
-    rw [ha5, BitVec.add_assoc, ← BitVec.ofNat_add, show 4 * k4 + (ub - 4 * k4) = ub by omega]
-  rw [hp1, hp2, hp3, hp4]
+  rw [show a1 + BitVec.ofNat 64 (4 * k1) + BitVec.ofNat 64 (ub - 4 * k1) = a2 by grind,
+    show a2 + BitVec.ofNat 64 (4 * k2) + BitVec.ofNat 64 (ub - 4 * k2) = a3 by grind,
+    show a3 + BitVec.ofNat 64 (4 * k3) + BitVec.ofNat 64 (ub - 4 * k3) = a4 by grind,
+    show a4 + BitVec.ofNat 64 (4 * k4) + BitVec.ofNat 64 (ub - 4 * k4) = a5 by grind]
   exact sep_ac hr
 
 private theorem sep_arr8_repack {A1 A2 A3 A4 A5 A6 A7 A8 B1 B2 B3 B4 B5 B6 B7 B8 : Mem 64 → Prop}
@@ -829,35 +824,18 @@ private theorem initArrs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Na
       SlabSeg.ofRegion mx, SlabSeg.ofRegion (mb - mx),
       SlabSeg.ofRegion mx, SlabSeg.ofRegion (mb - mx),
       SlabSeg.ofRegion mx, SlabSeg.ofRegion (mb - mx) ]
-  have hv_sum : 2 * mx + (vb - 2 * mx) = vb := Nat.add_sub_cancel' hv
-  have hm_sum : mx + (mb - mx) = mb := Nat.add_sub_cancel' hmk
   have htot : SlabChain.totalBytes segs = 3 * vb + 5 * mb := by
     dsimp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]
-    rw [← Nat.add_assoc (2 * mx), hv_sum, ← Nat.add_assoc (2 * mx), hv_sum,
-      ← Nat.add_assoc (2 * mx), hv_sum, ← Nat.add_assoc mx, hm_sum,
-      ← Nat.add_assoc mx, hm_sum, ← Nat.add_assoc mx, hm_sum,
-      ← Nat.add_assoc mx, hm_sum, ← Nat.add_assoc mx (mb - mx), Nat.add_assoc mx,
-      ← Nat.add_assoc mx, hm_sum]
-    omega
+    have hv_sum : 2 * mx + (vb - 2 * mx) = vb := Nat.add_sub_cancel' hv
+    have hm_sum : mx + (mb - mx) = mb := Nat.add_sub_cancel' hmk
+    grind
   refine SlabChain.to_region_eq htot hvb_le ?_
   simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
-  have e1 :
-      hd.values + BitVec.ofNat 64 (2 * mx) + BitVec.ofNat 64 (vb - 2 * mx) = hd.walk_vals := by
-    rw [pwv, BitVec.add_assoc, ← BitVec.ofNat_add, show 2 * mx + (vb - 2 * mx) = vb by omega]
-  have e2 :
-      hd.walk_vals + BitVec.ofNat 64 (2 * mx) + BitVec.ofNat 64 (vb - 2 * mx) = hd.lit_mark := by
-    rw [plm, BitVec.add_assoc, ← BitVec.ofNat_add, show 2 * mx + (vb - 2 * mx) = vb by omega]
-  have e3 : hd.lit_mark + BitVec.ofNat 64 (2 * mx) + BitVec.ofNat 64 (vb - 2 * mx) = hd.mark := by
-    rw [pmk, BitVec.add_assoc, ← BitVec.ofNat_add, show 2 * mx + (vb - 2 * mx) = vb by omega]
-  have e4 : hd.mark + BitVec.ofNat 64 mx + BitVec.ofNat 64 (mb - mx) = hd.phases := by
-    rw [pph, BitVec.add_assoc, ← BitVec.ofNat_add, show mx + (mb - mx) = mb by omega]
-  have e5 : hd.phases + BitVec.ofNat 64 mx + BitVec.ofNat 64 (mb - mx) = hd.phases_target := by
-    rw [ppt, BitVec.add_assoc, ← BitVec.ofNat_add, show mx + (mb - mx) = mb by omega]
-  have e6 : hd.phases_target + BitVec.ofNat 64 mx + BitVec.ofNat 64 (mb - mx) = hd.phases_best := by
-    rw [ppb, BitVec.add_assoc, ← BitVec.ofNat_add, show mx + (mb - mx) = mb by omega]
-  have e7 : hd.phases_best + BitVec.ofNat 64 mx + BitVec.ofNat 64 (mb - mx) = hd.walk_best := by
-    rw [pwb, BitVec.add_assoc, ← BitVec.ofNat_add, show mx + (mb - mx) = mb by omega]
-  rw [e1, e2, e3, e4, e5, e6, e7]
+  have add_sub : ∀ {a : BitVec 64} {n m : Nat}, n ≤ m →
+      a + BitVec.ofNat 64 n + BitVec.ofNat 64 (m - n) = a + BitVec.ofNat 64 m := fun h => by
+    grind
+  rw [add_sub hv, ← pwv, add_sub hv, ← plm, add_sub hv, ← pmk,
+    add_sub hmk, ← pph, add_sub hmk, ← ppt, add_sub hmk, ← ppb, add_sub hmk, ← pwb]
   exact sep_ac hr
 
 private theorem initArrs_tail_regs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
@@ -961,45 +939,6 @@ private theorem initArrs_tail_regs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
       (fArr32B r1.2.2.2.2.2.2.2.2.2.2.2.2.2 rfl bs))
     (fun _ h => h) m hm
 
-private theorem tail_80_eq (k : Nat) :
-    16 * k + (8 * k + (8 * k + (8 * k + (8 * k + (8 * k + (8 * k + (8 * k + 8 * k))))))) =
-      80 * k := by
-  omega
-
-private theorem tail_slab_sum_eq_pure (avail mx md vb mb ub ac wc dc rc ec sc : Nat)
-    (hsz : 1472 + 3 * vb + 5 * mb + 15 * ub + 80 * mx + 8 * md +
-      4 * ac + 4 * wc + 12 * dc + 4 * rc + 4 * ec + 4 * sc ≤ avail) :
-    let slack := avail - (1472 + 3 * vb + 5 * mb + 15 * ub + 80 * mx + 8 * md +
-      4 * ac + 4 * wc + 12 * dc + 4 * rc + 4 * ec + 4 * sc)
-    16 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx +
-      (8 * mx + (8 * md + (256 + (64 + (4 * ac + (4 * wc +
-      (12 * dc + (4 * rc + (4 * ec + (4 * sc + (slack + 0)))))))))))))))))) =
-      avail - (1152 + 3 * vb + 5 * mb + 15 * ub) := by
-  intro slack
-  let t1 := 80 * mx + 8 * md + (320 + (4 * ac + 4 * wc + 12 * dc + 4 * rc + 4 * ec + 4 * sc))
-  rw [Nat.add_zero]
-  have h1 : 16 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx +
-      (8 * mx + (8 * md + (256 + (64 + (4 * ac + (4 * wc +
-      (12 * dc + (4 * rc + (4 * ec + (4 * sc + slack))))))))))))))))) = t1 + slack := by
-    dsimp only [t1]
-    have h80 := tail_80_eq mx
-    have h256 : 256 + 64 = 320 := rfl
-    rw [← h80, ← h256]
-    ac_rfl
-  rw [h1]
-  have h2 : 1472 + 3 * vb + 5 * mb + 15 * ub + 80 * mx + 8 * md +
-      4 * ac + 4 * wc + 12 * dc + 4 * rc + 4 * ec + 4 * sc =
-      (1152 + 3 * vb + 5 * mb + 15 * ub) + t1 := by
-    dsimp only [t1]
-    have h1472 : 1152 + 320 = 1472 := rfl
-    rw [← h1472]
-    ac_rfl
-  change t1 + (avail - (1472 + 3 * vb + 5 * mb + 15 * ub + 80 * mx + 8 * md +
-    4 * ac + 4 * wc + 12 * dc + 4 * rc + 4 * ec + 4 * sc)) =
-    avail - (1152 + 3 * vb + 5 * mb + 15 * ub)
-  rw [h2] at hsz ⊢
-  rw [← Nat.sub_sub, Nat.add_sub_cancel' (Nat.le_sub_of_add_le' hsz)]
-
 private theorem tail_slab_sum_eq (avail mx ac wc dc rc ec sc slack : Nat)
     (hsz : fullFixedBytes mx + 4 * ac + 4 * wc + 12 * dc + 4 * rc + 4 * ec + 4 * sc ≤ avail)
     (hsl : slack = avail - (fullFixedBytes mx + 4 * ac + 4 * wc + 12 * dc + 4 * rc +
@@ -1008,12 +947,7 @@ private theorem tail_slab_sum_eq (avail mx ac wc dc rc ec sc slack : Nat)
       (8 * mx + (8 * fullMinDepthOf mx + (256 + (64 + (4 * ac + (4 * wc +
       (12 * dc + (4 * rc + (4 * ec + (4 * sc + (slack + 0)))))))))))))))))) =
       avail - (1152 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx) := by
-  have hfb : fullFixedBytes mx = 1472 + 3 * valsBytes mx + 5 * markBytes mx +
-      15 * u32FullBytes mx + 80 * mx + 8 * fullMinDepthOf mx := rfl
-  rw [hfb] at hsz hsl
-  subst hsl
-  exact tail_slab_sum_eq_pure avail mx (fullMinDepthOf mx) (valsBytes mx) (markBytes mx)
-    (u32FullBytes mx) ac wc dc rc ec sc hsz
+  grind [fullFixedBytes]
 
 private theorem sep_tail_repack
     {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 A18 A19 : Mem 64 → Prop}
@@ -1154,25 +1088,10 @@ public theorem initStateArrsMem_to_region {hd : FullHdr} {hp : BitVec 64} {avail
   rw [← pv]
   refine SlabChain.to_region_eq htot (by omega) ?_
   simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
-  have e_fl : hd.values + BitVec.ofNat 64 (3 * vb + 5 * mb) = hd.flags := by
-    rw [pfl, pwb, ppb, ppt, pph, pmk, plm, pwv, BitVec.add_assoc, BitVec.add_assoc,
-      BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
-      ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add,
-      ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add,
-      show vb + (vb + (vb + (mb + (mb + (mb + (mb + mb)))))) = 3 * vb + 5 * mb by omega]
-  have e_tp : hd.flags + BitVec.ofNat 64 (5 * ub) = hd.tmp_lits := by
-    rw [ptm, ptp, ptr, prs, plv, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
-      BitVec.add_assoc, ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add,
-      ← BitVec.ofNat_add, show ub + (ub + (ub + (ub + ub))) = 5 * ub by omega]
-  have e_qp : hd.tmp_lits + BitVec.ofNat 64 (5 * ub) = hd.q_prev := by
-    rw [pqp, psh, pmc, ppo, php, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
-      BitVec.add_assoc, ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add,
-      ← BitVec.ofNat_add, show ub + (ub + (ub + (ub + ub))) = 5 * ub by omega]
-  have e_wv : hd.q_prev + BitVec.ofNat 64 (5 * ub) = hd.watch_vec := by
-    rw [pwv2, pfd, pft, pqs, pqn, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
-      BitVec.add_assoc, ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add,
-      ← BitVec.ofNat_add, show ub + (ub + (ub + (ub + ub))) = 5 * ub by omega]
-  rw [e_fl, e_tp, e_qp, e_wv]
+  rw [show hd.values + BitVec.ofNat 64 (3 * vb + 5 * mb) = hd.flags by grind,
+    show hd.flags + BitVec.ofNat 64 (5 * ub) = hd.tmp_lits by grind,
+    show hd.tmp_lits + BitVec.ofNat 64 (5 * ub) = hd.q_prev by grind,
+    show hd.q_prev + BitVec.ofNat 64 (5 * ub) = hd.watch_vec by grind]
   exact sep_ac hm2
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

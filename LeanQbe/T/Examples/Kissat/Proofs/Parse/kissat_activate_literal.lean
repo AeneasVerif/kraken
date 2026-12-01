@@ -81,25 +81,15 @@ private theorem activate_arrLensOk {h : FullHdr} {vs : ArrVals}
 
 private theorem act_zext_mul4 (x : BitVec 32) :
     ((x.setWidth 64 * 4#64).toNat % 4 = 0) ∧ ((x.setWidth 64 * 4#64).toNat / 4 = x.toNat) := by
-  have hx : x.toNat < 2 ^ 32 := x.isLt
-  have hm : (x.setWidth 64 * 4#64).toNat = x.toNat * 4 := by
-    rw [BitVec.toNat_mul, bv32_setWidth64_toNat, show (4#64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  rw [hm]; exact ⟨by omega, by omega⟩
+  grind
 
 private theorem act_zext_mul8 (x : BitVec 32) :
     ((x.setWidth 64 * 8#64).toNat % 8 = 0) ∧ ((x.setWidth 64 * 8#64).toNat / 8 = x.toNat) := by
-  have hx : x.toNat < 2 ^ 32 := x.isLt
-  have hm : (x.setWidth 64 * 8#64).toNat = x.toNat * 8 := by
-    rw [BitVec.toNat_mul, bv32_setWidth64_toNat, show (8#64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  rw [hm]; exact ⟨by omega, by omega⟩
+  grind
 
 private theorem act_lt_of_not_le64 {x : BitVec 32} {cv : BitVec 64}
     (_hcv : cv.toNat < 2 ^ 64) (hle : ¬ cv.toNat ≤ x.toNat % 2 ^ 64) : x.toNat < cv.toNat := by
-  have hx : x.toNat < 2 ^ 32 := x.isLt
-  rw [Nat.mod_eq_of_lt (by omega)] at hle
-  omega
+  grind
 
 private theorem activate_hdr_comp (h : FullHdr) (unass qf qcs qsi qss hl' : BitVec 64)
     (v : BitVec 32) :
@@ -440,11 +430,7 @@ public theorem kissat_activate_literal_wp (Γ : Env)
                       have hold_lt : (h.q_last.setWidth 32).toNat < h.cur_vars.toNat := by
                         have hc_ql : ¬ h.cur_vars.toNat ≤ h1.q_last.toNat % 2 ^ 32 % 2 ^ 64 := by
                           assumption
-                        rw [h1_ql] at hc_ql
-                        have hmod : h.q_last.toNat % 2 ^ 32 < 2 ^ 64 :=
-                          Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
-                        rw [Nat.mod_eq_of_lt hmod, ← BitVec.toNat_setWidth (i := 32)] at hc_ql
-                        omega
+                        rw [h1_ql] at hc_ql; grind
                       obtain ⟨hold_m4, hold_d4⟩ := act_zext_mul4 (h.q_last.setWidth 32)
                       have hold_qn :
                           (((h.q_last.setWidth 32).setWidth 64) * 4#64).toNat / 4 <
