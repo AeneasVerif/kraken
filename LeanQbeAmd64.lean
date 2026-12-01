@@ -66,9 +66,9 @@ public import LeanQbe.T.Amd64.BitblastFidelityParam
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
 public import LeanQbe.T.Amd64.CecCert
 public import LeanQbe.T.Amd64.ChaCha
-public import LeanQbe.T.Amd64.CollatzAsmDemo
-public import LeanQbe.T.Amd64.CollatzNative
 public import LeanQbe.T.Amd64.DebugAsm
+public import LeanQbe.T.Amd64.Examples.NativeCollatz
+public import LeanQbe.T.Amd64.Examples.NativeLratBytes
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.FrameLemmas
 public import LeanQbe.T.Amd64.Isa

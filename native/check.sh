@@ -233,11 +233,6 @@ import_all_native_re = re.compile(
 attest_rel = "attest/LeanQbeAttest.lean"
 axiom_decl_allow = {
     attest_rel,
-    # Legacy in-process runners (deleted when the demos move onto `runAttested`, PR-9).
-    "examples/native_collatz/CollatzDemo.lean",
-    "examples/native_collatz_asm/CollatzAsmExec.lean",
-    "examples/native_collatz_qbe/CollatzQbeExec.lean",
-    "examples/native_kernel_proto/KernelNativeProto.lean",
     # `.so`-path conclusion axioms (outside the in-process consolidation).
     "bv_decide_qbe/BvDecideQbe/FFI.lean",
     "LeanQbeTest/T/WasmAriscaBVFfi.lean",

@@ -1,13 +1,15 @@
 module
 
 public import LeanQbe.T.Amd64.AsmV2.NativeBridge
+public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Amd64.Examples.NativeLratBytes
 
 /-!
 # x86-64 External-ISA Assembler & Native Execution Bridge (`LeanQbe/Claims/X64/AsmV2.lean`)
 
 **Assurance Level:** **Assembly** (vendor-ISA-grounded encoder/decoder against `292` verbatim
 Intel XED blocks via `XedKrakenDecodeRel` and `CodeBlobRefinesProg`, composed with Kraken
-assembly-level `step1` / `X64Steps` trace semantics & `LeanQbe.T.Native.Spec`).
+assembly-level `step1` / `X64Steps` trace semantics & `LeanQbe.T.Native.{Spec,Portable}`).
 
 ## Plain-English Claim
 1. `assembleX64CodeImage_spec` & `x64V2HostOfBuild_loaded`: Relocation-free assembly of any
@@ -19,14 +21,16 @@ assembly-level `step1` / `X64Steps` trace semantics & `LeanQbe.T.Native.Spec`).
    `LinkedCert` or `LinkedCertScc` directly onto operational `CodeImage.Spec` under
    `x64V2HostNativeSem XedKrakenDecodeRel` (`wp_mono`, `wp_sound`, per-input `wp_total` against
    `X64Steps`).
-3. **End-to-End Workload (`LratBytes`)**: `lratBuildX64V2_sound`, `lratX64V2_returns_accept`
-   (`rc = 1#64`), `lratX64V2_returns_reject` (`rc = 0#64`), and `lratX64V2Proc_nonVacuous`
-   deliver a zero-reproof `VerifiedProc` (`lratX64V2Proc`) assembled by `Amd64/AsmV2`.
+3. **Closed End-to-End Workload (`LratBytes`, `0` `hbuild`):** `lratX64_spec`,
+   `lratX64_returns_accept` (RUP+del `1#64`), `lratX64_returns_rat_accept` (non-RUP RAT `1#64`),
+   `lratX64_returns_reject` (`0#64`), `lratX64_consistent`, and `lratProc_x64_returns_rat_accept`
+   deliver a closed `Realization pinnedSem lratUnit` (`lratReal`, zero build hypotheses).
 
 ## Trusted Definitions (TCB)
 * `XedSpec` (`292` verbatim Intel XED blocks), `XedMatchesKraken`, `XedKrakenDecodeRel`,
-  `CodeBlobRefinesProg`, `CodeImage`, `NativeAbi`, `NativeDom`, `NativeSem`, `VerifiedProc`,
-  `X64ConformingCall`, `X64ReturnPost`, `parseDimacs`, `Formula.Unsat`.
+  `CodeBlobRefinesProg`, `CodeImage`, `NativeAbi`, `NativeDom`, `NativeSem`, `QbeUnit`,
+  `QbeCallSpec`, `NativeProc`, `Realization`, `pinnedSem`, `X64ConformingCall`, `X64ReturnPost`,
+  `parseDimacs`, `Formula.Unsat`.
 
 ## Explicit Non-Claims / Known Gaps
 * **No byte-fetching step relation (`stepB`) yet**: `X64Steps` and `Eventually (step1 h.exe)`
@@ -44,7 +48,8 @@ namespace LeanQbe.Claims.X64.AsmV2
 
 open Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native LeanQbe.T.LinkRec
-open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Amd64.Native LeanQbe.T.Amd64.Examples.NativeLratBytes
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.LratBytes
 
 public section
 
@@ -207,30 +212,40 @@ public theorem x64V2_linkedCertScc_native_spec
   NativeBridge.x64V2_linkedCertScc_native_spec cert hbuild hwfFns hf hg hbound hM
     hscrWf hdomAbi hconfEx hleg hpre
 
-/-- Concrete domain-gated machine-level `CodeImage.Spec` for x86-64 `lrat_check_bytes` assembled
-via `Amd64/AsmV2` (`XedKrakenDecodeRel`). -/
-public theorem lratBuildX64V2_sound (img : CodeImage) (hbuild : lratBuildX64V2 = .ok img)
-    (workLen : Nat := 512) :
-    img.Spec (x64V2HostNativeSem XedKrakenDecodeRel (lratX64V2HostOf img hbuild))
-      (lratDom workLen) "lrat_check_bytes" (lratAbi workLen) lratPost :=
-  NativeBridge.lratBuildX64V2_sound img hbuild workLen
+/-- Closed domain-gated machine-level `CodeImage.Spec` for x86-64 `lrat_check_bytes`
+(`0` `hbuild`). -/
+public theorem lratX64_spec (workLen : Nat := 512) :
+    lratImg.Spec (pinnedSem lratReal.host) (lratDom workLen) "lrat_check_bytes"
+      (lratAbi workLen) lratPost :=
+  LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_spec workLen
 
-/-- Operational `X64Steps` `Returns` witness for accepting LRAT proof (`rc = 1#64`). -/
-public theorem lratX64V2_returns_accept (img : CodeImage) (hbuild : lratBuildX64V2 = .ok img) :
-    (lratX64V2Proc img hbuild).image.Returns (lratX64V2Proc img hbuild).sem
-      "lrat_check_bytes" (lratAbi 512) #[nvDimacsBytes, nvLratAcceptBytes] 1#64 :=
-  NativeBridge.lratX64V2_returns_accept img hbuild
+/-- Closed operational `X64Steps` `Returns` witness for accepting RUP+del (`rc = 1#64`). -/
+public theorem lratX64_returns_accept :
+    lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
+      #[nvDimacsBytes, nvLratAcceptBytes] 1#64 :=
+  LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_accept
 
-/-- Operational `X64Steps` `Returns` witness for rejecting LRAT proof (`rc = 0#64`). -/
-public theorem lratX64V2_returns_reject (img : CodeImage) (hbuild : lratBuildX64V2 = .ok img) :
-    (lratX64V2Proc img hbuild).image.Returns (lratX64V2Proc img hbuild).sem
-      "lrat_check_bytes" (lratAbi 512) #[nvDimacsBytes, nvLratRejectBytes] 0#64 :=
-  NativeBridge.lratX64V2_returns_reject img hbuild
+/-- Closed operational `X64Steps` `Returns` witness for accepting non-RUP RAT (`rc = 1#64`). -/
+public theorem lratX64_returns_rat_accept :
+    lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 1024)
+      #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+  LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_rat_accept
 
-/-- Machine-level `NonVacuous` theorem for `lratX64V2Proc` (`<= std3`). -/
-public theorem lratX64V2Proc_nonVacuous (img : CodeImage) (hbuild : lratBuildX64V2 = .ok img) :
-    (lratX64V2Proc img hbuild).NonVacuous :=
-  NativeBridge.lratX64V2Proc_nonVacuous img hbuild
+/-- Closed operational `X64Steps` `Returns` witness for rejecting LRAT (`rc = 0#64`). -/
+public theorem lratX64_returns_reject :
+    lratImg.Returns (pinnedSem lratReal.host) "lrat_check_bytes" (lratAbi 512)
+      #[nvDimacsBytes, nvLratRejectBytes] 0#64 :=
+  LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_reject
+
+/-- Consistency: no contract of `lrat_check_bytes` is vacuous on admitted inputs (`<= std3`). -/
+public theorem lratX64_consistent :
+    ¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512) (fun _ _ => False) :=
+  LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_consistent
+
+/-- Closed arch-free `NativeProc.Returns` witness lifted from the x86-64 realization. -/
+public theorem lratProc_x64_returns_rat_accept :
+    (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] 1#64 :=
+  LeanQbe.T.Amd64.Examples.NativeLratBytes.lratProc_x64_returns_rat_accept
 
 end
 
@@ -270,21 +285,29 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.AsmV2.x64V2_linkedCertScc_native_spec
-/-- info: 'LeanQbe.Claims.X64.AsmV2.lratBuildX64V2_sound'
+/-- info: 'LeanQbe.Claims.X64.AsmV2.lratX64_spec'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmV2.lratBuildX64V2_sound
-/-- info: 'LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_accept'
+#print axioms LeanQbe.Claims.X64.AsmV2.lratX64_spec
+/-- info: 'LeanQbe.Claims.X64.AsmV2.lratX64_returns_accept'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_accept
-/-- info: 'LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_reject'
+#print axioms LeanQbe.Claims.X64.AsmV2.lratX64_returns_accept
+/-- info: 'LeanQbe.Claims.X64.AsmV2.lratX64_returns_rat_accept'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_reject
-/-- info: 'LeanQbe.Claims.X64.AsmV2.lratX64V2Proc_nonVacuous'
+#print axioms LeanQbe.Claims.X64.AsmV2.lratX64_returns_rat_accept
+/-- info: 'LeanQbe.Claims.X64.AsmV2.lratX64_returns_reject'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmV2.lratX64V2Proc_nonVacuous
+#print axioms LeanQbe.Claims.X64.AsmV2.lratX64_returns_reject
+/-- info: 'LeanQbe.Claims.X64.AsmV2.lratX64_consistent'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.AsmV2.lratX64_consistent
+/-- info: 'LeanQbe.Claims.X64.AsmV2.lratProc_x64_returns_rat_accept'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.AsmV2.lratProc_x64_returns_rat_accept
 
 end LeanQbe.Claims.X64.AsmV2

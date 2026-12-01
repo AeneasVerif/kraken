@@ -13,8 +13,8 @@ any OS loader (`LeanQbe.Native`) or executable format (ELF/Mach-O):
   mutable scratch buffers (`.scratchPtr` / `.scratchLen` indexing `ScratchSpec`, matching
   `LeanQbe.Native.Buf.zeros`) so large workspace arenas are never serialized into observation
   axioms.
-- `CodeBlob` / `CodeImage`: OS-neutral, position-independent executable machine-code bytes and
-  named entry-point byte offsets (with offset-`0` `CodeImage.ofBlob` compatibility).
+- `CodeImage`: OS-neutral, position-independent executable machine-code bytes and
+  named entry-point byte offsets.
 - `NativeDom`: decidable input-domain guard (`NativeInputs → Bool`) required by `CodeImage.Spec`
   and `CodeImage.post_of_returns` to rule out per-input `False`-equivalence on out-of-domain
   inputs.
@@ -27,10 +27,6 @@ any OS loader (`LeanQbe.Native`) or executable format (ELF/Mach-O):
   input satisfies `domOk_consistent` (`¬ Spec ... (fun ins' _ => ins' ≠ ins)`), preventing any
   observation minted on a `domOk`-admitted input from proving `False`, while remaining 100%
   compatible with nondeterministic executions admitting multiple distinct return values.
-- `VerifiedProc`: self-contained procedure descriptor ready for P2–P4's `MetaM` `runAttested`
-  observation-axiom hook (which must restrict `sem` to trusted ISA instantiations, verify
-  `sound` in the kernel `<= std3` before `mmap`, and check `domOk ins = true` in the kernel
-  before minting).
 -/
 
 set_option autoImplicit false
@@ -86,12 +82,6 @@ public abbrev NativeDom := NativeInputs → Bool
 /-- Postcondition relating read-only input slices to the 64-bit return register (`rax`/`x0`). -/
 public abbrev NativePost := NativeInputs → BitVec 64 → Prop
 
-/-- OS-neutral, position-independent executable machine-code blob. -/
-public structure CodeBlob where
-  arch : NativeArch
-  text : ByteArray
-  deriving BEq, Inhabited
-
 /-- OS-neutral executable code image: target architecture, position-independent machine-code
 bytes, and named entry-point byte offsets (`(name, offset)`). -/
 public structure CodeImage where
@@ -99,15 +89,6 @@ public structure CodeImage where
   text : ByteArray
   entries : List (String × Nat) := []
   deriving BEq, Inhabited
-
-/-- Project the raw position-independent `CodeBlob` of `img`. -/
-@[expose] public def CodeImage.toBlob (img : CodeImage) : CodeBlob :=
-  { arch := img.arch, text := img.text }
-
-/-- Wrap a raw `CodeBlob` as a single-entry `CodeImage` at byte offset `0`. -/
-@[expose] public def CodeImage.ofBlob (blob : CodeBlob) (entryName : String := "main") :
-    CodeImage :=
-  { arch := blob.arch, text := blob.text, entries := [(entryName, 0)] }
 
 /-- Look up the byte offset of exported entry symbol `name` in `img.text`. -/
 @[expose] public def CodeImage.entry? (img : CodeImage) (name : String) : Option Nat :=
@@ -424,13 +405,6 @@ public theorem CodeImage.entry?_mem (img : CodeImage) (name : String) (off : Nat
     subst h; subst hnm
     exact hmem
 
-public theorem CodeImage.entry?_ofBlob (blob : CodeBlob) (entryName : String) :
-    (CodeImage.ofBlob blob entryName).entry? entryName = some 0 := by
-  simp [CodeImage.ofBlob, CodeImage.entry?]
-
-public theorem CodeImage.toBlob_ofBlob (blob : CodeBlob) (entryName : String) :
-    (CodeImage.ofBlob blob entryName).toBlob = blob := rfl
-
 public theorem CodeImage.hasValidEntry_iff (img : CodeImage) (entry : String) :
     img.hasValidEntry entry = true ↔ ∃ off, img.entry? entry = some off ∧ off < img.text.size := by
   unfold CodeImage.hasValidEntry
@@ -474,98 +448,5 @@ public theorem NativeAbi.extra_of_guardDom {abi : NativeAbi} {extra : NativeDom}
   unfold NativeAbi.guardDom at h
   simp only [Bool.and_eq_true] at h
   exact h.2
-
-/-! ## 4. `VerifiedProc` Descriptor (P2–P4 `MetaM` `runAttested` Hook Surface) -/
-
-/-- Self-contained descriptor for a verified native procedure, pairing its OS-neutral
-`CodeImage`, architecture semantics `sem`, decidable input-domain guard `domOk`, entry symbol,
-register/scratch calling convention `abi`, postcondition `post`, and kernel-checked domain-gated
-WP soundness theorem `sound : image.Spec sem domOk entry abi post`.
-
-Contract for P2–P4's `MetaM` `runAttested` observation-axiom hook:
-1. Check `proc.sem` belongs to the closed set of trusted ISA semantics (x86-64 / AArch64 Kraken)
-   and verify `proc.sound` in the kernel (`<= std3`, zero `sorryAx`/mvars) BEFORE `mmap`.
-2. Verify `proc.domOk ins = true` in the kernel BEFORE executing or minting an observation axiom
-   (guaranteeing `proc.abi.wellFormed ins.size = true` and `proc.domOk_consistent`, so minting
-   can never cause per-input `False`-equivalence).
-3. Allocate read-only buffers for `ins` and zero-initialized mutable scratch buffers for
-   `proc.abi.scratch` (`Buf.zeros`), execute `proc.image` at `proc.entry`, observe `rc`, mint
-   `proc.image.Returns proc.sem proc.entry proc.abi ins rc`, and derive `proc.post ins rc`
-   via `VerifiedProc.post_of_returns`. -/
-public structure VerifiedProc where
-  sem : NativeSem
-  image : CodeImage
-  domOk : NativeDom
-  entry : String
-  abi : NativeAbi
-  post : NativePost
-  sound : image.Spec sem domOk entry abi post
-
-/-- Derive `proc.post ins rc` in the kernel from `hdom : proc.domOk ins = true` and a
-`Returns` observation for `proc`. -/
-public theorem VerifiedProc.post_of_returns (proc : VerifiedProc)
-    {ins : NativeInputs} {rc : BitVec 64}
-    (hdom : proc.domOk ins = true)
-    (r : proc.image.Returns proc.sem proc.entry proc.abi ins rc) :
-    proc.post ins rc :=
-  CodeImage.post_of_returns proc.sound hdom r
-
-/-- Every `proc.domOk`-admitted input satisfies `proc.abi.wellFormed ins.size = true`. -/
-public theorem VerifiedProc.abi_wellFormed_of_domOk (proc : VerifiedProc)
-    {ins : NativeInputs} (hdom : proc.domOk ins = true) :
-    proc.abi.wellFormed ins.size = true :=
-  proc.sound.2.1 ins hdom
-
-/-- Every `proc.domOk`-admitted input has at least one conforming return value satisfying
-`proc.post`. -/
-public theorem VerifiedProc.exists_returns_of_domOk (proc : VerifiedProc)
-    {ins : NativeInputs} (hdom : proc.domOk ins = true) :
-    ∃ rc, proc.image.Returns proc.sem proc.entry proc.abi ins rc ∧ proc.post ins rc :=
-  CodeImage.exists_returns_of_spec proc.sound hdom
-
-/-- Per-input consistency for `proc`: no `proc.domOk`-valid input can be ruled out by a vacuous
-`Spec ... (fun ins' _ => ins' ≠ ins)` proof. -/
-public theorem VerifiedProc.domOk_consistent (proc : VerifiedProc)
-    {ins : NativeInputs} (hdom : proc.domOk ins = true) :
-    ¬ proc.image.Spec proc.sem proc.domOk proc.entry proc.abi (fun ins' _ => ins' ≠ ins) :=
-  CodeImage.domOk_consistent hdom
-
-/-- Weaken a `VerifiedProc`'s postcondition along `himpl` on `proc.domOk`-valid inputs. -/
-@[expose] public def VerifiedProc.weaken (proc : VerifiedProc) {Q : NativePost}
-    (himpl : ∀ ins rc, proc.domOk ins = true → proc.post ins rc → Q ins rc) : VerifiedProc where
-  sem := proc.sem
-  image := proc.image
-  domOk := proc.domOk
-  entry := proc.entry
-  abi := proc.abi
-  post := Q
-  sound := proc.sound.mono himpl
-
-/-- Non-vacuity predicate for `proc`: there exists at least one `domOk`-valid conforming
-observation `(ins, rc)` satisfying `Returns`. -/
-@[expose] public def VerifiedProc.NonVacuous (proc : VerifiedProc) : Prop :=
-  ∃ ins rc, proc.domOk ins = true ∧ proc.image.Returns proc.sem proc.entry proc.abi ins rc
-
-/-- Any single `proc.domOk`-valid input witnesses `proc.NonVacuous` via `wp_total`. -/
-public theorem VerifiedProc.nonVacuous_of_domOk (proc : VerifiedProc)
-    {ins : NativeInputs} (hdom : proc.domOk ins = true) :
-    proc.NonVacuous := by
-  rcases proc.exists_returns_of_domOk hdom with ⟨rc, hret, _⟩
-  exact ⟨ins, rc, hdom, hret⟩
-
-/-- A non-vacuous `VerifiedProc` cannot satisfy the false postcondition. -/
-public theorem VerifiedProc.not_vacuous_of_nonVacuous {proc : VerifiedProc}
-    (hnv : proc.NonVacuous) :
-    ¬ proc.image.Spec proc.sem proc.domOk proc.entry proc.abi (fun _ _ => False) := by
-  rcases hnv with ⟨_, _, hdom, hret⟩
-  exact CodeImage.not_spec_false_of_returns hdom hret
-
-/-- A non-vacuous `VerifiedProc` admits a concrete domain-valid `(ins, rc)` pair satisfying
-`proc.post`. -/
-public theorem VerifiedProc.post_witness_of_nonVacuous {proc : VerifiedProc}
-    (hnv : proc.NonVacuous) :
-    ∃ ins rc, proc.domOk ins = true ∧ proc.post ins rc := by
-  rcases hnv with ⟨ins, rc, hdom, hret⟩
-  exact ⟨ins, rc, hdom, proc.post_of_returns hdom hret⟩
 
 end LeanQbe.T.Native

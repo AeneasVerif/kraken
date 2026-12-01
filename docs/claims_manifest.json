@@ -781,7 +781,7 @@
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
-        "1_unsat_rup_only",
+        "1_unsat_rup_rat_del",
         "0_reject"
       ],
       "witness": "lrat_check_bytes_x64_accepts + rejects"
@@ -806,7 +806,7 @@
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
-        "1_unsat_rup_only",
+        "1_unsat_rup_rat_del",
         "0_reject"
       ],
       "witness": "lrat_check_bytes_x64_accepts (3-step RUP) + rejects"
@@ -832,7 +832,7 @@
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
-        "1_unsat_rup_only",
+        "1_unsat_rup_rat_del",
         "0_reject"
       ],
       "witness": "lrat_check_bytes_arm64_accepts + rejects"
@@ -857,7 +857,7 @@
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
-        "1_unsat_rup_only",
+        "1_unsat_rup_rat_del",
         "0_reject"
       ],
       "witness": "lrat_check_bytes_arm64_accepts (3-step RUP) + rejects"
@@ -2048,7 +2048,7 @@
         "CodeBlobRefinesProg",
         "CodeImage.Spec"
       ],
-      "witness": "lratBuildX64V2_sound + accept/reject Returns"
+      "witness": "lratX64_spec + RUP/RAT accept & reject Returns"
     },
     {
       "id": "x64v2_asm_native_generic",
@@ -2083,10 +2083,12 @@
       "file": "LeanQbe/Claims/X64/AsmV2.lean",
       "module": "LeanQbe.Claims.X64.AsmV2",
       "theorems": [
-        "LeanQbe.Claims.X64.AsmV2.lratBuildX64V2_sound",
-        "LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_accept",
-        "LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_reject",
-        "LeanQbe.Claims.X64.AsmV2.lratX64V2Proc_nonVacuous"
+        "LeanQbe.Claims.X64.AsmV2.lratX64_spec",
+        "LeanQbe.Claims.X64.AsmV2.lratX64_returns_accept",
+        "LeanQbe.Claims.X64.AsmV2.lratX64_returns_rat_accept",
+        "LeanQbe.Claims.X64.AsmV2.lratX64_returns_reject",
+        "LeanQbe.Claims.X64.AsmV2.lratX64_consistent",
+        "LeanQbe.Claims.X64.AsmV2.lratProc_x64_returns_rat_accept"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
@@ -2096,14 +2098,14 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Concrete zero-reproof LratBytes VerifiedProc assembled via Amd64/AsmV2 (292 Intel XED blocks) with operational X64Steps accepting (1#64) and rejecting (0#64) Returns witnesses.",
+      "notes": "Closed dual-arch LratBytes Realization assembled via Amd64/AsmV2 (292 Intel XED blocks, 0 hbuild hypotheses) with operational X64Steps RUP+del accept (1#64), non-RUP RAT accept (1#64), and reject (0#64) Returns witnesses.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
-        "1_unsat_rup_only",
+        "1_unsat_rup_rat_del",
         "0_reject"
       ],
-      "witness": "lratX64V2_returns_accept (3-step RUP) + lratX64V2_returns_reject"
+      "witness": "lratX64_returns_accept + lratX64_returns_rat_accept + lratX64_returns_reject"
     },
     {
       "id": "arm64v2_asm_codeimage_bridge",
@@ -2131,7 +2133,7 @@
         "CodeBlobRefinesProg",
         "CodeImage.Spec"
       ],
-      "witness": "lratBuildArm64V2_sound + accept/reject Returns"
+      "witness": "lratArm64_spec + RUP/RAT accept & reject Returns"
     },
     {
       "id": "arm64v2_asm_native_generic",
@@ -2166,10 +2168,12 @@
       "file": "LeanQbe/Claims/Arm64/AsmV2.lean",
       "module": "LeanQbe.Claims.Arm64.AsmV2",
       "theorems": [
-        "LeanQbe.Claims.Arm64.AsmV2.lratBuildArm64V2_sound",
-        "LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_accept",
-        "LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_reject",
-        "LeanQbe.Claims.Arm64.AsmV2.lratArm64V2Proc_nonVacuous"
+        "LeanQbe.Claims.Arm64.AsmV2.lratArm64_spec",
+        "LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_accept",
+        "LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_rat_accept",
+        "LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_reject",
+        "LeanQbe.Claims.Arm64.AsmV2.lratArm64_consistent",
+        "LeanQbe.Claims.Arm64.AsmV2.lratProc_arm64_returns_rat_accept"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
@@ -2179,14 +2183,14 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Concrete zero-reproof LratBytes VerifiedProc assembled via Arm64/AsmV2 (148 official Arm ISA_A64_xml rows) with operational Arm64Steps accepting (1#64) and rejecting (0#64) Returns witnesses.",
+      "notes": "Closed dual-arch LratBytes Realization assembled via Arm64/AsmV2 (148 official Arm ISA_A64_xml rows, 0 hbuild hypotheses) with operational Arm64Steps RUP+del accept (1#64), non-RUP RAT accept (1#64), and reject (0#64) Returns witnesses.",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
-        "1_unsat_rup_only",
+        "1_unsat_rup_rat_del",
         "0_reject"
       ],
-      "witness": "lratArm64V2_returns_accept (3-step RUP) + lratArm64V2_returns_reject"
+      "witness": "lratArm64_returns_accept + lratArm64_returns_rat_accept + lratArm64_returns_reject"
     }
   ]
 }
