@@ -404,9 +404,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Parse.WpIngest
 public import LeanQbe.T.Examples.Kissat.Proof.Parse.WpIngestHelpers
 public import LeanQbe.T.Examples.Kissat.Proof.Parse.WpIngestInv
 public import LeanQbe.T.Examples.Kissat.Proof.Probe.Cert
+public import LeanQbe.T.Examples.Kissat.Proof.Probe.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Probe.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Probe.Wp0
-public import LeanQbe.T.Examples.Kissat.Proof.Probe.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.BcpFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.BcpPropHelpers
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.BcpWatchHelpers
@@ -773,6 +772,15 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_and_minimi
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_lower_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_sort_deduced_clause
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe.CommonPhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe.InitPhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe.LoopPhases
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe
+public import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe_delta_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.CallHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
@@ -1054,6 +1062,10 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_lower_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_sort_deduced_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Probe
+public import LeanQbe.T.Examples.Kissat.Spec.Probe.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe
+public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe_delta_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
