@@ -40,6 +40,10 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_ttsim
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_aig
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_bytes
 public import LeanQbe.T.Examples.Arisca.Proofs.Full
+public import LeanQbe.T.Examples.Arisca.Proofs.FullNv
+public import LeanQbe.T.Examples.Arisca.Proofs.FullNvCore
+public import LeanQbe.T.Examples.Arisca.Proofs.FullNvMem
+public import LeanQbe.T.Examples.Arisca.Proofs.FullWf
 public import LeanQbe.T.Examples.Arisca.Proofs.Header
 public import LeanQbe.T.Examples.Arisca.Proofs.Header.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Header.ar_aalloc

@@ -5,13 +5,18 @@ public import LeanQbe.T.Examples.Xed.Db.Semantics
 /-!
 # Intel XED Decoder Semantics (`LeanQbe/Claims/Core/Xed.lean`)
 
+**Assurance Level:** `L0` (`metatheory_only` — abstract `db : LoweredXedDb`; `hWf : XedDb.Wf db`
+is not proved for the full Intel XED database or any concrete shard).
+
 ## Plain-English Claim
 For any lowered Intel XED database `db : LoweredXedDb`:
 1. `decodes_deterministic` (assuming `hWf : XedDb.Wf db`): relational instruction decoding
    `XedDb.Decodes db mode bytes inst` produces a unique `XedDecodedInst`.
-2. `decodes_prefix_free` (via `decodes_append_tail`): any valid instruction decoding on `bs`
-   remains valid when appending an arbitrary byte tail `tail` (with `decodes_deterministic`, making
-   decoding prefix-free).
+2. `decodes_append_tail` (compatibility alias `decodes_prefix_free`): **tail-extension stability**
+   — any valid instruction decoding on `bs` remains valid when appending an arbitrary byte tail
+   `tail` (`XedDb.Decodes db mode (bs ++ tail) inst`). Combined with `decodes_deterministic` (which
+   requires `hWf : XedDb.Wf db`), this yields prefix-freeness; standalone it proves tail-extension
+   stability only.
 3. `decodeOne_sound` / `decodeOne_complete`: executable decoding `decodeOne? db mode bytes`
    agrees soundly (unconditionally) and completely (assuming `hWf : XedDb.Wf db`) with
    `XedDb.Decodes`.
@@ -22,15 +27,23 @@ For any lowered Intel XED database `db : LoweredXedDb`:
   (`LeanQbe.T.Examples.Xed.Db.Semantics`, restated inline in `section KeyDefinitions` below via
   kernel-checked equivalences).
 
-## Explicit Non-Claims / Known Gaps (at `d0ed72e5`)
-* **CRITICAL GAP — `hWf : XedDb.Wf db` is NOT proved for the concrete XED database**: Neither the
-  full `11,018`-form XED table nor its `3` lowered shard modules currently carry a proof of
-  `XedDb.Wf`; `decodes_deterministic` and `decodeOne_complete` remain conditional on `hWf`.
-* **No Python extraction proof**: Lowering from Intel XED datafiles into `LoweredXedDb` is Python
-  preprocessing, unverified inside Lean.
+## Explicit Non-Claims / Known Gaps
+* **`metatheory_only` (`L0`) — `hWf : XedDb.Wf db` is NOT proved for any concrete XED database**:
+  Neither the full `11,018`-form XED table nor its `3` lowered shard modules currently carry a
+  proof of `XedDb.Wf db`; `0` concrete `LoweredXedDb` constants in the library discharge `hWf`, so
+  `decodes_deterministic` and `decodeOne_complete` remain conditional on `hWf`.
+* **`47/76` no-op pattern nonterminals (`classifyPatternNt`)**: `classifyPatternNt`
+  (`LeanQbe/T/Examples/Xed/Db/Semantics.lean:584-631`) hardcodes `76` nonterminal names, of which
+  `47` map to `.noop` (including `OSZ_NONTERM`, `ASZ_NONTERM`, `REFINING66`, `PREFIX66`,
+  `IMMUNE66`, `IMMUNE_REXW`, and AVX-512/EVEX/NELEM/ESIZE nonterminals), simplifying away `EOSZ`
+  rules present in Intel XED `all-dec-patterns.txt`.
+* **Pure-Lean lowering (`Db/Lower.lean`), unverified vendor text inputs**: Post-parse lowering from
+  parsed XED datafiles into `LoweredXedDb` is pure total Lean (`Db/Lower.lean`: `lowerDb`), NOT
+  Python preprocessing; however, the vendored Intel XED build-intermediate files (`all-dec-*`) are
+  not SHA-256 verified in CI and `lowerDb` is not formally connected to `XedDb.Wf`.
 * **No `Kraken.X64` equivalence in Core**: Semantic correspondence between `XedDb.Decodes` and
-  `Kraken.X64` (`XedMatchesKraken`) belongs to ISA-specific workstreams, not `Claims/Core/`.
-* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+  `Kraken.X64` (`XedMatchesKraken`) is unimplemented and outside `Claims/Core/`.
+* Standard Lean kernel axioms (`≤ std3`, checked below via `#guard_msgs in #print axioms`).
 -/
 
 set_option autoImplicit false
@@ -116,11 +129,20 @@ theorem decodes_deterministic {db : LoweredXedDb} (hWf : XedDb.Wf db) {mode : Xe
     inst₁ = inst₂ :=
   LeanQbe.T.Examples.Xed.Db.Semantics.decodes_deterministic hWf h₁ h₂
 
-/-- Appending trailing bytes preserves `XedDb.Decodes` (prefix closure / prefix-free basis). -/
-theorem decodes_prefix_free {db : LoweredXedDb} {mode : XedMode} {bs tail : ByteArray}
+/-- Tail-extension stability: appending trailing bytes `tail` preserves `XedDb.Decodes`
+(combined with `decodes_deterministic` under `hWf : XedDb.Wf db`, this makes decoding
+prefix-free; standalone it asserts tail-extension stability only). -/
+theorem decodes_append_tail {db : LoweredXedDb} {mode : XedMode} {bs tail : ByteArray}
     {inst : XedDecodedInst} (h : XedDb.Decodes db mode bs inst) :
     XedDb.Decodes db mode (bs ++ tail) inst :=
   LeanQbe.T.Examples.Xed.Db.Semantics.decodes_append_tail h
+
+/-- Compatibility alias for `decodes_append_tail` (tail-extension stability; prefix-freeness
+additionally requires `decodes_deterministic` under `hWf : XedDb.Wf db`). -/
+theorem decodes_prefix_free {db : LoweredXedDb} {mode : XedMode} {bs tail : ByteArray}
+    {inst : XedDecodedInst} (h : XedDb.Decodes db mode bs inst) :
+    XedDb.Decodes db mode (bs ++ tail) inst :=
+  decodes_append_tail h
 
 /-- Executable `decodeOne?` soundness with respect to relational `XedDb.Decodes`
 (`XedDb.Decodes_iff`, `decodeOne?_def`). -/
@@ -140,9 +162,39 @@ end
 /-- Mode encoding sanity check (`long64` mode matches XED `MODE = 2`). -/
 example : XedMode.long64.toNat = 2 := rfl
 
+/-- info:
+'LeanQbe.Claims.Core.Xed.decodes_deterministic' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Xed.decodes_deterministic
+
+/-- info:
+'LeanQbe.Claims.Core.Xed.decodes_append_tail' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.Xed.decodes_append_tail
+
+/-- info:
+'LeanQbe.Claims.Core.Xed.decodes_prefix_free' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Xed.decodes_prefix_free
+
+/-- info:
+'LeanQbe.Claims.Core.Xed.decodeOne_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Xed.decodeOne_sound
+
+/-- info:
+'LeanQbe.Claims.Core.Xed.decodeOne_complete' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Xed.decodeOne_complete
 
 end LeanQbe.Claims.Core.Xed
