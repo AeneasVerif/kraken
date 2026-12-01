@@ -18,6 +18,15 @@ Arm `ISA_A64_xml` `<regdiagram>` rows) to `LeanQbe.T.Native.CodeImage`, `CodeBlo
 2. `assembleArm64CodeImage` & `assembleArm64CodeImage_spec` (zero ELF, zero handwritten `Decode`).
 3. Layout uniformity (`arm64V2Layout_sizeBefore_eq_sum`), `assembleArm64_codeBlob_refines`,
    `Arm64V2CodeLoaded`, `arm64V2HostOfBuild`, and `arm64V2HostOfBuild_loaded`.
+
+## Literal pool
+
+`ArmXmlKrakenDecodeRel` takes the load address, the layout's image-relative label offsets and
+the literal-pool offsets as arguments. `Arm64V2CodeLoaded` quantifies the two tables once per
+image and ties the pool table to the image bytes (`Arm64PoolSound`): a PC-relative literal load
+that Kraken executes as "return the constant" reads eight image bytes that hold that constant.
+`assembleArm64` instantiates the tables with `lookupLabel blob.labels` and `lookupPoolAddr blob`
+(`assembleArm64_poolSound`, `arm64V2HostOfBuild_loaded`).
 -/
 
 set_option autoImplicit false
@@ -43,18 +52,42 @@ public abbrev arm64NopInstr : _root_.Instr := ⟨.W64, .NOP⟩
       (b0.toNat ||| (b1.toNat <<< 8) ||| (b2.toNat <<< 16) ||| (b3.toNat <<< 24)))
   | _ => none
 
+/-- AArch64 decode relations of a loaded image: indexed by the load address, the layout's
+image-relative label offsets, and the image-relative offsets of literal-pool constants. -/
+public abbrev Arm64V2DecodeRel : Type :=
+  Int64 → (String → Option Nat) → (UInt64 → Option Nat) →
+    LeanQbe.T.Asm.DecodeRelType _root_.Instr
+
 /-- External-ISA decode relation grounded in the `148` official Arm `ISA_A64_xml` `<regdiagram>`
-rows (`ArmXmlSpec.decodeWord`) and `ArmMatchesKraken` against `Kraken.AArch64.Instr`. -/
-@[expose] public def ArmXmlKrakenDecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr :=
-  fun bs sz ins pc labels =>
+rows (`ArmXmlSpec.decodeWord`) and `ArmMatchesKraken` against `Kraken.AArch64.Instr`.
+
+The four bytes at address `pc = baseAddr + pcOff` of an image loaded at `baseAddr` decode to a
+row that matches `ins` at image offset `pcOff`, where branch and literal targets resolve through
+the layout's label offsets `labelsNat` (each agreeing with the absolute label map `labels`) and
+literal-pool loads through `poolAddr`. -/
+@[expose] public def ArmXmlKrakenDecodeRel : Arm64V2DecodeRel :=
+  fun baseAddr labelsNat poolAddr bs sz ins pc labels =>
     sz = 4 ∧
-    ∃ (w : BitVec 32) (dec : ArmXmlDecoded) (baseAddr : Int64) (pcOff : Nat)
-      (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
+    ∃ (w : BitVec 32) (dec : ArmXmlDecoded) (pcOff : Nat),
       armDecodeWordList bs = some w ∧
       decodeWord w = some dec ∧
       pc = baseAddr + Int64.ofNat pcOff ∧
       (∀ sym off, labelsNat sym = some off → labels sym = baseAddr + Int64.ofNat off) ∧
       ArmMatchesKraken dec ins pcOff labelsNat poolAddr
+
+/-- Literal-pool soundness of image bytes `text`: every pool offset `poolAddr v = some a` names
+eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
+@[expose] public def Arm64PoolSound (text : ByteArray) (poolAddr : UInt64 → Option Nat) : Prop :=
+  ∀ v a, poolAddr v = some a → a + 8 ≤ text.size ∧ readU64LE text a = v
+
+/-- Bytes of a data word `.word n e`: the `n`-byte little-endian encoding of the integer constant
+`e`, for `n ∈ {1, 2, 4, 8}`. -/
+@[expose] public def arm64EvalWord (n : Nat) (e : ConstExpr) : Option (List UInt8) :=
+  if n != 1 && n != 2 && n != 4 && n != 8 then none
+  else
+    match evalConstInt e with
+    | .ok v => some (Int.toBytes n v)
+    | .error _ => none
 
 /-- Constant 4-byte-per-instruction `Kraken.Layout` for AArch64 starting at `baseAddr`. -/
 @[expose, instance_reducible] public def mkArm64V2Layout (baseAddr : Int64) : _root_.Layout where
@@ -736,12 +769,12 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
         match d with
         | .label _ => sz = 0
         | .byteArray bs => slice.data.toList = bs.data.toList
-        | .word _ _ => ∃ bs, (none : Option (List UInt8)) = some bs ∧ slice.data.toList = bs
+        | .word n e => ∃ bs, arm64EvalWord n e = some bs ∧ slice.data.toList = bs
         | .instr inst =>
           1 ≤ sz ∧ sz ≤ 4 ∧
           ∀ tail : List UInt8,
-            ArmXmlKrakenDecodeRel (slice.data.toList ++ tail) sz inst
-              (baseAddr + Int64.ofNat off) labels
+            ArmXmlKrakenDecodeRel baseAddr (lookupLabel ablob.labels) (lookupPoolAddr ablob)
+              (slice.data.toList ++ tail) sz inst (baseAddr + Int64.ofNat off) labels
   | [], _, _, _, k, hk => by simp [expandArm64Nops] at hk
   | d :: rest, pc, hsz, hdbs, k, hk => by
     cases d with
@@ -770,8 +803,7 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
         have hlt4 : (pc + 4 * k) + 4 ≤ ablob.bytes.size := by
           dsimp only [pad] at hlt; omega
         refine ⟨readU32LE ablob.bytes (pc + 4 * k),
-          { encId := "NOP_HI_hints", op := .nop, width := .W64, vals := [] },
-          baseAddr, pc + 4 * k, lookupLabel ablob.labels, lookupPoolAddr ablob,
+          { encId := "NOP_HI_hints", op := .nop, width := .W64, vals := [] }, pc + 4 * k,
           armDecodeWordList_of_readU32LE ablob.bytes (pc + 4 * k) hlt4 tail,
           hnops k hlt, rfl, hlblMap, rfl⟩
       · by_cases heq : k = pad
@@ -833,9 +865,8 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
           List.sum_nil, Nat.add_zero, arm64DirSize]
         refine ⟨by decide, by decide, fun tail => ⟨rfl, ?_⟩⟩
         have hlt4 : pc + 4 ≤ ablob.bytes.size := by omega
-        exact ⟨readU32LE ablob.bytes pc, dec, baseAddr, pc, lookupLabel ablob.labels,
-          lookupPoolAddr ablob, armDecodeWordList_of_readU32LE ablob.bytes pc hlt4 tail,
-          hdec, rfl, hlblMap, hmk⟩
+        exact ⟨readU32LE ablob.bytes pc, dec, pc,
+          armDecodeWordList_of_readU32LE ablob.bytes pc hlt4 tail, hdec, rfl, hlblMap, hmk⟩
       | succ k' =>
         have hk' : k' < (expandArm64Nops choices rest).length := by
           simp only [expandArm64Nops, List.length_cons] at hk; omega
@@ -904,6 +935,19 @@ private theorem poolEntries_dirSize_sum :
       arm64DirSize, u64ToLEBytes_size, poolEntries_dirSize_sum rest]
     omega
 
+/-- The assembler's literal-pool table is sound for the bytes it emits: slot `s` of the pool
+lies at `poolStart + 8 * s` inside the image and holds `poolEntries[s]`. -/
+public theorem assembleArm64_poolSound {dirs : _root_.Program} {choices : RelaxChoices}
+    {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
+    Arm64PoolSound ablob.bytes (lookupPoolAddr ablob) := by
+  intro v a ha
+  obtain ⟨hsize, _, _, _, _, _, hread⟩ := assembleArm64_sound dirs choices ablob h
+  simp only [lookupPoolAddr, Option.map_eq_some_iff] at ha
+  obtain ⟨slot, hidx, rfl⟩ := ha
+  obtain ⟨hlt, hv, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hidx
+  have hval : ablob.poolEntries[slot] = v := by simpa using hv
+  exact ⟨by rw [hsize]; omega, (hread slot hlt).trans hval⟩
+
 private theorem assembleArm64_codeBlob_refines_small {dirs : _root_.Program}
     {choices : RelaxChoices} {ablob : Arm64CodeBlob}
     (h : assembleArm64 dirs choices = .ok ablob) (hsz63 : ablob.bytes.size < 2 ^ 63)
@@ -949,8 +993,9 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
       ∃ k < prog.length, prog[k]? = some (Kraken.Directive.label sym) ∧
         Kraken.Executable.sizeBefore exe k = off ∧
         arm64LabelsOf exe sym = baseAddr + Int64.ofNat off) ∧
-    LeanQbe.T.Asm.CodeBlobRefinesProg ArmXmlKrakenDecodeRel 4 (fun _ _ => none)
-      arm64LabelsOf prog layout blob := by
+    LeanQbe.T.Asm.CodeBlobRefinesProg
+      (ArmXmlKrakenDecodeRel baseAddr (lookupLabel ablob.labels) (lookupPoolAddr ablob)) 4
+      arm64EvalWord arm64LabelsOf prog layout blob := by
   intro prog layout exe blob
   have hnd : (_root_.Program.definedLabels prog).Nodup := assembleArm64_definedLabels_nodup h
   have hu : ∀ (i j : Nat) (l : Kraken.Label), prog[i]? = some (Kraken.Directive.label l) →
@@ -1055,27 +1100,33 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
 
 /-- Host-loading predicate connecting a `CodeImage` directly to `Arm64/AsmV2`'s
 `CodeBlobRefinesProg` (grounded in `ArmXmlKrakenDecodeRel` = 148 official Arm `ISA_A64_xml` rows,
-zero ELF parsing and zero legacy `Arm64/Asm/*`). -/
-public structure Arm64V2CodeLoaded
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+zero ELF parsing and zero legacy `Arm64/Asm/*`).
+
+`refines_prog` fixes one label-offset table and one literal-pool table for the whole image: the
+pool table is sound for the image bytes (`Arm64PoolSound`), and every directive of `h.prog`
+refines its slice of `img.text` under `DecodeRel baseAddr labelsNat poolAddr` (instructions),
+`arm64EvalWord` (data words) or byte equality (byte arrays, including the pool tail). -/
+public structure Arm64V2CodeLoaded (DecodeRel : Arm64V2DecodeRel)
     (img : CodeImage) (baseAddr : Int64) (h : _root_.Host) : Prop where
   arch_eq : img.arch = .aarch64
   blob_digest_ok : (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text).verifyDigest = true
   fits_addr : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64
   layout_start : @Kraken.Layout.start _ _ h.layout = baseAddr
   labels_unique : @_root_.Host.LabelsUnique h
-  refines_prog : LeanQbe.T.Asm.CodeBlobRefinesProg DecodeRel 4 (fun _ _ => none) arm64LabelsOf
-    h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text)
+  refines_prog : ∃ (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
+    Arm64PoolSound img.text poolAddr ∧
+    LeanQbe.T.Asm.CodeBlobRefinesProg (DecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord
+      arm64LabelsOf h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text)
   entry_addr : ∀ e ∈ img.entries,
     ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
       Kraken.Executable.sizeBefore h.exe k = e.2 ∧
       (letI := h; Labels.label e.1 = baseAddr + Int64.ofNat e.2)
 
 /-- Monotonicity of `Arm64V2CodeLoaded` along any decoder refinement `DecodeRel₁ → DecodeRel₂`. -/
-public theorem Arm64V2CodeLoaded.mono
-    {DecodeRel₁ DecodeRel₂ : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
-    (himpl : ∀ bs sz inst pc labels,
-      DecodeRel₁ bs sz inst pc labels → DecodeRel₂ bs sz inst pc labels)
+public theorem Arm64V2CodeLoaded.mono {DecodeRel₁ DecodeRel₂ : Arm64V2DecodeRel}
+    (himpl : ∀ base labelsNat poolAddr bs sz inst pc labels,
+      DecodeRel₁ base labelsNat poolAddr bs sz inst pc labels →
+      DecodeRel₂ base labelsNat poolAddr bs sz inst pc labels)
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded DecodeRel₁ img baseAddr h) :
     Arm64V2CodeLoaded DecodeRel₂ img baseAddr h where
@@ -1084,13 +1135,24 @@ public theorem Arm64V2CodeLoaded.mono
   fits_addr := hload.fits_addr
   layout_start := hload.layout_start
   labels_unique := hload.labels_unique
-  refines_prog := LeanQbe.T.Asm.CodeBlobRefinesProg.mono himpl hload.refines_prog
+  refines_prog :=
+    let ⟨labelsNat, poolAddr, hpool, href⟩ := hload.refines_prog
+    ⟨labelsNat, poolAddr, hpool,
+      LeanQbe.T.Asm.CodeBlobRefinesProg.mono (himpl baseAddr labelsNat poolAddr) href⟩
   entry_addr := hload.entry_addr
+
+/-- The image text is exactly as long as the laid-out host program. -/
+public theorem Arm64V2CodeLoaded.text_size_eq {DecodeRel : Arm64V2DecodeRel}
+    {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
+    (hload : Arm64V2CodeLoaded DecodeRel img baseAddr h) :
+    img.text.size = Kraken.Executable.sizeBefore (Kraken.Layout.apply h.layout h.prog)
+      h.prog.length :=
+  let ⟨_, _, _, href⟩ := hload.refines_prog
+  href.1
 
 /-- Every exported entry lookup `img.entry? entry = some off` resolves to exact address
 `baseAddr + Int64.ofNat off` and is `armTarget.Defined` in `h`. -/
-public theorem Arm64V2CodeLoaded.entry_label_eq
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+public theorem Arm64V2CodeLoaded.entry_label_eq {DecodeRel : Arm64V2DecodeRel}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded DecodeRel img baseAddr h)
     {entry : String} {off : Nat} (hent : img.entry? entry = some off) :
@@ -1115,7 +1177,8 @@ public theorem Arm64V2CodeLoaded.entry_label_eq
   mkArm64V2Host prog (mkArm64V2Layout baseAddr) hsmall
 
 /-- Every `assembleArm64CodeImage` build yields `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`
-(grounded directly in 148 official Arm `ISA_A64_xml` rows) at every non-wrapping `baseAddr`. -/
+(grounded directly in 148 official Arm `ISA_A64_xml` rows) at every non-wrapping `baseAddr`, with
+the assembler's own tables `lookupLabel ablob.labels` and `lookupPoolAddr ablob` as witnesses. -/
 public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : List String)
     (dirs : _root_.Program) (img : CodeImage)
     (hbuild : assembleArm64CodeImage choices globals dirs = .ok img)
@@ -1130,22 +1193,25 @@ public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : Lis
   have hsz63 : ablob.bytes.size < 2 ^ 63 := by rw [hspec.2.1]; exact hspec.2.2.2.2.1
   let dig := LeanQbe.T.Asm.CodeBlob.computeDigest .aarch64 img.text
   obtain ⟨hu, hsym, href⟩ := assembleArm64_codeBlob_refines hspec.1 hsz63 baseAddr dig
-  have hrefImg : LeanQbe.T.Asm.CodeBlobRefinesProg ArmXmlKrakenDecodeRel 4 (fun _ _ => none)
-      arm64LabelsOf (arm64AssembledProg choices dirs ablob) (mkArm64V2Layout baseAddr)
-      (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text) := by
-    have heqBlob : (⟨LeanQbe.T.Asm.Arch.aarch64, ablob.bytes, dig⟩ : LeanQbe.T.Asm.CodeBlob) =
-        LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text := by
-      rw [LeanQbe.T.Asm.CodeBlob.mkChecked]
-      congr 1
-      exact hspec.2.1
+  have heqBlob : (⟨LeanQbe.T.Asm.Arch.aarch64, ablob.bytes, dig⟩ : LeanQbe.T.Asm.CodeBlob) =
+      LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text := by
+    rw [LeanQbe.T.Asm.CodeBlob.mkChecked]
+    congr 1
+    exact hspec.2.1
+  have hrefImg : LeanQbe.T.Asm.CodeBlobRefinesProg
+      (ArmXmlKrakenDecodeRel baseAddr (lookupLabel ablob.labels) (lookupPoolAddr ablob)) 4
+      arm64EvalWord arm64LabelsOf (arm64AssembledProg choices dirs ablob)
+      (mkArm64V2Layout baseAddr) (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text) := by
     rwa [← heqBlob]
+  have hpool : Arm64PoolSound img.text (lookupPoolAddr ablob) :=
+    hspec.2.1 ▸ assembleArm64_poolSound hspec.1
   refine ⟨rfl, rfl, {
     arch_eq := hspec.2.2.1
     blob_digest_ok := LeanQbe.T.Asm.CodeBlob.verifyDigest_mkChecked .aarch64 img.text
     fits_addr := hfit
     layout_start := rfl
     labels_unique := fun i j l hi hj => hu i j l hi hj
-    refines_prog := hrefImg
+    refines_prog := ⟨lookupLabel ablob.labels, lookupPoolAddr ablob, hpool, hrefImg⟩
     entry_addr := fun e he => by
       obtain ⟨k, _, hgk, hoff, hlab⟩ := hsym e.1 e.2 (hspec.2.2.2.2.2.1 e he)
       exact ⟨k, hgk, hoff, hlab⟩ }⟩
