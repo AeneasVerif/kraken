@@ -547,11 +547,7 @@ private theorem cc_post_filter_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameO
           htmp_ent (cc_uncarve_body hcfg hmf) hQ
     · ftactic =>
         have hnsz_lt : nsz.toNat < sz.toNat := by omega
-        have hnsz3 : 3 ≤ nsz.toNat := by
-          have h0' : nsz.toNat ≠ 0 := fun h => ‹nsz ≠ 0#32› (BitVec.eq_of_toNat_eq h)
-          have h1' : nsz.toNat ≠ 1 := fun h => ‹nsz ≠ 1#32› (BitVec.eq_of_toNat_eq h)
-          have h2' : nsz.toNat ≠ 2 := fun h => ‹nsz ≠ 2#32› (BitVec.eq_of_toNat_eq h)
-          omega
+        have hnsz3 : 3 ≤ nsz.toNat := by grind
         rw [← hE3]
         exact cc_post_filter_nsz3_wp Γ F hok hnsz3 hnsz_lt href hng hsz hhdr htmp_ent htmp_nd
           htmp_lt (cc_uncarve_body hcfg hmf) hL
@@ -637,8 +633,7 @@ private theorem cc_strengthen_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk
   have hwf_f := hw_f.arena.refs_wf cref.toNat href_f
   have hsz_cv := cc_clause_len_le_cv hal_f hw_f.arena hnd_f href_f hng_f
   have hdrop_v : drop_f.toNat < vsf.values.length := by have := hb_f.cur_vars_le; omega
-  have hdrop_fl : (drop_f >>> (1 : Nat)).toNat < vsf.flags.length := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; have := hb_f.cur_vars_le; omega
+  have hdrop_fl : (drop_f >>> (1 : Nat)).toNat < vsf.flags.length := by grind
   have hfl_ptr : hf.flags = h0.flags := congrArg FullHdrCfg.flags hcfg_f
   replace hmj := cc_carve_body hcfg_f hmj
   unfold ccStrengthenAst

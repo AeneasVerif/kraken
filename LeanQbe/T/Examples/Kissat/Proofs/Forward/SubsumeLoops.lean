@@ -512,8 +512,7 @@ public theorem sub_react_rr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    have hqv1 : (qv + 1).toNat = qv.toNat + 1 := by
-                      rw [BitVec.toNat_add]; simp; omega
+                    have hqv1 : (qv + 1).toNat = qv.toNat + 1 := by grind (instances := 0)
                     exact hJ (reactQ', qv + 1, flQ') mQ' (by dsimp only; rw [hqv1]; omega)
                       ⟨by rw [hqv1]; omega, hflQ'_len, hmQ'⟩
               · intro _ hQJ
@@ -559,7 +558,7 @@ public theorem sub_react_rr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                           fsteps_nogrp
                                           ftactic =>
                                             have hqk1 : (qk + 1).toNat = qk.toNat + 1 := by
-                                              have := qsz.isLt; rw [BitVec.toNat_add]; simp; omega
+                                              grind (instances := 0)
                                             exact hQk (reactK', qk + 1, flK') mK'
                                               (by dsimp only; rw [hqk1]; omega)
                                               ⟨by rw [hqk1]; omega, hflK'_len, hmK'⟩
@@ -985,8 +984,7 @@ public theorem sub_react_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                     fsteps_nogrp
                                                     ftactic =>
                                                       have hkv1 : (kv + 1).toNat = kv.toNat + 1 :=
-                                                        by have := szv.isLt; rw [BitVec.toNat_add]
-                                                           simp; omega
+                                                        by grind (instances := 0)
                                                       exact hK (reactK', kv + 1, flK') mK'
                                                         (by dsimp only; rw [hkv1]; omega)
                                                         ⟨by rw [hkv1]; omega, hlen'.trans hflK_len,

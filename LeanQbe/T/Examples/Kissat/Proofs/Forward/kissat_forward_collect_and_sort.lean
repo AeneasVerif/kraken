@@ -39,8 +39,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 /-! ## 1. Pure Arithmetic, Arena, and Candidate-List Helpers -/
 
 private theorem cs_half_toNat (rc : BitVec 64) :
-    (rc >>> (1 : Nat)).toNat = rc.toNat / 2 := by
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    (rc >>> (1 : Nat)).toNat = rc.toNat / 2 := by grind
 
 private theorem cs_lit_lt {F_cur : List (List Nat)} {cv al : Nat} {ar : List (BitVec 32)}
     {p : BitVec 64} {k sz : BitVec 32}
@@ -351,9 +350,7 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
               fsteps_nogrp
               · ftactic =>
                   have hb_lt : b.toNat ≤ 1000 := by assumption
-                  have hb1 : (b + 1#64).toNat = b.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
+                  have hb1 : (b + 1#64).toNat = b.toNat + 1 := by grind (instances := 0)
                   exact hL1 (b + 1#64, scr1.set b.toNat 0#32) _ (by dsimp only; omega)
                     ⟨by simp [hsc1], by omega, by framecalc⟩
               · ftactic =>
@@ -378,9 +375,7 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
                       fsteps_nogrp
                       · ftactic =>
                           have hi_lt : i.toNat < ncand.toNat := by assumption
-                          have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
+                          have hi1 : (i + 1#64).toNat = i.toNat + 1 := by grind (instances := 0)
                           obtain ⟨hcr_ref, hlo3, hhi3⟩ := cs_hist_step_refs hi_lt hnc_le
                             (by omega) (by omega) hrr_ok hlo2 hhi2
                           have hcr_wf := ha.refs_wf _ (hrefs.symm ▸ hcr_ref)
@@ -438,9 +433,7 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
                               · ftactic =>
                                   have hb_lt : b.toNat ≤ 1000 := by assumption
                                   have hb1 : (b + 1#64).toNat = b.toNat + 1 := by
-                                    rw [BitVec.toNat_add,
-                                      show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
+                                    grind (instances := 0)
                                   exact hL3 (b + 1#64, _, scr3.set b.toNat sum_b) _
                                     (by dsimp only; omega) ⟨by simp [hsc3], by omega, by framecalc⟩
                               · ftactic =>
@@ -471,9 +464,7 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
                                       · ftactic =>
                                           have hi_lt : i.toNat < ncand.toNat := by assumption
                                           have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                                            rw [BitVec.toNat_add,
-                                              show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                              Nat.mod_eq_of_lt (by omega)]
+                                            grind (instances := 0)
                                           have hcr_ref : (rr4[i.toNat]'(by omega)).toNat ∈ refs0 :=
                                             by
                                               have h0 := hrr_ok i.toNat hi_lt
@@ -578,9 +569,7 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
                                                   have hi_lt : i.toNat < ncand.toNat := by
                                                     assumption
                                                   have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                                                    rw [BitVec.toNat_add,
-                                                      show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                                      Nat.mod_eq_of_lt (by omega)]
+                                                    grind (instances := 0)
                                                   have hhi_add : (h.red_cap >>> (1 : Nat)).toNat +
                                                       i.toNat = h.red_cap.toNat / 2 + i.toNat := by
                                                     rw [hhalf_eq]
@@ -680,9 +669,8 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                   · let np := (BitVec.ofNat 32 (arenaNextOff ar
                       (h.set_arena_garbage ag).arena_len.toNat (p.setWidth 32).toNat)).setWidth 64
                     have hnp_toNat : np.toNat = arenaNextOff ar h.arena_len.toNat p.toNat := by
-                      dsimp only [np]; rw [hp32, FC.bv32_setWidth64_toNat, BitVec.toNat_ofNat]
-                      change arenaNextOff ar h.arena_len.toNat p.toNat % 2 ^ 32 = _
-                      rw [Nat.mod_eq_of_lt (by have := hnb.2; omega)]
+                      have := hnb.2
+                      dsimp only [np, FullHdr.set_arena_garbage]; grind (instances := 0)
                     let CandSt := BitVec 64 × BitVec 32 × BitVec 64 × List (BitVec 32) ×
                       List (BitVec 32)
                     let CandInv : CandSt → Mem 64 → Prop := fun (ncj, _hdj, agj, arj, rrj) mj =>
@@ -806,10 +794,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                                               rw [← hhalf_eq]; assumption
                                                             have hnc1 : (ncand + 1#64).toNat =
                                                                 ncand.toNat + 1 := by
-                                                              rw [BitVec.toNat_add,
-                                                                show (1#64 : BitVec 64).toNat = 1
-                                                                  from rfl,
-                                                                Nat.mod_eq_of_lt (by omega)]
+                                                              grind (instances := 0)
                                                             have hrr' := cs_push_rr_refs hrr_ok
                                                               (by omega) hnc1 hp32 (hrefs ▸ hp_ref)
                                                             sym =>
@@ -838,9 +823,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                                   (arc[p.toNat + k.toNat + 3]'hpi_ar).toNat <
                                                     vals.length := by omega
                                               have hk1 : (k + 1#32).toNat = k.toNat + 1 := by
-                                                rw [BitVec.toNat_add,
-                                                  show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                                  Nat.mod_eq_of_lt (by omega)]
+                                                grind (instances := 0)
                                               sym =>
                                                 fsteps_nogrp
                                                 · ftactic => exact hBk (true, scnt_k, k) mk rfl

@@ -94,8 +94,7 @@ public abbrev CcBodyMem (F : FwdExtraFrame) (hp : BitVec 64) (h0 h : FullHdr)
     ArrSet h0 ccBodyRest vsR ⋆ F hp h ⋆ R) m
 
 public theorem cc_add1_bv32 {i : BitVec 32} (h : i.toNat + 1 < 2 ^ 32) :
-    (i + 1#32).toNat = i.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
+    (i + 1#32).toNat = i.toNat + 1 := by grind
 
 public theorem cc_carve_body {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}

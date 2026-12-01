@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -32,10 +32,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Src.Collect
-
-private theorem shr1_toNat_mod (lit : BitVec 32) :
-    (lit >>> 1#32).toNat % 2 ^ 64 = (lit >>> 1#32).toNat :=
-  Nat.mod_eq_of_lt (Nat.lt_trans (lit >>> 1#32).isLt (by decide))
 
 private abbrev scanAstCore (h : FullHdr) (base r : Nat) (sz : BitVec 32) {rs : List Ty}
     (Js_scan : Cont rs) (onHit : Val i32 → Val i32 → Expr Val Cont [])
@@ -293,37 +289,19 @@ private theorem end_buf_red_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                     have hlt_j : j < 2 ^ 32 := Nat.lt_trans hj_lt sz.isLt
                     have har_rj :
                         arCurr[(r + 3 + j % 2 ^ 32) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                        have hidx_eq : (r + 3 + j % 2 ^ 32) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                            r + 3 + j := by
-                          rw [Nat.mod_eq_of_lt hlt_j]; omega
-                        rw [hidx_eq, har_len]; omega) = lit := hlit_any _ _ (by
-                      rw [Nat.mod_eq_of_lt hlt_j]; omega)
+                          grind (instances := 0)) = lit := hlit_any _ _ (by grind (instances := 0))
                     have har_rj2 : arCurr[((BitVec.ofNat 64 r + 3#64 +
                         BitVec.setWidth 64 (BitVec.ofNat 32 j)) * 4#64).toNat / 4]'(by
-                        have hidx_eq : ((BitVec.ofNat 64 r + 3#64 +
-                            BitVec.setWidth 64 (BitVec.ofNat 32 j)) * 4#64).toNat / 4 =
-                            r + 3 + j := by bv_omega
-                        rw [hidx_eq, har_len]; omega) = lit := hlit_any _ _ (by bv_omega)
+                          grind (instances := 0)) = lit := hlit_any _ _ (by grind (instances := 0))
                     have hbl1_idx :
                         ((BitVec.ofNat 64 blen + 1#64) * 4#64).toNat / 4 = blen + 1 := by
-                      bv_omega
+                      grind (instances := 0)
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
                           dsimp only [Val] at *
-                          have h_lt1 : (arCurr[(r + 3 + j % 2 ^ 32) % 2 ^ 64 *
-                              (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                have hidx_eq : (r + 3 + j % 2 ^ 32) % 2 ^ 64 *
-                                    (4 % 2 ^ 64) % 2 ^ 64 / 4 = r + 3 + j := by
-                                  rw [Nat.mod_eq_of_lt hlt_j]; omega
-                                rw [hidx_eq, har_len]; omega) >>> 1#32).toNat % 2 ^ 64 <
-                              h.cur_vars.toNat := by assumption
-                          rw [har_rj] at h_lt1
                           simp only [har_rj, har_rj2, hbl1_idx] at *
-                          have hv_lt : v32.toNat < h.cur_vars.toNat := by
-                            dsimp [v32]
-                            rw [shr1_toNat_mod] at h_lt1
-                            exact h_lt1
+                          have hv_lt : v32.toNat < h.cur_vars.toNat := by grind (instances := 0)
                           have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := lit_div2_lt hv_lt
                           have hb_1 : vals[lit.toNat]? = some 1#8 :=
                             end_buf_val_eq_one hcv_vals hlit_lt hvals_tri (by assumption)
@@ -333,11 +311,8 @@ private theorem end_buf_red_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                             have h1 := ‹BitVec.setWidth 64 (rsnsCurr[(lit >>> 1).toNat]'(by
                               rw [hrsn_len]; change v32.toNat < rsns.length; omega)) =
                               BitVec.ofNat 64 r›
-                            have h_sh : (lit >>> 1).toNat = lit.toNat / 2 := by
-                              change (lit >>> 1#32).toNat = lit.toNat / 2
-                              exact lit_ushiftRight_one lit
-                            simp only [h_sh] at h1
-                            exact h1
+                            simpa only [show (lit >>> 1).toNat = lit.toNat / 2 from
+                              lit_ushiftRight_one lit] using h1
                           obtain ⟨r0s, hr0s_eq, hr0s_n⟩ :=
                             end_buf_rsn_hit_curr_hc hv_lt hcv_rsn hrsn_len hmid_le
                               hc_div (by omega) hrsn_map
@@ -349,65 +324,29 @@ private theorem end_buf_red_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                           framecalc
                       · ftactic =>
                           dsimp only [Val] at *
-                          have h_lt1 : (arCurr[(r + 3 + j % 2 ^ 32) % 2 ^ 64 *
-                              (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                have hidx_eq : (r + 3 + j % 2 ^ 32) % 2 ^ 64 *
-                                    (4 % 2 ^ 64) % 2 ^ 64 / 4 = r + 3 + j := by
-                                  rw [Nat.mod_eq_of_lt hlt_j]; omega
-                                rw [hidx_eq, har_len]; omega) >>> 1#32).toNat % 2 ^ 64 <
-                              h.cur_vars.toNat := by assumption
-                          rw [har_rj] at h_lt1
                           simp only [har_rj] at *
-                          have hv_lt : v32.toNat < h.cur_vars.toNat := by
-                            dsimp [v32]
-                            rw [shr1_toNat_mod] at h_lt1
-                            exact h_lt1
+                          have hv_lt : v32.toNat < h.cur_vars.toNat := by grind (instances := 0)
                           have hc_ne : (rsnsCurr[lit.toNat / 2]'(by
                               rw [hrsn_len, ← hv_nat]; omega)).setWidth 64 ≠
                               BitVec.ofNat 64 r := by
                             have h1 := ‹BitVec.setWidth 64 (rsnsCurr[(lit >>> 1).toNat]'(by
                               rw [hrsn_len]; change v32.toNat < rsns.length; omega)) ≠
                               BitVec.ofNat 64 r›
-                            have h_sh : (lit >>> 1).toNat = lit.toNat / 2 := by
-                              change (lit >>> 1#32).toNat = lit.toNat / 2
-                              exact lit_ushiftRight_one lit
-                            simp only [h_sh] at h1
-                            exact h1
+                            simpa only [show (lit >>> 1).toNat = lit.toNat / 2 from
+                              lit_ushiftRight_one lit] using h1
                           exact ⟨trivial, end_buf_rsn_miss_curr_hc hlit_ar hv_lt hcv_rsn hrsn_len
                             hc_ne (by omega) hrsn_map⟩
                       · ftactic =>
                           dsimp only [Val] at *
-                          have h_lt1 : (arCurr[(r + 3 + j % 2 ^ 32) % 2 ^ 64 *
-                              (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                have hidx_eq : (r + 3 + j % 2 ^ 32) % 2 ^ 64 *
-                                    (4 % 2 ^ 64) % 2 ^ 64 / 4 = r + 3 + j := by
-                                  rw [Nat.mod_eq_of_lt hlt_j]; omega
-                                rw [hidx_eq, har_len]; omega) >>> 1#32).toNat % 2 ^ 64 <
-                              h.cur_vars.toNat := by assumption
-                          rw [har_rj] at h_lt1
                           simp only [har_rj] at *
-                          have hv_lt : v32.toNat < h.cur_vars.toNat := by
-                            dsimp [v32]
-                            rw [shr1_toNat_mod] at h_lt1
-                            exact h_lt1
+                          have hv_lt : v32.toNat < h.cur_vars.toNat := by grind (instances := 0)
                           have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := lit_div2_lt hv_lt
                           exact ⟨trivial,
                             end_buf_val_litNotHit hlit_ar hcv_vals hlit_lt hvals_tri
                               (by assumption)⟩
                       · ftactic =>
                           dsimp only [Val] at *
-                          have h_ge1 : ¬ (arCurr[(r + 3 + j % 2 ^ 32) % 2 ^ 64 *
-                              (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                have hidx_eq : (r + 3 + j % 2 ^ 32) % 2 ^ 64 *
-                                    (4 % 2 ^ 64) % 2 ^ 64 / 4 = r + 3 + j := by
-                                  rw [Nat.mod_eq_of_lt hlt_j]; omega
-                                rw [hidx_eq, har_len]; omega) >>> 1#32).toNat % 2 ^ 64 <
-                              h.cur_vars.toNat := by assumption
-                          rw [har_rj] at h_ge1
-                          have hv_ge : ¬ v32.toNat < h.cur_vars.toNat := by
-                            dsimp [v32]
-                            rw [shr1_toNat_mod] at h_ge1
-                            exact h_ge1
+                          have hv_ge : ¬ v32.toNat < h.cur_vars.toNat := by grind (instances := 0)
                           exact ⟨rfl, litNotHit_of_ge hlit_ar hv_nat hv_ge⟩
           · ftactic =>
               have hj_eq : j = sz.toNat := by bv_omega
@@ -420,7 +359,7 @@ private theorem end_buf_red_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
     (r blen bufLen dst : Nat) (sz : BitVec 32) (R : Mem 64 → Prop) (mL : Mem 64)
     (cont : Expr Val Cont [])
     (har_len : arCurr.length = dst) (hbuf_len : bufCurr.length = bufLen)
-    (hdst_bd : dst < 2 * dimacsBound) (hbuf_bd : bufLen < 2 * dimacsBound) (hr_lt : r < dst)
+    (hdst_bd : dst < 2 * dimacsBound) (hbuf_bd : bufLen < 2 * dimacsBound) (_hr_lt : r < dst)
     (hsz3 : 3 ≤ sz.toNat) (hfit : r + 3 + sz.toNat ≤ dst)
     (hbl_fit : blen + (3 + sz.toNat) ≤ bufLen)
     (hsuf : ∀ i, r ≤ i → i < dst → arCurr[i]? = arPre[i]?)
@@ -479,8 +418,7 @@ private theorem end_buf_red_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hdst29 : dst < 2 ^ 29 := by rw [hdb] at hdst_bd; exact hdst_bd
   have hbuf29 : bufLen < 2 ^ 29 := by rw [hdb] at hbuf_bd; exact hbuf_bd
-  have hsz3_64 : (3#64 + BitVec.setWidth 64 sz).toNat = 3 + sz.toNat := by
-    have := sz.isLt; bv_omega
+  have hsz3_64 : (3#64 + BitVec.setWidth 64 sz).toNat = 3 + sz.toNat := by grind
   refine wp_while_state1 (fun k => BitVec.ofNat 64 k) (fun k => (3 + sz.toNat) - k)
     (RedCopyInv h arPre arCurr bufCurr rsnsCurr vals hp bufPtr r blen bufLen (3 + sz.toNat) R)
     ?_ ?_
@@ -491,16 +429,9 @@ private theorem end_buf_red_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
     dsimp only
     sym =>
       fsteps_nogrp
+      · ftactic => grind (instances := 0)
       · ftactic =>
-          have hinc : (BitVec.ofNat 64 k).toNat + (1 : BitVec 64).toNat = k + 1 := by bv_omega
-          have h_hc : k % 2 ^ 64 < (3#64 + BitVec.setWidth 64 sz).toNat := by assumption
-          rw [hsz3_64] at h_hc
-          have hk_lt : k < 3 + sz.toNat := by omega
-          rw [hinc]; omega
-      · ftactic =>
-          have h_hc : k % 2 ^ 64 < (3#64 + BitVec.setWidth 64 sz).toNat := by assumption
-          rw [hsz3_64] at h_hc
-          have hk_lt : k < 3 + sz.toNat := by omega
+          have hk_lt : k < 3 + sz.toNat := by grind (instances := 0)
           have hbj_lt : blen + k < bufC.length := by rw [hbufC_len]; omega
           have hrj_lt : r + k < arCurr.length := by rw [har_len]; omega
           have hv_eq : arPre[r + k]? = some (arCurr[r + k]'hrj_lt) := by
@@ -510,18 +441,15 @@ private theorem end_buf_red_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
             hbufC_cp
           rename_i pk hpk _ hmem
           have hpk_eq : pk = bufC.set (blen + k) (arCurr[r + k]'hrj_lt) := by
-            rw [hpk]; congr 1
-            · bv_omega
-            · congr 1; bv_omega
+            grind (instances := 0)
           rw [hpk_eq] at hmem
-          have hinc : (BitVec.ofNat 64 k).toNat + (1 : BitVec 64).toNat = k + 1 := by bv_omega
+          have hinc : (BitVec.ofNat 64 k).toNat + (1 : BitVec 64).toNat = k + 1 := by
+            grind (instances := 0)
           rw [hinc]
           refine ⟨by omega, _, hl1, hp1, hc1, ?_⟩
           framecalc
       · ftactic =>
-          have h_nhc : ¬ k % 2 ^ 64 < (3#64 + BitVec.setWidth 64 sz).toNat := by assumption
-          rw [hsz3_64] at h_nhc
-          have hk_eq : k = 3 + sz.toNat := by omega
+          have hk_eq : k = 3 + sz.toNat := by grind (instances := 0)
           subst k
           exact hcont mJ bufC hbufC_len hbufC_pre hbufC_cp hmJ
 
@@ -531,7 +459,7 @@ private theorem end_buf_irred_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
     (r mid dst : Nat) (sz : BitVec 32) (R : Mem 64 → Prop) (mL : Mem 64)
     (cont : Expr Val Cont [])
     (har_len : arCurr.length = dst) (hdst_bd : dst < 2 ^ 29)
-    (hr_lt : r < dst) (hsz3 : 3 ≤ sz.toNat) (hfit : r + 3 + sz.toNat ≤ dst)
+    (_hr_lt : r < dst) (_hsz3 : 3 ≤ sz.toNat) (hfit : r + 3 + sz.toNat ≤ dst)
     (hmid_lt_r : mid < r)
     (hsuf : ∀ i, r ≤ i → i < dst → arCurr[i]? = arPre[i]?)
     (hmL : (Eq (h.At hp) ⋆ array (t := i32) h.arena arCurr ⋆ array (t := i8) h.values vals ⋆
@@ -587,8 +515,7 @@ private theorem end_buf_irred_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
             Blocks.nil)
         fun Js => Expr.jump Js.fst (Arg.imm 0, ()))
       mL := by
-  have hsz3_64 : (3#64 + BitVec.setWidth 64 sz).toNat = 3 + sz.toNat := by
-    have := sz.isLt; bv_omega
+  have hsz3_64 : (3#64 + BitVec.setWidth 64 sz).toNat = 3 + sz.toNat := by grind
   refine wp_while_state1 (fun k => BitVec.ofNat 64 k) (fun k => (3 + sz.toNat) - k)
     (IrredCopyInv h arPre arCurr bufCurr rsnsCurr vals hp bufPtr r mid dst (3 + sz.toNat) R) ?_ ?_
   · intro Jc hCopy
@@ -598,16 +525,9 @@ private theorem end_buf_irred_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
     dsimp only
     sym =>
       fsteps_nogrp
+      · ftactic => grind (instances := 0)
       · ftactic =>
-          have hinc : (BitVec.ofNat 64 k).toNat + (1 : BitVec 64).toNat = k + 1 := by bv_omega
-          have h_hc : k % 2 ^ 64 < (3#64 + BitVec.setWidth 64 sz).toNat := by assumption
-          rw [hsz3_64] at h_hc
-          have hk_lt : k < 3 + sz.toNat := by omega
-          rw [hinc]; omega
-      · ftactic =>
-          have h_hc : k % 2 ^ 64 < (3#64 + BitVec.setWidth 64 sz).toNat := by assumption
-          rw [hsz3_64] at h_hc
-          have hk_lt : k < 3 + sz.toNat := by omega
+          have hk_lt : k < 3 + sz.toNat := by grind (instances := 0)
           have hmj_lt : mid + k < arC.length := by rw [harC_len]; omega
           have hrj_lt : r + k < arC.length := by rw [harC_len]; omega
           have harj_val : arPre[r + k]? = some (arC[r + k]'hrj_lt) := by
@@ -616,18 +536,14 @@ private theorem end_buf_irred_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
           obtain ⟨hl1, hp1, hs1, hmr1, hcp1⟩ := end_buf_irred_copy_step_r harC_len hmj_lt
             hmid_lt_r hk_lt harj_val harC_pre harC_suf harC_rem harC_cp
           rename_i pk hpk _ hmem
-          have hpk_eq : pk = arC.set (mid + k) (arC[r + k]'hrj_lt) := by
-            rw [hpk]; congr 1
-            · bv_omega
-            · congr 1; bv_omega
+          have hpk_eq : pk = arC.set (mid + k) (arC[r + k]'hrj_lt) := by grind (instances := 0)
           rw [hpk_eq] at hmem
-          have hinc : (BitVec.ofNat 64 k).toNat + (1 : BitVec 64).toNat = k + 1 := by bv_omega
+          have hinc : (BitVec.ofNat 64 k).toNat + (1 : BitVec 64).toNat = k + 1 := by
+            grind (instances := 0)
           rw [hinc]
           exact ⟨by omega, _, hl1, hp1, hs1, hmr1, hcp1, by framecalc⟩
       · ftactic =>
-          have h_nhc : ¬ k % 2 ^ 64 < (3#64 + BitVec.setWidth 64 sz).toNat := by assumption
-          rw [hsz3_64] at h_nhc
-          have hk_eq : k = 3 + sz.toNat := by omega
+          have hk_eq : k = 3 + sz.toNat := by grind (instances := 0)
           subst k
           exact hcont mJ arC harC_len harC_pre harC_suf harC_cp hmJ
 
@@ -728,7 +644,7 @@ private theorem end_buf_irred_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
           have hidx_ar : (mid + 3 + j2 % 2 ^ 32) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
               mid + 3 + j2 := by
             have hlt_j : j2 < 2 ^ 32 := Nat.lt_trans hj_lt2 sz.isLt
-            rw [Nat.mod_eq_of_lt hlt_j]; omega
+            grind (instances := 0)
           let lit := arC[mid + 3 + j2]
           have har_mj2 : arC[(mid + 3 + j2 % 2 ^ 32) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
               rw [hidx_ar]; exact hmj3_lt) = lit := by
@@ -763,32 +679,21 @@ private theorem end_buf_irred_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                   fsteps_nogrp
                   · ftactic =>
                       dsimp only [Val] at *
-                      have h_lt1 :
-                          (arC[(mid + 3 + j2 % 2 ^ 32) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                            rw [hidx_ar]; exact hmj3_lt) >>> 1#32).toNat % 2 ^ 64 <
-                          h.cur_vars.toNat := by assumption
-                      rw [har_mj2] at h_lt1
                       simp only [har_mj2] at *
-                      have hv_lt : v32.toNat < h.cur_vars.toNat := by
-                        dsimp [v32]
-                        rw [shr1_toNat_mod] at h_lt1
-                        exact h_lt1
+                      have hv_lt : v32.toNat < h.cur_vars.toNat := by grind (instances := 0)
                       have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := lit_div2_lt hv_lt
                       have hsgt_val : (BitVec.signExtend 32 (BitVec.setWidth 8 0#32)).slt
                           (BitVec.signExtend 32 vals[lit.toNat]) = true :=
                         ‹(0#32 : BitVec 32).slt (BitVec.signExtend 32 vals[lit.toNat]) = true›
                       have hb_1 : vals[lit.toNat]? = some 1#8 :=
                         end_buf_val_eq_one hcv_vals hlit_lt hvals_tri hsgt_val
-                      have h_rsn_eq : (rsnsCurr[(lit >>> 1#32).toNat]'(by
-                          change v32.toNat < rsnsCurr.length; rw [hrsn_len]; omega)).setWidth 64 =
-                          BitVec.ofNat 64 r :=
-                        ‹BitVec.setWidth 64 (rsnsCurr[(lit >>> 1).toNat]'(by
-                          rw [hrsn_len]; change v32.toNat < rsns.length; omega)) =
-                          BitVec.ofNat 64 r›
                       have h_rsn_eq' : (rsnsCurr[lit.toNat / 2]'(by
                           rw [hrsn_len, ← hv_nat]; omega)).setWidth 64 = BitVec.ofNat 64 r := by
-                        have h_sh : (lit >>> 1#32).toNat = lit.toNat / 2 := lit_ushiftRight_one lit
-                        simpa only [h_sh] using h_rsn_eq
+                        have h1 := ‹BitVec.setWidth 64 (rsnsCurr[(lit >>> 1).toNat]'(by
+                          rw [hrsn_len]; change v32.toNat < rsns.length; omega)) =
+                          BitVec.ofNat 64 r›
+                        simpa only [show (lit >>> 1).toNat = lit.toNat / 2 from
+                          lit_ushiftRight_one lit] using h1
                       obtain ⟨r0s, hr0s_eq, hr0s_n⟩ :=
                         end_buf_rsn_hit_curr_hc hv_lt hcv_rsn hrsn_len hmid_le
                           h_rsn_eq' (by omega) hrsn_map
@@ -796,7 +701,7 @@ private theorem end_buf_irred_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                             BitVec.setWidth 64 (BitVec.ofNat 32 j2)) * 4#64).toNat / 4 =
                           mid + 3 + j2 := by
                         have hlt_j : j2 < 2 ^ 32 := Nat.lt_trans hj_lt2 sz.isLt
-                        bv_omega
+                        grind (instances := 0)
                       have h_set_eq : (arC[((BitVec.ofNat 64 mid + 3#64 +
                             BitVec.setWidth 64 (BitVec.ofNat 32 j2)) * 4#64).toNat / 4] >>>
                             1).toNat =
@@ -805,7 +710,7 @@ private theorem end_buf_irred_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                         change (arC[mid + 3 + j2] >>> 1#32).toNat = (lit >>> 1#32).toNat
                         rfl
                       have h_val_eq : BitVec.setWidth 32 (BitVec.ofNat 64 mid) =
-                          BitVec.ofNat 32 mid := by bv_omega
+                          BitVec.ofNat 32 mid := by grind (instances := 0)
                       refine end_buf_irred_hit_rsn hmv_pre hhdr_ar hsz_ar hclean
                         hfl_ne hsz3 hfit (Nat.le_trans hfr_mid hmid_le)
                         hr_lt (by omega) hj_lt2 hlit_ar hv_nat hv_lt hb_1
@@ -814,41 +719,22 @@ private theorem end_buf_irred_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                       framecalc
                   · ftactic =>
                       dsimp only [Val] at *
-                      have h_lt1 :
-                          (arC[(mid + 3 + j2 % 2 ^ 32) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                            rw [hidx_ar]; exact hmj3_lt) >>> 1#32).toNat % 2 ^ 64 <
-                          h.cur_vars.toNat := by assumption
-                      rw [har_mj2] at h_lt1
                       simp only [har_mj2] at *
-                      have hv_lt : v32.toNat < h.cur_vars.toNat := by
-                        dsimp [v32]
-                        rw [shr1_toNat_mod] at h_lt1
-                        exact h_lt1
-                      have h_rsn_ne : (rsnsCurr[(lit >>> 1#32).toNat]'(by
-                          change v32.toNat < rsnsCurr.length; rw [hrsn_len]; omega)).setWidth 64 ≠
-                          BitVec.ofNat 64 r :=
-                        ‹BitVec.setWidth 64 (rsnsCurr[(lit >>> 1).toNat]'(by
-                          rw [hrsn_len]; change v32.toNat < rsns.length; omega)) ≠
-                          BitVec.ofNat 64 r›
+                      have hv_lt : v32.toNat < h.cur_vars.toNat := by grind (instances := 0)
                       have h_rsn_ne' : (rsnsCurr[lit.toNat / 2]'(by
                           rw [hrsn_len, ← hv_nat]; omega)).setWidth 64 ≠ BitVec.ofNat 64 r := by
-                        have h_sh : (lit >>> 1#32).toNat = lit.toNat / 2 := lit_ushiftRight_one lit
-                        simpa only [h_sh] using h_rsn_ne
+                        have h1 := ‹BitVec.setWidth 64 (rsnsCurr[(lit >>> 1).toNat]'(by
+                          rw [hrsn_len]; change v32.toNat < rsns.length; omega)) ≠
+                          BitVec.ofNat 64 r›
+                        simpa only [show (lit >>> 1).toNat = lit.toNat / 2 from
+                          lit_ushiftRight_one lit] using h1
                       exact ⟨by first | rfl | trivial,
                         end_buf_rsn_miss_curr_hc hlit_ar hv_lt hcv_rsn hrsn_len
                           h_rsn_ne' (by omega) hrsn_map⟩
                   · ftactic =>
                       dsimp only [Val] at *
-                      have h_lt1 :
-                          (arC[(mid + 3 + j2 % 2 ^ 32) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                            rw [hidx_ar]; exact hmj3_lt) >>> 1#32).toNat % 2 ^ 64 <
-                          h.cur_vars.toNat := by assumption
-                      rw [har_mj2] at h_lt1
                       simp only [har_mj2] at *
-                      have hv_lt : v32.toNat < h.cur_vars.toNat := by
-                        dsimp [v32]
-                        rw [shr1_toNat_mod] at h_lt1
-                        exact h_lt1
+                      have hv_lt : v32.toNat < h.cur_vars.toNat := by grind (instances := 0)
                       have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := lit_div2_lt hv_lt
                       have hnsgt : (BitVec.signExtend 32 (BitVec.setWidth 8 0#32)).slt
                           (BitVec.signExtend 32 vals[lit.toNat]) = false :=
@@ -857,15 +743,7 @@ private theorem end_buf_irred_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                         end_buf_val_litNotHit hlit_ar hcv_vals hlit_lt hvals_tri hnsgt⟩
                   · ftactic =>
                       dsimp only [Val] at *
-                      have h_ge1 :
-                          ¬ (arC[(mid + 3 + j2 % 2 ^ 32) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                            rw [hidx_ar]; exact hmj3_lt) >>> 1#32).toNat % 2 ^ 64 <
-                          h.cur_vars.toNat := by assumption
-                      rw [har_mj2] at h_ge1
-                      have hv_ge : ¬ v32.toNat < h.cur_vars.toNat := by
-                        dsimp [v32]
-                        rw [shr1_toNat_mod] at h_ge1
-                        exact h_ge1
+                      have hv_ge : ¬ v32.toNat < h.cur_vars.toNat := by grind (instances := 0)
                       exact ⟨rfl, litNotHit_of_ge hlit_ar hv_nat hv_ge⟩
       · ftactic =>
           have hj_eq2 : j2 = sz.toNat := by bv_omega
@@ -935,9 +813,7 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hr_lt : r < dst.toNat := by
-                have hlt : BitVec.ofNat 64 r < dst := by assumption
-                bv_omega
+              have hr_lt : r < dst.toNat := by grind (instances := 0)
               obtain ⟨rwRem, hclean_r, hsz3_r, hfit_r, hrw_step, hmv_rem'⟩ :=
                 moveRangeChain_uncons hmv_rem hr_lt
               have hr_lt_ar : r < arCurr.length := by rw [har_len]; omega
@@ -958,9 +834,9 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
               have hsz3_64 : (3#64 + BitVec.setWidth 64 sz).toNat = 3 + sz.toNat :=
                 bv64_add3_zext_toNat sz
               have har_0 : arCurr[r % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                  have : r % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = r := by omega
-                  rw [har_len]; omega) = hdr := by dsimp [hdr]; congr 1; omega
-              have hidx_r2 : ((BitVec.ofNat 64 r + 2#64) * 4#64).toNat / 4 = r + 2 := by bv_omega
+                  grind (instances := 0)) = hdr := by dsimp [hdr]; congr 1; grind (instances := 0)
+              have hidx_r2 : ((BitVec.ofNat 64 r + 2#64) * 4#64).toNat / 4 = r + 2 := by
+                grind (instances := 0)
               have har_2 : arCurr[((BitVec.ofNat 64 r + 2#64) * 4#64).toNat / 4]'(by
                   rw [hidx_r2, har_len]; omega) = sz := by dsimp [sz]; congr 1
               sym =>
@@ -1064,15 +940,13 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
                                                               have hpk_eq : pk = bufF.set blen
                                                                   (hdr &&& ~~~0x00200000#32) := by
                                                                 rw [hpk]; congr 1
-                                                                · bv_omega
-                                                                · have hidx_r : (BitVec.ofNat 64 r *
-                                                                      4#64).toNat / 4 = r := by
-                                                                    bv_omega
-                                                                  have har_r : arCurr[(BitVec.ofNat
+                                                                · grind (instances := 0)
+                                                                · have har_r : arCurr[(BitVec.ofNat
                                                                       64 r * 4#64).toNat / 4]'(by
-                                                                      rw [hidx_r, har_len]
-                                                                      omega) = hdr := by
+                                                                      grind (instances := 0)) =
+                                                                      hdr := by
                                                                     dsimp [hdr]; congr 1
+                                                                    grind (instances := 0)
                                                                   rw [har_r]
                                                               rw [hpk_eq] at hmem
                                                               refine
@@ -1132,13 +1006,11 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
                                     rename_i pk hpk _ hmem
                                     have hpk_eq : pk = ar'.set mid (hdr &&& ~~~0x00200000#32) := by
                                       rw [hpk]; congr 1
-                                      · bv_omega
+                                      · grind (instances := 0)
                                       · have har_r :
                                             arCurr[(BitVec.ofNat 64 r * 4#64).toNat / 4]'(by
-                                            have : (BitVec.ofNat 64 r * 4#64).toNat / 4 = r := by
-                                              bv_omega
-                                            rw [har_len]; omega) = hdr := by
-                                          dsimp [hdr]; congr 1; bv_omega
+                                            grind (instances := 0)) = hdr := by
+                                          dsimp [hdr]; congr 1; grind (instances := 0)
                                         rw [har_r]
                                     rw [hpk_eq] at hmem
                                     obtain ⟨ha1, ha2, ha3, ha4, ha5⟩ := end_buf_irred_ar_set
@@ -1161,12 +1033,7 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have hmid_lt_r : mid < r := by
-                                        have hne : BitVec.ofNat 64 mid ≠ BitVec.ofNat 64 r := by
-                                          assumption
-                                        have hne_n : mid ≠ r :=
-                                          fun h => hne (congrArg (BitVec.ofNat 64) h)
-                                        omega
+                                      have hmid_lt_r : mid < r := by grind (instances := 0)
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
@@ -1235,25 +1102,15 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
                                                               at h1
                                                             exact h1)⟩, hmJ⟩
                                   · ftactic =>
-                                      have hmid_eq : BitVec.ofNat 64 mid = BitVec.ofNat 64 r := by
-                                        assumption
-                                      have hmid_n : mid = r := by
-                                        have h1 := congrArg BitVec.toNat hmid_eq
-                                        simpa only [BitVec.toNat_ofNat,
-                                          Nat.mod_eq_of_lt (by omega : mid < 2 ^ 64),
-                                          Nat.mod_eq_of_lt (by omega : r < 2 ^ 64)] using h1
+                                      have hmid_n : mid = r := by grind (instances := 0)
                                       exact end_buf_irred_id_post har_len hrsns_len hr_lt hfit
                                         hmid_n hhdr_ar hsuf hmL
           · ftactic =>
-              have hr_eq : r = dst.toNat := by
-                have hnl : ¬ (BitVec.ofNat 64 r < dst) := by assumption
-                bv_omega
+              have hr_eq : r = dst.toNat := by grind (instances := 0)
               subst hr_eq
               have hrw_rem : redWords - blen = 0 := moveRangeChain_empty_rw hmv_rem
-              have hmid_64 : (BitVec.ofNat 64 mid).toNat = mid := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              have hbl_64 : (BitVec.ofNat 64 blen).toNat = blen := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+              have hmid_64 : (BitVec.ofNat 64 mid).toNat = mid := by grind (instances := 0)
+              have hbl_64 : (BitVec.ofNat 64 blen).toNat = blen := by grind (instances := 0)
               have hm_p2 : MovePass2Pre h arCurr bufCurr rsnsCurr (BitVec.ofNat 64 mid).toNat
                   (BitVec.ofNat 64 blen).toNat dst.toNat := by
                 rw [hmid_64, hbl_64]
@@ -1279,6 +1136,6 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
                           (if (BitVec.ofNat 64 mid).toNat < dst.toNat then BitVec.ofNat 64 mid
                             else 0xFFFFFFFF#64) =
                           (if mid < dst.toNat then BitVec.ofNat 64 mid else 0xFFFFFFFF#64) := by
-                        rw [hmid_64]
+                        grind (instances := 0)
                       rw [← hfred_eq]
                       simpa only [sep_assoc] using hm

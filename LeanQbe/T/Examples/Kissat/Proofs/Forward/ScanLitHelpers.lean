@@ -521,8 +521,7 @@ public theorem sl_j_keep {vals : List (BitVec 8)} {ar0 ar : List (BitVec 32)}
     (hok : dl.toNat ∈ arenaClauseLits ar0 cref.toNat ∨ vals[dl.toNat]?.getD 0#8 = 0xFF#8)
     (hj1_le : j.toNat + 1 ≤ dsz.toNat) :
     OccJLoopInv vals ar0 ar cref cr dsz cand_j (j + 1#32) := by
-  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-    have := dsz.isLt; bv_omega
+  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
   refine ⟨by omega, fun hcn t ht => ?_, fun hcs => ?_⟩
   · rw [hj1] at ht; rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp ht) with h | h
     · exact hinv.2.1 hcn t h
@@ -543,8 +542,7 @@ public theorem sl_j_cand {vals : List (BitVec 8)} {ar0 ar : List (BitVec 32)}
     (hdl_memD : dl.toNat ∈ arenaClauseLits ar cr.toNat)
     (hne_ff : (dl ^^^ 1#32) ≠ 0xFFFFFFFF#32) (hj1_le : j.toNat + 1 ≤ dsz.toNat) :
     OccJLoopInv vals ar0 ar cref cr dsz (dl ^^^ 1#32) (j + 1#32) := by
-  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-    have := dsz.isLt; bv_omega
+  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
   have hneg_eq : (dl ^^^ 1#32).toNat ^^^ 1 = dl.toNat := by
     change (dl.toNat ^^^ 1) ^^^ 1 = dl.toNat; exact litNeg_litNeg dl.toNat
   refine ⟨by omega, fun h => absurd h hne_ff, fun _ =>
@@ -645,8 +643,7 @@ public theorem sl_garb_flags_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} 
           have hml_lt : (ar_g[cr.toNat + 3 + mj.toNat]'hidx_lt).toNat < 2 * h.cur_vars.toNat := by
             have := hlits_lt mj.toNat hmj_lt
             rwa [List.getElem?_eq_getElem hidx_lt, Option.getD_some] at this
-          have hmj1 : (mj + 1).toNat = mj.toNat + 1 := by
-            have := dsz.isLt; bv_omega
+          have hmj1 : (mj + 1).toNat = mj.toNat + 1 := by grind (instances := 0)
           have hvals_len : vals.length = 2 * h.max_vars.toNat := hok.vals_len
           sym =>
             fsteps_nogrp
@@ -882,9 +879,8 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
                         have h2l1 : 2 * scan_lit.toNat + 1 < wvec0.length := by
                           rw [hok.wvec_len]; omega
                         have hqoff_bv : (q_c - off_s).setWidth 32 =
-                            BitVec.ofNat 32 (q_c.toNat - off_s.toNat) := BitVec.eq_of_toNat_eq (by
-                          have h1 : (q_c - off_s).toNat = q_c.toNat - off_s.toNat := by bv_omega
-                          rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, h1])
+                            BitVec.ofNat 32 (q_c.toNat - off_s.toNat) := by
+                          grind (instances := 0)
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -907,9 +903,7 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
                             refine hJf p_c q_c (h.wusable + (end_s - q_c)) _ wstk_d _ hpost ?_
                             rw [hF_eq]; dsimp only [slHdr] at hwu_hdr ⊢; rw [← hwu_hdr]; framecalc
     · ftactic =>
-        have heq_nat : p_b.toNat = q_b.toNat := by
-          have h1 : p_b = q_b := by assumption
-          exact congrArg BitVec.toNat h1
+        have heq_nat : p_b.toNat = q_b.toNat := by grind (instances := 0)
         exact hJf p_b q_b h.wusable wvec0 wstk mb
           (sl_finalize_eq hdw0 hinv hsl hoff_eq hsz_eq heq_nat) hmb
 
