@@ -24,6 +24,7 @@ open LeanQbe.T.Examples.Kissat.Spec
   fun (hp, lit, skip_var, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       AnaLitOk h vs ∧ AnaMarksCov h vs.mark vs.work_stk1 ∧
+      h.tmp_cnt.toNat + 1 < 2 ^ 64 ∧
       (Eq (h.At hp) ⋆ ArrSet h anaLitArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (mrk' : List (BitVec 8)) (tmp' ws1' : List (BitVec 32))
         (tc' tl' mcl' ant' res' : BitVec 64) (m' : Mem 64),

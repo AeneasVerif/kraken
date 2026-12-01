@@ -260,7 +260,6 @@ structure ResetAnaOk (h : FullHdr) (vs : ArrVals) : Prop where
 structure AnaLitOk (h : FullHdr) (vs : ArrVals) : Prop extends ResetAnaOk h vs where
   tmp_len_le : h.tmp_len.toNat ≤ h.cur_vars.toNat
   cur_level_lt32 : h.cur_level.toNat < 2 ^ 32
-  tmp_cnt_lt : h.tmp_cnt.toNat + 1 < 2 ^ 64
   level_len : vs.level.length = h.max_vars.toNat
   tmp_lits_len : vs.tmp_lits.length = h.max_vars.toNat
 
