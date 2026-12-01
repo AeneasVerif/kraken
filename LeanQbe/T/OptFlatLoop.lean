@@ -322,23 +322,47 @@ end
 
 /-- Native `TFlat` mirror of `LoopRotate.validateHdr`. -/
 def validateHdrFlat {rs : List Ty} :
-    HdrPlan → TFlat rs → Nat → Option (Trie Unit × TFlat rs × TFlat rs × Nat)
-  | [], .jnz c t e, nv => pure (addArgKey (levelArg nv c) .empty, t, e, nv)
-  | .let_ dts :: ss, .let_ (ts := dts') op k, nv =>
+    HdrPlan → TFlat rs → Nat → Nat → Trie ((ts : List Ty) × BoolL ts) →
+    Option (Trie Unit × TFlat rs × TFlat rs × Nat)
+  | [], .jnz c t e, nv, _, _ => pure (addArgKey (levelArg nv c) .empty, t, e, nv)
+  | .let_ dts :: ss, .let_ (ts := dts') op k, nv, inLD, inLE =>
     match tysDecEq dts dts' with
     | isTrue _ =>
       if isSafeHdrOp op.code then do
-        let (s, t, e, nv') ← validateHdrFlat ss k (nv + dts.length)
+        let (s, t, e, nv') ← validateHdrFlat ss k (nv + dts.length) inLD inLE
         pure (addArgKeys (levelArgs nv op.args) s, t, e, nv')
       else none
     | isFalse _ => none
-  | .load t :: ss, .load t' a k, nv =>
+  | .load t :: ss, .load t' a k, nv, inLD, inLE =>
     match tyDecEq t t' with
     | isTrue _ => do
-      let (s, te, ee, nv') ← validateHdrFlat ss k (nv + 1)
+      let (s, te, ee, nv') ← validateHdrFlat ss k (nv + 1) inLD inLE
       pure (addArgKey (levelArg nv a) s, te, ee, nv')
     | isFalse _ => none
-  | _, _, _ => none
+  | .test tdir :: ss, .jnz c t e, nv, inLD, inLE => do
+    let contArm := if tdir then t else e
+    let exitArm := if tdir then e else t
+    let sx ← validateLeafFlat exitArm nv inLD inLE
+    let (s, armT, armE, nv') ← validateHdrFlat ss contArm nv inLD inLE
+    pure (addArgKey (levelArg nv c) (trieUnion sx s), armT, armE, nv')
+  | _, _, _, _, _ => none
+
+/-- Match a single-block `.group [tsJoin] (.cons joinBody .nil) hdrBody` in `TFlat`. -/
+def asSingleJoinGroup {rs : List Ty} :
+    TFlat rs → Option (List Ty × TFlat rs × TFlat rs)
+  | .group (sig := jSig) joinBs hdrBody =>
+    match jSig with
+    | tsJoin :: jSig' =>
+      match jSig' with
+      | [] =>
+        match joinBs with
+        | .cons joinBody jb' =>
+          match jb' with
+          | .nil => some ⟨tsJoin, joinBody, hdrBody⟩
+      | _ :: _ => none
+    | [] => none
+  | .let_ _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ | .jnz _ _ _
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => none
 
 /-- Native `TFlat` mirror of `LoopRotate.validateRotPlanWith`
 (structurally recursive on `RotPlan`). -/
@@ -380,13 +404,15 @@ def validateRotPlanWithFlat {rs : List Ty} (allowHdr : Bool) :
       match bs' with
       | .nil => do
         let nv0 := nv + ts.length
-        let (sh, armT, armE, _) ← validateHdrFlat hdr b nv0
-        let armCont := if dir then armT else armE
-        let armExit := if dir then armE else armT
-        let isPart := isPartialMasks hdr contMasks
         let inLD' := inLD + 1
         let inLE_T := inLE.insert inLD ⟨ts, true⟩
         let inLE_F := inLE.insert inLD ⟨ts, false⟩
+        let (sh, armT, armE, _) ← validateHdrFlat hdr b nv0 inLD' inLE_T
+        let (shF, armTF, armEF, _) ← validateHdrFlat hdr b nv0 inLD' inLE_F
+        let _ := shF
+        let armCont := if dir then armT else armE
+        let armExit := if dir then armEF else armTF
+        let isPart := isPartialMasks hdr contMasks
         let sc ← validateRotPlanWithFlat (allowHdr || isPart) contP armCont
           (nv0 + hdrStepCount hdr) inLD' inLE_T
         let sx ← validateRotPlanWithFlat allowHdr exitP armExit
@@ -399,6 +425,49 @@ def validateRotPlanWithFlat {rs : List Ty} (allowHdr : Bool) :
           if checkDeadMask nv sx ts xsMask && checkDeadStepMasks nv0 sx hdr hMasks then
             pure (trieUnion sh (trieUnion sc (trieUnion sx se)))
           else none
+      | .cons _ _ => none
+    | .nil => none
+  | .groupRotJoin dir hdr contMasks exitMode joinMask joinP contP exitP entryP,
+    .group bs k, nv, inLD, inLE =>
+    match bs with
+    | .cons (ts := ts) b bs' =>
+      match bs' with
+      | .nil =>
+        match asSingleJoinGroup b with
+        | some ⟨tsJoin, joinBody, hdrBody⟩ => do
+        let nv0 := nv + ts.length
+        let inLD_j := inLD + 1
+        let inLD_b := inLD + 2
+        let inLE_T := inLE.insert inLD ⟨ts, true⟩
+        let inLE_F := inLE.insert inLD ⟨ts, false⟩
+        let inLE_JT := inLE_T.insert inLD_j ⟨tsJoin, true⟩
+        let inLE_JF := inLE_F.insert inLD_j ⟨tsJoin, true⟩
+        let inLE_DF := inLE_F.insert inLD_j ⟨tsJoin, false⟩
+        let sj ← validateRotPlanWithFlat allowHdr joinP joinBody
+          (nv0 + tsJoin.length) inLD_b inLE_DF
+        if !checkDeadMask nv sj ts joinMask then none
+        else do
+          let (sh, armT, armE, _) ← validateHdrFlat hdr hdrBody nv0 inLD_b inLE_JT
+          let (shF, armTF, armEF, _) ← validateHdrFlat hdr hdrBody nv0 inLD_b inLE_JF
+          let _ := shF
+          let armCont := if dir then armT else armE
+          let armExit := if dir then armEF else armTF
+          let isPart := isPartialMasks hdr contMasks
+          let sc ← validateRotPlanWithFlat (allowHdr || isPart) contP armCont
+            (nv0 + hdrStepCount hdr) inLD_b inLE_JT
+          let sx ← validateRotPlanWithFlat allowHdr exitP armExit
+            (nv0 + hdrStepCount hdr) inLD_b inLE_JF
+          let se ← validateRotPlanWithFlat allowHdr entryP k nv inLD_j inLE_T
+          if !checkDeadStepMasks nv0 sc hdr contMasks then none
+          else match exitMode with
+          | .inline => pure (trieUnion sh (trieUnion sj (trieUnion sc (trieUnion sx se))))
+          | .wrap xsMask hMasks =>
+            if checkDeadMask nv sx ts xsMask &&
+                checkDeadStepMasks nv0 sx hdr hMasks &&
+                maskSubset ts joinMask xsMask then
+              pure (trieUnion sh (trieUnion sj (trieUnion sc (trieUnion sx se))))
+            else none
+        | none => none
       | .cons _ _ => none
     | .nil => none
   | _, _, _, _, _ => none
@@ -505,22 +574,26 @@ def hdrPeelFlat {rs tail : List Ty} (dir wantCont : Bool) :
       let y1 : OptArg K t := (tupWiden [t] (ms.headD []) stepLive).1
       hdrPeelFlat dir wantCont ss ms.tail rest k (inVD + 1) (inVE.insert inVD ⟨t, y1⟩)
     | isFalse _ => none
+  | .test tdir :: ss, ms, params, .jnz _ armT armE, inVD, inVE =>
+    hdrPeelFlat dir wantCont ss ms.tail params (if tdir then armT else armE) inVD inVE
   | _, _, _, _, _, _ => none
 
 /-- Native `TFlat` mirror of `LoopRotate.hdrEmit`. -/
 def hdrEmitFlat {rs tailC tailX : List Ty}
     (dir : Bool) (tailCArgs : Tup (Arg K) tailC) (tailXArgs : Tup (Arg K) tailX) :
     (hdr : HdrPlan) → (cMs xMs : List (List Bool)) →
-    TFlat rs → Nat → Trie ((t : Ty) × OptArg K t) → Nat → Nat →
+    TFlat rs → Nat → Trie ((t : Ty) × OptArg K t) →
+    Nat → Trie ((ts : List Ty) × RotLFlat rs ts) → Nat → Nat →
     (Nat → Tup (Arg K) (stepMasksSig hdr cMs tailC) → TFlat rs) →
     (TFlat rs → Nat → Trie ((t : Ty) × OptArg K t) → Nat →
       Tup (Arg K) (stepMasksSig hdr xMs tailX) → TFlat rs) →
     TFlat rs
-  | [], _, _, .jnz c armT armE, inVD, inVE, outVD, _, kC, kX =>
+  | [], _, _, .jnz c armT armE, inVD, inVE, _, _, outVD, _, kC, kX =>
     let c' := idxArg outVD (flatOptArg (resolveEnvArg inVD inVE c))
     if dir then .jnz c' (kC outVD tailCArgs) (kX armE inVD inVE outVD tailXArgs)
     else .jnz c' (kX armT inVD inVE outVD tailXArgs) (kC outVD tailCArgs)
-  | .let_ dts :: ss, cMs, xMs, .let_ (ts := dts') op k, inVD, inVE, outVD, outLD, kC, kX =>
+  | .let_ dts :: ss, cMs, xMs, .let_ (ts := dts') op k,
+    inVD, inVE, inLD, inLE, outVD, outLD, kC, kX =>
     match tysDecEq dts dts' with
     | isTrue rfl =>
       let op' : Op K dts :=
@@ -529,14 +602,15 @@ def hdrEmitFlat {rs tailC tailX : List Ty}
       .let_ op'
         (hdrEmitFlat dir tailCArgs tailXArgs ss cMs.tail xMs.tail k
           (inVD + dts.length) (insertTupEnv inVD inVE (someVarsToOpt ys))
-          (outVD + dts.length) outLD
+          inLD inLE (outVD + dts.length) outLD
           (fun od rest =>
             kC od (LoopRotate.tupAppend (tupSelectArgs dts (cMs.headD []) (toArgTup ys)) rest))
           (fun ex iv ie od rest =>
             kX ex iv ie od
               (LoopRotate.tupAppend (tupSelectArgs dts (xMs.headD []) (toArgTup ys)) rest)))
     | isFalse _ => .hlt
-  | .load t :: ss, cMs, xMs, .load t' a k, inVD, inVE, outVD, outLD, kC, kX =>
+  | .load t :: ss, cMs, xMs, .load t' a k,
+    inVD, inVE, inLD, inLE, outVD, outLD, kC, kX =>
     match tyDecEq t t' with
     | isTrue rfl =>
       let a' := idxArg outVD (flatOptArg (resolveEnvArg inVD inVE a))
@@ -544,14 +618,22 @@ def hdrEmitFlat {rs tailC tailX : List Ty}
       .load t a'
         (hdrEmitFlat dir tailCArgs tailXArgs ss cMs.tail xMs.tail k
           (inVD + 1) (inVE.insert inVD ⟨t, some (.var outVD)⟩)
-          (outVD + 1) outLD
+          inLD inLE (outVD + 1) outLD
           (fun od rest =>
             kC od (LoopRotate.tupAppend (tupSelectArgs [t] (cMs.headD []) as1) rest))
           (fun ex iv ie od rest =>
             kX ex iv ie od
               (LoopRotate.tupAppend (tupSelectArgs [t] (xMs.headD []) as1) rest)))
     | isFalse _ => .hlt
-  | _, _, _, _, _, _, _, _, _, _ => .hlt
+  | .test tdir :: ss, cMs, xMs, .jnz c armT armE,
+    inVD, inVE, inLD, inLE, outVD, outLD, kC, kX =>
+    let c' := idxArg outVD (flatOptArg (resolveEnvArg inVD inVE c))
+    let kRec (armCont : TFlat rs) :=
+      hdrEmitFlat dir tailCArgs tailXArgs ss cMs.tail xMs.tail armCont
+        inVD inVE inLD inLE outVD outLD kC kX
+    if tdir then .jnz c' (kRec armT) (flatExprFlat armE inVD inVE inLD inLE outVD outLD)
+    else .jnz c' (flatExprFlat armT inVD inVE inLD inLE outVD outLD) (kRec armE)
+  | _, _, _, _, _, _, _, _, _, _, _, _ => .hlt
 
 /-- Native `TFlat` mirror of `LoopRotate.rewriteRotWith` (structurally recursive on `RotPlan`). -/
 def rewriteRotWithFlat {rs : List Ty} (allowHdr : Bool) :
@@ -655,7 +737,8 @@ def rewriteRotWithFlat {rs : List Ty} (allowHdr : Bool) :
         | .inline =>
           emitLoop outLD fun J_rot curVD curLD args =>
             hdrEmitFlat (tailC := ts) (tailX := ts) dir args args hdr contMasks [] b
-              (inVD + ts.length) (insertTupEnv inVD inVE (someArgsToOpt args)) curVD curLD
+              (inVD + ts.length) (insertTupEnv inVD inVE (someArgsToOpt args))
+              inLD_b inLE_dead curVD curLD
               (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
               (fun ex iv ie od _ =>
                 rewriteRotWithFlat allowHdr exitP ex iv ie inLD_b inLE_dead od curLD)
@@ -676,9 +759,118 @@ def rewriteRotWithFlat {rs : List Ty} (allowHdr : Bool) :
             (emitLoop outLD_w fun J_rot curVD curLD args =>
               hdrEmitFlat (tailC := ts) (tailX := filterTys ts xsMask)
                 dir args (tupSelectArgs ts xsMask args) hdr contMasks hMasks b
-                (inVD + ts.length) (insertTupEnv inVD inVE (someArgsToOpt args)) curVD curLD
+                (inVD + ts.length) (insertTupEnv inVD inVE (someArgsToOpt args))
+                inLD_b inLE_dead curVD curLD
                 (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
                 (fun _ _ _ od exArgs => .jump (idxLabel curLD J_exit) (idxArgs od exArgs)))
+      | .cons _ _ => .hlt
+    | .nil => .hlt
+  | .groupRotJoin dir hdr contMasks exitMode joinMask joinP contP exitP entryP,
+    .group bs k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    match bs with
+    | .cons (ts := ts) b bs' =>
+      match bs' with
+      | .nil =>
+        match asSingleJoinGroup b with
+        | some ⟨tsJoin, joinBody, hdrBody⟩ =>
+        let joinParams := Tup.levels (filterTys ts joinMask ++ tsJoin) outVD
+        let (xsLive, joinVars) := LoopRotate.tupSplit (filterTys ts joinMask) joinParams
+        let xsOpt := tupWiden ts joinMask xsLive
+        let inLD_j := inLD + 1
+        let inLD_b := inLD + 2
+        let inLE_dead := inLE.insert inLD ⟨ts, .dead⟩
+        let inLE_jDead := inLE_dead.insert inLD_j ⟨tsJoin, .dead⟩
+        let outVD_j := outVD + (filterTys ts joinMask ++ tsJoin).length
+        let outLD_loop := outLD + 1
+        let joinBlk := rewriteRotWithFlat allowHdr joinP joinBody
+          (inVD + ts.length + tsJoin.length)
+          (insertTupEnv (inVD + ts.length) (insertTupEnv inVD inVE xsOpt)
+            (someVarsToOpt joinVars))
+          inLD_b inLE_jDead outVD_j outLD_loop
+        let mkJoinFlat (args : Tup (Arg K) ts) : RotLFlat rs tsJoin :=
+          .expand fun od ld joinArgs =>
+            .jump (idxLabel ld outLD)
+              (idxArgs od (LoopRotate.tupAppend (tupSelectArgs ts joinMask args) joinArgs))
+        let emitLoop (outLD_l : Nat)
+            (mkHdrCont : Nat → Nat → Nat → Tup (Arg K) ts → TFlat rs) : TFlat rs :=
+          if isPartialMasks hdr contMasks then
+            let J_rot := outLD_l
+            let J_hdr := outLD_l + 1
+            let outLD' := outLD_l + 2
+            let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
+            let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
+            let xs := splitTail hdr contMasks rotParams
+            let xsArgs := toArgTup xs
+            let b0 := match hdrPeelFlat dir true hdr contMasks rotParams hdrBody
+                (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
+              | some (arm, iv', ie') =>
+                rewriteRotWithFlat true contP arm iv' ie' inLD_b
+                  ((inLE.insert inLD ⟨ts, .expandOrKeep (mkHdrCont J_rot) J_hdr⟩).insert
+                    inLD_j ⟨tsJoin, mkJoinFlat xsArgs⟩)
+                  outVD_b0 outLD'
+              | none => .hlt
+            let hdrParams := Tup.levels ts outVD
+            let b1 := mkHdrCont J_rot (outVD + ts.length) outLD' (toArgTup hdrParams)
+            .group (sig := [rotSig hdr contMasks ts, ts])
+              (.cons b0 (.cons b1 .nil))
+              (rewriteRotWithFlat allowHdr entryP k inVD inVE
+                inLD_j (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')
+          else
+            let J_rot := outLD_l
+            let outLD' := outLD_l + 1
+            let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
+            let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
+            let xs := splitTail hdr contMasks rotParams
+            let xsArgs := toArgTup xs
+            let b0 := match hdrPeelFlat dir true hdr contMasks rotParams hdrBody
+                (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
+              | some (arm, iv', ie') =>
+                rewriteRotWithFlat allowHdr contP arm iv' ie' inLD_b
+                  ((inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩).insert
+                    inLD_j ⟨tsJoin, mkJoinFlat xsArgs⟩)
+                  outVD_b0 outLD'
+              | none => .hlt
+            .group (sig := [rotSig hdr contMasks ts])
+              (.cons b0 .nil)
+              (rewriteRotWithFlat allowHdr entryP k inVD inVE
+                inLD_j (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')
+        let bodyAfterJoin := match exitMode with
+          | .inline =>
+            emitLoop outLD_loop fun J_rot curVD curLD args =>
+              let inLE_h := inLE_dead.insert inLD_j ⟨tsJoin, mkJoinFlat args⟩
+              hdrEmitFlat (tailC := ts) (tailX := ts) dir args args hdr contMasks [] hdrBody
+                (inVD + ts.length) (insertTupEnv inVD inVE (someArgsToOpt args))
+                inLD_b inLE_h curVD curLD
+                (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
+                (fun ex iv ie od _ =>
+                  rewriteRotWithFlat allowHdr exitP ex iv ie inLD_b inLE_h od curLD)
+          | .wrap xsMask hMasks =>
+            let J_exit := outLD_loop
+            let outLD_w := outLD_loop + 1
+            let exitParams := Tup.levels (exitSig hdr hMasks xsMask ts) outVD
+            let outVD_ex := outVD + (exitSig hdr hMasks xsMask ts).length
+            let xsTail := splitTail hdr hMasks exitParams
+            let xsOptE := tupWiden ts xsMask xsTail
+            let inLE_hx :=
+              inLE_dead.insert inLD_j ⟨tsJoin, mkJoinFlat (LoopRotate.optVarsToArgs xsOptE)⟩
+            let exitBlk := match hdrPeelFlat dir false hdr hMasks exitParams hdrBody
+                (inVD + ts.length) (insertTupEnv inVD inVE xsOptE) with
+              | some (arm, iv', ie') =>
+                rewriteRotWithFlat allowHdr exitP arm iv' ie' inLD_b inLE_hx outVD_ex outLD_w
+              | none => .hlt
+            .group (sig := [exitSig hdr hMasks xsMask ts])
+              (.cons exitBlk .nil)
+              (emitLoop outLD_w fun J_rot curVD curLD args =>
+                let inLE_h := inLE_dead.insert inLD_j ⟨tsJoin, mkJoinFlat args⟩
+                hdrEmitFlat (tailC := ts) (tailX := filterTys ts xsMask)
+                  dir args (tupSelectArgs ts xsMask args) hdr contMasks hMasks hdrBody
+                  (inVD + ts.length) (insertTupEnv inVD inVE (someArgsToOpt args))
+                  inLD_b inLE_h curVD curLD
+                  (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
+                  (fun _ _ _ od exArgs => .jump (idxLabel curLD J_exit) (idxArgs od exArgs)))
+        .group (sig := [filterTys ts joinMask ++ tsJoin])
+          (.cons joinBlk .nil) bodyAfterJoin
+        | none => .hlt
       | .cons _ _ => .hlt
     | .nil => .hlt
   | _, _, _, _, _, _, _, _ => .hlt
