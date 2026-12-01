@@ -31,24 +31,18 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 
 private theorem bb_sched_shl1_div1 (v : BitVec 64) (hv : v.toNat < 2 ^ 63) :
-    (v <<< 1#64).toNat / 1 = 2 * v.toNat := by
-  rw [Nat.div_one]; exact bv64_shl1_nat hv
+    (v <<< 1#64).toNat / 1 = 2 * v.toNat := by grind
 
 private theorem bb_sched_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by grind
 
 private theorem bb_sched_shl_tr (v : BitVec 64) {cv : Nat} (hv : v.toNat < cv)
     (hcv : cv < 2 ^ 29) : ((v <<< 1#64).truncate 32).toNat < 2 * cv := by
-  have h1 : (v <<< 1#64).toNat = 2 * v.toNat := bv64_shl1_nat (x := v) (by omega)
-  change ((v <<< 1#64).setWidth 32).toNat < 2 * cv
-  rw [BitVec.toNat_setWidth, h1, Nat.mod_eq_of_lt (by omega)]; omega
+  have _ := hcv; grind
 
 private theorem bb_sched_shl1_tr (v : BitVec 64) {cv : Nat} (hv : v.toNat < cv)
     (hcv : cv < 2 ^ 29) : (((v <<< 1#64) ||| 1#64).truncate 32).toNat < 2 * cv := by
-  change (((v <<< (1 : Nat)) ||| 1#64).setWidth 32).toNat < 2 * cv
-  rw [bv64_shl1_or1_setWidth32 (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  omega
+  grind [bv64_shl1_or1_setWidth32]
 
 private theorem bb_sched_ws_set_lt (ws : List (BitVec 32)) (cn : BitVec 64) (val : BitVec 32)
     {bound : Nat} (hlt : ∀ i < cn.toNat, (ws[i]?.getD 0#32).toNat < bound)

@@ -53,64 +53,42 @@ public theorem var_ne_xor {x y : Nat} (h : x / 2 ≠ y / 2) :
    fun e => h (by have := congrArg (· / 2) e; simpa only [nat_xor1_div2] using this)⟩
 
 public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+    (x.setWidth 64).toNat = x.toNat := by grind
 
 public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
+    (x.setWidth 32).toNat = x.toNat := by grind
 
 public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+    (BitVec.ofNat 32 n).toNat = n := by grind
 
 public theorem bv32_lshr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  change (x >>> (1 : Nat)).toNat = x.toNat / 2
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  grind
 
 public theorem bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
-  simp [BitVec.toNat_xor]
+  grind
 
 public theorem bv64_shl1_nat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-    Nat.mod_eq_of_lt (by omega)]
+    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by grind
 
 public theorem bv64_shl1_sext {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
-    (x <<< BitVec.signExtend 64 1#32).toNat = 2 * x.toNat := by
-  change (x <<< ((BitVec.signExtend 64 1#32).toNat % 64)).toNat = 2 * x.toNat
-  rw [show (BitVec.signExtend 64 1#32).toNat % 64 = 1 from rfl]
-  exact bv64_shl1_nat hx
+    (x <<< BitVec.signExtend 64 1#32).toNat = 2 * x.toNat := by grind
 
 public theorem bv64_shl1_sext_tr {x : BitVec 64} {n : Nat} (hx : x.toNat < n)
     (hn : 2 * n < 2 ^ 32) :
     ((x <<< BitVec.signExtend 64 1#32).truncate 32).toNat < 2 * n := by
-  have hx63 : x.toNat < 2 ^ 63 := by omega
-  have h1 := bv64_shl1_sext hx63
-  rw [BitVec.toNat_setWidth, h1, Nat.mod_eq_of_lt (by omega)]; omega
+  have _ := hn; grind
 
 public theorem bv64_shl1_or1_setWidth32 {x : BitVec 64} (hx : 2 * x.toNat + 1 < 2 ^ 32) :
     ((x <<< (1 : Nat)) ||| 1#64).setWidth 32 = BitVec.ofNat 32 (2 * x.toNat + 1) := by
-  have hsh : (x <<< (1 : Nat)).toNat = 2 * x.toNat := bv64_shl1_nat (by omega)
-  have hor : (2 * x.toNat) ||| 1 = 2 * x.toNat + 1 := by
-    apply Nat.eq_of_testBit_eq
-    intro i; cases i with
-    | zero =>
-      rw [Nat.testBit_or]
-      simp [Nat.testBit_eq_decide_div_mod_eq]
-    | succ k =>
-      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-      simp [Nat.zero_testBit, show (2 * x.toNat + 1) / 2 = x.toNat by omega]
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_or, hsh, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    hor, Nat.mod_eq_of_lt hx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
+  have hor : (2 * x.toNat) ||| 1 = 2 * x.toNat + 1 := Nat.eq_of_testBit_eq fun i => by
+    cases i <;> simp [Nat.testBit_succ]; grind
+  grind [BitVec.eq_of_toNat_eq]
 
 public theorem bv64_shl1_sext_or1_tr {x : BitVec 64} {n : Nat} (hx : x.toNat < n)
     (hn : 2 * n < 2 ^ 32) :
     (((x <<< BitVec.signExtend 64 1#32) ||| 1#64).truncate 32).toNat < 2 * n := by
-  change (((x <<< (1 : Nat)) ||| 1#64).setWidth 32).toNat < 2 * n
-  rw [bv64_shl1_or1_setWidth32 (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  omega
+  have h1 := bv64_shl1_or1_setWidth32 (x := x) (by omega)
+  grind
 
 public theorem bv8_zext32_eq0 : ∀ x : BitVec 8, x.setWidth 32 = 0#32 ↔ x = 0#8 := by decide
 
@@ -131,45 +109,29 @@ public theorem bv8_dom_sge0 {x : BitVec 8} (hd : x = 0#8 ∨ x = 1#8 ∨ x = 0xF
 public theorem bv32_mask7f_or_bin (x : BitVec 32) :
     (((x &&& pwLitMask) ||| pwBinFlag) &&& pwBinFlag) ≠ 0#32 ∧
     (((x &&& pwLitMask) ||| pwBinFlag) &&& pwLitMask) = (x &&& pwLitMask) := by
-  constructor
-  · intro hz; have hbit := congrArg (fun b : BitVec 32 => b[31]) hz; simp [pwBinFlag] at hbit
-  · rw [BitVec.and_or_distrib_right, show (pwBinFlag &&& pwLitMask) = 0#32 by decide,
-      BitVec.or_zero, BitVec.and_assoc, show (pwLitMask &&& pwLitMask) = pwLitMask by decide]
+  grind [pwBinFlag, pwLitMask]
 
 public theorem bv32_mask7f_eq_of_lt {x : BitVec 32} (h : x.toNat < 2 ^ 31) :
     (x &&& pwLitMask).toNat = x.toNat := by
-  rw [BitVec.toNat_and, show pwLitMask.toNat = 2 ^ 31 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt h]
+  rw [pwLitMask]
+  grind [Nat.and_two_pow_sub_one_eq_mod, show (2147483647 : Nat) = 2 ^ 31 - 1 from rfl]
 
 public theorem bv64_ucnt_pack (ucnt : BitVec 64) (incons : Bool) (hlt : ucnt.toNat < 2 ^ 63) :
     let w : BitVec 64 := ucnt ||| (if incons then 0x8000000000000000#64 else 0#64)
     ((w &&& 0x8000000000000000#64) ≠ 0#64 ↔ incons = true) ∧
     (w &&& 0x7FFFFFFFFFFFFFFF#64) = ucnt := by
-  have hu_mask : (ucnt &&& 0x7FFFFFFFFFFFFFFF#64) = ucnt := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, show (0x7FFFFFFFFFFFFFFF#64).toNat = 2 ^ 63 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
-  have hu63 : ucnt[63] = false := by
-    rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
-    simp [Nat.div_eq_of_lt hlt]
-  have hu_hi : (ucnt &&& 0x8000000000000000#64) = 0#64 := by
+  intro w
+  have hu0 : (ucnt &&& 0x8000000000000000#64) = 0#64 := by
     apply BitVec.eq_of_getElem_eq; intro i hi
-    simp only [BitVec.getElem_and, BitVec.getElem_zero]
-    by_cases h63 : i = 63
-    · subst h63; simp [hu63]
-    · have hz : (0x8000000000000000#64 : BitVec 64)[i] = false := by
-        rw [BitVec.getElem_eq_testBit_toNat, show (0x8000000000000000#64).toNat = 2 ^ 63 by decide,
-          Nat.testBit_two_pow]
-        simp [Ne.symm h63]
-      simp [hz]
-  cases incons <;> simp only [Bool.false_eq_true, ↓reduceIte, BitVec.or_zero]
-  · refine ⟨⟨fun hz => absurd hu_hi hz, fun hc => by cases hc⟩, hu_mask⟩
-  · refine ⟨⟨fun _ => trivial, fun _ => ?_⟩, ?_⟩
-    · rw [BitVec.and_or_distrib_right, hu_hi, BitVec.zero_or]
-      decide
-    · rw [BitVec.and_or_distrib_right, hu_mask,
-        show (0x8000000000000000#64 &&& 0x7FFFFFFFFFFFFFFF#64) = 0#64 by decide,
-        BitVec.or_zero]
+    have := Nat.testBit_lt_two_pow (x := ucnt.toNat) (i := 63) hlt
+    grind [BitVec.getElem_eq_testBit_toNat,
+      show (0x8000000000000000#64 : BitVec 64).toNat = 2 ^ 63 from rfl]
+  have hum : (ucnt &&& 0x7FFFFFFFFFFFFFFF#64) = ucnt := by
+    apply BitVec.eq_of_toNat_eq
+    grind [show (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 63 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  cases incons <;> grind [BitVec.and_or_distrib_right,
+    show (0x8000000000000000#64 &&& 0x7FFFFFFFFFFFFFFF#64) = 0#64 by decide]
 
 public theorem getD_set2_ne {α : Type} {xs : List α} {a b i : Nat} {x y d : α}
     (ha : i ≠ a) (hb : i ≠ b) : ((xs.set a x).set b y)[i]?.getD d = xs[i]?.getD d := by

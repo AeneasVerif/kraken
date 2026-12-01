@@ -34,23 +34,16 @@ open LeanQbe.T.Examples.Kissat.Src.Gates
 
 private theorem bv32_ite_idx_mul4 (off idx : BitVec 32)
     (hoff : off = 0#32 ∨ off = 2001#32) (hi : idx.toNat < 2001) :
-    (((off + idx).setWidth 64) * 4#64).toNat / 4 = off.toNat + idx.toNat := by
-  rcases hoff with rfl | rfl <;> bv_omega
+    (((off + idx).setWidth 64) * 4#64).toNat / 4 = off.toNat + idx.toNat := by grind
 
 private theorem bv32_ite_add_toNat (off idx : BitVec 32)
     (hoff : off = 0#32 ∨ off = 2001#32) (hi : idx.toNat < 2001) :
-    (off + idx).toNat = off.toNat + idx.toNat := by
-  rcases hoff with rfl | rfl <;> bv_omega
+    (off + idx).toNat = off.toNat + idx.toNat := by grind
 
 private theorem bv32_ite_mask_mul4 (base idx : BitVec 32)
     (hb : base = 4002#32 ∨ base = 4066#32) (hi : idx.toNat < 2001) :
     (((base + (idx >>> (5 : Nat))).setWidth 64) * 4#64).toNat / 4 =
-      base.toNat + idx.toNat / 32 := by
-  have hbd := m8_mask_idx_lo base idx hb hi
-  have hba : (base + (idx >>> (5 : Nat))).toNat = base.toNat + idx.toNat / 32 := hbd.1
-  have hlt : base.toNat + idx.toNat / 32 < 2 ^ 32 := by
-    have := hbd.2.2; omega
-  bv_omega
+      base.toNat + idx.toNat / 32 := by grind
 
 private theorem bv32_ite_imm_mul4 (k : BitVec 32) (hk : k.toNat < 16384) :
     ((k.setWidth 64) * 4#64).toNat / 4 = k.toNat := by
@@ -66,18 +59,12 @@ private theorem bv32_ite_add4136_1_mul4 :
 
 private theorem bv32_succ_of_lt {x n : BitVec 32} (hx : x.toNat < n.toNat) (hn : n.toNat ≤ 2001) :
     (x + 1#32).toNat = x.toNat + 1 ∧ (x + 1#32).toNat ≤ n.toNat ∧
-    n.toNat - (x + 1#32).toNat < n.toNat - x.toNat := by
-  have h : (x + 1#32).toNat = x.toNat + 1 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨h, by omega, by omega⟩
+    n.toNat - (x + 1#32).toNat < n.toNat - x.toNat := by grind
 
 private theorem bv32_of_succ_lt {x n : BitVec 32} (hle : x.toNat ≤ n.toNat)
     (hx : (x + 1#32).toNat < n.toNat) (hn : n.toNat ≤ 2001) :
     x.toNat < n.toNat ∧ (x + 1#32).toNat = x.toNat + 1 ∧ (x + 1#32).toNat ≤ n.toNat ∧
-    n.toNat - (x + 1#32).toNat < n.toNat - x.toNat := by
-  have h : (x + 1#32).toNat = x.toNat + 1 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨by omega, h, by omega, by omega⟩
+    n.toNat - (x + 1#32).toNat < n.toNat - x.toNat := by grind
 
 private theorem gateEntry_clause_ok {ar : List (BitVec 32)} {nv : Nat} {w : BitVec 32}
     (hent : GateEntryOk ar nv w) (hnb : (w &&& 0x80000000#32) = 0#32) :
@@ -529,8 +516,7 @@ private theorem ite_side_i1_loop_wp (Γ : Env)
     have hi1_lt : i1.toNat < lit_n.toNat := by assumption
     have hsc_i1 := bv32_ite_idx_mul4 lit_off i1 hlit_off_cases (by omega)
     have hadd1 := bv32_ite_add_toNat lit_off i1 hlit_off_cases (by omega)
-    have hi1_sc : lit_off.toNat + i1.toNat < scr2.length := by
-      rcases hlit_off_cases with h0 | h0 <;> rw [h0] <;> simp <;> omega
+    have hi1_sc : lit_off.toNat + i1.toNat < scr2.length := by grind
     sym => fsteps_nogrp; ftactic => {
     refine wp_join0 (fun m_j1 => ∃ scr_j1, ScrFrame scr scr_j1 4002 4138 ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
@@ -543,17 +529,14 @@ private theorem ite_side_i1_loop_wp (Γ : Env)
     sym =>
       fsteps_nogrp
       · ftactic => {
-      have hmod1 : (lit_off.toNat + i1.toNat) % 2 ^ 32 = lit_off.toNat + i1.toNat :=
-        Nat.mod_eq_of_lt (by rcases hlit_off_cases with h0 | h0 <;> rw [h0] <;> simp <;> omega)
+      have hmod1 : (lit_off.toNat + i1.toNat) % 2 ^ 32 = lit_off.toNat + i1.toNat := by grind
       have hw1_nb : (scr2[lit_off.toNat + i1.toNat]'hi1_sc &&& 0x80000000#32) = 0#32 := by
         have hc1 : scr2[(lit_off.toNat + i1.toNat) % 2 ^ 32] &&& 0x80000000#32 = 0#32 := by
           assumption
         simpa only [hmod1] using hc1
       have hw1_eq : scr[lit_off.toNat + i1.toNat]?.getD 0#32 =
           scr2[lit_off.toNat + i1.toNat]'hi1_sc := by
-        rw [← scrFrame_get_lo hfr2 (by omega)
-          (by rcases hlit_off_cases with h0 | h0 <;> rw [h0] <;> simp <;> omega),
-          getElem?_getD_eq scr2 hi1_sc 0#32]
+        rw [← scrFrame_get_lo hfr2 (by omega) (by grind), getElem?_getD_eq scr2 hi1_sc 0#32]
       have hw1_bv : (scr2[(lit_off + i1).toNat]'(by rw [hadd1]; exact hi1_sc)) =
           scr2[lit_off.toNat + i1.toNat]'hi1_sc := by simp only [hadd1]
       refine wp_call_of_spec _ _ (hGetCall _ _ scr2 m_i1 _ X
@@ -686,8 +669,7 @@ private theorem ite_side_i0_loop_wp (Γ : Env)
     have hi0_lt : i0.toNat < lit_n.toNat := hi0_inc.1
     have hsc_i0 := bv32_ite_idx_mul4 lit_off i0 hlit_off_cases (by omega)
     have hadd0 := bv32_ite_add_toNat lit_off i0 hlit_off_cases (by omega)
-    have hi0_sc : lit_off.toNat + i0.toNat < scr0.length := by
-      rcases hlit_off_cases with h0 | h0 <;> rw [h0] <;> simp <;> omega
+    have hi0_sc : lit_off.toNat + i0.toNat < scr0.length := by grind
     sym => fsteps_nogrp; ftactic => {
     refine wp_join0 (fun m_j0 => ∃ scr_j0, ScrFrame scr scr_j0 4002 4138 ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
@@ -700,17 +682,14 @@ private theorem ite_side_i0_loop_wp (Γ : Env)
     sym =>
       fsteps_nogrp
       · ftactic => {
-      have hmod0 : (lit_off.toNat + i0.toNat) % 2 ^ 32 = lit_off.toNat + i0.toNat :=
-        Nat.mod_eq_of_lt (by rcases hlit_off_cases with h0 | h0 <;> rw [h0] <;> simp <;> omega)
+      have hmod0 : (lit_off.toNat + i0.toNat) % 2 ^ 32 = lit_off.toNat + i0.toNat := by grind
       have hw0_nb : (scr0[lit_off.toNat + i0.toNat]'hi0_sc &&& 0x80000000#32) = 0#32 := by
         have hc0 : scr0[(lit_off.toNat + i0.toNat) % 2 ^ 32] &&& 0x80000000#32 = 0#32 := by
           assumption
         simpa only [hmod0] using hc0
       have hw0_eq : scr[lit_off.toNat + i0.toNat]?.getD 0#32 =
           scr0[lit_off.toNat + i0.toNat]'hi0_sc := by
-        rw [← scrFrame_get_lo hfr0 (by omega)
-          (by rcases hlit_off_cases with h0 | h0 <;> rw [h0] <;> simp <;> omega),
-          getElem?_getD_eq scr0 hi0_sc 0#32]
+        rw [← scrFrame_get_lo hfr0 (by omega) (by grind), getElem?_getD_eq scr0 hi0_sc 0#32]
       have hw0_bv : (scr0[(lit_off + i0).toNat]'(by rw [hadd0]; exact hi0_sc)) =
           scr0[lit_off.toNat + i0.toNat]'hi0_sc := by simp only [hadd0]
       refine wp_call_of_spec _ _ (hGetCall _ _ scr0 m_i0 _ X
@@ -799,8 +778,7 @@ private theorem ite_side_count_wp (Γ : Env)
     · ftactic => {
     have hidx_lt : idx.toNat < lit_n.toNat := by assumption
     have hsc_idx := bv32_ite_idx_mul4 lit_off idx hlit_off_cases (by omega)
-    have hidx_sc : lit_off.toNat + idx.toNat < scr.length := by
-      rcases hlit_off_cases with h0 | h0 <;> rw [h0] <;> simp <;> omega
+    have hidx_sc : lit_off.toNat + idx.toNat < scr.length := by grind
     sym => fsteps_nogrp; ftactic => {
     refine wp_join_state_pure (ts := [i64]) (fun x => (x, ())) (fun _ => True) ?_ ?_
     rotate_left; {

@@ -43,23 +43,13 @@ private theorem bv32_and_add_toNat (off idx : BitVec 32)
 private theorem bv32_and_mask_mul4 (base idx : BitVec 32)
     (hb : base = 4002#32 ∨ base = 4066#32) (hi : idx.toNat < 2001) :
     (((base + (idx >>> (5 : Nat))).setWidth 64) * 4#64).toNat / 4 =
-      base.toNat + idx.toNat / 32 := by
-  have hbd := m8_mask_idx_lo base idx hb hi
-  have hba : (base + (idx >>> (5 : Nat))).toNat = base.toNat + idx.toNat / 32 := hbd.1
-  have hlt : base.toNat + idx.toNat / 32 < 2 ^ 32 := by
-    have := hbd.2.2; omega
-  bv_omega
+      base.toNat + idx.toNat / 32 := by grind
 
 private theorem bv32_and_w2_mul4 (w : BitVec 32) :
-    (((w.setWidth 64) + 2#64) * 4#64).toNat / 4 = w.toNat + 2 := by
-  have hw : w.toNat < 2 ^ 32 := w.isLt
-  bv_omega
+    (((w.setWidth 64) + 2#64) * 4#64).toNat / 4 = w.toNat + 2 := by grind
 
 private theorem bv32_and_w3k_mul4 (w k : BitVec 32) :
-    (((w.setWidth 64) + 3#64 + k.setWidth 64) * 4#64).toNat / 4 = w.toNat + 3 + k.toNat := by
-  have hw : w.toNat < 2 ^ 32 := w.isLt
-  have hk : k.toNat < 2 ^ 32 := k.isLt
-  bv_omega
+    (((w.setWidth 64) + 3#64 + k.setWidth 64) * 4#64).toNat / 4 = w.toNat + 3 + k.toNat := by grind
 
 private theorem bv32_and_imm_mul4 (k : BitVec 32) (hk : k.toNat < 16384) :
     ((k.setWidth 64) * 4#64).toNat / 4 = k.toNat := by
@@ -349,9 +339,7 @@ private theorem and_unmark_tail_wp (Γ : Env) (h : FullHdr) (hp : BitVec 64)
         have hlun_xor := bv32_xor1_lt lu hlu_lt
         have hlun_lm : ((lu ^^^ 1#32).setWidth 64).toNat < lm5.length := by
           rw [bv32_setWidth64_toNat, hlm5]; omega
-        have hku1 : (ku + 1#32).toNat = ku.toNat + 1 := by
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-            have : fsz.toNat < 2 ^ 32 := fsz.isLt; omega)]
+        have hku1 : (ku + 1#32).toNat = ku.toNat + 1 := by grind
         sym => fsteps_nogrp; ftactic =>
         refine wp_join0 (fun m5' => ∃ lm5' : List (BitVec 8),
           lm5'.length = lm4.length ∧
@@ -437,16 +425,10 @@ private theorem and_unmark_tail_wp (Γ : Env) (h : FullHdr) (hp : BitVec 64)
               fsteps_nogrp
               · ftactic =>
                 have hkz_lt : kz.toNat < 64 := by assumption
-                have hm6_mul4 := bv32_and_idx_mul4 oppMask kz (by
-                  rcases hom_k with rfl | rfl <;> (simp only [BitVec.toNat_ofNat]; omega))
-                have hm6_add := bv32_and_add_toNat oppMask kz (by
-                  rcases hom_k with rfl | rfl <;> (simp only [BitVec.toNat_ofNat]; omega))
-                have hm6_lo : 4002 ≤ (oppMask + kz).toNat := by
-                  rw [hm6_add]
-                  rcases hom_k with rfl | rfl <;> (simp only [BitVec.toNat_ofNat]; omega)
-                have hm6_hi : (oppMask + kz).toNat < 4130 := by
-                  rw [hm6_add]
-                  rcases hom_k with rfl | rfl <;> (simp only [BitVec.toNat_ofNat]; omega)
+                have hm6_mul4 := bv32_and_idx_mul4 oppMask kz (by grind)
+                have hm6_add := bv32_and_add_toNat oppMask kz (by grind)
+                have hm6_lo : 4002 ≤ (oppMask + kz).toNat := by grind
+                have hm6_hi : (oppMask + kz).toNat < 4130 := by grind
                 have hlen6 : scr6.length = scr.length := hfr6.1
                 have hm6_sc : (oppMask + kz).toNat < scr6.length := by omega
                 have hkz1 : (kz + 1#32).toNat = kz.toNat + 1 := by bv_omega
@@ -643,9 +625,7 @@ private theorem and_cand_wp (Γ : Env) (h : FullHdr) (hp : BitVec 64)
         have hlf_vals : lf.toNat < vals.length := by omega
         have hlfn_xor := bv32_xor1_lt lf hlf_lt
         have hlfn_lm : (lf ^^^ 1#32).toNat < lm3.length := by rw [hlm3]; omega
-        have hk1 : (k + 1#32).toNat = k.toNat + 1 := by
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-            have : fsz.toNat < 2 ^ 32 := fsz.isLt; omega)]
+        have hk1 : (k + 1#32).toNat = k.toNat + 1 := by grind
         sym => fsteps_nogrp; ftactic =>
         refine wp_join_state (ts := [i32]) (α := BitVec 32 × List (BitVec 8)) (fun x => (x.1, ()))
           (fun (un', lm3') mj =>
@@ -930,9 +910,7 @@ private theorem and_check_clause_wp (Γ : Env) (h : FullHdr) (hp : BitVec 64)
           have hlf_c0 : ar[((BitVec.setWidth 64 w + 3#64 +
               BitVec.setWidth 64 k) * 4#64).toNat / 4]'(by rw [hwk_mul4]; exact hwk_ar) = lf := by
             simp only [hwk_mul4]; rfl
-          have hk1 : (k + 1#32).toNat = k.toNat + 1 := by
-            rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-              have : sz.toNat < 2 ^ 32 := sz.isLt; omega)]
+          have hk1 : (k + 1#32).toNat = k.toNat + 1 := by grind
           sym => fsteps_nogrp; ftactic =>
           refine wp_join_state_pure (ts := [.bool, i32]) (α := Bool × BitVec 32)
             (fun (ok', nd') => (ok', nd', ())) (fun _ => True) ?_ ?_
