@@ -333,6 +333,31 @@ structure PatScanState where
 @[expose] def rawBlockNoNewline (lines : List String) : Bool :=
   lines.all (fun l => !(l.toByteArray.data.toList.any (· == 10)))
 
+@[expose] def descExpectedMemWidth (d : XedFormDesc) : String :=
+  if d.key.iclass == "LEA" then ""
+  else if d.key.iclass ∈ ["ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX"] then
+    if d.key.reqRexW? == some true then "q" else "d"
+  else if d.key.iclass == "MOVSXD" then
+    if d.key.reqRexW? == some true then "d" else "z"
+  else if d.key.iclass == "MOVSX" || d.key.iclass == "MOVZX" then
+    match d.key.opcodes with
+    | [0x0F, 0xBE] | [0x0F, 0xB6] => "b"
+    | _ => "w"
+  else
+    match d.key.opcodes with
+    | [0x0F, b] => if 0x90 ≤ b.toNat && b.toNat ≤ 0x9F then "b" else "v"
+    | [0x80] | [0xF6] | [0xFE] | [0xD0] | [0xD2] | [0xC0] | [0xC6]
+    | [0x88] | [0x8A] | [0x84] => "b"
+    | [b] =>
+      if b.toNat < 0x40 && (b.toNat % 8 == 0 || b.toNat % 8 == 2) then "b" else "v"
+    | _ => "v"
+
+@[expose] def formMemWidthsOk (form : XedForm) (d : XedFormDesc) : Bool :=
+  form.operands.all fun op =>
+    if op.vis != "SUPP" && (op.lhs == "MEM0" || op.lhs == "AGEN") then
+      op.width == descExpectedMemWidth d
+    else true
+
 @[expose] def checkEntryAgainstChunk (chunk : List (String × List String))
     (e : XedRuleEntry) : Bool :=
   match chunk[e.blkInChunk]? with
@@ -350,7 +375,7 @@ structure PatScanState where
         | some form =>
           match extractFormDesc form with
           | none => false
-          | some d => eqFormDesc d e.desc
+          | some d => eqFormDesc d e.desc && formMemWidthsOk form e.desc
 
 @[expose] def chunkPrefixSum : List (List (String × List String)) → Nat → Nat
   | [], _ => 0
@@ -391,7 +416,8 @@ theorem checkEntryAgainstChunk_sound {ci : Nat} (hci : ci < xedSubsetRawChunks.l
     ∃ (hlt : entryBlkIdx e < xedSubsetBlocks.size) (forms : List XedForm) (form : XedForm),
       parseXedBlock (xedSubsetBlocks[entryBlkIdx e]'hlt).2 = .ok forms ∧
       form ∈ forms ∧
-      extractFormDesc form = some e.desc := by
+      extractFormDesc form = some e.desc ∧
+      formMemWidthsOk form e.desc = true := by
   unfold checkEntryAgainstChunk at hok
   cases hblk : (xedSubsetRawChunks[ci]'hci)[e.blkInChunk]? with
   | none => rw [hblk] at hok; cases hok
@@ -418,7 +444,9 @@ theorem checkEntryAgainstChunk_sound {ci : Nat} (hci : ci < xedSubsetRawChunks.l
           | none => rw [hd] at hparse; cases hparse
           | some desc =>
             rw [hd] at hparse; dsimp only at hparse
-            have hdescEq : desc = e.desc := (eqFormDesc_eq_true_iff desc e.desc).mp hparse
+            simp only [Bool.and_eq_true] at hparse
+            have hdescEq : desc = e.desc := (eqFormDesc_eq_true_iff desc e.desc).mp hparse.1
+            have hmw : formMemWidthsOk form e.desc = true := hparse.2
             have hdesc : extractFormDesc form = some e.desc := by rw [hd, hdescEq]
             have hbi : e.blkInChunk < (xedSubsetRawChunks[ci]'hci).length :=
               (List.getElem?_eq_some_iff.mp hblk).1
@@ -448,6 +476,6 @@ theorem checkEntryAgainstChunk_sound {ci : Nat} (hci : ci < xedSubsetRawChunks.l
               have hjn := parseXedBlock_xedJoinLines a rest (by simpa [rawBlockNoNewline] using hno)
               rw [hblkVal, hjn]
               exact hp
-            exact ⟨hlt, forms, form, hp2, List.mem_of_getElem? hf, hdesc⟩
+            exact ⟨hlt, forms, form, hp2, List.mem_of_getElem? hf, hdesc, hmw⟩
 
 end LeanQbe.T.Amd64.AsmV2

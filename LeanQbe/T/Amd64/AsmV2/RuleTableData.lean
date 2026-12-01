@@ -1386,7 +1386,8 @@ theorem allRuleEntries_sound :
       ∃ (hlt : entryBlkIdx e < xedSubsetBlocks.size) (forms : List XedForm) (form : XedForm),
         parseXedBlock (xedSubsetBlocks[entryBlkIdx e]'hlt).2 = .ok forms ∧
         form ∈ forms ∧
-        extractFormDesc form = some e.desc := by
+        extractFormDesc form = some e.desc ∧
+        formMemWidthsOk form e.desc = true := by
   intro e he
   simp only [allRuleEntries, ruleChunksList, List.flatten_cons, List.flatten_nil,
     List.append_nil, List.mem_append] at he
@@ -1452,7 +1453,8 @@ theorem lookupRule?_sound {k : XedFormKey} {e : XedRuleEntry}
     ∃ (hlt : entryBlkIdx e < xedSubsetBlocks.size) (forms : List XedForm) (form : XedForm),
       parseXedBlock (xedSubsetBlocks[entryBlkIdx e]'hlt).2 = .ok forms ∧
       form ∈ forms ∧
-      extractFormDesc form = some e.desc := by
+      extractFormDesc form = some e.desc ∧
+      formMemWidthsOk form e.desc = true := by
   unfold lookupRule? at h
   have hmem : e ∈ allRuleEntries := List.mem_of_find?_eq_some h
   have hpred : (fun x : XedRuleEntry => eqFormKey x.desc.key k) e = true :=

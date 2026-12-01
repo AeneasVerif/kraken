@@ -100,6 +100,37 @@ theorem hasFormSpec_imulImm (f8 : Bool) : hasFormSpec (imulImmDesc f8) = true :=
 theorem hasFormSpec_imulRegRm (m : Bool) : hasFormSpec (imulRegRmDesc m) = true :=
   hasFormSpec_of_chunks _ chunksTestImul_in (testImulDescs_ok_parts.2.2 m)
 
+private theorem movzxDesc_memWidth (isW16 w64 isMem : Bool) :
+    descExpectedMemWidth (movzxDesc isW16 w64 isMem) = (if isW16 then "w" else "b") := by
+  cases isW16 <;> cases w64 <;> cases isMem <;> decide
+
+private theorem setccDesc_memWidth (cc : CondCode) (isMem : Bool) :
+    descExpectedMemWidth (setccDesc cc isMem) = "b" := by
+  cases cc <;> cases isMem <;> decide
+
+private theorem cmovccDesc_memWidth (cc : CondCode) (isMem : Bool) :
+    descExpectedMemWidth (cmovccDesc cc isMem) = "v" := by
+  cases cc <;> cases isMem <;> decide
+
+private theorem testImmDesc_memWidth (isW8 isMem : Bool) :
+    descExpectedMemWidth (testImmDesc isW8 isMem) = (if isW8 then "b" else "v") := by
+  cases isW8 <;> cases isMem <;> decide
+
+private theorem testRegDesc_memWidth (isW8 isMem : Bool) :
+    descExpectedMemWidth (testRegDesc isW8 isMem) = (if isW8 then "b" else "v") := by
+  cases isW8 <;> cases isMem <;> decide
+
+private theorem spine4_legacy_len_le_3 (h66 hF3 : Bool)
+    (rx : Option (Bool × Bool × Bool × Bool)) :
+    (encodeSpine (.legacy h66 hF3 rx)).length ≤ 3 := by
+  rcases rx with _ | ⟨a, b, c, d⟩
+  · cases h66 <;> cases hF3 <;> decide
+  · cases h66 <;> cases hF3 <;> cases a <;> cases b <;> cases c <;> cases d <;> decide
+
+private theorem imulRegRmDesc_memWidth (isMem : Bool) :
+    descExpectedMemWidth (imulRegRmDesc isMem) = "v" := by
+  cases isMem <;> decide
+
 private theorem option_elim_mkRex_false4 (r x b n8 : Bool) :
     (mkRex? false r x b n8).elim (Option.all (· == false) (some false))
       (fun rx => Option.all (· == rx.1) (some false)) = true := by
@@ -137,8 +168,10 @@ theorem rmMatches_of_roleOp_rip0 {p : EncPacket} {d : XedFormDesc} {isOne isRel 
     (hrm : resolveRm (fun _ disp => resRip sz disp) 0 rm = .ok pRm)
     (hrole : RoleOpMatches env
       (if isMemRm pRm then .mem else if w == .W8 then .reg8B else .regvB) o)
+    (hmw : ∀ ma, pRm = .mem ma → ∀ m, o.mem? = some m →
+      o.width = (if w == .W8 then "b" else "v"))
     (hrip : ∀ a, rm = .mem a → RipResInv resRip pc sz labels) :
-    xedRmMatches rm o pc sz labels := by
+    xedRmMatches rm o env pc sz labels := by
   have hspF := mkLegacySpine_rex_fields hfin hsp
   cases rm with
   | reg r =>
@@ -157,8 +190,10 @@ theorem rmMatches_of_roleOp_rip0 {p : EncPacket} {d : XedFormDesc} {isOne isRel 
     obtain ⟨ma, hma, hEq⟩ := resolveRm_mem_eq hrm; subst hEq
     have hrexx := hspF.2.1; have hrexb := hspF.2.2.1
     rw [rmRexXB] at hrexx hrexb
-    exact roleOp_mem_matches hfin hmod hma ⟨hrexx, hrexb⟩
+    obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin hmod hma ⟨hrexx, hrexb⟩
       (fun c d32 _ _ hr => hrip a rfl c d32 hr) (by simpa [isMemRm] using hrole)
+    exact ⟨m, hm, hxm, xedMemWidthMatches_of_eosz (hmw ma rfl m hm)
+      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw)⟩
 
 /-! ## 2. `MOVZX` Soundness -/
 
@@ -209,10 +244,13 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
     ((wSrc = .W8 ∧ w ≠ .W8) ∨ (wSrc = .W16 ∧ (w = .W32 ∨ w = .W64))) ∧
     ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
       x.len = (encodePacket p).length ∧ x.iclass = "MOVZX" ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
+      x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
       ∃ o0 o1, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1] ∧
-        xedRmMatches dst o0 pc (encodePacket p).length labels ∧
+        xedRmMatches dst o0 x.env pc (encodePacket p).length labels ∧
         (match dst with | .reg _ => True | .mem _ => False) ∧
-        xedRmMatches src o1 pc (encodePacket p).length labels := by
+        xedMovExtSrcMatches src o1 x.env pc (encodePacket p).length labels := by
   cases dst with
   | mem _ => unfold encodeMovzxOp at h; cases h
   | reg dr =>
@@ -282,13 +320,14 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
             apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl
               (by simp [d, movzxDesc]; exact option_elim_const_true _) (Or.inl rfl) rfl rfl
               (by cases pS <;> simp [pkt, d, movzxDesc, isMem, isMemRm]) rfl
-          obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
-            encodePacket_decodes_of_desc tail (hasFormSpec_movzx false _ _) hval hmat
+          obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+            encodePacket_decodes_of_desc_w tail (hasFormSpec_movzx false _ _) hval hmat
               (fun hc => by cases hc)
           have hroles2 : collectOpRoles form.operands =
               some [.regvR, if isMem then .mem else .reg8B] := by
             simpa [d, movzxDesc] using hroles
           obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
+          have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
           have hrex := rexr_of_legacy_mkRex hfin (by rfl : pkt.spine = _)
           have hmf := hfin.2.2.2.1; rw [show pkt.modrm? = some (regLo3 rd, pS) from rfl] at hmf
           have heosz : w ≠ .W8 → env₂.get "EOSZ" = widthEosz w := fun hw => by
@@ -298,8 +337,12 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
           have ho0M := roleOp_regR_matches (resolveReg64_spec hrd) hrex.1 hmf.2.1
             (by cases w <;> first | exact absurd rfl hw8 | exact ho0) heosz
             (fun hw => absurd hw hw8)
-          have ho1M := rmMatches_w8_of_roleOp hfin (by rfl : pkt.spine = _) rfl hs ho1 hrip
-          exact ⟨Or.inl ⟨rfl, hw8⟩, _, hxd, rfl, rfl, o0, o1, hopsEq, ho0M, trivial, ho1M⟩
+          have ho1M := rmMatches_w8_of_roleOp hfin (by rfl : pkt.spine = _) rfl hs ho1
+            (fun _ _ m hm => (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
+              (movzxDesc_memWidth ..)) hrip
+          exact ⟨Or.inl ⟨rfl, hw8⟩, _, hxd, rfl, rfl,
+            hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, o0, o1, hopsEq, ho0M, trivial,
+            by cases src <;> exact ho1M⟩
         · have hw8 : w ≠ .W8 := by rcases hw32_64 with rfl | rfl <;> decide
           let d := movzxDesc true (w == .W64) isMem
           let pkt : EncPacket :=
@@ -361,9 +404,10 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
                   (by simp only [width_beq_refl .W64];
                       exact option_elim_mkRex_true4 _ _ _ _)
                   (Or.inl rfl) rfl rfl (by simp [pkt, hpS]) rfl
-          obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
-            encodePacket_decodes_of_desc tail (hasFormSpec_movzx true _ _) hval hmat
+          obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+            encodePacket_decodes_of_desc_w tail (hasFormSpec_movzx true _ _) hval hmat
               (fun hc => by cases hc)
+          have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
           have hrex := rexr_of_legacy_mkRex hfin (by rfl : pkt.spine = _)
           have hmf := hfin.2.2.2.1; rw [show pkt.modrm? = some (regLo3 rd, pS) from rfl] at hmf
           cases pS with
@@ -387,8 +431,8 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
               injection hEq with hEq'; subst hEq'
               have hrexb : env₂.get "REXB" = (if regHi1 r16 then 1 else 0) := by
                 have h' := hrex.2.2; rw [rmRexXB] at h'; exact h'
-              exact ⟨Or.inr ⟨rfl, hw32_64⟩, _, hxd, rfl, rfl, o0, o1, hopsEq, ho0M,
-                trivial,
+              exact ⟨Or.inr ⟨rfl, hw32_64⟩, _, hxd, rfl, rfl,
+                hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, o0, o1, hopsEq, ho0M, trivial,
                 roleOp_reg_fixedW_matches (role := .reg16B) (resolveReg64_spec hr16)
                   ⟨rfl, ho1, hrexb, hmf.2.2⟩⟩
           | mem ma =>
@@ -407,19 +451,29 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
                   simpa [d, movzxDesc, hism,
                     width_beq_false_of_ne (by decide : Width.W32 ≠ .W64)] using hroles
                 obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
-                exact ⟨Or.inr ⟨rfl, Or.inl rfl⟩, _, hxd, rfl, rfl, o0, o1, hopsEq,
+                obtain ⟨m, hm, hxm⟩ :=
+                  roleOp_mem_matches hfin rfl hma hxb (fun c d32 _ _ hr => hrip c d32 hr) ho1
+                have hmw1 : o1.width = "w" :=
+                  (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
+                    (movzxDesc_memWidth ..)
+                exact ⟨Or.inr ⟨rfl, Or.inl rfl⟩, _, hxd, rfl, rfl,
+                  hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, o0, o1, hopsEq,
                   roleOp_reg_fixedW_matches (role := .reg32R) (resolveReg64_spec hrd)
                     ⟨rfl, ho0, hrex.1, hmf.2.1⟩,
-                  trivial,
-                  roleOp_mem_matches hfin rfl hma hxb (fun c d32 _ _ hr => hrip c d32 hr) ho1⟩
+                  trivial, ⟨m, hm, hxm, hmw1⟩⟩
               · have hroles2 : collectOpRoles form.operands = some [.reg64R, .mem] := by
                   simpa [d, movzxDesc, hism, width_beq_refl .W64] using hroles
                 obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
-                exact ⟨Or.inr ⟨rfl, Or.inr rfl⟩, _, hxd, rfl, rfl, o0, o1, hopsEq,
+                obtain ⟨m, hm, hxm⟩ :=
+                  roleOp_mem_matches hfin rfl hma hxb (fun c d32 _ _ hr => hrip c d32 hr) ho1
+                have hmw1 : o1.width = "w" :=
+                  (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
+                    (movzxDesc_memWidth ..)
+                exact ⟨Or.inr ⟨rfl, Or.inr rfl⟩, _, hxd, rfl, rfl,
+                  hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, o0, o1, hopsEq,
                   roleOp_reg_fixedW_matches (role := .reg64R) (resolveReg64_spec hrd)
                     ⟨rfl, ho0, hrex.1, hmf.2.1⟩,
-                  trivial,
-                  roleOp_mem_matches hfin rfl hma hxb (fun c d32 _ _ hr => hrip c d32 hr) ho1⟩
+                  trivial, ⟨m, hm, hxm, hmw1⟩⟩
 
 /-! ## 3. `SETcc`, `CMOVcc`, `LEA` Soundness -/
 
@@ -474,8 +528,10 @@ theorem encodeSetccPacket_sound {cc : CondCode} {dst : Dst .W8}
     (hrip : RipResInv resRip pc (encodePacket p).length labels) :
     ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
       x.len = (encodePacket p).length ∧ x.iclass = "SET" ++ condIclass cc ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧ x.env.get "OSZ" = 0 ∧
       ∃ o0, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
-        xedRmMatches dst o0 pc (encodePacket p).length labels := by
+        xedRmMatches dst o0 x.env pc (encodePacket p).length labels := by
   obtain ⟨_, _, hk⟩ := withRipEst_spec h (setcc_body_len_eq cc dst)
   dsimp only [bind, Except.bind] at hk
   cases hs : resolveRm (fun _ disp => resRip (encodePacket p).length disp) 0 dst with
@@ -527,14 +583,18 @@ theorem encodeSetccPacket_sound {cc : CondCode} {dst : Dst .W8}
       · rfl
       · cases rm <;> simp [pkt, d, setccDesc, isMem, isMemRm]
       · rfl
-    obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
-      encodePacket_decodes_of_desc tail (hasFormSpec_setcc cc isMem) hval hmat
+    obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+      encodePacket_decodes_of_desc_w tail (hasFormSpec_setcc cc isMem) hval hmat
         (fun hc => by cases hc)
     have hroles2 : collectOpRoles form.operands = some [if isMem then .mem else .reg8B] := by
       simpa [d, setccDesc] using hroles
     obtain ⟨o0, hopsEq, ho0⟩ := nonSuppOps_1 hroles2
-    have ho0M := rmMatches_w8_of_roleOp hfin rfl rfl hs ho0 hrip
-    exact ⟨_, hxd, rfl, rfl, o0, hopsEq, ho0M⟩
+    have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+    have ho0M := rmMatches_w8_of_roleOp hfin rfl rfl hs ho0
+      (fun _ _ m hm => (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
+        (setccDesc_memWidth ..)) hrip
+    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+      o0, hopsEq, ho0M⟩
 
 theorem cmovcc_body_len_eq (cc : CondCode) (w : Width) (rd : Reg64) (s : RegOrMem w)
     (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
@@ -581,9 +641,12 @@ theorem encodeCmovccPacket_sound {cc : CondCode} {w : Width} {dst : Reg w} {src 
     (hrip : RipResInv resRip pc (encodePacket p).length labels) :
     ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
       x.len = (encodePacket p).length ∧ x.iclass = "CMOV" ++ condIclass cc ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
+      x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
       ∃ o0 o1, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1] ∧
         (∃ nm, o0.reg? = some nm ∧ xedRegMatches dst nm) ∧
-        xedRmMatches src o1 pc (encodePacket p).length labels := by
+        xedRmMatches src o1 x.env pc (encodePacket p).length labels := by
   obtain ⟨_, _, hk⟩ := withRipEst_spec h (cmovcc_body_len_eq cc w rd src)
   dsimp only [bind, Except.bind] at hk
   cases hs : resolveRm (fun _ disp => resRip (encodePacket p).length disp) 0 src with
@@ -597,24 +660,16 @@ theorem encodeCmovccPacket_sound {cc : CondCode} {w : Width} {dst : Reg w} {src 
       { iclass := "CMOV" ++ condIclass cc, spine := mkLegacySpine w false (regHi1 rd) rm,
         opcodes := [0x0F, UInt8.ofNat (0x40 + (encCond cc).toNat)],
         modrm? := some (regLo3 rd, rm) }
+    have hspLen := spine4_legacy_len_le_3 (w == .W16) false
+      (mkRex? (w == .W64) (regHi1 rd) (rmRexXB rm).1 (rmRexXB rm).2 (rmNeed8 w rm || false))
     have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
       encodePacket_len_bounds (by simp [pkt])
-        (by
-          have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-            (rex? := mkRex? (w == .W64) (regHi1 rd) (rmRexXB rm).1 (rmRexXB rm).2
-              (rmNeed8 w rm || false))
-            (by cases (w == .W16) <;> decide)
-          simp only [pkt, mkLegacySpine, List.length_cons, List.length_nil,
-            Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-          omega)
+        (by simp only [pkt, mkLegacySpine, List.length_cons, List.length_nil,
+          Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hspLen ⊢; omega)
         (by simp [pkt, encodeImm])
         (fun _ => by
-          have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-            (rex? := mkRex? (w == .W64) (regHi1 rd) (rmRexXB rm).1 (rmRexXB rm).2
-              (rmNeed8 w rm || false))
-            (by cases (w == .W16) <;> decide)
           simp only [pkt, mkLegacySpine, encodeImm, List.length_cons, List.length_nil,
-            Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+            Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hspLen ⊢
           omega)
     have hval : validPacket pkt = true :=
       validPacket_legacy_std ⟨_, _, _, rfl⟩
@@ -635,21 +690,28 @@ theorem encodeCmovccPacket_sound {cc : CondCode} {w : Width} {dst : Reg w} {src 
       · rfl
       · cases rm <;> simp [pkt, d, cmovccDesc, isMem, isMemRm]
       · rfl
-    obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
-      encodePacket_decodes_of_desc tail (hasFormSpec_cmovcc cc isMem) hval hmat
+    obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+      encodePacket_decodes_of_desc_w tail (hasFormSpec_cmovcc cc isMem) hval hmat
         (fun hc => by cases hc)
     have hroles2 : collectOpRoles form.operands =
         some [.regvR, if isMem then .mem else .regvB] := by
       simpa [d, cmovccDesc] using hroles
     obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
     have hw8f : (w == .W8) = false := width_beq_false_of_ne hw8
+    have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
     have ho0M := regRMatches_of_roleOp hfin rfl rfl rfl rfl rfl hrd
       (fun hw _ => absurd hw hw8) (by simpa [hw8f] using ho0)
     have ho1' : RoleOpMatches env₂
         (if isMemRm rm then .mem else if w == .W8 then .reg8B else .regvB) o1 := by
       cases rm <;> simpa [isMem, isMemRm, hw8f] using ho1
-    have ho1M := rmMatches_of_roleOp_rip0 hfin rfl rfl rfl rfl hs ho1' (fun _ _ => hrip)
-    exact ⟨_, hxd, rfl, rfl, o0, o1, hopsEq, ho0M, ho1M⟩
+    have hmw1 : ∀ ma, rm = .mem ma → ∀ m, o1.mem? = some m →
+        o1.width = (if w == .W8 then "b" else "v") :=
+      fun _ _ m hm =>
+        (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
+          ((cmovccDesc_memWidth ..).trans (by simp [hw8f]))
+    have ho1M := rmMatches_of_roleOp_rip0 hfin rfl rfl rfl rfl hs ho1' hmw1 (fun _ _ => hrip)
+    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+      o0, o1, hopsEq, ho0M, ho1M⟩
 
 theorem lea_body_len_eq (w : Width) (rd : Reg64) (a : AddrExpr)
     (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
@@ -693,6 +755,9 @@ theorem encodeLeaPacket_sound {w : Width} {dst : Reg w} {a : AddrExpr}
     (hrip : RipResInv resRip pc (encodePacket p).length labels) :
     ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
       x.len = (encodePacket p).length ∧ x.iclass = "LEA" ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
+      x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
       ∃ o0 o1, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1] ∧
         (∃ nm, o0.reg? = some nm ∧ xedRegMatches dst nm) ∧
         (∃ m, o1.mem? = some m ∧ xedMemMatches a m pc (encodePacket p).length labels) := by
@@ -743,11 +808,13 @@ theorem encodeLeaPacket_sound {w : Width} {dst : Reg w} {a : AddrExpr}
     have hroles2 : collectOpRoles form.operands = some [.regvR, .mem] := by
       simpa [leaDesc] using hroles
     obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
+    have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
     have hw8f : (w == .W8) = false := width_beq_false_of_ne hw8
     have ho0M := regRMatches_of_roleOp hfin rfl rfl rfl rfl rfl hrd
       (fun hw _ => absurd hw hw8) (by simpa [hw8f] using ho0)
     have ho1M := memMatches_of_roleOp_rip0 hfin rfl rfl ha ho1 hrip
-    exact ⟨_, hxd, rfl, rfl, o0, o1, hopsEq, ho0M, ho1M⟩
+    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+      o0, o1, hopsEq, ho0M, ho1M⟩
 
 /-! ## 4. `TEST` Soundness -/
 
@@ -860,8 +927,11 @@ private theorem test_imm_al_sound {w : Width} {r : Reg w} {c : ConstExpr} {iv : 
     let pkt := testAlPacket w iv
     ∃ x, XedDecodes (ByteArray.mk (encodePacket pkt ++ tail).toArray) x ∧
       x.len = (encodePacket pkt).length ∧ x.iclass = "TEST" ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
+      x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
       ∃ o0 o1, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1] ∧
-        xedRmMatches (.reg r) o0 pc sz labels ∧
+        xedRmMatches (.reg r) o0 x.env pc sz labels ∧
         ∃ iv', o1.imm? = some iv' ∧ xedImmMatches w (x.env.get "IMM_WIDTH") iv' c := by
   intro pkt
   let isW8 := w == .W8
@@ -917,7 +987,7 @@ private theorem test_imm_al_sound {w : Width} {r : Reg w} {c : ConstExpr} {iv : 
       rw [himmU.2, huimm, himmU.1] <;>
       simpa [mkImmWidth] using mkImmWidth_xedImmMatches hiv
   have hrspec := resolveReg64_spec hr
-  have ho0M : xedRmMatches (.reg r) o0 pc sz labels := by
+  have ho0M : xedRmMatches (.reg r) o0 env₂ pc sz labels := by
     cases w with
     | W8 =>
       obtain ⟨nm, hnm, hxm⟩ := roleOp_reg_fixedW_matches (role := .al) hrspec ⟨rfl, rfl, ho0⟩
@@ -937,7 +1007,12 @@ private theorem test_imm_al_sound {w : Width} {r : Reg w} {c : ConstExpr} {iv : 
         have he := hfin.1.2.2.2.2.2.1 rfl
         rw [he]; rfl
       exact roleOp_reg_fixedW_matches (role := .orAX) hrspec ⟨rfl, ho0, heoszVal⟩
-  exact ⟨_, hxd, rfl, rfl, o0, o1, hopsEq, ho0M, ivVal, hivEq, himmM⟩
+  have hpre := prefix_fields_of_final hfin
+  have hsp0 : pkt.spine = .legacy (w == .W16) false (mkRex? (w == .W64) false false false false) :=
+    rfl
+  have hoszRep := hpre.2.2.2.1 _ _ _ hsp0
+  exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+    o0, o1, hopsEq, ho0M, ivVal, hivEq, himmM⟩
 
 theorem encodeTestOp_sound {w : Width} {a : RegOrMem w} {b : Operand w}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
@@ -946,11 +1021,13 @@ theorem encodeTestOp_sound {w : Width} {a : RegOrMem w} {b : Operand w}
     (hrip : RipResInv resRip pc (encodePacket p).length labels) :
     ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
       let ops := x.ops.filter (fun o => o.vis != "SUPP")
-      let iw := x.env.get "IMM_WIDTH"
       x.len = (encodePacket p).length ∧ x.iclass = "TEST" ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
+      x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
       ∃ o0 o1, ops = [o0, o1] ∧
-        xedRmMatches a o0 pc (encodePacket p).length labels ∧
-        xedOpdMatches b o1 iw pc (encodePacket p).length labels := by
+        xedRmMatches a o0 x.env pc (encodePacket p).length labels ∧
+        xedOpdMatches b o1 x.env pc (encodePacket p).length labels := by
   obtain ⟨_, _, hk⟩ := withRipEst_spec h (test_body_len_eq w a b)
   dsimp only [bind, Except.bind] at hk
   cases ha : resolveRm (fun _ disp => resRip (encodePacket p).length disp) 0 a with
@@ -1029,8 +1106,8 @@ theorem encodeTestOp_sound {w : Width} {a : RegOrMem w} {b : Operand w}
                   width_beq_false_of_ne (by decide : Width.W16 ≠ .W8),
                   width_beq_false_of_ne (by decide : Width.W32 ≠ .W8),
                   width_beq_false_of_ne (by decide : Width.W64 ≠ .W8)]
-          obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
-            encodePacket_decodes_of_desc tail (hasFormSpec_testImm isW8 isMem) hval hmat
+          obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+            encodePacket_decodes_of_desc_w tail (hasFormSpec_testImm isW8 isMem) hval hmat
               (fun hc => by cases hc)
           have hroles2 : collectOpRoles form.operands =
               some [if isMem then .mem else if isW8 then .reg8B else .regvB, .imm] := by
@@ -1046,8 +1123,14 @@ theorem encodeTestOp_sound {w : Width} {a : RegOrMem w} {b : Operand w}
           have ho0' : RoleOpMatches env₂
               (if isMemRm ra then .mem else if w == .W8 then .reg8B else .regvB) o0 := by
             simpa [isMem, isW8] using ho0
-          have ho0M := rmMatches_of_roleOp_rip0 hfin rfl rfl rfl rfl ha ho0' (fun _ _ => hrip)
-          exact ⟨_, hxd, rfl, rfl, o0, o1, hopsEq, ho0M, ivVal, hivEq, himmM⟩
+          have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+          have hmw0 : ∀ ma, ra = .mem ma → ∀ m, o0.mem? = some m →
+              o0.width = (if w == .W8 then "b" else "v") :=
+            fun _ _ m hm =>
+              (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans (testImmDesc_memWidth ..)
+          have ho0M := rmMatches_of_roleOp_rip0 hfin rfl rfl rfl rfl ha ho0' hmw0 (fun _ _ => hrip)
+          exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+            o0, o1, hopsEq, ho0M, ivVal, hivEq, himmM⟩
     | regOrMem rm =>
       cases rm with
       | mem _ => cases hk
@@ -1064,24 +1147,16 @@ theorem encodeTestOp_sound {w : Width} {a : RegOrMem w} {b : Operand w}
           let pkt : EncPacket :=
             { iclass := "TEST", spine := mkLegacySpine w false (regHi1 rs) ra e8,
               opcodes := [if isW8 then 0x84 else 0x85], modrm? := some (regLo3 rs, ra) }
+          have hspLen := spine4_legacy_len_le_3 (w == .W16) false
+            (mkRex? (w == .W64) (regHi1 rs) (rmRexXB ra).1 (rmRexXB ra).2 (rmNeed8 w ra || e8))
           have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
             encodePacket_len_bounds (by simp [pkt])
-              (by
-                have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                  (rex? := mkRex? (w == .W64) (regHi1 rs) (rmRexXB ra).1 (rmRexXB ra).2
-                    (rmNeed8 w ra || e8))
-                  (by cases (w == .W16) <;> decide)
-                simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
-                  Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-                omega)
+              (by simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
+                Bool.false_eq_true, ↓reduceIte] at hspLen ⊢; omega)
               (by simp [pkt, encodeImm])
               (fun _ => by
-                have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                  (rex? := mkRex? (w == .W64) (regHi1 rs) (rmRexXB ra).1 (rmRexXB ra).2
-                    (rmNeed8 w ra || e8))
-                  (by cases (w == .W16) <;> decide)
                 simp only [pkt, mkLegacySpine, encodeImm, List.length_singleton, List.length_nil,
-                  Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+                  Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hspLen ⊢
                 omega)
           have hval : validPacket pkt = true :=
             validPacket_legacy_std ⟨_, _, _, rfl⟩
@@ -1102,8 +1177,8 @@ theorem encodeTestOp_sound {w : Width} {a : RegOrMem w} {b : Operand w}
             · rfl
             · cases ra <;> simp [pkt, d, testRegDesc, isMem, isMemRm]
             · rfl
-          obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
-            encodePacket_decodes_of_desc tail (hasFormSpec_testReg isW8 isMem) hval hmat
+          obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+            encodePacket_decodes_of_desc_w tail (hasFormSpec_testReg isW8 isMem) hval hmat
               (fun hc => by cases hc)
           have hroles2 : collectOpRoles form.operands =
               some [if isMem then .mem else if isW8 then .reg8B else .regvB,
@@ -1113,10 +1188,16 @@ theorem encodeTestOp_sound {w : Width} {a : RegOrMem w} {b : Operand w}
           have ho0' : RoleOpMatches env₂
               (if isMemRm ra then .mem else if w == .W8 then .reg8B else .regvB) o0 := by
             simpa [isMem, isW8] using ho0
-          have ho0M := rmMatches_of_roleOp_rip0 hfin rfl rfl rfl rfl ha ho0' (fun _ _ => hrip)
+          have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+          have hmw0 : ∀ ma, ra = .mem ma → ∀ m, o0.mem? = some m →
+              o0.width = (if w == .W8 then "b" else "v") :=
+            fun _ _ m hm =>
+              (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans (testRegDesc_memWidth ..)
+          have ho0M := rmMatches_of_roleOp_rip0 hfin rfl rfl rfl rfl ha ho0' hmw0 (fun _ _ => hrip)
           have ho1M := regRMatches_of_roleOp hfin rfl rfl rfl rfl rfl hr
             (fun hw hlo => by simp [e8, isW8, hw, width_beq_refl .W8, hlo]) ho1
-          exact ⟨_, hxd, rfl, rfl, o0, o1, hopsEq, ho0M, ho1M⟩
+          exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+            o0, o1, hopsEq, ho0M, ho1M⟩
 
 /-! ## 5. 2-Operand `IMUL` Soundness -/
 
@@ -1191,11 +1272,14 @@ theorem encodeImul2Op_sound {w : Width} {d : Reg w} {s : Operand w}
       let ops := x.ops.filter (fun o => o.vis != "SUPP")
       let iw := x.env.get "IMM_WIDTH"
       x.len = (encodePacket p).length ∧ x.iclass = "IMUL" ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
+      x.env.get "OSZ" = (if w == .W16 then 1 else 0) ∧
       match s with
       | .regOrMem rm =>
         ∃ o0 o1, ops = [o0, o1] ∧
           (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
-          xedRmMatches rm o1 pc (encodePacket p).length labels
+          xedRmMatches rm o1 x.env pc (encodePacket p).length labels
       | .imm c =>
         ∃ o0 o1 o2 iv, ops = [o0, o1, o2] ∧
           (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
@@ -1226,24 +1310,17 @@ theorem encodeImul2Op_sound {w : Width} {d : Reg w} {s : Operand w}
               { iclass := "IMUL", spine := mkLegacySpine w false (regHi1 rd) (.reg rd),
                 opcodes := [0x6B], modrm? := some (regLo3 rd, .reg rd),
                 imm := .u8 (iv.truncate 8) }
+            have hspLen := spine4_legacy_len_le_3 (w == .W16) false
+              (mkRex? (w == .W64) (regHi1 rd) (rmRexXB (.reg rd)).1 (rmRexXB (.reg rd)).2
+                (rmNeed8 w (.reg rd) || false))
             have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
               encodePacket_len_bounds (by simp [pkt])
-                (by
-                  have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                    (rex? := mkRex? (w == .W64) (regHi1 rd) (rmRexXB (.reg rd)).1
-                      (rmRexXB (.reg rd)).2 (rmNeed8 w (.reg rd) || false))
-                    (by cases (w == .W16) <;> decide)
-                  simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
-                    Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-                  omega)
+                (by simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
+                  Bool.false_eq_true, ↓reduceIte] at hspLen ⊢; omega)
                 (by simp [pkt, encodeImm])
                 (fun _ => by
-                  have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                    (rex? := mkRex? (w == .W64) (regHi1 rd) (rmRexXB (.reg rd)).1
-                      (rmRexXB (.reg rd)).2 (rmNeed8 w (.reg rd) || false))
-                    (by cases (w == .W16) <;> decide)
                   simp only [pkt, mkLegacySpine, encodeImm, List.length_singleton,
-                    Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+                    Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hspLen ⊢
                   omega)
             have hval : validPacket pkt = true :=
               validPacket_legacy_std ⟨_, _, _, rfl⟩
@@ -1270,16 +1347,19 @@ theorem encodeImul2Op_sound {w : Width} {d : Reg w} {s : Operand w}
             have himmM : xedImmMatches w (env₂.get "IMM_WIDTH") ivVal c := by
               rw [himmU.2, huimm, himmU.1]
               exact fitsImm8_xedImmMatches hiv hfit
+            have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
             have ho0M := regRMatches_of_roleOp hfin rfl rfl rfl rfl rfl hrd
               (fun hw _ => absurd hw hw8) (by simpa [hw8f] using ho0)
             have hrmM := rmMatches_of_roleOp (resRip := fun _ _ => .ok 0#32)
               (sz := (encodePacket pkt).length) (pc := pc) (labels := labels)
               (rm := .reg d) hfin rfl rfl rfl rfl
               (by simp [resolveRm, bind, Except.bind, hrd])
-              (by simpa [isMemRm, hw8f] using ho1) (fun _ hbad => by cases hbad)
+              (by simpa [isMemRm, hw8f] using ho1)
+              (fun _ hbad => by cases hbad) (fun _ hbad => by cases hbad)
             rcases hrmM with ⟨nm1, ho1Eq, hrm1M⟩
-            exact ⟨hw8, _, hxd, rfl, rfl, o0, o1, o2, ivVal, hopsEq, ho0M,
-              ⟨nm1, ho1Eq, hrm1M⟩, hivEq, himmM⟩
+            exact ⟨hw8, _, hxd, rfl, rfl,
+              hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+              o0, o1, o2, ivVal, hopsEq, ho0M, ⟨nm1, ho1Eq, hrm1M⟩, hivEq, himmM⟩
           · have hfitF : fitsImm8 w iv = false := Bool.eq_false_iff.mpr hfit
             simp only [hfitF, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at hk; subst hk
             let fd := imulImmDesc false
@@ -1287,25 +1367,18 @@ theorem encodeImul2Op_sound {w : Width} {d : Reg w} {s : Operand w}
               { iclass := "IMUL", spine := mkLegacySpine w false (regHi1 rd) (.reg rd),
                 opcodes := [0x69], modrm? := some (regLo3 rd, .reg rd),
                 imm := mkImmWidth w iv }
+            have hspLen := spine4_legacy_len_le_3 (w == .W16) false
+              (mkRex? (w == .W64) (regHi1 rd) (rmRexXB (.reg rd)).1 (rmRexXB (.reg rd)).2
+                (rmNeed8 w (.reg rd) || false))
             have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
               encodePacket_len_bounds (by simp [pkt])
-                (by
-                  have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                    (rex? := mkRex? (w == .W64) (regHi1 rd) (rmRexXB (.reg rd)).1
-                      (rmRexXB (.reg rd)).2 (rmNeed8 w (.reg rd) || false))
-                    (by cases (w == .W16) <;> decide)
-                  simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
-                    Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-                  omega)
+                (by simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
+                  Bool.false_eq_true, ↓reduceIte] at hspLen ⊢; omega)
                 (by cases w <;> simp [pkt, mkImmWidth, encodeImm, u16LE, u32LE])
                 (fun _ => by
-                  have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                    (rex? := mkRex? (w == .W64) (regHi1 rd) (rmRexXB (.reg rd)).1
-                      (rmRexXB (.reg rd)).2 (rmNeed8 w (.reg rd) || false))
-                    (by cases (w == .W16) <;> decide)
                   simp only [pkt, mkLegacySpine, mkImmWidth, encodeImm, List.length_cons,
                     List.length_nil, Bool.or_false, Option.isSome_none,
-                    Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+                    Bool.false_eq_true, ↓reduceIte] at hspLen ⊢
                   cases w <;> simp [u16LE, u32LE] <;> omega)
             have hval : validPacket pkt = true :=
               validPacket_legacy_std ⟨_, _, _, rfl⟩
@@ -1341,16 +1414,19 @@ theorem encodeImul2Op_sound {w : Width} {d : Reg w} {s : Operand w}
                 simp only [mkImmWidth] at himmU
                 rw [himmU.2, huimm, himmU.1]
                 simpa [mkImmWidth] using mkImmWidth_xedImmMatches hiv
+            have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
             have ho0M := regRMatches_of_roleOp hfin rfl rfl rfl rfl rfl hrd
               (fun hw _ => absurd hw hw8) (by simpa [hw8f] using ho0)
             have hrmM := rmMatches_of_roleOp (resRip := fun _ _ => .ok 0#32)
               (sz := (encodePacket pkt).length) (pc := pc) (labels := labels)
               (rm := .reg d) hfin rfl rfl rfl rfl
               (by simp [resolveRm, bind, Except.bind, hrd])
-              (by simpa [isMemRm, hw8f] using ho1) (fun _ hbad => by cases hbad)
+              (by simpa [isMemRm, hw8f] using ho1)
+              (fun _ hbad => by cases hbad) (fun _ hbad => by cases hbad)
             rcases hrmM with ⟨nm1, ho1Eq, hrm1M⟩
-            exact ⟨hw8, _, hxd, rfl, rfl, o0, o1, o2, ivVal, hopsEq, ho0M,
-              ⟨nm1, ho1Eq, hrm1M⟩, hivEq, himmM⟩
+            exact ⟨hw8, _, hxd, rfl, rfl,
+              hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+              o0, o1, o2, ivVal, hopsEq, ho0M, ⟨nm1, ho1Eq, hrm1M⟩, hivEq, himmM⟩
       | regOrMem rm =>
         dsimp only [bind, Except.bind] at hk
         cases hs : resolveRm (fun _ disp => resRip (encodePacket p).length disp) 0 rm with
@@ -1395,19 +1471,26 @@ theorem encodeImul2Op_sound {w : Width} {d : Reg w} {s : Operand w}
             apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl
               (by simp [fd, imulRegRmDesc]; exact option_elim_const_true _) (Or.inl rfl) rfl rfl
               (by cases srm <;> simp [pkt, fd, imulRegRmDesc, isMem, isMemRm]) rfl
-          obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
-            encodePacket_decodes_of_desc tail (hasFormSpec_imulRegRm isMem) hval hmat
+          obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+            encodePacket_decodes_of_desc_w tail (hasFormSpec_imulRegRm isMem) hval hmat
               (fun hc => by cases hc)
           have hroles2 : collectOpRoles form.operands =
               some [.regvR, if isMem then .mem else .regvB] := by
             simpa [fd, imulRegRmDesc] using hroles
           obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
+          have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
           have ho0M := regRMatches_of_roleOp hfin rfl rfl rfl rfl rfl hrd
             (fun hw _ => absurd hw hw8) (by simpa [hw8f] using ho0)
           have ho1' : RoleOpMatches env₂
               (if isMemRm srm then .mem else if w == .W8 then .reg8B else .regvB) o1 := by
             cases srm <;> simpa [isMem, isMemRm, hw8f] using ho1
-          have ho1M := rmMatches_of_roleOp_rip0 hfin rfl rfl rfl rfl hs ho1' (fun _ _ => hrip)
-          exact ⟨hw8, _, hxd, rfl, rfl, o0, o1, hopsEq, ho0M, ho1M⟩
+          have hmw1 : ∀ ma, srm = .mem ma → ∀ m, o1.mem? = some m →
+              o1.width = (if w == .W8 then "b" else "v") :=
+            fun _ _ m hm =>
+              (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
+                ((imulRegRmDesc_memWidth ..).trans (by simp [hw8f]))
+          have ho1M := rmMatches_of_roleOp_rip0 hfin rfl rfl rfl rfl hs ho1' hmw1 (fun _ _ => hrip)
+          exact ⟨hw8, _, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+            o0, o1, hopsEq, ho0M, ho1M⟩
 
 end LeanQbe.T.Amd64.AsmV2

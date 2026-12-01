@@ -883,12 +883,13 @@ theorem scanPatToks_mono :
                   simp only [himmT, ↓reduceIte] at h; cases h
 
 @[expose] def spineFieldNames : List String :=
-  [ "MODE", "REX2", "LOCK", "LZCNT", "TZCNT", "OSZ", "REP", "REX",
+  [ "MODE", "REX2", "LOCK", "ASZ", "SEG_OVD", "LZCNT", "TZCNT", "OSZ", "REP", "REX",
     "REXW", "REXR", "REXX", "REXB", "VEXVALID", "MAP", "VEX_PREFIX",
     "VL", "VEXDEST3", "VEXDEST210" ]
 
 @[expose] def SpineEnvInv (p : EncPacket) (checkEosz : Bool) (env : FieldEnv) : Prop :=
-  env.get "MODE" = 2 ∧ env.get "REX2" = 0 ∧ env.get "LOCK" = 0 ∧
+  env.get "MODE" = 2 ∧ env.get "REX2" = 0 ∧
+  (env.get "LOCK" = 0 ∧ env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0) ∧
   env.get "LZCNT" = 1 ∧ env.get "TZCNT" = 1 ∧
   (checkEosz → env.get "EOSZ" = expectedEosz p.spine) ∧
   match p.spine with
@@ -929,7 +930,9 @@ theorem spineEnvInv_set {p : EncPacket} {ce : Bool} {env : FieldEnv}
   rcases h with ⟨hm, hr2, hl, hlz, htz, heosz, hsp⟩
   refine ⟨by rw [hget "MODE" (by decide)]; exact hm,
     by rw [hget "REX2" (by decide)]; exact hr2,
-    by rw [hget "LOCK" (by decide)]; exact hl,
+    ⟨by rw [hget "LOCK" (by decide)]; exact hl.1,
+     by rw [hget "ASZ" (by decide)]; exact hl.2.1,
+     by rw [hget "SEG_OVD" (by decide)]; exact hl.2.2⟩,
     by rw [hget "LZCNT" (by decide)]; exact hlz,
     by rw [hget "TZCNT" (by decide)]; exact htz,
     fun hce => by rw [hEOSZ hce]; exact heosz hce, ?_⟩
@@ -1076,7 +1079,8 @@ private theorem decodeVex3_fields (r x b : Bool) (mmmmm : BitVec 5)
       (UInt8.ofNat ((if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
         (if b then 0 else 1) * 32 + mmmmm.toNat))
       (UInt8.ofNat ((if w then 128 else 0) + (15 - vvvv.toNat) * 8 + pp.toNat))
-    env.get "MODE" = 2 ∧ env.get "REX2" = 0 ∧ env.get "LOCK" = 0 ∧
+    env.get "MODE" = 2 ∧ env.get "REX2" = 0 ∧
+    (env.get "LOCK" = 0 ∧ env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0) ∧
     env.get "OSZ" = 0 ∧ env.get "REP" = 0 ∧
     env.get "LZCNT" = 1 ∧ env.get "TZCNT" = 1 ∧
     env.get "EOSZ" = (if w then 3 else 2) ∧
@@ -1129,8 +1133,8 @@ private theorem decodeVex3_fields (r x b : Bool) (mmmmm : BitVec 5)
     cases w <;> simp <;> omega
   have hpp : ((if w then 128 else 0) + (15 - vvvv.toNat) * 8 + pp.toNat) % 4 = pp.toNat := by
     cases w <;> simp <;> omega
-  refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, ?_, trivial,
-    hrm, hwbit, hrr, hrx, hrb, ?_, ?_, ?_, hvl, trivial, trivial, trivial⟩
+  refine ⟨trivial, trivial, ⟨trivial, trivial, trivial⟩, trivial, trivial, trivial, trivial, ?_,
+    trivial, hrm, hwbit, hrr, hrx, hrb, ?_, ?_, ?_, hvl, trivial, trivial, trivial⟩
   · rw [hwbit]; cases w <;> rfl
   · rw [hvraw]
   · rw [hvraw]
@@ -1189,8 +1193,9 @@ theorem evalSpinePrefix_of_validPacket (p : EncPacket) (tail : List UInt8)
           simp [expectedLegacyEnv, setLong64Sizes, FieldEnv.get_set_iff, FieldEnv.get_empty]
       · cases h66 <;> cases hF3 <;> cases rex? <;>
           simp [expectedLegacyEnv, setLong64Sizes, FieldEnv.get_set_iff, FieldEnv.get_empty]
-      · cases h66 <;> cases hF3 <;> cases rex? <;>
-          simp [expectedLegacyEnv, setLong64Sizes, FieldEnv.get_set_iff, FieldEnv.get_empty]
+      · refine ⟨?_, ?_, ?_⟩ <;>
+          (cases h66 <;> cases hF3 <;> cases rex? <;>
+            simp [expectedLegacyEnv, setLong64Sizes, FieldEnv.get_set_iff, FieldEnv.get_empty])
       · cases h66 <;> cases hF3 <;> cases rex? <;>
           simp [expectedLegacyEnv, setLong64Sizes, FieldEnv.get_set_iff, FieldEnv.get_empty]
       · cases h66 <;> cases hF3 <;> cases rex? <;>

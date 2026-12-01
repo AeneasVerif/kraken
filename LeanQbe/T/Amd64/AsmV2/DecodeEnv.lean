@@ -260,7 +260,9 @@ theorem spineEnvInv_expectedMemEnv {p : EncPacket} {ce : Bool} {env : FieldEnv}
   rcases h with ⟨hm, hr2, hl, hlz, htz, heosz, hsp⟩
   refine ⟨by rw [hget "MODE" (by decide)]; exact hm,
     by rw [hget "REX2" (by decide)]; exact hr2,
-    by rw [hget "LOCK" (by decide)]; exact hl,
+    ⟨by rw [hget "LOCK" (by decide)]; exact hl.1,
+     by rw [hget "ASZ" (by decide)]; exact hl.2.1,
+     by rw [hget "SEG_OVD" (by decide)]; exact hl.2.2⟩,
     by rw [hget "LZCNT" (by decide)]; exact hlz,
     by rw [hget "TZCNT" (by decide)]; exact htz,
     fun hce => by rw [hEOSZ]; exact heosz hce, ?_⟩

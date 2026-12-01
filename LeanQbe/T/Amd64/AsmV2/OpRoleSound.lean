@@ -74,7 +74,7 @@ theorem encodeSpine_legacy_length_le_2 {h66 hF3 : Bool}
   cases h66 <;> cases hF3 <;> cases rex? <;>
     first | exact absurd hnotBoth (by decide) | simp [encodeSpine]
 
-theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     (tail : List UInt8 := [])
     (hhas : hasFormSpec d = true)
     (hval : validPacket p = true)
@@ -88,11 +88,12 @@ theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne is
         , env := env₂
         , ops := evalFormOperands form env₂ } ∧
       FinalEnvAt p d isOne isRel env₂ ∧
-      collectOpRoles form.operands = some d.roles := by
+      collectOpRoles form.operands = some d.roles ∧
+      formMemWidthsOk form d = true := by
   have hlen15 : (encodePacket p).length ≤ 15 := validPacket_len_le_15 hval
   obtain ⟨e, heMem, heDesc⟩ := hasFormSpec_sound hhas
-  obtain ⟨hlt, forms, form, hparse, hformMem, hextr⟩ := allRuleEntries_sound e heMem
-  rw [heDesc] at hextr
+  obtain ⟨hlt, forms, form, hparse, hformMem, hextr, hfw⟩ := allRuleEntries_sound e heMem
+  rw [heDesc] at hextr hfw
   unfold extractFormDesc at hextr
   cases hscan : scanPatToks {} form.pattern with
   | none => rw [hscan] at hextr; cases hextr
@@ -229,10 +230,29 @@ theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne is
             simp only [Bool.and_eq_true, decide_eq_true_eq]
             exact ⟨⟨hlenPos, hlen15⟩, hlenArr⟩
           simp [hc]
-        refine ⟨form, env₂, ?_, hfin, heRoles ▸ hroles⟩
+        refine ⟨form, env₂, ?_, hfin, heRoles ▸ hroles, hfw⟩
         have hxd := XedDecodes.mk hparse hformMem (by simpa using hevSp) hmatForm
           hlenPos hlen15 hlenArr
         simpa [hic] using hxd
+
+theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+    (tail : List UInt8 := [])
+    (hhas : hasFormSpec d = true)
+    (hval : validPacket p = true)
+    (hmatch : PacketMatchesDesc p isOne isRel d = true)
+    (hnBoth : isOne = true → isRel = false) :
+    ∃ (form : XedForm) (env₂ : FieldEnv),
+      XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray)
+        { len := (encodePacket p).length
+        , iclass := d.key.iclass
+        , iform := form.iform
+        , env := env₂
+        , ops := evalFormOperands form env₂ } ∧
+      FinalEnvAt p d isOne isRel env₂ ∧
+      collectOpRoles form.operands = some d.roles := by
+  obtain ⟨form, env₂, hxd, hfin, hroles, _⟩ :=
+    encodePacket_decodes_of_desc_w tail hhas hval hmatch hnBoth
+  exact ⟨form, env₂, hxd, hfin, hroles⟩
 
 /-! ## 2. Operand Role Extraction (`RoleOpMatches`) -/
 
@@ -1130,5 +1150,48 @@ theorem roleOp_mem_matches {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool
   have hexp : evalXedMem env = expectedXedMem ma := hmem hxb.1 hxb.2
   obtain ⟨_, hxm⟩ := resolveMemAddr_spec hma hrip
   exact ⟨m, hmEq, by rw [hmev, hexp]; exact hxm⟩
+
+theorem mem_width_of_evalForm {d : XedFormDesc} {form : XedForm} {env : FieldEnv}
+    (hfw : formMemWidthsOk form d = true) {o : XedDecOp} {m : XedMem}
+    (ho : o ∈ (evalFormOperands form env).filter (fun o => o.vis != "SUPP"))
+    (hm : o.mem? = some m) :
+    o.width = descExpectedMemWidth d := by
+  simp only [List.mem_filter, evalFormOperands, List.mem_map] at ho
+  rcases ho with ⟨⟨op, hop, rfl⟩, hns⟩
+  have h1 := List.all_eq_true.mp hfw op hop
+  dsimp only at hm hns h1
+  have hlhs : (op.lhs == "MEM0" || op.lhs == "AGEN") = true := by
+    split at hm
+    · assumption
+    · cases hm
+  simp only [hns, hlhs, Bool.and_true, ↓reduceIte, beq_iff_eq] at h1
+  exact h1
+
+theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+    {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env) :
+    env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0 ∧ env.get "LOCK" = 0 ∧
+    (∀ h66 hF3 rex?, p.spine = .legacy h66 hF3 rex? →
+      env.get "OSZ" = (if h66 then 1 else 0) ∧ env.get "REP" = (if hF3 then 3 else 0)) ∧
+    (∀ r x b m w vvvv pp, p.spine = .vex3 r x b m w vvvv pp →
+      env.get "OSZ" = 0 ∧ env.get "REP" = 0) := by
+  refine ⟨hfin.1.2.2.1.2.1, hfin.1.2.2.1.2.2, hfin.1.2.2.1.1, ?_, ?_⟩
+  · intro h66 hF3 rex? hsp
+    have h := hfin.1.2.2.2.2.2.2
+    rw [hsp] at h
+    exact ⟨h.2.2.2.2.1, h.2.2.2.2.2.1⟩
+  · intro r x b m w vvvv pp hsp
+    have h := hfin.1.2.2.2.2.2.2
+    rw [hsp] at h
+    exact ⟨h.2.2.2.1, h.2.2.2.2.1⟩
+
+theorem xedMemWidthMatches_of_eosz {w : Width} {o : XedDecOp} {env : FieldEnv}
+    (hw : o.width = (if w == .W8 then "b" else "v"))
+    (he : w ≠ .W8 → env.get "EOSZ" = widthEosz w) :
+    xedMemWidthMatches w o env := by
+  cases w
+  · exact hw
+  · exact ⟨hw, he (by decide)⟩
+  · exact ⟨hw, he (by decide)⟩
+  · exact ⟨hw, he (by decide)⟩
 
 end LeanQbe.T.Amd64.AsmV2

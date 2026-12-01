@@ -277,6 +277,9 @@ theorem resolveBranchPacket_sound (isJcc isShort : Bool) (cc : CondCode) (delta 
       x.len = (encodePacket p).length ∧
       x.iclass = (if isJcc then "J" ++ condIclass cc else "JMP") ∧
       x.env.get "DISP_WIDTH" = dw ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0 disp, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
         o0.lhs = "RELBR" ∧ o0.imm? = some disp ∧
         (BitVec.ofNat dw disp).signExtend 64 = BitVec.ofInt 64 delta := by
@@ -329,8 +332,13 @@ theorem resolveBranchPacket_sound (isJcc isShort : Bool) (cc : CondCode) (delta 
       simp only [ImmEnvAt] at himm
       have hdEq : pkt.imm = .u32 d32 := by cases isJcc <;> rfl
       rw [hdEq] at himm
-      refine ⟨hlenEq, _, hxd, rfl, (by cases isJcc <;> rfl), himm.2, o0, env₂.get "DISP",
-        hopsEq, ho0.1, ho0.2, ?_⟩
+      have hpre := prefix_fields_of_final hfin
+      have hoszRep := hpre.2.2.2.1 _ _ _ (by cases isJcc <;> rfl)
+      have he3 : env₂.get "EOSZ" = 3 :=
+        hfin.2.1 (by cases isJcc <;> simp [d, jmpRelDesc, jccDesc]) hoszRep.1
+      refine ⟨hlenEq, _, hxd, rfl, (by cases isJcc <;> rfl), himm.2,
+        hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, he3,
+        o0, env₂.get "DISP", hopsEq, ho0.1, ho0.2, ?_⟩
       cases isJcc <;>
         (rw [himm.1, hbv, BitVec.ofNat_toNat]
          change BitVec.signExtend 64 (BitVec.setWidth 32 (BitVec.ofInt 32 delta)) = _
@@ -383,8 +391,13 @@ theorem resolveBranchPacket_sound (isJcc isShort : Bool) (cc : CondCode) (delta 
       simp only [ImmEnvAt] at himm
       have hdEq : pkt.imm = .u8 d8 := by cases isJcc <;> rfl
       rw [hdEq] at himm
-      refine ⟨hlenEq, _, hxd, rfl, (by cases isJcc <;> rfl), himm.2, o0, env₂.get "DISP",
-        hopsEq, ho0.1, ho0.2, ?_⟩
+      have hpre := prefix_fields_of_final hfin
+      have hoszRep := hpre.2.2.2.1 _ _ _ (by cases isJcc <;> rfl)
+      have he3 : env₂.get "EOSZ" = 3 :=
+        hfin.2.1 (by cases isJcc <;> simp [d, jmpRelDesc, jccDesc]) hoszRep.1
+      refine ⟨hlenEq, _, hxd, rfl, (by cases isJcc <;> rfl), himm.2,
+        hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, he3,
+        o0, env₂.get "DISP", hopsEq, ho0.1, ho0.2, ?_⟩
       cases isJcc <;>
         (rw [himm.1, hbv, BitVec.ofNat_toNat]
          change BitVec.signExtend 64 (BitVec.setWidth 8 (BitVec.ofInt 8 delta)) = _
@@ -399,6 +412,9 @@ theorem encodeCallRel32_sound (delta : Int) {d32 : BitVec 32}
     ∃ x, XedDecodes (ByteArray.mk (encodePacket pkt ++ tail).toArray) x ∧
       x.len = (encodePacket pkt).length ∧ x.iclass = "CALL_NEAR" ∧
       x.env.get "DISP_WIDTH" = 32 ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0 disp, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
         o0.lhs = "RELBR" ∧ o0.imm? = some disp ∧
         (BitVec.ofNat 32 disp).signExtend 64 = BitVec.ofInt 64 delta := by
@@ -424,7 +440,11 @@ theorem encodeCallRel32_sound (delta : Int) {d32 : BitVec 32}
   obtain ⟨o0, hopsEq, ho0⟩ := nonSuppOps_1 hroles1
   have himm := hfin.2.2.2.2.2
   simp only [ImmEnvAt, pkt] at himm
-  refine ⟨hlenEq, _, hxd, rfl, rfl, himm.2, o0, env₂.get "DISP", hopsEq, ho0.1, ho0.2, ?_⟩
+  have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+  have he3 : env₂.get "EOSZ" = 3 := hfin.2.1 rfl hoszRep.1
+  refine ⟨hlenEq, _, hxd, rfl, rfl, himm.2,
+    hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, he3,
+    o0, env₂.get "DISP", hopsEq, ho0.1, ho0.2, ?_⟩
   rw [himm.1, hbv, BitVec.ofNat_toNat, BitVec.setWidth_eq, ← hbv]
   exact hse
 
@@ -676,7 +696,8 @@ theorem encodeDirectiveAt_instr_sound
               · split <;> decide
             refine ⟨⟨by simp only [bind, Except.bind, hsz, len, isShort],
               hb1⟩, fun tail => ?_⟩
-            obtain ⟨_, x, hxd, hlen, hic, hdw, o0, disp, hopsEq, hlhs, ho0i, hext⟩ :=
+            obtain ⟨_, x, hxd, hlen, hic, hdw, hasz, hseg, hlock, hrep, hosz, he3,
+                o0, disp, hopsEq, hlhs, ho0i, hext⟩ :=
               resolveBranchPacket_sound isJcc isShort cc delta hp tail
             cases ins with
             | avx _ _ _ => simp [isRelBranchInstr] at hbr
@@ -702,8 +723,8 @@ theorem encodeDirectiveAt_instr_sound
                         dsimp only [delta] at hext; rw [← hsz] at hext
                         rw [int64_pc_add_delta baseAddr curPc (encodePacket pkt).length tpc _ hext]
                         rw [hlbl sym tpc hlkp]
-                      exact ⟨x, hxd, hlen, rfl, by simpa using hic, o0, hopsEq,
-                        by rw [hdw]; exact hrel⟩
+                      exact ⟨x, hxd, hlen, ⟨hasz, hseg, hlock, hrep⟩, rfl,
+                        by simpa using hic, hosz, he3, o0, hopsEq, by rw [hdw]; exact hrel⟩
                   | jmp tgt0 =>
                     cases tgt0 with
                     | reg _ | mem _ => simp [isRelBranchInstr] at hbr
@@ -730,8 +751,8 @@ theorem encodeDirectiveAt_instr_sound
                             rw [int64_pc_add_delta baseAddr curPc (encodePacket pkt).length
                               tpc _ hext]
                             rw [hlbl sym tpc hlkp]
-                          exact ⟨x, hxd, hlen, rfl, by simpa using hic, o0, hopsEq,
-                            by rw [hdw]; exact hrel⟩
+                          exact ⟨x, hxd, hlen, ⟨hasz, hseg, hlock, hrep⟩, rfl,
+                            by simpa using hic, hosz, he3, o0, hopsEq, by rw [hdw]; exact hrel⟩
                   | _ => simp [isRelBranchInstr] at hbr
       | inr delta =>
         dsimp only at h
@@ -749,7 +770,8 @@ theorem encodeDirectiveAt_instr_sound
             · split <;> decide
           refine ⟨⟨by simp only [bind, Except.bind, hsz, len, isShort],
             hb1⟩, fun tail => ?_⟩
-          obtain ⟨_, x, hxd, hlen, hic, hdw, o0, disp, hopsEq, hlhs, ho0i, hext⟩ :=
+          obtain ⟨_, x, hxd, hlen, hic, hdw, hasz, hseg, hlock, hrep, hosz, he3,
+              o0, disp, hopsEq, hlhs, ho0i, hext⟩ :=
             resolveBranchPacket_sound isJcc isShort cc delta hp tail
           cases ins with
           | avx _ _ _ => simp [isRelBranchInstr] at hbr
@@ -788,8 +810,8 @@ theorem encodeDirectiveAt_instr_sound
                           refine ⟨hlhs, (by cases isShort <;> simp), disp, ho0i, ?_⟩
                           rw [hel]
                           exact ⟨v, hev, hext⟩
-                        exact ⟨x, hxd, hlen, rfl, by simpa using hic, o0, hopsEq,
-                          by rw [hdw]; exact hrel⟩
+                        exact ⟨x, hxd, hlen, ⟨hasz, hseg, hlock, hrep⟩, rfl,
+                          by simpa using hic, hosz, he3, o0, hopsEq, by rw [hdw]; exact hrel⟩
                 | _ => simp [isRelBranchInstr] at hbr
   | none =>
     rw [hbr] at h
@@ -821,7 +843,8 @@ theorem encodeDirectiveAt_instr_sound
               have hb1 : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 := by
                 rw [hsz]; decide
               refine ⟨⟨by simp only [bind, Except.bind, pkt, hsz], hb1⟩, fun tail => ?_⟩
-              obtain ⟨_, x, hxd, hlen, hic, hdw, o0, disp, hopsEq, hlhs, ho0i, hext⟩ :=
+              obtain ⟨_, x, hxd, hlen, hic, hdw, hasz, hseg, hlock, hrep, hosz, he3,
+                  o0, disp, hopsEq, hlhs, ho0i, hext⟩ :=
                 encodeCallRel32_sound delta hc32 tail
               cases ins with
               | avx _ _ _ => simp [isRelCallInstr] at hrc
@@ -859,8 +882,8 @@ theorem encodeDirectiveAt_instr_sound
                                 hext]
                               rw [hlbl l0 tpc hlkp]
                             dsimp only [pkt] at hrel
-                            exact ⟨x, hxd, hlen, rfl, hic, hdw, o0, hopsEq,
-                              by rw [hdw]; exact hrel⟩
+                            exact ⟨x, hxd, hlen, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hdw,
+                              hosz, he3, o0, hopsEq, by rw [hdw]; exact hrel⟩
                     | _ => simp [isRelCallInstr] at hrc
         | inr delta =>
           dsimp only at h
@@ -876,7 +899,8 @@ theorem encodeDirectiveAt_instr_sound
             have hb1 : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 := by
               rw [hsz]; decide
             refine ⟨⟨by simp only [bind, Except.bind, pkt, hsz], hb1⟩, fun tail => ?_⟩
-            obtain ⟨_, x, hxd, hlen, hic, hdw, o0, disp, hopsEq, hlhs, ho0i, hext⟩ :=
+            obtain ⟨_, x, hxd, hlen, hic, hdw, hasz, hseg, hlock, hrep, hosz, he3,
+                o0, disp, hopsEq, hlhs, ho0i, hext⟩ :=
               encodeCallRel32_sound delta hc32 tail
             cases ins with
             | avx _ _ _ => simp [isRelCallInstr] at hrc
@@ -911,8 +935,8 @@ theorem encodeDirectiveAt_instr_sound
                             refine ⟨hlhs, Or.inr rfl, disp, ho0i, ?_⟩
                             rw [hel]; exact ⟨v, hev, hext⟩
                           dsimp only [pkt] at hrel
-                          exact ⟨x, hxd, hlen, rfl, hic, hdw, o0, hopsEq,
-                            by rw [hdw]; exact hrel⟩
+                          exact ⟨x, hxd, hlen, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hdw,
+                            hosz, he3, o0, hopsEq, by rw [hdw]; exact hrel⟩
                   | _ => simp [isRelCallInstr] at hrc
     | none =>
       rw [hrc] at h; dsimp only [bind, Except.bind] at h ⊢

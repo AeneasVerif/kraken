@@ -372,6 +372,245 @@ private meta def compileCorpus (tag : String) (m : LeanQbe.T.Module) : IO _root_
   | .ok dirs => pure (dirs ++ m.exits.map x64Target.frame.label)
   | .error e => throw <| IO.userError s!"{tag}: Driver.compileFns failed: {e}"
 
+/-! ## 4. Negative Kernel Regression Tests (`¬ XedKrakenDecodeRel`) -/
+
+private def chunkBlocksIclassOk (c : List (String × List String)) : Bool :=
+  c.all fun p =>
+    match p.2 with
+    | [] => false
+    | a :: rest =>
+      rawBlockNoNewline (a :: rest) &&
+      match parseXedLinesAux "" "" none none [] ((a :: rest).map (·.toByteArray.data.toList)) with
+      | .ok forms => forms.all (·.iclass == p.1)
+      | .error _ => true
+
+private theorem xedChunk0_ic : chunkBlocksIclassOk xedBlocksAluRawChunk0 = true := by decide
+private theorem xedChunk1_ic : chunkBlocksIclassOk xedBlocksAluRawChunk1 = true := by decide
+private theorem xedChunk2_ic : chunkBlocksIclassOk xedBlocksAluRawChunk2 = true := by decide
+private theorem xedChunk3_ic : chunkBlocksIclassOk xedBlocksAluRawChunk3 = true := by decide
+private theorem xedChunk4_ic : chunkBlocksIclassOk xedBlocksAluRawChunk4 = true := by decide
+private theorem xedChunk5_ic : chunkBlocksIclassOk xedBlocksAluRawChunk5 = true := by decide
+private theorem xedChunk6_ic : chunkBlocksIclassOk xedBlocksCcRawChunk0 = true := by decide
+private theorem xedChunk7_ic : chunkBlocksIclassOk xedBlocksCcRawChunk1 = true := by decide
+private theorem xedChunk8_ic : chunkBlocksIclassOk xedBlocksCcRawChunk2 = true := by decide
+private theorem xedChunk9_ic : chunkBlocksIclassOk xedBlocksCcRawChunk3 = true := by decide
+private theorem xedChunk10_ic : chunkBlocksIclassOk xedBlocksMisc1RawChunk0 = true := by decide
+private theorem xedChunk11_ic : chunkBlocksIclassOk xedBlocksMisc1RawChunk1 = true := by decide
+private theorem xedChunk12_ic : chunkBlocksIclassOk xedBlocksMisc1RawChunk2 = true := by decide
+private theorem xedChunk13_ic : chunkBlocksIclassOk xedBlocksMisc1RawChunk3 = true := by decide
+private theorem xedChunk14_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk0 = true := by decide
+private theorem xedChunk15_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk1 = true := by decide
+private theorem xedChunk16_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk2 = true := by decide
+private theorem xedChunk17_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk3 = true := by decide
+
+private theorem xedSubsetRawChunks_ic_ok :
+    xedSubsetRawChunks.all chunkBlocksIclassOk = true := by
+  simp only [xedSubsetRawChunks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
+  exact ⟨xedChunk0_ic, xedChunk1_ic, xedChunk2_ic, xedChunk3_ic, xedChunk4_ic, xedChunk5_ic,
+    xedChunk6_ic, xedChunk7_ic, xedChunk8_ic, xedChunk9_ic, xedChunk10_ic, xedChunk11_ic,
+    xedChunk12_ic, xedChunk13_ic, xedChunk14_ic, xedChunk15_ic, xedChunk16_ic, xedChunk17_ic⟩
+
+private theorem xedSubsetBlocks_rawEntry {bi : Nat} (hlt : bi < xedSubsetBlocks.size) :
+    ∃ (chunk : List (String × List String)) (ic : String) (a : String) (rest : List String),
+      chunk ∈ xedSubsetRawChunks ∧ (ic, a :: rest) ∈ chunk ∧
+      rawBlockNoNewline (a :: rest) = true ∧
+      (xedSubsetBlocks[bi]'hlt) = (ic, xedJoinLines (a :: rest)) := by
+  have hltL : bi < (xedSubsetRawChunks.flatten.map fun p => (p.1, xedJoinLines p.2)).length := hlt
+  have hmem : (xedSubsetRawChunks.flatten.map fun p => (p.1, xedJoinLines p.2))[bi]'hltL ∈
+      xedSubsetRawChunks.flatten.map fun p => (p.1, xedJoinLines p.2) := List.getElem_mem hltL
+  simp only [List.mem_map, List.mem_flatten] at hmem
+  rcases hmem with ⟨⟨ic, lines⟩, ⟨chunk, hchunk, hmemC⟩, heq⟩
+  have hcb := List.all_eq_true.mp xedSubsetRawChunks_ic_ok chunk hchunk
+  have hp := List.all_eq_true.mp hcb (ic, lines) hmemC
+  cases lines with
+  | nil => cases hp
+  | cons a rest =>
+    simp only [Bool.and_eq_true] at hp
+    refine ⟨chunk, ic, a, rest, hchunk, hmemC, hp.1, ?_⟩
+    have hidx : (xedSubsetBlocks[bi]'hlt) =
+        (xedSubsetRawChunks.flatten.map fun p => (p.1, xedJoinLines p.2))[bi]'hltL := rfl
+    rw [hidx, ← heq]
+
+private def checkBlockLinesIc (bytes : ByteArray) (ic : String)
+    (bad : XedDecodedInst → Bool) (p : String × List String) : Bool :=
+  if p.1 != ic then true
+  else match p.2 with
+  | [] => true
+  | a :: rest =>
+    match evalSpinePrefix bytes with
+    | none => true
+    | some (sp, mp, env₁, off₀) =>
+      match parseXedLinesAux "" "" none none [] ((a :: rest).map (·.toByteArray.data.toList)) with
+      | .error _ => true
+      | .ok forms =>
+        forms.all fun form =>
+          match matchFormAt form sp mp env₁ bytes off₀ with
+          | none => true
+          | some (env₂, len) =>
+            if 1 ≤ len && len ≤ 15 && len ≤ bytes.size then
+              bad { len, iclass := form.iclass, iform := form.iform,
+                    env := env₂, ops := evalFormOperands form env₂ }
+            else true
+
+private def xedDecodesCheckIc (bytes : ByteArray) (ic : String)
+    (bad : XedDecodedInst → Bool) : Bool :=
+  xedSubsetRawChunks.all (·.all (checkBlockLinesIc bytes ic bad))
+
+private theorem xedDecodesCheckIc_sound {bytes : ByteArray} {ic : String}
+    {bad : XedDecodedInst → Bool}
+    (hok : xedDecodesCheckIc bytes ic bad = true) {x : XedDecodedInst}
+    (hxd : XedDecodes bytes x) (hic : x.iclass = ic) : bad x = true := by
+  cases hxd with
+  | @mk bi hlt forms form sp mp off₀ len env₁ env₂ hp hf hev hm hl1 hl15 hsz =>
+    dsimp only at hic
+    obtain ⟨chunk, ic0, a, rest, hchunk, hmemC, hno, hblkEq⟩ := xedSubsetBlocks_rawEntry hlt
+    have hcb := List.all_eq_true.mp xedSubsetRawChunks_ic_ok chunk hchunk
+    have hpc := List.all_eq_true.mp hcb (ic0, a :: rest) hmemC
+    simp only [Bool.and_eq_true] at hpc
+    have hpAux : parseXedBlock (xedSubsetBlocks[bi]'hlt).2 =
+        parseXedLinesAux "" "" none none [] ((a :: rest).map (·.toByteArray.data.toList)) := by
+      rw [hblkEq]; exact parseXedBlock_xedJoinLines a rest (by simpa [rawBlockNoNewline] using hno)
+    rw [hp] at hpAux
+    have hformIc : (form.iclass == ic0) = true := by
+      have hp2 := hpc.2; rw [← hpAux] at hp2
+      exact List.all_eq_true.mp hp2 form hf
+    have hic0 : ic0 = ic := (beq_iff_eq.mp hformIc).symm.trans hic
+    have hchk := List.all_eq_true.mp (List.all_eq_true.mp hok chunk hchunk) (ic0, a :: rest) hmemC
+    unfold checkBlockLinesIc at hchk
+    have hne : (ic0 != ic) = false := by simp [bne, hic0]
+    dsimp only at hchk
+    simp only [hne, Bool.false_eq_true, ↓reduceIte, hev] at hchk
+    rw [← hpAux] at hchk
+    have hfm := List.all_eq_true.mp hchk form hf
+    rw [hm] at hfm; dsimp only at hfm
+    simp only [hl1, hl15, hsz, Bool.and_self, decide_true, ↓reduceIte] at hfm
+    exact hfm
+
+private def negRaxMem : AddrExpr := { base := some (.reg .rax), idx := none, disp := .int64 0 }
+private def negRsiMem : AddrExpr := { base := some (.reg .rsi), idx := none, disp := .int64 0 }
+
+private def badFirstMemNotV (x : XedDecodedInst) : Bool :=
+  match x.ops.filter (fun o => o.vis != "SUPP") with
+  | o0 :: _ => o0.width != "v"
+  | [] => true
+
+private def badEoszNot3 (x : XedDecodedInst) : Bool := x.env.get "EOSZ" != 3
+
+private def badSecondOpNotB (x : XedDecodedInst) : Bool :=
+  match x.ops.filter (fun o => o.vis != "SUPP") with
+  | [_, o1] => o1.width != "b"
+  | _ => true
+
+private def badPrefixOrOsz (x : XedDecodedInst) : Bool :=
+  x.env.get "ASZ" != 0 || x.env.get "SEG_OVD" != 0 ||
+  x.env.get "LOCK" != 0 || x.env.get "OSZ" != 0
+
+theorem neg_not_byte_as_w64 : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0xF6, 0x10] sz
+      (.regular .W64 .W64 (.not (.mem negRaxMem))) pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0xF6, 0x10]) (ic := "NOT")
+    (bad := badFirstMemNotV) (by decide) hxd hxm.2.2.1
+  rcases hxm.2.2.2.2 with ⟨o0, hops, _, _, _, hmw⟩
+  simp only [badFirstMemNotV, hops, hmw.1] at hbad; cases hbad
+
+theorem neg_not_dword_as_w64 : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0xF7, 0x10] sz
+      (.regular .W64 .W64 (.not (.mem negRaxMem))) pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0xF7, 0x10]) (ic := "NOT")
+    (bad := badEoszNot3) (by decide) hxd hxm.2.2.1
+  rcases hxm.2.2.2.2 with ⟨o0, _, _, _, _, hmw⟩
+  simp only [badEoszNot3, hmw.2] at hbad; cases hbad
+
+theorem neg_shl_byte_as_w64 : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0xD2, 0x20] sz
+      (.regular .W64 .W64 (.shl (.mem negRaxMem) .cl)) pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0xD2, 0x20]) (ic := "SHL")
+    (bad := badFirstMemNotV) (by decide) hxd hxm.2.2.1
+  rcases hxm.2.2.2.2 with ⟨o0, _, hops, ⟨_, _, _, hmw⟩, _⟩
+  simp only [badFirstMemNotV, hops, hmw.1] at hbad; cases hbad
+
+theorem neg_add_dword_as_w64 : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0x83, 0x00, 0x01] sz
+      (.regular .W64 .W64 (.add (.mem negRaxMem) (.imm (.int64 1)))) pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0x83, 0x00, 0x01]) (ic := "ADD")
+    (bad := badEoszNot3) (by decide) hxd hxm.2.2.1
+  rcases hxm.2.2.2.2 with ⟨o0, _, _, ⟨_, _, _, hmw⟩, _⟩
+  simp only [badEoszNot3, hmw.2] at hbad; cases hbad
+
+theorem neg_mov_dword_as_w64 : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0xC7, 0x00, 0x01, 0x00, 0x00, 0x00] sz
+      (.regular .W64 .W64 (.mov (.mem negRaxMem) (.imm (.int64 1)))) pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound
+    (bytes := ByteArray.mk #[0xC7, 0x00, 0x01, 0x00, 0x00, 0x00]) (ic := "MOV")
+    (bad := badEoszNot3) (by decide) hxd hxm.2.2.1
+  rcases hxm.2.2.2.2 with ⟨o0, _, _, ⟨_, _, _, hmw⟩, _⟩
+  simp only [badEoszNot3, hmw.2] at hbad; cases hbad
+
+theorem neg_movsx_word_as_w8 : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0x48, 0x0F, 0xBF, 0x06] sz
+      (.regular .W64 .W64 (.movsx (w' := .W8) (.reg (.low .rax .W64)) (.mem negRsiMem)))
+      pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound
+    (bytes := ByteArray.mk #[0x48, 0x0F, 0xBF, 0x06]) (ic := "MOVSX")
+    (bad := badSecondOpNotB) (by decide) hxd hxm.2.2.2.1
+  rcases hxm.2.2.2.2.2 with ⟨o0, o1, hops, _, _, m, _, _, hmw⟩
+  have hmw' : o1.width = "b" := hmw
+  simp only [badSecondOpNotB, hops] at hbad
+  rw [hmw'] at hbad
+  cases hbad
+
+theorem neg_call_osz_prefix : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0x66, 0xFF, 0x10] sz
+      (.regular .W64 .W64 (.call (.mem negRaxMem))) pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0x66, 0xFF, 0x10])
+    (ic := "CALL_NEAR") (bad := badPrefixOrOsz) (by decide) hxd hxm.2.2.2.1
+  rcases hxm.2.1 with ⟨h1, h2, h3, _⟩
+  have h4 := hxm.2.2.2.2.1
+  simp only [badPrefixOrOsz, h1, h2, h3, h4] at hbad; cases hbad
+
+theorem neg_mov_asz_prefix : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0x67, 0x48, 0x8B, 0x00] sz
+      (.regular .W64 .W64 (.mov (.reg (.low .rax .W64)) (.regOrMem (.mem negRaxMem))))
+      pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound
+    (bytes := ByteArray.mk #[0x67, 0x48, 0x8B, 0x00]) (ic := "MOV")
+    (bad := badPrefixOrOsz) (by decide) hxd hxm.2.2.1
+  rcases hxm.2.1 with ⟨h1, h2, h3, _⟩
+  have h4 := hxm.2.2.2.1
+  simp only [badPrefixOrOsz, h1, h2, h3, h4] at hbad; cases hbad
+
+theorem neg_mov_seg_prefix : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0x64, 0x48, 0x8B, 0x00] sz
+      (.regular .W64 .W64 (.mov (.reg (.low .rax .W64)) (.regOrMem (.mem negRaxMem))))
+      pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound
+    (bytes := ByteArray.mk #[0x64, 0x48, 0x8B, 0x00]) (ic := "MOV")
+    (bad := badPrefixOrOsz) (by decide) hxd hxm.2.2.1
+  rcases hxm.2.1 with ⟨h1, h2, h3, _⟩
+  have h4 := hxm.2.2.2.1
+  simp only [badPrefixOrOsz, h1, h2, h3, h4] at hbad; cases hbad
+
+theorem neg_mov_lock_prefix : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0xF0, 0x48, 0x8B, 0x00] sz
+      (.regular .W64 .W64 (.mov (.reg (.low .rax .W64)) (.regOrMem (.mem negRaxMem))))
+      pc labels := by
+  intro pc sz labels ⟨x, hxd, hxm⟩
+  have hbad := xedDecodesCheckIc_sound
+    (bytes := ByteArray.mk #[0xF0, 0x48, 0x8B, 0x00]) (ic := "MOV")
+    (bad := badPrefixOrOsz) (by decide) hxd hxm.2.2.1
+  rcases hxm.2.1 with ⟨h1, h2, h3, _⟩
+  have h4 := hxm.2.2.2.1
+  simp only [badPrefixOrOsz, h1, h2, h3, h4] at hbad; cases hbad
+
 run_meta do
   checkVerbatimXedBlocks
   checkCodeBlobRoundtripAndRelax
@@ -397,6 +636,16 @@ run_meta do
     , ``LeanQbe.T.Amd64.AsmV2.linkedCertScc_codeBlob_sound
     , ``LeanQbeTest.T.Amd64AsmV2Test.x64V2Cert_codeBlob_sound
     , ``LeanQbeTest.T.Amd64AsmV2Test.x64V2Scc_codeBlob_sound
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_not_byte_as_w64
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_not_dword_as_w64
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_shl_byte_as_w64
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_add_dword_as_w64
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_dword_as_w64
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_movsx_word_as_w8
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_call_osz_prefix
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_asz_prefix
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_seg_prefix
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_lock_prefix
     ]
   let env ← getEnv
   checkNoForbiddenMods "Amd64AsmV2Test" env.header.moduleNames
