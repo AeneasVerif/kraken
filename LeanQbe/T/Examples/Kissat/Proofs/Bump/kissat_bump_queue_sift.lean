@@ -172,20 +172,13 @@ public theorem kissat_bump_queue_sift_wp (Γ : Env) :
       have hsh_lt : (root <<< (1 : Nat)).toNat = 2 * root.toNat :=
         bv64_shl1_toNat (by omega)
       have hch_lt : ((root <<< (1 : Nat)) + 1#64).toNat = 2 * root.toNat + 1 := by
-        rw [BitVec.toNat_add, hsh_lt]
-        simp [Nat.mod_eq_of_lt (by omega : 2 * root.toNat + 1 < 2 ^ 64)]
+        grind (instances := 0)
       sym =>
         fsteps_nogrp
         · ftactic =>
             exact hQ ana1 m1 ⟨hlen1, hpm1, htail1, hcov1⟩ hm1
         · ftactic =>
-            have hch_n : 2 * root.toNat + 1 < n.toNat := by
-              have h1 :
-                  ¬ n.toNat ≤ ((root <<< (1 : Nat)).toNat + (1#64 : BitVec 64).toNat) % 2 ^ 64 :=
-                hc
-              rw [hsh_lt] at h1
-              change ¬ n.toNat ≤ (2 * root.toNat + 1) % 2 ^ 64 at h1
-              omega
+            have hch_n : 2 * root.toNat + 1 < n.toNat := by grind (instances := 0)
             have hrt_n : root.toNat < n.toNat := by omega
             have hch_ana1 : ((root <<< (1 : Nat)) + 1#64).toNat < ana1.length := by omega
             let ch0 := (root <<< (1 : Nat)) + 1#64
@@ -254,19 +247,8 @@ public theorem kissat_bump_queue_sift_wp (Γ : Env) :
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              have hch0_nat : ch0.toNat = 2 * root.toNat + 1 := hch_lt
                               have hch1_n : (ch0 + 1#64).toNat < n.toNat := by
-                                have h1 : ((root <<< (1 : Nat)).toNat + (1#64 : BitVec 64).toNat +
-                                    (1#64 : BitVec 64).toNat) % 2 ^ 64 < n.toNat := hc
-                                rw [hsh_lt] at h1
-                                have hlt2 : 2 * root.toNat + 1 + 1 < 2 ^ 64 := by
-                                  have := n.isLt; omega
-                                change (2 * root.toNat + 1 + 1) % 2 ^ 64 < n.toNat at h1
-                                rw [Nat.mod_eq_of_lt hlt2] at h1
-                                rw [BitVec.toNat_add, hch0_nat]
-                                change (2 * root.toNat + 1 + 1) % 2 ^ 64 < n.toNat
-                                rw [Nat.mod_eq_of_lt hlt2]
-                                exact h1
+                                grind (instances := 0)
                               have hch1_ana1 : (ch0 + 1#64).toNat < ana1.length := by omega
                               sym =>
                                 fsteps_nogrp
@@ -290,23 +272,12 @@ public theorem kissat_bump_queue_sift_wp (Γ : Env) :
                                             fsteps_nogrp
                                             ftactic => exact ⟨hm4, h1, h2⟩
                                         · intro Jcmp hJcmp
-                                          have hch0_nat : ch0.toNat = 2 * root.toNat + 1 := hch_lt
-                                          have hch0_p1 :
-                                              (ch0 + 1#64).toNat = 2 * root.toNat + 2 := by
-                                            rw [BitVec.toNat_add, hch0_nat,
-                                              show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                              Nat.mod_eq_of_lt (by have := n.isLt; omega :
-                                                2 * root.toNat + 2 < 2 ^ 64)]
                                           sym =>
                                             fsteps_nogrp
                                             · ftactic =>
-                                                refine ⟨rfl, hch1_n, ?_⟩
-                                                change root.toNat < (ch0 + 1#64).toNat
-                                                rw [hch0_p1]; omega
+                                                exact ⟨rfl, hch1_n, by grind (instances := 0)⟩
                                             · ftactic =>
-                                                refine ⟨rfl, hch0_n, ?_⟩
-                                                change root.toNat < ch0.toNat
-                                                rw [hch0_nat]; omega
+                                                exact ⟨rfl, hch0_n, by grind (instances := 0)⟩
                                   · intro Jqc1 hJqc1
                                     let ac1 := ana1[(ch0 + 1#64).toNat]'hch1_ana1
                                     have hac1_cv : ac1.toNat < cv.toNat := by
@@ -319,10 +290,7 @@ public theorem kissat_bump_queue_sift_wp (Γ : Env) :
                                       fsteps_nogrp
                                       · ftactic => rfl
                                       · ftactic => rfl
-                          · ftactic =>
-                              refine ⟨rfl, hch0_n, ?_⟩
-                              change root.toNat < ch0.toNat
-                              rw [hch_lt]; omega
+                          · ftactic => exact ⟨rfl, hch0_n, by grind (instances := 0)⟩
                 · intro Jqc0 hJqc0
                   let ac0 := ana1[ch0.toNat]'hch_ana1
                   have hac0_cv : ac0.toNat < cv.toNat := by

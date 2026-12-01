@@ -102,13 +102,10 @@ private theorem tr_lit_push_bounds {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hmv_lt := hmv ▸ hu.bounds.max_vars_lt
   unfold dimacsBound at hmv_lt
   have hte_bv : h.trail_end.toNat < 2 ^ 64 := by omega
-  have hot_bv : (BitVec.ofNat 32 ot).toNat = ot := tr_bv32_ofNat_eq (by omega)
-  have hsw : (BitVec.setWidth 64 (BitVec.ofNat 32 ot)).toNat = ot := by
-    rw [tr_bv32_setWidth64, hot_bv]
   have hsw_not : (BitVec.setWidth 64 ((BitVec.ofNat 32 ot) ^^^ 1#32)).toNat = ot ^^^ 1 := by
-    rw [tr_bv32_setWidth64, tr_bv32_xor1, hot_bv]
+    apply Nat.eq_of_testBit_eq; intro i; cases i <;> simp <;> grind
   have hnot_lt : ot ^^^ 1 < 2 * h_pre.cur_vars.toNat := litNeg_lt_two_mul hot
-  exact ⟨hte_lt, by omega, by omega, by omega, hsw, hsw_not, ⟨hte_bv, by bv_omega⟩, hpush⟩
+  exact ⟨hte_lt, by omega, by omega, by omega, by grind, hsw_not, ⟨hte_bv, by grind⟩, hpush⟩
 
 private theorem tr_lit_push_watch_mono {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {nql wp rem nt : Nat} {vals' : List (BitVec 8)} {trl' : List (BitVec 32)} {te' : BitVec 64}
@@ -552,7 +549,7 @@ private theorem tr_lit_bfs_bin_wp {Γ : Env} {hp : BitVec 64}
                       c0_hsteps_nogrp
                       · rw [← litMem_hdr_swap hp hu_w.hdr_eq] at hm_w
                         have h_mod : (ww &&& 2147483647).toNat % 2 ^ 64 = other.toNat := by
-                          dsimp only [other]; bv_omega
+                          grind (instances := 0)
                         have hot_z_sxt :
                             (vs_w.values[other.toNat]'hot_vlen |>.signExtend 32) = 0#32 := by
                           simpa only [h_mod] using
@@ -573,7 +570,7 @@ private theorem tr_lit_bfs_bin_wp {Γ : Env} {hp : BitVec 64}
                         have hpush_te :
                             (h_w.set_trail_end (h_w.trail_end + 1#64)).trail_end.toNat =
                               h_w.trail_end.toNat + 1 := by
-                          change (h_w.trail_end + 1#64).toNat = _; bv_omega
+                          change (h_w.trail_end + 1#64).toNat = _; grind (instances := 0)
                         rw [litMem_hdr_swap hp hu_w.hdr_eq] at hm_w
                         dsimp only
                         sym =>
@@ -590,8 +587,7 @@ private theorem tr_lit_bfs_bin_wp {Γ : Env} {hp : BitVec 64}
                               · have hmv_lt := hb_l.bounds.max_vars_lt
                                 unfold dimacsBound at hmv_lt
                                 have := hb_l.bounds.cur_vars_le; bv_omega
-                              · exact BitVec.eq_of_toNat_eq (by
-                                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+                              · exact BitVec.eq_of_toNat_eq (by grind (instances := 0))
                             rw [hpk2_eq, hpk3_eq] at hm_cur
                             exact hJp (_, _) _ ⟨hpush, by rw [hpush_te]; omega,
                               Nat.le_trans hte_mono (by rw [hpush_te]; omega),
@@ -608,7 +604,7 @@ private theorem tr_lit_bfs_bin_wp {Γ : Env} {hp : BitVec 64}
                     exfalso
                     have hlt_p13 : (ww &&& 2147483647).toNat % 2 ^ 64 < p_13_v.toNat := by
                       have h_mod : (ww &&& 2147483647).toNat % 2 ^ 64 = other.toNat := by
-                        dsimp only [other]; bv_omega
+                        grind (instances := 0)
                       rw [h_mod]; exact hp13.symm ▸ (hb_l.cur_vars_eq ▸ hot_lt_w)
                     exact absurd hlt_p13 (by assumption)
     · intro Jtk hJtk
@@ -767,8 +763,7 @@ public theorem tr_lit_bfs_wp {Γ : Env} {hp : BitVec 64}
                   (BitVec.setWidth 64 (vs_b.watch_vec[2 * nql.toNat]'h2n_len) +
                     BitVec.setWidth 64 (vs_b.watch_vec[2 * nql.toNat + 1]'h2n1_len)).toNat =
                   wend := by
-                rw [BitVec.toNat_add, hwoff_nat, hwsz_nat,
-                  Nat.mod_eq_of_lt (by omega)]
+                grind (instances := 0)
               rw [litMem_eq_unroll hp hu_w.hdr_eq] at hm_w
               sym =>
                 fsteps_nogrp
@@ -785,11 +780,7 @@ public theorem tr_lit_bfs_wp {Γ : Env} {hp : BitVec 64}
                         + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * nql.toNat + 1 := by
                       simp only [hq_idx', hql_eq]; rw [show ql ^^^ 1#32 = nql from rfl]; bv_omega
                     have hwp_lt : wp.toNat < wend := by
-                      have hc' := hc; simp only [hi0', hi1'] at hc'
-                      rw [← tr_bv32_setWidth64 (vs_b.watch_vec[2 * nql.toNat]'h2n_len),
-                        ← tr_bv32_setWidth64 (vs_b.watch_vec[2 * nql.toNat + 1]'h2n1_len),
-                        hwoff_nat, hwsz_nat, Nat.mod_eq_of_lt (by omega)] at hc'
-                      exact hc'
+                      have hc' := hc; grind (instances := 0)
                     have hwp_wlen : wp.toNat < vs_w.watch_stk.length := by
                       change wp.toNat < (vs_w.get .watch_stk).length
                       rw [hu_w.lens .watch_stk (by decide)]; simp only [expectedArrLen]

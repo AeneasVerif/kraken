@@ -40,53 +40,35 @@ open LeanQbe.T.Examples.Kissat.Spec.Decide
 /-! ## 1. Pure BitVec, Arithmetic & Indexing Helpers -/
 
 public theorem bv8_sext32_eq_zero (x : BitVec 8) (h : x.signExtend 32 = 0#32) : x = 0#8 := by
-  ext i hi
-  have h1 := congrArg (·[i]) h
-  simpa [BitVec.getElem_signExtend, hi, show i < 32 by omega] using h1
+  grind
 
 public theorem bv64_shl1_toNat_lt {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show 2 ^ 1 = 2 from rfl,
-    show x.toNat * 2 = 2 * x.toNat by omega, Nat.mod_eq_of_lt h]
+  grind
 
 public theorem bv32_setWidth64_toNat (x : BitVec 32) :
     (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+  grind
 
 public theorem bv32_ofNat_lt32 {n : Nat} (hn : n < 2 ^ 32) :
     (BitVec.ofNat 32 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+  grind
 
 public theorem bv64_ofNat_lt64 {n : Nat} (hn : n < 2 ^ 64) :
     (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+  grind
 
 public theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
     (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
+  grind
 
 public theorem bv32_lit_even {ch : BitVec 64} (hlt : ch.toNat < 2 ^ 30) :
     ((ch <<< (1 : Nat)).setWidth 32).toNat = 2 * ch.toNat := by
-  have h1 : (ch <<< (1 : Nat)).toNat = 2 * ch.toNat := bv64_shl1_toNat_lt (by omega)
-  rw [BitVec.toNat_setWidth, h1, Nat.mod_eq_of_lt (by omega)]
+  grind
 
 public theorem bv32_lit_odd {ch : BitVec 64} (hlt : ch.toNat < 2 ^ 30) :
     (((ch <<< (1 : Nat)).setWidth 32) ||| 1#32).toNat = 2 * ch.toNat + 1 := by
-  have he : ((ch <<< (1 : Nat)).setWidth 32).toNat = 2 * ch.toNat := bv32_lit_even hlt
-  rw [BitVec.toNat_or, he, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_or]
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ k =>
-    have h1 : (2 * ch.toNat).testBit (k + 1) = ch.toNat.testBit k := by
-      rw [Nat.testBit_succ, show (2 * ch.toNat) / 2 = ch.toNat by omega]
-    have h2 : (1 : Nat).testBit (k + 1) = false := by
-      rw [Nat.testBit_succ]; simp
-    have h3 : (2 * ch.toNat + 1).testBit (k + 1) = ch.toNat.testBit k := by
-      rw [Nat.testBit_succ, show (2 * ch.toNat + 1) / 2 = ch.toNat by omega]
-    rw [h1, h2, h3, Bool.or_false]
+  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
 
 /-! ## 2. Footprint & Bounds Helpers -/
 

@@ -132,40 +132,20 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                     p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
                                                       p.toNat := by omega
                                                 have hidx_p_bv :
-                                                    (p * 4#64).toNat / 4 = p.toNat := by
-                                                  rw [BitVec.toNat_mul]
-                                                  simp only [BitVec.toNat_ofNat]; omega
+                                                    (p * 4#64).toNat / 4 = p.toNat := by grind
                                                 simp only [hidx_p, hidx_p_bv] at *
                                                 let head : BitVec 32 := ext[p.toNat]'hp_ext
                                                 let ncv : BitVec 64 :=
                                                   (head &&& 0x3FFFFFFF#32).setWidth 64
-                                                have hncv_lt : ncv.toNat < 2 ^ 30 := by
-                                                  dsimp only [ncv]
-                                                  rw [bv32_setWidth64_toNat]
-                                                  exact bv32_and_cnt_lt head
+                                                have hncv_lt : ncv.toNat < 2 ^ 30 := by grind
                                                 have hncv_le : ncv.toNat ≤ h.max_vars.toNat := by
-                                                  have h1 : (head &&& 1073741823#32).toNat %
-                                                      2 ^ 64 ≤ h.max_vars.toNat := by assumption
-                                                  have hlt := (head &&& 1073741823#32).isLt
-                                                  dsimp only [ncv]; rw [bv32_setWidth64_toNat]
-                                                  omega
+                                                  grind
                                                 have hp1ncv_eq :
                                                     (p + 1#64 + ncv).toNat =
-                                                      p.toNat + 1 + ncv.toNat := by
-                                                  bv_omega
+                                                      p.toNat + 1 + ncv.toNat := by grind
                                                 have hp1ncv_le :
                                                     p.toNat + 1 + ncv.toNat ≤
-                                                      h.extend_len.toNat := by
-                                                  have h1 :
-                                                      (p.toNat + BitVec.toNat (1#64) +
-                                                        (head &&& 1073741823#32).toNat) % 2 ^ 64 ≤
-                                                      h.extend_len.toNat := by assumption
-                                                  have hlt := (head &&& 1073741823#32).isLt
-                                                  have h1n : (1#64 : BitVec 64).toNat = 1 := rfl
-                                                  rw [h1n] at h1
-                                                  dsimp only [ncv] at hncv_le ⊢
-                                                  rw [bv32_setWidth64_toNat] at hncv_le ⊢
-                                                  omega
+                                                      h.extend_len.toNat := by grind
                                                 refine wp_loop_inv (ts := [i64])
                                                   (fun _ mz => StateInv mz)
                                                   (fun (z, ()) _ => h.max_vars.toNat - z.toNat)
@@ -431,21 +411,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
               have h0_ext : 0 < ext.length := by omega
               sym =>
                 fsteps
-                · ftactic =>
-                    refine ⟨rfl, fun _ => ⟨?_, ?_, hlen_le⟩⟩
-                    · rw [bv32_setWidth64_toNat]
-                      have h1 : (ext[0 / 4]'(by omega) &&& 536870911#32).toNat % 2 ^ 64 ≤
-                          h.max_vars.toNat := by assumption
-                      have hlt := (ext[0 / 4]'(by omega) &&& 536870911#32).isLt
-                      rwa [Nat.mod_eq_of_lt (by omega)] at h1
-                    · rw [bv32_setWidth64_toNat]
-                      have h1 : (BitVec.toNat (1#64) +
-                          (ext[0 / 4]'(by omega) &&& 536870911#32).toNat) % 2 ^ 64 ≤
-                          h.extend_len.toNat := by assumption
-                      have hlt := (ext[0 / 4]'(by omega) &&& 536870911#32).isLt
-                      have h1n : (1#64 : BitVec 64).toNat = 1 := rfl
-                      rw [h1n, Nat.mod_eq_of_lt (by omega)] at h1
-                      exact h1
+                · ftactic => exact ⟨rfl, fun _ => ⟨by grind, by grind, hlen_le⟩⟩
                 all_goals ftactic => exact ⟨rfl, fun hf => by cases hf⟩
           all_goals ftactic => exact ⟨rfl, fun hf => by cases hf⟩
 
