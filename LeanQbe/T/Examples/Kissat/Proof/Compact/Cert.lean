@@ -12,11 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Watch.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Compact
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
-import LeanQbe.T.Examples.Kissat.Proof.Compact.Wp0
-import LeanQbe.T.Examples.Kissat.Proof.Compact.WpBins
-import LeanQbe.T.Examples.Kissat.Proof.Compact.WpArena
-import LeanQbe.T.Examples.Kissat.Proof.Compact.WpCompact
 import LeanQbe.T.Examples.Kissat.Proof.Compact.ShimA
+import LeanQbe.T.Examples.Kissat.Proof.Compact.ShimB
 
 /-!
 # Segment Certificate for `Kissat.Src.Compact` (`Proof.Compact.Cert`)
@@ -50,7 +47,7 @@ theorem specs_noExit : Spec.specs.all SpecEntry.noExit = true := rfl
 
 /-- Canonical segment certificate covering all `13` functions of `Kissat.Src.Compact`. -/
 theorem cert : SegCert deps Src.Compact.fns Spec.specs := fun Γ hdeps hrows => by
-  have hArenaNext := Arena.Spec.has_kissat_arena_next hdeps.left.left.left
+  have hArenaNext := Spec.Arena.has_kissat_arena_next hdeps.left.left.left
   have hRewatch := Collect.Spec.has_kissat_rewatch_arena hdeps.left.left.right
   have hFlushTrail := PropSearch.Spec.has_kissat_flush_trail hdeps.left.right
   have hDefrag := Watch.Spec.has_kissat_defrag_vectors hdeps.right
@@ -90,20 +87,20 @@ theorem cert : SegCert deps Src.Compact.fns Spec.specs := fun Γ hdeps hrows => 
       (by unfold Spec.compactHeurSpec; exact FullContract.toSpec_xfree _)
   unfold Src.Compact.fns Spec.specs
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact SpecEntry.Impl.of (kissat_compacting_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_compact_flush_trail_wp Γ hFlushTrail)
-  · exact SpecEntry.Impl.of (kissat_compact_mark_live_wp Γ hArenaNext)
-  · exact SpecEntry.Impl.of (kissat_compact_assign_map_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_compact_record_extend_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_compact_binaries_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_compact_arena_wp Γ hArenaNext hWatchPush)
+  · exact SpecEntry.Impl.of (ShimB.kissat_compacting_impl Γ)
+  · exact SpecEntry.Impl.of (ShimB.kissat_compact_flush_trail_impl Γ hFlushTrail)
+  · exact SpecEntry.Impl.of (ShimB.kissat_compact_mark_live_impl Γ hArenaNext)
+  · exact SpecEntry.Impl.of (ShimB.kissat_compact_assign_map_impl Γ)
+  · exact SpecEntry.Impl.of (ShimB.kissat_compact_record_extend_impl Γ)
+  · exact SpecEntry.Impl.of (ShimB.kissat_compact_binaries_impl Γ)
+  · exact SpecEntry.Impl.of (ShimB.kissat_compact_arena_impl Γ hArenaNext hWatchPush)
   · exact SpecEntry.Impl.of (ShimA.kissat_compact_variables_impl Γ)
   · exact SpecEntry.Impl.of (ShimA.kissat_compact_queue_sift_impl Γ)
   · exact SpecEntry.Impl.of (ShimA.kissat_compact_queue_impl Γ hSiftQ)
   · exact SpecEntry.Impl.of (ShimA.kissat_compact_heap_sift_impl Γ)
   · exact SpecEntry.Impl.of (ShimA.kissat_compact_heap_impl Γ hSiftH)
   · exact SpecEntry.Impl.of
-      (kissat_compact_wp Γ hFl hMk hMp hRe hBn hDefrag hAr hVr hVm hHp hRewatch)
+      (ShimB.kissat_compact_impl Γ hFl hMk hMp hRe hBn hDefrag hAr hVr hVm hHp hRewatch)
 
 end
 
