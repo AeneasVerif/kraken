@@ -97,7 +97,7 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     ⟨ SpecEntry.Impl.of (kissat_congruence_find_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_merge_wp Γ hFind hAddBin)
     , SpecEntry.Impl.of (kissat_congruence_mark_trail_wp Γ hFind)
-    , SpecEntry.Impl.of (kissat_congruence_unit_fold_wp Γ hNext hAddUnit hDenseProp hMark)
+    , SpecEntry.Impl.of (kissat_congruence_unit_fold_wp Γ hAddUnit hDenseProp hMark)
     , SpecEntry.Impl.of (kissat_congruence_equiv_fold_wp Γ hFind hMerge hUnit hAddUnit hMark)
     , SpecEntry.Impl.of (kissat_congruence_emit_xor_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_has_clause_k_wp Γ)
@@ -122,8 +122,7 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     , SpecEntry.Impl.of (kissat_congruence_sift_pairs_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_sort_pairs_wp Γ hSiftPairs)
     , SpecEntry.Impl.of (kissat_congruence_forward_subsume_wp Γ hNext hAddUnit hFind hSortPairs
-        hWatchPush
-        hDenseProp)
+        hWatchPush hDenseProp)
     , SpecEntry.Impl.of (kissat_congruence_u64_sift_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_u64_sort_wp Γ hU64Sift)
     , SpecEntry.Impl.of (kissat_congruence_bsearch_u64_wp Γ)
@@ -132,7 +131,8 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     , SpecEntry.Impl.of (kissat_congruence_merge_condeq_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_extract_ites_wp Γ hCopy hExtCe hMergeCe hNext
         hWatchPush)
-    , SpecEntry.Impl.of (kissat_congruence_wp Γ hBin hUnits hIte hFid hWkl hFwd hDenseProp)
+    , SpecEntry.Impl.of (kissat_congruence_wp Γ hBin hUnits hIte hFid hWkl hFwd hDenseProp
+        hNext hWatchPush (Watch.Spec.has_kissat_defrag_vectors hWatch))
     , trivial
     ⟩
 
