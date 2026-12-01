@@ -1,6 +1,7 @@
 module
 
 public import BvDecideQbe.Config
+import BvDecideQbe.AriscaFFI
 import BvDecideQbe.JitRaw
 public import Lean.Meta.Basic
 public import Lean.Elab.DeclarationRange
@@ -622,6 +623,18 @@ def fuelOfTimeout (timeoutSec : Nat) : UInt64 :=
     else
       prod.toUInt64
 
+/-- Convert a millisecond probe duration into a deterministic `KissatFidelity` fuel budget
+(`0` yields `0`). -/
+def fuelOfMillis (timeoutMs : Nat) : UInt64 :=
+  if timeoutMs == 0 then
+    0
+  else
+    let prod := timeoutMs * (fuelPerSecond.toNat / 1000)
+    if prod >= UInt64.size then
+      UInt64.ofNat (UInt64.size - 1)
+    else
+      prod.toUInt64
+
 /-- Default Kissat fuel budget (`10` seconds). -/
 def defaultFuel : UInt64 := fuelOfTimeout 10
 
@@ -970,6 +983,33 @@ def solveBVProg (words : List Nat)
     (fuel : UInt64 := defaultFuel)
     (backend : SolverBackend := .aot) : IO VerifiedSolveResult := do
   return (← solveBVProgWithStats words initWorkBytes maxWorkBytes fuel backend).result
+
+/-- Try to certify a `BVP1` miter `Array Nat` word stream in-process via verified bundled
+`bv_solve_bytes_arisca` inside the trusted `FFI` boundary. Mints an `UnsatWitness` strictly
+iff `bv_solve_bytes_arisca` returns `20` (`AR_ACCEPT`); zero axiom forgery is possible. -/
+def solveBVProgArrayAriscaWithStats (words : Array Nat)
+    (maxWorkBytes : UInt64 := defaultMaxWorkBytes) :
+    IO (Option (UnsatWitness × Nat × Nat)) := do
+  let some progBA := packWordsArrayU32LE words
+    | return none
+  let (accepted, workUsed, attempts) ←
+    BvDecideQbe.AriscaFFI.solveBVBytesAriscaWithStats progBA maxWorkBytes
+  if accepted then
+    return some (mkUnsatWitnessArray words, workUsed, attempts)
+  else
+    return none
+
+/-- Try to certify a `BVP1` miter `List Nat` word stream in-process via verified bundled
+`bv_solve_bytes_arisca`. Returns `some witness` iff `bv_solve_bytes_arisca` returns `20`. -/
+def solveBVProgArisca (words : List Nat)
+    (maxWorkBytes : UInt64 := defaultMaxWorkBytes) : IO (Option UnsatWitness) := do
+  let some progBA := packWordsU32LE words
+    | return none
+  let accepted ← BvDecideQbe.AriscaFFI.solveBVBytesArisca progBA maxWorkBytes
+  if accepted then
+    return some (mkUnsatWitness words)
+  else
+    return none
 
 /-- Internal FFI self-test verifying CoW exclusivity (`lean_copy_sarray`), dirty-buffer
 clearing (`0x00`/`0xA5`/`0xFF`), and pointer-alias isolation (`work == prog`) without

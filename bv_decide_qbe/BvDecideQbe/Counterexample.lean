@@ -139,4 +139,75 @@ def reconstructValidatedCounterExample (expr : BVLogicalExpr) (enc : EncodedProg
     Except String (BVExpr.Assignment × Array (Expr × Bool × BVExpr.PackedBitVec)) :=
   reconstructValidatedCounterExampleCore expr enc.varTable enc.atomBase model atomsAssignment
 
+@[inline] private def splitmix64Step (s : UInt64) : UInt64 × UInt64 :=
+  let s' := s + 0x9E3779B97F4A7C15
+  let z := (s' ^^^ (s' >>> 30)) * 0xBF58476D1CE4E5B9
+  let z := (z ^^^ (z >>> 27)) * 0x94D049BB133111EB
+  (s', z ^^^ (z >>> 31))
+
+private def simPatternNat (patIdx varIdx width : Nat) : Nat := Id.run do
+  if width == 0 then
+    return 0
+  match patIdx with
+  | 0 => return 0
+  | 1 => return (1 <<< width) - 1
+  | 2 => return 1
+  | 3 => return 1 <<< (width - 1)
+  | 4 =>
+    let mut acc : Nat := 0
+    for j in [0:width] do
+      if j % 2 == 0 then acc := acc ||| (1 <<< j)
+    return acc
+  | 5 =>
+    let mut acc : Nat := 0
+    for j in [0:width] do
+      if j % 2 == 1 then acc := acc ||| (1 <<< j)
+    return acc
+  | 6 => return (varIdx + 1) % (1 <<< width)
+  | 7 => return ((1 <<< width) - 1) ^^^ ((varIdx + 1) % (1 <<< width))
+  | _ =>
+    let chunks := (width + 63) / 64
+    let mut seed : UInt64 :=
+      (patIdx.toUInt64 * 0x9E3779B97F4A7C15) ^^^ ((varIdx + 1).toUInt64 * 0xBF58476D1CE4E5B9)
+    let mut acc : Nat := 0
+    for c in [0:chunks] do
+      let (s', w64) := splitmix64Step seed
+      seed := s'
+      acc := acc ||| (w64.toNat <<< (64 * c))
+    return acc % (1 <<< width)
+
+/-- Fast deterministic 64-pattern simulation pre-check (`D3`) for nonequivalent BitVec designs.
+Returns a validated `(assignment, equations)` counterexample iff one of the deterministic
+patterns satisfies `expr` under `BVLogicalExpr.evalEfficient`. -/
+def findSimCounterExample (expr : BVLogicalExpr) (varTable : Array (Nat × Nat))
+    (atomsAssignment : Std.HashMap Nat (Nat × Expr × Bool))
+    (numPatterns : Nat := 64) :
+    Option (BVExpr.Assignment × Array (Expr × Bool × BVExpr.PackedBitVec)) := Id.run do
+  for patIdx in [0:numPatterns] do
+    let mut pairs : Array (Nat × BVExpr.PackedBitVec) := Array.emptyWithCapacity varTable.size
+    for h : k in [0:varTable.size] do
+      let (bvIdx, width) := varTable[k]
+      let val := simPatternNat patIdx k width
+      pairs := pairs.push (bvIdx, ⟨BitVec.ofNat width val⟩)
+    let assign := assignmentOfPairs pairs
+    if validateAssignment expr assign then
+      let mut seen : Std.HashMap Nat BVExpr.PackedBitVec := {}
+      let mut eqs : Array (Expr × Bool × BVExpr.PackedBitVec) := #[]
+      let mut ok := true
+      for (bvIdx, packed) in pairs do
+        if !seen.contains bvIdx then
+          seen := seen.insert bvIdx packed
+          match atomsAssignment.get? bvIdx with
+          | some (_, atomExpr, synthetic) =>
+            eqs := eqs.push (atomExpr, synthetic, packed)
+          | none =>
+            ok := false
+            break
+      if ok then
+        for (atomId, (width, atomExpr, synthetic)) in atomsAssignment do
+          if !seen.contains atomId then
+            eqs := eqs.push (atomExpr, synthetic, ⟨BitVec.ofNat width 0⟩)
+        return some (assign, eqs)
+  return none
+
 end BvDecideQbe

@@ -6,10 +6,12 @@ public import LeanQbe.T.Amd64.KissatFidelity
 /-!
 # Materialized 421-Fn Kissat UNSAT Soundness on x86-64 (`LeanQbe/Claims/X64/KissatFidelity.lean`)
 
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; UNSAT-only)**.
+
 ## Plain-English Claim
-`kissatModule` (exact syntactic translation of Kissat's C solver into `421` typed QBE IR
-functions, entry `kissat_solve_bytes`) is compiled and linked into a closed SysV x86-64
-certificate `fullCert` (`entry stack bound = 1784 B`):
+`kissatModule` (syntactic translation of Kissat's C solver into `421` typed QBE IR functions,
+entry `kissat_solve_bytes`) is compiled and linked into a closed SysV x86-64 certificate
+`fullCert` (`entry stack bound = 1784 B`):
 1. `entry_bound` & `module_fnspec`: Every one of the `421` functions in `kissatModule` satisfies
    `x64Target.Defined` and `x64Target.FnSpec` for any `[hh : Host]` whose program contains
    `fullCert.code` with unique labels (`nX = 0`), with `fullCert.bound "kissat_solve_bytes" = 1784`.
@@ -17,26 +19,29 @@ certificate `fullCert` (`entry stack bound = 1784 B`):
    with disjoint `cnfBytes`, workspace region, and `1784 B` stack returns to `ra` preserving
    callee-saved registers and heap framing with `%rax ∈ {0#64, 10#64, 20#64}`, and whenever
    `%rax = 20#64`, `parseDimacs cnfBytes = some cnf` with `cnf.Unsat`.
-3. `run_unsat`: Unconditional closed concrete machine execution on `fullCert.host` starting at
-   `kissat_solve_bytes` on `nvM6UnsatBytes` terminates at `x64Init.ra0` with `%rax = 20#64` and
-   proves `nvM6UnsatCnf.Unsat`.
+3. `run_unsat`: Unconditional closed concrete Kraken run on `fullCert.host` (`x64UniformLayout`)
+   starting at `kissat_solve_bytes` on `nvM6UnsatBytes` (`(x1) ∧ (¬x1)`) terminates at `x64Init.ra0`
+   with `%rax = 20#64` and proves `nvM6UnsatCnf.Unsat`.
 
 ## Trusted Definitions (TCB)
 * DIMACS parser & CNF semantics (`parseDimacs`, `CNF.Unsat`) (`Kissat.Ref`, `Std.Sat`).
-* x86-64 target, ABI, and machine semantics (`x64Target`, `x64Init`, `Host`, `step1`, `Eventually`).
+* x86-64 target, ABI, and Kraken assembly semantics (`x64Target`, `x64Init`, `Host`, `step1`,
+  `Eventually`).
 * Syntactic source module and specification (`kissatModule`, `fullCert`, `fullEnv`).
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
+## Explicit Non-Claims / Known Gaps
 * **UNSAT-only soundness**: Return codes `0#64` (unknown/out-of-fuel) and `10#64` (SAT) carry no
   satisfiability or model witness in `fullCert` (see `KissatPlain.lean` for the 59-fn dual SAT+UNSAT
   solver).
-* **Abstract machine placement vs ELF/JIT emission**: `module_fnspec`, `solve_bytes_unsat_x64`,
-  and `unsat_correct` quantify over an arbitrary `[hh : Host]` satisfying `fullCert.code.IsInfixAt`
-  and `Host.LabelsUnique`; `run_unsat` uses uniform-layout `fullCert.host`. Assembled machine
-  bytes and ELF/JIT loading are proved in `AsmAndJit.lean` modulo `M0DecodeRel`,
-  `loopAlign = false` (`H2` in `bv_decide_qbe`), and `O1–O6`, while `bv_decide_qbe` still uses
-  `_leanqbe.bv_solve.ax` (`H3`).
-* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+* **Parse-time unit-forced NV witness**: `run_unsat` uses `(x1) ∧ (¬x1)` (`nvM6UnsatBytes`), which
+  triggers `UnitUnsatForced` at DIMACS parse time without entering CDCL search/conflict analysis.
+* **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**:
+  `module_fnspec`, `solve_bytes_unsat_x64`, and `unsat_correct` quantify over `[hh : Host]`
+  directives (`IsInfixAt`, `LabelsUnique`); `run_unsat` fixes uniform-layout `fullCert.host`.
+  Static byte-image/JIT bridges are in `AsmAndJit.lean`, while `bv_decide_qbe` still uses
+  `_leanqbe.bv_solve.ax` outside `fullCert`.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -64,7 +69,7 @@ public theorem x64Target_Defined_def (h : _root_.Host) (l : Sym) :
 public theorem x64Target_Exit_def (sp : BitVec 64) (n : Nat) :
     x64Target.Exit sp n = region (sp - BitVec.ofNat 64 n) (n + 8) := rfl
 
-/-- `x64Target.FnSpec h sym spec n nX`: machine-code execution satisfies `spec` on valid SysV
+/-- `x64Target.FnSpec h sym spec n nX`: Kraken assembly-level execution satisfies `spec` on SysV
 entry states with `n`-byte stack + frame `R`, returning via `Q` or exiting cleanly via `X`. -/
 public theorem x64Target_FnSpec_def (h : _root_.Host) (sym : Sym) {as bs : List Ty}
     (spec : Spec as bs) (n nX : Nat) :
@@ -204,16 +209,49 @@ theorem run_unsat :
 
 end
 
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.x64Target_Defined_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.x64Target_Defined_def
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.x64Target_Exit_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.x64Target_Exit_def
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.x64Target_FnSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.x64Target_FnSpec_def
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.SolveBytesPost_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.SolveBytesPost_def
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.solveBytesSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.solveBytesSpec_def
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.fullEnv_entry_of_solveBytesSpec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.fullEnv_entry_of_solveBytesSpec
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.entry_bound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.entry_bound
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.module_fnspec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.module_fnspec
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.solve_bytes_unsat_x64' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.solve_bytes_unsat_x64
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.unsat_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.unsat_correct
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.run_unsat' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.run_unsat
 
 end LeanQbe.Claims.X64.KissatFidelity

@@ -8,21 +8,34 @@ public import LeanQbe.T.Amd64.UnionFind
 /-!
 # Verified Native x86-64 Algorithmic Kernels (`LeanQbe/Claims/X64/Kernels.lean`)
 
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)**.
+
 ## Plain-English Claim
-1. **ChaCha20 (`chacha20Block_x64_correct`, `rfc8439_vector_x64_nonvacuous`):** Overwrites `out`
-   with `(rfcChaCha20Core init).toRows`, preserving `inp`/regs/stack; matches RFC 8439 §2.3.2.
-2. **Curve25519 (`{mul4x4, addMod25519, subMod25519}_x64_correct`, `mul4x4_x64_nonvacuous`):**
-   Exact 4×4→8 limb multiplication and mod `p25519 = 2^255 - 19` add/sub (`limbsVal rs < p25519`).
-3. **Union-Find (`{find, union, unionInline}_x64_correct`):** Representative lookup (`%rax = rep x`)
-   and union (`merge rep x y`), both multi-function (`union` calls `find`) and inlined.
+1. **ChaCha20 single-block permutation (`chacha20Block_x64_correct`,
+   `rfc8439_vector_x64_nonvacuous`):** Overwrites `out` with `(rfcChaCha20Core init).toRows` on
+   a caller-initialized 64-byte state (`out` disjoint from `inp`), preserving `inp`/regs/stack;
+   matches RFC 8439 §2.3.2 on one 64-byte block.
+2. **Curve25519 primitives (`{mul4x4, addMod25519, subMod25519}_x64_correct`,
+   `mul4x4_x64_nonvacuous`):** Per-operation correctness for unreduced 4×4→8 limb multiplication
+   and mod `p25519 = 2^255 - 19` add/sub (`limbsVal rs < p25519`), with disjoint operands.
+3. **Union-Find per-operation triples (`{find, union, unionInline}_x64_correct`):** Representative
+   lookup (`%rax = rep x`) and union (`merge rep x y`), both multi-function and inlined.
 
 ## Trusted Definitions (TCB)
 * `rfcChaCha20Core`, `limbsVal`, `p25519`, `uf`, `merge`, `x64Target`, `Host`, `step1`.
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **Functional I/O only (`O6`)**: Constant-time/side-channel timing is out of scope.
-* **Host placement**: `[hh : Host]` assumes `IsInfixAt Host.prog k₀` + `LabelsUnique`; NV runs fix
-  `compiled.host`. Binary/JIT emission lives in `AsmAndJit`. `std3` axioms only.
+## Explicit Non-Claims / Known Gaps
+* **No constant-time / side-channel claim**: Functional I/O only (`std3`); timing/cache
+  side-channels are NOT modeled or proved.
+* **Scope of primitives**: ChaCha20 is a 1-block permutation (not full stream/AEAD encryption);
+  `mul4x4` produces an unreduced 512-bit product (cannot chain directly; no X25519 scalar
+  multiplication); Union-Find proves per-op triples only (no client equivalence-closure driver;
+  no NV witnesses here for `addMod25519` or Union-Find).
+* **Kraken assembly-level (`step1` over directives)**: `[hh : Host]` assumes `IsInfixAt` +
+  `LabelsUnique`; NV runs fix `compiled.host` (`x64UniformLayout`). Static byte-image/JIT lifting
+  lives in `AsmAndJit.lean`.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -214,21 +227,65 @@ theorem unionInline_x64_correct [hh : Host] (k₀ : Nat) (p x y : BitVec 64)
   UnionFind.unionInline_x64_correct k₀ hc hu p x y n rep hx hy s ra R hp hxx hyy hsp hmem
 end
 
+/-- info: 'LeanQbe.Claims.X64.Kernels.rfcInnerBlock_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms rfcInnerBlock_def
+/-- info: 'LeanQbe.Claims.X64.Kernels.rfcChaCha20Core_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms rfcChaCha20Core_def
+/-- info: 'LeanQbe.Claims.X64.Kernels.p25519_def' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms p25519_def
+/-- info: 'LeanQbe.Claims.X64.Kernels.limbsVal_nil' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms limbsVal_nil
+/-- info: 'LeanQbe.Claims.X64.Kernels.limbsVal_cons' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms limbsVal_cons
+/-- info: 'LeanQbe.Claims.X64.Kernels.uf_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms uf_def
+/-- info: 'LeanQbe.Claims.X64.Kernels.merge_def' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms merge_def
+/-- info: 'LeanQbe.Claims.X64.Kernels.chacha20Block_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms chacha20Block_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Kernels.rfc8439_vector_x64_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms rfc8439_vector_x64_nonvacuous
+/-- info: 'LeanQbe.Claims.X64.Kernels.mul4x4_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms mul4x4_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Kernels.addMod25519_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms addMod25519_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Kernels.subMod25519_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms subMod25519_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Kernels.mul4x4_x64_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms mul4x4_x64_nonvacuous
+/-- info: 'LeanQbe.Claims.X64.Kernels.find_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms find_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Kernels.union_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms union_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Kernels.unionInline_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms unionInline_x64_correct
 
 end LeanQbe.Claims.X64.Kernels

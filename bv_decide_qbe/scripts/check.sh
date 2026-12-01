@@ -82,8 +82,8 @@ if hits:
 print(f"token scan: OK ({len(files)} .lean files, 0 axiom / 0 sorry / 0 native_decide)")
 PY
 
-echo "== [2/${TOTAL_STEPS}] lake build (Syntax + Jit + Native + Plugin + BvDecideQbe + JitApi + Test + bvdq_smoke + libkissat_qbe) =="
-timeout 3600 "${RUN_SCOPE[@]}" lake build BvDecideQbeSyntax BvDecideQbeJit BvDecideQbeNative BvDecideQbePlugin BvDecideQbe BvDecideQbeJitApi BvDecideQbeTest bvdq_smoke
+echo "== [2/${TOTAL_STEPS}] lake build (Syntax + Arisca + Jit + Native + Plugin + BvDecideQbe + JitApi + Test + bvdq_smoke) =="
+timeout 3600 "${RUN_SCOPE[@]}" lake build BvDecideQbeSyntax BvDecideQbeArisca BvDecideQbeJit BvDecideQbeNative BvDecideQbePlugin BvDecideQbe BvDecideQbeJitApi BvDecideQbeTest bvdq_smoke
 
 echo "== [3/${TOTAL_STEPS}] check zero .c shims + verified-assembler ELF .o / pure-Lean .a / verbatim .so .text =="
 C_SHIMS="$(find c -name '*.c' -print)"
@@ -95,9 +95,17 @@ fi
 OBJ_PATH=".lake/build/c/kissat_solver.o"
 AR_PATH=".lake/build/lib/libkissat_qbe.a"
 SO_PATH=".lake/build/lib/libkissat_qbe.so"
+AR_HOST_OBJ=".lake/build/c/arisca_host.o"
+AR_GUEST_OBJ=".lake/build/c/arisca_guest.o"
+AR_LIB_A=".lake/build/lib/libarisca_qbe.a"
+AR_LIB_SO=".lake/build/lib/libarisca_qbe.so"
 test -f "$OBJ_PATH"
 test -f "$AR_PATH"
 test -f "$SO_PATH"
+test -f "$AR_HOST_OBJ"
+test -f "$AR_GUEST_OBJ"
+test -f "$AR_LIB_A"
+test -f "$AR_LIB_SO"
 if [ -f ".lake/build/c/kissat_solver.s" ]; then
   echo "ERROR: unexpected .lake/build/c/kissat_solver.s artifact (GNU as path must be gone)" >&2
   exit 1
@@ -115,6 +123,31 @@ timeout 60 python3 -B "$ROOT/scripts/check_obj_text_parity.py" \
   --so-export bv_solve_bytes
 if nm -D --defined-only "$SO_PATH" | grep -qE '\bleanqbe_(alloc_work_buf|solve_bv_bytes)\b'; then
   echo "ERROR: legacy C shim symbol still exported from $SO_PATH" >&2
+  exit 1
+fi
+timeout 60 python3 -B "$ROOT/scripts/check_obj_text_parity.py" \
+  --arch "$HOST_ARCH" \
+  --obj "$AR_HOST_OBJ" \
+  --allow-extern-reloc arisca_wasm_solve_aig \
+  --export bv_solve_bytes_arisca --export arisca_full_solve_and_check_aig \
+  --export arisca_full_solve_and_check_bytes --export arisca_check_bytes \
+  --ar "$AR_LIB_A" --ar-member arisca_host.o \
+  --so "$AR_LIB_SO" \
+  --so-export bv_solve_bytes_arisca --so-export arisca_full_solve_and_check_aig \
+  --so-export arisca_full_solve_and_check_bytes --so-export arisca_check_bytes
+timeout 60 python3 -B "$ROOT/scripts/check_obj_text_parity.py" \
+  --arch "$HOST_ARCH" \
+  --obj "$AR_GUEST_OBJ" \
+  --export arisca_wasm_solve_aig \
+  --ar "$AR_LIB_A" --ar-member arisca_guest.o \
+  --so "$AR_LIB_SO" \
+  --so-export arisca_wasm_solve_aig
+if nm -D --defined-only "$AR_LIB_SO" | grep -qE '\b(bv_solve_bytes_art|bv_bitblast_to_amit|arisca_check_amit_bytes)\b'; then
+  echo "ERROR: retired legacy .art/AMIT symbol still exported from $AR_LIB_SO" >&2
+  exit 1
+fi
+if objdump -d "$AR_LIB_SO" | grep -qE '<(wasm_fn_|arisca_wasm_|arisca_full_|arisca_check_|bv_|ar_).*@plt>'; then
+  echo "ERROR: internal @plt call found in $AR_LIB_SO" >&2
   exit 1
 fi
 
@@ -163,9 +196,10 @@ timeout 600 "${RUN_SCOPE[@]}" lake exe bvdq_smoke
 echo "== [7/${TOTAL_STEPS}] live in-process Lean EncodeCexTest (round-trip + sizing + CEX evalEfficient) =="
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/EncodeCexTest.lean
 
-echo "== [8/${TOTAL_STEPS}] live in-process Lean UnitTest + CutTest (bv_decide_qbe + bv_cut_qbe + ring + rules) =="
+echo "== [8/${TOTAL_STEPS}] live in-process Lean UnitTest + CutTest + AriscaTest =="
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/UnitTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CutTest.lean
+timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/AriscaTest.lean
 
 if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then
   echo "== [9/9] live-.so binary_layout + mnemonic parity audit (BVDQ_SO_AUDIT=1) =="

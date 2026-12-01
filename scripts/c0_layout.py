@@ -357,7 +357,9 @@ CEC = C0Scope(
         "AigStrash": ("LeanQbe/T/Examples/Cec/Src/AigStrash.lean",),
         "ConeSat": ("LeanQbe/T/Examples/Cec/Src/ConeSat.lean",),
         "Driver": ("LeanQbe/T/Examples/Cec/Src/Driver.lean",),
+        "ArtBridge": ("LeanQbe/T/Examples/Cec/Src/ArtBridge.lean",),
         "Module": ("LeanQbe/T/Examples/Cec/Src/Module.lean",),
+        "HybModule": ("LeanQbe/T/Examples/Cec/Src/HybModule.lean",),
     },
     src_dir="LeanQbe/T/Examples/Cec/Src",
     legacy_globs=(
@@ -947,7 +949,7 @@ def check_changed_file(
     fail_on_gf_r7: bool = True,
 ) -> list[str]:
     """Run R1-R9 on a single `.lean` file if it resides in any scope's `Spec/` or `Proofs/`."""
-    if rel.startswith(("bv_decide_qbe/", "archive/")) or is_kraken_path(rel):
+    if rel.startswith(("bv_decide_qbe/", "native/", "archive/")) or is_kraken_path(rel):
         return []
     found = find_scope_for_new_tree(rel)
     if found is None:

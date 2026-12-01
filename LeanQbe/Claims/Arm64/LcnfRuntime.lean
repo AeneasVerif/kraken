@@ -8,25 +8,34 @@ public import LeanQbeTest.T.LcnfE2ECertArm64
 /-!
 # Lean LCNF Runtime & E2E Demos on AAPCS64 (`LeanQbe/Claims/Arm64/LcnfRuntime.lean`)
 
+**Assurance Level:** **L2 at fixed `cert.host`** (`armLayout`, `step1` over directives — NOT
+arbitrary `[hh : Host]`).
+
 ## Plain-English Claim
 1. **80-function C0 runtime (`rtC0CoreArm64Cert`)**: Compiles all `80` functions of `rtC0CoreMod`
    (`0` externs, `exits = ["lcnf_panic"]`, `nX = 64`, stack `≤ 272` B), proving `armTarget.Defined`
    + `armTarget.FnSpec` (`rtC0CoreArm64_all_fnSpec`) and specs for `lcnf_alloc`, `lcnf_nat_slow`,
    and `lcnf_nat_to_str`.
-2. **5 E2E compiled Lean functions (`LcnfE2ECertArm64`)**: Proves `armTarget.Defined` + `FnSpec`
-   against pure Lean functions `E2EAddNat.addNat`, `E2EFactAcc.factAcc`, `RecDemo.listSum`,
-   `TreeDemo.treeSum`, and `TreeDemo.treeSize` reusing `rtC0CoreArm64Cert` without recompilation.
-3. **Concrete `Mem 64` non-vacuity**: `recDemoArm64_listSum_10_20_30_run` runs on `*.host`.
+2. **5 E2E compiled Lean functions (`LeanQbeTest.T.LcnfE2ECertArm64`)**: Proves `armTarget.Defined`
+   + `FnSpec` against pure Lean functions `E2EAddNat.addNat`, `E2EFactAcc.factAcc`,
+   `RecDemo.listSum`, `TreeDemo.treeSum`, and `TreeDemo.treeSize` reusing `rtC0CoreArm64Cert`.
+3. **Concrete `Mem 64` non-vacuity**: `recDemoArm64_listSum_10_20_30_run` runs on
+   `recDemoArm64Cert.host` via hand-proved `listSumSpec` (`rt = 0#64`, `0` heap allocation).
 
 ## Trusted Definitions (TCB)
 * Pure Lean functions (`addNat`, `factAcc`, `listSum`, `treeSum`, `treeSize`), `encDeclSpec`,
   `PEnc`, `HInv`, `RcInv`, `ValRep`, and Kraken AArch64 semantics (`step1`, `Host.exe`, `Mem 64`).
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
+## Explicit Non-Claims / Known Gaps
 * **Uniform `cert.host` layout only (`layout: cert_host`)**: Theorems bind each certificate's
-  `*.host` (`rtC0CoreArm64Cert.host`, `e2eAddNatArm64Cert.host`, etc.), not arbitrary `[hh : Host]`.
-* **Out-of-kernel extractor & fragment scope**: `lcnf_of_lean!` runs outside the Lean kernel; float
-  primitives stay external. Standard Lean kernel axioms (`std3`) only.
+  `*.host` (`rtC0CoreArm64Cert.host`, `e2eAddNatArm64Cert.host`, etc.), NOT arbitrary `[hh : Host]`,
+  and govern Kraken directives (not byte-fetching `stepB`).
+* **`LeanQbeTest` import & NV gap**: The `5` `e2e*Arm64_fnSpec` pipeline theorems are re-exported
+  from `LeanQbeTest.T.LcnfE2ECertArm64` and have `0` pipeline runs here (`recDemoArm64_*_run`
+  uses `listSumSpec` with `rt = 0#64`); `lcnf_of_lean!` is out-of-kernel, `3` float ops stay
+  external, and C `lcnf_rt_init` is unverified.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -173,21 +182,71 @@ theorem recDemoArm64_listSum_10_20_30_run :
   LeanQbe.T.Arm64.recDemoArm64_listSum_10_20_30_run
 end
 
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.boxNat_def' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.boxNat_def
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.lcnfAllocRemSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.lcnfAllocRemSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.encDeclSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.encDeclSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.encSpec1_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.encSpec1_def
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.encSpec2_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.encSpec2_def
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64Cert_bounds_len'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64Cert_bounds_len
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64Cert_bounds_le'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64Cert_bounds_le
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_all_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_all_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_alloc_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_alloc_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_nat_slow_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_nat_slow_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_nat_to_str_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_nat_to_str_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.e2eAddNatArm64_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.e2eAddNatArm64_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.e2eFactAccArm64_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.e2eFactAccArm64_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.e2eListSumArm64_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.e2eListSumArm64_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSumArm64_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSumArm64_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSizeArm64_fnSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSizeArm64_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.recDemoArm64_listSum_10_20_30_run'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.recDemoArm64_listSum_10_20_30_run
 end LeanQbe.Claims.Arm64.LcnfRuntime

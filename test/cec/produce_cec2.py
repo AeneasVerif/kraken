@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Untrusted CEC2/CEH2 producer for LeanQbe CEC v2 (Stage P0).
+"""Untrusted CEC2/CEH2 producer for LeanQbe CEC v2 (Stage P0 + M3a ARiSCA cut-cone).
 
 Reads an AIGER pair (.aig / .aag) or builds synthetic miters (ripple vs CLA
-adders, Wallace vs array multipliers, BV identities, and buggy designs), runs
-simulation-guided equivalence discovery + working-AIG strash matching
-`cec_mk_and` + cone extraction, and emits `CEC2` (`prob`) and `CEH2` (`hints`).
+addders, Wallace vs array multipliers, Booth-vs-array multipliers in random-glue
+netlists, BV identities, and buggy designs), runs simulation-guided equivalence
+discovery + working-AIG strash matching `cec_mk_and` + cone extraction +
+optional `--art-cut` ARiSCA cut-cone hints, and emits `CEC2` (`prob`) and
+`CEH2` (`hints`).
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ import struct
 import sys
 
 CEC2_MAGIC, CEC2_VER, CEH2_MAGIC = 0x32434543, 2, 0x32484543
-OP_STRASH, OP_EQUIV_SAT, OP_OUTPUT_SAT, OP_CEX_PI = 1, 2, 4, 5
+OP_STRASH, OP_EQUIV_SAT, OP_EQUIV_ART_CUT, OP_OUTPUT_SAT, OP_CEX_PI = 1, 2, 3, 4, 5
 
 
 class Aig:
@@ -49,6 +51,9 @@ class Aig:
     def mk_xor(self, a: int, b: int, alt: bool = False) -> int:
         if alt: return self.mk_and(self.mk_or(a, b), self.mk_and(a, b) ^ 1)
         return self.mk_and(self.mk_and(a, b) ^ 1, self.mk_and(a ^ 1, b ^ 1) ^ 1)
+
+    def mk_mux(self, sel: int, t: int, e: int) -> int:
+        return self.mk_or(self.mk_and(sel, t), self.mk_and(sel ^ 1, e))
 
 
 def _add_ripple(g: Aig, xs: list[int], ys: list[int], c: int) -> list[int]:
@@ -104,29 +109,161 @@ def _mul_array(g: Aig, xs: list[int], ys: list[int], bug: bool = False) -> list[
     return acc
 
 
-def _mul_wallace(g: Aig, xs: list[int], ys: list[int]) -> list[int]:
-    w = len(xs)
-    cols: list[list[int]] = [[] for _ in range(2 * w)]
-    for i in range(w):
-        for j in range(w):
-            cols[i + j].append(g.mk_and(xs[i], ys[j]))
+def _compress_cols(g: Aig, cols: list[list[int]], out_w: int) -> list[int]:
     while any(len(col) > 2 for col in cols):
-        nxt: list[list[int]] = [[] for _ in range(2 * w)]
+        nxt: list[list[int]] = [[] for _ in range(out_w)]
         for k, col in enumerate(cols):
             idx = 0
             while idx + 3 <= len(col):
                 x, y, z = col[idx], col[idx + 1], col[idx + 2]
                 xy = g.mk_xor(x, y, True)
                 nxt[k].append(g.mk_xor(xy, z, True))
-                if k + 1 < 2 * w:
+                if k + 1 < out_w:
                     nxt[k + 1].append(g.mk_or(g.mk_and(x, y), g.mk_and(z, xy)))
                 idx += 3
             nxt[k].extend(col[idx:])
         cols = nxt
-    return _add_ripple(g, [c[0] if c else 0 for c in cols], [c[1] if len(c) > 1 else 0 for c in cols], 0)[: 2 * w]
+    return _add_ripple(
+        g, [c[0] if c else 0 for c in cols], [c[1] if len(c) > 1 else 0 for c in cols], 0
+    )[:out_w]
 
 
-def build_synthetic(name: str, w: int) -> tuple[int, list[tuple[int, int]], list[tuple[int, int]]]:
+def _mul_wallace(g: Aig, xs: list[int], ys: list[int]) -> list[int]:
+    w = len(xs)
+    cols: list[list[int]] = [[] for _ in range(2 * w)]
+    for i in range(w):
+        for j in range(w):
+            cols[i + j].append(g.mk_and(xs[i], ys[j]))
+    return _compress_cols(g, cols, 2 * w)
+
+
+def _mul_booth(g: Aig, xs: list[int], ys: list[int], bug: bool = False) -> list[int]:
+    """Unsigned radix-4 Booth multiplier (`w`-bit x `w`-bit -> `2*w`-bit, even `w >= 2`)."""
+    w = len(xs)
+    if w % 2 != 0:
+        raise ValueError(f"radix-4 Booth multiplier requires even width, got {w}")
+    out_w = 2 * w
+    cols: list[list[int]] = [[] for _ in range(out_w)]
+    for i in range(w // 2 + 1):
+        ym1 = 0 if i == 0 else ys[2 * i - 1]
+        y0 = ys[2 * i] if 2 * i < w else 0
+        y1 = ys[2 * i + 1] if 2 * i + 1 < w else 0
+        mag1 = g.mk_xor(y0, ym1)
+        mag2 = g.mk_or(
+            g.mk_and(y1, g.mk_and(y0 ^ 1, ym1 ^ 1)),
+            g.mk_and(y1 ^ 1, g.mk_and(y0, ym1)),
+        )
+        neg = g.mk_and(y1, g.mk_and(y0, ym1) ^ 1)
+        shift = 2 * i
+        if shift < out_w and neg != 0:
+            cols[shift].append(neg)
+        for j in range(w + 1):
+            col = shift + j
+            if col >= out_w:
+                break
+            xj = xs[j] if j < w else 0
+            xjm1 = xs[j - 1] if j > 0 else 0
+            mj = g.mk_or(g.mk_and(mag1, xj), g.mk_and(mag2, xjm1))
+            cols[col].append(g.mk_xor(mj, neg))
+        for col in range(shift + w + 1, out_w):
+            if neg != 0:
+                cols[col].append(neg)
+    if bug:
+        cols[w - 1][0] ^= 1
+    return _compress_cols(g, cols, out_w)
+
+
+def _random_glue_layer(g: Aig, src: list[int], width: int, rng: random.Random) -> list[int]:
+    """Build deterministic random combinational glue (XOR/AND/MUX) producing `width` internal gates."""
+    cur = list(src)
+    for _ in range(2):
+        nxt: list[int] = []
+        for i in range(width):
+            a = cur[i % len(cur)]
+            b = cur[rng.randrange(len(cur))]
+            c = cur[rng.randrange(len(cur))]
+            inv_a = rng.getrandbits(1)
+            inv_b = rng.getrandbits(1)
+            op = rng.randrange(3)
+            if op == 0:
+                v = g.mk_xor(a ^ inv_a, b ^ inv_b)
+            elif op == 1:
+                v = g.mk_and(a ^ inv_a, g.mk_or(b ^ inv_b, c))
+            else:
+                v = g.mk_mux(c, a ^ inv_a, b ^ inv_b)
+            # Ensure output is an internal gate node (> n_pi) so pre-glue cut nodes are non-PIs.
+            if (v >> 1) <= g.n_pi:
+                v = g.mk_and(a ^ 1, b ^ 1) ^ 1
+            nxt.append(v)
+        cur = nxt
+    return cur
+
+
+def _apply_post_glue(
+    g: Aig, prod: list[int], glue: list[int], seed: int, alt_xor: bool = False
+) -> list[int]:
+    """Apply deterministic random post-multiplier combinational glue to `prod` and `glue`."""
+    rng = random.Random(seed)
+    n = len(prod)
+    layer1: list[int] = []
+    for i in range(n):
+        gi = glue[i % len(glue)]
+        pj = prod[(i * 7 + 3) % n]
+        sel = glue[(i * 5 + 1) % len(glue)]
+        op = rng.randrange(3)
+        if i == 0 or op == 0:
+            v = g.mk_xor(prod[i], gi, alt=(alt_xor and i == 0))
+        elif op == 1:
+            v = g.mk_or(g.mk_and(prod[i], gi), g.mk_xor(pj, sel))
+        else:
+            v = g.mk_mux(sel, prod[i], g.mk_xor(pj, gi))
+        layer1.append(v)
+    return _add_ripple(g, layer1, [glue[(i * 3) % len(glue)] for i in range(n)], 0)[:n]
+
+
+ArtCutMeta = tuple[list[int], list[int], list[int], int]
+
+
+def build_synthetic_with_cuts(
+    name: str, w: int, seed: int = 0x5EED2026
+) -> tuple[int, list[tuple[int, int]], list[tuple[int, int]], list[ArtCutMeta]]:
+    if name in ("booth_net_eq", "booth_net_bug"):
+        g = Aig(3 * w)
+        rng = random.Random(seed ^ (w * 0x9E37))
+        a_pis = [g.pi(i) for i in range(w)]
+        b_pis = [g.pi(w + i) for i in range(w)]
+        c_pis = [g.pi(2 * w + i) for i in range(w)]
+        xs = _random_glue_layer(g, a_pis + c_pis, w, rng)
+        ys = _random_glue_layer(g, b_pis + c_pis, w, rng)
+        h_glue = _random_glue_layer(g, a_pis + b_pis + c_pis, 2 * w, rng)
+        p0 = _mul_booth(g, xs, ys, bug=(name == "booth_net_bug"))
+        p1 = _mul_array(g, xs, ys, bug=False)
+        cut_stop = g.n_len
+        o0 = _apply_post_glue(g, p0, h_glue, seed ^ 0xA5A5, alt_xor=True)
+        o1 = _apply_post_glue(g, p1, h_glue, seed ^ 0xA5A5, alt_xor=False)
+        return g.n_pi, g.gates, list(zip(o0, o1)), [(xs + ys, p0, p1, cut_stop)]
+    if name == "two_mul_net_eq":
+        g = Aig(4 * w)
+        rng = random.Random(seed ^ (w * 0x1357))
+        pis = [[g.pi(v * w + i) for i in range(w)] for v in range(4)]
+        x1 = _random_glue_layer(g, pis[0] + pis[2], w, rng)
+        y1 = _random_glue_layer(g, pis[1] + pis[3], w, rng)
+        x2 = _random_glue_layer(g, pis[2] + pis[1], w, rng)
+        y2 = _random_glue_layer(g, pis[3] + pis[0], w, rng)
+        h_glue = _random_glue_layer(g, pis[0] + pis[1] + pis[2] + pis[3], 2 * w, rng)
+        p0_a = _mul_booth(g, x1, y1, bug=False)
+        p1_a = _mul_array(g, x1, y1, bug=False)
+        stop_a = g.n_len
+        p0_b = _mul_booth(g, x2, y2, bug=False)
+        p1_b = _mul_array(g, x2, y2, bug=False)
+        stop_b = g.n_len
+        comb0 = [g.mk_xor(p0_a[i], p0_b[i]) for i in range(2 * w)]
+        comb1 = [g.mk_xor(p1_a[i], p1_b[i]) for i in range(2 * w)]
+        o0 = _apply_post_glue(g, comb0, h_glue, seed ^ 0xBEEF, alt_xor=True)
+        o1 = _apply_post_glue(g, comb1, h_glue, seed ^ 0xBEEF, alt_xor=False)
+        cuts = [(x1 + y1, p0_a, p1_a, stop_a), (x2 + y2, p0_b, p1_b, stop_b)]
+        return g.n_pi, g.gates, list(zip(o0, o1)), cuts
+
     nv = 3 if name in ("bv_add_assoc", "bv_dist_xor") else 2
     g = Aig(nv * w + (1 if "adder" in name else 0))
     vecs = [[g.pi(v * w + i) for i in range(w)] for v in range(nv)]
@@ -147,7 +284,12 @@ def build_synthetic(name: str, w: int) -> tuple[int, list[tuple[int, int]], list
         outs = zip(o0, o1)
     else:
         raise ValueError(f"unknown circuit '{name}'")
-    return g.n_pi, g.gates, list(outs)
+    return g.n_pi, g.gates, list(outs), []
+
+
+def build_synthetic(name: str, w: int) -> tuple[int, list[tuple[int, int]], list[tuple[int, int]]]:
+    n_pi, gates, outs, _ = build_synthetic_with_cuts(name, w)
+    return n_pi, gates, outs
 
 
 def read_aiger(path: pathlib.Path) -> tuple[int, list[int], dict[int, tuple[int, int]], list[int]]:
@@ -224,6 +366,32 @@ def extract_cone(waig: Aig, roots: list[int], stop_shared: bool = False) -> list
     return sorted(dfs(roots, shared))
 
 
+def extract_art_cut_cone(
+    waig: Aig, roots: list[int], cut_hint: set[int]
+) -> tuple[list[int], list[int]]:
+    """Extract `(cut_nodes, cone_gates)` strictly between `cut_hint` and `roots` in `waig`."""
+    vis: set[int] = set()
+    stk = [r >> 1 for r in roots if (r >> 1) > waig.n_pi and (r >> 1) not in cut_hint]
+    while stk:
+        nd = stk.pop()
+        if nd > waig.n_pi and nd not in vis and nd not in cut_hint:
+            vis.add(nd)
+            l0, l1 = waig.gates[nd - (waig.n_pi + 1)]
+            stk.extend((l0 >> 1, l1 >> 1))
+    cone = sorted(vis)
+    need_cut: set[int] = set()
+    for nd in cone:
+        l0, l1 = waig.gates[nd - (waig.n_pi + 1)]
+        for ch in (l0 >> 1, l1 >> 1):
+            if ch > 0 and ch not in vis:
+                need_cut.add(ch)
+    for lit in roots:
+        ch = lit >> 1
+        if ch > 0 and ch not in vis:
+            need_cut.add(ch)
+    return sorted(need_cut), cone
+
+
 def dpll_refute(waig: Aig, cone: list[int], lhs: int, rhs: int, budget: int = 500) -> tuple[str, dict[int, int] | None]:
     if lhs == rhs:
         return "UNSAT", None
@@ -295,6 +463,8 @@ def encode_ceh2(ops: list[tuple[int, list[int]]]) -> bytes:
 def produce(
     n_pi: int, gates: list[tuple[int, int]], outs: list[tuple[int, int]],
     mode: str = "fraig", seed: int = 0x5EED2026, flags1: bool = False,
+    art_cuts: list[ArtCutMeta] | None = None,
+    force_art_cut: bool = False,
 ) -> tuple[bytes, bytes, str]:
     prob = encode_u32([CEC2_MAGIC, CEC2_VER, n_pi, len(gates), len(outs), *[x for p in (*gates, *outs) for x in p]])
     if mode == "empty":
@@ -306,19 +476,65 @@ def produce(
            [sum(1 << m for m in range(min(w, len(base))) if (base[m] >> k) & 1)
             | sum((1 << m) for m in range(len(base), w) if rng.getrandbits(1)) for k in range(n_pi)])
     sims = sim_aig(n_pi, gates, pis, mask)
-    for ol, or_ in outs:
-        if (diff := (sims[ol >> 1] ^ (mask if ol & 1 else 0)) ^ (sims[or_ >> 1] ^ (mask if or_ & 1 else 0))):
-            pat, ws = (diff & -diff).bit_length() - 1, [0] * max(1, (n_pi + 31) // 32)
-            for k in range(n_pi):
-                if (sims[1 + k] >> pat) & 1:
-                    ws[k >> 5] |= 1 << (k & 31)
-            return prob, encode_ceh2([(OP_CEX_PI, [len(ws), *ws])]), "cex_sim"
+    if not force_art_cut:
+        for ol, or_ in outs:
+            if (diff := (sims[ol >> 1] ^ (mask if ol & 1 else 0)) ^ (sims[or_ >> 1] ^ (mask if or_ & 1 else 0))):
+                pat, ws = (diff & -diff).bit_length() - 1, [0] * max(1, (n_pi + 31) // 32)
+                for k in range(n_pi):
+                    if (sims[1 + k] >> pat) & 1:
+                        ws[k >> 5] |= 1 << (k & 31)
+                return prob, encode_ceh2([(OP_CEX_PI, [len(ws), *ws])]), "cex_sim"
 
     orig_len, waig = n_pi + 1 + len(gates), Aig(n_pi, strash=True)
     subst = [0] + [2 * i for i in range(1, n_pi + 1)] + [0] * len(gates)
+    ops: list[tuple[int, list[int]]] = []
+
+    if art_cuts:
+        cur = n_pi + 1
+        cut_descs: list[str] = []
+        for cut_lits, p0_lits, p1_lits, stop_node in art_cuts:
+            if cur < stop_node:
+                for g in range(cur, stop_node):
+                    l0, l1 = gates[g - (n_pi + 1)]
+                    subst[g] = waig.mk_and(subst[l0 >> 1] ^ (l0 & 1), subst[l1 >> 1] ^ (l1 & 1))
+                ops.append((OP_STRASH, [stop_node]))
+                cur = stop_node
+            lhs_w: list[int] = []
+            rhs_w: list[int] = []
+            tgts: list[int] = []
+            for ol, or_ in zip(p0_lits, p1_lits):
+                t_nd = ol >> 1
+                pol = ol & 1
+                if t_nd <= n_pi or t_nd >= cur:
+                    raise ValueError(f"ART cut target node {t_nd} not in (n_pi={n_pi}, cur={cur})")
+                lw = subst[t_nd]
+                rw = (subst[or_ >> 1] ^ (or_ & 1)) ^ pol
+                tgts.append(t_nd)
+                lhs_w.append(lw)
+                rhs_w.append(rw)
+            cut_hint = {(subst[c >> 1] >> 1) for c in cut_lits if (subst[c >> 1] >> 1) > 0}
+            cut_nodes, cone = extract_art_cut_cone(waig, lhs_w + rhs_w, cut_hint)
+            ops.append((
+                OP_EQUIV_ART_CUT,
+                [len(lhs_w), len(cut_nodes), len(cone), *lhs_w, *rhs_w, *cut_nodes, *cone, *tgts],
+            ))
+            for t_nd, rw in zip(tgts, rhs_w):
+                subst[t_nd] = rw
+            cut_descs.append(f"w={len(lhs_w)},I={len(cut_nodes)},A={len(cone)}")
+        if cur < orig_len:
+            for g in range(cur, orig_len):
+                l0, l1 = gates[g - (n_pi + 1)]
+                subst[g] = waig.mk_and(subst[l0 >> 1] ^ (l0 & 1), subst[l1 >> 1] ^ (l1 & 1))
+            ops.append((OP_STRASH, [orig_len]))
+        acc = 0
+        for ol, or_ in outs:
+            acc = waig.mk_or(acc, waig.mk_xor(subst[ol >> 1] ^ (ol & 1), subst[or_ >> 1] ^ (or_ & 1)))
+        out_cone = [] if acc == 0 else extract_cone(waig, [acc], stop_shared=False)
+        ops.append((OP_OUTPUT_SAT, [len(out_cone), *out_cone]))
+        return prob, encode_ceh2(ops), f"art_cut({'|'.join(cut_descs)},out_cone={len(out_cone)})"
+
     sig_map = {0: 0, **{sims[i] ^ mask if sims[i] & 1 else sims[i]: (2 * i) ^ (sims[i] & 1) for i in range(1, n_pi + 1)}}
     orig_ref = {0: 0, **{2 * i: 2 * i for i in range(1, n_pi + 1)}}
-    ops: list[tuple[int, list[int]]] = []
     cur = n_pi + 1
     for g in range(n_pi + 1, orig_len):
         l0, l1 = gates[g - (n_pi + 1)]
@@ -372,12 +588,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--circuit", default="adder_eq"); ap.add_argument("--width", type=int, default=8)
     ap.add_argument("--mode", choices=("fraig", "mono", "empty"), default="fraig")
     ap.add_argument("--seed", type=int, default=0x5EED2026); ap.add_argument("--flags1", action="store_true")
+    ap.add_argument("--art-cut", action="store_true", help="Emit OP_EQUIV_ART_CUT hints for cut-cone multipliers")
+    ap.add_argument("--force-art-cut", action="store_true", help="Emit OP_EQUIV_ART_CUT even if sim finds a CEX (negative test)")
     ap.add_argument("--prob-out", type=pathlib.Path, required=True); ap.add_argument("--hints-out", type=pathlib.Path, required=True)
     args = ap.parse_args(argv)
     if (args.aig0 is None) != (args.aig1 is None):
         ap.error("--aig0 and --aig1 must be passed together")
-    n_pi, gates, outs = merge_aiger_pair(args.aig0, args.aig1) if args.aig0 else build_synthetic(args.circuit, args.width)
-    prob, hints, kind = produce(n_pi, gates, outs, args.mode, args.seed, args.flags1)
+    if args.aig0:
+        n_pi, gates, outs = merge_aiger_pair(args.aig0, args.aig1)
+        cuts: list[ArtCutMeta] = []
+    else:
+        n_pi, gates, outs, cuts = build_synthetic_with_cuts(args.circuit, args.width, args.seed)
+    use_cuts = cuts if (args.art_cut or args.force_art_cut) else None
+    prob, hints, kind = produce(
+        n_pi, gates, outs, args.mode, args.seed, args.flags1,
+        art_cuts=use_cuts, force_art_cut=args.force_art_cut,
+    )
     args.prob_out.parent.mkdir(parents=True, exist_ok=True); args.hints_out.parent.mkdir(parents=True, exist_ok=True)
     args.prob_out.write_bytes(prob); args.hints_out.write_bytes(hints)
     print(f"produced {kind}: n_pi={n_pi} n_gates={len(gates)} n_out={len(outs)} prob={len(prob)}B hints={len(hints)}B")

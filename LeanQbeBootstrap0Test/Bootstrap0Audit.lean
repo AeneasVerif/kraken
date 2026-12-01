@@ -28,7 +28,7 @@ audit separately and what remains unproved.
 3. **`audit_leanqbe0Mod0_legalSig`** (`leanqbe0Mod0_legalSig`): every function signature in
    `leanqbe0Mod0.fns` is fixed by `x64LegalTarget.legalSig`.
 4. **`audit_leanqbe0Cert`** (`leanqbe0Cert`): `LeanQbe.T`'s existing compiler compiles all `124`
-   functions of `leanqbe0Mod0` into SysV x86-64 directives with stack bounds `≤ 1136 ≤ 2048` B,
+   functions of `leanqbe0Mod0` into SysV x86-64 directives with stack bounds `≤ 1152 ≤ 2048` B,
    checked by the Lean 4 kernel (`LinkedCert`) against `x64Target` / `x64Layout` /
    `x64LegalTarget` / `x64LabelClean`, parameterized by verified `rtC0CoreAllExt` stack bounds
    (`≤ 272` B across the `80` pure-C0 runtime functions) and `rtExitSyms = ["lcnf_panic"]`
@@ -37,7 +37,7 @@ audit separately and what remains unproved.
    `rtC0CoreCert` via `rtC0CoreCert.append` produces a closed `204`-function (`80` pure-C0 runtime
    + `124` `leanqbe0` compiler fns), `0`-extern (`externs := []`) SysV x86-64 `LinkedCert` over
    the well-formed, strictly acyclic, `x64LegalTarget`-legal module `leanqbe0LinkedMod` with stack
-   bounds `≤ 1136 ≤ 2048` B.
+   bounds `≤ 1152 ≤ 2048` B.
 
 ## TCB & Non-Claims Checklist (What Stage A Does NOT Prove)
 
@@ -90,7 +90,7 @@ theorem audit_leanqbe0Mod0_legalSig :
   leanqbe0Mod0_legalSig
 
 /-- **Stage-A kernel compilation certificate** (`Cert.lean`): `leanqbe0Mod0` (`124` functions)
-compiles to SysV x86-64 directives with stack frame bounds `≤ 1136 ≤ 2048` B against verified
+compiles to SysV x86-64 directives with stack frame bounds `≤ 1152 ≤ 2048` B against verified
 `rtC0CoreAllExt` runtime stack bounds (`80` pure-C0 fns) and `rtExitSyms = ["lcnf_panic"]`
 (`nX = 64`). -/
 noncomputable def audit_leanqbe0Cert :
@@ -108,9 +108,9 @@ theorem audit_leanqbe0Cert_bounds_le :
     audit_leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 2048) = true :=
   leanqbe0Cert_bounds_le
 
-/-- Every stack bound recorded in `leanqbe0Cert` is at most `1136` bytes. -/
+/-- Every stack bound recorded in `leanqbe0Cert` is at most `1152` bytes. -/
 theorem audit_leanqbe0Cert_bounds_le_max :
-    audit_leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 1136) = true :=
+    audit_leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 1152) = true :=
   leanqbe0Cert_bounds_le_max
 
 /-- `leanqbe0Cert` emits a non-empty x86-64 directive stream. -/
@@ -154,9 +154,9 @@ theorem audit_leanqbe0LinkedCert_bounds_le :
     audit_leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 2048) = true :=
   leanqbe0LinkedCert_bounds_le
 
-/-- Every stack bound recorded in `leanqbe0LinkedCert` is at most `1136` bytes. -/
+/-- Every stack bound recorded in `leanqbe0LinkedCert` is at most `1152` bytes. -/
 theorem audit_leanqbe0LinkedCert_bounds_le_max :
-    audit_leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 1136) = true :=
+    audit_leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 1152) = true :=
   leanqbe0LinkedCert_bounds_le_max
 
 /-- `leanqbe0LinkedCert` emits a non-empty x86-64 directive stream. -/

@@ -801,7 +801,7 @@ KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
     "Kraken.lean", "KrakenAArch64.lean", "KrakenBedrock2.lean",
     "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "Att2Intel.lean", "Bedrock2C.lean",
 })
-STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset({"bv_decide_qbe", "archive", "test"})
+STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset({"bv_decide_qbe", "native", "archive", "test"})
 KISSAT_X64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.Kissat.Build.Amd64.",
     "LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.",
@@ -1181,7 +1181,7 @@ def scan_import_all_sites(
     rel_paths = list_lean_files(
         root,
         *present_roots,
-        excludes=("Kraken", "bv_decide_qbe", "archive", ".lake", ".git"),
+        excludes=("Kraken", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
     )
     hits: list[tuple[str, ImportStmt]] = []
     for rel in rel_paths:
@@ -1498,7 +1498,10 @@ def collect_hygiene_violations(
 
 def scan_forbidden_tokens(root: Path) -> list[str]:
     """Scan all tracked/untracked non-Kraken `.lean` files for banned tokens/axioms."""
-    excludes = ("Kraken", "Kraken*.lean", "Att2Intel.lean", "Bedrock2C.lean", "bv_decide_qbe")
+    excludes = (
+        "Kraken", "Kraken*.lean", "Att2Intel.lean", "Bedrock2C.lean",
+        "bv_decide_qbe", "native",
+    )
     hits: list[str] = []
     for rel in list_lean_files(root, excludes=excludes):
         p = root / rel
@@ -1563,7 +1566,8 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
         if r.returncode == 0:
             changed.update(
                 ln.strip() for ln in r.stdout.splitlines()
-                if ln.strip().endswith(".lean") and not ln.strip().startswith("bv_decide_qbe/")
+                if ln.strip().endswith(".lean")
+                and not ln.strip().startswith(("bv_decide_qbe/", "native/"))
             )
 
     changed = {f for f in changed if not f.startswith("archive/")}

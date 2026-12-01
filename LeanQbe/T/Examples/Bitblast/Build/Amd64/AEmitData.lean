@@ -9,6 +9,7 @@ public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Hints
+public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmFull
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Art
 
 /-!
@@ -29,14 +30,15 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64
 
-/-- Combined Bitblast Core + ARiSCA + ArtSolver function list (`114` fns). -/
+/-- Combined ARiSCA + WasmFull + Bitblast Core + ArtSolver function list (`114` fns). -/
 @[expose] def fns : List Fn :=
-  LeanQbe.T.Examples.Bitblast.Src.ArtSolver.ariscaSolverFns
+  LeanQbe.T.Examples.Bitblast.Src.ArtSolver.baHostFns
 
-/-- Combined Bitblast Core + ARiSCA + ArtSolver hint list matching `ALinked.baCert.chunks`. -/
+/-- Combined hints matching `ALinked.baCert.chunks` (`ariscaWasmFullCert ++ coreLC ++ artLC`). -/
 @[expose] def hints : List x64Isa.Hints :=
-  Core.hints ++
   LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Hints.hints ++
+  LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmFull.hints ++
+  Core.hints ++
   Art.hints
 
 end LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData

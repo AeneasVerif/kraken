@@ -440,23 +440,37 @@ class TestSignatureAndHypothesisGuards(unittest.TestCase):
 
 class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
     def test_claims_dir_clean_passes_ignoring_comments_and_strings(self) -> None:
-        boundary_file = "\n".join(["-- line"] * 399) + "\ntheorem core_ok : True := trivial\n"
+        boundary_prefix = (
+            "section KeyDefinitions\nend KeyDefinitions\n"
+            "#guard_msgs in #print axioms core_ok\n"
+        )
+        boundary_file = (
+            boundary_prefix
+            + "\n".join(["-- line"] * 396)
+            + "\ntheorem core_ok : True := trivial\n"
+        )
         lean = {
             "LeanQbe/T/Sample.lean": "theorem ok [Host] : True := trivial\n",
             "LeanQbe/Claims/Core/Summary.lean": (
                 "import LeanQbe.T.MainLemmas\n"
-                "/-- Comments may mention sorry, axiom, Kraken.X64 safely. -/\n"
-                "def note : String := \"native_decide\"\n"
+                "/-- Comments may mention sorry, axiom, opaque, partial, Kraken.X64 safely. -/\n"
+                "def note : String := \"native_decide ofReduceBool\"\n"
+                "section KeyDefinitions\nend KeyDefinitions\n"
                 "theorem core_ok : True := trivial\n"
+                "#guard_msgs in #print axioms core_ok\n"
             ),
             "LeanQbe/Claims/Core/AtLimit.lean": boundary_file,
             "LeanQbe/Claims/X64/Summary.lean": (
                 "import LeanQbe.T.Amd64.KissatPlain\n"
+                "section KeyDefinitions\nend KeyDefinitions\n"
                 "theorem x64_ok [Host] : True := trivial\n"
+                "#guard_msgs (whitespace := lax) in\n#print axioms x64_ok\n"
             ),
             "LeanQbe/Claims/Arm64/Summary.lean": (
                 "import LeanQbe.T.Arm64.KissatPlain\n"
+                "section KeyDefinitions\nend KeyDefinitions\n"
                 "theorem arm_ok [Host] : True := trivial\n"
+                "#guard_msgs in #print axioms arm_ok\n"
             ),
         }
         manifest = {
@@ -476,13 +490,41 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
             self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
 
     def test_claims_dir_line_limit_forbidden_tokens_and_isa_isolation(self) -> None:
-        long_file = "\n".join(["-- line"] * 401) + "\n"
+        long_file = (
+            "section KeyDefinitions\nend KeyDefinitions\n"
+            "#guard_msgs in #print axioms a\n"
+            + "\n".join(["-- line"] * 398)
+            + "\n"
+        )
         lean = {
             "LeanQbe/Claims/Core/TooLong.lean": long_file,
-            "LeanQbe/Claims/Core/BadImport.lean": "import Kraken.X64.Semantics\n",
-            "LeanQbe/Claims/Core/BadSorry.lean": "theorem bad : False := by sorry\n",
-            "LeanQbe/Claims/X64/BadCross.lean": "import LeanQbe.T.Arm64.LratBytes\n",
-            "LeanQbe/Claims/Arm64/BadCross.lean": "import Kraken.X64.Semantics\n",
+            "LeanQbe/Claims/Core/BadImport.lean": (
+                "import Kraken.X64.Semantics\n"
+                "section KeyDefinitions\nend KeyDefinitions\n"
+                "#guard_msgs in #print axioms a\n"
+            ),
+            "LeanQbe/Claims/Core/BadSorry.lean": (
+                "section KeyDefinitions\nend KeyDefinitions\n"
+                "theorem bad : False := by sorry\n"
+                "#guard_msgs in #print axioms bad\n"
+            ),
+            "LeanQbe/Claims/X64/BadCross.lean": (
+                "import LeanQbe.T.Arm64.LratBytes\n"
+                "section KeyDefinitions\nend KeyDefinitions\n"
+                "#guard_msgs in #print axioms a\n"
+            ),
+            "LeanQbe/Claims/Arm64/BadCross.lean": (
+                "import Kraken.X64.Semantics\n"
+                "section KeyDefinitions\nend KeyDefinitions\n"
+                "#guard_msgs in #print axioms a\n"
+            ),
+            "LeanQbe/Claims/Core/NoKeyDef.lean": (
+                "theorem ok : True := trivial\n#guard_msgs in #print axioms ok\n"
+            ),
+            "LeanQbe/Claims/Core/BareAxioms.lean": (
+                "section KeyDefinitions\nend KeyDefinitions\n"
+                "theorem ok : True := trivial\n#print axioms ok\n"
+            ),
         }
         manifest = {
             "readme": "LeanQbe-README.md",
@@ -504,6 +546,32 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
             self.assertTrue(any("forbidden token 'sorry'" in e for e in errs))
             self.assertTrue(any("X64/ Claims file must not import Arm64" in e for e in errs))
             self.assertTrue(any("Arm64/ Claims file must not import X64" in e for e in errs))
+            self.assertTrue(any("missing 'section KeyDefinitions'" in e for e in errs))
+            self.assertTrue(any("missing '#guard_msgs in #print axioms'" in e for e in errs))
+
+    def test_verify_headlines_rejects_empty_headlines_file_on_std3(self) -> None:
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {"sample_src": "LeanQbe/T/*.lean"},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "no_hl",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "module": "LeanQbe.T.Sample",
+                    "theorems": ["direct_host"],
+                    "layout": "n/a",
+                    "axioms": "std3",
+                    "headlines_file": "",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(Path(td), manifest=manifest)
+            errs = crc.run_checks(root, fast=False, verify_headlines=True)
+            self.assertTrue(any("std3 claim has empty 'headlines_file'" in e for e in errs))
 
     def test_verify_headlines_detects_missing_entry_and_cli_exit_codes(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -66,9 +66,9 @@ theorem leanqbe0Cert_bounds_le :
     leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 2048) = true := by
   t_kernel_rfl
 
-/-- Kernel check that every stack bound in `leanqbe0Cert` is at most `1136` bytes. -/
+/-- Kernel check that every stack bound in `leanqbe0Cert` is at most `1152` bytes. -/
 theorem leanqbe0Cert_bounds_le_max :
-    leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 1136) = true := by
+    leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 1152) = true := by
   t_kernel_rfl
 
 /-- Kernel check that `leanqbe0Cert.code` is non-empty. -/
@@ -102,9 +102,9 @@ theorem leanqbe0LinkedCert_bounds_le :
     leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 2048) = true := by
   t_kernel_rfl
 
-/-- Kernel check that every stack bound in `leanqbe0LinkedCert` is at most `1136` bytes. -/
+/-- Kernel check that every stack bound in `leanqbe0LinkedCert` is at most `1152` bytes. -/
 theorem leanqbe0LinkedCert_bounds_le_max :
-    leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 1136) = true := by
+    leanqbe0LinkedCert.bounds.all (fun p => Nat.ble p.2 1152) = true := by
   t_kernel_rfl
 
 /-- Kernel check that `leanqbe0LinkedCert.code` is non-empty. -/

@@ -25,7 +25,8 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 /-- `FullMem`-free contract for `kitten_solve(h, tick_lim)`.
 On return `r = 20#64`, proves `∀ β, ¬ P β` (UNSAT) while restoring `Eq (h'.At hp) ⋆ kittenWorkMem`
-with `h' = { h with fuel := fuel' }` satisfying `KittenHdrOk h' hp avail maxV`. -/
+with `h' = { h with fuel := fuel' }` satisfying `KittenHdrOk h' hp avail maxV`. When the pre-solve
+embedded state carries `incons ≠ 0#32` (at `lvl = 0#32`), deterministically returns `20#64`. -/
 @[expose] def kittenSolveSpec : Spec [i64, i64] [i64] := fun (hp, _tick_lim, ()) m Q _ =>
   ∃ (h : FullHdr) (avail maxV nv : Nat) (P : (Nat → Bool) → Prop)
     (gu scr : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -38,6 +39,8 @@ with `h' = { h with fuel := fuel' }` satisfying `KittenHdrOk h' hp avail maxV`. 
       fuel'.toNat ≤ h.fuel.toNat →
       (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
       (r = 20#64 → ∀ β, ¬ P β) →
+      ((kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).incons ≠ 0#32 →
+        r = 20#64) →
       (Eq (h'.At hp) ⋆ kittenWorkMem h' hp avail gu scr' ⋆ R) m' →
       Q (r, ()) m'
 

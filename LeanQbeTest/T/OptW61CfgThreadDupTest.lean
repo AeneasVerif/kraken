@@ -443,7 +443,8 @@ meta def midCheckIr (lt : LegalTarget) (f : Fn) : Bool × Nat × Nat :=
     let (okX, nodesX, jnzX) := midCheckIr LegalTarget.x64 f
     let (okA, nodesA, jnzA) := midCheckIr LegalTarget.aarch64 f
     -- `OPT-14` tight duplicates one 1-insn `.jnz` latch in `plain_prop_lit`; Wave D `F2`
-    -- loop-invariant callee-saved promotion + cold spill sinking puts x64 insns at `368`, spSt `24`.
+    -- loop-invariant callee-saved promotion + cold spill sinking puts x64 insns at `368`,
+    -- spSt `24`.
     match flatCompileX64Lines f with
     | .ok lines =>
       okX && okA && nodesX ≤ 322 && jnzX ≤ 37 && nodesA ≤ 322 && jnzA ≤ 37 &&
