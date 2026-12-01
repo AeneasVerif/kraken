@@ -175,21 +175,11 @@ public theorem k1_flip_post {P : (Nat → Bool) → Prop} {h : FullHdr} {hp : Bi
 
 public theorem k1_flip_kPtr_eq (L : KittenLayout) (hL : L.Valid) (pScr : BitVec 64) :
     pScr + BitVec.setWidth 64 (1280#32 + (L.mv32 <<< (1 : BitVec 32))) * 4 = L.kPtr pScr := by
-  have hm := kittenLayout_mv32_toNat hL
-  have hmv_b := hL.2.1; have hscr_lt := kittenLayout_scr_lt hL
+  have := kittenLayout_mv32_toNat hL
+  have := hL.2.1; have := kittenLayout_scr_lt hL
+  unfold KittenLayout.kPtr
   unfold dimacsBound KittenLayout.scrLen KittenLayout.k6Base KittenLayout.k6Fixed at *
-  have hsl : (L.mv32 <<< (1 : BitVec 32)).toNat = 2 * L.maxV := by
-    simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hm]; omega
-  unfold KittenLayout.kPtr KittenLayout.k6Base; congr 1
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat, hsl]
-  rw [Nat.mod_eq_of_lt (by omega : 1280 < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 1280 + 2 * L.maxV < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 1280 + 2 * L.maxV < 2 ^ 64),
-    show (4 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega : (1280 + 2 * L.maxV) * 4 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 4 * (1280 + 2 * L.maxV) < 2 ^ 64)]
-  omega
+  grind
 
 public theorem k1_flip_kPtr_eq_c0 (L : KittenLayout) (hL : L.Valid) (pScr : BitVec 64) :
     pScr + BitVec.setWidth 64 ((1280 : BitVec 32) + (L.mv32 <<< OfNat.ofNat 1)) * 4 =
@@ -204,12 +194,7 @@ private theorem k1_flip_ticks_inv {L : KittenLayout} {P : (Nat → Bool) → Pro
 
 public theorem k1_flip_u8_of_sw32 {b : BitVec 8} {n : Nat}
     (hn : n < 256) (h : BitVec.setWidth 32 b = BitVec.ofNat 32 n) :
-    b = BitVec.ofNat 8 n := by
-  have h1 := congrArg BitVec.toNat h
-  have hlt := b.isLt
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)] at h1
-  exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]; exact h1)
+    b = BitVec.ofNat 8 n := by grind
 
 public theorem k1_flip_vals_some {E : KittenSub} {ks : KittenState} (hsh : ks.ShapesOk E)
     {l : Nat} {v : BitVec 8} (hl : l < 2 * E.effV) (hv : ks.vals[l]?.getD 0#8 = v) :
@@ -413,9 +398,7 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
           obtain ⟨hr_cap, hr_lit⟩ := har_ok r.toNat hr_lt
           have hco : (off + r).toNat = off.toNat + r.toNat := by
             have := hclW.alen_le; unfold dimacsBound at hac_b
-            have hco_eq : off.toNat = kittenClauseOff ksW (w.toNat / 2) := rfl
-            change off.toNat + r.toNat < E.acap at hr_cap
-            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+            change off.toNat + r.toNat < E.acap at hr_cap; grind
           have hr_ar : (off + r).toNat < ksW.arena.length := by
             rw [hshW.arena_len, hco]; exact hr_cap
           have hcand_mv2 : (ksW.arena[(off + r).toNat]'hr_ar).toNat < ksW.vals.length := by
@@ -430,8 +413,7 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have := (hclW.cl_wf (w.toNat / 2) hw0_nc).2.1
             have := hclW.alen_le; unfold dimacsBound at hac_b
             have : sz.toNat < 2 ^ 28 := by change kittenClauseSize ksW (w.toNat / 2) < 2 ^ 28; omega
-            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
+            grind
           let cand := ksW.arena[(off + r).toNat]'hr_ar
           have hcand_get : ksW.arena[off.toNat + r.toNat]?.getD 0#32 = cand := by
             rw [← hco, List.getElem?_eq_getElem hr_ar, Option.getD_some]
@@ -974,13 +956,8 @@ public theorem k1_flip_reloc {Γ : Env} {Q : Post [.bool]} {X : XPost}
   obtain ⟨har_ok, hother_nv, hot_mem, hslot_bv, hslot_other_bv, hcl_off_add, hcl_off_ar,
     hother_mv2, har_other_eq⟩ :=
     k1_nonbin_setup hE hinvW w_mv hcid_lt hw_div2 hw_mod2
-  have hshl_w : (w <<< (1 : BitVec 32)).toNat = 2 * w.toNat := by
-    rw [show (w <<< (1 : BitVec 32)) = w <<< (1 : Nat) from rfl, BitVec.toNat_shiftLeft,
-      Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hshl_w1 : ((w <<< (1 : BitVec 32)) + 1#32).toNat = 2 * w.toNat + 1 := by
-    rw [BitVec.toNat_add, hshl_w, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hshl_w : (w <<< (1 : BitVec 32)).toNat = 2 * w.toNat := by grind
+  have hshl_w1 : ((w <<< (1 : BitVec 32)) + 1#32).toNat = 2 * w.toNat + 1 := by grind
   have hw_other_ar : (ksW.clOff[(w >>> (1 : BitVec 32)).toNat]?.getD 0#32 +
       ((w &&& 1#32) ^^^ 1#32)).toNat < ksW.arena.length := by
     rw [hshW.arena_len, hw_sh1, ← hw_bn]; exact hcl_off_ar
@@ -1097,9 +1074,7 @@ public theorem k1_flip_reloc {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 have hprv_lt : prev ≠ 0xFFFFFFFF#32 → prev.toNat < ksW.wnext.length := fun hp => by
                   rcases hwc.prev_rel with ⟨_, hpf, _⟩ | ⟨_, u, _, hp_eq, hu_len, _⟩
                   · exact absurd hpf hp
-                  · rw [hshW.wnext_len] at hu_len ⊢
-                    have hu32 : u < 2 ^ 32 := by omega
-                    rw [hp_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hu32]; exact hu_len
+                  · rw [hshW.wnext_len] at hu_len ⊢; grind
                 rw [k1f_pull7] at hm
                 refine k1_flip_reloc_stores hslot_ar_get hri_ar_get hm fun m_ar hm_ar => ?_
                 clear hm
@@ -1203,13 +1178,8 @@ public theorem k1_flip_reloc {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hprv_ev : prev ≠ 0xFFFFFFFF#32 →
                       (prev <<< (1 : BitVec 32)).toNat <
                         (kittenInterleave ksW.wnext ksW.wblit).length := fun hpne => by
-                    have hprv_wn := hprv_lt hpne
-                    rw [kittenInterleave_length hwl_eq,
-                      show (prev <<< (1 : BitVec 32)) = prev <<< (1 : Nat) from rfl,
-                      BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one]
-                    have hwn := hshW.wnext_len
-                    rw [hwn] at hprv_wn
-                    rw [Nat.mod_eq_of_lt (by omega)]; omega
+                    have := hprv_lt hpne
+                    rw [kittenInterleave_length hwl_eq, hshW.wnext_len] at *; grind
                   rw [k1f_pull_wh_wl] at hm_ar
                   refine k1_flip_reloc_unlink hlit_wh hprv_ev hm_ar fun m_un hm_un => ?_
                   clear hm_ar
@@ -1223,10 +1193,7 @@ public theorem k1_flip_reloc {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     · simp only [hp, ↓reduceIte] at hm_un
                       have hprv_wn := hprv_lt hp
                       have hshl_p : (prev <<< (1 : BitVec 32)).toNat = 2 * prev.toNat := by
-                        rw [show (prev <<< (1 : BitVec 32)) = prev <<< (1 : Nat) from rfl,
-                          BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one]
-                        rw [hshW.wnext_len] at hprv_wn
-                        rw [Nat.mod_eq_of_lt (by omega)]; omega
+                        rw [hshW.wnext_len] at hprv_wn; grind
                       have hev_p : (kittenInterleave ksW.wnext ksW.wblit).set
                           (prev <<< (1 : BitVec 32)).toNat nxt =
                           kittenInterleave (ksW.wnext.set prev.toNat nxt) ksW.wblit := by

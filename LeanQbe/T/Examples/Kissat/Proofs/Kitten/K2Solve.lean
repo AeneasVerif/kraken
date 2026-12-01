@@ -103,21 +103,8 @@ public theorem kittenMem_eq_solve (E : KittenSub) (kPtr : BitVec 64) (ks : Kitte
 public theorem k2_ptr_assump (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (9 : BitVec 32) * E.mv32) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oAssump) := by
-  have hev := kittenSub_effV_bounds hE
-  have hmv := kittenSub_mv32_toNat hE
-  have hov : E.oAssump = 32 + 9 * E.effV := by simp only [KittenSub.oAssump]
-  have hw : ((32 : BitVec 32) + (9 : BitVec 32) * E.mv32).toNat = E.oAssump := by
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, hmv, hov]
-    rw [show (32 : BitVec 32).toNat = 32 from rfl, show (9 : BitVec 32).toNat = 9 from rfl,
-      Nat.mod_eq_of_lt (by omega : 9 * E.effV < 2 ^ 32),
-      Nat.mod_eq_of_lt (by omega : 32 + 9 * E.effV < 2 ^ 32)]
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, hw]
-  rw [show (4 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega : E.oAssump < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : E.oAssump * 4 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 4 * E.oAssump < 2 ^ 64)]
-  omega
+  have := kittenSub_effV_bounds hE; have := kittenSub_mv32_toNat hE
+  unfold KittenSub.oAssump; grind
 
 public theorem k2_solve_hdr_set_lvl (ks : KittenState) (x : BitVec 32) :
     (kittenHdrWords ks).set (8 / 4) x = kittenHdrWords { ks with lvl := x } := rfl
@@ -238,21 +225,12 @@ public theorem k2_bv32_shl1_or_bit {nv effV : Nat} {v ph : BitVec 32}
     (hv : v.toNat < nv) (hnv : nv ≤ effV) (heff : effV ≤ 8192) (hph : ph.toNat < 2) :
     ((v <<< (1 : Nat)) ||| ph).toNat = 2 * v.toNat + ph.toNat ∧
       ((v <<< (1 : Nat)) ||| ph).toNat < 2 * nv := by
-  have hsh : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hor : ((v <<< (1 : Nat)) ||| ph).toNat = 2 * v.toNat + ph.toNat := by
-    rw [BitVec.toNat_or, hsh]
-    rcases (show ph.toNat = 0 ∨ ph.toNat = 1 by omega) with h0 | h1
-    · rw [h0]; simp
-    · rw [h1]
-      apply Nat.eq_of_testBit_eq; intro i
-      cases i with
-      | zero => simp [Nat.testBit_zero]
-      | succ j =>
-        rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-        simp [show (2 * v.toNat + 1) / 2 = v.toNat by omega]
-  exact ⟨hor, by omega⟩
+  have h01 : ph = 0#32 ∨ ph = 1#32 := by grind
+  rcases h01 with rfl | rfl
+  · grind
+  · have hor : (v <<< (1 : Nat) ||| 1#32).toNat = 2 * v.toNat + 1 := by
+      apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
+    grind
 
 public theorem k2_decide_step_preserves {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks0 ks : KittenState} (hL : L.Valid) (hinv : KittenInv L P ks) (hsync : KittenTrailSynced ks)
@@ -269,8 +247,7 @@ public theorem k2_decide_step_preserves {L : KittenLayout} {P : (Nat → Bool) �
     omega
   have hle_te := k2_lvl_le_trl_end hinv hlvlne; have hte_le := hinv.assign.trl_end_le
   have hlvl1_nat : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_omega
-  have hlvl1_ne0 : ks.lvl + 1#32 ≠ 0#32 := fun h => by
-    have := congrArg BitVec.toNat h; rw [hlvl1_nat] at this; simp at this
+  have hlvl1_ne0 : ks.lvl + 1#32 ≠ 0#32 := by grind
   have hinv1 := k2_inv_set_lvl hinv (ks.lvl + 1#32) fun v hv => by
     change (ks.lvlArr[v]?.getD 0#32).toNat ≤ (ks.lvl + 1#32).toNat
     rw [hlvl1_nat]; have := hinv.assign.trl_lvl_le v hv; omega
@@ -457,9 +434,7 @@ public theorem k2_solve_decide_prep {E : KittenSub} {P : (Nat → Bool) → Prop
   have hsh_q := kittenInv_shapes_at hE hinv_q hmv_q
   have hframe_q : K2SolveFrame E.cap ks0 ks_q := K2SolveFrame.trans hframe
     ⟨rfl, ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩, rfl, rfl, rfl⟩
-  have hph_lt : ph.toNat < 2 := by
-    dsimp only [ph]; rw [BitVec.toNat_and]; have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-    rw [h1]; exact Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
+  have hph_lt : ph.toNat < 2 := by dsimp only [ph]; grind
   have hlit_d := k2_bv32_shl1_or_bit hpk_lt hnv_m hmE.2.1 hph_lt
   have hlit_0 : ks_q.vals[lit_d.toNat]? = some 0#8 := by
     rcases (by omega : ph.toNat = 0 ∨ ph.toNat = 1) with h0 | h1
@@ -484,10 +459,7 @@ public theorem k2_solve_pick_bounds {E : KittenSub} {km : KittenState} (hmE : E.
     (hnv_m : km.nv.toNat ≤ E.effV) {c : BitVec 32} (hc_lt : c.toNat < km.nv.toNat) :
     (c <<< (1 : Nat)).toNat = 2 * c.toNat ∧ (c <<< (1 : Nat)).toNat < 2 * E.effV ∧
       c.toNat < E.effV := by
-  have hsh : (c <<< (1 : Nat)).toNat = 2 * c.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
-    omega
-  exact ⟨hsh, by omega, by omega⟩
+  grind
 
 /-! ## 3. Postcondition Assembly Helpers -/
 

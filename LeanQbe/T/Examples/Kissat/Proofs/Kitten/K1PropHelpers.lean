@@ -888,9 +888,7 @@ public theorem k1_prop_scan {Γ : Env} {Q : Post [i32]} {X : XPost}
           obtain ⟨hr_cap, hr_lit⟩ := har_ok r.toNat hr_lt
           have hco : (off + r).toNat = off.toNat + r.toNat := by
             have := hclW.alen_le; unfold dimacsBound at hac_b
-            have hco_eq : off.toNat = kittenClauseOff ksW (w.toNat / 2) := rfl
-            change off.toNat + r.toNat < E.acap at hr_cap
-            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+            change off.toNat + r.toNat < E.acap at hr_cap; grind
           have hr_ar : (off + r).toNat < ksW.arena.length := by
             rw [hshW.arena_len, hco]; exact hr_cap
           have hcand_mv2 : (ksW.arena[(off + r).toNat]'hr_ar).toNat < ksW.vals.length := by
@@ -905,29 +903,14 @@ public theorem k1_prop_scan {Γ : Env} {Q : Post [i32]} {X : XPost}
             have := (hclW.cl_wf (w.toNat / 2) hw0_nc).2.1
             have := hclW.alen_le; unfold dimacsBound at hac_b
             have : sz.toNat < 2 ^ 28 := by change kittenClauseSize ksW (w.toNat / 2) < 2 ^ 28; omega
-            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
+            grind
           let cand := ksW.arena[(off + r).toNat]'hr_ar
           have hcand_get : ksW.arena[off.toNat + r.toNat]?.getD 0#32 = cand := by
             rw [← hco, List.getElem?_eq_getElem hr_ar, Option.getD_some]
           have hcl_r : kPtr + BitVec.ofNat 64 (4 * E.oArena) + BitVec.setWidth 64 off * 4 +
               BitVec.setWidth 64 r * 4 =
               kPtr + BitVec.ofNat 64 (4 * E.oArena) + BitVec.setWidth 64 (off + r) * 4 := by
-            rw [BitVec.add_assoc]; congr 1
-            apply BitVec.eq_of_toNat_eq
-            have hlt1 : off.toNat + r.toNat < 2 ^ 32 := by unfold dimacsBound at hac_b; omega
-            have hal := hclW.alen_le; unfold dimacsBound at hac_b
-            have hof_lt : off.toNat < 2 ^ 28 := by
-              change kittenClauseOff ksW (w.toNat / 2) < 2 ^ 28; omega
-            have hr_28 : r.toNat < 2 ^ 28 := by omega
-            simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth,
-              show (4 : BitVec 64).toNat = 4 from rfl,
-              Nat.mod_eq_of_lt (by omega : off.toNat < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : r.toNat < 2 ^ 64), hco,
-              Nat.mod_eq_of_lt (by omega : off.toNat + r.toNat < 2 ^ 64)]
-            rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-              Nat.mod_eq_of_lt (by omega)]
-            omega
+            unfold dimacsBound at hac_b; change off.toNat + r.toNat < E.acap at hr_cap; grind
           rw [hcl_r]
           sym =>
             fsteps_nogrp

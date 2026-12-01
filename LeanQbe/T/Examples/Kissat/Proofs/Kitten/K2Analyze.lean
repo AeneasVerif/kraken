@@ -133,31 +133,9 @@ public theorem k2a_ptr_cloff (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (12 : BitVec 32) * E.mv32 +
         (E.mv32 >>> (1 : Nat)) + (E.mc32 <<< (2 : Nat))) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oClOff) := by
-  have hev := kittenSub_effV_bounds hE
-  have hmc_b := kittenSub_maxCl_bounds hE
-  have hmv := kittenSub_mv32_toNat hE
-  have hmc := kittenSub_mc32_toNat hE
-  have h12 : ((12 : BitVec 32) * E.mv32).toNat = 12 * E.effV := by
-    change (BitVec.ofNat 32 12 * E.mv32).toNat = 12 * E.effV
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hmv]
-    rw [Nat.mod_eq_of_lt (by omega : 12 < 2 ^ 32),
-      Nat.mod_eq_of_lt (by omega : 12 * E.effV < 2 ^ 32)]
-  have hs1 : (E.mv32 >>> (1 : Nat)).toNat = E.effV / 2 := by rw [k1_bv32_lshr_1, hmv]
-  have hs2 : (E.mc32 <<< (2 : Nat)).toNat = 4 * E.maxCl := by
-    simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hmc]; omega
-  have hov : E.oClOff = 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl := by
-    simp only [KittenSub.oClOff, KittenSub.oWLink]
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_add,
-    h12, hs1, hs2]
-  rw [show (32 : BitVec 32).toNat = 32 from rfl, show (4 : BitVec 64).toNat = 4 from rfl]
-  rw [Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : (32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl) * 4 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by rw [hov]; omega : 4 * E.oClOff < 2 ^ 64)]
-  rw [hov]; omega
+  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
+  have := kittenSub_mv32_toNat hE; have := kittenSub_mc32_toNat hE
+  unfold KittenSub.oClOff KittenSub.oWLink; grind
 
 public theorem k2a_hdr_set_init (ks : KittenState) :
     (((kittenHdrWords ks).set (64 / 4) 1#32).set (68 / 4) 0#32).set (80 / 4) 0#32 =

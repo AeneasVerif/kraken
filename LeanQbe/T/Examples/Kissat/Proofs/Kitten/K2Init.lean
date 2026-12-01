@@ -152,39 +152,30 @@ public theorem k2i_maxV_le (cap : Nat) : kittenMaxVars cap ≤ 8192 := by
 
 public theorem k2i_shl1_toNat (x : BitVec 32) (hx : x.toNat < 2 ^ 31) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]; omega
+  grind
 
 public theorem k2i_shl1_bv32 (x : BitVec 32) (hx : x.toNat < 2 ^ 31) :
     (x <<< (1#32 : BitVec 32)).toNat = 2 * x.toNat := by
-  change (x <<< (1 : Nat)).toNat = 2 * x.toNat
-  exact k2i_shl1_toNat x hx
+  grind
 
 public theorem k2i_max_orig_eq {E : KittenSub} (hE : E.Valid) :
     E.cap.mv32 * 3#32 = BitVec.ofNat 32 E.maxOrig := by
-  have hm := hE.1.2.1
-  have hmv := kittenLayout_mv32_toNat hE.1
-  unfold KittenSub.maxOrig KittenLayout.maxOrig
-  apply BitVec.eq_of_toNat_eq; bv_omega
+  have hm := hE.1.2.1; have := kittenLayout_mv32_toNat hE.1
+  unfold KittenSub.maxOrig KittenLayout.maxOrig; grind
 
 public theorem k2i_mc_clamp_gt {E : KittenSub} (hE : E.Valid)
     (hgt : (E.cap.mv32 <<< (2 : Nat)).toNat < (E.mv32 <<< (3 : Nat)).toNat) :
     E.cap.mv32 <<< (2 : Nat) = E.mc32 := by
-  have he := kittenSub_effV_bounds hE; have hm := hE.1.2.1
-  have h1 : (E.mv32 <<< (3 : Nat)).toNat = 8 * E.effV := by
-    have := kittenSub_mv32_toNat hE; bv_omega
-  have h2 : (E.cap.mv32 <<< (2 : Nat)).toNat = 4 * E.cap.maxV := by
-    have := kittenLayout_mv32_toNat hE.1; bv_omega
-  apply BitVec.eq_of_toNat_eq; rw [kittenSub_mc32_toNat hE, h2]; unfold KittenSub.maxCl; omega
+  have := kittenSub_effV_bounds hE; have := hE.1.2.1
+  have := kittenSub_mv32_toNat hE; have := kittenLayout_mv32_toNat hE.1
+  have := kittenSub_mc32_toNat hE; unfold KittenSub.maxCl at *; grind
 
 public theorem k2i_mc_clamp_le {E : KittenSub} (hE : E.Valid)
     (hle : ¬ (E.cap.mv32 <<< (2 : Nat)).toNat < (E.mv32 <<< (3 : Nat)).toNat) :
     E.mv32 <<< (3 : Nat) = E.mc32 := by
-  have he := kittenSub_effV_bounds hE; have hm := hE.1.2.1
-  have h1 : (E.mv32 <<< (3 : Nat)).toNat = 8 * E.effV := by
-    have := kittenSub_mv32_toNat hE; bv_omega
-  have h2 : (E.cap.mv32 <<< (2 : Nat)).toNat = 4 * E.cap.maxV := by
-    have := kittenLayout_mv32_toNat hE.1; bv_omega
-  apply BitVec.eq_of_toNat_eq; rw [kittenSub_mc32_toNat hE, h1]; unfold KittenSub.maxCl; omega
+  have := kittenSub_effV_bounds hE; have := hE.1.2.1
+  have := kittenSub_mv32_toNat hE; have := kittenLayout_mv32_toNat hE.1
+  have := kittenSub_mc32_toNat hE; unfold KittenSub.maxCl at *; grind
 
 public theorem k2i_acap_eq {E : KittenSub} (hE : E.Valid) {cap : BitVec 64}
     (hlen : E.cap.scrLen = cap.toNat) :
@@ -192,21 +183,13 @@ public theorem k2i_acap_eq {E : KittenSub} (hE : E.Valid) {cap : BitVec 64}
       ((((((1280#32 + (E.cap.mv32 <<< (1#32 : BitVec 32))) + 32#32) + 12#32 * E.mv32) +
         (E.mv32 >>> (1#32 : BitVec 32))) + 6#32 * E.mc32).setWidth 64)).setWidth 32) =
       BitVec.ofNat 32 E.acap := by
-  have hm := hE.1.2.1; have he := kittenSub_effV_bounds hE
-  have hmc := kittenSub_maxCl_bounds hE; have hac := kittenSub_acap_bounds hE
-  have hsl := kittenSub_slabLen_eq hE
-  have hmv_cap : E.cap.mv32.toNat = E.cap.maxV := kittenLayout_mv32_toNat hE.1
-  have hmv_e : E.mv32.toNat = E.effV := kittenSub_mv32_toNat hE
-  have hmc_e : E.mc32.toNat = E.maxCl := kittenSub_mc32_toNat hE
-  have hshl : (E.cap.mv32 <<< (1#32 : BitVec 32)).toNat = 2 * E.cap.maxV := by
-    rw [k2i_shl1_bv32 _ (by omega), hmv_cap]
-  have hshr : (E.mv32 >>> (1#32 : BitVec 32)).toNat = E.effV / 2 := by
-    change (E.mv32 >>> (1 : Nat)).toNat = E.effV / 2; rw [k1_bv32_lshr_1, hmv_e]
-  have hscr_eq : cap.toNat = E.cap.k6Base + E.effFixed + E.acap := by
-    rw [← hlen]; unfold KittenLayout.scrLen; unfold KittenLayout.slabLen at hsl; omega
-  unfold KittenLayout.k6Base KittenSub.effFixed at hscr_eq
-  unfold dimacsBound at hac
-  apply BitVec.eq_of_toNat_eq; bv_omega
+  have := hE.1.2.1; have := kittenSub_effV_bounds hE
+  have := kittenSub_maxCl_bounds hE; have := kittenSub_acap_bounds hE
+  have := kittenSub_slabLen_eq hE; have := kittenLayout_mv32_toNat hE.1
+  have := kittenSub_mv32_toNat hE; have := kittenSub_mc32_toNat hE
+  unfold KittenLayout.scrLen KittenLayout.slabLen KittenLayout.k6Base KittenSub.effFixed
+    dimacsBound at *
+  grind
 
 public theorem k2i_bv_succ (i : Nat) (h : i + 1 < 2 ^ 32) :
     (BitVec.ofNat 32 i + 1#32 : BitVec 32) = BitVec.ofNat 32 (i + 1) := by
