@@ -153,3 +153,12 @@ LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCu
 LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.mul4x4_arm64_exists_returns
 LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.addMod25519_arm64_exists_returns
 LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.subMod25519_arm64_exists_returns
+LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.walk_of_chain
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.core
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.loaded
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.hosts
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_hosts
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_spec
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_consistent
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_text_eq
+LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_valid_entry

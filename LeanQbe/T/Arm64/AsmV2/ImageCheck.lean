@@ -194,6 +194,14 @@ def checkImageCore (dirs : Program) (d : ImageLit) (globals : List String := [])
 def checkImage (dirs : Program) (d : ImageLit) (globals : List String := []) : Bool :=
   checkImageCore dirs d globals && d.keysNodup d.numLabels
 
+/-- Composable `Prop`-only chain of per-chunk `walk` checks from `(pc₀, m₀)` to `(pc₁, m₁)`. -/
+def WalkChainOk (d : ImageLit) :
+    List Program → Nat → Nat → Nat → Nat → Prop
+  | [], pc₀, pc₁, m₀, m₁ => pc₀ = pc₁ ∧ m₀ = m₁
+  | ds :: rest, pc₀, pc₁, m₀, m₁ =>
+    ∃ pcMid mMid, d.walk ds pc₀ m₀ = some (pcMid, mMid) ∧
+      WalkChainOk d rest pcMid pc₁ mMid m₁
+
 /-- Byte size of a directive list under the 4-byte AArch64 layout. -/
 def codeBytes (ds : Program) : Nat := (ds.map arm64DirSize).sum
 
@@ -408,6 +416,15 @@ public theorem ImageLit.walk_append_of (d : ImageLit) {a b : Program} {pc m : Na
     {r r' : Nat × Nat} (ha : d.walk a pc m = some r) (hb : d.walk b r.1 r.2 = some r') :
     d.walk (a ++ b) pc m = some r' := by
   rw [ImageLit.walk_append, ha]; exact hb
+
+/-- Combine a `WalkChainOk` list of chunk checks into one `d.walk chunks.flatten` witness. -/
+public theorem ImageLit.walk_of_chain (d : ImageLit) :
+    ∀ (chunks : List Program) (pc₀ pc₁ m₀ m₁ : Nat),
+      WalkChainOk d chunks pc₀ pc₁ m₀ m₁ →
+      d.walk chunks.flatten pc₀ m₀ = some (pc₁, m₁)
+  | [], _, _, _, _, ⟨rfl, rfl⟩ => rfl
+  | _ds :: rest, _pc₀, pc₁, _m₀, m₁, ⟨pcMid, mMid, hds, hrest⟩ =>
+    d.walk_append_of hds (d.walk_of_chain rest pcMid pc₁ mMid m₁ hrest)
 
 private theorem checkPool_spec (d : ImageLit) :
     ∀ (vs : List UInt64) (off : Nat), d.checkPool vs off = true →
@@ -1087,6 +1104,13 @@ def dirPool : Directive → Nat
     | none => 0
   | _ => 0
 
+/-- Untrusted Pass-1 metadata emitted by `arm64_meta_shard`. -/
+structure Arm64ChunkMeta where
+  codeBytes : Nat
+  labels : List (String × Nat)
+  refs : List (Nat × String)
+  pool : List UInt64
+
 /-- Little-endian value of the instruction bytes of `ds` laid out from `pc`, added to `acc`,
 with operands resolved through the tables of `d` (`d.textNat` is not read). -/
 def ImageLit.encodeCode (d : ImageLit) : Program → Nat → Nat → Option Nat
@@ -1100,6 +1124,21 @@ def ImageLit.encodeCode (d : ImageLit) : Program → Nat → Nat → Option Nat
       bif Nat.ble acc acc' then d.encodeCode ds (pc + 4) acc' else none
     | .error _ => none
   | _ :: _, _, _ => none
+
+/-- Little-endian value of the instruction bytes of `ds` laid out from global `pc` and local
+chunk offset `locPc`, added to `acc`, with operands resolved through the tables of `d`
+(`d.textNat` is not read). -/
+def ImageLit.encodeCodeSlice (d : ImageLit) : Program → Nat → Nat → Nat → Option Nat
+  | [], _, _, acc => some acc
+  | .label _ :: ds, pc, locPc, acc => d.encodeCodeSlice ds pc locPc acc
+  | .instr ins :: ds, pc, locPc, acc =>
+    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
+    | .ok w =>
+      let acc' := acc + (w.toNat <<< (8 * locPc))
+      -- The comparison forces `acc'` so the kernel keeps one literal, not a chain of sums.
+      bif Nat.ble acc acc' then d.encodeCodeSlice ds (pc + 4) (locPc + 4) acc' else none
+    | .error _ => none
+  | _ :: _, _, _, _ => none
 
 end
 

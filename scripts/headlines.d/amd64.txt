@@ -137,3 +137,15 @@ LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCu
 LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.mul4x4_x64_exists_returns
 LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.addMod25519_x64_exists_returns
 LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.subMod25519_x64_exists_returns
+LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.sortedFrom_add_of
+LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.checkDirs_acc
+LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.checkDirs_append_of
+LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.checkImage_hostsImage_of_chain
+LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunkImg.valid
+LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunkImg.chain
+LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunkImg.loaded
+LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunk_hosts
+LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunk_spec
+LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunk_consistent
+LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunk_text_eq
+LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunk_valid_entry
