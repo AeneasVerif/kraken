@@ -287,10 +287,6 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Analyze
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Basic
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Core
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7CoreHelpers
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers0
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers1
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Gates
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Prop
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Solve
 public import LeanQbe.T.Examples.Kissat.Proof.Dense.Cert
@@ -623,6 +619,16 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_target
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_set_configuration
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefBranches
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefCore
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefK6
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefPost
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefScan
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefSolve
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition_fallback
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates_fallback
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
