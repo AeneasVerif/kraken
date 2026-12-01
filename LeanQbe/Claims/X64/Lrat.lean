@@ -3,11 +3,14 @@ module
 public import LeanQbe.T.Amd64.LratBytes
 
 /-!
-# Verified Standalone LRAT Checker on x86-64 (`LeanQbe/Claims/X64/Lrat.lean`)
+# Verified Standalone RUP-Only LRAT Checker on x86-64 (`LeanQbe/Claims/X64/Lrat.lean`)
+
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; RUP-only)**.
 
 ## Plain-English Claim
-The standalone byte-level LRAT UNSAT proof checker (`lratBytesModule`, entry `lrat_check_bytes`,
-compiled & linked into `compiled` / `lratCert` with `0` externs and `0` exits) satisfies:
+The standalone byte-level RUP-only LRAT UNSAT proof checker (`lratBytesModule`, entry
+`lrat_check_bytes`, compiled & linked into `compiled` / `lratCert` with `0` externs and `0` exits)
+satisfies:
 1. `compiled_check`: Kernel-verified `checkCompile` certificate for `lratBytesFns` on `x64Target`.
 2. `lrat_bytes_module_fnspec`: Every function in `lratBytesModule` satisfies `x64Target.Defined`
    and `x64Target.FnSpec` for any `[hh : Host]` whose program contains `compiled.code` with
@@ -18,23 +21,27 @@ compiled & linked into `compiled` / `lratCert` with `0` externs and `0` exits) s
    with `cnf.Unsat`.
 4. `lrat_check_bytes_x64_unsat`: Parser-free corollary over `ValidDimacsCnf cnf` and canonical
    `encodeDimacs cnf` (`%rax = 1#64 → cnf.Unsat`).
-5. `lrat_check_bytes_x64_accepts` & `lrat_check_bytes_x64_rejects`: Unconditional concrete runs
-   on `compiled.host` witnessing both acceptance (`%rax = 1 ∧ nvBytesCnf.Unsat`) and rejection
-   (`%rax = 0`).
+5. `lrat_check_bytes_x64_accepts` & `lrat_check_bytes_x64_rejects`: Unconditional concrete Kraken
+   runs on `compiled.host` (`x64UniformLayout`) showing acceptance (`%rax = 1 ∧ nvBytesCnf.Unsat`,
+   3-step `'a'`/`'d'` + 2-hint RUP derivation) and rejection (`%rax = 0`).
 
 ## Trusted Definitions (TCB)
 * DIMACS & CNF semantics (`parseDimacs`, `encodeDimacs`, `ValidDimacsCnf`, `CNF.Unsat`).
-* x86-64 target, separation memory, and step semantics (`x64Target`, `Host`, `step1`, `Eventually`).
-* Compiled LRAT module & certificate (`lratBytesModule`, `lratCert`, `compiled`, `lratBytesEnv`).
+* x86-64 target, separation memory, and Kraken step semantics (`x64Target`, `Host`, `step1`,
+  `Eventually`).
+* Compiled checker module & certificate (`lratBytesModule`, `lratCert`, `compiled`, `lratBytesEnv`).
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **Unsound/malformed proof handling is rejection-safe, not completeness**: A valid LRAT proof on
-  an unsatisfiable CNF yields `1` within sufficient workspace `work_len`; insufficient workspace or
-  malformed proofs cleanly return `0` without certifying `CNF.Unsat`.
-* **Host placement**: Arbitrary `[hh : Host]` proofs assume `compiled.code.IsInfixAt Host.prog k₀`
-  and `Host.LabelsUnique`; the two concrete NV traces run on `compiled.host` (`x64UniformLayout`).
-  Assembled byte / JIT lifting lives in `AsmAndJit.lean`.
-* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+## Explicit Non-Claims / Known Gaps
+* **RUP-only & UNSAT-sound only (no completeness)**: The checker rejects all RAT hints
+  (`LratBytesProg.lean:498-500` checks `odd` and jumps to `@fail`) and makes NO completeness claim
+  even for valid RUP proofs (`%rax = 0` means malformed input, RAT hint, insufficient workspace,
+  or rejected proof).
+* **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Arbitrary
+  `[hh : Host]` proofs assume `compiled.code.IsInfixAt Host.prog k₀` and `Host.LabelsUnique`; the
+  two concrete NV traces run on `compiled.host` (`x64UniformLayout`). Static byte-image / JIT
+  lifting lives in `AsmAndJit.lean`.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -206,16 +213,49 @@ theorem lrat_check_bytes_x64_rejects :
 
 end
 
+/-- info: 'LeanQbe.Claims.X64.Lrat.x64Target_Defined_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.x64Target_Defined_def
+/-- info: 'LeanQbe.Claims.X64.Lrat.x64Target_FnSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.x64Target_FnSpec_def
+/-- info: 'LeanQbe.Claims.X64.Lrat.ValidDimacsCnf_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.ValidDimacsCnf_def
+/-- info: 'LeanQbe.Claims.X64.Lrat.lratBytesEnv_entry_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.lratBytesEnv_entry_def
+/-- info: 'LeanQbe.Claims.X64.Lrat.lratCheckBytesSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.lratCheckBytesSpec_def
+/-- info: 'LeanQbe.Claims.X64.Lrat.compiled_check' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.compiled_check
+/-- info: 'LeanQbe.Claims.X64.Lrat.lrat_bytes_module_fnspec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.lrat_bytes_module_fnspec
+/-- info: 'LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_correct
+/-- info: 'LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_unsat' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_unsat
+/-- info: 'LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_accepts' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_accepts
+/-- info: 'LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_rejects' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Lrat.lrat_check_bytes_x64_rejects
 
 end LeanQbe.Claims.X64.Lrat

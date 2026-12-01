@@ -6,28 +6,38 @@ public import LeanQbe.T.Amd64.BitblastAriscaCert
 /-!
 # Bitblast + Kissat & Bitblast + ARiSCA Certificates on x86-64 (`LeanQbe/Claims/X64/Bitblast.lean`)
 
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)** for
+`kbCert`; **L0 (`compilation_only`)** for `baCert`.
+
 ## Plain-English Claim
 1. **`kbCert` (Full `Kissat + Bitblast`, `483` fns = `419` Kissat + `64` Bitblast — PROVED):**
    * `kb_x64_legalSigAll`, `kb_x64_bound_le` (`≤ 2048 B`), & `kb_x64_emit_eq`: Kernel legality,
-     stack bound, and `compileModule` emission equality for `KEmitData.{fns, hints}`.
+     stack bound, and `compileModule` directive emission equality for `KEmitData.{fns, hints}`.
    * `kb_x64_fnSpec` & `kb_x64_unsat_of_host`: For any `[hh : Host]` embedding `kbCert.code` with
      `LabelsUnique`, `"bv_solve_bytes"` satisfies `bvSolveBytesSpec`, frames callee-saved regs /
      heap, and proves `prog.Unsat` whenever `%rax = 20#64`.
-   * `kb_x64_nv_unsat_run`: Unconditional run on `kbCert.host` returning `%rax = 20#64`.
+   * `kb_x64_nv_unsat_run`: Unconditional run on `kbCert.host` (`x64UniformLayout`) returning
+     `%rax = 20#64` on `BCONST false` (`fuel = 1`).
 2. **`baCert` (`Bitblast + ARiSCA + ArtSolver`, `114` fns — COMPILATION-ONLY):**
    * `ba_x64_legalSigAll`, `ba_x64_bound_le`, & `ba_x64_emit_eq` hold unconditionally.
-   * `ba_x64_*_of_moduleOk` assume unproven `(hM : ModuleOk Γ ALinked.baMod)` (`6` `ArtSolver`
-     WP proofs remain pending at `7b775244`).
+   * `ba_x64_*_of_moduleOk` assume unproven `(hM : ModuleOk Γ ALinked.baMod)`.
 
 ## Trusted Definitions (TCB)
 * `BVLogicalExpr`, `BVProg.parse`, `BVLogicalExpr.Unsat`, `bvSolveBytesSpec`,
   `KLinked.{kbMod, kbCert}`, `ALinked.{baMod, baCert}`, `x64Target`, `Host`, `step1`, `Eventually`.
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **`baCert` is `compilation_only`**: `6` `ArtSolver` WP proofs pending (`compilation_only` in
-  `docs/claims_manifest.json`).
-* **`bv_decide_qbe` gaps**: Uses `_leanqbe.bv_solve.ax` (`H3`), `emit_obj_x64.lean` passes `H2`
-  `loopAlign` (`H1` digest check IS done), plus `O1–O6`. UNSAT-only (`%rax ≠ 20#64` uncertified).
+## Explicit Non-Claims / Known Gaps
+* **`baCert` is `compilation_only` (L0)**: `ALinked.baMod` lacks a `ModuleOk` proof (`baHostMod_ok`
+  is unlinked and `ArtSolver` WP proofs remain pending).
+* **Trivial NV witness & `∀`-form postcondition**: `kb_x64_nv_unsat_run` runs `BCONST false`
+  (`fuel = 1`) via `bvSolveTrivialUnsatCond`, without exercising bitblasting or Kissat search.
+  `kb_x64_unsat_of_host` concludes `∀ prog, BVProg.parse progBytes = some prog → prog.Unsat`.
+* **Kraken assembly-level (`step1` over directives) & `bv_decide_qbe` tactic gaps**: Targets
+  Kraken directives, not byte-fetching `stepB`. `bv_decide_qbe` currently mints conclusion axiom
+  `_leanqbe.bv_solve.ax` outside `kbCert`'s dependency cone, `.aot` performs no digest check, and
+  `emit_obj_x64.lean` passes `loopAlign = true`. UNSAT-only (`%rax ≠ 20#64` uncertified).
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -240,22 +250,73 @@ theorem ba_x64_entry_eventually_of_moduleOk [hh : Host] (Γ : Env) (hM : ModuleO
 
 end
 
+/-- info: 'LeanQbe.Claims.X64.Bitblast.x64Target_Defined_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.x64Target_Defined_def
+/-- info: 'LeanQbe.Claims.X64.Bitblast.x64Target_FnSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.x64Target_FnSpec_def
+/-- info: 'LeanQbe.Claims.X64.Bitblast.bvSolveTrivialUnsatCond_def' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.bvSolveTrivialUnsatCond_def
+/-- info: 'LeanQbe.Claims.X64.Bitblast.bvSolveBytesSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.bvSolveBytesSpec_def
+/-- info: 'LeanQbe.Claims.X64.Bitblast.ModuleOk_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.ModuleOk_def
+/-- info: 'LeanQbe.Claims.X64.Bitblast.kb_x64_legalSigAll' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.kb_x64_legalSigAll
+/-- info: 'LeanQbe.Claims.X64.Bitblast.kb_x64_bound_le' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.kb_x64_bound_le
+/-- info: 'LeanQbe.Claims.X64.Bitblast.kb_x64_emit_eq' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.kb_x64_emit_eq
+/-- info: 'LeanQbe.Claims.X64.Bitblast.kb_x64_fnSpec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.kb_x64_fnSpec
+/-- info: 'LeanQbe.Claims.X64.Bitblast.kb_x64_unsat_of_host' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.kb_x64_unsat_of_host
+/-- info: 'LeanQbe.Claims.X64.Bitblast.kb_x64_nv_unsat_run' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.kb_x64_nv_unsat_run
+/-- info: 'LeanQbe.Claims.X64.Bitblast.ba_x64_legalSigAll' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.ba_x64_legalSigAll
+/-- info: 'LeanQbe.Claims.X64.Bitblast.ba_x64_bound_le' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.ba_x64_bound_le
+/-- info: 'LeanQbe.Claims.X64.Bitblast.ba_x64_emit_eq' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.ba_x64_emit_eq
+/-- info: 'LeanQbe.Claims.X64.Bitblast.ba_x64_module_fnSpec_of_moduleOk'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.ba_x64_module_fnSpec_of_moduleOk
+/-- info: 'LeanQbe.Claims.X64.Bitblast.ba_x64_entry_fnSpec_of_moduleOk'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.ba_x64_entry_fnSpec_of_moduleOk
+/-- info: 'LeanQbe.Claims.X64.Bitblast.ba_x64_entry_eventually_of_moduleOk'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Bitblast.ba_x64_entry_eventually_of_moduleOk
 
 end LeanQbe.Claims.X64.Bitblast

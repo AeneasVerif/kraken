@@ -17,6 +17,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import c0_layout  # noqa: E402
+import check_readme_claims as crc  # noqa: E402
 import l2_audit  # noqa: E402
 from lean_imports import parse_imports_text, strip_lean_code  # noqa: E402
 
@@ -1338,6 +1339,47 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             self.assertFalse(rep_bad_native["ok"])
             self.assertEqual(rep_bad_native["failed_steps"], ["native_check"])
             self.assertIn("only allowed in native/LeanQbeNative.lean", rep_bad_native["steps"]["native_check"]["output"])
+
+    def test_claims_dir_bans_opaque_partial_extern_implemented_by_reducebool_macro(self) -> None:
+        bad_cases = [
+            ("opaque", "opaque hidden : Nat", "forbidden token 'opaque'"),
+            ("partial", "partial def loop : Nat := loop", "forbidden token 'partial'"),
+            ("implemented_by", "@[implemented_by fooImpl] def foo : Nat := 0", "forbidden attribute '@[implemented_by'"),
+            ("extern", '@[extern "c_fn"] def bar : Nat := 0', "forbidden attribute '@[extern'"),
+            ("ofReduceBool", "theorem t : True := Lean.ofReduceBool true rfl", "forbidden token 'ofReduceBool'"),
+            ("trustCompiler", "theorem t : True := Lean.trustCompiler", "forbidden token 'trustCompiler'"),
+            ("macro", 'macro "my_tac" : tactic => `(tactic| trivial)', "forbidden token 'macro'"),
+        ]
+        for label, snippet, expected in bad_cases:
+            with self.subTest(label=label):
+                with tempfile.TemporaryDirectory() as td:
+                    root = Path(td)
+                    p = root / "LeanQbe" / "Claims" / "Core" / "Bad.lean"
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text(
+                        "section KeyDefinitions\nend KeyDefinitions\n"
+                        f"{snippet}\n"
+                        "#guard_msgs in #print axioms t\n",
+                        encoding="utf-8",
+                    )
+                    errs = crc.check_claims_dir_hygiene(root)
+                    self.assertTrue(any(expected in e for e in errs), errs)
+
+        # Partial bare #print axioms mixed with #guard_msgs must also be rejected.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            p = root / "LeanQbe" / "Claims" / "Core" / "Mixed.lean"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(
+                "section KeyDefinitions\nend KeyDefinitions\n"
+                "theorem a : True := trivial\n"
+                "theorem b : True := trivial\n"
+                "#guard_msgs in #print axioms a\n"
+                "#print axioms b\n",
+                encoding="utf-8",
+            )
+            errs = crc.check_claims_dir_hygiene(root)
+            self.assertTrue(any("bare '#print axioms'" in e for e in errs), errs)
 
 
 if __name__ == "__main__":

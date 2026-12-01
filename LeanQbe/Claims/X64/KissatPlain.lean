@@ -5,37 +5,40 @@ public import LeanQbe.T.Amd64.KissatPlain
 /-!
 # Plain 59-Fn Dual SAT+UNSAT Kissat Soundness on x86-64 (`LeanQbe/Claims/X64/KissatPlain.lean`)
 
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; SAT+UNSAT)**.
+
 ## Plain-English Claim
-`plainModule` (`59` hand-lowered typed QBE IR functions implementing CDCL SAT solving with explicit
-clause learning and SAT/UNSAT certificate generation, entry `kissat_solve_bytes`) is compiled and
-linked into a closed SysV x86-64 `LinkedCert` `plainCert`:
+`plainModule` (`59` typed QBE IR functions implementing a CDCL SAT/UNSAT solver, entry
+`kissat_solve_bytes`) is compiled and linked into a closed SysV x86-64 `LinkedCert` `plainCert`:
 1. `module_fnspec`: All `59` functions satisfy `x64Target.Defined` and `x64Target.FnSpec` for any
    `[hh : Host]` containing `plainCert.code` with unique labels (`nX = 0`).
 2. `solve_x64_correct` & `solve_x64_sound`: Calling `kissat_solve_bytes` from a valid SysV
    x86-64 state returns to `ra` with `%rax ∈ {0#64, 10#64, 20#64}`:
    - `%rax = 20#64` proves `parseDimacs cnfBytes = some cnf ∧ cnf.Unsat`;
    - `%rax = 10#64` proves `parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α`
-     (a verified satisfying assignment exists!).
+     (existential satisfying assignment; no model buffer in memory or LRAT cert is exposed).
    `solve_x64_correct` also preserves callee-saved registers and stack/input memory framing.
-3. `x64_unsat_nonvacuous` & `x64_sat_nonvacuous`: Closed unconditional machine runs on
-   `plainCert.host` witness BOTH exit outcomes (`%rax = 20#64` with `plainNvUnsatCnf.Unsat`, and
-   `%rax = 10#64` with `¬ plainNvSatCnf.Unsat ∧ ∃ α, plainNvSatCnf.Sat α`).
+3. `x64_unsat_nonvacuous` & `x64_sat_nonvacuous`: Closed unconditional Kraken runs on
+   `plainCert.host` witness BOTH exit outcomes (`%rax = 20#64` on `(x1) ∧ (¬x1)`, and
+   `%rax = 10#64` on `(x1)`).
 
 ## Trusted Definitions (TCB)
 * DIMACS parser & CNF semantics (`parseDimacs`, `CNF.Unsat`, `CNF.Sat`) (`Kissat.Ref`, `Std.Sat`).
-* x86-64 target, separation memory, and step semantics (`x64Target`, `Host`, `step1`, `Eventually`).
+* x86-64 target, separation memory, and Kraken step semantics (`x64Target`, `Host`, `step1`,
+  `Eventually`).
 * Compiled module and spec (`plainModule`, `plainCert`, `plainEnv`, `plainUnsatState0`,
   `plainSatState0`).
 
-## Explicit Non-Claims / Known Gaps (at `7b775244`)
-* **`59`-fn plain solver vs `419`-fn faithful Kissat**: `plainModule` covers core CDCL SAT+UNSAT
-  in `59` functions; it is NOT syntactic Kissat (`419` fns, `KissatFidelity.lean`), nor is it linked
-  with bitblasting or runtime-emitted by `bv_decide_qbe`.
-* **Abstract host & fixed NV instances**: `solve_x64_correct`/`solve_x64_sound` quantify over
-  arbitrary `[hh : Host]` satisfying `plainCert.code.IsInfixAt` and `Host.LabelsUnique`; the two
-  `*_nonvacuous` witnesses fix `plainCert.host` (`x64UniformLayout`) and concrete test formulas.
-  Assembled bytes/JIT lifting live in `AsmAndJit.lean`.
-* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+## Explicit Non-Claims / Known Gaps
+* **`59`-fn plain solver vs `419`-fn faithful Kissat**: `plainModule` covers a simplified CDCL
+  SAT+UNSAT solver in `59` functions; it is NOT syntactic Kissat (`419` fns, `KissatFidelity.lean`),
+  nor is it linked with bitblasting or emitted by `bv_decide_qbe`.
+* **Trivial 1-var NV instances**: `x64_unsat_nonvacuous` (`(x1) ∧ (¬x1)`) and `x64_sat_nonvacuous`
+  (`(x1)`) use `plainCert.host` (`x64UniformLayout`) without exercising CDCL conflict/learning.
+* **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Arbitrary-`Host`
+  theorems quantify over `Host.prog` directives; static byte-image/JIT bridges are in `AsmAndJit`.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -174,14 +177,41 @@ theorem x64_sat_nonvacuous :
 
 end
 
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.x64Target_Defined_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.x64Target_Defined_def
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.x64Target_FnSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.x64Target_FnSpec_def
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.plainSolveBytesSpec_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.plainSolveBytesSpec_def
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.plainEnv_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.plainEnv_def
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.module_fnspec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.module_fnspec
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.solve_x64_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.solve_x64_correct
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.solve_x64_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.solve_x64_sound
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.x64_unsat_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.x64_unsat_nonvacuous
+/-- info: 'LeanQbe.Claims.X64.KissatPlain.x64_sat_nonvacuous' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatPlain.x64_sat_nonvacuous
 
 end LeanQbe.Claims.X64.KissatPlain

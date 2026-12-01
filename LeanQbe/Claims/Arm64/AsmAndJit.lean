@@ -2,7 +2,10 @@ module
 public import LeanQbe.T.Arm64.Asm.LayoutBridge
 public import LeanQbe.T.Arm64.Asm.JitBridge
 /-!
-# AArch64 Machine Bytes, ELF `.o` Roundtrip & JIT Soundness (`LeanQbe/Claims/Arm64/AsmAndJit.lean`)
+# AArch64 Assembled Layout, ELF `.o` Roundtrip & JIT Spec (`LeanQbe/Claims/Arm64/AsmAndJit.lean`)
+
+**Assurance Level:** **L2 (Kraken assembly-level `step1` over directives)** paired with **static
+L3 byte-image correspondence predicates** (`CodeImageRefinesHost Arm64DecodeRel`, `JitCodeLoaded`).
 
 ## Plain-English Claim
 1. **Assembled layout bridge (`linkedCert_assembled_sound`, `linkedCert_assembled_sound_src`)**:
@@ -13,12 +16,16 @@ public import LeanQbe.T.Arm64.Asm.JitBridge
    Lifts relocation-free `ofArm64 ... false = .ok img` (and `JitImage.ofObj` `.o` readback) to
    `JitCodeLoaded Arm64DecodeRel` + `JitExecSpec` at `baseAddr + Int64.ofNat off`.
 
-## Trusted Definitions (TCB) & Explicit Non-Claims / Known Gaps (at `7b775244`)
+## Trusted Definitions (TCB) & Explicit Non-Claims / Known Gaps
 * `Arm64DecodeRel`, `loweredInsnSize`, `lowerDirectives`, `emitText`, `loweredHost`, `ofArm64`,
-  `JitImage.ofObj`, `Target.FnSpec`, `Mem 64`; `std3` axioms only.
-* `Arm64DecodeRel`, `loopAlign = false`, `bindDefinedGlobalsLocally = false` (readable literal pool
-  in `.text`, NOT `XOM`); external FFI obligations `O1–O6` (provenance, `PROT_READ|EXEC` + icache
-  + `memcmp`, no wrap, AAPCS64 ABI, disjoint mem, hardware fetch).
+  `JitImage.ofObj`, `Target.FnSpec`, `Mem 64`.
+* **No byte-fetching step relation (`stepB`)**: `Eventually (step1 h.exe)` runs over Kraken
+  directives; `CodeImageRefinesHost` and `JitCodeLoaded` are static predicates.
+* `Arm64DecodeRel` uses handwritten decoder (`InsnRefinesLm`), `loopAlign = false`, and readable
+  literal pool in `.text` (not XOM); provenance, `PROT_READ|EXEC` + icache + `memcmp`, no-wrap,
+  AAPCS64 C ABI, disjoint memory, and hardware fetch remain external FFI obligations.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.AsmAndJit
@@ -184,14 +191,44 @@ theorem jitImage_ofObj_linkedCert_sound_src {L : TargetLayout armTarget} {lt : L
     hwp hleg hnoex
 end
 
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.arm64DecodeRel_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.arm64DecodeRel_def
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.codeImageRefinesHost_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.codeImageRefinesHost_def
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.jitCodeLoaded_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.jitCodeLoaded_def
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.jitExecSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.jitExecSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.loweredInsnSize_eq_four'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.loweredInsnSize_eq_four
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.linkedCert_assembled_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.linkedCert_assembled_sound
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.linkedCert_assembled_sound_src'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.linkedCert_assembled_sound_src
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.jitImage_linkedCert_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.jitImage_linkedCert_sound
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.jitImage_linkedCert_sound_src'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.jitImage_linkedCert_sound_src
+/-- info: 'LeanQbe.Claims.Arm64.AsmAndJit.jitImage_ofObj_linkedCert_sound_src'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmAndJit.jitImage_ofObj_linkedCert_sound_src
 end LeanQbe.Claims.Arm64.AsmAndJit

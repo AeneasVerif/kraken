@@ -8,14 +8,20 @@ import LeanQbe.T.MainFlatLemmas
 /-!
 # Core Compiler Soundness (`LeanQbe/Claims/Core/Compiler.lean`)
 
+**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)** for
+`compileModule_sound`; **L1** IR-to-directive equivalence for `compileFlatFn_eq_compileFn` and
+`compileModuleFlat_eq`.
+
 ## Plain-English Claim
 1. `compileModule_sound`: For any target `T`, abstract host state `host : T.mach.Host`,
-   legalization spec `lt`, and acyclic well-formed IR module `M`, if
-   `compileModule T.toIsa lt T.frame.raBytes extCallees exits nX M.fns hints = .ok (code, bounds)`,
-   the emitted directives appear at `T.mach.prog host` with unique labels, and callers/exits satisfy
-   their assumptions, then every bound `(sym, n)` denotes a defined function in `T.mach.prog host`
-   satisfying `T.FnSpec` against the legalized `Env.ofModule M Γ` contract with stack bound `n`
-   and exit stack bound `nX`.
+   legalization spec `lt`, and IR module `M` satisfying acyclicity (`hacyc`), PHOAS
+   well-formedness (`hwf`), source-support (`hsupp`), and IR WP contracts (`hwp : ∀ f ∈ M.fns,
+   ... → Func.wp ...`), if `compileModule T.toIsa lt T.frame.raBytes extCallees exits nX M.fns
+   hints = .ok (code, bounds)`, the emitted directives appear at `T.mach.prog host` with unique
+   labels, and external callers/exits satisfy their assumptions (`hext`, `hext_uniq`, `hexits`),
+   then every entry `(sym, n)` in `bounds` denotes a defined function in `T.mach.prog host`
+   satisfying `T.FnSpec` against `legalEnv lt (Env.ofModule M Γ)` with stack bound `n` and exit
+   stack bound `nX`.
 2. `compileFlatFn_eq_compileFn` and `compileModuleFlat_eq`: Whenever `wfCheck = true` /
    `compileModuleFlat` succeeds, the fast flat compiler pipeline produces identical directives and
    frame bounds to the verified PHOAS compiler (`compileFn` / `compileModule`).
@@ -26,14 +32,18 @@ import LeanQbe.T.MainFlatLemmas
   `Legal`, restated inline in `section KeyDefinitions` below via kernel-checked equivalences).
 * `compileModule`, `compileFn`, `compileModuleFlat`, `compileFlatFn` (`Main`, `MainFlat`).
 
-## Explicit Non-Claims / Known Gaps (at `d0ed72e5`)
-* **Arbitrary abstract host only**: Parameterized over `(host : T.mach.Host)` assuming code
-  placement (`code.IsInfixAt`) and `T.LabelsUnique host`; concrete x86-64/AArch64 ISA targets and
-  code-buffer certificates live in `Claims/X64/` and `Claims/Arm64/`.
-* **Acyclic modules only**: `compileModule_sound` requires `M.checkAcyclic = true` and IR
-  `Func.wp` specs `(hwf, hsupp, hwp)` on `Mem 64`; cyclic SCCs (`Env.semScc`), policy inlining
-  (`MainInline`), and multi-chunk linking (`MainLink`) are separate theorems.
-* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+## Explicit Non-Claims / Known Gaps
+* **Kraken assembly-level (layout-polymorphic), NOT byte-level machine code**: `compileModule_sound`
+  parameterizes over `(host : T.mach.Host)` (`step1` over `T.mach.prog host` directives) assuming
+  code placement (`code.IsInfixAt`) and `T.LabelsUnique host`; concrete x86-64/AArch64 ISA targets
+  and static byte-image refinement live in `Claims/{X64,Arm64}/{Compiler,AsmAndJit}.lean`.
+* **Acyclic modules & residual caller obligations**: Requires `M.checkAcyclic = true` and IR
+  `Func.wp` specs `(hwf, hsupp, hwp)` on `Mem 64`; conclusion ranges over `bounds`. Cyclic SCCs
+  (`Env.semScc`, `link_scc_static`), policy inlining (`MainInline`), and multi-chunk linking
+  (`MainLink`) are separate theorems outside this file.
+* **Non-vacuity**: Only `example : Module.checkAcyclic { fns := [] } = true` is witnessed here.
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -74,7 +84,7 @@ theorem Target.Restored_def (T : Target) (s s' : T.mach.MData) :
         T.mach.getGpr s' T.frame.sp =
           T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 T.frame.raBytes := Iff.rfl
 
-/-- Machine-level WP refinement `T.FnSpec`: starting at `labelAddr h sym` with ABI arguments,
+/-- Kraken assembly-level WP refinement `T.FnSpec`: starting at `labelAddr h sym` with ABI args,
 entry stack frame `n`, and host frame `R`, execution reaches (`Eventually`) either normal return
 `Q` with restored registers/frame, or an abnormal exit `X` with stack headroom `n' ≥ nX`. -/
 theorem Target.FnSpec_def (T : Target) (h : T.mach.Host) (sym : Sym)
@@ -180,8 +190,19 @@ end
 /-- Concrete sanity check on acyclic module checking for an empty module. -/
 example : Module.checkAcyclic { fns := [] } = true := rfl
 
+/-- info: 'LeanQbe.Claims.Core.Compiler.compileModule_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Compiler.compileModule_sound
+
+/-- info: 'LeanQbe.Claims.Core.Compiler.compileFlatFn_eq_compileFn' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Compiler.compileFlatFn_eq_compileFn
+
+/-- info: 'LeanQbe.Claims.Core.Compiler.compileModuleFlat_eq' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Compiler.compileModuleFlat_eq
 
 end LeanQbe.Claims.Core.Compiler

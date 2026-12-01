@@ -6,30 +6,38 @@ import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 /-!
 # Kissat Simplify-Export Entry Soundness (`LeanQbe/Claims/Core/ExportCnf.lean`)
 
+**Assurance Level:** **L1 (`ir_conditional`)** — IR `Func.wp` wrapper proof over `exportCnfEntryMod`
+conditional on `hMemInit` and `hLoaded`.
+
 ## Plain-English Claim
 `kissat_simplify_export_bytes_sound` verifies the typed QBE IR entry function
 `kissat_simplify_export_bytes_body` on `Mem 64`: given disjoint input DIMACS bytes, workspace
-region, and output descriptor/buffer (plus caller assumptions for externs `kissat_init_workspace`
-and `kissat_simplify_export_loaded`), execution returns status `r ∈ {0#64, 1#64, 10#64, 20#64}`,
-preserves frame memory `R`, and whenever `r ≠ 0#64` (`0 < out_len ≤ buf.length`), the written
-`outBytes` parse via `parseDimacs` to `cnfOut` preserving UNSAT (`cnfOut.Unsat → F0.Unsat`, with
-`r = 20#64` directly witnessing `F0.Unsat`).
+region, and output descriptor/buffer (plus caller environment assumptions `hMemInit` for extern
+`kissat_init_workspace` and `hLoaded` for internal `kissat_simplify_export_loaded`), execution
+returns status `r ∈ {0#64, 1#64, 10#64, 20#64}`, preserves frame memory `R`, and whenever
+`r ≠ 0#64` (`0 < out_len ≤ buf.length`), the written `outBytes` parse via `parseDimacs` to
+`cnfOut` preserving UNSAT (`cnfOut.Unsat → F0.Unsat`, with `r = 20#64` witnessing `F0.Unsat`).
 
 ## Trusted Definitions (TCB)
 * DIMACS parser and CNF semantics (`parseDimacs`, `parseHeader`, `CNF.Unsat`).
-* Separation predicates and extern contracts (`exportOutMem`, `UnitUnsatTrace`,
+* Separation predicates and assumed contracts (`exportOutMem`, `UnitUnsatTrace`,
   `fullM6MemInitExactSpec`, `kissatSimplifyExportLoadedSpec`, restated inline in
   `section KeyDefinitions` below via kernel-checked equivalences).
 * QBE IR AST and WP semantics (`kissat_simplify_export_bytes_body`, `Func.wp`, `Mem 64`).
 
-## Explicit Non-Claims / Known Gaps (at `d0ed72e5`)
-* **IR-only `12`-function module with `4` externs**: Verified at IR `Func.wp` / `ModuleOk` level
-  for `exportCnfEntryMod` (`12` IR functions, `4` extern declarations including
-  `kissat_init_workspace` and `kissat_simplify_export_loaded` assumed in `Γ`); NOT linked into an
-  x86-64 or AArch64 `LinkedCert`.
-* **UNSAT preservation only, NOT full equisatisfiability**: Proves `cnfOut.Unsat → F0.Unsat` (and
-  `r = 20#64 → F0.Unsat`), not converse `F0.Unsat → cnfOut.Unsat` or model extension.
-* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.
+## Explicit Non-Claims / Known Gaps
+* **IR-conditional (`ir_conditional`) wrapper**: `exportCnfEntryMod` has `12` internal IR
+  functions (including `kissat_simplify_export_loaded`, which is NOT an extern) and `4` externs
+  (`kissat_backtrack`, `kissat_init_workspace`, `kissat_parse_dimacs_body_impl`,
+  `kissat_preprocess`). However, `kissat_simplify_export_bytes_sound` leaves `hMemInit` and
+  `hLoaded` (`kissatSimplifyExportLoadedSpec`, which already assumes `cnfOut.Unsat → F0.Unsat`)
+  as hypotheses in `Γ` rather than linking `ExportCnfEntryProof0` (which still assumes
+  `fullM6PreprocessSpec`), and is NOT linked into an x86-64 or AArch64 `LinkedCert`.
+* **UNSAT preservation only, NOT equisatisfiability, 0 NV witnesses**: Proves
+  `cnfOut.Unsat → F0.Unsat` (and `r = 20#64 → F0.Unsat`), not converse `F0.Unsat → cnfOut.Unsat`.
+  Only module-dimension `example` checks appear here (no execution witnesses).
+* Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
+  `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -119,8 +127,8 @@ theorem fullM6MemInitExactSpec_def
           (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c ext s ⋆ R) m' → Q (c.hdr, ()) m' :=
   Iff.rfl
 
-/-- Extern assumption contract for `kissat_simplify_export_loaded(h, cnf_end, outDesc)`: takes a
-freshly initialized `FullM6HdrMem` + `exportOutMem` + output buffer `buf`, returns status
+/-- Assumed `Γ` contract for internal `kissat_simplify_export_loaded(h, cnf_end, outDesc)`: takes
+a freshly initialized `FullM6HdrMem` + `exportOutMem` + output buffer `buf`, returns status
 `r ∈ {0#64, 1#64, 10#64, 20#64}`, preserves `R`, writes UNSAT-preserving DIMACS bytes when
 `r ≠ 0#64`, and forces `r = 20#64` on any `UnitUnsatTrace` when `12 ≤ buf.length`. -/
 theorem kissatSimplifyExportLoadedSpec_def
@@ -239,6 +247,9 @@ end
 example : exportCnfEntryMod.fns.length = 12 := rfl
 example : exportCnfEntryMod.externs.length = 4 := rfl
 
+/-- info: 'LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound
 
 end LeanQbe.Claims.Core.ExportCnf
