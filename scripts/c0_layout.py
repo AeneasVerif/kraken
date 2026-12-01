@@ -245,6 +245,34 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp4.lean": frozenset({
         "kissat_forward_subsume_during_elimination_wp",
     }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp0.lean": frozenset({
+        "kissat_bve_collect_occurrences_wp",
+        "kissat_bve_extend_need_wp",
+        "kissat_bve_weaken_clauses_wp",
+        "kissat_bve_weaken_unit_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp0b.lean": frozenset({
+        "kissat_generate_resolvent_pair_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp1.lean": frozenset({
+        "kissat_bve_commit_resolvents_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp2.lean": frozenset({
+        "kissat_eliminate_variable_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp3.lean": frozenset({
+        "kissat_eliminate_variable_score_wp",
+        "kissat_elim_heap_up_wp",
+        "kissat_elim_heap_down_wp",
+        "kissat_elim_heap_push_wp",
+        "kissat_elim_heap_pop_wp",
+        "kissat_elim_collect_neighbors_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp4.lean": frozenset({
+        "kissat_eliminate_variables_wp",
+        "kissat_has_elim_candidates_wp",
+        "kissat_eliminate_wp",
+    }),
 }
 
 KISSAT = C0Scope(
