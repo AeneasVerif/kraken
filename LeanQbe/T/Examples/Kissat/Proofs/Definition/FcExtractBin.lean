@@ -212,13 +212,8 @@ public theorem fc_tmk_reg_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     · ftactic =>
         have hnv_lt_mv : nv.toNat < mv_s.toNat := by omega
         have hnv_lt_cv : nv.toNat < 2 * h.cur_vars.toNat := by
-          have hsh : (h.cur_vars <<< (1 : BitVec 64)).toNat = 2 * h.cur_vars.toNat := by
-            change (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat
-            rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one,
-              Nat.mod_eq_of_lt (by omega)]
-            omega
           have hnot : ¬ (h.cur_vars <<< (1 : BitVec 64)).toNat ≤ nv.toNat % 2 ^ 64 := by assumption
-          rw [hsh, Nat.mod_eq_of_lt (by omega)] at hnot; omega
+          grind
         have hnv_exp : nv.toNat < exp.length := by omega
         have hnv1 : (nv + 1#32).toNat = nv.toNat + 1 := fc_add1_toNat hnv_lt_mv (by omega)
         have ht0 : tmk[lv.toNat]?.getD 0#32 = 0#32 := by
@@ -231,15 +226,7 @@ public theorem fc_tmk_reg_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         · change (nv + 1#32).toNat ≤ 2 * h.cur_vars.toNat; rw [hnv1]; omega
         · subst_vars
           have hreg' := fc_tmkReg_step htreg hnv_lt_cv hlv ht0 hnv_exp hlv_lt (by omega)
-          have hlv_eq : lv = BitVec.ofNat 32 lv.toNat := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt lv)]
-          have hnv_eq : nv + 1#32 = BitVec.ofNat 32 (nv.toNat + 1) := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_ofNat, hnv1, Nat.mod_eq_of_lt (by omega)]
-          exact fc_tmkReg_congr hreg' hnv1.symm
-            (congrArg (exp.set nv.toNat) hlv_eq.symm)
-            (congrArg (tmk.set lv.toNat) hnv_eq.symm)
+          exact fc_tmkReg_congr hreg' hnv1.symm (by grind) (by grind)
     · ftactic => exact hOk nv exp tmk m hexp htmk hnv_le hnv_cv htreg hm
 
 private theorem fc_bin_emit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
@@ -302,20 +289,16 @@ private theorem fc_bin_emit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           fc_add1_toNat (lim := 2 ^ 30) (by omega) (by decide)
         have hal1_le : alen.toNat + 1 ≤ acap_s.toNat := by
           have hgt : ¬ acap_s.toNat < (alen.toNat + (1 : BitVec 32).toNat) % 2 ^ 32 := by assumption
-          rw [show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)] at hgt; omega
+          grind
         have hnc1 : (nc + 1#32).toNat = nc.toNat + 1 := fc_add1_toNat hnc_lt (by omega)
         have hnu1 : (n_units + 1#32).toNat = n_units.toNat + 1 :=
           fc_add1_toNat (lim := 2 ^ 30) (by omega) (by decide)
-        have ha_ar : (o_arena + alen).toNat = 4224 + 45 * mv_s.toNat + alen.toNat := by
-          rw [BitVec.toNat_add, h45, Nat.mod_eq_of_lt (by omega)]
-        have ha_of : (o_cl_off + nc).toNat = 4224 + 29 * mv_s.toNat + nc.toNat := by
-          rw [BitVec.toNat_add, h29, Nat.mod_eq_of_lt (by omega)]
-        have ha_mt : (o_cl_meta + nc).toNat = 4224 + 33 * mv_s.toNat + nc.toNat := by
-          rw [BitVec.toNat_add, h33, Nat.mod_eq_of_lt (by omega)]
-        have ha_ax : (o_cl_aux + nc).toNat = 4224 + 37 * mv_s.toNat + nc.toNat := by
-          rw [BitVec.toNat_add, h37, Nat.mod_eq_of_lt (by omega)]
+        have ha_ar : (o_arena + alen).toNat = 4224 + 45 * mv_s.toNat + alen.toNat := by grind
+        have ha_of : (o_cl_off + nc).toNat = 4224 + 29 * mv_s.toNat + nc.toNat := by grind
+        have ha_mt : (o_cl_meta + nc).toNat = 4224 + 33 * mv_s.toNat + nc.toNat := by grind
+        have ha_ax : (o_cl_aux + nc).toNat = 4224 + 37 * mv_s.toNat + nc.toNat := by grind
         have ha_un : (o_cl_units + n_units).toNat = 4224 + 41 * mv_s.toNat + n_units.toNat := by
-          rw [BitVec.toNat_add, h41, Nat.mod_eq_of_lt (by omega)]
+          grind
         refine hK716 (nc + 1#32) (alen + 1#32) (n_units + 1#32) _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_
           (by simp only [sep_assoc]; assumption)
         · omega
@@ -468,10 +451,7 @@ public theorem fc_bin_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               fsteps_nogrp
               · ftactic =>
                   have hlv_lt : ((w &&& 2147483647#32) >>> 1#32).toNat <
-                      h.cur_vars.toNat := by
-                    change ((w &&& 2147483647#32) >>> (1 : Nat)).toNat < h.cur_vars.toNat
-                    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-                    omega
+                      h.cur_vars.toNat := by grind
                   refine wp_join_group (ts := [i32, Ty.bool])
                     (fun p921 m1 => ∃ exp' tmk' : List (BitVec 32),
                       exp'.length = 2 * h.max_vars.toNat ∧ tmk'.length = 2 * h.max_vars.toNat ∧

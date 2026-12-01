@@ -574,13 +574,9 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           have hm1_inc : (pl.snd.snd.fst + 1#32).toNat = pl.snd.snd.fst.toNat + 1 :=
             fc_add1_toNat hm_lt (by omega)
           have ha_ar : (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 pl.snd.snd.fst).toNat =
-              w.toNat + 3 + pl.snd.snd.fst.toNat := by
-            rw [BitVec.toNat_add, BitVec.toNat_add, fc_zext32_toNat, fc_zext32_toNat,
-              show (3#64 : BitVec 64).toNat = 3 from rfl,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+              w.toNat + 3 + pl.snd.snd.fst.toNat := by grind
           have hi_ar : ((BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 pl.snd.snd.fst) *
-              4#64).toNat / 4 = w.toNat + 3 + pl.snd.snd.fst.toNat := by
-            rw [fc_mul4_div4 _ (by omega), ha_ar]
+              4#64).toNat / 4 = w.toNat + 3 + pl.snd.snd.fst.toNat := by grind
           have hl_ar : w.toNat + 3 + pl.snd.snd.fst.toNat < ar.length := by omega
           let ar_idx := ((BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 pl.snd.snd.fst) *
             4#64).toNat / 4
@@ -649,12 +645,7 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                               fsteps_nogrp
                               · ftactic =>
                                   have hlv_lt : ((ar[ar_idx]'(by dsimp only [ar_idx]; omega)) >>>
-                                      1#32).toNat < h.cur_vars.toNat := by
-                                    change ((ar[ar_idx]'(by dsimp only [ar_idx]; omega)) >>>
-                                      (1 : Nat)).toNat < h.cur_vars.toNat
-                                    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-                                      Nat.pow_one]
-                                    omega
+                                      1#32).toNat < h.cur_vars.toNat := by grind
                                   have hi_c : (BitVec.setWidth 64 pl.snd.fst *
                                       4#64).toNat / 4 = pl.snd.fst.toNat :=
                                     fc_idx32_div4 pl.snd.fst (by omega)
@@ -798,11 +789,8 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   have hcl : GateClauseOk ar h.cur_vars.toNat w.toNat := by
     unfold GateEntryOk at hent
     rw [ite_eq_right (Classical.not_not.mpr hnbin)] at hent; exact hent
-  have ha2 : (BitVec.setWidth 64 w + 2#64).toNat = w.toNat + 2 := by
-    rw [BitVec.toNat_add, fc_zext32_toNat, show (2#64 : BitVec 64).toNat = 2 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  have hi2 : ((BitVec.setWidth 64 w + 2#64) * 4#64).toNat / 4 = w.toNat + 2 := by
-    rw [fc_mul4_div4 _ (by omega), ha2]
+  have ha2 : (BitVec.setWidth 64 w + 2#64).toNat = w.toNat + 2 := by grind
+  have hi2 : ((BitVec.setWidth 64 w + 2#64) * 4#64).toNat / 4 = w.toNat + 2 := by grind
   have hl2 : w.toNat + 2 < ar.length := by have := hcl.1; omega
   have hlsz : (ar[((BitVec.setWidth 64 w + 2#64) * 4#64).toNat / 4]'(by omega)).toNat =
       (ar[w.toNat + 2]?.getD 0#32).toNat := by
@@ -876,9 +864,7 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       · ftactic =>
                           have hcsz_pos : 1 ≤ p713.snd.snd.snd.fst.toNat := by
                             have hne : p713.snd.snd.snd.fst ≠ 0#32 := by assumption
-                            have : p713.snd.snd.snd.fst.toNat ≠ 0 := fun h0 =>
-                              hne (BitVec.eq_of_toNat_eq h0)
-                            omega
+                            grind
                           have hnc_lt : nc.toNat < 2 * mv_s.toNat := by
                             have : ¬ nc.toNat ≥ mv2.toNat := by assumption
                             omega
@@ -886,10 +872,7 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                               alen.toNat + p713.snd.snd.snd.fst.toNat ≤ acap_s.toNat := by
                             have hgt : ¬ (alen + p713.snd.snd.snd.fst).toNat > acap_s.toNat := by
                               assumption
-                            have hsum : (alen + p713.snd.snd.snd.fst).toNat =
-                                alen.toNat + p713.snd.snd.snd.fst.toNat := by
-                              rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                            rw [hsum] at hgt; omega
+                            grind
                           have hm1_c : (array (t := i32) h.tmp_lits tmp' ⋆
                               array (t := i32) h.scratch_buf scr ⋆
                               (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
@@ -902,8 +885,7 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           have hnc1 : (nc + 1#32).toNat = nc.toNat + 1 :=
                             fc_add1_toNat hnc_lt (by omega)
                           have hal1 : (alen + p713.snd.snd.snd.fst).toNat =
-                              alen.toNat + p713.snd.snd.snd.fst.toNat := by
-                            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                              alen.toNat + p713.snd.snd.snd.fst.toNat := by grind
                           refine hJ720 (nc + 1#32, alen + p713.snd.snd.snd.fst, pu, triv_unit,
                             p713.snd.fst, k_out, ()) m2
                             ⟨scr', by rw [hsc', hscr], by rw [hnc1]; omega,
@@ -1041,10 +1023,9 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                     (fun _ _ m_r hmr => by
                       cases hmr; rw [Blocks.get_here]
                       have ha_off : (off + p493.fst).toNat = off.toNat + p493.fst.toNat := by
-                        rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by unfold m8PosMask at *; omega)]
+                        unfold m8PosMask at *; grind
                       have hi_off : (BitVec.setWidth 64 (off + p493.fst) * 4#64).toNat / 4 =
-                          off.toNat + p493.fst.toNat := by
-                        rw [fc_idx32_div4 _ (by unfold m8PosMask at *; omega), ha_off]
+                          off.toNat + p493.fst.toNat := by unfold m8PosMask at *; grind
                       have hl_off : off.toNat + p493.fst.toNat < scr1.length := by
                         unfold m8PosMask at *; omega
                       have heid_ok := fc_eid_bits hside

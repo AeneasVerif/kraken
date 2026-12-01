@@ -396,10 +396,9 @@ private theorem fc_triv_mask_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       · ftactic =>
           have hp_lt : p.fst.toNat < 128 := by assumption
           have hp1 : (p.fst + 1#32).toNat = p.fst.toNat + 1 := fc_add1_toNat hp_lt (by decide)
-          have ha_bv : ((4002 : BitVec 32) + p.fst).toNat = 4002 + p.fst.toNat := by bv_omega
+          have ha_bv : ((4002 : BitVec 32) + p.fst).toNat = 4002 + p.fst.toNat := by grind
           have hidx : (BitVec.setWidth 64 ((4002 : BitVec 32) + p.fst) * 4#64).toNat / 4 =
-              4002 + p.fst.toNat := by
-            rw [fc_scr_idx_div4 _ (by omega), ha_bv]
+              4002 + p.fst.toNat := by grind
           have hlt : 4002 + p.fst.toNat < scr1.length := by unfold m8MinCap at hcap; omega
           sym =>
             fsteps_nogrp
@@ -649,9 +648,7 @@ public theorem fc_init_vars_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         scr'[idx]? = scr[idx]?) →
       (array (t := i32) scrPtr scr' ⋆ R) m' → wp Γ Q X K_after m') :
     wp Γ Q X (fcInitVarsExpr scrPtr nv o_rsn o_qprev o_qnext o_qst o_flags K_after) m := by
-  have h1 : o_rsn.toNat = 4224 + mv_s.toNat := by
-    rw [ho1, BitVec.toNat_add, show (4224#32 : BitVec 32).toNat = 4224 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have h1 : o_rsn.toNat = 4224 + mv_s.toNat := by grind
   have h2 : o_qprev.toNat = 4224 + 2 * mv_s.toNat := by
     rw [ho2]; exact fc_off_mul hmv_hi (by decide)
   have h3 : o_qnext.toNat = 4224 + 3 * mv_s.toNat := by
@@ -678,19 +675,12 @@ public theorem fc_init_vars_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       · ftactic =>
           have hp_lt : p.fst.toNat < nv.toNat := by assumption
           have hp1 : (p.fst + 1#32).toNat = p.fst.toNat + 1 := fc_add1_toNat hp_lt (by omega)
-          have h4224 : (4224#32 : BitVec 32).toNat = 4224 := rfl
-          have ha0 : (4224#32 + p.fst).toNat = 4224 + p.fst.toNat := by
-            rw [BitVec.toNat_add, h4224, Nat.mod_eq_of_lt (by omega)]
-          have ha1 : (o_rsn + p.fst).toNat = 4224 + mv_s.toNat + p.fst.toNat := by
-            rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
-          have ha6 : (o_flags + p.fst).toNat = 4224 + 6 * mv_s.toNat + p.fst.toNat := by
-            rw [BitVec.toNat_add, h6, Nat.mod_eq_of_lt (by omega)]
-          have ha4 : (o_qst + p.fst).toNat = 4224 + 4 * mv_s.toNat + p.fst.toNat := by
-            rw [BitVec.toNat_add, h4, Nat.mod_eq_of_lt (by omega)]
-          have ha2 : (o_qprev + p.fst).toNat = 4224 + 2 * mv_s.toNat + p.fst.toNat := by
-            rw [BitVec.toNat_add, h2, Nat.mod_eq_of_lt (by omega)]
-          have ha3 : (o_qnext + p.fst).toNat = 4224 + 3 * mv_s.toNat + p.fst.toNat := by
-            rw [BitVec.toNat_add, h3, Nat.mod_eq_of_lt (by omega)]
+          have ha0 : (4224#32 + p.fst).toNat = 4224 + p.fst.toNat := by grind
+          have ha1 : (o_rsn + p.fst).toNat = 4224 + mv_s.toNat + p.fst.toNat := by grind
+          have ha6 : (o_flags + p.fst).toNat = 4224 + 6 * mv_s.toNat + p.fst.toNat := by grind
+          have ha4 : (o_qst + p.fst).toNat = 4224 + 4 * mv_s.toNat + p.fst.toNat := by grind
+          have ha2 : (o_qprev + p.fst).toNat = 4224 + 2 * mv_s.toNat + p.fst.toNat := by grind
+          have ha3 : (o_qnext + p.fst).toNat = 4224 + 3 * mv_s.toNat + p.fst.toNat := by grind
           let VarInv : Mem 64 → Prop := fun m_a => ∃ scr_a : List (BitVec 32),
             scr_a.length = scr.length ∧
             (∀ idx < scr.length, (idx < 4224 ∨ 4224 + 9 * mv_s.toNat ≤ idx) →
@@ -796,10 +786,8 @@ public theorem fc_init_lits_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           have hp_lt_sh : p.fst.toNat < (nv <<< (1 : BitVec 32)).toNat := by assumption
           have hp_lt : p.fst.toNat < 2 * nv.toNat := by rw [hnv2] at hp_lt_sh; exact hp_lt_sh
           have hp1 : (p.fst + 1#32).toNat = p.fst.toNat + 1 := fc_add1_toNat hp_lt (by omega)
-          have ha9 : (o_vals + p.fst).toNat = 4224 + 9 * mv_s.toNat + p.fst.toNat := by
-            rw [BitVec.toNat_add, h9, Nat.mod_eq_of_lt (by omega)]
-          have ha11 : (o_whead + p.fst).toNat = 4224 + 11 * mv_s.toNat + p.fst.toNat := by
-            rw [BitVec.toNat_add, h11, Nat.mod_eq_of_lt (by omega)]
+          have ha9 : (o_vals + p.fst).toNat = 4224 + 9 * mv_s.toNat + p.fst.toNat := by grind
+          have ha11 : (o_whead + p.fst).toNat = 4224 + 11 * mv_s.toNat + p.fst.toNat := by grind
           refine ⟨_, ?_, ?_, ?_, by assumption⟩
           · change (p.fst + 1#32).toNat ≤ 2 * nv.toNat; rw [hp1]; omega
           · omega
