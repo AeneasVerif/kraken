@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.Examples.Kissat.Spec.Transitive
 import LeanQbe.T.Examples.Kissat.Src.Transitive
+import LeanQbe.T.Examples.Kissat.Proof.Dense.ShimBase
 import LeanQbe.T.Examples.Kissat.Proof.Transitive.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
@@ -351,7 +352,10 @@ private theorem coreWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : L
         exact hrs
       reason_lit_mem := fun idx hidx => by
         rw [hte] at hidx
-        exact hw.reason_lit_mem idx hidx }
+        exact hw.reason_lit_mem idx hidx
+      srch_ok := by
+        dsimp only [toArrVals]
+        rw [hal, arenaClauseRefs_eq_legacy]; exact hw.bcp_ok.srch_ok }
 
 private theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
@@ -381,11 +385,13 @@ private theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw.frame_trail_before_lt
     reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
-    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem }
+    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem
+    srch_ok := har.symm ▸ hw.srch_ok }
 
 private theorem fullWitnessInv_of_core_level0 {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s' : FullState} (hlen' : s'.LengthsOk c)
     (hl0 : s'.core.cur_level = 0)
+    (hwat : DenseWatchLargeOk (toFullHdr c s') (toArrVals s'))
     (hw : CoreWitnessInv F0 F_cur (toFullHdr c s') (toArrVals s')) :
     FullWitnessInv c F0 F_cur s'.core := by
   obtain ⟨_, _, _, _, _, hcv, hal, hwl, hte, _⟩ := hdr_toNat_eqs c s' hlen'
@@ -398,6 +404,7 @@ private theorem fullWitnessInv_of_core_level0 {c : FullCfg} {F0 : CNF Nat}
         have ha := hw.arena; rw [hcv, hal] at ha; exact arenaClausesInv_to_legacy ha
       watches := by
         have hw' := hw.watches; rw [hcv, hal, hwl] at hw'; exact modeWatchesInv_to_legacy hw'
+      bcp_ok := Proof.Dense.Shim.fullBcpInv_of_dense hlen' hw.srch_ok hwat
       cur_level_le := by rw [hl0]; exact Nat.zero_le _
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h
@@ -629,9 +636,11 @@ theorem transitiveReduceLiteral_legacy_le :
     ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ transLitArrs)) (toArrVals s) ⋆
       c.pad ⋆ R,
     denseHdrBounds_of_legacy hlen, arrLensOk_of_legacy hlen transLitArrs,
-    coreWitnessInv_of_legacy hlen hw0, hcl_bv, hdm_zero, hcv.symm ▸ hsrc_lt,
+    coreWitnessInv_of_legacy hlen hw0,
+    Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw0.bcp_ok, hcl_bv, hdm_zero,
+    hcv.symm ▸ hsrc_lt,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro ok h' vs' m' hfr' har_eq' hb' hlens' hw' hokF hm'
+  intro ok h' vs' m' hfr' har_eq' hb' hlens' hw' hwat' hokF hm'
   let s0 := patchTransLit s vs'
   let s' := s0.withHdr h'
   have hin : ∀ a ∈ transLitArrs, (toArrVals s') a = vs' a := fun a ha => by
@@ -645,8 +654,12 @@ theorem transitiveReduceLiteral_legacy_le :
     withHdr_cur_level_zero s0 hlen rfl hw0.cur_level_le hfr'.cur_level_zero
   have har_s' : (toArrVals s').arena = vs'.arena :=
     (hout .arena (by decide)).trans har_eq'.symm
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s') (toArrVals s') := by
+    rw [hhdr]
+    exact Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl har_s'
+      (hin .watch_vec (by decide)) (hin .watch_stk (by decide))
   have hw_leg : FullWitnessInv c F0 F_cur s'.core := by
-    refine fullWitnessInv_of_core_level0 hlen' hcl' ?_
+    refine fullWitnessInv_of_core_level0 hlen' hcl' hwat_s ?_
     rw [hhdr]
     exact coreWitnessInv_congr_vals (hin .values (by decide)) (hin .level (by decide))
       (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))
@@ -720,9 +733,10 @@ theorem transitiveReduction_legacy_le :
     ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ transReductionArrs)) (toArrVals s) ⋆
       c.pad ⋆ R,
     m6Geom_of_legacy hcfg hext, denseHdrBounds_of_legacy hlen, denseM6CapBounds_of_legacy hlen,
-    arrLensOk_of_legacy hlen transReductionArrs, coreWitnessInv_of_legacy hlen hw0, hdm_zero,
+    arrLensOk_of_legacy hlen transReductionArrs, coreWitnessInv_of_legacy hlen hw0,
+    Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw0.bcp_ok, hdm_zero,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro r h' ext' vs' m' hm6' hw2a' hfr' hb' hlens' hw' hperm' hr hu hm'
+  intro r h' ext' vs' m' hm6' hw2a' hfr' hb' hlens' hw' hwat' hperm' hr hu hm'
   let s0 := patchTransReduction s vs'
   let s' := s0.withHdr h'
   have hin : ∀ a ∈ transReductionArrs, (toArrVals s') a = vs' a := fun a ha => by
@@ -734,8 +748,12 @@ theorem transitiveReduction_legacy_le :
     lengthsOk_of_arrSet s0 hlen hfr'.hdr hb' hlens' rfl rfl rfl rfl rfl rfl rfl hin hout
   have hcl' : s'.core.cur_level = 0 :=
     withHdr_cur_level_zero s0 hlen rfl hw0.cur_level_le hfr'.cur_level_zero
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s') (toArrVals s') := by
+    rw [hhdr]
+    exact Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl
+      (hin .arena (by decide)) (hin .watch_vec (by decide)) (hin .watch_stk (by decide))
   have hw_leg : FullWitnessInv c F0 F_cur s'.core := by
-    refine fullWitnessInv_of_core_level0 hlen' hcl' ?_
+    refine fullWitnessInv_of_core_level0 hlen' hcl' hwat_s ?_
     rw [hhdr]
     exact coreWitnessInv_congr_vals (hin .values (by decide)) (hin .level (by decide))
       (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))

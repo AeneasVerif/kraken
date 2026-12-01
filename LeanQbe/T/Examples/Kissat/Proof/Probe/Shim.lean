@@ -89,6 +89,15 @@ private theorem coreWitness_of_arrEq {F0 : CNF Nat} {F_cur : List (List Nat)}
     (harr .trail (by decide)) (harr .trail_pos (by decide)) (harr .frame_trail (by decide))
     (harr .watch_vec (by decide)) (harr .arena (by decide)) (harr .watch_stk (by decide)) hcw
 
+private theorem denseWatch_of_arrEq {c : FullCfg} {s : FullState} {h : FullHdr} {vs : ArrVals}
+    (hh : toFullHdr c s = h)
+    (harr : ∀ a ∈ probeArrs, (toArrVals s).get a = vs.get a)
+    (hwat : DenseWatchLargeOk h vs) :
+    DenseWatchLargeOk (toFullHdr c s) (toArrVals s) := by
+  subst hh
+  exact Proofs.Dense.denseWatchLargeOk_congr hwat rfl rfl rfl rfl
+    (harr .arena (by decide)) (harr .watch_vec (by decide)) (harr .watch_stk (by decide))
+
 private theorem probeMarksZero_of_legacy {c : FullCfg} {s : FullState}
     (hlm : FullLitMarksClear c s) :
     ProbeMarksZero (toFullHdr c s) (toArrVals s).mark (toArrVals s).lit_mark := by
@@ -115,6 +124,7 @@ private theorem probeSparseInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {s : FullS
   rcases hsp with ⟨hcore, hlm, hand, hext, hdm⟩
   rcases hcore with ⟨hlen, ⟨F_cur, hw⟩⟩
   have hcw := Proof.Dense.Shim.coreWitnessInv_of_legacy hlen hw
+  have hwat := Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw.bcp_ok
   have hcur := Proof.Dense.Shim.hdr_cur_toNat_eqs c s hlen
   have hcl : (toFullHdr c s).cur_level = 0#64 := by
     have hte : s.core.cur_level ≤ s.core.trail_end := by omega
@@ -124,6 +134,7 @@ private theorem probeSparseInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {s : FullS
     omega
   exact ⟨F_cur,
     { witness := hcw
+      watch_ok := hwat
       cur_level_zero := hcl
       marks_clear := probeMarksZero_of_legacy hlm
       arena_nodup := by
@@ -138,6 +149,7 @@ private theorem probeDenseInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {s : FullSt
   rcases hdn with ⟨hcore, hlm, hand, hext, hcl0, hdm⟩
   rcases hcore with ⟨hlen, ⟨F_cur, hw⟩⟩
   have hcw := Proof.Dense.Shim.coreWitnessInv_of_legacy hlen hw
+  have hwat := Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw.bcp_ok
   have hcur := Proof.Dense.Shim.hdr_cur_toNat_eqs c s hlen
   have hcl : (toFullHdr c s).cur_level = 0#64 := by
     have hte : s.core.cur_level ≤ s.core.trail_end := by omega
@@ -147,6 +159,7 @@ private theorem probeDenseInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {s : FullSt
     omega
   exact ⟨F_cur,
     { witness := hcw
+      watch_ok := hwat
       cur_level_zero := hcl
       marks_clear := probeMarksZero_of_legacy hlm
       arena_nodup := by
@@ -165,12 +178,13 @@ private theorem probeSparseInv_to_legacy {c : FullCfg} {F0 : CNF Nat} {s : FullS
     FullSparseInv c F0 s ∧ s.core.cur_level = 0 := by
   rcases hsp with ⟨F_cur, hspW⟩
   have hcw := coreWitness_of_arrEq hh harr hspW.witness
+  have hwat := denseWatch_of_arrEq hh harr hspW.watch_ok
   have hfd : Proof.Dense.Shim.FrameDecOk (toFullHdr c s) s.core.frame_dec :=
     Proof.Dense.Shim.frameDecOk_of_level0 (hh ▸ hspW.cur_level_zero)
   have hcl0 : s.core.cur_level = 0 := by
     rw [← hcl_eq, hspW.cur_level_zero]; rfl
   have hcl_toNat : (toFullHdr c s).cur_level.toNat = s.core.cur_level := hh ▸ hcl_eq
-  have hfw := Proof.Dense.Shim.coreWitnessInv_to_legacy hlen hcl_toNat hfd hcw
+  have hfw := Proof.Dense.Shim.coreWitnessInv_to_legacy hlen hcl_toNat hfd hcw hwat
   have hcur := Proof.Dense.Shim.hdr_cur_toNat_eqs c s hlen
   have hand : FullArenaVarsNodup s := by
     apply Proof.Dense.Shim.arenaVarsNodup_to_legacy
@@ -196,12 +210,13 @@ private theorem probeDenseInv_to_legacy {c : FullCfg} {F0 : CNF Nat} {s : FullSt
     FullDenseInv c F0 s := by
   rcases hdn with ⟨F_cur, hdW⟩
   have hcw := coreWitness_of_arrEq hh harr hdW.witness
+  have hwat := denseWatch_of_arrEq hh harr hdW.watch_ok
   have hfd : Proof.Dense.Shim.FrameDecOk (toFullHdr c s) s.core.frame_dec :=
     Proof.Dense.Shim.frameDecOk_of_level0 (hh ▸ hdW.cur_level_zero)
   have hcl0 : s.core.cur_level = 0 := by
     rw [← hcl_eq, hdW.cur_level_zero]; rfl
   have hcl_toNat : (toFullHdr c s).cur_level.toNat = s.core.cur_level := hh ▸ hcl_eq
-  have hfw := Proof.Dense.Shim.coreWitnessInv_to_legacy hlen hcl_toNat hfd hcw
+  have hfw := Proof.Dense.Shim.coreWitnessInv_to_legacy hlen hcl_toNat hfd hcw hwat
   have hcur := Proof.Dense.Shim.hdr_cur_toNat_eqs c s hlen
   have hand : FullArenaVarsNodup s := by
     apply Proof.Dense.Shim.arenaVarsNodup_to_legacy
@@ -470,7 +485,7 @@ private theorem fwdRoundtrip_bridge {Γ : Env} (c : FullCfg)
   have hm_full := Proof.Dense.Shim.fullM6_focus_fullMem hm_m6
   refine hFwd (c.hdr, ()) m Q X ⟨c, F0, F_cur, s, array64 (c.hdr - 2304#64) ext ⋆ R,
     rfl, hlen, hfw, hlm, hand, hext_ok, hm_full, ?_⟩
-  intro s' m' hlen' hfw' hlm' hand' hext_ok' hcv' hcl' hdm' _ _ _ _ _ hfu' _ _ _ _ _ _ _
+  intro s' m' hlen' hfw' hlm' hand' hext_ok' _ hcv' hcl' hdm' _ _ _ _ _ hfu' _ _ _ _ _ _ _
     hpr' _ _ _ _ _ hm'
   have hm_m6' := Proof.Dense.Shim.fullM6_unfocus_fullMem hm'
   have hdn_leg' : FullDenseInv c F0 s' :=
@@ -523,20 +538,18 @@ private theorem transRed_bridge {Γ : Env} (c : FullCfg)
 
 private theorem subst_bridge {Γ : Env} (c : FullCfg)
     (hSub : Γ.Has "kissat_substitute" Proof.Substitute.Spec.fullSubstituteM6Spec) :
-    Γ.Has "kissat_substitute" (probeSparseM6CallSpec [] (probeExtra c)) := by
+    Γ.Has "kissat_substitute" (probeSparseM6CallSpec [] (probeExtra c) false) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
   obtain ⟨s, rfl, hcok, rfl, hlen, hext_len, harr, hcl_eq, _, hm_m6⟩ :=
     reconstruct_probeMem hb.dense hl hm
   obtain ⟨hsp_leg, _⟩ := probeSparseInv_to_legacy rfl hlen hcl_eq hext_len harr hsp
   refine hSub (c.hdr, ()) m Q X ⟨c, F0, ext, s, R, rfl, ⟨hcok, m6HdrExtOk_of_m6Geom hm6, hsp_leg⟩,
     hm_m6, ?_⟩
-  intro r ext' s' m' ⟨hcok', hext', hsp'⟩ hcl0' hfl' hr h20 hm'
-  have hlen' := hsp'.1.lengths
-  have hext_len' := hsp'.2.2.2.1.2
+  intro r ext' s' m' hinv' hcok' hext' hlen' hext_len' hcl0' hfl' hr h20 hm'
   exact hQ r (toFullHdr c s') ext' (toArrVals s') m'
     ⟨hm6.cfg, hext'⟩ (toFullHdr_cfgEq s s') (probeHdrBounds_of_legacy hlen' hext_len')
     (Proof.Dense.Shim.arrLensOk_of_legacy hlen' min_stk_not_mem_probeArrs)
-    hfl' hr h20 (probeSparseInv_of_legacy hsp' hcl0')
+    hfl' hr h20 (fun hr1 => probeSparseInv_of_legacy (hinv' hr1).2.2 hcl0')
     (open_probeMem hcok' hlen' hext_len' hm')
 
 private theorem backbone_bridge {Γ : Env} (c : FullCfg)

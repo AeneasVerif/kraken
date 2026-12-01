@@ -1249,6 +1249,7 @@ private theorem denseWatchSliceOk_to_reduce {F_cur : List (List Nat)} {h : FullH
 public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hc : ReduceSparseCoreInvW F0 F_cur h vs) :
     Spec.Dense.CoreWitnessInv F0 F_cur h vs ∧
+    Spec.Dense.DenseWatchLargeOk h vs ∧
     Spec.Dense.ArenaVarsNodup h.arena_len.toNat vs.arena ∧
     Spec.Dense.LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned := by
   have hreq := reduce_arenaClauseRefs_eq_dense h vs.arena
@@ -1269,7 +1270,10 @@ public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
             disjoint := hc.watches.disjoint
             no_sentinel := hc.watches.no_sentinel }
         slices := fun l hl => sparseWatchSliceOk_to_dense (hc.watches.slices l hl) }
-  refine ⟨?_, fun r hr => hc.arena_nodup r (hreq.symm ▸ hr),
+  refine ⟨?_, fun _ l hl => by
+    simpa only [← hreq, Spec.Reduce.watchOff, Spec.Reduce.watchSize,
+      Spec.Dense.watchOff, Spec.Dense.watchSize] using hc.watches.large_pairs_ok l hl,
+    fun r hr => hc.arena_nodup r (hreq.symm ▸ hr),
     fun i hi => by simpa only [← hreq] using hc.last_learned i hi⟩
   exact
     { ext_sound := hc.ext_sound
@@ -1299,14 +1303,12 @@ public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
         · rw [ite_eq_left hb] at hrs ⊢; exact hrs
         · rw [ite_eq_right hb] at hrs ⊢; rw [← hreq]; exact hrs
       reason_lit_mem := hc.reason_lit_mem
-      srch_ok := by simpa only [← hreq] using hc.watches.srch_ok
-      watch_ok := fun _ l hl => by
-        simpa only [← hreq, Spec.Reduce.watchOff, Spec.Reduce.watchSize,
-          Spec.Dense.watchOff, Spec.Dense.watchSize] using hc.watches.large_pairs_ok l hl }
+      srch_ok := by simpa only [← hreq] using hc.watches.srch_ok }
 
 public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
     (hc : Spec.Dense.CoreWitnessInv F0 F_cur h vs)
+    (hwat : Spec.Dense.DenseWatchLargeOk h vs)
     (hnd : Spec.Dense.ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : Spec.Dense.LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
     (hdm : h.dense_mode = 0#64) :
@@ -1337,7 +1339,7 @@ public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
           srch_ok := by simpa only [hreq] using hc.srch_ok
           large_pairs_ok := fun l hl => by
             simpa only [hreq, Spec.Reduce.watchOff, Spec.Reduce.watchSize,
-              Spec.Dense.watchOff, Spec.Dense.watchSize] using hc.watch_ok hdm l hl }
+              Spec.Dense.watchOff, Spec.Dense.watchSize] using hwat hdm l hl }
       last_learned := fun i hi => by simpa only [hreq] using hll i hi
       cur_level_le := hc.cur_level_le
       trail_lits_lt := hc.trail_lits_lt

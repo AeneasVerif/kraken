@@ -1282,19 +1282,29 @@ structure FullFactorWitnessInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List 
   base : FullWitnessInv c F0 F_cur k.stripWatches
   watches : FactorWatchesInv F_cur k
 
+private theorem stripWatches_bcpInv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k) : FullBcpInv k.stripWatches :=
+  { srch_ok := h.bcp_ok.srch_ok
+    watch_ok := fun _ _ _ =>
+      ⟨List.nodup_nil, fun _ hm => by
+        simp [FullCoreState.stripWatches, fullWatchOffCore, fullWatchSizeCore,
+          watchLargePairs] at hm⟩ }
+
 theorem FullWitnessInv.toFactor {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k) (hf : FactorWatchesInv F_cur k) :
     FullFactorWitnessInv c F0 F_cur k :=
   ⟨{ h with
      arena := { h.arena with len_ok := h.arena.len_ok }
-     watches := stripWatches_watchesInv F_cur k }, hf⟩
+     watches := stripWatches_watchesInv F_cur k
+     bcp_ok := stripWatches_bcpInv h }, hf⟩
 
 theorem FullFactorWitnessInv.toFullWitnessInv {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {k : FullCoreState} (h : FullFactorWitnessInv c F0 F_cur k)
-    (hm : ModeWatchesInv F_cur k) : FullWitnessInv c F0 F_cur k :=
+    (hm : ModeWatchesInv F_cur k) (hb : FullBcpInv k) : FullWitnessInv c F0 F_cur k :=
   { h.base with
     arena := { h.base.arena with len_ok := h.base.arena.len_ok }
-    watches := hm }
+    watches := hm
+    bcp_ok := hb }
 
 /-- Factor-local core invariant (`OPT-B9a`). -/
 structure FullFactorInv (c : FullCfg) (F0 : CNF Nat) (s : FullState) : Prop where

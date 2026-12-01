@@ -177,7 +177,7 @@ termination_by t + f
   "0010"]
 @[expose] def ext_kissat_compact_flush_trail : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1016)]
+   (("kissat_search_propagate", [i64], [i64]), 1000)]
 
 @[expose] def hint_kissat_compact_mark_live : x64Isa.Hints := _decH #[
   "bD27081319161A1B11000460350C70350C70350C70350C110C040260350C11020041013707070D0D1E323C",
@@ -320,7 +320,7 @@ termination_by t + f
   "018L846BBD9JCH3FEM108000202001XU23020YenWWWWiWiZnubea30aWeaWmWeaWWWW00gWXYWeWaYWmWn40a",
   "WaWmeWWW00l///Z/zv/d/tx+/+zN00013045"]
 @[expose] def ext_kissat_compact : List (SigEntry × Nat) :=
-  [(("kissat_compact_flush_trail", [i64], [i64]), 1032),
+  [(("kissat_compact_flush_trail", [i64], [i64]), 1016),
    (("kissat_compact_mark_live", [i64], []), 88),
    (("kissat_compact_record_extend", [i64, i64, i64], [.bool]), 40),
    (("kissat_compact_binaries", [i64, i64, i64], []), 104),
@@ -340,7 +340,7 @@ termination_by t + f
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232),
    (("kissat_defrag_vectors_impl", [i64], []), 152),
    (("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 360)]

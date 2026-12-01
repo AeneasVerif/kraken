@@ -571,7 +571,7 @@ termination_by t + f
    (("kissat_vivify_sort_schedule", [i64, i64], []), 152),
    (("kissat_tiers_init", [i64], []), 0),
    (("kissat_vivify_clause", [i64, i32], [i64]), 1000),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_vivify_clear_tier", [i64, i64], []), 24)]
 
 @[expose] def hint_kissat_vivify : x64Isa.Hints := _decH #[
@@ -588,7 +588,7 @@ termination_by t + f
    (("kissat_get_tier1_limit", [i64, .bool], [i64]), 32),
    (("kissat_get_tier2_limit", [i64, .bool], [i64]), 32),
    (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_vivify_tier", [i64, i64, i64, i64], [i64]), 1128)]
+   (("kissat_vivify_tier", [i64, i64, i64, i64], [i64]), 1112)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_vivify_unreason,
     hint_kissat_vivify_watch_rank, hint_kissat_vivify_best_watch, hint_kissat_vivify_simplify,
@@ -612,7 +612,7 @@ termination_by t + f
    (("kissat_assign_unit", [i64, i32], [.bool]), 280),
    (("kissat_propagate_ignore", [i64, i64], [i64]), 712),
    (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_get_tier1_limit", [i64, .bool], [i64]), 32),
    (("kissat_get_tier2_limit", [i64, .bool], [i64]), 32)]
 

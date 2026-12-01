@@ -284,6 +284,13 @@ structure WatchLargeOk (h : FullHdr) (ar : List (BitVec 32)) (vals : List (BitVe
   wsort_len : wsort.length = 2 * h.max_vars.toNat
   dense_zero : h.dense_mode = 0#64
 
+/-- Sparse 2WL watch-pair BCP invariant (`blocking` literal in-bounds, `l0`/`l1` active). -/
+@[expose] def DenseWatchLargeOk (h : FullHdr) (vs : ArrVals) : Prop :=
+  h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+    arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
+      h.oom h.cur_vars.toNat l
+      (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
+
 /-- Level-0 witnessed solver invariant over `FullHdr` and the `8` core arrays in `densePropArrs`
 (`values`, `level`, `reason`, `trail`, `trail_pos`, `watch_vec`, `arena`, `watch_stk`). -/
 structure Level0WitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
@@ -316,10 +323,6 @@ structure Level0WitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
   level0_rsn_none : ∀ i < h.trail_end.toNat,
     vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
-  watch_ok : h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
-    arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
-      h.oom h.cur_vars.toNat l
-      (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
 
 /-- Arbitrary-level witnessed core solver invariant over `FullHdr` and the `9` core arrays
 (`values`, `level`, `reason`, `trail`, `trail_pos`, `frame_trail`, `watch_vec`, `arena`,
@@ -392,10 +395,6 @@ structure CoreWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
     rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       p ∈ arenaClauseLits vs.arena rsn.toNat
   srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
-  watch_ok : h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
-    arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
-      h.oom h.cur_vars.toNat l
-      (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
 
 /-- Initialized `M6HdrExt` invariant: length `288` and word `0` equals `m6Magic`. -/
 @[expose] def M6ExtInitOk (ext : List (BitVec 64)) : Prop :=
@@ -501,8 +500,7 @@ theorem CoreWitnessInv.toLevel0 {F0 : CNF Nat} {F_cur : List (List Nat)}
       trail_pos_inv := hw.trail_pos_inv
       level0_rsn_none := fun i hi =>
         hw.level0_rsn_none i hi (Nat.le_zero.mp (hcl0 ▸ hw.lvl_le i hi))
-      srch_ok := hw.srch_ok
-      watch_ok := hw.watch_ok }
+      srch_ok := hw.srch_ok }
 
 /-- Lift `Level0WitnessInv` to `CoreWitnessInv` given
 `(vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat`. -/
@@ -539,7 +537,6 @@ theorem Level0WitnessInv.toCore {F0 : CNF Nat} {F_cur : List (List Nat)}
       frame_trail_before_lt := fun L h1 hL => by omega
       reason_inv := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
       reason_lit_mem := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
-      srch_ok := hw.srch_ok
-      watch_ok := hw.watch_ok }
+      srch_ok := hw.srch_ok }
 
 end LeanQbe.T.Examples.Kissat.Spec.Dense

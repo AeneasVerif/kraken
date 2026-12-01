@@ -31,6 +31,7 @@ flushes the root-level trail before variable compaction while preserving `M6ExtW
       M6Geom hp ext ∧ DenseHdrBounds h ∧ h.delayed_cap.toNat < dimacsBound ∧
       ArrLensOk h compactFlushArrs vs ∧
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
+      DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h compactFlushArrs vs ⋆ R) m ∧
@@ -39,6 +40,7 @@ flushes the root-level trail before variable compaction while preserving `M6ExtW
         DenseHdrFrame h h' → DenseHdrBounds h' →
         ArrLensOk h' compactFlushArrs vs' →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
+        DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         h'.dense_mode = 0#64 →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =

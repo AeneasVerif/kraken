@@ -203,10 +203,10 @@ private theorem probeInit_cong_wp (Γ : Env) (F : ProbeExtraFrame)
                                             fsteps_nogrp
                                             · ftactic => {
                                                 clear hm_sp'
-                                                refine wp_probe_sparseM6 deps.substitute hs_sp
+                                                refine wp_probe_subst deps.substitute hs_sp
                                                   hm_sp rfl ?_
-                                                intro r_sb h_sb ext_sb vs_sb m_sb hs_sb _ h20_sb
-                                                  hm_sb
+                                                intro r_sb h_sb ext_sb vs_sb m_sb hm6_sb hcfg_sb
+                                                  hb_sb hl_sb hfl_sb hrs_sb h20_sb hinv_sb hm_sb
                                                 sym =>
                                                   fsteps_nogrp
                                                   · ftactic => {
@@ -227,16 +227,19 @@ private theorem probeInit_cong_wp (Γ : Env) (F : ProbeExtraFrame)
                                                             have hm_fin :=
                                                               probeMem_set_hdr_of_frame hF hfr hm_s
                                                             clear hm_s hm_sb'
-                                                            have hs_fin :=
-                                                              probeSpState_set_probing h0.probing
-                                                                hs_sb
-                                                            exact wp_probe_finish_ret20_sp
-                                                              deps.setWm (by decide) hQ hs_fin
-                                                              (h20_sb (by assumption)) hm_fin
+                                                            exact wp_probe_finish_ret20_setProbing
+                                                              deps.setWm (by decide) hQ hm6_sb
+                                                              hcfg_sb hb_sb hl_sb
+                                                              hfl_sb (h20_sb (by assumption)) hm_fin
                                                               rfl rfl rfl rfl rfl
                                                           }
                                                     }
-                                                  · ftactic => exact ⟨h_sb, ext_sb, vs_sb, hs_sb,
+                                                  · ftactic => exact ⟨h_sb, ext_sb, vs_sb,
+                                                      ⟨hm6_sb, hcfg_sb, hb_sb, hl_sb,
+                                                        hinv_sb (by rcases hrs_sb with rfl | h20 <;>
+                                                          first | exact rfl |
+                                                            exact absurd h20 (by assumption)),
+                                                        hfl_sb⟩,
                                                       hm_sb⟩
                                               }
                                             · ftactic => {
@@ -528,10 +531,10 @@ private theorem probeInit_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
                                             fsteps_nogrp
                                             · ftactic => {
                                                 clear hm_sp'
-                                                refine wp_probe_sparseM6 deps.substitute hs_sp
+                                                refine wp_probe_subst deps.substitute hs_sp
                                                   hm_sp rfl ?_
-                                                intro r_sb h_sb ext_sb vs_sb m_sb hs_sb _ h20_sb
-                                                  hm_sb
+                                                intro r_sb h_sb ext_sb vs_sb m_sb hm6_sb hcfg_sb
+                                                  hb_sb hl_sb hfl_sb hrs_sb h20_sb hinv_sb hm_sb
                                                 sym =>
                                                   fsteps_nogrp
                                                   · ftactic => {
@@ -552,16 +555,19 @@ private theorem probeInit_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
                                                             have hm_fin :=
                                                               probeMem_set_hdr_of_frame hF hfr hm_s
                                                             clear hm_s hm_sb'
-                                                            have hs_fin :=
-                                                              probeSpState_set_probing h0.probing
-                                                                hs_sb
-                                                            exact wp_probe_finish_ret20_sp
-                                                              deps.setWm (by decide) hQ hs_fin
-                                                              (h20_sb (by assumption)) hm_fin
+                                                            exact wp_probe_finish_ret20_setProbing
+                                                              deps.setWm (by decide) hQ hm6_sb
+                                                              hcfg_sb hb_sb hl_sb
+                                                              hfl_sb (h20_sb (by assumption)) hm_fin
                                                               rfl rfl rfl rfl rfl
                                                           }
                                                     }
-                                                  · ftactic => exact ⟨h_sb, ext_sb, vs_sb, hs_sb,
+                                                  · ftactic => exact ⟨h_sb, ext_sb, vs_sb,
+                                                      ⟨hm6_sb, hcfg_sb, hb_sb, hl_sb,
+                                                        hinv_sb (by rcases hrs_sb with rfl | h20 <;>
+                                                          first | exact rfl |
+                                                            exact absurd h20 (by assumption)),
+                                                        hfl_sb⟩,
                                                       hm_sb⟩
                                               }
                                             · ftactic => {
@@ -666,8 +672,8 @@ private theorem probeInit_subst_wp (Γ : Env) (F : ProbeExtraFrame)
     sym =>
       fsteps_nogrp
       · ftactic => {
-          refine wp_probe_sparseM6 deps.substitute hs3 hm3' rfl ?_
-          intro rsb hsb ext_sb vs_sb msb hs_sb hrsb h20sb hm_sb
+          refine wp_probe_subst deps.substitute hs3 hm3' rfl ?_
+          intro rsb hsb ext_sb vs_sb msb hm6sb hcfgsb hbsb hlsb hflsb hrssb h20sb hinvsb hm_sb
           have hm_sb' : (Eq (hsb.At hp) ⋆ array64 (hp - 2304#64) ext_sb ⋆
               ArrSet hsb probeArrs vs_sb ⋆ F hp hsb ⋆ R) msb := by
             unfold ProbeMem at hm_sb; simpa only [sep_assoc] using hm_sb
@@ -680,13 +686,17 @@ private theorem probeInit_subst_wp (Γ : Env) (F : ProbeExtraFrame)
                 have hfr := denseHdrFrame_set_probing hsb h0.probing
                 have hm_fin := probeMem_set_hdr_of_frame hF hfr hm_s
                 clear hm_s hm_sb' hm_sb
-                have hs_fin := probeSpState_set_probing h0.probing hs_sb
-                exact wp_probe_finish_ret20_sp deps.setWm (by decide) hQ hs_fin
-                  (h20sb (by assumption)) hm_fin rfl rfl rfl rfl rfl
+                exact wp_probe_finish_ret20_setProbing deps.setWm (by decide) hQ hm6sb
+                  hcfgsb hbsb hlsb
+                  hflsb (h20sb (by assumption)) hm_fin rfl rfl rfl rfl rfl
               }
             · ftactic => {
                 clear hm_sb'
-                exact ⟨hsb, ext_sb, vs_sb, hs_sb, hm_sb⟩
+                exact ⟨hsb, ext_sb, vs_sb,
+                  ⟨hm6sb, hcfgsb, hbsb, hlsb,
+                    hinvsb (by rcases hrssb with rfl | h20 <;>
+                      first | exact rfl | exact absurd h20 (by assumption)), hflsb⟩,
+                  hm_sb⟩
               }
         }
       · ftactic => {

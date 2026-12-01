@@ -140,7 +140,8 @@ public theorem adapt_search_propagate {Γ : Env}
     searchSparseInvW_to_legacy preprocessArrs_subset_searchArrs hhdr hlen hcl_eq hel_eq hin hspW
   subst hhp
   refine hFn (c.hdr, ()) m Q X ?_
-  refine ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext, hlen, hw_leg, hsp_leg.2.2.2.2, hm_m6, ?_⟩
+  refine ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext, hlen, hw_leg, hsp_leg.2.2.1,
+    hsp_leg.2.2.2.2, hm_m6, ?_⟩
   intro res ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk'
     wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' s'
     hext' _ hlen' hw' hte_ext _ hperm hprobe_pr _ _ _ _ hfuel hr _ h1 _ _ hm'
@@ -161,8 +162,9 @@ public theorem adapt_search_propagate {Γ : Env}
     (searchSparseInvW_of_legacy hlen' hw' hsp_leg.2.1 hnd' hext_ok' hsp_leg.2.2.2.2)
     hfl_le hte_le hr ?_ hm_sp'
   intro he1
-  obtain ⟨hflt, _, hcf⟩ := h1 he1
-  exact ⟨by dsimp only [toFullHdr]; rw [← hfl_eq]; exact hflt, learnConflictOkW_of_legacy hlen' hcf⟩
+  obtain ⟨hflt, ho0, hcf⟩ := h1 he1
+  exact ⟨by dsimp only [toFullHdr]; rw [← hfl_eq]; exact hflt,
+    by dsimp only [toFullHdr]; exact ho0, learnConflictOkW_of_legacy hlen' hcf⟩
 
 /-- Adapt `Analyze.Spec.analyzeSpec` over `SearchMem` (`searchArrs`). -/
 public theorem adapt_search_analyze {Γ : Env}
@@ -170,10 +172,10 @@ public theorem adapt_search_analyze {Γ : Env}
     (hFn : Γ.Has "kissat_analyze" Analyze.Spec.analyzeSpec) :
     Γ.Has "kissat_analyze"
       (searchAnalyzeSpecWith (extraArrFrame (legacyPadOkFrom r) searchArrs Pad)) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hspW, hcf, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hspW, _hoom, hcf, hm, hQ⟩
   unfold SearchMem at hm
   obtain ⟨c, s, hroot, hhp, hpad_eq, hcfg, hext, hlen, hhdr, _, _, _, hcl_eq,
-      hel_eq, hfl_eq, _, _, hin, hm_m6⟩ :=
+      hel_eq, hfl_eq, hoom_eq, _, hin, hm_m6⟩ :=
     reconstruct_m6_split r searchArrs searchArrs_nodup (Pad := Pad) (R := R)
       hm6 hb hl (sep_cast hm (by ac_rfl))
   have ⟨hsp_leg, hw_leg⟩ :=
@@ -192,7 +194,8 @@ public theorem adapt_search_analyze {Γ : Env}
   subst hhp
   refine hFn (c.hdr, ()) m Q X ?_
   dsimp only [Analyze.Spec.analyzeSpec]
-  refine M6HdrContract.intro (w := (F0, F_cur)) hcfg hext hlen ⟨hspW_leg, hcf_leg⟩ hm_m6 ?_
+  refine M6HdrContract.intro (w := (F0, F_cur)) hcfg hext hlen
+    ⟨hoom_eq ▸ _hoom, hspW_leg, hcf_leg⟩ hm_m6 ?_
   rintro ⟨res, ⟨⟩⟩ ext' s' m' hext' _ hlen' ⟨hr, _, hfl', _, h20, _, h1⟩ hm'
   obtain ⟨hm6', hb', hl', hm_sp'⟩ :=
     open_m6_split r searchArrs searchArrs_nodup hroot (.refl c) hpad_eq hcfg hext' hlen' hm'

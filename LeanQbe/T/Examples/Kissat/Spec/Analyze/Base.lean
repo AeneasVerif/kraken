@@ -509,6 +509,7 @@ structure FailedLitPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64
   fuel_eq : h'.fuel = h.fuel
   probing_eq : h'.probing = h.probing
   dense_mode_eq : h'.dense_mode = h.dense_mode
+  oom_eq : h'.oom = h.oom
   extend_len_eq : h'.extend_len = h.extend_len
   arena_eq : vs'.arena = vs.arena
   frame_dec_eq : vs'.frame_dec = vs.frame_dec

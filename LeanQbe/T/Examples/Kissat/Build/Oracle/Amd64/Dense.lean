@@ -191,24 +191,24 @@ termination_by t + f
   "00056492ABC"]
 @[expose] def ext_kissat_enter_dense_mode_extended : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_sparse_collect_impl", [i64], [i64]), 536),
    (("kissat_flush_binary_watches_impl", [i64], []), 264),
    (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232)]
 
 @[expose] def hint_kissat_enter_dense_mode : x64Isa.Hints := _decH #["000000000000300000"]
 @[expose] def ext_kissat_enter_dense_mode : List (SigEntry × Nat) :=
-  [(("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 1112)]
+  [(("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 1096)]
 
 @[expose] def hint_kissat_resume_sparse_nosort : x64Isa.Hints := _decH #[
   "5430303130330011001001490100022497H02000202091420450XYWWW50XW00bWr0000l/r+nV0000249"]
 @[expose] def ext_kissat_resume_sparse_nosort : List (SigEntry × Nat) :=
   [(("kissat_sparse_collect_impl", [i64], [i64]), 536),
-   (("kissat_search_propagate", [i64], [i64]), 1016)]
+   (("kissat_search_propagate", [i64], [i64]), 1000)]
 
 @[expose] def hint_kissat_resume_sparse_mode : x64Isa.Hints := _decH #["000000000000300000"]
 @[expose] def ext_kissat_resume_sparse_mode : List (SigEntry × Nat) :=
-  [(("kissat_resume_sparse_nosort", [i64], [i64]), 1048)]
+  [(("kissat_resume_sparse_nosort", [i64], [i64]), 1032)]
 
 @[expose] def hint_kissat_dense_propagate_literal : x64Isa.Hints := _decH #[
   "ZP271202070C1G2N10171F3101390909D53008160C2E0A0E01150707003416050401053830000501052D03",
@@ -289,7 +289,7 @@ termination_by t + f
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_sparse_collect_impl", [i64], [i64]), 536),
    (("kissat_flush_binary_watches_impl", [i64], []), 264),
    (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232),

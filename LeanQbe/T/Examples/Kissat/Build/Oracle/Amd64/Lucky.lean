@@ -216,8 +216,8 @@ termination_by t + f
   "//////lzz/k///txt//d/k/lx/x////V000H44516"]
 @[expose] def ext_kissat_lucky_scan : List (SigEntry × Nat) :=
   [(("kissat_lucky_order", [i64], [i64]), 88),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
-   (("kissat_analyze_core", [i64], [i64]), 1320),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
+   (("kissat_analyze_core", [i64], [i64]), 1304),
    (("kissat_decision_rate_update", [i64], []), 80),
    (("kissat_backtrack", [i64, i64], []), 216)]
 
@@ -251,16 +251,16 @@ termination_by t + f
   "//ltts//uz/xN000F14"]
 @[expose] def ext_kissat_lucky : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_lucky_polar", [i64], [i64]), 120),
-   (("kissat_lucky_scan", [i64, .bool, .bool], [i64]), 1496)]
+   (("kissat_lucky_scan", [i64, .bool, .bool], [i64]), 1480)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_lucky_order, hint_kissat_lucky_scan,
     hint_kissat_lucky_polar, hint_kissat_lucky]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_search_propagate", [i64], [i64]), 1016),
-   (("kissat_analyze_core", [i64], [i64]), 1320),
+  [(("kissat_search_propagate", [i64], [i64]), 1000),
+   (("kissat_analyze_core", [i64], [i64]), 1304),
    (("kissat_decision_rate_update", [i64], []), 80),
    (("kissat_backtrack", [i64, i64], []), 216)]
 

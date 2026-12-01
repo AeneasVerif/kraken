@@ -208,7 +208,9 @@ private theorem oneLit_bin_ret0_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     on_1 := fun hc => by cases hc
     on_2 := fun hc => by cases hc
     on_0 := fun _ => ⟨cut1, hobt.hw1.cut_le, hobt.hw1,
-      hobt.cl1_eq.symm ▸ hcl_pos, hobt.confl1⟩ }
+      hobt.cl1_eq.symm ▸ hcl_pos, hobt.confl1,
+      fun hlp => SparseWatchLargePairs0.congr hobt.cv_eq hobt.al_eq hobt.dm_eq
+        hobt.ar_eq hobt.wv_eq hobt.ws_eq hlp⟩ }
 
 public theorem oneLit_bin_branch_wp (Γ : Env) (F : OneLitExtraFrame)
     (hDet : ∀ args m Q X, oneLitDetSpecWith F args m Q X →

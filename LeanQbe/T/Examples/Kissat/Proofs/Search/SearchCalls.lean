@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.C0HeadStep
@@ -99,6 +100,8 @@ private theorem searchSparseInvW_congr_prep {F0 : CNF Nat} {F_cur : List (List N
   have har : vs'.arena = vs.arena := heq .arena (by decide)
   have hll : vs'.last_learned = vs.last_learned := heq .last_learned (by decide)
   { witness := coreWitnessInv_congr_compact hc hw.witness
+    watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw.watch_ok rfl rfl rfl rfl har
+      (heq .watch_vec (by decide)) (heq .watch_stk (by decide))
     frame_dec_ok := hfd ▸ hw.frame_dec_ok
     marks_clear := ⟨hmk ▸ hw.marks_clear.1, hlm ▸ hw.marks_clear.2⟩
     arena_nodup := har ▸ hw.arena_nodup
@@ -282,15 +285,15 @@ public theorem searchPropagateSrchSpecWith_of_spec
       (fun a ha => by rw [heq_sub a ha]; exact hl' a ha) hl heq_out
   have hw'' := searchSparseInvW_congr_prep heq_sub hw'
   refine hQ r h' ext' vs'' m' hm6' hc' hb' hl'' hw'' hfl' hte' hr' (fun eq1 => ?_) hm_srch
-  have ⟨hflt, _, hconfl⟩ := h1' eq1
-  exact ⟨hflt, learnConflictOkW_congr (heq_sub .values (by decide))
+  have ⟨hflt, hoom0, hconfl⟩ := h1' eq1
+  exact ⟨hflt, hoom0, learnConflictOkW_congr (heq_sub .values (by decide))
     (heq_sub .arena (by decide)) hconfl⟩
 
 /-- Refines `searchAnalyzeSpecWith F` into `Spec.Analyze.analyzeSpec`. -/
 public theorem searchAnalyzeSpecWith_of_spec
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F) :
     (searchAnalyzeSpecWith F).Le analyzeSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hw, hconfl, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hw, hoom, hconfl, hm, hQ⟩
   have hm_carved : (AnalyzeMem hp h ext vs ⋆
       (ArrSet h (searchArrs.filter (· ∉ analyzeArrays)) vs ⋆ F hp h ⋆ R)) m := by
     unfold AnalyzeMem
@@ -300,7 +303,7 @@ public theorem searchAnalyzeSpecWith_of_spec
     simpa only [sep_assoc] using hm
   have hl_prep := arrLensOk_subset preprocessArrs_subset_searchArrs hl
   refine ⟨F0, F_cur, h, ext, vs, ArrSet h (searchArrs.filter (· ∉ analyzeArrays)) vs ⋆ F hp h ⋆ R,
-    ⟨searchSparseInvW_toAnalyze hm6 hb hl_prep hw, hconfl⟩, hm_carved,
+    ⟨hoom, searchSparseInvW_toAnalyze hm6 hb hl_prep hw, hconfl⟩, hm_carved,
     fun r h' ext' vs' m' post hm' => ?_⟩
   let vs'' : ArrVals := ArrVals.ofFn fun a => if a ∈ analyzeArrays then vs' a else vs a
   have heq_sub : ∀ a ∈ analyzeArrays, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
@@ -354,6 +357,8 @@ public theorem searchAnalyzeSpecWith_of_spec
   exact ⟨F_cur',
     { witness := coreWitnessInv_congr_compact
         (fun a ha => heq_sub a (compactArrs_subset_analyzeArrays ha)) hwa.witness
+      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hwa.watch_ok rfl rfl rfl rfl har
+        (heq_sub .watch_vec (by decide)) (heq_sub .watch_stk (by decide))
       frame_dec_ok := hfc ▸ hwa.frame_dec_ok
       marks_clear := ⟨hmk ▸ hwa.marks_clear.1, hlm ▸ hwa.marks_clear.2⟩
       arena_nodup := har ▸ hwa.arena_nodup
@@ -432,6 +437,9 @@ public theorem searchReduceSpecWith_of_spec
       { witness := coreWitnessInv_congr_compact
           (fun a ha => heq_sub a (compactArrs_subset_reduceArrays ha))
           (reduceCore_to_coreWitness hw'.core)
+        watch_ok := Proofs.Dense.denseWatchLargeOk_congr
+          (reduceCore_to_denseWatchLargeOk hw'.core) rfl rfl rfl rfl har_eq
+          (heq_sub .watch_vec (by decide)) (heq_sub .watch_stk (by decide))
         frame_dec_ok := hfd_eq ▸ hw'.frame_dec_ok
         marks_clear := ⟨fun v hv => by rw [hmk_eq]; exact hw.marks_clear.1 v (hmax ▸ hv),
           fun l hl => by rw [hlm_eq]; exact hw.marks_clear.2 l (hmax ▸ hl)⟩
@@ -523,7 +531,7 @@ public theorem search_call_propagate {Γ : Env}
       SearchSparseInvW F0 F_cur h' vs' →
       h'.fuel.toNat ≤ h.fuel.toNat → h.trail_end.toNat ≤ h'.trail_end.toNat →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-      (r = 1#64 → h'.fuel.toNat < h.fuel.toNat ∧ LearnConflictOkW F_cur h' vs') →
+      (r = 1#64 → h'.fuel.toNat < h.fuel.toNat ∧ h'.oom = 0#64 ∧ LearnConflictOkW F_cur h' vs') →
       (SearchMem hp h' ext' vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X
@@ -542,7 +550,7 @@ public theorem search_call_analyze {Γ : Env}
     {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm6 : M6Geom hp ext) (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
-    (hw : SearchSparseInvW F0 F_cur h vs) (hconfl : LearnConflictOkW F_cur h vs)
+    (hw : SearchSparseInvW F0 F_cur h vs) (hoom : h.oom = 0#64) (hconfl : LearnConflictOkW F_cur h vs)
     (hm : (SearchMem hp h ext vs ⋆ R) m)
     {k : Tup Val [i64] → Expr Val Cont [i64]} {Q : Post [i64]} {X : XPost}
     (hk : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
@@ -557,7 +565,7 @@ public theorem search_call_analyze {Γ : Env}
   have hm0 : (SearchMem hp h ext vs ⋆ empHdrFrame hp h ⋆ R) m := by
     unfold empHdrFrame; rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]; exact hm
   c0_hcall (hAnalyze.of_le (searchAnalyzeSpecWith_of_spec empHdrFrame_ok))
-  exact ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hw, hconfl, hm0,
+  exact ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hw, hoom, hconfl, hm0,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20' h1' hm' =>
       hk r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20' h1' (by
         unfold empHdrFrame at hm'; rw [sep_emp] at hm'; exact hm')⟩

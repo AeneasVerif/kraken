@@ -40,6 +40,7 @@ rebuilds sparse 2WL watches and sorts binary watches on normal completion (`r = 
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         h'.dense_mode = 0#64 →
+        DenseWatchLargeOk h' vs' →
         h.trail_end.toNat ≤ h'.trail_end.toNat →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →

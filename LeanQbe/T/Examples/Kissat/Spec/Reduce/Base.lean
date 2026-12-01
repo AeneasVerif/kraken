@@ -261,6 +261,20 @@ inductive SparseWatchSliceOk (F_cur : List (List Nat)) (h : FullHdr)
       SparseWatchSliceOk F_cur h ar wstk lit (p + 2) rem →
       SparseWatchSliceOk F_cur h ar wstk lit p (rem + 2)
 
+/-- Slice-only sparse 2WL layout + slice invariant (without `srch_ok` / `large_pairs_ok`). -/
+structure SparseWatchSlicesInv (F_cur : List (List Nat)) (h : FullHdr)
+    (ar wvec wstk : List (BitVec 32)) : Prop where
+  bounds : ∀ l < 2 * h.cur_vars.toNat, watchOff wvec l + watchSize wvec l ≤ h.wlen.toNat
+  pos_off : ∀ l < 2 * h.cur_vars.toNat, 0 < watchSize wvec l → 1 ≤ watchOff wvec l
+  disjoint : ∀ l1 l2, l1 < 2 * h.cur_vars.toNat → l2 < 2 * h.cur_vars.toNat → l1 ≠ l2 →
+    0 < watchSize wvec l1 → 0 < watchSize wvec l2 →
+    watchOff wvec l1 + watchSize wvec l1 ≤ watchOff wvec l2 ∨
+    watchOff wvec l2 + watchSize wvec l2 ≤ watchOff wvec l1
+  no_sentinel : ∀ l < 2 * h.cur_vars.toNat, ∀ idx < watchSize wvec l,
+    wstk[watchOff wvec l + idx]? ≠ some 0xFFFFFFFF#32
+  slices : ∀ l < 2 * h.cur_vars.toNat,
+    SparseWatchSliceOk F_cur h ar wstk l (watchOff wvec l) (watchSize wvec l)
+
 /-- Sparse 2WL watch-stack layout and slice invariant over `[0 ..< 2 * h.cur_vars)`. -/
 structure SparseWatchesInv (F_cur : List (List Nat)) (h : FullHdr)
     (ar wvec wstk : List (BitVec 32)) : Prop where
@@ -278,6 +292,34 @@ structure SparseWatchesInv (F_cur : List (List Nat)) (h : FullHdr)
   large_pairs_ok : ∀ l < 2 * h.cur_vars.toNat,
     arenaWatchLargePairsOk (arenaClauseRefs h ar) ar h.oom h.cur_vars.toNat l
       (arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l))
+
+theorem SparseWatchesInv.toSlices {F_cur : List (List Nat)} {h : FullHdr}
+    {ar wvec wstk : List (BitVec 32)} (hw : SparseWatchesInv F_cur h ar wvec wstk) :
+    SparseWatchSlicesInv F_cur h ar wvec wstk :=
+  ⟨hw.bounds, hw.pos_off, hw.disjoint, hw.no_sentinel, hw.slices⟩
+
+/-- Watch large-pair invariant instantiated at `oom = 0#64` (used across `Deduce`/`Analyze` retry
+cycles where `h.oom` may not be preserved across specs). -/
+@[expose] def SparseWatchLargePairs0 (h : FullHdr) (vs : ArrVals) : Prop :=
+  h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+    arenaWatchLargePairsOk (arenaClauseRefs h vs.arena) vs.arena 0#64 h.cur_vars.toNat l
+      (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
+
+theorem SparseWatchLargePairs0.of_watches {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+    (hoom : h.oom = 0#64) (hw : SparseWatchesInv F_cur h vs.arena vs.watch_vec vs.watch_stk) :
+    SparseWatchLargePairs0 h vs := fun _ l hl => by
+  have hwp := hw.large_pairs_ok l hl
+  rwa [hoom] at hwp
+
+theorem SparseWatchLargePairs0.congr {h h' : FullHdr} {vs vs' : ArrVals}
+    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hdm : h'.dense_mode = h.dense_mode)
+    (har : vs'.arena = vs.arena) (hwv : vs'.watch_vec = vs.watch_vec)
+    (hws : vs'.watch_stk = vs.watch_stk)
+    (hp : SparseWatchLargePairs0 h vs) : SparseWatchLargePairs0 h' vs' := fun hdm' l hl => by
+  have h0 := hp (hdm ▸ hdm') l (hcv ▸ hl)
+  unfold arenaClauseRefs at h0 ⊢
+  rwa [← hal, ← hcv, ← har, ← hwv, ← hws] at h0
 
 /-- Every active slot in `last_learned[0 ..< 8]` is `0xFFFFFFFF#32` or a valid arena ref. -/
 @[expose] def LastLearnedWf (h : FullHdr) (ar ll : List (BitVec 32)) : Prop :=

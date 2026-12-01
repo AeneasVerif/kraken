@@ -68,6 +68,7 @@ public abbrev OneLitPostF (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
       (R : Mem 64 → Prop),
       OneLitLengthsOk h vs ∧
       LearnCutCoreInvW F0 F_cur cut h vs ∧
+      SparseWatchLargePairs0 h vs ∧
       LearnConflictOkCut F_cur cut h vs ∧
       (OneLitMem hp h vs ⋆ (F hp h ⋆ R)) m ∧
       OneLitPostF F0 F_cur hp h vs F R Q
@@ -185,7 +186,7 @@ public abbrev OneLitPostF (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
     ∃ (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       OneLitLengthsOk h vs ∧
       h.dense_mode = 0#64 ∧
-      SparseWatchesInv F_cur h vs.arena vs.watch_vec vs.watch_stk ∧
+      SparseWatchSlicesInv F_cur h vs.arena vs.watch_vec vs.watch_stk ∧
       (OneLitMem hp h vs ⋆ (F hp h ⋆ R)) m ∧
       ∀ (wvec' wstk' : List (BitVec 32)) (wu' : BitVec 64) (m' : Mem 64),
         let h' := h.set_wusable wu'
@@ -193,7 +194,15 @@ public abbrev OneLitPostF (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
         wvec'.length = 4 * h.max_vars.toNat →
         wstk'.length = h.wcap.toNat →
         WatchStackLayout h' wvec' wstk' →
-        SparseWatchesInv F_cur h' vs.arena wvec' wstk' →
+        SparseWatchSlicesInv F_cur h' vs.arena wvec' wstk' →
+        (∀ l < 2 * h.cur_vars.toNat,
+          (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)).Sublist
+            (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) →
+        (_lit.toNat < 2 * h.cur_vars.toNat → (_cref &&& 0xC0000000#32) = 0#32 →
+          ((arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec _lit.toNat)
+              (watchSize vs.watch_vec _lit.toNat)).map (·.2.toNat)).Nodup →
+          ∀ pr ∈ arenaWatchLargePairs wstk' (watchOff wvec' _lit.toNat)
+              (watchSize wvec' _lit.toNat), pr.2 ≠ _cref) →
         (OneLitMem hp h' vs' ⋆ (F hp h' ⋆ R)) m' →
         Q () m'
 
@@ -263,9 +272,10 @@ public theorem oneLitUnw_of_small {Γ : Env}
       Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X := by
   rintro ⟨hp, _lit, _cref, ⟨⟩⟩ m Q X ⟨F_cur, h, vs, _, hlen, _, hsw, hm, hQ⟩
   refine hUnw _ m Q X ⟨h, vs, _, hlen.max_vars_lt, hlen.wcap_lt, hlen.cur_vars_le, hlen.wlen_le,
-    hlen.watch_vec_len, hlen.watch_stk_len, SparseWatchesInv.toLayout hsw,
+    hlen.watch_vec_len, hlen.watch_stk_len, ⟨hsw.bounds, hsw.pos_off, hsw.disjoint, hsw.no_sentinel⟩,
     oneLitMem_carve_unw hm, fun wv' ws' wu' m' hwv hws hlay' hsw_imp hm' => ?_⟩
-  exact hQ wv' ws' wu' m' hwv hws hlay' (hsw_imp F_cur vs.arena hsw)
+  obtain ⟨hsl', hsub', hnot'⟩ := hsw_imp F_cur vs.arena hsw
+  exact hQ wv' ws' wu' m' hwv hws hlay' hsl' hsub' hnot'
     (oneLitMem_merge_unw rfl hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Learn

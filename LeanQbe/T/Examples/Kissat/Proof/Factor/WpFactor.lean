@@ -133,7 +133,8 @@ private theorem s13_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   have hw' : FullWitnessInv c F0 F_cur k' :=
     { hinvW.2.1.base with
       arena := { hinvW.2.1.base.arena with len_ok := hinvW.2.1.base.arena.len_ok }
-      watches := hmode }
+      watches := hmode
+      bcp_ok := ⟨hinvW.2.1.base.bcp_ok.srch_ok, fun h0 => absurd h0 hinvW.2.2.2.2.2.2⟩ }
   exact hk _ m'
     ⟨⟨hlen', F_cur, hw'⟩, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1,
      hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩ rfl rfl hm'

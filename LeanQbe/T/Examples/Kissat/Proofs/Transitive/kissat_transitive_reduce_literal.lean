@@ -274,14 +274,19 @@ private theorem tr_lit_del_side_and_tomb_eq {F0 : CNF Nat} {F_cur : List (List N
     (hsl : WatchSliceOk F_cur h_u.cur_vars.toNat h_u.arena_len.toNat vs_u.arena vs_u.watch_stk dst
         (watchOff vs_u.watch_vec dst) (watchSize vs_u.watch_vec dst) →
       WatchSliceOk F_cur h_u.cur_vars.toNat h_u.arena_len.toNat vs_u.arena wstk' dst
-        (watchOff wvec' dst) (watchSize wvec' dst)) :
+        (watchOff wvec' dst) (watchSize wvec' dst))
+    (hsub_l : WatchSliceOk F_cur h_u.cur_vars.toNat h_u.arena_len.toNat vs_u.arena vs_u.watch_stk dst
+        (watchOff vs_u.watch_vec dst) (watchSize vs_u.watch_vec dst) →
+      (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' dst) (watchSize wvec' dst)).Sublist
+        (Spec.Arena.arenaWatchLargePairs vs_u.watch_stk (watchOff vs_u.watch_vec dst)
+          (watchSize vs_u.watch_vec dst))) :
     TransOuterInv F0 F_cur h0 vs0 src off (p + 1) end_v (red + 1)
       ((h_u.set_wusable wu').set_trans_cnt tc')
       ((((vs_u.set .watch_vec wvec').set .watch_stk wstk').set .flags fl').set .watch_stk
         (wstk'.set p 0xFFFFFFFF#32)) := by
   rw [arrVals_set_del_comm]
   have h1 := hto_u.del_side_and_tomb (wu' := wu') (tc' := tc') hp_lt hp_wc hs_lt hd_lt hd_ne
-    (by rw [hpre_eq.1]; exact hget) hfl hl' hws hows hout hsl
+    (by rw [hpre_eq.1]; exact hget) hfl hl' hws hows hout hsl hsub_l
   refine h1.with_flags ?_
   change fl'.length = (((vs_u.set .watch_vec wvec').set .watch_stk wstk').set .watch_stk
     (wstk'.set p 0xFFFFFFFF#32)).flags.length
@@ -615,7 +620,7 @@ private theorem tr_lit_unroll_del_wp {Γ : Env}
                       apply wp_call_of_spec
                       refine hDel (hp, dst, src, ()) mr _ _ ⟨h_r, vs_r, R_ctx_l, R,
                         hto_r.base.bounds, hto_r.base.lens, fun hdl => ?_, hcx_r, hmr',
-                        fun wvec' wstk' wu' R_ctx' m_del hl_del hws hows hout hsl _ hcx_del
+                        fun wvec' wstk' wu' R_ctx' m_del hl_del hws hows hout hsl _ hsub_l hcx_del
                           hm_del => ?_⟩
                       · exact hto_r.base.other_bounds dst.toNat hdl (by omega)
                       · let h_del := h_r.set_wusable wu'
@@ -722,7 +727,7 @@ private theorem tr_lit_unroll_del_wp {Γ : Env}
                               (hws (by rw [hto_r.base.cur_vars_eq]; exact hdst_lt))
                               hows
                               (fun i hi h_out => hout i hi fun _ => h_out)
-                              (hsl F_cur)
+                              (hsl F_cur) (hsub_l F_cur)
                             have hcx_f1 := hCtx.set_flags
                               (fl' := pk_f2)
                               (by change pk_f2.length = vs_del.flags.length
@@ -1114,7 +1119,7 @@ public theorem kissat_transitive_reduce_literal_wp_ctx {Γ : Env}
     ∀ a m Q X, transitiveReduceLiteralCtxSpec Ctx a m Q X →
       Func.wp Γ kissat_transitive_reduce_literal_body a m Q X := by
   rintro ⟨hp, src, stop_early, ⟨⟩⟩ m0 Q X
-    ⟨h0, F0, F_cur, vs0, R_ctx0, R, hb0, hl0, hw0, hcl0, hdm0, hsrc_lt, hcx0, hm0, hQ⟩
+    ⟨h0, F0, F_cur, vs0, R_ctx0, R, hb0, hl0, hw0, hwat0, hcl0, hdm0, hsrc_lt, hcx0, hm0, hQ⟩
   have hmv := hb0.max_vars_lt; have hwc := hb0.wcap_lt; unfold dimacsBound at hmv hwc
   have hcv0 := hb0.cur_vars_le
   have hsrc_vlen : src.toNat < vs0.values.length := by
@@ -1134,12 +1139,12 @@ public theorem kissat_transitive_reduce_literal_wp_ctx {Γ : Env}
     · ftactic =>
         exact hQ true h0 vs0 R_ctx0 m0
           (transLitFrame_of_hdrStep (by rw [TransLitHdrStep]; cases h0; rfl) hdm0 hcl0)
-          rfl hb0 hl0 hw0 (fun h => by cases h) hcx0 (by
+          rfl hb0 hl0 hw0 hwat0 (fun h => by cases h) hcx0 (by
             rw [← litMem_eq_arrSet hp h0 vs0 R_ctx0 R]; exact hm0)
     · ftactic =>
         exact hQ true h0 vs0 R_ctx0 m0
           (transLitFrame_of_hdrStep (by rw [TransLitHdrStep]; cases h0; rfl) hdm0 hcl0)
-          rfl hb0 hl0 hw0 (fun h => by cases h) hcx0 (by
+          rfl hb0 hl0 hw0 hwat0 (fun h => by cases h) hcx0 (by
             rw [← litMem_eq_arrSet hp h0 vs0 R_ctx0 R]; exact hm0)
     · ftactic =>
         have hsrc0 : vs0.values[src.toNat]?.getD 0#8 = 0#8 := by
@@ -1207,7 +1212,7 @@ public theorem kissat_transitive_reduce_literal_wp_ctx {Γ : Env}
           have h_ws_c : h0.watch_stk = h_c.watch_stk := by
             rw [hto_c.base.hdr_step]; cases h0; rfl
           rw [h_wv_c, h_ws_c]
-          exact tr_lit_post_wp hCtx hAu hw0 hdm0 hcl0 hsrc_lt rfl rfl rfl hend_le_wlen
+          exact tr_lit_post_wp hCtx hAu hw0 hwat0 hdm0 hcl0 hsrc_lt rfl rfl rfl hend_le_wlen
             hoff_nat' hend_nat' hred_le hto_c hfail_c hcx_c hmb hQ
         · rintro B L ⟨p, red, h_l, vs_l, R_ctx_l, failed⟩ ml hB hL
             ⟨hto_l, hfail_l, hcx_l, hml⟩
@@ -1318,7 +1323,7 @@ public theorem kissat_transitive_reduce_literal_wp_ctx {Γ : Env}
               refine hL (_, 0, h0, vs0, R_ctx0, false) m0 ?_
               refine ⟨?_, (fun h => by cases h), hcx0, hm0⟩
               · rw [h_p_off]
-                exact TransOuterInv.init hb0 hl0 hw0 hdm0 hsrc_lt hsz_pos
+                exact TransOuterInv.init hb0 hl0 hw0 hwat0 hdm0 hsrc_lt hsz_pos
 
 /-- Standalone soundness proof for `kissat_transitive_reduce_literal` against
 `Spec.Transitive.transitiveReduceLiteralSpec`. -/
@@ -1327,11 +1332,11 @@ public theorem kissat_transitive_reduce_literal_wp (Γ : Env)
     (hAu : Γ.Has "kissat_assign_unit" (assignUnitCtxSpec EmpCtx)) :
     ∀ a m Q X, transitiveReduceLiteralSpec a m Q X →
       Func.wp Γ kissat_transitive_reduce_literal_body a m Q X := by
-  rintro a m Q X ⟨h, F0, F_cur, vs, R, hb, hl, hw, hcl0, hdm0, hsrc_lt, hm, hQ⟩
+  rintro a m Q X ⟨h, F0, F_cur, vs, R, hb, hl, hw, hwat, hcl0, hdm0, hsrc_lt, hm, hQ⟩
   refine kissat_transitive_reduce_literal_wp_ctx transLitCtxOk_emp hDel hAu a m Q X
-    ⟨h, F0, F_cur, vs, emp, R, hb, hl, hw, hcl0, hdm0, hsrc_lt, rfl,
-      by framecalc, fun ok h' vs' R' m' hf ha hb' hl' hw' hu hc' hm' => ?_⟩
+    ⟨h, F0, F_cur, vs, emp, R, hb, hl, hw, hwat, hcl0, hdm0, hsrc_lt, rfl,
+      by framecalc, fun ok h' vs' R' m' hf ha hb' hl' hw' hwat' hu hc' hm' => ?_⟩
   rw [hc'] at hm'
-  exact hQ ok h' vs' m' hf ha hb' hl' hw' hu (by framecalc)
+  exact hQ ok h' vs' m' hf ha hb' hl' hw' hwat' hu (by framecalc)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Transitive

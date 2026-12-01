@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -76,6 +77,8 @@ private theorem searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs vs' 
   have hll : vs'.last_learned = vs.last_learned := heq .last_learned (by decide)
   exact ⟨F_cur,
     { witness := coreWitnessInv_congr_compact hc hw.witness
+      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw.watch_ok rfl rfl rfl rfl har
+        (heq .watch_vec (by decide)) (heq .watch_stk (by decide))
       frame_dec_ok := hfd ▸ hw.frame_dec_ok
       marks_clear := ⟨hmk ▸ hw.marks_clear.1, hlm ▸ hw.marks_clear.2⟩
       arena_nodup := har ▸ hw.arena_nodup

@@ -94,7 +94,7 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
   unfold Func.wp kissat_substitute_clauses_body
   c0_hsplit
   · c0_hsteps
-    exact hQ true s0 m hsp0.1 (ra_exit_true hsp0) hl0 rfl rfl
+    exact hQ true s0 m hsp0.1 (ra_exit_true hsp0) hl0 rfl rfl hsp0.2.2.2.2.1.2
       (fun h => by cases h) hm
   · c0_hsteps_nogrp
     refine wp_loop_inv
@@ -284,7 +284,8 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                                     ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl⟩
                                   c0_hsplit
                                   · c0_hsteps; exact hQ false st6 m6 hlen6 (fun h => by cases h)
-                                      hl05 hcv5 hfl5 (fun _ => (hr20 hc).1) hm6
+                                      hl05 hcv5 hfl5 hsp6.2.2.2.2.1.2
+                                      (fun _ => (hr20 hc).1) hm6
                                   · c0_hsteps_nogrp; refine wp_join_group (ts := [])
                                       (fun () m6' => (FullMem c st6 ⋆ R) m6')
                                       (fun _ ⟨⟩ m6' _ => by
@@ -293,7 +294,7 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                                           { st6 with core := { st6.core with oom := 1#64 } }
                                         have hsp6o := fullSparseInvW_with_oom hsp6 1#64
                                         exact hQ true st6o _ (ra_lengthsOk_with_oom hlen6)
-                                          (ra_exit_true hsp6o) hl05 hcv5 hfl5
+                                          (ra_exit_true hsp6o) hl05 hcv5 hfl5 hsp6o.2.2.2.2.1.2
                                           (fun h => by cases h) (by assumption))
                                       (fun Joom hOom => ?_)
                                     c0_hsplit
@@ -331,7 +332,7 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
                                   · c0_hsteps; exact hJ_1 () m5 ⟨st5, oom5, rfl, hoom5, hsp5, hcv4,
                                       hcl5, hfl4, hrp4, hal4', hrefs4, hm5⟩
                                   · c0_hsteps; exact hQ false st5 m5 hlen5
-                                      (fun h => by cases h) hcl5 hcv4 hfl4
+                                      (fun h => by cases h) hcl5 hcv4 hfl4 hsp5.2.2.2.2.1.2
                                       (fun _ => (hfail5 hlit_lt_cv (by
                                         cases ok <;>
                                           first | rfl | contradiction | exact absurd rfl hc)).1)
@@ -530,7 +531,7 @@ theorem kissat_substitute_clauses_wp (Γ : Env)
       · c0_hsteps
         obtain ⟨_, _, hsp⟩ := ho.sp_oom
         exact hQ true st ml hlen_st (ra_exit_true_oom hsp) ho.hl0 ho.cv_eq
-          (by rw [ho.fuel_eq]) (fun h => by cases h) hml
+          (by rw [ho.fuel_eq]) hsp.2.2.2.2.1.2 (fun h => by cases h) hml
 
 end
 

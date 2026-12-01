@@ -50,11 +50,11 @@ public theorem kissat_one_literal_on_conflict_level_wp_framed (Γ : Env) (F : On
       Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X) :
     ∀ xs m Q X, oneLitConflSpecWith F xs m Q X →
       Func.wp Γ kissat_one_literal_on_conflict_level_body xs m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, vs, R, hlen, hw, hconfl, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, vs, R, hlen, hw, hlp, hconfl, hm, hQ⟩
   by_cases hbin : h.confl_type = 1#64
   · exact oneLit_bin_branch_wp Γ F hDet hBt hAss hlen hw hconfl hbin hm hQ
-  · exact oneLit_large_branch_wp Γ F hF hDefrag hDet hBt hAss hUnw hPush hlen hw hconfl hbin hm
-      hQ
+  · exact oneLit_large_branch_wp Γ F hF hDefrag hDet hBt hAss hUnw hPush hlen hw hlp hconfl hbin
+      hm hQ
 
 /-- Pure small-footprint FrameCalc WP soundness proof for `kissat_one_literal_on_conflict_level`
 against `Spec.Learn.oneLitConflSpec`. -/
@@ -73,11 +73,11 @@ public theorem kissat_one_literal_on_conflict_level_wp (Γ : Env)
       Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X) :
     ∀ xs m Q X, oneLitConflSpec xs m Q X →
       Func.wp Γ kissat_one_literal_on_conflict_level_body xs m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, vs, R, hlen, hw, hconfl, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, vs, R, hlen, hw, hlp, hconfl, hm, hQ⟩
   refine kissat_one_literal_on_conflict_level_wp_framed Γ oneLitEmpFrame oneLitEmpFrame_inv
     (oneLitDefrag_of_small hDefrag) (oneLitDet_of_small hDet) (oneLitBt_of_small hBt)
     (oneLitAsgn_of_small hAss) (oneLitUnw_of_small hUnw) (oneLitPush_of_small hPush)
-    (hp, ()) m Q X ⟨F0, F_cur, cut, h, vs, R, hlen, hw, hconfl, ?_, fun r h' vs' m' hpst hm' => ?_⟩
+    (hp, ()) m Q X ⟨F0, F_cur, cut, h, vs, R, hlen, hw, hlp, hconfl, ?_, fun r h' vs' m' hpst hm' => ?_⟩
   · simpa only [oneLitEmpFrame, emp_sep] using hm
   · exact hQ r h' vs' m' hpst (by simpa only [oneLitEmpFrame, emp_sep] using hm')
 

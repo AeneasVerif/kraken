@@ -331,6 +331,7 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
     (hhold_a : ∀ i < sm_t.core.arena_len, ar_a[i]? = sm_t.core.arena[i]?)
     (hnoshrk_a : (ar_a[sm_t.core.arena_len]?.getD 0#32 &&& 0x00800000#32) = 0#32)
     (hnogarb_a : (ar_a[sm_t.core.arena_len]?.getD 0#32 &&& 0x00080000#32) = 0#32)
+    (hsrch_a : (ar_a[sm_t.core.arena_len + 1]?.getD 0#32).toNat = 2)
     (hsz_a : (ar_a[sm_t.core.arena_len + 2]?.getD 0#32).toNat = tk.toNat)
     (hma : (FullMem c { sm_t with
       core := { sm_t.core with arena := ar_a,
@@ -510,6 +511,7 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
     htk_ge3 htk_le_mx (fun i hi => (hpref_c i (by omega)).trans (hhold_a i hi))
     (by rw [hpref_c _ (by omega)]; exact hnoshrk_a)
     (by rw [hpref_c _ (by omega)]; exact hnogarb_a)
+    (by rw [hpref_c _ (by omega)]; exact hsrch_a)
     (by rw [hpref_c _ (by omega)]; exact hsz_a)
     hcop_c (by rw [hcv_t]; exact htmp_lits_lt) htmp_lits_nd htmp_lits_ent
   have hext_c : CommitArenaExt s0 sm_c := hext_t.trans hext_tc
@@ -1549,7 +1551,7 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           hcv_m hsb_m hrs_m hfl_m htm_m htr_m hm
       · exact absurd rfl hc
     · rename_i hcap_ok
-      intro ar_a ma; dsimp only; intro hlen_a hhold_a hnoshrk_a hnogarb_a _ hsz_a hma
+      intro ar_a ma; dsimp only; intro hlen_a hhold_a hnoshrk_a hnogarb_a _ hsrch_a hsz_a hma
       have hncr_lt : sm_t.core.arena_len < 0xFFFFFFFF := by
         have := hinv_t.1.core_ok.arena_len_le; omega
       have hncr_ne : BitVec.ofNat 64 sm_t.core.arena_len ≠ 0xFFFFFFFF#64 := by
@@ -1567,7 +1569,7 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           hWatchPush hFactorUnwatch hinv_t hext_t hcv_m hsb_m hrs_m hfl_m htm_m htr_m
           htk_ge3 htk_le_mx htmp_lits_lt htmp_lits_nd htmp_lits_ent
           hlen_a.core_ok.arena_len_arr (by dsimp only [Arg.val] at hcap_ok; omega)
-          hhold_a hnoshrk_a hnogarb_a hsz_a hma
+          hhold_a hnoshrk_a hnogarb_a hsrch_a hsz_a hma
           fun dd' ok' ga' ir' sm' mm' h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
             hJbr (dd', ok', ga', ir', sm') mm' ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
 

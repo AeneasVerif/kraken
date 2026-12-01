@@ -115,8 +115,8 @@ core/frame fields across `M6HdrExt` classification updates. -/
 
 /-- Shared framed contract for M6 sparse-mode callees (`kissat_substitute`,
 `kissat_binary_clauses_backbone`, `kissat_vivify`). -/
-@[expose] public def probeSparseM6CallSpec (args : List Ty) (F : ProbeExtraFrame) :
-    Spec (i64 :: args) [i64] :=
+@[expose] public def probeSparseM6CallSpec (args : List Ty) (F : ProbeExtraFrame)
+    (r20Inv : Bool := true) : Spec (i64 :: args) [i64] :=
   fun (hp, _) m Q _ =>
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ ProbeHdrBounds h ∧ ArrLensOk h probeArrs vs ∧
@@ -124,7 +124,8 @@ core/frame fields across `M6HdrExt` classification updates. -/
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → h.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
-        ProbeSparseInv F0 h' vs' → (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
+        (if r20Inv then ProbeSparseInv F0 h' vs' else r = 1#64 → ProbeSparseInv F0 h' vs') →
+        (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
 /-- Shared framed contract for dense-mode callees (`kissat_congruence`, `kissat_sweep`,
@@ -155,7 +156,7 @@ core/frame fields across `M6HdrExt` classification updates. -/
 public abbrev classifySpec : Spec [i64] [] := classifySpecWith probeEmpFrame
 public abbrev congruenceSpec : Spec [i64, i64] [i64] :=
   probeDenseCallSpec [i64] true probeEmpFrame
-public abbrev substituteSpec : Spec [i64] [i64] := probeSparseM6CallSpec [] probeEmpFrame
+public abbrev substituteSpec : Spec [i64] [i64] := probeSparseM6CallSpec [] probeEmpFrame false
 public abbrev backboneSpec : Spec [i64, i64] [i64] :=
   probeSparseM6CallSpec [i64] probeEmpFrame
 public abbrev vivifySpec : Spec [i64] [i64] := probeSparseM6CallSpec [] probeEmpFrame
@@ -169,8 +170,8 @@ public abbrev factorSpec : Spec [i64, i64] [i64] :=
 public theorem classifySpecWith_xfree (F : ProbeExtraFrame) :
     Spec.XFree (classifySpecWith F) := by xfree
 
-public theorem probeSparseM6CallSpec_xfree (args : List Ty) (F : ProbeExtraFrame) :
-    Spec.XFree (probeSparseM6CallSpec args F) := by
+public theorem probeSparseM6CallSpec_xfree (args : List Ty) (F : ProbeExtraFrame)
+    (r20Inv : Bool := true) : Spec.XFree (probeSparseM6CallSpec args F r20Inv) := by
   intro xs m Q X X' h
   rcases xs with ⟨hp, rest⟩
   rcases h with ⟨F0, h0, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
@@ -356,7 +357,7 @@ public structure ProbeFramedDeps (Γ : Env) (F : ProbeExtraFrame) : Prop where
   scaleDeltaProbe : Γ.Has "kissat_scale_delta_probe" (scaleDeltaProbeSpecWith F)
   classify : Γ.Has "kissat_classify" (classifySpecWith F)
   congruence : Γ.Has "kissat_congruence" (probeDenseCallSpec [i64] true F)
-  substitute : Γ.Has "kissat_substitute" (probeSparseM6CallSpec [] F)
+  substitute : Γ.Has "kissat_substitute" (probeSparseM6CallSpec [] F false)
   backbone : Γ.Has "kissat_binary_clauses_backbone" (probeSparseM6CallSpec [i64] F)
   vivify : Γ.Has "kissat_vivify" (probeSparseM6CallSpec [] F)
   sweep : Γ.Has "kissat_sweep" (probeDenseCallSpec [i64, i64] true F)

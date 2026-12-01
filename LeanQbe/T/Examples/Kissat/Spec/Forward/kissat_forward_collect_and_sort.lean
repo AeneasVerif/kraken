@@ -32,6 +32,7 @@ satisfied irredundant large clauses, collects candidate clause refs into `red_re
       CollectSortOk h vals fl ar rr scr ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
       ArenaVarsNodup h.arena_len.toNat ar ∧
+      Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
         array (t := i32) h.arena ar ⋆ array (t := i32) h.red_refs rr ⋆
         array (t := i32) h.scratch_buf scr ⋆ R) m ∧
@@ -41,6 +42,7 @@ satisfied irredundant large clauses, collects candidate clause refs into `red_re
         ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
         ArenaVarsNodup h.arena_len.toNat ar' →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar h.arena_len.toNat →
+        Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
         ncand.toNat ≤ h.red_cap.toNat / 2 →
         (∀ i < ncand.toNat,
           (rr'[i]?.getD 0#32).toNat ∈ arenaClauseRefs ar' h.arena_len.toNat) →

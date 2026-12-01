@@ -253,7 +253,7 @@ termination_by t + f
    (("kissat_shrink_and_minimize_impl", [i64], []), 496),
    (("kissat_analyze_reason_side_literals", [i64], []), 128),
    (("kissat_update_smooth", [i64, i64], []), 96),
-   (("kissat_learn_clause", [i64, i64], [i64]), 1256),
+   (("kissat_learn_clause", [i64, i64], [i64]), 1240),
    (("kissat_bump_analyzed", [i64, .bool], []), 208),
    (("kissat_tiers_init", [i64], []), 0),
    (("kissat_compute_tier_limits_mode", [i64, i64], []), 96),
@@ -263,7 +263,7 @@ termination_by t + f
 @[expose] def hint_kissat_analyze : x64Isa.Hints := _decH #[
   "232221001300101A23070XJ000Y4000/xN00010"]
 @[expose] def ext_kissat_analyze : List (SigEntry × Nat) :=
-  [(("kissat_analyze_core", [i64], [i64]), 1320),
+  [(("kissat_analyze_core", [i64], [i64]), 1304),
    (("kissat_decision_rate_update", [i64], []), 80)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_analyze_failed_literal,
@@ -280,7 +280,7 @@ termination_by t + f
    (("kissat_one_literal_on_conflict_level", [i64], [i64]), 408),
    (("kissat_deduce_first_uip_clause", [i64], [i64]), 584),
    (("kissat_shrink_and_minimize_impl", [i64], []), 496),
-   (("kissat_learn_clause", [i64, i64], [i64]), 1256),
+   (("kissat_learn_clause", [i64, i64], [i64]), 1240),
    (("kissat_compute_tier_limits_mode", [i64, i64], []), 96),
    (("kissat_decision_rate_update", [i64], []), 80)]
 

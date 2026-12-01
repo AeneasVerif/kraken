@@ -76,14 +76,14 @@ theorem kissat_congruence_match_binary_wp (Γ : Env)
       c0_hsteps!; exact hQ ok hok
     · intro J hJ
       c0_hsteps!; c0_call hHasBin
-      refine ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hm0, fun ok1 hok1 => ?_⟩
+      refine ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨s.core.oom, hw⟩, hm0, fun ok1 hok1 => ?_⟩
       cong_split
       · c0_hsteps!
         refine hJ (true, ()) m0 ⟨rfl, fun _ => Or.inl ?_⟩
         have h := (hok1 hc).2.2.2.2
         rwa [show (x ^^^ (1 : BitVec 32)).toNat = x.toNat ^^^ 1 from bv32_xor1_eq_litNeg x] at h
       · clear hc; c0_hsteps!; c0_call hHasBin
-        refine ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hm0, fun ok2 hok2 => ?_⟩
+        refine ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨s.core.oom, hw⟩, hm0, fun ok2 hok2 => ?_⟩
         cong_split
         · c0_hsteps!
           refine hJ (true, ()) m0 ⟨rfl, fun _ => Or.inr ?_⟩
@@ -338,7 +338,11 @@ private theorem eb_oom_dense {c : Spec.FullCfg} {F0 : Std.Sat.CNF Nat}
   have h1 : Spec.FullDenseInvW c F0 F_cur
       { core := { s.core with oom := 0#64 }, scratch := s.scratch } :=
     eb_addBin_dense hinv ⟨{ hinv.1.core_ok with }, hinv.1.scratch_ok⟩
-      (fullWitnessInv_with_oom hinv.2.1 0#64) rfl rfl rfl rfl rfl rfl rfl rfl
+      { hinv.2.1 with
+        arena := { hinv.2.1.arena with len_ok := hinv.2.1.arena.len_ok }
+        watches := hinv.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+        bcp_ok := ⟨hinv.2.1.bcp_ok.srch_ok, fun hdm => absurd hdm hinv.2.2.2.2.2.2⟩ }
+      rfl rfl rfl rfl rfl rfl rfl rfl
   exact fullDenseInvW_with_antsz_ressz h1 1#64 s.scratch.res_sz
 
 private theorem eb_pairs_push {F_cur : List (List Nat)} {cv cap npairs : Nat}
@@ -505,15 +509,17 @@ theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                     ⟨sc, hsc, hcvc, hfuc, hscr_c, by omega, by omega, hmc⟩
                 · intro J_co hJco
                   refine wp_call_of_spec _ _ (hHasBin _ _ _ _
-                    ⟨c, F0, F_cur, sa, R, rfl, hsa.1, hsa.2.1, hma, fun ok hok => ?_⟩)
+                    ⟨c, F0, F_cur, sa, R, rfl, hsa.1, ⟨sa.core.oom, hsa.2.1⟩, hma,
+                      fun ok hok => ?_⟩)
                   c0_hsteps_nogrp
                   · exact hJco () ma ⟨sa, hsa, hcv, hfu, hscr_sa, hma⟩
                   · clear hc
                     refine wp_call_of_spec _ _ (hAddBin _ _ _ _
-                      ⟨c, F0, F_cur, sa, R, rfl, hsa.1, hsa.2.1, hsa.2.2.2.2.2.1,
+                      ⟨c, F0, F_cur, sa, R, rfl, hsa.1, ⟨sa.core.oom, fun _ => rfl, hsa.2.1⟩,
+                        hsa.2.2.2.2.2.1,
                         fun _ _ => hbin_ent, hma, fun r vals' flags' lvl' rsns' trl' tp' te'
                         unass' unfl' wvec' wstk' wlen' wu' nb' oom' inc' phases' wsort' m2 hl2 hw2
-                        hr h20 hoom hm2 => ?_⟩)
+                        hpres2 hr h20 hoom hm2 => ?_⟩)
                     let s2 : Spec.FullState := {
                       core := { sa.core with
                         vals := vals', flags := flags', lvl := lvl', rsns := rsns',
@@ -521,7 +527,8 @@ theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                         unflushed := unfl', wvec := wvec', wstk := wstk', wlen := wlen',
                         wusable := wu', num_binary := nb', oom := oom', inconsistent := inc' }
                       scratch := { sa.scratch with phases := phases', wsort := wsort' } }
-                    have hinv2 := eb_addBin_dense hsa hl2 hw2 rfl rfl rfl rfl rfl rfl rfl rfl
+                    have hinv2 := eb_addBin_dense hsa hl2 (hpres2 hsa.2.1)
+                      rfl rfl rfl rfl rfl rfl rfl rfl
                     c0_hsteps_nogrp
                     · have hr20 : r = 20#64 := by assumption
                       exact hQ 20#64 s2 m2 hinv2 hcv hfu (Or.inr rfl) (fun _ => (h20 hr20).1) hm2
@@ -635,7 +642,8 @@ theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                         · have ⟨hba, hbb, hbin_ent⟩ := hfound hc
                           clear hc
                           refine wp_call_of_spec _ _ (hHasBin _ _ _ _
-                            ⟨c, F0, F_cur, sl, R, rfl, hsl.1, hsl.2.1, hml, fun ok hok => ?_⟩)
+                            ⟨c, F0, F_cur, sl, R, rfl, hsl.1, ⟨sl.core.oom, hsl.2.1⟩, hml,
+                              fun ok hok => ?_⟩)
                           c0_hsteps_nogrp
                           · exact hJ5 (npairs, ticks + 1#64, ()) ml
                               ⟨scr_l, hscr_l, hnp_le, hnp_ev, hpairs, hml⟩

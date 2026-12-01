@@ -243,9 +243,9 @@ termination_by t + f
 @[expose] def ext_kissat_learn_clause : List (SigEntry × Nat) :=
   [(("kissat_backtrack_after_conflict", [i64, i64], []), 232),
    (("kissat_defrag_vectors_impl", [i64], []), 152),
-   (("kissat_reduce", [i64, .bool], [i64]), 1176),
+   (("kissat_reduce", [i64, .bool], [i64]), 1160),
    (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 328),
-   (("kissat_reduce_purge", [i64], [i64]), 1048),
+   (("kissat_reduce_purge", [i64], [i64]), 1032),
    (("kissat_eagerly_subsume_last_learned", [i64, i64], []), 104)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_determine_new_level,
@@ -257,8 +257,8 @@ termination_by t + f
    (("kissat_defrag_vectors_impl", [i64], []), 152),
    (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232),
    (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_reduce", [i64, .bool], [i64]), 1176),
+   (("kissat_reduce", [i64, .bool], [i64]), 1160),
    (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 328),
-   (("kissat_reduce_purge", [i64], [i64]), 1048)]
+   (("kissat_reduce_purge", [i64], [i64]), 1032)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Learn

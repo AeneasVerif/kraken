@@ -144,7 +144,7 @@ private theorem dpl_conflict_exit {F : BitVec 64 → FullHdr → Mem 64 → Prop
      by rw [hcv]; exact hwL.vals_domain, by rw [hcv, hte]; exact hwL.vals_true_iff,
      by rw [hcv, hte]; exact hwL.vals_false_iff, by rw [hte]; exact hwL.lvl_zero,
      by rw [hte]; exact hwL.level0_sound, by rw [hte]; exact hwL.trail_pos_inv,
-     by rw [hte]; exact hwL.level0_rsn_none⟩
+     by rw [hte]; exact hwL.level0_rsn_none, by rw [hal]; exact hwL.srch_ok⟩
   refine hQ false hC vsL mC hfrC hbC hlenC hwC (by rw [hal]; exact hndL) (hpr.trans hprL)
     (by rw [hte]; exact hteL) (fun _ => ⟨hwL.ext_sound.2 huns, by rw [hinc]; decide⟩)
     (fun hf => by cases hf) ?_

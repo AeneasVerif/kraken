@@ -18,6 +18,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Dense
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 
 /-- Small-footprint `6`-array specification of `kissat_watch_large_clauses(h)`: ranks literals
 of live large arena clauses and attaches sparse 2WL watches, modifying only `oom`, `wlen`,
@@ -28,7 +29,11 @@ of live large arena clauses and attaches sparse 2WL watches, modifying only `oom
       (lvl wvec wstk wsort : List (BitVec 32)) (R : Mem 64 → Prop),
       WatchLargeOk h ar vals lvl wvec wstk wsort ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
+      ArenaVarsNodup h.arena_len.toNat ar ∧
+      arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
       WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar wvec wstk ∧
+      (∀ l < 2 * h.cur_vars.toNat,
+        arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l) = []) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
         array (t := i32) h.level lvl ⋆ array (t := i32) h.watch_vec wvec ⋆
         array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R) m ∧
@@ -37,7 +42,11 @@ of live large arena clauses and attaches sparse 2WL watches, modifying only `oom
         let h' := ((h.set_oom oom').set_wlen wlen').set_wusable wusable'
         WatchLargeOk h' ar' vals lvl wvec' wstk' wsort' →
         ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
+        arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
         WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →
+        (h'.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+          arenaWatchLargePairsOk (arenaClauseRefs ar' h.arena_len.toNat) ar' oom'
+            h.cur_vars.toNat l (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l))) →
         ArenaPermEq h.arena_len.toNat ar ar' →
         (Eq (h'.At hp) ⋆ array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vals ⋆
           array (t := i32) h.level lvl ⋆ array (t := i32) h.watch_vec wvec' ⋆

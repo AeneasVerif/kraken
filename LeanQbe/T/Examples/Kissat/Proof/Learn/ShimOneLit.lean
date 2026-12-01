@@ -32,6 +32,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Proofs.Learn
@@ -370,17 +371,19 @@ public theorem ol_adapt_unw {Γ : Env} (c : FullCfg) (s_init : FullState)
     htl0, hmcl0, hfd0, hmf⟩ := reconstruct_oneLit hlen_ol hm
   have hdm_s : s.core.dense_mode = 0#64 := by
     have h1 : (toFullHdr c s).dense_mode = 0#64 := hhdr.symm ▸ hdm; exact h1
-  have hsw_s : SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk := by
+  have hsw_s : SparseWatchSlicesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk := by
     rw [hhdr, show s.core.arena = vs.arena from hin .arena (by decide),
       show s.core.wvec = vs.watch_vec from hin .watch_vec (by decide),
       show s.core.wstk = vs.watch_stk from hin .watch_stk (by decide)]
     exact hsw
   have hmode_s : Proof.Spec.ModeWatchesInv F_cur s.core :=
-    sparseWatchesInv_to_legacy hlen hdm_s hsw_s
+    sparseWatchSlicesInv_to_legacy hlen hdm_s hsw_s
+  have hwat_s : Proof.Spec.WatchesInv F_cur s.core := by
+    have hm' := hmode_s; unfold Proof.Spec.ModeWatchesInv at hm'; simpa [hdm_s] using hm'
   have hlay_s : Proof.Spec.WatchStackLayout s.core :=
-    watchStackLayout_to_legacy hlen (SparseWatchesInv.toLayout hsw_s)
+    watchStackLayout_to_legacy hlen ⟨hsw_s.bounds, hsw_s.pos_off, hsw_s.disjoint, hsw_s.no_sentinel⟩
   refine hUnw (c.hdr, lit, cref, ()) m Q X ⟨c, s, R, rfl, hlen, hlay_s, hmf, ?_⟩
-  intro wvec' wstk' wu' m' s' hlen' hlay' hpres hm'
+  intro wvec' wstk' wu' m' s' hlen' hlay' hpres hsub hnot hm'
   have hhdr' : toFullHdr c s' = h.set_wusable wu' := by
     dsimp only [FullHdr.set_wusable, s']; rw [← hhdr]; rfl
   let vs' : ArrVals := { vs with watch_vec := wvec', watch_stk := wstk' }
@@ -395,11 +398,35 @@ public theorem ol_adapt_unw {Γ : Env} (c : FullCfg) (s_init : FullState)
   have hwc_h : h.wcap.toNat = c.wcap := by rw [← hhdr]; exact hwc_c
   have hlay_n : Proofs.Learn.WatchStackLayout (h.set_wusable wu') wvec' wstk' := by
     have h0 := watchStackLayout_of_legacy hlen' hlay'; rwa [hhdr'] at h0
-  have hsw_n : SparseWatchesInv F_cur (h.set_wusable wu') vs.arena wvec' wstk' := by
-    have h0 := sparseWatchesInv_of_legacy hlen' hdm_s (hpres F_cur hmode_s)
+  have hsw_n : SparseWatchSlicesInv F_cur (h.set_wusable wu') vs.arena wvec' wstk' := by
+    have h0 := sparseWatchSlicesInv_of_legacy hlen' hdm_s (hpres F_cur hmode_s)
     rwa [hhdr', show s'.core.arena = vs.arena from hin .arena (by decide)] at h0
+  have hwv_eq : s.core.wvec = vs.watch_vec := hin .watch_vec (by decide)
+  have hws_eq : s.core.wstk = vs.watch_stk := hin .watch_stk (by decide)
+  have hsub_n : ∀ l < 2 * h.cur_vars.toNat,
+      (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)).Sublist
+        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l)) := by
+    intro l hl
+    have h0 := hsub hdm_s F_cur hwat_s l (by rw [hcv]; exact hl)
+    rw [← watchLargePairs_eq_arena, ← watchLargePairs_eq_arena, ← hwv_eq, ← hws_eq]
+    simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using h0
+  have hnot_n : lit.toNat < 2 * h.cur_vars.toNat → (cref &&& 0xC0000000#32) = 0#32 →
+      ((arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec lit.toNat)
+          (watchSize vs.watch_vec lit.toNat)).map (·.2.toNat)).Nodup →
+      ∀ pr ∈ arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat)
+          (watchSize wvec' lit.toNat), pr.2 ≠ cref := by
+    intro hlt hcr hnd pr hmem
+    have hnd' : ((watchLargePairs s.core.wstk (fullWatchOff s lit.toNat)
+        (fullWatchSize s lit.toNat)).map (·.2.toNat)).Nodup := by
+      rw [watchLargePairs_eq_arena]
+      simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize,
+        hwv_eq, hws_eq] using hnd
+    have hmem' : pr ∈ watchLargePairs wstk' (fullWatchOff s' lit.toNat) (fullWatchSize s' lit.toNat) := by
+      rw [watchLargePairs_eq_arena]
+      simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hmem
+    exact hnot (by rw [hcv]; exact hlt) hcr hdm_s F_cur hwat_s hnd' pr hmem'
   exact hQ wvec' wstk' wu' m' (by rw [hmv_h]; exact hlen'.core_ok.wvec_len)
-    (by rw [hwc_h]; exact hlen'.core_ok.wstk_len_arr) hlay_n hsw_n
+    (by rw [hwc_h]; exact hlen'.core_ok.wstk_len_arr) hlay_n hsw_n hsub_n hnot_n
     (open_oneLit hlen_init hhdr' (hcv_eq.symm.trans hcv) htl0 hmcl0 hfd0 hin' hout' hm')
 
 public theorem ol_adapt_asgn {Γ : Env} (c : FullCfg) (s_init : FullState)
@@ -607,7 +634,7 @@ public theorem legacy_oneLit_of_framed {Γ : Env}
         Func.wp Γ Src.Learn.kissat_one_literal_on_conflict_level_body xs m Q X) :
     ∀ xs m Q X, Proof.Learn.Spec.oneLitConflSpec xs m Q X →
       Func.wp Γ Src.Learn.kissat_one_literal_on_conflict_level_body xs m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, s, ⟨F0, F_cur, cut⟩, R, rfl, _, ⟨hcutInv, hconfl⟩, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, s, ⟨F0, F_cur, cut⟩, R, rfl, _, ⟨hcutInv, hwl, hconfl⟩, hm, hQ⟩
   obtain ⟨hlen, hw0, hlm, hnd, hext_ok, hdm⟩ := hcutInv
   obtain ⟨hcv_s, hal_s, _, _, _, htl_s, hmcl_s⟩ := hdr_cur_toNat_eqs c s hlen
   have hcl_s := hdr_cur_level_toNat hlen hw0.cur_level_le
@@ -617,6 +644,7 @@ public theorem legacy_oneLit_of_framed {Γ : Env}
     ⟨F0, F_cur, cut, toFullHdr c s, toArrVals s, R,
       oneLitLengthsOk_of_legacy hlen,
       learnCutCoreInvW_of_legacy hlen hdm hnd hw0,
+      sparseWatchLargePairs0_of_legacy hlen hwl,
       learnConflictOkCut_of_legacy hlen hw0.cur_level_le hconfl,
       open_oneLit hlen rfl hcv_s.symm htl_s.symm hmcl_s.symm hfd_init
         (fun _ _ => rfl) (fun _ _ => rfl) hm,
@@ -693,7 +721,7 @@ public theorem legacy_oneLit_of_framed {Γ : Env}
         exact ⟨hlen', fullOtfsWitnessInv_of_learn hlen' hcl_hdr' hfd' ho', hlm',
           arenaVarsNodup_to_legacy hlen' ho'.arena_nodup, hext', ho'.dense_zero⟩
       on_0 := fun hr => by
-        obtain ⟨cut', hcut'le, hcw, hpos, hcf'⟩ := hpst.on_0 hr
+        obtain ⟨cut', hcut'le, hcw, hpos, hcf', hlp_fn⟩ := hpst.on_0 hr
         have hcw' : LearnCutCoreInvW F0 F_cur cut' (toFullHdr c s') (toArrVals s') := by
           rw [hhdr]
           exact learnCutCoreInvW_congr_vals (hin .values (by decide)) (hin .level (by decide))
@@ -704,11 +732,17 @@ public theorem legacy_oneLit_of_framed {Γ : Env}
           rw [hhdr]
           exact learnConflictOkCut_congr_vals (hin .values (by decide)) (hin .level (by decide))
             (hin .trail (by decide)) (hin .arena (by decide)) hcf'
+        have hlp' : SparseWatchLargePairs0 (toFullHdr c s') (toArrVals s') := by
+          rw [hhdr]
+          exact SparseWatchLargePairs0.congr rfl rfl rfl (hin .arena (by decide))
+            (hin .watch_vec (by decide)) (hin .watch_stk (by decide))
+            (hlp_fn (sparseWatchLargePairs0_of_legacy hlen hwl))
         exact ⟨cut', hte'.symm ▸ hcut'le,
           ⟨hlen', fullWitnessCutInv_of_learn hlen' hcl_hdr' hfd' hcw', hlm',
            arenaVarsNodup_to_legacy hlen' hcw'.arena_nodup, hext', hcw'.dense_zero⟩,
           by rw [hcl']; exact hpos, by rw [hcl', ← hcl_s]; exact hpst.cur_level_le,
-          fullConflictOkCut_of_learn hlen' hcl_hdr' hcf''⟩ }
+          fullConflictOkCut_of_learn hlen' hcl_hdr' hcf'',
+          fun _ => watchLargePairs0_of_sparse hlen' hlp'⟩ }
     hm_out
 
 end LeanQbe.T.Examples.Kissat.Proof.Learn

@@ -197,10 +197,10 @@ public theorem kissat_search_wp_framed (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    have ⟨hfl_lt, hconfl⟩ := h1p (by assumption)
+                                    have ⟨hfl_lt, hoom_p, hconfl⟩ := h1p (by assumption)
                                     c0_hcall hAnalyze
                                     refine ⟨F0, F_cur, hp_p, extp, vsp, R, hm6p, hbp, hlp, hwp,
-                                      hconfl, hmp, fun ra ha exta vsa ma hm6a hcea hba hla hra
+                                      hoom_p, hconfl, hmp, fun ra ha exta vsa ma hm6a hcea hba hla hra
                                         hfla h20a h1a hma => ?_⟩
                                     have hcomp_a := hcomp_p.trans (.of_cfgEq hcea)
                                     unfold SearchMem at hma

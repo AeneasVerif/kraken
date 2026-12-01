@@ -34,6 +34,8 @@ modifying only `wlen`, `wusable`, and `(watch_vec, watch_stk, wsort)`. -/
         let h' := (h.set_wlen wlen').set_wusable wusable'
         FlushLargeOk h' wvec' wstk' wsort' →
         WatchStackLayout h.cur_vars.toNat wlen'.toNat wvec' wstk' →
+        (∀ l < 2 * h.cur_vars.toNat,
+          Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
         (∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
           ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec wstk →
           ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk') →

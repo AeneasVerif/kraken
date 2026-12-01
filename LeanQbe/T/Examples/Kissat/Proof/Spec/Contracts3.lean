@@ -369,6 +369,7 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
         ∃ dm0 oom0, (s'.core.oom ≠ 0#64 → dm0 = 0#64) ∧
           FullWitnessInv c F0 F_cur { s'.core with dense_mode := dm0, oom := oom0 }) →
       s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
+      s'.scratch.extend_len ≤ c.extend_cap →
       (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 /-! ## 4. Active `Full` congruence closure specs -/

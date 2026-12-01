@@ -85,6 +85,7 @@ abbrev fullSubstRewriteArSpec : Spec [i64] [.bool] :=
     ∀ r ext' s' m',
       (r = 1#64 → FullM6HdrInv c F0 ext' s') →
       FullM6HdrCfgOk c → M6HdrExtOk ext' → s'.LengthsOk c →
+      s'.scratch.extend_len ≤ c.extend_cap →
       s'.core.cur_level = 0 → s'.core.fuel.toNat ≤ s.core.fuel.toNat →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'

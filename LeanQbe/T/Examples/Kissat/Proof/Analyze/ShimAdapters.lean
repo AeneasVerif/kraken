@@ -117,6 +117,7 @@ private theorem fullCutInvW_of_mrkMclRepr {c : FullCfg} {F0 : CNF Nat} {F_cur : 
         arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
           hw.arena.lits_lt, hw.arena.entails⟩
         watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+        bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
         cur_level_le := hw.cur_level_le
         trail_lits_lt := hw.trail_lits_lt, trail_vars_nodup := hw.trail_vars_nodup
         vals_domain := hw.vals_domain, vals_true_iff := hw.vals_true_iff
@@ -153,6 +154,7 @@ private theorem fullOtfsInvW_of_mrkMcl {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
         arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
           hw.arena.lits_lt, hw.arena.entails⟩
         watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+        bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
         cur_level_le := hw.cur_level_le
         trail_lits_lt := hw.trail_lits_lt, trail_vars_nodup := hw.trail_vars_nodup
         vals_domain := hw.vals_domain, vals_true_iff := hw.vals_true_iff
@@ -199,6 +201,7 @@ private theorem fullSparseInvW_of_bumpFalse {c : FullCfg} {F0 : CNF Nat} {F_cur 
         arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
           hw.arena.lits_lt, hw.arena.entails⟩
         watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+        bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
         cur_level_le := hw.cur_level_le
         trail_lits_lt := hw.trail_lits_lt, trail_vars_nodup := hw.trail_vars_nodup
         vals_domain := hw.vals_domain, vals_true_iff := hw.vals_true_iff
@@ -575,6 +578,7 @@ public theorem adapt_fl_bt0 {Γ : Env} (c : FullCfg) (s0 : FullState)
       cur_vars_eq := by rw [← hhdr]; rfl, arena_len_eq := by rw [← hhdr]; rfl
       wlen_eq := by rw [← hhdr]; rfl, fuel_eq := by rw [← hhdr]; rfl
       probing_eq := by rw [← hhdr]; rfl, dense_mode_eq := by rw [← hhdr]; rfl
+      oom_eq := by rw [← hhdr]; rfl
       extend_len_eq := by rw [← hhdr]; dsimp only [toFullHdr, s']; rw [hps.1.2]
       tmp_len_eq := by rw [← hhdr]; rfl, min_clr_len_eq := by rw [← hhdr]; rfl }
     hm_out
@@ -726,13 +730,17 @@ private theorem fullConflictOkCut_from_vs {c : FullCfg} {F_cur : List (List Nat)
 public theorem adapt_ac_oneLit {Γ : Env} (c : FullCfg)
     (hFn : Γ.Has "kissat_one_literal_on_conflict_level" Learn.Spec.oneLitConflSpec) :
     Γ.Has "kissat_one_literal_on_conflict_level" (acOneLitSpecWith (analyzeExtraFrame c)) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, ext, vs, R, hi, hcf, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, ext, vs, R, hi, hlp, hcf, hm, hQ⟩
   obtain ⟨s, rfl, hhdr, hlen, hin, _, _, _, _, _, _, _, hcl, hel, hfl, _, _, hmf⟩ :=
     reconstruct_analyzeM6 hi.lengths hm
   have hcut_s := fullCutInvW_of_analyze hhdr hlen hin hcl hel hi
   have hcf_s := fullConflictOkCut_from_vs hhdr hlen hcl hin hcf
+  have hlp_s : SparseWatchLargePairs0 (toFullHdr c s) (toArrVals s) := by
+    rw [hhdr]
+    exact SparseWatchLargePairs0.congr rfl rfl rfl (hin .arena (by decide))
+      (hin .watch_vec (by decide)) (hin .watch_stk (by decide)) hlp
   refine hFn (c.hdr, ()) m Q X ⟨c, s, (F0, F_cur, cut), array64 (c.hdr - 2304) ext ⋆ R, rfl, hlen,
-    ⟨hcut_s, hcf_s⟩, fullM6_focus_fullMem hmf, ?_⟩
+    ⟨hcut_s, watchLargePairs0_of_sparse hlen hlp_s, hcf_s⟩, fullM6_focus_fullMem hmf, ?_⟩
   rintro ⟨r, ⟨⟩⟩ s' m' hlen' hpst hm'
   refine hQ r (toFullHdr c s') (toArrVals s') m' (hhdr ▸ toFullHdr_cfgEq c s s') hpst.ret_cases
     (by rw [← hhdr]; dsimp only [toFullHdr]; rw [hpst.cur_vars_eq])
@@ -747,12 +755,14 @@ public theorem adapt_ac_oneLit {Γ : Env} (c : FullCfg)
        by rw [hdr_cur_level_toNat hlen' hs'.2.1.cur_level_le, ← hcl]; exact hclt⟩)
     (fun h2 => analyzeOtfsInvW_of_legacy hi.m6.cfg hi.m6.len (hpst.on_2 h2))
     (fun h0 => by
-      obtain ⟨cut', hcle, hcut', hpos', hcl_le, hcf'⟩ := hpst.on_0 h0
+      obtain ⟨cut', hcle, hcut', hpos', hcl_le, hcf', hlp_pres⟩ := hpst.on_0 h0
       obtain ⟨_, _, _, hte', _, _, _⟩ := hdr_cur_toNat_eqs c s' hlen'
       have hcl' := hdr_cur_level_toNat hlen' hcut'.2.1.cur_level_le
       exact ⟨cut', hte'.symm ▸ hcle, analyzeCutInvW_of_legacy hi.m6.cfg hi.m6.len hcut',
         hcl'.symm ▸ hpos', by rw [hcl', ← hcl]; exact hcl_le,
-        learnConflictOkCut_of_legacy hlen' hcl' hcf'⟩)
+        learnConflictOkCut_of_legacy hlen' hcl' hcf',
+        fun _ => sparseWatchLargePairs0_of_legacy hlen'
+          (hlp_pres (watchLargePairs0_of_sparse hlen hlp_s))⟩)
     (open_analyzeM6 hlen' (fullM6_unfocus_fullMem hm'))
 
 public theorem adapt_ac_failedLit {Γ : Env} (c : FullCfg)
@@ -784,20 +794,24 @@ public theorem adapt_ac_failedLit {Γ : Env} (c : FullCfg)
 public theorem adapt_ac_deduce1uip {Γ : Env} (c : FullCfg)
     (hFn : Γ.Has "kissat_deduce_first_uip_clause" Deduce.Spec.fullDeduce1uipM6HdrSpec) :
     Γ.Has "kissat_deduce_first_uip_clause" (deduce1uipSpecWith (analyzeExtraFrame c)) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, ext, vs, R, hi, hpos, hcf, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, ext, vs, R, hi, hlp, hpos, hcf, hm, hQ⟩
   obtain ⟨s, rfl, hhdr, hlen, hin, _, _, _, _, _, _, _, hcl, hel, hfl, _, _, hmf⟩ :=
     reconstruct_analyzeM6 hi.lengths hm
   have hcut_s := fullCutInvW_of_analyze hhdr hlen hin hcl hel hi
   have hcf_s := fullConflictOkCut_from_vs hhdr hlen hcl hin hcf
+  have hlp_s : SparseWatchLargePairs0 (toFullHdr c s) (toArrVals s) := by
+    rw [hhdr]
+    exact SparseWatchLargePairs0.congr rfl rfl rfl (hin .arena (by decide))
+      (hin .watch_vec (by decide)) (hin .watch_stk (by decide)) hlp
   refine hFn (c.hdr, ()) m Q X ⟨c, F0, F_cur, cut, ext, s, R, rfl, hi.m6.cfg, hi.m6.len,
-    hcut_s, hcl.symm ▸ hpos, hcf_s, hmf, ?_⟩
+    hcut_s, watchLargePairs0_of_sparse hlen hlp_s, hcl.symm ▸ hpos, hcf_s, hmf, ?_⟩
   intro r ext' s' m' hext' hlen' hret hcv' hfl' hws2' h20 h0 h1 h2 hm'
   have hm6' := m6Geom_of_legacy hi.m6.cfg hext'
   have hlen_a' : AnalyzeLengthsOk (toFullHdr c s') (toArrVals s') := by
     rcases hret with rfl | rfl | rfl | rfl
     · exact (analyzeOtfsInvW_of_legacy hi.m6.cfg hext' (h0 rfl)).lengths
     · exact (analyzeOtfsInvW_of_legacy hi.m6.cfg hext' (h1 rfl).1).lengths
-    · obtain ⟨_, _, hcut', _, _⟩ := h2 rfl
+    · obtain ⟨_, _, hcut', _, _, _⟩ := h2 rfl
       exact (analyzeCutInvW_of_legacy hi.m6.cfg hext' hcut').lengths
     · exact (analyzeOtfsInvW_of_legacy hi.m6.cfg hext' (h20 rfl).2.1).lengths
   refine hQ r (toFullHdr c s') ext' (toArrVals s') m'
@@ -823,10 +837,11 @@ public theorem adapt_ac_deduce1uip {Γ : Env} (c : FullCfg)
           by dsimp only [toArrVals]; rw [hcl_s']; exact h0_cl,
           by dsimp only [toArrVals]; rw [htl_s']; exact hent⟩
       on_2 := fun eq2 => by
-        obtain ⟨cut', hcle, hcut', hcl_eq, hcf'⟩ := h2 eq2
+        obtain ⟨cut', hcle, hcut', hwl', hcl_eq, hcf'⟩ := h2 eq2
         obtain ⟨_, _, _, hte_s', _, _, _⟩ := hdr_cur_toNat_eqs c s' hlen'
         have hcl_s' := hdr_cur_level_toNat hlen' hcut'.2.1.cur_level_le
         exact ⟨cut', hte_s'.symm ▸ hcle, analyzeCutInvW_of_legacy hi.m6.cfg hext' hcut',
+          sparseWatchLargePairs0_of_legacy hlen' hwl',
           by rw [← hhdr]; dsimp only [toFullHdr]; rw [hcl_eq],
           learnConflictOkCut_of_legacy hlen' hcl_s' hcf'⟩ }
     (open_analyzeM6 hlen' hm')
@@ -849,6 +864,9 @@ public theorem adapt_ac_tierLimits {Γ : Env} (c : FullCfg)
      by rw [← hhdr]; dsimp only [toFullHdr]; rw [hsp'.1.1.2]⟩
     (by rw [← hhdr]; dsimp only [toFullHdr]; rw [hco'])
     (hsp'.1.2.2.1.trans (hin .work_stk2 (by decide)))
+    (by change s'.core.arena = _; rw [hco']; exact hin .arena (by decide))
+    (by change s'.core.wvec = _; rw [hco']; exact hin .watch_vec (by decide))
+    (by change s'.core.wstk = _; rw [hco']; exact hin .watch_stk (by decide))
     (analyzeCutInvW_of_legacy hi.m6.cfg hext' hcut_s')
     (learnConflictOkCut_of_legacy hlen' hcl' (fullConflictOkCut_of_coreEq hcf_s hco'))
     (open_analyzeM6 hlen' hm')
@@ -871,6 +889,9 @@ public theorem adapt_ac_restoreBump {Γ : Env} (c : FullCfg)
      by rw [← hhdr]; dsimp only [coreHdrExceptMcl, toFullHdr, toKissatDimacs]; rw [hco'],
      by rw [← hhdr]; dsimp only [toFullHdr]; rw [hex'.2]⟩
     (hws2'.trans (hin .work_stk2 (by decide)))
+    (by change s'.core.arena = _; rw [hco']; exact hin .arena (by decide))
+    (by change s'.core.wvec = _; rw [hco']; exact hin .watch_vec (by decide))
+    (by change s'.core.wstk = _; rw [hco']; exact hin .watch_stk (by decide))
     (analyzeCutInvW_of_legacy hi.m6.cfg hext' hcut_s')
     (learnConflictOkCut_of_legacy hlen' hcl' (fullConflictOkCut_of_mrkMclRepr hcf_s hco'))
     (open_analyzeM6 hlen' hm')
@@ -1034,8 +1055,8 @@ public theorem adapt_ac_reset {Γ : Env} (c : FullCfg)
             hi.core.arena
           arena_nodup := arenaVarsNodup_congr_hdr (h := h) (h' := h.set_min_clr_len 0#64) rfl
             hi.core.arena_nodup
-          watches := sparseWatchesInv_congr_hdr (h := h) (h' := h.set_min_clr_len 0#64) rfl rfl rfl
-            hi.core.watches
+          watches := sparseWatchesInv_congr_hdr (h := h) (h' := h.set_min_clr_len 0#64)
+            rfl rfl rfl rfl hi.core.watches
           last_learned := lastLearnedWf_congr_hdr (h := h) (h' := h.set_min_clr_len 0#64) rfl
             hi.core.last_learned
           cur_level_le := hi.core.cur_level_le, trail_lits_lt := hi.core.trail_lits_lt
@@ -1080,7 +1101,9 @@ public theorem adapt_ac_analyzeCore {Γ : Env} (c : FullCfg)
     dsimp only [LearnConflictOkW, toArrVals] at hpre ⊢
     rw [h1, h2]; exact hpre.conflict_ok
   refine hFn (c.hdr, ()) m Q X ⟨c, ext, s, (F0, F_cur), R, rfl, hpre.sparse_inv.m6.cfg,
-    hpre.sparse_inv.m6.len, hlen, ⟨hsp_s, hcf_s⟩, hmf, ?_⟩
+    hpre.sparse_inv.m6.len, hlen,
+    ⟨show s.core.oom = 0#64 from (congrArg FullHdr.oom hhdr).trans hpre.oom_zero, hsp_s, hcf_s⟩,
+    hmf, ?_⟩
   rintro ⟨r, ⟨⟩⟩ ext' s' m' hext' _ hlen' ⟨hret, hcv', hfl', hws2', h20, h0, h1⟩ hm'
   exact hQ r (toFullHdr c s') ext' (toArrVals s') m'
     { cfg_eq := hhdr ▸ toFullHdr_cfgEq c s s', ret_cases := hret

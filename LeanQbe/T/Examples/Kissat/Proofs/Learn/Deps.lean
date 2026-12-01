@@ -31,6 +31,7 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 
@@ -331,8 +332,16 @@ public theorem pushWatchSpec_xfree : Spec.XFree pushWatchSpec := by xfree
         wvec'.length = 4 * h.max_vars.toNat →
         wstk'.length = h.wcap.toNat →
         WatchStackLayout h' wvec' wstk' →
-        (∀ F_cur ar, SparseWatchesInv F_cur h ar vs.watch_vec vs.watch_stk →
-          SparseWatchesInv F_cur h' ar wvec' wstk') →
+        (∀ F_cur ar, SparseWatchSlicesInv F_cur h ar vs.watch_vec vs.watch_stk →
+          SparseWatchSlicesInv F_cur h' ar wvec' wstk' ∧
+          (∀ l < 2 * h.cur_vars.toNat,
+            (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)).Sublist
+              (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) ∧
+          (_lit.toNat < 2 * h.cur_vars.toNat → (_cref &&& 0xC0000000#32) = 0#32 →
+            ((arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec _lit.toNat)
+                (watchSize vs.watch_vec _lit.toNat)).map (·.2.toNat)).Nodup →
+            ∀ pr ∈ arenaWatchLargePairs wstk' (watchOff wvec' _lit.toNat)
+                (watchSize wvec' _lit.toNat), pr.2 ≠ _cref)) →
         (Eq (h'.At hp) ⋆ ArrSet h' unwatchLargeArrays vs' ⋆ R) m' →
         Q () m'
 

@@ -84,7 +84,9 @@ private theorem ed_ret_inc_false
       h'.trail_end = h.trail_end → h'.propagated = h.propagated → F hp h = F hp h')
     (hm6g : M6Geom hp extX) (hm6r : ExtRel ext extX)
     (hfr : HFr h hX) (hb : DenseHdrBounds hX) (hlen : ArrLensOk hX enterDenseArrs vsX)
-    (hw : CoreWitnessInv F0 F_cur hX vsX) (hnd : ArenaVarsNodup hX.arena_len.toNat vsX.arena)
+    (hw : CoreWitnessInv F0 F_cur hX vsX)
+    (hwat : DenseWatchLargeOk hX vsX)
+    (hnd : ArenaVarsNodup hX.arena_len.toNat vsX.arena)
     (hll : LastLearnedWf hX.arena_len.toNat vsX.arena vsX.last_learned)
     (hfl : hX.fuel.toNat ≤ h.fuel.toNat) (hl0 : hX.cur_level = 0#64) (hdm : hX.dense_mode = 0#64)
     (huns : F0.Unsat)
@@ -97,6 +99,7 @@ private theorem ed_ret_inc_false
       h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
       (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
       (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
+      (ok = false → DenseWatchLargeOk h' vs') →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
         F hp h' ⋆ R) m' → Q (ok, ()) m') :
     Q (false, ()) mX := by
@@ -105,7 +108,8 @@ private theorem ed_ret_inc_false
     (hHFr.trans hfr (hHFr.of_dense ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) { hb with }
     (fun a ha => by rw [expectedArrLen_congr_hdr (h := hX) (h' := hI) rfl]; exact hlen a ha)
     hnd hll hfl hl0 ⟨[] :: F_cur, coreWitnessInv_unsat_inconsistent hw huns⟩
-    (fun hf => by cases hf) (fun _ => hdm) ?_
+    (fun hf => by cases hf) (fun _ => hdm)
+    (fun _ => denseWatchLargeOk_congr hwat rfl rfl rfl rfl rfl rfl rfl) ?_
   rw [← ArrSet.congr_hdr (h := hX) (h' := hI) rfl,
     ← hF hp hX hI ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl]
   exact hm
@@ -445,6 +449,7 @@ private theorem ed_push_loop_wp (Γ : Env)
       h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
       (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
       (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
+      (ok = false → DenseWatchLargeOk h' vs') →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆ F hp h' ⋆ R)
         m' → Q (ok, ()) m') :
     wp Γ Q X (edPushLoopAst hp h4.arena p sz J) mS := by
@@ -518,16 +523,16 @@ private theorem ed_push_loop_wp (Γ : Env)
                   { hbP1 with }, { hm6cP1 with },
                   (fun a ha => by
                     rw [expectedArrLen_congr_hdr (h := hP1) (h' := hP2) rfl]; exact hlenP1 a ha),
-                  { hwP1 with }, hndP, hllP, hl0P, hdmP,
+                  { hwP1 with }, Or.inr hdwP1, hndP, hllP, hl0P, hdmP,
                   (by rw [← ArrSet.congr_hdr (h := hP1) (h' := hP2) rfl,
                         ← hF hp hP1 hP2 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl]
                       dsimp only [hP1, vsP1]; framecalc), ?_⟩
-                intro _ hC vsC mC hfrC hbC hlenC hwC hndC hllC hl0C hdmC hflC _ _ hmC
+                intro _ hC vsC mC hfrC hbC hlenC hwC hwatC hndC hllC hl0C hdmC hflC _ _ hmC
                 exact hQ false hC ext3 vsC mC hm6g3 hm6r3
                   (hHFr.trans (hHFr.trans hfrP1 (hHFr.of_dense (h1 := hP1) (h2 := hP2)
                     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) hfrC)
                   hbC hlenC hndC hllC (by rw [hflC]; exact hflP) hl0C ⟨F_cur3, hwC⟩
-                  (fun hf => by cases hf) (fun _ => hdmC) (by framecalc)
+                  (fun hf => by cases hf) (fun _ => hdmC) (fun _ => hwatC) (by framecalc)
     · sym =>
         fsteps_nogrp
         ftactic =>
@@ -587,11 +592,11 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
     ∀ a m Q X, enterDenseExSpecWith HFr ExtRel F a m Q X →
       Func.wp Γ kissat_enter_dense_mode_extended_body a m Q X := by
   rintro ⟨hp, connect_large, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6g0, hb0, hm6c0, hlen0, ⟨F_cur0, hw0⟩, hnd0, hll0, hoom0, hm0, hQ⟩
+    ⟨h, F0, ext, vs, R, hm6g0, hb0, hm6c0, hlen0, ⟨F_cur0, hw0⟩, hwat0, hnd0, hll0, hoom0, hm0, hQ⟩
   let PreOk (hS : FullHdr) (extS : List (BitVec 64)) (vsS : ArrVals) (mS : Mem 64) : Prop :=
     M6Geom hp extS ∧ ExtRel ext extS ∧ HFr h hS ∧ DenseHdrBounds hS ∧
     DenseM6CapBounds hS ∧ ArrLensOk hS enterDenseArrs vsS ∧
-    (∃ F_curS, CoreWitnessInv F0 F_curS hS vsS) ∧
+    (∃ F_curS, CoreWitnessInv F0 F_curS hS vsS) ∧ DenseWatchLargeOk hS vsS ∧
     ArenaVarsNodup hS.arena_len.toNat vsS.arena ∧
     LastLearnedWf hS.arena_len.toNat vsS.arena vsS.last_learned ∧
     hS.fuel.toNat ≤ h.fuel.toNat ∧ hS.cur_level = 0#64 ∧
@@ -602,8 +607,8 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
     ftactic =>
       refine wp_join_group (ts := []) (fun _ m1 =>
         ∃ h1 vs1, PreOk h1 ext vs1 m1 ∧ (h1.dense_mode ≠ 0#64 → h1.oom = 0#64)) ?_ ?_
-      · rintro _ ⟨⟩ m1 ⟨h1, vs1, ⟨hm6g1, hm6r1, hfr1, hb1, hm6c1, hlen1, hw1, hnd1, hll1, hfl1,
-          hl01, hm1⟩, hoom1⟩
+      · rintro _ ⟨⟩ m1 ⟨h1, vs1, ⟨hm6g1, hm6r1, hfr1, hb1, hm6c1, hlen1, hw1, hwat1, hnd1, hll1,
+          hfl1, hl01, hm1⟩, hoom1⟩
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
@@ -614,17 +619,18 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                 · exact hdm
                 · exact absurd (hoom1 hdm) hoom_ne
               exact hQ false h1 ext vs1 m1 hm6g1 hm6r1 hfr1 hb1 hlen1 hnd1 hll1 hfl1 hl01 hw1
-                (fun hf => by cases hf) (fun _ => hdm_z) hm1
+                (fun hf => by cases hf) (fun _ => hdm_z) (fun _ => hwat1) hm1
           · ftactic =>
               exact hQ true h1 ext vs1 m1 hm6g1 hm6r1 hfr1 hb1 hlen1 hnd1 hll1 hfl1 hl01 hw1
-                (fun _ => by assumption) (fun hf => by cases hf) hm1
+                (fun _ => by assumption) (fun hf => by cases hf) (fun hf => by cases hf) hm1
           · ftactic =>
               have hdm1 : h1.dense_mode = 0#64 := by assumption
               refine wp_call_of_spec _ _ (hFlush _ m1 _ X ?_)
               dsimp only [flushTrailSpecWith, vals, Arg.val]
-              refine ⟨h1, F0, ext, vs1, R, hm6g1, hb1, hm6c1, hlen1, hw1, hnd1, hll1, hl01,
+              refine ⟨h1, F0, ext, vs1, R, hm6g1, hb1, hm6c1, hlen1, hw1, hwat1, hnd1, hll1, hl01,
                 hdm1, hm1, ?_⟩
-              intro fr1 h2 ext2 vs2 m2 hm6g2 hm6r2 hfr2 hb2 hlen2 hw2 hnd2 hll2 hl02 hdm2 hfl2 hm2
+              intro fr1 h2 ext2 vs2 m2 hm6g2 hm6r2 hfr2 hb2 hlen2 hw2 hwat2 hnd2 hll2 hl02 hdm2
+                hfl2 hm2
               have hfr02 := hHFr.trans hfr1 hfr2
               have hm6c2 := ed_m6cap_of_cfg hm6c1 (hHFr.cfg hfr2)
               have hfl02 : h2.fuel.toNat ≤ h.fuel.toNat := Nat.le_trans hfl2 hfl1
@@ -632,12 +638,12 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                 fsteps_nogrp
                 · ftactic =>
                     exact hQ false h2 ext2 vs2 m2 hm6g2 hm6r2 hfr02 hb2 hlen2 hnd2 hll2 hfl02 hl02
-                      hw2 (fun hf => by cases hf) (fun _ => hdm2) hm2
+                      hw2 (fun hf => by cases hf) (fun _ => hdm2) (fun _ => hwat2) hm2
                 · ftactic =>
                     refine wp_join_group (ts := []) (fun _ m3 =>
                       ∃ h3 ext3 vs3, PreOk h3 ext3 vs3 m3 ∧ h3.dense_mode = 0#64) ?_ ?_
                     · rintro _ ⟨⟩ m3 ⟨h3, ext3, vs3, ⟨hm6g3, hm6r3, hfr3, hb3, hm6c3, hlen3,
-                        ⟨F_cur3, hw3⟩, hnd3, hll3, hfl3, hl03, hm3⟩, hdm3⟩
+                        ⟨F_cur3, hw3⟩, hwat3, hnd3, hll3, hfl3, hl03, hm3⟩, hdm3⟩
                       rw [Blocks.get_here]
                       sym =>
                         fsteps_nogrp
@@ -645,7 +651,7 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                           refine wp_call_of_spec _ _ (hFlushBin _ m3 _ X ?_)
                           dsimp only [flushBinaryWatchesSpecWith, vals, Arg.val]
                           refine ⟨h3, F0, F_cur3, vs3, array64 (hp - 2304#64) ext3 ⋆ R,
-                            hb3, hlen3, hw3, hl03, hdm3, by framecalc, ?_⟩
+                            hb3, hlen3, hw3, hwat3, hl03, hdm3, by framecalc, ?_⟩
                           intro h4 vs4 m4 hfr4 hb4 hlen4 hw4 hdw4 hl04 hdm4 hfl4 hal4 har4 hll4' hm4
                           have hfr04 := hHFr.trans hfr3 (hHFr.of_dense hfr4)
                           have hm6c4 := ed_m6cap_of_cfg hm6c3 hfr4.cfg
@@ -680,7 +686,7 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                                         exact hlenF a ha)
                                       hndF hllF hflF hl0F ⟨F_cur3, { hwF with watches := hmwD }⟩
                                       (fun _ => by change (1#64 : BitVec 64) ≠ 0#64; decide)
-                                      (fun hf => by cases hf) ?_
+                                      (fun hf => by cases hf) (fun hf => by cases hf) ?_
                                     rw [← ArrSet.congr_hdr (h := hF') (h' := hD) rfl,
                                       ← hF hp hF' hD
                                         ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl]
@@ -922,9 +928,10 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                             refine wp_call_of_spec _ _ (hCollect _ m2 _ X ?_)
                             dsimp only [sparseCollectCoreSpecWith, vals, Arg.val]
                             refine ⟨h2, F0, F_cur2, vs2, array64 (hp - 2304#64) ext2 ⋆ R,
-                              hb2, hm6c2, hlen2, hw2', hnd2, hll2, hl02, hdm2, by framecalc, ?_⟩
-                            intro sr hC vsC mC hfrC hbC hlenC hwC hndC hllC hl0C hdmC hflC _ hsr2
-                              hmC
+                              hb2, hm6c2, hlen2, hw2', Or.inl hwat2, hnd2, hll2, hl02, hdm2,
+                              by framecalc, ?_⟩
+                            intro sr hC vsC mC hfrC hbC hlenC hwC hwatC hndC hllC hl0C hdmC hflC _
+                              hsr2 hmC
                             have hfr0C := hHFr.trans hfr02 hfrC
                             have hm6cC := ed_m6cap_of_cfg hm6c2 (hHFr.cfg hfrC)
                             have hfl0C : hC.fuel.toNat ≤ h.fuel.toNat := by rw [hflC]; exact hfl02
@@ -932,15 +939,15 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                               fsteps_nogrp
                               · ftactic =>
                                   exact ed_ret_inc_false hHFr hF hm6g2 hm6r2 hfr0C hbC hlenC hwC
-                                    hndC hllC hfl0C hl0C hdmC (hsr2 (by assumption)) (by framecalc)
-                                    hQ
+                                    hwatC hndC hllC hfl0C hl0C hdmC (hsr2 (by assumption))
+                                    (by framecalc) hQ
                               · ftactic =>
                                   refine wp_call_of_spec _ _ (hProp _ mC _ X ?_)
                                   dsimp only [searchPropagateCoreSpecWith, vals, Arg.val]
                                   refine ⟨hC, F0, F_cur2, ext2, vsC, R, hm6g2, hbC, hm6cC, hlenC,
-                                    hwC, hndC, hllC, hl0C, hdmC, by framecalc, ?_⟩
-                                  intro pr hP extP vsP mP hm6gP hm6rP hfrP hbP hlenP hwP hndP hllP
-                                    hl0P hdmP hflP _ hpr1 hmP
+                                    hwC, hwatC, hndC, hllC, hl0C, hdmC, by framecalc, ?_⟩
+                                  intro pr hP extP vsP mP hm6gP hm6rP hfrP hbP hlenP hwP hwatP hndP
+                                    hllP hl0P hdmP hflP _ hpr1 hmP
                                   have hfr0P := hHFr.trans hfr0C hfrP
                                   have hm6r0P := hExtTrans hm6r2 hm6rP
                                   have hm6cP := ed_m6cap_of_cfg hm6cC (hHFr.cfg hfrP)
@@ -950,15 +957,15 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                                     fsteps_nogrp
                                     · ftactic =>
                                         exact ed_ret_inc_false hHFr hF hm6gP hm6r0P hfr0P hbP hlenP
-                                          hwP hndP hllP hfl0P hl0P hdmP (hpr1 (by assumption))
+                                          hwP hwatP hndP hllP hfl0P hl0P hdmP (hpr1 (by assumption))
                                           (by framecalc) hQ
                                     · ftactic =>
                                         refine wp_call_of_spec _ _ (hFlush _ mP _ X ?_)
                                         dsimp only [flushTrailSpecWith, vals, Arg.val]
                                         refine ⟨hP, F0, extP, vsP, R, hm6gP, hbP, hm6cP, hlenP,
-                                          ⟨F_cur2, hwP⟩, hndP, hllP, hl0P, hdmP, hmP, ?_⟩
+                                          ⟨F_cur2, hwP⟩, hwatP, hndP, hllP, hl0P, hdmP, hmP, ?_⟩
                                         intro fr2 hF2 extF2 vsF2 mF2 hm6gF2 hm6rF2 hfrF2 hbF2 hlenF2
-                                          hwF2 hndF2 hllF2 hl0F2 hdmF2 hflF2 hmF2
+                                          hwF2 hwatF2 hndF2 hllF2 hl0F2 hdmF2 hflF2 hmF2
                                         have hfr0F2 := hHFr.trans hfr0P hfrF2
                                         have hm6r0F2 := hExtTrans hm6r0P hm6rF2
                                         have hm6cF2 := ed_m6cap_of_cfg hm6cP (hHFr.cfg hfrF2)
@@ -969,7 +976,8 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                                           · ftactic =>
                                               exact hQ false hF2 extF2 vsF2 mF2 hm6gF2 hm6r0F2
                                                 hfr0F2 hbF2 hlenF2 hndF2 hllF2 hfl0F2 hl0F2 hwF2
-                                                (fun hf => by cases hf) (fun _ => hdmF2) hmF2
+                                                (fun hf => by cases hf) (fun _ => hdmF2)
+                                                (fun _ => hwatF2) hmF2
                                           · ftactic =>
                                               let hU := hF2.set_unflushed 0#64
                                               obtain ⟨F_curF2, hwF2'⟩ := hwF2
@@ -982,7 +990,10 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                                                     rw [expectedArrLen_congr_hdr (h := hF2)
                                                       (h' := hU) rfl]
                                                     exact hlenF2 a ha),
-                                                  ⟨F_curF2, { hwF2' with }⟩, hndF2, hllF2, hfl0F2,
+                                                  ⟨F_curF2, { hwF2' with }⟩,
+                                                  denseWatchLargeOk_congr hwatF2 rfl rfl rfl rfl
+                                                    rfl rfl rfl,
+                                                  hndF2, hllF2, hfl0F2,
                                                   hl0F2, ?_⟩, hdmF2⟩
                                               rw [← ArrSet.congr_hdr (h := hF2) (h' := hU) rfl,
                                                 ← hF hp hF2 hU
@@ -991,24 +1002,24 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
                                               framecalc
                         · ftactic =>
                             exact ⟨h2, ext2, vs2, ⟨hm6g2, hm6r2, hfr02, hb2, hm6c2, hlen2, hw2,
-                              hnd2, hll2, hfl02, hl02, hm2⟩, hdm2⟩
+                              hwat2, hnd2, hll2, hfl02, hl02, hm2⟩, hdm2⟩
       · intro _ hAfterBt
         sym =>
           fsteps_nogrp
           · ftactic =>
               refine wp_call_of_spec _ _ (hBt _ m _ X ?_)
               dsimp only [backtrackSpecWith, vals, Arg.val]
-              refine ⟨h, F0, F_cur0, vs, array64 (hp - 2304#64) ext ⋆ R, hb0, hlen0, hw0, rfl,
-                by assumption, by framecalc, ?_⟩
-              intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hl01 hdm1 hoom1 hfl1 hal1 har1 hll1 hm1
+              refine ⟨h, F0, F_cur0, vs, array64 (hp - 2304#64) ext ⋆ R, hb0, hlen0, hw0,
+                hwat0, rfl, by assumption, by framecalc, ?_⟩
+              intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat1 hl01 hdm1 hoom1 hfl1 hal1 har1 hll1 hm1
               exact hAfterBt () m1 ⟨h1, vs1, ⟨hm6g0, hExtRefl ext, hHFr.of_dense hfr1, hb1,
-                ed_m6cap_of_cfg hm6c0 hfr1.cfg, hlen1, ⟨F_cur0, hw1⟩,
+                ed_m6cap_of_cfg hm6c0 hfr1.cfg, hlen1, ⟨F_cur0, hw1⟩, hwat1,
                 by rw [hal1, har1]; exact hnd0, by rw [hal1, har1, hll1]; exact hll0,
                 by rw [hfl1]; exact Nat.le_refl _, hl01, by framecalc⟩,
                 by rw [hdm1, hoom1]; exact hoom0⟩
           · ftactic =>
               exact ⟨h, vs, ⟨hm6g0, hExtRefl ext, hHFr.refl h, hb0, hm6c0, hlen0,
-                ⟨F_cur0, hw0⟩, hnd0, hll0, Nat.le_refl _, by assumption, hm0⟩, hoom0⟩
+                ⟨F_cur0, hw0⟩, hwat0, hnd0, hll0, Nat.le_refl _, by assumption, hm0⟩, hoom0⟩
 
 /-- Unframed small-footprint WP soundness proof for `kissat_enter_dense_mode_extended`. -/
 public theorem kissat_enter_dense_mode_extended_wp (Γ : Env)

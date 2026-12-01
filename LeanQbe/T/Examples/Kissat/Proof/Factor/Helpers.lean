@@ -902,7 +902,12 @@ private theorem fullWitnessInv_stripWatches {c : FullCfg} {F0 : CNF Nat}
         entails := hw.arena.entails
         lits_lt := hw.arena.lits_lt
         shrk_term := hw.arena.shrk_term }
-    watches := stripWatches_modeWatchesInv F_cur k }
+    watches := stripWatches_modeWatchesInv F_cur k
+    bcp_ok :=
+      ⟨hw.bcp_ok.srch_ok, fun _ l _ =>
+        ⟨by simp [fullWatchOffCore, fullWatchSizeCore, FullCoreState.stripWatches, watchLargePairs],
+         fun _ hmem => by
+          simp [fullWatchOffCore, fullWatchSizeCore, FullCoreState.stripWatches, watchLargePairs] at hmem⟩⟩ }
 
 private theorem fullFactorWitnessInv_toZero {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {k : FullCoreState} (dm : BitVec 64)
@@ -910,7 +915,18 @@ private theorem fullFactorWitnessInv_toZero {c : FullCfg} {F0 : CNF Nat}
     FullWitnessInv c F0 F_cur (zeroWatchesCore c dm k) :=
   { hw.base with
     arena := { hw.base.arena with len_ok := hw.base.arena.len_ok }
-    watches := zeroWatches_modeWatchesInv c dm F_cur k }
+    watches := zeroWatches_modeWatchesInv c dm F_cur k
+    bcp_ok :=
+      ⟨hw.base.bcp_ok.srch_ok, fun _ l _ => by
+        have h0 : ∀ idx, ((List.replicate (4 * c.max_vars) 0#32)[idx]?.getD 0#32).toNat = 0 :=
+          fun idx => by
+            by_cases h : idx < 4 * c.max_vars
+            · rw [List.getElem?_eq_getElem (by simp; omega), List.getElem_replicate, Option.getD_some]; rfl
+            · rw [List.getElem?_eq_none (by simp; omega), Option.getD_none]; rfl
+        have hsz0 : fullWatchSizeCore (zeroWatchesCore c dm k) l = 0 := by
+          unfold fullWatchSizeCore zeroWatchesCore; exact h0 (2 * l + 1)
+        rw [hsz0]
+        exact ⟨List.nodup_nil, fun _ h => by cases h⟩⟩ }
 
 theorem factorArena {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullFactorWitnessInv c F0 F_cur k) :
@@ -942,7 +958,10 @@ theorem fullFactorWitnessInv_with_watches {c : FullCfg} {F0 : CNF Nat} {F_cur : 
   ⟨Clause.fullWitnessInv_with_watches_meta hw.base (wvec' := []) (wstk' := []) (wlen' := 0)
       (stripWatches_modeWatchesInv F_cur
         { k with flags := flags', wusable := wusable', first_reducible := fred',
-                 num_irred := ni', num_redundant := nr', num_binary := nb', oom := oom' }), hwat⟩
+                 num_irred := ni', num_redundant := nr', num_binary := nb', oom := oom' })
+      ⟨hw.base.bcp_ok.srch_ok, fun _ l _ =>
+        ⟨by simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs],
+         fun _ hmem => by simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs] at hmem⟩⟩, hwat⟩
 
 theorem fullFactorWitnessInv_with_litMark {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullFactorWitnessInv c F0 F_cur k) (lm' : List (BitVec 8)) :
@@ -980,6 +999,9 @@ theorem fullFactorWitnessInv_mark_ph_bva_q {c : FullCfg} {F0 : CNF Nat} {F_cur :
   refine ⟨{ hlen with arena_len_arr := by simp [hlen.arena_len_arr] }, hrefs, ⟨?_, ?_⟩, hm.2.2.2⟩
   · exact Clause.fullWitnessInv_with_watches_meta hm.2.2.1 (wvec' := []) (wstk' := []) (wlen' := 0)
       (stripWatches_modeWatchesInv F_cur _)
+      ⟨hm.2.2.1.bcp_ok.srch_ok, fun _ l _ =>
+        ⟨by simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs],
+         fun _ hmem => by simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs] at hmem⟩⟩
   · exact hw.watches.with_wstk rfl rfl rfl rfl (fun _ hr => hrefs ▸ hr)
 
 theorem fullFactorWitnessInv_with_core_aux {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1020,6 +1042,9 @@ theorem fullFactorWitnessInv_assignLevel0 {c : FullCfg} {F0 : CNF Nat}
     (fullFactorWitnessInv_toZero 0#64 hw) hcl0 hlt hun hent flags' unass' unfl'
   have hw_base := Clause.fullWitnessInv_with_watches_meta hzw (wvec' := []) (wstk' := [])
     (wlen' := 0) (stripWatches_modeWatchesInv F_cur _)
+    ⟨hzw.bcp_ok.srch_ok, fun _ l _ =>
+      ⟨by simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs],
+       fun _ hmem => by simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs] at hmem⟩⟩
   exact ⟨hw_base, hw.watches.with_wstk rfl rfl rfl rfl (fun _ h => h)⟩
 
 theorem m6_factorWatchesInv_of_w {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1187,7 +1212,8 @@ theorem fullFactorInvW_of_dense_flush {c : FullCfg} {F0 : CNF Nat} {F_cur : List
       { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu' } := by
     unfold ModeWatchesInv; dsimp only; rw [ite_eq_right h.2.2.2.2.2.2]; exact hd'
   exact ⟨hlen', (Clause.fullWitnessInv_with_watches_meta h.2.1 (wvec' := wvec') (wstk' := wstk')
-     (wlen' := wlen') (wusable' := wu') hm').toFactor hf',
+     (wlen' := wlen') (wusable' := wu') hm'
+     ⟨h.2.1.bcp_ok.srch_ok, fun hdm => absurd hdm h.2.2.2.2.2.2⟩).toFactor hf',
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fullFactorInvW_set_scr_arrs {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
