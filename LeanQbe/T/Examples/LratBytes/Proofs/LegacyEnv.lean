@@ -15,6 +15,8 @@ public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_header
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_body
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_read_add_lits
+import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_exhaustive
+import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rup_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_check_prf
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lrat_check_bytes
@@ -80,6 +82,10 @@ public theorem lratCheckBytes_correct (Γ : Env)
   | "lb_parse_dimacs_header", [.bits 64, .bits 64, .bits 64], [.bits 64] => lbParseDimacsHeaderSpec
   | "lb_parse_dimacs_body",   [.bits 64, .bits 64], [.bits 64]           => lbParseDimacsBodySpec
   | "lb_read_add_lits",       [.bits 64, .bits 64], [.bits 64]           => lbReadAddLitsSpec
+  | "lb_rat_exhaustive",      [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      lbRatExhaustiveSpec
+  | "lb_rat_check", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      lbRatCheckSpec
   | "lb_rup_check",           [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => lbRupCheckSpec
   | "lb_check_prf",           [.bits 64, .bits 64], [.bits 64]           => lbCheckPrfSpec
   | "lrat_check_bytes", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
@@ -93,11 +99,13 @@ private theorem mkLratBytesEnv_sound (mainSpec : Spec [i64, i64, i64, i64, i64, 
       Func.spec (mkLratBytesEnv mainSpec) f.body args m Q X := by
   intro f hf args m Q X hspec
   simp only [lratBytesFns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lb_parse_dimacs_header_wp _ args m Q X hspec
   · exact lb_parse_dimacs_body_wp _ args m Q X hspec
   · exact lb_read_add_lits_wp _ args m Q X hspec
-  · exact lb_rup_check_wp _ args m Q X hspec
+  · exact lb_rat_exhaustive_wp _ args m Q X hspec
+  · exact lb_rat_check_wp _ (fun _ _ _ _ h => h) args m Q X hspec
+  · exact lb_rup_check_wp _ (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) args m Q X hspec
   · exact lb_check_prf_wp _ (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) args m Q X hspec
   · exact lrat_check_bytes_wp _ (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
       (fun _ _ _ _ h => h) args m Q X (hweaken args m Q X hspec)
@@ -342,5 +350,45 @@ public theorem lratCheckBytes_rejects :
         ((Eq (nvDimacsBytes.At cnf_ptr) ⋆ Eq (nvLratRejectBytes.At prf_ptr) ⋆
           region work_ptr 512) ⋆ emp) m')
       (fun _ _ _ _ => False) := lratCheckBytes_rejects_nonvacuous
+
+public theorem nvRatCnf_valid : ValidDimacsCnf nvRatCnf := by
+  refine ⟨by simp [nvRatCnf, cnfMaxVar, dimacsBound, CNF.empty, CNF.add],
+    by simp [nvRatCnf, dimacsBound, CNF.empty, CNF.add], fun cl hcl l hl => ?_⟩
+  simp [nvRatCnf, CNF.empty, CNF.add] at hcl
+  rcases hcl with rfl | rfl | rfl | rfl | rfl | rfl <;> simp at hl <;>
+    rcases hl with rfl | rfl | rfl <;> omega
+
+public theorem nvRatDimacsBytes_eq : nvRatDimacsBytes =
+    [112, 32, 99, 110, 102, 32, 51, 32, 54, 10,
+     45, 49, 32, 50, 32, 51, 32, 48, 10,
+     45, 49, 32, 50, 32, 45, 51, 32, 48, 10,
+     45, 49, 32, 45, 50, 32, 51, 32, 48, 10,
+     45, 49, 32, 45, 50, 32, 45, 51, 32, 48, 10,
+     49, 32, 50, 32, 48, 10,
+     49, 32, 45, 50, 32, 48, 10] := by
+  simp [nvRatDimacsBytes, nvRatCnf, encodeDimacs, cnfMaxVar, encodeDimacsClause,
+    encodeDimacsLit, natToBytes, natToBytesAux, CNF.empty, CNF.add]
+
+public theorem nvRatAcceptBytes_eq : nvRatAcceptBytes =
+    [0x61, 14, 3, 0, 11, 2, 4, 13, 6, 8, 0, 0x61, 16, 0, 14, 10, 12, 0] := by
+  decide
+
+public theorem nvRatRejectOmitBytes_eq : nvRatRejectOmitBytes =
+    [0x61, 14, 3, 0, 11, 2, 4, 0, 0x61, 16, 0, 14, 10, 12, 0] := by
+  decide
+
+public theorem nvRatAccept_run :
+    runLratCheckBytes nvRatDimacsBytes nvRatAcceptBytes 1024 = true := by
+  rw [nvRatDimacsBytes_eq, nvRatAcceptBytes_eq]; decide +kernel
+
+public theorem nvRatRejectOmit_run :
+    runLratCheckBytes nvRatDimacsBytes nvRatRejectOmitBytes 1024 = false := by
+  rw [nvRatDimacsBytes_eq, nvRatRejectOmitBytes_eq]; decide +kernel
+
+public theorem nvRatCnf_unsat : nvRatCnf.Unsat := by
+  obtain ⟨cnf, hp, hu⟩ := runLratCheckBytes_sound nvRatAccept_run
+  have hparse : parseDimacs nvRatDimacsBytes = some nvRatCnf :=
+    parseDimacs_encodeDimacs nvRatCnf_valid
+  rw [hparse] at hp; grind
 
 end LeanQbe.T.Examples.LratBytes

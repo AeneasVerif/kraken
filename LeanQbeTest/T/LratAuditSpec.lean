@@ -11,7 +11,7 @@ meta import LeanQbe.T.Examples.LratBytesSpec
 /-!
 # Untrusted-Bytes LRAT Proof Checker (`LratBytes`) — Source & Pure Specification Audit
 
-Self-contained specification and typed-IR correctness audit for the 6-function untrusted-bytes
+Self-contained specification and typed-IR correctness audit for the 8-function untrusted-bytes
 DIMACS + Binary LRAT proof checker `lratBytesModule`. Architecture-independent (imports neither
 `Kraken.X64` nor `Kraken.AArch64`).
 

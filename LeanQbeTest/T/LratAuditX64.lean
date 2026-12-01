@@ -6,7 +6,7 @@ import LeanQbe.T.Logic.MemLemmas
 /-!
 # Untrusted-Bytes LRAT Proof Checker (`LratBytes`) — SysV x86-64 Machine Audit
 
-Self-contained machine-level correctness audit for the compiled 6-function untrusted-bytes
+Self-contained machine-level correctness audit for the compiled 8-function untrusted-bytes
 DIMACS + Binary LRAT checker (`lrat_check_bytes`) on SysV x86-64 (`Kraken.X64`).
 This module imports only `Kraken.X64` (`LeanQbe.T.Amd64.*`), never `Kraken.AArch64`.
 

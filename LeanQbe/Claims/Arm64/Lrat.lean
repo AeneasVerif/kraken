@@ -3,14 +3,15 @@ module
 public import LeanQbe.T.Arm64.LratBytes
 
 /-!
-# Untrusted-Bytes RUP-Only LRAT Checker on AAPCS64 (`LeanQbe/Claims/Arm64/Lrat.lean`)
+# Untrusted-Bytes Full-LRAT Checker on AAPCS64 (`LeanQbe/Claims/Arm64/Lrat.lean`)
 
 **Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; RUP-only)**.
 
 ## Plain-English Claim
-1. `compiled_check` & `lrat_bytes_module_fnspec`: Compiles the raw QBE IR untrusted-bytes RUP-only
-   LRAT proof checker (`lratBytesModule`, `LratBytesProg.lean`) onto AAPCS64 AArch64 (`stackBound
-   ≤ 2048`), proving `armTarget.Defined` and `armTarget.FnSpec` for all functions on `[hh : Host]`.
+1. `compiled_check` & `lrat_bytes_module_fnspec`: Compiles the raw QBE IR untrusted-bytes full LRAT
+   (RUP + RAT + deletion) proof checker (`lratBytesModule`, `LratBytesProg.lean`) onto AAPCS64
+   AArch64 (`stackBound ≤ 2048`), proving `armTarget.Defined` and `armTarget.FnSpec` for all
+   functions on `[hh : Host]`.
 2. `lrat_check_bytes_arm64_correct`: On any AArch64 `Host` embedding `compiled.code`, executing
    `lrat_check_bytes` (`cnf_ptr`, `cnf_len`, `prf_ptr`, `prf_len`, `work_ptr`, `work_len` in
    `X0..X5`) terminates at `ra`, returns `X0 ∈ {0, 1}`, preserves `X19..X29`, `SP`, and
@@ -27,10 +28,9 @@ public import LeanQbe.T.Arm64.LratBytes
 * Kraken AArch64 semantics (`Host`, `step1`, `Host.exe`, `MachineData`, `Mem 64`).
 
 ## Explicit Non-Claims / Known Gaps
-* **RUP-only & UNSAT-sound only (no completeness)**: All RAT hints are rejected
-  (`LratBytesProg.lean:498-500` checks `odd` and jumps to `@fail`). Only `X0 = 1` certifies UNSAT;
-  `X0 = 0` means malformed input, RAT hint, insufficient workspace, or rejected proof (no
-  completeness claim even for valid RUP proofs).
+* **UNSAT-sound only (no completeness)**: Only `X0 = 1` certifies UNSAT (supporting full LRAT
+  RUP + RAT + deletion steps); `X0 = 0` means malformed input, invalid RUP/RAT hint, omitted
+  active `-pivot` clause, insufficient workspace, or rejected proof (no completeness claim).
 * **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Static
   byte-image / JIT bridges live in `AsmAndJit.lean`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via

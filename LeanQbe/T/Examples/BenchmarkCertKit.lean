@@ -1015,16 +1015,21 @@ theorem lrat_mk_module_fnspec_abi (A : BenchAbi) (hh : A.T.mach.Host)
   have h4 : A.lt.legalSig [i64, i64, i64, i64] = [i64, i64, i64, i64] := by
     simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys A.legalSig_i64,
       List.cons_append, List.nil_append]
+  have h5 : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64] := by
+    simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys A.legalSig_i64,
+      List.cons_append, List.nil_append]
   have h6 := legalSig_six_i64 A.legalSig_i64
   have ⟨has, hrs, hnoex⟩ :
       A.lt.legalSig f.as = f.as ∧ A.lt.legalSig f.rs = f.rs ∧
         (∀ args m Q X X',
           mkLratBytesEnv mainSpec f.name f.as f.rs args m Q X →
           mkLratBytesEnv mainSpec f.name f.as f.rs args m Q X') := by
-    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact ⟨h3, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
     · exact ⟨h2, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
     · exact ⟨h2, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
+    · exact ⟨h4, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
+    · exact ⟨h5, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
     · exact ⟨h4, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
     · exact ⟨h2, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
     · exact ⟨h6, A.legalSig_i64, hnoex_main⟩

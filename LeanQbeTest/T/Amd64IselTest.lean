@@ -31,7 +31,7 @@ Standalone x86-64 backend suite (no legacy untyped-IR imports). Verifies:
 2. Scalar opcode, `VariantHint` (`disp`, `decInc`, `adcx`, `adox`, `mulxFast`), and addressing
    coverage, plus explicit rejection checks (`supportsScalarOp = false`, `op = none`).
 3. End-to-end `Fn.backendOk = true` via `t_kernel_rfl` on `LegalTarget.x64 []`-legalized
-   `Bignum` (`mul4x4`, `addMod25519`, `subMod25519`) and all 6 functions in `lratBytesFns`.
+   `Bignum` (`mul4x4`, `addMod25519`, `subMod25519`) and all 8 functions in `lratBytesFns`.
 4. Axiom audit (`#print axioms`) confirming only `[propext, Classical.choice, Quot.sound]`.
 -/
 
@@ -641,7 +641,8 @@ theorem lratBytes_all_backendOk :
 theorem lratBytes_names_verified :
     Examples.LratBytes.lratBytesFns.map Fn.name =
       ["lb_parse_dimacs_header", "lb_parse_dimacs_body", "lb_read_add_lits",
-       "lb_rup_check", "lb_check_prf", "lrat_check_bytes"] := by
+       "lb_rat_exhaustive", "lb_rat_check", "lb_rup_check", "lb_check_prf",
+       "lrat_check_bytes"] := by
   t_kernel_rfl
 
 def supportedBitcntFn : Fn := ⟨"ok_bitcnt", [i8, i16, i32, i64], [i64],

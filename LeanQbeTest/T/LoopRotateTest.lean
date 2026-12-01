@@ -483,7 +483,7 @@ theorem exitTrue_lateOpt_out : Func.lateOpt exitTrueLoop = fun _ _ (n, ()) =>
 
 /-! ## 6. Real-corpus validation (`LratBytes` & `Kissat.Full`) -/
 
-#guard lratBytesFns.length == 6
+#guard lratBytesFns.length == 8
 #guard lratBytesFns.all fun fn =>
   (Func.loopRotate (Func.earlyCore fn.body)).checkTFlat &&
     (Fn.loopRotate fn).body.checkTFlat &&

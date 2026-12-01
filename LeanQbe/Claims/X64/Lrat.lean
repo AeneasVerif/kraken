@@ -3,14 +3,14 @@ module
 public import LeanQbe.T.Amd64.LratBytes
 
 /-!
-# Verified Standalone RUP-Only LRAT Checker on x86-64 (`LeanQbe/Claims/X64/Lrat.lean`)
+# Verified Standalone Full-LRAT Checker on x86-64 (`LeanQbe/Claims/X64/Lrat.lean`)
 
 **Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; RUP-only)**.
 
 ## Plain-English Claim
-The standalone byte-level RUP-only LRAT UNSAT proof checker (`lratBytesModule`, entry
-`lrat_check_bytes`, compiled & linked into `compiled` / `lratCert` with `0` externs and `0` exits)
-satisfies:
+The standalone byte-level full LRAT (RUP + RAT + deletion) UNSAT proof checker (`lratBytesModule`,
+entry `lrat_check_bytes`, compiled & linked into `compiled` / `lratCert` with `0` externs and `0`
+exits) satisfies:
 1. `compiled_check`: Kernel-verified `checkCompile` certificate for `lratBytesFns` on `x64Target`.
 2. `lrat_bytes_module_fnspec`: Every function in `lratBytesModule` satisfies `x64Target.Defined`
    and `x64Target.FnSpec` for any `[hh : Host]` whose program contains `compiled.code` with
@@ -32,10 +32,9 @@ satisfies:
 * Compiled checker module & certificate (`lratBytesModule`, `lratCert`, `compiled`, `lratBytesEnv`).
 
 ## Explicit Non-Claims / Known Gaps
-* **RUP-only & UNSAT-sound only (no completeness)**: The checker rejects all RAT hints
-  (`LratBytesProg.lean:498-500` checks `odd` and jumps to `@fail`) and makes NO completeness claim
-  even for valid RUP proofs (`%rax = 0` means malformed input, RAT hint, insufficient workspace,
-  or rejected proof).
+* **UNSAT-sound only (no completeness)**: Only `%rax = 1` certifies UNSAT (for both RUP and
+  RAT + deletion derivations); `%rax = 0` means malformed input, invalid RUP/RAT hint,
+  omitted active `-pivot` clause, insufficient workspace, or rejected proof (no completeness claim).
 * **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Arbitrary
   `[hh : Host]` proofs assume `compiled.code.IsInfixAt Host.prog k₀` and `Host.LabelsUnique`; the
   two concrete NV traces run on `compiled.host` (`x64UniformLayout`). Static byte-image / JIT
