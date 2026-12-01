@@ -128,3 +128,12 @@ LeanQbeTest.T.Amd64AbiCleanTest LeanQbeTest.T.Amd64AbiCleanTest.rejects_std
 LeanQbeTest.T.Amd64AbiCleanTest LeanQbeTest.T.Amd64AbiCleanTest.rejects_addps_mxcsr
 LeanQbeTest.T.Amd64AbiCleanTest LeanQbeTest.T.Amd64AbiCleanTest.rejects_raw_ldmxcsr_bytes
 LeanQbeTest.T.Amd64AbiCleanTest LeanQbeTest.T.Amd64AbiCleanTest.rejects_raw_fldcw_bytes
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.mul4x4_x64_spec
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.addMod25519_x64_spec
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.subMod25519_x64_spec
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.mul4x4_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.addMod25519_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.subMod25519_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.mul4x4_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.addMod25519_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.subMod25519_x64_exists_returns

@@ -144,3 +144,12 @@ LeanQbeTest.T.Arm64ByteSemTest LeanQbeTest.T.Arm64ByteSemTest.lratArm64_byteSem_
 LeanQbeTest.T.Arm64ByteSemTest LeanQbeTest.T.Arm64ByteSemTest.lratArm64_byteSem_returns_reject
 LeanQbeTest.T.Arm64ByteSemTest LeanQbeTest.T.Arm64ByteSemTest.lratArm64_pinned_of_byteSem_rat_accept
 LeanQbeTest.T.Arm64ByteSemTest LeanQbeTest.T.Arm64ByteSemTest.lratProc_byteSem_returns_rat_accept
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.mul4x4_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.addMod25519_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.subMod25519_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.mul4x4_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.addMod25519_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.subMod25519_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.mul4x4_arm64_exists_returns
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.addMod25519_arm64_exists_returns
+LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.subMod25519_arm64_exists_returns

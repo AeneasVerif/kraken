@@ -48,6 +48,7 @@ public import LeanQbe.T.Arm64.BitblastPlanFidelity
 public import LeanQbe.T.Arm64.ChaCha
 public import LeanQbe.T.Arm64.DebugAsm
 public import LeanQbe.T.Arm64.Examples.NativeCollatz
+public import LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs
 public import LeanQbe.T.Arm64.Examples.NativeLratBytes
 public import LeanQbe.T.Arm64.Frame
 public import LeanQbe.T.Arm64.FrameLemmas

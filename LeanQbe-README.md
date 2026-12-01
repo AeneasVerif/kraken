@@ -324,10 +324,11 @@ ad-hoc conclusion axioms with WP-verified execution observations:
 - **Zero-dependency native loader (`native/`, `LeanQbeNative`):**
   [LeanQbeNative.lean](native/LeanQbeNative.lean) imports `Init` only and exposes `7` `private`
   `@[extern c inline]` primitives totaling **`23` lines of C** (`≤ 40` CI cap enforced by
-  [native/check.sh](native/check.sh), zero `import all LeanQbeNative` repo-wide). Code is loaded
-  under strict W^X (`mmap RW → memcpy → mprotect RX → icache flush`), inputs are copied into fresh
-  zeroed private arenas (zero Lean objects enter machine code), and Linux x86-64/AArch64 are
-  supported (macOS currently returns a clean error).
+  [native/check.sh](native/check.sh), zero `import all LeanQbeNative` repo-wide; **`0` unguarded
+  in-process C JIT primitives** remain outside this gated boundary and the AOT `.so` FFI boundary).
+  Code is loaded under strict W^X (`mmap RW → memcpy → mprotect RX → icache flush`), inputs are
+  copied into fresh zeroed private arenas (zero Lean objects enter machine code), and Linux
+  x86-64/AArch64 are supported (macOS currently returns a clean error).
 - **Sound operational `Native.{Spec,Portable}` & closed dual-arch realizations:**
   [Spec.lean](LeanQbe/T/Native/Spec.lean) and [Portable.lean](LeanQbe/T/Native/Portable.lean) pair
   arch-free `NativeProc` (`QbeUnit`, `QbeCallSpec`) and separated read-only inputs / mutable scratch
@@ -338,15 +339,18 @@ ad-hoc conclusion axioms with WP-verified execution observations:
   [Arm64/AsmV2/NativeBridge.lean](LeanQbe/T/Arm64/AsmV2/NativeBridge.lean); claims in
   [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean))
   and `{Amd64,Arm64}/Native/Realize.lean` produce closed dual-arch `Realization`s (`0` `hbuild`)
-  for `Collatz` and full-RAT `LratBytes` with RUP+del (`1#64`), non-RUP RAT (`1#64`), and reject
-  (`0#64`) operational witnesses.
-- **Unified `runAttested` Showcases (`examples/native_collatz` & `examples/native_lrat`):**
-  Both [examples/native_collatz](examples/native_collatz/CollatzDemo.lean) and
-  [examples/native_lrat](examples/native_lrat/LratDemo.lean) dispatch arch-free `NativeProc`s
-  paired with closed dual-arch `Realization`s directly through the single attestation hook
-  [LeanQbeAttest.lean](attest/LeanQbeAttest.lean) (`runAttested`), running live native code for
-  Collatz (`27`, `837799`) and Binary LRAT (RUP+del & non-RUP RAT) while minting only pinned
-  `_native_obs` axioms (`≤ std3 + obs`).
+  for `Collatz`, full-RAT `LratBytes` (with RUP+del `1#64`, non-RUP RAT `1#64`, and reject
+  `0#64` operational witnesses), and multi-entry Curve25519 limb arithmetic
+  (`Curve25519Limbs`: `mul4x4_limbs`, `addMod25519_limbs`, `subMod25519_limbs`).
+- **Unified `runAttested` Showcases (`examples/native_collatz`, `examples/native_lrat`, `examples/native_limbs`):**
+  [examples/native_collatz](examples/native_collatz/CollatzDemo.lean),
+  [examples/native_lrat](examples/native_lrat/LratDemo.lean), and
+  [examples/native_limbs](examples/native_limbs/Curve25519LimbsDemo.lean) dispatch arch-free
+  `NativeProc`s paired with closed dual-arch `Realization`s directly through the single attestation
+  hook [LeanQbeAttest.lean](attest/LeanQbeAttest.lean) (`runAttested`), running live native code
+  for Collatz (`27`, `837799`), Binary LRAT (RUP+del & non-RUP RAT), and Curve25519 limb kernels
+  (all three entries sharing one `mmap`ped image via `NativeObs.outs` and pure-Lean `SizedBytes`
+  with `0` GMP `mpz_t` assumptions) while minting only pinned `_native_obs` axioms (`≤ std3 + obs`).
 - **`NatBytes` (`SizedBytes`) & Reusable `Std3Guard`:** [NatBytes.lean](LeanQbe/T/Native/NatBytes.lean) encodes
   byte blobs as length-sentineled `Nat` literals (`littleEndian bs + 2^(8*L)`): `1` kernel `Expr`
   node, `1.00×` `.olean` footprint, `O(1)`-heartbeat kernel length/sentinel check
@@ -400,9 +404,10 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
   LeanQbeTest.T.WorkloadsAuditX64 LeanQbeTest.T.WorkloadsAuditArm64
 timeout 300 lake env .lake/build/bin/audit_axioms --check-binders docs/claims_manifest.json
 
-# 4. Run the unified attested native showcases (`Collatz` & full-RAT `LratBytes`)
+# 4. Run the unified attested native showcases (`Collatz`, full-RAT `LratBytes`, `Curve25519Limbs`)
 timeout 300 bash -c 'cd examples/native_collatz && lake build && lake lean CollatzDemo.lean'
 timeout 300 bash -c 'cd examples/native_lrat && lake build && lake lean LratDemo.lean'
+timeout 300 bash -c 'cd examples/native_limbs && lake build && lake lean Curve25519LimbsDemo.lean'
 
 # 5. Build native CLI compilers and emit ELF64 relocatable objects
 scripts/build_bounded.sh -j 2 -m 18G -t 600 -- leanqbe leanqbe-arm64
