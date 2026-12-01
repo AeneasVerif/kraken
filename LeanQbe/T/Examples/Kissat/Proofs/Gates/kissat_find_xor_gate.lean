@@ -248,12 +248,8 @@ private theorem m7_xor_pos_step_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
               fsteps_nogrp
               · ftactic => (
                   have hpat_lt : pat.toNat < 16 := by assumption
-                  have h1060_eq : (1060#32 + pat).toNat = 1060 + pat.toNat := by
-                    rw [BitVec.toNat_add, show (1060#32 : BitVec 32).toNat = 1060 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
-                  have hsh : (1 : BitVec 32) <<< (pat.toNat % 32) = 1#32 <<< pat := by
-                    change 1#32 <<< (pat.toNat % 32) = 1#32 <<< pat.toNat
-                    rw [Nat.mod_eq_of_lt (by omega)]
+                  have h1060_eq : (1060#32 + pat).toNat = 1060 + pat.toNat := by grind
+                  have hsh : (1 : BitVec 32) <<< (pat.toNat % 32) = 1#32 <<< pat := by grind
                   have hpm_s := xorMaskEntriesOk_set hpm_ok (by omega) hpat_lt hj_lt
                   refine ⟨_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
                   · subst_vars
@@ -412,9 +408,7 @@ private theorem m7_xor_pos_scan_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
         fsteps_nogrp
         · ftactic => (
             have hj_lt : j.toNat < np.toNat := by assumption
-            have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+            have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
             have hj_sc : j.toNat < scrp.length := by omega
             let cj := scrp[j.toNat]'hj_sc
             have hcj_orig : cj = scr0[j.toNat]?.getD 0#32 := by
@@ -632,9 +626,7 @@ private theorem m7_xor_collect_step_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
           gateClauseOk_lit_lt hcl_cr (i := ci_c) (by rw [← hsz_eq]; exact hci_lt)
         have hcri_idx :
             ((cr.setWidth 64 + 3#64 + ci_c.setWidth 64) * 4#64).toNat / 4 =
-              cr.toNat + 3 + ci_c.toNat := by
-          have := cr.isLt; have := ci_c.isLt
-          simp only [BitVec.toNat_mul, BitVec.toNat_add, zext32_toNat, BitVec.toNat_ofNat]; omega
+              cr.toNat + 3 + ci_c.toNat := by grind
         have hcri_ar :
             ((cr.setWidth 64 + 3#64 + ci_c.setWidth 64) * 4#64).toNat / 4 < ar.length := by
           rw [hcri_idx]; exact hcri_lt
@@ -642,9 +634,7 @@ private theorem m7_xor_collect_step_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
         have hl_lt' : l.toNat < 2 * nv := by
           dsimp only [l]; rw [getElem_congr hcri_idx hcri_ar hcri_lt]; exact hl_lt
         have hl1_lt : (l ^^^ 1#32).toNat < 2 * nv := xor1_lt l hl_lt'
-        have hci1 : (ci_c + 1#32).toNat = ci_c.toNat + 1 := by
-          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by have := sz.isLt; omega)]
+        have hci1 : (ci_c + 1#32).toNat = ci_c.toNat + 1 := by grind
         have hscrc_len : 1096 ≤ scrc.length := by rw [hfc.1]; exact h1096
         dsimp only [l] at hl_lt' hl1_lt
         sym =>
@@ -687,12 +677,8 @@ private theorem m7_xor_collect_step_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
                             have hk_lt4 : k_c.toNat < 4 := by
                               have hc' : ¬ 4 ≤ k_c.toNat := by assumption
                               omega
-                            have hk1 : (k_c + 1#32).toNat = k_c.toNat + 1 := by
-                              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega)]
-                            have h1092_k : (1092#32 + k_c).toNat = 1092 + k_c.toNat := by
-                              rw [BitVec.toNat_add, show (1092#32 : BitVec 32).toNat = 1092 from
-                                rfl, Nat.mod_eq_of_lt (by omega)]
+                            have hk1 : (k_c + 1#32).toNat = k_c.toNat + 1 := by grind
+                            have h1092_k : (1092#32 + k_c).toNat = 1092 + k_c.toNat := by grind
                             sym =>
                               fsteps
                               ftactic => (
@@ -798,9 +784,7 @@ public theorem kissat_find_xor_gate_wp_framed (Γ : Env)
           fsteps_nogrp
           · ftactic => (
             have hi_lt : i.toNat < np.toNat := by assumption
-            have hi1 : (i + 1#32).toNat = i.toNat + 1 := by
-              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+            have hi1 : (i + 1#32).toNat = i.toNat + 1 := by grind
             refine wp_join_state_pure (ts := [i32]) (α := BitVec 32) (fun x => (x, ()))
               (fun _ => True) ?_ ?_
             · rintro _ lp' _
@@ -825,9 +809,7 @@ public theorem kissat_find_xor_gate_wp_framed (Γ : Env)
                 fsteps_nogrp
                 · ftactic => (
                   have hj_lt : j.toNat < nn.toNat := by assumption
-                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
+                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
                   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32) (fun x => (x, ()))
                     (fun _ => True) ?_ ?_
                   · rintro _ ln' _
@@ -866,9 +848,7 @@ public theorem kissat_find_xor_gate_wp_framed (Γ : Env)
                       fsteps_nogrp
                       · ftactic => (
                         have hi_lt3 : i.toNat < np.toNat := by assumption
-                        have hi1 : (i + 1#32).toNat = i.toNat + 1 := by
-                          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
+                        have hi1 : (i + 1#32).toNat = i.toNat + 1 := by grind
                         have hi_sc : i.toNat < scri.length := by omega
                         let cr := scri[i.toNat]'hi_sc
                         have hcr_orig : cr = scr[i.toNat]?.getD 0#32 := by
@@ -905,18 +885,12 @@ public theorem kissat_find_xor_gate_wp_framed (Γ : Env)
                                 ftactic => (
                                   let sz := ar[((cr.setWidth 64 + 2#64) * 4#64).toNat / 4]'
                                     (by rw [show ((cr.setWidth 64 + 2#64) * 4#64).toNat / 4 =
-                                          cr.toNat + 2 by
-                                          dsimp only [cr]; have := (scri[i.toNat]'hi_sc).isLt
-                                          simp only [BitVec.toNat_mul, BitVec.toNat_add,
-                                            zext32_toNat, BitVec.toNat_ofNat]; omega]
+                                          cr.toNat + 2 by grind]
                                         exact hcr2_lt)
                                   have hsz_eq' :
                                       sz.toNat = (ar[cr.toNat + 2]?.getD 0#32).toNat := by
                                     dsimp only [sz]
-                                    rw [getElem_congr (by
-                                      dsimp only [cr]; have := (scri[i.toNat]'hi_sc).isLt
-                                      simp only [BitVec.toNat_mul, BitVec.toNat_add,
-                                        zext32_toNat, BitVec.toNat_ofNat]; omega) _ hcr2_lt]
+                                    rw [getElem_congr (by grind) _ hcr2_lt]
                                     exact hsz_eq
                                   refine wp_loop_break_group (brkTs := [.bool, i32, i32])
                                     (lpTs := [i32, i32])

@@ -40,16 +40,7 @@ open LeanQbe.T.Examples.Kissat.Src.Backbone
 private theorem bb_int8_eq_zero_of_not_pos_neg {v : BitVec 8}
     (h1 : (0#32).slt (BitVec.signExtend 32 v) = false)
     (h2 : (BitVec.signExtend 32 v).slt 0#32 = false) : v = 0#8 := by
-  simp only [BitVec.slt, decide_eq_false_iff_not, Int.not_lt] at h1 h2
-  have hse : (BitVec.signExtend 32 v).toInt = v.toInt := by
-    rw [BitVec.toInt_signExtend]; simp only [show min 32 8 = 8 from rfl]
-    have hlt := v.toInt_lt; have hle := v.le_toInt
-    exact Int.bmod_eq_of_le (by omega) (by omega)
-  rw [hse] at h1 h2
-  apply BitVec.eq_of_toInt_eq
-  have hz0 : (0#8 : BitVec 8).toInt = 0 := rfl
-  have hz1 : (0#32 : BitVec 32).toInt = 0 := rfl
-  omega
+  grind
 
 private theorem arrSet_carve_bbRound_bt (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbRoundArrs vs =
@@ -201,14 +192,8 @@ private theorem kissat_backbone_round_probe_step
   have hcv_le0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := by
     have := hok_copy.cur_vars_le; rw [← hcv_eq, ← hmv_eq]; exact this
   have hcand_le := hpre0.cand_le
-  have hkp_mul : (keep * 4#64).toNat / 4 = keep.toNat := by
-    have hlt : keep.toNat * 4 < 2 ^ 64 := by omega
-    rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt hlt]
-    omega
-  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by
-    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hkp_mul : (keep * 4#64).toNat / 4 = keep.toNat := by grind
+  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by grind
   let nlvl := h_cur.cur_level + 1#64
   let saved := h_cur.trail_end
   let h_pre := (h_cur.set_cur_level nlvl).set_trail_end (saved + 1#64)
@@ -521,20 +506,12 @@ private theorem kissat_backbone_round_uip_bnds
     rw [humv] at hwl
     change vs_u.values.length = 2 * h0.max_vars.toNat at hwl
     omega
-  have hshr : ((uip ^^^ 1#32) >>> 1#32).toNat = (uip ^^^ 1#32).toNat / 2 := by
-    simp [Nat.shiftRight_eq_div_pow]
+  have hshr : ((uip ^^^ 1#32) >>> 1#32).toNat = (uip ^^^ 1#32).toNat / 2 := by grind
   have hdiv_lt : ((uip ^^^ 1#32) >>> 1#32).toNat < h0.max_vars.toNat := by
     rw [hshr]; omega
   have hmul_div :
       (BitVec.setWidth 64 ((uip ^^^ 1#32) >>> 1#32) * 4#64).toNat / 4 =
-      (uip ^^^ 1#32).toNat / 2 := by
-    have hsw : (BitVec.setWidth 64 ((uip ^^^ 1#32) >>> 1#32)).toNat =
-        (uip ^^^ 1#32).toNat / 2 := by
-      rw [BitVec.toNat_setWidth, hshr, Nat.mod_eq_of_lt (by omega)]
-    have hlt : ((uip ^^^ 1#32).toNat / 2) * 4 < 2 ^ 64 := by omega
-    rw [BitVec.toNat_mul, hsw, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt hlt]
-    omega
+      (uip ^^^ 1#32).toNat / 2 := by grind
   have hlvl_len :
       (BitVec.setWidth 64 ((uip ^^^ 1#32) >>> 1#32) * 4#64).toNat / 4 <
       vs_u.level.length := by
@@ -551,11 +528,7 @@ private theorem kissat_backbone_round_uip_bnds
     rw [humv] at hwl
     change vs_u.reason.length = h0.max_vars.toNat at hwl
     rw [hmul_div, hwl]; rw [hshr] at hdiv_lt; exact hdiv_lt
-  have hte_mul : (h_u.trail_end * 4#64).toNat / 4 = h_u.trail_end.toNat := by
-    have hlt : h_u.trail_end.toNat * 4 < 2 ^ 64 := by omega
-    rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt hlt]
-    omega
+  have hte_mul : (h_u.trail_end * 4#64).toNat / 4 = h_u.trail_end.toNat := by grind
   have htrl_len : (h_u.trail_end * 4#64).toNat / 4 < vs_u.trail.length := by
     rw [hte_mul]; exact hte_trl
   exact ⟨hte_cv, hte_mv, hte1, hte_trl, hrel_p2, hok_p2, hprop_pre, huip_len2, hshr,
@@ -918,6 +891,7 @@ private theorem kissat_backbone_round_uip_step
                   args := (Arg.var ucnt, Arg.imm 1, ()) } fun p_4 =>
             Expr.jump Js.fst (Arg.var p_4.fst, ())))
           (Expr.jump Js.fst (Arg.var ucnt, ()))) m_u' := by
+  have _ := hsav_cv
   have hinv_c := hinv_copy
   rcases hinv_c with ⟨hrel, hok_copy, hcl_le, hbt, hmrk, hwv_eq, hws_eq, hkp_le, hci_le,
     huc_le, hkp_lt, hrem_lt, huc_ok, _⟩
@@ -978,16 +952,11 @@ private theorem kissat_backbone_round_uip_step
       rw [humv] at hwl
       rw [show vs_u.values.length = 2 * h0.max_vars.toNat from hwl]
       omega
-    have huip_len' : (BitVec.setWidth 64 (uip ^^^ 1#32)).toNat / 1 < vs_u.values.length := by
-      rw [Nat.div_one, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt (by have := (uip ^^^ 1#32).isLt; omega)]
-      exact huip_len
+    have huip_len' : (BitVec.setWidth 64 (uip ^^^ 1#32)).toNat / 1 < vs_u.values.length := by grind
     have hm_j' := hm_j
     rw [arrSet_bbRound, hu_vals, hu_lvl, hu_rsn, hu_trl] at hm_j'
     simp only [Std.ExtHashMap.sep_assoc] at hm_j'
-    have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
+    have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by grind
     dsimp only [lift2, Arg.val]
     sym =>
       fsteps_nogrp
@@ -1070,16 +1039,11 @@ private theorem kissat_backbone_round_uip_step
       rw [arrSet_bbRound, huws2] at hm_pu
       simp only [Std.ExtHashMap.sep_assoc] at hm_pu
       clear hm_u''
-      have h2cv_bv : (h0.cur_vars <<< (1 : Nat)).toNat = 2 * h0.cur_vars.toNat := by
-        rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
+      have h2cv_bv : (h0.cur_vars <<< (1 : Nat)).toNat = 2 * h0.cur_vars.toNat := by grind
       have hcond : CmpOp.ult.evalBits ucnt (h0.cur_vars <<< (1 : Nat)) = true := by
         dsimp only [CmpOp.evalBits]; rw [BitVec.ult, h2cv_bv]
         exact decide_eq_true huc
-      have huc_mul : (ucnt * 4#64).toNat / 4 = ucnt.toNat := by
-        have hlt : ucnt.toNat * 4 < 2 ^ 64 := by omega
-        rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-          Nat.mod_eq_of_lt hlt]
-        omega
+      have huc_mul : (ucnt * 4#64).toNat / 4 = ucnt.toNat := by grind
       have huc_len4 : (ucnt * 4#64).toNat / 4 < vs_u.work_stk2.length := by
         rw [huc_mul]; exact huc_len
       rw [wp_let]
@@ -1112,21 +1076,14 @@ private theorem kissat_backbone_round_uip_step
                 (Ref.cnfOfClauses F_cur).EntailsClause
                   (Ref.cnfClause [(ws2'[i]?.getD 0#32).toNat]) := by
               intro i hi
-              have huc1 : (ucnt + 1#64).toNat = ucnt.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
+              have huc1 : (ucnt + 1#64).toNat = ucnt.toNat + 1 := by grind
               rw [huc1] at hi
               simp only [ws2']
               by_cases hie : i = ucnt.toNat
               · subst hie; rw [List.getElem?_set_self huc_len]; exact ⟨hnu_lt, hnu_ent⟩
               · rw [List.getElem?_set_ne (Ne.symm hie), hws2_u]; exact huc_ok i (by omega)
-            exact hJ_u (ucnt + 1#64, ws2') m_j' ⟨by
-              rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
-              omega,
-              hok_u2, huc_ok', hm_j⟩
-    · have h2cv_bv : (h0.cur_vars <<< (1 : Nat)).toNat = 2 * h0.cur_vars.toNat := by
-        rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
+            exact hJ_u (ucnt + 1#64, ws2') m_j' ⟨by grind, hok_u2, huc_ok', hm_j⟩
+    · have h2cv_bv : (h0.cur_vars <<< (1 : Nat)).toNat = 2 * h0.cur_vars.toNat := by grind
       have hcond : CmpOp.ult.evalBits ucnt (h0.cur_vars <<< (1 : Nat)) = false := by
         dsimp only [CmpOp.evalBits]; rw [BitVec.ult, h2cv_bv]
         exact decide_eq_false huc
@@ -1234,15 +1191,10 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                   dsimp only [ArrVals.get, Dense.expectedArrLen] at this
                   exact this
                 have hte_mul : (h_cur.trail_end * 4#64).toNat / 4 < vs_cur.trail.length := by
-                  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                    Nat.mod_eq_of_lt (by omega)]
-                  omega
+                  grind
                 have hcand_bnd := hpre0.cand_le
                 rw [← hcv_eq] at hcand_bnd
-                have hci_mul : (ci * 4#64).toNat / 4 = ci.toNat := by
-                  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                    Nat.mod_eq_of_lt (by omega)]
-                  omega
+                have hci_mul : (ci * 4#64).toNat / 4 = ci.toNat := by grind
                 have hci_wlen : (ci * 4#64).toNat / 4 < vs_cur.work_stk1.length := by omega
                 let probe := vs_cur.work_stk1[(ci * 4#64).toNat / 4]'hci_wlen
                 have hpr_nat : probe.toNat < 2 * h0.cur_vars.toNat := by
@@ -1264,10 +1216,7 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                         have hdiv := hbnds.2.2.1
                         have hfl_lt : (BitVec.setWidth 64 (probe >>> 1#32) * 4#64).toNat / 4 <
                             vs_cur.flags.length := by
-                          have hlt := hbnds.2.2.2.2.2.2.2
-                          rw [BitVec.toNat_mul, hdiv, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
-                          omega
+                          grind
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -1280,10 +1229,7 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                               exact hm_n
                             apply hLoop (ucnt, keep, ci + 1#64, h_cur,
                               { vs_cur with flags := fl_n })
-                            · have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by
-                                rw [BitVec.toNat_add,
-                                  show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
+                            · have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by grind
                               dsimp only; rw [hci1]; omega
                             · exact bb_round_loop_pv_pos hpre0 hinv_copy hci_lt
                                 (hfl_len_n.trans hfl_len) hm2
@@ -1306,37 +1252,25 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                           ftactic =>
                             apply hLoop (ucnt, keep', ci + 1#64, h_cur,
                               { vs_cur with work_stk1 := ws1' }) m'
-                            · have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by
-                                rw [BitVec.toNat_add,
-                                  show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
+                            · have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by grind
                               dsimp only; rw [hci1]; omega
                             · exact hinvN
                       · intro Jn hJn
                         have hdiv := hbnds.2.2.1
                         have hlvl_lt : (BitVec.setWidth 64 (probe >>> 1#32) * 4#64).toNat / 4 <
                             vs_cur.level.length := by
-                          have hlt := hbnds.2.2.2.2.2.1
-                          rw [BitVec.toNat_mul, hdiv, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
-                          omega
+                          grind
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
                               have hkp_w : (keep * 4#64).toNat / 4 < vs_cur.work_stk1.length := by
-                                rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                                omega
+                                grind
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
                                   rename_i m_n ws1_n hws1_n_eq hws1_n_len hm_n
                                   let ws1' := vs_cur.work_stk1.set keep.toNat probe
-                                  have hkp_mul : (keep * 4#64).toNat / 4 = keep.toNat := by
-                                    rw [BitVec.toNat_mul,
-                                      show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
-                                    omega
+                                  have hkp_mul : (keep * 4#64).toNat / 4 = keep.toNat := by grind
                                   have hws1_n_eq' : ws1_n = ws1' := by
                                     rw [hws1_n_eq, hkp_mul]
                                   rw [hws1_n_eq'] at hm_n
@@ -1358,10 +1292,7 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                       let ws1' := vs_cur.work_stk1.set keep.toNat probe
                       let vs' := { vs_cur with work_stk1 := ws1' }
                       have hmax := bb_round_loop_max_lvl_break hpre0 hinv_copy hci_lt hpr_nat
-                      have hkp_mul : (keep * 4#64).toNat / 4 = keep.toNat := by
-                        rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
-                        omega
+                      have hkp_mul : (keep * 4#64).toNat / 4 = keep.toNat := by grind
                       have hws1_n_eq' : ws1_n = ws1' := by
                         rw [hws1_n_eq, hkp_mul]
                       rw [hws1_n_eq'] at hm_n
@@ -1378,14 +1309,10 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                       have hnot_gt : ¬ h_cur.max_vars.toNat <
                           (h_cur.cur_level.toNat + 1) % 2 ^ 64 := by assumption
                       have hnlvl_le : (h_cur.cur_level + 1#64).toNat ≤ h0.max_vars.toNat := by
-                        rw [← hmv_eq] at hcl_le ⊢
-                        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
-                        omega
+                        rw [← hmv_eq] at hcl_le ⊢; grind
                       have hpr_eq : vs_cur.work_stk1[(ci * 4#64).toNat / 4]?.getD 0#32 = probe := by
                         simp only [probe, List.getElem?_eq_getElem hci_wlen, Option.getD_some]
-                      have hci_mul' : ci.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ci.toNat := by
-                        rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-                        omega
+                      have hci_mul' : ci.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ci.toNat := by grind
                       have hci_lt' : ci.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
                           vs_cur.work_stk1.length := by
                         rw [hci_mul']; omega
@@ -1405,14 +1332,9 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                         rw [List.getElem?_eq_getElem hbnds.2.2.2.1, Option.getD_some]
                         exact bb_int8_eq_zero_of_not_pos_neg hc1 hc2
                       have hte_eq : (h_cur.trail_end * 4#64).toNat / 4 = h_cur.trail_end.toNat := by
-                        have hlt : h_cur.trail_end.toNat * 4 < 2 ^ 64 := by omega
-                        rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                          Nat.mod_eq_of_lt hlt]
-                        omega
-                      have hpr_xor : (probe ^^^ 1#32).toNat = probe.toNat ^^^ 1 := by
-                        simp [BitVec.toNat_xor]
-                      have hpr_shr : (probe >>> 1#32).toNat = probe.toNat / 2 := by
-                        simp [Nat.shiftRight_eq_div_pow]
+                        grind
+                      have hpr_xor : (probe ^^^ 1#32).toNat = probe.toNat ^^^ 1 := by grind
+                      have hpr_shr : (probe >>> 1#32).toNat = probe.toNat / 2 := by grind
                       let nlvl := h_cur.cur_level + 1#64
                       let saved := h_cur.trail_end
                       let h_pre := (h_cur.set_cur_level nlvl).set_trail_end (saved + 1#64)

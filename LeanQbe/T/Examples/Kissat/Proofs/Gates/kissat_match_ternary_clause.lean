@@ -38,15 +38,10 @@ private theorem bv32_add_idx_mul4 (a b : BitVec 32) (h : a.toNat + b.toNat < 2 ^
   bv_omega
 
 private theorem bv32_w2_mul4 (w : BitVec 32) :
-    (((w.setWidth 64) + 2#64) * 4#64).toNat / 4 = w.toNat + 2 := by
-  have hw : w.toNat < 2 ^ 32 := w.isLt
-  bv_omega
+    (((w.setWidth 64) + 2#64) * 4#64).toNat / 4 = w.toNat + 2 := by grind
 
 private theorem bv32_w3k_mul4 (w k : BitVec 32) :
-    (((w.setWidth 64) + 3#64 + k.setWidth 64) * 4#64).toNat / 4 = w.toNat + 3 + k.toNat := by
-  have hw : w.toNat < 2 ^ 32 := w.isLt
-  have hk : k.toNat < 2 ^ 32 := k.isLt
-  bv_omega
+    (((w.setWidth 64) + 3#64 + k.setWidth 64) * 4#64).toNat / 4 = w.toNat + 3 + k.toNat := by grind
 
 /-- Canonical FrameCalc WP proof for `kissat_match_ternary_clause`. -/
 public theorem kissat_match_ternary_clause_wp (Γ : Env) :
@@ -160,11 +155,7 @@ public theorem kissat_match_ternary_clause_wp (Γ : Env) :
                           have hw2_ar : w.toNat + 2 < ar.length := by omega
                           have hw2_m := bv32_w2_mul4 w
                           have hw2_m' : (w.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                              w.toNat + 2 := by
-                            have := w.isLt
-                            rw [Nat.mod_eq_of_lt (by omega : w.toNat + 2 < 2 ^ 64)]
-                            show (w.toNat + 2) * 4 % 2 ^ 64 / 4 = w.toNat + 2
-                            rw [Nat.mod_eq_of_lt (by omega)]; omega
+                              w.toNat + 2 := by grind
                           sym =>
                             fsteps_nogrp
                             ftactic =>

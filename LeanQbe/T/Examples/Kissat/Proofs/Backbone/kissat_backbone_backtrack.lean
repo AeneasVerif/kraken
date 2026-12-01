@@ -123,10 +123,7 @@ public theorem kissat_backbone_backtrack_wp (Γ : Env) :
               have hgt : saved.toNat < te_cur.toNat := by assumption
               have hte1_nat : (te_cur - 1#64).toNat = te_cur.toNat - 1 := by bv_omega
               have hte1_idx : (te_cur - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                  te_cur.toNat - 1 := by
-                rw [hte1_nat, show (4 : Nat) % 2 ^ 64 = 4 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-                omega
+                  te_cur.toNat - 1 := by grind
               have hul_in := hlits_in (te_cur.toNat - 1) (by omega) (by omega)
               have hul_l := hul_in.1
               have hulx_l := hul_in.2
@@ -134,16 +131,11 @@ public theorem kissat_backbone_backtrack_wp (Γ : Env) :
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  have hte1_mul : ((te_cur - 1#64) * 4#64).toNat / 4 = te_cur.toNat - 1 := by
-                    rw [BitVec.toNat_mul, hte1_nat, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
-                    omega
+                  have hte1_mul : ((te_cur - 1#64) * 4#64).toNat / 4 = te_cur.toNat - 1 := by grind
                   let ul := trl[((te_cur - 1#64) * 4#64).toNat / 4]'(by rw [hte1_mul]; omega)
-                  have hul_zext : (BitVec.setWidth 64 ul).toNat / 1 = ul.toNat := by
-                    rw [Nat.div_one, bv32_setWidth64_toNat]
+                  have hul_zext : (BitVec.setWidth 64 ul).toNat / 1 = ul.toNat := by grind
                   have hulx_zext :
-                      (BitVec.setWidth 64 (ul ^^^ 1#32)).toNat / 1 = ul.toNat ^^^ 1 := by
-                    rw [Nat.div_one, bv32_setWidth64_toNat, bv32_xor1_toNat]
+                      (BitVec.setWidth 64 (ul ^^^ 1#32)).toNat / 1 = ul.toNat ^^^ 1 := by grind
                   have hul_eq : ul.toNat = (trl[te_cur.toNat - 1]?.getD 0#32).toNat := by
                     simp only [ul, hte1_mul]
                     rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
@@ -168,8 +160,7 @@ public theorem kissat_backbone_backtrack_wp (Γ : Env) :
                            rw [← hste]
                            have hne_pk :
                                (vals'.set ul.toNat 0#8).set (ul.toNat ^^^ 1) 0#8 =
-                                 (vals'.set ul.toNat 0#8).set (ul ^^^ 1#32).toNat 0#8 := by
-                             rw [bv32_xor1_toNat]
+                                 (vals'.set ul.toNat 0#8).set (ul ^^^ 1#32).toNat 0#8 := by grind
                            rw [hne_pk]
                            framecalc⟩
           · ftactic =>

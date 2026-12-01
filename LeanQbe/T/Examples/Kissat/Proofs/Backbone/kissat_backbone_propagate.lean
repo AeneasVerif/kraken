@@ -34,8 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 
 private theorem bb_prop_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by grind
 
 private theorem bb_prop_hdr_congr_te {h : FullHdr} {te : BitVec 64} :
     h.CfgEq (h.set_trail_end te) := by
@@ -297,13 +296,10 @@ private theorem bb_prop_end_eq {vs_cur : ArrVals} {h : FullHdr}
       2 * not_lit.toNat := by rw [htr_p, ← hnl]; exact hsh
   have hi0 : ((BitVec.setWidth 64 (vs_cur.trail[
       prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat *
-      (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat := by
-    rw [hsh_raw, show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+      (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat := by grind
   have hi1 : (((BitVec.setWidth 64 (vs_cur.trail[
       prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat + 1) %
-      2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat + 1 := by
-    rw [hsh_raw, Nat.mod_eq_of_lt (by omega), show (4 : Nat) % 2 ^ 64 = 4 from rfl,
-      Nat.mod_eq_of_lt (by omega)]; omega
+      2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat + 1 := by grind
   have hv0 := hget (xs := vs_cur.watch_vec) (hi := hi0p) (hj := by omega) hi0
   have hv1 := hget (xs := vs_cur.watch_vec) (hi := hi1p) (hj := by omega) hi1
   rw [hv0, hv1, hend_nat, hoff_eq, hsz_eq]
@@ -418,9 +414,7 @@ private theorem bb_prop_watch_slice {F_cur : List (List Nat)} {h : FullHdr} {vs 
   have hsz_eq : sz.toNat = watchSize wvec not_lit.toNat := by
     rw [hsz, watchSize, List.getElem?_eq_getElem (by omega), Option.getD_some,
       bv32_setWidth64_toNat]
-  have hend_nat : end_.toNat = off.toNat + sz.toNat := by
-    rw [← hw_eq, ← hoff_eq, ← hsz_eq] at hwb
-    rw [hend, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  have hend_nat : end_.toNat = off.toNat + sz.toNat := by grind
   have hwb_cap : watchOff wvec not_lit.toNat + watchSize wvec not_lit.toNat ≤ h.wcap.toNat := by
     rw [← hw_eq] at hwb; omega
   have hend_le : end_.toNat ≤ h.wcap.toNat := by rw [hend_nat, hoff_eq, hsz_eq]; exact hwb_cap
@@ -649,11 +643,7 @@ private theorem bb_prop_bin_push_grp
       bb_prop_idx4 te_i (by omega)
     have hot_sh :
         ((BitVec.setWidth 64 (ot_raw >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) =
-          ot_raw.toNat / 2 := by
-      have h1 := bv32_lshr1_toNat ot_raw; have h32 := ot_raw.isLt
-      rw [bv32_setWidth64_toNat, h1, show (4 : Nat) % 2 ^ 64 = 4 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
-      omega
+          ot_raw.toNat / 2 := by grind
     have hot_mv : ot_raw.toNat < 2 * h.max_vars.toNat := Nat.lt_of_lt_of_le hot_lt (by omega)
     have hot1_mv : (ot_raw.toNat ^^^ 1) < 2 * h.max_vars.toNat :=
       Nat.lt_of_lt_of_le (litNeg_lt_two_mul hot_lt) (by omega)
@@ -670,10 +660,7 @@ private theorem bb_prop_bin_push_grp
           have hpush := bb_prop_loopInv_push hpre hinv_i hprop_ge hprop_lt_i hlit_i hnl hot_lt
             hot_0 hte_lt hent
           have hte1 : (te_i + 1#64).toNat = te_i.toNat + 1 := by bv_omega
-          have hte_mul : (te_i * 4#64).toNat / 4 = te_i.toNat := by
-            rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
-            omega
+          have hte_mul : (te_i * 4#64).toNat / 4 = te_i.toNat := by grind
           have hsh1 : (ot_raw >>> 1).toNat = ot_raw.toNat / 2 := bv32_lshr1_toNat ot_raw
           have hhdr_te :
               (h.set_trail_end te_i).set_trail_end (te_i + 1#64) =
@@ -752,10 +739,7 @@ public theorem kissat_backbone_propagate_wp (Γ : Env) :
                 fstep
                 fstep
                 ftactic =>
-                  have hprop_mul : (prop * 4#64).toNat / 4 = prop.toNat := by
-                    rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
-                    omega
+                  have hprop_mul : (prop * 4#64).toNat / 4 = prop.toNat := by grind
                   let lit := vs_cur.trail[(prop * 4#64).toNat / 4]'(by rw [hprop_mul]; omega)
                   have hlit_eq : vs_cur.trail[prop.toNat]?.getD 0#32 = lit := by
                     simp only [lit, hprop_mul]
@@ -772,19 +756,10 @@ public theorem kissat_backbone_propagate_wp (Γ : Env) :
                     bv64_shl1_sext (by rw [bv32_setWidth64_toNat]; omega)
                   have hnl0_idx :
                       ((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32).toNat *
-                        (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat := by
-                    rw [hsh1, show (4 : Nat) % 2 ^ 64 = 4 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]; omega
+                        (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat := by grind
                   have hnl1_idx :
                       (((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32) +
-                        1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat + 1 := by
-                    have h2 :
-                        (((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32) +
-                          1#64).toNat = 2 * not_lit.toNat + 1 := by
-                      rw [BitVec.toNat_add, hsh1, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rw [h2, show (4 : Nat) % 2 ^ 64 = 4 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]; omega
+                        1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat + 1 := by grind
                   have hnl0_idx' := hnl0_idx
                   have hnl1_idx' := hnl1_idx
                   dsimp only [not_lit, lit] at hnl0_idx' hnl1_idx'
@@ -1040,16 +1015,7 @@ public theorem kissat_backbone_propagate_wp (Γ : Env) :
                           ftactic =>
                             have h0 :
                                 ((BitVec.setWidth 64 not_lit) <<< 1#64 * 4#64).toNat / 4 =
-                                  2 * not_lit.toNat := by
-                              have hsh0 :
-                                  ((BitVec.setWidth 64 not_lit) <<< 1#64).toNat =
-                                    2 * not_lit.toNat := by
-                                rw [show (1#64 : BitVec 64) = BitVec.signExtend 64 1#32 from by
-                                  decide]
-                                exact hsh1
-                              rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                hsh0, Nat.mod_eq_of_lt (by omega)]
-                              omega
+                                  2 * not_lit.toNat := by grind
                             have hnl_wv : 2 * not_lit.toNat < vs_cur.watch_vec.length := by omega
                             dsimp only [not_lit, lit] at h0 hnl_wv
                             have hget : ∀ {xs : List (BitVec 32)} {i j : Nat} {hi : i < xs.length}

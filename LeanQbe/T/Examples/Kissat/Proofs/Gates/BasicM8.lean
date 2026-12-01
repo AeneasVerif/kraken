@@ -51,60 +51,30 @@ public theorem findIfThenElseGateSpec_xfree : findIfThenElseGateSpec.XFree := by
 /-! ## 2. Pure BitVec & Indexing Helpers -/
 
 public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+    (x.setWidth 64).toNat = x.toNat := by grind
 
 public theorem bv32_xor1_toNat (x : BitVec 32) :
-    (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
-  rw [BitVec.toNat_xor, show (1#32 : BitVec 32).toNat = 1 from rfl]
+    (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by grind
 
 public theorem nat_xor1_lt {a n : Nat} (ha : a < 2 * n) : a ^^^ 1 < 2 * n := by
   have hparity : (a ^^^ 1) = if a % 2 = 0 then a + 1 else a - 1 := by
-    apply Nat.eq_of_testBit_eq
-    intro k
-    cases k with
-    | zero =>
-      simp only [Nat.testBit_zero]
-      by_cases hp : a % 2 = 0 <;> simp [hp, Nat.add_mod] <;> omega
-    | succ k' =>
-      rw [Nat.testBit_xor, Nat.testBit_succ, show (1 : Nat).testBit (k' + 1) = false from by
-        rw [Nat.testBit_succ]; simp, Bool.xor_false]
-      by_cases hp : a % 2 = 0 <;> simp [hp]
-      · rw [Nat.testBit_succ, show (a + 1) / 2 = a / 2 by omega, ← Nat.testBit_succ]
-      · rw [Nat.testBit_succ, show (a - 1) / 2 = a / 2 by omega, ← Nat.testBit_succ]
+    apply Nat.eq_of_testBit_eq; intro k; cases k <;> grind
   rw [hparity]
   split <;> omega
 
 public theorem bv32_pl_nl_eq (v : BitVec 32) (hv : 2 * v.toNat + 1 < 2 ^ 32) :
     (v <<< (1 : Nat)).toNat = 2 * v.toNat ∧
     ((v <<< (1 : Nat)) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-  have h1 : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have h1 : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by grind
   have h2 : ((v <<< (1 : Nat)) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-    rw [BitVec.toNat_or, h1, show (1#32 : BitVec 32).toNat = 1 from rfl]
-    apply Nat.eq_of_testBit_eq; intro i
-    cases i with
-    | zero =>
-      rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero, Nat.mul_mod_right]
-      simp [show (2 * v.toNat + 1) % 2 = 1 by omega]
-    | succ j =>
-      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-      simp [Nat.mul_add_div (by omega : 0 < 2)]
+    rw [BitVec.toNat_or, h1]; apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
   exact ⟨h1, h2⟩
 
 public theorem m8_mask_idx_lo (base idx : BitVec 32)
     (hb : base = 4002#32 ∨ base = 4066#32) (hi : idx.toNat < 2001) :
     (base + (idx >>> (5 : Nat))).toNat = base.toNat + idx.toNat / 32 ∧
     4002 ≤ (base + (idx >>> (5 : Nat))).toNat ∧
-    (base + (idx >>> (5 : Nat))).toNat < 4130 := by
-  have hsh : (idx >>> (5 : Nat)).toNat = idx.toNat / 32 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  have hlt : base.toNat + idx.toNat / 32 < 4130 := by
-    rcases hb with rfl | rfl <;> simp only [BitVec.toNat_ofNat] <;> omega
-  have hge : 4002 ≤ base.toNat + idx.toNat / 32 := by
-    rcases hb with rfl | rfl <;> simp only [BitVec.toNat_ofNat] <;> omega
-  rw [BitVec.toNat_add, hsh, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨rfl, hge, hlt⟩
+    (base + (idx >>> (5 : Nat))).toNat < 4130 := by grind
 
 /-! ## 3. `ScrFrame`, `LitMarkClear`, and `GateEntryOk` Helpers -/
 
@@ -160,15 +130,11 @@ public theorem m8_setMaskBit_var_wp {τ : List Ty} (Γ : Env) (pScr : BitVec 64)
     wp Γ Q X (m8SetMaskBitVarExpr pScr base idx k) m := by
   have hlen : scr.length = scr0.length := hfr0.1
   have hm_idx := m8_mask_idx_lo base idx hbase hidx_lt
-  have hz1 : ((base + (idx >>> (5 : Nat))).setWidth 64).toNat =
-      base.toNat + idx.toNat / 32 := by
-    rw [bv32_setWidth64_toNat]; exact hm_idx.1
+  have hz1 : ((base + (idx >>> (5 : Nat))).setWidth 64).toNat = base.toNat + idx.toNat / 32 := by
+    grind
   have hz2 : (((base + (idx >>> (5 : Nat))).setWidth 64) * 4#64).toNat / 4 =
-      base.toNat + idx.toNat / 32 := by
-    have hlt_b : base.toNat + idx.toNat / 32 < 4130 := hm_idx.1 ▸ hm_idx.2.2
-    rw [BitVec.toNat_mul, hz1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-  have hoff_lt : (base + (idx >>> (5 : Nat))).toNat < scr.length := by
-    have := hm_idx.2.2; omega
+      base.toNat + idx.toNat / 32 := by grind
+  have hoff_lt : (base + (idx >>> (5 : Nat))).toNat < scr.length := by grind
   unfold m8SetMaskBitVarExpr
   sym => fsteps_nogrp; ftactic =>
   rename_i m' scr' hscr' _ hm'
