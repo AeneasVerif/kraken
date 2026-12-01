@@ -32,9 +32,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 
 /-- 64-bit left shift by `2` equals multiplication by `4` below `2 ^ 64`. -/
 public theorem bv64_shl2_toNat {x : BitVec 64} (h : 4 * x.toNat < 2 ^ 64) :
-    (x <<< (2 : Nat)).toNat = 4 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show 2 ^ 2 = 4 from rfl, Nat.mul_comm,
-    Nat.mod_eq_of_lt h]
+    (x <<< (2 : Nat)).toNat = 4 * x.toNat := by grind
 
 /-- 64-bit left shift by `2` with explicit `2#64` exponent. -/
 public theorem bv64_shl2_bv_toNat {x : BitVec 64} (h : 4 * x.toNat < 2 ^ 64) :
@@ -44,27 +42,16 @@ public theorem bv64_shl2_bv_toNat {x : BitVec 64} (h : 4 * x.toNat < 2 ^ 64) :
 /-- Unmapping a packed new literal `2 * nv + p` recovers `2 * inv[nv] + p`. -/
 public theorem compactUnmapLit_pair {inv : List (BitVec 32)} {nv ov p : Nat}
     (h : (inv[nv]?.getD 0#32).toNat = ov) (hp : p < 2) :
-    compactUnmapLit inv (2 * nv + p) = 2 * ov + p := by
-  unfold compactUnmapLit
-  rw [show (2 * nv + p) / 2 = nv by omega, show (2 * nv + p) % 2 = p by omega, h]
+    compactUnmapLit inv (2 * nv + p) = 2 * ov + p := by grind [compactUnmapLit]
 
 /-- Injectivity of `inv` from `CompactBijOk`. -/
 public theorem compactBijOk_inv_inj {old_cv ncv : Nat} {vals : List (BitVec 8)}
     {map inv : List (BitVec 32)} (h : CompactBijOk old_cv ncv vals map inv)
     {nv1 nv2 : Nat} (h1 : nv1 < ncv) (h2 : nv2 < ncv)
     (heq : (inv[nv1]?.getD 0#32).toNat = (inv[nv2]?.getD 0#32).toNat) : nv1 = nv2 := by
-  obtain ⟨ov1, hov1, _, _, hi1, hm1⟩ := h.inv_ok nv1 h1
-  obtain ⟨ov2, hov2, _, _, hi2, hm2⟩ := h.inv_ok nv2 h2
-  have hlt1 : ov1 < 2 ^ 32 := by have := h.old_cv_lt; omega
-  have hlt2 : ov2 < 2 ^ 32 := by have := h.old_cv_lt; omega
-  rw [hi1, hi2, Option.getD_some, Option.getD_some, bv32_ofNat_toNat hlt1,
-    bv32_ofNat_toNat hlt2] at heq
-  subst heq
-  rw [hm1] at hm2
-  have htn := congrArg BitVec.toNat (Option.some.inj hm2)
-  have hnl1 : nv1 < 2 ^ 32 := by have := h.ncv_le; have := h.old_cv_lt; omega
-  have hnl2 : nv2 < 2 ^ 32 := by have := h.ncv_le; have := h.old_cv_lt; omega
-  rwa [bv32_ofNat_toNat hnl1, bv32_ofNat_toNat hnl2] at htn
+  obtain ⟨ov1, _, _, _, hi1, hm1⟩ := h.inv_ok nv1 h1
+  obtain ⟨ov2, _, _, _, hi2, hm2⟩ := h.inv_ok nv2 h2
+  have := h.old_cv_lt; have := h.ncv_le; grind
 
 /-- Relocates a `CompactPreBinSliceOk` proof across equal slice contents in `wstk`. -/
 public theorem compactPreBinSliceOk_relocate {ncv : Nat} {inv : List (BitVec 32)}
@@ -136,39 +123,14 @@ public theorem compactBins_zero_slice_layout {cmax cv wlen : Nat}
     (∀ j, j ≠ l → watchOff wvec' j = watchOff wvec j ∧ watchSize wvec' j = watchSize wvec j) ∧
     WatchStackLayout cv wlen wvec' wstk := by
   intro wvec'
-  have h2l_lt : 2 * l < wvec.length := by omega
-  have hoff'_l : watchOff wvec' l = 0 := by
-    unfold watchOff wvec'
-    rw [List.getElem?_set_self h2l_lt, Option.getD_some]; rfl
-  have hsz'_l : watchSize wvec' l = 0 := by
-    unfold watchSize wvec'
-    rw [List.getElem?_set_ne (by omega)]; exact hsz0
-  have hne_eq : ∀ j, j ≠ l →
-      watchOff wvec' j = watchOff wvec j ∧ watchSize wvec' j = watchSize wvec j := fun j hj => by
-    unfold watchOff watchSize wvec'
-    constructor <;> rw [List.getElem?_set_ne (by omega)]
-  refine ⟨hoff'_l, hsz'_l, hne_eq,
-    ⟨fun j hj => by
-       by_cases hjl : j = l
-       · subst hjl; rw [hoff'_l, hsz'_l]; exact Nat.zero_le _
-       · obtain ⟨ho, hs⟩ := hne_eq j hjl; rw [ho, hs]; exact hlay.bounds j hj,
-     fun j hj hp => by
-       by_cases hjl : j = l
-       · subst hjl; rw [hsz'_l] at hp; omega
-       · obtain ⟨ho, hs⟩ := hne_eq j hjl; rw [ho]; rw [hs] at hp; exact hlay.pos_off j hj hp,
-     fun j1 j2 h1 h2 hne hp1 hp2 => by
-       by_cases hj1 : j1 = l
-       · subst hj1; rw [hsz'_l] at hp1; omega
-       · by_cases hj2 : j2 = l
-         · subst hj2; rw [hsz'_l] at hp2; omega
-         · obtain ⟨ho1, hs1⟩ := hne_eq j1 hj1; obtain ⟨ho2, hs2⟩ := hne_eq j2 hj2
-           rw [ho1, hs1, ho2, hs2]; rw [hs1] at hp1; rw [hs2] at hp2
-           exact hlay.disjoint j1 j2 h1 h2 hne hp1 hp2,
-     fun j hj idx hi => by
-       by_cases hjl : j = l
-       · subst hjl; rw [hsz'_l] at hi; omega
-       · obtain ⟨ho, hs⟩ := hne_eq j hjl; rw [ho]; rw [hs] at hi
-         exact hlay.no_sentinel j hj idx hi⟩⟩
+  have := hlay.bounds; have := hlay.pos_off; have := hlay.disjoint; have := hlay.no_sentinel
+  refine ⟨by grind [watchOff], by grind [watchSize], fun j hj => by grind [watchOff, watchSize],
+    ⟨?_, ?_, ?_, ?_⟩⟩
+  · intro j hj; by_cases hjl : j = l <;> grind [watchOff, watchSize]
+  · intro j hj hp; by_cases hjl : j = l <;> grind [watchOff, watchSize]
+  · intro j1 j2 h1 h2 hne hp1 hp2
+    by_cases hj1 : j1 = l <;> by_cases hj2 : j2 = l <;> grind [watchOff, watchSize]
+  · intro j hj idx hi; by_cases hjl : j = l <;> grind [watchOff, watchSize]
 
 private theorem compactPreBinSliceOk_ne_sentinel {ncv : Nat} {inv : List (BitVec 32)}
     {F_cur : List (List Nat)} {wstk : List (BitVec 32)} {l p rem : Nat}
@@ -209,29 +171,12 @@ public theorem compactBins_finish_lit {cmax wcap cv wlen ncv l q : Nat}
     dsimp only [wvecG]; split <;> simp [hwv]
   have hdiff_lt32 : q - off0 < 2 ^ 32 := by omega
   have hoff_l : watchOff wvecG l = if q = off0 then 0 else off0 := by
-    unfold watchOff; dsimp only [wvecG]
-    by_cases hq0 : q = off0
-    · simp only [hq0, ↓reduceIte]
-      rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega), Option.getD_some]
-      rfl
-    · simp only [hq0, ↓reduceIte]
-      rw [List.getElem?_set_ne (by omega)]; rfl
+    by_cases hq0 : q = off0 <;> grind [watchOff]
   have hsz_l : watchSize wvecG l = q - off0 := by
-    unfold watchSize; dsimp only [wvecG]
-    by_cases hq0 : q = off0
-    · simp only [hq0, ↓reduceIte, Nat.sub_self]
-      rw [List.getElem?_set_self (by simp [hwv]; omega), Option.getD_some]; rfl
-    · simp only [hq0, ↓reduceIte]
-      rw [List.getElem?_set_self (by omega), Option.getD_some, bv32_ofNat_toNat hdiff_lt32]
+    by_cases hq0 : q = off0 <;> grind [watchSize]
   have hoth_off : ∀ ol, ol ≠ l →
       watchOff wvecG ol = watchOff wvec ol ∧ watchSize wvecG ol = watchSize wvec ol :=
-    fun ol hne => by
-      unfold watchOff watchSize; dsimp only [wvecG]
-      by_cases hq0 : q = off0
-      · simp only [hq0, ↓reduceIte]
-        constructor <;> rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-      · simp only [hq0, ↓reduceIte]
-        constructor <;> rw [List.getElem?_set_ne (by omega)]
+    fun ol hne => by grind [watchOff, watchSize]
   have hws_oth : ∀ ol < 2 * cv, ol ≠ l → ∀ idx < watchSize wvec ol,
       wstkK[watchOff wvec ol + idx]? = wstk[watchOff wvec ol + idx]? := by
     intro ol hol hne idx hidx
@@ -468,10 +413,8 @@ public theorem compactBins_finalize {old_cv ncv wlen : Nat} {vals : List (BitVec
   refine ⟨hlay2, fun l h1 h2 => (hhi l h1 h2).2, fun l hl' => ?_⟩
   obtain ⟨ov, hov, hinv, ho, hsz⟩ := hov_of l hl'
   rw [ho, hsz]
-  have hov32 : ov < 2 ^ 32 := by have := hbij.old_cv_lt; omega
   have hum : compactUnmapLit inv l = 2 * ov + l % 2 := by
-    unfold compactUnmapLit
-    rw [hinv, Option.getD_some, bv32_ofNat_toNat hov32]
+    unfold compactUnmapLit; rw [hinv, Option.getD_some]; have := hbij.old_cv_lt; grind
   exact compactPreBinSliceOk_toUnmap hum (hpre (2 * ov + l % 2) (by omega))
 
 /-- Relocates `WatchSliceOk` over `wstk`. -/

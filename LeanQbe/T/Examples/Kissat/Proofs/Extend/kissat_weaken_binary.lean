@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Extend
 
@@ -62,16 +62,8 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
                 · ftactic =>
                     exact hQ false h.extend_len ext m rfl hel (fun _ _ => rfl) (by framecalc)
                 · ftactic =>
-                    have hfit : h.extend_len.toNat + need.toNat ≤ h.extend_cap.toNat := by
-                      have h1 : need.toNat ≤ (2 ^ 64 - h.extend_len.toNat + h.extend_cap.toNat) %
-                          2 ^ 64 := Nat.not_lt.mp (by assumption)
-                      rw [Nat.mod_eq_sub_mod (by omega)] at h1
-                      rw [show 2 ^ 64 - h.extend_len.toNat + h.extend_cap.toNat - 2 ^ 64 =
-                          h.extend_cap.toNat - h.extend_len.toNat by omega] at h1
-                      rw [Nat.mod_eq_of_lt (by omega)] at h1
-                      omega
-                    have hi0 : h.extend_len.toNat < ext.length := by
-                      rw [hex]; cases skip_ot <;> simp at hneed_nat <;> omega
+                    have hfit : h.extend_len.toNat + need.toNat ≤ h.extend_cap.toNat := by grind
+                    have hi0 : h.extend_len.toNat < ext.length := by grind
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -88,7 +80,7 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
                             fsteps
                             ftactic =>
                               refine hQ true (h.extend_len + need) ext1 _ hext1
-                                (by bv_omega) hpres ?_
+                                (by grind) hpres ?_
                               framecalc
                         · intro Jw hJw
                           sym =>
@@ -98,8 +90,7 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
                                   (ext.set ((h.extend_len * 4#64).toNat / 4)
                                     ((blkLit &&& 0x7FFFFFFF#32) ||| 0x80000000#32))
                                   _ ⟨by simp [hex], ?_, ?_⟩
-                                · intro i hi
-                                  rw [List.getElem?_set_ne (by bv_omega)]
+                                · intro i hi; rw [List.getElem?_set_ne (by grind)]
                                 · framecalc
                             · ftactic =>
                                 refine hJw
@@ -109,8 +100,8 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
                                     (other &&& 0x7FFFFFFF#32))
                                   _ ⟨by simp [hex], ?_, ?_⟩
                                 · intro i hi
-                                  rw [List.getElem?_set_ne (by bv_omega),
-                                    List.getElem?_set_ne (by bv_omega)]
+                                  rw [List.getElem?_set_ne (by grind),
+                                    List.getElem?_set_ne (by grind)]
                                 · framecalc
             · intro Jn hJn
               sym =>
