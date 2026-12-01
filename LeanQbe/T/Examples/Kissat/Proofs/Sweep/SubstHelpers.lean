@@ -421,12 +421,13 @@ public structure ElsState (as : List ArrayFieldTag) (F0 : CNF Nat) (F_cur : List
   lens : ArrLensOk h as vs
   unowned : ∀ a, a ∉ as → vs a = vs0 a
   repr : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr
+  refs : arenaClauseRefs vs.arena h.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat
 
 public theorem elsState_refl {as : List ArrayFieldTag} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 : FullHdr} {vs0 : ArrVals} (hb : SweepHdrBounds h0) (hi : SweepDenseInvW F0 F_cur h0 vs0)
     (hl : ArrLensOk h0 as vs0) (hr : CongReprInv F_cur (2 * h0.cur_vars.toNat) vs0.repr) :
     ElsState as F0 F_cur h0 vs0 h0 vs0 :=
-  ⟨SweepDenseFrame.refl hi.cur_level_zero, rfl, rfl, hb, hi, hl, fun _ _ => rfl, hr⟩
+  ⟨SweepDenseFrame.refl hi.cur_level_zero, rfl, rfl, hb, hi, hl, fun _ _ => rfl, hr, rfl⟩
 
 public theorem elsState_set_oom {as : List ArrayFieldTag} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState as F0 F_cur h0 vs0 h vs) (v : BitVec 64) :
@@ -439,7 +440,8 @@ public theorem elsState_set_oom {as : List ArrayFieldTag} {F0 : CNF Nat} {F_cur 
       st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
     lens := arrLensOk_congr_hdr rfl st.lens
     unowned := st.unowned
-    repr := st.repr }
+    repr := st.repr
+    refs := st.refs }
 
 public theorem elsState_set_inconsistent {as : List ArrayFieldTag} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -453,7 +455,8 @@ public theorem elsState_set_inconsistent {as : List ArrayFieldTag} {F0 : CNF Nat
       (fun _ => huns) rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
     lens := arrLensOk_congr_hdr rfl st.lens
     unowned := st.unowned
-    repr := st.repr }
+    repr := st.repr
+    refs := st.refs }
 
 public theorem elsState_set_repr {as : List ArrayFieldTag} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState as F0 F_cur h0 vs0 h vs)
@@ -469,7 +472,8 @@ public theorem elsState_set_repr {as : List ArrayFieldTag} {F0 : CNF Nat} {F_cur
     lens := fun a ha => by cases a <;> first | exact hlen | exact st.lens _ ha
     unowned := fun a ha => by
       cases a <;> first | exact absurd hmem ha | exact st.unowned _ ha
-    repr := hrepr' }
+    repr := hrepr'
+    refs := st.refs }
 
 public theorem elsState_set_repr_lm_tmp {as : List ArrayFieldTag} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -492,7 +496,8 @@ public theorem elsState_set_repr_lm_tmp {as : List ArrayFieldTag} {F0 : CNF Nat}
     unowned := fun a ha => by
       cases a <;> first
         | exact absurd hr ha | exact absurd hlm ha | exact absurd htmp ha | exact st.unowned _ ha
-    repr := hrepr' }
+    repr := hrepr'
+    refs := st.refs }
 
 public theorem elsState_set_sweep_flags_repr {as : List ArrayFieldTag} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -512,7 +517,8 @@ public theorem elsState_set_sweep_flags_repr {as : List ArrayFieldTag} {F0 : CNF
       cases a <;> first | exact hfl_len | exact hr_len | exact st.lens _ ha
     unowned := fun a ha => by
       cases a <;> first | exact absurd hfl_m ha | exact absurd hr_m ha | exact st.unowned _ ha
-    repr := hrepr' }
+    repr := hrepr'
+    refs := st.refs }
 
 public theorem elsState_markGarb {as : List ArrayFieldTag} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -544,7 +550,8 @@ public theorem elsState_markGarb {as : List ArrayFieldTag} {F0 : CNF Nat}
         | _ => exact st.lens _ ha
       unowned := fun a ha => by
         cases a <;> first | exact absurd har_m ha | exact st.unowned _ ha
-      repr := st.repr }
+      repr := st.repr
+      refs := hrefs.trans st.refs }
 
 public theorem elsState_update_arena {as : List ArrayFieldTag} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -570,7 +577,8 @@ public theorem elsState_update_arena {as : List ArrayFieldTag} {F0 : CNF Nat}
         | _ => exact st.lens _ ha
       unowned := fun a ha => by
         cases a <;> first | exact absurd har_m ha | exact st.unowned _ ha
-      repr := st.repr }
+      repr := st.repr
+      refs := hrefs.trans st.refs }
 
 public theorem elsState_watchPop {as : List ArrayFieldTag} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -612,7 +620,8 @@ public theorem elsState_watchPop {as : List ArrayFieldTag} {F0 : CNF Nat}
         | _ => exact st.lens _ ha
       unowned := fun a ha => by
         cases a <;> first | exact absurd hwv_m ha | exact st.unowned _ ha
-      repr := st.repr }
+      repr := st.repr
+      refs := st.refs }
 
 public theorem elsState_watchCompact {as : List ArrayFieldTag} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -660,7 +669,8 @@ public theorem elsState_watchCompact {as : List ArrayFieldTag} {F0 : CNF Nat}
         | _ => exact st.lens _ ha
       unowned := fun a ha => by
         cases a <;> first | exact absurd hwv_m ha | exact absurd hws_m ha | exact st.unowned _ ha
-      repr := st.repr }
+      repr := st.repr
+      refs := st.refs }
 
 /-! ## 4. Small-Footprint `ArrSet` Callee Wrappers -/
 
@@ -773,7 +783,8 @@ public theorem els_call_assign_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
     rw [hrepr_eq]; exact st.repr
   have st' : ElsState as F0 F_cur h0 vs0 h' vs' :=
-    ⟨st.frame.trans hfrStep, st.cur_vars, st.fuel, hb', hinv', hlen', hun', hrepr'⟩
+    ⟨st.frame.trans hfrStep, st.cur_vars, st.fuel, hb', hinv', hlen', hun', hrepr',
+     by rw [show vs'.arena = vs.arena from hpost.unowned_eq .arena (by decide)]; exact st.refs⟩
   obtain ⟨_, h2⟩ := arrSet_carve_sub_congr (h := h) (h' := h') hsub hnd hnd_au rfl hpost.unowned_eq
   have hrest_eq : ArrSet h (as.filter (· ∉ assignUnitArrs)) vs =
       ArrSet h' (as.filter (· ∉ assignUnitArrs)) vs' := by
@@ -836,7 +847,8 @@ public theorem els_call_add_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
     rw [hrepr_eq]; exact st.repr
   have st' : ElsState as F0 F_cur h0 vs0 h' vs' :=
-    ⟨st.frame.trans hfrStep, st.cur_vars, st.fuel, hb', hinv', hlen', hun', hrepr'⟩
+    ⟨st.frame.trans hfrStep, st.cur_vars, st.fuel, hb', hinv', hlen', hun', hrepr',
+     by rw [show vs'.arena = vs.arena from hpost.unowned_eq .arena (by decide)]; exact st.refs⟩
   obtain ⟨_, h2⟩ := arrSet_carve_sub_congr (h := h) (h' := h') hsub hnd hnd_ab rfl hpost.unowned_eq
   have hrest_eq : ArrSet h (as.filter (· ∉ addBinArrs)) vs =
       ArrSet h' (as.filter (· ∉ addBinArrs)) vs' := by
@@ -917,7 +929,8 @@ public theorem els_call_push_watch_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {
         cases a <;> first | exact hwv_l' | exact hws_l' | exact hwsrt_l' | exact st.lens _ ha
       unowned := fun a ha => by
         cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
-      repr := st.repr }
+      repr := st.repr
+      refs := st.refs }
   have hcarve' := ArrSet.carve (h := h') (as := sweepElsArArrs) (vs := vs')
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
   simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
@@ -952,10 +965,10 @@ public theorem els_call_substitute_arena {Γ : Env} {rs : List Ty} {Q : Post rs}
         (Arg.var hp, Arg.var cr, Arg.var rl, ()) k) m := by
   refine wp_call_of_spec _ k (hElsAr (hp, cr, rl, ()) m _ X ?_)
   refine ⟨h, F0, F_cur, vs, R, st.bounds, st.inv, st.lens, hcr, hrl, st.repr, hm, ?_⟩
-  intro ok h' vs' m' hfr' hcv' hfl' hb' hinv' hlen' hun' hrepr' hfail' hm'
+  intro ok h' vs' m' hfr' hcv' hfl' hb' hinv' hlen' hun' hrefs' hrepr' hfail' hm'
   exact hk ok h' vs' m'
     ⟨st.frame.trans hfr', hcv'.trans st.cur_vars, hfl'.trans st.fuel, hb', hinv', hlen',
-     fun a ha => (hun' a ha).trans (st.unowned a ha), hrepr'⟩ hfail' hm'
+     fun a ha => (hun' a ha).trans (st.unowned a ha), hrepr', hrefs'.trans st.refs⟩ hfail' hm'
 
 /-- Wrapper for `kissat_sweep_substitute_literal(hp, l, rl)` over `sweepDenseElsArrs`. -/
 public theorem els_call_substitute_literal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -984,7 +997,7 @@ public theorem els_call_substitute_literal {Γ : Env} {rs : List Ty} {Q : Post r
     ArrSet h (sweepDenseElsArrs.filter (· ∉ sweepElsArArrs)) vs ⋆ R,
     st.bounds, st.inv, arrLensOk_subset sweepElsArArrs_sub_sweepDenseEls st.lens,
     hl, hrl, heqv, st.repr, sep_carve_sub.mp hm, ?_⟩
-  intro ok h' vs' m' hfr' hcv' hfl' hb' hinv' hlen' hun' hrepr' hfail' hm'
+  intro ok h' vs' m' hfr' hcv' hfl' hb' hinv' hlen' hun' hrefs' hrepr' hfail' hm'
   have hlen_all : ArrLensOk h' sweepDenseElsArrs vs' :=
     arrLensOk_merge hfr'.hdr.cfg st.lens hlen' hun'
   have hun_all : ∀ a, a ∉ sweepDenseElsArrs → vs' a = vs0 a := fun a ha =>
@@ -1000,7 +1013,7 @@ public theorem els_call_substitute_literal {Γ : Env} {rs : List Ty} {Q : Post r
     exact (hun' a (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)).symm
   refine hk ok h' vs' m'
     ⟨st.frame.trans hfr', hcv'.trans st.cur_vars, hfl'.trans st.fuel, hb', hinv', hlen_all,
-     hun_all, hrepr'⟩ hws2 hfail' ?_
+     hun_all, hrepr', hrefs'.trans st.refs⟩ hws2 hfail' ?_
   rw [h2, ← hrest_eq]
   exact sep_carve_sub.mpr hm'
 
@@ -1086,7 +1099,8 @@ public theorem els_call_dense_propagate {Γ : Env} {rs : List Ty} {Q : Post rs} 
     exact (hout a (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)).symm
   refine hk ok h' vsm m'
     ⟨st.frame.trans hfrStep, hfr'.hdr.cur_vars.trans st.cur_vars, hfr'.fuel.trans st.fuel,
-     sweepHdrBounds_of_denseProp st.bounds hfr' hb', hinv', hlen_all, hun_all, hrepr'⟩
+     sweepHdrBounds_of_denseProp st.bounds hfr' hb', hinv', hlen_all, hun_all, hrepr',
+     hfr'.arena_refs.trans st.refs⟩
     rfl hfail' ?_
   rw [h2, hArr, ← hrest_eq]
   exact sep_carve_sub.mpr hm'

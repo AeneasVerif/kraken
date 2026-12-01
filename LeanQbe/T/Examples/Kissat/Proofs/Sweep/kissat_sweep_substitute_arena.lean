@@ -502,11 +502,13 @@ private theorem elsAr_ret {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 
       SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
       SweepHdrBounds h' → SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepElsArArrs vs' →
       (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (ok, ()) m') :
     Q (ok, ()) mR :=
-  hQ ok hR vsR mR st.frame st.cur_vars st.fuel st.bounds st.inv st.lens st.unowned st.repr hf hmR
+  hQ ok hR vsR mR st.frame st.cur_vars st.fuel st.bounds st.inv st.lens st.unowned st.refs st.repr
+    hf hmR
 
 private theorem elsAr_take1_map : ∀ (xs : List (BitVec 32)) (h : 0 < xs.length),
     (xs.take 1).map BitVec.toNat = [(xs[0]'h).toNat]
@@ -658,6 +660,7 @@ private theorem elsAr_garb_wp (Γ : Env)
       SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
       SweepHdrBounds h' → SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepElsArArrs vs' →
       (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (ok, ()) m') :
@@ -810,6 +813,7 @@ private theorem elsAr_rewrite_wp (Γ : Env)
       SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
       SweepHdrBounds h' → SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepElsArArrs vs' →
       (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (ok, ()) m') :

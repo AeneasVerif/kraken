@@ -126,12 +126,13 @@ private theorem denseEls_ret {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitV
       ArrLensOk h' sweepDenseElsArrs vs' →
       (∀ a : ArrayFieldTag, a ∉ sweepDenseElsArrs → vs' a = vs0 a) →
       vs'.work_stk2 = vs0.work_stk2 →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepDenseElsArrs vs' ⋆ R) m' → Q (ok, ()) m') :
     Q (ok, ()) m :=
-  hQ ok h vs m st.frame st.cur_vars st.fuel st.bounds st.inv st.lens st.unowned hws2 st.repr
-    hfail hm
+  hQ ok h vs m st.frame st.cur_vars st.fuel st.bounds st.inv st.lens st.unowned hws2 st.refs
+    st.repr hfail hm
 
 private theorem denseEls_sext32_eq_iff (a b : BitVec 8) :
     BitVec.signExtend 32 a = BitVec.signExtend 32 b ↔ a = b := by
@@ -241,6 +242,7 @@ private theorem denseEls_merge_wp (Γ : Env)
       ArrLensOk h' sweepDenseElsArrs vs' →
       (∀ a : ArrayFieldTag, a ∉ sweepDenseElsArrs → vs' a = vs0 a) →
       vs'.work_stk2 = vs0.work_stk2 →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepDenseElsArrs vs' ⋆ R) m' → Q (ok, ()) m')

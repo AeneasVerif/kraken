@@ -98,11 +98,13 @@ private theorem elsLit_ret {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec
       SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
       SweepHdrBounds h' → SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepElsArArrs vs' →
       (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (ok, ()) m') :
     Q (ok, ()) m :=
-  hQ ok h vs m st.frame st.cur_vars st.fuel st.bounds st.inv st.lens st.unowned st.repr hfail hm
+  hQ ok h vs m st.frame st.cur_vars st.fuel st.bounds st.inv st.lens st.unowned st.refs st.repr
+    hfail hm
 
 private theorem elsLit_denseWatches {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} (st : ElsState sweepElsArArrs F0 F_cur h0 vs0 h vs) :
