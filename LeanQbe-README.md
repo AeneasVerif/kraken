@@ -80,7 +80,7 @@ distinguishing **Assembly (closed `∀ Host`)**, **Assembly (guest-parametric / 
 | **WebAssembly SFI Sandbox (`WasmSfi`)** | **QBE** universal + **Assembly** closed (`∀ Host`) | Core, x86-64, Arm64 | Universal host-memory isolation for all validated freestanding `.wasm` modules (`Env.semScc`, status `∈ {0, 1, 2}`); closed `3`-chunk dual-arch Assembly safety certs | [Core/WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [X64/WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Arm64/WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean) |
 | **Zero-LRAT CEC v2 (`Cec` & `CecHybrid`)** | **QBE** — closed (`Cec`) / guest-parametric (`CecHybrid`, `0` `ModuleOk`) | Core | `519`-fn Kitten+Kissat CEC & `579`-fn Hybrid Kitten+Kissat+ARiSCA (`45/45` C0 WP): `20 → MiterEquiv`, `10 → MiterNonEquiv`, concrete accept & CEX witnesses | [Core/Cec](LeanQbe/Claims/Core/Cec.lean), [Core/CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean) |
 | **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + `Native.Spec` | x86-64, Arm64 | `Amd64/AsmV2` (`292` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`148` Arm `ISA_A64_xml` rows, `100%` vs GAS on `8,935` insns), generic `LinkedCert` lifting & `LratBytes` `VerifiedProc`s | [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean) |
-| **WP-Guarded Native Execution & `Std3Guard`** | **Assembly** — operational bridge + kernel guard | Core, x86-64, Arm64 | `23`-line-C zero-dep W^X loader (`LeanQbeNative`), domain-gated operational `Native.Spec` + dual-arch `lrat{X64,Arm64}Proc` / `AsmV2` bridges, `NatBytes` encoding, `assert_std3` guard | [Spec](LeanQbe/T/Native/Spec.lean), [NatBytes](LeanQbe/T/Native/NatBytes.lean), [Std3Guard](LeanQbe/T/Native/Std3Guard.lean) |
+| **WP-Guarded Native Execution & `Std3Guard`** | **Assembly** — operational bridge + kernel guard | Core, x86-64, Arm64 | `23`-line-C zero-dep W^X loader (`LeanQbeNative`), domain-gated operational `Native.Spec` + dual-arch `AsmV2` bridges (`lrat{X64,Arm64}V2Proc`), `NatBytes` encoding, `assert_std3` guard | [Spec](LeanQbe/T/Native/Spec.lean), [NatBytes](LeanQbe/T/Native/NatBytes.lean), [Std3Guard](LeanQbe/T/Native/Std3Guard.lean) |
 | **Vibesat GF(2) + `VXG1` Verifier** | **QBE** host `ModuleOk` + **Assembly** guest-parametric | Core, x86-64, Arm64 | `436`-fn host `ModuleOk`, `VXG1` witness-verifier WP (`vibesat_verify_vxg1_wp`), dual-arch parametric host certs (`1,832 B` / `1,568 B` host stack) | [Core/VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [X64/Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [Arm64/Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean) |
 | **Lean `LCNF` Runtime & First-Order Pipeline** | **QBE** pipeline + **Assembly** fixed `cert.host` | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 272 B` stack), Perceus RC checker (`≤` monotonicity), first-order lowering, `5` compiled E2E demos (`cert.host`) | [Core/Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
 | **Systems & Crypto Kernels** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | ChaCha20 single-block permutation (RFC 8439 vector), Curve25519 primitives (`mul4x4`, `addMod25519`, `subMod25519`), Union-Find per-op triples (functional only; no CT claim) | [X64/Kernels](LeanQbe/Claims/X64/Kernels.lean), [Arm64/Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
@@ -328,17 +328,17 @@ ad-hoc conclusion axioms with WP-verified execution observations:
   under strict W^X (`mmap RW → memcpy → mprotect RX → icache flush`), inputs are copied into fresh
   zeroed private arenas (zero Lean objects enter machine code), and Linux x86-64/AArch64 are
   supported (macOS currently returns a clean error).
-- **Sound operational `Native.Spec` & dual-arch `NativeBridge`:**
+- **Sound operational `Native.Spec` & dual-arch `AsmV2` `NativeBridge`:**
   [Spec.lean](LeanQbe/T/Native/Spec.lean) pairs a domain guard (`NativeDom`) and separated
   read-only inputs / mutable scratch buffers (`ScratchSpec`) with an operational `mayReturn`
   relation (`wp_sound`, `wp_total`, `domOk_consistent`), eliminating out-of-domain
-  `False`-equivalence while staying sound under nondeterminism.
-  [Amd64/NativeBridge.lean](LeanQbe/T/Amd64/NativeBridge.lean),
-  [Arm64/NativeBridge.lean](LeanQbe/T/Arm64/NativeBridge.lean), and the vendor-ISA `AsmV2` bridges
-  ([X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean))
+  `False`-equivalence while staying sound under nondeterminism. The vendor-ISA `AsmV2` bridges
+  ([Amd64/AsmV2/NativeBridge.lean](LeanQbe/T/Amd64/AsmV2/NativeBridge.lean),
+  [Arm64/AsmV2/NativeBridge.lean](LeanQbe/T/Arm64/AsmV2/NativeBridge.lean); claims in
+  [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean))
   connect `Native.Spec` to Kraken traces (`X64Steps` / `Arm64Steps`), instantiating
-  `lrat{X64,Arm64}Proc` and `lrat{X64,Arm64}V2Proc` (`≤ std3`) with accepting (`1#64`) and
-  rejecting (`0#64`) operational witnesses.
+  `lrat{X64,Arm64}V2Proc` (`≤ std3`) with accepting (`1#64`) and rejecting (`0#64`)
+  operational witnesses.
 - **3-Tier Collatz Showcase:** [examples/native_collatz](examples/native_collatz/CollatzDemo.lean)
   (machine-code `CodeImage`), [examples/native_collatz_asm](examples/native_collatz_asm/CollatzAsmExec.lean)
   (Kraken assembly), and [examples/native_collatz_qbe](examples/native_collatz_qbe/CollatzQbeExec.lean)
