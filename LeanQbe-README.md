@@ -399,9 +399,9 @@ vs. upstream `bv_decide`).
   [Vibesat/Src/XorGaussWasm.lean](LeanQbe/T/Examples/Vibesat/Src/XorGaussWasm.lean) and
   [Vibesat/Src/Search.lean](LeanQbe/T/Examples/Vibesat/Src/Search.lean). Dual-arch machine-code
   certificates ([Claims/X64/Vibesat.lean](LeanQbe/Claims/X64/Vibesat.lean) /
-  [Vibesat/Link/Amd64.lean](LeanQbe/T/Examples/Vibesat/Link/Amd64.lean), `1,768 B` host +
+  [Vibesat/Link/Amd64.lean](LeanQbe/T/Examples/Vibesat/Link/Amd64.lean), `1,832 B` host +
   `≤ 1,048 B` guest; [Claims/Arm64/Vibesat.lean](LeanQbe/Claims/Arm64/Vibesat.lean) /
-  [Vibesat/Link/Arm64.lean](LeanQbe/T/Examples/Vibesat/Link/Arm64.lean), `1,536 B` host +
+  [Vibesat/Link/Arm64.lean](LeanQbe/T/Examples/Vibesat/Link/Arm64.lean), `1,568 B` host +
   `≤ 864 B` guest) establish arbitrary-`Host` `FnSpec` composition
   (`vibesat_{x64,arm64}_linked{_certScc,}_fnSpec`) and closed `vibesatClosedHost` UNSAT soundness
   with concrete accepting `20#64` witnesses (`vibesat_{x64,arm64}_solve_bytes_unsat`,

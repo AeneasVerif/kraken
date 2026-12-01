@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Vibesat.Link.Arm64
 `vibesatHostInlMod` (`436` C0 functions = `413` frozen Kissat leaf functions, `18` `XorGaussWasm`
 witness-verifier/commit functions, and `5` `Vibesat.Src.Search` functions, calling `1` external
 Wasm function `vibesat_wasm_xorgauss`) compiles into AAPCS64 Arm64 host certificate
-`vibesatArm64HostCert` (entry `vibesat_solve_bytes`, stack `1536 B ≤ 2048 B`, guest bound `864 B`):
+`vibesatArm64HostCert` (entry `vibesat_solve_bytes`, stack `1568 B ≤ 2048 B`, guest bound `864 B`):
 1. `vibesat_arm64_entry_bound` & `vibesat_arm64_linked{_certScc,}_fnSpec`: Linking
    `vibesatArm64HostCert` with ANY validated acyclic freestanding Wasm guest
    (`vibesat_wasm_xorgauss` stack `≤ 864 B`) satisfies `armTarget.Defined` and `armTarget.FnSpec`
@@ -180,12 +180,12 @@ public theorem vibesatHostEnv_entry_of_solveBytesSpec {a : Tup Val [i64, i64, i6
 
 end KeyDefinitions
 
-/-- Exact compiled AAPCS64 Arm64 stack bound (`1536` B) for `"vibesat_solve_bytes"`. -/
+/-- Exact compiled AAPCS64 Arm64 stack bound (`1568` B) for `"vibesat_solve_bytes"`. -/
 public theorem vibesat_arm64_entry_bound :
-    vibesatArm64HostCert.bound "vibesat_solve_bytes" = 1536 :=
+    vibesatArm64HostCert.bound "vibesat_solve_bytes" = 1568 :=
   vibesat_arm64_solve_bytes_bound
 
-/-- `"vibesat_solve_bytes"` fits inside `arm64KissatAbi.maxStack` (`1536 ≤ 2048` B). -/
+/-- `"vibesat_solve_bytes"` fits inside `arm64KissatAbi.maxStack` (`1568 ≤ 2048` B). -/
 public theorem vibesat_arm64_entry_bound_le :
     vibesatArm64HostCert.bound "vibesat_solve_bytes" ≤ arm64KissatAbi.maxStack :=
   vibesat_arm64_solve_bytes_bound_le
@@ -260,7 +260,7 @@ public theorem vibesat_arm64_closed_linked_fnSpec {maxBG : Nat} {cfg : WNormConf
   Arm64.vibesat_arm64_closed_linked_fnSpec hdec hsub hacyc hext hexits hwf hnm hmem hty hfEntry
     guestCert hble hsmall hndG hokG hdisj
 
-/-- End-to-end AAPCS64 Arm64 UNSAT soundness + callee-saved/heap framing (`1536` B stack) over any
+/-- End-to-end AAPCS64 Arm64 UNSAT soundness + callee-saved/heap framing (`1568` B stack) over any
 disjoint DIMACS buffer, workspace, and validated acyclic Wasm `XorGauss` guest. -/
 public theorem vibesat_arm64_solve_bytes_unsat {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module}

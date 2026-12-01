@@ -735,7 +735,7 @@
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "SysV x86-64 entry stack bound (1768 <= 2048 B) for vibesat_solve_bytes."
+      "notes": "SysV x86-64 entry stack bound (1832 <= 2048 B) for vibesat_solve_bytes."
     },
     {
       "id": "vibesat_x64_host",
@@ -785,7 +785,7 @@
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "AAPCS64 Arm64 entry stack bound (1536 <= 2048 B) for vibesat_solve_bytes."
+      "notes": "AAPCS64 Arm64 entry stack bound (1568 <= 2048 B) for vibesat_solve_bytes."
     },
     {
       "id": "vibesat_arm64_host",
