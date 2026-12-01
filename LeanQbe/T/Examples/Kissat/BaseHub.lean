@@ -272,10 +272,6 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.SpecHelpers
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert0
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract0
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers0
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers1
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Gates
 public import LeanQbe.T.Examples.Kissat.Proof.Dense.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Dense.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Dense.ShimBase
@@ -621,6 +617,14 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractLoop
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcExtractSolve
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7Helpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefBranches
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefCore
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefK6
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefPost
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefScan
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bDefSolve
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.M7bHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze_clause
@@ -643,7 +647,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_solv
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_watch_fallback
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition_fallback
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates_fallback
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
