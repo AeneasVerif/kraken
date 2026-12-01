@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.C0HeadStep
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 public section
 
@@ -141,20 +141,14 @@ theorem kissat_check_model_wp (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 have hgt : mv_max_v.toNat < mv := by
-                  have hb : mv_max_v.toNat < (BitVec.ofNat 64 mv).toNat := by assumption
-                  unfold dimacsBound at hmv_b
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hb
-                  exact hb
+                  unfold dimacsBound at hmv_b; grind (instances := 0)
                 rw [show runKissatCheckModel bs valsBytes mv_max_v.toNat = false from by
                   simp [runKissatCheckModel, hph, hgt]] at hQ
                 refine hQ 0#64 d0 m0 rfl ?_
                 framecalc using hm0
             · ftactic =>
                 have hle : mv ≤ mv_max_v.toNat := by
-                  have hb : ¬mv_max_v.toNat < (BitVec.ofNat 64 mv).toNat := by assumption
-                  unfold dimacsBound at hmv_b
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hb
-                  omega
+                  unfold dimacsBound at hmv_b; grind (instances := 0)
                 have hrun :
                     runKissatCheckModel bs valsBytes mv_max_v.toNat =
                       checkClausesVals mv valsBytes nc (bs.drop j0) := by
@@ -184,13 +178,7 @@ theorem kissat_check_model_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         have hk_lt : k < nc := by
-                          have hb : (BitVec.ofNat 64 k).toNat < d0.nc.toNat := by assumption
-                          unfold dimacsBound at hnc_b
-                          dsimp only [d0] at hb
-                          simp only [BitVec.toNat_ofNat,
-                            Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-                            Nat.mod_eq_of_lt (by omega : nc < 2 ^ 64)] at hb
-                          omega
+                          unfold dimacsBound at hnc_b; dsimp only [d0] at *; grind (instances := 0)
                         have hstep_chk :
                             checkClausesVals mv valsBytes nc (bs.drop j0) =
                               match checkClauseValsAux ((bs.drop j).length + 1)
@@ -233,12 +221,7 @@ theorem kissat_check_model_wp (Γ : Env)
                             sym =>
                               fsteps
                               · ftactic =>
-                                  unfold dimacsBound at hnc_b
-                                  simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-                                    Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
-                                  rw [show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 64)]
-                                  omega
+                                  unfold dimacsBound at hnc_b; grind (instances := 0)
                               · ftactic =>
                                   refine ⟨k + 1, j', curVal', by omega, hj'l, ?_, hbr, hm_br⟩
                                   bv_omega
@@ -296,13 +279,12 @@ theorem kissat_check_model_wp (Γ : Env)
                                           checkClauseValsAux (bs.drop j').length
                                             mv valsBytes (sat || evalLitVals valsBytes l) rest' :=
                                     rfl
-                                  cases hn : nextLitPure d0.mv.toNat (bs.drop j') with
+                                  have hmv_eq : d0.mv.toNat = mv := by
+                                    unfold dimacsBound at hmv_b; dsimp only [d0]
+                                    grind (instances := 0)
+                                  rw [hmv_eq]
+                                  cases hn : nextLitPure mv (bs.drop j') with
                                   | err =>
-                                    have hmv_eq : d0.mv.toNat = mv := by
-                                      unfold dimacsBound at hmv_b
-                                      dsimp only [d0]
-                                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                                    rw [hmv_eq] at hn
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     rw [hic] at hstep_chk
                                     rw [hstep_chk] at hQ
@@ -315,11 +297,6 @@ theorem kissat_check_model_wp (Γ : Env)
                                           { d0 with cur := cur', val := val' } m' rfl ?_
                                         framecalc using hm'
                                   | endClause rest' =>
-                                    have hmv_eq : d0.mv.toNat = mv := by
-                                      unfold dimacsBound at hmv_b
-                                      dsimp only [d0]
-                                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                                    rw [hmv_eq] at hn
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     rw [hic] at hstep_chk
                                     intro j'' m'' hjj'' hj''l hdrop'' hm''
@@ -331,15 +308,9 @@ theorem kissat_check_model_wp (Γ : Env)
                                         · cases sat <;> simp [hstep_chk, hdrop'']
                                         · framecalc using hm''
                                   | lit l rest' =>
-                                    have hmv_eq : d0.mv.toNat = mv := by
-                                      unfold dimacsBound at hmv_b
-                                      dsimp only [d0]
-                                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                                    rw [hmv_eq] at hn
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     intro j'' m'' hl1 hl2 hjj'' hj''l hdrop'' hm''
                                     dsimp only
-                                    rw [hmv_eq] at hl1
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
@@ -364,14 +335,7 @@ theorem kissat_check_model_wp (Γ : Env)
                                                       bytes vals_ptr valsBytes ⋆ R)
                                                     m_g (by framecalc using hm'')
                                                   rw [hl]; rfl
-                                                rw [hload_j', hload_j'', cursor_sub_eq hbound hj''l,
-                                                  cursor_sub_eq hbound hj'l, BitVec.toNat_ofNat,
-                                                  Nat.mod_eq_of_lt
-                                                    (by omega : bs.length - j'' < 2 ^ 64),
-                                                  BitVec.toNat_ofNat,
-                                                  Nat.mod_eq_of_lt
-                                                    (by omega : bs.length - j' < 2 ^ 64)]
-                                                omega
+                                                rw [hload_j', hload_j'']; grind (instances := 0)
                                             · ftactic =>
                                                 have hic' :
                                                     checkClauseValsAux ((bs.drop j).length + 1)
@@ -444,13 +408,7 @@ theorem kissat_check_model_wp (Γ : Env)
                                                               (by assumption) rfl), rfl⟩
                     · ftactic =>
                         have hk_eq : k = nc := by
-                          have hb : ¬(BitVec.ofNat 64 k).toNat < d0.nc.toNat := by assumption
-                          unfold dimacsBound at hnc_b
-                          dsimp only [d0] at hb
-                          simp only [BitVec.toNat_ofNat,
-                            Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-                            Nat.mod_eq_of_lt (by omega : nc < 2 ^ 64)] at hb
-                          omega
+                          unfold dimacsBound at hnc_b; dsimp only [d0] at *; grind (instances := 0)
                         subst hk_eq
                         rw [Nat.sub_self, checkClausesVals] at hchk
                         c0_hcall hSwc
@@ -478,14 +436,7 @@ theorem kissat_check_model_wp (Γ : Env)
                                     val := curVal } _ rfl ?_
                                 framecalc
                             · ftactic =>
-                                have heq : j_end = bs.length := by
-                                  have heq_bv :
-                                      cnf_ptr + BitVec.ofNat 64 j_end =
-                                        cnf_ptr + BitVec.ofNat 64 bs.length := by assumption
-                                  have htn := congrArg BitVec.toNat heq_bv
-                                  rw [bv64_add_ofNat_toNat (by omega),
-                                    bv64_add_ofNat_toNat hbound] at htn
-                                  omega
+                                have heq : j_end = bs.length := by grind (instances := 0)
                                 have hemp : (skipWsComments (bs.drop j)).isEmpty = true := by
                                   rw [← hdrop', heq, List.drop_length]; rfl
                                 rw [hemp] at hchk; rw [hchk] at hQ

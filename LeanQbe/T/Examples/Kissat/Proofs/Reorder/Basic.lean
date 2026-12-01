@@ -112,14 +112,7 @@ private theorem cell64_eq_cell_i32_pair (a w : BitVec 64) :
 private theorem pack_pair_word (lo hi : BitVec 32) :
     let w : BitVec 64 := (hi.setWidth 64 <<< 32) ||| lo.setWidth 64
     w.setWidth 32 = lo ∧ (w >>> 32).setWidth 32 = hi := by
-  dsimp only; constructor
-  · apply BitVec.eq_of_getElem_eq; intro k hk; simp
-  · apply BitVec.eq_of_getElem_eq; intro k hk
-    have hk64 : k < 64 := by omega
-    have h32 : 32 + k < 64 := by omega
-    have hnot : ¬(32 + k < 32) := by omega
-    simp [BitVec.getElem_setWidth, BitVec.getElem_ushiftRight, BitVec.getElem_or,
-      BitVec.getElem_shiftLeft, BitVec.getLsbD_eq_getElem, hk, hk64, h32, hnot]
+  dsimp only; constructor <;> (apply BitVec.eq_of_getElem_eq; intro k hk; grind)
 
 public theorem array_i32_eq_array64_pack (a : BitVec 64) (xs : List (BitVec 32))
     (heven : xs.length % 2 = 0) :
@@ -161,18 +154,14 @@ public theorem wb_zero (ws : List (BitVec 32)) (cv : Nat) : WsortBounded ws 0 cv
 public theorem wb_set {ws : List (BitVec 32)} {n cv idx : Nat}
     (v : BitVec 32) (h : WsortBounded ws n cv) (hv : v.toNat < cv) :
     WsortBounded (ws.set idx v) n cv := by
-  intro i hi; by_cases he : i = idx
-  · subst he; by_cases hl : i < ws.length
-    · rw [List.getElem?_set_self hl, Option.getD_some]; exact hv
-    · rw [List.getElem?_eq_none (by simp; omega), Option.getD_none]; exact Nat.zero_lt_of_lt hv
-  · rw [List.getElem?_set_ne (Ne.symm he)]; exact h i hi
+  intro i hi; have := h i hi; grind
 
 public theorem wb_push {ws : List (BitVec 32)} {n cv : Nat} {v : BitVec 32}
     (h : WsortBounded ws n cv) (hn : n < ws.length) (hv : v.toNat < cv) :
     WsortBounded (ws.set n v) (n + 1) cv := by
   intro i hi; by_cases he : i = n
-  · subst he; rw [List.getElem?_set_self hn, Option.getD_some]; exact hv
-  · rw [List.getElem?_set_ne (Ne.symm he)]; exact h i (by omega)
+  · subst he; grind
+  · have := h i (by omega); grind
 
 public theorem wb_get {ws : List (BitVec 32)} {n cv i : Nat}
     (h : WsortBounded ws n cv) (hi : i < n) (hl : i < ws.length) :
@@ -197,12 +186,11 @@ public theorem wb_shrink {ws : List (BitVec 32)} {k n cv : Nat}
   fun j hj => hwb j (Nat.lt_of_lt_of_le hj hk)
 
 public theorem bv32_setWidth64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  have := x.isLt; simp [BitVec.toNat_setWidth]; omega
+  grind
 
 public theorem bv64_shl1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one]
-  rw [Nat.mod_eq_of_lt (by omega)]; omega
+  grind
 
 public theorem bv64_lshr1_toNat (x : BitVec 64) : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
