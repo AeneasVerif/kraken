@@ -1,0 +1,1052 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Logic.MemLemmas
+
+/-!
+# Shared Pure Helpers & Invariants for `Proofs.Backbone` (`Proofs.Backbone.Basic`)
+
+Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public section`.
+Provides:
+1. Pure `BitVec`, list-indexing, pigeonhole, and CNF resolution helpers.
+2. Candidate scheduling sum bounds (`bbPrio`, `bbUnprio`, `bbSumTo`).
+3. `BbWatchSliceOk` / `BbWatchesOk` / `BbTrailInv` / `BackboneProbeSeg` invariant lemmas and
+   bridges to `CoreWitnessInv` and `BbRoundTrailOk`.
+4. `ArrSet` nodup/carving and `ArrLensOk` helpers for `Backbone` footprints.
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
+
+open Std.Sat Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Backbone
+
+/-! ## 1. Pure `BitVec`, Arithmetic & List Helpers -/
+
+public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 :=
+  litVar_litNeg l
+
+public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
+  litNeg_litNeg l
+
+public theorem litNeg_lt_two_mul {l n : Nat} (h : l < 2 * n) : l ^^^ 1 < 2 * n := by
+  change litNeg l < 2 * n
+  rw [litNeg_eq]
+  split <;> omega
+
+public theorem var_ne_xor {x y : Nat} (h : x / 2 ≠ y / 2) :
+    x ≠ y ∧ x ≠ y ^^^ 1 ∧ x ^^^ 1 ≠ y ∧ x ^^^ 1 ≠ y ^^^ 1 :=
+  ⟨fun e => h (by rw [e]), fun e => h (by rw [e, nat_xor1_div2]),
+   fun e => h (by rw [← e, nat_xor1_div2]),
+   fun e => h (by have := congrArg (· / 2) e; simpa only [nat_xor1_div2] using this)⟩
+
+public theorem bv32_setWidth64_toNat (x : BitVec 32) :
+    (x.setWidth 64).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+
+public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
+    (x.setWidth 32).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
+
+public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
+    (BitVec.ofNat 32 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+
+public theorem bv32_lshr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
+  change (x >>> (1 : Nat)).toNat = x.toNat / 2
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+
+public theorem bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
+  simp [BitVec.toNat_xor]
+
+public theorem bv64_shl1_nat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
+    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
+    Nat.mod_eq_of_lt (by omega)]
+
+public theorem bv64_shl1_sext {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
+    (x <<< BitVec.signExtend 64 1#32).toNat = 2 * x.toNat := by
+  change (x <<< ((BitVec.signExtend 64 1#32).toNat % 64)).toNat = 2 * x.toNat
+  rw [show (BitVec.signExtend 64 1#32).toNat % 64 = 1 from rfl]
+  exact bv64_shl1_nat hx
+
+public theorem bv64_shl1_sext_tr {x : BitVec 64} {n : Nat} (hx : x.toNat < n)
+    (hn : 2 * n < 2 ^ 32) :
+    ((x <<< BitVec.signExtend 64 1#32).truncate 32).toNat < 2 * n := by
+  have hx63 : x.toNat < 2 ^ 63 := by omega
+  have h1 := bv64_shl1_sext hx63
+  rw [BitVec.toNat_setWidth, h1, Nat.mod_eq_of_lt (by omega)]; omega
+
+public theorem bv64_shl1_or1_setWidth32 {x : BitVec 64} (hx : 2 * x.toNat + 1 < 2 ^ 32) :
+    ((x <<< (1 : Nat)) ||| 1#64).setWidth 32 = BitVec.ofNat 32 (2 * x.toNat + 1) := by
+  have hsh : (x <<< (1 : Nat)).toNat = 2 * x.toNat := bv64_shl1_nat (by omega)
+  have hor : (2 * x.toNat) ||| 1 = 2 * x.toNat + 1 := by
+    apply Nat.eq_of_testBit_eq
+    intro i; cases i with
+    | zero =>
+      rw [Nat.testBit_or]
+      simp [Nat.testBit_eq_decide_div_mod_eq]
+    | succ k =>
+      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
+      simp [Nat.zero_testBit, show (2 * x.toNat + 1) / 2 = x.toNat by omega]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, BitVec.toNat_or, hsh, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    hor, Nat.mod_eq_of_lt hx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
+
+public theorem bv64_shl1_sext_or1_tr {x : BitVec 64} {n : Nat} (hx : x.toNat < n)
+    (hn : 2 * n < 2 ^ 32) :
+    (((x <<< BitVec.signExtend 64 1#32) ||| 1#64).truncate 32).toNat < 2 * n := by
+  change (((x <<< (1 : Nat)) ||| 1#64).setWidth 32).toNat < 2 * n
+  rw [bv64_shl1_or1_setWidth32 (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  omega
+
+public theorem bv8_zext32_eq0 : ∀ x : BitVec 8, x.setWidth 32 = 0#32 ↔ x = 0#8 := by decide
+
+public theorem bv8_sext32_eq0 : ∀ x : BitVec 8, x.signExtend 32 = 0#32 ↔ x = 0#8 := by decide
+
+public theorem bv8_dom_slt0 {x : BitVec 8} (hd : x = 0#8 ∨ x = 1#8 ∨ x = 0xFF#8) :
+    (x.signExtend 32).slt 0#32 = true ↔ x = 0xFF#8 := by
+  rcases hd with rfl | rfl | rfl <;> decide
+
+public theorem bv8_dom_sgt0 {x : BitVec 8} (hd : x = 0#8 ∨ x = 1#8 ∨ x = 0xFF#8) :
+    (0#32).slt (x.signExtend 32) = true ↔ x = 1#8 := by
+  rcases hd with rfl | rfl | rfl <;> decide
+
+public theorem bv8_dom_sge0 {x : BitVec 8} (hd : x = 0#8 ∨ x = 1#8 ∨ x = 0xFF#8) :
+    (x.signExtend 32).slt 0#32 = false ↔ x = 0#8 ∨ x = 1#8 := by
+  rcases hd with rfl | rfl | rfl <;> decide
+
+public theorem bv32_mask7f_or_bin (x : BitVec 32) :
+    (((x &&& pwLitMask) ||| pwBinFlag) &&& pwBinFlag) ≠ 0#32 ∧
+    (((x &&& pwLitMask) ||| pwBinFlag) &&& pwLitMask) = (x &&& pwLitMask) := by
+  constructor
+  · intro hz; have hbit := congrArg (fun b : BitVec 32 => b[31]) hz; simp [pwBinFlag] at hbit
+  · rw [BitVec.and_or_distrib_right, show (pwBinFlag &&& pwLitMask) = 0#32 by decide,
+      BitVec.or_zero, BitVec.and_assoc, show (pwLitMask &&& pwLitMask) = pwLitMask by decide]
+
+public theorem bv32_mask7f_eq_of_lt {x : BitVec 32} (h : x.toNat < 2 ^ 31) :
+    (x &&& pwLitMask).toNat = x.toNat := by
+  rw [BitVec.toNat_and, show pwLitMask.toNat = 2 ^ 31 - 1 by decide,
+    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt h]
+
+public theorem bv64_ucnt_pack (ucnt : BitVec 64) (incons : Bool) (hlt : ucnt.toNat < 2 ^ 63) :
+    let w : BitVec 64 := ucnt ||| (if incons then 0x8000000000000000#64 else 0#64)
+    ((w &&& 0x8000000000000000#64) ≠ 0#64 ↔ incons = true) ∧
+    (w &&& 0x7FFFFFFFFFFFFFFF#64) = ucnt := by
+  have hu_mask : (ucnt &&& 0x7FFFFFFFFFFFFFFF#64) = ucnt := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_and, show (0x7FFFFFFFFFFFFFFF#64).toNat = 2 ^ 63 - 1 by decide,
+      Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
+  have hu63 : ucnt[63] = false := by
+    rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
+    simp [Nat.div_eq_of_lt hlt]
+  have hu_hi : (ucnt &&& 0x8000000000000000#64) = 0#64 := by
+    apply BitVec.eq_of_getElem_eq; intro i hi
+    simp only [BitVec.getElem_and, BitVec.getElem_zero]
+    by_cases h63 : i = 63
+    · subst h63; simp [hu63]
+    · have hz : (0x8000000000000000#64 : BitVec 64)[i] = false := by
+        rw [BitVec.getElem_eq_testBit_toNat, show (0x8000000000000000#64).toNat = 2 ^ 63 by decide,
+          Nat.testBit_two_pow]
+        simp [Ne.symm h63]
+      simp [hz]
+  cases incons <;> simp only [Bool.false_eq_true, ↓reduceIte, BitVec.or_zero]
+  · refine ⟨⟨fun hz => absurd hu_hi hz, fun hc => by cases hc⟩, hu_mask⟩
+  · refine ⟨⟨fun _ => trivial, fun _ => ?_⟩, ?_⟩
+    · rw [BitVec.and_or_distrib_right, hu_hi, BitVec.zero_or]
+      decide
+    · rw [BitVec.and_or_distrib_right, hu_mask,
+        show (0x8000000000000000#64 &&& 0x7FFFFFFFFFFFFFFF#64) = 0#64 by decide,
+        BitVec.or_zero]
+
+public theorem getD_set2_ne {α : Type} {xs : List α} {a b i : Nat} {x y d : α}
+    (ha : i ≠ a) (hb : i ≠ b) : ((xs.set a x).set b y)[i]?.getD d = xs[i]?.getD d := by
+  rw [List.getElem?_set_ne hb.symm, List.getElem?_set_ne ha.symm]
+
+public theorem pigeonhole_le : ∀ n m (f : Nat → Nat), (∀ i < m, f i < n) →
+    (∀ i j, i < m → j < m → f i = f j → i = j) → m ≤ n
+  | 0, 0, _, _, _ => Nat.le_refl 0
+  | 0, m + 1, f, hlt, _ => absurd (hlt 0 (Nat.zero_lt_succ m)) (Nat.not_lt_zero _)
+  | n + 1, m, f, hlt, hinj => by
+    by_cases hex : ∃ k < m, f k = n
+    · obtain ⟨k, hk, hfk⟩ := hex
+      let g : Nat → Nat := fun i => if i < k then f i else f (i + 1)
+      have hle := pigeonhole_le n (m - 1) g
+        (fun i hi => by
+          dsimp only [g]; split
+          · rename_i h1; have := hlt i (by omega)
+            have hne : f i ≠ n := fun h => by
+              have := hinj i k (by omega) hk (h.trans hfk.symm); omega
+            omega
+          · rename_i h1; have := hlt (i + 1) (by omega)
+            have hne : f (i + 1) ≠ n := fun h => by
+              have := hinj (i + 1) k (by omega) hk (h.trans hfk.symm); omega
+            omega)
+        (fun i j hi hj heq => by
+          dsimp only [g] at heq; split at heq <;> split at heq
+          · exact hinj i j (by omega) (by omega) heq
+          · have := hinj i (j + 1) (by omega) (by omega) heq; omega
+          · have := hinj (i + 1) j (by omega) (by omega) heq; omega
+          · have := hinj (i + 1) (j + 1) (by omega) (by omega) heq; omega)
+      omega
+    · have hlt' : ∀ i < m, f i < n := fun i hi => by
+        have := hlt i hi; have hne : f i ≠ n := fun h => hex ⟨i, hi, h⟩; omega
+      exact Nat.le_trans (pigeonhole_le n m f hlt' hinj) (Nat.le_succ n)
+
+/-! ## 2. Pure CNF Resolution Helpers -/
+
+public theorem bb_entails_comm2 {F : CNF Nat} {a b : Nat}
+    (h : F.EntailsClause (cnfClause [a, b])) : F.EntailsClause (cnfClause [b, a]) := by
+  rw [CNF.entails_clause_def] at h ⊢; intro α hα
+  obtain ⟨l, hm, hs⟩ := (clause_sat_cnfClause_iff α _).mp (h α hα)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  exact (clause_sat_cnfClause_iff α _).mpr ⟨l, by simp [hm.symm], hs⟩
+
+/-- 2-literal resolution for multi-level backbone 1UIP:
+resolving `[x ^^^ 1, y ^^^ 1]` with `[x, p ^^^ 1]` gives `[p ^^^ 1, y ^^^ 1]`. -/
+public theorem backbone_resolve2 {F : CNF Nat} {x y p : Nat}
+    (h1 : F.EntailsClause (cnfClause [x ^^^ 1, y ^^^ 1]))
+    (h2 : F.EntailsClause (cnfClause [x, p ^^^ 1])) :
+    F.EntailsClause (cnfClause [p ^^^ 1, y ^^^ 1]) := by
+  rw [CNF.entails_clause_def] at h1 h2 ⊢
+  intro α hα
+  obtain ⟨l1, hm1, hs1⟩ := (clause_sat_cnfClause_iff α _).mp (h1 α hα)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm1
+  rcases hm1 with hl1 | hl1
+  · obtain ⟨l2, hm2, hs2⟩ := (clause_sat_cnfClause_iff α _).mp (h2 α hα)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm2
+    rcases hm2 with hl2 | hl2
+    · exfalso
+      rw [hl1] at hs1; rw [hl2] at hs2
+      exact ((sat_cnfClause_litNeg_iff α x).mp ((sat_cnfClause_singleton α _).mpr hs1))
+        ((sat_cnfClause_singleton α _).mpr hs2)
+    · rw [hl2] at hs2; exact (clause_sat_cnfClause_iff α _).mpr ⟨p ^^^ 1, by simp, hs2⟩
+  · rw [hl1] at hs1; exact (clause_sat_cnfClause_iff α _).mpr ⟨y ^^^ 1, by simp, hs1⟩
+
+/-- Duplicate-literal collapse `[a, a] -> [a]`. -/
+public theorem backbone_collapse_eq {F : CNF Nat} {a : Nat}
+    (h : F.EntailsClause (cnfClause [a, a])) : F.EntailsClause (cnfClause [a]) := by
+  rw [CNF.entails_clause_def] at h ⊢; intro α hα
+  obtain ⟨l, hm, hs⟩ := (clause_sat_cnfClause_iff α _).mp (h α hα)
+  simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at hm
+  exact (clause_sat_cnfClause_iff α _).mpr ⟨l, by simp [hm], hs⟩
+
+/-- Level-0 unit resolution `[c0, c1]` with `[c1 ^^^ 1]` gives `[c0]`. -/
+public theorem backbone_resolve_l0 {F : CNF Nat} {c0 c1 : Nat}
+    (h1 : F.EntailsClause (cnfClause [c0, c1]))
+    (h2 : F.EntailsClause (cnfClause [c1 ^^^ 1])) :
+    F.EntailsClause (cnfClause [c0]) := by
+  rw [CNF.entails_clause_def] at h1 h2 ⊢; intro α hα
+  obtain ⟨l, hm, hs⟩ := (clause_sat_cnfClause_iff α _).mp (h1 α hα)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with hl | hl
+  · rw [hl] at hs; exact (clause_sat_cnfClause_iff α _).mpr ⟨c0, by simp, hs⟩
+  · exfalso
+    rw [hl] at hs
+    exact ((sat_cnfClause_litNeg_iff α c1).mp (h2 α hα)) ((sat_cnfClause_singleton α _).mpr hs)
+
+/-! ## 3. Candidate Scheduling Sum Bounds -/
+
+@[expose] public def bbPrio (fl : List (BitVec 32)) (vals : List (BitVec 8)) (u : Nat) : Nat :=
+  if (fl[u]?.getD 0#32 &&& flActive) ≠ 0#32 ∧ vals[2 * u]?.getD 0#8 = 0#8 then
+    (if (fl[u]?.getD 0#32 &&& flBone0) ≠ 0#32 then 1 else 0) +
+    (if (fl[u]?.getD 0#32 &&& flBone1) ≠ 0#32 then 1 else 0)
+  else 0
+
+@[expose] public def bbUnprio (fl : List (BitVec 32)) (vals : List (BitVec 8)) (u : Nat) : Nat :=
+  if (fl[u]?.getD 0#32 &&& flActive) ≠ 0#32 ∧ vals[2 * u]?.getD 0#8 = 0#8 then
+    (if (fl[u]?.getD 0#32 &&& flBone0) = 0#32 then 1 else 0) +
+    (if (fl[u]?.getD 0#32 &&& flBone1) = 0#32 then 1 else 0)
+  else 0
+
+@[expose] public def bbSumTo (f : Nat → Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 => bbSumTo f k + f k
+
+public theorem bbPrio_add_unprio_le (fl : List (BitVec 32)) (vals : List (BitVec 8)) (u : Nat) :
+    bbPrio fl vals u + bbUnprio fl vals u ≤ 2 := by
+  unfold bbPrio bbUnprio
+  by_cases h1 : (fl[u]?.getD 0#32 &&& flActive) = 0#32 <;>
+  by_cases hv : vals[2 * u]?.getD 0#8 = 0#8 <;>
+  by_cases h0 : (fl[u]?.getD 0#32 &&& flBone0) = 0#32 <;>
+  by_cases h2 : (fl[u]?.getD 0#32 &&& flBone1) = 0#32 <;>
+  simp [h1, hv, h0, h2]
+
+public theorem bbSumTo_prio_unprio_le (fl : List (BitVec 32)) (vals : List (BitVec 8)) :
+    ∀ n : Nat, bbSumTo (bbPrio fl vals) n + bbSumTo (bbUnprio fl vals) n ≤ 2 * n
+  | 0 => Nat.le_refl 0
+  | n + 1 => by
+    have ih := bbSumTo_prio_unprio_le fl vals n
+    have h1 := bbPrio_add_unprio_le fl vals n
+    simp only [bbSumTo]; omega
+
+public theorem bbSumTo_mono (f : Nat → Nat) {a b : Nat} (hle : a ≤ b) :
+    bbSumTo f a ≤ bbSumTo f b := by
+  induction hle with
+  | refl => exact Nat.le_refl _
+  | @step m _ ih => simp only [bbSumTo]; omega
+
+/-! ## 4. Watch-Slice & Witness Conversions (`BbWatchSliceOk`, `BbWatchesOk`) -/
+
+public theorem BbWatchSliceOk.step_bin {F_cur : List (List Nat)} {cur_vars : Nat}
+    {wstk : List (BitVec 32)} {lit p len : Nat} {w0 : BitVec 32}
+    (h : BbWatchSliceOk F_cur cur_vars wstk lit p len) (hlen : 0 < len)
+    (hget : wstk[p]? = some w0) (hflag : (w0 &&& pwBinFlag) ≠ 0#32) :
+    w0 ≠ 0xFFFFFFFF#32 ∧ (w0 &&& pwLitMask).toNat < 2 * cur_vars ∧
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& pwLitMask).toNat]) ∧
+    BbWatchSliceOk F_cur cur_vars wstk lit (p + 1) (len - 1) := by
+  cases h with
+  | empty => omega
+  | bin h0 _ hne hlt hent hrest =>
+    have hw := Option.some.inj (h0.symm.trans hget); subst hw
+    exact ⟨hne, hlt, hent, by simpa using hrest⟩
+  | large h0 hf _ =>
+    have hw := Option.some.inj (h0.symm.trans hget); subst hw; exact absurd hf hflag
+
+public theorem BbWatchSliceOk.step_large {F_cur : List (List Nat)} {cur_vars : Nat}
+    {wstk : List (BitVec 32)} {lit p len : Nat} {w0 : BitVec 32}
+    (h : BbWatchSliceOk F_cur cur_vars wstk lit p len) (hlen : 0 < len)
+    (hget : wstk[p]? = some w0) (hflag : (w0 &&& pwBinFlag) = 0#32) :
+    2 ≤ len ∧ BbWatchSliceOk F_cur cur_vars wstk lit (p + 2) (len - 2) := by
+  cases h with
+  | empty => omega
+  | bin h0 hf _ _ _ _ =>
+    have hw := Option.some.inj (h0.symm.trans hget); subst hw; exact absurd hflag hf
+  | large _ _ hrest => exact ⟨by omega, by simpa using hrest⟩
+
+private theorem watchSliceOk_to_bb {F_cur : List (List Nat)} {cur_vars alen : Nat}
+    {ar wstk : List (BitVec 32)} {lit p len : Nat}
+    (h : WatchSliceOk F_cur cur_vars alen ar wstk lit p len) :
+    BbWatchSliceOk F_cur cur_vars wstk lit p len := by
+  induction h with
+  | empty => exact .empty
+  | bin h0 hbf hne hlt hent _ ih => exact .bin h0 hbf hne hlt hent ih
+  | large h0 _ hbf _ _ _ ih => exact .large h0 hbf ih
+
+public theorem CoreWitnessInv.to_bbWatchesOk {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (hdm : h.dense_mode = 0#64) (hwl : h.wlen.toNat ≤ h.wcap.toNat)
+    (hws : vs.watch_stk.length = h.wcap.toNat) :
+    BbWatchesOk F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk := by
+  have hwi := hw.watches
+  unfold ModeWatchesInv at hwi
+  rw [ite_eq_left hdm] at hwi
+  exact
+    { bounds := hwi.layout.bounds
+      wlen_le := by omega
+      slices := fun l hl => watchSliceOk_to_bb (hwi.slices l hl) }
+
+/-! ## 5. `BbTrailInv` & `BackboneProbeSeg` Invariant Lemmas -/
+
+public theorem BbTrailInv.te_le_cur_vars {F_cur : List (List Nat)} {cur_vars saved0 max_lvl : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)} {te clvl : Nat}
+    {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hbt : BbTrailInv F_cur cur_vars saved0 max_lvl vals0 lvl0 rsns0 trl0
+      te clvl vals lvl rsns trl) :
+    te ≤ cur_vars :=
+  pigeonhole_le cur_vars te (fun i => (trl[i]?.getD 0#32).toNat / 2)
+    (fun i hi => by have := hbt.trl_lits_lt i hi; omega)
+    hbt.trl_vars_nodup
+
+public theorem BbTrailInv.var_unassigned {F_cur : List (List Nat)} {cur_vars saved0 max_lvl : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)} {te clvl : Nat}
+    {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hbt : BbTrailInv F_cur cur_vars saved0 max_lvl vals0 lvl0 rsns0 trl0
+      te clvl vals lvl rsns trl)
+    {l : Nat} (h0 : vals[l]?.getD 0#8 = 0#8) :
+    ∀ i < te, (trl[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
+  intro i hi heq
+  obtain ⟨hv1, hvff⟩ := hbt.trl_vals_ok i hi
+  rcases (litVar_eq_iff _ _).mp heq with hl1 | hl2
+  · rw [hl1, h0] at hv1; cases hv1
+  · change (trl[i]?.getD 0#32).toNat = l ^^^ 1 at hl2
+    rw [show (trl[i]?.getD 0#32).toNat ^^^ 1 = l by rw [hl2]; exact nat_xor1_xor1 l, h0] at hvff
+    cases hvff
+
+public theorem BbTrailInv.push {F_cur : List (List Nat)} {cur_vars saved0 max_lvl new_max : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)} {te clvl : Nat}
+    {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hbt : BbTrailInv F_cur cur_vars saved0 max_lvl vals0 lvl0 rsns0 trl0
+      te clvl vals lvl rsns trl)
+    (hmax : max_lvl ≤ new_max) {lit rsn lv_bv : BitVec 32} {cl' : Nat}
+    (hlit : lit.toNat < 2 * cur_vars) (h0 : vals[lit.toNat]?.getD 0#8 = 0#8)
+    (hv_len : 2 * cur_vars ≤ vals.length) (hl_len : cur_vars ≤ lvl.length)
+    (ht_len : te < trl.length) (hlv_le : lv_bv.toNat ≤ new_max) (hcl_le : cl' ≤ new_max)
+    (hl0_ent : lv_bv.toNat = 0 → (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat])) :
+    let v := lit.toNat / 2
+    BbTrailInv F_cur cur_vars saved0 new_max vals0 lvl0 rsns0 trl0
+      (te + 1) cl'
+      ((vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8)
+      (lvl.set v lv_bv) (rsns.set v rsn) (trl.set te lit) := by
+  intro v
+  have hmiss := BbTrailInv.var_unassigned hbt h0
+  have hne_lit : lit.toNat ≠ lit.toNat ^^^ 1 := (litNeg_ne_self lit.toNat).symm
+  have hnot_lt : lit.toNat ^^^ 1 < 2 * cur_vars := litNeg_lt_two_mul hlit
+  have h0_s0 : vals0[lit.toNat]?.getD 0#8 = 0#8 :=
+    Classical.byContradiction fun hnz => by rw [hbt.vals_prefix _ hlit hnz] at h0; exact hnz h0
+  have h0_not : vals[lit.toNat ^^^ 1]?.getD 0#8 = 0#8 := by
+    rcases hbt.vals_dom _ hnot_lt with hz | h1 | hff
+    · exact hz
+    · obtain ⟨i, hi, heq⟩ := hbt.vals_true_trl _ hnot_lt h1
+      exact absurd (by rw [heq, nat_xor1_div2]) (hmiss i hi)
+    · obtain ⟨i, hi, heq⟩ := hbt.vals_false_trl _ hnot_lt hff
+      rw [nat_xor1_xor1] at heq; exact absurd (by rw [heq]) (hmiss i hi)
+  have h0_not_s0 : vals0[lit.toNat ^^^ 1]?.getD 0#8 = 0#8 :=
+    Classical.byContradiction fun hnz => by
+      rw [hbt.vals_prefix _ hnot_lt hnz] at h0_not; exact hnz h0_not
+  have hv_lt : v < cur_vars := by omega
+  refine
+    { saved0_le := by have := hbt.saved0_le; omega
+      cur_le_max := hcl_le
+      lvl0_zero := hbt.lvl0_zero
+      vals0_nz := hbt.vals0_nz
+      trl_prefix := fun i hi => by
+        rw [List.getElem?_set_ne (by have := hbt.saved0_le; omega)]
+        exact hbt.trl_prefix i hi
+      vals_prefix := fun l hl hnz => by
+        rw [getD_set2_ne (fun e => hnz (by rw [e]; exact h0_s0))
+          (fun e => hnz (by rw [e]; exact h0_not_s0))]
+        exact hbt.vals_prefix l hl hnz
+      vals_hi := fun l hl => by
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+        exact hbt.vals_hi l hl
+      lvl_prefix := fun i hi => by
+        have hti := hbt.trl_prefix i hi
+        have hne_v : (trl0[i]?.getD 0#32).toNat / 2 ≠ v := by
+          rw [← hti]; exact hmiss i (by have := hbt.saved0_le; omega)
+        dsimp only [v]
+        rw [List.getElem?_set_ne hne_v.symm, List.getElem?_set_ne hne_v.symm]
+        exact hbt.lvl_prefix i hi
+      trl_lits_lt := fun i hi => by
+        by_cases he : i = te
+        · subst he; rw [List.getElem?_set_self ht_len, Option.getD_some]; exact hlit
+        · rw [List.getElem?_set_ne (Ne.symm he)]; exact hbt.trl_lits_lt i (by omega)
+      trl_vars_nodup := fun i j hi hj heq => by
+        by_cases hie : i = te <;> by_cases hje : j = te
+        · omega
+        · subst hie; rw [List.getElem?_set_self ht_len, Option.getD_some,
+            List.getElem?_set_ne (Ne.symm hje)] at heq
+          exact absurd heq.symm (hmiss j (by omega))
+        · subst hje; rw [List.getElem?_set_self ht_len, Option.getD_some,
+            List.getElem?_set_ne (Ne.symm hie)] at heq
+          exact absurd heq (hmiss i (by omega))
+        · rw [List.getElem?_set_ne (Ne.symm hie), List.getElem?_set_ne (Ne.symm hje)] at heq
+          exact hbt.trl_vars_nodup i j (by omega) (by omega) heq
+      trl_vals_ok := fun i hi => by
+        by_cases he : i = te
+        · subst he; rw [List.getElem?_set_self ht_len, Option.getD_some]
+          refine ⟨by rw [List.getElem?_set_ne hne_lit.symm,
+                       List.getElem?_set_self (by omega), Option.getD_some],
+                  by rw [List.getElem?_set_self (by rw [List.length_set]; omega), Option.getD_some]⟩
+        · rw [List.getElem?_set_ne (Ne.symm he)]
+          obtain ⟨h1, h2, h3, h4⟩ := var_ne_xor (hmiss i (by omega))
+          dsimp only
+          rw [getD_set2_ne h1 h2, getD_set2_ne h3 h4]
+          exact hbt.trl_vals_ok i (by omega)
+      vals_dom := fun l hl => by
+        by_cases h1 : l = lit.toNat ^^^ 1
+        · subst h1; right; right
+          rw [List.getElem?_set_self (by rw [List.length_set]; omega), Option.getD_some]
+        · rw [List.getElem?_set_ne (Ne.symm h1)]
+          by_cases h2 : l = lit.toNat
+          · subst h2; right; left
+            rw [List.getElem?_set_self (by omega), Option.getD_some]
+          · rw [List.getElem?_set_ne (Ne.symm h2)]; exact hbt.vals_dom l hl
+      vals_true_trl := fun l hl hv1 => by
+        by_cases h1 : l = lit.toNat ^^^ 1
+        · subst h1
+          rw [List.getElem?_set_self (by rw [List.length_set]; omega), Option.getD_some] at hv1
+          cases hv1
+        · rw [List.getElem?_set_ne (Ne.symm h1)] at hv1
+          by_cases h2 : l = lit.toNat
+          · subst h2; exact ⟨te, by omega, by rw [List.getElem?_set_self ht_len, Option.getD_some]⟩
+          · rw [List.getElem?_set_ne (Ne.symm h2)] at hv1
+            obtain ⟨i, hi, heq⟩ := hbt.vals_true_trl l hl hv1
+            exact ⟨i, by omega, by rw [List.getElem?_set_ne (by omega)]; exact heq⟩
+      vals_false_trl := fun l hl hvff => by
+        by_cases h1 : l = lit.toNat ^^^ 1
+        · subst h1; exact ⟨te, by omega, by
+            rw [List.getElem?_set_self ht_len, Option.getD_some, nat_xor1_xor1]⟩
+        · rw [List.getElem?_set_ne (Ne.symm h1)] at hvff
+          by_cases h2 : l = lit.toNat
+          · subst h2; rw [List.getElem?_set_self (by omega), Option.getD_some] at hvff; cases hvff
+          · rw [List.getElem?_set_ne (Ne.symm h2)] at hvff
+            obtain ⟨i, hi, heq⟩ := hbt.vals_false_trl l hl hvff
+            exact ⟨i, by omega, by rw [List.getElem?_set_ne (by omega)]; exact heq⟩
+      lvl_le_max := fun i hi => by
+        by_cases he : i = te
+        · subst he; rw [List.getElem?_set_self ht_len, Option.getD_some,
+            List.getElem?_set_self (by omega), Option.getD_some]; exact hlv_le
+        · rw [List.getElem?_set_ne (Ne.symm he),
+            List.getElem?_set_ne (Ne.symm (hmiss i (by omega)))]
+          exact Nat.le_trans (hbt.lvl_le_max i (by omega)) hmax
+      l0_entails := fun i hi hlv0 => by
+        by_cases he : i = te
+        · subst he; rw [List.getElem?_set_self ht_len, Option.getD_some] at hlv0 ⊢
+          rw [List.getElem?_set_self (by omega), Option.getD_some] at hlv0
+          exact hl0_ent hlv0
+        · rw [List.getElem?_set_ne (Ne.symm he)] at hlv0 ⊢
+          rw [List.getElem?_set_ne (Ne.symm (hmiss i (by omega)))] at hlv0
+          exact hbt.l0_entails i (by omega) hlv0 }
+
+public theorem BbTrailInv.unwind_valsEq {F_cur : List (List Nat)}
+    {cur_vars saved0 max_lvl : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)} {saved te clvl cl' : Nat}
+    {vals vals' : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hbt : BbTrailInv F_cur cur_vars saved0 max_lvl vals0 lvl0 rsns0 trl0
+      te clvl vals lvl rsns trl)
+    (hs0_le : saved0 ≤ saved) (hs_le : saved ≤ te) (hcl' : cl' ≤ max_lvl)
+    (hu : BbUnwindValsEq saved te trl vals vals') :
+    BbTrailInv F_cur cur_vars saved0 max_lvl vals0 lvl0 rsns0 trl0
+      saved cl' vals' lvl rsns trl := by
+  have hclear : ∀ l, (∃ k, saved ≤ k ∧ k < te ∧
+      (l = (trl[k]?.getD 0#32).toNat ∨ l = (trl[k]?.getD 0#32).toNat ^^^ 1)) →
+      vals'[l]?.getD 0#8 = 0#8 := by
+    rintro l ⟨k, hk1, hk2, hl | hl⟩
+    · rw [hl]; exact (hu.2.1 k hk1 hk2).1
+    · rw [hl]; exact (hu.2.1 k hk1 hk2).2
+  have hpres : ∀ l, (∀ k, saved ≤ k → k < te →
+      l ≠ (trl[k]?.getD 0#32).toNat ∧ l ≠ (trl[k]?.getD 0#32).toNat ^^^ 1) →
+      vals'[l]? = vals[l]? := hu.2.2
+  have hkeep_eq : ∀ {l : Nat}, (∃ i < saved, (trl[i]?.getD 0#32).toNat / 2 = l / 2) →
+      vals'[l]? = vals[l]? := by
+    rintro l ⟨i, hi, hiv⟩
+    refine hpres l fun k hk1 hk2 => ?_
+    have hnv : l / 2 ≠ (trl[k]?.getD 0#32).toNat / 2 := fun h => by
+      have := hbt.trl_vars_nodup i k (by omega) hk2 (hiv.trans h); omega
+    have hx := var_ne_xor hnv
+    exact ⟨hx.1, hx.2.1⟩
+  refine
+    { saved0_le := hs0_le
+      cur_le_max := hcl'
+      lvl0_zero := hbt.lvl0_zero
+      vals0_nz := hbt.vals0_nz
+      trl_prefix := hbt.trl_prefix
+      vals_prefix := fun l hl hnz => by
+        obtain ⟨i, hi, hieq⟩ := hbt.vals0_nz l hl hnz
+        have htr : (trl[i]?.getD 0#32).toNat / 2 = l / 2 := by
+          rw [hbt.trl_prefix i hi]
+          rcases hieq with h | h <;> simp [h, nat_xor1_div2]
+        rw [hkeep_eq ⟨i, by omega, htr⟩]
+        exact hbt.vals_prefix l hl hnz
+      vals_hi := fun l hl => by
+        rw [hpres l fun k hk1 hk2 => ?_]
+        · exact hbt.vals_hi l hl
+        · have hklt := hbt.trl_lits_lt k hk2
+          have hknlt := litNeg_lt_two_mul hklt
+          exact ⟨by omega, by omega⟩
+      lvl_prefix := hbt.lvl_prefix
+      trl_lits_lt := fun i hi => hbt.trl_lits_lt i (by omega)
+      trl_vars_nodup := fun i j hi hj => hbt.trl_vars_nodup i j (by omega) (by omega)
+      trl_vals_ok := fun i hi => by
+        have hv1 := hkeep_eq (l := (trl[i]?.getD 0#32).toNat) ⟨i, hi, rfl⟩
+        have hv2 := hkeep_eq (l := (trl[i]?.getD 0#32).toNat ^^^ 1) ⟨i, hi, (nat_xor1_div2 _).symm⟩
+        dsimp only
+        rw [hv1, hv2]
+        exact hbt.trl_vals_ok i (by omega)
+      vals_dom := fun l hl => by
+        by_cases hex : ∃ k, saved ≤ k ∧ k < te ∧
+            (l = (trl[k]?.getD 0#32).toNat ∨ l = (trl[k]?.getD 0#32).toNat ^^^ 1)
+        · exact Or.inl (hclear l hex)
+        · have hno : ∀ k, saved ≤ k → k < te →
+              l ≠ (trl[k]?.getD 0#32).toNat ∧ l ≠ (trl[k]?.getD 0#32).toNat ^^^ 1 :=
+            fun k hk1 hk2 => ⟨fun e => hex ⟨k, hk1, hk2, Or.inl e⟩,
+              fun e => hex ⟨k, hk1, hk2, Or.inr e⟩⟩
+          rw [hpres l hno]; exact hbt.vals_dom l hl
+      vals_true_trl := fun l hl hv1 => by
+        by_cases hex : ∃ k, saved ≤ k ∧ k < te ∧
+            (l = (trl[k]?.getD 0#32).toNat ∨ l = (trl[k]?.getD 0#32).toNat ^^^ 1)
+        · rw [hclear l hex] at hv1; cases hv1
+        · have hno : ∀ k, saved ≤ k → k < te →
+              l ≠ (trl[k]?.getD 0#32).toNat ∧ l ≠ (trl[k]?.getD 0#32).toNat ^^^ 1 :=
+            fun k hk1 hk2 => ⟨fun e => hex ⟨k, hk1, hk2, Or.inl e⟩,
+              fun e => hex ⟨k, hk1, hk2, Or.inr e⟩⟩
+          rw [hpres l hno] at hv1
+          obtain ⟨i, hi, heq⟩ := hbt.vals_true_trl l hl hv1
+          have his : i < saved := Classical.byContradiction fun hge =>
+            (hno i (by omega) hi).1 heq.symm
+          exact ⟨i, his, heq⟩
+      vals_false_trl := fun l hl hvff => by
+        by_cases hex : ∃ k, saved ≤ k ∧ k < te ∧
+            (l = (trl[k]?.getD 0#32).toNat ∨ l = (trl[k]?.getD 0#32).toNat ^^^ 1)
+        · rw [hclear l hex] at hvff; cases hvff
+        · have hno : ∀ k, saved ≤ k → k < te →
+              l ≠ (trl[k]?.getD 0#32).toNat ∧ l ≠ (trl[k]?.getD 0#32).toNat ^^^ 1 :=
+            fun k hk1 hk2 => ⟨fun e => hex ⟨k, hk1, hk2, Or.inl e⟩,
+              fun e => hex ⟨k, hk1, hk2, Or.inr e⟩⟩
+          rw [hpres l hno] at hvff
+          obtain ⟨i, hi, heq⟩ := hbt.vals_false_trl l hl hvff
+          have his : i < saved := Classical.byContradiction fun hge => by
+            have hinv : l = (trl[i]?.getD 0#32).toNat ^^^ 1 := by
+              rw [heq, nat_xor1_xor1]
+            exact (hno i (by omega) hi).2 hinv
+          exact ⟨i, his, heq⟩
+      lvl_le_max := fun i hi => hbt.lvl_le_max i (by omega)
+      l0_entails := fun i hi => hbt.l0_entails i (by omega) }
+
+public theorem BbTrailInv.with_max_zero {F_cur : List (List Nat)}
+    {cur_vars saved0 max_lvl : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)}
+    {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hbt : BbTrailInv F_cur cur_vars saved0 max_lvl vals0 lvl0 rsns0 trl0
+      saved0 0 vals lvl rsns trl) :
+    BbTrailInv F_cur cur_vars saved0 0 vals0 lvl0 rsns0 trl0
+      saved0 0 vals lvl rsns trl :=
+  { hbt with
+    cur_le_max := Nat.le_refl 0
+    lvl_le_max := fun i hi => by
+      have hp := hbt.lvl_prefix i hi
+      rw [hbt.trl_prefix i hi, hp.1]
+      rw [hbt.lvl0_zero i hi]
+      exact Nat.le_refl 0 }
+
+public theorem BbTrailInv.to_analyzeTrailOk {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} {saved0 max_lvl : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)}
+    (hbt : BbTrailInv F_cur h.cur_vars.toNat saved0 max_lvl vals0 lvl0 rsns0 trl0
+      h.trail_end.toNat h.cur_level.toNat vs.values vs.level vs.reason vs.trail)
+    (hmrk : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8)
+    (hres : h.res_sz.toNat = saved0) :
+    BbAnalyzeTrailOk F_cur h vs :=
+  { mrk_zero := hmrk
+    saved0_lvl0 := fun i hi => by
+      rw [hres] at hi
+      rw [hbt.trl_prefix i hi, (hbt.lvl_prefix i hi).1]
+      exact hbt.lvl0_zero i hi
+    trl_lits_lt := hbt.trl_lits_lt
+    trl_vars_nodup := hbt.trl_vars_nodup
+    l0_entails := hbt.l0_entails }
+
+public theorem BbRoundTrailOk.to_bbTrailInv {F_cur : List (List Nat)} {cur_vars saved0 : Nat}
+    {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hrt : BbRoundTrailOk F_cur cur_vars saved0 vals lvl trl) :
+    BbTrailInv F_cur cur_vars saved0 0 vals lvl rsns trl saved0 0 vals lvl rsns trl :=
+  { saved0_le := Nat.le_refl _
+    cur_le_max := Nat.le_refl _
+    lvl0_zero := hrt.lvl_zero
+    vals0_nz := fun l hl hnz => by
+      rcases hrt.vals_dom l hl with hz | h1 | hff
+      · exact absurd hz hnz
+      · obtain ⟨i, hi, heq⟩ := (hrt.vals_true_iff l hl).mp h1
+        exact ⟨i, hi, Or.inl heq⟩
+      · obtain ⟨i, hi, heq⟩ := (hrt.vals_false_iff l hl).mp hff
+        exact ⟨i, hi, Or.inr heq⟩
+    trl_prefix := fun _ _ => rfl
+    vals_prefix := fun _ _ _ => rfl
+    vals_hi := fun _ _ => rfl
+    lvl_prefix := fun _ _ => ⟨rfl, rfl⟩
+    trl_lits_lt := hrt.trl_lits_lt
+    trl_vars_nodup := hrt.trl_vars_nodup
+    trl_vals_ok := fun i hi => by
+      have hlt := hrt.trl_lits_lt i hi
+      exact ⟨(hrt.vals_true_iff _ hlt).mpr ⟨i, hi, rfl⟩,
+        (hrt.vals_false_iff _ (litNeg_lt_two_mul hlt)).mpr ⟨i, hi, (nat_xor1_xor1 _).symm⟩⟩
+    vals_dom := hrt.vals_dom
+    vals_true_trl := fun l hl h1 => (hrt.vals_true_iff l hl).mp h1
+    vals_false_trl := fun l hl hff => (hrt.vals_false_iff l hl).mp hff
+    lvl_le_max := fun i hi => by rw [hrt.lvl_zero i hi]; exact Nat.le_refl 0
+    l0_entails := fun i hi _ => hrt.level0_sound i hi }
+
+public theorem BbTrailInv.to_bbRoundTrailOk {F_cur : List (List Nat)} {cur_vars saved0 : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)}
+    {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hrt0 : BbRoundTrailOk F_cur cur_vars saved0 vals0 lvl0 trl0)
+    (hbt : BbTrailInv F_cur cur_vars saved0 0 vals0 lvl0 rsns0 trl0
+      saved0 0 vals lvl rsns trl) :
+    BbRoundTrailOk F_cur cur_vars saved0 vals lvl trl := by
+  have hvals_eq : ∀ l < 2 * cur_vars, vals[l]?.getD 0#8 = vals0[l]?.getD 0#8 := by
+    intro l hl
+    rcases hrt0.vals_dom l hl with h0 | h1 | hff
+    · by_cases hcur : vals[l]?.getD 0#8 = 0#8
+      · exact hcur.trans h0.symm
+      · exfalso
+        rcases hbt.vals_dom l hl with hz | hp | hn
+        · exact hcur hz
+        · obtain ⟨i, hi, heq⟩ := hbt.vals_true_trl l hl hp
+          rw [hbt.trl_prefix i hi] at heq
+          have := (hrt0.vals_true_iff l hl).mpr ⟨i, hi, heq⟩
+          rw [h0] at this; cases this
+        · obtain ⟨i, hi, heq⟩ := hbt.vals_false_trl l hl hn
+          rw [hbt.trl_prefix i hi] at heq
+          have := (hrt0.vals_false_iff l hl).mpr ⟨i, hi, heq⟩
+          rw [h0] at this; cases this
+    · exact hbt.vals_prefix l hl (by rw [h1]; decide)
+    · exact hbt.vals_prefix l hl (by rw [hff]; decide)
+  exact
+    { trl_lits_lt := hbt.trl_lits_lt
+      trl_vars_nodup := hbt.trl_vars_nodup
+      vals_dom := hbt.vals_dom
+      vals_true_iff := fun l hl => by
+        rw [hvals_eq l hl, hrt0.vals_true_iff l hl]
+        constructor
+        · rintro ⟨i, hi, heq⟩; exact ⟨i, hi, by rw [hbt.trl_prefix i hi, heq]⟩
+        · rintro ⟨i, hi, heq⟩; rw [hbt.trl_prefix i hi] at heq; exact ⟨i, hi, heq⟩
+      vals_false_iff := fun l hl => by
+        rw [hvals_eq l hl, hrt0.vals_false_iff l hl]
+        constructor
+        · rintro ⟨i, hi, heq⟩; exact ⟨i, hi, by rw [hbt.trl_prefix i hi, heq]⟩
+        · rintro ⟨i, hi, heq⟩; rw [hbt.trl_prefix i hi] at heq; exact ⟨i, hi, heq⟩
+      lvl_zero := fun i hi => by
+        rw [hbt.trl_prefix i hi, (hbt.lvl_prefix i hi).1]; exact hrt0.lvl_zero i hi
+      level0_sound := fun i hi => by
+        rw [hbt.trl_prefix i hi]; exact hrt0.level0_sound i hi }
+
+public theorem CoreWitnessInv.to_bbRoundTrailOk {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (hl0 : h.cur_level = 0#64) :
+    BbRoundTrailOk F_cur h.cur_vars.toNat h.trail_end.toNat vs.values vs.level vs.trail := by
+  have hl0_nat : h.cur_level.toNat = 0 := by rw [hl0]; rfl
+  exact
+    { trl_lits_lt := hw.trail_lits_lt
+      trl_vars_nodup := hw.trail_vars_nodup
+      vals_dom := hw.vals_domain
+      vals_true_iff := hw.vals_true_iff
+      vals_false_iff := hw.vals_false_iff
+      lvl_zero := fun i hi => Nat.le_zero.mp (hl0_nat ▸ hw.lvl_le i hi)
+      level0_sound := fun i hi =>
+        hw.level0_sound i hi (Nat.le_zero.mp (hl0_nat ▸ hw.lvl_le i hi)) }
+
+public theorem CoreWitnessInv.of_bbRound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h h' : FullHdr} {vs vs' : ArrVals}
+    (hw0 : CoreWitnessInv F0 F_cur h vs) (hl0 : h.cur_level = 0#64)
+    (hcv : h'.cur_vars = h.cur_vars) (hte : h'.trail_end = h.trail_end)
+    (hcl : h'.cur_level = 0#64) (hinc : h'.inconsistent = h.inconsistent)
+    (hal : h'.arena_len = h.arena_len) (hwl : h'.wlen = h.wlen)
+    (hdm : h'.dense_mode = h.dense_mode)
+    (har : vs'.arena = vs.arena) (hwv : vs'.watch_vec = vs.watch_vec)
+    (hws : vs'.watch_stk = vs.watch_stk) (htp : vs'.trail_pos = vs.trail_pos)
+    (hft : vs'.frame_trail = vs.frame_trail)
+    (hbt : BbTrailInv F_cur h.cur_vars.toNat h.trail_end.toNat 0
+      vs.values vs.level vs.reason vs.trail
+      h'.trail_end.toNat h'.cur_level.toNat vs'.values vs'.level vs'.reason vs'.trail) :
+    CoreWitnessInv F0 F_cur h' vs' := by
+  have hl0_nat : h.cur_level.toNat = 0 := by rw [hl0]; rfl
+  have hl0'_nat : h'.cur_level.toNat = 0 := by rw [hcl]; rfl
+  have hte_nat : h'.trail_end.toNat = h.trail_end.toNat := by rw [hte]
+  have hcv_nat : h'.cur_vars.toNat = h.cur_vars.toNat := by rw [hcv]
+  have hrt0 := CoreWitnessInv.to_bbRoundTrailOk hw0 hl0
+  have hbt' : BbTrailInv F_cur h.cur_vars.toNat h.trail_end.toNat 0
+      vs.values vs.level vs.reason vs.trail
+      h.trail_end.toNat 0 vs'.values vs'.level vs'.reason vs'.trail := by
+    rwa [hte_nat, hl0'_nat] at hbt
+  have hrt' := BbTrailInv.to_bbRoundTrailOk hrt0 hbt'
+  have htrl_eq : ∀ i < h'.trail_end.toNat, vs'.trail[i]? = vs.trail[i]? :=
+    fun i hi => hbt'.trl_prefix i (hte_nat ▸ hi)
+  have hlvl_eq : ∀ i < h'.trail_end.toNat,
+      let v := (vs'.trail[i]?.getD 0#32).toNat / 2
+      vs'.level[v]? = vs.level[v]? ∧ vs'.reason[v]? = vs.reason[v]? := by
+    intro i hi; rw [htrl_eq i hi]; exact hbt'.lvl_prefix i (hte_nat ▸ hi)
+  exact
+    { ext_sound := hcv_nat ▸ hw0.ext_sound
+      inconsistent_sound := hinc ▸ hw0.inconsistent_sound
+      arena := by rw [hcv_nat, hal, har]; exact hw0.arena
+      watches := by rw [hcv_nat, hal, hwl, hdm, har, hwv, hws]; exact hw0.watches
+      cur_level_le := by rw [hl0'_nat]; exact Nat.zero_le _
+      trail_lits_lt := fun i hi => by rw [hcv_nat]; exact hrt'.trl_lits_lt i (hte_nat ▸ hi)
+      trail_vars_nodup := fun i j hi hj => hrt'.trl_vars_nodup i j (hte_nat ▸ hi) (hte_nat ▸ hj)
+      vals_domain := fun l hl => hrt'.vals_dom l (hcv_nat ▸ hl)
+      vals_true_iff := fun l hl => by
+        simpa only [hte_nat] using hrt'.vals_true_iff l (hcv_nat ▸ hl)
+      vals_false_iff := fun l hl => by
+        simpa only [hte_nat] using hrt'.vals_false_iff l (hcv_nat ▸ hl)
+      lvl_le := fun i hi => by rw [hrt'.lvl_zero i (hte_nat ▸ hi)]; omega
+      dec_earliest := fun _ j _ hj _ hpos => by
+        have hlv := hrt'.lvl_zero j (hte_nat ▸ hj); omega
+      levels_inhabited := fun _ _ _ => by omega
+      level0_sound := fun i hi _ => hrt'.level0_sound i (hte_nat ▸ hi)
+      trail_pos_inv := fun i hi => by
+        rw [htp, htrl_eq i hi]; exact hw0.trail_pos_inv i (hte_nat ▸ hi)
+      level0_rsn_none := fun idx hidx _ => by
+        rw [(hlvl_eq idx hidx).2, htrl_eq idx hidx]
+        exact hw0.level0_rsn_none idx (hte_nat ▸ hidx)
+          (Nat.le_zero.mp (hl0_nat ▸ hw0.lvl_le idx (hte_nat ▸ hidx)))
+      frame_trail_lt := fun L hL => by
+        obtain rfl : L = 0 := by omega
+        rw [hft, hte_nat]; exact hw0.frame_trail_lt 0 (Nat.zero_le _)
+      frame_trail_mono := fun L1 L2 h12 h2 => by
+        obtain rfl : L2 = 0 := by omega
+        obtain rfl : L1 = 0 := by omega
+        exact Nat.le_refl _
+      frame_trail_before_lt := fun _ _ _ => by omega
+      reason_inv := fun idx hidx hne => by
+        have hr0 := hw0.level0_rsn_none idx (hte_nat ▸ hidx)
+          (Nat.le_zero.mp (hl0_nat ▸ hw0.lvl_le idx (hte_nat ▸ hidx)))
+        rw [(hlvl_eq idx hidx).2, htrl_eq idx hidx] at hne; exact absurd hr0 hne
+      reason_lit_mem := fun idx hidx hne => by
+        have hr0 := hw0.level0_rsn_none idx (hte_nat ▸ hidx)
+          (Nat.le_zero.mp (hl0_nat ▸ hw0.lvl_le idx (hte_nat ▸ hidx)))
+        rw [(hlvl_eq idx hidx).2, htrl_eq idx hidx] at hne; exact absurd hr0 hne }
+
+public theorem BackboneProbeSeg.single {F_cur : List (List Nat)} {cur_vars saved max_lvl : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)}
+    {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hbt : BbTrailInv F_cur cur_vars saved max_lvl vals0 lvl0 rsns0 trl0
+      saved max_lvl vals lvl rsns trl)
+    {probe nl_bv : BitVec 32} (hp_lt : probe.toNat < 2 * cur_vars)
+    (h0 : vals[probe.toNat]?.getD 0#8 = 0#8)
+    (hl_len : cur_vars ≤ lvl.length) (ht_len : saved < trl.length)
+    (hnl_eq : nl_bv.toNat = max_lvl + 1) :
+    let v := probe.toNat / 2
+    BackboneProbeSeg F_cur cur_vars (saved + 1) (lvl.set v nl_bv)
+      (rsns.set v 0xFFFFFFFF#32) (trl.set saved probe) saved (max_lvl + 1) := by
+  intro v
+  have hmiss := BbTrailInv.var_unassigned hbt h0
+  have hv_lt : v < cur_vars := by omega
+  refine ⟨by omega, fun i hi => ?_, fun i hi1 hi2 => ?_⟩
+  · have hlt := hbt.lvl_le_max i hi
+    have hti : (trl.set saved probe)[i]? = trl[i]? := List.getElem?_set_ne (by omega)
+    dsimp only [v]
+    rw [hti, List.getElem?_set_ne (Ne.symm (hmiss i hi))]
+    omega
+  · have hieq : i = saved := by omega
+    subst hieq
+    dsimp only [v]
+    rw [List.getElem?_set_self ht_len, Option.getD_some,
+      List.getElem?_set_self (by omega), Option.getD_some]
+    exact ⟨hnl_eq, fun hlt => absurd hlt (Nat.lt_irrefl _)⟩
+
+public theorem BackboneProbeSeg.push {F_cur : List (List Nat)}
+    {cur_vars saved0 max_lvl saved target_lvl te : Nat}
+    {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)}
+    {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)}
+    (hbt : BbTrailInv F_cur cur_vars saved0 max_lvl vals0 lvl0 rsns0 trl0
+      te target_lvl vals lvl rsns trl)
+    (hseg : BackboneProbeSeg F_cur cur_vars te lvl rsns trl saved target_lvl)
+    {ot not_lit lv_bv : BitVec 32} {idx_p : Nat}
+    (hot_lt : ot.toNat < 2 * cur_vars) (h0 : vals[ot.toNat]?.getD 0#8 = 0#8)
+    (hl_len : cur_vars ≤ lvl.length) (hr_len : cur_vars ≤ rsns.length) (ht_len : te < trl.length)
+    (hlv_eq : lv_bv.toNat = target_lvl) (hnl_lt : not_lit.toNat < 2 * cur_vars)
+    (hc_lt : 2 * cur_vars < 2 ^ 31)
+    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [ot.toNat, not_lit.toNat]))
+    (hidx_ge : saved ≤ idx_p) (hidx_lt : idx_p < te)
+    (hidx_eq : (trl[idx_p]?.getD 0#32).toNat = not_lit.toNat ^^^ 1) :
+    let v := ot.toNat / 2
+    let rsn := (not_lit &&& pwLitMask) ||| pwBinFlag
+    BackboneProbeSeg F_cur cur_vars (te + 1)
+      (lvl.set v lv_bv) (rsns.set v rsn) (trl.set te ot) saved target_lvl := by
+  intro v rsn
+  have hmiss := BbTrailInv.var_unassigned hbt h0
+  have hv_lt : v < cur_vars := by omega
+  refine ⟨by have := hseg.1; omega, fun i hi => ?_, fun i hi1 hi2 => ?_⟩
+  · have hi_te : i < te := by have := hseg.1; omega
+    have hti : (trl.set te ot)[i]? = trl[i]? := List.getElem?_set_ne (by omega)
+    dsimp only [v]
+    rw [hti, List.getElem?_set_ne (Ne.symm (hmiss i hi_te))]
+    exact hseg.2.1 i hi
+  · by_cases he : i = te
+    · subst he
+      dsimp only [v]
+      rw [List.getElem?_set_self ht_len, Option.getD_some,
+        List.getElem?_set_self (by omega), Option.getD_some]
+      refine ⟨hlv_eq, fun _ => ?_⟩
+      rw [List.getElem?_set_self (by omega), Option.getD_some]
+      obtain ⟨hbf, hm7⟩ := bv32_mask7f_or_bin not_lit
+      have hm7_nat : (rsn &&& pwLitMask).toNat = not_lit.toNat := by
+        dsimp only [rsn]; rw [hm7]; exact bv32_mask7f_eq_of_lt (by omega)
+      refine ⟨hbf, by rw [hm7_nat]; exact hnl_lt, by rw [hm7_nat]; exact hent,
+        idx_p, hidx_ge, hidx_lt, by rw [hm7_nat, List.getElem?_set_ne (by omega)]; exact hidx_eq⟩
+    · have hi_te : i < te := by omega
+      have hti : (trl.set te ot)[i]? = trl[i]? := List.getElem?_set_ne (Ne.symm he)
+      dsimp only [v]
+      rw [hti, List.getElem?_set_ne (Ne.symm (hmiss i hi_te))]
+      obtain ⟨hlv_i, hrsn_i⟩ := hseg.2.2 i hi1 hi_te
+      refine ⟨hlv_i, fun hgt => ?_⟩
+      rw [List.getElem?_set_ne (Ne.symm (hmiss i hi_te))]
+      obtain ⟨hbf, hnq, hent_i, m, hm1, hm2, hmeq⟩ := hrsn_i hgt
+      exact ⟨hbf, hnq, hent_i, m, hm1, hm2, by rw [List.getElem?_set_ne (by omega)]; exact hmeq⟩
+
+/-! ## 6. `ArrSet` Carving & `ArrLensOk` Helpers -/
+
+public theorem bbSchedArrs_nodup : bbSchedArrs.Nodup := by decide
+public theorem bbKeepArrs_nodup : bbKeepArrs.Nodup := by decide
+public theorem bbUnwindArrs_nodup : bbUnwindArrs.Nodup := by decide
+public theorem bbPropArrs_nodup : bbPropArrs.Nodup := by decide
+public theorem bbAnalyzeArrs_nodup : bbAnalyzeArrs.Nodup := by decide
+public theorem bbRoundArrs_nodup : bbRoundArrs.Nodup := by decide
+public theorem bbTopArrs_nodup : bbTopArrs.Nodup := by decide
+
+public theorem arrSet_bbSched (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbSchedArrs vs =
+      (array (t := i32) h.flags vs.flags ⋆ array (t := i8) h.values vs.values ⋆
+        array (t := i32) h.work_stk1 vs.work_stk1) := by
+  simp only [bbSchedArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+
+public theorem arrSet_bbKeep (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbKeepArrs vs =
+      (array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.work_stk1 vs.work_stk1) := by
+  simp only [bbKeepArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+
+public theorem arrSet_bbUnwind (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbUnwindArrs vs =
+      (array (t := i8) h.values vs.values ⋆ array (t := i32) h.trail vs.trail) := by
+  simp only [bbUnwindArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+
+public theorem arrSet_bbProp (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbPropArrs vs =
+      (array (t := i8) h.values vs.values ⋆ array (t := i32) h.level vs.level ⋆
+        array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
+        array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk) := by
+  simp only [bbPropArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+
+public theorem arrSet_bbAnalyze (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbAnalyzeArrs vs =
+      (array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
+        array (t := i32) h.trail vs.trail ⋆ array (t := i8) h.mark vs.mark) := by
+  simp only [bbAnalyzeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+
+public theorem arrSet_carve_bbRound_prop (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbRoundArrs vs =
+      (ArrSet h bbPropArrs vs ⋆ ArrSet h [.flags, .mark, .work_stk1, .work_stk2] vs) := by
+  have h1 := ArrSet.carve (h := h) (as := bbRoundArrs) (vs := vs) bbPropArrs
+    (by decide) bbRoundArrs_nodup bbPropArrs_nodup
+  have hfilt : bbRoundArrs.filter (· ∉ bbPropArrs) = [.flags, .mark, .work_stk1, .work_stk2] := by
+    decide
+  rwa [hfilt] at h1
+
+public theorem arrSet_carve_bbRound_analyze (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbRoundArrs vs =
+      (ArrSet h bbAnalyzeArrs vs ⋆
+        ArrSet h [.values, .flags, .watch_vec, .watch_stk, .work_stk1, .work_stk2] vs) := by
+  have h1 := ArrSet.carve (h := h) (as := bbRoundArrs) (vs := vs) bbAnalyzeArrs
+    (by decide) bbRoundArrs_nodup bbAnalyzeArrs_nodup
+  have hfilt : bbRoundArrs.filter (· ∉ bbAnalyzeArrs) =
+      [.values, .flags, .watch_vec, .watch_stk, .work_stk1, .work_stk2] := by decide
+  rwa [hfilt] at h1
+
+public theorem arrSet_carve_bbRound_unw (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbRoundArrs vs =
+      (ArrSet h bbUnwindArrs vs ⋆
+        ArrSet h [.flags, .mark, .level, .reason, .watch_vec, .watch_stk,
+          .work_stk1, .work_stk2] vs) := by
+  have h1 := ArrSet.carve (h := h) (as := bbRoundArrs) (vs := vs) bbUnwindArrs
+    (by decide) bbRoundArrs_nodup bbUnwindArrs_nodup
+  have hfilt : bbRoundArrs.filter (· ∉ bbUnwindArrs) =
+      [.flags, .mark, .level, .reason, .watch_vec, .watch_stk, .work_stk1, .work_stk2] := by
+    decide
+  rwa [hfilt] at h1
+
+public theorem arrSet_carve_bbTop_enterDense (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbTopArrs vs =
+      (ArrSet h enterDenseArrs vs ⋆ ArrSet h [.mark, .work_stk1, .work_stk2] vs) := by
+  have h1 := ArrSet.carve (h := h) (as := bbTopArrs) (vs := vs) enterDenseArrs
+    (by decide) bbTopArrs_nodup enterDenseArrs_nodup
+  have hfilt : bbTopArrs.filter (· ∉ enterDenseArrs) = [.mark, .work_stk1, .work_stk2] := by
+    decide
+  rwa [hfilt] at h1
+
+public theorem arrSet_carve_bbTop_sched (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbTopArrs vs =
+      (ArrSet h bbSchedArrs vs ⋆ ArrSet h (bbTopArrs.filter (· ∉ bbSchedArrs)) vs) :=
+  ArrSet.carve (h := h) (as := bbTopArrs) (vs := vs) bbSchedArrs
+    (by decide) bbTopArrs_nodup bbSchedArrs_nodup
+
+public theorem arrSet_carve_bbTop_round (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbTopArrs vs =
+      (ArrSet h bbRoundArrs vs ⋆ ArrSet h (bbTopArrs.filter (· ∉ bbRoundArrs)) vs) :=
+  ArrSet.carve (h := h) (as := bbTopArrs) (vs := vs) bbRoundArrs
+    (by decide) bbTopArrs_nodup bbRoundArrs_nodup
+
+public theorem arrSet_carve_bbTop_keep (h : FullHdr) (vs : ArrVals) :
+    ArrSet h bbTopArrs vs =
+      (ArrSet h bbKeepArrs vs ⋆ ArrSet h (bbTopArrs.filter (· ∉ bbKeepArrs)) vs) :=
+  ArrSet.carve (h := h) (as := bbTopArrs) (vs := vs) bbKeepArrs
+    (by decide) bbTopArrs_nodup bbKeepArrs_nodup
+
+public theorem arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    (hc : h.CfgEq h') (hl : ArrLensOk h as vs) : ArrLensOk h' as vs :=
+  fun a ha => (hl a ha).trans (expectedArrLen_congr_hdr hc a).symm
+
+public theorem arrLensOk_mono {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
+    (hsub : as ⊆ bs) (hl : ArrLensOk h bs vs) : ArrLensOk h as vs :=
+  fun a ha => hl a (hsub ha)
+
+public theorem arrLensOk_set {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    (hl : ArrLensOk h as vs) {a : ArrayFieldTag} (xs : List (Val a.elemTy))
+    (hx : xs.length = expectedArrLen h a) :
+    ArrLensOk h as (vs.set a xs) := by
+  intro b hb
+  by_cases hbe : b = a
+  · subst hbe; rw [ArrVals.get_set_self]; exact hx
+  · rw [ArrVals.get_set_ne vs hbe xs]; exact hl b hb
+
+public theorem bbRoundHdrOk_to_prop {h : FullHdr} {vs : ArrVals}
+    (hok : BbRoundHdrOk h vs) : BbPropHdrOk h vs :=
+  { max_vars_lt := hok.max_vars_lt
+    wcap_lt := hok.wcap_lt
+    cur_vars_le := hok.cur_vars_le
+    trail_end_le := Nat.le_trans hok.trail_end_le hok.cur_vars_le
+    wlen_le := hok.wlen_le
+    arrs_ok := arrLensOk_mono (by decide) hok.arrs_ok }
+
+public theorem bbRoundHdrOk_to_analyze {h : FullHdr} {vs : ArrVals}
+    (hok : BbRoundHdrOk h vs) : BbAnalyzeHdrOk h vs :=
+  { max_vars_lt := hok.max_vars_lt
+    cur_vars_le := hok.cur_vars_le
+    trail_end_le := Nat.le_trans hok.trail_end_le hok.cur_vars_le
+    arrs_ok := arrLensOk_mono (by decide) hok.arrs_ok }
+
+public theorem bbRoundHdrOk_to_unwind {h : FullHdr} {vs : ArrVals}
+    (hok : BbRoundHdrOk h vs) {saved : Nat} (hs : saved ≤ h.trail_end.toNat)
+    (hlits : ∀ i, saved ≤ i → i < h.trail_end.toNat →
+      (vs.trail[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) :
+    BbUnwindOk h saved vs.values vs.trail := by
+  have hmx := hok.max_vars_lt; unfold dimacsBound at hmx
+  have hcv := hok.cur_vars_le
+  have hte_cv := hok.trail_end_le
+  have hvals : vs.values.length = 2 * h.max_vars.toNat := hok.arrs_ok .values (by decide)
+  have htrl : vs.trail.length = h.max_vars.toNat := hok.arrs_ok .trail (by decide)
+  exact
+    { saved_le := hs
+      te_le := by omega
+      trl_lt := by omega
+      vals_lt := by omega
+      lits_in := fun i hi1 hi2 =>
+        ⟨by have := hlits i hi1 hi2; omega,
+         by have := litNeg_lt_two_mul (hlits i hi1 hi2); omega⟩ }
+
+public theorem bbRoundHdrOk_congr {h h' : FullHdr} {vs : ArrVals}
+    (hc : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars)
+    (hwl : h'.wlen = h.wlen) (hte : h'.trail_end.toNat ≤ h'.cur_vars.toNat)
+    (hok : BbRoundHdrOk h vs) : BbRoundHdrOk h' vs := by
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hc
+  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hc
+  exact
+    { max_vars_lt := by simpa only [hmv] using hok.max_vars_lt
+      wcap_lt := by simpa only [hwc] using hok.wcap_lt
+      cur_vars_le := by simpa only [hcv, hmv] using hok.cur_vars_le
+      trail_end_le := hte
+      wlen_le := by simpa only [hwl, hwc] using hok.wlen_le
+      arrs_ok := arrLensOk_congr_hdr hc hok.arrs_ok }
+
+public theorem bbPropHdrOk_to_unwind {h : FullHdr} {vs : ArrVals}
+    (hok : BbPropHdrOk h vs) {saved : Nat} (hs : saved ≤ h.trail_end.toNat)
+    (hlits : ∀ i, saved ≤ i → i < h.trail_end.toNat →
+      (vs.trail[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) :
+    BbUnwindOk h saved vs.values vs.trail := by
+  have hmx := hok.max_vars_lt; unfold dimacsBound at hmx
+  have hcv := hok.cur_vars_le
+  have hte_mv := hok.trail_end_le
+  have hvals : vs.values.length = 2 * h.max_vars.toNat := hok.arrs_ok .values (by decide)
+  have htrl : vs.trail.length = h.max_vars.toNat := hok.arrs_ok .trail (by decide)
+  exact
+    { saved_le := hs
+      te_le := by omega
+      trl_lt := by omega
+      vals_lt := by omega
+      lits_in := fun i hi1 hi2 =>
+        ⟨by have := hlits i hi1 hi2; omega,
+         by have := litNeg_lt_two_mul (hlits i hi1 hi2); omega⟩ }
+
+end LeanQbe.T.Examples.Kissat.Proofs.Backbone
