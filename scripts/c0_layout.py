@@ -172,9 +172,6 @@ KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_max_vars.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_scratch_cap.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_fixed_bytes.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_init_arenas.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_init_header.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_init_ptrs.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_zero_tables_part1.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_zero_tables_part2.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinDfsSteps.lean",
@@ -210,21 +207,8 @@ KISSAT_GF_HUB_IMPORTS: dict[str, frozenset[str]] = {
     }),
 }
 
-# Pre-existing legacy Wp files not yet retired after Internal / Reduce Proofs landed.
+# Pre-existing legacy Wp files not yet retired after Reduce Proofs landed.
 KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
-    "LeanQbe/T/Examples/Kissat/Proof/Internal/Wp0.lean": frozenset({
-        "kissat_fixed_bytes_wp",
-        "kissat_calc_extend_cap_wp",
-        "kissat_calc_scratch_cap_wp",
-        "kissat_calc_max_vars_wp",
-        "kissat_init_ptrs_wp",
-        "kissat_init_header_wp",
-    }),
-    "LeanQbe/T/Examples/Kissat/Proof/Internal/Wp1.lean": frozenset({
-        "kissat_init_arenas_wp",
-        "kissat_zero_tables_part1_wp",
-        "kissat_zero_tables_part2_wp",
-    }),
     "LeanQbe/T/Examples/Kissat/Proof/Reduce/WpLessSift.lean": frozenset({
         "kissat_reducible_less_wp",
         "kissat_reducible_sift_wp",

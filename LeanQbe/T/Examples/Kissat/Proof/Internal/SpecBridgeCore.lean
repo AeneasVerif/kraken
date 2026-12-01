@@ -905,4 +905,80 @@ public theorem has_kissat_init_workspace {Γ : Env} (h : Γ.Sat Spec.specs) :
     Γ.Has "kissat_init_workspace" Spec.Internal.kissatInitWorkspaceSpec :=
   (Spec.has_kissat_init_workspace_exact h).of_le kissatInitWorkspaceSpec_le_fullExact
 
+private theorem reg_peel {a b : BitVec 64} {n1 n2 n : Nat} {m : Mem 64} (hm : region a n m)
+    (hb : a + BitVec.ofNat 64 n1 = b := by rfl) (hn : n = n1 + n2 := by omega)
+    (hle : n1 + n2 ≤ 2 ^ 64 := by omega) : (region a n1 ⋆ region b n2) m := by
+  subst hb hn
+  rwa [← region_merge_eq (a := a) (n1 := n1) (n2 := n2) (n := n1 + n2) rfl hle] at hm
+
+private theorem reg_pad_i8 {a : BitVec 64} (k : Nat) {n : Nat} {m : Mem 64} (hm : region a n m)
+    (hk : k ≤ n := by omega) (hle : n ≤ 2 ^ 64 := by omega) :
+    ∃ xs : List (BitVec 8), xs.length = k ∧
+      (array (t := i8) a xs ⋆ region (a + BitVec.ofNat 64 k) (n - k)) m := by
+  have h1 := sep_mono (fun _ hr => region_to_array_i8 k (by omega) hr)
+    (reg_peel (n1 := k) (n2 := n - k) hm)
+  simp only [sep_ex_l, sep_pure_l] at h1
+  exact h1
+
+private theorem reg_pad_i32 {a : BitVec 64} (k : Nat) {n : Nat} {m : Mem 64} (hm : region a n m)
+    (hk : 4 * k ≤ n := by omega) (hle : n ≤ 2 ^ 64 := by omega) :
+    ∃ xs : List (BitVec 32), xs.length = k ∧
+      (array (t := i32) a xs ⋆ region (a + BitVec.ofNat 64 (4 * k)) (n - 4 * k)) m := by
+  have h1 := sep_mono (fun _ hr => region_to_array_i32 k (by omega) hr)
+    (reg_peel (n1 := 4 * k) (n2 := n - 4 * k) hm)
+  simp only [sep_ex_l, sep_pure_l] at h1
+  exact h1
+
+/-- Peel an `i8` array of length `k` from the prefix `n1` of `region a n`. -/
+public theorem peel_step_i8 {A Q : Mem 64 → Prop} {a b : BitVec 64} (k n1 n2 n : Nat)
+    {m : Mem 64} (hm : ((A ⋆ Q) ⋆ region a n) m)
+    (hb : a + BitVec.ofNat 64 n1 = b := by rfl) (hn : n = n1 + n2 := by omega)
+    (hk : k ≤ n1 := by omega) (hle : n1 + n2 ≤ 2 ^ 64 := by omega) :
+    ∃ xs : List (BitVec 8), xs.length = k ∧
+      (((A ⋆ array (t := i8) a xs) ⋆ (Q ⋆ region (a + BitVec.ofNat 64 k) (n1 - k))) ⋆
+        region b n2) m := by
+  have hm1 := sep_mono_r (fun _ hr =>
+    sep_mono (fun _ h1 => reg_pad_i8 k h1 hk (by omega)) (reg_peel hr hb hn hle)) hm
+  simp only [sep_ex_l, sep_ex_r, sep_pure_l, sep_pure_r] at hm1
+  obtain ⟨xs, hl, hm2⟩ := hm1
+  exact ⟨xs, hl, sep_cast hm2 (by ac_rfl)⟩
+
+/-- Peel an `i32` array of length `k` from the prefix `n1` of `region a n`. -/
+public theorem peel_step_i32 {A Q : Mem 64 → Prop} {a b : BitVec 64} (k n1 n2 n : Nat)
+    {m : Mem 64} (hm : ((A ⋆ Q) ⋆ region a n) m)
+    (hb : a + BitVec.ofNat 64 n1 = b := by rfl) (hn : n = n1 + n2 := by omega)
+    (hk : 4 * k ≤ n1 := by omega) (hle : n1 + n2 ≤ 2 ^ 64 := by omega) :
+    ∃ xs : List (BitVec 32), xs.length = k ∧
+      (((A ⋆ array (t := i32) a xs) ⋆ (Q ⋆ region (a + BitVec.ofNat 64 (4 * k)) (n1 - 4 * k))) ⋆
+        region b n2) m := by
+  have hm1 := sep_mono_r (fun _ hr =>
+    sep_mono (fun _ h1 => reg_pad_i32 k h1 hk (by omega)) (reg_peel hr hb hn hle)) hm
+  simp only [sep_ex_l, sep_ex_r, sep_pure_l, sep_pure_r] at hm1
+  obtain ⟨xs, hl, hm2⟩ := hm1
+  exact ⟨xs, hl, sep_cast hm2 (by ac_rfl)⟩
+
+/-- Peel an exact `i32` array of length `k` from `region a n`. -/
+public theorem peel_step_exact_i32 {A : Mem 64 → Prop} {a b : BitVec 64} (k n2 n : Nat)
+    {m : Mem 64} (hm : (A ⋆ region a n) m)
+    (hb : a + BitVec.ofNat 64 (4 * k) = b := by rfl) (hn : n = 4 * k + n2 := by omega)
+    (hle : 4 * k + n2 ≤ 2 ^ 64 := by omega) :
+    ∃ xs : List (BitVec 32), xs.length = k ∧ ((A ⋆ array (t := i32) a xs) ⋆ region b n2) m := by
+  have hm1 := sep_mono_r (fun _ hr =>
+    sep_mono (fun _ h1 => region_to_array_i32 k (by omega) h1) (reg_peel hr hb hn hle)) hm
+  simp only [sep_ex_l, sep_ex_r, sep_pure_l, sep_pure_r] at hm1
+  obtain ⟨xs, hl, hm2⟩ := hm1
+  exact ⟨xs, hl, sep_cast hm2 (by ac_rfl)⟩
+
+/-- Peel an exact `i64` array of length `k` from `region a n`. -/
+public theorem peel_step_exact_i64 {A : Mem 64 → Prop} {a b : BitVec 64} (k n2 n : Nat)
+    {m : Mem 64} (hm : (A ⋆ region a n) m)
+    (hb : a + BitVec.ofNat 64 (8 * k) = b := by rfl) (hn : n = 8 * k + n2 := by omega)
+    (hle : 8 * k + n2 ≤ 2 ^ 64 := by omega) :
+    ∃ xs : List (BitVec 64), xs.length = k ∧ ((A ⋆ array64 a xs) ⋆ region b n2) m := by
+  have hm1 := sep_mono_r (fun _ hr =>
+    sep_mono (fun _ h1 => region_to_array64 k (by omega) h1) (reg_peel hr hb hn hle)) hm
+  simp only [sep_ex_l, sep_ex_r, sep_pure_l, sep_pure_r] at hm1
+  obtain ⟨xs, hl, hm2⟩ := hm1
+  exact ⟨xs, hl, sep_cast hm2 (by ac_rfl)⟩
+
 end LeanQbe.T.Examples.Kissat.Proof.Internal
