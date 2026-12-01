@@ -14,19 +14,23 @@ with Kraken assembly-level `step1` / `Arm64Steps` trace semantics & `LeanQbe.T.N
    AArch64 `Program` produces a validated `CodeImage` and `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`
    (FNV-1a digest verified, `< 2^64` mapped at `baseAddr`, `CodeBlobRefinesProg` against `148`
    official Arm `ISA_A64_xml` rows, deduplicated 8B-aligned literal pool, zero ELF parsing, zero
-   handwritten `Decode.lean`).
+   handwritten `Decode.lean`). The decode relation is taken at the load address with the layout's
+   label offsets and the pool offsets of the image, and every pool offset names eight image bytes
+   holding its constant (`Arm64PoolSound`), so a literal-pool load is tied to the loaded bytes.
 2. `arm64V2_hostSpec_of_fnSpec`, `arm64V2_linkedCert_native_spec`, &
    `arm64V2_linkedCertScc_native_spec`: Zero-reproof composition lifting any closed AArch64
    `LinkedCert` or `LinkedCertScc` directly onto operational `CodeImage.Spec` under
    `arm64V2HostNativeSem ArmXmlKrakenDecodeRel` (`wp_mono`, `wp_sound`, per-input `wp_total`
-   against `Arm64Steps`).
+   against `Arm64Steps`). Its `mayReturn` states `Arm64V2CodeLoaded` for the run's load address,
+   so an observation is a statement about `img.text`.
 3. **End-to-End Workload (`LratBytes`)**: `lratBuildArm64V2_sound`, `lratArm64V2_returns_accept`
    (`X0 = 1#64`), `lratArm64V2_returns_reject` (`X0 = 0#64`), and `lratArm64V2Proc_nonVacuous`
    deliver a zero-reproof `VerifiedProc` (`lratArm64V2Proc`) assembled by `Arm64/AsmV2`.
 
 ## Trusted Definitions (TCB)
 * `ArmXmlSpec` (`148` official Arm `ISA_A64_xml` rows), `ArmMatchesKraken`,
-  `ArmXmlKrakenDecodeRel`, `CodeBlobRefinesProg`, `CodeImage`, `NativeAbi`, `NativeDom`,
+  `ArmXmlKrakenDecodeRel`, `Arm64PoolSound`, `arm64EvalWord`, `Arm64V2CodeLoaded`,
+  `CodeBlobRefinesProg`, `CodeImage`, `NativeAbi`, `NativeDom`,
   `NativeSem`, `VerifiedProc`, `Arm64ConformingCall`, `Arm64ReturnPost`, `parseDimacs`,
   `Formula.Unsat`.
 
@@ -55,20 +59,23 @@ public section
 section KeyDefinitions
 
 /-- External-ISA AArch64 instruction decode relation grounded in `148` official Arm
-`ISA_A64_xml` `<regdiagram>` rows (`ArmXmlKrakenDecodeRel`). -/
-public theorem ArmXmlKrakenDecodeRel_def (bs : List UInt8) (sz : Nat) (ins : _root_.Instr)
+`ISA_A64_xml` `<regdiagram>` rows (`ArmXmlKrakenDecodeRel`), at load address `baseAddr`, with the
+layout's image-relative label offsets `labelsNat` and literal-pool offsets `poolAddr`. -/
+public theorem ArmXmlKrakenDecodeRel_def (baseAddr : Int64) (labelsNat : String → Option Nat)
+    (poolAddr : UInt64 → Option Nat) (bs : List UInt8) (sz : Nat) (ins : _root_.Instr)
     (pc : Int64) (labels : Kraken.Label → Int64) :
-    ArmXmlKrakenDecodeRel bs sz ins pc labels ↔
+    ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels ↔
       sz = 4 ∧
-      ∃ (w : BitVec 32) (dec : ArmXmlDecoded) (baseAddr : Int64) (pcOff : Nat)
-        (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
+      ∃ (w : BitVec 32) (dec : ArmXmlDecoded) (pcOff : Nat),
         armDecodeWordList bs = some w ∧ decodeWord w = some dec ∧
         pc = baseAddr + Int64.ofNat pcOff ∧
         (∀ sym off, labelsNat sym = some off → labels sym = baseAddr + Int64.ofNat off) ∧
         ArmMatchesKraken dec ins pcOff labelsNat poolAddr := Iff.rfl
 
-/-- Host-loading invariant connecting `CodeImage` directly to `CodeBlobRefinesProg`. -/
-public theorem Arm64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+/-- Host-loading invariant connecting `CodeImage` directly to `CodeBlobRefinesProg`: one label
+table and one literal-pool table serve the whole image, and every pool offset names eight image
+bytes holding its constant. -/
+public theorem Arm64V2CodeLoaded_def (DecodeRel : Arm64V2DecodeRel)
     (img : CodeImage) (baseAddr : Int64) (h : _root_.Host) :
     Arm64V2CodeLoaded DecodeRel img baseAddr h ↔
       img.arch = .aarch64 ∧
@@ -76,8 +83,10 @@ public theorem Arm64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _r
       baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
       @Kraken.Layout.start _ _ h.layout = baseAddr ∧
       @_root_.Host.LabelsUnique h ∧
-      CodeBlobRefinesProg DecodeRel 4 (fun _ _ => none) arm64LabelsOf
-        h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text) ∧
+      (∃ (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
+        (∀ v a, poolAddr v = some a → a + 8 ≤ img.text.size ∧ readU64LE img.text a = v) ∧
+        CodeBlobRefinesProg (DecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord arm64LabelsOf
+          h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text)) ∧
       ∀ e ∈ img.entries,
         ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
           Kraken.Executable.sizeBefore h.exe k = e.2 ∧
@@ -85,15 +94,16 @@ public theorem Arm64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _r
   ⟨fun p => ⟨p.1, p.2, p.3, p.4, p.5, p.6, p.7⟩,
    fun ⟨h1, h2, h3, h4, h5, h6, h7⟩ => ⟨h1, h2, h3, h4, h5, h6, h7⟩⟩
 
-/-- Operational AAPCS64 AArch64 `mayReturn` trace semantics of `arm64V2HostNativeSem`. -/
-public theorem arm64V2HostNativeSem_mayReturn_def
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+/-- Operational AAPCS64 AArch64 `mayReturn` trace semantics of `arm64V2HostNativeSem`: the run
+starts in `img` loaded at `baseAddr` as the directives of `hostOf baseAddr`. -/
+public theorem arm64V2HostNativeSem_mayReturn_def (DecodeRel : Arm64V2DecodeRel)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat)
     (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs) (rc : BitVec 64) :
     (arm64V2HostNativeSem DecodeRel hostOf maxStack).mayReturn img entry abi ins rc ↔
       ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
         (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
         baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+        Arm64V2CodeLoaded DecodeRel img baseAddr (hostOf baseAddr) ∧
         img.entry? entry = some off ∧ off < img.text.size ∧
         Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R ∧
         (letI := hostOf baseAddr
@@ -137,7 +147,7 @@ public theorem arm64V2HostOfBuild_loaded (choices : Arm64.AsmV2.RelaxChoices)
 
 /-- Generic AAPCS64 `FnSpec` lifting onto domain-gated operational `CodeImage.Spec`. -/
 public theorem arm64V2_hostSpec_of_fnSpec
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {domOk : NativeDom} {entry : String} {abi : NativeAbi}
     {as : List Ty} {spec : Spec as [i64]} {bound nX : Nat} {Q : NativePost}
     (hwf : img.WellFormed (arm64V2HostNativeSem DecodeRel hostOf maxStack) entry abi)
