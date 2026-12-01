@@ -269,7 +269,6 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.ShimM7a
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.ShimM7b
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.SpecHelpers
-public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidBasic
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert0
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract0
@@ -346,6 +345,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Internal.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.ShimInit
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridge
+public import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridgeCore
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp0
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Cert
@@ -357,6 +357,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Kitten.LemmasWatch
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Mem
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecBridge
+public import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecRefine
+public import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecRefineBase
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.State
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAddClause
