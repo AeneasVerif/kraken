@@ -55,6 +55,9 @@ LONG_LINE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoop.lea
 BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
     "examples/wordloop/WordLoopExec.lean": frozenset({"native_decide"}),
 }
+# `word_exec` finds a run's value with `Meta.evalExpr`, an `unsafe` API; the run is then proved by
+# a standard tactic, so the `unsafe` code is not trusted.
+UNSAFE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoopExec.lean"})
 
 
 def is_allowed_banned_line(rel_path: str, line: str) -> bool:
