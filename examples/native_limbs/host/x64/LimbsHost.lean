@@ -3,14 +3,6 @@ module
 public import LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs
 meta import LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs
 
+/-! x86-64 host realization loader (`@[native_realization]` for `curve25519Unit`). -/
+
 set_option autoImplicit false
-
-namespace LimbsDemo
-
-/-- Host-architecture closed realization of `curve25519Unit` (x86-64). -/
-@[expose] public noncomputable def hostCurve25519Real :
-    LeanQbe.T.Native.Realization LeanQbe.T.Amd64.Native.byteSem
-      LeanQbe.T.Examples.Native.Curve25519Limbs.curve25519Unit :=
-  LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.curve25519Real
-
-end LimbsDemo
