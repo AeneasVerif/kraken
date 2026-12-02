@@ -7,11 +7,11 @@ public import Kraken.AArch64.Stack
 
 TODO: SIMD/FP registers (the bottom 64 bits of `v8`–`v15`, i.e. `d8`–`d15`, are callee-saved,
 along with `FPCR` control bits), pointer authentication (PAC) / BTI, stack arguments beyond
-`x0`–`x7`, and platform-specific `x18` preservation (reserved on Darwin/Windows, caller-saved on
-Linux AAPCS64).
+`x0`–`x7`, and platform-specific `x18` handling (reserved on platforms such as Windows, Darwin,
+and Android; otherwise caller-saved per AAPCS64 §6.1.1).
 
-Reference: Procedure Call Standard for the Arm 64-bit Architecture (AAPCS64),
-https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst
+Reference: Procedure Call Standard for the Arm 64-bit Architecture (AAPCS64, 2026Q3),
+https://github.com/ARM-software/abi-aa/blob/2026Q3/aapcs64/aapcs64.rst
 -/
 
 public section
@@ -22,7 +22,8 @@ open Kraken.AArch64.Stack
 namespace Kraken.AArch64.AAPCS64
 
 /-- Callee-saved general-purpose registers (`x19`–`x28` and the frame pointer `x29`).
-`x30` (LR) is caller-saved; `x18` is the platform register (caller-saved on Linux AAPCS64). -/
+`x30` (LR) is caller-saved; `x18` is the platform register (reserved on platforms such as
+Windows, Darwin, and Android; otherwise caller-saved per AAPCS64 §6.1.1). -/
 abbrev SavedRegs (t s : MachineData) : Prop :=
   s.regs.X19 = t.regs.X19 ∧ s.regs.X20 = t.regs.X20
   ∧ s.regs.X21 = t.regs.X21 ∧ s.regs.X22 = t.regs.X22

@@ -16,7 +16,8 @@ namespace Kraken.AArch64.Stack
 
 export Kraken.Stack (Owned Owned.elim Owned.intro Owned.zero Owned.split Reserve)
 
-/-- `sp` is a multiple of 16 on procedure entry (AAPCS64 §6.2.2). -/
+/-- `sp` is a multiple of 16 on procedure entry (AAPCS64 §6.4.5,
+https://github.com/ARM-software/abi-aa/blob/2026Q3/aapcs64/aapcs64.rst#the-stack). -/
 abbrev EntryAligned (t : MachineData) : Prop := t.regs.SP.toBitVec.toNat % 16 = 0
 
 end Kraken.AArch64.Stack
