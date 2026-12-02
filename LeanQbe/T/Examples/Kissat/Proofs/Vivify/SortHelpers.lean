@@ -133,7 +133,8 @@ public theorem viv_sort_cref_bounds {F_cur : List (List Nat)} {cv al : Nat}
     unfold arenaClauseSize
     rw [List.getElem?_eq_getElem har2, Option.getD_some]
   unfold dimacsBound at hal_bd
-  refine ⟨hal_32, by rw [hsz]; exact Nat.le_trans hwf.2.2.1 hwf.2.2.2.1, by omega, har2, by omega, fun h => by
+  refine ⟨hal_32, by rw [hsz]; exact Nat.le_trans hwf.2.2.1 hwf.2.2.2.1,
+    by omega, har2, by omega, fun h => by
     rw [h] at hal_32; simp at hal_32; omega⟩
 
 /-! ## 3. Arena Literal Permutation & `WatchesInv` Helpers -/
