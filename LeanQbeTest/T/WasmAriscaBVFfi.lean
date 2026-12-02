@@ -7,12 +7,14 @@ module
 public import LeanQbeTest.T.WasmAriscaBVCore
 public import Lean
 public import LeanQbe.T.Driver
+public import LeanQbe.T.TopoSort
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.PrintATTAlign
 public import Kraken.X64.Syntax
 public import LeanQbe.T.Wasm.Normalize
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 meta import LeanQbe.T.Driver
+meta import LeanQbe.T.TopoSort
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import Kraken.X64.Syntax
@@ -78,73 +80,6 @@ private def ensurePrivateCacheDir (dir : System.FilePath) : IO Unit := do
       IO.setAccessRights parent mode0700
   IO.setAccessRights dir mode0700
 
-private def collectCalls (f : LeanQbe.T.Fn) : List String :=
-  let rec goExpr {rs : List LeanQbe.T.Ty} :
-      LeanQbe.T.Expr (fun _ => Unit) (fun _ => Unit) rs → List String
-    | .let_ _ k => goExpr (k (LeanQbe.T.Tup.units _))
-    | .load _ _ k => goExpr (k ())
-    | .store _ _ k => goExpr k
-    | .call g _ k => g :: goExpr (k (LeanQbe.T.Tup.units _))
-    | .exit _ _ => []
-    | .jnz _ t e => goExpr t ++ goExpr e
-    | .jump _ _ => []
-    | .ret _ => []
-    | .hlt => []
-    | .group bodies k =>
-      let rec goBlocks {s : List (List LeanQbe.T.Ty)} :
-          LeanQbe.T.Blocks (fun _ => Unit) (fun _ => Unit) _ s → List String
-        | .nil => []
-        | .cons (ts := ts) hd tl =>
-          goExpr (hd (LeanQbe.T.Tup.units ts)) ++ goBlocks tl
-      goBlocks (bodies (LeanQbe.T.Tup.units _)) ++ goExpr (k (LeanQbe.T.Tup.units _))
-  (goExpr (f.body (fun _ => Unit) (fun _ => Unit) (LeanQbe.T.Tup.units f.as))).eraseDups
-
-private def topoOrderIndices (names : Array String) (calls : Array (List String)) :
-    Except String (List Nat) := do
-  let n := names.size
-  let mut idxMap : Std.HashMap String Nat := {}
-  for i in [0:n] do
-    idxMap := idxMap.insert names[i]! i
-  let adj : Array (List Nat) := calls.map fun cs => cs.filterMap (idxMap[·]?)
-  let mut vis := Array.replicate n false
-  let mut order : List Nat := []
-  for start in [0:n] do
-    if !vis[start]! then
-      let mut stk : List (Nat × Bool) := [(start, false)]
-      while !stk.isEmpty do
-        let (u, done) := stk.head!
-        stk := stk.tail!
-        if done then order := u :: order
-        else if !vis[u]! then
-          vis := vis.set! u true
-          stk := (u, true) :: stk
-          for v in adj[u]! do
-            if !vis[v]! then stk := (v, false) :: stk
-  let mut radj := Array.replicate n ([] : List Nat)
-  for u in [0:n] do
-    for v in adj[u]! do
-      radj := radj.set! v (u :: radj[v]!)
-  let mut vis2 := Array.replicate n false
-  let mut topoIdxs : List Nat := []
-  for u in order do
-    if !vis2[u]! then
-      let mut comp : List Nat := []
-      let mut stk : List Nat := [u]
-      vis2 := vis2.set! u true
-      while !stk.isEmpty do
-        let x := stk.head!
-        stk := stk.tail!
-        comp := x :: comp
-        for y in radj[x]! do
-          if !vis2[y]! then
-            vis2 := vis2.set! y true
-            stk := y :: stk
-      let hasSelf := comp.length == 1 && (adj[comp.head!]!.contains comp.head!)
-      if comp.length > 1 || hasSelf then
-        throw s!"cyclic SCC detected: {comp.map (names[·]!)}"
-      for x in comp do topoIdxs := x :: topoIdxs
-  .ok topoIdxs
-
 private def emitModAsmParallel (fns : List LeanQbe.T.Fn) : IO String := do
   let tasks := fns.map fun f => Task.spawn fun () =>
     match LeanQbe.T.Driver.compileFnFlat
@@ -205,13 +140,9 @@ private def ensureFullSo (dir : System.FilePath) : IO System.FilePath := do
     let guestAsm ← match LeanQbe.T.Wasm.decodeNormalizeAndLowerWasm cfg bs with
       | .error e => throw <| IO.userError s!"arisca_certgen_cpp.wasm decode failed: {e}"
       | .ok (_, qm) =>
-        let names := (qm.fns.map LeanQbe.T.Fn.name).toArray
-        let calls := (qm.fns.map collectCalls).toArray
-        let topoIdxs ← match topoOrderIndices names calls with
-          | .error e => throw <| IO.userError s!"arisca_certgen_cpp.wasm topo sort failed: {e}"
-          | .ok idxs => pure idxs
-        let topoFns := topoIdxs.filterMap (fun i => qm.fns[i]?)
-        emitModAsmParallel topoFns
+        match LeanQbe.T.topoSortFns qm.fns (useEarlyOpt := false) with
+        | .error e => throw <| IO.userError s!"arisca_certgen_cpp.wasm topo sort failed: {e}"
+        | .ok topoFns => emitModAsmParallel topoFns
     let hostAsm ← emitModAsmParallel LeanQbe.T.Examples.Arisca.WasmFull.hostAriscaFullMod.fns
     IO.FS.writeFile guestPath guestAsm
     IO.FS.writeFile hostPath hostAsm

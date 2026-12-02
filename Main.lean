@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Driver
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.PrintATTAlign
-public import LeanQbe.T.Amd64.Asm.EmitElf
+import LeanQbe.T.Amd64.AsmV2.ElfLower
 public import Kraken.X64.PrintATT
 
 /-!
@@ -22,6 +22,6 @@ public def main (args : List String) : IO UInt32 :=
   let rest := args.filter (· != "--no-loop-align")
   let printer := if align then LeanQbe.T.Amd64.toATTAligned else Kraken.X64.toATT
   let emitObj := fun globals code =>
-    LeanQbe.T.Amd64.Asm.assembleDirectivesToElf64 globals code align true
+    LeanQbe.T.Amd64.AsmV2.assembleDirectivesToElf64 globals code align true
   LeanQbe.T.Driver.mainWithObj "leanqbe" LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget
     (fun code => printer code ++ "\n") emitObj rest

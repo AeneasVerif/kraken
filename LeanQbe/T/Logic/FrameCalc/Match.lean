@@ -457,12 +457,25 @@ def isAnchored (t : Expr) : MetaM Bool := do
   if !t.hasExprMVar then return true
   t.getAppArgs.anyM fun a => return !a.hasExprMVar && !(← isType a)
 
-/-- Order target indices `js` by increasing `unknownArgCount` (stable). -/
+private def headKindPriority (e : Expr) : Nat :=
+  let fn := e.getAppFn
+  if fn.isConstOf ``Eq then 0
+  else if fn.isConstOf `LeanQbe.T.bytes || fn.isConstOf `LeanQbe.T.region ||
+      fn.isConstOf `LeanQbe.T.cell || fn.isConstOf `LeanQbe.T.cell64 ||
+      fn.isConstOf `LeanQbe.T.array || fn.isConstOf `LeanQbe.T.array64 then 1
+  else if fn.isFVar then 3
+  else 2
+
+/-- Order target indices `js` by increasing `unknownArgCount`, breaking ties toward concrete
+spatial atoms over `FVar`-headed extra-frame predicates (stable). -/
 private def orderByUnknowns (tgt : Array Expr) (js : Array Nat) : MetaM (Array Nat) := do
-  let mut counts : Array (Nat × Nat) := #[]
+  let mut counts : Array (Nat × Nat × Nat) := #[]
   for j in js do
-    counts := counts.push (j, unknownArgCount (← instantiateMVars tgt[j]!))
-  return (counts.qsort fun a b => a.2 < b.2 || (a.2 == b.2 && a.1 < b.1)).map (·.1)
+    let t ← instantiateMVars tgt[j]!
+    counts := counts.push (j, unknownArgCount t, headKindPriority t)
+  return (counts.qsort fun a b =>
+    a.2.1 < b.2.1 || (a.2.1 == b.2.1 &&
+      (a.2.2 < b.2.2 || (a.2.2 == b.2.2 && a.1 < b.1)))).map (·.1)
 
 /-- Try identical atom matches on `order` (no E-graph or solver queries). -/
 private def matchIdentical (c : Search) (srcI : Array Expr) (order : Array Nat) (used : Array Bool)
@@ -582,9 +595,10 @@ def pass1 (allowUndecided := false) :
 
 /-! ## Finishing one spatial goal -/
 
-def finishSearch (ms : Array (Option (Nat × AtomMatch))) : GrindContextM (Array Step) :=
+def finishSearchWithInfo (ms : Array (Option (Nat × AtomMatch))) :
+    GrindContextM (Array Step × Array Expr × Nat) :=
   withTraceNode `framecalc.search (fun
-    | .ok steps => return m!"finishSearch: {steps.size} step(s)"
+    | .ok (steps, _, _) => return m!"finishSearch: {steps.size} step(s)"
     | .error _ => return m!"finishSearch: failed") do
     let sc ← getSC
     let c ← curSearch
@@ -594,7 +608,7 @@ def finishSearch (ms : Array (Option (Nat × AtomMatch))) : GrindContextM (Array
       let order := σ ++ rest
       let hperm ← sc.permute c.src order
       let matchedSrc := σ.map (c.src[·]!)
-      let restAtoms := rest.map (c.src[·]!)
+      let restAtoms ← (rest.map (c.src[·]!)).mapM instantiateMVars
       let hs := ms.map fun m => m.get!.2.pf
       let tgt ← c.tgt.mapM instantiateMVars
       let (eqMid, hatoms) ← if c.hasFrame then do
@@ -633,8 +647,12 @@ def finishSearch (ms : Array (Option (Nat × AtomMatch))) : GrindContextM (Array
       let fin : Step := { describe := m!"match (order {order})",
                           replay := some (finalReplay sc order bridges) }
       let steps := c.steps.push fin
+      let tgtImpsCount := c.tgtImps.size
       modify fun s => { s with cur? := none }
       checkStandIns (assign := false)
-      return steps
+      return (steps, if c.hasFrame then restAtoms else #[], tgtImpsCount)
+
+def finishSearch (ms : Array (Option (Nat × AtomMatch))) : GrindContextM (Array Step) :=
+  return (← finishSearchWithInfo ms).1
 
 end FC
