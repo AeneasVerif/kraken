@@ -171,7 +171,7 @@ termination_by t + f
   "avofXaioWWuuoammWeZWvoecWfJ0YYWWWWaWWWWWWWWWW00oebWYanYaoeWnaYnXWWWYYqomXYaoeqY40mWWWW",
   "WWWWWWWWWWWWWWWWWWWWWW00////+xln/xmzxsxl+ztuzz///xwcu/zxsxkdxN0000202"]
 @[expose] def ext_kissat_preprocess : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1640),
+  [(("kissat_lucky", [i64], [i64]), 1624),
    (("kissat_search_propagate", [i64], [i64]), 1016),
    (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_compact", [i64], [i64]), 1080),
@@ -201,7 +201,7 @@ termination_by t + f
   "afWWebWmoffXWWWWWWmYWXWmmWA0mWWWWWWWWWWWWWWWWXeWXWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00Z",
   "/ln/s//+z+dy+j+dyx/tt/zxl/t/x/+byztrzzkxztjttln++xjjz/////+/x/z++//3000440278"]
 @[expose] def ext_kissat_search : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1640),
+  [(("kissat_lucky", [i64], [i64]), 1624),
    (("kissat_tiers_init", [i64], []), 0),
    (("kissat_search_propagate", [i64], [i64]), 1016),
    (("kissat_reduce", [i64, .bool], [i64]), 1176),
@@ -224,21 +224,21 @@ termination_by t + f
 @[expose] def ext_kissat_solve_bytes_seeded : List (SigEntry × Nat) :=
   [(("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]), 200),
    (("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1080),
-   (("kissat_preprocess", [i64], [i64]), 1672),
-   (("kissat_search", [i64], [i64]), 1720),
+   (("kissat_preprocess", [i64], [i64]), 1656),
+   (("kissat_search", [i64], [i64]), 1704),
    (("kissat_extend_stack", [i64], []), 40),
    (("kissat_unpermute_model", [i64], []), 24),
    (("kissat_check_model", [i64, i64, i64, i64, i64], [i64]), 48)]
 
 @[expose] def hint_kissat_solve_bytes : x64Isa.Hints := _decH #["000000000000300000"]
 @[expose] def ext_kissat_solve_bytes : List (SigEntry × Nat) :=
-  [(("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]), 1768)]
+  [(("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]), 1752)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_preprocess, hint_kissat_simplify,
     hint_kissat_search, hint_kissat_solve_bytes_seeded, hint_kissat_solve_bytes]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1640),
+  [(("kissat_lucky", [i64], [i64]), 1624),
    (("kissat_search_propagate", [i64], [i64]), 1016),
    (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_compact", [i64], [i64]), 1080),

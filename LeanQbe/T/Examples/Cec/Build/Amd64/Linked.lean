@@ -62,8 +62,8 @@ theorem cec_fns_eq : EmitData.fns = chunksFns cecCert.chunks := by
 theorem cec_bound_le : cecCert.bound "cec_check_bytes" ≤ 4096 :=
   cecCert.bound_le_max "cec_check_bytes"
 
-/-- Exact stack bound (`2040` B, `≤ 2048` B) for `"cec_check_bytes"` in `cecCert`. -/
-theorem cec_bound_eq : cecCert.bound "cec_check_bytes" = 2040 := by
+/-- Exact stack bound (`2024` B, `≤ 2048` B) for `"cec_check_bytes"` in `cecCert`. -/
+theorem cec_bound_eq : cecCert.bound "cec_check_bytes" = 2024 := by
   t_kernel_rfl
 
 /-- Tight stack bound (`≤ 2048` B) for `"cec_check_bytes"` in `cecCert`. -/

@@ -10,7 +10,7 @@ public import LeanQbe.T.Amd64.CecCert
 `63` Bitblast Core + `35` CEC Core, `0` externs, `0` exits, `0` `ModuleOk` hypotheses).
 
 ## Plain-English Claim
-1. `cec_x64_legalSigAll`, `cec_x64_bound_le` (`≤ 4096` B), `cec_x64_bound_eq` (`2040` B),
+1. `cec_x64_legalSigAll`, `cec_x64_bound_le` (`≤ 4096` B), `cec_x64_bound_eq` (`2024` B),
    `cec_x64_bounds_le`, & `cec_x64_emit_eq`: Kernel legality, stack bounds, and `compileModule`
    directive emission equality tying computable `EmitData.{fns, hints}` directly to `cecCert`.
 2. `cec_x64_fnSpec`, `cec_x64_accept_sound`, & `cec_x64_cex_sound`: For any `[hh : Host]`
@@ -107,8 +107,8 @@ theorem cec_x64_legalSigAll : LegalSigAll x64LegalTarget Linked.cecMod.fns :=
 /-- Stack bound (`≤ 4096` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
 theorem cec_x64_bound_le : Linked.cecCert.bound "cec_check_bytes" ≤ 4096 :=
   LeanQbe.T.Amd64.CecCert.cec_x64_bound_le
-/-- Exact stack bound (`2040` B, `≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
-theorem cec_x64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 2040 :=
+/-- Exact stack bound (`2024` B, `≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
+theorem cec_x64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 2024 :=
   LeanQbe.T.Amd64.CecCert.cec_x64_bound_eq
 /-- Whole-module stack bound check (`≤ 4096` B across all `519` functions). -/
 theorem cec_x64_bounds_le : Linked.cecCert.bounds.all (fun p => Nat.ble p.2 4096) = true :=

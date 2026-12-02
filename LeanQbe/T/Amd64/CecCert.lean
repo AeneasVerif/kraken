@@ -47,8 +47,8 @@ theorem cec_x64_legalSigAll : LegalSigAll x64LegalTarget Linked.cecMod.fns :=
 theorem cec_x64_bound_le : Linked.cecCert.bound "cec_check_bytes" ≤ 4096 :=
   Linked.cec_bound_le
 
-/-- Exact stack bound (`2040` B, `≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
-theorem cec_x64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 2040 :=
+/-- Exact stack bound (`2024` B, `≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
+theorem cec_x64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 2024 :=
   Linked.cec_bound_eq
 
 /-- Tight stack bound (`≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/

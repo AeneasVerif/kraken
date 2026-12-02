@@ -266,7 +266,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1784 B stack).",
+      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1768 B stack).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
@@ -1169,11 +1169,11 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "SysV x86-64 entry stack bound (1832 <= 2048 B) for vibesat_solve_bytes.",
+      "notes": "SysV x86-64 entry stack bound (1816 <= 2048 B) for vibesat_solve_bytes.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
-        "stack_bound_1832"
+        "stack_bound_1816"
       ],
       "witness": "vibesat_x64_entry_bound"
     },
@@ -1905,12 +1905,12 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Zero-recompilation SysV x86-64 CEC v2 SAT-only LinkedCert (519 fns = 421 Kissat + 63 Bitblast Core + 35 CEC Core, 0 externs) legality, 2040 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
+      "notes": "Zero-recompilation SysV x86-64 CEC v2 SAT-only LinkedCert (519 fns = 421 Kissat + 63 Bitblast Core + 35 CEC Core, 0 externs) legality, 2024 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "sig_legality",
-        "stack_bound_2040",
+        "stack_bound_2024",
         "emit_eq"
       ],
       "witness": "cec_x64_emit_eq"

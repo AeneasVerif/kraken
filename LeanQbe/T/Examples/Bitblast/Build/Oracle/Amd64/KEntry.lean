@@ -163,8 +163,8 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_bv_solve_bytes : x64Isa.Hints := _decH #[
-  "T50000001020101010302040541153600003505010127020702271606051001100109G2300063313223131",
-  "2200322003220022200Q231422200222000qWXekXwmWWWW0000XaWWqWWWWeaL0mYWWuWWWbY00l////ynl+d",
+  "T50000001020101010302040541153600001115051127020702271606051001100109G2300063313223131",
+  "2200322003220022200Q231422200222000qWXggXwmWWWW0000XaWWqWWWWeaL0mYWWuWWWbY00l////ynl+d",
   "////dYL00040"]
 @[expose] def ext_bv_solve_bytes : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
@@ -172,7 +172,7 @@ termination_by t + f
    (("bv_eval_program", [i64], [.bool]), 576),
    (("bv_coi_mark", [i64, i32], []), 56),
    (("bv_dimacs_write", [i64, i32], [.bool]), 208),
-   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1784)]
+   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1768)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_bv_solve_bytes]
 
@@ -182,6 +182,6 @@ termination_by t + f
    (("bv_eval_program", [i64], [.bool]), 576),
    (("bv_coi_mark", [i64, i32], []), 56),
    (("bv_dimacs_write", [i64, i32], [.bool]), 208),
-   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1784)]
+   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1768)]
 
 end LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.KEntry
