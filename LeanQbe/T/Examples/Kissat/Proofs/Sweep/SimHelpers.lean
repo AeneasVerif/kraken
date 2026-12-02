@@ -913,8 +913,7 @@ public theorem cone_exit_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       let nvN := (r &&& 0xFFFF#64).toNat
       let ncN := (r >>> 16).toNat
-      SweepDenseFrame h h' → SweepHdrBounds h' →
-      h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.inconsistent = h.inconsistent →
+      h' = h → (∀ a : ArrayFieldTag, a ∉ sweepConeArrs → vs' a = vs0 a) →
       vs'.values = vs0.values → vs'.flags = vs0.flags → vs'.watch_vec = vs0.watch_vec →
       vs'.arena = vs0.arena → vs'.watch_stk = vs0.watch_stk →
       SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepConeArrs vs' →
@@ -1061,7 +1060,7 @@ public theorem cone_exit_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     rcases hc.hcone.rev v hv with h0 | ⟨i, hi, hwi, _⟩
     · exact absurd h0 hne
     · exact ⟨i, hi, hwi⟩
-  exact hQ r h vs' m (SweepDenseFrame.refl hdense.cur_level_zero) hb rfl rfl rfl
+  exact hQ r h vs' m rfl hvs_eq
     hc.hro.1 hc.hro.2.1 hc.hro.2.2.1 hc.hro.2.2.2.1 hc.hro.2.2.2.2.1
     hdense' hlen' hcone_ok (by rw [hr_pack.2.1]; exact hc.hcone.nc_le)
     (by rw [hr_pack.1, hr_pack.2.1]; exact hr_pack.2.2)
