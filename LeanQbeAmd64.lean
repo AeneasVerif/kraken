@@ -126,6 +126,7 @@ public import LeanQbe.T.Amd64.Native.ByteSem
 public import LeanQbe.T.Amd64.Native.ByteSemDecode
 public import LeanQbe.T.Amd64.Native.ByteSemInterp
 public import LeanQbe.T.Amd64.Native.Realize
+public import LeanQbe.T.Amd64.Native.RealizeElab
 public import LeanQbe.T.Amd64.PrintATTAlign
 public import LeanQbe.T.Amd64.PrintAsm0
 public import LeanQbe.T.Amd64.PrintAsm0Lemmas

@@ -240,6 +240,9 @@ axiom_decl_allow = {
     "LeanQbeTest/T/Std3GuardTest.lean",
     "attest/Test/AttestTest.lean",
     "attest/Test/AttestInterpTest.lean",
+    # Standalone pedagogical 1-file showcase (mirrors attest/LeanQbeAttest.lean inline for
+    # exposition; not a production hook).
+    "examples/collatz_onefile/CollatzOneFile.lean",
 }
 axiom_decl_re = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
 axiom_decl_seen: set[str] = set()
