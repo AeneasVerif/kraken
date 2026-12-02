@@ -53,11 +53,13 @@ initialize canonFocusIndexHookRef :
     IO.Ref (Expr → Expr → Nat → FC.GrindContextM FocusIndexResult) ←
   IO.mkRef fun _ _ _ => pure .notCandidate
 
-/-- `base + Σ consts + Σ ofNat syms`. -/
+/-- `base + Σ consts + Σ ofNat syms`, plus non-wrap guards (`s * k.toNat < 2 ^ 64`) when
+matching `BitVec 64` scaled offsets. -/
 structure Affine where
   base   : Expr
   const  : Int := 0
   syms   : Array Expr := #[]
+  guards : Array Expr := #[]
   deriving Inhabited
 
 /-- An integer literal (`OfNat`, `Int.ofNat` of a literal, negation, or `Int64.toInt` of a
@@ -174,33 +176,63 @@ private def scaledBv32Offset? (e : Expr) : Option Expr :=
     else none
   else none
 
-private partial def addBv64Offset? (ax : Affine) (y : Expr) : Option Affine :=
+private def isBv64Ty (ty : Expr) : Bool :=
+  let ty := ty.consumeMData
+  ty.isAppOfArity ``BitVec 1 && FC.natLit? ty.appArg! == some 64
+
+/-- Match a `BitVec 64` stride-4 or stride-8 scaled summand (`k * 4#64`, `4#64 * k`, `k * 8#64`,
+`8#64 * k`, `k <<< 2#64`, `k <<< 3#64`, or `Nat` shift equivalents) as `s * k.toNat` (guarded
+by `s * k.toNat < 2 ^ 64` in `offsetChecked?`). -/
+private def scaledBv64Offset? (e : Expr) : Option Expr :=
+  let mkToNat64 (k : Expr) := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 64) k
+  if e.isAppOfArity ``HMul.hMul 6 && isBv64Ty (e.getArg! 0) then
+    let a := e.getArg! 4
+    let b := e.getArg! 5
+    if let some s := FC.natLit? b then
+      if s == 4 || s == 8 then some (natMulExpr s (mkToNat64 a)) else none
+    else if let some s := FC.natLit? a then
+      if s == 4 || s == 8 then some (natMulExpr s (mkToNat64 b)) else none
+    else none
+  else if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 &&
+      isBv64Ty (e.getArg! 0) && isBv64Ty (e.getArg! 2) then
+    let a := e.getArg! 4
+    let b := e.getArg! 5
+    if let some sh := FC.natLit? b then
+      if sh == 2 || sh == 3 then some (natMulExpr (2 ^ sh) (mkToNat64 a)) else none
+    else none
+  else none
+
+private partial def addBv64Offset? (ax : Affine) (y : Expr) (useBv64 : Bool := false) :
+    Option Affine :=
   if let some n := FC.natLit? y then
     some { ax with const := ax.const + n }
   else if y.isAppOfArity ``BitVec.ofNat 2 then
     some (addNatTerms ax y.appArg!)
   else if let some s := scaledBv32Offset? y then
     some { ax with syms := ax.syms.push s }
+  else if let some s := if useBv64 then scaledBv64Offset? y else none then
+    some { ax with syms := ax.syms.push s, guards := ax.guards.push s }
   else if y.isAppOfArity ``HAdd.hAdd 6 then
-    (addBv64Offset? ax (y.getArg! 4)).bind fun ax1 => addBv64Offset? ax1 (y.getArg! 5)
+    (addBv64Offset? ax (y.getArg! 4) useBv64).bind fun ax1 =>
+      addBv64Offset? ax1 (y.getArg! 5) useBv64
   else none
 
 /-- Address decomposition into `base + const + Σ syms`.
 Contract: **heuristic only** — looks through `setWidth`, `ofInt (x.toInt + c)`, `toNat`, scaled
-`BitVec 32 → 64` offsets, etc. to guess a candidate offset that the caller then proves through the
-kernel (`proveArgEq?`). A wrong guess only costs a failed proof attempt. Must **not** be used in
-`matchAtom`'s syntactic filter. -/
-partial def decomp (e0 : Expr) : Affine :=
+`BitVec 32 → 64` offsets (and guarded `BitVec 64` offsets when `useBv64`), etc. to guess a
+candidate offset that the caller then proves through the kernel (`proveArgEq?`). A wrong guess
+only costs a failed proof attempt. Must **not** be used in `matchAtom`'s syntactic filter. -/
+partial def decomp (e0 : Expr) (useBv64 : Bool := false) : Affine :=
   let e := peelAddr e0
   if e.isAppOfArity ``BitVec.ofInt 2 then
     match intSum? e.appArg! with
-    | some (x, c) => let ax := decomp x; { ax with const := ax.const + c }
+    | some (x, c) => let ax := decomp x useBv64; { ax with const := ax.const + c }
     | none => { base := e }
   else if e.isAppOfArity ``HAdd.hAdd 6 then
     let x := e.appFn!.appArg!
     let y := e.appArg!
-    let ax := decomp x
-    match addBv64Offset? ax y with
+    let ax := decomp x useBv64
+    match addBv64Offset? ax y useBv64 with
     | some ax' => ax'
     | none =>
       -- a symbolic bit-vector summand (`a + i`, a loop index): offset `i.toNat`
@@ -209,7 +241,7 @@ partial def decomp (e0 : Expr) : Affine :=
         { ax with syms := ax.syms.push (mkApp2 (mkConst ``BitVec.toNat) ty.appArg! y) }
       else { base := e }
   else if e.isAppOfArity ``HSub.hSub 6 then
-    let ax := decomp e.appFn!.appArg!
+    let ax := decomp e.appFn!.appArg! useBv64
     match FC.natLit? e.appArg! with
     | some n => { ax with const := ax.const - n }
     | none => { base := e }
@@ -247,7 +279,7 @@ private def offsetSameBase? (db da : Affine) : MetaM (Option Expr) := do
 /-- Read-only E-graph alignment for two syntactically distinct bases (`db.base != da.base`).
 Recognises direct equivalence-class aliases (`p = q`) and one-step affine aliases (`p = q + c`,
 `p = q + off`) without mutating the E-graph or calling `Grind.solve`. -/
-private def alignBasesViaEGraph? (db da : Affine) :
+private def alignBasesViaEGraph? (db da : Affine) (useBv64 : Bool := false) :
     FC.GrindContextM (Option (Affine × Affine)) := do
   if (← get).pendingDecls?.isSome then
     FC.ensureInternalised
@@ -264,9 +296,14 @@ private def alignBasesViaEGraph? (db da : Affine) :
     | none => #[ax]
     | some (_, sibs) =>
       sibs.foldl (init := #[ax]) fun out sib =>
-        let d := decomp sib
+        let d := decomp sib useBv64
         if d.base != ax.base then
-          out.push { base := d.base, const := ax.const + d.const, syms := d.syms ++ ax.syms }
+          out.push {
+            base := d.base
+            const := ax.const + d.const
+            syms := d.syms ++ ax.syms
+            guards := d.guards ++ ax.guards
+          }
         else out
   let bExps := expand db bInfo?
   let aExps := expand da aInfo?
@@ -287,33 +324,67 @@ private def alignBasesViaEGraph? (db da : Affine) :
           return some (bx, { ax with base := bx.base })
   return none
 
-/-- Like `offset?`, but consults the E-graph (read-only) on a syntactic base miss (`p = q` or
-`p = q + c`), verifies non-truncation (`neg ≤ pos`) whenever a symbolic `Nat` subtraction
-`pos - neg` is produced, and collapses provably-zero `HSub` offsets to `0`. -/
-def offsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) := do
-  if b == a then return some (mkNatLit 0)
-  if FC.framecalc.canonAddr.get (← getOptions) then
-    return ← (← canonOffsetCheckedHookRef.get) b a
+private def checkBv64Guards (guards : Array Expr) : FC.GrindContextM Bool := do
+  if guards.isEmpty then return true
+  let u64Bound ← FC.withCtx (mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64])
+  let mut checked : Array Expr := #[]
+  for gTerm in guards do
+    if checked.contains gTerm then continue
+    checked := checked.push gTerm
+    let guardProp ← FC.withCtx (mkAppM ``LT.lt #[gTerm, u64Bound])
+    if (← FC.discharge? guardProp).isNone then return false
+  return true
+
+private def offsetCheckedCore? (b a : Expr) (useBv64 : Bool) :
+    FC.GrindContextM (Bool × Option Expr) := do
   let (db, da) ← FC.withCtx do
-    let db := decomp (← zetaReduce (← instantiateMVars b))
-    let da := decomp (← zetaReduce (← instantiateMVars a))
+    let db := decomp (← zetaReduce (← instantiateMVars b)) useBv64
+    let da := decomp (← zetaReduce (← instantiateMVars a)) useBv64
     return (db, da)
-  let off? ←
+  let mut usedGuards := !db.guards.isEmpty || !da.guards.isEmpty
+  let (db', da') ←
     if db.base == da.base then
-      FC.withCtx (offsetSameBase? db da)
-    else if let some (db', da') ← alignBasesViaEGraph? db da then
-      FC.withCtx (offsetSameBase? db' da')
+      pure (db, da)
+    else if let some pair ← alignBasesViaEGraph? db da useBv64 then
+      pure pair
     else if (← FC.proveArgEq? db.base da.base (useSolver := false)).isSome then
-      FC.withCtx (offsetSameBase? db { da with base := db.base })
+      pure (db, { da with base := db.base })
+    else if usedGuards then
+      return (true, none)
     else
-      FC.withCtx (return some (← mkAppM ``BitVec.toNat #[← mkAppM ``HSub.hSub #[a, b]]))
-  let some off := off? | return none
+      let fallback ← FC.withCtx
+        (return some (← mkAppM ``BitVec.toNat #[← mkAppM ``HSub.hSub #[a, b]]))
+      return (false, fallback)
+  let allGuards := db'.guards ++ da'.guards
+  if !allGuards.isEmpty then usedGuards := true
+  if useBv64 then
+    unless ← checkBv64Guards allGuards do
+      return (true, none)
+  let some off ← FC.withCtx (offsetSameBase? db' da') | return (usedGuards, none)
   if off.isAppOfArity ``HSub.hSub 6 then
     let pos := off.appFn!.appArg!
     let neg := off.appArg!
-    let some _ ← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[neg, pos])) | return none
-    if (← FC.proveArgEq? b a).isSome then return some (mkNatLit 0)
-  return some off
+    let some _ ← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[neg, pos])) |
+      return (usedGuards, none)
+    if (← FC.proveArgEq? b a).isSome then return (usedGuards, some (mkNatLit 0))
+  return (usedGuards, some off)
+
+/-- Like `offset?`, but consults the E-graph (read-only) on a syntactic base miss (`p = q` or
+`p = q + c`), verifies non-truncation (`neg ≤ pos`) whenever a symbolic `Nat` subtraction
+`pos - neg` is produced, and collapses provably-zero `HSub` offsets to `0`.
+When `framecalc.normIdx = true` and `canonAddr = false`, first tries guarded `BitVec 64` stride
+extraction (`s * k.toNat` with `s * k.toNat < 2 ^ 64` discharged via `FC.discharge?`), falling
+back to the unscaled offset on guard failure. -/
+def offsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) := do
+  if b == a then return some (mkNatLit 0)
+  let opts ← getOptions
+  if FC.framecalc.canonAddr.get opts then
+    return ← (← canonOffsetCheckedHookRef.get) b a
+  if FC.framecalc.normIdx.get opts then
+    let (usedGuards, res?) ← offsetCheckedCore? b a true
+    if res?.isSome || !usedGuards then
+      return res?
+  return (← offsetCheckedCore? b a false).2
 
 /-- When `offset? b a` returned `none`, can `b = a` still hold? Only if at least one address has a
 symbolic summand (distinct constant offsets on the same base are unequal). -/
