@@ -138,12 +138,17 @@ def Res.bind {α β : Type} (x : Res α) (f : α → Res β) : Res β :=
   | .stuck => .stuck
   | .outOfFuel => .outOfFuel
 
-theorem Res.bind_eq_ok {α β : Type} {x : Res α} {f : α → Res β} {r : β}
-    (h : x.bind f = .ok r) : ∃ v, x = .ok v ∧ f v = .ok r := by
+def Res.Sat {α : Type} (Q : α → Prop) : Res α → Prop
+  | .ok v => Q v
+  | .stuck => False
+  | .outOfFuel => True
+
+theorem Res.Sat.bind {α β : Type} {x : Res α} {f : α → Res β} {P : α → Prop} {Q : β → Prop}
+    (hx : x.Sat P) (hf : ∀ v, P v → (f v).Sat Q) : (x.bind f).Sat Q := by
   cases x with
-  | ok v => exact ⟨v, rfl, h⟩
-  | stuck => cases h
-  | outOfFuel => cases h
+  | ok v => exact hf v hx
+  | stuck => exact hx
+  | outOfFuel => exact hx
 
 abbrev AnyVal : Type := (t : type) × t.Interp
 
@@ -250,45 +255,43 @@ theorem Op.Wp_eval {t : type} {argts : List type} (op : Op argts t)
   | shl | lshr => exact h _ (fun _ => rfl)
 
 def LabelSound {t : type} (Q : t.Interp → Prop) : ∀ ts, Pre ts → XLabel ts → Prop :=
-  fun _ P l => ∀ a, P a → ∀ r, l a = .ok r → ∃ v, r = ⟨t, v⟩ ∧ Q v
+  fun _ P l => ∀ a, P a → (l a).Sat fun r => ∃ v, r = ⟨t, v⟩ ∧ Q v
 
 def FnSound : ∀ as t, FnWp as t → XFn as t → Prop :=
-  fun _ _ F f => ∀ args Q, F args Q → ∀ v, f args = .ok v → Q v
+  fun _ _ F f => ∀ args Q, F args Q → (f args).Sat Q
 
 theorem Body.sound (fuel : Nat) {t : type} {Q : t.Interp → Prop}
     {b₁ : Body type.Interp Pre FnWp t} {b₂ : Body type.Interp XLabel XFn t}
     (h : Body.Sim (LabelSound Q) FnSound b₁ b₂) (hw : Body.Wp b₁ Q) :
-    ∀ r, Body.run fuel b₂ = .ok r → ∃ v, r = ⟨t, v⟩ ∧ Q v := by
+    (Body.run fuel b₂).Sat fun r => ∃ v, r = ⟨t, v⟩ ∧ Q v := by
   induction h with
   | ret =>
     cases hw with | ret hq =>
-    intro r hr
-    exact ⟨_, (Res.ok.inj hr).symm, hq⟩
+    exact ⟨_, rfl, hq⟩
   | call hf _ ih =>
     cases hw with | call hfx hk =>
-    intro r hr
-    obtain ⟨v, hv, hr⟩ := Res.bind_eq_ok hr
-    exact ih v (hk v (hf _ _ hfx v hv)) r hr
+    exact (hf _ _ hfx).bind fun v hv => ih v (hk v hv)
   | letin _ ih =>
     cases hw with | letin hop hk =>
     exact ih _ (hk _ (Op.Wp_eval _ _ _ hop))
   | @ifnz c _ _ a₂ b₂ _ _ iha ihb =>
     cases hw with | ifnz ht hf =>
-    intro r hr
     by_cases hc : c = 0
-    · exact ihb (hf hc) r ((ite_eq_left (e := Body.run fuel a₂) hc).symm.trans hr)
-    · exact iha (ht hc) r ((ite_eq_right (t := Body.run fuel b₂) hc).symm.trans hr)
+    · rw [show Body.run fuel (.ifnz c a₂ b₂) = Body.run fuel b₂ from ite_eq_left hc]
+      exact ihb (hf hc)
+    · rw [show Body.run fuel (.ifnz c a₂ b₂) = Body.run fuel a₂ from ite_eq_right hc]
+      exact iha (ht hc)
   | goto hl =>
     cases hw with | goto hp =>
     exact hl _ hp
   | @loop _ _ init body₁ body₂ after₁ after₂ _ _ ihbody ihafter =>
-    have hrounds : ∀ n a, Body.Wp (.loop a body₁ after₁) Q → ∀ r,
-        runLoop (fun continue_ a =>
-          Body.run fuel (body₂ continue_ (fun b => Body.run fuel (after₂ b)) a)) n a = .ok r →
-        ∃ v, r = ⟨t, v⟩ ∧ Q v := by
+    have hrounds : ∀ n a, Body.Wp (.loop a body₁ after₁) Q →
+        (runLoop (fun continue_ a =>
+          Body.run fuel (body₂ continue_ (fun b => Body.run fuel (after₂ b)) a)) n a).Sat
+          fun r => ∃ v, r = ⟨t, v⟩ ∧ Q v := by
       intro n
       induction n with
-      | zero => intro _ _ _ hr; cases hr
+      | zero => exact fun _ _ => trivial
       | succ n ihn =>
         intro a hw
         cases hw with | loop P_c P_b hbody hcontinue hafter =>
@@ -316,10 +319,11 @@ theorem Module.sound (fuel : Nat) {sig : List FnTy}
     exact ih _ (hk _ (Op.Wp_eval _ _ _ hop))
   | letfn hf _ ih =>
     obtain ⟨F, hF, hk⟩ := hw
-    refine ih F _ (fun args Q hq v hv => ?_) hk
-    obtain ⟨r, hr, hv⟩ := Res.bind_eq_ok hv
-    obtain ⟨v', rfl, hv'⟩ := Body.sound fuel (hf (LabelSound Q) args) (hF args Q hq) r hr
-    exact Res.ok.inj ((AnyVal.get_mk _ v').symm.trans hv) ▸ hv'
+    refine ih F _ (fun args Q hq => ?_) hk
+    refine (Body.sound fuel (hf (LabelSound Q) args) (hF args Q hq)).bind ?_
+    intro _ ⟨v, hr, hv⟩
+    rw [hr, AnyVal.get_mk]
+    exact hv
   | export_ hfs => exact FnsRel.of_forall₂ hw hfs
 
 end Soundness
@@ -340,13 +344,28 @@ def Parametric (m : Program as r) : Prop :=
 def exec (m : Program as r) (args : vars type.Interp as) : Res r.Interp :=
   (Module.run (2 ^ 62) (m type.Interp XLabel XFn)).1 args
 
+theorem exec_sat {m : Program as r} (hpar : m.Parametric) {spec : FnWp as r} (hwp : m.Wp spec)
+    {args : vars type.Interp as} {Q : r.Interp → Prop} (hpre : spec args Q) :
+    (m.exec args).Sat Q := by
+  have hs := Module.sound (2 ^ 62) hpar hwp
+  unfold exec
+  generalize Module.run (2 ^ 62) (m type.Interp XLabel XFn) = fs at hs
+  cases hs with | cons hf _ => exact hf args Q hpre
+
 theorem exec_sound {m : Program as r} (hpar : m.Parametric) {spec : FnWp as r} (hwp : m.Wp spec)
     {args : vars type.Interp as} {Q : r.Interp → Prop} (hpre : spec args Q) {v : r.Interp}
     (hrun : m.exec args = .ok v) : Q v := by
-  have hs := Module.sound (2 ^ 62) hpar hwp
-  unfold exec at hrun
-  generalize Module.run (2 ^ 62) (m type.Interp XLabel XFn) = fs at hs hrun
-  cases hs with | cons hf _ => exact hf args Q hpre v hrun
+  have h := exec_sat hpar hwp hpre
+  rw [hrun] at h
+  exact h
+
+theorem exec_ne_stuck {m : Program as r} (hpar : m.Parametric) {spec : FnWp as r}
+    (hwp : m.Wp spec) {args : vars type.Interp as} {Q : r.Interp → Prop} (hpre : spec args Q) :
+    m.exec args ≠ .stuck := by
+  intro hrun
+  have h := exec_sat hpar hwp hpre
+  rw [hrun] at h
+  exact h
 
 end Program
 
