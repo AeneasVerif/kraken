@@ -64,8 +64,7 @@ target kissat_obj (pkg : NPackage __name__) : FilePath := do
      else
        #[ `LeanQbe.T.Examples.Bitblast.Build.Amd64.KEmitData
         , `LeanQbe.T.Amd64.Isa
-        , `LeanQbe.T.Amd64.Asm.Lower
-        , `LeanQbe.T.Amd64.Asm.EmitElf ]
+        , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
   let modJobs ← needMods.mapM (fetchModuleTransTrace "kissat_obj")
   let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_obj.lean")
   let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_obj_{arch}.lean")
@@ -111,8 +110,7 @@ target arisca_obj (pkg : NPackage __name__) : FilePath := do
     else
       #[ `LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
        , `LeanQbe.T.Amd64.Isa
-       , `LeanQbe.T.Amd64.Asm.Lower
-       , `LeanQbe.T.Amd64.Asm.EmitElf ]
+       , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
   let modJobs ← needMods.mapM (fetchModuleTransTrace "arisca_obj")
   let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_arisca_obj.lean")
   let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_arisca_obj_{arch}.lean")
@@ -175,8 +173,7 @@ target arisca_guest_obj (pkg : NPackage __name__) : FilePath := do
        , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
     else
       #[ `LeanQbe.T.Amd64.Isa
-       , `LeanQbe.T.Amd64.Asm.Lower
-       , `LeanQbe.T.Amd64.Asm.EmitElf ]
+       , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
   let modJobs ← needMods.mapM (fetchModuleTransTrace "arisca_guest_obj")
   let wasmJob ← arisca_guest_wasm.fetch
   let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_arisca_guest_obj.lean")

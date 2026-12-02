@@ -1,5 +1,4 @@
-import LeanQbe.T.Amd64.Asm.EmitElf
-import LeanQbe.T.Amd64.Asm.Decode
+import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.ScalarTarg
 import LeanQbe.T.Amd64.PrintATTAlign
@@ -9,7 +8,7 @@ import LeanQbe.T.Notation
 import Kraken.X64.PrintATT
 
 open Kraken.X64
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Asm
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 
 private def w16 (r : Reg64) : Reg .W16 := .low r .W16
 
