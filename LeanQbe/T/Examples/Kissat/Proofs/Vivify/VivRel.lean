@@ -192,8 +192,7 @@ public theorem viv_rel_bt_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (k : Tup Val [] → Expr Val Cont rs)
     (hk : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       VivRel F0 F_cur hp h0 vs0 e0 h' vs' e →
-      h'.cur_level =
-        (if h.cur_level.toNat ≤ targ.val.toNat then h.cur_level else targ.val) →
+      h'.cur_level.toNat = min h.cur_level.toNat targ.val.toNat →
       (∀ a, a ∉ vivUnreasonArrs → vs' a = vs a) →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
@@ -209,7 +208,7 @@ public theorem viv_rel_bt_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   dsimp only
   split
   · rename_i hle
-    exact hk h vs m (r.trans (VivRel.self r)) (by simp only [hle, ↓reduceIte])
+    exact hk h vs m (r.trans (VivRel.self r)) (Nat.min_eq_left hle).symm
       (fun _ _ => rfl) hm
   · rename_i hne
     intro ta' ba' hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos'
@@ -273,7 +272,7 @@ public theorem viv_rel_bt_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         by rw [hal]; exact r.nodup, by rw [hmv]; exact r.lm, by rw [hmv]; exact r.mrk,
         hdm'.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _, hal, by rw [hal], rfl,
         fun a ha => hun a (fun hu => ha ((by decide : vivUnreasonArrs ⊆ vivFullArrs) hu))⟩
-    exact hk h' vs' m' (r.trans r1) (by simp only [hne, ↓reduceIte]; exact hcl) hun
+    exact hk h' vs' m' (r.trans r1) (by rw [hcl]; exact (Nat.min_eq_right (by omega)).symm) hun
       (by framecalc using hm')
 
 /-! ## 4. `kissat_propagate_ignore` -/
@@ -343,6 +342,7 @@ public theorem viv_rel_ded_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (asz' ≠ 0xFFFFFFFFFFFFFFFF#64 → asz' ≠ 0xFFFFFFFFFFFFFFFE#64 →
         asz'.toNat ∈ arenaClauseRefs ar' h.arena_len.toNat ∧
         arenaClauseGarb ar' asz'.toNat = false) →
+      VivArenaGluePres h.arena_len.toNat vs.arena ar' →
       (asz' = 0xFFFFFFFFFFFFFFFF#64 → olen ≠ 0xFFFFFFFF#32 →
         olen.toNat ≤ h.cur_vars.toNat ∧
         (∀ k < olen.toNat, (ws2'[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
@@ -410,7 +410,7 @@ public theorem viv_rel_ded_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       viv_arrLensOk_merge hcfg r.lens hlen' hunD, hw', hnd', by rw [hmv]; exact hlc',
       by rw [hmv]; exact hmz', hdm'.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _,
       hal, by rw [hal]; exact hpres.1, rfl, fun a ha => hunD a (fun hs => ha (hsub hs))⟩
-  exact hk olen asz' rsz' ar' mclr' ws1' ws2' mrk' lm' m' (r.trans r1) hrefs hent hwit
+  exact hk olen asz' rsz' ar' mclr' ws1' ws2' mrk' lm' m' (r.trans r1) hrefs hpres hent hwit
     (viv_merge_x hsub vivFullArrs_nodup vivDeduceArrs_nodup hcfg hunD hm')
 
 /-! ## 6. `kissat_vivify_commit` -/
