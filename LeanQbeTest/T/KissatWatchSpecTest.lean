@@ -6,6 +6,24 @@ module
 
 import LeanQbe.T.Examples.Kissat.Spec.Watch
 import LeanQbe.T.Examples.Kissat.Src.Watch
+import LeanQbe.T.Examples.Kissat.Proofs.Watch
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_vector_sift
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_vector_radix_sort
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_defrag_vectors_impl
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_push_watch_slow
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_push_watch_impl
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_defrag_vectors
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_push_watch
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_pop_watch
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_unwatch_large
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_has_binary
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_remove_binary_watch
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_delete_binary
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_prioritize_binaries
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_sort_binary_watches
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_has_ternary
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_factor_unwatch_large
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_factor_flush_large
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
@@ -19,7 +37,8 @@ Verifies:
 1. `Spec.Watch.specs` (`17` fns) table length and signature parity with `Src.Watch.fns`.
 2. `LegacyBridge` / `LegacyBridgeArrSet` entailment (`oldSpec.Le newSpec`) across all `17`
    Watch functions and row-wise `watch_specRowsLe : SpecRowsLe`.
-3. Single-line `#print axioms` (`<= std3`).
+3. `Proofs.Watch.cert : SegCert [] Src.Watch.fns Spec.Watch.specs` and `#assert_std3` +
+   single-line `#print axioms` (`<= std3`) across all `17` `_wp` proofs and hub certificates.
 -/
 
 set_option autoImplicit false
@@ -869,7 +888,10 @@ theorem watch_specRowsLe : SpecRowsLe Proof.Watch.Spec.specs Spec.Watch.specs :=
   .cons (SpecEntryLe.of_same factorUnwatchLarge_legacy_le) <|
   .cons (SpecEntryLe.of_same factorFlushLarge_legacy_le) .nil
 
-/-! ## 5. Single-Line `#print axioms` (`<= std3`) -/
+/-! ## 5. FrameCalc `SegCert` Re-export & Single-Line `#print axioms` (`<= std3`) -/
+
+theorem watch_cert : SegCert [] Src.Watch.fns Spec.Watch.specs := Proofs.Watch.cert
+
 #print axioms watch_specs_length
 #print axioms watch_specs_sigs
 #print axioms vectorSift_legacy_le
@@ -890,5 +912,27 @@ theorem watch_specRowsLe : SpecRowsLe Proof.Watch.Spec.specs Spec.Watch.specs :=
 #print axioms factorUnwatchLarge_legacy_le
 #print axioms factorFlushLarge_legacy_le
 #print axioms watch_specRowsLe
+#print axioms watch_cert
+
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_vector_sift_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_vector_radix_sort_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_defrag_vectors_impl_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_push_watch_slow_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_push_watch_impl_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_defrag_vectors_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_push_watch_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_pop_watch_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_unwatch_large_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_has_binary_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_remove_binary_watch_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_delete_binary_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_prioritize_binaries_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_sort_binary_watches_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_has_ternary_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_factor_unwatch_large_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_factor_flush_large_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.specs_sigs
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Watch.cert
+#assert_std3 LeanQbeTest.T.KissatWatchSpecTest.watch_specRowsLe
 
 end LeanQbeTest.T.KissatWatchSpecTest
