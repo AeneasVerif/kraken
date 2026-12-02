@@ -1,23 +1,19 @@
 module
 
 public import LeanQbe.T.Amd64.Asm.Resolved
-public import LeanQbe.T.Amd64.PrintATTAlign
-public import LeanQbe.T.Asm.Elf64
-import Kraken.X64.PrintATT
-import Std.Data.HashMap
-import Std.Data.HashSet
+public import Kraken.X64.PrintATT
 
 /-!
-# x86-64 M0 Binary Encoder, Monotone Branch Relaxer & ELF64 Object Builder
+# x86-64 M0 Binary Encoder & Instruction Resolver
 
 Implements:
 1. `encodeResolved : ResolvedInstr → List UInt8` across all 46 reachable
-   `Kraken.X64.Operation` constructors + 1..12-byte `.p2align 5,,12` NOPs (matching `llvm-mc`).
+   `Kraken.X64.Operation` constructors + 1..15-byte NOPs (matching `llvm-mc`).
 2. `resolveInstr` converting `Kraken.X64.Instr` to `ResolvedInstr`, normalizing `imm8`/`imm16`/
    `imm32`/`imm64`, `rbp`/`r13` zero-disp (`disp8 = 0`), `rsp`/`r12` SIB, base-less SIB, and
    8-bit `REX` (`spl`/`bpl`/`sil`/`dil`).
-3. Monotone `short`->`near` branch relaxation (`jcc`/`jmp`), `.p2align 5,,12` multi-byte NOPs,
-   and ELF64 `ET_REL` serialization with `R_X86_64_PLT32` relocations.
+3. Shared lowering helpers (`extractRelLabel?`, `branchLen`, `alignPadLen`, `entryAlignPadLen`)
+   used by `Lower.lean` and `LayoutBridge.lean`.
 -/
 
 set_option autoImplicit false
@@ -25,8 +21,6 @@ set_option autoImplicit false
 @[expose] public section
 
 namespace LeanQbe.T.Amd64.Asm
-
-open LeanQbe.T.Asm
 
 /-! ## 1. Low-Level Byte & ModR/M / SIB Encoders -/
 
@@ -550,25 +544,7 @@ def resolveNonBranchInstr (resolveRip : Nat → ConstExpr → Except String (Bit
     | _ => .error s!"unsupported Kraken.X64 operation in M0: {Kraken.X64.ATT.operation .W64 op}"
   | ins => .error s!"unsupported Kraken.X64 instruction in M0: {Kraken.X64.ATT.instr ins}"
 
-/-! ## 4. Monotone Branch Relaxation, `.p2align 5,,12` NOPs & ELF64 Builder -/
-
-/-- Assembled `.text` machine code, symbol definitions, and `.rela.text` relocations. -/
-structure AsmObject where
-  text : ByteArray
-  textAlign : Nat
-  syms : List ElfSymDef
-  relocs : List ElfReloc
-  deriving Repr, Inhabited
-
-inductive AsmItem where
-  | label (name : String)
-  | fixed (bytes : List UInt8)
-  | relBranch (isJcc : Bool) (cc : CondCode) (sym : String) (isExternal : Bool)
-  | relImmBranch (isJcc : Bool) (cc : CondCode) (delta : Int)
-  | callSym (sym : String) (isExternal : Bool)
-  | callImm (delta : Int)
-  | ripInstr (ins : Instr)
-  deriving Inhabited
+/-! ## 4. Shared Lowering Helpers -/
 
 def extractRelLabel? : ConstExpr → Option String
   | .label l => some l
@@ -589,246 +565,5 @@ def alignPadLen (pc : Nat) : Nat :=
 def entryAlignPadLen (pc : Nat) : Nat :=
   let rem := pc % 16
   if rem == 0 then 0 else 16 - rem
-
-def isRipAddr (a : AddrExpr) : Bool :=
-  a.base == some .rip
-
-def isRipRm {w : Width} : RegOrMem w → Bool
-  | .mem a => isRipAddr a
-  | .reg _ => false
-
-def isRipOpd {w : Width} : Operand w → Bool
-  | .regOrMem rm => isRipRm rm
-  | .imm _ => false
-
-def isRipMemInstr : Instr → Bool
-  | .regular .W64 _ op =>
-    match op with
-    | .add d s | .or d s | .adc d s | .sbb d s | .and d s | .sub d s | .xor d s | .cmp d s
-    | .mov d s => isRipRm d || isRipOpd s
-    | .test a b => isRipRm a || isRipOpd b
-    | .imul none (.reg _) s => isRipOpd s
-    | .not d | .neg d | .mul d | .imul1 d | .div d | .idiv d | .inc d | .dec d
-    | .rol d _ | .ror d _ | .shl d _ | .shr d _ | .sar d _ | .shld d _ _ | .shrd d _ _
-    | .shlx _ d _ | .sarx _ d _ | .shrx _ d _ | .popcnt _ d | .tzcnt _ d | .lzcnt _ d
-    | .adcx _ d | .adox _ d | .setcc _ d | .cmovcc _ _ d | .rorx _ d _ | .mulx _ _ d =>
-      isRipRm d
-    | .movsx _ d | .movzx _ d => isRipRm d
-    | .lea _ a => isRipAddr a
-    | .jmp (.mem a) | .call (.mem a) => isRipAddr a
-    | _ => false
-  | _ => false
-
-/-- Assemble a `List Kraken.X64.Directive` into an `AsmObject` using monotone `short`->`near`
-branch relaxation, `.p2align 5,,12` loop-header padding, and `R_X86_64_PLT32` relocations. -/
-def assembleProgram (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String AsmObject := do
-  let globalSet : Std.HashSet String := globals.foldl (fun s g => s.insert g) {}
-  let loopHdrs : Std.HashSet String :=
-    if loopAlign then (LeanQbe.T.Amd64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
-    else {}
-
-  -- Pre-scan defined labels so we know internal vs external/global targets.
-  let mut definedLabels : Std.HashSet String := {}
-  for d in dirs do
-    match d with
-    | .label l =>
-      if definedLabels.contains l then throw s!"duplicate label '{l}'"
-      definedLabels := definedLabels.insert l
-    | _ => pure ()
-
-  let dummyRip : Nat → ConstExpr → Except String (BitVec 32) := fun _ _ => .ok 0#32
-  let mut items : Array AsmItem := #[]
-  for d in dirs do
-    match d with
-    | .label l => items := items.push (.label l)
-    | .byteArray bs => items := items.push (.fixed bs.toList)
-    | .word n e =>
-      let v ← evalConstInt e
-      let bv := BitVec.ofInt (n * 8) v
-      let mut out : List UInt8 := []
-      for k in [0:n] do
-        out := out ++ [UInt8.ofNat ((bv.toNat >>> (8 * k)) &&& 0xff)]
-      items := items.push (.fixed out)
-    | .instr ins =>
-      match ins with
-      | .regular .W64 .W64 (.jcc cc l) =>
-        let isExt := globalSet.contains l || !definedLabels.contains l
-        items := items.push (.relBranch true cc l isExt)
-      | .regular .W64 .W64 (.jmp (.rel c)) =>
-        match extractRelLabel? c with
-        | some l =>
-          let isExt := globalSet.contains l || !definedLabels.contains l
-          items := items.push (.relBranch false .o l isExt)
-        | none =>
-          items := items.push (.relImmBranch false .o (← evalConstInt c))
-      | .regular .W64 .W64 (.call (.rel c)) =>
-        match extractRelLabel? c with
-        | some l =>
-          let isExt := globalSet.contains l || !definedLabels.contains l
-          items := items.push (.callSym l isExt)
-        | none =>
-          items := items.push (.callImm (← evalConstInt c))
-      | _ =>
-        if isRipMemInstr ins then
-          items := items.push (.ripInstr ins)
-        else
-          let ri ← resolveNonBranchInstr dummyRip ins
-          items := items.push (.fixed (encodeResolved ri))
-
-  -- Initialize branch-mode array (`true` = near, `false` = short).
-  let mut isNear : Array Bool := Array.replicate items.size false
-  for idx in [0:items.size] do
-    match items[idx]! with
-    | .relBranch _ _ _ isExt => if isExt then isNear := isNear.set! idx true
-    | .relImmBranch _ _ delta =>
-      if delta < -128 || delta > 127 then isNear := isNear.set! idx true
-    | _ => pure ()
-
-  -- Monotone short->near relaxation loop.
-  let mut labels : Std.HashMap String Nat := {}
-  let mut itemPcs : Array Nat := Array.replicate items.size 0
-  let mut changed := true
-  while changed do
-    changed := false
-    labels := {}
-    let mut pc : Nat := 0
-    for idx in [0:items.size] do
-      let it := items[idx]!
-      match it with
-      | .label l =>
-        if loopAlign then
-          let pad :=
-            if LeanQbe.T.PrintAlignCommon.isLocalLabel l then
-              if loopHdrs.contains l then alignPadLen pc else 0
-            else entryAlignPadLen pc
-          pc := pc + pad
-        labels := labels.insert l pc
-        itemPcs := itemPcs.set! idx pc
-      | .fixed bs =>
-        itemPcs := itemPcs.set! idx pc
-        pc := pc + bs.length
-      | .relBranch isJcc _ _ _ =>
-        itemPcs := itemPcs.set! idx pc
-        pc := pc + branchLen isJcc isNear[idx]!
-      | .relImmBranch isJcc _ _ =>
-        itemPcs := itemPcs.set! idx pc
-        pc := pc + branchLen isJcc isNear[idx]!
-      | .callSym .. | .callImm .. =>
-        itemPcs := itemPcs.set! idx pc
-        pc := pc + 5
-      | .ripInstr ins =>
-        itemPcs := itemPcs.set! idx pc
-        let ri ← resolveNonBranchInstr dummyRip ins
-        pc := pc + (encodeResolved ri).length
-
-    for idx in [0:items.size] do
-      match items[idx]! with
-      | .relBranch _ _ sym false =>
-        if !isNear[idx]! then
-          let insPc := itemPcs[idx]!
-          let some targetPc := labels.get? sym | throw s!"undefined local label '{sym}'"
-          let delta : Int := (targetPc : Int) - ((insPc + 2 : Nat) : Int)
-          if delta < -128 || delta > 127 then
-            isNear := isNear.set! idx true
-            changed := true
-      | _ => pure ()
-
-  -- Final emission pass.
-  let mut text := ByteArray.empty
-  let mut relocs : Array ElfReloc := #[]
-  for idx in [0:items.size] do
-    let insPc := text.size
-    match items[idx]! with
-    | .label l =>
-      if loopAlign then
-        let pad :=
-          if LeanQbe.T.PrintAlignCommon.isLocalLabel l then
-            if loopHdrs.contains l then alignPadLen insPc else 0
-          else entryAlignPadLen insPc
-        match NopLen.ofNat? pad with
-        | some nl =>
-          for b in encodeNop nl do text := text.push b
-        | none => pure ()
-    | .fixed bs =>
-      for b in bs do text := text.push b
-    | .relBranch isJcc cc sym isExt =>
-      let near := isNear[idx]!
-      if isExt then
-        let opOff := if isJcc then 2 else 1
-        relocs := relocs.push { offset := insPc + opOff, sym, kind := .x86_64Plt32, addend := -4 }
-        let ri := if isJcc then ResolvedInstr.jcc32 cc 0#32 else ResolvedInstr.jmp32 0#32
-        for b in encodeResolved ri do text := text.push b
-      else
-        let some targetPc := labels.get? sym | throw s!"undefined local label '{sym}'"
-        let len := branchLen isJcc near
-        let delta : Int := (targetPc : Int) - ((insPc + len : Nat) : Int)
-        let ri ←
-          if near then
-            let d32 ← checkSignedBits "near branch" 32 delta
-            pure (if isJcc then ResolvedInstr.jcc32 cc d32 else ResolvedInstr.jmp32 d32)
-          else
-            let d8 ← checkSignedBits "short branch" 8 delta
-            pure (if isJcc then ResolvedInstr.jcc8 cc d8 else ResolvedInstr.jmp8 d8)
-        for b in encodeResolved ri do text := text.push b
-    | .relImmBranch isJcc cc delta =>
-      let near := isNear[idx]!
-      let ri ←
-        if near then
-          let d32 ← checkSignedBits "near branch" 32 delta
-          pure (if isJcc then ResolvedInstr.jcc32 cc d32 else ResolvedInstr.jmp32 d32)
-        else
-          let d8 ← checkSignedBits "short branch" 8 delta
-          pure (if isJcc then ResolvedInstr.jcc8 cc d8 else ResolvedInstr.jmp8 d8)
-      for b in encodeResolved ri do text := text.push b
-    | .callSym sym isExt =>
-      if isExt then
-        relocs := relocs.push { offset := insPc + 1, sym, kind := .x86_64Plt32, addend := -4 }
-        for b in encodeResolved (.call32 0#32) do text := text.push b
-      else
-        let some targetPc := labels.get? sym | throw s!"undefined local call '{sym}'"
-        let delta : Int := (targetPc : Int) - ((insPc + 5 : Nat) : Int)
-        let d32 ← checkSignedBits "call rel32" 32 delta
-        for b in encodeResolved (.call32 d32) do text := text.push b
-    | .callImm delta =>
-      let d32 ← checkSignedBits "call rel32" 32 delta
-      for b in encodeResolved (.call32 d32) do text := text.push b
-    | .ripInstr ins =>
-      let resRip : Nat → ConstExpr → Except String (BitVec 32) := fun len disp =>
-        match extractRelLabel? disp with
-        | some sym =>
-          if globalSet.contains sym || !definedLabels.contains sym then
-            .error s!"global/external RIP-relative target '{sym}' requires R_X86_64_PC32"
-          else
-            match labels.get? sym with
-            | some targetPc =>
-              checkSignedBits "ripRel32" 32 ((targetPc : Int) - ((insPc + len : Nat) : Int))
-            | none => .error s!"undefined RIP-relative target '{sym}'"
-        | none => do
-          checkSignedBits "ripRel32" 32 (← evalConstInt disp)
-      let ri ← resolveNonBranchInstr resRip ins
-      for b in encodeResolved ri do text := text.push b
-
-  let mut syms : Array ElfSymDef := #[]
-  for g in globals do
-    match labels.get? g with
-    | some off =>
-      syms := syms.push { name := g, textOff := off, isGlobal := true, isDefined := true }
-    | none => throw s!"global symbol '{g}' not defined in directives"
-
-  let textAlign := if loopAlign then 32 else 16
-  pure { text, textAlign, syms := syms.toList, relocs := relocs.toList }
-
-/-- Assemble `dirs` directly into an ELF64 `ET_REL` x86-64 object `ByteArray`. -/
-def assembleToElf64 (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String ByteArray := do
-  let obj ← assembleProgram globals dirs loopAlign
-  serializeElf64 {
-    mach := .x86_64
-    text := obj.text
-    textAlign := obj.textAlign
-    syms := obj.syms
-    relocs := obj.relocs
-  }
 
 end LeanQbe.T.Amd64.Asm

@@ -1,39 +1,35 @@
 module
 
 public import LeanQbe.T.Amd64.Asm.LayoutBridge
-public import LeanQbe.T.Amd64.Asm.JitBridge
 
 /-!
-# x86-64 Assembly Layout & Relocatable JIT Soundness (`LeanQbe/Claims/X64/AsmAndJit.lean`)
+# x86-64 Assembly Layout Soundness (`LeanQbe/Claims/X64/AsmAndJit.lean`)
 
 **Assurance Level:** **Assembly** (Kraken assembly-level `step1` over directives, paired with
-static byte-image correspondence predicates `CodeImageRefinesHost`, `JitCodeLoaded`).
+static byte-image correspondence predicate `CodeImageRefinesHost`).
 
 ## Plain-English Claim
 1. `linkedCert_assembled_sound_rel` & `linkedCertScc_assembled_sound_rel`: For ANY `DecodeRel`
    extending `M0DecodeRel`, lowering/validating a closed x86-64 cert yields `h` with
    `CodeImageRefinesHost DecodeRel cert.code h.layout (emitText lm)`, `Defined`, and `FnSpec`.
 2. `linkedCert_assembled_sound` & `_src`: `M0DecodeRel` specializations.
-3. `jitImage_linkedCert_sound_rel`, `jitImage_linkedCert_sound`, &
-   `jitImage_ofObj_linkedCert_sound_src`: Reloc-free `ofAmd64` JIT images & validated ELF64 `.o`
-   roundtrips yield `JitCodeLoaded`, `FnSpec`, and `JitExecSpec`.
-4. `jitExecSpec_eventually_returns`: Instantiates `JitExecSpec` to `Eventually (step1 h.exe)`.
+
+*(Superseded V1 `JitImage`/`JitBridge` theorems were pruned; host-free `byteSem` execution
+certificates now live in `LeanQbe/Claims/X64/AsmV2.lean`.)*
 
 ## Trusted Definitions (TCB)
-* `DecodeRelType`, `M0DecodeRel`, `CodeImageRefinesHost`, `assembleValidated`, `emitText`,
-  `JitImage`, `ofAmd64`, `JitImage.ofObj`, `readObj`, `JitCodeLoaded`, `JitExecSpec`.
+* `DecodeRelType`, `M0DecodeRel`, `CodeImageRefinesHost`, `assembleValidated`, `emitText`.
 
 ## Explicit Non-Claims / Known Gaps
 * **No byte-fetching step relation (`stepB`)**: `Eventually (step1 h.exe)` runs over Kraken
-  directives; `CodeImageRefinesHost` and `JitCodeLoaded` are static predicates not yet connected
-  to a byte-fetching CPU operational semantics.
+  directives; `CodeImageRefinesHost` is a static predicate not connected to `stepB`
+  (see `Claims/X64/AsmV2.lean` for host-free `byteSem` realizations).
 * **`M0DecodeRel` self-consistency & per-artifact validation**: `M0MatchesKraken` links our own
-  decoder/encoder rather than Intel XED, and `hok`/`hlow, hchk, himg` are translation-validated
-  per artifact (`readObj` without an ELF serializer roundtrip theorem).
+  decoder/encoder rather than Intel XED, and `hok` is translation-validated per artifact.
 * **`loopAlign` flag gap & external OS/FFI bounds**: Bridges verify `lowerDirectives ... false`
   (`loopAlign = false`); `emit_obj_x64.lean` passes `loopAlign = true,
-  bindDefinedGlobalsLocally = true` (with `.o` digest checks). Relocations/`.bss`, W^X `mmap`/
-  `mprotect`, OS ABI, FFI shim, toolchain, and microarchitecture are out of scope.
+  bindDefinedGlobalsLocally = true`. Relocations/`.bss`, OS ABI, FFI shim, toolchain, and
+  microarchitecture are out of scope.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/
@@ -42,7 +38,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.AsmAndJit
 
-open Kraken Kraken.X64 LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Asm LeanQbe.T.Asm
+open Kraken Kraken.X64 LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Asm
 
 public section
 
@@ -78,32 +74,6 @@ public theorem CodeImageRefinesHost_def (DecodeRel : DecodeRelType) (prog : _roo
           ∀ tail : List UInt8,
             DecodeRel (slice.data.toList ++ tail) sz inst pc
               (_root_.Executable.labels exe).label := Iff.rfl
-
-/-- JIT host-loading predicate (`JitCodeLoaded`): x86-64 arch, FNV-1a digest verified, `< 2^64`
-mapped at `baseAddr`, unique labels, `CodeImageRefinesHost`, and exact entry label addresses. -/
-public theorem JitCodeLoaded_def (DecodeRel : DecodeRelType) (img : JitImage)
-    (baseAddr : Int64) (h : _root_.Host) :
-    JitCodeLoaded DecodeRel img baseAddr h ↔
-      img.arch = .x86_64 ∧ img.verifyDigest = true ∧
-      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
-      @Kraken.Layout.start _ _ h.layout = baseAddr ∧ @_root_.Host.LabelsUnique h ∧
-      CodeImageRefinesHost DecodeRel h.prog h.layout img.text ∧
-      ∀ e ∈ img.entries, ∃ k : Nat, h.prog[k]? = some (.label e.name) ∧
-        Kraken.Executable.sizeBefore h.exe k = e.offset ∧
-        (letI := h; Labels.label e.name = baseAddr + Int64.ofNat e.offset) :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7⟩,
-   fun ⟨h1, h2, h3, h4, h5, h6, h7⟩ => ⟨h1, h2, h3, h4, h5, h6, h7⟩⟩
-
-/-- Relocatable JIT execution contract (`JitExecSpec`): witnesses concrete `Host` loading `img`
-at `baseAddr`, exported `entry` offset, exact entry PC, and `x64Target.FnSpec`. -/
-public theorem JitExecSpec_def (DecodeRel : DecodeRelType) (img : JitImage)
-    (baseAddr : Int64) (entry : String) {as rs : List Ty}
-    (spec : Spec as rs) (bound nX : Nat) :
-    JitExecSpec DecodeRel img baseAddr entry spec bound nX ↔
-      ∃ (h : _root_.Host) (off : Nat), JitCodeLoaded DecodeRel img baseAddr h ∧
-        img.entry? entry = some off ∧ off ≤ img.text.size ∧
-        (letI := h; Labels.label entry = baseAddr + Int64.ofNat off) ∧
-        x64Target.Defined h entry ∧ x64Target.FnSpec h entry spec bound nX := Iff.rfl
 
 /-- `x64Target.Defined h l`: label `l` occurs in `h.prog`. -/
 public theorem x64Target_Defined_def (h : _root_.Host) (l : Sym) :
@@ -199,88 +169,6 @@ theorem linkedCertScc_assembled_sound_rel (DecodeRel : DecodeRelType)
           f.name (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
         (cert.bound f.name) nX) :=
   LeanQbe.T.Amd64.Asm.linkedCertScc_assembled_sound_rel DecodeRel hbridge cert hok baseAddr hwf
-/-- `DecodeRel`-parametric standalone JIT image soundness for `LinkedCert`. -/
-theorem jitImage_linkedCert_sound_rel (DecodeRel : DecodeRelType)
-    (hbridge : ∀ bs sz inst pc labels,
-      M0DecodeRel bs sz inst pc labels → DecodeRel bs sz inst pc labels)
-    {mod : Module} {nX maxBound : Nat}
-    (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound)
-    {globals : List String} {lm : LoweredModule} {img : JitImage}
-    (hlow : lowerDirectives globals cert.code false = .ok lm)
-    (hchk : checkProgLowered cert.code lm = true) (himg : ofAmd64 globals cert.code false = .ok img)
-    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
-    (Γ : Env) (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
-    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
-    ∃ h : _root_.Host, h.prog = cert.code ∧ JitCodeLoaded DecodeRel img baseAddr h ∧
-      (∀ f ∈ mod.fns, x64Target.Defined h f.name ∧ x64Target.FnSpec h f.name
-        (legalEnv x64LegalTarget (Env.ofModule mod Γ) f.name
-          (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs)) (cert.bound f.name) nX) ∧
-      (∀ f ∈ mod.fns, f.name ∈ globals → JitExecSpec DecodeRel img baseAddr f.name
-        (legalEnv x64LegalTarget (Env.ofModule mod Γ) f.name
-          (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs)) (cert.bound f.name) nX) :=
-  LeanQbe.T.Amd64.Asm.jitImage_linkedCert_sound_rel DecodeRel hbridge cert hlow hchk himg baseAddr
-    hfit Γ hacyc hwf hwp
-
-/-- `M0DecodeRel` specialization of `jitImage_linkedCert_sound_rel`. -/
-theorem jitImage_linkedCert_sound {mod : Module} {nX maxBound : Nat}
-    (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound)
-    {globals : List String} {lm : LoweredModule} {img : JitImage}
-    (hlow : lowerDirectives globals cert.code false = .ok lm)
-    (hchk : checkProgLowered cert.code lm = true) (himg : ofAmd64 globals cert.code false = .ok img)
-    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
-    (Γ : Env) (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
-    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
-    ∃ h : _root_.Host, h.prog = cert.code ∧ JitCodeLoaded M0DecodeRel img baseAddr h ∧
-      (∀ f ∈ mod.fns, x64Target.Defined h f.name ∧ x64Target.FnSpec h f.name
-        (legalEnv x64LegalTarget (Env.ofModule mod Γ) f.name
-          (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs)) (cert.bound f.name) nX) ∧
-      (∀ f ∈ mod.fns, f.name ∈ globals → JitExecSpec M0DecodeRel img baseAddr f.name
-        (legalEnv x64LegalTarget (Env.ofModule mod Γ) f.name
-          (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs)) (cert.bound f.name) nX) :=
-  LeanQbe.T.Amd64.Asm.jitImage_linkedCert_sound cert hlow hchk himg baseAddr hfit Γ hacyc hwf hwp
-
-/-- ELF64 `.o` roundtrip JIT soundness with source-level non-exiting `FnSpec`. -/
-theorem jitImage_ofObj_linkedCert_sound_src {mod : Module} {nX maxBound : Nat}
-    (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound)
-    {globals : List String} {lm : LoweredModule} {img₀ img : JitImage} {objBytes : ByteArray}
-    (hlow : lowerDirectives globals cert.code false = .ok lm)
-    (hchk : checkProgLowered cert.code lm = true)
-    (himg₀ : ofAmd64 globals cert.code false = .ok img₀) (hobj : JitImage.ofObj objBytes = .ok img)
-    (hmatch : img.arch = img₀.arch ∧ img.text = img₀.text ∧ img.entries = img₀.entries)
-    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
-    (Γ : Env) (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
-    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X)
-    (hleg : LegalSigAll x64LegalTarget mod.fns) (hnoex : ∀ f ∈ mod.fns, ∀ args m Q X X',
-      Γ f.name f.as f.rs args m Q X → Γ f.name f.as f.rs args m Q X') :
-    img = img₀ ∧ (∃ obj, readObj objBytes = .ok obj ∧ obj.mach = .x86_64 ∧ obj.relocCount = 0 ∧
-      obj.undefSyms = [] ∧ obj.rodata.isEmpty = true ∧ obj.text = img.text) ∧
-    (∃ h : _root_.Host, h.prog = cert.code ∧ JitCodeLoaded M0DecodeRel img baseAddr h ∧
-      (∀ f ∈ mod.fns, x64Target.Defined h f.name ∧
-        x64Target.FnSpec h f.name (Γ f.name f.as f.rs) (cert.bound f.name) nX) ∧
-      (∀ f ∈ mod.fns, f.name ∈ globals → JitExecSpec M0DecodeRel img baseAddr f.name
-        (Γ f.name f.as f.rs) (cert.bound f.name) nX)) :=
-  LeanQbe.T.Amd64.Asm.jitImage_ofObj_linkedCert_sound_src cert hlow hchk himg₀ hobj hmatch baseAddr
-    hfit Γ hacyc hwf hwp hleg hnoex
-
-/-- Concrete JIT entry execution starting at `baseAddr + Int64.ofNat off`. -/
-theorem jitExecSpec_eventually_returns {DecodeRel : DecodeRelType} {img : JitImage}
-    {baseAddr : Int64} {entry : String} {as rs : List Ty} {spec : Spec as rs} {bound nX : Nat}
-    (hexec : JitExecSpec DecodeRel img baseAddr entry spec bound nX)
-    {args : Tup Val as} {m : Mem 64} {Q : Post rs}
-    (hspec : spec args m Q (fun _ _ _ _ => False)) (s : MachineData) (ra : Int64)
-    (R : Mem 64 → Prop) (hargs : x64Target.ArgsIn args s)
-    (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0) (hmem : s.dmem =⋆ Eq m ⋆
-      (region (s.regs.get64 .rsp - BitVec.ofNat 64 bound) bound ⋆
-        cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ R) :
-    ∃ (h : _root_.Host) (off : Nat), JitCodeLoaded DecodeRel img baseAddr h ∧
-      img.entry? entry = some off ∧ off ≤ img.text.size ∧ Eventually (step1 h.exe)
-        (fun st => st.pc = ra ∧ (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15],
-            st.data.regs.get64 r = s.regs.get64 r) ∧
-          st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧ ∃ rets m', Q rets m' ∧
-            x64Target.RetsIn rets st.data ∧ (st.data.dmem =⋆ Eq m' ⋆
-              region (s.regs.get64 .rsp - BitVec.ofNat 64 bound) (bound + 8) ⋆ R))
-        ⟨s, baseAddr + Int64.ofNat off⟩ :=
-  hexec.eventually_returns hspec s ra R hargs hsp hmem
 
 end
 
@@ -292,14 +180,6 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.AsmAndJit.CodeImageRefinesHost_def
-/-- info: 'LeanQbe.Claims.X64.AsmAndJit.JitCodeLoaded_def' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmAndJit.JitCodeLoaded_def
-/-- info: 'LeanQbe.Claims.X64.AsmAndJit.JitExecSpec_def' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmAndJit.JitExecSpec_def
 /-- info: 'LeanQbe.Claims.X64.AsmAndJit.x64Target_Defined_def' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
@@ -324,21 +204,5 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.AsmAndJit.linkedCertScc_assembled_sound_rel
-/-- info: 'LeanQbe.Claims.X64.AsmAndJit.jitImage_linkedCert_sound_rel' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmAndJit.jitImage_linkedCert_sound_rel
-/-- info: 'LeanQbe.Claims.X64.AsmAndJit.jitImage_linkedCert_sound' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmAndJit.jitImage_linkedCert_sound
-/-- info: 'LeanQbe.Claims.X64.AsmAndJit.jitImage_ofObj_linkedCert_sound_src' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmAndJit.jitImage_ofObj_linkedCert_sound_src
-/-- info: 'LeanQbe.Claims.X64.AsmAndJit.jitExecSpec_eventually_returns' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.AsmAndJit.jitExecSpec_eventually_returns
 
 end LeanQbe.Claims.X64.AsmAndJit

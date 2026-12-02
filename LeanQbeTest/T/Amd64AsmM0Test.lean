@@ -3,6 +3,8 @@ module
 import LeanQbe.T.Amd64.Asm.Encode
 import LeanQbe.T.Amd64.Asm.Decode
 import LeanQbe.T.Amd64.Asm.Roundtrip
+import LeanQbe.T.Amd64.Asm.Lower
+import LeanQbe.T.Amd64.Asm.EmitElf
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.ScalarTarg
@@ -13,6 +15,8 @@ import LeanQbe.T.Notation
 meta import LeanQbe.T.Amd64.Asm.Encode
 meta import LeanQbe.T.Amd64.Asm.Decode
 meta import LeanQbe.T.Amd64.Asm.Roundtrip
+meta import LeanQbe.T.Amd64.Asm.Lower
+meta import LeanQbe.T.Amd64.Asm.EmitElf
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.ScalarTarg
@@ -31,7 +35,7 @@ Verifies:
    SIB, base-less `idxOnly` SIB, `rbp`/`r13` zero-disp, `ripRel`, and VEX3).
 2. Monotone `short`->`near` branch relaxation, `R_X86_64_PLT32` relocations, `.p2align 5,,12`
    NOP emission, and ELF64 `ET_REL` (`EM_X86_64`) header invariants.
-3. Full `assembleProgram` / `assembleToElf64` + `decodeAll` byte-stream decoding across all 17
+3. Full `lowerDirectives` / `emitElf64` + `decodeAll` byte-stream decoding across all 17
    distinct `LeanQbe.T.programs` suites (`chacha20` via `x64ScalarIsa`, rest via `x64Isa`) plus
    `scalarBitX64Fn` in both unaligned and loop-aligned modes.
 -/
@@ -228,18 +232,18 @@ private meta def checkTrapsAndRelocs : MetaM Unit := do
     , .instr (.regular .W64 .W64 (.call (.rel (.label "ext_sym"))))
     , .instr (.regular .W64 .W64 (.jmp (.rel (.label "ext_tail"))))
     , .instr (.regular .W64 .W64 .ret) ]
-  let obj ← match assembleProgram ["rel_fn"] dirs false with
-    | .ok o => pure o | .error e => throwError "rel_fn assemble failed: {e}"
-  if obj.relocs.length != 2 ||
-      obj.relocs.any (fun r => r.kind != .x86_64Plt32 || r.addend != -4) then
+  let lm ← match lowerDirectives ["rel_fn"] dirs false with
+    | .ok o => pure o | .error e => throwError "rel_fn lower failed: {e}"
+  if lm.relocs.length != 2 ||
+      lm.relocs.any (fun r => r.kind != .x86_64Plt32 || r.addend != -4) then
     throwError "expected 2 R_X86_64_PLT32 relocs with addend -4"
-  match decodeAll obj.text.toList with
+  match decodeAll (emitText lm).toList with
   | none => throwError "decodeAll failed on rel_fn"
   | some insns =>
     match insns[0]? with
     | some (.jcc32 .z _) => pure ()
     | other => throwError "expected relaxed jcc32, got {repr other}"
-  let elf ← match assembleToElf64 ["rel_fn"] dirs false with
+  let elf ← match emitElf64 lm with
     | .ok bs => pure bs | .error e => throwError "rel_fn elf64 failed: {e}"
   -- Check ELF64 header: "\x7fELF", class=2, ET_REL=1, EM_X86_64=62
   if elf.size < 64 || elf[0]! != 0x7f || elf[1]! != 0x45 || elf[4]! != 2 ||
@@ -310,17 +314,18 @@ private meta def checkSuiteAsm (name : String) (fs : List Fn) : MetaM Nat := do
       | .error e => throwError "compile failed for {name}: {e}"
   let mut totalBytes := 0
   for loopAlign in [false, true] do
-    let obj ← match assembleProgram globals ds loopAlign with
+    let lm ← match lowerDirectives globals ds loopAlign with
       | .ok o => pure o
-      | .error e => throwError "assembleProgram failed for {name} (align={loopAlign}): {e}"
-    if (decodeAll obj.text.toList).isNone then
+      | .error e => throwError "lowerDirectives failed for {name} (align={loopAlign}): {e}"
+    let text := emitText lm
+    if (decodeAll text.toList).isNone then
       throwError "decodeAll failed on {name} (align={loopAlign})"
-    let elf ← match assembleToElf64 globals ds loopAlign with
+    let elf ← match emitElf64 lm with
       | .ok bs => pure bs
-      | .error e => throwError "assembleToElf64 failed for {name}: {e}"
+      | .error e => throwError "emitElf64 failed for {name}: {e}"
     if elf.size < 64 then
       throwError "truncated ELF64 for {name}"
-    totalBytes := totalBytes + obj.text.size
+    totalBytes := totalBytes + text.size
   return totalBytes
 
 private meta def checkPushPopAll16 : MetaM Unit := do
@@ -387,15 +392,16 @@ private meta def checkPushPopAll16 : MetaM Unit := do
     , .instr (.regular .W64 .W64 (.pop (.reg (q .rbx))))
     , .instr (.regular .W64 .W64 (.pop (.reg (q .rbp))))
     , .instr (.regular .W64 .W64 .ret) ]
-  let frameObj ← match assembleProgram ["callee_save_frame"] frameDirs false with
-    | .ok o => pure o | .error e => throwError "callee_save_frame assemble failed: {e}"
+  let frameLm ← match lowerDirectives ["callee_save_frame"] frameDirs false with
+    | .ok o => pure o | .error e => throwError "callee_save_frame lower failed: {e}"
+  let frameText := emitText frameLm
   let expFrameBytes : List UInt8 :=
     [ 0x55, 0x53, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57
     , 0x48, 0x83, 0xEC, 0x08, 0x48, 0x83, 0xC4, 0x08
     , 0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5B, 0x5D, 0xC3 ]
-  if frameObj.text.toList != expFrameBytes then
-    throwError "callee_save_frame bytes mismatch: {frameObj.text.toList}"
-  if (decodeAll frameObj.text.toList).isNone then
+  if frameText.toList != expFrameBytes then
+    throwError "callee_save_frame bytes mismatch: {frameText.toList}"
+  if (decodeAll frameText.toList).isNone then
     throwError "decodeAll failed on callee_save_frame"
 
 run_meta do

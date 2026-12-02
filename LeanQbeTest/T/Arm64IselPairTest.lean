@@ -13,7 +13,7 @@ import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbe.T.Arm64.IselPair
-meta import LeanQbe.T.Arm64.Asm.Encode
+meta import LeanQbe.T.Arm64.Asm.Lower
 meta import LeanQbe.T.Arm64.Asm.Decode
 meta import LeanQbe.T.Arm64.TargLemmas
 meta import LeanQbe.T.MainFlat
@@ -377,12 +377,13 @@ run_meta do
     if flatOut != fnOut then
       throwError "compileFlatFn armIsa disagreed with compileFn armIsa on {fn.name}"
   let globals := fns.map (·.name)
-  let obj ← match assembleProgram globals paired false with
+  let lm ← match lowerDirectives globals paired false with
     | .ok o => pure o
-    | .error e => throwError "assembleProgram failed on paired Plain1+pairStruct: {e}"
+    | .error e => throwError "lowerDirectives failed on paired Plain1+pairStruct: {e}"
+  let text := emitText lm
   let mut off := 0
-  while off < obj.codeEnd do
-    let w := readU32LE obj.text off
+  while off < lm.codeEnd do
+    let w := readU32LE text off
     if (decode w).isNone then
       throwError "decode failed at paired+0x{off}: {w}"
     off := off + 4
