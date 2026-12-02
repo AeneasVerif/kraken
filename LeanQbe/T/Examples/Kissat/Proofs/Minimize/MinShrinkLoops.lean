@@ -13,6 +13,24 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 
+private theorem ms_get_div2_toNat {xs : List (BitVec 32)} {x : BitVec 32}
+    {m : Nat} (hm : x.toNat / 2 = m) (hx : m < xs.length) :
+    (xs[x.toNat / 2]?.getD 0#32).toNat = (xs[m]'hx).toNat := by grind
+
+private theorem ms_get_div2_zext64 {xs : List (BitVec 32)} {x : BitVec 32}
+    {m : Nat} (hm : x.toNat / 2 = m) (hx : m < xs.length) :
+    (xs[x.toNat / 2]?.getD 0#32).toNat = ((xs[m]'hx).setWidth 64).toNat := by grind
+
+private theorem ms_bv32_lt_zext64 {xs : List (BitVec 32)} {i j : Nat}
+    {hi : i < xs.length} {hj : j < xs.length} {m : BitVec 64}
+    (hij : i = j) (h : m.toNat < (xs[i]'hi).toNat % 2 ^ 64) :
+    m.toNat < ((xs[j]'hj).setWidth 64).toNat := by subst hij; grind
+
+private theorem ms_bv32_zext64_le {xs : List (BitVec 32)} {i j : Nat}
+    {hi : i < xs.length} {hj : j < xs.length} {m : BitVec 64}
+    (hij : i = j) (h : ¬ m.toNat < (xs[i]'hi).toNat % 2 ^ 64) :
+    ((xs[j]'hj).setWidth 64).toNat ≤ m.toNat := by subst hij; grind
+
 /-!
 # Early Loop ASTs & WP Proofs for `kissat_shrink_and_minimize_impl`
 (`Proofs.Minimize.MinShrinkLoops`)
@@ -23,7 +41,7 @@ block, fallback `kissat_minimize_literal` loop, and main level-block shrink loop
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
@@ -1049,9 +1067,7 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
             fsteps_nogrp
             ftactic =>
               have hblit_eq : bb.tmp[(beg_bv * 4#64).toNat / 4]'hbeg_bd =
-                  bb.tmp[beg_bv.toNat]'hbeg_arr := by
-                rw [← Option.some_inj, ← List.getElem?_eq_getElem hbeg_bd,
-                  ← List.getElem?_eq_getElem hbeg_arr, hbeg4]
+                  bb.tmp[beg_bv.toNat]'hbeg_arr := by congr 1
               have hbv_idx : (bb.tmp[(beg_bv * 4#64).toNat / 4]'hbeg_bd >>> 1).toNat =
                   (tmp_s[beg_bv.toNat]?.getD 0#32).toNat / 2 := by
                 rw [hblit_eq, bv32_lshr_1,
@@ -1072,21 +1088,10 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
                   let tpos0 := tpos[(bb.tmp[(beg_bv * 4#64).toNat / 4]'hbeg_bd >>> 1).toNat]'htp_bd
                   have hblvl_eq :
                       (lvl[(tmp_s[beg_bv.toNat]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
-                        blvl.toNat := by
-                    have hbd' : (tmp_s[beg_bv.toNat]?.getD 0#32).toNat / 2 < lvl.length := by
-                      rw [← hbv_idx]; exact hlvl_bd
-                    rw [List.getElem?_eq_getElem hbd', Option.getD_some]
-                    dsimp only [blvl]; congr 2; exact hbv_idx.symm
+                        blvl.toNat := ms_get_div2_toNat hbv_idx.symm hlvl_bd
                   have htpos0_eq :
                       (tpos[(tmp_s[beg_bv.toNat]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
-                        (tpos0.setWidth 64).toNat := by
-                    have hbd' : (tmp_s[beg_bv.toNat]?.getD 0#32).toNat / 2 < tpos.length := by
-                      rw [← hbv_idx]; exact htp_bd
-                    rw [List.getElem?_eq_getElem hbd', Option.getD_some, BitVec.toNat_setWidth]
-                    have htp_lt : tpos0.toNat < 2 ^ 32 := tpos0.isLt
-                    have htp_mod : tpos0.toNat % 2 ^ 64 = tpos0.toNat :=
-                      Nat.mod_eq_of_lt (by omega)
-                    rw [htp_mod]; dsimp only [tpos0]; congr 2; exact hbv_idx.symm
+                        (tpos0.setWidth 64).toNat := ms_get_div2_zext64 hbv_idx.symm htp_bd
                   refine wp_loop_group (ts := [i64, i64]) (fun n_e (max_tr, end_b, ()) m_e =>
                       n_e = orig_tlen - end_b.toNat ∧ m_e = m_b ∧
                       beg_bv.toNat < end_b.toNat ∧ end_b.toNat ≤ orig_tlen ∧
@@ -1139,9 +1144,7 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
                               fsteps_nogrp
                               ftactic =>
                                 have helit_eq : bb.tmp[(end_b * 4#64).toNat / 4]'he_bd =
-                                    bb.tmp[end_b.toNat]'he_arr := by
-                                  rw [← Option.some_inj, ← List.getElem?_eq_getElem he_bd,
-                                    ← List.getElem?_eq_getElem he_arr, he4]
+                                    bb.tmp[end_b.toNat]'he_arr := by congr 1
                                 have hev_idx :
                                     (bb.tmp[(end_b * 4#64).toNat / 4]'he_bd >>> 1).toNat =
                                       (tmp_s[end_b.toNat]?.getD 0#32).toNat / 2 := by
@@ -1165,20 +1168,8 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
                                       have hl_eq :
                                           (lvl[(tmp_s[end_b.toNat]?.getD 0#32).toNat / 2]?.getD
                                             0#32).toNat = blvl.toNat := by
-                                        have hcmp :
-                                            lvl[(bb.tmp[(end_b * 4#64).toNat / 4]'he_bd >>>
-                                              1).toNat]'helvl_bd = blvl := by
-                                          dsimp only [blvl]; assumption
-                                        have hbd' : (tmp_s[end_b.toNat]?.getD 0#32).toNat / 2 <
-                                            lvl.length := by
-                                          rw [← hev_idx]; exact helvl_bd
-                                        rw [List.getElem?_eq_getElem hbd', Option.getD_some]
-                                        have hget_l :
-                                            lvl[(tmp_s[end_b.toNat]?.getD 0#32).toNat / 2]'hbd' =
-                                              lvl[(bb.tmp[(end_b * 4#64).toNat / 4]'he_bd >>>
-                                                1).toNat]'helvl_bd := by
-                                          congr 1; exact hev_idx.symm
-                                        rw [hget_l]; exact congrArg BitVec.toNat hcmp
+                                        rw [ms_get_div2_toNat hev_idx.symm helvl_bd]
+                                        exact congrArg BitVec.toNat (by assumption : _ = blvl)
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
@@ -1187,17 +1178,8 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
                                           have htp_eq :
                                               (tpos[(tmp_s[end_b.toNat]?.getD 0#32).toNat /
                                                 2]?.getD 0#32).toNat =
-                                                (tp32.setWidth 64).toNat := by
-                                            have hbd' : (tmp_s[end_b.toNat]?.getD 0#32).toNat / 2 <
-                                                tpos.length := by
-                                              rw [← hev_idx]; exact hetp_bd
-                                            rw [List.getElem?_eq_getElem hbd', Option.getD_some,
-                                              BitVec.toNat_setWidth]
-                                            have htp_lt : tp32.toNat < 2 ^ 32 := tp32.isLt
-                                            have htp_mod : tp32.toNat % 2 ^ 64 = tp32.toNat :=
-                                              Nat.mod_eq_of_lt (by omega)
-                                            rw [htp_mod]; dsimp only [tp32]; congr 2
-                                            exact hev_idx.symm
+                                                (tp32.setWidth 64).toNat :=
+                                            ms_get_div2_zext64 hev_idx.symm hetp_bd
                                           refine wp_join_group (ts := [i64]) (fun (mtr, ()) m_m =>
                                               m_m = m_e ∧
                                               (∀ j, beg_bv.toNat ≤ j → j < end_b.toNat + 1 →
@@ -1221,45 +1203,18 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
                                             sym =>
                                               fsteps_nogrp
                                               · ftactic =>
-                                                  have h1 := BitVec.toNat_mul end_b 4#64
-                                                  have h2 : (4#64).toNat = 4 % 2 ^ 64 := rfl
-                                                  have hraw : max_tr.toNat <
-                                                      (tpos[(bb.tmp[end_b.toNat * (4 % 2 ^ 64) %
-                                                        2 ^ 64 / 4]' (by
-                                                          simp only [← h2, ← h1]; exact he_bd)
-                                                        >>> 1).toNat]' (by
-                                                          simp only [← h2, ← h1]
-                                                          exact hetp_bd)).toNat %
-                                                        2 ^ 64 := by assumption
                                                   have htp_gt : max_tr.toNat <
-                                                      (tp32.setWidth 64).toNat := by
-                                                    dsimp only [tp32]
-                                                    simpa only [BitVec.toNat_setWidth, ← h2, ← h1]
-                                                      using hraw
+                                                      (tp32.setWidth 64).toNat :=
+                                                    ms_bv32_lt_zext64 (by congr 2) (by assumption)
                                                   exact hJmw () (tp32.setWidth 64, ()) m_e ⟨rfl,
                                                     fun j hj1 hj2 => by
                                                       by_cases hje : j = end_b.toNat
                                                       · subst j; rw [htp_eq]; exact le_refl _
                                                       · have := hblk_tr j hj1 (by omega); omega⟩
                                               · ftactic =>
-                                                  have h1 := BitVec.toNat_mul end_b 4#64
-                                                  have h2 : (4#64).toNat = 4 % 2 ^ 64 := rfl
-                                                  have hraw : ¬ max_tr.toNat <
-                                                      (tpos[(bb.tmp[end_b.toNat * (4 % 2 ^ 64) %
-                                                        2 ^ 64 / 4]' (by
-                                                          simp only [← h2, ← h1]; exact he_bd)
-                                                        >>> 1).toNat]' (by
-                                                          simp only [← h2, ← h1]
-                                                          exact hetp_bd)).toNat %
-                                                        2 ^ 64 := by assumption
                                                   have htp_le : (tp32.setWidth 64).toNat ≤
-                                                      max_tr.toNat := by
-                                                    have : ¬ max_tr.toNat <
-                                                        (tp32.setWidth 64).toNat := by
-                                                      dsimp only [tp32]
-                                                      simpa only [BitVec.toNat_setWidth, ← h2, ← h1]
-                                                        using hraw
-                                                    omega
+                                                      max_tr.toNat :=
+                                                    ms_bv32_zext64_le (by congr 2) (by assumption)
                                                   exact hJmw () (max_tr, ()) m_e ⟨rfl,
                                                     fun j hj1 hj2 => by
                                                       by_cases hje : j = end_b.toNat
@@ -1269,22 +1224,9 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
                                       have hl_ne :
                                           (lvl[(tmp_s[end_b.toNat]?.getD 0#32).toNat / 2]?.getD
                                             0#32).toNat ≠ blvl.toNat := by
-                                        have hcmp :
-                                            lvl[(bb.tmp[(end_b * 4#64).toNat / 4]'he_bd >>>
-                                              1).toNat]'helvl_bd ≠ blvl := by
-                                          dsimp only [blvl]; assumption
-                                        have hbd' : (tmp_s[end_b.toNat]?.getD 0#32).toNat / 2 <
-                                            lvl.length := by
-                                          rw [← hev_idx]; exact helvl_bd
-                                        rw [List.getElem?_eq_getElem hbd', Option.getD_some]
-                                        intro heq; apply hcmp; apply BitVec.eq_of_toNat_eq
-                                        have hget_l :
-                                            lvl[(bb.tmp[(end_b * 4#64).toNat / 4]'he_bd >>>
-                                              1).toNat]'helvl_bd =
-                                              lvl[(tmp_s[end_b.toNat]?.getD 0#32).toNat /
-                                                2]'hbd' := by
-                                          congr 1
-                                        rw [hget_l]; exact heq
+                                        rw [ms_get_div2_toNat hev_idx.symm helvl_bd]
+                                        exact fun h =>
+                                          (by assumption : _ ≠ blvl) (BitVec.eq_of_toNat_eq h)
                                       exact hJpw () () m_e ⟨rfl, fun _ => by
                                         have hle_s := hs_sorted beg_bv.toNat end_b.toNat hb_ge1
                                           (by omega) he_lt

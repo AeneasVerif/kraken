@@ -483,14 +483,12 @@ private theorem sort_radix_scatter_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n
               dsimp only at hsc
               have hp32_dl : p32.toNat < d_list6.length := hsc.1
               have hp32_div : (BitVec.setWidth 64 p32 * 8#64).toNat / 8 = p32.toNat := by
-                rw [BitVec.toNat_mul, bv32_setWidth64_toNat]
-                have := p32.isLt
-                bv_omega
+                grind (instances := 0)
               have hp32_8 : (BitVec.setWidth 64 p32 * 8#64).toNat / 8 < d_list6.length := by
                 omega
               have hidx_eq : ((s_list[(i * 8#64).toNat / 8] >>> (shift.toNat % 64) &&& 255#64) *
                   4#64).toNat / 4 = bvi.toNat := by
-                simp only [hi8, hsh_mod]; exact hb4
+                grind (instances := 0)
               sym =>
                 fsteps_nogrp
                 · ftactic => bv_omega

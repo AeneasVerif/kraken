@@ -78,6 +78,46 @@ def sat2Dimacs : List UInt8 := ("p cnf 2 2\n1 2 0\n-1 2 0\n").toUTF8.toList
 /-- Unrecognized proof tag byte (`0x78` = `'x'`). -/
 def badTagPrf : List UInt8 := [0x78, 0x06, 0x00, 0x02, 0x04, 0x00]
 
+/-- CNF `(1 ∨ 4) ∧ (2 ∨ 3) ∧ (2 ∨ -3) ∧ (-2 ∨ 3) ∧ (-2 ∨ -3)` for 0-hint blocked/pure RAT `[1]`. -/
+def ratBlockedDimacs : List UInt8 :=
+  ("p cnf 4 5\n1 4 0\n2 3 0\n2 -3 0\n-2 3 0\n-2 -3 0\n").toUTF8.toList
+
+/-- CNF adding `(-1 ∨ 4)` so adding `[1]` with 0 hints omits active `-1` clause `6`. -/
+def ratBlockedNeedNegDimacs : List UInt8 :=
+  ("p cnf 4 6\n1 4 0\n2 3 0\n2 -3 0\n-2 3 0\n-2 -3 0\n-1 4 0\n").toUTF8.toList
+
+/-- CNF exercising positive prefix hint `5` + `.taut` resolvent `-6` + sub-RUP `-7`, `-8`. -/
+def ratPrefixTautDimacs : List UInt8 :=
+  ("p cnf 4 8\n-1 2 3 0\n-1 2 -3 0\n-1 -2 3 0\n-1 -2 -3 0\n" ++
+   "-4 0\n1 -4 0\n1 2 0\n1 -2 0\n").toUTF8.toList
+
+def ratBlockedAcceptPrf : List UInt8 :=
+  encodeLrat [.addRat 6 [1] [], .add 7 [2] [2, 3], .add 8 [] [7, 4, 5]]
+
+def ratBlockedOmitPrf : List UInt8 :=
+  encodeLrat [.addRat 7 [1] []]
+
+def ratPrefixTautAcceptPrf : List UInt8 :=
+  encodeLrat [.addRat 9 [-1] [5, -6, -7, 1, 2, -8, 3, 4], .add 10 [] [9, 7, 8]]
+
+def ratPostSkipAcceptPrf : List UInt8 :=
+  encodeLrat [.addRat 7 [-1] [-5, 1, 2, 1, -6, 3, 4], .add 8 [] [7, 5, 6]]
+
+def ratPostBadHintRejectPrf : List UInt8 :=
+  encodeLrat [.addRat 7 [-1] [-5, 1, 2, 99, -6, 3, 4], .add 8 [] [7, 5, 6]]
+
+def ratNegOnEmptyPrf : List UInt8 :=
+  encodeLrat [.addRat 3 [] [-1]]
+
+def ratDeletedRidPrf : List UInt8 :=
+  encodeLrat [.del [6], .addRat 7 [-1] [-5, 1, 2, -6, 3, 4], .add 8 [] [7, 5, 6]]
+
+def ratMissingSubRupPrf : List UInt8 :=
+  encodeLrat [.addRat 7 [-1] [-5, 1, -6, 3, 4], .add 8 [] [7, 5, 6]]
+
+def ratNonConflictAfterPosPrf : List UInt8 :=
+  encodeLrat [.add 9 [-1] [5], .add 10 [] [9]]
+
 /-- Differential test case: `(name, cnfBytes, prfBytes, workLen, expected)`. -/
 structure DiffCase where
   name : String
@@ -101,6 +141,18 @@ def diffCases : List DiffCase :=
   , ⟨"oob_var_dimacs", oobVarDimacs, nvLratAcceptBytes, 512, false⟩
   , ⟨"sat2_rejected", sat2Dimacs, nvLratAcceptBytes, 512, false⟩
   , ⟨"bad_prf_tag", nvDimacsBytes, badTagPrf, 512, false⟩
+  , ⟨"rat_nv_accept", nvRatDimacsBytes, nvRatAcceptBytes, 1024, true⟩
+  , ⟨"rat_nv_reject_omit", nvRatDimacsBytes, nvRatRejectOmitBytes, 1024, false⟩
+  , ⟨"rat_blocked_0hint_accept", ratBlockedDimacs, ratBlockedAcceptPrf, 1024, true⟩
+  , ⟨"rat_blocked_omit_reject", ratBlockedNeedNegDimacs, ratBlockedOmitPrf, 1024, false⟩
+  , ⟨"rat_prefix_taut_accept", ratPrefixTautDimacs, ratPrefixTautAcceptPrf, 2048, true⟩
+  , ⟨"rat_post_skip_accept", nvRatDimacsBytes, ratPostSkipAcceptPrf, 1024, true⟩
+  , ⟨"rat_post_bad_hint_reject", nvRatDimacsBytes, ratPostBadHintRejectPrf, 1024, false⟩
+  , ⟨"rat_neg_empty_reject", nvDimacsBytes, ratNegOnEmptyPrf, 512, false⟩
+  , ⟨"rat_deleted_rid_reject", nvRatDimacsBytes, ratDeletedRidPrf, 1024, false⟩
+  , ⟨"rat_missing_subrup_reject", nvRatDimacsBytes, ratMissingSubRupPrf, 1024, false⟩
+  , ⟨"rat_pos_no_conflict_reject", ratPrefixTautDimacs, ratNonConflictAfterPosPrf, 2048, false⟩
+  , ⟨"rat_small_work", nvRatDimacsBytes, nvRatAcceptBytes, 128, false⟩
   ]
 
 -- ============================================================================
@@ -145,7 +197,8 @@ private def cnfLits (cnf : CNF Nat) : List (List (Nat × Bool)) :=
 #guard (ppTModule lratBytesModule).isOk
 #guard match ppTModule lratBytesModule with
   | .ok s => ["lb_parse_dimacs_header(", "lb_parse_dimacs_body(", "lb_read_add_lits(",
-      "lb_rup_check(", "lb_check_prf(", "lrat_check_bytes("].all fun fn =>
+      "lb_rat_exhaustive(", "lb_rat_check(", "lb_rup_check(", "lb_check_prf(",
+      "lrat_check_bytes("].all fun fn =>
       (s.splitOn fn).length > 1
   | .error _ => false
 #guard [LegalTarget.aarch64, .scalar64, .x64AVX2, .x64AVX512].all fun t =>
@@ -165,6 +218,9 @@ private def cnfLits (cnf : CNF Nat) : List (List (Nat × Bool)) :=
 #print axioms LeanQbe.T.Examples.LratBytes.lratCheckBytes_accepts
 #print axioms LeanQbe.T.Examples.LratBytes.lratCheckBytes_rejects
 #print axioms LeanQbe.T.Examples.LratBytes.nvBytesCnf_unsat
+#print axioms LeanQbe.T.Examples.LratBytes.nvRatAccept_run
+#print axioms LeanQbe.T.Examples.LratBytes.nvRatRejectOmit_run
+#print axioms LeanQbe.T.Examples.LratBytes.nvRatCnf_unsat
 
 -- ============================================================================
 -- 4. C++20 differential generator (`runGenerate` / `main`)

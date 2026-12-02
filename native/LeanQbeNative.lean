@@ -83,6 +83,7 @@ inductive Arch where
 def hostArch? : Option Arch :=
   let t := System.Platform.target
   if t.startsWith "x86_64" then some .x86_64
+  else if t.startsWith "aarch64_be" then none
   else if t.startsWith "aarch64" || t.startsWith "arm64" then some .aarch64
   else none
 
@@ -150,24 +151,21 @@ structure Buf where
 def Buf.size (b : Buf) : Nat := b.init.size + b.zeros
 
 /-- Scoped call result handed to the continuation of `Code.call`:
-return register `rc`, buffer base addresses `addr`, and bounds- and lifetime-checked `read`. -/
-structure Result where
+return register `rc` and bounds- and lifetime-checked `read`. -/
+private structure Result where
   rc : UInt64
-  addr : Nat → Nat
   read : (buf off len : Nat) → IO ByteArray
 
 /-- Pure value returned by `Code.run` after the call arena has been unmapped. -/
 structure RunResult where
   rc : UInt64
-  addrs : Array Nat
   outputs : Array ByteArray
   deriving Inhabited
 
 /-- Call `c` at byte offset `entry` with at most six arguments. Buffers live in one fresh,
 zero-filled, page-aligned private mapping that exists only for this call. `Result.read` is
-guarded against use after the arena is unmapped; prefer `Code.run` when dependent reads are
-not required. -/
-def Code.call {α : Type} (c : Code) (entry : Nat) (bufs : Array Buf) (args : Array Arg)
+guarded against use after the arena is unmapped. -/
+private def Code.call {α : Type} (c : Code) (entry : Nat) (bufs : Array Buf) (args : Array Arg)
     (k : Result → IO α) : IO α := do
   unless entry < c.size.toNat && args.size ≤ 6 do
     fail "bad entry offset or more than 6 arguments"
@@ -180,7 +178,7 @@ def Code.call {α : Type} (c : Code) (entry : Nat) (bufs : Array Buf) (args : Ar
     let g (i : Nat) : UInt64 :=
       match args[i]? with | some (.imm v) => v | _ => 0
     let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
-    return ← k { rc, addr := fun _ => 0, read := fun _ _ _ => fail "read out of bounds" }
+    return ← k { rc, read := fun _ _ _ => fail "read out of bounds" }
   let mut offs : Array Nat := Array.mkEmpty bufs.size
   let mut total := 0
   for b in bufs do
@@ -208,7 +206,6 @@ def Code.call {α : Type} (c : Code) (entry : Nat) (bufs : Array Buf) (args : Ar
     let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
     k {
       rc
-      addr
       read := fun i off len => do
         unless ← alive.get do fail "read after call arena unmapped"
         unless i < bufs.size && off + len ≤ bufs[i]!.size do fail "read out of bounds"
@@ -219,15 +216,16 @@ def Code.call {α : Type} (c : Code) (entry : Nat) (bufs : Array Buf) (args : Ar
     alive.set false
     sysMunmap base total.toUSize
 
-/-- Safe wrapper around `Code.call` that copies out each requested `(bufIdx, offset, len)`
-slice before unmapping the call arena, so `Result.read` cannot escape. -/
+/-- Execute `c` at byte offset `entry` with at most six arguments. Buffers live in one fresh,
+zero-filled, page-aligned private mapping that exists only for this call; requested
+`(bufIdx, offset, len)` slices are copied out into `RunResult.outputs` before `munmap`. -/
 def Code.run (c : Code) (entry : Nat) (bufs : Array Buf) (args : Array Arg)
     (reads : Array (Nat × Nat × Nat) := #[]) : IO RunResult :=
   c.call entry bufs args fun res => do
     let mut outs := Array.mkEmpty reads.size
     for (i, off, len) in reads do
       outs := outs.push (← res.read i off len)
-    return { rc := res.rc, addrs := (Array.range bufs.size).map res.addr, outputs := outs }
+    return { rc := res.rc, outputs := outs }
 
 end
 

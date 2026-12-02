@@ -26,7 +26,7 @@ Proves `public theorem kissat_shrink_block_wp` against
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
@@ -65,12 +65,7 @@ private theorem shrink_open1_uip_ne {uip : BitVec 32} {trl : List (BitVec 32)} {
     (ht : t < trl.length) (hlt : (trl[t]?.getD 0#32).toNat < 2 * mv)
     (hmv : mv < 2 ^ 31) (hueq : (trl[t]?.getD 0#32).toNat = uip.toNat) :
     uip ≠ 0xFFFFFFFF#32 := by
-  intro heq
-  have _ := ht
-  have h2 := congrArg BitVec.toNat heq
-  have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 4294967295 := rfl
-  rw [← hueq, hff] at h2
-  omega
+  have _ := ht; grind
 
 private theorem shrink_blk_reason_facts {F_cur : List (List Nat)} {h : FullHdr}
     {vals : List (BitVec 8)} {lvl rsns trl ar : List (BitVec 32)}
@@ -240,8 +235,7 @@ private theorem shrink_blk_trail_find_wp {Γ : Env} {F_cur : List (List Nat)} {h
                 dsimp only [lit]; congr 1
               have hlt2v : lit.toNat < 2 * h.cur_vars.toNat := by
                 rw [hlit_eq]; exact htr.trail_lits_lt t_c.toNat htc_te
-              have hlit_64 : ((lit >>> 1).setWidth 64).toNat = lit.toNat / 2 := by
-                rw [BitVec.toNat_setWidth, bv32_lshr_1]; have := lit.isLt; omega
+              have hlit_64 : ((lit >>> 1).setWidth 64).toNat = lit.toNat / 2 := by grind
               have hmrk_bd : ((lit >>> 1).setWidth 64).toNat < mrk_i.length := by
                 rw [hlit_64, hb_i.mrk_len]; exact lt_of_lt_of_le (by omega) hbds.mrk_len
               sym =>
@@ -251,15 +245,8 @@ private theorem shrink_blk_trail_find_wp {Γ : Env} {F_cur : List (List Nat)} {h
                         (mrk_i[((lit >>> 1).setWidth 64).toNat]'hmrk_bd) &&&
                         BitVec.setWidth 32 (BitVec.setWidth 8 8#32) =
                         BitVec.setWidth 32 (BitVec.setWidth 8 0#32)) := by assumption
-                    have hbd_m : lit.toNat / 2 < mrk_i.length := by
-                      rw [← hlit_64]; exact hmrk_bd
                     have h8_lit : (mrk_i[(lit >>> 1).toNat]?.getD 0#8 &&& 8#8) ≠ 0#8 := by
-                      rw [bv32_lshr_1, List.getElem?_eq_getElem hbd_m, Option.getD_some]
-                      have hget_m :
-                          mrk_i[lit.toNat / 2]'hbd_m =
-                            mrk_i[((lit >>> 1).setWidth 64).toNat]'hmrk_bd := by
-                        congr 1
-                      rw [hget_m]; exact bv8_and8_ne0_sw hcmp
+                      have := bv8_and8_ne0_sw hcmp; grind
                     obtain ⟨hcnt', h8', _, hbl⟩ := shrink_trail_found
                       htr h8_c hcnt_c (le_refl _) htc_te hlit_eq
                       (fun _ _ _ => by omega) h8_lit
@@ -275,16 +262,10 @@ private theorem shrink_blk_trail_find_wp {Γ : Env} {F_cur : List (List Nat)} {h
                         BitVec.setWidth 32 (BitVec.setWidth 8 0#32) := by assumption
                     have hz_lit : (mrk_i[(trl[t_c.toNat]?.getD 0#32).toNat / 2]?.getD 0#8 &&&
                         8#8) = 0#8 := by
-                      have hbd_m : lit.toNat / 2 < mrk_i.length := by
-                        rw [← hlit_64]; exact hmrk_bd
-                      rw [← hlit_eq, List.getElem?_eq_getElem hbd_m, Option.getD_some]
-                      have hget_m : mrk_i[lit.toNat / 2]'hbd_m =
-                          mrk_i[((lit >>> 1).setWidth 64).toNat]'hmrk_bd := by
-                        congr 1
-                      rw [hget_m]; exact bv8_and8_eq0_sw hcmp
+                      have := bv8_and8_eq0_sw hcmp; grind
                     have htc_pos : 0 < t_c.toNat := by
                       have : ¬ t_c = 0#64 := by assumption
-                      exact Nat.pos_of_ne_zero fun h0 => this (BitVec.eq_of_toNat_eq h0)
+                      grind
                     have htm1 : (t_c - 1#64).toNat = t_c.toNat - 1 := by bv_omega
                     have hcnt_step :
                         trailCount8 trl mrk_i (min ((t_c - 1#64).toNat + 1) h.trail_end.toNat) ≤
@@ -442,10 +423,7 @@ private theorem shrink_blk_reason_step_wp {Γ : Env} {F_cur : List (List Nat)} {
   have htm1 : (t_a - 1#64).toNat = t_a.toNat - 1 := by bv_omega
   have huip_lt2v : uip_a.toNat < 2 * h.cur_vars.toNat := by
     rw [← hueq]; exact htr.trail_lits_lt t_a.toNat hte
-  have hur4 : ((uip_a >>> 1).setWidth 64 * 4#64).toNat / 4 = uip_a.toNat / 2 := by
-    have := uip_a.isLt
-    have := bv32_lshr_1 uip_a
-    bv_omega
+  have hur4 : ((uip_a >>> 1).setWidth 64 * 4#64).toNat / 4 = uip_a.toNat / 2 := by grind
   have hur_nat : ((uip_a >>> 1).setWidth 64 * 4#64).toNat / 4 = (uip_a >>> 1).toNat := by
     rw [hur4, bv32_lshr_1]
   have hur_bd : ((uip_a >>> 1).setWidth 64 * 4#64).toNat / 4 < rsns.length := by
@@ -912,18 +890,13 @@ private theorem shrink_blk_init_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
             ftactic =>
               let v := tmp[(k * 4#64).toNat / 4]'hk_bd >>> 1
               have hk_bd' : k.toNat < tmp.length := by omega
-              have hget_v : tmp[(k * 4#64).toNat / 4]'hk_bd = tmp[k.toNat]'hk_bd' := by
-                rw [← Option.some_inj, ← List.getElem?_eq_getElem hk_bd,
-                  ← List.getElem?_eq_getElem hk_bd', hk4]
-              have hv_eq : v = tmp[k.toNat]'hk_bd' >>> 1 := by
-                dsimp only [v]; exact congrArg (fun x : BitVec 32 => x >>> 1) hget_v
+              have hv_eq : v = tmp[k.toNat]'hk_bd' >>> 1 := by dsimp only [v]; grind
               have hv_lt : v.toNat < h.cur_vars.toNat := by
                 rw [hv_eq, bv32_lshr_1]
                 have := hblk_lt k.toNat hbk hk_lt
                 rw [List.getElem?_eq_getElem hk_bd', Option.getD_some] at this
                 exact this
-              have hv_nat : (v.setWidth 64).toNat = v.toNat := by
-                rw [BitVec.toNat_setWidth]; have := v.isLt; omega
+              have hv_nat : (v.setWidth 64).toNat = v.toNat := by grind
               have hvm : (v.setWidth 64).toNat < mrk1.length := by
                 rw [hv_nat, hb1.mrk_len]; exact lt_of_lt_of_le hv_lt (le_trans hcv hbds.mrk_len)
               have hsl4 : (slen * 4#64).toNat / 4 = slen.toNat := by bv_omega
@@ -937,19 +910,12 @@ private theorem shrink_blk_init_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
                     shrink_init_step hbds htr hbk hk_lt hend_kl hkl_cv hblk hb1
                       hstk8 hbp hcnt1 hno8o hsl_k hk_bd'
                   let mrk2 := mrk1.set v0.toNat (mrk1[v0.toNat]?.getD 0#8 ||| 8#8)
-                  have hv0_nat : (v.setWidth 64).toNat = v0.toNat := by
-                    dsimp only [v0]; rw [hv_nat, ← hv_eq]
-                  have hget_m2 :
-                      mrk1[(v.setWidth 64).toNat]'hvm = mrk1[v0.toNat]?.getD 0#8 := by
-                    rw [← Option.getD_some (b := 0#8) (a := mrk1[(v.setWidth 64).toNat]'hvm),
-                      ← List.getElem?_eq_getElem hvm, hv0_nat]
                   have hm_eq :
                       mrk1.set (v.setWidth 64).toNat
                         (BitVec.setWidth 8
                           (BitVec.setWidth 32 (mrk1[(v.setWidth 64).toNat]'hvm) ||| 8#32)) =
                       mrk2 := by
-                    refine list_set_eq hv0_nat ?_
-                    rw [bv8_or8_sw, hget_m2]
+                    dsimp only [mrk2, v0, v]; rw [bv8_or8_sw]; grind
                   have hsl1 : (slen + 1#64).toNat = slen.toNat + 1 := by bv_omega
                   have hk1 : (k + 1#64).toNat = k.toNat + 1 := by bv_omega
                   refine hL1w () (end_b.toNat - (k + 1#64).toNat) (slen + 1#64, k + 1#64, ()) _

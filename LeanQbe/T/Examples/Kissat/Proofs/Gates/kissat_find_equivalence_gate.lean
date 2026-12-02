@@ -31,9 +31,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Src.Gates
 
 private theorem bv32_idx_mul4 (i : BitVec 32) :
-    ((i.setWidth 64) * 4#64).toNat / 4 = i.toNat := by
-  have hi : i.toNat < 2 ^ 32 := i.isLt
-  bv_omega
+    ((i.setWidth 64) * 4#64).toNat / 4 = i.toNat := by grind
 
 private theorem bv32_add2001_idx_mul4 (j : BitVec 32) (hj : j.toNat ≤ 2001) :
     (((2001#32 + j).setWidth 64) * 4#64).toNat / 4 = 2001 + j.toNat := by
@@ -42,9 +40,7 @@ private theorem bv32_add2001_idx_mul4 (j : BitVec 32) (hj : j.toNat ≤ 2001) :
 private theorem bv32_mask_idx_mul4 (base idx : BitVec 32)
     (hb : base = 4002#32 ∨ base = 4066#32) (hi : idx.toNat < 2001) :
     (((base + (idx >>> (5 : Nat))).setWidth 64) * 4#64).toNat / 4 =
-      base.toNat + idx.toNat / 32 := by
-  have hbd := m8_mask_idx_lo base idx hb hi
-  rw [bv32_idx_mul4, hbd.1]
+      base.toNat + idx.toNat / 32 := by grind
 
 private theorem bv64_imm_mul4 (k : Nat) (hk : k < 16384) :
     (BitVec.ofNat 64 k * 4#64).toNat / 4 = k := by

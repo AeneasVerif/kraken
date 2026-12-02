@@ -60,14 +60,8 @@ public theorem kissat_reduce_delay_wp_gen (Γ : Env)
           · ftactic => (
               rename_i _ pk1 pk1_h _ _ _ pk2 pk2_h _ _
               have hid : id.toNat < 4 := Nat.lt_of_not_le (show ¬ 4 ≤ id.toNat from by assumption)
-              have h20 : 8 ≤ (((20#64 + id) * 8#64).toNat / 8) := by
-                rw [BitVec.toNat_mul, BitVec.toNat_add, show (20#64).toNat = 20 from rfl,
-                  show (8#64).toNat = 8 from rfl]
-                omega
-              have h16 : 8 ≤ (((16#64 + id) * 8#64).toNat / 8) := by
-                rw [BitVec.toNat_mul, BitVec.toNat_add, show (16#64).toNat = 16 from rfl,
-                  show (8#64).toNat = 8 from rfl]
-                omega
+              have h20 : 8 ≤ (((20#64 + id) * 8#64).toNat / 8) := by grind (instances := 0)
+              have h16 : 8 ≤ (((16#64 + id) * 8#64).toNat / 8) := by grind (instances := 0)
               apply hQ pk2
               · exact ⟨hgeom.cfg, by omega⟩
               · intro hi

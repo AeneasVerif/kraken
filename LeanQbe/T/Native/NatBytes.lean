@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Native.Spec
 
 /-!
-# Length-Sentineled `Nat` Byte Encoding & Kernel-Compatible WP-Guarded Native Interface
+# Length-Sentineled `Nat` Byte Encoding (`LeanQbe.T.Native.NatBytes`)
 
 Arch-free, pure Lean (`0` `@[extern]`, `0` custom axioms, `<= std3`) encoding of arbitrary byte
 blobs as single `Nat` literals (`Expr.lit (.natVal n)` in the Lean 4 kernel, contiguous little-
@@ -19,10 +19,11 @@ endian limbs in BOTH GMP x86-64 AND non-GMP `mpn` AArch64/macOS Lean runtimes):
 - Portable `O(N log N)` pure-Lean divide-and-conquer `encodeByteArray` / `decodeByteArray` with
   64-bit word leaves (zero GMP assumptions, works identically on x86-64 and AArch64), proved
   extensionally equal to `encodeBytes` / `decodeBytes`.
-- Kernel-compatible `Nat`-encoded WP-guarded interface (`NatCodeBlob`, `NatSem`, `NatSpec`,
-  `NatMayReturn`, `post_of_mayReturn`): `Prop`-only observation judgment preserving subject
-  reduction, definitional equality, and confluence even for nondeterministic programs, witnessed
-  by a concrete 2-outcome nondeterministic theorem (`nondetCoin_both_outcomes`).
+- Kernel-fast slices (`natSlice`, `slice_decodeBytesAux`, `decodeBytesAux_eq_iff`): a byte range
+  of the literal equals `bs` iff one native shift + modulus equals `littleEndian bs`.
+- `SizedBytes` (`⟨len, n⟩`, valid iff `n >>> (8 * len) = 1`): the wire format of native input
+  and output buffers, with total decoders (`toList` always has exactly `len` bytes) and roundtrip
+  bridges to the list and `ByteArray` codecs.
 -/
 
 set_option autoImplicit false
@@ -501,211 +502,221 @@ public theorem decodeByteArray_encodeByteArray (ba : ByteArray) :
   congr 1
   exact Array.ext' hlist
 
-/-! ## 3. Kernel-Compatible `Nat`-Encoded WP-Guarded Interface -/
+/-! ## 3. Kernel-Fast Byte Slices of a `Nat` Literal -/
 
-/-- Position-independent machine-code blob represented directly as a single `Nat` literal
-(`Expr.lit (.natVal code)` in the Lean 4 kernel). -/
-public structure NatCodeBlob where
-  arch : NativeArch
-  code : Nat
-  entry : Nat := 0
-  deriving Repr, BEq, DecidableEq, Inhabited
+/-- Little-endian value of bytes `[off, off + len)` of `n`: one native shift and one modulus. -/
+@[expose] public def natSlice (n off len : Nat) : Nat :=
+  (n >>> (8 * off)) % 2 ^ (8 * len)
 
-/-- Well-formedness of a `NatCodeBlob`: `code` is a valid length-sentineled byte encoding and
-`entry` is an in-bounds byte offset. -/
-@[expose] public def NatCodeBlob.WellFormed (b : NatCodeBlob) : Prop :=
-  IsEncodedBytes b.code ∧ b.entry < byteLen b.code
+public theorem littleEndian_decodeBytesAux_eq (n k : Nat) :
+    littleEndian (decodeBytesAux n k) = n % 2 ^ (8 * k) :=
+  littleEndian_decodeBytesAux n k
 
-/-- Convert a `NatCodeBlob` into an OS-neutral `CodeImage` (`Spec.lean`). -/
-@[expose] public def NatCodeBlob.toCodeImage (b : NatCodeBlob)
-    (entryName : String := "main") : CodeImage :=
-  { arch := b.arch, text := decodeByteArray b.code, entries := [(entryName, b.entry)] }
+public theorem decodeBytesAux_mod (n k : Nat) :
+    decodeBytesAux (n % 2 ^ (8 * k)) k = decodeBytesAux n k := by
+  have h := decodeBytesAux_add n k 0
+  simpa [decodeBytesAux] using h.symm
 
-/-- Encode an OS-neutral `CodeBlob` into a `NatCodeBlob`. -/
-@[expose] public def NatCodeBlob.ofCodeBlob (blob : CodeBlob) (entry : Nat := 0) :
-    NatCodeBlob :=
-  { arch := blob.arch, code := encodeByteArray blob.text, entry := entry }
+/-- Decoding `bs.length` bytes of `n` yields `bs` iff the low `8 * bs.length` bits of `n` are
+`littleEndian bs`. -/
+public theorem decodeBytesAux_eq_iff (n : Nat) (bs : List UInt8) :
+    decodeBytesAux n bs.length = bs ↔ n % 2 ^ (8 * bs.length) = littleEndian bs := by
+  constructor
+  · intro h
+    rw [← littleEndian_decodeBytesAux_eq, h]
+  · intro h
+    rw [← decodeBytesAux_mod, h, decodeBytesAux_littleEndian]
 
-public theorem NatCodeBlob.toCodeImage_ofCodeBlob (blob : CodeBlob) (entry : Nat)
-    (entryName : String) :
-    (NatCodeBlob.ofCodeBlob blob entry).toCodeImage entryName =
-      { arch := blob.arch, text := blob.text, entries := [(entryName, entry)] } := by
-  simp [NatCodeBlob.ofCodeBlob, NatCodeBlob.toCodeImage, decodeByteArray_encodeByteArray]
+public theorem drop_decodeBytesAux (n k off : Nat) :
+    (decodeBytesAux n k).drop off = decodeBytesAux (n >>> (8 * off)) (k - off) := by
+  induction off generalizing n k with
+  | zero => simp
+  | succ off ih =>
+    cases k with
+    | zero => simp [decodeBytesAux]
+    | succ k =>
+      simp only [decodeBytesAux, List.drop_succ_cons, ih, Nat.add_sub_add_right]
+      rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul,
+        pow2_8_succ]
 
-/-- Kernel-compatible demonic weakest-precondition semantics over `Nat`-encoded code blobs,
-`Nat`-encoded inputs, and `Nat`-encoded outputs.
+public theorem take_decodeBytesAux (n : Nat) {k len : Nat} (h : len ≤ k) :
+    (decodeBytesAux n k).take len = decodeBytesAux n len := by
+  induction len generalizing n k with
+  | zero => simp [decodeBytesAux]
+  | succ len ih =>
+    cases k with
+    | zero => omega
+    | succ k =>
+      simp only [decodeBytesAux, List.take_succ_cons]
+      rw [ih (n / 256) (k := k) (by omega)]
 
-Every argument (`code`, `entry`, `input`, `output`) is a plain `Nat` (`Expr.lit (.natVal _)`). -/
-public structure NatSem where
-  arch : NativeArch
-  /-- Demonic WP: every conforming execution of `(code, entry)` on `input` is safe and yields an
-  output `y` satisfying `Q y`. -/
-  wp : Nat → Nat → Nat → (Nat → Prop) → Prop
-  /-- Monotonicity of `wp` in the postcondition `Q`. -/
-  wp_mono : ∀ {code entry input P Q},
-    (∀ y, P y → Q y) → wp code entry input P → wp code entry input Q
+/-- Bytes `[off, off + len)` of the low `k` bytes of `n` are the low `len` bytes of
+`n >>> (8 * off)`. -/
+public theorem slice_decodeBytesAux (n : Nat) {k off len : Nat} (h : off + len ≤ k) :
+    ((decodeBytesAux n k).drop off).take len = decodeBytesAux (n >>> (8 * off)) len := by
+  rw [drop_decodeBytesAux, take_decodeBytesAux _ (by omega)]
 
-/-- Canonical `NatSem` induced by a safety predicate `safe` and a (possibly nondeterministic!)
-operational execution relation `exec code entry input output`. -/
-@[expose] public def NatSem.ofExec (arch : NativeArch)
-    (safe : Nat → Nat → Nat → Prop)
-    (exec : Nat → Nat → Nat → Nat → Prop) : NatSem where
-  arch := arch
-  wp := fun code entry input Q =>
-    safe code entry input ∧ ∀ y, exec code entry input y → Q y
-  wp_mono := fun himpl ⟨hs, hq⟩ => ⟨hs, fun y hx => himpl y (hq y hx)⟩
+/-- Kernel-fast slice comparison: bytes `[off, off + bs.length)` of the low `k` bytes of `n`
+equal `bs` iff `natSlice n off bs.length = littleEndian bs`. -/
+public theorem slice_decodeBytesAux_eq_iff (n : Nat) {k off : Nat} (bs : List UInt8)
+    (h : off + bs.length ≤ k) :
+    ((decodeBytesAux n k).drop off).take bs.length = bs ↔
+      natSlice n off bs.length = littleEndian bs := by
+  rw [slice_decodeBytesAux n h, decodeBytesAux_eq_iff, natSlice]
 
-/-- WP-gated specification for a `NatCodeBlob` on `Nat`-encoded input. -/
-@[expose] public def NatSpec (sem : NatSem) (blob : NatCodeBlob)
-    (input : Nat) (Q : Nat → Prop) : Prop :=
-  blob.arch = sem.arch ∧ blob.WellFormed ∧ sem.wp blob.code blob.entry input Q
+public theorem getElem_decodeBytesAux_eq (n k i : Nat) (hi : i < k) :
+    (decodeBytesAux n k)[i]'(by rw [decodeBytesAux_length]; exact hi) = getByteRaw n i := by
+  rw [getElem_decodeBytesAux n k i hi, getByteRaw, Nat.shiftRight_eq_div_pow]
 
-/-- **`Prop`-only observation predicate** (`MayReturn`): `output` is a possible conforming return
-value of `(blob, input)` under `sem`.
+/-! ## 4. `SizedBytes`: Length-Tagged Byte Literals (Native Buffer Wire Format) -/
 
-Because `NatMayReturn` lives strictly in `Prop` (proof-irrelevant) and indexes the observed
-`output : Nat` explicitly in the type rather than returning it in `Type`, two distinct runs of a
-nondeterministic program producing `y₁ ≠ y₂` yield two distinct propositions
-`NatMayReturn ... y₁` and `NatMayReturn ... y₂` that coexist soundly without breaking confluence
-or definitional equality! -/
-@[expose] public def NatMayReturn (sem : NatSem) (blob : NatCodeBlob)
-    (input output : Nat) : Prop :=
-  ∀ Q, NatSpec sem blob input Q → Q output
+/-- A byte string as two kernel `Nat` literals: its byte length `len` and its length-sentineled
+little-endian encoding `n` (`encodeBytes`). Wire format of every native input/output buffer. -/
+public structure SizedBytes where
+  len : Nat
+  n : Nat
+  deriving Repr, BEq, DecidableEq
 
-/-- Core soundness bridge: from a kernel-checked `std3` proof `hspec : NatSpec sem blob input Q`
-and a kernel-checked observation `hobs : NatMayReturn sem blob input output`, derive `Q output`. -/
-public theorem post_of_mayReturn
-    {sem : NatSem} {blob : NatCodeBlob} {input output : Nat} {Q : Nat → Prop}
-    (hspec : NatSpec sem blob input Q)
-    (hobs : NatMayReturn sem blob input output) : Q output :=
-  hobs Q hspec
+/-- `b` is well formed: bit `8 * b.len` is the top set bit (the sentinel) of `b.n`. -/
+@[expose] public def SizedBytes.Valid (b : SizedBytes) : Prop :=
+  b.n >>> (8 * b.len) = 1
 
-public theorem NatSpec.mono
-    {sem : NatSem} {blob : NatCodeBlob} {input : Nat} {P Q : Nat → Prop}
-    (himpl : ∀ y, P y → Q y)
-    (hspec : NatSpec sem blob input P) :
-    NatSpec sem blob input Q :=
-  ⟨hspec.1, hspec.2.1, sem.wp_mono himpl hspec.2.2⟩
+/-- Kernel-fast decision of `SizedBytes.Valid`: one native `Nat.shiftRight`. -/
+@[expose] public def SizedBytes.valid (b : SizedBytes) : Bool :=
+  decide (b.n >>> (8 * b.len) = 1)
 
-public theorem NatSpec.mono_sem
-    {sem₁ sem₂ : NatSem} {blob : NatCodeBlob} {input : Nat} {Q : Nat → Prop}
-    (harch : sem₁.arch = sem₂.arch)
-    (hwp : ∀ P, sem₁.wp blob.code blob.entry input P → sem₂.wp blob.code blob.entry input P)
-    (hspec : NatSpec sem₁ blob input Q) :
-    NatSpec sem₂ blob input Q :=
-  ⟨hspec.1.trans harch, hspec.2.1, hwp Q hspec.2.2⟩
+/-- The bytes denoted by `b`: always exactly `b.len` bytes, valid or not. -/
+@[expose] public def SizedBytes.toList (b : SizedBytes) : List UInt8 :=
+  decodeBytesAux b.n b.len
 
-public theorem NatMayReturn.mono_sem
-    {sem₁ sem₂ : NatSem} {blob : NatCodeBlob} {input output : Nat}
-    (harch : sem₁.arch = sem₂.arch)
-    (hwp : ∀ P, sem₁.wp blob.code blob.entry input P → sem₂.wp blob.code blob.entry input P)
-    (hobs : NatMayReturn sem₂ blob input output) :
-    NatMayReturn sem₁ blob input output :=
-  fun Q hspec => hobs Q (hspec.mono_sem harch hwp)
+/-- Runtime bytes of `b` via the portable `O(N log N)` decoder. -/
+@[expose] public def SizedBytes.toByteArray (b : SizedBytes) : ByteArray :=
+  decodeIntoBytes b.n b.len (ByteArray.emptyWithCapacity b.len)
 
-public theorem mayReturn_of_exec
-    {arch : NativeArch}
-    {safe : Nat → Nat → Nat → Prop}
-    {exec : Nat → Nat → Nat → Nat → Prop}
-    {blob : NatCodeBlob} {input output : Nat}
-    (hexec : exec blob.code blob.entry input output) :
-    NatMayReturn (NatSem.ofExec arch safe exec) blob input output :=
-  fun _ hspec => hspec.2.2.2 output hexec
+/-- Encode a byte list. -/
+@[expose] public def SizedBytes.ofList (bs : List UInt8) : SizedBytes :=
+  ⟨bs.length, encodeBytes bs⟩
 
-public theorem not_spec_false_of_mayReturn
-    {sem : NatSem} {blob : NatCodeBlob} {input output : Nat}
-    (hobs : NatMayReturn sem blob input output) :
-    ¬ NatSpec sem blob input (fun _ => False) :=
-  fun hfalse => hobs (fun _ => False) hfalse
+/-- Encode runtime bytes via the portable `O(N log N)` encoder. -/
+@[expose] public def SizedBytes.ofByteArray (ba : ByteArray) : SizedBytes :=
+  ⟨ba.size, encodeByteArray ba⟩
 
-public theorem exists_post_of_mayReturn
-    {sem : NatSem} {blob : NatCodeBlob} {input output : Nat} {Q : Nat → Prop}
-    (hspec : NatSpec sem blob input Q)
-    (hobs : NatMayReturn sem blob input output) :
-    ∃ y, Q y :=
-  ⟨output, post_of_mayReturn hspec hobs⟩
+/-- Encode `x mod 2 ^ (8 * len)` as `len` little-endian bytes (e.g. `len = 8 * k` for `k` limbs). -/
+@[expose] public def SizedBytes.ofNat (len x : Nat) : SizedBytes :=
+  ⟨len, x % 2 ^ (8 * len) + 2 ^ (8 * len)⟩
 
-/-! ## 4. Nondeterminism Soundness Witness (2 Simultaneous Outcomes Without Contradiction) -/
+/-- The little-endian `Nat` value of the bytes of `b` (`b.n` without its sentinel). -/
+@[expose] public def SizedBytes.toNat (b : SizedBytes) : Nat :=
+  b.n % 2 ^ (8 * b.len)
 
-/-- x86-64 nondeterministic coin-flip blob (`rdtsc; shr eax, 1; and eax, 1; ret`: 8 bytes).
-Using bit 1 avoids fixed-even bit-0 TSC clock dividers on modern x86-64 CPUs. -/
-@[expose] public def nondetCoinBytes : List UInt8 :=
-  [0x0f, 0x31, 0xd1, 0xe8, 0x83, 0xe0, 0x01, 0xc3]
+public theorem SizedBytes.valid_iff (b : SizedBytes) : b.valid = true ↔ b.Valid := by
+  simp [SizedBytes.valid, SizedBytes.Valid]
 
-/-- `NatCodeBlob` encoding of `nondetCoinBytes`. -/
-@[expose] public def nondetCoinBlob : NatCodeBlob :=
-  { arch := .x86_64, code := encodeBytes nondetCoinBytes, entry := 0 }
+/-- **Kernel-fast validity**: the single shift `b.n >>> (8 * b.len) = 1` certifies both that
+`b.n` is a length-sentineled encoding and that it encodes exactly `b.len` bytes. -/
+public theorem SizedBytes.valid_iff_isEncodedBytes (b : SizedBytes) :
+    b.valid = true ↔ IsEncodedBytes b.n ∧ byteLen b.n = b.len := by
+  rw [SizedBytes.valid_iff]
+  exact isEncodedBytes_and_byteLen_iff_shiftRight.symm
 
-/-- Operational execution relation allowing BOTH `0` and `1` for `nondetCoinBlob`. -/
-@[expose] public def nondetCoinExec (code entry _input output : Nat) : Prop :=
-  code = nondetCoinBlob.code ∧ entry = 0 ∧ (output = 0 ∨ output = 1)
+public theorem SizedBytes.toList_length (b : SizedBytes) : b.toList.length = b.len :=
+  decodeBytesAux_length b.n b.len
 
-/-- Nondeterministic `NatSem` modeling `nondetCoinBlob`. -/
-@[expose] public def nondetCoinSem : NatSem :=
-  NatSem.ofExec .x86_64
-    (fun code entry _ => code = nondetCoinBlob.code ∧ entry = 0)
-    nondetCoinExec
+public theorem SizedBytes.toList_eq_decodeBytes {b : SizedBytes} (h : b.Valid) :
+    b.toList = decodeBytes b.n := by
+  rw [SizedBytes.toList, decodeBytes, byteLen_of_shiftRight_eq_one h]
 
-/-- Demonic WP proof for `nondetCoinBlob`: every run is safe and returns `0` or `1`. -/
-public theorem nondetCoin_spec (input : Nat) :
-    NatSpec nondetCoinSem nondetCoinBlob input (fun y => y = 0 ∨ y = 1) := by
-  refine ⟨rfl, ⟨isEncodedBytes_encodeBytes nondetCoinBytes, ?_⟩, ⟨⟨rfl, rfl⟩, ?_⟩⟩
-  · change 0 < byteLen (encodeBytes nondetCoinBytes)
-    rw [byteLen_encodeBytes]; decide
-  · intro y hy; exact hy.2.2
+public theorem SizedBytes.getElem_toList (b : SizedBytes) (i : Nat) (hi : i < b.len) :
+    b.toList[i]'(by rw [SizedBytes.toList_length]; exact hi) = getByteRaw b.n i :=
+  getElem_decodeBytesAux_eq b.n b.len i hi
 
-/-- Simultaneous 2-outcome witness in `std3`: `NatMayReturn` holds for BOTH `0` AND `1` on the
-exact same `(blob, input)` without contradiction! -/
-public theorem nondetCoin_both_outcomes (input : Nat) :
-    NatMayReturn nondetCoinSem nondetCoinBlob input 0 ∧
-      NatMayReturn nondetCoinSem nondetCoinBlob input 1 :=
-  ⟨mayReturn_of_exec ⟨rfl, rfl, Or.inl rfl⟩, mayReturn_of_exec ⟨rfl, rfl, Or.inr rfl⟩⟩
+public theorem SizedBytes.littleEndian_toList (b : SizedBytes) :
+    littleEndian b.toList = b.toNat :=
+  littleEndian_decodeBytesAux_eq b.n b.len
 
-/-- Explicit non-contradiction: observing both `0` and `1` cannot derive `False`. -/
-public theorem nondetCoin_consistent (input : Nat) :
-    ¬ (NatMayReturn nondetCoinSem nondetCoinBlob input 0 ∧
-        NatMayReturn nondetCoinSem nondetCoinBlob input 1 → False) :=
-  fun h => h (nondetCoin_both_outcomes input)
+public theorem SizedBytes.ofList_valid (bs : List UInt8) : (SizedBytes.ofList bs).Valid :=
+  isEncodedBytes_and_byteLen_iff_shiftRight.mp
+    ⟨isEncodedBytes_encodeBytes bs, byteLen_encodeBytes bs⟩
 
-/-! ## 5. Bridge to `LeanQbe.T.Native.Spec` (`CodeImage` / `NativeSem`) -/
+public theorem SizedBytes.toList_ofList (bs : List UInt8) :
+    (SizedBytes.ofList bs).toList = bs := by
+  have h := decodeBytes_encodeBytes bs
+  rwa [decodeBytes, byteLen_encodeBytes] at h
 
-/-- Lift an OS-neutral `NativeSem` (`Spec.lean`) on 1-register immediate calls `(a0 := input)`
-into a `NatSem` operating directly on `Nat`-encoded code blobs. -/
-@[expose] public def NatSem.ofNativeSem (sem : NativeSem)
-    (entryName : String := "main") : NatSem where
-  arch := sem.arch
-  wp := fun code entry input Q =>
-    let abi := NativeAbi.ofArgs #[.imm input.toUInt64]
-    sem.wp
-      { arch := sem.arch, text := decodeByteArray code, entries := [(entryName, entry)] }
-      entryName abi (abi.guardDom fun ins => ins.isEmpty)
-      (fun ins rc => ins = #[] → Q rc.toNat)
-  wp_mono := fun himpl hwp =>
-    sem.wp_mono (fun _ rc _ hP hins => himpl rc.toNat (hP hins)) hwp
+/-- The encoding is canonical: a valid `b` is the encoding of its own bytes. -/
+public theorem SizedBytes.ofList_toList {b : SizedBytes} (h : b.Valid) :
+    SizedBytes.ofList b.toList = b := by
+  have henc := encodeBytes_decodeBytes (isEncodedBytes_of_shiftRight_eq_one h)
+  rw [← SizedBytes.toList_eq_decodeBytes h] at henc
+  cases b
+  simp only [SizedBytes.ofList, SizedBytes.mk.injEq]
+  exact ⟨SizedBytes.toList_length _, henc⟩
 
-public theorem mayReturn_of_codeImage_returns
-    {sem : NativeSem} {entryName : String} {blob : NatCodeBlob}
-    {input : Nat} {rc : BitVec 64}
-    (hret : (blob.toCodeImage entryName).Returns sem entryName
-      (NativeAbi.ofArgs #[.imm input.toUInt64]) #[] rc) :
-    NatMayReturn (NatSem.ofNativeSem sem entryName) blob input rc.toNat := by
-  intro Q hspec
-  rcases hspec with ⟨harch, _, hwp⟩
-  have harch' : blob.arch = sem.arch := harch
-  have himg : blob.toCodeImage entryName =
-      { arch := sem.arch, text := decodeByteArray blob.code,
-        entries := [(entryName, blob.entry)] } := by
-    simp [NatCodeBlob.toCodeImage, harch']
-  have hdom :
-      ((NativeAbi.ofArgs #[.imm input.toUInt64]).guardDom fun ins => ins.isEmpty) #[] = true := by
-    simp [NativeAbi.guardDom, NativeAbi.wellFormed, NativeAbi.ofArgs]
-  have hwp' :
-      sem.wp (blob.toCodeImage entryName) entryName
-        (NativeAbi.ofArgs #[.imm input.toUInt64])
-        ((NativeAbi.ofArgs #[.imm input.toUInt64]).guardDom fun ins => ins.isEmpty)
-        (fun ins r => ins = #[] → Q r.toNat) := by
-    rw [himg]
-    exact hwp
-  exact sem.wp_sound hwp' hdom hret rfl
+/-- Valid `SizedBytes` are determined by the bytes they denote. -/
+public theorem SizedBytes.eq_of_toList_eq {a b : SizedBytes} (ha : a.Valid) (hb : b.Valid)
+    (h : a.toList = b.toList) : a = b := by
+  rw [← SizedBytes.ofList_toList ha, ← SizedBytes.ofList_toList hb, h]
+
+/-- A valid `b` is its little-endian value plus the sentinel `2 ^ (8 * b.len)`. -/
+public theorem SizedBytes.n_eq_toNat_add {b : SizedBytes} (h : b.Valid) :
+    b.n = b.toNat + 2 ^ (8 * b.len) := by
+  have henc := congrArg SizedBytes.n (SizedBytes.ofList_toList h)
+  simp only [SizedBytes.ofList, encodeBytes, SizedBytes.littleEndian_toList,
+    SizedBytes.toList_length] at henc
+  exact henc.symm
+
+public theorem SizedBytes.ofByteArray_eq_ofList (ba : ByteArray) :
+    SizedBytes.ofByteArray ba = SizedBytes.ofList ba.data.toList := by
+  simp only [SizedBytes.ofByteArray, SizedBytes.ofList, encodeByteArray_eq_encodeBytes]
+  rfl
+
+public theorem SizedBytes.ofByteArray_valid (ba : ByteArray) :
+    (SizedBytes.ofByteArray ba).Valid := by
+  rw [SizedBytes.ofByteArray_eq_ofList]
+  exact SizedBytes.ofList_valid _
+
+/-- Runtime-to-kernel bridge: the literal built from `ba` denotes exactly the bytes of `ba`. -/
+public theorem SizedBytes.toList_ofByteArray (ba : ByteArray) :
+    (SizedBytes.ofByteArray ba).toList = ba.data.toList := by
+  rw [SizedBytes.ofByteArray_eq_ofList, SizedBytes.toList_ofList]
+
+/-- Kernel-to-runtime bridge: the runtime decoder yields exactly the denoted bytes. -/
+public theorem SizedBytes.toByteArray_data_toList (b : SizedBytes) :
+    b.toByteArray.data.toList = b.toList := by
+  rw [SizedBytes.toByteArray, decodeIntoBytes_toList]
+  rfl
+
+private theorem byteArray_eq_of_toList_eq {a b : ByteArray}
+    (h : a.data.toList = b.data.toList) : a = b := by
+  cases a
+  cases b
+  congr 1
+  exact Array.ext' h
+
+public theorem SizedBytes.toByteArray_ofByteArray (ba : ByteArray) :
+    (SizedBytes.ofByteArray ba).toByteArray = ba :=
+  byteArray_eq_of_toList_eq
+    ((SizedBytes.toByteArray_data_toList _).trans (SizedBytes.toList_ofByteArray ba))
+
+public theorem SizedBytes.ofByteArray_toByteArray {b : SizedBytes} (h : b.Valid) :
+    SizedBytes.ofByteArray b.toByteArray = b := by
+  rw [SizedBytes.ofByteArray_eq_ofList, SizedBytes.toByteArray_data_toList,
+    SizedBytes.ofList_toList h]
+
+/-- On valid literals `toByteArray` is the existing `decodeByteArray` codec. -/
+public theorem SizedBytes.toByteArray_eq_decodeByteArray {b : SizedBytes} (h : b.Valid) :
+    b.toByteArray = decodeByteArray b.n :=
+  byteArray_eq_of_toList_eq (by
+    rw [SizedBytes.toByteArray_data_toList, decodeByteArray_data_toList,
+      SizedBytes.toList_eq_decodeBytes h])
+
+public theorem SizedBytes.ofNat_valid (len x : Nat) : (SizedBytes.ofNat len x).Valid := by
+  have hlt : x % 2 ^ (8 * len) < 2 ^ (8 * len) := Nat.mod_lt _ (Nat.two_pow_pos _)
+  simp only [SizedBytes.Valid, SizedBytes.ofNat, Nat.shiftRight_eq_div_pow]
+  rw [Nat.add_div_right _ (Nat.two_pow_pos _), Nat.div_eq_of_lt hlt]
+
+public theorem SizedBytes.toNat_ofNat (len x : Nat) :
+    (SizedBytes.ofNat len x).toNat = x % 2 ^ (8 * len) := by
+  simp only [SizedBytes.toNat, SizedBytes.ofNat, Nat.add_mod_right, Nat.mod_mod]
 
 end LeanQbe.T.Native

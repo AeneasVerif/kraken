@@ -10,22 +10,25 @@ assembly directives and ELF64 relocatable objects (plus QBE IL and C++20 printer
 All verified theorems in `LeanQbe` depend exclusively on Lean 4's three standard axioms
 (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`), with zero `sorry`, zero `unsafe`
 code, zero custom axioms, and zero reflection tactics (`native_decide`, `bv_decide`,
-`ofReduceBool`). Top-level claims are presented across `37` self-contained auditor modules under
+`ofReduceBool`). Top-level claims are presented across `39` self-contained auditor modules under
 `LeanQbe/Claims/` (each `≤ 400` lines with inline `KeyDefinitions` and
-`#guard_msgs in #print axioms`): `29` of them—together with `8` entry and audit modules
+`#guard_msgs in #print axioms`): `31` of them—together with `8` entry and audit modules
 (`MainLink`, `LeanLCNF.Sem.E2E`, and `6` `LeanQbeTest/T/` audit/cert modules)—are indexed across
-`70` entries in [docs/claims_manifest.json](docs/claims_manifest.json) and audited via compiled
+`76` entries in [docs/claims_manifest.json](docs/claims_manifest.json) and audited via compiled
 `.olean` axiom and binder checks, while the remaining `8` `Claims/` modules are shared
 specification/facade summaries checked directly via `#guard_msgs in #print axioms`.
 
-**Honest scope & TCB boundary:** Execution theorems are stated against **Kraken**
+**Honest scope & TCB boundary:** Target execution theorems are stated against **Kraken**
 ([README.md](README.md)), which provides hand-written separation-logic semantics for x86-64
-(`Kraken.X64`) and AArch64 (`Kraken.AArch64`) at the **assembly-instruction level (L2)**—i.e.,
+(`Kraken.X64`) and AArch64 (`Kraken.AArch64`) at the **Assembly** directive level—i.e.,
 `Eventually (step1 Host.exe)` over directives in a layout-polymorphic `Host`, not a byte-fetching
-CPU model (`stepB`). Kraken's ISA semantics (differentially tested against real silicon and
-assemblers), input decoders (`parseDimacs`, `parseAig`, `BVProg.parse`, restated in
-`LeanQbe/Claims/Core/`), the C0-to-SSA elaborator, the host linker/OS, and experimental
-tactic-time observation axioms remain in the Trusted Computing Base (TCB).
+CPU model (`stepB`). Static byte-image bridges (`LayoutBridge`/`JitBridge`) and vendor-ISA-grounded
+assemblers (`Amd64/AsmV2` against `292` verbatim Intel XED blocks; `Arm64/AsmV2` against `148` Arm
+`ISA_A64_xml` rows) connect emitted bytes to Kraken directives, while Kraken's ISA semantics
+(differentially tested against real silicon and assemblers), input decoders (`parseDimacs`,
+`parseAig`, `BVProg.parse`, restated in `LeanQbe/Claims/Core/`), the C0-to-SSA elaborator, the host
+linker/OS, and experimental tactic-time observation axioms remain in the Trusted Computing Base
+(TCB).
 
 ```text
   Frontends                        Typed SSA IR & WP Logic                Backends & Assembly
@@ -34,49 +37,53 @@ tactic-time observation axioms remain in the Trusted Computing Base (TCB).
   WebAssembly (SFI sandbox)   ───▶ │ PHOAS / First-Order SSA IR      │───▶│ SysV x86-64 (+AVX2/512)│
   Lean LCNF (first-order)          │ Separation-logic WP (Mem 64)    │    │ AAPCS64 AArch64        │
   Direct QBE SSA IR                │ earlyOpt → legal → mid/lateOpt  │    │ Pure-Lean ELF64 .o /   │
-                                   │ → spill → rega → LinkedCert     │    │ Arm64 AsmV2 / Native   │
+                                   │ → spill → rega → LinkedCert     │    │ X64 & Arm64 AsmV2      │
                                    └─────────────────────────────────┘    └────────────────────────┘
                                                                                       │
                                                                                       ▼
                                                                           Kraken.X64 / Kraken.AArch64
-                                                                          (L2 assembly-directive WP)
+                                                                          (Assembly directive WP)
 ```
 
-### Assurance Levels Used Throughout This Document
+### Verification Levels Used Throughout This Document
+
+Claims in this document and [docs/claims_manifest.json](docs/claims_manifest.json) use two levels:
 
 | Level | Meaning | Where LeanQbe Stands |
 | :---: | :--- | :--- |
-| **L0** | Compiles, builds, or proves abstract metatheory only (`compilation_only` / `metatheory_only`) | `Bootstrap0` syntactic checks; abstract `Xed` decoder metatheory |
-| **L1** | Typed SSA / C0 IR functional correctness (`Func.wp`, `ModuleOk`, `Env.semScc`) | Universal Wasm SFI, `Cec` / `CecHybrid`, `Vibesat` host `ModuleOk`, `LCNF` lowering |
-| **L2** | **Kraken assembly-level** total correctness (`Eventually (step1 Host.exe)`), layout-polymorphic over directives | Closed dual-arch compiler, Kissat, `kbCert`, standalone ARiSCA, RUP-only LRAT, Wasm SFI certs, algorithmic kernels; guest-parametric `baCert`, Wasm-ARiSCA, and Vibesat |
-| **L3** | Static byte-image correspondence to a self-consistent pure-Lean decoder | `LayoutBridge` / `JitBridge` (`CodeImageRefinesHost`, `JitCodeLoaded`; `loopAlign = false`) |
-| **L4** | Byte encoding/decoding verified directly against an authoritative vendor ISA table | Clean-slate AArch64 assembler (`Arm64/AsmV2`, `148` Arm `ISA_A64_xml` rows) |
-| **L5** | **L4** + byte-fetching machine semantics (`stepB`) end-to-end with arbitrary host layout | *Future work* (not yet claimed for any artifact) |
+| **`QBE`** | Typed QBE/SSA IR semantics, specifications, and pure mathematical/IR proofs (`Func.wp`, `ModuleOk`, `Env.semScc`) | Universal Wasm SFI IR isolation, `Cec` / `CecHybrid`, `Vibesat` host `ModuleOk` & GF(2) theory, `LCNF` Perceus/lowering IR proofs, flat-to-PHOAS IR parity, `ExportCnf` (`ir_conditional`) |
+| **`Assembly`** | Target x86-64 / AArch64 assembly & machine-code certificates (`Eventually (step1 Host.exe)`, `FnSpec`, byte-image bridges, and vendor-ISA encoders/decoders) | Closed dual-arch compiler, Kissat, `kbCert`, standalone ARiSCA, full Binary LRAT (`RUP + RAT + deletion`), Wasm SFI certs, algorithmic kernels, `X64`/`Arm64` `AsmV2` vendor-table assemblers + `Native.{Spec,Portable}` bridges, `LayoutBridge`/`JitBridge`; guest-parametric `baCert`, Wasm-ARiSCA, and Vibesat; fixed-layout `LcnfRuntime`; plus non-end-to-end `Bootstrap0` (`compilation_only`) and `Xed` (`metatheory_only`) |
+
+Within **`Assembly`**, execution theorems govern symbolic Kraken assembly directives (`step1 Host.exe`),
+`LayoutBridge`/`JitBridge` pair directives with self-consistent byte-image predicates, and `AsmV2`
+grounds encoded machine bytes directly in verbatim vendor ISA tables (`292` Intel XED blocks; `148`
+Arm `ISA_A64_xml` rows). Connecting encoded bytes to a byte-fetching CPU step relation (`stepB`) is
+future work and is not yet claimed for any artifact.
 
 ---
 
 ## Strongest Verified Artifacts
 
 The table below summarizes LeanQbe's most mature verified artifacts (`≤ std3`), explicitly
-distinguishing **closed L2**, **guest-parametric L2**, **L4 encoder/decoder**, and **L1 IR-level**
-claims.
+distinguishing **Assembly (closed `∀ Host`)**, **Assembly (guest-parametric / fixed `cert.host`)**,
+**Assembly (vendor-ISA `AsmV2`)**, and **QBE** IR-level claims.
 
 | Artifact | Level & Status | Targets | Headline Property Proved (`≤ std3`) | Claims Entrypoint |
 | :--- | :--- | :---: | :--- | :--- |
-| **Optimizing SSA Compiler & Linker** | **L2** closed (`∀ Host`) | Core, x86-64, Arm64 | Total-correctness preservation from `Func.wp` to `FnSpec` across all 4 compiler stages + compositional multi-chunk/SCC linking | [Core/Compiler](LeanQbe/Claims/Core/Compiler.lean), [X64/Compiler](LeanQbe/Claims/X64/Compiler.lean), [Arm64/Compiler](LeanQbe/Claims/Arm64/Compiler.lean) |
-| **Verified Kissat 4.0.4 (`KissatFidelity`)** | **L2** closed (`∀ Host`) | x86-64, Arm64 | `421`-fn C0 CDCL solver (`1,784 B` / `1,520 B` stack): total termination, `ret = 20 → cnf.Unsat` on parsed DIMACS bytes, framing, UNSAT witness | [X64/KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [Arm64/KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean) |
-| **Minimal CDCL Solver (`KissatPlain`)** | **L2** closed (`∀ Host`) | x86-64, Arm64 | `59`-fn CDCL solver (`≤ 2,048 B` stack): dual **SAT + UNSAT** soundness (`20 → Unsat`, `10 → ∃ α, Sat α`), concrete SAT & UNSAT witnesses | [X64/KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Arm64/KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean) |
-| **Bitblaster + Kissat (`kbCert`)** | **L2** closed (`∀ Host`) | x86-64, Arm64 | `485` fns (`421` Kissat + `64` Bitblast, `≤ 2,048 B` stack): `ret = 20 → BVLogicalExpr.Unsat` (Lean `Std` semantics), kernel `emit_eq`, UNSAT witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
-| **Bitblaster + ARiSCA (`baCert`)** | **L2** guest-parametric (`∀ Host`, `0` `ModuleOk`) | x86-64, Arm64 | `114`-fn host (`30,992 ≤ 32,768 B` stack) + any validated acyclic `.wasm` guest (`≤ 30,720 B`): `ret = 20 → BVLogicalExpr.Unsat`, kernel `emit_eq`, miter witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
-| **ARiSCA Algebraic Checker** | **L2** closed (standalone) + **L2** guest-parametric (Wasm host) | Core, x86-64, Arm64 | Pure-Lean `checkArt_sound` (`4×4`/`8×8` Booth kernel witnesses); `45`-fn C0 checker (`704 B` / `672 B` stack), cert-opaque unsigned/signed multiplier corollaries, `20#64` accept (`2×2` mul) & `0#64` reject witnesses; `47`-fn Wasm host (`≤ 32,768 B`) | [Core/Arisca](LeanQbe/Claims/Core/Arisca.lean), [X64/Arisca](LeanQbe/Claims/X64/Arisca.lean), [Arm64/Arisca](LeanQbe/Claims/Arm64/Arisca.lean) |
-| **RUP-Only Binary LRAT Checker (`LratBytes`)** | **L2** closed (`∀ Host`) | x86-64, Arm64 | Untrusted-bytes RUP-only checker (`≤ 2,048 B` stack): unconditional termination, `ret = 1 → cnf.Unsat`, parser-free `ValidDimacsCnf` corollary, 3-step RUP accept & reject witnesses | [X64/Lrat](LeanQbe/Claims/X64/Lrat.lean), [Arm64/Lrat](LeanQbe/Claims/Arm64/Lrat.lean) |
-| **WebAssembly SFI Sandbox (`WasmSfi`)** | **L1** universal + **L2** closed (`∀ Host`) | Core, x86-64, Arm64 | Universal host-memory isolation for all validated freestanding `.wasm` modules (`Env.semScc`, status `∈ {0, 1, 2}`); closed `3`-chunk dual-arch L2 safety certs | [Core/WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [X64/WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Arm64/WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean) |
-| **Zero-LRAT CEC v2 (`Cec` & `CecHybrid`)** | **L1** closed (`Cec`) / guest-parametric (`CecHybrid`, `0` `ModuleOk`) | Core | `519`-fn Kitten+Kissat CEC & `579`-fn Hybrid Kitten+Kissat+ARiSCA (`45/45` C0 WP): `20 → MiterEquiv`, `10 → MiterNonEquiv`, concrete accept & CEX witnesses | [Core/Cec](LeanQbe/Claims/Core/Cec.lean), [Core/CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean) |
-| **Clean-Slate Arm64 Assembler (`Arm64/AsmV2`)** | **L4** vendor-table encoder/decoder | Arm64 | `148` Arm `ISA_A64_xml` `<regdiagram>` rows (`17` disjoint groups), direct `ArmMatchesKraken` soundness (`≤ std3`, `0` `bv_decide`), `100%` byte-exact vs GAS on `8,935` insns | [ArmXmlSpec](LeanQbe/T/Arm64/AsmV2/ArmXmlSpec.lean), [Sound](LeanQbe/T/Arm64/AsmV2/Sound.lean) |
-| **WP-Guarded Native Execution & `Std3Guard`** | **L2** operational bridge + kernel guard | Core, x86-64, Arm64 | `23`-line-C zero-dep W^X loader (`LeanQbeNative`), domain-gated operational `Native.Spec` + dual-arch `lrat{X64,Arm64}Proc` bridges, `NatBytes` encoding, `assert_std3` guard | [Spec](LeanQbe/T/Native/Spec.lean), [NatBytes](LeanQbe/T/Native/NatBytes.lean), [Std3Guard](LeanQbe/T/Native/Std3Guard.lean) |
-| **Vibesat GF(2) + `VXG1` Verifier** | **L1** host `ModuleOk` + **L2** guest-parametric | Core, x86-64, Arm64 | `436`-fn host `ModuleOk`, `VXG1` witness-verifier WP (`vibesat_verify_vxg1_wp`), dual-arch parametric host certs (`1,832 B` / `1,568 B` host stack) | [Core/VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [X64/Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [Arm64/Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean) |
-| **Lean `LCNF` Runtime & First-Order Pipeline** | **L1** pipeline + **L2** fixed `cert.host` | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 272 B` stack), Perceus RC checker (`≤`), first-order lowering, `5` compiled E2E demos (`cert.host`) | [Core/Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
-| **Systems & Crypto Kernels** | **L2** closed (`∀ Host`) | x86-64, Arm64 | ChaCha20 single-block permutation (RFC 8439 vector), Curve25519 primitives (`mul4x4`, `addMod25519`, `subMod25519`), Union-Find per-op triples (functional only; no CT claim) | [X64/Kernels](LeanQbe/Claims/X64/Kernels.lean), [Arm64/Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
+| **Optimizing SSA Compiler & Linker** | **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | Total-correctness preservation from `Func.wp` to `FnSpec` across all 4 compiler stages + compositional multi-chunk/SCC linking | [Core/Compiler](LeanQbe/Claims/Core/Compiler.lean), [X64/Compiler](LeanQbe/Claims/X64/Compiler.lean), [Arm64/Compiler](LeanQbe/Claims/Arm64/Compiler.lean) |
+| **Verified Kissat 4.0.4 (`KissatFidelity`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `421`-fn C0 CDCL solver (`1,784 B` / `1,520 B` stack): total termination, `ret = 20 → cnf.Unsat` on parsed DIMACS bytes, framing, UNSAT witness | [X64/KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [Arm64/KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean) |
+| **Minimal CDCL Solver (`KissatPlain`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `59`-fn CDCL solver (`≤ 2,048 B` stack): dual **SAT + UNSAT** soundness (`20 → Unsat`, `10 → ∃ α, Sat α`), concrete SAT & UNSAT witnesses | [X64/KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Arm64/KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean) |
+| **Bitblaster + Kissat (`kbCert`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `485` fns (`421` Kissat + `64` Bitblast, `≤ 2,048 B` stack): `ret = 20 → BVLogicalExpr.Unsat` (Lean `Std` semantics), kernel `emit_eq`, UNSAT witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
+| **Bitblaster + ARiSCA (`baCert`)** | **Assembly** — guest-parametric (`∀ Host`, `0` `ModuleOk`) | x86-64, Arm64 | `114`-fn host (`≤ 32,768 B` proved; `30,992 B` in `claims_manifest.json`) + any validated acyclic `.wasm` guest (`≤ 30,720 B`): `ret = 20 → BVLogicalExpr.Unsat`, kernel `emit_eq`, miter witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
+| **ARiSCA Algebraic Checker** | **Assembly** — closed (standalone) + guest-parametric (Wasm host) | Core, x86-64, Arm64 | Pure-Lean `checkArt_sound` (`4×4`/`8×8` Booth kernel witnesses); `45`-fn C0 checker (`704 B` / `672 B` stack), cert-opaque unsigned/signed multiplier corollaries, `20#64` accept (`2×2` mul) & `0#64` reject witnesses; `47`-fn Wasm host (`≤ 32,768 B`) | [Core/Arisca](LeanQbe/Claims/Core/Arisca.lean), [X64/Arisca](LeanQbe/Claims/X64/Arisca.lean), [Arm64/Arisca](LeanQbe/Claims/Arm64/Arisca.lean) |
+| **Full Binary LRAT Checker (`LratBytes`)** | **Assembly** — closed (`∀ Host`) + `AsmV2` closed `Realization` | x86-64, Arm64 | Untrusted-bytes full Binary LRAT (`RUP + RAT + deletion`, `≤ 2,048 B` stack): unconditional termination, `ret = 1 → cnf.Unsat`, parser-free `ValidDimacsCnf` corollary, RUP+del & non-RUP RAT accept + reject witnesses | [X64/Lrat](LeanQbe/Claims/X64/Lrat.lean), [Arm64/Lrat](LeanQbe/Claims/Arm64/Lrat.lean) |
+| **WebAssembly SFI Sandbox (`WasmSfi`)** | **QBE** universal + **Assembly** closed (`∀ Host`) | Core, x86-64, Arm64 | Universal host-memory isolation for all validated freestanding `.wasm` modules (`Env.semScc`, status `∈ {0, 1, 2}`); closed `3`-chunk dual-arch Assembly safety certs | [Core/WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [X64/WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Arm64/WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean) |
+| **Zero-LRAT CEC v2 (`Cec` & `CecHybrid`)** | **QBE** — closed (`Cec`) / guest-parametric (`CecHybrid`, `0` `ModuleOk`) | Core | `519`-fn Kitten+Kissat CEC & `579`-fn Hybrid Kitten+Kissat+ARiSCA (`45/45` C0 WP): `20 → MiterEquiv`, `10 → MiterNonEquiv`, concrete accept & CEX witnesses | [Core/Cec](LeanQbe/Claims/Core/Cec.lean), [Core/CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean) |
+| **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + closed `byteSem` `Realization` | x86-64, Arm64 | `Amd64/AsmV2` (`292` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`148` Arm `ISA_A64_xml` rows, `100%` vs GAS on `8,935` insns), host-free `byteSem` (`stepB`/`ByteSteps`) + `abiClean`-checked `Collatz` / `LratBytes` / `Curve25519Limbs` realizations | [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean) |
+| **WP-Guarded Native Execution & `runAttested`** | **Assembly** — host-free `byteSem` bridge + `Std3Guard` | Core, x86-64, Arm64 | `23`-line-C zero-dep W^X loader (`LeanQbeNative`), `runAttested` ([LeanQbeAttest](attest/LeanQbeAttest.lean)) pinned to host-free `{Amd64,Arm64}.Native.byteSem` (`host` eliminated from `Realization`, `abiClean` enforced), arch-free `Portable` (`0` `hbuild`), `NatBytes` (`SizedBytes`), `assert_std3` guard | [Portable](LeanQbe/T/Native/Portable.lean), [NatBytes](LeanQbe/T/Native/NatBytes.lean), [Std3Guard](LeanQbe/T/Native/Std3Guard.lean) |
+| **Vibesat GF(2) + `VXG1` Verifier** | **QBE** host `ModuleOk` + **Assembly** guest-parametric | Core, x86-64, Arm64 | `436`-fn host `ModuleOk`, `VXG1` witness-verifier WP (`vibesat_verify_vxg1_wp`), dual-arch parametric host certs (`1,832 B` / `1,568 B` host stack) | [Core/VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [X64/Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [Arm64/Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean) |
+| **Lean `LCNF` Runtime & First-Order Pipeline** | **QBE** pipeline + **Assembly** fixed `cert.host` | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 272 B` stack), Perceus RC checker (`≤` monotonicity), first-order lowering, `5` compiled E2E demos (`cert.host`) | [Core/Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
+| **Systems & Crypto Kernels** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | ChaCha20 single-block permutation (RFC 8439 vector), Curve25519 primitives (`mul4x4`, `addMod25519`, `subMod25519`), Union-Find per-op triples (functional only; no CT claim) | [X64/Kernels](LeanQbe/Claims/X64/Kernels.lean), [Arm64/Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
 
 ---
 
@@ -110,25 +117,28 @@ PHOAS templates, and verified with the **`FrameCalc`** separation-logic tactic s
 independent C99 semantics: programs take their formal meaning from the elaborated SSA IR (with
 proved SSA well-formedness in [ToFlat.lean](LeanQbe/T/Frontend/C0/ToFlat.lean)).
 
-### Pure-Lean Assemblers & Clean-Slate Arm64 Authoritative Assembler (`Arm64/AsmV2`)
+### Pure-Lean Assemblers & Vendor-ISA Assemblers (`Amd64/AsmV2` & `Arm64/AsmV2`)
 
-- **Clean-slate Arm64 authoritative assembler (`LeanQbe/T/Arm64/AsmV2/`):** Grounded directly in
-  `148` official Arm `ISA_A64_xml` `<regdiagram>` rows across `17` pairwise-disjoint groups
-  ([ArmXmlSpec.lean](LeanQbe/T/Arm64/AsmV2/ArmXmlSpec.lean)), with a direct `ArmMatchesKraken`
-  correspondence ([ArmMatchesKraken.lean](LeanQbe/T/Arm64/AsmV2/ArmMatchesKraken.lean)) auditing
-  `TBZ`/`TBNZ` width erasure, `LDRB`/`STRB` `S`-bit scaling, `DecodeBitMasks` logical immediates,
-  and `SP`/`XZR` disambiguation. All proofs ([SoundCore.lean](LeanQbe/T/Arm64/AsmV2/SoundCore.lean),
-  [Sound.lean](LeanQbe/T/Arm64/AsmV2/Sound.lean)) are constructive and `≤ std3` (zero `bv_decide`).
-  [Arm64AsmV2Test.lean](LeanQbeTest/T/Arm64AsmV2Test.lean) verifies `100%` byte-for-byte parity
-  against `aarch64-linux-gnu-as` and `llvm-objdump` across all `148/148` rows and **`8,935`
-  compiled instructions** (`7,991` default across `16` programs including `KissatPlain` and
-  `LratBytes` + `944` `RelaxChoices` NOP-padded instructions). *(The matching clean-slate x86-64
-  Intel XED assembler is still in progress.)*
+- **Clean-slate vendor-ISA assemblers (`Amd64/AsmV2` & `Arm64/AsmV2`):**
+  - **x86-64 ([Claims/X64/AsmV2.lean](LeanQbe/Claims/X64/AsmV2.lean)):** Grounded directly in `292`
+    verbatim Intel XED blocks (`XedKrakenDecodeRel`, `CodeBlobRefinesProg`), providing zero-reproof
+    `LinkedCert`/`LinkedCertScc` lifting onto operational `CodeImage.Spec` and a closed
+    `LratBytes` `Realization` (`lratX64_spec`, `0` `hbuild` hypotheses, relocation-free `CodeImage`).
+  - **AArch64 ([Claims/Arm64/AsmV2.lean](LeanQbe/Claims/Arm64/AsmV2.lean)):** Grounded directly in
+    `148` official Arm `ISA_A64_xml` `<regdiagram>` rows across `17` pairwise-disjoint groups
+    ([ArmXmlSpec.lean](LeanQbe/T/Arm64/AsmV2/ArmXmlSpec.lean)), with direct `ArmMatchesKraken`
+    correspondence ([ArmMatchesKraken.lean](LeanQbe/T/Arm64/AsmV2/ArmMatchesKraken.lean)) auditing
+    `TBZ`/`TBNZ` width erasure, `LDRB`/`STRB` `S`-bit scaling, `DecodeBitMasks` logical immediates,
+    and `SP`/`XZR` disambiguation, zero-reproof `LinkedCert` lifting (`lratArm64_spec`, `0`
+    `hbuild`), and `100%` byte-for-byte parity in [Arm64AsmV2Test.lean](LeanQbeTest/T/Arm64AsmV2Test.lean) against
+    `aarch64-linux-gnu-as` and `llvm-objdump` across all `148/148` rows and **`8,935` compiled
+    instructions** (`7,991` default across `16` programs including `KissatPlain` and `LratBytes` +
+    `944` `RelaxChoices` NOP-padded instructions).
 - **ELF64 emission & static byte bridges (`LayoutBridge` / `JitBridge`):** Pure-Lean assemblers
   emit ELF64 `.o` objects ([Elf64.lean](LeanQbe/T/Asm/Elf64.lean)) and deterministic `.a` archives
   ([Ar.lean](LeanQbe/T/Asm/Ar.lean)). [Claims/X64/AsmAndJit.lean](LeanQbe/Claims/X64/AsmAndJit.lean)
-  and [Claims/Arm64/AsmAndJit.lean](LeanQbe/Claims/Arm64/AsmAndJit.lean) prove L2 `FnSpec`
-  preservation paired with static L3 byte-image predicates (`CodeImageRefinesHost`, `JitCodeLoaded`)
+  and [Claims/Arm64/AsmAndJit.lean](LeanQbe/Claims/Arm64/AsmAndJit.lean) prove Assembly `FnSpec`
+  preservation paired with static byte-image predicates (`CodeImageRefinesHost`, `JitCodeLoaded`)
   against each assembler's own decoder (`loopAlign = false`, `bindDefinedGlobalsLocally = false`).
 
 ---
@@ -137,7 +147,7 @@ proved SSA well-formedness in [ToFlat.lean](LeanQbe/T/Frontend/C0/ToFlat.lean)).
 
 - **`KissatFidelity` (`421` C0 functions):** [Claims/X64/KissatFidelity.lean](LeanQbe/Claims/X64/KissatFidelity.lean)
   (`1,784 B` stack) and [Claims/Arm64/KissatFidelity.lean](LeanQbe/Claims/Arm64/KissatFidelity.lean)
-  (`1,520 B` stack) prove layout-polymorphic **L2 Kraken assembly-level** UNSAT soundness:
+  (`1,520 B` stack) prove layout-polymorphic **Assembly** (Kraken directive-level) UNSAT soundness:
   `kissat_solve_bytes` terminates on all inputs and fuels, restores callee-saved registers and heap
   framing, returns `ret ∈ {0, 10, 20}`, and guarantees `ret = 20 → ∃ cnf, parseDimacs bytes = some
   cnf ∧ cnf.Unsat` (with shared DIMACS TCB restated and round-tripped in
@@ -147,8 +157,9 @@ proved SSA well-formedness in [ToFlat.lean](LeanQbe/T/Frontend/C0/ToFlat.lean)).
   [kissat_verify.h](test/kissat/kissat_verify.h).
 - **`KissatPlain` (`59` functions):** [Claims/X64/KissatPlain.lean](LeanQbe/Claims/X64/KissatPlain.lean)
   and [Claims/Arm64/KissatPlain.lean](LeanQbe/Claims/Arm64/KissatPlain.lean) prove layout-polymorphic
-  L2 **dual SAT + UNSAT soundness** (`ret = 20 → cnf.Unsat`, `ret = 10 → ∃ α, cnf.Sat α`, `≤ 2,048 B`
-  stack) with concrete accepting SAT (`(x1)`) and UNSAT (`(x1) ∧ (¬x1)`) witnesses on both ISAs.
+  **Assembly** **dual SAT + UNSAT soundness** (`ret = 20 → cnf.Unsat`, `ret = 10 → ∃ α, cnf.Sat α`,
+  `≤ 2,048 B` stack) with concrete accepting SAT (`(x1)`) and UNSAT (`(x1) ∧ (¬x1)`) witnesses on
+  both ISAs.
 
 ### Dual-Architecture Compiler Performance (`76,239`-CNF Archive, `@ 15 s`)
 
@@ -175,7 +186,10 @@ and do not yet carry a standalone emission-equality proof tying them to `fullCer
 of per-instance wall-time ratios on commonly solved instances (`20 ms` floor); **`W-AM`** is the
 total wall-time ratio (lower is faster). Harnesses:
 [run_4way_stage1.py](bench/kissat/run_4way_stage1.py),
-[plot_dual_arch_survival.py](bench/kissat/plot_dual_arch_survival.py).*
+[plot_dual_arch_survival.py](bench/kissat/plot_dual_arch_survival.py). Note on `e618f7d0`
+figures: Zen 5 Extracted C0 vs. Upstream C is `0.9968× W-GM` in the archived `survival.csv.xz`
+(`0.9967× W-GM` in the run summary); the SVG legend prints `62973/76239` for Arm Extracted C0
+(matching `survival.csv.xz`) vs. `62,974` above.*
 
 ---
 
@@ -186,25 +200,31 @@ A verified `64`-function C0 bitblaster (`bv_solve_bytes`,
 `Std.Tactic.BVDecide.BVLogicalExpr.Unsat` (zero private bitvector semantics) and links modularly
 without recompiling Kissat or ARiSCA:
 
-- **`kbCert` (`Kissat + Bitblast`, `485` fns, closed L2):**
+- **`kbCert` (`Kissat + Bitblast`, `485` fns, closed Assembly):**
   [Claims/X64/Bitblast.lean](LeanQbe/Claims/X64/Bitblast.lean) and
   [Claims/Arm64/Bitblast.lean](LeanQbe/Claims/Arm64/Bitblast.lean) prove layout-polymorphic UNSAT
   soundness (`kb_{x64,arm64}_unsat_of_host`, `≤ 2,048 B` stack), kernel directive emission equality
   (`kb_{x64,arm64}_emit_eq`), and concrete accepting non-vacuity (`kb_{x64,arm64}_nv_unsat_run` on
   `BCONST false`).
-- **`baCert` (`Bitblast + ARiSCA + WasmFull`, `114` fns, guest-parametric L2, `0` `ModuleOk`
+- **`baCert` (`Bitblast + ARiSCA + WasmFull`, `114` fns, guest-parametric Assembly, `0` `ModuleOk`
   hypotheses):** Dual-arch zero-recompilation certificates link `arisca{X64,Arm64}WasmFullCert` +
-  Bitblast Core + `ArtSolver` (`30,992 ≤ 32,768 B` stack on both x86-64 and Arm64), proving
-  `ba_{x64,arm64}_unsat_eventually`, kernel `ba_{x64,arm64}_emit_eq`, and concrete
-  `nvMiterProgBytes` non-vacuity (`ba_{x64,arm64}_unsat_nv`) parametric over any validated acyclic
-  `.wasm` guest `LinkedCertScc` (`≤ 30,720 B` stack).
+  Bitblast Core + `ArtSolver` (`≤ 32,768 B` proved stack bound on both ISAs; `30,992 B` in
+  `claims_manifest.json`), proving `ba_{x64,arm64}_unsat_eventually`, kernel `ba_{x64,arm64}_emit_eq`,
+  and concrete `nvMiterProgBytes` non-vacuity (`ba_{x64,arm64}_unsat_nv`) parametric over any
+  validated acyclic `.wasm` guest `LinkedCertScc` (`≤ 30,720 B` stack).
 - **Experimental `bv_decide_qbe` tactic ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean)):**
   Passes **`59/59`** applicable upstream Lean 4 `bv_decide` tests
-  ([run_upstream_suite.py](bv_decide_qbe/scripts/run_upstream_suite.py)) in both `upstream`
-  (`0.881× W-GM / 0.914× W-AM`) and `enhanced` (`0.894× W-GM / 0.882× W-AM`, lower is faster)
-  presets vs. upstream `bv_decide`, with pure-Lean ELF64 `.o` + `.a` emission (no host `cc`/`as`/`ar`). *Trust
-  boundary:* mints a per-goal conclusion axiom (`_leanqbe.bv_solve.ax`) outside `kbCert`'s kernel
-  cone; `.aot` omits binary digest checks; production `.o` enables `loopAlign = true` on x86-64 and
+  ([run_upstream_suite.py](bv_decide_qbe/scripts/run_upstream_suite.py); measured at `ae853589` with
+  default `arisca := false`) in both `upstream` (`0.881× W-GM / 0.914× W-AM`) and `enhanced`
+  (`0.894× W-GM / 0.882× W-AM`, lower is faster) presets vs. upstream `bv_decide`, using pure-Lean
+  ELF64 `.o` + `.a` emission (no host `cc`/`as`/`ar`) and optionally dispatching algebraic miters
+  (`bv_decide_qbe.arisca`, landed in `20d6703f`) to bundled **`libarisca_qbe.so`** (`baCert` host +
+  `T/Wasm`-lowered `arisca_wasm_solve_aig` guest, reusable zero-copy `WasmArena` FFI in
+  [AriscaFFI.lean](bv_decide_qbe/BvDecideQbe/AriscaFFI.lean), audited live via
+  [so_layout_audit.sh](bv_decide_qbe/scripts/so_layout_audit.sh) `--arisca` and
+  [AriscaTest.lean](bv_decide_qbe/BvDecideQbeTest/AriscaTest.lean)). *Trust boundary:* mints a
+  per-goal conclusion axiom (`_leanqbe.bv_solve.ax`) outside `kbCert`/`baCert`'s kernel cone; `.aot`
+  omits binary digest checks; production `.o` enables `loopAlign = true` on x86-64 and
   `bindDefinedGlobalsLocally = true` on both ISAs (outside `LayoutBridge`/`JitBridge`).
 
 ---
@@ -216,7 +236,7 @@ without recompiling Kissat or ARiSCA:
 - **Pure-Lean kernel verifier (`Claims/Core/Arisca.lean`):** Proves `checkArt_sound` in `ℤ / 2^|O|`
   (`BitVec g.outs.length`) alongside `decide +kernel` witnesses verifying a `4×4` unsigned array
   multiplier, an `8×8` signed radix-4 Booth multiplier (`25` `FLIP` ops), and mutant rejection.
-- **Standalone C0 ARiSCA checker (`45` fns, closed L2):**
+- **Standalone C0 ARiSCA checker (`45` fns, closed Assembly):**
   [Claims/X64/Arisca.lean](LeanQbe/Claims/X64/Arisca.lean) (`704 B` stack) and
   [Claims/Arm64/Arisca.lean](LeanQbe/Claims/Arm64/Arisca.lean) (`672 B` stack) prove
   layout-polymorphic soundness (`check_bytes_{x64,arm64}_correct`), certificate-opaque unsigned
@@ -224,16 +244,17 @@ without recompiling Kissat or ARiSCA:
   `1 ≤ |O| ≤ 128`), plus **both** unconditional accepting (`20#64` on a `2×2` unsigned multiplier)
   and unconditional rejecting (`0#64` on `[0,0,0,0]`) witnesses on both ISAs.
 - **WebAssembly SFI (`Claims/{Core,X64,Arm64}/WasmSfi.lean`):**
-  [Claims/Core/WasmSfi.lean](LeanQbe/Claims/Core/WasmSfi.lean) proves universal L1 host-memory
-  isolation for **every** validated freestanding (zero-WASI) `.wasm` module
+  [Claims/Core/WasmSfi.lean](LeanQbe/Claims/Core/WasmSfi.lean) proves universal **QBE** IR
+  host-memory isolation for **every** validated freestanding (zero-WASI) `.wasm` module
   (`wasm_preserves_host_mem`, `decodeAndLowerWasm_semScc`, with concrete status-`0` and status-`1`
   witnesses). [Claims/X64/WasmSfi.lean](LeanQbe/Claims/X64/WasmSfi.lean) and
-  [Claims/Arm64/WasmSfi.lean](LeanQbe/Claims/Arm64/WasmSfi.lean) prove closed arbitrary-`Host` L2
-  SFI safety (including out-of-bounds calls) for a `3`-function multi-chunk Wasm guest. SFI proves
-  memory safety and host isolation, *not* functional conformance to the Wasm specification (which is
-  tested differentially against V8 in [run_wast_diff.py](test/wasm_spec/run_wast_diff.py)).
-- **Wasm-sandboxed ARiSCA host (`AriscaCertWasmFull`, `47` fns, guest-parametric L2):** Links the
-  `45`-fn checker with `2` host wrappers (`≤ 32,768 B` stack) parametrically over any validated
+  [Claims/Arm64/WasmSfi.lean](LeanQbe/Claims/Arm64/WasmSfi.lean) prove closed arbitrary-`Host`
+  **Assembly** SFI safety (including out-of-bounds calls) for a `3`-function multi-chunk Wasm
+  guest. SFI proves memory safety and host isolation, *not* functional conformance to the Wasm
+  specification (which is tested differentially against V8 in
+  [run_wast_diff.py](test/wasm_spec/run_wast_diff.py)).
+- **Wasm-sandboxed ARiSCA host (`AriscaCertWasmFull`, `47` fns, guest-parametric Assembly):** Links
+  the `45`-fn checker with `2` host wrappers (`≤ 32,768 B` stack) parametrically over any validated
   acyclic `.wasm` guest (`≤ 30,720 B` stack). The shipped freestanding C++20 certificate generator
   (`arisca_certgen_cpp.wasm`, `166` fns) is checked via `#eval` compile guards rather than a
   materialized kernel `LinkedCert`.
@@ -267,28 +288,31 @@ and invoking host `python3`/`cc` on cache miss.*
 
 ## Proof Checking & Equivalence Checking (`LratBytes`, `Cec`, & `Vibesat`)
 
-- **RUP-only binary LRAT checker (`LratBytes`, closed L2):**
+- **Full Binary LRAT checker (`LratBytes`, closed Assembly):**
   [Claims/X64/Lrat.lean](LeanQbe/Claims/X64/Lrat.lean) and
   [Claims/Arm64/Lrat.lean](LeanQbe/Claims/Arm64/Lrat.lean) compile a raw QBE-IR untrusted-bytes
-  checker (`≤ 2,048 B` stack) proving unconditional termination, layout-polymorphic UNSAT soundness
-  (`ret = 1 → ∃ cnf, parseDimacs bytes = some cnf ∧ cnf.Unsat`), a parser-free `ValidDimacsCnf`
-  corollary, and concrete `3`-step RUP accepting (`1#64`) and rejecting (`0#64`) witnesses on both
-  ISAs. The checker is **RUP-only** (it rejects all RAT hints).
-- **Zero-LRAT Combinational Equivalence Checking (`Cec` & `CecHybrid`, L1):**
+  full Binary LRAT (`RUP + RAT + deletion`) checker (`≤ 2,048 B` stack) proving unconditional
+  termination, layout-polymorphic UNSAT soundness (`ret = 1 → ∃ cnf, parseDimacs bytes = some cnf
+  ∧ cnf.Unsat`), a parser-free `ValidDimacsCnf` corollary, and concrete RUP+del (`1#64`) and
+  reject (`0#64`) witnesses on both ISAs—paired with closed zero-`hbuild` `Realization`s and
+  non-RUP RAT `Returns` witnesses in [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean) and
+  [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean).
+- **Zero-LRAT Combinational Equivalence Checking (`Cec` & `CecHybrid`, QBE):**
   - [Claims/Core/Cec.lean](LeanQbe/Claims/Core/Cec.lean) links `35` C0 CEC functions with Kissat
     (`421` fns) and Bitblast Core (`63` fns) into a closed `519`-function module (`0` LRAT externs,
-    `0` `ModuleOk` hypotheses), proving IR-level equivalence (`ret = 20 → MiterEquiv`) and
+    `0` `ModuleOk` hypotheses), proving QBE IR-level equivalence (`ret = 20 → MiterEquiv`) and
     non-equivalence (`ret = 10 → MiterNonEquiv`) soundness plus kernel-verified accept (`20#64`)
     and counterexample (`10#64`) witnesses on a `0`-gate miter.
   - [Claims/Core/CecHybrid.lean](LeanQbe/Claims/Core/CecHybrid.lean) verifies all `45/45` hybrid C0
     functions and links them with Bitblast+ARiSCA and Kissat into a `579`-function module (`0`
-    `ModuleOk` hypotheses, sole extern `arisca_wasm_solve_aig`), proving guest-parametric IR
+    `ModuleOk` hypotheses, sole extern `arisca_wasm_solve_aig`), proving guest-parametric QBE IR
     soundness (`cec_check_bytes_hybrid_linked_sound`) and `768 B` concrete slab accept (`20#64`)
     and CEX (`10#64`) witnesses.
-- **Vibesat GF(2) (`Claims/Core/VibesatGf2.lean`, `Claims/{X64,Arm64}/Vibesat.lean`):** Proves L1
-  `436`-function host `ModuleOk`, `VXG1` witness-verifier WP soundness (`vibesat_verify_vxg1_wp`,
-  sound on accept / reject-vacuous), and dual-arch L2 guest-parametric host certificates (`1,832 B`
-  x86-64 / `1,568 B` Arm64 host stack) carrying `16` undischarged guest hypotheses.
+- **Vibesat GF(2) (`Claims/Core/VibesatGf2.lean`, `Claims/{X64,Arm64}/Vibesat.lean`):** Proves
+  **QBE** `436`-function host `ModuleOk`, `VXG1` witness-verifier WP soundness
+  (`vibesat_verify_vxg1_wp`, sound on accept / reject-vacuous), and dual-arch **Assembly**
+  guest-parametric host certificates (`1,832 B` x86-64 / `1,568 B` Arm64 host stack) carrying `12–16`
+  undischarged guest hypotheses (`12` for arbitrary `Host`, `16` on `vibesatClosedHost`).
 
 ---
 
@@ -300,37 +324,45 @@ ad-hoc conclusion axioms with WP-verified execution observations:
 - **Zero-dependency native loader (`native/`, `LeanQbeNative`):**
   [LeanQbeNative.lean](native/LeanQbeNative.lean) imports `Init` only and exposes `7` `private`
   `@[extern c inline]` primitives totaling **`23` lines of C** (`≤ 40` CI cap enforced by
-  [native/check.sh](native/check.sh), zero `import all LeanQbeNative` repo-wide). Code is loaded
-  under strict W^X (`mmap RW → memcpy → mprotect RX → icache flush`), inputs are copied into fresh
-  zeroed private arenas (zero Lean objects enter machine code), and Linux x86-64/AArch64 are
-  supported (macOS currently returns a clean error).
-- **Sound operational `Native.Spec` & dual-arch `NativeBridge`:**
-  [Spec.lean](LeanQbe/T/Native/Spec.lean) pairs a domain guard (`NativeDom`) and separated
-  read-only inputs / mutable scratch buffers (`ScratchSpec`) with an operational `mayReturn`
-  relation (`wp_sound`, `wp_total`, `domOk_consistent`), eliminating out-of-domain
-  `False`-equivalence while staying sound under nondeterminism.
-  [Amd64/NativeBridge.lean](LeanQbe/T/Amd64/NativeBridge.lean) and
-  [Arm64/NativeBridge.lean](LeanQbe/T/Arm64/NativeBridge.lean) connect `Native.Spec` to
-  `JitBridge` and Kraken traces (`X64Steps` / `Arm64Steps`), instantiating `lratX64Proc` and
-  `lratArm64Proc` (`≤ std3`) with accepting (`1#64`) and rejecting (`0#64`) operational witnesses.
-- **3-Tier Collatz Showcase:** [examples/native_collatz](examples/native_collatz/CollatzDemo.lean)
-  (machine-code `CodeImage`), [examples/native_collatz_asm](examples/native_collatz_asm/CollatzAsmExec.lean)
-  (Kraken assembly), and [examples/native_collatz_qbe](examples/native_collatz_qbe/CollatzQbeExec.lean)
-  (arch-free QBE-IR) verify the same bounded Collatz checker at three explicit TCB tiers
-  ([TRIO_COMPARE.md](examples/native_collatz_qbe/TRIO_COMPARE.md)), minting only a non-unique
-  `Prop` observation axiom and proving multi-outcome nondeterminism compatibility
-  (`nondet_observed_compat`).
-- **`NatBytes` & Reusable `Std3Guard`:** [NatBytes.lean](LeanQbe/T/Native/NatBytes.lean) encodes
+  [native/check.sh](native/check.sh), zero `import all LeanQbeNative` repo-wide; **`0` unguarded
+  in-process C JIT primitives** remain outside this gated boundary and the AOT `.so` FFI boundary).
+  Code is loaded under strict W^X (`mmap RW → memcpy → mprotect RX → icache flush`), inputs are
+  copied into fresh zeroed private arenas (zero Lean objects enter machine code), and Linux
+  x86-64/AArch64 are supported (macOS currently returns a clean error).
+- **Sound operational `Native.{Spec,Portable}` & closed dual-arch realizations:**
+  [Spec.lean](LeanQbe/T/Native/Spec.lean) and [Portable.lean](LeanQbe/T/Native/Portable.lean) pair
+  arch-free `NativeProc` (`QbeUnit`, `QbeCallSpec`) and separated read-only inputs / mutable scratch
+  buffers (`ScratchSpec`) with an operational `mayReturn` relation (`wp_sound`, `wp_total`,
+  `domOk_consistent`), eliminating out-of-domain `False`-equivalence while staying sound under
+  nondeterminism. The vendor-ISA `AsmV2` bridges
+  ([Amd64/AsmV2/NativeBridge.lean](LeanQbe/T/Amd64/AsmV2/NativeBridge.lean),
+  [Arm64/AsmV2/NativeBridge.lean](LeanQbe/T/Arm64/AsmV2/NativeBridge.lean); claims in
+  [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean))
+  and `{Amd64,Arm64}/Native/Realize.lean` produce closed, host-free dual-arch
+  `Realization byteSem`s (`0` `hbuild`, no `host` parameter in `Realization`, `abiClean` enforced
+  at realization for `DF`/`MXCSR`/`x18`/`d8–d15`, shrinking Assumption A1 to `CPU = byteSem`)
+  for `Collatz`, full-RAT `LratBytes` (with host-free `ByteSteps` RUP+del `1#64`, non-RUP RAT
+  `1#64`, and reject `0#64` operational witnesses), and multi-entry Curve25519 limb arithmetic
+  (`Curve25519Limbs`: `mul4x4_limbs`, `addMod25519_limbs`, `subMod25519_limbs`).
+- **Unified `runAttested` Showcases (`examples/native_collatz`, `examples/native_lrat`, `examples/native_limbs`):**
+  [examples/native_collatz](examples/native_collatz/CollatzDemo.lean),
+  [examples/native_lrat](examples/native_lrat/LratDemo.lean), and
+  [examples/native_limbs](examples/native_limbs/Curve25519LimbsDemo.lean) dispatch arch-free
+  `NativeProc`s paired with closed dual-arch `Realization byteSem`s directly through the single
+  attestation hook [LeanQbeAttest.lean](attest/LeanQbeAttest.lean) (`runAttested`, pinned by
+  module origin to `LeanQbe.T.{Amd64,Arm64}.Native.ByteSem.byteSem`), running live native code
+  for Collatz (`27`, `837799`), Binary LRAT (RUP+del & non-RUP RAT), and Curve25519 limb kernels
+  (all three entries sharing one `mmap`ped image via `NativeObs.outs` and pure-Lean `SizedBytes`
+  with `0` GMP `mpz_t` assumptions) while minting only pinned `_native_obs` axioms (`≤ std3 + obs`).
+- **`NatBytes` (`SizedBytes`) & Reusable `Std3Guard`:** [NatBytes.lean](LeanQbe/T/Native/NatBytes.lean) encodes
   byte blobs as length-sentineled `Nat` literals (`littleEndian bs + 2^(8*L)`): `1` kernel `Expr`
   node, `1.00×` `.olean` footprint, `O(1)`-heartbeat kernel length/sentinel check
-  `(n >>> (8*L)) == 1`, and a verified pure-Lean `O(N log N)` codec compatible with both x86-64
+  `(n >>> (8*L)) == 1`, `SizedBytes` wire format, and a verified pure-Lean `O(N log N)` codec compatible with both x86-64
   GMP and AArch64 non-GMP `mpn` runtimes. [Std3Guard.lean](LeanQbe/T/Native/Std3Guard.lean)
   provides `assert_std3` / `#assert_std3` and `ensureStd3ClosedOfType` (verified against adversarial
   tactic (`fail_if_success`) and programmatic (`expectReject`) negative tests in
   [Std3GuardTest.lean](LeanQbeTest/T/Std3GuardTest.lean), rejecting FVars, MVars, `sorryAx`,
-  `nativeEqTrue`, `unsafe`, and `@[implemented_by]` split-brain attacks before execution),
-  exercised end-to-end in
-  [examples/native_kernel_proto](examples/native_kernel_proto/KernelNativeProto.lean).
+  `nativeEqTrue`, `unsafe`, and `@[implemented_by]` split-brain attacks before execution).
 
 ---
 
@@ -340,16 +372,16 @@ ad-hoc conclusion axioms with WP-verified execution observations:
   [Claims/X64/LcnfRuntime.lean](LeanQbe/Claims/X64/LcnfRuntime.lean),
   [Claims/Arm64/LcnfRuntime.lean](LeanQbe/Claims/Arm64/LcnfRuntime.lean)):** Pairs an `80`-function
   pure-C0 runtime (`≤ 272 B` stack, `lcnf_panic` exit) with Perceus RC checker soundness
-  (`perceus_sound`, `≤`, no leak freedom) and first-order SSA lowering (`inFirstOrderFragment`,
+  (`perceus_sound`, `HandlesRcSound` `≤` monotonicity, no leak freedom) and first-order SSA lowering (`inFirstOrderFragment`,
   excluding `reset`/`reuse`/`isShared`). Compiled runtime and `5` E2E demo certificates currently
   target fixed `cert.host` (not arbitrary `Host`), `lcnf_of_lean!` extraction is out-of-kernel, `3`
   float ops remain external, and C `lcnf_rt_init` is unverified.
 - **Algorithmic & Crypto Kernels ([Claims/X64/Kernels.lean](LeanQbe/Claims/X64/Kernels.lean),
-  [Claims/Arm64/Kernels.lean](LeanQbe/Claims/Arm64/Kernels.lean)):** Closed layout-polymorphic L2
-  functional correctness for a **ChaCha20 single-block permutation** (checked against RFC 8439
-  §2.3.2), **Curve25519 arithmetic primitives** (unreduced `4×4→8`-limb `mul4x4`, `addMod25519`,
-  `subMod25519`—not full X25519 scalar multiplication), and **Union-Find** per-operation triples
-  (`find`, `union`). **No constant-time or side-channel security is claimed.**
+  [Claims/Arm64/Kernels.lean](LeanQbe/Claims/Arm64/Kernels.lean)):** Closed layout-polymorphic
+  **Assembly** functional correctness for a **ChaCha20 single-block permutation** (checked against
+  RFC 8439 §2.3.2), **Curve25519 arithmetic primitives** (unreduced `4×4→8`-limb `mul4x4`,
+  `addMod25519`, `subMod25519`—not full X25519 scalar multiplication), and **Union-Find**
+  per-operation triples (`find`, `union`). **No constant-time or side-channel security is claimed.**
 
 ---
 
@@ -366,7 +398,7 @@ python3 -B scripts/check_readme_claims.py --root . --fast --verify-headlines
 bash scripts/preflight.sh
 bash native/check.sh --static-only
 
-# 3. Build audit_axioms + all 37 modules indexed in docs/claims_manifest.json, then run the
+# 3. Build audit_axioms + all 39 modules indexed in docs/claims_manifest.json, then run the
 #    single-session compiled axiom & binder audit (`lake env` sets `LEAN_PATH` for `initSearchPath`)
 scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
   audit_axioms LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 \
@@ -375,8 +407,10 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
   LeanQbeTest.T.WorkloadsAuditX64 LeanQbeTest.T.WorkloadsAuditArm64
 timeout 300 lake env .lake/build/bin/audit_axioms --check-binders docs/claims_manifest.json
 
-# 4. Run the WP-guarded native Collatz showcase (also: native_collatz_asm, native_collatz_qbe)
-timeout 300 bash -c 'cd examples/native_collatz && lake build'
+# 4. Run the unified attested native showcases (`Collatz`, full-RAT `LratBytes`, `Curve25519Limbs`)
+timeout 300 bash -c 'cd examples/native_collatz && lake build && lake lean CollatzDemo.lean'
+timeout 300 bash -c 'cd examples/native_lrat && lake build && lake lean LratDemo.lean'
+timeout 300 bash -c 'cd examples/native_limbs && lake build && lake lean Curve25519LimbsDemo.lean'
 
 # 5. Build native CLI compilers and emit ELF64 relocatable objects
 scripts/build_bounded.sh -j 2 -m 18G -t 600 -- leanqbe leanqbe-arm64
@@ -387,20 +421,20 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- leanqbe leanqbe-arm64
 timeout 3600 bash scripts/check.sh
 ```
 
-### Auditor Entrypoint Map (`LeanQbe/Claims/`, `37` Modules)
+### Auditor Entrypoint Map (`LeanQbe/Claims/`, `39` Modules)
 
 Every module below is `≤ 400` lines, restates its TCB definitions in `section KeyDefinitions`, and
-enforces `≤ std3` inline via `#guard_msgs in #print axioms`. Of these `37` modules, `29` are
+enforces `≤ std3` inline via `#guard_msgs in #print axioms`. Of these `39` modules, `31` are
 indexed directly in [docs/claims_manifest.json](docs/claims_manifest.json) (alongside `MainLink`,
-`LeanLCNF.Sem.E2E`, and `6` `LeanQbeTest/T/` audit/cert modules across `70` claim entries), while
+`LeanLCNF.Sem.E2E`, and `6` `LeanQbeTest/T/` audit/cert modules across `76` claim entries), while
 the other `8` (`Core/{MachineModel,Dimacs,Bitblast,Arisca}`, `{X64,Arm64}/{Machine,WasmSfi}`) are
 shared specification/facade summaries imported by the theorem modules:
 
 | Scope | Hub | Claim Modules |
 | :--- | :--- | :--- |
 | **Arch-Free Core (`12`)** | [LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean) | [MachineModel](LeanQbe/Claims/Core/MachineModel.lean), [Dimacs](LeanQbe/Claims/Core/Dimacs.lean), [Bitblast](LeanQbe/Claims/Core/Bitblast.lean), [Arisca](LeanQbe/Claims/Core/Arisca.lean), [Compiler](LeanQbe/Claims/Core/Compiler.lean), [WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [Cec](LeanQbe/Claims/Core/Cec.lean), [CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean), [VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [ExportCnf](LeanQbe/Claims/Core/ExportCnf.lean), [Xed](LeanQbe/Claims/Core/Xed.lean) |
-| **SysV x86-64 (`13`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmAndJit](LeanQbe/Claims/X64/AsmAndJit.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean), [Bootstrap0](LeanQbe/Claims/X64/Bootstrap0.lean) |
-| **AAPCS64 Arm64 (`12`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmAndJit](LeanQbe/Claims/Arm64/AsmAndJit.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
+| **SysV x86-64 (`14`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmAndJit](LeanQbe/Claims/X64/AsmAndJit.lean), [AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean), [Bootstrap0](LeanQbe/Claims/X64/Bootstrap0.lean) |
+| **AAPCS64 Arm64 (`13`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmAndJit](LeanQbe/Claims/Arm64/AsmAndJit.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
 
 ---
 
@@ -408,45 +442,44 @@ shared specification/facade summaries imported by the theorem modules:
 
 - **ISA semantics, assembly, linking & OS TCB:** `Kraken.X64` and `Kraken.AArch64` are hand-written
   models outside the kernel (differentially tested via [test/kraken_isa/run.sh](test/kraken_isa/run.sh),
-  not proved against Intel/Arm architectural specs). Execution theorems govern Kraken directives
-  (L2), not a byte-fetching CPU step relation (`stepB`). The host linker, OS loader, virtual
-  memory/signals, and flat `Mem 64` abstraction remain in the TCB. ABI predicates require 64-bit
-  zero-extension for sub-64-bit GPR arguments (`AbiGprHolds`) and do not model `DF`, `MXCSR`,
-  `x18`, or `d8–d15`.
+  not proved against Intel/Arm architectural specs). Execution theorems govern Kraken assembly
+  directives (`step1 Host.exe`), not a byte-fetching CPU step relation (`stepB`). The host linker,
+  OS loader, virtual memory/signals, and flat `Mem 64` abstraction remain in the TCB. ABI
+  predicates require 64-bit zero-extension for sub-64-bit GPR arguments (`AbiGprHolds`) and do not
+  model `DF`, `MXCSR`, `x18`, or `d8–d15`.
 - **Frontends, decoders & production flags:** The C0-to-SSA elaborator, out-of-kernel `LCNF`
   extraction (`lcnf_of_lean!`), C `lcnf_rt_init`, and input decoders (`parseDimacs`, `parseAig`,
   `BVProg.parse`) are trusted specifications. Production `bv_decide_qbe` `.o` emission enables
   `loopAlign = true` (x86-64) and `bindDefinedGlobalsLocally = true` (both ISAs), which are outside
-  current `LayoutBridge`/`JitBridge` hypotheses.
+  current `LayoutBridge`/`JitBridge` and `AsmV2` hypotheses.
 - **Scoped / parametric claims:**
   - `KissatFidelity` (`421` fns) proves UNSAT only (`ret = 20`) and its concrete witness exercises
     parse-time unit forcing (`(x1) ∧ (¬x1)`); `kbCert`'s witness exercises `BCONST false`.
-  - `LratBytes` is strictly **RUP-only** (RAT hints are rejected).
-  - `AriscaCertWasmFull`, `baCert`, and `Vibesat` are **guest-parametric** at L2: concrete C++20
-    `.wasm` guests are not yet materialized as kernel `LinkedCert`s.
+  - `LratBytes` proves UNSAT-soundness only (`ret = 1` certifies UNSAT across RUP+RAT+deletion; `ret = 0` rejects without claiming completeness).
+  - `AriscaCertWasmFull`, `baCert`, and `Vibesat` are **guest-parametric** at the Assembly level:
+    concrete C++20 `.wasm` guests are not yet materialized as kernel `LinkedCert`s.
   - Experimental tactics `bv_decide_qbe` and `arisca_wasm_decide` mint per-goal conclusion axioms
     outside the compiled certificates' kernel cone.
   - Crypto kernels (`ChaCha20` 1-block permutation, `Curve25519` primitives) prove functional I/O
     correctness only—no constant-time or side-channel security is claimed.
   - `LeanQbeNative` (`native/`) supports Linux x86-64 and AArch64; macOS is currently unsupported.
-- **L0 / conditional modules (not end-to-end verified):**
-  - `Bootstrap0` ([Claims/X64/Bootstrap0.lean](LeanQbe/Claims/X64/Bootstrap0.lean)) is **L0
-    compilation-only** (stack bounds `≤ 1,136 B` and syntactic checks for a separate baseline
-    compiler `leanqbe0Compile`, with zero behavioral proofs and no self-hosting fixpoint).
-  - `Xed` ([Claims/Core/Xed.lean](LeanQbe/Claims/Core/Xed.lean)) is **L0 metatheory-only**,
-    conditional on unproved `XedDb.Wf db` (zero concrete `LoweredXedDb` databases discharge `Wf`).
-  - `ExportCnf` ([Claims/Core/ExportCnf.lean](LeanQbe/Claims/Core/ExportCnf.lean)) is **L1
-    conditional** on an external assumption carrying the UNSAT-preservation conclusion.
+- **Compilation-only / metatheory-only / conditional modules (not end-to-end verified):**
+  - `Bootstrap0` ([Claims/X64/Bootstrap0.lean](LeanQbe/Claims/X64/Bootstrap0.lean)) is
+    **compilation-only** (Assembly stack bounds `≤ 1,152 B` and syntactic checks for a separate
+    baseline compiler `leanqbe0Compile`, with zero behavioral proofs and no self-hosting fixpoint).
+  - `Xed` ([Claims/Core/Xed.lean](LeanQbe/Claims/Core/Xed.lean)) is **metatheory-only** (abstract
+    x86-64 decoder properties conditional on unproved `XedDb.Wf db`; zero concrete `LoweredXedDb`
+    databases discharge `Wf`).
+  - `ExportCnf` ([Claims/Core/ExportCnf.lean](LeanQbe/Claims/Core/ExportCnf.lean)) is **QBE
+    IR-conditional** on an external assumption carrying the UNSAT-preservation conclusion.
 
 ---
 
 ## Work in Progress
 
-- **Clean-slate x86-64 Intel XED assembler (`XedMatchesKraken`):** Matching the landed Arm64
-  `AsmV2` architecture with a table-driven x86-64 encoder/decoder backed verbatim by vendored Intel
-  XED datafiles and full `XedDb.Wf` discharge.
-- **Toward L4/L5 byte-level execution & tactic integration:** Connecting `AsmV2` blobs to a
-  byte-fetching machine relation (`stepB`) and wiring `bv_decide_qbe` / `arisca_wasm_decide`
+- **Byte-fetching execution (`stepB`) & tactic integration:** Connecting `Amd64/AsmV2` and
+  `Arm64/AsmV2` blobs to a byte-fetching machine relation (`stepB`), lifting flagship solvers
+  (`KissatFidelity`, `kbCert`) onto `AsmV2`, and wiring `bv_decide_qbe` / `arisca_wasm_decide`
   through the WP-guarded observation-axiom pipeline (`Native.Spec` + `Std3Guard`).
 - **Dual-arch CEC & materialized Wasm guest certificates:** Closing x86-64 and AArch64 Kraken
   `LinkedCert`s for `Cec` and `CecHybrid`, and discharging concrete Wasm guest certificates for

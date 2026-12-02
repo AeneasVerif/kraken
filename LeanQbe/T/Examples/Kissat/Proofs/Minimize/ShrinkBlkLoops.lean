@@ -21,7 +21,7 @@ Proves `shrink_after_wp`, `shrink_cl_check_wp`, `shrink_cl_loop_wp`, and
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
@@ -79,6 +79,21 @@ private theorem bv8_and247_sw (a : BitVec 8) :
     BitVec.setWidth 8 (BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 247#32)) =
       a &&& 0xF7#8 := by
   revert a; decide
+
+private theorem sb_zext64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by grind
+
+private theorem sb_mrk_clear8_eq {mrk : List (BitVec 8)} {sstk : List (BitVec 32)}
+    {i4 i : Nat} (h4 : i4 = i) (hi4 : i4 < sstk.length) (hi : i < sstk.length)
+    (hmrk : ((sstk[i4]'hi4).setWidth 64).toNat < mrk.length) :
+    mrk.set ((sstk[i4]'hi4).setWidth 64).toNat
+      (BitVec.setWidth 8
+        (BitVec.setWidth 32 (mrk[((sstk[i4]'hi4).setWidth 64).toNat]'hmrk) &&&
+         BitVec.setWidth 32 (BitVec.setWidth 8 247#32))) =
+    mrk.set (sstk[i]'hi).toNat (mrk[(sstk[i]'hi).toNat]?.getD 0#8 &&& 0xF7#8) := by
+  have hidx : ((sstk[i4]'hi4).setWidth 64).toNat = (sstk[i]'hi).toNat := by grind
+  rw [bv8_and247_sw]
+  refine list_set_eq hidx ?_
+  grind
 
 private theorem minDfsHdr_mark (h : FullHdr) (a b c : BitVec 64) :
     (minDfsHdrUpd h a b c).mark = h.mark := by cases h; rfl
@@ -275,37 +290,14 @@ private theorem shrink_after_fail_wp {Γ : Env} {F_cur : List (List Nat)} {h : F
           have h4 : (i_bv * 4#64).toNat / 4 = i_bv.toNat := by
             have := hb_i.slen_le; bv_omega
           have h4_bd : (i_bv * 4#64).toNat / 4 < sstk1.length := by rw [h4]; exact hsi_len
-          have hidx_mrk : ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat =
-              sv.toNat := by
-            have hlt64 : (sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).toNat < 2 ^ 64 := by
-              have := (sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).isLt; omega
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt64]
-            dsimp only [sv]; simp only [h4]
           have hmrk_bd : ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat <
-              mrk_i.length := by rw [hidx_mrk]; exact hsv_arr
+              mrk_i.length := by simp only [sb_zext64_toNat, h4]; exact hsv_arr
           sym =>
             fsteps_nogrp
             ftactic =>
               refine hL (slen - (i_bv + 1#64).toNat) (i_bv + 1#64, ()) _ (by rw [hi1]; omega)
                 ⟨rfl, by rw [hi1]; omega, _, hb2, by rw [hi1]; exact hrem2, ?_⟩
-              have hget_m :
-                  mrk_i[((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat]'hmrk_bd =
-                    mrk_i[sv.toNat]?.getD 0#8 := by
-                rw [← Option.getD_some (b := 0#8)
-                    (a := mrk_i[((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat]'
-                      hmrk_bd),
-                  ← List.getElem?_eq_getElem hmrk_bd, hidx_mrk]
-              have hset_eq :
-                  mrk_i.set ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat
-                    (BitVec.setWidth 8
-                      (BitVec.setWidth 32
-                        (mrk_i[((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat]'
-                          hmrk_bd) &&&
-                       BitVec.setWidth 32 (BitVec.setWidth 8 247#32))) =
-                  mrk_i.set sv.toNat (mrk_i[sv.toNat]?.getD 0#8 &&& 0xF7#8) := by
-                refine list_set_eq hidx_mrk ?_
-                rw [bv8_and247_sw, hget_m]
-              rw [← hset_eq]; framecalc
+              rw [← sb_mrk_clear8_eq h4 h4_bd hsi_len hmrk_bd]; framecalc
       · ftactic =>
           have hi_eq : i_bv.toNat = slen := by
             have : ¬ (i_bv.toNat < slen_bv.toNat) := by assumption
@@ -449,30 +441,10 @@ private theorem shrink_after_succ_mark_wp {Γ : Env} {F_cur : List (List Nat)} {
           have h4_s : (i_bv * 4#64).toNat / 4 = i_bv.toNat := by
             have := hb.slen_le; bv_omega
           have h4_bd : (i_bv * 4#64).toNat / 4 < sstk1.length := by rw [h4_s]; exact hsi_len
-          have hidx_sv : ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat = sv.toNat := by
-            have hlt64 : (sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).toNat < 2 ^ 64 := by
-              have := (sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).isLt; omega
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt64]
-            dsimp only [sv]; simp only [h4_s]
           have hmrk_bd : ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat <
-              mrk_i.length := by rw [hidx_sv]; exact hsv_arr
-          have hget_m :
-              mrk_i[((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat]'hmrk_bd =
-                mrk_i[sv.toNat]?.getD 0#8 := by
-            rw [← Option.getD_some (b := 0#8)
-                (a := mrk_i[((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat]'hmrk_bd),
-              ← List.getElem?_eq_getElem hmrk_bd, hidx_sv]
+              mrk_i.length := by simp only [sb_zext64_toNat, h4_s]; exact hsv_arr
           let mrk_mid := mrk_i.set sv.toNat (mrk_i[sv.toNat]?.getD 0#8 &&& 0xF7#8)
           let h_mid := minDfsHdrUpd h mcl_i mcf_i ticks1
-          have hset_eq :
-              mrk_i.set ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat
-                (BitVec.setWidth 8
-                  (BitVec.setWidth 32
-                    (mrk_i[((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat]'hmrk_bd) &&&
-                   BitVec.setWidth 32 (BitVec.setWidth 8 247#32))) =
-              mrk_mid := by
-            refine list_set_eq hidx_sv ?_
-            rw [bv8_and247_sw, hget_m]
           have hsv_eq : sstk1[(i_bv * 4#64).toNat / 4]'h4_bd = sv := by
             dsimp only [sv]; simp only [h4_s]
           sym =>
@@ -486,7 +458,8 @@ private theorem shrink_after_succ_mark_wp {Γ : Env} {F_cur : List (List Nat)} {
                   array (t := i32) h.wsort wsort1 ⋆ R,
                 hcv32, by dsimp only [mrk_mid]; rw [List.length_set, hmrki]; exact hmrk1_cv,
                 by rw [hmclri]; exact hmclr_cv, ?_, fun m_fin hm_fin => ?_⟩
-              · rw [← hset_eq, minDfsHdr_mark, minDfsHdr_mclr]
+              · dsimp only [mrk_mid, sv]
+                rw [← sb_mrk_clear8_eq h4_s h4_bd hsi_len hmrk_bd, minDfsHdr_mark, minDfsHdr_mclr]
                 framecalc
               · have h_fin_eq := minDfsHdrUpd_minMarkHdr h mcf_i ticks1 mcl_i mrk_mid sv.toNat 2#8
                 have hhi1 : (i_bv + 1#64).toNat = i_bv.toNat + 1 := by
@@ -833,7 +806,7 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
   have hne_lt : ot.toNat < 2 * h.cur_vars.toNat := hot_eq ▸ hq_lt2v
   have hov_lt : (ot >>> 1).toNat < h.cur_vars.toNat := by rw [hov_nat]; omega
   have hov_64 : ((ot >>> 1).setWidth 64).toNat = ot.toNat / 2 := by
-    rw [BitVec.toNat_setWidth]; simp [hov_nat]; omega
+    rw [sb_zext64_toNat, hov_nat]
   have hlvl_bd : (ot >>> 1).toNat < lvl.length :=
     lt_of_lt_of_le hov_lt (le_trans hcv hbds.lvl_len)
   have hmrk_bd : (ot >>> 1).toNat < mrk_c.length := by
@@ -877,21 +850,16 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
           have hJ2w : Unit → _ := fun () => hJ2
           clear hJ2
           have hl4_idx : ((ot >>> 1).setWidth 64 * 4#64).toNat / 4 =
-              (ot >>> 1).toNat := by
-            rw [BitVec.toNat_mul, BitVec.toNat_setWidth]; simp [hov_nat]
-            have := (ot >>> 1).isLt; omega
+              (ot >>> 1).toNat := by grind
           sym =>
             fsteps_nogrp
             · ftactic =>
                 -- `lov2 < blvl`: call `kissat_shrink_lower_literal`!
                 obtain ⟨m_s, hm_s, hmeq_s, _⟩ := hq_src.resolve_left (by
                   rw [← hot_eq]; exact fun heq => hne_u (BitVec.eq_of_toNat_eq heq))
-                have hlt_b : (lvl[ot.toNat / 2]?.getD 0#32).toNat <
-                    blvl.toNat := by
-                  have hc_lt : (lvl[(ot >>> 1).toNat]'hlvl_bd).toNat < blvl.toNat := by
-                    assumption
-                  rw [← hov_nat, List.getElem?_eq_getElem hlvl_bd, Option.getD_some]
-                  exact hc_lt
+                have hlt_b : (lvl[ot.toNat / 2]?.getD 0#32).toNat < blvl.toNat := by
+                  have hc_lt : (lvl[(ot >>> 1).toNat]'hlvl_bd).toNat < blvl.toNat := by assumption
+                  grind
                 have hov_lvl_lt : (lvl[(ot >>> 1).toNat]?.getD 0#32).toNat <
                     h.cur_level.toNat := by
                   rw [hov_nat]; exact lt_trans hlt_b hblvl_lt
@@ -1049,9 +1017,7 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
                         have h_off_eq :
                             (h.shrink_stk + sl_c * 4 : BitVec 64) =
                               h.shrink_stk + BitVec.ofNat 64 (i32.bytes * sl_c.toNat) := by
-                          congr 1; apply BitVec.eq_of_toNat_eq
-                          simp only [Ty.bytes, Ty.size, BitVec.toNat_ofNat, BitVec.toNat_mul]
-                          have := sl_c.isLt; bv_omega
+                          simp only [Ty.bytes, Ty.size]; grind
                         rw [h_off_eq]
                         refine (fun hst => And.intro hst.1 ?_)
                           (store_array (t := i32) (ot >>> 1)
@@ -1104,8 +1070,7 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
         have hl0 : (lvl[ot.toNat / 2]?.getD 0#32).toNat = 0 := by
           have hng : ¬ (BitVec.toNat 0#32 < (lvl[(ot >>> 1).toNat]'hlvl_bd).toNat) := by
             assumption
-          rw [← hov_nat, List.getElem?_eq_getElem hlvl_bd, Option.getD_some]
-          bv_omega
+          grind
         obtain ⟨m_s, hm_s, hmeq_s, _⟩ := hq_src.resolve_left (by
           rw [← hot_eq]; exact fun heq => hne_u (BitVec.eq_of_toNat_eq heq))
         refine hJ1w () op_c sl_c false m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c,

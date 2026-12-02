@@ -239,6 +239,7 @@ if [ "$needs_kissat_warm" -eq 1 ]; then
     LeanQbe.T.Examples.Kissat.Src.Full \
     LeanQbe.T.PrintCpp LeanQbe.T.Driver LeanQbe.T.Amd64.Targ LeanQbe.T.Arm64.Targ \
     LeanQbeTest.T.KissatC0Test Kraken.X64.PrintATT Kraken.AArch64.Print \
+    LeanQbe.T.Amd64.PrintATTAlign LeanQbe.T.Arm64.PrintAlign \
     || { cat "$LOG_DIR/prebuild.log" >&2; exit 1; }
 fi
 

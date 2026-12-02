@@ -43,6 +43,14 @@ def runOn (g : Meta.Grind.Goal) (cfg : Config) (body : GrindContextM (Array (MVa
     if internaliseResiduals && !residual.isEmpty then
       ensureInternalised
     return residual).run st
+  if ← isTracingEnabledFor `framecalc.addr then
+    let as := st'.addrStats
+    trace[framecalc.addr] "stats: cands={as.candidates} pruned={as.candidatesPruned} \
+      procs={as.procs} solver(arr={as.solverArray},bytes={as.solverBytes},match={as.solverMatch},\
+      rule={as.solverRule},disch={as.solverDischarge},other={as.solverOther},\
+      total={as.totalSolverCalls}) memo={as.memoHits} failed={as.failedHits} \
+      resets={as.addFactResets} addrOk={as.addrGrindSolved} rescue={as.addrGrindRescued} \
+      addrFail={as.addrGrindFailed} distinct={as.distinctRejects} falsePrune={as.pruneFalsePrunes}"
   return residual.toList.map fun m => { st'.egoal with mvarId := m }
 
 /-! ## Isolated and ambient-fresh `GrindTacticM` runners -/
@@ -76,6 +84,7 @@ def runIsolated {α} (root : MVarId) (k : Meta.Grind.Goal → GrindTacticM α) :
     return (ctx, ({ grindState := ← get, symState := ← getThe Sym.State, goals := [] } :
       Elab.Tactic.Grind.State), g)
   let (a, _) ← Elab.Tactic.Grind.GrindTacticM.run (k egoal) ctx state
+  clearAddrCaches
   return a
 
 /-! ## Public API -/

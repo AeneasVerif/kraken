@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
@@ -35,10 +35,7 @@ private theorem sort_bv32_lshr1_mul4 (x : BitVec 32) :
 
 private theorem sort_bv32_lshr1_mul4_nat (x : BitVec 32) :
     (BitVec.setWidth 64 x >>> (1 : Nat)).toNat * 4 % 18446744073709551616 / 4 =
-      x.toNat / 2 := by
-  have := x.isLt
-  have h : (BitVec.setWidth 64 x >>> (1 : Nat)).toNat = x.toNat / 2 := by bv_omega
-  rw [h]; omega
+      x.toNat / 2 := by grind
 
 private theorem sort_bv32_lshr1_mul4_nat2 (x : BitVec 32) :
     (BitVec.setWidth 64 x >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
@@ -735,11 +732,9 @@ private theorem countHistInv_step {tmp lvl wsort sh : List (BitVec 32)}
     rw [m7Slice_append_succ tmp hH.k_ge1 (by omega), m7BktCnt_append_list]
     by_cases hbb : b = b0
     · subst hbb
-      rw [List.getElem?_set_self hsh_len, Option.getD_some, BitVec.toNat_add,
-        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 1 < 2 ^ 32),
-        Nat.mod_eq_of_lt hv_lt, ← hH.hist b hb,
+      rw [List.getElem?_set_self hsh_len, Option.getD_some, ← hH.hist b hb,
         List.getElem?_eq_getElem hsh_len, Option.getD_some]
-      simp [m7BktCnt, ← hb0_eq]
+      simp [m7BktCnt, ← hb0_eq]; grind
     · rw [List.getElem?_set_ne (by omega : mv + b0 ≠ mv + b), hH.hist b hb]
       have h0 : m7BktCnt lvl minL [tmp[k]'(by omega)] b = 0 := by
         simp [m7BktCnt, ← hb0_eq, Ne.symm hbb]
@@ -1252,18 +1247,12 @@ private theorem sort_count_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
   have h1 := min_le_maxLvlRange lvl tmp h.tmp_len.toNat
   have h2 := maxLvlRange_lt_pow32 lvl tmp h.tmp_len.toNat
   have hsp_val : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1).toNat =
-      sortLvlSpan lvl tmp h.tmp_len.toNat := by
-    dsimp [sortLvlSpan]; bv_omega
+      sortLvlSpan lvl tmp h.tmp_len.toNat := by dsimp [sortLvlSpan]; grind
   have hsp_mv : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1) ≤ h.max_vars := by
-    dsimp [sortLvlSpan] at hspan_mv; bv_omega
-  have hshl2 : ((h.tmp_len - 1#64) <<< 2).toNat = 4 * (h.tmp_len.toNat - 1) := by
-    rw [BitVec.toNat_shiftLeft]; simp only [Nat.shiftLeft_eq]; bv_omega
-  have hsp_4n_nat : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1).toNat ≤
-      ((h.tmp_len - 1#64) <<< 2).toNat := by
-    rw [hsp_val, hshl2]; exact hspan_4n
+    dsimp [sortLvlSpan] at hspan_mv; grind
+  have hshl2 : ((h.tmp_len - 1#64) <<< 2).toNat = 4 * (h.tmp_len.toNat - 1) := by grind
   have hsp_4n : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1) ≤
-      (h.tmp_len - 1#64) <<< 2 := by
-    simpa [BitVec.le_def] using hsp_4n_nat
+      (h.tmp_len - 1#64) <<< 2 := by grind
   dsimp only [sortTailExpr]
   sym =>
     fsteps_nogrp

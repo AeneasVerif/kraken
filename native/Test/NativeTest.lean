@@ -7,16 +7,15 @@ public import Test.VerifiedKernelTest
 # Runnable Tests & Overhead Benchmarks for `LeanQbe.Native` (`Test.NativeTest`)
 
 Exercises:
-1. Portable unit tests (`Arch`, `Buf.size`, `Arg`, error paths on load/call/run/bounds).
+1. Portable unit tests (`Arch`, `Buf.size`, `Arg`, error paths on `Code.load`/`Code.run`/bounds).
 2. Verified position-independent machine-code kernels on Linux x86-64 and AArch64:
    - `add6`: 6-register C ABI (`a0..a5 -> rc`) with zero arena buffers.
    - `multi`: non-zero entry offset dispatch (`add_one` at offset 0, `sub_one` at offset 5/8).
-   - `xorCopy`: 2-buffer fresh arena (`init` + `zeros` tail, `.ptr`/`.len`, page alignment &
-     disjointness, readback via `Code.run` and `Code.call`, input immutability).
-3. Lifetime safety: smuggling `Result.read` out of `Code.call` fails cleanly after `munmap`.
-4. Optional `--wx-deny-check` mode: verifies `Code.load` returns a clean `IO.userError` under
+   - `xorCopy`: 2-buffer fresh arena (`init` + `zeros` tail, `.ptr`/`.len`, buffer disjointness,
+     readback via `Code.run`, input immutability).
+3. Optional `--wx-deny-check` mode: verifies `Code.load` returns a clean `IO.userError` under
    `MemoryDenyWriteExecute=yes` (W^X denied).
-5. Per-call overhead measurement (zero-buffer direct call + fresh-arena 64B & 64KiB calls).
+4. Per-call overhead measurement (zero-buffer direct call + fresh-arena 64B & 64KiB calls).
 -/
 
 set_option autoImplicit false
@@ -155,17 +154,49 @@ private def testLoadAndCallErrors (arch : Arch) (cAdd : Code) : IO Unit := do
     (cAdd.run 0 #[{ zeros := 8 }] #[] #[(1, 0, 1)])
   expectIOError "run_read_off_oob" "read out of bounds"
     (cAdd.run 0 #[{ zeros := 8 }] #[] #[(0, 5, 4)])
-  -- Smuggled `Result.read` closure MUST fail cleanly after `Code.call` returns.
-  let escapedRef ← IO.mkRef (none : Option ((Nat → Nat → Nat → IO ByteArray)))
-  let _ ← cAdd.call 0 #[{ init := bytesOfList [42], zeros := 7 }] #[.imm 1] fun res => do
-    let ok ← res.read 0 0 1
-    assertTrue "in-scope read succeeds" (ok == bytesOfList [42])
-    escapedRef.set (some res.read)
-    return res.rc
-  if let some escapedRead ← escapedRef.get then
-    expectIOError "escaped_result_read" "unmapped" (escapedRead 0 0 1)
-  else
-    throw (IO.userError "escaped_result_read: internal test setup failed")
+  let rInBounds ← cAdd.run 0 #[{ init := bytesOfList [42], zeros := 7 }] #[.imm 1] #[(0, 0, 1)]
+  assertTrue "in-scope Code.run readback succeeds"
+    (rInBounds.outputs.size == 1 && rInBounds.outputs[0]! == bytesOfList [42])
+
+private def checkXorArenaSpan (cXor : Code) (totalLen : Nat) : IO Unit := do
+  -- `4096` in `Code.call` is only intra-arena buffer spacing inside one `mmap` (not an OS page-size
+  -- assumption); test spans crossing both 4 KiB (`4100`) and 64 KiB (`65540`) boundaries.
+  let srcInit := bytesOfList [0x10, 0x20, 0x30, 0x40]
+  let srcSnap := ByteArray.mk srcInit.data
+  let key : UInt8 := 0x5a
+  let bufs : Array Buf := #[
+    { init := srcInit, zeros := totalLen - srcInit.size },
+    { zeros := totalLen },
+    { zeros := totalLen + 900 }
+  ]
+  let args : Array Arg := #[.ptr 0, .len 0, .ptr 1, .imm key.toUInt64]
+  let rXor ← cXor.run 0 bufs args #[(1, 0, totalLen), (1, 0, 0), (2, 0, 16)]
+  assertTrue "src ByteArray untouched after call" (srcInit == srcSnap)
+  assertTrue "3 readback outputs recorded" (rXor.outputs.size == 3)
+  let out := rXor.outputs[0]!
+  assertTrue "empty slice read returns empty ByteArray" rXor.outputs[1]!.isEmpty
+  assertTrue "untouched zero buffer reads all zeros" (rXor.outputs[2]!.toList.all (· == 0))
+  assertTrue s!"xorCopy output len == {totalLen}" (out.size == totalLen)
+  let mut wantSum : UInt64 := 0
+  for i in [:totalLen] do
+    let orig : UInt8 := if i < srcInit.size then srcInit.get! i else 0
+    let want : UInt8 := orig ^^^ key
+    assertTrue s!"xorCopy byte {i} mismatch" (out.get! i == want)
+    wantSum := wantSum + want.toUInt64
+  assertTrue s!"xorCopy sum {rXor.rc} == {wantSum}" (rXor.rc == wantSum)
+
+private def reportHostPageSize : IO Unit := do
+  let res? ←
+    try
+      pure (some (← IO.Process.output { cmd := "getconf", args := #["PAGESIZE"] }))
+    catch _ =>
+      pure none
+  if let some res := res? then
+    if res.exitCode == 0 then
+      if let some ps := res.stdout.trimAscii.toString.toNat? then
+        assertTrue s!"host page size positive & >= 4096 (got {ps})"
+          (ps >= 4096 && ps % 4096 == 0)
+        IO.println s!"[NativeTest] host page_size={ps} B (page-size-agnostic arena OK)"
 
 private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
   -- 1. 6-arg register kernel with zero buffers
@@ -183,39 +214,10 @@ private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
   assertTrue s!"multi entry 0: 41 + 1 == 42 (got {rInc.rc})" (rInc.rc == 42)
   assertTrue s!"multi entry {subOff}: 43 - 1 == 42 (got {rDec.rc})" (rDec.rc == 42)
 
-  -- 3. Multi-buffer fresh arena: init + zeros tail, disjointness, 4KB alignment, xorCopy
+  -- 3. Multi-buffer fresh arena: page-size-agnostic spans crossing 4 KiB and 64 KiB
   let cXor ← Code.load arch (xorCopyBytes arch)
-  let srcInit := bytesOfList [0x10, 0x20, 0x30, 0x40]
-  let srcSnap := ByteArray.mk srcInit.data
-  let key : UInt8 := 0x5a
-  let totalLen : Nat := 4100 -- 4 init bytes + 4096 zero tail bytes
-  let bufs : Array Buf := #[
-    { init := srcInit, zeros := totalLen - srcInit.size },
-    { zeros := totalLen },
-    { zeros := 5000 }
-  ]
-  let args : Array Arg := #[.ptr 0, .len 0, .ptr 1, .imm key.toUInt64]
-  let rXor ← cXor.run 0 bufs args #[(1, 0, totalLen), (1, 0, 0), (2, 0, 16)]
-  assertTrue "src ByteArray untouched after call" (srcInit == srcSnap)
-  assertTrue "3 buffer addresses recorded" (rXor.addrs.size == 3)
-  let a0 := rXor.addrs[0]!
-  let a1 := rXor.addrs[1]!
-  let a2 := rXor.addrs[2]!
-  assertTrue "all buffer addrs non-zero & 4096-byte aligned"
-    (a0 != 0 && a1 != 0 && a2 != 0 && a0 % 4096 == 0 && a1 % 4096 == 0 && a2 % 4096 == 0)
-  assertTrue "buffer 0 and 1 strictly disjoint with page spacing" (a1 ≥ a0 + 8192)
-  assertTrue "buffer 1 and 2 strictly disjoint with page spacing" (a2 ≥ a1 + 8192)
-  let out := rXor.outputs[0]!
-  assertTrue "empty slice read returns empty ByteArray" rXor.outputs[1]!.isEmpty
-  assertTrue "untouched zero buffer reads all zeros" (rXor.outputs[2]!.toList.all (· == 0))
-  assertTrue s!"xorCopy output len == {totalLen}" (out.size == totalLen)
-  let mut wantSum : UInt64 := 0
-  for i in [:totalLen] do
-    let orig : UInt8 := if i < srcInit.size then srcInit.get! i else 0
-    let want : UInt8 := orig ^^^ key
-    assertTrue s!"xorCopy byte {i} mismatch" (out.get! i == want)
-    wantSum := wantSum + want.toUInt64
-  assertTrue s!"xorCopy sum {rXor.rc} == {wantSum}" (rXor.rc == wantSum)
+  checkXorArenaSpan cXor 4100
+  checkXorArenaSpan cXor 65540
   return (cAdd, cXor)
 
 private def runOverheadBench (cAdd cXor : Code) : IO Unit := do
@@ -280,6 +282,7 @@ def runAll : IO Unit := do
     return
   let some arch := hostArch?
     | throw (IO.userError s!"unsupported host target: {System.Platform.target}")
+  reportHostPageSize
   let (cAdd, cXor) ← testKernelsAndLayout arch
   testLoadAndCallErrors arch cAdd
   runOverheadBench cAdd cXor

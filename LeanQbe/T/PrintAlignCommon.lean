@@ -20,7 +20,7 @@ open Std
 /-- True iff `l` is a function-local block label (`.L*` or `{fn}.L*`) rather than a function
 entry label. Resetting `seen` at function-entry labels prevents cross-function and self
 tail-calls from being misclassified as intra-function loop headers. -/
-def isLocalLabel (l : String) : Bool :=
+@[expose] def isLocalLabel (l : String) : Bool :=
   l.startsWith ".L" || (l.splitOn ".L").length > 1
 
 /-- Collect labels targeted by at least one intra-function backward jump/branch in `p`. -/
@@ -52,18 +52,29 @@ def detectLoopHeaders {α : Type} (labelOf? jmpTarget? : α → Option String)
       else (acc, emitted)
     | none => (acc, emitted)).1.toList
 
-/-- Print `p`, optionally inserting `alignDir?` before backward-branch loop-header labels.
-When `alignDir? = none`, delegates directly to `printPlain p`. -/
+/-- Print `p`, optionally inserting `alignDir?` before backward-branch loop-header labels and
+`entryAlign?` before non-local function-entry labels. When both `alignDir?` and `entryAlign?`
+are `none`, delegates directly to `printPlain p`. -/
 def printWithAlign {α : Type} (labelOf? jmpTarget? : α → Option String)
     (printPlain : List α → String) (printDir : α → String)
-    (alignDir? : Option String) (p : List α) : String :=
-  match alignDir? with
-  | none => printPlain p
-  | some alignDir =>
-    let hdrs := loopHeaderSet labelOf? jmpTarget? p
+    (alignDir? : Option String) (p : List α)
+    (entryAlign? : Option String := none) : String :=
+  if alignDir?.isNone && entryAlign?.isNone then
+    printPlain p
+  else
+    let hdrs : HashSet String :=
+      if alignDir?.isSome then loopHeaderSet labelOf? jmpTarget? p else {}
     let lines := p.foldl (init := #[]) fun out d =>
       let out := match labelOf? d with
-        | some l => if hdrs.contains l then out.push alignDir else out
+        | some l =>
+          if isLocalLabel l then
+            match alignDir? with
+            | some alignDir => if hdrs.contains l then out.push alignDir else out
+            | none => out
+          else
+            match entryAlign? with
+            | some entryDir => out.push entryDir
+            | none => out
         | none => out
       out.push (printDir d)
     String.intercalate "\n" lines.toList

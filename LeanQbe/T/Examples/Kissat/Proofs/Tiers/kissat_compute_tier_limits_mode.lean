@@ -52,20 +52,11 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
   have hbase_le : base.toNat ≤ 160 ∧ 32 ≤ base.toNat := by
     dsimp only [base]; split <;> decide
   have hidx_14 : 8 ≤ ((14#64 + stFlag) * 8#64).toNat / 8 ∧
-      ((14#64 + stFlag) * 8#64).toNat / 8 < 288 := by
-    rw [BitVec.toNat_mul, BitVec.toNat_add, show (14#64).toNat = 14 from rfl,
-      show (8#64).toNat = 8 from rfl]
-    omega
+      ((14#64 + stFlag) * 8#64).toNat / 8 < 288 := by grind (instances := 0)
   have hidx_8 : 8 ≤ ((8#64 + stFlag) * 8#64).toNat / 8 ∧
-      ((8#64 + stFlag) * 8#64).toNat / 8 < 288 := by
-    rw [BitVec.toNat_mul, BitVec.toNat_add, show (8#64).toNat = 8 from rfl]
-    omega
+      ((8#64 + stFlag) * 8#64).toNat / 8 < 288 := by grind (instances := 0)
   have hidx_10 : 8 ≤ ((10#64 + stFlag) * 8#64).toNat / 8 ∧
-      ((10#64 + stFlag) * 8#64).toNat / 8 < 288 := by
-    rw [BitVec.toNat_mul, BitVec.toNat_add, show (10#64).toNat = 10 from rfl,
-      show (8#64).toNat = 8 from rfl]
-    omega
-  have h1_bv : BitVec.toNat (1 : BitVec 64) = 1 := rfl
+      ((10#64 + stFlag) * 8#64).toNat / 8 < 288 := by grind (instances := 0)
   unfold Func.wp kissat_compute_tier_limits_mode_body
   sym =>
     ftactic => (
@@ -99,8 +90,7 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
                   · intro J2 xs2 m2 ⟨hle2, hm2⟩ hrec2
                     by_cases hlt2 : xs2.2.1.toNat < 128
                     · have hidx2 : ((base + xs2.2.1) * 8#64).toNat / 8 < 288 := by
-                        rw [BitVec.toNat_mul, BitVec.toNat_add, show (8#64).toNat = 8 from rfl]
-                        omega
+                        grind (instances := 0)
                       sym =>
                         fsteps_nogrp
                         all_goals ftactic => (
@@ -111,12 +101,8 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
                                rw [Blocks.get_here]
                                sym =>
                                  fsteps_nogrp
-                                 · ftactic => (
-                                     dsimp only [μ1]
-                                     rw [BitVec.toNat_add, h1_bv]
-                                     omega)
-                                 · ftactic => (
-                                     refine ⟨by rw [BitVec.toNat_add, h1_bv]; omega, by framecalc⟩)
+                                 · ftactic => (dsimp only [μ1]; grind (instances := 0))
+                                 · ftactic => refine ⟨by grind (instances := 0), by framecalc⟩
                              · intro J2_in hJ2_in
                                sym =>
                                  fsteps_nogrp
@@ -247,8 +233,7 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
           · intro J6 xs6 m6 ⟨hle6, hm6, hJ5_m6⟩ hrec6
             by_cases hlt6 : xs6.1.toNat < 128
             · have hidx6 : ((base + xs6.1) * 8#64).toNat / 8 < 288 := by
-                rw [BitVec.toNat_mul, BitVec.toNat_add, show (8#64).toNat = 8 from rfl]
-                omega
+                grind (instances := 0)
               sym =>
                 fsteps_nogrp
                 all_goals ftactic => (
@@ -271,13 +256,9 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
                                    rw [Blocks.get_here]
                                    sym =>
                                      fsteps_nogrp
-                                     · ftactic => (
-                                         dsimp only [μ2]
-                                         rw [BitVec.toNat_add, h1_bv]
-                                         omega)
-                                     · ftactic => (
-                                         refine ⟨by rw [BitVec.toNat_add, h1_bv]; omega,
-                                           by framecalc, hJ5_m6⟩)
+                                     · ftactic => (dsimp only [μ2]; grind (instances := 0))
+                                     · ftactic =>
+                                         refine ⟨by grind (instances := 0), by framecalc, hJ5_m6⟩
                                  · intro J9 hJ9
                                    sym =>
                                      fsteps_nogrp

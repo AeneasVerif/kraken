@@ -13,8 +13,7 @@ open LeanQbe.T
 @[expose] def plan : InlPlan := [
   ("kissat_congruence_merge", ["kissat_new_binary_clause", "kissat_congruence_find"]),
   ("kissat_congruence_mark_trail", ["kissat_congruence_find"]),
-  ("kissat_congruence_unit_fold", ["kissat_dense_propagate", "kissat_arena_next",
-      "kissat_congruence_mark_trail"]),
+  ("kissat_congruence_unit_fold", ["kissat_dense_propagate", "kissat_congruence_mark_trail"]),
   ("kissat_congruence_equiv_fold", ["kissat_congruence_find", "kissat_congruence_mark_trail"]),
   ("kissat_congruence_extract_xor_k", ["kissat_congruence_emit_xor4", "kissat_sort_u32"]),
   ("kissat_congruence_try_xor_ite", ["kissat_congruence_emit_xor"]),
@@ -35,7 +34,8 @@ open LeanQbe.T
   ("kissat_congruence_extract_condeq", ["kissat_congruence_bsearch_u64",
       "kissat_congruence_u64_sort"]),
   ("kissat_congruence_extract_ites", ["kissat_arena_next", "kissat_push_watch"]),
-  ("kissat_congruence", ["kissat_dense_propagate"])
+  ("kissat_congruence", ["kissat_defrag_vectors", "kissat_dense_propagate",
+      "kissat_arena_next", "kissat_push_watch"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Congruence

@@ -172,9 +172,6 @@ KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_max_vars.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_scratch_cap.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_fixed_bytes.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_init_arenas.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_init_header.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_init_ptrs.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_zero_tables_part1.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_zero_tables_part2.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinDfsSteps.lean",
@@ -210,21 +207,8 @@ KISSAT_GF_HUB_IMPORTS: dict[str, frozenset[str]] = {
     }),
 }
 
-# Pre-existing legacy Wp files not yet retired after Internal / Reduce Proofs landed.
+# Pre-existing legacy Wp files not yet retired after Reduce / Forward Proofs landed.
 KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
-    "LeanQbe/T/Examples/Kissat/Proof/Internal/Wp0.lean": frozenset({
-        "kissat_fixed_bytes_wp",
-        "kissat_calc_extend_cap_wp",
-        "kissat_calc_scratch_cap_wp",
-        "kissat_calc_max_vars_wp",
-        "kissat_init_ptrs_wp",
-        "kissat_init_header_wp",
-    }),
-    "LeanQbe/T/Examples/Kissat/Proof/Internal/Wp1.lean": frozenset({
-        "kissat_init_arenas_wp",
-        "kissat_zero_tables_part1_wp",
-        "kissat_zero_tables_part2_wp",
-    }),
     "LeanQbe/T/Examples/Kissat/Proof/Reduce/WpLessSift.lean": frozenset({
         "kissat_reducible_less_wp",
         "kissat_reducible_sift_wp",
@@ -237,6 +221,57 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     }),
     "LeanQbe/T/Examples/Kissat/Proof/Reduce/WpSort.lean": frozenset({
         "kissat_sort_reducibles_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp0.lean": frozenset({
+        "kissat_remove_duplicated_binaries_wp",
+        "kissat_forward_flush_large_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp1b.lean": frozenset({
+        "kissat_forward_dense_roundtrip_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp1c.lean": frozenset({
+        "kissat_forward_reconnect_irredundant_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp2a.lean": frozenset({
+        "kissat_forward_scan_literal_wp",
+        "kissat_forward_connect_subsumer_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp2b.lean": frozenset({
+        "kissat_forward_collect_and_sort_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp3.lean": frozenset({
+        "kissat_forward_check_clause_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp4.lean": frozenset({
+        "kissat_forward_subsume_during_elimination_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp0.lean": frozenset({
+        "kissat_bve_collect_occurrences_wp",
+        "kissat_bve_extend_need_wp",
+        "kissat_bve_weaken_clauses_wp",
+        "kissat_bve_weaken_unit_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp0b.lean": frozenset({
+        "kissat_generate_resolvent_pair_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp1.lean": frozenset({
+        "kissat_bve_commit_resolvents_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp2.lean": frozenset({
+        "kissat_eliminate_variable_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp3.lean": frozenset({
+        "kissat_eliminate_variable_score_wp",
+        "kissat_elim_heap_up_wp",
+        "kissat_elim_heap_down_wp",
+        "kissat_elim_heap_push_wp",
+        "kissat_elim_heap_pop_wp",
+        "kissat_elim_collect_neighbors_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp4.lean": frozenset({
+        "kissat_eliminate_variables_wp",
+        "kissat_has_elim_candidates_wp",
+        "kissat_eliminate_wp",
     }),
 }
 

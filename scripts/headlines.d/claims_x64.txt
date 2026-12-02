@@ -1,4 +1,4 @@
-# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (173 theorems)
+# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (213 theorems)
 # Format: <LeanModule> <FullyQualifiedTheoremName>
 # LeanQbe.Claims.X64.Compiler
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_Defined_def
@@ -202,13 +202,32 @@ LeanQbe.Claims.X64.WasmSfi LeanQbe.Claims.X64.WasmSfi.x64_wasm_oob_safe
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.XedKrakenDecodeRel_def
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.X64V2CodeLoaded_def
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2HostNativeSem_mayReturn_def
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.byteSem_mayReturn_def
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratPost_def
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.assembleX64CodeImage_spec
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2HostOfBuild_loaded
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2_hostSpec_of_fnSpec
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2_linkedCert_native_spec
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2_linkedCertScc_native_spec
-LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratBuildX64V2_sound
-LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_accept
-LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2_returns_reject
-LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64V2Proc_nonVacuous
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_spec
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_returns_accept
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_returns_rat_accept
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_returns_reject
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratX64_consistent
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratProc_x64_returns_rat_accept
+# LeanQbe.Claims.X64.Cec
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.x64Target_Defined_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.x64Target_FnSpec_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.MiterEquiv_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.MiterNonEquiv_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cecCheckBytesSpec_def
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_legalSigAll
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_bound_le
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_bound_eq
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_bounds_le
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_emit_eq
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_fnSpec
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_accept_sound
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_cex_sound
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_accept_run
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run

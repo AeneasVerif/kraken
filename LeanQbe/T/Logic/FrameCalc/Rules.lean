@@ -387,7 +387,7 @@ def attempt (k : GrindContextM Attempt) : GrindContextM Attempt := do
     return r
 
 /-- `@[framecalc]` equation on source atom `i`. -/
-def applySrcEqn (r : RuleEntry) (i : Nat) : GrindContextM Attempt := do
+def applySrcEqn (r : RuleEntry) (i : Nat) : GrindContextM Attempt := withSolverCaller .rule do
   let c ← curSearch
   let s := c.src[i]!
   match ← matchEqnRuleEntry r s with
@@ -400,7 +400,7 @@ def applySrcEqn (r : RuleEntry) (i : Nat) : GrindContextM Attempt := do
     return .applied
 
 /-- `@[framecalc →]` rule on source atom `i`. -/
-def applySrcFwd (r : RuleEntry) (i : Nat) : GrindContextM Attempt := do
+def applySrcFwd (r : RuleEntry) (i : Nat) : GrindContextM Attempt := withSolverCaller .rule do
   let sc ← getSC
   let c ← curSearch
   let s := c.src[i]!
@@ -429,6 +429,7 @@ def applySrcFwd (r : RuleEntry) (i : Nat) : GrindContextM Attempt := do
 
 /-- A registered proc on source atom `i`. -/
 def applyProc (f : FrameProc) (i : Nat) (t : Expr) : GrindContextM Attempt := do
+  recordAddrStat fun st => { st with procs := st.procs + 1 }
   let sc ← getSC
   let c ← curSearch
   let s := c.src[i]!
@@ -440,6 +441,14 @@ def applyProc (f : FrameProc) (i : Nat) (t : Expr) : GrindContextM Attempt := do
     pushStep { describe := d, replay := some (positionalReplay sc p k fold) }
     return .applied
 
+private def pruneCheckCand (d : MessageData) (t : Expr) (k : GrindContextM Attempt) :
+    GrindContextM Unit := do
+  let st0 ← get
+  let b0 : Lean.Elab.Tactic.Grind.SavedState ← (saveState : GrindTacticM _)
+  let r ← attempt k
+  rollbackTo st0 b0
+  if let .applied := r then
+    recordFalsePrune m!"pass2 pruned {d} for {t} but it applied"
 
 /-- Candidate policy: commit to the first applied candidate; blocked candidates are recorded with
 their blocking conditions for the failure report. -/
@@ -453,6 +462,9 @@ def pass2 (ms : Array (Option (Nat × AtomMatch))) :
     let rules ← allRules
     let env ← getEnv
     let cfg := (← get).cfg
+    let opts ← getOptions
+    let doPrune := framecalc.addr.prune.get opts
+    let doPruneCheck := framecalc.addr.pruneCheck.get opts
     let usedSrc := ms.filterMap (·.map (·.1))
     let mut notes : Array MessageData := #[]
     for j in [0:ms.size] do
@@ -465,19 +477,35 @@ def pass2 (ms : Array (Option (Nat × AtomMatch))) :
       let mut baseProcs : Array (MessageData × GrindContextM Attempt) := #[]
       let mut baseRules : Array (MessageData × GrindContextM Attempt) := #[]
       let mut otherStructRules : Array (MessageData × GrindContextM Attempt) := #[]
-      let mut otherProcs : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut otherProcs : Array (Expr × MessageData × GrindContextM Attempt) := #[]
       let mut otherLeafRules : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut prunedAny := false
       let srcI ← c.src.mapM instantiateMVars
       for (i, aff) in ← byAffinityScoredM srcI t do
         if usedSrc.contains i then continue
         let s := c.src[i]!
         let some sh := headName? s | continue
+        let mayOwnRef ← IO.mkRef (none : Option Bool)
+        let checkMayOwn : GrindContextM Bool := do
+          if let some b ← mayOwnRef.get then return b
+          if !doPrune then return true
+          let b ← (← addrMayOwnHookRef.get) s t
+          mayOwnRef.set (some b)
+          return b
         for pe in (frameProcExt.getEntries env sh).reverse do
           unless cfg.disabled.contains pe.declName do
-            let cand := (m!"proc {pe.declName} on {s}", applyProc pe.value i t)
-            if aff ≥ 64 then exactProcs := exactProcs.push cand
-            else if aff ≥ 8 then baseProcs := baseProcs.push cand
-            else otherProcs := otherProcs.push cand
+            let d := m!"proc {pe.declName} on {s}"
+            let k := applyProc pe.value i t
+            recordAddrStat fun st => { st with candidates := st.candidates + 1 }
+            if aff ≥ 64 then exactProcs := exactProcs.push (d, k)
+            else if aff ≥ 8 then baseProcs := baseProcs.push (d, k)
+            else if ← checkMayOwn then
+              otherProcs := otherProcs.push (s, d, k)
+            else
+              recordAddrStat fun st => { st with candidatesPruned := st.candidatesPruned + 1 }
+              prunedAny := true
+              notes := notes.push m!"{d}: not applicable"
+              if doPruneCheck then pruneCheckCand d t k
         for r in rules do
           if r.lhsHead != sh then continue
           let reach := r.rhsHeads.any fun h => (reachableHeads rules h).contains th
@@ -486,20 +514,38 @@ def pass2 (ms : Array (Option (Nat × AtomMatch))) :
             if r.kind == .eqn then some (m!"{r.declName} on {s}", applySrcEqn r i)
             else if r.kind == .fwd then some (m!"{r.declName} on {s}", applySrcFwd r i)
             else none
-          if let some cand := cand? then
-            if aff ≥ 64 then exactRules := exactRules.push cand
-            else if aff ≥ 8 then baseRules := baseRules.push cand
-            else if r.rhsHeads.size > 1 then otherStructRules := otherStructRules.push cand
-            else otherLeafRules := otherLeafRules.push cand
-      let cands := exactProcs ++ exactRules ++ baseProcs ++ baseRules ++
-        otherStructRules ++ otherProcs ++ otherLeafRules
-      for (d, k) in cands do
+          if let some (d, k) := cand? then
+            recordAddrStat fun st => { st with candidates := st.candidates + 1 }
+            if aff ≥ 64 then exactRules := exactRules.push (d, k)
+            else if aff ≥ 8 then baseRules := baseRules.push (d, k)
+            else if r.rhsHeads.size > 1 then otherStructRules := otherStructRules.push (d, k)
+            else otherLeafRules := otherLeafRules.push (d, k)
+      let doCanon := framecalc.canonAddr.get opts
+      let sameBucketCands := exactProcs ++ exactRules ++ baseProcs ++ baseRules
+      let mut baseBlocked := false
+      for (d, k) in sameBucketCands do
+        match ← attempt k with
+        | .applied => return (true, notes)
+        | .blocked cs =>
+          baseBlocked := true
+          notes := notes.push m!"{d}: blocked by {MessageData.joinSep cs.toList ", "}"
+        | .none => notes := notes.push m!"{d}: not applicable"
+      let filteredOtherProcs ←
+        if doCanon && baseBlocked then
+          let mayAlign ← addrMayAlignEGraphHookRef.get
+          otherProcs.filterMapM fun (s, d, k) => do
+            if ← mayAlign s t then return some (d, k) else return none
+        else
+          pure (otherProcs.map fun (_, d, k) => (d, k))
+      let otherCands := otherStructRules ++ filteredOtherProcs ++ otherLeafRules
+      for (d, k) in otherCands do
         match ← attempt k with
         | .applied => return (true, notes)
         | .blocked cs =>
           notes := notes.push m!"{d}: blocked by {MessageData.joinSep cs.toList ", "}"
         | .none => notes := notes.push m!"{d}: not applicable"
-      if cands.isEmpty then notes := notes.push m!"no rule or proc applies to a source atom for {t}"
+      if sameBucketCands.isEmpty && otherCands.isEmpty && !prunedAny then
+        notes := notes.push m!"no rule or proc applies to a source atom for {t}"
     return (false, notes)
 
 /-! ## Pass 3: backward expansion of target atoms -/

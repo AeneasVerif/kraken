@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Quality and TCB gate for the zero-dependency `native/` package (`leanqbe_native`).
-# Usage: native/check.sh [--static-only]
+# Quality and TCB gate for the zero-dependency `native/` package (`leanqbe_native`) and for the
+# attestation hook package `attest/` (`leanqbe_attest`), the only code that mints observation
+# axioms.
+# Usage: native/check.sh [--static-only | --dynamic-only | --full]
 set -euo pipefail
 
 NATIVE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$NATIVE_DIR/.." && pwd)"
 STATIC_ONLY=0
+DYNAMIC_ONLY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -13,8 +16,17 @@ while [ $# -gt 0 ]; do
       STATIC_ONLY=1
       shift
       ;;
+    --dynamic-only|--dynamic)
+      DYNAMIC_ONLY=1
+      shift
+      ;;
+    --full)
+      STATIC_ONLY=0
+      DYNAMIC_ONLY=0
+      shift
+      ;;
     -h|--help)
-      echo "Usage: native/check.sh [--static-only]"
+      echo "Usage: native/check.sh [--static-only | --dynamic-only | --full]"
       exit 0
       ;;
     *)
@@ -24,7 +36,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-echo "== native/check: 1. static TCB, Init-only, C-line cap (<=40L), & import-all guard =="
+if [ "$STATIC_ONLY" -eq 1 ] && [ "$DYNAMIC_ONLY" -eq 1 ]; then
+  echo "ERROR: --static-only and --dynamic-only are mutually exclusive" >&2
+  exit 2
+fi
+
+if [ "$DYNAMIC_ONLY" -eq 0 ]; then
+echo "== native/check: 1. static TCB, Init-only, C cap (<=40L), import-all & attest-hook guard =="
 timeout 30 python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
 import re
 import subprocess
@@ -116,19 +134,7 @@ else:
     no_comments = strip_comments_only(raw)
     code_only = strip_comments_and_strings(raw)
 
-    # 1a. Imports check: LeanQbeNative.lean may import ONLY Init (or no explicit imports).
-    imp_re = re.compile(
-        r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_'.]*)"
-    )
-    for lineno, line in enumerate(code_only.splitlines(), 1):
-        m = imp_re.match(line)
-        if m and m.group(1) != "Init":
-            errs.append(
-                f"native/LeanQbeNative.lean:{lineno}: forbidden import `{m.group(1)}` "
-                "(must import Init only)"
-            )
-
-    # 1b. Extract all `@[extern ...]` strings, check <= 40 C lines, 0 `%:` digraphs, 0 RC ops,
+    # 1a. Extract all `@[extern ...]` strings, check <= 40 C lines, 0 `%:` digraphs, 0 RC ops,
     # and every @[extern] decl must be `private`.
     extern_re = re.compile(r'@\[extern\s+c\s+inline\s+"((?:\\.|[^"\\])*)"\s*\]', re.DOTALL)
     rc_re = re.compile(r"\b(?:lean_dec|lean_dec_ref|lean_inc|lean_inc_ref|lean_copy_sarray|lean_is_exclusive)\b")
@@ -162,14 +168,17 @@ else:
     if c_lines > 40:
         errs.append(f"native/LeanQbeNative.lean: {c_lines} C lines exceeds <= 40 limit")
 
-    # 1c. Toolchain parity with root (when inside full repo).
+    # 1b. Toolchain parity with root (when inside full repo).
     root_tc = repo_root / "lean-toolchain"
     nat_tc = native_dir / "lean-toolchain"
     if root_tc.is_file() and nat_tc.is_file():
         if root_tc.read_text(encoding="utf-8").strip() != nat_tc.read_text(encoding="utf-8").strip():
             errs.append("native/lean-toolchain does not match root lean-toolchain")
 
-    # 1d. Token, width, and module-root hygiene across all native/**/*.lean files.
+    # 1c. Imports, token, width, and module-root hygiene across ALL native/**/*.lean files.
+    imp_re = re.compile(
+        r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_'.]*)"
+    )
     banned_tok = re.compile(
         r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|unsafe)\b"
         r"|decide\s+\+native"
@@ -183,7 +192,9 @@ else:
         if ".lake" in p.parts:
             continue
         rel = p.relative_to(repo_root).as_posix()
-        if p.relative_to(native_dir).parts[0] in ("LeanQbe", "LeanQbe.lean"):
+        rel_nat = p.relative_to(native_dir)
+        in_test = rel_nat.parts[0] == "Test"
+        if rel_nat.parts[0] in ("LeanQbe", "LeanQbe.lean"):
             errs.append(f"{rel}: forbidden top-level `LeanQbe.*` module in native/ (collides with root LeanQbe)")
         txt = p.read_text(encoding="utf-8")
         for lineno, raw_ln in enumerate(txt.splitlines(), 1):
@@ -191,15 +202,59 @@ else:
                 errs.append(f"{rel}:{lineno}: line width {len(raw_ln)} > 100")
         cleaned = strip_comments_and_strings(txt)
         for lineno, ln in enumerate(cleaned.splitlines(), 1):
+            m = imp_re.match(ln)
+            if m:
+                mod = m.group(1)
+                if not in_test:
+                    if mod != "Init":
+                        errs.append(f"{rel}:{lineno}: forbidden import `{mod}` (must import Init only)")
+                elif mod not in ("Init", "LeanQbeNative") and not mod.startswith("Test."):
+                    errs.append(
+                        f"{rel}:{lineno}: forbidden test import `{mod}` "
+                        "(tests may only import Init, LeanQbeNative, or Test.*)"
+                    )
             if banned_tok.search(ln) or axiom_re.search(ln) or imp_by_re.search(ln):
                 errs.append(f"{rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
             if p != native_mod and any_extern_re.search(ln):
                 errs.append(f"{rel}:{lineno}: @[extern] only allowed in native/LeanQbeNative.lean")
 
-# 2. Repo-wide ban on `import all LeanQbeNative` / `import all LeanQbe.Native`.
+# 2. Repo-wide ban on `import all LeanQbeNative` / `import all LeanQbe.Native` /
+# `import all LeanQbeAttest` (raw primitives and the hook's load cache stay `private`).
 import_all_native_re = re.compile(
-    r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\s+(?:LeanQbeNative|LeanQbe\.Native)\b"
+    r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\s+"
+    r"(?:LeanQbeNative|LeanQbe\.Native|LeanQbeAttest)\b"
 )
+
+# 3. Repo-wide allowlists around the attestation hook `attest/LeanQbeAttest.lean`.
+# 3a. `runAttestedWith` (explicit pin table) is defined in the hook and referenced under
+# `attest/Test/` only.
+# 3b. Files that may construct an axiom declaration (`.axiomDecl`). The hook is the only
+# in-process mint site; every other entry is listed explicitly.
+attest_rel = "attest/LeanQbeAttest.lean"
+axiom_decl_allow = {
+    attest_rel,
+    # `.so`-path conclusion axioms (outside the in-process consolidation).
+    "bv_decide_qbe/BvDecideQbe/FFI.lean",
+    "LeanQbeTest/T/WasmAriscaBVFfi.lean",
+    # Tests (negative tests declare fake axioms).
+    "LeanQbeTest/T/Std3GuardTest.lean",
+    "attest/Test/AttestTest.lean",
+    "attest/Test/AttestInterpTest.lean",
+}
+axiom_decl_re = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
+axiom_decl_seen: set[str] = set()
+# 3c. Other routes to an axiom that bypass `.axiomDecl` or the kernel (`ConstantInfo.axiomInfo`,
+# `AxiomVal`, `addDeclWithoutChecking`): none anywhere, the hook included. The entries below
+# only pattern-match on `.axiomInfo` to inspect existing constants.
+axiom_bypass_allow = {
+    "LeanQbeTest/T/CompilerCoverageFixture.lean",
+    "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
+    "scripts/AuditAxioms.lean",
+}
+axiom_bypass_re = re.compile(
+    r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking)(?![A-Za-z0-9_'])"
+)
+axiom_bypass_seen: set[str] = set()
 res = subprocess.run(
     ["git", "-C", str(repo_root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.lean"],
     capture_output=True,
@@ -218,10 +273,115 @@ for p in sorted(set(lean_files)):
     if not p.is_file() or ".lake" in p.parts or ".git" in p.parts:
         continue
     rel = p.relative_to(repo_root).as_posix()
-    for lineno, raw_ln in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+    txt = p.read_text(encoding="utf-8")
+    for lineno, raw_ln in enumerate(txt.splitlines(), 1):
         code = raw_ln.split("--", 1)[0]
         if import_all_native_re.match(code):
             errs.append(f"{rel}:{lineno}: forbidden `{code.strip()}`")
+    if "runAttestedWith" in txt and rel != attest_rel and not rel.startswith("attest/Test/"):
+        errs.append(
+            f"{rel}: `runAttestedWith` may be referenced under attest/Test/ only "
+            "(use `runAttested`)"
+        )
+    if "axiomDecl" in txt and axiom_decl_re.search(txt):
+        axiom_decl_seen.add(rel)
+        if rel not in axiom_decl_allow:
+            errs.append(
+                f"{rel}: `.axiomDecl` outside the allowlist (observation axioms are minted by "
+                f"{attest_rel} only)"
+            )
+    if ("xiom" in txt or "addDeclWithoutChecking" in txt) and axiom_bypass_re.search(txt):
+        axiom_bypass_seen.add(rel)
+        if rel not in axiom_bypass_allow:
+            errs.append(
+                f"{rel}: `axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the "
+                "allowlist (axioms are declared through `.axiomDecl` sites only)"
+            )
+
+for what, allow, seen in (
+    ("`.axiomDecl`", axiom_decl_allow, axiom_decl_seen),
+    ("`axiomInfo`", axiom_bypass_allow, axiom_bypass_seen),
+):
+    for rel in sorted(allow - seen):
+        if (repo_root / rel).is_file():
+            errs.append(f"{rel}: stale {what} allowlist entry in native/check.sh (no use left)")
+
+# 4. The hook itself: one trusted file, <= 150 code lines, public APIs only.
+attest_dir = repo_root / "attest"
+attest_mod = repo_root / attest_rel
+attest_summary = ""
+attest_required = attest_dir.is_dir() or (repo_root / "LeanQbe/T/Native/Portable.lean").is_file()
+if attest_required and not attest_mod.is_file():
+    errs.append(f"missing {attest_rel}")
+elif attest_mod.is_file() and native_mod.is_file():
+    attest_max_code_lines = 150
+    attest_imports = {
+        "Lean",
+        "LeanQbeNative",
+        "LeanQbe.T.Native.Portable",
+        "LeanQbe.T.Native.Image",
+        "LeanQbe.T.Native.NatBytes",
+        "LeanQbe.T.Native.Std3GuardElab",
+        "LeanQbe.T.Native.ExecConfig",
+        "LeanQbe.T.Native.InterpCodec",
+    }
+    eval_re = re.compile(r"\beval(?:Expr|Const|Decl)")
+    any_import_all_re = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\b")
+    attest_tc = attest_dir / "lean-toolchain"
+    root_tc = repo_root / "lean-toolchain"
+    tc_texts = [
+        t.read_text(encoding="utf-8").strip() if t.is_file() else None for t in (root_tc, attest_tc)
+    ]
+    if root_tc.is_file() and tc_texts[0] != tc_texts[1]:
+        errs.append("attest/lean-toolchain does not match root lean-toolchain")
+    attest_code_lines = 0
+    attest_mints = 0
+    for p in sorted(attest_dir.rglob("*.lean")):
+        if ".lake" in p.parts:
+            continue
+        rel = p.relative_to(repo_root).as_posix()
+        is_hook = p == attest_mod
+        if not is_hook and p.relative_to(attest_dir).parts[0] != "Test":
+            errs.append(f"{rel}: attest/ holds one trusted file ({attest_rel}) plus attest/Test/")
+        txt = p.read_text(encoding="utf-8")
+        for lineno, raw_ln in enumerate(txt.splitlines(), 1):
+            if len(raw_ln) > 100:
+                errs.append(f"{rel}:{lineno}: line width {len(raw_ln)} > 100")
+        if is_hook:
+            attest_code_lines = sum(1 for ln in strip_comments_only(txt).splitlines() if ln.strip())
+        for lineno, ln in enumerate(strip_comments_and_strings(txt).splitlines(), 1):
+            if banned_tok.search(ln) or axiom_re.search(ln) or imp_by_re.search(ln):
+                errs.append(f"{rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
+            if any_extern_re.search(ln):
+                errs.append(f"{rel}:{lineno}: @[extern] only allowed in native/LeanQbeNative.lean")
+            if not is_hook:
+                continue
+            attest_mints += len(axiom_decl_re.findall(ln))
+            if eval_re.search(ln):
+                errs.append(f"{rel}:{lineno}: forbidden compiled evaluation in `{ln.strip()[:80]}`")
+            if any_import_all_re.match(ln):
+                errs.append(f"{rel}:{lineno}: forbidden `import all` in the hook")
+            m = imp_re.match(ln)
+            if m and m.group(1) not in attest_imports:
+                errs.append(
+                    f"{rel}:{lineno}: forbidden import `{m.group(1)}` "
+                    f"(the hook imports only {sorted(attest_imports)})"
+                )
+    if attest_code_lines > attest_max_code_lines:
+        errs.append(
+            f"{attest_rel}: {attest_code_lines} code lines exceeds <= {attest_max_code_lines} limit"
+        )
+    if attest_mints != 1:
+        errs.append(
+            f"{attest_rel}: expected exactly 1 `.axiomDecl` mint site, found {attest_mints}"
+        )
+    attest_summary = (
+        f"attest static guard: OK (LeanQbeAttest.lean: {attest_code_lines} code lines <= "
+        f"{attest_max_code_lines}, 0 @[extern], 0 evalExpr/evalConst, 0 `import all`, "
+        f"1 `.axiomDecl` mint site; `runAttestedWith` under attest/Test/ only; "
+        f"`.axiomDecl` in {len(axiom_decl_seen)} and `axiomInfo` in {len(axiom_bypass_seen)} "
+        "allowlisted file(s) repo-wide, 0 `AxiomVal` / `addDeclWithoutChecking`)"
+    )
 
 if errs:
     for e in errs[:40]:
@@ -232,7 +392,10 @@ print(
     f"native static guard: OK (LeanQbeNative.lean: Init-only, {extern_count} private externs, "
     f"{c_lines} C lines <= 40, 0 %:, 0 RC ops, 0 `import all LeanQbeNative` repo-wide)"
 )
+if attest_summary:
+    print(attest_summary)
 PY
+fi
 
 if [ "$STATIC_ONLY" -eq 1 ]; then
   exit 0
@@ -240,12 +403,19 @@ fi
 
 cd "$NATIVE_DIR"
 
-RUN_SCOPE=(
-  systemd-run --user --scope --quiet
-  --slice=leanqbe-builds.slice
-  -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill
-  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2
-)
+if [ "${CHECK_NO_SCOPE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 \
+    && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+  RUN_SCOPE=(
+    systemd-run --user --scope --quiet
+    --slice=leanqbe-builds.slice
+    -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill
+    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2
+  )
+else
+  RUN_SCOPE=(
+    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2
+  )
+fi
 
 echo "== native/check: 2. lake build --wfail LeanQbeNative Test native_test =="
 timeout 300 "${RUN_SCOPE[@]}" lake build --wfail LeanQbeNative Test native_test
@@ -339,6 +509,36 @@ EOF
     timeout 180 "${RUN_SCOPE[@]}" lake build --wfail
   )
   echo "downstream dual-require (LeanQbe + leanqbe_native): PASS"
+fi
+
+if [ -f "$REPO_ROOT/attest/lakefile.toml" ]; then
+  echo "== native/check: 8. attest hook: lake build --wfail LeanQbeAttest AttestTest + live run =="
+  (
+    cd "$REPO_ROOT/attest"
+    timeout 600 "${RUN_SCOPE[@]}" lake build --wfail LeanQbeAttest AttestTest
+    # Elaborate the tests again so that every native call and rejection happens in THIS run.
+    for t in AttestTest AttestPinX64Test AttestPinArm64Test \
+        AttestInterpTest AttestInterpX64Test AttestInterpArm64Test; do
+      timeout 300 "${RUN_SCOPE[@]}" lake lean "Test/$t.lean"
+    done
+    WX_TEST=""
+    case "$(uname -m)" in
+      x86_64|amd64) WX_TEST="Test/AttestInterpX64Test.lean" ;;
+      arm64|aarch64) WX_TEST="Test/AttestInterpArm64Test.lean" ;;
+    esac
+    if [ -n "$WX_TEST" ]; then
+      echo "== native/check: 8b. live W^X-denied .auto -> .interp fallback =="
+      timeout 300 systemd-run --user --wait --pipe --quiet \
+        --slice=leanqbe-builds.slice \
+        -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill \
+        -p MemoryDenyWriteExecute=yes \
+        -p "WorkingDirectory=$REPO_ROOT/attest" \
+        env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
+        LEAN_NUM_THREADS=2 LEANQBE_EXPECT_WX_FALLBACK=1 \
+        lake lean "$WX_TEST"
+    fi
+  )
+  echo "attest hook (positive, tactic/async, negative zero-execution, interp/kernel/W^X): PASS"
 fi
 
 echo "== native/check.sh: ALL PASSED =="

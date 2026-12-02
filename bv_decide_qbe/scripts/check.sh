@@ -82,10 +82,13 @@ if hits:
 print(f"token scan: OK ({len(files)} .lean files, 0 axiom / 0 sorry / 0 native_decide)")
 PY
 
-echo "== [2/${TOTAL_STEPS}] lake build (Syntax + Arisca + Jit + Native + Plugin + BvDecideQbe + JitApi + Test + bvdq_smoke) =="
-timeout 3600 "${RUN_SCOPE[@]}" lake build BvDecideQbeSyntax BvDecideQbeArisca BvDecideQbeJit BvDecideQbeNative BvDecideQbePlugin BvDecideQbe BvDecideQbeJitApi BvDecideQbeTest bvdq_smoke
+echo "== [2/${TOTAL_STEPS}] lake build (Syntax/Arisca/Cec/Native/Plugin/Test/smoke) =="
+timeout 3600 "${RUN_SCOPE[@]}" lake build \
+  BvDecideQbeSyntax BvDecideQbeArisca BvDecideQbeCec \
+  BvDecideQbeNative BvDecideQbePlugin BvDecideQbe \
+  BvDecideQbeTest bvdq_smoke
 
-echo "== [3/${TOTAL_STEPS}] check zero .c shims + verified-assembler ELF .o / pure-Lean .a / verbatim .so .text =="
+echo "== [3/${TOTAL_STEPS}] check zero .c shims + ELF .o / .a / .so .text parity =="
 C_SHIMS="$(find c -name '*.c' -print)"
 if [ -n "$C_SHIMS" ]; then
   echo "ERROR: unexpected C shim file(s) under bv_decide_qbe/c/:" >&2
@@ -99,6 +102,9 @@ AR_HOST_OBJ=".lake/build/c/arisca_host.o"
 AR_GUEST_OBJ=".lake/build/c/arisca_guest.o"
 AR_LIB_A=".lake/build/lib/libarisca_qbe.a"
 AR_LIB_SO=".lake/build/lib/libarisca_qbe.so"
+CEC_OBJ=".lake/build/c/cec_solver.o"
+CEC_LIB_A=".lake/build/lib/libcec_qbe.a"
+CEC_LIB_SO=".lake/build/lib/libcec_qbe.so"
 test -f "$OBJ_PATH"
 test -f "$AR_PATH"
 test -f "$SO_PATH"
@@ -106,6 +112,9 @@ test -f "$AR_HOST_OBJ"
 test -f "$AR_GUEST_OBJ"
 test -f "$AR_LIB_A"
 test -f "$AR_LIB_SO"
+test -f "$CEC_OBJ"
+test -f "$CEC_LIB_A"
+test -f "$CEC_LIB_SO"
 if [ -f ".lake/build/c/kissat_solver.s" ]; then
   echo "ERROR: unexpected .lake/build/c/kissat_solver.s artifact (GNU as path must be gone)" >&2
   exit 1
@@ -150,6 +159,15 @@ if objdump -d "$AR_LIB_SO" | grep -qE '<(wasm_fn_|arisca_wasm_|arisca_full_|aris
   echo "ERROR: internal @plt call found in $AR_LIB_SO" >&2
   exit 1
 fi
+timeout 60 python3 -B "$ROOT/scripts/check_obj_text_parity.py" \
+  --arch "$HOST_ARCH" \
+  --obj "$CEC_OBJ" \
+  --export cec_init_ctx --export cec_run_ctx --export cec_check_bytes \
+  --export cec_eval_orig_cex --export cec_compute_layout \
+  --ar "$CEC_LIB_A" --ar-member cec_solver.o \
+  --so "$CEC_LIB_SO" \
+  --so-export cec_init_ctx --so-export cec_run_ctx --so-export cec_check_bytes \
+  --so-export cec_eval_orig_cex --so-export cec_compute_layout
 
 echo "== [4/${TOTAL_STEPS}] readelf -d TEXTREL == 0 & GNU_STACK RW check =="
 SO_FILES=()
@@ -173,12 +191,6 @@ for so in "${SO_FILES[@]}"; do
   fi
   echo "TEXTREL=0 & GNU_STACK=RW: $so"
 done
-JIT_SO="$(find .lake/build/lib -name '*JitRaw*.so' -o -name '*BvDecideQbeJit*.so' | head -n 1 || true)"
-if [ -n "$JIT_SO" ]; then
-  timeout 60 python3 -B "$ROOT/scripts/check_jit_symbols.py" --jit-so "$JIT_SO"
-else
-  timeout 60 python3 -B "$ROOT/scripts/check_jit_symbols.py"
-fi
 
 echo "== [5/${TOTAL_STEPS}] clang -fsanitize=address,undefined c_det_test.c (standalone C-ABI 4-mmap + guarded_buf.h) =="
 TMP_BIN="$(mktemp "${TMPDIR:-/tmp}/c_det_test.XXXXXX")"
@@ -196,10 +208,11 @@ timeout 600 "${RUN_SCOPE[@]}" lake exe bvdq_smoke
 echo "== [7/${TOTAL_STEPS}] live in-process Lean EncodeCexTest (round-trip + sizing + CEX evalEfficient) =="
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/EncodeCexTest.lean
 
-echo "== [8/${TOTAL_STEPS}] live in-process Lean UnitTest + CutTest + AriscaTest =="
+echo "== [8/${TOTAL_STEPS}] live in-process Lean UnitTest + CutTest + AriscaTest + CecTest =="
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/UnitTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CutTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/AriscaTest.lean
+timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecTest.lean
 
 if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then
   echo "== [9/9] live-.so binary_layout + mnemonic parity audit (BVDQ_SO_AUDIT=1) =="

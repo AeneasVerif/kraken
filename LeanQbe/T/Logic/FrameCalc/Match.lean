@@ -128,6 +128,12 @@ def matchAtom (s t : Expr) (useSolver := true) :
       return .error ⟨s, t, m!"argument {i}: distinct literals"⟩
     if distinctAffine sa[i]! b then
       return .error ⟨s, t, m!"argument {i}: distinct offsets from the same base"⟩
+    if framecalc.addr.prune.get (← getOptions) then
+      if ← (← addrDistinctHookRef.get) sa[i]! b then
+        if framecalc.addr.pruneCheck.get (← getOptions) then
+          if (← withSolverCaller .match (proveArgEq? sa[i]! b useSolver)).isSome then
+            recordFalsePrune m!"distinct? rejected {sa[i]!} = {b} but proveArgEq? succeeded"
+        return .error ⟨s, t, m!"argument {i}: distinct polynomial offsets"⟩
   let info ← getFunInfoNArgs fs sa.size
   let r ← commitWhenSomeF? do
     let mut lhs := fs
@@ -152,7 +158,7 @@ def matchAtom (s t : Expr) (useSolver := true) :
           return none
         if let some h := pf then pf := some (← mkCongrFun h a)
       else
-        match ← proveArgEq? a b useSolver with
+        match ← withSolverCaller .match (proveArgEq? a b useSolver) with
         | some none => if let some h := pf then pf := some (← mkCongrFun h a)
         | some (some h) =>
           bridges := bridges.push { idx := i, srcArg := a, tgtArg := b, eq := h }
@@ -190,10 +196,10 @@ def coupling (mvs : Array MVarId) : GrindContextM Coupling := do
     unless ty0.hasAnyMVar (mvs.contains ·) do continue
     let ty ← instantiateMVars ty0
     if ty.hasExprMVar then continue
-    let ok := (← discharge? ty).isSome
+    let ok ← withSolverCaller .match (return (← discharge? ty).isSome)
     trace[framecalc.match] "coupled side goal {ty}: {ok}"
     if ok then continue
-    if (← solverProve? (mkNot ty)).isSome then return .refuted
+    if (← withSolverCaller .match (solverProve? (mkNot ty))).isSome then return .refuted
     res := .undecided
   return res
 

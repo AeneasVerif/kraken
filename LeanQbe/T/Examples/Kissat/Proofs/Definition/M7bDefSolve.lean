@@ -538,11 +538,7 @@ private theorem m7b_k6_var_lit_loops_wp
                       ⟨hli_le, hsll_len, hk6_l, hl_orig, hl_nc, hm_l⟩ hLoop_l
                     rw [Blocks.get_here]; dsimp only
                     have hnv_shl :
-                        (nv <<< ((1#32 : BitVec 32).toNat % 32)).toNat = 2 * nv.toNat := by
-                      rw [show ((1#32 : BitVec 32).toNat % 32) = 1 from rfl,
-                        BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one,
-                        Nat.mod_eq_of_lt (by omega)]
-                      omega
+                        (nv <<< ((1#32 : BitVec 32).toNat % 32)).toNat = 2 * nv.toNat := by grind
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
@@ -963,14 +959,7 @@ public theorem m7b_solve_core_wp
                 subst hm1
                 rw [Blocks.get_here]; dsimp only
                 let widx := mb + ((teid &&& 1023#32) >>> 5)
-                have hsh_lt : ((teid &&& 1023#32) >>> 5).toNat < 32 := by
-                  have hlt1024 : (teid &&& 1023#32).toNat < 1024 := by
-                    rw [BitVec.toNat_and,
-                      show (1023#32 : BitVec 32).toNat = 2 ^ 10 - 1 by decide,
-                      Nat.and_two_pow_sub_one_eq_mod]
-                    exact Nat.mod_lt _ (by decide)
-                  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                  omega
+                have hsh_lt : ((teid &&& 1023#32) >>> 5).toNat < 32 := by grind
                 have hwidx : 1024 ≤ widx.toNat ∧ widx.toNat < k6Base := by
                   dsimp only [widx]; have : k6Base = 1096 := rfl
                   rcases hmb with rfl | rfl <;> bv_omega
@@ -987,11 +976,7 @@ public theorem m7b_solve_core_wp
                     have hbit_eq :
                         (1#32 : BitVec 32) <<< ((teid &&& 1023#32 &&& 31#32).toNat % 32) =
                           bit := by
-                      have hlt32 : (teid &&& 1023#32 &&& 31#32).toNat < 32 := by
-                        rw [BitVec.toNat_and,
-                          show (31#32 : BitVec 32).toNat = 2 ^ 5 - 1 by decide,
-                          Nat.and_two_pow_sub_one_eq_mod]
-                        exact Nat.mod_lt _ (by decide)
+                      have hlt32 : (teid &&& 1023#32 &&& 31#32).toNat < 32 := by grind
                       rw [Nat.mod_eq_of_lt hlt32]; rfl
                     let scr1 := scr.set widx.toNat bit
                     have hm2' :

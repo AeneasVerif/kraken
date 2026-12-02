@@ -60,13 +60,10 @@ public theorem kissat_get_ternary_clause_wp (Γ : Env) :
                   assumption
                 simpa only [sz, hcr2_nat] using hc'
               have ⟨hcri_lt, hli_lt⟩ := gateClauseOk_lit_lt hcl (i := i) (by omega)
-              have hi1 : (i + 1#32).toNat = i.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by have := sz.isLt; omega)]
+              have hi1 : (i + 1#32).toNat = i.toNat + 1 := by grind
               have hcri_norm :
                   ((cr.toNat + 3) % 2 ^ 64 + i.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                    cr.toNat + 3 + i.toNat := by
-                have := cr.isLt; have := i.isLt; omega
+                    cr.toNat + 3 + i.toNat := by grind
               sym =>
                 fsteps_nogrp
                 ftactic => (
@@ -116,9 +113,7 @@ public theorem kissat_get_ternary_clause_wp (Γ : Env) :
                       · ftactic => exact hJ (cnt, l0, l1) trivial))
           · ftactic => exact hQ false scr mi (scrFrame_refl scr _ _) hm0
           · ftactic => (
-              have ho1_eq : (out_off + 1#32).toNat = out_off.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
+              have ho1_eq : (out_off + 1#32).toNat = out_off.toNat + 1 := by grind
               refine hQ true _ _ ?_ (by simp only [sep_assoc]; assumption)
               subst_vars
               exact scrFrame_set_trans

@@ -6,7 +6,7 @@ public import LeanQbe.T.Arm64.BitblastAriscaCert
 /-!
 # Bitvector Bitblasting (`kbCert` & `baCert` on AAPCS64 Arm64) (`Bitblast.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives)** for
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic over directives) for
 `kbCert` and `baCert` (`baCert` is guest-parametric over any validated `.wasm` `LinkedCertScc`
 with stack `≤ 30720 B`; `0` `ModuleOk` hypotheses).
 

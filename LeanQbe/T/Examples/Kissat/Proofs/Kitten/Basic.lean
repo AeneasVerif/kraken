@@ -30,20 +30,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
-private theorem ptr_add_assoc_ofNat (p : BitVec 64) (a b : Nat) :
-    (p + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.add_assoc]
-  congr 1
-  exact BitVec.eq_of_toNat_eq (by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    exact (Nat.add_mod_mod _ _ _).symm ▸ Nat.mod_add_mod _ _ _)
-
-private theorem bitvec_toNat_add_ofNat {p : BitVec 64} {n : Nat}
-    (hfit : p.toNat + n < 2 ^ 64) :
-    (p + BitVec.ofNat 64 n).toNat = p.toNat + n := by
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.mod_eq_of_lt hfit]
-
 private theorem region_to_array_i32_local {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 64)
     {m : Mem 64} (hm : region a (4 * k) m) :
     ∃ xs : List (BitVec 32), xs.length = k ∧ array (t := i32) a xs m := by
@@ -53,12 +39,7 @@ private theorem region_to_array_i32_local {a : BitVec 64} (k : Nat) (hk : 4 * k 
 /-- Positive `kittenMaxVars cap` guarantees `24576 ≤ cap` and `512 ≤ kittenMaxVars cap ≤ 8192`. -/
 public theorem kittenMaxVars_pos_bounds {cap : Nat} (hpos : 0 < kittenMaxVars cap) :
     kittenMinScr ≤ cap ∧ 512 ≤ kittenMaxVars cap ∧ kittenMaxVars cap ≤ 8192 := by
-  unfold kittenMaxVars kittenMinScr kittenMaxVCap at *
-  split at hpos
-  · cases hpos
-  · next hge =>
-    simp only [hge, ↓reduceIte]
-    refine ⟨by omega, ?_, ?_⟩ <;> (split <;> omega)
+  unfold kittenMaxVars kittenMinScr kittenMaxVCap at *; grind
 
 /-- Upgrade `InitWorkspaceHdrOk` + `0 < kittenMaxVars h.scratch_cap.toNat` to `KittenHdrOk`. -/
 public theorem initWorkspaceHdrOk_to_kittenHdrOk {h : FullHdr} {hp cnf_ptr : BitVec 64}
@@ -132,13 +113,6 @@ public theorem kittenHdrOk_with_fuel {h : FullHdr} {hp : BitVec 64} {avail maxV 
     tmp_len_le := hk.tmp_len_le
     min_clr_len_le := hk.min_clr_len_le }
 
-private theorem initPtrsUpd_glue_arena (hd : FullHdr) (hp : BitVec 64) (mx : Nat) :
-    (initPtrsUpd hd hp mx).glue_used = hp + BitVec.ofNat 64 (fullFixedBytes mx - 320) ∧
-    (initPtrsUpd hd hp mx).arena = hp + BitVec.ofNat 64 (fullFixedBytes mx) := by
-  dsimp only [initPtrsUpd]
-  repeat rw [ptr_add_assoc_ofNat]
-  constructor <;> (apply congrArg (hp + BitVec.ofNat 64 ·); unfold fullFixedBytes; omega)
-
 /-- Pointer-offset and bounds derived purely from `KittenHdrOk` (`0` `FullCfg`). -/
 public theorem kittenHdrOk_bounds {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
     (hk : KittenHdrOk h hp avail maxV) :
@@ -151,28 +125,10 @@ public theorem kittenHdrOk_bounds {h : FullHdr} {hp : BitVec 64} {avail maxV : N
     h.glue_used.toNat + 256 ≤ h.scratch_buf.toNat ∧
     h.scratch_buf.toNat + 4 * h.scratch_cap.toNat ≤ hp.toNat + avail ∧
     1152 ≤ fullFixedBytes h.max_vars.toNat - 320 := by
-  have hga := initPtrsUpd_glue_arena h hp h.max_vars.toNat
-  have hg : h.glue_used = hp + BitVec.ofNat 64 (fullFixedBytes h.max_vars.toNat - 320) := by
-    simpa [hk.ptrs_eq] using hga.1
-  have ha : h.arena = hp + BitVec.ofNat 64 (fullFixedBytes h.max_vars.toNat) := by
-    simpa [hk.ptrs_eq] using hga.2
-  have hs : h.scratch_buf = hp + BitVec.ofNat 64 (fullFixedBytes h.max_vars.toNat +
-      4 * h.arena_cap.toNat + 4 * h.wcap.toNat + 12 * h.delayed_cap.toNat +
-      4 * h.red_cap.toNat + 4 * h.extend_cap.toNat) := by
-    rw [hk.scratch_buf_eq, hk.extend_stk_eq, hk.red_refs_eq, hk.delayed_eq, hk.watch_stk_eq, ha]
-    repeat rw [ptr_add_assoc_ofNat]
-    congr 2; omega
-  have hfb_ge : 1472 ≤ fullFixedBytes h.max_vars.toNat := by
-    unfold fullFixedBytes; omega
-  have hsz := hk.hsize
-  have hfit := hk.hp_fit
-  have hg_to : h.glue_used.toNat = hp.toNat + (fullFixedBytes h.max_vars.toNat - 320) := by
-    rw [hg]; exact bitvec_toNat_add_ofNat (by omega)
-  have hs_to : h.scratch_buf.toNat = hp.toNat + (fullFixedBytes h.max_vars.toNat +
-      4 * h.arena_cap.toNat + 4 * h.wcap.toNat + 12 * h.delayed_cap.toNat +
-      4 * h.red_cap.toNat + 4 * h.extend_cap.toNat) := by
-    rw [hs]; exact bitvec_toNat_add_ofNat (by omega)
-  refine ⟨hg, ha, hs, by omega, by omega, by omega, by omega⟩
+  have := hk.hsize; have := hk.hp_fit; have := hk.ptrs_eq
+  have := hk.watch_stk_eq; have := hk.delayed_eq; have := hk.red_refs_eq
+  have := hk.extend_stk_eq; have := hk.scratch_buf_eq
+  unfold initPtrsUpd fullFixedBytes at *; grind
 
 private theorem kittenWorkMem_geom {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
     (hk : KittenHdrOk h hp avail maxV) :
@@ -186,22 +142,7 @@ private theorem kittenWorkMem_geom {h : FullHdr} {hp : BitVec 64} {avail maxV : 
     h.glue_used.toNat + 256 ≤ h.scratch_buf.toNat ∧
     h.scratch_buf.toNat + d3 ≤ hp.toNat + avail ∧
     d3 ≤ 2 ^ 64 ∧ avail - 1152 ≤ 2 ^ 64 := by
-  obtain ⟨_, _, _, hb1, hb2, hb3, _⟩ := kittenHdrOk_bounds hk
-  have hfit := hk.hp_fit
-  have hav := hk.avail_ge
-  have hp1_eq : (hp + 1152#64) + BitVec.ofNat 64 (h.glue_used.toNat - (hp.toNat + 1152)) =
-      h.glue_used := by
-    apply BitVec.eq_of_toNat_eq
-    have hhp1 : (hp + 1152#64).toNat = hp.toNat + 1152 :=
-      bitvec_toNat_add_ofNat (by omega)
-    rw [bitvec_toNat_add_ofNat (by omega), hhp1]; omega
-  have hg2_eq : (h.glue_used + 256#64) +
-      BitVec.ofNat 64 (h.scratch_buf.toNat - (h.glue_used.toNat + 256)) = h.scratch_buf := by
-    apply BitVec.eq_of_toNat_eq
-    have hg1 : (h.glue_used + 256#64).toNat = h.glue_used.toNat + 256 :=
-      bitvec_toNat_add_ofNat (by omega)
-    rw [bitvec_toNat_add_ofNat (by omega), hg1]; omega
-  exact ⟨by omega, hp1_eq, hg2_eq, hb2, hb3, by omega, by omega⟩
+  have := kittenHdrOk_bounds hk; have := hk.hp_fit; have := hk.avail_ge; grind
 
 /-- Split `region (hp + 1152#64) (avail - 1152)` into `kittenWorkMem h hp avail gu scr`. -/
 public theorem region_split_kittenWorkMem {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}

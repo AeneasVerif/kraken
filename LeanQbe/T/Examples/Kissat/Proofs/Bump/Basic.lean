@@ -56,28 +56,26 @@ open LeanQbe.T.Examples.Kissat.Spec.Bump
 
 public theorem bv32_setWidth64_toNat (x : BitVec 32) :
     (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+  grind
 
 public theorem bv64_shl1_toNat {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm, Nat.mod_eq_of_lt h]
+  grind
 
 public theorem bv64_shl1_bv_toNat {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
     (x <<< 1#64).toNat = 2 * x.toNat :=
   bv64_shl1_toNat h
 
 public theorem bv32_ushr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  have h : x >>> 1#32 = x >>> (1 : Nat) := rfl
-  rw [h, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  grind
 
 public theorem bv64_add1_toNat {x y : BitVec 64} (h : x.toNat < y.toNat) :
     (x + 1#64).toNat = x.toNat + 1 := by
-  have := y.isLt
-  bv_omega
+  grind
 
 public theorem bv64_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) :
     (x - 1#64).toNat = x.toNat - 1 := by
-  bv_omega
+  grind
 
 public theorem list_getElem_idx_eq {α : Type _} (xs : List α) {i j : Nat}
     (h : i = j) (hi : i < xs.length) (hj : j < xs.length) :

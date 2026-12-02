@@ -6,7 +6,7 @@ public import LeanQbe.T.Bootstrap0.Cert
 /-!
 # Stage-0 Baseline Compiler Syntactic Certs (`LeanQbe/Claims/X64/Bootstrap0.lean`)
 
-**Assurance Level:** **L0 (`compilation_only`)** — syntactic well-formedness, acyclicity, and stack
+**Assurance Level:** **Assembly** (`compilation_only` — syntactic well-formedness, acyclicity, stack
 bounds ONLY (`0` WP, `ModuleOk`, `FnSpec`, or `Eventually` proofs for compiler functions).
 
 ## Plain-English Claim
@@ -25,7 +25,7 @@ C0 runtime = `204` functions total, `0` externs, exit `["lcnf_panic"]`, `nX = 64
   `LinkedCert`, `leanqbe0Mod0`, `leanqbe0Cert`, `leanqbe0LinkedMod`, `leanqbe0LinkedCert`).
 
 ## Explicit Non-Claims / Known Gaps
-* **Separate baseline compiler, `compilation_only` (L0)**: `leanqbe0Mod0` compiles `leanqbe0Compile`
+* **Separate baseline compiler (`compilation_only`)**: `leanqbe0Mod0` compiles `leanqbe0Compile`
   (NOT WS1 `compileModule`), with ZERO `ModuleOk`/`FnSpec`/`Eventually` proof for any of its `124`
   compiler functions; `rtC0Core` runtime `FnSpec`s live in `LcnfRuntime.lean`, NOT here.
 * **Extraction boundary & separate Stage-B/C**: LCNF-to-IR lowering (`splice_lcnf_tflat!`) IS

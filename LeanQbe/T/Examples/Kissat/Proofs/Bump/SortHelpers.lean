@@ -44,26 +44,12 @@ open LeanQbe.T LeanQbe.T.ProofUtil
 @[expose] public def unpackPairs32 (xs : List (BitVec 64)) : List (BitVec 32) :=
   List.flatMap (fun (x : BitVec 64) => [x.setWidth 32, (x >>> 32).setWidth 32]) xs
 
-private theorem bv32_getLsbD_ge (v : BitVec 32) {k : Nat} (hk : 32 ≤ k) :
-    v.getLsbD k = false :=
-  Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right (by omega) hk))
-
-private theorem setWidth64_getLsbD_hi (lo : BitVec 32) {k : Nat} (hk : 32 ≤ k) :
-    (BitVec.setWidth 64 lo).getLsbD k = false := by
-  rw [BitVec.getLsbD_setWidth]
-  by_cases hlt : k < 64
-  · simp [hlt, bv32_getLsbD_ge lo hk]
-  · simp [hlt]
-
 public theorem packPair64_shr32 (lo hi : BitVec 32) :
     (packPair64 lo hi) >>> 32 = BitVec.setWidth 64 hi := by
   unfold packPair64
   apply BitVec.eq_of_getLsbD_eq
   intro i hi_lt
-  rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, setWidth64_getLsbD_hi lo (by omega)]
-  by_cases hi32 : i < 32
-  · simp [hi32, hi_lt, show 32 + i < 64 by omega, show ¬ (32 + i < 32) by omega]
-  · simp [show ¬ (32 + i < 64) by omega, hi_lt, bv32_getLsbD_ge hi (k := i) (by omega)]
+  grind
 
 public theorem packPair64_lo (lo hi : BitVec 32) : (packPair64 lo hi).setWidth 32 = lo := by
   unfold packPair64
@@ -80,8 +66,7 @@ public theorem packPair64_hi (lo hi : BitVec 32) :
 
 public theorem packPair64_hi_toNat (lo hi : BitVec 32) :
     ((packPair64 lo hi) >>> 32).toNat = hi.toNat := by
-  rw [packPair64_shr32, BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt (Nat.lt_trans hi.isLt (by decide))]
+  rw [packPair64_shr32]; grind
 
 public theorem packPairs64_length (xs : List (BitVec 32)) :
     (packPairs64 xs).length = xs.length / 2 := by
@@ -117,12 +102,7 @@ public theorem packPairs64_unpackPairs32 (xs : List (BitVec 64)) :
   | nil => simp [unpackPairs32, packPairs64]
   | cons x xs ih =>
     have hx : packPair64 (x.setWidth 32) ((x >>> 32).setWidth 32) = x := by
-      unfold packPair64
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi_lt
-      by_cases hi32 : i < 32
-      · simp [hi32, hi_lt]
-      · simp [hi32, show 32 ≤ i by omega, show i - 32 < 32 by omega, hi_lt]
+      unfold packPair64; apply BitVec.eq_of_getLsbD_eq; intro i hi_lt; grind
     have hu : unpackPairs32 (x :: xs) =
         [x.setWidth 32, (x >>> 32).setWidth 32] ++ unpackPairs32 xs := rfl
     rw [hu]
@@ -130,32 +110,12 @@ public theorem packPairs64_unpackPairs32 (xs : List (BitVec 64)) :
 
 private theorem int_take32_toInt (x : BitVec 64) :
     Int.take x.toInt 32 = Int.take (x.setWidth 32).toInt 32 := by
-  dsimp only [Int.take]
-  have h1 : x.toInt % (2 : Int) ^ 32 = ((x.toNat % 2 ^ 32 : Nat) : Int) := by
-    simp only [BitVec.toInt_eq_toNat_cond]
-    split <;> omega
-  have h2 : (x.setWidth 32).toInt % (2 : Int) ^ 32 = ((x.toNat % 2 ^ 32 : Nat) : Int) := by
-    simp only [BitVec.toInt_eq_toNat_cond, BitVec.toNat_setWidth]
-    split <;> omega
-  rw [h1, h2]
+  dsimp only [Int.take]; grind
 
 private theorem int_div4_take32_toInt (x : BitVec 64) :
     Int.take ((((x.toInt / 256) / 256) / 256) / 256) 32 =
       Int.take ((x >>> 32).setWidth 32).toInt 32 := by
-  dsimp only [Int.take]
-  have hdiv : (((x.toInt / 256) / 256) / 256) / 256 = x.toInt / (2 : Int) ^ 32 := by omega
-  rw [hdiv]
-  have hx : x.toInt / (2 : Int) ^ 32 % (2 : Int) ^ 32 =
-      ((x.toNat / 2 ^ 32 % 2 ^ 32 : Nat) : Int) := by
-    simp only [BitVec.toInt_eq_toNat_cond]
-    split <;> omega
-  have hy : ((x >>> 32).setWidth 32).toInt % (2 : Int) ^ 32 =
-      ((x.toNat / 2 ^ 32 % 2 ^ 32 : Nat) : Int) := by
-    simp only [BitVec.toInt_eq_toNat_cond, BitVec.toNat_setWidth, BitVec.toNat_ushiftRight]
-    have hlt : x.toNat / 2 ^ 32 < 2 ^ 32 := by have := x.isLt; omega
-    rw [Nat.mod_eq_of_lt hlt]
-    split <;> omega
-  rw [hx, hy]
+  dsimp only [Int.take]; grind
 
 private theorem int_toBytes_8_split (v : Int) :
     Int.toBytes 8 v = Int.toBytes 4 v ++ Int.toBytes 4 ((((v / 256) / 256) / 256) / 256) := by
@@ -169,19 +129,11 @@ private theorem toBits_i32_eq (x : BitVec 32) : toBits (t := i32) x = x := by
 
 private theorem sw_toBits_i64_eq (x : BitVec 64) :
     BitVec.setWidth (8 * i64.bytes) (toBits i64 x) = x := by
-  apply BitVec.eq_of_toNat_eq
-  rw [toBits_i64_eq, BitVec.toNat_setWidth]
-  have hx : x.toNat < 2 ^ (8 * i64.bytes) := by
-    rw [show i64.bytes = 8 from rfl]; exact x.isLt
-  exact Nat.mod_eq_of_lt hx
+  rw [toBits_i64_eq]; grind
 
 private theorem sw_toBits_i32_eq (x : BitVec 32) :
     BitVec.setWidth (8 * i32.bytes) (toBits i32 x) = x := by
-  apply BitVec.eq_of_toNat_eq
-  rw [toBits_i32_eq, BitVec.toNat_setWidth]
-  have hx : x.toNat < 2 ^ (8 * i32.bytes) := by
-    rw [show i32.bytes = 4 from rfl]; exact x.isLt
-  exact Nat.mod_eq_of_lt hx
+  rw [toBits_i32_eq]; grind
 
 private theorem bytesOf_i64_cons (x : BitVec 64) (xs : List (BitVec 64)) :
     bytesOf (t := i64) (x :: xs) = Int.toBytes 8 x.toInt ++ bytesOf (t := i64) xs := by
@@ -376,11 +328,7 @@ public theorem copy_ana_step {ana3 : List (BitVec 32)} {s_list : List (BitVec 64
   ((x >>> shift) &&& 255#64).toNat
 
 public theorem rdxBkt_lt (shift : Nat) (x : BitVec 64) : rdxBkt shift x < 256 := by
-  unfold rdxBkt
-  have h1 : (((x >>> shift) &&& 255#64).toNat) ≤ 255 := by
-    rw [BitVec.toNat_and, show (255#64 : BitVec 64).toNat = 255 from rfl]
-    exact Nat.le_trans (Nat.and_le_right) (by decide)
-  omega
+  unfold rdxBkt; grind
 
 @[expose] public def rdxSeen (shift : Nat) (s_arr : List (BitVec 64)) (k b : Nat) : Nat :=
   ((s_arr.take k).filter (fun x => rdxBkt shift x == b)).length
@@ -647,9 +595,7 @@ public theorem rdx_hist_step_inv {shift i n : Nat} {s_list : List (BitVec 64)}
     simpa [List.getElem?_eq_getElem hbvi_c4] using h1
   have hcb_p1 : ((cnt4[bvi.toNat]'hbvi_c4) + 1#32).toNat =
       (cnt4[bvi.toNat]'hbvi_c4).toNat + 1 := by
-    have hseen_le := rdxSeen_le_self shift s_list i bvi.toNat
-    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, hcb_val,
-      Nat.mod_eq_of_lt (by omega)]
+    have := rdxSeen_le_self shift s_list i bvi.toNat; grind
   rw [rdxSeen_succ shift s_list hi_sl k]
   by_cases hkb : k = bvi.toNat
   · subst hkb
@@ -704,9 +650,7 @@ public theorem rdx_scatter_step_inv {shift i n : Nat} {s_list d_list6 : List (Bi
     omega
   refine ⟨by omega, ?_, ?_⟩
   · intro k hk
-    have hpp1 : (p32 + 1#32).toNat = p32.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
+    have hpp1 : (p32 + 1#32).toNat = p32.toNat + 1 := by grind
     rw [rdxSeen_succ shift s_list hi_sl k]
     by_cases hkb : k = bvi.toNat
     · subst hkb

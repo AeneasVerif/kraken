@@ -9,12 +9,13 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 
 /-!
 # Pure LRAT Checker Stream Bounds & Soundness (`LratBytes.Proofs.Lib.CheckSound`)
 
 Proves stream-length/fuel-irrelevance helpers, `RupSoundHyp`, `runLratCheckBytes_sound_of`,
-and `runLratCheckBytes_sound`.
+and `runLratCheckBytes_sound` for full LRAT (RUP + RAT + deletion).
 -/
 
 set_option autoImplicit false
@@ -185,8 +186,8 @@ public theorem checkPrfAux_fuel_irrel {f1 f2 mv nc poolRem : Nat}
           dsimp only; rcases heq2 : readAddLitsPure mv poolRem bs2 with _ | ⟨clits, poolRem', bs3⟩
           · rfl
           dsimp only; have hlt2 := readAddLitsPure_lt heq2
-          rcases heq3 : rupCheckPure mv (uid / 2) clits table bs3 with _ | bs4; · rfl
-          dsimp only; have hlt3 := rupCheckPure_lt heq3
+          rcases heq3 : clauseCheckPure mv (uid / 2) clits table bs3 with _ | bs4; · rfl
+          dsimp only; have hlt3 := clauseCheckPure_lt heq3
           split <;> first | rfl | exact ih (by omega) (by omega)
         · by_cases h100 : (tag == 100) = true <;>
             simp only [h100, Bool.false_eq_true, ↓reduceIte]
@@ -258,31 +259,38 @@ private theorem foldl_mem_entails {clauses : List (List (BitVec 64))} {F : CNF N
         (entailsClause_add_self F (toClause lits))
     · exact ih htl
 
-private theorem tableSound_set_none {mv : Nat} {F : CNF Nat}
-    {table : List (Option (List (BitVec 64)))} (ht : TableSound mv F table) (did : Nat) :
-    TableSound mv F (table.set did none) := by
-  intro i lits hi
-  by_cases h : i = did
-  · subst h; by_cases hlt : i < table.length <;> simp_all
-  · rw [List.getElem?_set_ne (Ne.symm h)] at hi; exact ht i lits hi
+private abbrev TableValid (mv : Nat) (table : List (Option (List (BitVec 64)))) : Prop :=
+  (∀ alits, table[0]? ≠ some (some alits)) ∧
+  ∀ (i : Nat) (lits : List (BitVec 64)), table[i]? = some (some lits) →
+    ∀ x ∈ lits, IsValidLit mv x
 
-private theorem tableSound_set_some {mv : Nat} {F : CNF Nat}
-    {table : List (Option (List (BitVec 64)))} (ht : TableSound mv F table) (id : Nat)
-    {clits : List (BitVec 64)} (hval : ∀ x ∈ clits, IsValidLit mv x)
-    (hent : CNF.EntailsClause F (toClause clits)) :
-    TableSound mv F (table.set id (some clits)) := by
-  intro i lits hi
-  by_cases h : i = id
-  · subst h; by_cases hlt : i < table.length
-    · rw [List.getElem?_set_self hlt] at hi; cases hi; exact ⟨hval, hent⟩
-    · rw [List.getElem?_eq_none (by rw [List.length_set]; omega)] at hi; nomatch hi
-  · rw [List.getElem?_set_ne (Ne.symm h)] at hi; exact ht i lits hi
+private theorem tableValid_set_none {mv : Nat} {table : List (Option (List (BitVec 64)))}
+    (ht : TableValid mv table) (did : Nat) : TableValid mv (table.set did none) := by
+  refine ⟨fun alits h0 => ?_, fun i lits hi => ?_⟩
+  · by_cases hz : 0 = did
+    · subst hz; by_cases hlt : 0 < table.length <;> simp_all
+    · rw [List.getElem?_set_ne (Ne.symm hz)] at h0; exact ht.1 alits h0
+  · by_cases h : i = did
+    · subst h; by_cases hlt : i < table.length <;> simp_all
+    · rw [List.getElem?_set_ne (Ne.symm h)] at hi; exact ht.2 i lits hi
 
-private theorem initClauseTable_sound {mv cap : Nat} {clauses : List (List (BitVec 64))}
+private theorem tableValid_set_some {mv : Nat} {table : List (Option (List (BitVec 64)))}
+    (ht : TableValid mv table) {id : Nat} (hid_pos : 0 < id)
+    {clits : List (BitVec 64)} (hval : ∀ x ∈ clits, IsValidLit mv x) :
+    TableValid mv (table.set id (some clits)) := by
+  refine ⟨fun alits h0 => ?_, fun i lits hi => ?_⟩
+  · rw [List.getElem?_set_ne (by omega)] at h0; exact ht.1 alits h0
+  · by_cases h : i = id
+    · subst h; by_cases hlt : i < table.length
+      · rw [List.getElem?_set_self hlt] at hi; cases hi; exact hval
+      · rw [List.getElem?_eq_none (by rw [List.length_set]; omega)] at hi; nomatch hi
+    · rw [List.getElem?_set_ne (Ne.symm h)] at hi; exact ht.2 i lits hi
+
+private theorem initClauseTable_valid {mv cap : Nat} {clauses : List (List (BitVec 64))}
     (hvalid : ∀ cl ∈ clauses, ∀ x ∈ cl, IsValidLit mv x) :
-    TableSound mv (clauses.foldl (fun acc lits => acc.add (toClause lits)) CNF.empty)
-      (initClauseTable cap clauses) := by
-  intro i lits hget; unfold initClauseTable at hget
+    TableValid mv (initClauseTable cap clauses) := by
+  refine ⟨fun alits h0 => by simp [initClauseTable] at h0, fun i lits hget => ?_⟩
+  unfold initClauseTable at hget
   cases i with
   | zero => simp at hget
   | succ j =>
@@ -290,33 +298,32 @@ private theorem initClauseTable_sound {mv cap : Nat} {clauses : List (List (BitV
     by_cases hj : j < (clauses.map some).length
     · rw [List.getElem?_append_left hj, List.getElem?_eq_getElem hj, List.getElem_map] at hget
       simp only [Option.some.injEq] at hget; subst hget
-      have hj' : j < clauses.length := by simpa using hj
-      exact ⟨hvalid _ (List.getElem_mem hj'), foldl_mem_entails (List.getElem_mem hj')⟩
+      exact hvalid _ (List.getElem_mem (by simpa using hj))
     · grind
 
-private theorem delLoopAux_sound {fuel cap mv : Nat} {F : CNF Nat}
+private theorem delLoopAux_valid_entails {fuel cap mv : Nat}
     {table table' : List (Option (List (BitVec 64)))} {bs bs' : List UInt8}
-    (ht : TableSound mv F table) (h : delLoopAux fuel cap table bs = some (table', bs')) :
-    TableSound mv F table' := by
+    (ht : TableValid mv table) (h : delLoopAux fuel cap table bs = some (table', bs')) :
+    TableValid mv table' ∧ (tableToCnf table).Entails (tableToCnf table') := by
   induction fuel generalizing table bs with
   | zero => rw [delLoopAux.eq_1] at h; nomatch h
   | succ fuel ih =>
     rw [delLoopAux.eq_2] at h; split at h; · contradiction
-    · cases h; exact ht
+    · cases h; exact ⟨ht, CNF.entails_refl _⟩
     · split at h <;> try contradiction
       dsimp only at h; split at h <;> try contradiction
       split at h <;> try contradiction
-      exact ih (tableSound_set_none ht _) h
+      obtain ⟨ht', hent'⟩ := ih (tableValid_set_none ht _) h
+      exact ⟨ht', CNF.entails_trans (tableToCnf_set_none_entails table _) hent'⟩
 
-private theorem unsat_of_entails_empty {cnf₀ F : CNF Nat}
-    (hent : cnf₀.Entails F) (hemp : CNF.EntailsClause F (toClause [])) : cnf₀.Unsat := by
+private theorem unsat_of_forall_sat_add_empty {cnf₀ F : CNF Nat}
+    (hsat : ∀ a, cnf₀.Sat a → ∃ a', (F.add (toClause [])).Sat a') : cnf₀.Unsat := by
   rw [CNF.unsat_iff_not_sat]; intro a ha
-  have hc : (toClause []).Sat a :=
-    CNF.entails_clause_def.mp hemp a ((CNF.entails_def cnf₀ F).mp hent a ha)
-  rw [CNF.Clause.sat_def] at hc
-  have hev : CNF.Clause.eval a (toClause []) = false := by
+  obtain ⟨a', ha'⟩ := hsat a ha
+  rw [CNF.sat_def, CNF.eval_add, Bool.and_eq_true] at ha'
+  have hev : CNF.Clause.eval a' (toClause []) = false := by
     rw [show toClause [] = CNF.Clause.empty from CNF.Clause.ext (by simp [toClause])]
-    exact CNF.Clause.eval_empty a
+    exact CNF.Clause.eval_empty a'
   grind
 
 public abbrev RupSoundHyp : Prop :=
@@ -327,12 +334,13 @@ public abbrev RupSoundHyp : Prop :=
       (∀ x ∈ alits, IsValidLit mv x) ∧ CNF.EntailsClause F (toClause alits)) →
     rupCheckPure mv id clits table bs = some bs' → CNF.EntailsClause F (toClause clits)
 
-private theorem checkPrfAux_sound_of (hrup_sound : RupSoundHyp)
+private theorem checkPrfAux_sound_of (hclause_sound : ClauseSoundHyp)
     {fuel mv nc poolRem : Nat} {table : List (Option (List (BitVec 64)))} {bs : List UInt8}
-    {cnf₀ F : CNF Nat} (hmv : mv < dimacsBound) (hent : cnf₀.Entails F)
-    (htable : TableSound mv F table) (hchk : checkPrfAux fuel mv nc poolRem table bs = true) :
+    {cnf₀ : CNF Nat} (hmv : mv < dimacsBound)
+    (hequi : ∀ a, cnf₀.Sat a → ∃ a', (tableToCnf table).Sat a')
+    (htable : TableValid mv table) (hchk : checkPrfAux fuel mv nc poolRem table bs = true) :
     cnf₀.Unsat := by
-  induction fuel generalizing poolRem table bs F with
+  induction fuel generalizing poolRem table bs with
   | zero => rw [checkPrfAux.eq_1] at hchk; cases hchk
   | succ fuel ih =>
     cases bs with
@@ -344,25 +352,47 @@ private theorem checkPrfAux_sound_of (hrup_sound : RupSoundHyp)
         rw [heq_uid] at hchk; dsimp only at hchk
         split at hchk; · cases hchk
         split at hchk; · cases hchk
+        have hid_gt : nc < uid / 2 := by grind
+        have hid_lt : uid / 2 < table.length := by grind
         rcases htbl : table[uid / 2]? with _ | _ | _ <;> rw [htbl] at hchk <;>
           first | cases hchk | dsimp only at hchk
         rcases hread : readAddLitsPure mv poolRem bs2 with _ | ⟨clits, poolRem', bs3⟩
         · rw [hread] at hchk; cases hchk
         rw [hread] at hchk; dsimp only at hchk
         have hclits := readAddLitsPure_valid hmv hread
-        rcases hrup : rupCheckPure mv (uid / 2) clits table bs3 with _ | bs4
+        rcases hrup : clauseCheckPure mv (uid / 2) clits table bs3 with _ | bs4
         · rw [hrup] at hchk; cases hchk
         rw [hrup] at hchk; dsimp only at hchk
-        have hent_cl := hrup_sound hmv hclits (fun aid _ alits hget => htable aid alits hget) hrup
+        have hadd_sat : ∀ a, (tableToCnf table).Sat a →
+            ∃ a', ((tableToCnf table).add (toClause clits)).Sat a' := by
+          refine hclause_sound hmv (Nat.le_of_lt hid_lt) hclits htable.1 ?_ ?_ hrup
+          · intro aid _ alits hget
+            exact ⟨htable.2 aid alits hget, tableToCnf_entailsClause hget⟩
+          · intro c' hc'
+            obtain ⟨dlits, hmem, rfl⟩ := mem_tableToCnf_iff.mp hc'
+            obtain ⟨j, hj, hj_eq⟩ := List.getElem_of_mem hmem
+            have hj' : j < table.length := by simpa using hj
+            exact ⟨j, hj', dlits, by simp [List.getElem?_eq_getElem hj', hj_eq], rfl⟩
+        have hequi_add : ∀ a, cnf₀.Sat a →
+            ∃ a', ((tableToCnf table).add (toClause clits)).Sat a' := by
+          intro a ha
+          obtain ⟨a1, ha1⟩ := hequi a ha
+          exact hadd_sat a1 ha1
         by_cases hemp : clits.isEmpty = true <;>
           simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hchk
-        · exact unsat_of_entails_empty hent (List.isEmpty_iff.mp hemp ▸ hent_cl)
-        · exact ih hent (tableSound_set_some htable (uid / 2) hclits hent_cl) hchk
+        · exact unsat_of_forall_sat_add_empty (List.isEmpty_iff.mp hemp ▸ hequi_add)
+        · refine ih (fun a ha => ?_) (tableValid_set_some htable (by omega) hclits) hchk
+          obtain ⟨a', ha'⟩ := hequi_add a ha
+          exact ⟨a', (CNF.entails_def _ _).mp (tableToCnf_set_some_entails (uid / 2) clits) a' ha'⟩
       · by_cases h100 : (tag == 100) = true <;>
           simp only [h100, Bool.false_eq_true, ↓reduceIte] at hchk
         rcases hdel : delLoopAux (bs1.length + 1) table.length table bs1 with _ | ⟨table', bs2⟩
         · rw [hdel] at hchk; cases hchk
-        rw [hdel] at hchk; dsimp only at hchk; exact ih hent (delLoopAux_sound htable hdel) hchk
+        rw [hdel] at hchk; dsimp only at hchk
+        obtain ⟨htval', hent'⟩ := delLoopAux_valid_entails htable hdel
+        exact ih
+          (fun a ha => let ⟨a', ha'⟩ := hequi a ha; ⟨a', (CNF.entails_def _ _).mp hent' a' ha'⟩)
+          htval' hchk
 
 private theorem parseHeader_bounds {bs : List UInt8} {mv nc : Nat} {rest : List UInt8}
     (h : parseHeader bs = some (mv, nc, rest)) : mv < dimacsBound ∧ nc < dimacsBound := by
@@ -376,7 +406,7 @@ private theorem parseHeader_bounds {bs : List UInt8} {mv nc : Nat} {rest : List 
   dsimp only at h; rcases hnc : parseNat bs6 with _ | ⟨nc', bs7⟩ <;> rw [hnc] at h; · cases h
   rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨parseNat_lt_bound hmv, parseNat_lt_bound hnc⟩
 
-/-- Pure soundness of `runLratCheckBytes` given `parseBodyPure_sound` and `rupCheckPure_sound`. -/
+/-- Pure soundness of `runLratCheckBytes` from `parseBodyPure_sound` and `clauseCheckPure_sound`. -/
 public theorem runLratCheckBytes_sound_of
     (hbody_sound : ∀ {cnfBytes bodyRest : List UInt8} {mv nc poolInts poolRem' : Nat}
       {clauses : List (List (BitVec 64))},
@@ -385,7 +415,7 @@ public theorem runLratCheckBytes_sound_of
       parseDimacs cnfBytes =
         some (clauses.foldl (fun c lits => c.add (toClause lits)) CNF.empty) ∧
       clauses.length = nc ∧ (∀ cl ∈ clauses, ∀ x ∈ cl, IsValidLit mv x))
-    (hrup_sound : RupSoundHyp) {cnfBytes prfBytes : List UInt8} {work_len : Nat}
+    (hclause_sound : ClauseSoundHyp) {cnfBytes prfBytes : List UInt8} {work_len : Nat}
     (hrun : runLratCheckBytes cnfBytes prfBytes work_len = true) :
     ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat := by
   unfold runLratCheckBytes at hrun; split at hrun; · cases hrun
@@ -403,13 +433,14 @@ public theorem runLratCheckBytes_sound_of
     rw [hbody] at hrun; · cases hrun
   dsimp only at hrun
   obtain ⟨hdimacs, _, hcl_valid⟩ := hbody_sound hhdr hmv hbody
-  exact ⟨_, hdimacs, checkPrfAux_sound_of hrup_sound hmv (CNF.entails_refl _)
-    (initClauseTable_sound hcl_valid) hrun⟩
+  refine ⟨_, hdimacs, checkPrfAux_sound_of hclause_sound hmv (fun a ha => ?_)
+    (initClauseTable_valid hcl_valid) hrun⟩
+  exact ⟨a, (CNF.entails_def _ _).mp (initClauseTable_entails _ clauses) a ha⟩
 
 /-- Pure soundness of `runLratCheckBytes`. -/
 public theorem runLratCheckBytes_sound {cnfBytes prfBytes : List UInt8} {work_len : Nat}
     (hrun : runLratCheckBytes cnfBytes prfBytes work_len = true) :
     ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat :=
-  runLratCheckBytes_sound_of (@parseBodyPure_sound) (@rupCheckPure_sound) hrun
+  runLratCheckBytes_sound_of (@parseBodyPure_sound) (@clauseCheckPure_sound) hrun
 
 end LeanQbe.T.Examples.LratBytes

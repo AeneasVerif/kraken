@@ -193,11 +193,7 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
                               (BitVec.ofNat 64 (kittenMaxVars h0.scratch_cap.toNat)) <<< 1#32) <
                             4192#32) := by
                           have h1 : ¬ ((1280 + (mv_s <<< 1).toNat) % 2 ^ 32 < 4192) := hc
-                          intro hlt
-                          have hlt_n : (1280#32 + (mv_s <<< 1#32)).toNat < 4192 := hlt
-                          rw [BitVec.toNat_add,
-                            show (1280#32 : BitVec 32).toNat = 1280 from rfl] at hlt_n
-                          exact h1 hlt_n
+                          change ¬ (1280#32 + (mv_s <<< 1#32)).toNat < 4192; grind
                         rcases fb_maxv_props hmv_ne' hk6_nlt with
                           ⟨hmin, hmv_nat, _, _, hL_base⟩
                         dsimp only
@@ -274,18 +270,14 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hmv_lt65 : h0.max_vars.toNat < 65535 := by
-                    have h1 : h0.max_vars.toNat < 65535 := hc
-                    exact h1
+                  have hmv_lt65 : h0.max_vars.toNat < 65535 := hc
                   have htr : (BitVec.truncate 32 h0.max_vars).toNat = h0.max_vars.toNat := by
-                    rw [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth,
-                      Nat.mod_eq_of_lt (by omega)]
+                    grind [BitVec.truncate_eq_setWidth]
                   exact ⟨by rw [htr]; exact Nat.le_refl _, by rw [htr]; omega, rfl⟩
               · ftactic =>
                   have hmv_ge : 65535 ≤ h0.max_vars.toNat := by
-                    have h1 : ¬ h0.max_vars.toNat < 65535 := hc
-                    omega
-                  exact ⟨by change 65535 ≤ h0.max_vars.toNat; exact hmv_ge, by decide, rfl⟩
+                    have h1 : ¬ h0.max_vars.toNat < 65535 := hc; omega
+                  exact ⟨hmv_ge, by decide, rfl⟩
 
 /-- Canonical unframed WP proof of `kissat_def_certify_unit` against
 `Spec.Definition.defCertifyUnitSpec` and `Proofs.Definition.Deps.assignAtLevel0Spec`. -/

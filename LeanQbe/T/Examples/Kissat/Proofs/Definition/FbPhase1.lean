@@ -463,10 +463,7 @@ public theorem fb_phase1_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           have hk_lt : k1.toNat < sz.toNat := by assumption
           have hk1 : (k1 + 1#32).toNat = k1.toNat + 1 := fb_add1_toNat hk_lt (by omega)
           have ha_add : (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k1).toNat =
-              w.toNat + 3 + k1.toNat := by
-            rw [BitVec.toNat_add, BitVec.toNat_add, fb_zext32_toNat, fb_zext32_toNat,
-              show (3#64 : BitVec 64).toNat = 3 from rfl,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+              w.toNat + 3 + k1.toNat := by grind
           have ha_idx : ((BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k1) * 4#64).toNat / 4 =
               w.toNat + 3 + k1.toNat := by
             rw [fb_mul4_div4 _ (by rw [ha_add]; omega), ha_add]
@@ -508,16 +505,10 @@ public theorem fb_phase1_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               intro Js_866 hJs_866
               have hlit_ar_eq :
                   ar[(w.toNat + 3 + k1.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                    rw [Nat.mod_eq_of_lt (by omega : w.toNat + 3 + k1.toNat < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by decide : 4 < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by omega : (w.toNat + 3 + k1.toNat) * 4 < 2 ^ 64),
-                      Nat.mul_div_cancel _ (by decide)]
-                    exact ha_lt) = lit_k := by
-                dsimp only [lit_k]; congr 1
-                rw [Nat.mod_eq_of_lt (by omega : w.toNat + 3 + k1.toNat < 2 ^ 64),
-                  Nat.mod_eq_of_lt (by decide : 4 < 2 ^ 64),
-                  Nat.mod_eq_of_lt (by omega : (w.toNat + 3 + k1.toNat) * 4 < 2 ^ 64),
-                  Nat.mul_div_cancel _ (by decide)]
+                    have : (w.toNat + 3 + k1.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
+                        w.toNat + 3 + k1.toNat := by grind
+                    omega) = lit_k := by
+                dsimp only [lit_k]; congr 1; grind
               have hvl_lt : lit_k.toNat < vals.length := by omega
               have hval_get : vals[lit_k.toNat]'hvl_lt = vals[lit_k.toNat]?.getD 0#8 := by
                 rw [List.getElem?_eq_getElem hvl_lt, Option.getD_some]
@@ -564,9 +555,7 @@ public theorem fb_phase1_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       · ftactic =>
                           have hu1 : (u1 + 1#32).toNat = u1.toNat + 1 :=
                             fb_add1_toNat (by omega : u1.toNat < sz.toNat) (by omega)
-                          have hlv : (lit_k >>> 1#32).toNat = lit_k.toNat / 2 := by
-                            change (lit_k >>> 1).toNat = lit_k.toNat / 2
-                            rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                          have hlv : (lit_k >>> 1#32).toNat = lit_k.toNat / 2 := by grind
                           have htm_lk : lit_k.toNat / 2 < tmk1.length := by omega
                           refine wp_join_group (ts := [i32, Ty.bool])
                             (fun pl4 m' => ∃ wsort' tmk' : List (BitVec 32),
@@ -628,11 +617,8 @@ public theorem fb_phase1_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                                   (by omega : lit_k.toNat / 2 < h.cur_vars.toNat)
                                   htmk_z hws_nv htm_lk (by omega)
                                 have hbv1 : BitVec.ofNat 32 (lit_k.toNat / 2) = lit_k >>> 1 := by
-                                  apply BitVec.eq_of_toNat_eq
-                                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hlv_eq]
-                                have hbv2 : BitVec.ofNat 32 (nv1.toNat + 1) = nv1 + 1#32 := by
-                                  apply BitVec.eq_of_toNat_eq
-                                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hnv1]
+                                  grind
+                                have hbv2 : BitVec.ofNat 32 (nv1.toNat + 1) = nv1 + 1#32 := by grind
                                 rw [hbv1, hbv2] at hstep
                                 have hlit_ar_eq2 :
                                     ar[((BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k1) *
@@ -822,9 +808,7 @@ private theorem fb_phase1_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hlv : (bl >>> 1#32).toNat = bl.toNat / 2 := by
-                change (bl >>> 1).toNat = bl.toNat / 2
-                rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+              have hlv : (bl >>> 1#32).toNat = bl.toNat / 2 := by grind
               have htm_bl : bl.toNat / 2 < tmk.length := by omega
               refine wp_join_group (ts := [i32, Ty.bool])
                 (fun pl4 m' => ∃ wsort' tmk' : List (BitVec 32),
@@ -870,12 +854,8 @@ private theorem fb_phase1_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       (by omega : nv1.toNat < 2 * h.cur_vars.toNat)
                       (by omega : bl.toNat / 2 < h.cur_vars.toNat)
                       htmk_z hws_nv htm_bl (by omega)
-                    have hbv1 : BitVec.ofNat 32 (bl.toNat / 2) = bl >>> 1 := by
-                      apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hlv_eq]
-                    have hbv2 : BitVec.ofNat 32 (nv1.toNat + 1) = nv1 + 1#32 := by
-                      apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hnv1]
+                    have hbv1 : BitVec.ofNat 32 (bl.toNat / 2) = bl >>> 1 := by grind
+                    have hbv2 : BitVec.ofNat 32 (nv1.toNat + 1) = nv1 + 1#32 := by grind
                     rw [hbv1, hbv2] at hstep
                     have hpk1' : pk1 = wsort.set nv1.toNat (bl >>> 1) := hpk1
                     have hpk2' : pk2 = tmk.set (bl.toNat / 2) (nv1 + 1#32) := by
@@ -964,13 +944,9 @@ private theorem fb_phase1_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
       mv_s unit v24 nv1 j1 w false L25 Js_446) m := by
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have har_lt : h.arena_cap.toNat < 2 * dimacsBound := hb.arena_cap_lt
-  have hw2_add : (BitVec.setWidth 64 w + 2#64).toNat = w.toNat + 2 := by
-    have := hcl.1
-    rw [BitVec.toNat_add, fb_zext32_toNat, show (2#64 : BitVec 64).toNat = 2 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hw2_add : (BitVec.setWidth 64 w + 2#64).toNat = w.toNat + 2 := by have := hcl.1; grind
   have hw2_idx : ((BitVec.setWidth 64 w + 2#64) * 4#64).toNat / 4 = w.toNat + 2 := by
-    have := hcl.1
-    rw [fb_mul4_div4 _ (by rw [hw2_add]; omega), hw2_add]
+    have := hcl.1; grind
   have hw2_lt : w.toNat + 2 < ar.length := by have := hcl.1; omega
   unfold fbPhase1LargeBranchExpr
   sym =>
@@ -1202,12 +1178,9 @@ public theorem fb_phase1_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hoff_add : (side_off + j1).toNat = side_off.toNat + j1.toNat := by
-                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                have hoff_add : (side_off + j1).toNat = side_off.toNat + j1.toNat := by grind
                 have hoff_idx : (BitVec.setWidth 64 (side_off + j1) * 4#64).toNat / 4 =
-                    side_off.toNat + j1.toNat := by
-                  rw [fb_mul4_div4 _ (by rw [fb_zext32_toNat, hoff_add]; omega),
-                    fb_zext32_toNat, hoff_add]
+                    side_off.toNat + j1.toNat := by grind
                 have hscr_o : side_off.toNat + j1.toNat < scr.length := by omega
                 let w := scr[side_off.toNat + j1.toNat]'hscr_o
                 have hw_get : scr[side_off.toNat + j1.toNat]?.getD 0#32 = w := by

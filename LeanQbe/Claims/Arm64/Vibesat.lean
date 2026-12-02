@@ -6,8 +6,8 @@ public import LeanQbe.T.Examples.Vibesat.Link.Arm64
 /-!
 # Verified Wasm-Accelerated Vibesat UNSAT Solver on AAPCS64 (`LeanQbe/Claims/Arm64/Vibesat.lean`)
 
-**Assurance Level:** **L2 parametric (16 undischarged guest hypotheses)** for arbitrary-`Host`
-theorems; **L2 fixed-layout (`vibesatClosedHost`)** for closed/run theorems.
+**Assurance Level:** **Assembly** (guest-parametric with 16 undischarged guest hypotheses for
+arbitrary-`Host` theorems; fixed-layout `vibesatClosedHost` for closed/run theorems).
 
 ## Plain-English Claim
 `vibesatHostInlMod` (`436` C0 functions = `413` frozen Kissat leaf functions, `18` `XorGaussWasm`

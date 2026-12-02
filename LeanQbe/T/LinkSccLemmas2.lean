@@ -53,7 +53,8 @@ private theorem compileModuleRec_disjoint' {I : Isa} {lt : LegalTarget} {raBytes
 /-- **Main SCC-linking theorem:** well-founded index-parameterized linking over any `CompiledRec`
 certificate and compatible host `h`, for any `i : ι` whose stack budget fits within `maxBound`
 and `2 ^ 64`. -/
-theorem link_scc_compiled {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_compiled {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -85,7 +86,8 @@ theorem link_scc_compiled {ι : Type} (idx : RecIdx ι) {T : Target} {lt : Legal
 
 /-- Specialization of `link_scc_compiled` when `idx.depth i ≤ fuel`, automatically discharging
 stack bounds from `M : CompiledRec`. -/
-theorem link_scc_compiled_le {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_compiled_le {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -109,7 +111,8 @@ theorem link_scc_compiled_le {ι : Type} (idx : RecIdx ι) {T : Target} {lt : Le
     (M.boundAt_le_max hi) (M.total_ra_le_at hi)
 
 /-- Specialization of `link_scc_compiled` to `M.host` with `extCallees = []`. -/
-theorem link_scc_compiled_host {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_compiled_host {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -129,7 +132,8 @@ theorem link_scc_compiled_host {ι : Type} (idx : RecIdx ι) {T : Target} {lt : 
 
 /-- Source-level specialization of `link_scc_compiled_host` when `lt.legalSig` fixes
 `(f.as, f.rs)`. -/
-theorem link_scc_compiled_src {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_compiled_src {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -149,7 +153,8 @@ theorem link_scc_compiled_src {ι : Type} (idx : RecIdx ι) {T : Target} {lt : L
   ⟨hd, fnSpec_of_legalEnv_onlyFn has hbs hs⟩
 
 /-- Non-exiting source-level specialization of `link_scc_compiled_src`. -/
-theorem link_scc_compiled_src_noExit {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_compiled_src_noExit {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -171,7 +176,8 @@ theorem link_scc_compiled_src_noExit {ι : Type} (idx : RecIdx ι) {T : Target} 
 
 /-- **Static-budget export theorem:** packages all indices `i : ι` with `idx.depth i ≤ fuel`
 into `Env.exportScc idx Γrec fuel` at uniform stack bound `M.baseBound + fuel * M.stepBound`. -/
-theorem link_scc_export {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_export {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -210,7 +216,8 @@ theorem link_scc_export {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTa
 
 /-- `Env.restrict`-shaped variant of `link_scc_export` ready to satisfy `hext` for downstream
 outer SCCs or acyclic callers. -/
-theorem link_scc_export_restrict {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_export_restrict {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -240,7 +247,8 @@ theorem link_scc_export_restrict {ι : Type} (idx : RecIdx ι) {T : Target} {lt 
   exact ⟨f.as, f.rs, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, rfl, rfl, rfl, hΓ⟩
 
 /-- Specialization of `link_scc_export` to `M.host` with `extCallees = []`. -/
-theorem link_scc_export_host {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_export_host {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -257,7 +265,8 @@ theorem link_scc_export_host {ι : Type} (idx : RecIdx ι) {T : Target} {lt : Le
 
 /-- Source-level specialization of `link_scc_export_host` when `lt.legalSig` fixes
 `(f.as, f.rs)` and `Env.exportScc` ignores exit continuations. -/
-theorem link_scc_export_src_noExit {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem link_scc_export_src_noExit {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -276,7 +285,7 @@ theorem link_scc_export_src_noExit {ι : Type} (idx : RecIdx ι) {T : Target} {l
 
 /-- Recover `LinkRec.link_rec_compiled` cleanly as the `ι := Nat, lt := (· < ·), depth := id`
 (`natRecIdx`) instance of `link_scc_compiled`. -/
-theorem link_rec_of_scc {T : Target} {lt : LegalTarget}
+theorem link_rec_of_scc {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)

@@ -11,11 +11,8 @@ meta import LeanQbe.T.Native.NatBytes
 Exercises:
 1. `#guard` unit tests on length-sentineled `Nat` encoding/decoding, trailing-zero sensitivity,
    invalid sentinel rejection, `getByte` bounds, and `encodeByteArray`/`decodeByteArray`.
-2. `#assert_std3` audits on all headline `NatBytes` bijection, kernel-shift, and nondeterminism
-   theorems.
-3. Concrete 2-outcome nondeterministic `NatMayReturn` witness test (`0` and `1` simultaneously
-   without contradiction).
-4. Kissat-scale `400 KiB` (`409,600` B) `Expr.lit (.natVal n)` kernel check, AST node count (`1`),
+2. `#assert_std3` audits on all headline `NatBytes` bijection and kernel-shift theorems.
+3. Kissat-scale `400 KiB` (`409,600` B) `Expr.lit (.natVal n)` kernel check, AST node count (`1`),
    `O(N log N)` roundtrip verification, and kernel-fast `shiftRight` length/byte-lookup harness.
 -/
 
@@ -67,26 +64,10 @@ open LeanQbe.T.Native
 #assert_std3 LeanQbe.T.Native.encodeByteArray_eq_encodeBytes
 #assert_std3 LeanQbe.T.Native.decodeByteArray_data_toList
 #assert_std3 LeanQbe.T.Native.decodeByteArray_encodeByteArray
-#assert_std3 LeanQbe.T.Native.post_of_mayReturn
-#assert_std3 LeanQbe.T.Native.nondetCoin_spec
-#assert_std3 LeanQbe.T.Native.nondetCoin_both_outcomes
-#assert_std3 LeanQbe.T.Native.nondetCoin_consistent
-#assert_std3 LeanQbe.T.Native.mayReturn_of_codeImage_returns
+#assert_std3 LeanQbe.T.Native.SizedBytes.toList_length
+#assert_std3 LeanQbe.T.Native.SizedBytes.toList_ofByteArray
 
--- 3. Theorem tests: kernel-fast `shiftRight` + simultaneous 2-outcome nondeterminism
-private theorem shiftRight_cert_test :
-    IsEncodedBytes nondetCoinBlob.code ∧ byteLen nondetCoinBlob.code = 8 :=
-  isEncodedBytes_and_byteLen_iff_shiftRight.mpr (by decide)
-
-private theorem nondet_both_post_test (x : Nat) :
-    (0 = 0 ∨ 0 = 1) ∧ (1 = 0 ∨ 1 = 1) :=
-  let ⟨h0, h1⟩ := nondetCoin_both_outcomes x
-  ⟨post_of_mayReturn (nondetCoin_spec x) h0, post_of_mayReturn (nondetCoin_spec x) h1⟩
-
-#assert_std3 shiftRight_cert_test
-#assert_std3 nondet_both_post_test
-
--- 4. Kissat-scale `400 KiB` (`409,600` B) `Expr.lit (.natVal n)` benchmark & kernel harness
+-- 3. Kissat-scale `400 KiB` (`409,600` B) `Expr.lit (.natVal n)` benchmark & kernel harness
 meta section
 
 open Lean Elab Command Meta

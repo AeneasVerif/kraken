@@ -113,21 +113,7 @@ public theorem kissat_classify_wp_gen (Γ : Env)
       · intro J hJ
         sym =>
           fsteps
-          · ftactic =>
-              refine ⟨Eq.symm ?_, rfl⟩
-              simp only [bigbig, Bool.and_eq_true, BitVec.ult, BitVec.ule, BitVec.toNat_add,
-                BitVec.toNat_mul, decide_eq_true_eq]
-              exact ⟨by assumption, by assumption⟩
-          · ftactic =>
-              refine ⟨Eq.symm ?_, rfl⟩
-              simp only [bigbig, Bool.and_eq_false_iff, BitVec.ult, BitVec.ule, BitVec.toNat_add,
-                BitVec.toNat_mul, decide_eq_false_iff_not]
-              exact Or.inr (by assumption)
-          · ftactic =>
-              refine ⟨Eq.symm ?_, rfl⟩
-              simp only [bigbig, Bool.and_eq_false_iff, BitVec.ult, BitVec.toNat_add,
-                decide_eq_false_iff_not]
-              exact Or.inl (by assumption)
+          all_goals ftactic => refine ⟨by grind [BitVec.ult, BitVec.ule], rfl⟩
 
 /-- WP soundness proof for `kissat_classify`. -/
 public theorem kissat_classify_wp (Γ : Env)

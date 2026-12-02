@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.Examples.CollatzQbeDemo
+import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Native.Spec
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -15,7 +15,7 @@ Verifies:
    `std3` theorems (including `Init` pure helpers `mixHash` / `System.Platform.getNumBits` /
    `String.Internal.append`, polymorphic `List.length_append`, `Classical.em`,
    `LeanQbe.T.Native.CodeImage.post_of_returns`, user `inductive` `ctorIdx` + `BEq`/`DecidableEq`,
-   real `LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec`, and same-file theorems).
+   real `LeanQbe.T.Examples.Native.Collatz.collatz_callSpec`, and same-file theorems).
 2. Adversarial negative cases (via `fail_if_success` and isolated `withoutModifyingEnv` checks):
    - Local hypotheses / section variables (`hasFVar`) in proof term and in expected type.
    - Unresolved expression metavariables (`hasMVar`) and level metavariables (`hasLevelMVar`).
@@ -70,8 +70,8 @@ private theorem sampleOp_neq_witness :
 #assert_std3 List.length_append
 #assert_std3 Classical.em
 #assert_std3 LeanQbe.T.Native.CodeImage.post_of_returns
-#assert_std3 LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec
-#assert_std3 (LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec 6#64 8#64)
+#assert_std3 LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
+#assert_std3 (LeanQbe.T.Examples.Native.Collatz.collatz_callSpec (6 : UInt64) (8 : UInt64))
 #assert_std3 localPureThm
 #assert_std3 localClassicalThm
 #assert_std3 localArraySum_empty
@@ -84,14 +84,14 @@ assert_std3 localClassicalThm
 assert_std3 localArraySum_empty
 assert_std3 sampleOp_ctorIdx_beq_decEq
 assert_std3 sampleOp_neq_witness
-assert_std3 LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec
+assert_std3 LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
 
 -- 2. Tactic mode: positive and direct negative (`FVar` / `MVar`) checks
 private theorem tacticModeChecks (n m : Nat) (hbad : False) : n + m = m + n := by
   assert_std3 Nat.add_comm
   assert_std3 localPureThm
   assert_std3 sampleOp_ctorIdx_beq_decEq
-  assert_std3 LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec
+  assert_std3 LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
   assert_std3 (Nat.add_comm 1 2)
   fail_if_success assert_std3 hbad
   fail_if_success assert_std3 (Nat.add_comm n m)
@@ -155,7 +155,7 @@ private def runAllLoopholeTests : MetaM Unit := do
   checkDeclStd3 ``localArraySum_empty
   checkDeclStd3 ``sampleOp_ctorIdx_beq_decEq
   checkDeclStd3 ``sampleOp_neq_witness
-  checkDeclStd3 ``LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec
+  checkDeclStd3 ``LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
   ensureStd3Closed (Expr.const ``mixHash [])
   ensureStd3Closed (Expr.const ``System.Platform.getNumBits [])
   ensureStd3Closed (Expr.const ``String.Internal.append [])

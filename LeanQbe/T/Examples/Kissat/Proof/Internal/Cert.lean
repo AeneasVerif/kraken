@@ -11,8 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Internal.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Tiers.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Internal
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp0
-import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp1
+import LeanQbe.T.Examples.Kissat.Proof.Internal.ShimInit
 import LeanQbe.T.Examples.Kissat.Proof.Internal.Shim
 
 /-!
@@ -63,15 +62,15 @@ theorem cert : SegCert Spec.deps Src.Internal.fns Spec.specs := by
   have hInitM5 := Spec.has_kissat_init_state_impl hrows
   have hInitState := Spec.has_kissat_init_state hrows
   exact
-    ⟨ SpecEntry.Impl.of (kissat_zero_tables_part1_wp Γ)
-    , SpecEntry.Impl.of (kissat_zero_tables_part2_wp Γ)
-    , SpecEntry.Impl.of (kissat_fixed_bytes_wp Γ)
-    , SpecEntry.Impl.of (kissat_init_ptrs_wp Γ)
-    , SpecEntry.Impl.of (kissat_init_header_wp Γ)
-    , SpecEntry.Impl.of (kissat_calc_max_vars_wp Γ hFixed)
-    , SpecEntry.Impl.of (kissat_calc_extend_cap_wp Γ)
-    , SpecEntry.Impl.of (kissat_calc_scratch_cap_wp Γ)
-    , SpecEntry.Impl.of (kissat_init_arenas_wp Γ hPtrs)
+    ⟨ SpecEntry.Impl.of (ShimInit.kissat_zero_tables_part1_shim Γ)
+    , SpecEntry.Impl.of (ShimInit.kissat_zero_tables_part2_shim Γ)
+    , SpecEntry.Impl.of (ShimInit.kissat_fixed_bytes_shim Γ)
+    , SpecEntry.Impl.of (ShimInit.kissat_init_ptrs_shim Γ)
+    , SpecEntry.Impl.of (ShimInit.kissat_init_header_shim Γ)
+    , SpecEntry.Impl.of (ShimInit.kissat_calc_max_vars_shim Γ hFixed)
+    , SpecEntry.Impl.of (ShimInit.kissat_calc_extend_cap_shim Γ)
+    , SpecEntry.Impl.of (ShimInit.kissat_calc_scratch_cap_shim Γ)
+    , SpecEntry.Impl.of (ShimInit.kissat_init_arenas_shim Γ hPtrs)
     , SpecEntry.Impl.of
         (Shim.kissat_init_state_impl_shim Γ hHdr hFixed hMaxV hExt hScr hArenas hInitHdr
           hZt1 hZt2)

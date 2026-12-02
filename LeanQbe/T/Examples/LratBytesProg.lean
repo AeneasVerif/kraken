@@ -466,7 +466,192 @@ def rupInner {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   jmp @lp(%als, 0, %te0)
 }
 
-/-- Run RUP check for candidate clause at `c_ptr` (with clause ID `id`),
+/-- Check RAT candidate exhaustiveness: for every active clause `k` with `1 ≤ k < cap`,
+if `neg_pivot` appears in `table[k]`, then negative hint `2*k + 1` occurs before `0`
+starting at `rat_start`. Returns `1` iff exhaustive, `0` otherwise. -/
+def lbRatExhaustive : Func [i64, i64, i64, i64] [i64] :=
+  tqbe(%hdr:l, %neg_pivot:l, %rat_start:l, %prf_end:l) -> l {
+    %p16:l = add %hdr, 16
+    %cap:l = load %p16
+    %p48:l = add %hdr, 48
+    %cb:l = load %p48
+    @fail() {
+      ret 0
+    }
+    {
+      @kloop(%k:l) {
+        %klt:b = cultl %k, %cap
+        jnz %klt, {
+          %koff:l = shl %k, 3
+          %slot:l = add %cb, %koff
+          %cptr:l = load %slot
+          %is_act:b = cnel %cptr, 0
+          jnz %is_act, {
+            @next_k() {
+              %k1:l = add %k, 1
+              jmp @kloop(%k1)
+            }
+            {
+              @find_hint() {
+                %k2:l = shl %k, 1
+                %target:l = add %k2, 1
+                @hloop(%hp:l) {
+                  %u:l, %hp2:l <- readLeb128(@fail, %hp, %prf_end)
+                  %uz:b = ceql %u, 0
+                  jnz %uz, @fail, {
+                    %hit:b = ceql %u, %target
+                    jnz %hit, @next_k, @hloop(%hp2)
+                  }
+                }
+                jmp @hloop(%rat_start)
+              }
+              {
+                @litloop(%q:l) {
+                  %lit32:w = load %q
+                  %lit_nz:b = cnew %lit32, 0
+                  jnz %lit_nz, {
+                    %lit:l = sext %lit32
+                    %eq:b = ceql %lit, %neg_pivot
+                    jnz %eq, @find_hint, {
+                      %q1:l = add %q, 4
+                      jmp @litloop(%q1)
+                    }
+                  }, @next_k
+                }
+                jmp @litloop(%cptr)
+              }
+            }
+          }, {
+            %k1:l = add %k, 1
+            jmp @kloop(%k1)
+          }
+        }, { ret 1 }
+      }
+      jmp @kloop(1)
+    }
+  }
+
+/-- Check RAT hint chain starting at `rat_start` for `pivot`, starting from `(values, trail)`
+at `te_base`. Processes each negative `-rid` resolvent via `D \ {-pivot}` extension and
+sub-RUP conflict proof, skips any post-conflict positive active hints `< cap`, checks
+exhaustiveness via `$lb_rat_exhaustive` at `0`, backtracks `values` to empty, writes new
+cursor to `hdr+72`, and returns `1`. -/
+def lbRatCheck : Func [i64, i64, i64, i64, i64] [i64] :=
+  tqbe(%hdr:l, %pivot:l, %te_base:l, %rat_start:l, %prf_end:l) -> l {
+    %p16:l = add %hdr, 16
+    %cap:l = load %p16
+    %p24:l = add %hdr, 24
+    %vb:l = load %p24
+    %p32:l = add %hdr, 32
+    %tb:l = load %p32
+    %p40:l = add %hdr, 40
+    %tlim:l = load %p40
+    %p48:l = add %hdr, 48
+    %cb:l = load %p48
+    %p72:l = add %hdr, 72
+    %npiv:l = sub 0, %pivot
+    @fail() {
+      ret 0
+    }
+    {
+      @rat_loop(%p:l) {
+        %u:l, %p2:l <- readLeb128(@fail, %p, %prf_end)
+        %uz:b = ceql %u, 0
+        jnz %uz, {
+          %exok:l = call $lb_rat_exhaustive(%hdr, %npiv, %rat_start, %prf_end)
+          %exnz:b = cnel %exok, 0
+          jnz %exnz, {
+            use backtrack(%vb, %tb, %te_base)
+            store %p2, %p72
+            ret 1
+          }, @fail
+        }, {
+          %odd:l = and %u, 1
+          %is_even:b = ceql %odd, 0
+          jnz %is_even, {
+            %aid:l = shr %u, 1
+            %lt_cap:b = cultl %aid, %cap
+            jnz %lt_cap, {
+              %off:l = shl %aid, 3
+              %slot:l = add %cb, %off
+              %als:l = load %slot
+              %act:b = cnel %als, 0
+              jnz %act, @rat_loop(%p2), @fail
+            }, @fail
+          }, {
+            %rid:l = shr %u, 1
+            %rlt:b = cultl %rid, %cap
+            jnz %rlt, {
+              %roff:l = shl %rid, 3
+              %rslot:l = add %cb, %roff
+              %dls:l = load %rslot
+              %ract:b = cnel %dls, 0
+              jnz %ract, {
+                @sub_rup(%hp:l, %ht:l) {
+                  %hu:l, %hp2:l <- readLeb128(@fail, %hp, %prf_end)
+                  %huz:b = ceql %hu, 0
+                  jnz %huz, @fail, {
+                    %hodd:l = and %hu, 1
+                    %his_odd:b = cnel %hodd, 0
+                    jnz %his_odd, @fail, {
+                      %haid:l = shr %hu, 1
+                      %hlt:b = cultl %haid, %cap
+                      jnz %hlt, {
+                        %hoff:l = shl %haid, 3
+                        %hslot:l = add %cb, %hoff
+                        %hals:l = load %hslot
+                        %hact:b = cnel %hals, 0
+                        jnz %hact, {
+                          @sidone(%unit:l, %ht2:l) {
+                            %unz:b = cnel %unit, 0
+                            jnz %unz, @sub_rup(%hp2, %ht2), {
+                              use backtrack(%vb, %te_base, %ht2)
+                              jmp @rat_loop(%hp2)
+                            }
+                          }
+                          ⟨rupInner fail sidone vb tlim hals ht⟩
+                        }, @fail
+                      }, @fail
+                    }
+                  }
+                }
+                {
+                  @rext(%q:l, %t:l) {
+                    %lit32:w = load %q
+                    %lit_nz:b = cnew %lit32, 0
+                    jnz %lit_nz, {
+                      %lit:l = sext %lit32
+                      %q2:l = add %q, 4
+                      %is_np:b = ceql %lit, %npiv
+                      jnz %is_np, @rext(%q2, %t), {
+                        %idx:l, %val:l <- assignedLit(%vb, %lit)
+                        %vneg:b = csltl %val, 0
+                        jnz %vneg, @rext(%q2, %t), {
+                          %vpos:b = csltl 0, %val
+                          jnz %vpos, {
+                            use backtrack(%vb, %te_base, %t)
+                            jmp @rat_loop(%p2)
+                          }, {
+                            %nlit:l = sub 0, %lit
+                            %t2:l <- assignLitChecked(@fail, %vb, %tlim, %t, %nlit, %idx)
+                            jmp @rext(%q2, %t2)
+                          }
+                        }
+                      }
+                    }, @sub_rup(%p2, %t)
+                  }
+                  jmp @rext(%dls, %te_base)
+                }
+              }, @fail
+            }, @fail
+          }
+        }
+      }
+      jmp @rat_loop(%rat_start)
+    }
+  }
+
+/-- Run RUP/RAT check for candidate clause at `c_ptr` (with clause ID `id`),
 streaming hints from `hdr+72`.
 On success, consumes the hint `0`-terminator, backtracks `values` to empty,
 updates `hdr+72`, and returns `1`. -/
@@ -517,10 +702,35 @@ def lbRupCheck : Func [i64, i64, i64, i64] [i64] :=
           @outer(%p:l, %t:l) {
             %u:l, %p2:l <- readLeb128(@fail, %p, %prf_end)
             %uz:b = ceql %u, 0
-            jnz %uz, @fail, {
+            jnz %uz, {
+              %at_start:b = ceql %p, %hcur
+              jnz %at_start, {
+                %piv32:w = load %c_ptr
+                %piv_nz:b = cnew %piv32, 0
+                jnz %piv_nz, {
+                  %piv:l = sext %piv32
+                  %npiv:l = sub 0, %piv
+                  %exok:l = call $lb_rat_exhaustive(%hdr, %npiv, %p, %prf_end)
+                  %exnz:b = cnel %exok, 0
+                  jnz %exnz, {
+                    use backtrack(%vb, %tb, %t)
+                    store %p2, %p72
+                    ret 1
+                  }, @fail
+                }, @fail
+              }, @fail
+            }, {
               %odd:l = and %u, 1
               %is_odd:b = cnel %odd, 0
-              jnz %is_odd, @fail, {
+              jnz %is_odd, {
+                %piv32:w = load %c_ptr
+                %piv_nz:b = cnew %piv32, 0
+                jnz %piv_nz, {
+                  %piv:l = sext %piv32
+                  %rok:l = call $lb_rat_check(%hdr, %piv, %t, %p, %prf_end)
+                  ret %rok
+                }, @fail
+              }, {
                 %aid:l = shr %u, 1
                 %lt_id:b = cultl %aid, %id
                 jnz %lt_id, {
@@ -745,11 +955,13 @@ def lratCheckBytes : Func [i64, i64, i64, i64, i64, i64] [i64] :=
     }
   }
 
-/-- The acyclic 6-function list (callees first, `lrat_check_bytes` last). -/
+/-- The acyclic 8-function list (callees first, `lrat_check_bytes` last). -/
 def lratBytesFns : List Fn :=
   [ ⟨"lb_parse_dimacs_header", [i64, i64, i64], [i64], lbParseDimacsHeader⟩,
     ⟨"lb_parse_dimacs_body", [i64, i64], [i64], lbParseDimacsBody⟩,
     ⟨"lb_read_add_lits", [i64, i64], [i64], lbReadAddLits⟩,
+    ⟨"lb_rat_exhaustive", [i64, i64, i64, i64], [i64], lbRatExhaustive⟩,
+    ⟨"lb_rat_check", [i64, i64, i64, i64, i64], [i64], lbRatCheck⟩,
     ⟨"lb_rup_check", [i64, i64, i64, i64], [i64], lbRupCheck⟩,
     ⟨"lb_check_prf", [i64, i64], [i64], lbCheckPrf⟩,
     ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩ ]

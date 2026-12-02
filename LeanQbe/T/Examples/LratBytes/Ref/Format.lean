@@ -214,9 +214,11 @@ def encodeLratLit (lit : Int) : List UInt8 :=
   else if lit > 0 then encodeLeb128 (2 * lit.natAbs)
   else encodeLeb128 (2 * lit.natAbs + 1)
 
-/-- A step in a Binary LRAT proof: `'a'` (addition with RUP hints) or `'d'` (clause deletion). -/
+/-- A step in a Binary LRAT proof: `'a'` (RUP addition), `'a'` with signed RAT hints,
+    or `'d'` (clause deletion). -/
 inductive LratStep
   | add (id : Nat) (lits : List Int) (hints : List Nat)
+  | addRat (id : Nat) (lits : List Int) (hints : List Int)
   | del (ids : List Nat)
   deriving Repr, DecidableEq
 
@@ -225,6 +227,10 @@ def encodeLratStep : LratStep → List UInt8
     [0x61] ++ encodeLeb128 (2 * id) ++
       (lits.flatMap encodeLratLit) ++ [0] ++
       (hints.flatMap (fun aid => encodeLeb128 (2 * aid))) ++ [0]
+  | .addRat id lits hints =>
+    [0x61] ++ encodeLeb128 (2 * id) ++
+      (lits.flatMap encodeLratLit) ++ [0] ++
+      (hints.flatMap encodeLratLit) ++ [0]
   | .del ids =>
     [0x64] ++ (ids.flatMap (fun did => encodeLeb128 (2 * did))) ++ [0]
 
@@ -249,6 +255,29 @@ def nvLratAcceptBytes : List UInt8 :=
 /-- Concrete invalid Binary LRAT proof (5 bytes): attempts to derive `[]` from `[1]` alone. -/
 def nvLratRejectBytes : List UInt8 :=
   encodeLrat [.add 3 [] [1]]
+
+/-- Unsatisfiable 6-clause CNF whose unit `[-1]` is non-RUP but genuine 2-candidate RAT:
+    `1..4: (-1, ±2, ±3)`, `5: (1, 2)`, `6: (1, -2)`. -/
+def nvRatCnf : CNF Nat :=
+  let addCl := fun (cnf : CNF Nat) lits => cnf.add (CNF.Clause.ofLiterals lits)
+  let c0 := addCl CNF.empty [(1, false), (2, true), (3, true)]
+  let c1 := addCl c0 [(1, false), (2, true), (3, false)]
+  let c2 := addCl c1 [(1, false), (2, false), (3, true)]
+  let c3 := addCl c2 [(1, false), (2, false), (3, false)]
+  let c4 := addCl c3 [(1, true), (2, true)]
+  addCl c4 [(1, true), (2, false)]
+
+/-- Concrete ASCII DIMACS bytes for `nvRatCnf`. -/
+def nvRatDimacsBytes : List UInt8 :=
+  encodeDimacs nvRatCnf
+
+/-- Concrete genuine non-RUP Binary LRAT proof using negative RAT hints `-5` and `-6`. -/
+def nvRatAcceptBytes : List UInt8 :=
+  encodeLrat [.addRat 7 [-1] [-5, 1, 2, -6, 3, 4], .add 8 [] [7, 5, 6]]
+
+/-- Concrete malformed Binary LRAT proof omitting active resolution clause `6` (`1 ∈ C₆`). -/
+def nvRatRejectOmitBytes : List UInt8 :=
+  encodeLrat [.addRat 7 [-1] [-5, 1, 2], .add 8 [] [7, 5, 6]]
 
 abbrev nvCnfPtr : BitVec 64 := 0x1000#64
 abbrev nvPrfPtr (cnfBytes : List UInt8) : BitVec 64 :=

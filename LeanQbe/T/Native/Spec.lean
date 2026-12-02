@@ -13,8 +13,8 @@ any OS loader (`LeanQbe.Native`) or executable format (ELF/Mach-O):
   mutable scratch buffers (`.scratchPtr` / `.scratchLen` indexing `ScratchSpec`, matching
   `LeanQbe.Native.Buf.zeros`) so large workspace arenas are never serialized into observation
   axioms.
-- `CodeBlob` / `CodeImage`: OS-neutral, position-independent executable machine-code bytes and
-  named entry-point byte offsets (with offset-`0` `CodeImage.ofBlob` compatibility).
+- `CodeImage`: OS-neutral, position-independent executable machine-code bytes and
+  named entry-point byte offsets.
 - `NativeDom`: decidable input-domain guard (`NativeInputs → Bool`) required by `CodeImage.Spec`
   and `CodeImage.post_of_returns` to rule out per-input `False`-equivalence on out-of-domain
   inputs.
@@ -27,10 +27,6 @@ any OS loader (`LeanQbe.Native`) or executable format (ELF/Mach-O):
   input satisfies `domOk_consistent` (`¬ Spec ... (fun ins' _ => ins' ≠ ins)`), preventing any
   observation minted on a `domOk`-admitted input from proving `False`, while remaining 100%
   compatible with nondeterministic executions admitting multiple distinct return values.
-- `VerifiedProc`: self-contained procedure descriptor ready for P2–P4's `MetaM` `runAttested`
-  observation-axiom hook (which must restrict `sem` to trusted ISA instantiations, verify
-  `sound` in the kernel `<= std3` before `mmap`, and check `domOk ins = true` in the kernel
-  before minting).
 -/
 
 set_option autoImplicit false
@@ -64,33 +60,41 @@ native invocation and deliberately excluded from `NativeInputs` so large workspa
 never serialized into observation-axiom terms. -/
 public abbrev ScratchSpec := Array Nat
 
-/-- Calling convention descriptor: up to six register arguments (`args`) plus zero-initialized
-mutable scratch buffer sizes (`scratch`). -/
+/-- Calling convention descriptor: up to six register arguments (`args`), zero-initialized
+mutable scratch buffer sizes (`scratch`), and output slices `(scratchIdx, byteLen)` to read
+back from the final scratch buffers (`outs`). -/
 public structure NativeAbi where
   args : Array NativeArg
   scratch : ScratchSpec := #[]
+  outs : Array (Nat × Nat) := #[]
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- Construct a `NativeAbi` from register arguments and optional mutable scratch buffer sizes. -/
-@[expose] public def NativeAbi.ofArgs (args : Array NativeArg) (scratch : ScratchSpec := #[]) :
-    NativeAbi :=
-  { args, scratch }
+/-- Construct a `NativeAbi` from register arguments, optional mutable scratch buffer sizes, and
+optional `(scratchIdx, byteLen)` output slices to read back. -/
+@[expose] public def NativeAbi.ofArgs (args : Array NativeArg) (scratch : ScratchSpec := #[])
+    (outs : Array (Nat × Nat) := #[]) : NativeAbi :=
+  { args, scratch, outs }
 
 /-- Exact read-only input byte slices passed to a native invocation (excluding mutable scratch). -/
 public abbrev NativeInputs := Array (List UInt8)
+
+/-- Exact read-back output byte slices from mutable scratch buffers (`abi.outs`). -/
+public abbrev NativeOutputs := Array (List UInt8)
+
+/-- Observation of one native invocation: the 64-bit return register (`rax`/`x0`) and the
+requested output byte slices read back from mutable scratch buffers (`abi.outs`). -/
+public structure NativeObs where
+  rc : BitVec 64
+  outs : NativeOutputs := #[]
+  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Decidable input-domain guard (`domOk ins = true`) restricting both `CodeImage.Spec` and
 observation-axiom elimination to inputs guaranteed to admit a safe conforming run. -/
 public abbrev NativeDom := NativeInputs → Bool
 
-/-- Postcondition relating read-only input slices to the 64-bit return register (`rax`/`x0`). -/
-public abbrev NativePost := NativeInputs → BitVec 64 → Prop
-
-/-- OS-neutral, position-independent executable machine-code blob. -/
-public structure CodeBlob where
-  arch : NativeArch
-  text : ByteArray
-  deriving BEq, Inhabited
+/-- Postcondition relating read-only input slices to the observed return register and output
+buffer slices. -/
+public abbrev NativePost := NativeInputs → NativeObs → Prop
 
 /-- OS-neutral executable code image: target architecture, position-independent machine-code
 bytes, and named entry-point byte offsets (`(name, offset)`). -/
@@ -99,15 +103,6 @@ public structure CodeImage where
   text : ByteArray
   entries : List (String × Nat) := []
   deriving BEq, Inhabited
-
-/-- Project the raw position-independent `CodeBlob` of `img`. -/
-@[expose] public def CodeImage.toBlob (img : CodeImage) : CodeBlob :=
-  { arch := img.arch, text := img.text }
-
-/-- Wrap a raw `CodeBlob` as a single-entry `CodeImage` at byte offset `0`. -/
-@[expose] public def CodeImage.ofBlob (blob : CodeBlob) (entryName : String := "main") :
-    CodeImage :=
-  { arch := blob.arch, text := blob.text, entries := [(entryName, 0)] }
 
 /-- Look up the byte offset of exported entry symbol `name` in `img.text`. -/
 @[expose] public def CodeImage.entry? (img : CodeImage) (name : String) : Option Nat :=
@@ -119,28 +114,58 @@ public structure CodeImage where
   | some off => decide (off < img.text.size)
   | none => false
 
-/-- Decidable check that `abi` uses at most 6 register arguments and every `.scratchPtr` /
-`.scratchLen` references a valid scratch buffer `< abi.scratch.size`. -/
+/-- Decidable check that every `(j, len)` output descriptor in `abi.outs` names an in-bounds
+scratch buffer `j < abi.scratch.size` with `len ≤ abi.scratch[j]`. -/
+@[expose] public def NativeAbi.outsWellFormed (abi : NativeAbi) : Bool :=
+  abi.outs.toList.all fun (j, len) =>
+    match abi.scratch[j]? with
+    | some cap => decide (len ≤ cap)
+    | none => false
+
+@[simp] public theorem NativeAbi.outsWellFormed_empty (args : Array NativeArg)
+    (scratch : ScratchSpec) : (NativeAbi.ofArgs args scratch #[]).outsWellFormed = true := rfl
+
+public theorem NativeAbi.outsWellFormed_bound {abi : NativeAbi}
+    (h : abi.outsWellFormed = true) {k : Nat} (hk : k < abi.outs.size) :
+    ∃ hj : abi.outs[k].1 < abi.scratch.size, abi.outs[k].2 ≤ abi.scratch[abi.outs[k].1] := by
+  unfold NativeAbi.outsWellFormed at h
+  simp only [List.all_eq_true] at h
+  have hmem : abi.outs[k] ∈ abi.outs.toList := by simp [Array.getElem_mem]
+  have hall := h _ hmem
+  cases hget : abi.scratch[abi.outs[k].1]? with
+  | none => simp [hget] at hall
+  | some cap =>
+    have ⟨hj, hcap⟩ := Array.getElem?_eq_some_iff.mp hget
+    subst hcap
+    simp only [hget, decide_eq_true_eq] at hall
+    exact ⟨hj, hall⟩
+
+/-- Decidable check that `abi` uses at most 6 register arguments, every `.scratchPtr` /
+`.scratchLen` references a valid scratch buffer `< abi.scratch.size`, and every output slice
+in `abi.outs` is in bounds of its scratch buffer. -/
 @[expose] public def NativeAbi.scratchWellFormed (abi : NativeAbi) : Bool :=
   decide (abi.args.size ≤ 6) &&
-    abi.args.toList.all fun
+    (abi.args.toList.all (fun
       | .imm _ => true
       | .ptr _ => true
       | .len _ => true
       | .scratchPtr j => decide (j < abi.scratch.size)
-      | .scratchLen j => decide (j < abi.scratch.size)
+      | .scratchLen j => decide (j < abi.scratch.size)) &&
+    abi.outsWellFormed)
 
 /-- Decidable check that `abi` uses at most 6 register arguments, every `.ptr` / `.len`
-references an input buffer `< numInputs`, and every `.scratchPtr` / `.scratchLen` references
-a mutable scratch buffer `< abi.scratch.size`. -/
+references an input buffer `< numInputs`, every `.scratchPtr` / `.scratchLen` references
+a mutable scratch buffer `< abi.scratch.size`, and every output slice in `abi.outs` is in
+bounds of its scratch buffer. -/
 @[expose] public def NativeAbi.wellFormed (abi : NativeAbi) (numInputs : Nat) : Bool :=
   decide (abi.args.size ≤ 6) &&
-    abi.args.toList.all fun
+    (abi.args.toList.all (fun
       | .imm _ => true
       | .ptr i => decide (i < numInputs)
       | .len i => decide (i < numInputs)
       | .scratchPtr j => decide (j < abi.scratch.size)
-      | .scratchLen j => decide (j < abi.scratch.size)
+      | .scratchLen j => decide (j < abi.scratch.size)) &&
+    abi.outsWellFormed)
 
 /-- Combine the structural ABI buffer-count guard `abi.wellFormed ins.size` with an additional
 decidable input-domain predicate `extra`. -/
@@ -161,50 +186,51 @@ An architecture instantiation (e.g., x86-64/AArch64 `Kraken` + `JitExecSpec` in 
 public structure NativeSem where
   /-- Target CPU architecture modeled by this semantics. -/
   arch : NativeArch
-  /-- Operational execution relation: `mayReturn img entry abi ins rc` holds when a conforming
+  /-- Operational execution relation: `mayReturn img entry abi ins obs` holds when a conforming
   run of `(img, entry, abi)` on read-only inputs `ins` (with zero-initialized mutable scratch
-  buffers `abi.scratch`) may terminate and return `rc` in the return register (`rax`/`x0`).
-  Relational: nondeterministic runs may admit multiple distinct `rc` values for the same `ins`. -/
-  mayReturn : CodeImage → String → NativeAbi → NativeInputs → BitVec 64 → Prop
+  buffers `abi.scratch`) may terminate with return register `obs.rc` (`rax`/`x0`) and read-back
+  output scratch slices `obs.outs` (`abi.outs`).
+  Relational: nondeterministic runs may admit multiple distinct `obs` values for the same `ins`. -/
+  mayReturn : CodeImage → String → NativeAbi → NativeInputs → NativeObs → Prop
   /-- Domain-gated weakest precondition: for every input `ins` with `domOk ins = true`,
   `(img, entry, abi)` is memory- and ABI-safe, has at least one conforming run (`wp_total`),
-  and every conforming run returns `rc` satisfying `Q ins rc` (`wp_sound`). -/
+  and every conforming run produces `obs` satisfying `Q ins obs` (`wp_sound`). -/
   wp : CodeImage → String → NativeAbi → NativeDom → NativePost → Prop
   /-- Postcondition monotonicity of `wp` on domain-valid inputs. -/
   wp_mono : ∀ {img entry abi domOk P Q},
-    (∀ ins rc, domOk ins = true → P ins rc → Q ins rc) →
+    (∀ ins obs, domOk ins = true → P ins obs → Q ins obs) →
     wp img entry abi domOk P → wp img entry abi domOk Q
   /-- Soundness of `wp` with respect to `mayReturn` on domain-valid inputs. -/
-  wp_sound : ∀ {img entry abi domOk Q ins rc},
-    wp img entry abi domOk Q → domOk ins = true → mayReturn img entry abi ins rc → Q ins rc
+  wp_sound : ∀ {img entry abi domOk Q ins obs},
+    wp img entry abi domOk Q → domOk ins = true → mayReturn img entry abi ins obs → Q ins obs
   /-- Per-input totality on domain-valid inputs: every `ins` admitted by `domOk` admits at
   least one conforming operational run in `mayReturn`. -/
   wp_total : ∀ {img entry abi domOk Q ins},
-    wp img entry abi domOk Q → domOk ins = true → ∃ rc, mayReturn img entry abi ins rc
+    wp img entry abi domOk Q → domOk ins = true → ∃ obs, mayReturn img entry abi ins obs
 
 /-- Canonical `NativeSem` induced by a safety predicate `safe` and a (possibly nondeterministic)
-operational execution relation `exec img entry abi ins rc`.
+operational execution relation `exec img entry abi ins obs`.
 
 Proving `wp img entry abi domOk Q` requires safety, per-input totality on `domOk`
-(`∀ ins, domOk ins = true → ∃ rc, exec img entry abi ins rc`), and postcondition soundness on
-`domOk` (`∀ ins rc, domOk ins = true → exec img entry abi ins rc → Q ins rc`). -/
+(`∀ ins, domOk ins = true → ∃ obs, exec img entry abi ins obs`), and postcondition soundness on
+`domOk` (`∀ ins obs, domOk ins = true → exec img entry abi ins obs → Q ins obs`). -/
 @[expose] public def NativeSem.ofExec (arch : NativeArch)
     (safe : CodeImage → String → NativeAbi → NativeDom → Prop)
-    (exec : CodeImage → String → NativeAbi → NativeInputs → BitVec 64 → Prop) : NativeSem where
+    (exec : CodeImage → String → NativeAbi → NativeInputs → NativeObs → Prop) : NativeSem where
   arch := arch
   mayReturn := exec
   wp := fun img entry abi domOk Q =>
     safe img entry abi domOk ∧
-    (∀ ins, domOk ins = true → ∃ rc, exec img entry abi ins rc) ∧
-    (∀ ins rc, domOk ins = true → exec img entry abi ins rc → Q ins rc)
+    (∀ ins, domOk ins = true → ∃ obs, exec img entry abi ins obs) ∧
+    (∀ ins obs, domOk ins = true → exec img entry abi ins obs → Q ins obs)
   wp_mono := fun himpl ⟨hs, htot, hq⟩ =>
-    ⟨hs, htot, fun ins rc hdom hx => himpl ins rc hdom (hq ins rc hdom hx)⟩
+    ⟨hs, htot, fun ins obs hdom hx => himpl ins obs hdom (hq ins obs hdom hx)⟩
   wp_sound := fun ⟨_, _, hq⟩ hdom hx => hq _ _ hdom hx
   wp_total := fun ⟨_, htot, _⟩ hdom => htot _ hdom
 
 /-- Structural well-formedness of `(img, entry, abi)` against target semantics `sem`:
 matching architecture, in-bounds entry offset, at most 6 register arguments, and in-bounds
-scratch buffer references. -/
+scratch and output buffer references. -/
 @[expose] public def CodeImage.WellFormed (img : CodeImage) (sem : NativeSem)
     (entry : String) (abi : NativeAbi) : Prop :=
   img.arch = sem.arch ∧
@@ -221,51 +247,51 @@ postcondition `Q` on every conforming run for every `domOk`-valid input). -/
   (∀ ins, domOk ins = true → abi.wellFormed ins.size = true) ∧
   sem.wp img entry abi domOk Q
 
-/-- Operational observation predicate: `rc` is a return value that a conforming native run of
-`(img, entry, abi)` on read-only inputs `ins` (with zero-initialized mutable scratch buffers
-`abi.scratch`) may return under `sem`.
+/-- Operational observation predicate: `obs` is an observation (`rc` and `outs`) that a
+conforming native run of `(img, entry, abi)` on read-only inputs `ins` (with zero-initialized
+mutable scratch buffers `abi.scratch`) may produce under `sem`.
 
 Defined directly from the operational relation `sem.mayReturn` rather than impredicatively as
 `∀ Q, Spec Q → Q`: immune to per-input `False`-equivalence on `domOk`-valid inputs and natively
 compatible with nondeterministic executions. -/
 @[expose] public def CodeImage.Returns (img : CodeImage) (sem : NativeSem)
     (entry : String) (abi : NativeAbi)
-    (ins : NativeInputs) (rc : BitVec 64) : Prop :=
-  sem.mayReturn img entry abi ins rc
+    (ins : NativeInputs) (obs : NativeObs) : Prop :=
+  sem.mayReturn img entry abi ins obs
 
 /-! ## 3. Core Foundational Theorems (`<= std3`) -/
 
 /-- `CodeImage.Returns` is definitionally the operational `sem.mayReturn` relation. -/
 public theorem CodeImage.Returns_iff_mayReturn
     (img : CodeImage) (sem : NativeSem) (entry : String) (abi : NativeAbi)
-    (ins : NativeInputs) (rc : BitVec 64) :
-    img.Returns sem entry abi ins rc ↔ sem.mayReturn img entry abi ins rc :=
+    (ins : NativeInputs) (obs : NativeObs) :
+    img.Returns sem entry abi ins obs ↔ sem.mayReturn img entry abi ins obs :=
   Iff.rfl
 
 /-- Fundamental domain-gated WP soundness bridge: given a kernel-checked WP proof
 `h : img.Spec sem domOk entry abi Q`, a domain-validity proof `hdom : domOk ins = true`, and
-an operational observation `r : img.Returns sem entry abi ins rc`, derive `Q ins rc` in the
+an operational observation `r : img.Returns sem entry abi ins obs`, derive `Q ins obs` in the
 kernel. Because `hdom` is required, out-of-domain inputs can never enter this rule, and because
-`mayReturn` is relational, this learns only `Q ins rc` (never uniqueness of `rc`). -/
+`mayReturn` is relational, this learns only `Q ins obs` (never uniqueness of `obs`). -/
 public theorem CodeImage.post_of_returns
     {img : CodeImage} {sem : NativeSem} {domOk : NativeDom}
     {entry : String} {abi : NativeAbi}
-    {Q : NativePost} {ins : NativeInputs} {rc : BitVec 64}
+    {Q : NativePost} {ins : NativeInputs} {obs : NativeObs}
     (h : img.Spec sem domOk entry abi Q)
     (hdom : domOk ins = true)
-    (r : img.Returns sem entry abi ins rc) : Q ins rc :=
+    (r : img.Returns sem entry abi ins obs) : Q ins obs :=
   sem.wp_sound h.2.2 hdom r
 
 /-- Per-input adequacy / totality: every `domOk`-valid input of a `Spec`-verified procedure
-admits at least one conforming operational return value `rc` satisfying `Q ins rc`. -/
+admits at least one conforming operational observation `obs` satisfying `Q ins obs`. -/
 public theorem CodeImage.exists_returns_of_spec
     {img : CodeImage} {sem : NativeSem} {domOk : NativeDom}
     {entry : String} {abi : NativeAbi} {Q : NativePost} {ins : NativeInputs}
     (h : img.Spec sem domOk entry abi Q)
     (hdom : domOk ins = true) :
-    ∃ rc, img.Returns sem entry abi ins rc ∧ Q ins rc := by
-  rcases sem.wp_total h.2.2 hdom with ⟨rc, hmay⟩
-  exact ⟨rc, hmay, sem.wp_sound h.2.2 hdom hmay⟩
+    ∃ obs, img.Returns sem entry abi ins obs ∧ Q ins obs := by
+  rcases sem.wp_total h.2.2 hdom with ⟨obs, hmay⟩
+  exact ⟨obs, hmay, sem.wp_sound h.2.2 hdom hmay⟩
 
 /-- Per-input consistency (closes the `False`-equivalence hazard): for any input `ins` admitted
 by `domOk`, `Spec ... (fun ins' _ => ins' ≠ ins)` is UNPROVABLE, so minting an observation on
@@ -276,7 +302,7 @@ public theorem CodeImage.domOk_consistent
     (hdom : domOk ins = true) :
     ¬ img.Spec sem domOk entry abi (fun ins' _ => ins' ≠ ins) := by
   intro hbad
-  rcases sem.wp_total hbad.2.2 hdom with ⟨rc, hmay⟩
+  rcases sem.wp_total hbad.2.2 hdom with ⟨obs, hmay⟩
   exact sem.wp_sound hbad.2.2 hdom hmay rfl
 
 /-- Any `domOk`-valid input rules out a vacuous `Spec ... (fun _ _ => False)` proof. -/
@@ -286,38 +312,38 @@ public theorem CodeImage.domOk_not_spec_false
     (hdom : domOk ins = true) :
     ¬ img.Spec sem domOk entry abi (fun _ _ => False) := by
   intro hfalse
-  rcases sem.wp_total hfalse.2.2 hdom with ⟨rc, hmay⟩
+  rcases sem.wp_total hfalse.2.2 hdom with ⟨obs, hmay⟩
   exact sem.wp_sound hfalse.2.2 hdom hmay
 
 /-- Consistency / non-vacuity from a concrete domain-valid `Returns` observation. -/
 public theorem CodeImage.not_spec_false_of_returns
     {img : CodeImage} {sem : NativeSem} {domOk : NativeDom}
     {entry : String} {abi : NativeAbi}
-    {ins : NativeInputs} {rc : BitVec 64}
+    {ins : NativeInputs} {obs : NativeObs}
     (hdom : domOk ins = true)
-    (r : img.Returns sem entry abi ins rc) :
+    (r : img.Returns sem entry abi ins obs) :
     ¬ img.Spec sem domOk entry abi (fun _ _ => False) :=
   fun hfalse => CodeImage.post_of_returns hfalse hdom r
 
-/-- Nondeterminism compatibility: two distinct return values `rc₁` and `rc₂` may simultaneously
+/-- Nondeterminism compatibility: two distinct observations `obs₁` and `obs₂` may simultaneously
 satisfy `Returns` for the same `domOk`-valid input `ins`, and `post_of_returns` yields
-`Q ins rc₁ ∧ Q ins rc₂` without implying uniqueness. -/
+`Q ins obs₁ ∧ Q ins obs₂` without implying uniqueness. -/
 public theorem CodeImage.nondet_returns_post
     {img : CodeImage} {sem : NativeSem} {domOk : NativeDom}
     {entry : String} {abi : NativeAbi}
-    {Q : NativePost} {ins : NativeInputs} {rc₁ rc₂ : BitVec 64}
+    {Q : NativePost} {ins : NativeInputs} {obs₁ obs₂ : NativeObs}
     (hspec : img.Spec sem domOk entry abi Q)
     (hdom : domOk ins = true)
-    (hret₁ : img.Returns sem entry abi ins rc₁)
-    (hret₂ : img.Returns sem entry abi ins rc₂) :
-    Q ins rc₁ ∧ Q ins rc₂ :=
+    (hret₁ : img.Returns sem entry abi ins obs₁)
+    (hret₂ : img.Returns sem entry abi ins obs₂) :
+    Q ins obs₁ ∧ Q ins obs₂ :=
   ⟨CodeImage.post_of_returns hspec hdom hret₁, CodeImage.post_of_returns hspec hdom hret₂⟩
 
 /-- Postcondition monotonicity of `CodeImage.Spec` on domain-valid inputs. -/
 public theorem CodeImage.Spec.mono
     {img : CodeImage} {sem : NativeSem} {domOk : NativeDom}
     {entry : String} {abi : NativeAbi} {P Q : NativePost}
-    (himpl : ∀ ins rc, domOk ins = true → P ins rc → Q ins rc)
+    (himpl : ∀ ins obs, domOk ins = true → P ins obs → Q ins obs)
     (hspec : img.Spec sem domOk entry abi P) :
     img.Spec sem domOk entry abi Q :=
   ⟨hspec.1, hspec.2.1, sem.wp_mono himpl hspec.2.2⟩
@@ -337,69 +363,69 @@ public theorem CodeImage.Spec.mono_sem
 `sem₂.mayReturn → sem₁.mayReturn`. -/
 public theorem CodeImage.Returns.mono_sem
     {img : CodeImage} {sem₁ sem₂ : NativeSem} {entry : String} {abi : NativeAbi}
-    {ins : NativeInputs} {rc : BitVec 64}
-    (hmay : sem₂.mayReturn img entry abi ins rc → sem₁.mayReturn img entry abi ins rc)
-    (hret : img.Returns sem₂ entry abi ins rc) :
-    img.Returns sem₁ entry abi ins rc :=
+    {ins : NativeInputs} {obs : NativeObs}
+    (hmay : sem₂.mayReturn img entry abi ins obs → sem₁.mayReturn img entry abi ins obs)
+    (hret : img.Returns sem₂ entry abi ins obs) :
+    img.Returns sem₁ entry abi ins obs :=
   hmay hret
 
 /-- Model soundness of `CodeImage.Returns`: any operational execution relation `exec` included
-in `sem.mayReturn` validates `img.Returns sem entry abi ins rc`. -/
+in `sem.mayReturn` validates `img.Returns sem entry abi ins obs`. -/
 public theorem CodeImage.returns_of_exec
     {img : CodeImage} {sem : NativeSem} {entry : String} {abi : NativeAbi}
-    {exec : CodeImage → String → NativeAbi → NativeInputs → BitVec 64 → Prop}
-    (hsub : ∀ ins rc, exec img entry abi ins rc → sem.mayReturn img entry abi ins rc)
-    {ins : NativeInputs} {rc : BitVec 64}
-    (hexec : exec img entry abi ins rc) :
-    img.Returns sem entry abi ins rc :=
-  hsub ins rc hexec
+    {exec : CodeImage → String → NativeAbi → NativeInputs → NativeObs → Prop}
+    (hsub : ∀ ins obs, exec img entry abi ins obs → sem.mayReturn img entry abi ins obs)
+    {ins : NativeInputs} {obs : NativeObs}
+    (hexec : exec img entry abi ins obs) :
+    img.Returns sem entry abi ins obs :=
+  hsub ins obs hexec
 
 /-- Corollary for `NativeSem.ofExec`: every concrete `exec` witness yields `Returns`. -/
 public theorem NativeSem.returns_of_ofExec
     {arch : NativeArch}
     {safe : CodeImage → String → NativeAbi → NativeDom → Prop}
-    {exec : CodeImage → String → NativeAbi → NativeInputs → BitVec 64 → Prop}
+    {exec : CodeImage → String → NativeAbi → NativeInputs → NativeObs → Prop}
     {img : CodeImage} {entry : String} {abi : NativeAbi}
-    {ins : NativeInputs} {rc : BitVec 64}
-    (hexec : exec img entry abi ins rc) :
-    img.Returns (NativeSem.ofExec arch safe exec) entry abi ins rc :=
+    {ins : NativeInputs} {obs : NativeObs}
+    (hexec : exec img entry abi ins obs) :
+    img.Returns (NativeSem.ofExec arch safe exec) entry abi ins obs :=
   hexec
 
 /-- Nondeterminism consistency for `NativeSem.ofExec`: when a relational `exec` admits two
-distinct outputs `rc₁ ≠ rc₂` for the same `domOk`-valid input `ins`, both `Returns` facts
-hold simultaneously alongside `Spec` and `Q ins rc₁ ∧ Q ins rc₂`. -/
+distinct outputs `obs₁ ≠ obs₂` for the same `domOk`-valid input `ins`, both `Returns` facts
+hold simultaneously alongside `Spec` and `Q ins obs₁ ∧ Q ins obs₂`. -/
 public theorem NativeSem.ofExec_nondet_consistent
     {arch : NativeArch}
     {safe : CodeImage → String → NativeAbi → NativeDom → Prop}
-    {exec : CodeImage → String → NativeAbi → NativeInputs → BitVec 64 → Prop}
+    {exec : CodeImage → String → NativeAbi → NativeInputs → NativeObs → Prop}
     {img : CodeImage} {domOk : NativeDom} {entry : String} {abi : NativeAbi}
-    {Q : NativePost} {ins : NativeInputs} {rc₁ rc₂ : BitVec 64}
+    {Q : NativePost} {ins : NativeInputs} {obs₁ obs₂ : NativeObs}
     (hspec : img.Spec (NativeSem.ofExec arch safe exec) domOk entry abi Q)
     (hdom : domOk ins = true)
-    (hne : rc₁ ≠ rc₂)
-    (h₁ : exec img entry abi ins rc₁)
-    (h₂ : exec img entry abi ins rc₂) :
-    rc₁ ≠ rc₂ ∧
-    img.Returns (NativeSem.ofExec arch safe exec) entry abi ins rc₁ ∧
-    img.Returns (NativeSem.ofExec arch safe exec) entry abi ins rc₂ ∧
-    Q ins rc₁ ∧ Q ins rc₂ :=
+    (hne : obs₁ ≠ obs₂)
+    (h₁ : exec img entry abi ins obs₁)
+    (h₂ : exec img entry abi ins obs₂) :
+    obs₁ ≠ obs₂ ∧
+    img.Returns (NativeSem.ofExec arch safe exec) entry abi ins obs₁ ∧
+    img.Returns (NativeSem.ofExec arch safe exec) entry abi ins obs₂ ∧
+    Q ins obs₁ ∧ Q ins obs₂ :=
   ⟨hne, h₁, h₂,
     CodeImage.post_of_returns hspec hdom h₁,
     CodeImage.post_of_returns hspec hdom h₂⟩
 
 /-- On any `domOk`-valid input of a `Spec`-verified `NativeSem.ofExec` semantics, operational
-`Returns` coincides with the impredicative WP characterization `∀ Q, Spec ... Q → Q ins rc`,
+`Returns` coincides with the impredicative WP characterization `∀ Q, Spec ... Q → Q ins obs`,
 while avoiding the out-of-domain `False`-equivalence hazard. -/
 public theorem NativeSem.returns_iff_forall_spec_ofExec
     {arch : NativeArch}
     {safe : CodeImage → String → NativeAbi → NativeDom → Prop}
-    {exec : CodeImage → String → NativeAbi → NativeInputs → BitVec 64 → Prop}
+    {exec : CodeImage → String → NativeAbi → NativeInputs → NativeObs → Prop}
     {img : CodeImage} {domOk : NativeDom} {entry : String} {abi : NativeAbi}
-    {ins : NativeInputs} {rc : BitVec 64}
+    {ins : NativeInputs} {obs : NativeObs}
     (hspec : img.Spec (NativeSem.ofExec arch safe exec) domOk entry abi (fun _ _ => True))
     (hdom : domOk ins = true) :
-    img.Returns (NativeSem.ofExec arch safe exec) entry abi ins rc ↔
-      ∀ Q, img.Spec (NativeSem.ofExec arch safe exec) domOk entry abi Q → Q ins rc := by
+    img.Returns (NativeSem.ofExec arch safe exec) entry abi ins obs ↔
+      ∀ Q, img.Spec (NativeSem.ofExec arch safe exec) domOk entry abi Q → Q ins obs := by
   constructor
   · intro hret Q hQ
     exact CodeImage.post_of_returns hQ hdom hret
@@ -423,13 +449,6 @@ public theorem CodeImage.entry?_mem (img : CodeImage) (name : String) (off : Nat
     dsimp only at h hnm
     subst h; subst hnm
     exact hmem
-
-public theorem CodeImage.entry?_ofBlob (blob : CodeBlob) (entryName : String) :
-    (CodeImage.ofBlob blob entryName).entry? entryName = some 0 := by
-  simp [CodeImage.ofBlob, CodeImage.entry?]
-
-public theorem CodeImage.toBlob_ofBlob (blob : CodeBlob) (entryName : String) :
-    (CodeImage.ofBlob blob entryName).toBlob = blob := rfl
 
 public theorem CodeImage.hasValidEntry_iff (img : CodeImage) (entry : String) :
     img.hasValidEntry entry = true ↔ ∃ off, img.entry? entry = some off ∧ off < img.text.size := by
@@ -455,11 +474,17 @@ public theorem NativeAbi.scratchWellFormed_of_wellFormed {abi : NativeAbi} {numI
   unfold NativeAbi.wellFormed at hwf
   unfold NativeAbi.scratchWellFormed
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hwf ⊢
-  refine ⟨hwf.1, fun a ha => ?_⟩
-  have harg := hwf.2 a ha
+  refine ⟨hwf.1, fun a ha => ?_, hwf.2.2⟩
+  have harg := hwf.2.1 a ha
   cases a with
   | imm _ | ptr _ | len _ => rfl
   | scratchPtr _ | scratchLen _ => exact harg
+
+public theorem NativeAbi.outsWellFormed_of_scratchWellFormed {abi : NativeAbi}
+    (hwf : abi.scratchWellFormed = true) : abi.outsWellFormed = true := by
+  unfold NativeAbi.scratchWellFormed at hwf
+  simp only [Bool.and_eq_true] at hwf
+  exact hwf.2.2
 
 public theorem NativeAbi.wellFormed_of_guardDom {abi : NativeAbi} {extra : NativeDom}
     {ins : NativeInputs} (h : abi.guardDom extra ins = true) :
@@ -474,98 +499,5 @@ public theorem NativeAbi.extra_of_guardDom {abi : NativeAbi} {extra : NativeDom}
   unfold NativeAbi.guardDom at h
   simp only [Bool.and_eq_true] at h
   exact h.2
-
-/-! ## 4. `VerifiedProc` Descriptor (P2–P4 `MetaM` `runAttested` Hook Surface) -/
-
-/-- Self-contained descriptor for a verified native procedure, pairing its OS-neutral
-`CodeImage`, architecture semantics `sem`, decidable input-domain guard `domOk`, entry symbol,
-register/scratch calling convention `abi`, postcondition `post`, and kernel-checked domain-gated
-WP soundness theorem `sound : image.Spec sem domOk entry abi post`.
-
-Contract for P2–P4's `MetaM` `runAttested` observation-axiom hook:
-1. Check `proc.sem` belongs to the closed set of trusted ISA semantics (x86-64 / AArch64 Kraken)
-   and verify `proc.sound` in the kernel (`<= std3`, zero `sorryAx`/mvars) BEFORE `mmap`.
-2. Verify `proc.domOk ins = true` in the kernel BEFORE executing or minting an observation axiom
-   (guaranteeing `proc.abi.wellFormed ins.size = true` and `proc.domOk_consistent`, so minting
-   can never cause per-input `False`-equivalence).
-3. Allocate read-only buffers for `ins` and zero-initialized mutable scratch buffers for
-   `proc.abi.scratch` (`Buf.zeros`), execute `proc.image` at `proc.entry`, observe `rc`, mint
-   `proc.image.Returns proc.sem proc.entry proc.abi ins rc`, and derive `proc.post ins rc`
-   via `VerifiedProc.post_of_returns`. -/
-public structure VerifiedProc where
-  sem : NativeSem
-  image : CodeImage
-  domOk : NativeDom
-  entry : String
-  abi : NativeAbi
-  post : NativePost
-  sound : image.Spec sem domOk entry abi post
-
-/-- Derive `proc.post ins rc` in the kernel from `hdom : proc.domOk ins = true` and a
-`Returns` observation for `proc`. -/
-public theorem VerifiedProc.post_of_returns (proc : VerifiedProc)
-    {ins : NativeInputs} {rc : BitVec 64}
-    (hdom : proc.domOk ins = true)
-    (r : proc.image.Returns proc.sem proc.entry proc.abi ins rc) :
-    proc.post ins rc :=
-  CodeImage.post_of_returns proc.sound hdom r
-
-/-- Every `proc.domOk`-admitted input satisfies `proc.abi.wellFormed ins.size = true`. -/
-public theorem VerifiedProc.abi_wellFormed_of_domOk (proc : VerifiedProc)
-    {ins : NativeInputs} (hdom : proc.domOk ins = true) :
-    proc.abi.wellFormed ins.size = true :=
-  proc.sound.2.1 ins hdom
-
-/-- Every `proc.domOk`-admitted input has at least one conforming return value satisfying
-`proc.post`. -/
-public theorem VerifiedProc.exists_returns_of_domOk (proc : VerifiedProc)
-    {ins : NativeInputs} (hdom : proc.domOk ins = true) :
-    ∃ rc, proc.image.Returns proc.sem proc.entry proc.abi ins rc ∧ proc.post ins rc :=
-  CodeImage.exists_returns_of_spec proc.sound hdom
-
-/-- Per-input consistency for `proc`: no `proc.domOk`-valid input can be ruled out by a vacuous
-`Spec ... (fun ins' _ => ins' ≠ ins)` proof. -/
-public theorem VerifiedProc.domOk_consistent (proc : VerifiedProc)
-    {ins : NativeInputs} (hdom : proc.domOk ins = true) :
-    ¬ proc.image.Spec proc.sem proc.domOk proc.entry proc.abi (fun ins' _ => ins' ≠ ins) :=
-  CodeImage.domOk_consistent hdom
-
-/-- Weaken a `VerifiedProc`'s postcondition along `himpl` on `proc.domOk`-valid inputs. -/
-@[expose] public def VerifiedProc.weaken (proc : VerifiedProc) {Q : NativePost}
-    (himpl : ∀ ins rc, proc.domOk ins = true → proc.post ins rc → Q ins rc) : VerifiedProc where
-  sem := proc.sem
-  image := proc.image
-  domOk := proc.domOk
-  entry := proc.entry
-  abi := proc.abi
-  post := Q
-  sound := proc.sound.mono himpl
-
-/-- Non-vacuity predicate for `proc`: there exists at least one `domOk`-valid conforming
-observation `(ins, rc)` satisfying `Returns`. -/
-@[expose] public def VerifiedProc.NonVacuous (proc : VerifiedProc) : Prop :=
-  ∃ ins rc, proc.domOk ins = true ∧ proc.image.Returns proc.sem proc.entry proc.abi ins rc
-
-/-- Any single `proc.domOk`-valid input witnesses `proc.NonVacuous` via `wp_total`. -/
-public theorem VerifiedProc.nonVacuous_of_domOk (proc : VerifiedProc)
-    {ins : NativeInputs} (hdom : proc.domOk ins = true) :
-    proc.NonVacuous := by
-  rcases proc.exists_returns_of_domOk hdom with ⟨rc, hret, _⟩
-  exact ⟨ins, rc, hdom, hret⟩
-
-/-- A non-vacuous `VerifiedProc` cannot satisfy the false postcondition. -/
-public theorem VerifiedProc.not_vacuous_of_nonVacuous {proc : VerifiedProc}
-    (hnv : proc.NonVacuous) :
-    ¬ proc.image.Spec proc.sem proc.domOk proc.entry proc.abi (fun _ _ => False) := by
-  rcases hnv with ⟨_, _, hdom, hret⟩
-  exact CodeImage.not_spec_false_of_returns hdom hret
-
-/-- A non-vacuous `VerifiedProc` admits a concrete domain-valid `(ins, rc)` pair satisfying
-`proc.post`. -/
-public theorem VerifiedProc.post_witness_of_nonVacuous {proc : VerifiedProc}
-    (hnv : proc.NonVacuous) :
-    ∃ ins rc, proc.domOk ins = true ∧ proc.post ins rc := by
-  rcases hnv with ⟨ins, rc, hdom, hret⟩
-  exact ⟨ins, rc, hdom, proc.post_of_returns hdom hret⟩
 
 end LeanQbe.T.Native

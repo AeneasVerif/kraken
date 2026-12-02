@@ -12,15 +12,15 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Art
 open LeanQbe.T LeanQbe.T.Amd64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
-  Reg64.rbx, Reg64.rdi, Reg64.rbp, Reg64.rax, Reg64.r12, Reg64.rsi, Reg64.rdx, Reg64.r13,
-  Reg64.r14, Reg64.rcx, Reg64.r8, Reg64.r9]
+  (Reg64.rbx), (Reg64.rdi), (Reg64.rbp), (Reg64.rax), (Reg64.r12), (Reg64.rsi), (Reg64.rdx),
+  (Reg64.r13), (Reg64.r14), (Reg64.rcx), (Reg64.r8), (Reg64.r9)]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
-  (.gpr Reg64.rbp), (.gpr Reg64.r12), (.gpr Reg64.rax), (.gpr Reg64.rsi), (.flag CondCode.nz),
-  (.flag CondCode.c), (.flag CondCode.nc), (.gpr Reg64.r14), (.gpr Reg64.r9), (.gpr Reg64.r8),
-  (.gpr Reg64.rbx), (.gpr Reg64.r13), (.gpr Reg64.rcx), (.gpr Reg64.rdi), (.gpr Reg64.rdx),
-  (.flag CondCode.z)]
+  (.gpr (Reg64.rbp)), (.gpr (Reg64.r12)), (.gpr (Reg64.rax)), (.gpr (Reg64.rsi)),
+  (.flag (CondCode.nz)), (.flag (CondCode.c)), (.flag (CondCode.nc)), (.gpr (Reg64.r14)),
+  (.gpr (Reg64.r9)), (.gpr (Reg64.r8)), (.gpr (Reg64.rbx)), (.gpr (Reg64.r13)),
+  (.gpr (Reg64.rcx)), (.gpr (Reg64.rdi)), (.gpr (Reg64.rdx)), (.flag (CondCode.z))]
 
 @[expose] def _d64 (c : Char) : Nat :=
   let n := c.toNat
@@ -172,8 +172,8 @@ termination_by t + f
   [(("bv_read_u32", [i64, i64], [i32]), 0)]
 
 @[expose] def hint_bv_eval_miter_with_retry : x64Isa.Hints := _decH #[
-  "G36000706287908060529052602000006600100010045A4B619710401015B061975A4B0500005B05A4B619",
-  "719501005B05A4B6197195010355A4B6197B0050001060460050710eWbgrW00eWYaWmWWWW00aaWYWgWWWW8",
+  "G36000706287908060529052602000006600120010045A4B619710401015B061975A4B0500005B05A4B619",
+  "719501005B05A4B6197195010355A4B6197B0050001060460050710eWbgrW00eWWaWmWWWW00aaWYWgWWWW8",
   "0XWWWWXWWWW00dtd/v/X////D0000502478"]
 @[expose] def ext_bv_eval_miter_with_retry : List (SigEntry × Nat) :=
   [(("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),

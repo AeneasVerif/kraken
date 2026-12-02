@@ -1,0 +1,66 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_flush_trail
+public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Callees
+public import LeanQbe.T.Examples.Kissat.Src.Compact
+public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+
+/-!
+# FrameCalc WP Proof for `kissat_compact_flush_trail` (`Proofs.Compact.kissat_compact_flush_trail`)
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
+
+open Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Compact
+open LeanQbe.T.Examples.Kissat.Src.Compact
+
+/-- Framed FrameCalc WP proof for `kissat_compact_flush_trail`. -/
+public theorem kissat_compact_flush_trail_wp_framed (Γ : Env)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (as : List ArrayFieldTag := compactFlushArrs) (needWit : Bool := false)
+    (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop := M6ExtW2aRel)
+    (hFlush : Γ.Has "kissat_flush_trail" (compactFlushSpecWith F as needWit ExtRel)) :
+    ∀ a m Q X, compactFlushSpecWith F as needWit ExtRel a m Q X →
+      Func.wp Γ kissat_compact_flush_trail_body a m Q X := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X
+    ⟨h, F0, ext, vs, R, hreq, hg, hb, hdc, hlen, hw, hnd, hdm, hm, hQ⟩
+  unfold Func.wp kissat_compact_flush_trail_body
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_call_of_spec _ _ (hFlush _ m _ X ?_)
+      dsimp only [compactFlushSpecWith, vals, Arg.val]
+      exact ⟨h, F0, ext, vs, R, hreq, hg, hb, hdc, hlen, hw, hnd, hdm, hm, hQ⟩
+
+/-- Canonical FrameCalc WP proof for `kissat_compact_flush_trail`. -/
+public theorem kissat_compact_flush_trail_wp (Γ : Env)
+    (hFlush : Γ.Has "kissat_flush_trail" compactFlushSpec) :
+    ∀ a m Q X, compactFlushSpec a m Q X →
+      Func.wp Γ kissat_compact_flush_trail_body a m Q X := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hnd, hdm, hm, hQ⟩
+  exact kissat_compact_flush_trail_wp_framed Γ compactEmpFrame compactFlushArrs false M6ExtW2aRel
+    (compactFlushSpecWith_emp_of_spec hFlush) (hp, ()) m Q X
+    ⟨h, F0, ext, vs, R, trivial, hg, hb, hdc, hlen, hw, hnd, hdm,
+      by simpa only [compactEmpFrame, sep_emp] using hm,
+      fun r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hnd' hdm' href' hcl' hr hfu' h20 h1 _ hm' =>
+        hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hnd' hdm' href' hcl' hr hfu' h20 h1
+          (by simpa only [compactEmpFrame, sep_emp] using hm')⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Compact

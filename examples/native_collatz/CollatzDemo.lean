@@ -1,23 +1,25 @@
 module
 
-public import LeanQbe.T.Amd64.CollatzNative
-public meta import Lean
-public meta import LeanQbeNative
-public meta import LeanQbe.T.Amd64.CollatzNative
+public import LeanQbe.T.Examples.Native.Collatz
+public import LeanQbeAttest
+import CollatzHost
+meta import Lean
+meta import LeanQbeNative
+meta import LeanQbeAttest
+meta import LeanQbe.T.Examples.Native.Collatz
+meta import CollatzHost
 
 /-!
-# End-to-End WP-Guarded Native Execution Showcase (`CollatzDemo`)
+# End-to-End Attested Native Execution Showcase (`CollatzDemo`)
 
-Demonstrates the complete domain-gated WP native execution loop in ~120 lines:
-1. Verifies in the kernel (`Lean.Kernel.check`, `collectAxioms ⊆ std3`, closed term)
-   that `collatzImage_spec n fuel` proves memory safety, SysV x86-64 ABI preservation,
-   per-input totality (`wp_total`), and soundness of the 99-byte `collatzImage`.
-2. Checks `collatzDom #[] = true` before running `collatzImage.text` in-process via
-   `LeanQbeNative` (`23` lines of C, `Init`-only, zero ELF/linker/FFI glue).
-3. Observes return register `rc = 1#64`, mints ONLY the operational observation axiom
-   `CodeImage.Returns collatzImage x64Sem "collatz_check" (collatzAbi n fuel) #[] 1#64`
-   (relational `mayReturn`: asserts only that `1#64` is a *possible* outcome, compatible with
-   nondeterminism), and derives `collatzReachesOne fuel n` via `CodeImage.post_of_returns`.
+Unified Collatz showcase running on `LeanQbe.Attest.runAttested` (`attest/LeanQbeAttest.lean`),
+supporting both x86-64 and AArch64 closed realizations via `CollatzHost`:
+1. `collatzProc` (`LeanQbe.T.Examples.Native.Collatz`) is arch-free (`<= std3`).
+2. `hostCollatzReal` (`CollatzHost`) selects the host architecture's closed `Realization`
+   (`0` `hbuild` hypotheses, kernel-checked by `x64_native_image` / `arm64_image_check`).
+3. `native_collatz` delegates all guards (`Std3Guard`, pinned semantics check, kernel `isDefEq`,
+   kernel WHNF image extraction, cached `Code.load`, `Code.run`, and `_native_obs` minting) to
+   `LeanQbe.Attest.runAttested`.
 -/
 
 set_option autoImplicit false
@@ -25,68 +27,35 @@ set_option autoImplicit false
 namespace CollatzDemo
 
 open Lean Lean.Meta Lean.Elab.Tactic
-open LeanQbe.T.Native LeanQbe.T.Examples.CollatzNative LeanQbe.T.Amd64.CollatzNative
+open LeanQbe.T.Native LeanQbe.T.Examples.Native.Collatz
 
-/-! ## 1. Bare-Minimum WP-Guarded Native Tactic (`native_collatz`) -/
+/-! ## 1. Attested Native Tactic (`native_collatz`) -/
 
-private meta def std3Axioms : List Name :=
-  [``propext, ``Classical.choice, ``Quot.sound]
+meta section
 
-/-- Execute verified x86-64 `collatzImage` on `(n, fuel)` via `LeanQbeNative`, verify the WP
-theorem is closed, kernel-valid, and `<= std3` before `mmap`, check `collatzDom #[] = true`,
-mint ONLY `CodeImage.Returns ... 1#64`, and close the goal via `CodeImage.post_of_returns`. -/
-private meta def runAttestedCollatz (fuelNat nNat : Nat) : MetaM Expr := do
+private def runAttestedCollatz (fuelNat nNat : Nat) : MetaM Expr := do
   unless nNat < 2 ^ 64 && fuelNat < 2 ^ 64 do
     throwError "native_collatz: inputs ({nNat}, {fuelNat}) exceed u64"
   let nExpr := mkApp (mkConst ``UInt64.ofNat) (mkNatLit nNat)
   let fuelExpr := mkApp (mkConst ``UInt64.ofNat) (mkNatLit fuelNat)
-  let hSpec := mkApp2 (mkConst ``collatzImage_spec) nExpr fuelExpr
-  -- 1. Verify the WP proof term is closed, kernel-valid, and `<= std3` BEFORE executing.
-  if hSpec.hasFVar || hSpec.hasMVar || hSpec.hasLevelMVar then
-    throwError "native_collatz: WP proof term is not closed"
-  match Lean.Kernel.check (← getEnv) {} hSpec with
-  | .error ex => throwError "native_collatz: kernel check of WP proof failed: {ex.toMessageData {}}"
-  | .ok _ => pure ()
-  let wpAxioms ← Lean.collectAxioms ``collatzImage_spec
-  for ax in wpAxioms do
-    unless ax ∈ std3Axioms do
-      throwError "native_collatz: WP theorem uses non-std3 axiom `{ax}`"
-  -- 2. Verify domain validity `collatzDom #[] = true` before executing or minting.
-  unless collatzDom #[] == true do
-    throwError "native_collatz: input domain check `collatzDom #[]` failed"
-  -- 3. Execute the verified position-independent x86-64 machine code in-process.
-  let some off := collatzImage.entry? "collatz_check"
-    | throwError "native_collatz: missing entry point `collatz_check`"
-  let n : UInt64 := UInt64.ofNat nNat
-  let fuel : UInt64 := UInt64.ofNat fuelNat
-  let code ← LeanQbe.Native.Code.load .x86_64 collatzImage.text
-  let res ← code.run off #[] #[.imm n, .imm fuel]
-  unless res.rc == 1 do
-    throwError "native_collatz: collatz_check({nNat}, {fuelNat}) returned {res.rc} (expected 1)"
-  -- 4. Mint ONE operational observation axiom: `collatzImage.Returns x64Sem ... #[] 1#64`.
-  let abiExpr := mkApp2 (mkConst ``collatzAbi) nExpr fuelExpr
-  let emptyIns ← mkArrayLit (mkApp (mkConst ``List [.zero]) (mkConst ``UInt8)) []
-  let one64 := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 1)
-  let obsType := mkAppN (mkConst ``CodeImage.Returns)
-    #[mkConst ``collatzImage, mkConst ``x64Sem, mkStrLit "collatz_check", abiExpr, emptyIns, one64]
-  let obsName ← Lean.mkAuxDeclName (kind := `_native_obs)
-  Lean.addDecl (.axiomDecl {
-    name := obsName, levelParams := [], type := obsType, isUnsafe := false
-  })
-  -- 5. Derive `collatzReachesOne fuelNat nNat` in the kernel via `CodeImage.post_of_returns`.
-  let hDom := mkApp2 (mkConst ``Eq.refl [.succ .zero]) (mkConst ``Bool) (mkConst ``Bool.true)
-  let hPost := mkAppN (mkConst ``CodeImage.post_of_returns)
-    #[mkConst ``collatzImage, mkConst ``x64Sem, mkConst ``collatzDom, mkStrLit "collatz_check",
-      abiExpr, (← mkFreshExprMVar none), emptyIns, one64, hSpec, hDom, mkConst obsName]
+  let procE := mkApp2 (mkConst ``collatzProc) nExpr fuelExpr
+  let realE := mkConst ``CollatzDemo.hostCollatzReal
+  let (res, hPost) ← LeanQbe.Attest.runAttested procE realE #[]
+  let rc := res.rc
+  unless rc == 1 do
+    throwError "native_collatz: collatz_check({nNat}, {fuelNat}) returned {rc} (expected 1)"
+  let rcE := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 1)
   let hRfl := mkApp2 (mkConst ``Eq.refl [.succ .zero])
-    (mkApp (mkConst ``BitVec) (mkNatLit 64)) one64
+    (mkApp (mkConst ``BitVec) (mkNatLit 64)) rcE
   let prf := mkApp hPost hRfl
   check prf
   return prf
 
+end
+
 public section
 
-/-- Close a concrete goal `collatzReachesOne fuel n` by executing verified x86-64 machine code. -/
+/-- Close a concrete goal `collatzReachesOne fuel n` via `LeanQbe.Attest.runAttested`. -/
 syntax "native_collatz" : tactic
 
 end
@@ -103,7 +72,7 @@ elab_rules : tactic
     let prf ← runAttestedCollatz fuelNat nNat
     closeMainGoal `native_collatz prf
 
-/-! ## 2. Live End-to-End Native Proofs & Axiom Audits -/
+/-! ## 2. Live End-to-End Attested Proofs & Axiom Audits -/
 
 public section
 
@@ -121,15 +90,24 @@ theorem collatz_27_fuel50_rejected : True := by
 
 end
 
+open LeanQbe.T.Native.Std3Guard in
 run_meta do
-  let env ← getEnv
-  if env.contains `CollatzDemo.collatz_27_fuel50_rejected._native_obs_1 then
-    throwError "unexpected observation axiom minted for failed run (27, 50)"
-  IO.println s!"collatzImage: {collatzImage.text.size} bytes (x86-64, 0 relocs)"
+  let isObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  for thm in [``collatz_27, ``collatz_837799] do
+    let axs ← collectAxioms thm
+    unless axs.any isObs do throwError "{thm}: expected a _native_obs axiom"
+    for ax in axs do
+      unless isObs ax || allowedStd3Axioms.contains ax do
+        throwError "{thm}: unexpected axiom {ax}"
+  let rejAxs ← collectAxioms ``collatz_27_fuel50_rejected
+  for ax in rejAxs do
+    unless allowedStd3Axioms.contains ax do
+      throwError "collatz_27_fuel50_rejected: unexpected axiom {ax}"
+  let arch := LeanQbe.Native.hostArch?
+  IO.println s!"CollatzDemo ({repr arch}): collatz_27 & collatz_837799 attested PASS"
 
-#print axioms collatzImage_spec
-#print axioms collatz_nonvacuous
-#print axioms collatzProc_nonVacuous
 #print axioms collatz_27
 #print axioms collatz_837799
 #print axioms collatz_27_fuel50_rejected

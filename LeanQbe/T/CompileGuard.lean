@@ -68,6 +68,7 @@ private def checkOneFn (I : Isa) (lt : LegalTarget) (dirSize : I.Directive → N
   match Rega.lowerFn I h ext mf with
   | .error e => throw s!"{f.name}: Rega.lowerFn failed: {e}"
   | .ok dirs =>
+    let dirs := I.postPair dirs
     let dirBytes := dirs.foldl (fun acc d => acc + dirSize d) 0
     pure { name := f.name, sig := mf.sig, hints := h, ext := ext,
            dirBytes := dirBytes, inlSize := sz }

@@ -98,7 +98,7 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let mf : TFlatFn := ⟨ef.name, as', rs', m5⟩
   let ext := TFlat.ext mf.body
   let code ← match Rega.lowerFlatFn I h ext mf with
-    | .ok c => .ok c
+    | .ok c => .ok (I.postPair c)
     | .error e => .error s!"{f.name}: {e}"
   let bnd ← evalOneFnBoundCheck I raBytes exits nX maxBound ext0 f.name h ext
   let tflatTyE := mkApp (Lean.mkConst ``LeanQbe.T.TFlat) (listTyToExpr f.rs)
@@ -143,7 +143,7 @@ def makeStagedFnEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     let mfSig : SigEntry := pass.sig
     let ext := TFlat.ext (midStageFlat lt (earlyOptFlat f)).body
     let code ← match Rega.lowerFlatFn I h ext (midStageFlat lt (earlyOptFlat f)) with
-      | .ok c => .ok c
+      | .ok c => .ok (I.postPair c)
       | .error e => .error s!"{f.name}: {e}"
     let md ← evalLinkedChunksCore I raBytes ext0 exits nX 1 maxBound 0 pruneExt
       [(f.name, h, code, ext, mfSig)]
@@ -384,7 +384,7 @@ private def emitStagedFnStep (fnNs : Name) (b : CertBaseEnv)
   let excCodeTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero])
     (Lean.mkConst ``String) b.listDirTy
   let hLow ← addPrivEq (fnNs ++ `h_low) excCodeTy
-    (mkApp4 (Lean.mkConst ``LeanQbe.T.Rega.lowerFlatFn) b.isaE h0C extC mfC)
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.lowerFlatFnPost) b.isaE h0C extC mfC)
     (mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) b.listDirTy codeE)
   let optNatTy := mkApp (Lean.mkConst ``Option [.zero]) tys.natTy
   let hBnd ← addPrivEq (fnNs ++ `h_bnd) optNatTy

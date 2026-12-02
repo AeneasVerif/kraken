@@ -162,7 +162,7 @@ theorem arisca_entry_bound_of_getElem
 
 /-- Whole-module `Defined` + `FnSpec` over any host embedding `cert.code`, parameterized over any
 `ModuleOk Γ ariscaModule`. -/
-theorem arisca_module_fnSpec_of_moduleOk_abi
+theorem arisca_module_fnSpec_of_moduleOk_abi [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (Γ : Env) (hM : ModuleOk Γ ariscaModule)
@@ -175,7 +175,7 @@ theorem arisca_module_fnSpec_of_moduleOk_abi
 
 /-- Self-contained `Defined` + `FnSpec` on `cert.host`, parameterized over any
 `ModuleOk Γ ariscaModule`. -/
-theorem arisca_host_module_fnSpec_of_moduleOk_abi
+theorem arisca_host_module_fnSpec_of_moduleOk_abi [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (Γ : Env) (hM : ModuleOk Γ ariscaModule)
@@ -188,7 +188,7 @@ theorem arisca_host_module_fnSpec_of_moduleOk_abi
 
 /-- Entry-point `Defined` + `FnSpec` for `"arisca_check_bytes"` (`[i64 × 6] → [i64]`),
 parameterized over any `ModuleOk Γ ariscaModule`. -/
-theorem arisca_entry_fnSpec_of_moduleOk_abi
+theorem arisca_entry_fnSpec_of_moduleOk_abi [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (Γ : Env) (hM : ModuleOk Γ ariscaModule)
@@ -202,7 +202,7 @@ theorem arisca_entry_fnSpec_of_moduleOk_abi
 
 /-- Closed 6-argument ABI `Eventually` lift for `"arisca_check_bytes"` over any host embedding
 `cert.code`, parameterized over any `ModuleOk Γ ariscaModule` and postcondition `Q`. -/
-theorem arisca_entry_eventually_of_moduleOk_abi
+theorem arisca_entry_eventually_of_moduleOk_abi [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (Γ : Env) (hM : ModuleOk Γ ariscaModule)
@@ -234,7 +234,7 @@ theorem arisca_entry_eventually_of_moduleOk_abi
 
 /-- Concrete `TargetInit` execution runner for `"arisca_check_bytes"` on `cert.host`, ready for
 5-line M1-C non-vacuity composition (`r = 20#64` / `r = 0#64`). -/
-theorem arisca_entry_run_ret1_of_moduleOk_abi
+theorem arisca_entry_run_ret1_of_moduleOk_abi [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (Γ : Env) (hM : ModuleOk Γ ariscaModule)

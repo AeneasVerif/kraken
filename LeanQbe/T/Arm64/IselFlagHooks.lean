@@ -160,10 +160,12 @@ comparison flags not guaranteed) matching `armCmpOpIns` unconditionally. -/
     let lf? : Option Bool :=
       match pa, pb with
       | .gpr (.reg ra), .imm cb =>
-        if cb == 0#n && (armZeroCmpIns? o n ra pd).isSome then none else some true
+        if cb == 0#n && (!(n == 32 || n == 64) || (armZeroCmpIns? o n ra pd).isSome) then none
+        else some true
       | .imm ca, .gpr (.reg rb) =>
         if ca == 0#n then
-          if (armZeroCmpIns? o.swap n rb pd).isSome then none else some false
+          if !(n == 32 || n == 64) || (armZeroCmpIns? o.swap n rb pd).isSome then none
+          else some false
         else if n == 32 || n == 64 then
           some (!(armCmpImmIns? (armWidthOf n) rb ca).isSome)
         else some false

@@ -1,23 +1,21 @@
 module
 
-public import LeanQbeNative.Run
+public import LeanQbeNative
 
 /-!
-# Verified LeanQbe Kernel & `NativeRun` Tests (`Test.VerifiedKernelTest`)
+# Verified LeanQbe Kernel Tests (`Test.VerifiedKernelTest`)
 
-Exercises `LeanQbe.NativeRun` on portable unit cases and on the real LeanQbe-compiled,
+Exercises `LeanQbe.Native.Code.load` and `Code.run` directly on the real LeanQbe-compiled,
 formally verified `lrat_check_bytes` binary LRAT UNSAT checker (for both SysV x86-64 and
 AAPCS64 AArch64, cross-checked byte-for-byte via FNV-1a-64 hash & entry offset in
 `LeanQbeTest/T/NativeBridge{X64,Arm64}Test.lean`):
-1. `hexEncode` / `hexDecode?` / `hexDecode` roundtrips and error rejection.
-2. `ImageDesc.ofHex` / `ImageDesc.ofHex?` / `checkValid` / `abiWellFormed` / `mkCallBufs`.
-3. Error paths on `ImageDesc.load`, `LoadedImage.runEntry`, `ProcDesc.load`, and `LoadedProc.run`.
-4. Live hardware execution of LeanQbe-verified `lrat_check_bytes`:
+1. Local test-only hex decoding, size/entry bounds, and FNV-1a-64 parity checks.
+2. Live hardware execution of `lrat_check_bytes` via `Code.load` and `Code.run`:
    - Accepting LRAT proof for unsatisfiable CNF (`p cnf 1 2\n1 0\n-1 0\n`) -> `rc == 1`.
    - Rejecting LRAT proof on the same CNF -> `rc == 0`.
    - Malformed DIMACS input -> `rc == 0`.
-   - Readback verification that input buffers remain unmodified and `runNative` matches
-     `LoadedProc`.
+   - Readback verification that input buffers remain unmodified and missing work buffers fail
+     cleanly.
 -/
 
 set_option autoImplicit false
@@ -27,7 +25,6 @@ public section
 namespace Test.VerifiedKernelTest
 
 open LeanQbe.Native
-open LeanQbe.NativeRun
 
 private def assertTrue (msg : String) (cond : Bool) : IO Unit := do
   unless cond do
@@ -46,6 +43,29 @@ private def expectIOError {α : Type} (tag : String) (wantSubstr : String)
   | some msg =>
     unless (msg.splitOn wantSubstr).length > 1 do
       throw (IO.userError s!"{tag}: expected '{wantSubstr}' in error, got: {msg}")
+
+private def hexDigitVal? (c : Char) : Option Nat :=
+  let v := c.toNat
+  if 48 ≤ v && v ≤ 57 then some (v - 48)
+  else if 97 ≤ v && v ≤ 102 then some (v - 87)
+  else if 65 ≤ v && v ≤ 70 then some (v - 55)
+  else none
+
+private def hexDecode? (s : String) : Option ByteArray :=
+  let rec go (cs : List Char) (acc : ByteArray) : Option ByteArray :=
+    match cs with
+    | [] => some acc
+    | [_] => none
+    | hi :: lo :: rest =>
+      match hexDigitVal? hi, hexDigitVal? lo with
+      | some h, some l => go rest (acc.push (UInt8.ofNat (h * 16 + l)))
+      | _, _ => none
+  go s.toList (ByteArray.emptyWithCapacity (s.length / 2))
+
+private def hexDecodeIO (tag s : String) : IO ByteArray := do
+  match hexDecode? s with
+  | some bs => return bs
+  | none => throw (IO.userError s!"invalid test hex literal for {tag}")
 
 private def fnv1a64 (bs : ByteArray) : UInt64 := Id.run do
   let mut h : UInt64 := 0xcbf29ce484222325
@@ -218,117 +238,73 @@ private def lratArm64Hex : String := String.join
 def lratAbi : Array Arg :=
   #[.ptr 0, .len 0, .ptr 1, .len 1, .ptr 2, .len 2]
 
-/-- Verified `lrat_check_bytes` image descriptor for the given target architecture. -/
-def lratImageDesc : Arch → ImageDesc
-  | .x86_64 => ImageDesc.ofHex .x86_64 lratX64Hex [("lrat_check_bytes", 2512)]
-  | .aarch64 => ImageDesc.ofHex .aarch64 lratArm64Hex [("lrat_check_bytes", 2436)]
+private def lratImage : Arch → IO (ByteArray × Nat)
+  | .x86_64 => do return (← hexDecodeIO "lratX64Hex" lratX64Hex, 2512)
+  | .aarch64 => do return (← hexDecodeIO "lratArm64Hex" lratArm64Hex, 2436)
 
-/-- Verified `lrat_check_bytes` procedure descriptor (default 512 B scratch work buffer). -/
-def lratProcDesc (arch : Arch) : ProcDesc where
-  image := lratImageDesc arch
-  entry := "lrat_check_bytes"
-  abi := lratAbi
-  defaultWork := #[512]
+private def mkLratBufs (dimacs proof : ByteArray) (workBytes : Nat := 512) : Array Buf :=
+  #[{ init := dimacs }, { init := proof }, { zeros := workBytes }]
 
 /-- Non-vacuity DIMACS input (`p cnf 1 2\n1 0\n-1 0\n`), matching `nvDimacsBytes`. -/
-private def nvDimacs : ByteArray :=
-  hexDecode "7020636e66203120320a3120300a2d3120300a"
+private def nvDimacsHex : String := "7020636e66203120320a3120300a2d3120300a"
 
 /-- Accepting binary LRAT proof for `nvDimacs`, matching `nvLratAcceptBytes`. -/
-private def nvAccept : ByteArray :=
-  hexDecode "610602000200640200610800060400"
+private def nvAcceptHex : String := "610602000200640200610800060400"
 
 /-- Rejecting binary LRAT proof for `nvDimacs`, matching `nvLratRejectBytes`. -/
-private def nvReject : ByteArray :=
-  hexDecode "6106000200"
+private def nvRejectHex : String := "6106000200"
 
-private def testHexAndDescriptors : IO Unit := do
-  -- Roundtrip across all 256 byte values
-  let all256 := ByteArray.mk ((Array.range 256).map fun n => UInt8.ofNat n)
-  let enc := hexEncode all256
-  assertTrue "hexEncode length == 512" (enc.length == 512)
-  assertTrue "hexDecode? roundtrip all 256 bytes" (hexDecode? enc == some all256)
-  assertTrue "hexDecode roundtrip all 256 bytes" (hexDecode enc == all256)
-  assertTrue "hexDecode? uppercase accepted"
-    (hexDecode? "DEADBEEF00ff" == some (ByteArray.mk #[0xde, 0xad, 0xbe, 0xef, 0x00, 0xff]))
-  assertTrue "hexDecode? empty" (hexDecode? "" == some ByteArray.empty)
+private def testEmbeddedImages : IO Unit := do
   assertTrue "hexDecode? rejects odd length" ((hexDecode? "abc").isNone)
   assertTrue "hexDecode? rejects non-hex" ((hexDecode? "0g").isNone)
-  assertTrue "hexDecode fallback empty" (hexDecode "xyz" == ByteArray.empty)
 
-  -- Check both embedded LeanQbe LRAT images match exact expected size, entry, and FNV-1a-64 hash
-  let xImg := lratImageDesc .x86_64
-  assertTrue "x64 lrat checkValid" xImg.checkValid
-  assertTrue "x64 lrat text.size == 3068" (xImg.text.size == 3068)
-  assertTrue "x64 lrat entry? == some 2512" (xImg.entry? "lrat_check_bytes" == some 2512)
-  assertTrue "x64 lrat fnv1a64 parity" (fnv1a64 xImg.text == 0x689b5b864829e42e)
+  let (xText, xEntry) ← lratImage .x86_64
+  assertTrue "x64 lrat text.size == 3068" (xText.size == 3068)
+  assertTrue "x64 lrat entry < size" (xEntry == 2512 && xEntry < xText.size)
+  assertTrue "x64 lrat fnv1a64 parity" (fnv1a64 xText == 0x689b5b864829e42e)
 
-  let aImg := lratImageDesc .aarch64
-  assertTrue "arm64 lrat checkValid" aImg.checkValid
-  assertTrue "arm64 lrat text.size == 2988" (aImg.text.size == 2988)
-  assertTrue "arm64 lrat entry? == some 2436" (aImg.entry? "lrat_check_bytes" == some 2436)
-  assertTrue "arm64 lrat fnv1a64 parity" (fnv1a64 aImg.text == 0x59142c21877eabc4)
-
-  -- Invalid image descriptors rejected by checkValid / ofHex?
-  assertTrue "ofHex? rejects bad hex" ((ImageDesc.ofHex? .x86_64 "zz" []).isNone)
-  assertTrue "empty text invalid" (!(ImageDesc.ofHex .x86_64 "" []).checkValid)
-  assertTrue "oob entry invalid" (!(ImageDesc.ofHex .x86_64 "c3" [("f", 1)]).checkValid)
-  assertTrue "dup entry invalid"
-    (!(ImageDesc.ofHex .x86_64 "c3c3" [("f", 0), ("f", 1)]).checkValid)
-  assertTrue "abiWellFormed accepts 3 bufs" (abiWellFormed lratAbi 3)
-  assertTrue "abiWellFormed rejects 2 bufs" (!abiWellFormed lratAbi 2)
-  assertTrue "abiWellFormed rejects 7 args"
-    (!abiWellFormed #[.imm 0, .imm 1, .imm 2, .imm 3, .imm 4, .imm 5, .imm 6] 0)
-  let bufs := mkCallBufs #[nvDimacs, nvAccept] #[512]
-  assertTrue "mkCallBufs count == 3" (bufs.size == 3)
-  assertTrue "mkCallBufs work zeros == 512" (bufs[2]!.size == 512 && bufs[2]!.init.isEmpty)
+  let (aText, aEntry) ← lratImage .aarch64
+  assertTrue "arm64 lrat text.size == 2988" (aText.size == 2988)
+  assertTrue "arm64 lrat entry < size" (aEntry == 2436 && aEntry < aText.size)
+  assertTrue "arm64 lrat fnv1a64 parity" (fnv1a64 aText == 0x59142c21877eabc4)
 
 private def testLiveVerifiedLrat (arch : Arch) : IO Unit := do
-  -- Error paths on ImageDesc / LoadedImage / LoadedProc
-  expectIOError "load_invalid_empty" "invalid code image"
-    (ImageDesc.ofHex arch "" []).load
-  expectIOError "load_invalid_oob_entry" "invalid code image"
-    (ImageDesc.ofHex arch "c3" [("f", 1)]).load
-  let li ← (lratImageDesc arch).load
-  expectIOError "missing_entry" "not found"
-    (li.runEntry "nonexistent" #[] #[])
-  expectIOError "proc_missing_entry" "not found"
-    ({ image := lratImageDesc arch, entry := "missing", abi := lratAbi } : ProcDesc).load
+  let (text, entry) ← lratImage arch
+  let nvDimacs ← hexDecodeIO "nvDimacs" nvDimacsHex
+  let nvAccept ← hexDecodeIO "nvAccept" nvAcceptHex
+  let nvReject ← hexDecodeIO "nvReject" nvRejectHex
 
-  -- Load LeanQbe-compiled lrat_check_bytes once and run multiple inputs
-  let lp ← (lratProcDesc arch).load
-  expectIOError "abi_missing_work_buf" "out-of-range buffer"
-    (lp.run #[nvDimacs, nvAccept] #[])
+  let code ← Code.load arch text
+  expectIOError "lrat_missing_work_buf" "bad buffer index"
+    (code.run entry #[{ init := nvDimacs }, { init := nvAccept }] lratAbi)
+  expectIOError "lrat_entry_oob" "bad entry offset"
+    (code.run text.size (mkLratBufs nvDimacs nvAccept) lratAbi)
 
   -- 1. Accepting LRAT proof -> rc == 1, input buffers preserved
-  let rAccept ← lp.run #[nvDimacs, nvAccept] #[512]
+  let rAccept ← code.run entry (mkLratBufs nvDimacs nvAccept) lratAbi
     #[(0, 0, nvDimacs.size), (1, 0, nvAccept.size)]
   assertTrue s!"lrat_check_bytes accept rc == 1 (got {rAccept.rc})" (rAccept.rc == 1)
   assertTrue "dimacs buffer untouched" (rAccept.outputs[0]! == nvDimacs)
   assertTrue "accept proof buffer untouched" (rAccept.outputs[1]! == nvAccept)
 
   -- 2. Rejecting LRAT proof -> rc == 0
-  let rcReject ← lp.runRc #[nvDimacs, nvReject] #[512]
-  assertTrue s!"lrat_check_bytes reject rc == 0 (got {rcReject})" (rcReject == 0)
+  let rReject ← code.run entry (mkLratBufs nvDimacs nvReject) lratAbi
+  assertTrue s!"lrat_check_bytes reject rc == 0 (got {rReject.rc})" (rReject.rc == 0)
 
   -- 3. Malformed DIMACS input -> rc == 0
   let badDimacs := "not a cnf".toUTF8
-  let rcBad ← lp.runRc #[badDimacs, nvAccept] #[512]
-  assertTrue s!"lrat_check_bytes bad DIMACS rc == 0 (got {rcBad})" (rcBad == 0)
+  let rBad ← code.run entry (mkLratBufs badDimacs nvAccept) lratAbi
+  assertTrue s!"lrat_check_bytes bad DIMACS rc == 0 (got {rBad.rc})" (rBad.rc == 0)
 
-  -- 4. One-shot `runNative` convenience helper matches `LoadedProc`
-  let rOnceAccept ← runNative (lratImageDesc arch) "lrat_check_bytes" lratAbi
-    #[nvDimacs, nvAccept] #[512]
-  assertTrue s!"runNative accept rc == 1 (got {rOnceAccept.rc})" (rOnceAccept.rc == 1)
-  let rOnceReject ← runNative (lratImageDesc arch) "lrat_check_bytes" lratAbi
-    #[nvDimacs, nvReject] #[512]
-  assertTrue s!"runNative reject rc == 0 (got {rOnceReject.rc})" (rOnceReject.rc == 0)
+  -- 4. Reuse loaded `Code` for another accept run
+  let rAccept2 ← code.run entry (mkLratBufs nvDimacs nvAccept) lratAbi
+  assertTrue s!"lrat_check_bytes repeat accept rc == 1 (got {rAccept2.rc})" (rAccept2.rc == 1)
 
-/-- Run all `NativeRun` portable checks and live LeanQbe-compiled `lrat_check_bytes` tests. -/
+/-- Run all portable checks and live LeanQbe-compiled `lrat_check_bytes` tests. -/
 def runAll : IO Unit := do
-  testHexAndDescriptors
+  testEmbeddedImages
   if System.Platform.isOSX then
-    IO.println "[VerifiedKernelTest] macOS unsupported host; portable NativeRun unit tests: PASS"
+    IO.println "[VerifiedKernelTest] macOS unsupported host; portable image checks: PASS"
     return
   let some arch := hostArch?
     | throw (IO.userError s!"unsupported host target: {System.Platform.target}")

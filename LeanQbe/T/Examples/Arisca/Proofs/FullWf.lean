@@ -755,7 +755,7 @@ private theorem ariscaWfEnv_check_bytes :
 
 section AbiWf
 
-variable (A : BenchAbi)
+variable (A : BenchAbi) [PostPairOk A.T]
 
 /-- Strengthened end-to-end `BenchAbi` theorem carrying `ariscaAigWfProp` (`AigRep.outs_wf` +
 multiplier dimension bounds). -/

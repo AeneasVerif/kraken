@@ -35,7 +35,7 @@ public import LeanQbe.T.Logic.Mem
 * QBE IR AST, `Func.wp`, `Env.ofModule`, `Module.checkAcyclic`, `LegalTarget`, `cell64`, `region`.
 
 ## Explicit Non-Claims / Known Gaps
-* **L2 Kraken assembly directives**: Targets directives (`code.IsInfixAt`); assembled bytes, ELF
+* **Assembly directive level**: Targets directives (`code.IsInfixAt`); assembled bytes, ELF
   `.o`, and JIT mapping live in `AsmAndJit.lean`.
 * **Scalar AAPCS64 only**: Disables FP/vector banks (`VReg := Empty`); `X18` and `d8..d15` are
   unstated in `Restored`.
@@ -140,7 +140,8 @@ theorem armTarget_toIsa :
         supportsAddrDisp := armSupportsAddrDisp, supportsAddrIdx := armSupportsAddrIdx,
         supportsTestFuse := true, supportsCmpMem := armSupportsCmpMem,
         supportsAddrZextIdx := armSupportsAddrIdx,
-        supportsCmpMemZextIdx := armSupportsCmpMem } :=
+        supportsCmpMemZextIdx := armSupportsCmpMem,
+        postPair? := some pairDirs } :=
   LeanQbe.T.Arm64.armTarget_toIsa
 
 /-- Verified AArch64 GPR instruction selection contract. -/

@@ -31,7 +31,7 @@ adapter (`x64Mach`, `x64Frame`, `x64FramePreds`, `x64Target`):
 * `x64Mach`, `x64Frame`, `x64FramePreds`, `x64Target` (restated inline below).
 
 ## Explicit Non-Claims / Known Gaps
-* **Directive-level execution (L2)**: `step1 Host.exe` fetches directives from `Host.prog`;
+* **Assembly directive-level execution**: `step1 Host.exe` fetches directives from `Host.prog`;
   code bytes do not live in `dmem` (byte-fetching `stepB` is outside this model).
 * **Unstated ABI control registers**: `DF` (direction flag), `MXCSR`, and x87 control word are
   not part of `x64Target.Restored` (scalar/SSE code relies on default host state).

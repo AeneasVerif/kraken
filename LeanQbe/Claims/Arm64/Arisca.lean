@@ -11,8 +11,8 @@ import LeanQbe.T.Logic.Bytes
 # Verified C0 ARiSCA Checker & Wasm Host Wrapper on AAPCS64 (`LeanQbe/Claims/Arm64/Arisca.lean`)
 
 ## Plain-English Claim
-1. **Standalone `45`-fn pure-C0 checker (`ariscaArm64Cert`, entry `arisca_check_bytes`, L2 Kraken
-   assembly-level, layout-polymorphic over any `[hh : Host]`):**
+1. **Standalone `45`-fn pure-C0 checker (`ariscaArm64Cert`, `arisca_check_bytes`, Assembly
+   directive-level, layout-polymorphic over any `[hh : Host]`):**
    `ariscaArm64_entry_bound` (`672 B`), `module_fnspec` (`45` fns), `check_bytes_arm64_correct` /
    `_sound` (`X0 = 20#64 → ∃ g, parseAig ... = some g ∧ ariscaCircuitProp ... g`),
    certificate-opaque multiplier corollaries `check_bytes_arm64_unsigned_mul` (`spec = 0`) and
@@ -30,7 +30,7 @@ import LeanQbe.T.Logic.Bytes
   `WasmMemInv`, `armTarget`, `Host`, `step1`, `Eventually`.
 
 ## Explicit Non-Claims / Known Gaps
-* **Kraken assembly level (L2)**: `step1` models Kraken AArch64 assembly directives over a layout-
+* **Assembly directive level**: `step1` models Kraken AArch64 assembly directives over a layout-
   polymorphic `Host`, not raw ELF `.text` bytes.
 * **Host-only Wasm theorem (`parametric`)**: `ariscaArm64WasmFull_*` quantifies over undischarged
   `.acyc` guest hypotheses; shipped `arisca_certgen_cpp.wasm` has no discharged guest certificate,

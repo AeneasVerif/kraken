@@ -325,4 +325,79 @@ theorem label_mem_pairDirs_iff (ds : List Directive) (l : String) :
     · rintro ⟨d, hd, hdl⟩; cases d <;> simp_all
   rw [h1, h2, pairDirs_filterMap_label ds]
 
+private theorem filterMap_dirLabel_pos {xs : List Directive} {l : String} :
+    0 < (xs.filterMap dirLabelOf?).count l ↔
+      ∃ (k : Nat), xs[k]? = some (Kraken.Directive.label l) := by
+  rw [List.count_pos_iff, List.mem_filterMap]
+  constructor
+  · rintro ⟨d, hd, hdl⟩
+    cases d with
+    | label s =>
+      simp only [dirLabelOf?, Option.some.injEq] at hdl; subst hdl
+      exact List.getElem?_of_mem hd
+    | _ => cases hdl
+  · rintro ⟨k, hk⟩; exact ⟨.label l, List.mem_of_getElem? hk, rfl⟩
+
+private theorem filterMap_dirLabel_ge2 {xs : List Directive} {i j : Nat} {l : String}
+    (hi : xs[i]? = some (Kraken.Directive.label l))
+    (hj : xs[j]? = some (Kraken.Directive.label l)) (hne : i ≠ j) :
+    2 ≤ (xs.filterMap dirLabelOf?).count l := by
+  induction xs generalizing i j with
+  | nil => simp at hi
+  | cons d ds ih =>
+    cases i with
+    | zero =>
+      cases j with
+      | zero => exact absurd rfl hne
+      | succ j' =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; rcases hi with rfl
+        have hpos := filterMap_dirLabel_pos.mpr ⟨j', hj⟩
+        simp only [List.filterMap_cons, dirLabelOf?, List.count_cons, beq_self_eq_true, ↓reduceIte]
+        omega
+    | succ i' =>
+      cases j with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hj; rcases hj with rfl
+        have hpos := filterMap_dirLabel_pos.mpr ⟨i', hi⟩
+        simp only [List.filterMap_cons, dirLabelOf?, List.count_cons, beq_self_eq_true, ↓reduceIte]
+        omega
+      | succ j' =>
+        simp only [List.getElem?_cons_succ] at hi hj
+        have := ih hi hj (fun h => hne (congrArg Nat.succ h))
+        cases d <;> simp only [List.filterMap_cons, dirLabelOf?, List.count_cons] <;> omega
+
+private theorem filterMap_dirLabel_le1 {xs : List Directive} {l : String}
+    (hu : ∀ (i j : Nat), xs[i]? = some (Kraken.Directive.label l) →
+      xs[j]? = some (Kraken.Directive.label l) → i = j) :
+    (xs.filterMap dirLabelOf?).count l ≤ 1 := by
+  induction xs with
+  | nil => simp
+  | cons d ds ih =>
+    cases d with
+    | label s =>
+      by_cases hs : s = l
+      · subst hs
+        by_cases hnz : (ds.filterMap dirLabelOf?).count s = 0
+        · simp [dirLabelOf?, hnz]
+        · rcases filterMap_dirLabel_pos.mp (Nat.pos_of_ne_zero hnz) with ⟨k, hk⟩
+          exact absurd (hu 0 (k + 1) rfl hk) (Nat.zero_ne_add_one k)
+      · have ih' := ih fun i j hi hj => Nat.succ.inj (hu (i + 1) (j + 1) hi hj)
+        simp [dirLabelOf?, List.count_cons, beq_false_of_ne hs, ih']
+    | _ =>
+      exact (by simpa [List.filterMap_cons, dirLabelOf?] using ih fun i j hi hj =>
+        Nat.succ.inj (hu (i + 1) (j + 1) hi hj))
+
+theorem pairDirs_labelsUnique (ds : List Directive)
+    (hu : ∀ (i j : Nat) (l : String), ds[i]? = some (Kraken.Directive.label l) →
+      ds[j]? = some (Kraken.Directive.label l) → i = j) :
+    ∀ (i j : Nat) (l : String), (pairDirs ds)[i]? = some (Kraken.Directive.label l) →
+      (pairDirs ds)[j]? = some (Kraken.Directive.label l) → i = j := by
+  intro i j l hi hj
+  by_cases hne : i = j
+  · exact hne
+  · have hge := filterMap_dirLabel_ge2 hi hj hne
+    have hle := filterMap_dirLabel_le1 (l := l) fun i' j' hi' hj' => hu i' j' l hi' hj'
+    rw [pairDirs_filterMap_label ds] at hge
+    omega
+
 end LeanQbe.T.Arm64

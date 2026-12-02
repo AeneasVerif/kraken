@@ -5,7 +5,7 @@ public import LeanQbe.T.Arm64.KissatFidelity
 /-!
 # Kissat 4.0.4 Full-Fidelity UNSAT Soundness on AAPCS64 (`LeanQbe/Claims/Arm64/KissatFidelity.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; UNSAT-only)**.
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic; UNSAT-only).
 
 ## Plain-English Claim
 1. `entry_bound` & `module_fnspec`: All `421` functions in `Src.Full.kissatModule` compile into

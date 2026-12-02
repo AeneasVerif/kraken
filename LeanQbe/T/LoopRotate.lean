@@ -60,15 +60,29 @@ def tysDecEq : (a b : List Ty) → Decidable (a = b)
 inductive HdrStep : Type
   | let_ (dts : List Ty)
   | load (t : Ty)
+  | test (dir : Bool)
   deriving Repr, DecidableEq
 
 /-- Parameter types bound by one header step. -/
 @[reducible] def HdrStep.tys : HdrStep → List Ty
   | .let_ dts => dts
   | .load t => [t]
+  | .test _ => []
 
 /-- Straight-line loop header prefix prior to `.jnz`. -/
 abbrev HdrPlan : Type := List HdrStep
+
+/-- Count non-branch header steps (`let_` and `load`) in `hdr`. -/
+def HdrPlan.hdrOps : HdrPlan → Nat
+  | [] => 0
+  | .test _ :: ss => HdrPlan.hdrOps ss
+  | _ :: ss => 1 + HdrPlan.hdrOps ss
+
+/-- Count chained `.test` branches in `hdr`. -/
+def HdrPlan.hdrTests : HdrPlan → Nat
+  | [] => 0
+  | .test _ :: ss => 1 + HdrPlan.hdrTests ss
+  | _ :: ss => HdrPlan.hdrTests ss
 
 /-- How the non-looping exit arm of a rotated loop is emitted. -/
 inductive ExitMode : Type
@@ -87,6 +101,8 @@ inductive RotPlan : Type
   | groupKeep (bs : List RotPlan) (k : RotPlan)
   | groupRot (dir : Bool) (hdr : HdrPlan) (contMasks : List (List Bool))
       (exitMode : ExitMode) (contP exitP entryP : RotPlan)
+  | groupRotJoin (dir : Bool) (hdr : HdrPlan) (contMasks : List (List Bool))
+      (exitMode : ExitMode) (joinMask : List Bool) (joinP contP exitP entryP : RotPlan)
   deriving Repr
 
 mutual
@@ -96,7 +112,7 @@ def RotPlan.hasRot : RotPlan → Bool
   | .letP k | .loadP k | .storeP k | .callP k => k.hasRot
   | .jnzP t e => t.hasRot || e.hasRot
   | .groupKeep bs k => RotPlan.listHasRot bs || k.hasRot
-  | .groupRot .. => true
+  | .groupRot .. | .groupRotJoin .. => true
 
 /-- True iff any plan in `bs` performs a loop rotation. -/
 def RotPlan.listHasRot : List RotPlan → Bool
@@ -140,6 +156,9 @@ structure RotConfig where
   maxContLiveVars : Nat := 16
   allowLoadHdr : Bool := true
   requireTailMajority : Bool := true
+  maxJoinHdrOps : Nat := 12
+  maxJoinHdrTests : Nat := 6
+  joinDupBudget : Nat := 48
   deriving Repr, DecidableEq
 
 /-- Default loop-rotation configuration. -/
@@ -232,6 +251,28 @@ def tupWiden {V : Ty → Type} :
       let ys' : Tup V (filterTys ts bs.tail) := by
         simpa only [filterTys, h, Bool.false_eq_true, ↓reduceIte] using ys
       (none, tupWiden ts bs.tail ys')
+
+/-- Pointwise boolean union of two masks padded/truncated to `ts.length` (missing entries default
+to `true`, matching `filterTys` and `tupSelectArgs`). -/
+def maskOrFor : List Ty → List Bool → List Bool → List Bool
+  | [], _, _ => []
+  | _ :: ts, as, bs => (as.headD true || bs.headD true) :: maskOrFor ts as.tail bs.tail
+
+/-- True iff every position of `ts` kept by `sub` is also kept by `sup` (missing entries default
+to `true`). -/
+def maskSubset : List Ty → List Bool → List Bool → Bool
+  | [], _, _ => true
+  | _ :: ts, sub, sup => (!(sub.headD true) || sup.headD true) && maskSubset ts sub.tail sup.tail
+
+/-- All-`none` tuple used to inspect a block signature independently of live argument values. -/
+def tupAllNone {V : Ty → Type} : (ts : List Ty) → Tup (OptArg V) ts
+  | [] => ()
+  | _ :: ts => (none, tupAllNone ts)
+
+/-- Materialize `OptArg` variables into `Arg`s, substituting `.imm default` for `none`. -/
+def optVarsToArgs {V : Ty → Type} : {ts : List Ty} → Tup (OptArg V) ts → Tup (Arg V) ts
+  | [], () => ()
+  | _ :: _, (o, os) => (flatOptArg (.var o), optVarsToArgs os)
 
 /-! ## Rewriter label representation -/
 
@@ -333,6 +374,12 @@ def validateHdr {rs : List Ty} :
       let (s, te, ee, nv') ← validateHdr ss (k (h ▸ nv)) (nv + 1)
       pure (addArgKey a s, te, ee, nv')
     | isFalse _ => none
+  | .test dir :: ss, .jnz c t e, nv => do
+    let contArm := if dir then t else e
+    let exitArm := if dir then e else t
+    let sx ← validateLeaf exitArm nv
+    let (s, armT, armE, nv') ← validateHdr ss contArm nv
+    pure (addArgKey c (trieUnion sx s), armT, armE, nv')
   | _, _, _ => none
 
 /-- Total parameter count bound by a header plan. -/
@@ -397,6 +444,40 @@ def validateRotPlanWith {rs : List Ty} (allowHdr : Bool) :
       if checkDeadMask nv sx ts xsMask && checkDeadStepMasks nv0 sx hdr hMasks then
         pure (trieUnion sh (trieUnion sc (trieUnion sx se)))
       else none
+  | .groupRotJoin dir hdr contMasks exitMode joinMask joinP contP exitP entryP,
+    .group (sig := [ts]) bs k, nv => do
+    let xsLvls := Tup.levels ts nv
+    let nv0 := nv + ts.length
+    match (bs (true, ())).get .here xsLvls, (bs (false, ())).get .here xsLvls with
+    | .group (sig := [tsJoin]) joinBsT hdrBodyT,
+      .group (sig := [tsJoin']) joinBsF hdrBodyF =>
+      match tysDecEq tsJoin tsJoin' with
+      | isFalse _ => none
+      | isTrue _ => do
+        let _ := joinBsT
+        let sj ← validateRotPlanWith allowHdr joinP
+          ((joinBsF (false, ())).get .here (Tup.levels tsJoin' nv0)) (nv0 + tsJoin'.length)
+        if !checkDeadMask nv sj ts joinMask then none
+        else do
+          let (sh, armT, armE, _) ← validateHdr hdr (hdrBodyT (true, ())) nv0
+          let (shF, armTF, armEF, _) ← validateHdr hdr (hdrBodyF (true, ())) nv0
+          let _ := shF
+          let armCont := if dir then armT else armE
+          let armExit := if dir then armEF else armTF
+          let isPart := isPartialMasks hdr contMasks
+          let sc ← validateRotPlanWith (allowHdr || isPart) contP armCont
+            (nv0 + hdrStepCount hdr)
+          let sx ← validateRotPlanWith allowHdr exitP armExit (nv0 + hdrStepCount hdr)
+          let se ← validateRotPlanWith allowHdr entryP (k (true, ())) nv
+          if !checkDeadStepMasks nv0 sc hdr contMasks then none
+          else match exitMode with
+          | .inline => pure (trieUnion sh (trieUnion sj (trieUnion sc (trieUnion sx se))))
+          | .wrap xsMask hMasks =>
+            if checkDeadMask nv sx ts xsMask && checkDeadStepMasks nv0 sx hdr hMasks &&
+                maskSubset ts joinMask xsMask then
+              pure (trieUnion sh (trieUnion sj (trieUnion sc (trieUnion sx se))))
+            else none
+    | _, _ => none
   | _, _, _ => none
 where
   /-- Block-list companion matching `.groupKeep` plans against block bodies. -/
@@ -470,6 +551,11 @@ def hdrEmit {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {tailC tailX
           (fun rest => kC (tupAppend (tupSelectArgs [t] (cMs.headD []) as1) rest))
           (fun ex rest => kX ex (tupAppend (tupSelectArgs [t] (xMs.headD []) as1) rest))
     | isFalse _ => .hlt
+  | .test tdir :: ss, cMs, xMs, .jnz c armT armE, kC, kX =>
+    let kRec (armCont : Expr (OptArg V) (RotL V L rs) rs) :=
+      hdrEmit dir tailCArgs tailXArgs ss cMs.tail xMs.tail armCont kC kX
+    if tdir then .jnz (flatOptArg c) (kRec armT) (flatExpr armE)
+    else .jnz (flatOptArg c) (flatExpr armT) (kRec armE)
   | _, _, _, _, _, _ => .hlt
 
 /-- Peel header steps `hdr` from `e`, passing live block parameters from `params` (`none` for
@@ -496,6 +582,8 @@ def hdrPeel {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {tail : List
       let y1 : OptArg V t := (tupWiden [t] (ms.headD []) stepLive).1
       hdrPeel dir wantCont ss ms.tail rest (k y1)
     | isFalse _ => .hlt
+  | .test tdir :: ss, ms, params, .jnz _ armT armE =>
+    hdrPeel dir wantCont ss ms.tail params (if tdir then armT else armE)
   | _, _, _, _ => .hlt
 
 /-- Split trailing `tail` variables from `stepMasksSig hdr ms tail`. -/
@@ -515,6 +603,27 @@ def splitTail {V : Ty → Type} {tail : List Ty} :
     Expr (OptArg V) (RotL V L rs) rs :=
   let xs := splitTail hdr contMasks rotParams
   hdrPeel dir true hdr contMasks rotParams ((bs (jLbl, ())).get .here (someVarsToOpt xs))
+
+/-- Unwrap a single-block join-group expression `e`, substituting `joinLbl` for its inner join
+label `J_join` (assuming its join signature matches `tsJoin`). -/
+@[reducible] def unwrapJoinExpr {V : Ty → Type} {L : List Ty → Type} {rs tsJoin : List Ty}
+    (e : Expr (OptArg V) (RotL V L rs) rs) (joinLbl : RotL V L rs tsJoin) :
+    Expr (OptArg V) (RotL V L rs) rs :=
+  match e with
+  | .group (sig := [tsJoin']) _ hdrBody =>
+    match tysDecEq tsJoin tsJoin' with
+    | isTrue rfl => hdrBody (joinLbl, ())
+    | isFalse _ => .hlt
+  | _ => .hlt
+
+/-- Unwrap a single-block join-group loop body `(bs (jLoop, ())).get .here xs`, substituting
+`joinLbl` for its inner join label `J_join` (assuming its join signature matches `tsJoin`). -/
+@[reducible] def unwrapJoinBody {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    {ts tsJoin : List Ty}
+    (bs : Tup (RotL V L rs) [ts] → Blocks (OptArg V) (RotL V L rs) rs [ts])
+    (jLoop : RotL V L rs ts) (xs : Tup (OptArg V) ts)
+    (joinLbl : RotL V L rs tsJoin) : Expr (OptArg V) (RotL V L rs) rs :=
+  unwrapJoinExpr ((bs (jLoop, ())).get .here xs) joinLbl
 
 /-- Rewrite a validated PHOAS expression structurally following `p : RotPlan`, optionally allowing
 `keepJumpPlan` jumps to `lHdr` when `allowHdr = true`. -/
@@ -585,6 +694,76 @@ def rewriteRotWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
               dir args (tupSelectArgs ts xsMask args) hdr contMasks hMasks
               (bFun (someArgsToOpt args)) (fun rotArgs => .jump J_rot rotArgs)
               (fun _ exitArgs => .jump J_exit exitArgs))
+  | allowHdr, .groupRotJoin dir hdr contMasks exitMode joinMask joinP contP exitP entryP,
+    .group (sig := [ts]) bs k =>
+    match (bs (.dead, ())).get .here (tupAllNone ts) with
+    | .group (sig := [tsJoin]) _ _ =>
+      .group (sig := [filterTys ts joinMask ++ tsJoin])
+        (fun _ =>
+          .cons (fun joinParams =>
+            let (xsLive, joinVars) := tupSplit (filterTys ts joinMask) joinParams
+            let xsOpt := tupWiden ts joinMask xsLive
+            match (bs (.dead, ())).get .here xsOpt with
+            | .group (sig := [tsJoin']) joinBs _ =>
+              match tysDecEq tsJoin tsJoin' with
+              | isTrue rfl =>
+                rewriteRotWith allowHdr joinP
+                  ((joinBs (.dead, ())).get .here (someVarsToOpt joinVars))
+              | isFalse _ => .hlt
+            | _ => .hlt) .nil)
+        (fun (J_join, ()) =>
+          let mkJoinLbl (args : Tup (Arg V) ts) : RotL V L rs tsJoin :=
+            .expand fun joinArgs =>
+              .jump J_join (tupAppend (tupSelectArgs ts joinMask args) joinArgs)
+          let emitLoop (mkHdrCont : L (rotSig hdr contMasks ts) → Tup (Arg V) ts → Expr V L rs) :
+              Expr V L rs :=
+            if isPartialMasks hdr contMasks then
+              .group (sig := [rotSig hdr contMasks ts, ts])
+                (fun (J_rot, J_hdr, ()) =>
+                  .cons (fun rotParams =>
+                    let xs := splitTail hdr contMasks rotParams
+                    let bBody := unwrapJoinBody bs (.expandOrKeep (mkHdrCont J_rot) J_hdr)
+                      (someVarsToOpt xs) (mkJoinLbl (toArgTup xs))
+                    rewriteRotWith true contP (hdrPeel dir true hdr contMasks rotParams bBody))
+                    (.cons (fun hdrParams => mkHdrCont J_rot (toArgTup hdrParams)) .nil))
+                (fun (J_rot, _, ()) =>
+                  rewriteRotWith allowHdr entryP (k (.expand (mkHdrCont J_rot), ())))
+            else
+              .group (sig := [rotSig hdr contMasks ts])
+                (fun (J_rot, ()) =>
+                  .cons (fun rotParams =>
+                    let xs := splitTail hdr contMasks rotParams
+                    let bBody := unwrapJoinBody bs (.expand (mkHdrCont J_rot))
+                      (someVarsToOpt xs) (mkJoinLbl (toArgTup xs))
+                    rewriteRotWith allowHdr contP (hdrPeel dir true hdr contMasks rotParams bBody))
+                    .nil)
+                (fun (J_rot, ()) =>
+                  rewriteRotWith allowHdr entryP (k (.expand (mkHdrCont J_rot), ())))
+          match exitMode with
+          | .inline =>
+            let onExit := fun exitExpr (_ : Tup (Arg V) (stepMasksSig hdr [] ts)) =>
+              rewriteRotWith allowHdr exitP exitExpr
+            emitLoop fun J_rot args =>
+              let bBody := unwrapJoinBody bs .dead (someArgsToOpt args) (mkJoinLbl args)
+              hdrEmit (tailC := ts) (tailX := ts) dir args args hdr contMasks []
+                bBody (fun rotArgs => .jump J_rot rotArgs) onExit
+          | .wrap xsMask hMasks =>
+            let exitBlock := fun (exitParams : Tup V (exitSig hdr hMasks xsMask ts)) =>
+              let xsTail := splitTail hdr hMasks exitParams
+              let xsOpt := tupWiden ts xsMask xsTail
+              let xsDummy := optVarsToArgs xsOpt
+              let bBody := unwrapJoinBody bs .dead xsOpt (mkJoinLbl xsDummy)
+              rewriteRotWith allowHdr exitP (hdrPeel dir false hdr hMasks exitParams bBody)
+            .group (sig := [exitSig hdr hMasks xsMask ts])
+              (fun _ => .cons exitBlock .nil)
+              (fun (J_exit, ()) =>
+                emitLoop fun J_rot args =>
+                  let bBody := unwrapJoinBody bs .dead (someArgsToOpt args) (mkJoinLbl args)
+                  hdrEmit (tailC := ts) (tailX := filterTys ts xsMask)
+                    dir args (tupSelectArgs ts xsMask args) hdr contMasks hMasks
+                    bBody (fun rotArgs => .jump J_rot rotArgs)
+                    (fun _ exitArgs => .jump J_exit exitArgs)))
+    | _ => .hlt
   | _, _, _ => .hlt
 where
   /-- Block-list companion for `.groupKeep`. -/
@@ -726,6 +905,7 @@ def peelTFlatHdr {rs : List Ty} : HdrPlan → Bool → TFlat rs → Option (TFla
   | [], dir, .jnz _ t e => some (if dir then t else e)
   | .let_ _ :: ss, dir, .let_ _ k => peelTFlatHdr ss dir k
   | .load _ :: ss, dir, .load _ _ k => peelTFlatHdr ss dir k
+  | .test tdir :: ss, dir, .jnz _ t e => peelTFlatHdr ss dir (if tdir then t else e)
   | _, _, _ => none
 
 /-- Wrap `child` in `ctor` if any keep-mark or rotation lies below it; else collapse to `.leaf`. -/
@@ -774,6 +954,11 @@ def markColdContJumps {rs : List Ty} (tgt : Nat) :
     let (k', ek, kk) := markColdContJumps (tgt + 1) k entryP'
     let expB := countBackJumps (tgt + 1) b'
     (.groupRot dir' hdr' cm' xm' contP' exitP' k', expB + ek, kk)
+  | .group (sig := [_]) (.cons b' .nil) k,
+    .groupRotJoin dir' hdr' cm' xm' jm' joinP' contP' exitP' entryP' =>
+    let (k', ek, kk) := markColdContJumps (tgt + 1) k entryP'
+    let expB := countBackJumps (tgt + 1) b'
+    (.groupRotJoin dir' hdr' cm' xm' jm' joinP' contP' exitP' k', expB + ek, kk)
   | .group (sig := sig) bs k, p =>
     let (bsP0, kP0) := match p with | .groupKeep b kp => (b, kp) | _ => ([], .leaf)
     let (bsP', eb, kb) := markColdContJumpsB (tgt + sig.length) bs bsP0
@@ -794,17 +979,21 @@ def markColdContJumpsB {rs : List Ty} (tgt : Nat) :
     (b' :: bs', eb + ebs, kb + kbs)
 end
 
-/-- Choose full or partial tail-edge rotation for a single-block `.group (sig := [ts])` given
-body `b`, `cand : HdrCand`, and continuation `infoK`. -/
-def decideRot {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv : Nat) (b : TFlat rs)
-    (cand : HdrCand) (infoK : PlanInfo) : Option RotPlan :=
+/-- Shared full/partial tail-edge rotation cost/legality chooser parameterized over loop label
+`loopLbl`, outer-jump shift `outerShift`, duplication cap `budget`, exit-mask adjustment
+`adjustXsMask`, peel target `peelTarget`, and plan constructor `mkPlan`. -/
+def decideRotCore {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv loopLbl outerShift : Nat)
+    (budget : Nat) (adjustXsMask : List Bool → List Bool) (peelTarget : TFlat rs)
+    (cand : HdrCand) (infoK : PlanInfo)
+    (mkPlan : Bool → List (List Bool) → ExitMode → ArmSnap → ArmSnap → RotPlan → RotPlan) :
+    Option RotPlan :=
   let hasLd := cand.hdr.any fun | .load _ => true | _ => false
   if !cfg.allowLoadHdr && hasLd then none
   else
   let ti := cand.armT
   let ei := cand.armE
-  let jT := getJumpCount 0 ti.jumps
-  let jE := getJumpCount 0 ei.jumps
+  let jT := getJumpCount loopLbl ti.jumps
+  let jE := getJumpCount loopLbl ei.jumps
   let dir? : Option Bool :=
     if jT > 0 && jE == 0 then some true
     else if jE > 0 && jT == 0 then some false
@@ -816,7 +1005,7 @@ def decideRot {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv : Nat) (b : TF
     let contInfo := if dir then ti else ei
     let exitInfo := if dir then ei else ti
     let entryJumps := getJumpCount 0 infoK.jumps
-    let condBack := getJumpCount 0 contInfo.condJumps
+    let condBack := getJumpCount loopLbl contInfo.condJumps
     if entryJumps == 0 || entryJumps > cfg.maxEntryJumps then none
     else if backJumps == 0 || contInfo.size ≤ 1 then none
     else
@@ -825,10 +1014,10 @@ def decideRot {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv : Nat) (b : TF
       if countTrues contMasks > cfg.maxContLiveVars then none
       else
         let useWrap := exitInfo.size > cfg.inlineExitMax || !exitInfo.noGroup ||
-          !(shiftJumps 1 exitInfo.jumps).isEmpty
+          !(shiftJumps outerShift exitInfo.jumps).isEmpty
         let exitMode :=
           if useWrap then
-            .wrap (liveMaskOf nv ts.length exitInfo.live)
+            .wrap (adjustXsMask (liveMaskOf nv ts.length exitInfo.live))
               (hdrMasksOf nv0 exitInfo.live cand.hdr)
           else .inline
         let dupPerEdge := cand.hdr.length + 1 + (if useWrap then 1 else exitInfo.size)
@@ -836,22 +1025,42 @@ def decideRot {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv : Nat) (b : TF
         let growthFull := extraFull * dupPerEdge + (if useWrap then 2 else 0)
         let fullOk := backJumps ≤ cfg.maxBackJumps &&
           !(cfg.requireTailMajority && 2 * condBack ≥ backJumps) &&
-          growthFull ≤ cfg.dupBudget
+          growthFull ≤ budget
         if fullOk then
-          some (.groupRot dir cand.hdr contMasks exitMode contInfo.plan exitInfo.plan infoK.plan)
+          some (mkPlan dir contMasks exitMode contInfo exitInfo contInfo.plan)
         else if condBack < backJumps && ts.length ≤ cfg.maxContLiveVars then
-          match peelTFlatHdr cand.hdr dir b with
+          match peelTFlatHdr cand.hdr dir peelTarget with
           | none => none
           | some contArm =>
-            let (contP', expCount, keepCount) := markColdContJumps 0 contArm contInfo.plan
+            let (contP', expCount, keepCount) := markColdContJumps loopLbl contArm contInfo.plan
             let partialGrowth :=
               (entryJumps + expCount) * dupPerEdge + (if useWrap then 2 else 0)
             if keepCount > 0 && expCount > 0 && expCount ≤ cfg.maxBackJumps &&
-                partialGrowth ≤ cfg.dupBudget then
-              some (.groupRot dir cand.hdr (contMasks ++ [[]]) exitMode
-                contP' exitInfo.plan infoK.plan)
+                partialGrowth ≤ budget then
+              some (mkPlan dir (contMasks ++ [[]]) exitMode contInfo exitInfo contP')
             else none
         else none
+
+/-- Choose full or partial tail-edge rotation for a single-block `.group (sig := [ts])` given
+body `b`, `cand : HdrCand`, and continuation `infoK`. -/
+def decideRot {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv : Nat) (b : TFlat rs)
+    (cand : HdrCand) (infoK : PlanInfo) : Option RotPlan :=
+  decideRotCore cfg ts nv 0 1 cfg.dupBudget id b cand infoK
+    fun dir cMs xm _ ei cP => .groupRot dir cand.hdr cMs xm cP ei.plan infoK.plan
+
+/-- Choose full or partial join-block rotation for `.group [ts] (.group [tsJoin] joinBlk hdrBody)`
+where loop back-edges jump to label `1` and `joinBlk` exits cleanly via `joinMask`. -/
+def decideRotJoin {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv : Nat)
+    (joinMask : List Bool) (joinPlan : RotPlan) (hdrBody : TFlat rs)
+    (cand : HdrCand) (infoK : PlanInfo) : Option RotPlan :=
+  decideRotCore cfg ts nv 1 2 cfg.joinDupBudget (fun base => maskOrFor ts base joinMask)
+    hdrBody cand infoK fun dir cMs xm _ ei cP =>
+      .groupRotJoin dir cand.hdr cMs xm joinMask joinPlan cP ei.plan infoK.plan
+
+/-- True iff `tf` is an immediate jump to the enclosing join block (label `0`). -/
+def isJumpZero {rs : List Ty} : TFlat rs → Bool
+  | .jump 0 _ => true
+  | _ => false
 
 mutual
 /-- Structural single-pass bottom-up analyzer on `TFlat rs`. -/
@@ -909,13 +1118,25 @@ def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → Plan
     let outJumps := shiftJumps 1 (mergeJumps bi.jumps ki.jumps)
     let outCond := shiftJumps 1 (mergeJumps bi.condJumps ki.condJumps)
     let totSize := 1 + bi.size + ki.size
-    match bi.cand? with
-    | some cand =>
-      match decideRot cfg ts nv b cand ki with
-      | some rp => ⟨rp, totSize, false, totLive, outJumps, outCond, none⟩
+    let baseRp? :=
+      match bi.cand? with
+      | some cand => decideRot cfg ts nv b cand ki
+      | none => none
+    let rp? := match baseRp? with
+      | some rp => some rp
       | none =>
-        compressInfo ⟨.groupKeep [bi.plan] ki.plan, totSize, false, totLive, outJumps, outCond,
-          none⟩
+        match b with
+        | .group (sig := [tsJoin]) (.cons joinBlk .nil) hdrBody =>
+          let ji := analyzeTFlat cfg (nv + ts.length + tsJoin.length) joinBlk
+          if getJumpCount 0 ji.jumps == 0 && getJumpCount 1 ji.jumps == 0 then
+            let joinMask := liveMaskOf nv ts.length ji.live
+            let cands := extractJoinCands cfg (nv + ts.length) hdrBody
+            cands.findSome? fun cand =>
+              decideRotJoin cfg ts nv joinMask ji.plan hdrBody cand ki
+          else none
+        | _ => none
+    match rp? with
+    | some rp => ⟨rp, totSize, false, totLive, outJumps, outCond, none⟩
     | none =>
       compressInfo ⟨.groupKeep [bi.plan] ki.plan, totSize, false, totLive, outJumps, outCond, none⟩
   | .group (sig := sig) bs k =>
@@ -935,6 +1156,48 @@ def analyzeTBlocks (cfg : RotConfig) {rs : List Ty} (nv : Nat) :
     let (ps, sz, l, jc, cj) := analyzeTBlocks cfg nv bs
     (bi.plan :: ps, bi.size + sz, trieUnion bi.live l,
       mergeJumps bi.jumps jc, mergeJumps bi.condJumps cj)
+
+/-- Extract candidate headers from `hdrBody` inside `.group [tsJoin] joinBlk hdrBody`, chaining
+`.test` branches whose exit arm is `.jump 0 _` (`joinOnlyTestExits`) within `maxJoinHdrOps` and
+`maxJoinHdrTests`. Deepest-header candidates come first. -/
+def extractJoinCands (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → List HdrCand
+  | .let_ (ts := ts) op k =>
+    if isSafeHdrOp op.code then
+      (extractJoinCands cfg (nv + ts.length) k).filterMap fun c =>
+        if HdrPlan.hdrOps c.hdr < cfg.maxJoinHdrOps then
+          some { c with hdr := .let_ ts :: c.hdr, sHdr := addIdxArgs nv op.args c.sHdr }
+        else none
+    else []
+  | .load t a k =>
+    (extractJoinCands cfg (nv + 1) k).filterMap fun c =>
+      if HdrPlan.hdrOps c.hdr < cfg.maxJoinHdrOps then
+        let sHdr := addIdxArgs nv (ts := [i64]) (a, ()) c.sHdr
+        some ⟨.load t :: c.hdr, sHdr, c.armT, c.armE⟩
+      else none
+  | .jnz c t e =>
+    let ti := analyzeTFlat cfg nv t
+    let ei := analyzeTFlat cfg nv e
+    let ct := match t with | .jump j _ => [(j, 1)] | _ => ti.condJumps
+    let ce := match e with | .jump j _ => [(j, 1)] | _ => ei.condJumps
+    let sC := addIdxArgs nv (ts := [.bool]) (c, ()) .empty
+    let baseCands : List HdrCand :=
+      [⟨[], sC, toArmSnap ti ct, toArmSnap ei ce⟩]
+    let chainT : List HdrCand :=
+      if isJumpZero e then
+        (extractJoinCands cfg nv t).filterMap fun c' =>
+          if HdrPlan.hdrTests c'.hdr < cfg.maxJoinHdrTests then
+            some { c' with hdr := .test true :: c'.hdr, sHdr := trieUnion sC c'.sHdr }
+          else none
+      else []
+    let chainE : List HdrCand :=
+      if isJumpZero t then
+        (extractJoinCands cfg nv e).filterMap fun c' =>
+          if HdrPlan.hdrTests c'.hdr < cfg.maxJoinHdrTests then
+            some { c' with hdr := .test false :: c'.hdr, sHdr := trieUnion sC c'.sHdr }
+          else none
+      else []
+    chainT ++ chainE ++ baseCands
+  | _ => []
 end
 
 /-- Construct a `RotPlan` directly from a reified `TFlat` body in a single linear pass. -/

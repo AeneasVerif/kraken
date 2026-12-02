@@ -52,32 +52,6 @@ private theorem sep_ws_for_hdr {A H E C R : Mem 64 → Prop} {m : Mem 64}
 private theorem sep_ws_from_hdr {H E A C R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ E ⋆ (A ⋆ C ⋆ R)) m) : (A ⋆ E ⋆ H ⋆ C ⋆ R) m := sep_ac h
 
-private theorem bv64_3456_val : (3456 : BitVec 64).toNat = 3456 := by
-  change (BitVec.ofNat 64 3456).toNat = 3456
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_2304_val : (2304 : BitVec 64).toNat = 2304 := by
-  change (BitVec.ofNat 64 2304).toNat = 2304
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_max_val : (18446744073709551615 : BitVec 64).toNat = 2 ^ 64 - 1 := by
-  change (BitVec.ofNat 64 18446744073709551615).toNat = 2 ^ 64 - 1
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_max_sub_ult_false {wb av : BitVec 64}
-    (hfit : wb.toNat + av.toNat < 2 ^ 64) :
-    (((18446744073709551615 : BitVec 64) - av).ult wb) = false := by
-  have hav := av.isLt
-  have hsub : ((18446744073709551615 : BitVec 64) - av).toNat = 2 ^ 64 - 1 - av.toNat := by
-    rw [BitVec.toNat_sub, bv64_max_val]
-    have h1 : 2 ^ 64 - av.toNat + (2 ^ 64 - 1) = (2 ^ 64 - 1 - av.toNat) + 2 ^ 64 := by omega
-    rw [h1, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.ult, hsub, decide_eq_false_iff_not]; omega
-
-private theorem bv64_ult_3456_eq (av : BitVec 64) :
-    (av.ult (3456 : BitVec 64)) = decide (av.toNat < 3456) := by
-  rw [BitVec.ult, bv64_3456_val]
-
 private theorem initWorkspaceHdrOk_of_state {h : FullHdr} {hp : BitVec 64} {availHdr : Nat}
     {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {j : Nat} {rest : List UInt8}
     {fuel : BitVec 64}
@@ -264,28 +238,24 @@ public theorem kissat_init_workspace_wp_gen (Γ : Env)
               (@Expr.ret Val Cont [i64] ((Arg.imm 0 : Arg Val i64), PUnit.unit))) m) :
     Func.wp Γ kissat_init_workspace_body (cnf_ptr, cend, work_base, avail, fuel, ()) m Q X := by
   unfold Func.wp kissat_init_workspace_body
-  have h2304_n : (2304 : BitVec 64).toNat = 2304 := bv64_2304_val
   run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
-  rw [bv64_ult_3456_eq avail]
+  rw [show (avail.ult (3456 : BitVec 64)) = decide (avail.toNat < 3456) by grind [BitVec.ult]]
   refine wp_jnz_of (fun hlt => ?_) (fun hnot_lt => ?_)
   · exact hTooSmall (of_decide_eq_true hlt)
   · have hav3456 : 3456 ≤ avail.toNat := Nat.le_of_not_lt (of_decide_eq_false hnot_lt)
     run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
-    rw [bv64_max_sub_ult_false hwfit]
+    rw [show (((18446744073709551615 : BitVec 64) - avail).ult work_base) = false by
+      grind [BitVec.ult]]
     refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
     run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
     let hp := work_base + 2304
-    have hhp_to : hp.toNat = work_base.toNat + 2304 := by
-      dsimp only [hp]
-      rw [BitVec.toNat_add, h2304_n, Nat.mod_eq_of_lt (by omega)]
-    have hrem_to : (avail - 2304).toNat = avail.toNat - 2304 := by
-      rw [BitVec.toNat_sub, h2304_n]
-      have hav := avail.isLt; omega
+    have hhp_to : hp.toNat = work_base.toNat + 2304 := by grind
+    have hrem_to : (avail - 2304).toNat = avail.toNat - 2304 := by grind
     have hreg : region work_base avail.toNat =
         (region work_base 2304 ⋆ region hp (avail - 2304).toNat) := by
-      rw [show avail.toNat = 2304 + (avail - 2304).toNat by rw [hrem_to]; omega]
+      rw [show avail.toNat = 2304 + (avail - 2304).toNat by grind]
       dsimp only [hp]
-      exact region_split (by rw [hrem_to]; omega)
+      exact region_split (by grind)
     have hsp : (bytes cnf_ptr cnfBytes ⋆ region hp (avail - 2304).toNat ⋆
         (region work_base 2304 ⋆ R)) m := by
       rw [hreg] at hm

@@ -8,7 +8,7 @@ meta import LeanQbe.T.Native.Spec
 
 Arch-free, pure Lean (`<= std3`, `0` `@[extern]`, `0` custom axioms) verification of the
 domain-gated WP observation-axiom foundation:
-1. Computable `#guard` checks on `CodeBlob`, `CodeImage`, `entry?`, `hasValidEntry`,
+1. Computable `#guard` checks on `CodeImage`, `entry?`, `hasValidEntry`,
    `NativeAbi.wellFormed`, `NativeAbi.scratchWellFormed`, and `NativeAbi.guardDom` (including
    mutable scratch buffer separation from `NativeInputs`).
 2. **100% byte-faithful** operational semantics (`miniX64Exec`) inspecting the exact x86-64 bytes:
@@ -23,7 +23,7 @@ domain-gated WP observation-axiom foundation:
    `48 89 f8 48 c1 e8 0c 83 e0 01 c3` (`mov rax, rdi; shr rax, 12; and eax, 1; ret`) where both
    `0#64` and `1#64` are simultaneously valid `Returns` outcomes on the same input under ASLR,
    confirming `post_of_returns` learns only `Q ins rc` (never uniqueness).
-5. Refinement (`Spec.mono_sem`, `Returns.mono_sem`), `VerifiedProc.weaken`, `NonVacuous`, and
+5. Refinement (`Spec.mono`, `Spec.mono_sem`, `Returns.mono_sem`) and
    `NativeSem.returns_iff_forall_spec_ofExec` witnesses.
 -/
 
@@ -34,9 +34,6 @@ namespace LeanQbeTest.T.NativeSpecTest
 open LeanQbe.T.Native
 
 /-! ## 1. Pure Computable Checks & Mutable Scratch Separation -/
-
-private def incBlob : CodeBlob :=
-  { arch := .x86_64, text := ByteArray.mk #[0x48, 0x8d, 0x47, 0x01, 0xc3] }
 
 /-- Two x86-64 entry points:
 - `"inc"` at offset `0`: `48 8d 47 01 c3` (`lea rax, [rdi + 1]; ret`).
@@ -71,9 +68,6 @@ private def badScratchAbi : NativeAbi :=
 private def overAbi : NativeAbi :=
   NativeAbi.ofArgs #[.imm 0, .imm 1, .imm 2, .imm 3, .imm 4, .imm 5, .imm 6]
 
-#guard (CodeImage.ofBlob incBlob "inc").toBlob == incBlob
-#guard (CodeImage.ofBlob incBlob "inc").entry? "inc" == some 0
-#guard (CodeImage.ofBlob incBlob "inc").hasValidEntry "inc" == true
 #guard sampleImg.entry? "inc" == some 0
 #guard sampleImg.entry? "zero" == some 5
 #guard sampleImg.entry? "missing" == none
@@ -140,14 +134,15 @@ private def miniX64Safe (img : CodeImage) (entry : String) (abi : NativeAbi)
 - `48 8d 47 01 c3` (`lea rax, [rdi + 1]; ret`) returns `rdi + 1 (mod 2^64)`.
 - `31 c0 c3` (`xor eax, eax; ret`) returns `0#64`. -/
 private def miniX64Exec (img : CodeImage) (entry : String) (abi : NativeAbi)
-    (ins : NativeInputs) (rc : BitVec 64) : Prop :=
+    (ins : NativeInputs) (obs : NativeObs) : Prop :=
   img.arch = .x86_64 ∧
   abi.wellFormed ins.size = true ∧
+  obs.outs = #[] ∧
   ∃ off, img.entry? entry = some off ∧
     ((sliceBytes? img.text off 5 = some incX64Bytes ∧
-      ∃ rdi, arg0Val? abi ins = some rdi ∧ rc = rdi + 1#64) ∨
+      ∃ rdi, arg0Val? abi ins = some rdi ∧ obs.rc = rdi + 1#64) ∨
      (sliceBytes? img.text off 3 = some zeroX64Bytes ∧
-      rc = 0#64))
+      obs.rc = 0#64))
 
 private def miniX64Sem : NativeSem :=
   NativeSem.ofExec .x86_64 miniX64Safe miniX64Exec
@@ -163,18 +158,18 @@ private theorem sampleImg_wellFormed_inc (abi : NativeAbi)
 private def emptyDom : NativeDom := fun ins => ins.isEmpty
 
 private theorem incImm41Abi_wellFormed (n : Nat) : incImm41Abi.wellFormed n = true := by
-  simp [incImm41Abi, NativeAbi.wellFormed, NativeAbi.ofArgs]
+  simp [incImm41Abi, NativeAbi.wellFormed, NativeAbi.outsWellFormed, NativeAbi.ofArgs]
 
 private theorem sampleImg_spec_incImm41 :
-    sampleImg.Spec miniX64Sem emptyDom "inc" incImm41Abi (fun _ rc => rc = 42#64) := by
+    sampleImg.Spec miniX64Sem emptyDom "inc" incImm41Abi (fun _ obs => obs.rc = 42#64) := by
   refine ⟨sampleImg_wellFormed_inc incImm41Abi (by decide), ?_, ?_, ?_, ?_⟩
   · intro ins _; exact incImm41Abi_wellFormed ins.size
   · refine ⟨rfl, 0, rfl, Or.inl ⟨by decide, fun ins _ => ⟨incImm41Abi_wellFormed ins.size, rfl⟩⟩⟩
   · intro ins _
-    exact ⟨42#64, rfl, incImm41Abi_wellFormed ins.size, 0, rfl,
+    exact ⟨{ rc := 42#64 }, rfl, incImm41Abi_wellFormed ins.size, rfl, 0, rfl,
       Or.inl ⟨by decide, 41#64, rfl, by decide⟩⟩
-  · intro ins rc _ hex
-    rcases hex with ⟨_, _, off, hoff, hinc | hzero⟩
+  · intro ins obs _ hex
+    rcases hex with ⟨_, _, _, off, hoff, hinc | hzero⟩
     · have h0 : off = 0 := Option.some.inj hoff.symm
       subst h0
       rcases hinc.2 with ⟨rdi, hrdi, hrc⟩
@@ -185,28 +180,19 @@ private theorem sampleImg_spec_incImm41 :
       subst h0
       exact absurd hzero.1 (by decide)
 
-private def incImm41Proc : VerifiedProc where
-  sem := miniX64Sem
-  image := sampleImg
-  domOk := emptyDom
-  entry := "inc"
-  abi := incImm41Abi
-  post := fun _ rc => rc = 42#64
-  sound := sampleImg_spec_incImm41
-
 theorem incImm41_returns_42 :
-    sampleImg.Returns miniX64Sem "inc" incImm41Abi #[] 42#64 := by
+    sampleImg.Returns miniX64Sem "inc" incImm41Abi #[] { rc := 42#64 } := by
   apply NativeSem.returns_of_ofExec
-  exact ⟨rfl, by decide, 0, rfl, Or.inl ⟨by decide, 41#64, rfl, by decide⟩⟩
+  exact ⟨rfl, by decide, rfl, 0, rfl, Or.inl ⟨by decide, 41#64, rfl, by decide⟩⟩
 
-theorem incImm41_post_42 : incImm41Proc.post #[] 42#64 :=
-  incImm41Proc.post_of_returns (by decide) incImm41_returns_42
+theorem incImm41_post_42 : ({ rc := 42#64 } : NativeObs).rc = 42#64 :=
+  CodeImage.post_of_returns sampleImg_spec_incImm41 (by decide) incImm41_returns_42
 
 /-- Wraparound mod `2^64`: `lea rax, [rdi + 1]; ret` on `rdi = 2^64 - 1` returns `0#64`. -/
 theorem incImmMax_returns_0 :
-    sampleImg.Returns miniX64Sem "inc" incImmMaxAbi #[] 0#64 := by
+    sampleImg.Returns miniX64Sem "inc" incImmMaxAbi #[] { rc := 0#64 } := by
   apply NativeSem.returns_of_ofExec
-  exact ⟨rfl, by decide, 0, rfl,
+  exact ⟨rfl, by decide, rfl, 0, rfl,
     Or.inl ⟨by decide, (UInt64.ofNat (2 ^ 64 - 1)).toBitVec, rfl, by decide⟩⟩
 
 /-! ### 2b. Read-Only Input Length + 64 KiB Mutable Scratch Buffer (`incLenScratchAbi`) -/
@@ -215,7 +201,7 @@ private def oneInputDom : NativeDom :=
   incLenScratchAbi.guardDom (fun ins => decide (ins.size = 1))
 
 private def incLenPost : NativePost :=
-  fun ins rc => ∃ bs, ins = #[bs] ∧ rc = BitVec.ofNat 64 bs.length + 1#64
+  fun ins obs => ∃ bs, ins = #[bs] ∧ obs.rc = BitVec.ofNat 64 bs.length + 1#64
 
 private theorem ins_eq_singleton_of_oneInputDom {ins : NativeInputs}
     (hdom : oneInputDom ins = true) :
@@ -241,13 +227,13 @@ private theorem sampleImg_spec_incLen :
     exact ⟨NativeAbi.wellFormed_of_guardDom hdom, by simp [arg0Val?, incLenScratchAbi]⟩
   · intro ins hdom
     rcases ins_eq_singleton_of_oneInputDom hdom with ⟨bs, rfl⟩
-    refine ⟨BitVec.ofNat 64 bs.length + 1#64, rfl,
-      NativeAbi.wellFormed_of_guardDom hdom, 0, rfl,
+    refine ⟨{ rc := BitVec.ofNat 64 bs.length + 1#64 }, rfl,
+      NativeAbi.wellFormed_of_guardDom hdom, rfl, 0, rfl,
       Or.inl ⟨by decide, BitVec.ofNat 64 bs.length, ?_, rfl⟩⟩
     simp [arg0Val?, incLenScratchAbi]
-  · intro ins rc hdom hex
+  · intro ins obs hdom hex
     rcases ins_eq_singleton_of_oneInputDom hdom with ⟨bs, rfl⟩
-    rcases hex with ⟨_, _, off, hoff, hinc | hzero⟩
+    rcases hex with ⟨_, _, _, off, hoff, hinc | hzero⟩
     · have h0 : off = 0 := Option.some.inj hoff.symm
       subst h0
       rcases hinc.2 with ⟨rdi, hrdi, hrc⟩
@@ -257,42 +243,29 @@ private theorem sampleImg_spec_incLen :
       subst h0
       exact absurd hzero.1 (by decide)
 
-private def incLenProc : VerifiedProc where
-  sem := miniX64Sem
-  image := sampleImg
-  domOk := oneInputDom
-  entry := "inc"
-  abi := incLenScratchAbi
-  post := incLenPost
-  sound := sampleImg_spec_incLen
-
 /-- On 3-byte input `#[[10, 20, 12]]` (with 64 KiB scratch NOT in `ins`), `inc` returns `4#64`. -/
 theorem incLen_returns_4 :
-    sampleImg.Returns miniX64Sem "inc" incLenScratchAbi #[[10, 20, 12]] 4#64 := by
+    sampleImg.Returns miniX64Sem "inc" incLenScratchAbi #[[10, 20, 12]] { rc := 4#64 } := by
   apply NativeSem.returns_of_ofExec
-  refine ⟨rfl, by decide, 0, rfl, Or.inl ⟨by decide, 3#64, ?_, by decide⟩⟩
+  refine ⟨rfl, by decide, rfl, 0, rfl, Or.inl ⟨by decide, 3#64, ?_, by decide⟩⟩
   simp [arg0Val?, incLenScratchAbi]
 
-theorem incLen_post_4 : incLenPost #[[10, 20, 12]] 4#64 :=
-  incLenProc.post_of_returns (by decide) incLen_returns_4
-
-theorem incLen_nonVacuous : incLenProc.NonVacuous :=
-  incLenProc.nonVacuous_of_domOk (ins := #[[10, 20, 12]]) (by decide)
+theorem incLen_post_4 : incLenPost #[[10, 20, 12]] { rc := 4#64 } :=
+  CodeImage.post_of_returns sampleImg_spec_incLen (by decide) incLen_returns_4
 
 theorem incLen_not_vacuous :
-    ¬ incLenProc.image.Spec incLenProc.sem incLenProc.domOk incLenProc.entry incLenProc.abi
-        (fun _ _ => False) :=
-  VerifiedProc.not_vacuous_of_nonVacuous incLen_nonVacuous
+    ¬ sampleImg.Spec miniX64Sem oneInputDom "inc" incLenScratchAbi (fun _ _ => False) :=
+  CodeImage.not_spec_false_of_returns (by decide) incLen_returns_4
 
 theorem incLen_post_witness :
-    ∃ ins rc, incLenProc.domOk ins = true ∧ incLenProc.post ins rc :=
-  VerifiedProc.post_witness_of_nonVacuous incLen_nonVacuous
+    ∃ ins obs, oneInputDom ins = true ∧ incLenPost ins obs :=
+  ⟨#[[10, 20, 12]], { rc := 4#64 }, by decide, incLen_post_4⟩
 
 /-- Second entry point `"zero"` at offset `5` (`31 c0 c3`, `xor eax, eax; ret`) returns `0#64`. -/
 theorem zero_returns_0 :
-    sampleImg.Returns miniX64Sem "zero" zeroAbi #[] 0#64 := by
+    sampleImg.Returns miniX64Sem "zero" zeroAbi #[] { rc := 0#64 } := by
   apply NativeSem.returns_of_ofExec
-  exact ⟨rfl, by decide, 5, rfl, Or.inr ⟨by decide, rfl⟩⟩
+  exact ⟨rfl, by decide, rfl, 5, rfl, Or.inr ⟨by decide, rfl⟩⟩
 
 /-! ## 3. `domOk` Out-of-Domain Guard & Per-Input Consistency Test -/
 
@@ -344,8 +317,8 @@ theorem boundedLenDom_excludes_outDomOversized :
     exact ⟨NativeAbi.wellFormed_of_guardDom hdom, by simp [arg0Val?, incLenScratchAbi]⟩
   · intro ins hdom
     rcases ins_eq_singleton_of_oneInputDom (hsub ins hdom) with ⟨bs, rfl⟩
-    refine ⟨BitVec.ofNat 64 bs.length + 1#64, rfl,
-      NativeAbi.wellFormed_of_guardDom hdom, 0, rfl,
+    refine ⟨{ rc := BitVec.ofNat 64 bs.length + 1#64 }, rfl,
+      NativeAbi.wellFormed_of_guardDom hdom, rfl, 0, rfl,
       Or.inl ⟨by decide, BitVec.ofNat 64 bs.length, ?_, rfl⟩⟩
     simp [arg0Val?, incLenScratchAbi]
   · intro ins _ hdom _ heq
@@ -381,17 +354,18 @@ private def nondetSafe (img : CodeImage) (entry : String) (abi : NativeAbi)
 /-- Relational (nondeterministic) operational semantics: on every valid input, BOTH `0#64`
 and `1#64` are reachable return values depending on the host's ASLR page address for `rdi`. -/
 private def nondetExec (img : CodeImage) (entry : String) (abi : NativeAbi)
-    (ins : NativeInputs) (rc : BitVec 64) : Prop :=
+    (ins : NativeInputs) (obs : NativeObs) : Prop :=
   img.arch = .x86_64 ∧
   abi.args[0]? = some (.ptr 0) ∧
   abi.wellFormed ins.size = true ∧
+  obs.outs = #[] ∧
   (∃ off, img.entry? entry = some off ∧ sliceBytes? img.text off 11 = some pageParityBytes) ∧
-  (rc = 0#64 ∨ rc = 1#64)
+  (obs.rc = 0#64 ∨ obs.rc = 1#64)
 
 private def nondetSem : NativeSem :=
   NativeSem.ofExec .x86_64 nondetSafe nondetExec
 
-private def bitPost : NativePost := fun _ rc => rc = 0#64 ∨ rc = 1#64
+private def bitPost : NativePost := fun _ obs => obs.rc = 0#64 ∨ obs.rc = 1#64
 
 private theorem nondetImg_spec_bit :
     nondetImg.Spec nondetSem nondetDom "page_parity" nondetAbi bitPost := by
@@ -399,45 +373,36 @@ private theorem nondetImg_spec_bit :
     fun _ h => NativeAbi.wellFormed_of_guardDom h, ?_, ?_, ?_⟩
   · exact ⟨rfl, rfl, ⟨0, rfl, by decide⟩, fun _ h => NativeAbi.wellFormed_of_guardDom h⟩
   · intro ins hdom
-    exact ⟨0#64, rfl, rfl, NativeAbi.wellFormed_of_guardDom hdom,
+    exact ⟨{ rc := 0#64 }, rfl, rfl, NativeAbi.wellFormed_of_guardDom hdom, rfl,
       ⟨0, rfl, by decide⟩, Or.inl rfl⟩
   · intro _ _ _ hex
-    exact hex.2.2.2.2
-
-private def nondetProc : VerifiedProc where
-  sem := nondetSem
-  image := nondetImg
-  domOk := nondetDom
-  entry := "page_parity"
-  abi := nondetAbi
-  post := bitPost
-  sound := nondetImg_spec_bit
+    exact hex.2.2.2.2.2
 
 /-- Both `0#64` and `1#64` are simultaneously consistent `Returns` outcomes on `#[[1, 2]]`
 without deriving `False` or `0#64 = 1#64`. -/
 theorem nondet_both_outcomes_consistent :
-    (0#64 : BitVec 64) ≠ 1#64 ∧
-    nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] 0#64 ∧
-    nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] 1#64 ∧
-    bitPost #[[1, 2]] 0#64 ∧ bitPost #[[1, 2]] 1#64 :=
-  NativeSem.ofExec_nondet_consistent nondetImg_spec_bit (by decide) (by decide)
-    ⟨rfl, rfl, by decide, ⟨0, rfl, by decide⟩, Or.inl rfl⟩
-    ⟨rfl, rfl, by decide, ⟨0, rfl, by decide⟩, Or.inr rfl⟩
+    ({ rc := 0#64 } : NativeObs) ≠ { rc := 1#64 } ∧
+    nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] { rc := 0#64 } ∧
+    nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] { rc := 1#64 } ∧
+    bitPost #[[1, 2]] { rc := 0#64 } ∧ bitPost #[[1, 2]] { rc := 1#64 } :=
+  NativeSem.ofExec_nondet_consistent nondetImg_spec_bit (by decide) (fun h => by cases h)
+    ⟨rfl, rfl, by decide, rfl, ⟨0, rfl, by decide⟩, Or.inl rfl⟩
+    ⟨rfl, rfl, by decide, rfl, ⟨0, rfl, by decide⟩, Or.inr rfl⟩
 
 /-- `Spec` cannot falsely claim deterministic output `0#64` for `nondetProc`. -/
 theorem nondet_not_always_0 :
-    ¬ nondetImg.Spec nondetSem nondetDom "page_parity" nondetAbi (fun _ rc => rc = 0#64) := by
+    ¬ nondetImg.Spec nondetSem nondetDom "page_parity" nondetAbi (fun _ obs => obs.rc = 0#64) := by
   intro hdet
-  have h1 : nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] 1#64 :=
+  have h1 : nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] { rc := 1#64 } :=
     nondet_both_outcomes_consistent.2.2.1
   have heq : (1#64 : BitVec 64) = 0#64 := CodeImage.post_of_returns hdet (by decide) h1
   exact absurd heq (by decide)
 
 /-- `Spec` cannot falsely claim deterministic output `1#64` for `nondetProc`. -/
 theorem nondet_not_always_1 :
-    ¬ nondetImg.Spec nondetSem nondetDom "page_parity" nondetAbi (fun _ rc => rc = 1#64) := by
+    ¬ nondetImg.Spec nondetSem nondetDom "page_parity" nondetAbi (fun _ obs => obs.rc = 1#64) := by
   intro hdet
-  have h0 : nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] 0#64 :=
+  have h0 : nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] { rc := 0#64 } :=
     nondet_both_outcomes_consistent.2.1
   have heq : (0#64 : BitVec 64) = 1#64 := CodeImage.post_of_returns hdet (by decide) h0
   exact absurd heq (by decide)
@@ -445,18 +410,17 @@ theorem nondet_not_always_1 :
 /-! ## 5. Weakening, Refinement (`mono_sem`), & `returns_iff_forall_spec_ofExec` -/
 
 theorem incLen_weakened_size :
-    (incLenProc.weaken (Q := fun ins _ => ins.size = 1) (by
-      intro ins _ _ ⟨bs, hins, _⟩
-      simp [hins])).post #[[10, 20, 12]] 4#64 :=
-  (incLenProc.weaken (Q := fun ins _ => ins.size = 1) (by
-    intro ins _ _ ⟨bs, hins, _⟩
-    simp [hins])).post_of_returns (by decide) incLen_returns_4
+    (#[[10, 20, 12]] : NativeInputs).size = 1 :=
+  CodeImage.post_of_returns
+    (sampleImg_spec_incLen.mono (Q := fun ins _ => ins.size = 1)
+      (fun _ _ _ ⟨_, hins, _⟩ => by rw [hins]; rfl))
+    (by decide) incLen_returns_4
 
 /-- Narrowing `nondetExec` to outcome `0#64` lifts `Spec` covariantly (`Spec.mono_sem`)
 and transports `Returns` contravariantly (`Returns.mono_sem`). -/
 private def narrowNondetExec (img : CodeImage) (entry : String) (abi : NativeAbi)
-    (ins : NativeInputs) (rc : BitVec 64) : Prop :=
-  nondetExec img entry abi ins rc ∧ rc = 0#64
+    (ins : NativeInputs) (obs : NativeObs) : Prop :=
+  nondetExec img entry abi ins obs ∧ obs.rc = 0#64
 
 private def narrowNondetSem : NativeSem :=
   NativeSem.ofExec .x86_64 nondetSafe narrowNondetExec
@@ -464,9 +428,9 @@ private def narrowNondetSem : NativeSem :=
 private theorem nondet_to_narrow_wp (P : NativePost)
     (h : nondetSem.wp nondetImg "page_parity" nondetAbi nondetDom P) :
     narrowNondetSem.wp nondetImg "page_parity" nondetAbi nondetDom P := by
-  refine ⟨h.1, ?_, fun ins rc hdom hx => h.2.2 ins rc hdom hx.1⟩
+  refine ⟨h.1, ?_, fun ins obs hdom hx => h.2.2 ins obs hdom hx.1⟩
   intro ins hdom
-  exact ⟨0#64, ⟨rfl, rfl, h.1.2.2.2 ins hdom, h.1.2.2.1, Or.inl rfl⟩, rfl⟩
+  exact ⟨{ rc := 0#64 }, ⟨rfl, rfl, h.1.2.2.2 ins hdom, rfl, h.1.2.2.1, Or.inl rfl⟩, rfl⟩
 
 theorem narrow_spec_of_mono_sem :
     nondetImg.Spec narrowNondetSem nondetDom "page_parity" nondetAbi bitPost :=
@@ -474,24 +438,23 @@ theorem narrow_spec_of_mono_sem :
     rfl nondet_to_narrow_wp nondetImg_spec_bit
 
 theorem wide_returns_of_narrow_mono_sem :
-    nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] 0#64 := by
+    nondetImg.Returns nondetSem "page_parity" nondetAbi #[[1, 2]] { rc := 0#64 } := by
   have hnarrow :
-      nondetImg.Returns narrowNondetSem "page_parity" nondetAbi #[[1, 2]] 0#64 :=
-    ⟨⟨rfl, rfl, by decide, ⟨0, rfl, by decide⟩, Or.inl rfl⟩, rfl⟩
+      nondetImg.Returns narrowNondetSem "page_parity" nondetAbi #[[1, 2]] { rc := 0#64 } :=
+    ⟨⟨rfl, rfl, by decide, rfl, ⟨0, rfl, by decide⟩, Or.inl rfl⟩, rfl⟩
   exact CodeImage.Returns.mono_sem (sem₁ := nondetSem) (sem₂ := narrowNondetSem)
     (fun h => h.1) hnarrow
 
-/-- On `domOk`-valid inputs, operational `Returns` coincides with `∀ Q, Spec ... Q → Q ins rc`. -/
-theorem incLen_returns_iff_forall_spec (rc : BitVec 64) :
-    sampleImg.Returns miniX64Sem "inc" incLenScratchAbi #[[10, 20, 12]] rc ↔
+/-- On `domOk`-valid inputs, operational `Returns` coincides with `∀ Q, Spec ... Q → Q ins obs`. -/
+theorem incLen_returns_iff_forall_spec (obs : NativeObs) :
+    sampleImg.Returns miniX64Sem "inc" incLenScratchAbi #[[10, 20, 12]] obs ↔
       ∀ Q, sampleImg.Spec miniX64Sem oneInputDom "inc" incLenScratchAbi Q →
-        Q #[[10, 20, 12]] rc :=
+        Q #[[10, 20, 12]] obs :=
   NativeSem.returns_iff_forall_spec_ofExec
     (sampleImg_spec_incLen.mono fun _ _ _ _ => trivial) (by decide)
 
 #print axioms LeanQbe.T.Native.CodeImage.post_of_returns
 #print axioms LeanQbe.T.Native.CodeImage.domOk_consistent
-#print axioms LeanQbe.T.Native.VerifiedProc.post_of_returns
 #print axioms LeanQbeTest.T.NativeSpecTest.incImm41_post_42
 #print axioms LeanQbeTest.T.NativeSpecTest.incLen_post_4
 #print axioms LeanQbeTest.T.NativeSpecTest.boundedLenDom_inDom_consistent

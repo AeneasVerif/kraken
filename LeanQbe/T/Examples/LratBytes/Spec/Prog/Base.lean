@@ -15,8 +15,8 @@ public import Kraken.Bedrock2.Test.LratTrimCheckProof
 Defines (`0` `: Spec` contracts, `0` theorems):
 1. Structural executable mirror `runLratCheckBytes` (`parseClausePure`, `parseBodyPure`,
    `readLeb128Pure`, `decodeZigZag`, `readAddLitsPure`, `rupPhase1Pure`, `rupInnerPure`,
-   `consumeHintsPure`, `rupPhase2Aux`, `rupCheckPure`, `delLoopAux`, `checkPrfPure`,
-   `initClauseTable`).
+   `consumeHintsPure`, `rupPhase2Aux`, `rupCheckPure`, `ratExhaustivePure`, `ratCheckPure`,
+   `clausePhase2Aux`, `clauseCheckPure`, `delLoopAux`, `checkPrfPure`, `initClauseTable`).
 2. Workspace geometry and memory invariants (`WorkCfg`, `TableRel`, `WorkState`, `wsFixed`).
 -/
 
@@ -198,13 +198,181 @@ def rupPhase2Aux : Nat → Nat → Nat → List (Option (List (BitVec 64))) → 
           | _ => none
         else none
 
-/-- Structural mirror of `lbRupCheck`. -/
+/-- Structural mirror of `lbRupCheck` (RUP only, retained for `RupSound` lemmas). -/
 def rupCheckPure (mv id : Nat) (clits : List (BitVec 64))
     (table : List (Option (List (BitVec 64)))) (bs : List UInt8) : Option (List UInt8) :=
   match rupPhase1Pure mv clits (List.replicate (mv + 1) 0) 0 with
   | .fail => none
   | .taut => consumeHintsPure id table bs
   | .ok vals trailLen => rupPhase2Aux (bs.length + 1) mv id table vals trailLen bs
+
+/-- Structural mirror of `@litloop` in `lbRatExhaustive`: check if `lit` occurs in `alits`. -/
+def clauseContainsPure (lit : BitVec 64) : List (BitVec 64) → Bool
+  | [] => false
+  | x :: xs => if x == lit then true else clauseContainsPure lit xs
+
+/-- Structural mirror of `@hloop` in `lbRatExhaustive`: search `bs` up to `0` for hint `target`. -/
+def hintHasNegAux : Nat → Nat → List UInt8 → Bool
+  | 0, _, _ => false
+  | fuel + 1, target, bs =>
+    match readLeb128Pure bs with
+    | none => false
+    | some (0, _) => false
+    | some (u, bs') => if u == target then true else hintHasNegAux fuel target bs'
+
+def hintHasNegPure (target : Nat) (bs : List UInt8) : Bool :=
+  hintHasNegAux (bs.length + 1) target bs
+
+/-- Structural mirror of `@kloop` in `lbRatExhaustive`. -/
+def ratExhaustiveAux (cap : Nat) (negPivot : BitVec 64)
+    (table : List (Option (List (BitVec 64)))) (bs : List UInt8) : Nat → Bool
+  | k =>
+    if _ : k < cap then
+      match table[k]? with
+      | some (some alits) =>
+        if clauseContainsPure negPivot alits then
+          if hintHasNegPure (2 * k + 1) bs then
+            ratExhaustiveAux cap negPivot table bs (k + 1)
+          else false
+        else ratExhaustiveAux cap negPivot table bs (k + 1)
+      | _ => ratExhaustiveAux cap negPivot table bs (k + 1)
+    else true
+termination_by k => cap - k
+
+/-- Structural mirror of `lbRatExhaustive`. -/
+def ratExhaustivePure (cap : Nat) (negPivot : BitVec 64)
+    (table : List (Option (List (BitVec 64)))) (bs : List UInt8) : Bool :=
+  ratExhaustiveAux cap negPivot table bs 1
+
+/-- Structural mirror of `@rext` in `lbRatCheck`: extend `vals` with `¬(D \ {negPivot})`. -/
+def ratExtendPure (mv : Nat) (negPivot : BitVec 64) :
+    List (BitVec 64) → List (BitVec 64) → Nat → Phase1Res
+  | [], vals, trailLen => .ok vals trailLen
+  | lit :: lits, vals, trailLen =>
+    if lit == negPivot then
+      ratExtendPure mv negPivot lits vals trailLen
+    else
+      let idx := (bvAbs lit).toNat
+      let val := evalAssignedLit (vals.getD idx 0) lit
+      if val.slt 0 then
+        ratExtendPure mv negPivot lits vals trailLen
+      else if (0 : BitVec 64).slt val then
+        .taut
+      else if trailLen == mv + 1 then
+        .fail
+      else
+        let nlit := -lit
+        let vals' := vals.set idx (bvSignByte nlit)
+        ratExtendPure mv negPivot lits vals' (trailLen + 1)
+
+/-- Structural mirror of `@sub_rup` in `lbRatCheck`: require conflict before `0` or odd hint. -/
+def ratSubRupAux : Nat → Nat → Nat → List (Option (List (BitVec 64))) →
+    List (BitVec 64) → Nat → List UInt8 → Option (List UInt8)
+  | 0, _, _, _, _, _, _ => none
+  | fuel + 1, mv, cap, table, vals, trailLen, bs =>
+    match readLeb128Pure bs with
+    | none => none
+    | some (0, _) => none
+    | some (u, bs') =>
+      if u % 2 != 0 then none
+      else
+        let aid := u / 2
+        if aid < cap then
+          match table[aid]? with
+          | some (some alits) =>
+            match rupInnerPure mv alits 0 vals trailLen with
+            | none => none
+            | some (unit, vals', trailLen') =>
+              if unit != 0 then
+                ratSubRupAux fuel mv cap table vals' trailLen' bs'
+              else
+                some bs'
+          | _ => none
+        else none
+
+/-- Structural mirror of `@rat_loop` in `lbRatCheck`. -/
+def ratLoopAux : Nat → Nat → Nat → BitVec 64 → List (Option (List (BitVec 64))) →
+    List (BitVec 64) → Nat → List UInt8 → List UInt8 → Option (List UInt8)
+  | 0, _, _, _, _, _, _, _, _ => none
+  | fuel + 1, mv, cap, pivot, table, baseVals, baseTrailLen, bsStart, bs =>
+    match readLeb128Pure bs with
+    | none => none
+    | some (0, bs') =>
+      if ratExhaustivePure cap (-pivot) table bsStart then some bs' else none
+    | some (u, bs') =>
+      if u % 2 == 0 then
+        let aid := u / 2
+        if aid < cap then
+          match table[aid]? with
+          | some (some _) =>
+            ratLoopAux fuel mv cap pivot table baseVals baseTrailLen bsStart bs'
+          | _ => none
+        else none
+      else
+        let rid := u / 2
+        if rid < cap then
+          match table[rid]? with
+          | some (some dlits) =>
+            match ratExtendPure mv (-pivot) dlits baseVals baseTrailLen with
+            | .fail => none
+            | .taut => ratLoopAux fuel mv cap pivot table baseVals baseTrailLen bsStart bs'
+            | .ok extVals extLen =>
+              match ratSubRupAux (bs'.length + 1) mv cap table extVals extLen bs' with
+              | none => none
+              | some bs'' =>
+                ratLoopAux fuel mv cap pivot table baseVals baseTrailLen bsStart bs''
+          | _ => none
+        else none
+
+/-- Structural mirror of `lbRatCheck`. -/
+def ratCheckPure (mv cap : Nat) (pivot : BitVec 64)
+    (table : List (Option (List (BitVec 64)))) (baseVals : List (BitVec 64))
+    (baseTrailLen : Nat) (bsStart : List UInt8) : Option (List UInt8) :=
+  ratLoopAux (bsStart.length + 1) mv cap pivot table baseVals baseTrailLen bsStart bsStart
+
+/-- Structural mirror of `@ph2` in full-LRAT `lbRupCheck` (RUP with RAT fallback). -/
+def clausePhase2Aux : Nat → Nat → Nat → List (BitVec 64) →
+    List (Option (List (BitVec 64))) → List (BitVec 64) → Nat → Bool →
+    List UInt8 → Option (List UInt8)
+  | 0, _, _, _, _, _, _, _, _ => none
+  | fuel + 1, mv, id, clits, table, vals, trailLen, allowEmpty, bs =>
+    match readLeb128Pure bs with
+    | none => none
+    | some (0, bs') =>
+      if allowEmpty then
+        match clits with
+        | [] => none
+        | pivot :: _ =>
+          if ratExhaustivePure table.length (-pivot) table bs then some bs' else none
+      else none
+    | some (u, bs') =>
+      if u % 2 != 0 then
+        match clits with
+        | [] => none
+        | pivot :: _ => ratCheckPure mv table.length pivot table vals trailLen bs
+      else
+        let aid := u / 2
+        if aid < id then
+          match table[aid]? with
+          | some (some alits) =>
+            match rupInnerPure mv alits 0 vals trailLen with
+            | none => none
+            | some (unit, vals', trailLen') =>
+              if unit != 0 then
+                clausePhase2Aux fuel mv id clits table vals' trailLen' false bs'
+              else
+                consumeHintsPure id table bs'
+          | _ => none
+        else none
+
+/-- Structural mirror of `lbRupCheck` (supports both RUP and RAT addition steps). -/
+def clauseCheckPure (mv id : Nat) (clits : List (BitVec 64))
+    (table : List (Option (List (BitVec 64)))) (bs : List UInt8) : Option (List UInt8) :=
+  match rupPhase1Pure mv clits (List.replicate (mv + 1) 0) 0 with
+  | .fail => none
+  | .taut => consumeHintsPure id table bs
+  | .ok vals trailLen =>
+    clausePhase2Aux (bs.length + 1) mv id clits table vals trailLen true bs
 
 /-- Structural mirror of `@del_loop` in `lbCheckPrf`. -/
 def delLoopAux : Nat → Nat → List (Option (List (BitVec 64))) → List UInt8 →
@@ -242,7 +410,7 @@ def checkPrfAux : Nat → Nat → Nat → Nat → List (Option (List (BitVec 64)
             match readAddLitsPure mv poolRem bs2 with
             | none => false
             | some (clits, poolRem', bs3) =>
-              match rupCheckPure mv id clits table bs3 with
+              match clauseCheckPure mv id clits table bs3 with
               | none => false
               | some bs4 =>
                 if clits.isEmpty then true
@@ -363,5 +531,13 @@ def wsFixed (c : WorkCfg) (ptrs : List (BitVec 64)) (PoolUsed : Mem 64 → Prop)
   region c.tlim (c.tBytes - c.tRaw) ⋆
   word8Array c.cb ptrs ⋆
   PoolUsed
+
+/-- Propagation trail state: `values` holds `assign`, `trail` holds `trail ++ tf` (length `N`),
+and `te` points just after `trail`. -/
+def PState (mv : Nat) (vb tb te : BitVec 64) (assign : Assignment)
+    (trail tf : List (BitVec 64)) (N : Nat) : Mem 64 → Prop := fun m =>
+  te = tb + BitVec.ofNat 64 (4 * trail.length) ∧ TrailCoversAssign mv assign trail ∧
+    (∀ t ∈ trail, IsValidLit mv t) ∧ trail.length + tf.length = N ∧
+    (byte1Array vb (assignBytes mv assign) ⋆ int4Array tb (trail ++ tf)) m
 
 end LeanQbe.T.Examples.LratBytes

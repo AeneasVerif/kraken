@@ -218,6 +218,46 @@ target bvdq_arisca_shared (pkg : NPackage __name__) : Dynlib := do
     | error "bvdq_arisca_shared: library 'BvDecideQbeArisca' not found"
   lib.shared.fetch
 
+lean_exe emit_cec_obj where
+  srcDir := "c"
+  root := if hostArch == "arm64" then `emit_cec_obj_arm64 else `emit_cec_obj_x64
+
+target cec_obj (pkg : NPackage __name__) : FilePath := do
+  let arch := hostArch
+  let exeJob ← emit_cec_obj.fetch
+  let outFile := pkg.buildDir / "c" / "cec_solver.o"
+  exeJob.mapM fun exePath => do
+    addPlatformTrace
+    addPureTrace arch "arch"
+    let art ← buildArtifactUnlessUpToDate outFile (build := do
+      createParentDirs outFile
+      proc {
+        cmd := exePath.toString
+        args := #[outFile.toString]
+      }) (ext := "o") (restore := true)
+    return art.path
+
+target libcec_qbe_static (pkg : NPackage __name__) : FilePath := do
+  let objJob ← cec_obj.fetch
+  let libFile := pkg.sharedLibDir / nameToStaticLib "cec_qbe"
+  buildPureAr pkg.toPackage libFile #[("cec_solver.o", objJob)]
+
+target libcec_qbe : Dynlib := do
+  let symFlags := if System.Platform.isOSX then #[] else #["-Wl,-Bsymbolic"]
+  (← buildLeanSharedLibOfStatic (← libcec_qbe_static.fetch) #[] symFlags).mapM fun path =>
+    return { path, name := "cec_qbe" }
+
+lean_lib BvDecideQbeCec where
+  roots := #[]
+  globs := #[`BvDecideQbe.CecFFI]
+  precompileModules := true
+  moreLinkLibs := #[libcec_qbe]
+
+target bvdq_cec_shared (pkg : NPackage __name__) : Dynlib := do
+  let some lib := pkg.findLeanLib? `BvDecideQbeCec
+    | error "bvdq_cec_shared: library 'BvDecideQbeCec' not found"
+  lib.shared.fetch
+
 lean_lib BvDecideQbeSyntax where
   roots := #[]
   globs := #[
@@ -226,21 +266,13 @@ lean_lib BvDecideQbeSyntax where
     `BvDecideQbe.Syntax
   ]
 
-lean_lib BvDecideQbeJit where
-  roots := #[]
-  globs := #[`BvDecideQbe.JitRaw]
-  precompileModules := true
-
-target bvdq_jit_shared (pkg : NPackage __name__) : Dynlib := do
-  let some lib := pkg.findLeanLib? `BvDecideQbeJit
-    | error "bvdq_jit_shared: library 'BvDecideQbeJit' not found"
-  lib.shared.fetch
-
 lean_lib BvDecideQbeNative where
   roots := #[]
   globs := #[
     `BvDecideQbe.FFI,
     `BvDecideQbe.Encode,
+    `BvDecideQbe.CecEncode,
+    `BvDecideQbe.CecHints,
     `BvDecideQbe.Counterexample,
     `BvDecideQbe.NormalizeRules,
     `BvDecideQbe.Normalize.AC,
@@ -251,7 +283,7 @@ lean_lib BvDecideQbeNative where
     `BvDecideQbe.TacticImpl
   ]
   precompileModules := true
-  moreLinkLibs := #[libkissat_qbe, libarisca_qbe]
+  moreLinkLibs := #[libkissat_qbe, libarisca_qbe, libcec_qbe]
 
 target bvdq_native_shared (pkg : NPackage __name__) : Dynlib := do
   let some lib := pkg.findLeanLib? `BvDecideQbeNative
@@ -261,8 +293,8 @@ target bvdq_native_shared (pkg : NPackage __name__) : Dynlib := do
 lean_lib BvDecideQbePlugin where
   roots := #[`BvDecideQbePlugin]
   precompileModules := true
-  moreLinkLibs := #[libkissat_qbe, libarisca_qbe, bvdq_arisca_shared, bvdq_jit_shared,
-                    bvdq_native_shared]
+  moreLinkLibs := #[libkissat_qbe, libarisca_qbe, libcec_qbe, bvdq_arisca_shared,
+                    bvdq_cec_shared, bvdq_native_shared]
 
 @[default_target]
 lean_lib BvDecideQbe where
@@ -273,20 +305,12 @@ lean_lib BvDecideQbe where
     `BvDecideQbe.FFIProof
   ]
 
-lean_lib BvDecideQbeJitApi where
-  roots := #[]
-  globs := #[
-    `BvDecideQbe.JitRuntime,
-    `BvDecideQbe.JitSolvers,
-    `BvDecideQbe.JitLimbs
-  ]
-
 lean_lib BvDecideQbeTest where
   roots := #[]
   globs := #[Glob.submodules `BvDecideQbeTest]
 
-lean_exe jit_e2e_test where
-  root := `BvDecideQbeTest.JitE2ETest
-
 lean_exe bvdq_smoke where
   root := `BvDecideQbeTest.FfiTest
+
+lean_exe adder_bench where
+  root := `BvDecideQbeTest.AdderBench

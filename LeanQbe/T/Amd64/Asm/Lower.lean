@@ -270,7 +270,7 @@ public def buildGlobalSet (globals : List String)
     buildItemsAux globalSet definedLabels (it :: acc) rest
 
 private inductive RelaxOp where
-  | label (lblIdx : Nat) (isLoopHdr : Bool)
+  | label (lblIdx : Nat) (isAlign isLocal : Bool)
   | fixed (len : Nat)
   | branch (brIdx : Nat) (isJcc : Bool)
 
@@ -291,9 +291,9 @@ private def relaxAux (fuel : Nat) (ops : Array RelaxOp)
   let mut pc : Nat := 0
   for op in ops do
     match op with
-    | .label lblIdx isHdr =>
-      if isHdr then
-        pc := pc + alignPadLen pc
+    | .label lblIdx isAlign isLocal =>
+      if isAlign then
+        pc := pc + (if isLocal then alignPadLen pc else entryAlignPadLen pc)
       lpcs := lpcs.set! lblIdx pc
     | .fixed len =>
       pc := pc + len
@@ -337,8 +337,9 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
   for idx in [0:items.size] do
     match items[idx]! with
     | .label l =>
-      let isHdr := loopAlign && loopHdrs.contains l
-      ops := ops.push (.label lblCounter isHdr)
+      let isLocal := LeanQbe.T.PrintAlignCommon.isLocalLabel l
+      let isAlign := loopAlign && (!isLocal || loopHdrs.contains l)
+      ops := ops.push (.label lblCounter isAlign isLocal)
       lblCounter := lblCounter + 1
     | .fixed ri =>
       ops := pushFixedOp ops (encodeResolved ri).length
@@ -464,7 +465,11 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
   | (it, near) :: rest => do
     match it with
     | .label l =>
-      let pad := if isLoopHdr l then alignPadLen curPc else 0
+      let pad :=
+        if isLoopHdr l then
+          if LeanQbe.T.PrintAlignCommon.isLocalLabel l then alignPadLen curPc
+          else entryAlignPadLen curPc
+        else 0
       match NopLen.ofNat? pad with
       | some nl =>
         let li : LoweredInsn := { offset := curPc, resolved := .nop nl, isAlignNop := true }
@@ -512,7 +517,8 @@ with zero relocations. -/
     relaxLoop (items.size + 2) loopAlign loopHdrs items initNear
   if isNear.size != itemsList.length then
     throw "internal error: branch mode array size mismatch"
-  let isLoopHdr : String → Bool := fun l => loopAlign && loopHdrs.contains l
+  let isLoopHdr : String → Bool :=
+    fun l => loopAlign && (!LeanQbe.T.PrintAlignCommon.isLocalLabel l || loopHdrs.contains l)
   let isGlobal : String → Bool := fun l => globalSet.contains l
   let (loweredItems, labels) ←
     lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd 0 [] [] (itemsList.zip isNear.toList)

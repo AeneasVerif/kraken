@@ -1,0 +1,598 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
+public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_substitute_eliminate_vars
+public import LeanQbe.T.Examples.Kissat.Src.Substitute
+public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
+
+/-!
+# FrameCalc WP Soundness Proof for `kissat_substitute_eliminate_vars`
+(`Proofs.Substitute.kissat_substitute_eliminate_vars`)
+
+Verifies `kissat_substitute_eliminate_vars_body` against `substElimVarsSpecWith F` and
+`Spec.Substitute.substElimVarsSpec` (`set_option framecalc.check true`, zero `Proof.*` imports,
+zero `FullMem`, zero `public section`).
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Substitute
+
+open Std.Sat Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Substitute
+open LeanQbe.T.Examples.Kissat.Src.Substitute
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
+
+private abbrev ElimRestShrink : List ArrayFieldTag :=
+  substElimArrs.filter (· ∉ ([.shrink_stk] : List ArrayFieldTag))
+
+private abbrev ElimRestFlRepr : List ArrayFieldTag :=
+  substElimArrs.filter (· ∉ ([.flags, .repr] : List ArrayFieldTag))
+
+private theorem elim_carve_shrink {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (SubstM6Mem hp h ext substElimArrs vs ⋆ F hp h ⋆ R) m) :
+    (Eq (h.At hp) ⋆ array (t := i32) h.shrink_stk vs.shrink_stk ⋆
+      ArrSet h ElimRestShrink vs ⋆ array64 (hp - 2304#64) ext ⋆ F hp h ⋆ R) m := by
+  have hm1 := substM6Mem_carve_sub substElimArrs_nodup (sub := [.shrink_stk])
+    (by decide) (by decide) hp h ext vs (F hp h ⋆ R) (by simpa only [sep_assoc] using hm)
+  simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm1
+  framecalc using hm1
+
+private theorem elim_uncarve_shrink {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.shrink_stk vs.shrink_stk ⋆
+      ArrSet h ElimRestShrink vs ⋆ array64 (hp - 2304#64) ext ⋆ F hp h ⋆ R) m) :
+    (SubstM6Mem hp h ext substElimArrs vs ⋆ F hp h ⋆ R) m := by
+  have hm1 : (SubstM6Mem hp h ext [.shrink_stk] vs ⋆ ArrSet h ElimRestShrink vs ⋆
+      (F hp h ⋆ R)) m := by
+    simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    framecalc using hm
+  have hm2 := substM6Mem_merge_sub substElimArrs_nodup (sub := [.shrink_stk])
+    (by decide) (by decide) hp (h := h) (h' := h) rfl (vs := vs) (vs' := vs) hm1
+  have hvs : mergeArrVals [.shrink_stk] vs vs = vs := by cases vs; rfl
+  rw [hvs] at hm2; framecalc using hm2
+
+private theorem elim_carve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (SubstM6Mem hp h ext substElimArrs vs ⋆ F hp h ⋆ R) m) :
+    (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.repr vs.repr ⋆
+      ArrSet h ElimRestFlRepr vs ⋆ array64 (hp - 2304#64) ext ⋆ F hp h ⋆ R) m := by
+  have hm1 := substM6Mem_carve_sub substElimArrs_nodup (sub := [.flags, .repr])
+    (by decide) (by decide) hp h ext vs (F hp h ⋆ R) (by simpa only [sep_assoc] using hm)
+  simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm1
+  framecalc using hm1
+
+private theorem elim_uncarve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.repr vs.repr ⋆
+      ArrSet h ElimRestFlRepr vs ⋆ array64 (hp - 2304#64) ext ⋆ F hp h ⋆ R) m) :
+    (SubstM6Mem hp h ext substElimArrs vs ⋆ F hp h ⋆ R) m := by
+  have hm1 : (SubstM6Mem hp h ext [.flags, .repr] vs ⋆ ArrSet h ElimRestFlRepr vs ⋆
+      (F hp h ⋆ R)) m := by
+    simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    framecalc using hm
+  have hm2 := substM6Mem_merge_sub substElimArrs_nodup (sub := [.flags, .repr])
+    (by decide) (by decide) hp (h := h) (h' := h) rfl (vs := vs) (vs' := vs) hm1
+  have hvs : mergeArrVals [.flags, .repr] vs vs = vs := by cases vs; rfl
+  rw [hvs] at hm2; framecalc using hm2
+
+private theorem elim_arrSet_congr_repr {h : FullHdr} {vs : ArrVals} {repr' : List (BitVec 32)} :
+    ArrSet h ElimRestFlRepr { vs with repr := repr' } = ArrSet h ElimRestFlRepr vs :=
+  ArrSet.congr_vals fun a ha => by
+    cases a <;> first | rfl | exact absurd ha (by decide)
+
+private structure ElimUnitsPure (F0 : CNF Nat) (F_cur : List (List Nat))
+    (h0 h : FullHdr) (vs0 vs : ArrVals) (ucnt k : Nat) : Prop where
+  fr : SubstHdrFrame h0 h
+  hb : SubstHdrBounds h
+  len : ArrLensOk h substElimArrs vs
+  inv : SubstCoreInvW F0 F_cur h vs
+  fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
+  alen_eq : h.arena_len = h0.arena_len
+  ar_eq : vs.arena = vs0.arena
+  repr_eq : vs.repr = vs0.repr
+  sh_eq : vs.shrink_stk = vs0.shrink_stk
+  k_le : k ≤ ucnt
+
+private structure ElimVarsPure (F0 : CNF Nat) (F_cur : List (List Nat))
+    (h0 h : FullHdr) (vs0 vs : ArrVals) (v : Nat) : Prop where
+  fr : SubstHdrFrame h0 h
+  hb : SubstHdrBounds h
+  len : ArrLensOk h substElimArrs vs
+  inv : SubstCoreInvW F0 F_cur h vs
+  fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
+  alen_eq : h.arena_len = h0.arena_len
+  refs_eq : arenaClauseRefs vs.arena h.arena_len.toNat =
+    arenaClauseRefs vs0.arena h0.arena_len.toNat
+  repr_ok : ReprEquiv F_cur h.cur_vars.toNat vs.repr
+  v_le : v ≤ h0.cur_vars.toNat
+
+private theorem elim_core_inv_of_pres {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h h' : FullHdr} {vs vs' : ArrVals} (hinv : SubstCoreInvW F0 F_cur h vs)
+    (hfr : SubstHdrFrame h h')
+    (hinc : h'.inconsistent = h.inconsistent) (hal : h'.arena_len = h.arena_len)
+    (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
+    (hcl : h'.cur_level = h.cur_level) (hte : h'.trail_end = h.trail_end)
+    (hva : vs'.values = vs.values) (hlv : vs'.level = vs.level)
+    (hrs : vs'.reason = vs.reason) (htr : vs'.trail = vs.trail)
+    (htp : vs'.trail_pos = vs.trail_pos) (hft : vs'.frame_trail = vs.frame_trail)
+    (hwv : vs'.watch_vec = vs.watch_vec) (har : vs'.arena = vs.arena)
+    (hws : vs'.watch_stk = vs.watch_stk) :
+    SubstCoreInvW F0 F_cur h' vs' := by
+  have hw := coreWitnessInv_congr_vals hva hlv hrs htr htp hft hwv har hws hinv.witness
+  exact
+    { witness := coreWitnessInv_congr_hdr hfr.cur_vars hinc hal hwl hdm hcl hte hw
+      cur_level_zero := hcl.trans hinv.cur_level_zero
+      arena_nodup := by rw [hal, har]; exact hinv.arena_nodup
+      dense_zero := hdm.trans hinv.dense_zero }
+
+private theorem elim_wp_call {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
+    {f : String} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64}
+    (P : Post bs) (hcall : Γ f as bs (vals args) m P X)
+    (hcont : ∀ r m', P r m' → wp Γ Q X (k r) m') :
+    wp Γ Q X (Expr.call f args k) m :=
+  ⟨P, X, hcall, hcont, fun _ _ _ _ h => h⟩
+
+/-- Framed WP soundness proof for `kissat_substitute_eliminate_vars`. -/
+public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstExtraFrame)
+    (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop) (hExt_refl : ∀ ext, ExtRel ext ext)
+    (hF : SubstExtraFrameOk F)
+    (hAddUnit : Γ.Has "kissat_assign_unit" (assignUnitSpecWith substElimArrs F))
+    (hProp : Γ.Has "kissat_search_propagate" (propSearchSpecWith substElimArrs F ExtRel))
+    (hExtPush2 : Γ.Has "kissat_weaken_binary" (weakenBinarySpecWith F))
+    (hSetInact : Γ.Has "kissat_deactivate_variable" (deactivateVarSpecWith F)) :
+    ∀ args m Q X, substElimVarsSpecWith F ExtRel args m Q X →
+      Func.wp Γ kissat_substitute_eliminate_vars_body args m Q X := by
+  rintro ⟨hp, ucnt, ⟨⟩⟩ m Q X
+    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hrepr0, huc_le, hus0, hm0, hQ⟩
+  have hmx := hb0.dense.max_vars_lt; unfold dimacsBound at hmx
+  have hcv_le := hb0.dense.cur_vars_le
+  have hsh_p : h0.shrink_stk = h0.shrink_stk := rfl
+  have hm0_o := elim_carve_shrink hm0
+  clear hm0
+  unfold Func.wp kissat_substitute_eliminate_vars_body
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_loop_inv (ts := [i64])
+        (fun (k, ()) ml => ∃ h vs,
+          ElimUnitsPure F0 F_cur h0 h vs0 vs ucnt.toNat k.toNat ∧
+          (SubstM6Mem hp h ext0 substElimArrs vs ⋆ F hp h ⋆ R) ml)
+        (fun (k, ()) _ => ucnt.toNat - k.toNat) ?_ ?_
+      · intro _ hJ1
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            exact ⟨h0, vs0,
+              ⟨substHdrFrame_refl h0, hb0, hlen0, hinv0, Nat.le_refl _, rfl, rfl, rfl, rfl,
+               Nat.zero_le _⟩, elim_uncarve_shrink hm0_o⟩
+      rintro _ ⟨k, ⟨⟩⟩ ml ⟨h, vs, hpu, hml⟩ hJ1
+      clear hm0_o
+      have hmv_eq : h.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hpu.fr.cfg
+      have hsh_eq : h.shrink_stk = h0.shrink_stk := congrArg FullHdrCfg.shrink_stk hpu.fr.cfg
+      have hsh_l : vs.shrink_stk.length = h0.max_vars.toNat := by
+        rw [← hmv_eq]; exact hpu.len .shrink_stk (by decide)
+      have hml_o := elim_carve_shrink hml
+      rw [hsh_eq] at hml_o
+      rw [Blocks.get_here]; dsimp only
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hk_lt : k.toNat < ucnt.toNat := BitVec.lt_def.mp (by assumption)
+            have hk1 : (k + 1#64).toNat = k.toNat + 1 := bv64_add1_toNat (by omega)
+            have hk_i : (k * 4#64).toNat / 4 = k.toNat := bv64_mul4_div4 k (by omega)
+            have hlit_i : vs.shrink_stk[(k * 4#64).toNat / 4]'(by rw [hk_i]; omega) =
+                vs0.shrink_stk[k.toNat]?.getD 0#32 := by
+              rw [← hpu.sh_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
+              exact getElem_congr_idx _ _ hk_i
+            have hml_u : (SubstMem hp h substElimArrs vs ⋆ F hp h ⋆
+                (array64 (hp - 2304#64) ext0 ⋆ R)) ml := by
+              have h1 : (SubstM6Mem hp h ext0 substElimArrs vs ⋆ F hp h ⋆ R) ml := hml
+              unfold SubstM6Mem at h1; unfold SubstMem; framecalc using h1
+            refine elim_wp_call
+              (fun (ok1, ()) m1 => ∃ h1 vs1,
+                ElimUnitsPure F0 F_cur h0 h1 vs0 vs1 ucnt.toNat k.toNat ∧
+                (ok1 = false → F0.Unsat) ∧
+                (SubstM6Mem hp h1 ext0 substElimArrs vs1 ⋆ F hp h1 ⋆ R) m1)
+              (hAddUnit _ _ _ _ ?_) (fun ⟨ok1, ⟨⟩⟩ m1 ⟨h1, vs1, hpu1, hfail1, hm1⟩ => ?_)
+            · dsimp only [vals, Arg.val]
+              refine ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) ext0 ⋆ R,
+                hpu.hb, hpu.len, hpu.inv.witness, hpu.inv.cur_level_zero, hpu.inv.dense_zero,
+                fun _ => by rw [hlit_i]; exact (hus0 k.toNat hk_lt).2, hml_u, ?_⟩
+              intro ok1 h1 vs1 m1 hfr1 hb1 hlen1 hw1 hl01 hdm1 hfl1 hal1 har1 hpres1 hfail1 hm1
+              have hinv1 : SubstCoreInvW F0 F_cur h1 vs1 :=
+                ⟨hw1, hl01, by rw [hal1, har1]; exact hpu.inv.arena_nodup, hdm1⟩
+              have hpu1 : ElimUnitsPure F0 F_cur h0 h1 vs0 vs1 ucnt.toNat k.toNat :=
+                ⟨substHdrFrame_trans hpu.fr (substHdrFrame_of_dense hfr1), hb1, hlen1, hinv1,
+                 by rw [hfl1]; exact hpu.fuel_le, hal1.trans hpu.alen_eq, har1.trans hpu.ar_eq,
+                 (hpres1 .repr (by decide) (by decide)).trans hpu.repr_eq,
+                 (hpres1 .shrink_stk (by decide) (by decide)).trans hpu.sh_eq, hpu.k_le⟩
+              have hlit_lt : (vs.shrink_stk[(k * 4#64).toNat / 4]'(by rw [hk_i]; omega)).toNat <
+                  2 * h.cur_vars.toNat := by
+                rw [hlit_i, hpu.fr.cur_vars]; exact (hus0 k.toNat hk_lt).1
+              have hm1' : (SubstM6Mem hp h1 ext0 substElimArrs vs1 ⋆ F hp h1 ⋆ R) m1 := by
+                unfold SubstMem at hm1; unfold SubstM6Mem; framecalc using hm1
+              exact ⟨h1, vs1, hpu1, fun hf => (hfail1 hlit_lt hf).1, hm1'⟩
+            · clear hml hml_o hpu
+              cases ok1
+              · sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    exact hQ false h1 ext0 vs1 m1 hgeom0 (hExt_refl ext0)
+                      hpu1.fr hpu1.hb hpu1.len hpu1.inv hpu1.fuel_le hpu1.alen_eq
+                      (by rw [hpu1.alen_eq, hpu1.ar_eq])
+                      (by rw [hpu1.fr.cur_vars, hpu1.repr_eq]; exact hrepr0)
+                      (fun _ => hfail1 rfl) hm1
+              · sym =>
+                  fsteps_nogrp
+                  · ftactic => rw [show (k + 1).toNat = k.toNat + 1 from hk1]; omega
+                  · ftactic =>
+                      exact ⟨h1, vs1,
+                        { hpu1 with k_le := by change (k + 1#64).toNat ≤ _; rw [hk1]; omega }, hm1⟩
+        · ftactic =>
+            clear hml_o hJ1
+            refine elim_wp_call
+              (fun (pr, ()) m1 => ∃ h1 ext1 vs1,
+                M6Geom hp ext1 ∧ ExtRel ext0 ext1 ∧
+                ElimVarsPure F0 F_cur h0 h1 vs0 vs1 0 ∧
+                (pr = 1#64 → F0.Unsat) ∧
+                (SubstM6Mem hp h1 ext1 substElimArrs vs1 ⋆ F hp h1 ⋆ R) m1)
+              (hProp _ _ _ _ ?_)
+              (fun ⟨pr, ⟨⟩⟩ m1 ⟨h1, ext1, vs1, hgeom1, hext1, hpv1, hpr1, hm1⟩ => ?_)
+            · dsimp only [vals, Arg.val]
+              refine ⟨F0, F_cur, h, ext0, vs, R, hgeom0, hpu.hb, hpu.len, hpu.inv.witness,
+                hpu.inv.cur_level_zero, hpu.inv.dense_zero, hml, ?_⟩
+              intro pr h1 ext1 vs1 m1 hgeom1 hext1 hfr1 hb1 hlen1 hw1 hl01 hdm1 hal1 hperm1 hrp1
+                _ _ hfl1 _ hpr1 hm1
+              have hinv1 : SubstCoreInvW F0 F_cur h1 vs1 :=
+                ⟨hw1, hl01, by rw [hal1]; exact arenaPermEq_pres_nodup hperm1 hpu.inv.arena_nodup,
+                 hdm1⟩
+              have hfr_tot := substHdrFrame_trans hpu.fr (substHdrFrame_of_dense hfr1)
+              have hrefs1 : arenaClauseRefs vs1.arena h1.arena_len.toNat =
+                  arenaClauseRefs vs0.arena h0.arena_len.toNat := by
+                rw [hal1, hperm1.1, hpu.alen_eq, hpu.ar_eq]
+              have hr1 : vs1.repr = vs.repr := hrp1 (by decide)
+              have hrepr1 : ReprEquiv F_cur h1.cur_vars.toNat vs1.repr := by
+                rw [hfr_tot.cur_vars, hr1, hpu.repr_eq]; exact hrepr0
+              exact ⟨h1, ext1, vs1, hgeom1, hext1,
+                ⟨hfr_tot, hb1, hlen1, hinv1, Nat.le_trans hfl1 hpu.fuel_le,
+                 hal1.trans hpu.alen_eq, hrefs1, hrepr1, Nat.zero_le _⟩, hpr1, hm1⟩
+            · clear hml hpu
+              have hm1_o := elim_carve_fl_repr hm1
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    exact hQ false h1 ext1 vs1 m1 hgeom1 hext1 hpv1.fr hpv1.hb hpv1.len hpv1.inv
+                      hpv1.fuel_le hpv1.alen_eq hpv1.refs_eq hpv1.repr_ok
+                      (fun _ => hpr1 (by assumption)) hm1
+                · ftactic =>
+                    have hinc_nz : h1.inconsistent ≠ 0#64 := by assumption
+                    exact hQ false h1 ext1 vs1 m1 hgeom1 hext1 hpv1.fr hpv1.hb hpv1.len hpv1.inv
+                      hpv1.fuel_le hpv1.alen_eq hpv1.refs_eq hpv1.repr_ok
+                      (fun _ => hpv1.inv.witness.ext_sound.2
+                        (hpv1.inv.witness.inconsistent_sound hinc_nz)) hm1
+                · ftactic =>
+                    have hrepr_p1 : h1.repr = h0.repr := congrArg FullHdrCfg.repr hpv1.fr.cfg
+                    have hfl_p1 : h1.flags = h0.flags := congrArg FullHdrCfg.flags hpv1.fr.cfg
+                    have hcv1 : h1.cur_vars = h0.cur_vars := hpv1.fr.cur_vars
+                    refine wp_loop_inv (ts := [i64])
+                      (fun (v, ()) mv => ∃ hv vsv,
+                        ElimVarsPure F0 F_cur h0 hv vs0 vsv v.toNat ∧
+                        (SubstM6Mem hp hv ext1 substElimArrs vsv ⋆ F hp hv ⋆ R) mv)
+                      (fun (v, ()) _ => h0.cur_vars.toNat - v.toNat) ?_ ?_
+                    · intro _ hJ2
+                      sym =>
+                        fsteps_nogrp
+                        ftactic => exact ⟨h1, vs1, hpv1, hm1⟩
+                    rintro _ ⟨v, ⟨⟩⟩ mv ⟨hv, vsv, hpv, hmv⟩ hJ2
+                    clear hm1 hm1_o hpv1
+                    have hmv_eq : hv.max_vars = h0.max_vars :=
+                      congrArg FullHdrCfg.max_vars hpv.fr.cfg
+                    have hfl_p : hv.flags = h1.flags :=
+                      (congrArg FullHdrCfg.flags hpv.fr.cfg).trans hfl_p1.symm
+                    have hrp_p : hv.repr = h1.repr :=
+                      (congrArg FullHdrCfg.repr hpv.fr.cfg).trans hrepr_p1.symm
+                    have hfl_l : vsv.flags.length = h0.max_vars.toNat := by
+                      rw [← hmv_eq]; exact hpv.len .flags (by decide)
+                    have hrp_l : vsv.repr.length = 2 * h0.max_vars.toNat := by
+                      rw [← hmv_eq]; exact hpv.len .repr (by decide)
+                    have hmv_o := elim_carve_fl_repr hmv
+                    rw [hfl_p, hrp_p] at hmv_o
+                    rw [Blocks.get_here]; dsimp only
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hv_lt : v.toNat < h0.cur_vars.toNat := by
+                            have hc : v < h1.cur_vars := by assumption
+                            have hlt := BitVec.lt_def.mp hc; rwa [hcv1] at hlt
+                          have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat (by omega)
+                          have h2v_32 : BitVec.setWidth 32 (v <<< 1#64) =
+                              BitVec.ofNat 32 (2 * v.toNat) := BitVec.eq_of_toNat_eq (by grind)
+                          have h2v1_32 : BitVec.setWidth 32 (v <<< 1#64) ^^^ 1#32 =
+                              BitVec.ofNat 32 (2 * v.toNat + 1) :=
+                            BitVec.eq_of_toNat_eq (by have := nat_two_mul_xor_one v.toNat; grind)
+                          have h2v_z : (BitVec.setWidth 64 (BitVec.setWidth 32 (v <<< 1#64)) *
+                              4#64).toNat / 4 = 2 * v.toNat := by grind
+                          have h2v1_z : (BitVec.setWidth 64 (BitVec.setWidth 32 (v <<< 1#64) ^^^
+                              1#32) * 4#64).toNat / 4 = 2 * v.toNat + 1 := by grind
+                          refine wp_join0
+                            (fun mj => ∃ h' vs', ElimVarsPure F0 F_cur h0 h' vs0 vs' v.toNat ∧
+                              (SubstM6Mem hp h' ext1 substElimArrs vs' ⋆ F hp h' ⋆ R) mj) ?_ ?_
+                          · rintro _ mj ⟨h', vs', hpv', hmj⟩
+                            clear hmv hmv_o hpv
+                            rw [Blocks.get_here]
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic => rw [show (v + 1).toNat = v.toNat + 1 from hv1]; omega
+                              · ftactic =>
+                                  exact ⟨h', vs',
+                                    { hpv' with
+                                      v_le := by change (v + 1#64).toNat ≤ _; rw [hv1]; omega },
+                                    hmj⟩
+                          intro _ hJv
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                refine wp_join0
+                                  (fun mj => ∃ h' vs',
+                                    ElimVarsPure F0 F_cur h0 h' vs0 vs' v.toNat ∧
+                                    (SubstM6Mem hp h' ext1 substElimArrs vs' ⋆ F hp h' ⋆ R) mj)
+                                  ?_ ?_
+                                · rintro _ mj hpost
+                                  rw [Blocks.get_here]; dsimp only; exact hJv mj hpost
+                                intro _ hJr
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      refine wp_join0
+                                        (fun mj => ∃ h' vs',
+                                          ElimVarsPure F0 F_cur h0 h' vs0 vs' v.toNat ∧
+                                          (SubstM6Mem hp h' ext1 substElimArrs vs' ⋆ F hp h' ⋆ R)
+                                            mj) ?_ ?_
+                                      · rintro _ mj hpost
+                                        rw [Blocks.get_here]; dsimp only; exact hJr mj hpost
+                                      intro _ hJe
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic =>
+                                            have hmv_u : (SubstMem hp hv substElimArrs vsv ⋆
+                                                F hp hv ⋆ (array64 (hp - 2304#64) ext1 ⋆ R)) mv :=
+                                              by unfold SubstM6Mem at hmv; unfold SubstMem
+                                                 framecalc using hmv
+                                            refine elim_wp_call
+                                              (fun _ mp1 => ∃ hp1 vsp1,
+                                                ElimVarsPure F0 F_cur h0 hp1 vs0 vsp1 v.toNat ∧
+                                                (SubstMem hp hp1 substElimArrs vsp1 ⋆ F hp hp1 ⋆
+                                                  (array64 (hp - 2304#64) ext1 ⋆ R)) mp1)
+                                              (hExtPush2 _ _ _ _ ?_)
+                                              (fun _ mp1 ⟨hp1, vsp1, hpv_p1, hm_p1⟩ => ?_)
+                                            · dsimp only [vals, Arg.val]
+                                              refine ⟨hv, vsv, array64 (hp - 2304#64) ext1 ⋆ R,
+                                                hpv.hb, hpv.len, hmv_u, ?_⟩
+                                              intro _ hp1 vsp1 mp1 hfr1 hb1 hlen1 hinc1 hal1 hwl1
+                                                hdm1 hcl1 hte1 hfl1 hva1 hlv1 hrs1 htr1 htp1 hft1
+                                                hwv1 har1 hws1 hrp1 hm1'
+                                              exact ⟨hp1, vsp1,
+                                                ⟨substHdrFrame_trans hpv.fr hfr1, hb1, hlen1,
+                                                 elim_core_inv_of_pres hpv.inv hfr1 hinc1 hal1
+                                                   hwl1 hdm1 hcl1 hte1 hva1 hlv1 hrs1 htr1 htp1
+                                                   hft1 hwv1 har1 hws1,
+                                                 by rw [hfl1]; exact hpv.fuel_le,
+                                                 hal1.trans hpv.alen_eq,
+                                                 by rw [hal1, har1]; exact hpv.refs_eq,
+                                                 by rw [hfr1.cur_vars, hrp1]; exact hpv.repr_ok,
+                                                 hpv.v_le⟩, hm1'⟩
+                                            · sym =>
+                                                fsteps_nogrp
+                                                ftactic =>
+                                                  refine elim_wp_call
+                                                    (fun _ mp2 => ∃ hp2 vsp2,
+                                                      ElimVarsPure F0 F_cur h0 hp2 vs0 vsp2
+                                                        v.toNat ∧
+                                                      (SubstMem hp hp2 substElimArrs vsp2 ⋆
+                                                        F hp hp2 ⋆
+                                                        (array64 (hp - 2304#64) ext1 ⋆ R)) mp2)
+                                                    (hExtPush2 _ _ _ _ ?_)
+                                                    (fun _ mp2 ⟨hp2, vsp2, hpv_p2, hm_p2⟩ => ?_)
+                                                  · dsimp only [vals, Arg.val]
+                                                    refine ⟨hp1, vsp1,
+                                                      array64 (hp - 2304#64) ext1 ⋆ R,
+                                                      hpv_p1.hb, hpv_p1.len, hm_p1, ?_⟩
+                                                    intro _ hp2 vsp2 mp2 hfr2 hb2 hlen2 hinc2
+                                                      hal2 hwl2 hdm2 hcl2 hte2 hfl2 hva2 hlv2
+                                                      hrs2 htr2 htp2 hft2 hwv2 har2 hws2 hrp2
+                                                      hm2'
+                                                    exact ⟨hp2, vsp2,
+                                                      ⟨substHdrFrame_trans hpv_p1.fr hfr2, hb2,
+                                                       hlen2,
+                                                       elim_core_inv_of_pres hpv_p1.inv hfr2
+                                                         hinc2 hal2 hwl2 hdm2 hcl2 hte2 hva2 hlv2
+                                                         hrs2 htr2 htp2 hft2 hwv2 har2 hws2,
+                                                       by rw [hfl2]; exact hpv_p1.fuel_le,
+                                                       hal2.trans hpv_p1.alen_eq,
+                                                       by rw [hal2, har2]; exact hpv_p1.refs_eq,
+                                                       by rw [hfr2.cur_vars, hrp2]
+                                                          exact hpv_p1.repr_ok,
+                                                       hpv_p1.v_le⟩, hm2'⟩
+                                                  · sym =>
+                                                      fsteps_nogrp
+                                                      ftactic =>
+                                                        refine elim_wp_call
+                                                          (fun _ ms => ∃ hs vss,
+                                                            ElimVarsPure F0 F_cur h0 hs vs0 vss
+                                                              v.toNat ∧
+                                                            (SubstM6Mem hp hs ext1 substElimArrs vss
+                                                              ⋆ F hp hs ⋆ R) ms)
+                                                          (hSetInact _ _ _ _ ?_)
+                                                          (fun _ ms ⟨hs, vss, hpv_s, hm_s⟩ => ?_)
+                                                        · dsimp only [vals, Arg.val]
+                                                          have htrunc_v :
+                                                              (BitVec.setWidth 32 v).toNat =
+                                                                v.toNat := by grind
+                                                          refine ⟨hp2, vsp2,
+                                                            array64 (hp - 2304#64) ext1 ⋆ R,
+                                                            hpv_p2.hb, hpv_p2.len,
+                                                            by rw [htrunc_v, hpv_p2.fr.cur_vars]
+                                                               exact hv_lt, hm_p2, ?_⟩
+                                                          intro hs vss ms hfr_s hb_s hlen_s
+                                                            hinc_s hal_s hwl_s hdm_s hcl_s hte_s
+                                                            hfl_s hva_s hlv_s hrs_s htr_s htp_s
+                                                            hft_s hwv_s har_s hws_s hrp_s hm_s
+                                                          have hinv_s := elim_core_inv_of_pres
+                                                            hpv_p2.inv hfr_s hinc_s hal_s hwl_s
+                                                            hdm_s hcl_s hte_s hva_s hlv_s hrs_s
+                                                            htr_s htp_s hft_s hwv_s har_s hws_s
+                                                          have hm_s' : (SubstM6Mem hp hs ext1
+                                                              substElimArrs vss ⋆ F hp hs ⋆ R) ms :=
+                                                            by unfold SubstMem at hm_s
+                                                               unfold SubstM6Mem
+                                                               framecalc using hm_s
+                                                          exact ⟨hs, vss,
+                                                            ⟨substHdrFrame_trans hpv_p2.fr hfr_s,
+                                                             hb_s, hlen_s, hinv_s,
+                                                             by rw [hfl_s]; exact hpv_p2.fuel_le,
+                                                             hal_s.trans hpv_p2.alen_eq,
+                                                             by rw [hal_s, har_s]
+                                                                exact hpv_p2.refs_eq,
+                                                             by rw [hfr_s.cur_vars, hrp_s]
+                                                                exact hpv_p2.repr_ok,
+                                                             hpv_p2.v_le⟩, hm_s'⟩
+                                                        · clear hmv hmv_o hpv hpv_p1 hpv_p2 hm_p1
+                                                            hm_p2
+                                                          unfold SubstM6Mem at hm_s
+                                                          sym =>
+                                                            fsteps_nogrp
+                                                            ftactic =>
+                                                              rename_i _ hm_f
+                                                              let hf := hs.set_subst_cnt
+                                                                (hs.subst_cnt + 1#64)
+                                                              have hfr_sc : DenseHdrFrame hs hf :=
+                                                                ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+                                                                 rfl⟩
+                                                              have hF_sc : F hp hs = F hp hf :=
+                                                                hF hp hs hf hfr_sc
+                                                              refine ⟨hf, vss,
+                                                                ⟨substHdrFrame_trans hpv_s.fr
+                                                                  (substHdrFrame_of_dense hfr_sc),
+                                                                 substHdrBounds_of_denseFrame hfr_sc
+                                                                  { hpv_s.hb.dense with } hpv_s.hb,
+                                                                 hpv_s.len,
+                                                                 ⟨coreWitnessInv_congr_hdr
+                                                                    (h₁ := hs) (h₂ := hf) rfl rfl
+                                                                    rfl rfl rfl rfl rfl
+                                                                    hpv_s.inv.witness,
+                                                                  hpv_s.inv.cur_level_zero,
+                                                                  hpv_s.inv.arena_nodup,
+                                                                  hpv_s.inv.dense_zero⟩,
+                                                                 hpv_s.fuel_le, hpv_s.alen_eq,
+                                                                 hpv_s.refs_eq, hpv_s.repr_ok,
+                                                                 hpv_s.v_le⟩, ?_⟩
+                                                              unfold SubstM6Mem; rw [← hF_sc]
+                                                              have ha_eq :
+                                                                  ArrSet hf substElimArrs vss =
+                                                                  ArrSet hs substElimArrs vss :=
+                                                                ArrSet.congr_hdr rfl
+                                                              rw [ha_eq]; framecalc using hm_f
+                                        · ftactic =>
+                                            rename_i _ pk1 pk1_h _ _ _ pk2 pk2_h _ hm2
+                                            have h2v_32' : BitVec.setWidth 32 (v <<< (1 : Nat)) =
+                                                BitVec.ofNat 32 (2 * v.toNat) := h2v_32
+                                            have h2v1_32' :
+                                                BitVec.setWidth 32 (v <<< (1 : Nat)) ^^^ 1#32 =
+                                                BitVec.ofNat 32 (2 * v.toNat + 1) := h2v1_32
+                                            have hpk1 : pk1 = vsv.repr.set (2 * v.toNat)
+                                                (BitVec.ofNat 32 (2 * v.toNat)) := by
+                                              rw [pk1_h, h2v_32', BitVec.toNat_ofNat,
+                                                Nat.mod_eq_of_lt (by omega)]
+                                            have hpk2 : pk2 = (vsv.repr.set (2 * v.toNat)
+                                                (BitVec.ofNat 32 (2 * v.toNat))).set
+                                                (2 * v.toNat + 1)
+                                                (BitVec.ofNat 32 (2 * v.toNat + 1)) := by
+                                              rw [pk2_h, hpk1, h2v1_32', BitVec.toNat_ofNat,
+                                                Nat.mod_eq_of_lt (by omega)]
+                                            subst hpk1 hpk2; clear pk1_h pk2_h hmv hmv_o
+                                            let vsr : ArrVals :=
+                                              { vsv with
+                                                repr := (vsv.repr.set (2 * v.toNat)
+                                                  (BitVec.ofNat 32 (2 * v.toNat))).set
+                                                  (2 * v.toNat + 1)
+                                                  (BitVec.ofNat 32 (2 * v.toNat + 1)) }
+                                            have hlen_r : ArrLensOk hv substElimArrs vsr :=
+                                              fun a ha => by
+                                                cases a with
+                                                | repr =>
+                                                  change ((vsv.repr.set _ _).set _ _).length =
+                                                    2 * hv.max_vars.toNat
+                                                  rw [List.length_set, List.length_set, hrp_l,
+                                                    hmv_eq]
+                                                | _ => exact hpv.len _ ha
+                                            have hrepr_r :
+                                                ReprEquiv F_cur hv.cur_vars.toNat vsr.repr :=
+                                              reprEquiv_reset_pair hpv.repr_ok
+                                                (by rw [hpv.fr.cur_vars, hrp_l]; omega)
+                                                (by rw [hpv.fr.cur_vars]; exact hv_lt)
+                                                (by rw [hpv.fr.cur_vars]; omega)
+                                            refine ⟨hv, vsr,
+                                              ⟨hpv.fr, hpv.hb, hlen_r,
+                                               ⟨coreWitnessInv_congr_vals (vs₁ := vsv) (vs₂ := vsr)
+                                                  rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                                                  hpv.inv.witness,
+                                                hpv.inv.cur_level_zero, hpv.inv.arena_nodup,
+                                                hpv.inv.dense_zero⟩,
+                                               hpv.fuel_le, hpv.alen_eq, hpv.refs_eq, hrepr_r,
+                                               hpv.v_le⟩, ?_⟩
+                                            refine elim_uncarve_fl_repr ?_
+                                            rw [elim_arrSet_congr_repr, hfl_p, hrp_p]
+                                            framecalc using hm2
+                                  · ftactic => exact ⟨hv, vsv, hpv, hmv⟩
+                            · ftactic => exact ⟨hv, vsv, hpv, hmv⟩
+                      · ftactic =>
+                          exact hQ true hv ext1 vsv mv hgeom1 hext1 hpv.fr hpv.hb hpv.len hpv.inv
+                            hpv.fuel_le hpv.alen_eq hpv.refs_eq hpv.repr_ok (fun h => by cases h)
+                            hmv
+
+/-- Canonical FrameCalc WP soundness proof for `kissat_substitute_eliminate_vars`. -/
+public theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
+    (hAddUnit : Γ.Has "kissat_assign_unit" substAssignUnitSpec)
+    (hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec)
+    (hExtPush2 : Γ.Has "kissat_weaken_binary" Spec.Extend.weakenBinarySpec)
+    (hSetInact : Γ.Has "kissat_deactivate_variable" Spec.Internal.kissatDeactivateVariableSpec) :
+    ∀ args m Q X, substElimVarsSpec args m Q X →
+      Func.wp Γ kissat_substitute_eliminate_vars_body args m Q X := by
+  rintro ⟨hp, ucnt, ⟨⟩⟩ m Q X
+    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hrepr0, huc_le, hus0, hm0, hQ⟩
+  refine kissat_substitute_eliminate_vars_wp_framed Γ substEmpFrame M6ExtW2aRel m6ExtW2aRel_refl
+    substEmpFrame_ok
+    (fun a m' Q' X' hs => hAddUnit a m' Q' X'
+      (assignUnitSpecWith_of_spec substElimArrs_nodup denseUnit_sub_substElim a m' Q' X' hs))
+    (fun a m' Q' X' hs => hProp a m' Q' X'
+      (propSearchSpecWith_of_spec substElimArrs_nodup propSearch_sub_substElim (by decide)
+        a m' Q' X' hs))
+    (fun a m' Q' X' hs => hExtPush2 a m' Q' X' (weakenBinarySpecWith_of_spec a m' Q' X' hs))
+    (fun a m' Q' X' hs => hSetInact a m' Q' X' (deactivateVarSpecWith_of_spec a m' Q' X' hs))
+    (hp, ucnt, ()) m Q X
+    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hrepr0, huc_le, hus0,
+      (by dsimp only [substEmpFrame]; framecalc using hm0),
+      fun ok h' ext' vs' m' hg he hfr hb hl hi hfl hal href hr hok hm' =>
+        hQ ok h' ext' vs' m' hg he hfr hb hl hi hfl hal href hr hok
+          (by dsimp only [substEmpFrame] at hm'; framecalc using hm')⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Substitute

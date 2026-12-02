@@ -22,16 +22,18 @@ meta import LeanQbe.T.Notation
 meta import Kraken.X64.PrintATT
 
 /-!
-# x86-64 Loop-Header Alignment Printer Tests (`PrintATTAlignX64Test`)
+# x86-64 Entry & Loop-Header Alignment Printer Tests (`PrintATTAlignX64Test`)
 
 Unit and compiled-IR `#guard` checks for `LeanQbe.T.Amd64.PrintATTAlign`:
-* straight-line and forward-only branches emit zero `.p2align` directives and match
-  `Kraken.X64.toATT` verbatim;
+* `toATTWithAlign none` matches `Kraken.X64.toATT` verbatim;
+* `toATTAligned` emits `.p2align 4` before non-local function-entry labels (and never `.p2align 5`
+  or `.p2align 4` on local `.L*` labels);
 * backward `.jcc`, `.jmp (.rel (.label _))`, and `.jmp (.rel (.sub (.label _) ...))` emit
   `.p2align 5,,12` immediately before the target loop-header label only;
-* mixed forward + multiple backward jumps to the same loop header emit exactly one `.p2align`;
+* mixed forward + multiple backward jumps to the same loop header emit exactly one loop `.p2align`;
 * real compiled `LeanQbe.T` programs (`sumto`, `chacha20Block`, `mul4x4`, `lratBytesFns`)
-  align loop headers cleanly while leaving unrolled straight-line `mul4x4` untouched.
+  align entries (`.p2align 4`) and loop headers (`.p2align 5,,12`) while leaving straight-line
+  `mul4x4` free of loop alignment.
 -/
 
 set_option autoImplicit false
@@ -125,9 +127,16 @@ private def allAlignsBeforeLabels (asm : String) : Bool :=
   let rec go : List String → Bool
     | [] => true
     | ln :: rest =>
-      if ln.trimAscii.toString == loopAlignDirective then
+      let t := ln.trimAscii.toString
+      if t == loopAlignDirective then
         match rest with
-        | nxt :: _ => nxt.endsWith ":" && go rest
+        | nxt :: _ =>
+          nxt.endsWith ":" && PrintAlignCommon.isLocalLabel (nxt.dropEnd 1).toString && go rest
+        | [] => false
+      else if t == entryAlignDirective then
+        match rest with
+        | nxt :: _ =>
+          nxt.endsWith ":" && !PrintAlignCommon.isLocalLabel (nxt.dropEnd 1).toString && go rest
         | [] => false
       else
         go rest
@@ -137,38 +146,60 @@ private def countAligns (asm : String) : Nat :=
   (asm.splitOn "\n").foldl (fun acc ln =>
     if ln.trimAscii.toString == loopAlignDirective then acc + 1 else acc) 0
 
--- 1. Empty and straight-line programs match Kraken.X64.toATT verbatim.
+private def countEntryAligns (asm : String) : Nat :=
+  (asm.splitOn "\n").foldl (fun acc ln =>
+    if ln.trimAscii.toString == entryAlignDirective then acc + 1 else acc) 0
+
+-- 1. Empty stays empty; non-local straight-line and forward-only programs emit entry `.p2align 4`
+--    only (zero `.p2align 5,,12`).
 #guard toATTAligned [] == Kraken.X64.toATT []
 #guard detectLoopHeaders [] == []
-#guard toATTAligned straightProg == Kraken.X64.toATT straightProg
+#guard toATTAligned straightProg == ".p2align 4\n" ++ Kraken.X64.toATT straightProg
+#guard countAligns (toATTAligned straightProg) == 0
+#guard countEntryAligns (toATTAligned straightProg) == 1
 #guard detectLoopHeaders straightProg == []
 
--- 2. Forward-only branches do NOT emit .p2align and match Kraken.X64.toATT.
+-- 2. Forward-only branches do NOT emit loop .p2align and only emit entry .p2align 4.
 #guard detectLoopHeaders forwardOnlyProg == []
-#guard toATTAligned forwardOnlyProg == Kraken.X64.toATT forwardOnlyProg
+#guard toATTAligned forwardOnlyProg == ".p2align 4\n" ++ Kraken.X64.toATT forwardOnlyProg
+#guard countAligns (toATTAligned forwardOnlyProg) == 0
 
--- 3. `toATTWithAlign none` always matches Kraken.X64.toATT verbatim.
+-- 3. `toATTWithAlign none` matches Kraken.X64.toATT verbatim; entry-only aligns non-local entries.
 #guard toATTWithAlign none backJccProg == Kraken.X64.toATT backJccProg
 #guard toATTWithAlign none multiLoopProg == Kraken.X64.toATT multiLoopProg
+#guard toATTWithAlign none backJccProg (some entryAlignDirective) ==
+  ".p2align 4\n" ++ Kraken.X64.toATT backJccProg
 
--- 4. Backward jcc, jmp (.label), and jmp (.sub (.label) ...) emit exact .p2align 5,,12.
+-- 4. Function entry emits .p2align 4; backward jcc/jmp emit .p2align 5,,12.
 #guard detectLoopHeaders backJccProg == ["fn.Lloop"]
 #guard toATTAligned backJccProg ==
-  "fn:\n.p2align 5,,12\nfn.Lloop:\nnop\njne fn.Lloop\nfn.Lexit:\nret"
+  ".p2align 4\nfn:\n.p2align 5,,12\nfn.Lloop:\nnop\njne fn.Lloop\nfn.Lexit:\nret"
 
 #guard detectLoopHeaders backJmpLabelProg == ["fn.Lhdr"]
 #guard toATTAligned backJmpLabelProg ==
-  "fn:\n.p2align 5,,12\nfn.Lhdr:\nnop\njmp fn.Lhdr\nfn.Lcold:\nret"
+  ".p2align 4\nfn:\n.p2align 5,,12\nfn.Lhdr:\nnop\njmp fn.Lhdr\nfn.Lcold:\nret"
 
 #guard detectLoopHeaders backJmpSubProg == ["fn.Lhdr"]
 #guard toATTAligned backJmpSubProg ==
-  "fn:\njmp fn.Lhdr\n.p2align 5,,12\nfn.Lhdr:\nje fn.Lexit\n" ++
+  ".p2align 4\nfn:\njmp fn.Lhdr\n.p2align 5,,12\nfn.Lhdr:\nje fn.Lexit\n" ++
   "nop\njmp fn.Lhdr\njne fn.Lhdr\nfn.Lexit:\nret"
 
--- 5. Nested loops emit one .p2align per header and skip cold labels.
+-- 5. Nested loops + multi-function modules: `.p2align 4` on every entry, `.p2align 5,,12` on loops.
 #guard detectLoopHeaders multiLoopProg == ["fn.Louter", "fn.Linner"]
 #guard countAligns (toATTAligned multiLoopProg) == 2
+#guard countEntryAligns (toATTAligned multiLoopProg) == 1
 #guard allAlignsBeforeLabels (toATTAligned multiLoopProg)
+
+#guard
+  let multiFn :=
+    [ .label "fn_a", .label ".Lfn_a.0", mkNop, mkJcc .ne ".Lfn_a.0", mkRet
+    , .label "fn_b", .label ".Lfn_b.0", mkRet ]
+  let asm := toATTAligned multiFn
+  asm ==
+    ".p2align 4\nfn_a:\n.p2align 5,,12\n.Lfn_a.0:\nnop\njne .Lfn_a.0\nret\n" ++
+    ".p2align 4\nfn_b:\n.Lfn_b.0:\nret" &&
+  countEntryAligns asm == 2 && countAligns asm == 1 && allAlignsBeforeLabels asm &&
+  (asm.splitOn ".p2align 5\n").length == 1
 
 -- 6. Real compiled programs: sumto, chacha20Block, mul4x4, lratBytes.
 private def sumtoCode : List Directive := compileFns [LeanQbe.T.Examples.Litmus.sumto]
@@ -179,16 +210,21 @@ private def lratCode : List Directive := compileFns LeanQbe.T.Examples.LratBytes
 #guard !(detectLoopHeaders sumtoCode).isEmpty
 #guard allAlignsBeforeLabels (toATTAligned sumtoCode)
 #guard countAligns (toATTAligned sumtoCode) == (detectLoopHeaders sumtoCode).length
+#guard countEntryAligns (toATTAligned sumtoCode) == 1
 
 #guard (detectLoopHeaders chachaCode).length == 1
 #guard allAlignsBeforeLabels (toATTAligned chachaCode)
+#guard countEntryAligns (toATTAligned chachaCode) == 1
 
 #guard (detectLoopHeaders mul4x4Code).isEmpty
-#guard toATTAligned mul4x4Code == Kraken.X64.toATT mul4x4Code
+#guard toATTAligned mul4x4Code == ".p2align 4\n" ++ Kraken.X64.toATT mul4x4Code
+#guard countAligns (toATTAligned mul4x4Code) == 0
+#guard countEntryAligns (toATTAligned mul4x4Code) == 1
 
 #guard (detectLoopHeaders lratCode).length >= 20
 #guard allAlignsBeforeLabels (toATTAligned lratCode)
 #guard countAligns (toATTAligned lratCode) == (detectLoopHeaders lratCode).length
+#guard countEntryAligns (toATTAligned lratCode) == LeanQbe.T.Examples.LratBytes.lratBytesFns.length
 
 -- 7. DebugAsm alignment parity (non-leaf loop function).
 private def dbgLoopFn : Fn := tqbe $dbg_loop(%n:l, %acc:l) -> l {
@@ -270,7 +306,8 @@ private def tailCallParityCheck (fns : List Fn) : Bool :=
     match emitX64DebugAsmChecked fns dirs (some hs) ex false true with
     | .error _ => false
     | .ok dbg =>
-      hdrs.isEmpty && countAligns (toATTAligned dirs) == 0 && countAligns dbg == 0
+      hdrs.isEmpty && countAligns (toATTAligned dirs) == 0 &&
+      countEntryAligns (toATTAligned dirs) == fns.length && countAligns dbg == 0
 
 #guard tailCallParityCheck [myEvenFn, myOddFn]
 #guard tailCallParityCheck [mySelfTailFn]

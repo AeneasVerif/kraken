@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.IselPairLemmas
-public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.Isel
 public import LeanQbe.T.Arm64.Frame
 

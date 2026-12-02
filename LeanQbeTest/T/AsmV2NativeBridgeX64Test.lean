@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Native.Spec
 import LeanQbe.T.Asm.CodeBlob
 import LeanQbe.T.Amd64.AsmV2.NativeBridge
+import LeanQbe.T.Amd64.Examples.NativeLratBytes
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.Claims.X64.AsmV2
 import LeanQbeTest.T.Common.AxiomAudit
@@ -11,6 +12,7 @@ meta import LeanQbe.T.Native.Spec
 meta import LeanQbe.T.Asm.CodeBlob
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.AsmV2.NativeBridge
+meta import LeanQbe.T.Amd64.Examples.NativeLratBytes
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -19,15 +21,15 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # SysV x86-64 `Amd64/AsmV2` Native Bridge Tests (`AsmV2NativeBridgeX64Test`)
 
 Regression tests for the external-ISA x86-64 `Amd64/AsmV2` (`292` verbatim Intel XED blocks) ->
-`LeanQbe.T.Native.Spec` bridge and `LeanQbe.Claims.X64.AsmV2` (`<= std3`, `0` legacy `Amd64/Asm/*`,
-`0` Arm64 leakage, `0` `@[extern]`/`unsafe`):
+`LeanQbe.T.Native.Spec` bridge, closed `NativeLratBytes`, and `LeanQbe.Claims.X64.AsmV2` (`<= std3`,
+`0` legacy `Amd64/Asm/*`, `0` Arm64 leakage, `0` `@[extern]`/`unsafe`):
 1. Propositional `CodeImage.hasValidEntry` / `CodeBlob` non-emptiness & digest verification for
-   `lratBuildX64V2`.
-2. Operational `X64Steps` accepting (`1#64` -> `cnf.Unsat`) & rejecting (`0#64`) `Returns`
-   witnesses, `NonVacuous`, and `domOk` consistency / totality for `lratX64V2Proc`.
+   `NativeLratBytes.lratImg`.
+2. Closed operational `X64Steps` RUP+del (`1#64`), non-RUP RAT (`1#64`), & rejecting (`0#64`)
+   `Returns` witnesses, `domOk` consistency / totality for `lratReal` / `lratProc`.
 3. Live `MetaM` checks (`assembleX64CodeImage` on `lratBytesModule.fns`, `CodeImage.checkValid`,
    non-empty `CodeBlob`, FNV-1a-64 `verifyDigest`, `checkAllowedAxioms`, and
-   `checkNoForbiddenMods` rejecting Arm64 and legacy `Amd64.Asm.*`) plus `#guard_msgs`.
+   `checkNoForbiddenMods` rejecting Arm64 and legacy `Amd64.Asm.*`) plus `#print axioms`.
 -/
 
 set_option autoImplicit false
@@ -37,53 +39,60 @@ namespace LeanQbeTest.T.AsmV2NativeBridgeX64Test
 open Lean Lean.Meta Std.Sat
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm
 open LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
-open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Amd64.Examples.NativeLratBytes LeanQbe.T.Amd64.Native
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.LratBytes
 open LeanQbeTest.T.Common.AxiomAudit
 
-/-- Every successful `lratBuildX64V2` build yields a non-empty digest-verified `CodeBlob` and
-a valid entry for `"lrat_check_bytes"` in `CodeImage`. -/
-theorem lratX64V2_codeBlob_and_entry (img : CodeImage) (hbuild : lratBuildX64V2 = .ok img) :
-    0 < (CodeBlob.mkChecked .x86_64 img.text).bytes.size ∧
-    (CodeBlob.mkChecked .x86_64 img.text).verifyDigest = true ∧
-    img.hasValidEntry "lrat_check_bytes" = true := by
-  obtain ⟨_, _, _, _, _, _, _, _, hsz, _, _, hcov⟩ :=
-    assembleX64CodeImage_spec .allRel32 ["lrat_check_bytes"]
-      LeanQbe.T.Amd64.LratBytes.lratCert.code img hbuild
-  refine ⟨by simpa [CodeBlob.mkChecked] using hsz,
-    CodeBlob.verifyDigest_mkChecked .x86_64 img.text,
-    (CodeImage.hasValidEntry_iff img "lrat_check_bytes").mpr (hcov "lrat_check_bytes" (by simp))⟩
+/-- Closed `NativeLratBytes.lratImg` yields a non-empty digest-verified `CodeBlob` and a valid
+entry for `"lrat_check_bytes"`. -/
+theorem lratX64_codeBlob_and_entry :
+    0 < (CodeBlob.mkChecked .x86_64 lratImg.text).bytes.size ∧
+    (CodeBlob.mkChecked .x86_64 lratImg.text).verifyDigest = true ∧
+    lratImg.hasValidEntry "lrat_check_bytes" = true := by
+  have himgOk : ImageOk lratImg ["lrat_check_bytes"] := ImageOk.of_checkValidNat lratImg.valid
+  have hpos : 0 < lratImg.text.size := by
+    obtain ⟨_, _, hlt⟩ := himgOk.entry_ok "lrat_check_bytes" List.mem_cons_self
+    omega
+  refine ⟨by simpa [CodeBlob.mkChecked] using hpos,
+    CodeBlob.verifyDigest_mkChecked .x86_64 lratImg.text,
+    (CodeImage.hasValidEntry_iff lratImg "lrat_check_bytes").mpr
+      (himgOk.entry_ok "lrat_check_bytes" List.mem_cons_self)⟩
 
-/-- Operational accepting witness (`rc = 1#64`) certifies DIMACS UNSAT via `VerifiedProc`. -/
-theorem lratX64V2_unsat_from_returns (img : CodeImage) (hbuild : lratBuildX64V2 = .ok img) :
+/-- Closed operational RUP+del accepting witness (`rc = 1#64`) certifies DIMACS UNSAT. -/
+theorem lratX64_unsat_from_returns :
     ∃ cnf, parseDimacs nvDimacsBytes = some cnf ∧ cnf.Unsat := by
-  have hpost : lratPost #[nvDimacsBytes, nvLratAcceptBytes] 1#64 :=
-    (lratX64V2Proc img hbuild).post_of_returns lratDom_nvAccept
-      (lratX64V2_returns_accept img hbuild)
+  have hpost : lratPost #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
+    CodeImage.post_of_returns (lratX64_spec 512) lratDom_nvAccept lratX64_returns_accept
   exact hpost.2 rfl (by simp)
 
-/-- Operational rejecting witness (`rc = 0#64`) satisfies `lratPost`. -/
-theorem lratX64V2_reject_post (img : CodeImage) (hbuild : lratBuildX64V2 = .ok img) :
-    lratPost #[nvDimacsBytes, nvLratRejectBytes] 0#64 :=
-  (lratX64V2Proc img hbuild).post_of_returns lratDom_nvReject
-    (lratX64V2_returns_reject img hbuild)
+/-- Closed operational non-RUP RAT accepting witness (`rc = 1#64`) certifies DIMACS UNSAT. -/
+theorem lratX64_rat_unsat_from_returns :
+    ∃ cnf, parseDimacs nvRatDimacsBytes = some cnf ∧ cnf.Unsat := by
+  have hpost : lratPost #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
+    NativeProc.post_of_returns lratProc_x64_returns_rat_accept
+  exact hpost.2 rfl (by rw [nvRatDimacsBytes_eq]; simp)
 
-/-- Non-vacuity, `False`-impossibility, per-input consistency, and totality for `lratX64V2Proc`. -/
-theorem lratX64V2_nonVacuous_and_consistent (img : CodeImage) (hbuild : lratBuildX64V2 = .ok img) :
-    (lratX64V2Proc img hbuild).NonVacuous ∧
-    ¬ (lratX64V2Proc img hbuild).image.Spec (lratX64V2Proc img hbuild).sem
-        (lratX64V2Proc img hbuild).domOk (lratX64V2Proc img hbuild).entry
-        (lratX64V2Proc img hbuild).abi (fun _ _ => False) ∧
-    ¬ (lratX64V2Proc img hbuild).image.Spec (lratX64V2Proc img hbuild).sem
-        (lratX64V2Proc img hbuild).domOk (lratX64V2Proc img hbuild).entry
-        (lratX64V2Proc img hbuild).abi
-        (fun ins' _ => ins' ≠ #[nvDimacsBytes, nvLratAcceptBytes]) ∧
-    ∃ rc, (lratX64V2Proc img hbuild).image.Returns (lratX64V2Proc img hbuild).sem
-        "lrat_check_bytes" (lratAbi 512) #[nvDimacsBytes, nvLratAcceptBytes] rc ∧
-      lratPost #[nvDimacsBytes, nvLratAcceptBytes] rc :=
-  ⟨lratX64V2Proc_nonVacuous img hbuild,
-   VerifiedProc.not_vacuous_of_nonVacuous (lratX64V2Proc_nonVacuous img hbuild),
-   (lratX64V2Proc img hbuild).domOk_consistent lratDom_nvAccept,
-   (lratX64V2Proc img hbuild).exists_returns_of_domOk lratDom_nvAccept⟩
+/-- Closed operational rejecting witness (`rc = 0#64`) satisfies `lratPost`. -/
+theorem lratX64_reject_post :
+    lratPost #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
+  CodeImage.post_of_returns (lratX64_spec 512) lratDom_nvReject lratX64_returns_reject
+
+/-- Closed consistency, `False`-impossibility, per-input consistency, and totality for
+`lratReal`. -/
+theorem lratX64_consistent_and_total :
+    (¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512) (fun _ _ => False)) ∧
+    (¬ lratImg.Spec byteSem (lratDom 512) "lrat_check_bytes"
+        (lratAbi 512) (fun _ _ => False)) ∧
+    (¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512)
+        (fun ins' _ => ins' ≠ #[nvDimacsBytes, nvLratAcceptBytes])) ∧
+    ∃ obs, lratImg.Returns byteSem "lrat_check_bytes"
+        (lratAbi 512) #[nvDimacsBytes, nvLratAcceptBytes] obs ∧
+      (lratProc 512).Returns #[nvDimacsBytes, nvLratAcceptBytes] obs ∧
+      lratPost #[nvDimacsBytes, nvLratAcceptBytes] obs :=
+  ⟨lratX64_consistent,
+   CodeImage.not_spec_false_of_returns lratDom_nvAccept lratX64_returns_accept,
+   lratReal.consistent_input (P := lratProc 512) List.mem_cons_self lratDom_nvAccept,
+   lratReal.exists_returns (P := lratProc 512) List.mem_cons_self lratDom_nvAccept⟩
 
 run_meta do
   let lratDirs ← match Driver.compileFns LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget
@@ -106,25 +115,29 @@ run_meta do
     , ``LeanQbe.T.Amd64.AsmV2.NativeBridge.x64V2_hostSpec_of_fnSpec
     , ``LeanQbe.T.Amd64.AsmV2.NativeBridge.x64V2_linkedCert_native_spec
     , ``LeanQbe.T.Amd64.AsmV2.NativeBridge.x64V2_linkedCertScc_native_spec
-    , ``LeanQbe.T.Amd64.AsmV2.NativeBridge.lratBuildX64V2_sound
-    , ``LeanQbe.T.Amd64.AsmV2.NativeBridge.lratX64V2_returns_accept
-    , ``LeanQbe.T.Amd64.AsmV2.NativeBridge.lratX64V2_returns_reject
-    , ``LeanQbe.T.Amd64.AsmV2.NativeBridge.lratX64V2Proc_nonVacuous
-    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64V2_codeBlob_and_entry
-    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64V2_unsat_from_returns
-    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64V2_reject_post
-    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64V2_nonVacuous_and_consistent
+    , ``LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_spec
+    , ``LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_accept
+    , ``LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_rat_accept
+    , ``LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_returns_reject
+    , ``LeanQbe.T.Amd64.Examples.NativeLratBytes.lratX64_consistent
+    , ``LeanQbe.T.Amd64.Examples.NativeLratBytes.lratProc_x64_returns_rat_accept
+    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64_codeBlob_and_entry
+    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64_unsat_from_returns
+    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64_rat_unsat_from_returns
+    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64_reject_post
+    , ``LeanQbeTest.T.AsmV2NativeBridgeX64Test.lratX64_consistent_and_total
     ]
   let env ← getEnv
   checkNoForbiddenMods "AsmV2NativeBridgeX64Test" env.header.moduleNames
     (fun m => isForbiddenArmMod m || isForbiddenVllMod m ||
       modContains m "Amd64.Asm.")
   IO.println ("OK (AsmV2NativeBridgeX64Test): assembleX64CodeImage checkValid, CodeBlob size=" ++
-    s!"{blob.bytes.size}, accept/reject Returns, axioms PASS")
+    s!"{blob.bytes.size}, closed RUP+RAT accept/reject Returns, axioms PASS")
 
-#print axioms lratX64V2_codeBlob_and_entry
-#print axioms lratX64V2_unsat_from_returns
-#print axioms lratX64V2_reject_post
-#print axioms lratX64V2_nonVacuous_and_consistent
+#print axioms lratX64_codeBlob_and_entry
+#print axioms lratX64_unsat_from_returns
+#print axioms lratX64_rat_unsat_from_returns
+#print axioms lratX64_reject_post
+#print axioms lratX64_consistent_and_total
 
 end LeanQbeTest.T.AsmV2NativeBridgeX64Test

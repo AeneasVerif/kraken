@@ -191,7 +191,7 @@ private theorem tr_lit_init_bounds {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcv := hb0.cur_vars_le
   have hwvl : vs0.watch_vec.length = 4 * h0.max_vars.toNat := by
     change (vs0.get .watch_vec).length = _; rw [hl0 .watch_vec (by decide)]; simp [expectedArrLen]
-  have hshl : (BitVec.setWidth 64 src <<< (1 : Nat)).toNat = 2 * src.toNat := by bv_omega
+  have hshl : (BitVec.setWidth 64 src <<< (1 : Nat)).toNat = 2 * src.toNat := by grind
   have hoff_eq :
       (BitVec.setWidth 64
         (vs0.watch_vec[(BitVec.setWidth 64 src <<< (1 : Nat)).toNat]'(by rw [hshl]; omega))).toNat =
@@ -206,11 +206,8 @@ private theorem tr_lit_init_bounds {F0 : CNF Nat} {F_cur : List (List Nat)}
       List.getElem?_eq_getElem (by omega : 2 * src.toNat + 1 < vs0.watch_vec.length),
       Option.getD_some]
   have hsz_pos : 0 < watchSize vs0.watch_vec src.toNat := by
-    rw [← hsz_eq]
-    by_cases h0v : BitVec.setWidth 64 (vs0.watch_vec[2 * src.toNat + 1]'(by omega)) = 0#64
-    · rw [h0v] at hsz_nz; contradiction
-    · exact Nat.pos_of_ne_zero (fun h => h0v (BitVec.eq_of_toNat_eq h))
-  exact ⟨hsz_pos, hbnd, hoff_eq, hsz_eq, by bv_omega⟩
+    rw [← hsz_eq]; grind
+  exact ⟨hsz_pos, hbnd, hoff_eq, hsz_eq, by grind⟩
 
 private theorem tr_lit_unroll_step_eq {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h_pre h_r : FullHdr} {vs0 vs_pre vs_r : ArrVals} {src saved : Nat}
@@ -652,15 +649,9 @@ private theorem tr_lit_unroll_del_wp {Γ : Env}
                           change h0.cur_vars.toNat ≤ h_l'.max_vars.toNat at this
                           rwa [show h_l'.max_vars = h0.max_vars from hmv_l] at this
                         have h_src_sh : (src >>> 1#32).toNat < vs_del.flags.length := by
-                          rw [h_flg_len]
-                          have hsh : (src >>> 1#32).toNat = src.toNat / 2 := by
-                            simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                          rw [hsh]; omega
+                          rw [h_flg_len]; grind (instances := 0)
                         have h_dst_sh : (dst >>> 1#32).toNat < vs_del.flags.length := by
-                          rw [h_flg_len]
-                          have hsh : (dst >>> 1#32).toNat = dst.toNat / 2 := by
-                            simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                          rw [hsh]; omega
+                          rw [h_flg_len]; grind (instances := 0)
                         have h_s_idx : (BitVec.setWidth 64 (src >>> 1#32) * 4#64).toNat / 4 =
                             (src >>> 1#32).toNat := by bv_omega
                         have h_d_idx : (BitVec.setWidth 64 (dst >>> 1#32) * 4#64).toNat / 4 =
@@ -693,11 +684,7 @@ private theorem tr_lit_unroll_del_wp {Γ : Env}
                                 BitVec.ofNat 64 red + 1 = BitVec.ofNat 64 (red + 1) := by
                               have := hto_r.red_le; have := hto_r.p_le_end
                               have := hto_r.base.end_le_wlen; have := hto_r.base.bounds.wlen_le
-                              apply BitVec.eq_of_toNat_eq
-                              simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-                                show (1 : BitVec 64).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega : red < 2 ^ 64),
-                                Nat.mod_eq_of_lt (by omega : red + 1 < 2 ^ 64)]
+                              apply BitVec.eq_of_toNat_eq; grind (instances := 0)
                             have hpk_ws_eq : pk_ws = wstk'.set p_v 0xFFFFFFFF#32 := by
                               rw [hpk_ws, hp_idx_del]; rfl
                             have hto_fin := tr_lit_del_side_and_tomb_eq (wu' := wu') (tc' := tc')
@@ -1083,8 +1070,8 @@ private theorem tr_lit_bin_step_wp {Γ : Env}
                 rw [hpk_t, htrl_mul]
                 congr 1
                 apply BitVec.eq_of_toNat_eq
-                rw [tr_bv32_xor1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-                  have := litNeg_lt_two_mul hsrc_lt; omega)]
+                have := litNeg_lt_two_mul hsrc_lt
+                rw [tr_bv32_xor1]; grind (instances := 0)
               let h_b0 := h_l.set_trail_end (h_l.trail_end + 1#64)
               let vs_b0 := (vs_l.set .values ((vs_l.values.set (src.toNat ^^^ 1) 1#8).set
                 src.toNat 0xFF#8)).set .trail (vs_l.trail.set h_l.trail_end.toNat

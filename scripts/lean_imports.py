@@ -801,7 +801,9 @@ KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
     "Kraken.lean", "KrakenAArch64.lean", "KrakenBedrock2.lean",
     "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "Att2Intel.lean", "Bedrock2C.lean",
 })
-STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset({"bv_decide_qbe", "native", "archive", "test"})
+STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset(
+    {"bv_decide_qbe", "native", "attest", "archive", "test"}
+)
 KISSAT_X64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.Kissat.Build.Amd64.",
     "LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.",
@@ -832,13 +834,21 @@ VIBESAT_X64_PFX: tuple[str, ...] = (
 VIBESAT_ARM_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.Vibesat.Link.Arm64",
 )
+CEC_X64_PFX: tuple[str, ...] = (
+    "LeanQbe.T.Examples.Cec.Build.Amd64.",
+    "LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.",
+)
+CEC_ARM_PFX: tuple[str, ...] = (
+    "LeanQbe.T.Examples.Cec.Build.Arm64.",
+    "LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.",
+)
 X64_PFX: tuple[str, ...] = (
     "Kraken.X64", "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
-    *VIBESAT_X64_PFX,
+    *VIBESAT_X64_PFX, *CEC_X64_PFX,
 )
 ARM_PFX: tuple[str, ...] = (
     "Kraken.AArch64", "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-    *VIBESAT_ARM_PFX,
+    *VIBESAT_ARM_PFX, *CEC_ARM_PFX,
 )
 EXE_ROOT_TO_TARGET: dict[str, str] = {"Main": "leanqbe", "MainArm64": "leanqbe-arm64"}
 
@@ -857,13 +867,13 @@ CLASS0_RE = re.compile(
 )
 X64_LEAN_RE = re.compile(
     r"^(?:LeanQbe/T/Amd64/.*"
-    r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca)/Build/(?:Oracle/)?Amd64/.*"
+    r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca|Cec)/Build/(?:Oracle/)?Amd64/.*"
     r"|LeanQbe/T/Examples/Vibesat/Link/Amd64(?:/.*)?"
     r"|LeanQbeTest/T/[^/]*(?:X64|Amd64)[^/]*)\.lean$"
 )
 ARM64_LEAN_RE = re.compile(
     r"^(?:LeanQbe/T/Arm64/.*"
-    r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca)/Build/(?:Oracle/)?Arm64/.*"
+    r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca|Cec)/Build/(?:Oracle/)?Arm64/.*"
     r"|LeanQbe/T/Examples/Vibesat/Link/Arm64(?:/.*)?"
     r"|LeanQbeTest/T/[^/]*Arm64[^/]*)\.lean$"
 )

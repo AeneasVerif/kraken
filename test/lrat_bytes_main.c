@@ -190,5 +190,93 @@ int main(void) {
     run_case("prf_double_delete", (const uint8_t *)cnf, strlen(cnf), dbl_del, sizeof(dbl_del), 1024, 0);
   }
 
+  /* 7. Non-RUP RAT steps & malformed-RAT rejection cases (guarded buffers) */
+  {
+    const char *rat_cnf =
+        "p cnf 3 6\n"
+        "-1 2 3 0\n-1 2 -3 0\n-1 -2 3 0\n-1 -2 -3 0\n"
+        "1 2 0\n1 -2 0\n";
+    /* Valid 2-candidate non-RUP RAT: a 7 [-1] [-5, 1, 2, -6, 3, 4], a 8 [] [7, 5, 6] -> 1 */
+    uint8_t prf_ok[64];
+    size_t n_ok = 0;
+    prf_ok[n_ok++] = 'a'; n_ok += put_leb(prf_ok + n_ok, 14);
+    n_ok += put_lit(prf_ok + n_ok, -1); prf_ok[n_ok++] = 0;
+    n_ok += put_leb(prf_ok + n_ok, 11);
+    n_ok += put_leb(prf_ok + n_ok, 2); n_ok += put_leb(prf_ok + n_ok, 4);
+    n_ok += put_leb(prf_ok + n_ok, 13);
+    n_ok += put_leb(prf_ok + n_ok, 6); n_ok += put_leb(prf_ok + n_ok, 8);
+    prf_ok[n_ok++] = 0;
+    prf_ok[n_ok++] = 'a'; n_ok += put_leb(prf_ok + n_ok, 16); prf_ok[n_ok++] = 0;
+    n_ok += put_leb(prf_ok + n_ok, 14);
+    n_ok += put_leb(prf_ok + n_ok, 10); n_ok += put_leb(prf_ok + n_ok, 12);
+    prf_ok[n_ok++] = 0;
+    run_case("rat_accept", (const uint8_t *)rat_cnf, strlen(rat_cnf),
+             prf_ok, n_ok, 1024, 1);
+    run_case("rat_small_work_128", (const uint8_t *)rat_cnf, strlen(rat_cnf),
+             prf_ok, n_ok, 128, 0);
+
+    /* Omit active clause 6 containing ~(-1)=1 -> 0 */
+    uint8_t prf_omit[64];
+    size_t n_omit = 0;
+    prf_omit[n_omit++] = 'a'; n_omit += put_leb(prf_omit + n_omit, 14);
+    n_omit += put_lit(prf_omit + n_omit, -1); prf_omit[n_omit++] = 0;
+    n_omit += put_leb(prf_omit + n_omit, 11);
+    n_omit += put_leb(prf_omit + n_omit, 2); n_omit += put_leb(prf_omit + n_omit, 4);
+    prf_omit[n_omit++] = 0;
+    prf_omit[n_omit++] = 'a'; n_omit += put_leb(prf_omit + n_omit, 16); prf_omit[n_omit++] = 0;
+    n_omit += put_leb(prf_omit + n_omit, 14);
+    n_omit += put_leb(prf_omit + n_omit, 10); n_omit += put_leb(prf_omit + n_omit, 12);
+    prf_omit[n_omit++] = 0;
+    run_case("rat_reject_omit", (const uint8_t *)rat_cnf, strlen(rat_cnf),
+             prf_omit, n_omit, 1024, 0);
+
+    /* Missing sub-RUP conflict before -6 -> 0 */
+    uint8_t prf_bad_sub[64];
+    size_t n_sub = 0;
+    prf_bad_sub[n_sub++] = 'a'; n_sub += put_leb(prf_bad_sub + n_sub, 14);
+    n_sub += put_lit(prf_bad_sub + n_sub, -1); prf_bad_sub[n_sub++] = 0;
+    n_sub += put_leb(prf_bad_sub + n_sub, 11); n_sub += put_leb(prf_bad_sub + n_sub, 2);
+    n_sub += put_leb(prf_bad_sub + n_sub, 13);
+    n_sub += put_leb(prf_bad_sub + n_sub, 6); n_sub += put_leb(prf_bad_sub + n_sub, 8);
+    prf_bad_sub[n_sub++] = 0;
+    prf_bad_sub[n_sub++] = 'a'; n_sub += put_leb(prf_bad_sub + n_sub, 16); prf_bad_sub[n_sub++] = 0;
+    n_sub += put_leb(prf_bad_sub + n_sub, 14);
+    n_sub += put_leb(prf_bad_sub + n_sub, 10); n_sub += put_leb(prf_bad_sub + n_sub, 12);
+    prf_bad_sub[n_sub++] = 0;
+    run_case("rat_reject_bad_subrup", (const uint8_t *)rat_cnf, strlen(rat_cnf),
+             prf_bad_sub, n_sub, 1024, 0);
+
+    /* Deleted resolvent -6 referenced as negative hint -> 0 */
+    uint8_t prf_del[64];
+    size_t n_del = 0;
+    prf_del[n_del++] = 'd'; n_del += put_leb(prf_del + n_del, 12); prf_del[n_del++] = 0;
+    memcpy(prf_del + n_del, prf_ok, n_ok); n_del += n_ok;
+    run_case("rat_reject_deleted_rid", (const uint8_t *)rat_cnf, strlen(rat_cnf),
+             prf_del, n_del, 1024, 0);
+
+    /* Negative RAT hint on empty clause -> 0 */
+    uint8_t prf_neg_empty[] = { 'a', 14, 0, 3, 0 };
+    run_case("rat_reject_neg_empty", (const uint8_t *)rat_cnf, strlen(rat_cnf),
+             prf_neg_empty, sizeof(prf_neg_empty), 1024, 0);
+
+    /* 0-hint pure/blocked RAT step -> 1 */
+    const char *blk_cnf = "p cnf 4 5\n1 4 0\n2 3 0\n2 -3 0\n-2 3 0\n-2 -3 0\n";
+    uint8_t prf_blk[64];
+    size_t n_blk = 0;
+    prf_blk[n_blk++] = 'a'; n_blk += put_leb(prf_blk + n_blk, 12);
+    n_blk += put_lit(prf_blk + n_blk, 1); prf_blk[n_blk++] = 0;
+    prf_blk[n_blk++] = 0;
+    prf_blk[n_blk++] = 'a'; n_blk += put_leb(prf_blk + n_blk, 14);
+    n_blk += put_lit(prf_blk + n_blk, 2); prf_blk[n_blk++] = 0;
+    n_blk += put_leb(prf_blk + n_blk, 4); n_blk += put_leb(prf_blk + n_blk, 6);
+    prf_blk[n_blk++] = 0;
+    prf_blk[n_blk++] = 'a'; n_blk += put_leb(prf_blk + n_blk, 16); prf_blk[n_blk++] = 0;
+    n_blk += put_leb(prf_blk + n_blk, 14);
+    n_blk += put_leb(prf_blk + n_blk, 8); n_blk += put_leb(prf_blk + n_blk, 10);
+    prf_blk[n_blk++] = 0;
+    run_case("rat_blocked_0hint", (const uint8_t *)blk_cnf, strlen(blk_cnf),
+             prf_blk, n_blk, 1024, 1);
+  }
+
   return 0;
 }

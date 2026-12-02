@@ -55,7 +55,7 @@ _ANY_PRINT_AXIOMS_RE = re.compile(r"#print\s+axioms\b")
 _GUARDED_PRINT_AXIOMS_RE = re.compile(
     r"#guard_msgs(?:\s*\([^)]*\))?\s+in\s+#print\s+axioms\b"
 )
-_VALID_CLAIM_LEVELS = frozenset({"L0", "L1", "L2", "L3", "L4", "L5"})
+_VALID_CLAIM_LEVELS = frozenset({"QBE", "Assembly"})
 _VALID_CLAIM_ARCHES = frozenset({"core", "x64", "arm64"})
 _VALID_CLAIM_STATUSES = frozenset(
     {"landed", "parametric", "compilation_only", "metatheory_only", "ir_conditional"}

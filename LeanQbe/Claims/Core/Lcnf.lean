@@ -7,7 +7,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 /-!
 # Lean LCNF Pipeline & Runtime Soundness (`LeanQbe/Claims/Core/Lcnf.lean`)
 
-**Assurance Level:** **L1** (uncomposed IR/LCNF pipeline halves: `RcCheck` checker soundness,
+**Assurance Level:** **QBE** (uncomposed IR/LCNF pipeline halves: `RcCheck` checker soundness,
 first-order lowering `ModuleOk`, and `80`-function C0 runtime `ModuleOk`).
 
 ## Plain-English Claim

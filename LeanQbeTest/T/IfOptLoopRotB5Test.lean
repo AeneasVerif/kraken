@@ -276,6 +276,7 @@ def isPartialPlan : RotPlan → Bool
   | .jnzP t e => isPartialPlan t || isPartialPlan e
   | .groupKeep bs k => listIsPartialPlan bs || isPartialPlan k
   | .groupRot _ hdr contMasks _ _ _ _ => isPartialMasks hdr contMasks
+  | .groupRotJoin _ hdr contMasks _ _ _ _ _ _ => isPartialMasks hdr contMasks
 
 def listIsPartialPlan : List RotPlan → Bool
   | [] => false
@@ -404,6 +405,9 @@ def hasWrapPartialPlan : RotPlan → Bool
   | .groupRot _ hdr contMasks (.wrap _ _) _ _ _ => isPartialMasks hdr contMasks
   | .groupRot _ _ _ .inline c e k =>
     hasWrapPartialPlan c || hasWrapPartialPlan e || hasWrapPartialPlan k
+  | .groupRotJoin _ hdr contMasks (.wrap _ _) _ _ _ _ _ => isPartialMasks hdr contMasks
+  | .groupRotJoin _ _ _ .inline _ j c e k =>
+    hasWrapPartialPlan j || hasWrapPartialPlan c || hasWrapPartialPlan e || hasWrapPartialPlan k
 
 def listHasWrapPartialPlan : List RotPlan → Bool
   | [] => false
@@ -480,7 +484,7 @@ theorem advKeepOutsideCont_noop :
 
 /-! ## 3. Real-corpus validation (`LratBytes` + `Kissat.Plain` partial & nested) -/
 
-#guard lratBytesFns.length == 6
+#guard lratBytesFns.length == 8
 #guard lratBytesFns.all fun fn =>
   (Func.loopRotate (Func.ifOptBits (Func.earlyCore fn.body))).checkTFlat
 

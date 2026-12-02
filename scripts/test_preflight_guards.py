@@ -1182,6 +1182,171 @@ class TestNativeStaticGuard(unittest.TestCase):
         self.assertNotEqual(bad_root_collision.returncode, 0)
         self.assertIn("collides with root LeanQbe", bad_root_collision.stderr)
 
+        bad_extra_imp = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Extra.lean": "module\nimport LeanQbeNative\n",
+            }
+        )
+        self.assertNotEqual(bad_extra_imp.returncode, 0)
+        self.assertIn("must import Init only", bad_extra_imp.stderr)
+
+        bad_test_imp = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Test/BadTest.lean": "module\nimport LeanQbe.T.IL\n",
+            }
+        )
+        self.assertNotEqual(bad_test_imp.returncode, 0)
+        self.assertIn("forbidden test import", bad_test_imp.stderr)
+
+        ok_test_imp = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Test/VerifiedKernelTest.lean": "module\nimport Init\nimport LeanQbeNative\n",
+                "native/Test/NativeTest.lean": (
+                    "module\npublic import LeanQbeNative\npublic import Test.VerifiedKernelTest\n"
+                ),
+            }
+        )
+        self.assertEqual(ok_test_imp.returncode, 0, ok_test_imp.stdout + ok_test_imp.stderr)
+
+    def test_attest_static_guard_rejects_violations(self) -> None:
+        good_native = (
+            "module\n"
+            '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+            "private opaque okPrim : IO Unit\n"
+        )
+        good_hook = (
+            "module\n"
+            "public import LeanQbe.T.Native.Portable\n"
+            "public meta import Lean\n"
+            "public meta import LeanQbeNative\n"
+            "/-- Mentions of `unsafe`, `evalExpr` and `@[extern]` in comments are fine. -/\n"
+            "meta def runAttestedWith : Nat := 0\n"
+            "meta def mint : Nat := addDecl (.axiomDecl 0)\n"
+        )
+        good_test = "module\nmeta import LeanQbeAttest\ndef t := runAttestedWith (.axiomDecl 1)\n"
+        tc = "leanprover/lean4:nightly-2026-11-08\n"
+
+        def run(overrides: dict[str, str | None]) -> subprocess.CompletedProcess[str]:
+            files: dict[str, str | None] = {
+                "native/LeanQbeNative.lean": good_native,
+                "attest/lean-toolchain": tc,
+                "attest/LeanQbeAttest.lean": good_hook,
+                "attest/Test/AttestTest.lean": good_test,
+            }
+            files.update(overrides)
+            return self._run_native_static({k: v for k, v in files.items() if v is not None})
+
+        ok = run({})
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertIn("attest static guard: OK", ok.stdout)
+        self.assertIn("1 `.axiomDecl` mint site", ok.stdout)
+
+        filler = "".join(f"def x{i} : Nat := {i}\n" for i in range(150))
+        cases: list[tuple[dict[str, str | None], str]] = [
+            ({"attest/LeanQbeAttest.lean": good_hook + filler}, "exceeds <= 150 limit"),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook + '@[extern "f"]\nopaque bad : Nat\n'},
+                "@[extern] only allowed in native/LeanQbeNative.lean",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def bad := evalExpr Nat\n"},
+                "forbidden compiled evaluation",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def bad := evalConst Nat\n"},
+                "forbidden compiled evaluation",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook + "unsafe def bad : Nat := 0\n"},
+                "forbidden token",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook.replace(
+                    "public meta import LeanQbeNative", "import all LeanQbeNative")},
+                "forbidden `import all` in the hook",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook.replace(
+                    "public meta import Lean\n",
+                    "public meta import Lean\nimport LeanQbe.T.Amd64.Native.Realize\n")},
+                "forbidden import `LeanQbe.T.Amd64.Native.Realize`",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def m2 := (.axiomDecl 1)\n"},
+                "expected exactly 1 `.axiomDecl` mint site, found 2",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook.replace("(.axiomDecl 0)", "0")},
+                "expected exactly 1 `.axiomDecl` mint site, found 0",
+            ),
+            ({"attest/LeanQbeAttest.lean": None}, "missing attest/LeanQbeAttest.lean"),
+            (
+                {"attest/Extra.lean": "module\ndef x : Nat := 1\n"},
+                "attest/ holds one trusted file",
+            ),
+            (
+                {"attest/lean-toolchain": "leanprover/lean4:v4.0.0\n"},
+                "attest/lean-toolchain does not match",
+            ),
+            (
+                {"attest/Test/AttestTest.lean": good_test + "-- " + "x" * 100 + "\n"},
+                "line width",
+            ),
+            (
+                {"LeanQbe/T/Bypass.lean": "module\ndef f := runAttestedWith\n"},
+                "`runAttestedWith` may be referenced under attest/Test/ only",
+            ),
+            (
+                {"examples/demo/Demo.lean": "module\ndef f := Lean.addDecl (.axiomDecl x)\n"},
+                "`.axiomDecl` outside the allowlist",
+            ),
+            (
+                {"LeanQbeTest/T/M.lean": "module\ndef f := addDecl <| Declaration.axiomDecl x\n"},
+                "`.axiomDecl` outside the allowlist",
+            ),
+            (
+                {"LeanQbeTest/T/Raw.lean": "module\ndef f := env.add (.axiomInfo v)\n"},
+                "`axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the allowlist",
+            ),
+            (
+                {"LeanQbe/T/Raw.lean": "module\ndef v : AxiomVal := sorry\n"},
+                "`axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the allowlist",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def b := addDeclWithoutChecking\n"},
+                "`axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the allowlist",
+            ),
+            (
+                {"scripts/AuditAxioms.lean": "def main : IO Unit := pure ()\n"},
+                "stale `axiomInfo` allowlist entry",
+            ),
+            (
+                {"LeanQbeTest/T/Bypass.lean": "module\nimport all LeanQbeAttest\n"},
+                "forbidden `import all LeanQbeAttest`",
+            ),
+            (
+                {"attest/Test/AttestTest.lean": "module\nmeta import LeanQbeAttest\n"},
+                "stale `.axiomDecl` allowlist entry",
+            ),
+        ]
+        for overrides, needle in cases:
+            res = run(overrides)
+            self.assertNotEqual(res.returncode, 0, f"{needle}: {res.stdout}{res.stderr}")
+            self.assertIn(needle, res.stderr, f"{needle}: {res.stdout}{res.stderr}")
+
+        # Allowlisted `.axiomDecl` sites and `axiomDeclRange?` identifiers stay accepted.
+        ok_allow = run(
+            {
+                "bv_decide_qbe/BvDecideQbe/FFI.lean": "module\ndef f := addDecl <| .axiomDecl x\n",
+                "bv_decide_qbe/BvDecideQbe/Prover.lean": "module\ndef g := ctx.axiomDeclRange?\n",
+                "scripts/AuditAxioms.lean": "def f := fun | .axiomInfo _ => 1 | _ => 0\n",
+            }
+        )
+        self.assertEqual(ok_allow.returncode, 0, ok_allow.stdout + ok_allow.stderr)
+
 
 class TestL2AuditNativeExclusion(unittest.TestCase):
     """Covers `scripts/l2_audit.py` `native/` exemptions, target planning, and static checks."""
@@ -1339,6 +1504,77 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             self.assertFalse(rep_bad_native["ok"])
             self.assertEqual(rep_bad_native["failed_steps"], ["native_check"])
             self.assertIn("only allowed in native/LeanQbeNative.lean", rep_bad_native["steps"]["native_check"]["output"])
+
+    def test_run_audit_treats_attest_as_standalone_package(self) -> None:
+        tc = "leanprover/lean4:nightly-2026-11-08\n"
+        native_check_src = (REPO_ROOT / "native" / "check.sh").read_text(encoding="utf-8")
+        good_native = (
+            "module\n"
+            "import Init\n"
+            '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+            "private opaque okPrim : IO Unit\n"
+        )
+        good_hook = (
+            "module\n"
+            "public meta import Lean\n"
+            "public meta import LeanQbeNative\n"
+            "meta def runAttestedWith : Nat := 0\n"
+            "meta def mint : Nat := addDecl (.axiomDecl 0)\n"
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            base_sha = self._init_repo(
+                repo,
+                {
+                    "lean-toolchain": tc,
+                    "LeanQbe.lean": "module\n",
+                    "scripts/sync_hubs.py": "import sys\nsys.exit(0)\n",
+                    "scripts/check_firewall.py": "import sys\nprint('{}')\nsys.exit(0)\n",
+                    "native/lean-toolchain": tc,
+                    "native/check.sh": native_check_src,
+                    "native/lakefile.toml": 'name = "leanqbe_native"\n',
+                    "native/LeanQbeNative.lean": good_native,
+                },
+            )
+
+            # 1. attest/-only change: native/check.sh runs, and no root Lake target is planned.
+            attest_sha = self._commit_files(
+                repo,
+                {
+                    "attest/lean-toolchain": tc,
+                    "attest/lakefile.toml": 'name = "leanqbe_attest"\n',
+                    "attest/LeanQbeAttest.lean": good_hook,
+                    "attest/Test/AttestTest.lean": (
+                        "module\nmeta import LeanQbeAttest\n"
+                        "def t := runAttestedWith (.axiomDecl 1)\n"
+                    ),
+                },
+                "add attest package",
+            )
+            rep_attest = l2_audit.run_audit(
+                repo, base_sha, attest_sha, main_ref=base_sha, worktree_pool=None, dry_run=True
+            )
+            self.assertTrue(rep_attest["ok"], rep_attest)
+            st_a = rep_attest["steps"]
+            self.assertEqual(st_a["native_check"]["status"], "pass")
+            self.assertIn("attest static guard: OK", st_a["native_check"]["output"])
+            self.assertEqual(st_a["rdeps_canary"]["build_targets"], [])
+
+            # 2. Compiled evaluation in the hook fails native_check.
+            bad_sha = self._commit_files(
+                repo,
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def bad := evalExpr Nat\n"},
+                "bad hook",
+            )
+            rep_bad = l2_audit.run_audit(
+                repo, attest_sha, bad_sha, main_ref=attest_sha, worktree_pool=None, dry_run=True
+            )
+            self.assertFalse(rep_bad["ok"])
+            self.assertEqual(rep_bad["failed_steps"], ["native_check"])
+            self.assertIn(
+                "forbidden compiled evaluation", rep_bad["steps"]["native_check"]["output"]
+            )
 
     def test_claims_dir_bans_opaque_partial_extern_implemented_by_reducebool_macro(self) -> None:
         bad_cases = [

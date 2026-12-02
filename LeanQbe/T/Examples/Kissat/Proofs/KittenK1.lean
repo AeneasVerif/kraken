@@ -26,11 +26,12 @@ under `LeanQbe.T.Examples.Kissat.Proofs.Kitten.*` (`0` `Proof.*` imports, `0` `p
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+namespace LeanQbe.T.Examples.Kissat.Proofs.KittenK1
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
+open LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 /-- The `9` K1 Kitten C0 functions in `Spec.Kitten.k1Specs` order. -/
 @[expose] public def k1Fns : List Fn :=
@@ -65,4 +66,4 @@ public theorem cert : SegCert [] k1Fns k1Specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_analyze_clause_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_flip_literal_wp Γ hMaxV hAddTicks⟩
 
-end LeanQbe.T.Examples.Kissat.Proofs.Kitten
+end LeanQbe.T.Examples.Kissat.Proofs.KittenK1

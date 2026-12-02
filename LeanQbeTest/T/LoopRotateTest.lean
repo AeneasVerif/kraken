@@ -393,6 +393,9 @@ def hasWrapGroupRot : RotPlan → Bool
   | .groupRot _ _ _ (.wrap _ _) _ _ _ => true
   | .groupRot _ _ _ .inline c e k =>
     hasWrapGroupRot c || hasWrapGroupRot e || hasWrapGroupRot k
+  | .groupRotJoin _ _ _ (.wrap _ _) _ _ _ _ _ => true
+  | .groupRotJoin _ _ _ .inline _ j c e k =>
+    hasWrapGroupRot j || hasWrapGroupRot c || hasWrapGroupRot e || hasWrapGroupRot k
 
 def listHasWrapGroupRot : List RotPlan → Bool
   | [] => false
@@ -483,7 +486,7 @@ theorem exitTrue_lateOpt_out : Func.lateOpt exitTrueLoop = fun _ _ (n, ()) =>
 
 /-! ## 6. Real-corpus validation (`LratBytes` & `Kissat.Full`) -/
 
-#guard lratBytesFns.length == 6
+#guard lratBytesFns.length == 8
 #guard lratBytesFns.all fun fn =>
   (Func.loopRotate (Func.earlyCore fn.body)).checkTFlat &&
     (Fn.loopRotate fn).body.checkTFlat &&

@@ -1,40 +1,50 @@
 module
 
 public import LeanQbe.T.Arm64.AsmV2.NativeBridge
+public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Arm64.Examples.NativeLratBytes
 
 /-!
 # AArch64 External-ISA Assembler & Native Execution Bridge (`LeanQbe/Claims/Arm64/AsmV2.lean`)
 
-**Assurance Level:** **L4 (external-ISA-grounded encoder/decoder against `148` official Arm
-`ISA_A64_xml` `<regdiagram>` rows via `ArmXmlKrakenDecodeRel` and `CodeBlobRefinesProg`)**
-composed with **L2 (Kraken assembly-level `step1` / `Arm64Steps` trace semantics &
-`LeanQbe.T.Native.Spec`)**.
+**Assurance Level:** **Assembly** (vendor-ISA-grounded encoder/decoder against `148` official Arm
+`ISA_A64_xml` `<regdiagram>` rows via `ArmXmlKrakenDecodeRel` and `CodeBlobRefinesProg`, lifted
+onto host-free byte-fetching `stepB` / `ByteSteps` semantics `Arm64.Native.byteSem` and
+`LeanQbe.T.Native.{Spec,Portable}`).
 
 ## Plain-English Claim
 1. `assembleArm64CodeImage_spec` & `arm64V2HostOfBuild_loaded`: Relocation-free assembly of any
    AArch64 `Program` produces a validated `CodeImage` and `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`
    (FNV-1a digest verified, `< 2^64` mapped at `baseAddr`, `CodeBlobRefinesProg` against `148`
    official Arm `ISA_A64_xml` rows, deduplicated 8B-aligned literal pool, zero ELF parsing, zero
-   handwritten `Decode.lean`).
+   handwritten `Decode.lean`). The decode relation is taken at the load address with the layout's
+   label offsets and the pool offsets of the image, and every pool offset names eight image bytes
+   holding its constant (`Arm64PoolSound`), so a literal-pool load is tied to the loaded bytes.
 2. `arm64V2_hostSpec_of_fnSpec`, `arm64V2_linkedCert_native_spec`, &
    `arm64V2_linkedCertScc_native_spec`: Zero-reproof composition lifting any closed AArch64
    `LinkedCert` or `LinkedCertScc` directly onto operational `CodeImage.Spec` under
    `arm64V2HostNativeSem ArmXmlKrakenDecodeRel` (`wp_mono`, `wp_sound`, per-input `wp_total`
-   against `Arm64Steps`).
-3. **End-to-End Workload (`LratBytes`)**: `lratBuildArm64V2_sound`, `lratArm64V2_returns_accept`
-   (`X0 = 1#64`), `lratArm64V2_returns_reject` (`X0 = 0#64`), and `lratArm64V2Proc_nonVacuous`
-   deliver a zero-reproof `VerifiedProc` (`lratArm64V2Proc`) assembled by `Arm64/AsmV2`.
+   against `Arm64Steps`), which lifts to host-free `Arm64.Native.byteSem` via
+   `spec_byteSem_of_pinned`.
+3. **Closed End-to-End Workload (`LratBytes`, `0` `hbuild`, host-free `byteSem`):**
+   `lratArm64_spec`, `lratArm64_returns_accept` (RUP+del `1#64`), `lratArm64_returns_rat_accept`
+   (non-RUP RAT `1#64`), `lratArm64_returns_reject` (`0#64`), `lratArm64_consistent`, and
+   `lratProc_arm64_returns_rat_accept` deliver a closed `Realization byteSem lratUnit`
+   (`lratReal`, zero build hypotheses, no `host` parameter, `abiClean` enforced at realization),
+   supporting full Binary LRAT (`RUP + RAT + deletion`).
 
 ## Trusted Definitions (TCB)
 * `ArmXmlSpec` (`148` official Arm `ISA_A64_xml` rows), `ArmMatchesKraken`,
-  `ArmXmlKrakenDecodeRel`, `CodeBlobRefinesProg`, `CodeImage`, `NativeAbi`, `NativeDom`,
-  `NativeSem`, `VerifiedProc`, `Arm64ConformingCall`, `Arm64ReturnPost`, `parseDimacs`,
-  `Formula.Unsat`.
+  `ArmXmlKrakenDecodeRel`, `Arm64PoolSound`, `arm64EvalWord`, `Arm64V2CodeLoaded`,
+  `CodeBlobRefinesProg`, `CodeImage`, `NativeAbi`, `NativeDom`, `NativeSem`, `QbeUnit`,
+  `QbeCallSpec`, `NativeProc`, `Realization`, `byteSem` (`stepB` / `ByteSteps`), `abiClean`,
+  `Arm64ConformingCall`, `Arm64ReturnPost`, `parseDimacs`, `Formula.Unsat`.
 
 ## Explicit Non-Claims / Known Gaps
-* **No byte-fetching step relation (`stepB`) yet**: `Arm64Steps` and `Eventually (step1 h.exe)`
-  execute over Kraken AST directives whose encoded 32-bit words statically refine
-  `ArmXmlKrakenDecodeRel`.
+* **Assumption A1 (`CPU = byteSem`):** Physical CPU execution from `img.text` is modeled by
+  `Arm64.Native.byteSem` (`stepB`: fetch 4-byte LE word, decode by the `148` official Arm XML
+  rows, execute via Kraken `Instr.interp`). `abiClean` statically rules out unmodeled `x18`
+  writes and `d8–d15`/raw data directives at realization.
 * **External OS / Runtime TCB**: `CodeImage` is relocation-free and non-ELF with an inline
   readable literal pool in `.text` (not XOM); OS `mmap`/`mprotect`, W^X enforcement, icache
   invalidation, C ABI FFI shims, toolchain, and microarchitecture/hardware sit outside the formal
@@ -49,27 +59,31 @@ namespace LeanQbe.Claims.Arm64.AsmV2
 
 open Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native LeanQbe.T.LinkRec
-open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.Examples.NativeLratBytes
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.LratBytes
 
 public section
 
 section KeyDefinitions
 
 /-- External-ISA AArch64 instruction decode relation grounded in `148` official Arm
-`ISA_A64_xml` `<regdiagram>` rows (`ArmXmlKrakenDecodeRel`). -/
-public theorem ArmXmlKrakenDecodeRel_def (bs : List UInt8) (sz : Nat) (ins : _root_.Instr)
+`ISA_A64_xml` `<regdiagram>` rows (`ArmXmlKrakenDecodeRel`), at load address `baseAddr`, with the
+layout's image-relative label offsets `labelsNat` and literal-pool offsets `poolAddr`. -/
+public theorem ArmXmlKrakenDecodeRel_def (baseAddr : Int64) (labelsNat : String → Option Nat)
+    (poolAddr : UInt64 → Option Nat) (bs : List UInt8) (sz : Nat) (ins : _root_.Instr)
     (pc : Int64) (labels : Kraken.Label → Int64) :
-    ArmXmlKrakenDecodeRel bs sz ins pc labels ↔
+    ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels ↔
       sz = 4 ∧
-      ∃ (w : BitVec 32) (dec : ArmXmlDecoded) (baseAddr : Int64) (pcOff : Nat)
-        (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
+      ∃ (w : BitVec 32) (dec : ArmXmlDecoded) (pcOff : Nat),
         armDecodeWordList bs = some w ∧ decodeWord w = some dec ∧
         pc = baseAddr + Int64.ofNat pcOff ∧
         (∀ sym off, labelsNat sym = some off → labels sym = baseAddr + Int64.ofNat off) ∧
         ArmMatchesKraken dec ins pcOff labelsNat poolAddr := Iff.rfl
 
-/-- Host-loading invariant connecting `CodeImage` directly to `CodeBlobRefinesProg`. -/
-public theorem Arm64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+/-- Host-loading invariant connecting `CodeImage` directly to `CodeBlobRefinesProg`: one label
+table and one literal-pool table serve the whole image, and every pool offset names eight image
+bytes holding its constant. -/
+public theorem Arm64V2CodeLoaded_def (DecodeRel : Arm64V2DecodeRel)
     (img : CodeImage) (baseAddr : Int64) (h : _root_.Host) :
     Arm64V2CodeLoaded DecodeRel img baseAddr h ↔
       img.arch = .aarch64 ∧
@@ -77,8 +91,10 @@ public theorem Arm64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _r
       baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
       @Kraken.Layout.start _ _ h.layout = baseAddr ∧
       @_root_.Host.LabelsUnique h ∧
-      CodeBlobRefinesProg DecodeRel 4 (fun _ _ => none) arm64LabelsOf
-        h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text) ∧
+      (∃ (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
+        (∀ v a, poolAddr v = some a → a + 8 ≤ img.text.size ∧ readU64LE img.text a = v) ∧
+        CodeBlobRefinesProg (DecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord arm64LabelsOf
+          h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text)) ∧
       ∀ e ∈ img.entries,
         ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
           Kraken.Executable.sizeBefore h.exe k = e.2 ∧
@@ -86,26 +102,43 @@ public theorem Arm64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _r
   ⟨fun p => ⟨p.1, p.2, p.3, p.4, p.5, p.6, p.7⟩,
    fun ⟨h1, h2, h3, h4, h5, h6, h7⟩ => ⟨h1, h2, h3, h4, h5, h6, h7⟩⟩
 
-/-- Operational AAPCS64 AArch64 `mayReturn` trace semantics of `arm64V2HostNativeSem`. -/
-public theorem arm64V2HostNativeSem_mayReturn_def
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+/-- Operational AAPCS64 AArch64 `mayReturn` trace semantics of `arm64V2HostNativeSem`: the run
+starts in `img` loaded at `baseAddr` as the directives of `hostOf baseAddr`. -/
+public theorem arm64V2HostNativeSem_mayReturn_def (DecodeRel : Arm64V2DecodeRel)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat)
-    (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs) (rc : BitVec 64) :
-    (arm64V2HostNativeSem DecodeRel hostOf maxStack).mayReturn img entry abi ins rc ↔
+    (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs) (obs : NativeObs) :
+    (arm64V2HostNativeSem DecodeRel hostOf maxStack).mayReturn img entry abi ins obs ↔
       ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
         (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
         baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+        Arm64V2CodeLoaded DecodeRel img baseAddr (hostOf baseAddr) ∧
         img.entry? entry = some off ∧ off < img.text.size ∧
         Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R ∧
-        (letI := hostOf baseAddr
-         Arm64Steps (@Host.exe (hostOf baseAddr)) ⟨s, baseAddr + Int64.ofNat off⟩ st') ∧
-        st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = rc := Iff.rfl
+        Arm64Steps (hostOf baseAddr) ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
+        st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = obs.rc ∧
+        ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs := Iff.rfl
+
+/-- Operational host-free byte-fetching `mayReturn` trace semantics of `Arm64.Native.byteSem`
+(fetch 4-byte word from `img.text`, decode by the `148` Arm XML rows, step by Kraken). -/
+public theorem byteSem_mayReturn_def (img : CodeImage) (entry : String) (abi : NativeAbi)
+    (ins : NativeInputs) (obs : NativeObs) :
+    byteSem.mayReturn img entry abi ins obs ↔
+      ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+        (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
+        baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+        img.text.size < 2 ^ 63 ∧
+        img.entry? entry = some off ∧ off < img.text.size ∧
+        Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxNativeStack R ∧
+        ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
+        st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = obs.rc ∧
+        ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs := Iff.rfl
 
 /-- LRAT-bytes soundness postcondition: returns `0`/`1`, and `1` certifies CNF unsat. -/
-public theorem lratPost_def (ins : NativeInputs) (rc : BitVec 64) :
-    lratPost ins rc ↔
-      (rc = 0#64 ∨ rc = 1#64) ∧
-      (rc = 1#64 → (h : 0 < ins.size) → ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat) :=
+public theorem lratPost_def (ins : NativeInputs) (obs : NativeObs) :
+    lratPost ins obs ↔
+      (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+      (obs.rc = 1#64 → (h : 0 < ins.size) →
+        ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat) :=
   Iff.rfl
 
 end KeyDefinitions
@@ -138,7 +171,7 @@ public theorem arm64V2HostOfBuild_loaded (choices : Arm64.AsmV2.RelaxChoices)
 
 /-- Generic AAPCS64 `FnSpec` lifting onto domain-gated operational `CodeImage.Spec`. -/
 public theorem arm64V2_hostSpec_of_fnSpec
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {domOk : NativeDom} {entry : String} {abi : NativeAbi}
     {as : List Ty} {spec : Spec as [i64]} {bound nX : Nat} {Q : NativePost}
     (hwf : img.WellFormed (arm64V2HostNativeSem DecodeRel hostOf maxStack) entry abi)
@@ -152,7 +185,9 @@ public theorem arm64V2_hostSpec_of_fnSpec
       Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra bound R →
       ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
         ∃ args : Tup Val as, armTarget.ArgsIn args s ∧
-          spec args m (fun rets _ => ∃ rc, rets = (rc, ()) ∧ Q ins rc) (fun _ _ _ _ => False)) :
+          spec args m (fun rets m' => ∃ rc outs, rets = (rc, ()) ∧
+            ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rc, outs⟩)
+            (fun _ _ _ _ => False)) :
     img.Spec (arm64V2HostNativeSem DecodeRel hostOf maxStack) domOk entry abi Q :=
   NativeBridge.arm64V2_hostSpec_of_fnSpec hwf hdomAbi hbound hM hconfEx hloadAll hpre
 
@@ -178,8 +213,9 @@ public theorem arm64V2_linkedCert_native_spec
         ∃ args : Tup Val (armLegalTarget.legalSig f.as), armTarget.ArgsIn args s ∧
           legalEnv armLegalTarget (Env.ofModule mod Γ) f.name
             (armLegalTarget.legalSig f.as) (armLegalTarget.legalSig f.rs)
-            args m (fun rets _ => ∃ rv : BitVec 64,
-              rets = (hleg ▸ (rv, ()) : Tup Val (armLegalTarget.legalSig f.rs)) ∧ Q ins rv)
+            args m (fun rets m' => ∃ (rv : BitVec 64) (outs : NativeOutputs),
+              rets = (hleg ▸ (rv, ()) : Tup Val (armLegalTarget.legalSig f.rs)) ∧
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rv, outs⟩)
             (fun _ _ _ _ => False)) :
     img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel
         (arm64V2HostOfBuild {} globals cert.code img hbuild) maxStack)
@@ -209,8 +245,9 @@ public theorem arm64V2_linkedCertScc_native_spec
           legalEnv armLegalTarget
             (Env.onlyFn f (cert.sem (fun _ _ _ _ _ _ _ => False))) f.name
             (armLegalTarget.legalSig f.as) (armLegalTarget.legalSig f.rs)
-            args m (fun rets _ => ∃ rv : BitVec 64,
-              rets = (hleg ▸ (rv, ()) : Tup Val (armLegalTarget.legalSig f.rs)) ∧ Q ins rv)
+            args m (fun rets m' => ∃ (rv : BitVec 64) (outs : NativeOutputs),
+              rets = (hleg ▸ (rv, ()) : Tup Val (armLegalTarget.legalSig f.rs)) ∧
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ Q ins ⟨rv, outs⟩)
             (fun _ _ _ _ => False)) :
     img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel
         (arm64V2HostOfBuild {} globals cert.code img hbuild) maxStack)
@@ -218,30 +255,42 @@ public theorem arm64V2_linkedCertScc_native_spec
   NativeBridge.arm64V2_linkedCertScc_native_spec cert hbuild hwfFns hf hg hbound hM
     hscrWf hdomAbi hconfEx hleg hpre
 
-/-- Concrete domain-gated machine-level `CodeImage.Spec` for AArch64 `lrat_check_bytes` assembled
-via `Arm64/AsmV2` (`ArmXmlKrakenDecodeRel`). -/
-public theorem lratBuildArm64V2_sound (img : CodeImage) (hbuild : lratBuildArm64V2 = .ok img)
-    (workLen : Nat := 512) :
-    img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel (lratArm64V2HostOf img hbuild))
-      (lratDom workLen) "lrat_check_bytes" (lratAbi workLen) lratPost :=
-  NativeBridge.lratBuildArm64V2_sound img hbuild workLen
+/-- Closed host-free domain-gated `CodeImage.Spec` (`byteSem`) for AArch64 `lrat_check_bytes`
+(`0` `hbuild`, `abiClean` checked). -/
+public theorem lratArm64_spec (workLen : Nat := 512) :
+    lratImg.image.Spec byteSem (lratDom workLen) "lrat_check_bytes"
+      (lratAbi workLen) lratPost :=
+  LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_spec workLen
 
-/-- Operational `Arm64Steps` `Returns` witness for accepting LRAT proof (`X0 = 1#64`). -/
-public theorem lratArm64V2_returns_accept (img : CodeImage) (hbuild : lratBuildArm64V2 = .ok img) :
-    (lratArm64V2Proc img hbuild).image.Returns (lratArm64V2Proc img hbuild).sem
-      "lrat_check_bytes" (lratAbi 512) #[nvDimacsBytes, nvLratAcceptBytes] 1#64 :=
-  NativeBridge.lratArm64V2_returns_accept img hbuild
+/-- Closed host-free operational `ByteSteps` `Returns` witness for accepting RUP+del
+(`X0 = 1#64`). -/
+public theorem lratArm64_returns_accept :
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
+      #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
+  LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_accept
 
-/-- Operational `Arm64Steps` `Returns` witness for rejecting LRAT proof (`X0 = 0#64`). -/
-public theorem lratArm64V2_returns_reject (img : CodeImage) (hbuild : lratBuildArm64V2 = .ok img) :
-    (lratArm64V2Proc img hbuild).image.Returns (lratArm64V2Proc img hbuild).sem
-      "lrat_check_bytes" (lratAbi 512) #[nvDimacsBytes, nvLratRejectBytes] 0#64 :=
-  NativeBridge.lratArm64V2_returns_reject img hbuild
+/-- Closed host-free operational `ByteSteps` `Returns` witness for accepting non-RUP RAT
+(`X0 = 1#64`). -/
+public theorem lratArm64_returns_rat_accept :
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 1024)
+      #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
+  LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_rat_accept
 
-/-- Machine-level `NonVacuous` theorem for `lratArm64V2Proc` (`<= std3`). -/
-public theorem lratArm64V2Proc_nonVacuous (img : CodeImage) (hbuild : lratBuildArm64V2 = .ok img) :
-    (lratArm64V2Proc img hbuild).NonVacuous :=
-  NativeBridge.lratArm64V2Proc_nonVacuous img hbuild
+/-- Closed host-free operational `ByteSteps` `Returns` witness for rejecting LRAT (`X0 = 0#64`). -/
+public theorem lratArm64_returns_reject :
+    lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
+      #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
+  LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_returns_reject
+
+/-- Consistency: no contract of `lrat_check_bytes` is vacuous on admitted inputs (`<= std3`). -/
+public theorem lratArm64_consistent :
+    ¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512) (fun _ _ => False) :=
+  LeanQbe.T.Arm64.Examples.NativeLratBytes.lratArm64_consistent
+
+/-- Closed arch-free `NativeProc.Returns` witness lifted from the AArch64 realization. -/
+public theorem lratProc_arm64_returns_rat_accept :
+    (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
+  LeanQbe.T.Arm64.Examples.NativeLratBytes.lratProc_arm64_returns_rat_accept
 
 end
 
@@ -257,6 +306,10 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmV2.arm64V2HostNativeSem_mayReturn_def
+/-- info: 'LeanQbe.Claims.Arm64.AsmV2.byteSem_mayReturn_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.AsmV2.byteSem_mayReturn_def
 /-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratPost_def'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
@@ -281,21 +334,29 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AsmV2.arm64V2_linkedCertScc_native_spec
-/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratBuildArm64V2_sound'
+/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratArm64_spec'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Arm64.AsmV2.lratBuildArm64V2_sound
-/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_accept'
+#print axioms LeanQbe.Claims.Arm64.AsmV2.lratArm64_spec
+/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_accept'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_accept
-/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_reject'
+#print axioms LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_accept
+/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_rat_accept'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Arm64.AsmV2.lratArm64V2_returns_reject
-/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratArm64V2Proc_nonVacuous'
+#print axioms LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_rat_accept
+/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_reject'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Arm64.AsmV2.lratArm64V2Proc_nonVacuous
+#print axioms LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_reject
+/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratArm64_consistent'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.AsmV2.lratArm64_consistent
+/-- info: 'LeanQbe.Claims.Arm64.AsmV2.lratProc_arm64_returns_rat_accept'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.AsmV2.lratProc_arm64_returns_rat_accept
 
 end LeanQbe.Claims.Arm64.AsmV2

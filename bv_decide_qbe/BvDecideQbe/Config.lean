@@ -35,19 +35,6 @@ inductive QbeSolverVariant where
   | fidelity
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- Solver execution backend for `bv_decide_qbe`:
-- `.aot`: default ahead-of-time linked verified `bv_solve_bytes`.
-- `.jit`: opt-in in-process W^X JIT execution of verified-assembler `bv_solve_bytes`. -/
-inductive SolverBackend where
-  | aot
-  | jit
-  deriving Repr, BEq, DecidableEq, Inhabited
-
-instance : ToString SolverBackend where
-  toString
-    | .aot => "aot"
-    | .jit => "jit"
-
 /-- Extended tactic configuration for `bv_decide_qbe`, compatible with upstream `BVDecideConfig`
 and `optConfig` (`(config := { timeout := ..., acNf := ..., ... })`). -/
 structure QbeConfig extends Lean.Elab.Tactic.BVDecide.BVDecideConfig where
@@ -71,10 +58,10 @@ structure QbeConfig extends Lean.Elab.Tactic.BVDecide.BVDecideConfig where
   fraigHints : Option Bool := none
   /-- `D8`: Kitten peel (`K6Mem`). -/
   kitten : Option Bool := none
+  /-- `D9`: Verified CEC v2 CEX pre-filter & status trace (`libcec_qbe`, non-minting). -/
+  cec : Option Bool := none
   /-- `D10`: SAT solver backend variant. -/
   solverVariant : QbeSolverVariant := .fidelity
-  /-- Solver execution backend override (`none` resolves via `bv_decide_qbe.backend`). -/
-  backend : Option SolverBackend := none
 
 instance : Coe Lean.Elab.Tactic.BVDecide.BVDecideConfig QbeConfig where
   coe cfg := { toBVDecideConfig := cfg }
@@ -91,14 +78,14 @@ structure QbeFeatures where
   ariscaTier2 : Bool := false
   fraigHints : Bool := false
   kitten : Bool := false
+  cec : Bool := false
   solverVariant : QbeSolverVariant := .fidelity
-  backend : SolverBackend := .aot
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Resolve per-feature switches from `mode` and explicit `Option` overrides in `cfg`.
 In `.upstream` mode, every `D1–D8` divergence defaults to `false`. -/
 def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false)
-    (defaultBackend : SolverBackend := .aot) (defaultArisca : Bool := false) : QbeFeatures :=
+    (defaultArisca : Bool := false) (defaultCec : Bool := false) : QbeFeatures :=
   match mode with
   | .upstream => {
       mode := .upstream
@@ -111,8 +98,8 @@ def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false
       ariscaTier2 := cfg.ariscaTier2.getD false
       fraigHints := cfg.fraigHints.getD false
       kitten := cfg.kitten.getD false
+      cec := cfg.cec.getD false
       solverVariant := .fidelity
-      backend := cfg.backend.getD defaultBackend
     }
   | .enhanced => {
       mode := .enhanced
@@ -125,8 +112,8 @@ def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false
       ariscaTier2 := cfg.ariscaTier2.getD false
       fraigHints := cfg.fraigHints.getD false
       kitten := cfg.kitten.getD false
+      cec := cfg.cec.getD defaultCec
       solverVariant := cfg.solverVariant
-      backend := cfg.backend.getD defaultBackend
     }
 
 end BvDecideQbe

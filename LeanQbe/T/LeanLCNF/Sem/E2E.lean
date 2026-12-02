@@ -641,7 +641,8 @@ private theorem lowerModule_budgetStep_helper {m : LcModule} {Δh : Nat → HEnv
 target `T : Target` (`Amd64`, `Arm64`). Composes `perceus_sound`, `lowerModule_moduleOk`, and
 `linkRtC0Cert_fnSpec_of_spec` with zero hand-written Tier-H or Tier-T WP. -/
 theorem lean_fn_compiled_acyclic
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {m : LcModule} {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat}
     (hfrag : m.inFirstOrderFragment = true)
     (hrc : RcCheck m = true) (hmwf : perceusModWf m = true)
@@ -701,7 +702,8 @@ theorem lean_fn_compiled_acyclic
 on any target `T : Target` (`Amd64`, `Arm64`), via `perceus_sound_idx` and
 `lowerModule_moduleOk_idx`. -/
 theorem lean_fn_compiled_loop
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {m : LcModule} {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat}
     (hfrag : m.inFirstOrderFragment = true)
     (hrc : RcCheck m = true) (hmwf : perceusModWf m = true)
@@ -778,7 +780,8 @@ private theorem sccChunksSigAcc_append {T : Target} {lt : LegalTarget} {exits : 
 `T : Target` (`Amd64`, `Arm64`) backed by a closed `LinkedCertScc` whose runtime prefix is lifted
 from a pre-verified `rtC0CoreMod` `LinkedCert` without recompiling the runtime. -/
 theorem lean_fn_compiled_scc
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {linkedMod : Module} {maxBound maxBrt maxB : Nat}
     {ext : List (SigEntry × Nat)} {bfs : List BudgetFn}
     {hints : List T.toIsa.Hints} {exportBounds : List (Sym × Nat)}

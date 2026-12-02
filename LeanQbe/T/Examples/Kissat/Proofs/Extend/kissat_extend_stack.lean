@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Extend
 
@@ -36,7 +36,6 @@ private theorem extend_stack_compact_fill
     (hmv : h.max_vars.toNat < 2 ^ 30)
     (hvl : vals.length = 2 * h.max_vars.toNat) (hvl3 : vals3.length = vals.length)
     (hstart_ext : start.toNat + 1 + ncv.toNat ≤ ext.length)
-    (hncv_le_mv : ncv.toNat ≤ h.max_vars.toNat)
     (hm3 : (Eq (h.At hp) ⋆ array (t := i8) h.values vals3 ⋆ array (t := i32) h.flags fl ⋆
       array (t := i32) h.extend_stk ext ⋆ R) m3)
     {Jc : Cont []}
@@ -138,23 +137,19 @@ private theorem extend_stack_compact_fill
                     · rintro _ ⟨j', vals4a⟩ m4a ⟨hj', hvl4a, hm4a⟩
                       sym =>
                         fsteps
-                        · ftactic => bv_omega
-                        · ftactic => exact ⟨hj', by bv_omega, vals4a, hvl4a, hm4a⟩
+                        · ftactic => grind
+                        · ftactic => exact ⟨hj', by grind, vals4a, hvl4a, hm4a⟩
                     · intro Jg hJg
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
                             have hgn : g = nxt := by assumption
-                            have hj_lt : j.toNat < ncv.toNat := by
-                              rcases hnxt with h | rfl
-                              · exact h
-                              · exfalso; rw [hgn] at hg_lt; omega
-                            exact hJg (j + 1#64, vals4) m4 ⟨by bv_omega, hvl4, hm4⟩
+                            have hj_lt : j.toNat < ncv.toNat := by grind
+                            exact hJg (j + 1#64, vals4) m4 ⟨by grind, hvl4, hm4⟩
                         · ftactic =>
-                            have hg_shl : (g <<< (1 : Nat)).toNat = 2 * g.toNat :=
-                              bv64_shl1_toNat (by omega)
+                            have hg_shl : (g <<< (1 : Nat)).toNat = 2 * g.toNat := by grind
                             have hg_or1 : ((g <<< (1 : Nat)) ||| 1#64).toNat = 2 * g.toNat + 1 :=
-                              bv64_shl1_or1_toNat (by omega)
+                              bv64_shl1_or1_toNat (by grind)
                             sym =>
                               fsteps
                               ftactic =>
@@ -285,21 +280,12 @@ private theorem extend_stack_pw
         · ftactic =>
             dsimp only [lift2, Arg.val] at *
             let blk := head &&& pwLitMask
-            have hblk_lt : (blk >>> 1#32).toNat < h.max_vars.toNat := by
-              have hc' : ((head &&& 2147483647#32) >>> (1 : Nat)).toNat % 2 ^ 64 <
-                  h.max_vars.toNat := by assumption
-              have hlt32 := ((head &&& 2147483647#32) >>> (1 : Nat)).isLt
-              rw [Nat.mod_eq_of_lt (by omega)] at hc'
-              exact hc'
-            have hblk_v : (BitVec.setWidth 64 blk).toNat < vals2.length := by
-              rw [hvl2, bv_setWidth_toNat _ (by decide)]
-              have := bv32_shr1_toNat blk; omega
+            have hblk_lt : (blk >>> 1#32).toNat < h.max_vars.toNat := by grind [pwLitMask]
+            have hblk_v : (BitVec.setWidth 64 blk).toNat < vals2.length := by grind
             have hblk_x : (BitVec.setWidth 64 (blk ^^^ 1#32)).toNat < vals2.length := by
-              rw [hvl2, bv_setWidth_toNat _ (by decide)]
-              have := bv32_xor1_lt hblk_lt; omega
+              have := bv32_xor1_lt (by grind : blk.toNat / 2 < h.max_vars.toNat); grind
             have hblk_x' : (blk ^^^ 1#32).toNat < vals2.length := by
-              rw [← bv_setWidth_toNat (w2 := 64) _ (by decide)]
-              exact hblk_x
+              have := bv32_xor1_lt (by grind : blk.toNat / 2 < h.max_vars.toNat); grind
             dsimp only [blk, pwLitMask] at hblk_lt hblk_v hblk_x hblk_x'
             sym =>
               fsteps
@@ -322,8 +308,8 @@ private theorem extend_stack_pw
           · rintro _ ⟨⟩ m'' rfl
             sym =>
               fsteps
-              · ftactic => bv_omega
-              · ftactic => exact ⟨by bv_omega, by bv_omega, rfl⟩
+              · ftactic => grind
+              · ftactic => exact ⟨by grind, by grind, rfl⟩
           · intro Js hJs
             sym =>
               fsteps_nogrp
@@ -369,14 +355,9 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
           · ftactic =>
               have hv_lt : v.toNat < h.max_vars.toNat := by assumption
               have hv_fl : v.toNat < fl.length := by rw [hfl]; exact hv_lt
-              have hv_shl : (v <<< (1#64).toNat).toNat < vals1.length := by
-                rw [show (1#64 : BitVec 64).toNat = 1 from rfl, hvl1, hvl,
-                  bv64_shl1_toNat (by omega)]
-                omega
+              have hv_shl : (v <<< (1#64).toNat).toNat < vals1.length := by grind
               have hv_or1 : ((v <<< (1#64).toNat) ||| 1#64).toNat < vals1.length := by
-                rw [show (1#64 : BitVec 64).toNat = 1 from rfl, hvl1, hvl,
-                  bv64_shl1_or1_toNat (by omega)]
-                omega
+                grind [bv64_shl1_or1_toNat]
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -389,8 +370,8 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                   · rintro _ vals1a m1a ⟨hvl1a, hm1a⟩
                     sym =>
                       fsteps
-                      · ftactic => bv_omega
-                      · ftactic => exact ⟨by bv_omega, vals1a, hvl1a, hm1a⟩
+                      · ftactic => grind
+                      · ftactic => exact ⟨by grind, vals1a, hvl1a, hm1a⟩
                   · intro Jk hJk
                     sym =>
                       fsteps_nogrp
@@ -441,9 +422,7 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hend_pos : 0 < endp.toNat := by
-                            have hc' : (0#64 : BitVec 64).toNat < endp.toNat := by assumption
-                            simpa using hc'
+                          have hend_pos : 0 < endp.toNat := by grind
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -474,19 +453,17 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                     · rintro _ vals2a m2a ⟨hvl2a, hm2a⟩
                                       sym =>
                                         fsteps
-                                        · ftactic => bv_omega
+                                        · ftactic => grind
                                         · ftactic => exact ⟨by omega, vals2a, hvl2a, hm2a⟩
                                     · intro Jend hJend
                                       have hs_idx1 : start.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                          start.toNat := by bv_omega
+                                          start.toNat := by grind
                                       have hs_idx2 : (start * 4#64).toNat / 4 = start.toNat := by
-                                        bv_omega
+                                        grind
                                       let head := ext[start.toNat]'hstart_ext
                                       let ncv := BitVec.setWidth 64 (head &&& extCntMask)
                                       have hncv_lt : ncv.toNat < 2 ^ 30 := by
-                                        dsimp only [ncv]
-                                        rw [bv_setWidth_toNat _ (by decide)]
-                                        exact bv32_and_cnt_lt _
+                                        have := bv32_and_cnt_lt head; grind [extCntMask]
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>
@@ -506,46 +483,10 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                                 fsteps_nogrp
                                                 · ftactic =>
                                                     have hstart_ncv : start.toNat + 1 + ncv.toNat ≤
-                                                        endp.toNat := by
-                                                      have hc' : (start.toNat + (1#64).toNat +
-                                                          (ext[start.toNat * (4 % 2 ^ 64) %
-                                                            2 ^ 64 / 4]'(by
-                                                              rw [hs_idx1]; exact hstart_ext) &&&
-                                                          1073741823#32).toNat) % 2 ^ 64 ≤
-                                                          endp.toNat := by
-                                                        assumption
-                                                      simp only [hs_idx1,
-                                                        show (1#64 : BitVec 64).toNat = 1
-                                                          from rfl] at hc'
-                                                      dsimp only [ncv, head]
-                                                      rw [bv_setWidth_toNat _ (by decide)]
-                                                      have := bv32_and_cnt_lt
-                                                        (ext[start.toNat]'hstart_ext)
-                                                      unfold extCntMask at this ⊢
-                                                      have hlt64 : start.toNat + 1 +
-                                                          (ext[start.toNat]'hstart_ext &&&
-                                                            1073741823#32).toNat < 2 ^ 64 := by
-                                                        have := hstart_lt; have := hend_le
-                                                        have := hel; have := hec
-                                                        omega
-                                                      rw [Nat.mod_eq_of_lt hlt64] at hc'
-                                                      omega
+                                                        endp.toNat := by grind [extCntMask]
                                                     have hncv_le_mv :
                                                         ncv.toNat ≤ h.max_vars.toNat := by
-                                                      have hc' : (ext[start.toNat * (4 % 2 ^ 64) %
-                                                          2 ^ 64 / 4]'(by
-                                                            rw [hs_idx1]; exact hstart_ext) &&&
-                                                          1073741823#32).toNat % 2 ^ 64 ≤
-                                                          h.max_vars.toNat := by
-                                                        assumption
-                                                      simp only [hs_idx1] at hc'
-                                                      dsimp only [ncv, head]
-                                                      rw [bv_setWidth_toNat _ (by decide)]
-                                                      have := bv32_and_cnt_lt
-                                                        (ext[start.toNat]'hstart_ext)
-                                                      unfold extCntMask at this ⊢
-                                                      rw [Nat.mod_eq_of_lt (by omega)] at hc'
-                                                      omega
+                                                      grind [extCntMask]
                                                     refine wp_loop_inv (ts := [i64])
                                                       (fun (k, ()) m3 =>
                                                         k.toNat ≤ ncv.toNat ∧
@@ -570,15 +511,10 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                                       sym =>
                                                         fsteps_nogrp
                                                         · ftactic =>
-                                                            have hk_pos : 0 < k.toNat := by
-                                                              have hc' :
-                                                                  (0#64).toNat < k.toNat := by
-                                                                assumption
-                                                              simpa using hc'
+                                                            have hk_pos : 0 < k.toNat := by grind
                                                             have hs1k : (start.toNat + 1 +
                                                                 (k - 1#64).toNat) <
-                                                                ext.length := by
-                                                              rw [hex]; bv_omega
+                                                                ext.length := by grind
                                                             sym =>
                                                               fsteps_nogrp
                                                               ftactic =>
@@ -598,9 +534,9 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                                                     ⟨hvl3a, hm3a⟩
                                                                   sym =>
                                                                     fsteps
-                                                                    · ftactic => bv_omega
+                                                                    · ftactic => grind
                                                                     · ftactic =>
-                                                                        exact ⟨by bv_omega, vals3a,
+                                                                        exact ⟨by grind, vals3a,
                                                                           hvl3a, hm3a⟩
                                                                 · intro Js1 hJs1
                                                                   sym =>
@@ -610,42 +546,15 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                                                           ext[((start + 1#64 +
                                                                             (k - 1#64)) *
                                                                             4#64).toNat / 4]'(by
-                                                                              rw [hex]; bv_omega)
+                                                                              rw [hex]; grind)
                                                                         have hov_lt : ovBv.toNat <
                                                                             h.max_vars.toNat := by
-                                                                          have hc' :
-                                                                              ext[(start.toNat + 1 +
-                                                                                (2 ^ 64 -
-                                                                                  1 % 2 ^ 64 +
-                                                                                  k.toNat)) %
-                                                                                2 ^ 64 *
-                                                                                (4 % 2 ^ 64) %
-                                                                                2 ^ 64 /
-                                                                                4].toNat % 2 ^ 64 <
-                                                                                h.max_vars.toNat :=
-                                                                              by assumption
-                                                                          have hidx :
-                                                                              (start.toNat + 1 +
-                                                                                (2 ^ 64 -
-                                                                                  1 % 2 ^ 64 +
-                                                                                  k.toNat)) %
-                                                                                2 ^ 64 *
-                                                                                (4 % 2 ^ 64) %
-                                                                                2 ^ 64 / 4 =
-                                                                              ((start + 1#64 +
-                                                                                (k - 1#64)) *
-                                                                                4#64).toNat / 4 :=
-                                                                            by bv_omega
-                                                                          simp only [hidx] at hc'
-                                                                          have := ovBv.isLt
-                                                                          dsimp only [ovBv] at *
-                                                                          omega
+                                                                          grind
                                                                         have hk1_shl :
                                                                             ((k - 1#64) <<<
                                                                               (1 : Nat)).toNat =
                                                                             2 * (k - 1#64).toNat :=
-                                                                          bv64_shl1_toNat
-                                                                            (by bv_omega)
+                                                                          by grind
                                                                         have hk1_or1 :
                                                                             (((k - 1#64) <<<
                                                                               (1 : Nat)) |||
@@ -653,26 +562,21 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                                                             2 * (k - 1#64).toNat +
                                                                               1 :=
                                                                           bv64_shl1_or1_toNat
-                                                                            (by bv_omega)
+                                                                            (by grind)
                                                                         have hov_shl :
                                                                             ((BitVec.setWidth 64
                                                                               ovBv) <<<
                                                                               (1 : Nat)).toNat =
                                                                             2 * ovBv.toNat :=
-                                                                          bv64_shl1_toNat (by
-                                                                            rw [bv_setWidth_toNat _
-                                                                              (by decide)]
-                                                                            omega)
+                                                                          by grind
                                                                         have hov_or1 :
                                                                             (((BitVec.setWidth 64
                                                                               ovBv) <<<
                                                                               (1 : Nat)) |||
                                                                               1#64).toNat =
                                                                             2 * ovBv.toNat + 1 :=
-                                                                          bv64_shl1_or1_toNat (by
-                                                                            rw [bv_setWidth_toNat _
-                                                                              (by decide)]
-                                                                            omega)
+                                                                          bv64_shl1_or1_toNat
+                                                                            (by grind)
                                                                         sym =>
                                                                           fsteps
                                                                           ftactic =>
@@ -681,15 +585,13 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                                                                   (1 : Nat)).toNat /
                                                                                   1 <
                                                                                 vals3.length := by
-                                                                              rw [hvl3, hk1_shl]
-                                                                              bv_omega
+                                                                              grind
                                                                             have hk1_or1_lt :
                                                                                 (((k - 1#64) <<<
                                                                                   (1 : Nat)) |||
                                                                                   1#64).toNat / 1 <
                                                                                 vals3.length := by
-                                                                              rw [hvl3, hk1_or1]
-                                                                              bv_omega
+                                                                              grind
                                                                             let iShl :=
                                                                               ((BitVec.setWidth 64
                                                                                 ovBv) <<<
@@ -718,24 +620,7 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                                                           ⟨hvl3, hm3⟩
                                                         · ftactic =>
                                                             exact extend_stack_compact_fill hmv hvl
-                                                              hvl3 (by
-                                                                calc start.toNat + 1 +
-                                                                    (BitVec.setWidth 64
-                                                                      (ext[(start * 4#64).toNat /
-                                                                        4]'(by
-                                                                          rw [hs_idx2]
-                                                                          exact hstart_ext) &&&
-                                                                      1073741823#32)).toNat
-                                                                    = start.toNat + 1 +
-                                                                        ncv.toNat := by
-                                                                        simp only [hs_idx2]; rfl
-                                                                  _ ≤ endp.toNat := hstart_ncv
-                                                                  _ ≤ h.extend_len.toNat := hend_le
-                                                                  _ ≤ h.extend_cap.toNat := hel
-                                                                  _ = ext.length := hex.symm)
-                                                              (by
-                                                                simp only [hs_idx2]
-                                                                exact hncv_le_mv)
+                                                              hvl3 (by grind)
                                                               hm3 (fun st m' hst => hJc st m' hst)
                                                 · ftactic =>
                                                     sym =>
@@ -757,24 +642,9 @@ public theorem kissat_extend_stack_wp (Γ : Env) :
                                 rw [Blocks.get_here]; dsimp only
                                 sym =>
                                   fsteps_nogrp
-                                  · ftactic =>
-                                      have hstart_pos : 0 < start.toNat := by
-                                        have hc' : (0 : BitVec 64).toNat < start.toNat := by
-                                          assumption
-                                        simpa using hc'
-                                      exact ⟨by bv_omega, rfl⟩
-                                  · ftactic =>
-                                      have hstart_pos : 0 < start.toNat := by
-                                        have hc' : (0 : BitVec 64).toNat < start.toNat := by
-                                          assumption
-                                        simpa using hc'
-                                      bv_omega
-                                  · ftactic =>
-                                      have hstart_pos : 0 < start.toNat := by
-                                        have hc' : (0 : BitVec 64).toNat < start.toNat := by
-                                          assumption
-                                        simpa using hc'
-                                      exact ⟨by bv_omega, rfl⟩
+                                  · ftactic => exact ⟨by grind, rfl⟩
+                                  · ftactic => grind
+                                  · ftactic => exact ⟨by grind, rfl⟩
                                   · ftactic =>
                                       exact ⟨by omega, rfl⟩
                               · intro B L hB hL

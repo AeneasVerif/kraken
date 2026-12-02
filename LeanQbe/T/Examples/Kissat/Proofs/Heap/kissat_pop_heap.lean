@@ -52,13 +52,9 @@ public theorem kissat_pop_heap_wp (Γ : Env)
             omega)
           rfl rfl (by rw [hself]; exact hm)
     · ftactic =>
-        have hhl_pos : 0 < h.heap_len.toNat := by
-          have hne : h.heap_len ≠ 0#64 := by assumption
-          bv_omega
-        have hhl_le : h.heap_len.toNat ≤ h.cur_vars.toNat := by
-          have hngt : ¬h.cur_vars.toNat < h.heap_len.toNat := by assumption
-          omega
-        have hnlen : (h.heap_len - 1#64).toNat = h.heap_len.toNat - 1 := by bv_omega
+        have hhl_pos : 0 < h.heap_len.toNat := by grind (instances := 0)
+        have hhl_le : h.heap_len.toNat ≤ h.cur_vars.toNat := by grind (instances := 0)
+        have hnlen : (h.heap_len - 1#64).toNat = h.heap_len.toNat - 1 := by grind (instances := 0)
         let nlen := h.heap_len - 1#64
         let h1 := h.set_heap_len nlen
         have hh1 : h1.heap = h.heap ∧ h1.pos = h.pos ∧ h1.score = h.score ∧
@@ -90,9 +86,7 @@ public theorem kissat_pop_heap_wp (Γ : Env)
                           show (h.set_heap_len nlen).score = h.score from hh1.2.2.1]
                       exact hm2
                   · ftactic =>
-                      have htop_lt : top.toNat < h.cur_vars.toNat := by
-                        have h1' : ¬h.cur_vars.toNat ≤ top.toNat % 2 ^ 64 := by assumption
-                        have := top.isLt; omega
+                      have htop_lt : top.toNat < h.cur_vars.toNat := by grind (instances := 0)
                       refine hQ (top.setWidth 64) nlen hp2 ps2 m2
                         (.inr (by bv_omega)) (fun _ => rfl) hhp2 hps2 ?_
                       rw [show (h.set_heap_len nlen).heap = h.heap from hh1.1,

@@ -68,7 +68,7 @@ private theorem ret_eq_of_tupNatRel_i64 {r : Tup Val [i64]} {retN : Nat}
 
 section AbiSlab
 
-variable (A : BenchAbi)
+variable (A : BenchAbi) [PostPairOk A.T]
 
 /-- Lift any verified `SlabRuns` trace of `"arisca_check_bytes"` onto ANY host embedding
 `cert.code`, asserting the EXACT concrete return value `A.retGpr = BitVec.ofNat 64 retN`,
@@ -264,7 +264,7 @@ private theorem chk_reject : checkRejectRun = true := by t_kernel_rfl
 
 /-- Concrete closed-host `0#64` (`AR_REJECT`) execution witness for `"arisca_check_bytes"` on
 `ariscaNvPayload` (`nvArtBytes = [0,0,0,0]`) over `cert.host`. -/
-public theorem arisca_check_bytes_reject_nv_abi (A : BenchAbi)
+public theorem arisca_check_bytes_reject_nv_abi (A : BenchAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns) :
     Eventually (A.T.mach.step cert.host)
@@ -550,7 +550,7 @@ private theorem nvMul2_slabRuns :
 /-- Genuine unconditional accepting (`20#64` = `AR_ACCEPT`) machine-code execution witness for
 compiled `"arisca_check_bytes"` on the concrete `2x2` unsigned multiplier (`nvMul2AigBytes` +
 `nvMul2ArtBytes`, `spec = 0`), over ANY host embedding `cert.code`. -/
-public theorem arisca_check_bytes_accept_mul2_abi (A : BenchAbi)
+public theorem arisca_check_bytes_accept_mul2_abi (A : BenchAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)

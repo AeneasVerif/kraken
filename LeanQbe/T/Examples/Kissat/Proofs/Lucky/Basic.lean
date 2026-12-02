@@ -67,23 +67,19 @@ public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
 
 public theorem bv32_setWidth64_toNat (x : BitVec 32) :
     (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+  grind
 
 public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
     (x.setWidth 32).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
+  grind
 
 public theorem bv64_sub1_toNat {f : BitVec 64} (hf : f ≠ 0#64) :
     (f - 1#64).toNat = f.toNat - 1 := by
-  have hpos : 0 < f.toNat := Nat.pos_of_ne_zero fun h0 =>
-    hf (BitVec.eq_of_toNat_eq (by simpa using h0))
-  bv_omega
+  grind
 
 public theorem bv64_shl1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
     (x <<< 1#64).toNat = 2 * x.toNat := by
-  have h1 : (x <<< 1#64).toNat = (x.toNat * 2) % 2 ^ 64 := by
-    simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  rw [h1, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  grind
 
 public theorem bv64_shl1_nat_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat :=
@@ -91,14 +87,7 @@ public theorem bv64_shl1_nat_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
 
 public theorem bv64_shl1_or1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
     ((x <<< 1#64) ||| 1#64).toNat = 2 * x.toNat + 1 := by
-  rw [BitVec.toNat_or, bv64_shl1_toNat hx, show (1#64 : BitVec 64).toNat = 1 from rfl]
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or]
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ k =>
-    simp [Nat.testBit_succ, show (2 * x.toNat + 1) / 2 = x.toNat by omega,
-      show (2 * x.toNat) / 2 = x.toNat by omega]
+  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
 
 public theorem bv64_shl1_nat_or1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
     ((x <<< (1 : Nat)) ||| 1#64).toNat = 2 * x.toNat + 1 :=
@@ -106,18 +95,11 @@ public theorem bv64_shl1_nat_or1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
 
 public theorem bv32_lit_even {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
     ((v <<< 1#64).setWidth 32).toNat = 2 * v.toNat := by
-  rw [BitVec.toNat_setWidth, bv64_shl1_toNat (by omega), Nat.mod_eq_of_lt (by omega)]
+  grind
 
 public theorem bv32_lit_odd {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
     (((v <<< 1#64).setWidth 32) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-  rw [BitVec.toNat_or, bv32_lit_even hv, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or]
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ k =>
-    simp [Nat.testBit_succ, show (2 * v.toNat + 1) / 2 = v.toNat by omega,
-      show (2 * v.toNat) / 2 = v.toNat by omega]
+  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
 
 public theorem bv32_xor1_toNat (l : BitVec 32) :
     (l ^^^ 1#32).toNat = l.toNat ^^^ 1 := by
@@ -133,47 +115,29 @@ public theorem bv8_sext32_eq0_iff : ∀ x : BitVec 8, x.signExtend 32 = 0#32 ↔
 
 public theorem bv32_and_perm_lt (x : BitVec 32) :
     (x &&& 0x1FFFFFFF#32).toNat < 2 ^ 29 := by
-  rw [BitVec.toNat_and, show (0x1FFFFFFF#32 : BitVec 32).toNat = 2 ^ 29 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_lt _ (by decide)
+  grind
 
 public theorem bv32_and_cnt_lt (x : BitVec 32) :
     (x &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by
-  rw [BitVec.toNat_and, show (0x3FFFFFFF#32 : BitVec 32).toNat = 2 ^ 30 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_lt _ (by decide)
+  grind
 
 public theorem bv32_and_lit_lt (x : BitVec 32) :
     (x &&& 0x7FFFFFFF#32).toNat < 2 ^ 31 := by
-  rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_lt _ (by decide)
+  grind
 
 public theorem idx_mul4_div4 {n : Nat} (hn : 4 * n < 2 ^ 64) :
     n * (4 % 2 ^ 64) % 2 ^ 64 / 4 = n := by
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
+  grind
 
 public theorem polar_widx_0 {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
     ((BitVec.setWidth 64 (BitVec.setWidth 32 (v <<< (1 : Nat)))) <<< (1 : Nat)).toNat =
       4 * v.toNat := by
-  have h1 : (BitVec.setWidth 32 (v <<< (1 : Nat))).toNat = 2 * v.toNat := bv32_lit_even hv
-  have h2 : (BitVec.setWidth 64 (BitVec.setWidth 32 (v <<< (1 : Nat)))).toNat = 2 * v.toNat := by
-    rw [bv32_setWidth64_toNat, h1]
-  rw [bv64_shl1_nat_toNat (by omega), h2]
-  omega
+  grind
 
 public theorem polar_widx_1 {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
     ((BitVec.setWidth 64 (BitVec.setWidth 32 ((v <<< (1 : Nat)) ||| 1#64))) <<< (1 : Nat)).toNat =
       4 * v.toNat + 2 := by
-  have h1 : (BitVec.setWidth 32 ((v <<< (1 : Nat)) ||| 1#64)).toNat = 2 * v.toNat + 1 := by
-    rw [BitVec.toNat_setWidth, bv64_shl1_nat_or1_toNat (by omega), Nat.mod_eq_of_lt (by omega)]
-  have h2 :
-      (BitVec.setWidth 64 (BitVec.setWidth 32 ((v <<< (1 : Nat)) ||| 1#64))).toNat =
-        2 * v.toNat + 1 := by
-    rw [bv32_setWidth64_toNat, h1]
-  rw [bv64_shl1_nat_toNat (by omega), h2]
-  omega
+  grind [bv64_shl1_nat_or1_toNat]
 
 /-! ## 2. Small-Footprint Invariant & Length Lemmas -/
 
@@ -829,14 +793,9 @@ public theorem scan_backtrack_unassigned {v cl0 te0 : Nat} {lit : BitVec 32}
       if (vs_prop.level[l / 2]?.getD 0#32).toNat ≤ cl0 then
         vs_prop.values[l]?.getD 0#8 else 0#8) :
     vs_bt.values[2 * v]?.getD 0#8 = 0#8 := by
-  have hvb := hbt_vals (2 * v) h2v_lt
-  have hdiv : (2 * v) / 2 = v := by omega
-  have hlvl_prop : vs_prop.level[v]?.getD 0#32 = BitVec.ofNat 32 (cl0 + 1) := by
-    have htr_l := htr.2.2 te0 hte_lt
-    simp only [htrl, Option.getD_some, hlit_v] at htr_l
-    rw [htr_l, hlvl_v]
-  rw [hvb, hdiv, hlvl_prop, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl_lt]
-  simp [show ¬ (cl0 + 1 ≤ cl0) by omega]
+  have := hbt_vals (2 * v) h2v_lt
+  have := htr.2.2 te0 hte_lt
+  grind
 
 /-! ## 3. Base Lengths & Relaxed Scan Postcondition (for Legacy Stage-2a Shell) -/
 

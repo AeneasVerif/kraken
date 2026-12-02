@@ -602,6 +602,50 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
             self.assertEqual(proc.returncode, 1)
             self.assertIn("direct_host", proc.stderr)
 
+    def test_claim_levels_only_accept_qbe_and_assembly(self) -> None:
+        base_claim = {
+            "id": "lvl_test",
+            "workstream": "Sample",
+            "status": "landed",
+            "file": "LeanQbe/T/Sample.lean",
+            "module": "LeanQbe.T.Sample",
+            "theorems": ["LeanQbe.T.Sample.direct_host"],
+            "layout": "arbitrary_host",
+            "forbid_hypotheses": ["ModuleOk"],
+            "axioms": "std3",
+            "headlines_file": "scripts/headlines.d/sample.txt",
+            "arch": "core",
+            "verdicts": ["ok"],
+            "witness": "none",
+        }
+        for valid_lvl in ("QBE", "Assembly"):
+            manifest = {
+                "schema_version": 2,
+                "readme": "LeanQbe-README.md",
+                "counts": {"sample_src": "LeanQbe/T/*.lean"},
+                "unlanded_denylist_in_status_table": [],
+                "claims": [{**base_claim, "level": valid_lvl}],
+            }
+            with tempfile.TemporaryDirectory() as td:
+                root = _make_sample_repo(Path(td), manifest=manifest)
+                self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=True), [])
+
+        for bad_lvl in ("L0", "L1", "L2", "L3", "L4", "L5", "IR"):
+            manifest = {
+                "schema_version": 2,
+                "readme": "LeanQbe-README.md",
+                "counts": {"sample_src": "LeanQbe/T/*.lean"},
+                "unlanded_denylist_in_status_table": [],
+                "claims": [{**base_claim, "level": bad_lvl}],
+            }
+            with tempfile.TemporaryDirectory() as td:
+                root = _make_sample_repo(Path(td), manifest=manifest)
+                errs = crc.run_checks(root, fast=True, verify_headlines=False)
+                self.assertTrue(
+                    any("invalid or missing 'level'" in e for e in errs),
+                    f"expected rejection for level={bad_lvl!r}, got {errs}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

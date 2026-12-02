@@ -122,7 +122,7 @@ public theorem ariscaNvPayload_sep :
 
 section AbiCompose
 
-variable (A : BenchAbi)
+variable (A : BenchAbi) [PostPairOk A.T]
 
 /-- Closed 45-function `Defined` + `FnSpec` under `ariscaEnv` over any host embedding
 `cert.code`. -/

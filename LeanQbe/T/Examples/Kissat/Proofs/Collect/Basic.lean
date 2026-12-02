@@ -36,45 +36,24 @@ public theorem array_i32_split_at (a : BitVec 64) (xs : List (BitVec 32)) (k : N
   rwa [List.take_append_drop, List.length_take_of_le hk] at h
 
 public theorem bv64_add3_zext_toNat (sz : BitVec 32) :
-    ((3 : BitVec 64) + sz.setWidth 64).toNat = 3 + sz.toNat := by
-  have hlt := sz.isLt
-  have h3 : (3 : BitVec 64).toNat = 3 := rfl
-  rw [BitVec.toNat_add, BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt (Nat.lt_trans hlt (by decide)), h3, Nat.mod_eq_of_lt (by omega)]
+    ((3 : BitVec 64) + sz.setWidth 64).toNat = 3 + sz.toNat := by grind
 
 public theorem bv8_sgt_zero_iff (b : BitVec 8)
     (hb : b = 0#8 ∨ b = 1#8 ∨ b = 255#8) :
     BitVec.slt (BitVec.signExtend 32 (BitVec.setWidth 8 0#32)) (BitVec.signExtend 32 b) ↔
-      b = 1#8 := by
-  rcases hb with rfl | rfl | rfl <;> decide
+      b = 1#8 := by grind
 
 public theorem lit_ushiftRight_one (lit : BitVec 32) :
-    (lit >>> 1#32).toNat = lit.toNat / 2 := by
-  change (lit >>> 1).toNat = lit.toNat / 2
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+    (lit >>> 1#32).toNat = lit.toNat / 2 := by grind
 
 public theorem lit_div2_lt {lit : BitVec 32} {cv : Nat}
-    (hlt : (lit >>> 1#32).toNat < cv) : lit.toNat < 2 * cv := by
-  rw [lit_ushiftRight_one] at hlt
-  omega
+    (hlt : (lit >>> 1#32).toNat < cv) : lit.toNat < 2 * cv := by grind
 
 public theorem bv32_clear_0020_props {w : BitVec 32} (hclean : (w &&& 0x00880000#32) = 0#32) :
     ((w &&& ~~~0x00200000#32) &&& 0x00880000#32) = 0#32 ∧
     ((w &&& ~~~0x00200000#32) &&& 0x00400000#32) = (w &&& 0x00400000#32) ∧
     ((w &&& ~~~0x00200000#32) &&& 0x00200000#32) = 0#32 := by
-  refine ⟨?_, ?_, ?_⟩
-  · have h1 : (w &&& ~~~0x00200000#32) &&& 0x00880000#32 =
-        (w &&& 0x00880000#32) &&& ~~~0x00200000#32 := by
-      rw [BitVec.and_assoc, BitVec.and_comm (~~~0x00200000#32) 0x00880000#32, ← BitVec.and_assoc]
-    rw [h1, hclean]; decide
-  · have h1 : (w &&& ~~~0x00200000#32) &&& 0x00400000#32 =
-        w &&& (~~~0x00200000#32 &&& 0x00400000#32) := BitVec.and_assoc _ _ _
-    have h2 : (~~~0x00200000#32 &&& 0x00400000#32) = 0x00400000#32 := by decide
-    rw [h1, h2]
-  · have h1 : (w &&& ~~~0x00200000#32) &&& 0x00200000#32 =
-        w &&& (~~~0x00200000#32 &&& 0x00200000#32) := BitVec.and_assoc _ _ _
-    have h2 : (~~~0x00200000#32 &&& 0x00200000#32) = 0#32 := by decide
-    rw [h1, h2, BitVec.and_zero]
+  grind [BitVec.and_assoc, BitVec.and_comm]
 
 /-! ## 2. `markReasonsLoop` Fold Lemmas -/
 
@@ -396,10 +375,7 @@ public abbrev LitNotHitRsn (arPre rsns : List (BitVec 32)) (vals : List (BitVec 
 public theorem litNotHit_of_ge {arPre rsns : List (BitVec 32)} {vals : List (BitVec 8)}
     {cv rIdx idx : Nat} {lit v32 : BitVec 32}
     (hlit : arPre[idx]? = some lit) (hv_nat : v32.toNat = lit.toNat / 2)
-    (hv_ge : ¬ v32.toNat < cv) : LitNotHitRsn arPre rsns vals cv rIdx idx := by
-  intro hlt _
-  rw [hlit, Option.getD_some, ← hv_nat] at hlt
-  exact False.elim (hv_ge hlt)
+    (hv_ge : ¬ v32.toNat < cv) : LitNotHitRsn arPre rsns vals cv rIdx idx := by grind
 
 public theorem litNotHit_of_val_ne {arPre rsns : List (BitVec 32)} {vals : List (BitVec 8)}
     {cv rIdx idx : Nat} {lit : BitVec 32} {bval : BitVec 8}
@@ -407,21 +383,13 @@ public theorem litNotHit_of_val_ne {arPre rsns : List (BitVec 32)} {vals : List 
     (htri : bval = 0#8 ∨ bval = 1#8 ∨ bval = 255#8)
     (hnot_pos : ¬ BitVec.slt (BitVec.signExtend 32 (BitVec.setWidth 8 0#32))
       (BitVec.signExtend 32 bval)) : LitNotHitRsn arPre rsns vals cv rIdx idx := by
-  intro _ hval1
-  rw [hlit, Option.getD_some, hbval, Option.getD_some] at hval1
-  exact False.elim (hnot_pos ((bv8_sgt_zero_iff bval htri).mpr hval1))
+  have _ := htri; grind
 
 public theorem litNotHit_of_rsn_ne {arPre rsns : List (BitVec 32)} {vals : List (BitVec 8)}
     {cv idx : Nat} {r : BitVec 64} {lit v32 r0 : BitVec 32}
     (hlit : arPre[idx]? = some lit) (hv_nat : v32.toNat = lit.toNat / 2)
     (hr0 : rsns[v32.toNat]? = some r0) (hne : r0.setWidth 64 ≠ r) :
-    LitNotHitRsn arPre rsns vals cv r.toNat idx := by
-  intro _ _ hrs_eq
-  rw [hlit, Option.getD_some, ← hv_nat, hr0, Option.getD_some] at hrs_eq
-  exact hne (by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans r0.isLt (by decide))]
-    exact hrs_eq)
+    LitNotHitRsn arPre rsns vals cv r.toNat idx := by grind
 
 public theorem end_buf_red_copy_step {arPre bufCurr bufC : List (BitVec 32)}
     {bufLen blen r j bj : Nat} {v : BitVec 32}
@@ -431,14 +399,7 @@ public theorem end_buf_red_copy_step {arPre bufCurr bufC : List (BitVec 32)}
     (hcp : ∀ k < j, bufC[blen + k]? = arPre[r + k]?) :
     (bufC.set bj v).length = bufLen ∧
     (∀ k < blen, (bufC.set bj v)[k]? = bufCurr[k]?) ∧
-    (∀ k < j + 1, (bufC.set bj v)[blen + k]? = arPre[r + k]?) := by
-  refine ⟨by simp [hbuf_len], fun k hk => by rw [List.getElem?_set_ne (by omega)]; exact hpre k hk,
-    fun k hk => ?_⟩
-  subst hbj_eq
-  by_cases hkj : k = j
-  · subst hkj; rw [List.getElem?_set_self hbj_lt, hv_eq]
-  · rw [List.getElem?_set_ne (by omega)]
-    exact hcp k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkj)
+    (∀ k < j + 1, (bufC.set bj v)[blen + k]? = arPre[r + k]?) := by grind
 
 public theorem end_buf_irred_copy_step {arCurr arPre arC : List (BitVec 32)}
     {dstLen mid r sz3 j mj : Nat} {v : BitVec 32}
@@ -452,16 +413,6 @@ public theorem end_buf_irred_copy_step {arCurr arPre arC : List (BitVec 32)}
     (∀ i < mid, (arC.set mj v)[i]? = arCurr[i]?) ∧
     (∀ i, r + sz3 ≤ i → i < dstLen → (arC.set mj v)[i]? = arCurr[i]?) ∧
     (∀ i, mid + (j + 1) ≤ i → i < r + sz3 → i < dstLen → (arC.set mj v)[i]? = arPre[i]?) ∧
-    (∀ k < j + 1, (arC.set mj v)[mid + k]? = arPre[r + k]?) := by
-  subst hmj_eq
-  refine ⟨by simp [har_len],
-    fun i hi => by rw [List.getElem?_set_ne (by omega)]; exact hpre i hi,
-    fun i hi1 hi2 => by rw [List.getElem?_set_ne (by omega)]; exact hsuf i hi1 hi2,
-    fun i hi1 hi2 hi3 => by rw [List.getElem?_set_ne (by omega)]; exact hmr i (by omega) hi2 hi3,
-    fun k hk => ?_⟩
-  by_cases hkj : k = j
-  · subst hkj; rw [List.getElem?_set_self hmj_lt, hv_eq]
-  · rw [List.getElem?_set_ne (by omega)]
-    exact hcp k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkj)
+    (∀ k < j + 1, (arC.set mj v)[mid + k]? = arPre[r + k]?) := by grind
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

@@ -130,6 +130,12 @@ def encodeNop : NopLen → List UInt8
   | .n10 => [0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
   | .n11 => [0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
   | .n12 => [0x66, 0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
+  | .n13 =>
+    [0x66, 0x66, 0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
+  | .n14 =>
+    [0x66, 0x66, 0x66, 0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
+  | .n15 =>
+    [0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
 
 /-- Encode the opcode + ModR/M + SIB + disp + imm body of a legacy `ResolvedInstr`. -/
 def encodeLegacyBody : ResolvedInstr → List UInt8
@@ -540,7 +546,7 @@ def resolveNonBranchInstr (resolveRip : Nat → ConstExpr → Except String (Bit
     | .nop len =>
       match NopLen.ofNat? len with
       | some nl => .ok (.nop nl)
-      | none => .error s!"nop length {len} not in 1..12"
+      | none => .error s!"nop length {len} not in 1..15"
     | _ => .error s!"unsupported Kraken.X64 operation in M0: {Kraken.X64.ATT.operation .W64 op}"
   | ins => .error s!"unsupported Kraken.X64 instruction in M0: {Kraken.X64.ATT.instr ins}"
 
@@ -578,6 +584,11 @@ def alignPadLen (pc : Nat) : Nat :=
   else
     let pad := 32 - rem
     if pad <= 12 then pad else 0
+
+/-- Byte count (`0..15`) required to align `pc` to a 16-byte boundary (`.p2align 4`). -/
+def entryAlignPadLen (pc : Nat) : Nat :=
+  let rem := pc % 16
+  if rem == 0 then 0 else 16 - rem
 
 def isRipAddr (a : AddrExpr) : Bool :=
   a.base == some .rip
@@ -686,8 +697,12 @@ def assembleProgram (globals : List String) (dirs : List Directive)
       let it := items[idx]!
       match it with
       | .label l =>
-        if loopAlign && loopHdrs.contains l then
-          pc := pc + alignPadLen pc
+        if loopAlign then
+          let pad :=
+            if LeanQbe.T.PrintAlignCommon.isLocalLabel l then
+              if loopHdrs.contains l then alignPadLen pc else 0
+            else entryAlignPadLen pc
+          pc := pc + pad
         labels := labels.insert l pc
         itemPcs := itemPcs.set! idx pc
       | .fixed bs =>
@@ -726,8 +741,11 @@ def assembleProgram (globals : List String) (dirs : List Directive)
     let insPc := text.size
     match items[idx]! with
     | .label l =>
-      if loopAlign && loopHdrs.contains l then
-        let pad := alignPadLen insPc
+      if loopAlign then
+        let pad :=
+          if LeanQbe.T.PrintAlignCommon.isLocalLabel l then
+            if loopHdrs.contains l then alignPadLen insPc else 0
+          else entryAlignPadLen insPc
         match NopLen.ofNat? pad with
         | some nl =>
           for b in encodeNop nl do text := text.push b

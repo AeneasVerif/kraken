@@ -166,28 +166,12 @@ public theorem list_set_lt_append {α : Type _} {pre suf : List α} {k : Nat} (v
 public theorem list_take_set_ge {α : Type _} {xs : List α} {n k : Nat} (v : α)
     (hk : n ≤ k) :
     (xs.set k v).take n = xs.take n := by
-  apply List.ext_getElem?
-  intro i
-  by_cases hi : i < n
-  · rw [List.getElem?_take_of_lt hi, List.getElem?_take_of_lt hi,
-      List.getElem?_set_ne (by omega)]
-  · rw [List.getElem?_eq_none (by simp only [List.length_take]; omega),
-      List.getElem?_eq_none (by simp only [List.length_take]; omega)]
+  apply List.ext_getElem?; grind [List.getElem?_take_of_lt, List.getElem?_set_ne]
 
 public theorem list_drop_set_ge {α : Type _} {xs : List α} {n k : Nat} (v : α)
     (hn : n ≤ k) :
     (xs.set k v).drop n = (xs.drop n).set (k - n) v := by
-  apply List.ext_getElem?
-  intro i
-  rw [List.getElem?_drop]
-  by_cases hi : i = k - n
-  · subst hi
-    rw [show n + (k - n) = k by omega]
-    by_cases hk : k < xs.length
-    · rw [List.getElem?_set_self hk, List.getElem?_set_self (by simp; omega)]
-    · rw [List.getElem?_eq_none (by simp only [List.length_set]; omega),
-        List.getElem?_eq_none (by simp only [List.length_set, List.length_drop]; omega)]
-  · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (Ne.symm hi), List.getElem?_drop]
+  apply List.ext_getElem?; grind [List.getElem?_set_ne, List.getElem?_set_self]
 
 public theorem list_getElem?_append_lt {α : Type _} {pre suf : List α} {i : Nat}
     (hi : i < pre.length) :
@@ -823,14 +807,7 @@ public theorem k6ScanInv_init {scr : List (BitVec 32)} {cap : Nat}
 public theorem k6ScanInv_set_arena {scr : List (BitVec 32)} {cap nc alen nunits acap idx : Nat}
     (h : K6ScanInv scr cap nc alen nunits acap) (hidx : 4008 ≤ idx) (v : BitVec 32) :
     K6ScanInv (scr.set idx v) cap nc alen nunits acap := by
-  refine ⟨by rw [List.length_set]; exact h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
-    h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, fun cid hcid => ?_⟩
-  have hnc := h.2.2.2.2.1
-  have h1 : k6Base + k6ClOff + cid ≠ idx := by unfold k6Base k6ClOff; omega
-  have h2 : k6Base + k6ClMeta + cid ≠ idx := by unfold k6Base k6ClMeta; omega
-  dsimp only
-  rw [List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)]
-  exact h.2.2.2.2.2.2.2 cid hcid
+  have := h.2.2.2.2.1; grind [K6ScanInv, k6Base, k6ClOff, k6ClMeta]
 
 public theorem k6ScanInv_push_clause {scr : List (BitVec 32)}
     {cap nc alen nunits acap csz : Nat} {eid : BitVec 32}
@@ -844,98 +821,26 @@ public theorem k6ScanInv_push_clause {scr : List (BitVec 32)}
     K6ScanInv (scr3.set (k6Base + 2656 + nunits) (BitVec.ofNat 32 nc))
       cap (nc + 1) (alen + csz) (nunits + 1) acap := by
   intro scr1 scr2 scr3
-  have hlt_d : dimacsBound = 2 ^ 28 := rfl
-  have hacap_lt : acap < 2 ^ 28 := by
-    have := h.2.2.1; have := h.2.2.2.1; omega
-  have hal_to : (BitVec.ofNat 32 alen).toNat = alen := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsz_and : ((BitVec.ofNat 32 csz) &&& 0xFFFF#32).toNat = csz := by
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, show (0xFFFF#32 : BitVec 32).toNat = 2 ^ 16 - 1
-      by decide, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  have hsz_lrn : ((BitVec.ofNat 32 csz) &&& 0x40000000#32) = 0#32 := by
-    apply BitVec.eq_of_toNat_eq
-    have hcsz_lt232 : csz < 2 ^ 32 := by omega
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcsz_lt232,
-      show (0x40000000#32 : BitVec 32).toNat = 2 ^ 30 by decide]
-    have hbit30 : (csz &&& 2 ^ 30) = 0 := by
-      apply Nat.eq_of_testBit_eq
-      intro i
-      rw [Nat.testBit_and, Nat.zero_testBit]
-      by_cases hi : i = 30
-      · subst hi
-        have ht : csz.testBit 30 = false := by
-          simp only [Nat.testBit, Nat.shiftRight_eq_div_pow,
-            Nat.div_eq_of_lt (by omega : csz < 2 ^ 30)]
-          decide
-        rw [ht, Bool.false_and]
-      · have h30 : (2 ^ 30 : Nat).testBit i = false := by
-          rw [Nat.testBit_two_pow]; exact beq_false_of_ne (Ne.symm hi)
-        rw [h30, Bool.and_false]
-    exact hbit30
-  have hnu := h.2.2.2.2.2.1
+  have _ := hcsz_pos
+  rcases h with ⟨hscr, hmin, hcap, hacap, _, hnu, hal, hcl⟩
+  have hd : dimacsBound = 2 ^ 28 := rfl; have hm : m7DefMinCap = 8192 := rfl
   have h3 : K6ScanInv scr3 cap (nc + 1) (alen + csz) nunits acap := by
-    refine ⟨by simp [scr3, scr2, scr1, h.1], h.2.1, h.2.2.1, h.2.2.2.1, by omega, by omega,
-      halen, fun cid hcid => ?_⟩
-    dsimp only
+    refine ⟨by simp [scr3, scr2, scr1, hscr], hmin, hcap, hacap, by omega, by omega, halen,
+      fun cid hcid => ?_⟩
     by_cases heq : cid = nc
-    · subst heq
-      have hne1 : k6Base + k6ClOff + cid ≠ k6Base + k6ClMeta + cid := by
-        unfold k6Base k6ClOff k6ClMeta; omega
-      have hne2 : k6Base + k6ClOff + cid ≠ k6Base + k6ClAux + cid := by
-        unfold k6Base k6ClOff k6ClAux; omega
-      have hne3 : k6Base + k6ClMeta + cid ≠ k6Base + k6ClAux + cid := by
-        unfold k6Base k6ClMeta k6ClAux; omega
-      have hlen_s : scr.length = cap := h.1
-      have h_lo1 : k6Base + k6ClOff + cid < scr.length := by
-        unfold k6Base k6ClOff; have := h.2.1; unfold m7DefMinCap at this; omega
-      have h_lo2 : k6Base + k6ClMeta + cid < scr1.length := by
-        unfold k6Base k6ClMeta; simp [scr1, hlen_s]; have := h.2.1; unfold m7DefMinCap at this
-        omega
-      rw [List.getElem?_set_ne (Ne.symm hne2), List.getElem?_set_ne (Ne.symm hne1),
-        List.getElem?_set_self h_lo1, Option.getD_some, hal_to]
-      rw [List.getElem?_set_ne (Ne.symm hne3), List.getElem?_set_self h_lo2, Option.getD_some,
-        hsz_and, hsz_lrn]
-      exact ⟨halen, rfl⟩
-    · have hne1 : k6Base + k6ClOff + cid ≠ k6Base + k6ClAux + nc := by
-        unfold k6Base k6ClOff k6ClAux; omega
-      have hne2 : k6Base + k6ClOff + cid ≠ k6Base + k6ClMeta + nc := by
-        unfold k6Base k6ClOff k6ClMeta; omega
-      have hne3 : k6Base + k6ClOff + cid ≠ k6Base + k6ClOff + nc := by omega
-      have hne4 : k6Base + k6ClMeta + cid ≠ k6Base + k6ClAux + nc := by
-        unfold k6Base k6ClMeta k6ClAux; omega
-      have hne5 : k6Base + k6ClMeta + cid ≠ k6Base + k6ClMeta + nc := by omega
-      have hne6 : k6Base + k6ClMeta + cid ≠ k6Base + k6ClOff + nc := by
-        unfold k6Base k6ClMeta k6ClOff; omega
-      rw [List.getElem?_set_ne (Ne.symm hne1), List.getElem?_set_ne (Ne.symm hne2),
-        List.getElem?_set_ne (Ne.symm hne3),
-        List.getElem?_set_ne (Ne.symm hne4), List.getElem?_set_ne (Ne.symm hne5),
-        List.getElem?_set_ne (Ne.symm hne6)]
-      have hprev := h.2.2.2.2.2.2.2 cid (by omega)
-      exact ⟨by omega, hprev.2⟩
-  refine ⟨h3, ?_⟩
-  refine ⟨by rw [List.length_set]; exact h3.1, h3.2.1, h3.2.2.1, h3.2.2.2.1, h3.2.2.2.2.1,
-    by omega, h3.2.2.2.2.2.2.1, fun cid hcid => ?_⟩
-  have h1 : k6Base + k6ClOff + cid ≠ k6Base + 2656 + nunits := by
-    unfold k6Base k6ClOff; omega
-  have h2 : k6Base + k6ClMeta + cid ≠ k6Base + 2656 + nunits := by
-    unfold k6Base k6ClMeta; omega
-  dsimp only
-  rw [List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)]
-  exact h3.2.2.2.2.2.2.2 cid hcid
+    · grind [k6Base, k6ClOff, k6ClMeta, k6ClAux, List.getElem?_set_ne, List.getElem?_set_self]
+    · have := hcl cid (by omega)
+      grind [k6Base, k6ClOff, k6ClMeta, k6ClAux, List.getElem?_set_ne]
+  exact ⟨h3, ⟨by rw [List.length_set]; exact h3.1, h3.2.1, h3.2.2.1, h3.2.2.2.1,
+    h3.2.2.2.2.1, by omega, h3.2.2.2.2.2.2.1, fun cid hcid => by
+      have := h3.2.2.2.2.2.2.2 cid hcid; grind [k6Base, k6ClOff, k6ClMeta, List.getElem?_set_ne]⟩⟩
 
 public theorem k6ScanInv_set_hdr_small {scr : List (BitVec 32)}
     {cap nc alen nunits acap idx : Nat}
     (h : K6ScanInv scr cap nc alen nunits acap) (hidx : k6Base ≤ idx) (hlt : idx < k6Base + 1888)
     (v : BitVec 32) :
     K6ScanInv (scr.set idx v) cap nc alen nunits acap := by
-  refine ⟨by rw [List.length_set]; exact h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
-    h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, fun cid hcid => ?_⟩
-  have h1 : k6Base + k6ClOff + cid ≠ idx := by unfold k6Base k6ClOff at *; omega
-  have h2 : k6Base + k6ClMeta + cid ≠ idx := by unfold k6Base k6ClMeta at *; omega
-  dsimp only
-  rw [List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)]
-  exact h.2.2.2.2.2.2.2 cid hcid
+  have _ := hidx; have := h.2.2.2.2.1; grind [K6ScanInv, k6Base, k6ClOff, k6ClMeta]
 
 public theorem k6BufOk_of_scanInv {scr : List (BitVec 32)} {cap nc alen nunits acap : Nat}
     (h : K6ScanInv scr cap nc alen nunits acap)
@@ -943,34 +848,12 @@ public theorem k6BufOk_of_scanInv {scr : List (BitVec 32)} {cap nc alen nunits a
     (hal : scr[k6Base + khAlen]? = some (BitVec.ofNat 32 alen))
     (hac : scr[k6Base + khAcap]? = some (BitVec.ofNat 32 acap)) :
     K6BufOk (scr.drop k6Base) := by
-  have hd : dimacsBound = 2 ^ 28 := rfl
-  have hmin : m7DefMinCap = 8192 := rfl
-  have hlen : (scr.drop k6Base).length = cap - 1096 := by
-    rw [List.length_drop, h.1]; rfl
-  have hcap_lt : cap < 2 ^ 28 := h.2.2.1
-  have hnc_le : nc ≤ 128 := h.2.2.2.2.1
-  have hal_le : alen ≤ acap := h.2.2.2.2.2.2.1
-  have hac_eq : acap = cap - 4008 := h.2.2.2.1
-  have hge : 8192 ≤ cap := h.2.1
-  have hnc_v : ((scr.drop k6Base)[khNc]?.getD 0#32).toNat = nc := by
-    rw [List.getElem?_drop, hnc, Option.getD_some, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hal_v : ((scr.drop k6Base)[khAlen]?.getD 0#32).toNat = alen := by
-    rw [List.getElem?_drop, hal, Option.getD_some, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hac_v : ((scr.drop k6Base)[khAcap]?.getD 0#32).toNat = acap := by
-    rw [List.getElem?_drop, hac, Option.getD_some, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨by rw [hlen, hac_v]; omega, by rw [hlen]; omega,
-    by rw [hnc_v]; omega, by rw [hal_v, hac_v]; exact hal_le, fun cid hcid => ?_⟩
-  rw [hnc_v] at hcid
-  rw [hac_v]
-  have hcl := h.2.2.2.2.2.2.2 cid hcid
-  dsimp only
-  rw [List.getElem?_drop, List.getElem?_drop, List.getElem?_drop]
-  have heq1 : k6Base + (1888 + cid) = k6Base + k6ClOff + cid := by
-    unfold k6Base k6ClOff; omega
-  have heq2 : k6Base + (2144 + cid) = k6Base + k6ClMeta + cid := by
-    unfold k6Base k6ClMeta; omega
-  rw [heq1, heq2]
-  exact ⟨hcl.1, fun hne => absurd hcl.2 hne⟩
+  rcases h with ⟨hscr, hmin, hcap, hacap, hnc_le, hnu, hal_le, hcl⟩
+  have hd : dimacsBound = 2 ^ 28 := rfl; have hm : m7DefMinCap = 8192 := rfl
+  refine ⟨?_, ?_, ?_, ?_, fun cid hcid => ?_⟩ <;>
+    try grind [k6Base, khNc, khAlen, khAcap, List.length_drop]
+  have := hcl cid (by grind [khNc])
+  grind [k6Base, k6ClOff, k6ClMeta, khNc, khAcap]
 
 public theorem tmkScanInv_init {tmk exp : List (BitVec 32)} {mv cv : Nat}
     (ht : tmk.length = 2 * mv) (he : exp.length = 2 * mv)
@@ -986,40 +869,20 @@ public theorem tmkScanInv_reg {tmk exp : List (BitVec 32)} {mv cv nv : Nat} {lv 
     let tmk' := tmk.set lv.toNat (BitVec.ofNat 32 (nv + 1))
     TmkScanInv tmk' exp' mv cv (nv + 1) := by
   intro exp' tmk'
-  have h1 : nv < exp.length := by rw [h.2.2.2.1]; omega
-  have h2 : lv.toNat < tmk.length := by rw [h.2.2.1]; omega
-  refine ⟨by omega, by omega, by rw [List.length_set]; exact h.2.2.1,
-    by rw [List.length_set]; exact h.2.2.2.1, fun ci hci => ?_, fun v hv hne => ?_⟩
-  · by_cases heq : ci = nv
-    · subst heq; rw [List.getElem?_set_self h1, Option.getD_some]; exact hlv
-    · rw [List.getElem?_set_ne (Ne.symm heq)]; exact h.2.2.2.2.1 ci (by omega)
+  rcases h with ⟨_, _, ht, he, hf, hb⟩
+  refine ⟨by omega, by omega, by simp [tmk', ht], by simp [exp', he], fun ci hci => ?_,
+    fun v hv hne => ?_⟩
+  · by_cases heq : ci = nv <;> grind [List.getElem?_set_self, List.getElem?_set_ne]
   · by_cases heq : v = lv.toNat
-    · subst heq
-      refine ⟨nv, by omega, ?_⟩
-      rw [List.getElem?_set_self h1]
-      congr 1; exact BitVec.eq_of_toNat_eq (by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-    · rw [List.getElem?_set_ne (Ne.symm heq)] at hne
-      obtain ⟨ci, hci, hget⟩ := h.2.2.2.2.2 v hv hne
-      exact ⟨ci, by omega, by rw [List.getElem?_set_ne (by omega)]; exact hget⟩
+    · exact ⟨nv, by omega, by grind [List.getElem?_set_self]⟩
+    · obtain ⟨ci, hci, hget⟩ := hb v hv (by grind [List.getElem?_set_ne])
+      exact ⟨ci, by omega, by grind [List.getElem?_set_ne]⟩
 
 public theorem scr_mark_widx_lt_k6Base {mbase eid : BitVec 32}
     (hm : mbase = 1024#32 ∨ mbase = 1040#32) :
     let idx := eid &&& 0x3FF#32
     let widx := mbase + (idx >>> 5)
     1024 ≤ widx.toNat ∧ widx.toNat < k6Base := by
-  intro idx widx
-  have hidx_lt : idx.toNat < 1024 := by
-    rw [BitVec.toNat_and, show (0x3FF#32 : BitVec 32).toNat = 2 ^ 10 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod]
-    exact Nat.mod_lt _ (by decide)
-  have hshr : (idx >>> 5).toNat < 32 := by
-    rw [BitVec.toNat_ushiftRight, show (5 : Nat) = 5 from rfl, Nat.shiftRight_eq_div_pow]
-    omega
-  rcases hm with rfl | rfl
-  · have h1 : (1024#32 + (idx >>> 5)).toNat = 1024 + (idx >>> 5).toNat := by bv_omega
-    dsimp only [widx]; unfold k6Base; rw [h1]; exact ⟨by omega, by omega⟩
-  · have h1 : (1040#32 + (idx >>> 5)).toNat = 1040 + (idx >>> 5).toNat := by bv_omega
-    dsimp only [widx]; unfold k6Base; rw [h1]; exact ⟨by omega, by omega⟩
+  grind [k6Base]
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

@@ -5,7 +5,7 @@ public import LeanQbe.T.Arm64.KissatPlain
 /-!
 # Kissat 59-Fn Plain Dual SAT+UNSAT Soundness on AAPCS64 (`LeanQbe/Claims/Arm64/KissatPlain.lean`)
 
-**Assurance Level:** **L2 (Kraken assembly-level, layout-polymorphic over directives; SAT+UNSAT)**.
+**Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic; SAT+UNSAT).
 
 ## Plain-English Claim
 1. `module_fnspec`: All `59` functions in standalone `plainModule` satisfy `armTarget.Defined`
