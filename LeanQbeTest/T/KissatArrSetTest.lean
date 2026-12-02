@@ -6,6 +6,8 @@ module
 
 import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 
@@ -184,5 +186,94 @@ end
 #print axioms smoke_arrSet_carve_merge_roundtrip
 #print axioms smoke_fullArrs_carve_25_roundtrip
 #print axioms smoke_framecalc_arrSet_carve
+
+section AutomationTests
+
+set_option framecalc.check true
+
+open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
+fc_unfold AnalyzeReasonsMem
+fc_unfold RestoreBumpMem
+
+theorem test_fc_unfold_analyzeReasonsMem (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (mrk : List (BitVec 8))
+    (lvl rsns tmp ar ws1 : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (AnalyzeReasonsMem hp h ext mrk lvl rsns tmp ar ws1 ⋆ R) m) :
+    (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+      array (t := i8) h.mark mrk ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.reason rsns ⋆ array (t := i32) h.tmp_lits tmp ⋆
+      array (t := i32) h.arena ar ⋆ array (t := i32) h.work_stk1 ws1 ⋆ R) m := by
+  open scoped LeanQbeTest.T.KissatArrSetTest in
+  framecalc
+
+theorem test_fc_unfold_restoreBumpMem (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (RestoreBumpMem hp h ext vs ⋆ R) m) :
+    (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h restoreBumpArrays vs ⋆ R) m := by
+  open scoped LeanQbeTest.T.KissatArrSetTest in
+  framecalc
+
+theorem test_lazy_arrSetCarveProc_subset_congr (h : FullHdr) (vs : ArrVals)
+    (v₁ v₂ : BitVec 64)
+    (R : Mem 64 → Prop) (m : Mem 64) :
+    let h' := (h.set_arena_len v₁).set_tier1 v₂
+    let vs' := (vs.set .values (vs.values)).set .walk_vals vs.walk_vals
+    (ArrSet h' ArrayFieldTag.all ((vs.set .walk_best vs.walk_best)) ⋆ R) m →
+      ∃ F : Mem 64 → Prop, (ArrSet h sub25 vs' ⋆ F) m := by
+  intro h' vs' hm'
+  framecalc
+
+theorem test_lazy_arrSetCarveProc_cfgEq_vals (h h' : FullHdr) (vs : ArrVals)
+    (hc : h.CfgEq h') (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (ArrSet h ArrayFieldTag.all vs ⋆ R) m) :
+    let vs' : ArrVals :=
+      { vs with phases := vs.phases, phases_target := vs.phases_target,
+                heap := vs.heap, score := vs.score }
+    (ArrSet h' sub25 vs' ⋆ ArrSet h rem16 vs ⋆ R) m := by
+  intro vs'
+  framecalc
+
+theorem test_lazy_arrSetCarveProc_single_arrays (h h' : FullHdr) (vs : ArrVals)
+    (hc : h.CfgEq h') (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (ArrSet h ArrayFieldTag.all vs ⋆ R) m) :
+    ∃ F : Mem 64 → Prop,
+      (array (t := i32) h'.heap vs.heap ⋆ array64 h'.score vs.score ⋆ F) m := by
+  framecalc
+
+theorem test_fcarve_by_and_sym (h : FullHdr) (vs : ArrVals)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (ArrSet h ArrayFieldTag.all vs ⋆ R) m) :
+    (ArrSet h [.heap, .score] vs ⋆
+      ArrSet h (ArrayFieldTag.all.filter (· ∉ [.heap, .score])) vs ⋆ R) m := by
+  fcarve [.heap, .score] at hm
+  framecalc
+
+theorem test_fcarve_sym_for (h : FullHdr) (vs : ArrVals)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (ArrSet h ArrayFieldTag.all vs ⋆ R) m) :
+    (ArrSet h sub25 vs ⋆ ArrSet h rem16 vs ⋆ R) m := by
+  sym =>
+    fcarve for sub25 at hm
+    framecalc
+
+theorem test_arrSet_scoped_unfold (h : FullHdr) (vs : ArrVals) (m : Mem 64)
+    (hm : ArrSet h [.values, .score] vs m) :
+    (array (t := ArrayFieldTag.values.elemTy) (ArrayFieldTag.ptr h .values) (vs .values) ⋆
+      array (t := ArrayFieldTag.score.elemTy) (ArrayFieldTag.ptr h .score) (vs .score)) m := by
+  open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto in
+  framecalc
+
+#print axioms test_fc_unfold_analyzeReasonsMem
+#print axioms test_fc_unfold_restoreBumpMem
+#print axioms test_lazy_arrSetCarveProc_subset_congr
+#print axioms test_lazy_arrSetCarveProc_cfgEq_vals
+#print axioms test_lazy_arrSetCarveProc_single_arrays
+#print axioms test_fcarve_by_and_sym
+#print axioms test_fcarve_sym_for
+#print axioms test_arrSet_scoped_unfold
+
+end AutomationTests
 
 end LeanQbeTest.T.KissatArrSetTest

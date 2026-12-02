@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
 public meta import LeanQbe.T.Logic.FrameCalc.Lemmas
 public meta import Lean.Elab.Tactic
+public meta import Lean.Elab.Command
 
 /-!
 # `framecalc` rule registry
@@ -278,5 +279,64 @@ fully qualified name as written. -/
 def evalHeadKey (stx : Syntax) : AttrM Name := do
   let some id := (collectIdents stx)[0]? | throwError "expected a head constant"
   try realizeGlobalConstNoOverload id catch _ => pure id.getId
+
+private partial def fcUnfoldBuild (declName : Name) (us : List Level)
+    (curTy : Expr) (xs : Array Expr) : MetaM (Expr × Expr) := do
+  if ← isHeapPredTy curTy then
+    let lhs := mkAppN (mkConst declName us) xs
+    let some rhs ← withDefault (unfoldDefinition? lhs) |
+      throwError "fc_unfold: cannot unfold `{declName}`"
+    let rhs := rhs.headBeta
+    let allowed := match headName? rhs with
+      | some h => h == ``Eq || h == ``Std.ExtHashMap.sep ||
+          h == `LeanQbe.T.Examples.Kissat.Spec.ArrSet
+      | none => false
+    unless allowed do
+      throwError "fc_unfold: unfolded RHS of `{declName}` must have `Eq`, `sep`, or \
+        `ArrSet` head, got{indentExpr rhs}"
+    let thmTy ← mkForallFVars xs (← mkEq lhs rhs)
+    let thmVal ← mkLambdaFVars xs (← mkEqRefl rhs)
+    return (thmTy, thmVal)
+  match ← whnfR curTy with
+  | .forallE n d b bi =>
+    withLocalDecl n bi d fun x =>
+      fcUnfoldBuild declName us (b.instantiate1 x) (xs.push x)
+  | _ =>
+    throwError "fc_unfold: `{declName}` does not return a heap predicate (`Mem _ → Prop`)"
+
+/-- Register `@[scoped framecalc] public theorem <ident>_fc_eq ... := rfl` for a `*Mem`
+abbreviation/definition whose unfolded RHS has `Eq`, `sep`, or `ArrSet` head. -/
+syntax (name := fcUnfoldCmd) "fc_unfold " ident : command
+
+@[command_elab fcUnfoldCmd] def elabFcUnfold : Elab.Command.CommandElab := fun stx => do
+  let `(command| fc_unfold $id:ident) := stx | throwUnsupportedSyntax
+  let ns ← getCurrNamespace
+  if ns.isAnonymous then
+    throwError "fc_unfold: must be used inside a namespace (registers `@[scoped framecalc]`)"
+  Elab.Command.liftTermElabM do
+    let declName ← realizeGlobalConstNoOverloadWithInfo id
+    let cinfo ← getConstInfo declName
+    let some _ := cinfo.value? |
+      throwError "fc_unfold: `{declName}` is not a definition or abbreviation"
+    let lvls := cinfo.levelParams
+    let us := lvls.map mkLevelParam
+    let (thmTy, thmVal) ← fcUnfoldBuild declName us cinfo.type #[]
+    let thmName := ns ++ Name.mkSimple (declName.getString! ++ "_fc_eq")
+    let pubEnv := (← getEnv).setExporting true
+    let allPub := thmTy.getUsedConstants.all (fun c => (pubEnv.find? c).isSome) &&
+      thmVal.getUsedConstants.all (fun c => (pubEnv.find? c).isSome)
+    let reg : MetaM Unit := do
+      addDecl <| .thmDecl {
+        name := thmName
+        levelParams := lvls
+        type := thmTy
+        value := thmVal
+      }
+      let entry ← analyzeRule thmName .eqn none
+      registryExt.add entry .scoped
+    if allPub then
+      withExporting reg
+    else
+      withoutExporting reg
 
 end FC
