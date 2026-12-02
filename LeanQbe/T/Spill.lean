@@ -240,22 +240,8 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
     let la := k.lv
     let defs := defVarsRange nv0 ts.length
     let uses := dedup (c.addrDeps.getD ip (opVarIds op))
-    let truncSrc? : Option Nat :=
-      if I.gpr.elideZext32 && lazyTruncVars.getD nv0 false then
-        let { sig := _, code, args } := op
-        match code, args with
-        | .trunc m n, (.var x, ()) =>
-          if Nat.ble n 32 && Nat.blt n m && !natMem x defs then some x else none
-        | _, _ => none
-      else none
-    let isLazyTrunc := truncSrc?.isSome
-    let zextSrc? :=
-      if I.gpr.elideZext32 then
-        match zextVarSrc? op with
-        | some (_, n, x) =>
-          if Nat.ble n 64 && isZ32.getD x false && !natMem x defs then some x else none
-        | none => truncSrc?
-      else none
+    let (isLazyTrunc, zextSrc?) :=
+      gatherZextOrLazyTrunc? I.gpr.elideZext32 lazyTruncVars isZ32 nv0 defs op
     let aff0 := match defs with
       | d0 :: _ =>
         (opAffVars op la).foldl (fun a (src, wf) => (d0, src, wf * mult) :: a) acc.affEdges
