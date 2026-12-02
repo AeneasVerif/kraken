@@ -940,15 +940,15 @@ private theorem ded_rsn_after_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyze
                               fsteps_nogrp
                               · ftactic =>
                                   have hant3 : h3.ant_sz = 3#64 := by assumption
-                                  exact ded_otfs_bin_wp hClr hBin hSub hw0 hcur_pos hconfl0 hQ hJo
-                                    hst_cut hidx'_cut hidx'_te rfl hres_add1 hres_nz1 hres_bd3 hs3
-                                    hp_get3 hrsn_get3 hlvl_get3 hnb' hcref hng (hall_mrk3 hnb')
-                                    hant_eq hant3 hlt_ant hinit hm3
+                                  exact ded_otfs_bin_wp (h2 := h2) (h3 := h3) hClr hBin hSub hw0
+                                    hcur_pos hconfl0 hQ hJo hst_cut hidx'_cut hidx'_te rfl
+                                    hres_add1 hres_nz1 hres_bd3 hs3 hp_get3 hrsn_get3 hlvl_get3 hnb'
+                                    hcref hng (hall_mrk3 hnb') hant_eq hant3 hlt_ant hinit hm3
                               · ftactic =>
-                                  exact ded_otfs_large_wp hClr hLarge hSub hw0 hcur_pos hconfl0 hQ
-                                    hJo hst_cut hidx'_cut hidx'_te rfl hres_add1 hres_nz1 hres_bd3
-                                    hs3 hp_get3 hrsn_get3 hlvl_get3 hnb' hcref hng (hall_mrk3 hnb')
-                                    hant_eq hlt_ant hinit hm3)
+                                  exact ded_otfs_large_wp (h2 := h2) (h3 := h3) hClr hLarge hSub
+                                    hw0 hcur_pos hconfl0 hQ hJo hst_cut hidx'_cut hidx'_te rfl
+                                    hres_add1 hres_nz1 hres_bd3 hs3 hp_get3 hrsn_get3 hlvl_get3 hnb'
+                                    hcref hng (hall_mrk3 hnb') hant_eq hlt_ant hinit hm3)
                     · ftactic => exact ⟨st3, rfl, rfl, rfl, hm3⟩
                     · ftactic => exact ⟨st3, rfl, rfl, rfl, hm3⟩
                     · ftactic => exact ⟨st3, rfl, rfl, rfl, hm3⟩))

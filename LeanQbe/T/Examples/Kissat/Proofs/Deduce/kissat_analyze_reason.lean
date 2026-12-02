@@ -1340,13 +1340,13 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                       st2.2.2.2.2.2.2) m' hst2)
                               (fun J2 hJ2 => by
                                 have hk_bv_comm :
-                                    rsn.toNat + (BitVec.ofNat 32 i).toNat + 3 =
-                                    rsn.toNat + 3 + i := by rw [hi_32]; omega
+                                    rsn.toNat + i + 3 =
+                                    rsn.toNat + 3 + i := by omega
                                 have hl_bv_bd :
-                                    rsn.toNat + (BitVec.ofNat 32 i).toNat + 3 < ar1.length := by
+                                    rsn.toNat + i + 3 < ar1.length := by
                                   omega
                                 have hl_bv_eq :
-                                    ar1[rsn.toNat + (BitVec.ofNat 32 i).toNat + 3]'hl_bv_bd =
+                                    ar1[rsn.toNat + i + 3]'hl_bv_bd =
                                       l_bv := by dsimp only [l_bv]; simp only [hk_bv_comm]
                                 have hpVar_eq : l_bv >>> (1 : BitVec 32) =
                                     BitVec.ofNat 32 (l_bv.toNat / 2) := by

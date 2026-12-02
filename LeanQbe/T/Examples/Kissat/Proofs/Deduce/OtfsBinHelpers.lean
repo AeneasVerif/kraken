@@ -1102,46 +1102,36 @@ public theorem otfsBin_scan_wp {Γ : Env} {h : FullHdr} {vs : ArrVals}
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hot_c' : vs.arena[cref.toNat + (BitVec.ofNat 32 i).toNat + 3]'(by
-                      rw [bv32_ofNat_toNat (by omega)]; omega) = ot :=
-                    otfsBin_list_idx_congr (by rw [bv32_ofNat_toNat (by omega)]; omega)
-                      (by omega) (by rw [bv32_ofNat_toNat (by omega)]; omega)
-                  have hot_c'' : vs.arena[cref.toNat + i % 2 ^ 32 + 3]'(by
-                      rw [Nat.mod_eq_of_lt (by omega)]; omega) = ot :=
-                    otfsBin_list_idx_congr (by rw [Nat.mod_eq_of_lt (by omega)]; omega)
-                      (by omega) (by rw [Nat.mod_eq_of_lt (by omega)]; omega)
+                  have hot_c'' : vs.arena[cref.toNat + i + 3]'(by omega) = ot :=
+                    otfsBin_list_idx_congr (by omega) (by omega) (by omega)
                   have hot_v_lvl : ot.toNat / 2 < vs.level.length := by
                     rw [hlvl_len]; exact Nat.lt_of_lt_of_le (Nat.div_lt_of_lt_mul hot_lt) hcv_le
                   have hpos_ot : 0 < (vs.level[ot.toNat / 2]?.getD 0#32).toNat := by
                     rw [List.getElem?_eq_getElem hot_v_lvl, Option.getD_some]
                     have hgt := ‹BitVec.toNat 0 < _›
-                    have hl_div : (vs.arena[cref.toNat + i % 2 ^ 32 + 3]'(by
-                        rw [Nat.mod_eq_of_lt (by omega)]; omega) >>> 1).toNat = ot.toNat / 2 := by
+                    have hl_div : (vs.arena[cref.toNat + i + 3]'(by omega) >>> 1).toNat =
+                        ot.toNat / 2 := by
                       rw [hot_c'', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                    have hbd_lvl : (vs.arena[cref.toNat + i % 2 ^ 32 + 3]'(by
-                        rw [Nat.mod_eq_of_lt (by omega)]; omega) >>> 1).toNat <
+                    have hbd_lvl : (vs.arena[cref.toNat + i + 3]'(by omega) >>> 1).toNat <
                         vs.level.length := by rw [hl_div]; exact hot_v_lvl
                     exact Nat.lt_of_lt_of_eq hgt (congrArg BitVec.toNat
                       (otfsBin_list_idx_congr hbd_lvl hot_v_lvl hl_div))
                   have hot_ne_uip : ot ≠ uip := by
                     have hne := ‹¬ _ = uip›; exact fun he => hne (hot_c''.trans he)
-                  rw [hot_c']
+                  rw [hot_c'']
                   exact ⟨rfl, Or.inr ⟨i, Nat.lt_succ_self i, hot_get, hot_ne_uip, hpos_ot⟩⟩
               · ftactic =>
-                  have hot_c'' : vs.arena[cref.toNat + i % 2 ^ 32 + 3]'(by
-                      rw [Nat.mod_eq_of_lt (by omega)]; omega) = ot :=
-                    otfsBin_list_idx_congr (by rw [Nat.mod_eq_of_lt (by omega)]; omega)
-                      (by omega) (by rw [Nat.mod_eq_of_lt (by omega)]; omega)
+                  have hot_c'' : vs.arena[cref.toNat + i + 3]'(by omega) = ot :=
+                    otfsBin_list_idx_congr (by omega) (by omega) (by omega)
                   have hot_v_lvl : ot.toNat / 2 < vs.level.length := by
                     rw [hlvl_len]; exact Nat.lt_of_lt_of_le (Nat.div_lt_of_lt_mul hot_lt) hcv_le
                   have hpos_ot : 0 < (vs.level[ot.toNat / 2]?.getD 0#32).toNat := by
                     rw [List.getElem?_eq_getElem hot_v_lvl, Option.getD_some]
                     have hgt := ‹BitVec.toNat 0 < _›
-                    have hl_div : (vs.arena[cref.toNat + i % 2 ^ 32 + 3]'(by
-                        rw [Nat.mod_eq_of_lt (by omega)]; omega) >>> 1).toNat = ot.toNat / 2 := by
+                    have hl_div : (vs.arena[cref.toNat + i + 3]'(by omega) >>> 1).toNat =
+                        ot.toNat / 2 := by
                       rw [hot_c'', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                    have hbd_lvl : (vs.arena[cref.toNat + i % 2 ^ 32 + 3]'(by
-                        rw [Nat.mod_eq_of_lt (by omega)]; omega) >>> 1).toNat <
+                    have hbd_lvl : (vs.arena[cref.toNat + i + 3]'(by omega) >>> 1).toNat <
                         vs.level.length := by rw [hl_div]; exact hot_v_lvl
                     exact Nat.lt_of_lt_of_eq hgt (congrArg BitVec.toNat
                       (otfsBin_list_idx_congr hbd_lvl hot_v_lvl hl_div))
@@ -1158,11 +1148,7 @@ public theorem otfsBin_scan_wp {Γ : Env} {h : FullHdr} {vs : ArrVals}
                     have hot_mem' : P_lit (vs.arena[cref.toNat + 3 + i]?.getD 0#32) :=
                       hot_get ▸ hot_mem
                     rw [hot_c''] at *
-                    have hc_iv : vs.arena[cref.toNat + (BitVec.ofNat 32 i).toNat + 3]'(by
-                        rw [bv32_ofNat_toNat (by omega)]; omega) = ot :=
-                      otfsBin_list_idx_congr (by rw [bv32_ofNat_toNat (by omega)]; omega)
-                        (by omega) (by rw [bv32_ofNat_toNat (by omega)]; omega)
-                    rw [hc_iv, hot_get]
+                    rw [hot_get]
                     rw [hot_get] at hot_ne_uip hpos_ot hf_ne
                     exact hJ_found i j hj hilt hj_info.1 hot_mem' hju hot_ne_uip hf_ne hjl
                       hpos_ot

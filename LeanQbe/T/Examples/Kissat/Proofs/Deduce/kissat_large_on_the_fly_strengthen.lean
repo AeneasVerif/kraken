@@ -509,12 +509,12 @@ private theorem otfs_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · intro J1 hJ1; by_cases hpos : 0 < (vs.level[(vs.arena[cref.toNat + 3 + i_nat]?.getD
                 0#32).toNat / 2]?.getD 0#32).toNat
             · have hns_64 := otfs_bv_idx3_64 cref nsz (by omega) (by omega)
-              have har_set_mod : ∀ hbd, ar_cur.set (cref.toNat + (BitVec.ofNat 32 nsz).toNat + 3)
-                  (ar_cur[cref.toNat + (BitVec.ofNat 32 i_nat).toNat + 3]'hbd) = ar_cur.set
+              have har_set_mod : ∀ hbd, ar_cur.set (cref.toNat + nsz + 3)
+                  (ar_cur[cref.toNat + i_nat + 3]'hbd) = ar_cur.set
                   (cref.toNat + 3 + nsz) (vs.arena[cref.toNat + 3 + i_nat]?.getD 0#32) := by
-                intro hbd; rw [hns_32, show cref.toNat + nsz + 3 = cref.toNat + 3 + nsz by omega]
+                intro hbd; rw [show cref.toNat + nsz + 3 = cref.toNat + 3 + nsz by omega]
                 exact congrArg (ar_cur.set (cref.toNat + 3 + nsz)) (by
-                  rw [getElem_eq_of_idx (by rw [hi_32, hidx_64]; omega) (hj := har_lt), hot_c,
+                  rw [getElem_eq_of_idx (by rw [hidx_64]; omega) (hj := har_lt), hot_c,
                     List.getElem?_eq_getElem har_bd, Option.getD_some])
               have hstep := otfs_shrink_step har_len hinv hilt h3o hpos
               have hns1_32 : BitVec.ofNat 32 nsz + 1#32 = BitVec.ofNat 32 (nsz + 1) :=
