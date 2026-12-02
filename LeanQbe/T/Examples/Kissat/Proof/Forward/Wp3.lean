@@ -1472,7 +1472,8 @@ theorem kissat_forward_check_clause_wp (Γ : Env)
                                   simp only [List.length_take, List.length_drop, List.length_map]
                                   rw [hdwt.1.core_ok.arena_len_arr]; omega) = l_i.toNat := by
                               have hat := fwd_cl_lit_at hdw_u href_u hsz_f.symm hi_lt
-                              have hli_su : (fullArenaClauseLits su cref.toNat)[i.toNat]'hat.1 = l_i.toNat :=
+                              have hli_su : (fullArenaClauseLits su cref.toNat)[i.toNat]'hat.1 =
+                                l_i.toNat :=
                                 hat.2.trans (congrArg BitVec.toNat
                                   (fwd_getElem_congr (by c0_bound) _ _))
                               simpa only [show fullArenaClauseLits su cref.toNat =

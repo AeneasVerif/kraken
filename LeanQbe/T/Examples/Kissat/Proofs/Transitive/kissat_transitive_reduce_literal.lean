@@ -272,7 +272,8 @@ private theorem tr_lit_del_side_and_tomb_eq {F0 : CNF Nat} {F_cur : List (List N
         (watchOff vs_u.watch_vec dst) (watchSize vs_u.watch_vec dst) →
       WatchSliceOk F_cur h_u.cur_vars.toNat h_u.arena_len.toNat vs_u.arena wstk' dst
         (watchOff wvec' dst) (watchSize wvec' dst))
-    (hsub_l : WatchSliceOk F_cur h_u.cur_vars.toNat h_u.arena_len.toNat vs_u.arena vs_u.watch_stk dst
+    (hsub_l : WatchSliceOk F_cur h_u.cur_vars.toNat h_u.arena_len.toNat vs_u.arena vs_u.watch_stk
+      dst
         (watchOff vs_u.watch_vec dst) (watchSize vs_u.watch_vec dst) →
       (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' dst) (watchSize wvec' dst)).Sublist
         (Spec.Arena.arenaWatchLargePairs vs_u.watch_stk (watchOff vs_u.watch_vec dst)

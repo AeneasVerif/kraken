@@ -221,7 +221,7 @@ termination_by t + f
    (("kissat_prioritize_binaries", [i64], [.bool]), 56),
    (("kissat_transitive_sort_candidates", [i64, i64], []), 72),
    (("kissat_transitive_reduce_literal", [i64, i32, .bool], [.bool]), 456),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_defrag_vectors_impl", [i64], []), 152)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_transitive_reduce_literal,
@@ -231,7 +231,7 @@ termination_by t + f
   [(("kissat_assign_unit", [i64, i32], [.bool]), 280),
    (("kissat_backtrack", [i64, i64], []), 216),
    (("kissat_prioritize_binaries", [i64], [.bool]), 56),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_defrag_vectors_impl", [i64], []), 152)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Transitive

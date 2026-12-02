@@ -120,7 +120,8 @@ theorem simplify_lits_entails_of_idxs {c : FullCfg} {F0 : CNF Nat}
     (href2 : cref ∈ fullArenaClauseRefs s2) (hg2 : fullArenaClauseGarb s2 cref = false)
     (hsz2 : fullArenaClauseSizeCore s2.core cref = sz)
     (hbd2 : cref + 3 + fullArenaClauseSizeCore s2.core cref ≤ s2.core.arena.length)
-    (hdrop : ∀ j < sz, j ∈ idxs ∨ ((s2.core.arena[cref + 3 + j]?.getD 0#32).toNat < 2 * s2.core.cur_vars ∧
+    (hdrop : ∀ j < sz,
+      j ∈ idxs ∨ ((s2.core.arena[cref + 3 + j]?.getD 0#32).toNat < 2 * s2.core.cur_vars ∧
         s2.core.vals[(s2.core.arena[cref + 3 + j]?.getD 0#32).toNat]?.getD 0#8 = 255#8)) :
     (cnfOfClauses F_cur).EntailsClause
       (cnfClause (idxs.map fun j => (s2.core.arena[cref + 3 + j]?.getD 0#32).toNat)) := by
@@ -145,7 +146,8 @@ private theorem nodup_map_range {n : Nat} {f : Nat → Nat}
   | zero => simp
   | succ k ih =>
     rw [List.range_succ, List.map_append, List.map_cons, List.map_nil, List.nodup_append]
-    refine ⟨ih fun i j hi hj hij => hinj i j (by omega) (by omega) hij, by simp, fun a ha b hb => ?_⟩
+    refine ⟨ih fun i j hi hj hij => hinj i j (by
+        omega) (by omega) hij, by simp, fun a ha b hb => ?_⟩
     simp only [List.mem_map, List.mem_range, List.mem_singleton] at ha hb
     rcases ha with ⟨i, hi, rfl⟩; subst hb; exact hinj i k (by omega) (by omega) hi
 private theorem nodup_getElem_ne {α : Type} : ∀ {xs : List α}, xs.Nodup →
@@ -159,7 +161,8 @@ private theorem nodup_getElem_ne {α : Type} : ∀ {xs : List α}, xs.Nodup →
     exact nodup_getElem_ne (List.nodup_cons.mp hnd).2 (by simp at hi; omega)
       (by simp at hj; omega) (by omega)
 theorem simplify_compact_nodup {s2 : FullState} (hnd : FullArenaVarsNodup s2)
-    {cref sz n : Nat} (href : cref ∈ fullArenaClauseRefs s2) (hg : fullArenaClauseGarb s2 cref = false)
+    {cref sz n : Nat} (href : cref ∈ fullArenaClauseRefs s2)
+      (hg : fullArenaClauseGarb s2 cref = false)
     (hsz : fullArenaClauseSize s2 cref = sz)
     (hbd : cref + 3 + fullArenaClauseSizeCore s2.core cref ≤ s2.core.arena.length)
     {ar_c : List (BitVec 32)} {idxs : List Nat} (hlen : idxs.length = n)
@@ -249,7 +252,8 @@ theorem simplify_nsz_ge3_prep {c : FullCfg} {F0 : CNF Nat}
     (hsz_f : (ar_f[cref + 2]?.getD 0#32).toNat = nsz)
     (hsrch1 : (ar_f[cref + 1]?.getD 0#32).toNat = 2)
     (hunwat : s2.core.dense_mode = 0#64 → ∀ l < 2 * s2.core.cur_vars,
-      ∀ pr ∈ watchLargePairs s2.core.wstk (fullWatchOff s2 l) (fullWatchSize s2 l), pr.2.toNat ≠ cref)
+      ∀ pr ∈ watchLargePairs s2.core.wstk (fullWatchOff s2 l) (fullWatchSize s2 l),
+        pr.2.toNat ≠ cref)
     (hpay_f : ∀ j < nsz, ar_f[cref + 3 + j]? = ar_c[cref + 3 + j]?)
     (hout_f : ∀ p, (p < cref ∨ cref + 3 + sz ≤ p) → ar_f[p]? = s2.core.arena[p]?)
     (hpad_f : M6ShrkPad ar_f s2.core.arena cref sz nsz) :
@@ -337,7 +341,8 @@ theorem simplify_nsz_ge3_prep {c : FullCfg} {F0 : CNF Nat}
     rcases hxs : fullArenaClauseLitsCore s_f.core cref with _ | ⟨a, _ | ⟨b, rest⟩⟩
     · simp [hxs] at hl_ge2
     · simp [hxs] at hl_ge2
-    · simp only [hxs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some] at hc3_4 hc4_3
+    · simp only [hxs, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        Option.getD_some] at hc3_4 hc4_3
       rw [hxs, List.map_cons, List.nodup_cons] at hnd_f
       exact hnd_f.1 (by rw [List.map_cons, hc3_4, hc4_3, heq]; exact List.mem_cons_self)
   exact ⟨hsp_out, hrefs_out, hlits_lt 0 (by omega), hlits_lt 1 (by omega), hne01⟩
@@ -581,17 +586,22 @@ theorem simplify_nsz_ge3_wp (Γ : Env)
         rw [List.getElem?_set_self (by omega), Option.getD_some, hng2]; exact bne_self_eq_false _
       have hsref_s0 : fullArenaClauseRefs s_f = fullArenaClauseRefs s0 := hrefs_f.trans hrefs2
       have hcref_b32 : cref.toNat < 0x80000000 := by
-        have hcap := c.harena; unfold dimacsBound at hcap; have := hwf2.1; have := hcl2_ok.arena_len_le
+        have hcap := c.harena; unfold dimacsBound at hcap; have := hwf2.1
+        have := hcl2_ok.arena_len_le
         omega
       have h3o_s2 : cref.toNat + 3 + old_sz.toNat ≤ ar_f.length := by
         rw [harf_len, ← hcl2_ok.arena_len_arr]; have := hwf2.2.2.1; have := hwf2.2.2.2.1
         have := hcl2_ok.arena_len_le; omega
-      have ha3_eq : (ar_f[cref.toNat + 3]?.getD 0#32).toNat = (ar_f[(BitVec.setWidth 64 cref + 3#64).toNat]'(
+      have ha3_eq : (ar_f[cref.toNat + 3]?.getD 0#32).toNat =
+        (ar_f[(BitVec.setWidth 64 cref + 3#64).toNat]'(
             by rw [hc3_idx]; omega)).toNat := by
-        simp only [hc3_idx, List.getElem?_eq_getElem (by omega : cref.toNat + 3 < ar_f.length), Option.getD_some]
-      have ha4_eq : (ar_f[cref.toNat + 4]?.getD 0#32).toNat = (ar_f[(BitVec.setWidth 64 cref + 4#64).toNat]'(
+        simp only [hc3_idx, List.getElem?_eq_getElem (by
+            omega : cref.toNat + 3 < ar_f.length), Option.getD_some]
+      have ha4_eq : (ar_f[cref.toNat + 4]?.getD 0#32).toNat =
+        (ar_f[(BitVec.setWidth 64 cref + 4#64).toNat]'(
             by rw [hc4_idx]; omega)).toNat := by
-        simp only [hc4_idx, List.getElem?_eq_getElem (by omega : cref.toNat + 4 < ar_f.length), Option.getD_some]
+        simp only [hc4_idx, List.getElem?_eq_getElem (by
+            omega : cref.toNat + 4 < ar_f.length), Option.getD_some]
       refine watch2_calls_wp Γ hWpush hsp_f hcref_b32 href0 hsref_s0
         ⟨hs2_al, hs2_cv, hs2_pr, hs2_fu⟩ ha3_eq ha4_eq
         (by rw [← hs2_cv]; exact ha3_eq ▸ hl0_lt)
@@ -600,7 +610,8 @@ theorem simplify_nsz_ge3_wp (Γ : Env)
         (fun hdm l hl => hunwat hdm l (hs2_cv ▸ hl)) ?_
         (fun so mo hspo haro hoomo halo hcvo hpro hfuo hclo hrro htro hrefso hmo => by
           have hgarb_o : fullArenaClauseGarb so cref.toNat = false := by
-            unfold fullArenaClauseGarb fullArenaClauseGarbCore fullArenaHdrCore; rw [haro]; exact hgarb_f
+            unfold fullArenaClauseGarb fullArenaClauseGarbCore fullArenaHdrCore; rw [haro]
+            exact hgarb_f
           exact hok so mo hspo hoomo (hclo.trans hcl2) hcvo halo hpro hfuo hrefso hrro htro
             (hrefso.symm ▸ href0) hgarb_o hmo)
         (fun so mo hspo _ halo hcvo hpro hfuo hclo hrro htro hrefso hmo =>
@@ -627,7 +638,8 @@ theorem simplify_nsz_ge3_wp (Γ : Env)
         · dsimp only [ar_p, ar_sz]
           rw [List.getElem?_set_ne (by omega),
             List.getElem?_set_ne (by omega),
-            List.getElem?_set_self (by rw [harc_len, ← hcl2_ok.arena_len_arr]; omega), Option.getD_some]
+            List.getElem?_set_self (by
+                rw [harc_len, ← hcl2_ok.arena_len_arr]; omega), Option.getD_some]
         · intro j hj; dsimp only [ar_p, ar_sz]
           rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
             List.getElem?_set_ne (by omega)]
@@ -643,23 +655,31 @@ theorem simplify_nsz_ge3_wp (Γ : Env)
         · assumption
       · have hsz_p : (ar_sz[cref.toNat + 2]?.getD 0#32).toNat = nsz_v.toNat := by
           dsimp only [ar_sz]; rw [List.getElem?_set_ne (by omega),
-            List.getElem?_set_self (by rw [harc_len, ← hcl2_ok.arena_len_arr]; omega), Option.getD_some]
+            List.getElem?_set_self (by
+                rw [harc_len, ← hcl2_ok.arena_len_arr]; omega), Option.getD_some]
         have hout_p : ∀ p, (p < cref.toNat ∨ cref.toNat + 3 + old_sz.toNat ≤ p) →
             ar_sz[p]? = s2.core.arena[p]? := fun p hp => by
           dsimp only [ar_sz]
-          rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]; exact hout_i p (by omega)
+          rw [List.getElem?_set_ne (by
+              omega), List.getElem?_set_ne (by omega)]; exact hout_i p (by omega)
         have hpay_p : ∀ j < nsz_v.toNat, ar_sz[cref.toNat + 3 + j]? =
             ar_c[cref.toNat + 3 + j]? := fun j hj => by
           dsimp only [ar_sz]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
         have hpad_p : M6ShrkPad ar_sz s2.core.arena cref.toNat old_sz.toNat nsz_v.toNat := by
-          have hsh0_ne : (fullArenaHdr s2 cref.toNat &&& 0x800000#32) ≠ 0#32 := by rw [← hsh_nh]; assumption
+          have hsh0_ne : (fullArenaHdr s2 cref.toNat &&& 0x800000#32) ≠ 0#32 := by
+            rw [← hsh_nh]; assumption
           unfold M6ShrkPad; split
           · rename_i h0; exact False.elim (hsh0_ne h0)
           · intro k hk1 hk2; dsimp only [ar_sz]
-            rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]; exact hout_i k (Or.inr hk1)
+            rw [List.getElem?_set_ne (by
+                omega), List.getElem?_set_ne (by omega)]; exact hout_i k (Or.inr hk1)
         exact hJp (nhdr, ()) _ ⟨ar_sz, harsz_len, hng_nh, by assumption, hout_p,
-          (by dsimp only [ar_sz]; rw [List.getElem?_set_self (by
-            rw [List.length_set, harc_len, ← hcl2_ok.arena_len_arr]; omega), Option.getD_some]; rfl),
+          (by
+            dsimp only [ar_sz]
+            rw [List.getElem?_set_self
+              (by rw [List.length_set, harc_len, ← hcl2_ok.arena_len_arr]; omega),
+              Option.getD_some]
+            rfl),
           hsz_p, hpay_p, hpad_p, hm_g⟩
   · intro Jg hJg
     have hm_sz : (FullMem c { s2 with core := { s2.core with arena := ar_sz } } ⋆ R) m := by
@@ -667,14 +687,16 @@ theorem simplify_nsz_ge3_wp (Γ : Env)
     viv_step; viv_step
     · viv_to_group
       refine wp_join_group (ts := [i32])
-        (fun (nhdr, ()) mg => (FullMem c { s2 with core := { s2.core with arena := ar_sz } } ⋆ R) mg ∧
+        (fun (nhdr,
+          ()) mg => (FullMem c { s2 with core := { s2.core with arena := ar_sz } } ⋆ R) mg ∧
           (nhdr &&& 0x80000#32) = 0#32 ∧
           (nhdr &&& 0x800000#32) = (fullArenaHdr s2 cref.toNat &&& 0x800000#32))
         (fun _ ⟨nhdr, ⟨⟩⟩ mg h => hJg (nhdr, ()) mg h)
         (fun Ji hJi => by
           viv_steps
           · refine hJi (_, ()) _ ⟨hm_sz, ?_, ?_⟩
-            · rw [← hhdr0_ng]; exact bv32_replace_lo_and_eq _ (nsz_v - 1#32) 524287#32 0x80000#32 (by decide)
+            · rw [← hhdr0_ng]
+              exact bv32_replace_lo_and_eq _ (nsz_v - 1#32) 524287#32 0x80000#32 (by decide)
             · exact bv32_replace_lo_and_eq _ (nsz_v - 1#32) 524287#32 0x800000#32 (by decide)
           · exact hJi (_, ()) _ ⟨hm_sz, hhdr0_ng, rfl⟩)
     · viv_steps; exact hJg (_, ()) _ ⟨hm_sz, hhdr0_ng, rfl⟩
@@ -701,14 +723,16 @@ theorem viv_range_entails_2 {F : CNF Nat} {ar : List (BitVec 32)} {cref nsz : Na
   subst h2; have h0 := List.getElem?_eq_getElem (by omega : cref + 3 < ar.length)
   have h1 := List.getElem?_eq_getElem (by omega : cref + 4 < ar.length)
   simpa [List.range_succ, show cref + 3 + 1 = cref + 4 by omega, h0, h1, Option.getD_some] using h
-theorem viv_bv64_zext32_lshr1 (x : BitVec 32) : (BitVec.setWidth 64 x >>> 1#64).toNat = x.toNat / 2 := by
+theorem viv_bv64_zext32_lshr1 (x : BitVec 32) : (BitVec.setWidth 64 x >>> 1#64).toNat = x.toNat /
+    2 := by
   have hlt64 : x.toNat < 2 ^ 64 := Nat.lt_trans x.isLt (by decide)
   have h : (BitVec.setWidth 64 x >>> 1#64).toNat = (BitVec.setWidth 64 x).toNat >>> 1 := by
     simp [BitVec.toNat_ushiftRight]
   rw [h, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt64, Nat.shiftRight_eq_div_pow, Nat.pow_one]
 theorem simplify_lit_idx_facts {ar ar0 : List (BitVec 32)} {vals : List (BitVec 8)}
     {cref i : BitVec 32} {idx cv mv : Nat} (hidx : idx = cref.toNat + 3 + i.toNat)
-    (hbd_ar : cref.toNat + 3 + i.toNat < ar.length) (hbd_ar0 : cref.toNat + 3 + i.toNat < ar0.length)
+    (hbd_ar : cref.toNat + 3 + i.toNat < ar.length)
+      (hbd_ar0 : cref.toNat + 3 + i.toNat < ar0.length)
     (heq_ar : ar[cref.toNat + 3 + i.toNat]? = ar0[cref.toNat + 3 + i.toNat]?)
     (hlit : (ar0[cref.toNat + 3 + i.toNat]?.getD 0#32).toNat < 2 * cv)
     (hcv : cv ≤ mv) (hvl : vals.length = 2 * mv) :

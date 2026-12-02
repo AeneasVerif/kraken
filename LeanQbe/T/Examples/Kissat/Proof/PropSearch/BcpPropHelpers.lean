@@ -889,7 +889,8 @@ theorem fid_repl_delay_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
     {w0 : BitVec 32} (hw0_lt : w0.toNat < 2 * st3.core.cur_vars)
     (hw0_flag : (w0 &&& 0x80000000#32) = 0#32)
     (hcr_not_wlp : cref.toNat ∉ (watchLargePairs st3.core.wstk
-      (fullWatchOffCore st3.core repl.toNat) (fullWatchSizeCore st3.core repl.toNat)).map (·.2.toNat))
+      (fullWatchOffCore st3.core repl.toNat) (fullWatchSizeCore st3.core repl.toNat)).map
+        (·.2.toNat))
     (hcr_not_del : ∀ j < dlen, (s_pi.scratch.delayed[3 * j + 2]?.getD 0#32).toNat ≠ cref.toNat)
     (hslot : fullArenaClauseGarbCore st3.core cref.toNat = false →
       (st3.core.arena[cref.toNat + 3]?.getD 0#32).toNat = repl.toNat ∨
@@ -925,7 +926,8 @@ theorem fid_repl_delay_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
   have hdl_ok4 := delayedWatchesOk_push hdel3 (by rw [hdl_len]; omega) hrepl_lt hrepl_ne
     hw0_flag hcr_lt hcr_ref
   have hdp_ok4 := delayedWatchesPairsOk_push hdp3 (by rw [hdl_len]; omega) hw0_lt hrepl_ne
-    hcr_not_wlp (by rw [show st3.scratch.delayed = s_pi.scratch.delayed by rw [hst3_sc]]; exact hcr_not_del)
+    hcr_not_wlp (by
+        rw [show st3.scratch.delayed = s_pi.scratch.delayed by rw [hst3_sc]]; exact hcr_not_del)
     hslot
   have hlen4 : st4.LengthsOk c :=
     ⟨hst3_len.core_ok,

@@ -35,7 +35,8 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 
 theorem bv64_ofNat_toNat' {n : Nat} (hn : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-theorem bv64_add1_toNat' {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) : (x + 1#64).toNat = x.toNat + 1 := by
+theorem bv64_add1_toNat' {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) : (x + 1#64).toNat = x.toNat +
+    1 := by
   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
 theorem bv64_ule_true_le' {a b : BitVec 64} (h : a.ule b = true) : a.toNat ≤ b.toNat := by
   rw [BitVec.ule_iff_le] at h; exact h

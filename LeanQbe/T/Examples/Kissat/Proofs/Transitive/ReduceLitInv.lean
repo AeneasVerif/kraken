@@ -188,7 +188,8 @@ public theorem TransOuterBase.toWitness_of_src_clean {F0 : CNF Nat} {F_cur : Lis
     (hwat_src : h.dense_mode = 0#64 →
       Spec.Arena.arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
         h.oom h.cur_vars.toNat src
-        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec src) (watchSize vs.watch_vec src))) :
+        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec src)
+          (watchSize vs.watch_vec src))) :
     CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs := by
   have hcv := hb.cur_vars_eq
   have hal := hb.arena_len_eq
@@ -498,7 +499,8 @@ public theorem TransOuterInv.mark_tomb {F0 : CNF Nat} {F_cur : List (List Nat)}
         (fun idx _ => hset_ne (p + 1 + idx) (by omega))
         (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail)
       src_pairs_eq :=
-        (arenaWatchLargePairs_set_tomb hi.off_le_p hp hi.src_pref hget hflag).trans hi.src_pairs_eq }
+        (arenaWatchLargePairs_set_tomb hi.off_le_p hp hi.src_pref hget hflag).trans
+          hi.src_pairs_eq }
 
 public theorem TransOuterInv.del_side_and_tomb {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v reduced dst : Nat}
@@ -782,7 +784,8 @@ public theorem TransCompactInv.step_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
       pairs_eq := by
         have h1 : arenaWatchLargePairs wstk' off (q + 1 - off) =
             arenaWatchLargePairs vs.watch_stk off (q - off) := by
-          rw [show q + 1 - off = (q - off) + 1 by omega, arenaWatchLargePairs_append_watch hpref_old,
+          rw [show q + 1 - off = (q - off) + 1 by
+              omega, arenaWatchLargePairs_append_watch hpref_old,
             show off + (q - off) = q by omega, Proofs.Dense.arenaWatchLargePairs_congr_slice
               fun idx hi => hset_ne (off + idx) (by omega)]
           have hb1 : arenaWatchLargePairs wstk' q 1 = [] := by

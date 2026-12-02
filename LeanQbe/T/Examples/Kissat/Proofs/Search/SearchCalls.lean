@@ -550,7 +550,8 @@ public theorem search_call_analyze {Γ : Env}
     {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm6 : M6Geom hp ext) (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
-    (hw : SearchSparseInvW F0 F_cur h vs) (hoom : h.oom = 0#64) (hconfl : LearnConflictOkW F_cur h vs)
+    (hw : SearchSparseInvW F0 F_cur h vs) (hoom : h.oom = 0#64)
+      (hconfl : LearnConflictOkW F_cur h vs)
     (hm : (SearchMem hp h ext vs ⋆ R) m)
     {k : Tup Val [i64] → Expr Val Cont [i64]} {Q : Post [i64]} {X : XPost}
     (hk : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)

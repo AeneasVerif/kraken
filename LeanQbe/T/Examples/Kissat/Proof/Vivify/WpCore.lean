@@ -103,7 +103,8 @@ private theorem viv_nodup_lt_len_le :
       rw [List.length_erase_of_mem hmem] at hlt
       have hpos : 0 < xs.length := List.length_pos_of_mem hmem; omega
     · exact Nat.le_trans (viv_nodup_lt_len_le n xs hnd fun y hy => by
-        have hy_lt := hx y hy; have hy_ne : y ≠ n := fun he => hmem (he ▸ hy); omega) (Nat.le_succ n)
+        have hy_lt := hx y hy
+        have hy_ne : y ≠ n := fun he => hmem (he ▸ hy); omega) (Nat.le_succ n)
 
 private theorem viv_noMark_with_min_clr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hsp : S13SparseInvNoMark c F0 F_cur s) {mc' : List (BitVec 32)}
@@ -145,11 +146,16 @@ private theorem viv_noMark_set_hdr_non_gs {c : FullCfg} {F0 : CNF Nat} {F_cur : 
   have hext' : FullExtScratchOk c s' :=
     ⟨fun i hi => (hsp.2.2.2.1.1 i hi).imp id (fun h => hrefs' ▸ h), hsp.2.2.2.1.2⟩
   exact ⟨⟨hlen', hw_s', hnd', hext', hsp.2.2.2.2⟩, hrefs', hall⟩
-private theorem viv_mask31_bit : ∀ j : Fin 32, (0x80000000#32)[j.val] = decide (j.val = 31) := by decide
-private theorem viv_maskN31_bit : ∀ j : Fin 32, (0x7FFFFFFF#32)[j.val] = decide (j.val ≠ 31) := by decide
-private theorem viv_mask19_bit : ∀ j : Fin 32, (0x00080000#32)[j.val] = decide (j.val = 19) := by decide
-private theorem viv_mask23_bit : ∀ j : Fin 32, (0x00800000#32)[j.val] = decide (j.val = 23) := by decide
-private theorem viv_maskN19_bit : ∀ j : Fin 32, (~~~0x7FFFF#32)[j.val] = decide (19 ≤ j.val) := by decide
+private theorem viv_mask31_bit : ∀ j : Fin 32, (0x80000000#32)[j.val] = decide (j.val = 31) := by
+  decide
+private theorem viv_maskN31_bit : ∀ j : Fin 32, (0x7FFFFFFF#32)[j.val] = decide (j.val ≠ 31) := by
+  decide
+private theorem viv_mask19_bit : ∀ j : Fin 32, (0x00080000#32)[j.val] = decide (j.val = 19) := by
+  decide
+private theorem viv_mask23_bit : ∀ j : Fin 32, (0x00800000#32)[j.val] = decide (j.val = 23) := by
+  decide
+private theorem viv_maskN19_bit : ∀ j : Fin 32, (~~~0x7FFFF#32)[j.val] = decide (19 ≤ j.val) := by
+  decide
 
 private theorem viv_bv32_bit31_clr_of_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (x &&& 0x80000000#32) = 0#32 := by
@@ -571,7 +577,8 @@ theorem kissat_vivify_mark_garbage_wp (Γ : Env)
     let s2 : FullState :=
       { s1 with core := { s1.core with wvec := wvec2, wstk := wstk2, wusable := wu2 } }
     have hsp2 := viv_unwatch_sparse hsp1 hlen2 hmw2 fun hdm l hl =>
-      hsub2 hdm F_cur (by have := hsp1.2.1.watches; unfold ModeWatchesInv at this; simpa [hdm] using this)
+      hsub2 hdm F_cur (by
+          have := hsp1.2.1.watches; unfold ModeWatchesInv at this; simpa [hdm] using this)
         l hl
     viv_hfast
     viv_call hUnwatch
@@ -580,7 +587,9 @@ theorem kissat_vivify_mark_garbage_wp (Γ : Env)
     let s3 : FullState :=
       { s2 with core := { s2.core with wvec := wvec3, wstk := wstk3, wusable := wu3 } }
     have hsp3 := viv_unwatch_sparse hsp2 hlen3 hmw3 fun hdm l hl =>
-      hsub3 hdm F_cur (by have h := hsp2.2.1.watches; unfold ModeWatchesInv at h; rw [ite_eq_left hdm] at h; exact h)
+      hsub3 hdm F_cur (by
+          have h := hsp2.2.1.watches; unfold ModeWatchesInv at h; rw [ite_eq_left hdm] at h
+          exact h)
         l hl
     have hhdr3 : s1.core.arena[cref.toNat]'hcr0_lt = fullArenaHdr s3 cref.toNat := by
       unfold fullArenaHdr fullArenaHdrCore; dsimp only [s3, s2]

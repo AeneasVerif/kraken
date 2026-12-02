@@ -298,9 +298,12 @@ theorem addEntailedClause_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : F
     · intro r hr hsh; rw [hrefs, List.mem_append, List.mem_singleton] at hr; rcases hr with hr | rfl
       · have hr3 := (hw.arena.refs_wf r hr).1
         have hsh0 : (fullArenaHdrCore s.core r &&& 0x00800000#32) ≠ 0#32 := by
-          unfold fullArenaHdrCore at hsh ⊢; dsimp only [s'] at hsh; rwa [hhold_arena r (by omega)] at hsh
+          unfold fullArenaHdrCore at hsh ⊢; dsimp only [s'] at hsh; rwa [hhold_arena r (by
+              omega)] at hsh
         obtain ⟨t, ht1, ht2, hsent⟩ := hw.arena.shrk_term r hr hsh0
-        exact ⟨t, by rw [hold_sz r hr]; exact ht1, by dsimp only [s']; omega, by dsimp only [s']; rw [hhold_arena t ht2]; exact hsent⟩
+        exact ⟨t, by
+            rw [hold_sz r hr]; exact ht1, by
+              dsimp only [s']; omega, by dsimp only [s']; rw [hhold_arena t ht2]; exact hsent⟩
       · unfold fullArenaHdrCore at hsh; dsimp only [s'] at hsh; exact absurd hnew_noshrk hsh
     · intro r hr hng; rw [hrefs, List.mem_append, List.mem_singleton] at hr; rcases hr with hr | rfl
       · rw [hold_garb r hr] at hng; rw [hold_lits r hr]; exact hw.arena.lits_lt r hr hng

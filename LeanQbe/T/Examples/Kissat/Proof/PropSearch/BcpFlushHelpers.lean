@@ -1128,7 +1128,8 @@ theorem FlushWlpInv.step_true {F_cur : List (List Nat)} {st0 st st' : FullState}
           st.core.wstk[fullWatchOffCore st.core lit.toNat + j]?) ∧
       st'.core.wstk[fullWatchOffCore st'.core lit.toNat + fullWatchSizeCore st.core lit.toNat]? =
         some w0 ∧
-      st'.core.wstk[fullWatchOffCore st'.core lit.toNat + fullWatchSizeCore st.core lit.toNat + 1]? =
+      st'.core.wstk[fullWatchOffCore st'.core lit.toNat + fullWatchSizeCore st.core lit.toNat + 1]?
+        =
         some cref)
     (hdel_cur : DelayedWatchesOk st.core st.scratch.delayed dlen skip_lit) :
     FlushWlpInv F_cur st0 st' idx0 (idx + 1) dlen skip_lit := by

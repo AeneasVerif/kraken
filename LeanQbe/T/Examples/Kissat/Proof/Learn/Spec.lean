@@ -45,7 +45,8 @@ structure OneLitConflPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   on_2 : r = 2#64 → FullOtfsInvW c F0 F_cur s'
   on_0 : r = 0#64 → ∃ cut' ≤ s'.core.trail_end,
     FullCutInvW c F0 F_cur cut' s' ∧ 0 < s'.core.cur_level ∧
-    s'.core.cur_level ≤ s.core.cur_level ∧ FullConflictOkCut F_cur cut' s' ∧ (WatchLargePairs0 s.core → WatchLargePairs0 s'.core)
+    s'.core.cur_level ≤ s.core.cur_level ∧ FullConflictOkCut F_cur cut' s' ∧
+      (WatchLargePairs0 s.core → WatchLargePairs0 s'.core)
 
 /-- Precondition package for `kissat_learn_clause` (`7` fields). -/
 structure LearnClausePre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))

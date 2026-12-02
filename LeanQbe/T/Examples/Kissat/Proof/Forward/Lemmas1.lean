@@ -257,7 +257,8 @@ theorem fwd_shrink_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
         (ar_w.set (cref.toNat + 3 + sz.toNat - 1) 0xFFFFFFFF#32).length := by
       rw [List.length_set, hlen_w]; omega
     have har_eq : ar_fin =
-        (ar_w.set (cref.toNat + 3 + sz.toNat - 1) 0xFFFFFFFF#32).set cref.toNat (hdr ||| 0x00800000#32) :=
+        (ar_w.set (cref.toNat + 3 + sz.toNat - 1) 0xFFFFFFFF#32).set cref.toNat
+          (hdr ||| 0x00800000#32) :=
       ite_eq_left hsh0
     have hhdr_eq_fin : hdr_fin = hdr ||| 0x00800000#32 := ite_eq_left hsh0
     have hlen_s : ar_fin.length = c.arena_cap := by
@@ -275,7 +276,8 @@ theorem fwd_shrink_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
       apply List.ext_getElem
       · simp only [List.length_take, List.length_drop, hlen_s, hlen_w]
       · intro k hk1 hk2; simp only [List.getElem_take, List.getElem_drop]
-        have hk_lt : k < nsz.toNat := by simp only [List.length_take, List.length_drop] at hk1; omega
+        have hk_lt : k < nsz.toNat := by
+          simp only [List.length_take, List.length_drop] at hk1; omega
         have hopt := hsub k hk_lt
         rw [List.getElem?_eq_getElem (by rw [hlen_s]; omega),
           List.getElem?_eq_getElem (by rw [hlen_w]; omega)] at hopt
@@ -284,7 +286,8 @@ theorem fwd_shrink_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
       dsimp only [ar_w]; exact List.getElem?_set_self (by rw [List.length_set, harc_l]; omega)
     have hshr := fwd_denseInvW_of_shrink (arena' := ar_fin) hdw href hsz3 (by omega) hlen_s
       (by rw [hhdr_eq, ite_eq_left hsh0]; exact hhdr_s)
-      (by rw [har_eq, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]; exact hsrch_w)
+      (by rw [har_eq, List.getElem?_set_ne (by
+          omega), List.getElem?_set_ne (by omega)]; exact hsrch_w)
       (by rw [BitVec.ofNat_toNat]; exact hsz_s)
       (fun _ => ⟨by
         rw [har_eq, List.getElem?_set_ne (by omega), hsz_eq, List.getElem?_set_self hsent_ar],
@@ -298,7 +301,8 @@ theorem fwd_shrink_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
       (by rw [hlits_s]; exact htmp_lt) (by rw [hlits_s]; exact htmp_nd)
       (by rw [hlits_s]; exact htmp_ent)
     have hhdr_fin : hdr_fin = fullArenaHdr sx cref.toNat := by
-      unfold fullArenaHdr fullArenaHdrCore; dsimp only [sx]; rw [hhdr_eq_fin, hhdr_s, Option.getD_some]
+      unfold fullArenaHdr fullArenaHdrCore; dsimp only [sx]
+      rw [hhdr_eq_fin, hhdr_s, Option.getD_some]
     have hng_fin : fullArenaClauseGarb sx cref.toNat = false := by
       unfold fullArenaClauseGarb fullArenaClauseGarbCore
       change (fullArenaHdr sx cref.toNat &&& 0x00080000#32 != 0#32) = false
@@ -315,7 +319,8 @@ theorem fwd_shrink_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     have hhdr_eq_fin : hdr_fin = hdr := ite_eq_right hsh0
     have hshr := fwd_denseInvW_of_shrink (arena' := ar_fin) hdw href hsz3 (by omega)
       (by rw [har_eq]; exact hlen_w) (by rw [hhdr_eq, ite_eq_right hsh0, har_eq]; exact hhdr_w)
-      (by rw [har_eq]; dsimp only [ar_w]; exact List.getElem?_set_self (by rw [List.length_set, harc_l]; omega))
+      (by rw [har_eq]; dsimp only [ar_w]; exact List.getElem?_set_self (by
+          rw [List.length_set, harc_l]; omega))
       (by rw [BitVec.ofNat_toNat, har_eq]; exact hsz_w)
       (fun h => absurd (by rw [← hhdr_eq]; exact h) hsh0)
       (fun _ idx hi1 hi2 => by rw [har_eq]; exact hpad_w idx hi1 (by omega))
@@ -323,12 +328,14 @@ theorem fwd_shrink_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
       (by rw [har_eq, hlits_w]; exact htmp_lt) (by rw [har_eq, hlits_w]; exact htmp_nd)
       (by rw [har_eq, hlits_w]; exact htmp_ent)
     have hhdr_fin : hdr_fin = fullArenaHdr sx cref.toNat := by
-      unfold fullArenaHdr fullArenaHdrCore; dsimp only [sx]; rw [hhdr_eq_fin, har_eq, hhdr_w, Option.getD_some]
+      unfold fullArenaHdr fullArenaHdrCore; dsimp only [sx]
+      rw [hhdr_eq_fin, har_eq, hhdr_w, Option.getD_some]
     have hng_fin : fullArenaClauseGarb sx cref.toNat = false := by
       unfold fullArenaClauseGarb fullArenaClauseGarbCore
       change (fullArenaHdr sx cref.toNat &&& 0x00080000#32 != 0#32) = false
       rwa [← hhdr_fin, hhdr_eq_fin]
-    exact ⟨hshr.1, hshr.2, hhdr_fin, by unfold fullArenaClauseSizeCore; dsimp only [sx]; rw [har_eq, hsz_w]; rfl, hng_fin⟩
+    exact ⟨hshr.1, hshr.2, hhdr_fin, by
+        unfold fullArenaClauseSizeCore; dsimp only [sx]; rw [har_eq, hsz_w]; rfl, hng_fin⟩
 
 theorem fwd_nsz2_garb_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s_b : FullState} (hdw_b : FullDenseInvW c F0 F_cur s_b) {cref sz hdr : BitVec 32}

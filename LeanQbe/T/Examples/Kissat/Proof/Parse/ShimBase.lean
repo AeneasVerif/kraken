@@ -552,6 +552,8 @@ public theorem parseSparseInvW_of_legacy {c : FullCfg} {F_abs : CNF Nat}
   obtain ⟨hlen_s, hw_s, ⟨hmrk_s, hlm_s⟩, hnd_s, ⟨hll_s, hext_s⟩, hdm_s⟩ := hinv
   have hcok_n := Proof.Dense.Shim.coreWitnessInv_of_legacy hlen_s hw_s
   rw [hhdr] at hcok_n
+  have hwat_n := Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen_s hw_s.bcp_ok
+  rw [hhdr] at hwat_n
   have hcongr := Proof.Dense.Shim.coreWitnessInv_congr_vals
     (hin .values (by decide)).symm (hin .level (by decide)).symm
     (hin .reason (by decide)).symm (hin .trail (by decide)).symm
@@ -575,6 +577,8 @@ public theorem parseSparseInvW_of_legacy {c : FullCfg} {F_abs : CNF Nat}
   have hll : vs.last_learned = s.scratch.last_learned := (hin .last_learned (by decide)).symm
   exact
     { witness := hcongr
+      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hwat_n rfl rfl rfl rfl
+        har (hin .watch_vec (by decide)).symm (hin .watch_stk (by decide)).symm
       cur_level_zero := hcl_zero
       marks_clear :=
         ⟨fun v hv => by rw [hmrk]; exact hmrk_s v (hmv_eq ▸ hv),
@@ -621,7 +625,11 @@ public theorem parseSparseInvW_to_legacy {c : FullCfg} {F_abs : CNF Nat}
   have hll : s.scratch.last_learned = vs.last_learned := hin .last_learned (by decide)
   have hdm : s.core.dense_mode = 0#64 := by
     have := hinv.dense_zero; rwa [← hhdr] at this
-  refine ⟨hlen, Proof.Dense.Shim.coreWitnessInv_to_legacy hlen hcl_s hfd_ok hcore_vs,
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s) (toArrVals s) := by
+    have h1 := Proofs.Dense.denseWatchLargeOk_congr hinv.watch_ok rfl rfl rfl rfl
+      (hin .arena (by decide)) (hin .watch_vec (by decide)) (hin .watch_stk (by decide))
+    rwa [← hhdr] at h1
+  refine ⟨hlen, Proof.Dense.Shim.coreWitnessInv_to_legacy hlen hcl_s hfd_ok hcore_vs hwat_s,
     ⟨fun v hv => by rw [hmrk]; exact hinv.marks_clear.1 v (hmv_eq.symm ▸ hv),
      fun l hl => by rw [hlm]; exact hinv.marks_clear.2 l (hmv_eq.symm ▸ hl)⟩,
     Proof.Dense.Shim.arenaVarsNodup_to_legacy (by rw [← hal_eq, har]; exact hinv.arena_nodup),

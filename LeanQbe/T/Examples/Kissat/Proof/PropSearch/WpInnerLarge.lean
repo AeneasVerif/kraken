@@ -872,11 +872,13 @@ private theorem s13_nodup_repl_ne {k : FullCoreState} {cref ri : Nat} {l0 l1 rep
       xs[i]'(hlen ▸ hi) = (k.arena[cref + 3 + i]'(by omega)).toNat / 2 := fun i hi => by
     simp [xs, List.getElem_map, List.getElem_take, List.getElem_drop]
   have h_l0_x : xs[0]'(hlen ▸ by omega) = l0.toNat / 2 := by
-    rw [hget 0 (by omega)]; have := List.getElem?_eq_getElem (by omega : cref + 3 + 0 < k.arena.length)
+    rw [hget 0 (by
+        omega)]; have := List.getElem?_eq_getElem (by omega : cref + 3 + 0 < k.arena.length)
     have h0' : some (k.arena[cref + 3 + 0]'(by omega)) = some l0 := this.symm.trans hl0
     rw [Option.some.inj h0']
   have h_l1_x : xs[1]'(hlen ▸ by omega) = l1.toNat / 2 := by
-    rw [hget 1 (by omega)]; have := List.getElem?_eq_getElem (by omega : cref + 3 + 1 < k.arena.length)
+    rw [hget 1 (by
+        omega)]; have := List.getElem?_eq_getElem (by omega : cref + 3 + 1 < k.arena.length)
     have h1' : some (k.arena[cref + 3 + 1]'(by omega)) = some l1 := this.symm.trans hl1
     rw [Option.some.inj h1']
   have h_ri_x : xs[ri]'(hlen ▸ hri_lt) = repl.toNat / 2 := by
@@ -1231,7 +1233,8 @@ theorem s13_lp_repl_del_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : Full
       have ⟨hst3_nodup, hst3_pwlp, hst3_rwlp, hst3_owlp, har_ne⟩ :=
         s13_unswapped_ar_wlp (st3 := st3) hpi1 rfl rfl rfl rfl hperm3 hcref_ref hcref_ng hcsz3
           hri_ge2 hri_lt hl0 hl1 hnl_or hoth hcr_not_pref hcr_not_rem har3_0
-      have hdp3 : Spec.DelayedWatchesPairsOk st3.core s_pi.scratch.delayed 0 dlen not_lit.toNat := by
+      have hdp3 : Spec.DelayedWatchesPairsOk st3.core s_pi.scratch.delayed 0 dlen not_lit.toNat :=
+        by
         refine ⟨hdp_ok.1, fun j hj1 hj2 => ?_⟩
         obtain ⟨hw0_j, hne_j, hnot_j, hslot_j⟩ := hdp_ok.2 j hj1 hj2
         refine ⟨hw0_j, hne_j, hnot_j, fun hng => ?_⟩

@@ -336,7 +336,8 @@ public theorem pushWatchSpec_xfree : Spec.XFree pushWatchSpec := by xfree
           SparseWatchSlicesInv F_cur h' ar wvec' wstk' ∧
           (∀ l < 2 * h.cur_vars.toNat,
             (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)).Sublist
-              (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) ∧
+              (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+                (watchSize vs.watch_vec l))) ∧
           (_lit.toNat < 2 * h.cur_vars.toNat → (_cref &&& 0xC0000000#32) = 0#32 →
             ((arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec _lit.toNat)
                 (watchSize vs.watch_vec _lit.toNat)).map (·.2.toNat)).Nodup →

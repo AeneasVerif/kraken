@@ -801,7 +801,8 @@ public theorem swapCl_preserves_learnCutCore {F0 : CNF Nat} {F_cur : List (List 
     have hc4_lt : cref + 4 < lits.length := by omega
     rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;>
       rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl
-    · simp [arena', li, lj, List.getElem?_set_self hc3_lt, List.getElem?_set_ne (by omega : cref + 3 ≠ cref + 4)]
+    · simp [arena', li, lj, List.getElem?_set_self hc3_lt, List.getElem?_set_ne (by
+          omega : cref + 3 ≠ cref + 4)]
     · have hc3_4 : cref + 3 ≠ cref + 4 := by omega
       have hne' : cref + 3 + 0 ≠ cref + 3 + 1 := by omega
       have ha3 : arena'[cref + 3]? = some lj := by
@@ -815,14 +816,17 @@ public theorem swapCl_preserves_learnCutCore {F0 : CNF Nat} {F_cur : List (List 
       have ha4 : arena'[cref + 4]? = some lj := by
         dsimp only [arena']; rw [List.getElem?_set_ne hne'.symm, List.getElem?_set_self hc4_lt]
       rw [ha3, ha4, Option.getD_some, Option.getD_some]; exact Or.comm
-    · simp [arena', li, lj, List.getElem?_set_self hc4_lt, List.getElem?_set_ne (by omega : cref + 4 ≠ cref + 3)]
+    · simp [arena', li, lj, List.getElem?_set_self hc4_lt, List.getElem?_set_ne (by
+          omega : cref + 4 ≠ cref + 3)]
   have hlp_pres : ∀ (oom0 : BitVec 64),
       (∀ l < 2 * h.cur_vars.toNat,
         arenaWatchLargePairsOk (arenaClauseRefs h lits) lits oom0 h.cur_vars.toNat l
-          (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) →
+          (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l)))
+            →
       ∀ l < 2 * h.cur_vars.toNat,
         arenaWatchLargePairsOk (arenaClauseRefs h arena') arena' oom0 h.cur_vars.toNat l
-          (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l)) := by
+          (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+            (watchSize vs.watch_vec l)) := by
     intro oom0 hprev l hl
     obtain ⟨hnd, hall⟩ := hprev l hl
     refine ⟨hnd, fun pr hmem => ?_⟩
@@ -830,7 +834,8 @@ public theorem swapCl_preserves_learnCutCore {F0 : CNF Nat} {F_cur : List (List 
     refine ⟨h1, hrefs ▸ h2, fun ho hng => ?_⟩
     by_cases hrc : pr.2.toNat = cref
     · have hng0 : ((lits[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
-        rw [hrc]; have := hng_c; unfold arenaClauseGarb arenaHdr at this; rw [hrc] at hng; rwa [← this]
+        rw [hrc]; have := hng_c; unfold arenaClauseGarb arenaHdr at this; rw [hrc] at hng
+        rwa [← this]
       rw [hrc] at hng ⊢
       exact (hslot_swap l).mpr (by simpa [hrc] using h3 ho hng0)
     · have ho' := hother _ h2 hrc
@@ -840,10 +845,14 @@ public theorem swapCl_preserves_learnCutCore {F0 : CNF Nat} {F_cur : List (List 
           arena'[pr.2.toNat + 4]? = lits[pr.2.toNat + 4]? := by
         rcases hdisj_or _ h2 hrc with _ | _
         · have hr3 := (hw.arena.refs_wf _ h2).2.1
-          exact ⟨by dsimp [arena']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)],
-            by dsimp [arena']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]⟩
-        · exact ⟨by dsimp [arena']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)],
-            by dsimp [arena']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]⟩
+          exact ⟨by
+              dsimp [arena']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)],
+            by dsimp [arena']; rw [List.getElem?_set_ne (by
+                omega), List.getElem?_set_ne (by omega)]⟩
+        · exact ⟨by
+              dsimp [arena']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)],
+            by dsimp [arena']; rw [List.getElem?_set_ne (by
+                omega), List.getElem?_set_ne (by omega)]⟩
       rw [ha_eq.1, ha_eq.2]; exact h3 ho hng0
   have hwat' : SparseWatchesInv F_cur h arena' vs.watch_vec vs.watch_stk :=
     ⟨hslices.bounds, hslices.pos_off, hslices.disjoint, hslices.no_sentinel, hslices.slices,

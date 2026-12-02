@@ -766,9 +766,11 @@ theorem walk_call_backtrack_m6 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   have hsp := hinv.sparse; obtain ⟨F_cur, hw⟩ := hsp.1.witness
   have hcl_lt : s.core.cur_level < 2 ^ 64 := by
     have hmxc := c.hmaxv; unfold dimacsBound at hmxc
-    have := hw.cur_level_le; have := hsp.lengths.core_ok.trail_end_le; have := hsp.lengths.core_ok.cur_vars_le; omega
+    have := hw.cur_level_le; have := hsp.lengths.core_ok.trail_end_le
+    have := hsp.lengths.core_ok.cur_vars_le; omega
   have htlvl_lt : tlvl.toNat < s.core.cur_level → tlvl.toNat < c.max_vars := fun hlt => by
-    have := hw.cur_level_le; have := hsp.lengths.core_ok.trail_end_le; have := hsp.lengths.core_ok.cur_vars_le; omega
+    have := hw.cur_level_le; have := hsp.lengths.core_ok.trail_end_le
+    have := hsp.lengths.core_ok.cur_vars_le; omega
   refine hBt _ _ _ _
     ⟨c, s, _, rfl, hsp.lengths, hcl_lt, htlvl_lt, hw.trail_lits_lt,
       fullM6HdrMem_focus_full hm, fun vals' lvl' rsns' trl' tp' te' prop' cl' unass' sc' m'

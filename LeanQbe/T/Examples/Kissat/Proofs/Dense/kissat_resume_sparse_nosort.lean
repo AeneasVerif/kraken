@@ -257,9 +257,11 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                         ftactic =>
                           refine wp_call_of_spec _ _ (hProp _ m3 _ X ?_)
                           dsimp only [searchPropagateL0SpecWith, vals, Arg.val]
-                          refine ⟨h3, F0, F_curL, extL, vs2, R, hm6gL, hb3, hm6c3, hlen3, hw3, hwat3,
+                          refine ⟨h3, F0, F_curL, extL, vs2, R, hm6gL, hb3, hm6c3, hlen3, hw3,
+                            hwat3,
                             hnd3, hll3, hdm3, hm3, ?_⟩
-                          intro pr h4 ext4 vs4 m4 hm6g4 hm6r4 hfr4 hb4 hlen4 hw4 hwat4 hnd4 hll4 hdm4
+                          intro pr h4 ext4 vs4 m4 hm6g4 hm6r4 hfr4 hb4 hlen4 hw4 hwat4 hnd4 hll4
+                            hdm4
                             hte4 hfl4 hpr hpr1 hm4
                           have hfr04 := hHFr.trans hfr3 hfr4
                           have hm6r04 := hExtTrans hm6rL hm6r4

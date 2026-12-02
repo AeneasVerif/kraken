@@ -234,7 +234,8 @@ def fullAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var, 
         s'.LengthsOk c → FullWitnessCutInv c F0 F_cur cut s'.core → FullArenaVarsNodup s' →
         fullArenaClauseRefs s' = fullArenaClauseRefs s →
         (∀ r ∈ fullArenaClauseRefs s, fullArenaClauseLits s' r = fullArenaClauseLits s r ∧
-          ((old_ctype = 2#64 → r ≠ old_cref.toNat) → fullArenaClauseGarb s' r = fullArenaClauseGarb s r) ∧
+          ((old_ctype = 2#64 → r ≠ old_cref.toNat) →
+            fullArenaClauseGarb s' r = fullArenaClauseGarb s r) ∧
           (fullArenaClauseGarb s' r = false → fullArenaClauseGarb s r = false)) →
         (FullMem c s' ⋆ R) m' → Q () m'
 

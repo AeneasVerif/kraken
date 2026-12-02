@@ -283,8 +283,9 @@ public theorem assignUnitSpec_xfree : Spec.XFree assignUnitSpec := by xfree
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ DenseM6CapBounds h ∧ ArrLensOk h sparseCollectArrs vs ∧
       Level0WitnessInv F0 F_cur h vs ∧
-      (DenseWatchLargeOk h vs ∨ DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-        vs.arena vs.watch_vec vs.watch_stk) ∧
+      (DenseWatchLargeOk (h.set_oom 1#64) vs ∨
+        DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+          vs.arena vs.watch_vec vs.watch_stk) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h sparseCollectArrs vs ⋆ R) m ∧
@@ -311,8 +312,9 @@ public theorem sparseCollectSpec_xfree : Spec.XFree sparseCollectSpec := by xfre
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ DenseM6CapBounds h ∧ ArrLensOk h resumeSparseArrs vs ∧
       Level0WitnessInv F0 F_cur h vs ∧
-      (DenseWatchLargeOk h vs ∨ DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-        vs.arena vs.watch_vec vs.watch_stk) ∧
+      (DenseWatchLargeOk h vs ∨
+        DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+          vs.arena vs.watch_vec vs.watch_stk) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.dense_mode = 0#64 ∧
@@ -338,8 +340,9 @@ public theorem sparseCollectSpec_xfree : Spec.XFree sparseCollectSpec := by xfre
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ DenseM6CapBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧
-      (DenseWatchLargeOk h vs ∨ DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-        vs.arena vs.watch_vec vs.watch_stk) ∧
+      (DenseWatchLargeOk h vs ∨
+        DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+          vs.arena vs.watch_vec vs.watch_stk) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
@@ -510,7 +513,8 @@ public theorem flushTrailSpec_xfree : Spec.XFree flushTrailSpec := by xfree
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧ h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧ h.cur_level = 0#64 ∧
+        h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
@@ -563,7 +567,8 @@ public theorem sparseCollectL0SpecWith_of_spec :
   rw [hfilt] at hm
   simp only [denseEmpFrame, sep_emp, sep_assoc] at hm
   refine ⟨h, F0, F_cur, vs, ArrSet h [.delayed] vs ⋆ R, hb, hm6,
-    arrLensOk_mono sparseCollectArrs_sub_resume hlen, hw, hw_src, hnd, hdm,
+    arrLensOk_mono sparseCollectArrs_sub_resume hlen, hw,
+    hw_src.imp denseWatchLargeOk_set_oom id, hnd, hdm,
     by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' vs' m' hfr hb' hlen' hw' hwat' hnd' hll' hdm' hfl' hte' hr hr1 hr2 hm'
   let vs'' : ArrVals := { vs' with delayed := vs.delayed }
@@ -580,7 +585,8 @@ public theorem sparseCollectL0SpecWith_of_spec :
       rw [he, expectedArrLen_congr_hdr hfr.cfg]; exact hlen a ha
   have hw'' : Level0WitnessInv F0 F_cur h' vs'' := { hw' with arena := hw'.arena }
   have hwat'' : DenseWatchLargeOk h' vs'' := hwat'
-  refine hQ r h' vs'' m' hfr hb' hlen'' hw'' hwat'' hnd' hll' hdm' hfl' (fun _ => hte') hr hr1 hr2 ?_
+  refine hQ r h' vs'' m' hfr hb' hlen'' hw'' hwat'' hnd' hll' hdm' hfl' (fun _ =>
+    hte') hr hr1 hr2 ?_
   rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs'')
     sparseCollectArrs sparseCollectArrs_sub_resume resumeSparseArrs_nodup sparseCollectArrs_nodup,
     hfilt, hsc_eq, hdel_eq]
@@ -601,7 +607,8 @@ public theorem sparseCollectCoreSpecWith_of_spec :
   refine ⟨h, F0, F_cur, vs,
     ArrSet h [.frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score,
       .delayed] vs ⋆ R,
-    hb, hm6, arrLensOk_mono sparseCollectArrs_sub_enter hlen, hw.toLevel0 hl0, hw_src, hnd, hdm,
+    hb, hm6, arrLensOk_mono sparseCollectArrs_sub_enter hlen, hw.toLevel0 hl0,
+    hw_src.imp denseWatchLargeOk_set_oom id, hnd, hdm,
     by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' vs' m' hfr hb' hlen' hw' hwat' hnd' hll' hdm' hfl' hte' hr _ hr2 hm'
   let vs'' : ArrVals :=
@@ -674,7 +681,8 @@ public theorem searchPropagateL0SpecWith_of_spec :
     rw [halen']; exact arenaPermEq_pres_lastLearned hperm' hll
   have hw'' : Level0WitnessInv F0 F_cur h' vs'' := { hw' with arena := hw'.arena }
   have hwat'' : DenseWatchLargeOk h' vs'' := hwat'
-  refine hQ r h' ext' vs'' m' hm6g' hm6r' hfr hb' hlen'' hw'' hwat'' hnd' hll' hdm' hte' hfl' hr hr1 ?_
+  refine hQ r h' ext' vs'' m' hm6g' hm6r' hfr hb' hlen'' hw'' hwat'' hnd' hll' hdm' hte' hfl' hr
+    hr1 ?_
   rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs'')
     propSearchArrs propSearchArrs_sub_resume resumeSparseArrs_nodup propSearchArrs_nodup,
     hfilt, hps_eq, hrest_eq]
@@ -754,7 +762,8 @@ public theorem searchPropagateCoreSpecWith_of_spec :
       WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
         vs.arena vs.watch_vec vs.watch_stk ∧
       (∀ l < 2 * h.cur_vars.toNat,
-        arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) ∧
+        arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) =
+          []) ∧
       (Eq (h.At hp) ⋆ ArrSet h watchLargeArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (oom' wlen' wusable' : BitVec 64) (ar' wvec' wstk' wsort' : List (BitVec 32))
         (m' : Mem 64),
@@ -766,7 +775,8 @@ public theorem searchPropagateCoreSpecWith_of_spec :
         WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →
         (h'.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
           arenaWatchLargePairsOk (arenaClauseRefs ar' h.arena_len.toNat) ar' oom'
-            h.cur_vars.toNat l (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l))) →
+            h.cur_vars.toNat l (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)))
+              →
         ArenaPermEq h.arena_len.toNat vs.arena ar' →
         (Eq (h'.At hp) ⋆ ArrSet h' watchLargeArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q () m'

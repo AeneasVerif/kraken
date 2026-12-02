@@ -635,12 +635,14 @@ private theorem s13_ovf_flush_pi {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
       (watchLargePairs sem_p.core.wstk off_o.toNat (q_p.toNat - off_o.toNat)).map (·.2.toNat))
     (hcr_not_rem_p : ovf_cr_p.toNat ∉
       (watchLargePairs sem_p.core.wstk p_p.toNat (end_o.toNat - p_p.toNat)).map (·.2.toNat))
-    (hlen_f : sem_f.LengthsOk c) (hnw_f : FullWitnessInv c F0 F_cur (withEmptyWatchesCore c sem_f.core))
+    (hlen_f : sem_f.LengthsOk c)
+      (hnw_f : FullWitnessInv c F0 F_cur (withEmptyWatchesCore c sem_f.core))
     (hag_f : AgreesExcept propLitCoreMask s_base.core sem_f.core)
     (htr_f : FullTrailExt s_base.core sem_f.core)
     (hrsns_f : FullTrailRsnsPres s_base.core sem_f.core)
     (hperm_f : FullArenaPermEq s_base.core sem_f.core)
-    (hcv_f : sem_f.core.cur_vars = sem_p.core.cur_vars) (hvals_f : sem_f.core.vals = sem_p.core.vals)
+    (hcv_f : sem_f.core.cur_vars = sem_p.core.cur_vars)
+      (hvals_f : sem_f.core.vals = sem_p.core.vals)
     (har_f : sem_f.core.arena = sem_p.core.arena)
     (halen_f : sem_f.core.arena_len = sem_p.core.arena_len)
     (hsc_f : sem_f.scratch = { { s_base with scratch := { s_base.scratch with
@@ -1277,6 +1279,32 @@ abbrev s13OvfTup (isBeyond : Bool)
       xs.2.2.2.2.2.2.2.2.2.2.2.2.1, ())
   | false => xs
 
+private theorem s13_post_lp_hwlp_f {s_disk sem_f : FullState} {not_lit : BitVec 32}
+    (hwlp_fp' : ∀ l < 2 * (fastPropMem s_disk sem_f).core.cur_vars, l ≠ not_lit.toNat →
+      WatchLargePairsOk { (fastPropMem s_disk sem_f).core with oom := 0#64 } l
+        (watchLargePairs (fastPropMem s_disk sem_f).core.wstk
+          (fullWatchOffCore (fastPropMem s_disk sem_f).core l)
+          (fullWatchSizeCore (fastPropMem s_disk sem_f).core l))) :
+    ∀ l < 2 * sem_f.core.cur_vars, l ≠ not_lit.toNat →
+      WatchLargePairsOk { sem_f.core with oom := 0#64 } l
+        (watchLargePairs sem_f.core.wstk (fullWatchOffCore sem_f.core l)
+          (fullWatchSizeCore sem_f.core l)) := fun l hl hne => by
+  have hl_fp : l < 2 * (fastPropMem s_disk sem_f).core.cur_vars := by
+    simpa only [fastPropMem_cur_vars] using hl
+  have h0 := hwlp_fp' l hl_fp hne
+  have hweq : watchLargePairs sem_f.core.wstk (fullWatchOffCore sem_f.core l)
+        (fullWatchSizeCore sem_f.core l) =
+      watchLargePairs (fastPropMem s_disk sem_f).core.wstk
+        (fullWatchOffCore (fastPropMem s_disk sem_f).core l)
+        (fullWatchSizeCore (fastPropMem s_disk sem_f).core l) := by
+    simp only [fullWatchOffCore, fullWatchSizeCore, fastPropMem_wvec, fastPropMem_wstk]
+  rw [hweq]
+  exact watchLargePairsOk_congr h0 (fastPropMem_cur_vars s_disk sem_f).symm
+    (fun r hr => by
+      simpa [fullArenaClauseRefsCore, fastPropMem_arena, fastPropMem_arena_len] using hr)
+    (fun r _ => by simp [fullArenaClauseGarbCore, fullArenaHdrCore, fastPropMem_arena])
+    (fun pr hmem hng => by simpa [fastPropMem_arena] using (h0.2 pr hmem).2.2 rfl hng)
+
 theorem s13_post_lp_ovf_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s s_disk s_base sem sem_o sem_p : FullState}
     {not_lit ovf_rw_p ovf_oth_p ovf_cr_p : BitVec 32}
@@ -1656,33 +1684,14 @@ theorem s13_post_lp_ovf_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF 
               (watchLargePairs st_fp.core.wstk (fullWatchOffCore st_fp.core l)
                 (fullWatchSizeCore st_fp.core l)) := hwlp_fp
         rw [hfp_eq] at hwlp_fp'
-        have hwlp_f : ∀ l < 2 * sem_f.core.cur_vars, l ≠ not_lit.toNat →
-            WatchLargePairsOk { sem_f.core with oom := 0#64 } l
-              (watchLargePairs sem_f.core.wstk (fullWatchOffCore sem_f.core l)
-                (fullWatchSizeCore sem_f.core l)) := fun l hl hne => by
-          have hl_fp : l < 2 * (fastPropMem s_disk sem_f).core.cur_vars := by
-            simpa only [fastPropMem_cur_vars] using hl
-          have h0 := hwlp_fp' l hl_fp hne
-          have hweq : watchLargePairs sem_f.core.wstk (fullWatchOffCore sem_f.core l)
-                (fullWatchSizeCore sem_f.core l) =
-              watchLargePairs (fastPropMem s_disk sem_f).core.wstk
-                (fullWatchOffCore (fastPropMem s_disk sem_f).core l)
-                (fullWatchSizeCore (fastPropMem s_disk sem_f).core l) := by
-            simp only [sem_f, fullWatchOffCore, fullWatchSizeCore, fastPropMem_wvec,
-              fastPropMem_wstk]
-          rw [hweq]
-          exact watchLargePairsOk_congr h0 (fastPropMem_cur_vars s_disk sem_f).symm
-            (fun r hr => by
-              simpa [fullArenaClauseRefsCore, fastPropMem_arena, fastPropMem_arena_len] using hr)
-            (fun r _ => by simp [fullArenaClauseGarbCore, fullArenaHdrCore, fastPropMem_arena])
-            (fun pr hmem hng => by
-              simpa [sem_f, fastPropMem_arena] using (h0.2 pr hmem).2.2 rfl hng)
+        have hwlp_f := s13_post_lp_hwlp_f hwlp_fp'
         have hskip_f : fullWatchSizeCore sem_f.core not_lit.toNat =
             fullWatchSizeCore sem_p.core not_lit.toNat ∧
           ∀ j < fullWatchSizeCore sem_p.core not_lit.toNat,
             sem_f.core.wstk[fullWatchOffCore sem_f.core not_lit.toNat + j]? =
               sem_p.core.wstk[fullWatchOffCore sem_p.core not_lit.toNat + j]? := by
-          simpa only [sem_f, fullWatchSizeCore, fullWatchOffCore, fastPropMem_wvec, fastPropMem_wstk]
+          simpa only [sem_f, fullWatchSizeCore, fullWatchOffCore, fastPropMem_wvec,
+            fastPropMem_wstk]
             using hskip' (by rw [fastPropMem_cur_vars]; exact hnot_lt)
         exact hJf (0#64, fok, ()) mf1 ⟨sem_f, rfl, hlen_f, hlay_f,
           fullWitnessInv_nw_congr hlen_f.core_ok.cur_vars_le hpi_p.nw

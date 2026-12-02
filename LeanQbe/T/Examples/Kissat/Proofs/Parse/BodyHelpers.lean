@@ -27,6 +27,7 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Parse
 open Kraken.Bedrock2.Test
@@ -185,10 +186,19 @@ public theorem arrLensOk_set_frame_dec {h : FullHdr} {vs : ArrVals} (hl : ArrLen
   | _ => exact hl _ ha
 
 public theorem parseSparseInvW_set_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hsp : ParseSparseInvW F0 F_cur h vs) (o : BitVec 64) :
+    {h : FullHdr} {vs : ArrVals} (hsp : ParseSparseInvW F0 F_cur h vs) (o : BitVec 64)
+    (ho : o = 0#64 → h.oom = 0#64) :
     ParseSparseInvW F0 F_cur (h.set_oom o) vs :=
   { hsp with
     witness := coreWitnessInv_congr_hdr hsp.witness rfl rfl rfl rfl rfl rfl rfl
+    watch_ok := fun hdm' l hl => by
+      by_cases ho0 : o = 0#64
+      · exact (Proofs.Dense.denseWatchLargeOk_congr (h' := h.set_oom o) hsp.watch_ok
+          rfl rfl rfl (ho0.trans (ho ho0).symm) rfl rfl rfl) hdm' l hl
+      · have hso := (Proofs.Dense.denseWatchLargeOk_set_oom hsp.watch_ok) hdm' l hl
+        exact ⟨hso.1, fun pr hpr =>
+          ⟨(hso.2 pr hpr).1, (hso.2 pr hpr).2.1,
+            fun h0 => absurd h0 (by simpa [FullHdr.set_oom] using ho0)⟩⟩
     cur_level_zero := hsp.cur_level_zero }
 
 public theorem parseSparseInvW_set_fuel_ticks {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -196,6 +206,7 @@ public theorem parseSparseInvW_set_fuel_ticks {F0 : CNF Nat} {F_cur : List (List
     ParseSparseInvW F0 F_cur ((h.set_fuel f).set_search_ticks st) vs :=
   { hsp with
     witness := coreWitnessInv_congr_hdr hsp.witness rfl rfl rfl rfl rfl rfl rfl
+    watch_ok := Proofs.Dense.denseWatchLargeOk_congr hsp.watch_ok rfl rfl rfl rfl rfl rfl rfl
     cur_level_zero := hsp.cur_level_zero }
 
 public theorem parseSparseInvW_vals_zero_of_te0 {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -275,9 +286,11 @@ public theorem parseSparseInvW_tumble_init_any {F0 : CNF Nat} {F_cur : List (Lis
         subst h1 h2; exact Nat.le_refl _
       frame_trail_before_lt := fun _ h1 hL => by omega
       reason_inv := fun _ hi => by omega
-      reason_lit_mem := fun _ hi => by omega }
+      reason_lit_mem := fun _ hi => by omega
+      srch_ok := fun r hr => by simp [arenaClauseRefs, arenaScanRefs, hal0] at hr }
   exact
     { witness := hw'
+      watch_ok := fun _ l hl => by rw [hcv0] at hl; omega
       cur_level_zero := hsp.cur_level_zero
       marks_clear := hsp.marks_clear
       arena_nodup := fun r hr => by simp [arenaClauseRefs, arenaScanRefs, hal0] at hr
@@ -350,9 +363,20 @@ public theorem parseSparseInvW_tumble_init_false {F_cur : List (List Nat)}
       frame_trail_mono := hsp1.witness.frame_trail_mono
       frame_trail_before_lt := hsp1.witness.frame_trail_before_lt
       reason_inv := fun _ hi => by omega
-      reason_lit_mem := fun _ hi => by omega }
+      reason_lit_mem := fun _ hi => by omega
+      srch_ok := fun r hr => by simp [arenaClauseRefs, arenaScanRefs, hal_h] at hr }
   exact
     { witness := hw'
+      watch_ok := fun _ l hl => by
+        have h2l1 : 2 * l + 1 < 4 * h.max_vars.toNat := by omega
+        have hsz0 : watchSize vs'.watch_vec l = 0 := by
+          change watchSize vs.watch_vec l = 0
+          simp [watchSize, hwv, h2l1]
+        change arenaWatchLargePairsOk _ _ _ _ _
+          (arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
+            (watchSize vs'.watch_vec l))
+        rw [hsz0]
+        exact ⟨List.nodup_nil, fun _ h => nomatch h⟩
       cur_level_zero := hsp1.cur_level_zero
       marks_clear := hsp1.marks_clear
       arena_nodup := hsp1.arena_nodup
@@ -377,6 +401,10 @@ public theorem parseSparseInvW_of_propSearch {F0 : CNF Nat} {F_cur : List (List 
       (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st')
       (propSearchVs vs vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk'
         wsort' delayed'))
+    (hwat' : DenseWatchLargeOk
+      (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st')
+      (propSearchVs vs vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk'
+        wsort' delayed'))
     (hperm : ArenaPermEq h.arena_len.toNat vs.arena arena') :
     ParseSparseInvW F0 F_cur
       (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st')
@@ -384,6 +412,7 @@ public theorem parseSparseInvW_of_propSearch {F0 : CNF Nat} {F_cur : List (List 
         wsort' delayed') := by
   refine
     { witness := hcw'
+      watch_ok := hwat'
       cur_level_zero := hsp.cur_level_zero
       marks_clear := hsp.marks_clear
       arena_nodup := fun r hr hng => by
@@ -856,8 +885,14 @@ public theorem parseSparseInvW_congr_not_tf {F0 : CNF Nat} {F_cur : List (List N
   have hmk : vs'.mark = vs.mark := hntf .mark (by decide) (by decide)
   have hlm : vs'.lit_mark = vs.lit_mark := hntf .lit_mark (by decide) (by decide)
   have har : vs'.arena = vs.arena := hntf .arena (by decide) (by decide)
+  have hwv : vs'.watch_vec = vs.watch_vec := hntf .watch_vec (by decide) (by decide)
+  have hws : vs'.watch_stk = vs.watch_stk := hntf .watch_stk (by decide) (by decide)
   have hll : vs'.last_learned = vs.last_learned := hntf .last_learned (by decide) (by decide)
-  exact ⟨hcw, hsp.cur_level_zero, by simpa [hmk, hlm] using hsp.marks_clear,
+  have hwat : DenseWatchLargeOk h vs' :=
+    Proofs.Dense.denseWatchLargeOk_congr
+      (vs := { vs with frame_dec := vs'.frame_dec, extend_stk := vs'.extend_stk })
+      (vs' := vs') hsp.watch_ok rfl rfl rfl rfl har hwv hws
+  exact ⟨hcw, hwat, hsp.cur_level_zero, by simpa [hmk, hlm] using hsp.marks_clear,
     by simpa [har] using hsp.arena_nodup, by simpa [har, hll] using hsp.last_learned,
     hsp.extend_len_le, hsp.dense_zero⟩
 

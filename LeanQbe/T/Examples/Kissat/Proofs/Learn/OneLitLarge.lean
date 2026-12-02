@@ -584,10 +584,12 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                         Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 32)] at hg1
                       exact hg1
                     obtain ⟨_, _, hsz_p, hsame_p, hw0_p, hw1_p⟩ := hT hok_t
-                    obtain ⟨hsl_sw, hsrch_sw, hrefs_sw, hsz_sw, hng_sw, hperm_sw, hother_sw, hbuild_sw⟩ :=
+                    obtain ⟨hsl_sw, hsrch_sw, hrefs_sw, hsz_sw, hng_sw, hperm_sw, hother_sw,
+                      hbuild_sw⟩ :=
                       swapCl_preserves_slices_parts (i := pos_n) (j := hp_n)
                         (by rw [hwd.len.arena_len_arr]; exact hwd.len.arena_len_le) hw_cut_d
-                        hcref_d (by rw [hwd.ar_eq, hpi.sz]; omega) (by rw [hwd.ar_eq, hpi.sz]; exact hhp_lt)
+                        hcref_d (by
+                            rw [hwd.ar_eq, hpi.sz]; omega) (by rw [hwd.ar_eq, hpi.sz]; exact hhp_lt)
                     have hlit_pos_d : lit_pos = vs_d.arena[cref.toNat + 3 + pos_n]?.getD 0#32 := by
                       rw [hwd.ar_eq]; exact hlit_pos
                     have hhigh_d : high_lit = vs_d.arena[cref.toNat + 3 + hp_n]?.getD 0#32 := by
@@ -622,20 +624,23 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                           (cref.toNat + 3 + hp_n) lit_pos
                         let vs_sw := { vs_p with arena := ar_sw }
                         have hlen_sw : OneLitLengthsOk h_p vs_sw :=
-                          oneLitLengths_with_arena hlen_p' (by simp [ar_sw, vs_p, hlen_p'.arena_len_arr])
+                          oneLitLengths_with_arena hlen_p' (by
+                              simp [ar_sw, vs_p, hlen_p'.arena_len_arr])
                         apply wp_call_of_spec; apply hUnw
                         dsimp only [vals, Arg.val]
                         refine ⟨F_cur, h_p, vs_sw, R, hlen_sw, hw_cut_d.dense_zero,
                           hsw_sl_sw_p,
                           oneLitMem_repack_arena_level (by
-                            rw [har_p_ptr]; dsimp only [ar_sw, vs_sw, vs_p]; rw [← hpos_idx, ← hhp_idx]
+                            rw [har_p_ptr]; dsimp only [ar_sw, vs_sw, vs_p]
+                            rw [← hpos_idx, ← hhp_idx]
                             framecalc),
                           fun wv_u ws_u wu_u m_u hwv_u hws_u hlay_u hsl_u hsub_u hnot_u hm_u => ?_⟩
                         let h_u := h_p.set_wusable wu_u
                         let vs_u := { vs_sw with watch_vec := wv_u, watch_stk := ws_u }
                         have hpos_lt' : lit_pos.toNat < 2 * h_d.cur_vars.toNat := by
                           rw [hlit_pos, hwd.cv_eq]; exact hpos_lt
-                        have hnot_u' : ∀ pr ∈ arenaWatchLargePairs ws_u (watchOff wv_u lit_pos.toNat)
+                        have hnot_u' : ∀ pr ∈ arenaWatchLargePairs ws_u
+                          (watchOff wv_u lit_pos.toNat)
                             (watchSize wv_u lit_pos.toNat), pr.2 ≠ cref :=
                           hnot_u hpos_lt' hcr_30
                             (by
@@ -644,7 +649,8 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                                 intro heq; have hne_idx : pos_n ≠ hp_n := by omega
                                 apply hne_idx
                                 have hndc := hw_cut_d.arena_nodup cref.toNat hcref_d hng_d
-                                have hbd_c : cref.toNat + 3 + arenaClauseSize vs_d.arena cref.toNat ≤
+                                have hbd_c : cref.toNat + 3 + arenaClauseSize vs_d.arena cref.toNat
+                                  ≤
                                     vs_d.arena.length := by
                                   have hc := hw_cut_d.arena.refs_wf cref.toNat hcref_d
                                   have hal_bd : h_d.arena_len.toNat ≤ vs_d.arena.length := by
@@ -653,15 +659,19 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                                 have hsz_c : arenaClauseSize vs_d.arena cref.toNat = csz_val := by
                                   rw [hwd.ar_eq]; exact hpi.sz
                                 let xs := (arenaClauseLits vs_d.arena cref.toNat).map (· / 2)
-                                have hxs_len : xs.length = arenaClauseSize vs_d.arena cref.toNat := by
-                                  simp [xs, arenaClauseLits, List.length_take, List.length_drop]; omega
+                                have hxs_len : xs.length = arenaClauseSize vs_d.arena cref.toNat :=
+                                  by
+                                  simp [xs, arenaClauseLits, List.length_take, List.length_drop]
+                                  omega
                                 change xs.Nodup at hndc
                                 have h1 : xs[pos_n]'(by omega) = lit_pos.toNat / 2 := by
                                   simp [xs, arenaClauseLits, hlit_pos_d,
-                                    List.getElem?_eq_getElem (by omega : cref.toNat + 3 + pos_n < vs_d.arena.length)]
+                                    List.getElem?_eq_getElem (by
+                                        omega : cref.toNat + 3 + pos_n < vs_d.arena.length)]
                                 have h2 : xs[hp_n]'(by omega) = high_lit.toNat / 2 := by
                                   simp [xs, arenaClauseLits, hhigh_d,
-                                    List.getElem?_eq_getElem (by omega : cref.toNat + 3 + hp_n < vs_d.arena.length)]
+                                    List.getElem?_eq_getElem (by
+                                        omega : cref.toNat + 3 + hp_n < vs_d.arena.length)]
                                 exact (List.Nodup.getElem_inj hndc (i := pos_n) (j := hp_n)
                                   (hi := by omega) (hj := by omega)).mp (by simp only [h1, h2, heq])
                               obtain ⟨hsz_p0, hsl_p0⟩ := hoth_p lit_pos.toNat hpos_lt' hne_pos_hi
@@ -693,7 +703,8 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                             rfl rfl (by simpa [vs_u, vs_sw] using hwat_u)
                         have hlp_u' : SparseWatchLargePairs0 h_u vs_u :=
                           SparseWatchLargePairs0.congr rfl rfl rfl rfl rfl rfl hlp_u
-                        have hpi_u : OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_u vs vs1 vs_u :=
+                        have hpi_u : OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_u vs vs1
+                          vs_u :=
                           { cfg_eq := hpi.cfg_eq.trans hwd.cfg_eq
                             len := oneLitLengths_of_unwatchLarge hlen_sw hwv_u hws_u
                             hw := hw_u
@@ -713,16 +724,22 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                             ct := hwd.ct_eq.trans hpi.ct
                             cr := hwd.cr_eq.trans hpi.cr
                             refs_eq := by
-                              rw [show arenaClauseRefs h_u vs_u.arena = arenaClauseRefs h_d vs_d.arena from
+                              rw [show arenaClauseRefs h_u vs_u.arena = arenaClauseRefs h_d
+                                vs_d.arena from
                                 by simpa [arenaClauseRefs, h_u, h_p, pushWatchHdr, FullHdr.set_wlen,
-                                  FullHdr.set_wusable, vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d, hhigh_d] using hrefs_sw]
+                                  FullHdr.set_wusable, vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d,
+                                    hhigh_d] using hrefs_sw]
                               unfold arenaClauseRefs; rw [hwd.al_eq, hwd.ar_eq]; exact hpi.refs_eq
                             cref_mem := by
-                              rw [show arenaClauseRefs h_u vs_u.arena = arenaClauseRefs h_d vs_d.arena from
+                              rw [show arenaClauseRefs h_u vs_u.arena = arenaClauseRefs h_d
+                                vs_d.arena from
                                 by simpa [arenaClauseRefs, h_u, h_p, pushWatchHdr, FullHdr.set_wlen,
-                                  FullHdr.set_wusable, vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d, hhigh_d] using hrefs_sw]
+                                  FullHdr.set_wusable, vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d,
+                                    hhigh_d] using hrefs_sw]
                               exact hcref_d
-                            ng := by simpa [vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d, hhigh_d, hng_d] using hng_sw
+                            ng := by
+                              simpa [vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d, hhigh_d,
+                                hng_d] using hng_sw
                             sz := by
                               have hsz_eq : arenaClauseSize ar_sw cref.toNat =
                                   arenaClauseSize vs_d.arena cref.toNat := by
@@ -756,7 +773,8 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                         ← ArrSet.congr_hdr (h := h_p) (h' := h_p.set_oom 1#64) rfl]
                       framecalc)
         · intro Jd hJd
-          exact oneLit_wstack_ensure2_wp hF hDefrag hpi hcl_le hm_in hQ fun h_d vs_d m_d hwd hlp_d hm_d =>
+          exact oneLit_wstack_ensure2_wp hF hDefrag hpi hcl_le hm_in hQ fun h_d vs_d m_d hwd hlp_d
+            hm_d =>
             hJd (h_d, vs_d) m_d ⟨hwd, hlp_d, hm_d⟩
     · ftactic =>
         have hhp_lt2 : hp_n < 2 := by

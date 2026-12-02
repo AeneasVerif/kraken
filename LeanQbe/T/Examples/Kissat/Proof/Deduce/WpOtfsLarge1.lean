@@ -57,11 +57,13 @@ theorem otfs_lvl_lshr_eq (lvl : List (BitVec 32)) (x : BitVec 32)
 theorem otfs_lvl_idx_eq {ar lvl : List (BitVec 32)} {i j : Nat}
     (hi : i < ar.length) (hj : j < ar.length)
     (hl1 : (ar[i]'hi).toNat / 2 < lvl.length) (hl2 : (ar[j]'hj).toNat / 2 < lvl.length)
-    (heq : i = j) : (lvl[(ar[i]'hi).toNat / 2]'hl1).toNat = (lvl[(ar[j]'hj).toNat / 2]'hl2).toNat := by
+    (heq : i = j) : (lvl[(ar[i]'hi).toNat / 2]'hl1).toNat =
+      (lvl[(ar[j]'hj).toNat / 2]'hl2).toNat := by
   subst heq; rfl
 
 theorem s13_otfs_cut_shrink {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {cut cut' : Nat} {k : FullCoreState} (hw : FullWitnessCutInv c F0 F_cur cut k) (hle : cut' ≤ cut) :
+    {cut cut' : Nat} {k : FullCoreState} (hw : FullWitnessCutInv c F0 F_cur cut k)
+      (hle : cut' ≤ cut) :
     FullWitnessCutInv c F0 F_cur cut' k :=
   ⟨hw.toFullOtfsWitnessInv, Nat.le_trans hle hw.cut_le,
     fun idx hi => hw.reason_inv_cut idx (Nat.lt_of_lt_of_le hi hle),
@@ -70,13 +72,18 @@ theorem s13_otfs_cut_shrink {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
 theorem s13_otfs_cut_with_watch_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut : Nat} {k : FullCoreState} (hw : FullWitnessCutInv c F0 F_cur cut k)
     {wv ws : List (BitVec 32)} {wl : Nat} {wu oom : BitVec 64}
-    (hmw : ModeWatchesInv F_cur { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom })
+    (hmw : ModeWatchesInv F_cur
+      { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom })
     (hsub : k.dense_mode = 0#64 → ∀ l < 2 * k.cur_vars,
-      (watchLargePairs ws (fullWatchOffCore { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)
-        (fullWatchSizeCore { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)).Sublist
+      (watchLargePairs ws
+        (fullWatchOffCore
+          { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)
+        (fullWatchSizeCore
+          { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)).Sublist
         (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l)))
     (hoom : oom = 0#64 → k.oom = 0#64 := by intro h; first | exact h | cases h) :
-    FullWitnessCutInv c F0 F_cur cut { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } :=
+    FullWitnessCutInv c F0 F_cur cut
+      { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } :=
   ⟨{ hw.toFullOtfsWitnessInv with
       arena := { hw.arena with len_ok := hw.arena.len_ok }
       watches := hmw

@@ -103,8 +103,10 @@ private theorem wl_swap_pres {F_cur : List (List Nat)} {h : FullHdr}
   have hdisj : ∀ r ∈ arenaClauseRefs ar h.arena_len.toNat, r ≠ p →
       r + 3 + arenaClauseSize ar r ≤ p ∨ p + 3 + arenaClauseSize ar p ≤ r := fun r hr hne => by
     rcases Nat.lt_or_gt_of_ne hne with h1 | h2'
-    · have := arenaScanRefs_disjoint hr hp h1; have := (ha.refs_wf r hr).2.2.1; exact Or.inl (by omega)
-    · have := arenaScanRefs_disjoint hp hr h2'; have := (ha.refs_wf p hp).2.2.1; exact Or.inr (by omega)
+    · have := arenaScanRefs_disjoint hr hp h1; have := (ha.refs_wf r hr).2.2.1; exact Or.inl (by
+          omega)
+    · have := arenaScanRefs_disjoint hp hr h2'; have := (ha.refs_wf p hp).2.2.1; exact Or.inr (by
+          omega)
   have hsrch' : arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' := by
     intro r hr hng; rw [hpe'.1] at hr
     have hr_lt : ∀ k ≤ 2, r + k ≠ pa ∧ r + k ≠ pb := fun k hk => by
@@ -262,7 +264,8 @@ private theorem wl_watchPairs_of_push {F_cur : List (List Nat)} {h : FullHdr}
     exact hlt_p l hl pr hmem
   | true =>
     obtain ⟨hlit_lt, _, hsz, hpre, hw0', hw1'⟩ := honT rfl
-    have heq_lit : arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat) (watchSize wvec' lit.toNat) =
+    have heq_lit : arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat)
+      (watchSize wvec' lit.toNat) =
         arenaWatchLargePairs wstk (watchOff wvec lit.toNat) (watchSize wvec lit.toNat) ++
           [(w0, cref)] := by
       have hsl' := watchSliceOk_relocate hpre (hw.slices lit.toNat hlit_lt)
@@ -783,7 +786,8 @@ private theorem wl_push_clause_wp (Γ : Env)
           WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlenO.toNat arS wvecO wstkO ∧
           (h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
             arenaWatchLargePairsOk (arenaClauseRefs arS h.arena_len.toNat) arS h.oom
-              h.cur_vars.toNat l (arenaWatchLargePairs wstkO (watchOff wvecO l) (watchSize wvecO l))) ∧
+              h.cur_vars.toNat l
+                (arenaWatchLargePairs wstkO (watchOff wvecO l) (watchSize wvecO l))) ∧
           (Eq (hO.At hp) ⋆ ArrSet hO watchLargeArrs
             { vsS with watch_vec := wvecO, watch_stk := wstkO, wsort := wsortO } ⋆
             F hp hO ⋆ R) mO) ?_ ?_
@@ -827,7 +831,8 @@ private theorem wl_push_clause_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         have hlt2' : ∀ l < 2 * h.cur_vars.toNat,
-                            ∀ pr ∈ arenaWatchLargePairs wstk2 (watchOff wvec2 l) (watchSize wvec2 l),
+                            ∀ pr ∈ arenaWatchLargePairs wstk2 (watchOff wvec2 l)
+                              (watchSize wvec2 l),
                               pr.2.toNat < p.toNat + 1 := fun l hl pr hmem => by
                           have := hlt2 l hl pr hmem
                           dsimp only [Arg.val] at this
@@ -1295,7 +1300,8 @@ public theorem kissat_watch_large_clauses_wp_framed (Γ : Env)
                 · exact Or.inr (arenaClauseRefs_zero_mem ha0 (by omega))
               have hwi0 : WLWatchInv h vs.arena vs.watch_vec vs.watch_stk (0#64).toNat :=
                 ⟨hnd0, hsrch0,
-                  (fun _ l hl => by rw [hpairs0 l hl]; exact ⟨List.nodup_nil, fun _ h => nomatch h⟩),
+                  (fun _ l hl => by
+                      rw [hpairs0 l hl]; exact ⟨List.nodup_nil, fun _ h => nomatch h⟩),
                   (fun l hl _ hmem => by rw [hpairs0 l hl] at hmem; exact nomatch hmem)⟩
               refine ⟨h, h.wlen, h.wusable, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort,
                 by cases h; rfl, hok0, ha0, hw0, hwi0, arenaPermEq_refl _ _, hmem0, ?_⟩
@@ -1472,7 +1478,8 @@ public theorem kissat_watch_large_clauses_wp_framed (Γ : Env)
                                         · ftactic =>
                                             refine wp_join_group (ts := []) (fun _ => PostR) ?_ ?_
                                             · rintro _ ⟨⟩ m2
-                                                ⟨ar1, hok1, ha1, hw1, hwi1, hperm1, hp1, hsz1, hng1, hm1⟩
+                                                ⟨ar1, hok1, ha1, hw1, hwi1, hperm1, hp1, hsz1,
+                                                  hng1, hm1⟩
                                               rw [Blocks.get_here]
                                               exact wl_rank1_wp Γ F hRank Q X F_cur hp p
                                                 h hL vs R wlenL wuL ar1 wvecL wstkL wsortL

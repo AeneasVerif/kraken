@@ -58,15 +58,18 @@ private def VivCommitPres (s0 s' : FullState) : Prop :=
   s'.core.probing = s0.core.probing ∧ s'.core.fuel = s0.core.fuel ∧
   fullArenaClauseRefs s' = fullArenaClauseRefs s0 ∧
   s'.scratch.red_refs = s0.scratch.red_refs ∧ s'.scratch.tarjan_reach = s0.scratch.tarjan_reach
-private theorem VivCommitPres.refl (s : FullState) : VivCommitPres s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+private theorem VivCommitPres.refl (s : FullState) : VivCommitPres s s := ⟨rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl⟩
 private theorem VivCommitPres.trans {s1 s2 s3 : FullState}
     (a : VivCommitPres s1 s2) (b : VivCommitPres s2 s3) : VivCommitPres s1 s3 :=
   ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1, b.2.2.2.1.trans a.2.2.2.1,
-   b.2.2.2.2.1.trans a.2.2.2.2.1, b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.trans a.2.2.2.2.2.2⟩
+   b.2.2.2.2.1.trans a.2.2.2.2.1, b.2.2.2.2.2.1.trans a.2.2.2.2.2.1,
+     b.2.2.2.2.2.2.trans a.2.2.2.2.2.2⟩
 private theorem VivCommitPres.of_refs {s1 s2 : FullState} (h1 : s2.core.cur_vars = s1.core.cur_vars)
     (h2 : s2.core.arena_len = s1.core.arena_len) (h3 : s2.core.probing = s1.core.probing)
     (h4 : s2.core.fuel = s1.core.fuel) (h5 : fullArenaClauseRefs s2 = fullArenaClauseRefs s1)
-    (h6 : s2.scratch.red_refs = s1.scratch.red_refs) (h7 : s2.scratch.tarjan_reach = s1.scratch.tarjan_reach) :
+    (h6 : s2.scratch.red_refs = s1.scratch.red_refs)
+      (h7 : s2.scratch.tarjan_reach = s1.scratch.tarjan_reach) :
     VivCommitPres s1 s2 := ⟨h1, h2, h3, h4, h5, h6, h7⟩
 
 private abbrev VivCommitQ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
@@ -98,12 +101,14 @@ private theorem commit_sparseW_of_core_pres {c : FullCfg} {F0 : CNF Nat} {F_cur 
     (hll : s'.scratch.last_learned = s.scratch.last_learned)
     (hel : s'.scratch.extend_len = s.scratch.extend_len) : FullSparseInvW c F0 F_cur s' := by
   have hmc : FullLitMarksClear c s' :=
-    ⟨fun v hv => by rw [hmrk]; exact hsp.2.2.1.1 v hv, fun l hl => by rw [hlm]; exact hsp.2.2.1.2 l hl⟩
+    ⟨fun v hv => by
+        rw [hmrk]; exact hsp.2.2.1.1 v hv, fun l hl => by rw [hlm]; exact hsp.2.2.1.2 l hl⟩
   have hrefs : fullArenaClauseRefs s' = fullArenaClauseRefs s := by
     unfold fullArenaClauseRefs fullArenaClauseRefsCore; rw [har, hal]
   have hnd : FullArenaVarsNodup s' := fun r hr hg => by
     have hg0 : fullArenaClauseGarb s r = false := by
-      unfold fullArenaClauseGarb fullArenaClauseGarbCore fullArenaHdrCore at hg ⊢; rw [← har]; exact hg
+      unfold fullArenaClauseGarb fullArenaClauseGarbCore fullArenaHdrCore at hg ⊢; rw [← har]
+      exact hg
     have hlits : fullArenaClauseLits s' r = fullArenaClauseLits s r := by
       unfold fullArenaClauseLits fullArenaClauseLitsCore fullArenaClauseSizeCore; rw [har]
     rw [hlits]; exact hsp.2.2.2.1 r (hrefs ▸ hr) hg0
@@ -111,7 +116,8 @@ private theorem commit_sparseW_of_core_pres {c : FullCfg} {F0 : CNF Nat} {F_cur 
     FullExtScratchOk.of_pres hsp.2.2.2.2.1 ⟨hll, hel⟩ fun r hr => by rw [hrefs]; exact hr,
     hdm.trans hsp.2.2.2.2.2⟩
 
-private theorem commit_backtrack_call_wp (Γ : Env) (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+private theorem commit_backtrack_call_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {target : BitVec 64} {J : Cont []} {Q : Post [i64]} {X : XPost}
     (hsp : FullSparseInvW c F0 F_cur s) (ht_lt : target.toNat < s.core.cur_level)
@@ -397,17 +403,21 @@ private theorem commit_nsz12_tail_wp (Γ : Env)
 
 private theorem commit_lo30_lits34 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} {cref : BitVec 32} (hsp : FullSparseInvW c F0 F_cur s)
-    (href : cref.toNat ∈ fullArenaClauseRefs s) (hng : fullArenaClauseGarbCore s.core cref.toNat = false)
+    (href : cref.toNat ∈ fullArenaClauseRefs s)
+      (hng : fullArenaClauseGarbCore s.core cref.toNat = false)
     (_hsz2 : 2 ≤ fullArenaClauseSizeCore s.core cref.toNat)
     (hc3_lt : (BitVec.setWidth 64 cref + 3).toNat < s.core.arena.length)
     (hc4_lt : (BitVec.setWidth 64 cref + 4).toNat < s.core.arena.length) :
     (cref &&& 0xC0000000#32) = 0#32 ∧
     (s.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'hc3_lt).toNat < 2 * s.core.cur_vars ∧
     (s.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'hc4_lt).toNat < 2 * s.core.cur_vars ∧
-    (s.core.arena[cref.toNat + 3]?.getD 0#32).toNat = (s.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'hc3_lt).toNat ∧
-    (s.core.arena[cref.toNat + 4]?.getD 0#32).toNat = (s.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'hc4_lt).toNat := by
+    (s.core.arena[cref.toNat + 3]?.getD 0#32).toNat =
+      (s.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'hc3_lt).toNat ∧
+    (s.core.arena[cref.toNat + 4]?.getD 0#32).toNat =
+      (s.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'hc4_lt).toNat := by
   have hwf := hsp.2.1.arena.refs_wf cref.toNat href; have hle := hsp.1.core_ok.arena_len_le
-  have hdb : dimacsBound = 2 ^ 28 := rfl; have hc_ar := c.harena; have h30 : cref.toNat < 2 ^ 30 := by omega
+  have hdb : dimacsBound = 2 ^ 28 := rfl; have hc_ar := c.harena
+  have h30 : cref.toNat < 2 ^ 30 := by omega
   have hcr_lo : (cref &&& 0xC0000000#32) = 0#32 := by
     ext i _; simp only [BitVec.getElem_and, BitVec.getElem_zero]
     by_cases hi : i < 30
@@ -417,19 +427,26 @@ private theorem commit_lo30_lits34 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
         have := Nat.pow_le_pow_right (by omega : 1 ≤ 2) (show 30 ≤ i by omega); omega)]; simp
   have hc3 : (BitVec.setWidth 64 cref + 3).toNat = cref.toNat + 3 := by bv_omega
   have hc4 : (BitVec.setWidth 64 cref + 4).toNat = cref.toNat + 4 := by bv_omega
-  have h3? : s.core.arena[cref.toNat + 3]? = some (s.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'hc3_lt) := by
+  have h3? : s.core.arena[cref.toNat + 3]? = some
+    (s.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'hc3_lt) := by
     conv => lhs; rw [← hc3]
     exact List.getElem?_eq_getElem hc3_lt
-  have h4? : s.core.arena[cref.toNat + 4]? = some (s.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'hc4_lt) := by
+  have h4? : s.core.arena[cref.toNat + 4]? = some
+    (s.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'hc4_lt) := by
     conv => lhs; rw [← hc4]
     exact List.getElem?_eq_getElem hc4_lt
-  have hbd := viv_clause_bd hsp href; refine ⟨hcr_lo, ?_, ?_, by rw [h3?, Option.getD_some], by rw [h4?, Option.getD_some]⟩
+  have hbd := viv_clause_bd hsp href; refine ⟨hcr_lo, ?_, ?_, by
+      rw [h3?, Option.getD_some], by rw [h4?, Option.getD_some]⟩
   · exact hsp.2.1.arena.lits_lt cref.toNat href hng _ ((mem_fullArenaClauseLitsCore_iff hbd).mpr
       ⟨0, by omega, congrArg BitVec.toNat (Option.some.inj (by
-        rw [← List.getElem?_eq_getElem (by omega), show cref.toNat + 3 + 0 = (BitVec.setWidth 64 cref + 3).toNat by omega, List.getElem?_eq_getElem hc3_lt]))⟩)
+        rw [← List.getElem?_eq_getElem (by
+            omega), show cref.toNat + 3 + 0 = (BitVec.setWidth 64 cref + 3).toNat by
+              omega, List.getElem?_eq_getElem hc3_lt]))⟩)
   · exact hsp.2.1.arena.lits_lt cref.toNat href hng _ ((mem_fullArenaClauseLitsCore_iff hbd).mpr
       ⟨1, by omega, congrArg BitVec.toNat (Option.some.inj (by
-        rw [← List.getElem?_eq_getElem (by omega), show cref.toNat + 3 + 1 = (BitVec.setWidth 64 cref + 4).toNat by omega, List.getElem?_eq_getElem hc4_lt]))⟩)
+        rw [← List.getElem?_eq_getElem (by
+            omega), show cref.toNat + 3 + 1 = (BitVec.setWidth 64 cref + 4).toNat by
+              omega, List.getElem?_eq_getElem hc4_lt]))⟩)
 
 private theorem viv_unwatch_one_wp (Γ : Env)
     (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
@@ -464,43 +481,74 @@ private theorem viv_unwatch_one_wp (Γ : Env)
       bcp_ok := hw.bcp_ok.with_sublist rfl rfl rfl rfl
         fun hdm => hsub' hdm F_cur (hw0 hdm) }, hsp.2.2⟩
     (fun hdm => hsub' hdm F_cur (hw0 hdm))
-    (fun hdm pr hp h => hnot' hlit hcr_lo hdm F_cur (hw0 hdm) (hw.bcp_ok.watch_ok hdm _ hlit).1 pr hp
+    (fun hdm pr hp h =>
+      hnot' hlit hcr_lo hdm F_cur (hw0 hdm) (hw.bcp_ok.watch_ok hdm _ hlit).1 pr hp
       (BitVec.eq_of_toNat_eq h))
     hm'
 
-private def commitNsz12Expr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) : Expr Val Cont [i64] :=
+private def commitNsz12Expr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) : Expr Val Cont
+    [i64] :=
   Expr.group (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p17 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p17.fst, Arg.imm 3, ()) } fun p18 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p18.fst, Arg.imm 4, ()) } fun p19 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var p19.fst, ()) }
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var p17.fst, Arg.imm 3, ()) } fun p18 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p18.fst, Arg.imm 4, ()) } fun p19 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var c.pArena, Arg.var p19.fst, ()) }
       fun p20 =>
     Expr.load i32 (Arg.var p20.fst) fun ld5 =>
     Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
       (Arg.var c.hdr, Arg.var ld5, Arg.var cref, ()) fun _ =>
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p22 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p22.fst, Arg.imm 4, ()) } fun p23 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p23.fst, Arg.imm 4, ()) } fun p24 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var p24.fst, ()) }
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var p22.fst, Arg.imm 4, ()) } fun p23 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p23.fst, Arg.imm 4, ()) } fun p24 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var c.pArena, Arg.var p24.fst, ()) }
       fun p25 =>
     Expr.load i32 (Arg.var p25.fst) fun ld6 =>
     Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
       (Arg.var c.hdr, Arg.var ld6, Arg.var cref, ()) fun _ =>
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p27 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p27.fst, Arg.imm 4, ()) } fun p28 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var p28.fst, ()) }
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p27.fst, Arg.imm 4, ()) } fun p28 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var c.pArena, Arg.var p28.fst, ()) }
       fun p29 =>
-    Expr.let_ { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var hdr_v, Arg.imm 524288, ()) } fun p30 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.or i32,
+        args := (Arg.var hdr_v, Arg.imm 524288, ()) } fun p30 =>
     Expr.store (Arg.var p30.fst) (Arg.var p29.fst)
-      (Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.hdr, Arg.imm 472, ()) } fun p31 =>
+      (Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var c.hdr, Arg.imm 472, ()) } fun p31 =>
        Expr.load i64 (Arg.var p31.fst) fun ld =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var ld, Arg.imm 3, ()) } fun p32 =>
-       Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var old_sz, ()) } fun p33 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p32.fst, Arg.var p33.fst, ()) }
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var ld, Arg.imm 3, ()) } fun p32 =>
+       Expr.let_
+         { sig := [i32], code := OpCode.zext 32 64,
+           args := (Arg.var old_sz, ()) } fun p33 =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var p32.fst, Arg.var p33.fst, ()) }
          fun p34 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.hdr, Arg.imm 472, ()) } fun p35 =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var c.hdr, Arg.imm 472, ()) } fun p35 =>
        Expr.store (Arg.var p34.fst) (Arg.var p35.fst)
-         (Expr.group (fun _ => Blocks.cons (fun (_ : Tup Val []) => commitNsz12TailExpr c olen) Blocks.nil)
+         (Expr.group (fun _ =>
+           Blocks.cons (fun (_ : Tup Val []) => commitNsz12TailExpr c olen) Blocks.nil)
             fun Js => simplifyDecrExpr c.hdr hdr_v Js.fst))) Blocks.nil)
     fun Js => commitBacktrackZeroExpr c.hdr Js.fst
 
@@ -545,13 +593,18 @@ private theorem commit_nsz12_wp (Γ : Env)
       unfold fullArenaClauseGarbCore fullArenaHdrCore; rw [har2]; exact _hng
     have hc3_lt : (BitVec.setWidth 64 cref + 3).toNat < s2.core.arena.length := by bv_omega
     have hc4_lt : (BitVec.setWidth 64 cref + 4).toNat < s2.core.arena.length := by bv_omega
-    obtain ⟨hcr_lo30, hl3_lt, hl4_lt, _, _⟩ := commit_lo30_lits34 hsp2 href2 hng2 hsz2_ge2 hc3_lt hc4_lt
+    obtain ⟨hcr_lo30, hl3_lt, hl4_lt, _,
+      _⟩ := commit_lo30_lits34 hsp2 href2 hng2 hsz2_ge2 hc3_lt hc4_lt
     viv_hfast_nogrp
-    refine viv_unwatch_one_wp Γ hUnwatch hsp2 hl3_lt hcr_lo30 hm2 fun wv3 ws3 wu3 m3 hsp3 _ _ hm3 => ?_
-    let s3 : FullState := { s2 with core := { s2.core with wvec := wv3, wstk := ws3, wusable := wu3 } }
+    refine viv_unwatch_one_wp Γ hUnwatch hsp2 hl3_lt hcr_lo30 hm2 fun wv3 ws3 wu3 m3 hsp3 _ _ hm3
+      => ?_
+    let s3 : FullState :=
+      { s2 with core := { s2.core with wvec := wv3, wstk := ws3, wusable := wu3 } }
     viv_hfast_nogrp
-    refine viv_unwatch_one_wp Γ hUnwatch hsp3 hl4_lt hcr_lo30 hm3 fun wv4 ws4 wu4 m4 hsp4 _ _ hm4 => ?_
-    let s4 : FullState := { s3 with core := { s3.core with wvec := wv4, wstk := ws4, wusable := wu4 } }
+    refine viv_unwatch_one_wp Γ hUnwatch hsp3 hl4_lt hcr_lo30 hm3 fun wv4 ws4 wu4 m4 hsp4 _ _ hm4
+      => ?_
+    let s4 : FullState :=
+      { s3 with core := { s3.core with wvec := wv4, wstk := ws4, wusable := wu4 } }
     have har4_len : s4.core.arena.length = s2.core.arena.length := rfl
     have hc0_lt : (BitVec.setWidth 64 cref).toNat < s4.core.arena.length := by bv_omega
     have hc0_idx : (BitVec.setWidth 64 cref).toNat = cref.toNat := by bv_omega
@@ -595,7 +648,9 @@ private theorem commit_nsz12_wp (Γ : Env)
 /-! ## 3. In-place shrink (`3 ≤ olen < old_sz`) helpers & main proof -/
 
 private def commitOomExpr (h : Val i64) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var h, Arg.imm 760, ()) } fun p52 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var h, Arg.imm 760, ()) } fun p52 =>
   Expr.store (t := i64) (Arg.imm 1) (Arg.var p52.fst)
     (Expr.group (fun _ => Blocks.cons (fun (_ : Tup Val []) => Expr.ret (Arg.imm 2, ())) Blocks.nil)
       fun Js => commitBacktrackZeroExpr h Js.fst)
@@ -742,7 +797,8 @@ private theorem commit_watch_pair_wp (Γ : Env)
               simpa only [← hw1_s] using hpm
             by rw [hoth1'.1, watchLargePairs_congr hoth1'.2] at hpm0
                exact hunwat hsp_fl.2.2.2.2.2 _ hl1_lt pr hpm0 hpe)
-          (fun _ => Or.inr (by rw [show sw1.core.arena = s_fl.core.arena from rfl, hcref_eq1, hw1_s]))
+          (fun _ => Or.inr (by
+              rw [show sw1.core.arena = s_fl.core.arena from rfl, hcref_eq1, hw1_s]))
           hlen2 hlay2 hother2
           (fun h => let t := hok2t h; ⟨t.1, t.2.2.1, t.2.2.2.1, t.2.2.2.2.1, t.2.2.2.2.2 rfl⟩)
           (fun h => (hok2f h).1)
@@ -759,29 +815,61 @@ private def commitFlagLoopExpr (c : FullCfg) (pFl : Val i64) (olen : Val i32) (J
     Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
                 args := (Arg.var p47.fst, Arg.var olen, ()) } fun pc =>
     Expr.jnz (Arg.var pc.fst)
-      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p47.fst, ()) } fun p1 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p1.fst, Arg.imm 4, ()) }
+      (Expr.let_
+         { sig := [i32], code := OpCode.zext 32 64,
+           args := (Arg.var p47.fst, ()) } fun p1 =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.mul i64,
+           args := (Arg.var p1.fst, Arg.imm 4, ()) }
          fun p2 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pWorkStk2, Arg.var p2.fst, ()) }
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var c.pWorkStk2, Arg.var p2.fst, ()) }
          fun p3 =>
        Expr.load i32 (Arg.var p3.fst) fun ld7 =>
        Expr.group (fun Js_b => Blocks.cons (fun (pb : Tup Val [i32]) =>
-         Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var ld7, Arg.imm 1, ()) } fun p48 =>
-         Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p48.fst, ()) } fun p49 =>
-         Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p49.fst, Arg.imm 4, ()) } fun p50 =>
-         Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pFl, Arg.var p50.fst, ()) } fun p51 =>
-         Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var ld7, Arg.imm 1, ()) } fun p52 =>
-         Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p52.fst, ()) } fun p53 =>
-         Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p53.fst, Arg.imm 4, ()) } fun p54 =>
-         Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pFl, Arg.var p54.fst, ()) } fun p55 =>
+         Expr.let_
+           { sig := [i32, i32], code := OpCode.lshr i32,
+             args := (Arg.var ld7, Arg.imm 1, ()) } fun p48 =>
+         Expr.let_
+           { sig := [i32], code := OpCode.zext 32 64,
+             args := (Arg.var p48.fst, ()) } fun p49 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.mul i64,
+             args := (Arg.var p49.fst, Arg.imm 4, ()) } fun p50 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var pFl, Arg.var p50.fst, ()) } fun p51 =>
+         Expr.let_
+           { sig := [i32, i32], code := OpCode.lshr i32,
+             args := (Arg.var ld7, Arg.imm 1, ()) } fun p52 =>
+         Expr.let_
+           { sig := [i32], code := OpCode.zext 32 64,
+             args := (Arg.var p52.fst, ()) } fun p53 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.mul i64,
+             args := (Arg.var p53.fst, Arg.imm 4, ()) } fun p54 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var pFl, Arg.var p54.fst, ()) } fun p55 =>
          Expr.load i32 (Arg.var p55.fst) fun ld =>
-         Expr.let_ { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var ld, Arg.imm 8, ()) } fun p56 =>
-         Expr.let_ { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var p56.fst, Arg.imm 16, ()) } fun p57 =>
-         Expr.let_ { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var p57.fst, Arg.var pb.fst, ()) } fun pv =>
+         Expr.let_
+           { sig := [i32, i32], code := OpCode.or i32,
+             args := (Arg.var ld, Arg.imm 8, ()) } fun p56 =>
+         Expr.let_
+           { sig := [i32, i32], code := OpCode.or i32,
+             args := (Arg.var p56.fst, Arg.imm 16, ()) } fun p57 =>
+         Expr.let_
+           { sig := [i32, i32], code := OpCode.or i32,
+             args := (Arg.var p57.fst, Arg.var pb.fst, ()) } fun pv =>
          Expr.store (Arg.var pv.fst) (Arg.var p51.fst)
-           (Expr.let_ { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p47.fst, Arg.imm 1, ()) } fun pn =>
+           (Expr.let_
+              { sig := [i32, i32], code := OpCode.add i32,
+                args := (Arg.var p47.fst, Arg.imm 1, ()) } fun pn =>
             Expr.jump Js_lp.fst (Arg.var pn.fst, ()))) Blocks.nil) fun Js_b =>
-       Expr.let_ { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var ld7, Arg.imm 1, ()) } fun pa =>
+       Expr.let_
+         { sig := [i32, i32], code := OpCode.and i32,
+           args := (Arg.var ld7, Arg.imm 1, ()) } fun pa =>
        Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool (by decide),
                    args := (Arg.var pa.fst, Arg.imm 0, ()) } fun pb =>
        Expr.jnz (Arg.var pb.fst)
@@ -844,74 +932,126 @@ private theorem commit_flag_loop_wp (Γ : Env)
 private def commitPostShrinkExpr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) :
     Expr Val Cont [i64] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p31 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p31.fst, Arg.imm 2, ()) } fun p32 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p32.fst, Arg.imm 4, ()) } fun p33 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var p33.fst, ()) }
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var p31.fst, Arg.imm 2, ()) } fun p32 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64,
+      args := (Arg.var p32.fst, Arg.imm 4, ()) } fun p33 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var c.pArena, Arg.var p33.fst, ()) }
     fun p34 =>
   Expr.store (Arg.var olen) (Arg.var p34.fst)
     (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p35 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p35.fst, Arg.imm 1, ()) } fun p36 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p36.fst, Arg.imm 4, ()) } fun p37 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var p37.fst, ()) }
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var p35.fst, Arg.imm 1, ()) } fun p36 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p36.fst, Arg.imm 4, ()) } fun p37 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var c.pArena, Arg.var p37.fst, ()) }
       fun p38 =>
     Expr.store (t := i32) (Arg.imm 2) (Arg.var p38.fst)
       (Expr.group (fun Js => Blocks.cons (fun (p39 : Tup Val [i32]) =>
         Expr.group (fun Js_sh => Blocks.cons (fun (p40 : Tup Val [i32]) =>
-          Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p41 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p41.fst, Arg.imm 4, ()) }
+          Expr.let_
+            { sig := [i32], code := OpCode.zext 32 64,
+              args := (Arg.var cref, ()) } fun p41 =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.mul i64,
+              args := (Arg.var p41.fst, Arg.imm 4, ()) }
             fun p42 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var p42.fst, ()) }
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.add i64,
+              args := (Arg.var c.pArena, Arg.var p42.fst, ()) }
             fun p43 =>
           Expr.store (Arg.var p40.fst) (Arg.var p43.fst)
-            (Expr.group (fun Js_wp => Blocks.cons (fun (_ : Tup Val []) => commitWatchPairExpr c cref)
+            (Expr.group (fun Js_wp =>
+              Blocks.cons (fun (_ : Tup Val []) => commitWatchPairExpr c cref)
                 Blocks.nil) fun Js_wp =>
-              Expr.let_ { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var p40.fst, Arg.imm 4194304, ()) }
+              Expr.let_
+                { sig := [i32, i32], code := OpCode.and i32,
+                  args := (Arg.var p40.fst, Arg.imm 4194304, ()) }
                 fun p44 =>
               Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
                           args := (Arg.var p44.fst, Arg.imm 0, ()) } fun p45 =>
               Expr.jnz (Arg.var p45.fst)
-                (Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.hdr, Arg.imm 800, ()) }
+                (Expr.let_
+                   { sig := [i64, i64], code := OpCode.add i64,
+                     args := (Arg.var c.hdr, Arg.imm 800, ()) }
                    fun p46 =>
                  Expr.load i64 (Arg.var p46.fst) fun ld => commitFlagLoopExpr c ld olen Js_wp.fst)
                 (Expr.jump Js_wp.fst ()))) Blocks.nil) fun Js_sh =>
-        Expr.let_ { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var p39.fst, Arg.imm 8388608, ()) }
+        Expr.let_
+          { sig := [i32, i32], code := OpCode.and i32,
+            args := (Arg.var p39.fst, Arg.imm 8388608, ()) }
           fun p40 =>
         Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
                     args := (Arg.var p40.fst, Arg.imm 0, ()) } fun p41 =>
         Expr.jnz (Arg.var p41.fst)
-          (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun pa =>
-           Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pa.fst, Arg.imm 3, ()) } fun pb =>
-           Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var old_sz, ()) } fun p42 =>
-           Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pb.fst, Arg.var p42.fst, ()) }
+          (Expr.let_
+             { sig := [i32], code := OpCode.zext 32 64,
+               args := (Arg.var cref, ()) } fun pa =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var pa.fst, Arg.imm 3, ()) } fun pb =>
+           Expr.let_
+             { sig := [i32], code := OpCode.zext 32 64,
+               args := (Arg.var old_sz, ()) } fun p42 =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var pb.fst, Arg.var p42.fst, ()) }
              fun pc =>
-           Expr.let_ { sig := [i64, i64], code := OpCode.sub i64, args := (Arg.var pc.fst, Arg.imm 1, ()) } fun pd =>
-           Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var pd.fst, Arg.imm 4, ()) } fun pe =>
-           Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var pe.fst, ()) }
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.sub i64,
+               args := (Arg.var pc.fst, Arg.imm 1, ()) } fun pd =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.mul i64,
+               args := (Arg.var pd.fst, Arg.imm 4, ()) } fun pe =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var c.pArena, Arg.var pe.fst, ()) }
              fun pf =>
            Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var pf.fst)
              (Expr.let_ { sig := [i32, i32], code := OpCode.or i32,
                           args := (Arg.var p39.fst, Arg.imm 8388608, ()) } fun pg =>
               Expr.jump Js_sh.fst (Arg.var pg.fst, ())))
           (Expr.jump Js_sh.fst (Arg.var p39.fst, ()))) Blocks.nil) fun Js_gl =>
-      Expr.let_ { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var hdr_v, Arg.imm 4194304, ()) }
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.and i32,
+          args := (Arg.var hdr_v, Arg.imm 4194304, ()) }
         fun p39 =>
       Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool (by decide),
                   args := (Arg.var p39.fst, Arg.imm 0, ()) } fun p40 =>
       Expr.jnz (Arg.var p40.fst)
-        (Expr.let_ { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var hdr_v, Arg.imm 524287, ()) }
+        (Expr.let_
+           { sig := [i32, i32], code := OpCode.and i32,
+             args := (Arg.var hdr_v, Arg.imm 524287, ()) }
            fun p41 =>
          Expr.group (fun Js_1 => Blocks.cons
-           (fun (p : Tup Val [i32]) => Expr.jump Js_gl.fst (Arg.var p.fst, ())) Blocks.nil) fun Js_1 =>
+           (fun (p : Tup Val [i32]) => Expr.jump Js_gl.fst (Arg.var p.fst,
+             ())) Blocks.nil) fun Js_1 =>
          Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.uge i32 Ty.bool (by decide),
                      args := (Arg.var p41.fst, Arg.var olen, ()) } fun p42 =>
          Expr.jnz (Arg.var p42.fst)
-           (Expr.let_ { sig := [i32], code := OpCode.not i32, args := (Arg.imm 524287, ()) } fun p43 =>
+           (Expr.let_
+              { sig := [i32], code := OpCode.not i32,
+                args := (Arg.imm 524287, ()) } fun p43 =>
             Expr.let_ { sig := [i32, i32], code := OpCode.and i32,
                         args := (Arg.var hdr_v, Arg.var p43.fst, ()) } fun p44 =>
-            Expr.let_ { sig := [i32, i32], code := OpCode.sub i32, args := (Arg.var olen, Arg.imm 1, ()) } fun p45 =>
-            Expr.let_ { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var p45.fst, Arg.imm 524287, ()) }
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.sub i32,
+                args := (Arg.var olen, Arg.imm 1, ()) } fun p45 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.and i32,
+                args := (Arg.var p45.fst, Arg.imm 524287, ()) }
               fun p46 =>
-            Expr.let_ { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var p44.fst, Arg.var p46.fst, ()) }
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.or i32,
+                args := (Arg.var p44.fst, Arg.var p46.fst, ()) }
               fun p47 => Expr.jump Js_1.fst (Arg.var p47.fst, ()))
            (Expr.jump Js_1.fst (Arg.var hdr_v, ())))
         (Expr.jump Js_gl.fst (Arg.var hdr_v, ()))))
@@ -1031,7 +1171,8 @@ private theorem commit_post_shrink_wp (Γ : Env)
           hsz_prop.2.2.2.1 1 (by omega), hmap_cp 1 (by omega)]
       have hne_ab : (s_uw.scratch.work_stk2[0]?.getD 0#32).toNat ≠
           (s_uw.scratch.work_stk2[1]?.getD 0#32).toNat := fun heq => by
-        have hpw := List.pairwise_iff_getElem.mp hnd 0 1 (by simp; omega) (by simp; omega) (by decide)
+        have hpw := List.pairwise_iff_getElem.mp hnd 0 1 (by
+            simp; omega) (by simp; omega) (by decide)
         simp only [List.getElem_map, List.getElem_take] at hpw
         rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at heq
         exact hpw (congrArg (· / 2) heq)
@@ -1152,23 +1293,42 @@ private theorem commit_post_shrink_wp (Γ : Env)
       refine hJ_gl (hdr_v, ()) _ ⟨hng_hv, rfl, ?_⟩
       dsimp only [ar_sz]; assumption
 
-private def commitCopyLoopExpr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) : Expr Val Cont [i64] :=
+private def commitCopyLoopExpr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) : Expr Val Cont
+    [i64] :=
   Expr.group (fun Js => Blocks.cons (fun (p29 : Tup Val [i32]) =>
     Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
                 args := (Arg.var p29.fst, Arg.var olen, ()) } fun p30 =>
     Expr.jnz (Arg.var p30.fst)
       (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun pa =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pa.fst, Arg.imm 3, ()) } fun pb =>
-       Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p29.fst, ()) } fun p31 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pb.fst, Arg.var p31.fst, ()) } fun pc =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var pc.fst, Arg.imm 4, ()) } fun pd =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var pd.fst, ()) } fun pe =>
-       Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p29.fst, ()) } fun p32 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p32.fst, Arg.imm 4, ()) } fun p33 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pWorkStk2, Arg.var p33.fst, ()) }
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var pa.fst, Arg.imm 3, ()) } fun pb =>
+       Expr.let_
+         { sig := [i32], code := OpCode.zext 32 64,
+           args := (Arg.var p29.fst, ()) } fun p31 =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var pb.fst, Arg.var p31.fst, ()) } fun pc =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.mul i64,
+           args := (Arg.var pc.fst, Arg.imm 4, ()) } fun pd =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var c.pArena, Arg.var pd.fst, ()) } fun pe =>
+       Expr.let_
+         { sig := [i32], code := OpCode.zext 32 64,
+           args := (Arg.var p29.fst, ()) } fun p32 =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.mul i64,
+           args := (Arg.var p32.fst, Arg.imm 4, ()) } fun p33 =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var c.pWorkStk2, Arg.var p33.fst, ()) }
          fun p34 =>
        Expr.load i32 (Arg.var p34.fst) fun ld => Expr.store (Arg.var ld) (Arg.var pe.fst)
-         (Expr.let_ { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p29.fst, Arg.imm 1, ()) } fun pn =>
+         (Expr.let_
+            { sig := [i32, i32], code := OpCode.add i32,
+              args := (Arg.var p29.fst, Arg.imm 1, ()) } fun pn =>
           Expr.jump Js.fst (Arg.var pn.fst, ())))
       (commitPostShrinkExpr c cref olen hdr_v old_sz)) Blocks.nil) fun Js =>
     Expr.jump Js.fst (Arg.imm 0, ())
@@ -1258,22 +1418,36 @@ private theorem commit_copy_loop_wp (Γ : Env)
 private def commitNszGe3Expr (c : FullCfg) (cref olen implied hdr_v old_sz : Val i32) :
     Expr Val Cont [i64] :=
   Expr.group (fun Js => Blocks.cons (fun (_ : Tup Val []) =>
-    Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_unreason" (Arg.var c.hdr, Arg.var cref, ())
+    Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_unreason" (Arg.var c.hdr, Arg.var cref,
+      ())
       fun _ =>
-    Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_best_watch" (Arg.var c.hdr, Arg.var olen, ())
+    Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_best_watch" (Arg.var c.hdr,
+      Arg.var olen, ())
       fun _ =>
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p19 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p19.fst, Arg.imm 3, ()) } fun p20 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p20.fst, Arg.imm 4, ()) } fun p21 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var p21.fst, ()) }
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var p19.fst, Arg.imm 3, ()) } fun p20 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p20.fst, Arg.imm 4, ()) } fun p21 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var c.pArena, Arg.var p21.fst, ()) }
       fun p22 =>
     Expr.load i32 (Arg.var p22.fst) fun ld5 =>
     Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
       (Arg.var c.hdr, Arg.var ld5, Arg.var cref, ()) fun _ =>
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p24 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p24.fst, Arg.imm 4, ()) } fun p25 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p25.fst, Arg.imm 4, ()) } fun p26 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pArena, Arg.var p26.fst, ()) }
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var p24.fst, Arg.imm 4, ()) } fun p25 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p25.fst, Arg.imm 4, ()) } fun p26 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var c.pArena, Arg.var p26.fst, ()) }
       fun p27 =>
     Expr.load i32 (Arg.var p27.fst) fun ld6 =>
     Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
@@ -1282,8 +1456,12 @@ private def commitNszGe3Expr (c : FullCfg) (cref olen implied hdr_v old_sz : Val
     Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
                 args := (Arg.var implied, Arg.imm 4294967295, ()) } fun p16 =>
     Expr.jnz (Arg.var p16.fst)
-      (Expr.let_ { sig := [i32, i32], code := OpCode.sub i32, args := (Arg.var olen, Arg.imm 2, ()) } fun p17 =>
-       Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p17.fst, ()) } fun p18 =>
+      (Expr.let_
+         { sig := [i32, i32], code := OpCode.sub i32,
+           args := (Arg.var olen, Arg.imm 2, ()) } fun p17 =>
+       Expr.let_
+         { sig := [i32], code := OpCode.zext 32 64,
+           args := (Arg.var p17.fst, ()) } fun p18 =>
        Expr.group (fun Js1 => Blocks.cons (fun (_ : Tup Val []) => Expr.jump Js.fst ()) Blocks.nil)
          fun Js1 => commitBacktrackGtExpr c.hdr p18.fst Js1.fst)
       (Expr.jump Js.fst ())
@@ -1339,7 +1517,8 @@ private theorem commit_nsz_ge3_wp (Γ : Env)
     have hsz_bw : fullArenaClauseSizeCore sbw.core cref.toNat = old_sz.toNat := by
       unfold fullArenaClauseSizeCore
       rw [show sbw.core.arena = s0.core.arena from har_u.trans har2]; exact hsz
-    have hdb : dimacsBound = 2 ^ 28 := rfl; have harena_lt : c.arena_cap < 2 * 2 ^ 28 := hdb ▸ c.harena
+    have hdb : dimacsBound = 2 ^ 28 := rfl
+    have harena_lt : c.arena_cap < 2 * 2 ^ 28 := hdb ▸ c.harena
     have har_bw_len : sbw.core.arena.length = c.arena_cap := hsp_bw.1.core_ok.arena_len_arr
     have hc3_lt : (BitVec.setWidth 64 cref + 3).toNat < sbw.core.arena.length := by bv_omega
     have hc4_lt : (BitVec.setWidth 64 cref + 4).toNat < sbw.core.arena.length := by bv_omega
@@ -1351,11 +1530,13 @@ private theorem commit_nsz_ge3_wp (Γ : Env)
     viv_hfast_nogrp
     refine viv_unwatch_one_wp Γ hUnwatch hsp_bw hl3_lt hcr_lo30 hmbw fun wv1 ws1 wu1 m_u1 hsp_u1
         hsub1 hnot1 hm_u1 => ?_
-    let su1 : FullState := { sbw with core := { sbw.core with wvec := wv1, wstk := ws1, wusable := wu1 } }
+    let su1 : FullState :=
+      { sbw with core := { sbw.core with wvec := wv1, wstk := ws1, wusable := wu1 } }
     viv_hfast_nogrp
     refine viv_unwatch_one_wp Γ hUnwatch hsp_u1 hl4_lt hcr_lo30 hm_u1 fun wv2 ws2 wu2 m_uw hsp_uw
         hsub2 hnot2 hm_uw => ?_
-    let s_uw : FullState := { su1 with core := { su1.core with wvec := wv2, wstk := ws2, wusable := wu2 } }
+    let s_uw : FullState :=
+      { su1 with core := { su1.core with wvec := wv2, wstk := ws2, wusable := wu2 } }
     have hunwat_uw : s_uw.core.dense_mode = 0#64 → ∀ l < 2 * s_uw.core.cur_vars,
         ∀ pr ∈ watchLargePairs s_uw.core.wstk (fullWatchOff s_uw l) (fullWatchSize s_uw l),
           pr.2.toNat ≠ cref.toNat := fun hdm =>
@@ -1439,7 +1620,8 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
     hQ0 r s' m' hsp' hpr'.1 hpr'.2.1 hpr'.2.2.1 hpr'.2.2.2.1 hpr'.2.2.2.2.1
       hpr'.2.2.2.2.2.1 hpr'.2.2.2.2.2.2 hr huns hm'
   have hbd0 := viv_clause_bd hsp0 href0; have har0_len := hsp0.1.core_ok.arena_len_arr
-  have hdb : dimacsBound = 2 ^ 28 := rfl; have harena_lt : c.arena_cap < 2 * 2 ^ 28 := hdb ▸ c.harena
+  have hdb : dimacsBound = 2 ^ 28 := rfl
+  have harena_lt : c.arena_cap < 2 * 2 ^ 28 := hdb ▸ c.harena
   have hc0_lt : (BitVec.setWidth 64 cref).toNat < s0.core.arena.length := by simp; omega
   have hc2_lt : (BitVec.setWidth 64 cref + 2).toNat < s0.core.arena.length := by simp; omega
   have hc2_idx : (BitVec.setWidth 64 cref + 2).toNat = cref.toNat + 2 := by bv_omega
@@ -1450,16 +1632,21 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
   have hsz_mod : (cref.toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = cref.toNat + 2 := by
     rw [show BitVec.toNat (2 : BitVec 64) = 2 from rfl]; omega
   have hsz_toNat : ∀ hlt, (s0.core.arena[(BitVec.setWidth 64 cref + 2).toNat]'hlt).toNat =
-      fullArenaClauseSize s0 cref.toNat := fun hlt => by rw [← hsz_eq, List.getElem?_eq_getElem hlt, Option.getD_some]
+      fullArenaClauseSize s0 cref.toNat := fun hlt => by
+        rw [← hsz_eq, List.getElem?_eq_getElem hlt, Option.getD_some]
   have hsz_mod_toNat : ∀ hlt,
       (s0.core.arena[(cref.toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64]'hlt).toNat =
       fullArenaClauseSize s0 cref.toNat := fun hlt => by
     have h := List.getElem?_eq_getElem hlt; conv at h => lhs; rw [hsz_mod]
     simpa [fullArenaClauseSize, fullArenaClauseSizeCore] using
       (congrArg (fun x : Option (BitVec 32) => (x.getD 0#32).toNat) h).symm
-  have hhdr0_sw : ∀ hlt, s0.core.arena[(BitVec.setWidth 64 cref).toNat]'hlt = fullArenaHdr s0 cref.toNat :=
-    fun hlt => by unfold fullArenaHdr fullArenaHdrCore; rw [← hc0_idx, List.getElem?_eq_getElem hlt, Option.getD_some]
-  let s1 : FullState := { s0 with scratch := { s0.scratch with viv_cnt := s0.scratch.viv_cnt + 1#64 } }
+  have hhdr0_sw : ∀ hlt,
+    s0.core.arena[(BitVec.setWidth 64 cref).toNat]'hlt = fullArenaHdr s0 cref.toNat :=
+    fun hlt => by
+      unfold fullArenaHdr fullArenaHdrCore
+      rw [← hc0_idx, List.getElem?_eq_getElem hlt, Option.getD_some]
+  let s1 : FullState :=
+    { s0 with scratch := { s0.scratch with viv_cnt := s0.scratch.viv_cnt + 1#64 } }
   have hlen1 : s1.LengthsOk c := ⟨hsp0.1.core_ok, { hsp0.1.scratch_ok with }⟩
   have hsp1 : FullSparseInvW c F0 F_cur s1 :=
     commit_sparseW_of_core_pres hsp0 hlen1 hsp0.2.1 rfl rfl rfl rfl rfl rfl rfl

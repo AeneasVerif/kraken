@@ -609,6 +609,8 @@ private theorem rt_sort_and_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []}
       DenseRoundtripOk h' vals lvl lm' wvec' wstk' wsort' scr' →
       LitMarksClear h.max_vars.toNat lm' →
       ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk' →
+      (∀ l < 2 * h.cur_vars.toNat,
+        Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
       (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
         array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.watch_vec wvec' ⋆
         array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆
@@ -746,8 +748,16 @@ public theorem kissat_forward_dense_roundtrip_wp_framed (Γ : Env) (F : FwdExtra
   sym =>
     fsteps_nogrp
     · ftactic =>
+        have hcv0 : h.cur_vars.toNat = 0 := by
+          have hcmp : (h.cur_vars <<< 1#64) = 0#64 := by assumption
+          have hnl := bv64_shl1_bv_toNat (by omega : 2 * h.cur_vars.toNat < 2 ^ 64)
+          have h0 := congrArg BitVec.toNat hcmp
+          have h0z : (0#64 : BitVec 64).toNat = 0 := rfl
+          rw [hnl, h0z] at h0
+          omega
         exact hQ h.oom h.wlen h.wusable h.num_binary lm0 wvec0 wstk0 wsort0 scr0 m0
-          (by rw [hself]; exact hok0) hlm0 hmw0 (by rw [hself]; exact hm0)
+          (by rw [hself]; exact hok0) hlm0 hmw0 (fun _ hl => absurd hl (by omega))
+          (by rw [hself]; exact hm0)
     · ftactic =>
         refine wp_call_of_spec _ _ (hFlush (hp, ()) m0 _ X ?_)
         refine ⟨h, wvec0, wstk0, wsort0,
@@ -756,7 +766,7 @@ public theorem kissat_forward_dense_roundtrip_wp_framed (Γ : Env) (F : FwdExtra
           rt_ok_to_flushLargeOk hok0, modeWatchesInv_layout hmw0, ?_, ?_⟩
         · framecalc
         · intro wlen1 wu1 wvec1 wstk1 wsort1 m1
-          dsimp only; intro hfl1 hlay1 hmode1 hm1
+          dsimp only; intro hfl1 hlay1 hnil1 hmode1 hm1
           have hok1 := rt_ok_after_flush hok0 hfl1
           have hmw1 := hmode1 F_cur alen ar hmw0
           have hh1 : (((h.set_oom h.oom).set_wlen wlen1).set_wusable wu1).set_num_binary
@@ -771,7 +781,7 @@ public theorem kissat_forward_dense_roundtrip_wp_framed (Γ : Env) (F : FwdExtra
                 array (t := i32) h.wsort wsort1 ⋆ array (t := i32) h.scratch_buf scr1' ⋆
                 F hp (rtHdr h h.oom wlen1 wu1 h.num_binary) ⋆ R) m1' →
               Q () m1' := fun lm1' scr1' m1' h1 h2 h3 =>
-            hQ h.oom wlen1 wu1 h.num_binary lm1' wvec1 wstk1 wsort1 scr1' m1' h1 h2 hmw1 h3
+            hQ h.oom wlen1 wu1 h.num_binary lm1' wvec1 wstk1 wsort1 scr1' m1' h1 h2 hmw1 hnil1 h3
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -833,7 +843,7 @@ public theorem kissat_forward_dense_roundtrip_wp_framed (Γ : Env) (F : FwdExtra
                             hfl1.wsort_len, hmw1, ?_, ?_⟩
                           · dsimp only [rtHdr]; framecalc
                           · intro wlen2 wu2 nb2 wvec2 wstk2 wsort2 m2
-                            dsimp only; intro hwl2 hwv2 hws2 hso2 hmw2 hm2
+                            dsimp only; intro hwl2 hwv2 hws2 hso2 hmw2 hnil2 hm2
                             have hh2 := rtHdr_set_wlen_wu_nb h h.oom wlen1 wu1 h.num_binary
                               wlen2 wu2 nb2
                             sym =>
@@ -843,7 +853,7 @@ public theorem kissat_forward_dense_roundtrip_wp_framed (Γ : Env) (F : FwdExtra
                                   { hok0 with
                                     wlen_le := hwl2, lm_len := hlmL, wvec_len := hwv2,
                                     wstk_len := hws2, wsort_len := hso2, scr_len := hbpL.1 }
-                                  hclrL hmw2 ?_
+                                  hclrL hmw2 hnil2 ?_
                                 rw [hh2] at hm2; framecalc
                       · ftactic =>
                           have hokL : DenseRoundtripOk (rtHdr h h.oom wlen1 wu1 h.num_binary) vals
@@ -984,8 +994,8 @@ public theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
     (hp, ()) m Q X
     ⟨h, F_cur, alen, ar, vals, lvl, lm, wvec, wstk, wsort, scr, R, hok, hlm, hmw,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun oom' wl' wu' nb' lm' wvec' wstk' wsort' scr' m' hok' hlm' hmw' hm' =>
-        hQ oom' wl' wu' nb' lm' wvec' wstk' wsort' scr' m' hok' hlm' hmw'
+      fun oom' wl' wu' nb' lm' wvec' wstk' wsort' scr' m' hok' hlm' hmw' hnil' hm' =>
+        hQ oom' wl' wu' nb' lm' wvec' wstk' wsort' scr' m' hok' hlm' hmw' hnil'
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

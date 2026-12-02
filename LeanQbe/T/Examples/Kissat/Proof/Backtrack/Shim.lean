@@ -601,6 +601,7 @@ private theorem btRawPost_active_bridge {c : FullCfg} {s s' : FullState}
         simpa only [backtrackRawHdrSet, FullHdr.set_heap_len, FullHdr.set_unassigned,
           FullHdr.set_q_search_idx, FullHdr.set_q_search_stamp, FullHdr.set_trail_end,
           FullHdr.set_propagated, FullHdr.set_cur_level] using htp)
+      (fun _ h => by rw [hs'_core] at h; exact h)
     exact hw'
   refine ⟨hte_le, hpr_le, (Nat.min_eq_right (Nat.le_of_lt hcl_lt)).symm, htr'_bd, hk_lvl, ?_,
     fun F0 F_cur hw _ => hw_otfs_step F0 F_cur hw.toOtfs,

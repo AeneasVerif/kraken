@@ -599,7 +599,8 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
                       exact s13ConflEq_trans
                         (h0b (hdb.resolve_right (fun h1 => Bool.noConfusion (h1b h1).1))).2.1
                         (hbcf_o2 rfl)),
-                  fun hbt => let x := ht' hbt; ⟨x.1, x.2.1, (fun hb => Bool.noConfusion hb), x.2.2.2⟩,
+                  fun hbt => let x := ht' hbt; ⟨x.1, x.2.1, (fun hb => Bool.noConfusion hb),
+                    x.2.2.2⟩,
                   fun hb0 => let ⟨h0a, h0b, h0c⟩ := hf' hb0;
                     ⟨fun hx0 => let x := h0a hx0; ⟨x.1, fun hb => Bool.noConfusion hb, x.2.2⟩,
                      fun hx1 => Bool.noConfusion (h0b hx1).1,

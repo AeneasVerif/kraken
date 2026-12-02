@@ -929,7 +929,8 @@ public theorem sparseWatchLargePairs0_of_same_slices {h h' : FullHdr} {vs vs' : 
     SparseWatchLargePairs0 h' vs' := fun hdm' l hl => by
   have hl0 : l < 2 * h.cur_vars.toNat := hcv ▸ hl
   obtain ⟨hsz, hsl⟩ := hsame l hl0
-  have heq : arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l) =
+  have heq : arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
+    (watchSize vs'.watch_vec l) =
       arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) := by
     rw [hsz]; exact arenaWatchLargePairs_congr_slice hsl
   obtain ⟨hnd, hall⟩ := hp (hdm ▸ hdm') l hl0
@@ -1015,7 +1016,8 @@ public theorem sparseWatches_of_push_large {F_cur : List (List Nat)} {h h' : Ful
     (hflag : (w0 &&& 0x80000000#32) = 0#32) (hlt : cref.toNat < 0x80000000)
     (href : cref.toNat ∈ arenaClauseRefs h ar)
     (hw0_lt : w0.toNat < 2 * h.cur_vars.toNat)
-    (hnot_in : cref.toNat ∉ (arenaWatchLargePairs wstk (watchOff wvec lit) (watchSize wvec lit)).map (·.2.toNat))
+    (hnot_in : cref.toNat ∉
+      (arenaWatchLargePairs wstk (watchOff wvec lit) (watchSize wvec lit)).map (·.2.toNat))
     (hlit_mem : h'.oom = 0#64 → ((ar[cref.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false →
       (ar[cref.toNat + 3]?.getD 0#32).toNat = lit ∨
       (ar[cref.toNat + 4]?.getD 0#32).toNat = lit) :
@@ -1038,8 +1040,10 @@ public theorem sparseWatches_of_push_large {F_cur : List (List Nat)} {h h' : Ful
     obtain ⟨hnd, hall⟩ := hw.large_pairs_ok l hl0
     by_cases hll : l = lit
     · subst hll
-      have hpre := sparseWatchSlice_relocate (h' := h') (ar' := ar) (by rw [hcv]; exact Nat.le_refl _)
-        (fun r hr => hrefs ▸ hr) (p := watchOff wvec l) (p' := watchOff wvec' l) hsame (hw.slices l hl0)
+      have hpre := sparseWatchSlice_relocate (h' := h') (ar' := ar) (by
+          rw [hcv]; exact Nat.le_refl _)
+        (fun r hr => hrefs ▸ hr) (p := watchOff wvec l) (p' :=
+          watchOff wvec' l) hsame (hw.slices l hl0)
       have heq_pre : arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec l) =
           arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l) :=
         arenaWatchLargePairs_congr_slice hsame

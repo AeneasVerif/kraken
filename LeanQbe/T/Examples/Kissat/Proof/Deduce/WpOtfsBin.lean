@@ -113,7 +113,8 @@ theorem otfs_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
       s_i.scratch = { s.scratch with wsort := wso_i } →
       s_i.LengthsOk c → ModeWatchesInv F_cur s_i.core →
       (∀ l < 2 * s.core.cur_vars, fullWatchSize s_i l = fullWatchSize s l ∧
-        ∀ k < fullWatchSize s l, s_i.core.wstk[fullWatchOff s_i l + k]? = s.core.wstk[fullWatchOff s l + k]?) →
+        ∀ k < fullWatchSize s l,
+          s_i.core.wstk[fullWatchOff s_i l + k]? = s.core.wstk[fullWatchOff s l + k]?) →
       (FullMem c { s_i with core := { s_i.core with oom := 1#64 } } ⋆ R) ml_o →
       Q (false, ()) ml_o)
     (hJd : ∀ xs ml_d,
@@ -123,7 +124,8 @@ theorem otfs_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
         s_d.scratch = { s.scratch with wsort := wso_d } ∧
         s_d.LengthsOk c ∧ ModeWatchesInv F_cur s_d.core ∧
         (∀ l < 2 * s.core.cur_vars, fullWatchSize s_d l = fullWatchSize s l ∧
-          ∀ k < fullWatchSize s l, s_d.core.wstk[fullWatchOff s_d l + k]? = s.core.wstk[fullWatchOff s l + k]?) ∧
+          ∀ k < fullWatchSize s l,
+            s_d.core.wstk[fullWatchOff s_d l + k]? = s.core.wstk[fullWatchOff s l + k]?) ∧
         (FullMem c s_d ⋆ R) ml_d) →
       Jd xs ml_d) :
     wp Γ Q X
@@ -168,26 +170,44 @@ theorem otfs_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
     simp only [hdm, ↓reduceIte] at h; exact h.layout
   c0_hsteps_nogrp
   · refine wp_join_group (ts := []) (fun () ml_i =>
-      ∃ (s_i : FullState) (wv_i ws_i : List (BitVec 32)) (wl_i : Nat) (wu_i : BitVec 64) (wso_i : List (BitVec 32)),
+      ∃ (s_i : FullState) (wv_i ws_i : List (BitVec 32)) (wl_i : Nat) (wu_i : BitVec 64)
+        (wso_i : List (BitVec 32)),
         s_i.core = { s.core with wvec := wv_i, wstk := ws_i, wlen := wl_i, wusable := wu_i } ∧
-        s_i.scratch = { s.scratch with wsort := wso_i } ∧ s_i.LengthsOk c ∧ ModeWatchesInv F_cur s_i.core ∧
+        s_i.scratch = { s.scratch with wsort :=
+          wso_i } ∧ s_i.LengthsOk c ∧ ModeWatchesInv F_cur s_i.core ∧
         (∀ l < 2 * s.core.cur_vars, fullWatchSize s_i l = fullWatchSize s l ∧
-          ∀ k < fullWatchSize s l, s_i.core.wstk[fullWatchOff s_i l + k]? = s.core.wstk[fullWatchOff s l + k]?) ∧
+          ∀ k < fullWatchSize s l,
+            s_i.core.wstk[fullWatchOff s_i l + k]? = s.core.wstk[fullWatchOff s l + k]?) ∧
         (FullMem c s_i ⋆ R) ml_i) ?_ ?_
-    · rintro _ ⟨⟩ ml_i ⟨s_i, wv_i, ws_i, wl_i, wu_i, wso_i, hsi_c, hsi_sc, hlen_i, hmw_i, hpr_i, hm_i⟩
+    · rintro _ ⟨⟩ ml_i ⟨s_i, wv_i, ws_i, wl_i, wu_i, wso_i, hsi_c, hsi_sc, hlen_i, hmw_i, hpr_i,
+        hm_i⟩
       have hwli_le : s_i.core.wlen ≤ c.wcap := hlen_i.core_ok.wlen_le
       c0_hsteps
       · exact hOom s_i wv_i ws_i wl_i wu_i wso_i _ hsi_c hsi_sc hlen_i hmw_i hpr_i (by assumption)
-      · exact hJd () ml_i ⟨s_i, wv_i, ws_i, wl_i, wu_i, wso_i, hsi_c, hsi_sc, hlen_i, hmw_i, hpr_i, hm_i⟩
+      · exact hJd () ml_i ⟨s_i, wv_i, ws_i, wl_i, wu_i, wso_i, hsi_c, hsi_sc, hlen_i, hmw_i, hpr_i,
+          hm_i⟩
     · intro Ji hJi; c0_hsteps_nogrp
-      · c0_call hDefrag; refine ⟨c, s, R, rfl, hlen, hlay0, hm, fun wv_i ws_i wl_i wso_i ml_i hlen_i hlay_i _ hpres hm_i => ?_⟩
-        obtain ⟨s_i, hsi_c, hsi_sc, hm_i'⟩ := otfs_opaque_state (s_old := { s with core := { s.core with wvec := wv_i, wstk := ws_i, wlen := wl_i, wusable := 0#64 }, scratch := { s.scratch with wsort := wso_i } })
-          { s.core with wvec := wv_i, wstk := ws_i, wlen := wl_i, wusable := 0#64 } { s.scratch with wsort := wso_i } hm_i rfl rfl
-        have hmw_i : ModeWatchesInv F_cur s_i.core := by rw [hsi_c]; exact fullWstackDefrag_preserves_modeWatchesInv hmw hlay_i rfl rfl (fun _ hr => hr) hpres
-        exact hJi () ml_i ⟨s_i, wv_i, ws_i, wl_i, 0#64, wso_i, hsi_c, hsi_sc, ⟨by rw [hsi_c]; exact hlen_i.core_ok, by rw [hsi_sc]; exact hlen_i.scratch_ok⟩,
-          hmw_i, fun l hl => by unfold fullWatchSize fullWatchOff; rw [hsi_c]; exact hpres l hl, hm_i'⟩
-      · exact hJi () m ⟨s, s.core.wvec, s.core.wstk, s.core.wlen, s.core.wusable, s.scratch.wsort, rfl, rfl, hlen, hmw, fun _ _ => ⟨rfl, fun _ _ => rfl⟩, hm⟩
-  · exact hJd () m ⟨s, s.core.wvec, s.core.wstk, s.core.wlen, s.core.wusable, s.scratch.wsort, rfl, rfl, hlen, hmw, fun _ _ => ⟨rfl, fun _ _ => rfl⟩, hm⟩
+      · c0_call hDefrag
+        refine ⟨c, s, R, rfl, hlen, hlay0, hm,
+          fun wv_i ws_i wl_i wso_i ml_i hlen_i hlay_i _ hpres hm_i => ?_⟩
+        obtain ⟨s_i, hsi_c, hsi_sc, hm_i'⟩ := otfs_opaque_state
+          (s_old :=
+            { s with
+              core := { s.core with wvec := wv_i, wstk := ws_i, wlen := wl_i, wusable := 0#64 },
+              scratch := { s.scratch with wsort := wso_i } })
+          { s.core with wvec := wv_i, wstk := ws_i, wlen := wl_i, wusable := 0#64 }
+          { s.scratch with wsort := wso_i } hm_i rfl rfl
+        have hmw_i : ModeWatchesInv F_cur s_i.core := by
+          rw [hsi_c]
+          exact fullWstackDefrag_preserves_modeWatchesInv hmw hlay_i rfl rfl (fun _ hr => hr) hpres
+        exact hJi () ml_i ⟨s_i, wv_i, ws_i, wl_i, 0#64, wso_i, hsi_c, hsi_sc, ⟨by
+            rw [hsi_c]; exact hlen_i.core_ok, by rw [hsi_sc]; exact hlen_i.scratch_ok⟩,
+          hmw_i, fun l hl => by
+            unfold fullWatchSize fullWatchOff; rw [hsi_c]; exact hpres l hl, hm_i'⟩
+      · exact hJi () m ⟨s, s.core.wvec, s.core.wstk, s.core.wlen, s.core.wusable, s.scratch.wsort,
+          rfl, rfl, hlen, hmw, fun _ _ => ⟨rfl, fun _ _ => rfl⟩, hm⟩
+  · exact hJd () m ⟨s, s.core.wvec, s.core.wstk, s.core.wlen, s.core.wusable, s.scratch.wsort, rfl,
+      rfl, hlen, hmw, fun _ _ => ⟨rfl, fun _ _ => rfl⟩, hm⟩
 
 /-! ## 2. `kissat_binary_on_the_fly_strengthen_wp` (`Spec.fullOtfsBinSpec`) -/
 
@@ -518,9 +538,13 @@ private theorem otfs_bin_tail_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
   c0_hsteps_nogrp; c0_call hUnw
   refine ⟨c, s2, R, rfl, hlen2, hlay2, hm2, fun wv3 ws3 wu3 m3 hlen3 hlay3 hmw3 hsub3 _ hm3 => ?_⟩
   clear hm2
-  obtain ⟨s3, hs3_c, hs3_sc, hm3'⟩ := otfs_opaque_state (s_old := { s2 with core := { s2.core with wvec := wv3, wstk := ws3, wusable := wu3 } })
+  obtain ⟨s3, hs3_c, hs3_sc, hm3'⟩ := otfs_opaque_state
+    (s_old :=
+      { s2 with core := { s2.core with wvec := wv3, wstk := ws3, wusable := wu3 } })
     { s2.core with wvec := wv3, wstk := ws3, wusable := wu3 } s2.scratch hm3 rfl rfl
-  have hs3_base : s3.core = { s.core with wvec := wv3, wstk := ws3, wlen := wl2, wusable := wu3, num_binary := nb2 } := by rw [hs3_c, hs2_c]
+  have hs3_base : s3.core =
+      { s.core with wvec := wv3, wstk := ws3, wlen := wl2, wusable := wu3, num_binary := nb2 } := by
+    rw [hs3_c, hs2_c]
   have hs3_sc' : s3.scratch = { s.scratch with wsort := wso2 } := hs3_sc.trans hs2_sc
   have hw3 : FullWitnessCutInv c F0 F_cur cut s3.core := by
     rw [hs3_c]; exact fcut_with_watches hw2 (hmw3 F_cur hw2.watches) fun hdm' =>
@@ -531,15 +555,23 @@ private theorem otfs_bin_tail_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       (by rw [hs3_c]) fun l hl2 => by
         simpa only [hs3_c] using hsub3 hdm2 F_cur
           (by simpa only [ModeWatchesInv, hdm2, ↓reduceIte] using hw2.watches) l hl2
-  have hlen3' : s3.LengthsOk c := ⟨by rw [hs3_c]; exact hlen3.core_ok, by rw [hs3_sc]; exact hlen3.scratch_ok⟩
+  have hlen3' : s3.LengthsOk c := ⟨by
+      rw [hs3_c]; exact hlen3.core_ok, by rw [hs3_sc]; exact hlen3.scratch_ok⟩
   have hcr4_bd : (cref.setWidth 64 + 4#64).toNat < s3.core.arena.length := by
-    rw [BitVec.toNat_add, zext_toNat cref (by decide), show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega), hs3_base]; dsimp only; rw [har_len]; omega
+    rw [BitVec.toNat_add, zext_toNat cref (by
+        decide), show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by
+            omega), hs3_base]; dsimp only; rw [har_len]; omega
   c0_hsteps_nogrp; c0_call hUnw
-  refine ⟨c, s3, R, rfl, hlen3', by rw [hs3_c]; exact hlay3, hm3', fun wv4 ws4 wu4 m4 hlen4 _ hmw4 hsub4 _ hm4 => ?_⟩
+  refine ⟨c, s3, R, rfl, hlen3', by
+      rw [hs3_c]; exact hlay3, hm3', fun wv4 ws4 wu4 m4 hlen4 _ hmw4 hsub4 _ hm4 => ?_⟩
   clear hm3'
-  obtain ⟨s4, hs4_c, hs4_sc, hm4'⟩ := otfs_opaque_state (s_old := { s3 with core := { s3.core with wvec := wv4, wstk := ws4, wusable := wu4 } })
+  obtain ⟨s4, hs4_c, hs4_sc, hm4'⟩ := otfs_opaque_state
+    (s_old :=
+      { s3 with core := { s3.core with wvec := wv4, wstk := ws4, wusable := wu4 } })
     { s3.core with wvec := wv4, wstk := ws4, wusable := wu4 } s3.scratch hm4 rfl rfl
-  have hs4_base : s4.core = { s.core with wvec := wv4, wstk := ws4, wlen := wl2, wusable := wu4, num_binary := nb2 } := by rw [hs4_c, hs3_base]
+  have hs4_base : s4.core =
+      { s.core with wvec := wv4, wstk := ws4, wlen := wl2, wusable := wu4, num_binary := nb2 } := by
+    rw [hs4_c, hs3_base]
   have hs4_sc' : s4.scratch = { s.scratch with wsort := wso2 } := hs4_sc.trans hs3_sc'
   have hw4 : FullWitnessCutInv c F0 F_cur cut s4.core := by
     rw [hs4_c]; exact fcut_with_watches hw3 (hmw4 F_cur hw3.watches) fun hdm' =>
@@ -1373,17 +1405,22 @@ theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
                         hs1_c ▸ hw1, hs1_c ▸ hwl1, fullMem_of_eq hm1 hs1_c hs1_sc⟩
                   · intro Jd hJd
                     exact otfs_wstack_ensure2_ret_false_wp hDefrag hlen hdm hw.watches hm
-                      (fun s_i wv_i ws_i wl_i wu_i wso_i ml_o hsi_c hsi_sc hlen_i hmw_i hpr_i hm_o =>
+                      (fun s_i wv_i ws_i wl_i wu_i wso_i ml_o hsi_c hsi_sc hlen_i hmw_i hpr_i hm_o
+                        =>
                         otfs_bin_oom_exit (wv := wv_i) (ws := ws_i) (wl := wl_i) (wu := wu_i)
                           (wso := wso_i) hiu_cut hnd
                           ⟨by have h := hlen_i.core_ok; rw [hsi_c] at h; exact h,
                            by have h := hlen_i.scratch_ok; rw [hsi_sc] at h; exact h⟩
-                          (by rw [hsi_c] at hmw_i; exact fcut_with_watches_eq hw hmw_i (fun l hl => by
-                            have hp := hpr_i l hl; unfold fullWatchSize fullWatchOff at hp; simpa only [hsi_c] using hp))
+                          (by rw [hsi_c] at hmw_i; exact fcut_with_watches_eq hw hmw_i (fun l hl =>
+                            by
+                            have hp := hpr_i l hl; unfold fullWatchSize fullWatchOff at hp
+                            simpa only [hsi_c] using hp))
                           (by rw [← hsi_c]
                               exact otfs_bin_watchLargePairs0_of_pres hwl0 hsi_c hpr_i)
-                          (fullMem_of_eq hm_o (by dsimp only; rw [hsi_c]) (by dsimp only; exact hsi_sc)) hQ)
-                      (fun xs ml_d ⟨s_d, wv_d, ws_d, wl_d, wu_d, wso_d, hsd_c, hsd_sc, hlen_d, hmw_d, hpr_d, hm_d⟩ =>
+                          (fullMem_of_eq hm_o (by
+                              dsimp only; rw [hsi_c]) (by dsimp only; exact hsi_sc)) hQ)
+                      (fun xs ml_d ⟨s_d, wv_d, ws_d, wl_d, wu_d, wso_d, hsd_c, hsd_sc, hlen_d,
+                        hmw_d, hpr_d, hm_d⟩ =>
                         hJd xs ml_d ⟨s_d, wv_d, ws_d, wl_d, wu_d, wso_d, hsd_c, hsd_sc, hlen_d, by
                           rw [hsd_c] at hmw_d ⊢
                           exact fcut_with_watches_eq hw hmw_d (fun l hl => by

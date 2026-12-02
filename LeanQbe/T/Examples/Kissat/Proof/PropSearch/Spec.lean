@@ -47,7 +47,8 @@ def DelayedWatchesOk (k : FullCoreState) (del : List (BitVec 32))
     (w0 &&& 0x80000000#32) = 0#32 ∧ cref.toNat < 0x80000000 ∧
     cref.toNat ∈ fullArenaClauseRefsCore k
 
-/-- Pair-disjointness & watched-slot invariant for pending delayed entries `del[3*idx ..< 3*dlen)`. -/
+/-- Pair-disjointness & watched-slot invariant for pending delayed entries
+`del[3*idx ..< 3*dlen)`. -/
 def DelayedWatchesPairsOk (k : FullCoreState) (del : List (BitVec 32))
     (idx dlen skip_lit : Nat) : Prop :=
   ((List.range (dlen - idx)).map fun m => (del[3 * (idx + m) + 2]?.getD 0#32).toNat).Nodup ∧
@@ -128,7 +129,8 @@ def fidPropFlushSlowSpec : Spec [i64, i64, i64] [.bool] :=
               (off' + (q - off)) (off' + (p - off)) (off' + (end_v - off))) →
         (DelayedWatchesPairsOk st.core st.scratch.delayed idx dlen skip_lit →
           (∀ l < 2 * st.core.cur_vars, l ≠ skip_lit →
-            WatchSliceOk F_cur st.core l (fullWatchOffCore st.core l) (fullWatchSizeCore st.core l)) →
+            WatchSliceOk F_cur st.core l (fullWatchOffCore st.core l)
+              (fullWatchSizeCore st.core l)) →
           (∀ l < 2 * st.core.cur_vars, l ≠ skip_lit →
             WatchLargePairsOk { st.core with oom := 0#64 } l
               (watchLargePairs st.core.wstk (fullWatchOffCore st.core l)
@@ -167,7 +169,8 @@ def fidPropFlushDelSpec : Spec [i64, i64] [.bool] :=
               (off' + (q - off)) (off' + (p - off)) (off' + (end_v - off))) →
         (DelayedWatchesPairsOk st.core st.scratch.delayed 0 dlen skip_lit →
           (∀ l < 2 * st.core.cur_vars, l ≠ skip_lit →
-            WatchSliceOk F_cur st.core l (fullWatchOffCore st.core l) (fullWatchSizeCore st.core l)) →
+            WatchSliceOk F_cur st.core l (fullWatchOffCore st.core l)
+              (fullWatchSizeCore st.core l)) →
           (∀ l < 2 * st.core.cur_vars, l ≠ skip_lit →
             WatchLargePairsOk { st.core with oom := 0#64 } l
               (watchLargePairs st.core.wstk (fullWatchOffCore st.core l)

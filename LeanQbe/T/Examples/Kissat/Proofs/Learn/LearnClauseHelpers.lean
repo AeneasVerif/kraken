@@ -847,7 +847,8 @@ public theorem learnSparse_of_eagerSubsume {F0 : CNF Nat} {F_cur : List (List Na
                 rw [hrel.size_eq r hr, hrel.ar_len]; exact hbd0
               have hle := hrel.lits_eq r hr
               have hl3 : ar'[r + 3]? = vs.arena[r + 3]? := by
-                have h3 : (arenaClauseLits ar' r)[0]? = (arenaClauseLits vs.arena r)[0]? := by rw [hle]
+                have h3 : (arenaClauseLits ar' r)[0]? = (arenaClauseLits vs.arena r)[0]? := by
+                  rw [hle]
                 unfold arenaClauseLits at h3
                 rw [List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
                   List.getElem?_drop, List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
@@ -857,7 +858,8 @@ public theorem learnSparse_of_eagerSubsume {F0 : CNF Nat} {F_cur : List (List Na
                 rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)]
                 exact congrArg some (BitVec.eq_of_toNat_eq h3)
               have hl4 : ar'[r + 4]? = vs.arena[r + 4]? := by
-                have h4 : (arenaClauseLits ar' r)[1]? = (arenaClauseLits vs.arena r)[1]? := by rw [hle]
+                have h4 : (arenaClauseLits ar' r)[1]? = (arenaClauseLits vs.arena r)[1]? := by
+                  rw [hle]
                 unfold arenaClauseLits at h4
                 rw [List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
                   List.getElem?_drop, List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),

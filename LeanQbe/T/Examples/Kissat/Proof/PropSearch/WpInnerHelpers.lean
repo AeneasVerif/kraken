@@ -422,7 +422,8 @@ theorem propLit_inv_keep_bin {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
       rcases hpi.sw.layout.disjoint l not_lit hl hnot_lt hne hpos
           (by rw [hpi.sw.sz_eq]; exact hpi.sw.sz_pos) with h1 | h2
       · rw [hpi.sw.off_eq] at h1; dsimp only [st']; exact List.getElem?_set_ne (by omega)
-      · rw [hpi.sw.off_eq, hpi.sw.sz_eq] at h2; dsimp only [st']; exact List.getElem?_set_ne (by omega)
+      · rw [hpi.sw.off_eq, hpi.sw.sz_eq] at h2; dsimp only [st']; exact List.getElem?_set_ne (by
+            omega)
   exact hother_eq ▸ hcongr (hpi.other_wlp l hl hne)
 
 theorem propLit_inv_keep_large {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1195,7 +1196,8 @@ theorem m7_ovf_fail_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hcr_not_pref : cref.toNat ∉
       (watchLargePairs st2.core.wstk off_v.toNat (q_v.toNat - off_v.toNat)).map (·.2.toNat))
     (hcr_not_rem : cref.toNat ∉
-      (watchLargePairs st2.core.wstk (p_v.toNat + 2) (end_v.toNat - (p_v.toNat + 2))).map (·.2.toNat))
+      (watchLargePairs st2.core.wstk (p_v.toNat + 2) (end_v.toNat - (p_v.toNat + 2))).map
+        (·.2.toNat))
     (hslot : fullArenaClauseGarbCore st2.core cref.toNat = false →
       (st2.core.arena[cref.toNat + 3]?.getD 0#32).toNat = not_lit.toNat ∨
       (st2.core.arena[cref.toNat + 4]?.getD 0#32).toNat = not_lit.toNat)
@@ -1237,7 +1239,8 @@ theorem m7_ovf_fail_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     exact hpi2.sw.off_eq
   have hadd_sub (a b : BitVec 64) : a + (b - a) = b := by
     rw [BitVec.add_comm]; exact BitVec.sub_add_cancel b a
-  have hq_sub : (st2.core.wvec[2 * not_lit.toNat]?.getD 0#32).setWidth 64 + (q_v - off_v) = q_v := by
+  have hq_sub : (st2.core.wvec[2 * not_lit.toNat]?.getD 0#32).setWidth 64 + (q_v - off_v) = q_v :=
+    by
     rw [wv_n0_eq]; exact hadd_sub off_v q_v
   have hp_sub : (st2.core.wvec[2 * not_lit.toNat]?.getD 0#32).setWidth 64 +
       (p_v + 1#64 + 1#64 - off_v) = p_v + 1#64 + 1#64 := by

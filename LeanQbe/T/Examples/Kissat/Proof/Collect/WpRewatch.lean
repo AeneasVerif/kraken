@@ -117,7 +117,8 @@ private theorem rw_body_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
       2 ≤ (ar1[p + 1]?.getD 0#32).toNat ∧
       (ar1[p + 1]?.getD 0#32).toNat < fullArenaClauseSizeCore { sL.core with arena := ar0 } p)
     (hp_unw : sL.core.dense_mode = 0#64 → ∀ l < 2 * sL.core.cur_vars,
-      ∀ pr ∈ watchLargePairs sL.core.wstk (fullWatchOffCore sL.core l) (fullWatchSizeCore sL.core l),
+      ∀ pr ∈ watchLargePairs sL.core.wstk (fullWatchOffCore sL.core l)
+        (fullWatchSizeCore sL.core l),
         pr.2.toNat ≠ p) :
     let s1 : FullState := { sL with core := { sL.core with arena := ar1 } }
     ar1.length = c.arena_cap ∧ s1.LengthsOk c ∧ FullWitnessInv c F0 F_cur s1.core ∧
@@ -167,7 +168,8 @@ private theorem rw_swap_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     (hnd0 : FullArenaVarsNodup s →
       FullArenaVarsNodup { sL with core := { sL.core with arena := ar0 } })
     (hp_unw : sL.core.dense_mode = 0#64 → ∀ l < 2 * sL.core.cur_vars,
-      ∀ pr ∈ watchLargePairs sL.core.wstk (fullWatchOffCore sL.core l) (fullWatchSizeCore sL.core l),
+      ∀ pr ∈ watchLargePairs sL.core.wstk (fullWatchOffCore sL.core l)
+        (fullWatchSizeCore sL.core l),
         pr.2.toNat ≠ p)
     (ha : a < sz) (hb : b < sz) :
     let pa := p + 3 + a; let pb := p + 3 + b
@@ -195,7 +197,8 @@ private theorem rw_swap_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     h2eq hperm
     (fun hng => by
       have har1_p1 : ar1[p + 1]? = ar0[p + 1]? := by
-        dsimp only [ar1, pa, pb]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+        dsimp only [ar1, pa, pb]; rw [List.getElem?_set_ne (by
+            omega), List.getElem?_set_ne (by omega)]
       rw [har1_p1]
       exact hw0.bcp_ok.srch_ok p (by
         change p ∈ fullArenaClauseRefs { sL with core := { sL.core with arena := ar0 } }
@@ -218,7 +221,8 @@ private theorem rw_set_saved_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     (hndA : FullArenaVarsNodup s →
       FullArenaVarsNodup { sL with core := { sL.core with arena := arA } })
     (hp_unw : sL.core.dense_mode = 0#64 → ∀ l < 2 * sL.core.cur_vars,
-      ∀ pr ∈ watchLargePairs sL.core.wstk (fullWatchOffCore sL.core l) (fullWatchSizeCore sL.core l),
+      ∀ pr ∈ watchLargePairs sL.core.wstk (fullWatchOffCore sL.core l)
+        (fullWatchSizeCore sL.core l),
         pr.2.toNat ≠ p.toNat)
     (hp1_eq : (p + 1#64).toNat = p.toNat + 1) :
     let arB := arA.set (p + 1#64).toNat 2#32
@@ -408,8 +412,10 @@ private theorem rw_push_pr_lt {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
         l1.toNat + 1]? = some (p.setWidth 32)) :
     ∀ l < 2 * k.cur_vars,
       ∀ pr ∈ watchLargePairs wstk2
-        (fullWatchOffCore { k with wvec := wvec2, wstk := wstk2, wlen := wlen2, wusable := wu2 } l)
-        (fullWatchSizeCore { k with wvec := wvec2, wstk := wstk2, wlen := wlen2, wusable := wu2 } l),
+        (fullWatchOffCore
+          { k with wvec := wvec2, wstk := wstk2, wlen := wlen2, wusable := wu2 } l)
+        (fullWatchSizeCore
+          { k with wvec := wvec2, wstk := wstk2, wlen := wlen2, wusable := wu2 } l),
         pr.2.toNat < p.toNat + 3 + sz := by
   let k1 : FullCoreState := { k with wvec := wvec1, wstk := wstk1, wlen := wlen1, wusable := wu1 }
   let k2 : FullCoreState := { k with wvec := wvec2, wstk := wstk2, wlen := wlen2, wusable := wu2 }
@@ -421,7 +427,8 @@ private theorem rw_push_pr_lt {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
     intro pr1 hmem1
     by_cases hll0 : l = l0.toNat
     · subst hll0
-      have heq1 : watchLargePairs wstk1 (fullWatchOffCore k1 l0.toNat) (fullWatchSizeCore k1 l0.toNat) =
+      have heq1 : watchLargePairs wstk1 (fullWatchOffCore k1 l0.toNat)
+        (fullWatchSizeCore k1 l0.toNat) =
           watchLargePairs k.wstk (fullWatchOffCore k l0.toNat) (fullWatchSizeCore k l0.toNat) ++
             [(l1 &&& 0x7FFFFFFF#32, p.setWidth 32)] := by
         have ha := watchLargePairs_append (k := k1)
@@ -443,7 +450,8 @@ private theorem rw_push_pr_lt {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
       exact Or.inl (hpr_ltB l hl pr1 hmem1)
   by_cases hll1 : l = l1.toNat
   · subst hll1
-    have heq2 : watchLargePairs wstk2 (fullWatchOffCore k2 l1.toNat) (fullWatchSizeCore k2 l1.toNat) =
+    have heq2 : watchLargePairs wstk2 (fullWatchOffCore k2 l1.toNat)
+      (fullWatchSizeCore k2 l1.toNat) =
         watchLargePairs wstk1 (fullWatchOffCore k1 l1.toNat) (fullWatchSizeCore k1 l1.toNat) ++
           [(l0 &&& 0x7FFFFFFF#32, p.setWidth 32)] := by
       have ha := watchLargePairs_append (k := k2)
@@ -465,7 +473,8 @@ private theorem rw_push_pr_lt {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
     rw [hsz2, watchLargePairs_congr hpre2] at hpr
     rcases hpr1 pr hpr with hlt | heq <;> omega
 
-private theorem rw_swap_pair {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sL : FullState}
+private theorem rw_swap_pair {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s sL : FullState}
     {R : Mem 64 → Prop} {p : BitVec 64} {sz32 : BitVec 32} {ar0 : List (BitVec 32)}
     {a b : Nat} {m0 : Mem 64} {J : Cont []}
     (hJ : ∀ m', RewatchRangeSwapInv c F0 F_cur s sL R p sz32 () m' → J () m')
@@ -483,7 +492,8 @@ private theorem rw_swap_pair {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     (hnd0 : FullArenaVarsNodup s →
       FullArenaVarsNodup { sL with core := { sL.core with arena := ar0 } })
     (hp_unw : sL.core.dense_mode = 0#64 → ∀ l < 2 * sL.core.cur_vars,
-      ∀ pr ∈ watchLargePairs sL.core.wstk (fullWatchOffCore sL.core l) (fullWatchSizeCore sL.core l),
+      ∀ pr ∈ watchLargePairs sL.core.wstk (fullWatchOffCore sL.core l)
+        (fullWatchSizeCore sL.core l),
         pr.2.toNat ≠ p.toNat)
     (ha : a < sz32.toNat) (hb : b < sz32.toNat)
     (hm0 : (FullMem c { sL with core := { sL.core with arena := ar0 } } ⋆ R) m0) :
@@ -845,7 +855,8 @@ theorem kissat_rewatch_clauses_range_wp (Γ : Env)
               clear hrank r0 hb0 hp_no hpwf hwL hrefsL hnoL hndL hp_unwL hp_ref0 hsz_eq hnd hJ1s JA
                 hJA hp_ref hp_lt hsz_ge32 hmax_lt hcv_le hv_len hl_len
               c0_hsplit
-              · c0_hsteps_nogrp; exact hswap0 m _ (list_swap_eq_idx hp3_eq hpi0_eq (by omega) hpi0_lt) hm
+              · c0_hsteps_nogrp; exact hswap0 m _ (list_swap_eq_idx hp3_eq hpi0_eq (by
+                    omega) hpi0_lt) hm
               · c0_hsteps_nogrp; exact hkeep0
         · m6_steps; exact hJA () mL ⟨arL, harL_len, hwL, hrefsL, hnoL, hsz_eq.symm, hndL, hmL⟩
     · m6_steps

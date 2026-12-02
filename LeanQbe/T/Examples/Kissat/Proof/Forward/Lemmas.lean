@@ -44,7 +44,8 @@ theorem fwd_zext32_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := x.isLt; omega)]
 
 theorem fwd_xor1_mod2 (a : Nat) : (a ^^^ 1) % 2 = 1 - a % 2 := by
-  have htb : (a ^^^ 1).testBit 0 = !(a.testBit 0) := by rw [Nat.testBit_xor]; cases a.testBit 0 <;> decide
+  have htb : (a ^^^ 1).testBit 0 = !(a.testBit 0) := by
+    rw [Nat.testBit_xor]; cases a.testBit 0 <;> decide
   have h1 : ∀ n : Nat, n.testBit 0 = decide (n % 2 = 1) := fun n => Nat.testBit_zero n
   rw [h1, h1] at htb
   have ha : a % 2 = 0 ∨ a % 2 = 1 := by omega
@@ -52,20 +53,25 @@ theorem fwd_xor1_mod2 (a : Nat) : (a ^^^ 1) % 2 = 1 - a % 2 := by
   rcases ha with h0 | h1' <;> rcases hb with k0 | k1 <;> simp_all
 
 theorem fwd_bv8_dom_pos_sle {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
-    (h : (v.signExtend 32).sle (BitVec.ofNat 32 0) = false) : v = 1#8 := by rcases hd with rfl | rfl | rfl <;> simp_all
+    (h : (v.signExtend 32).sle (BitVec.ofNat 32 0) = false) : v = 1#8 := by
+      rcases hd with rfl | rfl | rfl <;> simp_all
 
 theorem fwd_bv8_dom_pos_slt {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
-    (h : (BitVec.ofNat 32 0).slt (v.signExtend 32) = true) : v = 1#8 := by rcases hd with rfl | rfl | rfl <;> simp_all
+    (h : (BitVec.ofNat 32 0).slt (v.signExtend 32) = true) : v = 1#8 := by
+      rcases hd with rfl | rfl | rfl <;> simp_all
 
 theorem fwd_bv8_dom_neg_slt {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
-    (h : (v.signExtend 32).slt (BitVec.ofNat 32 0) = true) : v = 0xFF#8 := by rcases hd with rfl | rfl | rfl <;> simp_all
+    (h : (v.signExtend 32).slt (BitVec.ofNat 32 0) = true) : v = 0xFF#8 := by
+      rcases hd with rfl | rfl | rfl <;> simp_all
 
 theorem fwd_bv8_dom_neg_of_not_pos_ne0 {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
-    (h1 : (BitVec.ofNat 32 0).slt (v.signExtend 32) = false) (h2 : v.signExtend 32 ≠ 0#32) : v = 0xFF#8 := by
+    (h1 : (BitVec.ofNat 32 0).slt (v.signExtend 32) = false) (h2 : v.signExtend 32 ≠ 0#32) : v =
+      0xFF#8 := by
   rcases hd with rfl | rfl | rfl <;> revert h1 h2 <;> decide
 
 theorem fwd_bv8_dom_zero_of_not_pos_neg {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
-    (h1 : (BitVec.ofNat 32 0).slt (v.signExtend 32) = false) (h2 : (v.signExtend 32).slt (BitVec.ofNat 32 0) = false) : v = 0#8 := by
+    (h1 : (BitVec.ofNat 32 0).slt (v.signExtend 32) = false)
+      (h2 : (v.signExtend 32).slt (BitVec.ofNat 32 0) = false) : v = 0#8 := by
   rcases hd with rfl | rfl | rfl <;> simp_all
 
 private theorem fwd_bv32_bit_disj (x mask target : BitVec 32) (hm : (target &&& mask) = 0#32) :
@@ -78,36 +84,44 @@ private theorem fwd_bv32_bit_disj (x mask target : BitVec 32) (hm : (target &&& 
        revert hmi; cases x[i] <;> cases mask[i] <;> cases target[i] <;> simp⟩
 
 theorem fwd_or_garb_bits (x : BitVec 32) :
-    ((x ||| 0x00080000#32) &&& 0x00080000#32) ≠ 0#32 ∧ ((x ||| 0x00080000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
+    ((x ||| 0x00080000#32) &&& 0x00080000#32) ≠ 0#32 ∧
+      ((x ||| 0x00080000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
   refine ⟨fun h => ?_, (fwd_bv32_bit_disj x 0x00800000#32 0x00080000#32 (by decide)).1⟩
-  have h19 := congrArg (·[19]) h; revert h19; simp [show (0x00080000#32 : BitVec 32)[19] = true by decide]
+  have h19 := congrArg (·[19]) h; revert h19; simp [show (0x00080000#32 : BitVec 32)[19] = true by
+      decide]
 
 theorem fwd_bit24_or_pres (x : BitVec 32) :
     ((x ||| 0x01000000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) ∧
     ((x ||| 0x01000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) :=
-  ⟨(fwd_bv32_bit_disj x 0x00080000#32 0x01000000#32 (by decide)).1, (fwd_bv32_bit_disj x 0x00800000#32 0x01000000#32 (by decide)).1⟩
+  ⟨(fwd_bv32_bit_disj x 0x00080000#32 0x01000000#32 (by
+      decide)).1, (fwd_bv32_bit_disj x 0x00800000#32 0x01000000#32 (by decide)).1⟩
 
 theorem fwd_bit24_clear_pres (x : BitVec 32) :
     ((x &&& ~~~0x01000000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) ∧
     ((x &&& ~~~0x01000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) :=
-  ⟨(fwd_bv32_bit_disj x 0x00080000#32 0x01000000#32 (by decide)).2, (fwd_bv32_bit_disj x 0x00800000#32 0x01000000#32 (by decide)).2⟩
+  ⟨(fwd_bv32_bit_disj x 0x00080000#32 0x01000000#32 (by
+      decide)).2, (fwd_bv32_bit_disj x 0x00800000#32 0x01000000#32 (by decide)).2⟩
 
 theorem fwd_garb_sub_bits (x : BitVec 32) :
     (((x ||| 0x00080000#32) ||| 0x01000000#32) &&& 0x00080000#32) ≠ 0#32 ∧
     (((x ||| 0x00080000#32) ||| 0x01000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) :=
-  ⟨by rw [(fwd_bit24_or_pres _).1]; exact (fwd_or_garb_bits x).1, by rw [(fwd_bit24_or_pres _).2]; exact (fwd_or_garb_bits x).2⟩
+  ⟨by rw [(fwd_bit24_or_pres _).1]; exact (fwd_or_garb_bits x).1, by
+      rw [(fwd_bit24_or_pres _).2]; exact (fwd_or_garb_bits x).2⟩
 
-theorem fwd_sz_and_mask_eq {sz : BitVec 32} (hlt : sz.toNat < 2 ^ 31) : (sz &&& 0x7FFFFFFF#32) = sz :=
+theorem fwd_sz_and_mask_eq {sz : BitVec 32} (hlt : sz.toNat < 2 ^ 31) : (sz &&& 0x7FFFFFFF#32) =
+    sz :=
   FullBvaFwdTactics.bv32_and_mask_eq hlt
 
-theorem fwd_sz_and_mask_no_bin {sz : BitVec 32} : ((sz &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 := by
+theorem fwd_sz_and_mask_no_bin {sz : BitVec 32} : ((sz &&& 0x7FFFFFFF#32) &&& 0x80000000#32) =
+    0#32 := by
   ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_zero]
   have h0 : ((0x7FFFFFFF#32 &&& 0x80000000#32) : BitVec 32)[i] = false := by
     have : (0x7FFFFFFF#32 &&& 0x80000000#32) = 0#32 := by decide
     rw [this]; simp
   simp only [BitVec.getElem_and] at h0; rw [Bool.and_assoc, h0, Bool.and_false]
 
-theorem fwd_bv32_ne_sent_of_lt {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) : x ≠ 0xFFFFFFFF#32 := fun h => by
+theorem fwd_bv32_ne_sent_of_lt {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) : x ≠ 0xFFFFFFFF#32 :=
+    fun h => by
   have := congrArg BitVec.toNat h; simp at this; omega
 
 theorem fwd_and_garb_zero_of_mask {hdr : BitVec 32}
@@ -351,7 +365,8 @@ theorem fwd_witnessInv_markGarb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
       reason_inv := fun idx hidx hne =>
         have := hl0; have := hw.lvl_le idx hidx; absurd (hw.level0_rsn_none idx hidx (by omega)) hne
       reason_lit_mem := fun idx hidx hne =>
-        have := hl0; have := hw.lvl_le idx hidx; absurd (hw.level0_rsn_none idx hidx (by omega)) hne }
+        have := hl0; have := hw.lvl_le idx hidx; absurd (hw.level0_rsn_none idx hidx (by
+            omega)) hne }
   have hoth : ∀ r ∈ fullArenaClauseRefs s, r ≠ cr →
       fullArenaHdr s' r = fullArenaHdr s r ∧
       fullArenaClauseGarb s' r = fullArenaClauseGarb s r ∧
@@ -548,7 +563,8 @@ theorem fwd_witnessInv_of_shrink_watch {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
   have hent_refl : (cnfOfClauses F_cur).Entails (cnfOfClauses F_cur) := by
     rw [CNF.entails_def]; exact fun _ hx => hx
   have hoth_eq : ∀ x < 2 * s.core.cur_vars, x ≠ l → ∀ idx,
-      fullWatchOffCore s.core x ≤ idx → idx < fullWatchOffCore s.core x + fullWatchSizeCore s.core x →
+      fullWatchOffCore s.core x ≤ idx →
+        idx < fullWatchOffCore s.core x + fullWatchSizeCore s.core x →
       wstk'[idx]? = s.core.wstk[idx]? := fun x hx hxl idx hi1 hi2 => by
     by_cases hpx : fullWatchSizeCore s.core x = 0
     · omega
@@ -602,7 +618,9 @@ theorem fwd_witnessInv_of_shrink_watch {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
         watchLargePairs s.core.wstk (fullWatchOffCore s.core x) (fullWatchSizeCore s.core x) at hcon
       rw [hcon]; exact ⟨fun _ hp => hp, (hw.bcp_ok.watch_ok hdm x hx0).1⟩
   exact ⟨⟨{ hcl with wvec_len := hwv_len, wstk_len_arr := hwl }, hlen.scratch_ok⟩,
-    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat', bcp_ok := hbcp' }⟩
+    { hw with
+      arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat',
+      bcp_ok := hbcp' }⟩
 
 theorem fwd_witnessInv_of_wstackDefrag {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (_hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
@@ -626,7 +644,8 @@ theorem fwd_witnessInv_of_wstackDefrag {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
         scratch := { s.scratch with wsort := wsort' } }
     s'.LengthsOk c ∧ FullWitnessInv c F0 F_cur s'.core := by
   intro s'
-  have hwat' := fullWstackDefrag_preserves_modeWatchesInv hw.watches hlay' rfl rfl (fun _ hr => hr) hslice
+  have hwat' :=
+    fullWstackDefrag_preserves_modeWatchesInv hw.watches hlay' rfl rfl (fun _ hr => hr) hslice
   have hbcp' : FullBcpInv s'.core := hw.bcp_ok.with_wstk rfl rfl rfl rfl fun hdm l hl => by
     obtain ⟨hsz, hsl⟩ := hslice l hl
     have hcon : watchLargePairs s'.core.wstk (fullWatchOffCore s'.core l)
@@ -636,7 +655,9 @@ theorem fwd_witnessInv_of_wstackDefrag {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
       exact watchLargePairs_congr hsl
     rw [hcon]; exact ⟨fun _ hp => hp, (hw.bcp_ok.watch_ok hdm l hl).1⟩
   exact ⟨hlen',
-    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat', bcp_ok := hbcp' }⟩
+    { hw with
+      arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat',
+      bcp_ok := hbcp' }⟩
 
 /-! ## 4. `FullDenseInvW` Transport Helpers -/
 
@@ -921,7 +942,8 @@ theorem fwd_denseInvW_set_hdr_bit24 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
       obtain ⟨t, ht1, ht2, hsent⟩ := hw.arena.shrk_term r hr hsh0
       have hget_r : s.core.arena[r]? = some (fullArenaHdrCore s.core r) := by
         have hr3 := (hw.arena.refs_wf r hr).1
-        have : r < s.core.arena.length := by have := hcl.arena_len_le; have := hcl.arena_len_arr; omega
+        have : r < s.core.arena.length := by
+          have := hcl.arena_len_le; have := hcl.arena_len_arr; omega
         unfold fullArenaHdrCore; rw [List.getElem?_eq_getElem this, Option.getD_some]
       obtain ⟨t0, ht0_lo, _, _, ht0_sent⟩ :=
         fullArenaNextOff_hits_sentinel (hw.arena.refs_wf r hr).1
@@ -942,10 +964,12 @@ theorem fwd_denseInvW_set_hdr_bit24 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
       exact hw.arena.entails r hr hng
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { hw with
-      arena := harena', watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hrefs.symm ▸ hr)
+      arena := harena',
+        watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hrefs.symm ▸ hr)
       bcp_ok := ⟨fun r hr hng => by
         rw [hrefs] at hr; rw [(hper r hr).2.1] at hng; have h0 := hw.bcp_ok.srch_ok r hr hng
-        have h1eq : (s'.core.arena[r + 1]?.getD 0#32).toNat = (s.core.arena[r + 1]?.getD 0#32).toNat := by
+        have h1eq : (s'.core.arena[r + 1]?.getD 0#32).toNat =
+          (s.core.arena[r + 1]?.getD 0#32).toNat := by
           dsimp only [s']; by_cases hrc : r = cref
           · subst r; rw [List.getElem?_set_ne (by omega)]
           · have hdis := hne_outside r hr hrc; have h3 := (hw.arena.refs_wf r hr).2.1
@@ -1067,7 +1091,8 @@ theorem fwd_denseInvW_markGarb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
       obtain ⟨t, ht1, ht2, hsent⟩ := hw.arena.shrk_term r hr hsh0
       have hget_r : s.core.arena[r]? = some (fullArenaHdrCore s.core r) := by
         have hr3 := (hw.arena.refs_wf r hr).1
-        have : r < s.core.arena.length := by have := hcl.arena_len_le; have := hcl.arena_len_arr; omega
+        have : r < s.core.arena.length := by
+          have := hcl.arena_len_le; have := hcl.arena_len_arr; omega
         unfold fullArenaHdrCore; rw [List.getElem?_eq_getElem this, Option.getD_some]
       obtain ⟨t0, ht0_lo, _, _, ht0_sent⟩ :=
         fullArenaNextOff_hits_sentinel (hw.arena.refs_wf r hr).1

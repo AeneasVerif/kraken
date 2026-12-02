@@ -329,7 +329,8 @@ open Classical in
           ∃ src, RefInChain s.core.arena first_red.toNat dst.toNat src ∧
             (ar'[r + 1]? = some 2#32 ∨ ar'[r + 1]? = s.core.arena[src + 1]?) ∧
             (ar'[r + 2]?.getD 0#32).toNat = (s.core.arena[src + 2]?.getD 0#32).toNat ∧
-            ∀ j < (s.core.arena[src + 2]?.getD 0#32).toNat, ar'[r + 3 + j]? = s.core.arena[src + 3 + j]?) →
+            ∀ j < (s.core.arena[src + 2]?.getD 0#32).toNat,
+              ar'[r + 3 + j]? = s.core.arena[src + 3 + j]?) →
         (∀ v < s.core.cur_vars,
           let r0 := s.core.rsns[v]?.getD 0xFFFFFFFF#32
           if first_red.toNat ≤ r0.toNat ∧ r0.toNat < dst.toNat ∧

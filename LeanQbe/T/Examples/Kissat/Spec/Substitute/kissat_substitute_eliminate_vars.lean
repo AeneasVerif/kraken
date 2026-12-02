@@ -30,14 +30,15 @@ deactivates substituted non-representative active variables (weakening equivalen
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substElimArrs vs ∧
-      SubstCoreInvW F0 F_cur h vs ∧ ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      SubstCoreInvW F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
       ucnt.toNat ≤ h.max_vars.toNat ∧
       UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat ∧
       (SubstM6Mem hp h ext substElimArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → M6ExtW2aRel ext ext' → SubstHdrFrame h h' → SubstHdrBounds h' →
         ArrLensOk h' substElimArrs vs' → SubstCoreInvW F0 F_cur h' vs' →
-        h'.fuel.toNat ≤ h.fuel.toNat → h'.arena_len = h.arena_len →
+        DenseWatchLargeOk h' vs' → h'.fuel.toNat ≤ h.fuel.toNat → h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
         (SubstM6Mem hp h' ext' substElimArrs vs' ⋆ R) m' →

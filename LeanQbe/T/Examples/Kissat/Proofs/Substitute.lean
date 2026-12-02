@@ -72,7 +72,7 @@ public theorem specs_noExit :
 
 private theorem tarjanSccCall_of_spec :
     (tarjanSccCallSpecWith substEmpFrame).Le tarjanSccSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hl0, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hwat, hl0, hm, hQ⟩
   have hm1 := substMem_carve_sub substArrs_nodup tarjanScc_sub_subst tarjanSccArrs_nodup
     hp h vs (substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   refine ⟨F_cur, h, vs.arena, vs,
@@ -102,6 +102,7 @@ private theorem tarjanSccCall_of_spec :
     rwa [hvs_eq] at hmrg
   refine hQ r h' vs' m' (substHdrFrame_of_dense hfr)
     (substHdrBounds_of_denseFrame hfr { hb.dense with } hb) hlen' hsp'
+    (denseWatchLargeOk_congr hwat rfl rfl rfl rfl rfl rfl rfl)
     hl0 rfl hr_le hus hrep ?_
   dsimp only [substEmpFrame] at hm2 ⊢
   framecalc using hm2
@@ -109,28 +110,30 @@ private theorem tarjanSccCall_of_spec :
 private theorem substElimVarsCall_of_spec :
     (substElimVarsCallSpecWith substEmpFrame).Le substElimVarsSpec := by
   rintro ⟨hp, ucnt, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hsp, hl0, hrep, huc, hus, hm, hQ⟩
+    ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hsp, hwat, hl0, hrep, huc, hus, hm, hQ⟩
   have hm1 := substM6Mem_carve_sub substArrs_nodup substElim_sub_subst substElimArrs_nodup
     hp h ext vs (substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (substArrs.filter (· ∉ substElimArrs)) vs ⋆ substEmpFrame hp h ⋆ R,
     hm6, hb, arrLensOk_mono substElim_sub_subst hlen,
-    ⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hrep, huc, hus,
+    ⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hwat, hrep, huc, hus,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hfl' hal' hrefs' hrep' hfail hm'
+  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hwat' hfl' hal' hrefs' hrep' hfail hm'
   let vs'' := mergeArrVals substElimArrs vs' vs
   have hm2 := substM6Mem_merge_sub substArrs_nodup substElim_sub_subst substElimArrs_nodup
     hp hfr'.cfg (Rest := substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm')
+  have e_wv : vs''.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
+  have e_ar : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := mergeArrVals_mem (a := .watch_stk) (by decide)
   have hw'' : CoreWitnessInv F0 F_cur h' vs'' :=
     coreWitnessInv_congr_vals
       (mergeArrVals_mem (a := .values) (by decide)) (mergeArrVals_mem (a := .level) (by decide))
       (mergeArrVals_mem (a := .reason) (by decide)) (mergeArrVals_mem (a := .trail) (by decide))
       (mergeArrVals_mem (a := .trail_pos) (by decide))
-      (mergeArrVals_mem (a := .frame_trail) (by decide))
-      (mergeArrVals_mem (a := .watch_vec) (by decide)) (mergeArrVals_mem (a := .arena) (by decide))
-      (mergeArrVals_mem (a := .watch_stk) (by decide)) hcore'.witness
+      (mergeArrVals_mem (a := .frame_trail) (by decide)) e_wv e_ar e_ws hcore'.witness
+  have hwat'' : DenseWatchLargeOk h' vs'' :=
+    denseWatchLargeOk_congr hwat' rfl rfl rfl rfl e_ar e_wv e_ws
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
-  have har'' : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
   have hlm'' : vs''.lit_mark = vs.lit_mark := mergeArrVals_not_mem (a := .lit_mark) (by decide)
   have hll'' : vs''.last_learned = vs.last_learned :=
     mergeArrVals_not_mem (a := .last_learned) (by decide)
@@ -138,39 +141,41 @@ private theorem substElimVarsCall_of_spec :
   have hsp'' : SubstSparseInvW F0 F_cur h' vs'' :=
     { witness := hw''
       lit_mark_zero := fun l hl => by rw [hlm'']; exact hsp.lit_mark_zero l (hmv ▸ hl)
-      arena_nodup := by rw [har'']; exact hcore'.arena_nodup
+      arena_nodup := by rw [e_ar]; exact hcore'.arena_nodup
       last_learned := by
-        rw [har'', hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
+        rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
       dense_zero := hcore'.dense_zero }
   refine hQ ok h' ext' vs'' m' hm6' hm6r' hfr' hb'
-    (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hcore'.cur_level_zero hfl'
+    (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat'' hcore'.cur_level_zero hfl'
     (by rw [hrp'']; exact hrep') hfail ?_
   dsimp only [substEmpFrame] at hm2 ⊢
   framecalc using hm2
 
 private theorem substBinsCall_of_spec :
     (substBinsCallSpecWith substEmpFrame).Le substBinsSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hl0, hrep, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hwat, hl0, hrep, hm, hQ⟩
   have hm1 := substMem_carve_sub substArrs_nodup substBins_sub_subst substBinsArrs_nodup
     hp h vs (substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   refine ⟨F0, F_cur, h, vs,
     ArrSet h (substArrs.filter (· ∉ substBinsArrs)) vs ⋆ substEmpFrame hp h ⋆ R,
     hb, arrLensOk_mono substBins_sub_subst hlen,
-    ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hrep,
+    ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hwat, hrep,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' vs' m' hfr' hb' hlen' hrw' hfl' hal' har' hrep' hfail hm'
+  intro ok h' vs' m' hfr' hb' hlen' hrw' hwat' hfl' hal' har' hrep' hfail hm'
   let vs'' := mergeArrVals substBinsArrs vs' vs
   have hm2 := substMem_merge_sub substArrs_nodup substBins_sub_subst substBinsArrs_nodup
     hp hfr'.cfg (Rest := substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm')
+  have e_wv : vs''.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
+  have e_ar : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := mergeArrVals_mem (a := .watch_stk) (by decide)
   have hw'' : CoreWitnessInv F0 F_cur h' vs'' :=
     coreWitnessInv_congr_vals
       (mergeArrVals_mem (a := .values) (by decide)) (mergeArrVals_mem (a := .level) (by decide))
       (mergeArrVals_mem (a := .reason) (by decide)) (mergeArrVals_mem (a := .trail) (by decide))
       (mergeArrVals_mem (a := .trail_pos) (by decide))
-      (mergeArrVals_mem (a := .frame_trail) (by decide))
-      (mergeArrVals_mem (a := .watch_vec) (by decide)) (mergeArrVals_mem (a := .arena) (by decide))
-      (mergeArrVals_mem (a := .watch_stk) (by decide)) hrw'.core.witness
-  have har'' : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+      (mergeArrVals_mem (a := .frame_trail) (by decide)) e_wv e_ar e_ws hrw'.core.witness
+  have hwat'' : DenseWatchLargeOk (h'.set_oom 1#64) vs'' :=
+    denseWatchLargeOk_congr hwat' rfl rfl rfl rfl e_ar e_wv e_ws
   have hlm'' : vs''.lit_mark = vs'.lit_mark := mergeArrVals_mem (a := .lit_mark) (by decide)
   have hll'' : vs''.last_learned = vs.last_learned :=
     mergeArrVals_not_mem (a := .last_learned) (by decide)
@@ -178,50 +183,52 @@ private theorem substBinsCall_of_spec :
   have hsp'' : SubstSparseInvW F0 F_cur h' vs'' :=
     { witness := hw''
       lit_mark_zero := by rw [hlm'']; exact hrw'.lit_mark_zero
-      arena_nodup := by rw [har'']; exact hrw'.core.arena_nodup
-      last_learned := by rw [hal', har'', har', hll'']; exact hsp.last_learned
+      arena_nodup := by rw [e_ar]; exact hrw'.core.arena_nodup
+      last_learned := by rw [hal', e_ar, har', hll'']; exact hsp.last_learned
       dense_zero := hrw'.core.dense_zero }
   refine hQ ok h' vs'' m' (substHdrFrame_of_dense hfr') hb'
-    (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp''
+    (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat''
     hrw'.core.cur_level_zero hfl' (by rw [hrp'']; exact hrep') hfail ?_
   dsimp only [substEmpFrame] at hm2 ⊢
   framecalc using hm2
 
 private theorem substClausesCall_of_spec :
     (substClausesCallSpecWith substEmpFrame).Le substClausesSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hl0, hrep, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hwat, hl0, hrep, hm, hQ⟩
   have hm1 := substMem_carve_sub substArrs_nodup substClauses_sub_subst substClausesArrs_nodup
     hp h vs (substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   refine ⟨F0, F_cur, h, vs,
     ArrSet h (substArrs.filter (· ∉ substClausesArrs)) vs ⋆ substEmpFrame hp h ⋆ R,
     hb, arrLensOk_mono substClauses_sub_subst hlen,
-    ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hrep,
+    ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hwat, hrep,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' vs' m' hfr' hb' hlen' hrw' hfl' _ hrefs' hfail hm'
+  intro ok h' vs' m' hfr' hb' hlen' hrw' hwat' hfl' _ hrefs' hfail hm'
   let vs'' := mergeArrVals substClausesArrs vs' vs
   have hm2 := substMem_merge_sub substArrs_nodup substClauses_sub_subst substClausesArrs_nodup
     hp hfr'.cfg (Rest := substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm')
+  have e_wv : vs''.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
+  have e_ar : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := mergeArrVals_mem (a := .watch_stk) (by decide)
   have hw'' : CoreWitnessInv F0 F_cur h' vs'' :=
     coreWitnessInv_congr_vals
       (mergeArrVals_mem (a := .values) (by decide)) (mergeArrVals_mem (a := .level) (by decide))
       (mergeArrVals_mem (a := .reason) (by decide)) (mergeArrVals_mem (a := .trail) (by decide))
       (mergeArrVals_mem (a := .trail_pos) (by decide))
-      (mergeArrVals_mem (a := .frame_trail) (by decide))
-      (mergeArrVals_mem (a := .watch_vec) (by decide)) (mergeArrVals_mem (a := .arena) (by decide))
-      (mergeArrVals_mem (a := .watch_stk) (by decide)) hrw'.core.witness
-  have har'' : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+      (mergeArrVals_mem (a := .frame_trail) (by decide)) e_wv e_ar e_ws hrw'.core.witness
+  have hwat'' : DenseWatchLargeOk (h'.set_oom 1#64) vs'' :=
+    denseWatchLargeOk_congr hwat' rfl rfl rfl rfl e_ar e_wv e_ws
   have hlm'' : vs''.lit_mark = vs'.lit_mark := mergeArrVals_mem (a := .lit_mark) (by decide)
   have hll'' : vs''.last_learned = vs.last_learned :=
     mergeArrVals_not_mem (a := .last_learned) (by decide)
   have hsp'' : SubstSparseInvW F0 F_cur h' vs'' :=
     { witness := hw''
       lit_mark_zero := by rw [hlm'']; exact hrw'.lit_mark_zero
-      arena_nodup := by rw [har'']; exact hrw'.core.arena_nodup
+      arena_nodup := by rw [e_ar]; exact hrw'.core.arena_nodup
       last_learned := by
-        rw [har'', hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
+        rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
       dense_zero := hrw'.core.dense_zero }
   refine hQ ok h' vs'' m' (substHdrFrame_of_dense hfr') hb'
-    (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp''
+    (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat''
     hrw'.core.cur_level_zero hfl' hfail ?_
   dsimp only [substEmpFrame] at hm2 ⊢
   framecalc using hm2

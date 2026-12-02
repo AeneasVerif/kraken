@@ -63,7 +63,8 @@ private theorem bv64_arena_len_toNat {c : FullCfg} {s : FullState}
 
 private theorem bv64_arena_cap_toNat {c : FullCfg} :
     (BitVec.ofNat 64 c.arena_cap).toNat = c.arena_cap := by
-  have h2 := c.harena; unfold dimacsBound at h2; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have h2 := c.harena; unfold dimacsBound at h2; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+      omega)]
 
 private theorem bv64_arena_cap_lt62 {c : FullCfg} :
     (BitVec.ofNat 64 c.arena_cap).toNat < 2 ^ 62 := by
@@ -170,7 +171,8 @@ theorem allocCl_legacy_le :
     have hred : (arena'[s.core.arena_len]?.getD 0#32 &&& 0x00400000#32) ≠ 0#32 ↔ red = true := by
       rw [h0_eq]; exact arenaHdrWord_and_red_iff glue red
     have hsr : (arena'[s.core.arena_len + 1]?.getD 0#32).toNat = 2 := by
-      dsimp only [arena']; rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [hlen_arr]; omega)]; rfl
+      dsimp only [arena']; rw [List.getElem?_set_ne (by
+          omega), List.getElem?_set_self (by simp [hlen_arr]; omega)]; rfl
     have hsz : (arena'[s.core.arena_len + 2]?.getD 0#32).toNat = sz.toNat := by
       dsimp only [arena']
       rw [List.getElem?_set_self (by simp [hlen_arr]; omega), Option.getD_some]

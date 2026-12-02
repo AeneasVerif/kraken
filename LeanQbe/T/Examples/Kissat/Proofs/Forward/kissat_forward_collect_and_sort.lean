@@ -59,11 +59,13 @@ private theorem cs_lit_lt {F_cur : List (List Nat)} {cv al : Nat} {ar : List (Bi
 private theorem cs_clear_sub_pres {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} {p : Nat} {hdr : BitVec 32}
     (hal : al ≤ ar.length) (ha : ArenaClausesInv F_cur cv al ar) (hnd : ArenaVarsNodup al ar)
+    (hsrch : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar al) ar)
     (hp : p ∈ arenaClauseRefs ar al) (hp_lt : p < ar.length) (hhdr : hdr = arenaHdr ar p) :
     let v' := hdr &&& ~~~0x01000000#32
     let ar' := ar.set p v'
     ArenaClausesInv F_cur cv al ar' ∧ ArenaVarsNodup al ar' ∧
     arenaClauseRefs ar' al = arenaClauseRefs ar al ∧
+    Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' al) ar' ∧
     arenaClauseGarb ar' p = arenaClauseGarb ar p ∧
     arenaClauseSize ar' p = arenaClauseSize ar p ∧
     v' = arenaHdr ar' p := by
@@ -75,21 +77,28 @@ private theorem cs_clear_sub_pres {F_cur : List (List Nat)} {cv al : Nat}
     rw [← hhdr]; exact hcb.2
   have hu := arenaClausesInv_update_hdr_pres hal ha hp hgb hsh
   have hnd' := arenaVarsNodup_update_hdr_pres hal ha hnd hp hgb hsh
+  have hgb_eq : ((ar'[p]?.getD 0#32 &&& 0x00080000#32) != 0#32) =
+      ((ar[p]?.getD 0#32 &&& 0x00080000#32) != 0#32) := by
+    dsimp only [ar']; rw [List.getElem?_set_self hp_lt, Option.getD_some, hgb]; unfold arenaHdr; rfl
+  have hsrch' := arenaLargeSrchOk_set_hdr_pres ha hp hsrch hu.2.1
+    (fun _ hne => List.getElem?_set_ne hne.symm) hgb_eq
   have hper := hu.2.2 p hp
   have hh' : v' = arenaHdr ar' p := by
     unfold arenaHdr; dsimp only [ar']; rw [List.getElem?_set_self hp_lt, Option.getD_some]
-  exact ⟨hu.1, hnd', hu.2.1, hper.1, hper.2.1, hh'⟩
+  exact ⟨hu.1, hnd', hu.2.1, hsrch', hper.1, hper.2.1, hh'⟩
 
 private theorem cs_mark_garb_pres {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} {p : Nat} {hdr : BitVec 32}
     (hal : al ≤ ar.length) (ha : ArenaClausesInv F_cur cv al ar) (hnd : ArenaVarsNodup al ar)
+    (hsrch : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar al) ar)
     (hp : p ∈ arenaClauseRefs ar al) (hhdr : hdr = arenaHdr ar p) :
     let ar' := ar.set p (hdr ||| 0x00080000#32)
     ArenaClausesInv F_cur cv al ar' ∧ ArenaVarsNodup al ar' ∧
-    arenaClauseRefs ar' al = arenaClauseRefs ar al := by
+    arenaClauseRefs ar' al = arenaClauseRefs ar al ∧
+    Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' al) ar' := by
   subst hhdr
   have hm := arenaClausesInv_markGarb hal ha hp
-  exact ⟨hm.2.1, hm.2.2.1 hnd, hm.1⟩
+  exact ⟨hm.2.1, hm.2.2.1 hnd, hm.1, arenaLargeSrchOk_markGarb hal ha hp hsrch⟩
 
 private theorem cs_push_rr_refs {refs : List Nat} {rr : List (BitVec 32)} {ncand p : BitVec 64}
     (hrr : ∀ i < ncand.toNat, (rr[i]?.getD 0#32).toNat ∈ refs)
@@ -290,6 +299,7 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     (har_len : ar.length = h.arena_cap.toNat) (hrr_len : rr.length = h.red_cap.toNat)
     (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar)
     (hnd : ArenaVarsNodup h.arena_len.toNat ar)
+    (hsrch : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar)
     (hrefs : arenaClauseRefs ar h.arena_len.toNat = arenaClauseRefs ar0 h.arena_len.toNat)
     (hnc_le : ncand.toNat ≤ h.red_cap.toNat / 2)
     (hrr_ok : ∀ i < ncand.toNat, (rr[i]?.getD 0#32).toNat ∈ arenaClauseRefs ar0 h.arena_len.toNat)
@@ -300,6 +310,7 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
       ArenaVarsNodup h.arena_len.toNat ar' →
       arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar0 h.arena_len.toNat →
+      Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
       ncand.toNat ≤ h.red_cap.toNat / 2 →
       (∀ i < ncand.toNat, (rr'[i]?.getD 0#32).toNat ∈ arenaClauseRefs ar' h.arena_len.toNat) →
       (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
@@ -327,7 +338,7 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
       ftactic =>
         refine hQ ncand ag ar rrf scrf mf
           ⟨hmv_lt, hac_lt, hrc_lt, hsc_lt, hcv_le, hal_le, hvals_len, hfl_len, har_len,
-           hrrf, hscrf⟩ ha hnd hrefs hnc_le (fun i hi => hrefs.symm ▸ hrrf_ok i hi) ?_
+           hrrf, hscrf⟩ ha hnd hrefs hsrch hnc_le (fun i hi => hrefs.symm ▸ hrrf_ok i hi) ?_
         rw [hF hp h (h.set_arena_garbage ag) (cs_hdrFrame_ag h ag)] at hmf
         exact hmf
   · intro _ hJf
@@ -602,7 +613,8 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
     (hNext : Γ.Has "kissat_arena_next" (arenaNextSpecWith F)) :
     ∀ a m Q X, forwardCollectAndSortSpecWith F a m Q X →
       Func.wp Γ kissat_forward_collect_and_sort_body a m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨h, F_cur, vals, fl, ar0, rr0, scr0, R, hok0, ha0, hnd0, hm0, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨h, F_cur, vals, fl, ar0, rr0, scr0, R, hok0, ha0, hnd0, hsrch0,
+    hm0, hQ⟩
   have hmv_lt := hok0.max_vars_lt; have hac_lt := hok0.arena_cap_lt
   have hrc_lt := hok0.red_cap_lt; have hsc_lt := hok0.scratch_cap_lt
   have hcv_le := hok0.cur_vars_le; have hal_le := hok0.arena_len_le
@@ -618,6 +630,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
     ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
     ArenaVarsNodup h.arena_len.toNat ar ∧
     arenaClauseRefs ar h.arena_len.toNat = refs0 ∧
+    Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
     ncand.toNat ≤ h.red_cap.toNat / 2 ∧
     (∀ i < ncand.toNat, (rr[i]?.getD 0#32).toNat ∈ refs0) ∧
     CsMem F hp h vals fl R ag ar rr scr0 mp
@@ -632,13 +645,13 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
           fsteps_nogrp
           ftactic =>
             refine hLoop (0#64, 0#64, h.arena_garbage, ar0, rr0) m0
-              ⟨Nat.zero_le _, ?_, hok0.ar_len, hok0.rr_len, ha0, hnd0, rfl, Nat.zero_le _,
-               fun _ hi => by simp at hi, hm0⟩
+              ⟨Nat.zero_le _, ?_, hok0.ar_len, hok0.rr_len, ha0, hnd0, rfl, hsrch0,
+               Nat.zero_le _, fun _ hi => by simp at hi, hm0⟩
             by_cases hz : h.arena_len.toNat = 0
             · exact Or.inl hz.symm
             · exact Or.inr (arenaClauseRefs_zero_mem ha0 (Nat.pos_of_ne_zero hz))
       · rintro _ ⟨ncand, p, ag, ar, rr⟩ mp
-          ⟨hp_le, hp_mem, har_len, hrr_len, ha, hnd, hrefs, hnc_le, hrr_ok, hmp⟩ hLoop
+          ⟨hp_le, hp_mem, har_len, hrr_len, ha, hnd, hrefs, hsrch, hnc_le, hrr_ok, hmp⟩ hLoop
         rw [Blocks.get_here]; dsimp only
         sym =>
           fsteps_nogrp
@@ -678,6 +691,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat arj ∧
                       ArenaVarsNodup h.arena_len.toNat arj ∧
                       arenaClauseRefs arj h.arena_len.toNat = refs0 ∧
+                      Spec.Arena.arenaLargeSrchOk (arenaClauseRefs arj h.arena_len.toNat) arj ∧
                       ncj.toNat ≤ h.red_cap.toNat / 2 ∧
                       (∀ i < ncj.toNat, (rrj[i]?.getD 0#32).toNat ∈ refs0) ∧
                       CsMem F hp h vals fl R agj arj rrj scr0 mj
@@ -687,7 +701,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                         refine wp_join_state (ts := [i64, i32]) (α := CandSt)
                           (fun st => (st.1, st.2.1, ())) CandInv ?_ ?_
                         · rintro _ ⟨ncj, _hdj, agj, arj, rrj⟩ mj
-                            ⟨harj, hrrj, haj, hndj, hrefsj, hncj, hrrj_ok, hmj⟩
+                            ⟨harj, hrrj, haj, hndj, hrefsj, hsrchj, hncj, hrrj_ok, hmj⟩
                           rw [Blocks.get_here]; dsimp only
                           sym =>
                             fsteps_nogrp
@@ -696,7 +710,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                 (by dsimp only; rw [hnp_toNat]; have := hnb.1; have := hnb.2; omega)
                                 ⟨by rw [hnp_toNat]; exact hnb.2,
                                  by rw [hnp_toNat]; exact hnp_mem,
-                                 harj, hrrj, haj, hndj, hrefsj, hncj, hrrj_ok, hmj⟩
+                                 harj, hrrj, haj, hndj, hrefsj, hsrchj, hncj, hrrj_ok, hmj⟩
                         · intro _ hJp
                           sym =>
                             fsteps_nogrp
@@ -719,6 +733,9 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                   ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat arc ∧
                                   ArenaVarsNodup h.arena_len.toNat arc ∧
                                   arenaClauseRefs arc h.arena_len.toNat = refs0 ∧
+                                  Spec.Arena.arenaLargeSrchOk
+                                    (arenaClauseRefs arc h.arena_len.toNat)
+                                    arc ∧
                                   arenaClauseGarb arc p.toNat = false ∧
                                   arenaClauseSize arc p.toNat = sz_p.toNat ∧
                                   hdr_c = arenaHdr arc p.toNat ∧
@@ -726,7 +743,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                 refine wp_join_state (ts := [i32]) (α := HdrSt)
                                   (fun st => (st.1, ())) HdrInv ?_ ?_
                                 · rintro _ ⟨hdr_c, arc⟩ mc
-                                    ⟨harc, hac, hndc, hrefsc, hngc, hszc, hhc, hmc⟩
+                                    ⟨harc, hac, hndc, hrefsc, hsrchc, hngc, hszc, hhc, hmc⟩
                                   rw [Blocks.get_here]; dsimp only
                                   have hp_refc : p.toNat ∈ arenaClauseRefs arc h.arena_len.toNat :=
                                     hrefsc.symm ▸ (hrefs ▸ hp_ref)
@@ -762,13 +779,13 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                                 fsteps_nogrp
                                                 · ftactic =>
                                                     have hmg := cs_mark_garb_pres (by omega) hac
-                                                      hndc hp_refc hhc
+                                                      hndc hsrchc hp_refc hhc
                                                     exact hJ40 (ncand,
                                                       ag + 3#64 + sz_p.setWidth 64,
                                                       arc.set p.toNat (hdr_c ||| 0x00080000#32), rr)
                                                       _ ⟨by simp [harc], hrr_len, hmg.1, hmg.2.1,
-                                                       hmg.2.2.trans hrefsc, hnc_le, hrr_ok,
-                                                       by framecalc⟩
+                                                       hmg.2.2.1.trans hrefsc, hmg.2.2.2, hnc_le,
+                                                       hrr_ok, by framecalc⟩
                                                 · ftactic =>
                                                     refine wp_join_state (ts := [i64])
                                                       (α := BitVec 64 × List (BitVec 32))
@@ -784,8 +801,8 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                                     · intro _ hJ41
                                                       have hkeep : CandInv (ncand, hdr_c, ag, arc,
                                                           rr) mc :=
-                                                        ⟨harc, hrr_len, hac, hndc, hrefsc, hnc_le,
-                                                         hrr_ok, hmc⟩
+                                                        ⟨harc, hrr_len, hac, hndc, hrefsc, hsrchc,
+                                                         hnc_le, hrr_ok, hmc⟩
                                                       sym =>
                                                         fsteps_nogrp
                                                         · ftactic =>
@@ -804,8 +821,8 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                                                   rr.set ncand.toNat
                                                                     (p.setWidth 32)) _
                                                                   ⟨harc, by simp [hrr_len], hac,
-                                                                   hndc, hrefsc, by omega, hrr',
-                                                                   by framecalc⟩
+                                                                   hndc, hrefsc, hsrchc, by omega,
+                                                                   hrr', by framecalc⟩
                                                         · ftactic => exact hJ41 (ncand, rr) mc hkeep
                                                         · ftactic => exact hJ41 (ncand, rr) mc hkeep
                                                         · ftactic => exact hJ41 (ncand, rr) mc hkeep
@@ -859,39 +876,41 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
-                                        have hcl := cs_clear_sub_pres (by omega) ha hnd hp_ref hp_ar
-                                          hhdr_eq
+                                        have hcl := cs_clear_sub_pres (by omega) ha hnd hsrch
+                                          hp_ref hp_ar hhdr_eq
                                         exact hJc (hdr_p &&& ~~~0x01000000#32,
                                           ar.set p.toNat (hdr_p &&& ~~~0x01000000#32)) _
                                           ⟨by simp [har_len], hcl.1, hcl.2.1,
-                                           hcl.2.2.1.trans hrefs, hcl.2.2.2.1.trans hng,
-                                           hcl.2.2.2.2.1.trans hsz_eq.symm, hcl.2.2.2.2.2,
+                                           hcl.2.2.1.trans hrefs, hcl.2.2.2.1,
+                                           hcl.2.2.2.2.1.trans hng,
+                                           hcl.2.2.2.2.2.1.trans hsz_eq.symm, hcl.2.2.2.2.2.2,
                                            by framecalc⟩
                                     · ftactic =>
-                                        exact hJc (hdr_p, ar) mp ⟨har_len, ha, hnd, hrefs, hng,
-                                          hsz_eq.symm, hhdr_eq, hmp⟩
+                                        exact hJc (hdr_p, ar) mp ⟨har_len, ha, hnd, hrefs, hsrch,
+                                          hng, hsz_eq.symm, hhdr_eq, hmp⟩
                             · ftactic =>
                                 exact hJp (ncand, ar[p.toNat]'hp_ar, ag, ar, rr)
-                                  mp ⟨har_len, hrr_len, ha, hnd, hrefs, hnc_le, hrr_ok, hmp⟩
+                                  mp ⟨har_len, hrr_len, ha, hnd, hrefs, hsrch, hnc_le, hrr_ok, hmp⟩
                             · ftactic =>
                                 exact hJp (ncand, ar[p.toNat]'hp_ar, ag, ar, rr)
-                                  mp ⟨har_len, hrr_len, ha, hnd, hrefs, hnc_le, hrr_ok, hmp⟩
+                                  mp ⟨har_len, hrr_len, ha, hnd, hrefs, hsrch, hnc_le, hrr_ok, hmp⟩
           · ftactic =>
               exact cs_phase2_wp Γ F hF Q X F_cur hp h vals fl ar0 ar rr scr0 R ncand ag mp
-                { hok0 with rr_len := hrr_len } har_len hrr_len ha hnd hrefs hnc_le hrr_ok hmp hQ
+                { hok0 with rr_len := hrr_len } har_len hrr_len ha hnd hsrch hrefs hnc_le hrr_ok
+                hmp hQ
 
 /-- Unframed small-footprint WP soundness proof for `kissat_forward_collect_and_sort`. -/
 public theorem kissat_forward_collect_and_sort_wp (Γ : Env)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec) :
     ∀ a m Q X, forwardCollectAndSortSpec a m Q X →
       Func.wp Γ kissat_forward_collect_and_sort_body a m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd, hsrch, hm, hQ⟩
   exact kissat_forward_collect_and_sort_wp_framed Γ fwdEmpFrame fwdEmpFrame_ok
     (arenaNextSpecWith_emp_of_spec hNext) (hp, ()) m Q X
-    ⟨h, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd,
+    ⟨h, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd, hsrch,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hnc hrr hm' =>
-        hQ ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hnc hrr
+      fun ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc hrr hm' =>
+        hQ ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc hrr
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

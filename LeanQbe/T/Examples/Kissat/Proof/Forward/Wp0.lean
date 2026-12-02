@@ -612,10 +612,12 @@ theorem kissat_remove_duplicated_binaries_wp (Γ : Env)
                 · c0_hsteps!; exact hJe ml1 rfl
               · c0_hsteps!; exact hJe ml1 rfl))
     · have hp_eq : p.toNat = off.toNat + sz.toNat := by c0_bound
-      have hinv1_done : DedupLoop1Inv c F_cur st l.toNat off.toNat sz.toNat (off.toNat + sz.toNat) q.toNat ul st1 := hp_eq ▸ hinv1
+      have hinv1_done : DedupLoop1Inv c F_cur st l.toNat off.toNat sz.toNat (off.toNat + sz.toNat)
+        q.toNat ul st1 := hp_eq ▸ hinv1
       obtain ⟨ws_d, lm_d, nb_d, fl_d, hst1_d, hws_d, hlm_d, hfl_d, _, _, _, _, _, hpref1, _,
         hlm_inv1, hul1⟩ := (hinv1_done : _)
-      have hinv1_copy : DedupLoop1Inv c F_cur st l.toNat off.toNat sz.toNat (off.toNat + sz.toNat) q.toNat ul st1 := hp_eq ▸ hinv1
+      have hinv1_copy : DedupLoop1Inv c F_cur st l.toNat off.toNat sz.toNat (off.toNat + sz.toNat)
+        q.toNat ul st1 := hp_eq ▸ hinv1
       refine wp_loop_inv
         (fun (c0, ()) ml2 => ∃ lm2b : List (BitVec 8),
           let st2 : FullState := { st1 with core := { st1.core with lit_mark := lm2b } }
@@ -637,68 +639,92 @@ theorem kissat_remove_duplicated_binaries_wp (Γ : Env)
       let st2 : FullState := { st1 with core := { st1.core with lit_mark := lm2b } }
       c0_hfast_nogrp
       · have hc0_lt : c0.toNat < q.toNat := by c0_bound
-        have hc0_lt_ws : c0.toNat < st2.core.wstk.length := by dsimp only [st2]; rw [hws1_len]; omega
+        have hc0_lt_ws : c0.toNat < st2.core.wstk.length := by
+          dsimp only [st2]; rw [hws1_len]; omega
         have hc1_n : (c0 + 1#64).toNat = c0.toNat + 1 := by c0_bound
         c0_hsteps_nogrp; c0_hstep; c0_hsplit
         · have hbin_c : (st1.core.wstk[c0.toNat]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
             rw [List.getElem?_eq_getElem (by rw [hws1_len]; omega), Option.getD_some]
             intro h; exact hc (by simpa using h)
-          have hpref1_st1 : DenseWatchSliceOk F_cur st1.core l.toNat off.toNat (q.toNat - off.toNat) := hpref1
+          have hpref1_st1 : DenseWatchSliceOk F_cur st1.core l.toNat off.toNat
+            (q.toNat - off.toNat) := hpref1
           have hprops := dedup_slice_bin_word_props hpref1_st1 c0.toNat hc0_ge (by omega) hbin_c
-          have hot_lt_cv : (st1.core.wstk[c0.toNat]'(by rw [hws1_len]; omega) &&& 0x7FFFFFFF#32).toNat <
+          have hot_lt_cv : (st1.core.wstk[c0.toNat]'(by
+              rw [hws1_len]; omega) &&& 0x7FFFFFFF#32).toNat <
               2 * st.core.cur_vars := by
             have h1 := hprops.1
-            rw [List.getElem?_eq_getElem (by rw [hws1_len]; omega), Option.getD_some, hcv1] at h1; exact h1
-          have hot_lt_lm : (st1.core.wstk[c0.toNat]'(by rw [hws1_len]; omega) &&& 0x7FFFFFFF#32).toNat < lm2b.length := by
+            rw [List.getElem?_eq_getElem (by
+                rw [hws1_len]; omega), Option.getD_some, hcv1] at h1; exact h1
+          have hot_lt_lm : (st1.core.wstk[c0.toNat]'(by
+              rw [hws1_len]; omega) &&& 0x7FFFFFFF#32).toNat < lm2b.length := by
             rw [hlm2]; omega
           c0_hsteps!
-          refine ih2 (c0 + 1, ()) _ (by dsimp only; rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega)
-            ⟨_, by simp [hlm2], by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega,
-             by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega, fun x hx hne => ?_, hm⟩
-          have hot64 : (BitVec.setWidth 64 (st1.core.wstk[c0.toNat]'(by rw [hws1_len]; omega) &&& 0x7FFFFFFF)).toNat =
+          refine ih2 (c0 + 1, ()) _ (by
+              dsimp only; rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega)
+            ⟨_, by
+                simp [hlm2], by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega,
+             by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega,
+               fun x hx hne => ?_, hm⟩
+          have hot64 : (BitVec.setWidth 64 (st1.core.wstk[c0.toNat]'(by
+              rw [hws1_len]; omega) &&& 0x7FFFFFFF)).toNat =
               (st1.core.wstk[c0.toNat]'(by rw [hws1_len]; omega) &&& 0x7FFFFFFF#32).toNat := by
             rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; rfl
-          have hxne : x ≠ (st1.core.wstk[c0.toNat]'(by rw [hws1_len]; omega) &&& 0x7FFFFFFF#32).toNat := by
+          have hxne : x ≠ (st1.core.wstk[c0.toNat]'(by
+              rw [hws1_len]; omega) &&& 0x7FFFFFFF#32).toNat := by
             intro heq; dsimp only at hne hot64
-            rw [heq, ← hot64, List.getElem?_set_self (by rw [hot64]; exact hot_lt_lm), Option.getD_some] at hne
-            rw [show BitVec.ofNat (OfNat.ofNat 8) (OfNat.ofNat 0) = 0#8 from rfl] at hne; exact hne rfl
+            rw [heq, ← hot64, List.getElem?_set_self (by
+                rw [hot64]; exact hot_lt_lm), Option.getD_some] at hne
+            rw [show BitVec.ofNat (OfNat.ofNat 8) (OfNat.ofNat 0) = 0#8 from rfl] at hne
+            exact hne rfl
           rw [List.getElem?_set_ne (by rw [hot64]; exact Ne.symm hxne)] at hne
           obtain ⟨idx, hi0, hi1, hi2, hb, ho⟩ := hlm_inv2 x hx hne
           have hidx_ne : idx ≠ c0.toNat := by
             intro heq; subst heq
-            rw [List.getElem?_eq_getElem (by rw [hws1_len]; omega), Option.getD_some] at ho; exact hxne ho.symm
-          exact ⟨idx, hi0, by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega, hi2, hb, ho⟩
+            rw [List.getElem?_eq_getElem (by
+                rw [hws1_len]; omega), Option.getD_some] at ho; exact hxne ho.symm
+          exact ⟨idx, hi0, by
+              rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega, hi2, hb, ho⟩
         · c0_hsteps!
-          refine ih2 (c0 + 1, ()) _ (by dsimp only; rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega)
+          refine ih2 (c0 + 1, ()) _ (by
+              dsimp only; rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega)
             ⟨lm2b, hlm2, by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega,
-             by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega, fun x hx hne => ?_, hml2⟩
+             by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega,
+               fun x hx hne => ?_, hml2⟩
           obtain ⟨idx, hi0, hi1, hi2, hb, ho⟩ := hlm_inv2 x hx hne
           have hidx_ne : idx ≠ c0.toNat := by
             intro heq; subst heq
-            rw [List.getElem?_eq_getElem (by rw [hws1_len]; omega), Option.getD_some] at hb; exact hb hc
-          exact ⟨idx, hi0, by rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega, hi2, hb, ho⟩
+            rw [List.getElem?_eq_getElem (by
+                rw [hws1_len]; omega), Option.getD_some] at hb; exact hb hc
+          exact ⟨idx, hi0, by
+              rw [show (c0 + 1 : BitVec 64) = c0 + 1#64 from rfl, hc1_n]; omega, hi2, hb, ho⟩
       · have hc0_eq : c0.toNat = q.toNat := by c0_bound
         have hlm2_clear : ∀ x < 2 * c.max_vars, lm2b[x]?.getD 0#8 = 0#8 := fun x hx =>
-          Classical.byContradiction fun hne => by obtain ⟨idx, _, hi1, hi2, _, _⟩ := hlm_inv2 x hx hne; omega
+          Classical.byContradiction fun hne => by
+            obtain ⟨idx, _, hi1, hi2, _, _⟩ := hlm_inv2 x hx hne; omega
         refine wp_loop_inv
           (fun (c1, ()) ml3 => ∃ wstk3 : List (BitVec 32),
             let st3 : FullState := { st2 with core := { st2.core with wstk := wstk3 } }
             wstk3.length = c.wcap ∧ q.toNat ≤ c1.toNat ∧ c1.toNat ≤ off.toNat + sz.toNat ∧
-            (∀ idx, idx < q.toNat ∨ off.toNat + sz.toNat ≤ idx → wstk3[idx]? = st1.core.wstk[idx]?) ∧
+            (∀ idx,
+              idx < q.toNat ∨ off.toNat + sz.toNat ≤ idx → wstk3[idx]? = st1.core.wstk[idx]?) ∧
             (FullMem c st3 ⋆ R) ml3)
           (fun (c1, ()) _ => off.toNat + sz.toNat - c1.toNat)
           (fun J3 hJ3 => by
             c0_hfast_nogrp
-            exact hJ3 (q, ()) ml2 ⟨st1.core.wstk, hws1_len, Nat.le_refl _, by omega, fun _ _ => rfl, hml2⟩)
+            exact hJ3 (q, ()) ml2 ⟨st1.core.wstk, hws1_len, Nat.le_refl _, by
+                omega, fun _ _ => rfl, hml2⟩)
           (fun J3 (c1, ()) ml3 ⟨wstk3, hws3, hc1_ge, hc1_le, hws3_eq, hml3⟩ ih3 => ?_)
         let st3 : FullState := { st2 with core := { st2.core with wstk := wstk3 } }
         c0_hfast_nogrp
         · have hc1_lt : c1.toNat < off.toNat + sz.toNat := by c0_bound
           have hc1_n : (c1 + 1#64).toNat = c1.toNat + 1 := by c0_bound
-          refine ih3 (c1 + 1, ()) _ (by dsimp only; rw [show (c1 + 1 : BitVec 64) = c1 + 1#64 from rfl, hc1_n]; omega)
-            ⟨_, by simp [hws3], by rw [show (c1 + 1 : BitVec 64) = c1 + 1#64 from rfl, hc1_n]; omega,
+          refine ih3 (c1 + 1, ()) _ (by
+              dsimp only; rw [show (c1 + 1 : BitVec 64) = c1 + 1#64 from rfl, hc1_n]; omega)
+            ⟨_, by
+                simp [hws3], by rw [show (c1 + 1 : BitVec 64) = c1 + 1#64 from rfl, hc1_n]; omega,
              by rw [show (c1 + 1 : BitVec 64) = c1 + 1#64 from rfl, hc1_n]; omega,
-             fun idx hidx => by dsimp only; rw [List.getElem?_set_ne (by omega)]; exact hws3_eq idx hidx, hm⟩
+             fun idx hidx => by
+               dsimp only; rw [List.getElem?_set_ne (by omega)]; exact hws3_eq idx hidx, hm⟩
         · have hwv_lt3 : ((l <<< (1 : Nat)) + 1#64).toNat < st3.core.wvec.length := by
             dsimp only [st3, st2]; rw [hst1_d]; dsimp only; omega
           have hqsub_eq : BitVec.setWidth 32 (q - off) = BitVec.ofNat 32 (q.toNat - off.toNat) := by
@@ -716,7 +742,8 @@ theorem kissat_remove_duplicated_binaries_wp (Γ : Env)
             { st3 with core := { st3.core with
               wvec := st3.core.wvec.set (2 * l.toNat + 1) (BitVec.ofNat 32 (q.toNat - off.toNat))
               wusable := st3.core.wusable + ((off + sz) - q) } } := by
-            rw [show (l <<< (1 : Nat) + 1 : BitVec 64) = l <<< (1 : Nat) + 1#64 from rfl, hsz_idx, hqsub_eq]
+            rw [show (l <<< (1 : Nat) + 1 : BitVec 64) = l <<< (1 : Nat) + 1#64 from rfl, hsz_idx,
+              hqsub_eq]
           c0_hsteps_nogrp; c0_hstep; c0_hsplit
           · c0_hsteps_nogrp; fwd_call hAddUnit
             refine ⟨c, F0, F_cur, _, R, rfl, hst4_dense.1,
@@ -729,17 +756,22 @@ theorem kissat_remove_duplicated_binaries_wp (Γ : Env)
                   ph5 ta5 ba5 pt5 pb5 hp5 ps5 hl5 qsi5 qss5 m5 hlen5 _ hw5_fn hcl5 hfalse5 _ hm5 =>
                 ?_⟩
             have hw5 := hw5_fn hst4_dense.2.1
-            have hst5_dense := fwd_denseInvW_of_addUnit hst4_dense hlen5 hw5 hcl5 rfl rfl rfl rfl rfl rfl rfl
+            have hst5_dense :=
+              fwd_denseInvW_of_addUnit hst4_dense hlen5 hw5 hcl5 rfl rfl rfl rfl rfl rfl rfl
             c0_hsteps!; c0_hsplit
             · c0_hsteps!
-              refine ih (l + 1, ()) _ (by dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega)
+              refine ih (l + 1, ()) _ (by
+                  dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega)
                 ⟨_, by rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega,
                  hst5_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st, htmk4.trans htmk_st, hm5⟩
             · c0_hsteps!
-              exact hQ false _ m5 hst5_dense (hcv4.trans hcv_st) (hfuel4.trans hfuel_st) (htmk4.trans htmk_st)
-                (fun _ => (hfalse5 (by dsimp only [Arg.val]; rw [hl32_n, hcv4]; exact hl_lt) hc).1) hm5
+              exact hQ false _ m5 hst5_dense (hcv4.trans hcv_st) (hfuel4.trans hfuel_st)
+                (htmk4.trans htmk_st)
+                (fun _ => (hfalse5 (by
+                    dsimp only [Arg.val]; rw [hl32_n, hcv4]; exact hl_lt) hc).1) hm5
           · c0_hsteps!
-            refine ih (l + 1, ()) _ (by dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega)
+            refine ih (l + 1, ()) _ (by
+                dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega)
               ⟨_, by rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega,
                hst4_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st, htmk4.trans htmk_st,
                by rw [← hst4_rw]; exact hm⟩
@@ -756,16 +788,20 @@ private def FlushCoreOk (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ FullLitMarksClear c s ∧
   FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧
   s.core.cur_vars = s0.core.cur_vars ∧ s.core.cur_level = s0.core.cur_level ∧
-  s.core.dense_mode = s0.core.dense_mode ∧ s.core.arena = s0.core.arena ∧ s.core.arena_len = s0.core.arena_len ∧
+  s.core.dense_mode = s0.core.dense_mode ∧ s.core.arena = s0.core.arena ∧
+    s.core.arena_len = s0.core.arena_len ∧
   s.core.vals = s0.core.vals ∧ s.core.lvl = s0.core.lvl ∧ s.core.flags = s0.core.flags ∧
-  s.core.fuel = s0.core.fuel ∧ s.core.oom = s0.core.oom ∧ s.core.inconsistent = s0.core.inconsistent ∧
-  s.core.d_cur = s0.core.d_cur ∧ s.core.d_val = s0.core.d_val ∧ s.core.num_binary = s0.core.num_binary ∧
+  s.core.fuel = s0.core.fuel ∧ s.core.oom = s0.core.oom ∧
+    s.core.inconsistent = s0.core.inconsistent ∧
+  s.core.d_cur = s0.core.d_cur ∧ s.core.d_val = s0.core.d_val ∧
+    s.core.num_binary = s0.core.num_binary ∧
   s.core.frame_trail = s0.core.frame_trail ∧ s.core.frame_dec = s0.core.frame_dec ∧
   s.core.trail_end = s0.core.trail_end ∧ s.core.propagated = s0.core.propagated ∧
   s.core.probing = s0.core.probing ∧ s.scratch.last_learned = s0.scratch.last_learned ∧
   s.scratch.extend_len = s0.scratch.extend_len ∧ s.scratch.walk_vals = s0.scratch.walk_vals ∧
   s.scratch.walk_best = s0.scratch.walk_best ∧ s.scratch.red_refs = s0.scratch.red_refs ∧
-  s.scratch.tarjan_mark = s0.scratch.tarjan_mark ∧ s.scratch.tarjan_reach = s0.scratch.tarjan_reach ∧
+  s.scratch.tarjan_mark = s0.scratch.tarjan_mark ∧
+    s.scratch.tarjan_reach = s0.scratch.tarjan_reach ∧
   s.scratch.scratch_buf = s0.scratch.scratch_buf ∧ s.scratch.work_stk1 = s0.scratch.work_stk1 ∧
   s.scratch.work_stk2 = s0.scratch.work_stk2 ∧ s.scratch.sim_sig = s0.scratch.sim_sig
 
@@ -776,7 +812,8 @@ private theorem flushCoreOk_of_shrink {c : FullCfg} {F0 : CNF Nat} {F_cur : List
     (hout : ∀ idx, idx < fullWatchOffCore sl.core l ∨
       fullWatchOffCore sl.core l + fullWatchSizeCore sl.core l ≤ idx →
       wstk'[idx]? = sl.core.wstk[idx]?)
-    (hpref : ModeWatchSliceOk F_cur { sl.core with wstk := wstk' } l (fullWatchOffCore sl.core l) nsz)
+    (hpref : ModeWatchSliceOk F_cur { sl.core with wstk :=
+      wstk' } l (fullWatchOffCore sl.core l) nsz)
     (hnil : watchLargePairs wstk' (fullWatchOffCore sl.core l) nsz = []) :
     let wvec' := sl.core.wvec.set (2 * l + 1) (BitVec.ofNat 32 nsz)
     FlushCoreOk c F0 F_cur s0
@@ -797,14 +834,17 @@ private theorem flushCoreOk_of_defrag {c : FullCfg} {F0 : CNF Nat} {F_cur : List
     (hlay' : WatchStackLayout
       { sl.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 })
     (hslice : ∀ l < 2 * sl.core.cur_vars,
-      fullWatchSizeCore { sl.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l =
+      fullWatchSizeCore
+        { sl.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l =
         fullWatchSize sl l ∧
       ∀ k < fullWatchSize sl l,
-        wstk'[fullWatchOffCore { sl.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l + k]? =
+        wstk'[fullWatchOffCore
+          { sl.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l + k]? =
         sl.core.wstk[fullWatchOff sl l + k]?) :
     FlushCoreOk c F0 F_cur s0
-      { sl with core := { sl.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
-                scratch := { sl.scratch with wsort := wsort' } } := by
+      { sl with
+        core := { sl.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 },
+        scratch := { sl.scratch with wsort := wsort' } } := by
   rcases h with ⟨hlen, hw, hlm, hnd, hext, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13,
     h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30⟩
   have ⟨hlen'', hw'⟩ := fwd_witnessInv_of_wstackDefrag hlen hw hlen' hlay' hslice
@@ -819,19 +859,25 @@ private theorem flushCoreOk_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
     (hQ : ∀ s' m',
       s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
       FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
-      (∀ l < 2 * s'.core.cur_vars, watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
+      (∀ l < 2 * s'.core.cur_vars,
+        watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.cur_level = s0.core.cur_level →
-      s'.core.dense_mode = s0.core.dense_mode → s'.core.arena = s0.core.arena → s'.core.arena_len = s0.core.arena_len →
+      s'.core.dense_mode = s0.core.dense_mode → s'.core.arena = s0.core.arena →
+        s'.core.arena_len = s0.core.arena_len →
       s'.core.vals = s0.core.vals → s'.core.lvl = s0.core.lvl → s'.core.flags = s0.core.flags →
-      s'.core.fuel = s0.core.fuel → s'.core.oom = s0.core.oom → s'.core.inconsistent = s0.core.inconsistent →
-      s'.core.d_cur = s0.core.d_cur → s'.core.d_val = s0.core.d_val → s'.core.num_binary = s0.core.num_binary →
+      s'.core.fuel = s0.core.fuel → s'.core.oom = s0.core.oom →
+        s'.core.inconsistent = s0.core.inconsistent →
+      s'.core.d_cur = s0.core.d_cur → s'.core.d_val = s0.core.d_val →
+        s'.core.num_binary = s0.core.num_binary →
       s'.core.frame_trail = s0.core.frame_trail → s'.core.frame_dec = s0.core.frame_dec →
       s'.core.trail_end = s0.core.trail_end → s'.core.propagated = s0.core.propagated →
       s'.core.probing = s0.core.probing → s'.scratch.last_learned = s0.scratch.last_learned →
       s'.scratch.extend_len = s0.scratch.extend_len → s'.scratch.walk_vals = s0.scratch.walk_vals →
       s'.scratch.walk_best = s0.scratch.walk_best → s'.scratch.red_refs = s0.scratch.red_refs →
-      s'.scratch.tarjan_mark = s0.scratch.tarjan_mark → s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
-      s'.scratch.scratch_buf = s0.scratch.scratch_buf → s'.scratch.work_stk1 = s0.scratch.work_stk1 →
+      s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
+        s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
+      s'.scratch.scratch_buf = s0.scratch.scratch_buf →
+        s'.scratch.work_stk1 = s0.scratch.work_stk1 →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.scratch.sim_sig = s0.scratch.sim_sig →
       (FullMem c s' ⋆ R) m' → Q () m')
     (hm1 : (FullMem c s1 ⋆ R) m1) : Q () m1 := by
@@ -862,7 +908,9 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
     (fun rem (l, ()) ml => ∃ sl : FullState,
       l.toNat ≤ 2 * s0.core.cur_vars ∧ rem = 2 * s0.core.cur_vars - l.toNat ∧
       FlushCoreOk c F0 F_cur s0 sl ∧
-      (∀ j < l.toNat, watchLargePairs sl.core.wstk (fullWatchOffCore sl.core j) (fullWatchSizeCore sl.core j) = []) ∧
+      (∀ j < l.toNat,
+        watchLargePairs sl.core.wstk (fullWatchOffCore sl.core j) (fullWatchSizeCore sl.core j) =
+          []) ∧
       (FullMem c sl ⋆ R) ml)
     ?_ ?_
   · rintro L rem ⟨l, ⟨⟩⟩ ml hL ⟨sl, hl_le, rfl, hok_l, hdone_l, hml⟩
@@ -896,7 +944,8 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
       refine wp_join0 (P := fun mj => ∃ sj : FullState,
           FlushCoreOk c F0 F_cur s0 sj ∧
           (∀ j < l.toNat + 1,
-            watchLargePairs sj.core.wstk (fullWatchOffCore sj.core j) (fullWatchSizeCore sj.core j) = []) ∧
+            watchLargePairs sj.core.wstk (fullWatchOffCore sj.core j) (fullWatchSizeCore sj.core j)
+              = []) ∧
           (FullMem c sj ⋆ R) mj)
         (fun _ mj ⟨sj, hok_j, hdone_j, hmj⟩ => by
           c0_hsteps!
@@ -967,10 +1016,12 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
                         x.2.2[idx]? = sl.core.wstk[idx]?) ∧
                       (∀ i < x.2.1.toNat - off_l.toNat,
                         (x.2.2[off_l.toNat + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) ∧
-                      ModeWatchSliceOk F_cur sj.core l.toNat off_l.toNat (x.2.1.toNat - off_l.toNat) ∧
+                      ModeWatchSliceOk F_cur sj.core l.toNat off_l.toNat
+                        (x.2.1.toNat - off_l.toNat) ∧
                       ModeWatchSliceOk F_cur sj.core l.toNat x.1.toNat (end_l.toNat - x.1.toNat) ∧
                       (FullMem c sj ⋆ R) mj)
-                    (fun _ ⟨pj, qj, wj⟩ mj ⟨hwlj, hqgj, hqlj, hplj, hltj, houtj, hbinj, hpj, hsj, hmj⟩ =>
+                    (fun _ ⟨pj, qj, wj⟩ mj ⟨hwlj, hqgj, hqlj, hplj, hltj, houtj, hbinj, hpj, hsj,
+                      hmj⟩ =>
                       by c0_hsteps!; dsimp only at hltj
                          exact hLp (end_l.toNat - pj.toNat) (pj, qj, ()) mj (by omega)
                            ⟨wj, hwlj, hqgj, hqlj, hplj, rfl, houtj, hbinj, hpj, hsj, hmj⟩)
@@ -988,14 +1039,17 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
                             (fun i hi => List.getElem?_set_ne (by omega))
                             hpref1 (by
                               dsimp only [sp2, wstk2]
-                              rw [show off_l.toNat + (q.toNat - off_l.toNat) = q.toNat by omega, hw0_eq]
+                              rw [show off_l.toNat + (q.toNat - off_l.toNat) = q.toNat by
+                                  omega, hw0_eq]
                               exact List.getElem?_set_self hqw)
                             hflag hne hot_lt hent_b
                         have hbin2 : ∀ i < (q + 1#64).toNat - off_l.toNat,
-                            (wstk2[off_l.toNat + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := fun i hi => by
+                            (wstk2[off_l.toNat + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 :=
+                              fun i hi => by
                           dsimp only [wstk2]; rw [hq1_nat] at hi
                           by_cases hlast : off_l.toNat + i = q.toNat
-                          · rw [hlast, List.getElem?_set_self hqw, Option.getD_some, hw0_eq]; exact hflag
+                          · rw [hlast, List.getElem?_set_self hqw, Option.getD_some, hw0_eq]
+                            exact hflag
                           · rw [List.getElem?_set_ne (Ne.symm hlast)]; exact hbin1 i (by omega)
                         have hent_r : (cnfOfClauses F_cur).Entails (cnfOfClauses F_cur) := by
                           rw [CNF.entails_def]; exact fun _ hx => hx
@@ -1008,7 +1062,9 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
                         exact hJb (p + 1#64, q + 1#64, wstk2) m
                           ⟨by simp [wstk2, hwl1], by dsimp only; omega, by dsimp only; omega,
                            by dsimp only; omega, by dsimp only; omega,
-                           fun idx hidx => by dsimp only [wstk2]; rw [List.getElem?_set_ne (by omega)]; exact hout1 idx hidx,
+                           fun idx hidx => by
+                             dsimp only [wstk2]; rw [List.getElem?_set_ne (by
+                                 omega)]; exact hout1 idx hidx,
                            hbin2, hpref2, hsuf2, hm⟩
                       · rw [hw0_eq] at hc; exact absurd hc hflag)
                 · have hw0_eq : wstk1[p.toNat]'hpw = w0 := by
@@ -1027,10 +1083,12 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
                         x.2.2[idx]? = sl.core.wstk[idx]?) ∧
                       (∀ i < x.2.1.toNat - off_l.toNat,
                         (x.2.2[off_l.toNat + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) ∧
-                      ModeWatchSliceOk F_cur sj.core l.toNat off_l.toNat (x.2.1.toNat - off_l.toNat) ∧
+                      ModeWatchSliceOk F_cur sj.core l.toNat off_l.toNat
+                        (x.2.1.toNat - off_l.toNat) ∧
                       ModeWatchSliceOk F_cur sj.core l.toNat x.1.toNat (end_l.toNat - x.1.toNat) ∧
                       (FullMem c sj ⋆ R) mj)
-                    (fun _ ⟨pj, qj, wj⟩ mj ⟨hwlj, hqgj, hqlj, hplj, hltj, houtj, hbinj, hpj, hsj, hmj⟩ =>
+                    (fun _ ⟨pj, qj, wj⟩ mj ⟨hwlj, hqgj, hqlj, hplj, hltj, houtj, hbinj, hpj, hsj,
+                      hmj⟩ =>
                       by c0_hsteps!; dsimp only at hltj
                          exact hLp (end_l.toNat - pj.toNat) (pj, qj, ()) mj (by omega)
                            ⟨wj, hwlj, hqgj, hqlj, hplj, rfl, houtj, hbinj, hpj, hsj, hmj⟩)
@@ -1084,8 +1142,11 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
                           List.getElem?_set_ne (by omega)) hpref2
                     exact hLc (end_l.toNat - (cc + 1#64).toNat) (cc + 1#64, ()) _ (by omega)
                       ⟨wstk3, by simp [wstk3, hwl2], by omega, by omega, rfl,
-                       fun idx hidx => by dsimp only [wstk3]; rw [List.getElem?_set_ne (by omega)]; exact hout2 idx hidx,
-                       fun i hi => by dsimp only [wstk3]; rw [List.getElem?_set_ne (by omega)]; exact hbin2 i hi,
+                       fun idx hidx => by
+                         dsimp only [wstk3]; rw [List.getElem?_set_ne (by
+                             omega)]; exact hout2 idx hidx,
+                       fun i hi => by
+                         dsimp only [wstk3]; rw [List.getElem?_set_ne (by omega)]; exact hbin2 i hi,
                        hpref3, hm⟩
                   · have hwv_idx : (l <<< (1 : Nat) + 1#64).toNat < sl.core.wvec.length := hlv1
                     have hwv_idx_eq : (l <<< (1 : Nat) + 1#64).toNat = 2 * l.toNat + 1 := by
@@ -1101,14 +1162,18 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
                     let wvec_f :=
                       sl.core.wvec.set (l <<< (1 : Nat) + 1#64).toNat ((q - off_l).setWidth 32)
                     let sf : FullState :=
-                      { sc with core := { sc.core with wvec := wvec_f, wusable := sc.core.wusable + (end_l - q) } }
+                      { sc with
+                        core :=
+                          { sc.core with
+                            wvec := wvec_f, wusable := sc.core.wusable + (end_l - q) } }
                     have hsf_eq : sf =
                         { sl with
                           core := { sl.core with
                             wvec := sl.core.wvec.set (2 * l.toNat + 1) (BitVec.ofNat 32 nsz),
                             wstk := wstk2, wusable := sc.core.wusable + (end_l - q) } } := by
                       dsimp only [sf, sc, wvec_f]; rw [hwv_idx_eq, hq_sub]
-                    have hnil_l : watchLargePairs wstk2 (fullWatchOffCore sl.core l.toNat) nsz = [] := by
+                    have hnil_l : watchLargePairs wstk2 (fullWatchOffCore sl.core l.toNat) nsz =
+                      [] := by
                       rw [← hoff_eq]; exact watchLargePairs_nil_of_all_bin hbin2
                     have hok_f : FlushCoreOk c F0 F_cur s0 sf := by
                       rw [hsf_eq]
@@ -1127,7 +1192,8 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
                         have hsz_j : fullWatchSizeCore sf.core l.toNat = nsz := by
                           unfold fullWatchSizeCore; dsimp only [sf, sc, wvec_f]
                           rw [hwv_idx_eq, List.getElem?_set_self (hwv_idx_eq ▸ hwv_idx),
-                            Option.getD_some, hq_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                            Option.getD_some, hq_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+                                omega)]
                         rw [hoff_j, hsz_j]; exact hnil_l
                       · have hsz_j : fullWatchSizeCore sf.core j = fullWatchSizeCore sl.core j := by
                           unfold fullWatchSizeCore; dsimp only [sf, wvec_f]
@@ -1136,22 +1202,27 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
                         by_cases hzj : fullWatchSizeCore sl.core j = 0
                         · rw [hzj]; rfl
                         · have hsz_l_pos : 0 < fullWatchSizeCore sl.core l.toNat := by
-                            have h2_w : (sl.core.wvec[(2 * l.toNat + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64]'(by
+                            have h2_w :
+                              (sl.core.wvec[(2 * l.toNat + BitVec.toNat (1 : BitVec 64)) % 2 ^
+                                64]'(by
                                 rw [hlen_l.core_ok.wvec_len]; simp; omega)).toNat = sz_l.toNat := by
                               rw [hsz_eq]; unfold fullWatchSizeCore
-                              rw [List.getElem?_eq_getElem (by rw [hlen_l.core_ok.wvec_len]; omega), Option.getD_some]
+                              rw [List.getElem?_eq_getElem (by
+                                  rw [hlen_l.core_ok.wvec_len]; omega), Option.getD_some]
                               exact congrArg BitVec.toNat (fwd_getElem_congr (by simp; omega) _ _)
                             have h0_bv : (0 : BitVec 64).toNat = 0 := rfl
                             rw [← hsz_eq, ← h2_w]; omega
                           have hdj := hw_l.watches.layout.disjoint j l.toNat hj_lt hl_lt hjl
                             (Nat.pos_of_ne_zero hzj) hsz_l_pos
-                          have hcon := watchLargePairs_congr (w1 := sf.core.wstk) (w2 := sl.core.wstk)
+                          have hcon :=
+                            watchLargePairs_congr (w1 := sf.core.wstk) (w2 := sl.core.wstk)
                             (rem := fullWatchSizeCore sl.core j)
                             (p1 := fullWatchOffCore sl.core j) (p2 := fullWatchOffCore sl.core j)
                             fun idx hidx => hout2 _ (by
                               rw [← hoff_eq, ← hsz_eq, ← hend_eq] at hdj
                               rcases hdj with h1 | h2 <;> omega)
-                          change watchLargePairs sf.core.wstk (fullWatchOffCore sl.core j) (fullWatchSizeCore sl.core j) = _ at hcon
+                          change watchLargePairs sf.core.wstk (fullWatchOffCore sl.core j)
+                            (fullWatchSizeCore sl.core j) = _ at hcon
                           rw [hcon]; exact hdone_l j (by omega)
                     exact hJ m ⟨sf, hok_f, hdone_f, hm⟩
                 · intro Lc hLc; c0_hsteps!
@@ -1160,20 +1231,26 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
             · intro Lp hLp; c0_hsteps!
               exact hLp sz_l.toNat (off_l, off_l, ()) ml
                 ⟨sl.core.wstk, hlen_l.core_ok.wstk_len_arr, Nat.le_refl _, Nat.le_refl _,
-                 by omega, by omega, fun _ _ => rfl, fun _ h => by rw [Nat.sub_self] at h; exact absurd h (Nat.not_lt_zero _),
+                 by omega, by
+                   omega, fun _ _ => rfl, fun _ h => by
+                     rw [Nat.sub_self] at h; exact absurd h (Nat.not_lt_zero _),
                  by rw [Nat.sub_self]; exact ModeWatchSliceOk.empty,
-                 by rw [hoff_eq, hsz_eq]; exact ModeWatchSliceOk.of_modeWatchesInv hw_l.watches hl_lt,
+                 by rw [hoff_eq,
+                   hsz_eq]; exact ModeWatchSliceOk.of_modeWatchesInv hw_l.watches hl_lt,
                  hml⟩
           · c0_hsteps!
             have hdone_0 : ∀ j < l.toNat + 1,
-                watchLargePairs sl.core.wstk (fullWatchOffCore sl.core j) (fullWatchSizeCore sl.core j) = [] := by
+                watchLargePairs sl.core.wstk (fullWatchOffCore sl.core j)
+                  (fullWatchSizeCore sl.core j) = [] := by
               intro j hj; by_cases hjl : j = l.toNat
               · subst hjl
                 have hz : fullWatchSizeCore sl.core l.toNat = 0 := by
-                  have h2_w : (sl.core.wvec[(2 * l.toNat + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64]'(by
+                  have h2_w :
+                    (sl.core.wvec[(2 * l.toNat + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64]'(by
                       rw [hlen_l.core_ok.wvec_len]; simp; omega)).toNat = sz_l.toNat := by
                     rw [hsz_eq]; unfold fullWatchSizeCore
-                    rw [List.getElem?_eq_getElem (by rw [hlen_l.core_ok.wvec_len]; omega), Option.getD_some]
+                    rw [List.getElem?_eq_getElem (by
+                        rw [hlen_l.core_ok.wvec_len]; omega), Option.getD_some]
                     exact congrArg BitVec.toNat (fwd_getElem_congr (by simp; omega) _ _)
                   have h0_bv : (0 : BitVec 64).toNat = 0 := rfl
                   rw [← hsz_eq, ← h2_w]; omega
@@ -1190,7 +1267,8 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
       c0_hsteps_nogrp
       refine wp_join0 (P := fun mf => ∃ sf : FullState,
         FlushCoreOk c F0 F_cur s0 sf ∧
-        (∀ j < 2 * sf.core.cur_vars, watchLargePairs sf.core.wstk (fullWatchOff sf j) (fullWatchSize sf j) = []) ∧
+        (∀ j < 2 * sf.core.cur_vars,
+          watchLargePairs sf.core.wstk (fullWatchOff sf j) (fullWatchSize sf j) = []) ∧
         (FullMem c sf ⋆ R) mf)
         (fun _ mf ⟨sf, hok_f, hnil_f, hmf⟩ => by
           c0_hsteps!; exact flushCoreOk_post hok_f hnil_f hQ hmf)
@@ -1209,7 +1287,8 @@ theorem kissat_forward_flush_large_wp (Γ : Env)
               have hcon := watchLargePairs_congr hsld
               change watchLargePairs wstk' (fullWatchOffCore sd.core j) (fullWatchSize sl j) =
                 watchLargePairs sl.core.wstk (fullWatchOff sl j) (fullWatchSize sl j) at hcon
-              change watchLargePairs wstk' (fullWatchOffCore sd.core j) (fullWatchSizeCore sd.core j) = []
+              change watchLargePairs wstk' (fullWatchOffCore sd.core j)
+                (fullWatchSizeCore sd.core j) = []
               rw [show fullWatchSizeCore sd.core j = fullWatchSize sl j from hszd, hcon]
               exact hdone_sl j hj
             c0_hsteps!; exact hJd m1 ⟨sd, hok_d, hnil_d, hm1⟩

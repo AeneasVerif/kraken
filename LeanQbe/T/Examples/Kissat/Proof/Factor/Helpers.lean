@@ -478,13 +478,16 @@ theorem fullDenseInvW_set_scr_arrs {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
     (htm : tm.length = 2 * c.max_vars) (hws1 : ws1.length = 2 * c.max_vars)
     (hws2 : ws2.length = 2 * c.max_vars) :
     FullDenseInvW c F0 F_cur
-      { s with scratch := { s.scratch with tarjan_mark := tm, work_stk1 := ws1, work_stk2 := ws2 } } :=
+      { s with
+        scratch :=
+          { s.scratch with tarjan_mark := tm, work_stk1 := ws1, work_stk2 := ws2 } } :=
   ⟨⟨h.1.core_ok, { h.1.scratch_ok with
       tarjan_mark_len := htm, work_stk1_len := hws1, work_stk2_len := hws2 }⟩,
    h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fullDenseInvW_set_repr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} (h : FullDenseInvW c F0 F_cur s) {rp : List (BitVec 32)} (hrp : rp.length = 2 * c.max_vars) :
+    {s : FullState} (h : FullDenseInvW c F0 F_cur s) {rp : List (BitVec 32)}
+      (hrp : rp.length = 2 * c.max_vars) :
     FullDenseInvW c F0 F_cur { s with core := { s.core with repr := rp } } :=
   fullDenseInv_with_core_aux (tc' := s.core.tmp_cnt) (tl' := s.core.tmp_len) (sc' := s.scratch)
     h hrp h.1.core_ok.min_clr_len_arr h.1.core_ok.tmp_len_arr h.1.core_ok.flags_len
@@ -907,7 +910,8 @@ private theorem fullWitnessInv_stripWatches {c : FullCfg} {F0 : CNF Nat}
       ⟨hw.bcp_ok.srch_ok, fun _ l _ =>
         ⟨by simp [fullWatchOffCore, fullWatchSizeCore, FullCoreState.stripWatches, watchLargePairs],
          fun _ hmem => by
-          simp [fullWatchOffCore, fullWatchSizeCore, FullCoreState.stripWatches, watchLargePairs] at hmem⟩⟩ }
+          simp [fullWatchOffCore, fullWatchSizeCore, FullCoreState.stripWatches,
+            watchLargePairs] at hmem⟩⟩ }
 
 private theorem fullFactorWitnessInv_toZero {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {k : FullCoreState} (dm : BitVec 64)
@@ -921,7 +925,8 @@ private theorem fullFactorWitnessInv_toZero {c : FullCfg} {F0 : CNF Nat}
         have h0 : ∀ idx, ((List.replicate (4 * c.max_vars) 0#32)[idx]?.getD 0#32).toNat = 0 :=
           fun idx => by
             by_cases h : idx < 4 * c.max_vars
-            · rw [List.getElem?_eq_getElem (by simp; omega), List.getElem_replicate, Option.getD_some]; rfl
+            · rw [List.getElem?_eq_getElem (by
+                  simp; omega), List.getElem_replicate, Option.getD_some]; rfl
             · rw [List.getElem?_eq_none (by simp; omega), Option.getD_none]; rfl
         have hsz0 : fullWatchSizeCore (zeroWatchesCore c dm k) l = 0 := by
           unfold fullWatchSizeCore zeroWatchesCore; exact h0 (2 * l + 1)
@@ -961,7 +966,8 @@ theorem fullFactorWitnessInv_with_watches {c : FullCfg} {F0 : CNF Nat} {F_cur : 
                  num_irred := ni', num_redundant := nr', num_binary := nb', oom := oom' })
       ⟨hw.base.bcp_ok.srch_ok, fun _ l _ =>
         ⟨by simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs],
-         fun _ hmem => by simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs] at hmem⟩⟩, hwat⟩
+         fun _ hmem => by
+           simp [fullWatchOffCore, fullWatchSizeCore, watchLargePairs] at hmem⟩⟩, hwat⟩
 
 theorem fullFactorWitnessInv_with_litMark {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullFactorWitnessInv c F0 F_cur k) (lm' : List (BitVec 8)) :

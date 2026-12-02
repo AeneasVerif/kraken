@@ -506,7 +506,8 @@ private theorem fwd_scan_finalize_shrink {c : FullCfg} {F0 : CNF Nat} {F_cur : L
     have hdm_ar : k_c.dense_mode = s0.core.dense_mode := rfl
     have hoff_ar : fullWatchOffCore s_ar.core scan_lit = off_s := hoff_eq.symm
     rw [hdm_ar, ite_eq_right hdm0, hoff_ar]; exact hcat
-  have hshr := fwd_witnessInv_of_shrink_watch hlen_ar hw_ar (l := scan_lit) (nsz := q_fin - off_s) hsl
+  have hshr :=
+    fwd_witnessInv_of_shrink_watch hlen_ar hw_ar (l := scan_lit) (nsz := q_fin - off_s) hsl
     (by change q_fin - off_s ≤ fullWatchSizeCore s0.core scan_lit; rw [← hsz_eq]; omega)
     (wu' := wu') hwl
     (fun idx hidx => hout idx (by

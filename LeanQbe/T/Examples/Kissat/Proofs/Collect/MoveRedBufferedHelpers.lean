@@ -610,7 +610,8 @@ public theorem end_buf_exit_to_pass2_post {h : FullHdr}
       rw [heq2, ← hsz_s] at hj; rw [hp2_pre (r + 3 + j) (by omega)]; exact hcp_s j hj
     · obtain ⟨h0, h2, rp, hrp, rfl, _, hsz_rp, hcp_rp⟩ := hp2_blk r hr_red
       obtain ⟨_, src_c, hsrc_c, _, hsz_sc, hcp_sc, _⟩ := hbuf_blk rp hrp
-      refine ⟨h0, src_c, hsrc_c, fun _ => h2, fun hlt => by have := (refInChain_bounds hr_red).1; omega,
+      refine ⟨h0, src_c, hsrc_c, fun _ => h2, fun hlt => by
+          have := (refInChain_bounds hr_red).1; omega,
         by rw [hsz_sc, hsz_rp], fun j hj => ?_⟩
       rw [hcp_rp j hj, hcp_sc j (by rw [hsz_rp]; exact hj)]
   · dsimp only

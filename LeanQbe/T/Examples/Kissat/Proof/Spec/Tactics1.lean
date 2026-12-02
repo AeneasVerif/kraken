@@ -771,7 +771,8 @@ theorem arViv_congr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     rcases hpt r (by omega) with heq | ⟨_, hset_r⟩
     · rw [heq]
     · rw [hset_r, Option.getD_some, bv32_or_viv_garb]
-  · exact fullArenaClauseLitsCore_congr hsz fun j hj => hgt_eq r hr (r + 3 + j) (by omega) (by omega)
+  · exact fullArenaClauseLitsCore_congr hsz fun j hj => hgt_eq r hr (r + 3 + j) (by
+        omega) (by omega)
 
 
 theorem fullDenseInvW_set_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}

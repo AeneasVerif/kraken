@@ -626,7 +626,8 @@ public theorem kissat_reduce_wp (Γ : Env)
                                           (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
                                           (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
                                           (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
-                                          (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
+                                          (by cases h2; rfl) (by
+                                              cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
                                           (by unfold ReduceMem
                                               rw [← ArrSet.congr_hdr hcfgF]; framecalc)
                                       have hrmF : ReasonsMarked hF vs3 := by

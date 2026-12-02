@@ -313,6 +313,7 @@ private theorem parseSparseInvW_with_tmp {F0 : CNF Nat} {F_cur : List (List Nat)
     ParseSparseInvW F0 F_cur h { vs with tmp_lits := tmp' } :=
   { witness := coreWitnessInv_congr_vals (vs₁ := vs) (vs₂ := { vs with tmp_lits := tmp' })
       rfl rfl rfl rfl rfl rfl rfl rfl rfl hsp.witness
+    watch_ok := Proofs.Dense.denseWatchLargeOk_congr hsp.watch_ok rfl rfl rfl rfl rfl rfl rfl
     dense_zero := hsp.dense_zero
     cur_level_zero := hsp.cur_level_zero
     arena_nodup := hsp.arena_nodup
@@ -680,6 +681,7 @@ private theorem parse_clause_unit_exit
     rw [hfd5]; exact hcomm.2.1
   have hass_sp := parseSparseInvW_assign_level0 hadd.1 hadd.2.1
     { witness := hadd.2.2.1
+      watch_ok := hsp4.watch_ok
       dense_zero := hsp4.dense_zero
       cur_level_zero := hsp4.cur_level_zero
       arena_nodup := hsp4.arena_nodup
@@ -816,7 +818,8 @@ private theorem parse_clause_ge2_exit
   dsimp only [LeanQbe.T.vals, LeanQbe.T.Arg.val, newClauseSpecWith]
   rw [hkept_bv]
   refine ⟨F0', c :: F_cur, h'', vs4, bytes cnf_ptr cnfBytes ⋆ R,
-    hb4, hlens4, hadd.2.2.1, hsp4.cur_level_zero, hsp4.dense_zero, hle_max, ?_, hm_call, ?_⟩
+    hb4, hlens4, hadd.2.2.1, hsp4.watch_ok, hsp4.cur_level_zero, hsp4.dense_zero, hle_max, ?_,
+    hm_call, ?_⟩
   · intro _
     refine ⟨hkept_lits_lt, ?_, hadd.2.2.2.2⟩
     rw [htmp4]; exact hfilt.hkept_nd
@@ -833,7 +836,7 @@ private theorem parse_clause_ge2_exit
     omega
   by_cases h2 : kept = 2
   · simp only [h2, ↓reduceIte]
-    intro r_nc flags' wvec' wstk' wlen' wusable' nb' wsort' m5 hrc hb5 hlens5 hw5 hm5
+    intro r_nc flags' wvec' wstk' wlen' wusable' nb' wsort' m5 hrc hb5 hlens5 hw5 hwat5 hm5
     let h5 := ((h''.set_wlen wlen').set_wusable wusable').set_num_binary nb'
     let vs5 : ArrVals :=
       { vs4 with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
@@ -876,7 +879,7 @@ private theorem parse_clause_ge2_exit
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
           hm5'
       · ftactic =>
-        have hsp5 := ingest_exit_ge2 (h := h'') (h' := h5) (vs := vs4) (vs' := vs5) hw5
+        have hsp5 := ingest_exit_ge2 (h := h'') (h' := h5) (vs := vs4) (vs' := vs5) hw5 hwat5
           (hpres_45.cur_level.trans hsp4.cur_level_zero) rfl rfl
           hsp4.marks_clear hpres_45.cfg hsp4.arena_nodup (fun _ h => h)
           hsp4.last_learned rfl hb5.extend_len_le hsp4.dense_zero
@@ -892,7 +895,7 @@ private theorem parse_clause_ge2_exit
           hm5'
   · simp only [h2, ↓reduceIte]
     intro r_nc arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' m5
-      hrc hb5 hlens5 hw5 haref hanodup _ hm5
+      hrc hb5 hlens5 hw5 hwat5 haref hanodup _ hm5
     let h5 := (((((h''.set_arena_len alen').set_wlen wlen').set_wusable
       wusable').set_first_reducible fred').set_num_irred ni').set_num_redundant nr'
     let vs5 : ArrVals :=
@@ -936,7 +939,7 @@ private theorem parse_clause_ge2_exit
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
           hm5'
       · ftactic =>
-        have hsp5 := ingest_exit_ge2 (h := h'') (h' := h5) (vs := vs4) (vs' := vs5) hw5
+        have hsp5 := ingest_exit_ge2 (h := h'') (h' := h5) (vs := vs4) (vs' := vs5) hw5 hwat5
           (hpres_45.cur_level.trans hsp4.cur_level_zero) rfl rfl
           hsp4.marks_clear hpres_45.cfg (hanodup hsp4.arena_nodup) haref
           hsp4.last_learned rfl hb5.extend_len_le hsp4.dense_zero

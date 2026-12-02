@@ -46,7 +46,8 @@ of live large arena clauses and attaches sparse 2WL watches, modifying only `oom
         WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →
         (h'.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
           arenaWatchLargePairsOk (arenaClauseRefs ar' h.arena_len.toNat) ar' oom'
-            h.cur_vars.toNat l (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l))) →
+            h.cur_vars.toNat l (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)))
+              →
         ArenaPermEq h.arena_len.toNat ar ar' →
         (Eq (h'.At hp) ⋆ array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vals ⋆
           array (t := i32) h.level lvl ⋆ array (t := i32) h.watch_vec wvec' ⋆

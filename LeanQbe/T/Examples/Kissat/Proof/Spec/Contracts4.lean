@@ -44,9 +44,11 @@ private theorem nat_or1_of_even {n : Nat} (he : n % 2 = 0) : n ||| 1 = n + 1 := 
     rw [Nat.testBit_or, show Nat.testBit 1 (j + 1) = false by rw [Nat.testBit_succ]; simp,
       Bool.or_false, Nat.testBit_succ, Nat.testBit_succ, show (n + 1) / 2 = n / 2 by omega]
 
-theorem bv32_or1_of_even {x : BitVec 32} (he : x.toNat % 2 = 0) : (x ||| 1#32).toNat = x.toNat + 1 := by
+theorem bv32_or1_of_even {x : BitVec 32} (he : x.toNat % 2 = 0) : (x ||| 1#32).toNat = x.toNat +
+    1 := by
   rw [BitVec.toNat_or, show (1#32).toNat = 1 from rfl]; exact nat_or1_of_even he
-theorem bv64_or1_of_even {x : BitVec 64} (he : x.toNat % 2 = 0) : (x ||| 1#64).toNat = x.toNat + 1 := by
+theorem bv64_or1_of_even {x : BitVec 64} (he : x.toNat % 2 = 0) : (x ||| 1#64).toNat = x.toNat +
+    1 := by
   rw [BitVec.toNat_or, show (1#64).toNat = 1 from rfl]; exact nat_or1_of_even he
 theorem bv32_and_mask_eq {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) : (x &&& 0x7FFFFFFF#32) = x := by
   apply BitVec.eq_of_toNat_eq
@@ -57,7 +59,8 @@ theorem bv32_and_bin_eq_zero_of_lt {x : BitVec 32} (hlt : x.toNat < 0x80000000) 
   ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_zero]
   by_cases h31 : i = 31
   · subst h31; have hf : x[31] = false := by
-      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]; simp [show x.toNat / 2 ^ 31 = 0 by omega]
+      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
+      simp [show x.toNat / 2 ^ 31 = 0 by omega]
     simp [hf]
   · have hmask : (0x80000000#32 : BitVec 32)[i] = false := by
       rw [BitVec.getElem_eq_testBit_toNat]; change Nat.testBit (2 ^ 31) i = false
@@ -66,9 +69,12 @@ theorem bv32_and_bin_eq_zero_of_lt {x : BitVec 32} (hlt : x.toNat < 0x80000000) 
 private theorem bit31_bin : (0x80000000#32 : BitVec 32)[31] = true := by decide
 private theorem bit19_garb : (0x00080000#32 : BitVec 32)[19] = true := by decide
 private theorem bit23_shrk : (0x00800000#32 : BitVec 32)[23] = true := by decide
-theorem bv32_and_bin_ne_zero_iff (x : BitVec 32) : (x &&& 0x80000000#32) ≠ 0#32 ↔ 0x80000000 ≤ x.toNat := by
+theorem bv32_and_bin_ne_zero_iff (x : BitVec 32) : (x &&& 0x80000000#32) ≠ 0#32 ↔
+    0x80000000 ≤ x.toNat := by
   constructor
-  · intro hne; exact Classical.byContradiction fun hlt => hne (bv32_and_bin_eq_zero_of_lt (Nat.lt_of_not_ge hlt))
+  · intro hne
+    exact Classical.byContradiction fun hlt =>
+      hne (bv32_and_bin_eq_zero_of_lt (Nat.lt_of_not_ge hlt))
   · intro hge heq; have h31 := congrArg (·[31]) heq
     have hx31 : x[31] = true := by
       rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
@@ -76,7 +82,8 @@ theorem bv32_and_bin_ne_zero_iff (x : BitVec 32) : (x &&& 0x80000000#32) ≠ 0#3
       simp [show x.toNat / 2 ^ 31 = 1 by omega]
     simp [BitVec.getElem_and, hx31, bit31_bin] at h31
 
-theorem bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by rw [BitVec.toNat_xor]; rfl
+theorem bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
+  rw [BitVec.toNat_xor]; rfl
 theorem bv8_slt0_iff_eq_ff {b : BitVec 8} (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
     (b.signExtend 32).slt 0#32 = true ↔ b = 0xFF#8 := by rcases hd with rfl | rfl | rfl <;> decide
 theorem bv8_sge0_iff_ne_ff {b : BitVec 8} (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
@@ -707,7 +714,8 @@ theorem fullWitnessInv_shrink_at_root {c : FullCfg} {F0 : CNF Nat} {F_cur : List
         · subst r; simp [k', hsrch']; omega
         · rw [hgarb_eq r hr hrc] at hng; rw [ite_eq_right hrc]
           have := (hw.arena.refs_wf r hr).2.1
-          have hr1 := hout (r + 1) ((hne_outside r hr hrc).imp (fun _ => by omega) (fun _ => by omega))
+          have hr1 := hout (r + 1) ((hne_outside r hr hrc).imp (fun _ => by
+              omega) (fun _ => by omega))
           simpa [k', hr1] using hw.bcp_ok.srch_ok r hr hng,
         fun hdm0 => absurd hdm0 hdm⟩
       reason_inv := fun idx hidx hne => absurd (hno_rsn idx hidx) hne
@@ -888,13 +896,19 @@ theorem fullDenseInv_add_fresh_var_gen {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
 /-- Bit-20 (`PH_VIV = 0x00100000`) updates on arena clause headers leave `PH_GARB` (bit 19) and
 `PH_SHRK` (bit 23) unchanged, hence preserve `fullArenaClauseRefsCore`, `FullWitnessInv`, and
 `FullDenseInv`. -/
-theorem bv32_or_viv_garb (x : BitVec 32) : ((x ||| 0x00100000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) := by
-  rw [BitVec.and_or_distrib_right, show (0x00100000#32 &&& 0x00080000#32) = 0#32 from rfl, BitVec.or_zero]
-theorem bv32_or_viv_shrk (x : BitVec 32) : ((x ||| 0x00100000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
-  rw [BitVec.and_or_distrib_right, show (0x00100000#32 &&& 0x00800000#32) = 0#32 from rfl, BitVec.or_zero]
-theorem bv32_and_not_viv_garb (x : BitVec 32) : ((x &&& ~~~0x00100000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) := by
+theorem bv32_or_viv_garb (x : BitVec 32) : ((x ||| 0x00100000#32) &&& 0x00080000#32) =
+    (x &&& 0x00080000#32) := by
+  rw [BitVec.and_or_distrib_right, show (0x00100000#32 &&& 0x00080000#32) = 0#32 from rfl,
+    BitVec.or_zero]
+theorem bv32_or_viv_shrk (x : BitVec 32) : ((x ||| 0x00100000#32) &&& 0x00800000#32) =
+    (x &&& 0x00800000#32) := by
+  rw [BitVec.and_or_distrib_right, show (0x00100000#32 &&& 0x00800000#32) = 0#32 from rfl,
+    BitVec.or_zero]
+theorem bv32_and_not_viv_garb (x : BitVec 32) : ((x &&& ~~~0x00100000#32) &&& 0x00080000#32) =
+    (x &&& 0x00080000#32) := by
   rw [BitVec.and_assoc, show (~~~0x00100000#32 &&& 0x00080000#32) = 0x00080000#32 from rfl]
-theorem bv32_and_not_viv_shrk (x : BitVec 32) : ((x &&& ~~~0x00100000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
+theorem bv32_and_not_viv_shrk (x : BitVec 32) : ((x &&& ~~~0x00100000#32) &&& 0x00800000#32) =
+    (x &&& 0x00800000#32) := by
   rw [BitVec.and_assoc, show (~~~0x00100000#32 &&& 0x00800000#32) = 0x00800000#32 from rfl]
 
 theorem bv32_viv_roundtrip {x : BitVec 32} (h : (x &&& 0x00100000#32) = 0#32) :
@@ -1144,7 +1158,8 @@ theorem filter_ne_nodup_length {l : List Nat} {x : Nat} (hnd : l.Nodup) (hx : x 
   have he : (x :: l.erase x).filter (· != x) = l.erase x := by
     simp only [List.filter_cons, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
     exact List.filter_eq_self.mpr fun y hy => by
-      have hne : y ≠ x := fun h => by subst h; exact (List.nodup_cons.mp (hnd.perm (List.perm_cons_erase hx))).1 hy
+      have hne : y ≠ x := fun h => by
+        subst h; exact (List.nodup_cons.mp (hnd.perm (List.perm_cons_erase hx))).1 hy
       simp [hne]
   rw [he] at hperm; have h1 := hperm.length_eq; have h2 := (List.perm_cons_erase hx).length_eq
   simp only [List.length_cons] at h2; omega
@@ -1152,7 +1167,8 @@ theorem bva_match_large_perm {R D : List Nat} {f : Nat} (hR_nd : R.Nodup) (hD_nd
     (hf_in : f ∈ D) (hlen : D.length = R.length + 1) (hsub : ∀ x ∈ D, x ≠ f → x ∈ R) :
     D.Perm (f :: R) ∧ (D.filter (· != f)).Perm R := by
   have hD'_nd : (D.filter (· != f)).Nodup := hD_nd.filter _
-  have hD'_len : (D.filter (· != f)).length = R.length := by have := filter_ne_nodup_length hD_nd hf_in; omega
+  have hD'_len : (D.filter (· != f)).length = R.length := by
+    have := filter_ne_nodup_length hD_nd hf_in; omega
   have hfilt : (D.filter (· != f)).Perm R :=
     nodup_sublist_perm_of_length hD'_nd hR_nd (fun x hx => by
       simp only [List.mem_filter, bne_iff_ne, ne_eq] at hx; exact hsub x hx.1 hx.2) hD'_len
@@ -1161,13 +1177,15 @@ theorem bva_match_large_perm {R D : List Nat} {f : Nat} (hR_nd : R.Nodup) (hD_nd
     have he : (f :: D.erase f).filter (· != f) = D.erase f := by
       simp only [List.filter_cons, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
       exact List.filter_eq_self.mpr fun y hy => by
-        have hne : y ≠ f := fun h => by subst h; exact (List.nodup_cons.mp (hD_nd.perm (List.perm_cons_erase hf_in))).1 hy
+        have hne : y ≠ f := fun h => by
+          subst h; exact (List.nodup_cons.mp (hD_nd.perm (List.perm_cons_erase hf_in))).1 hy
         simp [hne]
     rwa [he] at hperm
   exact ⟨(List.perm_cons_erase hf_in).trans ((herase.symm.trans hfilt).cons f), hfilt⟩
 theorem bva_bin_swap_entails {F_cur : List (List Nat)} {a b : Nat}
     (h : (cnfOfClauses F_cur).EntailsClause (cnfClause [a, b])) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [b, a]) := clause_entails_of_perm (List.Perm.swap b a []) h
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [b,
+      a]) := clause_entails_of_perm (List.Perm.swap b a []) h
 theorem nodup_of_map_div2 {l : List Nat} (h : (l.map (· / 2)).Nodup) : l.Nodup := by
   induction l with | nil => exact List.nodup_nil | cons x xs ih =>
     simp only [List.map_cons, List.nodup_cons, List.mem_map] at h

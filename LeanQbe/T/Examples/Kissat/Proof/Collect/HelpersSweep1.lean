@@ -281,7 +281,8 @@ inductive M6PostMoveInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
         ∀ r ∈ fullArenaClauseRefsCore { sM.core with arena_len := dst.toNat },
           ((fullArenaClauseLitsCore { sM.core with arena_len := dst.toNat } r).map (· / 2)).Nodup)
       (hlpM : ∀ l < 2 * s.core.cur_vars,
-        ∀ pr ∈ watchLargePairs sM.core.wstk (fullWatchOff sM l) (fullWatchSize sM l), pr.2.toNat < start)
+        ∀ pr ∈ watchLargePairs sM.core.wstk (fullWatchOff sM l) (fullWatchSize sM l),
+          pr.2.toNat < start)
       (hstM_in : start < dst.toNat →
         start ∈ fullArenaClauseRefsCore { sM.core with arena_len := dst.toNat })
       (hunsM : unsat = true → s.core.cur_level = 0 ∧ F0.Unsat)
@@ -368,26 +369,46 @@ theorem m6_root_post_move_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     inconsistent_sound := by dsimp only; rw [hinc]; exact hwEnd.inconsistent_sound
     arena := haM, watches := hwatM, bcp_ok := hbcpM
     cur_level_le := by dsimp only; rw [hcl, hte]; exact hwEnd.cur_level_le
-    trail_lits_lt := fun i hi => by dsimp only at hi ⊢; rw [htrl, hcv]; exact hwEnd.trail_lits_lt i (hte ▸ hi)
-    trail_vars_nodup := fun i j hi hj h => by dsimp only at hi hj h; rw [htrl] at h; exact hwEnd.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj) h
-    vals_domain := fun l hl => by dsimp only at hl ⊢; rw [hvals]; exact hwEnd.vals_domain l (hcv ▸ hl)
-    vals_true_iff := fun l hl => by dsimp only at hl ⊢; rw [hvals, hte, htrl]; exact hwEnd.vals_true_iff l (hcv ▸ hl)
-    vals_false_iff := fun l hl => by dsimp only at hl ⊢; rw [hvals, hte, htrl]; exact hwEnd.vals_false_iff l (hcv ▸ hl)
-    lvl_le := fun i hi => by dsimp only at hi ⊢; rw [hlvl, htrl, hcl]; exact hwEnd.lvl_le i (hte ▸ hi)
+    trail_lits_lt := fun i hi => by
+      dsimp only at hi ⊢; rw [htrl, hcv]; exact hwEnd.trail_lits_lt i (hte ▸ hi)
+    trail_vars_nodup := fun i j hi hj h => by
+      dsimp only at hi hj h; rw [htrl] at h
+      exact hwEnd.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj) h
+    vals_domain := fun l hl => by
+      dsimp only at hl ⊢; rw [hvals]; exact hwEnd.vals_domain l (hcv ▸ hl)
+    vals_true_iff := fun l hl => by
+      dsimp only at hl ⊢; rw [hvals, hte, htrl]; exact hwEnd.vals_true_iff l (hcv ▸ hl)
+    vals_false_iff := fun l hl => by
+      dsimp only at hl ⊢; rw [hvals, hte, htrl]; exact hwEnd.vals_false_iff l (hcv ▸ hl)
+    lvl_le := fun i hi => by
+      dsimp only at hi ⊢; rw [hlvl, htrl, hcl]; exact hwEnd.lvl_le i (hte ▸ hi)
     dec_earliest := fun i j hi hj hlt hdec => by
       dsimp only at hi hj hlt hdec; rw [hlvl, htrl] at hlt hdec
       exact hwEnd.dec_earliest i j (hte ▸ hi) (hte ▸ hj) hlt
-        ⟨hdec.1, hwEnd.level0_rsn_none j (hte ▸ hj) (by have := hwEnd.lvl_le j (hte ▸ hj); change _ ≤ kE.cur_level at this; omega)⟩
-    levels_inhabited := fun L h1 h2 => by dsimp only at h2 ⊢; rw [hte, hlvl, htrl]; exact hwEnd.levels_inhabited L h1 (hcl ▸ h2)
-    level0_sound := fun i hi h0 => by dsimp only at hi h0 ⊢; rw [hlvl, htrl] at h0; rw [htrl]; exact hwEnd.level0_sound i (hte ▸ hi) h0
-    trail_pos_inv := fun i hi => by dsimp only at hi ⊢; rw [htp, htrl]; exact hwEnd.trail_pos_inv i (hte ▸ hi)
-    level0_rsn_none := fun idx hidx _ => by dsimp only at hidx ⊢; rw [htrl]; exact hrsn_ff idx (hte ▸ hidx)
-    frame_trail_lt := fun L hL => by dsimp only at hL ⊢; rw [hft, hte]; exact hwEnd.frame_trail_lt L (hcl ▸ hL)
-    frame_trail_mono := fun L1 L2 h1 h2 => by dsimp only at h2 ⊢; rw [hft]; exact hwEnd.frame_trail_mono L1 L2 h1 (hcl ▸ h2)
-    frame_trail_before_lt := fun L h1 h2 i hi => by dsimp only at h2 hi ⊢; rw [hft] at hi; rw [hlvl, htrl]; exact hwEnd.frame_trail_before_lt L h1 (hcl ▸ h2) i hi
-    frame_dec_lt := fun L h1 h2 => by dsimp only at h2 ⊢; rw [hfd, hcv]; exact hwEnd.frame_dec_lt L h1 (hcl ▸ h2)
-    reason_inv := fun idx hidx hne => by dsimp only at hidx hne; rw [htrl] at hne; exact absurd (hrsn_ff idx (hte ▸ hidx)) hne
-    reason_lit_mem := fun idx hidx hne => by dsimp only at hidx hne; rw [htrl] at hne; exact absurd (hrsn_ff idx (hte ▸ hidx)) hne }
+        ⟨hdec.1, hwEnd.level0_rsn_none j (hte ▸ hj) (by
+            have := hwEnd.lvl_le j (hte ▸ hj); change _ ≤ kE.cur_level at this; omega)⟩
+    levels_inhabited := fun L h1 h2 => by
+      dsimp only at h2 ⊢; rw [hte, hlvl, htrl]; exact hwEnd.levels_inhabited L h1 (hcl ▸ h2)
+    level0_sound := fun i hi h0 => by
+      dsimp only at hi h0 ⊢; rw [hlvl, htrl] at h0; rw [htrl]
+      exact hwEnd.level0_sound i (hte ▸ hi) h0
+    trail_pos_inv := fun i hi => by
+      dsimp only at hi ⊢; rw [htp, htrl]; exact hwEnd.trail_pos_inv i (hte ▸ hi)
+    level0_rsn_none := fun idx hidx _ => by
+      dsimp only at hidx ⊢; rw [htrl]; exact hrsn_ff idx (hte ▸ hidx)
+    frame_trail_lt := fun L hL => by
+      dsimp only at hL ⊢; rw [hft, hte]; exact hwEnd.frame_trail_lt L (hcl ▸ hL)
+    frame_trail_mono := fun L1 L2 h1 h2 => by
+      dsimp only at h2 ⊢; rw [hft]; exact hwEnd.frame_trail_mono L1 L2 h1 (hcl ▸ h2)
+    frame_trail_before_lt := fun L h1 h2 i hi => by
+      dsimp only at h2 hi ⊢; rw [hft] at hi; rw [hlvl, htrl]
+      exact hwEnd.frame_trail_before_lt L h1 (hcl ▸ h2) i hi
+    frame_dec_lt := fun L h1 h2 => by
+      dsimp only at h2 ⊢; rw [hfd, hcv]; exact hwEnd.frame_dec_lt L h1 (hcl ▸ h2)
+    reason_inv := fun idx hidx hne => by
+      dsimp only at hidx hne; rw [htrl] at hne; exact absurd (hrsn_ff idx (hte ▸ hidx)) hne
+    reason_lit_mem := fun idx hidx hne => by
+      dsimp only at hidx hne; rw [htrl] at hne; exact absurd (hrsn_ff idx (hte ▸ hidx)) hne }
 
 theorem cleanIrredChain_three_le {ar : List (BitVec 32)} {lo hi : Nat}
     (h : CleanIrredChain ar lo hi) (hlt : lo < hi) : lo + 3 ≤ hi := by
@@ -442,7 +463,8 @@ theorem m6_pre_clr_step {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     {fp : Nat} {cp : BitVec 64} {m' : Mem 64}
     (hcp_lt : cp.toNat < fp) (hcp3 : cp.toNat + 3 ≤ fp) (hfp_le : fp ≤ s.core.arena_len)
     (hal_le : s.core.arena_len ≤ c.arena_cap) (hcap_bd : c.arena_cap < 2 * dimacsBound)
-    (hdone : CleanIrredChain s.core.arena 0 cp.toNat) (hrem : CleanIrredChain s.core.arena cp.toNat fp)
+    (hdone : CleanIrredChain s.core.arena 0 cp.toNat)
+      (hrem : CleanIrredChain s.core.arena cp.toNat fp)
     (hcp_in : cp.toNat < fp → cp.toNat ∈ fullArenaClauseRefsCore { s.core with arena_len := fp })
     {arL : List (BitVec 32)} (harL_l : arL.length = c.arena_cap)
     (htailL : ∀ i, cp.toNat ≤ i → i < s.core.arena_len → arL[i]? = s.core.arena[i]?)
@@ -462,9 +484,12 @@ theorem m6_pre_clr_step {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
   cases hrem with
   | empty => omega
   | @step _ _ h3 hfl_cp hsz3 hfit hrem_nxt =>
-    have hcp_ar : arL[cp.toNat]? = s.core.arena[cp.toNat]? := htailL cp.toNat (Nat.le_refl _) (by omega)
-    have hcp1_ar : arL[cp.toNat + 1]? = s.core.arena[cp.toNat + 1]? := htailL (cp.toNat + 1) (by omega) (by omega)
-    have hcp2_ar : arL[cp.toNat + 2]? = s.core.arena[cp.toNat + 2]? := htailL (cp.toNat + 2) (by omega) (by omega)
+    have hcp_ar : arL[cp.toNat]? = s.core.arena[cp.toNat]? := htailL cp.toNat (Nat.le_refl _) (by
+        omega)
+    have hcp1_ar : arL[cp.toNat + 1]? = s.core.arena[cp.toNat + 1]? := htailL (cp.toNat + 1) (by
+        omega) (by omega)
+    have hcp2_ar : arL[cp.toNat + 2]? = s.core.arena[cp.toNat + 2]? := htailL (cp.toNat + 2) (by
+        omega) (by omega)
     have hhdr_s : s.core.arena[cp.toNat]? = some hdr := by
       rw [← hcp_ar, hhdr]; exact List.getElem?_eq_getElem _
     have hsz_s : s.core.arena[cp.toNat + 2]? = some sz := by
@@ -511,7 +536,8 @@ theorem m6_pre_clr_step {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
           r hr hrc
         obtain ⟨h1, h1m, h2, h3m⟩ := hmatchL r hr hrc
         exact ⟨by rwa [har'_ag r (by omega)], by rwa [har'_ag (r + 1) (by omega)],
-          by rwa [har'_ag (r + 2) (by omega)], fun j hj => by rw [har'_ag (r + 3 + j) (by omega)]; exact h3m j hj⟩
+          by rwa [har'_ag (r + 2) (by
+              omega)], fun j hj => by rw [har'_ag (r + 3 + j) (by omega)]; exact h3m j hj⟩
       · have hreq : r = cp.toNat := by
           rcases Nat.eq_or_lt_of_le (Nat.le_of_not_lt hrc) with rfl | hgt
           · rfl
@@ -520,7 +546,8 @@ theorem m6_pre_clr_step {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
         refine ⟨?_, by rw [har'_ag (cp.toNat + 1) (by omega)]; exact hcp1_ar,
           by rw [har'_ag (cp.toNat + 2) (by omega)]; exact hcp2_ar, fun j hj => ?_⟩
         · rcases har'_eq with rfl | ⟨_, rfl⟩
-          · rw [List.getElem?_set_self (by rw [harL_l]; omega), Option.getD_some, bv32_clear_rsn_keeps_clean, hfl_hdr]
+          · rw [List.getElem?_set_self (by
+                rw [harL_l]; omega), Option.getD_some, bv32_clear_rsn_keeps_clean, hfl_hdr]
           · rw [hcp_ar]; exact hfl_cp
         · rw [har'_ag (cp.toNat + 3 + j) (by omega)]
           exact htailL (cp.toNat + 3 + j) (by omega) (by rw [hsz_eq] at hj; omega)

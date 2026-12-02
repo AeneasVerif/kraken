@@ -183,12 +183,14 @@ private theorem setHdrKeepGarbShrk_witness {c : FullCfg} {F0 : CNF Nat}
       exact hw.arena.lits_lt r hr hng l hl
     · intro r hr hng; rw [hrefs] at hr
       rw [(hcl_eq r hr).2.1] at hng; rw [(hcl_eq r hr).2.2]; exact hw.arena.entails r hr hng
-  have hne_off : ∀ r ∈ fullArenaClauseRefsCore k, ∀ d, 1 ≤ d → d ≤ 4 → r + d ≠ cref := fun r hr d hd1 hd2 => by
+  have hne_off : ∀ r ∈ fullArenaClauseRefsCore k, ∀ d,
+    1 ≤ d → d ≤ 4 → r + d ≠ cref := fun r hr d hd1 hd2 => by
     by_cases hrc : r = cref; · omega
     · rcases hne_out r hr hrc with ⟨h1, _⟩ | ⟨h3, h2⟩
       · have := (hw.arena.refs_wf r hr).2.1; omega
       · omega
-  have hget_ne : ∀ r ∈ fullArenaClauseRefsCore k, ∀ d, 1 ≤ d → d ≤ 4 → k'.arena[r + d]? = k.arena[r + d]? :=
+  have hget_ne : ∀ r ∈ fullArenaClauseRefsCore k, ∀ d,
+    1 ≤ d → d ≤ 4 → k'.arena[r + d]? = k.arena[r + d]? :=
     fun r hr d hd1 hd2 => List.getElem?_set_ne (hne_off r hr d hd1 hd2).symm
   refine ⟨hrefs, hcl_eq, { hw with
     arena := harena'
@@ -199,7 +201,8 @@ private theorem setHdrKeepGarbShrk_witness {c : FullCfg} {F0 : CNF Nat}
           refine ⟨by dsimp [k']; rw [hget_ne r hr 1 (by omega) (by omega)]; exact hs1, ?_⟩
           rw [(hcl_eq r hr).1]; dsimp [k']; rw [hget_ne r hr 1 (by omega) (by omega)]; exact hs2
         watch_ok := fun hdm l hl => by
-          have h0 := hw.bcp_ok.watch_ok hdm l hl; refine ⟨h0.1, fun pr hmem => ?_⟩; have hp := h0.2 pr hmem
+          have h0 := hw.bcp_ok.watch_ok hdm l hl; refine ⟨h0.1, fun pr hmem => ?_⟩
+          have hp := h0.2 pr hmem
           refine ⟨hp.1, hrefs ▸ hp.2.1, fun hoom hng => ?_⟩
           rcases hp.2.2 hoom ((hcl_eq _ hp.2.1).2.1 ▸ hng) with h3 | h4
           · left; dsimp [k']; rw [hget_ne _ hp.2.1 3 (by omega) (by omega)]; exact h3
@@ -282,24 +285,34 @@ private theorem markReasonOne_preserves (set_flag : Bool) (c : FullCfg) (F0 : CN
       cases set_flag
       · rw [ite_eq_right (fun h => absurd h Bool.false_ne_true)]
         have hbits := bv32_bit21_clear_pres' (arL[r32.toNat]'hr_al)
-        have har_d : (arL[r32.toNat]?.getD 0#32 &&& ~~~0x00200000#32) = ((arL[r32.toNat]'hr_al) &&& ~~~0x00200000#32) := by
+        have har_d : (arL[r32.toNat]?.getD 0#32 &&& ~~~0x00200000#32) =
+          ((arL[r32.toNat]'hr_al) &&& ~~~0x00200000#32) := by
           rw [List.getElem?_eq_getElem hr_al, Option.getD_some]
         rw [har_d]
-        obtain ⟨hrefs', hcl', hw'⟩ := setHdrKeepGarbShrk_witness hlenL hwL hmem (v := (arL[r32.toNat]'hr_al) &&& ~~~0x00200000#32)
+        obtain ⟨hrefs', hcl',
+          hw'⟩ :=
+            setHdrKeepGarbShrk_witness hlenL hwL hmem (v :=
+              (arL[r32.toNat]'hr_al) &&& ~~~0x00200000#32)
           (by rw [hhdr_eq]; exact hbits.1) (by rw [hhdr_eq]; exact hbits.2)
         refine ⟨by simp [harL], hw', hrefs'.trans hrefsL, fun r hr => ?_, fun h => by cases h⟩
-        have hrL : r ∈ fullArenaClauseRefsCore sL.core := by change r ∈ fullArenaClauseRefs sL; rw [hrefsL]; exact hr
+        have hrL : r ∈ fullArenaClauseRefsCore sL.core := by
+          change r ∈ fullArenaClauseRefs sL; rw [hrefsL]; exact hr
         have h1 := hcl' r hrL; have h2 := hclL r hr
         exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
       · simp only [↓reduceIte]
         have hbits := bv32_bit21_or_pres' (arL[r32.toNat]'hr_al)
-        have har_d : (arL[r32.toNat]?.getD 0#32 ||| 0x00200000#32) = ((arL[r32.toNat]'hr_al) ||| 0x00200000#32) := by
+        have har_d : (arL[r32.toNat]?.getD 0#32 ||| 0x00200000#32) =
+          ((arL[r32.toNat]'hr_al) ||| 0x00200000#32) := by
           rw [List.getElem?_eq_getElem hr_al, Option.getD_some]
         rw [har_d]
-        obtain ⟨hrefs', hcl', hw'⟩ := setHdrKeepGarbShrk_witness hlenL hwL hmem (v := (arL[r32.toNat]'hr_al) ||| 0x00200000#32)
+        obtain ⟨hrefs', hcl',
+          hw'⟩ :=
+            setHdrKeepGarbShrk_witness hlenL hwL hmem (v :=
+              (arL[r32.toNat]'hr_al) ||| 0x00200000#32)
           (by rw [hhdr_eq]; exact hbits.1) (by rw [hhdr_eq]; exact hbits.2.1)
         refine ⟨by simp [harL], hw', hrefs'.trans hrefsL, fun r hr => ?_, fun _ idx hidx => ?_⟩
-        · have hrL : r ∈ fullArenaClauseRefsCore sL.core := by change r ∈ fullArenaClauseRefs sL; rw [hrefsL]; exact hr
+        · have hrL : r ∈ fullArenaClauseRefsCore sL.core := by
+            change r ∈ fullArenaClauseRefs sL; rw [hrefsL]; exact hr
           have h1 := hcl' r hrL; have h2 := hclL r hr
           exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
         · dsimp only; intro hlpos hrlg
@@ -376,9 +389,12 @@ public theorem markReasonsEff_props (set_flag : Bool) (c : FullCfg) (F0 : CNF Na
   have hcv_lt : s.core.cur_vars < 2 ^ 64 := by omega
   have hal_lt : s.core.arena_len < 2 ^ 64 := by omega
   have hte_lt : s.core.trail_end < 2 ^ 64 := by omega
-  have hcv_toNat : h.cur_vars.toNat = s.core.cur_vars := by rw [hcv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcv_lt]
-  have hal_toNat : h.arena_len.toNat = s.core.arena_len := by rw [hal_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hal_lt]
-  have hte_toNat : h.trail_end.toNat = s.core.trail_end := by rw [hte_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hte_lt]
+  have hcv_toNat : h.cur_vars.toNat = s.core.cur_vars := by
+    rw [hcv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcv_lt]
+  have hal_toNat : h.arena_len.toNat = s.core.arena_len := by
+    rw [hal_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hal_lt]
+  have hte_toNat : h.trail_end.toNat = s.core.trail_end := by
+    rw [hte_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hte_lt]
   rcases Nat.eq_zero_or_pos s.core.cur_level with hcl0 | hcl_pos
   · have hbeq : (h.cur_level == 0#64) = true := by simp [hcl_eq, hcl0]
     dsimp only [markReasonsEff]

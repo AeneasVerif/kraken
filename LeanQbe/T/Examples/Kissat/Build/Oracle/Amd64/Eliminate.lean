@@ -422,10 +422,10 @@ termination_by t + f
   [(("kissat_nlogpown", [i64, i64], [i64]), 80),
    (("f64u_mul", [i64, i64], [i64]), 32),
    (("kissat_scale_delta", [i64, i64], [i64]), 48),
-   (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 1112),
+   (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 1096),
    (("kissat_forward_subsume_during_elimination", [i64, i64], [i64]), 568),
    (("kissat_eliminate_variables", [i64, i64], [i64]), 1416),
-   (("kissat_resume_sparse_nosort", [i64], [i64]), 1048)]
+   (("kissat_resume_sparse_nosort", [i64], [i64]), 1032)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_bve_collect_occurrences,
     hint_kissat_generate_resolvent_pair, hint_kissat_bve_weaken_clauses,
@@ -450,7 +450,7 @@ termination_by t + f
    (("kissat_forward_subsume_during_elimination", [i64, i64], [i64]), 568),
    (("kissat_nlogpown", [i64, i64], [i64]), 80),
    (("kissat_scale_delta", [i64, i64], [i64]), 48),
-   (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 1112),
-   (("kissat_resume_sparse_nosort", [i64], [i64]), 1048)]
+   (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 1096),
+   (("kissat_resume_sparse_nosort", [i64], [i64]), 1032)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Eliminate

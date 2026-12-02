@@ -77,7 +77,8 @@ public theorem kissat_one_literal_on_conflict_level_wp (Γ : Env)
   refine kissat_one_literal_on_conflict_level_wp_framed Γ oneLitEmpFrame oneLitEmpFrame_inv
     (oneLitDefrag_of_small hDefrag) (oneLitDet_of_small hDet) (oneLitBt_of_small hBt)
     (oneLitAsgn_of_small hAss) (oneLitUnw_of_small hUnw) (oneLitPush_of_small hPush)
-    (hp, ()) m Q X ⟨F0, F_cur, cut, h, vs, R, hlen, hw, hlp, hconfl, ?_, fun r h' vs' m' hpst hm' => ?_⟩
+    (hp, ()) m Q X ⟨F0, F_cur, cut, h, vs, R, hlen, hw, hlp, hconfl, ?_,
+      fun r h' vs' m' hpst hm' => ?_⟩
   · simpa only [oneLitEmpFrame, emp_sep] using hm
   · exact hQ r h' vs' m' hpst (by simpa only [oneLitEmpFrame, emp_sep] using hm')
 

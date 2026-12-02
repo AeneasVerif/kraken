@@ -1016,7 +1016,8 @@ theorem full_setSrch_preserves_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
           have har1 : k'.arena[r + 1]? = k.arena[r + 1]? := by
             simp only [k']; exact List.getElem?_set_ne (by omega)
           rw [har1]
-          simpa only [withEmptyWatchesCore, fullArenaClauseSizeCore] using hnw.bcp_ok.srch_ok r hr0 hng0
+          simpa only [withEmptyWatchesCore,
+            fullArenaClauseSizeCore] using hnw.bcp_ok.srch_ok r hr0 hng0
       reason_inv := fun idx hidx hne => by
         have hri := hnw.reason_inv idx hidx hne; dsimp only at hri ⊢
         split at hri <;> split

@@ -255,6 +255,7 @@ public theorem parseSparseInvW_assign_level0 {F0 : CNF Nat} {F_cur : List (List 
          rw [hmx']; simp_all)
   exact ⟨hb', hl',
     { witness := hwl0'.toCore hft0'
+      watch_ok := denseWatchLargeOk_congr hsp.watch_ok rfl rfl rfl rfl rfl rfl rfl
       cur_level_zero := hcl0'
       marks_clear := hsp.marks_clear
       arena_nodup := hsp.arena_nodup
@@ -288,6 +289,7 @@ public structure IngestClauseState (accCnf : CNF Nat) (F_cur : List (List Nat))
     (CNF.relabel (tumblePi (decide (h0.d.mv.toNat < h0.extend_cap.toNat)) vs.frame_dec)
       (shiftDownCnf accCnf))
     F_cur h vs
+  hwat : DenseWatchLargeOk h vs
   hlit_mrk0 : ∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8
   han : ArenaVarsNodup h.arena_len.toNat vs.arena
   hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
@@ -368,6 +370,7 @@ public theorem ingest_cs_sparse_of_marks_clear {accCnf : CNF Nat} {F_cur : List 
   · exact
       { witness := coreWitnessInv_congr_vals (vs₁ := vs) (vs₂ := vs')
           rfl rfl rfl rfl rfl rfl rfl rfl rfl hcs.hw
+        watch_ok := denseWatchLargeOk_congr hcs.hwat rfl rfl rfl rfl rfl rfl rfl
         cur_level_zero := hcs.hcl0
         marks_clear := ⟨hmrk_zero, hcs.hlit_mrk0⟩
         arena_nodup := hcs.han
@@ -401,6 +404,7 @@ public theorem ingest_cs_init {accCnf : CNF Nat} {F_cur : List (List Nat)}
     htm := htm0
     hcov := hcov0
     hw := hsp0.witness
+    hwat := hsp0.watch_ok
     hlit_mrk0 := hsp0.marks_clear.2
     han := hsp0.arena_nodup
     hll := hsp0.last_learned
@@ -442,6 +446,7 @@ public theorem ingest_cs_upd_dcur {accCnf : CNF Nat} {F_cur : List (List Nat)}
     htm := hcs.htm
     hcov := hcs.hcov
     hw := coreWitnessInv_congr_hdr hcs.hw rfl rfl rfl rfl rfl rfl rfl
+    hwat := denseWatchLargeOk_congr hcs.hwat rfl rfl rfl rfl rfl rfl rfl
     hlit_mrk0 := hcs.hlit_mrk0
     han := hcs.han
     hll := hcs.hll
@@ -532,6 +537,7 @@ public theorem ingest_cs_tumble_map {accCnf : CNF Nat} {F_cur : List (List Nat)}
       (CNF.relabel (tumblePi true vs.frame_dec) (shiftDownCnf accCnf)) F_cur h vs_z :=
     { witness := coreWitnessInv_congr_vals (vs₁ := vs) (vs₂ := vs_z)
         rfl rfl rfl rfl rfl rfl rfl rfl rfl (htum ▸ hcs.hw)
+      watch_ok := denseWatchLargeOk_congr hcs.hwat rfl rfl rfl rfl rfl rfl rfl
       cur_level_zero := hcs.hcl0
       marks_clear := ⟨fun v hv => by simp [vs_z, hv], hcs.hlit_mrk0⟩
       arena_nodup := hcs.han
@@ -575,6 +581,7 @@ public theorem ingest_cs_tumble_map {accCnf : CNF Nat} {F_cur : List (List Nat)}
       htm := htm'
       hcov := hcov'
       hw := hw'
+      hwat := denseWatchLargeOk_congr hsp_fresh.watch_ok rfl rfl rfl rfl rfl rfl rfl
       hlit_mrk0 := hsp_fresh.marks_clear.2
       han := hsp_fresh.arena_nodup
       hll := hsp_fresh.last_learned
@@ -812,6 +819,7 @@ public theorem ingest_cs_mark_new {accCnf : CNF Nat} {F_cur : List (List Nat)}
       hcov := hcs.hcov
       hw := coreWitnessInv_congr_vals (vs₁ := vs) (vs₂ := vs')
         rfl rfl rfl rfl rfl rfl rfl rfl rfl hcs.hw
+      hwat := denseWatchLargeOk_congr hcs.hwat rfl rfl rfl rfl rfl rfl rfl
       hlit_mrk0 := hcs.hlit_mrk0
       han := hcs.han
       hll := hcs.hll
@@ -943,6 +951,7 @@ public theorem ingest_cs_mark_dup {accCnf : CNF Nat} {F_cur : List (List Nat)}
       htm := hcs.htm
       hcov := hcs.hcov
       hw := hcs.hw
+      hwat := hcs.hwat
       hlit_mrk0 := hcs.hlit_mrk0
       han := hcs.han
       hll := hcs.hll

@@ -151,9 +151,12 @@ theorem fullWitnessInv_with_unflushed {c : FullCfg} {F0 : CNF Nat} {F_cur : List
   have hwat : ModeWatchesInv F_cur { k with unflushed := u' } := by
     have hmw := hw.watches; unfold ModeWatchesInv at hmw ⊢
     by_cases hdm : k.dense_mode = 0#64
-    · rw [ite_eq_left hdm] at hmw ⊢; exact ⟨hlay, fun l hl => watchSliceOk_with_unflushed u' (hmw.slices l hl)⟩
-    · rw [ite_eq_right hdm] at hmw ⊢; exact ⟨hlay, fun l hl => denseWatchSliceOk_with_unflushed u' (hmw.slices l hl)⟩
-  exact ⟨hw.ext_sound, hw.inconsistent_sound, harena, hwat, hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le,
+    · rw [ite_eq_left hdm] at hmw ⊢
+      exact ⟨hlay, fun l hl => watchSliceOk_with_unflushed u' (hmw.slices l hl)⟩
+    · rw [ite_eq_right hdm] at hmw ⊢
+      exact ⟨hlay, fun l hl => denseWatchSliceOk_with_unflushed u' (hmw.slices l hl)⟩
+  exact ⟨hw.ext_sound, hw.inconsistent_sound, harena, hwat,
+    hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le,
     hw.trail_lits_lt, hw.trail_vars_nodup, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff,
     hw.lvl_le, hw.dec_earliest, hw.levels_inhabited, hw.level0_sound, hw.trail_pos_inv,
     hw.level0_rsn_none, hw.frame_trail_lt, hw.frame_trail_mono, hw.frame_trail_before_lt,

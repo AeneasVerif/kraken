@@ -255,6 +255,9 @@ public theorem ra_arenaBlockReplace_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hshrk_cref : (vs'.arena[cref]?.getD 0#32 &&& 0x00800000#32) ≠ 0#32 →
       ∃ t, cref + 3 + (vs'.arena[cref + 2]?.getD 0#32).toNat ≤ t ∧ t < h_out.arena_len.toNat ∧
         vs'.arena[t]? = some 0xFFFFFFFF#32)
+    (hsrch_cref : ((vs'.arena[cref]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false →
+      2 ≤ (vs'.arena[cref + 1]?.getD 0#32).toNat ∧
+      (vs'.arena[cref + 1]?.getD 0#32).toNat < (vs'.arena[cref + 2]?.getD 0#32).toNat)
     (hlive_cref : (vs'.arena[cref]?.getD 0#32 &&& 0x00080000#32) = 0#32 →
       (∀ j < (vs'.arena[cref + 2]?.getD 0#32).toNat,
         (vs'.arena[cref + 3 + j]?.getD 0#32).toNat < 2 * h_out.cur_vars.toNat) ∧
@@ -408,7 +411,15 @@ public theorem ra_arenaBlockReplace_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
           have := hw.lvl_le idx hidx
           rw [hinv.core.cur_level_zero, show (0#64 : BitVec 64).toNat = 0 from rfl] at this
           omega))
-        (by rw [← h3, ← h4]; exact hne) }
+        (by rw [← h3, ← h4]; exact hne)
+      srch_ok := fun r hr hng1 => by
+        rw [hrefs] at hr
+        by_cases hrc : r = cref
+        · subst r; exact hsrch_cref hng1
+        · have hrwf := ha.refs_wf r hr; have hbe := hblk_eq r hr hrc
+          rw [hbe r (Nat.le_refl r) (by omega)] at hng1
+          rw [hbe (r + 1) (by omega) (by omega), hbe (r + 2) (by omega) (by omega)]
+          exact hw.srch_ok r hr hng1 }
   have hinc' : h'.inconsistent = h_out.inconsistent := by rw [show RaHdrEq h_out h' from heq]; rfl
   have hal' : h'.arena_len = h_out.arena_len := by rw [show RaHdrEq h_out h' from heq]; rfl
   have hwl' : h'.wlen = h_out.wlen := by rw [show RaHdrEq h_out h' from heq]; rfl
@@ -449,7 +460,7 @@ public theorem ra_overwriteGarb_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     have : cref < vs_out.arena.length := by have := hb.dense.arena_len_le; omega
     unfold arenaHdr; rw [List.getElem?_eq_getElem this, Option.getD_some]
   refine ra_arenaBlockReplace_l0 hb hlen hinv heq hrest hrp_eq href har'_len hlm'_len hlm'_zero
-    hout ?_ (by rw [hsz']; exact ⟨hwf.2.1, Nat.le_refl _⟩) ?_ ?_
+    hout ?_ (by rw [hsz']; exact ⟨hwf.2.1, Nat.le_refl _⟩) ?_ ?_ ?_
   · have h1 : ¬ (cref + 3 > h_out.arena_len.toNat) := by omega
     have h2 : ¬ (cref + 3 + (vs_out.arena[cref + 2]?.getD 0#32).toNat > h_out.arena_len.toNat) := by
       unfold arenaClauseSize at hwf; omega
@@ -463,6 +474,8 @@ public theorem ra_overwriteGarb_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     refine ⟨t, by rw [hsz']; exact ht1, ht2, ?_⟩
     rw [hout t (Or.inr (by change cref + 3 + arenaClauseSize vs_out.arena cref ≤ t; exact ht1))]
     exact hsent
+  · intro hng; rw [hhdr', Option.getD_some] at hng
+    simp [ra_bit19_or_garb_ne0] at hng
   · intro hng; rw [hhdr', Option.getD_some] at hng; exact absurd hng (ra_bit19_or_garb_ne0 _)
 
 public theorem ra_inPlaceShrink_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -481,6 +494,8 @@ public theorem ra_inPlaceShrink_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
       (if nsz < arenaClauseSize vs_out.arena cref ∧
           (arenaHdr vs_out.arena cref &&& 0x00800000#32) = 0#32 then
         arenaHdr vs_out.arena cref ||| 0x00800000#32 else arenaHdr vs_out.arena cref))
+    (hsrch' : 2 ≤ (vs'.arena[cref + 1]?.getD 0#32).toNat ∧
+      (vs'.arena[cref + 1]?.getD 0#32).toNat < nsz)
     (hsz' : vs'.arena[cref + 2]? = some (BitVec.ofNat 32 nsz))
     (hpad_old : ∀ j, nsz ≤ j → j < arenaClauseSize vs_out.arena cref - 1 →
       vs'.arena[cref + 3 + j]? = vs_out.arena[cref + 3 + j]?)
@@ -523,7 +538,8 @@ public theorem ra_inPlaceShrink_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     intro heq; rw [heq] at hlt_v; simp at hlt_v; omega
   have ⟨_, _, hlen', hinv', hrefs', _⟩ :=
     ra_arenaBlockReplace_l0 hb hlen hinv (raHdrEq_refl h_out) hrest hrp_eq hcref har'_len hlm'_len
-      hlm'_zero hout ?_ (by rw [hsz_n]; exact ⟨hnsz3, hnsz_le⟩) ?_ ?_
+      hlm'_zero hout ?_ (by rw [hsz_n]; exact ⟨hnsz3, hnsz_le⟩) ?_
+      (fun _ => ⟨hsrch'.1, hsz_n.symm ▸ hsrch'.2⟩) ?_
   · exact ⟨hlen', hinv', hrefs'⟩
   · have h1 : ¬ (cref + 3 > h_out.arena_len.toNat) := by omega
     have h2 : ¬ (cref + 3 + old_sz > h_out.arena_len.toNat) := by omega
@@ -598,6 +614,7 @@ public structure RaOuterPure (F0 : CNF Nat) (F_cur : List (List Nat))
   hb : SubstHdrBounds h_out
   len : ArrLensOk h_out substClausesArrs vs_out
   inv : SubstRewriteInvW F0 F_cur h_out vs_out
+  wat : DenseWatchLargeOk (h_out.set_oom 1#64) vs_out
   fuel_eq : h_out.fuel = h0.fuel
   alen_eq : h_out.arena_len = h0.arena_len
   repr_eq : vs_out.repr = vs0.repr
@@ -661,6 +678,7 @@ public structure RaDonePure (F0 : CNF Nat) (F_cur : List (List Nat))
   hb : SubstHdrBounds h4
   len : ArrLensOk h4 substClausesArrs vs4
   inv : SubstRewriteInvW F0 F_cur h4 vs4
+  wat : DenseWatchLargeOk (h4.set_oom 1#64) vs4
   fuel_eq : h4.fuel = h0.fuel
   alen_eq : h4.arena_len = h0.arena_len
   repr_eq : vs4.repr = vs0.repr
@@ -927,8 +945,14 @@ public theorem ra_garb_step {F0 : CNF Nat} {F_cur : List (List Nat)}
           (fun h2 => Or.inr (by rw [hsz_eq]; exact h2))))
   have hfl4 : h4.fuel = h0.fuel :=
     (by rw [show RaHdrEq h_out h4 from heq4]; rfl : h4.fuel = h_out.fuel).trans ho.fuel_eq
+  have hwat4 : DenseWatchLargeOk (h4.set_oom 1#64) vs4 :=
+    denseWatchLargeOk_set_oom_congr ho.wat
+      (by rw [show RaHdrEq h_out h4 from heq4]; rfl)
+      (by rw [show RaHdrEq h_out h4 from heq4]; rfl)
+      hrefs4 (hrest4 .watch_vec (by decide) (by decide))
+      (hrest4 .watch_stk (by decide) (by decide))
   exact ⟨hp_lt3, heq4,
-    ⟨DenseHdrFrame.trans ho.fr hfr_o4, hb4, hlen4, hinv4, hfl4, hal4.trans ho.alen_eq,
+    ⟨DenseHdrFrame.trans ho.fr hfr_o4, hb4, hlen4, hinv4, hwat4, hfl4, hal4.trans ho.alen_eq,
      hc3.repr_eq.trans ho.repr_eq, hrefs4⟩⟩
 
 public theorem ra_addunit_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1015,6 +1039,7 @@ public theorem ra_shrink_done {F0 : CNF Nat} {F_cur : List (List Nat)}
       (if nsz < arenaClauseSize vs_out.arena p ∧
           (arenaHdr vs_out.arena p &&& 0x00800000#32) = 0#32 then
         arenaHdr vs_out.arena p ||| 0x00800000#32 else arenaHdr vs_out.arena p))
+    (hsrch4 : 2 ≤ (ar4[p + 1]?.getD 0#32).toNat ∧ (ar4[p + 1]?.getD 0#32).toNat < nsz)
     (hsz4 : ar4[p + 2]? = some (BitVec.ofNat 32 nsz))
     (hlast_sent : nsz < arenaClauseSize vs_out.arena p →
       (arenaHdr vs_out.arena p &&& 0x00800000#32) = 0#32 →
@@ -1045,7 +1070,7 @@ public theorem ra_shrink_done {F0 : CNF Nat} {F_cur : List (List Nat)}
       have hj' := List.mem_range.mp hj
       rw [har4_eq _ (by omega) (by omega) (by omega) (fun _ => by omega)]
   obtain ⟨hlen4, hinv4, hrefs4⟩ := ra_inPlaceShrink_l0 (vs' := vs4) ho.hb ho.len ho.inv hrest4
-    hc3.repr_eq hp_ref hng hnsz3 (hsz_eq ▸ hnsz_le) har4_len hlml3 hlm3_zero hhdr4 hsz4
+    hc3.repr_eq hp_ref hng hnsz3 (hsz_eq ▸ hnsz_le) har4_len hlml3 hlm3_zero hhdr4 hsrch4 hsz4
     (fun j hj1 hj2 => by
       rw [← hsz_eq] at hj2; show ar4[p + 3 + j]? = _
       rw [har4_eq _ (by omega) (by omega) (by omega) (fun _ => by omega)]
@@ -1065,7 +1090,11 @@ public theorem ra_shrink_done {F0 : CNF Nat} {F_cur : List (List Nat)}
         har4_eq _ (by omega) (by omega) (by omega) (fun _ => by omega)]
       exact har3_pw i j hij hj)
     (by show (cnfOfClauses F_cur).EntailsClause _; rw [hmap_eq]; exact hent_n)
-  exact ⟨ho.fr, ho.hb, hlen4, hinv4, ho.fuel_eq, ho.alen_eq, hc3.repr_eq.trans ho.repr_eq, hrefs4⟩
+  have hwat4 : DenseWatchLargeOk (h_out.set_oom 1#64) vs4 :=
+    denseWatchLargeOk_set_oom_congr ho.wat rfl rfl hrefs4
+      (hrest4 .watch_vec (by decide) (by decide)) (hrest4 .watch_stk (by decide) (by decide))
+  exact ⟨ho.fr, ho.hb, hlen4, hinv4, hwat4, ho.fuel_eq, ho.alen_eq, hc3.repr_eq.trans ho.repr_eq,
+    hrefs4⟩
 
 public theorem ra_shrink_lt_shrk0_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h_out : FullHdr} {vs0 vs_out vs2 vs3 : ArrVals} {p k3 : Nat} {sz32 nsz hdr : BitVec 32}
@@ -1099,11 +1128,15 @@ public theorem ra_shrink_lt_shrk0_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   let ar4b := (ar4a.set p (hdr ||| 0x00800000#32)).set (p + 3 + sz32.toNat - 1) 0xFFFFFFFF#32
   have hnsz_ofNat : BitVec.ofNat 32 nsz.toNat = nsz := by grind
   refine ra_shrink_done (ar4 := ar4b) ho hp_ref hng hsz_eq hnsz3 (by omega) hc3
-    (by dsimp only [ar4b, ar4a]; simp [harl3]) hlm3_zero ?_ ?_ ?_ ?_ ?_ har3_pad
+    (by dsimp only [ar4b, ar4a]; simp [harl3]) hlm3_zero ?_ ?_ ?_ ?_ ?_ ?_ har3_pad
     (fun i hi => har3_out i (hi.elim (fun h1 => Or.inl (by omega)) Or.inr)) har3_lt har3_pw hent_n
   · dsimp only [ar4b, ar4a]; rw [← hsz_eq, hhdr_eq]
     simp only [hnsz_lt, hshrk_z, and_self, ite_true]
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [harl3]; omega)]
+  · dsimp only [ar4b, ar4a]
+    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+      List.getElem?_set_self (by simp [harl3]; omega), Option.getD_some]
+    exact ⟨by decide, by rw [show (2#32 : BitVec 32).toNat = 2 from rfl]; omega⟩
   · dsimp only [ar4b, ar4a]
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
       List.getElem?_set_ne (by omega), List.getElem?_set_self (by rw [harl3]; omega), hnsz_ofNat]
@@ -1144,13 +1177,16 @@ public theorem ra_shrink_lt_shrk1_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   let ar4a := (vs3.arena.set (p + 2) nsz).set (p + 1) 2#32
   have hnsz_ofNat : BitVec.ofNat 32 nsz.toNat = nsz := by grind
   refine ra_shrink_done (ar4 := ar4a) ho hp_ref hng hsz_eq hnsz3 (by omega) hc3
-    (by dsimp only [ar4a]; simp [harl3]) hlm3_zero ?_ ?_ ?_ ?_ ?_ har3_pad
+    (by dsimp only [ar4a]; simp [harl3]) hlm3_zero ?_ ?_ ?_ ?_ ?_ ?_ har3_pad
     (fun i hi => har3_out i (hi.elim (fun h1 => Or.inl (by omega)) Or.inr)) har3_lt har3_pw hent_n
   · dsimp only [ar4a]; rw [hhdr_eq]; simp only [hshrk_ne, and_false, ite_false]
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
     refine (har3_out p (Or.inl (by omega))).trans ?_
     rw [← hhdr_eq]; unfold arenaHdr
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+  · dsimp only [ar4a]
+    rw [List.getElem?_set_self (by simp [harl3]; omega), Option.getD_some]
+    exact ⟨by decide, by rw [show (2#32 : BitVec 32).toNat = 2 from rfl]; omega⟩
   · dsimp only [ar4a]
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by rw [harl3]; omega), hnsz_ofNat]
   · intro _ hz; exact absurd (hhdr_eq ▸ hz) hshrk_ne
@@ -1189,11 +1225,16 @@ public theorem ra_shrink_eq_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hvs3_eq : { vs3 with arena := vs3.arena } = vs3 := rfl
   rw [← hvs3_eq]
   refine ra_shrink_done (ar4 := vs3.arena) ho hp_ref hng hsz_eq hnsz3 (by omega) hc3 harl3
-    hlm3_zero ?_ ?_ ?_ ?_ (fun _ _ _ _ _ => rfl) har3_pad
+    hlm3_zero ?_ ?_ ?_ ?_ ?_ (fun _ _ _ _ _ => rfl) har3_pad
     (fun i hi => har3_out i (hi.elim (fun h1 => Or.inl (by omega)) Or.inr)) har3_lt har3_pw hent_n
   · simp only [← hsz_eq, hnsz_eq, Nat.lt_irrefl, false_and, ite_false]
     refine (har3_out p (Or.inl (by omega))).trans ?_
     unfold arenaHdr; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+  · have hng_b : ((vs_out.arena[p]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
+      simpa [arenaClauseGarb, arenaHdr] using hng
+    have hsr := ho.inv.core.witness.srch_ok p hp_ref hng_b
+    rw [har3_out (p + 1) (Or.inl (by omega))]
+    exact ⟨hsr.1, by rw [hnsz_eq, hsz_eq]; exact hsr.2⟩
   · rw [hnsz_eq, show BitVec.ofNat 32 sz32.toNat = sz32 by grind, ← hp2_get]
     exact har3_out (p + 2) (Or.inl (by omega))
   · intro hlt; rw [← hsz_eq, hnsz_eq] at hlt; omega
@@ -1204,7 +1245,9 @@ public theorem ra_after_unit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hd : RaDonePure F0 F_cur h0 h_out h4 vs0 vs_out vs4)
     (hfr : DenseHdrFrame h4 h5) (hb5 : SubstHdrBounds h5)
     (hlen5 : ArrLensOk h5 substClausesArrs vs5)
-    (hw5 : CoreWitnessInv F0 F_cur h5 vs5) (hl05 : h5.cur_level = 0#64)
+    (hw5 : CoreWitnessInv F0 F_cur h5 vs5)
+    (hwat_fn : DenseWatchLargeOk (h4.set_oom 1#64) vs4 → DenseWatchLargeOk (h5.set_oom 1#64) vs5)
+    (hl05 : h5.cur_level = 0#64)
     (hdm5 : h5.dense_mode = 0#64) (hfl5 : h5.fuel = h4.fuel)
     (hal5 : h5.arena_len = h4.arena_len) (har5 : vs5.arena = vs4.arena)
     (hpres : ∀ a ∈ substClausesArrs, a ∉ denseUnitArrs → vs5 a = vs4 a) :
@@ -1216,6 +1259,7 @@ public theorem ra_after_unit {F0 : CNF Nat} {F_cur : List (List Nat)}
     ⟨DenseHdrFrame.trans hd.fr hfr, hb5, hlen5,
      ⟨⟨hw5, hl05, by rw [hal5, har5]; exact hd.inv.core.arena_nodup, hdm5⟩,
       fun x hx => by rw [hlm5]; exact hd.inv.lit_mark_zero x (by rw [← hmv]; exact hx)⟩,
+     hwat_fn hd.wat,
      hfl5.trans hd.fuel_eq, hal5.trans hd.alen_eq, hrp5.trans hd.repr_eq,
      by rw [har5, hal5]; exact hd.refs_eq⟩
 
@@ -1224,7 +1268,9 @@ public theorem ra_after_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hd : RaDonePure F0 F_cur h0 h_out h5 vs0 vs_out vs5)
     (hfr : DenseHdrFrame h5 h6) (hb6 : SubstHdrBounds h6)
     (hlen6 : ArrLensOk h6 substClausesArrs vs6)
-    (hw6 : CoreWitnessInv F0 F_cur h6 vs6) (hl06 : h6.cur_level = 0#64)
+    (hw6 : CoreWitnessInv F0 F_cur h6 vs6)
+    (hwat_fn : DenseWatchLargeOk (h5.set_oom 1#64) vs5 → DenseWatchLargeOk (h6.set_oom 1#64) vs6)
+    (hl06 : h6.cur_level = 0#64)
     (hdm6 : h6.dense_mode = 0#64) (hfl6 : h6.fuel = h5.fuel)
     (hal6 : h6.arena_len = h5.arena_len) (har6 : vs6.arena = vs5.arena)
     (hpres : ∀ a ∈ substClausesArrs, a ∉ addBinArrs → vs6 a = vs5 a) :
@@ -1236,6 +1282,7 @@ public theorem ra_after_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
     ⟨DenseHdrFrame.trans hd.fr hfr, hb6, hlen6,
      ⟨⟨hw6, hl06, by rw [hal6, har6]; exact hd.inv.core.arena_nodup, hdm6⟩,
       fun x hx => by rw [hlm6]; exact hd.inv.lit_mark_zero x (by rw [← hmv]; exact hx)⟩,
+     hwat_fn hd.wat,
      hfl6.trans hd.fuel_eq, hal6.trans hd.alen_eq, hrp6.trans hd.repr_eq,
      by rw [har6, hal6]; exact hd.refs_eq⟩
 

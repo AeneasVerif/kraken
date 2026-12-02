@@ -903,6 +903,41 @@ public theorem rt_scan_slice_wp {Γ : Env} {Q : Post []} {X : XPost}
                   Blocks.nil) (fun Jk => Expr.jump Jk.fst (Arg.imm 0, ()))))))))))))))))
     Blocks.nil) (fun Js => Expr.jump Js.fst (Arg.imm 0, ()))
 
+private theorem rt_push_bin_only_pres {cv mv : Nat} {h : FullHdr}
+    {wvec wstk wvec' wstk' wsort' : List (BitVec 32)} {wlen' : BitVec 64}
+    {lit ot : BitVec 32} {ok : Bool} (hcv : cv ≤ mv) (hmv : mv < 2 ^ 31)
+    (hbin : ∀ j < 2 * cv, ∀ idx < watchSize wvec j,
+      (wstk[watchOff wvec j + idx]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32)
+    (hpost : PushWatchPost h wvec wstk lit ((ot &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
+      0#32 1#32 ok wlen' wvec' wstk' wsort')
+    (hbf : (((ot &&& 0x7FFFFFFF#32) ||| 0x80000000#32) &&& 0x80000000#32) ≠ 0#32)
+    (hcv_eq : h.cur_vars.toNat = cv) :
+    ∀ j < 2 * cv, ∀ idx < watchSize wvec' j,
+      (wstk'[watchOff wvec' j + idx]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
+  have _ := hcv; have _ := hmv
+  obtain ⟨_, _, _, _, _, hoth, hokt, hokf⟩ := hpost
+  intro j hj idx hidx
+  by_cases hje : j = lit.toNat
+  · subst hje
+    cases ok with
+    | false =>
+      obtain ⟨hsz, hk⟩ := hokf rfl (by omega)
+      rw [hsz] at hidx
+      rw [hk idx hidx]
+      exact hbin lit.toNat (by omega) idx hidx
+    | true =>
+      obtain ⟨_, _, hsz, hk, hw0, _⟩ := hokt rfl
+      have hcnt1 : (1#32 : BitVec 32).toNat = 1 := rfl
+      rw [hsz, hcnt1] at hidx
+      rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hidx) with hlt | heq
+      · rw [hk idx hlt]
+        exact hbin lit.toNat (by omega) idx hlt
+      · subst heq; rw [hw0, Option.getD_some]; exact hbf
+  · obtain ⟨hsz, hk⟩ := hoth j (by omega) hje
+    rw [hsz] at hidx
+    rw [hk idx hidx]
+    exact hbin j hj idx hidx
+
 public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPost}
     (hF : FwdFrameOk F) (hPush : Γ.Has "kissat_push_watch" (pushWatchSpecWith F))
     {hp nlits nb : Val i64} {h : FullHdr} {F_cur : List (List Nat)} {alen : Nat}
@@ -923,6 +958,8 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
       DenseRoundtripOk h' vals lvl lm' wvec' wstk' wsort' scr' →
       LitMarksClear h.max_vars.toNat lm' →
       ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk' →
+      (∀ l < 2 * h.cur_vars.toNat,
+        Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
       (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
         array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.watch_vec wvec' ⋆
         array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆
@@ -997,16 +1034,19 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                   DenseRoundtripOk hE vals lvl lm wvecE wstkE wsortE scr ∧
                   ModeWatchesInv F_cur h.cur_vars.toNat alen wlenE.toNat h.dense_mode ar wvecE
                     wstkE ∧
+                  (∀ j < 2 * h.cur_vars.toNat, ∀ idx < watchSize wvecE j,
+                    (wstkE[watchOff wvecE j + idx]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) ∧
                   (Eq (hE.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
                     array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.watch_vec wvecE ⋆
                     array (t := i32) h.watch_stk wstkE ⋆ array (t := i32) h.wsort wsortE ⋆
                     array (t := i32) h.scratch_buf scr ⋆ F hp hE ⋆ R) mE) ?_ ?_
-              · rintro _ ⟨_, ⟨⟩⟩ mE ⟨oomE, wlenE, wuE, wvecE, wstkE, wsortE, hokE, hmwE, hmE⟩
+              · rintro _ ⟨_, ⟨⟩⟩ mE ⟨oomE, wlenE, wuE, wvecE, wstkE, wsortE, hokE, hmwE, hbinE, hmE⟩
                 rw [Blocks.get_here]
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    exact hQ oomE wlenE wuE nb lm wvecE wstkE wsortE scr mE hokE hlm hmwE hmE
+                    exact hQ oomE wlenE wuE nb lm wvecE wstkE wsortE scr mE hokE hlm hmwE
+                      (fun j hj => arenaWatchLargePairs_eq_nil_of_bin (hbinE j hj)) hmE
               · intro _ hBrk
                 refine wp_loop_inv (ts := [i64])
                   (fun (k, ()) mK => k.toNat ≤ nb.toNat ∧ ∃ wlenK wuK wvecK wstkK wsortK,
@@ -1014,6 +1054,8 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                     DenseRoundtripOk hK vals lvl lm wvecK wstkK wsortK scr ∧
                     ModeWatchesInv F_cur h.cur_vars.toNat alen wlenK.toNat h.dense_mode ar wvecK
                       wstkK ∧
+                    (∀ j < 2 * h.cur_vars.toNat, ∀ idx < watchSize wvecK j,
+                      (wstkK[watchOff wvecK j + idx]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) ∧
                     (Eq (hK.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
                       array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.watch_vec wvecK ⋆
                       array (t := i32) h.watch_stk wstkK ⋆ array (t := i32) h.wsort wsortK ⋆
@@ -1024,10 +1066,12 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                     fsteps_nogrp
                     ftactic =>
                       refine ⟨Nat.zero_le _, 1#64, 0#64, wvecL, wstk0.set 0 0#32, wsort0,
-                        hok1, hmw1, ?_⟩
+                        hok1, hmw1, fun j hj idx hidx => by
+                          have hzj := (hzeroL j (by omega)).2
+                          rw [hzj] at hidx; simp at hidx, ?_⟩
                       rw [hF1, ← hh1]; framecalc
-                · rintro _ ⟨k, ⟨⟩⟩ mK ⟨hk_le, wlenK, wuK, wvecK, wstkK, wsortK, hokK, hmwK, hmK⟩
-                    hLoopK
+                · rintro _ ⟨k, ⟨⟩⟩ mK ⟨hk_le, wlenK, wuK, wvecK, wstkK, wsortK, hokK, hmwK,
+                      hbinK, hmK⟩ hLoopK
                   rw [Blocks.get_here]; dsimp only
                   sym =>
                     fsteps_nogrp
@@ -1066,6 +1110,8 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                               dsimp only; intro hpost1 hm1
                               obtain ⟨hok1', hmw1', hm1'⟩ :=
                                 rt_push_bin_post hokK hmwK hb_lt hent hpost1 hm1
+                              have hbin1 := rt_push_bin_only_pres hcv_le (by omega) hbinK hpost1
+                                hwb.1 rfl
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
@@ -1085,6 +1131,8 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                                       obtain ⟨hok2', hmw2', hm2'⟩ :=
                                         rt_push_bin_post hok1' hmw1' ha_lt
                                           (rt_entails_pair_comm hent) hpost2 hm2
+                                      have hbin2 := rt_push_bin_only_pres hcv_le (by omega) hbin1
+                                        hpost2 hwa.1 rfl
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>
@@ -1092,10 +1140,11 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                                               nb.toNat - k.toNat; omega
                                         · ftactic =>
                                             exact ⟨by omega, wlen2, wu2, wvec2, wstk2, wsort2,
-                                              hok2', hmw2', hm2'⟩
+                                              hok2', hmw2', hbin2, hm2'⟩
                                         · ftactic =>
                                             refine ⟨1#64, wlen2, wu2, wvec2, wstk2, wsort2,
-                                              { hok2' with wlen_le := hok2'.wlen_le }, hmw2', ?_⟩
+                                              { hok2' with wlen_le := hok2'.wlen_le }, hmw2',
+                                              hbin2, ?_⟩
                                             have hFo : F hp (rtHdr h 1#64 wlen2 wu2 nb) =
                                                 F hp (rtHdr h oom0 wlen2 wu2 nb) :=
                                               (hF hp h _ (rtHdr_frame h 1#64 wlen2 wu2 nb)).symm
@@ -1106,7 +1155,7 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                                             rw [hFo, ← hso]; framecalc
                                 · ftactic =>
                                     refine ⟨1#64, wlen1, wu1, wvec1, wstk1, wsort1,
-                                      { hok1' with wlen_le := hok1'.wlen_le }, hmw1', ?_⟩
+                                      { hok1' with wlen_le := hok1'.wlen_le }, hmw1', hbin1, ?_⟩
                                     have hFo :=
                                       (hF hp h _ (rtHdr_frame h 1#64 wlen1 wu1 nb)).symm.trans
                                         (hF hp h _ (rtHdr_frame h oom0 wlen1 wu1 nb))
@@ -1114,7 +1163,7 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                                     dsimp only [rtHdr] at hFo hso
                                     rw [hFo, ← hso]; framecalc
                     · ftactic =>
-                        exact ⟨oom0, wlenK, wuK, wvecK, wstkK, wsortK, hokK, hmwK, hmK⟩
+                        exact ⟨oom0, wlenK, wuK, wvecK, wstkK, wsortK, hokK, hmwK, hbinK, hmK⟩
 
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

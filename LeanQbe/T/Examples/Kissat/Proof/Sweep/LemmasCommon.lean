@@ -1343,9 +1343,11 @@ theorem m6_fullDenseInvW_set_inconsistent {c : FullCfg} {F0 : CNF Nat}
     FullDenseInvW c F0 F_cur { s with core := { s.core with inconsistent := 1#64 } } := by
   have hw := h.2.1
   have hw' : FullWitnessInv c F0 F_cur { s.core with inconsistent := 1#64 } :=
-    { hw with inconsistent_sound := fun _ => huns, arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
-              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
+    { hw with
+      inconsistent_sound := fun _ => huns,
+      arena := { hw.arena with len_ok := hw.arena.len_ok },
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r),
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨⟨{ h.1.core_ok with vals_len := h.1.core_ok.vals_len }, h.1.scratch_ok⟩,
     hw', h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 

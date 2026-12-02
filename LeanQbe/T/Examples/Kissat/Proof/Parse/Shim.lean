@@ -134,8 +134,8 @@ private theorem assignAtLevel_bridge {Γ : Env} (c : FullCfg)
 private theorem newClause_bridge {Γ : Env} (c : FullCfg)
     (hNew : Γ.Has "kissat_new_clause" Proof.Clause.Spec.fullAddClauseSpec) :
     Γ.Has "kissat_new_clause" (newClauseSpecWith (parseExtra c parseClauseArrs)) := by
-  rintro ⟨hp, len, glue, red, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hw, hcl0, hdm, hlen_le,
-    hdisj, hm, hQ⟩
+  rintro ⟨hp, len, glue, red, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hw, hwat, hcl0, hdm,
+    hlen_le, hdisj, hm, hQ⟩
   obtain ⟨s_ex, rfl, hcfg, hlen_ex, hhdr, hlen_s, hcl_s, hel_s, hin, hout, hm_f⟩ :=
     reconstruct_parseMem_dense (by decide) (by decide) hlen hb.dense hb.tmp_len_le hm
   let s0 := (withArrVals (zeroParseScalars s_ex)
@@ -151,9 +151,14 @@ private theorem newClause_bridge {Γ : Env} (c : FullCfg)
       (hin .trail (by decide)) (hin .trail_pos (by decide)) (hin .frame_trail (by decide))
       (hin .watch_vec (by decide)) (hin .arena (by decide)) (hin .watch_stk (by decide)) hw
     rwa [← hhdr] at h1
+  have hwat0 : DenseWatchLargeOk (toFullHdr c s0) (toArrVals s0) := by
+    have h1 := Proofs.Dense.denseWatchLargeOk_congr hwat rfl rfl rfl rfl
+      (hin .arena (by decide)).symm (hin .watch_vec (by decide)).symm
+      (hin .watch_stk (by decide)).symm
+    rwa [← hhdr] at h1
   have hw0 := Proof.Dense.Shim.coreWitnessInv_to_legacy hlen_s
     (by rw [hhdr, hcl_s]) (Proof.Dense.Shim.frameDecOk_of_level0 (by rw [hhdr]; exact hcl0))
-    hcore0
+    hcore0 hwat0
   have hdm0 : s0.core.dense_mode = 0#64 := (congrArg FullHdr.dense_mode hhdr).trans hdm
   have htmp_eq : s0.core.tmp = vs.tmp_lits := hin .tmp_lits (by decide)
   have hdisj0 : 2 ≤ len.toNat →
@@ -202,6 +207,10 @@ private theorem newClause_bridge {Γ : Env} (c : FullCfg)
         (hin' .watch_vec (by decide)).symm (hin' .arena (by decide)).symm
         (hin' .watch_stk (by decide)).symm
         (hhdr' ▸ Proof.Dense.Shim.coreWitnessInv_of_legacy hlen' hw')
+      have hwat' := Proofs.Dense.denseWatchLargeOk_congr
+        (hhdr' ▸ Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen' hw'.bcp_ok)
+        rfl rfl rfl rfl (hin' .arena (by decide)) (hin' .watch_vec (by decide))
+        (hin' .watch_stk (by decide))
       have hm_o := open_parseMem (as := parseClauseArrs) (by decide) hlen' hm'
       rw [hhdr', ArrSet.congr_vals hin'] at hm_o
       exact hQ r flags' wvec' wstk' wlen'_bv wusable' nb' wsort' m' hres
@@ -209,7 +218,7 @@ private theorem newClause_bridge {Γ : Env} (c : FullCfg)
         (show ArrLensOk h' parseClauseArrs vs' from hhdr' ▸ fun a ha => by
           rw [← hin' a ha]
           exact Proof.Dense.Shim.arrLensOk_of_legacy hlen' (as := parseClauseArrs) (by decide) a ha)
-        hcore' hm_o
+        hcore' hwat' hm_o
     · rw [ite_eq_right_of_eq_false _ _ (eq_false heq2)]
       rw [ite_eq_right_of_eq_false _ _ (eq_false heq2)] at hQ
       dsimp only at *
@@ -255,6 +264,10 @@ private theorem newClause_bridge {Γ : Env} (c : FullCfg)
       have href_eq' : arenaClauseRefs arena' alen'_bv.toNat = fullArenaClauseRefs s' := by
         rw [halen'_n]
         exact Proof.Dense.Shim.arenaClauseRefs_eq_legacy s'.core
+      have hwat' := Proofs.Dense.denseWatchLargeOk_congr
+        (hhdr' ▸ Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen' hw'.bcp_ok)
+        rfl rfl rfl rfl (hin' .arena (by decide)) (hin' .watch_vec (by decide))
+        (hin' .watch_stk (by decide))
       have hm_o := open_parseMem (as := parseClauseArrs) (by decide) hlen' hm'
       rw [hhdr', ArrSet.congr_vals hin'] at hm_o
       exact hQ r arena' alen'_bv wvec' wstk' wlen'_bv wusable' fred' ni' nr' wsort' m'
@@ -263,7 +276,7 @@ private theorem newClause_bridge {Γ : Env} (c : FullCfg)
         (show ArrLensOk h' parseClauseArrs vs' from hhdr' ▸ fun a ha => by
           rw [← hin' a ha]
           exact Proof.Dense.Shim.arrLensOk_of_legacy hlen' (as := parseClauseArrs) (by decide) a ha)
-        hcore'
+        hcore' hwat'
         (fun ref href => by rw [href_eq']; exact href_mon ref (href_eq0 ▸ href))
         (fun hnd0 => by
           rw [halen'_n]
@@ -283,7 +296,8 @@ private theorem searchPropagate_bridge {Γ : Env} (c : FullCfg)
     (hProp : Γ.Has "kissat_search_propagate" Proof.PropSearch.Spec.propagateM6Spec) :
     Γ.Has "kissat_search_propagate"
       (searchPropagateParseSpecWith (parseExtra c parseArrs)) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hw, hcl0, hdm, hpb, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd_ar, hcl0, hdm, hpb,
+    hm, hQ⟩
   obtain ⟨s_ex, rfl, hcfg, hlen_ex, hhdr, hlen_s, hcl_s, hel_s, hin, _, hm_f⟩ :=
     reconstruct_parseM6_dense (by decide) (by decide) hlen hb.dense hb.tmp_len_le hm
   let s0 := (withArrVals (zeroParseScalars s_ex)
@@ -299,13 +313,21 @@ private theorem searchPropagate_bridge {Γ : Env} (c : FullCfg)
       (hin .trail (by decide)) (hin .trail_pos (by decide)) (hin .frame_trail (by decide))
       (hin .watch_vec (by decide)) (hin .arena (by decide)) (hin .watch_stk (by decide)) hw
     rwa [← hhdr] at h1
+  have hwat0 : DenseWatchLargeOk (toFullHdr c s0) (toArrVals s0) := by
+    have h1 := Proofs.Dense.denseWatchLargeOk_congr hwat rfl rfl rfl rfl
+      (hin .arena (by decide)).symm (hin .watch_vec (by decide)).symm
+      (hin .watch_stk (by decide)).symm
+    rwa [← hhdr] at h1
   have hw0 := Proof.Dense.Shim.coreWitnessInv_to_legacy hlen_s
     (by rw [hhdr, hcl_s]) (Proof.Dense.Shim.frameDecOk_of_level0 (by rw [hhdr]; exact hcl0))
-    hcore0
+    hcore0 hwat0
+  have hnd0 : FullArenaVarsNodup s0 := by
+    have har0 : s0.core.arena = vs.arena := hin .arena (by decide)
+    exact Proof.Dense.Shim.arenaVarsNodup_to_legacy (by rw [← hal_s, har0]; exact hnd_ar)
   have hdm0 : s0.core.dense_mode = 0#64 := (congrArg FullHdr.dense_mode hhdr).trans hdm
   have hpb0 : s0.core.probing = 0#64 := (congrArg FullHdr.probing hhdr).trans hpb
   refine hProp (c.hdr, ()) m Q X ⟨c, F0, F_cur, ext, s0, R, rfl, hcok, hm6_ok, hlen_s,
-    hw0, hdm0, hm_f, ?_⟩
+    hw0, hnd0, hdm0, hm_f, ?_⟩
   dsimp only
   intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk'
     wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m'
@@ -366,6 +388,10 @@ private theorem searchPropagate_bridge {Γ : Env} (c : FullCfg)
     (hin' .watch_vec (by decide)).symm (hin' .arena (by decide)).symm
     (hin' .watch_stk (by decide)).symm
     (hhdr' ▸ Proof.Dense.Shim.coreWitnessInv_of_legacy hlen' hw')
+  have hwat' := Proofs.Dense.denseWatchLargeOk_congr
+    (hhdr' ▸ Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen' hw'.bcp_ok)
+    rfl rfl rfl rfl (hin' .arena (by decide)) (hin' .watch_vec (by decide))
+    (hin' .watch_stk (by decide))
   have hperm' : ArenaPermEq h.arena_len.toNat vs.arena arena' := by
     have har0 : s0.core.arena = vs.arena := hin .arena (by decide)
     rw [hal_s, ← har0]
@@ -381,7 +407,7 @@ private theorem searchPropagate_bridge {Γ : Env} (c : FullCfg)
     (show ArrLensOk h' parseArrs vs' from hhdr' ▸ fun a ha => by
       rw [← hin' a ha]
       exact Proof.Dense.Shim.arrLensOk_of_legacy hlen' (as := parseArrs) (by decide) a ha)
-    hcore' hperm' hres
+    hcore' hwat' hperm' hres
     (fun hr => by
       have hr' := hr0 hr
       exact ⟨congrArg (BitVec.ofNat 64) hr'.1, fun ho => hr'.2.1 (ho_eq.symm ▸ ho)⟩)

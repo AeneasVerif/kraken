@@ -68,7 +68,8 @@ private theorem fullArena_updateLits_preserves_fullWitness_hnonact {c : FullCfg}
     (hlits_lt : ∀ j < fullArenaClauseSizeCore k cref,
       (ar'[cref + 3 + j]?.getD 0#32).toNat < 2 * k.cur_vars)
     (hunwat : k.dense_mode = 0#64 → ∀ l < 2 * k.cur_vars,
-      ∀ pr ∈ watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l), pr.2.toNat ≠ cref)
+      ∀ pr ∈ watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l),
+        pr.2.toNat ≠ cref)
     (hent : (cnfOfClauses F_cur).EntailsClause
       (cnfClause (fullArenaClauseLitsCore { k with arena := ar' } cref))) :
     let k' : FullCoreState := { k with arena := ar' }
@@ -214,12 +215,14 @@ private theorem fullArena_updateLits_preserves_fullWitness_hnonact {c : FullCfg}
       bcp_ok := ⟨fun r hr hngr => by
         rw [hrefs] at hr; dsimp only [k']
         by_cases hrc : r = cref
-        · subst r; rw [hsz_c, hout (cref + 1) (Or.inl (by omega))]; exact hw.bcp_ok.srch_ok cref hr hg
+        · subst r; rw [hsz_c, hout (cref + 1) (Or.inl (by
+              omega))]; exact hw.bcp_ok.srch_ok cref hr hg
         · obtain ⟨hgb, hsz, _⟩ := hoth_eq r hr hrc; rw [hsz]
           rcases Nat.lt_or_gt_of_ne hrc with hlt | hgt
           · have := fullArenaScanRefs_disjoint hr href hlt; have := (hw.arena.refs_wf r hr).2.1
             rw [hout (r + 1) (Or.inl (by omega))]; exact hw.bcp_ok.srch_ok r hr (hgb ▸ hngr)
-          · have := (hw.arena.refs_wf cref href).2.2.1; have := fullArenaScanRefs_disjoint href hr hgt
+          · have := (hw.arena.refs_wf cref href).2.2.1
+            have := fullArenaScanRefs_disjoint href hr hgt
             rw [hout (r + 1) (Or.inr (by omega))]; exact hw.bcp_ok.srch_ok r hr (hgb ▸ hngr),
         fun hdm l hl => ⟨(hw.bcp_ok.watch_ok hdm l hl).1, fun pr hmem => by
           have hp := (hw.bcp_ok.watch_ok hdm l hl).2 pr hmem
@@ -227,7 +230,8 @@ private theorem fullArena_updateLits_preserves_fullWitness_hnonact {c : FullCfg}
           obtain ⟨hgb, _, _⟩ := hoth_eq pr.2.toNat hp.2.1 hne
           refine ⟨hp.1, hrefs ▸ hp.2.1, fun hoom hng' => ?_⟩
           have hr_wf := hw.arena.refs_wf pr.2.toNat hp.2.1
-          have hdisj : ∀ p, pr.2.toNat + 3 ≤ p → p < pr.2.toNat + 3 + fullArenaClauseSizeCore k pr.2.toNat →
+          have hdisj : ∀ p,
+            pr.2.toNat + 3 ≤ p → p < pr.2.toNat + 3 + fullArenaClauseSizeCore k pr.2.toNat →
               ar'[p]? = k.arena[p]? := fun p hp1 hp2 => by
             rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
             · exact hout p (Or.inl (by have := hw.arena.disjoint hp.2.1 href hlt; omega))
@@ -321,7 +325,8 @@ private theorem viv_set_glue_mask {hdr ng mask : BitVec 32} (hng : ng.toNat < 2 
   · have hng_f : ng[i] = false := by
       rw [BitVec.getElem_eq_testBit_toNat]; exact viv_testBit_lt_pow hng (by omega)
     have h07_f : (0x7FFFF#32 : BitVec 32)[i] = false := by
-      rw [BitVec.getElem_eq_testBit_toNat]; exact viv_testBit_lt_pow (k := 19) (by decide) (by omega)
+      rw [BitVec.getElem_eq_testBit_toNat]; exact viv_testBit_lt_pow (k := 19) (by
+          decide) (by omega)
     simp [hng_f, h07_f]
 private theorem viv_garb_or_bit_red {hdr : BitVec 32} :
     ((hdr ||| 0x80000#32) &&& 0x400000#32) = (hdr &&& 0x400000#32) := by
@@ -347,9 +352,11 @@ private theorem simplify_compact_facts {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
     (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((List.range nsz).map fun t => (ar[cref + 3 + t]?.getD 0#32).toNat)) ∧
     (nsz = 0 → (cnfOfClauses F_cur).Unsat ∧ F0.Unsat) := by
-  have hwf := hw.arena.refs_wf cref href; have hsz_c : fullArenaClauseSizeCore s2.core cref = old_sz := hsz
+  have hwf := hw.arena.refs_wf cref href
+  have hsz_c : fullArenaClauseSizeCore s2.core cref = old_sz := hsz
   have hbd : cref + 3 + old_sz ≤ s2.core.arena.length := by
-    have := hlen2.core_ok.arena_len_arr; have := hlen2.core_ok.arena_len_le; rw [hsz_c] at hwf; omega
+    have := hlen2.core_ok.arena_len_arr; have := hlen2.core_ok.arena_len_le; rw [hsz_c] at hwf
+    omega
   have hlits_lt : ∀ t < nsz, (ar[cref + 3 + t]?.getD 0#32).toNat < 2 * s2.core.cur_vars := by
     intro t ht; have hqt : t < idxs.length := by omega
     have hq_mem : idxs[t]?.getD 0 ∈ idxs := by
@@ -578,7 +585,8 @@ theorem viv_unwatch_one_wp (Γ : Env)
   have hw0 : ∀ hdm : s.core.dense_mode = 0#64, WatchesInv F_cur s.core := fun hdm => by
     have := hsp.2.1.watches; unfold ModeWatchesInv at this; simpa [hdm] using this
   exact hk wvec' wstk' wu' m'
-    (fullSparseInvW_of_unwatch hsp hlen' (hmw' F_cur hsp.2.1.watches) fun hdm => hsub' hdm F_cur (hw0 hdm))
+    (fullSparseInvW_of_unwatch hsp hlen' (hmw' F_cur hsp.2.1.watches) fun hdm =>
+      hsub' hdm F_cur (hw0 hdm))
     (fun hdm => hsub' hdm F_cur (hw0 hdm))
     (fun hdm pr hp h => hnot' hlit hcr_lo hdm F_cur (hw0 hdm)
       (hsp.2.1.bcp_ok.watch_ok hdm _ hlit).1 pr hp (BitVec.eq_of_toNat_eq h)) hm'
@@ -598,7 +606,8 @@ private theorem simplify_nsz1_prep {c : FullCfg} {F0 : CNF Nat}
       ((s2.core.arena[cref + 3 + j]?.getD 0#32).toNat < 2 * s2.core.cur_vars ∧
         s2.core.vals[(s2.core.arena[cref + 3 + j]?.getD 0#32).toNat]?.getD 0#8 = 255#8))
     (hunwat : s2.core.dense_mode = 0#64 → ∀ l < 2 * s2.core.cur_vars,
-      ∀ pr ∈ watchLargePairs s2.core.wstk (fullWatchOff s2 l) (fullWatchSize s2 l), pr.2.toNat ≠ cref)
+      ∀ pr ∈ watchLargePairs s2.core.wstk (fullWatchOff s2 l) (fullWatchSize s2 l),
+        pr.2.toNat ≠ cref)
     (ag' ni' nr' : BitVec 64) :
     let ar_g := ar_c.set cref (fullArenaHdr s2 cref ||| 0x80000#32)
     let s_g : FullState := { s2 with core := { s2.core with
@@ -710,7 +719,8 @@ private theorem simplify_nsz2_prep {c : FullCfg} {F0 : CNF Nat}
       ((s2.core.arena[cref + 3 + j]?.getD 0#32).toNat < 2 * s2.core.cur_vars ∧
         s2.core.vals[(s2.core.arena[cref + 3 + j]?.getD 0#32).toNat]?.getD 0#8 = 255#8))
     (hunwat : s2.core.dense_mode = 0#64 → ∀ l < 2 * s2.core.cur_vars,
-      ∀ pr ∈ watchLargePairs s2.core.wstk (fullWatchOff s2 l) (fullWatchSize s2 l), pr.2.toNat ≠ cref) :
+      ∀ pr ∈ watchLargePairs s2.core.wstk (fullWatchOff s2 l) (fullWatchSize s2 l),
+        pr.2.toNat ≠ cref) :
     let s_c : FullState := { s2 with core := { s2.core with arena := ar_c } }
     FullWitnessInv c F0 F_cur s_c.core ∧ fullArenaClauseRefs s_c = fullArenaClauseRefs s2 ∧
     (ar_c[cref + 3]?.getD 0#32).toNat < 2 * s_c.core.cur_vars ∧
@@ -824,14 +834,17 @@ private theorem simplify_nsz1_wp (Γ : Env) (hUnit : Γ.Has "kissat_assign_unit"
     (hs2_pr : s2.core.probing = s0.core.probing) (hs2_fu : s2.core.fuel = s0.core.fuel)
     (hs2_rr : s2.scratch.red_refs = s0.scratch.red_refs)
     (hs2_tr : s2.scratch.tarjan_reach = s0.scratch.tarjan_reach)
-    (hrefs2 : fullArenaClauseRefs s2 = fullArenaClauseRefs s0) (href0 : cref.toNat ∈ fullArenaClauseRefs s0)
+    (hrefs2 : fullArenaClauseRefs s2 = fullArenaClauseRefs s0)
+      (href0 : cref.toNat ∈ fullArenaClauseRefs s0)
     (hg0 : fullArenaClauseGarb s0 cref.toNat = false) (hhdr_v : hdr_v = fullArenaHdr s2 cref.toNat)
     (hsz0 : fullArenaClauseSize s0 cref.toNat = old_sz.toNat) (hsz_ge3 : 3 ≤ old_sz.toNat)
     (hbd2 : cref.toNat + 3 + fullArenaClauseSizeCore s2.core cref.toNat ≤ s2.core.arena.length)
-    (harc_len : ar_c.length = c.arena_cap) (hlen_i : idxs.length = 1) (hq_i : ∀ q ∈ idxs, q < old_sz.toNat)
+    (harc_len : ar_c.length = c.arena_cap) (hlen_i : idxs.length = 1) (hq_i : ∀ q ∈ idxs,
+      q < old_sz.toNat)
     (hout_i : ∀ p, (p < cref.toNat + 3 ∨ cref.toNat + 3 + 1 ≤ p) → ar_c[p]? = s2.core.arena[p]?)
     (hmap_i : ∀ t < 1, ar_c[cref.toNat + 3 + t]? = s2.core.arena[cref.toNat + 3 + idxs[t]?.getD 0]?)
-    (hdrop_i : ∀ j < old_sz.toNat, j ∈ idxs ∨ ((s2.core.arena[cref.toNat + 3 + j]?.getD 0#32).toNat <
+    (hdrop_i : ∀ j < old_sz.toNat,
+      j ∈ idxs ∨ ((s2.core.arena[cref.toNat + 3 + j]?.getD 0#32).toNat <
         2 * s2.core.cur_vars ∧
         s2.core.vals[(s2.core.arena[cref.toNat + 3 + j]?.getD 0#32).toNat]?.getD 0#8 = 255#8))
     (hunwat : s2.core.dense_mode = 0#64 → ∀ l < 2 * s2.core.cur_vars,
@@ -855,7 +868,9 @@ private theorem simplify_nsz1_wp (Γ : Env) (hUnit : Γ.Has "kissat_assign_unit"
   dsimp only [simplifyNsz1Expr, fvOp]; viv_to_group
   let ag' := s2.core.arena_garbage + 3#64 + BitVec.setWidth 64 old_sz
   let ar_g := ar_c.set cref.toNat (fullArenaHdr s2 cref.toNat ||| 0x80000#32)
-  have hm_g0 : (FullMem c { s2 with core := { s2.core with arena := ar_g, arena_garbage := ag' } } ⋆ R)
+  have hm_g0 : (FullMem c
+      { s2 with
+        core := { s2.core with arena := ar_g, arena_garbage := ag' } } ⋆ R)
       m := by
     have heq : ar_c.set (BitVec.setWidth 64 cref).toNat (fullArenaHdr s2 cref.toNat ||| 524288#32) =
         ar_g := by rw [hc0_idx]
@@ -873,13 +888,15 @@ private theorem simplify_nsz1_wp (Γ : Env) (hUnit : Γ.Has "kissat_assign_unit"
       FullSparseInvW c F0 F_cur su ∧ su.core.cur_level = 0 ∧ su.core.cur_vars = s0.core.cur_vars ∧
       su.core.arena_len = s0.core.arena_len ∧ su.core.probing = s0.core.probing ∧
       su.core.fuel = s0.core.fuel ∧ fullArenaClauseRefs su = fullArenaClauseRefs s0 ∧
-      su.scratch.red_refs = s2.scratch.red_refs ∧ su.scratch.tarjan_reach = s2.scratch.tarjan_reach ∧
+      su.scratch.red_refs = s2.scratch.red_refs ∧
+        su.scratch.tarjan_reach = s2.scratch.tarjan_reach ∧
       (rv = 1#64 ∨ rv = 20#64) ∧ (rv = 20#64 → F0.Unsat) ∧ (FullMem c su ⋆ R) mu) ?_ ?_
     · rintro _ ⟨rv, ⟨⟩⟩ mu ⟨su, hspu, hclu, hcvu, halu, hpru, hfuu, hrefsu, hrru, htru, hrv,
         huns, hmu⟩
       viv_steps
       exact hQ rv su mu hspu hclu hcvu halu hpru hfuu hrefsu (hrru.trans hs2_rr) (htru.trans hs2_tr)
-        (by rcases hrv with rfl | rfl <;> simp) huns (fun h => by subst h; cases hrv <;> cases ‹_›) hmu
+        (by rcases hrv with rfl | rfl <;> simp) huns (fun h => by
+            subst h; cases hrv <;> cases ‹_›) hmu
     · intro Ju hJu
       have hc3_bv : (BitVec.setWidth 64 cref + 3).toNat = cref.toNat + 3 := by bv_omega
       have harg_c3 : (BitVec.setWidth 64 cref + 3).toNat < ar_g.length := by
@@ -937,7 +954,8 @@ abbrev simplifyNsz2Expr (c : FullCfg) (cref hdr_v old_sz : Val i32) :
          Blocks.nil) fun Js =>
         simplifyDecrExpr c.hdr hdr_v Js.fst))
 
-private theorem simplify_nsz2_wp (Γ : Env) (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
+private theorem simplify_nsz2_wp (Γ : Env)
+    (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s2 : FullState}
     {R : Mem 64 → Prop} {cref old_sz hdr_v : Val i32} {ar_c : List (BitVec 32)} {idxs : List Nat}
     {m : Mem 64} {Q : Post [i64]} {X : XPost} (hsp2 : FullSparseInvW c F0 F_cur s2)
@@ -946,14 +964,17 @@ private theorem simplify_nsz2_wp (Γ : Env) (hBin : Γ.Has "kissat_new_binary_cl
     (hs2_pr : s2.core.probing = s0.core.probing) (hs2_fu : s2.core.fuel = s0.core.fuel)
     (hs2_rr : s2.scratch.red_refs = s0.scratch.red_refs)
     (hs2_tr : s2.scratch.tarjan_reach = s0.scratch.tarjan_reach)
-    (hrefs2 : fullArenaClauseRefs s2 = fullArenaClauseRefs s0) (href0 : cref.toNat ∈ fullArenaClauseRefs s0)
+    (hrefs2 : fullArenaClauseRefs s2 = fullArenaClauseRefs s0)
+      (href0 : cref.toNat ∈ fullArenaClauseRefs s0)
     (hg0 : fullArenaClauseGarb s0 cref.toNat = false) (hhdr_v : hdr_v = fullArenaHdr s2 cref.toNat)
     (hsz0 : fullArenaClauseSize s0 cref.toNat = old_sz.toNat) (hsz_ge3 : 3 ≤ old_sz.toNat)
     (hbd2 : cref.toNat + 3 + fullArenaClauseSizeCore s2.core cref.toNat ≤ s2.core.arena.length)
-    (harc_len : ar_c.length = c.arena_cap) (hlen_i : idxs.length = 2) (hq_i : ∀ q ∈ idxs, q < old_sz.toNat)
+    (harc_len : ar_c.length = c.arena_cap) (hlen_i : idxs.length = 2) (hq_i : ∀ q ∈ idxs,
+      q < old_sz.toNat)
     (hout_i : ∀ p, (p < cref.toNat + 3 ∨ cref.toNat + 3 + 2 ≤ p) → ar_c[p]? = s2.core.arena[p]?)
     (hmap_i : ∀ t < 2, ar_c[cref.toNat + 3 + t]? = s2.core.arena[cref.toNat + 3 + idxs[t]?.getD 0]?)
-    (hdrop_i : ∀ j < old_sz.toNat, j ∈ idxs ∨ ((s2.core.arena[cref.toNat + 3 + j]?.getD 0#32).toNat <
+    (hdrop_i : ∀ j < old_sz.toNat,
+      j ∈ idxs ∨ ((s2.core.arena[cref.toNat + 3 + j]?.getD 0#32).toNat <
         2 * s2.core.cur_vars ∧
         s2.core.vals[(s2.core.arena[cref.toNat + 3 + j]?.getD 0#32).toNat]?.getD 0#8 = 255#8))
     (hunwat : s2.core.dense_mode = 0#64 → ∀ l < 2 * s2.core.cur_vars,
@@ -979,7 +1000,8 @@ private theorem simplify_nsz2_wp (Γ : Env) (hBin : Γ.Has "kissat_new_binary_cl
   have hcref4_lt : (BitVec.setWidth 64 cref + 4).toNat < ar_c.length := by
     rw [hc4_idx, harc_len, ← hcl2_ok.arena_len_arr]; omega
   let s_c : FullState := { s2 with core := { s2.core with arena := ar_c } }
-  have hlen_c : s_c.LengthsOk c := ⟨{ hsp2.1.core_ok with arena_len_arr := harc_len }, hsp2.1.scratch_ok⟩
+  have hlen_c : s_c.LengthsOk c := ⟨{ hsp2.1.core_ok with arena_len_arr := harc_len },
+    hsp2.1.scratch_ok⟩
   obtain ⟨hw_c, hrefs_c, _, _, hent_bin⟩ := simplify_nsz2_prep hsp2 hcl2 href2 hg2 hsz2 hsz_ge3
     hbd2 harc_len hlen_i hq_i hout_i hmap_i hdrop_i hunwat
   dsimp only [simplifyNsz2Expr, fvOp]; viv_steps; viv_call hBin
@@ -987,61 +1009,84 @@ private theorem simplify_nsz2_wp (Γ : Env) (hBin : Γ.Has "kissat_new_binary_cl
     hcl2, fun _ _ => ?_, hm,
     fun rb va' fl' lv' rs' tr' tp' te' un' uf' wv' ws' wl' wu' nb' oo' ic' ph' wso'
       mb hlen_b _ hw_b_fn hrb h20 _ hmb => ?_⟩
-  · have h3 : ar_c[cref.toNat + 3]?.getD 0#32 = ar_c[(BitVec.setWidth 64 cref + 3).toNat]'hcref3_lt := by
+  · have h3 : ar_c[cref.toNat + 3]?.getD 0#32 =
+      ar_c[(BitVec.setWidth 64 cref + 3).toNat]'hcref3_lt := by
       rw [← hc3_idx, List.getElem?_eq_getElem hcref3_lt, Option.getD_some]
-    have h4 : ar_c[cref.toNat + 4]?.getD 0#32 = ar_c[(BitVec.setWidth 64 cref + 4).toNat]'hcref4_lt := by
+    have h4 : ar_c[cref.toNat + 4]?.getD 0#32 =
+      ar_c[(BitVec.setWidth 64 cref + 4).toNat]'hcref4_lt := by
       rw [← hc4_idx, List.getElem?_eq_getElem hcref4_lt, Option.getD_some]
     rw [← h3, ← h4]; exact hent_bin
   · have hw_b := hw_b_fn hw_c
     let sb_c : FullCoreState := { s_c.core with
-      vals := va', flags := fl', lvl := lv', rsns := rs', trl := tr', trail_pos := tp', trail_end := te',
+      vals := va', flags := fl', lvl := lv', rsns := rs', trl := tr', trail_pos := tp',
+        trail_end := te',
       unassigned := un', unflushed := uf', wvec := wv', wstk := ws', wlen := wl', wusable := wu',
       num_binary := nb', oom := oo', inconsistent := ic' }
-    let s_b : FullState := { core := sb_c, scratch := { s_c.scratch with phases := ph', wsort := wso' } }
+    let s_b : FullState :=
+      { core := sb_c,
+        scratch := { s_c.scratch with phases := ph', wsort := wso' } }
     viv_to_group
     let ag' := s_b.core.arena_garbage + 3#64 + BitVec.setWidth 64 old_sz
     let ar_g := ar_c.set cref.toNat (fullArenaHdr s2 cref.toNat ||| 0x80000#32)
-    have hm_bg0 : (FullMem c { s_b with core := { s_b.core with arena := ar_g, arena_garbage := ag' } } ⋆
+    have hm_bg0 : (FullMem c
+        { s_b with
+          core := { s_b.core with arena := ar_g, arena_garbage := ag' } } ⋆
         R) m := by
-      have heq : ar_c.set (BitVec.setWidth 64 cref).toNat (fullArenaHdr s2 cref.toNat ||| 524288#32) =
+      have heq : ar_c.set (BitVec.setWidth 64 cref).toNat
+        (fullArenaHdr s2 cref.toNat ||| 524288#32) =
           ar_g := by rw [hc0_idx]
       rw [← heq]; exact hm
     let sc_g (ni' nr' : BitVec 64) : FullCoreState :=
       { s_b.core with arena := ar_g, arena_garbage := ag', num_irred := ni', num_redundant := nr' }
     let sb_g (ni' nr' : BitVec 64) : FullState := { s_b with core := sc_g ni' nr' }
     refine wp_join0 (fun md => ∃ ni' nr', (FullMem c (sb_g ni' nr') ⋆ R) md) ?_ ?_
-    · rintro _ md ⟨ni', nr', hmd⟩; have hrefs_cb : fullArenaClauseRefs s_b = fullArenaClauseRefs s2 := hrefs_c
-      have hxs_b : FullExtScratchOk c s_b := FullExtScratchOk.of_pres hsp2.2.2.2.2.1 ⟨rfl, rfl⟩ fun r hr => by rw [hrefs_cb]; exact hr
+    · rintro _ md ⟨ni', nr', hmd⟩
+      have hrefs_cb : fullArenaClauseRefs s_b = fullArenaClauseRefs s2 := hrefs_c
+      have hxs_b : FullExtScratchOk c s_b := FullExtScratchOk.of_pres hsp2.2.2.2.2.1 ⟨rfl,
+        rfl⟩ fun r hr => by rw [hrefs_cb]; exact hr
       have hsp_g := simplify_garb_of_compacted hsp2 hlen_b hw_b hcl2 hsp2.2.2.1 hxs_b hsp2.2.2.2.2.2
-        rfl href2 (hrefs_cb.symm ▸ href2) hsz2 (fun p hp => hout_i p (by omega)) (by omega) ag' ni' nr' s_b.scratch.viv_cnt
-      have har_gb : s_b.core.arena.set cref.toNat (fullArenaHdr s_b cref.toNat ||| 0x80000#32) = ar_g := by
-        simp [ar_g, fullArenaHdr, fullArenaHdrCore, s_b, sb_c, s_c, hout_i cref.toNat (Or.inl (by omega)), hs2_ar]
+        rfl href2 (hrefs_cb.symm ▸ href2) hsz2 (fun p hp => hout_i p (by
+            omega)) (by omega) ag' ni' nr' s_b.scratch.viv_cnt
+      have har_gb : s_b.core.arena.set cref.toNat (fullArenaHdr s_b cref.toNat ||| 0x80000#32) =
+        ar_g := by
+        simp [ar_g, fullArenaHdr, fullArenaHdrCore, s_b, sb_c, s_c, hout_i cref.toNat (Or.inl (by
+            omega)), hs2_ar]
       let st_raw : FullState := { s_b with core := { s_b.core with
         arena := s_b.core.arena.set cref.toNat (fullArenaHdr s_b cref.toNat ||| 0x80000#32),
         arena_garbage := ag', num_irred := ni', num_redundant := nr' } }
       have heq_st : st_raw = sb_g ni' nr' := by dsimp only [st_raw, sb_g, sc_g]; rw [har_gb]
       have hsp_g' : FullSparseInvW c F0 F_cur (sb_g ni' nr') := heq_st ▸ hsp_g.1
-      have hrefs_g' : fullArenaClauseRefs (sb_g ni' nr') = fullArenaClauseRefs s0 := by rw [← heq_st, hsp_g.2, hrefs_cb, hrefs2]
+      have hrefs_g' : fullArenaClauseRefs (sb_g ni' nr') = fullArenaClauseRefs s0 := by
+        rw [← heq_st, hsp_g.2, hrefs_cb, hrefs2]
       viv_steps
-      · exact hQ 20#64 _ md hsp_g' hcl2 hs2_cv hs2_al hs2_pr hs2_fu hrefs_g' hs2_rr hs2_tr (Or.inr (Or.inr (Or.inr rfl))) (fun _ => (h20 hc).1) (fun h => by cases h) hmd
-      · exact hQ 2#64 _ md hsp_g' hcl2 hs2_cv hs2_al hs2_pr hs2_fu hrefs_g' hs2_rr hs2_tr (Or.inr (Or.inr (Or.inl rfl))) (fun h => by cases h) (fun h => by cases h) hmd
-      · exact hQ 1#64 _ md hsp_g' hcl2 hs2_cv hs2_al hs2_pr hs2_fu hrefs_g' hs2_rr hs2_tr (Or.inr (Or.inl rfl)) (fun h => by cases h) (fun h => by cases h) hmd
+      · exact hQ 20#64 _ md hsp_g' hcl2 hs2_cv hs2_al hs2_pr hs2_fu hrefs_g' hs2_rr hs2_tr
+          (Or.inr (Or.inr (Or.inr rfl))) (fun _ => (h20 hc).1) (fun h => by cases h) hmd
+      · exact hQ 2#64 _ md hsp_g' hcl2 hs2_cv hs2_al hs2_pr hs2_fu hrefs_g' hs2_rr hs2_tr
+          (Or.inr (Or.inr (Or.inl rfl))) (fun h => by cases h) (fun h => by cases h) hmd
+      · exact hQ 1#64 _ md hsp_g' hcl2 hs2_cv hs2_al hs2_pr hs2_fu hrefs_g' hs2_rr hs2_tr
+          (Or.inr (Or.inl rfl)) (fun h => by cases h) (fun h => by cases h) hmd
     · intro J2 hJ2; exact simplify_decr_wp Γ hm_bg0 fun ni' nr' md hmd => hJ2 md ⟨ni', nr', hmd⟩
-theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
-    (hUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec) (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
-    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
-    ∀ args m Q X, fullVivSimplifyM6Spec args m Q X → Func.wp Γ kissat_vivify_simplify_body args m Q X := by
-  rintro ⟨h, cref, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s0, R, rfl, hoom0, hsp0, hcl0, href0, hg0, hm0, hQ⟩
-  have hcl_ok := hsp0.1.core_ok; have hw0 := hsp0.2.1; have hmx := c.hmaxv; unfold dimacsBound at hmx
-  have hwf0 := hw0.arena.refs_wf cref.toNat href0; have hlen_arr0 := hcl_ok.arena_len_arr; have hlen_le0 := hcl_ok.arena_len_le
-  have hsz_c0 : fullArenaClauseSizeCore s0.core cref.toNat = fullArenaClauseSize s0 cref.toNat := rfl
-  have hsz_ge3 : 3 ≤ fullArenaClauseSize s0 cref.toNat := hwf0.2.1
-  have hbd0 : cref.toNat + 3 + fullArenaClauseSize s0 cref.toNat ≤ s0.core.arena.length := by
-    have h1 := hwf0.2.2.1; have h2 := hwf0.2.2.2.1; rw [hsz_c0] at h1; omega
-  have hcref_lt : cref.toNat < s0.core.arena.length := by omega
-  have hcref2_lt : cref.toNat + 2 < s0.core.arena.length := by omega
-  have hcref3_lt : cref.toNat + 3 < s0.core.arena.length := by omega
-  have hcref4_lt : cref.toNat + 4 < s0.core.arena.length := by omega
+
+private theorem simplify_init_lits_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s0 : FullState} {cref : BitVec 32}
+    (hw0 : FullWitnessInv c F0 F_cur s0.core) (hlen_arr0 : s0.core.arena.length = c.arena_cap)
+    (href0 : cref.toNat ∈ fullArenaClauseRefs s0) (hg0 : fullArenaClauseGarb s0 cref.toNat = false)
+    (hsz_c0 : fullArenaClauseSizeCore s0.core cref.toNat = fullArenaClauseSize s0 cref.toNat)
+    (hbd0 : cref.toNat + 3 + fullArenaClauseSize s0 cref.toNat ≤ s0.core.arena.length)
+    (hsz_ge3 : 3 ≤ fullArenaClauseSize s0 cref.toNat)
+    (hcref3_lt : cref.toNat + 3 < s0.core.arena.length)
+    (hcref4_lt : cref.toNat + 4 < s0.core.arena.length)
+    (hc3_bv : (BitVec.setWidth 64 cref + 3).toNat = cref.toNat + 3)
+    (hc4_bv : (BitVec.setWidth 64 cref + 4).toNat = cref.toNat + 4) :
+    (cref &&& 0xC0000000#32) = 0#32 ∧
+    (s0.core.arena[cref.toNat + 3]? =
+      some (s0.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'(hc3_bv ▸ hcref3_lt))) ∧
+    (s0.core.arena[cref.toNat + 4]? =
+      some (s0.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'(hc4_bv ▸ hcref4_lt))) ∧
+    (s0.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'(hc3_bv ▸ hcref3_lt)).toNat <
+      2 * s0.core.cur_vars ∧
+    (s0.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'(hc4_bv ▸ hcref4_lt)).toNat <
+      2 * s0.core.cur_vars := by
   have hcr_lo30 : (cref &&& 0xC0000000#32) = 0#32 := by
     have har_c := c.harena; unfold dimacsBound at har_c
     have h30 : cref.toNat < 2 ^ 30 := by omega
@@ -1051,66 +1096,122 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
       simp [this]
     · rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_lt_two_pow (by
         have := Nat.pow_le_pow_right (by omega : 1 ≤ 2) (show 30 ≤ i by omega); omega)]; simp
-  have hc3_bv : (BitVec.setWidth 64 cref + 3).toNat = cref.toNat + 3 := by bv_omega
-  have hc4_bv : (BitVec.setWidth 64 cref + 4).toNat = cref.toNat + 4 := by bv_omega
-  have hl3? : s0.core.arena[cref.toNat + 3]? = some (s0.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'(hc3_bv ▸ hcref3_lt)) := by
+  have hl3? : s0.core.arena[cref.toNat + 3]? =
+      some (s0.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'(hc3_bv ▸ hcref3_lt)) := by
     conv => lhs; rw [← hc3_bv]
     exact List.getElem?_eq_getElem (hc3_bv ▸ hcref3_lt)
-  have hl4? : s0.core.arena[cref.toNat + 4]? = some (s0.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'(hc4_bv ▸ hcref4_lt)) := by
+  have hl4? : s0.core.arena[cref.toNat + 4]? =
+      some (s0.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'(hc4_bv ▸ hcref4_lt)) := by
     conv => lhs; rw [← hc4_bv]
     exact List.getElem?_eq_getElem (hc4_bv ▸ hcref4_lt)
-  have hl3_lt : (s0.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'(hc3_bv ▸ hcref3_lt)).toNat < 2 * s0.core.cur_vars := by
-    have hm3 := hw0.arena.lits_lt cref.toNat href0 hg0 _ ((mem_fullArenaClauseLitsCore_iff (by rw [hsz_c0]; exact hbd0)).mpr ⟨0, by omega, rfl⟩)
-    have heq : s0.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'(hc3_bv ▸ hcref3_lt) = s0.core.arena[cref.toNat + 3 + 0]'(by omega) :=
+  refine ⟨hcr_lo30, hl3?, hl4?, ?_, ?_⟩
+  · have hm3 := hw0.arena.lits_lt cref.toNat href0 hg0 _ ((mem_fullArenaClauseLitsCore_iff
+      (by rw [hsz_c0]; exact hbd0)).mpr ⟨0, by omega, rfl⟩)
+    have heq : s0.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'(hc3_bv ▸ hcref3_lt) =
+        s0.core.arena[cref.toNat + 3 + 0]'(by omega) :=
       Option.some.inj (by rw [← hl3?]; exact List.getElem?_eq_getElem (by omega))
     rwa [heq]
-  have hl4_lt : (s0.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'(hc4_bv ▸ hcref4_lt)).toNat < 2 * s0.core.cur_vars := by
-    have hm4 := hw0.arena.lits_lt cref.toNat href0 hg0 _ ((mem_fullArenaClauseLitsCore_iff (by rw [hsz_c0]; exact hbd0)).mpr ⟨1, by omega, rfl⟩)
-    have heq : s0.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'(hc4_bv ▸ hcref4_lt) = s0.core.arena[cref.toNat + 3 + 1]'(by omega) :=
+  · have hm4 := hw0.arena.lits_lt cref.toNat href0 hg0 _ ((mem_fullArenaClauseLitsCore_iff
+      (by rw [hsz_c0]; exact hbd0)).mpr ⟨1, by omega, rfl⟩)
+    have heq : s0.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'(hc4_bv ▸ hcref4_lt) =
+        s0.core.arena[cref.toNat + 3 + 1]'(by omega) :=
       Option.some.inj (hl4?.symm.trans (List.getElem?_eq_getElem (by omega)))
     rwa [heq]
+
+theorem kissat_vivify_simplify_wp (Γ : Env)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+      (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
+    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
+    ∀ args m Q X,
+      fullVivSimplifyM6Spec args m Q X → Func.wp Γ kissat_vivify_simplify_body args m Q X := by
+  rintro ⟨h, cref, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s0, R, rfl, hoom0, hsp0, hcl0, href0, hg0, hm0, hQ⟩
+  have hcl_ok := hsp0.1.core_ok; have hw0 := hsp0.2.1; have hmx := c.hmaxv
+  unfold dimacsBound at hmx
+  have hwf0 := hw0.arena.refs_wf cref.toNat href0; have hlen_arr0 := hcl_ok.arena_len_arr
+  have hlen_le0 := hcl_ok.arena_len_le
+  have hsz_c0 : fullArenaClauseSizeCore s0.core cref.toNat =
+      fullArenaClauseSize s0 cref.toNat := rfl
+  have hsz_ge3 : 3 ≤ fullArenaClauseSize s0 cref.toNat := hwf0.2.1
+  have hbd0 : cref.toNat + 3 + fullArenaClauseSize s0 cref.toNat ≤ s0.core.arena.length := by
+    have h1 := hwf0.2.2.1; have h2 := hwf0.2.2.2.1; rw [hsz_c0] at h1; omega
+  have hcref_lt : cref.toNat < s0.core.arena.length := by omega
+  have hcref2_lt : cref.toNat + 2 < s0.core.arena.length := by omega
+  have hcref3_lt : cref.toNat + 3 < s0.core.arena.length := by omega
+  have hcref4_lt : cref.toNat + 4 < s0.core.arena.length := by omega
+  have hc3_bv : (BitVec.setWidth 64 cref + 3).toNat = cref.toNat + 3 := by bv_omega
+  have hc4_bv : (BitVec.setWidth 64 cref + 4).toNat = cref.toNat + 4 := by bv_omega
+  obtain ⟨hcr_lo30, hl3?, hl4?, hl3_lt, hl4_lt⟩ := simplify_init_lits_ok hw0 hlen_arr0 href0 hg0
+    hsz_c0 hbd0 hsz_ge3 hcref3_lt hcref4_lt hc3_bv hc4_bv
   unfold Func.wp kissat_vivify_simplify_body; c0_hsteps_nogrp
   let old_sz := s0.core.arena[cref.toNat + 2]?.getD 0#32
-  have hold_sz_eq : s0.core.arena[cref.toNat + 2] = old_sz := by dsimp only [old_sz]; rw [List.getElem?_eq_getElem hcref2_lt, Option.getD_some]
+  have hold_sz_eq : s0.core.arena[cref.toNat + 2] = old_sz := by
+    dsimp only [old_sz]; rw [List.getElem?_eq_getElem hcref2_lt, Option.getD_some]
   have hold_sz_nat : old_sz.toNat = fullArenaClauseSize s0 cref.toNat := rfl
-  have hc_idx2 : (BitVec.toNat cref + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = cref.toNat + 2 := by rw [show BitVec.toNat (2 : BitVec 64) = 2 from rfl]; omega
-  have har_c2_eq : s0.core.arena[(BitVec.toNat cref + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64] = old_sz := Option.some.inj (by
-    rw [← List.getElem?_eq_getElem (by rw [hc_idx2]; exact hcref2_lt), hc_idx2, List.getElem?_eq_getElem hcref2_lt, hold_sz_eq])
+  have hc_idx2 : (BitVec.toNat cref + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = cref.toNat + 2 := by
+    rw [show BitVec.toNat (2 : BitVec 64) = 2 from rfl]; omega
+  have har_c2_eq :
+      s0.core.arena[(BitVec.toNat cref + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64] = old_sz :=
+    Option.some.inj (by
+      rw [← List.getElem?_eq_getElem (by rw [hc_idx2]; exact hcref2_lt), hc_idx2,
+        List.getElem?_eq_getElem hcref2_lt, hold_sz_eq])
   refine wp_loop_inv (ts := [i32, i32])
-    (fun (k_v, i_v, ()) mi => (FullMem c s0 ⋆ R) mi ∧ k_v.toNat ≤ i_v.toNat ∧ i_v.toNat ≤ old_sz.toNat ∧
-      (k_v.toNat < i_v.toNat → ∃ j0 < i_v.toNat, (s0.core.vals[(s0.core.arena[cref.toNat + 3 + j0]?.getD 0#32).toNat]?.getD 0#8) ≠ 0#8) ∧
-      ∀ j < i_v.toNat, (s0.core.vals[(s0.core.arena[cref.toNat + 3 + j]?.getD 0#32).toNat]?.getD 0#8) ≠ 1#8)
+    (fun (k_v, i_v, ()) mi => (FullMem c s0 ⋆ R) mi ∧ k_v.toNat ≤ i_v.toNat ∧
+      i_v.toNat ≤ old_sz.toNat ∧
+      (k_v.toNat < i_v.toNat → ∃ j0 < i_v.toNat,
+        (s0.core.vals[(s0.core.arena[cref.toNat + 3 + j0]?.getD 0#32).toNat]?.getD 0#8) ≠ 0#8) ∧
+      ∀ j < i_v.toNat,
+        (s0.core.vals[(s0.core.arena[cref.toNat + 3 + j]?.getD 0#32).toNat]?.getD 0#8) ≠ 1#8)
     (fun (_, i_v, _) _ => old_sz.toNat - i_v.toNat) ?_ ?_
-  · intro J hJ; c0_hsteps; exact hJ (0#32, 0#32, ()) m0 ⟨hm0, Nat.zero_le _, Nat.zero_le _, fun h => by omega, fun _ hj => by simp at hj⟩
+  · intro J hJ; c0_hsteps
+    exact hJ (0#32, 0#32, ()) m0 ⟨hm0, Nat.zero_le _, Nat.zero_le _,
+      fun h => by omega, fun _ hj => by simp at hj⟩
   · rintro J ⟨k_v, i_v, ⟨⟩⟩ mi ⟨hmi, hk_le, hi_le, hmiss, hno_sat⟩ ih; viv_step; viv_step
     · have hi_lt : i_v.toNat < old_sz.toNat := by rw [← har_c2_eq]; exact hc
       have hbd_i : cref.toNat + 3 + i_v.toNat < s0.core.arena.length := by omega
-      have hlit_mem : (s0.core.arena[cref.toNat + 3 + i_v.toNat]?.getD 0#32).toNat ∈ fullArenaClauseLitsCore s0.core cref.toNat :=
-        (mem_fullArenaClauseLitsCore_iff (by rw [hsz_c0]; exact hbd0)).mpr
-          ⟨i_v.toNat, by rw [hsz_c0]; exact hi_lt, by rw [List.getElem?_eq_getElem hbd_i, Option.getD_some]⟩
+      have hlit_mem : (s0.core.arena[cref.toNat + 3 + i_v.toNat]?.getD 0#32).toNat ∈
+          fullArenaClauseLitsCore s0.core cref.toNat :=
+        (mem_fullArenaClauseLitsCore_iff (by rw [hsz_c0]; exact hbd0)).mpr ⟨i_v.toNat,
+          by rw [hsz_c0]; exact hi_lt, by rw [List.getElem?_eq_getElem hbd_i, Option.getD_some]⟩
       have hlit_lt := hw0.arena.lits_lt cref.toNat href0 hg0 _ hlit_mem
-      have hidx_eq : (BitVec.setWidth 64 cref + 3#64 + BitVec.setWidth 64 i_v).toNat = cref.toNat + 3 + i_v.toNat := by bv_omega
-      obtain ⟨_, hlit_lt_vals, _⟩ := simplify_lit_idx_facts hidx_eq hbd_i hbd_i rfl hlit_lt hcl_ok.cur_vars_le hcl_ok.vals_len
-      have hmod_eq : (cref.toNat + BitVec.toNat (3 : BitVec 64) + i_v.toNat) % 2 ^ 64 = cref.toNat + 3 + i_v.toNat := by bv_omega
-      obtain ⟨_, _, hmod_val_eq⟩ := simplify_lit_idx_facts hmod_eq hbd_i hbd_i rfl hlit_lt hcl_ok.cur_vars_le hcl_ok.vals_len
+      have hidx_eq : (BitVec.setWidth 64 cref + 3#64 + BitVec.setWidth 64 i_v).toNat =
+          cref.toNat + 3 + i_v.toNat := by bv_omega
+      obtain ⟨_, hlit_lt_vals, _⟩ := simplify_lit_idx_facts hidx_eq hbd_i hbd_i rfl hlit_lt
+        hcl_ok.cur_vars_le hcl_ok.vals_len
+      have hmod_eq : (cref.toNat + BitVec.toNat (3 : BitVec 64) + i_v.toNat) % 2 ^ 64 =
+          cref.toNat + 3 + i_v.toNat := by bv_omega
+      obtain ⟨_, _, hmod_val_eq⟩ := simplify_lit_idx_facts hmod_eq hbd_i hbd_i rfl hlit_lt
+        hcl_ok.cur_vars_le hcl_ok.vals_len
       viv_to_group
       · viv_to_group
-        refine viv_unwatch_one_wp Γ hUnwatch hsp0 hl3_lt hcr_lo30 hmi fun w1 ws1 u1 m1 hsp1 _ _ hm1 => ?_
-        let s1 : FullState := { s0 with core := { s0.core with wvec := w1, wstk := ws1, wusable := u1 } }
+        refine viv_unwatch_one_wp Γ hUnwatch hsp0 hl3_lt hcr_lo30 hmi fun w1 ws1 u1 m1 hsp1 _ _ hm1
+          => ?_
+        let s1 : FullState :=
+          { s0 with core := { s0.core with wvec := w1, wstk := ws1, wusable := u1 } }
         viv_to_group
-        refine viv_unwatch_one_wp Γ hUnwatch hsp1 hl4_lt hcr_lo30 hm1 fun w2 ws2 u2 m2 hsp2 _ _ hm2 => ?_
-        let s2 : FullState := { s1 with core := { s1.core with wvec := w2, wstk := ws2, wusable := u2 } }
+        refine viv_unwatch_one_wp Γ hUnwatch hsp1 hl4_lt hcr_lo30 hm1 fun w2 ws2 u2 m2 hsp2 _ _ hm2
+          => ?_
+        let s2 : FullState :=
+          { s1 with core := { s1.core with wvec := w2, wstk := ws2, wusable := u2 } }
         viv_to_group
         have hc_idx : (BitVec.setWidth 64 cref).toNat = cref.toNat := by bv_omega
         let ag' := s0.core.arena_garbage + 3#64 + BitVec.setWidth 64 old_sz
-        have hhdr_eq : s0.core.arena[(BitVec.setWidth 64 cref).toNat] = fullArenaHdr s2 cref.toNat := by
-          unfold fullArenaHdr fullArenaHdrCore; rw [List.getElem?_eq_getElem hcref_lt, Option.getD_some]
-          exact Option.some.inj (by rw [← List.getElem?_eq_getElem (by rw [hc_idx]; exact hcref_lt), ← List.getElem?_eq_getElem hcref_lt, hc_idx])
-        have har_g_eq : s0.core.arena.set (BitVec.setWidth 64 cref).toNat (s0.core.arena[(BitVec.setWidth 64 cref).toNat] ||| (524288 : BitVec 32)) =
-            s2.core.arena.set cref.toNat (fullArenaHdr s2 cref.toNat ||| 0x80000#32) := by rw [hhdr_eq, hc_idx]; rfl
-        have har_c2_eq' : s0.core.arena[(BitVec.toNat cref + 2) % 2 ^ 64] = old_sz := by simpa using har_c2_eq
+        have hhdr_eq :
+            s0.core.arena[(BitVec.setWidth 64 cref).toNat] = fullArenaHdr s2 cref.toNat := by
+          unfold fullArenaHdr fullArenaHdrCore
+          rw [List.getElem?_eq_getElem hcref_lt, Option.getD_some]
+          exact Option.some.inj (by rw [← List.getElem?_eq_getElem (by rw [hc_idx]; exact hcref_lt),
+            ← List.getElem?_eq_getElem hcref_lt, hc_idx])
+        have har_g_eq :
+            s0.core.arena.set (BitVec.setWidth 64 cref).toNat
+              (s0.core.arena[(BitVec.setWidth 64 cref).toNat] ||| (524288 : BitVec 32)) =
+            s2.core.arena.set cref.toNat (fullArenaHdr s2 cref.toNat ||| 0x80000#32) := by
+          rw [hhdr_eq, hc_idx]; rfl
+        have har_c2_eq' : s0.core.arena[(BitVec.toNat cref + 2) % 2 ^ 64] = old_sz := by
+          simpa using har_c2_eq
         have hm_g0 : (FullMem c { s2 with core := { s2.core with
-            arena := s2.core.arena.set cref.toNat (fullArenaHdr s2 cref.toNat ||| 0x80000#32), arena_garbage := ag' } } ⋆ R) m := by
+            arena := s2.core.arena.set cref.toNat (fullArenaHdr s2 cref.toNat ||| 0x80000#32),
+            arena_garbage := ag' } } ⋆ R) m := by
           rw [har_g_eq] at hm; simpa [har_c2_eq'] using hm
         clear hm
         refine wp_join0 (fun md => ∃ sd, FullSparseInvW c F0 F_cur sd ∧
@@ -1120,9 +1221,13 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
           sd.scratch.red_refs = s0.scratch.red_refs ∧
           sd.scratch.tarjan_reach = s0.scratch.tarjan_reach ∧ (FullMem c sd ⋆ R) md) ?_ ?_
         · rintro _ md ⟨sd, hspd, hcld, hcvd, hald, hprd, hfud, hrefsd, hrrd, htrd, hmd⟩
-          c0_hsteps; exact hQ 1#64 sd md hspd hcld hcvd hald hprd hfud hrefsd hrrd htrd (Or.inr (Or.inl rfl)) (fun h => by cases h) (fun h => by cases h) hmd
+          c0_hsteps
+          exact hQ 1#64 sd md hspd hcld hcvd hald hprd hfud hrefsd hrrd htrd (Or.inr (Or.inl rfl))
+            (fun h => by cases h) (fun h => by cases h) hmd
         · intro J2 hJ2; exact simplify_decr_wp Γ hm_g0 fun ni' nr' md hmd => by
-            have hm_g := markGarb_hnonact_preserves_fullSparseW hsp2 href0 (nonActiveReason_of_level0 hsp2.2.1 hcl0 cref.toNat) ag' ni' nr' s0.scratch.viv_cnt
+            have hm_g :=
+              markGarb_hnonact_preserves_fullSparseW hsp2 href0
+                (nonActiveReason_of_level0 hsp2.2.1 hcl0 cref.toNat) ag' ni' nr' s0.scratch.viv_cnt
             exact hJ2 md ⟨_, hm_g.1, hcl0, rfl, rfl, rfl, rfl, hm_g.2, rfl, rfl, hmd⟩
       · have hhc_sat := hc
         refine wp_join_group (ts := [i32])
@@ -1169,34 +1274,33 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
               have htrue : (0#32).slt (BitVec.signExtend 32 1#8) = true := by decide
               rw [← h1, hhc_sat] at htrue
               cases htrue
-    · have hi_eq : i_v.toNat = old_sz.toNat := by
-        rw [har_c2_eq] at hc; omega
+    · have hi_eq : i_v.toNat = old_sz.toNat := by rw [har_c2_eq] at hc; omega
       viv_hsteps_nogrp
       · c0_hsteps
         exact hQ 0#64 s0 mi hsp0 hcl0 rfl rfl rfl rfl rfl rfl rfl
           (Or.inl rfl) (fun h => by cases h) (fun _ => ⟨hoom0, href0, hg0⟩) hmi
       · have hk_lt : k_v.toNat < old_sz.toNat := by
           have hne : k_v.toNat ≠ old_sz.toNat := fun heq => by
-            apply hc
-            rw [har_c2_eq]
-            exact BitVec.eq_of_toNat_eq heq
+            apply hc; rw [har_c2_eq]; exact BitVec.eq_of_toNat_eq heq
           omega
         obtain ⟨j_miss, hj_miss_lt, hj_miss_val⟩ := hmiss (by omega)
         c0_hsteps_nogrp
-        refine viv_unwatch_one_wp Γ hUnwatch hsp0 hl3_lt hcr_lo30 hmi fun w1 ws1 u1 m1 hsp1 hsub1 hnot1 hm1 => ?_
-        let s1 : FullState := { s0 with core := { s0.core with wvec := w1, wstk := ws1, wusable := u1 } }
+        refine viv_unwatch_one_wp Γ hUnwatch hsp0 hl3_lt hcr_lo30 hmi
+          fun w1 ws1 u1 m1 hsp1 hsub1 hnot1 hm1 => ?_
+        let s1 : FullState :=
+          { s0 with core := { s0.core with wvec := w1, wstk := ws1, wusable := u1 } }
         c0_hsteps_nogrp
-        refine viv_unwatch_one_wp Γ hUnwatch hsp1 hl4_lt hcr_lo30 hm1 fun w2 ws2 u2 m2 hsp2 hsub2 hnot2 hm2 => ?_
-        let s2 : FullState := { s1 with core := { s1.core with wvec := w2, wstk := ws2, wusable := u2 } }
+        refine viv_unwatch_one_wp Γ hUnwatch hsp1 hl4_lt hcr_lo30 hm1
+          fun w2 ws2 u2 m2 hsp2 hsub2 hnot2 hm2 => ?_
+        let s2 : FullState :=
+          { s1 with core := { s1.core with wvec := w2, wstk := ws2, wusable := u2 } }
         have hunwat2 : s2.core.dense_mode = 0#64 → ∀ l < 2 * s2.core.cur_vars,
             ∀ pr ∈ watchLargePairs s2.core.wstk (fullWatchOff s2 l) (fullWatchSize s2 l),
               pr.2.toNat ≠ cref.toNat := fun hdm =>
-          viv_unwatch_pair_not_watched hsp0.2.1.bcp_ok hdm hoom0 hg0
-            (s1 := s1) (s2 := s2)
+          viv_unwatch_pair_not_watched hsp0.2.1.bcp_ok hdm hoom0 hg0 (s1 := s1) (s2 := s2)
             (l0 := (s0.core.arena[(BitVec.setWidth 64 cref + 3).toNat]'(hc3_bv ▸ hcref3_lt)).toNat)
             (l1 := (s0.core.arena[(BitVec.setWidth 64 cref + 4).toNat]'(hc4_bv ▸ hcref4_lt)).toNat)
-            (by rw [hl3?, Option.getD_some])
-            (by rw [hl4?, Option.getD_some])
+            (by rw [hl3?, Option.getD_some]) (by rw [hl4?, Option.getD_some])
             rfl rfl (hnot1 hdm) (hsub1 hdm) (hnot2 hdm) (hsub2 hdm)
         c0_hsteps_nogrp
         have hsp2' := hsp2
@@ -1351,18 +1455,14 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
                 · rcases Nat.lt_succ_iff_lt_or_eq.mp hjlt with hlt | rfl
                   · exact hmiss_i hlt
                   · exact fun hm => by have := hq_i _ hm; omega
-          · have hi2_eq : i2_v.toNat = old_sz.toNat := by
-              rw [har_c2_eq] at hc; omega
+          · have hi2_eq : i2_v.toNat = old_sz.toNat := by rw [har_c2_eq] at hc; omega
             have hnsz_lt : nsz_v.toNat < old_sz.toNat := by
               rw [← hlen_i]
               exact pairwise_lt_len_lt_of_missing hpw_i (fun q hq => hi2_eq ▸ hq_i q hq)
                 (hi_eq ▸ hj_miss_lt) (hmiss_i (hi2_eq ▸ hi_eq ▸ hj_miss_lt))
             have hbd_s2 : cref.toNat + 3 + fullArenaClauseSizeCore s2.core cref.toNat ≤
                 s2.core.arena.length := by
-              dsimp only [s2, s1]
-              unfold fullArenaClauseSizeCore
-              change cref.toNat + 3 + (s0.core.arena[cref.toNat + 2]?.getD 0#32).toNat ≤
-                s0.core.arena.length
+              dsimp only [s2, s1]; unfold fullArenaClauseSizeCore
               simpa [fullArenaClauseSizeCore, hsz_c0] using hbd0
             have harc_len' : cref.toNat + 3 + old_sz.toNat ≤ ar_c.length := by
               rw [harc_len, ← hlen_arr0]; omega
@@ -1373,8 +1473,7 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
             have hs2_pr : s2.core.probing = s0.core.probing := rfl
             have hs2_fu : s2.core.fuel = s0.core.fuel := rfl
             have hrefs2 : fullArenaClauseRefs s2 = fullArenaClauseRefs s0 := by
-              unfold fullArenaClauseRefs fullArenaClauseRefsCore
-              rw [hs2_ar, hs2_al]
+              unfold fullArenaClauseRefs fullArenaClauseRefsCore; rw [hs2_ar, hs2_al]
             have hhdr_v : s0.core.arena[(BitVec.setWidth 64 cref).toNat] =
                 fullArenaHdr s2 cref.toNat := by
               unfold fullArenaHdr fullArenaHdrCore
@@ -1392,10 +1491,10 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
             have hi2_eq' : i2_v.toNat =
                 (s0.core.arena[(BitVec.setWidth 64 cref + 2).toNat]).toNat := by
               rw [hold_v, hi2_eq]
-            clear ih J hmi hmiss hno_sat hk_lt hsp1 hm1 ih2 J2 hi2_le hnsz_le hl3? hl4? hcr_lo30 hl3_lt hl4_lt
+            clear ih J hmi hmiss hno_sat hk_lt hsp1 hm1 ih2 J2 hi2_le hnsz_le hl3? hl4? hcr_lo30
+              hl3_lt hl4_lt
             (try viv_unmdata); (repeat viv_strip); c0_hsplit
-            · c0_hsteps
-              have hnsz0 : nsz_v.toNat = 0 := congrArg BitVec.toNat hc
+            · c0_hsteps; have hnsz0 : nsz_v.toNat = 0 := congrArg BitVec.toNat hc
               obtain ⟨har_eq, huns, hsp_uns⟩ := simplify_nsz0_unsat hsp2 hcl2 href0 hg0 hsz_c0
                 hbd_s2 harc_len (by rw [hlen_i, hnsz0]) (fun p hp => hout_i p (by omega))
                 (fun j hj => hdrop_i j (hi2_eq ▸ hj))
@@ -1408,8 +1507,7 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
             · have hne0 : nsz_v.toNat ≠ 0 := fun h => hc (BitVec.eq_of_toNat_eq h)
               (try viv_unmdata); (repeat viv_strip); c0_hsplit
               · have hnsz1 : nsz_v.toNat = 1 := congrArg BitVec.toNat hc
-                (try viv_unmdata); (repeat viv_strip)
-                c0_hstep_np; c0_hstep_np; c0_hstep_np
+                (try viv_unmdata); (repeat viv_strip); c0_hstep_np; c0_hstep_np; c0_hstep_np
                 exact simplify_nsz1_wp Γ hUnit hsp2 hcl2 hs2_ar hs2_cv hs2_al hs2_pr hs2_fu
                   rfl rfl hrefs2 href0 hg0 hhdr_v hsz0' (by rw [hold_v]; exact hsz_ge3) hbd_s2
                   harc_len (by rw [hlen_i, hnsz1]) (fun q hq => hi2_eq' ▸ hq_i q hq)
@@ -1418,8 +1516,7 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
               · have hne1 : nsz_v.toNat ≠ 1 := fun h => hc (BitVec.eq_of_toNat_eq h)
                 (try viv_unmdata); (repeat viv_strip); c0_hsplit
                 · have hnsz2 : nsz_v.toNat = 2 := congrArg BitVec.toNat hc
-                  (try viv_unmdata); (repeat viv_strip)
-                  c0_hstep_np; c0_hstep_np; c0_hstep_np
+                  (try viv_unmdata); (repeat viv_strip); c0_hstep_np; c0_hstep_np; c0_hstep_np
                   exact simplify_nsz2_wp Γ hBin hsp2 hcl2 hs2_ar hs2_cv hs2_al hs2_pr hs2_fu
                     rfl rfl hrefs2 href0 hg0 hhdr_v hsz0' (by rw [hold_v]; exact hsz_ge3) hbd_s2
                     harc_len (by rw [hlen_i, hnsz2]) (fun q hq => hi2_eq' ▸ hq_i q hq)
@@ -1427,8 +1524,7 @@ theorem kissat_vivify_simplify_wp (Γ : Env) (hUnwatch : Γ.Has "kissat_unwatch_
                     (fun j hj => hdrop_i j (hi2_eq' ▸ hj)) hunwat2 hmc hQ
                 · have hne2 : nsz_v.toNat ≠ 2 := fun h => hc (BitVec.eq_of_toNat_eq h)
                   have hnsz3 : 3 ≤ nsz_v.toNat := by omega
-                  (try viv_unmdata); (repeat viv_strip)
-                  c0_hstep_np; c0_hstep_np; c0_hstep_np
+                  (try viv_unmdata); (repeat viv_strip); c0_hstep_np; c0_hstep_np; c0_hstep_np
                   refine simplify_nsz_ge3_wp Γ hWpush hsp2 hcl2 hs2_ar hs2_cv hs2_al hs2_pr
                     hs2_fu hrefs2 href0 hg0 hhdr_v hsz0' hbd_s2 hnsz3
                     (by rw [hold_v]; exact hnsz_lt) harc_len hlen_i hpw_i

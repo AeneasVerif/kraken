@@ -230,13 +230,19 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
           idx < fullWatchOff s lit.toNat ∨
           fullWatchOff s lit.toNat + fullWatchSize s lit.toNat ≤ idx) →
         wstk'[idx]? = s.core.wstk[idx]?) →
-      (∀ F_cur, WatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat) →
-        WatchSliceOk F_cur s'.core lit.toNat (fullWatchOff s' lit.toNat) (fullWatchSize s' lit.toNat)) →
-      (∀ F_cur, DenseWatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat) →
-        DenseWatchSliceOk F_cur s'.core lit.toNat (fullWatchOff s' lit.toNat) (fullWatchSize s' lit.toNat)) →
+      (∀ F_cur,
+        WatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat) →
+        WatchSliceOk F_cur s'.core lit.toNat (fullWatchOff s' lit.toNat)
+          (fullWatchSize s' lit.toNat)) →
+      (∀ F_cur,
+        DenseWatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat)
+          (fullWatchSize s lit.toNat) →
+        DenseWatchSliceOk F_cur s'.core lit.toNat (fullWatchOff s' lit.toNat)
+          (fullWatchSize s' lit.toNat)) →
       (WatchStackLayout s.core → WatchStackLayout s'.core) →
       (∀ F_cur, ModeWatchesInv F_cur s.core → ModeWatchesInv F_cur s'.core) →
-      (∀ F_cur, WatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat) →
+      (∀ F_cur,
+        WatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat) →
         (watchLargePairs wstk' (fullWatchOff s' lit.toNat) (fullWatchSize s' lit.toNat)).Sublist
           (watchLargePairs s.core.wstk (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat))) →
       (FullMem c s' ⋆ R) m' → Q () m'
@@ -351,23 +357,36 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
 
 @[expose] def fullSubstRewriteBinsSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
+    h = c.hdr ∧ s.LengthsOk c ∧ FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧
+      FullExtScratchOk c s ∧
+    s.core.dense_mode = 0#64 ∧
+    (∃ oom0, (s.core.oom ≠ 0#64 → oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with oom := oom0 }) ∧
+    s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
     (FullMem c s ⋆ R) m ∧
     ∀ (ok : Bool) s' m',
-      FullSparseInvW c F0 F_cur s' → s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars →
+      s'.LengthsOk c → FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.core.dense_mode = 0#64 →
+      (∃ oom0, (s'.core.oom ≠ 0#64 → oom0 = s'.core.oom) ∧
+        FullWitnessInv c F0 F_cur { s'.core with oom := oom0 }) →
+      s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars →
       s'.core.fuel = s.core.fuel → FullReprEquiv F_cur s' → (ok = false → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 @[expose] def fullSubstRewriteArSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
+    h = c.hdr ∧ s.LengthsOk c ∧ FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧
+      FullExtScratchOk c s ∧
+    s.core.dense_mode = 0#64 ∧
+    (∃ oom0, (s.core.oom ≠ 0#64 → oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with oom := oom0 }) ∧
+    s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
     (FullMem c s ⋆ R) m ∧
     ∀ (ok : Bool) s' m',
-      s'.LengthsOk c →
-      (ok = true → FullLitMarksClear c s' ∧ FullArenaVarsNodup s' ∧ FullExtScratchOk c s' ∧
-        s'.core.dense_mode = 0#64 ∧
-        ∃ dm0 oom0, (s'.core.oom ≠ 0#64 → dm0 = 0#64) ∧
-          FullWitnessInv c F0 F_cur { s'.core with dense_mode := dm0, oom := oom0 }) →
+      s'.LengthsOk c → FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.core.dense_mode = 0#64 →
+      (∃ oom0, (s'.core.oom ≠ 0#64 → oom0 = s'.core.oom) ∧
+        FullWitnessInv c F0 F_cur { s'.core with oom := oom0 }) →
       s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
       s'.scratch.extend_len ≤ c.extend_cap →
       (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'

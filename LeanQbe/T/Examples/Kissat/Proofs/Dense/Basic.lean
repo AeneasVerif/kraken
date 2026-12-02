@@ -1505,7 +1505,8 @@ public theorem denseWatchLargeOk_of_sublist {h h' : FullHdr} {vs vs' : ArrVals}
     (hal : h'.arena_len = h.arena_len) (hoom : h'.oom = h.oom)
     (har : vs'.arena = vs.arena)
     (hsub : ∀ l < 2 * h.cur_vars.toNat,
-      (arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l)).Sublist
+      (arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
+        (watchSize vs'.watch_vec l)).Sublist
         (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) :
     DenseWatchLargeOk h' vs' := by
   intro hdm' l hl
@@ -1663,5 +1664,146 @@ public theorem arrSet_carve_enterDense_arena (h : FullHdr) (vs : ArrVals) :
         .q_stamp, .score, .wsort, .last_learned, .delayed, .scratch_buf] := by decide
   rw [hfilt] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+
+public theorem denseWatchLargeOk_set_oom {h : FullHdr} {vs : ArrVals}
+    (hwat : DenseWatchLargeOk h vs) :
+    DenseWatchLargeOk (h.set_oom 1#64) vs := by
+  intro hdm l hl
+  have h0 := hwat hdm l hl
+  refine ⟨h0.1, fun pr hmem => ⟨(h0.2 pr hmem).1, (h0.2 pr hmem).2.1, fun hoom =>
+    absurd hoom (fun hc => by cases hc)⟩⟩
+
+public theorem denseWatchLargeOk_of_no_large {h : FullHdr} {vs : ArrVals}
+    (hnil : h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+      Spec.Arena.arenaWatchLargePairs vs.watch_stk
+        (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) :
+    DenseWatchLargeOk h vs := by
+  intro hdm l hl
+  rw [hnil hdm l hl]
+  exact ⟨List.nodup_nil, fun _ hmem => nomatch hmem⟩
+
+public theorem arenaWatchLargePairs_eq_nil_of_bin {wstk : List (BitVec 32)} :
+    ∀ {p rem : Nat},
+      (∀ j < rem, (wstk[p + j]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) →
+      Spec.Arena.arenaWatchLargePairs wstk p rem = []
+  | _, 0, _ => rfl
+  | p, rem + 1, hbin => by
+    have hp0 := hbin 0 (Nat.zero_lt_succ rem)
+    simp only [Nat.add_zero] at hp0
+    unfold Spec.Arena.arenaWatchLargePairs
+    simp only [hp0, ↓reduceIte]
+    exact arenaWatchLargePairs_eq_nil_of_bin fun j hj => by
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hbin (j + 1) (by omega)
+
+public theorem arenaWatchLargePairs_congr {wstk wstk' : List (BitVec 32)} :
+    ∀ {rem p p' : Nat},
+      (∀ k < rem, wstk'[p' + k]? = wstk[p + k]?) →
+      Spec.Arena.arenaWatchLargePairs wstk' p' rem =
+        Spec.Arena.arenaWatchLargePairs wstk p rem
+  | 0, _, _, _ => rfl
+  | 1, p, p', h => by
+    have h0 : wstk'[p']? = wstk[p]? := by simpa using h 0 (Nat.zero_lt_succ 0)
+    unfold Spec.Arena.arenaWatchLargePairs
+    rw [h0]
+    split <;> rfl
+  | rem + 2, p, p', h => by
+    have h0 : wstk'[p']? = wstk[p]? := by simpa using h 0 (Nat.zero_lt_succ (rem + 1))
+    have h1 : wstk'[p' + 1]? = wstk[p + 1]? := h 1 (by omega)
+    have hrem : ∀ k < rem + 1, wstk'[(p' + 1) + k]? = wstk[(p + 1) + k]? := fun k hk => by
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using h (k + 1) (by omega)
+    have hrem2 : ∀ k < rem, wstk'[(p' + 2) + k]? = wstk[(p + 2) + k]? := fun k hk => by
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using h (k + 2) (by omega)
+    unfold Spec.Arena.arenaWatchLargePairs
+    rw [h0]
+    split
+    · dsimp only
+      rw [h1, arenaWatchLargePairs_congr hrem2]
+    · exact arenaWatchLargePairs_congr hrem
+
+public theorem arenaLargeSrchOk_set_hdr_pres {F_cur : List (List Nat)} {cv alen cref : Nat}
+    {ar ar' : List (BitVec 32)} (ha : ArenaClausesInv F_cur cv alen ar)
+    (hcref : cref ∈ arenaClauseRefs ar alen)
+    (hsrch : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar alen) ar)
+    (hrefs : arenaClauseRefs ar' alen = arenaClauseRefs ar alen)
+    (hout : ∀ idx, idx ≠ cref → ar'[idx]? = ar[idx]?)
+    (hgb : ((ar'[cref]?.getD 0#32 &&& 0x00080000#32) != 0#32) =
+      ((ar[cref]?.getD 0#32 &&& 0x00080000#32) != 0#32)) :
+    Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' alen) ar' := by
+  have hcref_wf := ha.refs_wf cref hcref
+  intro r hr hng
+  rw [hrefs] at hr
+  have hng0 : ((ar[r]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
+    by_cases hrc : r = cref
+    · subst hrc; rwa [hgb] at hng
+    · rwa [hout r hrc] at hng
+  have h0 := hsrch r hr hng0
+  have hne1 : r + 1 ≠ cref := fun heq => by
+    have hrc : r ≠ cref := by omega
+    rcases Nat.lt_or_gt_of_ne hrc with h1 | h2
+    · have := arenaScanRefs_disjoint hr hcref h1
+      have := (ha.refs_wf r hr).2.1; have := (ha.refs_wf r hr).2.2.1; omega
+    · have := arenaScanRefs_disjoint hcref hr h2
+      have := hcref_wf.2.1; have := hcref_wf.2.2.1; omega
+  have hne2 : r + 2 ≠ cref := fun heq => by
+    have hrc : r ≠ cref := by omega
+    rcases Nat.lt_or_gt_of_ne hrc with h1 | h2
+    · have := arenaScanRefs_disjoint hr hcref h1
+      have := (ha.refs_wf r hr).2.1; have := (ha.refs_wf r hr).2.2.1; omega
+    · have := arenaScanRefs_disjoint hcref hr h2
+      have := hcref_wf.2.1; have := hcref_wf.2.2.1; omega
+  rwa [hout (r + 1) hne1, hout (r + 2) hne2]
+
+public theorem arenaLargeSrchOk_disj_upd {F_cur : List (List Nat)} {cv alen cref : Nat}
+    {ar ar' : List (BitVec 32)} (ha : ArenaClausesInv F_cur cv alen ar)
+    (hcref : cref ∈ arenaClauseRefs ar alen)
+    (hsrch : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar alen) ar)
+    (hrefs : arenaClauseRefs ar' alen = arenaClauseRefs ar alen)
+    (hout : ∀ idx, idx < cref ∨ cref + 3 + arenaClauseSize ar cref ≤ idx → ar'[idx]? = ar[idx]?)
+    (hself : ((ar'[cref]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false →
+      2 ≤ (ar'[cref + 1]?.getD 0#32).toNat ∧
+      (ar'[cref + 1]?.getD 0#32).toNat < (ar'[cref + 2]?.getD 0#32).toNat) :
+    Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' alen) ar' := by
+  have hcref_wf := ha.refs_wf cref hcref
+  intro r hr hng
+  rw [hrefs] at hr
+  by_cases hrc : r = cref
+  · subst hrc; exact hself hng
+  · have hdisj : r + 3 + arenaClauseSize ar r ≤ cref ∨
+        cref + 3 + arenaClauseSize ar cref ≤ r := by
+      rcases Nat.lt_or_gt_of_ne hrc with h1 | h2
+      · left; have := arenaScanRefs_disjoint hr hcref h1; have := (ha.refs_wf r hr).2.2.1; omega
+      · right; have := arenaScanRefs_disjoint hcref hr h2; have := hcref_wf.2.2.1; omega
+    have hr0 : ar'[r]? = ar[r]? := hout r (by
+      rcases hdisj with h1 | h2
+      · left; omega
+      · right; exact h2)
+    have hr1 : ar'[r + 1]? = ar[r + 1]? := hout (r + 1) (by
+      rcases hdisj with h1 | h2
+      · left; have := (ha.refs_wf r hr).2.1; omega
+      · right; omega)
+    have hr2 : ar'[r + 2]? = ar[r + 2]? := hout (r + 2) (by
+      rcases hdisj with h1 | h2
+      · left; have := (ha.refs_wf r hr).2.1; omega
+      · right; omega)
+    rw [hr0] at hng
+    rw [hr1, hr2]
+    exact hsrch r hr hng
+
+public theorem arenaLargeSrchOk_append {alen alen' : Nat} {ar ar' : List (BitVec 32)}
+    (hsrch : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar alen) ar)
+    (hrefs_bd : ∀ r ∈ arenaClauseRefs ar alen, r + 3 ≤ alen)
+    (hrefs' : arenaClauseRefs ar' alen' = arenaClauseRefs ar alen ++ [alen])
+    (hhold : ∀ i < alen, ar'[i]? = ar[i]?)
+    (hsrch_new : (ar'[alen + 1]?.getD 0#32).toNat = 2)
+    (hsz_new : 3 ≤ (ar'[alen + 2]?.getD 0#32).toNat) :
+    Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' alen') ar' := by
+  intro r hr hng
+  rw [hrefs', List.mem_append, List.mem_singleton] at hr
+  rcases hr with hr | rfl
+  · have hbd := hrefs_bd r hr
+    rw [hhold r (by omega)] at hng
+    rw [hhold (r + 1) (by omega), hhold (r + 2) (by omega)]
+    exact hsrch r hr hng
+  · rw [hsrch_new]; omega
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dense

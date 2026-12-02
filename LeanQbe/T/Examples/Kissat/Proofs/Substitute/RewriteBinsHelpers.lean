@@ -227,6 +227,7 @@ public structure RbOuterPure (F0 : CNF Nat) (F_cur : List (List Nat))
   hb : SubstHdrBounds h
   len : ArrLensOk h substBinsArrs vs
   inv : SubstRewriteInvW F0 F_cur h vs
+  wat : DenseWatchLargeOk (h.set_oom 1#64) vs
   fuel_eq : h.fuel = h0.fuel
   alen_eq : h.arena_len = h0.arena_len
   ar_eq : vs.arena = vs0.arena
@@ -266,6 +267,10 @@ public structure RbInner1Pure (F_cur : List (List Nat)) (h_out h1 : FullHdr)
     vs_out.watch_stk l p (off + sz - p)
   kept : WatchSliceOk F_cur h_out.cur_vars.toNat h_out.arena_len.toNat vs_out.arena
     vs1.watch_stk l off (q - off)
+  large_sub :
+    (Spec.Arena.arenaWatchLargePairs vs1.watch_stk off (q - off) ++
+      Spec.Arena.arenaWatchLargePairs vs_out.watch_stk p (off + sz - p)).Sublist
+      (Spec.Arena.arenaWatchLargePairs vs_out.watch_stk off sz)
   lm : RbLmCov h_out vs1 off q pn
   pa : RbPaOk F_cur h_out vs1 pn
 
@@ -324,6 +329,7 @@ public structure RbEmitPure (F0 : CNF Nat) (F_cur : List (List Nat))
   hb : SubstHdrBounds h5
   len : ArrLensOk h5 substBinsArrs vs5
   inv : SubstRewriteInvW F0 F_cur h5 vs5
+  wat : DenseWatchLargeOk (h5.set_oom 1#64) vs5
   fuel_eq : h5.fuel = h0.fuel
   alen_eq : h5.arena_len = h0.arena_len
   ar_eq : vs5.arena = vs0.arena
@@ -345,10 +351,11 @@ public theorem rb_inner1_init {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hl' : l < 2 * h_out.cur_vars.toNat := by rw [ho.fr.cur_vars]; exact hl_lt
   refine ⟨hwat.layout.bounds l hl',
     rbHdrEq_refl h_out, ho.len, rfl, rfl, fun _ _ _ => rfl, Nat.le_refl _, Nat.le_refl _,
-    Nat.le_add_right _ _, Nat.zero_le _, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, ?_,
+    Nat.le_add_right _ _, Nat.zero_le _, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, ?_, ?_,
     fun _ h => by omega⟩
   · rw [Nat.add_sub_cancel_left]; exact hwat.slices l hl'
   · rw [Nat.sub_self]; exact .empty
+  · rw [Nat.sub_self, Nat.add_sub_cancel_left]; exact List.Sublist.refl _
   · intro x hx hnz; exact absurd (ho.inv.lit_mark_zero x hx) hnz
 
 public theorem rb_nonbin_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
@@ -398,6 +405,47 @@ public theorem rb_nonbin_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
         (dsimp only [vs2, wstk2]; rw [List.getElem?_set_ne (by omega),
           List.getElem?_set_ne (by omega)]; assumption)
     · exact Or.inr hpb
+  have hlarge2 :
+      (Spec.Arena.arenaWatchLargePairs wstk2 off (q + 2 - off) ++
+        Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 2) (off + sz - (p + 2))).Sublist
+        (Spec.Arena.arenaWatchLargePairs vs_out.watch_stk off sz) := by
+    have hrem_eq : Spec.Arena.arenaWatchLargePairs vs_out.watch_stk p (off + sz - p) =
+        (w0, cref) :: Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 2)
+          (off + sz - (p + 2)) := by
+      have hp_sum : off + sz - p = (off + sz - (p + 2)) + 1 + 1 := by omega
+      have hw0_s' : vs_out.watch_stk[p]?.getD 0#32 = w0 := by rw [hw0_eq, Option.getD_some]
+      have hcr_s' : vs_out.watch_stk[p + 1]?.getD 0#32 = cref := by rw [hcr_s, Option.getD_some]
+      have hfl0_p : (vs_out.watch_stk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 := by
+        rw [hw0_s']; exact hfl0
+      generalize hrhs :
+          Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 2) (off + sz - (p + 2)) = rhs
+      rw [hp_sum]
+      unfold Spec.Arena.arenaWatchLargePairs
+      rw [ite_eq_left hfl0_p]
+      dsimp only
+      rw [hw0_s', hcr_s', hrhs]
+    have hkept_eq : Spec.Arena.arenaWatchLargePairs wstk2 off (q + 2 - off) =
+        Spec.Arena.arenaWatchLargePairs vs1.watch_stk off (q - off) ++ [(w0, cref)] := by
+      have hsub_eq : q + 2 - off = (q - off) + 2 := by omega
+      have hcon : Spec.Arena.arenaWatchLargePairs wstk2 off (q - off) =
+          Spec.Arena.arenaWatchLargePairs vs1.watch_stk off (q - off) :=
+        arenaWatchLargePairs_congr fun k hk => by
+          dsimp only [wstk2]
+          rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+      rw [hsub_eq, ← hcon]
+      have hkept_w2 : WatchSliceOk F_cur h_out.cur_vars.toNat h_out.arena_len.toNat vs_out.arena
+          wstk2 l off (q - off) :=
+        watchSliceOk_mono (CNF.entails_refl _) (Nat.le_refl _) (fun _ h => h)
+          (fun idx hidx => by
+            dsimp only [wstk2]
+            rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]) hin.kept
+      exact arenaWatchLargePairs_append_large_of_ws hkept_w2
+        (by dsimp only [wstk2]; rw [show off + (q - off) = q by omega,
+              List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)])
+        (by dsimp only [wstk2]; rw [show off + (q - off) + 1 = q + 1 by omega]
+            exact List.getElem?_set_self (by rw [List.length_set, hwsl1]; omega)) hfl0
+    rw [hkept_eq, List.append_assoc]
+    simpa [List.singleton_append, hrem_eq] using hin.large_sub
   exact ⟨hin.hdr_eq, hlen2, hin.wvec_eq, hin.repr_eq,
     fun a ha hnot => by
       have : vs2 a = vs1 a := by cases a <;> first | rfl | exact absurd (by decide) hnot
@@ -412,7 +460,7 @@ public theorem rb_nonbin_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
       exact hin.out_eq idx hidx,
     by rw [show off + sz - (p + 2) = off + sz - p - 2 by omega]; exact hrem_next,
-    hkept2, hlm2, hin.pa⟩
+    hkept2, hlarge2, hlm2, hin.pa⟩
 
 public theorem rb_bin_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h_out h1 : FullHdr} {vs0 vs_out vs1 : ArrVals} {l off sz pn p q : Nat} {w0 : BitVec 32}
@@ -458,7 +506,8 @@ public theorem rb_bin_keep_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
     (hot_lt : ot.toNat < 2 * h_out.cur_vars.toNat)
     (hent_bin : (cnfOfClauses F_cur).EntailsClause (cnfClause [l, ot.toNat]))
     (hrem_p1 : WatchSliceOk F_cur h_out.cur_vars.toNat h_out.arena_len.toNat vs_out.arena
-      vs_out.watch_stk l (p + 1) (off + sz - (p + 1))) :
+      vs_out.watch_stk l (p + 1) (off + sz - (p + 1)))
+    (hw0_p : (vs_out.watch_stk[p]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) :
     let lm2 := vs1.lit_mark.set ot.toNat (vs1.lit_mark[ot.toNat]?.getD 0#8 ||| 1#8)
     let ws2 := vs1.watch_stk.set q w0
     RbInner1Pure F_cur h_out h1 vs_out { vs1 with lit_mark := lm2, watch_stk := ws2 } l off sz pn
@@ -505,6 +554,33 @@ public theorem rb_bin_keep_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
         · exact hf
         · exact hv
       · exact Or.inr hpb
+  have hlarge2 :
+      (Spec.Arena.arenaWatchLargePairs ws2 off (q + 1 - off) ++
+        Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1))).Sublist
+        (Spec.Arena.arenaWatchLargePairs vs_out.watch_stk off sz) := by
+    have hrem_eq : Spec.Arena.arenaWatchLargePairs vs_out.watch_stk p (off + sz - p) =
+        Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1)) := by
+      generalize hrhs :
+          Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1)) = rhs
+      rw [show off + sz - p = (off + sz - (p + 1)) + 1 by omega]
+      unfold Spec.Arena.arenaWatchLargePairs
+      rw [ite_eq_right hw0_p, hrhs]
+    have hkept_eq : Spec.Arena.arenaWatchLargePairs ws2 off (q + 1 - off) =
+        Spec.Arena.arenaWatchLargePairs vs1.watch_stk off (q - off) := by
+      have hsub_eq : q + 1 - off = (q - off) + 1 := by omega
+      have hcon : Spec.Arena.arenaWatchLargePairs ws2 off (q - off) =
+          Spec.Arena.arenaWatchLargePairs vs1.watch_stk off (q - off) :=
+        arenaWatchLargePairs_congr fun k hk => by
+          dsimp only [ws2]; rw [List.getElem?_set_ne (by omega)]
+      rw [hsub_eq, ← hcon]
+      have hkept_w2 : WatchSliceOk F_cur h_out.cur_vars.toNat h_out.arena_len.toNat vs_out.arena
+          ws2 l off (q - off) :=
+        watchSliceOk_mono (CNF.entails_refl _) (Nat.le_refl _) (fun _ h => h)
+          (fun idx hidx => by dsimp only [ws2]; rw [List.getElem?_set_ne (by omega)]) hin.kept
+      exact arenaWatchLargePairs_append_bin_of_ws hkept_w2
+        (by dsimp only [ws2]; rw [show off + (q - off) = q by omega,
+              List.getElem?_set_self (by omega)]) hfl_bin
+    rw [hkept_eq, ← hrem_eq]; exact hin.large_sub
   exact ⟨hin.hdr_eq, hlen2, hin.wvec_eq, hin.repr_eq,
     fun a ha hnot => by
       have : vs2 a = vs1 a := by cases a <;> first | rfl | exact absurd (by decide) hnot
@@ -514,7 +590,7 @@ public theorem rb_bin_keep_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
       dsimp only [vs2, ws2]; rw [List.getElem?_set_ne (by omega)]; exact hin.tail_eq idx (by omega),
     fun idx hidx => by
       dsimp only [vs2, ws2]; rw [List.getElem?_set_ne (by omega)]; exact hin.out_eq idx hidx,
-    hrem_p1, hkept2, hlm2, hin.pa⟩
+    hrem_p1, hkept2, hlarge2, hlm2, hin.pa⟩
 
 public theorem rb_bin_push_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
     {vs_out vs1 : ArrVals} {l off sz pn p q : Nat} {rl rot : BitVec 32} {nb' : BitVec 64}
@@ -524,7 +600,8 @@ public theorem rb_bin_push_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
     (hrl_lt : rl.toNat < 2 * h_out.cur_vars.toNat) (hrot_lt : rot.toNat < 2 * h_out.cur_vars.toNat)
     (hent_sub : (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, rot.toNat]))
     (hrem_p1 : WatchSliceOk F_cur h_out.cur_vars.toNat h_out.arena_len.toNat vs_out.arena
-      vs_out.watch_stk l (p + 1) (off + sz - (p + 1))) :
+      vs_out.watch_stk l (p + 1) (off + sz - (p + 1)))
+    (hw0_p : (vs_out.watch_stk[p]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) :
     let lm3 := vs1.lit_mark.set rot.toNat (vs1.lit_mark[rot.toNat]?.getD 0#8 ||| 2#8)
     let ws1' := vs1.work_stk1.set pn rl
     let ws2' := vs1.work_stk2.set pn rot
@@ -575,25 +652,52 @@ public theorem rb_bin_push_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
       exact ⟨hrl_lt, hrot_lt, hent_sub⟩
     · rw [List.getElem?_set_ne (Ne.symm hkp), List.getElem?_set_ne (Ne.symm hkp)]
       exact hin.pa k (by omega)
+  have hlarge3 :
+      (Spec.Arena.arenaWatchLargePairs vs1.watch_stk off (q - off) ++
+        Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1))).Sublist
+        (Spec.Arena.arenaWatchLargePairs vs_out.watch_stk off sz) := by
+    have hrem_eq : Spec.Arena.arenaWatchLargePairs vs_out.watch_stk p (off + sz - p) =
+        Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1)) := by
+      generalize hrhs :
+          Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1)) = rhs
+      rw [show off + sz - p = (off + sz - (p + 1)) + 1 by omega]
+      unfold Spec.Arena.arenaWatchLargePairs
+      rw [ite_eq_right hw0_p, hrhs]
+    rw [← hrem_eq]; exact hin.large_sub
   exact ⟨rbHdrEq_set_num_binary hin.hdr_eq nb', hlen3, hin.wvec_eq, hin.repr_eq,
     fun a ha hnot => by
       have : vs3 a = vs1 a := by cases a <;> first | rfl | exact absurd (by decide) hnot
       rw [this]; exact hin.rest_eq a ha hnot,
     hq_lo, by omega, by omega, by omega,
-    fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hlm3, hpa3⟩
+    fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hlarge3,
+    hlm3, hpa3⟩
 
 public theorem rb_bin_nb_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
     {vs_out vs1 : ArrVals} {l off sz pn p q : Nat} {nb' : BitVec 64}
     (hin : RbInner1Pure F_cur h_out h1 vs_out vs1 l off sz pn p q)
     (hp_lt : p < off + sz)
     (hrem_p1 : WatchSliceOk F_cur h_out.cur_vars.toNat h_out.arena_len.toNat vs_out.arena
-      vs_out.watch_stk l (p + 1) (off + sz - (p + 1))) :
-    RbInner1Pure F_cur h_out (h1.set_num_binary nb') vs_out vs1 l off sz pn (p + 1) q :=
-  ⟨rbHdrEq_set_num_binary hin.hdr_eq nb',
+      vs_out.watch_stk l (p + 1) (off + sz - (p + 1)))
+    (hw0_p : (vs_out.watch_stk[p]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) :
+    RbInner1Pure F_cur h_out (h1.set_num_binary nb') vs_out vs1 l off sz pn (p + 1) q := by
+  have hlarge :
+      (Spec.Arena.arenaWatchLargePairs vs1.watch_stk off (q - off) ++
+        Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1))).Sublist
+        (Spec.Arena.arenaWatchLargePairs vs_out.watch_stk off sz) := by
+    have hrem_eq : Spec.Arena.arenaWatchLargePairs vs_out.watch_stk p (off + sz - p) =
+        Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1)) := by
+      generalize hrhs :
+          Spec.Arena.arenaWatchLargePairs vs_out.watch_stk (p + 1) (off + sz - (p + 1)) = rhs
+      rw [show off + sz - p = (off + sz - (p + 1)) + 1 by omega]
+      unfold Spec.Arena.arenaWatchLargePairs
+      rw [ite_eq_right hw0_p, hrhs]
+    rw [← hrem_eq]; exact hin.large_sub
+  exact ⟨rbHdrEq_set_num_binary hin.hdr_eq nb',
    fun a ha => by rw [expectedArrLen_congr_hdr (h := h1) (h' := h1.set_num_binary nb') rfl]
                   exact hin.len a ha,
    hin.wvec_eq, hin.repr_eq, hin.rest_eq, hin.q_lo, by have := hin.qp; omega, by omega, hin.pn_le,
-   fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hin.lm, hin.pa⟩
+   fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hlarge, hin.lm,
+   hin.pa⟩
 
 public theorem rb_inner1_to_clear1 {F_cur : List (List Nat)} {h_out h1 : FullHdr}
     {vs_out vs1 : ArrVals} {l off sz pn p q : Nat}
@@ -760,6 +864,7 @@ public theorem rb_finish_slice {F0 : CNF Nat} {F_cur : List (List Nat)}
           (BitVec.ofNat 32 (q - watchOff vs_out.watch_vec l)) }
     RbHdrEq h_out h4 ∧ DenseHdrFrame h0 h4 ∧ SubstHdrBounds h4 ∧
     ArrLensOk h4 substBinsArrs vs4 ∧ SubstRewriteInvW F0 F_cur h4 vs4 ∧
+    DenseWatchLargeOk (h4.set_oom 1#64) vs4 ∧
     h4.fuel = h0.fuel ∧ h4.arena_len = h0.arena_len ∧ vs4.arena = vs0.arena ∧
     ReprEquiv F_cur h4.cur_vars.toNat vs4.repr ∧ RbPaOk F_cur h_out vs4 pn ∧
     RbEmitPure F0 F_cur h0 h4 vs0 vs4 vs4 pn 0 := by
@@ -834,7 +939,8 @@ public theorem rb_finish_slice {F0 : CNF Nat} {F_cur : List (List Nat)}
         frame_trail_mono := h6.symm ▸ hw_old.frame_trail_mono
         frame_trail_before_lt := h6.symm ▸ h2.symm ▸ h4'.symm ▸ hw_old.frame_trail_before_lt
         reason_inv := h4'.symm ▸ h3'.symm ▸ h2.symm ▸ h7.symm ▸ hw_old.reason_inv
-        reason_lit_mem := h4'.symm ▸ h3'.symm ▸ h7.symm ▸ hw_old.reason_lit_mem }
+        reason_lit_mem := h4'.symm ▸ h3'.symm ▸ h7.symm ▸ hw_old.reason_lit_mem
+        srch_ok := h7.symm ▸ hw_old.srch_ok }
   have hinc4 : h4.inconsistent = h_out.inconsistent := by rw [show RbHdrEq h_out h4 from heq4]; rfl
   have hal4 : h4.arena_len = h_out.arena_len := by rw [show RbHdrEq h_out h4 from heq4]; rfl
   have hwl4 : h4.wlen = h_out.wlen := by rw [show RbHdrEq h_out h4 from heq4]; rfl
@@ -861,14 +967,74 @@ public theorem rb_finish_slice {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hpa4 : RbPaOk F_cur h_out vs4 pn := by
     intro k hk; change (vs3.work_stk1[k]?.getD 0#32).toNat < _ ∧ _
     rw [ht.ws1_eq, ht.ws2_eq]; exact hin.pa k hk
-  exact ⟨heq4, hfr4, hb4, hlen4, hinv4, hfl4, hal4.trans ho.alen_eq, har4, hrepr4, hpa4,
-    ⟨hfr4, hb4, hlen4, hinv4, hfl4, hal4.trans ho.alen_eq, har4, hrepr4, rfl, rfl, Nat.zero_le _⟩⟩
+  have hwat4 : DenseWatchLargeOk (h4.set_oom 1#64) vs4 := by
+    refine denseWatchLargeOk_set_oom_of_sublist ho.wat hdm4 hfr_o4.cur_vars hal4 har_o fun l' hl'
+      => ?_
+    by_cases hll : l' = l
+    · subst hll
+      have hwc : h_out.wcap.toNat < 2 * dimacsBound := ho.hb.dense.wcap_lt
+      have hwl_le := ho.hb.dense.wlen_le
+      have hcv_le := ho.hb.dense.cur_vars_le
+      have hbd_l := hwat_out.layout.bounds l' hl'
+      unfold dimacsBound at hwc
+      have hoff4 : watchOff vs4.watch_vec l' = off := by
+        dsimp only [vs4, watchOff, off]
+        rw [ht.wvec_eq, List.getElem?_set_ne (by omega)]
+      have hsz4 : watchSize vs4.watch_vec l' = q - off := by
+        have hlt3 : 2 * l' + 1 < vs3.watch_vec.length := by rw [hwvl3]; omega
+        have hqp : q - off < 2 ^ 32 := by
+          have := hin.qp; have := hin.p_hi
+          change watchOff vs_out.watch_vec l' + watchSize vs_out.watch_vec l' ≤
+            h_out.wlen.toNat at hbd_l
+          dsimp only [off, sz] at *; omega
+        dsimp only [vs4, watchSize, off]
+        rw [List.getElem?_set_self hlt3, Option.getD_some, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt hqp]
+      have hcon : Spec.Arena.arenaWatchLargePairs vs3.watch_stk off (q - off) =
+          Spec.Arena.arenaWatchLargePairs vs1.watch_stk off (q - off) :=
+        arenaWatchLargePairs_congr fun k hk => ht.out_eq (off + k) (Or.inl (by omega))
+      change (Spec.Arena.arenaWatchLargePairs vs3.watch_stk (watchOff vs4.watch_vec l')
+        (watchSize vs4.watch_vec l')).Sublist _
+      rw [hoff4, hsz4, hcon]
+      exact (List.sublist_append_left _ _).trans hin.large_sub
+    · have hoff4 : watchOff vs4.watch_vec l' = watchOff vs_out.watch_vec l' := by
+        dsimp only [vs4, watchOff]; rw [ht.wvec_eq, List.getElem?_set_ne (by omega)]
+      have hsz4 : watchSize vs4.watch_vec l' = watchSize vs_out.watch_vec l' := by
+        dsimp only [vs4, watchSize]; rw [ht.wvec_eq, List.getElem?_set_ne (by omega)]
+      change (Spec.Arena.arenaWatchLargePairs vs3.watch_stk (watchOff vs4.watch_vec l')
+        (watchSize vs4.watch_vec l')).Sublist _
+      rw [hoff4, hsz4]
+      cases hsz0 : watchSize vs_out.watch_vec l' with
+      | zero => exact List.Sublist.refl _
+      | succ sz0 =>
+        have hout4 : ∀ idx, (idx < off ∨ off + sz ≤ idx) →
+            vs3.watch_stk[idx]? = vs_out.watch_stk[idx]? := fun idx hidx => by
+          rw [ht.out_eq idx (hidx.elim (fun h1 => Or.inl (by have := hin.q_lo; omega)) Or.inr)]
+          exact hin.out_eq idx hidx
+        by_cases hsz_pos : 0 < sz
+        · have hdis := hwat_out.layout.disjoint l' l hl' hl_lt hll (by omega) hsz_pos
+          have hdis' : watchOff vs_out.watch_vec l' + (sz0 + 1) ≤ off ∨
+              off + sz ≤ watchOff vs_out.watch_vec l' := by
+            simpa only [hsz0] using hdis
+          rw [← hsz0, arenaWatchLargePairs_congr fun k hk => hout4 _ (by
+            rcases hdis' with h1 | h2
+            · exact Or.inl (by omega)
+            · exact Or.inr (by omega))]
+          exact List.Sublist.refl _
+        · rw [← hsz0, arenaWatchLargePairs_congr fun k hk =>
+            hout4 _ (by dsimp only [sz] at hsz_pos; omega)]
+          exact List.Sublist.refl _
+  exact ⟨heq4, hfr4, hb4, hlen4, hinv4, hwat4, hfl4, hal4.trans ho.alen_eq, har4, hrepr4, hpa4,
+    ⟨hfr4, hb4, hlen4, hinv4, hwat4, hfl4, hal4.trans ho.alen_eq, har4, hrepr4, rfl, rfl,
+     Nat.zero_le _⟩⟩
 
 public theorem rb_emit_after_unit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h5 h6 : FullHdr} {vs0 vs4 vs5 vs6 : ArrVals} {pn_n ci4 : Nat}
     (he : RbEmitPure F0 F_cur h0 h5 vs0 vs4 vs5 pn_n ci4)
     (hfr : DenseHdrFrame h5 h6) (hb6 : SubstHdrBounds h6) (hlen6 : ArrLensOk h6 substBinsArrs vs6)
-    (hw6 : CoreWitnessInv F0 F_cur h6 vs6) (hl06 : h6.cur_level = 0#64)
+    (hw6 : CoreWitnessInv F0 F_cur h6 vs6)
+    (hwat_fn : DenseWatchLargeOk (h5.set_oom 1#64) vs5 → DenseWatchLargeOk (h6.set_oom 1#64) vs6)
+    (hl06 : h6.cur_level = 0#64)
     (hdm6 : h6.dense_mode = 0#64) (hfl6 : h6.fuel = h5.fuel)
     (hal6 : h6.arena_len = h5.arena_len) (har6 : vs6.arena = vs5.arena)
     (hpres : ∀ a ∈ substBinsArrs, a ∉ denseUnitArrs → vs6 a = vs5 a) :
@@ -882,6 +1048,7 @@ public theorem rb_emit_after_unit {F0 : CNF Nat} {F_cur : List (List Nat)}
     ⟨DenseHdrFrame.trans he.fr hfr, hb6, hlen6,
      ⟨⟨hw6, hl06, by rw [hal6, har6]; exact he.inv.core.arena_nodup, hdm6⟩,
       fun x hx => by rw [hlm6]; exact he.inv.lit_mark_zero x (by rw [← hmv]; exact hx)⟩,
+     hwat_fn he.wat,
      hfl6.trans he.fuel_eq, hal6.trans he.alen_eq, har6.trans he.ar_eq,
      by rw [hfr.cur_vars, hrp6]; exact he.repr_ok,
      hws1.trans he.ws1_eq, hws2.trans he.ws2_eq, he.ci4_le⟩
@@ -890,7 +1057,9 @@ public theorem rb_emit_after_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h5 h6 : FullHdr} {vs0 vs4 vs5 vs6 : ArrVals} {pn_n ci4 : Nat}
     (he : RbEmitPure F0 F_cur h0 h5 vs0 vs4 vs5 pn_n ci4)
     (hfr : DenseHdrFrame h5 h6) (hb6 : SubstHdrBounds h6) (hlen6 : ArrLensOk h6 substBinsArrs vs6)
-    (hw6 : CoreWitnessInv F0 F_cur h6 vs6) (hl06 : h6.cur_level = 0#64)
+    (hw6 : CoreWitnessInv F0 F_cur h6 vs6)
+    (hwat_fn : DenseWatchLargeOk (h5.set_oom 1#64) vs5 → DenseWatchLargeOk (h6.set_oom 1#64) vs6)
+    (hl06 : h6.cur_level = 0#64)
     (hdm6 : h6.dense_mode = 0#64) (hfl6 : h6.fuel = h5.fuel)
     (hal6 : h6.arena_len = h5.arena_len) (har6 : vs6.arena = vs5.arena)
     (hpres : ∀ a ∈ substBinsArrs, a ∉ addBinArrs → vs6 a = vs5 a) :
@@ -904,6 +1073,7 @@ public theorem rb_emit_after_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
     ⟨DenseHdrFrame.trans he.fr hfr, hb6, hlen6,
      ⟨⟨hw6, hl06, by rw [hal6, har6]; exact he.inv.core.arena_nodup, hdm6⟩,
       fun x hx => by rw [hlm6]; exact he.inv.lit_mark_zero x (by rw [← hmv]; exact hx)⟩,
+     hwat_fn he.wat,
      hfl6.trans he.fuel_eq, hal6.trans he.alen_eq, har6.trans he.ar_eq,
      by rw [hfr.cur_vars, hrp6]; exact he.repr_ok,
      hws1.trans he.ws1_eq, hws2.trans he.ws2_eq, he.ci4_le⟩

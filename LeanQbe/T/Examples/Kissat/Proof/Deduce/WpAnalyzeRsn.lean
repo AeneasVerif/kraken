@@ -128,7 +128,8 @@ private theorem rsn_witness_set_minClr {c : FullCfg} {F0 : CNF Nat}
     FullWitnessCutInv c F0 F_cur cut { k with min_clr := mclr' } :=
   ⟨{ hw.toFullOtfsWitnessInv with
       arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr, bcp_ok := ⟨hw.bcp_ok.srch_ok, hw.bcp_ok.watch_ok⟩ },
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr,
+        bcp_ok := ⟨hw.bcp_ok.srch_ok, hw.bcp_ok.watch_ok⟩ },
     hw.cut_le, hw.reason_inv_cut, hw.reason_lit_mem_cut⟩
 
 private theorem rsn_mem_fullRsnLits_bin {s : FullState} {rsn : BitVec 32} {l : Nat}
@@ -980,7 +981,8 @@ private theorem rsn_ret_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
         tmp_len := tlF, min_clr_len := mclF, arena := arena1 } :=
     ⟨{ hw1.toFullOtfsWitnessInv with
         arena := { hw1.arena with len_ok := hw1.arena.len_ok }
-        watches := hw1.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr, bcp_ok := ⟨hw1.bcp_ok.srch_ok, hw1.bcp_ok.watch_ok⟩ },
+        watches := hw1.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr,
+          bcp_ok := ⟨hw1.bcp_ok.srch_ok, hw1.bcp_ok.watch_ok⟩ },
       hw1.cut_le, hw1.reason_inv_cut, hw1.reason_lit_mem_cut⟩
   refine hQ ok mrkF tmpF mclr1 tcF tlF mclF arena1
     { sc1 with work_stk1 := ws1F, ant_sz := antF, res_sz := resF } ext1 mF
@@ -1610,7 +1612,8 @@ theorem kissat_analyze_reason_wp (Γ : Env)
         mrk := mrk', tmp := tmp', tmp_cnt := tc', tmp_len := tl', min_clr_len := mcl' } :=
       ⟨{ hw.toFullOtfsWitnessInv with
           arena := { hw.arena with len_ok := hw.arena.len_ok }
-          watches := hw.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr, bcp_ok := ⟨hw.bcp_ok.srch_ok, hw.bcp_ok.watch_ok⟩ },
+          watches := hw.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr,
+            bcp_ok := ⟨hw.bcp_ok.srch_ok, hw.bcp_ok.watch_ok⟩ },
         hw.cut_le, hw.reason_inv_cut, hw.reason_lit_mem_cut⟩
     have htc_f := filter_step_of_lit
       (fun w => decide ((s.core.lvl[w]?.getD 0#32).toNat = s.core.cur_level))

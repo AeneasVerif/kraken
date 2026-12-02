@@ -197,7 +197,8 @@ public abbrev OneLitPostF (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
         SparseWatchSlicesInv F_cur h' vs.arena wvec' wstk' →
         (∀ l < 2 * h.cur_vars.toNat,
           (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)).Sublist
-            (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) →
+            (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+              (watchSize vs.watch_vec l))) →
         (_lit.toNat < 2 * h.cur_vars.toNat → (_cref &&& 0xC0000000#32) = 0#32 →
           ((arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec _lit.toNat)
               (watchSize vs.watch_vec _lit.toNat)).map (·.2.toNat)).Nodup →
@@ -272,7 +273,8 @@ public theorem oneLitUnw_of_small {Γ : Env}
       Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X := by
   rintro ⟨hp, _lit, _cref, ⟨⟩⟩ m Q X ⟨F_cur, h, vs, _, hlen, _, hsw, hm, hQ⟩
   refine hUnw _ m Q X ⟨h, vs, _, hlen.max_vars_lt, hlen.wcap_lt, hlen.cur_vars_le, hlen.wlen_le,
-    hlen.watch_vec_len, hlen.watch_stk_len, ⟨hsw.bounds, hsw.pos_off, hsw.disjoint, hsw.no_sentinel⟩,
+    hlen.watch_vec_len, hlen.watch_stk_len,
+      ⟨hsw.bounds, hsw.pos_off, hsw.disjoint, hsw.no_sentinel⟩,
     oneLitMem_carve_unw hm, fun wv' ws' wu' m' hwv hws hlay' hsw_imp hm' => ?_⟩
   obtain ⟨hsl', hsub', hnot'⟩ := hsw_imp F_cur vs.arena hsw
   exact hQ wv' ws' wu' m' hwv hws hlay' hsl' hsub' hnot'

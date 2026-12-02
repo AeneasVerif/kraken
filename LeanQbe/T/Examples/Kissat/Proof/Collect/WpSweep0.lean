@@ -389,7 +389,8 @@ theorem m6_hit_rsn_step {c : FullCfg} {_F0 : CNF Nat} {F_cur : List (List Nat)}
       · rw [List.getElem?_set_ne (Ne.symm hve)],
    fun hcl0 => absurd hcl0 hr0_ok, hrmR, hmkR, hmS⟩
 
-theorem m6_watchSliceLtOk_congr {keep : Nat} {F_cur : List (List Nat)} {k1 k2 : FullCoreState} {l p rem : Nat}
+theorem m6_watchSliceLtOk_congr {keep : Nat} {F_cur : List (List Nat)} {k1 k2 : FullCoreState}
+    {l p rem : Nat}
     (hcv : k2.cur_vars = k1.cur_vars) (hwstk : k2.wstk = k1.wstk)
     (hrefs : ∀ r < keep, r ∈ fullArenaClauseRefsCore k1 → r ∈ fullArenaClauseRefsCore k2)
     (hgarb : ∀ r < keep, r ∈ fullArenaClauseRefsCore k1 → k2.oom = 0#64 →
@@ -400,7 +401,8 @@ theorem m6_watchSliceLtOk_congr {keep : Nat} {F_cur : List (List Nat)} {k1 k2 : 
   cases h with
   | empty => exact .empty
   | bin hw0 hbin hne hlt hent rest =>
-    exact .bin (hwstk ▸ hw0) hbin hne (hcv ▸ hlt) hent (m6_watchSliceLtOk_congr hcv hwstk hrefs hgarb rest)
+    exact .bin (hwstk ▸ hw0) hbin hne (hcv ▸
+      hlt) hent (m6_watchSliceLtOk_congr hcv hwstk hrefs hgarb rest)
   | large hw0 hw1 hn hb hlt hmem hw_lt hlits hlp rest =>
     refine .large (hwstk ▸ hw0) (hwstk ▸ hw1) hn hb hlt (hrefs _ hlt hmem) (hcv ▸ hw_lt)
       (fun hoom hng => by
@@ -408,16 +410,21 @@ theorem m6_watchSliceLtOk_congr {keep : Nat} {F_cur : List (List Nat)} {k1 k2 : 
       (hwstk ▸ hlp) (m6_watchSliceLtOk_congr hcv hwstk hrefs hgarb rest)
 
 theorem m6_binOnlyWatchesInv_congr {F_cur : List (List Nat)} {k1 k2 : FullCoreState}
-    (hlay : WatchStackLayout k2) (hwv : k2.wvec = k1.wvec) (hwst : k2.wstk = k1.wstk) (hcv : k2.cur_vars = k1.cur_vars)
-    (hlt : ∀ l < 2 * k1.cur_vars, WatchSliceLtOk 0 F_cur k1 l (fullWatchOffCore k1 l) (fullWatchSizeCore k1 l)) :
+    (hlay : WatchStackLayout k2) (hwv : k2.wvec = k1.wvec) (hwst : k2.wstk = k1.wstk)
+      (hcv : k2.cur_vars = k1.cur_vars)
+    (hlt : ∀ l < 2 * k1.cur_vars,
+      WatchSliceLtOk 0 F_cur k1 l (fullWatchOffCore k1 l) (fullWatchSizeCore k1 l)) :
     BinOnlyWatchesInv F_cur k2 := by
   refine ⟨hlay, fun l hl => ?_⟩
   have h2 := m6_watchSliceLtOk_congr (k2 := k2) hcv hwst
-    (fun _ hr => absurd hr (Nat.not_lt_zero _)) (fun _ hr => absurd hr (Nat.not_lt_zero _)) (hlt l (hcv ▸ hl))
+    (fun _ hr => absurd hr (Nat.not_lt_zero _)) (fun _ hr =>
+      absurd hr (Nat.not_lt_zero _)) (hlt l (hcv ▸ hl))
   have hoff : fullWatchOffCore k2 l = fullWatchOffCore k1 l := by unfold fullWatchOffCore; rw [hwv]
-  have hsz : fullWatchSizeCore k2 l = fullWatchSizeCore k1 l := by unfold fullWatchSizeCore; rw [hwv]
+  have hsz : fullWatchSizeCore k2 l = fullWatchSizeCore k1 l := by
+    unfold fullWatchSizeCore; rw [hwv]
   rw [hoff, hsz]
-  exact (WatchSliceLtOk.toBinOnly h2).relocate (by rw [CNF.entails_def]; exact fun _ h => h) (Nat.le_refl _) (fun _ _ => rfl)
+  exact (WatchSliceLtOk.toBinOnly h2).relocate (by
+      rw [CNF.entails_def]; exact fun _ h => h) (Nat.le_refl _) (fun _ _ => rfl)
 
 theorem m6_rsn_post_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s sPre sL sC : FullState} {R : Mem 64 → Prop} {arH arR rsnsR : List (BitVec 32)}
@@ -509,7 +516,8 @@ theorem m6_rsn_post_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
         have h1 := m6_refs_lt_compactPrefix hcmpC_st (by rw [halC]; exact hst_al) r hlt hr
         have hwf := hcmpC_st.1.refs_wf r h1
         dsimp only at hwf; have := hwf.2.1; have := hwf.2.2.2.1
-        refine ⟨hoom, (hcmpC_st.2.1 r h1).2, hpre_CR (r + 3) (by omega), hpre_CR (r + 4) (by omega)⟩)
+        refine ⟨hoom, (hcmpC_st.2.1 r h1).2, hpre_CR (r + 3) (by
+            omega), hpre_CR (r + 4) (by omega)⟩)
       (hltC l hl)
   have hstNext_in : start.toNat < dst.toNat + 3 + st.toNat →
       start.toNat ∈ fullArenaClauseRefsCore
@@ -838,10 +846,12 @@ theorem m6_post_move_shared {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
             (by change start ≤ sL.core.arena_len; rw [hu.2.1]; exact hst_al)
             hcmpM_st.1 r h2).1)
           (fun r hr_lt hr_mem hoom _ => by
-            have h1 := m6_refs_lt_compactPrefix hcmpL_st (by rw [hu.2.1]; exact hst_al) r hr_mem hr_lt
+            have h1 := m6_refs_lt_compactPrefix hcmpL_st (by
+                rw [hu.2.1]; exact hst_al) r hr_mem hr_lt
             have hwf := hcmpL_st.1.refs_wf r h1
             dsimp only at hwf; have := hwf.2.1; have := hwf.2.2.2.1
-            exact ⟨hoom, (hcmpL_st.2.1 r h1).2, hpre_st (r + 3) (by omega), hpre_st (r + 4) (by omega)⟩)
+            exact ⟨hoom, (hcmpL_st.2.1 r h1).2, hpre_st (r + 3) (by
+                omega), hpre_st (r + 4) (by omega)⟩)
           (hltL l hl)
       have hsw := m6_sweep_end_witness (sPre := sPre) (sL := sM0)
         hwPre (fun hs => hdk hs)
@@ -859,7 +869,8 @@ theorem m6_post_move_shared {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
     by_cases hcl0 : s.core.cur_level = 0
     · intro pr hm
       have hnil := (WatchSliceLtOk.toBinOnly (hstart0 hcl0 ▸ h1)).watchLargePairs_nil
-      change pr ∈ watchLargePairs sM.core.wstk (fullWatchOffCore sM.core l) (fullWatchSizeCore sM.core l) at hm
+      change pr ∈ watchLargePairs sM.core.wstk (fullWatchOffCore sM.core l)
+        (fullWatchSizeCore sM.core l) at hm
       dsimp only [sM, fullWatchOffCore, fullWatchSizeCore] at hm
       change pr ∈ watchLargePairs sL.core.wstk (fullWatchOff sL l) (fullWatchSize sL l) at hm
       rw [hnil] at hm; cases hm
@@ -874,64 +885,89 @@ theorem m6_post_move_shared {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
   · have huns_f : unsat = false := by cases hu' : unsat; rfl; exact absurd (huns hu').1 (by omega)
     exact ⟨huns_f, hpos_eqs hpos⟩
 
-theorem m6_move_red_post_cf {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sPre sL : FullState}
+theorem m6_move_red_post_cf {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s sPre sL : FullState}
     {R : Mem 64 → Prop} {start : Nat} {dst first_red : BitVec 64} {new_unit unsat : Bool}
     {arM : List (BitVec 32)} {mM : Mem 64}
     (hwPre : FullWitnessInv c F0 F_cur sPre.core) (hdk : 0 < start → sL.core.dense_mode = 0#64)
-    (hlikeL : M6SweepLike s sL) (hlenL : sL.LengthsOk c) (hst_dst : start ≤ dst.toNat) (hst_al : start ≤ s.core.arena_len)
-    (hdst_cap : dst.toNat ≤ c.arena_cap) (hpre : M6PreEqs s sPre) (harM_len : arM.length = c.arena_cap)
+    (hlikeL : M6SweepLike s sL) (hlenL : sL.LengthsOk c) (hst_dst : start ≤ dst.toNat)
+      (hst_al : start ≤ s.core.arena_len)
+    (hdst_cap : dst.toNat ≤ c.arena_cap) (hpre : M6PreEqs s sPre)
+      (harM_len : arM.length = c.arena_cap)
     (hpre_st : ∀ i < start, arM[i]? = sL.core.arena[i]?)
     (hcmpL_st : CompactPrefixOk c F_cur s sL.core start)
-    (hcmpM : CompactPrefixOk c F_cur s { sL.core with arena := arM } dst.toNat) (hlayL : WatchStackLayout sL.core)
-    (hltL : ∀ l < 2 * sL.core.cur_vars, WatchSliceLtOk start F_cur sL.core l (fullWatchOff sL l) (fullWatchSize sL l))
-    (hstL_in : start < dst.toNat → start ∈ fullArenaClauseRefsCore { sL.core with arena_len := dst.toNat })
+    (hcmpM : CompactPrefixOk c F_cur s { sL.core with arena :=
+      arM } dst.toNat) (hlayL : WatchStackLayout sL.core)
+    (hltL : ∀ l < 2 * sL.core.cur_vars,
+      WatchSliceLtOk start F_cur sL.core l (fullWatchOff sL l) (fullWatchSize sL l))
+    (hstL_in : start < dst.toNat → start ∈ fullArenaClauseRefsCore { sL.core with arena_len :=
+      dst.toNat })
     (hrefsM : fullArenaClauseRefsCore { sL.core with arena := arM, arena_len := dst.toNat } =
       fullArenaClauseRefsCore { sL.core with arena_len := dst.toNat })
-    (hstart0 : s.core.cur_level = 0 → start = 0) (hwE : FullWitnessInv c F0 F_cur { sL.core with arena_len := dst.toNat })
+    (hstart0 : s.core.cur_level = 0 →
+      start = 0) (hwE : FullWitnessInv c F0 F_cur { sL.core with arena_len := dst.toNat })
     (hunit : new_unit = true → s.core.cur_level = 0 ∧ s.core.trail_end < sL.core.trail_end)
-    (hpos_eqs : 0 < s.core.cur_level → new_unit = false ∧ sL.core.vals = s.core.vals ∧ sL.core.lvl = s.core.lvl ∧
-      sL.core.trl = s.core.trl ∧ sL.core.trail_pos = s.core.trail_pos ∧ sL.core.trail_end = s.core.trail_end)
-    (hrmM : 0 < s.core.cur_level → SweepReasonMapInv sPre.core { sL.core with arena := arM } sPre.core.arena_len dst.toNat)
+    (hpos_eqs : 0 < s.core.cur_level → new_unit = false ∧ sL.core.vals = s.core.vals ∧
+      sL.core.lvl = s.core.lvl ∧
+      sL.core.trl = s.core.trl ∧ sL.core.trail_pos = s.core.trail_pos ∧
+        sL.core.trail_end = s.core.trail_end)
+    (hrmM : 0 < s.core.cur_level → SweepReasonMapInv sPre.core { sL.core with arena :=
+      arM } sPre.core.arena_len dst.toNat)
     (huns : unsat = true → s.core.cur_level = 0 ∧ F0.Unsat)
-    (hmM : (FullMem c { sL with core := { sL.core with arena := arM, first_reducible := first_red } } ⋆ R) mM) :
+    (hmM : (FullMem c
+      { sL with core := { sL.core with arena := arM, first_reducible := first_red } } ⋆ R) mM) :
     M6PostMoveInv c F0 F_cur s R start dst unsat new_unit () mM :=
   m6_post_move_shared hwPre hdk hlikeL hlenL hst_dst hst_al hdst_cap hpre harM_len
     hlenL.core_ok.rsns_len hlenL.scratch_ok rfl rfl rfl hpre_st hcmpL_st hcmpM hlayL hltL
     hstart0 hwE hunit hpos_eqs hrmM
     (fun hcl0 idx hidx => hwE.level0_rsn_none idx hidx (by
       have hlv := hwE.lvl_le idx hidx
-      exact Nat.eq_zero_of_le_zero (by rwa [show ({ sL.core with arena_len := dst.toNat } : FullCoreState).cur_level = 0 from hlikeL.unchanged.2.2.1.trans hcl0] at hlv)))
+      exact Nat.eq_zero_of_le_zero (by
+          rwa [show ({ sL.core with arena_len :=
+              dst.toNat } : FullCoreState).cur_level = 0 from hlikeL.unchanged.2.2.1.trans hcl0]
+            at hlv)))
     (fun hst => by
-      have h1 : start ∈ fullArenaClauseRefsCore { sL.core with arena := arM, arena_len := dst.toNat } := hrefsM ▸ hstL_in hst
+      have h1 : start ∈ fullArenaClauseRefsCore
+          { sL.core with arena := arM, arena_len := dst.toNat } := hrefsM ▸ hstL_in hst
       exact (congrArg (start ∈ ·) (fullArenaClauseRefsCore_congr
         (k1 := { sL.core with arena := arM, arena_len := dst.toNat })
         (k2 := { sL.core with arena := arM, first_reducible := first_red, arena_len := dst.toNat })
         rfl (fun _ _ => rfl))).mp h1)
     huns hmM
 
-theorem m6_move_red_post_end {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sPre sL : FullState}
+theorem m6_move_red_post_end {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s sPre sL : FullState}
     {R : Mem 64 → Prop} {start rwL rwOut : Nat} {dst first_red fred' : BitVec 64} {new_unit : Bool}
     {ar' rsns' : List (BitVec 32)} {sc' : FullScratch} {mM : Mem 64}
     (hwPre : FullWitnessInv c F0 F_cur sPre.core) (hdk : 0 < start → sL.core.dense_mode = 0#64)
     (hlikeL : M6SweepLike s sL) (hlenL : sL.LengthsOk c) (hcap_bd : c.arena_cap < 2 * dimacsBound)
-    (hst_dst : start ≤ dst.toNat) (hdst_al : dst.toNat ≤ s.core.arena_len) (hdst_cap : dst.toNat ≤ c.arena_cap)
+    (hst_dst : start ≤ dst.toNat) (hdst_al : dst.toNat ≤ s.core.arena_len)
+      (hdst_cap : dst.toNat ≤ c.arena_cap)
     (hfr_st : start ≤ first_red.toNat) (hfr_lt : first_red.toNat < dst.toNat)
     (hpre : M6PreEqs s sPre) (hcmpL : CompactPrefixOk c F_cur s sL.core dst.toNat)
-    (hcmpL_st : CompactPrefixOk c F_cur s sL.core start) (hcmpL_fr : CompactPrefixOk c F_cur s sL.core first_red.toNat)
+    (hcmpL_st : CompactPrefixOk c F_cur s sL.core start)
+      (hcmpL_fr : CompactPrefixOk c F_cur s sL.core first_red.toNat)
     (hlayL : WatchStackLayout sL.core)
-    (hltL : ∀ l < 2 * sL.core.cur_vars, WatchSliceLtOk start F_cur sL.core l (fullWatchOff sL l) (fullWatchSize sL l))
-    (hstL_in : start < dst.toNat → start ∈ fullArenaClauseRefsCore { sL.core with arena_len := dst.toNat })
+    (hltL : ∀ l < 2 * sL.core.cur_vars,
+      WatchSliceLtOk start F_cur sL.core l (fullWatchOff sL l) (fullWatchSize sL l))
+    (hstL_in : start < dst.toNat → start ∈ fullArenaClauseRefsCore { sL.core with arena_len :=
+      dst.toNat })
     (hmvE : MoveRangeChain sL.core.arena first_red.toNat dst.toNat rwL)
     (hfr_in : first_red.toNat ∈ fullArenaClauseRefsCore { sL.core with arena_len := dst.toNat })
-    (hrmk : M6ReasonMarkRange sPre sL first_red.toNat dst.toNat) (hstart0 : s.core.cur_level = 0 → start = 0)
+    (hrmk : M6ReasonMarkRange sPre sL first_red.toNat dst.toNat) (hstart0 : s.core.cur_level = 0 →
+      start = 0)
     (hwE : FullWitnessInv c F0 F_cur { sL.core with arena_len := dst.toNat })
     (hunit : new_unit = true → s.core.cur_level = 0 ∧ s.core.trail_end < sL.core.trail_end)
-    (hpos_eqs : 0 < s.core.cur_level → new_unit = false ∧ sL.core.vals = s.core.vals ∧ sL.core.lvl = s.core.lvl ∧
-      sL.core.trl = s.core.trl ∧ sL.core.trail_pos = s.core.trail_pos ∧ sL.core.trail_end = s.core.trail_end)
-    (hrmE : 0 < s.core.cur_level → SweepReasonMapInv sPre.core sL.core sPre.core.arena_len dst.toNat)
+    (hpos_eqs : 0 < s.core.cur_level → new_unit = false ∧ sL.core.vals = s.core.vals ∧
+      sL.core.lvl = s.core.lvl ∧
+      sL.core.trl = s.core.trl ∧ sL.core.trail_pos = s.core.trail_pos ∧
+        sL.core.trail_end = s.core.trail_end)
+    (hrmE : 0 < s.core.cur_level →
+      SweepReasonMapInv sPre.core sL.core sPre.core.arena_len dst.toNat)
     (har' : ar'.length = c.arena_cap) (hrs' : rsns'.length = c.max_vars)
     (hsc'_len : sc'.LengthsOk c) (hsc'_el : sc'.extend_len = sL.scratch.extend_len)
-    (hsc'_ws1 : sc'.work_stk1 = sL.scratch.work_stk1) (hsc'_ws2 : sc'.work_stk2 = sL.scratch.work_stk2)
+    (hsc'_ws1 : sc'.work_stk1 = sL.scratch.work_stk1)
+      (hsc'_ws2 : sc'.work_stk2 = sL.scratch.work_stk2)
     (hpre' : ∀ i < first_red.toNat, ar'[i]? = sL.core.arena[i]?)
     (hmv' : MoveRangeChain ar' first_red.toNat dst.toNat rwOut)
     (hblk' : ∀ r, RefInChain ar' first_red.toNat dst.toNat r →
@@ -939,42 +975,56 @@ theorem m6_move_red_post_end {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
         RefInChain sL.core.arena first_red.toNat dst.toNat src ∧
         (ar'[r + 1]? = some 2#32 ∨ ar'[r + 1]? = sL.core.arena[src + 1]?) ∧
         (ar'[r + 2]?.getD 0#32).toNat = (sL.core.arena[src + 2]?.getD 0#32).toNat ∧
-        ∀ j < (sL.core.arena[src + 2]?.getD 0#32).toNat, ar'[r + 3 + j]? = sL.core.arena[src + 3 + j]?)
+        ∀ j < (sL.core.arena[src + 2]?.getD 0#32).toNat,
+          ar'[r + 3 + j]? = sL.core.arena[src + 3 + j]?)
     (hrsns' : ∀ v < sL.core.cur_vars,
       let r0 := sL.core.rsns[v]?.getD 0xFFFFFFFF#32
-      if first_red.toNat ≤ r0.toNat ∧ r0.toNat < dst.toNat ∧ RefInChain sL.core.arena first_red.toNat dst.toNat r0.toNat ∧
+      if first_red.toNat ≤ r0.toNat ∧ r0.toNat < dst.toNat ∧
+        RefInChain sL.core.arena first_red.toNat dst.toNat r0.toNat ∧
           (sL.core.arena[r0.toNat]?.getD 0#32 &&& 0x00200000#32) ≠ 0#32 ∧
           ∃ j < (sL.core.arena[r0.toNat + 2]?.getD 0#32).toNat,
             let lit := (sL.core.arena[r0.toNat + 3 + j]?.getD 0#32).toNat
             lit / 2 = v ∧ sL.core.vals[lit]?.getD 0#8 = 1#8
       then
         let r' := (rsns'[v]?.getD 0xFFFFFFFF#32).toNat
-        first_red.toNat ≤ r' ∧ r' < dst.toNat ∧ r' < 2147483648 ∧ RefInChain ar' first_red.toNat dst.toNat r' ∧
+        first_red.toNat ≤ r' ∧ r' < dst.toNat ∧ r' < 2147483648 ∧
+          RefInChain ar' first_red.toNat dst.toNat r' ∧
         (ar'[r' + 2]?.getD 0#32).toNat = (sL.core.arena[r0.toNat + 2]?.getD 0#32).toNat ∧
-        ∀ j < (sL.core.arena[r0.toNat + 2]?.getD 0#32).toNat, ar'[r' + 3 + j]? = sL.core.arena[r0.toNat + 3 + j]?
+        ∀ j < (sL.core.arena[r0.toNat + 2]?.getD 0#32).toNat,
+          ar'[r' + 3 + j]? = sL.core.arena[r0.toNat + 3 + j]?
       else rsns'[v]?.getD 0xFFFFFFFF#32 = r0)
-    (hmM : (FullMem c { core := { sL.core with arena := ar', rsns := rsns', first_reducible := fred' }, scratch := sc' } ⋆ R) mM) :
+    (hmM : (FullMem c
+      { core := { sL.core with arena := ar', rsns := rsns', first_reducible := fred' },
+        scratch := sc' } ⋆ R) mM) :
     M6PostMoveInv c F0 F_cur s R start dst false new_unit () mM := by
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hu := hlikeL.unchanged
   have hcr := move_red_end_compact_and_rsn hwPre hcmpL hcmpL_fr hlenL.core_ok.arena_len_arr har'
     hrs' hfr_lt hdst_cap hfr_in hmvE hmv' hpre' hblk' hrmE (fun hp => hrmk.get (hpre.cl.symm ▸ hp))
     (hu.1.trans hpre.cv.symm) hwPre.trail_lits_lt hrsns'
-  have hcmp_cr : CompactPrefixOk c F_cur s { sL.core with arena := ar', rsns := rsns', first_reducible := fred' } dst.toNat :=
+  have hcmp_cr : CompactPrefixOk c F_cur s
+      { sL.core with arena := ar', rsns := rsns', first_reducible := fred' } dst.toNat :=
     ⟨{ len_ok := hcr.1.1.len_ok, refs_wf := hcr.1.1.refs_wf, shrk_term := hcr.1.1.shrk_term,
        lits_lt := hcr.1.1.lits_lt, entails := hcr.1.1.entails }, hcr.1.2.1, hcr.1.2.2⟩
-  have hfrM := m6_first_red_mem_prefix hcmpL_fr hcmp_cr hlenL.core_ok.arena_len_arr har' hfr_lt hdst_cap hpre' hfr_in
-  have hstM_in := m6_start_in_post_move (kM := { sL.core with arena := ar', rsns := rsns', first_reducible := fred' })
+  have hfrM :=
+    m6_first_red_mem_prefix hcmpL_fr hcmp_cr hlenL.core_ok.arena_len_arr har' hfr_lt hdst_cap hpre'
+      hfr_in
+  have hstM_in := m6_start_in_post_move
+    (kM := { sL.core with arena := ar', rsns := rsns', first_reducible := fred' })
     hcmpL_fr hlenL.core_ok.arena_len_arr har' rfl hdst_cap hfr_lt hfr_st hpre' hstL_in hfrM
   exact m6_post_move_shared hwPre hdk hlikeL hlenL hst_dst (by rw [← hu.2.1]; omega) hdst_cap
-    hpre har' hrs' hsc'_len hsc'_el hsc'_ws1 hsc'_ws2 (fun i hi => hpre' i (Nat.lt_of_lt_of_le hi hfr_st))
+    hpre har' hrs' hsc'_len hsc'_el hsc'_ws1 hsc'_ws2 (fun i hi =>
+      hpre' i (Nat.lt_of_lt_of_le hi hfr_st))
     hcmpL_st hcr.1 hlayL hltL hstart0 hwE hunit hpos_eqs hcr.2
     (fun hcl0 idx hidx => by
       have htl := hwE.trail_lits_lt idx hidx; dsimp only at htl
-      have hv : (sL.core.trl[idx]?.getD 0#32).toNat / 2 < sL.core.cur_vars := Nat.div_lt_of_lt_mul htl
+      have hv : (sL.core.trl[idx]?.getD 0#32).toNat / 2 < sL.core.cur_vars :=
+        Nat.div_lt_of_lt_mul htl
       have hff := hwE.level0_rsn_none idx hidx (by
         have hlv := hwE.lvl_le idx hidx
-        exact Nat.eq_zero_of_le_zero (by rwa [show ({ sL.core with arena_len := dst.toNat } : FullCoreState).cur_level = 0 from hu.2.2.1.trans hcl0] at hlv))
+        exact Nat.eq_zero_of_le_zero (by
+            rwa [show ({ sL.core with arena_len := dst.toNat } : FullCoreState).cur_level = 0 from
+            hu.2.2.1.trans hcl0] at hlv))
       dsimp only at hff
       have hsp := hrsns' _ hv; dsimp only at hsp; rw [hff] at hsp
       split at hsp
@@ -982,9 +1032,14 @@ theorem m6_move_red_post_end {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
         have := hcond.2.1; change (0xFFFFFFFF#32).toNat < dst.toNat at this; simp at this; omega
       · exact hsp)
     (fun hst => by
-      let k1 : FullCoreState := { sL.core with arena := ar', rsns := rsns', first_reducible := fred', arena_len := dst.toNat }
-      let k2 : FullCoreState := { sL.core with arena := ar', rsns := rsns', first_reducible := first_red, arena_len := dst.toNat }
-      exact (congrArg (start ∈ ·) (fullArenaClauseRefsCore_congr (k1 := k1) (k2 := k2) rfl (fun _ _ => rfl))).mp (hstM_in hst))
+      let k1 : FullCoreState :=
+        { sL.core with
+          arena := ar', rsns := rsns', first_reducible := fred', arena_len := dst.toNat }
+      let k2 : FullCoreState :=
+        { sL.core with
+          arena := ar', rsns := rsns', first_reducible := first_red, arena_len := dst.toNat }
+      exact (congrArg (start ∈ ·) (fullArenaClauseRefsCore_congr (k1 := k1) (k2 :=
+        k2) rfl (fun _ _ => rfl))).mp (hstM_in hst))
     (fun h => by cases h) hmM
 
 abbrev m6PostState (sM : FullState) (dst ni nr : BitVec 64)

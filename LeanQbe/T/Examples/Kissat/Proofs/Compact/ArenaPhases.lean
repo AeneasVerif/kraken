@@ -721,6 +721,11 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
                     List.getElem?_set_self (by omega), Option.getD_some]; exact hclear.2
                 · dsimp only [arW]
+                  rw [List.getElem?_set_ne (by
+                      omega), List.getElem?_set_self (by simp [harI_len]; omega),
+                    Option.getD_some]
+                  rfl
+                · dsimp only [arW]
                   rw [List.getElem?_set_self (by simp [harI_len]; omega), Option.getD_some]
                 · intro j hj; dsimp only [arW]
                   rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),

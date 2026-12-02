@@ -566,7 +566,8 @@ public theorem tr_lit_post_wp {Γ : Env}
                         ftactic =>
                           exact hJq (end_v - red, h_ci, vs_ci) mc
                             ⟨Nat.le_refl _, hq_le, hci.base, hsl_c, hpeq_c, hcx_ci, hmc⟩
-                    · intro Jq ⟨q_s, h_s, vs_s⟩ ms ⟨hq_ge2, hq_le2, hb_s, hsl_s, hpeq_s, hcx_s, hms⟩ ihq
+                    · intro Jq ⟨q_s, h_s, vs_s⟩ ms ⟨hq_ge2, hq_le2, hb_s, hsl_s, hpeq_s, hcx_s,
+                        hms⟩ ihq
                       rw [Blocks.get_here]
                       have hqs_bv : (BitVec.ofNat 64 q_s).toNat = q_s := by grind (instances := 0)
                       have hsrc_s : src.toNat < 2 * h_s.cur_vars.toNat := by
@@ -612,13 +613,16 @@ public theorem tr_lit_post_wp {Γ : Env}
                                   (vs_s.watch_stk.set q_s 0xFFFFFFFF#32)) _
                                   (by dsimp only; omega)
                                   ⟨by omega, by omega, hb_s', by rwa [Nat.sub_right_comm],
-                                    by have hsub_rc : end_v - off - red = end_v - red - off := by omega
+                                    by have hsub_rc : end_v - off - red = end_v - red - off := by
+                                         omega
                                        have hp_s'' : arenaWatchLargePairs
                                            (vs_s.watch_stk.set q_s 0xFFFFFFFF#32) off
                                            (end_v - red - off) =
-                                         arenaWatchLargePairs vs_s.watch_stk off (end_v - red - off) :=
+                                         arenaWatchLargePairs vs_s.watch_stk off
+                                           (end_v - red - off) :=
                                          hp_s'
-                                       change arenaWatchLargePairs (vs_s.watch_stk.set q_s 0xFFFFFFFF#32)
+                                       change arenaWatchLargePairs
+                                         (vs_s.watch_stk.set q_s 0xFFFFFFFF#32)
                                          off (end_v - off - red) = _
                                        rw [hsub_rc, hp_s'', ← hsub_rc]; exact hpeq_s,
                                     hcx_s', by

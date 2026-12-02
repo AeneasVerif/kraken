@@ -198,7 +198,8 @@ private theorem enterDense_implies_call {Γ : Env}
   exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
     (fun hok => probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hcl0' (hnz hok))
-    (fun hok => probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok))
+    (fun hok =>
+      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok))
     hm_all
 
 private theorem enterDenseEx_implies_call {Γ : Env}
@@ -225,7 +226,8 @@ private theorem enterDenseEx_implies_call {Γ : Env}
   exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
     (fun hok => probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hcl0' (hnz hok))
-    (fun hok => probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok))
+    (fun hok =>
+      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok))
     hm_all
 
 private theorem fwdRoundtrip_implies_with {Γ : Env}

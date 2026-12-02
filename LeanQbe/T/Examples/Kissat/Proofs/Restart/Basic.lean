@@ -158,7 +158,8 @@ public theorem coreWitness_congr_scratch {F0 : CNF Nat} {F_cur : List (List Nat)
     reason_inv := fun idx hidx => by
       rw [hte] at hidx; rw [hcv, hal, har, htrl, hlvl, hrsn]; exact hw.reason_inv idx hidx
     reason_lit_mem := fun idx hidx => by
-      rw [hte] at hidx; rw [htrl, hrsn, har]; exact hw.reason_lit_mem idx hidx }
+      rw [hte] at hidx; rw [htrl, hrsn, har]; exact hw.reason_lit_mem idx hidx
+    srch_ok := by rw [hal, har]; exact hw.srch_ok }
 
 /-! ## 2. `restartingHdr`, `restartHdr`, and `backtrackHdr` Transitions -/
 

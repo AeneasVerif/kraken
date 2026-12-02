@@ -42,7 +42,8 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. BitVec Header & Arithmetic Helpers -/
 
-theorem bv32_lt_highbit_iff (w : BitVec 32) : w.toNat < 0x80000000 ↔ (w &&& 0x80000000#32) = 0#32 := by
+theorem bv32_lt_highbit_iff (w : BitVec 32) : w.toNat < 0x80000000 ↔
+    (w &&& 0x80000000#32) = 0#32 := by
   have hw := w.isLt
   have hd := Nat.and_div_two_pow (a := w.toNat) (b := 0x80000000) (n := 31)
   have hr := Nat.and_mod_two_pow (a := w.toNat) (b := 0x80000000) (n := 31)
@@ -51,7 +52,8 @@ theorem bv32_lt_highbit_iff (w : BitVec 32) : w.toNat < 0x80000000 ↔ (w &&& 0x
   have heq : w.toNat &&& 0x80000000 = 2 ^ 31 * ((w.toNat / 2 ^ 31) &&& 1) := by
     have hsplit := Nat.div_add_mod (w.toNat &&& 0x80000000) (2 ^ 31)
     rw [hd, hr, Nat.add_zero] at hsplit; exact hsplit.symm
-  have hand_toNat : (w &&& 0x80000000#32).toNat = w.toNat &&& 0x80000000 := by rw [BitVec.toNat_and]; rfl
+  have hand_toNat : (w &&& 0x80000000#32).toNat = w.toNat &&& 0x80000000 := by
+    rw [BitVec.toNat_and]; rfl
   constructor <;> intro h
   · apply BitVec.eq_of_toNat_eq; have hq : w.toNat / 2 ^ 31 = 0 := by omega
     rw [hand_toNat, heq, hq]; rfl
@@ -71,13 +73,16 @@ theorem bv32_mask_pres_of_disj {w m bits upd : BitVec 32}
     (((w &&& ~~~m) ||| upd) &&& bits) = (w &&& bits) := by
   apply BitVec.eq_of_getElem_eq; intro k hk
   have hmk := congrArg (·[k]) hm; have huk := congrArg (·[k]) hu
-  simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_not, BitVec.getElem_zero] at hmk huk ⊢
-  cases hwk : w[k] <;> cases hbk : bits[k] <;> cases hmk' : m[k] <;> cases huk' : upd[k] <;> simp_all
+  simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_not,
+    BitVec.getElem_zero] at hmk huk ⊢
+  cases hwk : w[k] <;> cases hbk : bits[k] <;> cases hmk' : m[k] <;> cases huk' : upd[k] <;>
+    simp_all
 
 theorem bv32_or_pres_of_disj {w upd bits : BitVec 32} (hu : upd &&& bits = 0#32) :
     ((w ||| upd) &&& bits) = (w &&& bits) := by
   apply BitVec.eq_of_getElem_eq; intro k hk
-  have huk := congrArg (·[k]) hu; simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_zero] at huk ⊢
+  have huk := congrArg (·[k]) hu
+  simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_zero] at huk ⊢
   cases hwk : w[k] <;> cases hbk : bits[k] <;> cases huk' : upd[k] <;> simp_all
 
 theorem bv32_bit21_or_pres (w : BitVec 32) :
@@ -94,24 +99,31 @@ theorem bv32_bit19_or_pres (w : BitVec 32) :
     ((w ||| 0x00080000#32) &&& 0x00200000#32) = (w &&& 0x00200000#32) ∧
     ((w ||| 0x00080000#32) &&& 0x00800000#32) = (w &&& 0x00800000#32) ∧
     ((w ||| 0x00080000#32) &&& 0x00080000#32) ≠ 0#32 :=
-  ⟨bv32_or_pres_of_disj (by decide), bv32_or_pres_of_disj (by decide), bv32_or_pres_of_disj (by decide),
+  ⟨bv32_or_pres_of_disj (by
+      decide), bv32_or_pres_of_disj (by decide), bv32_or_pres_of_disj (by decide),
    bv32_or_pres_of_disj (by decide), fun h => by have h19 := congrArg (·[19]) h; revert h19; simp⟩
 
 theorem bv32_usage_upd_pres (w u : BitVec 32) :
     let w' := (w &&& ~~~0x03000000#32) ||| ((u &&& 3#32) <<< 24)
-    (w' &&& 0x0007FFFF#32) = (w &&& 0x0007FFFF#32) ∧ (w' &&& 0x00080000#32) = (w &&& 0x00080000#32) ∧
-    (w' &&& 0x00100000#32) = (w &&& 0x00100000#32) ∧ (w' &&& 0x00200000#32) = (w &&& 0x00200000#32) ∧
+    (w' &&& 0x0007FFFF#32) = (w &&& 0x0007FFFF#32) ∧
+      (w' &&& 0x00080000#32) = (w &&& 0x00080000#32) ∧
+    (w' &&& 0x00100000#32) = (w &&& 0x00100000#32) ∧
+      (w' &&& 0x00200000#32) = (w &&& 0x00200000#32) ∧
     (w' &&& 0x00800000#32) = (w &&& 0x00800000#32) := by
   have hlt : (u &&& 3#32).toNat < 4 := by
-    rw [BitVec.toNat_and, show (3#32).toNat = 3 from rfl]; exact Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
+    rw [BitVec.toNat_and, show (3#32).toNat = 3 from rfl]
+    exact Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
   have hu3 : u &&& 3#32 = 0#32 ∨ u &&& 3#32 = 1#32 ∨ u &&& 3#32 = 2#32 ∨ u &&& 3#32 = 3#32 := by
     match hn : (u &&& 3#32).toNat with
-    | 0 => exact Or.inl (BitVec.eq_of_toNat_eq hn) | 1 => exact Or.inr (Or.inl (BitVec.eq_of_toNat_eq hn))
+    | 0 => exact Or.inl (BitVec.eq_of_toNat_eq hn) | 1 =>
+        exact Or.inr (Or.inl (BitVec.eq_of_toNat_eq hn))
     | 2 => exact Or.inr (Or.inr (Or.inl (BitVec.eq_of_toNat_eq hn)))
     | 3 => exact Or.inr (Or.inr (Or.inr (BitVec.eq_of_toNat_eq hn))) | _ + 4 => omega
-  have hu : ((u &&& 3#32) <<< 24) &&& ~~~0x03000000#32 = 0#32 := by rcases hu3 with h | h | h | h <;> rw [h] <;> decide
+  have hu : ((u &&& 3#32) <<< 24) &&& ~~~0x03000000#32 = 0#32 := by
+    rcases hu3 with h | h | h | h <;> rw [h] <;> decide
   exact ⟨bv32_mask_pres_of_disj (by decide) hu, bv32_mask_pres_of_disj (by decide) hu,
-    bv32_mask_pres_of_disj (by decide) hu, bv32_mask_pres_of_disj (by decide) hu, bv32_mask_pres_of_disj (by decide) hu⟩
+    bv32_mask_pres_of_disj (by
+        decide) hu, bv32_mask_pres_of_disj (by decide) hu, bv32_mask_pres_of_disj (by decide) hu⟩
 
 /-! ## 2. `FullWitnessInv`, `FullReasonsMarked`, & `FullSparseInvW` Preservation -/
 
@@ -155,7 +167,8 @@ theorem markGarb_preserves_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hrefs ▸ hr)
     reason_inv := fun idx hidx hne => by
       have hrs := hw.reason_inv idx hidx hne; dsimp only [k'] at hrs ⊢
-      by_cases hb : (k.rsns[(k.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
+      by_cases hb :
+        (k.rsns[(k.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
       · rw [ite_eq_left hb] at hrs ⊢; exact hrs
       · have hlg' := Classical.byContradiction fun hn => hb hn
         rw [ite_eq_right hb] at hrs ⊢
@@ -372,15 +385,18 @@ theorem setHdrKeep_preserves_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
       dsimp only [k'] at h34 ⊢; rw [h34.1, h34.2]; exact h3 hoom hng⟩
     reason_inv := fun idx hidx hne => by
       have hrs := hw.reason_inv idx hidx hne; dsimp only [k'] at hrs ⊢
-      by_cases hb : (k.rsns[(k.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
+      by_cases hb :
+        (k.rsns[(k.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
       · rw [ite_eq_left hb] at hrs ⊢; exact hrs
       · rw [ite_eq_right hb] at hrs ⊢; have hc := hcl_eq _ hrs.1
         exact ⟨hrefs ▸ hrs.1, hc.2.1.trans hrs.2.1, fun q hq => hrs.2.2 q (hc.2.2 ▸ hq)⟩
     reason_lit_mem := fun idx hidx hne hlg => by
       have hrs := hw.reason_inv idx hidx hne
-      have hb : ¬ (k.rsns[(k.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 :=
+      have hb : ¬ (k.rsns[(k.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32)
+        ≠ 0#32 :=
         fun h => absurd hlg h
-      rw [ite_eq_right hb] at hrs; exact (hcl_eq _ hrs.1).2.2 ▸ hw.reason_lit_mem idx hidx hne hlg }⟩
+      rw [ite_eq_right hb] at hrs
+      exact (hcl_eq _ hrs.1).2.2 ▸ hw.reason_lit_mem idx hidx hne hlg }⟩
 
 theorem setHdrKeep_sparseInvW {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hsp : FullSparseInvW c F0 F_cur s)

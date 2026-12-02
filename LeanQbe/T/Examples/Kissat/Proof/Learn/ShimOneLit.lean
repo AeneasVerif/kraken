@@ -405,11 +405,13 @@ public theorem ol_adapt_unw {Γ : Env} (c : FullCfg) (s_init : FullState)
   have hws_eq : s.core.wstk = vs.watch_stk := hin .watch_stk (by decide)
   have hsub_n : ∀ l < 2 * h.cur_vars.toNat,
       (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)).Sublist
-        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l)) := by
+        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l)) :=
+          by
     intro l hl
     have h0 := hsub hdm_s F_cur hwat_s l (by rw [hcv]; exact hl)
     rw [← watchLargePairs_eq_arena, ← watchLargePairs_eq_arena, ← hwv_eq, ← hws_eq]
-    simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using h0
+    simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff,
+      watchSize] using h0
   have hnot_n : lit.toNat < 2 * h.cur_vars.toNat → (cref &&& 0xC0000000#32) = 0#32 →
       ((arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec lit.toNat)
           (watchSize vs.watch_vec lit.toNat)).map (·.2.toNat)).Nodup →
@@ -419,11 +421,14 @@ public theorem ol_adapt_unw {Γ : Env} (c : FullCfg) (s_init : FullState)
     have hnd' : ((watchLargePairs s.core.wstk (fullWatchOff s lit.toNat)
         (fullWatchSize s lit.toNat)).map (·.2.toNat)).Nodup := by
       rw [watchLargePairs_eq_arena]
-      simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize,
+      simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff,
+        watchSize,
         hwv_eq, hws_eq] using hnd
-    have hmem' : pr ∈ watchLargePairs wstk' (fullWatchOff s' lit.toNat) (fullWatchSize s' lit.toNat) := by
+    have hmem' : pr ∈ watchLargePairs wstk' (fullWatchOff s' lit.toNat)
+      (fullWatchSize s' lit.toNat) := by
       rw [watchLargePairs_eq_arena]
-      simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hmem
+      simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff,
+        watchSize] using hmem
     exact hnot (by rw [hcv]; exact hlt) hcr hdm_s F_cur hwat_s hnd' pr hmem'
   exact hQ wvec' wstk' wu' m' (by rw [hmv_h]; exact hlen'.core_ok.wvec_len)
     (by rw [hwc_h]; exact hlen'.core_ok.wstk_len_arr) hlay_n hsw_n hsub_n hnot_n
