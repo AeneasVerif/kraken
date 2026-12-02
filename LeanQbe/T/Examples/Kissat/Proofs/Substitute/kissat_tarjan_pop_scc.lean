@@ -238,10 +238,8 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
         ?_ ?_ ?_
       · rintro _ ⟨k, min_l, ⟨⟩⟩ mb ⟨rfl, hk_eq, hmin_lt, hmin_eq⟩
         rw [Blocks.get_here]; dsimp only
-        have hmin_ne_ff : min_l ≠ 0xFFFFFFFF#32 := fun heq => by
-          rw [heq] at hmin_lt; revert hmin_lt; simp; omega
-        have hk_ofNat : k = BitVec.ofNat 64 k0 :=
-          BitVec.eq_of_toNat_eq (by rw [hk_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+        have hmin_ne_ff : min_l ≠ 0xFFFFFFFF#32 := by grind
+        have hk_ofNat : k = BitVec.ofNat 64 k0 := BitVec.eq_of_toNat_eq (by grind)
         sym =>
           fsteps_nogrp
           ftactic =>

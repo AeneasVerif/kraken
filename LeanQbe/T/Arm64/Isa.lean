@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Arm64.Isel
+public import LeanQbe.T.Arm64.IselPair
 public import LeanQbe.T.Arm64.Frame
 public import LeanQbe.T.Legal
 
@@ -55,6 +56,7 @@ def armSupportsCmpMem : Ty → Bool
   supportsAddrZextIdx := armSupportsAddrIdx
   supportsCmpMem := armSupportsCmpMem
   supportsCmpMemZextIdx := armSupportsCmpMem
+  postPair? := some pairDirs
 
 /-- AArch64 scalar legalization capability record (`LegalTarget.aarch64`, no vectors/floats). -/
 def armLegalTarget : LegalTarget := LegalTarget.aarch64

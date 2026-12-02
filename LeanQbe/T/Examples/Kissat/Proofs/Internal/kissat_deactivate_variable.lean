@@ -81,35 +81,17 @@ private theorem q4_assoc (h1 : FullHdr) (qsi qss qf ql : BitVec 64) :
     ((((h1.set_q_search_idx qsi).set_q_search_stamp qss).set_q_first qf).set_q_last ql) =
       ((((h1.set_q_search_idx qsi).set_q_search_stamp qss).set_q_first qf).set_q_last ql) := rfl
 
-private theorem zext32_toNat (v : BitVec 32) : (BitVec.setWidth 64 v).toNat = v.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans v.isLt (by decide))]
+private theorem zext32_toNat (v : BitVec 32) : (BitVec.setWidth 64 v).toNat = v.toNat := by grind
 
 private theorem bv64_zext_mul4_div4 (v : BitVec 32) :
-    (BitVec.setWidth 64 v * 4#64).toNat / 4 = v.toNat := by
-  have hv := zext32_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  rw [BitVec.toNat_mul, hv, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega : v.toNat * 4 < 2 ^ 64)]
-  omega
+    (BitVec.setWidth 64 v * 4#64).toNat / 4 = v.toNat := by grind
 
 private theorem bv64_zext_shl1_div1 (v : BitVec 32) :
-    (BitVec.setWidth 64 v <<< (1 : Nat)).toNat / 1 = 2 * v.toNat := by
-  have hv := zext32_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  rw [Nat.div_one, BitVec.toNat_shiftLeft, hv, Nat.shiftLeft_eq,
-    Nat.mod_eq_of_lt (by omega : v.toNat * 2 ^ 1 < 2 ^ 64)]
-  omega
+    (BitVec.setWidth 64 v <<< (1 : Nat)).toNat / 1 = 2 * v.toNat := by grind
 
 private theorem bv64_sub1_mul4_div4 {n cv : BitVec 64}
     (hcv32 : cv.toNat < 2 ^ 32) (hpos : 0 < n.toNat) (hle : n.toNat ≤ cv.toNat) :
-    ((n - 1#64) * 4#64).toNat / 4 = n.toNat - 1 := by
-  have hsub : (n - 1#64).toNat = n.toNat - 1 := by
-    rw [BitVec.toNat_sub, show (1#64 : BitVec 64).toNat = 1 from rfl]
-    have h1 : 2 ^ 64 - 1 + n.toNat = (n.toNat - 1) + 2 ^ 64 := by omega
-    rw [h1, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_mul, hsub, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega : (n.toNat - 1) * 4 < 2 ^ 64)]
-  omega
+    ((n - 1#64) * 4#64).toNat / 4 = n.toNat - 1 := by grind
 
 private def deactStage1Mem (p : BitVec 64) (h : FullHdr) (vals : List (BitVec 8))
     (fl : List (BitVec 32)) : Mem 64 → Prop :=
@@ -452,12 +434,7 @@ public theorem kissat_deactivate_variable_wp_gen (Γ : Env)
                                     · ftactic =>
                                         let last__ :=
                                           hp[((h2.heap_len - 1#64) * 4#64).toNat / 4]
-                                        have hlast_lt : last__.toNat < h.cur_vars.toNat := by
-                                          have hl32 := last__.isLt
-                                          dsimp only [last__] at hl32 ⊢
-                                          simp only [BitVec.toNat_mul, BitVec.toNat_sub,
-                                            BitVec.toNat_ofNat] at *
-                                          omega
+                                        have hlast_lt : last__.toNat < h.cur_vars.toNat := by grind
                                         have hlast_m4 := bv64_zext_mul4_div4 last__
                                         have hlast_lt_ps : last__.toNat <
                                             (ps.set v.toNat 0xFFFFFFFF#32).length := by
@@ -699,22 +676,8 @@ public theorem kissat_deactivate_variable_wp_gen (Γ : Env)
                                   · intro Js hJs
                                     sym =>
                                       fsteps_nogrp
-                                      · ftactic =>
-                                          have := qn[v.toNat].isLt
-                                          have heq : qp[v.toNat] =
-                                              if (BitVec.setWidth 64 qn[v.toNat]).ult h1.cur_vars
-                                              then qn[v.toNat] else qp[v.toNat] := by
-                                            rw [h1_cv, BitVec.ult, zext32_toNat,
-                                              decide_eq_false (by omega)]; rfl
-                                          exact ⟨heq, hmq⟩
-                                      · ftactic =>
-                                          have := qn[v.toNat].isLt
-                                          have heq : qn[v.toNat] =
-                                              if (BitVec.setWidth 64 qn[v.toNat]).ult h1.cur_vars
-                                              then qn[v.toNat] else qp[v.toNat] := by
-                                            rw [h1_cv, BitVec.ult, zext32_toNat,
-                                              decide_eq_true (by omega)]; rfl
-                                          exact ⟨heq, hmq⟩
+                                      all_goals ftactic =>
+                                        exact ⟨by grind [BitVec.ult], hmq⟩
                               · ftactic =>
                                   refine ⟨h1, h1.q_search_idx, h1.q_search_stamp,
                                     ⟨by cases h1; rfl⟩, hmq⟩

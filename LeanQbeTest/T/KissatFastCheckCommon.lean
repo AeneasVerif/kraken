@@ -76,7 +76,7 @@ private def compileFlatOne (I : Isa) (lt : LegalTarget)
   let hints := Spill.hints I mf.toFn
   let dirs ←
     match Rega.lowerFlatFn I hints ext mf with
-    | .ok c => .ok c
+    | .ok c => .ok (I.postPair c)
     | .error e => .error s!"{mf.name}: {e}"
   let labels := dirs.filterMap dirLabel
   let byteCount := dirs.foldl (fun acc d => acc + dirSize d) 0

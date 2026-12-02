@@ -30,57 +30,36 @@ public theorem bv32_lshr1_toNat (lit : BitVec 32) : (lit >>> 1#32).toNat = lit.t
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 public theorem bv32_zext64_lshr1_toNat (lit : BitVec 32) :
-    ((lit >>> 1#32).setWidth 64).toNat = lit.toNat / 2 := by
-  have hlt : (lit >>> 1#32).toNat < 2 ^ 64 := Nat.lt_trans (lit >>> 1#32).isLt (by decide)
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt, bv32_lshr1_toNat]
+    ((lit >>> 1#32).setWidth 64).toNat = lit.toNat / 2 := by grind
 
-public theorem bv64_zext32_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  have hlt : x.toNat < 2 ^ 64 := Nat.lt_trans x.isLt (by decide)
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt]
+public theorem bv64_zext32_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by grind
 
 public theorem bv32_trunc64_eq_ofNat (x : BitVec 64) :
-    x.setWidth 32 = BitVec.ofNat 32 x.toNat := by
-  apply BitVec.eq_of_toNat_eq; simp
+    x.setWidth 32 = BitVec.ofNat 32 x.toNat := by grind
 
 public theorem bv32_trunc64_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
+    (x.setWidth 32).toNat = x.toNat := by grind
 
 public theorem bv32_xor1_toNat (lit : BitVec 32) : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by
   simp
 
 public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
-  rw [show l / 2 = l >>> 1 from (Nat.shiftRight_eq_div_pow l 1).symm,
-      show (l ^^^ 1) / 2 = (l ^^^ 1) >>> 1 from (Nat.shiftRight_eq_div_pow (l ^^^ 1) 1).symm]
-  apply Nat.eq_of_testBit_eq; intro k
-  have hpow : 1 < 2 ^ (1 + k) := Nat.one_lt_two_pow (by omega)
-  have hb : Nat.testBit 1 (1 + k) = false := by
-    simp [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hpow]
-  simp [Nat.testBit_shiftRight, Nat.testBit_xor, hb]
+  apply Nat.eq_of_testBit_eq; intro k; grind
 
 public theorem nat_xor1_lt {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
   have h := nat_xor1_div2 l; omega
 
 public theorem nat_ne_xor1 (l : Nat) : l ≠ l ^^^ 1 := by
-  intro h
-  have := congrArg (·.testBit 0) h
-  simp at this; omega
+  intro h; have := congrArg (·.testBit 0) h; grind
 
 public theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  simp only [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt hx
+    (x + 1#64).toNat = x.toNat + 1 := by grind
 
 public theorem bv64_sub1_toNat {x : BitVec 64} (hx : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  have hlt := x.isLt
-  rw [BitVec.toNat_sub, show (1#64 : BitVec 64).toNat = 1 from rfl]
-  rw [show 2 ^ 64 - 1 + x.toNat = (x.toNat - 1) + 2 ^ 64 by omega]
-  simp [Nat.mod_eq_of_lt (by omega : x.toNat - 1 < 2 ^ 64)]
+    (x - 1#64).toNat = x.toNat - 1 := by grind
 
 public theorem bv64_shl1_toNat {k : BitVec 64} (hk : 2 * k.toNat < 2 ^ 64) :
-    (k <<< 1#64).toNat = 2 * k.toNat := by
-  simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt hk, Nat.mul_comm]
+    (k <<< 1#64).toNat = 2 * k.toNat := by grind
 
 public theorem bv64_ult_iff_lt (a b : BitVec 64) : a.ult b = true ↔ a.toNat < b.toNat := by
   simp [BitVec.ult]
@@ -291,8 +270,7 @@ private theorem btKept_vals_iff {h : FullHdr} {vals vals' : List (BitVec 8)}
   have htake_filt : List.take te'.toNat trl' =
       List.filter (fun lit => decide ((lvl[lit.toNat / 2]?.getD 0#32).toNat ≤ target_lvl))
         (List.take h.trail_end.toNat trl) := htake_eq.trans hfilt
-  have hofnat_lt : ∀ l < 2 * h.cur_vars.toNat, (BitVec.ofNat 32 l).toNat = l := fun l hl => by
-    simp [Nat.mod_eq_of_lt (by omega : l < 2 ^ 32)]
+  have hofnat_lt : ∀ l < 2 * h.cur_vars.toNat, (BitVec.ofNat 32 l).toNat = l := by grind
   have hmem_filt : ∀ l < 2 * h.cur_vars.toNat,
       (∃ i < te'.toNat, (trl'[i]?.getD 0#32).toNat = l) ↔
         (lvl[l / 2]?.getD 0#32).toNat ≤ target_lvl ∧

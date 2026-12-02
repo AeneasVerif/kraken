@@ -61,11 +61,8 @@ public theorem kissat_match_ternary_clause_fallback_wp (Γ : Env) :
           fsteps_nogrp
           · ftactic => (
               have hj_lt : j.toNat < opp_n.toNat := by assumption
-              have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              have hoj_eq : (opp_off + j).toNat = opp_off.toNat + j.toNat := by
-                rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+              have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
+              have hoj_eq : (opp_off + j).toNat = opp_off.toNat + j.toNat := by grind
               have hoj_lt : opp_off.toNat + j.toNat < scr.length := by omega
               sym =>
                 fsteps_nogrp
@@ -207,11 +204,7 @@ public theorem kissat_match_ternary_clause_fallback_wp (Γ : Env) :
                                         gateClauseOk_lit_lt hcl_w (i := k) (by omega)
                                       have hwk_idx :
                                           ((w.setWidth 64 + 3#64 + k.setWidth 64) *
-                                            4#64).toNat / 4 = w.toNat + 3 + k.toNat := by
-                                        have := w.isLt; have := k.isLt
-                                        simp only [BitVec.toNat_mul, BitVec.toNat_add,
-                                          zext32_toNat, BitVec.toNat_ofNat]
-                                        omega
+                                            4#64).toNat / 4 = w.toNat + 3 + k.toNat := by grind
                                       have hwk_ar :
                                           ((w.setWidth 64 + 3#64 + k.setWidth 64) *
                                             4#64).toNat / 4 < ar.length := by
@@ -221,10 +214,7 @@ public theorem kissat_match_ternary_clause_fallback_wp (Γ : Env) :
                                             4#64).toNat / 4]'hwk_ar).toNat < vals.length := by
                                         rw [getElem_congr hwk_idx hwk_ar hwk_lt]; omega
                                       dsimp only [w] at hwk_lt hl_lt hwk_idx hwk_ar hl_v
-                                      have hk1 : (k + 1#32).toNat = k.toNat + 1 := by
-                                        rw [BitVec.toNat_add,
-                                          show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                          Nat.mod_eq_of_lt (by have := sz.isLt; omega)]
+                                      have hk1 : (k + 1#32).toNat = k.toNat + 1 := by grind
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic => exact rfl

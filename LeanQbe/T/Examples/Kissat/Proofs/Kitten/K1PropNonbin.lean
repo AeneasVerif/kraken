@@ -173,9 +173,7 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hoff_nat : off.toNat = kittenClauseOff ks1 (w1.toNat / 2) := by rw [hoff_eq]; rfl
   have hsz_ge : 2 ≤ kittenClauseSize ks1 (w1.toNat / 2) := by omega
   have hslot_lt : w1.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
-  have hslot_nat : slot.toNat = w1.toNat % 2 := by
-    rw [hslot_eq, BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 2 ^ 1 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
+  have hslot_nat : slot.toNat = w1.toNat % 2 := by rw [hslot_eq]; grind
   have hcap_s : off.toNat + slot.toNat < E.acap := by rw [hoff_nat, hslot_nat]; omega
   have hcap_r : off.toNat + ri.toNat < E.acap := by rw [hoff_nat]; omega
   have har_len : ks1.arena.length = E.acap := hsh.arena_len
@@ -240,16 +238,9 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
       have hprv_lt : prev1 ≠ 0xFFFFFFFF#32 → prev1.toNat < ks1.wnext.length := fun hp => by
         rcases hwc.prev_rel with ⟨_, hpf, _⟩ | ⟨_, u, _, hp_eq, hu_len, _⟩
         · exact absurd hpf hp
-        · rw [hsh.wnext_len] at hu_len ⊢
-          have hu32 : u < 2 ^ 32 := by omega
-          rw [hp_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hu32]; exact hu_len
-      have hshl_w : (w1 <<< 1#32).toNat = 2 * w1.toNat := by
-        rw [show (w1 <<< 1#32) = w1 <<< (1 : Nat) from rfl, BitVec.toNat_shiftLeft,
-          Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
-        omega
-      have hshl_w1 : (w1 <<< 1#32 + 1#32).toNat = 2 * w1.toNat + 1 := by
-        rw [BitVec.toNat_add, hshl_w, show (1#32 : BitVec 32).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
+        · rw [hsh.wnext_len] at hu_len ⊢; grind
+      have hshl_w : (w1 <<< 1#32).toNat = 2 * w1.toNat := by grind
+      have hshl_w1 : (w1 <<< 1#32 + 1#32).toNat = 2 * w1.toNat + 1 := by grind
       have hwl_eq : ks1.wnext.length = ks1.wblit.length := hsh.wnext_len.trans hsh.wblit_len.symm
       rw [k1p_pull7, k1p_pull7] at hm_ar
       generalize hRw :
@@ -584,13 +575,8 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
       prop_le := hsi.prop_le, te_eq := hsi.te_eq, un_eq := hsi.un_eq,
       te_ge := hsi.te_ge, old_trl := hsi.old_trl, new_trl := hsi.new_trl }
   have hwl_eq : ks1.wnext.length = ks1.wblit.length := hsh.wnext_len.trans hsh.wblit_len.symm
-  have hshl_w : (w1 <<< 1#32).toNat = 2 * w1.toNat := by
-    rw [show (w1 <<< 1#32) = w1 <<< (1 : Nat) from rfl, BitVec.toNat_shiftLeft,
-      Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hshl_w1 : (w1 <<< 1#32 + 1#32).toNat = 2 * w1.toNat + 1 := by
-    rw [BitVec.toNat_add, hshl_w, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hshl_w : (w1 <<< 1#32).toNat = 2 * w1.toNat := by grind
+  have hshl_w1 : (w1 <<< 1#32 + 1#32).toNat = 2 * w1.toNat + 1 := by grind
   have hw_wl_odd : (w1 <<< 1#32 + 1#32).toNat <
       (kittenInterleave ks1.wnext ks1.wblit).length := by
     rw [kittenInterleave_length hwl_eq, hshl_w1, hsh.wnext_len]; omega
@@ -622,17 +608,10 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
           ← hRw, ← k1p_pull7] at hm_w
         have hmW : K1PropMem E kPtr ks0 ksW Rfr m1 := hm_w
         have hprop1_le : (prop + 1#32).toNat ≤ te1.toNat := by
-          have hte_nv := hsi.inv.assign.trl_end_le
-          rw [hsi.te_eq] at hte_nv
-          have hte32 : prop.toNat + 1 < 2 ^ 32 := by omega
-          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt hte32]
-          omega
+          have := hsi.inv.assign.trl_end_le; rw [hsi.te_eq] at *; grind
         have hsiW1 : K1PropStateInv E P ks0 (prop + 1#32) te1 un1 ksW :=
           { hsiW with prop_le := by rw [hsiW.te_eq]; exact hprop1_le }
-        have hcid_div : cid.toNat = w1.toNat / 2 := by
-          rw [hcid_eq, show (w1 >>> (1 : BitVec 32)) = w1 >>> (1 : Nat) from rfl,
-            BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+        have hcid_div : cid.toNat = w1.toNat / 2 := by rw [hcid_eq]; grind
         have hcid_nc : cid.toNat < ksW.nc.toNat := by rw [hcid_div]; exact hw0_nc
         have hcid_ne : cid ≠ 0xFFFFFFFF#32 := by
           intro h
@@ -677,9 +656,7 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
                 have hov_0 : ov = 0#8 := by
                   have hc0 : BitVec.setWidth 32 ov = BitVec.ofNat 32 0 := by assumption
                   exact k1_u8_of_sw32 (by decide) hc0
-                have hcid_div : cid.toNat = w1.toNat / 2 := by
-                  rw [hcid_eq, show (w1 >>> (1 : BitVec 32)) = w1 >>> (1 : Nat) from rfl,
-                    BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+                have hcid_div : cid.toNat = w1.toNat / 2 := by rw [hcid_eq]; grind
                 have hcid_ne : cid ≠ 0xFFFFFFFF#32 := by
                   intro h
                   have hnc_w := hcl.nc_le
@@ -925,17 +902,11 @@ public theorem k1_prop_nonbin_load {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hwf_c := hcl.cl_wf _ hw0_nc
   have hal := hcl.alen_le; have hnv := hcl.nv_le; have hnc := hcl.nc_le
   have hw_bn : BitVec.ofNat 32 w1.toNat = w1 := by simp
-  have hdiv2 : (BitVec.ofNat 32 w1.toNat >>> (1 : Nat)).toNat = w1.toNat / 2 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega)]
-  have hmod2 : (BitVec.ofNat 32 w1.toNat &&& 1#32).toNat = w1.toNat % 2 := by
-    rw [hw_bn, BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 2 ^ 1 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
+  have hdiv2 : (BitVec.ofNat 32 w1.toNat >>> (1 : Nat)).toNat = w1.toNat / 2 := by grind
+  have hmod2 : (BitVec.ofNat 32 w1.toNat &&& 1#32).toNat = w1.toNat % 2 := by grind
   obtain ⟨har_ok, hother_nv, hother_mem, _, hslot_other_bv, _, _, _, har_other_eq⟩ :=
     k1_nonbin_setup hE hsi.inv hsi.mv_eq hw0_nc hdiv2 hmod2
-  have hcid_div : cid.toNat = w1.toNat / 2 := by
-    rw [hcid_eq, show (w1 >>> (1 : BitVec 32)) = w1 >>> (1 : Nat) from rfl,
-      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+  have hcid_div : cid.toNat = w1.toNat / 2 := by rw [hcid_eq]; grind
   have hcid_co : cid.toNat < ks1.clOff.length := by rw [hsh.clOff_len, hcid_div]; omega
   have hcid_cs : cid.toNat < ks1.clSz.length := by rw [hsh.clSz_len, hcid_div]; omega
   let off := ks1.clOff[w1.toNat / 2]?.getD 0#32
@@ -970,9 +941,7 @@ public theorem k1_prop_nonbin_load {Γ : Env} {Q : Post [i32]} {X : XPost}
       dsimp only [off]; rw [← hcid_div, List.getElem?_eq_getElem hcid_co, Option.getD_some]
     have h2 : ((w1 &&& 1#32) ^^^ 1#32) = BitVec.ofNat 32 (w1.toNat % 2 ^^^ 1) := by
       simpa [hw_bn] using hslot_other_bv
-    have h3 : (BitVec.ofNat 32 (w1.toNat % 2 ^^^ 1)).toNat = w1.toNat % 2 ^^^ 1 := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    rw [h1, h2, h3]; omega
+    rw [h1, h2]; grind
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1015,14 +984,8 @@ public theorem k1_prop_nonbin_load {Γ : Env} {Q : Post [i32]} {X : XPost}
               exact congrArg some (k1_u8_of_sw32 (by decide) hc1)
             have hwl_eq : ks1.wnext.length = ks1.wblit.length :=
               hsh.wnext_len.trans hsh.wblit_len.symm
-            have hshl_w : (w1 <<< 1#32).toNat = 2 * w1.toNat := by
-              rw [show (w1 <<< 1#32) = w1 <<< (1 : Nat) from rfl,
-                BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one,
-                Nat.mod_eq_of_lt (by omega)]
-              omega
-            have hshl_w1 : (w1 <<< 1#32 + 1#32).toNat = 2 * w1.toNat + 1 := by
-              rw [BitVec.toNat_add, hshl_w, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+            have hshl_w : (w1 <<< 1#32).toNat = 2 * w1.toNat := by grind
+            have hshl_w1 : (w1 <<< 1#32 + 1#32).toNat = 2 * w1.toNat + 1 := by grind
             have hw_wl_odd : (w1 <<< 1#32 + 1#32).toNat <
                 (kittenInterleave ks1.wnext ks1.wblit).length := by
               rw [kittenInterleave_length hwl_eq, hshl_w1, hsh.wnext_len]; omega

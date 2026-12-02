@@ -232,6 +232,14 @@ theorem bv32_setWidth64_shl_ofNat3_toNat (x : BitVec 32) :
     (BitVec.setWidth 64 x <<< BitVec.ofNat 64 3).toNat = 8 * x.toNat :=
   bv32_setWidth64_shl3_toNat x
 
+theorem bv64_shl1_nat_toNat (x : BitVec 64) :
+    (x <<< (1 : Nat)).toNat = (2 * x.toNat) % 2 ^ 64 := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
+
+theorem bv64_shl1_toNat (x : BitVec 64) :
+    (x <<< 1#64).toNat = (2 * x.toNat) % 2 ^ 64 := by
+  rw [BitVec.shiftLeft_eq', show (1#64).toNat = 1 from rfl]; exact bv64_shl1_nat_toNat x
+
 theorem bv64_shl2_nat_toNat (x : BitVec 64) :
     (x <<< (2 : Nat)).toNat = (4 * x.toNat) % 2 ^ 64 := by
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
@@ -248,6 +256,127 @@ theorem bv64_shl3_toNat (x : BitVec 64) :
     (x <<< 3#64).toNat = (8 * x.toNat) % 2 ^ 64 := by
   rw [BitVec.shiftLeft_eq']; exact bv64_shl3_nat_toNat x
 
+theorem bv64_mul4_toNat (k : BitVec 64) :
+    (k * 4#64).toNat = (4 * k.toNat) % 2 ^ 64 := by
+  rw [BitVec.toNat_mul, show (4#64).toNat = 4 from rfl, Nat.mul_comm]
+
+theorem bv64_mul4_left_toNat (k : BitVec 64) :
+    (4#64 * k).toNat = (4 * k.toNat) % 2 ^ 64 := by
+  rw [BitVec.mul_comm]; exact bv64_mul4_toNat k
+
+theorem bv64_mul_ofNat4_toNat (k : BitVec 64) :
+    (k * BitVec.ofNat 64 4).toNat = (4 * k.toNat) % 2 ^ 64 :=
+  bv64_mul4_toNat k
+
+theorem bv64_mul_ofNat4_left_toNat (k : BitVec 64) :
+    (BitVec.ofNat 64 4 * k).toNat = (4 * k.toNat) % 2 ^ 64 :=
+  bv64_mul4_left_toNat k
+
+theorem bv64_mul8_toNat (k : BitVec 64) :
+    (k * 8#64).toNat = (8 * k.toNat) % 2 ^ 64 := by
+  rw [BitVec.toNat_mul, show (8#64).toNat = 8 from rfl, Nat.mul_comm]
+
+theorem bv64_mul8_left_toNat (k : BitVec 64) :
+    (8#64 * k).toNat = (8 * k.toNat) % 2 ^ 64 := by
+  rw [BitVec.mul_comm]; exact bv64_mul8_toNat k
+
+theorem bv64_mul_ofNat8_toNat (k : BitVec 64) :
+    (k * BitVec.ofNat 64 8).toNat = (8 * k.toNat) % 2 ^ 64 :=
+  bv64_mul8_toNat k
+
+theorem bv64_mul_ofNat8_left_toNat (k : BitVec 64) :
+    (BitVec.ofNat 64 8 * k).toNat = (8 * k.toNat) % 2 ^ 64 :=
+  bv64_mul8_left_toNat k
+
+theorem bv32_shr1_nat_toNat (x : BitVec 32) :
+    (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+
+theorem bv32_shr1_toNat (x : BitVec 32) :
+    (x >>> 1#32).toNat = x.toNat / 2 := by
+  rw [BitVec.ushiftRight_eq', show (1#32).toNat = 1 from rfl]; exact bv32_shr1_nat_toNat x
+
+theorem bv32_shr1_ofNat_toNat (x : BitVec 32) :
+    (x >>> BitVec.ofNat 32 1).toNat = x.toNat / 2 :=
+  bv32_shr1_toNat x
+
+theorem bv32_setWidth64_shr1_nat_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> (1 : Nat))).toNat = x.toNat / 2 := by
+  rw [bv32_setWidth64_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_setWidth64_shr1_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> 1#32)).toNat = x.toNat / 2 := by
+  rw [bv32_setWidth64_toNat, bv32_shr1_toNat]
+
+theorem bv32_setWidth64_shr1_mul4_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> 1#32) * 4#64).toNat = 4 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_mul4_toNat, bv32_shr1_toNat]
+
+theorem bv32_setWidth64_shr1_nat_mul4_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> (1 : Nat)) * 4#64).toNat = 4 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_mul4_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_mul4_setWidth64_shr1_toNat (x : BitVec 32) :
+    (4#64 * BitVec.setWidth 64 (x >>> 1#32)).toNat = 4 * (x.toNat / 2) := by
+  rw [bv32_mul4_setWidth64_toNat, bv32_shr1_toNat]
+
+theorem bv32_mul4_setWidth64_shr1_nat_toNat (x : BitVec 32) :
+    (4#64 * BitVec.setWidth 64 (x >>> (1 : Nat))).toNat = 4 * (x.toNat / 2) := by
+  rw [bv32_mul4_setWidth64_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_setWidth64_shr1_mul8_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> 1#32) * 8#64).toNat = 8 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_mul8_toNat, bv32_shr1_toNat]
+
+theorem bv32_setWidth64_shr1_nat_mul8_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> (1 : Nat)) * 8#64).toNat = 8 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_mul8_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_mul8_setWidth64_shr1_toNat (x : BitVec 32) :
+    (8#64 * BitVec.setWidth 64 (x >>> 1#32)).toNat = 8 * (x.toNat / 2) := by
+  rw [bv32_mul8_setWidth64_toNat, bv32_shr1_toNat]
+
+theorem bv32_mul8_setWidth64_shr1_nat_toNat (x : BitVec 32) :
+    (8#64 * BitVec.setWidth 64 (x >>> (1 : Nat))).toNat = 8 * (x.toNat / 2) := by
+  rw [bv32_mul8_setWidth64_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_setWidth64_shr1_shl2_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> 1#32) <<< 2#64).toNat = 4 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_shl2_toNat, bv32_shr1_toNat]
+
+theorem bv32_setWidth64_shr1_shl2_nat_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> 1#32) <<< (2 : Nat)).toNat = 4 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_shl2_nat_toNat, bv32_shr1_toNat]
+
+theorem bv32_setWidth64_shr1_nat_shl2_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> (1 : Nat)) <<< 2#64).toNat = 4 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_shl2_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_setWidth64_shr1_nat_shl2_nat_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> (1 : Nat)) <<< (2 : Nat)).toNat = 4 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_shl2_nat_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_setWidth64_shr1_shl3_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> 1#32) <<< 3#64).toNat = 8 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_shl3_toNat, bv32_shr1_toNat]
+
+theorem bv32_setWidth64_shr1_shl3_nat_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> 1#32) <<< (3 : Nat)).toNat = 8 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_shl3_nat_toNat, bv32_shr1_toNat]
+
+theorem bv32_setWidth64_shr1_nat_shl3_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> (1 : Nat)) <<< 3#64).toNat = 8 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_shl3_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_setWidth64_shr1_nat_shl3_nat_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> (1 : Nat)) <<< (3 : Nat)).toNat = 8 * (x.toNat / 2) := by
+  rw [bv32_setWidth64_shl3_nat_toNat, bv32_shr1_nat_toNat]
+
+theorem bv32_and_7fffffff_toNat (x : BitVec 32) :
+    (x &&& 0x7FFFFFFF#32).toNat = x.toNat % 2 ^ 31 := by
+  rw [BitVec.toNat_and, show (0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod]
+
 attribute [scoped grind hom]
   bv32_setWidth64_toNat
   bv32_setWidth64_mul2_toNat bv32_mul2_setWidth64_toNat
@@ -258,7 +387,21 @@ attribute [scoped grind hom]
   bv32_setWidth64_shl1_nat_toNat bv32_setWidth64_shl1_toNat
   bv32_setWidth64_shl2_nat_toNat bv32_setWidth64_shl2_toNat bv32_setWidth64_shl_ofNat2_toNat
   bv32_setWidth64_shl3_nat_toNat bv32_setWidth64_shl3_toNat bv32_setWidth64_shl_ofNat3_toNat
+  bv64_shl1_nat_toNat bv64_shl1_toNat
   bv64_shl2_nat_toNat bv64_shl2_toNat bv64_shl3_nat_toNat bv64_shl3_toNat
+  bv64_mul4_toNat bv64_mul4_left_toNat bv64_mul_ofNat4_toNat bv64_mul_ofNat4_left_toNat
+  bv64_mul8_toNat bv64_mul8_left_toNat bv64_mul_ofNat8_toNat bv64_mul_ofNat8_left_toNat
+  bv32_shr1_nat_toNat bv32_shr1_toNat bv32_shr1_ofNat_toNat
+  bv32_setWidth64_shr1_nat_toNat bv32_setWidth64_shr1_toNat
+  bv32_setWidth64_shr1_mul4_toNat bv32_setWidth64_shr1_nat_mul4_toNat
+  bv32_mul4_setWidth64_shr1_toNat bv32_mul4_setWidth64_shr1_nat_toNat
+  bv32_setWidth64_shr1_mul8_toNat bv32_setWidth64_shr1_nat_mul8_toNat
+  bv32_mul8_setWidth64_shr1_toNat bv32_mul8_setWidth64_shr1_nat_toNat
+  bv32_setWidth64_shr1_shl2_toNat bv32_setWidth64_shr1_shl2_nat_toNat
+  bv32_setWidth64_shr1_nat_shl2_toNat bv32_setWidth64_shr1_nat_shl2_nat_toNat
+  bv32_setWidth64_shr1_shl3_toNat bv32_setWidth64_shr1_shl3_nat_toNat
+  bv32_setWidth64_shr1_nat_shl3_toNat bv32_setWidth64_shr1_nat_shl3_nat_toNat
+  bv32_and_7fffffff_toNat
 
 end LeanQbe.T.FC
 

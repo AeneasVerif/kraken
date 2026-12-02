@@ -668,7 +668,7 @@ private theorem spec_cast_rs {as rs : List Ty} {S : Spec as rs}
   subst heq; exact hs
 
 /-- Generic composition lifting a closed `LinkedCert` onto `CodeImage.Spec`. -/
-public theorem NativeMachine.linkedCert_native_spec {M : NativeMachine}
+public theorem NativeMachine.linkedCert_native_spec {M : NativeMachine} [PostPairOk M.abi.T]
     {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
     {hLoaded : LoadedOk M CodeLoaded} {hostOf : Int64 → M.abi.T.mach.Host}
     {mod : Module} {nX maxBound : Nat}
@@ -724,7 +724,7 @@ private theorem mem_chunk_of_mem_scc {T : Target} {lt : LegalTarget}
       exact ⟨c', List.mem_cons_of_mem _ hc', hfc'⟩
 
 /-- Generic composition lifting a closed `LinkedCertScc` onto `CodeImage.Spec`. -/
-public theorem NativeMachine.linkedCertScc_native_spec {M : NativeMachine}
+public theorem NativeMachine.linkedCertScc_native_spec {M : NativeMachine} [PostPairOk M.abi.T]
     {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
     {hLoaded : LoadedOk M CodeLoaded} {hostOf : Int64 → M.abi.T.mach.Host}
     {mod : Module} {nX maxBound : Nat}
@@ -847,7 +847,7 @@ public theorem NativeMachine.spec_of_nativeFnSpec {M : NativeMachine}
       hconf.no_wrap_scr hm _⟩
 
 /-- Generic `spec_of_linkedCertScc`. -/
-public theorem NativeMachine.spec_of_linkedCertScc {M : NativeMachine}
+public theorem NativeMachine.spec_of_linkedCertScc {M : NativeMachine} [PostPairOk M.abi.T]
     {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
     {hLoaded : LoadedOk M CodeLoaded} (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCertScc M.abi.T M.abi.L M.abi.lt M.abi.hcl U.mod [] [] nX maxBound [])
@@ -868,7 +868,7 @@ public theorem NativeMachine.spec_of_linkedCertScc {M : NativeMachine}
     (hLoaded.labels_unique hload) hmem⟩
 
 /-- Generic `spec_of_linkedCert`. -/
-public theorem NativeMachine.spec_of_linkedCert {M : NativeMachine}
+public theorem NativeMachine.spec_of_linkedCert {M : NativeMachine} [PostPairOk M.abi.T]
     {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
     {hLoaded : LoadedOk M CodeLoaded} (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCert M.abi.T M.abi.L M.abi.lt M.abi.hcl U.mod [] [] nX maxBound)
@@ -889,7 +889,7 @@ public theorem NativeMachine.spec_of_linkedCert {M : NativeMachine}
     M.abi.legalSig_i64 (hostOf base) hc (hLoaded.labels_unique hload) hmem⟩
 
 /-- Generic `Realization` builder from an all-acyclic `LinkedCertScc`. -/
-@[expose] public def NativeMachine.realize {M : NativeMachine}
+@[expose] public def NativeMachine.realize {M : NativeMachine} [PostPairOk M.abi.T]
     {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
     {hLoaded : LoadedOk M CodeLoaded} (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCertScc M.abi.T M.abi.L M.abi.lt M.abi.hcl U.mod [] [] nX maxBound [])
@@ -905,7 +905,7 @@ public theorem NativeMachine.spec_of_linkedCert {M : NativeMachine}
   lift := fun hfn h => M.spec_of_linkedCertScc U cert hacyc hmax himg hhost hfn h
 
 /-- Generic `Realization` builder from an acyclic `LinkedCert`. -/
-@[expose] public def NativeMachine.realizeLinked {M : NativeMachine}
+@[expose] public def NativeMachine.realizeLinked {M : NativeMachine} [PostPairOk M.abi.T]
     {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
     {hLoaded : LoadedOk M CodeLoaded} (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCert M.abi.T M.abi.L M.abi.lt M.abi.hcl U.mod [] [] nX maxBound)

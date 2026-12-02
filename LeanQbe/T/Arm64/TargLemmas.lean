@@ -8,6 +8,7 @@ import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.IselNarrowLemmas
 import LeanQbe.T.Arm64.IselFlagHooksLemmas
 import LeanQbe.T.Arm64.FrameLemmas
+import LeanQbe.T.Arm64.IselPairLemmas5
 
 /-!
 # AAPCS64 Arm64 `LabelClean`, `TargetLayout`, `TargetInit`, & Concrete Lifting
@@ -104,6 +105,13 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   call := armCall_noLab
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
+  postPair_label_mem := label_mem_pairDirs_iff
+  postPair_labelsUnique := pairDirs_labelsUnique
+
+/-- `armTarget`'s post-lowering `pairDirs` (`stp`/`ldp`) pass preserves labels and soundness. -/
+instance armPostPairOk : PostPairOk armTarget where
+  label_mem _ := label_mem_pairDirs_iff
+  lowerFn_correct _ := lowerFn_pair_correct
 
 /-! ## 2. Concrete Kraken AArch64 `TargetLayout` -/
 

@@ -70,7 +70,7 @@ structure CodeBlob where
   arch : Arch
   bytes : ByteArray
   digest : UInt64
-  deriving BEq, Inhabited
+  deriving Repr, BEq, Inhabited
 
 /-- Domain-separated FNV-1a digest committing to `arch` and `bytes`. -/
 @[expose] def CodeBlob.computeDigest (arch : Arch) (bytes : ByteArray) : UInt64 :=

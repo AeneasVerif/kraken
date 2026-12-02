@@ -45,17 +45,7 @@ public theorem bv32_tag_large_props {l : BitVec 32} (hl : l.toNat < 2 ^ 31) :
     (l &&& 0x7FFFFFFF#32) &&& 0x80000000#32 = 0#32 ∧
       (l &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 ∧
       (l &&& 0x7FFFFFFF#32).toNat = l.toNat := by
-  have h1 : (l &&& 0x7FFFFFFF#32) &&& 0x80000000#32 = 0#32 := by
-    rw [BitVec.and_assoc, show (0x7FFFFFFF#32 &&& 0x80000000#32 : BitVec 32) = 0#32 by decide,
-      BitVec.and_zero]
-  have h2 : (l &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 := by
-    intro heq
-    have hc := congrArg (fun x => x &&& 0x80000000#32) heq
-    rw [h1] at hc; cases hc
-  have h3 : (l &&& 0x7FFFFFFF#32).toNat = l.toNat := by
-    rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hl]
-  exact ⟨h1, h2, h3⟩
+  grind
 
 private theorem newClauseArrs_lens_flags {h h' : FullHdr} {vs : ArrVals}
     (hlen : ArrLensOk h newClauseArrs vs)
@@ -353,26 +343,12 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
     wp Γ Q X (newClauseBinExpr true hp sz glue red h2.tmp_lits) m2 := by
   let lit0 := vs2.tmp_lits[0]
   let lit1 := vs2.tmp_lits[1]
-  have ha_lt0 : lit0.toNat < 2 * h2.cur_vars.toNat := ha_lt
-  have hb_lt0 : lit1.toNat < 2 * h2.cur_vars.toNat := hb_lt
-  have ha_shr : (lit0 >>> 1#32).toNat = lit0.toNat / 2 := bv32_lshr_1 lit0
-  have hb_shr : (lit1 >>> 1#32).toNat = lit1.toNat / 2 := bv32_lshr_1 lit1
-  have ha_shr_bd : (lit0 >>> 1#32).toNat < vs2.flags.length := by
-    rw [ha_shr, hflg_len]; omega
-  have hb_shr_bd : (lit1 >>> 1#32).toNat < vs2.flags.length := by
-    rw [hb_shr, hflg_len]; omega
-  have ha_idx : (BitVec.setWidth 64 (lit0 >>> 1#32)).toNat = lit0.toNat / 2 := by
-    rw [bv32_setWidth64_toNat, ha_shr]
-  have hb_idx : (BitVec.setWidth 64 (lit1 >>> 1#32)).toNat = lit1.toNat / 2 := by
-    rw [bv32_setWidth64_toNat, hb_shr]
-  have ha_bd : (BitVec.setWidth 64 (lit0 >>> 1#32)).toNat < vs2.flags.length := by
-    rw [ha_idx, hflg_len]; omega
-  have hb_bd : (BitVec.setWidth 64 (lit1 >>> 1#32)).toNat < vs2.flags.length := by
-    rw [hb_idx, hflg_len]; omega
+  have ha_bd : (BitVec.setWidth 64 (lit0 >>> 1#32)).toNat < vs2.flags.length := by grind
+  have hb_bd : (BitVec.setWidth 64 (lit1 >>> 1#32)).toNat < vs2.flags.length := by grind
   have htl0_bd : (BitVec.setWidth 64 (BitVec.signExtend 64 0#32)).toNat < vs2.tmp_lits.length := by
-    change 0 < vs2.tmp_lits.length; omega
+    grind
   have htl1_bd : (BitVec.setWidth 64 (BitVec.signExtend 64 1#32)).toNat < vs2.tmp_lits.length := by
-    change 1 < vs2.tmp_lits.length; omega
+    grind
   rw [arrSet_carve_newClause_flags h2 vs2] at hm2
   dsimp only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom] at hm2
   simp only [sep_emp, sep_assoc] at hm2
@@ -803,14 +779,12 @@ private theorem newClausePush_wp
   have hwa_props := bv32_tag_large_props (l := a) (by omega)
   have hwb_ne : wb ≠ 0xFFFFFFFF#32 := hwb_props.2.1
   have hwa_ne : wa ≠ 0xFFFFFFFF#32 := hwa_props.2.1
-  have hcr_lt : (BitVec.setWidth 32 cref).toNat < 2147483648 := by
-    rw [BitVec.toNat_setWidth]; omega
-  have hcr_ne : BitVec.setWidth 32 cref ≠ 0xFFFFFFFF#32 := by
-    intro h_eq; rw [h_eq] at hcr_lt; revert hcr_lt; decide
+  have hcr_lt : (BitVec.setWidth 32 cref).toNat < 2147483648 := by grind
+  have hcr_ne : BitVec.setWidth 32 cref ≠ 0xFFFFFFFF#32 := by grind
   have htl0_bd : (BitVec.setWidth 64 (BitVec.signExtend 64 0#32)).toNat < vs.tmp_lits.length := by
-    change 0 < vs.tmp_lits.length; omega
+    grind
   have htl1_bd : (BitVec.setWidth 64 (BitVec.signExtend 64 1#32)).toNat < vs.tmp_lits.length := by
-    change 1 < vs.tmp_lits.length; omega
+    grind
   have hcarve_tl : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       (Eq (h'.At hp) ⋆ ArrSet h' newClauseArrs vs' ⋆ F hp h' ⋆ R) m' →
       (Eq (h'.toBytes.At hp) ⋆ array (t := i32) h'.tmp_lits vs'.tmp_lits ⋆
@@ -1117,45 +1091,21 @@ public theorem newClauseCopyLoop
       fstep
       · ftactic =>
           have hi_lt : i.toNat < sz.toNat := by assumption
-          have hi1_nat : (i + 1#32).toNat = i.toNat + 1 := by
-            rw [BitVec.toNat_add]; change (i.toNat + 1) % 2 ^ 32 = i.toNat + 1
-            rw [Nat.mod_eq_of_lt (by omega)]
-          have hi64 : (BitVec.setWidth 64 i).toNat = i.toNat := by
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-          have htl_bd : (BitVec.setWidth 64 i).toNat < vs.tmp_lits.length := by omega
-          have har_idx_eq : (cref + 3#64 + BitVec.setWidth 64 i).toNat =
-              cref.toNat + 3 + i.toNat := by
-            rw [BitVec.toNat_add, BitVec.toNat_add, hi64]
-            have h3n : (3#64 : BitVec 64).toNat = 3 := rfl
-            rw [h3n, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          have har_bd : (cref + 3#64 + BitVec.setWidth 64 i).toNat < ar'.length := by omega
+          have htl_bd : (BitVec.setWidth 64 i).toNat < vs.tmp_lits.length := by grind
+          have har_bd : (cref + 3#64 + BitVec.setWidth 64 i).toNat < ar'.length := by grind
           sym =>
             fsteps_nogrp
             ftactic =>
               rename_i m_nxt ar_nxt har_nxt_eq har_nxt_len hm_nxt
               have har_idx_div :
                   ((cref + 3#64 + BitVec.setWidth 64 i) * 4#64).toNat / 4 =
-                    cref.toNat + 3 + i.toNat := by
-                rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, har_idx_eq,
-                  Nat.mod_eq_of_lt (by omega)]
-                omega
-              refine hJ (sz.toNat - (i + 1#32).toNat) (i + 1#32, ()) m_nxt
-                (by rw [hi1_nat]; omega)
-                ⟨ar_nxt, by rw [hi1_nat]; omega, rfl, by rw [har_nxt_len, har_len],
-                  ?_, ?_, ?_⟩
-              · intro k hk
-                rw [har_nxt_eq, har_idx_div, List.getElem?_set_ne (by omega)]
-                exact hpre k hk
-              · intro k hk
-                rw [har_nxt_eq, har_idx_div]
-                rw [hi1_nat] at hk
-                by_cases hki : k = i.toNat
-                · subst hki
-                  rw [List.getElem?_set_self (by omega), List.getElem?_eq_getElem (by omega)]
-                · rw [List.getElem?_set_ne (by omega)]
-                  exact hcpy k (by omega)
-              · simpa only [FullHdr.At, arrSet_carve_newClause_copy h { vs with arena := ar_nxt },
-                  ArrSet.cons, ArrSet.nil, arrAtom, sep_assoc] using hm_nxt
+                    cref.toNat + 3 + i.toNat := by grind
+              refine hJ (sz.toNat - (i + 1#32).toNat) (i + 1#32, ()) m_nxt (by grind)
+                ⟨ar_nxt, by grind, rfl, by grind,
+                  fun k hk => by rw [har_nxt_eq]; grind,
+                  fun k hk => by rw [har_nxt_eq]; grind, ?_⟩
+              simpa only [FullHdr.At, arrSet_carve_newClause_copy h { vs with arena := ar_nxt },
+                ArrSet.cons, ArrSet.nil, arrAtom, sep_assoc] using hm_nxt
       · ftactic =>
           have hi_ge : ¬ i.toNat < sz.toNat := by assumption
           have hi_eq : i.toNat = sz.toNat := by omega

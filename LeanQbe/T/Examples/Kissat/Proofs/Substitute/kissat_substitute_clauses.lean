@@ -111,14 +111,10 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
               have hwf := ho.inv.core.witness.arena.refs_wf p.toNat hp_ref
               have hale_o := ho.hb.dense.arena_len_le
               have hp_lt_ar : p.toNat < vs_out.arena.length := by rw [harl_o]; omega
-              have hp2_toNat : (p + 2#64).toNat = p.toNat + 2 := by
-                rw [BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl,
-                  Nat.mod_eq_of_lt (by rw [hac_out] at hale_o; omega)]
               have hp2_lt_ar : p.toNat + 2 < vs_out.arena.length := by rw [harl_o]; omega
               have hp_div : (p * 4#64).toNat / 4 = p.toNat :=
                 bv64_mul4_div4 p (by rw [hac_out] at hale_o; omega)
-              have hp2_div : ((p + 2#64) * 4#64).toNat / 4 = p.toNat + 2 := by
-                rw [bv64_mul4_div4 _ (by rw [hp2_toNat, hac_out] at *; omega), hp2_toNat]
+              have hp2_div : ((p + 2#64) * 4#64).toNat / 4 = p.toNat + 2 := by grind
               have hp_ar' : (p * 4#64).toNat / 4 < vs_out.arena.length := by
                 rw [hp_div]; exact hp_lt_ar
               have hp2_ar' : ((p + 2#64) * 4#64).toNat / 4 < vs_out.arena.length := by
@@ -139,16 +135,12 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                     dsimp only [sz, arenaClauseSize]
                     rw [getElem_congr_idx _ _ hp2_div, List.getElem?_eq_getElem hp2_lt_ar,
                       Option.getD_some]
-                  have hp32_toNat : (BitVec.setWidth 32 p).toNat = p.toNat := by
-                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by rw [hac_out] at hale_o; omega)]
                   let np_nat := arenaNextOff vs_out.arena h_out.arena_len.toNat p.toNat
                   have hnp_lt32 : np_nat < 2 ^ 32 := by
                     have := hwf.2.2.2.1; rw [hac_out] at hale_o; omega
                   have hnp_bv : (BitVec.setWidth 64
                       (BitVec.ofNat 32 (arenaNextOff vs_out.arena h_out.arena_len.toNat
-                        (BitVec.setWidth 32 p).toNat))).toNat = np_nat := by
-                    rw [hp32_toNat, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt hnp_lt32, Nat.mod_eq_of_lt (by omega)]
+                        (BitVec.setWidth 32 p).toNat))).toNat = np_nat := by grind
                   have hnp_pos : np_nat = h_out.arena_len.toNat ∨
                       np_nat ∈ arenaClauseRefs vs_out.arena h_out.arena_len.toNat :=
                     arenaClauseRefs_next_or_end ho.inv.core.witness.arena hp_ref
@@ -214,15 +206,11 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                               have hk1_1 : (k1 + 1).toNat = k1.toNat + 1 :=
                                 ra_bv32_add1_toNat (by
                                   have := sz.isLt; rw [hac_out] at hp_blk; omega)
-                              have hoff3 : (p + 3#64 + BitVec.setWidth 64 k1).toNat =
-                                  p.toNat + 3 + k1.toNat :=
-                                ra_off3_toNat (by rw [hac_out] at hp_blk; omega)
                               have hoff3_lt : p.toNat + 3 + k1.toNat < vs_out.arena.length := by
                                 rw [harl_o]; omega
                               have hoff3_div :
                                   ((p + 3#64 + BitVec.setWidth 64 k1) * 4#64).toNat / 4 =
-                                  p.toNat + 3 + k1.toNat := by
-                                rw [bv64_mul4_div4 _ (by rw [hoff3, hac_out] at *; omega), hoff3]
+                                  p.toNat + 3 + k1.toNat := by grind
                               have hoff3_ar' :
                                   ((p + 3#64 + BitVec.setWidth 64 k1) * 4#64).toNat / 4 <
                                   vs_out.arena.length := by

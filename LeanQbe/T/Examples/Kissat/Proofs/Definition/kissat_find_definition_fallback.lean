@@ -38,29 +38,11 @@ open LeanQbe.T.Examples.Kissat.Src.Definition
 
 private theorem du_eid_and_1023 (side idx : BitVec 32) (hidx : idx.toNat < 512) :
     (((side <<< 10#32) ||| idx) &&& 0x3FF#32).toNat < 512 := by
+  have h0 : ((side <<< 10#32) &&& 0x3FF#32).toNat = 0 := by
+    have := Nat.mod_mod_of_dvd (side.toNat * 1024) (by decide : 1024 ∣ 2 ^ 32); grind
   have heq : ((side <<< 10#32) ||| idx) &&& 0x3FF#32 = idx := by
-    apply BitVec.eq_of_toNat_eq
-    apply Nat.eq_of_testBit_eq
-    intro i
-    rw [BitVec.toNat_and, Nat.testBit_and, BitVec.toNat_or, Nat.testBit_or,
-      show (side <<< 10#32).toNat = (side.toNat <<< 10) % 2 ^ 32 by simp [BitVec.toNat_ofNat],
-      show (0x3FF#32 : BitVec 32).toNat = 2 ^ 10 - 1 by decide]
-    by_cases hi : i < 10
-    · have ht1 : ((side.toNat <<< 10) % 2 ^ 32).testBit i = false := by
-        rw [Nat.testBit_mod_two_pow, decide_eq_true (by omega), Bool.true_and,
-          Nat.testBit_shiftLeft]
-        simp [show ¬(10 ≤ i) by omega]
-      have ht2 : (2 ^ 10 - 1 : Nat).testBit i = true := by
-        rw [Nat.testBit_two_pow_sub_one]; exact decide_eq_true hi
-      rw [ht1, Bool.false_or, ht2, Bool.and_true]
-    · have ht2 : (2 ^ 10 - 1 : Nat).testBit i = false := by
-        rw [Nat.testBit_two_pow_sub_one]; exact decide_eq_false hi
-      have h2 : idx.toNat < 2 ^ i :=
-        Nat.lt_of_lt_of_le (show idx.toNat < 2 ^ 9 by omega)
-          (Nat.pow_le_pow_right (by decide : 1 ≤ 2) (by omega))
-      have hidx_i : idx.toNat.testBit i = false := Nat.testBit_lt_two_pow h2
-      rw [ht2, Bool.and_false, hidx_i]
-  rw [heq]; exact hidx
+    grind [BitVec.and_or_distrib_right, BitVec.zero_or]
+  grind
 
 /-- Framed WP soundness proof for `kissat_find_definition_fallback`. -/
 public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
@@ -133,19 +115,9 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                   have hv29 : v.toNat < 2 ^ 29 := by omega
                   have hpl : (v <<< 1) = BitVec.ofNat 32 (2 * v.toNat) := by bv_omega
                   have hnl : ((v <<< 1) ||| 1#32) = BitVec.ofNat 32 (2 * v.toNat + 1) := by
-                    apply BitVec.eq_of_toNat_eq
-                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                    apply Nat.eq_of_testBit_eq; intro i
-                    rw [BitVec.toNat_or, Nat.testBit_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-                      Nat.pow_one, Nat.mod_eq_of_lt (by omega : v.toNat * 2 < 2 ^ 32),
-                      show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mul_comm]
-                    cases i with
-                    | zero => simp [Nat.testBit_zero]
-                    | succ j =>
-                      simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 from rfl,
-                        Nat.zero_testBit, Bool.or_false,
-                        show (2 * v.toNat) / 2 = v.toNat by omega,
-                        show (2 * v.toNat + 1) / 2 = v.toNat by omega]
+                    have : 2 * v.toNat ||| 1 = 2 * v.toNat + 1 :=
+                      (Nat.two_pow_add_eq_or_of_lt (i := 1) (by omega) _).symm
+                    grind
                   have hm_s' :
                       (Eq (h.At hp) ⋆ array (t := i8) h.values vs0.values ⋆
                         array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.arena vs0.arena ⋆
@@ -158,21 +130,13 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                                           tarjan_mark := tmk, scratch_buf := scr } ⋆
                         R) m := by
                     simpa only [sep_assoc] using hm_s
-                  have h4008 : BitVec.setWidth 64 (1096#64 + 2912#64) = 4008#64 := by decide
-                  have hle4008 : 4008#64 ≤ h.scratch_cap := by
-                    have hscr_ge := hk6_s.2.1
-                    unfold m7DefMinCap at hscr_ge
-                    rw [BitVec.le_def]; change 4008 ≤ h.scratch_cap.toNat; omega
                   let acap_v : BitVec 32 :=
                     BitVec.setWidth 32 (h.scratch_cap - BitVec.setWidth 64 (1096#64 + 2912#64))
                   have hk6_s' : K6ScanInv scr h.scratch_cap.toNat nc.toNat alen.toNat nunits.toNat
                       acap_v.toNat := by
-                    have hacap_eq : acap_v.toNat = h.scratch_cap.toNat - 4008 := by
-                      dsimp only [acap_v]
-                      rw [h4008, BitVec.toNat_setWidth, BitVec.toNat_sub_of_le hle4008,
-                        show (4008#64 : BitVec 64).toNat = 4008 from rfl,
-                        Nat.mod_eq_of_lt (by have := hb0.scratch_cap_lt
-                                             have : dimacsBound = 2 ^ 28 := rfl; omega)]
+                    have hscr_ge := hk6_s.2.1; unfold m7DefMinCap at hscr_ge
+                    have hsc_lt := hb0.scratch_cap_lt; have : dimacsBound = 2 ^ 28 := rfl
+                    have hacap_eq : acap_v.toNat = h.scratch_cap.toNat - 4008 := by grind
                     rwa [hacap_eq]
                   exact m7b_solve_core_wp hE hPost hF Γ h_watch h_solve h_core h_cert
                     (acap := acap_v) (ab := ab) (pl := v <<< 1) (nl := (v <<< 1) ||| 1#32)
@@ -289,10 +253,7 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                                           du_idx_add_zext_mul4 off_s idx1 (by omega)
                                         have hw_mod :
                                             (BitVec.setWidth 64 (off_s + idx1) * 4#64).toNat % 4 =
-                                              0 := by
-                                          have hsum : (off_s + idx1).toNat =
-                                              off_s.toNat + idx1.toNat := by bv_omega
-                                          bv_omega
+                                              0 := by grind
                                         have hw_scr : off_s.toNat + idx1.toNat < scr1.length := by
                                           have := hk6_1.2.1; unfold m7DefMinCap at this
                                           rw [hk6_1.1]; omega
@@ -347,20 +308,11 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                                                     idx1 + 1#32, tmp2, exp2, tmk2, scr2) mx
                                                     (by bv_omega) ⟨by bv_omega, hix.2⟩
                                             · intro Ji hJi
-                                              have h4008 : BitVec.setWidth 64 (1096#64 + 2912#64) =
-                                                  4008#64 := by decide
-                                              have hle4008 : 4008#64 ≤ h.scratch_cap := by
-                                                have hscr_ge := hk6_1.2.1
-                                                unfold m7DefMinCap at hscr_ge
-                                                rw [BitVec.le_def]
-                                                change 4008 ≤ h.scratch_cap.toNat; omega
+                                              have hscr_ge := hk6_1.2.1
+                                              unfold m7DefMinCap at hscr_ge
                                               have hacap : (BitVec.setWidth 32 (h.scratch_cap -
                                                   BitVec.setWidth 64 (1096#64 + 2912#64))).toNat =
-                                                  h.scratch_cap.toNat - 4008 := by
-                                                rw [h4008, BitVec.toNat_setWidth,
-                                                  BitVec.toNat_sub_of_le hle4008,
-                                                  show (4008#64 : BitVec 64).toNat = 4008 from rfl,
-                                                  Nat.mod_eq_of_lt (by omega)]
+                                                  h.scratch_cap.toNat - 4008 := by grind
                                               dsimp only
                                               sym =>
                                                 fstep
@@ -404,27 +356,10 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                                                     have hnflag :
                                                         (scr1[off_s.toNat + idx1.toNat]?.getD
                                                           0#32 &&& 0x80000000#32) = 0#32 := by
-                                                      have hmod :
-                                                          (off_s.toNat + idx1.toNat) % 2 ^ 32 =
-                                                            off_s.toNat + idx1.toNat :=
-                                                        Nat.mod_eq_of_lt (by omega)
-                                                      have hget := List.getElem?_eq_getElem
-                                                        (l := scr1)
-                                                        (i := (off_s.toNat + idx1.toNat) % 2 ^ 32)
-                                                        (by rw [hmod]; exact hw_scr)
-                                                      have h1 :
-                                                          scr1[(off_s.toNat + idx1.toNat) %
-                                                            2 ^ 32] &&& 0x80000000#32 = 0#32 := by
-                                                        assumption
-                                                      have h2 :
-                                                          scr1[off_s.toNat + idx1.toNat]?.getD
-                                                            0#32 =
-                                                            scr1[(off_s.toNat + idx1.toNat) %
-                                                              2 ^ 32] := by
-                                                        rw [← @Option.getD_some (BitVec 32)
-                                                          (scr1[(off_s.toNat + idx1.toNat) %
-                                                            2 ^ 32]) 0#32, ← hget, hmod]
-                                                      rw [h2]; exact h1
+                                                      simpa [← hw_eq, hsum_idx,
+                                                        Nat.mod_eq_of_lt (by omega :
+                                                          off_s.toNat + idx1.toNat < 2 ^ 32)]
+                                                        using hc
                                                     have hclause : GateClauseOk vs0.arena
                                                         h.cur_vars.toNat
                                                         (scr1[(off_s + idx1).toNat]).toNat := by
@@ -481,15 +416,11 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 have hlt : h.max_vars.toNat < 100 := by assumption
-                have hm32 : (BitVec.setWidth 32 h.max_vars).toNat = h.max_vars.toNat := by
-                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                have hm32 : (BitVec.setWidth 32 h.max_vars).toNat = h.max_vars.toNat := by grind
                 exact ⟨rfl, by omega, by omega, by omega⟩
             · ftactic =>
-                have hge : 100 ≤ h.max_vars.toNat := by
-                  have hlt : ¬(h.max_vars < 100#64) := by assumption
-                  rw [BitVec.lt_def, show (100#64 : BitVec 64).toNat = 100 from rfl] at hlt
-                  omega
-                exact ⟨rfl, by decide, by decide, hge⟩
+                have hlt : ¬(h.max_vars < 100#64) := by assumption
+                exact ⟨rfl, by decide, by decide, by grind⟩
 
 /-- Unframed small-footprint WP soundness proof for `kissat_find_definition_fallback`. -/
 public theorem kissat_find_definition_fallback_wp (Γ : Env)

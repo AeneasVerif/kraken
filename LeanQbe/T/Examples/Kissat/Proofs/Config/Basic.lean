@@ -123,37 +123,21 @@ theorem wmGet_rawWm4 {ext ext' : List (BitVec 64)}
 
 private theorem getLsbD_m6WmCfgLoMask (k : Nat) (hk : 18 ≤ k) :
     m6WmCfgLoMask.getLsbD k = false := by
-  have ht : Nat.testBit 0x3FFFF k = false := by
-    apply Nat.testBit_lt_two_pow
-    have : 2 ^ 18 ≤ 2 ^ k := Nat.pow_le_pow_right (by omega) hk
-    omega
-  rw [m6WmCfgLoMask, BitVec.getLsbD_ofNat]
-  simp [ht]
+  rw [m6WmCfgLoMask, BitVec.getLsbD_ofNat,
+    show (0x3FFFF : Nat) = 2 ^ 18 - 1 by decide, Nat.testBit_two_pow_sub_one]
+  grind
 
 private theorem getLsbD_m6WmCfgBitsMask (i : Nat) (hi : i < 64) :
     m6WmCfgBitsMask.getLsbD i = decide (i < 19) := by
-  rw [m6WmCfgBitsMask, BitVec.getLsbD_ofNat]
-  simp only [hi, decide_true, Bool.true_and]
-  by_cases h19 : i < 19
-  · simp only [h19, decide_true]
-    have ht : Nat.testBit (2 ^ 19 - 1) i = true := by
-      rw [Nat.testBit_two_pow_sub_one]
-      simp [h19]
-    simpa using ht
-  · simp only [h19, decide_false]
-    have hge : 19 ≤ i := by omega
-    apply Nat.testBit_lt_two_pow
-    have : 2 ^ 19 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) hge
-    omega
+  rw [m6WmCfgBitsMask, BitVec.getLsbD_ofNat,
+    show (0x7FFFF : Nat) = 2 ^ 19 - 1 by decide, Nat.testBit_two_pow_sub_one]
+  simp [hi]
 
 private theorem getLsbD_cfgFlagInit (i : Nat) (hi : i < 64) :
     cfgFlagInit.getLsbD i = decide (i = 63) := by
-  have hval : cfgFlagInit = BitVec.ofNat 64 (2 ^ 63) := by decide
-  rw [hval, BitVec.getLsbD_ofNat, Nat.testBit_two_pow]
-  simp only [hi, decide_true, Bool.true_and]
-  by_cases h : i = 63
-  · subst h; simp
-  · simp [h, Ne.symm h]
+  rw [show cfgFlagInit = BitVec.ofNat 64 (2 ^ 63) by decide,
+    BitVec.getLsbD_ofNat, Nat.testBit_two_pow]
+  grind
 
 theorem cfgDecodeWm4_encodeWm4 (old preset : BitVec 64) (hOk : CfgPresetOk preset) :
     cfgDecodeWm4 (cfgEncodeWm4 old preset) = preset := by

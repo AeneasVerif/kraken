@@ -347,14 +347,12 @@ public theorem ingest_loop0_mark_wp
           exfalso
           have hc_z : BitVec.setWidth 32 vs'.mark[ivar.toNat] = BitVec.ofNat 32 0 := by assumption
           have hc_le : h'.d.mv.toNat ≤ cnt.toNat % 2 ^ 64 := by assumption
-          have hcnt_lt64 : cnt.toNat < 2 ^ 64 := Nat.lt_trans cnt.isLt (by decide)
-          rw [Nat.mod_eq_of_lt hcnt_lt64, hmv_eq'] at hc_le
           have hmrk_z : vs'.mark[ivar.toNat]?.getD 0#8 = 0#8 := by
             rw [← hmrk_get']
             exact (ing_bv8_zext32_eq_iff _ _).mp hc_z
           have ⟨hcnt_lt, _⟩ :=
             ingest_cs_mark_new hcs' hl_lt hfd_ne hilit hivar hmrk_z
-          omega
+          grind
         }
       · ftactic => {
           have hc_z : BitVec.setWidth 32 vs'.mark[ivar.toNat] = BitVec.ofNat 32 0 := by assumption
@@ -1025,10 +1023,7 @@ public theorem ingest_loop0_wp
         have hbv := ing_tumble_bv_aux (n := 0) (l := l) (by decide) hl_lt28
         have hnotuge :
             ¬ (h0.d.mv ≤ BitVec.setWidth 64 (BitVec.setWidth 32 (BitVec.ofNat 64 l) >>> 1)) := by
-          intro h
-          rw [BitVec.le_def, hbv.2.2.2.2.2] at h
-          have : l / 2 < h0.d.mv.toNat := Nat.div_lt_of_lt_mul (by omega)
-          omega
+          have := hbv.2.2.2.2.2; grind
         sym =>
           fstep; fstep; fstep; fstep; fstep; fstep
           fstep; fstep; fstep; fstep; fstep; fstep

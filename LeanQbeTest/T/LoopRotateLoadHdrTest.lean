@@ -3,6 +3,7 @@ module
 import LeanQbe.T.LoopRotateLemmas
 import LeanQbe.T.OptFlatLoopLemmas
 import LeanQbe.T.MainFlatLemmas
+import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Examples.Kissat.Plain
@@ -524,6 +525,8 @@ private def countGroupRots : RotPlan → Nat
   | .jnzP t e => countGroupRots t + countGroupRots e
   | .groupKeep bs k => countListRots bs + countGroupRots k
   | .groupRot _ _ _ _ c e k => 1 + countGroupRots c + countGroupRots e + countGroupRots k
+  | .groupRotJoin _ _ _ _ _ j c e k =>
+    1 + countGroupRots j + countGroupRots c + countGroupRots e + countGroupRots k
 
 private def countListRots : List RotPlan → Nat
   | [] => 0

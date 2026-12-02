@@ -55,42 +55,8 @@ private structure BtLoopSt (h0 : FullHdr) (vals0 : List (BitVec 8))
   inv : BtRawLoopInv h0 vals0 lvl0 rsns0 trl0 tpos0 ftrl hp0 ps0 q_start target_lvl
     hcur p q q_idx q_stamp vals lvl rsns trl tpos hp ps
 
-private theorem nat_add1_mul4_div4 {a : Nat} (ha : a < 2 ^ 31) :
-    ((a + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64) / 4 = a + 1 := by
-  omega
-
-private theorem nat_mul4_div4 {a : Nat} (ha : a < 2 ^ 31) :
-    (a * (4 % 2 ^ 64) % 2 ^ 64) / 4 = a := by
-  omega
-
-private theorem bv32_lshr1_mod64 (x : BitVec 32) :
-    (x >>> (1 : Nat)).toNat % 2 ^ 64 = x.toNat / 2 := by
-  have h : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  omega
-
-private theorem bv32_lshr1_nat (x : BitVec 32) : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-  have h := bv32_lshr1_mod64 x; omega
-
-private theorem bv32_toNat_mod64 (x : BitVec 32) : x.toNat % 2 ^ 64 = x.toNat :=
-  Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))
-
 private theorem bv64_mul4_div4 {a : BitVec 64} (ha : a.toNat < 2 ^ 31) :
-    (a * 4#64).toNat / 4 = a.toNat := by
-  have h1 : (a * 4#64).toNat = (a.toNat * 4) % 2 ^ 64 := by simp [BitVec.toNat_mul]
-  rw [h1, Nat.mod_eq_of_lt (by omega), Nat.mul_div_left _ (by decide)]
-
-private theorem bv64_add1_mul4_div4 {a : BitVec 64} (ha : a.toNat < 2 ^ 31) :
-    ((a + 1#64) * 4#64).toNat / 4 = a.toNat + 1 := by
-  have h1 : (a + 1#64).toNat = a.toNat + 1 := bv64_add1_toNat (by omega)
-  have h3 : (a.toNat + 1) * 4 < 2 ^ 64 := by omega
-  have h2 : ((a + 1#64) * 4#64).toNat = ((a.toNat + 1) * 4) % 2 ^ 64 := by
-    simp [BitVec.toNat_mul, h1]
-  rw [h2, Nat.mod_eq_of_lt h3, Nat.mul_div_left _ (by decide)]
-
-private theorem list_getElem_congr32 {xs : List (BitVec 32)} {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) (hij : i = j) : xs[i] = xs[j] := by
-  subst hij; rfl
+    (a * 4#64).toNat / 4 = a.toNat := by grind
 
 private theorem btRaw_hdr_post_eq (h : FullHdr) (hl unass' qsi' qss' te' prop' cl' : BitVec 64) :
     ((((((h.set_heap_len hl).set_unassigned unass').set_q_search_idx qsi').set_q_search_stamp
@@ -425,10 +391,8 @@ private theorem btRaw_unassign_tail_wp (Γ : Env) (Q : Post []) (X : XPost)
     obtain ⟨hl, rfl⟩ := hhcur; exact FullHdr.cfg_set_heap_len h hl
   have hcv_eq : hcur.cur_vars = h.cur_vars := by
     obtain ⟨hl, rfl⟩ := hhcur; cases h; rfl
-  have hv64_lt : (v32.setWidth 64).toNat < h.cur_vars.toNat := by
-    rw [bv64_zext32_toNat]; exact hv_lt
-  have hv4_lt : (v32.setWidth 64 * 4#64).toNat / 4 < h.cur_vars.toNat := by
-    rw [bv64_mul4_div4 (by omega), bv64_zext32_toNat]; exact hv_lt
+  have hv64_lt : (v32.setWidth 64).toNat < h.cur_vars.toNat := by grind
+  have hv4_lt : (v32.setWidth 64 * 4#64).toNat / 4 < h.cur_vars.toNat := by grind
   have hm0' := btRawMem_split hcfg_h hm0
   clear hm0
   unfold btRawUnassignTailExpr
@@ -674,30 +638,27 @@ public theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
                                       · ftactic =>
                                           have hv_lt_nat :
                                               st1.trl[st1.p.toNat].toNat / 2 <
-                                                h.cur_vars.toNat := by
-                                            simp only [
-                                              nat_mul4_div4 (by omega : st1.p.toNat < 2 ^ 31),
-                                              bv32_lshr1_mod64] at hc
-                                            exact hc
+                                                h.cur_vars.toNat := by grind
                                           have hgt_lvl := hnotkeep hv_lt_nat
-                                          have hdiv_nat := bv32_lshr1_nat st1.trl[st1.p.toNat]
+                                          have hdiv_nat :
+                                              (st1.trl[st1.p.toNat] >>> (1 : Nat)).toNat =
+                                                st1.trl[st1.p.toNat].toNat / 2 := by
+                                            simp [BitVec.toNat_ushiftRight,
+                                              Nat.shiftRight_eq_div_pow]
                                           have hxor_nat :
                                               (st1.trl[st1.p.toNat] ^^^ 1#32).toNat =
                                                 st1.trl[st1.p.toNat].toNat ^^^ 1 :=
                                             bv32_xor1_toNat _
                                           have hlit_lt :
                                               st1.trl[st1.p.toNat].toNat <
-                                                2 * h.cur_vars.toNat := by
-                                            omega
+                                                2 * h.cur_vars.toNat := by omega
                                           have hxor_lt :
                                               (st1.trl[st1.p.toNat] ^^^ 1#32).toNat <
                                                 2 * h.cur_vars.toNat := by
                                             rw [hxor_nat]; exact nat_xor1_lt hlit_lt
                                           have htrl_idx :
                                               st1.trl[(st1.p * 4#64).toNat / 4] =
-                                                st1.trl[st1.p.toNat] :=
-                                            list_getElem_congr32 (by rw [hp4]; exact hp_trl)
-                                              hp_trl hp4
+                                                st1.trl[st1.p.toNat] := by congr 1
                                           sym =>
                                             fsteps_nogrp
                                             · ftactic =>
@@ -737,11 +698,7 @@ public theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
                                       · ftactic =>
                                           have hoob : h.cur_vars.toNat ≤
                                               (st1.trl[st1.p.toNat]?.getD 0#32).toNat / 2 := by
-                                            simp only [
-                                              nat_mul4_div4 (by omega : st1.p.toNat < 2 ^ 31),
-                                              bv32_lshr1_mod64] at hc
-                                            rw [list_getD_eq_getElem hp_trl]
-                                            exact Nat.le_of_not_lt hc
+                                            grind
                                           have hinv_o := btRaw_inv_oob hok st1.inv hp_lt hoob
                                           exact ⟨⟨st1.hcur, st1.p + 1#64, st1.q, st1.unass_add,
                                             st1.q_idx, st1.q_stamp, st1.vals, st1.lvl, st1.rsns,
@@ -752,59 +709,41 @@ public theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
                                     fsteps_nogrp
                                     · ftactic =>
                                         rename_i hv_cmp _ pk_trl pk_htrl _ _ _ pk_tp pk_htp _ hm_kp
-                                        simp only [nat_mul4_div4 (by omega : st1.p.toNat < 2 ^ 31),
-                                          bv32_lshr1_mod64] at hv_cmp
-                                        simp only [nat_mul4_div4 (by omega : st1.p.toNat < 2 ^ 31),
-                                          bv32_toNat_mod64] at hc
                                         have hv_lt : (st1.trl[st1.p.toNat]?.getD 0#32).toNat / 2 <
-                                            h.cur_vars.toNat := by
-                                          rw [list_getD_eq_getElem hp_trl]; exact hv_cmp
+                                            h.cur_vars.toNat := by grind
                                         have hle_lvl :
                                             (st1.lvl[(st1.trl[st1.p.toNat]?.getD 0#32).toNat /
-                                              2]?.getD 0#32).toNat ≤ target_lvl.toNat := by
-                                          rw [list_getD_eq_getElem hp_trl,
-                                            list_getD_eq_getElem (by omega)]
-                                          exact hc
+                                              2]?.getD 0#32).toNat ≤ target_lvl.toNat := by grind
                                         have hinv_k :=
                                           btRaw_inv_keep hok st1.inv hp_lt hv_lt hle_lvl
                                         have htrl_idx : st1.trl[(st1.p * 4#64).toNat / 4] =
-                                            st1.trl[st1.p.toNat] :=
-                                          list_getElem_congr32 (by rw [hp4]; exact hp_trl)
-                                            hp_trl hp4
-                                        rw [pk_htp, pk_htrl, htrl_idx, bv32_lshr1_nat,
+                                            st1.trl[st1.p.toNat] := by congr 1
+                                        rw [pk_htp, pk_htrl, htrl_idx,
+                                          show (st1.trl[st1.p.toNat] >>> (1 : Nat)).toNat =
+                                            st1.trl[st1.p.toNat].toNat / 2 by
+                                            simp [BitVec.toNat_ushiftRight,
+                                              Nat.shiftRight_eq_div_pow],
                                           bv32_trunc64_eq_ofNat,
-                                          bv64_mul4_div4 (by have := st1.inv.qp; omega)] at hm_kp
+                                          bv64_mul4_div4 (by have := st1.inv.qp; omega)]
+                                          at hm_kp
                                         rw [list_getD_eq_getElem hp_trl] at hinv_k
-                                        have hq_inc : (st1.q + 1 : BitVec 64) = st1.q + 1#64 := rfl
                                         refine ⟨⟨st1.hcur, st1.p + 1#64, st1.q + 1#64,
                                           st1.unass_add, st1.q_idx, st1.q_stamp, st1.vals, st1.lvl,
-                                          st1.rsns, _, _, st1.hp, st1.ps, hinv_k⟩, rfl, ?_,
+                                          st1.rsns, _, _, st1.hp, st1.ps, hinv_k⟩, rfl, rfl,
                                           btRawMem_repack hcfg_s hm_kp⟩
-                                        rw [hq_inc]
                                     · ftactic =>
                                         have hgt_lvl :
                                             st1.trl[st1.p.toNat].toNat / 2 < h.cur_vars.toNat →
                                               target_lvl.toNat <
                                                 (st1.lvl[st1.trl[st1.p.toNat].toNat / 2]?.getD
-                                                  0#32).toNat := by
-                                          intro hv_lt
-                                          simp only [
-                                            nat_mul4_div4 (by omega : st1.p.toNat < 2 ^ 31),
-                                            bv32_toNat_mod64] at hc
-                                          rw [list_getD_eq_getElem (by omega)]
-                                          exact Nat.lt_of_not_le hc
+                                                  0#32).toNat := by grind
                                         exact ⟨hgt_lvl, btRawMem_repack hcfg_s hmw1'⟩
                                     · ftactic =>
                                         have hnoob :
                                             st1.trl[st1.p.toNat].toNat / 2 < h.cur_vars.toNat →
                                               target_lvl.toNat <
                                                 (st1.lvl[st1.trl[st1.p.toNat].toNat / 2]?.getD
-                                                  0#32).toNat := by
-                                          intro hv_lt
-                                          simp only [
-                                            nat_mul4_div4 (by omega : st1.p.toNat < 2 ^ 31),
-                                            bv32_lshr1_mod64] at hc
-                                          exact absurd hv_lt hc
+                                                  0#32).toNat := by grind
                                         exact ⟨hnoob, btRawMem_repack hcfg_s hmw1'⟩
                           · ftactic =>
                               rename_i hm_ex
@@ -849,56 +788,18 @@ public theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
                                 (btRawMem_repack (FullHdr.cfg_backtrackRawHdrSet h _ _ _ _ _ _ _)
                                   hm_fin)
               · intro Jq hJq
-                have htl_lt31 : target_lvl.toNat < 2 ^ 31 := Nat.lt_trans htl_mv hmax_lt
-                have hdiv_nat := nat_add1_mul4_div4 htl_lt31
-                have hdiv_bv := bv64_add1_mul4_div4 htl_lt31
                 have hget_f :
-                    ftrl[((target_lvl.toNat + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64) / 4] =
-                      ftrl[target_lvl.toNat + 1]?.getD 0#32 := by
-                  rw [list_getD_eq_getElem hftrl_len]
-                  exact list_getElem_congr32 (by rw [hdiv_nat]; exact hftrl_len) hftrl_len hdiv_nat
-                have hget_fbv : ftrl[((target_lvl + 1#64) * 4#64).toNat / 4] =
-                    ftrl[target_lvl.toNat + 1]?.getD 0#32 := by
-                  rw [list_getD_eq_getElem hftrl_len]
-                  exact list_getElem_congr32 (by rw [hdiv_bv]; exact hftrl_len) hftrl_len hdiv_bv
+                    ftrl[((target_lvl.toNat + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64) / 4]'(by grind) =
+                      ftrl[target_lvl.toNat + 1]?.getD 0#32 := by grind
+                have hget_fbv :
+                    ftrl[((target_lvl + 1#64) * 4#64).toNat / 4]'(by grind) =
+                      ftrl[target_lvl.toNat + 1]?.getD 0#32 := by grind
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hmin : h.trail_end.toNat =
-                          min (ftrl[target_lvl.toNat + 1]?.getD 0#32).toNat h.trail_end.toNat := by
-                        have hc' : h.trail_end.toNat <
-                            (ftrl[target_lvl.toNat + 1]?.getD 0#32).toNat := by
-                          have hlt64 := Nat.lt_trans
-                            (ftrl[((target_lvl.toNat + 1) % 2 ^ 64 *
-                              (4 % 2 ^ 64) % 2 ^ 64) / 4]).isLt
-                            (by decide : 2 ^ 32 < 2 ^ 64)
-                          have hmod := Nat.mod_eq_of_lt hlt64
-                          have h1 : h.trail_end.toNat <
-                              ftrl[((target_lvl.toNat + 1) % 2 ^ 64 *
-                                (4 % 2 ^ 64) % 2 ^ 64) / 4].toNat := by
-                            rw [← hmod]; exact hc
-                          rwa [hget_f] at h1
-                        exact (Nat.min_eq_right (Nat.le_of_lt hc')).symm
-                      exact ⟨h.trail_end, rfl, hmin, btRawMem_repack rfl hm0⟩
+                      exact ⟨h.trail_end, rfl, by grind, btRawMem_repack rfl hm0⟩
                   · ftactic =>
-                      have hmin : ((ftrl[target_lvl.toNat + 1]?.getD 0#32).setWidth 64).toNat =
-                          min (ftrl[target_lvl.toNat + 1]?.getD 0#32).toNat h.trail_end.toNat := by
-                        have hc' : ¬h.trail_end.toNat <
-                            (ftrl[target_lvl.toNat + 1]?.getD 0#32).toNat := by
-                          have hlt64 := Nat.lt_trans
-                            (ftrl[((target_lvl.toNat + 1) % 2 ^ 64 *
-                              (4 % 2 ^ 64) % 2 ^ 64) / 4]).isLt
-                            (by decide : 2 ^ 32 < 2 ^ 64)
-                          have hmod := Nat.mod_eq_of_lt hlt64
-                          have h1 : ¬h.trail_end.toNat <
-                              ftrl[((target_lvl.toNat + 1) % 2 ^ 64 *
-                                (4 % 2 ^ 64) % 2 ^ 64) / 4].toNat := by
-                            rw [← hmod]; exact hc
-                          rwa [hget_f] at h1
-                        rw [bv64_zext32_toNat]
-                        exact (Nat.min_eq_left (Nat.le_of_not_lt hc')).symm
-                      refine ⟨(ftrl[target_lvl.toNat + 1]?.getD 0#32).setWidth 64, ?_, hmin,
-                        btRawMem_repack rfl hm0⟩
-                      rw [hget_fbv]
+                      refine ⟨(ftrl[target_lvl.toNat + 1]?.getD 0#32).setWidth 64,
+                        by rw [hget_fbv], by grind, btRawMem_repack rfl hm0⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backtrack

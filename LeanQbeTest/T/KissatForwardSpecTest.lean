@@ -6,10 +6,21 @@ module
 
 import LeanQbe.T.Examples.Kissat.Spec.Forward
 import LeanQbe.T.Examples.Kissat.Src.Forward
+import LeanQbe.T.Examples.Kissat.Proofs.Forward
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_remove_duplicated_binaries
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_flush_large
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_dense_roundtrip
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_reconnect_irredundant
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_scan_literal
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_check_clause
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_connect_subsumer
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_collect_and_sort
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_subsume_during_elimination
 import LeanQbe.T.Examples.Kissat.Proof.Forward.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 import LeanQbe.T.Logic.MemLemmas
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Parity & Legacy Entailment Verification for `Spec.Forward` (`KissatForwardSpecTest`)
@@ -1229,5 +1240,19 @@ theorem forward_specRowsLe :
 #print axioms forwardCollectAndSort_legacy_le
 #print axioms forwardSubsumeDuringElimination_legacy_le
 #print axioms forward_specRowsLe
+
+/-! ## 6. `#assert_std3` on All `9` `Proofs.Forward` Leaves & Hub `cert` -/
+
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_remove_duplicated_binaries_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_flush_large_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_dense_roundtrip_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_reconnect_irredundant_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_scan_literal_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_check_clause_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_connect_subsumer_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_collect_and_sort_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_subsume_during_elimination_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.specs_sigs
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Forward.cert
 
 end LeanQbeTest.T.KissatForwardSpecTest

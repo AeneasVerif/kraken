@@ -167,9 +167,7 @@ public theorem ra_set_oom_mem {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
 /-! ## 2. Pure BitVec & List Utilities -/
 
 public theorem ra_u64_shl1_toNat (x : BitVec 64) (hx : 2 * x.toNat < 2 ^ 64) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm,
-    show 2 ^ 1 = 2 from rfl, Nat.mod_eq_of_lt hx]
+    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by grind
 
 public theorem ra_bit23_or_garb (w : BitVec 32) :
     ((w ||| 0x00080000#32) &&& 0x00800000#32) = (w &&& 0x00800000#32) := by
@@ -196,22 +194,10 @@ public theorem ra_litVar_eq_iff (a b : Nat) : a / 2 = b / 2 ↔ a = b ∨ a = b 
   · intro h
     by_cases h0 : a % 2 = b % 2
     · left; omega
-    · right
-      apply Nat.eq_of_testBit_eq; intro i
-      cases i with
-      | zero =>
-        rw [Nat.testBit_xor]
-        simp only [Nat.testBit_zero, show (1 : Nat) % 2 = 1 from rfl]
-        cases ha : decide (a % 2 = 1) <;> cases hb : decide (b % 2 = 1) <;> simp_all <;> omega
-      | succ k =>
-        rw [Nat.testBit_xor]
-        simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 from rfl, Nat.zero_testBit,
-          Bool.bne_false, h]
+    · right; apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
   · rintro (rfl | rfl)
     · rfl
-    · apply Nat.eq_of_testBit_eq; intro k
-      rw [← Nat.testBit_succ (b ^^^ 1) k, ← Nat.testBit_succ b k, Nat.testBit_xor]
-      simp [Nat.testBit_succ, show (1 : Nat) / 2 = 0 from rfl]
+    · apply Nat.eq_of_testBit_eq; intro i; have := Nat.testBit_succ (b ^^^ 1) i; grind
 
 public theorem ra_litNeg_lt_two_mul {l n : Nat} (h : l < 2 * n) : l ^^^ 1 < 2 * n := by
   have heq : (l ^^^ 1) / 2 = l / 2 := (ra_litVar_eq_iff (l ^^^ 1) l).mpr (Or.inr rfl)
@@ -221,22 +207,13 @@ public theorem ra_bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat
   rw [BitVec.toNat_xor]; rfl
 
 public theorem ra_bv8_setWidth32_eq_zero {x : BitVec 8} (h : BitVec.setWidth 32 x = 0#32) :
-    x = 0#8 := by
-  apply BitVec.eq_of_toNat_eq
-  have h1 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := x.isLt; omega)] at h1
-  exact h1
+    x = 0#8 := by grind
 
 public theorem ra_bv32_add1_toNat {k : BitVec 32} (hk : k.toNat + 1 < 2 ^ 32) :
-    (k + 1#32).toNat = k.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt hk]
+    (k + 1#32).toNat = k.toNat + 1 := by grind
 
 public theorem ra_off3_toNat {p : BitVec 64} {k : BitVec 32} (h : p.toNat + 3 + k.toNat < 2 ^ 64) :
-    (p + 3#64 + BitVec.setWidth 64 k).toNat = p.toNat + 3 + k.toNat := by
-  have hz : (BitVec.setWidth 64 k).toNat = k.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := k.isLt; omega)]
-  rw [BitVec.toNat_add, BitVec.toNat_add, hz, show (3#64 : BitVec 64).toNat = 3 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    (p + 3#64 + BitVec.setWidth 64 k).toNat = p.toNat + 3 + k.toNat := by grind
 
 private theorem ra_list_drop_take_map_toNat_eq_range {ar : List (BitVec 32)} {off n : Nat}
     (hbd : off + n ≤ ar.length) :
@@ -1120,8 +1097,7 @@ public theorem ra_shrink_lt_shrk0_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hblk : p + 3 + sz32.toNat ≤ h_out.arena_cap.toNat := by rw [hsz_eq]; omega
   let ar4a := (vs3.arena.set (p + 2) nsz).set (p + 1) 2#32
   let ar4b := (ar4a.set p (hdr ||| 0x00800000#32)).set (p + 3 + sz32.toNat - 1) 0xFFFFFFFF#32
-  have hnsz_ofNat : BitVec.ofNat 32 nsz.toNat = nsz :=
-    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt nsz.isLt])
+  have hnsz_ofNat : BitVec.ofNat 32 nsz.toNat = nsz := by grind
   refine ra_shrink_done (ar4 := ar4b) ho hp_ref hng hsz_eq hnsz3 (by omega) hc3
     (by dsimp only [ar4b, ar4a]; simp [harl3]) hlm3_zero ?_ ?_ ?_ ?_ ?_ har3_pad
     (fun i hi => har3_out i (hi.elim (fun h1 => Or.inl (by omega)) Or.inr)) har3_lt har3_pw hent_n
@@ -1166,8 +1142,7 @@ public theorem ra_shrink_lt_shrk1_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hwf := ho.inv.core.witness.arena.refs_wf p hp_ref
   have hale := ho.hb.dense.arena_len_le
   let ar4a := (vs3.arena.set (p + 2) nsz).set (p + 1) 2#32
-  have hnsz_ofNat : BitVec.ofNat 32 nsz.toNat = nsz :=
-    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt nsz.isLt])
+  have hnsz_ofNat : BitVec.ofNat 32 nsz.toNat = nsz := by grind
   refine ra_shrink_done (ar4 := ar4a) ho hp_ref hng hsz_eq hnsz3 (by omega) hc3
     (by dsimp only [ar4a]; simp [harl3]) hlm3_zero ?_ ?_ ?_ ?_ ?_ har3_pad
     (fun i hi => har3_out i (hi.elim (fun h1 => Or.inl (by omega)) Or.inr)) har3_lt har3_pw hent_n
@@ -1219,9 +1194,8 @@ public theorem ra_shrink_eq_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   · simp only [← hsz_eq, hnsz_eq, Nat.lt_irrefl, false_and, ite_false]
     refine (har3_out p (Or.inl (by omega))).trans ?_
     unfold arenaHdr; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-  · rw [hnsz_eq, show BitVec.ofNat 32 sz32.toNat = sz32 from
-      BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt sz32.isLt])]
-    rw [← hp2_get]; exact har3_out (p + 2) (Or.inl (by omega))
+  · rw [hnsz_eq, show BitVec.ofNat 32 sz32.toNat = sz32 by grind, ← hp2_get]
+    exact har3_out (p + 2) (Or.inl (by omega))
   · intro hlt; rw [← hsz_eq, hnsz_eq] at hlt; omega
   · intro hlt; rw [← hsz_eq, hnsz_eq] at hlt; omega
 

@@ -41,15 +41,9 @@ public theorem kissat_bubble_down_wp (Γ : Env) :
     · ftactic => exact hQ hp ps m rfl rfl hm
     · ftactic => exact hQ hp ps m rfl rfl hm
     · ftactic =>
-        have hv_lt : v.toNat < h.cur_vars.toNat := by
-          have h1 : ¬h.cur_vars.toNat ≤ v.toNat % 2 ^ 64 := by assumption
-          have := v.isLt; omega
-        have hp0_lt : ps[v.toNat].toNat < h.heap_len.toNat := by
-          have h1 : ¬h.heap_len.toNat ≤ ps[v.toNat].toNat % 2 ^ 64 := by assumption
-          have := ps[v.toNat].isLt; omega
-        have hhl_le : h.heap_len.toNat ≤ h.cur_vars.toNat := by
-          have h1 : ¬h.cur_vars.toNat < h.heap_len.toNat := by assumption
-          omega
+        have hv_lt : v.toNat < h.cur_vars.toNat := by grind (instances := 0)
+        have hp0_lt : ps[v.toNat].toNat < h.heap_len.toNat := by grind (instances := 0)
+        have hhl_le : h.heap_len.toNat ≤ h.cur_vars.toNat := by grind (instances := 0)
         let Inv : (BitVec 32 × List (BitVec 32) × List (BitVec 32)) → Mem 64 → Prop :=
           fun (i, hp', ps') m' =>
             i.toNat < h.heap_len.toNat ∧ hp'.length = hp.length ∧ ps'.length = ps.length ∧
@@ -71,8 +65,6 @@ public theorem kissat_bubble_down_wp (Γ : Env) :
           dsimp only
           rw [Blocks.get_here]
           dsimp only
-          have hcp_eq := bv64_shl1_add1_toNat i
-          have hsp_eq := bv64_shl1_add2_toNat i
           sym =>
             fsteps_nogrp
             · ftactic => exact hB ⟨i, hp', ps'⟩ m' ⟨hi_lt, hhp', hps', hm'⟩
@@ -100,52 +92,19 @@ public theorem kissat_bubble_down_wp (Γ : Env) :
                           ⟨by omega, by rw [List.length_set, hhp'],
                             by rw [List.length_set, hps'], by framecalc⟩
                 · intro J hJ
-                  have hi32 := i.isLt
-                  have hcp_bv :
-                      (BitVec.setWidth 64 i <<< (1 : Nat) + (1 : BitVec 64)).toNat =
-                        2 * i.toNat + 1 := by
-                    simp [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-                      Nat.shiftLeft_eq]; omega
-                  have hsp_bv :
-                      (BitVec.setWidth 64 i <<< (1 : Nat) + (1 : BitVec 64) +
-                        (1 : BitVec 64)).toNat = 2 * i.toNat + 2 := by
-                    simp [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-                      Nat.shiftLeft_eq]; omega
                   have hcp_gt :
                       i.toNat < (BitVec.setWidth 64 i <<< (1 : Nat) +
-                        (1 : BitVec 64)).toNat := by rw [hcp_bv]; omega
+                        (1 : BitVec 64)).toNat := by grind (instances := 0)
                   have hsp_gt :
                       i.toNat < (BitVec.setWidth 64 i <<< (1 : Nat) + (1 : BitVec 64) +
-                        (1 : BitVec 64)).toNat := by rw [hsp_bv]; omega
+                        (1 : BitVec 64)).toNat := by grind (instances := 0)
                   have hcp_lt :
                       (BitVec.setWidth 64 i <<< (1 : Nat) + (1 : BitVec 64)).toNat <
-                        h.heap_len.toNat := by
-                    have h1 : ¬h.heap_len.toNat ≤
-                        ((BitVec.setWidth 64 i <<< (1 : Nat)).toNat +
-                          BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 := by assumption
-                    simp [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, Nat.shiftLeft_eq] at h1
-                    rw [hcp_bv]; omega
-                  have hidx1 :
-                      ((BitVec.setWidth 64 i <<< (1 : Nat)).toNat + 1) % 2 ^ 64 * (4 % 2 ^ 64) %
-                        2 ^ 64 / 4 =
-                      2 * i.toNat + 1 := by
-                    simp [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, Nat.shiftLeft_eq]; omega
-                  have hidx1_eq :
-                      ((BitVec.setWidth 64 i <<< (1 : Nat) + 1#64) * 4#64).toNat / 4 =
-                        2 * i.toNat + 1 := by
-                    rw [BitVec.toNat_mul, hcp_eq]; simp; omega
+                        h.heap_len.toNat := by grind (instances := 0)
                   have hcv_lt0 :
                       (hp'[((BitVec.setWidth 64 i <<< 1 + 1#64) * 4#64).toNat / 4]'(by
-                        rw [hhp', hidx1_eq]; rw [hcp_bv] at hcp_lt; omega)).toNat <
-                        h.cur_vars.toNat := by
-                    have h1 : ¬h.cur_vars.toNat ≤
-                        hp'[((BitVec.setWidth 64 i <<< 1).toNat + 1) % 2 ^ 64 * (4 % 2 ^ 64) %
-                          2 ^ 64 / 4].toNat % 2 ^ 64 := by assumption
-                    simp only [hidx1] at h1
-                    simp only [hidx1_eq]
-                    have := (hp'[2 * i.toNat + 1]'(by
-                      rw [hhp']; rw [hcp_bv] at hcp_lt; omega)).isLt
-                    omega
+                        grind (instances := 0))).toNat < h.cur_vars.toNat := by
+                    grind (instances := 0)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -166,34 +125,9 @@ public theorem kissat_bubble_down_wp (Γ : Env) :
                                     have hsp_lt :
                                         (BitVec.setWidth 64 i <<< (1 : Nat) + (1 : BitVec 64) +
                                           (1 : BitVec 64)).toNat < h.heap_len.toNat := by
-                                      have h1 :
-                                          ((BitVec.setWidth 64 i <<< (1 : Nat)).toNat +
-                                            BitVec.toNat (1 : BitVec 64) +
-                                            BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 <
-                                          h.heap_len.toNat := by assumption
-                                      simp [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-                                        Nat.shiftLeft_eq] at h1
-                                      rw [hsp_bv]; omega
+                                      grind (instances := 0)
                                     refine hJ2 (_, _, _) m' ⟨hsp_gt, hsp_lt, ?_, rfl⟩
-                                    have hidx2 :
-                                        ((BitVec.setWidth 64 i <<< (1 : Nat)).toNat + 1 + 1) %
-                                          2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                        2 * i.toNat + 2 := by
-                                      simp [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-                                        Nat.shiftLeft_eq]; omega
-                                    have hidx2_eq :
-                                        ((BitVec.setWidth 64 i <<< (1 : Nat) + 1#64 + 1#64) *
-                                          4#64).toNat / 4 = 2 * i.toNat + 2 := by
-                                      rw [BitVec.toNat_mul, hsp_eq]; simp; omega
-                                    have h1 :
-                                        hp'[((BitVec.setWidth 64 i <<< 1).toNat + 1 + 1) %
-                                          2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat % 2 ^ 64 <
-                                        h.cur_vars.toNat := by assumption
-                                    simp only [hidx2] at h1
-                                    simp only [hidx2_eq]
-                                    have := (hp'[2 * i.toNat + 2]'(by
-                                      rw [hhp']; rw [hsp_bv] at hsp_lt; omega)).isLt
-                                    omega
+                                    grind (instances := 0)
                                 · ftactic =>
                                     exact hJ2 (_, _, _) m' ⟨hcp_gt, hcp_lt, hcv_lt0, rfl⟩
                           · ftactic =>

@@ -288,22 +288,19 @@ public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                                 change (pc.fst + 1#32).toNat ≤ nc.toNat; rw [hpc1]; omega)
                         (fun _ hJ3 => by
                           have ha33 : (o_cl_meta + pc.fst).toNat =
-                              4224 + 33 * mv_s.toNat + pc.fst.toNat := by
-                            rw [BitVec.toNat_add, h33, Nat.mod_eq_of_lt (by omega)]
+                              4224 + 33 * mv_s.toNat + pc.fst.toNat := by grind
                           have hi33 : (BitVec.setWidth 64 (o_cl_meta + pc.fst) * 4#64).toNat / 4 =
-                              4224 + 33 * mv_s.toNat + pc.fst.toNat := by
-                            rw [fc_scr_idx_div4 _ (by omega), ha33]
+                              4224 + 33 * mv_s.toNat + pc.fst.toNat := by grind
                           have hl33 : 4224 + 33 * mv_s.toNat + pc.fst.toNat < scr2.length := by
                             omega
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
                                 have ha37 : (o_cl_aux + pc.fst).toNat =
-                                    4224 + 37 * mv_s.toNat + pc.fst.toNat := by
-                                  rw [BitVec.toNat_add, h37, Nat.mod_eq_of_lt (by omega)]
+                                    4224 + 37 * mv_s.toNat + pc.fst.toNat := by grind
                                 have hi37 : (BitVec.setWidth 64 (o_cl_aux + pc.fst) *
                                     4#64).toNat / 4 = 4224 + 37 * mv_s.toNat + pc.fst.toNat := by
-                                  rw [fc_scr_idx_div4 _ (by omega), ha37]
+                                  grind
                                 have hl37 : 4224 + 37 * mv_s.toNat + pc.fst.toNat <
                                     scr2.length := by omega
                                 have hraw_eq : scr2[4224 + 37 * mv_s.toNat + pc.fst.toNat] =
@@ -476,10 +473,9 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       · ftactic =>
           have hp_lt : p.fst.toNat < nc.toNat := by assumption
           have hp1 : (p.fst + 1#32).toNat = p.fst.toNat + 1 := fc_add1_toNat hp_lt (by omega)
-          have ha33 : (o_cl_meta + p.fst).toNat = 4224 + 33 * mv_s.toNat + p.fst.toNat := by
-            rw [BitVec.toNat_add, h33, Nat.mod_eq_of_lt (by omega)]
+          have ha33 : (o_cl_meta + p.fst).toNat = 4224 + 33 * mv_s.toNat + p.fst.toNat := by grind
           have hi33 : (BitVec.setWidth 64 (o_cl_meta + p.fst) * 4#64).toNat / 4 =
-              4224 + 33 * mv_s.toNat + p.fst.toNat := by rw [fc_scr_idx_div4 _ (by omega), ha33]
+              4224 + 33 * mv_s.toNat + p.fst.toNat := by grind
           have hl33 : 4224 + 33 * mv_s.toNat + p.fst.toNat < scr1.length := by omega
           have hm1_c : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆
               ArrSet h extractNonScrArrs vs1 ⋆ F hp h vs1 ⋆ R) m1 := by
@@ -520,11 +516,9 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                             0#32).toNat + (scr1[4224 + 33 * mv_s.toNat + p.fst.toNat]?.getD 0#32
                               &&& 65535#32).toNat ≤ (scr1[fkhAcap]?.getD 0#32).toNat := hcl_p.1
                         have ha29 : (o_cl_off + p.fst).toNat =
-                            4224 + 29 * mv_s.toNat + p.fst.toNat := by
-                          rw [BitVec.toNat_add, h29, Nat.mod_eq_of_lt (by omega)]
+                            4224 + 29 * mv_s.toNat + p.fst.toNat := by grind
                         have hi29 : (BitVec.setWidth 64 (o_cl_off + p.fst) * 4#64).toNat / 4 =
-                            4224 + 29 * mv_s.toNat + p.fst.toNat := by
-                          rw [fc_scr_idx_div4 _ (by omega), ha29]
+                            4224 + 29 * mv_s.toNat + p.fst.toNat := by grind
                         have hl29 : 4224 + 29 * mv_s.toNat + p.fst.toNat < scr1.length := by omega
                         rw [List.getElem?_eq_getElem hl29, List.getElem?_eq_getElem hl33,
                           Option.getD_some, Option.getD_some] at hcl_sz
@@ -532,18 +526,13 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                         have hoff_le : off_p.toNat + 2 ≤ (scr1[fkhAcap]?.getD 0#32).toNat := by
                           dsimp only [off_p]; omega
                         have ha45_0 : (o_arena + off_p).toNat =
-                            4224 + 45 * mv_s.toNat + off_p.toNat := by
-                          rw [BitVec.toNat_add, h45, Nat.mod_eq_of_lt (by omega)]
+                            4224 + 45 * mv_s.toNat + off_p.toNat := by grind
                         have ha45_1 : (o_arena + off_p + 1#32).toNat =
-                            4224 + 45 * mv_s.toNat + off_p.toNat + 1 := by
-                          rw [BitVec.toNat_add, ha45_0,
-                            show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+                            4224 + 45 * mv_s.toNat + off_p.toNat + 1 := by grind
                         have hi45_0 : (BitVec.setWidth 64 (o_arena + off_p) * 4#64).toNat / 4 =
-                            4224 + 45 * mv_s.toNat + off_p.toNat := by
-                          rw [fc_scr_idx_div4 _ (by omega), ha45_0]
+                            4224 + 45 * mv_s.toNat + off_p.toNat := by grind
                         have hi45_1 : (BitVec.setWidth 64 (o_arena + off_p + 1#32) *
-                            4#64).toNat / 4 = 4224 + 45 * mv_s.toNat + off_p.toNat + 1 := by
-                          rw [fc_scr_idx_div4 _ (by omega), ha45_1]
+                            4#64).toNat / 4 = 4224 + 45 * mv_s.toNat + off_p.toNat + 1 := by grind
                         have hl45_0 : 4224 + 45 * mv_s.toNat + off_p.toNat < scr1.length := by omega
                         have hl45_1 : 4224 + 45 * mv_s.toNat + off_p.toNat + 1 < scr1.length := by
                           omega

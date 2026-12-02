@@ -172,10 +172,7 @@ private theorem reorder_loop3_watch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           bv_omega
       · ftactic =>
           have hwp_lt : wpCur.toNat < wend := by assumption
-          have hwp1_lt : wpCur.toNat + 1 < wend := by
-            have hc2 : (wpCur.toNat + (1#64).toNat) % 2 ^ 64 < wend := by assumption
-            have h1 : (1#64).toNat = 1 := rfl
-            rw [h1] at hc2; omega
+          have hwp1_lt : wpCur.toNat + 1 < wend := by grind (instances := 0)
           have hwp_lt32 : wpCur.toNat < 2 ^ 32 := by omega
           exact ⟨by bv_omega, wlW, wrW, hwlW, hwrW, hmW⟩
       · ftactic => exact ⟨wlW, wrW, hwlW, hwrW, hmW⟩
@@ -411,73 +408,19 @@ private theorem reorder_loop34_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 · ftactic =>
                     have hsh_lit : (lit <<< (1 : Nat)).toNat = 2 * lit.toNat :=
                       bv64_shl1_toNat (by omega)
-                    have hoff_idx :
-                        (lit <<< (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * lit.toNat := by
-                      omega
-                    have hwsz_idx :
-                        ((lit <<< (1 : Nat)).toNat + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                          2 * lit.toNat + 1 := by omega
-                    have hoff_eq :
-                        vs0.watch_vec[(lit <<< (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                          omega) = vs0.watch_vec[2 * lit.toNat]'(by omega) := by
-                      congr 1
-                    have hwsz_eq :
-                        vs0.watch_vec[((lit <<< (1 : Nat)).toNat + 1) % 2 ^ 64 *
-                          (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by omega) =
-                          vs0.watch_vec[2 * lit.toNat + 1]'(by omega) := by
-                      congr 1
                     let offN : Nat := (vs0.watch_vec[2 * lit.toNat]'(by omega)).toNat
                     let wszN : Nat := (vs0.watch_vec[2 * lit.toNat + 1]'(by omega)).toNat
                     let wend : Nat := offN + wszN
-                    have hwend_le : wend ≤ h.wlen.toNat := by
-                      have hc1 :
-                          (vs0.watch_vec[(lit <<< (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                            omega)).toNat % 2 ^ 64 < h.wlen.toNat := by assumption
-                      have hc2 :
-                          (vs0.watch_vec[((lit <<< (1 : Nat)).toNat + 1) % 2 ^ 64 *
-                            (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by omega)).toNat % 2 ^ 64 ≤
-                            (2 ^ 64 -
-                              (vs0.watch_vec[(lit <<< (1 : Nat)).toNat *
-                                (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by omega)).toNat % 2 ^ 64 +
-                              h.wlen.toNat) % 2 ^ 64 := by assumption
-                      rw [hoff_eq] at hc1 hc2
-                      rw [hwsz_eq] at hc2
-                      have hlt1 := (vs0.watch_vec[2 * lit.toNat]'(by omega)).isLt
-                      have hlt2 := (vs0.watch_vec[2 * lit.toNat + 1]'(by omega)).isLt
-                      dsimp only [wend, offN, wszN]
-                      omega
+                    have hwend_le : wend ≤ h.wlen.toNat := by grind (instances := 0)
                     let offV : BitVec 64 :=
                       BitVec.setWidth 64 (vs0.watch_vec[(lit <<< (1#64 : BitVec 64) *
-                        4#64).toNat / 4]'(by
-                        have : (lit <<< (1#64 : BitVec 64)).toNat = 2 * lit.toNat := hsh_lit
-                        have := bv64_mul4_div4 (x := lit <<< (1#64 : BitVec 64)) (by omega)
-                        omega))
+                        4#64).toNat / 4]'(by grind (instances := 0)))
                     let wszV : BitVec 64 :=
                       BitVec.setWidth 64 (vs0.watch_vec[((lit <<< (1#64 : BitVec 64) + 1#64) *
-                        4#64).toNat / 4]'(by
-                        have : (lit <<< (1#64 : BitVec 64)).toNat = 2 * lit.toNat := hsh_lit
-                        have := bv64_mul4_div4 (x := lit <<< (1#64 : BitVec 64) + 1#64)
-                          (by bv_omega)
-                        bv_omega))
-                    have hoffV_eq : offV.toNat = offN := by
-                      have : (lit <<< (1#64 : BitVec 64)).toNat = 2 * lit.toNat := hsh_lit
-                      have hmul4 := bv64_mul4_div4 (x := lit <<< (1#64 : BitVec 64)) (by omega)
-                      dsimp only [offV, offN]
-                      rw [bv32_setWidth64_toNat]
-                      congr 1
-                    have hwszV_eq : wszV.toNat = wszN := by
-                      have : (lit <<< (1#64 : BitVec 64)).toNat = 2 * lit.toNat := hsh_lit
-                      have hmul4 := bv64_mul4_div4 (x := lit <<< (1#64 : BitVec 64) + 1#64)
-                        (by bv_omega)
-                      dsimp only [wszV, wszN]
-                      rw [bv32_setWidth64_toNat]
-                      congr 1
-                    have hsum_eq : (offV + wszV).toNat = wend := by
-                      have hlt1 : offV.toNat < 2 ^ 32 := by
-                        rw [hoffV_eq]; exact (vs0.watch_vec[2 * lit.toNat]'(by omega)).isLt
-                      have hlt2 : wszV.toNat < 2 ^ 32 := by
-                        rw [hwszV_eq]; exact (vs0.watch_vec[2 * lit.toNat + 1]'(by omega)).isLt
-                      dsimp only [wend]; bv_omega
+                        4#64).toNat / 4]'(by grind (instances := 0)))
+                    have hoffV_eq : offV.toNat = offN := by grind (instances := 0)
+                    have hwszV_eq : wszV.toNat = wszN := by grind (instances := 0)
+                    have hsum_eq : (offV + wszV).toNat = wend := by grind (instances := 0)
                     have h_e := reorder_loop3_watch_wp (Q := Q) (X := X) (off := offV)
                       (wsz := wszV) hAdd hok hlit_lt2
                       (by rw [hoffV_eq, hsum_eq]; dsimp only [wend]; omega)

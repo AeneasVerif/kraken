@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsSteps
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.C0Grind
 
 /-!
 # `kissat_minimize_literal` FrameCalc WP Soundness (`Proofs.Minimize`)
@@ -23,12 +24,13 @@ Proves `Func.wp Γ kissat_minimize_literal_body args m Q X` against
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
 open Std Std.Sat
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
@@ -81,14 +83,7 @@ private theorem dfs_init_entry {F_cur : List (List Nat)} {h : FullHdr}
   have hrv : (trl[idx0]?.getD 0#32).toNat / 2 = root_lit.toNat / 2 := by
     have hl := litVar_litNeg root_lit.toNat; unfold litVar litNeg at hl; rw [hi0_eq, hl]
   refine ⟨idx0, hi0, hi0_eq, hrv, by rw [hrv]; exact hrl_lvl, ?_⟩
-  have hidx_eq : ((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4 = root_lit.toNat / 2 := by
-    have hlt := (root_lit >>> 1).isLt
-    rw [← bv32_lshr_1]
-    simp only [BitVec.toNat_mul, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by omega : (root_lit >>> 1).toNat < 2 ^ 64),
-      show (4#64 : BitVec 64).toNat = 4 from rfl]
-    rw [Nat.mod_eq_of_lt (by omega)]
-    omega
+  have hidx_eq : ((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4 = root_lit.toNat / 2 := by grind
   rw [hrv, ← hidx_eq, List.getElem?_eq_getElem hrl_rsns, Option.getD_some]
   exact hrsn_some
 
@@ -151,11 +146,7 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exfalso
-        have hlt := hpre.lit_lt
-        have hge : h.cur_vars.toNat ≤ (root_lit >>> 1).toNat % 2 ^ 64 := by assumption
-        rw [Nat.mod_eq_of_lt (by have := (root_lit >>> 1).isLt; omega), bv32_lshr_1] at hge
-        omega
+        exfalso; have := hpre.lit_lt; c0_grind
     · ftactic => exact hm_post_false (DfsScratch.ofHdr h mrk wsort mclr) m hsi_init hm
     · ftactic => exact hm_post_false (DfsScratch.ofHdr h mrk wsort mclr) m hsi_init hm
     · ftactic =>
@@ -163,8 +154,7 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
         have hmd_pos : 1 ≤ h.min_depth.toNat :=
           Nat.pos_of_ne_zero fun h0 => hmd_ne (BitVec.eq_of_toNat_eq h0)
         have hidx_rsn : ((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4 =
-            (root_lit >>> 1).toNat := by
-          have := (root_lit >>> 1).isLt; bv_omega
+            (root_lit >>> 1).toNat := by c0_grind
         have hrsn_some : rsns[((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4]'hrsn_bd ≠
             0xFFFFFFFF#32 := by
           have hrsn_congr : rsns[((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4]'hrsn_bd =
@@ -208,27 +198,17 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
                 have hstk_ev :
                     ((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)) *
                       4#64).toNat / 4 < d.wsort.length := by
-                  rw [BitVec.toNat_mul, m8_bv64_shl1_toNat (by omega), hsi.wsort_len]
-                  have := hb.wsort_len; simp only [show (4#64 : BitVec 64).toNat = 4 from rfl]
-                  rw [Nat.mod_eq_of_lt (by omega)]; omega
+                  have := hsi.wsort_len; have := hb.wsort_len; c0_grind
                 have hidx_ev :
                     ((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)) *
-                      4#64).toNat / 4 = 2 * sp.toNat := by
-                  rw [BitVec.toNat_mul, m8_bv64_shl1_toNat (by omega)]
-                  simp only [show (4#64 : BitVec 64).toNat = 4 from rfl]
-                  rw [Nat.mod_eq_of_lt (by omega)]; omega
+                      4#64).toNat / 4 = 2 * sp.toNat := by c0_grind
                 have hstk_od :
                     (((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64) + 1) *
                       4#64).toNat / 4) < d.wsort.length := by
-                  rw [BitVec.toNat_mul, m8_bv64_shl1_add1_toNat (by omega), hsi.wsort_len]
-                  have := hb.wsort_len; simp only [show (4#64 : BitVec 64).toNat = 4 from rfl]
-                  rw [Nat.mod_eq_of_lt (by omega)]; omega
+                  have := hsi.wsort_len; have := hb.wsort_len; c0_grind
                 have hidx_od :
                     (((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64) + 1) *
-                      4#64).toNat / 4) = 2 * sp.toNat + 1 := by
-                  rw [BitVec.toNat_mul, m8_bv64_shl1_add1_toNat (by omega)]
-                  simp only [show (4#64 : BitVec 64).toNat = 4 from rfl]
-                  rw [Nat.mod_eq_of_lt (by omega)]; omega
+                      4#64).toNat / 4) = 2 * sp.toNat + 1 := by c0_grind
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -253,17 +233,12 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
                       rw [hv_c, Nat.mod_eq_of_lt (by omega)] at hge
                       omega
                   · ftactic =>
-                      have hms_eq :=
-                        dfsMinLit_maxSteps_toNat hb.alen_lt hb.cv_le (by have := hb.mv_lt; omega)
                       have hlt_st : steps.toNat < maxSteps := by
-                        dsimp only [maxSteps]; rw [← hms_eq]
-                        have hst : steps.toNat <
-                            ((h.arena_len.toNat + h.cur_vars.toNat) % 2 ^ 64 *
-                              (4#64 : BitVec 64).toNat + (64#64 : BitVec 64).toNat) % 2 ^ 64 := by
-                          assumption
-                        bv_omega
+                        have := dfsMinLit_maxSteps_toNat hb.alen_lt hb.cv_le
+                          (by have := hb.mv_lt; omega)
+                        dsimp only [maxSteps] at *; c0_grind
                       have hsteps1 : (steps + 1).toNat = steps.toNat + 1 := by
-                        dsimp only [maxSteps, dfsMinLitMaxSteps] at hlt_st; bv_omega
+                        dsimp only [maxSteps, dfsMinLitMaxSteps] at hlt_st; c0_grind
                       have hdec_n : maxSteps - (steps + 1).toNat < maxSteps - steps.toNat := by
                         omega
                       let v := d.wsort[((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat %
@@ -291,30 +266,21 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
                         have := hb.rsns_len
                         have := htr.trail_lits_lt _ (hstk.bd sp.toNat hsp_idxs)
                         omega
+                      have hsp_idx_rw : (sp <<< 1).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
+                          ((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)) *
+                            4#64).toNat / 4 := by rw [BitVec.toNat_mul]; rfl
                       have hidx_hc_eq :
                           (d.wsort[(sp <<< 1).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                            have h1 : (sp <<< 1).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                ((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)) *
-                                  4#64).toNat / 4 := by
-                              rw [BitVec.toNat_mul]; rfl
-                            rwa [h1])).toNat =
+                            rwa [hsp_idx_rw])).toNat =
                             (trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2 := by
                         rw [← hv_nat]; dsimp only [v]; congr 1
                       have hrsn_hc_bd :
                           (d.wsort[(sp <<< 1).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                            have h1 : (sp <<< 1).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                ((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)) *
-                                  4#64).toNat / 4 := by
-                              rw [BitVec.toNat_mul]; rfl
-                            rwa [h1])).toNat < rsns.length := by
+                            rwa [hsp_idx_rw])).toNat < rsns.length := by
                         rw [hidx_hc_eq]; exact hrsn_bd_sp
                       let rsn_hc :=
                         rsns[(d.wsort[(sp <<< 1).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                          have h1 : (sp <<< 1).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                              ((sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)) *
-                                4#64).toNat / 4 := by
-                            rw [BitVec.toNat_mul]; rfl
-                          rwa [h1])).toNat]'hrsn_hc_bd
+                          rwa [hsp_idx_rw])).toNat]'hrsn_hc_bd
                       have hrsn_hc_eq : rsn_hc = rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD
                           0#32).toNat / 2]?.getD 0xFFFFFFFF#32 := by
                         dsimp only [rsn_hc]

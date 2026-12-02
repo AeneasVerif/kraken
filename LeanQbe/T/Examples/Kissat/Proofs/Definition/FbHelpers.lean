@@ -43,18 +43,16 @@ open LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 public theorem fb_zext32_toNat (x : BitVec 32) :
     (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+  grind
 
 public theorem fb_add1_toNat {x : BitVec 32} {lim : Nat}
     (hx : x.toNat < lim) (hl : lim < 2 ^ 32) :
     (x + 1#32).toNat = x.toNat + 1 := by
-  bv_omega
+  grind
 
 public theorem fb_mul4_div4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
     (p * 4#64).toNat / 4 = p.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega)]
-  omega
+  grind
 
 public theorem fb_bv8_slt_iff {v : BitVec 8} (h : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) :
     BitVec.slt (BitVec.signExtend 32 v) (BitVec.signExtend 32 (BitVec.truncate 8 0#32)) = true ↔
@@ -76,15 +74,7 @@ public theorem fb_mask_widx {side_mask j : BitVec 32}
     (hm7 : (side_mask = 1024#32 ∨ side_mask = 1040#32) → j.toNat < m7NegOff)
     (hj : j.toNat < m8NegOff) :
     (side_mask + (j >>> 5#32)).toNat < fidK6Base := by
-  have hsh : (j >>> 5#32).toNat = j.toNat / 32 := by
-    change (j >>> 5).toNat = j.toNat / 32
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  unfold m7NegOff m8NegOff fidK6Base at *
-  rcases hmask with rfl | rfl | rfl | rfl
-  · have := hm7 (Or.inl rfl); bv_omega
-  · have := hm7 (Or.inr rfl); bv_omega
-  · bv_omega
-  · bv_omega
+  grind [m7NegOff, m8NegOff, fidK6Base]
 
 public theorem fb_maxv_props {cap : Nat}
     (hne : BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars cap)) ≠ 0#32)
@@ -97,32 +87,9 @@ public theorem fb_maxv_props {cap : Nat}
   have hpos : 0 < kittenMaxVars cap := by
     by_cases hp : 0 < kittenMaxVars cap
     · exact hp
-    · exfalso
-      have h0 : kittenMaxVars cap = 0 := by omega
-      apply hne; simp [h0]
+    · exfalso; apply hne; grind
   obtain ⟨hge, hlo, hhi⟩ := kittenMaxVars_pos_bounds hpos
-  have htr :
-      (BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars cap))).toNat = kittenMaxVars cap := by
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : kittenMaxVars cap < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : kittenMaxVars cap < 2 ^ 32)]
-  have hsh :
-      (1280#32 + (BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars cap)) <<< 1#32)).toNat =
-        1280 + 2 * kittenMaxVars cap := by
-    have h1 : (BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars cap)) <<< 1#32).toNat =
-        2 * kittenMaxVars cap := by
-      change (BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars cap)) <<< 1).toNat =
-        2 * kittenMaxVars cap
-      rw [BitVec.toNat_shiftLeft, htr, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-        Nat.mod_eq_of_lt (by omega)]
-    rw [BitVec.toNat_add, show (1280#32 : BitVec 32).toNat = 1280 from rfl, h1,
-      Nat.mod_eq_of_lt (by omega)]
-  have hnot_lt : ¬ (1280 + 2 * kittenMaxVars cap < 4192) := by
-    intro hlt; apply hk6; rw [BitVec.lt_def, hsh]; exact hlt
-  have hbase : fidK6Base ≤ (kittenLayoutOfCap cap).k6Base := by
-    dsimp only [kittenLayoutOfCap, KittenLayout.k6Base, fidK6Base]
-    omega
-  exact ⟨hge, htr, hlo, hhi, hbase⟩
+  grind [kittenLayoutOfCap, KittenLayout.k6Base, fidK6Base]
 
 /-! ## 2. `tarjan_mark` Registration & Clearing Invariants -/
 
@@ -146,31 +113,13 @@ public theorem fb_tmkReg_step {nv cur_vars v : Nat} {exp tmk : List (BitVec 32)}
     (hexp : nv < exp.length) (htmk : v < tmk.length) (hcv : 2 * cur_vars < 2 ^ 30) :
     FbTmkReg (nv + 1) cur_vars (exp.set nv (BitVec.ofNat 32 v))
       (tmk.set v (BitVec.ofNat 32 (nv + 1))) := by
-  have hnv1 : nv + 1 < 2 ^ 32 := by omega
-  have hv32 : v < 2 ^ 32 := by omega
+  rcases hreg with ⟨_, hf, hb⟩
   refine ⟨by omega, fun i hi => ?_, fun x hx hnz => ?_⟩
-  · by_cases hin : i < nv
-    · have hexpi := hreg.2.1 i hin
-      have hne : (exp[i]?.getD 0#32).toNat ≠ v := by
-        intro heq; have hnz := hexpi.2; rw [heq, hz] at hnz; simp at hnz
-      have he1 : ((exp.set nv (BitVec.ofNat 32 v))[i]?.getD 0#32).toNat =
-          (exp[i]?.getD 0#32).toNat := by simp [List.getElem?_set_ne (by omega : nv ≠ i)]
-      rw [he1]
-      have ht1 :
-          ((tmk.set v (BitVec.ofNat 32 (nv + 1)))[(exp[i]?.getD 0#32).toNat]?.getD 0#32).toNat =
-          (tmk[(exp[i]?.getD 0#32).toNat]?.getD 0#32).toNat := by
-        simp [List.getElem?_set_ne (Ne.symm hne)]
-      rw [ht1]; exact hexpi
-    · have hieq : i = nv := by omega
-      subst hieq; simp [hexp, htmk, Nat.mod_eq_of_lt hv32, Nat.mod_eq_of_lt hnv1, hv]
+  · grind [List.getElem?_set_ne, List.getElem?_set_self]
   · by_cases hxv : x = v
-    · subst hxv; exact ⟨nv, by omega, by simp [hexp, Nat.mod_eq_of_lt hv32],
-        by simp [htmk, Nat.mod_eq_of_lt hnv1]⟩
-    · have ht1 : (tmk.set v (BitVec.ofNat 32 (nv + 1)))[x]? = tmk[x]? :=
-        List.getElem?_set_ne (Ne.symm hxv)
-      rw [ht1] at hnz; rcases hreg.2.2 x hx hnz with ⟨i, hi, hexi, hti⟩
-      exact ⟨i, by omega, by simpa [List.getElem?_set_ne (by omega : nv ≠ i)] using hexi,
-        by simpa [ht1] using hti⟩
+    · exact ⟨nv, by omega, by grind [List.getElem?_set_self]⟩
+    · obtain ⟨i, hi, _, _⟩ := hb x hx (by grind [List.getElem?_set_ne])
+      exact ⟨i, by omega, by grind [List.getElem?_set_ne]⟩
 
 public theorem fb_tmkReg_congr {nv1 nv2 cv : Nat} {e1 e2 t1 t2 : List (BitVec 32)}
     (h : FbTmkReg nv1 cv e1 t1) (hn : nv1 = nv2) (he : e1 = e2) (ht : t1 = t2) :
@@ -197,37 +146,19 @@ public theorem fb_tmkClear_step {k nv cur_vars : Nat} {exp tmk : List (BitVec 32
     (hinv : FbTmkClearInv k nv cur_vars exp tmk) (hk : k < nv)
     (hexp : k < exp.length) (htmk : cur_vars ≤ tmk.length) :
     FbTmkClearInv (k + 1) nv cur_vars exp (tmk.set (exp[k]'hexp).toNat 0#32) := by
-  have hkinfo := hinv.2.1 k (Nat.le_refl k) hk
-  have hkget : exp[k]?.getD 0#32 = exp[k]'hexp := by simp [List.getElem?_eq_getElem hexp]
-  rw [hkget] at hkinfo
-  have hklt : (exp[k]'hexp).toNat < tmk.length := by omega
-  refine ⟨by omega, ?_, ?_⟩
-  · intro i hki hi
-    have hiinfo := hinv.2.1 i (by omega) hi
-    refine ⟨hiinfo.1, ?_⟩
-    have hne : (exp[k]'hexp).toNat ≠ (exp[i]?.getD 0#32).toNat := by
-      intro heq; have h2 := hiinfo.2; rw [← heq, hkinfo.2] at h2; omega
-    simpa [List.getElem?_set_ne hne] using hiinfo.2
-  · intro v hv hnz
-    have hnev : (exp[k]'hexp).toNat ≠ v := by
-      intro heq; subst heq
-      have hset : (tmk.set (exp[k]'hexp).toNat 0#32)[(exp[k]'hexp).toNat]? = some 0#32 :=
-        List.getElem?_set_self hklt
-      simp [hset] at hnz
-    rw [List.getElem?_set_ne hnev] at hnz
-    rcases hinv.2.2 v hv hnz with ⟨i, hki, hi, hexi, hti⟩
-    have hki' : k + 1 ≤ i := by
-      by_cases hkeq : i = k
-      · subst hkeq; rw [hkget] at hexi; exact absurd hexi hnev
-      · omega
-    exact ⟨i, hki', hi, hexi, by simpa [List.getElem?_set_ne hnev] using hti⟩
+  rcases hinv with ⟨_, hf, hb⟩
+  have hkinfo := hf k (Nat.le_refl k) hk
+  refine ⟨by omega, fun i hki hi => ?_, fun v hv hnz => ?_⟩
+  · have := hf i (by omega) hi
+    grind [List.getElem?_set_ne, List.getElem?_eq_getElem]
+  · have hnev : (exp[k]'hexp).toNat ≠ v := by
+      grind [List.getElem?_set_self, List.getElem?_eq_getElem]
+    obtain ⟨i, hki, hi, _, _⟩ := hb v hv (by grind [List.getElem?_set_ne])
+    exact ⟨i, by grind [List.getElem?_eq_getElem], hi, by grind [List.getElem?_set_ne]⟩
 
 public theorem fb_tmkClear_done {nv cur_vars : Nat} {exp tmk : List (BitVec 32)}
     (hinv : FbTmkClearInv nv nv cur_vars exp tmk) : TmkZeroArr tmk cur_vars := by
-  intro v hv
-  by_cases hz : tmk[v]?.getD 0#32 = 0#32
-  · exact hz
-  · rcases hinv.2.2 v hv hz with ⟨i, h1, h2, _, _⟩; omega
+  grind [FbTmkClearInv, TmkZeroArr]
 
 /-! ## 3. Semantic Entailment & Kitten Valuation Bridge -/
 
@@ -253,35 +184,11 @@ public theorem fb_litMap_build {nv cur_vars : Nat} {wsort tmk : List (BitVec 32)
     let idx := tv - 1#32
     let kl := (idx <<< 1#32) ||| (l &&& 1#32)
     kl.toNat < 2 * nv ∧ FbLitMap nv wsort kl.toNat l.toNat := by
-  have hv_lt : l.toNat / 2 < cur_vars := by omega
-  have htnz : tmk[l.toNat / 2]?.getD 0#32 ≠ 0#32 := by rw [htv]; exact hnz
-  rcases hreg.2.2 (l.toNat / 2) hv_lt htnz with ⟨i, hi, hws, hti⟩
-  have hti' : tv.toNat = i + 1 := by rw [← htv]; exact hti
-  have htv_bd : tv.toNat ≤ cur_vars := Nat.le_trans hle hnv
-  have hidx : (tv - 1#32).toNat = i := by bv_omega
-  have hand : (l &&& 1#32).toNat = l.toNat % 2 := by
-    rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
-  have hkl : (((tv - 1#32) <<< 1#32) ||| (l &&& 1#32)).toNat = 2 * i + l.toNat % 2 := by
-    have hsh : ((tv - 1#32) <<< 1#32).toNat = 2 * i := by
-      change ((tv - 1#32) <<< 1).toNat = 2 * i
-      rw [BitVec.toNat_shiftLeft, hidx, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-        Nat.mod_eq_of_lt (by omega)]
-    rw [BitVec.toNat_or, hsh, hand]
-    apply Nat.eq_of_testBit_eq; intro b
-    cases b with
-    | zero =>
-      rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero]
-      have : (2 * i + l.toNat % 2) % 2 = l.toNat % 2 := by omega
-      rw [this]; cases Nat.mod_two_eq_zero_or_one l.toNat with
-      | inl h => simp [h]
-      | inr h => simp [h]
-    | succ j =>
-      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-      have h1 : (l.toNat % 2) / 2 = 0 := by omega
-      have h2 : (2 * i + l.toNat % 2) / 2 = i := by omega
-      rw [h1, Nat.zero_testBit, Bool.or_false, h2, Nat.mul_div_right _ (by omega)]
-  refine ⟨by rw [hkl]; omega, ⟨by rw [hkl]; omega, ?_, by rw [hkl]; omega⟩⟩
-  rw [hkl, show (2 * i + l.toNat % 2) / 2 = i by omega]; exact hws
+  rcases hreg with ⟨_, _, hb⟩
+  obtain ⟨i, hi, hws, hti⟩ := hb (l.toNat / 2) (by omega) (by rw [htv]; exact hnz)
+  have : (2 * i) ||| (l.toNat % 2) = 2 * i + l.toNat % 2 :=
+    (Nat.two_pow_add_eq_or_of_lt (i := 1) (by omega) i).symm
+  grind [FbLitMap]
 
 public theorem fb_entails_resolve_bin {F : CNF Nat} {u ot : Nat}
     (h1 : F.EntailsClause (cnfClause [u, ot]))

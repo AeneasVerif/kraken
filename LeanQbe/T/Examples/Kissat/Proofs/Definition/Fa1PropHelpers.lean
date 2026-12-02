@@ -172,9 +172,7 @@ public theorem fidPropKeep_of_assign {scr0 scra scrb : List (BitVec 32)}
       scrb[idx]? = scra[idx]?) :
     FidPropKeep scr0 mv scrb := by
   have hmva : (scra[fkhMaxV]?.getD 0#32).toNat = mv := by
-    unfold fkhMaxV
-    rw [hk.2.2.2.1 4214 (by omega) (by omega), hmv_eq, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega)]
+    unfold fkhMaxV; rw [hk.2.2.2.1 4214 (by omega) (by omega), hmv_eq]; grind
   rw [hmva] at ha
   have hlen_a : scra.length = scr0.length := hk.1
   unfold fkhTrlEnd fkhUnass at ha
@@ -276,10 +274,7 @@ public theorem fidProp_call_assign {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp 
   refine wp_call_of_spec _ _ (hAssign (hp, lit, rsn_cid, ()) ma _ X
     ⟨h, scra, R, fidPropKeep_bufOk hok h4214 hmv_eq hk, by rw [hk.1]; exact hFr, hma,
       fun scr' mb hlen' hpres hmb => ?_⟩)
-  have hkeep := fidPropKeep_of_assign hk h4214
-    (by rw [hmv_eq]; exact (BitVec.eq_of_toNat_eq (by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])).symm)
-    hmv_hi hbge hlen' hpres
+  have hkeep := fidPropKeep_of_assign hk h4214 (by grind) hmv_hi hbge hlen' hpres
   have h4196 : scr'[4196]? = scra[4196]? := by
     have h4196' := hpres 4196 (by rw [hk.1]; omega) (by unfold fkhTrlEnd; decide)
       (by unfold fkhUnass; decide) (Or.inl (by decide))
@@ -730,8 +725,7 @@ public theorem fidProp_repl_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp : Bi
                         · ftactic =>
                             have hidx : (4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat +
                                   r_i.toNat) % 2 ^ 32 =
-                                (4224#32 + 45#32 * mv + off + r_i).toNat := by
-                              rw [hari_n]; apply Nat.mod_eq_of_lt; omega
+                                (4224#32 + 45#32 * mv + off + r_i).toNat := by grind
                             have hhc : (scra[(4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat +
                                   r_i.toNat) % 2 ^ 32]'(by rw [hidx]; exact hari_lt)).toNat <
                                 (nv <<< 1#32).toNat := by assumption

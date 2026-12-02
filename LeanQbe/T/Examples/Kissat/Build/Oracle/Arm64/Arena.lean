@@ -12,16 +12,16 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Arena
 open LeanQbe.T LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[
-  (XRegOrSp.reg (XReg.X4)), (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X6)),
+  (XRegOrSp.reg (XReg.X6)), (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X4)),
   (XRegOrSp.reg (XReg.X0))]
 @[expose] def _vregs : Array armIsa.VReg := #[]
 @[expose] def _conds : Array armIsa.Cond := #[]
 @[expose] def _locs : Array (Loc armIsa.Reg armIsa.VReg armIsa.Cond) := #[
   (.gpr (XRegOrSp.reg (XReg.X3))), (.gpr (XRegOrSp.reg (XReg.X2))),
-  (.gpr (XRegOrSp.reg (XReg.X4))), (.gpr (XRegOrSp.reg (XReg.X1))),
-  (.flag LeanQbe.T.Arm64.ArmCond.cc), (.gpr (XRegOrSp.reg (XReg.X5))),
-  (.gpr (XRegOrSp.reg (XReg.X0))), (.flag LeanQbe.T.Arm64.ArmCond.ne),
-  (.flag LeanQbe.T.Arm64.ArmCond.hi), (.gpr (XRegOrSp.reg (XReg.X6))),
+  (.gpr (XRegOrSp.reg (XReg.X1))), (.gpr (XRegOrSp.reg (XReg.X0))),
+  (.flag LeanQbe.T.Arm64.ArmCond.cc), (.gpr (XRegOrSp.reg (XReg.X4))),
+  (.flag LeanQbe.T.Arm64.ArmCond.ne), (.flag LeanQbe.T.Arm64.ArmCond.hi),
+  (.gpr (XRegOrSp.reg (XReg.X6))), (.gpr (XRegOrSp.reg (XReg.X5))),
   (.flag LeanQbe.T.Arm64.ArmCond.cs)]
 
 @[expose] def _d64 (c : Char) : Nat :=
@@ -168,12 +168,12 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_kissat_arena_next : armIsa.Hints := _decH #[
-  "M3011020304253606060417061823070608030606060630016001132709116201002Q691020001020011X5",
-  "51uWmku50aYYWWW00YXXaWY00aWeWXce00X/pxzzmkvV00000"]
+  "P30110203042532020304160307220613072206170203030303300130011319113101002917012201001XE",
+  "51uWiWmku50aYWXYWWW00YXXWnaWY00YWeWaWXce00/vxyz+zmkvV00000"]
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : armIsa.Hints := _decH #[
-  "E49031516050803120A01050503011001600101040210030ZtWYWK000a00XpXWY10X///lmN00000"]
+  "E48021913090702150A01090902011001300101040010230ZtWYWK000a00XpXWY10X///lmN00000"]
 @[expose] def ext_kissat_allocate_clause : List (SigEntry × Nat) := []
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_arena_next, hint_kissat_allocate_clause]

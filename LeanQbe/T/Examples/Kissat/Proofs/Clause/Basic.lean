@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Shared Pure, Arena, Watch & Trail Helpers for `Proofs.Clause` (`Proofs.Clause.Basic`)
@@ -31,6 +32,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
 open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -46,29 +48,29 @@ public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
   litNeg_litNeg l
 
 public theorem bv32_setWidth64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+  grind
 
 public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
     (x.setWidth 32).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
+  grind
 
 public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
     (BitVec.ofNat 32 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+  grind
 
 public theorem bv64_ofNat_toNat {n : Nat} (hn : n < 2 ^ 64) :
     (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+  grind
 
 public theorem bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
-  simp [BitVec.toNat_xor]
+  grind
 
 public theorem bv32_lshr_1 (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  grind
 
 public theorem bv32_shr1_lt {lit : BitVec 32} {nv : Nat} (h : lit.toNat < 2 * nv) :
     (lit >>> 1#32).toNat < nv := by
-  rw [bv32_lshr_1]; omega
+  grind
 
 public theorem bv64_shl1_toNat {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
     (x <<< 1#64).toNat = 2 * x.toNat :=
@@ -86,109 +88,30 @@ public theorem bv8_dom_zero_of_not_pos_neg {b : BitVec 8}
     (hb : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8)
     (h1 : ¬ (0#32 : BitVec 32).slt (b.signExtend 32) = true)
     (h2 : ¬ (b.signExtend 32).slt 0#32 = true) : b = 0#8 := by
-  rcases hb with rfl | rfl | rfl
-  · rfl
-  · exact absurd (by decide) h1
-  · exact absurd (by decide) h2
-
-private theorem mask31_bit : ∀ i : Fin 32, (0x80000000#32)[i.val] = decide (i.val = 31) := by
-  decide
-
-private theorem maskLo31_bit : ∀ i : Fin 32, (0x7FFFFFFF#32)[i.val] = decide (i.val < 31) := by
-  decide
+  rcases hb with rfl | rfl | rfl <;> grind
 
 public theorem bv32_lit_lo31_props {l : BitVec 32} (hl : l.toNat < 2 ^ 31) :
     (l &&& 0x7FFFFFFF#32) = l ∧ ((l &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 ∧
       (l &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 := by
-  have hb31 : l[31] = false := by
-    rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.div_eq_of_lt hl]; rfl
-  have hlo : (l &&& 0x7FFFFFFF#32) = l := by
-    ext i hi; simp only [BitVec.getElem_and, maskLo31_bit ⟨i, hi⟩]
-    by_cases h31 : i = 31
-    · subst h31; simp [hb31]
-    · simp [show i < 31 by omega]
-  have hhi : ((l &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 := by
-    rw [hlo]; ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_zero, mask31_bit ⟨i, hi⟩]
-    by_cases h31 : i = 31
-    · subst h31; simp [hb31]
-    · simp [h31]
-  have hne : (l &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 := by
-    intro heq; rw [heq] at hhi; exact absurd hhi (by decide)
-  exact ⟨hlo, hhi, hne⟩
+  grind
 
 public theorem bv32_tag_bin_props {l : BitVec 32} (hl : l.toNat < 2 ^ 31 - 1) :
     let w := (l &&& 0x7FFFFFFF#32) ||| 0x80000000#32
     w ≠ 0xFFFFFFFF#32 ∧ (w &&& 0x80000000#32) ≠ 0#32 ∧
       (w &&& 0x7FFFFFFF#32).toNat = l.toNat := by
   intro w
-  have ⟨hlo, _, _⟩ := bv32_lit_lo31_props (by omega : l.toNat < 2 ^ 31)
-  have hbit31 : l[31] = false := by
-    rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.div_eq_of_lt (by omega : l.toNat < 2 ^ 31)]; rfl
-  have hand_hi : (w &&& 0x80000000#32) = 0x80000000#32 := by
-    ext i hi; simp only [w, BitVec.getElem_and, BitVec.getElem_or, mask31_bit ⟨i, hi⟩]
-    by_cases h31 : i = 31 <;> simp [h31]
-  have hand_lo : (w &&& 0x7FFFFFFF#32) = l := by
-    ext i hi
-    simp only [w, hlo, BitVec.getElem_and, BitVec.getElem_or,
-      mask31_bit ⟨i, hi⟩, maskLo31_bit ⟨i, hi⟩]
-    by_cases h31 : i = 31
-    · subst h31; simp [hbit31]
-    · simp [h31, show i < 31 by omega]
-  refine ⟨?_, ?_, congrArg BitVec.toNat hand_lo⟩
-  · intro heq
-    have := congrArg (· &&& 0x7FFFFFFF#32) heq
-    rw [hand_lo] at this
-    have hnat := congrArg BitVec.toNat this
-    have hff : (0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 := rfl
-    rw [hff] at hnat; omega
-  · rw [hand_hi]; decide
+  have hl' : l.toNat < 2 ^ 31 := by omega
+  have hlo : (w &&& 0x7FFFFFFF#32) = l := by dsimp only [w]; c0_bv_bit_grind
+  have hhi : (w &&& 0x80000000#32) = 0x80000000#32 := by dsimp only [w]; c0_bv_bit_grind
+  refine ⟨fun he => ?_, by rw [hhi]; decide, by rw [hlo]⟩
+  have := congrArg (· &&& 0x7FFFFFFF#32) he; rw [hlo] at this; grind
 
 public theorem arenaHdrWord_bits (glue : BitVec 32) (red : Bool) :
     (arenaHdrWord glue red &&& 0x00800000#32) = 0#32 ∧
     (arenaHdrWord glue red &&& 0x00080000#32) = 0#32 := by
-  have hb : ∀ x : BitVec 32,
-      let y := if x > 0x7FFFF#32 then 0x7FFFF#32 else x
-      (y &&& 0x00800000#32) = 0#32 ∧ (y &&& 0x00080000#32) = 0#32 := fun x => by
-    have hle : (if x > 0x7FFFF#32 then 0x7FFFF#32 else x).toNat ≤ 0x7FFFF := by
-      split
-      · exact Nat.le_refl _
-      · rename_i h; have : ¬ (0x7FFFF < x.toNat) := fun hc => h hc; omega
-    constructor
-    · ext i hi
-      simp only [BitVec.getElem_and, BitVec.getElem_zero]
-      by_cases h23 : i = 23
-      · subst h23
-        have hf : (if x > 0x7FFFF#32 then 0x7FFFF#32 else x)[23] = false := by
-          rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-            Nat.div_eq_of_lt (by omega : _ < 2 ^ 23)]; rfl
-        simp [hf]
-      · have hz : (0x00800000#32 : BitVec 32)[i] = false := by
-          rw [BitVec.getElem_eq_testBit_toNat, show (0x00800000#32).toNat = 2 ^ 23 by decide,
-            Nat.testBit_two_pow]; simp [Ne.symm h23]
-        simp [hz]
-    · ext i hi
-      simp only [BitVec.getElem_and, BitVec.getElem_zero]
-      by_cases h19 : i = 19
-      · subst h19
-        have hf : (if x > 0x7FFFF#32 then 0x7FFFF#32 else x)[19] = false := by
-          rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-            Nat.div_eq_of_lt (by omega : _ < 2 ^ 19)]; rfl
-        simp [hf]
-      · have hz : (0x00080000#32 : BitVec 32)[i] = false := by
-          rw [BitVec.getElem_eq_testBit_toNat, show (0x00080000#32).toNat = 2 ^ 19 by decide,
-            Nat.testBit_two_pow]; simp [Ne.symm h19]
-        simp [hz]
-  obtain ⟨h1, h2⟩ := hb glue
   unfold arenaHdrWord
-  cases red
-  · simpa using And.intro h1 h2
-  · have hdist : ∀ a b c : BitVec 32, (a ||| b) &&& c = (a &&& c) ||| (b &&& c) := fun a b c => by
-      ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_or]
-      cases a[i] <;> cases b[i] <;> cases c[i] <;> rfl
-    simp only [↓reduceIte, hdist, h1, h2]
-    exact ⟨by decide, by decide⟩
+  have hle : (if glue > 0x7FFFF#32 then 0x7FFFF#32 else glue).toNat ≤ 0x7FFFF := by grind
+  cases red <;> exact ⟨by c0_bv_bit_grind, by c0_bv_bit_grind⟩
 
 /-! ## 2. Footprint Tag Lists, `ArrSet` Carving & `ArrLensOk` Helpers -/
 
@@ -647,21 +570,13 @@ public theorem watchSliceOk_relocate_refs {F_cur : List (List Nat)} {cv al al' :
     have h0 := hsame 0 (by omega); rw [Nat.add_zero, Nat.add_zero] at h0
     exact .bin (h0.trans hw0) hhi hne hlt hent
       (watchSliceOk_relocate_refs hrefs (p := p + 1) (p' := p' + 1)
-        (fun idx hi => by
-          have := hsame (idx + 1) (by omega)
-          rwa [show p' + (idx + 1) = p' + 1 + idx by omega,
-               show p + (idx + 1) = p + 1 + idx by omega] at this)
-        hrest)
+        (fun idx hi => by grind) hrest)
   | p, p', rem + 2, hsame, .large (w0 := w0) (cref := cref) hw0 hw1 hlo hlt href hrest => by
-    have h0 := hsame 0 (by omega); rw [Nat.add_zero, Nat.add_zero] at h0
-    have h1 := hsame 1 (by omega)
+    have h0 := hsame 0 (by omega); have h1 := hsame 1 (by omega)
+    rw [Nat.add_zero, Nat.add_zero] at h0
     exact .large (h0.trans hw0) (h1.trans hw1) hlo hlt (hrefs _ href)
       (watchSliceOk_relocate_refs hrefs (p := p + 2) (p' := p' + 2)
-        (fun idx hi => by
-          have := hsame (idx + 2) (by omega)
-          rwa [show p' + (idx + 2) = p' + 2 + idx by omega,
-               show p + (idx + 2) = p + 2 + idx by omega] at this)
-        hrest)
+        (fun idx hi => by have := hsame (idx + 2) (by omega); grind) hrest)
 
 public theorem watchSliceOk_append_bin {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk wstk' : List (BitVec 32)} {lit p p' rem : Nat} {w0 : BitVec 32}
@@ -676,21 +591,12 @@ public theorem watchSliceOk_append_bin {F_cur : List (List Nat)} {cv al : Nat}
   | empty => exact .bin (by simpa using hw0) hhi hne hlt hent .empty
   | @bin p rem w hp1 hfh hnh hlh heh _ ih =>
     have hs0 := hsame 0 (by omega); rw [Nat.add_zero, Nat.add_zero] at hs0
-    refine .bin (hs0.trans hp1) hfh hnh hlh heh (ih (p' := p' + 1) ?_ ?_)
-    · intro idx hi
-      have := hsame (idx + 1) (by omega)
-      rwa [show p' + (idx + 1) = p' + 1 + idx by omega,
-           show p + (idx + 1) = p + 1 + idx by omega] at this
-    · rwa [show p' + 1 + rem = p' + (rem + 1) by omega]
+    refine .bin (hs0.trans hp1) hfh hnh hlh heh (ih (p' := p' + 1) (fun _ _ => by grind) (by grind))
   | @large p rem w cr hp1 hp2 hfl hlh hcr _ ih =>
     have hs0 := hsame 0 (by omega); rw [Nat.add_zero, Nat.add_zero] at hs0
     have hs1 := hsame 1 (by omega)
-    refine .large (hs0.trans hp1) (hs1.trans hp2) hfl hlh hcr (ih (p' := p' + 2) ?_ ?_)
-    · intro idx hi
-      have := hsame (idx + 2) (by omega)
-      rwa [show p' + (idx + 2) = p' + 2 + idx by omega,
-           show p + (idx + 2) = p + 2 + idx by omega] at this
-    · rwa [show p' + 2 + rem = p' + (rem + 2) by omega]
+    refine .large (hs0.trans hp1) (hs1.trans hp2) hfl hlh hcr
+      (ih (p' := p' + 2) (fun idx _ => by have := hsame (idx + 2) (by omega); grind) (by grind))
 
 public theorem watchSliceOk_append_large {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk wstk' : List (BitVec 32)} {lit p p' rem : Nat} {w0 cref : BitVec 32}
@@ -705,23 +611,14 @@ public theorem watchSliceOk_append_large {F_cur : List (List Nat)} {cv al : Nat}
     exact .large (by simpa using hw0) (by simpa [Nat.add_assoc] using hw1) hlo hlt href .empty
   | @bin p rem w hp1 hfh hnh hlh heh _ ih =>
     have hs0 := hsame 0 (by omega); rw [Nat.add_zero, Nat.add_zero] at hs0
-    refine .bin (hs0.trans hp1) hfh hnh hlh heh (ih (p' := p' + 1) ?_ ?_ ?_)
-    · intro idx hi
-      have := hsame (idx + 1) (by omega)
-      rwa [show p' + (idx + 1) = p' + 1 + idx by omega,
-           show p + (idx + 1) = p + 1 + idx by omega] at this
-    · rwa [show p' + 1 + rem = p' + (rem + 1) by omega]
-    · rwa [show p' + 1 + rem + 1 = p' + (rem + 1) + 1 by omega]
+    refine .bin (hs0.trans hp1) hfh hnh hlh heh
+      (ih (p' := p' + 1) (fun _ _ => by grind) (by grind) (by grind))
   | @large p rem w cr hp1 hp2 hfl hlh hcr _ ih =>
     have hs0 := hsame 0 (by omega); rw [Nat.add_zero, Nat.add_zero] at hs0
     have hs1 := hsame 1 (by omega)
-    refine .large (hs0.trans hp1) (hs1.trans hp2) hfl hlh hcr (ih (p' := p' + 2) ?_ ?_ ?_)
-    · intro idx hi
-      have := hsame (idx + 2) (by omega)
-      rwa [show p' + (idx + 2) = p' + 2 + idx by omega,
-           show p + (idx + 2) = p + 2 + idx by omega] at this
-    · rwa [show p' + 2 + rem = p' + (rem + 2) by omega]
-    · rwa [show p' + 2 + rem + 1 = p' + (rem + 2) + 1 by omega]
+    refine .large (hs0.trans hp1) (hs1.trans hp2) hfl hlh hcr
+      (ih (p' := p' + 2)
+        (fun idx _ => by have := hsame (idx + 2) (by omega); grind) (by grind) (by grind))
 
 public theorem watchesInv_of_same_slices {F_cur : List (List Nat)} {cv al al' wl wl' : Nat}
     {ar ar' wvec wstk wvec' wstk' : List (BitVec 32)}
@@ -996,27 +893,19 @@ public theorem clauseTrailOk_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hv_lt : v < h.max_vars.toNat := by omega
   have hte_max : h.trail_end.toNat < h.max_vars.toNat := by omega
   have hte_32 : h.trail_end.toNat < 2 ^ 32 := by omega
-  have hcl_nat' : h'.cur_level.toNat = 0 := by rw [hcl']; rfl
+  have hcl_nat' : h'.cur_level.toNat = 0 := by grind
+  have h_lvl0 : ∀ k < h.trail_end.toNat,
+      (vs.level[(vs.trail[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := fun k hk => by
+    have := ht.lvl_le k hk; rw [hcl0] at this; exact Nat.le_zero.mp this
   have htrl_get : ∀ i < h.trail_end.toNat + 1,
       (vs'.trail[i]?.getD 0#32).toNat =
-        if i = h.trail_end.toNat then lit.toNat else (vs.trail[i]?.getD 0#32).toNat := fun i _ => by
-    by_cases he : i = h.trail_end.toNat
-    · subst he; simp [vs', List.getElem?_set_self (by rw [htrl_len]; exact hte_max)]
-    · simp [vs', he, List.getElem?_set_ne (Ne.symm he)]
+        if i = h.trail_end.toNat then lit.toNat else (vs.trail[i]?.getD 0#32).toNat := by
+    dsimp only [vs']; grind
   have hvals_get : ∀ l < 2 * h.cur_vars.toNat,
       vs'.values[l]?.getD 0#8 =
         if l = lit.toNat ^^^ 1 then 0xFF#8 else if l = lit.toNat then 1#8
-        else vs.values[l]?.getD 0#8 := fun l hl => by
-    by_cases hn : l = lit.toNat ^^^ 1
-    · subst hn; simp only [↓reduceIte]; dsimp only [vs']
-      rw [List.getElem?_set_self (by rw [List.length_set, hvals_len]; omega)]; rfl
-    · simp only [hn, ↓reduceIte]
-      by_cases hp : l = lit.toNat
-      · subst hp; simp only [↓reduceIte]; dsimp only [vs']
-        rw [List.getElem?_set_ne (Ne.symm hn), List.getElem?_set_self (by rw [hvals_len]; omega)]
-        rfl
-      · simp only [hp, ↓reduceIte]; dsimp only [vs']
-        rw [List.getElem?_set_ne (Ne.symm hn), List.getElem?_set_ne (Ne.symm hp)]
+        else vs.values[l]?.getD 0#8 := by
+    dsimp only [vs']; grind
   refine
     { ext_sound := hcv' ▸ ht.ext_sound
       inconsistent_sound := fun hne => ht.inconsistent_sound (hinc' ▸ hne)
@@ -1026,109 +915,47 @@ public theorem clauseTrailOk_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
         · exact hlit
         · exact ht.trail_lits_lt i (by omega)
       trail_vars_nodup := fun i j hi hj hdv => by
-        rw [hte'] at hi hj; rw [htrl_get i hi, htrl_get j hj] at hdv
-        by_cases hie : i = h.trail_end.toNat
-        · by_cases hje : j = h.trail_end.toNat
-          · exact hie.trans hje.symm
-          · simp [hie, hje] at hdv; exact absurd hdv.symm (hnot_var j (by omega))
-        · by_cases hje : j = h.trail_end.toNat
-          · simp [hie, hje] at hdv; exact absurd hdv (hnot_var i (by omega))
-          · simp [hie, hje] at hdv; exact ht.trail_vars_nodup i j (by omega) (by omega) hdv
+        rw [hte'] at hi hj; rw [htrl_get i hi, htrl_get j hj] at hdv; grind [ht.trail_vars_nodup]
       vals_domain := fun l hl => by
-        rw [hcv'] at hl; rw [hvals_get l hl]
-        by_cases hn : l = lit.toNat ^^^ 1
-        · simp [hn]
-        · simp only [hn, ↓reduceIte]; by_cases hp : l = lit.toNat
-          · simp [hp]
-          · simp only [hp, ↓reduceIte]; exact ht.vals_domain l hl
+        rw [hcv'] at hl; rw [hvals_get l hl]; grind [ht.vals_domain]
       vals_true_iff := fun l hl => by
-        rw [hcv'] at hl; rw [hvals_get l hl, hte']; constructor
-        · intro h1; by_cases hn : l = lit.toNat ^^^ 1
-          · simp [hn] at h1
-          · simp only [hn, ↓reduceIte] at h1; by_cases hp : l = lit.toNat
-            · exact ⟨h.trail_end.toNat, by omega, by rw [htrl_get _ (by omega)]; simp [hp]⟩
-            · simp only [hp, ↓reduceIte] at h1
-              obtain ⟨i, hi, heq⟩ := (ht.vals_true_iff l hl).mp h1
-              exact ⟨i, by omega,
-                by rw [htrl_get i (by omega)]; simp [show i ≠ h.trail_end.toNat by omega, heq]⟩
-        · rintro ⟨i, hi, heq⟩; rw [htrl_get i hi] at heq
-          by_cases hie : i = h.trail_end.toNat
-          · simp only [hie, ↓reduceIte] at heq; subst heq; simp [Ne.symm hne_lit]
-          · simp only [hie, ↓reduceIte] at heq
-            have hlv : l / 2 ≠ v := by rw [← heq]; exact hnot_var i (by omega)
-            have h1 : l ≠ lit.toNat ^^^ 1 := fun h => hlv (by rw [h, nat_xor1_div2])
-            have h2 : l ≠ lit.toNat := fun h => hlv (by rw [h])
-            simp only [h1, h2, ↓reduceIte]; exact (ht.vals_true_iff l hl).mpr ⟨i, by omega, heq⟩
+        rw [hcv'] at hl; rw [hvals_get l hl, hte']
+        constructor <;> intro h1
+        · rcases (by grind : l = lit.toNat ∨ l ≠ lit.toNat) with rfl | hne
+          · exact ⟨h.trail_end.toNat, by omega, by grind⟩
+          · obtain ⟨i, hi, heq⟩ := (ht.vals_true_iff l hl).mp (by grind)
+            exact ⟨i, by omega, by grind⟩
+        · obtain ⟨i, hi, heq⟩ := h1; rw [htrl_get i hi] at heq
+          grind [ht.vals_true_iff, nat_xor1_div2]
       vals_false_iff := fun l hl => by
         rw [hcv'] at hl; rw [hvals_get l hl, hte']; constructor
         · intro h1; by_cases hn : l = lit.toNat ^^^ 1
           · exact ⟨h.trail_end.toNat, by omega, by
-              rw [htrl_get _ (by omega)]; simp only [↓reduceIte, hn]; exact (litNeg_litNeg _).symm⟩
-          · simp only [hn, ↓reduceIte] at h1; by_cases hp : l = lit.toNat
-            · simp [hp] at h1
-            · simp only [hp, ↓reduceIte] at h1
-              obtain ⟨i, hi, heq⟩ := (ht.vals_false_iff l hl).mp h1
-              exact ⟨i, by omega,
-                by rw [htrl_get i (by omega)]; simp [show i ≠ h.trail_end.toNat by omega, heq]⟩
+              rw [htrl_get _ (by omega)]; simp [hn, nat_xor1_xor1]⟩
+          · obtain ⟨i, hi, heq⟩ := (ht.vals_false_iff l hl).mp (by grind)
+            exact ⟨i, by omega, by grind⟩
         · rintro ⟨i, hi, heq⟩; rw [htrl_get i hi] at heq
           by_cases hie : i = h.trail_end.toNat
           · simp only [hie, ↓reduceIte] at heq
-            have hl_eq : l = lit.toNat ^^^ 1 := by
+            have : l = lit.toNat ^^^ 1 := by
               have h0 := congrArg litNeg heq; have h1 : litNeg (l ^^^ 1) = l := litNeg_litNeg l
               rw [h1] at h0; exact h0.symm
-            simp [hl_eq]
-          · simp only [hie, ↓reduceIte] at heq
-            have hlv : l / 2 ≠ v := by
-              have h0 := hnot_var i (by omega); rw [heq] at h0; rwa [nat_xor1_div2] at h0
-            have h1 : l ≠ lit.toNat ^^^ 1 := fun h => hlv (by rw [h, nat_xor1_div2])
-            have h2 : l ≠ lit.toNat := fun h => hlv (by rw [h])
-            simp only [h1, h2, ↓reduceIte]; exact (ht.vals_false_iff l hl).mpr ⟨i, by omega, heq⟩
+            grind
+          · grind [ht.vals_false_iff, nat_xor1_div2]
       lvl_le := fun i hi => by
-        rw [hte'] at hi; rw [htrl_get i hi]; by_cases hie : i = h.trail_end.toNat
-        · subst hie; simp only [↓reduceIte]; dsimp only [vs', v]
-          rw [List.getElem?_set_self (by rw [hlvl_len]; exact hv_lt)]; simp [hcl_nat']
-        · simp only [hie, ↓reduceIte]; dsimp only [vs']
-          rw [List.getElem?_set_ne (Ne.symm (hnot_var i (by omega)))]
-          have := ht.lvl_le i (by omega); rw [show h.cur_level.toNat = 0 by rw [hcl0]; rfl] at this
-          omega
+        rw [hte'] at hi; rw [htrl_get i hi]; dsimp only [vs', v]; grind
       dec_earliest := fun i j hi hj _ hpos => by
         rw [hte'] at hi hj
         have hj_lv : (vs'.level[(vs'.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-          rw [htrl_get j hj]; by_cases hje : j = h.trail_end.toNat
-          · subst hje; simp only [↓reduceIte]; dsimp only [vs', v]
-            rw [List.getElem?_set_self (by rw [hlvl_len]; exact hv_lt)]; rfl
-          · simp only [hje, ↓reduceIte]; dsimp only [vs']
-            rw [List.getElem?_set_ne (Ne.symm (hnot_var j (by omega)))]
-            have := ht.lvl_le j (by omega)
-            rw [show h.cur_level.toNat = 0 by rw [hcl0]; rfl] at this
-            omega
+          rw [htrl_get j hj]; dsimp only [vs', v]; grind
         omega
       levels_inhabited := fun L h1 h2 => by omega
       level0_sound := fun i hi _ => by
-        rw [hte'] at hi; rw [htrl_get i hi]; split
-        · exact hent
-        · exact ht.level0_sound i (by omega) (by
-            have := ht.lvl_le i (by omega)
-            rw [show h.cur_level.toNat = 0 by rw [hcl0]; rfl] at this
-            omega)
+        rw [hte'] at hi; rw [htrl_get i hi]; grind [ht.level0_sound]
       trail_pos_inv := fun i hi => by
-        rw [hte'] at hi; rw [htrl_get i hi]; by_cases hie : i = h.trail_end.toNat
-        · subst hie; simp only [↓reduceIte]; dsimp only [vs', v]
-          rw [List.getElem?_set_self (by rw [htp_len]; exact hv_lt), Option.getD_some,
-            bv32_ofNat_toNat hte_32]
-        · simp only [hie, ↓reduceIte]; dsimp only [vs']
-          rw [List.getElem?_set_ne (Ne.symm (hnot_var i (by omega)))]
-          exact ht.trail_pos_inv i (by omega)
+        rw [hte'] at hi; rw [htrl_get i hi]; dsimp only [vs', v]; grind [ht.trail_pos_inv]
       level0_rsn_none := fun i hi _ => by
-        rw [hte'] at hi; rw [htrl_get i hi]; by_cases hie : i = h.trail_end.toNat
-        · subst hie; simp only [↓reduceIte]; dsimp only [vs', v]
-          rw [List.getElem?_set_self (by rw [hrsn_len]; exact hv_lt)]; rfl
-        · simp only [hie, ↓reduceIte]; dsimp only [vs']
-          rw [List.getElem?_set_ne (Ne.symm (hnot_var i (by omega)))]
-          exact ht.level0_rsn_none i (by omega) (by
-            have := ht.lvl_le i (by omega)
-            rw [show h.cur_level.toNat = 0 by rw [hcl0]; rfl] at this
-            omega)
+        rw [hte'] at hi; rw [htrl_get i hi]; dsimp only [vs', v]; grind [ht.level0_rsn_none]
       frame_trail_lt := fun L hL => by
         have hLz : L = 0 := by omega
         subst hLz; rw [hte']; exact Nat.le_trans (ht.frame_trail_lt 0 (Nat.zero_le _)) (by omega)

@@ -70,10 +70,7 @@ public theorem kissat_decision_rate_update_wp_gen (Γ : Env)
               · ftactic => (
                   rename_i _ pk1 h_pk1 _ _ _ pk2 h_pk2 _ _
                   have hidx2 : 1 ≤ ((2#64 + stFlag) * 8#64).toNat / 8 ∧
-                      ((2#64 + stFlag) * 8#64).toNat / 8 < 8 := by
-                    rw [BitVec.toNat_mul, BitVec.toNat_add, show (2#64).toNat = 2 from rfl,
-                      show (8#64).toNat = 8 from rfl]
-                    omega
+                      ((2#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
                   have hlen_pk1 : pk1.length = 288 := by rw [h_pk1]; simp [hlen1]
                   have hlen_pk2 : pk2.length = 288 := by rw [h_pk2]; simp [hlen_pk1]
                   have hi_pk1 : M6ExtInitOk pk1 := by
@@ -90,20 +87,11 @@ public theorem kissat_decision_rate_update_wp_gen (Γ : Env)
               · ftactic => (
                   rename_i _ pk2 h_pk2 _ hm2
                   have hidx2 : 1 ≤ ((2#64 + stFlag) * 8#64).toNat / 8 ∧
-                      ((2#64 + stFlag) * 8#64).toNat / 8 < 8 := by
-                    rw [BitVec.toNat_mul, BitVec.toNat_add, show (2#64).toNat = 2 from rfl,
-                      show (8#64).toNat = 8 from rfl]
-                    omega
+                      ((2#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
                   have hidx4 : 1 ≤ ((4#64 + stFlag) * 8#64).toNat / 8 ∧
-                      ((4#64 + stFlag) * 8#64).toNat / 8 < 8 := by
-                    rw [BitVec.toNat_mul, BitVec.toNat_add, show (4#64).toNat = 4 from rfl,
-                      show (8#64).toNat = 8 from rfl]
-                    omega
+                      ((4#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
                   have hidx6 : 1 ≤ ((6#64 + stFlag) * 8#64).toNat / 8 ∧
-                      ((6#64 + stFlag) * 8#64).toNat / 8 < 8 := by
-                    rw [BitVec.toNat_mul, BitVec.toNat_add, show (6#64).toNat = 6 from rfl,
-                      show (8#64).toNat = 8 from rfl]
-                    omega
+                      ((6#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
                   have hlen_pk2 : pk2.length = 288 := by rw [h_pk2]; simp [hlen1]
                   have hi_pk2 : M6ExtInitOk pk2 := by
                     rw [h_pk2]; exact m6ExtInitOk_set_pos hi1

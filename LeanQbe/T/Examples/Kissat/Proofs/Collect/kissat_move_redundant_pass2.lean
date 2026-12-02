@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -345,28 +345,19 @@ private theorem pass2_hcl_next {h : FullHdr}
 
 private theorem mk_buf1_lt {buf : List (BitVec 32)} {cv rpos idx : Nat} {hlt : idx < buf.length}
     (h1 : (buf[idx]'hlt).toNat % 2 ^ 64 < cv)
-    (hidx : idx = rpos + 1) : (buf[rpos + 1]?.getD 0#32).toNat < cv := by
-  subst hidx; rw [List.getElem?_eq_getElem hlt, Option.getD_some]
-  rwa [Nat.mod_eq_of_lt (Nat.lt_trans (buf[rpos + 1]'hlt).isLt (by decide))] at h1
+    (hidx : idx = rpos + 1) : (buf[rpos + 1]?.getD 0#32).toNat < cv := by grind
 
 private theorem mk_buf1_nlt {buf : List (BitVec 32)} {cv rpos idx : Nat} {hlt : idx < buf.length}
     (h1 : ¬ ((buf[idx]'hlt).toNat % 2 ^ 64 < cv))
     (hidx : idx = rpos + 1) :
-    ¬ ((buf[rpos + 1]?.getD 0#32).toNat < cv) := by
-  subst hidx; rw [List.getElem?_eq_getElem hlt, Option.getD_some]
-  rwa [Nat.mod_eq_of_lt (Nat.lt_trans (buf[rpos + 1]'hlt).isLt (by decide))] at h1
+    ¬ ((buf[rpos + 1]?.getD 0#32).toNat < cv) := by grind
 
 private theorem pass2_ar_set2_eq {arK pk1 pk2 : List (BitVec 32)} {mid : BitVec 64}
     {rpos od dst : Nat} {hdr : BitVec 32}
     (hpk1 : pk1 = arK.set (((mid + BitVec.ofNat 64 rpos) * 4#64).toNat / 4) (hdr &&& ~~~2097152#32))
     (hpk2 : pk2 = pk1.set (((mid + BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4) 2#32)
     (hod_eq : od = mid.toNat + rpos) (hod1_lt : od + 1 ≤ dst) (hdst_lt : dst < 2 ^ 29) :
-    pk2 = (arK.set od (hdr &&& ~~~0x00200000#32)).set (od + 1) 2#32 := by
-  rw [hpk2, hpk1]
-  congr 1
-  · congr 1
-    bv_omega
-  · bv_omega
+    pk2 = (arK.set od (hdr &&& ~~~0x00200000#32)).set (od + 1) 2#32 := by grind
 
 private theorem pass2_rsn_set_eq {rsnsL pkR buf : List (BitVec 32)} {mid : BitVec 64}
     {rpos od : Nat} (hrpos1 : rpos + 1 < buf.length) (hrpos_bd : rpos < 2 ^ 29)
@@ -376,10 +367,7 @@ private theorem pass2_rsn_set_eq {rsnsL pkR buf : List (BitVec 32)} {mid : BitVe
         omega)).toNat
       (BitVec.setWidth 32 (mid + BitVec.ofNat 64 rpos))) :
     pkR = rsnsL.set (buf[rpos + 1]?.getD 0#32).toNat (BitVec.ofNat 32 od) := by
-  rw [hpkR, List.getElem?_eq_getElem hrpos1, Option.getD_some]
-  congr 1
-  · congr 1; congr 1; bv_omega
-  · bv_omega
+  rw [hpkR, List.getElem?_eq_getElem hrpos1, Option.getD_some]; congr 2 <;> grind
 
 public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
     ∀ xs m Q X, movePass2Spec xs m Q X →
@@ -408,9 +396,7 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hrpos_lt : rpos < rlen.toNat := by
-                have hlt : BitVec.ofNat 64 rpos < rlen := by assumption
-                bv_omega
+              have hrpos_lt : rpos < rlen.toNat := by grind
               have hrc : RefInChain buf 0 rlen.toNat rpos := by
                 rcases hr_chain with rfl | hrc
                 · exact absurd hrpos_lt (Nat.lt_irrefl _)
@@ -456,29 +442,17 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
                     dsimp only
                     have hcl_sz : (3 + BitVec.setWidth 64 sz).toNat = 3 + sz.toNat :=
                       bv64_add3_zext_toNat sz
-                    have hb2 : buf[((BitVec.ofNat 64 rpos + 2#64) * 4#64).toNat / 4]'(by
-                        have : ((BitVec.ofNat 64 rpos + 2#64) * 4#64).toNat / 4 = rpos + 2 := by
-                          bv_omega
-                        omega) = sz := by
-                      dsimp only [sz]; congr 1; bv_omega
-                    have hb0 : buf[(BitVec.ofNat 64 rpos * 4#64).toNat / 4]'(by
-                        have : (BitVec.ofNat 64 rpos * 4#64).toNat / 4 = rpos := by bv_omega
-                        omega) = hdr := by
-                      dsimp only [hdr]; congr 1; bv_omega
+                    have hb2 : buf[((BitVec.ofNat 64 rpos + 2#64) * 4#64).toNat / 4]'(by grind) =
+                        sz := by
+                      dsimp only [sz]; congr 1; grind
+                    have hb0 : buf[(BitVec.ofNat 64 rpos * 4#64).toNat / 4]'(by grind) = hdr := by
+                      dsimp only [hdr]; congr 1; grind
                     rw [hb2, hb0]
                     sym =>
                       fsteps_nogrp
+                      · ftactic => grind
                       · ftactic =>
-                          have hsz_is := sz.isLt
-                          have hlt : k % 2 ^ 64 < (BitVec.toNat (3#64) + sz.toNat) % 2 ^ 64 := by
-                            assumption
-                          bv_omega
-                      · ftactic =>
-                          have hk_lt : k < 3 + sz.toNat := by
-                            have hsz_is := sz.isLt
-                            have hlt : k % 2 ^ 64 < (BitVec.toNat (3#64) + sz.toNat) % 2 ^ 64 := by
-                              assumption
-                            bv_omega
+                          have hk_lt : k < 3 + sz.toNat := by grind
                           have hbuf_idx : rpos + k < buf.length := by omega
                           have har_idx : od + k < arK.length := by omega
                           let arK' := arK.set (od + k) buf[rpos + k]
@@ -500,25 +474,14 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
                             · rw [List.getElem?_set_ne (by omega)]
                               exact hK_cp j (by omega)
                           · rename_i pk hpk _ hmem
-                            have hset : pk = arK' := by
-                              rw [hpk]
-                              dsimp only [arK']
-                              congr 1
-                              · bv_omega
-                              · congr 1; bv_omega
+                            have hset : pk = arK' := by grind
                             rw [hset] at hmem
                             framecalc
                       · ftactic =>
-                          have hk_eq : k = 3 + sz.toNat := by
-                            have hsz_is := sz.isLt
-                            have hnl : ¬ (k % 2 ^ 64 <
-                                (BitVec.toNat (3#64) + sz.toNat) % 2 ^ 64) := by
-                              assumption
-                            bv_omega
+                          have hk_eq : k = 3 + sz.toNat := by grind
                           subst k
                           have hid_next : (BitVec.ofNat 64 rpos).toNat +
-                              (3 + BitVec.setWidth 64 sz).toNat = rpos + (3 + sz.toNat) := by
-                            rw [hcl_sz]; bv_omega
+                              (3 + BitVec.setWidth 64 sz).toNat = rpos + (3 + sz.toNat) := by grind
                           sym =>
                             fsteps
                             · ftactic => rw [hid_next]; omega
@@ -569,9 +532,7 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
                                   hrsnsL_len ⟨fun hne => absurd hfl0 hne, fun _ => rfl⟩ ?_
                                 framecalc
           · ftactic =>
-              have hrpos_eq : rpos = rlen.toNat := by
-                have hnl : ¬ (BitVec.ofNat 64 rpos < rlen) := by assumption
-                bv_omega
+              have hrpos_eq : rpos = rlen.toNat := by grind
               subst hrpos_eq
               have hpost := pass2_exit_post hmid_rlen harL_len hrsnsL_len hpre_ar hmv_buf hmvL
                 hblkL hrsnL

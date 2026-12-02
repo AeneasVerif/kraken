@@ -132,40 +132,21 @@ private theorem randecLvl_idx_props (rng' cv : BitVec 64)
     ((rng' >>> 32 % cv) * 4#64).toNat / 4 < fl.length ∧
     ((rng' >>> 32 % cv) * 4#64).toNat % 4 = 0 ∧
     (((rng' >>> 32 % cv) <<< (1 : Nat)).toNat / 1) < vals.length := by
-  have hfl : ((rng' >>> 32) % cv).toNat < fl.length := Nat.lt_of_lt_of_le hidx_lt hfl_le
-  have hv2 : 2 * ((rng' >>> 32) % cv).toNat < vals.length :=
-    Nat.le_trans (Nat.mul_lt_mul_left (by decide) |>.mpr hidx_lt) hvals_le
-  have hmul4 : (((rng' >>> 32) % cv) * 4#64).toNat = ((rng' >>> 32) % cv).toNat * 4 := by
-    rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  have hsh1 : (((rng' >>> 32) % cv) <<< (1 : Nat)).toNat = 2 * ((rng' >>> 32) % cv).toNat :=
-    bv64_shl1_toNat_lt (by omega)
-  exact ⟨by rw [hmul4, Nat.mul_div_cancel _ (by decide)]; exact hfl,
-    by rw [hmul4]; exact Nat.mul_mod_left _ 4,
-    by rw [Nat.div_one, hsh1]; exact hv2⟩
+  have _ := hcv_lt; grind
 
 private theorem randecLvl_fl_getElem (rng' cv : BitVec 64) (fl : List (BitVec 32))
     (hcv_lt : cv.toNat < 2 ^ 32) (hidx_lt : ((rng' >>> 32) % cv).toNat < cv.toNat)
     (hfl_b : ((rng' >>> 32 % cv).toNat * (4 % 2 ^ 64) % 2 ^ 64) / 4 < fl.length) :
     fl[((rng' >>> 32) % cv).toNat]?.getD 0#32 =
       fl[((rng' >>> 32 % cv).toNat * (4 % 2 ^ 64) % 2 ^ 64) / 4] := by
-  have hmul4' : ((rng' >>> 32 % cv).toNat * (4 % 2 ^ 64) % 2 ^ 64) / 4 =
-      ((rng' >>> 32) % cv).toNat := by
-    rw [show (4 % 2 ^ 64 : Nat) = 4 by decide, Nat.mod_eq_of_lt (by omega),
-      Nat.mul_div_cancel _ (by decide)]
-  rw [List.getElem?_eq_getElem (by rw [← hmul4']; exact hfl_b), Option.getD_some]
-  congr 1; exact hmul4'.symm
+  grind
 
 private theorem randecLvl_val_getElem (rng' cv : BitVec 64) (vals : List (BitVec 8))
     (hcv_lt : cv.toNat < 2 ^ 32) (hidx_lt : ((rng' >>> 32) % cv).toNat < cv.toNat)
     (hv_b : (((rng' >>> 32 % cv) <<< (1 : Nat)).toNat / 1) < vals.length) :
     vals[2 * ((rng' >>> 32) % cv).toNat]?.getD 0#8 =
       vals[((rng' >>> 32 % cv) <<< (1 : Nat)).toNat / 1] := by
-  have hsh1 : (((rng' >>> 32) % cv) <<< (1 : Nat)).toNat / 1 =
-      2 * ((rng' >>> 32) % cv).toNat := by
-    rw [Nat.div_one, bv64_shl1_toNat_lt (by omega)]
-  rw [List.getElem?_eq_getElem (by rw [← hsh1]; exact hv_b), Option.getD_some]
-  congr 1; exact hsh1.symm
+  grind
 
 /-- Framed soundness proof of `kissat_next_random_decision_level` against
 `randecVarLvlSpecWith`. -/
@@ -319,19 +300,10 @@ public theorem kissat_next_random_decision_level_wp_framed
                                                     sym =>
                                                       fsteps_nogrp
                                                       ftactic => (
-                                                        have ht1 : (tries + 1#64).toNat =
-                                                            tries.toNat + 1 :=
-                                                          bv64_add1_toNat (by omega)
-                                                        have hlt_t1 : maxT.toNat -
-                                                            (tries + 1#64).toNat <
-                                                            maxT.toNat - tries.toNat := by
-                                                          dsimp only [maxT] at *; rw [ht1]; omega
-                                                        have hle_t1 : (tries + 1#64).toNat ≤
-                                                            maxT.toNat := by
-                                                          rw [ht1]; omega
-                                                        exact ih (tries + 1#64, rng') m4a hlt_t1
-                                                          ⟨hle_t1, gu4, hlen4, hpre4,
-                                                            hInv4a, hm4a'⟩)
+                                                        exact ih (tries + 1#64, rng') m4a
+                                                          (by grind (instances := 0))
+                                                          ⟨by grind (instances := 0), gu4, hlen4,
+                                                            hpre4, hInv4a, hm4a'⟩)
                                                   · intro Jnext hJnext
                                                     clear hm4a
                                                     have ⟨hfl_b, hfl_m4, hv_b⟩ :=

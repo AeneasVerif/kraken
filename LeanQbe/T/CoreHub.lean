@@ -7,9 +7,7 @@ public import LeanQbe.T.AddrRangeOptLemmas0
 public import LeanQbe.T.Asm.Ar
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Asm.Elf64
-public import LeanQbe.T.Asm.Elf64Read
-public import LeanQbe.T.Asm.JitImage
-public import LeanQbe.T.Asm.MiniElf64
+public import LeanQbe.T.Asm.EmitElf
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.AssumeBitsLemmas
 public import LeanQbe.T.Bedrock2.Flat
@@ -177,6 +175,7 @@ public import LeanQbe.T.Logic.Vec
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.LoopRotate
 public import LeanQbe.T.LoopRotateLemmas
+public import LeanQbe.T.LoopRotateLemmas0
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainCertBinaryHost
 public import LeanQbe.T.MainCertCore
@@ -215,7 +214,15 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.CertBridge
+public import LeanQbe.T.Native.ExecConfig
+public import LeanQbe.T.Native.ExecConfigElab
 public import LeanQbe.T.Native.Image
+public import LeanQbe.T.Native.Interp
+public import LeanQbe.T.Native.InterpArena
+public import LeanQbe.T.Native.InterpArenaBytes
+public import LeanQbe.T.Native.InterpCodec
+public import LeanQbe.T.Native.InterpCodecBytes
+public import LeanQbe.T.Native.InterpVM
 public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.Portable
@@ -240,6 +247,7 @@ public import LeanQbe.T.OptFlatLoop
 public import LeanQbe.T.OptFlatLoopLemmas
 public import LeanQbe.T.OptFlatLoopLemmas0
 public import LeanQbe.T.OptFlatLoopLemmas1
+public import LeanQbe.T.OptFlatLoopLemmas2
 public import LeanQbe.T.OptFlatMem
 public import LeanQbe.T.OptFlatMemLemmas
 public import LeanQbe.T.OptFlatPathCond
@@ -313,6 +321,7 @@ public import LeanQbe.T.TailDup
 public import LeanQbe.T.TailDupLemmas
 public import LeanQbe.T.Target
 public import LeanQbe.T.TargetLemmas
+public import LeanQbe.T.TopoSort
 public import LeanQbe.T.Trie
 public import LeanQbe.T.Ty
 public import LeanQbe.T.TyLemmas

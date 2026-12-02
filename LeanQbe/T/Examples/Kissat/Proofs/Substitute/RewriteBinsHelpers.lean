@@ -174,10 +174,7 @@ public theorem rb_arrSet_scanRest_congr {h_out : FullHdr} {vs vs' : ArrVals}
 /-! ## 2. Pure Watch-Slice & BitVec Helpers -/
 
 public theorem rb_u64_shl1_toNat (x : BitVec 64) (hx : 2 * x.toNat < 2 ^ 64) :
-    (x <<< 1#64).toNat = 2 * x.toNat := by
-  have : x <<< (1#64 : BitVec 64) = x <<< (1 : Nat) := rfl
-  rw [this, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm,
-    show 2 ^ 1 = 2 from rfl, Nat.mod_eq_of_lt hx]
+    (x <<< 1#64).toNat = 2 * x.toNat := by grind
 
 public theorem rb_bv8_trunc_or1 (x : BitVec 8) :
     BitVec.setWidth 8 (BitVec.setWidth 32 x ||| 1#32) = x ||| 1#8 := by

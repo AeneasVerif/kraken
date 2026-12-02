@@ -86,7 +86,8 @@ private theorem moduleOk_wp {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
   obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
   exact (hM.fnsOk pre f post hsp).2.2
 
-private theorem bv_solve_bytes_rawFnSpec_of_plan_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
+private theorem bv_solve_bytes_rawFnSpec_of_plan_cert
+    (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (plan : InlPlan)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])
@@ -107,7 +108,7 @@ private theorem bv_solve_bytes_rawFnSpec_of_plan_cert (A : ArchKissatAbi) (P : K
     (fun _ _ _ _ _ h => bitblastLinkedEnv_noExit P _ _ _ _ _ _ _ _ h)
 
 /-- Arbitrary-host `Defined` + `FnSpec` for `"bv_solve_bytes"` from a plan-linked `LinkedCert`. -/
-theorem bv_solve_bytes_fnSpec_of_plan_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem bv_solve_bytes_fnSpec_of_plan_cert (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (plan : InlPlan)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])
@@ -125,7 +126,7 @@ theorem bv_solve_bytes_fnSpec_of_plan_cert (A : ArchKissatAbi) (P : KissatUnsatP
     (fun _ _ _ _ hs => bitblastLinked_bvSolveBytesSpec P hs)⟩
 
 /-- Arbitrary-host UNSAT soundness for `"bv_solve_bytes"` from a plan-linked `LinkedCert`. -/
-theorem bv_solve_bytes_unsat_of_plan_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem bv_solve_bytes_unsat_of_plan_cert (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (plan : InlPlan)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])
@@ -162,7 +163,7 @@ theorem bv_solve_bytes_unsat_of_plan_cert (A : ArchKissatAbi) (P : KissatUnsatPk
     progBytes m Rm R s ra hplen hm hargs hsp hmem
 
 /-- Closed `A.init` machine execution non-vacuity witness returning `20#64` for `nvProgBytes`. -/
-theorem bv_solve_bytes_nv_run_of_plan_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem bv_solve_bytes_nv_run_of_plan_cert (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (plan : InlPlan)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])

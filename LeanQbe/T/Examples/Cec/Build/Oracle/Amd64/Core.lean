@@ -256,7 +256,7 @@ termination_by t + f
   [(("kitten_init", [i64, i32], []), 88),
    (("cec_fill_gate_lits", [i64, i64, i32, i64], []), 0),
    (("kitten_add_clause", [i64, i64, i32], [.bool]), 56),
-   (("kitten_solve", [i64, i64], [i64]), 376)]
+   (("kitten_solve", [i64, i64], [i64]), 392)]
 
 @[expose] def hint_cec_cone_dimacs_bytes : x64Isa.Hints := _decH #[
   "Y25F000D0F0A1B1B1011160720203E0F0F0E0E2B0B0039090F090035050E050G1D10001G1G0G1G091G051G",
@@ -292,7 +292,7 @@ termination_by t + f
   "0nee9000d//+zle100023657"]
 @[expose] def ext_cec_cone_refute : List (SigEntry × Nat) :=
   [(("cec_assign_cone_vars", [i64, i32, i32, i32], [.bool, i32]), 80),
-   (("cec_cone_refute_kitten", [i64, i32, i32, i32, i32], [.bool]), 472),
+   (("cec_cone_refute_kitten", [i64, i32, i32, i32, i32], [.bool]), 488),
    (("cec_cone_refute_kissat", [i64, i32, i32, i32, i32], [.bool]), 1848),
    (("cec_clear_local", [i64, i32], []), 0)]
 
@@ -428,7 +428,7 @@ termination_by t + f
    (("kitten_max_vars", [i64], [i64]), 0),
    (("kitten_init", [i64, i32], []), 88),
    (("kitten_add_clause", [i64, i64, i32], [.bool]), 56),
-   (("kitten_solve", [i64, i64], [i64]), 376),
+   (("kitten_solve", [i64, i64], [i64]), 392),
    (("bv_dec_len", [i32], [i64]), 0),
    (("bv_lit_bytes", [i32], [i64]), 16),
    (("bv_write_dimacs_hdr", [i64, i32, i32], [i64]), 48),

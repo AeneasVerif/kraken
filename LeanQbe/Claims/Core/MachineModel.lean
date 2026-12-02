@@ -191,7 +191,7 @@ end KeyDefinitions
 /-- Hypothesis-free cyclic SCC static-bound linking (`LeanQbe/T/LinkLfp.lean`): every function in
 a compiled cyclic SCC satisfies `T.FnSpec` for the `d`-step Kleene approximant
 `Env.unfoldRecAt mod Γext d` at linear stack bound `M.baseBound + d * M.stepBound`. -/
-theorem link_scc_static {T : Target} {lt : LegalTarget}
+theorem link_scc_static {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -214,7 +214,8 @@ theorem link_scc_static {T : Target} {lt : LegalTarget}
   LeanQbe.T.link_scc_static M mod hfs h Γext k₀ hc hu hcyc hwf hsupp hext hext_uniq hexits
 
 /-- `ModuleSccOk` corollary of `link_scc_static` (`LeanQbe/T/LinkLfp.lean`). -/
-theorem link_scc_static_of_scc {ι : Type} {idx : RecIdx ι} {T : Target} {lt : LegalTarget}
+theorem link_scc_static_of_scc {ι : Type} {idx : RecIdx ι} {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)

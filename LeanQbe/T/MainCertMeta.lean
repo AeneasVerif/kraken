@@ -78,7 +78,7 @@ def evalOneFn (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   | .error e => .error e
   | .ok (nm, h, mf, ext) =>
     match Rega.lowerFn I h ext mf, evalOneFnBoundCheck I raBytes exits nX maxBound acc nm h ext with
-    | .ok c, .ok b => .ok (h, c, b, mf.sig)
+    | .ok c, .ok b => .ok (h, I.postPair c, b, mf.sig)
     | .error e, _ => .error s!"{nm}: {e}"
     | _, .error e => .error e
 
@@ -99,7 +99,7 @@ def spawnLowerItems {α β : Type _} (I : Isa) (lt : LegalTarget) (xs : List α)
     | .error e => .error e
     | .ok (nm, h, mf, ext) =>
       match Rega.lowerFn I h ext mf with
-      | .ok c => .ok (mkOut nm h c mf ext x) | .error e => .error s!"{nm}: {e}"
+      | .ok c => .ok (mkOut nm h (I.postPair c) mf ext x) | .error e => .error s!"{nm}: {e}"
   let rec collect : List (Task (Except String β)) → Except String (List β)
     | [] => .ok [] | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
   collect tasks

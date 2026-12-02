@@ -386,14 +386,10 @@ public theorem m7b_k6_run_wp
   have hcv_lt : h0.cur_vars.toNat < 2 * dimacsBound :=
     Nat.lt_of_le_of_lt hb.cur_vars_le hb.max_vars_lt
   have hd : dimacsBound = 2 ^ 28 := rfl
-  have hpl_lt : pl.toNat < 2 * h0.cur_vars.toNat := by
-    rw [hpl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-  have hnl_lt : nl.toNat < 2 * h0.cur_vars.toNat := by
-    rw [hnl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-  have hpl_eq : pl.toNat = 2 * v.toNat := by
-    rw [hpl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnl_eq : nl.toNat = 2 * v.toNat + 1 := by
-    rw [hnl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hpl_lt : pl.toNat < 2 * h0.cur_vars.toNat := by grind
+  have hnl_lt : nl.toNat < 2 * h0.cur_vars.toNat := by grind
+  have hpl_eq : pl.toNat = 2 * v.toNat := by grind
+  have hnl_eq : nl.toNat = 2 * v.toNat + 1 := by grind
   have hent_p : ∀ i < np.toNat,
       Entry F_cur h0 vs0 pl.toNat (vs0.scratch_buf[0 + i]?.getD 0#32) := fun i hi => by
     rw [hpl_eq, Nat.zero_add]; exact hpos i hi
@@ -465,10 +461,7 @@ public theorem m7b_k6_run_wp
                               rw [← cell_i32_eq_bytes, ← du_core_add_const_ptr 1888 ci (by omega),
                                 ← (FC.array_isArray i32 4 rfl).split_mul k sl (1888 + ci.toNat)
                                   hoff_idx] at hm_w
-                              have h1888_idx : (1888#32 + ci).toNat = 1888 + ci.toNat := by
-                                rw [BitVec.toNat_add,
-                                  show (1888#32 : BitVec 32).toNat = 1888 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
+                              have h1888_idx : (1888#32 + ci).toNat = 1888 + ci.toNat := by grind
                               have h1888_get :
                                   sl[(1888#32 + ci).toNat] = sl[1888 + ci.toNat]?.getD 0#32 := by
                                 simp only [h1888_idx]
@@ -482,22 +475,7 @@ public theorem m7b_k6_run_wp
                                 dsimp only [off]; omega
                               have hptr218 :
                                   BitVec.ofNat 64 (4 * (2913 + off.toNat)) =
-                                    BitVec.setWidth 64 (2912#32 + off + 1#32) * 4#64 := by
-                                apply BitVec.eq_of_toNat_eq
-                                have hs1 : (2912#32 + off + 1#32).toNat = 2913 + off.toNat := by
-                                  rw [BitVec.toNat_add, BitVec.toNat_add,
-                                    show (2912#32 : BitVec 32).toNat = 2912 from rfl,
-                                    show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                                  omega
-                                have hsw := du_bv32_setWidth64_toNat (2912#32 + off + 1#32)
-                                have hmul :
-                                    (BitVec.setWidth 64 (2912#32 + off + 1#32) * 4#64).toNat =
-                                      4 * (2913 + off.toNat) := by
-                                  rw [BitVec.toNat_mul, hsw, hs1,
-                                    show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                    Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
-                                rw [hmul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                                    BitVec.setWidth 64 (2912#32 + off + 1#32) * 4#64 := by grind
                               rw [(FC.array_isArray i32 4 rfl).split_mul k sl (2912 + off.toNat)
                                 h2912_0, du_core_add_const_ptr 2912 off (by omega),
                                 cell_i32_eq_bytes] at hm_w
@@ -515,11 +493,7 @@ public theorem m7b_k6_run_wp
                                       rw [← cell_i32_eq_bytes, ← hptr218,
                                         ← (FC.array_isArray i32 4 rfl).split_mul k sl
                                           (2913 + off.toNat) h2912_1] at hm_w
-                                      have hci_next : (ci + 1#32).toNat ≤ nc.toNat := by
-                                        rw [BitVec.toNat_add,
-                                          show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                          Nat.mod_eq_of_lt (by omega)]
-                                        omega
+                                      have hci_next : (ci + 1#32).toNat ≤ nc.toNat := by grind
                                       have harg2 : sl[2912 + off.toNat] =
                                           sl[2912 + off.toNat]?.getD 0#32 := by
                                         rw [List.getElem?_eq_getElem h2912_0, Option.getD_some]
@@ -563,10 +537,7 @@ public theorem m7b_k6_run_wp
                                           exact ⟨sl', hci_next, hsl'_len.trans hsl_len, hk6_w',
                                             hk2_w', hk1_w', by framecalc⟩
                       · ftactic =>
-                          have hci_next : (ci + 1#32).toNat ≤ nc.toNat := by
-                            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
-                            omega
+                          have hci_next : (ci + 1#32).toNat ≤ nc.toNat := by grind
                           sym =>
                             fsteps_nogrp
                             ftactic =>

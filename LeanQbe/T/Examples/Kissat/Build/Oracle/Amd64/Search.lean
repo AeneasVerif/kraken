@@ -173,7 +173,7 @@ termination_by t + f
 @[expose] def ext_kissat_preprocess : List (SigEntry × Nat) :=
   [(("kissat_lucky", [i64], [i64]), 1640),
    (("kissat_search_propagate", [i64], [i64]), 1016),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_compact", [i64], [i64]), 1080),
    (("kissat_scale_delta_probe", [i64, i64], [i64]), 48),
    (("kissat_probe", [i64, .bool], [i64]), 1288)]
@@ -185,7 +185,7 @@ termination_by t + f
 @[expose] def ext_kissat_simplify : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
    (("kissat_probe", [i64, .bool], [i64]), 1288),
-   (("kissat_eliminate", [i64, .bool], [i64]), 1448),
+   (("kissat_eliminate", [i64, .bool], [i64]), 1464),
    (("kissat_compact", [i64], [i64]), 1080)]
 
 @[expose] def hint_kissat_search : x64Isa.Hints := _decH #[
@@ -211,7 +211,7 @@ termination_by t + f
    (("kissat_restart", [i64], []), 248),
    (("kissat_reorder_impl", [i64], [i64]), 320),
    (("kissat_rephase", [i64], []), 856),
-   (("kissat_simplify", [i64, .bool, .bool], [i64]), 1480),
+   (("kissat_simplify", [i64, .bool, .bool], [i64]), 1496),
    (("kissat_decide", [i64], [i64]), 152),
    (("kissat_switch_search_mode", [i64], []), 208),
    (("kissat_analyze_core", [i64], [i64]), 1320),
@@ -240,12 +240,12 @@ termination_by t + f
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_lucky", [i64], [i64]), 1640),
    (("kissat_search_propagate", [i64], [i64]), 1016),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_compact", [i64], [i64]), 1080),
    (("kissat_scale_delta_probe", [i64, i64], [i64]), 48),
    (("kissat_probe", [i64, .bool], [i64]), 1288),
    (("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_eliminate", [i64, .bool], [i64]), 1448),
+   (("kissat_eliminate", [i64, .bool], [i64]), 1464),
    (("kissat_tiers_init", [i64], []), 0),
    (("kissat_reduce", [i64, .bool], [i64]), 1176),
    (("f64u_mul", [i64, i64], [i64]), 32),

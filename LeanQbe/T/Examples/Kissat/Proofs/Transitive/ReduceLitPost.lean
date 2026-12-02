@@ -342,8 +342,7 @@ public theorem tr_lit_post_wp {Γ : Env}
         fsteps_nogrp
         · ftactic =>
             have hred_pos : 0 < red := Nat.pos_of_ne_zero fun hr0 => by
-              subst hr0
-              exact absurd (by assumption : (BitVec.ofNat 64 0) > 0#64) (by decide)
+              subst hr0; grind (instances := 0)
             refine wp_while_state (ts := [i64, i64])
               (α := Nat × Nat × FullHdr × ArrVals)
               (fun st => (BitVec.ofNat 64 st.1, BitVec.ofNat 64 st.2.1, ()))
@@ -357,23 +356,18 @@ public theorem tr_lit_post_wp {Γ : Env}
                 fsteps
                 ftactic =>
                   have hpo : w0_64 = BitVec.ofNat 64 off :=
-                    BitVec.eq_of_toNat_eq (by rw [hw0_to, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt hoff_u64])
+                    BitVec.eq_of_toNat_eq (by grind (instances := 0))
                   exact hpo ▸ hJc (off, off, h_c, vs_c) mb
                     ⟨TransCompactInv.init hto_c, hcx_c, hmb⟩
             · intro Jc ⟨p_c, q_c, h_ci, vs_ci⟩ mc ⟨hci, hcx_ci, hmc⟩ ihc
               rw [Blocks.get_here]
               have hqr := hci.q_range
-              have hpc_bv : (BitVec.ofNat 64 p_c).toNat = p_c := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              have hqc_bv : (BitVec.ofNat 64 q_c).toNat = q_c := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+              have hpc_bv : (BitVec.ofNat 64 p_c).toNat = p_c := by grind (instances := 0)
+              have hqc_bv : (BitVec.ofNat 64 q_c).toNat = q_c := by grind (instances := 0)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hp_lt : p_c < end_v := by
-                      have h1 : (BitVec.ofNat 64 p_c).toNat < wend_64.toNat := by assumption
-                      omega
+                    have hp_lt : p_c < end_v := by grind (instances := 0)
                     have hsrc_ci : src.toNat < 2 * h_ci.cur_vars.toNat := by
                       rw [hci.base.cur_vars_eq]; exact hsrc_lt
                     have hp_wlen : p_c < vs_ci.watch_stk.length := by
@@ -542,9 +536,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                                                     rw [litMem_set_watch_stk hp h_ci h_c h_wstk_eq]
                                                     framecalc⟩)))
                 · ftactic =>
-                    have hp_eq : p_c = end_v := by
-                      have h1 : ¬ (BitVec.ofNat 64 p_c).toNat < wend_64.toNat := by assumption
-                      omega
+                    have hp_eq : p_c = end_v := by grind (instances := 0)
                     subst p_c
                     obtain ⟨hq_eq, hq_ge, hq_le, hsl_c⟩ := hci.at_end
                     subst hq_eq
@@ -566,8 +558,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                             ⟨Nat.le_refl _, hq_le, hci.base, hsl_c, hcx_ci, hmc⟩
                     · intro Jq ⟨q_s, h_s, vs_s⟩ ms ⟨hq_ge2, hq_le2, hb_s, hsl_s, hcx_s, hms⟩ ihq
                       rw [Blocks.get_here]
-                      have hqs_bv : (BitVec.ofNat 64 q_s).toNat = q_s := by
-                        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                      have hqs_bv : (BitVec.ofNat 64 q_s).toNat = q_s := by grind (instances := 0)
                       have hsrc_s : src.toNat < 2 * h_s.cur_vars.toNat := by
                         rw [hb_s.cur_vars_eq]; exact hsrc_lt
                       have h_s_stk : h_s.watch_stk = h_c.watch_stk := by
@@ -580,9 +571,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                         fsteps_nogrp
                         · ftactic =>
                             rw [← h_s_stk] at hms
-                            have hq_lt : q_s < end_v := by
-                              have h1 : (BitVec.ofNat 64 q_s).toNat < wend_64.toNat := by assumption
-                              omega
+                            have hq_lt : q_s < end_v := by grind (instances := 0)
                             have hq_wlen : q_s < vs_s.watch_stk.length := by
                               rw [hb_s.wstk_len]; have := hb_s.end_le_wlen
                               have := hb_s.bounds.wlen_le; omega
@@ -628,13 +617,8 @@ public theorem tr_lit_post_wp {Γ : Env}
                             have hsz_fin :
                                 BitVec.setWidth 32 (wend_64 - w0_64 - BitVec.ofNat 64 red) =
                                   BitVec.ofNat 32 (end_v - off - red) := by
-                              apply BitVec.eq_of_toNat_eq
                               have := hb_s.off_le_end
-                              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                                BitVec.toNat_setWidth, BitVec.toNat_sub, BitVec.toNat_sub,
-                                BitVec.toNat_ofNat, hw0_to, hwend_to, Nat.mod_eq_of_lt (by omega),
-                                Nat.mod_eq_of_lt (by omega : red < 2 ^ 64)]
-                              omega
+                              apply BitVec.eq_of_toNat_eq; grind (instances := 0)
                             rw [h_s_wv] at hms
                             sym =>
                               fsteps_nogrp
@@ -701,9 +685,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                                           framecalc⟩
         · ftactic =>
             have hr0 : red = 0 := Classical.byContradiction fun hne => by
-              have hpos : 0 < (BitVec.ofNat 64 red).toNat := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-              exact absurd hpos (by assumption)
+              have := hb_c.off_le_end; grind (instances := 0)
             subst hr0
             have hw_c := hto_c.of_reduced0 hw0 hdm0 hcl0
             exact hJs (p_fin, h_c, vs_c) mb

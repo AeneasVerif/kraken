@@ -140,7 +140,8 @@ theorem armTarget_toIsa :
         supportsAddrDisp := armSupportsAddrDisp, supportsAddrIdx := armSupportsAddrIdx,
         supportsTestFuse := true, supportsCmpMem := armSupportsCmpMem,
         supportsAddrZextIdx := armSupportsAddrIdx,
-        supportsCmpMemZextIdx := armSupportsCmpMem } :=
+        supportsCmpMemZextIdx := armSupportsCmpMem,
+        postPair? := some pairDirs } :=
   LeanQbe.T.Arm64.armTarget_toIsa
 
 /-- Verified AArch64 GPR instruction selection contract. -/

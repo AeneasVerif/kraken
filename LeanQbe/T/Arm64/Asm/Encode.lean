@@ -1,14 +1,10 @@
 module
 
 public import LeanQbe.T.Arm64.Asm.Resolved
-public import LeanQbe.T.Arm64.PrintAlign
-public import LeanQbe.T.Asm.Elf64
-import Kraken.AArch64.Print
-import Std.Data.HashMap
-import Std.Data.HashSet
+public import Kraken.AArch64.Print
 
 /-!
-# AArch64 M0 Binary Encoder, Literal Pool Emitter & ELF64 Object Builder
+# AArch64 M0 Binary Encoder & Instruction Resolver
 
 Implements:
 1. `encodeResolved : ResolvedInstr → BitVec 32` across all 8 disjoint ARMv8-A classes
@@ -16,9 +12,8 @@ Implements:
 2. `resolveInstr` converting `Kraken.AArch64.Instr` to `ResolvedInstr`, normalizing all
    5 hardware/AST traps (`TBZ`/`TBNZ` `W32`/`W64`, `LDRB`/`STRB`/`LDRSB` `#0` `S=1`,
    `AND_i`/`ORR_i`/`EOR_i .W32` `u32` masks, `ADD_e`/`_s` dispatch, `SP`/`XZR`).
-3. Two-pass `assembleProgram` / `assembleToElf64` emitting `.p2align 4` loop-header NOPs,
-   8-byte aligned deduplicated `Literal.pool` constants, `$x`/`$d` mapping symbols, and
-   `R_AARCH64_CALL26` / `R_AARCH64_JUMP26` relocations for `.globl`/extern targets.
+3. Shared byte-pushing & literal-pool helpers (`pushU32LE`, `pushU64LE`, `isPoolLoad`)
+   used by `Lower.lean`, `LowerSound.lean`, and `LayoutBridge.lean`.
 -/
 
 set_option autoImplicit false
@@ -26,8 +21,6 @@ set_option autoImplicit false
 @[expose] public section
 
 namespace LeanQbe.T.Arm64.Asm
-
-open LeanQbe.T.Asm
 
 /-! ## 1. Per-Class 32-Bit Word Encoders -/
 
@@ -516,19 +509,7 @@ def resolveInstr (resolveLabel : String → Except String Int)
   | ⟨_, .UMULH rd rn rm⟩ => .ok (.umulh rd rn rm)
   | _ => .error s!"unsupported Kraken.AArch64 operation in M0: {Kraken.AArch64.Print.instr i}"
 
-/-! ## 3. Two-Pass Program Assembler, Literal Pool Emitter & ELF64 Object Builder -/
-
-/-- Assembled `.text` machine code, literal pool spans, symbol definitions, and relocations. -/
-structure AsmObject where
-  text : ByteArray
-  textAlign : Nat
-  codeEnd : Nat
-  poolStart : Nat
-  poolEntries : Array UInt64
-  syms : List ElfSymDef
-  mapSyms : List ElfMapSym
-  relocs : List ElfReloc
-  deriving Repr, Inhabited
+/-! ## 3. Shared Lowering Helpers (`pushU32LE`, `pushU64LE`, `isPoolLoad`) -/
 
 def pushU32LE (buf : ByteArray) (w : BitVec 32) : ByteArray :=
   let n := w.toNat
@@ -548,158 +529,5 @@ def isPoolLoad : Instr → Option ConstExpr
   | ⟨_, .LDR _ (.lit (.pool { expr }))⟩ => some expr
   | ⟨_, .LDRSW _ (.lit (.pool { expr }))⟩ => some expr
   | _ => none
-
-/-- Assemble a `List Kraken.AArch64.Directive` into an `AsmObject`.
-`globals` lists exported `.globl` symbol names (typically `fs.map Fn.name`); local labels
-not in `globals` are resolved directly without relocations or `.symtab` entries. -/
-def assembleProgram (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String AsmObject := do
-  let globalSet : Std.HashSet String := globals.foldl (fun s g => s.insert g) {}
-  let loopHdrs : Std.HashSet String :=
-    if loopAlign then (LeanQbe.T.Arm64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
-    else {}
-  let nopWord := encodeResolved .nop
-
-  -- Pass 1: record label offsets, loop-header .p2align 4 NOP counts, and deduplicated pools.
-  let mut pc : Nat := 0
-  let mut labels : Std.HashMap String Nat := {}
-  let mut labelOrder : Array String := #[]
-  let mut poolMap : Std.HashMap UInt64 Nat := {}
-  let mut poolVals : Array UInt64 := #[]
-  let mut instrPcs : Array Nat := #[]
-
-  for d in dirs do
-    match d with
-    | .label l =>
-      if labels.contains l then
-        throw s!"duplicate label '{l}'"
-      if loopAlign && loopHdrs.contains l then
-        let rem := pc % 16
-        if rem != 0 then
-          pc := pc + (16 - rem)
-      labels := labels.insert l pc
-      labelOrder := labelOrder.push l
-    | .instr ins =>
-      instrPcs := instrPcs.push pc
-      if let some expr := isPoolLoad ins then
-        let v ← evalConstInt expr
-        let u := UInt64.ofBitVec (BitVec.ofInt 64 v)
-        if !poolMap.contains u then
-          let idx := poolVals.size
-          poolMap := poolMap.insert u idx
-          poolVals := poolVals.push u
-      pc := pc + 4
-    | .byteArray bs => pc := pc + bs.size
-    | .word n _ => pc := pc + n
-
-  let codeEnd := pc
-  let hasPool := !poolVals.isEmpty
-  let needPadWord := hasPool && (codeEnd % 8 != 0)
-  let poolStart := if needPadWord then codeEnd + 4 else codeEnd
-
-  -- Pass 2: encode machine words, relocations, and literal pool.
-  let mut text := ByteArray.empty
-  let mut relocs : Array ElfReloc := #[]
-  let mut curPc : Nat := 0
-
-  for d in dirs do
-    match d with
-    | .label l =>
-      if loopAlign && loopHdrs.contains l then
-        let rem := curPc % 16
-        if rem != 0 then
-          let nNops := (16 - rem) / 4
-          for _ in [0:nNops] do
-            text := pushU32LE text nopWord
-            curPc := curPc + 4
-    | .instr ins =>
-      let insPc := curPc
-      let resLabel : String → Except String Int := fun sym =>
-        match labels.get? sym with
-        | some targetPc => .ok ((targetPc : Int) - (insPc : Int))
-        | none => .error s!"undefined local branch target '{sym}'"
-      let resPool : ConstExpr → Except String Int := fun expr => do
-        let v ← evalConstInt expr
-        let u := UInt64.ofBitVec (BitVec.ofInt 64 v)
-        match poolMap.get? u with
-        | some idx =>
-          let targetPc := poolStart + idx * 8
-          .ok ((targetPc : Int) - (insPc : Int))
-        | none => .error "internal error: missing pool entry"
-      let word ← match ins with
-        | ⟨_, .B (.label sym)⟩ =>
-          if !globalSet.contains sym then
-            match labels.get? sym with
-            | some targetPc =>
-              let ri ← resolveInstr (fun _ => .ok ((targetPc : Int) - (insPc : Int))) resPool ins
-              pure (encodeResolved ri)
-            | none =>
-              relocs := relocs.push { offset := insPc, sym, kind := .aarch64Jump26, addend := 0 }
-              pure (encodeResolved (.b 0#26))
-          else
-            relocs := relocs.push { offset := insPc, sym, kind := .aarch64Jump26, addend := 0 }
-            pure (encodeResolved (.b 0#26))
-        | ⟨_, .BL (.label sym)⟩ =>
-          if !globalSet.contains sym then
-            match labels.get? sym with
-            | some targetPc =>
-              let ri ← resolveInstr (fun _ => .ok ((targetPc : Int) - (insPc : Int))) resPool ins
-              pure (encodeResolved ri)
-            | none =>
-              relocs := relocs.push { offset := insPc, sym, kind := .aarch64Call26, addend := 0 }
-              pure (encodeResolved (.bl 0#26))
-          else
-            relocs := relocs.push { offset := insPc, sym, kind := .aarch64Call26, addend := 0 }
-            pure (encodeResolved (.bl 0#26))
-        | _ =>
-          let ri ← resolveInstr resLabel resPool ins
-          pure (encodeResolved ri)
-      text := pushU32LE text word
-      curPc := curPc + 4
-    | .byteArray bs =>
-      text := text ++ bs
-      curPc := curPc + bs.size
-    | .word n e =>
-      let v ← evalConstInt e
-      let bv := BitVec.ofInt (n * 8) v
-      for k in [0:n] do
-        text := text.push (UInt8.ofNat ((bv.toNat >>> (8 * k)) &&& 0xff))
-      curPc := curPc + n
-
-  if needPadWord then
-    text := pushU32LE text 0#32
-
-  for u in poolVals do
-    text := pushU64LE text u
-
-  let mut syms : Array ElfSymDef := #[]
-  for g in globals do
-    match labels.get? g with
-    | some off =>
-      syms := syms.push { name := g, textOff := off, isGlobal := true, isDefined := true }
-    | none => throw s!"global symbol '{g}' not defined in directives"
-
-  let mapSyms : List ElfMapSym :=
-    if hasPool then [{ name := "$x", textOff := 0 }, { name := "$d", textOff := poolStart }]
-    else [{ name := "$x", textOff := 0 }]
-
-  let textAlign := if hasPool then 8 else 4
-  pure {
-    text, textAlign, codeEnd, poolStart, poolEntries := poolVals,
-    syms := syms.toList, mapSyms, relocs := relocs.toList
-  }
-
-/-- Assemble `dirs` directly into an ELF64 `ET_REL` AArch64 object `ByteArray`. -/
-def assembleToElf64 (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String ByteArray := do
-  let obj ← assembleProgram globals dirs loopAlign
-  serializeElf64 {
-    mach := .aarch64
-    text := obj.text
-    textAlign := obj.textAlign
-    syms := obj.syms
-    mapSyms := obj.mapSyms
-    relocs := obj.relocs
-  }
 
 end LeanQbe.T.Arm64.Asm

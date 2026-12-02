@@ -63,9 +63,7 @@ public theorem kissat_find_equivalence_gate_fallback_wp (Γ : Env) :
           fsteps_nogrp
           · ftactic => (
               have hi_lt : i.toNat < np.toNat := by assumption
-              have hi1 : (i + 1#32).toNat = i.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
+              have hi1 : (i + 1#32).toNat = i.toNat + 1 := by grind
               have hi_norm : i.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i.toNat := by omega
               have hsc_i : i.toNat < scr.length := by omega
               let wp_i := scr[i.toNat]'hsc_i
@@ -123,10 +121,7 @@ public theorem kissat_find_equivalence_gate_fallback_wp (Γ : Env) :
                             sym =>
                               fsteps_nogrp
                               · ftactic => (
-                                  have hbp1 : (bin_p + 1#32).toNat = bin_p.toNat + 1 := by
-                                    rw [BitVec.toNat_add,
-                                      show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
+                                  have hbp1 : (bin_p + 1#32).toNat = bin_p.toNat + 1 := by grind
                                   refine hJ1i (bin_p + 1#32, _) _
                                     ⟨?_, by dsimp only; rw [hbp1]; omega, ?_, ?_,
                                       by simp only [sep_assoc]; assumption⟩
@@ -189,9 +184,7 @@ public theorem kissat_find_equivalence_gate_fallback_wp (Γ : Env) :
                         fsteps_nogrp
                         · ftactic => (
                             have hic_lt : ic.toNat < np.toNat := by assumption
-                            have hic1 : (ic + 1#32).toNat = ic.toNat + 1 := by
-                              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega)]
+                            have hic1 : (ic + 1#32).toNat = ic.toNat + 1 := by grind
                             have hic_norm : ic.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ic.toNat := by
                               omega
                             have hsc_ic : ic.toNat < scr.length := by omega
@@ -281,10 +274,7 @@ public theorem kissat_find_equivalence_gate_fallback_wp (Γ : Env) :
                                 fsteps_nogrp
                                 · ftactic => (
                                     have him_lt : im.toNat < np.toNat := by assumption
-                                    have him1 : (im + 1#32).toNat = im.toNat + 1 := by
-                                      rw [BitVec.toNat_add,
-                                        show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                        Nat.mod_eq_of_lt (by omega)]
+                                    have him1 : (im + 1#32).toNat = im.toNat + 1 := by grind
                                     refine wp_join_group (ts := []) (fun _ m4' => m4' = m4) ?_ ?_
                                     · rintro _ ⟨⟩ m4' rfl
                                       rw [Blocks.get_here]; dsimp only
@@ -332,12 +322,8 @@ public theorem kissat_find_equivalence_gate_fallback_wp (Γ : Env) :
                   fsteps_nogrp
                   · ftactic => (
                       have hj_lt : j.toNat < nn.toNat := by assumption
-                      have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-                        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
-                      have h512j_eq : (512#32 + j).toNat = 512 + j.toNat := by
-                        rw [BitVec.toNat_add, show (512#32 : BitVec 32).toNat = 512 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
+                      have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
+                      have h512j_eq : (512#32 + j).toNat = 512 + j.toNat := by grind
                       have h512j_norm :
                           (512 + j.toNat) % 2 ^ 32 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 512 + j.toNat := by
                         omega
@@ -358,8 +344,7 @@ public theorem kissat_find_equivalence_gate_fallback_wp (Γ : Env) :
                           fsteps_nogrp
                           · ftactic => (
                               have hwn_bin : (wn &&& 0x80000000#32) ≠ 0#32 := by
-                                have hmod : (512 + j.toNat) % 2 ^ 32 = 512 + j.toNat :=
-                                  Nat.mod_eq_of_lt (by omega)
+                                have hmod : (512 + j.toNat) % 2 ^ 32 = 512 + j.toNat := by grind
                                 have hraw :
                                     ¬ scr[(512 + j.toNat) % 2 ^ 32]'(by omega) &&&
                                       0x80000000#32 = 0#32 := by assumption

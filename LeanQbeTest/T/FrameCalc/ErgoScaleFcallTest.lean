@@ -437,4 +437,261 @@ theorem fcall_arg_var_and_post_frame (Γ : Env) (X : XPost)
 #eval Lean.collectAxioms ``fcall_substruct_repack
 #eval Lean.collectAxioms ``fcall_arg_var_and_post_frame
 
+/-! ## 5. `framecalc.normIdx` (`u64` scaling, shifts, branch hyps, `AddrCanon` `>>>`) -/
+
+c0_decl! norm_idx_mod "
+u32 c0_u64_idx_rw(u64 p_addr, u64 k, u32 dv) {
+  u32 *a = (u32 *)p_addr;
+  u32 cur = a[k];
+  u32 nv = cur + dv;
+  a[k] = nv;
+  return nv;
+}
+
+u64 c0_u64_idx64_rw(u64 p_addr, u64 k, u64 dv) {
+  u64 *a = (u64 *)p_addr;
+  u64 cur = a[k];
+  u64 nv = cur + dv;
+  a[k] = nv;
+  return nv;
+}
+
+u64 c0_u64_shl3_idx_rw(u64 p_addr, u64 k, u64 dv) {
+  u64 *pa = (u64 *)(p_addr + (k << 3));
+  u64 cur = *pa;
+  u64 nv = cur + dv;
+  *pa = nv;
+  return nv;
+}
+
+u32 c0_lit_shr1_rw(u64 p_addr, u32 lit, u32 cur_vars) {
+  if ((lit >> 1) < cur_vars) {
+    u32 *a = (u32 *)p_addr;
+    u32 v = a[lit >> 1];
+    a[lit >> 1] = v + 1u;
+    return v;
+  }
+  return 0u;
+}
+
+u64 c0_heap_shl1_add1(u64 p, u64 hlen) {
+  u64 c = (p << 1) + 1ULL;
+  if (c < hlen) {
+    return c;
+  }
+  return p;
+}
+"
+
+section NormIdxFalseCompat
+
+set_option framecalc.normIdx false
+
+fc_budget 2500 in
+theorem compat_normIdx_false_u64_mul4_legacy_spelling (Γ : Env) (X : XPost)
+    (p : BitVec 64) (k : BitVec 64) (dv : BitVec 32)
+    (xs : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hk : (k * 4#64).toNat / 4 < xs.length)
+    (hm4 : (k * 4#64).toNat % 4 = 0)
+    (hm : (array (t := i32) p xs ⋆ R) m) :
+    Func.wp Γ c0_u64_idx_rw_body (p, k, dv, ()) m
+      (fun res m' =>
+        let idx := (k * 4#64).toNat / 4
+        let val := xs[idx] + dv
+        res.1 = val ∧ (array (t := i32) p (xs.set idx val) ⋆ R) m') X := by
+  have _ := hm4
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 2000 in
+theorem compat_normIdx_false_branch_unnormalized (Γ : Env) (X : XPost)
+    (p hlen : BitVec 64) (m : Mem 64)
+    (hp : p.toNat < hlen.toNat) (hlen_lt : hlen.toNat < 2 ^ 30) :
+    Func.wp Γ c0_heap_shl1_add1_body (p, hlen, ()) m
+      (fun res m' =>
+        m' = m ∧ ((2 * p.toNat + 1 < hlen.toNat ∧ res.1 = (p <<< 1) + 1#64) ∨
+          (hlen.toNat ≤ 2 * p.toNat + 1 ∧ res.1 = p))) X := by
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+      have hRaw :
+          ((p <<< OfNat.ofNat (1 : Nat)).toNat + (1 : BitVec 64).toNat) % 2 ^ 64 <
+            hlen.toNat := by
+        assumption
+      rw [show (p <<< OfNat.ofNat (1 : Nat)).toNat = (p <<< 1).toNat from rfl,
+        bv64_shl1_nat_toNat, show (1 : BitVec 64).toNat = 1 from rfl] at hRaw
+      refine ⟨rfl, Or.inl ⟨by omega, rfl⟩⟩
+  · ftactic =>
+      have hRaw :
+          ¬((p <<< OfNat.ofNat (1 : Nat)).toNat + (1 : BitVec 64).toNat) % 2 ^ 64 <
+            hlen.toNat := by
+        assumption
+      rw [show (p <<< OfNat.ofNat (1 : Nat)).toNat = (p <<< 1).toNat from rfl,
+        bv64_shl1_nat_toNat, show (1 : BitVec 64).toNat = 1 from rfl] at hRaw
+      refine ⟨rfl, Or.inr ⟨by omega, rfl⟩⟩
+
+end NormIdxFalseCompat
+
+section NormIdxTrueTests
+
+set_option framecalc.normIdx true
+
+fc_budget 2500 in
+theorem normIdx_u64_mul4_rw (Γ : Env) (X : XPost) (p q : BitVec 64)
+    (k : BitVec 64) (dv : BitVec 32) (xs : List (BitVec 32))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q) (hk : k.toNat < xs.length) (_hfit : 4 * xs.length < 2 ^ 64)
+    (hm : (array (t := i32) q xs ⋆ R) m) :
+    Func.wp Γ c0_u64_idx_rw_body (p, k, dv, ()) m
+      (fun res m' =>
+        let val := xs[k.toNat] + dv
+        res.1 = val ∧ (array (t := i32) q (xs.set k.toNat val) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 2500 in
+theorem normIdx_u64_mul8_rw (Γ : Env) (X : XPost) (p q : BitVec 64)
+    (k : BitVec 64) (dv : BitVec 64) (ys : List (BitVec 64))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q) (hk : k.toNat < ys.length) (_hfit : 8 * ys.length < 2 ^ 64)
+    (hm : (array64 q ys ⋆ R) m) :
+    Func.wp Γ c0_u64_idx64_rw_body (p, k, dv, ()) m
+      (fun res m' =>
+        let val := ys[k.toNat] + dv
+        res.1 = val ∧ (array64 q (ys.set k.toNat val) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 2500 in
+theorem normIdx_u64_shl3_rw (Γ : Env) (X : XPost) (p q : BitVec 64)
+    (k : BitVec 64) (dv : BitVec 64) (ys : List (BitVec 64))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q) (hk : k.toNat < ys.length) (_hfit : 8 * ys.length < 2 ^ 64)
+    (hm : (array64 q ys ⋆ R) m) :
+    Func.wp Γ c0_u64_shl3_idx_rw_body (p, k, dv, ()) m
+      (fun res m' =>
+        let val := ys[k.toNat] + dv
+        res.1 = val ∧ (array64 q (ys.set k.toNat val) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 4500 in
+theorem normIdx_shr1_branch_and_array (Γ : Env) (X : XPost) (p q : BitVec 64)
+    (lit cur_vars : BitVec 32) (xs : List (BitVec 32))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q) (hcv : cur_vars.toNat ≤ xs.length)
+    (_hfit : 4 * xs.length < 2 ^ 64)
+    (hm : (array (t := i32) q xs ⋆ R) m) :
+    Func.wp Γ c0_lit_shr1_rw_body (p, lit, cur_vars, ()) m
+      (fun res m' =>
+        if hlt : lit.toNat / 2 < cur_vars.toNat then
+          let idx := lit.toNat / 2
+          let val := xs[idx]'(Nat.lt_of_lt_of_le hlt hcv)
+          res.1 = val ∧
+          (array (t := i32) q (xs.set idx (val + 1#32)) ⋆ R) m'
+        else
+          res.1 = 0#32 ∧ (array (t := i32) q xs ⋆ R) m') X := by
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+      have hlt : lit.toNat / 2 < cur_vars.toNat := by assumption
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          simp only [hlt, ↓reduceDIte]
+          framecalc
+  · ftactic =>
+      have hge : cur_vars.toNat ≤ lit.toNat / 2 := by assumption
+      have hnot : ¬(lit.toNat / 2 < cur_vars.toNat) := by omega
+      simp only [hnot, ↓reduceDIte]
+      exact ⟨rfl, hm⟩
+
+fc_budget 1200 in
+theorem normIdx_shl1_add1_branch_hyps (Γ : Env) (X : XPost)
+    (p hlen : BitVec 64) (m : Mem 64)
+    (hp : p.toNat < hlen.toNat) (hlen_lt : hlen.toNat < 2 ^ 30) :
+    Func.wp Γ c0_heap_shl1_add1_body (p, hlen, ()) m
+      (fun res m' =>
+        m' = m ∧ ((2 * p.toNat + 1 < hlen.toNat ∧ res.1 = (p <<< 1) + 1#64) ∨
+          (hlen.toNat ≤ 2 * p.toNat + 1 ∧ res.1 = p))) X := by
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+      have hlt : 2 * p.toNat + 1 < hlen.toNat := by assumption
+      exact ⟨rfl, Or.inl ⟨hlt, rfl⟩⟩
+  · ftactic =>
+      have hge : hlen.toNat ≤ 2 * p.toNat + 1 := by assumption
+      exact ⟨rfl, Or.inr ⟨hge, rfl⟩⟩
+
+theorem normIdx_u64_unbounded_guard_fallback (m : Mem 64) (p : BitVec 64) (k : BitVec 64)
+    (xs : List (BitVec 32)) (hk : k.toNat < xs.length) (hm : array (t := i32) p xs m) :
+    True := by
+  fail_if_success
+    have _bad : ∃ F, (cell (t := i32) (p + k * 4#64) xs[k.toNat] ⋆ F) m := by
+      framecalc
+  have _ := And.intro hk hm
+  trivial
+
+theorem hom_rules_smoke (x : BitVec 32) (k : BitVec 64) (p : BitVec 64)
+    (hk : k.toNat < 2 ^ 61) (m : Mem 64)
+    (h1 : cell (t := i32) (p + BitVec.setWidth 64 (x >>> 1#32) * 4#64) 0#32 m)
+    (h2 : (x &&& 0x7FFFFFFF#32).toNat < 10)
+    (h3 : (k * 8#64).toNat < 64) :
+    cell (t := i32) (p + BitVec.ofNat 64 (4 * (x.toNat / 2))) 0#32 m ∧
+    x.toNat % 2 ^ 31 < 10 ∧ 8 * k.toNat < 64 := by
+  refine ⟨?_, ?_, ?_⟩
+  · framecalc
+  · grind (instances := 0)
+  · grind (instances := 0)
+
+end NormIdxTrueTests
+
+section NormIdxAndCanonAddrTests
+
+set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+
+fc_budget 900 in
+theorem canonAddr_shr1_u32_focus (m : Mem 64) (p q : BitVec 64) (lit : BitVec 32)
+    (xs : List (BitVec 32)) (R : Mem 64 → Prop)
+    (hpq : p = q) (hlt : lit.toNat / 2 < xs.length)
+    (hm : (array (t := i32) q xs ⋆ R) m) :
+    ∃ F, (cell (t := i32) (p + BitVec.setWidth 64 (lit >>> 1#32) * 4#64)
+      xs[lit.toNat / 2] ⋆ F) m := by
+  framecalc
+
+fc_budget 900 in
+theorem canonAddr_bv64_shr1_and_shr0 (m : Mem 64) (p : BitVec 64) (k : BitVec 64)
+    (xs : List (BitVec 32)) (R : Mem 64 → Prop)
+    (hk : k.toNat / 2 < xs.length)
+    (hm : (array (t := i32) p xs ⋆ R) m) :
+    (∃ F, (cell (t := i32) (p + (k >>> 1#64) * 4#64) xs[k.toNat / 2] ⋆ F) m) ∧
+    (∃ F, (cell (t := i32) (p + ((k >>> 0#64) >>> 1) * 4#64) xs[k.toNat / 2] ⋆ F) m) := by
+  constructor <;> framecalc
+
+fc_budget 600 in
+theorem canonAddr_ring_shr1_variants (p : BitVec 64) (lit : BitVec 32) (m : Mem 64)
+    (hm : cell (t := i32) (p + BitVec.setWidth 64 (lit >>> 1#32) * 4#64) 0#32 m) :
+    cell (t := i32) (p + BitVec.setWidth 64 (lit >>> (1 : Nat)) * 4#64) 0#32 m := by
+  framecalc
+
+end NormIdxAndCanonAddrTests
+
+#eval Lean.collectAxioms ``compat_normIdx_false_u64_mul4_legacy_spelling
+#eval Lean.collectAxioms ``compat_normIdx_false_branch_unnormalized
+#eval Lean.collectAxioms ``normIdx_u64_mul4_rw
+#eval Lean.collectAxioms ``normIdx_u64_mul8_rw
+#eval Lean.collectAxioms ``normIdx_u64_shl3_rw
+#eval Lean.collectAxioms ``normIdx_shr1_branch_and_array
+#eval Lean.collectAxioms ``normIdx_shl1_add1_branch_hyps
+#eval Lean.collectAxioms ``normIdx_u64_unbounded_guard_fallback
+#eval Lean.collectAxioms ``hom_rules_smoke
+#eval Lean.collectAxioms ``canonAddr_shr1_u32_focus
+#eval Lean.collectAxioms ``canonAddr_bv64_shr1_and_shr0
+#eval Lean.collectAxioms ``canonAddr_ring_shr1_variants
+
 end FCErgoScaleFcallTest

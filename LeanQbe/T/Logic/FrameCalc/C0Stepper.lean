@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.Std
+public meta import Lean.Meta.Sym.Simp
 public import LeanQbe.T.Logic.C0HeadStep
 public meta import LeanQbe.T.Logic.C0HeadStep
 public import Kraken.SeparationMem
@@ -97,6 +98,91 @@ theorem wp_store_bits_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (n 
     (hk : wp Γ Q X cont (Mem.storeInt m a.val k v.val.toInt)) :
     wp Γ Q X (.store v a cont) m :=
   ⟨hok, (storeMem_bits_eq hn) ▸ hk⟩
+
+theorem normIdx_toNat_shiftLeft_nat {w : Nat} (x : BitVec w) (n : Nat) :
+    (x <<< n).toNat = (2 ^ n * x.toNat) % 2 ^ w := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
+
+theorem normIdx_toNat_shiftLeft_bv {w w' : Nat} (x : BitVec w) (y : BitVec w') :
+    (x <<< y).toNat = (2 ^ y.toNat * x.toNat) % 2 ^ w := by
+  rw [BitVec.shiftLeft_eq', normIdx_toNat_shiftLeft_nat]
+
+theorem normIdx_toNat_ushiftRight_nat {w : Nat} (x : BitVec w) (n : Nat) :
+    (x >>> n).toNat = x.toNat / 2 ^ n := by
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+
+theorem normIdx_toNat_ushiftRight_bv {w w' : Nat} (x : BitVec w) (y : BitVec w') :
+    (x >>> y).toNat = x.toNat / 2 ^ y.toNat := by
+  rw [BitVec.ushiftRight_eq', normIdx_toNat_ushiftRight_nat]
+
+theorem normIdx_toNat_OfNat (w a : Nat) :
+    (OfNat.ofNat a : BitVec w).toNat = a % 2 ^ w := by
+  change (BitVec.ofNat w a).toNat = a % 2 ^ w
+  exact BitVec.toNat_ofNat a w
+
+theorem normIdx_toNat_zeroExtend {w v : Nat} (x : BitVec w) :
+    (BitVec.zeroExtend v x).toNat = x.toNat % 2 ^ v := by
+  rw [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth]
+
+theorem normIdx_bv32_setWidth64_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 x).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+
+theorem normIdx_bv32_shr1_nat_toNat (x : BitVec 32) :
+    (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+
+theorem normIdx_bv32_shr1_toNat (x : BitVec 32) :
+    (x >>> 1#32).toNat = x.toNat / 2 := by
+  rw [BitVec.ushiftRight_eq', show (1#32).toNat = 1 from rfl]
+  exact normIdx_bv32_shr1_nat_toNat x
+
+theorem normIdx_bv32_and_7fffffff_toNat (x : BitVec 32) :
+    (x &&& 0x7FFFFFFF#32).toNat = x.toNat % 2 ^ 31 := by
+  rw [BitVec.toNat_and, show (0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod]
+
+theorem normIdx_nat_not_le (a b : Nat) : (¬a ≤ b) = (b < a) :=
+  propext Nat.not_le
+
+theorem normIdx_nat_not_lt (a b : Nat) : (¬a < b) = (b ≤ a) :=
+  propext Nat.not_lt
+
+theorem normIdx_not_not_lt (a b : Nat) : (¬¬a < b) = (a < b) :=
+  propext Classical.not_not
+
+theorem normIdx_not_not_le (a b : Nat) : (¬¬a ≤ b) = (a ≤ b) :=
+  propext Classical.not_not
+
+theorem normIdx_bv_lt {w : Nat} (x y : BitVec w) : (x < y) = (x.toNat < y.toNat) :=
+  propext BitVec.lt_def
+
+theorem normIdx_bv_le {w : Nat} (x y : BitVec w) : (x ≤ y) = (x.toNat ≤ y.toNat) :=
+  propext BitVec.le_def
+
+theorem normIdx_wrap_elim {t m : Nat} (h : t < m) : t % m = t :=
+  Nat.mod_eq_of_lt h
+
+theorem normIdx_mul_div_cancel_left {c t : Nat} (hc : 0 < c) : c * t / c = t :=
+  Nat.mul_div_cancel_left t hc
+
+theorem normIdx_mul_div_cancel_right {c t : Nat} (hc : 0 < c) : t * c / c = t :=
+  Nat.mul_div_cancel t hc
+
+theorem normIdx_mod_add_mod (a m b : Nat) : (a % m + b) % m = (a + b) % m := by
+  simp [Nat.add_mod]
+
+theorem normIdx_add_mod_mod (a b m : Nat) : (a + b % m) % m = (a + b) % m := by
+  simp [Nat.add_mod]
+
+theorem normIdx_mod_mul_mod (a m b : Nat) : (a % m * b) % m = (a * b) % m := by
+  simp [Nat.mul_mod]
+
+theorem normIdx_mul_mod_mod (a b m : Nat) : (a * (b % m)) % m = (a * b) % m := by
+  simp [Nat.mul_mod]
+
+theorem normIdx_mod_mod (a m : Nat) : a % m % m = a % m :=
+  Nat.mod_mod a m
 
 end FC.C0Stepper
 
@@ -359,9 +445,302 @@ private def normC0Term (e : Expr) (valToBitVec := false) : Sym.SymM Expr := do
   let e ← Sym.shareCommonWithoutChecks (← Sym.foldProjs e)
   Sym.dsimp e (methods := { post := normC0Step valToBitVec })
 
+private def hasConstAny (e : Expr) (targets : Array Name) : Bool :=
+  (e.find? fun sub =>
+    match sub.constName? with
+    | some n => targets.contains n
+    | none => false).isSome
+
+private def mentionsSpatialOrWp (e : Expr) : Bool :=
+  hasConstAny e #[
+    ``Std.ExtHashMap, ``Std.ExtHashMap.sep,
+    `LeanQbe.T.Mem, `Kraken.Mem,
+    `LeanQbe.T.wp, `LeanQbe.T.Func.wp, `LeanQbe.T.Post, `LeanQbe.T.XPost,
+    ``LeanQbe.T.bytes, ``LeanQbe.T.region, ``LeanQbe.T.cell, ``LeanQbe.T.cell64,
+    ``LeanQbe.T.array, ``LeanQbe.T.array64
+  ]
+
+private def needsBvIdxNorm (ty : Expr) : Bool :=
+  if ty.hasExprMVar then false
+  else
+    let nonDep := match ty.consumeMData with
+      | .forallE _ _ b _ => !b.hasLooseBVar 0
+      | _ => true
+    nonDep && !mentionsSpatialOrWp ty &&
+      hasConstAny ty #[``BitVec.toNat] &&
+      hasConstAny ty #[
+        ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight,
+        ``HMul.hMul, ``BitVec.setWidth, ``BitVec.zeroExtend, ``HAnd.hAnd
+      ]
+
+private partial def evalNormIdxNat? (e0 : Expr) : Option Nat := do
+  let e := e0.consumeMData
+  if let some n := e.rawNatLit? then return n
+  if e.isAppOfArity ``OfNat.ofNat 3 && (e.getArg! 0).isConstOf ``Nat then
+    return ← evalNormIdxNat? (e.getArg! 1)
+  if e.isAppOfArity ``Nat.succ 1 then
+    return (← evalNormIdxNat? e.appArg!) + 1
+  if e.isAppOfArity ``BitVec.toNat 2 then
+    let w ← evalNormIdxNat? (e.getArg! 0)
+    if w > 256 then failure
+    let v := (e.getArg! 1).consumeMData
+    if v.isAppOfArity ``BitVec.ofNat 2 || v.isAppOfArity ``OfNat.ofNat 3 then
+      return (← evalNormIdxNat? (v.getArg! 1)) % 2 ^ w
+    failure
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  if args.size == 6 && (args[0]!).isConstOf ``Nat then
+    let a ← evalNormIdxNat? args[4]!
+    let b ← evalNormIdxNat? args[5]!
+    if fn.isConstOf ``HAdd.hAdd then return a + b
+    if fn.isConstOf ``HSub.hSub then return a - b
+    if fn.isConstOf ``HMul.hMul then return a * b
+    if fn.isConstOf ``HDiv.hDiv then return a / b
+    if fn.isConstOf ``HMod.hMod then return a % b
+    if fn.isConstOf ``HPow.hPow then if b ≤ 256 then return a ^ b else failure
+  if args.size == 2 then
+    let a ← evalNormIdxNat? args[0]!
+    let b ← evalNormIdxNat? args[1]!
+    if fn.isConstOf ``Nat.add then return a + b
+    if fn.isConstOf ``Nat.sub then return a - b
+    if fn.isConstOf ``Nat.mul then return a * b
+    if fn.isConstOf ``Nat.div then return a / b
+    if fn.isConstOf ``Nat.mod then return a % b
+    if fn.isConstOf ``Nat.pow then if b ≤ 256 then return a ^ b else failure
+  failure
+
+private def twoPowExp? (e0 : Expr) : Option Nat :=
+  let e := e0.consumeMData
+  if e.isAppOfArity ``HPow.hPow 6 && (e.getArg! 0).isConstOf ``Nat &&
+      evalNormIdxNat? (e.getArg! 4) == some 2 then
+    evalNormIdxNat? (e.getArg! 5)
+  else if e.isAppOfArity ``Nat.pow 2 && evalNormIdxNat? (e.getArg! 0) == some 2 then
+    evalNormIdxNat? (e.getArg! 1)
+  else none
+
+private def normIdxEvalGround : Sym.Simp.Simproc := fun e => do
+  let e0 := e.consumeMData
+  if e0.hasFVar || e0.hasMVar || e0.hasLooseBVars then return .rfl
+  if e0.isAppOfArity ``Eq 3 || e0.isAppOfArity ``Ne 3 || e0.isAppOfArity ``Iff 2 ||
+     e0.isAppOfArity ``LT.lt 4 || e0.isAppOfArity ``LE.le 4 ||
+     e0.isAppOfArity ``GT.gt 4 || e0.isAppOfArity ``GE.ge 4 then
+    return .rfl
+  if let some w := twoPowExp? e0 then
+    if w > 8 then return .rfl
+  if e0.isAppOfArity ``HSub.hSub 6 && (e0.getArg! 0).isConstOf ``Nat then
+    if (twoPowExp? (e0.getArg! 4)).any (· > 8) then return .rfl
+  if !e0.isRawNatLit && (← inferType e0).isConstOf ``Nat then
+    if let some v := evalNormIdxNat? e0 then
+      if v ≤ 65536 then
+        let vE ← Sym.share (mkNatLit v)
+        if Sym.isSameExpr e vE then return .rfl
+        let pf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) vE
+        return .step vE pf (done := true)
+    return .rfl
+  Sym.Simp.evalGround {} e0
+
+private def normIdxGrindConfig (base : Lean.Grind.Config := {}) : Lean.Grind.Config :=
+  { base with
+    ematch := 0
+    branches := 0
+    splits := 0
+    splitIte := false
+    splitMatch := false
+    splitIndPred := false
+    splitImp := false
+    ext := false
+    funext := false
+    mbtc := false }
+
+private def runChildBoundedGrind? (goal1 : Meta.Grind.Goal) (prop : Expr)
+    (methods : Meta.Grind.MethodsRef) (ctx : Meta.Grind.Context) (st : Meta.Grind.State) :
+    Sym.SymM (Option Expr) := do
+  let prop ← Sym.instantiateMVarsS prop
+  if prop.hasExprMVar then return none
+  let ctx' : Meta.Grind.Context := { ctx with config := normIdxGrindConfig ctx.config }
+  let savedIssues ← Sym.getIssues
+  try
+    let res ← (do
+      let decl ← goal1.mvarId.getDecl
+      let mvar ← mkFreshExprMVarAt decl.lctx decl.localInstances prop .syntheticOpaque
+      let some mContra ← mvar.mvarId!.byContra? | return none
+      let (fvar, mContra) ← mContra.intro1
+      let g2 := { goal1 with mvarId := mContra }
+      let g2 ← Meta.Grind.GoalM.run' g2 do
+        let d ← fvar.getDecl
+        let r ← Meta.Grind.preprocess d.type
+        let pf ← r.getProof
+        Meta.Grind.add r.expr (mkApp4 (mkConst ``Eq.mp [Level.zero]) d.type r.expr pf d.toExpr)
+      if (← Meta.Grind.solve g2).isSome then
+        return none
+      let pf ← instantiateMVars mvar
+      if pf.hasSyntheticSorry || pf.hasExprMVar then return none
+      return some pf : Meta.Grind.GrindM (Option Expr)) methods ctx' |>.run' st
+    return res
+  catch _ =>
+    return none
+  finally
+    modifyThe Sym.State fun s => { s with issues := savedIssues }
+
+private abbrev ChildTier2Cache :=
+  Option (MVarId × Meta.Grind.Goal × Meta.Grind.State × Std.HashMap Expr (Option Expr))
+
+private def mkChildTier2Factory :
+    Meta.Grind.GrindM (MVarId → Expr → Sym.SymM (Option Expr)) := do
+  let methods ← Meta.Grind.getMethodsRef
+  let ctx ← readThe Meta.Grind.Context
+  let st0 ← get
+  let cacheRef ← IO.mkRef (none : ChildTier2Cache)
+  let buildFor (cur : MVarId) : Sym.SymM (Meta.Grind.Goal × Meta.Grind.State) := do
+    let decl ← cur.getDecl
+    (do
+      let pm ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
+      let g0 ← Meta.Grind.mkGoal pm.mvarId!
+      let g1 ← Meta.Grind.GoalM.run' g0 <|
+        withLCtx decl.lctx decl.localInstances (FC.internaliseDecls decl.lctx {})
+      return (g1, ← get) : Meta.Grind.GrindM _) methods ctx |>.run' st0
+  return fun cur prop => do
+    let (goal1, st, memo) ← match ← cacheRef.get with
+      | some (mid, g1, s1, m) =>
+        if mid == cur then pure (g1, s1, m)
+        else
+          let (g1', s1') ← buildFor cur
+          cacheRef.set (some (cur, g1', s1', {}))
+          pure (g1', s1', {})
+      | none =>
+        let (g1', s1') ← buildFor cur
+        cacheRef.set (some (cur, g1', s1', {}))
+        pure (g1', s1', {})
+    if let some cached := memo[prop]? then return cached
+    let res ← runChildBoundedGrind? goal1 prop methods ctx st
+    cacheRef.set (some (cur, goal1, st, memo.insert prop res))
+    return res
+
+private initialize normIdxThmsRef : IO.Ref (Option Sym.Simp.Theorems) ← IO.mkRef none
+
+private def normIdxThmNames : Array Name := #[
+  ``BitVec.toNat_add, ``BitVec.toNat_sub, ``BitVec.toNat_mul,
+  ``BitVec.toNat_udiv, ``BitVec.toNat_umod, ``BitVec.toNat_and,
+  ``BitVec.toNat_setWidth, ``BitVec.toNat_ofNat,
+  ``normIdx_toNat_zeroExtend,
+  ``normIdx_toNat_shiftLeft_nat, ``normIdx_toNat_shiftLeft_bv,
+  ``normIdx_toNat_ushiftRight_nat, ``normIdx_toNat_ushiftRight_bv,
+  ``normIdx_toNat_OfNat,
+  ``normIdx_bv32_setWidth64_toNat,
+  ``normIdx_bv32_shr1_nat_toNat, ``normIdx_bv32_shr1_toNat,
+  ``normIdx_bv32_and_7fffffff_toNat,
+  ``Nat.add_zero, ``Nat.zero_add, ``Nat.mul_one, ``Nat.one_mul,
+  ``Nat.mul_zero, ``Nat.zero_mul, ``Nat.sub_zero, ``Nat.div_one,
+  ``Nat.shiftLeft_eq, ``Nat.shiftRight_eq_div_pow,
+  ``normIdx_mod_add_mod, ``normIdx_add_mod_mod,
+  ``normIdx_mod_mul_mod, ``normIdx_mul_mod_mod, ``normIdx_mod_mod,
+  ``normIdx_nat_not_le, ``normIdx_nat_not_lt,
+  ``normIdx_not_not_lt, ``normIdx_not_not_le,
+  ``normIdx_bv_lt, ``normIdx_bv_le
+]
+
+private def getNormIdxThms : MetaM Sym.Simp.Theorems := do
+  if let some thms ← normIdxThmsRef.get then return thms
+  let mut thms : Sym.Simp.Theorems := {}
+  for d in normIdxThmNames do
+    thms := thms.insert (← Sym.Simp.mkTheoremFromDecl d)
+  normIdxThmsRef.set (some thms)
+  return thms
+
+private def normIdxDivAndMask : Sym.Simp.Simproc := fun e => do
+  let e0 := e.consumeMData
+  let div? :=
+    if e0.isAppOfArity ``HDiv.hDiv 6 && (e0.getArg! 0).isConstOf ``Nat then
+      some (e0.getArg! 4, e0.getArg! 5)
+    else if e0.isAppOfArity ``Nat.div 2 then
+      some (e0.getArg! 0, e0.getArg! 1)
+    else none
+  if let some (num, den) := div? then
+    if let some cv := evalNormIdxNat? den then
+      if cv > 0 then
+        let mul? :=
+          let n0 := num.consumeMData
+          if n0.isAppOfArity ``HMul.hMul 6 && (n0.getArg! 0).isConstOf ``Nat then
+            some (n0.getArg! 4, n0.getArg! 5)
+          else if n0.isAppOfArity ``Nat.mul 2 then
+            some (n0.getArg! 0, n0.getArg! 1)
+          else none
+        if let some (a, b) := mul? then
+          if evalNormIdxNat? a == some cv then
+            let hPos ← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit 0, den])
+            let pf ← mkExpectedTypeHint
+              (mkApp3 (mkConst ``normIdx_mul_div_cancel_left) den b hPos) (← mkEq e b)
+            return .step b pf
+          if evalNormIdxNat? b == some cv then
+            let hPos ← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit 0, den])
+            let pf ← mkExpectedTypeHint
+              (mkApp3 (mkConst ``normIdx_mul_div_cancel_right) den a hPos) (← mkEq e a)
+            return .step a pf
+  let and? :=
+    if e0.isAppOfArity ``HAnd.hAnd 6 && (e0.getArg! 0).isConstOf ``Nat then
+      some (e0.getArg! 4, e0.getArg! 5)
+    else if e0.isAppOfArity ``Nat.land 2 then
+      some (e0.getArg! 0, e0.getArg! 1)
+    else none
+  if let some (a, m) := and? then
+    if let some mv := evalNormIdxNat? m then
+      if mv > 0 && (mv &&& (mv + 1)) == 0 then
+        let k := Nat.log2 (mv + 1)
+        let kE := mkNatLit k
+        let powE ← mkAppM ``HPow.hPow #[mkNatLit 2, kE]
+        let e' ← mkAppM ``HMod.hMod #[a, powE]
+        let pf ← mkExpectedTypeHint
+          (mkApp2 (mkConst ``Nat.and_two_pow_sub_one_eq_mod) a kE) (← mkEq e e')
+        return .step e' pf
+  return .rfl
+
+private def normIdxWrapElim (tier2 : Expr → Sym.SymM (Option Expr)) : Sym.Simp.Simproc :=
+    fun e => do
+  let e0 := e.consumeMData
+  let mod? :=
+    if e0.isAppOfArity ``HMod.hMod 6 && (e0.getArg! 0).isConstOf ``Nat then
+      some (e0.getArg! 4, e0.getArg! 5)
+    else if e0.isAppOfArity ``Nat.mod 2 then
+      some (e0.getArg! 0, e0.getArg! 1)
+    else none
+  let some (t, m) := mod? | return .rfl
+  if (twoPowExp? m).isSome || (evalNormIdxNat? m).any (· > 0) then
+    let prop ← mkAppM ``LT.lt #[t, m]
+    if let some hLt ← tier2 prop then
+      return .step t (mkApp3 (mkConst ``normIdx_wrap_elim) t m hLt)
+  return .rfl
+
+private def collapseNestedOfNatStep : Sym.DSimp.DSimproc := fun e => do
+  if e.isAppOfArity ``OfNat.ofNat 3 then
+    let ty := e.getArg! 0
+    let val := e.getArg! 1
+    let inst := e.getArg! 2
+    if ty.isConstOf ``Nat && val.isAppOfArity ``OfNat.ofNat 3 &&
+       inst.isAppOfArity ``instOfNatNat 1 then
+      return .step val
+  return .rfl
+
+private def runNormIdxSym (ty : Expr) (methods : Sym.Simp.Methods) :
+    Sym.SymM (Expr × Option Expr) := do
+  let run1 (e : Expr) : Sym.SymM (Expr × Option Expr) := do
+    let e0 ← instantiateMVars e
+    let ePre ← Sym.preprocessExpr e0
+    match ← Sym.simp ePre methods with
+    | .rfl _ _ => return (e0, none)
+    | .step e' h _ _ => return (e', some h)
+  let (ty1, pf1?) ← run1 ty
+  let some h1 := pf1? | return (ty1, none)
+  let (ty2, pf2?) ← run1 ty1
+  match pf2? with
+  | none => return (ty1, some h1)
+  | some h2 => return (ty2, some (← mkEqTrans h1 h2))
+
 /-- Normalise C0 terms in new local declarations (including `Val (.bits n)` → `BitVec n`) and, for
-non-`wp` goals, in the target (where call-spec instantiations leave `Arg.val` terms). -/
-private def normNewGoal (m : MVarId) (parent : LocalContext) : Sym.SymM MVarId := m.withContext do
+non-`wp` goals, in the target (where call-spec instantiations leave `Arg.val` terms).
+When `framecalc.normIdx = true`, also splits new `Exists`/`And` declarations and normalizes
+new non-spatial pure `Prop` hypotheses containing `BitVec.toNat` with bitvector/scaling ops. -/
+private def normNewGoal (m : MVarId) (parent : LocalContext) :
+    Meta.Grind.GrindM MVarId := m.withContext do
   let mut m := m
   for d in (← m.getDecl).lctx do
     if d.isImplementationDetail || parent.contains d.fvarId then continue
@@ -374,15 +753,57 @@ private def normNewGoal (m : MVarId) (parent : LocalContext) : Sym.SymM MVarId :
     let target' ← normC0Term target
     if target' != target then
       m ← m.replaceTargetDefEq target'
-  return m
+  unless FC.framecalc.normIdx.get (← getOptions) do
+    return m
+  for d in (← m.getDecl).lctx do
+    if d.isImplementationDetail || parent.contains d.fvarId then continue
+    let ty ← instantiateMVars d.type
+    let ty' ← Sym.dsimp (← Sym.shareCommonWithoutChecks ty)
+      (methods := { post := collapseNestedOfNatStep })
+    if ty' != ty then
+      m ← m.replaceLocalDeclDefEq d.fvarId ty'
+  let mut cur ← splitNew m parent
+  let mut candIds : Array FVarId := #[]
+  for d in (← cur.getDecl).lctx do
+    if d.isImplementationDetail || parent.contains d.fvarId || d.isLet then continue
+    let ty ← instantiateMVars d.type
+    if !(← cur.withContext (isProp ty)) then continue
+    if ← cur.withContext (FC.isSpatialHyp ty) then continue
+    if needsBvIdxNorm ty then
+      candIds := candIds.push d.fvarId
+  if candIds.isEmpty then
+    return cur
+  let thms ← getNormIdxThms
+  let tier2For ← mkChildTier2Factory
+  for i in [:candIds.size] do
+    let fid := candIds[i]!
+    let (cur', subst) ← cur.withContext do
+      let some decl := (← getLCtx).find? fid | return (cur, ({} : FVarSubst))
+      let ty ← instantiateMVars decl.type
+      let methods : Sym.Simp.Methods := {
+        pre := Sym.Simp.simpControl >> Sym.Simp.simpArrowTelescope
+        post := normIdxEvalGround <|> thms.rewrite <|> normIdxDivAndMask <|>
+          normIdxWrapElim (tier2For cur)
+      }
+      let (ty', pf?) ← runNormIdxSym ty methods
+      let some hEq := pf? | return (cur, ({} : FVarSubst))
+      let res ← cur.replaceLocalDecl fid ty' hEq
+      return (res.mvarId, res.subst)
+    if cur' != cur then
+      for j in [i + 1 : candIds.size] do
+        if let .fvar newId := subst.get candIds[j]! then
+          candIds := candIds.set! j newId
+    cur := cur'
+  return cur
 
 /-- A goal produced by a `TacticM` step from the Grind goal `g` (whose context is `parent`): its new
 hypotheses are split (`splitNew`), and it keeps `g`'s E-graph, internalising only the declarations
 it added. A goal whose context dropped some of `parent`'s declarations gets a fresh E-graph. -/
 def childGoal (g : Meta.Grind.Goal) (parent : LocalContext) (m : MVarId) :
     GrindTacticM Meta.Grind.Goal := do
+  let normIdx := FC.framecalc.normIdx.get (← getOptions)
   let m ← Elab.Tactic.Grind.liftGrindM (normNewGoal m parent)
-  let m ← splitNew m parent
+  let m ← if normIdx then pure m else splitNew m parent
   let d ← m.getDecl
   let extends_ := parent.foldl (fun ok x => ok && d.lctx.contains x.fvarId) true
   Elab.Tactic.Grind.liftGrindM do
@@ -507,10 +928,36 @@ syntax (name := fstepsNogrpTac) "fsteps_nogrp" : grind
   | .notSteppable => throwError "fstep: nothing to step"
   | .stuck report => throwError report
 
+private def foldPkChains (g : Meta.Grind.Goal) (entryFVars : Std.HashSet FVarId) :
+    GrindTacticM (Option Meta.Grind.Goal) := do
+  let (mNew?, lctxChanged) ← Elab.Tactic.Grind.liftGrindM <|
+    FC.foldPkOnGoal g.mvarId .wildcard (egoal? := some g) (entryFVars? := some entryFVars)
+  match mNew? with
+  | none => return none
+  | some mNew =>
+    if mNew == g.mvarId then
+      return some g
+    else if lctxChanged then
+      let g' ← Elab.Tactic.Grind.liftGrindM do
+        let g0 ← Meta.Grind.mkGoal mNew
+        let d ← mNew.getDecl
+        Meta.Grind.GoalM.run' g0 <|
+          withLCtx d.lctx d.localInstances (FC.internaliseDecls d.lctx {})
+      return some g'
+    else
+      return some { g with mvarId := mNew }
+
 private def runFsteps (unrollGroup : Bool) : GrindTacticM Unit := do
   let mut fuel := 10000
   let mut todo ← Elab.Tactic.Grind.getGoals
   let mut done : List Meta.Grind.Goal := []
+  let doFoldPk := FC.framecalc.foldPk.get (← getOptions)
+  let entryFVars ← if doFoldPk then
+    todo.foldlM (init := ({} : Std.HashSet FVarId)) fun acc g => do
+      let d ← g.mvarId.getDecl
+      return d.lctx.foldl (init := acc) fun s ld => s.insert ld.fvarId
+  else
+    pure {}
   while !todo.isEmpty && fuel > 0 do
     fuel := fuel - 1
     let g := todo.head!
@@ -543,7 +990,13 @@ private def runFsteps (unrollGroup : Bool) : GrindTacticM Unit := do
       return r
     match r with
     | .stepped gs => todo := gs ++ todo
-    | .notSteppable | .stuck _ => done := done ++ [g]
+    | .notSteppable =>
+      if doFoldPk then
+        if let some g' ← foldPkChains g entryFVars then
+          done := done ++ [g']
+      else
+        done := done ++ [g]
+    | .stuck _ => done := done ++ [g]
   Elab.Tactic.Grind.setGoals (done ++ todo)
 
 /-- `fstep` on all goals to a fixpoint: what is left is the goals it cannot step (postconditions

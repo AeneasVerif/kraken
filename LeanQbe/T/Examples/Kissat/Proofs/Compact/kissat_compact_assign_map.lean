@@ -88,20 +88,20 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
               have hnv_le : st.ncv.toNat ≤ st.v.toNat := st.hnv
               have hlen1_eq : st.ws1.length = ws1₀.length := st.hlen1
               have hlen2_eq : st.ws2.length = ws2₀.length := st.hlen2
-              have hv1_eq : (st.v + 1#64).toNat = st.v.toNat + 1 := bv64_add1_toNat (by omega)
-              have h2v_eq : (st.v <<< 1#64).toNat = 2 * st.v.toNat := bv64_shl1_toNat (by omega)
-              have h2v_lt : (st.v <<< 1#64).toNat < vals.length := by rw [h2v_eq]; omega
+              have hv1_eq : (st.v + 1#64).toNat = st.v.toNat + 1 := by grind (instances := 0)
+              have h2v_eq : (st.v <<< 1#64).toNat = 2 * st.v.toNat := by grind (instances := 0)
+              have h2v_lt : (st.v <<< 1#64).toNat < vals.length := by grind (instances := 0)
               have hv_ws1 : st.v.toNat < st.ws1.length := by omega
               have hncv_lt : st.ncv.toNat < st.ws2.length := by omega
-              have hv4_div : (st.v * 4#64).toNat / 4 = st.v.toNat := bv64_mul4_div4 (by omega)
-              have hncv4_div : (st.ncv * 4#64).toNat / 4 = st.ncv.toNat :=
-                bv64_mul4_div4 (by omega)
-              have hncv1_eq : (st.ncv + (1 : BitVec 64)).toNat = st.ncv.toNat + 1 :=
-                bv64_add1_toNat (by omega)
-              have hncv32 : st.ncv.setWidth 32 = BitVec.ofNat 32 st.ncv.toNat :=
-                bv64_setWidth32_eq_ofNat (by omega)
-              have hv32 : st.v.setWidth 32 = BitVec.ofNat 32 st.v.toNat :=
-                bv64_setWidth32_eq_ofNat (by omega)
+              have hv4_div : (st.v * 4#64).toNat / 4 = st.v.toNat := by grind (instances := 0)
+              have hncv4_div : (st.ncv * 4#64).toNat / 4 = st.ncv.toNat := by
+                grind (instances := 0)
+              have hncv1_eq : (st.ncv + (1 : BitVec 64)).toNat = st.ncv.toNat + 1 := by
+                grind (instances := 0)
+              have hncv32 : st.ncv.setWidth 32 = BitVec.ofNat 32 st.ncv.toNat := by
+                grind (instances := 0)
+              have hv32 : st.v.setWidth 32 = BitVec.ofNat 32 st.v.toNat := by
+                grind (instances := 0)
               refine wp_join_group (ts := [i64])
                 (fun (ncv', ()) mN =>
                   ncv'.toNat ≤ st.v.toNat + 1 ∧
@@ -155,14 +155,8 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
                             have hsext : (vals[(st.v <<< 1#64).toNat]'h2v_lt).signExtend 32 =
                                 0#32 := by simpa using hc
                             have hv_zero : vals[2 * st.v.toNat]?.getD 0#8 = 0#8 := by
-                              rw [List.getElem?_eq_getElem
-                                  (by omega : 2 * st.v.toNat < vals.length),
-                                Option.getD_some]
-                              refine bv8_sext32_eq0 ?_
-                              simpa only [h2v_eq, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-                                show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.pow_one,
-                                Nat.mul_comm st.v.toNat 2,
-                                Nat.mod_eq_of_lt (by omega : 2 * st.v.toNat < 2 ^ 64)] using hsext
+                              rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                              exact bv8_sext32_eq0 (by simpa only [h2v_eq] using hsext)
                             rename_i m1 ws1' hws1' hlen1_s _ m2 ws2' hws2' hlen2_s hm2
                             rw [hv4_div] at hws1'
                             rw [hncv4_div] at hws2'

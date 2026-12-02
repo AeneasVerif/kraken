@@ -231,6 +231,10 @@ private theorem vars_tail_if_wp (Γ : Env) (Q : Post [])
         rw [compactVarsUpdHdr_eq_keep hc']
         exact hm0
 
+private theorem vars_mul48_bd (x : BitVec 64) (hx : x.toNat < 2 ^ 60) :
+    (x * 4#64).toNat / 4 = x.toNat ∧ (x * 4#64).toNat % 4 = 0 ∧
+    (x * 8#64).toNat / 8 = x.toNat ∧ (x * 8#64).toNat % 8 = 0 := by grind
+
 /-- Canonical FrameCalc WP proof for `kissat_compact_variables`. -/
 public theorem kissat_compact_variables_wp (Γ : Env) :
     ∀ a m Q X, compactVarsSpec a m Q X →
@@ -335,11 +339,10 @@ public theorem kissat_compact_variables_wp (Γ : Env) :
                   have hzero' : ∀ k, k < (st1.i + 1#64).toNat → vals1[k]? = some 0#8 := by
                     rw [hi1, hvals1, Nat.div_one]
                     exact vars_loop1_step hi_len st1.hzero
-                  refine hstep1 ⟨st1.i + 1#64, vals1, by have := hi1; have := hc; omega,
+                  refine hstep1 ⟨st1.i + 1#64, vals1, by rw [hi1]; omega,
                     by rw [hlen1, st1.hlen], hzero'⟩
-                    m1' ?_
+                    m1' (by dsimp only; rw [hi1]; omega)
                     (by simp only [Std.ExtHashMap.sep_assoc] at hm1' ⊢; exact hm1')
-                  dsimp only; have := hi1; have := hc; omega
           · ftactic =>
               change ¬ st1.i.toNat < (old_cv <<< 1#64).toNat at hc
               rw [h2old_lt] at hc
@@ -378,9 +381,8 @@ public theorem kissat_compact_variables_wp (Γ : Env) :
                   · ftactic =>
                       have hnv_max : st2.nv.toNat < h.max_vars.toNat := by omega
                       have hnv_wk : st2.nv.toNat < vs.work_stk2.length := by omega
-                      have hnv4_div : (st2.nv * 4#64).toNat / 4 = st2.nv.toNat :=
-                        bv64_mul4_div4 (by omega)
-                      have hnv4_mod : (st2.nv * 4#64).toNat % 4 = 0 := bv64_mul4_mod4 (by omega)
+                      obtain ⟨hnv4_div, hnv4_mod, hnv8_div, hnv8_mod⟩ :=
+                        vars_mul48_bd st2.nv (by omega)
                       have hnv_idx : (st2.nv * 4#64).toNat / 4 < vs.work_stk2.length := by
                         rw [hnv4_div]; exact hnv_wk
                       let ov := vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx
@@ -391,18 +393,8 @@ public theorem kissat_compact_variables_wp (Γ : Env) :
                         have htmp := hstk_lt st2.nv.toNat hc
                         rwa [List.getElem?_eq_getElem hnv_wk, Option.getD_some] at htmp
                       have hov_lt_max : (ov.setWidth 64).toNat < h.max_vars.toNat := by omega
-                      have hov_bd : (ov.setWidth 64).toNat < 2 ^ 61 := by omega
-                      have hov4_div : (ov.setWidth 64 * 4#64).toNat / 4 =
-                          (ov.setWidth 64).toNat := bv64_mul4_div4 (by omega)
-                      have hov4_mod : (ov.setWidth 64 * 4#64).toNat % 4 = 0 :=
-                        bv64_mul4_mod4 (by omega)
-                      have hov8_div : (ov.setWidth 64 * 8#64).toNat / 8 =
-                          (ov.setWidth 64).toNat := bv64_mul8_div8 hov_bd
-                      have hov8_mod : (ov.setWidth 64 * 8#64).toNat % 8 = 0 :=
-                        bv64_mul8_mod8 hov_bd
-                      have hnv8_div : (st2.nv * 8#64).toNat / 8 = st2.nv.toNat :=
-                        bv64_mul8_div8 (by omega)
-                      have hnv8_mod : (st2.nv * 8#64).toNat % 8 = 0 := bv64_mul8_mod8 (by omega)
+                      obtain ⟨hov4_div, hov4_mod, hov8_div, hov8_mod⟩ :=
+                        vars_mul48_bd (ov.setWidth 64) (by omega)
                       have hnv_fl : (st2.nv * 4#64).toNat / 4 < st2.mid.flagsL.length := by
                         rw [hnv4_div, st2.mid.hflags]; omega
                       have hov_fl : (ov.setWidth 64 * 4#64).toNat / 4 < st2.mid.flagsL.length := by
@@ -524,14 +516,8 @@ public theorem kissat_compact_variables_wp (Γ : Env) :
                           fstep
                           · ftactic =>
                               have hv_max : st3.v.toNat < h.max_vars.toNat := by omega
-                              have hv4_div : (st3.v * 4#64).toNat / 4 = st3.v.toNat :=
-                                bv64_mul4_div4 (by omega)
-                              have hv4_mod : (st3.v * 4#64).toNat % 4 = 0 :=
-                                bv64_mul4_mod4 (by omega)
-                              have hv8_div : (st3.v * 8#64).toNat / 8 = st3.v.toNat :=
-                                bv64_mul8_div8 (by omega)
-                              have hv8_mod : (st3.v * 8#64).toNat % 8 = 0 :=
-                                bv64_mul8_mod8 (by omega)
+                              obtain ⟨hv4_div, hv4_mod, hv8_div, hv8_mod⟩ :=
+                                vars_mul48_bd st3.v (by omega)
                               have hv_fl : (st3.v * 4#64).toNat / 4 < st3.mid.flagsL.length := by
                                 rw [hv4_div, st3.mid.hflags]; omega
                               have hv_lv : (st3.v * 4#64).toNat / 4 < st3.mid.levelL.length := by

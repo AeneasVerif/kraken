@@ -93,10 +93,7 @@ public theorem tarjanScc_mem_close {F : SubstExtraFrame} (hF : TarjanExtraFrameO
   unfold TarjanSccOpen at hm; framecalc using hm
 
 public theorem tarjan_u64_shl1_toNat (x : BitVec 64) (hx : 2 * x.toNat < 2 ^ 64) :
-    (x <<< 1#64).toNat = 2 * x.toNat := by
-  have : x <<< (1#64 : BitVec 64) = x <<< (1 : Nat) := rfl
-  rw [this, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm,
-    show 2 ^ 1 = 2 from rfl, Nat.mod_eq_of_lt hx]
+    (x <<< 1#64).toNat = 2 * x.toNat := by grind
 
 public theorem tarjan_u64_ushr1_toNat (x : BitVec 64) : (x >>> 1#64).toNat = x.toNat / 2 := by
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
@@ -105,34 +102,18 @@ public theorem tarjan_u32_ushr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.t
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 private theorem tarjan_u64_sub1_toNat {x : BitVec 64} (hx : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  have := x.isLt
-  rw [BitVec.toNat_sub, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+    (x - 1#64).toNat = x.toNat - 1 := by grind
 
 private theorem tarjan_list_set_self {α : Type} {xs : List α} {i : Nat} {v : α}
     (hi : i < xs.length) (hv : xs[i]'hi = v) : xs.set i v = xs := by
   subst hv; exact List.set_getElem_self hi
 
 private theorem tarjan_xor1_lt {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
-  have h : l ^^^ 1 = if l % 2 = 0 then l + 1 else l - 1 := by
-    apply Nat.eq_of_testBit_eq; intro i
-    cases i with
-    | zero =>
-      simp only [Nat.testBit_zero]
-      split <;> rename_i heq <;> simp [heq] <;> omega
-    | succ k =>
-      rw [Nat.testBit_xor, Nat.testBit_succ, Nat.testBit_succ, show (1 : Nat) / 2 = 0 from rfl,
-        Nat.zero_testBit, Bool.xor_false]
-      split <;> rename_i heq <;> rw [Nat.testBit_succ]
-      · rw [show (l + 1) / 2 = l / 2 by omega]
-      · rw [show (l - 1) / 2 = l / 2 by omega]
-  rw [h]; split <;> omega
+  have h : (l ^^^ 1) / 2 = l / 2 := by apply Nat.eq_of_testBit_eq; intro k; grind
+  omega
 
 private theorem tarjan_zext_mul4_div4 (x : BitVec 32) :
-    (BitVec.setWidth 64 x * 4#64).toNat / 4 = x.toNat := by
-  have hz : (BitVec.setWidth 64 x).toNat = x.toNat := FC.bv32_setWidth64_toNat x
-  have hlt := x.isLt
-  rw [bv64_mul4_div4 _ (by rw [hz]; omega), hz]
+    (BitVec.setWidth 64 x * 4#64).toNat / 4 = x.toNat := by grind
 
 private structure TarjanDfsPure (F_cur : List (List Nat)) (ar : List (BitVec 32))
     (h0 h : FullHdr) (vs0 vs : ArrVals) (root reached : Nat)
@@ -579,8 +560,7 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 Nat.lt_of_le_of_lt hctx.hd3.dsp_le htop_lt
               have hr1 : (rch + 1#32).toNat = rch.toNat + 1 := bv32_add1_toNat (by omega)
               have hr32 : rch + 1#32 = BitVec.ofNat 32 (rch.toNat + 1) :=
-                BitVec.eq_of_toNat_eq (by
-                  rw [hr1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+                BitVec.eq_of_toNat_eq (by grind)
               have hdsp1 : (dsp + 1#64).toNat = dsp.toNat + 1 := bv64_add1_toNat (by omega)
               have htc_i : (h3.tmp_cnt * 4#64).toNat / 4 = h3.tmp_cnt.toNat :=
                 bv64_mul4_div4 h3.tmp_cnt (by omega)
@@ -883,10 +863,9 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       (by rw [hpar_hc]; omega) (by omega) (congrArg BitVec.toNat hpar_hc)
                     simpa only [hc_p] using hlt
                   have hpk_par : pk_par = vs3.tarjan_reach.set par.toNat rlit := by
-                    have hpar_idx : vs3.work_stk2[((dsp1 - 1#64) * 4#64).toNat / 4]'(by
-                        rw [bv64_mul4_div4 _ (by rw [hdsp2]; omega), hdsp2]; omega) = par :=
-                      getElem_congr_idx _ _ (by
-                        rw [bv64_mul4_div4 _ (by rw [hdsp2]; omega), hdsp2])
+                    have hpar_idx : vs3.work_stk2[((dsp1 - 1#64) * 4#64).toNat / 4]'(by grind) =
+                        par :=
+                      getElem_congr_idx _ _ (by grind)
                     rw [pk_par_h, hpar_idx]
                   subst hpk_par; clear pk_par_h hm3 hm3'
                   obtain ⟨hd4, hm4_lt⟩ := hnr true
@@ -1172,13 +1151,9 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [BitVec.toNat_xor]; rfl
           have hnl_lt : lit.toNat ^^^ 1 < 2 * h0.cur_vars.toNat := tarjan_xor1_lt hlit_lt
           have hshl : (BitVec.setWidth 64 (lit ^^^ 1#32) <<< BitVec.signExtend 64 1#32).toNat =
-              2 * (lit.toNat ^^^ 1) := by
-            have hse : BitVec.signExtend 64 1#32 = 1#64 := by decide
-            rw [hse, tarjan_u64_shl1_toNat _ (by rw [FC.bv32_setWidth64_toNat, hnl_nat]; omega),
-              FC.bv32_setWidth64_toNat, hnl_nat]
+              2 * (lit.toNat ^^^ 1) := by grind
           have hshl1 : ((BitVec.setWidth 64 (lit ^^^ 1#32) <<< BitVec.signExtend 64 1#32) +
-              1#64).toNat = 2 * (lit.toNat ^^^ 1) + 1 := by
-            rw [bv64_add1_toNat (by rw [hshl]; omega), hshl]
+              1#64).toNat = 2 * (lit.toNat ^^^ 1) + 1 := by grind
           have hpos_get : vs3.wsort[dsp.toNat - 1]'(by omega) =
               vs3.wsort[dsp.toNat - 1]?.getD 0#32 := by
             rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
@@ -1309,10 +1284,7 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [← hd3.wstk_eq, List.getElem?_eq_getElem hidx_lt] at hw0_eq
                   exact Option.some.inj hw0_eq
                 have hshl_1 : (BitVec.setWidth 64 (lit ^^^ 1#32) <<< (1 : Nat)).toNat =
-                    2 * (lit.toNat ^^^ 1) := by
-                  change (BitVec.setWidth 64 (lit ^^^ 1#32) <<< 1#64).toNat = _
-                  rw [tarjan_u64_shl1_toNat _ (by rw [FC.bv32_setWidth64_toNat, hnl_nat]; omega),
-                    FC.bv32_setWidth64_toNat, hnl_nat]
+                    2 * (lit.toNat ^^^ 1) := by grind
                 have hidx_f : ((BitVec.setWidth 64 (vs3.watch_vec[(BitVec.setWidth 64
                       (vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
                         rw [hdsp_i]; omega) ^^^ 1#32) <<< (1 : Nat) *
@@ -1329,14 +1301,7 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                       vs3.watch_vec[2 * (lit.toNat ^^^ 1)]'(by omega) :=
                     getElem_congr_idx _ _ (by
                       rw [hlit_i4, bv64_mul4_div4 _ (by rw [hshl_1]; omega), hshl_1])
-                  rw [ho, hpos_i4]
-                  have hsum : (BitVec.setWidth 64 (vs3.watch_vec[2 * (lit.toNat ^^^ 1)]'(by omega))
-                      + BitVec.setWidth 64 pos32).toNat =
-                      watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat := by
-                    rw [bv64_add_toNat (by
-                        rw [FC.bv32_setWidth64_toNat, FC.bv32_setWidth64_toNat, hoff_eq]; omega),
-                      FC.bv32_setWidth64_toNat, FC.bv32_setWidth64_toNat, hoff_eq]
-                  rw [bv64_mul4_div4 _ (by rw [hsum]; omega), hsum]
+                  rw [ho, hpos_i4]; grind
                 have hw0_get : vs3.watch_stk[((BitVec.setWidth 64 (vs3.watch_vec[(BitVec.setWidth 64
                       (vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
                         rw [hdsp_i]; omega) ^^^ 1#32) <<< (1 : Nat) *

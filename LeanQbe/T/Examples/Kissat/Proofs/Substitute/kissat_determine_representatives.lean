@@ -292,8 +292,7 @@ private theorem tarjan_fill_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rename_i _ pk1 pk1_h _ hm5
                 clear hmk
                 have hbv : BitVec.setWidth 32 idx = BitVec.ofNat 32 idx.toNat :=
-                  BitVec.eq_of_toNat_eq (by
-                    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+                  BitVec.eq_of_toNat_eq (by grind)
                 have hpk1 : pk1 = vs4.repr.set idx.toNat (BitVec.ofNat 32 idx.toNat) := by
                   rw [pk1_h, hidx_i, hbv]
                 subst hpk1; clear pk1_h
@@ -309,8 +308,7 @@ private theorem tarjan_fill_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
                   have hne : vs4.repr[idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by omega) ≠
                       0xFFFFFFFF#32 := by assumption
-                  simpa only [show idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = idx.toNat by omega]
-                    using hne
+                  grind
                 exact ⟨vs4, ⟨hpf.len, hpf.sh_eq, hpf.fl_eq, hpf.wv_eq, hpf.ws_eq, rfl, rfl,
                   hpf.pr, hne_i, fun l hl => (hpf.fill l hl).1⟩, hmk⟩
     · ftactic =>
@@ -469,26 +467,21 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
                           rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
                           have hz : vs2.tarjan_mark[root.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
                               omega) = 0#32 := by assumption
-                          rw [show vs2.tarjan_mark[root.toNat]'(by omega) = 0#32 by
-                            simpa only [hrt_i'] using hz]; rfl
+                          grind
                         have hact_rt : activeLit h0 vs0 root.toNat := by
                           refine ⟨hrt_lt, ?_⟩
                           rw [← hpo.base.2.2.1, List.getElem?_eq_getElem (by omega),
                             Option.getD_some]
                           have hfl_nz : (vs2.flags[(root >>> 1#64).toNat * (4 % 2 ^ 64) %
                               2 ^ 64 / 4]'(by rw [hrt_d2]; omega) &&& 1#32) ≠ 0#32 := by assumption
-                          simpa only [show (root >>> 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                            root.toNat / 2 by rw [hrt_d2]; omega] using hfl_nz
+                          grind
                         have hr_lt := hdfs.reached_lt_of_unvisited hrt_lt htmk0
                         have hr1 : (reached + 1#32).toNat = reached.toNat + 1 :=
                           bv32_add1_toNat (by omega)
                         have hrt32 : BitVec.setWidth 32 root = BitVec.ofNat 32 root.toNat :=
-                          BitVec.eq_of_toNat_eq (by
-                            rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-                              Nat.mod_eq_of_lt (by omega)])
+                          BitVec.eq_of_toNat_eq (by grind)
                         have hr32 : reached + 1#32 = BitVec.ofNat 32 (reached.toNat + 1) :=
-                          BitVec.eq_of_toNat_eq (by
-                            rw [hr1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+                          BitVec.eq_of_toNat_eq (by grind)
                         have htc_z : h.tmp_cnt = 0#64 := BitVec.eq_of_toNat_eq htop0
                         rename_i _ pk_dv pk_dv_h _ _ _ pk_dp pk_dp_h _ _ _ pk_tmk pk_tmk_h _ _
                           _ pk_trc pk_trc_h _ _ _ pk_scc pk_scc_h _ _ _ hm_r

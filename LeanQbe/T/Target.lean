@@ -603,11 +603,20 @@ structure Isa where
   /-- Untrusted gate restricting `supportsAddrZextIdx` elision/folding to canonical `.gprZ`
   32-bit index registers (for targets without hardware `UXTW` index modes, e.g. x86-64). -/
   addrZextGprZOnly : Bool := false
+  /-- Optional post-`Rega.lowerFn` pure directive peephole pass (`none` = identity; e.g. Arm64
+  `some pairDirs` adjacent `STR`/`LDR` -> `STP`/`LDP`). -/
+  postPair? : Option (List Directive → List Directive) := none
 
 attribute [instance] Isa.decEqReg Isa.decEqVReg Isa.decEqCond
 abbrev Isa.Loc (I : Isa) : Type := _root_.LeanQbe.T.Loc I.Reg I.VReg I.Cond
 abbrev Isa.Move (I : Isa) : Type := _root_.LeanQbe.T.Move I.Reg I.VReg I.Cond
 abbrev Isa.Hints (I : Isa) : Type := _root_.LeanQbe.T.Hints I.Reg I.VReg I.Cond
+
+/-- Apply the target's optional post-lowering directive pass (`id` when `postPair? = none`). -/
+@[reducible] def Isa.postPair (I : Isa) (ds : List I.Directive) : List I.Directive :=
+  match I.postPair? with
+  | none => ds
+  | some f => f ds
 
 /-! ## 4. ABI Register Assignment and PHOAS-First `backendOk` -/
 

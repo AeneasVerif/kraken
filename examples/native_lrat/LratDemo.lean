@@ -5,25 +5,22 @@ public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbeAttest
 import LratHost
 meta import Lean
-meta import LeanQbeNative
 meta import LeanQbeAttest
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.Examples.Native.LratBytes
 meta import LratHost
 
 /-!
-# End-to-End Attested Native LRAT Execution Showcase (`LratDemo`)
+# End-to-End Mechanism-Agnostic LRAT Execution Showcase (`LratDemo`)
 
-Unified Binary LRAT (`RUP + RAT + deletion`) showcase running on `LeanQbe.Attest.runAttested`
-(`attest/LeanQbeAttest.lean`), supporting both x86-64 and AArch64 closed realizations via
-`LratHost`:
+Unified Binary LRAT (`RUP + RAT + deletion`) showcase running on `LeanQbe.Attest.runExec`
+(`attest/LeanQbeAttest.lean`), written once with zero ISA / `LeanQbeNative` imports:
 1. `lratProc` (`LeanQbe.T.Examples.Native.LratBytes`) is arch-free (`<= std3`).
-2. `hostLratReal` (`LratHost`) selects the host architecture's closed `Realization`
-   (`0` `hbuild` hypotheses, kernel-checked by `x64_native_image` / `arm64_image_check`).
+2. `LratHost` optionally registers `@[native_realization]` for the host architecture on Linux
+   x86-64 / AArch64 (`host/none` registers nothing, falling back seamlessly to `.interp`).
 3. `native_lrat_unsat` delegates all guards (`Std3Guard`, pinned semantics check, length-only
-   kernel domain check, kernel WHNF image extraction, cached `Code.load`, `Code.run`, and
-   `_native_obs` minting) to `LeanQbe.Attest.runAttested`, proving unsatisfiability of both
-   RUP+deletion and genuine non-RUP RAT formulas from live native execution.
+   kernel domain check, native JIT / verified interpreter fallback) to `LeanQbe.Attest.runExec`,
+   proving unsatisfiability of both RUP+deletion and genuine non-RUP RAT formulas.
 -/
 
 set_option autoImplicit false
@@ -38,7 +35,7 @@ private theorem lrat_unsat_of_bytes_eq {a b : List UInt8} (heq : a = b)
     ∃ cnf, parseDimacs b = some cnf ∧ cnf.Unsat :=
   heq ▸ h
 
-/-! ## 1. Attested Native LRAT Runner & Tactic (`native_lrat_unsat`) -/
+/-! ## 1. Mechanism-Agnostic LRAT Runner & Tactic (`native_lrat_unsat`) -/
 
 meta section
 
@@ -55,18 +52,17 @@ private partial def evalUInt8List (e : Expr) : MetaM (List UInt8) := do
     throwError "evalUInt8List: expected List UInt8 constructor, got {cur}"
   go (← Meta.reduce e)
 
-private def runAttestedLrat (workLen : Nat) (cnfBytes prfBytes : ByteArray) :
-    MetaM (LeanQbe.Native.RunResult × Expr) := do
+private def runExecLrat (workLen : Nat) (cnfBytes prfBytes : ByteArray) :
+    MetaM (ExecResult × Expr) := do
   let procE := mkApp (mkConst ``lratProc) (mkNatLit workLen)
-  let realE := mkConst ``LratDemo.hostLratReal
-  LeanQbe.Attest.runAttested procE realE #[cnfBytes, prfBytes]
+  LeanQbe.Attest.runExec procE #[cnfBytes, prfBytes]
 
 end
 
 public section
 
 /-- Close a goal `∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat` by running `lratProc`
-natively through `LeanQbe.Attest.runAttested`. -/
+through `LeanQbe.Attest.runExec`. -/
 syntax "native_lrat_unsat " term:max term:max term:max : tactic
 
 end
@@ -83,10 +79,10 @@ elab_rules : tactic
     let prfList ← evalUInt8List prfE
     let cnfBA := ByteArray.mk cnfList.toArray
     let prfBA := ByteArray.mk prfList.toArray
-    let (res, hPost) ← runAttestedLrat workLen cnfBA prfBA
+    let (res, hPost) ← runExecLrat workLen cnfBA prfBA
     let rc := res.rc
     unless rc == 1 do
-      throwError "native_lrat_unsat: proof rejected natively (rc = {rc})"
+      throwError "native_lrat_unsat: proof rejected (rc = {rc})"
     let sb0 := mkApp2 (mkConst ``SizedBytes.mk)
       (mkNatLit cnfBA.size) (mkNatLit (encodeByteArray cnfBA))
     let sb1 := mkApp2 (mkConst ``SizedBytes.mk)
@@ -131,21 +127,21 @@ private def nvRatDimacsLit : List UInt8 :=
    49, 32, 50, 32, 48, 10,
    49, 32, 45, 50, 32, 48, 10]
 
-/-- Accepting Binary LRAT proof (`'a'` RUP + `'d'` deletion) checked natively via `runAttested`. -/
+/-- Accepting Binary LRAT proof (`'a'` RUP + `'d'` deletion) checked via `runExec`. -/
 theorem rup_del_unsat :
     ∃ cnf, parseDimacs nvDimacsBytes = some cnf ∧ cnf.Unsat := by
   rw [nvDimacsBytes_eq]
   native_lrat_unsat 512 nvDimacsLit nvLratAcceptBytes
 
 /-- Genuine **non-RUP RAT** Binary LRAT proof (`nvRatCnf`, negative hints `-5`, `-6`) checked
-natively via `runAttested`. -/
+via `runExec`. -/
 theorem non_rup_rat_bytes_unsat :
     ∃ cnf, parseDimacs nvRatDimacsBytes = some cnf ∧ cnf.Unsat := by
   rw [nvRatDimacsBytes_eq]
   change ∃ cnf, parseDimacs nvRatDimacsLit = some cnf ∧ cnf.Unsat
   native_lrat_unsat 1024 nvRatDimacsLit nvRatAcceptBytes
 
-/-- `nvRatCnf.Unsat` derived from the live native execution observation above (`<= std3 + obs`). -/
+/-- `nvRatCnf.Unsat` derived from the live attested observation above (`<= std3 + obs`). -/
 theorem nvRatCnf_unsat_attested : nvRatCnf.Unsat := by
   obtain ⟨cnf, hp, hu⟩ := non_rup_rat_bytes_unsat
   have hparse : parseDimacs nvRatDimacsBytes = some nvRatCnf :=
@@ -174,12 +170,34 @@ end
 
 open LeanQbe.T.Native.Std3Guard in
 run_meta do
-  let isObs (n : Name) : Bool :=
+  let isNatObs (n : Name) : Bool :=
     (n.toString.splitOn "_native_obs").length > 1 &&
     (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool :=
+    (n.toString.splitOn "_interp_obs").length > 1
+  let isObs (n : Name) : Bool := isNatObs n || isIntObs n
+  let (rejRes, _) ← runExecLrat 512
+    (ByteArray.mk nvDimacsBytes.toArray) (ByteArray.mk nvLratRejectBytes.toArray)
+  let rcRej := rejRes.rc
+  unless rcRej == 0 do throwError "expected rc=0 on nvLratRejectBytes, got {rcRej}"
+  let (ratRejRes, _) ← runExecLrat 1024
+    (ByteArray.mk nvRatDimacsBytes.toArray) (ByteArray.mk nvRatRejectOmitBytes.toArray)
+  let rcRatRej := ratRejRes.rc
+  unless rcRatRej == 0 do throwError "expected rc=0 on nvRatRejectOmitBytes, got {rcRatRej}"
+  let imgs ← LeanQbe.Attest.loadedImages
+  let expectNat := rejRes.mechanism matches .native _
+  if expectNat then
+    unless imgs == 1 do throwError "expected loadedImages=1 for {repr rejRes.mechanism}, got {imgs}"
+  else
+    unless imgs == 0 do throwError "expected loadedImages=0 for {repr rejRes.mechanism}, got {imgs}"
   for thm in [``rup_del_unsat, ``non_rup_rat_bytes_unsat, ``nvRatCnf_unsat_attested] do
     let axs ← collectAxioms thm
-    unless axs.any isObs do throwError "{thm}: expected a _native_obs axiom"
+    if expectNat then
+      unless axs.any isNatObs && !axs.any isIntObs do
+        throwError "{thm}: expected _native_obs axiom, got {axs}"
+    else if rejRes.mechanism == .interp then
+      unless axs.any isIntObs && !axs.any isNatObs do
+        throwError "{thm}: expected _interp_obs axiom, got {axs}"
     for ax in axs do
       unless isObs ax || allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
@@ -188,16 +206,8 @@ run_meta do
     for ax in axs do
       unless allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
-  let (rejRes, _) ← runAttestedLrat 512
-    (ByteArray.mk nvDimacsBytes.toArray) (ByteArray.mk nvLratRejectBytes.toArray)
-  let rcRej := rejRes.rc
-  unless rcRej == 0 do throwError "expected rc=0 on nvLratRejectBytes, got {rcRej}"
-  let (ratRejRes, _) ← runAttestedLrat 1024
-    (ByteArray.mk nvRatDimacsBytes.toArray) (ByteArray.mk nvRatRejectOmitBytes.toArray)
-  let rcRatRej := ratRejRes.rc
-  unless rcRatRej == 0 do throwError "expected rc=0 on nvRatRejectOmitBytes, got {rcRatRej}"
-  let arch := LeanQbe.Native.hostArch?
-  IO.println ("LratDemo (" ++ s!"{repr arch}" ++
+  IO.println ("LratDemo (mechanism=" ++ s!"{repr rejRes.mechanism}" ++
+    s!", loadedImages={imgs}" ++
     "): RUP+del & non-RUP RAT attested PASS (reject rc=" ++ s!"{rcRej},{rcRatRej}" ++ ")")
 
 #print axioms rup_del_unsat

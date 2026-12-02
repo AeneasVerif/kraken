@@ -33,8 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 
 private theorem bb_analyze_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+    (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by grind
 
 private theorem bb_analyze_arr_congr (h : FullHdr) (vs : ArrVals) (mrk' : List (BitVec 8)) :
     ArrSet h bbAnalyzeArrs { vs with mark := mrk' } =
@@ -661,10 +660,7 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                 have hzv_rsn :
                     (BitVec.setWidth 64
                       (vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl >>>
-                        1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.reason.length := by
-                  rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get, hrsns_len,
-                    show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-                  omega
+                        1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.reason.length := by grind
                 sym =>
                   fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
                   fstep; fstep; fstep
@@ -732,10 +728,7 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                         dsimp only [rsn, z]
                         rw [List.getElem?_eq_getElem (by rw [hrsns_len]; exact hzv_lt),
                           Option.getD_some]
-                        congr 1
-                        rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get,
-                          show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-                        omega
+                        congr 1; grind
                       sym =>
                         fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
                         · ftactic =>
@@ -767,12 +760,7 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                                   have hzv_raw : (z >>> 1).toNat = z.toNat / 2 := bv32_lshr1_toNat z
                                   have htr_hc :
                                       (2 ^ 64 - 1 % 2 ^ 64 + t.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                        2 ^ 64 / 4 = t.toNat - 1 := by
-                                    rw [show (2 ^ 64 - 1 % 2 ^ 64 + t.toNat) % 2 ^ 64 = t.toNat - 1
-                                        by omega,
-                                      show (4 : Nat) % 2 ^ 64 = 4 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
-                                    omega
+                                        2 ^ 64 / 4 = t.toNat - 1 := by grind
                                   have hz_hc :
                                       vs.trail[(2 ^ 64 - 1 % 2 ^ 64 + t.toNat) % 2 ^ 64 *
                                         (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [htr_hc]; omega) = z := by
@@ -798,10 +786,7 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                                               exact hzv_lt) = 4294967295#32 := by assumption
                                     exact h1 (hrsn_hc.trans h0)
                                   have hmul_raw : ((t - 1#64) * 4#64).toNat / 4 = t.toNat - 1 := by
-                                    rw [BitVec.toNat_mul, ht_sub,
-                                      show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
-                                    omega
+                                    grind
                                   have hz_raw :
                                       vs.trail[((t - 1#64) * 4#64).toNat / 4]'(
                                         by rw [hmul_raw]; omega) = z := by

@@ -413,8 +413,8 @@ private theorem recDemoListSumFn_mem_linked : recDemoListSumFn ∈ recDemoLinked
 /-- Target-generic `T.Defined` + `T.FnSpec` bridge for `RecDemo.listSum` via
 `LinkedCertScc.fnSpec_host_src_of_le`. -/
 theorem recDemoCert_listSum_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound : Nat}
     (cert : LinkedCertScc T L lt hcl recDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (has : lt.legalSig [i64, i64] = [i64, i64])
     (hrs : lt.legalSig [i64] = [i64])
@@ -430,8 +430,8 @@ theorem recDemoCert_listSum_fnSpec
 /-- Target-generic closed `Eventually` machine-execution bridge for `RecDemo.listSum` via
 `LinkedCertScc.eventually_ret1_i64_of_le`. -/
 theorem recDemoCert_listSum_eventually
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
-    {maxBound maxStack maxMem : Nat}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBound maxStack maxMem : Nat}
     (cert : LinkedCertScc T L lt hcl recDemoLinkedMod [] rtExitSyms 64 maxBound [])
     (I : TargetInit T maxStack maxMem)
     (has : lt.legalSig [i64, i64] = [i64, i64])

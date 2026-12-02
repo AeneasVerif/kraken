@@ -29,41 +29,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 public theorem k1_bv32_lt31_and_mask {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     x &&& 0x7FFFFFFF#32 = x ∧ x &&& 0x80000000#32 = 0#32 := by
-  constructor
-  · apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from by decide,
-      Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hx]
-  · apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
-    rw [BitVec.toNat_and, Nat.testBit_and, BitVec.toNat_zero, Nat.zero_testBit]
-    by_cases h31 : i = 31
-    · subst h31; rw [Nat.testBit_lt_two_pow hx]; rfl
-    · rw [show (0x80000000#32 : BitVec 32).toNat = 2 ^ 31 from by decide, Nat.testBit_two_pow]
-      simp [Ne.symm h31]
+  grind
 
 public theorem k1_bv32_or_bin_mask {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (x ||| 0x80000000#32) &&& 0x7FFFFFFF#32 = x ∧
       (x ||| 0x80000000#32) &&& 0x80000000#32 = 0x80000000#32 := by
-  have hm := k1_bv32_lt31_and_mask hx
-  have h1 : (0x80000000#32 : BitVec 32) &&& 0x7FFFFFFF#32 = 0#32 := by decide
-  have h2 : (0x80000000#32 : BitVec 32) &&& 0x80000000#32 = 0x80000000#32 := by decide
-  constructor
-  · apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
-    have ha := congrArg (fun b : BitVec 32 => b.toNat.testBit i) hm.1
-    have hb := congrArg (fun b : BitVec 32 => b.toNat.testBit i) h1
-    simp only [BitVec.toNat_and, Nat.testBit_and, BitVec.toNat_zero, Nat.zero_testBit,
-      show (0x7FFFFFFF#32 : BitVec 32).toNat = 2147483647 from rfl,
-      show (0x80000000#32 : BitVec 32).toNat = 2147483648 from rfl] at ha hb
-    rw [BitVec.toNat_and, BitVec.toNat_or, Nat.testBit_and, Nat.testBit_or,
-      show (0x7FFFFFFF#32 : BitVec 32).toNat = 2147483647 from rfl,
-      show (0x80000000#32 : BitVec 32).toNat = 2147483648 from rfl]
-    cases hx_b : x.toNat.testBit i <;> cases hk_b : Nat.testBit 2147483647 i <;>
-      cases hm_b : Nat.testBit 2147483648 i <;> simp_all
-  · apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
-    have ha := congrArg (fun b : BitVec 32 => b.toNat.testBit i) hm.2
-    have hb := congrArg (fun b : BitVec 32 => b.toNat.testBit i) h2
-    simp only [BitVec.toNat_and, Nat.testBit_and, BitVec.toNat_zero, Nat.zero_testBit] at ha hb
-    rw [BitVec.toNat_and, BitVec.toNat_or, Nat.testBit_and, Nat.testBit_or]
-    cases (x.toNat.testBit i) <;> cases ((0x80000000#32 : BitVec 32).toNat.testBit i) <;> simp_all
+  have := k1_bv32_lt31_and_mask hx
+  simp only [BitVec.and_or_distrib_right]; grind
 
 private theorem k1_count_set_eq {α : Type} [BEq α] [LawfulBEq α] (xs : List α) {i : Nat}
     (hi : i < xs.length) (v a : α) :
@@ -522,15 +494,7 @@ public theorem K1WChainCursor.step_unfold {E : KittenSub} {ks : KittenState}
   obtain ⟨w0, todo', hw0, htd, hw_eq, htail⟩ := k1_wchain_getElem_of_eq wc.tail_wc hne
   have hb := wc.chains_bnd l hl w0
     (by rw [wc.chain_l, htd]; exact List.mem_append_right _ List.mem_cons_self)
-  have hlt_mc : w0 < 2 * E.maxCl := by omega
-  have hlt32 : w0 < 2 ^ 32 := by omega
-  have hw_tn : w.toNat = w0 := by rw [hw_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt32]
-  have hw_div2 : (w >>> (1 : Nat)).toNat = w0 / 2 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one, hw_tn]
-  have hw_mod2 : (w &&& 1#32).toNat = w0 % 2 := by
-    rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod w.toNat 1, hw_tn]
-  refine ⟨w0, todo', hw0, htd, hw_eq, hb.1, hlt_mc, hw_tn, hw_div2, hw_mod2,
+  refine ⟨w0, todo', hw0, htd, hw_eq, hb.1, by omega, by grind, by grind, by grind,
     hb.2.1, hb.2.2.1, hb.2.2.2.1, hb.2.2.2.2.1, hb.2.2.2.2.2.1, hb.2.2.2.2.2.2, ?_⟩
   rwa [List.getElem?_eq_getElem hw0, Option.getD_some]
 
@@ -699,9 +663,7 @@ public theorem k1WatchReloc_preserves {L : KittenLayout} {P : (Nat → Bool) →
     rcases wc.prev_rel with ⟨hd, _, _⟩ | ⟨_, u, _, hp_eq, hu_len, _⟩
     · exact hd
     · exfalso; have h2 : u < 2 * E.maxCl := by rw [hsh.wnext_len] at hu_len; exact hu_len
-      have h3 := congrArg BitVec.toNat (hp_eq.symm.trans hprev)
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        show (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 by decide] at h3; omega
+      grind
   have hprev_nz : prev ≠ 0xFFFFFFFF#32 → ∃ pfx u, done = pfx ++ [u] ∧ prev = BitVec.ofNat 32 u ∧
       u < ks.wnext.length ∧ ks.wnext[u]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 w0 ∧
       prev.toNat = u := fun hprev => by
@@ -714,10 +676,7 @@ public theorem k1WatchReloc_preserves {L : KittenLayout} {P : (Nat → Bool) →
     rcases k1_wchain_cases wc.tail_wc with ⟨_, hn⟩ | ⟨w0', _, hw0', hw_eq', hcons, htail'⟩
     · cases hn
     · obtain ⟨_, rfl⟩ := List.cons.inj hcons
-      have hw0_eq : w0 = w0' := by
-        have ht := congrArg BitVec.toNat hw_eq'; rw [hsh.wnext_len] at hw0'
-        simpa [Nat.mod_eq_of_lt (by omega : w0 < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : w0' < 2 ^ 32)] using ht
+      have hw0_eq : w0 = w0' := by rw [hsh.wnext_len] at hw0'; grind
       subst hw0_eq
       rwa [show nxt = ks.wnext[w0]'hw0' by
         dsimp only [nxt]; rw [List.getElem?_eq_getElem hw0', Option.getD_some]]
@@ -813,8 +772,7 @@ public theorem k1WatchReloc_preserves {L : KittenLayout} {P : (Nat → Bool) →
       change ((ks1.wblit[u]?.getD 0#32) &&& 0x7FFFFFFF#32).toNat =
         (ks1.arena[kittenClauseOff ks (u / 2) + (u % 2 ^^^ 1)]?.getD 0#32).toNat
       rw [hk1]; exact hbu.2.2.2.2.2.2 h2⟩
-  have hw_tn : w.toNat = w0 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hw_tn : w.toNat = w0 := by grind
   have har_slot_repl : (ar'[kittenClauseOff ks (w.toNat / 2) + w.toNat % 2]?.getD 0#32).toNat =
       repl.toNat := by
     rw [hw_tn]; change (ar'[off + slot]?.getD 0#32).toNat = repl.toNat
@@ -994,39 +952,17 @@ public theorem k1_nonbin_setup {E : KittenSub} {P : (Nat → Bool) → Prop} {ks
     rcases Nat.mod_two_eq_zero_or_one w0 with h | h <;> simp [h]
   let other := ksW.arena[kittenClauseOff ksW (w0 / 2) + (w0 % 2 ^^^ 1)]?.getD 0#32
   have hother_nv := (har_ok (w0 % 2 ^^^ 1) (by omega)).2
-  have hm2_xor_lt : w0 % 2 ^^^ 1 < 2 ^ 32 := by
-    rcases Nat.mod_two_eq_zero_or_one w0 with h | h <;> simp [h]
-  have hslot_bv : (BitVec.ofNat 32 w0 &&& (1 : BitVec 32)) = BitVec.ofNat 32 (w0 % 2) :=
-    BitVec.eq_of_toNat_eq (by
-      change (BitVec.ofNat 32 w0 &&& 1#32).toNat = (BitVec.ofNat 32 (w0 % 2)).toNat
-      rw [hw_mod2, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt w0 (by decide)) (by decide))])
-  have hslot_other_bv :
-      (BitVec.ofNat 32 w0 &&& (1 : BitVec 32) ^^^ (1 : BitVec 32)) =
-        BitVec.ofNat 32 (w0 % 2 ^^^ 1) :=
-    BitVec.eq_of_toNat_eq (by
-      rw [BitVec.toNat_xor, show (BitVec.ofNat 32 w0 &&& (1 : BitVec 32)).toNat =
-        (BitVec.ofNat 32 w0 &&& 1#32).toNat from rfl, hw_mod2,
-        show (1 : BitVec 32).toNat = 1 from rfl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm2_xor_lt])
-  have hcl_off_add : (ksW.clOff[w0 / 2]?.getD 0#32 +
-      (BitVec.ofNat 32 w0 &&& (1 : BitVec 32) ^^^ (1 : BitVec 32))).toNat =
-      kittenClauseOff ksW (w0 / 2) + (w0 % 2 ^^^ 1) := by
-    have hcap' := (har_ok (w0 % 2 ^^^ 1) (by omega)).1; unfold kittenClauseOff at hcap' ⊢
-    unfold dimacsBound at hac_b
-    rw [hslot_other_bv, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm2_xor_lt,
-      Nat.mod_eq_of_lt (by omega)]
-  have hslot_other_nat : (BitVec.ofNat 32 w0 &&& 1#32 ^^^ 1#32).toNat = w0 % 2 ^^^ 1 := by
-    have := congrArg BitVec.toNat hslot_other_bv
-    rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm2_xor_lt] at this
+  have hac_lt : E.acap < 2 ^ 32 := by unfold dimacsBound at hac_b; omega
+  unfold kittenClauseOff at har_ok ⊢
+  have hcap' := (har_ok (w0 % 2 ^^^ 1) (by omega)).1
+  have h1 : (BitVec.ofNat 32 w0 &&& (1 : BitVec 32)) = BitVec.ofNat 32 (w0 % 2) := by grind
+  have h2 : (BitVec.ofNat 32 w0 &&& (1 : BitVec 32) ^^^ (1 : BitVec 32)) =
+      BitVec.ofNat 32 (w0 % 2 ^^^ 1) := by
+    rcases Nat.mod_two_eq_zero_or_one w0 with h | h <;> grind
   refine ⟨har_ok, hother_nv,
     (kitten_mem_clauseLits_iff (by rw [hshW.arena_len]; have := hclW.alen_le; omega)).mpr
-      ⟨w0 % 2 ^^^ 1, by omega, rfl⟩, hslot_bv, hslot_other_bv, hcl_off_add,
-    by rw [hw_div2, hcl_off_add]; exact (har_ok (w0 % 2 ^^^ 1) (by omega)).1,
-    Nat.lt_of_lt_of_le hother_nv (by omega), ?_⟩
-  have hcap' := (har_ok (w0 % 2 ^^^ 1) (by omega)).1
-  have hac_lt : E.acap < 2 ^ 32 := by unfold dimacsBound at hac_b; omega
-  dsimp only [other, kittenClauseOff] at hcap' ⊢
-  rw [hw_mod32, hslot_other_nat, Nat.mod_eq_of_lt (by omega)]
+      ⟨w0 % 2 ^^^ 1, by omega, rfl⟩,
+    h1, h2, by grind, by grind, Nat.lt_of_lt_of_le hother_nv (by omega), by grind⟩
 
 public theorem k1_reloc_addrs {E : KittenSub} {ksW : KittenState} {w0 : Nat} {ri : BitVec 32}
     (hE : E.Valid) (hw_div2 : (BitVec.ofNat 32 w0 >>> (1 : Nat)).toNat = w0 / 2)
@@ -1039,19 +975,7 @@ public theorem k1_reloc_addrs {E : KittenSub} {ksW : KittenState} {w0 : Nat} {ri
       (BitVec.ofNat 32 w0 &&& (1 : BitVec 32))).toNat < E.acap ∧
     (ksW.clOff[w0 / 2]?.getD 0#32 + ri).toNat = (ksW.clOff[w0 / 2]?.getD 0#32).toNat + ri.toNat ∧
     (ksW.clOff[(BitVec.ofNat 32 w0 >>> (1 : Nat)).toNat]?.getD 0#32 + ri).toNat < E.acap := by
-  have hac_b := kittenSub_acap_bounds hE
-  have hm2 : w0 % 2 < 2 ^ 32 := Nat.lt_trans (Nat.mod_lt w0 (by decide)) (by decide)
-  unfold dimacsBound at hac_b; unfold kittenClauseOff at hslot_cap hri_cap
-  have hslot_off_eq : (ksW.clOff[w0 / 2]?.getD 0#32 +
-      (BitVec.ofNat 32 w0 &&& (1 : BitVec 32))).toNat =
-      (ksW.clOff[w0 / 2]?.getD 0#32).toNat + w0 % 2 := by
-    rw [hslot_bv, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm2,
-      Nat.mod_eq_of_lt (by omega)]
-  have hri_off_eq : (ksW.clOff[w0 / 2]?.getD 0#32 + ri).toNat =
-      (ksW.clOff[w0 / 2]?.getD 0#32).toNat + ri.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨hslot_off_eq, by rw [hw_div2, hslot_off_eq]; exact hslot_cap,
-    hri_off_eq, by rw [hw_div2, hri_off_eq]; exact hri_cap⟩
+  have := kittenSub_acap_bounds hE; unfold dimacsBound kittenClauseOff at *; grind
 
 public theorem k1_reloc_tailEq {L : KittenLayout} {ks0 ksW : KittenState}
     {w repl other nxt prev : BitVec 32} {l arOff slot ri : Nat}
@@ -1080,12 +1004,7 @@ public theorem k1_reloc_arena_slot {E : KittenSub} {ksW : KittenState} {w0 idx1 
       ri).toNat l1 =
       (ksW.arena.set ((ksW.clOff[w0 / 2]?.getD 0#32).toNat + w0 % 2) repl).set
         ((ksW.clOff[w0 / 2]?.getD 0#32).toNat + ri.toNat) l2 := by
-  subst h1; subst h2; subst hl; subst hs1
-  have hac_b := kittenSub_acap_bounds hE
-  have hm2 : w0 % 2 < 2 ^ 32 := Nat.lt_trans (Nat.mod_lt w0 (by decide)) (by decide)
-  unfold dimacsBound at hac_b; unfold kittenClauseOff at hcap_s hcap_r
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm2,
-    Nat.mod_eq_of_lt (b := 2 ^ 32) (by omega), BitVec.toNat_add,
-    Nat.mod_eq_of_lt (b := 2 ^ 32) (by omega)]
+  subst h1 h2 hl hs1
+  have := kittenSub_acap_bounds hE; unfold dimacsBound kittenClauseOff at *; grind
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

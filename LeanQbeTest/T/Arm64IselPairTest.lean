@@ -8,12 +8,16 @@ import LeanQbe.T.Arm64.IselPair
 import LeanQbe.T.Arm64.IselPairLemmas5
 import LeanQbe.T.Arm64.Asm.Roundtrip
 import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.MainFlat
+import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbe.T.Arm64.IselPair
-meta import LeanQbe.T.Arm64.Asm.Encode
+meta import LeanQbe.T.Arm64.Asm.Lower
 meta import LeanQbe.T.Arm64.Asm.Decode
 meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Kissat.Plain1
 meta import LeanQbeTest.T.Arm64DirPreds
 
@@ -332,27 +336,54 @@ meta def pairStructFn : Fn :=
     .let_ (op2 (.add i64) (.var v0) (.var v1)) fun (sum, ()) =>
     .ret (.var sum, ())⟩
 
-#guard armChk [pairStructFn]
-#guard (pairDirs (armCode [pairStructFn])).filterMap dirLabelOf? ==
-  (armCode [pairStructFn]).filterMap dirLabelOf?
+meta def pairLoadFn : Fn :=
+  ⟨"pairLoad", [i64], [i64], fun _ _ (p, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 8)) fun (p8, ()) =>
+    .load i64 (.var p) fun v0 =>
+    .load i64 (.var p8) fun v1 =>
+    .let_ (op2 (.add i64) (.var v0) (.var v1)) fun (sum, ()) =>
+    .ret (.var sum, ())⟩
+
+#guard armChk [pairStructFn, pairLoadFn]
+#guard (pairDirs (armCode [pairStructFn, pairLoadFn])).filterMap dirLabelOf? ==
+  (armCode [pairStructFn, pairLoadFn]).filterMap dirLabelOf?
+
+private meta def armIsaUnpaired : Isa := { armIsa with postPair? := none }
 
 run_meta do
-  let fns := Examples.Kissat.Plain.plain1Module.fns ++ [pairStructFn]
-  let orig := armCode fns
-  let paired := pairDirs orig
+  let fns := Examples.Kissat.Plain.plain1Module.fns ++ [pairStructFn, pairLoadFn]
+  let orig := armCodeWith armIsaUnpaired fns
+  let paired := armCode fns
+  if paired != pairDirs orig then
+    throwError "compileModule armIsa did not match pairDirs of unpaired output"
   if paired.filterMap dirLabelOf? != orig.filterMap dirLabelOf? then
     throwError "pairDirs altered label sequence"
   let stpPaired := countDirs isStpD paired - countDirs isStpD orig
   let ldpPaired := countDirs isLdpD paired - countDirs isLdpD orig
   if paired.length ≥ orig.length || (stpPaired + ldpPaired == 0) then
     throwError "expected pairDirs compression (orig={orig.length}, paired={paired.length})"
+  for (fn, wantStp, wantLdp) in [(pairStructFn, true, false), (pairLoadFn, false, true)] do
+    let h := Fn.computeHints armIsa armLegalTarget fn
+    let fnOut ← match compileFn armIsa armLegalTarget h fn with
+      | .ok ds => pure ds
+      | .error e => throwError "compileFn armIsa failed on {fn.name}: {e}"
+    let flatOut ← match compileFlatFn armIsa armLegalTarget h (Driver.toFlatFn fn) with
+      | .ok ds => pure ds
+      | .error e => throwError "compileFlatFn armIsa failed on {fn.name}: {e}"
+    if wantStp && countDirs isStpD fnOut == 0 then
+      throwError "compileFn armIsa did not emit STP on {fn.name}"
+    if wantLdp && countDirs isLdpD fnOut == 0 then
+      throwError "compileFn armIsa did not emit LDP on {fn.name}"
+    if flatOut != fnOut then
+      throwError "compileFlatFn armIsa disagreed with compileFn armIsa on {fn.name}"
   let globals := fns.map (·.name)
-  let obj ← match assembleProgram globals paired false with
+  let lm ← match lowerDirectives globals paired false with
     | .ok o => pure o
-    | .error e => throwError "assembleProgram failed on paired Plain1+pairStruct: {e}"
+    | .error e => throwError "lowerDirectives failed on paired Plain1+pairStruct: {e}"
+  let text := emitText lm
   let mut off := 0
-  while off < obj.codeEnd do
-    let w := readU32LE obj.text off
+  while off < lm.codeEnd do
+    let w := readU32LE text off
     if (decode w).isNone then
       throwError "decode failed at paired+0x{off}: {w}"
     off := off + 4
@@ -360,6 +391,8 @@ run_meta do
     s!"+stp={stpPaired}, +ldp={ldpPaired}")
 
 /-! ## 5. End-to-end semantic correctness witness & axiom audit (`<= std3`) -/
+
+theorem armTarget_postPairOk : PostPairOk armTarget := inferInstance
 
 theorem arm64_lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) (E : Rega.Ext)
     (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
@@ -381,6 +414,7 @@ theorem arm64_lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) 
 #print axioms LeanQbe.T.Arm64.lowerFn_pair_correct
 #print axioms LeanQbeTest.T.Arm64IselPairTest.stp64Neg_roundtrip
 #print axioms LeanQbeTest.T.Arm64IselPairTest.ldp32Gpr_roundtrip
+#print axioms LeanQbeTest.T.Arm64IselPairTest.armTarget_postPairOk
 #print axioms LeanQbeTest.T.Arm64IselPairTest.arm64_lowerFn_pair_correct
 
 end LeanQbeTest.T.Arm64IselPairTest

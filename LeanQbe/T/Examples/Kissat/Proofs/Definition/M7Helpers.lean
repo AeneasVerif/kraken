@@ -42,111 +42,72 @@ public theorem m7_get_congr {α : Type} {xs : List α} {i j : Nat}
 public theorem m7_shl1_toNat {x : BitVec 32} {n : Nat}
     (hx : x.toNat < n) (hn : 2 * n ≤ 2 ^ 32) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  grind
 
 public theorem m7_shl1_or1_toNat {x : BitVec 32} {n : Nat}
     (hx : x.toNat < n) (hn : 2 * n ≤ 2 ^ 32) :
     ((x <<< (1 : Nat)) ||| 1#32).toNat = 2 * x.toNat + 1 := by
-  have h0 := m7_shl1_toNat hx hn
-  rw [BitVec.toNat_or, h0, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  apply Nat.eq_of_testBit_eq; intro i
-  cases i with
-  | zero =>
-    rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero]
-    simp [Nat.mul_mod_right, show (2 * x.toNat + 1) % 2 = 1 by omega]
-  | succ j =>
-    rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-    simp [Nat.mul_add_div (by omega : 0 < 2)]
+  have : 2 * x.toNat ||| 1 = 2 * x.toNat + 1 :=
+    (Nat.two_pow_add_eq_or_of_lt (i := 1) (by omega) x.toNat).symm
+  grind
 
 public theorem m7_shr1_toNat (x : BitVec 32) :
     (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  grind
 
 public theorem m7_xor1_lt {n : Nat} (x : BitVec 32) (hx : x.toNat < 2 * n) :
     (x ^^^ 1#32).toNat < 2 * n := by
-  have h1 : (x ^^^ 1#32).toNat = if x.toNat % 2 = 0 then x.toNat + 1 else x.toNat - 1 := by
-    rw [BitVec.toNat_xor, show (1#32 : BitVec 32).toNat = 1 from rfl]
-    apply Nat.eq_of_testBit_eq; intro i
-    cases i with
-    | zero =>
-      rw [Nat.testBit_xor, Nat.testBit_zero, Nat.testBit_zero]
-      split
-      · next he =>
-        simp only [Nat.testBit_zero, show x.toNat % 2 = 0 from he,
-          show (x.toNat + 1) % 2 = 1 by omega]; decide
-      · next ho =>
-        simp only [Nat.testBit_zero, show x.toNat % 2 = 1 by omega,
-          show (x.toNat - 1) % 2 = 0 by omega]; decide
-    | succ j =>
-      rw [Nat.testBit_xor, Nat.testBit_succ, Nat.testBit_succ]
-      split
-      · next he =>
-        have hdiv : (x.toNat + 1) / 2 = x.toNat / 2 := by omega
-        rw [Nat.testBit_succ, hdiv]; simp
-      · next ho =>
-        have hdiv : (x.toNat - 1) / 2 = x.toNat / 2 := by omega
-        rw [Nat.testBit_succ, hdiv]; simp
-  rw [h1]; split <;> omega
+  have : (x ^^^ 1#32).toNat = x.toNat + 1 - 2 * (x.toNat % 2) :=
+    Nat.eq_of_testBit_eq fun i => by cases i <;> grind
+  grind
 
 public theorem m7_and_ffff_toNat (x : BitVec 32) :
     (x &&& 0xFFFF#32).toNat = x.toNat % 65536 := by
-  rw [BitVec.toNat_and, show (0xFFFF#32 : BitVec 32).toNat = 2 ^ 16 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
+  grind
 
 public theorem m7_and_ffff_lt (x : BitVec 32) :
     (x &&& 0xFFFF#32).toNat < 65536 := by
-  rw [m7_and_ffff_toNat]; exact Nat.mod_lt _ (by decide)
+  grind
 
 public theorem m7_and_7fffffff_toNat (x : BitVec 32) :
     (x &&& 0x7FFFFFFF#32).toNat = x.toNat % 2 ^ 31 := by
-  rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
+  grind
 
 public theorem m7_and1_le (x : BitVec 32) : (x &&& 1#32).toNat ≤ 1 := by
-  rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
-  omega
+  grind
 
 public theorem m7_and1_xor1_le (x : BitVec 32) : ((x &&& 1#32) ^^^ 1#32).toNat ≤ 1 := by
-  have h := m7_and1_le x
-  have hlt : (x &&& 1#32).toNat < 2 * 1 := by omega
-  have hx := m7_xor1_lt (n := 1) (x &&& 1#32) hlt
-  omega
+  have := m7_xor1_lt (n := 1) (x &&& 1#32) (by grind); grind
 
 public theorem m7_sub1_toNat {x : BitVec 32} (hx : 0 < x.toNat) :
     (x - 1#32).toNat = x.toNat - 1 := by
-  have hlt := x.isLt
-  rw [BitVec.toNat_sub, show (1#32 : BitVec 32).toNat = 1 from rfl]; omega
+  grind
 
 public theorem m7_sub1_64_toNat {x : BitVec 64} (hx : 0 < x.toNat) :
     (x - 1#64).toNat = x.toNat - 1 := by
-  have hlt := x.isLt
-  rw [BitVec.toNat_sub, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+  grind
 
 public theorem m7_add_toNat {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 32) :
     (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+  grind
 
 public theorem m7_mul4_div4 (x : BitVec 32) :
     (BitVec.setWidth 64 x * 4#64).toNat / 4 = x.toNat := by
-  rw [bv32_setWidth64_mul4_toNat]; omega
+  grind
 
 public theorem m7_km_core_clear_pres (m : BitVec 32) :
     ((m &&& ~~~0x80000000#32) &&& 0xFFFF#32 = m &&& 0xFFFF#32) ∧
     ((m &&& ~~~0x80000000#32) &&& 0x40000000#32 = m &&& 0x40000000#32) := by
-  constructor <;> rw [BitVec.and_assoc] <;> rfl
+  grind
 
 public theorem m7_km_core_or_pres (m : BitVec 32) :
     ((m ||| 0x80000000#32) &&& 0xFFFF#32 = m &&& 0xFFFF#32) ∧
     ((m ||| 0x80000000#32) &&& 0x40000000#32 = m &&& 0x40000000#32) := by
-  constructor <;> rw [BitVec.and_or_distrib_right] <;>
-    simp [show (0x80000000#32 &&& 0xFFFF#32) = 0#32 from rfl,
-          show (0x80000000#32 &&& 0x40000000#32) = 0#32 from rfl]
+  grind [BitVec.and_or_distrib_right]
 
 public theorem m7_or_lrn_and_ffff {lsz : BitVec 32} (h : lsz.toNat < 65536) :
     ((lsz ||| 0x40000000#32) &&& 0xFFFF#32) = lsz := by
-  rw [BitVec.and_or_distrib_right,
-    show (0x40000000#32 &&& 0xFFFF#32) = 0#32 from rfl, BitVec.or_zero]
-  exact BitVec.eq_of_toNat_eq (by rw [m7_and_ffff_toNat, Nat.mod_eq_of_lt h])
+  grind [BitVec.and_or_distrib_right]
 
 /-! ## 2. `K6BufOk` Preservation Helpers -/
 
@@ -227,18 +188,10 @@ public theorem propKeep_of_frame {kbuf kb kb' : List (BitVec 32)}
       (idx = 0 ∨ idx = 1 ∨ idx = 2 ∨ idx = 14 ∨ idx = 15 ∨ (1888 ≤ idx ∧ idx < 2656)) →
       kb'[idx]? = kb[idx]?) :
     PropKeep kbuf kb' := by
-  have hge := k6BufOk_base_ge hpk.1
-  refine ⟨k6BufOk_of_frame hpk.1 hlen (fun idx hi hor =>
-    hpres idx hi (by rcases hor with rfl | rfl | rfl | ⟨_, _⟩ <;> omega)),
-    hlen.trans hpk.2.1, ?_, ?_, ?_, ?_, ?_, fun cid hcid => ⟨?_, ?_, ?_⟩⟩
-  · rw [hpres 0 (by omega) (by omega)]; exact hpk.2.2.1
-  · rw [hpres 1 (by omega) (by omega)]; exact hpk.2.2.2.1
-  · rw [hpres 2 (by omega) (by omega)]; exact hpk.2.2.2.2.1
-  · rw [hpres 14 (by omega) (by omega)]; exact hpk.2.2.2.2.2.1
-  · rw [hpres 15 (by omega) (by omega)]; exact hpk.2.2.2.2.2.2.1
-  · rw [hpres (1888 + cid) (by omega) (by omega)]; exact (hpk.2.2.2.2.2.2.2 cid hcid).1
-  · rw [hpres (2144 + cid) (by omega) (by omega)]; exact (hpk.2.2.2.2.2.2.2 cid hcid).2.1
-  · rw [hpres (2400 + cid) (by omega) (by omega)]; exact (hpk.2.2.2.2.2.2.2 cid hcid).2.2
+  have := k6BufOk_base_ge hpk.1
+  exact ⟨k6BufOk_of_frame hpk.1 hlen
+      (fun _ _ hor => by rcases hor with rfl | rfl | rfl | ⟨_, _⟩ <;> grind),
+    by grind [PropKeep]⟩
 
 public theorem propKeep_set {kbuf kb : List (BitVec 32)} (hpk : PropKeep kbuf kb) {idx : Nat}
     (hidx : idx ≠ 0 ∧ idx ≠ 1 ∧ idx ≠ 2 ∧ idx ≠ 14 ∧ idx ≠ 15 ∧ ¬(1888 ≤ idx ∧ idx < 2656))
@@ -266,9 +219,8 @@ public theorem propKeep_of_mtf {kbuf kb kb' : List (BitVec 32)} (hk : PropKeep k
       (idx < 160 ∨ 352 ≤ idx) → kb'[idx]? = kb[idx]?) :
     PropKeep kbuf kb' := by
   unfold khQfirst khQlast khQsearch khQstamp at hkeep
-  exact propKeep_of_frame hk hlen fun idx hi hor => by
-    rcases hor with rfl | rfl | rfl | rfl | rfl | ⟨_, _⟩ <;>
-      exact hkeep _ hi (by omega) (by omega) (by omega) (by omega) (by omega)
+  exact propKeep_of_frame hk hlen fun _ _ hor => by
+    rcases hor with rfl | rfl | rfl | rfl | rfl | ⟨_, _⟩ <;> grind
 
 public theorem propKeep_of_ana_cl {kbuf kb kb' : List (BitVec 32)} (hk : PropKeep kbuf kb)
     (hlen : kb'.length = kb.length)
@@ -276,9 +228,8 @@ public theorem propKeep_of_ana_cl {kbuf kb kb' : List (BitVec 32)} (hk : PropKee
       (idx < 416 ∨ 608 ≤ idx) → (idx < 2784 ∨ 2912 ≤ idx) → kb'[idx]? = kb[idx]?) :
     PropKeep kbuf kb' := by
   unfold khNana khNkl khNres khOpen at hkeep
-  exact propKeep_of_frame hk hlen fun idx hi hor => by
-    rcases hor with rfl | rfl | rfl | rfl | rfl | ⟨_, _⟩ <;>
-      exact hkeep _ hi (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+  exact propKeep_of_frame hk hlen fun _ _ hor => by
+    rcases hor with rfl | rfl | rfl | rfl | rfl | ⟨_, _⟩ <;> grind
 
 public theorem propKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hk : PropKeep kbuf kb)
     (hlen : kb'.length = kb.length)
@@ -287,9 +238,8 @@ public theorem propKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hk : Prop
       kb'[idx]? = kb[idx]?) :
     PropKeep kbuf kb' := by
   unfold khLvl khProp khTrlEnd khUnass khQsearch at hkeep
-  exact propKeep_of_frame hk hlen fun idx hi hor => by
-    rcases hor with rfl | rfl | rfl | rfl | rfl | ⟨_, _⟩ <;>
-      exact hkeep _ hi (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+  exact propKeep_of_frame hk hlen fun _ _ hor => by
+    rcases hor with rfl | rfl | rfl | rfl | rfl | ⟨_, _⟩ <;> grind
 
 /-! ## 4. `AnaPost` & Learned-Clause Append (Analyze) -/
 
@@ -307,17 +257,10 @@ public theorem anaPost_of_watch {kbuf kb kb' : List (BitVec 32)} (hs : AnaPost k
     (hlen : kb'.length = kb.length)
     (hkeep : ∀ idx < kb.length, (idx < 736 ∨ 1888 ≤ idx) → kb'[idx]? = kb[idx]?) :
     AnaPost kbuf kb' := by
-  have hb := k6BufOk_base_ge hs.1
-  have hok := k6BufOk_of_frame hs.1 hlen fun idx _ hor => by
-    rcases hor with rfl | rfl | rfl | ⟨_, _⟩
-    · exact hkeep 1 (by omega) (Or.inl (by decide))
-    · exact hkeep 14 (by omega) (Or.inl (by decide))
-    · exact hkeep 15 (by omega) (Or.inl (by decide))
-    · exact hkeep idx (by omega) (Or.inr (by omega))
-  refine ⟨hok, hlen.trans hs.2.1, (hkeep 0 (by omega) (Or.inl (by decide))).trans hs.2.2.1,
-    (hkeep 2 (by omega) (Or.inl (by decide))).trans hs.2.2.2.1,
-    (hkeep 15 (by omega) (Or.inl (by decide))).trans hs.2.2.2.2.1, ?_⟩
-  rw [hkeep 1 (by omega) (Or.inl (by decide))]; exact hs.2.2.2.2.2
+  have := k6BufOk_base_ge hs.1
+  have := hs.1.2.2.1
+  refine ⟨k6BufOk_of_pres hs.1 hlen (by grind [khNc]) (by grind [khAlen]) (by grind [khAcap])
+    (fun cid hcid => by grind [khNc]), by grind [AnaPost]⟩
 
 public theorem anaPost_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : AnaPost kbuf kb)
     (hlen : kb'.length = kb.length)
@@ -356,11 +299,8 @@ public theorem analyze_append_anaPost {kbuf kb : List (BitVec 32)} (hk : PropKee
   have hle := k6BufOk_base_ge hok
   have hfit0 := k6BufOk_acap_fit hok
   have hlt28 := k6BufOk_len_lt hok
-  have hnc1 : (nc_old + 1#32).toNat = nc_old.toNat + 1 := by
-    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-  have hal_add : (alen + lsz + n_ant).toNat = alen.toNat + lsz.toNat + n_ant.toNat := by
-    rw [BitVec.toNat_add, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
+  have hnc1 : (nc_old + 1#32).toNat = nc_old.toNat + 1 := by grind
+  have hal_add : (alen + lsz + n_ant).toNat = alen.toNat + lsz.toNat + n_ant.toNat := by grind
   have hk15 : kb5[15]? = kb[15]? := by
     dsimp only [kb5, kb4, kb3, kb2, kb1]; repeat rw [List.getElem?_set_ne (by omega)]
   have hk1 : kb5[1]? = some (nc_old + 1#32) := by

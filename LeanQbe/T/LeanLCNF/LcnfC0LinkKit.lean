@@ -301,7 +301,8 @@ target `T : Target`. -/
 /-- Source-signature `T.Defined` + `T.FnSpec` for any user function `f ∈ (lcnfProgMod progTfs).fns`
 on a linked `linkLcnfWithRtC0 progTfs false` certificate. -/
 theorem linkRtC0Cert_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat}
     (cert : LinkedCert T L lt hcl (linkLcnfWithRtC0 progTfs false) [] rtExitSyms 64 maxB)
     (progEnv : Env)
@@ -331,7 +332,8 @@ theorem linkRtC0Cert_fnSpec
 /-- Specialization of `linkRtC0Cert_fnSpec` unwrapping `progEnv` into an explicit contract
 `spec : Spec f.as f.rs`. -/
 theorem linkRtC0Cert_fnSpec_of_spec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat}
     (cert : LinkedCert T L lt hcl (linkLcnfWithRtC0 progTfs false) [] rtExitSyms 64 maxB)
     (progEnv : Env)
@@ -353,7 +355,8 @@ theorem linkRtC0Cert_fnSpec_of_spec
 /-- Source-signature `T.Defined` + `T.FnSpec` for any runtime function `fn ∈ rtC0CoreMod.fns`
 on a linked `linkLcnfWithRtC0 progTfs false` certificate. -/
 theorem linkRtC0Cert_rt_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat}
     (cert : LinkedCert T L lt hcl (linkLcnfWithRtC0 progTfs false) [] rtExitSyms 64 maxB)
     (progEnv : Env)

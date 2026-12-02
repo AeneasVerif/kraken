@@ -44,45 +44,23 @@ public theorem ing_bv32_lshr1_toNat (x : BitVec 32) :
 public theorem ing_bv32_shl1_or_and1 {iv x : BitVec 32} (hiv : iv.toNat < 2 ^ 31) :
     ((iv <<< (1#32 : BitVec 32)) ||| (x &&& (1#32 : BitVec 32))).toNat =
       2 * iv.toNat + x.toNat % 2 := by
-  have hsh : (iv <<< (1#32 : BitVec 32)).toNat = 2 * iv.toNat := by
-    change (iv <<< 1).toNat = 2 * iv.toNat
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hand : (x &&& (1#32 : BitVec 32)).toNat = x.toNat % 2 := by
-    rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
-  apply Nat.eq_of_testBit_eq
-  intro i
+  have hsh : (iv <<< (1#32 : BitVec 32)).toNat = 2 * iv.toNat := by grind
+  have hand : (x &&& (1#32 : BitVec 32)).toNat = x.toNat % 2 := by grind
+  apply Nat.eq_of_testBit_eq; intro i
   rw [BitVec.testBit_toNat, BitVec.getLsbD_or,
     ← BitVec.testBit_toNat, ← BitVec.testBit_toNat, hsh, hand]
   cases i with
-  | zero =>
-    simp only [Nat.testBit_zero, Nat.mul_mod_right]
-    have hx : (2 * iv.toNat + x.toNat % 2) % 2 = x.toNat % 2 := by omega
-    rw [hx]; cases Nat.mod_two_eq_zero_or_one x.toNat <;> simp_all
+  | zero => simp [Nat.testBit_zero]
   | succ k =>
-    have hhi : (x.toNat % 2).testBit (k + 1) = false := by
-      rw [Nat.testBit_succ, show (x.toNat % 2) / 2 = 0 by omega, Nat.zero_testBit]
-    rw [hhi, Bool.or_false, Nat.testBit_succ, Nat.testBit_succ,
-      show 2 * iv.toNat / 2 = iv.toNat by omega,
+    simp [Nat.testBit_succ, show (x.toNat % 2) / 2 = 0 by omega,
       show (2 * iv.toNat + x.toNat % 2) / 2 = iv.toNat by omega]
 
 public theorem ing_bv32_ofNat_lt_of_toNat {x : BitVec 32} {n : Nat} (hlt : x.toNat < n)
     (hn : n < 2 ^ 32 := by omega) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+    (x + 1#32).toNat = x.toNat + 1 := by grind
 
 public theorem ing_bv8_zext32_eq_iff (a b : BitVec 8) :
-    BitVec.setWidth 32 a = BitVec.setWidth 32 b ↔ a = b := by
-  constructor
-  · intro h
-    apply BitVec.eq_of_toNat_eq
-    have ha : a.toNat < 2 ^ 8 := a.isLt
-    have hb : b.toNat < 2 ^ 8 := b.isLt
-    have h1 := congrArg BitVec.toNat h
-    simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 32),
-      Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 32)] at h1
-    exact h1
-  · intro h; subst h; rfl
+    BitVec.setWidth 32 a = BitVec.setWidth 32 b ↔ a = b := by grind
 
 public theorem ing_bv8_sext32_sgt0_iff {v : BitVec 8} (hv : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) :
     (0#32 : BitVec 32).slt (v.signExtend 32) = true ↔ v = 1#8 := by
@@ -139,22 +117,7 @@ public theorem ing_tumble_bv_aux {n l : Nat} (hn : n < 2 ^ 28) (hl : l < 2 * 2 ^
     (BitVec.setWidth 32 (BitVec.ofNat 64 l)).toNat = l ∧
     ((BitVec.setWidth 32 (BitVec.ofNat 64 l)) >>> (1 : Nat)).toNat = l / 2 ∧
     (BitVec.setWidth 64 ((BitVec.setWidth 32 (BitVec.ofNat 64 l)) >>>
-      (1 : Nat))).toNat = l / 2 := by
-  have h1 : BitVec.setWidth 32 (BitVec.ofNat 64 n) = BitVec.ofNat 32 n := by
-    apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt (by omega : n < 2 ^ 32)]
-  have h2 : (BitVec.ofNat 64 n + (1 : BitVec 64)).toNat = n + 1 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have h3 : (BitVec.ofNat 32 n).toNat = n := Nat.mod_eq_of_lt (by omega)
-  have h4 : (BitVec.setWidth 32 (BitVec.ofNat 64 l)).toNat = l := by
-    simp [Nat.mod_eq_of_lt (by omega : l < 2 ^ 32)]
-  have h5 : ((BitVec.setWidth 32 (BitVec.ofNat 64 l)) >>> (1 : Nat)).toNat = l / 2 := by
-    change ((BitVec.setWidth 32 (BitVec.ofNat 64 l)) >>> 1#32).toNat = l / 2
-    rw [ing_bv32_lshr1_toNat, h4]
-  have h6 : (BitVec.setWidth 64 ((BitVec.setWidth 32 (BitVec.ofNat 64 l)) >>>
-      (1 : Nat))).toNat = l / 2 := by
-    rw [BitVec.toNat_setWidth, h5, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨h1, h2, h3, h4, h5, h6⟩
+      (1 : Nat))).toNat = l / 2 := by grind
 
 public theorem ing_tumble_shift_aux {n : Nat} (hn : n < 2 ^ 60) :
     (BitVec.ofNat 64 n <<< (1 : Nat)).toNat = 2 * n ∧
@@ -163,30 +126,7 @@ public theorem ing_tumble_shift_aux {n : Nat} (hn : n < 2 ^ 60) :
     (((BitVec.ofNat 64 n <<< (1 : Nat)) <<< (1 : Nat)) + (1 : BitVec 64)).toNat = 4 * n + 1 ∧
     (((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)) <<< (1 : Nat)).toNat = 4 * n + 2 ∧
     ((((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)) <<< (1 : Nat)) +
-      (1 : BitVec 64)).toNat = 4 * n + 3 := by
-  have h0 : (BitVec.ofNat 64 n <<< (1 : Nat)).toNat = 2 * n := by
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-    simp only [Nat.pow_one, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : n * 2 < 2 ^ 64)]; omega
-  have h1 : ((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)).toNat = 2 * n + 1 := by
-    rw [BitVec.toNat_add, h0, show (1 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  have h2 : ((BitVec.ofNat 64 n <<< (1 : Nat)) <<< (1 : Nat)).toNat = 4 * n := by
-    rw [BitVec.toNat_shiftLeft, h0, Nat.shiftLeft_eq]
-    simp only [Nat.pow_one, Nat.mod_eq_of_lt (by omega : 2 * n * 2 < 2 ^ 64)]; omega
-  have h3 : (((BitVec.ofNat 64 n <<< (1 : Nat)) <<< (1 : Nat)) + (1 : BitVec 64)).toNat =
-      4 * n + 1 := by
-    rw [BitVec.toNat_add, h2, show (1 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  have h4 : (((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)) <<< (1 : Nat)).toNat =
-      4 * n + 2 := by
-    rw [BitVec.toNat_shiftLeft, h1, Nat.shiftLeft_eq]
-    simp only [Nat.pow_one, Nat.mod_eq_of_lt (by omega : (2 * n + 1) * 2 < 2 ^ 64)]; omega
-  have h5 : ((((BitVec.ofNat 64 n <<< (1 : Nat)) + (1 : BitVec 64)) <<< (1 : Nat)) +
-      (1 : BitVec 64)).toNat = 4 * n + 3 := by
-    rw [BitVec.toNat_add, h4, show (1 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  exact ⟨h0, h1, h2, h3, h4, h5⟩
+      (1 : BitVec 64)).toNat = 4 * n + 3 := by grind
 
 public theorem ing_tumble_ilit_eq {mv : Nat} {extend_cap : BitVec 64}
     {fd : List (BitVec 32)} {ivar : BitVec 32} {l : Nat}
@@ -205,8 +145,7 @@ public theorem ing_tumble_ilit_eq {mv : Nat} {extend_cap : BitVec 64}
     change ((ivar <<< 1#32) ||| (BitVec.setWidth 32 (BitVec.ofNat 64 l) &&& 1#32)).toNat = _
     rw [ing_bv32_shl1_or_and1 (by omega), hlit32, hivar_eq]
     unfold tumbleLit tumblePi; simp [htum]
-  refine ⟨heq, ?_⟩
-  rw [heq]; unfold tumbleLit tumblePi; simp [htum, hivar_eq]; omega
+  exact ⟨heq, by grind [tumbleLit, tumblePi]⟩
 
 public theorem ing_tumble_mapped_lt {mv next e : Nat} {fd : List (BitVec 32)}
     (hm : TumbleInv true mv next fd) (he : e < mv)
@@ -287,11 +226,8 @@ public theorem parseSparseInvW_assign_level0 {F0 : CNF Nat} {F_cur : List (List 
       (hsp.witness.toLevel0 hsp.cur_level_zero) hlit hun
     have hmx32 := denseHdrBounds_max_vars_lt32 hb.dense
     have hcv_le := hb.dense.cur_vars_le
-    have hte_add : (h.trail_end + 1#64).toNat = h.trail_end.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
     have hft0 := hsp.witness.frame_trail_lt 0 (Nat.zero_le _)
-    rw [hte_add]; omega
+    grind
   have hb' : ParseHdrBounds h' :=
     { dense := hd'
       mv_lt := hb.mv_lt
@@ -565,15 +501,8 @@ public theorem ingest_cs_tumble_map {accCnf : CNF Nat} {F_cur : List (List Nat)}
     hmx_eq ▸ hcs.lens .values (by decide)
   have hcv_eq : h.cur_vars.toNat = nxt := by
     have h1 := hcs.hcv; simp only [htum_lt, ↓reduceIte] at h1; exact h1
-  have hnxt1_lt64 : nxt + 1 < 2 ^ 64 := by omega
-  have hnxt1_to : (BitVec.ofNat 64 (nxt + 1)).toNat = nxt + 1 :=
-    Nat.mod_eq_of_lt hnxt1_lt64
-  have hne_ff : BitVec.ofNat 32 nxt ≠ 0xFFFFFFFF#32 := by
-    intro hff
-    have h1 := congrArg BitVec.toNat hff
-    simp only [BitVec.toNat_ofNat] at h1
-    change nxt % 2 ^ 32 = 2 ^ 32 - 1 at h1
-    omega
+  have hnxt1_to : (BitVec.ofNat 64 (nxt + 1)).toNat = nxt + 1 := by grind
+  have hne_ff : BitVec.ofNat 32 nxt ≠ 0xFFFFFFFF#32 := by grind
   have hget_self : fd'[l / 2]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 nxt := by
     dsimp only [fd']
     rw [List.getElem?_set_self (by omega)]; rfl
@@ -855,16 +784,7 @@ public theorem ingest_cs_mark_new {accCnf : CNF Nat} {F_cur : List (List Nat)}
     omega
   have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 :=
     ing_bv32_ofNat_lt_of_toNat hcnt_lt (by omega)
-  have hsm_ne0 : sm ≠ 0#8 := by
-    intro h0
-    have h1 : (((ilit &&& 1#32) + 1#32).toNat % 2 ^ 8) = 0 := by
-      simpa [sm, BitVec.toNat_setWidth] using congrArg BitVec.toNat h0
-    have hand : (ilit &&& 1#32).toNat ≤ 1 := by
-      rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
-      omega
-    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)] at h1
-    omega
+  have hsm_ne0 : sm ≠ 0#8 := by grind
   have htmp_k : ∀ k < cnt.toNat, vs'.tmp_lits[k]?.getD 0#32 = vs.tmp_lits[k]?.getD 0#32 :=
     fun k hk => by dsimp only [vs']; rw [List.getElem?_set_ne (by omega)]
   have htmp_self : vs'.tmp_lits[cnt.toNat]?.getD 0#32 = ilit := by
@@ -1048,20 +968,7 @@ public theorem ingest_cs_mark_dup {accCnf : CNF Nat} {F_cur : List (List Nat)}
         · refine ⟨k0, hk0, ?_⟩
           have hfk0 := hcs.htaut_f htf k0 hk0
           rw [hdiv0, hmk_eq] at hfk0
-          have hbit : (((vs.tmp_lits[k0]?.getD 0#32) &&& 1#32) + 1#32).toNat % 2 ^ 8 =
-              ((ilit &&& 1#32) + 1#32).toNat % 2 ^ 8 := by
-            simpa [BitVec.toNat_setWidth] using congrArg BitVec.toNat hfk0.symm
-          have ha1 : ((vs.tmp_lits[k0]?.getD 0#32) &&& 1#32).toNat ≤ 1 := by
-            rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
-            omega
-          have ha2 : (ilit &&& 1#32).toNat ≤ 1 := by
-            rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
-            omega
-          rw [BitVec.toNat_add, BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hbit
-          rw [BitVec.toNat_and, BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl,
-            Nat.and_one_is_mod, Nat.and_one_is_mod] at hbit
-          have hk0_eq : (vs.tmp_lits[k0]?.getD 0#32).toNat = ilit.toNat := by omega
+          have hk0_eq : (vs.tmp_lits[k0]?.getD 0#32).toNat = ilit.toNat := by grind
           exact hk0_eq.trans hilit
         · exact hcs.htmp_cov htf u hu'
       htmp_nd := hcs.htmp_nd
@@ -1113,15 +1020,7 @@ public theorem ingest_cs_mark_dup {accCnf : CNF Nat} {F_cur : List (List Nat)}
           have hfk0 := hcs.htaut_f htf k0 hk0
           rw [hdiv0] at hfk0
           have hmod_ne : (vs.tmp_lits[k0]?.getD 0#32).toNat % 2 ≠ ilit.toNat % 2 := by
-            intro hmeq
-            apply hmk_ne
-            rw [hfk0]
-            congr 1
-            have ha : ((vs.tmp_lits[k0]?.getD 0#32) &&& 1#32) = (ilit &&& 1#32) := by
-              apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_and, BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.and_one_is_mod, Nat.and_one_is_mod, hmeq]
-            rw [ha]
+            intro hmeq; apply hmk_ne; rw [hfk0]; grind
           have hl_mod_ne : l0 % 2 ≠ l % 2 := by
             rw [← tumbleLit_mod2 (decide (h0.d.mv.toNat < h0.extend_cap.toNat)) vs.frame_dec l0,
               ← tumbleLit_mod2 (decide (h0.d.mv.toNat < h0.extend_cap.toNat)) vs.frame_dec l,

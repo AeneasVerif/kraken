@@ -255,4 +255,69 @@ theorem hygienic_load_assumption (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
 #eval Lean.collectAxioms ``store_prefers_full_over_contains
 #eval Lean.collectAxioms ``hygienic_load_assumption
 
+-- Record-view projection congruence (`R2` / `CfgEq`) and `ExtraFrame` congruence tests.
+section ViewAndExtraFrameTests
+
+structure TestRec where
+  ptr1 : BitVec 64
+  ptr2 : BitVec 64
+  imm  : BitVec 64
+  mut1 : BitVec 64
+  mut2 : BitVec 64
+
+def TestRec.set_mut1 (r : TestRec) (v : BitVec 64) : TestRec := { r with mut1 := v }
+def TestRec.set_mut2 (r : TestRec) (v : BitVec 64) : TestRec := { r with mut2 := v }
+
+structure TestRecView where
+  ptr1 : BitVec 64
+  ptr2 : BitVec 64
+  imm  : BitVec 64
+
+@[reducible] def TestRec.view (r : TestRec) : TestRecView := ⟨r.ptr1, r.ptr2, r.imm⟩
+abbrev TestRec.ViewEq (r r' : TestRec) : Prop := r'.view = r.view
+
+structure TestFrameRel (r r' : TestRec) : Prop where
+  view : r.ViewEq r'
+  mut2Eq : r'.mut2 = r.mut2
+
+fc_budget 1200 in
+theorem test_view_proj_congr (m : Mem 64) (r1 r2 r3 : TestRec) (v1 v2 : BitVec 64)
+    (R : Mem 64 → Prop)
+    (h12 : TestFrameRel r1 r2)
+    (h23 : r2.ViewEq (r3.set_mut1 v1))
+    (hm : (pt ((r1.set_mut1 v1).set_mut2 v2).ptr1 1 ⋆ pt r1.mut2 2 ⋆ R) m) :
+    (pt r3.ptr1 1 ⋆ pt r2.mut2 2 ⋆ R) m := by
+  framecalc
+
+fc_budget 1200 in
+theorem test_extra_frame_congr (m : Mem 64) (hp : BitVec 64) (r1 r2 : TestRec) (v1 : BitVec 64)
+    (F : BitVec 64 → TestRec → Mem 64 → Prop) (R : Mem 64 → Prop)
+    (h12 : TestFrameRel r1 r2)
+    (hF : ∀ hp a b, TestFrameRel a b → F hp a = F hp b)
+    (hm : (pt r1.ptr1 1 ⋆ F hp (r1.set_mut1 v1) ⋆ R) m) :
+    (pt r2.ptr1 1 ⋆ F hp r2 ⋆ R) m := by
+  framecalc
+
+fc_budget 1200 in
+theorem test_solvePredEq_extra_frame (hp : BitVec 64) (r1 r2 : TestRec) (v1 : BitVec 64)
+    (F : BitVec 64 → TestRec → Mem 64 → Prop) (R : Mem 64 → Prop)
+    (h12 : r1.ViewEq r2)
+    (hF : ∀ hp a b, a.ViewEq b → F hp a = F hp b) :
+    (pt r1.ptr1 1 ⋆ F hp r1 ⋆ R) = (pt r2.ptr1 1 ⋆ F hp (r2.set_mut1 v1) ⋆ R) := by
+  framecalc
+
+#guard_msgs (substring := true) in
+example (m : Mem 64) (hp : BitVec 64) (r1 r2 : TestRec)
+    (F : BitVec 64 → TestRec → Mem 64 → Prop) (R : Mem 64 → Prop)
+    (hF : ∀ hp a b, a.ViewEq b → F hp a = F hp b)
+    (hm : (F hp r1 ⋆ R) m) : (F hp r2 ⋆ R) m := by
+  fail_if_success framecalc
+  exact hm
+
+#eval Lean.collectAxioms ``test_view_proj_congr
+#eval Lean.collectAxioms ``test_extra_frame_congr
+#eval Lean.collectAxioms ``test_solvePredEq_extra_frame
+
+end ViewAndExtraFrameTests
+
 end FCSessionTest

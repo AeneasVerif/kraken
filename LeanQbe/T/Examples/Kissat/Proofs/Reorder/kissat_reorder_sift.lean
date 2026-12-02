@@ -42,12 +42,8 @@ public theorem kissat_reorder_sift_wp (Γ : Env) :
     · ftactic => exact hQ ws m rfl hwb (fun _ _ => rfl) hm
     · ftactic => exact hQ ws m rfl hwb (fun _ _ => rfl) hm
     · ftactic =>
-        have hn_le_cv : n.toNat ≤ h.cur_vars.toNat := by
-          have h1 : ¬h.cur_vars.toNat < n.toNat := by assumption
-          omega
-        have hst_lt : start.toNat < n.toNat := by
-          have h1 : ¬n.toNat ≤ start.toNat := by assumption
-          omega
+        have hn_le_cv : n.toNat ≤ h.cur_vars.toNat := by grind (instances := 0)
+        have hst_lt : start.toNat < n.toNat := by grind (instances := 0)
         let InvB : (BitVec 64 × List (BitVec 32)) → Mem 64 → Prop :=
           fun (_, ws1) m1 =>
             ws1.length = ws.length ∧ WsortBounded ws1 n.toNat h.cur_vars.toNat ∧
@@ -67,13 +63,11 @@ public theorem kissat_reorder_sift_wp (Γ : Env) :
           rw [Blocks.get_here]
           dsimp only [SiftMem] at hm1
           have hch_eq : ((root <<< (1 : Nat)) + 1#64).toNat = 2 * root.toNat + 1 := by
-            have hsh : (root <<< (1 : Nat)).toNat = 2 * root.toNat :=
-              bv64_shl1_toNat (by omega)
-            bv_omega
+            grind (instances := 0)
           have hrch_eq : ((root <<< (1 : Nat)) + 1#64 + 1#64).toNat = 2 * root.toNat + 2 := by
-            bv_omega
+            grind (instances := 0)
           have hroot_ws : root.toNat < ws1.length := by omega
-          have hroot_idx : (root * 4#64).toNat / 4 = root.toNat := by bv_omega
+          have hroot_idx : (root * 4#64).toNat / 4 = root.toNat := by grind (instances := 0)
           have hbv_lt : (ws1[(root * 4#64).toNat / 4]'(by omega)).toNat < h.cur_vars.toNat := by
             simp only [hroot_idx]; exact wb_get hwb1 hroot hroot_ws
           sym =>
@@ -81,11 +75,10 @@ public theorem kissat_reorder_sift_wp (Γ : Env) :
             · ftactic => exact hB ⟨root, ws1⟩ m1 ⟨hlen1, hwb1, hpres1, hm1⟩
             · ftactic =>
                 have hch_lt : ((root <<< (1 : Nat)) + 1#64).toNat < n.toNat := by
-                  have h1 : ¬n.toNat ≤ ((root <<< (1 : Nat)) + 1#64).toNat := by assumption
-                  omega
+                  grind (instances := 0)
                 have hch_ws : ((root <<< (1 : Nat)) + 1#64).toNat < ws1.length := by omega
                 have hch_idx : (((root <<< (1 : Nat)) + 1#64) * 4#64).toNat / 4 =
-                    ((root <<< (1 : Nat)) + 1#64).toNat := by bv_omega
+                    ((root <<< (1 : Nat)) + 1#64).toNat := by grind (instances := 0)
                 have hcv_lt1 :
                     (ws1[(((root <<< (1 : Nat)) + 1#64) * 4#64).toNat / 4]'(by omega)).toNat <
                       h.cur_vars.toNat := by
@@ -117,13 +110,9 @@ public theorem kissat_reorder_sift_wp (Γ : Env) :
                               · ftactic => exact hB ⟨root, ws1⟩ m1 ⟨hlen1, hwb1, hpres1, hm1⟩
                               · ftactic =>
                                   have hne : best2 ≠ root := by assumption
-                                  have hgt : root.toNat < best2.toNat := by
-                                    rcases hy_eq with rfl | rfl | rfl
-                                    · exact absurd rfl hne
-                                    · omega
-                                    · omega
+                                  have hgt : root.toNat < best2.toNat := by grind (instances := 0)
                                   have hbest2_idx : (best2 * 4#64).toNat / 4 = best2.toNat := by
-                                    bv_omega
+                                    grind (instances := 0)
                                   have hws2_len :
                                       ((ws1.set root.toNat bv2).set best2.toNat
                                         (ws1[root.toNat]'hroot_ws)).length = ws.length := by
@@ -144,20 +133,14 @@ public theorem kissat_reorder_sift_wp (Γ : Env) :
                               · ftactic =>
                                   have hrch_lt :
                                       ((root <<< (1 : Nat)) + 1#64 + 1#64).toNat < n.toNat := by
-                                    have hsh : (root <<< (1 : Nat)).toNat = 2 * root.toNat :=
-                                      bv64_shl1_toNat (by omega)
-                                    have h1 :
-                                        ((root <<< (1 : Nat)).toNat + (1 : BitVec 64).toNat +
-                                          (1 : BitVec 64).toNat) % 2 ^ 64 < n.toNat := by assumption
-                                    have h1b : (1 : BitVec 64).toNat = 1 := rfl
-                                    rw [hsh, h1b, Nat.mod_eq_of_lt (by omega)] at h1
-                                    omega
+                                    grind (instances := 0)
                                   have hrch_ws :
                                       ((root <<< (1 : Nat)) + 1#64 + 1#64).toNat < ws1.length := by
                                     omega
                                   have hrch_idx :
                                       (((root <<< (1 : Nat)) + 1#64 + 1#64) * 4#64).toNat / 4 =
-                                        ((root <<< (1 : Nat)) + 1#64 + 1#64).toNat := by bv_omega
+                                        ((root <<< (1 : Nat)) + 1#64 + 1#64).toNat := by
+                                    grind (instances := 0)
                                   have hrv_lt :
                                       (ws1[(((root <<< (1 : Nat)) + 1#64 + 1#64) *
                                         4#64).toNat / 4]'(by omega)).toNat < h.cur_vars.toNat := by

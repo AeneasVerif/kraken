@@ -62,7 +62,7 @@ private def evalLoweredFlatWithHints (I : Isa) (lt : LegalTarget)
           .ok (f.name, h, ([] : List I.Directive), ext, mf.sig, true)
         else
           match Rega.lowerFlatFn I h ext mf with
-          | .ok c => .ok (f.name, h, c, ext, mf.sig, false)
+          | .ok c => .ok (f.name, h, I.postPair c, ext, mf.sig, false)
           | .error e => .error s!"{f.name}: {e}"
   let rec collect :
       List (Task (Except String (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry × Bool))) →

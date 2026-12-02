@@ -47,44 +47,31 @@ private theorem phaseLoopInv_base {cv : Nat} {vals orig : List (BitVec 8)} :
 
 private theorem phaseLoopInv_step_write {cv : Nat} {vals orig cur : List (BitVec 8)}
     {k : BitVec 64} (hi : PhaseLoopInv cv vals orig cur k)
-    (hk : k.toNat < cv) (hcv_lt : cv < 2 ^ 31) (hcv_len : cv ≤ orig.length)
+    (hk : k.toNat < cv) (hcv_lt : cv < 2 ^ 31) (_hcv_len : cv ≤ orig.length)
     (hvals_len : 2 * cv ≤ vals.length)
     (hne : vals[(k <<< 1#64).toNat]?.getD 0#8 ≠ 0#8) :
     PhaseLoopInv cv vals orig
       (cur.set k.toNat (vals[(k <<< 1#64).toNat]?.getD 0#8)) (k + 1#64) := by
-  have hshl : (k <<< 1#64).toNat = 2 * k.toNat := bv64_shl1_toNat (by omega)
-  have hadd : (k + 1#64).toNat = k.toNat + 1 := bv64_add1_toNat (by omega)
-  have hk_cur : k.toNat < cur.length := by rw [hi.len_eq]; omega
-  have h2k_vals : 2 * k.toNat < vals.length := by omega
-  refine ⟨by rw [hadd]; omega, by rw [List.length_set, hi.len_eq], fun i hio => ?_⟩
-  rw [hadd]
+  refine ⟨by grind, by rw [List.length_set, hi.len_eq], fun i hio => ?_⟩
   by_cases hik : i = k.toNat
   · subst hik
-    rw [List.getElem?_set_self hk_cur, hshl]
-    have hne' : vals[2 * k.toNat]?.getD 0#8 ≠ 0#8 := by rwa [hshl] at hne
-    have hk_lt : k.toNat < k.toNat + 1 := Nat.lt_succ_self _
-    rw [ite_eq_left]
-    · rw [list_getD_eq_getElem h2k_vals, List.getElem?_eq_getElem h2k_vals]
-    · exact ⟨hk_lt, hne'⟩
+    have hk_cur : k.toNat < cur.length := by rw [hi.len_eq]; omega
+    rw [List.getElem?_set_self hk_cur]
+    have : vals[(k <<< 1#64).toNat]?.getD 0#8 = vals[2 * k.toNat]?.getD 0#8 := by grind
+    have : 2 * k.toNat < vals.length := by omega
+    grind [List.getElem?_eq_getElem, list_getD_eq_getElem]
   · rw [List.getElem?_set_ne (Ne.symm hik), hi.entries i hio]
-    have hiff : i < k.toNat + 1 ↔ i < k.toNat := by omega
-    simp only [hiff]
+    grind
 
 private theorem phaseLoopInv_step_skip {cv : Nat} {vals orig cur : List (BitVec 8)}
     {k : BitVec 64} (hi : PhaseLoopInv cv vals orig cur k)
     (hk : k.toNat < cv) (hcv_lt : cv < 2 ^ 31)
     (hz : vals[(k <<< 1#64).toNat]?.getD 0#8 = 0#8) :
     PhaseLoopInv cv vals orig cur (k + 1#64) := by
-  have hshl : (k <<< 1#64).toNat = 2 * k.toNat := bv64_shl1_toNat (by omega)
-  have hadd : (k + 1#64).toNat = k.toNat + 1 := bv64_add1_toNat (by omega)
-  refine ⟨by rw [hadd]; omega, hi.len_eq, fun i hio => ?_⟩
-  rw [hadd, hi.entries i hio]
-  by_cases hik : i = k.toNat
-  · subst hik
-    have hz' : vals[2 * k.toNat]?.getD 0#8 = 0#8 := by rwa [hshl] at hz
-    simp [hz']
-  · have hiff : i < k.toNat + 1 ↔ i < k.toNat := by omega
-    simp [hiff]
+  refine ⟨by grind, hi.len_eq, fun i hio => ?_⟩
+  rw [hi.entries i hio]
+  have : vals[(k <<< 1#64).toNat]?.getD 0#8 = vals[2 * k.toNat]?.getD 0#8 := by grind
+  grind
 
 private theorem phaseLoopInv_finish {cv : Nat} {vals orig cur : List (BitVec 8)}
     {k : BitVec 64} (hi : PhaseLoopInv cv vals orig cur k) (hge : cv ≤ k.toNat) :
@@ -106,24 +93,6 @@ private theorem best_tgt (h : FullHdr) (x : BitVec 64) :
     (h.set_target_assigned x).best_assigned = h.best_assigned := by cases h; rfl
 private theorem cfg_bst (h : FullHdr) (x : BitVec 64) : (h.set_best_assigned x).cfg = h.cfg := by
   cases h; rfl
-
-private theorem bv8_signExtend32_eq_zero {x : BitVec 8}
-    (h : BitVec.signExtend 32 x = 0#32) : x = 0#8 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have h1 := congrArg (fun b => b.getLsbD i) h
-  simp only [BitVec.getLsbD_signExtend, BitVec.getLsbD_zero] at h1
-  simp only [hi, show i < 32 from by omega, decide_true, Bool.true_and, ↓reduceIte] at h1
-  rw [BitVec.getLsbD_zero]
-  exact h1
-
-private theorem list_getElem_congr8 {xs : List (BitVec 8)} {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) (hij : i = j) : xs[i] = xs[j] := by
-  subst hij; rfl
-
-private theorem bv64_shl1_nat_div1 (k : BitVec 64) :
-    (k <<< (1 : Nat)).toNat / 1 = (k <<< 1#64).toNat := by
-  simp [BitVec.toNat_shiftLeft]
 
 private theorem savePhasesMem_split {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals ptgt pbst : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -264,18 +233,13 @@ public theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
                                         have hk_len : st1.k.toNat < st1.cur.length := by
                                           rw [st1.inv.len_eq]; omega
                                         have hk2_lt : (st1.k <<< 1#64).toNat < vals.length := by
-                                          rw [bv64_shl1_toNat (by omega)]; omega
-                                        have hshl_nat :
-                                            (st1.k <<< (1 : Nat)).toNat / 1 =
-                                              (st1.k <<< 1#64).toNat :=
-                                          bv64_shl1_nat_div1 st1.k
+                                          grind
                                         have hk2_nat :
                                             (st1.k <<< (1 : Nat)).toNat / 1 < vals.length := by
-                                          rw [hshl_nat]; exact hk2_lt
+                                          grind
                                         have hget_eq :
                                             vals[(st1.k <<< (1 : Nat)).toNat / 1] =
-                                              vals[(st1.k <<< 1#64).toNat] :=
-                                          list_getElem_congr8 hk2_nat hk2_lt hshl_nat
+                                              vals[(st1.k <<< 1#64).toNat] := by grind
                                         refine wp_join_group (ts := []) (fun _ m_in =>
                                           ∃ cur' : List (BitVec 8),
                                             PhaseLoopInv h.cur_vars.toNat vals pbst cur'
@@ -288,8 +252,7 @@ public theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
                                         · rintro _ ⟨⟩ m_in ⟨cur', hinv', hm_in⟩
                                           rw [Blocks.get_here]
                                           have hdec : h.cur_vars.toNat - (st1.k + 1#64).toNat <
-                                              h.cur_vars.toNat - st1.k.toNat := by
-                                            rw [bv64_add1_toNat (by omega)]; omega
+                                              h.cur_vars.toNat - st1.k.toNat := by grind
                                           sym =>
                                             fsteps_nogrp
                                             · ftactic =>
@@ -303,7 +266,7 @@ public theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
                                                 have hne0 : vals[(st1.k <<< 1#64).toNat]?.getD 0#8 ≠
                                                     0#8 := by
                                                   rw [list_getD_eq_getElem hk2_lt, ← hget_eq]
-                                                  intro hb; apply hc; rw [hb]; rfl
+                                                  grind
                                                 have hinv' := phaseLoopInv_step_write st1.inv hk_lt
                                                   hcv_lt hpbst_len hvals_len hne0
                                                 rw [pk_h, Nat.div_one, hget_eq] at hm_w
@@ -313,7 +276,7 @@ public theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
                                                 have hz0 : vals[(st1.k <<< 1#64).toNat]?.getD 0#8 =
                                                     0#8 := by
                                                   rw [list_getD_eq_getElem hk2_lt, ← hget_eq]
-                                                  exact bv8_signExtend32_eq_zero hc
+                                                  grind
                                                 exact ⟨st1.cur,
                                                   phaseLoopInv_step_skip st1.inv hk_lt hcv_lt hz0,
                                                   hmw1⟩
@@ -358,19 +321,12 @@ public theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
                                 have hk_lt : st1.k.toNat < h.cur_vars.toNat := hc
                                 have hk_len : st1.k.toNat < st1.cur.length := by
                                   rw [st1.inv.len_eq]; omega
-                                have hk2_lt : (st1.k <<< 1#64).toNat < vals.length := by
-                                  rw [bv64_shl1_toNat (by omega)]; omega
-                                have hshl_nat :
-                                    (st1.k <<< (1 : Nat)).toNat / 1 =
-                                      (st1.k <<< 1#64).toNat :=
-                                  bv64_shl1_nat_div1 st1.k
-                                have hk2_nat :
-                                    (st1.k <<< (1 : Nat)).toNat / 1 < vals.length := by
-                                  rw [hshl_nat]; exact hk2_lt
+                                have hk2_lt : (st1.k <<< 1#64).toNat < vals.length := by grind
+                                have hk2_nat : (st1.k <<< (1 : Nat)).toNat / 1 < vals.length := by
+                                  grind
                                 have hget_eq :
                                     vals[(st1.k <<< (1 : Nat)).toNat / 1] =
-                                      vals[(st1.k <<< 1#64).toNat] :=
-                                  list_getElem_congr8 hk2_nat hk2_lt hshl_nat
+                                      vals[(st1.k <<< 1#64).toNat] := by grind
                                 refine wp_join_group (ts := []) (fun _ m_in =>
                                   ∃ cur' : List (BitVec 8),
                                     PhaseLoopInv h.cur_vars.toNat vals ptgt cur'
@@ -382,8 +338,7 @@ public theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
                                 · rintro _ ⟨⟩ m_in ⟨cur', hinv', hm_in⟩
                                   rw [Blocks.get_here]
                                   have hdec : h.cur_vars.toNat - (st1.k + 1#64).toNat <
-                                      h.cur_vars.toNat - st1.k.toNat := by
-                                    rw [bv64_add1_toNat (by omega)]; omega
+                                      h.cur_vars.toNat - st1.k.toNat := by grind
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
@@ -395,8 +350,7 @@ public theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
                                         rename_i _ pk pk_h _ hm_w
                                         have hne0 : vals[(st1.k <<< 1#64).toNat]?.getD 0#8 ≠
                                             0#8 := by
-                                          rw [list_getD_eq_getElem hk2_lt, ← hget_eq]
-                                          intro hb; apply hc; rw [hb]; rfl
+                                          rw [list_getD_eq_getElem hk2_lt, ← hget_eq]; grind
                                         have hinv' := phaseLoopInv_step_write st1.inv hk_lt
                                           hcv_lt hptgt_len hvals_len hne0
                                         rw [pk_h, Nat.div_one, hget_eq] at hm_w
@@ -405,8 +359,7 @@ public theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
                                     · ftactic =>
                                         have hz0 : vals[(st1.k <<< 1#64).toNat]?.getD 0#8 =
                                             0#8 := by
-                                          rw [list_getD_eq_getElem hk2_lt, ← hget_eq]
-                                          exact bv8_signExtend32_eq_zero hc
+                                          rw [list_getD_eq_getElem hk2_lt, ← hget_eq]; grind
                                         exact ⟨st1.cur,
                                           phaseLoopInv_step_skip st1.inv hk_lt hcv_lt hz0, hmw1⟩
                             · ftactic =>

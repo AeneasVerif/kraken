@@ -59,17 +59,7 @@ public theorem extSet64List_getElem?_of_ne {gu : List (BitVec 32)} {idx j : Nat}
 public theorem extSet64List_getElem_self {gu : List (BitVec 32)} {idx : Nat} {val : BitVec 64}
     (hidx : idx + 1 < gu.length) :
     extGet64Val (extSet64List gu idx val) idx = val := by
-  unfold extGet64Val extSet64List
-  have hlen1 : idx < (gu.set idx (val.setWidth 32)).length := by simp; omega
-  have h1 : ((gu.set idx (val.setWidth 32)).set (idx + 1) ((val >>> 32).setWidth 32))[idx]? =
-      some (val.setWidth 32) := by
-    rw [List.getElem?_set_ne (by omega)]
-    rw [List.getElem?_set_self (by omega)]
-  have h2 : ((gu.set idx (val.setWidth 32)).set (idx + 1)
-      ((val >>> 32).setWidth 32))[idx + 1]? = some ((val >>> 32).setWidth 32) := by
-    rw [List.getElem?_set_self]
-    simp; exact hidx
-  simp [h1, h2, u64Of32Pair_split]
+  unfold extGet64Val extSet64List; grind [u64Of32Pair_split]
 
 public theorem extGet64Val_eq_of_eq {gu gu' : List (BitVec 32)} {idx : Nat}
     (h0 : gu'[idx]? = gu[idx]?) (h1 : gu'[idx + 1]? = gu[idx + 1]?) :
@@ -101,13 +91,7 @@ public theorem modeStateInitOk_extSet64_self {gu : List (BitVec 32)}
 public theorem modeStateInitOk_extSet64_ge38 {gu : List (BitVec 32)} {idx : Nat}
     {val : BitVec 64} (hok : ModeStateInitOk gu) (hidx : 38 ≤ idx) :
     ModeStateInitOk (extSet64List gu idx val) := by
-  refine ⟨extSet64List_length hok.1, ?_⟩
-  have h0 : (extSet64List gu idx val)[guMagicIdx]? = gu[guMagicIdx]? :=
-    extSet64List_getElem?_of_ne (by simp [guMagicIdx]; omega) (by simp [guMagicIdx]; omega)
-  have h1 : (extSet64List gu idx val)[guMagicIdx + 1]? = gu[guMagicIdx + 1]? :=
-    extSet64List_getElem?_of_ne (by simp [guMagicIdx]; omega) (by simp [guMagicIdx]; omega)
-  rw [extGet64Val_eq_of_eq h0 h1]
-  exact hok.2
+  have := hok.2; grind [ModeStateInitOk, extGet64Val, extSet64List, guMagicIdx]
 
 /-- Abstract extra-frame variant of `extGet64Spec` parameterized by
 `(Inv : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop)`. -/

@@ -237,7 +237,7 @@ theorem audit_abi_link (T : Target) {h : T.mach.Host} (Γ : Env)
 
 /-! ## 4. End-to-End Function & Acyclic Module Compilation -/
 
-theorem audit_compile_fn (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+theorem audit_compile_fn (T : Target) [PostPairOk T] (host : T.mach.Host) (lt : LegalTarget)
     (M : Module) (hnd : M.namesNodup) {f : Fn} (hf : f ∈ M.fns)
     (hints : T.toIsa.Hints) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
     {code : List T.Directive} {k₀ : Nat}
@@ -262,7 +262,7 @@ theorem audit_compile_fn (T : Target) (host : T.mach.Host) (lt : LegalTarget)
         (Nat.add_le_add_right (Nat.add_le_add_right (Rega.effFrame_le _ _ _) _) _) p.2⟩)
     hex
 
-theorem audit_compile_mod (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+theorem audit_compile_mod (T : Target) [PostPairOk T] (host : T.mach.Host) (lt : LegalTarget)
     (M : Module) (Γ : Env) (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (hints : List T.toIsa.Hints) (code : List T.Directive) (bounds : List (Sym × Nat))
     (k₀ : Nat)
@@ -299,7 +299,7 @@ theorem audit_mod_append {I : Isa} {lt : LegalTarget} {raBytes : Nat}
       .ok (code₁ ++ code₂, bounds₁ ++ bounds₂) :=
   compileModule_append h₁ h₂ hnd hsig
 
-theorem audit_link_two {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+theorem audit_link_two {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     (hcl : Rega.LabelClean T.toIsa)
     {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {fs₁ : List Fn} {hints₁ : List T.toIsa.Hints} {maxB₁ : Nat}
@@ -324,7 +324,7 @@ theorem audit_link_two {T : Target} {L : TargetLayout T} {lt : LegalTarget}
         ((linkCompiled L hcl M₁ M₂ hchk).bound f.name) nX :=
   linkCompiled_fnSpec hcl M₁ M₂ hchk mod hfs Γ hacyc hwf hsupp hwp hext hext_uniq hf
 
-theorem audit_link_list {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+theorem audit_link_list {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     (hcl : Rega.LabelClean T.toIsa) {exits : List Sym} {nX : Nat}
     (ext₀ : List (SigEntry × Nat)) (chunks : List (CompiledChunk T lt exits nX))
     (hchk : checkLinkList L ext₀ chunks = true)
@@ -361,7 +361,7 @@ theorem audit_rec_unfold {Γrec : Nat → Env} {Γext : Env} {M : Module}
       Env.unfoldRecAt M Γext k fn.name fn.as fn.rs xs m Q X :=
   Env.sound_rec_unfold hM
 
-theorem audit_compile_rec (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+theorem audit_compile_rec (T : Target) [PostPairOk T] (host : T.mach.Host) (lt : LegalTarget)
     (mod : Module) (Γrec : Nat → Env) (Γext : Env)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX fuel maxBound : Nat)
     (hints : List T.toIsa.Hints) (code : List T.Directive) (baseBound stepBound k₀ : Nat)
@@ -387,7 +387,7 @@ theorem audit_compile_rec (T : Target) (host : T.mach.Host) (lt : LegalTarget)
   compileRec_sound T host lt mod Γrec Γext extCallees exits nX fuel maxBound hints
     code baseBound stepBound k₀ hcm hc hu hcyc hwf hsupp hrec hext hext_uniq hexits
 
-theorem audit_link_rec {T : Target} {lt : LegalTarget}
+theorem audit_link_rec {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -442,7 +442,7 @@ theorem audit_scc_acyclic {M : Module} (h : M.checkAcyclic = true) :
     checkSccOrder (M.fns.map fun f => [f]) (M.externs.map Extern.sig) M.exits = true :=
   checkSccOrder_of_acyclic h
 
-theorem audit_link_scc {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem audit_link_scc {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -465,7 +465,8 @@ theorem audit_link_scc {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTar
         (M.baseBound + idx.depth i * M.stepBound) nX :=
   link_scc_compiled idx M mod hfs h Γrec Γext k₀ hc hu hM hsupp hext hext_uniq hexits i hbound hra
 
-theorem audit_scc_export_host {ι : Type} (idx : RecIdx ι) {T : Target} {lt : LegalTarget}
+theorem audit_scc_export_host {ι : Type} (idx : RecIdx ι) {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -479,7 +480,7 @@ theorem audit_scc_export_host {ι : Type} (idx : RecIdx ι) {T : Target} {lt : L
         (M.baseBound + fuel * M.stepBound) nX :=
   link_scc_export_host idx M mod hfs Γrec Γext hM hsupp
 
-theorem audit_link_rec_of_scc {T : Target} {lt : LegalTarget}
+theorem audit_link_rec_of_scc {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -515,7 +516,7 @@ theorem audit_scc_le_unfold {ι : Type} {idx : RecIdx ι} {Γrec : ι → Env} {
       (Env.unfoldRecAt M Γext (idx.depth i)) :=
   moduleSccOk_le_unfoldRecAt hM
 
-theorem audit_link_scc_static {T : Target} {lt : LegalTarget}
+theorem audit_link_scc_static {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)

@@ -491,9 +491,7 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
   let ot := w0 &&& 0x7FFFFFFF#32
   have hot_rp : ot.toNat < vs1.repr.length := by rw [hrpl1]; dsimp only [ot]; omega
   have hot_lm : ot.toNat < vs1.lit_mark.length := by rw [hlml1]; dsimp only [ot]; omega
-  have hot_zext : (BitVec.setWidth 64 ot).toNat = ot.toNat := FC.bv32_setWidth64_toNat ot
-  have hot_div : (BitVec.setWidth 64 ot * 4#64).toNat / 4 = ot.toNat := by
-    rw [bv64_mul4_div4 _ (by rw [hot_zext]; omega), hot_zext]
+  have hot_div : (BitVec.setWidth 64 ot * 4#64).toNat / 4 = ot.toNat := by grind
   let rot := vs1.repr[ot.toNat]'hot_rp
   have hrot_get : vs1.repr[ot.toNat]?.getD 0#32 = rot := by
     rw [List.getElem?_eq_getElem hot_rp, Option.getD_some]
@@ -1105,21 +1103,11 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                 rw [← hwc1]; exact ht.len .watch_stk (by decide)
               have hwvl3 : vs3.watch_vec.length = 4 * h_out.max_vars.toNat := by
                 rw [← hmv1]; exact ht.len .watch_vec (by decide)
-              have h2l_toNat : (l <<< (1 : Nat)).toNat = 2 * l.toNat :=
-                rb_u64_shl1_toNat l (by omega)
-              have h2l1_toNat : ((l <<< (1 : Nat)) + 1#64).toNat = 2 * l.toNat + 1 := by
-                rw [BitVec.toNat_add, h2l_toNat, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
               have h2l1_div :
-                  (((l <<< (1 : Nat)) + 1#64) * 4#64).toNat / 4 = 2 * l.toNat + 1 := by
-                rw [bv64_mul4_div4 _ (by rw [h2l1_toNat]; omega), h2l1_toNat]
+                  (((l <<< (1 : Nat)) + 1#64) * 4#64).toNat / 4 = 2 * l.toNat + 1 := by grind
               have hqoff_bv :
-                  BitVec.setWidth 32 (q - off_bv) = BitVec.ofNat 32 (q.toNat - off) := by
-                apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_setWidth, BitVec.toNat_sub, BitVec.toNat_ofNat, hoff_bv]
-                have hq_lt32 : q.toNat < 2 ^ 32 := by omega
-                have hsub : (2 ^ 64 - off + q.toNat) % 2 ^ 64 = q.toNat - off := by omega
-                rw [hsub, Nat.mod_eq_of_lt (by omega)]
+                  BitVec.setWidth 32 (q - off_bv) = BitVec.ofNat 32 (q.toNat - off) :=
+                BitVec.eq_of_toNat_eq (by grind)
               rw [Blocks.get_here]; dsimp only
               sym =>
                 fsteps_nogrp

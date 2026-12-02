@@ -13,14 +13,9 @@ LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.isEven_4_arm64_nonva
 LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.tracer_arm64_nonvacuous
 LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.arm64DecodeRel_def
 LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.codeImageRefinesHost_def
-LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.jitCodeLoaded_def
-LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.jitExecSpec_def
 LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.loweredInsnSize_eq_four
 LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.linkedCert_assembled_sound
 LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.linkedCert_assembled_sound_src
-LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.jitImage_linkedCert_sound
-LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.jitImage_linkedCert_sound_src
-LeanQbe.Claims.Arm64.AsmAndJit LeanQbe.Claims.Arm64.AsmAndJit.jitImage_ofObj_linkedCert_sound_src
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.armFnSpec_def
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.armExit_def
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_def

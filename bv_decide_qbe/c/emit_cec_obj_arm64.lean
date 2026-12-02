@@ -1,7 +1,6 @@
 module
 
-public import LeanQbe.T.Main
-public import LeanQbe.T.Driver
+public import EmitCommon
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Arm64.Asm.Lower
 public import LeanQbe.T.Arm64.Asm.EmitElf
@@ -22,21 +21,14 @@ public def main (args : List String) : IO Unit := do
   let kFns := LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData.fns
   let kHints := LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData.hints
   let cFns := LeanQbe.T.Examples.Cec.Src.Module.cecCoreFns
-  let (kDirs, _) ← match LeanQbe.T.compileModule
-      LeanQbe.T.Arm64.armIsa LeanQbe.T.Arm64.armLegalTarget 0 [] [] 0 kFns kHints with
-    | .ok res => pure res
-    | .error e => throw (IO.userError s!"arm64 cec kFns compileModule failed: {e}")
+  let kDirs ← EmitCommon.compileModDirs
+    LeanQbe.T.Arm64.armIsa LeanQbe.T.Arm64.armLegalTarget 0 [] kFns kHints "arm64 cec kFns"
   let cDirs ← match LeanQbe.T.Driver.compileFns
       LeanQbe.T.Arm64.armIsa LeanQbe.T.Arm64.armLegalTarget cFns with
     | .ok res => pure res
     | .error e => throw (IO.userError s!"arm64 cec cFns compileFns failed: {e}")
   let globals := (kFns ++ cFns).map (·.name)
-  let lm ← match LeanQbe.T.Arm64.Asm.lowerDirectives globals (kDirs ++ cDirs) false true with
-    | .ok lm => pure lm
-    | .error e => throw (IO.userError s!"arm64 cec lowerDirectives failed: {e}")
-  if !lm.relocs.isEmpty then
-    throw (IO.userError s!"arm64 cec expected 0 relocations, got {lm.relocs.length}")
-  let elf ← match LeanQbe.T.Arm64.Asm.emitElf64 lm (some cecExports) with
-    | .ok bytes => pure bytes
-    | .error e => throw (IO.userError s!"arm64 cec emitElf64 failed: {e}")
-  IO.FS.writeBinFile outPath elf
+  EmitCommon.emitElfFile "arm64 cec" outPath
+    (LeanQbe.T.Arm64.Asm.lowerDirectives globals (kDirs ++ cDirs) false true)
+    (·.relocs) EmitCommon.expectNoRelocs
+    (LeanQbe.T.Arm64.Asm.emitElf64 · (some cecExports))

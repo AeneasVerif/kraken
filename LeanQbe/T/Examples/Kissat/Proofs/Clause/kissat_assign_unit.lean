@@ -207,7 +207,6 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
     have hcv1_le : h1.cur_vars.toNat ≤ h1.max_vars.toNat := by
       rw [hst.2.2.1, hst.2.1]; exact hok.cur_vars_le
     have hmv1_29 : h1.max_vars.toNat < 2 ^ 29 := by unfold dimacsBound at hmv1_lt; omega
-    have hlit_shr : (lit >>> (1 : Nat)).toNat = lit.toNat / 2 := bv32_lshr_1 lit
     rw [ArrSet.carve (h := h1) (as := assignUnitArrs) (vs := vs1) [.values]
       (by decide) assignUnitArrs_nodup (by decide)] at hm1
     dsimp only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom] at hm1
@@ -225,38 +224,15 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hc_ge : h1.cur_vars.toNat ≤ (lit >>> (1 : Nat)).toNat % 2 ^ 64 := by assumption
-          rw [hlit_shr, Nat.mod_eq_of_lt (by omega)] at hc_ge
-          exact hOob h1 vs1 m1 hst (by omega) (hpack m1 h1 rfl hm1)
+          exact hOob h1 vs1 m1 hst (by grind) (hpack m1 h1 rfl hm1)
       · ftactic =>
-          have hnc : ¬ h1.cur_vars.toNat ≤ (lit >>> (1 : Nat)).toNat % 2 ^ 64 := by assumption
-          rw [hlit_shr, Nat.mod_eq_of_lt (by omega)] at hnc
-          have hlt_cv : lit.toNat < 2 * h1.cur_vars.toNat := by omega
+          have hlt_cv : lit.toNat < 2 * h1.cur_vars.toNat := by grind
           have hdom := htr1.vals_domain lit.toNat hlt_cv
-          have hget : vs1.values[lit.toNat]?.getD 0#8 = vs1.values[lit.toNat]'(by omega) := by
-            rw [List.getElem?_eq_getElem (by omega)]; rfl
-          have hsgt0 : (0#32 : BitVec 32).slt
-              (BitVec.signExtend 32 (vs1.values[lit.toNat]'(by omega))) = true := by
-            assumption
-          have hsgt : (0#32 : BitVec 32).slt
-              ((vs1.values[lit.toNat]?.getD 0#8).signExtend 32) = true := by
-            rw [hget]; exact hsgt0
-          exact hTrue h1 vs1 m1 hst hlt_cv ((bv8_sext32_sgt0_iff hdom).mp hsgt)
-            (hpack m1 h1 rfl hm1)
+          exact hTrue h1 vs1 m1 hst hlt_cv (by grind) (hpack m1 h1 rfl hm1)
       · ftactic =>
-          have hlt1 : ¬ h1.cur_vars.toNat ≤ (lit >>> (1 : Nat)).toNat % 2 ^ 64 := by assumption
-          rw [hlit_shr, Nat.mod_eq_of_lt (by omega)] at hlt1
-          have hlt_cv : lit.toNat < 2 * h1.cur_vars.toNat := by omega
+          have hlt_cv : lit.toNat < 2 * h1.cur_vars.toNat := by grind
           have hdom := htr1.vals_domain lit.toNat hlt_cv
-          have hget : vs1.values[lit.toNat]?.getD 0#8 = vs1.values[lit.toNat]'(by omega) := by
-            rw [List.getElem?_eq_getElem (by omega)]; rfl
-          have hslt0 :
-              (BitVec.signExtend 32 (vs1.values[lit.toNat]'(by omega))).slt 0#32 = true := by
-            assumption
-          have hslt' : ((vs1.values[lit.toNat]?.getD 0#8).signExtend 32).slt 0#32 = true := by
-            rw [hget]; exact hslt0
-          have hff : vs1.values[lit.toNat]?.getD 0#8 = 0xFF#8 :=
-            (bv8_sext32_slt0_iff hdom).mp hslt'
+          have hff : vs1.values[lit.toNat]?.getD 0#8 = 0xFF#8 := by grind
           have huns : (cnfOfClauses F_cur).Unsat :=
             clauseTrailOk_unit_conflict_unsat htr1 hst.2.2.2.1 hlt_cv hff
               (hent (hst.2.2.1 ▸ hlt_cv))
@@ -264,25 +240,9 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
           exact hFalse h1 vs1 m1' hst hlt_cv hff huns
             (hpack m1' (h1.set_inconsistent 1#64) rfl hm1')
       · ftactic =>
-          have hlt1 : ¬ h1.cur_vars.toNat ≤ (lit >>> (1 : Nat)).toNat % 2 ^ 64 := by assumption
-          rw [hlit_shr, Nat.mod_eq_of_lt (by omega)] at hlt1
-          have hlt_cv : lit.toNat < 2 * h1.cur_vars.toNat := by omega
+          have hlt_cv : lit.toNat < 2 * h1.cur_vars.toNat := by grind
           have hdom := htr1.vals_domain lit.toNat hlt_cv
-          have hget : vs1.values[lit.toNat]?.getD 0#8 = vs1.values[lit.toNat]'(by omega) := by
-            rw [List.getElem?_eq_getElem (by omega)]; rfl
-          have hnsgt0 : (0#32 : BitVec 32).slt
-              (BitVec.signExtend 32 (vs1.values[lit.toNat]'(by omega))) = false := by
-            assumption
-          have hnslt0 :
-              (BitVec.signExtend 32 (vs1.values[lit.toNat]'(by omega))).slt 0#32 = false := by
-            assumption
-          have hnsgt' : ¬ ((0#32 : BitVec 32).slt
-              ((vs1.values[lit.toNat]?.getD 0#8).signExtend 32) = true) := by
-            rw [hget, hnsgt0]; decide
-          have hnslt' : ¬ (((vs1.values[lit.toNat]?.getD 0#8).signExtend 32).slt 0#32 = true) := by
-            rw [hget, hnslt0]; decide
-          have hz : vs1.values[lit.toNat]?.getD 0#8 = 0#8 :=
-            bv8_dom_zero_of_not_pos_neg hdom hnsgt' hnslt'
+          have hz : vs1.values[lit.toNat]?.getD 0#8 = 0#8 := by grind
           have hte_lt : h1.trail_end.toNat < h1.cur_vars.toNat :=
             clauseTrailOk_trail_end_lt_of_unassigned htr1 hlt_cv hz
           c0_hcall hAssign
@@ -297,8 +257,7 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hgt : (0#64 : BitVec 64).toNat < h.cur_level.toNat := by assumption
-          have hne : h.cur_level ≠ 0#64 := fun h0 => by rw [h0] at hgt; simp at hgt
+          have hne : h.cur_level ≠ 0#64 := by grind
           c0_hcall hBt
           refine ⟨h, vs, R, hok.max_vars_lt, hok.cur_vars_le, hok.trail_end_le, hok.propagated_le,
             hok.cur_level_lt, hok.arr_lens, hW0, rfl,
@@ -315,9 +274,7 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
             fsteps_nogrp
             ftactic => exact ⟨h1, vs1, hst, by simpa only [FullHdr.At] using hm1⟩
       · ftactic =>
-          have hn : ¬ (0#64 : BitVec 64).toNat < h.cur_level.toNat := by assumption
-          have h0n : (0#64 : BitVec 64).toNat = 0 := rfl
-          have h0 : h.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by rw [h0n] at hn; omega)
+          have h0 : h.cur_level = 0#64 := by grind
           exact ⟨h, vs, ⟨rfl, rfl, rfl, h0, hok.trail_end_le, hok.propagated_le,
             hok.arr_lens, hW0, fun _ _ => rfl, fun _ => ⟨rfl, rfl⟩,
             fun hne => absurd h0 hne⟩, hm⟩
@@ -435,9 +392,7 @@ public theorem kissat_assign_unit_wp (Γ : Env)
       hst.2.1 ▸ hst.2.2.1 ▸ hok.cur_vars_le
     have hmv1_29 : h1.max_vars.toNat < 2 ^ 29 := by unfold dimacsBound at hmv1_lt; omega
     have hte2 : h2.trail_end.toNat = h1.trail_end.toNat + 1 := by
-      change (h1.trail_end + 1#64).toNat = h1.trail_end.toNat + 1
-      have h1n : (1#64 : BitVec 64).toNat = 1 := rfl
-      rw [BitVec.toNat_add, h1n, Nat.mod_eq_of_lt (by omega)]
+      change (h1.trail_end + 1#64).toNat = h1.trail_end.toNat + 1; grind
     have htr2 : ClauseTrailOk F0 F_cur h2 vs2 :=
       clauseTrailOk_assignLvl0 htr1 hmv1_lt hcv1_le hst.2.2.2.1
         (hst.2.2.2.2.2.2.1 .values (by decide)) (hst.2.2.2.2.2.2.1 .level (by decide))

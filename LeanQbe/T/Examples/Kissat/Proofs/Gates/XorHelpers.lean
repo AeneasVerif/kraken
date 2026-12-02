@@ -330,9 +330,7 @@ public theorem m7_xor_clean_lm_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
       fsteps_nogrp
       · ftactic => (
           have hci_lt : ci.toNat < k.toNat := by assumption
-          have h1092_eq : (1092#32 + ci).toNat = 1092 + ci.toNat := by
-            rw [BitVec.toNat_add, show (1092#32 : BitVec 32).toNat = 1092 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
+          have h1092_eq : (1092#32 + ci).toNat = 1092 + ci.toNat := by grind
           have h1092_sc : (1092#32 + ci).toNat < scr.length := by omega
           let l := scr[(1092#32 + ci).toNat]'h1092_sc
           have hl_orig : l = scr[1092 + ci.toNat]?.getD 0#32 := by
@@ -340,9 +338,7 @@ public theorem m7_xor_clean_lm_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
             exact getElem_congr h1092_eq h1092_sc (by omega)
           have hl_lt : l.toNat < 2 * nv := by rw [hl_orig]; exact hrec ci.toNat hci_lt
           have hl1_lt : (l ^^^ 1#32).toNat < 2 * nv := xor1_lt l hl_lt
-          have hci1 : (ci + 1#32).toNat = ci.toNat + 1 := by
-            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
+          have hci1 : (ci + 1#32).toNat = ci.toNat + 1 := by grind
           dsimp only [l] at hl_lt hl1_lt
           sym =>
             fsteps
@@ -399,6 +395,7 @@ public theorem m7_xor_commit_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
           array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (ok, ()) m' := Or.inr hQ
   clear hQ
+  have _ := hk1
   have hneed_le : (1#32 <<< k).toNat ≤ 16 := by
     change (1#32 <<< k.toNat).toNat ≤ 16
     have hpow : 2 ^ k.toNat ≤ 2 ^ 4 := Nat.pow_le_pow_right (by omega) hk4
@@ -421,14 +418,9 @@ public theorem m7_xor_commit_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
         sym =>
           fsteps_nogrp
           · ftactic => (
-              have hp_lt : p.toNat < (1#32 <<< k).toNat := by
-                have hc' : p.toNat < (1#32 <<< (k.toNat % 32)).toNat := by assumption
-                change p.toNat < (1#32 <<< k.toNat).toNat
-                rwa [Nat.mod_eq_of_lt (by omega)] at hc'
+              have hp_lt : p.toNat < (1#32 <<< k).toNat := by grind
               have hp16 : p.toNat < 16 := by omega
-              have hp1 : (p + 1#32).toNat = p.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
+              have hp1 : (p + 1#32).toNat = p.toNat + 1 := by grind
               refine wp_join_group (ts := [])
                 (fun _ m72 => ∃ scr_d : List (BitVec 32),
                   ScrFrame scr_in scr_d 1024 1056 ∧
@@ -461,9 +453,7 @@ public theorem m7_xor_commit_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
                             assumption
                           rwa [Nat.mod_eq_of_lt (by omega)] at hc'
                         have hnm_bit := m7_bit_test_imp fullNmask p hp16 hnm_b
-                        have h1076_eq : (1076#32 + p).toNat = 1076 + p.toNat := by
-                          rw [BitVec.toNat_add, show (1076#32 : BitVec 32).toNat = 1076 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
+                        have h1076_eq : (1076#32 + p).toNat = 1076 + p.toNat := by grind
                         have h1076_sc : (1076#32 + p).toNat < scr_d.length := by omega
                         let idx := scr_d[(1076#32 + p).toNat]'h1076_sc
                         have hidx_orig : idx = scr_in[1076 + p.toNat]?.getD 0#32 := by
@@ -493,9 +483,7 @@ public theorem m7_xor_commit_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
                           assumption
                         rwa [Nat.mod_eq_of_lt (by omega)] at hc'
                       have hpm_bit := m7_bit_test_imp fullPmask p hp16 hpm_b
-                      have h1060_eq : (1060#32 + p).toNat = 1060 + p.toNat := by
-                        rw [BitVec.toNat_add, show (1060#32 : BitVec 32).toNat = 1060 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
+                      have h1060_eq : (1060#32 + p).toNat = 1060 + p.toNat := by grind
                       have h1060_sc : (1060#32 + p).toNat < scr_c.length := by omega
                       let idx := scr_c[(1060#32 + p).toNat]'h1060_sc
                       have hidx_orig : idx = scr_in[1060 + p.toNat]?.getD 0#32 := by
@@ -571,9 +559,7 @@ public theorem m7_xor_neg_scan_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
       fsteps_nogrp
       · ftactic => (
           have hj2_lt : j2.toNat < nn.toNat := by assumption
-          have h512_eq : (512#32 + j2).toNat = 512 + j2.toNat := by
-            rw [BitVec.toNat_add, show (512#32 : BitVec 32).toNat = 512 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
+          have h512_eq : (512#32 + j2).toNat = 512 + j2.toNat := by grind
           have hj2_sc : (512#32 + j2).toNat < scrn.length := by omega
           let c2j := scrn[(512#32 + j2).toNat]'hj2_sc
           have hc2j_orig : c2j = scr0[512 + j2.toNat]?.getD 0#32 := by
@@ -584,9 +570,7 @@ public theorem m7_xor_neg_scan_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
             rw [List.getElem?_eq_getElem hlt] at hg
             rw [← hg, Option.getD_some]
             exact getElem_congr h512_eq hj2_sc hlt
-          have hj21 : (j2 + 1#32).toNat = j2.toNat + 1 := by
-            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
+          have hj21 : (j2 + 1#32).toNat = j2.toNat + 1 := by grind
           refine wp_join_state (ts := [i32]) (α := BitVec 32) (fun x => (x, ()))
             (fun nm' mn' =>
               ∃ scr_k : List (BitVec 32),
@@ -631,12 +615,9 @@ public theorem m7_xor_neg_scan_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
                       fsteps_nogrp
                       · ftactic => (
                           have hpat_lt : pat.toNat < 16 := by assumption
-                          have h1076_eq : (1076#32 + pat).toNat = 1076 + pat.toNat := by
-                            rw [BitVec.toNat_add, show (1076#32 : BitVec 32).toNat = 1076 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
+                          have h1076_eq : (1076#32 + pat).toNat = 1076 + pat.toNat := by grind
                           have hsh : (1 : BitVec 32) <<< (pat.toNat % 32) = 1#32 <<< pat := by
-                            change 1#32 <<< (pat.toNat % 32) = 1#32 <<< pat.toNat
-                            rw [Nat.mod_eq_of_lt (by omega)]
+                            grind
                           have hnm_s := xorMaskEntriesOk_set hnm_ok (by omega) hpat_lt hj2_lt
                           refine ⟨_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
                           · subst_vars

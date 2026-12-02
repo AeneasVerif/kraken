@@ -61,6 +61,10 @@ theorem defined_exit_host (cert : LinkedCert T L lt hcl mod ext₀ exits nX maxB
 
 /-! ### Whole-module `FnSpec` lifts -/
 
+section WithPostPair
+
+variable [PostPairOk T]
+
 /-- General module linking theorem over any host `h` containing `cert.code` at `k₀`. -/
 theorem fnSpec (cert : LinkedCert T L lt hcl mod ext₀ exits nX maxBound)
     (h : T.mach.Host) (Γ : Env) (k₀ : Nat)
@@ -243,6 +247,8 @@ theorem fnSpec_noExit_sig_idx (cert : LinkedCert T L lt hcl mod [] [] nX maxBoun
       (Γ (mod.fns[i]).name (mod.fns[i]).as (mod.fns[i]).rs) (cert.bound (mod.fns[i]).name) nX :=
   cert.fnSpec_noExit_of_legalSigAll h Γ k₀ hc hu hacyc hwf hleg hwp (List.getElem_mem hi) hnoex
 
+end WithPostPair
+
 /-! ### Concrete `TargetInit` `Eventually` lifts -/
 
 section ConcreteInit
@@ -327,6 +333,10 @@ theorem run_ret1_sep_i64 (cert : LinkedCert T L lt hcl mod ext₀ exits nX maxBo
       (T.mach.mkState (I.initState (cert.bound nm) bsMem args) (T.mach.labelAddr cert.host nm)) :=
   I.run_ret1_sep_i64 cert.compiled hf bsMem args v P hbs hargs hspec hQ
     (Nat.le_trans cert.maxBound_le hbound)
+
+section EventuallyWithPostPair
+
+variable [PostPairOk T]
 
 /-- One-shot end-to-end `Eventually` theorem from source module soundness to `cert.host`. -/
 theorem eventually_fnSpec (cert : LinkedCert T L lt hcl mod [] exits nX maxBound)
@@ -531,6 +541,8 @@ theorem eventually_ret1_idx (cert : LinkedCert T L lt hcl mod [] exits nX maxBou
     (cert.eventually_ret1_sep_idx I Γ hacyc hwf hwp hi hret has hrs hnoex
       bsMem args v (fun _ => True) hbs hargs hspec
       (fun rets m' hm' => ⟨hQ rets m' hm', trivial⟩) hbound)
+
+end EventuallyWithPostPair
 
 end ConcreteInit
 

@@ -31,12 +31,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 
 private theorem bb_keep_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bb_keep_idx4_nat (x : Nat) (hx : 4 * x < 2 ^ 64) :
-    x * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x := by
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by grind
 
 private theorem bb_keep_lit_var_lt {ws1 fl : List (BitVec 32)} {cand_n : Nat}
     (hcands : ∀ j < cand_n, (ws1[j]?.getD 0#32).toNat / 2 < fl.length)
@@ -45,16 +40,7 @@ private theorem bb_keep_lit_var_lt {ws1 fl : List (BitVec 32)} {cand_n : Nat}
     let lit := ws1[i.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hidx]; omega)
     let lv := lit >>> BitVec.ofNat 32 1
     (BitVec.setWidth 64 lv).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < fl.length := by
-  intro lit lv
-  have h1 : lit = ws1[i.toNat]'hw_len := by simp only [lit, hidx]
-  have hlv : (BitVec.setWidth 64 lv).toNat = lit.toNat / 2 := by
-    rw [bv32_setWidth64_toNat]
-    simpa [lv] using bv32_lshr1_toNat lit
-  have hdiv : lit.toNat / 2 < fl.length := by
-    have hc := hcands i.toNat hi
-    rwa [List.getElem?_eq_getElem hw_len, Option.getD_some, ← h1] at hc
-  rw [hlv, bb_keep_idx4_nat (lit.toNat / 2) (by omega)]
-  exact hdiv
+  intro lit lv; have _ := hfl_lt; grind
 
 /-- FrameCalc WP soundness proof for `kissat_keep_backbone_candidates`. -/
 public theorem kissat_keep_backbone_candidates_wp (Γ : Env) :

@@ -314,10 +314,7 @@ private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPos
               h.scratch_cap.toNat - (4224 + 45 * mv_s.toNat) := by
             have h45 : (4224#32 + 45#32 * mv_s).toNat = 4224 + 45 * mv_s.toNat :=
               fc_off_mul hmv_hi (by decide)
-            rw [BitVec.toNat_setWidth, BitVec.toNat_sub_of_le]
-            · rw [fc_zext32_toNat, h45, Nat.mod_eq_of_lt (by omega)]
-            · change (BitVec.setWidth 64 (4224#32 + 45#32 * mv_s)).toNat ≤ h.scratch_cap.toNat
-              rw [fc_zext32_toNat, h45]; exact hmv_le_cap
+            grind
           refine wp_join_group (ts := [i32])
             (fun p m1 => p.fst.toNat ≤ h.max_vars.toNat ∧ p.fst.toNat ≤ 65535 ∧ m1 = m) ?_ ?_
           · intro _ p_mc m1 ⟨hmc1, hmc2, hm1⟩
@@ -335,8 +332,7 @@ private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPos
               fsteps_nogrp
               · ftactic =>
                   have hlt : h.max_vars.toNat < 65535 := by assumption
-                  have htr : (BitVec.setWidth 32 h.max_vars).toNat = h.max_vars.toNat := by
-                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                  have htr : (BitVec.setWidth 32 h.max_vars).toNat = h.max_vars.toNat := by grind
                   exact ⟨by rw [htr]; exact Nat.le_refl _, by rw [htr]; omega, rfl⟩
               · ftactic =>
                   have hge : ¬ h.max_vars.toNat < 65535 := by assumption
@@ -403,18 +399,10 @@ private theorem fc_side_switch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     cases second_pass
     · sym =>
         fsteps_nogrp
-        ftactic =>
-          refine ⟨?_, rfl⟩
-          rcases (by omega : v_st.toNat = 0 ∨ v_st.toNat = 1) with h0 | h1
-          · exact Or.inl (BitVec.eq_of_toNat_eq h0)
-          · exact Or.inr (BitVec.eq_of_toNat_eq h1)
+        ftactic => exact ⟨by grind, rfl⟩
     · sym =>
         fsteps_nogrp
-        ftactic =>
-          refine ⟨?_, rfl⟩
-          rcases (by omega : v_st.toNat = 0 ∨ v_st.toNat = 1) with h0 | h1
-          · exact Or.inr (BitVec.eq_of_toNat_eq (by bv_omega))
-          · exact Or.inl (BitVec.eq_of_toNat_eq (by bv_omega))
+        ftactic => exact ⟨by grind, rfl⟩
 
 /-! ## 2. Outer Extraction Loop WP Lemma -/
 
