@@ -1,7 +1,6 @@
-import LeanQbe.T.Main
+import EmitCommon
 import LeanQbe.T.Amd64.Isa
-import LeanQbe.T.Amd64.Asm.Lower
-import LeanQbe.T.Amd64.Asm.EmitElf
+import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
 
@@ -13,27 +12,14 @@ private def ariscaExports : List String :=
   , "arisca_full_solve_and_check_bytes"
   , "arisca_check_bytes" ]
 
-private def baExt : List (LeanQbe.T.SigEntry × Nat) :=
-  [(LeanQbe.T.Examples.Arisca.WasmFull.wasmGuestExtern.sig, 30720)]
-
 def main (args : List String) : IO Unit := do
   let [outPath] := args | throw (IO.userError "usage: emit_arisca_obj_x64.lean <out.o>")
   let fns := LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData.fns
   let hints := LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData.hints
-  let (dirs, _) ← match LeanQbe.T.compileModule
-      LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget 8 baExt [] 0 fns hints with
-    | .ok res => pure res
-    | .error e => throw (IO.userError e)
-  let globals := fns.map (·.name)
-  let lm ← match LeanQbe.T.Amd64.Asm.lowerDirectives globals dirs true true with
-    | .ok lm => pure lm
-    | .error e => throw (IO.userError s!"x64 arisca lowerDirectives failed: {e}")
-  let badRelocs := lm.relocs.filter (·.sym != "arisca_wasm_solve_aig")
-  if lm.relocs.isEmpty || !badRelocs.isEmpty then
-    let syms := lm.relocs.map (·.sym)
-    throw (IO.userError
-      s!"x64 arisca_host expected only 'arisca_wasm_solve_aig' relocs, got {syms}")
-  let elf ← match LeanQbe.T.Amd64.Asm.emitElf64 lm (some ariscaExports) with
-    | .ok bytes => pure bytes
-    | .error e => throw (IO.userError s!"x64 arisca emitElf64 failed: {e}")
-  IO.FS.writeBinFile outPath elf
+  let ext := [(LeanQbe.T.Examples.Arisca.WasmFull.wasmGuestExtern.sig, 30720)]
+  let dirs ← EmitCommon.compileModDirs
+    LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget 8 ext fns hints "x64 arisca"
+  EmitCommon.emitElfFile "x64 arisca" outPath
+    (LeanQbe.T.Amd64.AsmV2.lowerDirectives (fns.map (·.name)) dirs true true)
+    (·.relocs) (EmitCommon.expectOnlyReloc "arisca_wasm_solve_aig")
+    (LeanQbe.T.Amd64.AsmV2.emitElf64 · (some ariscaExports))

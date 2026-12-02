@@ -3,10 +3,7 @@ module
 import Lean
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Asm.Ar
-import LeanQbe.T.Arm64.Asm.Lower
-import LeanQbe.T.Arm64.Asm.EmitElf
-import LeanQbe.T.Arm64.Asm.LowerSound
-import LeanQbe.T.Arm64.Asm.Decode
+import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 import LeanQbe.T.Driver
@@ -16,10 +13,7 @@ import LeanQbe.T.Examples.Kissat.Plain
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Asm.Ar
-meta import LeanQbe.T.Arm64.Asm.Lower
-meta import LeanQbe.T.Arm64.Asm.EmitElf
-meta import LeanQbe.T.Arm64.Asm.LowerSound
-meta import LeanQbe.T.Arm64.Asm.Decode
+meta import LeanQbe.T.Arm64.AsmV2.ElfLower
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
 meta import LeanQbe.T.Driver
@@ -48,26 +42,29 @@ namespace LeanQbeTest.T.ObjEmitDiffArm64Test
 
 open Lean Meta
 open Kraken.AArch64
-open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.Asm LeanQbe.T.Asm
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Asm
 
 /-- Constructive `<= std3` soundness witness for closed-module (`bindDefinedGlobalsLocally = true`)
-AArch64 ELF64 emission with `STT_FUNC`, `$x`/`$d` mapping symbols, and optional `STV_HIDDEN`. -/
+AArch64 ELF64 emission via `Arm64/AsmV2` (`ArmXmlSpec` + `ArmMatchesKraken`, `STT_FUNC`,
+`$x`/`$d` mapping symbols, and optional `STV_HIDDEN`). -/
 theorem arm64_closed_obj_sound (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool) (exportSyms? : Option (List String)) (lm : LoweredModule)
-    (h : lowerDirectives globals dirs loopAlign true = .ok lm) :
+    (loopAlign : Bool) (exportSyms? : Option (List String)) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals dirs loopAlign true = .ok lm)
+    (hno : lm.relocs = []) :
     let inp := toElf64Input lm exportSyms?
-    (emitText lm).size = lm.poolStart + 8 * lm.poolEntries.length ∧
+    inp.text.size = lm.blob.poolStart + 8 * lm.blob.poolEntries.length ∧
     inp.mach = .aarch64 ∧
     { name := "$x", textOff := 0 } ∈ inp.mapSyms ∧
     (∀ s ∈ inp.syms, s.isDefined = true → s.isFunc = true) ∧
-    (∀ (i : Nat) (hi : i < lm.insns.length),
-      decode (readU32LE (emitText lm) (4 * i)) = some lm.insns[i].resolved) ∧
+    (∃ choices : AsmV2.RelaxChoices,
+      DirsBytesSound choices inp.text
+        (lookupLabel lm.blob.labels) (lookupPoolAddr lm.blob) dirs 0) ∧
     (∀ r ∈ inp.relocs, r.offset % 4 = 0 ∧ r.offset + 4 ≤ inp.text.size) := by
-  have hwf := lowerDirectives_wf globals dirs loopAlign lm h
-  have helf := toElf64Input_wf lm hwf exportSyms?
-  refine ⟨emitText_size lm hwf, helf.1, helf.2.2.1, toElf64Input_syms_func lm exportSyms?,
-    fun i hi => lowerDirectives_decode_insn globals dirs loopAlign lm h i hi,
-    helf.2.2.2.2⟩
+  have hcs := lowerDirectives_closed_sound globals dirs loopAlign true lm h hno
+  have helf := toElf64Input_wf globals dirs loopAlign true lm h exportSyms?
+  rcases hcs with ⟨choices, _, hsz, _, _, _, hdbs, _⟩
+  refine ⟨helf.2.1 ▸ hsz, helf.1, helf.2.2.1, toElf64Input_syms_func lm exportSyms?,
+    ⟨choices, helf.2.1 ▸ hdbs⟩, helf.2.2.2.2⟩
 
 private meta def hasSubstr (s sub : String) : Bool :=
   (s.splitOn sub).length > 1
@@ -89,13 +86,13 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
   let globals := fns.map (·.name)
   let t0 ← IO.monoNanosNow
   let lm ← expectOk s!"lower_{stem}" (lowerDirectives globals dirs loopAlign true)
-  let text := emitText lm
+  let text := lm.blob.bytes
   let elf ← expectOk s!"elf_{stem}" (emitElf64 lm (some exports))
   let t1 ← IO.monoNanosNow
   if expectZeroRelocs && !lm.relocs.isEmpty then
     throwError "{stem}: expected 0 relocs, got {lm.relocs.length}"
-  if text.size != lm.poolStart + 8 * lm.poolEntries.length then
-    throwError "{stem}: emitText size mismatch"
+  if text.size != lm.blob.poolStart + 8 * lm.blob.poolEntries.length then
+    throwError "{stem}: blob.bytes size mismatch"
   let arBytes := writeSingleObjAr s!"{stem}.o" elf globals
   let objPath := dir / s!"{stem}.o"
   let arPath := dir / s!"lib{stem}_pure.a"

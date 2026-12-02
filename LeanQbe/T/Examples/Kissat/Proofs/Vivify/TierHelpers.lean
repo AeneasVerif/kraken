@@ -1,0 +1,914 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_collect
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sort_sift
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sort_schedule
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_clear_tier
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier
+public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
+public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
+public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.MemLemmas
+
+/-!
+# Shared Invariants, Frame Lifting & Call Helpers for `kissat_vivify_tier`
+(`Proofs.Vivify.TierHelpers`)
+
+Standalone FrameCalc V2 helper module (`framecalc.check = true`).
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
+
+open Std.Sat Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.Examples.Kissat.Spec.Config
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Tiers
+open LeanQbe.T.Examples.Kissat.Spec.Vivify
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Tiers
+
+/-! ## 1. `M6HdrExt` Preservation & `VivTierInv` Bundle -/
+
+/-- Combined `M6ExtInitOk` preservation and `M6ExtW2bPres` across tier calls. -/
+@[expose] public def VivM6Rel (ext ext' : List (BitVec 64)) : Prop :=
+  Dense.M6ExtInitOk ext → Dense.M6ExtInitOk ext' ∧ Tiers.M6ExtW2bPres ext ext'
+
+public theorem vivM6Rel_refl (ext : List (BitVec 64)) : VivM6Rel ext ext :=
+  fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩
+
+public theorem vivM6Rel_trans {e1 e2 e3 : List (BitVec 64)}
+    (h12 : VivM6Rel e1 e2) (h23 : VivM6Rel e2 e3) : VivM6Rel e1 e3 := fun hi =>
+  let ⟨hi2, hp12⟩ := h12 hi
+  let ⟨hi3, hp23⟩ := h23 hi2
+  ⟨hi3, M6ExtW2bPres.trans hp12 hp23⟩
+
+/-- Loop and post-collect invariant bundle for `kissat_vivify_tier`. -/
+public structure VivTierInv (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr)
+    (vs0 : ArrVals) (ext0 : List (BitVec 64)) (bn : BitVec 64)
+    (ext : List (BitVec 64)) (h : FullHdr) (vs : ArrVals) : Prop where
+  cfg : h0.CfgEq h
+  m6 : M6Geom hp ext
+  m6_rel : VivM6Rel ext0 ext
+  bounds : DenseHdrBounds h
+  cap : VivCapBounds h
+  lens : ArrLensOk h vivFullArrs vs
+  core : ∃ F_cur, CoreWitnessInv F0 F_cur h vs
+  nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
+  lm : VivLitMarksClear h.max_vars.toNat vs.lit_mark
+  mrk : VivMrkZero h.max_vars.toNat vs.mark
+  dm : h.dense_mode = 0#64
+  prob : h.probing = 1#64
+  fuel : h.fuel.toNat ≤ h0.fuel.toNat
+  unowned : ∀ a, a ∉ vivFullArrs → vs a = vs0 a
+  bn_le : bn.toNat ≤ h.red_cap.toNat
+  rr_in : ∀ k < bn.toNat,
+    (vs.red_refs[k]?.getD 0#32).toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat
+
+/-! ## 2. Pure Header, Bounds, Arena & `CoreWitnessInv` Preservation -/
+
+public theorem viv_capBounds_of_cfgEq {h h' : FullHdr} (hc : h.CfgEq h')
+    (hb : VivCapBounds h) : VivCapBounds h' :=
+  let hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hc
+  let hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hc
+  let hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hc
+  { red_cap_lt := by rw [hrc]; exact hb.red_cap_lt
+    scratch_cap_lt := by rw [hsc]; exact hb.scratch_cap_lt
+    delayed_cap_lt := by rw [hdc]; exact hb.delayed_cap_lt }
+
+public theorem viv_coreWitnessInv_vivArenaPres {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs vs' : ArrVals}
+    (hw : CoreWitnessInv F0 F_cur h vs)
+    (ha' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena)
+    (hvp : VivArenaVivPres h.arena_len.toNat vs.arena vs'.arena)
+    (hwv : vs'.watch_vec = vs.watch_vec) (hws : vs'.watch_stk = vs.watch_stk)
+    (hvl : vs'.values = vs.values) (hll : vs'.level = vs.level)
+    (hrs : vs'.reason = vs.reason) (htr : vs'.trail = vs.trail)
+    (htp : vs'.trail_pos = vs.trail_pos) (hft : vs'.frame_trail = vs.frame_trail) :
+    CoreWitnessInv F0 F_cur h vs' := by
+  have hwt : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+      h.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk := by
+    rw [hwv, hws]
+    have hs1 : ∀ l al wstk sz,
+        WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena wstk l al sz →
+        WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena wstk l al sz := by
+      intro l al wstk sz hs
+      induction hs with
+      | empty => exact WatchSliceOk.empty
+      | bin h0 h1 h2 h3 h4 _ ih => exact WatchSliceOk.bin h0 h1 h2 h3 h4 ih
+      | large h0 h1 h2 h3 hmem _ ih =>
+        exact WatchSliceOk.large h0 h1 h2 h3 (hvp.1 ▸ hmem) ih
+    have hs2 : ∀ l al wstk sz,
+        DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena wstk l al sz →
+        DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena wstk l al sz := by
+      intro l al wstk sz hs
+      induction hs with
+      | empty => exact DenseWatchSliceOk.empty
+      | bin h0 h1 h2 h3 h4 _ ih => exact DenseWatchSliceOk.bin h0 h1 h2 h3 h4 ih
+      | occ h0 h1 h2 h3 h4 hmem _ ih =>
+        exact DenseWatchSliceOk.occ h0 h1 h2 h3 h4 (hvp.1 ▸ hmem) ih
+    have hwm := hw.watches
+    unfold ModeWatchesInv at hwm ⊢
+    split at hwm <;> simp only [*, ↓reduceIte] at *
+    · exact ⟨hwm.layout, fun l hl => hs1 l _ vs.watch_stk _ (hwm.slices l hl)⟩
+    · exact ⟨hwm.layout, fun l hl => hs2 l _ vs.watch_stk _ (hwm.slices l hl)⟩
+  exact
+    { ext_sound := hw.ext_sound
+      inconsistent_sound := hw.inconsistent_sound
+      arena := ha'
+      watches := hwt
+      cur_level_le := hw.cur_level_le
+      trail_lits_lt := by rw [htr]; exact hw.trail_lits_lt
+      trail_vars_nodup := by rw [htr]; exact hw.trail_vars_nodup
+      vals_domain := by rw [hvl]; exact hw.vals_domain
+      vals_true_iff := by rw [hvl, htr]; exact hw.vals_true_iff
+      vals_false_iff := by rw [hvl, htr]; exact hw.vals_false_iff
+      lvl_le := by rw [hll, htr]; exact hw.lvl_le
+      dec_earliest := by rw [hll, htr, hrs]; exact hw.dec_earliest
+      levels_inhabited := by rw [hll, htr]; exact hw.levels_inhabited
+      level0_sound := by rw [hll, htr]; exact hw.level0_sound
+      trail_pos_inv := by rw [htp, htr]; exact hw.trail_pos_inv
+      level0_rsn_none := by rw [hll, htr, hrs]; exact hw.level0_rsn_none
+      frame_trail_lt := by rw [hft]; exact hw.frame_trail_lt
+      frame_trail_mono := by rw [hft]; exact hw.frame_trail_mono
+      frame_trail_before_lt := by rw [hft, hll, htr]; exact hw.frame_trail_before_lt
+      reason_inv := fun idx hidx => by
+        dsimp only
+        rw [htr, hrs, hll]
+        have hr := hw.reason_inv idx hidx
+        dsimp only at hr
+        intro hne
+        have hr1 := hr hne
+        split at hr1 <;> rename_i hmask
+        · split
+          · exact hr1
+          · contradiction
+        · split
+          · contradiction
+          · rcases hr1 with ⟨hmem, hgb, hlits⟩
+            have hpr := hvp.2 _ hmem
+            refine ⟨hvp.1 ▸ hmem, hpr.1 ▸ hgb, fun q hq => ?_⟩
+            rw [hpr.2.2.1] at hq
+            exact hlits q hq
+      reason_lit_mem := fun idx hidx => by
+        dsimp only
+        rw [htr, hrs]
+        intro hne hmask
+        have hm := hw.reason_lit_mem idx hidx hne hmask
+        have hr := hw.reason_inv idx hidx hne
+        simp only [hmask, ne_eq, not_true_eq_false, ↓reduceIte] at hr
+        rw [(hvp.2 _ hr.1).2.2.1]; exact hm }
+
+public theorem viv_tier_backtrackOk {h : FullHdr} {vs : ArrVals} {tlvl : BitVec 64}
+    (hdb : DenseHdrBounds h) (hcl : h.cur_level.toNat ≤ h.trail_end.toNat)
+    (hlen : ArrLensOk h vivFullArrs vs) :
+    BacktrackOk h vs.values vs.phases_target vs.phases_best vs.flags vs.level vs.reason
+      vs.trail vs.trail_pos vs.q_stamp vs.frame_trail vs.heap vs.pos vs.score tlvl := by
+  have hmv := hdb.max_vars_lt
+  unfold dimacsBound at hmv
+  have hcv := hdb.cur_vars_le
+  have hte := hdb.trail_end_le
+  have hvl : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
+  have hpt : vs.phases_target.length = h.max_vars.toNat := hlen .phases_target (by decide)
+  have hpb : vs.phases_best.length = h.max_vars.toNat := hlen .phases_best (by decide)
+  have hfl : vs.flags.length = h.max_vars.toNat := hlen .flags (by decide)
+  have hll : vs.level.length = h.max_vars.toNat := hlen .level (by decide)
+  have hr : vs.reason.length = h.max_vars.toNat := hlen .reason (by decide)
+  have htr : vs.trail.length = h.max_vars.toNat := hlen .trail (by decide)
+  have htp : vs.trail_pos.length = h.max_vars.toNat := hlen .trail_pos (by decide)
+  have hqs : vs.q_stamp.length = h.max_vars.toNat := hlen .q_stamp (by decide)
+  have hft : vs.frame_trail.length = h.max_vars.toNat + 1 := hlen .frame_trail (by decide)
+  have hhp : vs.heap.length = h.max_vars.toNat := hlen .heap (by decide)
+  have hps : vs.pos.length = h.max_vars.toNat := hlen .pos (by decide)
+  have hsc : vs.score.length = h.max_vars.toNat := hlen .score (by decide)
+  exact
+    { cur_vars_le := hcv
+      max_vars_lt := by clear hvl hpt hpb hfl hll hr htr htp hqs hft hhp hps hsc; omega
+      trail_end_le := hte
+      target_lvl_lt := fun hlt => by
+        clear hvl hpt hpb hfl hll hr htr htp hqs hft hhp hps hsc; omega
+      vals_len := by rw [hvl]; exact Nat.mul_le_mul_left 2 hcv
+      ptgt_len := by rw [hpt]; exact hcv
+      pbst_len := by rw [hpb]; exact hcv
+      fl_len := by rw [hfl]; exact hcv
+      lvl_len := by rw [hll]; exact hcv
+      rsns_len := by rw [hr]; exact hcv
+      trl_len := by rw [htr]; exact hcv
+      tpos_len := by rw [htp]; exact hcv
+      qs_len := by rw [hqs]; exact hcv
+      ftrl_len := by rw [hft]; exact Nat.le_refl _
+      hp_len := by rw [hhp]; exact hcv
+      ps_len := by rw [hps]; exact hcv
+      sc_len := by rw [hsc]; exact hcv }
+
+public theorem viv_tier_bt0_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals}
+    {ta' ba' hl' unass' qsi' qss' te' prop' : BitVec 64}
+    {vals' ptgt' pbst' : List (BitVec 8)} {lvl' rsns' trl' tpos' hp' ps' : List (BitVec 32)}
+    (hdb : DenseHdrBounds h) (hcb : VivCapBounds h)
+    (hlen : ArrLensOk h vivFullArrs vs) (hw : CoreWitnessInv F0 F_cur h vs)
+    (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
+    (hlm : VivLitMarksClear h.max_vars.toNat vs.lit_mark)
+    (hmrk : VivMrkZero h.max_vars.toNat vs.mark) (hdm : h.dense_mode = 0#64)
+    (hne0 : ¬ h.cur_level.toNat ≤ (0#64 : BitVec 64).toNat)
+    (hbt : BacktrackPost h vs.values vs.phases_target vs.phases_best vs.level vs.reason
+      vs.trail vs.trail_pos vs.frame_trail vs.heap vs.pos 0#64
+      hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos' hp' ps') :
+    let h' := backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' 0#64
+    let vs' : ArrVals :=
+      { vs with
+        values := vals', phases_target := ptgt', phases_best := pbst',
+        level := lvl', reason := rsns', trail := trl', trail_pos := tpos',
+        heap := hp', pos := ps' }
+    h.CfgEq h' ∧ DenseHdrBounds h' ∧ VivCapBounds h' ∧ ArrLensOk h' vivFullArrs vs' ∧
+    CoreWitnessInv F0 F_cur h' vs' ∧ ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
+    VivLitMarksClear h'.max_vars.toNat vs'.lit_mark ∧
+    VivMrkZero h'.max_vars.toNat vs'.mark ∧ h'.dense_mode = 0#64 ∧
+    h'.cur_level = 0#64 ∧ h'.probing = h.probing ∧ h'.fuel = h.fuel ∧
+    h'.arena_len = h.arena_len ∧ (∀ a, a ∉ vivUnreasonArrs → vs' a = vs a) := by
+  intro h' vs'
+  have hcfg : h.CfgEq h' := by cases h; rfl
+  have hcv : h'.cur_vars = h.cur_vars := by cases h; rfl
+  have hal : h'.arena_len = h.arena_len := by cases h; rfl
+  have hwl : h'.wlen = h.wlen := by cases h; rfl
+  have hdm' : h'.dense_mode = h.dense_mode := by cases h; rfl
+  have hinc : h'.inconsistent = h.inconsistent := by cases h; rfl
+  have hcl : h'.cur_level = 0#64 := by cases h; rfl
+  have hprob : h'.probing = h.probing := by cases h; rfl
+  have hfl : h'.fuel = h.fuel := by cases h; rfl
+  have ⟨hpt, hpb, hvl, hll, hr, htr, htp, hhp, hps, hte_le, hpr_le, _⟩ := hbt
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
+  have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
+  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hcfg
+  have hdb' : DenseHdrBounds h' :=
+    { max_vars_lt := by rw [hmv]; exact hdb.max_vars_lt
+      arena_cap_lt := by rw [hac]; exact hdb.arena_cap_lt
+      wcap_lt := by rw [hwc]; exact hdb.wcap_lt
+      cur_vars_le := by rw [hcv, hmv]; exact hdb.cur_vars_le
+      arena_len_le := by rw [hal, hac]; exact hdb.arena_len_le
+      wlen_le := by rw [hwl, hwc]; exact hdb.wlen_le
+      trail_end_le := by
+        have hte1 : h'.trail_end = te' := by cases h; rfl
+        rw [hte1, hcv]; exact Nat.le_trans hte_le hdb.trail_end_le
+      propagated_le := by
+        have hte1 : h'.trail_end = te' := by cases h; rfl
+        have hpr1 : h'.propagated = prop' := by cases h; rfl
+        rw [hte1, hpr1]; exact hpr_le }
+  have hlen_u : ArrLensOk h' vivFullArrs vs' := fun a ha => by
+    have hel : expectedArrLen h' a = expectedArrLen h a := expectedArrLen_congr_hdr hcfg a
+    rw [hel]
+    cases a <;> first
+      | exact hvl.trans (hlen .values ha)
+      | exact hpt.trans (hlen .phases_target ha)
+      | exact hpb.trans (hlen .phases_best ha)
+      | exact hll.trans (hlen .level ha)
+      | exact hr.trans (hlen .reason ha)
+      | exact htr.trans (hlen .trail ha)
+      | exact htp.trans (hlen .trail_pos ha)
+      | exact hhp.trans (hlen .heap ha)
+      | exact hps.trans (hlen .pos ha)
+      | exact hlen _ ha
+  have hcl_lt : (0#64 : BitVec 64).toNat < h.cur_level.toNat := Nat.lt_of_not_le hne0
+  have hte_len : h.trail_end.toNat ≤ vs.trail.length := by
+    have htl : vs.trail.length = h.max_vars.toNat := hlen .trail (by decide)
+    have := hdb.trail_end_le; have := hdb.cur_vars_le; omega
+  have hw' := coreWitnessInv_of_backtrack (h' := h') (vs' := vs')
+    hw hte_len hcl_lt hcv hal hwl hdm' hinc hcl rfl rfl rfl rfl hbt
+  exact ⟨hcfg, hdb', viv_capBounds_of_cfgEq hcfg hcb, hlen_u, hw',
+    by rw [hal]; exact hnd, by rw [hmv]; exact hlm, by rw [hmv]; exact hmrk,
+    hdm'.trans hdm, hcl, hprob, hfl, hal,
+    fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl⟩
+
+/-! ## 3. Transition Helpers Across `collect`, `tarjan`, `sort`, `wm`, `clause`, `prop`, `clear` -/
+
+public theorem viv_tier_of_collect {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h1 : FullHdr} {vs0 vs1 : ArrVals} {ext0 : List (BitVec 64)}
+    {bn : BitVec 64} {ar' rr' : List (BitVec 32)}
+    (hcfg : h0.CfgEq h1) (hm6 : M6Geom hp ext0) (hdb : DenseHdrBounds h1) (hcb : VivCapBounds h1)
+    (hlen : ArrLensOk h1 vivFullArrs vs1) (hw : CoreWitnessInv F0 F_cur h1 vs1)
+    (hlm : VivLitMarksClear h1.max_vars.toNat vs1.lit_mark)
+    (hmrk : VivMrkZero h1.max_vars.toNat vs1.mark) (hdm : h1.dense_mode = 0#64)
+    (hfl : h1.fuel.toNat ≤ h0.fuel.toNat) (hun : ∀ a, a ∉ vivFullArrs → vs1 a = vs0 a)
+    (hbn_le : bn.toNat ≤ h1.red_cap.toNat) (har' : ar'.length = h1.arena_cap.toNat)
+    (hrr' : rr'.length = h1.red_cap.toNat)
+    (ha' : ArenaClausesInv F_cur h1.cur_vars.toNat h1.arena_len.toNat ar')
+    (hnd' : ArenaVarsNodup h1.arena_len.toNat ar')
+    (hvp : VivArenaVivPres h1.arena_len.toNat vs1.arena ar')
+    (hrr_in : ∀ k < bn.toNat, (rr'[k]?.getD 0#32).toNat ∈ arenaClauseRefs ar' h1.arena_len.toNat) :
+    let h2 := h1.set_probing 1#64
+    let vs2 := { vs1 with arena := ar', red_refs := rr' }
+    VivTierInv F0 hp h0 vs0 ext0 bn ext0 h2 vs2 := by
+  intro h2 vs2
+  have hcfg12 : h1.CfgEq h2 := by cases h1; rfl
+  have hcfg02 : h0.CfgEq h2 := hcfg.trans hcfg12
+  have hmv : h2.max_vars = h1.max_vars := congrArg FullHdrCfg.max_vars hcfg12
+  have hac : h2.arena_cap = h1.arena_cap := congrArg FullHdrCfg.arena_cap hcfg12
+  have hwc : h2.wcap = h1.wcap := congrArg FullHdrCfg.wcap hcfg12
+  have hrc : h2.red_cap = h1.red_cap := congrArg FullHdrCfg.red_cap hcfg12
+  have hcv : h2.cur_vars = h1.cur_vars := by cases h1; rfl
+  have hal : h2.arena_len = h1.arena_len := by cases h1; rfl
+  have hwl : h2.wlen = h1.wlen := by cases h1; rfl
+  have hte : h2.trail_end = h1.trail_end := by cases h1; rfl
+  have hpr : h2.propagated = h1.propagated := by cases h1; rfl
+  have hdm2 : h2.dense_mode = h1.dense_mode := by cases h1; rfl
+  have hcl2 : h2.cur_level = h1.cur_level := by cases h1; rfl
+  have hinc2 : h2.inconsistent = h1.inconsistent := by cases h1; rfl
+  have hfl2 : h2.fuel = h1.fuel := by cases h1; rfl
+  have hprob2 : h2.probing = 1#64 := by cases h1; rfl
+  have hdb2 : DenseHdrBounds h2 :=
+    { max_vars_lt := by rw [hmv]; exact hdb.max_vars_lt
+      arena_cap_lt := by rw [hac]; exact hdb.arena_cap_lt
+      wcap_lt := by rw [hwc]; exact hdb.wcap_lt
+      cur_vars_le := by rw [hcv, hmv]; exact hdb.cur_vars_le
+      arena_len_le := by rw [hal, hac]; exact hdb.arena_len_le
+      wlen_le := by rw [hwl, hwc]; exact hdb.wlen_le
+      trail_end_le := by rw [hte, hcv]; exact hdb.trail_end_le
+      propagated_le := by rw [hpr, hte]; exact hdb.propagated_le }
+  have hlen2 : ArrLensOk h2 vivFullArrs vs2 := fun a ha => by
+    rw [expectedArrLen_congr_hdr hcfg12 a]
+    cases a <;> first | exact har' | exact hrr' | exact hlen _ ha
+  have hw1_vs2 : CoreWitnessInv F0 F_cur h1 vs2 :=
+    viv_coreWitnessInv_vivArenaPres hw ha' hvp rfl rfl rfl rfl rfl rfl rfl rfl
+  have hw2 : CoreWitnessInv F0 F_cur h2 vs2 :=
+    { ext_sound := by rw [hcv]; exact hw1_vs2.ext_sound
+      inconsistent_sound := by rw [hinc2]; exact hw1_vs2.inconsistent_sound
+      arena := by rw [hcv, hal]; exact hw1_vs2.arena
+      watches := by rw [hcv, hal, hwl, hdm2]; exact hw1_vs2.watches
+      cur_level_le := by rw [hcl2, hte]; exact hw1_vs2.cur_level_le
+      trail_lits_lt := by rw [hte, hcv]; exact hw1_vs2.trail_lits_lt
+      trail_vars_nodup := by rw [hte]; exact hw1_vs2.trail_vars_nodup
+      vals_domain := by rw [hcv]; exact hw1_vs2.vals_domain
+      vals_true_iff := by rw [hcv, hte]; exact hw1_vs2.vals_true_iff
+      vals_false_iff := by rw [hcv, hte]; exact hw1_vs2.vals_false_iff
+      lvl_le := by rw [hte, hcl2]; exact hw1_vs2.lvl_le
+      dec_earliest := by rw [hte]; exact hw1_vs2.dec_earliest
+      levels_inhabited := by rw [hcl2, hte]; exact hw1_vs2.levels_inhabited
+      level0_sound := by rw [hte]; exact hw1_vs2.level0_sound
+      trail_pos_inv := by rw [hte]; exact hw1_vs2.trail_pos_inv
+      level0_rsn_none := by rw [hte]; exact hw1_vs2.level0_rsn_none
+      frame_trail_lt := by rw [hcl2, hte]; exact hw1_vs2.frame_trail_lt
+      frame_trail_mono := by rw [hcl2]; exact hw1_vs2.frame_trail_mono
+      frame_trail_before_lt := by rw [hcl2]; exact hw1_vs2.frame_trail_before_lt
+      reason_inv := by rw [hte, hcv, hal]; exact hw1_vs2.reason_inv
+      reason_lit_mem := by rw [hte]; exact hw1_vs2.reason_lit_mem }
+  refine
+    { cfg := hcfg02
+      m6 := hm6
+      m6_rel := vivM6Rel_refl ext0
+      bounds := hdb2
+      cap := viv_capBounds_of_cfgEq hcfg12 hcb
+      lens := hlen2
+      core := ⟨F_cur, hw2⟩
+      nodup := by rw [hal]; exact hnd'
+      lm := by rw [hmv]; exact hlm
+      mrk := by rw [hmv]; exact hmrk
+      dm := hdm2.trans hdm
+      prob := hprob2
+      fuel := by rw [hfl2]; exact hfl
+      unowned := fun a ha => by
+        have hneq : vs2 a = vs1 a := by
+          cases a <;> first | exact absurd (by decide) ha | rfl
+        exact hneq.trans (hun a ha)
+      bn_le := by rw [hrc]; exact hbn_le
+      rr_in := by rw [hal]; exact hrr_in }
+
+public theorem viv_tier_of_tarjan {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {bn : BitVec 64}
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs) {tr' : List (BitVec 32)}
+    (htr : tr'.length = 2 * h.max_vars.toNat) :
+    VivTierInv F0 hp h0 vs0 ext0 bn ext h { vs with tarjan_reach := tr' } :=
+  let ⟨F_cur, hw⟩ := hinv.core
+  { cfg := hinv.cfg
+    m6 := hinv.m6
+    m6_rel := hinv.m6_rel
+    bounds := hinv.bounds
+    cap := hinv.cap
+    lens := fun a ha => by cases a <;> first | exact htr | exact hinv.lens _ ha
+    core := ⟨F_cur, viv_coreWitnessInv_vivArenaPres hw hw.arena
+      (viv_arenaVivPres_refl _ _) rfl rfl rfl rfl rfl rfl rfl rfl⟩
+    nodup := hinv.nodup
+    lm := hinv.lm
+    mrk := hinv.mrk
+    dm := hinv.dm
+    prob := hinv.prob
+    fuel := hinv.fuel
+    unowned := fun a ha => by
+      have hne : ({ vs with tarjan_reach := tr' } : ArrVals) a = vs a := by
+        cases a <;> first | exact absurd (by decide) ha | rfl
+      exact hne.trans (hinv.unowned a ha)
+    bn_le := hinv.bn_le
+    rr_in := hinv.rr_in }
+
+public theorem viv_tier_of_rr_scr {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {bn : BitVec 64}
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs) {rr' scr' : List (BitVec 32)}
+    (hrr' : rr'.length = h.red_cap.toNat) (hscr' : scr'.length = h.scratch_cap.toNat)
+    (hrr_in : ∀ k < bn.toNat,
+      (rr'[k]?.getD 0#32).toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat) :
+    VivTierInv F0 hp h0 vs0 ext0 bn ext h { vs with red_refs := rr', scratch_buf := scr' } :=
+  let ⟨F_cur, hw⟩ := hinv.core
+  { cfg := hinv.cfg
+    m6 := hinv.m6
+    m6_rel := hinv.m6_rel
+    bounds := hinv.bounds
+    cap := hinv.cap
+    lens := fun a ha => by
+      cases a <;> first | exact hrr' | exact hscr' | exact hinv.lens _ ha
+    core := ⟨F_cur, viv_coreWitnessInv_vivArenaPres hw hw.arena
+      (viv_arenaVivPres_refl _ _) rfl rfl rfl rfl rfl rfl rfl rfl⟩
+    nodup := hinv.nodup
+    lm := hinv.lm
+    mrk := hinv.mrk
+    dm := hinv.dm
+    prob := hinv.prob
+    fuel := hinv.fuel
+    unowned := fun a ha => by
+      have hne : ({ vs with red_refs := rr', scratch_buf := scr' } : ArrVals) a = vs a := by
+        cases a <;> first | exact absurd (by decide) ha | rfl
+      exact hne.trans (hinv.unowned a ha)
+    bn_le := hinv.bn_le
+    rr_in := hrr_in }
+
+public theorem viv_tier_of_wm {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext ext' : List (BitVec 64)} {bn : BitVec 64}
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hi' : Config.M6ExtInitOk ext') (heq : Config.M6ExtInitOk ext → ext' = ext) :
+    VivTierInv F0 hp h0 vs0 ext0 bn ext' h vs :=
+  { hinv with
+    m6 := ⟨hinv.m6.cfg, hi'.1⟩
+    m6_rel := vivM6Rel_trans hinv.m6_rel fun hci => by
+      have heqc := heq hci
+      subst heqc
+      exact ⟨hci, M6ExtW2bPres.refl _⟩ }
+
+public theorem viv_tier_of_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
+    {ext0 ext ext' : List (BitVec 64)} {bn : BitVec 64}
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hcfg : h.CfgEq h') (hm6' : M6Geom hp ext') (hmrel' : VivM6Rel ext ext')
+    (hdb' : DenseHdrBounds h') (hlen' : ArrLensOk h' vivFullArrs vs')
+    (hw' : CoreWitnessInv F0 F_cur h' vs') (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
+    (hlm' : VivLitMarksClear h'.max_vars.toNat vs'.lit_mark)
+    (hmrk' : VivMrkZero h'.max_vars.toNat vs'.mark) (hdm' : h'.dense_mode = 0#64)
+    (hprob' : h'.probing = h.probing) (hfl' : h'.fuel.toNat ≤ h.fuel.toNat)
+    (_hal' : h'.arena_len = h.arena_len)
+    (harefs : arenaClauseRefs vs'.arena h'.arena_len.toNat =
+      arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hrr : vs'.red_refs = vs.red_refs) (hun : ∀ a, a ∉ vivFullArrs → vs' a = vs a) :
+    VivTierInv F0 hp h0 vs0 ext0 bn ext' h' vs' :=
+  have hcfg0 : h0.CfgEq h' := hinv.cfg.trans hcfg
+  have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hcfg
+  { cfg := hcfg0
+    m6 := hm6'
+    m6_rel := vivM6Rel_trans hinv.m6_rel hmrel'
+    bounds := hdb'
+    cap := viv_capBounds_of_cfgEq hcfg hinv.cap
+    lens := hlen'
+    core := ⟨F_cur, hw'⟩
+    nodup := hnd'
+    lm := hlm'
+    mrk := hmrk'
+    dm := hdm'
+    prob := hprob'.trans hinv.prob
+    fuel := Nat.le_trans hfl' hinv.fuel
+    unowned := fun a ha => (hun a ha).trans (hinv.unowned a ha)
+    bn_le := by rw [hrc]; exact hinv.bn_le
+    rr_in := fun k hk => by rw [harefs, hrr]; exact hinv.rr_in k hk }
+
+public theorem viv_tier_of_prop {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
+    {ext0 ext ext' : List (BitVec 64)} {bn r : BitVec 64}
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hvp : VivPropPost F0 F_cur hp h h' ext ext' vs vs' r) :
+    VivTierInv F0 hp h0 vs0 ext0 bn ext' h' vs' :=
+  have hcfg : h.CfgEq h' := hvp.hdr.cfg
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
+  have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hcfg
+  have hlen' : ArrLensOk h' vivFullArrs vs' :=
+    viv_arrLensOk_merge hcfg hinv.lens hvp.lens hvp.unowned
+  have hlm_eq : vs'.lit_mark = vs.lit_mark := hvp.unowned .lit_mark (by decide)
+  have hmrk_eq : vs'.mark = vs.mark := hvp.unowned .mark (by decide)
+  have hlm' : VivLitMarksClear h'.max_vars.toNat vs'.lit_mark := by
+    rw [hmv, hlm_eq]; exact hinv.lm
+  have hmrk' : VivMrkZero h'.max_vars.toNat vs'.mark := by
+    rw [hmv, hmrk_eq]; exact hinv.mrk
+  have hrr : vs'.red_refs = vs.red_refs := hvp.unowned .red_refs (by decide)
+  { cfg := hinv.cfg.trans hcfg
+    m6 := hvp.m6
+    m6_rel := vivM6Rel_trans hinv.m6_rel hvp.ext_rel
+    bounds := hvp.bounds
+    cap := viv_capBounds_of_cfgEq hcfg hinv.cap
+    lens := hlen'
+    core := ⟨F_cur, hvp.core⟩
+    nodup := hvp.nodup_pres hinv.nodup
+    lm := hlm'
+    mrk := hmrk'
+    dm := hvp.dense_mode.trans hinv.dm
+    prob := hvp.probing.trans hinv.prob
+    fuel := Nat.le_trans hvp.fuel_le hinv.fuel
+    unowned := fun a ha =>
+      (hvp.unowned a (fun hs => ha (propSearchArrs_sub_full hs))).trans (hinv.unowned a ha)
+    bn_le := by rw [hrc]; exact hinv.bn_le
+    rr_in := fun k hk => by
+      rw [hvp.arena_len, hvp.arena_perm.1, hrr]; exact hinv.rr_in k hk }
+
+public theorem viv_tier_of_clear {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {bn : BitVec 64}
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs) {F_cur : List (List Nat)}
+    (hw : CoreWitnessInv F0 F_cur h vs) {ar' : List (BitVec 32)}
+    (har' : ar'.length = h.arena_cap.toNat)
+    (ha' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar')
+    (hnd' : ArenaVarsNodup h.arena_len.toNat ar')
+    (hvp : VivArenaVivPres h.arena_len.toNat vs.arena ar') :
+    VivTierInv F0 hp h0 vs0 ext0 bn ext h { vs with arena := ar' } :=
+  { hinv with
+    lens := fun a ha => by cases a <;> first | exact har' | exact hinv.lens _ ha
+    core := ⟨F_cur, viv_coreWitnessInv_vivArenaPres hw ha' hvp rfl rfl rfl rfl rfl rfl rfl rfl⟩
+    nodup := hnd'
+    unowned := fun a ha => by
+      have hne : ({ vs with arena := ar' } : ArrVals) a = vs a := by
+        cases a <;> first | exact absurd (by decide) ha | rfl
+      exact hne.trans (hinv.unowned a ha)
+    rr_in := fun k hk => by rw [hvp.1]; exact hinv.rr_in k hk }
+
+public theorem viv_tier_set_res_sz_probing {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {bn res bi : BitVec 64}
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs) (hcl : h.cur_level = 0#64)
+    (hres : res = 1#64 ∨ res = 20#64) (huns : res = 20#64 → F0.Unsat)
+    (Q : Post [i64]) {m : Mem 64} {R : Mem 64 → Prop}
+    (hQ : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
+      (m' : Mem 64),
+      h0.CfgEq h' → M6Geom hp ext' → VivM6Rel ext0 ext' → DenseHdrBounds h' →
+      ArrLensOk h' vivFullArrs vs' → (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
+      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      VivLitMarksClear h'.max_vars.toNat vs'.lit_mark →
+      VivMrkZero h'.max_vars.toNat vs'.mark → h'.dense_mode = 0#64 →
+      (h0.cur_level = 0#64 → h'.cur_level = 0#64) → h'.probing = h0.probing →
+      (True → h'.cur_level = 0#64) → h'.fuel.toNat ≤ h0.fuel.toNat →
+      (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
+      Q (r, ()) m')
+    (hm : (Eq (((h.set_res_sz bi).set_probing h0.probing).At hp) ⋆
+      array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m) :
+    Q (res, ()) m := by
+  let h' := (h.set_res_sz bi).set_probing h0.probing
+  have hcfg : h.CfgEq h' := by cases h; rfl
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
+  have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
+  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hcfg
+  have hcv : h'.cur_vars = h.cur_vars := by cases h; rfl
+  have hal : h'.arena_len = h.arena_len := by cases h; rfl
+  have hwl : h'.wlen = h.wlen := by cases h; rfl
+  have hte : h'.trail_end = h.trail_end := by cases h; rfl
+  have hpr : h'.propagated = h.propagated := by cases h; rfl
+  have hdm' : h'.dense_mode = h.dense_mode := by cases h; rfl
+  have hcl' : h'.cur_level = h.cur_level := by cases h; rfl
+  have hinc' : h'.inconsistent = h.inconsistent := by cases h; rfl
+  have hfl' : h'.fuel = h.fuel := by cases h; rfl
+  have hprob' : h'.probing = h0.probing := by cases h; rfl
+  have hdb' : DenseHdrBounds h' :=
+    { max_vars_lt := by rw [hmv]; exact hinv.bounds.max_vars_lt
+      arena_cap_lt := by rw [hac]; exact hinv.bounds.arena_cap_lt
+      wcap_lt := by rw [hwc]; exact hinv.bounds.wcap_lt
+      cur_vars_le := by rw [hcv, hmv]; exact hinv.bounds.cur_vars_le
+      arena_len_le := by rw [hal, hac]; exact hinv.bounds.arena_len_le
+      wlen_le := by rw [hwl, hwc]; exact hinv.bounds.wlen_le
+      trail_end_le := by rw [hte, hcv]; exact hinv.bounds.trail_end_le
+      propagated_le := by rw [hpr, hte]; exact hinv.bounds.propagated_le }
+  have ⟨F_cur, hw⟩ := hinv.core
+  have hw' : CoreWitnessInv F0 F_cur h' vs :=
+    { ext_sound := by rw [hcv]; exact hw.ext_sound
+      inconsistent_sound := by rw [hinc']; exact hw.inconsistent_sound
+      arena := by rw [hcv, hal]; exact hw.arena
+      watches := by rw [hcv, hal, hwl, hdm']; exact hw.watches
+      cur_level_le := by rw [hcl', hte]; exact hw.cur_level_le
+      trail_lits_lt := by rw [hte, hcv]; exact hw.trail_lits_lt
+      trail_vars_nodup := by rw [hte]; exact hw.trail_vars_nodup
+      vals_domain := by rw [hcv]; exact hw.vals_domain
+      vals_true_iff := by rw [hcv, hte]; exact hw.vals_true_iff
+      vals_false_iff := by rw [hcv, hte]; exact hw.vals_false_iff
+      lvl_le := by rw [hte, hcl']; exact hw.lvl_le
+      dec_earliest := by rw [hte]; exact hw.dec_earliest
+      levels_inhabited := by rw [hcl', hte]; exact hw.levels_inhabited
+      level0_sound := by rw [hte]; exact hw.level0_sound
+      trail_pos_inv := by rw [hte]; exact hw.trail_pos_inv
+      level0_rsn_none := by rw [hte]; exact hw.level0_rsn_none
+      frame_trail_lt := by rw [hcl', hte]; exact hw.frame_trail_lt
+      frame_trail_mono := by rw [hcl']; exact hw.frame_trail_mono
+      frame_trail_before_lt := by rw [hcl']; exact hw.frame_trail_before_lt
+      reason_inv := by rw [hte, hcv, hal]; exact hw.reason_inv
+      reason_lit_mem := by rw [hte]; exact hw.reason_lit_mem }
+  rw [ArrSet.congr_hdr hcfg] at hm
+  exact hQ res ext h' vs m (hinv.cfg.trans hcfg) hinv.m6 hinv.m6_rel hdb'
+    (viv_arrLensOk_of_cfgEq hcfg hinv.lens) ⟨F_cur, hw'⟩ (by rw [hal]; exact hinv.nodup)
+    (by rw [hmv]; exact hinv.lm) (by rw [hmv]; exact hinv.mrk) (hdm'.trans hinv.dm)
+    (fun _ => hcl'.trans hcl) hprob' (fun _ => hcl'.trans hcl) (by rw [hfl']; exact hinv.fuel)
+    hinv.unowned hres huns hm
+
+/-! ## 4. Small-Footprint Call Lifting Helpers -/
+
+public theorem viv_tier_bt0_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    {hp : BitVec 64} {ext : List (BitVec 64)} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
+    {m : Mem 64} (hdb : DenseHdrBounds h) (hcb : VivCapBounds h)
+    (hlen : ArrLensOk h vivFullArrs vs) (hw : CoreWitnessInv F0 F_cur h vs)
+    (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
+    (hlm : VivLitMarksClear h.max_vars.toNat vs.lit_mark)
+    (hmrk : VivMrkZero h.max_vars.toNat vs.mark) (hdm : h.dense_mode = 0#64)
+    (hne0 : h.cur_level ≠ 0#64)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [] → Expr Val Cont rs)
+    (hk : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      h.CfgEq h' → DenseHdrBounds h' → VivCapBounds h' → ArrLensOk h' vivFullArrs vs' →
+      CoreWitnessInv F0 F_cur h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      VivLitMarksClear h'.max_vars.toNat vs'.lit_mark →
+      VivMrkZero h'.max_vars.toNat vs'.mark → h'.dense_mode = 0#64 →
+      h'.cur_level = 0#64 → h'.probing = h.probing → h'.fuel = h.fuel →
+      h'.arena_len = h.arena_len → vs'.arena = vs.arena → vs'.red_refs = vs.red_refs →
+      (∀ a, a ∉ vivFullArrs → vs' a = vs a) →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
+      wp Γ Q X (k ()) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
+      (Arg.var hp, Arg.imm 0#64, ()) k) m := by
+  have hBtArr := backtrackArrSetSpec_of_spec vivFullArrs_nodup
+    (by decide : vivUnreasonArrs ⊆ vivFullArrs) hBt
+  have hne : ¬ h.cur_level.toNat ≤ (0#64 : BitVec 64).toNat := by
+    intro hle
+    have h0 : h.cur_level.toNat = 0 := Nat.le_zero.mp hle
+    exact hne0 (BitVec.eq_of_toNat_eq h0)
+  have hm1 : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆
+      (array64 (hp - 2304#64) ext ⋆ R)) m := by framecalc using hm
+  refine wp_call_of_spec _ _ (hBtArr (hp, 0#64, ()) m _ X
+    ⟨h, vs, array64 (hp - 2304#64) ext ⋆ R,
+      viv_tier_backtrackOk hdb hw.cur_level_le hlen, hm1, ?_⟩)
+  dsimp only
+  simp only [hne, ↓reduceIte]
+  intro ta' ba' hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos'
+    hp' ps' m' hbt hm'
+  obtain ⟨hcfg1, hdb1, hcb1, hlen1, hw1, hnd1, hlm1, hmrk1, hdm1, hcl1, hprob1, hfl1, hal1, hun1⟩ :=
+    viv_tier_bt0_lift (ta' := ta') (ba' := ba') (hl' := hl') (unass' := unass')
+      (qsi' := qsi') (qss' := qss') (te' := te') (prop' := prop')
+      hdb hcb hlen hw hnd hlm hmrk hdm hne hbt
+  refine hk _ _ m' hcfg1 hdb1 hcb1 hlen1 hw1 hnd1 hlm1 hmrk1 hdm1 hcl1 hprob1 hfl1 hal1
+    rfl rfl (fun a ha => hun1 a (fun hu => ha ((by decide : vivUnreasonArrs ⊆ vivFullArrs) hu)))
+    (by framecalc using hm')
+
+public theorem viv_tier_collect_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
+    (hCollect : Γ.Has "kissat_vivify_collect" vivCollectSpec)
+    {hp tier_mode : BitVec 64} {ext : List (BitVec 64)} {h : FullHdr} {vs : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hdb : DenseHdrBounds h) (hcb : VivCapBounds h)
+    (hlen : ArrLensOk h vivFullArrs vs) (hw : CoreWitnessInv F0 F_cur h vs)
+    (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [i64] → Expr Val Cont rs)
+    (hk : ∀ (bn : BitVec 64) (ar' rr' : List (BitVec 32)) (m' : Mem 64),
+      bn.toNat ≤ h.red_cap.toNat → ar'.length = h.arena_cap.toNat →
+      rr'.length = h.red_cap.toNat →
+      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
+      ArenaVarsNodup h.arena_len.toNat ar' →
+      VivArenaVivPres h.arena_len.toNat vs.arena ar' →
+      (∀ k < bn.toNat, (rr'[k]?.getD 0#32).toNat ∈ arenaClauseRefs ar' h.arena_len.toNat) →
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+        ArrSet h vivFullArrs { vs with arena := ar', red_refs := rr' } ⋆ R) m' →
+      wp Γ Q X (k (bn, ())) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_collect" [i64, i64] [i64]
+      (Arg.var hp, Arg.var tier_mode, ()) k) m := by
+  have hsub : vivCollectArrs ⊆ vivFullArrs := by decide
+  refine wp_call_of_spec _ _ (hCollect (hp, tier_mode, ()) m _ X
+    ⟨F_cur, h, vs, array64 (hp - 2304#64) ext ⋆
+        ArrSet h (vivFullArrs.filter (· ∉ vivCollectArrs)) vs ⋆ R,
+      hdb.max_vars_lt, hdb.arena_cap_lt, hcb.red_cap_lt, hdb.cur_vars_le, hdb.arena_len_le,
+      viv_arrLensOk_subset hsub hlen, hw.arena, hnd,
+      viv_carve_x hsub vivFullArrs_nodup vivCollectArrs_nodup hm,
+      fun bn ar' rr' m' hbn har hrr ha' hnd' hvp hmem hm' => ?_⟩)
+  refine hk bn ar' rr' m' hbn har hrr ha' hnd' hvp hmem
+    (viv_merge_x hsub vivFullArrs_nodup vivCollectArrs_nodup rfl
+      (fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl) hm')
+
+public theorem viv_tier_sortSift_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {hp bn mode : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hSortSift : Γ.Has "kissat_vivify_sort_sift" vivSortSiftSpec)
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hmode : (mode = 1#64 ∧ 3 * bn.toNat ≤ h.red_cap.toNat) ∨
+      (mode = 2#64 ∧ 2 * bn.toNat ≤ h.scratch_cap.toNat))
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [] → Expr Val Cont rs)
+    (hk : ∀ (vs' : ArrVals) (m' : Mem 64),
+      VivTierInv F0 hp h0 vs0 ext0 bn ext h vs' →
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs' ⋆ R) m' →
+      wp Γ Q X (k ()) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_sort_sift" [i64, i64, i64] []
+      (Arg.var hp, Arg.var bn, Arg.imm mode, ()) k) m := by
+  have hsub : vivSortSiftArrs ⊆ vivFullArrs := by decide
+  have ⟨F_cur, hw⟩ := hinv.core
+  refine wp_call_of_spec _ _ (hSortSift (hp, bn, mode, ()) m _ X
+    ⟨F_cur, h, vs, array64 (hp - 2304#64) ext ⋆
+        ArrSet h (vivFullArrs.filter (· ∉ vivSortSiftArrs)) vs ⋆ R,
+      hinv.bounds, hinv.cap, hinv.dm, viv_arrLensOk_subset hsub hinv.lens,
+      hw.arena, hinv.nodup, hw.watches, hinv.bn_le,
+      by rcases hmode with h1 | h2; exact Or.inl h1; exact Or.inr (Or.inl h2),
+      hinv.rr_in, viv_carve_x hsub vivFullArrs_nodup vivSortSiftArrs_nodup hm,
+      fun h' vs' m' _ _ _ _ _ _ _ hmem' _ _ _ hne10 hm' => ?_⟩)
+  have hnot10 : mode ≠ 10#64 := by
+    rcases hmode with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide
+  obtain ⟨rr', scr', hrr', hscr', rfl, rfl⟩ := hne10 hnot10
+  have hun' : ∀ a, a ∉ vivSortSiftArrs →
+      ({ vs with red_refs := rr', scratch_buf := scr' } : ArrVals) a = vs a := fun a ha => by
+    cases a <;> first | exact absurd (by decide) ha | rfl
+  exact hk { vs with red_refs := rr', scratch_buf := scr' } m'
+    (viv_tier_of_rr_scr hinv hrr' hscr' hmem')
+    (viv_merge_x hsub vivFullArrs_nodup vivSortSiftArrs_nodup rfl hun' hm')
+
+public theorem viv_tier_sortSched_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {hp bn : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hSortSched : Γ.Has "kissat_vivify_sort_schedule" vivSortScheduleSpec)
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [] → Expr Val Cont rs)
+    (hk : ∀ (vs' : ArrVals) (m' : Mem 64),
+      VivTierInv F0 hp h0 vs0 ext0 bn ext h vs' →
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs' ⋆ R) m' →
+      wp Γ Q X (k ()) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_sort_schedule" [i64, i64] []
+      (Arg.var hp, Arg.var bn, ()) k) m := by
+  have hsub : vivSortScheduleArrs ⊆ vivFullArrs := by decide
+  have ⟨F_cur, hw⟩ := hinv.core
+  refine wp_call_of_spec _ _ (hSortSched (hp, bn, ()) m _ X
+    ⟨F_cur, h, vs, array64 (hp - 2304#64) ext ⋆
+        ArrSet h (vivFullArrs.filter (· ∉ vivSortScheduleArrs)) vs ⋆ R,
+      hinv.bounds.max_vars_lt, hinv.bounds.arena_cap_lt, hinv.cap.red_cap_lt,
+      hinv.cap.scratch_cap_lt, hinv.bounds.cur_vars_le, hinv.bounds.arena_len_le,
+      viv_arrLensOk_subset hsub hinv.lens, hw.arena, hinv.bn_le, hinv.rr_in,
+      viv_carve_x hsub vivFullArrs_nodup vivSortScheduleArrs_nodup hm,
+      fun rr' scr' m' hrr' hscr' hmem' hm' => ?_⟩)
+  have hun' : ∀ a, a ∉ vivSortScheduleArrs →
+      ({ vs with red_refs := rr', scratch_buf := scr' } : ArrVals) a = vs a := fun a ha => by
+    cases a <;> first | exact absurd (by decide) ha | rfl
+  exact hk { vs with red_refs := rr', scratch_buf := scr' } m'
+    (viv_tier_of_rr_scr hinv hrr' hscr' hmem')
+    (viv_merge_x hsub vivFullArrs_nodup vivSortScheduleArrs_nodup rfl hun' hm')
+
+public theorem viv_tier_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {hp bn : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hGetWm : Γ.Has "kissat_get_watermark" Spec.Tiers.getWatermarkSpec)
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [i64] → Expr Val Cont rs)
+    (hk : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (m' : Mem 64),
+      VivTierInv F0 hp h0 vs0 ext0 bn ext' h vs →
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
+      wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
+      (Arg.var hp, Arg.imm 5#64, ()) k) m := by
+  have hm_wm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+      (ArrSet h vivFullArrs vs ⋆ R)) m := by framecalc using hm
+  rw [hdr_ext_to_wmMem_false h hp ext (ArrSet h vivFullArrs vs ⋆ R)] at hm_wm
+  have h5 : (5#64 : BitVec 64).toNat < 8 := by decide
+  refine wp_call_of_spec _ _ (by
+    have hs := hGetWm (hp, 5#64, ()) m (fun r m' => wp Γ Q X (k r) m') X
+    dsimp only [getWatermarkSpec] at hs
+    simp only [h5, ↓reduceIte] at hs
+    exact hs ⟨false, ext, h.switched, _, h5, hinv.m6.len, (fun hc => by cases hc), hm_wm,
+      fun r ext' m' hi' heq _ _ hm' => by
+        rw [← hdr_ext_to_wmMem_false h hp ext' (ArrSet h vivFullArrs vs ⋆ R)] at hm'
+        exact hk r ext' m' (viv_tier_of_wm hinv hi' heq) (by framecalc using hm')⟩)
+
+public theorem viv_tier_clause_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {hp bn : BitVec 64} {cref : BitVec 32} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hClause : Γ.Has "kissat_vivify_clause" vivClauseSpec)
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hcr : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [i64] → Expr Val Cont rs)
+    (hk : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
+      (m' : Mem 64),
+      VivTierInv F0 hp h0 vs0 ext0 bn ext' h' vs' →
+      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
+      wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_clause" [i64, i32] [i64]
+      (Arg.var hp, Arg.var cref, ()) k) m := by
+  have ⟨F_cur, hw⟩ := hinv.core
+  refine wp_call_of_spec _ _ (hClause (hp, cref, ()) m _ X
+    ⟨F0, F_cur, ext, h, vs, R, hinv.m6, hinv.bounds, hinv.cap, hinv.lens, hw,
+      hinv.nodup, hinv.lm, hinv.mrk, hinv.dm, hcr, hm,
+      fun r ext' h' vs' m' hcfg hm6' hmrel' hdb' hlen' hw' hnd' hlm' hmrk' hdm' _ hprob'
+        hfl' hal' harefs hrr hun hret huns hm' => ?_⟩)
+  exact hk r ext' h' vs' m'
+    (viv_tier_of_clause hinv hcfg hm6' hmrel' hdb' hlen' hw' hnd' hlm' hmrk' hdm'
+      hprob' hfl' hal' harefs hrr hun) hret huns hm'
+
+public theorem viv_tier_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {hp bn : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hProp : Γ.Has "kissat_search_propagate" vivSearchPropSpec)
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [i64] → Expr Val Cont rs)
+    (hk : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
+      (m' : Mem 64),
+      VivTierInv F0 hp h0 vs0 ext0 bn ext' h' vs' →
+      (r = 1#64 → h.cur_level = 0#64 → F0.Unsat) →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
+      wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_search_propagate" [i64] [i64]
+      (Arg.var hp, ()) k) m := by
+  have ⟨F_cur, hw⟩ := hinv.core
+  refine wp_call_of_spec _ _ (hProp (hp, ()) m _ X
+    ⟨F0, F_cur, ext, h, vs, ArrSet h (vivFullArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
+      hinv.m6, hinv.bounds, hinv.cap, viv_arrLensOk_subset propSearchArrs_sub_full hinv.lens,
+      hw, hinv.dm, viv_carve_xin propSearchArrs_sub_full vivFullArrs_nodup propSearchArrs_nodup hm,
+      fun r ext' h' vs' m' hvp hm' => ?_⟩)
+  exact hk r ext' h' vs' m' (viv_tier_of_prop hinv hvp) hvp.on_1_root
+    (viv_merge_xin propSearchArrs_sub_full vivFullArrs_nodup propSearchArrs_nodup
+      hvp.hdr.cfg hvp.unowned hm')
+
+public theorem viv_tier_clear_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {hp bn tier_mode : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hClear : Γ.Has "kissat_vivify_clear_tier" vivClearTierSpec)
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [] → Expr Val Cont rs)
+    (hk : ∀ (vs' : ArrVals) (m' : Mem 64),
+      VivTierInv F0 hp h0 vs0 ext0 bn ext h vs' →
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs' ⋆ R) m' →
+      wp Γ Q X (k ()) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_clear_tier" [i64, i64] []
+      (Arg.var hp, Arg.var tier_mode, ()) k) m := by
+  have hsub : vivClearTierArrs ⊆ vivFullArrs := by decide
+  have ⟨F_cur, hw⟩ := hinv.core
+  refine wp_call_of_spec _ _ (hClear (hp, tier_mode, ()) m _ X
+    ⟨F_cur, h, vs, array64 (hp - 2304#64) ext ⋆
+        ArrSet h (vivFullArrs.filter (· ∉ vivClearTierArrs)) vs ⋆ R,
+      hinv.bounds.max_vars_lt, hinv.bounds.arena_cap_lt, hinv.bounds.cur_vars_le,
+      hinv.bounds.arena_len_le, viv_arrLensOk_subset hsub hinv.lens, hw.arena, hinv.nodup,
+      viv_carve_x hsub vivFullArrs_nodup vivClearTierArrs_nodup hm,
+      fun ar' m' har' ha' hnd' hvp hm' => ?_⟩)
+  refine hk { vs with arena := ar' } m' (viv_tier_of_clear hinv hw har' ha' hnd' hvp)
+    (viv_merge_x hsub vivFullArrs_nodup vivClearTierArrs_nodup rfl
+      (fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl) hm')
+
+public theorem viv_tier_of_bt0 {F0 : CNF Nat} {hp bn : BitVec 64} {h0 h h' : FullHdr}
+    {vs0 vs vs' : ArrVals} {ext0 ext : List (BitVec 64)}
+    (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs) {F_cur : List (List Nat)}
+    (hcfg : h.CfgEq h') (hdb' : DenseHdrBounds h') (hcb' : VivCapBounds h')
+    (hlen' : ArrLensOk h' vivFullArrs vs') (hw' : CoreWitnessInv F0 F_cur h' vs')
+    (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
+    (hlm' : VivLitMarksClear h'.max_vars.toNat vs'.lit_mark)
+    (hmrk' : VivMrkZero h'.max_vars.toNat vs'.mark) (hdm' : h'.dense_mode = 0#64)
+    (hprob' : h'.probing = h.probing) (hfl' : h'.fuel = h.fuel)
+    (hal' : h'.arena_len = h.arena_len) (har' : vs'.arena = vs.arena)
+    (hrr' : vs'.red_refs = vs.red_refs) (hun' : ∀ a, a ∉ vivFullArrs → vs' a = vs a) :
+    VivTierInv F0 hp h0 vs0 ext0 bn ext h' vs' :=
+  have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hcfg
+  { cfg := hinv.cfg.trans hcfg
+    m6 := hinv.m6
+    m6_rel := hinv.m6_rel
+    bounds := hdb'
+    cap := hcb'
+    lens := hlen'
+    core := ⟨F_cur, hw'⟩
+    nodup := hnd'
+    lm := hlm'
+    mrk := hmrk'
+    dm := hdm'
+    prob := hprob'.trans hinv.prob
+    fuel := by rw [hfl']; exact hinv.fuel
+    unowned := fun a ha => (hun' a ha).trans (hinv.unowned a ha)
+    bn_le := by rw [hrc]; exact hinv.bn_le
+    rr_in := fun k hk => by rw [hal', har', hrr']; exact hinv.rr_in k hk }
+
+end LeanQbe.T.Examples.Kissat.Proofs.Vivify

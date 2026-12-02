@@ -5,10 +5,12 @@ public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Arm64.LratBytes
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.FlatLemmas
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Arm64.LratBytes
+meta import LeanQbe.T.Native.ExecConfig
 
 /-!
 # Closed AArch64 Realization of Full-RAT `LratBytes` (`LeanQbe.T.Arm64.Examples.NativeLratBytes`)
@@ -61,7 +63,8 @@ public theorem lrat_noLitAddr :
 
 /-- Closed host-free AArch64 realization of `lratUnit` (`0` build hypotheses, `abiClean`,
 `@[expose]` for `runAttested`'s kernel reduction). -/
-@[expose] public noncomputable def lratReal : Realization byteSem lratUnit :=
+@[expose, native_realization] public noncomputable def lratReal :
+    Realization byteSem lratUnit :=
   realizeLinked lratUnit LeanQbe.T.Arm64.LratBytes.lratCert (Nat.le_refl _)
     lratImg.image ["lrat_check_bytes"]
     (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core))

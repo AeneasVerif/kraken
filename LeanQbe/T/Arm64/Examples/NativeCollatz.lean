@@ -4,12 +4,14 @@ public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Native.Collatz
+public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.FlatLemmas
 meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Native.Collatz
+meta import LeanQbe.T.Native.ExecConfig
 
 /-!
 # Closed AArch64 Realization of `Collatz` (`LeanQbe.T.Arm64.Examples.NativeCollatz`)
@@ -48,7 +50,8 @@ public theorem collatz_noLitAddr :
 
 /-- Closed host-free AArch64 realization of `collatzUnit` (`0` build hypotheses, `abiClean`,
 `@[expose]` for `runAttested`'s kernel reduction). -/
-@[expose] public noncomputable def collatzReal : Realization byteSem collatzUnit :=
+@[expose, native_realization] public noncomputable def collatzReal :
+    Realization byteSem collatzUnit :=
   realizeLinked collatzUnit collatzCert (Nat.le_refl _)
     collatzImg.image ["collatz_check"]
     (ImageOk.of_checkValidNat (checkImageCore_validNat collatzImg.core))

@@ -1,5 +1,4 @@
-import LeanQbe.T.Amd64.Asm.Encode
-import LeanQbe.T.Amd64.Asm.Decode
+import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.ScalarTarg
 import LeanQbe.T.Amd64.PrintATTAlign
@@ -9,7 +8,7 @@ import LeanQbe.T.Notation
 import Kraken.X64.PrintATT
 
 open Kraken.X64
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Asm
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 
 private def w16 (r : Reg64) : Reg .W16 := .low r .W16
 
@@ -199,7 +198,7 @@ def main (args : List String) : IO UInt32 := do
   IO.FS.createDirAll outDir
   let unitAsm := ".text\n.globl unit_x64_m0\n" ++ toATT unitAllOpcodesDirs ++ "\n"
   IO.FS.writeFile (outDir / "unit_x64_m0.s") unitAsm
-  match assembleToElf64 ["unit_x64_m0"] unitAllOpcodesDirs false with
+  match assembleDirectivesToElf64 ["unit_x64_m0"] unitAllOpcodesDirs false with
   | .ok bs => IO.FS.writeBinFile (outDir / "unit_x64_m0.lean.o") bs
   | .error e => IO.eprintln s!"unit_x64_m0 elf error: {e}"; return 1
 
@@ -223,7 +222,7 @@ def main (args : List String) : IO UInt32 := do
         else
           Driver.emitAsm toATT inl ds ++ "\n"
       IO.FS.writeFile (outDir / s!"{name}_{tag}.s") sTxt
-      match assembleToElf64 globals ds loopAlign with
+      match assembleDirectivesToElf64 globals ds loopAlign with
       | .ok bs => IO.FS.writeBinFile (outDir / s!"{name}_{tag}.lean.o") bs
       | .error e => IO.eprintln s!"elf {name}_{tag}: {e}"; return 1
   IO.println s!"emitted unit_x64_m0 + {suites.length} suites (noalign + align) to {outDir}"

@@ -210,6 +210,50 @@ inductive DirTag where
     List DirTag :=
   prog.map dirTag
 
+private theorem filterMap_dirLabel?_mem {Instr Const : Type} :
+    ∀ (p : List (Kraken.Directive Instr Const)) (j : Nat) {l : String},
+      p[j]? = some (.label l) → l ∈ p.filterMap dirLabel?
+  | [], _, _, hj => by simp at hj
+  | .label l₀ :: _, 0, _, hj => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq, Kraken.Directive.label.injEq] at hj
+    subst hj; exact List.mem_cons_self
+  | .instr _ :: _, 0, _, hj | .byteArray _ :: _, 0, _, hj | .word _ _ :: _, 0, _, hj => by
+    simp at hj
+  | .label _ :: rest, j + 1, l, hj =>
+    List.mem_cons_of_mem _ (filterMap_dirLabel?_mem rest j hj)
+  | .instr _ :: rest, j + 1, l, hj | .byteArray _ :: rest, j + 1, l, hj
+  | .word _ _ :: rest, j + 1, l, hj =>
+    filterMap_dirLabel?_mem rest j hj
+
+/-- Prove pointwise label uniqueness over any `Kraken.Directive` program whose extracted
+label list satisfies `List.Nodup`. -/
+theorem eq_of_filterMap_dirLabel?_nodup {Instr Const : Type} :
+    ∀ (p : List (Kraken.Directive Instr Const)),
+      (p.filterMap dirLabel?).Nodup →
+      ∀ (i j : Nat) (l : String),
+        p[i]? = some (.label l) → p[j]? = some (.label l) → i = j
+  | [], _, _, _, _, hi, _ => by simp at hi
+  | d :: rest, hnd, i, j, l, hi, hj => by
+    cases d with
+    | label l₀ =>
+      change (l₀ :: rest.filterMap dirLabel?).Nodup at hnd
+      rw [List.nodup_cons] at hnd
+      cases i <;> cases j
+      · rfl
+      · simp only [List.getElem?_cons_zero, Option.some.injEq,
+          Kraken.Directive.label.injEq] at hi
+        subst hi
+        exact absurd (filterMap_dirLabel?_mem rest _ hj) hnd.1
+      · simp only [List.getElem?_cons_zero, Option.some.injEq,
+          Kraken.Directive.label.injEq] at hj
+        subst hj
+        exact absurd (filterMap_dirLabel?_mem rest _ hi) hnd.1
+      · exact congrArg Nat.succ (eq_of_filterMap_dirLabel?_nodup rest hnd.2 _ _ l hi hj)
+    | instr _ | byteArray _ | word _ _ =>
+      change (rest.filterMap dirLabel?).Nodup at hnd
+      cases i <;> cases j <;> try simp at hi hj
+      exact congrArg Nat.succ (eq_of_filterMap_dirLabel?_nodup rest hnd _ _ l hi hj)
+
 end LeanQbe.T
 
 end

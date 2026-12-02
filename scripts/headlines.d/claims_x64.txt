@@ -1,4 +1,4 @@
-# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (213 theorems)
+# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (205 theorems)
 # Format: <LeanModule> <FullyQualifiedTheoremName>
 # LeanQbe.Claims.X64.Compiler
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_Defined_def
@@ -19,21 +19,6 @@ LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.tracer_x64_correct
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.isEven_4_x64_nonvacuous
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.recSum_normal_x64_nonvacuous
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.tracer_x64_nonvacuous
-# LeanQbe.Claims.X64.AsmAndJit
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.M0DecodeRel_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.CodeImageRefinesHost_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.JitCodeLoaded_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.JitExecSpec_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.x64Target_Defined_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.x64Target_FnSpec_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound_rel
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound_src
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.linkedCertScc_assembled_sound_rel
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.jitImage_linkedCert_sound_rel
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.jitImage_linkedCert_sound
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.jitImage_ofObj_linkedCert_sound_src
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.jitExecSpec_eventually_returns
 # LeanQbe.Claims.X64.KissatFidelity
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.x64Target_Defined_def
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.x64Target_Exit_def

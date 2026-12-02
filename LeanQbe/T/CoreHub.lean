@@ -7,9 +7,7 @@ public import LeanQbe.T.AddrRangeOptLemmas0
 public import LeanQbe.T.Asm.Ar
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Asm.Elf64
-public import LeanQbe.T.Asm.Elf64Read
-public import LeanQbe.T.Asm.JitImage
-public import LeanQbe.T.Asm.MiniElf64
+public import LeanQbe.T.Asm.EmitElf
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.AssumeBitsLemmas
 public import LeanQbe.T.Bedrock2.Flat
@@ -323,6 +321,7 @@ public import LeanQbe.T.TailDup
 public import LeanQbe.T.TailDupLemmas
 public import LeanQbe.T.Target
 public import LeanQbe.T.TargetLemmas
+public import LeanQbe.T.TopoSort
 public import LeanQbe.T.Trie
 public import LeanQbe.T.Ty
 public import LeanQbe.T.TyLemmas

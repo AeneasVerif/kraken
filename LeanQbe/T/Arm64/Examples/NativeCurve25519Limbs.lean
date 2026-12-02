@@ -4,12 +4,14 @@ public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
+public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.FlatLemmas
 meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Native.Curve25519Limbs
+meta import LeanQbe.T.Native.ExecConfig
 
 /-!
 # Closed AArch64 Realization of Curve25519 Limb Kernels (`NativeCurve25519Limbs`)
@@ -51,7 +53,8 @@ public theorem curve25519_noLitAddr :
 
 /-- Closed host-free AArch64 realization of `curve25519Unit` (`0` build hypotheses, `abiClean`,
 `@[expose]` for `runAttested`'s kernel reduction), shared across all three Curve25519 entries. -/
-@[expose] public noncomputable def curve25519Real : Realization byteSem curve25519Unit :=
+@[expose, native_realization] public noncomputable def curve25519Real :
+    Realization byteSem curve25519Unit :=
   realizeLinked curve25519Unit curve25519Cert (Nat.le_refl _)
     curve25519Img.image ["mul4x4_limbs", "addMod25519_limbs", "subMod25519_limbs"]
     (ImageOk.of_checkValidNat (checkImageCore_validNat curve25519Img.core))

@@ -692,14 +692,14 @@ def dropEmpSources (ms : Array (Option (Nat × AtomMatch))) : GrindContextM Bool
         if let .applied ← attempt k then return true
     return false
 
-def runSearch : GrindContextM (Array Step) := do
+def runSearchWithInfo : GrindContextM (Array Step × Array Expr × Nat) := do
   pass0
   let maxSteps := (← get).cfg.maxSteps
   for _ in [0:maxSteps] do
     let (ms, fails) ← pass1
     if ms.all Option.isSome then
       if ← dropEmpSources ms then continue
-      return ← finishSearch ms
+      return ← finishSearchWithInfo ms
     let (p2, notes2) ← pass2 ms
     if p2 then pass0; continue
     let (p3, notes3) ← pass3 ms
@@ -708,8 +708,11 @@ def runSearch : GrindContextM (Array Step) := do
     -- becomes residual
     let (ms', _) ← pass1 (allowUndecided := true)
     if ms'.all Option.isSome then
-      return ← finishSearch ms'
+      return ← finishSearchWithInfo ms'
     throwError "framecalc: cannot frame the goal\n{← diagnose ms fails (notes2 ++ notes3)}"
   throwError "framecalc: step budget ({maxSteps}) exhausted"
+
+def runSearch : GrindContextM (Array Step) :=
+  return (← runSearchWithInfo).1
 
 end FC

@@ -78,4 +78,53 @@ theorem arp_safe (Γ : Env) (X : XPost) (eth len : BitVec 64) (packet : List UIn
 
 #eval Lean.collectAxioms ``arp_safe
 
+theorem bytes_slice_chain_framecalc (a : BitVec 64) (xs p0 p1 p2 : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (h0 : p0 = xs.take 4 ++ List.replicate 4 (0 : UInt8) ++ xs.drop 8)
+    (h1 : p1 = p0.set (8 / 8) (42 : UInt8))
+    (h2 : p2 = p1.set 2 (7 : UInt8))
+    (hm : (bytes a p2 ⋆ R) m) :
+    (bytes a
+      (((xs.take 4 ++ List.replicate 4 (0 : UInt8) ++ xs.drop 8).set 1 42).set 2 7) ⋆
+        R) m := by
+  have _ := And.intro h0 (And.intro h1 h2)
+  framecalc
+
+theorem fold_pk_slice_chain (xs p0 p1 p2 : List UInt8)
+    (h0 : p0 = xs.take 4 ++ List.replicate 4 (0 : UInt8) ++ xs.drop 8)
+    (h1 : p1 = p0.set (8 / 8) (42 : UInt8))
+    (h2 : p2 = p1.set 2 (7 : UInt8)) :
+    p2 = ((xs.take 4 ++ List.replicate 4 (0 : UInt8) ++ xs.drop 8).set 1 42).set 2 7 := by
+  have _ := And.intro h0 (And.intro h1 h2)
+  fold_pk
+  rfl
+
+set_option framecalc.foldPk true in
+fc_budget 95000 in
+set_option fstep.stepBudget 4000 in
+theorem arp_safe_foldPk_compat (Γ : Env) (X : XPost) (eth len : BitVec 64)
+    (packet : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hlen : packet.length = len.toNat) (hm : (bytes eth packet ⋆ R) m) :
+    Func.wp Γ arp_body (eth, len, ()) m
+      (fun _ m' => ∃ packet' : List UInt8, packet'.length = packet.length ∧
+        (bytes eth packet' ⋆ R) m') X := by
+  sym =>
+  fsteps
+  all_goals framecalc
+
+open Lean in
+run_meta do
+  let allowed : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
+  let targets : Array Name := #[
+    ``arp_safe,
+    ``bytes_slice_chain_framecalc,
+    ``fold_pk_slice_chain,
+    ``arp_safe_foldPk_compat
+  ]
+  for nm in targets do
+    let axs ← Lean.collectAxioms nm
+    for ax in axs do
+      if !allowed.contains ax then
+        throwError "unexpected axiom `{ax}` in `{nm}`"
+
 end FCC0ArpTest
