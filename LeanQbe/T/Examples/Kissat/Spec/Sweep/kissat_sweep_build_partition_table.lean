@@ -31,7 +31,7 @@ specification of `kissat_sweep_build_partition_table(h, nv, smask)`. -/
       let L := kittenLayoutOfCap h.scratch_cap.toNat
       h.max_vars.toNat < 2 * dimacsBound ∧ h.scratch_cap.toNat < dimacsBound ∧
       h.cur_vars.toNat ≤ h.max_vars.toNat ∧ ArrLensOk h sweepBuildPhtArrs vs ∧
-      nv.toNat ≤ L.maxV ∧ nv.toNat ≤ 2 * h.max_vars.toNat ∧
+      0 < L.maxV ∧ nv.toNat ≤ L.maxV ∧ nv.toNat ≤ 2 * h.max_vars.toNat ∧
       (∀ i < nv.toNat, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat) ∧
       (Eq (h.At hp) ⋆ ArrSet h sweepBuildPhtArrs vs ⋆ R) m ∧
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
