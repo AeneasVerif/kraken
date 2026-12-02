@@ -56,6 +56,7 @@ private def wrapping : MachineData :=
 /-! `cld`/`std` write only the direction flag. -/
 
 private def runOp (op : Operation .W64) (s : MachineData) : Option MachineData :=
+  let : Labels := ⟨fun _ => none⟩
   let : AddressSize := ⟨.W64⟩
   match op.interp ⟨0, 1⟩ s (fun s => .done ⟨s, 1⟩) (fun _ _ => .unimplemented "jump") with
   | .done st => some st.data
@@ -71,11 +72,15 @@ private def busy : MachineData :=
 #guard (runOp .std busy >>= runOp .std) == some { busy with df := true }
 #guard (runOp .std busy >>= runOp .cld) == some busy
 
-#guard match ConstExpr.interp (.add (.label "missing") (.int64 4)) ⟨0, 5⟩ (fun _ => .done ⟨s, 0⟩) with
-  | .resolve_label l _ => l == "missing"
-  | _ => false
+/-! `interp?` resolves a constant only when all of its labels do; `interp!` agrees when it does. -/
 
-#guard match (letI : AddressSize := ⟨.W64⟩
-    Operation.interp (w := .W64) (.jcc .z "missing_target") ⟨0, 2⟩ { s with status := { s.status with zf := true } } (fun st => .done ⟨st, 2⟩) (fun a st => .done ⟨st, a⟩)) with
-  | .resolve_label l _ => l == "missing_target"
+@[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩
+
+#guard (letI := known; ConstExpr.interp? (.add (.label "known") (.int64 4)) ⟨0, 5⟩) == some 20
+#guard (letI := known; ConstExpr.interp? (.add (.label "missing") (.int64 4)) ⟨0, 5⟩) == none
+#guard (letI := known; ConstExpr.interp! (.add (.label "known") (.int64 4)) ⟨0, 5⟩) == 20
+
+#guard match (letI := known; letI : AddressSize := ⟨.W64⟩
+    Operation.interp (w := .W64) (.jcc .z "known") ⟨0, 2⟩ { s with status := { s.status with zf := true } } (fun st => .done ⟨st, 2⟩) (fun a st => .done ⟨st, a⟩)) with
+  | .done st => st.pc == 16
   | _ => false

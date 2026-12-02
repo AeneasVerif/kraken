@@ -358,8 +358,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
     | .letE _ _ _ body _ => getEffectsState body
     | .mdata _ e => getEffectsState e
     | _ =>
-      if e.isApp && e.getAppFn.isConstOf `Effects.All && e.getAppArgs.size == 3 then
-        some e.getAppArgs[2]!
+      if e.isApp && e.getAppFn.isConstOf `Effects.All && e.getAppArgs.size == 2 then
+        some e.getAppArgs[1]!
       else
         none
 
@@ -367,7 +367,7 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let goalT ← goal.withContext do instantiateMVars (← goal.mvarId.getType)
     let_expr gimmickId goalT' := goalT | return none
     let some labelApp := goalT'.find? (fun e =>
-      e.isAppOfArity `Labels.label? 2 &&
+      e.isAppOfArity `Labels.label! 2 &&
       (e.getArg! 0).isAppOfArity `Executable.labels 1 &&
       ((e.getArg! 0).getArg! 0).isAppOfArity ``Kraken.Layout.apply 4 &&
       !(e.getArg! 1).hasLooseBVars)
@@ -385,6 +385,7 @@ partial def evalSymKStep : Grind.GrindTactic :=
       let hkProof ← mkExpectedTypeHint (← mkEqRefl someK) hkType
       let heq ← mkAppOptM `label?_eq_some_addrOf
         #[some p, some l, some lblExpr, some (mkNatLit k), some hkProof]
+      let heq ← mkAppM `Labels.label!_of_label? #[heq]
       let r ← goal.mvarId.rewrite (← goal.mvarId.getType) heq false
       let eNew ← Grind.liftSymM <| Sym.preprocessExpr r.eNew
       let mvarId ← goal.mvarId.replaceTargetEq eNew r.eqProof
