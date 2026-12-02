@@ -25,6 +25,7 @@ timeout 600 "${RUN_SCOPE[@]}" lake build --wfail \
   LeanQbe.T.Arm64.BinaryLayout \
   LeanQbe.T.MainCertBinaryHost \
   LeanQbe.T.Driver \
+  LeanQbe.T.TopoSort \
   LeanQbe.T.Wasm.Normalize \
   LeanQbe.T.Amd64.PrintATTAlign \
   LeanQbe.T.Amd64.Isa \
@@ -44,65 +45,6 @@ fi
 
 write_topo_helpers() {
   cat <<'EOF'
-private def collectCalls (f : Fn) : List String :=
-  let ff := f.earlyOpt
-  let rec goExpr {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → List String
-    | .let_ _ k => goExpr (k (Tup.units _))
-    | .load _ _ k => goExpr (k ())
-    | .store _ _ k => goExpr k
-    | .call g _ k => g :: goExpr (k (Tup.units _))
-    | .exit _ _ => []
-    | .jnz _ t e => goExpr t ++ goExpr e
-    | .jump _ _ => []
-    | .ret _ => []
-    | .hlt => []
-    | .group bodies k =>
-      let rec goBlocks {s : List (List Ty)} :
-          Blocks (fun _ => Unit) (fun _ => Unit) _ s → List String
-        | .nil => []
-        | .cons (ts := ts) hd tl => goExpr (hd (Tup.units ts)) ++ goBlocks tl
-      goBlocks (bodies (Tup.units _)) ++ goExpr (k (Tup.units _))
-  (goExpr (ff.body (fun _ => Unit) (fun _ => Unit) (Tup.units ff.as))).eraseDups
-
-private def topoOrderIndices (names : Array String) (calls : Array (List String)) :
-    Except String (List Nat) := do
-  let n := names.size
-  let mut idxMap : Std.HashMap String Nat := {}
-  for i in [0:n] do idxMap := idxMap.insert names[i]! i
-  let adj : Array (List Nat) := calls.map fun cs => cs.filterMap (idxMap[·]?)
-  let mut vis := Array.replicate n false
-  let mut order : List Nat := []
-  for start in [0:n] do
-    if !vis[start]! then
-      let mut stk : List (Nat × Bool) := [(start, false)]
-      while !stk.isEmpty do
-        let (u, done) := stk.head!; stk := stk.tail!
-        if done then order := u :: order
-        else if !vis[u]! then
-          vis := vis.set! u true
-          stk := (u, true) :: stk
-          for v in adj[u]! do if !vis[v]! then stk := (v, false) :: stk
-  let mut radj := Array.replicate n ([] : List Nat)
-  for u in [0:n] do
-    for v in adj[u]! do radj := radj.set! v (u :: radj[v]!)
-  let mut vis2 := Array.replicate n false
-  let mut topoIdxs : List Nat := []
-  for u in order do
-    if !vis2[u]! then
-      let mut comp : List Nat := []
-      let mut stk : List Nat := [u]
-      vis2 := vis2.set! u true
-      while !stk.isEmpty do
-        let x := stk.head!; stk := stk.tail!
-        comp := x :: comp
-        for y in radj[x]! do
-          if !vis2[y]! then vis2 := vis2.set! y true; stk := y :: stk
-      let hasSelf := comp.length == 1 && (adj[comp.head!]!.contains comp.head!)
-      if comp.length > 1 || hasSelf then
-        throw s!"cyclic SCC detected: {comp.map (names[·]!)}"
-      for x in comp do topoIdxs := x :: topoIdxs
-  .ok topoIdxs
-
 private def withTopoGuest (wasmPath : String) (k : List Fn → IO Unit) : IO Unit := do
   let bs ← IO.FS.readBinFile wasmPath
   let cfg : WNormConfig := { maxParams := 4, resetSpOnExportedEntry := true }
@@ -112,14 +54,13 @@ private def withTopoGuest (wasmPath : String) (k : List Fn → IO Unit) : IO Uni
     if wm.funcs.length == 0 || wm.funcs.length != mod.fns.length ||
         wm.funcs.length > 770 || !wm.funcs.any (·.name == "arisca_wasm_solve_aig") then
       throw (IO.userError s!"unexpected guest shape: wm={wm.funcs.length}, mod={mod.fns.length} (expected 1..770 with arisca_wasm_solve_aig)")
-    let names := (mod.fns.map Fn.name).toArray
-    let calls := (mod.fns.map collectCalls).toArray
-    let topoIdxs ← IO.ofExcept (topoOrderIndices names calls)
-    let topoFns := topoIdxs.filterMap (fun i => mod.fns[i]?)
-    let topoMod : Module := { mod with fns := topoFns }
-    if !topoMod.checkAcyclic then
-      throw (IO.userError "topological guest failed Module.checkAcyclic")
-    k topoFns
+    match topoSortFns mod.fns with
+    | .error e => throw (IO.userError e)
+    | .ok topoFns =>
+      let topoMod : Module := { mod with fns := topoFns }
+      if !topoMod.checkAcyclic then
+        throw (IO.userError "topological guest failed Module.checkAcyclic")
+      k topoFns
 
 private def gnuStackNote : String :=
   "\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -130,6 +71,7 @@ echo "[3/5] Emitting host (47 fns) + guest assembly for x86-64 and AArch64..."
 {
   cat <<'EOF'
 import LeanQbe.T.Driver
+import LeanQbe.T.TopoSort
 import LeanQbe.T.Wasm.Normalize
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
@@ -267,6 +209,7 @@ if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
   {
     cat <<'EOF'
 import LeanQbe.T.Driver
+import LeanQbe.T.TopoSort
 import LeanQbe.T.Wasm.Normalize
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Examples.Arisca.WasmFull.Module

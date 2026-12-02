@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Arm64.Asm.Encode
 public import LeanQbe.T.Arm64.PrintAlign
 public import LeanQbe.T.Asm.Elf64
+public import LeanQbe.T.Asm.EmitElf
 import Std.Data.HashMap
 import Std.Data.HashSet
 
@@ -37,12 +38,7 @@ public structure LoweredInsn where
   deriving Repr, BEq
 
 /-- A defined label or function symbol recorded during Pass 1 layout. -/
-public structure LoweredLabel where
-  name : String
-  offset : Nat
-  isGlobal : Bool
-  isLocalBlock : Bool
-  deriving Repr, BEq, DecidableEq
+public abbrev LoweredLabel := LeanQbe.T.Asm.ElfLabel
 
 /-- Complete lowered AArch64 module ready for serialization and ELF64 object emission. -/
 public structure LoweredModule where

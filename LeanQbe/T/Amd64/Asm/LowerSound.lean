@@ -1451,7 +1451,7 @@ public theorem toElf64Input_wf (lm : LoweredModule) (hwf : LoweredModuleWf lm)
     inp.mapSyms = [] ∧
     (∀ r ∈ inp.relocs, r.offset + 4 ≤ inp.text.size ∧
       ((inp.text.data.toList.drop r.offset).take 4 = [0, 0, 0, 0])) := by
-  dsimp only [toElf64Input]
+  dsimp only [toElf64Input, mkElf64Input]
   refine ⟨rfl, rfl, rfl, rfl, fun r hr => ?_⟩
   have hrs := emitText_reloc_sound lm hwf r hr
   exact ⟨by rw [← hrs.2.1]; exact hrs.1, hrs.2.2.2.1⟩
@@ -1463,7 +1463,7 @@ public theorem toElf64Input_syms_func (lm : LoweredModule)
     (exportSyms? : Option (List String) := none) :
     ∀ s ∈ (toElf64Input lm exportSyms?).syms, s.isDefined = true → s.isFunc = true := by
   intro s hs hdef
-  dsimp only [toElf64Input] at hs
+  dsimp only [toElf64Input, mkElf64Input] at hs
   rcases List.mem_append.mp hs with hMem | hMem
   · clear hdef; dsimp only [collectDefinedSyms] at hMem
     suffices hAux : ∀ (isH : String → Bool) (ls : List LoweredLabel),
