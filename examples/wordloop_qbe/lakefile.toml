@@ -1,0 +1,20 @@
+name = "wordloop_qbe"
+defaultTargets = ["WordLoopQbe", "WordLoopQbeCollatz"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "LeanQbe"
+path = "../.."
+
+[[require]]
+name = "wordloop"
+path = "../wordloop"
+
+[[lean_lib]]
+name = "WordLoopQbe"
+
+[[lean_lib]]
+name = "WordLoopQbeCollatz"

@@ -1362,6 +1362,24 @@ class TestLakeExactRdepsAndM5(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(res.stdout.strip().splitlines(), ["LeanQbe.T.Logic.C0Step"])
 
+    def test_hygiene_per_file_allowlists(self) -> None:
+        long_src = "module\ndef x : Nat :=" + " 1 +" * 30 + " 1\n"
+        tok_src = "module\ntheorem t : 1 = 1 := by native_decide\n"
+        for path, src, needle in [
+            ("examples/wordloop/WordLoop.lean", long_src, "line width"),
+            ("examples/wordloop/WordLoopExec.lean", tok_src, "forbidden token"),
+        ]:
+            rep = li.audit_lean_source(path, src)
+            self.assertEqual(li.collect_hygiene_violations(path, rep), [])
+            other = "examples/other/Other.lean"
+            errs = li.collect_hygiene_violations(other, li.audit_lean_source(other, src))
+            self.assertTrue(any(needle in e for e in errs), errs)
+        # The allowlist is per token: another banned token in the same file still fails.
+        path = "examples/wordloop/WordLoopExec.lean"
+        rep = li.audit_lean_source(path, "module\ntheorem t : True := by sorry\n")
+        self.assertEqual(len(li.collect_hygiene_violations(path, rep)), 1)
+        self.assertFalse(li.is_allowed_banned_line(path, "by native_decide; sorry"))
+
     def test_m5_hygiene_ban_all_import_all_and_allowlist(self) -> None:
         src = "module\nimport all Kraken.Mem\ndef x : Nat := 1\n"
         rep = li.audit_lean_source("LeanQbe/T/Example.lean", src)

@@ -1,0 +1,18 @@
+name = "wordloop"
+defaultTargets = ["WordLoop", "WordLoopExec", "WordLoopAxioms", "WordLoopCollatz"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[lean_lib]]
+name = "WordLoop"
+
+[[lean_lib]]
+name = "WordLoopExec"
+
+[[lean_lib]]
+name = "WordLoopAxioms"
+
+[[lean_lib]]
+name = "WordLoopCollatz"
