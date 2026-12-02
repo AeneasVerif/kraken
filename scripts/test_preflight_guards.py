@@ -122,6 +122,19 @@ class TestPreflightGuards(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
                 self.assertIn("FAIL:", res.stderr)
 
+        # `unsafe` is allowlisted for `examples/wordloop/WordLoopExec.lean` only.
+        unsafe_src = "module\nunsafe def u : Nat := 0\n"
+        res_allowed = _run_preflight(
+            {"README.md": "ok\n"},
+            {"examples/wordloop/WordLoopExec.lean": unsafe_src},
+        )
+        self.assertNotIn("forbidden TCB token `unsafe`", res_allowed.stderr)
+        res_other = _run_preflight(
+            {"README.md": "ok\n"},
+            {"examples/wordloop/WordLoopCollatz.lean": unsafe_src},
+        )
+        self.assertIn("forbidden TCB token `unsafe`", res_other.stderr)
+
         # Untracked file introducing `unsafe` must also fail.
         res_untracked = _run_preflight(
             {"README.md": "ok\n"},

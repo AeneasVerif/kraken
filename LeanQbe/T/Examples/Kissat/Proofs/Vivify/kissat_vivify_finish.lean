@@ -1,0 +1,876 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Src.Vivify
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_finish
+public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.FinishHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Vivify.InstHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
+
+/-!
+# WP Soundness Proof for `kissat_vivify_finish` (`Proofs.Vivify.kissat_vivify_finish`)
+
+Post-loop deduction dispatch, subsumption promotion / glue lowering, commit, deletion,
+instantiation, and 2WL re-establishment, threaded through `VivRel`.
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
+
+open Std.Sat Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Tiers
+open LeanQbe.T.Examples.Kissat.Spec.Vivify
+open LeanQbe.T.Examples.Kissat.Src.Vivify
+
+/-! ## 1. Shared Shapes -/
+
+/-- Full `vivify` footprint memory at header `h`, arrays `vs`, extension `e`. -/
+public abbrev finMem (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (e : List (BitVec 64))
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h vivFullArrs vs ⋆ R
+
+/-- Postcondition of `vivFinishSpec`, stated over `VivRel`. -/
+public abbrev FinQ (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64) (h0 : FullHdr)
+    (vs0 : ArrVals) (e0 : List (BitVec 64)) (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
+  ∀ (rr : BitVec 64) (e' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+    VivRel F0 F_cur hp h0 vs0 e0 h' vs' e' →
+    (rr = 1#64 ∨ rr = 2#64 ∨ rr = 20#64) → (rr = 20#64 → F0.Unsat) →
+    finMem hp h' vs' e' R m' → Q (rr, ()) m'
+
+/-- Join invariant: some related state at extension `e`. -/
+public abbrev FinInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64) (h0 : FullHdr)
+    (vs0 : ArrVals) (e0 e : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  ∃ (h' : FullHdr) (vs' : ArrVals), VivRel F0 F_cur hp h0 vs0 e0 h' vs' e ∧ finMem hp h' vs' e R m
+
+private theorem bv32_and_or_mask (x y a b mk : BitVec 32)
+    (h1 : (a &&& mk) = mk) (h2 : (b &&& mk) = 0#32) :
+    (((x &&& a) ||| (y &&& b)) &&& mk) = (x &&& mk) := by
+  rw [BitVec.and_or_distrib_right, BitVec.and_assoc, h1, BitVec.and_assoc, h2,
+    BitVec.and_zero, BitVec.or_zero]
+
+private theorem bv32_and_mask (x a mk : BitVec 32) (h1 : (a &&& mk) = mk) :
+    ((x &&& a) &&& mk) = (x &&& mk) := by
+  rw [BitVec.and_assoc, h1]
+
+/-! ## 2. Conditional Backtrack & Mark-Garbage Return -/
+
+public abbrev finCondBtExpr (hp : Val i64) (confl : Val .bool) (J : Cont []) :
+    Expr Val Cont [i64] :=
+  Expr.jnz (Arg.var confl)
+    (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()) fun p =>
+     Expr.load i64 (Arg.var p.fst) fun ld =>
+     dfv (OpCode.cmp .ugt i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ()) fun cnd =>
+     Expr.jnz (Arg.var cnd.fst)
+       (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()) fun p =>
+        Expr.load i64 (Arg.var p.fst) fun ld2 =>
+        dfv (OpCode.sub i64) (Arg.var ld2, Arg.imm 1, ()) fun tgt =>
+        Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
+          (Arg.var hp, Arg.var tgt.fst, ()) fun _ => Expr.jump J ())
+       (Expr.jump J ()))
+    (Expr.jump J ())
+
+public theorem fin_cond_bt_wp {Γ : Env}
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop} {confl : Val .bool}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost} {J : Cont []}
+    (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) (hm : finMem hp h vs e R m)
+    (hJ : ∀ m', FinInv F0 F_cur hp h0 vs0 e0 e R m' → J () m') :
+    wp Γ Q X (finCondBtExpr hp confl J) m := by
+  dsimp only [finCondBtExpr, dfv, finMem] at hm ⊢
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine viv_rel_bt_call hBt _ r hm _ fun h' vs' m' r' _ _ hm' => ?_
+        sym =>
+          fsteps_nogrp
+          ftactic => exact ⟨h', vs', r', hm'⟩
+    all_goals ftactic => exact ⟨h, vs, r, hm⟩
+
+public abbrev finMarkBtRet1Expr (hp : Val i64) (cref : Val i32) (confl : Val .bool) :
+    Expr Val Cont [i64] :=
+  Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_mark_garbage"
+    (Arg.var hp, Arg.var cref, ()) fun _ =>
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+    Expr.ret (Arg.imm 1, ())) Blocks.nil) fun J20 =>
+  finCondBtExpr hp confl J20.fst
+
+public theorem fin_mark_bt_ret1_wp {Γ : Env}
+    (hMark : Γ.Has "kissat_vivify_mark_garbage" vivMarkGarbSpec)
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop} {cref : Val i32}
+    {confl : Val .bool} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
+    (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hm : finMem hp h vs e R m) :
+    wp Γ Q X (finMarkBtRet1Expr hp cref confl) m := by
+  dsimp only [finMarkBtRet1Expr]
+  refine viv_rel_markgarb_call hMark (Arg.var cref) r (r.refs_mem hcr0) hm _
+    fun h1 vs1 m1 r1 hm1 => ?_
+  refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e R)
+    (fun _ m2 ⟨h2, vs2, r2, hm2⟩ => by
+      rw [Blocks.get_here]
+      sym =>
+        fsteps_nogrp
+        ftactic => exact hQ 1#64 e h2 vs2 m2 r2 (Or.inl rfl) (fun h => absurd h (by decide)) hm2)
+    (fun _ hJ20 => fin_cond_bt_wp hBt r1 hm1 hJ20)
+
+/-! ## 3. Subsumption Promotion Loop -/
+
+public abbrev finPromoLoopExpr (pArena pFlags sub_ref : Val i64) (ssz : Val i32)
+    (Jexit : Cont []) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i32]]) (fun J45 => Blocks.cons (fun p46 =>
+    dfv (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var p46.fst, Arg.var ssz, ()) fun p47 =>
+    Expr.jnz (Arg.var p47.fst)
+      (dfv (OpCode.add i64) (Arg.var sub_ref, Arg.imm 3, ()) fun p48 =>
+       dfv (OpCode.zext 32 64) (Arg.var p46.fst, ()) fun p49 =>
+       dfv (OpCode.add i64) (Arg.var p48.fst, Arg.var p49.fst, ()) fun p50 =>
+       dfv (OpCode.mul i64) (Arg.var p50.fst, Arg.imm 4, ()) fun p51 =>
+       dfv (OpCode.add i64) (Arg.var pArena, Arg.var p51.fst, ()) fun p52 =>
+       Expr.load i32 (Arg.var p52.fst) fun ld53 =>
+       Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p55 =>
+         dfv (OpCode.lshr i32) (Arg.var ld53, Arg.imm 1, ()) fun p56 =>
+         dfv (OpCode.zext 32 64) (Arg.var p56.fst, ()) fun p57 =>
+         dfv (OpCode.mul i64) (Arg.var p57.fst, Arg.imm 4, ()) fun p58 =>
+         dfv (OpCode.add i64) (Arg.var pFlags, Arg.var p58.fst, ()) fun p59 =>
+         dfv (OpCode.lshr i32) (Arg.var ld53, Arg.imm 1, ()) fun p60 =>
+         dfv (OpCode.zext 32 64) (Arg.var p60.fst, ()) fun p61 =>
+         dfv (OpCode.mul i64) (Arg.var p61.fst, Arg.imm 4, ()) fun p62 =>
+         dfv (OpCode.add i64) (Arg.var pFlags, Arg.var p62.fst, ()) fun p63 =>
+         Expr.load i32 (Arg.var p63.fst) fun ld64 =>
+         dfv (OpCode.or i32) (Arg.var ld64, Arg.imm 8, ()) fun p65 =>
+         dfv (OpCode.or i32) (Arg.var p65.fst, Arg.imm 16, ()) fun p66 =>
+         dfv (OpCode.or i32) (Arg.var p66.fst, Arg.var p55.fst, ()) fun p67 =>
+         Expr.store (Arg.var p67.fst) (Arg.var p59.fst)
+           (dfv (OpCode.add i32) (Arg.var p46.fst, Arg.imm 1, ()) fun p68 =>
+            Expr.jump J45.fst (Arg.var p68.fst, ()))) Blocks.nil) fun J54 =>
+       dfv (OpCode.and i32) (Arg.var ld53, Arg.imm 1, ()) fun p55 =>
+       dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var p55.fst, Arg.imm 0, ()) fun p56 =>
+       Expr.jnz (Arg.var p56.fst)
+         (Expr.jump J54.fst (Arg.imm 64, ()))
+         (Expr.jump J54.fst (Arg.imm 32, ())))
+      (Expr.jump Jexit ())) Blocks.nil) fun J45 =>
+  Expr.jump J45.fst (Arg.imm 0, ())
+
+public theorem fin_promo_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp : BitVec 64}
+    {hd : FullHdr} {pA pF sref : BitVec 64} {ar fl : List (BitVec 32)} {F : Mem 64 → Prop}
+    {ssz : Val i32} {Jexit : Cont []} {m : Mem 64}
+    (hov : sref.toNat + 3 + ssz.toNat < 2 ^ 64)
+    (hlits : ∀ k < ssz.toNat, sref.toNat + 3 + k < ar.length ∧
+      (ar[sref.toNat + 3 + k]?.getD 0#32).toNat / 2 < fl.length)
+    (hm : (Eq (hd.At hp) ⋆ array (t := i32) pA ar ⋆ array (t := i32) pF fl ⋆ F) m)
+    (hJ : ∀ (fl' : List (BitVec 32)) (m' : Mem 64), fl'.length = fl.length →
+      (Eq (hd.At hp) ⋆ array (t := i32) pA ar ⋆ array (t := i32) pF fl' ⋆ F) m' →
+      Jexit () m') :
+    wp Γ Q X (finPromoLoopExpr pA pF sref ssz Jexit) m := by
+  refine wp_loop_inv (ts := [i32])
+    (fun (k, ()) mo => ∃ fl' : List (BitVec 32), k.toNat ≤ ssz.toNat ∧
+      fl'.length = fl.length ∧
+      (Eq (hd.At hp) ⋆ array (t := i32) pA ar ⋆ array (t := i32) pF fl' ⋆ F) mo)
+    (fun (k, ()) _ => ssz.toNat - k.toNat) (fun Js hJs => ?_) (fun Js a mo hinv hrec => ?_)
+  · exact hJs (0#32, ()) m ⟨fl, Nat.zero_le _, rfl, hm⟩
+  · obtain ⟨k, ⟨⟩⟩ := a
+    obtain ⟨fl', hk, hl, hmo⟩ := hinv
+    rw [Blocks.get_here]
+    dsimp only [dfv]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hc : k.toNat < ssz.toNat := by assumption
+          obtain ⟨hidx, hvar⟩ := hlits k.toNat hc
+          have hidx_eq : (sref + 3#64 + k.setWidth 64).toNat = sref.toNat + 3 + k.toNat := by
+            have : (k.setWidth 64).toNat = k.toNat := by
+              simp only [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (by omega)
+            bv_omega
+          have hidx' : (sref + 3#64 + k.setWidth 64).toNat < ar.length := by omega
+          have hv2 : (ar[sref.toNat + k.toNat + 3]'(by omega)).toNat / 2 < fl'.length := by
+            rw [hl]
+            have h1 := List.getElem?_eq_getElem (l := ar) (i := sref.toNat + k.toNat + 3)
+              (by omega)
+            rw [show sref.toNat + 3 + k.toNat = sref.toNat + k.toNat + 3 by omega, h1,
+              Option.getD_some] at hvar
+            exact hvar
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_group (ts := [i32]) (fun (_, ()) m54 => m54 = mo)
+                (fun _ (fbit, ()) m54 hm54 => ?_) (fun _ hJ54 => ?_)
+              · subst hm54
+                rw [Blocks.get_here]
+                dsimp only
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hk1 : (k + (1 : BitVec 32)).toNat = k.toNat + 1 := by bv_omega
+                      simp only [hk1]; omega
+                  · ftactic =>
+                      have hk1 : (k + (1 : BitVec 32)).toNat = k.toNat + 1 := by bv_omega
+                      rename_i hpk _
+                      exact ⟨_, by simp only [hk1]; omega, hpk.trans hl, by framecalc⟩
+              · sym =>
+                  fsteps_nogrp
+                  all_goals ftactic => rfl
+      · ftactic =>
+          have hge : ¬k.toNat < ssz.toNat := by assumption
+          exact hJ fl' mo hl hmo
+
+/-! ## 4. Subsumption Branch: Glue Lowering & Irredundant Promotion -/
+
+private theorem fin_hdr_get {ar : List (BitVec 32)} {s : Nat} (hs : s < ar.length) :
+    arenaHdr ar s = ar[s]'hs := by
+  unfold arenaHdr; rw [List.getElem?_eq_getElem hs, Option.getD_some]
+
+private theorem fin_view {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) (hm : finMem hp h vs e R m) :
+    (Eq (h.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
+      (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) m := by
+  dsimp only [finMem] at hm
+  rw [← ArrSet.congr_hdr r.cfg] at hm
+  exact fin_viewA hm
+
+private theorem fin_unview {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
+      (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) m) :
+    finMem hp h vs e R m := by
+  have hf := fin_foldA hm
+  rw [ArrSet.congr_hdr r.cfg] at hf
+  exact hf
+
+private theorem fin_back {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
+      (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) m) :
+    FinInv F0 F_cur hp h0 vs0 e0 e R m :=
+  ⟨h, vs, r, fin_unview r hm⟩
+
+private theorem fin_back_set {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} {sref : Nat} {v : BitVec 32} (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (href : sref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (h19 : (v &&& 0x00080000#32) = (arenaHdr vs.arena sref &&& 0x00080000#32))
+    (h23 : (v &&& 0x00800000#32) = (arenaHdr vs.arena sref &&& 0x00800000#32))
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.arena (vs.arena.set sref v) ⋆
+      (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) m) :
+    FinInv F0 F_cur hp h0 vs0 e0 e R m := by
+  have hf := fin_foldA hm
+  rw [ArrSet.congr_hdr r.cfg] at hf
+  exact ⟨h, _, (viv_rel_arena_hdr r href h19 h23).1, hf⟩
+
+public abbrev finSubGlueExpr (pArena sub_ref : Val i64) (hdr : Val i32) (is_red : Val .bool)
+    (ld25 : Val i32) (J26 : Cont []) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+    Expr.jump J26 ()) Blocks.nil) fun J28 =>
+  Expr.jnz (Arg.var is_red)
+    (dfv (OpCode.and i32) (Arg.var ld25, Arg.imm 4194304, ()) fun p29 =>
+     dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var p29.fst, Arg.imm 0, ()) fun p30 =>
+     Expr.jnz (Arg.var p30.fst)
+       (dfv (OpCode.and i32) (Arg.var hdr, Arg.imm 524287, ()) fun p31 =>
+        dfv (OpCode.and i32) (Arg.var ld25, Arg.imm 524287, ()) fun p32 =>
+        Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+          Expr.jump J28.fst ()) Blocks.nil) fun J33 =>
+        dfv (OpCode.cmp .ult i32 .bool (by decide))
+          (Arg.var p31.fst, Arg.var p32.fst, ()) fun p34 =>
+        Expr.jnz (Arg.var p34.fst)
+          (dfv (OpCode.mul i64) (Arg.var sub_ref, Arg.imm 4, ()) fun p35 =>
+           dfv (OpCode.add i64) (Arg.var pArena, Arg.var p35.fst, ()) fun p36 =>
+           dfv (OpCode.not i32) (Arg.imm 524287, ()) fun p37 =>
+           dfv (OpCode.and i32) (Arg.var ld25, Arg.var p37.fst, ()) fun p38 =>
+           dfv (OpCode.or i32) (Arg.var p38.fst, Arg.var p31.fst, ()) fun p39 =>
+           Expr.store (Arg.var p39.fst) (Arg.var p36.fst) (Expr.jump J33.fst ()))
+          (Expr.jump J33.fst ()))
+       (Expr.jump J28.fst ()))
+    (Expr.jump J28.fst ())
+
+public theorem fin_sub_glue_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
+    {R : Mem 64 → Prop} {sub_ref : Val i64} {hdr : Val i32} {is_red : Val .bool} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost} {J26 : Cont []}
+    (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (hsin : sub_ref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hsar : sub_ref.toNat < vs.arena.length)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
+      (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) m)
+    (hJ26 : ∀ m', FinInv F0 F_cur hp h0 vs0 e0 e R m' → J26 () m') :
+    wp Γ Q X (finSubGlueExpr h0.arena sub_ref hdr is_red (vs.arena[sub_ref.toNat]'hsar) J26)
+      m := by
+  have hback : FinInv F0 F_cur hp h0 vs0 e0 e R m := fin_back r hm
+  have hget := fin_hdr_get hsar
+  refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e R)
+    (fun _ m' hinv => by rw [Blocks.get_here]; exact hJ26 m' hinv)
+    (fun _ hJ28 => ?_)
+  dsimp only [dfv]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e R)
+          (fun _ m' hinv => by rw [Blocks.get_here]; exact hJ28 m' hinv)
+          (fun _ hJ33 => ?_)
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              rename_i pk pk_h _ hmn
+              subst pk_h
+              exact fin_back_set
+                (v := vs.arena[sub_ref.toNat]'hsar &&& ~~~524287#32 ||| hdr &&& 524287#32) r hsin
+                (by rw [hget]; exact bv32_and_or_mask _ _ _ _ _ (by decide) (by decide))
+                (by rw [hget]; exact bv32_and_or_mask _ _ _ _ _ (by decide) (by decide))
+                (by framecalc using hmn)
+          · ftactic => exact hback
+    all_goals ftactic => exact hback
+
+public abbrev finSubFlagsExpr (hp pArena sub_ref : Val i64) (J26 : Cont []) :
+    Expr Val Cont [i64] :=
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+     dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ()) fun p35 =>
+     Expr.load i64 (Arg.var p35.fst) fun ld36 =>
+     dfv (OpCode.add i64) (Arg.var ld36, Arg.imm 1, ()) fun p37 =>
+     dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ()) fun p38 =>
+     Expr.store (Arg.var p37.fst) (Arg.var p38.fst)
+       (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 800, ()) fun p39 =>
+        Expr.load i64 (Arg.var p39.fst) fun ld40 =>
+        dfv (OpCode.add i64) (Arg.var sub_ref, Arg.imm 2, ()) fun p41 =>
+        dfv (OpCode.mul i64) (Arg.var p41.fst, Arg.imm 4, ()) fun p42 =>
+        dfv (OpCode.add i64) (Arg.var pArena, Arg.var p42.fst, ()) fun p43 =>
+        Expr.load i32 (Arg.var p43.fst) fun ld44 =>
+        finPromoLoopExpr pArena ld40 sub_ref ld44 J26)) Blocks.nil) fun J34 =>
+  dfv (OpCode.add i64) (Arg.var hp, Arg.imm 496, ()) fun p35 =>
+  Expr.load i64 (Arg.var p35.fst) fun ld36 =>
+  dfv (OpCode.cmp .ugt i64 .bool (by decide)) (Arg.var ld36, Arg.imm 0, ()) fun p37 =>
+  Expr.jnz (Arg.var p37.fst)
+    (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 496, ()) fun p38 =>
+     Expr.load i64 (Arg.var p38.fst) fun ld39 =>
+     dfv (OpCode.sub i64) (Arg.var ld39, Arg.imm 1, ()) fun p40 =>
+     dfv (OpCode.add i64) (Arg.var hp, Arg.imm 496, ()) fun p41 =>
+     Expr.store (Arg.var p40.fst) (Arg.var p41.fst) (Expr.jump J34.fst ()))
+    (Expr.jump J34.fst ())
+
+public theorem fin_sub_flags_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
+    {R : Mem 64 → Prop} {sub_ref : Val i64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {J26 : Cont []}
+    (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (hsin : sub_ref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hsng : arenaClauseGarb vs.arena sub_ref.toNat = false)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
+      (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) m)
+    (hJ26 : ∀ m', FinInv F0 F_cur hp h0 vs0 e0 e R m' → J26 () m') :
+    wp Γ Q X (finSubFlagsExpr hp h0.arena sub_ref J26) m := by
+  have hdb : DenseHdrBounds h := r.bounds
+  obtain ⟨hbd, hlits⟩ := viv_promo_lits r hsin hsng
+  have hal_ar : vs.arena.length = h.arena_cap.toNat := r.lens .arena (by decide)
+  have hmx := hdb.arena_cap_lt; unfold dimacsBound at hmx
+  have hs2 : sub_ref.toNat + 2 < vs.arena.length := by omega
+  refine wp_join0 (fun m34 => ∃ nr : BitVec 64,
+      (Eq ((h.set_num_redundant nr).At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
+        (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) m34)
+    (fun _ m34 ⟨nr, hm34⟩ => ?_) (fun _ hJ34 => ?_)
+  · rw [Blocks.get_here]
+    dsimp only [dfv]
+    clear hm
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        rename_i mm hmn
+        have hfp : h.flags = h0.flags := congrArg FullHdrCfg.flags r.cfg
+        have hm2 : (Eq (((h.set_num_redundant nr).set_num_irred (h.num_irred + 1#64)).At hp) ⋆
+            array (t := i32) h0.arena vs.arena ⋆ array (t := i32) h0.flags vs.flags ⋆
+            (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestAF vs ⋆ R)) mm :=
+          fin_viewF (by framecalc using hmn)
+        rw [← hfp] at hm2
+        have hsz_eq : (vs.arena[sub_ref.toNat + 2]'hs2).toNat =
+            arenaClauseSize vs.arena sub_ref.toNat := by
+          unfold arenaClauseSize; rw [List.getElem?_eq_getElem hs2, Option.getD_some]
+        refine fin_promo_loop_wp (by omega) (fun k hk => hlits k (hsz_eq ▸ hk)) hm2
+          fun fl' m' hl' hm' => ?_
+        have hc3 : h.CfgEq ((h.set_num_redundant nr).set_num_irred (h.num_irred + 1#64)) := by
+          cases h; rfl
+        have r3 := viv_rel_flags (fl := fl') (r.hdr hc3 (by cases h; rfl) (by cases h; rfl)
+          (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+          (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)) hl'
+        rw [hfp] at hm'
+        have hf := fin_foldAF hm'
+        rw [ArrSet.congr_hdr (r.cfg.trans hc3)] at hf
+        exact hJ26 m' ⟨_, _, r3, hf⟩
+  · dsimp only [dfv]
+    sym =>
+      fsteps_nogrp
+      · ftactic => exact ⟨h.num_redundant - 1#64, by framecalc⟩
+      · ftactic => exact ⟨h.num_redundant, hm⟩
+
+public abbrev finSubBranchExpr (hp pArena sub_ref : Val i64) (cref hdr : Val i32)
+    (is_red confl : Val .bool) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+    finMarkBtRet1Expr hp cref confl) Blocks.nil) fun J19 =>
+  dfv (OpCode.add i64) (Arg.var hp, Arg.imm 48, ()) fun p20 =>
+  Expr.load i64 (Arg.var p20.fst) fun ld21 =>
+  dfv (OpCode.cmp .ult i64 .bool (by decide)) (Arg.var sub_ref, Arg.var ld21, ()) fun p22 =>
+  Expr.jnz (Arg.var p22.fst)
+    (dfv (OpCode.mul i64) (Arg.var sub_ref, Arg.imm 4, ()) fun p23 =>
+     dfv (OpCode.add i64) (Arg.var pArena, Arg.var p23.fst, ()) fun p24 =>
+     Expr.load i32 (Arg.var p24.fst) fun ld25 =>
+     Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+       Expr.jump J19.fst ()) Blocks.nil) fun J26 =>
+     Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+       finSubGlueExpr pArena sub_ref hdr is_red ld25 J26.fst) Blocks.nil) fun J27 =>
+     Expr.jnz (Arg.var is_red)
+       (Expr.jump J27.fst ())
+       (dfv (OpCode.and i32) (Arg.var ld25, Arg.imm 4194304, ()) fun p28 =>
+        dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var p28.fst, Arg.imm 0, ()) fun p29 =>
+        Expr.jnz (Arg.var p29.fst)
+          (dfv (OpCode.mul i64) (Arg.var sub_ref, Arg.imm 4, ()) fun p30 =>
+           dfv (OpCode.add i64) (Arg.var pArena, Arg.var p30.fst, ()) fun p31 =>
+           dfv (OpCode.not i32) (Arg.imm 4194304, ()) fun p32 =>
+           dfv (OpCode.and i32) (Arg.var ld25, Arg.var p32.fst, ()) fun p33 =>
+           Expr.store (Arg.var p33.fst) (Arg.var p31.fst)
+             (finSubFlagsExpr hp pArena sub_ref J26.fst))
+          (Expr.jump J27.fst ())))
+    (Expr.jump J19.fst ())
+
+public theorem fin_sub_branch_wp {Γ : Env}
+    (hMark : Γ.Has "kissat_vivify_mark_garbage" vivMarkGarbSpec)
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h1 : FullHdr}
+    {vs0 vs1 : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop} {sub_ref : Val i64}
+    {cref hdr : Val i32} {is_red confl : Val .bool} {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
+    (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e)
+    (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hsub : sub_ref ≠ 0xFFFFFFFFFFFFFFFE#64 →
+      sub_ref.toNat ∈ arenaClauseRefs vs1.arena h1.arena_len.toNat ∧
+      arenaClauseGarb vs1.arena sub_ref.toNat = false)
+    (hm1 : finMem hp h1 vs1 e R m1) :
+    wp Γ Q X (finSubBranchExpr hp h0.arena sub_ref cref hdr is_red confl) m1 := by
+  have hdb : DenseHdrBounds h1 := r1.bounds
+  have hal_ar : vs1.arena.length = h1.arena_cap.toNat := r1.lens .arena (by decide)
+  have hmx := hdb.arena_cap_lt; unfold dimacsBound at hmx
+  have hback : FinInv F0 F_cur hp h0 vs0 e0 e R m1 := ⟨h1, vs1, r1, hm1⟩
+  have hmc := fin_view r1 hm1
+  clear hm1
+  refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e R)
+    (fun _ m' ⟨h', vs', r', hm'⟩ => by
+      rw [Blocks.get_here]; exact fin_mark_bt_ret1_wp hMark hBt hQ r' hcr0 hm')
+    (fun _ hJ19 => ?_)
+  dsimp only [dfv]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hlt : sub_ref.toNat < h1.arena_len.toNat := by assumption
+        have hne2 : sub_ref ≠ 0xFFFFFFFFFFFFFFFE#64 := by
+          intro hs; subst hs; have := hdb.arena_len_le
+          have hv : (0xFFFFFFFFFFFFFFFE#64 : BitVec 64).toNat = 2 ^ 64 - 2 := by decide
+          omega
+        obtain ⟨hsin, hsng⟩ := hsub hne2
+        have hsar : sub_ref.toNat < vs1.arena.length := by have := hdb.arena_len_le; omega
+        have hget := fin_hdr_get hsar
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e R)
+              (fun _ m' hinv => by rw [Blocks.get_here]; exact hJ19 m' hinv)
+              (fun _ hJ26 => ?_)
+            refine wp_join0 (fun m' => m' = m1)
+              (fun _ m' hm' => by
+                subst hm'; rw [Blocks.get_here]; exact fin_sub_glue_wp r1 hsin hsar hmc hJ26)
+              (fun _ hJ27 => ?_)
+            sym =>
+              fsteps_nogrp
+              · ftactic => rfl
+              · ftactic =>
+                  rename_i pk pk_h _ hmn
+                  subst pk_h
+                  have hu := viv_rel_arena_hdr
+                    (v := vs1.arena[sub_ref.toNat]'hsar &&& ~~~4194304#32) r1 hsin
+                    (by rw [hget]; exact bv32_and_mask _ _ _ (by decide))
+                    (by rw [hget]; exact bv32_and_mask _ _ _ (by decide))
+                  have hsin2 : sub_ref.toNat ∈ arenaClauseRefs
+                      (vs1.arena.set sub_ref.toNat (vs1.arena[sub_ref.toNat]'hsar &&&
+                        ~~~4194304#32)) h1.arena_len.toNat := by
+                    rw [hu.1.refs, ← r1.refs]; exact hsin
+                  refine fin_sub_flags_wp hu.1 hsin2 ((hu.2 _ hsin).1.trans hsng) ?_ hJ26
+                  rw [fin_rest_set]
+                  framecalc using hmn
+              · ftactic => rfl
+    · ftactic => exact hback
+
+/-! ## 5. Non-Subsumption Branch: Commit, Delete, Instantiate, Re-establish -/
+
+public abbrev finReestRetExpr (hp : Val i64) (cref : Val i32) (rv : Val i64) :
+    Expr Val Cont [i64] :=
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+    Expr.ret (Arg.var rv, ())) Blocks.nil) fun J =>
+  dfv (OpCode.cmp .eq i64 .bool (by decide)) (Arg.var rv, Arg.imm 1, ()) fun peq =>
+  Expr.jnz (Arg.var peq.fst)
+    (Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_reestablish"
+       (Arg.var hp, Arg.var cref, ()) fun _ => Expr.jump J.fst ())
+    (Expr.jump J.fst ())
+
+public theorem fin_reest_ret_wp {Γ : Env}
+    (hReest : Γ.Has "kissat_vivify_reestablish" vivReestablishSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop} {cref : Val i32}
+    {rv : Val i64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
+    (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hr : rv = 1#64 ∨ rv = 2#64 ∨ rv = 20#64) (h20 : rv = 20#64 → F0.Unsat)
+    (hm : finMem hp h vs e R m) :
+    wp Γ Q X (finReestRetExpr hp cref rv) m := by
+  refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e R)
+    (fun _ m' ⟨h', vs', r', hm'⟩ => by
+      rw [Blocks.get_here]
+      sym =>
+        fsteps_nogrp
+        ftactic => exact hQ rv e h' vs' m' r' hr h20 hm')
+    (fun _ hJ => ?_)
+  dsimp only [dfv]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine viv_rel_reest_call hReest (Arg.var cref) r (r.refs_mem hcr0) hm _
+          fun h' vs' m' r' hm' => ?_
+        sym =>
+          fsteps_nogrp
+          ftactic => exact ⟨h', vs', r', hm'⟩
+    · ftactic => exact ⟨h, vs, r, hm⟩
+
+public abbrev finNonsubTailExpr (hp : Val i64) (cref sz implied : Val i32)
+    (confl all_done : Val .bool) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+    Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+      Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_reestablish"
+        (Arg.var hp, Arg.var cref, ()) fun _ => Expr.ret (Arg.imm 1, ())) Blocks.nil) fun J22 =>
+    finCondBtExpr hp confl J22.fst) Blocks.nil) fun J21 =>
+  Expr.jnz (Arg.var confl)
+    (Expr.jump J21.fst ())
+    (dfv (OpCode.cmp .eq i32 .bool (by decide))
+       (Arg.var implied, Arg.imm 4294967295, ()) fun p22 =>
+     Expr.jnz (Arg.var p22.fst)
+       (Expr.jnz (Arg.var all_done)
+          (Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_vivify_instantiate"
+             (Arg.var hp, Arg.var cref, Arg.var sz, ()) fun p23 =>
+           dfv (OpCode.cmp .ne i64 .bool (by decide))
+             (Arg.var p23.fst, Arg.imm 0, ()) fun p24 =>
+           Expr.jnz (Arg.var p24.fst)
+             (finReestRetExpr hp cref p23.fst)
+             (Expr.jump J21.fst ()))
+          (Expr.jump J21.fst ()))
+       (Expr.jump J21.fst ()))
+
+public theorem fin_tail_wp {Γ : Env}
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    (hReest : Γ.Has "kissat_vivify_reestablish" vivReestablishSpec)
+    (hInst : Γ.Has "kissat_vivify_instantiate" vivInstSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h1 : FullHdr}
+    {vs0 vs1 : ArrVals} {e0 e1 : List (BitVec 64)} {R : Mem 64 → Prop}
+    {cref sz implied : Val i32} {confl all_done : Val .bool} {m1 : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
+    (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1)
+    (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hng1 : arenaClauseGarb vs1.arena cref.toNat = false)
+    (hsize1 : arenaClauseSize vs1.arena cref.toNat = sz.toNat)
+    (hsz1 : sz.toNat ≤ h1.max_vars.toNat)
+    (hperm1 : ((vs1.tmp_lits.take sz.toNat).map BitVec.toNat).Perm
+      (arenaClauseLits vs1.arena cref.toNat))
+    (hm1 : finMem hp h1 vs1 e1 R m1) :
+    wp Γ Q X (finNonsubTailExpr hp cref sz implied confl all_done) m1 := by
+  refine wp_join0 (fun m2 => ∃ e2, FinInv F0 F_cur hp h0 vs0 e0 e2 R m2)
+    (fun _ m2 ⟨e2, h2, vs2, r2, hm2⟩ => by
+      rw [Blocks.get_here]
+      refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e2 R)
+        (fun _ m3 ⟨h3, vs3, r3, hm3⟩ => by
+          rw [Blocks.get_here]
+          refine viv_rel_reest_call hReest (Arg.var cref) r3 (r3.refs_mem hcr0) hm3 _
+            fun h4 vs4 m4 r4 hm4 => ?_
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              exact hQ 1#64 e2 h4 vs4 m4 r4 (Or.inl rfl) (fun h => absurd h (by decide)) hm4)
+        (fun _ hJ22 => fin_cond_bt_wp hBt r2 hm2 hJ22))
+    (fun _ hJ21 => ?_)
+  dsimp only [dfv]
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact ⟨e1, h1, vs1, r1, hm1⟩
+    · ftactic =>
+        refine viv_rel_inst_call hInst (Arg.var cref) (Arg.var sz) r1 (r1.refs_mem hcr0) hng1
+          hsize1 hsz1 hperm1 hm1 _ fun ir e2 h2 vs2 m2 r2 hir h20 hm2 => ?_
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hne : ¬ir = 0#64 := by assumption
+              have hir' : ir = 1#64 ∨ ir = 2#64 ∨ ir = 20#64 := by
+                rcases hir with h | h
+                · exact absurd h hne
+                · exact h
+              exact fin_reest_ret_wp hReest hQ r2 hcr0 hir' h20 hm2
+          · ftactic => exact ⟨e2, h2, vs2, r2, hm2⟩
+    all_goals ftactic => exact ⟨e1, h1, vs1, r1, hm1⟩
+
+public abbrev finNonsubBranchExpr (hp : Val i64) (cref sz olen implied : Val i32)
+    (has_ded used_red is_red confl all_done : Val .bool) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+    Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+      finNonsubTailExpr hp cref sz implied confl all_done) Blocks.nil) fun J20 =>
+    Expr.jnz (Arg.var has_ded)
+      (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+         Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+           finMarkBtRet1Expr hp cref confl) Blocks.nil) fun J22 =>
+         Expr.jnz (Arg.var is_red)
+           (Expr.jump J22.fst ())
+           (Expr.jnz (Arg.var used_red) (Expr.jump J20.fst ()) (Expr.jump J22.fst ())))
+         Blocks.nil) fun J21 =>
+       Expr.jnz (Arg.var confl)
+         (Expr.jump J21.fst ())
+         (dfv (OpCode.cmp .ne i32 .bool (by decide))
+            (Arg.var implied, Arg.imm 4294967295, ()) fun p22 =>
+          Expr.jnz (Arg.var p22.fst) (Expr.jump J21.fst ()) (Expr.jump J20.fst ())))
+      (Expr.jump J20.fst ())) Blocks.nil) fun J19 =>
+  Expr.jnz (Arg.var has_ded)
+    (dfv (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var olen, Arg.var sz, ()) fun p20 =>
+     Expr.jnz (Arg.var p20.fst)
+       (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p22 =>
+          Expr.call (as := [i64, i32, i32, i32]) (bs := [i64]) "kissat_vivify_commit"
+            (Arg.var hp, Arg.var cref, Arg.var olen, Arg.var p22.fst, ()) fun p23 =>
+          finReestRetExpr hp cref p23.fst) Blocks.nil) fun J21 =>
+        Expr.jnz (Arg.var confl)
+          (Expr.jump J21.fst (Arg.imm 4294967295, ()))
+          (Expr.jump J21.fst (Arg.var implied, ())))
+       (Expr.jump J19.fst ()))
+    (Expr.jump J19.fst ())
+
+public theorem fin_nonsub_branch_wp {Γ : Env}
+    (hMark : Γ.Has "kissat_vivify_mark_garbage" vivMarkGarbSpec)
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    (hCommit : Γ.Has "kissat_vivify_commit" vivCommitSpec)
+    (hReest : Γ.Has "kissat_vivify_reestablish" vivReestablishSpec)
+    (hInst : Γ.Has "kissat_vivify_instantiate" vivInstSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h1 : FullHdr}
+    {vs0 vs1 : ArrVals} {e0 e1 : List (BitVec 64)} {R : Mem 64 → Prop}
+    {cref sz olen implied : Val i32} {has_ded used_red is_red confl all_done : Val .bool}
+    {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
+    (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1)
+    (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hng1 : arenaClauseGarb vs1.arena cref.toNat = false)
+    (hsize1 : arenaClauseSize vs1.arena cref.toNat = sz.toNat)
+    (hsz1 : sz.toNat ≤ h1.max_vars.toNat)
+    (hperm1 : ((vs1.tmp_lits.take sz.toNat).map BitVec.toNat).Perm
+      (arenaClauseLits vs1.arena cref.toNat))
+    (hded : has_ded = true →
+      olen.toNat ≤ h1.cur_vars.toNat ∧
+      (∀ k < olen.toNat, (vs1.work_stk2[k]?.getD 0#32).toNat < 2 * h1.cur_vars.toNat) ∧
+      ((vs1.work_stk2.take olen.toNat).map fun x => x.toNat / 2).Nodup ∧
+      (cnfOfClauses F_cur).EntailsClause
+        (cnfClause ((vs1.work_stk2.take olen.toNat).map BitVec.toNat)))
+    (hm1 : finMem hp h1 vs1 e1 R m1) :
+    wp Γ Q X (finNonsubBranchExpr hp cref sz olen implied has_ded used_red is_red confl
+      all_done) m1 := by
+  refine wp_join0 (fun m' => m' = m1)
+    (fun _ m' hm' => by
+      subst m'
+      rw [Blocks.get_here]
+      refine wp_join0 (fun m' => m' = m1)
+        (fun _ m' hm' => by
+          subst m'; rw [Blocks.get_here]
+          exact fin_tail_wp hBt hReest hInst hQ r1 hcr0 hng1 hsize1 hsz1 hperm1 hm1)
+        (fun _ hJ20 => ?_)
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            refine wp_join0 (fun m' => m' = m1)
+              (fun _ m' hm' => by
+                subst m'; rw [Blocks.get_here]
+                refine wp_join0 (fun m' => m' = m1)
+                  (fun _ m' hm' => by
+                    subst m'; rw [Blocks.get_here]
+                    exact fin_mark_bt_ret1_wp hMark hBt hQ r1 hcr0 hm1)
+                  (fun _ hJ22 => ?_)
+                sym =>
+                  fsteps_nogrp
+                  all_goals ftactic => rfl)
+              (fun _ hJ21 => ?_)
+            sym =>
+              fsteps_nogrp
+              all_goals ftactic => rfl
+        · ftactic => rfl)
+    (fun _ hJ19 => ?_)
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hhd : has_ded = true := by assumption
+        have holen : olen.toNat < sz.toNat := by assumption
+        obtain ⟨hol, hws_lt, hws_nd, hws_ent⟩ := hded hhd
+        refine wp_join_group (ts := [i32]) (fun (_, ()) m' => m' = m1)
+          (fun _ (imp_c, ()) m' hm' => ?_) (fun _ hJ21 => ?_)
+        · subst m'
+          rw [Blocks.get_here]
+          dsimp only
+          refine viv_rel_commit_call hCommit (Arg.var cref) (Arg.var olen) (Arg.var imp_c) r1
+            (r1.refs_mem hcr0) hng1 (by show olen.toNat ≤ _; omega)
+            (fun _ => ⟨hws_lt, hws_nd, hws_ent⟩) hm1 _ fun cr h2 vs2 m2 r2 hcr h20 hm2 => ?_
+          exact fin_reest_ret_wp hReest hQ r2 hcr0 hcr h20 hm2
+        · sym =>
+            fsteps_nogrp
+            all_goals ftactic => rfl
+    all_goals ftactic => rfl
+
+/-! ## 6. Top-Level Proof -/
+
+public theorem kissat_vivify_finish_wp (Γ : Env)
+    (hDed : Γ.Has "kissat_vivify_deduce" vivDeduceSpec)
+    (hMark : Γ.Has "kissat_vivify_mark_garbage" vivMarkGarbSpec)
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    (hCommit : Γ.Has "kissat_vivify_commit" vivCommitSpec)
+    (hReest : Γ.Has "kissat_vivify_reestablish" vivReestablishSpec)
+    (hInst : Γ.Has "kissat_vivify_instantiate" vivInstSpec) :
+    ∀ a m Q X, vivFinishSpec a m Q X → Func.wp Γ kissat_vivify_finish_body a m Q X := by
+  rintro ⟨hp, cref, sz, confl, implied, all_done, ⟨⟩⟩ m Q X
+    ⟨F0, F_cur, ext, h, vs, R, hm6, hbd, hcap, hlen, hw, hnd, hlm, hmrk, hdm, hsz, href, hng,
+      hsize, hperm, hconfl, himp, hall, hm, hQ⟩
+  have r0 : VivRel F0 F_cur hp h vs ext h vs ext :=
+    VivRel.refl hm6 hbd hcap hlen hw hnd hlm hmrk hdm
+  have hQ' : FinQ F0 F_cur hp h vs ext R Q := fun rr e' h' vs' m' rel hr h20 hm' =>
+    hQ rr e' h' vs' m' rel.cfg rel.m6 rel.m6_rel rel.bounds rel.lens rel.core rel.nodup rel.lm
+      rel.mrk rel.dm rel.cv rel.prob rel.fuel rel.alen rel.refs rel.rr rel.unowned hr h20 hm'
+  clear hQ
+  have htmp_mem := Proofs.Vivify.inst_tmp_mem_of_perm
+    (by have : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide); omega) hperm
+  have htmp_lt : ∀ k < sz.toNat, (vs.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat :=
+    fun k hk => hw.arena.lits_lt cref.toNat href hng _ (htmp_mem k hk)
+  unfold Func.wp kissat_vivify_finish_body
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i mm hmpre
+      have hcpre : h.CfgEq ((h.set_ant_sz 18446744073709551615#64).set_res_sz 0#64) := by
+        cases h; rfl
+      have rpre := r0.hdr hcpre (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+        (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+        (by cases h; rfl) (by cases h; rfl)
+      have hmp : finMem hp ((h.set_ant_sz 18446744073709551615#64).set_res_sz 0#64) vs ext R
+          mm := by
+        dsimp only [finMem]; rw [← ArrSet.congr_hdr hcpre]; framecalc using hmpre
+      clear hmpre hm
+      refine wp_join_group (ts := [i32, .bool])
+        (fun (olen, has_ded, ()) m1 => ∃ (h1 : FullHdr) (vs1 : ArrVals),
+          VivRel F0 F_cur hp h vs ext h1 vs1 ext ∧ vs1.tmp_lits = vs.tmp_lits ∧
+          arenaClauseGarb vs1.arena cref.toNat = false ∧
+          arenaClauseSize vs1.arena cref.toNat = sz.toNat ∧
+          arenaClauseLits vs1.arena cref.toNat = arenaClauseLits vs.arena cref.toNat ∧
+          (h1.ant_sz ≠ 0xFFFFFFFFFFFFFFFF#64 → h1.ant_sz ≠ 0xFFFFFFFFFFFFFFFE#64 →
+            h1.ant_sz.toNat ∈ arenaClauseRefs vs1.arena h1.arena_len.toNat ∧
+            arenaClauseGarb vs1.arena h1.ant_sz.toNat = false) ∧
+          (has_ded = true → h1.ant_sz = 0xFFFFFFFFFFFFFFFF#64 →
+            olen.toNat ≤ h1.cur_vars.toNat ∧
+            (∀ k < olen.toNat, (vs1.work_stk2[k]?.getD 0#32).toNat < 2 * h1.cur_vars.toNat) ∧
+            ((vs1.work_stk2.take olen.toNat).map fun x => x.toNat / 2).Nodup ∧
+            (cnfOfClauses F_cur).EntailsClause
+              (cnfClause ((vs1.work_stk2.take olen.toNat).map BitVec.toNat))) ∧
+          finMem hp h1 vs1 ext R m1)
+        (fun _ (olen, has_ded, ()) m1 hinv => ?_) (fun _ hJ4 => ?_)
+      · obtain ⟨h1, vs1, r1, htmp1, hng1, hsize1, hlits1, hasz1, hded1, hm1⟩ := hinv
+        rw [Blocks.get_here]
+        dsimp only
+        have hdb1 : DenseHdrBounds h1 := r1.bounds
+        have hcr1 : cref.toNat ∈ arenaClauseRefs vs1.arena h1.arena_len.toNat := r1.refs_mem href
+        have hal1 : vs1.arena.length = h1.arena_cap.toNat := r1.lens .arena (by decide)
+        have hcr_ar : cref.toNat < vs1.arena.length := by
+          have := (r1.core.arena.refs_wf _ hcr1).1; have := hdb1.arena_len_le; omega
+        have hmv1 : h1.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars r1.cfg
+        have hsz1 : sz.toNat ≤ h1.max_vars.toNat := by rw [hmv1]; exact hsz
+        have hperm1 : ((vs1.tmp_lits.take sz.toNat).map BitVec.toNat).Perm
+            (arenaClauseLits vs1.arena cref.toNat) := by rw [htmp1, hlits1]; exact hperm
+        have hmc := fin_view r1 hm1
+        clear hm1
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hne1 : ¬h1.ant_sz = 18446744073709551615#64 := by assumption
+              exact fin_sub_branch_wp hMark hBt hQ' r1 href (hasz1 hne1) (fin_unview r1 hmc)
+          · ftactic =>
+              have heq1 : h1.ant_sz = 18446744073709551615#64 := by assumption
+              exact fin_nonsub_branch_wp hMark hBt hCommit hReest hInst hQ' r1 href hng1 hsize1
+                hsz1 hperm1 (fun hd => hded1 hd heq1) (fin_unview r1 hmc)
+      · refine wp_join0 (fun mj => (confl = true ∨ implied ≠ 0xFFFFFFFF#32 ∨ all_done = true) ∧
+            mj = mm) (fun _ mj ⟨hdisj, hmj⟩ => ?_) (fun _ hJ5 => ?_)
+        · subst mj
+          rw [Blocks.get_here]
+          dsimp only
+          refine wp_join_group (ts := [i32])
+            (fun (imp, ()) mk =>
+              (imp = 0xFFFFFFFF#32 →
+                VivConflictOk F_cur ((h.set_ant_sz 18446744073709551615#64).set_res_sz 0#64) vs ∨
+                ((h.set_ant_sz 18446744073709551615#64).set_res_sz 0#64).confl_type = 0#64 ∧
+                  ∀ l ∈ arenaClauseLits vs.arena cref.toNat, vs.values[l]?.getD 0#8 = 0xFF#8) ∧
+              (imp ≠ 0xFFFFFFFF#32 → imp.toNat < 2 * h.cur_vars.toNat ∧
+                vs.values[imp.toNat]?.getD 0#8 = 1#8) ∧ mk = mm)
+            (fun _ (imp, ()) mk ⟨hcf, himp', hmk⟩ => ?_) (fun _ hJ6 => ?_)
+          · subst mk
+            rw [Blocks.get_here]
+            dsimp only
+            refine viv_rel_ded_call hDed (Arg.var cref) (Arg.var sz) (Arg.var imp) rpre
+              (rpre.refs_mem href) hng hsz htmp_lt hcf himp' hmp _
+              fun olen asz' rsz' ar' mclr' ws1' ws2' mrk' lm' m1 r1 hasz hpres hent hwit hm1 => ?_
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                exact ⟨_, _, r1, rfl, (hpres.2 _ href).1.trans hng,
+                  (hpres.2 _ href).2.1.trans hsize, (hpres.2 _ href).2.2.1, hasz,
+                  fun hd ha => hent ha (by simpa using hd), hm1⟩
+          · sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hc : confl = true := by assumption
+                  exact ⟨fun _ => Or.inl (hconfl hc), fun hne => absurd rfl hne, rfl⟩
+              · ftactic =>
+                  have hc : confl = false := by assumption
+                  refine ⟨fun hi => ?_, himp hc, rfl⟩
+                  rcases hdisj with h1 | h1 | h1
+                  · rw [hc] at h1; cases h1
+                  · exact absurd hi h1
+                  · exact Or.inr (hall hc hi h1)
+        · sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hc : confl = true := by assumption
+                exact ⟨Or.inl hc, rfl⟩
+            · ftactic =>
+                have hc : ¬implied = 4294967295#32 := by assumption
+                exact ⟨Or.inr (Or.inl hc), rfl⟩
+            · ftactic =>
+                have hc : all_done = true := by assumption
+                exact ⟨Or.inr (Or.inr hc), rfl⟩
+            · ftactic =>
+                exact ⟨_, _, rpre, rfl, hng, hsize, rfl, fun hne => absurd rfl hne,
+                  fun hf => absurd hf (by decide), hmp⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Vivify

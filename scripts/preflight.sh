@@ -165,6 +165,7 @@ root = Path(sys.argv[2]).resolve()
 sys.path.insert(0, str(root / "scripts"))
 from c0_layout import check_changed_file, check_legacy_ratchet  # noqa: E402
 from lean_imports import (  # noqa: E402
+    UNSAFE_ALLOWLIST,
     is_kraken_path,
     parse_diff_changed_lines,
     strip_lean_code,
@@ -254,6 +255,8 @@ for rel in sorted(changed_lines_map):
     for ln, code in changed_code:
         if UNSAFE_TOKEN_RE.search(code):
             if rel == "scripts/AuditAxioms.lean" and "unsafe enableInitializersExecution" in code:
+                continue
+            if rel in UNSAFE_ALLOWLIST:
                 continue
             errs.append(f"{rel}:{ln}: forbidden TCB token `unsafe` in `{code[:90]}`")
 

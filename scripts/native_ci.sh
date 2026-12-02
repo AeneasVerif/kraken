@@ -86,6 +86,10 @@ HAD_LIMBS_MANIFEST=0
 [ -e "$ROOT/examples/collatz_onefile/lake-manifest.json" ] && HAD_ONEFILE_MANIFEST=1
 [ -e "$ROOT/examples/native_lrat/lake-manifest.json" ] && HAD_LRAT_MANIFEST=1
 [ -e "$ROOT/examples/native_limbs/lake-manifest.json" ] && HAD_LIMBS_MANIFEST=1
+HAD_WORDLOOP_MANIFEST=0
+HAD_WORDLOOP_QBE_MANIFEST=0
+[ -e "$ROOT/examples/wordloop/lake-manifest.json" ] && HAD_WORDLOOP_MANIFEST=1
+[ -e "$ROOT/examples/wordloop_qbe/lake-manifest.json" ] && HAD_WORDLOOP_QBE_MANIFEST=1
 
 cleanup() {
   rm -rf "$TMP"
@@ -93,7 +97,9 @@ cleanup() {
       "$HAD_COLLATZ_MANIFEST:examples/native_collatz/lake-manifest.json" \
       "$HAD_ONEFILE_MANIFEST:examples/collatz_onefile/lake-manifest.json" \
       "$HAD_LRAT_MANIFEST:examples/native_lrat/lake-manifest.json" \
-      "$HAD_LIMBS_MANIFEST:examples/native_limbs/lake-manifest.json"; do
+      "$HAD_LIMBS_MANIFEST:examples/native_limbs/lake-manifest.json" \
+      "$HAD_WORDLOOP_MANIFEST:examples/wordloop/lake-manifest.json" \
+      "$HAD_WORDLOOP_QBE_MANIFEST:examples/wordloop_qbe/lake-manifest.json"; do
     local had="${pair%%:*}"
     local rel="${pair#*:}"
     if [ "$had" -eq 0 ] && [ -f "$ROOT/$rel" ] \
@@ -627,6 +633,38 @@ check_onefile_log "collatz_onefile (host/none)" "$log" "interp"
 (
   cd "$ONEFILE_DIR"
   env -u LEANQBE_NATIVE_HOST timeout 300 "${RUN_SCOPE[@]}" lake -R build --wfail >/dev/null
+)
+
+echo "== native_ci: 9. WordLoop compiled through LeanQbe.T (auto/interp/none) =="
+WORDLOOP_DIR="$ROOT/examples/wordloop_qbe"
+log="$TMP/wordloop_qbe_auto.log"
+(
+  cd "$WORDLOOP_DIR"
+  env -u LEANQBE_NATIVE_HOST timeout 900 "${RUN_SCOPE[@]}" lake -R build --wfail
+  env -u LEANQBE_NATIVE_HOST timeout 300 "${RUN_SCOPE[@]}" lake lean WordLoopQbeExec.lean
+) >"$log" 2>&1
+cat "$log"
+check_onefile_log "wordloop_qbe (.auto)" "$log" "native"
+
+log="$TMP/wordloop_qbe_interp.log"
+(
+  cd "$WORDLOOP_DIR"
+  timeout 300 "${RUN_SCOPE[@]}" lake env lean -Dleanqbe.exec.policy=interp WordLoopQbeExec.lean
+) >"$log" 2>&1
+cat "$log"
+check_onefile_log "wordloop_qbe (interp)" "$log" "interp"
+
+log="$TMP/wordloop_qbe_none.log"
+(
+  cd "$WORDLOOP_DIR"
+  LEANQBE_NATIVE_HOST=none timeout 900 "${RUN_SCOPE[@]}" lake -R build --wfail
+  LEANQBE_NATIVE_HOST=none timeout 300 "${RUN_SCOPE[@]}" lake lean WordLoopQbeExec.lean
+) >"$log" 2>&1
+cat "$log"
+check_onefile_log "wordloop_qbe (host/none)" "$log" "interp"
+(
+  cd "$WORDLOOP_DIR"
+  env -u LEANQBE_NATIVE_HOST timeout 900 "${RUN_SCOPE[@]}" lake -R build --wfail >/dev/null
 )
 
 echo "== native_ci.sh: ALL PASSED ($ARCH, PAGESIZE=$PAGESIZE) =="
