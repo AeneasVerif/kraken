@@ -928,10 +928,36 @@ syntax (name := fstepsNogrpTac) "fsteps_nogrp" : grind
   | .notSteppable => throwError "fstep: nothing to step"
   | .stuck report => throwError report
 
+private def foldPkChains (g : Meta.Grind.Goal) (entryFVars : Std.HashSet FVarId) :
+    GrindTacticM (Option Meta.Grind.Goal) := do
+  let (mNew?, lctxChanged) ← Elab.Tactic.Grind.liftGrindM <|
+    FC.foldPkOnGoal g.mvarId .wildcard (egoal? := some g) (entryFVars? := some entryFVars)
+  match mNew? with
+  | none => return none
+  | some mNew =>
+    if mNew == g.mvarId then
+      return some g
+    else if lctxChanged then
+      let g' ← Elab.Tactic.Grind.liftGrindM do
+        let g0 ← Meta.Grind.mkGoal mNew
+        let d ← mNew.getDecl
+        Meta.Grind.GoalM.run' g0 <|
+          withLCtx d.lctx d.localInstances (FC.internaliseDecls d.lctx {})
+      return some g'
+    else
+      return some { g with mvarId := mNew }
+
 private def runFsteps (unrollGroup : Bool) : GrindTacticM Unit := do
   let mut fuel := 10000
   let mut todo ← Elab.Tactic.Grind.getGoals
   let mut done : List Meta.Grind.Goal := []
+  let doFoldPk := FC.framecalc.foldPk.get (← getOptions)
+  let entryFVars ← if doFoldPk then
+    todo.foldlM (init := ({} : Std.HashSet FVarId)) fun acc g => do
+      let d ← g.mvarId.getDecl
+      return d.lctx.foldl (init := acc) fun s ld => s.insert ld.fvarId
+  else
+    pure {}
   while !todo.isEmpty && fuel > 0 do
     fuel := fuel - 1
     let g := todo.head!
@@ -964,7 +990,13 @@ private def runFsteps (unrollGroup : Bool) : GrindTacticM Unit := do
       return r
     match r with
     | .stepped gs => todo := gs ++ todo
-    | .notSteppable | .stuck _ => done := done ++ [g]
+    | .notSteppable =>
+      if doFoldPk then
+        if let some g' ← foldPkChains g entryFVars then
+          done := done ++ [g']
+      else
+        done := done ++ [g]
+    | .stuck _ => done := done ++ [g]
   Elab.Tactic.Grind.setGoals (done ++ todo)
 
 /-- `fstep` on all goals to a fixpoint: what is left is the goals it cannot step (postconditions

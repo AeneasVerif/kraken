@@ -87,6 +87,12 @@ register_option framecalc.normIdx : Bool := {
     "framecalc: normalize new non-spatial u64/shift index hypotheses in C0Stepper"
 }
 
+register_option framecalc.foldPk : Bool := {
+  defValue := false
+  descr :=
+    "framecalc: fold post-store pk chains into targets and pure postconditions at fsteps exit"
+}
+
 /-! ## Address Indexing, Relevance Components and Telemetry -/
 
 /-- Caller category for `solverProve?` telemetry. -/
@@ -330,6 +336,11 @@ initialize addrRingEqHookRef : IO.Ref (Expr → Expr → Bool → GrindContextM 
 
 initialize addrMayAlignEGraphHookRef : IO.Ref (Expr → Expr → GrindContextM Bool) ←
   IO.mkRef fun _ _ => pure false
+
+initialize listSetChainEqHookRef :
+    IO.Ref (Expr → Expr → Expr → (Expr → Expr → GrindContextM (Option Expr)) →
+      GrindContextM (Option Expr)) ←
+  IO.mkRef fun _ _ _ _ => pure none
 
 def recordAddrStat (f : AddrStats → AddrStats) : GrindContextM Unit := do
   modify fun s => { s with addrStats := f s.addrStats }
@@ -1561,7 +1572,8 @@ private partial def proveListEqFromLCtx? (aTy a b : Expr) : GrindContextM (Optio
     if r == a && l == b then return some (← mkEqSymm d.toExpr)
     if isDataUpdateExpr l || isDataUpdateExpr r then
       dataEqs := dataEqs.push (d.toExpr, l, r)
-  if dataEqs.isEmpty then return none
+  if dataEqs.isEmpty then
+    return ← (← listSetChainEqHookRef.get) aTy a b proveTakeDropAppend?
   let mut seen : Std.HashSet Expr := {}
   let mut queryExprs : Array Expr := #[]
   (seen, queryExprs) := addSliceSubterms seen queryExprs a
@@ -1595,7 +1607,7 @@ private partial def proveListEqFromLCtx? (aTy a b : Expr) : GrindContextM (Optio
       if (listAppendView? l).isSome && b.getArg! 2 == r then
         if let some pf ← proveTakeDropViaEq? b a (← mkEqSymm h) r l then
           return some (← mkEqSymm pf)
-  return none
+  (← listSetChainEqHookRef.get) aTy a b proveTakeDropAppend?
 
 /-- Equality of two atom arguments: identical, memo, E-graph, fast affine `BitVec`, structure
 equality, read-only `FastProp`, then solvers (with local `List`-equality fallback). -/
