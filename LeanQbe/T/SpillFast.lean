@@ -1166,6 +1166,78 @@ private def blkUseWeightFast {I : Isa} (fc : FastEmitCtx I) (x : Nat) : Tree →
   | .exit _ ip _ _ args => if natMem x (tupVarIds args) then fc.ipWArr.getD ip 0 else 0
   | .stop _ => 0
 
+/-- Mask of GPRs defined along paths inside header `l` that directly self-loop back to `l`.
+Any GPR outside this mask is safe for header-scoped self-loop register promotion without
+intra-iteration clobbers (side exits handle reloads on their return edge). -/
+private def backEdgeRegMask {I : Isa} (fc : FastEmitCtx I) (l : Nat) : Tree → UInt64 × Bool
+  | .let_ _ _ nv0 ts _ k =>
+    let (m, hasSelf) := backEdgeRegMask fc l k
+    if !hasSelf then (0, false)
+    else
+      let ds := (List.range ts.length).map (nv0 + ·)
+      (gprHomeMask fc.homeArr ds m, true)
+  | .load _ _ x _ _ k =>
+    let (m, hasSelf) := backEdgeRegMask fc l k
+    if !hasSelf then (0, false)
+    else (gprHomeMask fc.homeArr [x] m, true)
+  | .store _ _ _ _ _ k | .skip _ _ k | .group _ _ k => backEdgeRegMask fc l k
+  | .call .. => (0, false)
+  | .jnz _ _ _ _ t e =>
+    let (mt, ht) := backEdgeRegMask fc l t
+    let (me, he) := backEdgeRegMask fc l e
+    (mt ||| me, ht || he)
+  | .jump _ _ j _ _ => (0, Nat.beq j l)
+  | _ => (0, false)
+
+/-- Weighted count of foldable compare uses of variable `x` within block body `t`. -/
+private def blkCmpUseWeightFast {I : Isa} (fc : FastEmitCtx I) (x : Nat) : Tree → Nat
+  | .let_ _ ip _ _ op k =>
+    let w :=
+      if isFoldCmpCode I op.code && natMem x ((fc.addrDepsArr.getD ip none).getD (opVarIds op))
+      then fc.ipWArr.getD ip 0
+      else 0
+    w + blkCmpUseWeightFast fc x k
+  | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .call _ _ _ _ _ _ _ k
+  | .skip _ _ k | .group _ _ k => blkCmpUseWeightFast fc x k
+  | .jnz _ _ _ _ t e => blkCmpUseWeightFast fc x t + blkCmpUseWeightFast fc x e
+  | .jump .. | .ret .. | .exit .. | .stop _ => 0
+
+/-- Header-scoped fallback for deeply nested (`>= 3`) memory-compare loops when whole-loop
+GPRs are exhausted: promotes one hot slot compare operand at `l` into a GPR untouched along
+direct `l -> l` self-edges, preserving outer-loop register assignments. -/
+private def promoteHdrCmpFast {I : Isa} (fc : FastEmitCtx I)
+    (blkMap : Std.HashMap Nat (List (Nat × Ty) × Tree)) (isSlot64 isParamInLoop : Nat → Bool)
+    (pool : List Nat) (gprBudget : Nat) (needPlocOf entryW : Nat → Nat)
+    (busyMaskAt : Array (List (Nat × Nat × Bool)) → Nat → UInt64)
+    (canAddReg : Array (List (Nat × Nat × Bool)) → Nat → Nat → Bool)
+    (rin1 : Array (List (Nat × Nat × Bool))) (l : Nat) (hasCall useMask : Bool) :
+    Array (List (Nat × Nat × Bool)) :=
+  if !I.supportsCmpMem i64 || hasCall || !useMask || !fc.c.cfg.backEdgeCoal ||
+      !Nat.ble 3 (fc.c.blkLoops.getD l []).length then
+    rin1
+  else match blkMap.get? l with
+    | none => rin1
+    | some (_, body) =>
+      let (bmSelf, hasSelf) := backEdgeRegMask fc l body
+      if !hasSelf then rin1
+      else
+        let bmHdr := busyMaskAt rin1 l
+        let hdrFree := pool.filter fun r => r < 64 && !hasBit bmHdr r && !hasBit bmSelf r
+        if hdrFree.isEmpty || !Nat.blt (popcount64 bmHdr + needPlocOf l) gprBudget then rin1
+        else
+          let cands0 := (fc.lTrieArr.getD l []).filterMap fun x =>
+            if !isSlot64 x || isParamInLoop x || !natMem x (fc.c.blkUses.getD l []) then none
+            else if (rin1.getD l []).any (fun (y, _, _) => Nat.beq y x) then none
+            else
+              let useW := blkCmpUseWeightFast fc x body
+              if Nat.blt (4 * max 1 (entryW x)) useW && !Nat.beq useW 0 then some (useW, x)
+              else none
+          let cands := cands0.mergeSort fun a b => Nat.ble b.1 a.1
+          match cands, hdrFree with
+          | (_, x) :: _, r :: _ =>
+            if canAddReg rin1 l r then setArr rin1 l ((x, r, true) :: rin1.getD l []) else rin1
+          | _, _ => rin1
+
 private def addLoopRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
     (needPlocOf : Nat → Nat) (blocks : List (Nat × List (Nat × Ty) × Tree))
     (rin0 : Array (List (Nat × Nat × Bool))) : Array (List (Nat × Nat × Bool)) :=
@@ -1194,6 +1266,8 @@ private def addLoopRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
       let loopSet := hashSetOfList loopBlks
       let loopEntryEdges := fc.c.blkEdges.filter fun (src, dst, _, _) =>
         !loopSet.contains src && loopSet.contains dst
+      let entryW (x : Nat) : Nat := loopEntryEdges.foldl (fun s (_, dst, w, _) =>
+        if (fc.lTrieSetArr.getD dst {}).contains x then s + w else s) 0
       let hasCall := loopBlks.any fun b =>
         match blkMap.get? b with
         | some (_, body) => blkHasCall body
@@ -1242,7 +1316,9 @@ private def addLoopRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
           let um := usedInLoopMask rin1
           pool.filter (fun r => r ≥ 64 || !hasBit um r)
         else pool.filter (!natMem · (usedInLoop rin1))
-      if free1.isEmpty then rin1
+      if free1.isEmpty then
+        promoteHdrCmpFast fc blkMap isSlot64 isParamInLoop pool gprBudget needPlocOf entryW
+          busyMaskAt canAddReg rin1 l hasCall useMask
       else
         let slotVarsUsed := dedup (loopBlks.flatMap fun b =>
           (fc.c.blkUses.getD b []).filter isSlot64)
@@ -1259,9 +1335,8 @@ private def addLoopRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
               else s) 0
             if Nat.beq useW 0 then none
             else
-              let entryW := loopEntryEdges.foldl (fun s (_, dst, w, _) =>
-                if (fc.lTrieSetArr.getD dst {}).contains x then s + w else s) 0
-              if Nat.blt (entryW + entryW / 2) useW then some (useW, x) else none
+              let ew := entryW x
+              if Nat.blt (ew + ew / 2) useW then some (useW, x) else none
         let cands := cands0.mergeSort fun a b => Nat.ble b.1 a.1
         (cands.foldl (fun (rT, fr, prom) (_, x) =>
           match fr with
