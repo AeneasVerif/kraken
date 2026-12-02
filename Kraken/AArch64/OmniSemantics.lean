@@ -24,7 +24,6 @@ open Kraken (Layout WellFormedLayout)
   | .require_exec_access _ cont => (cont ()).All post
 
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
-  letI := e.labels
   (Executable.step e s .done).All post
 
 theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}

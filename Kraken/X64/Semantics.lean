@@ -510,17 +510,15 @@ theorem ConstExpr.interp!_of_interp? {_ : Labels} {e : ConstExpr} {p : Std.Rco _
     simp only [interp!, ih1 h1, ih2 h2]
   | _ => simpa [interp?, interp!] using h
 
-@[kstep] def AddrExpr.interp [Labels] [address_size : AddressSize] (a : AddrExpr) (s : Reg64s) (p : Std.Rco Int64) :
-    BitVec address_size.address_size.bits :=
-  BitVec.ofInt address_size.address_size.bits (
-    (match a.base with
-     | .some (.reg r) => (s.get64 r).toAddressSize.signed
-     | .some .rip => p.upper.toInt
-     | .none => 0) +
-    (match a.idx with
-     | .some ⟨r, c⟩ => (s.get64 r).toAddressSize.signed * c.bytes
-     | .none => 0) +
-    (a.disp.interp! p).toInt)
+@[kstep] def AddrExpr.interp [Labels] [address_size : AddressSize] (a : AddrExpr) (s : Reg64s) (p : Std.Rco Int64) :=
+  let base := match a.base with
+              | .some (.reg r) => (s.get64 r).toAddressSize.signed
+              | .some .rip => p.upper.toInt
+              | .none => 0
+  let idx := match a.idx with
+             | .some ⟨r, c⟩ => (s.get64 r).toAddressSize.signed * c.bytes
+             | .none => 0
+  BitVec.ofInt address_size.address_size.bits (base + idx + (a.disp.interp! p).toInt)
 
 @[kstep] def RegOrMem.interp {w} [Labels] [AddressSize]
   (o : RegOrMem w) (s : MachineData) (p : Std.Rco Int64)
@@ -1097,13 +1095,14 @@ def Executable.labels (e : Executable) : Labels :=
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
-def Executable.step [Labels] (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
+def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
+  let := Executable.labels e
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing
 
 partial def Executable.eval (e : Executable) (s : MachineState) (until_ : MachineState → Bool) : Except String (MachineState) :=
-  if until_ s then .ok s else handleEffects (letI := e.labels; Executable.step e s .done)
+  if until_ s then .ok s else handleEffects (Executable.step e s .done)
 where
   handleEffects es :=
     match es with

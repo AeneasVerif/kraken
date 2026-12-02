@@ -63,7 +63,6 @@ theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} 
   exact hk
 
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
-  letI := e.labels
   (Executable.step e s .done).All post
 
 theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
