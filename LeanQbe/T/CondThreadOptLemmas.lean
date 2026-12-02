@@ -2,6 +2,9 @@ module
 
 public import LeanQbe.T.CondThreadOptLemmas0
 public import LeanQbe.T.CondThreadOptLemmas1
+public import LeanQbe.T.CondThreadOptLemmas3
+public import LeanQbe.T.CondThreadOptLemmas4
+public import LeanQbe.T.CondThreadOptLemmas5
 public import LeanQbe.T.CondThreadOptLemmas2
 
 /-!
