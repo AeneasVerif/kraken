@@ -137,9 +137,10 @@ proved SSA well-formedness in [ToFlat.lean](LeanQbe/T/Frontend/C0/ToFlat.lean)).
 - **ELF64 emission & static byte bridges (`LayoutBridge`):** Pure-Lean assemblers
   emit ELF64 `.o` objects ([Elf64.lean](LeanQbe/T/Asm/Elf64.lean)) and deterministic `.a` archives
   ([Ar.lean](LeanQbe/T/Asm/Ar.lean)). [Claims/X64/AsmAndJit.lean](LeanQbe/Claims/X64/AsmAndJit.lean)
-  and [Claims/Arm64/AsmAndJit.lean](LeanQbe/Claims/Arm64/AsmAndJit.lean) prove Assembly `FnSpec`
+  proves Assembly `FnSpec`
   preservation paired with static byte-image predicates (`CodeImageRefinesHost`)
-  against each assembler's own decoder (`loopAlign = false`, `bindDefinedGlobalsLocally = false`).
+  against the x86-64 V1 decoder (`loopAlign = false`, `bindDefinedGlobalsLocally = false`),
+  while AArch64 ELF64 emission routes directly through [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean).
 
 ---
 
@@ -434,7 +435,7 @@ shared specification/facade summaries imported by the theorem modules:
 | :--- | :--- | :--- |
 | **Arch-Free Core (`12`)** | [LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean) | [MachineModel](LeanQbe/Claims/Core/MachineModel.lean), [Dimacs](LeanQbe/Claims/Core/Dimacs.lean), [Bitblast](LeanQbe/Claims/Core/Bitblast.lean), [Arisca](LeanQbe/Claims/Core/Arisca.lean), [Compiler](LeanQbe/Claims/Core/Compiler.lean), [WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [Cec](LeanQbe/Claims/Core/Cec.lean), [CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean), [VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [ExportCnf](LeanQbe/Claims/Core/ExportCnf.lean), [Xed](LeanQbe/Claims/Core/Xed.lean) |
 | **SysV x86-64 (`14`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmAndJit](LeanQbe/Claims/X64/AsmAndJit.lean), [AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean), [Bootstrap0](LeanQbe/Claims/X64/Bootstrap0.lean) |
-| **AAPCS64 Arm64 (`13`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmAndJit](LeanQbe/Claims/Arm64/AsmAndJit.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
+| **AAPCS64 Arm64 (`12`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
 
 ---
 
