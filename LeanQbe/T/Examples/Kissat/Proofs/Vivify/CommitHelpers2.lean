@@ -1,0 +1,1377 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Src.Vivify
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_commit
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
+public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
+public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers2
+public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.CommitHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.MemLemmas
+
+/-!
+# Shrink, Loops & Push-Watch Helpers for `kissat_vivify_commit` (`Proofs.Vivify.CommitHelpers2`)
+
+Provides the `3 ≤ olen` branch WP proofs for `kissat_vivify_commit`:
+1. Pure `CoreWitnessInv` / `BitVec` / `viv_commit_shrink_cw` (arbitrary `cur_level` with
+   `NonActiveReason`) and `viv_commit_shrink_post`.
+2. Exposed `Expr` abbreviations (`vivCommitCopyLoopExpr`, `vivCommitFlagsLoopExpr`,
+   `vivCommitPushTwoExpr`, `vivCommitNhdrFlagsExpr`, `vivCommitShrinkExpr`).
+3. Copy loop (`viv_commit_copy_step_wp`, `viv_commit_copy_loop_wp`).
+4. Flags update loop (`viv_commit_flags_step_wp`, `viv_commit_flags_loop_wp`).
+5. Push-watch pair + OOM backtrack/exit (`viv_commit_push_two_wp`).
+6. Combined shrink entrypoint (`viv_commit_nhdr_flags_wp`, `viv_commit_shrink_wp`).
+
+Zero `Proof.*` imports, zero `FullMem`, zero `public section`,
+`framecalc.check = true`, `framecalc.canonAddr = true`.
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.canonAddr true
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
+
+open Std.Sat Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Clause
+open LeanQbe.T.Examples.Kissat.Spec.Vivify
+open LeanQbe.T.Examples.Kissat.Src.Vivify
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
+
+/-! ## 1. Pure Helpers, Arbitrary-Level Shrink Invariant & Postcondition -/
+
+public theorem viv_commit_cw_with_watches {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h h' : FullHdr} {vs vs' : ArrVals}
+    (hcw : CoreWitnessInv F0 F_cur h vs)
+    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hcl : h'.cur_level = h.cur_level) (hte : h'.trail_end = h.trail_end)
+    (hinc : h'.inconsistent ≠ 0#64 → (cnfOfClauses F_cur).Unsat)
+    (hval : vs'.values = vs.values) (hlvl : vs'.level = vs.level)
+    (hrsn : vs'.reason = vs.reason) (htrl : vs'.trail = vs.trail)
+    (htpos : vs'.trail_pos = vs.trail_pos) (hftrl : vs'.frame_trail = vs.frame_trail)
+    (har : vs'.arena = vs.arena)
+    (hmw : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
+      h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk) :
+    CoreWitnessInv F0 F_cur h' vs' := by
+  refine CoreWitnessInv.mk ?_ hinc ?_ hmw ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · rw [hcv]; exact hcw.ext_sound
+  · rw [hcv, hal, har]; exact hcw.arena
+  · rw [hcl, hte]; exact hcw.cur_level_le
+  · intro i hi; rw [htrl, hcv]; rw [hte] at hi; exact hcw.trail_lits_lt i hi
+  · intro i j hi hj hdiv; rw [htrl] at hdiv; rw [hte] at hi hj
+    exact hcw.trail_vars_nodup i j hi hj hdiv
+  · intro l hl; rw [hval]; rw [hcv] at hl; exact hcw.vals_domain l hl
+  · intro l hl; rw [hval, htrl, hte]; rw [hcv] at hl; exact hcw.vals_true_iff l hl
+  · intro l hl; rw [hval, htrl, hte]; rw [hcv] at hl; exact hcw.vals_false_iff l hl
+  · intro i hi; rw [hlvl, htrl, hcl]; rw [hte] at hi; exact hcw.lvl_le i hi
+  · intro i j hi hj; rw [hlvl, htrl, hrsn]; rw [hte] at hi hj
+    exact hcw.dec_earliest i j hi hj
+  · intro L h1 hL; rw [hlvl, htrl, hte]; rw [hcl] at hL; exact hcw.levels_inhabited L h1 hL
+  · intro i hi h0; rw [hlvl] at h0; rw [htrl] at h0 ⊢; rw [hte] at hi
+    exact hcw.level0_sound i hi h0
+  · intro i hi; rw [htpos, htrl]; rw [hte] at hi; exact hcw.trail_pos_inv i hi
+  · intro i hi h0; rw [hrsn, htrl]; rw [hlvl, htrl] at h0; rw [hte] at hi
+    exact hcw.level0_rsn_none i hi h0
+  · intro L hL; rw [hftrl, hte]; rw [hcl] at hL; exact hcw.frame_trail_lt L hL
+  · intro L1 L2 h12 h2; rw [hftrl]; rw [hcl] at h2; exact hcw.frame_trail_mono L1 L2 h12 h2
+  · intro L h1 hL i hi; rw [hlvl, htrl]; rw [hftrl] at hi; rw [hcl] at hL
+    exact hcw.frame_trail_before_lt L h1 hL i hi
+  · intro idx hi
+    rw [htrl, hrsn, hcv, hal, har, hlvl]
+    rw [hte] at hi
+    exact hcw.reason_inv idx hi
+  · intro idx hi
+    rw [htrl, hrsn, har]
+    rw [hte] at hi
+    exact hcw.reason_lit_mem idx hi
+
+public theorem viv_commit_word_off_sub1 (x y : BitVec 32)
+    (hy3 : 3 ≤ y.toNat) (hbd : x.toNat + 3 + y.toNat < 2 * dimacsBound) :
+    ((BitVec.setWidth 64 x + 3#64 + BitVec.setWidth 64 y - 1#64) * 4#64).toNat / 4 =
+      x.toNat + 3 + y.toNat - 1 := by
+  unfold dimacsBound at hbd
+  have hxlt : x.toNat < 2 ^ 64 := Nat.lt_trans x.isLt (by decide)
+  have hylt : y.toNat < 2 ^ 64 := Nat.lt_trans y.isLt (by decide)
+  have h3 : (3#64 : BitVec 64).toNat = 3 := rfl
+  have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
+  have h4 : (4#64 : BitVec 64).toNat = 4 := rfl
+  have hadd1 : (BitVec.setWidth 64 x + 3#64 + BitVec.setWidth 64 y).toNat =
+      x.toNat + 3 + y.toNat := by
+    rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_setWidth, h3]
+    rw [Nat.mod_eq_of_lt hxlt, Nat.mod_eq_of_lt (by omega : x.toNat + 3 < 2 ^ 64),
+      Nat.mod_eq_of_lt hylt, Nat.mod_eq_of_lt (by omega : x.toNat + 3 + y.toNat < 2 ^ 64)]
+  have hsub : (BitVec.setWidth 64 x + 3#64 + BitVec.setWidth 64 y - 1#64).toNat =
+      x.toNat + 3 + y.toNat - 1 := by
+    rw [BitVec.toNat_sub, hadd1, h1]
+    have hm : 2 ^ 64 - 1 + (x.toNat + 3 + y.toNat) = 2 ^ 64 + (x.toNat + 3 + y.toNat - 1) := by
+      omega
+    rw [hm, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_mul, hsub, h4, Nat.mod_eq_of_lt (by omega)]
+  omega
+
+public theorem viv_commit_ushr1_off (x : BitVec 32) :
+    (BitVec.setWidth 64 (x >>> 1#32) * 4#64).toNat / 4 = x.toNat / 2 := by
+  have hx := x.isLt
+  have hus : (x >>> 1#32).toNat = x.toNat / 2 := by
+    rw [show (x >>> 1#32) = x >>> 1 from rfl, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have h4 : (4#64 : BitVec 64).toNat = 4 := rfl
+  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, hus,
+    Nat.mod_eq_of_lt (by omega : x.toNat / 2 < 2 ^ 64), h4,
+    Nat.mod_eq_of_lt (by omega : x.toNat / 2 * 4 < 2 ^ 64)]
+  omega
+
+public theorem viv_commit_pw_mask_bit31 (x : BitVec 32) :
+    (x &&& 2147483647#32) &&& 2147483648#32 = 0#32 := by
+  rw [BitVec.and_assoc, show (2147483647#32 &&& 2147483648#32 : BitVec 32) = 0#32 from rfl,
+    BitVec.and_zero]
+
+public theorem viv_commit_pw_mask_ne_ff (x : BitVec 32) :
+    x &&& 2147483647#32 ≠ 4294967295#32 := fun h => by
+  have := congrArg (· &&& 2147483648#32) h
+  rw [viv_commit_pw_mask_bit31] at this
+  exact absurd this (by decide)
+
+public theorem viv_commit_shrink_cw
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h2 : FullHdr} {vs2 : ArrVals}
+    {cref nsz : Nat} {arL ar_final : List (BitVec 32)} {nhdr : BitVec 32}
+    (hb2 : DenseHdrBounds h2) (hlen2 : ArrLensOk h2 vivCommitArrs vs2)
+    (hcw2 : CoreWitnessInv F0 F_cur h2 vs2) (hnd2 : ArenaVarsNodup h2.arena_len.toNat vs2.arena)
+    (hna2 : NonActiveReason h2 vs2 cref) (hdm2 : h2.dense_mode = 0#64)
+    (href : cref ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat)
+    (hgarb : arenaClauseGarb vs2.arena cref = false)
+    (hnsz3 : 3 ≤ nsz) (hnsz_lt : nsz < arenaClauseSize vs2.arena cref)
+    (harL_len : arL.length = vs2.arena.length)
+    (houtL : ∀ q, q < cref + 3 ∨ cref + 3 + nsz ≤ q → arL[q]? = vs2.arena[q]?)
+    (harf_eq : ar_final = (if arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+      then ((arL.set (cref + 2) (BitVec.ofNat 32 nsz)).set (cref + 1) 2#32).set
+        (cref + 3 + arenaClauseSize vs2.arena cref - 1) 4294967295#32
+      else (arL.set (cref + 2) (BitVec.ofNat 32 nsz)).set (cref + 1) 2#32).set cref nhdr)
+    (hbits : let mid := if arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+               then arenaHdr vs2.arena cref ||| 8388608#32 else arenaHdr vs2.arena cref
+             nhdr &&& 524288#32 = mid &&& 524288#32 ∧
+               nhdr &&& 8388608#32 = mid &&& 8388608#32 ∧
+               nhdr &&& 4194304#32 = mid &&& 4194304#32 ∧
+               nhdr &&& 2097152#32 = mid &&& 2097152#32 ∧
+               nhdr &&& 16777216#32 = mid &&& 16777216#32)
+    (hlits_lt : ∀ l ∈ arenaClauseLits ar_final cref, l < 2 * h2.cur_vars.toNat)
+    (hlits_nd : (List.map (· / 2) (arenaClauseLits ar_final cref)).Nodup)
+    (hlits_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause (arenaClauseLits ar_final cref))) :
+    let vs' := { vs2 with arena := ar_final }
+    ArrLensOk h2 vivCommitArrs vs' ∧
+      CoreWitnessInv F0 F_cur h2 vs' ∧
+      ArenaVarsNodup h2.arena_len.toNat ar_final ∧
+      arenaClauseRefs ar_final h2.arena_len.toNat = arenaClauseRefs vs2.arena h2.arena_len.toNat ∧
+      cref ∈ arenaClauseRefs ar_final h2.arena_len.toNat ∧
+      arenaClauseGarb ar_final cref = false := by
+  intro vs'
+  have har2_cap : vs2.arena.length = h2.arena_cap.toNat := hlen2 .arena (by decide)
+  have hal_len : h2.arena_len.toNat ≤ vs2.arena.length := by
+    have := hb2.arena_len_le; omega
+  have hal_bd : h2.arena_len.toNat < 2 ^ 32 := by
+    have := hb2.arena_len_le; have := hb2.arena_cap_lt; unfold dimacsBound at *; omega
+  have hcv_bd : h2.cur_vars.toNat < 2 * dimacsBound := by
+    have := hb2.cur_vars_le; have := hb2.max_vars_lt; unfold dimacsBound at *; omega
+  have hal_2bd : h2.arena_len.toNat < 2 * dimacsBound := by
+    have := hb2.arena_len_le; have := hb2.arena_cap_lt; unfold dimacsBound at *; omega
+  have hcb := viv_arena_clause_bounds hcw2.arena hal_len hal_2bd hcv_bd href hgarb
+  let old_sz := arenaClauseSize vs2.arena cref
+  have hcref_end_le : cref + 3 + old_sz ≤ h2.arena_len.toNat := hcb.1
+  have hnxt_le : cref + 3 + old_sz ≤ vs2.arena.length := Nat.le_trans hcref_end_le hal_len
+  let ar_pre := if arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+    then ((arL.set (cref + 2) (BitVec.ofNat 32 nsz)).set (cref + 1) 2#32).set
+      (cref + 3 + old_sz - 1) 4294967295#32
+    else (arL.set (cref + 2) (BitVec.ofNat 32 nsz)).set (cref + 1) 2#32
+  have hpre_len : ar_pre.length = vs2.arena.length := by
+    dsimp only [ar_pre]
+    by_cases h0 : arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+    · rw [ite_eq_left_of_eq_true _ _ (eq_true h0)]; simp only [List.length_set, harL_len]
+    · rw [ite_eq_right_of_eq_false _ _ (eq_false h0)]; simp only [List.length_set, harL_len]
+  have hlen' : ar_final.length = vs2.arena.length := by
+    rw [harf_eq]; simp only [List.length_set]; exact hpre_len
+  have harf_hdr : ar_final[cref]? = some nhdr := by
+    rw [harf_eq, List.getElem?_set_self (by
+      change cref < ar_pre.length; rw [hpre_len]; have := hcb.1; have := hcb.2.1; omega)]
+  have hpre_sz : ar_pre[cref + 2]? = some (BitVec.ofNat 32 nsz) := by
+    dsimp only [ar_pre]
+    by_cases h0 : arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+    · rw [ite_eq_left_of_eq_true _ _ (eq_true h0)]
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_self (by simp [harL_len]; omega)]
+    · rw [ite_eq_right_of_eq_false _ _ (eq_false h0)]
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [harL_len]; omega)]
+  have harf_sz : ar_final[cref + 2]? = some (BitVec.ofNat 32 nsz) := by
+    rw [harf_eq, List.getElem?_set_ne (by omega)]; exact hpre_sz
+  have hout_fin : ∀ q, q < cref ∨ cref + 3 + old_sz ≤ q → ar_final[q]? = vs2.arena[q]? := by
+    intro q hq
+    rw [harf_eq, List.getElem?_set_ne (by omega)]
+    have hpre_q : ar_pre[q]? = arL[q]? := by
+      dsimp only [ar_pre]
+      by_cases h0 : arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+      · rw [ite_eq_left_of_eq_true _ _ (eq_true h0)]
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+          List.getElem?_set_ne (by omega)]
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false h0)]
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    rw [hpre_q]; exact houtL q (by omega)
+  have harf_mid_ne : ∀ i, cref + 3 + nsz ≤ i → i < cref + 3 + old_sz →
+      i ≠ cref + 3 + old_sz - 1 ∨ arenaHdr vs2.arena cref &&& 8388608#32 ≠ 0#32 →
+      ar_final[i]?.getD 4294967295#32 ≠ 4294967295#32 := by
+    intro i hi1 hi2 hor
+    have hi_pre : ar_final[i]? = arL[i]? := by
+      rw [harf_eq, List.getElem?_set_ne (by omega)]
+      by_cases h0 : arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+      · rw [ite_eq_left_of_eq_true _ _ (eq_true h0)]
+        have hne_end : cref + 3 + old_sz - 1 ≠ i := by
+          rcases hor with hne | hnz
+          · exact hne.symm
+          · exact absurd h0 hnz
+        rw [List.getElem?_set_ne hne_end, List.getElem?_set_ne (by omega),
+          List.getElem?_set_ne (by omega)]
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false h0)]
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    rw [hi_pre, houtL i (Or.inr hi1)]
+    have hj_lt : i - (cref + 3) < old_sz := by omega
+    have hi_eq : cref + 3 + (i - (cref + 3)) = i := by omega
+    have hne := hcb.2.2.2.2.2.2.2.1 (i - (cref + 3)) hj_lt
+    rw [hi_eq] at hne
+    have hv : vs2.arena[i]? = some (vs2.arena[i]'(by omega)) := List.getElem?_eq_getElem (by omega)
+    rw [hv] at hne ⊢
+    exact hne
+  have hshrk0 : arenaHdr vs2.arena cref &&& 8388608#32 = 0#32 →
+      ar_final[cref + 3 + old_sz - 1]? = some 4294967295#32 ∧
+      ∀ i, cref + 3 + nsz ≤ i → i < cref + 3 + old_sz - 1 →
+        ar_final[i]?.getD 4294967295#32 ≠ 4294967295#32 := by
+    intro h0
+    refine ⟨?_, fun i hi1 hi2 => harf_mid_ne i hi1 (by omega) (Or.inl (by omega))⟩
+    rw [harf_eq, List.getElem?_set_ne (by omega)]
+    rw [ite_eq_left_of_eq_true _ _ (eq_true h0)]
+    rw [List.getElem?_set_self (by simp [harL_len]; omega)]
+  have hshrk1 : arenaHdr vs2.arena cref &&& 8388608#32 ≠ 0#32 →
+      ∀ i, cref + 3 + nsz ≤ i → i < cref + 3 + old_sz →
+        ar_final[i]?.getD 4294967295#32 ≠ 4294967295#32 :=
+    fun hnz i hi1 hi2 => harf_mid_ne i hi1 hi2 (Or.inr hnz)
+  have hglue := viv_shrink_glue_inv hal_len hal_bd hlen' hcw2.arena hnd2 href
+    hnsz3 hnsz_lt nhdr harf_hdr hbits harf_sz hshrk0 hshrk1 hout_fin
+    hlits_lt hlits_nd hlits_ent
+  have hdisj : ∀ r ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat, r ≠ cref →
+      arenaClauseLits ar_final r = arenaClauseLits vs2.arena r ∧
+      arenaClauseGarb ar_final r = arenaClauseGarb vs2.arena r := by
+    intro r hr hne
+    have hwf_r := hcw2.arena.refs_wf r hr
+    have hwf_c := hcw2.arena.refs_wf cref href
+    have hdisj_rc := Forward.arenaRefs_disjoint hr href hne
+    have hout_r : ∀ q, r ≤ q → q < r + 3 + arenaClauseSize vs2.arena r →
+        ar_final[q]? = vs2.arena[q]? := by
+      intro q hq1 hq2
+      apply hout_fin
+      rcases hdisj_rc with hrc | hcr
+      · left; omega
+      · right; omega
+    have hhdr_r : arenaHdr ar_final r = arenaHdr vs2.arena r := by
+      unfold arenaHdr; rw [hout_r r (by omega) (by omega)]
+    have hsz_r : arenaClauseSize ar_final r = arenaClauseSize vs2.arena r := by
+      unfold arenaClauseSize; rw [hout_r (r + 2) (by omega) (by omega)]
+    have hgarb_r : arenaClauseGarb ar_final r = arenaClauseGarb vs2.arena r := by
+      unfold arenaClauseGarb; rw [hhdr_r]
+    have hlits_r : arenaClauseLits ar_final r = arenaClauseLits vs2.arena r := by
+      apply Dense.arenaClauseLits_eq_of_hold
+      · exact Nat.le_trans hwf_r.2.2.1 (Nat.le_trans hwf_r.2.2.2.1 hal_len)
+      · rw [hlen', hsz_r]; exact Nat.le_trans hwf_r.2.2.1 (Nat.le_trans hwf_r.2.2.2.1 hal_len)
+      · exact hsz_r
+      · intro j hj; exact hout_r (r + 3 + j) (by omega) (by omega)
+    exact ⟨hlits_r, hgarb_r⟩
+  have hmw' := viv_modeWatchesInv_with_refs hcw2.watches hdm2 hglue.2.2
+  have hcw' : CoreWitnessInv F0 F_cur h2 vs' := viv_cw_update_arena_watches hcw2 hna2
+    rfl rfl rfl rfl (fun hinc => hcw2.inconsistent_sound hinc) rfl rfl rfl rfl rfl rfl
+    hglue.2.2 hdisj hglue.1 hmw'
+  have hlen'2 := viv_arrLensOk_set_arena hlen2 (by rw [hlen', har2_cap])
+  have href' : cref ∈ arenaClauseRefs ar_final h2.arena_len.toNat := by
+    rw [hglue.2.2]; exact href
+  have hgarb' : arenaClauseGarb ar_final cref = false := by
+    unfold arenaClauseGarb arenaHdr
+    rw [harf_hdr]; simp only [Option.getD_some]
+    have hmid : (if arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+        then arenaHdr vs2.arena cref ||| 8388608#32 else arenaHdr vs2.arena cref) &&&
+        524288#32 = arenaHdr vs2.arena cref &&& 524288#32 := by
+      by_cases h0 : arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+      · rw [ite_eq_left_of_eq_true _ _ (eq_true h0)]
+        rw [BitVec.and_or_distrib_right,
+          show (8388608#32 &&& 524288#32 : BitVec 32) = 0#32 from rfl, BitVec.or_zero]
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false h0)]
+    have hg0 : arenaHdr vs2.arena cref &&& 524288#32 = 0#32 := by
+      unfold arenaClauseGarb at hgarb; simpa using hgarb
+    have h1 := hbits.1.trans hmid
+    rw [hg0] at h1
+    simp [h1]
+  exact ⟨hlen'2, hcw', hglue.2.1, hglue.2.2, href', hgarb'⟩
+
+public theorem viv_commit_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h2 h_end : FullHdr} {vs0 vs2 vs_end : ArrVals} {hp : BitVec 64}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {r : BitVec 64} {m_end : Mem 64}
+    (hb_end : DenseHdrBounds h_end) (hlen_end : ArrLensOk h_end vivCommitArrs vs_end)
+    (hcw_end : CoreWitnessInv F0 F_cur h_end vs_end)
+    (hnd_end : ArenaVarsNodup h_end.arena_len.toNat vs_end.arena)
+    (hcfg02 : h0.CfgEq h2) (hcfg2e : h2.CfgEq h_end)
+    (hdm_end : h_end.dense_mode = 0#64)
+    (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (hcv_e : h_end.cur_vars = h2.cur_vars) (hal_e : h_end.arena_len = h2.arena_len)
+    (hpr_e : h_end.probing = h2.probing) (hfl_e : h_end.fuel = h2.fuel)
+    (hrefs_eq : arenaClauseRefs vs_end.arena h_end.arena_len.toNat =
+      arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hun2 : ∀ a, a ∉ vivCommitArrs → vs2 a = vs0 a)
+    (hun_e : ∀ a, a ∉ vivCommitArrs → vs_end a = vs2 a)
+    (hr : r = 1#64 ∨ r = 2#64 ∨ r = 20#64) (hr20 : r = 20#64 → F0.Unsat)
+    (hQ : ∀ ret h' vs' m', VivCommitPostCond F0 F_cur h0 vs0 hp R Q ret h' vs' m')
+    (hm' : (Eq (h_end.At hp) ⋆ ArrSet h_end vivCommitArrs vs_end ⋆ R) m_end) :
+    Q (r, PUnit.unit) m_end :=
+  hQ r h_end vs_end m_end (hcfg02.trans hcfg2e) hb_end hlen_end hcw_end hnd_end hdm_end
+    (hcv_e.trans hcv2) (hal_e.trans hal2) (hpr_e.trans hpr2) (hfl_e.trans hfl2)
+    hrefs_eq (viv_unowned_trans hun2 hun_e) hr hr20 hm'
+
+/-! ## 2. Exposed AST Abbreviations for `3 ≤ olen` Shrink Tail -/
+
+@[expose] public def vivCommitCopyLoopExpr (ar_ptr ws2_ptr : Val i64) (cref olen : Val i32)
+    (K : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i32]])
+    (fun Js => Blocks.cons (fun p_29 =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
+          args := (Arg.var p_29.fst, Arg.var olen, PUnit.unit) } fun p_30 =>
+      Expr.jnz (Arg.var p_30.fst)
+        (Expr.let_
+           { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, PUnit.unit) } fun p =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var p.fst, Arg.imm 3, PUnit.unit) } fun p =>
+         Expr.let_
+           { sig := [i32], code := OpCode.zext 32 64,
+             args := (Arg.var p_29.fst, PUnit.unit) } fun p_1 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var p.fst, Arg.var p_1.fst, PUnit.unit) } fun p =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.mul i64,
+             args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var ar_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
+         Expr.let_
+           { sig := [i32], code := OpCode.zext 32 64,
+             args := (Arg.var p_29.fst, PUnit.unit) } fun p_2 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.mul i64,
+             args := (Arg.var p_2.fst, Arg.imm 4, PUnit.unit) } fun p_3 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var ws2_ptr, Arg.var p_3.fst, PUnit.unit) } fun p_4 =>
+         Expr.load i32 (Arg.var p_4.fst) fun ld =>
+         Expr.store (t := i32) (Arg.var ld) (Arg.var p.fst)
+           (Expr.let_
+              { sig := [i32, i32], code := OpCode.add i32,
+                args := (Arg.var p_29.fst, Arg.imm 1, PUnit.unit) } fun p =>
+            Expr.jump Js.fst (Arg.var p.fst, PUnit.unit)))
+        K) Blocks.nil)
+    (fun Js => Expr.jump Js.fst (Arg.imm 0, PUnit.unit))
+
+@[expose] public def vivCommitFlagsLoopExpr (fl_ptr ws2_ptr : Val i64) (olen : Val i32)
+    (Js_out : Cont []) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i32]])
+    (fun Js_1 => Blocks.cons (fun p_47 =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
+          args := (Arg.var p_47.fst, Arg.var olen, PUnit.unit) } fun p =>
+      Expr.jnz (Arg.var p.fst)
+        (Expr.let_
+           { sig := [i32], code := OpCode.zext 32 64,
+             args := (Arg.var p_47.fst, PUnit.unit) } fun p =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.mul i64,
+             args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var ws2_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
+         Expr.load i32 (Arg.var p.fst) fun ld_7 =>
+         Expr.group (sig := [[i32]])
+           (fun _ => Blocks.cons (fun p =>
+             Expr.let_
+               { sig := [i32, i32], code := OpCode.lshr i32,
+                 args := (Arg.var ld_7, Arg.imm 1, PUnit.unit) } fun p_48 =>
+             Expr.let_
+               { sig := [i32], code := OpCode.zext 32 64,
+                 args := (Arg.var p_48.fst, PUnit.unit) } fun p_49 =>
+             Expr.let_
+               { sig := [i64, i64], code := OpCode.mul i64,
+                 args := (Arg.var p_49.fst, Arg.imm 4, PUnit.unit) } fun p_50 =>
+             Expr.let_
+               { sig := [i64, i64], code := OpCode.add i64,
+                 args := (Arg.var fl_ptr, Arg.var p_50.fst, PUnit.unit) } fun p_51 =>
+             Expr.let_
+               { sig := [i32, i32], code := OpCode.lshr i32,
+                 args := (Arg.var ld_7, Arg.imm 1, PUnit.unit) } fun p_52 =>
+             Expr.let_
+               { sig := [i32], code := OpCode.zext 32 64,
+                 args := (Arg.var p_52.fst, PUnit.unit) } fun p_53 =>
+             Expr.let_
+               { sig := [i64, i64], code := OpCode.mul i64,
+                 args := (Arg.var p_53.fst, Arg.imm 4, PUnit.unit) } fun p_54 =>
+             Expr.let_
+               { sig := [i64, i64], code := OpCode.add i64,
+                 args := (Arg.var fl_ptr, Arg.var p_54.fst, PUnit.unit) } fun p_55 =>
+             Expr.load i32 (Arg.var p_55.fst) fun ld =>
+             Expr.let_
+               { sig := [i32, i32], code := OpCode.or i32,
+                 args := (Arg.var ld, Arg.imm 8, PUnit.unit) } fun p_56 =>
+             Expr.let_
+               { sig := [i32, i32], code := OpCode.or i32,
+                 args := (Arg.var p_56.fst, Arg.imm 16, PUnit.unit) } fun p_57 =>
+             Expr.let_
+               { sig := [i32, i32], code := OpCode.or i32,
+                 args := (Arg.var p_57.fst, Arg.var p.fst, PUnit.unit) } fun p =>
+             Expr.store (t := i32) (Arg.var p.fst) (Arg.var p_51.fst)
+               (Expr.let_
+                  { sig := [i32, i32], code := OpCode.add i32,
+                    args := (Arg.var p_47.fst, Arg.imm 1, PUnit.unit) } fun p =>
+                Expr.jump Js_1.fst (Arg.var p.fst, PUnit.unit))) Blocks.nil)
+           fun Js =>
+           Expr.let_
+             { sig := [i32, i32], code := OpCode.and i32,
+               args := (Arg.var ld_7, Arg.imm 1, PUnit.unit) } fun p =>
+           Expr.let_
+             { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool (by decide),
+               args := (Arg.var p.fst, Arg.imm 0, PUnit.unit) } fun p =>
+           Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm 64, PUnit.unit))
+             (Expr.jump Js.fst (Arg.imm 32, PUnit.unit)))
+        (Expr.jump Js_out PUnit.unit)) Blocks.nil)
+    (fun Js => Expr.jump Js.fst (Arg.imm 0, PUnit.unit))
+
+@[expose] public def vivCommitPushTwoExpr (hp ws2_ptr : Val i64)
+    (cref : Val i32) : Expr Val Cont [i64] :=
+  Expr.let_
+    { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0, PUnit.unit) } fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64,
+      args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var ws2_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
+  Expr.load i32 (Arg.var p.fst) fun ld =>
+  Expr.let_
+    { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, PUnit.unit) } fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64,
+      args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var ws2_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
+  Expr.load i32 (Arg.var p.fst) fun ld_7 =>
+  Expr.group (sig := [[]])
+    (fun _ => Blocks.cons (fun _ =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var hp, Arg.imm 760, PUnit.unit) } fun p =>
+      Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst)
+        (Expr.group (sig := [[]])
+           (fun _ => Blocks.cons (fun _ => Expr.ret (Arg.imm 2, PUnit.unit)) Blocks.nil)
+           fun Js =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var hp, Arg.imm 160, PUnit.unit) } fun p =>
+           Expr.load i64 (Arg.var p.fst) fun ld =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
+               args := (Arg.var ld, Arg.imm 0, PUnit.unit) } fun p =>
+           Expr.jnz (Arg.var p.fst)
+             (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
+               (Arg.var hp, Arg.imm 0, PUnit.unit) fun _ => Expr.jump Js.fst PUnit.unit)
+             (Expr.jump Js.fst PUnit.unit))) Blocks.nil)
+    fun Js =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.and i32,
+        args := (Arg.var ld_7, Arg.imm 2147483647, PUnit.unit) } fun p =>
+    Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [Ty.bool]) "kissat_push_watch"
+      (Arg.var hp, Arg.var ld, Arg.var p.fst, Arg.var cref, Arg.imm 2, PUnit.unit) fun p =>
+    Expr.jnz (Arg.var p.fst)
+      (Expr.let_
+         { sig := [i32, i32], code := OpCode.and i32,
+           args := (Arg.var ld, Arg.imm 2147483647, PUnit.unit) } fun p =>
+       Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [Ty.bool]) "kissat_push_watch"
+         (Arg.var hp, Arg.var ld_7, Arg.var p.fst, Arg.var cref, Arg.imm 2, PUnit.unit) fun p =>
+       Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 1, PUnit.unit)) (Expr.jump Js.fst PUnit.unit))
+      (Expr.jump Js.fst PUnit.unit)
+
+@[expose] public def vivCommitNhdrFlagsExpr (hp ar_ptr ws2_ptr : Val i64)
+    (cref olen hdr0 old_sz_bv : Val i32) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i32]])
+    (fun _ => Blocks.cons (fun p_39 =>
+      Expr.group (sig := [[i32]])
+        (fun _ => Blocks.cons (fun p_40 =>
+          Expr.let_
+            { sig := [i32], code := OpCode.zext 32 64,
+              args := (Arg.var cref, PUnit.unit) } fun p_41 =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.mul i64,
+              args := (Arg.var p_41.fst, Arg.imm 4, PUnit.unit) } fun p_42 =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.add i64,
+              args := (Arg.var ar_ptr, Arg.var p_42.fst, PUnit.unit) } fun p_43 =>
+          Expr.store (t := i32) (Arg.var p_40.fst) (Arg.var p_43.fst)
+            (Expr.group (sig := [[]])
+               (fun _ => Blocks.cons (fun _ => vivCommitPushTwoExpr hp ws2_ptr cref) Blocks.nil)
+               fun Js =>
+               Expr.let_
+                 { sig := [i32, i32], code := OpCode.and i32,
+                   args := (Arg.var p_40.fst, Arg.imm 4194304, PUnit.unit) } fun p_44 =>
+               Expr.let_
+                 { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                   args := (Arg.var p_44.fst, Arg.imm 0, PUnit.unit) } fun p_45 =>
+               Expr.jnz (Arg.var p_45.fst)
+                 (Expr.let_
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var hp, Arg.imm 800, PUnit.unit) } fun p_46 =>
+                  Expr.load i64 (Arg.var p_46.fst) fun ld =>
+                  vivCommitFlagsLoopExpr ld ws2_ptr olen Js.fst)
+                 (Expr.jump Js.fst PUnit.unit))) Blocks.nil)
+        fun Js =>
+        Expr.let_
+          { sig := [i32, i32], code := OpCode.and i32,
+            args := (Arg.var p_39.fst, Arg.imm 8388608, PUnit.unit) } fun p_40 =>
+        Expr.let_
+          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+            args := (Arg.var p_40.fst, Arg.imm 0, PUnit.unit) } fun p_41 =>
+        Expr.jnz (Arg.var p_41.fst)
+          (Expr.let_
+             { sig := [i32], code := OpCode.zext 32 64,
+               args := (Arg.var cref, PUnit.unit) } fun p =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var p.fst, Arg.imm 3, PUnit.unit) } fun p =>
+           Expr.let_
+             { sig := [i32], code := OpCode.zext 32 64,
+               args := (Arg.var old_sz_bv, PUnit.unit) } fun p_42 =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var p.fst, Arg.var p_42.fst, PUnit.unit) } fun p =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.sub i64,
+               args := (Arg.var p.fst, Arg.imm 1, PUnit.unit) } fun p =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.mul i64,
+               args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var ar_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
+           Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var p.fst)
+             (Expr.let_
+                { sig := [i32, i32], code := OpCode.or i32,
+                  args := (Arg.var p_39.fst, Arg.imm 8388608, PUnit.unit) } fun p =>
+              Expr.jump Js.fst (Arg.var p.fst, PUnit.unit)))
+          (Expr.jump Js.fst (Arg.var p_39.fst, PUnit.unit))) Blocks.nil)
+    fun Js =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.and i32,
+        args := (Arg.var hdr0, Arg.imm 4194304, PUnit.unit) } fun p_39 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool (by decide),
+        args := (Arg.var p_39.fst, Arg.imm 0, PUnit.unit) } fun p_40 =>
+    Expr.jnz (Arg.var p_40.fst)
+      (Expr.let_
+         { sig := [i32, i32], code := OpCode.and i32,
+           args := (Arg.var hdr0, Arg.imm 524287, PUnit.unit) } fun p_41 =>
+       Expr.group (sig := [[i32]])
+         (fun _ => Blocks.cons (fun p => Expr.jump Js.fst (Arg.var p.fst, PUnit.unit)) Blocks.nil)
+         fun Js_in =>
+         Expr.let_
+           { sig := [i32, i32], code := OpCode.cmp CmpOp.uge i32 Ty.bool (by decide),
+             args := (Arg.var p_41.fst, Arg.var olen, PUnit.unit) } fun p_42 =>
+         Expr.jnz (Arg.var p_42.fst)
+           (Expr.let_
+              { sig := [i32], code := OpCode.not i32,
+                args := (Arg.imm 524287, PUnit.unit) } fun p_43 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.and i32,
+                args := (Arg.var hdr0, Arg.var p_43.fst, PUnit.unit) } fun p_44 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.sub i32,
+                args := (Arg.var olen, Arg.imm 1, PUnit.unit) } fun p =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.and i32,
+                args := (Arg.var p.fst, Arg.imm 524287, PUnit.unit) } fun p =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.or i32,
+                args := (Arg.var p_44.fst, Arg.var p.fst, PUnit.unit) } fun p =>
+            Expr.jump Js_in.fst (Arg.var p.fst, PUnit.unit))
+           (Expr.jump Js_in.fst (Arg.var hdr0, PUnit.unit)))
+      (Expr.jump Js.fst (Arg.var hdr0, PUnit.unit))
+
+@[expose] public def vivCommitShrinkExpr (hp ar_ptr ws2_ptr : Val i64)
+    (cref olen hdr0 old_sz_bv : Val i32) : Expr Val Cont [i64] :=
+  vivCommitCopyLoopExpr ar_ptr ws2_ptr cref olen
+    (Expr.let_
+       { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, PUnit.unit) } fun p_31 =>
+     Expr.let_
+       { sig := [i64, i64], code := OpCode.add i64,
+         args := (Arg.var p_31.fst, Arg.imm 2, PUnit.unit) } fun p_32 =>
+     Expr.let_
+       { sig := [i64, i64], code := OpCode.mul i64,
+         args := (Arg.var p_32.fst, Arg.imm 4, PUnit.unit) } fun p_33 =>
+     Expr.let_
+       { sig := [i64, i64], code := OpCode.add i64,
+         args := (Arg.var ar_ptr, Arg.var p_33.fst, PUnit.unit) } fun p_34 =>
+     Expr.store (t := i32) (Arg.var olen) (Arg.var p_34.fst)
+       (Expr.let_
+          { sig := [i32], code := OpCode.zext 32 64,
+            args := (Arg.var cref, PUnit.unit) } fun p_35 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var p_35.fst, Arg.imm 1, PUnit.unit) } fun p_36 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.mul i64,
+            args := (Arg.var p_36.fst, Arg.imm 4, PUnit.unit) } fun p_37 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var ar_ptr, Arg.var p_37.fst, PUnit.unit) } fun p_38 =>
+        Expr.store (t := i32) (Arg.imm 2) (Arg.var p_38.fst)
+          (vivCommitNhdrFlagsExpr hp ar_ptr ws2_ptr cref olen hdr0 old_sz_bv)))
+
+/-! ## 3. Copy Loop (`3 ≤ olen`) -/
+
+public theorem viv_commit_copy_loop_wp {Γ : Env}
+    {hp ar_ptr ws2_ptr : BitVec 64} {cref olen : BitVec 32}
+    {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {K : Expr Val Cont [i64]}
+    (hb : DenseHdrBounds h) (hlen : ArrLensOk h vivCommitArrs vs)
+    (har_ptr : h.arena = ar_ptr) (hws2_ptr : h.work_stk2 = ws2_ptr)
+    (hcref_bd : cref.toNat + 3 + olen.toNat < 2 * dimacsBound)
+    (hcref_ar : cref.toNat + 3 + olen.toNat ≤ vs.arena.length)
+    (holen_mv : olen.toNat ≤ h.max_vars.toNat)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs vs ⋆ R) m)
+    (hK : ∀ arL mL,
+      arL.length = vs.arena.length →
+      (∀ q, q < cref.toNat + 3 ∨ cref.toNat + 3 + olen.toNat ≤ q → arL[q]? = vs.arena[q]?) →
+      (∀ q, q < olen.toNat → arL[cref.toNat + 3 + q]? = vs.work_stk2[q]?) →
+      (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs { vs with arena := arL } ⋆ R) mL →
+      wp Γ Q X K mL) :
+    wp Γ Q X (vivCommitCopyLoopExpr ar_ptr ws2_ptr cref olen K) m := by
+  unfold vivCommitCopyLoopExpr
+  have hm_c := viv_commit_carve_arena_ws2 hm
+  clear hm
+  let Inv : Tup Val [i32] → Mem 64 → Prop := fun (idx, _) m_c =>
+    ∃ ar_c, idx.toNat ≤ olen.toNat ∧ ar_c.length = vs.arena.length ∧
+      (∀ q, q < cref.toNat + 3 ∨ cref.toNat + 3 + idx.toNat ≤ q → ar_c[q]? = vs.arena[q]?) ∧
+      (∀ q, q < idx.toNat → ar_c[cref.toNat + 3 + q]? = vs.work_stk2[q]?) ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar_c ⋆
+        array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+        ArrSet h vivCommitArenaWs2Rem vs ⋆ R) m_c
+  refine wp_loop_inv Inv (fun (idx, _) _ => olen.toNat - idx.toNat) ?_ ?_
+  · intro Js hJs
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact ⟨vs.arena, Nat.zero_le _, rfl,
+          fun _ _ => rfl, fun _ h0 => False.elim (Nat.not_lt_zero _ h0), hm_c⟩
+  · intro Js (idx, _) m_c ⟨ar_c, hle, har_len, hout, hpref, hm_cur⟩ hstep
+    rw [Blocks.get_here]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hlt : idx < olen := by assumption
+          have hlt_n : idx.toNat < olen.toNat := BitVec.lt_def.mp hlt
+          have hmv_bd := hb.max_vars_lt
+          have hws2_len : vs.work_stk2.length = 2 * h.max_vars.toNat :=
+            hlen .work_stk2 (by decide)
+          have hidx_ws_lt : idx.toNat < vs.work_stk2.length := by omega
+          have hidx_ar_lt : cref.toNat + 3 + idx.toNat < ar_c.length := by omega
+          have hidx_ar : ((BitVec.setWidth 64 cref + 3#64 + BitVec.setWidth 64 idx) *
+              4#64).toNat / 4 = cref.toNat + 3 + idx.toNat :=
+            viv_commit_word_off2 cref idx 3 (by unfold dimacsBound at *; omega)
+          have hidx_ws : (BitVec.setWidth 64 idx * 4#64).toNat / 4 = idx.toNat := by
+            simpa using viv_commit_word_off idx 0 (by unfold dimacsBound at *; omega)
+          have hsucc : (idx + 1#32).toNat = idx.toNat + 1 :=
+            viv_commit_succ_toNat idx (by unfold dimacsBound at *; omega)
+          rw [← har_ptr, ← hws2_ptr]
+          dsimp only
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have _hh : (idx + 1 : BitVec 32) = idx + 1#32 := rfl
+                rw [_hh, hsucc]; omega
+            · ftactic =>
+                rename_i m' pk pk_h _ hm'
+                have hidx_eq : cref.toNat + idx.toNat + 3 =
+                    cref.toNat + 3 + idx.toNat := by omega
+                rw [pk_h, hidx_eq] at hm'
+                let ar_nxt := ar_c.set (cref.toNat + 3 + idx.toNat)
+                  (vs.work_stk2[idx.toNat]'hidx_ws_lt)
+                have hnxt_len : ar_nxt.length = vs.arena.length := by simp [ar_nxt, har_len]
+                have hout_nxt : ∀ q,
+                    q < cref.toNat + 3 ∨ cref.toNat + 3 + (idx + 1#32).toNat ≤ q →
+                    ar_nxt[q]? = vs.arena[q]? := by
+                  intro q hq; rw [hsucc] at hq
+                  rw [List.getElem?_set_ne (by omega)]; exact hout q (by omega)
+                have hpref_nxt : ∀ q, q < (idx + 1#32).toNat →
+                    ar_nxt[cref.toNat + 3 + q]? = vs.work_stk2[q]? := by
+                  intro q hq; rw [hsucc] at hq
+                  by_cases hqe : q = idx.toNat
+                  · subst hqe
+                    rw [List.getElem?_set_self hidx_ar_lt, List.getElem?_eq_getElem hidx_ws_lt]
+                  · rw [List.getElem?_set_ne (by omega)]; exact hpref q (by omega)
+                refine ⟨ar_nxt, ?_, hnxt_len, hout_nxt, hpref_nxt,
+                  by simpa only [sep_assoc] using hm'⟩
+                have _hh : (idx + 1 : BitVec 32) = idx + 1#32 := rfl
+                rw [_hh, hsucc]; omega
+      · ftactic =>
+          have hnlt : ¬(idx < olen) := by assumption
+          have heq : idx.toNat = olen.toNat := by rw [BitVec.lt_def] at hnlt; omega
+          rw [heq] at hout hpref
+          have hrem : ArrSet h vivCommitArenaWs2Rem vs =
+              ArrSet h vivCommitArenaWs2Rem { vs with arena := ar_c } := by
+            refine ArrSet.congr_vals fun a ha => ?_
+            have hne : a ≠ .arena := fun h => by subst h; simp [vivCommitArenaWs2Rem] at ha
+            cases a <;> first | exact False.elim (hne rfl) | rfl
+          rw [hrem] at hm_cur
+          have hm_m := viv_commit_merge_arena_ws2 (h := h) (vs := { vs with arena := ar_c })
+            (by simpa only [sep_assoc] using hm_cur)
+          exact hK ar_c m_c har_len hout hpref (by simpa only [sep_assoc] using hm_m)
+
+/-! ## 4. Flags Loop (`3 ≤ olen`, Irredundant Clauses) -/
+
+public theorem viv_commit_flags_loop_wp {Γ : Env}
+    {fl_ptr ws2_ptr : BitVec 64} {olen : BitVec 32} {Js_out : Cont []}
+    {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hb : DenseHdrBounds h) (hlen : ArrLensOk h vivCommitArrs vs)
+    (hfl_ptr : h.flags = fl_ptr) (hws2_ptr : h.work_stk2 = ws2_ptr)
+    (holen_mv : olen.toNat ≤ h.max_vars.toNat)
+    (hlits : ∀ i < olen.toNat, (vs.work_stk2[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs vs ⋆ R) m)
+    (hJ : ∀ fl' m',
+      fl'.length = vs.flags.length →
+      (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs { vs with flags := fl' } ⋆ R) m' →
+      Js_out PUnit.unit m') :
+    wp Γ Q X (vivCommitFlagsLoopExpr fl_ptr ws2_ptr olen Js_out) m := by
+  unfold vivCommitFlagsLoopExpr
+  have hm_c := viv_commit_carve_flags_ws2 hm
+  clear hm
+  let Inv : Tup Val [i32] → Mem 64 → Prop := fun (idx, _) m_c =>
+    ∃ fl_c, idx.toNat ≤ olen.toNat ∧ fl_c.length = vs.flags.length ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.flags fl_c ⋆
+        array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+        ArrSet h vivCommitFlagsWs2Rem vs ⋆ R) m_c
+  refine wp_loop_inv Inv (fun (idx, _) _ => olen.toNat - idx.toNat) ?_ ?_
+  · intro Js hJs
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact ⟨vs.flags, Nat.zero_le _, rfl, hm_c⟩
+  · intro Js (idx, _) m_c ⟨fl_c, hle, hfl_len, hm_cur⟩ hstep
+    rw [Blocks.get_here]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hlt : idx < olen := by assumption
+          have hlt_n : idx.toNat < olen.toNat := BitVec.lt_def.mp hlt
+          have hmv_bd := hb.max_vars_lt
+          have hcv_le := hb.cur_vars_le
+          have hws2_len : vs.work_stk2.length = 2 * h.max_vars.toNat :=
+            hlen .work_stk2 (by decide)
+          have hfl_vlen : vs.flags.length = h.max_vars.toNat := hlen .flags (by decide)
+          have hidx_ws_lt : idx.toNat < vs.work_stk2.length := by omega
+          have hidx_ws : (BitVec.setWidth 64 idx * 4#64).toNat / 4 = idx.toNat := by
+            simpa using viv_commit_word_off idx 0 (by unfold dimacsBound at *; omega)
+          let lit := vs.work_stk2[idx.toNat]'hidx_ws_lt
+          have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
+            have h1 := hlits idx.toNat hlt_n
+            rwa [List.getElem?_eq_getElem hidx_ws_lt, Option.getD_some] at h1
+          have hidx_fl : (BitVec.setWidth 64 (lit >>> 1#32) * 4#64).toNat / 4 =
+              lit.toNat / 2 :=
+            viv_commit_ushr1_off lit
+          have hvar_lt : lit.toNat / 2 < fl_c.length := by omega
+          have hsucc : (idx + 1#32).toNat = idx.toNat + 1 :=
+            viv_commit_succ_toNat idx (by have := olen.isLt; omega)
+          rw [← hfl_ptr, ← hws2_ptr]
+          dsimp only
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_group (ts := [i32]) (fun (msk, _) m_s =>
+                m_s = m_c ∧ (msk = 64#32 ∨ msk = 32#32)) ?_ ?_
+              · intro _ (msk, _) m_s ⟨hm_eq, _⟩
+                subst hm_eq
+                rw [Blocks.get_here]
+                dsimp only
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have _hh : (idx + 1 : BitVec 32) = idx + 1#32 := rfl
+                      rw [_hh, hsucc]; omega
+                  · ftactic =>
+                      rename_i m' pk pk_h _ hm'
+                      rw [pk_h] at hm'
+                      let v_old := fl_c[lit.toNat / 2]'hvar_lt
+                      let fl_nxt := fl_c.set (lit.toNat / 2)
+                        (((v_old ||| 8#32) ||| 16#32) ||| msk)
+                      refine ⟨fl_nxt, ?_, by simp [fl_nxt, hfl_len],
+                        by simpa only [sep_assoc] using hm'⟩
+                      have _hh : (idx + 1 : BitVec 32) = idx + 1#32 := rfl
+                      rw [_hh, hsucc]; omega
+              · intro Js_in hJs_in
+                sym =>
+                  fsteps_nogrp
+                  · ftactic => exact ⟨rfl, Or.inl rfl⟩
+                  · ftactic => exact ⟨rfl, Or.inr rfl⟩
+      · ftactic =>
+          have hrem : ArrSet h vivCommitFlagsWs2Rem vs =
+              ArrSet h vivCommitFlagsWs2Rem { vs with flags := fl_c } := by
+            refine ArrSet.congr_vals fun a ha => ?_
+            have hne : a ≠ .flags := fun h => by subst h; simp [vivCommitFlagsWs2Rem] at ha
+            cases a <;> first | exact False.elim (hne rfl) | rfl
+          rw [hrem] at hm_cur
+          have hm_m := viv_commit_merge_flags_ws2 (h := h) (vs := { vs with flags := fl_c })
+            (by simpa only [sep_assoc] using hm_cur)
+          exact hJ fl_c m_c hfl_len (by simpa only [sep_assoc] using hm_m)
+
+/-! ## 5. Push-Watch Pair + OOM Backtrack -/
+
+public theorem viv_commit_push_two_wp {Γ : Env}
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
+    {hp ws2_ptr : BitVec 64} {cref : BitVec 32}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h3 : FullHdr} {vs0 vs3 : ArrVals}
+    {R : Mem 64 → Prop} {m3 : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hb3 : DenseHdrBounds h3) (hlen3 : ArrLensOk h3 vivCommitArrs vs3)
+    (hcw3 : CoreWitnessInv F0 F_cur h3 vs3) (hnd3 : ArenaVarsNodup h3.arena_len.toNat vs3.arena)
+    (hcfg03 : h0.CfgEq h3) (hdm3 : h3.dense_mode = 0#64)
+    (hcv3 : h3.cur_vars = h0.cur_vars) (hal3 : h3.arena_len = h0.arena_len)
+    (hpr3 : h3.probing = h0.probing) (hfl3 : h3.fuel = h0.fuel)
+    (hws2_ptr : h3.work_stk2 = ws2_ptr)
+    (hrefs3 : arenaClauseRefs vs3.arena h3.arena_len.toNat =
+      arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hun3 : ∀ a, a ∉ vivCommitArrs → vs3 a = vs0 a)
+    (hcref_ne : cref ≠ 4294967295#32) (hcref_lt : cref.toNat < 2147483648)
+    (href3 : cref.toNat ∈ arenaClauseRefs vs3.arena h3.arena_len.toNat)
+    (hmv_pos : 0 < h3.max_vars.toNat)
+    (hQ : ∀ r h' vs' m', VivCommitPostCond F0 F_cur h0 vs0 hp R Q r h' vs' m')
+    (hm3 : (Eq (h3.At hp) ⋆ ArrSet h3 vivCommitArrs vs3 ⋆ R) m3) :
+    wp Γ Q X (vivCommitPushTwoExpr hp ws2_ptr cref) m3 := by
+  unfold vivCommitPushTwoExpr
+  rw [← hws2_ptr]
+  have hws3_len : vs3.work_stk2.length = 2 * h3.max_vars.toNat := hlen3 .work_stk2 (by decide)
+  have h0_lt : 0 < vs3.work_stk2.length := by omega
+  have h1_lt : 1 < vs3.work_stk2.length := by omega
+  have hs0 : (BitVec.signExtend 64 (0#32) * 4#64).toNat / 4 = 0 := by decide
+  have hs1 : (BitVec.signExtend 64 (1#32) * 4#64).toNat / 4 = 1 := by decide
+  have hcarve_w := ArrSet.carve (h := h3) (as := vivCommitArrs) (vs := vs3)
+    [.work_stk2] (by decide) vivCommitArrs_nodup (by decide)
+  have hm3_w : (Eq (h3.At hp) ⋆ array (t := i32) h3.work_stk2 vs3.work_stk2 ⋆
+      ArrSet h3 (vivCommitArrs.filter (· ∉ [.work_stk2])) vs3 ⋆ R) m3 := by
+    rw [hcarve_w] at hm3
+    simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm3
+  clear hm3
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      have hm3_m : (Eq (h3.At hp) ⋆ ArrSet h3 vivCommitArrs vs3 ⋆ R) m3 := by
+        rw [hcarve_w]
+        simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm3_w
+      clear hm3_w
+      have hw3 : WatchesInv F_cur h3.cur_vars.toNat h3.arena_len.toNat h3.wlen.toNat
+          vs3.arena vs3.watch_vec vs3.watch_stk := by
+        have := hcw3.watches; unfold ModeWatchesInv at this; simpa [hdm3] using this
+      let l0 := vs3.work_stk2[0]'h0_lt
+      let l1 := vs3.work_stk2[1]'h1_lt
+      refine wp_join_group (ts := []) (fun _ m_o =>
+        ∃ h_o vs_o,
+          h3.CfgEq h_o ∧ DenseHdrBounds h_o ∧ ArrLensOk h_o vivCommitArrs vs_o ∧
+          CoreWitnessInv F0 F_cur h_o vs_o ∧ ArenaVarsNodup h_o.arena_len.toNat vs_o.arena ∧
+          h_o.dense_mode = 0#64 ∧ h_o.cur_vars = h3.cur_vars ∧
+          h_o.arena_len = h3.arena_len ∧ h_o.probing = h3.probing ∧ h_o.fuel = h3.fuel ∧
+          arenaClauseRefs vs_o.arena h_o.arena_len.toNat =
+            arenaClauseRefs vs0.arena h0.arena_len.toNat ∧
+          (∀ a, a ∉ vivCommitArrs → vs_o a = vs3 a) ∧
+          (Eq (h_o.At hp) ⋆ ArrSet h_o vivCommitArrs vs_o ⋆ R) m_o) ?_ ?_
+      · intro _ _ m_o ⟨h_o, vs_o, hcfg_o, hb_o, hlen_o, hcw_o, hnd_o, hdm_o,
+          hcv_o, hal_o, hpr_o, hfl_o, hrefs_o, hun_o, hm_o⟩
+        rw [Blocks.get_here]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rename_i m_oom hm_oom
+            let h_oom := h_o.set_oom 1#64
+            have hcfg_oom : h_o.CfgEq h_oom := by rfl
+            have hb_oom : DenseHdrBounds h_oom :=
+              viv_denseHdrBounds_of_same hb_o rfl rfl rfl rfl rfl rfl rfl rfl
+            have hlen_oom := viv_arrLensOk_set_meta hlen_o hcfg_oom
+            have hcw_oom : CoreWitnessInv F0 F_cur h_oom vs_o :=
+              viv_commit_cw_with_watches hcw_o rfl rfl rfl rfl
+                (fun hinc => hcw_o.inconsistent_sound hinc) rfl rfl rfl rfl rfl rfl rfl
+                hcw_o.watches
+            rw [ArrSet.congr_hdr (h := h_o) (h' := h_oom) rfl] at hm_oom
+            have hm_oom' : (Eq (h_oom.At hp) ⋆ ArrSet h_oom vivCommitArrs vs_o ⋆ R) m_oom := by
+              simpa only [sep_assoc] using hm_oom
+            clear hm_oom
+            refine wp_join0 (fun m_fin =>
+              ∃ h_fin vs_fin,
+                h_oom.CfgEq h_fin ∧ DenseHdrBounds h_fin ∧ ArrLensOk h_fin vivCommitArrs vs_fin ∧
+                CoreWitnessInv F0 F_cur h_fin vs_fin ∧
+                h_fin.dense_mode = 0#64 ∧ h_fin.cur_vars = h_oom.cur_vars ∧
+                h_fin.arena_len = h_oom.arena_len ∧ h_fin.probing = h_oom.probing ∧
+                h_fin.fuel = h_oom.fuel ∧ vs_fin.arena = vs_o.arena ∧
+                (∀ a, a ∉ vivCommitArrs → vs_fin a = vs_o a) ∧
+                (Eq (h_fin.At hp) ⋆ ArrSet h_fin vivCommitArrs vs_fin ⋆ R) m_fin) ?_ ?_
+            · intro _ m_fin ⟨h_fin, vs_fin, hcfg_fin, hb_fin, hlen_fin, hcw_fin,
+                hdm_fin, hcv_fin, hal_fin, hpr_fin, hfl_fin, har_fin, hun_fin, hm_fin⟩
+              rw [Blocks.get_here]
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  have hnd_fin : ArenaVarsNodup h_fin.arena_len.toNat vs_fin.arena := by
+                    rw [har_fin, hal_fin]; exact hnd_o
+                  have hrefs_fin : arenaClauseRefs vs_fin.arena h_fin.arena_len.toNat =
+                      arenaClauseRefs vs0.arena h0.arena_len.toNat := by
+                    rw [har_fin, hal_fin]; exact hrefs_o
+                  exact viv_commit_shrink_post hb_fin hlen_fin hcw_fin hnd_fin hcfg03
+                    ((hcfg_fin.trans hcfg_oom).trans hcfg_o) hdm_fin hcv3 hal3 hpr3 hfl3
+                    (hcv_fin.trans hcv_o) (hal_fin.trans hal_o) (hpr_fin.trans hpr_o)
+                    (hfl_fin.trans hfl_o) hrefs_fin hun3 (viv_unowned_trans hun_o hun_fin)
+                    (Or.inr (Or.inl rfl)) (fun h20 => False.elim (by cases h20)) hQ hm_fin
+            · intro Js_bt hJs_bt
+              refine viv_commit_backtrack_zero_wp hBt (Or.inl rfl) hb_oom hlen_oom hcw_oom
+                hm_oom' ?_
+              intro h_fin vs_fin m_fin hcfg_fin hb_fin hlen_fin hcw_fin _ hdm_fin hcv_fin
+                hal_fin hpr_fin hfl_fin _ har_fin _ hun_fin hm_fin
+              exact hJs_bt m_fin ⟨h_fin, vs_fin, hcfg_fin, hb_fin, hlen_fin, hcw_fin,
+                hdm_fin.trans hdm_o, hcv_fin, hal_fin, hpr_fin, hfl_fin, har_fin, hun_fin, hm_fin⟩
+      · intro Js hJs
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine viv_push_watch_one_wp hPush vivCommitArrs_nodup (by decide)
+              hb3 hlen3 (viv_commit_pw_mask_ne_ff l1) (viv_commit_pw_mask_bit31 l1)
+              hcref_ne hcref_lt href3 hw3 hm3_m ?_
+            intro ok1 wlen1 wus1 wv1 ws1 wso1 m1 hcfg34 hb4 hlen4 hw4 hm4
+            let h4 := (h3.set_wlen wlen1).set_wusable wus1
+            let vs4 := { vs3 with watch_vec := wv1, watch_stk := ws1, wsort := wso1 }
+            have hdm4 : h4.dense_mode = 0#64 := hdm3
+            have hmw4 : ModeWatchesInv F_cur h4.cur_vars.toNat h4.arena_len.toNat h4.wlen.toNat
+                h4.dense_mode vs4.arena wv1 ws1 := by
+              unfold ModeWatchesInv; rw [ite_eq_left_of_eq_true _ _ (eq_true hdm4)]; exact hw4
+            have hcw4 : CoreWitnessInv F0 F_cur h4 vs4 := viv_commit_cw_with_watches hcw3
+              rfl rfl rfl rfl (fun hinc => hcw3.inconsistent_sound hinc)
+              rfl rfl rfl rfl rfl rfl rfl hmw4
+            have hun4 : ∀ a, a ∉ vivCommitArrs → vs4 a = vs3 a := fun a ha => by
+              cases a <;> first | rfl | exact absurd (by decide) ha
+            cases ok1
+            · sym =>
+                fsteps_nogrp
+                ftactic =>
+                  exact ⟨h4, vs4, hcfg34, hb4, hlen4, hcw4, hnd3, hdm4,
+                    rfl, rfl, rfl, rfl, hrefs3, hun4, hm4⟩
+            · sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine viv_push_watch_one_wp hPush vivCommitArrs_nodup (by decide)
+                    hb4 hlen4 (viv_commit_pw_mask_ne_ff l0) (viv_commit_pw_mask_bit31 l0)
+                    hcref_ne hcref_lt href3 hw4 hm4 ?_
+                  intro ok2 wlen2 wus2 wv2 ws2 wso2 m2 hcfg45 hb5 hlen5 hw5 hm5
+                  let h5 := (h4.set_wlen wlen2).set_wusable wus2
+                  let vs5 := { vs4 with watch_vec := wv2, watch_stk := ws2, wsort := wso2 }
+                  have hdm5 : h5.dense_mode = 0#64 := hdm3
+                  have hmw5 : ModeWatchesInv F_cur h5.cur_vars.toNat h5.arena_len.toNat
+                      h5.wlen.toNat h5.dense_mode vs5.arena wv2 ws2 := by
+                    unfold ModeWatchesInv; rw [ite_eq_left_of_eq_true _ _ (eq_true hdm5)]; exact hw5
+                  have hcw5 : CoreWitnessInv F0 F_cur h5 vs5 := viv_commit_cw_with_watches hcw4
+                    rfl rfl rfl rfl (fun hinc => hcw4.inconsistent_sound hinc)
+                    rfl rfl rfl rfl rfl rfl rfl hmw5
+                  have hun5 : ∀ a, a ∉ vivCommitArrs → vs5 a = vs3 a := fun a ha => by
+                    have h54 : vs5 a = vs4 a := by
+                      cases a <;> first | rfl | exact absurd (by decide) ha
+                    exact h54.trans (hun4 a ha)
+                  cases ok2
+                  · sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        exact ⟨h5, vs5, hcfg34.trans hcfg45, hb5, hlen5, hcw5,
+                          hnd3, hdm5, rfl, rfl, rfl, rfl, hrefs3, hun5, hm5⟩
+                  · sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        exact viv_commit_shrink_post hb5 hlen5 hcw5 hnd3 hcfg03
+                          (hcfg34.trans hcfg45) hdm5 hcv3 hal3 hpr3 hfl3 rfl rfl rfl rfl
+                          hrefs3 hun3 hun5 (Or.inl rfl) (fun h20 => False.elim (by cases h20))
+                          hQ hm5
+
+/-! ## 6. Shrink Glue/Shrk/Flags Entry (`3 ≤ olen`) -/
+
+public theorem viv_commit_nhdr_flags_wp {Γ : Env}
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
+    {hp ar_ptr ws2_ptr : BitVec 64} {cref olen hdr0 old_sz_bv : BitVec 32}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h2 : FullHdr} {vs0 vs2 : ArrVals} {arL arL2 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {mL2 : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hb2 : DenseHdrBounds h2) (hlen2 : ArrLensOk h2 vivCommitArrs vs2)
+    (hcw2 : CoreWitnessInv F0 F_cur h2 vs2) (hnd2 : ArenaVarsNodup h2.arena_len.toNat vs2.arena)
+    (hna2 : NonActiveReason h2 vs2 cref.toNat)
+    (hcfg02 : h0.CfgEq h2) (hdm2 : h2.dense_mode = 0#64)
+    (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (har_ptr : h2.arena = ar_ptr) (hws2_ptr : h2.work_stk2 = ws2_ptr)
+    (hrefs2 : arenaClauseRefs vs2.arena h2.arena_len.toNat =
+      arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hun2 : ∀ a, a ∉ vivCommitArrs → vs2 a = vs0 a)
+    (hcref_lt : cref.toNat < vs2.arena.length)
+    (hcref_bd : cref.toNat + 3 + old_sz_bv.toNat < 2 * dimacsBound)
+    (href2 : cref.toNat ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat)
+    (hgarb2 : arenaClauseGarb vs2.arena cref.toNat = false)
+    (hhdr0 : hdr0 = vs2.arena[cref.toNat]'hcref_lt)
+    (hszo : old_sz_bv.toNat = arenaClauseSize vs2.arena cref.toNat)
+    (holen3 : 3 ≤ olen.toNat) (holen_lt : olen.toNat < arenaClauseSize vs2.arena cref.toNat)
+    (holen_mv : olen.toNat ≤ h2.max_vars.toNat)
+    (harL_len : arL.length = vs2.arena.length)
+    (houtL : ∀ q, q < cref.toNat + 3 ∨ cref.toNat + 3 + olen.toNat ≤ q → arL[q]? = vs2.arena[q]?)
+    (hprefL : ∀ q, q < olen.toNat → arL[cref.toNat + 3 + q]? = vs2.work_stk2[q]?)
+    (harL2_eq : arL2 = (arL.set (cref.toNat + 2) olen).set (cref.toNat + 1) 2#32)
+    (hlits_lt : ∀ i < olen.toNat, (vs2.work_stk2[i]?.getD 0#32).toNat < 2 * h2.cur_vars.toNat)
+    (hlits_nd : ((vs2.work_stk2.take olen.toNat).map fun x => x.toNat / 2).Nodup)
+    (hlits_ent : (cnfOfClauses F_cur).EntailsClause
+      (cnfClause ((vs2.work_stk2.take olen.toNat).map BitVec.toNat)))
+    (hQ : ∀ r h' vs' m', VivCommitPostCond F0 F_cur h0 vs0 hp R Q r h' vs' m')
+    (hmL2 : (Eq (h2.At hp) ⋆ array (t := i32) h2.arena arL2 ⋆
+      ArrSet h2 vivCommitArenaRem vs2 ⋆ R) mL2) :
+    wp Γ Q X (vivCommitNhdrFlagsExpr hp ar_ptr ws2_ptr cref olen hdr0 old_sz_bv) mL2 := by
+  unfold vivCommitNhdrFlagsExpr
+  rw [← har_ptr, ← hws2_ptr]
+  have hbits_all := viv_bv32_glue_shrk_bits hdr0 olen
+  let nh0 := if hdr0 &&& 4194304#32 ≠ 0#32 ∧ hdr0 &&& 524287#32 ≥ olen
+    then hdr0 &&& ~~~524287#32 ||| (olen - 1#32) &&& 524287#32 else hdr0
+  let nh1 := if nh0 &&& 8388608#32 = 0#32 then nh0 ||| 8388608#32 else nh0
+  have hhdr_eq : hdr0 = arenaHdr vs2.arena cref.toNat := by
+    rw [hhdr0]; unfold arenaHdr
+    rw [List.getElem?_eq_getElem hcref_lt, Option.getD_some]
+  let ar_pre := if arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32
+    then arL2.set (cref.toNat + 3 + old_sz_bv.toNat - 1) 4294967295#32
+    else arL2
+  have harL2_len : arL2.length = vs2.arena.length := by rw [harL2_eq]; simp [harL_len]
+  have har2_cap : vs2.arena.length = h2.arena_cap.toNat := hlen2 .arena (by decide)
+  have hal_len : h2.arena_len.toNat ≤ vs2.arena.length := by
+    have := hb2.arena_len_le; omega
+  have hal_2bd : h2.arena_len.toNat < 2 * dimacsBound := by
+    have := hb2.arena_len_le; have := hb2.arena_cap_lt; unfold dimacsBound at *; omega
+  have hcv_2bd : h2.cur_vars.toNat < 2 * dimacsBound := by
+    have := hb2.cur_vars_le; have := hb2.max_vars_lt; unfold dimacsBound at *; omega
+  have hcb := viv_arena_clause_bounds hcw2.arena hal_len hal_2bd hcv_2bd href2 hgarb2
+  have hpre_lt : cref.toNat + 3 + old_sz_bv.toNat - 1 < arL2.length := by
+    rw [harL2_len, hszo]; have := hcb.1; have := hcb.2.1; omega
+  have har_pre_len : ar_pre.length = vs2.arena.length := by
+    by_cases h0 : arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32 <;>
+      simp [ar_pre, h0, harL2_len]
+  have hidx_sub : ((BitVec.setWidth 64 cref + 3#64 + BitVec.setWidth 64 old_sz_bv - 1#64) *
+      4#64).toNat / 4 = cref.toNat + 3 + old_sz_bv.toNat - 1 :=
+    viv_commit_word_off_sub1 cref old_sz_bv (by rw [hszo]; exact hcb.2.1) hcref_bd
+  have hidx0 : (BitVec.setWidth 64 cref * 4#64).toNat / 4 = cref.toNat := by
+    simpa using viv_commit_word_off cref 0 (by omega)
+  refine wp_join_group (ts := [i32]) (fun (p0, _) m_0 => m_0 = mL2 ∧ p0 = nh0) ?_ ?_
+  · intro _ (p0, _) m_0 ⟨hm0_eq, hp0_eq⟩
+    subst m_0; subst hp0_eq
+    rw [Blocks.get_here]
+    refine wp_join_group (ts := [i32]) (fun (p1, _) m_1 =>
+      p1 = nh1 ∧
+      (Eq (h2.At hp) ⋆ array (t := i32) h2.arena ar_pre ⋆
+        ArrSet h2 vivCommitArenaRem vs2 ⋆ R) m_1) ?_ ?_
+    · intro _ (p1, _) m_1 ⟨hp1_eq, hm_1⟩
+      subst hp1_eq
+      rw [Blocks.get_here]
+      have hcref_pre_lt : cref.toNat < ar_pre.length := by omega
+      dsimp only
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          rename_i m_f pk_f pk_fh _ hm_f
+          rw [pk_fh] at hm_f
+          let ar_fin := ar_pre.set cref.toNat nh1
+          let vs3 := { vs2 with arena := ar_fin }
+          have harf_eq : ar_fin = (if arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32
+              then ((arL.set (cref.toNat + 2) (BitVec.ofNat 32 olen.toNat)).set
+                (cref.toNat + 1) 2#32).set
+                (cref.toNat + 3 + arenaClauseSize vs2.arena cref.toNat - 1) 4294967295#32
+              else (arL.set (cref.toNat + 2) (BitVec.ofNat 32 olen.toNat)).set
+                (cref.toNat + 1) 2#32).set cref.toNat nh1 := by
+            have hb_ol : BitVec.ofNat 32 olen.toNat = olen := BitVec.eq_of_toNat_eq (by simp)
+            rw [hb_ol, ← harL2_eq, ← hszo]
+          have har_fin_len : ar_fin.length = vs2.arena.length := by simp [ar_fin, har_pre_len]
+          have hfin_sz : arenaClauseSize ar_fin cref.toNat = olen.toNat := by
+            unfold arenaClauseSize
+            have hget2 : ar_fin[cref.toNat + 2]? = some olen := by
+              rw [show ar_fin = ar_pre.set cref.toNat nh1 from rfl, List.getElem?_set_ne (by omega)]
+              have hp2 : ar_pre[cref.toNat + 2]? = arL2[cref.toNat + 2]? := by
+                by_cases h0 : arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32
+                · simp only [ar_pre, h0, ↓reduceIte]
+                  rw [List.getElem?_set_ne (by rw [hszo]; omega)]
+                · simp only [ar_pre, h0, ↓reduceIte]
+              rw [hp2, harL2_eq, List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]
+            rw [hget2]; simp
+          have hfin_end : cref.toNat + 3 + arenaClauseSize ar_fin cref.toNat ≤ ar_fin.length := by
+            rw [hfin_sz, har_fin_len]; have := hcb.1; omega
+          have hfin_lits : arenaClauseLits ar_fin cref.toNat =
+              (vs2.work_stk2.take olen.toNat).map BitVec.toNat := by
+            rw [viv_slice_eq_range_map hfin_sz (by rw [← hfin_sz]; exact hfin_end)]
+            congr 1
+            have hws2_len : vs2.work_stk2.length = 2 * h2.max_vars.toNat :=
+              hlen2 .work_stk2 (by decide)
+            have hws_le : olen.toNat ≤ vs2.work_stk2.length := by omega
+            refine List.ext_getElem (by simp [hws_le]) fun j hj1 hj2 => ?_
+            simp only [List.getElem_map, List.getElem_range, List.getElem_take]
+            have hj : j < olen.toNat := by simpa using hj1
+            have harf_j : ar_fin[cref.toNat + 3 + j]? = vs2.work_stk2[j]? := by
+              rw [show ar_fin = ar_pre.set cref.toNat nh1 from rfl, List.getElem?_set_ne (by omega)]
+              have hpj : ar_pre[cref.toNat + 3 + j]? = arL2[cref.toNat + 3 + j]? := by
+                by_cases h0 : arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32
+                · simp only [ar_pre, h0, ↓reduceIte]
+                  rw [List.getElem?_set_ne (by rw [hszo]; omega)]
+                · simp only [ar_pre, h0, ↓reduceIte]
+              rw [hpj, harL2_eq, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+              exact hprefL j hj
+            rw [harf_j, List.getElem?_eq_getElem (by omega)]; rfl
+          have hbits' : let mid := if arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32
+                         then arenaHdr vs2.arena cref.toNat ||| 8388608#32
+                         else arenaHdr vs2.arena cref.toNat
+                       nh1 &&& 524288#32 = mid &&& 524288#32 ∧
+                         nh1 &&& 8388608#32 = mid &&& 8388608#32 ∧
+                         nh1 &&& 4194304#32 = mid &&& 4194304#32 ∧
+                         nh1 &&& 2097152#32 = mid &&& 2097152#32 ∧
+                         nh1 &&& 16777216#32 = mid &&& 16777216#32 := by
+            rw [← hhdr_eq]
+            exact ⟨hbits_all.1, hbits_all.2.1, hbits_all.2.2.1,
+              hbits_all.2.2.2.1, hbits_all.2.2.2.2.1⟩
+          have hcw_s := viv_commit_shrink_cw hb2 hlen2 hcw2 hnd2 hna2 hdm2 href2 hgarb2
+            holen3 holen_lt harL_len houtL harf_eq hbits'
+            (by rw [hfin_lits]; intro l hl
+                obtain ⟨j, hj, hjeq⟩ := List.mem_iff_getElem.mp hl
+                subst hjeq
+                simp only [List.length_map, List.length_take] at hj
+                have hj' : j < olen.toNat := by omega
+                have hlj := hlits_lt j hj'
+                simp only [List.getElem_map, List.getElem_take]
+                rwa [List.getElem?_eq_getElem (by
+                  have := hlen2 .work_stk2 (by decide); omega), Option.getD_some] at hlj)
+            (by rw [hfin_lits, List.map_map]; exact hlits_nd)
+            (by rw [hfin_lits]; exact hlits_ent)
+          have hrem3 : ArrSet h2 vivCommitArenaRem vs2 = ArrSet h2 vivCommitArenaRem vs3 := by
+            refine ArrSet.congr_vals fun a ha => ?_
+            have hne : a ≠ .arena := fun h => by subst h; simp [vivCommitArenaRem] at ha
+            cases a <;> first | exact False.elim (hne rfl) | rfl
+          rw [hrem3] at hm_f
+          have hm3 : (Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArrs vs3 ⋆ R) m_f := by
+            simpa only [sep_assoc] using viv_commit_merge_arena (h := h2) (vs := vs3)
+              (by simpa only [sep_assoc] using hm_f)
+          have hlen3 := hcw_s.1
+          have hcw3 := hcw_s.2.1
+          have hnd3 := hcw_s.2.2.1
+          have hrefs3 : arenaClauseRefs vs3.arena h2.arena_len.toNat =
+              arenaClauseRefs vs0.arena h0.arena_len.toNat :=
+            hcw_s.2.2.2.1.trans hrefs2
+          have href3 := hcw_s.2.2.2.2.1
+          have hun3 : ∀ a, a ∉ vivCommitArrs → vs3 a = vs0 a := fun a ha => by
+            have h32 : vs3 a = vs2 a := by
+              cases a <;> first | rfl | exact absurd (by decide) ha
+            exact h32.trans (hun2 a ha)
+          refine wp_join0 (fun m_fl =>
+            ∃ fl' : List (BitVec 32),
+              fl'.length = vs3.flags.length ∧
+              (Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArrs { vs3 with flags := fl' } ⋆ R) m_fl) ?_ ?_
+          · intro _ m_fl ⟨fl', hfl_len', hm_fl⟩
+            rw [Blocks.get_here]
+            let vs4 := { vs3 with flags := fl' }
+            have hlen4 : ArrLensOk h2 vivCommitArrs vs4 := by
+              refine viv_arrLensOk_with_tag hlen3 fun a _ => ?_
+              cases a <;> simp only [ArrVals.get, vs4]
+              all_goals first | rfl | exact hfl_len'
+            have hcw4 : CoreWitnessInv F0 F_cur h2 vs4 :=
+              viv_commit_cw_with_watches hcw3 rfl rfl rfl rfl
+                (fun hinc => hcw3.inconsistent_sound hinc)
+                rfl rfl rfl rfl rfl rfl rfl hcw3.watches
+            have hun4 : ∀ a, a ∉ vivCommitArrs → vs4 a = vs0 a := fun a ha => by
+              have h43 : vs4 a = vs3 a := by
+                cases a <;> first | rfl | exact absurd (by decide) ha
+              exact h43.trans (hun3 a ha)
+            have hcref_ne : cref ≠ 4294967295#32 := fun h => by
+              apply hcb.2.2.2.2.2.1; rw [h]; decide
+            have hcref_lt' : cref.toNat < 2147483648 := by
+              have := hcb.1; have := hal_2bd; unfold dimacsBound at *; omega
+            have hmv_pos : 0 < h2.max_vars.toNat := by omega
+            exact viv_commit_push_two_wp hBt hPush hb2 hlen4 hcw4 hnd3 hcfg02 hdm2
+              hcv2 hal2 hpr2 hfl2 rfl hrefs3 hun4 hcref_ne hcref_lt' href3 hmv_pos hQ hm_fl
+          · intro Js_fl hJs_fl
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  dsimp only
+                  have hm3r : (Eq (h2.At hp) ⋆ (ArrSet h2 vivCommitArrs vs3 ⋆ R)) m_f := by
+                    simpa only [sep_assoc] using hm3
+                  clear hm3 hm_f
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      refine viv_commit_flags_loop_wp hb2 hlen3 rfl rfl holen_mv hlits_lt
+                        (by simpa only [sep_assoc] using hm3r) ?_
+                      intro fl' m_fl hfl_len' hm_fl
+                      exact hJs_fl m_fl ⟨fl', hfl_len', hm_fl⟩
+              · ftactic =>
+                  exact ⟨vs3.flags, rfl, hm3⟩
+    · intro Js_sh hJs_sh
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have h0 : nh0 &&& 8388608#32 = 0#32 := by assumption
+            have h0_ar : arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32 := by
+              rw [← hhdr_eq]; exact hbits_all.2.2.2.2.2.mp h0
+            rename_i m_1 pk1 pk1_h _ hm_1
+            have hsub_eq : cref.toNat + old_sz_bv.toNat + 2 =
+                cref.toNat + 3 + old_sz_bv.toNat - 1 := by
+              have := hcb.2.1; rw [← hszo] at this; omega
+            rw [pk1_h, hsub_eq] at hm_1
+            have hm_1' : (Eq (h2.At hp) ⋆ array (t := i32) h2.arena ar_pre ⋆
+                ArrSet h2 vivCommitArenaRem vs2 ⋆ R) m_1 := by
+              dsimp only [ar_pre]; rw [ite_eq_left_of_eq_true _ _ (eq_true h0_ar)]
+              simpa only [sep_assoc] using hm_1
+            have hnh1 : nh1 = nh0 ||| 8388608#32 := by
+              dsimp only [nh1]; rw [ite_eq_left_of_eq_true _ _ (eq_true h0)]
+            exact ⟨hnh1.symm, hm_1'⟩
+        · ftactic =>
+            have hnz : ¬(nh0 &&& 8388608#32 = 0#32) := by assumption
+            have hnz_ar : arenaHdr vs2.arena cref.toNat &&& 8388608#32 ≠ 0#32 := by
+              rw [← hhdr_eq]; intro h0; exact hnz (hbits_all.2.2.2.2.2.mpr h0)
+            have hm_1' : (Eq (h2.At hp) ⋆ array (t := i32) h2.arena ar_pre ⋆
+                ArrSet h2 vivCommitArenaRem vs2 ⋆ R) mL2 := by
+              dsimp only [ar_pre]; rwa [ite_eq_right_of_eq_false _ _ (eq_false hnz_ar)]
+            have hnh1 : nh1 = nh0 := by
+              dsimp only [nh1]; rw [ite_eq_right_of_eq_false _ _ (eq_false hnz)]
+            exact ⟨hnh1.symm, hm_1'⟩
+  · intro Js_g hJs_g
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hred : hdr0 &&& 4194304#32 ≠ 0#32 := by assumption
+          refine wp_join_group (ts := [i32]) (fun (p_in, _) m_in =>
+            m_in = mL2 ∧ p_in = nh0) ?_ ?_
+          · intro _ (p_in, _) m_in ⟨hm_eq, hp_eq⟩
+            subst m_in; subst hp_eq; rw [Blocks.get_here]
+            exact hJs_g (nh0, PUnit.unit) mL2 ⟨rfl, rfl⟩
+          · intro Js_in hJs_in
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hge : hdr0 &&& 524287#32 ≥ olen := by assumption
+                  have hnh0 : nh0 = hdr0 &&& ~~~524287#32 ||| (olen - 1#32) &&& 524287#32 := by
+                    dsimp only [nh0]; rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨hred, hge⟩)]
+                  exact ⟨rfl, hnh0.symm⟩
+              · ftactic =>
+                  have hnge : ¬(hdr0 &&& 524287#32 ≥ olen) := by assumption
+                  have hnh0 : nh0 = hdr0 := by
+                    dsimp only [nh0]
+                    rw [ite_eq_right_of_eq_false _ _ (eq_false (fun h => hnge h.2))]
+                  exact ⟨rfl, hnh0.symm⟩
+      · ftactic =>
+          have hnred : hdr0 &&& 4194304#32 = 0#32 := by assumption
+          have hnh0 : nh0 = hdr0 := by
+            dsimp only [nh0]
+            rw [ite_eq_right_of_eq_false _ _ (eq_false (fun h => h.1 hnred))]
+          exact ⟨rfl, hnh0.symm⟩
+
+public theorem viv_commit_shrink_wp {Γ : Env}
+    (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
+    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
+    {hp ar_ptr ws2_ptr : BitVec 64} {cref olen hdr0 old_sz_bv : BitVec 32}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h2 : FullHdr} {vs0 vs2 : ArrVals}
+    {R : Mem 64 → Prop} {m2 : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hb2 : DenseHdrBounds h2) (hlen2 : ArrLensOk h2 vivCommitArrs vs2)
+    (hcw2 : CoreWitnessInv F0 F_cur h2 vs2) (hnd2 : ArenaVarsNodup h2.arena_len.toNat vs2.arena)
+    (hna2 : NonActiveReason h2 vs2 cref.toNat)
+    (hcfg02 : h0.CfgEq h2) (hdm2 : h2.dense_mode = 0#64)
+    (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (har_ptr : h2.arena = ar_ptr) (hws2_ptr : h2.work_stk2 = ws2_ptr)
+    (hrefs2 : arenaClauseRefs vs2.arena h2.arena_len.toNat =
+      arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hun2 : ∀ a, a ∉ vivCommitArrs → vs2 a = vs0 a)
+    (hcref_lt : cref.toNat < vs2.arena.length)
+    (hcref_bd : cref.toNat + 3 + old_sz_bv.toNat < 2 * dimacsBound)
+    (href2 : cref.toNat ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat)
+    (hgarb2 : arenaClauseGarb vs2.arena cref.toNat = false)
+    (hhdr0 : hdr0 = vs2.arena[cref.toNat]'hcref_lt)
+    (hszo : old_sz_bv.toNat = arenaClauseSize vs2.arena cref.toNat)
+    (holen3 : 3 ≤ olen.toNat) (holen_lt : olen.toNat < arenaClauseSize vs2.arena cref.toNat)
+    (holen_mv : olen.toNat ≤ h2.max_vars.toNat)
+    (hlits_lt : ∀ i < olen.toNat, (vs2.work_stk2[i]?.getD 0#32).toNat < 2 * h2.cur_vars.toNat)
+    (hlits_nd : ((vs2.work_stk2.take olen.toNat).map fun x => x.toNat / 2).Nodup)
+    (hlits_ent : (cnfOfClauses F_cur).EntailsClause
+      (cnfClause ((vs2.work_stk2.take olen.toNat).map BitVec.toNat)))
+    (hQ : ∀ r h' vs' m', VivCommitPostCond F0 F_cur h0 vs0 hp R Q r h' vs' m')
+    (hm2 : (Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArrs vs2 ⋆ R) m2) :
+    wp Γ Q X (vivCommitShrinkExpr hp ar_ptr ws2_ptr cref olen hdr0 old_sz_bv) m2 := by
+  unfold vivCommitShrinkExpr
+  have har2_cap : vs2.arena.length = h2.arena_cap.toNat := hlen2 .arena (by decide)
+  have hal_len : h2.arena_len.toNat ≤ vs2.arena.length := by
+    have := hb2.arena_len_le; omega
+  have hal_2bd : h2.arena_len.toNat < 2 * dimacsBound := by
+    have := hb2.arena_len_le; have := hb2.arena_cap_lt; unfold dimacsBound at *; omega
+  have hcv_2bd : h2.cur_vars.toNat < 2 * dimacsBound := by
+    have := hb2.cur_vars_le; have := hb2.max_vars_lt; unfold dimacsBound at *; omega
+  have hcb := viv_arena_clause_bounds hcw2.arena hal_len hal_2bd hcv_2bd href2 hgarb2
+  have hcref_ar : cref.toNat + 3 + olen.toNat ≤ vs2.arena.length := by
+    have := hcb.1; omega
+  have hcref_ol_bd : cref.toNat + 3 + olen.toNat < 2 * dimacsBound := by
+    rw [hszo] at hcref_bd; omega
+  refine viv_commit_copy_loop_wp hb2 hlen2 har_ptr hws2_ptr hcref_ol_bd hcref_ar holen_mv hm2 ?_
+  intro arL mL harL_len houtL hprefL hmL
+  rw [← har_ptr]
+  have hmL_c := viv_commit_carve_arena (h := h2) (vs := { vs2 with arena := arL }) hmL
+  clear hmL
+  have hrem_eq : ArrSet h2 vivCommitArenaRem { vs2 with arena := arL } =
+      ArrSet h2 vivCommitArenaRem vs2 := by
+    refine ArrSet.congr_vals fun a ha => ?_
+    have hne : a ≠ .arena := fun h => by subst h; simp [vivCommitArenaRem] at ha
+    cases a <;> first | exact False.elim (hne rfl) | rfl
+  rw [hrem_eq] at hmL_c
+  have hidx2 : ((BitVec.setWidth 64 cref + 2#64) * 4#64).toNat / 4 = cref.toNat + 2 :=
+    viv_commit_word_off cref 2 (by omega)
+  have hidx1 : ((BitVec.setWidth 64 cref + 1#64) * 4#64).toNat / 4 = cref.toNat + 1 :=
+    viv_commit_word_off cref 1 (by omega)
+  have hcref2_lt : cref.toNat + 2 < arL.length := by omega
+  have hcref1_lt : cref.toNat + 1 < (arL.set (cref.toNat + 2) olen).length := by
+    simp [harL_len]; omega
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i _ pk1 pk1_h _ _ mL2 pk2 pk2_h _ hmL2
+      rw [pk2_h, pk1_h] at hmL2
+      exact viv_commit_nhdr_flags_wp hBt hPush hb2 hlen2 hcw2 hnd2 hna2 hcfg02 hdm2
+        hcv2 hal2 hpr2 hfl2 rfl hws2_ptr hrefs2 hun2 hcref_lt hcref_bd href2 hgarb2
+        hhdr0 hszo holen3 holen_lt holen_mv harL_len houtL hprefL rfl
+        hlits_lt hlits_nd hlits_ent hQ (by simpa only [sep_assoc] using hmL2)
+
+end LeanQbe.T.Examples.Kissat.Proofs.Vivify
