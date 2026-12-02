@@ -199,6 +199,7 @@ structure ElideCand where
   ip : Nat
   opVars : List Nat
   df : DefFact
+  isAdd64 : Bool := false
 
 structure ElideScan where
   cands : List ElideCand := []
@@ -261,10 +262,14 @@ def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
       | some df => if isElideCand I df then some df else none
       | none => none
     else none
+    let { sig := _, code, args } := op
+    let isAdd64 := match code, args with
+      | .add (.bits 64), (.var _, .var _, ()) => true
+      | _, _ => false
     let st0 := match df? with
       | some df =>
         { st with
-          cands := ⟨nv0, ip, opVarIds op, df⟩ :: st.cands
+          cands := ⟨nv0, ip, opVarIds op, df, isAdd64⟩ :: st.cands
           defs := st.defs.insert nv0 df }
       | none => markBad (opVarIds op) st
     let (st0', roots1) := match df? with
@@ -376,47 +381,52 @@ def resolveAddrCand (I : Isa) (defs : Trie DefFact) (zx bad used : Trie Bool) (c
   | _ => (false, [])
 
 mutual
-def collectElideTree (eb : Trie (List Nat)) (eip : Trie Bool) :
+def collectElideTree (eb : Trie (List Nat)) (eip : Trie Bool)
+    (letDeps : Trie (List Nat) := .empty) :
     Tree → Trie (List Nat) → Tree × Trie (List Nat)
   | .let_ lv ip nv0 ts op k, deps =>
-    let (k', deps') := collectElideTree eb eip k deps
-    (if eip.getD ip false then .skip lv ip k' else .let_ lv ip nv0 ts op k', deps')
+    let (k', deps') := collectElideTree eb eip letDeps k deps
+    if eip.getD ip false then (.skip lv ip k', deps')
+    else
+      let deps'' := match letDeps.find? ip with | some ds => deps'.insert ip ds | none => deps'
+      (.let_ lv ip nv0 ts op k', deps'')
   | .load lv ip x t (.var a) k, deps =>
-    let (k', deps') := collectElideTree eb eip k deps
+    let (k', deps') := collectElideTree eb eip letDeps k deps
     let deps'' := match eb.find? a with | some ds => deps'.insert ip ds | none => deps'
     (.load lv ip x t (.var a) k', deps'')
   | .load lv ip x t a k, deps =>
-    let (k', deps') := collectElideTree eb eip k deps
+    let (k', deps') := collectElideTree eb eip letDeps k deps
     (.load lv ip x t a k', deps')
   | .store lv ip t v (.var a) k, deps =>
-    let (k', deps') := collectElideTree eb eip k deps
+    let (k', deps') := collectElideTree eb eip letDeps k deps
     let deps'' := match eb.find? a with | some ds => deps'.insert ip ds | none => deps'
     (.store lv ip t v (.var a) k', deps'')
   | .store lv ip t v a k, deps =>
-    let (k', deps') := collectElideTree eb eip k deps
+    let (k', deps') := collectElideTree eb eip letDeps k deps
     (.store lv ip t v a k', deps')
   | .call lv ip nv0 g as bs args k, deps =>
-    let (k', deps') := collectElideTree eb eip k deps
+    let (k', deps') := collectElideTree eb eip letDeps k deps
     (.call lv ip nv0 g as bs args k', deps')
   | .jnz lv ip c l t e, deps =>
-    let (t', deps1) := collectElideTree eb eip t deps
-    let (e', deps2) := collectElideTree eb eip e deps1
+    let (t', deps1) := collectElideTree eb eip letDeps t deps
+    let (e', deps2) := collectElideTree eb eip letDeps e deps1
     (.jnz lv ip c l t' e', deps2)
   | .skip lv ip k, deps =>
-    let (k', deps') := collectElideTree eb eip k deps
+    let (k', deps') := collectElideTree eb eip letDeps k deps
     (.skip lv ip k', deps')
   | .group lv bs k, deps =>
-    let (bs', deps1) := collectElideBlocks eb eip bs deps
-    let (k', deps2) := collectElideTree eb eip k deps1
+    let (bs', deps1) := collectElideBlocks eb eip letDeps bs deps
+    let (k', deps2) := collectElideTree eb eip letDeps k deps1
     (.group lv bs' k', deps2)
   | t, deps => (t, deps)
 
-def collectElideBlocks (eb : Trie (List Nat)) (eip : Trie Bool) :
+def collectElideBlocks (eb : Trie (List Nat)) (eip : Trie Bool)
+    (letDeps : Trie (List Nat) := .empty) :
     TreeBlocks → Trie (List Nat) → TreeBlocks × Trie (List Nat)
   | .nil, deps => (.nil, deps)
   | .cons l ps b bs, deps =>
-    let (b', deps1) := collectElideTree eb eip b deps
-    let (bs', deps2) := collectElideBlocks eb eip bs deps1
+    let (b', deps1) := collectElideTree eb eip letDeps b deps
+    let (bs', deps2) := collectElideBlocks eb eip letDeps bs deps1
     (.cons l ps b' bs', deps2)
 end
 
@@ -459,6 +469,40 @@ def addrDomNzUses (I : Isa) (st : ElideScan) : Trie Nat :=
       else cnt
     | _, _ => cnt) .empty
 
+/-- If kept 64-bit `add (.var x, .var y)` has one operand `v` with `.scaleOff z sh 0` (`1 ≤ sh ≤ 3`)
+over `.zextVar 32 64 idx` and the other operand `other` is not unwrapped by `Rega.extractLea64` /
+`extractLeaZext64` (`imm64`, `scaleOff`, `addImm64`, `zextVar`), return `(v, other, leaf)` where
+`leaf` is `idx` (when `leaArithZext` applies and `z` is not bad) or `z` (`extractLea64`). -/
+@[expose] def keptAddScaleZext? (I : Isa) (defs : Trie DefFact) (bad : Trie Bool) (c : ElideCand) :
+    Option (Nat × Nat × Nat) :=
+  if !c.isAdd64 then none
+  else match c.opVars with
+    | [x, y] =>
+      let leaOk := match I.frame.allocatable.head? with
+        | some r0 => (I.gpr.leaArith 64 (some r0) r0 .s2 0 r0).isSome
+        | none => false
+      if !leaOk then none
+      else
+        let zextLeaOk := !I.addrZextGprZOnly && I.supportsAddrZextIdx i64 .s1 0#64
+        let chk (v other : Nat) : Option (Nat × Nat × Nat) :=
+          let otherOk := match defs.find? other with
+            | some (.imm64 _) | some (.scaleOff _ _ _)
+            | some (.addImm64 _ _) | some (.zextVar _ _ _) => false
+            | _ => true
+          if !otherOk then none
+          else match defs.find? v with
+            | some (.scaleOff z sh d) =>
+              if d == 0#64 && Nat.blt 0 sh && Nat.ble sh 3 then
+                match defs.find? z with
+                | some (.zextVar 32 64 idx) =>
+                  let leaf := if zextLeaOk && !bad.getD z false then idx else z
+                  some (v, other, leaf)
+                | _ => none
+              else none
+            | _ => none
+        chk x y <|> chk y x
+    | _ => none
+
 /-- Elide address-only `add64`/`sub64`/`shl64` chains whose uses are all valid `[base + disp]` or
 SIB `[base + idx*scale + disp]` load/store addresses per `I.supportsAddrDisp`/`I.supportsAddrIdx`,
 returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
@@ -467,8 +511,9 @@ returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
   let st := scanElideTree I .empty { z32 := zxInit } t
   let cseCnt := addrCseUses st
   let domCnt := if I.gpr.addrCse then addrDomNzUses I st else .empty
-  let (_, _, eb, eip) := st.cands.foldl
-    (fun (bad, used, eb, eip) c =>
+  let (_, _, eb, eip, letDeps) := st.cands.foldl
+    (fun ((bad, used, eb, eip, ldeps) :
+        Trie Bool × Trie Bool × Trie (List Nat) × Trie Bool × Trie (List Nat)) c =>
       let ts := st.addrUses.getD c.x []
       let c := { c with df := addrCseView I st cseCnt c.df }
       let (okUses, roots) := resolveAddrCand I st.defs st.z32 bad used c ts
@@ -484,12 +529,20 @@ returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
         let bad' := roots.foldl (fun b r => b.insert r true) bad
         let used' := c.opVars.foldl (fun u v =>
           if natMem v roots then u else u.insert v true) used
-        (bad', used', eb.insert c.x roots, eip.insert c.ip true)
+        (bad', used', eb.insert c.x roots, eip.insert c.ip true, ldeps)
       else
-        let bad' := c.opVars.foldl (fun b v => b.insert v true) bad
-        (bad', used, eb, eip))
-    (st.badVars, (.empty : Trie Bool), (.empty : Trie (List Nat)), (.empty : Trie Bool))
-  let (t', deps) := collectElideTree eb eip t .empty
+        match keptAddScaleZext? I st.defs bad c with
+        | some (v, other, leaf) =>
+          let bad' := (bad.insert other true).insert leaf true
+          let used' := used.insert v true
+          let ldeps' := ldeps.insert c.ip (dedup [other, leaf])
+          (bad', used', eb, eip, ldeps')
+        | none =>
+          let bad' := c.opVars.foldl (fun b v => b.insert v true) bad
+          (bad', used, eb, eip, ldeps))
+    (st.badVars, (.empty : Trie Bool), (.empty : Trie (List Nat)), (.empty : Trie Bool),
+      (.empty : Trie (List Nat)))
+  let (t', deps) := collectElideTree eb eip letDeps t .empty
   (t', eip, deps)
 
 /-- Backward-compatible wrapper returning `(rewrittenTree, elideIps)`. -/

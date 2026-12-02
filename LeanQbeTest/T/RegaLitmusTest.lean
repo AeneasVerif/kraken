@@ -714,5 +714,37 @@ end Correct
 #print axioms addrDisp_correct
 #print axioms addrCall_correct
 #print axioms addrSib_correct
+#print axioms Rega.elideRegOp?_ok
+
+section LazyTrunc
+
+/-- Mock `Isa` with `elideZext32 := true` and `zeroUpper32Op := true` on `.trunc 64 32`. -/
+@[reducible] private def lazyTruncTestIsa : Isa :=
+  { isa with
+    gpr := { isa.gpr with
+      elideZext32 := true
+      zeroUpper32Op := fun {sig ts} code _ _ =>
+        match code with
+        | .trunc _ _ => true
+        | _ => false } }
+
+/-- Lazy `trunc` elision (`lazyT = true`) fires on `.trunc 64 32` without marking `zeroExt32`,
+whereas `lazyT = false` keeps `none` unless `rd` is already in `zeroExt32`. -/
+theorem elideRegOp?_trunc_lazy_spec :
+    (let st : Rega.SymState lazyTruncTestIsa :=
+      { regs := [(.var 0, .gpr 7)], slots := .empty, defs := .empty,
+        zeroExt32 := [], vecWidths := .empty }
+    let resOff :=
+      Rega.elideRegOp? lazyTruncTestIsa st false (.trunc 64 32) (.var 0, ()) (.gpr 7, ())
+    let resOn := Rega.elideRegOp? lazyTruncTestIsa st true (.trunc 64 32) (.var 0, ()) (.gpr 7, ())
+    let stZ : Rega.SymState lazyTruncTestIsa := { st with zeroExt32 := [7] }
+    let resZ := Rega.elideRegOp? lazyTruncTestIsa stZ false (.trunc 64 32) (.var 0, ()) (.gpr 7, ())
+    resOff.isNone &&
+    match resOn, resZ with
+    | some (7, false, false), some (7, true, true) => true
+    | _, _ => false) = true := by
+  decide
+
+end LazyTrunc
 
 end LeanQbe.T.RegaLitmus

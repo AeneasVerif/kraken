@@ -1094,7 +1094,7 @@ theorem setWidth_widen_64 {w l : Nat} (x : BitVec w) (h : w ≤ l) :
   · simp [hjw, show j < l by omega]
   · simp [BitVec.getLsbD_of_ge x j (by omega)]
 
-theorem elideRegOp?_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
+theorem elideRegOp?_ok {zl lazyT : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
     {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64} {ts sig : List Ty}
     {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts} {P : Tup Val ts → Prop}
@@ -1102,7 +1102,7 @@ theorem elideRegOp?_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
     (hA : Agree T G nv st s σ) (hM : MemDefsOk G m nv st.memDefs)
     (hI : Inv T hints s₀ ra n Rf m s σ zl)
     (hargs : TRel (ArgRel G) args₁ args) (hwp : code.wp (vals args₁) P)
-    (hel : elideRegOp? T.toIsa st code args dsts = some (rd, isZ, addZ32))
+    (hel : elideRegOp? T.toIsa st lazyT code args dsts = some (rd, isZ, addZ32))
     (kont : ∀ (rvs : Tup Val ts), P rvs →
       Agree T (Tup.zip rvs (Tup.levels ts nv) ++ G) (nv + ts.length)
         { st with
@@ -1266,7 +1266,13 @@ theorem elideRegOp?_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
             · exact ⟨fun t' v' hm' => by cases mem_cons_top hA.ctx_lt hm'; exact ⟨hn, hw⟩,
                 fun t' v' hm' => by cases mem_cons_top hA.ctx_lt hm'; exact ⟨hn, hab⟩⟩
             · intro _; exact hA.zeroExt32_ok rd0 (List.contains_iff_mem.mp hzer)
-          · simp at hel
+          · split at hel
+            · simp only [Option.some.injEq, Prod.mk.injEq] at hel
+              rcases hel with ⟨rfl, rfl, rfl⟩
+              refine finish1 rfl (vx.setWidth n0) (fun _ _ h => by cases h) hP hdef ?_
+                (fun h => by cases h)
+              exact fun t' v' hm' => by cases mem_cons_top hA.ctx_lt hm'; exact ⟨hn, hw⟩
+            · simp at hel
         · simp only [Option.some.injEq, Prod.mk.injEq] at hel
           rcases hel with ⟨rfl, rfl, rfl⟩
           by_cases hz : (Nat.beq n0 32 && st.zeroExt32.contains rd0) = true

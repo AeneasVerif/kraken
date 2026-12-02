@@ -842,6 +842,9 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
       match shareOk? with
       | some (rx, slotOpt') =>
         let destArr := setArr dA nv0 (some (.gpr (fc.gRegArr.getD rx fc.spReg)))
+        let { sig := _, code, args := _ } := op
+        let isTrunc : Bool := match code with | .trunc _ _ => true | _ => false
+        let vA' := if isTrunc then setArr vA ip (some .noFlags) else vA
         let (gSt', df2, gC2) :
             List (Nat × Nat × Nat) × List (Nat × Nat × Nat) × List (Nat × Nat) :=
           match slotOpt' with
@@ -858,7 +861,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
         let vC2 := vC1.filter fun (x, _) => natMem x k.lv
         emitAllocFast fc r0 r1 k { gSt := gSt', gDf := df2 } evAfter sv gC2 vC2
           ⟨destArr, recordPreFast ip (fc.clrAtArr.getD ip false) mvs0 pA,
-            eA, vA, uCs, cin, evA, lA, njt⟩
+            eA, vA', uCs, cin, evA, lA, njt⟩
       | none =>
         let noLoad :=
           if ops.any (isSlot64Arr fc.homeArr) then

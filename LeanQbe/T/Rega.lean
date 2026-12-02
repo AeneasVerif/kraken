@@ -806,7 +806,7 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
   let subZext1 := match subGprZFact? I st1 vh op.code op.args dsts with
     | some mc => st1.subZext.insert nv mc
     | none => st1.subZext
-  match elideRegOp? I st1 op.code op.args dsts with
+  match elideRegOp? I st1 (decide (h.variant.getD ip .default = .noFlags)) op.code op.args dsts with
   | some (rd, isZ, addZ32) =>
     let regs1 := match ts with
       | [_] => (.var nv, if isZ then RegLoc.gprZ rd else .gpr rd) :: st1.regs
