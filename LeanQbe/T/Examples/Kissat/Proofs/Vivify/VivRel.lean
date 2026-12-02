@@ -91,6 +91,37 @@ public theorem self {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)
     (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) : VivRel F0 F_cur hp h vs e h vs e :=
   refl r.m6 r.bounds r.cap r.lens r.core r.nodup r.lm r.mrk r.dm
 
+/-- Header-only update preserving every field the relation reads. -/
+public theorem hdr {h0 h h' : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
+    (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) (hcfg : h.CfgEq h')
+    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
+    (hcl : h'.cur_level = h.cur_level) (hdm : h'.dense_mode = h.dense_mode)
+    (hinc : h'.inconsistent = h.inconsistent) (hpr : h'.propagated = h.propagated)
+    (hprob : h'.probing = h.probing) (hfl : h'.fuel = h.fuel) :
+    VivRel F0 F_cur hp h0 vs0 e0 h' vs e := by
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
+  have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
+  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hcfg
+  have hdb : DenseHdrBounds h := r.bounds
+  have hdb' : DenseHdrBounds h' :=
+    { max_vars_lt := by rw [hmv]; exact hdb.max_vars_lt
+      arena_cap_lt := by rw [hac]; exact hdb.arena_cap_lt
+      wcap_lt := by rw [hwc]; exact hdb.wcap_lt
+      cur_vars_le := by rw [hcv, hmv]; exact hdb.cur_vars_le
+      arena_len_le := by rw [hal, hac]; exact hdb.arena_len_le
+      wlen_le := by rw [hwl, hwc]; exact hdb.wlen_le
+      trail_end_le := by rw [hte, hcv]; exact hdb.trail_end_le
+      propagated_le := by rw [hpr, hte]; exact hdb.propagated_le }
+  have r1 : VivRel F0 F_cur hp h vs e h' vs e :=
+    ⟨hcfg, r.m6, vivM6Rel_refl e, hdb', viv_capBounds_of_cfgEq hcfg r.cap,
+      viv_arrLensOk_of_cfgEq hcfg r.lens,
+      viv_core_congr r.core hcv hal hwl hte hcl hdm hinc rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+      by rw [hal]; exact r.nodup, by rw [hmv]; exact r.lm, by rw [hmv]; exact r.mrk,
+      hdm.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _, hal, by rw [hal], rfl,
+      fun _ _ => rfl⟩
+  exact r.trans r1
+
 end VivRel
 
 /-! ## 2. Arena Glue-Preservation Transport -/
