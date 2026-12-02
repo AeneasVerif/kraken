@@ -90,8 +90,21 @@ private def RedLoop1Inv (F_cur : List (List Nat)) (h0 : FullHdr) (hp bn : BitVec
   ArenaPermEq h0.arena_len.toNat vs0.arena vs.arena ∧
   (∀ k < bn.toNat, (vs.red_refs[k]?.getD 0#32).toNat ∈
     arenaClauseRefs vs.arena h.arena_len.toNat) ∧
-  (∀ a, a ∉ vivSortSiftArrs → vs a = vs0 a) ∧
+  (∀ a, (a ∉ vivSortSiftArrs ∨ a = .values ∨ a = .level) → vs a = vs0 a) ∧
   (Eq (h.At hp) ⋆ RedMem h vs ⋆ R) m
+
+private theorem red_oth_mono (vs vs1 : ArrVals) {vs0 : ArrVals} {tags : List ArrayFieldTag}
+    (hsub : tags ⊆ vivSortSiftArrs) (hval : .values ∉ tags) (hlvl : .level ∉ tags)
+    (hch : ∀ a, a ∉ tags → vs a = vs1 a)
+    (h1 : ∀ a, (a ∉ vivSortSiftArrs ∨ a = .values ∨ a = .level) → vs1 a = vs0 a) :
+    ∀ a, (a ∉ vivSortSiftArrs ∨ a = .values ∨ a = .level) → vs a = vs0 a := by
+  intro a ha
+  have ha' : a ∉ tags := by
+    rcases ha with ha | rfl | rfl
+    · exact fun hm => ha (hsub hm)
+    · exact hval
+    · exact hlvl
+  exact (hch a ha').trans (h1 a ha)
 
 private theorem red_hdr_cfg {h0 h : FullHdr}
     (heq : h = ((h0.set_wlen h.wlen).set_wusable h.wusable).set_oom h.oom) :
@@ -439,10 +452,10 @@ private theorem red_copy_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
                           have hlen2 : ArrLensOk h1 vivSortSiftArrs
                               { vs1 with arena := ark, tmp_lits := tmpS } :=
                             red_arrLens_set_ar_tmp hlen1 hark_l (by omega)
-                          have hoth2 : ∀ a, a ∉ vivSortSiftArrs →
-                              ({ vs1 with arena := ark, tmp_lits := tmpS } : ArrVals) a =
-                              vs0 a := fun a ha => by
-                            cases a <;> first | exact absurd (by decide) ha | exact hoth1 _ ha
+                          have hoth2 := red_oth_mono { vs1 with arena := ark, tmp_lits := tmpS } vs1
+                            (tags := [.arena, .tmp_lits]) (by decide) (by decide) (by decide)
+                            (fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl)
+                            hoth1
                           exact hafter { vs1 with arena := ark, tmp_lits := tmpS } mk2
                             ⟨h1eq, hwl1, hlen2, ha2, hnd2, hw2, hpe2, hrr2, hoth2, hmk2⟩
                             hng2 hsz2 hark_l (by rw [hrefs_eq]; exact hcr_mem)
@@ -714,12 +727,11 @@ private theorem red_best_watch_wp {Γ : Env} {Q : Post []} {X : XPost}
                                         rw [hrefs_eq]; exact hrrP i hi
                                       have hlenS := red_arrLens_set_ar hlenP (ar' := arS)
                                         (by simp [arS])
-                                      have hothS : ∀ a, a ∉ vivSortSiftArrs →
-                                          ({ vsP with arena := arS } : ArrVals) a = vs0 a :=
-                                        fun a ha => by
-                                          cases a <;> first
-                                            | exact absurd (by decide) ha
-                                            | exact hothP _ ha
+                                      have hothS := red_oth_mono { vsP with arena := arS } vsP
+                                        (tags := [.arena]) (by decide) (by decide) (by decide)
+                                        (fun a ha => by
+                                          cases a <;> first | exact absurd (by decide) ha | rfl)
+                                        hothP
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
@@ -887,8 +899,12 @@ private theorem red_rewatch_wp {Γ : Env} {Q : Post []} {X : XPost}
         rw [hrefs6, hal53]; exact hrr3 i hi
       have hlen6 := red_arrLens_set_ar hlen5 (ar' := ar6)
         (by dsimp only [ar6]; rw [List.length_set])
-      have hoth6 : ∀ a, a ∉ vivSortSiftArrs → vs6 a = vs0 a := fun a ha => by
-        cases a <;> first | exact absurd (by decide) ha | exact hoth3 _ ha
+      have hoth6 := red_oth_mono vs6 vs3 (tags := [.arena, .watch_vec, .watch_stk])
+        (by decide) (by decide) (by decide)
+        (fun a ha => by
+          dsimp only [vs6, vs5, vs4]
+          cases a <;> first | exact absurd (by decide) ha | rfl)
+        hoth3
       have hcr_mem6 : cr.toNat ∈ arenaClauseRefs ar6 h5.arena_len.toNat := by
         rw [hrefs6, hal53]; exact hcr_mem
       have hcr1_ar' : (BitVec.setWidth 64 cr + 1#64).toNat < vs5.arena.length := by
@@ -948,8 +964,12 @@ private theorem red_rewatch_wp {Γ : Env} {Q : Post []} {X : XPost}
                   rw [← hwc3]; exact hpost1.1
                 have hlen7 := red_arrLens_set_push (wl' := wl7) (wu' := wu7)
                   hlen6 hpost1.2.1 hpost1.2.2.1 hpost1.2.2.2.1
-                have hoth7 : ∀ a, a ∉ vivSortSiftArrs → vs7 a = vs0 a := fun a ha => by
-                  cases a <;> first | exact absurd (by decide) ha | exact hoth6 _ ha
+                have hoth7 := red_oth_mono vs7 vs6 (tags := [.watch_vec, .watch_stk, .wsort])
+                  (by decide) (by decide) (by decide)
+                  (fun a ha => by
+                    dsimp only [vs7]
+                    cases a <;> first | exact absurd (by decide) ha | rfl)
+                  hoth6
                 rw [red_arrset_redmem] at hm7
                 have hinv7 : RedLoop1Inv F_cur h0 hp bn vs0 R h7 vs7 m7 :=
                   ⟨h7eq, hwl7, hlen7, ha6, hnd6, hw7, hpe6, hrr6, hoth7, hm7⟩
@@ -991,8 +1011,12 @@ private theorem red_rewatch_wp {Γ : Env} {Q : Post []} {X : XPost}
                         rw [← hwc3]; exact hpost2.1
                       have hlen8 := red_arrLens_set_push (wl' := wl8) (wu' := wu8) hlen7
                         hpost2.2.1 hpost2.2.2.1 hpost2.2.2.2.1
-                      have hoth8 : ∀ a, a ∉ vivSortSiftArrs → vs8 a = vs0 a := fun a ha => by
-                        cases a <;> first | exact absurd (by decide) ha | exact hoth7 _ ha
+                      have hoth8 := red_oth_mono vs8 vs7 (tags := [.watch_vec, .watch_stk, .wsort])
+                        (by decide) (by decide) (by decide)
+                        (fun a ha => by
+                          dsimp only [vs8]
+                          cases a <;> first | exact absurd (by decide) ha | rfl)
+                        hoth7
                       rw [red_arrset_redmem] at hm8
                       have hinv8 : RedLoop1Inv F_cur h0 hp bn vs0 R h8 vs8 m8 :=
                         ⟨h8eq, hwl8, hlen8, ha6, hnd6, hw8, hpe6, hrr6, hoth8, hm8⟩
@@ -1096,7 +1120,7 @@ public theorem sift_red_loop1_wp {Γ : Env} {Q : Post []} {X : XPost}
       ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena →
       (∀ k < bn.toNat, (vs'.red_refs[k]?.getD 0#32).toNat ∈
         arenaClauseRefs vs'.arena h'.arena_len.toNat) →
-      (∀ a, a ∉ vivSortSiftArrs → vs' a = vs0 a) →
+      (∀ a, (a ∉ vivSortSiftArrs ∨ a = .values ∨ a = .level) → vs' a = vs0 a) →
       (Eq (h'.At hp) ⋆ ArrSet h' vivSortSiftArrs vs' ⋆ R) m' →
       Q () m')
     (hafter : ∀ h1 vs1 m1,
@@ -1110,7 +1134,7 @@ public theorem sift_red_loop1_wp {Γ : Env} {Q : Post []} {X : XPost}
       ArenaPermEq h0.arena_len.toNat vs0.arena vs1.arena →
       (∀ k < bn.toNat, (vs1.red_refs[k]?.getD 0#32).toNat ∈
         arenaClauseRefs vs1.arena h1.arena_len.toNat) →
-      (∀ a, a ∉ vivSortSiftArrs → vs1 a = vs0 a) →
+      (∀ a, (a ∉ vivSortSiftArrs ∨ a = .values ∨ a = .level) → vs1 a = vs0 a) →
       (Eq (h1.At hp) ⋆ RedMem h1 vs1 ⋆ R) m1 →
       wp Γ Q X after m1) :
     wp Γ Q X (redLoop1Ast h0 hp bn after) m0 := by

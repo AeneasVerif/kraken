@@ -45,6 +45,7 @@ returning either an unchanged state or a `BacktrackPost` witness (`arena`/`flags
         ArrLensOk h' vivReestablishArrs vs' →
         vs'.arena = vs.arena →
         vs'.flags = vs.flags →
+        vs'.frame_trail = vs.frame_trail →
         (∀ a, a ∉ vivReestablishArrs → vs' a = vs a) →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         ((h' = h ∧ vs' = vs) ∨

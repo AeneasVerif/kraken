@@ -55,6 +55,8 @@ lexicographic Shell sort (`mode = 10`). -/
         (∀ k < bn.toNat, (vs'.red_refs[k]?.getD 0#32).toNat ∈
           arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         (∀ a, a ∉ vivSortSiftArrs → vs' a = vs a) →
+        vs'.values = vs.values →
+        vs'.level = vs.level →
         (mode ≠ 10#64 → ∃ rr' scr',
           rr'.length = h.red_cap.toNat ∧ scr'.length = h.scratch_cap.toNat ∧
           h' = h ∧ vs' = { vs with red_refs := rr', scratch_buf := scr' }) →

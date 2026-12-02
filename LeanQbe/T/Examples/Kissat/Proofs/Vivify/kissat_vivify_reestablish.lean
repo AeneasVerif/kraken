@@ -124,6 +124,7 @@ private theorem reest_same_post {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (hQ : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       VivMetaPres h h' → ArrLensOk h' vivReestablishArrs vs' →
       vs'.arena = vs.arena → vs'.flags = vs.flags →
+      vs'.frame_trail = vs.frame_trail →
       (∀ a, a ∉ vivReestablishArrs → vs' a = vs a) → h'.cur_level.toNat ≤ h.cur_level.toNat →
       ((h' = h ∧ vs' = vs) ∨ ∃ tlvl : BitVec 64, tlvl.toNat < h.cur_level.toNat ∧
         BacktrackPost h vs.values vs.phases_target vs.phases_best vs.level vs.reason vs.trail
@@ -134,7 +135,7 @@ private theorem reest_same_post {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
           h'.q_search_idx h'.q_search_stamp h'.trail_end h'.propagated tlvl) →
       (Eq (h'.At hp) ⋆ ArrSet h' vivReestablishArrs vs' ⋆ R) m' → Q () m')
     (hlen : ArrLensOk h vivReestablishArrs vs) : Q () m :=
-  hQ h vs m (VivMetaPres.refl h) hlen rfl rfl (fun _ _ => rfl) (Nat.le_refl _)
+  hQ h vs m (VivMetaPres.refl h) hlen rfl rfl rfl (fun _ _ => rfl) (Nat.le_refl _)
     (Or.inl ⟨rfl, rfl⟩) hm
 
 private theorem reest_carve_eq (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
@@ -264,7 +265,7 @@ public theorem kissat_vivify_reestablish_wp (Γ : Env)
                                       (p2 - 1#64))
                                     (reest_arrLensOk_bt hlen hvl' hpt' hpb' hll' hr' htr' htp' hhp'
                                       hps')
-                                    rfl rfl
+                                    rfl rfl rfl
                                     (fun a ha => by
                                       cases a <;> first | rfl | exact absurd (by decide) ha)
                                     (by

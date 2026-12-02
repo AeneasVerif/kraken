@@ -245,6 +245,31 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp4.lean": frozenset({
         "kissat_forward_subsume_during_elimination_wp",
     }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpCollect.lean": frozenset({
+        "kissat_vivify_tier_match_wp",
+        "kissat_vivify_clear_tier_wp",
+        "kissat_vivify_collect_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpCore.lean": frozenset({
+        "kissat_vivify_unreason_wp",
+        "kissat_vivify_watch_rank_wp",
+        "kissat_vivify_best_watch_wp",
+        "kissat_vivify_mark_garbage_wp",
+        "kissat_vivify_subsumes_binary_wp",
+        "kissat_vivify_subsumes_clause_wp",
+        "kissat_recompute_and_promote_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpCounts.lean": frozenset({
+        "kissat_vivify_best_implied_wp",
+        "kissat_vivify_reestablish_wp",
+        "kissat_vivify_instantiate_check_wp",
+        "kissat_vivify_sift_counts_wp",
+        "kissat_vivify_sort_by_counts_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpSortFid.lean": frozenset({
+        "kissat_vivify_sort_sift_wp",
+        "kissat_vivify_sort_schedule_wp",
+    }),
 }
 
 KISSAT = C0Scope(
