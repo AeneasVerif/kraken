@@ -107,6 +107,56 @@ def distinctAffine (a b : Expr) : Bool :=
       (let w := (wa <|> wb).getD 0; ca % 2 ^ w != cb % 2 ^ w)
   | _, _ => false
 
+private def eqConclusionHeads? (ty : Expr) : Option (Expr × Expr) :=
+  let rec strip : Expr → Expr
+    | .forallE _ _ b _ => strip b
+    | .mdata _ b => strip b
+    | e => e
+  let body := strip ty
+  if body.isAppOfArity ``Eq 3 then
+    some ((body.getArg! 1).getAppFn, (body.getArg! 2).getAppFn)
+  else none
+
+/-- Try proving `s = t` from a local congruence hypothesis `hF : ∀ …, F args' = F args`,
+discharging its `Prop` premises via `FC.discharge?`. Zero cost when no local `F … = F …`
+hypothesis shares the head of `s` and `t`. -/
+def matchExtraFrame? (s t : Expr) : GrindContextM (Option AtomMatch) := withCtx do
+  let fs := s.getAppFn
+  let ft := t.getAppFn
+  let headMatch (fn : Expr) : Bool :=
+    if fs.isFVar then fn == fs
+    else if let some cn := fs.constName? then fn.isConstOf cn
+    else false
+  unless headMatch ft do return none
+  let tryOrient (dExpr sSide tSide : Expr) (sym : Bool) : GrindContextM (Option Expr) :=
+    commitWhenSomeF? do
+      let (pf0, xs, body) ← instRuleExprMeta dExpr
+      let some (_, lhs, rhs) := body.eq? | return none
+      let (patL, patR) := if sym then (rhs, lhs) else (lhs, rhs)
+      unless ← withReducible (isDefEq patL sSide) do return none
+      unless ← withReducible (isDefEq patR tSide) do return none
+      for x in xs do
+        let id := x.mvarId!
+        if ← id.isAssigned then continue
+        let xTy ← instantiateMVars (← id.getType)
+        unless ← isProp xTy do return none
+        if xTy.hasExprMVar then return none
+        let some xPf ← discharge? xTy | return none
+        id.assign xPf
+      let pf ← instantiateMVars pf0
+      if sym then mkEqSymm pf else pure pf
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let some (lFn, rFn) := eqConclusionHeads? d.type | continue
+    unless headMatch lFn && headMatch rFn do continue
+    let pf? ← match ← tryOrient d.toExpr s t false with
+      | some pf => pure (some pf)
+      | none => tryOrient d.toExpr s t true
+    if let some pf := pf? then
+      checkEq "extraFrame" (some pf) s (← instantiateMVars t)
+      return some { pf := some pf, bridges := #[] }
+  return none
+
 /-- Match source atom `s` against target atom `t` (same head; arguments equal in the E-graph,
 unknown positions by unification). Never `rfl` across non-identical atoms (atom opacity). -/
 def matchAtom (s t : Expr) (useSolver := true) :
@@ -116,7 +166,8 @@ def matchAtom (s t : Expr) (useSolver := true) :
   if s == t then return .ok {pf := none}
   let fs := s.getAppFn
   let ft := t.getAppFn
-  unless fs.isConst && ft.isConst && fs.constName! == ft.constName! do
+  unless (fs.isConst && ft.isConst && fs.constName! == ft.constName!) ||
+      (fs.isFVar && fs == ft) do
     return .error ⟨s, t, m!"different heads"⟩
   let sa := s.getAppArgs
   let ta := t.getAppArgs
@@ -174,7 +225,11 @@ def matchAtom (s t : Expr) (useSolver := true) :
   | some m =>
     checkEq "matchAtom" m.pf s (← instantiateMVars t)
     return .ok m
-  | none => return .error ⟨s, t, m!"arguments not provably equal"⟩
+  | none =>
+    if useSolver then
+      if let some m ← matchExtraFrame? s t then
+        return .ok m
+    return .error ⟨s, t, m!"arguments not provably equal"⟩
 
 /-! ## Pass 1 -/
 
