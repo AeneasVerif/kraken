@@ -348,6 +348,9 @@ initialize listSetChainEqHookRef :
       GrindContextM (Option Expr)) ←
   IO.mkRef fun _ _ _ _ => pure none
 
+initialize dischargeEqHookRef : IO.Ref (Expr → Expr → GrindContextM (Option Expr)) ←
+  IO.mkRef fun _ _ => pure none
+
 def recordAddrStat (f : AddrStats → AddrStats) : GrindContextM Unit := do
   modify fun s => { s with addrStats := f s.addrStats }
   addrStatsRef.modify f
@@ -2265,11 +2268,17 @@ partial def discharge? (prop : Expr) (tac? : Option Syntax := none) (structDepth
   if let some h := solverRes then return some h
   let propEq ← unfoldEqAlias? prop
   if let some (eqTy, a, b) := propEq.eq? then
-    let hasLetRef (e : Expr) : Bool :=
-      (e.find? fun s => s.isFVar && ((lctx.find? s.fvarId!).any (·.isLet))).isSome
-    if !a.hasExprMVar && !b.hasExprMVar && (hasLetRef a || hasLetRef b) then
-      if ← withNewMCtxDepth (withDefault (isDefEq a b)) then
-        let pf ← share (← mkExpectedTypeHint (← mkEqRefl a) prop)
+    if !a.hasExprMVar && !b.hasExprMVar then
+      let hasLetRef (e : Expr) : Bool :=
+        (e.find? fun s => s.isFVar && ((lctx.find? s.fvarId!).any (·.isLet))).isSome
+      if hasLetRef a || hasLetRef b then
+        if ← withNewMCtxDepth (withReducible (isDefEq a b)) then
+          let pf ← share (← mkExpectedTypeHint (← mkEqRefl a) prop)
+          if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+          return some pf
+      if let some pf ← (← dischargeEqHookRef.get) a b then
+        let pf ← share (← if propEq == prop then pure pf else mkExpectedTypeHint pf prop)
+        checkPf "dischargeEqHook" pf prop
         if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
         return some pf
     if let .const sName _ := (← whnfR eqTy).getAppFn then
