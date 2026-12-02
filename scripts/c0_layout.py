@@ -271,6 +271,31 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_vivify_sort_sift_wp",
         "kissat_vivify_sort_schedule_wp",
     }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpClause.lean": frozenset({
+        "kissat_vivify_has_root_lit_wp",
+        "kissat_vivify_root_simplify_wp",
+        "kissat_vivify_reuse_prefix_wp",
+        "kissat_vivify_clause_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpCommit.lean": frozenset({
+        "kissat_vivify_commit_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpDeduce.lean": frozenset({
+        "kissat_vivify_deduce_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpFinish.lean": frozenset({
+        "kissat_vivify_finish_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpInst.lean": frozenset({
+        "kissat_vivify_instantiate_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpSimplify.lean": frozenset({
+        "kissat_vivify_simplify_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpTop.lean": frozenset({
+        "kissat_vivify_tier_wp",
+        "kissat_vivify_wp",
+    }),
     # Pre-existing legacy Wp files not yet retired after Deduce Proofs land.
     "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpAnalyzeLitClear.lean": frozenset({
         "kissat_analyze_literal_wp",
