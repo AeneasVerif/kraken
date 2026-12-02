@@ -1037,9 +1037,8 @@ public abbrev redLoop1Ast (h : FullHdr) (hp bn : BitVec 64)
                       args := (.var hdr, .imm 524288, ()) } fun pf =>
           qC32 .eq (.var pf.1) (.imm 0) fun pg => Expr.jnz (.var pg.1)
             (qC32 .uge (.var sz) (.imm 3) fun ph => Expr.jnz (.var ph.1)
-              (qZ32 (.var sz) fun pi => qA64 (.var hp) (.imm 776) fun pj =>
-              Expr.load i64 (.var pj.1) fun cv =>
-              qC64 .ule (.var pi.1) (.var cv) fun pk => Expr.jnz (.var pk.1)
+              (qZ32 (.var sz) fun pi =>
+              qC64 .ule (.var pi.1) (.var h.cur_vars) fun pk => Expr.jnz (.var pk.1)
                 (qZ32 (.var cr) fun pl => qA64 (.var pl.1) (.imm 3) fun pm =>
                 qZ32 (.var sz) fun pn => qA64 (.var pm.1) (.var pn.1) fun po =>
                 qA64 (.var hp) (.imm 48) fun pq => Expr.load i64 (.var pq.1) fun al2 =>
@@ -1201,11 +1200,11 @@ public theorem sift_red_loop1_wp {Γ : Env} {Q : Post []} {X : XPost}
                               have hsz_ge3 : 3 ≤ sz.toNat := by grind (instances := 0)
                               have hsz_le_cv : sz.toNat ≤ hi.cur_vars.toNat := by
                                 have hcv_m : vsi.arena[vsi.red_refs[bi.toNat].toNat + 2].toNat %
-                                    2 ^ 64 ≤ hi.cur_vars.toNat := by assumption
+                                    2 ^ 64 ≤ h0.cur_vars.toNat := by assumption
                                 have hsz_lt64 : sz.toNat < 2 ^ 64 := by omega
                                 dsimp only [sz, cr] at hsz_lt64 ⊢
                                 rw [Nat.mod_eq_of_lt hsz_lt64] at hcv_m
-                                exact hcv_m
+                                rw [hcvi]; exact hcv_m
                               have hsz_le_mx : sz.toNat ≤ h0.max_vars.toNat := by
                                 rw [hcvi] at hsz_le_cv; have := hdb.cur_vars_le; omega
                               have hcr_end : cr.toNat + 3 + sz.toNat ≤ vsi.arena.length := by
