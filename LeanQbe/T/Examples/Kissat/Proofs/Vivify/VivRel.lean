@@ -128,11 +128,16 @@ end VivRel
 
 /-- `CoreWitnessInv` transport across an arena update preserving refs, garbage bits, sizes, and
 literals of every live clause. -/
-public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem viv_coreWitnessInv_arenaKeep {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs vs' : ArrVals}
     (hw : CoreWitnessInv F0 F_cur h vs)
     (ha' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena)
-    (hvp : VivArenaGluePres h.arena_len.toNat vs.arena vs'.arena)
+    (hrefs : arenaClauseRefs vs'.arena h.arena_len.toNat =
+      arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hkeep : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      arenaClauseGarb vs'.arena r = arenaClauseGarb vs.arena r ∧
+      arenaClauseSize vs'.arena r = arenaClauseSize vs.arena r ∧
+      arenaClauseLits vs'.arena r = arenaClauseLits vs.arena r)
     (hwv : vs'.watch_vec = vs.watch_vec) (hws : vs'.watch_stk = vs.watch_stk)
     (hvl : vs'.values = vs.values) (hll : vs'.level = vs.level)
     (hrs : vs'.reason = vs.reason) (htr : vs'.trail = vs.trail)
@@ -149,7 +154,7 @@ public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (Li
       | empty => exact WatchSliceOk.empty
       | bin h0 h1 h2 h3 h4 _ ih => exact WatchSliceOk.bin h0 h1 h2 h3 h4 ih
       | large h0 h1 h2 h3 hmem _ ih =>
-        exact WatchSliceOk.large h0 h1 h2 h3 (hvp.1 ▸ hmem) ih
+        exact WatchSliceOk.large h0 h1 h2 h3 (hrefs ▸ hmem) ih
     have hs2 : ∀ l al wstk sz,
         DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena wstk l al sz →
         DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena wstk l al sz := by
@@ -158,7 +163,7 @@ public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (Li
       | empty => exact DenseWatchSliceOk.empty
       | bin h0 h1 h2 h3 h4 _ ih => exact DenseWatchSliceOk.bin h0 h1 h2 h3 h4 ih
       | occ h0 h1 h2 h3 h4 hmem _ ih =>
-        exact DenseWatchSliceOk.occ h0 h1 h2 h3 h4 (hvp.1 ▸ hmem) ih
+        exact DenseWatchSliceOk.occ h0 h1 h2 h3 h4 (hrefs ▸ hmem) ih
     have hwm := hw.watches
     unfold ModeWatchesInv at hwm ⊢
     split at hwm <;> simp only [*, ↓reduceIte] at *
@@ -198,9 +203,9 @@ public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (Li
         · split
           · contradiction
           · rcases hr1 with ⟨hmem, hgb, hlits⟩
-            have hpr := hvp.2 _ hmem
-            refine ⟨hvp.1 ▸ hmem, hpr.1 ▸ hgb, fun q hq => ?_⟩
-            rw [hpr.2.2.1] at hq
+            have hpr := hkeep _ hmem
+            refine ⟨hrefs ▸ hmem, hpr.1 ▸ hgb, fun q hq => ?_⟩
+            rw [hpr.2.2] at hq
             exact hlits q hq
       reason_lit_mem := fun idx hidx => by
         dsimp only
@@ -209,7 +214,22 @@ public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (Li
         have hm := hw.reason_lit_mem idx hidx hne hmask
         have hr := hw.reason_inv idx hidx hne
         simp only [hmask, ne_eq, not_true_eq_false, ↓reduceIte] at hr
-        rw [(hvp.2 _ hr.1).2.2.1]; exact hm }
+        rw [(hkeep _ hr.1).2.2]; exact hm }
+
+/-- `CoreWitnessInv` transport across a `VivArenaGluePres` arena update. -/
+public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs vs' : ArrVals}
+    (hw : CoreWitnessInv F0 F_cur h vs)
+    (ha' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena)
+    (hvp : VivArenaGluePres h.arena_len.toNat vs.arena vs'.arena)
+    (hwv : vs'.watch_vec = vs.watch_vec) (hws : vs'.watch_stk = vs.watch_stk)
+    (hvl : vs'.values = vs.values) (hll : vs'.level = vs.level)
+    (hrs : vs'.reason = vs.reason) (htr : vs'.trail = vs.trail)
+    (htp : vs'.trail_pos = vs.trail_pos) (hft : vs'.frame_trail = vs.frame_trail) :
+    CoreWitnessInv F0 F_cur h vs' :=
+  viv_coreWitnessInv_arenaKeep hw ha' hvp.1
+    (fun r hr => ⟨(hvp.2 r hr).1, (hvp.2 r hr).2.1, (hvp.2 r hr).2.2.1⟩)
+    hwv hws hvl hll hrs htr htp hft
 
 /-! ## 3. Backtrack -/
 
