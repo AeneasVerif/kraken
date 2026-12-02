@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.C0HeadStep
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 public section
 
@@ -88,9 +88,7 @@ theorem kissat_next_lit_wp (Γ : Env)
               have hsw : skipWsComments (bs.drop i0) = bs[j] :: bs.drop (j + 1) := by
                 rw [← hdrop, drop_eq_cons_of_lt hj_lt]
               have hb45 : bs[j] = 45 := by
-                apply bv64_u8_eq.mp
-                rw [← u8_toBitVec_zext64, ← ofInt_ofBytes_take1 bs j hj_lt]
-                assumption
+                have := ofInt_ofBytes_take1 bs j hj_lt; grind (instances := 0)
               unfold nextLitPure at hQ
               rw [hsw, hb45] at hQ
               simp only [beq_self_eq_true, ↓reduceIte] at hQ
@@ -116,35 +114,23 @@ theorem kissat_next_lit_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         have hv0 : ¬(1 ≤ v) := by
-                          have hb : (BitVec.ofNat 64 v).toNat < 1 := by assumption
-                          unfold dimacsBound at hv
-                          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hb
-                          omega
+                          unfold dimacsBound at hv; grind (instances := 0)
                         have hc : (1 ≤ v && v ≤ d.mv.toNat) = false := by simp [hv0]
                         rw [hc] at hQ
                         refine hQ (cnf_ptr + BitVec.ofNat 64 j') (BitVec.ofNat 64 v) _ ?_
                         framecalc using hm1
                     · ftactic =>
                         have hgt : ¬(v ≤ d.mv.toNat) := by
-                          have hb : d.mv.toNat < (BitVec.ofNat 64 v).toNat := by assumption
-                          unfold dimacsBound at hv
-                          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hb
-                          omega
+                          unfold dimacsBound at hv; grind (instances := 0)
                         have hc : (1 ≤ v && v ≤ d.mv.toNat) = false := by simp [hgt]
                         rw [hc] at hQ
                         refine hQ (cnf_ptr + BitVec.ofNat 64 j') (BitVec.ofNat 64 v) _ ?_
                         framecalc using hm1
                     · ftactic =>
                         have hv1 : 1 ≤ v := by
-                          have hb : ¬(BitVec.ofNat 64 v).toNat < 1 := by assumption
-                          unfold dimacsBound at hv
-                          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hb
-                          omega
+                          unfold dimacsBound at hv; grind (instances := 0)
                         have hle : v ≤ d.mv.toNat := by
-                          have hb : ¬d.mv.toNat < (BitVec.ofNat 64 v).toNat := by assumption
-                          unfold dimacsBound at hv
-                          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hb
-                          omega
+                          unfold dimacsBound at hv; grind (instances := 0)
                         have hc : (1 ≤ v && v ≤ d.mv.toNat) = true := by simp [hv1, hle]
                         rw [hc] at hQ
                         have hl1 : mkLit (v - 1) false < 2 * d.mv.toNat := by simp [mkLit]; omega
@@ -155,8 +141,7 @@ theorem kissat_next_lit_wp (Γ : Env)
                             ((BitVec.ofNat 64 v - 1#64) <<<
                               ((BitVec.signExtend 64 1#32).toNat % 64)) ||| 1#64 =
                               BitVec.ofNat 64 (mkLit (v - 1) false) := by
-                          rw [show (BitVec.signExtend 64 1#32).toNat % 64 = 1 from rfl]
-                          exact bv_encode_neg_lit v hv1 hv
+                          simpa using bv_encode_neg_lit v hv1 hv
                         rw [← henc]
                         framecalc
           · ftactic =>
@@ -164,13 +149,8 @@ theorem kissat_next_lit_wp (Γ : Env)
                 cursor_lt_of_not_mod_le_nat hbound hjl (by assumption)
               have hsw : skipWsComments (bs.drop i0) = bs[j] :: bs.drop (j + 1) := by
                 rw [← hdrop, drop_eq_cons_of_lt hj_lt]
-              have hnb45 : bs[j] ≠ 45 := fun h => by
-                have h0 :
-                    (BitVec.ofInt 8
-                      (Int.ofBytes ((bs.drop j).take 1))).setWidth 64 = 45#64 := by
-                  rw [ofInt_ofBytes_take1 bs j hj_lt, u8_toBitVec_zext64, h]; rfl
-                exact (‹(BitVec.ofInt 8
-                  (Int.ofBytes ((bs.drop j).take 1))).setWidth 64 ≠ 45#64›) h0
+              have hnb45 : bs[j] ≠ 45 := by
+                have := ofInt_ofBytes_take1 bs j hj_lt; grind (instances := 0)
               c0_hcall hNat
               · refine ⟨{ d with cur := cnf_ptr + BitVec.ofNat 64 j },
                   cnf_ptr, bs, j, R, rfl, rfl, hbound, Nat.le_of_lt hj_lt,
@@ -194,11 +174,7 @@ theorem kissat_next_lit_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         have hv0 : v = 0 := by
-                          have hb : BitVec.ofNat 64 v = 0#64 := by assumption
-                          have ht := congrArg BitVec.toNat hb
-                          unfold dimacsBound at hv
-                          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
-                          simpa using ht
+                          unfold dimacsBound at hv; grind (instances := 0)
                         subst hv0
                         rw [nextLitPure_pos_zero hsw hnb45
                           (by rw [← drop_eq_cons_of_lt hj_lt]; exact hpn)] at hQ
@@ -207,13 +183,9 @@ theorem kissat_next_lit_wp (Γ : Env)
                         framecalc using hm1
                     · ftactic =>
                         have hgt : ¬(v ≤ d.mv.toNat) := by
-                          have hb : d.mv.toNat < (BitVec.ofNat 64 v).toNat := by assumption
-                          unfold dimacsBound at hv
-                          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hb
-                          omega
+                          unfold dimacsBound at hv; grind (instances := 0)
                         have hvne : v ≠ 0 := by
-                          have hb : BitVec.ofNat 64 v ≠ 0#64 := by assumption
-                          intro h; subst h; exact hb rfl
+                          unfold dimacsBound at hv; grind (instances := 0)
                         cases v with
                         | zero => exact absurd rfl hvne
                         | succ k =>
@@ -226,13 +198,9 @@ theorem kissat_next_lit_wp (Γ : Env)
                           framecalc using hm1
                     · ftactic =>
                         have hle : v ≤ d.mv.toNat := by
-                          have hb : ¬d.mv.toNat < (BitVec.ofNat 64 v).toNat := by assumption
-                          unfold dimacsBound at hv
-                          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hb
-                          omega
+                          unfold dimacsBound at hv; grind (instances := 0)
                         have hvne : v ≠ 0 := by
-                          have hb : BitVec.ofNat 64 v ≠ 0#64 := by assumption
-                          intro h; subst h; exact hb rfl
+                          unfold dimacsBound at hv; grind (instances := 0)
                         have hv1 : 1 ≤ v := by omega
                         cases v with
                         | zero => exact absurd rfl hvne
@@ -249,7 +217,6 @@ theorem kissat_next_lit_wp (Γ : Env)
                               (BitVec.ofNat 64 (k + 1) - 1#64) <<<
                                 ((BitVec.signExtend 64 1#32).toNat % 64) =
                                 BitVec.ofNat 64 (mkLit k true) := by
-                            rw [show (BitVec.signExtend 64 1#32).toNat % 64 = 1 from rfl]
                             simpa using bv_encode_pos_lit (k + 1) hv1 hv
                           rw [← henc]
                           framecalc

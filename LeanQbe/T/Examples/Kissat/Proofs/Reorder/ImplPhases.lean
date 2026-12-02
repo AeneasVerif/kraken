@@ -756,9 +756,7 @@ private theorem reorder_focus_relink_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         rw [← hF hp h h' hhp]
         dsimp only [ReorderFlatMemHdr, FullHdr.At]; framecalc
     · ftactic =>
-        have hn_pos : 0 < n.toNat := by
-          have hne : n ≠ 0#64 := by assumption
-          bv_omega
+        have hn_pos : 0 < n.toNat := by grind (instances := 0)
         refine wp_while_state (ts := [i64, i64, i64])
           (fun p : BitVec 64 × BitVec 64 × BitVec 64 × PUnit => p)
           (fun p => n.toNat - p.2.2.1.toNat)
@@ -839,9 +837,7 @@ private theorem reorder_focus_relink_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 ftactic =>
                   let h3 := (((h.set_q_first ((ws2[0]'(by omega)).setWidth 64))
                     |>.set_q_last ((ws2[((n - 1#64) * 4#64).toNat / 4]'(by
-                      have := bv64_sub1_toNat hn_pos
-                      have := bv64_mul4_div4 (x := n - 1#64) (by omega)
-                      omega)).setWidth 64))
+                      grind (instances := 0))).setWidth 64))
                     |>.set_q_cur_stamp n)
                   rename_i m_h3 hm_h3
                   refine wp_join_group (ts := [i64, i64])
@@ -1072,10 +1068,7 @@ public theorem reorder_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F : Reo
     · ftactic => exact ⟨wl2, wr2, hwl2, hwr2, hm2⟩
     · ftactic =>
         have hp_lt : p.toNat < h.arena_len.toNat := by assumption
-        have hp3_le : p.toNat + 3 ≤ h.arena_len.toNat := by
-          have h1 : ¬h.arena_len.toNat < (p.toNat + (3#64).toNat) % 2 ^ 64 := by assumption
-          have h3 : (3#64).toNat = 3 := rfl
-          rw [h3, Nat.mod_eq_of_lt (by omega)] at h1; omega
+        have hp3_le : p.toNat + 3 ≤ h.arena_len.toNat := by grind (instances := 0)
         refine wp_join_group (ts := [])
           (fun _ m3 => ReorderWInv hp h vs0 F R m3)
           (fun _ _ m3 ⟨wl3, wr3, hwl3, hwr3, hm3⟩ => by
@@ -1099,17 +1092,10 @@ public theorem reorder_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F : Reo
           · ftactic =>
               have hcl_eq : vs0.arena[(p.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
                   omega) = vs0.arena[p.toNat + 2]'(by omega) := by
-                congr 1; omega
+                congr 1; grind (instances := 0)
               have hcl_le : (vs0.arena[p.toNat + 2]'(by omega)).toNat ≤
                   h.arena_len.toNat - (p.toNat + 3) := by
-                have hc_clen :
-                    (vs0.arena[(p.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                      omega)).toNat % 2 ^ 64 ≤
-                      (2 ^ 64 - (p.toNat + (3#64).toNat) % 2 ^ 64 + h.arena_len.toNat) % 2 ^ 64 :=
-                  by assumption
-                have h3 : (3#64).toNat = 3 := rfl
-                have hlt := (vs0.arena[p.toNat + 2]'(by omega)).isLt
-                rw [hcl_eq, h3] at hc_clen; omega
+                grind (instances := 0)
               let clen := (vs0.arena[p.toNat + 2]'(by omega)).toNat
               have hcl_lt : clen < 2 ^ 32 := (vs0.arena[p.toNat + 2]'(by omega)).isLt
               refine wp_while_break_state
@@ -1153,11 +1139,7 @@ public theorem reorder_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F : Reo
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    have hci_lt : ci.toNat < clen := by
-                                      have h1 : ci.toNat <
-                                          (vs0.arena[(p.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                            2 ^ 64 / 4]'(by omega)).toNat % 2 ^ 64 := by assumption
-                                      rw [hcl_eq] at h1; omega
+                                    have hci_lt : ci.toNat < clen := by grind (instances := 0)
                                     have hci_lt32 : ci.toNat < 2 ^ 32 := by omega
                                     refine wp_join_group (ts := [])
                                       (fun _ mw' => ReorderWInv hp h vs0 F R mw')
@@ -1215,11 +1197,7 @@ public theorem reorder_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F : Reo
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hci_lt : ci.toNat < clen := by
-                        have h1 : ci.toNat <
-                            (vs0.arena[(p.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                              omega)).toNat % 2 ^ 64 := by assumption
-                        rw [hcl_eq] at h1; omega
+                      have hci_lt : ci.toNat < clen := by grind (instances := 0)
                       have hci_lt32 : ci.toNat < 2 ^ 32 := by omega
                       refine wp_join_group (ts := [Ty.bool, i64])
                         (fun _ ms' => m2 = ms')

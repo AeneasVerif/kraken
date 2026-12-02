@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Grind
 
 /-!
 # FrameCalc WP Proof of `kissat_new_clause` (`Proofs.Clause.kissat_new_clause`)
@@ -34,6 +35,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
 open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
@@ -123,9 +125,7 @@ public theorem kissat_new_clause_wp_framed
           · ftactic =>
               have hsz_lt3 : sz.toNat < 3 := by assumption
               have hsz_ne2 : sz ≠ 2#32 := by assumption
-              have hsz_lt2 : sz.toNat < 2 := by
-                have : sz.toNat ≠ 2 := fun h2 => hsz_ne2 (BitVec.eq_of_toNat_eq (by simpa using h2))
-                omega
+              have hsz_lt2 : sz.toNat < 2 := by c0_grind
               sym =>
                 fsteps_nogrp
                 ftactic => exact hRet_lt2 hsz_lt2 (by simpa only [FullHdr.At, sep_assoc] using hm_b)
@@ -159,8 +159,7 @@ public theorem kissat_new_clause_wp_framed
                 simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
                 intro heq; exact hnd.1 (by simp [heq])
             have hne_ab_nat : (vs.tmp_lits[0]?.getD 0#32).toNat ≠
-                (vs.tmp_lits[1]?.getD 0#32).toNat :=
-              fun heq => hne_ab (BitVec.toNat_inj.mp heq)
+                (vs.tmp_lits[1]?.getD 0#32).toNat := by c0_grind
             have hm_al : (Eq (h.At hp) ⋆ ArrSet h newClauseArrs vs ⋆ F hp h ⋆ R) m := by
               simpa only [FullHdr.At, sep_assoc] using hm_b
             c0_hcall hAlloc
@@ -174,11 +173,7 @@ public theorem kissat_new_clause_wp_framed
                   have hid : newClauseLargeHdr h h.arena_len h.wlen h.wusable h.first_reducible
                       h.num_irred h.num_redundant = h := by cases h; rfl
                   have hne_oom : (0xFFFFFFFF#64 : BitVec 64) ≠ h.arena_len := by
-                    intro he
-                    have := hok.arena_len_le
-                    rw [← he] at this
-                    have hff : (0xFFFFFFFF#64 : BitVec 64).toNat = 4294967295 := rfl
-                    omega
+                    have := hok.arena_len_le; c0_grind
                   have hpost_oom : NewClauseLargePost F_cur h h vs vs sz 0xFFFFFFFF#64 :=
                     ⟨Or.inl rfl, hok, fun _ _ => rfl, rfl, rfl,
                       fun _ hr => ⟨hr, rfl, rfl⟩, fun hnd => hnd, fun hc => absurd hc hne_oom⟩
@@ -194,18 +189,9 @@ public theorem kissat_new_clause_wp_framed
               let h1 := h.set_arena_len alen1
               let vs1 := { vs with arena := ar1 }
               have hal1_nat : alen1.toNat = h.arena_len.toNat + 3 + sz.toNat := by
-                have h3n : (3#64 : BitVec 64).toNat = 3 := rfl
-                have hsz64 : (BitVec.setWidth 64 sz).toNat = sz.toNat := by
-                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-                dsimp only [alen1]
-                rw [BitVec.toNat_add, BitVec.toNat_add, h3n, hsz64,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+                dsimp only [alen1]; c0_grind
               have hne_cref : h.arena_len ≠ 0xFFFFFFFF#64 := by
-                intro he
-                have := hok.arena_len_le
-                rw [he] at this
-                have hff : (0xFFFFFFFF#64 : BitVec 64).toNat = 4294967295 := rfl
-                omega
+                have := hok.arena_len_le; c0_grind
               have hm1_b : (Eq (h1.toBytes.At hp) ⋆
                   (ArrSet h1 newClauseArrs vs1 ⋆ F hp h1 ⋆ R)) m1 := by
                 simpa only [FullHdr.At, sep_assoc] using hm1
@@ -346,13 +332,14 @@ public theorem kissat_new_clause_wp_framed
                       intro r hr
                       rw [hal1_nat, happ.1, List.mem_append]
                       exact Or.inl hr
+                    have hcr_eq : (BitVec.setWidth 32 h.arena_len).toNat = h.arena_len.toNat := by
+                      c0_grind
                     have hcr_mem : (BitVec.setWidth 32 h.arena_len).toNat ∈
                         arenaClauseRefs ar' alen1.toNat := by
-                      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega), hal1_nat, happ.1,
-                        List.mem_append]
+                      rw [hcr_eq, hal1_nat, happ.1, List.mem_append]
                       exact Or.inr (List.mem_singleton_self _)
                     have hcr_32_lt : (BitVec.setWidth 32 h.arena_len).toNat < 2147483648 := by
-                      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; omega
+                      c0_grind
                     have hcv_29 : h.cur_vars.toNat < 2 ^ 29 := by have := hok.cur_vars_le; omega
                     have hwb_lg := bv32_tag_large_props (l := vs.tmp_lits[1]?.getD 0#32)
                       (by omega)

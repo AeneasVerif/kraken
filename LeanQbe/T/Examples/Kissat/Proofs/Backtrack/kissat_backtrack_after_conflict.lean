@@ -527,10 +527,7 @@ private theorem bt_ac_back_lt_branch (Γ : Env)
   let h1p := h.set_probing 1#64
   let sn1p : BtSnap := { sn0 with h := h1p }
   have hcl_pos : 1 ≤ h.cur_level.toNat := by omega
-  have hback_nat : (h.cur_level - 1#64).toNat = h.cur_level.toNat - 1 := by
-    have h1 : (1#64).toNat ≤ h.cur_level.toNat := by simpa using hcl_pos
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr h1)]
-    rfl
+  have hback_nat : (h.cur_level - 1#64).toNat = h.cur_level.toNat - 1 := by grind
   have hback_lt_cl : (h.cur_level - 1#64).toNat < h.cur_level.toNat := by omega
   have hInv1p : Inv sn1p := hInv_prob sn0 1#64 hInv0
   have hm1' : (BacktrackMem p h1p vals ptgt pbst fl lvl rsns trl tpos qs ftrl hp ps sc ⋆
@@ -969,10 +966,7 @@ public theorem kissat_backtrack_after_conflict_wp (Γ : Env)
     rw [Std.ExtHashMap.emp_sep R] at hm'
     have hlt_cl : target_lvl.toNat < h.cur_level.toNat := Nat.lt_of_not_le hc
     have hcl_pos : 1 ≤ h.cur_level.toNat := by omega
-    have hback_lt_cl : (h.cur_level - 1#64).toNat < h.cur_level.toNat := by
-      have h1 : (1#64).toNat ≤ h.cur_level.toNat := by simpa using hcl_pos
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr h1)]
-      show h.cur_level.toNat - 1 < h.cur_level.toNat; omega
+    have hback_lt_cl : (h.cur_level - 1#64).toNat < h.cur_level.toNat := by grind
     have hpost' : BacktrackPost h vals ptgt pbst lvl rsns trl tpos ftrl hp ps target_lvl
         sn'.h.heap_len sn'.h.unassigned sn'.h.q_search_idx sn'.h.q_search_stamp sn'.h.trail_end
         sn'.h.propagated sn'.vals sn'.ptgt sn'.pbst sn'.lvl sn'.rsns sn'.trl sn'.tpos

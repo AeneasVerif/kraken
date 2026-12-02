@@ -23,8 +23,8 @@ and procedures of `AttestToy`, with real machine code for the host architecture.
    procedure), unpinned semantics (another family), production pins absent, no pin for the
    host, `proc.fn ∉ real.exports`, out-of-domain input (default and custom domain), wrong
    architecture, image that is not a `CodeImage.ofNat` literal.
-8. Pin spoofing: this file declares its own constants named `LeanQbe.T.Amd64.Native.pinnedSem`
-   and `LeanQbe.T.Arm64.Native.pinnedSem`. They pass every other gate, and the production
+8. Pin spoofing: this file declares its own constants named `LeanQbe.T.Amd64.Native.byteSem`
+   and `LeanQbe.T.Arm64.Native.byteSem`. They pass every other gate, and the production
    `runAttested` rejects them because they do not come from the pinning modules.
 
 The genuine pinned constants are covered by `AttestPinX64Test` and `AttestPinArm64Test`.
@@ -227,9 +227,10 @@ run_meta do
     run (mkConst ``toyOtherUnitProc) trap one
   expectReject "not a realization" "not defeq to expected type" <| run lenP lenP one
   expectReject "not a procedure" "expected type invalid" <| run trap trap one
-  -- Unpinned semantics: a pin table naming another family.
-  expectReject "unpinned (other family)" "not defeq to expected type" <|
-    runAttestedWith (fun _ => some ``otherSemOf) lenP trap one
+  -- Unpinned semantics: a pin table naming another semantics.
+  expectReject "unpinned (other semantics)" "not defeq to expected type" <|
+    runAttestedWith (fun a => some (match a with
+      | .x86_64 => ``otherSemX64 | .aarch64 => ``otherSemArm64)) lenP trap one
   -- The production pins do not exist in this environment yet (section 8 declares fakes).
   expectReject "production runAttested, pins absent" "is not the constant defined in module" <|
     runAttested lenP trap one
@@ -244,7 +245,9 @@ run_meta do
     run (mkConst ``toyEvenProc) trap one
   -- Wrong architecture: a realization whose image is for the other architecture.
   expectReject "wrong arch" "not for the host architecture" <|
-    run lenP (nonHost ``trapX64 ``trapArm64) one
+    runAttestedWith (fun a => some (match a with
+      | .x86_64 => ``toySemArm64 | .aarch64 => ``toySemX64))
+      lenP (nonHost ``trapX64 ``trapArm64) one
   -- Image whose text is not `decodeByteArray` of a literal.
   expectReject "raw image" "not `decodeByteArray` of a literal" <|
     run lenP (host ``rawX64 ``rawArm64) one
@@ -255,18 +258,18 @@ run_meta do
 
 /-! ## 8. Pin Spoofing -/
 
-/-- The attack: a caller-declared constant with the NAME of the x86-64 pinned family. -/
-public def _root_.LeanQbe.T.Amd64.Native.pinnedSem : CodeImage → NativeSem := toySemOf
+/-- The attack: a caller-declared constant with the NAME of the x86-64 pinned `byteSem`. -/
+public def _root_.LeanQbe.T.Amd64.Native.byteSem : NativeSem := toySemX64
 
 /-- The same for AArch64. -/
-public def _root_.LeanQbe.T.Arm64.Native.pinnedSem : CodeImage → NativeSem := toySemOf
+public def _root_.LeanQbe.T.Arm64.Native.byteSem : NativeSem := toySemArm64
 
 open Lean Meta Elab LeanQbe.Native in
 run_meta do
   let lenP := mkConst ``toyLenProc
   let one := #[bytes [1, 2, 3]]
-  unless (pinnedSems .x86_64).1 == ``LeanQbe.T.Amd64.Native.pinnedSem &&
-      (pinnedSems .aarch64).1 == ``LeanQbe.T.Arm64.Native.pinnedSem do
+  unless (pinnedSems .x86_64).1 == ``LeanQbe.T.Amd64.Native.byteSem &&
+      (pinnedSems .aarch64).1 == ``LeanQbe.T.Arm64.Native.byteSem do
     throwError "the spoofed constants do not have the pinned names"
   -- The fakes pass every OTHER gate: pinned by name alone they would run and mint.
   let (resSpoof, _) ← runAttestedWith (fun a => some (pinnedSems a).1) lenP

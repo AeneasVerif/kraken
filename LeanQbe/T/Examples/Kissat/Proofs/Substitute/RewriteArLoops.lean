@@ -209,16 +209,8 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                   obtain ⟨rfl, rfl, rfl⟩ := h5_eq4 ⟨ht, hnsz2⟩
                   obtain ⟨hp3_lt4, hp4_lt4, hent_bin⟩ := ra_addbin_prep ho hp_ref hng hsz_eq harl3
                     (vs5 := vs4) rfl rfl (by rw [← hnsz2]; exact hent3 ht)
-                  have hp3_toNat : (p + 3#64).toNat = p.toNat + 3 := by
-                    rw [BitVec.toNat_add, show (3#64 : BitVec 64).toNat = 3 from rfl,
-                      Nat.mod_eq_of_lt (by rw [hac_out] at hale_o; omega)]
-                  have hp4_toNat : (p + 4#64).toNat = p.toNat + 4 := by
-                    rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                      Nat.mod_eq_of_lt (by rw [hac_out] at hale_o; omega)]
-                  have hp3_div : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 := by
-                    rw [bv64_mul4_div4 _ (by rw [hp3_toNat, hac_out] at *; omega), hp3_toNat]
-                  have hp4_div : ((p + 4#64) * 4#64).toNat / 4 = p.toNat + 4 := by
-                    rw [bv64_mul4_div4 _ (by rw [hp4_toNat, hac_out] at *; omega), hp4_toNat]
+                  have hp3_div : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 := by grind
+                  have hp4_div : ((p + 4#64) * 4#64).toNat / 4 = p.toNat + 4 := by grind
                   have hp3_ar' : ((p + 3#64) * 4#64).toNat / 4 < vs4.arena.length := by
                     rw [hp3_div]; exact hp3_lt4
                   have hp4_ar' : ((p + 4#64) * 4#64).toNat / 4 < vs4.arena.length := by
@@ -292,11 +284,7 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                   have hnsz1 : nsz.toNat = 1 := by rw [hnsz1_bv]; rfl
                   obtain ⟨hp3_lt4, hlit_lt4, hent_u⟩ := ra_addunit_prep ho hd4 hp_ref hng hsz_eq
                     harl3 rfl har3_lt (by rw [← hnsz1]; exact hent3 ht)
-                  have hp3_toNat : (p + 3#64).toNat = p.toNat + 3 := by
-                    rw [BitVec.toNat_add, show (3#64 : BitVec 64).toNat = 3 from rfl,
-                      Nat.mod_eq_of_lt (by rw [hac_out] at hale_o; omega)]
-                  have hp3_div : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 := by
-                    rw [bv64_mul4_div4 _ (by rw [hp3_toNat, hac_out] at *; omega), hp3_toNat]
+                  have hp3_div : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 := by grind
                   have hp3_ar' : ((p + 3#64) * 4#64).toNat / 4 < vs4.arena.length := by
                     rw [hp3_div]; exact hp3_lt4
                   have hm4_ld := hm4_open
@@ -472,16 +460,8 @@ public theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                 -- nsz < sz: shrink in place
                 rename_i pk1 pk1_h _ _ m4a pk2 pk2_h _ hm4a_raw
                 have hnsz_lt : nsz.toNat < sz.toNat := by assumption
-                have hp2_toNat : (p + 2#64).toNat = p.toNat + 2 := by
-                  rw [BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl,
-                    Nat.mod_eq_of_lt (by rw [hac_out] at hale_o; omega)]
-                have hp1_toNat : (p + 1#64).toNat = p.toNat + 1 := by
-                  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by rw [hac_out] at hale_o; omega)]
-                have hp2_div : ((p + 2#64) * 4#64).toNat / 4 = p.toNat + 2 := by
-                  rw [bv64_mul4_div4 _ (by rw [hp2_toNat, hac_out] at *; omega), hp2_toNat]
-                have hp1_div : ((p + 1#64) * 4#64).toNat / 4 = p.toNat + 1 := by
-                  rw [bv64_mul4_div4 _ (by rw [hp1_toNat, hac_out] at *; omega), hp1_toNat]
+                have hp2_div : ((p + 2#64) * 4#64).toNat / 4 = p.toNat + 2 := by grind
+                have hp1_div : ((p + 1#64) * 4#64).toNat / 4 = p.toNat + 1 := by grind
                 let ar4a := (vs3.arena.set (p.toNat + 2) nsz).set (p.toNat + 1) 2#32
                 have hpk2_eq : pk2 = ar4a := by
                   dsimp only [ar4a]; rw [pk2_h, pk1_h, hp2_div, hp1_div]
@@ -507,21 +487,9 @@ public theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                       have hshrk_z : (hdr &&& 0x00800000#32) = 0#32 := by assumption
                       have hp_div : (p * 4#64).toNat / 4 = p.toNat :=
                         bv64_mul4_div4 p (by rw [hac_out] at hale_o; omega)
-                      have hlast_toNat :
-                          (p + 3#64 + BitVec.setWidth 64 sz - 1#64).toNat =
-                          p.toNat + 3 + sz.toNat - 1 := by
-                        have h1 := ra_off3_toNat (p := p) (k := sz)
-                          (by rw [hac_out] at hale_o; rw [hsz_eq] at *; omega)
-                        rw [BitVec.toNat_sub, h1, show (1#64 : BitVec 64).toNat = 1 from rfl]
-                        have hbd : p.toNat + 3 + sz.toNat < 2 ^ 64 := by
-                          rw [hac_out] at hale_o; rw [hsz_eq] at *; omega
-                        omega
                       have hlast_div :
                           ((p + 3#64 + BitVec.setWidth 64 sz - 1#64) * 4#64).toNat / 4 =
-                          p.toNat + 3 + sz.toNat - 1 := by
-                        rw [bv64_mul4_div4 _ (by
-                          rw [hlast_toNat, hac_out] at *; rw [hsz_eq] at *; omega),
-                          hlast_toNat]
+                          p.toNat + 3 + sz.toNat - 1 := by grind
                       let ar4b := (ar4a.set p.toNat (hdr ||| 0x00800000#32)).set
                         (p.toNat + 3 + sz.toNat - 1) 0xFFFFFFFF#32
                       have hpk4_eq : pk4 = ar4b := by
@@ -702,11 +670,8 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
           obtain ⟨hp3k_lt, hl_lt_lm, hc3'⟩ := ra_clear3_step ho.hb hbrk hc3 hk3_lt hp_blk
           have hk3_1 : (k3 + 1).toNat = k3.toNat + 1 :=
             ra_bv32_add1_toNat (by have := sz.isLt; omega)
-          have hoff3 : (p + 3#64 + BitVec.setWidth 64 k3).toNat = p.toNat + 3 + k3.toNat :=
-            ra_off3_toNat (by rw [hac_out] at hp_blk; omega)
           have hoff3_div : ((p + 3#64 + BitVec.setWidth 64 k3) * 4#64).toNat / 4 =
-              p.toNat + 3 + k3.toNat := by
-            rw [bv64_mul4_div4 _ (by rw [hoff3, hac_out] at *; omega), hoff3]
+              p.toNat + 3 + k3.toNat := by grind
           have hoff3_ar' :
               ((p + 3#64 + BitVec.setWidth 64 k3) * 4#64).toNat / 4 < vs3.arena.length := by
             rw [hoff3_div]; exact hp3k_lt
@@ -714,10 +679,7 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
           have hl3_eq : vs3.arena[p.toNat + 3 + k3.toNat]?.getD 0#32 = l3 := by
             dsimp only [l3]; rw [getElem_congr_idx _ _ hoff3_div,
               List.getElem?_eq_getElem hp3k_lt, Option.getD_some]
-          have hl3_64 : (BitVec.setWidth 64 l3).toNat = l3.toNat := by
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := l3.isLt; omega)]
-          have hl3_lt_lm : (BitVec.setWidth 64 l3).toNat < vs3.lit_mark.length := by
-            rw [hl3_64, ← hl3_eq]; exact hl_lt_lm
+          have hl3_lt_lm : (BitVec.setWidth 64 l3).toNat < vs3.lit_mark.length := by grind
           sym =>
             fsteps_nogrp
             · ftactic => rw [hk3_1]; omega
@@ -762,11 +724,8 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
             ra_bv32_add1_toNat (by have := sz.isLt; omega)
           have hnsz1 : (nsz + 1).toNat = nsz.toNat + 1 :=
             ra_bv32_add1_toNat (by have := sz.isLt; omega)
-          have hoff3 : (p + 3#64 + BitVec.setWidth 64 k).toNat = p.toNat + 3 + k.toNat :=
-            ra_off3_toNat (by rw [hac_out] at hp_blk; omega)
           have hoff3_div : ((p + 3#64 + BitVec.setWidth 64 k) * 4#64).toNat / 4 =
-              p.toNat + 3 + k.toNat := by
-            rw [bv64_mul4_div4 _ (by rw [hoff3, hac_out] at *; omega), hoff3]
+              p.toNat + 3 + k.toNat := by grind
           have hoff3_ar' :
               ((p + 3#64 + BitVec.setWidth 64 k) * 4#64).toNat / 4 < vs2.arena.length := by
             rw [hoff3_div]; exact hp3k_lt
@@ -776,10 +735,7 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
               List.getElem?_eq_getElem hp3k_lt, Option.getD_some]
           have hl2_orig : vs2.arena[p.toNat + 3 + k.toNat]? = some l2 := by
             dsimp only [l2]; rw [getElem_congr_idx _ _ hoff3_div, List.getElem?_eq_getElem hp3k_lt]
-          have hl2_64 : (BitVec.setWidth 64 l2).toNat = l2.toNat := by
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := l2.isLt; omega)]
-          have hl2_div : (BitVec.setWidth 64 l2 * 4#64).toNat / 4 = l2.toNat := by
-            rw [bv64_mul4_div4 _ (by have := l2.isLt; rw [hl2_64]; omega), hl2_64]
+          have hl2_div : (BitVec.setWidth 64 l2 * 4#64).toNat / 4 = l2.toNat := by grind
           have hl2_rp' : (BitVec.setWidth 64 l2 * 4#64).toNat / 4 < vs2.repr.length := by
             rw [hl2_div, ← hl2_eq]; exact hl2_rp
           let rl2 := vs2.repr[(BitVec.setWidth 64 l2 * 4#64).toNat / 4]'hl2_rp'
@@ -790,22 +746,17 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
             rw [← hrl2_eq, ← hl2_eq]; exact hrl2_lt
           have hrl2_eqv' : LitEquiv (cnfOfClauses F_cur) l2.toNat rl2.toNat := by
             rw [← hrl2_eq, ← hl2_eq]; exact hrl2_eqv
-          have hneg_64 : (BitVec.setWidth 64 (rl2 ^^^ 1#32)).toNat = (rl2 ^^^ 1#32).toNat := by
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := (rl2 ^^^ 1#32).isLt; omega)]
+          have hneg_64 : (BitVec.setWidth 64 (rl2 ^^^ 1#32)).toNat = (rl2 ^^^ 1#32).toNat :=
+            FC.bv32_setWidth64_toNat _
           have hneg_lm' : (BitVec.setWidth 64 (rl2 ^^^ 1#32)).toNat < vs2.lit_mark.length := by
             rw [hneg_64, ← hrl2_eq, ← hl2_eq]; exact hneg_lt_lm
-          have hrl2_64 : (BitVec.setWidth 64 rl2).toNat = rl2.toNat := by
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := rl2.isLt; omega)]
+          have hrl2_64 : (BitVec.setWidth 64 rl2).toNat = rl2.toNat := FC.bv32_setWidth64_toNat rl2
           have hrl2_lm' : (BitVec.setWidth 64 rl2).toNat < vs2.lit_mark.length := by
             rw [hrl2_64, ← hrl2_eq, ← hl2_eq]; exact hrl2_lt_lm
           have hrl2_at : vs2.repr[l2.toNat]'(by rw [← hl2_eq]; exact hl2_rp) = rl2 := by
             dsimp only [rl2]; exact (getElem_congr_idx _ _ hl2_div).symm
           have hidx_ar : (p.toNat + 3 + k.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-              p.toNat + 3 + k.toNat := by
-            have hbd : p.toNat + 3 + k.toNat < 2 ^ 64 := by rw [hac_out] at hp_blk; omega
-            rw [Nat.mod_eq_of_lt hbd, show (4 % 2 ^ 64 : Nat) = 4 from rfl,
-              Nat.mod_eq_of_lt (by rw [hac_out] at hp_blk; omega),
-              Nat.mul_div_cancel _ (by omega)]
+              p.toNat + 3 + k.toNat := by grind
           have hl2_at :
               vs2.arena[(p.toNat + 3 + k.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
                 rw [hidx_ar]; exact hp3k_lt) = l2 := by
@@ -880,13 +831,9 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
                         rw [List.getElem?_eq_getElem (by rw [← hrl2_64]; exact hrl2_lm'),
                           Option.getD_some]
                         exact hc_z8
-                      have hoff_n : (p + 3#64 + BitVec.setWidth 64 nsz).toNat =
-                          p.toNat + 3 + nsz.toNat :=
-                        ra_off3_toNat (by rw [hac_out] at hp_blk; omega)
                       have hoff_n_div :
                           ((p + 3#64 + BitVec.setWidth 64 nsz) * 4#64).toNat / 4 =
-                          p.toNat + 3 + nsz.toNat := by
-                        rw [bv64_mul4_div4 _ (by rw [hoff_n, hac_out] at *; omega), hoff_n]
+                          p.toNat + 3 + nsz.toNat := by grind
                       have harl2 : vs2.arena.length = h_out.arena_cap.toNat :=
                         hi.core.len .arena (by decide)
                       have hoff_n_ar' :

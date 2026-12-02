@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
 
@@ -56,15 +57,10 @@ private structure Zt1Fill (n : Nat) (v : BitVec 32) where
   hall : ∀ j < k.toNat, xs[j]? = some v
 
 private theorem zt1Fill_step {n : Nat} {v : BitVec 32} (st : Zt1Fill n v)
-    (hlt : st.k.toNat < n) (hn : n < 2 ^ 64) :
+    (hlt : st.k.toNat < n) (_hn : n < 2 ^ 64) :
     (st.k + 1#64).toNat ≤ n ∧ (st.xs.set st.k.toNat v).length = n ∧
       ∀ j < (st.k + 1#64).toNat, (st.xs.set st.k.toNat v)[j]? = some v := by
-  have hk1 : (st.k + 1#64).toNat = st.k.toNat + 1 := by bv_omega
-  refine ⟨by omega, by simp [st.hxs], fun j hj => ?_⟩
-  rw [hk1] at hj
-  by_cases hje : j = st.k.toNat
-  · subst hje; exact List.getElem?_set_self (by rw [st.hxs]; exact hlt)
-  · rw [List.getElem?_set_ne (Ne.symm hje)]; exact st.hall j (by omega)
+  have := st.hxs; have := st.hall; grind
 
 private theorem zt1Fill_done {n : Nat} {v : BitVec 32} (st : Zt1Fill n v) (heq : st.k.toNat = n) :
     st.xs = List.replicate n v :=
@@ -96,29 +92,18 @@ public theorem kissat_zero_tables_part1_wp (Γ : Env) :
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hilt : st.i.toNat < 2 * mx := by
-                have hc' : st.i.toNat < (h.max_vars <<< OfNat.ofNat 1).toNat := by bv_omega
-                rwa [hnlits, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega : 2 * mx < 2 ^ 64)] at hc'
+              have hilt : st.i.toNat < 2 * mx := by grind
               have hi1 : (st.i + 1#64).toNat = st.i.toNat + 1 := by bv_omega
-              have hshl1 : (st.i <<< (1 : Nat)).toNat = 2 * st.i.toNat := by
-                rw [bv64_shl_eq 1 (by omega), BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega : 2 * st.i.toNat < 2 ^ 64)]
-              have hshl1_add : (st.i <<< (1 : Nat) + 1#64).toNat = 2 * st.i.toNat + 1 := by
-                rw [BitVec.toNat_add, hshl1, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+              have hshl1 : (st.i <<< (1 : Nat)).toNat = 2 * st.i.toNat := by grind
+              have hshl1_add : (st.i <<< (1 : Nat) + 1#64).toNat = 2 * st.i.toNat + 1 := by grind
               rcases st.hlen with ⟨hv, hwv, hlm, hwvc', hr, htk, htr⟩
               dsimp only [zt1L1Mem] at hm1
               have h1 := lt_of_lt_of_eq hilt hv.symm; have h2 := lt_of_lt_of_eq hilt hwv.symm
               have h3 := lt_of_lt_of_eq hilt hlm.symm
               have h4 : (st.i <<< (((1#32 : BitVec 32).signExtend 64).toNat % 64)).toNat <
-                  st.wvec.length := by
-                rw [hwvc', show (((1#32 : BitVec 32).signExtend 64).toNat % 64) = 1 from rfl, hshl1]
-                omega
+                  st.wvec.length := by grind
               have h5 : (st.i <<< (((1#32 : BitVec 32).signExtend 64).toNat % 64) + 1#64).toNat <
-                  st.wvec.length := by
-                rw [hwvc', show (((1#32 : BitVec 32).signExtend 64).toNat % 64) = 1 from rfl,
-                  hshl1_add]
-                omega
+                  st.wvec.length := by grind
               have h6 := lt_of_lt_of_eq hilt hr.symm; have h7 := lt_of_lt_of_eq hilt htk.symm
               have h8 := lt_of_lt_of_eq hilt htr.symm
               have hl1 : st.vals.length ≤ 2 ^ 61 := by omega
@@ -140,29 +125,10 @@ public theorem kissat_zero_tables_part1_wp (Γ : Env) :
                     ⟨by simp [hv], by simp [hwv], by simp [hlm], by simp [hwvc'], by simp [hr],
                       by simp [htk], by simp [htr]⟩, fun j hj => ?_⟩
                     _ (by rw [hi1]; omega) trivial ?_
-                  · rw [hi1] at hj
-                    by_cases hje : j = st.i.toNat
-                    · subst hje
-                      refine ⟨List.getElem?_set_self (by omega), List.getElem?_set_self (by omega),
-                        List.getElem?_set_self (by omega),
-                        by rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)],
-                        List.getElem?_set_self (by rw [List.length_set]; omega), ?_,
-                        List.getElem?_set_self (by omega), List.getElem?_set_self (by omega)⟩
-                      rw [List.getElem?_set_self (by omega)]; congr 1
-                    · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩ := st.hall j (by omega)
-                      simp only [List.getElem?_set_ne (Ne.symm hje),
-                        List.getElem?_set_ne (by omega : 2 * st.i.toNat + 1 ≠ 2 * j),
-                        List.getElem?_set_ne (by omega : 2 * st.i.toNat ≠ 2 * j),
-                        List.getElem?_set_ne (by omega : 2 * st.i.toNat + 1 ≠ 2 * j + 1),
-                        List.getElem?_set_ne (by omega : 2 * st.i.toNat ≠ 2 * j + 1)]
-                      exact ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩
+                  · have := st.hall j; grind
                   · dsimp only [zt1L1Mem]; first | exact ‹_› | framecalc
           · ftactic =>
-              have hieq : st.i.toNat = 2 * mx := by
-                have hc' : ¬ st.i.toNat < (h.max_vars <<< OfNat.ofNat 1).toNat := by bv_omega
-                rw [hnlits, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega : 2 * mx < 2 ^ 64)] at hc'
-                have := st.hi; omega
+              have hieq : st.i.toNat = 2 * mx := by have := st.hi; grind
               have hall' := st.hall; rw [hieq] at hall'
               rcases st.hlen with ⟨hv, hwv, hlm, hwvc', hr, htk, htr⟩
               have hvals_e := list_eq_replicate_of_forall hv fun j hj => (hall' j hj).1
@@ -212,11 +178,7 @@ public theorem kissat_zero_tables_part1_wp (Γ : Env) :
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                have hkt : st2.k.toNat < 2 * md := by
-                                  have hc' : st2.k.toNat < (h.min_depth <<< OfNat.ofNat 1).toNat :=
-                                    by bv_omega
-                                  rwa [hmcnt, BitVec.toNat_ofNat,
-                                    Nat.mod_eq_of_lt (by omega : 2 * md < 2 ^ 64)] at hc'
+                                have hkt : st2.k.toNat < 2 * md := by grind
                                 have hstep := zt1Fill_step st2 hkt (by omega)
                                 have hkl := lt_of_lt_of_eq hkt st2.hxs.symm
                                 have hlen : st2.xs.length ≤ 2 ^ 61 := by rw [st2.hxs]; omega
@@ -229,12 +191,7 @@ public theorem kissat_zero_tables_part1_wp (Γ : Env) :
                                     trivial (by
                                       dsimp only [R2, R0] at *; first | exact ‹_› | framecalc)
                             · ftactic =>
-                            have hkeq : st2.k.toNat = 2 * md := by
-                              have hc' : ¬ st2.k.toNat < (h.min_depth <<< OfNat.ofNat 1).toNat := by
-                                bv_omega
-                              rw [hmcnt, BitVec.toNat_ofNat,
-                                Nat.mod_eq_of_lt (by omega : 2 * md < 2 ^ 64)] at hc'
-                              have := st2.hk; omega
+                            have hkeq : st2.k.toNat = 2 * md := by have := st2.hk; grind
                             rw [zt1Fill_done st2 hkeq] at hm2
                             let R3 := array (t := i32) h.watch_stk wstk' ⋆
                               array (t := i32) h.min_stk (List.replicate (2 * md) 0#32) ⋆
@@ -266,9 +223,7 @@ public theorem kissat_zero_tables_part1_wp (Γ : Env) :
                                           trivial (by dsimp only [R3, R0] at *
                                                       first | exact ‹_› | framecalc)
                                   · ftactic =>
-                                      have hkeq3 : st3.k.toNat = 64 := by
-                                        have hc' : ¬ st3.k.toNat < 64 := by bv_omega
-                                        have := st3.hk; omega
+                                      have hkeq3 : st3.k.toNat = 64 := by have := st3.hk; grind
                                       rw [zt1Fill_done st3 hkeq3] at hm3
                                       let R4 := array (t := i32) h.watch_stk wstk' ⋆
                                         array (t := i32) h.min_stk (List.replicate (2 * md) 0#32) ⋆
@@ -308,8 +263,7 @@ public theorem kissat_zero_tables_part1_wp (Γ : Env) :
                                                                   first | exact ‹_› | framecalc)
                                               · ftactic =>
                                                   have hkeq4 : st4.k.toNat = 16 := by
-                                                    have hc' : ¬ st4.k.toNat < 16 := by bv_omega
-                                                    have := st4.hk; omega
+                                                    have := st4.hk; grind
                                                   rw [zt1Fill_done st4 hkeq4] at hm4
                                                   sym => fsteps; ftactic =>
                                                     dsimp only [R4, R0] at *

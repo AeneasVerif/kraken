@@ -78,16 +78,10 @@ private theorem k1_prop_bin_confl_hyps {E : KittenSub} {P : (Nat → Bool) → P
     rw [hcid_eq, ← hbin_iff]; exact hblit_nb
   have hcid_nc : (w1 >>> (1 : BitVec 32)).toNat < ks1.nc.toNat := by rw [hcid_eq]; omega
   have hcid_ne : w1 >>> (1 : BitVec 32) ≠ 0xFFFFFFFF#32 := by
-    intro h; rw [h] at hcid_nc
-    have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
-    omega
+    have := (kittenInv_clauses_at hE hsi1.inv hsi1.mv_eq).nc_le
+    have := kittenSub_maxCl_bounds hE; grind
   have hprop1_le : (prop + 1#32).toNat ≤ ks1.trl_end.toNat := by
-    have := hsi1.inv.assign.trl_end_le
-    rw [hsi1.te_eq]
-    have hadd : (prop + 1#32).toNat = prop.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
-    omega
+    have := hsi1.inv.assign.trl_end_le; rw [hsi1.te_eq] at *; grind
   have hconfl := k1_prop_bin_confl hE hsi1.inv hsi1.mv_eq (by omega)
     (by rw [← hcid_eq]; exact hsz_eq) har_slot hbin_eq hnl_f1 hbv_f
   rw [← hcid_eq] at hconfl
@@ -175,9 +169,7 @@ private theorem k1_prop_l1_exit_hyps {E : KittenSub} {P : (Nat → Bool) → Pro
   have hnv_eq : ks1.nv = ksW.nv := hsi1.pres.nv.trans hsiW.pres.nv.symm
   rw [hsi1.te_eq] at hte_nv
   rw [hnv_eq] at hte_nv
-  have hadd : (prop + 1#32).toNat = prop.toNat + 1 := by
-    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hadd : (prop + 1#32).toNat = prop.toNat + 1 := by grind
   refine ⟨by rw [hsi1.te_eq, hadd]; omega, ?_⟩
   rw [hnv_eq, hadd]; omega
 
@@ -221,16 +213,10 @@ private theorem k1_prop_wl_idx {E : KittenSub} {ks1 : KittenState} {w1 : BitVec 
   have := kittenSub_maxCl_bounds hE
   have := hsh1.wnext_len
   have hwl_eq : ks1.wnext.length = ks1.wblit.length := hsh1.wnext_len.trans hsh1.wblit_len.symm
-  have hshl_w : (w1 <<< 1#32).toNat = 2 * w1.toNat := by
-    rw [show (w1 <<< 1#32) = w1 <<< (1 : Nat) from rfl, BitVec.toNat_shiftLeft,
-      Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by rw [hw0_nat]; omega)]
-    omega
-  have hshl_w1 : (w1 <<< 1#32 + 1#32).toNat = 2 * w1.toNat + 1 := by
-    rw [BitVec.toNat_add, hshl_w, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by rw [hw0_nat]; omega)]
+  have hshl_w : (w1 <<< 1#32).toNat = 2 * w1.toNat := by grind
+  have hshl_w1 : (w1 <<< 1#32 + 1#32).toNat = 2 * w1.toNat + 1 := by grind
   have hw_wl_ev : (w1 <<< 1#32).toNat < (kittenInterleave ks1.wnext ks1.wblit).length := by
-    rw [kittenInterleave_length hwl_eq, hshl_w, hw0_nat]
-    exact Nat.mul_lt_mul_of_pos_left hw0_len (by decide)
+    rw [kittenInterleave_length hwl_eq, hshl_w, hw0_nat]; omega
   have hw_wl_od : (w1 <<< 1#32 + 1#32).toNat < (kittenInterleave ks1.wnext ks1.wblit).length := by
     rw [kittenInterleave_length hwl_eq, hshl_w1, hw0_nat]; omega
   exact ⟨hwl_eq, hshl_w, hshl_w1, hw_wl_ev, hw_wl_od⟩

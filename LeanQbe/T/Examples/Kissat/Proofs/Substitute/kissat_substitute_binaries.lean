@@ -100,11 +100,6 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
               have hl_lt : l.toNat < 2 * h0.cur_vars.toNat := by rwa [hnlits] at hc_lt
               have hl_lt_o : l.toNat < 2 * h_out.cur_vars.toNat := by rw [hcv_out]; exact hl_lt
               have hl1 : (l + 1).toNat = l.toNat + 1 := bv64_add1_toNat (by omega)
-              have h2l_toNat : (l <<< (1 : Nat)).toNat = 2 * l.toNat :=
-                rb_u64_shl1_toNat l (by omega)
-              have h2l1_toNat : ((l <<< (1 : Nat)) + 1#64).toNat = 2 * l.toNat + 1 := by
-                rw [BitVec.toNat_add, h2l_toNat, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
               have h2l_lt : 2 * l.toNat < vs_out.watch_vec.length := by rw [hwvl_o, hmv_out]; omega
               have h2l1_lt : 2 * l.toNat + 1 < vs_out.watch_vec.length := by
                 rw [hwvl_o, hmv_out]; omega
@@ -117,12 +112,9 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
               have hbound : off + sz ≤ h_out.wlen.toNat := hwat_o.layout.bounds l.toNat hl_lt_o
               have hend_le : off + sz ≤ h_out.wcap.toNat := Nat.le_trans hbound ho.hb.dense.wlen_le
               have hend_lt : off + sz < 2 * 2 ^ 28 := by rw [hwc_out] at hend_le; omega
-              have h2l_div : ((l <<< (1 : Nat)) * 4#64).toNat / 4 = 2 * l.toNat := by
-                rw [BitVec.toNat_mul, h2l_toNat, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                  Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by omega)]
+              have h2l_div : ((l <<< (1 : Nat)) * 4#64).toNat / 4 = 2 * l.toNat := by grind
               have h2l1_div : (((l <<< (1 : Nat)) + 1#64) * 4#64).toNat / 4 = 2 * l.toNat + 1 := by
-                rw [BitVec.toNat_mul, h2l1_toNat, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                  Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by omega)]
+                grind
               have h2l_lt' : ((l <<< (1 : Nat)) * 4#64).toNat / 4 < vs_out.watch_vec.length := by
                 rw [h2l_div]; exact h2l_lt
               have h2l1_lt' :
@@ -149,8 +141,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                     have hsz_bv : sz_bv.toNat = sz := by
                       dsimp only [sz_bv]; rw [FC.bv32_setWidth64_toNat]
                       rw [getElem_congr_idx _ _ h2l1_div]; exact hsz_eq
-                    have hend_bv : (off_bv + sz_bv).toNat = off + sz := by
-                      rw [BitVec.toNat_add, hoff_bv, hsz_bv, Nat.mod_eq_of_lt (by omega)]
+                    have hend_bv : (off_bv + sz_bv).toNat = off + sz := by grind
                     clear hml
                     refine wp_loop_inv (ts := [i64, .bool, i64, i64])
                       (fun (pn, ovf, p, q, ()) m1 => ∃ h1 vs1,
@@ -194,19 +185,12 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                           obtain ⟨hp1_lt, cref, hcr_eq, hin_nb⟩ :=
                             rb_nonbin_step hin hp_lt hend_le hw0_eq hfl0
                           have hq1 : (q + 1#64).toNat = q.toNat + 1 := bv64_add1_toNat (by omega)
-                          have hq2 : (q + 2).toNat = q.toNat + 2 := by
-                            rw [BitVec.toNat_add, show (2 : BitVec 64).toNat = 2 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
-                          have hp2 : (p + 1 + 1).toNat = p.toNat + 2 := by
-                            rw [BitVec.toNat_add, hp1, show (1 : BitVec 64).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
+                          have hq2 : (q + 2).toNat = q.toNat + 2 := by grind
+                          have hp2 : (p + 1 + 1).toNat = p.toNat + 2 := by grind
                           have hq_div : (q * 4#64).toNat / 4 = q.toNat :=
                             bv64_mul4_div4 q (by omega)
-                          have hq1_div : ((q + 1#64) * 4#64).toNat / 4 = q.toNat + 1 := by
-                            rw [bv64_mul4_div4 _ (by rw [hq1]; omega), hq1]
-                          have hp1_div : ((p + 1#64) * 4#64).toNat / 4 = p.toNat + 1 := by
-                            have hp1' : (p + 1#64).toNat = p.toNat + 1 := hp1
-                            rw [bv64_mul4_div4 _ (by rw [hp1']; omega), hp1']
+                          have hq1_div : ((q + 1#64) * 4#64).toNat / 4 = q.toNat + 1 := by grind
+                          have hp1_div : ((p + 1#64) * 4#64).toNat / 4 = p.toNat + 1 := by grind
                           have hq_w : q.toNat < vs1.watch_stk.length := by rw [hwsl1]; omega
                           have hp1_w : p.toNat + 1 < vs1.watch_stk.length := by rw [hwsl1]; omega
                           have hcr_val : vs1.watch_stk[p.toNat + 1]'hp1_w = cref :=

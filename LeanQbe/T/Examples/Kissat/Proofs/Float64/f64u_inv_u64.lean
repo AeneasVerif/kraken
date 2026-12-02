@@ -102,17 +102,8 @@ public theorem f64u_inv_u64_wp (Γ : Env)
               · ftactic =>
                   have hgt52 : 52 < msb.toNat := by assumption
                   obtain ⟨hm0, hm1, hm2⟩ := inv_d_round_ne_zero hmsb_b.1 hmsb_b.2.1 hgt52
-                  have hshlt : (msb - 52#64).toNat < 64 := by
-                    have := hmsb_b.1
-                    rw [BitVec.toNat_sub, show (52#64 : BitVec 64).toNat = 52 from rfl]
-                    omega
-                  have hmod : (msb - 52#64).toNat % 64 = (msb - 52#64).toNat :=
-                    Nat.mod_eq_of_lt hshlt
-                  have hm0' : k >>> ((msb - 52#64).toNat % 64) ≠ 0#64 := by rw [hmod]; exact hm0
-                  have hm1' : k >>> ((msb - 52#64).toNat % 64) + 1#64 ≠ 0#64 := by
-                    rw [hmod]; exact hm1
-                  have hm2' : (k >>> ((msb - 52#64).toNat % 64) + 1#64) >>> 1 ≠ 0#64 := by
-                    rw [hmod]; exact hm2
+                  have hsh : (msb - 52).toNat % 64 = (msb - 52#64).toNat := by
+                    have := hmsb_b.1; grind (instances := 0)
                   refine wp_join_group (fun (msb', m', ()) m1 => m1 = m ∧ m' ≠ 0#64) ?_ ?_
                   · rintro _ ⟨msb', m', ⟨⟩⟩ m1 ⟨rfl, hm'0⟩
                     rw [Blocks.get_here]; dsimp only
@@ -138,14 +129,14 @@ public theorem f64u_inv_u64_wp (Γ : Env)
                               · intro _ _
                                 sym =>
                                   fsteps_nogrp
-                                  · ftactic => exact ⟨rfl, hm2'⟩
-                                  · ftactic => exact ⟨rfl, hm1'⟩
+                                  · ftactic => rw [hsh]; exact ⟨rfl, hm2⟩
+                                  · ftactic => rw [hsh]; exact ⟨rfl, hm1⟩
                         · sym =>
                             fsteps_nogrp
                             · ftactic => rfl
                             · ftactic => rfl
-                            · ftactic => exact ⟨rfl, hm0'⟩
-                            · ftactic => exact ⟨rfl, hm0'⟩
+                            · ftactic => rw [hsh]; exact ⟨rfl, hm0⟩
+                            · ftactic => rw [hsh]; exact ⟨rfl, hm0⟩
               · ftactic => exact ⟨rfl, hk0⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Float64

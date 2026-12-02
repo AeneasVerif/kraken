@@ -60,26 +60,6 @@ private theorem hdr_assign_repack (h : FullHdr) (unass' unfl' te' : BitVec 64) :
       ((h.set_trail_end te').set_unassigned unass').set_unflushed unfl' := by
   cases h; rfl
 
-private theorem bv8_signExtend32_eq_zero {x : BitVec 8}
-    (h : BitVec.signExtend 32 x = 0#32) : x = 0#8 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have h1 := congrArg (fun b => b.getLsbD i) h
-  simp only [BitVec.getLsbD_signExtend, BitVec.getLsbD_zero] at h1
-  simp only [hi, show i < 32 from by omega, decide_true, Bool.true_and, ↓reduceIte] at h1
-  rw [BitVec.getLsbD_zero]
-  exact h1
-
-private theorem mul4_div4_64 (x : BitVec 64) (hx : x.toNat < 2 ^ 31) :
-    (x * 4#64).toNat / 4 = x.toNat := by
-  have hmul : (x * 4#64).toNat = (x.toNat * 4) % 2 ^ 64 := by
-    simp [BitVec.toNat_mul]
-  rw [hmul, Nat.mod_eq_of_lt (by omega), Nat.mul_div_left _ (by decide)]
-
-private theorem list_getElem_congr32 {xs : List (BitVec 32)} {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) (hij : i = j) : xs[i] = xs[j] := by
-  subst hij; rfl
-
 private theorem assignMem_split {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals ph : List (BitVec 8)} {fl lvl rsns trl tpos : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -173,8 +153,9 @@ private theorem assign_tail_wp (Γ : Env) (Q : Post []) (X : XPost)
     fsteps_nogrp
     · ftactic =>
         rename_i pk_tp pk_htp _ _ _ pk_trl pk_htrl _ _ _ hm_trl
-        rw [pk_htp, pk_htrl, hte_eq, bv32_trunc64_eq_ofNat,
-          mul4_div4_64 h.trail_end (by omega)] at hm_trl
+        rw [pk_htp, pk_htrl, hte_eq,
+          show BitVec.setWidth 32 h.trail_end = BitVec.ofNat 32 h.trail_end.toNat by grind,
+          show (h.trail_end * 4#64).toNat / 4 = h.trail_end.toNat by grind] at hm_trl
         exact assignMem_repack hcfg_fin hm_trl
 
 /-- WP soundness proof for `kissat_assign_at_level`. -/
@@ -194,39 +175,21 @@ public theorem kissat_assign_at_level_wp (Γ : Env) :
   have hrsns_len : h.cur_vars.toNat ≤ rsns.length := hok.rsns_len
   have htpos_len : h.cur_vars.toNat ≤ tpos.length := hok.tpos_len
   have htrl_len : h.max_vars.toNat ≤ trl.length := hok.trl_len
-  have hlit_div : ((lit >>> 1#32).setWidth 64).toNat = lit.toNat / 2 :=
-    bv32_zext64_lshr1_toNat lit
-  have hdiv_nat : (lit >>> (1 : Nat)).toNat = lit.toNat / 2 := by
-    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  have hxor : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := bv32_xor1_toNat lit
+  have hlit_div : ((lit >>> 1#32).setWidth 64).toNat = lit.toNat / 2 := by grind
+  have hdiv_nat : (lit >>> (1 : Nat)).toNat = lit.toNat / 2 := by grind
+  have hxor : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by grind
   have hxor_div : (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 := nat_xor1_div2 lit.toNat
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        have hlt : (lit >>> (1 : Nat)).toNat < 2 ^ 64 :=
-          Nat.lt_trans (lit >>> (1 : Nat)).isLt (by decide)
-        rw [Nat.mod_eq_of_lt hlt, hdiv_nat] at hc
-        simp [hc] at hPost; exact hPost
+    · ftactic => grind
     · ftactic =>
         simp [hc] at hPost; exact hPost
-    · ftactic =>
-        rename_i hncv _
-        have hlt : (lit >>> (1 : Nat)).toNat < 2 ^ 64 :=
-          Nat.lt_trans (lit >>> (1 : Nat)).isLt (by decide)
-        rw [Nat.mod_eq_of_lt hlt, hdiv_nat] at hncv
-        have hne : vals[lit.toNat]?.getD 0#8 ≠ 0#8 := fun h0 => by
-          rw [list_getD_eq_getElem (by omega : lit.toNat < vals.length)] at h0
-          apply hc; rw [h0]; rfl
-        simp [hne] at hPost; exact hPost
+    · ftactic => grind
     · ftactic =>
         rename_i hncv hnte _ pk0 hpk0 _ _ _ pk1 hpk1 _ hm_val
         have hval0 := hc
-        have hlt : (lit >>> (1 : Nat)).toNat < 2 ^ 64 :=
-          Nat.lt_trans (lit >>> (1 : Nat)).isLt (by decide)
-        rw [Nat.mod_eq_of_lt hlt, hdiv_nat] at hncv
-        have hvals1 : pk1 = (vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8 := by
-          rw [hpk1, hpk0, hxor]
-        rw [hvals1] at hm_val
+        have hncv : ¬h.cur_vars.toNat ≤ lit.toNat / 2 := by grind
+        rw [show pk1 = (vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8 by grind] at hm_val
         clear hpk1 hpk0
         sym =>
           fsteps_nogrp
@@ -288,10 +251,7 @@ public theorem kissat_assign_at_level_wp (Γ : Env) :
                           intro m' hm'
                           have hnot : ¬(h.cur_vars.toNat ≤ lit.toNat / 2 ∨
                               h.max_vars.toNat ≤ h.trail_end.toNat ∨
-                              vals[lit.toNat]?.getD 0#8 ≠ 0#8) := by
-                            rw [list_getD_eq_getElem (by omega : lit.toNat < vals.length)]
-                            exact not_or.mpr ⟨hncv, not_or.mpr ⟨hnte, fun hbad =>
-                              hbad (bv8_signExtend32_eq_zero hval0)⟩⟩
+                              vals[lit.toNat]?.getD 0#8 ≠ 0#8) := by grind
                           split at hPost
                           · exfalso; exact hnot ‹_›
                           · apply hPost
@@ -320,14 +280,9 @@ public theorem kissat_assign_at_level_wp (Γ : Env) :
                                   by simp only [hc0, ↓reduceIte],
                                   by simp only [hc0, ↓reduceIte],
                                   by simp only [hc0, ↓reduceIte], ?_⟩
-                                rw [pk_hv, pk_hl, pk_hr, pk_hfl] at hm_g3
-                                have hfl_v :
-                                    fl[lit.toNat / 2]?.getD 0#32 = fl[(lit >>> (1 : Nat)).toNat] :=
-                                  by
-                                    rw [list_getD_eq_getElem (by omega)]
-                                    exact list_getElem_congr32 (by omega) (by omega) hdiv_nat.symm
-                                rw [hfl_v]
-                                rw [hunf_u] at hm_g3
+                                rw [pk_hv, pk_hl, pk_hr, pk_hfl, hunf_u] at hm_g3
+                                rw [show fl[(lit >>> (1 : Nat)).toNat] =
+                                  fl[lit.toNat / 2]?.getD 0#32 by grind] at hm_g3
                                 have hcfg_3 : (h_u.set_unflushed (h.unflushed + 1#64)).cfg =
                                     (h.set_unassigned
                                       (if ¬fl[lit.toNat / 2]?.getD 0#32 &&& 1#32 = 0#32 ∧
@@ -398,32 +353,12 @@ public theorem kissat_assign_at_level_wp (Γ : Env) :
                   · ftactic =>
                       rename_i hfl_ne _ pk_u pk_hu hpk_u hm_g1
                       rw [pk_hu] at hm_g1
-                      have hfl_at :
-                          fl[(lit >>> (1 : Nat)).toNat] = fl[lit.toNat / 2]?.getD 0#32 := by
-                        rw [list_getD_eq_getElem (by omega)]
-                        exact list_getElem_congr32 (by omega) (by omega) hdiv_nat
-                      have hcond : ¬(fl[lit.toNat / 2]?.getD 0#32 &&& 1#32 = 0#32) ∧
-                          0 < h.unassigned.toNat :=
-                        ⟨by rw [← hfl_at]; exact hfl_ne, hc⟩
-                      refine ⟨h.set_unassigned (h.unassigned - 1#64),
-                        ?_, assignMem_repack (cfg_unass h _) hm_g1⟩
-                      rw [ite_eq_left]
-                      exact hcond
+                      refine ⟨h.set_unassigned (h.unassigned - 1#64), by grind,
+                        assignMem_repack (cfg_unass h _) hm_g1⟩
                   · ftactic =>
                       rename_i hfl_ne
-                      have hcond : ¬((fl[lit.toNat / 2]?.getD 0#32 &&& 1#32) ≠ 0#32 ∧
-                          0 < h.unassigned.toNat) := fun h2 => hc h2.2
-                      refine ⟨h, by simp only [hcond, ↓reduceIte, set_unass_self],
-                        assignMem_repack rfl hm_val⟩
+                      refine ⟨h, by grind [set_unass_self], assignMem_repack rfl hm_val⟩
                   · ftactic =>
-                      have hfl_at :
-                          fl[(lit >>> (1 : Nat)).toNat] = fl[lit.toNat / 2]?.getD 0#32 := by
-                        rw [list_getD_eq_getElem (by omega)]
-                        exact list_getElem_congr32 (by omega) (by omega) hdiv_nat
-                      have hcond : ¬((fl[lit.toNat / 2]?.getD 0#32 &&& 1#32) ≠ 0#32 ∧
-                          0 < h.unassigned.toNat) := fun h2 => by
-                        rw [← hfl_at] at h2; exact h2.1 hc
-                      refine ⟨h, by simp only [hcond, ↓reduceIte, set_unass_self],
-                        assignMem_repack rfl hm_val⟩
+                      refine ⟨h, by grind [set_unass_self], assignMem_repack rfl hm_val⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backtrack

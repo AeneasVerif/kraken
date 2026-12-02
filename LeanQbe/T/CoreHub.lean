@@ -216,7 +216,15 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.CertBridge
+public import LeanQbe.T.Native.ExecConfig
+public import LeanQbe.T.Native.ExecConfigElab
 public import LeanQbe.T.Native.Image
+public import LeanQbe.T.Native.Interp
+public import LeanQbe.T.Native.InterpArena
+public import LeanQbe.T.Native.InterpArenaBytes
+public import LeanQbe.T.Native.InterpCodec
+public import LeanQbe.T.Native.InterpCodecBytes
+public import LeanQbe.T.Native.InterpVM
 public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.Portable

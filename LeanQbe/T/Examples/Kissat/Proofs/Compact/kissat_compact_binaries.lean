@@ -197,26 +197,17 @@ private theorem kissat_compact_binaries_loop3 {Γ : Env} {Q : Post []} {X : XPos
           have hv3_ge := st3.hge
           have hv3_lt : st3.v3.toNat < old_cv.toNat := hc
           clear hc
-          have hv3_1 : (st3.v3 + 1#64).toNat = st3.v3.toNat + 1 := bv64_add1_toNat (by omega)
-          have h4v3_eq : (st3.v3 <<< (2 : Nat)).toNat = 4 * st3.v3.toNat :=
-            bv64_shl2_toNat (by omega)
-          have h4v3_1 : (st3.v3 <<< (2 : Nat) + 1#64).toNat = 4 * st3.v3.toNat + 1 :=
-            bv64_shl2_add_nat (d := 1) (by decide) (by omega)
-          have h4v3_2 : (st3.v3 <<< (2 : Nat) + 2#64).toNat = 4 * st3.v3.toNat + 2 :=
-            bv64_shl2_add_nat (d := 2) (by decide) (by omega)
-          have h4v3_3 : (st3.v3 <<< (2 : Nat) + 3#64).toNat = 4 * st3.v3.toNat + 3 :=
-            bv64_shl2_add_nat (d := 3) (by decide) (by omega)
-          have h4v3_m4 : ((st3.v3 <<< (2 : Nat)) * 4#64).toNat / 4 = 4 * st3.v3.toNat :=
-            (bv64_mul4_eq (by rw [h4v3_eq]; omega)).trans h4v3_eq
+          have hv3_1 : (st3.v3 + 1#64).toNat = st3.v3.toNat + 1 := by grind
+          have h4v3_m4 : ((st3.v3 <<< (2 : Nat)) * 4#64).toNat / 4 = 4 * st3.v3.toNat := by grind
           have h4v3_1_m4 :
-              (((st3.v3 <<< (2 : Nat)) + 1#64) * 4#64).toNat / 4 = 4 * st3.v3.toNat + 1 :=
-            (bv64_mul4_eq (by rw [h4v3_1]; omega)).trans h4v3_1
+              (((st3.v3 <<< (2 : Nat)) + 1#64) * 4#64).toNat / 4 = 4 * st3.v3.toNat + 1 := by
+            grind
           have h4v3_2_m4 :
-              (((st3.v3 <<< (2 : Nat)) + 2#64) * 4#64).toNat / 4 = 4 * st3.v3.toNat + 2 :=
-            (bv64_mul4_eq (by rw [h4v3_2]; omega)).trans h4v3_2
+              (((st3.v3 <<< (2 : Nat)) + 2#64) * 4#64).toNat / 4 = 4 * st3.v3.toNat + 2 := by
+            grind
           have h4v3_3_m4 :
-              (((st3.v3 <<< (2 : Nat)) + 3#64) * 4#64).toNat / 4 = 4 * st3.v3.toNat + 3 :=
-            (bv64_mul4_eq (by rw [h4v3_3]; omega)).trans h4v3_3
+              (((st3.v3 <<< (2 : Nat)) + 3#64) * 4#64).toNat / 4 = 4 * st3.v3.toNat + 3 := by
+            grind
           let wvec3' := (((wvec3.set (4 * st3.v3.toNat) 0#32).set
             (4 * st3.v3.toNat + 1) 0#32).set (4 * st3.v3.toNat + 2) 0#32).set
             (4 * st3.v3.toNat + 3) 0#32
@@ -346,30 +337,15 @@ private theorem kissat_compact_binaries_loop2_copy {Γ : Env} {Q : Post []} {X :
        have hw1_eq :
            pk_a[((st2_v <<< (2 : Nat) + 1#64) * 4#64).toNat / 4]'(by
              rw [l_a, h4v1_m4]; exact h4v_bds.2.1) = w1 := by
-         apply Option.some.inj
-         rw [← List.getElem?_eq_getElem, h_a,
-           List.getElem?_set_ne (by erw [h4nv_m4, h4v1_m4]; omega),
-           List.getElem?_eq_getElem (by erw [h4v1_m4]; exact h4v_bds.2.1)]
-         exact congrArg some (h_wvec2_eq _ h4v_bds.2.1 h4v1_m4)
+         rw [← Option.some_inj, ← List.getElem?_eq_getElem]; grind
        have hw2_eq :
            pk_b[((st2_v <<< (2 : Nat) + 2#64) * 4#64).toNat / 4]'(by
              rw [l_b, l_a, h4v2_m4]; exact h4v_bds.2.2.1) = w2 := by
-         apply Option.some.inj
-         rw [← List.getElem?_eq_getElem, h_b,
-           List.getElem?_set_ne (by erw [h4nv1_m4, h4v2_m4]; omega),
-           h_a, List.getElem?_set_ne (by erw [h4nv_m4, h4v2_m4]; omega),
-           List.getElem?_eq_getElem (by erw [h4v2_m4]; exact h4v_bds.2.2.1)]
-         exact congrArg some (h_wvec2_eq _ h4v_bds.2.2.1 h4v2_m4)
+         rw [← Option.some_inj, ← List.getElem?_eq_getElem]; grind
        have hw3_eq :
            pk_c[((st2_v <<< (2 : Nat) + 3#64) * 4#64).toNat / 4]'(by
              rw [l_c, l_b, l_a, h4v3_m4]; exact h4v_bds.2.2.2) = w3 := by
-         apply Option.some.inj
-         rw [← List.getElem?_eq_getElem, h_c,
-           List.getElem?_set_ne (by erw [h4nv2_m4, h4v3_m4]; omega),
-           h_b, List.getElem?_set_ne (by erw [h4nv1_m4, h4v3_m4]; omega),
-           h_a, List.getElem?_set_ne (by erw [h4nv_m4, h4v3_m4]; omega),
-           List.getElem?_eq_getElem (by erw [h4v3_m4]; exact h4v_bds.2.2.2)]
-         exact congrArg some (h_wvec2_eq _ h4v_bds.2.2.2 h4v3_m4)
+         rw [← Option.some_inj, ← List.getElem?_eq_getElem]; grind
        have heq_wv' : wvec2_raw = wvec2' := by
          rw [heq_wv]
          erw [hw3_eq]
@@ -447,12 +423,10 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
           · ftactic =>
               have hv_lt : st2.v.toNat < old_cv.toNat := hc
               clear hc
-              have hv1_eq : (st2.v + 1#64).toNat = st2.v.toNat + 1 := bv64_add1_toNat (by omega)
+              have hv1_eq : (st2.v + 1#64).toNat = st2.v.toNat + 1 := by grind
               have hv_ws1 : st2.v.toNat < ws1.length := by omega
-              have hv_mul : (st2.v * 4#64).toNat / 4 = st2.v.toNat := bv64_mul4_eq (by omega)
-              have hv_mul_nat : st2.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = st2.v.toNat := by
-                change st2.v.toNat * 4 % 2 ^ 64 / 4 = st2.v.toNat
-                rw [Nat.mod_eq_of_lt (by omega)]; omega
+              have hv_mul : (st2.v * 4#64).toNat / 4 = st2.v.toNat := by grind
+              have hv_mul_nat : st2.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = st2.v.toNat := by grind
               have h_ws1_eq :
                   ∀ {i j} (hi : i < ws1.length) (hj : j < ws1.length),
                     i = j → ws1[i]'hi = ws1[j]'hj := by
@@ -489,89 +463,43 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
                         fsteps_nogrp
                         · ftactic =>
                             rename_i hne_hc
-                            have hneq_ff : ws1[st2.v.toNat]'hv_ws1 ≠ 0xFFFFFFFF#32 := by
-                              have h1 :
-                                  ws1[st2.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                    rw [hv_mul_nat]; exact hv_ws1) ≠ (4294967295 : BitVec 32) :=
-                                hne_hc
-                              erw [h_ws1_eq _ hv_ws1 hv_mul_nat] at h1
-                              exact h1
-                            have hne_v : (ws1[st2.v.toNat]'hv_ws1).setWidth 64 ≠ st2.v := by
-                              have h1 :
-                                  (ws1[st2.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                    rw [hv_mul_nat]; exact hv_ws1)).setWidth 64 ≠ st2.v := hc
-                              erw [h_ws1_eq _ hv_ws1 hv_mul_nat] at h1
-                              exact h1
+                            have hneq_ff : ws1[st2.v.toNat]'hv_ws1 ≠ 0xFFFFFFFF#32 := by grind
+                            have hne_v : (ws1[st2.v.toNat]'hv_ws1).setWidth 64 ≠ st2.v := by grind
                             clear hc hne_hc
                             rcases hbij.map_ok st2.v.toNat hv_lt with
                                 hff | ⟨nv, hnv_lt, hnv_le, _, hm_v, hi_v⟩
                             · rw [List.getElem?_eq_getElem hv_ws1] at hff
                               exact absurd (Option.some.inj hff) hneq_ff
-                            · have hnv32 : ws1[st2.v.toNat]'hv_ws1 = BitVec.ofNat 32 nv := by
-                                rw [List.getElem?_eq_getElem hv_ws1] at hm_v
-                                exact Option.some.inj hm_v
-                              have hnv_to : (ws1[st2.v.toNat]'hv_ws1).toNat = nv := by
-                                rw [hnv32, bv32_ofNat_toNat (by omega)]
+                            · have hnv_to : (ws1[st2.v.toNat]'hv_ws1).toNat = nv := by
+                                rw [List.getElem?_eq_getElem hv_ws1] at hm_v; grind
                               have hnv_lt_v : nv < st2.v.toNat := by
-                                refine Nat.lt_of_le_of_ne hnv_le fun he => ?_
-                                apply hne_v; apply BitVec.eq_of_toNat_eq
-                                rw [bv32_setWidth64_toNat, hnv_to]; exact he
-                              have h4v_eq : (st2.v <<< (2 : Nat)).toNat = 4 * st2.v.toNat :=
-                                bv64_shl2_toNat (by omega)
-                              have h4v1 : (st2.v <<< (2 : Nat) + 1#64).toNat =
-                                  4 * st2.v.toNat + 1 :=
-                                bv64_shl2_add_nat (d := 1) (by decide) (by omega)
-                              have h4v2 : (st2.v <<< (2 : Nat) + 2#64).toNat =
-                                  4 * st2.v.toNat + 2 :=
-                                bv64_shl2_add_nat (d := 2) (by decide) (by omega)
-                              have h4v3 : (st2.v <<< (2 : Nat) + 3#64).toNat =
-                                  4 * st2.v.toNat + 3 :=
-                                bv64_shl2_add_nat (d := 3) (by decide) (by omega)
+                                refine Nat.lt_of_le_of_ne hnv_le fun he => hne_v (by grind)
                               have h4v_m4 :
-                                  ((st2.v <<< (2 : Nat)) * 4#64).toNat / 4 = 4 * st2.v.toNat :=
-                                (bv64_mul4_eq (by rw [h4v_eq]; omega)).trans h4v_eq
+                                  ((st2.v <<< (2 : Nat)) * 4#64).toNat / 4 = 4 * st2.v.toNat := by
+                                grind
                               have h4v1_m4 :
                                   (((st2.v <<< (2 : Nat)) + 1#64) * 4#64).toNat / 4 =
-                                  4 * st2.v.toNat + 1 :=
-                                (bv64_mul4_eq (by rw [h4v1]; omega)).trans h4v1
+                                  4 * st2.v.toNat + 1 := by grind
                               have h4v2_m4 :
                                   (((st2.v <<< (2 : Nat)) + 2#64) * 4#64).toNat / 4 =
-                                  4 * st2.v.toNat + 2 :=
-                                (bv64_mul4_eq (by rw [h4v2]; omega)).trans h4v2
+                                  4 * st2.v.toNat + 2 := by grind
                               have h4v3_m4 :
                                   (((st2.v <<< (2 : Nat)) + 3#64) * 4#64).toNat / 4 =
-                                  4 * st2.v.toNat + 3 :=
-                                (bv64_mul4_eq (by rw [h4v3]; omega)).trans h4v3
+                                  4 * st2.v.toNat + 3 := by grind
                               let s_nv := (ws1[(st2.v * 4#64).toNat / 4]'(by
                                 rw [hv_mul]; exact hv_ws1)).setWidth 64
-                              have hnv_64 :
-                                  ((ws1[st2.v.toNat]'hv_ws1).setWidth 64).toNat = nv := by
-                                rw [bv32_setWidth64_toNat, hnv_to]
-                              have hnv_64' : s_nv.toNat = nv := by
-                                dsimp only [s_nv]
-                                erw [h_ws1_eq _ hv_ws1 hv_mul]; exact hnv_64
-                              have h4nv_eq : (s_nv <<< (2 : Nat)).toNat = 4 * nv := by
-                                rw [bv64_shl2_toNat (by rw [hnv_64']; omega), hnv_64']
-                              have h4nv1 : (s_nv <<< (2 : Nat) + 1#64).toNat = 4 * nv + 1 :=
-                                (bv64_shl2_add_nat (x := s_nv) (d := 1) (by decide)
-                                  (by rw [hnv_64']; omega)).trans (by rw [hnv_64'])
-                              have h4nv2 : (s_nv <<< (2 : Nat) + 2#64).toNat = 4 * nv + 2 :=
-                                (bv64_shl2_add_nat (x := s_nv) (d := 2) (by decide)
-                                  (by rw [hnv_64']; omega)).trans (by rw [hnv_64'])
-                              have h4nv3 : (s_nv <<< (2 : Nat) + 3#64).toNat = 4 * nv + 3 :=
-                                (bv64_shl2_add_nat (x := s_nv) (d := 3) (by decide)
-                                  (by rw [hnv_64']; omega)).trans (by rw [hnv_64'])
-                              have h4nv_m4 : ((s_nv <<< (2 : Nat)) * 4#64).toNat / 4 = 4 * nv :=
-                                (bv64_mul4_eq (by rw [h4nv_eq]; omega)).trans h4nv_eq
+                              have hnv_64' : s_nv.toNat = nv := by grind
+                              have h4nv_m4 : ((s_nv <<< (2 : Nat)) * 4#64).toNat / 4 = 4 * nv := by
+                                grind
                               have h4nv1_m4 :
                                   (((s_nv <<< (2 : Nat)) + 1#64) * 4#64).toNat / 4 = 4 * nv + 1 :=
-                                (bv64_mul4_eq (by rw [h4nv1]; omega)).trans h4nv1
+                                by grind
                               have h4nv2_m4 :
                                   (((s_nv <<< (2 : Nat)) + 2#64) * 4#64).toNat / 4 = 4 * nv + 2 :=
-                                (bv64_mul4_eq (by rw [h4nv2]; omega)).trans h4nv2
+                                by grind
                               have h4nv3_m4 :
                                   (((s_nv <<< (2 : Nat)) + 3#64) * 4#64).toNat / 4 = 4 * nv + 3 :=
-                                (bv64_mul4_eq (by rw [h4nv3]; omega)).trans h4nv3
+                                by grind
                               have h4v_bds :
                                   4 * st2.v.toNat < wvec2.length ∧
                                   4 * st2.v.toNat + 1 < wvec2.length ∧
@@ -587,68 +515,38 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
                                 h4v_bds h4nv_bds hJv
                         · ftactic =>
                             rename_i hne_hc
-                            have hneq_ff : ws1[st2.v.toNat]'hv_ws1 ≠ 0xFFFFFFFF#32 := by
-                              have h1 :
-                                  ws1[st2.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                    rw [hv_mul_nat]; exact hv_ws1) ≠ (4294967295 : BitVec 32) :=
-                                hne_hc
-                              erw [h_ws1_eq _ hv_ws1 hv_mul_nat] at h1
-                              exact h1
-                            have heq_v : (ws1[st2.v.toNat]'hv_ws1).setWidth 64 = st2.v := by
-                              have h1 :
-                                  (ws1[st2.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                    rw [hv_mul_nat]; exact hv_ws1)).setWidth 64 = st2.v := hc
-                              erw [h_ws1_eq _ hv_ws1 hv_mul_nat] at h1
-                              exact h1
+                            have hneq_ff : ws1[st2.v.toNat]'hv_ws1 ≠ 0xFFFFFFFF#32 := by grind
+                            have heq_v : (ws1[st2.v.toNat]'hv_ws1).setWidth 64 = st2.v := by grind
                             clear hc hne_hc
                             rcases hbij.map_ok st2.v.toNat hv_lt with
                                 hff | ⟨nv, hnv_lt, hnv_le, _, hm_v, hi_v⟩
                             · rw [List.getElem?_eq_getElem hv_ws1] at hff
                               exact absurd (Option.some.inj hff) hneq_ff
-                            · have hnv32 : ws1[st2.v.toNat]'hv_ws1 = BitVec.ofNat 32 nv := by
-                                rw [List.getElem?_eq_getElem hv_ws1] at hm_v
-                                exact Option.some.inj hm_v
-                              have hnv_eq_v : nv = st2.v.toNat := by
-                                have ht := congrArg BitVec.toNat heq_v
-                                rw [bv32_setWidth64_toNat, hnv32,
-                                  bv32_ofNat_toNat (by omega)] at ht
-                                exact ht
+                            · have hnv_eq_v : nv = st2.v.toNat := by
+                                rw [List.getElem?_eq_getElem hv_ws1] at hm_v; grind
                               refine ⟨wvec2, hwv2,
                                 fun w hw1 hw2 d hd => hhi2 w (by omega) hw2 d hd,
                                 fun nv' hnv' ov hov1 hov2 d hd => ?_, hm2⟩
                               by_cases heq : ov = st2.v.toNat
                               · subst heq
                                 have hnv_eq : nv' = nv :=
-                                  compactBijOk_inv_inj hbij hnv' hnv_lt
-                                    (by rw [hov1, hi_v, Option.getD_some,
-                                      bv32_ofNat_toNat (by omega)])
+                                  compactBijOk_inv_inj hbij hnv' hnv_lt (by grind)
                                 rw [hnv_eq, hnv_eq_v]
                                 exact hhi2 st2.v.toNat (Nat.le_refl _) hv_lt d hd
                               · exact hmap2 nv' hnv' ov hov1 (by omega) d hd
                         · ftactic =>
-                            have heq_ff : ws1[st2.v.toNat]'hv_ws1 = 0xFFFFFFFF#32 := by
-                              have h1 :
-                                  ws1[st2.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                    rw [hv_mul_nat]; exact hv_ws1) = (4294967295 : BitVec 32) :=
-                                hc
-                              erw [h_ws1_eq _ hv_ws1 hv_mul_nat] at h1
-                              exact h1
+                            have heq_ff : ws1[st2.v.toNat]'hv_ws1 = 0xFFFFFFFF#32 := by grind
                             refine ⟨wvec2, hwv2,
                               fun w hw1 hw2 d hd => hhi2 w (by omega) hw2 d hd,
                               fun nv' hnv' ov hov1 hov2 d hd => ?_, hm2⟩
                             by_cases heq : ov = st2.v.toNat
                             · subst heq
                               obtain ⟨ov', _, _, _, hi_v, hm_v⟩ := hbij.inv_ok nv' hnv'
+                              have := hbij.old_cv_lt
                               have hov'_eq : ov' = st2.v.toNat := by
-                                rw [hi_v, Option.getD_some,
-                                  bv32_ofNat_toNat (by omega)] at hov1
-                                exact hov1
-                              subst hov'_eq
-                              rw [List.getElem?_eq_getElem hv_ws1, heq_ff] at hm_v
-                              have hto := congrArg BitVec.toNat (Option.some.inj hm_v)
-                              rw [show (0xFFFFFFFF#32 : BitVec 32).toNat = 0xFFFFFFFF from rfl,
-                                bv32_ofNat_toNat (by omega)] at hto
-                              have := hbij.old_cv_lt; omega
+                                rw [hi_v, Option.getD_some] at hov1; grind
+                              rw [hov'_eq, List.getElem?_eq_getElem hv_ws1, heq_ff] at hm_v
+                              grind
                             · exact hmap2 nv' hnv' ov hov1 (by omega) d hd)
           · ftactic =>
               have := st2.hv
@@ -741,24 +639,12 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have h2l1_mul :
-                        (st1.l <<< (1 : BitVec 64) + 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                        2 * st1.l.toNat + 1 := by
-                      rw [h2l1_eq]; omega
-                    have hsz0_zero : sz0 = 0 := by
-                      have hbv :
-                          (wvecL[(st1.l <<< (1 : BitVec 64) + 1#64).toNat *
-                            (4 % 2 ^ 64) % 2 ^ 64 / 4]'
-                            (by rw [h2l1_mul]; omega)).setWidth 64 = 0#64 := by assumption
-                      have ht0 := congrArg BitVec.toNat hbv
-                      simp only [bv32_setWidth64_toNat, h2l1_mul] at ht0
-                      exact hsz_eq.symm.trans ht0
+                    have hsz0_zero : sz0 = 0 := by grind
                     let wvec' := wvecL.set (2 * st1.l.toNat) 0#32
                     obtain ⟨hoff'_l, hsz'_l, hne_eq, hlay'⟩ :=
                       compactBins_zero_slice_layout hwvL (hcv_eq ▸ hcv_le) hl_lt hsz0_zero hlayL
                     have h2l_m4 :
-                        ((st1.l <<< (1 : BitVec 64)) * 4#64).toNat / 4 = 2 * st1.l.toNat :=
-                      (bv64_mul4_eq (by rw [h2l_eq]; omega)).trans h2l_eq
+                        ((st1.l <<< (1 : BitVec 64)) * 4#64).toNat / 4 = 2 * st1.l.toNat := by grind
                     sym =>
                       fsteps <;> ftactic =>
                         (rename_i m' wvec_raw heq_w hlen_w hm'
@@ -783,22 +669,10 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
                            rw [← hweq]
                            simpa only [Std.ExtHashMap.sep_assoc] using hm')
                 · ftactic =>
-                    have h2l1_mul :
-                        (st1.l <<< (1 : BitVec 64) + 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                        2 * st1.l.toNat + 1 := by
-                      rw [h2l1_eq]; omega
-                    have hsz_pos : 0 < sz0 := by
-                      have hne :
-                          (wvecL[(st1.l <<< (1 : BitVec 64) + 1#64).toNat *
-                            (4 % 2 ^ 64) % 2 ^ 64 / 4]'
-                            (by rw [h2l1_mul]; omega)).setWidth 64 ≠ 0#64 := by assumption
-                      refine Nat.pos_of_ne_zero fun hz => ?_
-                      apply hne; apply BitVec.eq_of_toNat_eq
-                      simp only [bv32_setWidth64_toNat, h2l1_mul, hsz_eq]; exact hz
+                    have hsz_pos : 0 < sz0 := by grind
                     clear hc
                     have hbd_cap : off0 + sz0 ≤ h.wcap.toNat := by omega
-                    have hl2_ws1 : (st1.l >>> (1 : BitVec 64)).toNat < ws1.length := by
-                      erw [bv64_shr1_toNat]; omega
+                    have hl2_ws1 : (st1.l >>> (1 : BitVec 64)).toNat < ws1.length := by grind
                     have hl_vals : st1.l.toNat < vals.length := by omega
                     sym =>
                       fsteps_nogrp
@@ -809,36 +683,20 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              have h_wvec_eq :
-                                  ∀ {i j} (hi : i < wvecL.length) (hj : j < wvecL.length),
-                                    i = j → wvecL[i]'hi = wvecL[j]'hj := by
-                                rintro _ _ _ _ rfl; rfl
                               have h2l_m4 :
                                   ((st1.l <<< (1 : BitVec 64)) * 4#64).toNat / 4 =
-                                  2 * st1.l.toNat :=
-                                (bv64_mul4_eq (by rw [h2l_eq]; omega)).trans h2l_eq
+                                  2 * st1.l.toNat := by grind
                               have h2l1_m4 :
                                   (((st1.l <<< (1 : BitVec 64)) + 1#64) * 4#64).toNat / 4 =
-                                  2 * st1.l.toNat + 1 :=
-                                (bv64_mul4_eq (by rw [h2l1_eq]; omega)).trans h2l1_eq
+                                  2 * st1.l.toNat + 1 := by grind
                               have hoff64 :
                                   ((wvecL[(st1.l <<< (1 : BitVec 64) * 4#64).toNat / 4]'
                                     (by omega : (st1.l <<< (1 : BitVec 64) * 4#64).toNat / 4 <
-                                      wvecL.length)).setWidth 64).toNat = off0 :=
-                                by
-                                  rw [bv32_setWidth64_toNat]
-                                  erw [h_wvec_eq _ (by omega : 2 * st1.l.toNat < wvecL.length)
-                                    h2l_m4]
-                                  exact hoff_eq
+                                      wvecL.length)).setWidth 64).toNat = off0 := by grind
                               have hsz64 :
                                   ((wvecL[((st1.l <<< (1 : BitVec 64) + 1#64) * 4#64).toNat / 4]'
                                     (by omega : ((st1.l <<< (1 : BitVec 64) + 1#64) * 4#64).toNat /
-                                      4 < wvecL.length)).setWidth 64).toNat = sz0 :=
-                                by
-                                  rw [bv32_setWidth64_toNat]
-                                  erw [h_wvec_eq _
-                                    (by omega : 2 * st1.l.toNat + 1 < wvecL.length) h2l1_m4]
-                                  exact hsz_eq
+                                      4 < wvecL.length)).setWidth 64).toNat = sz0 := by grind
                               have hend64 :
                                   ((wvecL[(st1.l <<< (1 : BitVec 64) * 4#64).toNat / 4]'
                                     (by omega : (st1.l <<< (1 : BitVec 64) * 4#64).toNat / 4 <
@@ -846,8 +704,7 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
                                     (wvecL[((st1.l <<< (1 : BitVec 64) + 1#64) * 4#64).toNat / 4]'
                                       (by omega : ((st1.l <<< (1 : BitVec 64) + 1#64) *
                                         4#64).toNat / 4 < wvecL.length)).setWidth 64).toNat =
-                                  off0 + sz0 := by
-                                rw [BitVec.toNat_add, hoff64, hsz64, Nat.mod_eq_of_lt (by omega)]
+                                  off0 + sz0 := by grind
                               refine kissat_compact_binaries_ploop rfl rfl hcv_eq hcv_le
                                 (by unfold dimacsBound; exact hmx)
                                 (by unfold dimacsBound; exact hwc)

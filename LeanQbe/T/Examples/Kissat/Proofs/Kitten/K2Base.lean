@@ -166,10 +166,7 @@ public theorem fullHdr_eq_d_tail (h : FullHdr) (hp : BitVec 64) :
 public theorem kittenHdr_mv32_eq {cap : Nat} (hge : kittenMinScr ≤ cap) :
     (BitVec.ofNat 64 (kittenMaxVars cap)).setWidth 32 = (kittenLayoutOfCap cap).mv32 := by
   have hb := (kittenMaxVars_bounds hge).2.1
-  unfold KittenLayout.mv32 kittenLayoutOfCap; dsimp only
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  unfold KittenLayout.mv32 kittenLayoutOfCap; grind
 
 public theorem kittenSetStatus_preserves_inv {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (hinv : KittenInv L P ks) (st' : BitVec 32) :

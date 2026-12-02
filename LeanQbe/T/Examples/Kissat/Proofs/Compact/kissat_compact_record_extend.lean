@@ -92,8 +92,6 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
   have hws2_lt := hok.ws2_lt
   have hext_len := hok.extStk_len
   unfold dimacsBound at hold_lt hec_lt
-  have hsub_eq : (h.extend_cap - h.extend_len).toNat = h.extend_cap.toNat - h.extend_len.toNat :=
-    bv64_sub_toNat hel_le
   have hset_self : h.set_extend_len h.extend_len = h := by cases h; rfl
   unfold Func.wp kissat_compact_record_extend_body
   sym =>
@@ -174,13 +172,7 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                             (st1.nfix + ncv + 1#64).toNat ≤
                               (h.extend_cap - h.extend_len).toNat := by
                           c0_bound
-                        rw [hsub_eq] at hcmp
-                        have hsum :
-                            (st1.nfix + ncv + 1#64).toNat = st1.nfix.toNat + ncv.toNat + 1 := by
-                          rw [BitVec.toNat_add, BitVec.toNat_add,
-                            show (1#64 : BitVec 64).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                        omega
+                        grind (instances := 0)
                       refine wp_while_state
                         (fun st2 : ExtLoop2St h old_cv vals ext0 => (st2.v2, st2.p, ()))
                         (fun st2 => old_cv.toNat - st2.v2.toNat)
@@ -305,14 +297,9 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                                   · intro J3 hJ3
                                     sym => fstep; ftactic =>
                                       rename_i m2_tag ext2_tag _ hext2_tag hm2_tag
-                                      have h0_le : (0#64 : BitVec 64).toNat ≤ ncv.toNat :=
-                                        Nat.zero_le _
-                                      have hp3_init :
-                                          (st2.p + 1#64).toNat ≤
-                                            st2.p.toNat + 1 + (0#64).toNat := by
-                                        rw [hp1_eq]; exact Nat.le_add_right _ _
-                                      refine hJ3 ⟨st2.p + 1#64, 0#64, ext2_tag, h0_le,
-                                        hp3_init, hext2_tag.trans st2.hext⟩ m2_tag ?_
+                                      refine hJ3 ⟨st2.p + 1#64, 0#64, ext2_tag, Nat.zero_le _,
+                                        by grind (instances := 0),
+                                        hext2_tag.trans st2.hext⟩ m2_tag ?_
                                       simpa only [Std.ExtHashMap.sep_assoc] using hm2_tag
                                   · rintro J3 st3 m3 hm3 hstep3
                                     rw [Blocks.get_here]; dsimp only

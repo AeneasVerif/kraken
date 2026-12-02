@@ -194,12 +194,8 @@ public theorem kitten_flip_literal_wp (Γ : Env)
       c0_hcall hMaxV
       dsimp only [kittenMaxVarsSpec]
       have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 := by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, kittenLayout_mv32_toNat hL]
-        have := (kittenMaxVars_bounds hhdr.scr_ge).2.1
-        change (kittenMaxVars h.scratch_cap.toNat % 2 ^ 64) % 2 ^ 32 = L.maxV
-        rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-        rfl
+        have := kittenLayout_mv32_toNat hL; have := (kittenMaxVars_bounds hhdr.scr_ge).2.1
+        have : L.maxV = kittenMaxVars h.scratch_cap.toNat := rfl; grind
       sym =>
         fsteps_nogrp
         · ftactic =>
@@ -207,9 +203,7 @@ public theorem kitten_flip_literal_wp (Γ : Env)
             have hmv0 : BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)) =
                 0#32 := by assumption
             rw [hmv_eq] at hmv0
-            have h0 := congrArg BitVec.toNat hmv0
-            rw [kittenLayout_mv32_toNat hL, show (0#32 : BitVec 32).toNat = 0 from rfl] at h0
-            have := hL.1; omega
+            have := kittenLayout_mv32_toNat hL; have := hL.1; grind
         · ftactic =>
             rw [hmv_eq]; dsimp only
             rw [k1_flip_kPtr_eq_c0 L hL h.scratch_buf]
@@ -342,17 +336,11 @@ public theorem kitten_flip_literal_wp (Γ : Env)
                                           let w0b := BitVec.ofNat 32 w0
                                           have hwl_eq : ksW.wnext.length = ksW.wblit.length :=
                                             hshW.wnext_len.trans hshW.wblit_len.symm
+                                          have := kittenSub_maxCl_bounds hE
                                           have hshl0 : (w0b <<< (1 : BitVec 32)).toNat =
-                                              2 * w0 := by
-                                            rw [show (w0b <<< (1 : BitVec 32)) = w0b <<< (1 : Nat)
-                                              from rfl, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-                                              Nat.pow_one, hw_tn, Nat.mod_eq_of_lt (by omega)]
-                                            omega
+                                              2 * w0 := by grind
                                           have hshl1 : ((w0b <<< (1 : BitVec 32)) + 1#32).toNat =
-                                              2 * w0 + 1 := by
-                                            rw [BitVec.toNat_add, hshl0,
-                                              show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                              Nat.mod_eq_of_lt (by omega)]
+                                              2 * w0 + 1 := by grind
                                           have hw_wl_ev : (w0b <<< (1 : BitVec 32)).toNat <
                                               (kittenInterleave ksW.wnext ksW.wblit).length := by
                                             rw [kittenInterleave_length hwl_eq, hshl0]; omega
@@ -449,21 +437,14 @@ public theorem kitten_flip_literal_wp (Γ : Env)
                                                       1) % 2 ^ 32 <
                                                       (kittenInterleave ksW.wnext
                                                         ksW.wblit).length := by
-                                                    have hs : (BitVec.ofNat 32 w0 <<< 1) =
-                                                        w0b <<< (1 : BitVec 32) := rfl
-                                                    rw [hs, hshl0, Nat.mod_eq_of_lt (by omega),
-                                                      kittenInterleave_length hwl_eq]
-                                                    omega
+                                                    rw [kittenInterleave_length hwl_eq]; grind
                                                   have h1 : (kittenInterleave ksW.wnext
                                                       ksW.wblit)[((BitVec.ofNat 32 w0 <<< 1).toNat
                                                       + 1) % 2 ^ 32]'h1_lt &&&
                                                       0x80000000#32 = 0#32 := by
                                                     assumption
                                                   have hm2 : ((BitVec.ofNat 32 w0 <<< 1).toNat +
-                                                      1) % 2 ^ 32 = 2 * w0 + 1 := by
-                                                    have hs : (BitVec.ofNat 32 w0 <<< 1) =
-                                                        w0b <<< (1 : BitVec 32) := rfl
-                                                    rw [hs, hshl0, Nat.mod_eq_of_lt (by omega)]
+                                                      1) % 2 ^ 32 = 2 * w0 + 1 := by grind
                                                   have h_el : (kittenInterleave ksW.wnext
                                                       ksW.wblit)[((BitVec.ofNat 32 w0 <<< 1).toNat
                                                       + 1) % 2 ^ 32]'h1_lt =

@@ -83,17 +83,6 @@ private theorem ml_arena_sep_eq {h : FullHdr} {vals : List (BitVec 8)}
       array (t := i32) h.arena ar ⋆ array (t := i32) h.work_stk1 ws' ⋆ R) := by
   ac_rfl
 
-private theorem ml_bv64_shl1_nat {v : BitVec 64} (h : 2 * v.toNat < 2 ^ 64) :
-    (v <<< (1 : Nat)).toNat = 2 * v.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mod_eq_of_lt h]
-
-private theorem bv64_add3_u32_toNat {a b : Nat} {x : BitVec 64} {y : BitVec 32}
-    (ha : a + 3 + b < 2 ^ 64) (hx : x.toNat = a) (hy : y.toNat = b) :
-    (x + 3#64 + y.setWidth 64).toNat = a + 3 + b := by
-  have hy' : (y.setWidth 64).toNat = b := by rw [bv32_setWidth64_toNat, hy]
-  rw [BitVec.toNat_add, BitVec.toNat_add, hx, show (3#64 : BitVec 64).toNat = 3 from rfl,
-    Nat.mod_eq_of_lt (by omega : a + 3 < 2 ^ 64), hy', Nat.mod_eq_of_lt ha]
-
 private def mlClauseExpr (Val : Ty → Type) (Cont : List Ty → Type)
     (nlits valsP flP mapP arP pos : Val i64) (hdr csz : Val i32) (J4 : Cont []) :
     Expr Val Cont [] :=
@@ -281,13 +270,12 @@ private theorem ml_clause_wp {Γ : Env} {Q : Post []} {X : XPost} {J4 : Cont []}
                         · ftactic =>
                             have hj2_lt : sm.j2.toNat < csz.toNat := hc
                             clear hc
-                            have hj2_1 : (sm.j2 + (1 : BitVec 32)).toNat = sm.j2.toNat + 1 :=
-                              bv32_add1_toNat (by omega)
+                            have hj2_1 : (sm.j2 + (1 : BitVec 32)).toNat = sm.j2.toNat + 1 := by
+                              grind
                             have hpj2_eq : (pos + 3#64 + sm.j2.setWidth 64).toNat =
-                                pos.toNat + 3 + sm.j2.toNat :=
-                              bv64_add3_u32_toNat (by omega) rfl rfl
+                                pos.toNat + 3 + sm.j2.toNat := by grind
                             have hpj2_ar : (pos + 3#64 + sm.j2.setWidth 64).toNat < ar.length := by
-                              rw [hpj2_eq]; omega
+                              grind
                             have hlenm := sm.hlen
                             sym =>
                               fsteps_nogrp
@@ -312,10 +300,7 @@ private theorem ml_clause_wp {Γ : Env} {Q : Post []} {X : XPost} {J4 : Cont []}
                                           have h_idx_raw :
                                               (pos.toNat + 3 + sm.j2.toNat) % 2 ^ 64 *
                                                 (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                              pos.toNat + 3 + sm.j2.toNat := by
-                                            rw [Nat.mod_eq_of_lt (by omega),
-                                              show 4 % 2 ^ 64 = 4 from rfl,
-                                              Nat.mod_eq_of_lt (by omega)]; omega
+                                              pos.toNat + 3 + sm.j2.toNat := by grind
                                           have hlit2_lt :
                                               (ar[(pos + 3#64 + sm.j2.setWidth 64).toNat]'
                                                 hpj2_ar).toNat <
@@ -323,24 +308,19 @@ private theorem ml_clause_wp {Γ : Env} {Q : Post []} {X : XPost} {J4 : Cont []}
                                             have h1 :
                                                 (ar[(pos.toNat + 3 + sm.j2.toNat) % 2 ^ 64 *
                                                   (4 % 2 ^ 64) % 2 ^ 64 / 4]'
-                                                  (by rw [h_idx_raw]; omega)).toNat % 2 ^ 64 <
+                                                  (by grind)).toNat % 2 ^ 64 <
                                                 nlits.toNat := by assumption
-                                            rw [Nat.mod_eq_of_lt
-                                              (Nat.lt_trans (BitVec.isLt _) (by decide)),
-                                              hnlits] at h1
-                                            simpa only [hpj2_eq, h_idx_raw] using h1
+                                            simp only [hpj2_eq, h_idx_raw] at h1 ⊢; grind
                                           have hlit2_fl :
                                               ((ar[(pos + 3#64 + sm.j2.setWidth 64).toNat]'
                                                 hpj2_ar >>>
                                                 (1 : BitVec 32)).setWidth 64).toNat < fl.length :=
-                                            bv32_shr1_zext_lt hlit2_lt (hfl_len.symm ▸ hcv_le)
+                                            by grind
                                           have hlit2_ws :
                                               ((ar[(pos + 3#64 + sm.j2.setWidth 64).toNat]'
                                                 hpj2_ar >>>
                                                 (1 : BitVec 32)).setWidth 64).toNat <
-                                              sm.ws.length :=
-                                            bv32_shr1_zext_lt hlit2_lt
-                                              (by rw [hlenm]; exact hlen_ge)
+                                              sm.ws.length := by grind
                                           sym => fsteps <;> ftactic =>
                                             first
                                             | exact ⟨sm.ws, hlenm, hmm⟩
@@ -372,12 +352,10 @@ private theorem ml_clause_wp {Γ : Env} {Q : Post []} {X : XPost} {J4 : Cont []}
         · ftactic =>
             have hj_lt : sc.j.toNat < csz.toNat := hc
             clear hc
-            have hj_1 : (sc.j + (1 : BitVec 32)).toNat = sc.j.toNat + 1 :=
-              bv32_add1_toNat (by omega)
-            have hpj_eq : (pos + 3#64 + sc.j.setWidth 64).toNat = pos.toNat + 3 + sc.j.toNat :=
-              bv64_add3_u32_toNat (by omega) rfl rfl
-            have hpj_ar : (pos + 3#64 + sc.j.setWidth 64).toNat < ar.length := by
-              rw [hpj_eq]; omega
+            have hj_1 : (sc.j + (1 : BitVec 32)).toNat = sc.j.toNat + 1 := by grind
+            have hpj_eq : (pos + 3#64 + sc.j.setWidth 64).toNat = pos.toNat + 3 + sc.j.toNat := by
+              grind
+            have hpj_ar : (pos + 3#64 + sc.j.setWidth 64).toNat < ar.length := by grind
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -402,26 +380,19 @@ private theorem ml_clause_wp {Γ : Env} {Q : Post []} {X : XPost} {J4 : Cont []}
                                   have h_idx_raw :
                                       (pos.toNat + 3 + sc.j.toNat) % 2 ^ 64 *
                                         (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                      pos.toNat + 3 + sc.j.toNat := by
-                                    rw [Nat.mod_eq_of_lt (by omega),
-                                      show 4 % 2 ^ 64 = 4 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]; omega
+                                      pos.toNat + 3 + sc.j.toNat := by grind
                                   have hlit_lt :
                                       (ar[(pos + 3#64 + sc.j.setWidth 64).toNat]'hpj_ar).toNat <
                                       2 * h.cur_vars.toNat := by
                                     have h1 :
                                         (ar[(pos.toNat + 3 + sc.j.toNat) % 2 ^ 64 *
                                           (4 % 2 ^ 64) % 2 ^ 64 / 4]'
-                                          (by rw [h_idx_raw]; omega)).toNat % 2 ^ 64 <
+                                          (by grind)).toNat % 2 ^ 64 <
                                         nlits.toNat := by assumption
-                                    rw [Nat.mod_eq_of_lt
-                                      (Nat.lt_trans (BitVec.isLt _) (by decide)),
-                                      hnlits] at h1
-                                    simpa only [hpj_eq, h_idx_raw] using h1
+                                    simp only [hpj_eq, h_idx_raw] at h1 ⊢; grind
                                   have hlit_fl :
                                       ((ar[(pos + 3#64 + sc.j.setWidth 64).toNat]'hpj_ar >>>
-                                        (1 : BitVec 32)).setWidth 64).toNat < fl.length :=
-                                    bv32_shr1_zext_lt hlit_lt (hfl_len.symm ▸ hcv_le)
+                                        (1 : BitVec 32)).setWidth 64).toNat < fl.length := by grind
                                   sym => fsteps <;> ftactic => rfl
                               · ftactic => sym => fsteps; ftactic => rfl)
                     · ftactic => sym => fsteps; ftactic => rfl
@@ -524,24 +495,18 @@ private theorem ml_arena_wp {Γ : Env} {Q : Post []} {X : XPost}
               · ftactic => clear hc; sym => fsteps; ftactic => exact ⟨sta.ws, sta.hlen, hma⟩
               · ftactic =>
                   have hpos3 : sta.pos.toNat + 3 ≤ h.arena_len.toNat := by
-                    have h1 := hc
-                    have hlt64 : sta.pos.toNat + 3 < 2 ^ 64 := by omega
-                    change ¬ h.arena_len.toNat < (sta.pos.toNat + 3) % 2 ^ 64 at h1
-                    rw [Nat.mod_eq_of_lt hlt64] at h1; omega
+                    have h1 := hc; grind
                   try clear hc
                   have hpos_ar : sta.pos.toNat < ar.length := by omega
-                  have hpos2_eq : (sta.pos + 2#64).toNat = sta.pos.toNat + 2 :=
-                    bv64_add2_toNat (by omega)
-                  have hpos2_lt : (sta.pos + 2#64).toNat < ar.length := by rw [hpos2_eq]; omega
+                  have hpos2_eq : (sta.pos + 2#64).toNat = sta.pos.toNat + 2 := by grind
+                  have hpos2_lt : (sta.pos + 2#64).toNat < ar.length := by omega
                   have hnb := Dense.arenaNextOff_bounds (ar := ar)
                     (alen := h.arena_len.toNat) (cref := sta.pos.toNat) hpos3
-                  have hpos32_to : (sta.pos.setWidth 32).toNat = sta.pos.toNat := by
-                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                  have hpos32_to : (sta.pos.setWidth 32).toNat = sta.pos.toNat := by grind
                   generalize hnp_def : arenaNextOff ar h.arena_len.toNat sta.pos.toNat = np
                   have hnp_le : np ≤ h.arena_len.toNat := hnp_def ▸ hnb.2
                   have hnp_lt : np < 2 ^ 32 := by omega
-                  have hnp64_to : ((BitVec.ofNat 32 np).setWidth 64).toNat = np := by
-                    rw [bv32_setWidth64_toNat, bv32_ofNat_toNat hnp_lt]
+                  have hnp64_to : ((BitVec.ofNat 32 np).setWidth 64).toNat = np := by grind
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -569,36 +534,23 @@ private theorem ml_arena_wp {Γ : Env} {Q : Post []} {X : XPost}
                                   ws4, by rw [hnp64_to]; exact hnp_le, hlen4⟩
                                   m4 (by rw [hnp64_to]; omega) hm4
                             · intro J4 hJ4
-                              have hpos4_div : (sta.pos * 4#64).toNat / 4 = sta.pos.toNat :=
-                                bv64_mul4_div4 (by omega)
+                              have hpos4_div : (sta.pos * 4#64).toNat / 4 = sta.pos.toNat := by
+                                grind
                               have hpos2_4 : ((sta.pos + 2#64) * 4#64).toNat / 4 =
-                                  sta.pos.toNat + 2 := by
-                                rw [bv64_mul4_div4 (by rw [hpos2_eq]; omega), hpos2_eq]
+                                  sta.pos.toNat + 2 := by grind
                               have hpos2_4' :
                                   (sta.pos.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                  sta.pos.toNat + 2 := by
-                                rw [Nat.mod_eq_of_lt (by omega), show 4 % 2 ^ 64 = 4 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]; omega
+                                  sta.pos.toNat + 2 := by grind
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
                                     rename_i h_garb h_csz
                                     have hcsz3 : 3 ≤ (ar[sta.pos.toNat + 2]'(by omega)).toNat := by
-                                      rw [show (3 : BitVec 32).toNat = 3 from rfl] at h_csz
-                                      simpa only [hpos2_4'] using h_csz
+                                      simp only [hpos2_4'] at h_csz; grind
                                     have hfit : sta.pos.toNat + 3 +
                                         (ar[sta.pos.toNat + 2]'(by omega)).toNat ≤
                                         h.arena_len.toNat := by
-                                      have h1 :
-                                          (sta.pos.toNat + 3 +
-                                            (ar[sta.pos.toNat + 2]'(by omega)).toNat) % 2 ^ 64 ≤
-                                          h.arena_len.toNat := by
-                                        simpa only [show (3 : BitVec 64).toNat = 3 from rfl,
-                                          hpos2_4'] using hc
-                                      rw [Nat.mod_eq_of_lt (by
-                                        have := (ar[sta.pos.toNat + 2]'(by omega)).isLt
-                                        omega)] at h1
-                                      exact h1
+                                      have h1 := hc; simp only [hpos2_4'] at h1; grind
                                     clear h_garb h_csz hc
                                     simp only [hpos2_4]
                                     refine ml_clause_wp (by unfold dimacsBound; exact hmx)
@@ -645,10 +597,9 @@ public theorem kissat_compact_mark_live_wp (Γ : Env)
               have hv_lt : st1.v.toNat < h.cur_vars.toNat := hc
               have hv_fl : st1.v.toNat < fl.length := by omega
               have hlen1 := st1.hlen; have hv_ws : st1.v.toNat < st1.ws.length := by omega
-              have hv1_eq : (st1.v + 1#64).toNat = st1.v.toNat + 1 := bv64_add1_toNat (by omega)
-              have h2v_eq : (st1.v <<< (1 : BitVec 64)).toNat = 2 * st1.v.toNat :=
-                bv64_shl1_toNat (by omega)
-              have h2v_lt : (st1.v <<< (1 : BitVec 64)).toNat < vals.length := by rw [h2v_eq]; omega
+              have hv1_eq : (st1.v + 1#64).toNat = st1.v.toNat + 1 := by grind
+              have h2v_eq : (st1.v <<< (1 : BitVec 64)).toNat = 2 * st1.v.toNat := by grind
+              have h2v_lt : (st1.v <<< (1 : BitVec 64)).toNat < vals.length := by grind
               sym => fsteps <;> ftactic =>
                 (rename_i m1' ws1' _ hlen1' hm1'
                  refine hstep1 ⟨st1.v + 1#64, ws1', by rw [hv1_eq]; omega, hlen1'.trans hlen1⟩
@@ -674,30 +625,27 @@ public theorem kissat_compact_mark_live_wp (Γ : Env)
                   · rintro J2 st2 m2 hm2 hstep2
                     rw [Blocks.get_here]; dsimp only
                     have hnlits : (h.cur_vars <<< (1 : BitVec 64)).toNat = 2 * h.cur_vars.toNat :=
-                      bv64_shl1_toNat (by omega)
+                      by grind
                     sym =>
                       fstep; fstep
                       · ftactic =>
                           have hl_lt : st2.l.toNat < 2 * h.cur_vars.toNat := by
                             rw [← hnlits]; exact hc
                           clear hc
-                          have hl1_eq : (st2.l + 1#64).toNat = st2.l.toNat + 1 :=
-                            bv64_add1_toNat (by omega)
-                          have h2l_eq : (st2.l <<< (1 : BitVec 64)).toNat = 2 * st2.l.toNat :=
-                            bv64_shl1_toNat (by omega)
+                          have hl1_eq : (st2.l + 1#64).toNat = st2.l.toNat + 1 := by grind
+                          have h2l_eq : (st2.l <<< (1 : BitVec 64)).toNat = 2 * st2.l.toNat := by
+                            grind
                           have h2l1_eq : (st2.l <<< (1 : BitVec 64) + 1#64).toNat =
-                              2 * st2.l.toNat + 1 := bv64_shl1_add1_toNat (by omega)
-                          have h2l_lt : (st2.l <<< (1 : BitVec 64)).toNat < wvec.length := by
-                            rw [h2l_eq]; omega
+                              2 * st2.l.toNat + 1 := by grind
+                          have h2l_lt : (st2.l <<< (1 : BitVec 64)).toNat < wvec.length := by grind
                           have h2l1_lt : (st2.l <<< (1 : BitVec 64) + 1#64).toNat <
-                              wvec.length := by rw [h2l1_eq]; omega
+                              wvec.length := by grind
                           let off0 := watchOff wvec st2.l.toNat
                           let sz0 := watchSize wvec st2.l.toNat
                           let end0 := off0 + sz0
                           have hbd_l : off0 + sz0 ≤ h.wlen.toNat := hwb st2.l.toNat hl_lt
                           have h2l_mul : (st2.l <<< (1 : BitVec 64) * 4#64).toNat / 4 =
-                              2 * st2.l.toNat := by
-                            rw [bv64_mul4_div4 (by rw [h2l_eq]; omega), h2l_eq]
+                              2 * st2.l.toNat := by grind
                           have h_z1 : (wvec[2 * st2.l.toNat]'(by omega)).toNat = off0 := by
                             simp only [off0, watchOff, List.getElem?_eq_getElem
                               (by omega : 2 * st2.l.toNat < wvec.length), Option.getD_some]
@@ -734,30 +682,28 @@ public theorem kissat_compact_mark_live_wp (Γ : Env)
                                         have hraw := hc
                                         have h1_off : (st2.l <<< (1 : BitVec 64)).toNat *
                                             (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * st2.l.toNat := by
-                                          rw [h2l_eq]; omega
+                                          grind
                                         have h2_sz : ((st2.l <<< (1 : BitVec 64)).toNat + 1) %
                                             2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                            2 * st2.l.toNat + 1 := by rw [h2l_eq]; omega
+                                            2 * st2.l.toNat + 1 := by grind
                                         change stp.p.toNat <
                                           ((wvec[(st2.l <<< (1 : BitVec 64)).toNat *
                                             (4 % 2 ^ 64) % 2 ^ 64 / 4]'_).toNat +
                                           (wvec[((st2.l <<< (1 : BitVec 64)).toNat + 1) % 2 ^ 64 *
                                             (4 % 2 ^ 64) % 2 ^ 64 / 4]'_).toNat) % 2 ^ 64 at hraw
                                         simp only [h1_off, h2_sz] at hraw
-                                        rw [h_z1, h_z2, Nat.mod_eq_of_lt (by omega)] at hraw
-                                        exact hraw
+                                        rw [h_z1, h_z2] at hraw; grind
                                       clear hc
                                       have hp_wstk : stp.p.toNat < wstk.length := by omega
                                       have hp1_eq : (stp.p + (1 : BitVec 64)).toNat =
-                                          stp.p.toNat + 1 := bv64_add1_toNat (by omega)
+                                          stp.p.toNat + 1 := by grind
                                       have hp2_eq : (stp.p + (2 : BitVec 64)).toNat =
-                                          stp.p.toNat + 2 := bv64_add2_toNat (by omega)
+                                          stp.p.toNat + 2 := by grind
                                       have hl_set : (st2.l.setWidth 32).toNat = st2.l.toNat := by
-                                        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                                        grind
                                       have hlv_eq :
                                           ((st2.l.setWidth 32 >>> 1#32).setWidth 64).toNat <
-                                          fl.length := bv32_shr1_zext_lt
-                                        (by rw [hl_set]; exact hl_lt) (hfl_len.symm ▸ hcv_le)
+                                          fl.length := by grind
                                       have hlenp := stp.hlen
                                       sym =>
                                         fsteps_nogrp
@@ -805,80 +751,49 @@ public theorem kissat_compact_mark_live_wp (Γ : Env)
                                                           · ftactic =>
                                                               have hot_lt :
                                                                   (wstk[(stp.p * 4#64).toNat / 4]'
-                                                                    (by
-                                                                      rw [bv64_mul4_div4 (by omega)]
-                                                                      exact hp_wstk) &&&
+                                                                    (by grind) &&&
                                                                     0x7FFFFFFF#32).toNat <
                                                                   2 * h.cur_vars.toNat := by
                                                                 have h_idx_raw :
                                                                     stp.p.toNat * (4 % 2 ^ 64) %
                                                                       2 ^ 64 / 4 = stp.p.toNat := by
-                                                                  change stp.p.toNat * 4 % 2 ^ 64 /
-                                                                    4 = stp.p.toNat
-                                                                  rw [Nat.mod_eq_of_lt (by omega)]
-                                                                  omega
+                                                                  grind
                                                                 have h_idx_64 :
                                                                     (stp.p * 4#64).toNat / 4 =
-                                                                    stp.p.toNat :=
-                                                                  bv64_mul4_div4 (by omega)
+                                                                    stp.p.toNat := by grind
                                                                 have h1 :
                                                                     (wstk[stp.p.toNat *
                                                                       (4 % 2 ^ 64) % 2 ^ 64 / 4]'
-                                                                      (by rw [h_idx_raw]
-                                                                          exact hp_wstk) &&&
+                                                                      (by grind) &&&
                                                                       0x7FFFFFFF#32).toNat %
                                                                     2 ^ 64 <
                                                                     (h.cur_vars <<<
                                                                       (1 : Nat)).toNat := by
                                                                   assumption
-                                                                rw [Nat.mod_eq_of_lt
-                                                                  (Nat.lt_trans (BitVec.isLt _)
-                                                                    (by decide))] at h1
-                                                                have hnl_nat :
-                                                                    (h.cur_vars <<<
-                                                                      (1 : Nat)).toNat =
-                                                                    2 * h.cur_vars.toNat :=
-                                                                  ml_bv64_shl1_nat (by omega)
-                                                                rw [hnl_nat] at h1
-                                                                have h_eq_w :
-                                                                    wstk[(stp.p * 4#64).toNat / 4]'
-                                                                      (by rw [h_idx_64]
-                                                                          exact hp_wstk) =
-                                                                    wstk[stp.p.toNat *
-                                                                      (4 % 2 ^ 64) %
-                                                                      2 ^ 64 / 4]'
-                                                                      (by rw [h_idx_raw]
-                                                                          exact hp_wstk) := by
-                                                                  simp only [h_idx_64, h_idx_raw]
-                                                                rw [h_eq_w]; exact h1
+                                                                simp only [h_idx_64, h_idx_raw]
+                                                                  at h1 ⊢
+                                                                grind
                                                               clear hc
                                                               have hot_vals :
                                                                   ((wstk[(stp.p * 4#64).toNat / 4]'
-                                                                    (by
-                                                                      rw [bv64_mul4_div4 (by omega)]
-                                                                      exact hp_wstk) &&&
+                                                                    (by grind) &&&
                                                                     0x7FFFFFFF#32).setWidth
                                                                     64).toNat < vals.length := by
-                                                                rw [bv32_setWidth64_toNat]; omega
+                                                                grind
                                                               have hot_fl :
                                                                   (((wstk[(stp.p * 4#64).toNat / 4]'
-                                                                    (by
-                                                                      rw [bv64_mul4_div4 (by omega)]
-                                                                      exact hp_wstk) &&&
+                                                                    (by grind) &&&
                                                                     0x7FFFFFFF#32) >>>
                                                                     (1 : BitVec 32)).setWidth
-                                                                    64).toNat < fl.length :=
-                                                                bv32_shr1_zext_lt hot_lt
-                                                                  (hfl_len.symm ▸ hcv_le)
+                                                                    64).toNat < fl.length := by
+                                                                grind
                                                               have hot_ws :
                                                                   (((wstk[(stp.p * 4#64).toNat / 4]'
-                                                                    (by
-                                                                      rw [bv64_mul4_div4 (by omega)]
-                                                                      exact hp_wstk) &&&
+                                                                    (by grind) &&&
                                                                     0x7FFFFFFF#32) >>>
                                                                     (1 : BitVec 32)).setWidth
-                                                                    64).toNat < stp.ws.length :=
-                                                                bv32_shr1_zext_lt hot_lt (by omega)
+                                                                    64).toNat < stp.ws.length := by
+                                                                grind
                                                               sym => fsteps <;> ftactic =>
                                                                 first
                                                                 | exact ⟨stp.ws, hlenp, hmp⟩
@@ -908,7 +823,7 @@ public theorem kissat_compact_mark_live_wp (Γ : Env)
                             fsteps_nogrp
                             ftactic =>
                               exact ml_arena_wp hNext hmx hac hcv_le hal_le
-                                (bv64_shl1_toNat (by omega)) hvals_len hfl_len har_len
+                                (by grind) hvals_len hfl_len har_len
                                 st2.hlen (by omega) hm2 hQ
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

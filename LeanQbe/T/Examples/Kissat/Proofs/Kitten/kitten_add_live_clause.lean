@@ -83,26 +83,9 @@ private theorem k2_live_ptr_clOff (kPtr : BitVec 64) {E : KittenSub} (hE : E.Val
       ((32 : BitVec 32) + (12 : BitVec 32) * E.mv32 + (E.mv32 >>> (1 : Nat)) +
         (E.mc32 <<< (2 : Nat))) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oClOff) := by
-  have hev := kittenSub_effV_bounds hE; have hmc_b := kittenSub_maxCl_bounds hE
-  have hmv := kittenSub_mv32_toNat hE; have hmc := kittenSub_mc32_toNat hE
-  have hs1 : (E.mv32 >>> (1 : Nat)).toNat = E.effV / 2 := by rw [k1_bv32_lshr_1, hmv]
-  have hs2 : (E.mc32 <<< (2 : Nat)).toNat = 4 * E.maxCl := by
-    simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hmc]; omega
-  have hm12 : ((12 : BitVec 32) * E.mv32).toNat = 12 * E.effV := by
-    simp only [BitVec.toNat_mul, hmv, show (12 : BitVec 32).toNat = 12 from rfl]
-    rw [Nat.mod_eq_of_lt (by omega)]
-  have hov : E.oClOff = 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl := rfl
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat,
-    hm12, hs1, hs2, show (32 : BitVec 32).toNat = 32 from rfl,
-    show (4 : BitVec 64).toNat = 4 from rfl]
-  rw [Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : (32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl) * 4 < 2 ^ 64),
-    hov, Nat.mod_eq_of_lt (by omega : 4 * (32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl) < 2 ^ 64)]
-  omega
+  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
+  have := kittenSub_mv32_toNat hE; have := kittenSub_mc32_toNat hE
+  unfold KittenSub.oClOff KittenSub.oWLink; grind
 
 private theorem k2_live_ptr_clOff_c0 (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64
@@ -780,21 +763,15 @@ public theorem kitten_add_live_clause_wp (Γ : Env)
                         have hb_lt1 : b.toNat < 2 * ks1.nv.toNat := by
                           rw [hL1.nv]; exact hb_lt0
                         have hca1 : ks1.acap.toNat = E.acap := by
-                          unfold dimacsBound at hac_b
-                          rw [hcl1.acap_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                          unfold dimacsBound at hac_b; have := hcl1.acap_eq; grind
                         have hnc_lt : ks1.nc.toNat < E.maxCl := by
                           have hnl : ¬ ks1.nc ≥ E.mc32 := by assumption
-                          have hmc_to := kittenSub_mc32_toNat hE
-                          bv_omega
-                        have hal_ks : ks1.alen.toNat ≤ ks1.acap.toNat := by
-                          rw [hca1]; exact hcl1.alen_le
-                        have hcap_lt : ks1.acap.toNat < 2 ^ 28 := by
-                          rw [hca1]; unfold dimacsBound at hac_b; omega
+                          have := kittenSub_mc32_toNat hE; grind
+                        have := hcl1.alen_le; unfold dimacsBound at hac_b
                         have hoff_fit : ks1.alen.toNat + 2 ≤ E.acap := by
                           have hnot : ¬ ks1.alen + 2#32 > ks1.acap := by assumption
-                          rw [← hca1]; bv_omega
-                        have h1_eq : (ks1.alen + 1#32).toNat = ks1.alen.toNat + 1 := by
-                          unfold dimacsBound at hac_b; bv_omega
+                          grind
+                        have h1_eq : (ks1.alen + 1#32).toNat = ks1.alen.toNat + 1 := by grind
                         have hnc_off_len : ks1.nc.toNat < ks1.clOff.length := by
                           rw [hsh1.clOff_len]; exact hnc_lt
                         have hnc_sz_len : ks1.nc.toNat < ks1.clSz.length := by

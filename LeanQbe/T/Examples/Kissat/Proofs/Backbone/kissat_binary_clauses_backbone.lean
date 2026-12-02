@@ -417,23 +417,7 @@ private theorem bb_top_comp_bound (wm4 : BitVec 64) :
     let comp := ((wm4 >>> 2#64) &&& 0xFFFF#64) + 1#64
     comp.toNat ≤ 65536 ∧
     (¬ 10#64 ≤ comp → (100#64 * comp).toNat ≤ 1000) := by
-  intro comp
-  have hm : ((wm4 >>> 2#64) &&& 0xFFFF#64).toNat ≤ 65535 := by
-    rw [BitVec.toNat_and, show (0xFFFF#64 : BitVec 64).toNat = 2 ^ 16 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-    have hlt := Nat.mod_lt (wm4 >>> 2#64).toNat (by decide : 0 < 2 ^ 16)
-    omega
-  have hc : comp.toNat = ((wm4 >>> 2#64) &&& 0xFFFF#64).toNat + 1 := by
-    dsimp only [comp]
-    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  refine ⟨by omega, fun hnot => ?_⟩
-  have hlt10 : comp.toNat < 10 := by
-    simp only [BitVec.le_def, show (10#64 : BitVec 64).toNat = 10 from rfl, Nat.not_le] at hnot
-    exact hnot
-  rw [BitVec.toNat_mul, show (100#64 : BitVec 64).toNat = 100 from rfl,
-    Nat.mod_eq_of_lt (by omega)]
-  omega
+  intro comp; grind
 
 @[reducible] private def bbTopMergeEd (vs_ed vs_keep : ArrVals) : ArrVals :=
   { vs_ed with
@@ -560,10 +544,7 @@ private structure BbAssignSt where
   vs : ArrVals
 
 private theorem bb_top_idx4 (i : BitVec 64) (hi : 4 * i.toNat < 2 ^ 64) :
-    (i * 4#64).toNat / 4 = i.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega)]
-  omega
+    (i * 4#64).toNat / 4 = i.toNat := by grind
 
 private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -797,8 +778,7 @@ private theorem bb_top_ui_lit_ok {HFr : FullHdr → FullHdr → Prop}
     hst_a.arrs_ok .work_stk2 (by decide)
   rw [hcv_n, ← hcv_a] at huc_le
   have hui_len : ui.toNat < ast_vs.work_stk2.length := by rw [hws2_len]; omega
-  have hidx4 : ui.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ui.toNat := by
-    rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+  have hidx4 : ui.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ui.toNat := by grind
   refine ⟨hui_len, hidx4, fun hui_len' hidx4' => ?_⟩
   intro lit
   have hlit_ok := hpost_n.ucnt_ok ui.toNat hui_lt
@@ -823,9 +803,7 @@ private theorem bb_top_ui_delayed_step {HFr : FullHdr → FullHdr → Prop}
     hst_a.arrs_ok .work_stk2 (by decide)
   have hst_d := bb_top_hdrUpdate hOps hst_a rfl rfl rfl rfl rfl rfl rfl rfl
     rfl rfl rfl rfl rfl rfl rfl (h' := h_d)
-  have hui1 : (ui + 1#64).toNat = ui.toNat + 1 := by
-    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hui1 : (ui + 1#64).toNat = ui.toNat + 1 := by grind
   exact ⟨hst_d, hui1⟩
 
 private theorem bb_top_ui_delayed_mem {hp : BitVec 64} {h_a : FullHdr}
@@ -1133,11 +1111,7 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                                                           vs_u⟩ m_u hBrk_u
                                                     · ftactic =>
                                                         have hrnd1 : (st.rnd + 1#64).toNat =
-                                                            st.rnd.toNat + 1 := by
-                                                          rw [BitVec.toNat_add,
-                                                            show (1#64 : BitVec 64).toNat = 1 from
-                                                              rfl,
-                                                            Nat.mod_eq_of_lt (by omega)]
+                                                            st.rnd.toNat + 1 := by grind
                                                         refine hL ⟨keep_n, res_n, st.rnd + 1#64,
                                                           h_u, ext_u, vs_u⟩ m_u (by dsimp; omega)
                                                           ⟨by rw [hrnd1]; omega, hBrk_u⟩

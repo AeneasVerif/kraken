@@ -292,32 +292,9 @@ private theorem nodup_map_range (f : Nat → Nat) (m : Nat)
 
 private theorem nat_eq_or_xor1_of_div2 {a b : Nat} (h : a / 2 = b / 2) :
     a = b ∨ a = b ^^^ 1 := by
-  have hb : b = 2 * (b / 2) + b % 2 := (Nat.div_add_mod b 2).symm
-  have ha : a = 2 * (a / 2) + a % 2 := (Nat.div_add_mod a 2).symm
-  have h1_succ : ∀ k : Nat, Nat.testBit 1 (k + 1) = false := by
-    intro k
-    simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
-    have hp : 1 < 2 ^ (k + 1) := Nat.one_lt_pow (Nat.succ_ne_zero k) (by decide)
-    rw [Nat.div_eq_of_lt hp]
-    rfl
-  rcases Nat.mod_two_eq_zero_or_one b with hbp | hbp <;>
-    rcases Nat.mod_two_eq_zero_or_one a with hap | hap
-  · left; omega
-  · right
-    apply Nat.eq_of_testBit_eq
-    intro k
-    rw [Nat.testBit_xor]
-    cases k with
-    | zero => simp [Nat.testBit_zero, hap, hbp]
-    | succ k => rw [h1_succ k, Bool.xor_false, Nat.testBit_succ, Nat.testBit_succ, h]
-  · right
-    apply Nat.eq_of_testBit_eq
-    intro k
-    rw [Nat.testBit_xor]
-    cases k with
-    | zero => simp [Nat.testBit_zero, hap, hbp]
-    | succ k => rw [h1_succ k, Bool.xor_false, Nat.testBit_succ, Nat.testBit_succ, h]
-  · left; omega
+  by_cases heq : a = b
+  · exact Or.inl heq
+  · exact Or.inr (Nat.eq_of_testBit_eq fun i => by cases i <;> grind [Nat.testBit_succ])
 
 private theorem parseClauseHdrPres_of_eqs {h h' : FullHdr}
     (hcfg : h.CfgEq h')
@@ -613,10 +590,7 @@ private theorem parse_clause_unit_exit
         (bytes cnf_ptr cnfBytes ⋆ F hp h'' ⋆ R))) m4 := sep_cast hm_tmp (by ac_rfl)
   have hload0 := loadVal_array (t := i32) (i := 0) (by decide) hmax_pos hm_tmp'
   have hzero : h''.tmp_lits + BitVec.ofNat 64 0 * 4#64 =
-      h''.tmp_lits + BitVec.ofNat 64 (i32.bytes * 0) := by
-    have h0a : BitVec.ofNat 64 0 * 4#64 = 0#64 := by decide
-    have h0b : BitVec.ofNat 64 (i32.bytes * 0) = 0#64 := by decide
-    rw [h0a, h0b]
+      h''.tmp_lits + BitVec.ofNat 64 (i32.bytes * 0) := by grind
   rw [← hzero] at hload0
   refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ m4 vs4.tmp_lits[0] hload0 ?_
   let lit0 := vs4.tmp_lits[0]
@@ -753,11 +727,7 @@ private theorem parse_clause_unit_exit
       have hte0_lt : h0.trail_end.toNat < h''.cur_vars.toNat := by
         rw [← hcs.hte, ← hte_eq]; exact hte_lt_cv
       have hcv_le : h''.cur_vars.toNat ≤ h''.max_vars.toNat := hb4.dense.cur_vars_le
-      have hte_lt64 : h0.trail_end.toNat + 1 < 2 ^ 64 := by
-        have := Ref.dimacsBound; omega
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-      simp only [Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)]
-      exact Nat.mod_eq_of_lt hte_lt64
+      have := Ref.dimacsBound; grind
   · intro vext l hvlen hl_lt hvr hcl hv255
     rw [hhar.hcl_eq] at hcl
     have hacc := ingest_singleton_acc hcl
@@ -1010,11 +980,9 @@ private theorem parse_clause_after_filt
   have hlt32 := parseHdrBounds_max_vars_lt32 hb1
   have hcv_le : h'.cur_vars.toNat ≤ h'.max_vars.toNat := hb1.dense.cur_vars_le
   have hkept_toNat : kept_bv.toNat = kept := by
-    rw [hkept_bv, BitVec.toNat_ofNat]
-    have := hfilt.hcnt_le
-    exact Nat.mod_eq_of_lt (by omega)
+    rw [hkept_bv]; have := hfilt.hcnt_le; grind
   have hkept_le_cv : kept_bv.toNat ≤ h'.cur_vars.toNat := by
-    rw [hkept_toNat]; have := hfilt.hcnt_le; omega
+    have := hfilt.hcnt_le; grind
   rw [hF hp h0 h' hhar.hcs.pres.cfg hhar.hcs.pres.min_clr_len] at hm3
   refine ingest_loop3_wp (F := F) (strict := strict) (Rest := bytes cnf_ptr cnfBytes ⋆ R)
     htptr hAct hb1 hfilt.lens hsp3 hkept_le_cv (sep_cast hm3 (by ac_rfl)) ?_
@@ -1023,8 +991,7 @@ private theorem parse_clause_after_filt
   have hm4' : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h'' vs4 ⋆ F hp h'' ⋆ R) m4 :=
     sep_cast hm4 (by ac_rfl)
   by_cases hk0 : kept = 0
-  · have hbv0 : (kept_bv == 0#32) = true :=
-      beq_iff_eq.mpr (BitVec.eq_of_toNat_eq (by rw [hkept_toNat, hk0]; rfl))
+  · have hbv0 : (kept_bv == 0#32) = true := by grind
     sym =>
       fsteps
       · ftactic =>
@@ -1032,11 +999,8 @@ private theorem parse_clause_after_filt
         exact parse_clause_empty_exit hF hhar hdcur1 hcvb0 hent0 hfilt hsp3 hbh3 hth3 hb4 hlens4
           hd4 helen4 hcv4 hfd4 hfd3 hvals3 hm4' hPost
   · by_cases hk1 : kept = 1
-    · have hne0 : (kept_bv == 0#32) = false := Bool.eq_false_iff.mpr fun h => by
-        have ht := congrArg BitVec.toNat (beq_iff_eq.mp h)
-        rw [hkept_toNat] at ht; simp at ht; exact hk0 ht
-      have hbv1 : (kept_bv == 1#32) = true :=
-        beq_iff_eq.mpr (BitVec.eq_of_toNat_eq (by rw [hkept_toNat, hk1]; rfl))
+    · have hne0 : (kept_bv == 0#32) = false := by grind
+      have hbv1 : (kept_bv == 1#32) = true := by grind
       sym =>
         fsteps
         · ftactic =>
@@ -1044,12 +1008,8 @@ private theorem parse_clause_after_filt
           exact parse_clause_unit_exit hF hAssign (htptr.trans htptr4.symm) hhar hdcur1 hcvb0 hent0
             hfilt hb4 hlens4 hbh3 hth3 hsp3 hsp4
             htmp4 hvals4 hvals3 hfd4 hfd3 hcv4 hd4 helen4 hte4 hm4' hPost
-    · have hne0 : (kept_bv == 0#32) = false := Bool.eq_false_iff.mpr fun h => by
-        have ht := congrArg BitVec.toNat (beq_iff_eq.mp h)
-        rw [hkept_toNat] at ht; simp at ht; exact hk0 ht
-      have hne1 : (kept_bv == 1#32) = false := Bool.eq_false_iff.mpr fun h => by
-        have ht := congrArg BitVec.toNat (beq_iff_eq.mp h)
-        rw [hkept_toNat] at ht; simp at ht; exact hk1 ht
+    · have hne0 : (kept_bv == 0#32) = false := by grind
+      have hne1 : (kept_bv == 1#32) = false := by grind
       sym =>
         fsteps
         · ftactic =>
@@ -1178,12 +1138,8 @@ private theorem parse_clause_after_loop0
         have hle := nodup_lt_le hnd hlt
         simp only [vs_rng, List.length_map, List.length_take] at hle
         have hlen_tmp : vs'.tmp_lits.length = h'.max_vars.toNat := hlens1 .tmp_lits (by decide)
-        have hmv_eq : h'.d.mv = h0.d.mv := hcs.hd_mv
-        have := hcs.hcnt_le; have := hb1.mv_le_max; rw [hmv_eq] at this
-        have hmin_eq : min cnt'.toNat vs'.tmp_lits.length = cnt'.toNat :=
-          Nat.min_eq_left (by omega)
-        rw [hmin_eq] at hle
-        exact hle
+        have := hcs.hcnt_le; have := hb1.mv_le_max; have := hcs.hd_mv
+        grind
       have hcarve2 := parseClauseMem_carve_sub [.tmp_lits, .values]
         (by decide) (by decide) hp h' vs2 (bytes cnf_ptr cnfBytes ⋆ F hp h0 ⋆ R) m2
         (sep_cast hm2_pcm (by ac_rfl))

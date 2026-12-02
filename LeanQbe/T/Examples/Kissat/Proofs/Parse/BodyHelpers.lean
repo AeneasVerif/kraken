@@ -118,17 +118,7 @@ public theorem skipWsComments_drop_eq_len {cnfBytes : List UInt8} {j j' : Nat}
 
 public theorem bv64_add_ofNat_eq_iff {p : BitVec 64} {a b len : Nat}
     (ha : a ≤ len) (hb : b ≤ len) (hfit : p.toNat + len < 2 ^ 64) :
-    (p + BitVec.ofNat 64 a = p + BitVec.ofNat 64 b) ↔ a = b := by
-  constructor
-  · intro heq
-    have heq' : BitVec.ofNat 64 a = BitVec.ofNat 64 b := by bv_omega
-    have hnat := congrArg BitVec.toNat heq'
-    simp only [BitVec.toNat_ofNat] at hnat
-    have ha64 : a < 2 ^ 64 := by omega
-    have hb64 : b < 2 ^ 64 := by omega
-    rw [Nat.mod_eq_of_lt ha64, Nat.mod_eq_of_lt hb64] at hnat
-    exact hnat
-  · intro heq; rw [heq]
+    (p + BitVec.ofNat 64 a = p + BitVec.ofNat 64 b) ↔ a = b := by grind
 
 /-! ## 2. Header Bounds, Array Lengths & `ParseSparseInvW` Preservation -/
 
@@ -812,9 +802,7 @@ public theorem pb_i_add1 {h_init : FullHdr} (hb : ParseHdrBounds h_init) {i : Bi
     (hi_lt : i.toNat < h_init.d.nc.toNat) :
     (i + 1#64).toNat = i.toNat + 1 ∧ (i + 1#64).toNat ≤ h_init.d.nc.toNat ∧
     h_init.d.nc.toNat - i.toNat = (h_init.d.nc.toNat - (i + 1#64).toNat) + 1 := by
-  have hnc := hb.nc_lt; unfold dimacsBound at hnc
-  have h1 : (i + 1#64).toNat = i.toNat + 1 := by bv_omega
-  exact ⟨h1, by omega, by omega⟩
+  have := hb.nc_lt; grind [dimacsBound]
 
 public theorem pb_mk_post_zero {strict : Bool} {hp : BitVec 64} {cnfBytes : List UInt8}
     {origI0 : Nat} {h_init h' : FullHdr} {ext' : List (BitVec 64)} {vs_init vs' : ArrVals}

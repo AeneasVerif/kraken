@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Extend
 
@@ -72,57 +72,14 @@ private theorem weaken_clause_lit_check
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
-          have hc' : lit.toNat % 2 ^ 64 < nlitsBv.toNat := by assumption
-          have := lit.isLt
-          rw [Nat.mod_eq_of_lt (by omega), hnlits] at hc'
-          exact hc'
-        have hlit_v : lit.toNat < vals.length := by rw [hvl]; omega
-        have hlit_l : (lit >>> 1#32).toNat < lvl.length := by
-          rw [hll, bv32_shr1_toNat]; omega
-        have hlvl0 : lvl[lit.toNat / 2]?.getD 0#32 = 0#32 := by
-          rw [List.getElem?_eq_getElem (by rw [hll]; omega), Option.getD_some]
-          have hc' : lvl[(lit >>> 1).toNat]'(by
-              rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hll]; omega) = 0#32 := by
-            assumption
-          simpa only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] using hc'
-        have hvf : ((vals[lit.toNat]?.getD 0#8).signExtend 32).slt 0#32 = true := by
-          rw [List.getElem?_eq_getElem hlit_v, Option.getD_some]
-          assumption
-        exact hskip (extLitKeep_eq_false_skip (bl := bl) hlit_ar hlit_lt hlvl0 hvf)
+        exact hskip (extLitKeep_eq_false_skip (bl := bl) hlit_ar (by grind)
+          (by rw [List.getElem?_eq_getElem (by grind), Option.getD_some]; grind)
+          (by rw [List.getElem?_eq_getElem (by grind), Option.getD_some]; grind))
     · ftactic =>
-        have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
-          have hc' : lit.toNat % 2 ^ 64 < nlitsBv.toNat := by assumption
-          have := lit.isLt
-          rw [Nat.mod_eq_of_lt (by omega), hnlits] at hc'
-          exact hc'
-        have hlit_v : lit.toNat < vals.length := by rw [hvl]; omega
-        have hvnf : ((vals[lit.toNat]?.getD 0#8).signExtend 32).slt 0#32 = false := by
-          rw [List.getElem?_eq_getElem hlit_v, Option.getD_some]
-          assumption
-        exact ⟨rfl, extLitKeep_eq_true hlit_ar hne_bl fun ⟨_, _, hv⟩ => by simp [hvnf] at hv⟩
-    · ftactic =>
-        have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
-          have hc' : lit.toNat % 2 ^ 64 < nlitsBv.toNat := by assumption
-          have := lit.isLt
-          rw [Nat.mod_eq_of_lt (by omega), hnlits] at hc'
-          exact hc'
-        have hlit_l : (lit >>> 1#32).toNat < lvl.length := by
-          rw [hll, bv32_shr1_toNat]; omega
-        have hlvlne : lvl[lit.toNat / 2]?.getD 0#32 ≠ 0#32 := by
-          rw [List.getElem?_eq_getElem (by rw [hll]; omega), Option.getD_some]
-          have hc' : lvl[(lit >>> 1).toNat]'(by
-              rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hll]; omega) ≠ 0#32 := by
-            assumption
-          simpa only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] using hc'
-        exact ⟨rfl, extLitKeep_eq_true hlit_ar hne_bl fun ⟨_, h0, _⟩ => hlvlne h0⟩
-    · ftactic =>
-        have hlit_ge : ¬ lit.toNat < 2 * h.cur_vars.toNat := by
-          have hc' : ¬ lit.toNat % 2 ^ 64 < nlitsBv.toNat := by assumption
-          have := lit.isLt
-          rw [Nat.mod_eq_of_lt (by omega), hnlits] at hc'
-          exact hc'
-        exact ⟨rfl, extLitKeep_eq_true hlit_ar hne_bl fun ⟨hlt, _, _⟩ => hlit_ge hlt⟩
+        refine ⟨rfl, extLitKeep_eq_true hlit_ar hne_bl fun ⟨_, _, hv⟩ => ?_⟩
+        rw [List.getElem?_eq_getElem (by grind), Option.getD_some] at hv; grind
+    · ftactic => exact ⟨rfl, by grind [extLitKeep_eq_true, List.getElem?_eq_getElem]⟩
+    · ftactic => exact ⟨rfl, by grind [extLitKeep_eq_true]⟩
 
 public theorem kissat_weaken_clause_wp (Γ : Env) :
     ∀ xs m Q X, weakenClauseSpec xs m Q X →
@@ -148,28 +105,11 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
     · ftactic =>
         exact hQ false h.extend_len ext m rfl hel (fun _ _ => rfl) (by framecalc)
     · ftactic =>
-        have hcr3 : cref.toNat + 3 ≤ h.arena_len.toNat := by
-          have hc1 : ¬ h.arena_len.toNat < (cref.toNat + 3) % 2 ^ 64 := by assumption
-          have hc2 : cref.toNat + 3 < 2 ^ 64 := by have := cref.isLt; omega
-          rw [Nat.mod_eq_of_lt hc2] at hc1; omega
-        have hcr2_lt : (cref.setWidth 64 + 2#64).toNat < ar.length := by rw [har]; bv_omega
+        have hcr3 : cref.toNat + 3 ≤ h.arena_len.toNat := by grind
+        have hcr2_lt : (cref.setWidth 64 + 2#64).toNat < ar.length := by grind
         let szBv : BitVec 32 := ar[(cref.setWidth 64 + 2#64).toNat]'hcr2_lt
         let sz : Nat := szBv.toNat
-        have hc3sz : cref.toNat + 3 + sz ≤ h.arena_len.toNat := by
-          have hc1 : ¬ h.arena_len.toNat <
-              (cref.toNat + (3#64).toNat +
-                ar[(cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat) % 2 ^ 64 := by
-            assumption
-          have hsz32 := szBv.isLt
-          have hcr32 := cref.isLt
-          have hidx : (cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-              (cref.setWidth 64 + 2#64).toNat := by bv_omega
-          simp only [hidx] at hc1
-          change ¬ h.arena_len.toNat < (cref.toNat + 3 + sz) % 2 ^ 64 at hc1
-          have hlt64 : cref.toNat + 3 + sz < 2 ^ 64 := by
-            dsimp only [sz, szBv]; have := szBv.isLt; have := cref.isLt; omega
-          rw [Nat.mod_eq_of_lt hlt64] at hc1
-          omega
+        have hc3sz : cref.toNat + 3 + sz ≤ h.arena_len.toNat := by grind
         let bl : BitVec 32 := blkLit &&& pwLitMask
         let cnt := extKeepCount ar vals lvl cref.toNat (2 * h.cur_vars.toNat) bl
         refine wp_loop_inv (ts := [i64, i32])
@@ -187,26 +127,13 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hi_lt : i.toNat < sz := by
-                  have hidx : (cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                      (cref.setWidth 64 + 2#64).toNat := by bv_omega
-                  have h1 : i.toNat <
-                      ar[(cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat := by
-                    assumption
-                  simp only [hidx] at h1
-                  exact h1
-                have hi1_eq : (i + 1#32).toNat = i.toNat + 1 := by bv_omega
-                have hli_eq2 : (cref.toNat + 3 + i.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                    cref.toNat + 3 + i.toNat := by bv_omega
-                have hli_eq3 : (cref.toNat + 3 + i.toNat) * 4 % 2 ^ 64 / 4 =
-                    cref.toNat + 3 + i.toNat := by bv_omega
+                have hi_lt : i.toNat < sz := by grind
                 have hli_lt : cref.toNat + 3 + i.toNat < ar.length := by rw [har]; omega
                 let lit : BitVec 32 := (ar[cref.toNat + 3 + i.toNat]'hli_lt) &&& pwLitMask
                 have hlit_ar :
                     (ar[cref.toNat + 3 + i.toNat]?.getD 0#32) &&& pwLitMask = lit := by
                   rw [List.getElem?_eq_getElem hli_lt, Option.getD_some]
                 have hkeep_ub : keep.toNat ≤ i.toNat := hkeep_eq ▸ extKeepCount_le ..
-                have hkp1_eq : (keep + 1#64).toNat = keep.toNat + 1 := by bv_omega
                 sym =>
                   fsteps_nogrp
                   ftactic =>
@@ -215,22 +142,13 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                     · intro _ k hk
                       sym =>
                         fsteps
-                        · ftactic => bv_omega
-                        · ftactic =>
-                            exact ⟨by bv_omega,
-                              by rw [show (i + 1 : BitVec 32).toNat = i.toNat + 1 from by bv_omega]
-                                 exact hk,
-                              rfl⟩
+                        · ftactic => grind
+                        · ftactic => exact ⟨by grind, by grind, rfl⟩
                     · intro Jk hJk
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hne_bl : lit ≠ bl := by
-                              have h1 : ¬ ar[(cref.toNat + 3 + i.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                  2 ^ 64 / 4]'(by simp only [hli_eq2]; exact hli_lt) &&&
-                                  2147483647#32 = blkLit &&& 2147483647#32 := by assumption
-                              simp only [hli_eq2] at h1
-                              exact h1
+                            have hne_bl : lit ≠ bl := by grind [pwLitMask]
                             sym =>
                               fsteps_nogrp
                               ftactic =>
@@ -242,15 +160,11 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                                   sym =>
                                     fsteps
                                     ftactic =>
-                                      have hk1 : (keep + 1).toNat = keep.toNat + 1 := by bv_omega
-                                      rw [hk1, hkeep_eq]
-                                      dsimp only [cnt]
-                                      rw [extKeepCount_succ, htk]
-                                      simp
+                                      dsimp only [cnt] at *; grind [extKeepCount_succ]
                                 · intro Js hJs
                                   have hli_eq4 : ((BitVec.setWidth 64 cref + 3#64 +
                                       BitVec.setWidth 64 i) * 4#64).toNat / 4 =
-                                      cref.toNat + 3 + i.toNat := by bv_omega
+                                      cref.toNat + 3 + i.toNat := by grind
                                   exact weaken_clause_lit_check hcv hvl hll hnlits hm
                                     (cref := cref) (bl := bl) (idx := i.toNat)
                                     (lit := (ar[((BitVec.setWidth 64 cref + 3#64 +
@@ -262,49 +176,23 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                                       sym =>
                                         fsteps
                                         ftactic =>
-                                          dsimp only [cnt]
-                                          simp [extKeepCount_succ, hfk]
-                                          exact hkeep_eq
+                                          dsimp only [cnt] at *; grind [extKeepCount_succ]
                         · ftactic =>
                             have heq_bl : (ar[cref.toNat + 3 + i.toNat]?.getD 0#32) &&&
-                                pwLitMask = bl := by
-                              rw [hlit_ar]
-                              have h1 : ar[(cref.toNat + 3 + i.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                  2 ^ 64 / 4]'(by simp only [hli_eq2]; exact hli_lt) &&&
-                                  2147483647#32 = blkLit &&& 2147483647#32 := by assumption
-                              simp only [hli_eq2] at h1
-                              exact h1
+                                pwLitMask = bl := by rw [hlit_ar]; grind [pwLitMask]
                             have hfk := extLitKeep_eq_false_bl (vals := vals) (lvl := lvl)
                               (nlits := 2 * h.cur_vars.toNat) heq_bl
                             sym =>
                               fsteps
                               ftactic =>
-                                dsimp only [cnt]
-                                simp [extKeepCount_succ, hfk]
-                                exact hkeep_eq
+                                dsimp only [cnt] at *; grind [extKeepCount_succ]
             · ftactic =>
                 exact hQ false h.extend_len ext m rfl hel (fun _ _ => rfl) (by framecalc)
             · ftactic =>
-                have hi_eq : i.toNat = sz := by
-                  have hidx : (cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                      (cref.setWidth 64 + 2#64).toNat := by bv_omega
-                  have h1 : ¬ i.toNat <
-                      ar[(cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat := by
-                    assumption
-                  simp only [hidx] at h1
-                  dsimp only [sz, szBv] at hi_le ⊢; omega
+                have hi_eq : i.toNat = sz := by grind
                 rw [hi_eq] at hkeep_eq
                 have hkeep_ub : keep.toNat ≤ sz := hkeep_eq ▸ extKeepCount_le ..
-                have hneed_eq : (1#64 + keep).toNat = 1 + keep.toNat := by bv_omega
-                have hfit : h.extend_len.toNat + 1 + keep.toNat ≤ h.extend_cap.toNat := by
-                  have h1 : (1#64 + keep).toNat ≤
-                      (2 ^ 64 - h.extend_len.toNat + h.extend_cap.toNat) % 2 ^ 64 :=
-                    Nat.not_lt.mp (by assumption)
-                  rw [Nat.mod_eq_sub_mod (by omega),
-                    show 2 ^ 64 - h.extend_len.toNat + h.extend_cap.toNat - 2 ^ 64 =
-                      h.extend_cap.toNat - h.extend_len.toNat by omega,
-                    Nat.mod_eq_of_lt (by omega)] at h1
-                  omega
+                have hfit : h.extend_len.toNat + 1 + keep.toNat ≤ h.extend_cap.toNat := by grind
                 have hi0 : h.extend_len.toNat < ext.length := by rw [hex]; omega
                 sym =>
                   fsteps_nogrp
@@ -329,11 +217,8 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                             ext.set ((h.extend_len * 4#64).toNat / 4)
                               (blkLit &&& 2147483647#32 ||| 2147483648#32),
                             by simp [hex], ?_, ?_⟩
-                          · have h032 : (0 : BitVec 32).toNat = 0 := rfl
-                            rw [h032]; dsimp only [cnt]; rw [extKeepCount_zero]
-                            bv_omega
-                          · intro k hk
-                            rw [List.getElem?_set_ne (by bv_omega)]
+                          · dsimp only [cnt]; grind [extKeepCount_zero]
+                          · intro k hk; rw [List.getElem?_set_ne (by grind)]
                           · framecalc
                     · intro J2 ⟨i2, p, ⟨⟩⟩ m2
                         ⟨hi2_le, hp_eq, ext2, hext2, hpres2, hm2⟩ hLoop2
@@ -341,21 +226,10 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hi2_lt : i2.toNat < sz := by
-                              have hidx : (cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                  2 ^ 64 / 4 = (cref.setWidth 64 + 2#64).toNat := by bv_omega
-                              have h1 : i2.toNat < ar[(cref.toNat + 2) % 2 ^ 64 *
-                                  (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat := by assumption
-                              simp only [hidx] at h1
-                              exact h1
-                            have hi2_1 : (i2 + 1#32).toNat = i2.toNat + 1 := by bv_omega
-                            have hli2_eq2 : (cref.toNat + 3 + i2.toNat) % 2 ^ 64 *
-                                (4 % 2 ^ 64) % 2 ^ 64 / 4 = cref.toNat + 3 + i2.toNat := by
-                              bv_omega
+                            have hi2_lt : i2.toNat < sz := by grind
                             have hli2_eq3 : ((BitVec.setWidth 64 cref + 3#64 +
                                 BitVec.setWidth 64 i2) * 4#64).toNat / 4 =
-                                cref.toNat + 3 + i2.toNat := by
-                              bv_omega
+                                cref.toNat + 3 + i2.toNat := by grind
                             have hli2_lt : cref.toNat + 3 + i2.toNat < ar.length := by
                               rw [har]; omega
                             let lit2 : BitVec 32 :=
@@ -385,25 +259,14 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                                     ⟨hp'eq, hext', hpres', hm'⟩
                                   sym =>
                                     fsteps
-                                    · ftactic => bv_omega
+                                    · ftactic => grind
                                     · ftactic =>
-                                        exact ⟨by bv_omega,
-                                          by rw [show (i2 + 1 : BitVec 32).toNat =
-                                              i2.toNat + 1 from by bv_omega]
-                                             exact hp'eq,
-                                          ext', hext', hpres', hm'⟩
+                                        exact ⟨by grind, by grind, ext', hext', hpres', hm'⟩
                                 · intro Jw hJw
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
-                                        have hne_bl : lit2 ≠ bl := by
-                                          have h1 : ¬ ar[(cref.toNat + 3 + i2.toNat) % 2 ^ 64 *
-                                              (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                                simp only [hli2_eq2]; exact hli2_lt) &&&
-                                              2147483647#32 = blkLit &&& 2147483647#32 := by
-                                            assumption
-                                          simp only [hli2_eq2] at h1
-                                          exact h1
+                                        have hne_bl : lit2 ≠ bl := by grind [pwLitMask]
                                         sym =>
                                           fsteps_nogrp
                                           ftactic =>
@@ -417,19 +280,12 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                                               have hstep : cnt (i2.toNat + 1) =
                                                   cnt i2.toNat + 1 := by
                                                 dsimp only [cnt]
-                                                rw [extKeepCount_succ, htk]
-                                                simp
+                                                rw [extKeepCount_succ, htk]; simp
                                               have hp_lt : p.toNat < ext2.length := by
                                                 rw [hext2, hex]; omega
                                               have hp1 : (p + 1#64).toNat =
                                                   h.extend_len.toNat + 1 +
-                                                    cnt (i2.toNat + 1) := by
-                                                rw [BitVec.toNat_add,
-                                                  show (1#64 : BitVec 64).toNat = 1
-                                                    from rfl,
-                                                  Nat.mod_eq_of_lt (by omega),
-                                                  hp_eq, hstep]
-                                                omega
+                                                    cnt (i2.toNat + 1) := by grind
                                               sym =>
                                                 fsteps
                                                 ftactic =>
@@ -442,13 +298,12 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                                                                 3#64 + BitVec.setWidth 64 i2) *
                                                                 4#64).toNat / 4 =
                                                                 cref.toNat + 3 + i2.toNat := by
-                                                              bv_omega
+                                                              grind
                                                             rw [this]; exact hli2_lt) &&&
                                                         2147483647#32))
                                                     _ ⟨hp1, by simp [hext2], ?_, ?_⟩
                                                   · intro k hk
-                                                    rw [List.getElem?_set_ne
-                                                      (by bv_omega)]
+                                                    rw [List.getElem?_set_ne (by grind)]
                                                     exact hpres2 k hk
                                                   · framecalc
                                             · intro Js hJs
@@ -473,14 +328,7 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                                         have heq_bl :
                                             (ar[cref.toNat + 3 + i2.toNat]?.getD
                                               0#32) &&& pwLitMask = bl := by
-                                          rw [hlit2_ar]
-                                          have h1 : ar[(cref.toNat + 3 + i2.toNat) % 2 ^ 64 *
-                                              (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                                simp only [hli2_eq2]; exact hli2_lt) &&&
-                                              2147483647#32 = blkLit &&& 2147483647#32 := by
-                                            assumption
-                                          simp only [hli2_eq2] at h1
-                                          exact h1
+                                          rw [hlit2_ar]; grind [pwLitMask]
                                         have hfk := extLitKeep_eq_false_bl (vals := vals)
                                           (lvl := lvl) (nlits := 2 * h.cur_vars.toNat)
                                           heq_bl
@@ -494,13 +342,7 @@ public theorem kissat_weaken_clause_wp (Γ : Env) :
                                                 simpa using hp_eq,
                                                hext2, hpres2, hm2⟩
                         · ftactic =>
-                            have hi2_eq : i2.toNat = sz := by
-                              have hidx : (cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                  2 ^ 64 / 4 = (cref.setWidth 64 + 2#64).toNat := by bv_omega
-                              have h1 : ¬ i2.toNat < ar[(cref.toNat + 2) % 2 ^ 64 *
-                                  (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat := by assumption
-                              simp only [hidx] at h1
-                              dsimp only [sz, szBv] at hi2_le ⊢; omega
+                            have hi2_eq : i2.toNat = sz := by grind
                             rw [hi2_eq, ← hkeep_eq] at hp_eq
                             sym =>
                               fsteps

@@ -44,10 +44,7 @@ public theorem bv64_shl1_add1_nat {x : BitVec 64} (h : 2 * x.toNat + 1 < 2 ^ 64)
 
 public theorem bv64_shl2_add_nat {x : BitVec 64} {d : Nat} (hd : d < 4)
     (h : 4 * x.toNat + 4 ≤ 2 ^ 64) :
-    (x <<< (2 : Nat) + BitVec.ofNat 64 d).toNat = 4 * x.toNat + d := by
-  have h1 : (x <<< (2 : Nat)).toNat = 4 * x.toNat := bv64_shl2_toNat (by omega)
-  have h2 : (BitVec.ofNat 64 d).toNat = d := bv64_ofNat_toNat (by omega)
-  rw [BitVec.toNat_add, h1, h2, Nat.mod_eq_of_lt (by omega)]
+    (x <<< (2 : Nat) + BitVec.ofNat 64 d).toNat = 4 * x.toNat + d := by grind
 
 @[expose] public def binsPostPExpr (Val : Ty → Type) (Cont : List Ty → Type)
     (h l off64 end64 keptP q wvecP wstkP : Val i64) (J1 : Cont [i64, i64]) :
@@ -349,14 +346,8 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
                   · ftactic =>
                       have hq_ne : q.toNat ≠ off0 := by
                         intro heq; apply hc; apply BitVec.eq_of_toNat_eq; rw [hoff64, heq]
-                      have hqsub64 : (q - off64).toNat = q.toNat - off0 := by
-                        rw [bv64_sub_toNat (by omega), hoff64]
-                      have hq_diff : q.toNat - off0 < 2 ^ 32 := by omega
                       have hsub32 : (q - off64).setWidth 32 = BitVec.ofNat 32 (q.toNat - off0) :=
-                        by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [bv32_ofNat_toNat hq_diff, BitVec.toNat_setWidth, hqsub64,
-                            Nat.mod_eq_of_lt hq_diff]
+                        by grind
                       sym =>
                         fsteps <;> ftactic =>
                           (rename_i mG1 w1 h1 _ hm1
@@ -412,6 +403,7 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
       J1 ys m') :
     wp Γ Q X (binsPLoopExpr Val Cont hp kept l off64 end64 h.watch_vec h.watch_stk h.work_stk1
       h.values nlits keep_l J1) mL := by
+  have _ := hnlits
   have hbd_cap : off0 + sz0 ≤ h.wcap.toNat := by omega
   unfold dimacsBound at hmx hwc
   have hov_le : old_cv.toNat ≤ h.max_vars.toNat := hcv_eq ▸ hcv_le
@@ -486,31 +478,16 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have h_wstk_eq :
-                            ∀ {i j} (hi : i < wstkP.length) (hj : j < wstkP.length),
-                              i = j → wstkP[i]'hi = wstkP[j]'hj := by
-                          rintro _ _ _ _ rfl; rfl
-                        have hp_mul : (stp.p * 4#64).toNat / 4 = stp.p.toNat :=
-                          bv64_mul4_eq (by omega)
+                        have hp_mul : (stp.p * 4#64).toNat / 4 = stp.p.toNat := by grind
                         have hp_mul_nat : stp.p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                            stp.p.toNat := by
-                          change stp.p.toNat * 4 % 2 ^ 64 / 4 = stp.p.toNat
-                          rw [Nat.mod_eq_of_lt (by omega)]; omega
-                        have hbin0 : (w0 &&& 0x80000000#32) ≠ 0#32 := by
-                          dsimp only [w0]
-                          have h1 :
-                              wstkP[stp.p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                rw [hp_mul_nat]; exact hp_wstk) &&& (2147483648 : BitVec 32) ≠
-                              (0 : BitVec 32) := hc
-                          erw [h_wstk_eq _ hp_wstk hp_mul_nat] at h1
-                          exact h1
+                            stp.p.toNat := by grind
+                        have hbin0 : (w0 &&& 0x80000000#32) ≠ 0#32 := by grind
                         clear hc
                         have ⟨_, _, hent, htail⟩ := hstep.1 hbin0
                         have hrem' : WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat
                             (stp.p.toNat + 1) (off0 + sz0 - (stp.p.toNat + 1)) := by
                           simpa [Nat.sub_sub] using htail
-                        have hp1_eq : (stp.p + 1#64).toNat = stp.p.toNat + 1 :=
-                          bv64_add1_toNat (by omega)
+                        have hp1_eq : (stp.p + 1#64).toNat = stp.p.toNat + 1 := by grind
                         let ot := w0 &&& 0x7FFFFFFF#32
                         sym =>
                           fsteps_nogrp
@@ -542,71 +519,27 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have h_ot_lt : ot.toNat < 2 * old_cv.toNat := by
-                                        have h1 : (wstkP[stp.p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'
-                                            (by rw [hp_mul_nat]; exact hp_wstk) &&&
-                                            0x7FFFFFFF#32).toNat % 2 ^ 64 < nlits.toNat := by
-                                          assumption
-                                        rw [Nat.mod_eq_of_lt
-                                          (Nat.lt_trans (BitVec.isLt _) (by decide)), hnlits] at h1
-                                        dsimp only [ot, w0]
-                                        erw [h_wstk_eq _ hp_wstk hp_mul_nat] at h1
-                                        exact h1
+                                      have h_ot_lt : ot.toNat < 2 * old_cv.toNat := by grind
                                       have hot_ws1 :
                                           ((ot >>> (1 : BitVec 32)).setWidth 64).toNat <
-                                          ws1.length :=
-                                        bv32_shr1_zext_lt h_ot_lt
-                                          (by omega : old_cv.toNat ≤ ws1.length)
+                                          ws1.length := by grind
                                       have hot_vals : (ot.setWidth 64).toNat < vals.length := by
-                                        rw [bv32_setWidth64_toNat]; omega
+                                        grind
                                       have h_ot_ws1' :
                                           ((((wstkP[(stp.p * 4#64).toNat / 4]'(by
                                             rw [hp_mul]; exact hp_wstk)) &&&
                                             0x7FFFFFFF#32) >>>
                                             (1 : BitVec 32)).setWidth 64).toNat < ws1.length := by
-                                        dsimp only [ot, w0] at hot_ws1
-                                        erw [h_wstk_eq (by rw [hp_mul]; exact hp_wstk)
-                                          hp_wstk hp_mul]
-                                        exact hot_ws1
+                                        grind
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>
                                             rename_i h_ws1_hc mP' wstkP_raw heq_w hlenP' hmP'
-                                            have h_ws1_eq :
-                                                ((ot >>> (1 : BitVec 32)).setWidth 64).toNat =
-                                                ot.toNat / 2 := by
-                                              rw [bv32_setWidth64_toNat]
-                                              change (ot >>> (1 : Nat)).toNat = ot.toNat / 2
-                                              exact bv32_shr1_toNat ot
-                                            have h_ws1_bv :
-                                                ∀ {i j} (hi : i < ws1.length) (hj : j < ws1.length),
-                                                  i = j → ws1[i]'hi = ws1[j]'hj := by
-                                              rintro _ _ _ _ rfl; rfl
-                                            have hneq :
-                                                ws1[((ot >>> (1 : BitVec 32)).setWidth
-                                                  64).toNat]'hot_ws1 ≠ 0xFFFFFFFF#32 := by
-                                              have h_idx_eq :
-                                                  ((ot >>> (1 : BitVec 32)).setWidth 64).toNat =
-                                                  ((wstkP[stp.p.toNat * (4 % 2 ^ 64) %
-                                                    2 ^ 64 / 4]'(by
-                                                      rw [hp_mul_nat]; exact hp_wstk) &&&
-                                                    0x7FFFFFFF#32) >>> (1 : Nat)).toNat := by
-                                                rw [bv32_setWidth64_toNat]
-                                                dsimp only [ot, w0]
-                                                exact congrArg
-                                                  (fun x => ((x &&& 0x7FFFFFFF#32) >>>
-                                                    (1 : Nat)).toNat)
-                                                  (h_wstk_eq hp_wstk _ hp_mul_nat.symm)
-                                              erw [h_ws1_bv hot_ws1 (by
-                                                rw [← h_idx_eq]; exact hot_ws1) h_idx_eq]
-                                              exact h_ws1_hc
                                             have hmap_ot :
                                                 ws1[ot.toNat / 2]? ≠ some 0xFFFFFFFF#32 := by
                                               intro heq
-                                              rw [List.getElem?_eq_getElem
-                                                (by omega : ot.toNat / 2 < ws1.length)] at heq
-                                              simp only [h_ws1_eq] at hneq
-                                              exact hneq (Option.some.inj heq)
+                                              rw [List.getElem?_eq_getElem (by grind)] at heq
+                                              grind
                                             rcases hbij.map_ok (ot.toNat / 2) (by omega) with
                                                 hff | ⟨nv', hnv', hle_ot, hval_ot, hm_ot, hi_ot⟩
                                             · exact absurd hff hmap_ot
@@ -614,8 +547,7 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                               have hpack := bv32_lit_pack hnv'_30 ot
                                               have hnot_lt :
                                                   ((BitVec.ofNat 32 nv' <<< 1#32) |||
-                                                    (ot &&& 1#32)).toNat < 0x7FFFFFFF := by
-                                                rw [hpack]; omega
+                                                    (ot &&& 1#32)).toNat < 0x7FFFFFFF := by grind
                                               have hbw := bv32_bin_word_props hnot_lt
                                               let wnew :=
                                                 (((BitVec.ofNat 32 nv' <<< 1#32) |||
@@ -623,24 +555,20 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                                 0x80000000#32
                                               have hq_wstk : stp.q.toNat < wstkP.length := by omega
                                               have hq1_eq : (stp.q + 1#64).toNat =
-                                                  stp.q.toNat + 1 := bv64_add1_toNat (by omega)
+                                                  stp.q.toNat + 1 := by grind
                                               have hkp1_eq :
                                                   (stp.kept + 1#64).toNat = stp.kept.toNat + 1 :=
                                                 by
-                                                  have : stp.kept.toNat + 1 < 2 ^ 64 := by
-                                                    have : (l.toNat + 1) * h.wcap.toNat ≤
-                                                        2 * h.max_vars.toNat * h.wcap.toNat :=
-                                                      Nat.mul_le_mul_right _ (by omega)
-                                                    omega
-                                                  exact bv64_add1_toNat this
+                                                  have : (l.toNat + 1) * h.wcap.toNat ≤
+                                                      2 * h.max_vars.toNat * h.wcap.toNat :=
+                                                    Nat.mul_le_mul_right _ (by omega)
+                                                  grind
                                               let wstkP' := wstkP.set stp.q.toNat wnew
                                               have hun :
                                                   compactUnmapLit inv
                                                     (wnew &&& 0x7FFFFFFF#32).toNat = ot.toNat := by
-                                                rw [hbw.2.2, hpack]
-                                                rw [compactUnmapLit_pair (ov := ot.toNat / 2)
-                                                  (by rw [hi_ot, Option.getD_some,
-                                                    bv32_ofNat_toNat (by omega)])
+                                                rw [hbw.2.2, hpack, compactUnmapLit_pair
+                                                  (ov := ot.toNat / 2) (by grind)
                                                   (Nat.mod_lt _ (by decide))]
                                                 omega
                                               have hpre' : CompactPreBinSliceOk ncv.toNat inv F_cur
@@ -656,8 +584,7 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                                     rw [show off0 + (stp.q.toNat - off0) =
                                                       stp.q.toNat by omega,
                                                       List.getElem?_set_self hq_wstk])
-                                                  hbw.1 hbw.2.1 (by rw [hbw.2.2, hpack]; omega)
-                                                  (hun ▸ hent)
+                                                  hbw.1 hbw.2.1 (by grind) (hun ▸ hent)
                                               have hrem_set : WatchSliceOk F_cur old_cv.toNat alen
                                                   ar wstkP' l.toNat (stp.p.toNat + 1)
                                                   (off0 + sz0 - (stp.p.toNat + 1)) := by
@@ -665,37 +592,20 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                                 intro idx _
                                                 dsimp only [wstkP']
                                                 rw [List.getElem?_set_ne (by omega)]
-                                              have h_ws1_val :
-                                                  ws1[((ot >>> (1 : BitVec 32)).setWidth
-                                                    64).toNat]'hot_ws1 = BitVec.ofNat 32 nv' := by
-                                                apply Option.some.inj
-                                                rw [← List.getElem?_eq_getElem hot_ws1, h_ws1_eq]
-                                                exact hm_ot
                                               have hq_mul : (stp.q * 4#64).toNat / 4 =
-                                                  stp.q.toNat := bv64_mul4_eq (by omega)
-                                              have h_sh_ws1 :
-                                                  ((wstkP[(stp.p * 4#64).toNat / 4]'(by
-                                                    rw [hp_mul]; exact hp_wstk) &&&
-                                                    0x7FFFFFFF#32) >>> (1 : Nat)).toNat =
-                                                  ((ot >>> (1 : BitVec 32)).setWidth 64).toNat := by
-                                                rw [bv32_setWidth64_toNat]
-                                                dsimp only [ot, w0]
-                                                exact congrArg
-                                                  (fun x => ((x &&& 0x7FFFFFFF#32) >>>
-                                                    (1 : Nat)).toNat)
-                                                  (h_wstk_eq _ hp_wstk hp_mul)
+                                                  stp.q.toNat := by grind
                                               have h_idx_w :
                                                   ws1[((wstkP[(stp.p * 4#64).toNat / 4]'(by
                                                     rw [hp_mul]; exact hp_wstk) &&&
                                                     0x7FFFFFFF#32) >>> (1 : Nat)).toNat]'(by
-                                                      rw [h_sh_ws1]; exact hot_ws1) =
+                                                      grind) =
                                                   BitVec.ofNat 32 nv' := by
-                                                erw [h_ws1_bv _ hot_ws1 h_sh_ws1]
-                                                exact h_ws1_val
+                                                rw [← Option.some_inj, ← List.getElem?_eq_getElem]
+                                                grind
                                               have h_w0_eq :
                                                   wstkP[(stp.p * 4#64).toNat / 4]'(by
-                                                    rw [hp_mul]; exact hp_wstk) = w0 :=
-                                                h_wstk_eq _ hp_wstk hp_mul
+                                                    rw [hp_mul]; exact hp_wstk) = w0 := by
+                                                dsimp only [w0]; congr 1
                                               have heq_w_raw : wstkP_raw = wstkP' := by
                                                 rw [heq_w]
                                                 dsimp only [wstkP', wnew, ot]
@@ -726,26 +636,10 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                              fun h2 => Or.inr (by omega)),
                                            hpreP, hrem', hmP⟩))
                     · ftactic =>
-                        have h_wstk_eq :
-                            ∀ {i j} (hi : i < wstkP.length) (hj : j < wstkP.length),
-                              i = j → wstkP[i]'hi = wstkP[j]'hj := by
-                          rintro _ _ _ _ rfl; rfl
-                        have hp_mul_nat : stp.p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                            stp.p.toNat := by
-                          change stp.p.toNat * 4 % 2 ^ 64 / 4 = stp.p.toNat
-                          rw [Nat.mod_eq_of_lt (by omega)]; omega
-                        have hlg0 : (w0 &&& 0x80000000#32) = 0#32 := by
-                          dsimp only [w0]
-                          have h1 :
-                              wstkP[stp.p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                rw [hp_mul_nat]; exact hp_wstk) &&& (2147483648 : BitVec 32) =
-                              (0 : BitVec 32) := hc
-                          erw [h_wstk_eq _ hp_wstk hp_mul_nat] at h1
-                          exact h1
+                        have hlg0 : (w0 &&& 0x80000000#32) = 0#32 := by grind
                         clear hc
                         have ⟨_, hrem'⟩ := hstep.2 hlg0
-                        have hp2_eq : (stp.p + 2#64).toNat = stp.p.toNat + 2 :=
-                          bv64_add2_toNat (by omega)
+                        have hp2_eq : (stp.p + 2#64).toNat = stp.p.toNat + 2 := by grind
                         have hrem_p2 : WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat
                             (stp.p.toNat + 2) (off0 + sz0 - (stp.p.toNat + 2)) := by
                           simpa [Nat.sub_sub] using hrem'

@@ -125,12 +125,6 @@ private structure ElimVarsPure (F0 : CNF Nat) (F_cur : List (List Nat))
   repr_ok : ReprEquiv F_cur h.cur_vars.toNat vs.repr
   v_le : v ≤ h0.cur_vars.toNat
 
-private theorem elim_u64_shl1_toNat (x : BitVec 64) (hx : 2 * x.toNat < 2 ^ 64) :
-    (x <<< 1#64).toNat = 2 * x.toNat := by
-  have : x <<< (1#64 : BitVec 64) = x <<< (1 : Nat) := rfl
-  rw [this, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm,
-    show 2 ^ 1 = 2 from rfl, Nat.mod_eq_of_lt hx]
-
 private theorem elim_core_inv_of_pres {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hinv : SubstCoreInvW F0 F_cur h vs)
     (hfr : SubstHdrFrame h h')
@@ -330,28 +324,15 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                             have hc : v < h1.cur_vars := by assumption
                             have hlt := BitVec.lt_def.mp hc; rwa [hcv1] at hlt
                           have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat (by omega)
-                          have h2v : (v <<< 1#64).toNat = 2 * v.toNat :=
-                            elim_u64_shl1_toNat v (by omega)
                           have h2v_32 : BitVec.setWidth 32 (v <<< 1#64) =
-                              BitVec.ofNat 32 (2 * v.toNat) :=
-                            BitVec.eq_of_toNat_eq (by
-                              rw [BitVec.toNat_setWidth, h2v, BitVec.toNat_ofNat,
-                                Nat.mod_eq_of_lt (by omega)])
+                              BitVec.ofNat 32 (2 * v.toNat) := BitVec.eq_of_toNat_eq (by grind)
                           have h2v1_32 : BitVec.setWidth 32 (v <<< 1#64) ^^^ 1#32 =
                               BitVec.ofNat 32 (2 * v.toNat + 1) :=
-                            BitVec.eq_of_toNat_eq (by
-                              rw [BitVec.toNat_xor, h2v_32, BitVec.toNat_ofNat,
-                                show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
-                                Nat.mod_eq_of_lt (by omega), nat_two_mul_xor_one])
+                            BitVec.eq_of_toNat_eq (by have := nat_two_mul_xor_one v.toNat; grind)
                           have h2v_z : (BitVec.setWidth 64 (BitVec.setWidth 32 (v <<< 1#64)) *
-                              4#64).toNat / 4 = 2 * v.toNat := by
-                            rw [h2v_32, bv32_zext_mul4_div4, BitVec.toNat_ofNat,
-                              Nat.mod_eq_of_lt (by omega)]
+                              4#64).toNat / 4 = 2 * v.toNat := by grind
                           have h2v1_z : (BitVec.setWidth 64 (BitVec.setWidth 32 (v <<< 1#64) ^^^
-                              1#32) * 4#64).toNat / 4 = 2 * v.toNat + 1 := by
-                            rw [h2v1_32, bv32_zext_mul4_div4, BitVec.toNat_ofNat,
-                              Nat.mod_eq_of_lt (by omega)]
+                              1#32) * 4#64).toNat / 4 = 2 * v.toNat + 1 := by grind
                           refine wp_join0
                             (fun mj => ∃ h' vs', ElimVarsPure F0 F_cur h0 h' vs0 vs' v.toNat ∧
                               (SubstM6Mem hp h' ext1 substElimArrs vs' ⋆ F hp h' ⋆ R) mj) ?_ ?_
@@ -465,9 +446,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                                                         · dsimp only [vals, Arg.val]
                                                           have htrunc_v :
                                                               (BitVec.setWidth 32 v).toNat =
-                                                                v.toNat := by
-                                                            rw [BitVec.toNat_setWidth,
-                                                              Nat.mod_eq_of_lt (by omega)]
+                                                                v.toNat := by grind
                                                           refine ⟨hp2, vsp2,
                                                             array64 (hp - 2304#64) ext1 ⋆ R,
                                                             hpv_p2.hb, hpv_p2.len,

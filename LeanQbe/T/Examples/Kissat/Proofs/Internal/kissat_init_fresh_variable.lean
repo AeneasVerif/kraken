@@ -31,108 +31,48 @@ open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Src.Internal
 
-private theorem zext32_toNat (v : BitVec 32) : (BitVec.setWidth 64 v).toNat = v.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans v.isLt (by decide))]
-
-private theorem bv64_shl2_toNat (v : BitVec 32) :
-    (BitVec.setWidth 64 v <<< (2 : Nat)).toNat = 4 * v.toNat := by
-  have hv : (BitVec.setWidth 64 v).toNat = v.toNat := zext32_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  rw [BitVec.toNat_shiftLeft, hv]
-  simp only [Nat.shiftLeft_eq]
-  rw [Nat.mod_eq_of_lt (by omega : v.toNat * 2 ^ 2 < 2 ^ 64)]
-  omega
-
-private theorem bv64_shl2_add1_toNat (v : BitVec 32) :
-    ((BitVec.setWidth 64 v <<< (2 : Nat)) + (1 : BitVec 64)).toNat = 4 * v.toNat + 1 := by
-  have hs := bv64_shl2_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  rw [BitVec.toNat_add, hs, show (1 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (by omega : 4 * v.toNat + 1 < 2 ^ 64)]
-
-private theorem bv64_shl2_add2_toNat (v : BitVec 32) :
-    ((BitVec.setWidth 64 v <<< (2 : Nat)) + (2 : BitVec 64)).toNat = 4 * v.toNat + 2 := by
-  have hs := bv64_shl2_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  rw [BitVec.toNat_add, hs, show (2 : BitVec 64).toNat = 2 from rfl,
-    Nat.mod_eq_of_lt (by omega : 4 * v.toNat + 2 < 2 ^ 64)]
-
-private theorem bv64_shl2_add3_toNat (v : BitVec 32) :
-    ((BitVec.setWidth 64 v <<< (2 : Nat)) + (3 : BitVec 64)).toNat = 4 * v.toNat + 3 := by
-  have hs := bv64_shl2_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  rw [BitVec.toNat_add, hs, show (3 : BitVec 64).toNat = 3 from rfl,
-    Nat.mod_eq_of_lt (by omega : 4 * v.toNat + 3 < 2 ^ 64)]
-
-private theorem bv64_shl1_toNat (v : BitVec 32) :
-    (BitVec.setWidth 64 v <<< (1 : Nat)).toNat = 2 * v.toNat := by
-  have hv : (BitVec.setWidth 64 v).toNat = v.toNat := zext32_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  rw [BitVec.toNat_shiftLeft, hv]
-  simp only [Nat.shiftLeft_eq]
-  rw [Nat.mod_eq_of_lt (by omega : v.toNat * 2 ^ 1 < 2 ^ 64)]
-  omega
+private theorem zext32_toNat (v : BitVec 32) : (BitVec.setWidth 64 v).toNat = v.toNat := by grind
 
 private theorem bv64_zext_shl1_or1 (v : BitVec 32) :
     ((BitVec.setWidth 64 v <<< (1 : Nat)) ||| (1 : BitVec 64)).toNat = 2 * v.toNat + 1 := by
-  have hs := bv64_shl1_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  have h1 : ((BitVec.setWidth 64 v <<< (1 : Nat)) &&& (1 : BitVec 64)) = (0 : BitVec 64) := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_and, hs]
-  have hadd :=
-    BitVec.add_eq_or_of_and_eq_zero (BitVec.setWidth 64 v <<< (1 : Nat)) (1 : BitVec 64) h1
-  rw [← hadd, BitVec.toNat_add, hs, show (1 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (by omega : 2 * v.toNat + 1 < 2 ^ 64)]
+  grind [BitVec.add_eq_or_of_and_eq_zero]
 
 private theorem wvec4_at {xs : List (BitVec 32)} {fv k i0 i1 i2 i3 : Nat} {a b c d : BitVec 32}
     (hi0 : i0 = 4 * fv) (hi1 : i1 = 4 * fv + 1) (hi2 : i2 = 4 * fv + 2)
     (hi3 : i3 = 4 * fv + 3) (ha : a = 0#32) (hb : b = 0#32) (hc : c = 0#32) (hd : d = 0#32)
     (hbd : 4 * fv + 3 < xs.length) (hk : k < 4) :
     ((((xs.set i0 a).set i1 b).set i2 c).set i3 d)[4 * fv + k]?.getD 1#32 = 0#32 := by
-  subst hi0 hi1 hi2 hi3 ha hb hc hd
-  rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3) with rfl | rfl | rfl | rfl
-  · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-      List.getElem?_set_ne (by omega), Nat.add_zero, List.getElem?_set_self (by omega)]; rfl
-  · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-      List.getElem?_set_self (by simp; omega)]; rfl
-  · rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp; omega)]; rfl
-  · rw [List.getElem?_set_self (by simp; omega)]; rfl
+  grind
 
 private theorem wvec4_oth {xs : List (BitVec 32)} {fv i i0 i1 i2 i3 : Nat} {a b c d : BitVec 32}
     (hi0 : i0 = 4 * fv) (hi1 : i1 = 4 * fv + 1) (hi2 : i2 = 4 * fv + 2)
     (hi3 : i3 = 4 * fv + 3) (hneq : i / 4 ≠ fv) :
     ((((xs.set i0 a).set i1 b).set i2 c).set i3 d)[i]? = xs[i]? := by
-  subst hi0 hi1 hi2 hi3
-  rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-    List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+  grind
 
 private theorem vals2_at0 {xs : List (BitVec 8)} {fv i0 i1 : Nat} {a b : BitVec 8}
     (hi0 : i0 = 2 * fv) (hi1 : i1 = 2 * fv + 1) (ha : a = 0#8)
     (hbd : 2 * fv + 1 < xs.length) : ((xs.set i0 a).set i1 b)[2 * fv]?.getD 1#8 = 0#8 := by
-  subst hi0 hi1 ha
-  rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]; rfl
+  grind
 
 private theorem vals2_at1 {xs : List (BitVec 8)} {fv i0 i1 : Nat} {a b : BitVec 8}
-    (hi0 : i0 = 2 * fv) (hi1 : i1 = 2 * fv + 1) (hb : b = 0#8)
+    (_hi0 : i0 = 2 * fv) (hi1 : i1 = 2 * fv + 1) (hb : b = 0#8)
     (hbd : 2 * fv + 1 < xs.length) :
     ((xs.set i0 a).set i1 b)[2 * fv + 1]?.getD 1#8 = 0#8 := by
-  subst hi0 hi1 hb
-  rw [List.getElem?_set_self (by simp; omega)]; rfl
+  grind
 
 private theorem vals2_oth {xs : List (BitVec 8)} {fv i i0 i1 : Nat} {a b : BitVec 8}
     (hi0 : i0 = 2 * fv) (hi1 : i1 = 2 * fv + 1) (hneq : i / 2 ≠ fv) :
     ((xs.set i0 a).set i1 b)[i]? = xs[i]? := by
-  subst hi0 hi1
-  rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+  grind
 
 private theorem list_set_at_eq {α : Type _} {xs : List α} {i i0 : Nat} {v d : α}
     (hi : i0 = i) (hbd : i < xs.length) : (xs.set i0 v)[i]?.getD d = v := by
-  subst hi; rw [List.getElem?_set_self hbd]; rfl
+  grind
 
 private theorem list_set_oth_eq {α : Type _} {xs : List α} {i j i0 : Nat} {v : α}
     (hi : i0 = i) (hne : j ≠ i) : (xs.set i0 v)[j]? = xs[j]? := by
-  subst hi; exact List.getElem?_set_ne (by omega)
+  grind
 
 public structure IfvArrs where
   (vals mrk ph ptgt pbst wbst : List (BitVec 8))
@@ -188,29 +128,16 @@ private theorem with_ifv {p : BitVec 64} {h : FullHdr}
 
 private theorem bv64_shl2_mul4_div4 (v : BitVec 32) :
     ((BitVec.setWidth 64 v <<< (2 : Nat)) * (4 : BitVec 64)).toNat / 4 = 4 * v.toNat := by
-  have hs := bv64_shl2_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  rw [BitVec.toNat_mul, hs, show (4 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega : 4 * v.toNat * 4 < 2 ^ 64)]
-  omega
+  grind
 
 private theorem bv64_shl2_add_mul4_div4 (v : BitVec 32) (k : Nat) (hk : k ≤ 3) :
     (((BitVec.setWidth 64 v <<< (2 : Nat)) + BitVec.ofNat 64 k) * (4 : BitVec 64)).toNat / 4 =
       4 * v.toNat + k := by
-  have hs := bv64_shl2_toNat v
-  have hlt : v.toNat < 2 ^ 32 := v.isLt
-  have ha : ((BitVec.setWidth 64 v <<< (2 : Nat)) + BitVec.ofNat 64 k).toNat =
-      4 * v.toNat + k := by
-    rw [BitVec.toNat_add, hs, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 4 * v.toNat + k < 2 ^ 64)]
-  rw [BitVec.toNat_mul, ha, show (4 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega : (4 * v.toNat + k) * 4 < 2 ^ 64)]
-  omega
+  grind
 
 private theorem bv64_shl1_or1_div1 (v : BitVec 32) :
     ((BitVec.setWidth 64 v <<< (1 : Nat)) ||| (1 : BitVec 64)).toNat / 1 = 2 * v.toNat + 1 := by
-  rw [Nat.div_one]; exact bv64_zext_shl1_or1 v
+  grind [bv64_zext_shl1_or1]
 
 private theorem nat_mul2_div1 (v : BitVec 32) : 2 * v.toNat / 1 = 2 * v.toNat :=
   Nat.div_one _

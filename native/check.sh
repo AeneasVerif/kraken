@@ -239,6 +239,7 @@ axiom_decl_allow = {
     # Tests (negative tests declare fake axioms).
     "LeanQbeTest/T/Std3GuardTest.lean",
     "attest/Test/AttestTest.lean",
+    "attest/Test/AttestInterpTest.lean",
 }
 axiom_decl_re = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
 axiom_decl_seen: set[str] = set()
@@ -321,6 +322,8 @@ elif attest_mod.is_file() and native_mod.is_file():
         "LeanQbe.T.Native.Image",
         "LeanQbe.T.Native.NatBytes",
         "LeanQbe.T.Native.Std3GuardElab",
+        "LeanQbe.T.Native.ExecConfig",
+        "LeanQbe.T.Native.InterpCodec",
     }
     eval_re = re.compile(r"\beval(?:Expr|Const|Decl)")
     any_import_all_re = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\b")
@@ -514,11 +517,28 @@ if [ -f "$REPO_ROOT/attest/lakefile.toml" ]; then
     cd "$REPO_ROOT/attest"
     timeout 600 "${RUN_SCOPE[@]}" lake build --wfail LeanQbeAttest AttestTest
     # Elaborate the tests again so that every native call and rejection happens in THIS run.
-    for t in AttestTest AttestPinX64Test AttestPinArm64Test; do
+    for t in AttestTest AttestPinX64Test AttestPinArm64Test \
+        AttestInterpTest AttestInterpX64Test AttestInterpArm64Test; do
       timeout 300 "${RUN_SCOPE[@]}" lake lean "Test/$t.lean"
     done
+    WX_TEST=""
+    case "$(uname -m)" in
+      x86_64|amd64) WX_TEST="Test/AttestInterpX64Test.lean" ;;
+      arm64|aarch64) WX_TEST="Test/AttestInterpArm64Test.lean" ;;
+    esac
+    if [ -n "$WX_TEST" ]; then
+      echo "== native/check: 8b. live W^X-denied .auto -> .interp fallback =="
+      timeout 300 systemd-run --user --wait --pipe --quiet \
+        --slice=leanqbe-builds.slice \
+        -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill \
+        -p MemoryDenyWriteExecute=yes \
+        -p "WorkingDirectory=$REPO_ROOT/attest" \
+        env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
+        LEAN_NUM_THREADS=2 LEANQBE_EXPECT_WX_FALLBACK=1 \
+        lake lean "$WX_TEST"
+    fi
   )
-  echo "attest hook (positive, tactic/async, negative zero-execution, pin tests): PASS"
+  echo "attest hook (positive, tactic/async, negative zero-execution, interp/kernel/W^X): PASS"
 fi
 
 echo "== native/check.sh: ALL PASSED =="

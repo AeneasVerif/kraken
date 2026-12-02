@@ -70,31 +70,9 @@ private theorem k1_ana_ptr_cloff (kPtr : BitVec 64) {E : KittenSub} (hE : E.Vali
     kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (12 : BitVec 32) * E.mv32 +
         (E.mv32 >>> (1 : Nat)) + (E.mc32 <<< (2 : Nat))) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oClOff) := by
-  have hev := kittenSub_effV_bounds hE
-  have hmc_b := kittenSub_maxCl_bounds hE
-  have hmv := kittenSub_mv32_toNat hE
-  have hmc := kittenSub_mc32_toNat hE
-  have h12 : ((12 : BitVec 32) * E.mv32).toNat = 12 * E.effV := by
-    change (BitVec.ofNat 32 12 * E.mv32).toNat = 12 * E.effV
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hmv]
-    rw [Nat.mod_eq_of_lt (by omega : 12 < 2 ^ 32),
-      Nat.mod_eq_of_lt (by omega : 12 * E.effV < 2 ^ 32)]
-  have hs1 : (E.mv32 >>> (1 : Nat)).toNat = E.effV / 2 := by rw [k1_bv32_lshr_1, hmv]
-  have hs2 : (E.mc32 <<< (2 : Nat)).toNat = 4 * E.maxCl := by
-    simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hmc]; omega
-  have hov : E.oClOff = 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl := by
-    simp only [KittenSub.oClOff, KittenSub.oWLink]
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_add,
-    h12, hs1, hs2]
-  rw [show (32 : BitVec 32).toNat = 32 from rfl, show (4 : BitVec 64).toNat = 4 from rfl]
-  rw [Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : (32 + 12 * E.effV + E.effV / 2 + 4 * E.maxCl) * 4 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by rw [hov]; omega : 4 * E.oClOff < 2 ^ 64)]
-  rw [hov]; omega
+  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
+  have := kittenSub_mv32_toNat hE; have := kittenSub_mc32_toNat hE
+  unfold KittenSub.oClOff KittenSub.oWLink; grind
 
 private theorem k1_ana_sk_noop {E : KittenSub} {skip l : BitVec 32} {st : KittenState}
     (h1 : l >>> 1 = skip ∨ st.lvlArr[(l >>> 1).toNat]?.getD 0#32 = 0#32 ∨
@@ -521,14 +499,10 @@ private theorem k1_ana_step {Γ : Env} {Q : Post []} {X : XPost}
                   (Expr.jump Js.fst (Arg.var st.nana, Arg.var st.nkl, Arg.var st.openCnt, ())))
             (Expr.jump Js.fst (Arg.var st.nana, Arg.var st.nkl, Arg.var st.openCnt, ())))
       m := by
-  have hi1 : (i + 1#32).toNat = i.toNat + 1 := by
-    unfold Ref.dimacsBound at hac
-    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hi1 : (i + 1#32).toNat = i.toNat + 1 := by unfold Ref.dimacsBound at hac; grind
   have hoi_cap : off.toNat + i.toNat < E.acap := by omega
   have hoi_32 : off.toNat + i.toNat < 2 ^ 32 := by unfold Ref.dimacsBound at hac; omega
-  have hoi_eq : (off + i).toNat = off.toNat + i.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hoi_32]
+  have hoi_eq : (off + i).toNat = off.toNat + i.toNat := by grind
   obtain ⟨_, _, _, _, _, _, hfr_eq⟩ := k1AnaPrefix_frame E skip_v ks0 off.toNat i.toNat
   rw [← hst] at hfr_eq
   have har : st.arena = ks0.arena := by rw [hfr_eq]
@@ -546,8 +520,7 @@ private theorem k1_ana_step {Γ : Env} {Q : Post []} {X : XPost}
   have hv_mv : (l >>> 1).toNat < E.effV := by rw [hv_eq]; omega
   have hv_lvl_len : (l >>> 1).toNat < st.lvlArr.length := by rw [hsh_st.lvlArr_len]; exact hv_mv
   have hv_fl_len : (l >>> 1).toNat < st.flags.length := by rw [hsh_st.flags_len]; exact hv_mv
-  have hmod_eq : (off.toNat + i.toNat) % 2 ^ 32 = (off + i).toNat := by
-    rw [Nat.mod_eq_of_lt hoi_32, hoi_eq]
+  have hmod_eq : (off.toNat + i.toNat) % 2 ^ 32 = (off + i).toNat := by grind
   have hmod_len : (off.toNat + i.toNat) % 2 ^ 32 < st.arena.length := by
     rw [hmod_eq]; exact hoi_len
   have hmod_arena : st.arena[(off.toNat + i.toNat) % 2 ^ 32]'hmod_len = l := by
@@ -652,8 +625,7 @@ private theorem k1_ana_step {Γ : Env} {Q : Post []} {X : XPost}
                               hv_add_lvl).toNat := by assumption
                         simp only [hl_st_add] at hc
                         rw [hst_lvl_eq]
-                        exact BitVec.eq_of_toNat_eq (by
-                          have hz : BitVec.toNat 0#32 = 0 := rfl; omega)
+                        exact BitVec.eq_of_toNat_eq (by grind)
                       exact ⟨(k1_ana_sk_noop (Or.inr (Or.inl hv0))).symm, hm⟩
           · ftactic =>
               have hsk_eq : l >>> 1 = skip_v := by

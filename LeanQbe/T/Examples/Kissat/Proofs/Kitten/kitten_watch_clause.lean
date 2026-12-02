@@ -43,29 +43,13 @@ private theorem k1_wc_w0_shl1 {nc : Nat} {cid : BitVec 32} (h : cid.toNat < nc) 
     ((cid <<< 1) <<< 1).toNat = 2 * (cid <<< 1).toNat ∧
     ((cid <<< 1) <<< 1 + 1#32).toNat = 2 * (cid <<< 1).toNat + 1 ∧
     ((cid <<< 1) <<< 1 + 1#32).toNat < 4 * nc := by
-  have hw0 := k1_bv32_cid_w0 h hnc
-  have h1 : ((cid <<< 1) <<< 1).toNat = 2 * (cid <<< 1).toNat := by
-    simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
-  have h2 : ((cid <<< 1) <<< 1 + 1#32).toNat = 2 * (cid <<< 1).toNat + 1 := by
-    rw [BitVec.toNat_add, h1, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega : 2 * (cid <<< 1).toNat + 1 < 2 ^ 32)]
-  exact ⟨h1, h2, by omega⟩
+  have := k1_bv32_cid_w0 h hnc; grind
 
 private theorem k1_wc_w1_shl1 {nc : Nat} {cid : BitVec 32} (h : cid.toNat < nc) (hnc : nc ≤ 32768) :
     (((cid <<< 1) ||| 1#32) <<< 1).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat ∧
     (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat + 1 ∧
     (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat < 4 * nc := by
-  have hw1 := k1_bv32_cid_w1 h hnc
-  have h1 : (((cid <<< 1) ||| 1#32) <<< 1).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-    have hlt := hw1.2
-    rw [Nat.mod_eq_of_lt (by omega : ((cid <<< 1) ||| 1#32).toNat * 2 ^ 1 < 2 ^ 32)]
-    omega
-  have h2 : (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat =
-      2 * ((cid <<< 1) ||| 1#32).toNat + 1 := by
-    rw [BitVec.toNat_add, h1, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega : 2 * ((cid <<< 1) ||| 1#32).toNat + 1 < 2 ^ 32)]
-  exact ⟨h1, h2, by omega⟩
+  have := k1_bv32_cid_w1 h hnc; grind
 
 /-- FrameCalc `Func.wp` proof for `kitten_watch_clause`. -/
 public theorem kitten_watch_clause_wp (Γ : Env) :

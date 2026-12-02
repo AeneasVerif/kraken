@@ -359,19 +359,15 @@ public theorem kissat_find_definition_wp_framed (Γ : Env)
                                 have hmi1 : (mi + 1#32).toNat = mi.toNat + 1 :=
                                   fc_add1_toNat hmi_lt (by decide)
                                 have hp_bv : ((4002 : BitVec 32) + mi).toNat =
-                                    4002 + mi.toNat := by bv_omega
+                                    4002 + mi.toNat := by grind
                                 have hn_bv : ((4066 : BitVec 32) + mi).toNat =
-                                    4066 + mi.toNat := by bv_omega
+                                    4066 + mi.toNat := by grind
                                 have hidx_p :
                                     ((BitVec.setWidth 64 ((4002 : BitVec 32) + mi)) *
-                                      4#64).toNat / 4 = 4002 + mi.toNat := by
-                                  rw [fc_mul4_div4 _ (by rw [fc_zext32_toNat, hp_bv]; omega),
-                                    fc_zext32_toNat, hp_bv]
+                                      4#64).toNat / 4 = 4002 + mi.toNat := by grind
                                 have hidx_n :
                                     ((BitVec.setWidth 64 ((4066 : BitVec 32) + mi)) *
-                                      4#64).toNat / 4 = 4066 + mi.toNat := by
-                                  rw [fc_mul4_div4 _ (by rw [fc_zext32_toNat, hn_bv]; omega),
-                                    fc_zext32_toNat, hn_bv]
+                                      4#64).toNat / 4 = 4066 + mi.toNat := by grind
                                 have hlt_p : 4002 + mi.toNat < vs2.scratch_buf.length := by
                                   unfold m8MinCap at h16k2; omega
                                 have hlt_n : 4066 + mi.toNat < vs2.scratch_buf.length := by

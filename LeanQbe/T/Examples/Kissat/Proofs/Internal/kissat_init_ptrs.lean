@@ -38,28 +38,16 @@ public theorem kissat_init_ptrs_wp_gen (Γ : Env) (hd0 : FullHdr)
   obtain ⟨ws, hws⟩ : ∃ ws, ws = hdrWords140 hd0 := ⟨_, rfl⟩
   have hws_len : ws.length = 140 := by rw [hws, hdrWords140_len]
   rw [← hws] at hm
-  have hshl1 : max_v <<< (1 : Nat) = BitVec.ofNat 64 (2 * max_v.toNat) := bv64_shl_eq 1 (by omega)
   have hvb : (max_v <<< OfNat.ofNat 1 + 7 &&& ~~~7 : BitVec 64) =
-      BitVec.ofNat 64 (valsBytes max_v.toNat) := by
-    change max_v <<< (1 : Nat) + 7#64 &&& ~~~7#64 = _
-    rw [hshl1]; exact bv64_align8_ofNat (by omega)
+      BitVec.ofNat 64 (valsBytes max_v.toNat) := by grind [bv64_align8_ofNat, valsBytes]
   have hmb : (max_v + 7 &&& ~~~7 : BitVec 64) = BitVec.ofNat 64 (markBytes max_v.toNat) := by
-    change max_v + 7#64 &&& ~~~7#64 = _; exact bv64_align8_add7 (by omega)
-  have hub_eq : (max_v + 1#64) <<< (2 : Nat) = BitVec.ofNat 64 (4 * (max_v.toNat + 1)) := by
-    have hadd : (max_v + 1#64).toNat = max_v.toNat + 1 := by bv_omega
-    rw [bv64_shl_eq 2 (by omega), hadd]
+    grind [bv64_align8_add7, markBytes]
   have hub : ((max_v + 1) <<< OfNat.ofNat 2 + 7 &&& ~~~7 : BitVec 64) =
-      BitVec.ofNat 64 (u32FullBytes max_v.toNat) := by
-    change (max_v + 1#64) <<< (2 : Nat) + 7#64 &&& ~~~7#64 = _
-    rw [hub_eq]; exact bv64_align8_ofNat (by omega)
-  have hu64b : (max_v <<< OfNat.ofNat 3 : BitVec 64) = BitVec.ofNat 64 (8 * max_v.toNat) :=
-    bv64_shl_eq 3 (by omega)
+      BitVec.ofNat 64 (u32FullBytes max_v.toNat) := by grind [bv64_align8_ofNat, u32FullBytes]
+  have hu64b : (max_v <<< OfNat.ofNat 3 : BitVec 64) = BitVec.ofNat 64 (8 * max_v.toNat) := by
+    grind
   have hnl3 : (max_v <<< OfNat.ofNat 1 <<< OfNat.ofNat 3 : BitVec 64) =
-      BitVec.ofNat 64 (16 * max_v.toNat) := by
-    change max_v <<< (1 : Nat) <<< (3 : Nat) = _
-    rw [hshl1, bv64_shl_eq 3 (by simp only [BitVec.toNat_ofNat]; omega), BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : 2 * max_v.toNat < 2 ^ 64),
-      show 8 * (2 * max_v.toNat) = 16 * max_v.toNat by omega]
+      BitVec.ofNat 64 (16 * max_v.toNat) := by grind
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -68,10 +56,7 @@ public theorem kissat_init_ptrs_wp_gen (Γ : Env) (hd0 : FullHdr)
       · rintro _ ⟨md, ⟨⟩⟩ m0 ⟨rfl, rfl⟩
         have hmdl := fullMinDepthOf_le max_v.toNat
         have hmd3 : (BitVec.ofNat 64 (fullMinDepthOf max_v.toNat) <<< OfNat.ofNat 3 : BitVec 64) =
-            BitVec.ofNat 64 (8 * fullMinDepthOf max_v.toNat) := by
-          change BitVec.ofNat 64 (fullMinDepthOf max_v.toNat) <<< (3 : Nat) = _
-          rw [bv64_shl_eq 3 (by simp only [BitVec.toNat_ofNat]; omega), BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega : fullMinDepthOf max_v.toNat < 2 ^ 64)]
+            BitVec.ofNat 64 (8 * fullMinDepthOf max_v.toNat) := by grind
         rw [Blocks.get_here]; dsimp only; rw [hvb, hmb, hub, hu64b]
         have hnl3' : max_v <<< (1 : Nat) <<< (3 : Nat) = BitVec.ofNat 64 (16 * max_v.toNat) := hnl3
         have hmd3' : BitVec.ofNat 64 (fullMinDepthOf max_v.toNat) <<< (3 : Nat) =
@@ -90,14 +75,7 @@ public theorem kissat_init_ptrs_wp_gen (Γ : Env) (hd0 : FullHdr)
       · intro _ hJ
         sym =>
           fsteps
-          · ftactic =>
-              have h1 : max_v.toNat + 1 < 1000 := by bv_omega
-              refine ⟨rfl, ?_⟩; unfold fullMinDepthOf; simp only [h1, ↓reduceIte]
-              apply BitVec.eq_of_toNat_eq
-              simp [Nat.mod_eq_of_lt (by omega : max_v.toNat + 1 < 2 ^ 64)]
-          · ftactic =>
-              have h1 : ¬ max_v.toNat + 1 < 1000 := by bv_omega
-              refine ⟨rfl, ?_⟩; unfold fullMinDepthOf; simp only [h1, ↓reduceIte]; rfl
+          all_goals ftactic => exact ⟨rfl, by grind [fullMinDepthOf]⟩
 
 /-- WP soundness proof for `kissat_init_ptrs`. -/
 public theorem kissat_init_ptrs_wp (Γ : Env) :

@@ -39,21 +39,17 @@ open LeanQbe.T.Examples.Kissat.Spec.Decide
 open LeanQbe.T.Examples.Kissat.Spec.Restart
 
 private theorem u32_setWidth64_toNat (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 64))]
+  grind
 
 private theorem mul8_div8_lt {x : BitVec 64} {n m : Nat}
     (hx : ¬ n ≤ x.toNat) (hn : n ≤ m) (hm : m < 2 ^ 30) :
     (x * 8#64).toNat / 8 < m := by
-  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
-  omega
+  let _ := hm; grind
 
 private theorem mul4_div4_lt {x : BitVec 64} {n m : Nat}
     (hx : ¬ n ≤ x.toNat) (hn : n ≤ m) (hm : m < 2 ^ 30) :
     (x * 4#64).toNat / 4 < m := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
-  omega
+  let _ := hm; grind
 
 private theorem restartHdr_restarts (h : FullHdr)
     (rt rn hl qi qs te pr cl ua ta ba : BitVec 64) :
@@ -200,13 +196,9 @@ public theorem kissat_restart_wp_framed
                           change vs3.q_stamp.length = h3.max_vars.toNat at h1
                           rw [hmv3] at h1; exact h1
                         have hnv_sc : (nv * 8#64).toNat / 8 < vs3.score.length := by
-                          rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-                            Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
-                          omega
+                          grind (instances := 0)
                         have hnv_qs : (nv * 4#64).toNat / 4 < vs3.q_stamp.length := by
-                          rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                            Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
-                          omega
+                          grind (instances := 0)
                         refine wp_join_state (ts := [i64]) (fun r : BitVec 64 => (r, ()))
                           ReuseInv ?_ ?_
                         · intro Jst r m_s h_s
@@ -234,17 +226,8 @@ public theorem kissat_restart_wp_framed
                                       fsteps_nogrp
                                       · ftactic => exact ⟨hr_le, rfl⟩
                                       · ftactic => exact ⟨hr_le, rfl⟩
-                                      · ftactic => (
-                                          have hr_lt : r.toNat < h3.cur_level.toNat := by assumption
-                                          have hr1_eq : (r + 1).toNat = r.toNat + 1 :=
-                                            bv64_add1_toNat (by omega)
-                                          rw [hr1_eq]
-                                          omega)
-                                      · ftactic => (
-                                          have hr_lt : r.toNat < h3.cur_level.toNat := by assumption
-                                          have hr1_eq : (r + 1).toNat = r.toNat + 1 :=
-                                            bv64_add1_toNat (by omega)
-                                          exact ⟨by rw [hr1_eq]; omega, rfl⟩)
+                                      · ftactic => grind (instances := 0)
+                                      · ftactic => exact ⟨by grind (instances := 0), rfl⟩
                                       · ftactic => exact ⟨hr_le, rfl⟩)
                             · ftactic => (
                                 refine wp_join_state (ts := [i64]) (fun r : BitVec 64 => (r, ()))
@@ -265,17 +248,8 @@ public theorem kissat_restart_wp_framed
                                       fsteps_nogrp
                                       · ftactic => exact ⟨hr_le, rfl⟩
                                       · ftactic => exact ⟨hr_le, rfl⟩
-                                      · ftactic => (
-                                          have hr_lt : r.toNat < h3.cur_level.toNat := by assumption
-                                          have hr1_eq : (r + 1).toNat = r.toNat + 1 :=
-                                            bv64_add1_toNat (by omega)
-                                          rw [hr1_eq]
-                                          omega)
-                                      · ftactic => (
-                                          have hr_lt : r.toNat < h3.cur_level.toNat := by assumption
-                                          have hr1_eq : (r + 1).toNat = r.toNat + 1 :=
-                                            bv64_add1_toNat (by omega)
-                                          exact ⟨by rw [hr1_eq]; omega, rfl⟩)
+                                      · ftactic => grind (instances := 0)
+                                      · ftactic => exact ⟨by grind (instances := 0), rfl⟩
                                       · ftactic => exact ⟨hr_le, rfl⟩))
                     · ftactic => exact ⟨by simp, rfl⟩
                     · ftactic => exact ⟨by simp, rfl⟩)

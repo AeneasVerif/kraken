@@ -59,9 +59,7 @@ public theorem kissat_xor_gate_pattern_wp (Γ : Env) :
                   assumption
                 simpa only [sz, hcr2_nat] using hc'
               have ⟨hcri_lt, hli_lt⟩ := gateClauseOk_lit_lt hcl (i := i) (by omega)
-              have hi1 : (i + 1#32).toNat = i.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by have := sz.isLt; omega)]
+              have hi1 : (i + 1#32).toNat = i.toNat + 1 := by grind
               sym =>
                 fsteps_nogrp
                 ftactic => (
@@ -107,15 +105,11 @@ public theorem kissat_xor_gate_pattern_wp (Γ : Env) :
                                           have hcri_n1 :
                                               ((cr.setWidth 64 + 3#64 + i.setWidth 64) *
                                                 4#64).toNat / 4 = cr.toNat + 3 + i.toNat := by
-                                            have := cr.isLt; have := i.isLt
-                                            simp only [BitVec.toNat_mul, BitVec.toNat_add,
-                                              zext32_toNat, BitVec.toNat_ofNat]
-                                            omega
+                                            grind
                                           have hcri_n2 :
                                               (cr.toNat + 3 + i.toNat) % 2 ^ 64 *
                                                 (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                                cr.toNat + 3 + i.toNat := by
-                                            have := cr.isLt; have := i.isLt; omega
+                                                cr.toNat + 3 + i.toNat := by grind
                                           have hk_n : ¬ k.toNat ≤
                                               (((lm[(ar[(cr.toNat + 3 + i.toNat) % 2 ^ 64 *
                                                 (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by omega)).toNat]'(by

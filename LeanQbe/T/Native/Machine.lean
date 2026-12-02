@@ -899,8 +899,7 @@ public theorem NativeMachine.spec_of_linkedCert {M : NativeMachine} [PostPairOk 
     (hhost : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
       cert.code.IsInfixAt (M.abi.T.mach.prog (hostOf base)) 0 ∧
       CodeLoaded img base (hostOf base)) :
-    Realization (M.hostNativeSem CodeLoaded hLoaded · maxNativeStack) U where
-  host := hostOf
+    Realization (M.hostNativeSem CodeLoaded hLoaded hostOf maxNativeStack) U where
   image := img
   exports := exports
   lift := fun hfn h => M.spec_of_linkedCertScc U cert hacyc hmax himg hhost hfn h
@@ -916,8 +915,7 @@ public theorem NativeMachine.spec_of_linkedCert {M : NativeMachine} [PostPairOk 
     (hhost : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
       cert.code.IsInfixAt (M.abi.T.mach.prog (hostOf base)) 0 ∧
       CodeLoaded img base (hostOf base)) :
-    Realization (M.hostNativeSem CodeLoaded hLoaded · maxNativeStack) U where
-  host := hostOf
+    Realization (M.hostNativeSem CodeLoaded hLoaded hostOf maxNativeStack) U where
   image := img
   exports := exports
   lift := fun hfn h => M.spec_of_linkedCert U cert hmax himg hhost hfn h

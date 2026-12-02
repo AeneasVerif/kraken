@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -127,9 +127,7 @@ private theorem count_inv_exit {ar : List (BitVec 32)} {fr dst rw0 p rwc : Nat}
     (hrwc_le : rwc ≤ rw0)
     (hmv_pre : MoveRangeChain ar fr p rwc) (hmv_rem : MoveRangeChain ar p dst (rw0 - rwc)) :
     p = dst ∧ rwc = rw0 ∧ MoveRangeChain (ar.take dst) fr dst rw0 := by
-  have hp_eq : p = dst := by
-    have : p % 2 ^ 64 = p := Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hp_dst hdst_lt)
-    omega
+  have hp_eq : p = dst := by grind (instances := 0)
   subst hp_eq
   have hrw_rem : rw0 - rwc = 0 := moveRangeChain_empty_rw hmv_rem
   have hrwc_eq : rwc = rw0 := by omega
@@ -501,36 +499,24 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                have hidx :
-                                    ((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4 = q + 2 := by
-                                  bv_omega
                                 have harC_2 :
                                     arCurr[((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4]'(by
-                                    rw [hidx, harC_len]; omega) = sz := by
-                                  dsimp [sz]; congr 1
-                                rw [harC_2]
-                                have := sz.isLt
-                                bv_omega
+                                      rw [harC_len]; grind (instances := 0)) = sz := by
+                                  dsimp [sz]; congr 1; grind (instances := 0)
+                                rw [harC_2]; grind (instances := 0)
                             · ftactic =>
                                 rename_i pk hpk _ hmem
                                 have hpk_eq : pk = arCurr' := by
                                   rw [hpk]; dsimp [arCurr', hdr]
-                                  congr 1
-                                  · bv_omega
-                                  · congr 2; bv_omega
+                                  congr 1 <;> grind (instances := 0)
                                 rw [hpk_eq] at hmem
-                                have hidx :
-                                    ((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4 = q + 2 := by
-                                  bv_omega
                                 have harC_2 :
                                     arCurr[((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4]'(by
-                                    rw [hidx, harC_len]; omega) = sz := by
-                                  dsimp [sz]; congr 1
-                                have hq_next_eq :
-                                    (BitVec.ofNat 64 q + 3).toNat +
-                                      (BitVec.setWidth 64 sz).toNat =
-                                    q + 3 + sz.toNat := by
-                                  have := sz.isLt; bv_omega
+                                      rw [harC_len]; grind (instances := 0)) = sz := by
+                                  dsimp [sz]; congr 1; grind (instances := 0)
+                                have hq_next_eq : (BitVec.ofNat 64 q + 3).toNat +
+                                    (BitVec.setWidth 64 sz).toNat = q + 3 + sz.toNat := by
+                                  grind (instances := 0)
                                 rw [harC_2, hq_next_eq]
                                 refine ⟨by omega, hfit, arCurr', by simp [arCurr', harC_len],
                                   fun i hi => by

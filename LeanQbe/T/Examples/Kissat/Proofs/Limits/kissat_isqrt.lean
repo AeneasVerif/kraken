@@ -54,28 +54,18 @@ private theorem isqrt_loop1_step {x0 : Nat} (hx2 : 2 ≤ x0) {bit : BitVec 64}
     IsqrtLoop1Inv x0 (bit >>> 2) ∧ (bit >>> 2).toNat < bit.toNat := by
   rcases hinv with ⟨k, hk, hbit, hx⟩
   cases k with
-  | zero =>
-    simp only [Nat.pow_zero] at hbit
-    omega
+  | zero => grind
   | succ k' =>
-    have hpow : 4 ^ (k' + 1) = 4 * 4 ^ k' := by rw [Nat.pow_succ]; omega
-    have hbit' : (bit >>> 2).toNat = 4 ^ k' := by
-      simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_two, hbit, hpow]
-      omega
-    have hp := isqrt_pow4_ge1 k'
-    refine ⟨⟨k', by omega, hbit', by omega⟩, ?_⟩
-    omega
+    have := Nat.pow_succ 4 k'; have := isqrt_pow4_ge1 k'; grind [IsqrtLoop1Inv]
 
 private theorem isqrt_loop1_to_loop2 {x : BitVec 64} {bit : BitVec 64}
     (hinv : IsqrtLoop1Inv x.toNat bit) :
     IsqrtLoop2Inv x.toNat x 0#64 bit := by
   rcases hinv with ⟨k, hk, hbit, hx⟩
-  have hp := isqrt_pow4_ge1 k
-  have hne : bit ≠ 0#64 := fun h => by subst h; simp at hbit; omega
-  unfold IsqrtLoop2Inv
-  rw [ite_eq_right_iff.mpr (fun h => absurd h hne)]
-  rw [Nat.pow_succ, Nat.mul_comm] at hx
-  exact ⟨k, 0, hk, hbit, by simp, by simp, by simpa using hx⟩
+  have := isqrt_pow4_ge1 k; have := Nat.pow_succ 4 k
+  unfold IsqrtLoop2Inv; split
+  · grind
+  · exact ⟨k, 0, by grind⟩
 
 private theorem isqrt_loop2_sum_lt {k s x0 : Nat} (hk : k ≤ 31) (hx0 : x0 < 2 ^ 64)
     (hsq : s * s * (4 * 4 ^ k) ≤ x0) :
@@ -122,13 +112,11 @@ private theorem isqrt_loop2_sum_lt {k s x0 : Nat} (hk : k ≤ 31) (hx0 : x0 < 2 
 
 private theorem isqrt_sq_step_id (s p : Nat) :
     (2 * s + 1) * (2 * s + 1) * p = s * s * (4 * p) + (4 * s + 1) * p := by
-  simp only [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one, Nat.mul_assoc]
-  have h1 : 2 * (s * (2 * (s * p))) = s * (s * (4 * p)) := by ac_rfl
-  omega
+  grind
 
 private theorem isqrt_twice_sq_id (s p : Nat) :
     (2 * s) * (2 * s) * p = s * s * (4 * p) := by
-  simp only [Nat.mul_assoc]; ac_rfl
+  grind
 
 private theorem isqrt_loop2_step {x0 : Nat} (hx0 : x0 < 2 ^ 64) {xr rr bit : BitVec 64}
     (hinv : IsqrtLoop2Inv x0 xr rr bit) (hne : bit ≠ 0#64) :
@@ -143,99 +131,30 @@ private theorem isqrt_loop2_step {x0 : Nat} (hx0 : x0 < 2 ^ 64) {xr rr bit : Bit
   rcases hinv with ⟨k, s, hk, hbit, hrr, hsq, hxr⟩
   have hp : 1 ≤ 4 ^ k := isqrt_pow4_ge1 k
   have hsum_bd : (4 * s + 1) * 4 ^ k < 2 ^ 64 := isqrt_loop2_sum_lt hk hx0 (by omega)
-  have hsum_nat : (rr + bit).toNat = (4 * s + 1) * 4 ^ k := by
-    simp only [BitVec.toNat_add, hrr, hbit]
-    rw [show 4 * s * 4 ^ k + 4 ^ k = (4 * s + 1) * 4 ^ k by simp [Nat.add_mul],
-      Nat.mod_eq_of_lt hsum_bd]
-  have hhalf_nat : (rr >>> 1).toNat = 2 * s * 4 ^ k := by
-    simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one, hrr]
-    rw [show 4 * s * 4 ^ k = (2 * s * 4 ^ k) * 2 by
-      rw [show (4 : Nat) = 2 * 2 by rfl]; ac_rfl,
-      Nat.mul_div_cancel _ (by omega)]
+  have hsum_nat : (rr + bit).toNat = (4 * s + 1) * 4 ^ k := by grind
+  have hhalf_nat : (rr >>> 1).toNat = 2 * s * 4 ^ k := by grind
   have hrr1_bd : (2 * s + 1) * 4 ^ k < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) hsum_bd
-  have hrr1_nat : (rr >>> 1 + bit).toNat = (2 * s + 1) * 4 ^ k := by
-    simp only [BitVec.toNat_add, hhalf_nat, hbit]
-    have heq : 2 * s * 4 ^ k + 4 ^ k = (2 * s + 1) * 4 ^ k := by
-      simp only [Nat.add_mul, Nat.one_mul]
-    rw [heq, Nat.mod_eq_of_lt hrr1_bd]
+  have hrr1_nat : (rr >>> 1 + bit).toNat = (2 * s + 1) * 4 ^ k := by grind
   cases k with
   | zero =>
     simp only [Nat.pow_zero, Nat.mul_one] at hbit hrr hsum_nat hhalf_nat hrr1_nat hsq hxr
-    have hbit'_zero : bit >>> 2 = 0#64 := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_two, hbit,
-        BitVec.toNat_ofNat]
-    refine ⟨?_, ?_, ?_⟩
-    · intro hle
-      simp only [IsqrtLoop2Inv, hbit'_zero, ↓reduceIte, hrr1_nat]
-      have h1 := isqrt_sq_step_id s 1
-      simp only [Nat.mul_one] at h1
-      have h3 : (2 * s + 1 + 1) * (2 * s + 1 + 1) = (2 * s + 1) * (2 * s + 1) + (4 * s + 3) := by
-        simp only [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]; omega
-      rw [hsum_nat] at hle
-      omega
-    · intro hlt
-      simp only [IsqrtLoop2Inv, hbit'_zero, ↓reduceIte, hhalf_nat]
-      rw [hsum_nat] at hlt
-      have h1 := isqrt_twice_sq_id s 1
-      simp only [Nat.mul_one] at h1
-      have h3 : (2 * s + 1) * (2 * s + 1) = (2 * s) * (2 * s) + (4 * s + 1) := by
-        simp only [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]; omega
-      omega
-    · simp [hbit'_zero, hbit]
+    refine ⟨?_, ?_, by grind⟩
+    · intro hle; unfold IsqrtLoop2Inv; rw [ite_eq_left (by grind)]
+      have := isqrt_sq_step_id s 1; grind
+    · intro hlt; unfold IsqrtLoop2Inv; rw [ite_eq_left (by grind)]
+      have := isqrt_twice_sq_id s 1; grind
   | succ k' =>
     have hpow : 4 ^ (k' + 1) = 4 * 4 ^ k' := by rw [Nat.pow_succ]; omega
-    have hbit'_nat : (bit >>> 2).toNat = 4 ^ k' := by
-      simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_two, hbit, hpow]
-      omega
+    have hbit'_nat : (bit >>> 2).toNat = 4 ^ k' := by grind
     have hp' := isqrt_pow4_ge1 k'
-    have hbit'_ne : bit >>> 2 ≠ 0#64 := fun h => by
-      have hz : (bit >>> 2).toNat = 0 := congrArg BitVec.toNat h
-      omega
-    refine ⟨?_, ?_, ?_⟩
-    · intro hle
-      unfold IsqrtLoop2Inv
-      rw [ite_eq_right_iff.mpr (fun h => absurd h hbit'_ne)]
-      have hsub : (xr - (rr + bit)).toNat = xr.toNat - (4 * s + 1) * 4 ^ (k' + 1) := by
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle), hsum_nat]
-      refine ⟨k', 2 * s + 1, by omega, hbit'_nat, ?_, ?_, ?_⟩
-      · rw [hrr1_nat, hpow]; ac_rfl
-      · have hid := isqrt_sq_step_id s (4 * 4 ^ k')
-        have h4s : (4 * s + 1) * (4 * 4 ^ k') = 4 * ((4 * s + 1) * 4 ^ k') := by ac_rfl
-        have hle' : (4 * s + 1) * 4 ^ (k' + 1) ≤ xr.toNat := by rw [← hsum_nat]; exact hle
-        rw [hpow] at hsq hsub hle'
-        rw [hsub, hid]
-        omega
-      · have hle' : (4 * s + 1) * 4 ^ (k' + 1) ≤ xr.toNat := by rw [← hsum_nat]; exact hle
-        rw [hpow] at hxr hsub hle'
-        rw [hsub]
-        have ha : (2 * (2 * s + 1) + 1) * (4 * 4 ^ k') =
-            4 * (s * (4 * 4 ^ k')) + 3 * (4 * 4 ^ k') := by
-          rw [show 2 * (2 * s + 1) + 1 = 4 * s + 3 by omega, Nat.add_mul, Nat.mul_assoc]
-        have hb : (2 * s + 1) * (4 * (4 * 4 ^ k')) =
-            8 * (s * (4 * 4 ^ k')) + 4 * (4 * 4 ^ k') := by
-          rw [Nat.add_mul, Nat.one_mul,
-            show (2 * s) * (4 * (4 * 4 ^ k')) = 8 * (s * (4 * 4 ^ k')) by
-              rw [show (8 : Nat) = 2 * 4 by rfl]; ac_rfl]
-        have hc : (4 * s + 1) * (4 * 4 ^ k') = 4 * (s * (4 * 4 ^ k')) + 4 * 4 ^ k' := by
-          rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
-        rw [ha, hc]
-        rw [hb] at hxr
-        omega
-    · intro hlt
-      unfold IsqrtLoop2Inv
-      rw [ite_eq_right_iff.mpr (fun h => absurd h hbit'_ne)]
-      rw [hsum_nat, hpow] at hlt
-      refine ⟨k', 2 * s, by omega, hbit'_nat, ?_, ?_, ?_⟩
-      · rw [hhalf_nat, hpow, show (4 : Nat) = 2 * 2 by rfl]; ac_rfl
-      · have hid := isqrt_twice_sq_id s (4 * 4 ^ k')
-        rw [hpow] at hsq
-        rw [hid]; exact hsq
-      · have hub : (2 * (2 * s) + 1) * (4 * 4 ^ k') = (4 * s + 1) * (4 * 4 ^ k') := by
-          rw [show 2 * (2 * s) = 4 * s by omega]
-        rw [hub]; exact hlt
-    · rw [hbit'_nat, hbit, hpow]; omega
+    refine ⟨?_, ?_, by grind⟩
+    · intro hle; unfold IsqrtLoop2Inv; rw [ite_eq_right_iff.mpr (fun h => by grind)]
+      have hid := isqrt_sq_step_id s (4 * 4 ^ k')
+      refine ⟨k', 2 * s + 1, by omega, hbit'_nat, by grind, by grind, by grind⟩
+    · intro hlt; unfold IsqrtLoop2Inv; rw [ite_eq_right_iff.mpr (fun h => by grind)]
+      have hid := isqrt_twice_sq_id s (4 * 4 ^ k')
+      refine ⟨k', 2 * s, by omega, hbit'_nat, by grind, by grind, by grind⟩
 
 public theorem kissat_isqrt_wp (_Γ : Env) :
     ∀ a m Q X, isqrtSpec a m Q X → Func.wp _Γ kissat_isqrt_body a m Q X := by
@@ -311,10 +230,7 @@ public theorem kissat_isqrt_wp (_Γ : Env) :
                         have hzero : b2 = 0#64 := by assumption
                         simp only [IsqrtLoop2Inv, hzero, ↓reduceIte] at hinv2
                         rcases hinv2 with ⟨hsq, hub⟩
-                        have hrpos : 1 ≤ rr.toNat := by
-                          by_cases h0 : rr.toNat = 0
-                          · exfalso; rw [h0] at hub; simp at hub; omega
-                          · omega
+                        have hrpos : 1 ≤ rr.toNat := by cases h0 : rr.toNat <;> grind
                         have hne0 : rr ≠ 0#64 := fun hz => by subst hz; simp at hub; omega
                         refine wp_join_group (ts := [i64])
                           (fun (res, ()) m' => m' = ml2 ∧ res = rr) ?_ ?_

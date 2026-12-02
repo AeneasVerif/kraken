@@ -202,6 +202,7 @@ LeanQbe.Claims.X64.WasmSfi LeanQbe.Claims.X64.WasmSfi.x64_wasm_oob_safe
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.XedKrakenDecodeRel_def
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.X64V2CodeLoaded_def
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2HostNativeSem_mayReturn_def
+LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.byteSem_mayReturn_def
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.lratPost_def
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.assembleX64CodeImage_spec
 LeanQbe.Claims.X64.AsmV2 LeanQbe.Claims.X64.AsmV2.x64V2HostOfBuild_loaded

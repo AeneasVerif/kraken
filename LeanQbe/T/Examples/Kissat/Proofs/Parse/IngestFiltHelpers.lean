@@ -308,10 +308,7 @@ public theorem ingest_filt_step_skip {h : FullHdr} {vs0_tmp : List (BitVec 32)}
 private theorem kissatLitToDimacsLiteral_inj {a b : Nat}
     (h : kissatLitToDimacsLiteral a = kissatLitToDimacsLiteral b) : a = b := by
   unfold kissatLitToDimacsLiteral litVar litSign at h
-  have h1 := congrArg Prod.fst h
-  have h2 := congrArg Prod.snd h
-  simp only at h1 h2
-  by_cases ha : a % 2 = 0 <;> by_cases hb : b % 2 = 0 <;> simp_all <;> omega
+  simp at h; grind
 
 private theorem map_kissatLit_inj {xs ys : List Nat}
     (h : xs.map kissatLitToDimacsLiteral = ys.map kissatLitToDimacsLiteral) : xs = ys := by
@@ -752,20 +749,10 @@ public theorem ingest_unit_rel_post {accCnf : CNF Nat} {F_cur : List (List Nat)}
   have hlit_lt_vals : lit.toNat < vs1.values.length := by omega
   have hlitn_div : (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 := tum_nat_xor1_div2 lit.toNat
   have hln_div : (l ^^^ 1) / 2 = l / 2 := tum_nat_xor1_div2 l
-  have hm1 := Nat.div_add_mod (lit.toNat ^^^ 1) 2
-  have hm1' : (lit.toNat ^^^ 1) % 2 < 2 := Nat.mod_lt _ (by decide)
-  have hm2 := Nat.div_add_mod (l ^^^ 1) 2
-  have hm2' : (l ^^^ 1) % 2 < 2 := Nat.mod_lt _ (by decide)
-  have hlitn_lt_vals : lit.toNat ^^^ 1 < vs1.values.length := by omega
-  have hln_lt : l ^^^ 1 < 2 * h0.d.mv.toNat := by omega
-  have hln_ne : l ^^^ 1 ≠ l := fun h => by
-    have hmod := congrArg (· % 2) h
-    have hx := congrArg (· % 2) (litNeg_eq l); unfold litNeg at hx
-    split at hx <;> omega
-  have hlitn_ne : lit.toNat ^^^ 1 ≠ lit.toNat := fun h => by
-    have hmod := congrArg (· % 2) h
-    have hx := congrArg (· % 2) (litNeg_eq lit.toNat); unfold litNeg at hx
-    split at hx <;> omega
+  have hlitn_lt_vals : lit.toNat ^^^ 1 < vs1.values.length := by grind
+  have hln_lt : l ^^^ 1 < 2 * h0.d.mv.toNat := by grind
+  have hln_ne : l ^^^ 1 ≠ l := by have := litNeg_eq l; grind [litNeg]
+  have hlitn_ne : lit.toNat ^^^ 1 ≠ lit.toNat := by have := litNeg_eq lit.toNat; grind [litNeg]
   have hlitn_eq : lit.toNat ^^^ 1 = tumbleLit tum vs1.frame_dec (l ^^^ 1) := by
     rw [tumbleLit_xor1, hilit]
   have hvals_rel' : TumbleValsRel tum h0.d.mv.toNat vs1.frame_dec
@@ -816,12 +803,8 @@ public theorem ingest_unit_rel_post {accCnf : CNF Nat} {F_cur : List (List Nat)}
                 simpa [tum] using htum
               simp only [htum_nlt] at heq
               exact huv_ne heq
-          have hmt := Nat.div_add_mod (tumbleLit tum vs1.frame_dec u) 2
-          have hmt' : tumbleLit tum vs1.frame_dec u % 2 < 2 := Nat.mod_lt _ (by decide)
-          have hml := Nat.div_add_mod lit.toNat 2
-          have hml' : lit.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
-          have hne_tu1 : lit.toNat ^^^ 1 ≠ tumbleLit tum vs1.frame_dec u := by omega
-          have hne_tu0 : lit.toNat ≠ tumbleLit tum vs1.frame_dec u := by omega
+          have hne_tu1 : lit.toNat ^^^ 1 ≠ tumbleLit tum vs1.frame_dec u := by grind
+          have hne_tu0 : lit.toNat ≠ tumbleLit tum vs1.frame_dec u := by grind
           dsimp only [vals2]
           rw [List.getElem?_set_ne hne_tu1, List.getElem?_set_ne hne_tu0]
   refine ⟨hvals_rel', ?_⟩
@@ -831,10 +814,8 @@ public theorem ingest_unit_rel_post {accCnf : CNF Nat} {F_cur : List (List Nat)}
     have ht_lt : h0.d.mv.toNat < h0.extend_cap.toNat := by simpa [tum] using ht
     simp only [ht_lt, ↓reduceIte] at h1cv
     omega
-  have hml := Nat.div_add_mod lit.toNat 2
-  have hml' : lit.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
-  have hne_u1 : lit.toNat ^^^ 1 ≠ u := by omega
-  have hne_u0 : lit.toNat ≠ u := by omega
+  have hne_u1 : lit.toNat ^^^ 1 ≠ u := by grind
+  have hne_u0 : lit.toNat ≠ u := by grind
   have hu_0 := hu1 ht u hu_lo hu_hi
   dsimp only [vals2]
   rw [List.getElem?_set_ne hne_u1, List.getElem?_set_ne hne_u0]
