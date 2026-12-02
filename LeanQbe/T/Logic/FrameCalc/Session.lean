@@ -81,6 +81,12 @@ register_option framecalc.canonAddr : Bool := {
     "framecalc: use canonical Sym.Arith address focusing, ring certs, and wnf normalization"
 }
 
+register_option framecalc.normIdx : Bool := {
+  defValue := false
+  descr :=
+    "framecalc: normalize new non-spatial u64/shift index hypotheses in C0Stepper"
+}
+
 /-! ## Address Indexing, Relevance Components and Telemetry -/
 
 /-- Caller category for `solverProve?` telemetry. -/

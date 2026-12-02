@@ -266,12 +266,18 @@ private def focusElemMul (view : View) (off k : Expr) :
     return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[])
   return .rewrite rhs eq m!"array element at offset {off}" fold
 
-private def scaledBvToNatIdx? (n : Nat) (off : Expr) : Option Expr :=
-  if n == 1 && off.isAppOfArity ``BitVec.toNat 2 && FC.natLit? off.appFn!.appArg! == some 32 then
+private def scaledBvToNatIdx? (n : Nat) (off : Expr) (allowBv64 : Bool := false) :
+    Option Expr :=
+  let isWidthOk (wE : Expr) : Bool :=
+    match FC.natLit? wE with
+    | some 32 => true
+    | some 64 => allowBv64
+    | _ => false
+  if n == 1 && off.isAppOfArity ``BitVec.toNat 2 && isWidthOk off.appFn!.appArg! then
     some off
   else if off.isAppOfArity ``HMul.hMul 6 && FC.natLit? (off.getArg! 4) == some n then
     let k := off.getArg! 5
-    if k.isAppOfArity ``BitVec.toNat 2 && FC.natLit? k.appFn!.appArg! == some 32 then
+    if k.isAppOfArity ``BitVec.toNat 2 && isWidthOk k.appFn!.appArg! then
       some k
     else none
   else none
@@ -388,7 +394,8 @@ private def procElemBody (view : View) (n : Nat) (b xs a : Expr) (bs? : Option E
       return .noProgress
     if (← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[nE, off]))).isSome then
       return .noProgress
-  if let some k := scaledBvToNatIdx? n off then
+  let allowBv64 := FC.framecalc.normIdx.get (← getOptions)
+  if let some k := scaledBvToNatIdx? n off allowBv64 then
     return ← focusElemMul view off k
   let c1 ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, nE]) (mkNatLit 0)
   if let some pMod ← FC.discharge? c1 then
