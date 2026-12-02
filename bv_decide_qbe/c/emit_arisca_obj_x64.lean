@@ -1,7 +1,6 @@
 import EmitCommon
 import LeanQbe.T.Amd64.Isa
-import LeanQbe.T.Amd64.Asm.Lower
-import LeanQbe.T.Amd64.Asm.EmitElf
+import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
 
@@ -21,6 +20,6 @@ def main (args : List String) : IO Unit := do
   let dirs ← EmitCommon.compileModDirs
     LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget 8 ext fns hints "x64 arisca"
   EmitCommon.emitElfFile "x64 arisca" outPath
-    (LeanQbe.T.Amd64.Asm.lowerDirectives (fns.map (·.name)) dirs true true)
+    (LeanQbe.T.Amd64.AsmV2.lowerDirectives (fns.map (·.name)) dirs true true)
     (·.relocs) (EmitCommon.expectOnlyReloc "arisca_wasm_solve_aig")
-    (LeanQbe.T.Amd64.Asm.emitElf64 · (some ariscaExports))
+    (LeanQbe.T.Amd64.AsmV2.emitElf64 · (some ariscaExports))

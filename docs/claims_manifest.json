@@ -90,34 +90,6 @@
       "generic_compiler_theorem": true
     },
     {
-      "id": "amd64_asm_layout_bridge",
-      "workstream": "Amd64Asm",
-      "status": "landed",
-      "file": "LeanQbe/Claims/X64/AsmAndJit.lean",
-      "module": "LeanQbe.Claims.X64.AsmAndJit",
-      "theorems": [
-        "LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound_rel",
-        "LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound",
-        "LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound_src",
-        "LeanQbe.Claims.X64.AsmAndJit.linkedCertScc_assembled_sound_rel"
-      ],
-      "layout": "n/a",
-      "forbid_hypotheses": [
-        "ModuleOk"
-      ],
-      "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "x86-64 assembled code layout correspondence for linked compilation certificates.",
-      "level": "Assembly",
-      "arch": "x64",
-      "verdicts": [
-        "return_q_or_exit_x",
-        "CodeImageRefinesHost"
-      ],
-      "witness": "none (generic over LinkedCert)",
-      "generic_compiler_theorem": true
-    },
-    {
       "id": "compiler_audit_x64",
       "workstream": "Amd64Backend",
       "status": "landed",
