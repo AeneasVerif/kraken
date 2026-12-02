@@ -512,9 +512,10 @@ private def buildArrSetValsCongrList? (hExpr subExpr vsSrc vsTgt : Lean.Expr)
   return some (← mkEqTrans h1 (← mkEqTrans hLit h2))
 
 private def unwrapArrValsGet? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
+  let e := e.consumeMData
   if e.isAppOfArity ``ArrVals.get 2 then
     some (e.getArg! 0, e.getArg! 1)
-  else if e.isAppOfArity ``CoeFun.coe 5 then
+  else if e.isAppOfArity ``CoeFun.coe 5 && (e.getArg! 0).consumeMData.isConstOf ``ArrVals then
     some (e.getArg! 3, e.getArg! 4)
   else
     none
@@ -1034,9 +1035,36 @@ private def postHeapArrSetMergeFallback (hProof : Lean.Expr)
   let ty' ← FC.withCtx do return (← instantiateMVars (← inferType pfFinal)).headBeta
   return some (pfFinal, ty')
 
+private def reduceArrValsGetSide? (e : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let some (v, tagE) := unwrapArrValsGet? e | return none
+  let some tag ← evalTag? tagE | return none
+  let tagLit := mkConst (tagCtorName tag)
+  let some (val, pf) ← reduceArrValsGet? v tagLit | return none
+  try
+    let pf' ← mkExpectedTypeHint pf (← mkEq e val)
+    return some (val, pf')
+  catch _ =>
+    return none
+
+private def dischargeArrValsEq? (a b : Lean.Expr) :
+    FC.GrindContextM (Option Lean.Expr) := do
+  if (unwrapArrValsGet? a).isNone && (unwrapArrValsGet? b).isNone then return none
+  let (a', ha?) ← match ← FC.withCtx (reduceArrValsGetSide? a) with
+    | some (x, h) => pure (x, some h)
+    | none => pure (a, none)
+  let (b', hb?) ← match ← FC.withCtx (reduceArrValsGetSide? b) with
+    | some (x, h) => pure (x, some h)
+    | none => pure (b, none)
+  if ha?.isNone && hb?.isNone then return none
+  if a' == b' then
+    return some (← FC.withCtx (FC.pGet (← FC.pTrans ha? (← FC.pSymm hb?)) a))
+  let some hMid? ← FC.proveArgEq? a' b' | return none
+  return some (← FC.withCtx (FC.pGet (← FC.pTrans ha? (← FC.pTrans hMid? (← FC.pSymm hb?))) a))
+
 initialize
   FC.postHeapMergeFallbackHookRef.set postHeapArrSetMergeFallback
   FC.postHeapLetExtractHookRef.set extractMergedArrValsTerms
+  FC.dischargeEqHookRef.set dischargeArrValsEq?
 
 end
 

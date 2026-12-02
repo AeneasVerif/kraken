@@ -826,6 +826,26 @@ theorem fcall_v2_rank_beats_stale_hyp (Γ : Env) (X : XPost)
 #eval Lean.collectAxioms ``fcall_v2_subset_pure_and_rank
 #eval Lean.collectAxioms ``fcall_v2_rank_beats_stale_hyp
 
+-- Regression: `let`-bound symbolic `Nat.mod` / `BitVec.toNat` expressions (`padNat` / `avail`)
+-- must not trigger unbounded `withDefault` definitional equality in `discharge?`.
+theorem framecalc_let_nat_mod_no_maxRecDepth
+    (workPtr workLen : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (_hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64)
+    (hm : (region workPtr workLen.toNat ⋆ R) m) :
+    let padNat := (8 - workPtr.toNat % 8) % 8
+    padNat + 776 ≤ workLen.toNat →
+    let workBase := workPtr + BitVec.ofNat 64 padNat
+    let avail := workLen.toNat - padNat
+    let padR := region workPtr padNat ⋆ R
+    (region workBase 776 ⋆ region (workBase + 776#64) (avail - 776) ⋆ padR) m := by
+  intro padNat hlen_ge workBase avail padR
+  have _ : workLen.toNat ≤ 2 ^ 64 := by omega
+  have _ : padNat + (776 + (avail - 776)) = workLen.toNat := by omega
+  dsimp only [workBase, padR]
+  framecalc using hm
+
+#eval Lean.collectAxioms ``framecalc_let_nat_mod_no_maxRecDepth
+
 end FcallV2Tests
 
 end FCErgoScaleFcallTest
