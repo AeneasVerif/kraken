@@ -30,7 +30,7 @@ proven literal equivalences in `work_stk2` and learns matching binary clauses in
 @[expose] def sweepClassesSpec : Spec [i64, i32, i32, i64] [i64] :=
   fun (hp, nv, rbit_in, _tlim, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      SweepKittenHdr h hp ∧ ArrLensOk h sweepClassesArrs vs ∧
+      SweepKittenHdr h hp ∧ h.cur_level = 0#64 ∧ ArrLensOk h sweepClassesArrs vs ∧
       ExtUnsatSound F0 h.cur_vars.toNat F_cur ∧
       (h.inconsistent ≠ 0#64 → (cnfOfClauses F_cur).Unsat) ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧

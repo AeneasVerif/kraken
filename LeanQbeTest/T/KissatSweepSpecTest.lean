@@ -643,7 +643,7 @@ theorem sweepClasses_legacy_le :
   refine ⟨toFullHdr c s, F0, F_cur, toArrVals s,
     ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ sweepClassesArrs)) (toArrVals s) ⋆
       c.pad ⋆ R,
-    sweepKittenHdr_of_legacy hd.1 hge, arrLensOk_of_legacy hd.1 sweepClassesArrs,
+    sweepKittenHdr_of_legacy hd.1 hge, hcl0, arrLensOk_of_legacy hd.1 sweepClassesArrs,
     hcw.ext_sound, hcw.inconsistent_sound, hcw.arena, hcw.watches,
     sweepValsSound_of_core hcw hcl0, sweepConeOk_of_legacy hd.1 hcone, hrb, hhwm_st,
     by simpa only [sep_assoc] using hm, ?_⟩
