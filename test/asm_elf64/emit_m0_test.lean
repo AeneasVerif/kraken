@@ -1,5 +1,4 @@
-import LeanQbe.T.Arm64.Asm.EmitElf
-import LeanQbe.T.Arm64.Asm.Decode
+import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 import LeanQbe.T.Driver
@@ -8,7 +7,7 @@ import LeanQbe.T.Notation
 import Kraken.AArch64.Print
 
 open Kraken.AArch64
-open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.Asm
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 
 private def r0 (w : RegWidth) : RegOrZr w := .low (.reg .X0) w
 private def r1 (w : RegWidth) : RegOrZr w := .low (.reg .X1) w

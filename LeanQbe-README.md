@@ -10,11 +10,11 @@ assembly directives and ELF64 relocatable objects (plus QBE IL and C++20 printer
 All verified theorems in `LeanQbe` depend exclusively on Lean 4's three standard axioms
 (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`), with zero `sorry`, zero `unsafe`
 code, zero custom axioms, and zero reflection tactics (`native_decide`, `bv_decide`,
-`ofReduceBool`). Top-level claims are presented across `41` self-contained auditor modules under
+`ofReduceBool`). Top-level claims are presented across `40` self-contained auditor modules under
 `LeanQbe/Claims/` (each `≤ 400` lines with inline `KeyDefinitions` and
-`#guard_msgs in #print axioms`): `33` of them—together with `8` entry and audit modules
+`#guard_msgs in #print axioms`): `32` of them—together with `8` entry and audit modules
 (`MainLink`, `LeanLCNF.Sem.E2E`, and `6` `LeanQbeTest/T/` audit/cert modules)—are indexed across
-`80` entries in [docs/claims_manifest.json](docs/claims_manifest.json) and audited via compiled
+`79` entries in [docs/claims_manifest.json](docs/claims_manifest.json) and audited via compiled
 `.olean` axiom and binder checks, while the remaining `8` `Claims/` modules are shared
 specification/facade summaries checked directly via `#guard_msgs in #print axioms`.
 
@@ -137,9 +137,10 @@ proved SSA well-formedness in [ToFlat.lean](LeanQbe/T/Frontend/C0/ToFlat.lean)).
 - **ELF64 emission & static byte bridges (`LayoutBridge`):** Pure-Lean assemblers
   emit ELF64 `.o` objects ([Elf64.lean](LeanQbe/T/Asm/Elf64.lean)) and deterministic `.a` archives
   ([Ar.lean](LeanQbe/T/Asm/Ar.lean)). [Claims/X64/AsmAndJit.lean](LeanQbe/Claims/X64/AsmAndJit.lean)
-  and [Claims/Arm64/AsmAndJit.lean](LeanQbe/Claims/Arm64/AsmAndJit.lean) prove Assembly `FnSpec`
+  proves Assembly `FnSpec`
   preservation paired with static byte-image predicates (`CodeImageRefinesHost`)
-  against each assembler's own decoder (`loopAlign = false`, `bindDefinedGlobalsLocally = false`).
+  against the x86-64 V1 decoder (`loopAlign = false`, `bindDefinedGlobalsLocally = false`),
+  while AArch64 ELF64 emission routes directly through [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean).
 
 ---
 
@@ -460,12 +461,12 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- leanqbe leanqbe-arm64
 timeout 3600 bash scripts/check.sh
 ```
 
-### Auditor Entrypoint Map (`LeanQbe/Claims/`, `41` Modules)
+### Auditor Entrypoint Map (`LeanQbe/Claims/`, `40` Modules)
 
 Every module below is `≤ 400` lines, restates its TCB definitions in `section KeyDefinitions`, and
-enforces `≤ std3` inline via `#guard_msgs in #print axioms`. Of these `41` modules, `33` are
+enforces `≤ std3` inline via `#guard_msgs in #print axioms`. Of these `40` modules, `32` are
 indexed directly in [docs/claims_manifest.json](docs/claims_manifest.json) (alongside `MainLink`,
-`LeanLCNF.Sem.E2E`, and `6` `LeanQbeTest/T/` audit/cert modules across `80` claim entries), while
+`LeanLCNF.Sem.E2E`, and `6` `LeanQbeTest/T/` audit/cert modules across `79` claim entries), while
 the other `8` (`Core/{MachineModel,Dimacs,Bitblast,Arisca}`, `{X64,Arm64}/{Machine,WasmSfi}`) are
 shared specification/facade summaries imported by the theorem modules:
 
@@ -473,7 +474,7 @@ shared specification/facade summaries imported by the theorem modules:
 | :--- | :--- | :--- |
 | **Arch-Free Core (`12`)** | [LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean) | [MachineModel](LeanQbe/Claims/Core/MachineModel.lean), [Dimacs](LeanQbe/Claims/Core/Dimacs.lean), [Bitblast](LeanQbe/Claims/Core/Bitblast.lean), [Arisca](LeanQbe/Claims/Core/Arisca.lean), [Compiler](LeanQbe/Claims/Core/Compiler.lean), [WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [Cec](LeanQbe/Claims/Core/Cec.lean), [CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean), [VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [ExportCnf](LeanQbe/Claims/Core/ExportCnf.lean), [Xed](LeanQbe/Claims/Core/Xed.lean) |
 | **SysV x86-64 (`15`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmAndJit](LeanQbe/Claims/X64/AsmAndJit.lean), [AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [Cec](LeanQbe/Claims/X64/Cec.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean), [Bootstrap0](LeanQbe/Claims/X64/Bootstrap0.lean) |
-| **AAPCS64 Arm64 (`14`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmAndJit](LeanQbe/Claims/Arm64/AsmAndJit.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [Cec](LeanQbe/Claims/Arm64/Cec.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
+| **AAPCS64 Arm64 (`13`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [Cec](LeanQbe/Claims/Arm64/Cec.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
 
 ---
 

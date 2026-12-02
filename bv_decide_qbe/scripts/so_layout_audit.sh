@@ -74,8 +74,7 @@ timeout 1200 "${LEAN_SCOPE[@]}" lake build --wfail \
   LeanQbe.T.Arm64.BitblastPlanFidelity \
   LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData \
   LeanQbe.T.Arm64.Isa \
-  LeanQbe.T.Arm64.Asm.Lower \
-  LeanQbe.T.Arm64.Asm.EmitElf \
+  LeanQbe.T.Arm64.AsmV2.ElfLower \
   Kraken.AArch64.Print
 
 cd "$BVDQ_DIR"

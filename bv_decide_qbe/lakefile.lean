@@ -60,8 +60,7 @@ target kissat_obj (pkg : NPackage __name__) : FilePath := do
     #[ `LeanQbe.T.Main, `EmitCommon ] ++ if arch == "arm64" then
        #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData
         , `LeanQbe.T.Arm64.Isa
-        , `LeanQbe.T.Arm64.Asm.Lower
-        , `LeanQbe.T.Arm64.Asm.EmitElf ]
+        , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
      else
        #[ `LeanQbe.T.Examples.Bitblast.Build.Amd64.KEmitData
         , `LeanQbe.T.Amd64.Isa
@@ -108,8 +107,7 @@ target arisca_obj (pkg : NPackage __name__) : FilePath := do
       if arch == "arm64" then
       #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
        , `LeanQbe.T.Arm64.Isa
-       , `LeanQbe.T.Arm64.Asm.Lower
-       , `LeanQbe.T.Arm64.Asm.EmitElf ]
+       , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
     else
       #[ `LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
        , `LeanQbe.T.Amd64.Isa
@@ -174,8 +172,7 @@ target arisca_guest_obj (pkg : NPackage __name__) : FilePath := do
     #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Normalize, `EmitCommon ] ++
       if arch == "arm64" then
       #[ `LeanQbe.T.Arm64.Isa
-       , `LeanQbe.T.Arm64.Asm.Lower
-       , `LeanQbe.T.Arm64.Asm.EmitElf ]
+       , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
     else
       #[ `LeanQbe.T.Amd64.Isa
        , `LeanQbe.T.Amd64.Asm.Lower

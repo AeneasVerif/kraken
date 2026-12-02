@@ -2,8 +2,7 @@ module
 
 public import EmitCommon
 public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Arm64.Asm.Lower
-public import LeanQbe.T.Arm64.Asm.EmitElf
+public import LeanQbe.T.Arm64.AsmV2.ElfLower
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData
 public import LeanQbe.T.Examples.Cec.Src.Module
 
@@ -29,6 +28,6 @@ public def main (args : List String) : IO Unit := do
     | .error e => throw (IO.userError s!"arm64 cec cFns compileFns failed: {e}")
   let globals := (kFns ++ cFns).map (·.name)
   EmitCommon.emitElfFile "arm64 cec" outPath
-    (LeanQbe.T.Arm64.Asm.lowerDirectives globals (kDirs ++ cDirs) false true)
+    (LeanQbe.T.Arm64.AsmV2.lowerDirectives globals (kDirs ++ cDirs) false true)
     (·.relocs) EmitCommon.expectNoRelocs
-    (LeanQbe.T.Arm64.Asm.emitElf64 · (some cecExports))
+    (LeanQbe.T.Arm64.AsmV2.emitElf64 · (some cecExports))

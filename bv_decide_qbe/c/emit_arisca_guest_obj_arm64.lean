@@ -2,8 +2,7 @@ import EmitCommon
 import LeanQbe.T.TopoSort
 import LeanQbe.T.Wasm.Normalize
 import LeanQbe.T.Arm64.Isa
-import LeanQbe.T.Arm64.Asm.Lower
-import LeanQbe.T.Arm64.Asm.EmitElf
+import LeanQbe.T.Arm64.AsmV2.ElfLower
 
 set_option autoImplicit false
 
@@ -35,6 +34,6 @@ def main (args : List String) : IO Unit := do
   withTopoGuest wasmPath fun topoFns => do
     let dirs ← EmitCommon.compileFnsParallel armIsa armLegalTarget topoFns "arm64 arisca_guest"
     EmitCommon.emitElfFile "arm64 arisca_guest" outPath
-      (LeanQbe.T.Arm64.Asm.lowerDirectives (topoFns.map (·.name)) dirs false true)
+      (LeanQbe.T.Arm64.AsmV2.lowerDirectives (topoFns.map (·.name)) dirs false true)
       (·.relocs) EmitCommon.expectNoRelocs
-      (LeanQbe.T.Arm64.Asm.emitElf64 · (some ["arisca_wasm_solve_aig"]))
+      (LeanQbe.T.Arm64.AsmV2.emitElf64 · (some ["arisca_wasm_solve_aig"]))
