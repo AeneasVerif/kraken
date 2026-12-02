@@ -79,9 +79,11 @@ fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-native-ci.XXXXXX")"
 HAD_COLLATZ_MANIFEST=0
+HAD_ONEFILE_MANIFEST=0
 HAD_LRAT_MANIFEST=0
 HAD_LIMBS_MANIFEST=0
 [ -e "$ROOT/examples/native_collatz/lake-manifest.json" ] && HAD_COLLATZ_MANIFEST=1
+[ -e "$ROOT/examples/collatz_onefile/lake-manifest.json" ] && HAD_ONEFILE_MANIFEST=1
 [ -e "$ROOT/examples/native_lrat/lake-manifest.json" ] && HAD_LRAT_MANIFEST=1
 [ -e "$ROOT/examples/native_limbs/lake-manifest.json" ] && HAD_LIMBS_MANIFEST=1
 
@@ -89,6 +91,7 @@ cleanup() {
   rm -rf "$TMP"
   for pair in \
       "$HAD_COLLATZ_MANIFEST:examples/native_collatz/lake-manifest.json" \
+      "$HAD_ONEFILE_MANIFEST:examples/collatz_onefile/lake-manifest.json" \
       "$HAD_LRAT_MANIFEST:examples/native_lrat/lake-manifest.json" \
       "$HAD_LIMBS_MANIFEST:examples/native_limbs/lake-manifest.json"; do
     local had="${pair%%:*}"
@@ -119,6 +122,26 @@ check_demo_log() {
     fi
     grep -q "${imgs_key}=0" "$log" || {
       echo "FAIL [$label]: expected ${imgs_key}=0" >&2; cat "$log" >&2; exit 1; }
+  fi
+}
+
+check_onefile_log() {
+  local label="$1" log="$2" expect_mode="$3"
+  if [ "$expect_mode" = "native" ]; then
+    grep -q "collatz_27\._native_obs" "$log" && grep -q "collatz_837799\._native_obs" "$log" || {
+      echo "FAIL [$label]: missing _native_obs" >&2; cat "$log" >&2; exit 1; }
+    if grep -q "_interp_obs" "$log"; then
+      echo "FAIL [$label]: unexpected _interp_obs in native mode" >&2; cat "$log" >&2; exit 1
+    fi
+  else
+    grep -q "collatz_27\._interp_obs" "$log" && grep -q "collatz_837799\._interp_obs" "$log" || {
+      echo "FAIL [$label]: missing _interp_obs" >&2; cat "$log" >&2; exit 1; }
+    if grep -q "_native_obs" "$log"; then
+      echo "FAIL [$label]: unexpected _native_obs in interp mode" >&2; cat "$log" >&2; exit 1
+    fi
+  fi
+  if grep -q "sorryAx" "$log"; then
+    echo "FAIL [$label]: unexpected sorryAx" >&2; cat "$log" >&2; exit 1
   fi
 }
 
@@ -528,5 +551,82 @@ for entry in "${DEMOS[@]}"; do
     env -u LEANQBE_NATIVE_HOST timeout 300 "${RUN_SCOPE[@]}" lake -R build --wfail >/dev/null
   )
 done
+
+echo "== native_ci: 8. 1-file QBE-level Collatz showcase (auto/interp/WX/kernel/none) =="
+ONEFILE_DIR="$ROOT/examples/collatz_onefile"
+log="$TMP/collatz_onefile_auto.log"
+(
+  cd "$ONEFILE_DIR"
+  env -u LEANQBE_NATIVE_HOST timeout 600 "${RUN_SCOPE[@]}" lake -R build --wfail
+  env -u LEANQBE_NATIVE_HOST timeout 300 "${RUN_SCOPE[@]}" lake lean CollatzOneFile.lean
+) >"$log" 2>&1
+cat "$log"
+check_onefile_log "collatz_onefile (.auto)" "$log" "native"
+
+log="$TMP/collatz_onefile_interp.log"
+(
+  cd "$ONEFILE_DIR"
+  timeout 300 "${RUN_SCOPE[@]}" lake env lean -Dleanqbe.exec.policy=interp CollatzOneFile.lean
+) >"$log" 2>&1
+cat "$log"
+check_onefile_log "collatz_onefile (interp)" "$log" "interp"
+
+if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
+  log="$TMP/collatz_onefile_wx.log"
+  timeout 300 systemd-run --user --wait --pipe --quiet \
+    --slice=leanqbe-builds.slice \
+    -p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill \
+    -p MemoryDenyWriteExecute=yes \
+    -p "WorkingDirectory=$ONEFILE_DIR" \
+    env -u LAKE_CACHE_DIR -u LEANQBE_NATIVE_HOST \
+    LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
+    "LEAN_NUM_THREADS=$JOBS" \
+    lake lean CollatzOneFile.lean >"$log" 2>&1
+  cat "$log"
+  check_onefile_log "collatz_onefile (W^X fallback)" "$log" "interp"
+fi
+
+cat >"$TMP/CollatzOneFileKernel27.lean" <<'EOF'
+module
+
+import CollatzOneFile
+meta import CollatzOneFile
+
+set_option autoImplicit false
+
+open LeanQbe.Examples.CollatzOneFile
+
+theorem collatz_27_onefile_kernel : collatzReachesOne 200 27 := by
+  qbe_exec (collatzProc 27 200)
+
+#print axioms collatz_27_onefile_kernel
+EOF
+OKLOG="$TMP/collatz_onefile_kernel27.log"
+(
+  cd "$ONEFILE_DIR"
+  timeout 300 "${RUN_SCOPE[@]}" lake env lean -Dleanqbe.exec.policy=kernel "$TMP/CollatzOneFileKernel27.lean"
+) >"$OKLOG" 2>&1
+cat "$OKLOG"
+if grep -qE "_native_obs|_interp_obs|sorryAx" "$OKLOG"; then
+  echo "FAIL [collatz_onefile (kernel)]: unexpected non-std3 axiom in log" >&2
+  exit 1
+fi
+grep -q "collatz_27_onefile_kernel.*depends on axioms: \[propext, Classical.choice, Quot.sound\]" "$OKLOG" || {
+  echo "FAIL [collatz_onefile (kernel)]: expected std3 axiom list" >&2
+  exit 1
+}
+
+log="$TMP/collatz_onefile_none.log"
+(
+  cd "$ONEFILE_DIR"
+  LEANQBE_NATIVE_HOST=none timeout 600 "${RUN_SCOPE[@]}" lake -R build --wfail
+  LEANQBE_NATIVE_HOST=none timeout 300 "${RUN_SCOPE[@]}" lake lean CollatzOneFile.lean
+) >"$log" 2>&1
+cat "$log"
+check_onefile_log "collatz_onefile (host/none)" "$log" "interp"
+(
+  cd "$ONEFILE_DIR"
+  env -u LEANQBE_NATIVE_HOST timeout 300 "${RUN_SCOPE[@]}" lake -R build --wfail >/dev/null
+)
 
 echo "== native_ci.sh: ALL PASSED ($ARCH, PAGESIZE=$PAGESIZE) =="
