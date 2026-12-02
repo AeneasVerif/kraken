@@ -110,6 +110,7 @@ public import LeanQbe.T.Arm64.Native.ByteSem
 public import LeanQbe.T.Arm64.Native.ByteSemDecode
 public import LeanQbe.T.Arm64.Native.ByteSemInterp
 public import LeanQbe.T.Arm64.Native.Realize
+public import LeanQbe.T.Arm64.Native.RealizeElab
 public import LeanQbe.T.Arm64.PrintAlign
 public import LeanQbe.T.Arm64.Snippet
 public import LeanQbe.T.Arm64.Targ
