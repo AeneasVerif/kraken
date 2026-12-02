@@ -4,24 +4,35 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Watch
-public import LeanQbe.T.Examples.Kissat.Src.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_vector_sift
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_vector_radix_sort
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_slow
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_pop_watch
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_unwatch_large
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_remove_binary_watch
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_delete_binary
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_prioritize_binaries
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_sort_binary_watches
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_ternary
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_unwatch_large
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
-# `Spec.Watch` Table Metadata, `XFree` Witnesses, and Internal Callee Bridges
-(`Proofs.Watch.Deps`)
+# `Spec.Watch` `XFree` Witnesses and Framed Callee Bridges (`Proofs.Watch.Deps`)
 
-Zero `Proof.*` imports, zero `FullMem`, zero `public section`.
+Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public section`.
 Provides:
-1. All `17` `*_xfree` proofs, `specs_xfree`, `specs_length`, `specs_sigs`, `specs_nodup`,
-   `specs_noExit`.
-2. `mem_*` and `has_*` projections for every internal Watch call edge (`vector_sift`,
-   `vector_radix_sort`, `defrag_vectors_impl`, `push_watch_slow`, `push_watch_impl`,
-   `defrag_vectors`, `remove_binary_watch`).
-3. Framed `deleteBinaryArrs` wrapper for `kissat_remove_binary_watch` via `fcarve` for
+1. All `17` `*_xfree` proofs.
+2. Framed `deleteBinaryArrs` wrapper for `kissat_remove_binary_watch` via `fcarve` for
    `kissat_delete_binary`.
 -/
 
@@ -37,7 +48,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 
-/-! ## 1. `Spec.XFree` Proofs & Canonical Table Metadata -/
+/-! ## 1. `Spec.XFree` Proofs -/
 
 public theorem vectorSiftSpec_xfree : Spec.XFree vectorSiftSpec := by xfree
 public theorem vectorRadixSortSpec_xfree : Spec.XFree vectorRadixSortSpec := by xfree
@@ -57,80 +68,7 @@ public theorem hasTernarySpec_xfree : Spec.XFree hasTernarySpec := by xfree
 public theorem factorUnwatchLargeSpec_xfree : Spec.XFree factorUnwatchLargeSpec := by xfree
 public theorem factorFlushLargeSpec_xfree : Spec.XFree factorFlushLargeSpec := by xfree
 
-public theorem specs_length : Spec.Watch.specs.length = 17 := rfl
-
-public theorem specs_sigs :
-    Spec.Watch.specs.map SpecEntry.sig = Src.Watch.fns.map Fn.sig := rfl
-
-public theorem specs_nodup : (Spec.Watch.specs.map SpecEntry.name).Nodup := by decide
-
-public theorem specs_noExit : Spec.Watch.specs.all SpecEntry.noExit = true := rfl
-
-public theorem specs_xfree : ∀ e ∈ Spec.Watch.specs, Spec.XFree e.spec := by
-  intro e he
-  simp only [Spec.Watch.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl
-  · exact vectorSiftSpec_xfree
-  · exact vectorRadixSortSpec_xfree
-  · exact defragVectorsImplSpec_xfree
-  · exact pushWatchSlowSpec_xfree
-  · exact pushWatchImplSpec_xfree
-  · exact defragVectorsSpec_xfree
-  · exact pushWatchSpec_xfree
-  · exact popWatchSpec_xfree
-  · exact unwatchLargeSpec_xfree
-  · exact hasBinarySpec_xfree
-  · exact removeBinaryWatchSpec_xfree
-  · exact deleteBinarySpec_xfree
-  · exact prioritizeBinariesSpec_xfree
-  · exact sortBinaryWatchesSpec_xfree
-  · exact hasTernarySpec_xfree
-  · exact factorUnwatchLargeSpec_xfree
-  · exact factorFlushLargeSpec_xfree
-
-/-! ## 2. Canonical Table Membership & `Γ.Has` Projections -/
-
-public theorem has_vector_sift {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_vector_sift" vectorSiftSpec :=
-  h.has (e := ⟨"kissat_vector_sift", [i64, i64, i64, i64], [], vectorSiftSpec, true⟩)
-    (by simp [Spec.Watch.specs]) vectorSiftSpec_xfree
-
-public theorem has_vector_radix_sort {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_vector_radix_sort" vectorRadixSortSpec :=
-  h.has (e := ⟨"kissat_vector_radix_sort", [i64, i64, i64, i64, i64, i64], [],
-      vectorRadixSortSpec, true⟩)
-    (by simp [Spec.Watch.specs]) vectorRadixSortSpec_xfree
-
-public theorem has_defrag_vectors_impl {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_defrag_vectors_impl" defragVectorsImplSpec :=
-  h.has (e := ⟨"kissat_defrag_vectors_impl", [i64], [], defragVectorsImplSpec, true⟩)
-    (by simp [Spec.Watch.specs]) defragVectorsImplSpec_xfree
-
-public theorem has_push_watch_slow {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_push_watch_slow" pushWatchSlowSpec :=
-  h.has (e := ⟨"kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool],
-      pushWatchSlowSpec, true⟩)
-    (by simp [Spec.Watch.specs]) pushWatchSlowSpec_xfree
-
-public theorem has_push_watch_impl {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_push_watch_impl" pushWatchImplSpec :=
-  h.has (e := ⟨"kissat_push_watch_impl", [i64, i32, i32, i32, i32], [.bool],
-      pushWatchImplSpec, true⟩)
-    (by simp [Spec.Watch.specs]) pushWatchImplSpec_xfree
-
-public theorem has_defrag_vectors {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
-  h.has (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
-    (by simp [Spec.Watch.specs]) defragVectorsSpec_xfree
-
-public theorem has_remove_binary_watch {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_remove_binary_watch" removeBinaryWatchSpec :=
-  h.has (e := ⟨"kissat_remove_binary_watch", [i64, i32, i32], [],
-      removeBinaryWatchSpec, true⟩)
-    (by simp [Spec.Watch.specs]) removeBinaryWatchSpec_xfree
-
-/-! ## 3. Framed `deleteBinaryArrs` Wrapper for `kissat_remove_binary_watch` -/
+/-! ## 2. Framed `deleteBinaryArrs` Wrapper for `kissat_remove_binary_watch` -/
 
 /-- Framed `deleteBinaryArrs` (`[.flags, .watch_vec, .watch_stk]`) contract for
 `kissat_remove_binary_watch(h, lit, other)` called from `kissat_delete_binary`. -/
