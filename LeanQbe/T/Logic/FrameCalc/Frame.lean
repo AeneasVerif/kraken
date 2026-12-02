@@ -204,6 +204,11 @@ def solvePredEq (g : MVarId) : GrindContextM Unit :=
       let (L, hl) ← sc.toCanon lhs
       let (R, hr) ← sc.toCanon rhs
       unless L.size == R.size do
+        if let some m ← matchExtraFrame? lhs rhs then
+          let pf ← pGet m.pf lhs
+          checkPf "predEq" pf ty
+          g.assign pf
+          return
         throwError "framecalc: {L.size} atoms on the left, {R.size} on the right"
       let mut used := Array.replicate L.size false
       let mut σ := #[]

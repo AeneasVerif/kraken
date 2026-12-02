@@ -62,6 +62,27 @@ u32 store_then_read_u32(u64 p_addr, u64 idx, u32 v) {
   p[idx] = v;
   return p[idx];
 }
+
+void store_ten_u64(u64 p_addr, u64 idx, u64 v0) {
+  u64 *p = (u64 *)p_addr;
+  p[0] = v0;
+  p[1] = v0 + 1ULL;
+  p[2] = v0 + 2ULL;
+  p[3] = v0 + 3ULL;
+  p[4] = v0 + 4ULL;
+  p[5] = v0 + 5ULL;
+  p[6] = v0 + 6ULL;
+  p[7] = v0 + 7ULL;
+  p[8] = v0 + 8ULL;
+  p[idx] = 99ULL;
+}
+
+u32 store_then_branch_u32(u64 p_addr, u64 idx, u32 v) {
+  u32 *p = (u32 *)p_addr;
+  p[idx] = v;
+  if (p[idx] == 0u) return 1u;
+  return p[idx];
+}
 "
 
 /-- Simple 2x list expansion mirroring `unpackU64ToU32`, with a `[scoped grind hom]` length rule. -/
@@ -397,7 +418,142 @@ theorem store_into_let_array_then_load (Γ : Env) (X : XPost)
       simp [pk_h, List.getElem_set_self]
   · framecalc
 
-/-! ## 8. Axiom audit (`≤ {propext, Classical.choice, Quot.sound}`) -/
+/-! ## 8. Multi-store `10`-set chain resolution, `fold_pk`, and `framecalc.foldPk` tests -/
+
+fc_budget 12000 in
+theorem ten_store_chain_framecalc (Γ : Env) (X : XPost)
+    (a idx v0 : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (hidx : idx.toNat < 16) (hfit : idx.toNat * 8 < 2 ^ 64)
+    (hm : (array64 a (List.replicate 16 0#64) ⋆ R) m) :
+    Func.wp Γ store_ten_u64_body (a, idx, v0, ()) m
+      (fun _ m' =>
+        (array64 a
+          (((((((((((List.replicate 16 0#64).set 0 v0).set 1 (v0 + 1#64)).set 2 (v0 + 2#64)
+            ).set 3 (v0 + 3#64)).set 4 (v0 + 4#64)).set 5 (v0 + 5#64)
+            ).set 6 (v0 + 6#64)).set 7 (v0 + 7#64)).set 8 (v0 + 8#64)).set idx.toNat 99#64)
+          ⋆ R) m') X := by
+  have hdiv8 : (idx * 8#64).toNat / 8 = idx.toNat := by
+    rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
+      Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
+  have _ := hdiv8
+  sym =>
+  fsteps
+  framecalc
+
+theorem ten_store_chain_mismatch_fails (a : BitVec 64)
+    (p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 : List (BitVec 64)) (m : Mem 64)
+    (h0 : p0 = (List.replicate 16 0#64).set 0 1#64)
+    (h1 : p1 = p0.set 1 2#64) (h2 : p2 = p1.set 2 3#64)
+    (h3 : p3 = p2.set 3 4#64) (h4 : p4 = p3.set 4 5#64)
+    (h5 : p5 = p4.set 5 6#64) (h6 : p6 = p5.set 6 7#64)
+    (h7 : p7 = p6.set 7 8#64) (h8 : p8 = p7.set 8 9#64)
+    (h9 : p9 = p8.set 9 10#64)
+    (hm : array64 a p9 m) : True := by
+  have _ := hm
+  have _ := h0; have _ := h1; have _ := h2; have _ := h3; have _ := h4
+  have _ := h5; have _ := h6; have _ := h7; have _ := h8; have _ := h9
+  fail_if_success
+    have _bad : array64 a
+        (((((((((((List.replicate 16 0#64).set 0 1#64).set 1 2#64).set 2 3#64
+          ).set 3 4#64).set 4 5#64).set 5 6#64).set 6 7#64).set 7 8#64
+          ).set 8 9#64).set 9 11#64) m := by
+      framecalc
+  trivial
+
+theorem fold_pk_standalone_chain (idx : BitVec 64) (v0 v1 : BitVec 32)
+    (xs p0 p1 : List (BitVec 32)) (hxs : xs.length = 4)
+    (hidx : idx.toNat < 4) (_hfit : idx.toNat * 4 < 2 ^ 64)
+    (h0 : p0 = xs.set (8 / 8) v0)
+    (h1 : p1 = p0.set ((idx * 4#64).toNat / 4) v1) :
+    p1 = (xs.set 1 v0).set idx.toNat v1 ∧
+    p1[idx.toNat]'(by simp [h1, h0, hxs, hidx]) = v1 := by
+  have _ := And.intro h0 h1
+  constructor
+  · fold_pk; rfl
+  · fold_pk
+    exact List.getElem_set_self _
+
+section FoldPkOptionTests
+
+set_option framecalc.foldPk false in
+fc_budget 3500 in
+theorem foldPk_false_preserves_pk_until_manual_fold (Γ : Env) (X : XPost)
+    (a idx : BitVec 64) (v0 v1 : BitVec 32)
+    (xs : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hidx : idx.toNat < xs.length) (hfit : idx.toNat * 4 < 2 ^ 64)
+    (hm : (array (t := i32) a (xs.set 0 v0) ⋆ R) m) :
+    Func.wp Γ store_then_read_u32_body (a, idx, v1, ()) m
+      (fun r m' =>
+        r.1 = v1 ∧ (array (t := i32) a ((xs.set 0 v0).set idx.toNat v1) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  ftactic => refine ⟨?_, ?_⟩
+  · tactic =>
+      fail_if_success exact List.getElem_set_self _
+      fold_pk
+      have hdiv4 : (idx * 4#64).toNat / 4 = idx.toNat := by
+        rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
+          Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
+      simp only [hdiv4, List.getElem_set_self]
+  · framecalc
+
+set_option framecalc.foldPk true in
+set_option framecalc.normIdx true in
+fc_budget 3500 in
+theorem foldPk_true_with_normIdx_closes_without_rename (Γ : Env) (X : XPost)
+    (a idx : BitVec 64) (v0 v1 : BitVec 32)
+    (xs : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hidx : idx.toNat < xs.length) (_hfit : idx.toNat * 4 < 2 ^ 64)
+    (hm : (array (t := i32) a (xs.set 0 v0) ⋆ R) m) :
+    Func.wp Γ store_then_read_u32_body (a, idx, v1, ()) m
+      (fun r m' =>
+        r.1 = v1 ∧ (array (t := i32) a ((xs.set 0 v0).set idx.toNat v1) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  ftactic => refine ⟨List.getElem_set_self _, ?_⟩
+  framecalc
+
+set_option framecalc.foldPk true in
+fc_budget 8500 in
+theorem foldPk_true_branch_pure_hyp_and_target (Γ : Env) (X : XPost)
+    (a idx : BitVec 64) (v : BitVec 32)
+    (xs : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hidx : idx.toNat < xs.length) (hfit : idx.toNat * 4 < 2 ^ 64)
+    (hm : (array (t := i32) a xs ⋆ R) m) :
+    Func.wp Γ store_then_branch_u32_body (a, idx, v, ()) m
+      (fun r m' =>
+        ((v = 0#32 ∧ r.1 = 1#32) ∨ (v ≠ 0#32 ∧ r.1 = v)) ∧
+        (array (t := i32) a (xs.set idx.toNat v) ⋆ R) m') X := by
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+      refine ⟨Or.inl ⟨?_, rfl⟩, ?_⟩
+      · have hbr : (xs.set idx.toNat v)[(idx * 4#64).toNat / 4]'(by
+            simp [List.length_set]; omega) = 0#32 := by assumption
+        have hdiv4 : (idx * 4#64).toNat / 4 = idx.toNat := by
+          rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
+            Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
+        simp only [hdiv4, List.getElem_set_self] at hbr
+        exact hbr
+      · framecalc
+  · ftactic =>
+      refine ⟨Or.inr ⟨?_, ?_⟩, ?_⟩
+      · have hbr : (xs.set idx.toNat v)[(idx * 4#64).toNat / 4]'(by
+            simp [List.length_set]; omega) ≠ 0#32 := by assumption
+        have hdiv4 : (idx * 4#64).toNat / 4 = idx.toNat := by
+          rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
+            Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
+        simp only [hdiv4, List.getElem_set_self] at hbr
+        exact hbr
+      · have hdiv4 : (idx * 4#64).toNat / 4 = idx.toNat := by
+          rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
+            Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
+        simp only [hdiv4, List.getElem_set_self]
+      · framecalc
+
+end FoldPkOptionTests
+
+/-! ## 9. Axiom audit (`≤ {propext, Classical.choice, Quot.sound}`) -/
 
 open Lean in
 run_meta do
@@ -410,7 +566,13 @@ run_meta do
     ``let_list_set_plus_sibling_store_atomize,
     ``let_list_set_store_into_bytes_buf,
     ``chained_store_then_read_with_let,
-    ``store_into_let_array_then_load
+    ``store_into_let_array_then_load,
+    ``ten_store_chain_framecalc,
+    ``ten_store_chain_mismatch_fails,
+    ``fold_pk_standalone_chain,
+    ``foldPk_false_preserves_pk_until_manual_fold,
+    ``foldPk_true_with_normIdx_closes_without_rename,
+    ``foldPk_true_branch_pure_hyp_and_target
   ]
   for nm in targets do
     let axs ← Lean.collectAxioms nm
