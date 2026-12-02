@@ -8,6 +8,8 @@ consumes.
 |---|---|
 | [WordLoopQbe.lean](WordLoopQbe.lean) | the translation and its correctness theorems |
 | [WordLoopQbeCollatz.lean](WordLoopQbeCollatz.lean) | the Collatz example as a verified `LeanQbe.T` module |
+| [WordLoopQbeExec.lean](WordLoopQbeExec.lean) | running the compiled Collatz checker inside a proof |
+| `host/{x64,arm64,none}/WordLoopHost.lean` | compiles the example for the build machine, or does nothing |
 
 Build with `lake build` in this directory.
 
@@ -44,8 +46,30 @@ labels, and functions become symbol names.
 `collatz_callSpec` and `collatzProc`: the `QbeCallSpec` and `NativeProc` that LeanQbe's native
 execution requires of a function.
 
+## Running the compiled code
+
+`WordLoopHost` compiles the translated module with LeanQbe's verified compiler (`qbe_realize`). The
+lakefile picks the variant for the build machine: x86-64 Linux, AArch64 Linux, or none.
+
+`WordLoopQbeExec.lean` then proves Collatz statements with the tactic `qbe_collatz`, which runs
+`collatz_check` through LeanQbe's attestation hook:
+
+```lean
+theorem collatz_837799 : collatzReachesOne 1000 837799 := by qbe_collatz
+```
+
+| Where it runs | How | Axiom added to the proof |
+|---|---|---|
+| a host that `WordLoopHost` compiled for | native machine code | one `_native_obs` |
+| any other host, or with `-Dleanqbe.exec.policy=interp` | LeanQbe's verified interpreter | one `_interp_obs` |
+
+The axiom states what the run returned. Compare this with `word_exec` in the WordLoop package,
+which needs no axiom but evaluates in the Lean kernel.
+
+With `-Dleanqbe.exec.policy=kernel` LeanQbe evaluates in the kernel instead and adds no axiom. That
+proves `collatz_27`, but `collatz_837799` runs out of heartbeats.
+
 ## Limits
 
-- Running the compiled code is not part of this package yet.
 - `Module.toT` does not support `letconst`.
 - The proofs use the fact that WordLoop has a single type.
