@@ -694,4 +694,138 @@ end NormIdxAndCanonAddrTests
 #eval Lean.collectAxioms ``canonAddr_bv64_shr1_and_shr0
 #eval Lean.collectAxioms ``canonAddr_ring_shr1_variants
 
+section FcallV2Tests
+
+def InnerPairMem (pa pb va vb : BitVec 64) : Mem 64 → Prop :=
+  cell64 pa va ⋆ cell64 pb vb
+
+def OuterPairMem (pa pb va vb : BitVec 64) (F : Mem 64 → Prop) : Mem 64 → Prop :=
+  InnerPairMem pa pb va vb ⋆ F
+
+def SwapWrapSpec : Spec [i64, i64] [] := fun (pa, pb, ()) m Q _ =>
+  ∃ (va vb : BitVec 64) (R : Mem 64 → Prop),
+    OuterPairMem pa pb va vb R m ∧
+    ∀ (va' vb' : BitVec 64) (m' : Mem 64),
+      OuterPairMem pa pb va' vb' R m' → Q () m'
+
+-- Compat: default `framecalc.fcall.v2 false` does NOT unfold `OuterPairMem`.
+theorem fcall_v2_compat_false_needs_v2 (Γ : Env) (X : XPost)
+    (hSwap : Γ.Has "swap_wrap" SwapWrapSpec)
+    (pa pb va vb : BitVec 64) (R : Mem 64 → Prop)
+    (m : Mem 64) (hm : (cell64 pa va ⋆ cell64 pb vb ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => ∃ va' vb' : BitVec 64, (cell64 pa va' ⋆ cell64 pb vb' ⋆ R) m') X
+      (Expr.call (as := [i64, i64]) (bs := []) "swap_wrap"
+        (Arg.var pa, Arg.var pb, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  fail_if_success fcall
+  fcall!
+  sym => fsteps; framecalc
+
+set_option framecalc.fcall.v2 true in
+fc_budget 1500 in
+theorem fcall_v2_unfold_nested_mem (Γ : Env) (X : XPost)
+    (hSwap : Γ.Has "swap_wrap" SwapWrapSpec)
+    (pa pb va vb : BitVec 64) (R : Mem 64 → Prop)
+    (m : Mem 64) (hm : (cell64 pa va ⋆ cell64 pb vb ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => ∃ va' vb' : BitVec 64, (cell64 pa va' ⋆ cell64 pb vb' ⋆ R) m') X
+      (Expr.call (as := [i64, i64]) (bs := []) "swap_wrap"
+        (Arg.var pa, Arg.var pb, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  sym =>
+  fcall
+  fsteps
+  framecalc
+
+opaque ExtraTagPred : BitVec 64 → BitVec 64 → Mem 64 → Prop
+
+def ExtraFrameSpec : Spec [i64] [] := fun (hp, ()) m Q _ =>
+  ∃ (v : BitVec 64) (F : BitVec 64 → BitVec 64 → Mem 64 → Prop) (R : Mem 64 → Prop),
+    (cell64 hp v ⋆ F hp v ⋆ R) m ∧
+    ∀ (h' : BitVec 64) (m' : Mem 64),
+      (cell64 hp (v + 1#64) ⋆ F hp h' ⋆ R) m' → Q () m'
+
+fc_budget 1500 in
+theorem fcall_v2_extra_frame_matched (Γ : Env) (X : XPost)
+    (hCall : Γ.Has "step_extra" ExtraFrameSpec)
+    (hp v : BitVec 64) (R : Mem 64 → Prop)
+    (m : Mem 64) (hm : (cell64 hp v ⋆ ExtraTagPred hp v ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => ∃ h', (cell64 hp (v + 1#64) ⋆ ExtraTagPred hp h' ⋆ R) m') X
+      (Expr.call (as := [i64]) (bs := []) "step_extra"
+        (Arg.var hp, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  sym =>
+  fcall!
+  fsteps
+  framecalc
+
+fc_budget 1500 in
+theorem fcall_v2_extra_frame_default_emp (Γ : Env) (X : XPost)
+    (hCall : Γ.Has "step_extra" ExtraFrameSpec)
+    (hp v : BitVec 64) (R : Mem 64 → Prop)
+    (m : Mem 64) (hm : (cell64 hp v ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => (cell64 hp (v + 1#64) ⋆ R) m') X
+      (Expr.call (as := [i64]) (bs := []) "step_extra"
+        (Arg.var hp, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  sym =>
+  fcall!
+  fsteps
+  framecalc
+
+def SubsetPureSpec (P : Nat → Prop) : Spec [i64, i64] [] := fun (hp, v, ()) m Q _ =>
+  (∀ k ∈ [0, 1], P k) ∧
+  ∃ (R : Mem 64 → Prop),
+    (cell64 hp v ⋆ R) m ∧
+    ∀ m', (cell64 hp (v + 1#64) ⋆ R) m' → Q () m'
+
+fc_budget 1500 in
+theorem fcall_v2_subset_pure_and_rank (Γ : Env) (X : XPost)
+    (P : Nat → Prop) (hCall : Γ.Has "sub_pure" (SubsetPureSpec P))
+    (hAll : ∀ k ∈ [0, 1, 2], P k)
+    (hp v w : BitVec 64) (hwv : w = v) (Q R : Mem 64 → Prop) (m : Mem 64)
+    (_hStale : (cell64 hp w ⋆ Q) m)
+    (hm : (cell64 hp v ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => (cell64 hp (v + 1#64) ⋆ R) m') X
+      (Expr.call (as := [i64, i64]) (bs := []) "sub_pure"
+        (Arg.var hp, Arg.var v, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  have _ := hAll
+  have _ := hwv
+  sym =>
+  fcall!
+  fsteps
+  framecalc
+
+def SimpleRankSpec : Spec [i64, i64] [] := fun (hp, v, ()) m Q _ =>
+  ∃ (R : Mem 64 → Prop),
+    (cell64 hp v ⋆ R) m ∧
+    ∀ m', (cell64 hp (v + 1#64) ⋆ R) m' → Q () m'
+
+-- Verify `_hStale` really causes ambiguity under v1 and is strictly beaten under `fcall!`.
+fc_budget 1500 in
+theorem fcall_v2_rank_beats_stale_hyp (Γ : Env) (X : XPost)
+    (hCall : Γ.Has "simple_rank" SimpleRankSpec)
+    (hp v w : BitVec 64) (hwv : w = v) (Q R : Mem 64 → Prop) (m : Mem 64)
+    (_hStale : (cell64 hp w ⋆ Q) m)
+    (hm : (cell64 hp v ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => (cell64 hp (v + 1#64) ⋆ R) m') X
+      (Expr.call (as := [i64, i64]) (bs := []) "simple_rank"
+        (Arg.var hp, Arg.var v, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  have _ := hwv
+  fail_if_success fcall
+  sym =>
+  fcall!
+  fsteps
+  framecalc
+
+#eval Lean.collectAxioms ``fcall_v2_compat_false_needs_v2
+#eval Lean.collectAxioms ``fcall_v2_unfold_nested_mem
+#eval Lean.collectAxioms ``fcall_v2_extra_frame_matched
+#eval Lean.collectAxioms ``fcall_v2_extra_frame_default_emp
+#eval Lean.collectAxioms ``fcall_v2_subset_pure_and_rank
+#eval Lean.collectAxioms ``fcall_v2_rank_beats_stale_hyp
+
+end FcallV2Tests
+
 end FCErgoScaleFcallTest
