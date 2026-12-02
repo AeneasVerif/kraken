@@ -11,6 +11,10 @@ package bv_decide_qbe where
 
 require LeanQbe from ".."
 
+lean_lib EmitCommon where
+  srcDir := "c"
+  roots := #[`EmitCommon]
+
 private def hostArch : String :=
   if System.Platform.target.startsWith "aarch64" || System.Platform.target.startsWith "arm64" then
     "arm64"
@@ -53,7 +57,7 @@ private def buildPureAr (pkg : Package) (libFile : FilePath)
 target kissat_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
   let needMods : Array Lean.Name :=
-    #[ `LeanQbe.T.Main ] ++ if arch == "arm64" then
+    #[ `LeanQbe.T.Main, `EmitCommon ] ++ if arch == "arm64" then
        #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData
         , `LeanQbe.T.Arm64.Isa
         , `LeanQbe.T.Arm64.Asm.Lower
@@ -100,7 +104,8 @@ target libkissat_qbe : Dynlib := do
 target arisca_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
   let needMods : Array Lean.Name :=
-    #[ `LeanQbe.T.Main, `LeanQbe.T.Examples.Arisca.WasmFull.Module ] ++ if arch == "arm64" then
+    #[ `LeanQbe.T.Main, `LeanQbe.T.Examples.Arisca.WasmFull.Module, `EmitCommon ] ++
+      if arch == "arm64" then
       #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
        , `LeanQbe.T.Arm64.Isa
        , `LeanQbe.T.Arm64.Asm.Lower
@@ -166,7 +171,8 @@ target arisca_guest_wasm (pkg : NPackage __name__) : FilePath := do
 target arisca_guest_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
   let needMods : Array Lean.Name :=
-    #[ `LeanQbe.T.Driver, `LeanQbe.T.Wasm.Normalize ] ++ if arch == "arm64" then
+    #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Normalize, `EmitCommon ] ++
+      if arch == "arm64" then
       #[ `LeanQbe.T.Arm64.Isa
        , `LeanQbe.T.Arm64.Asm.Lower
        , `LeanQbe.T.Arm64.Asm.EmitElf ]

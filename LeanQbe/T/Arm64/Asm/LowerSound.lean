@@ -990,7 +990,7 @@ public theorem toElf64Input_wf (lm : LoweredModule) (hwf : LoweredModuleWf lm)
     (lm.poolEntries ≠ [] → inp.textAlign = 8 ∧ lm.poolStart % 8 = 0 ∧
       { name := "$d", textOff := lm.poolStart } ∈ inp.mapSyms) ∧
     (∀ r ∈ inp.relocs, r.offset % 4 = 0 ∧ r.offset + 4 ≤ inp.text.size) := by
-  dsimp only [toElf64Input, buildMapSyms]
+  dsimp only [toElf64Input, mkElf64Input, buildMapSyms]
   refine ⟨rfl, rfl, by by_cases h : lm.poolEntries.isEmpty <;> simp [h], ?_, ?_⟩
   · intro hne
     have hbe : lm.poolEntries.isEmpty = false := by
@@ -1004,7 +1004,7 @@ public theorem toElf64Input_syms_func (lm : LoweredModule)
     (exportSyms? : Option (List String) := none) :
     ∀ s ∈ (toElf64Input lm exportSyms?).syms, s.isDefined = true → s.isFunc = true := by
   intro s hs hdef
-  dsimp only [toElf64Input] at hs
+  dsimp only [toElf64Input, mkElf64Input] at hs
   rcases List.mem_append.mp hs with hMem | hMem
   · clear hdef; dsimp only [collectDefinedSyms] at hMem
     suffices hAux : ∀ (isH : String → Bool) (ls : List LoweredLabel),

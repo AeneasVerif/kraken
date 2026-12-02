@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Arm64.AsmV2.ArmMatchesKraken
 import Std.Data.HashMap
 
@@ -23,16 +24,24 @@ namespace LeanQbe.T.Arm64.AsmV2
 
 /-! ## 1. Local `Arm64CodeBlob` & `RelaxChoices` Seam -/
 
-/-- Minimal local mirror of `CodeBlob` (`entry = offset 0`, `0` relocs) for zero-conflict swap-in
-onto shared `LeanQbe/T/Asm/CodeBlob.lean`. -/
+/-- AArch64 assembler blob wrapping shared `LeanQbe.T.Asm.CodeBlob` (`entry = offset 0`,
+`0` relocs) with literal-pool and label metadata. -/
 public structure Arm64CodeBlob where
-  bytes : ByteArray
+  core : LeanQbe.T.Asm.CodeBlob
   codeEnd : Nat
   poolStart : Nat
   needPadWord : Bool
   poolEntries : List UInt64
   labels : List (String × Nat)
   deriving Repr, BEq
+
+/-- Underlying assembled bytes of `blob`. -/
+public abbrev Arm64CodeBlob.bytes (blob : Arm64CodeBlob) : ByteArray :=
+  blob.core.bytes
+
+/-- Domain-separated FNV-1a digest committing to `blob.bytes`. -/
+public abbrev Arm64CodeBlob.digest (blob : Arm64CodeBlob) : UInt64 :=
+  blob.core.digest
 
 /-- Optional layout/relaxation hint seam (Locked Decision §5.2):
 default (`{}`) performs simple fixed 2-pass assembly with `0` NOP padding and `0` relocs. -/
@@ -481,7 +490,7 @@ def assembleArm64 (dirs : List Directive) (choices : RelaxChoices := {}) :
   let padBuf := if needPadWord then pushU32LE codeBuf 0#32 else codeBuf
   let bytes := emitPool st.poolVals.toList padBuf
   .ok {
-    bytes
+    core := LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 bytes
     codeEnd
     poolStart
     needPadWord
