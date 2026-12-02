@@ -112,6 +112,7 @@ private theorem reuse_same_post {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (hQ : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       VivMetaPres h h' → ArrLensOk h' vivReusePrefixArrs vs' →
       vs'.tmp_lits = vs.tmp_lits → vs'.frame_dec = vs.frame_dec → vs'.flags = vs.flags →
+      vs'.frame_trail = vs.frame_trail →
       (∀ a, a ∉ vivReusePrefixArrs → vs' a = vs a) →
       h'.cur_level.toNat ≤ h.cur_level.toNat →
       ((h' = h ∧ vs' = vs) ∨
@@ -125,7 +126,7 @@ private theorem reuse_same_post {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
             h'.q_search_idx h'.q_search_stamp h'.trail_end h'.propagated tlvl) →
       (Eq (h'.At hp) ⋆ ArrSet h' vivReusePrefixArrs vs' ⋆ R) m' → Q () m')
     (hlen : ArrLensOk h vivReusePrefixArrs vs) : Q () m :=
-  hQ h vs m (VivMetaPres.refl h) hlen rfl rfl rfl (fun _ _ => rfl) (Nat.le_refl _)
+  hQ h vs m (VivMetaPres.refl h) hlen rfl rfl rfl rfl (fun _ _ => rfl) (Nat.le_refl _)
     (Or.inl ⟨rfl, rfl⟩) hm
 
 private theorem reuse_carve_eq (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
@@ -227,7 +228,7 @@ public theorem kissat_vivify_reuse_prefix_wp (Γ : Env)
                                     (reuse_metaPres_bt h ta' ba' hl' unass' qsi' qss' te' prop' kl)
                                     (reuse_arrLensOk_bt hlen hvl' hpt' hpb' hll' hr' htr' htp' hhp'
                                       hps')
-                                    rfl rfl rfl
+                                    rfl rfl rfl rfl
                                     (fun a ha => by
                                       cases a <;> first | rfl | exact absurd (by decide) ha)
                                     (by

@@ -43,6 +43,7 @@ decision prefix and backtracking only to `keep_lvl`. -/
         vs'.tmp_lits = vs.tmp_lits →
         vs'.frame_dec = vs.frame_dec →
         vs'.flags = vs.flags →
+        vs'.frame_trail = vs.frame_trail →
         (∀ a, a ∉ vivReusePrefixArrs → vs' a = vs a) →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         ((h' = h ∧ vs' = vs) ∨
