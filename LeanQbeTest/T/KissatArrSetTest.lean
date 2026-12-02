@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -273,6 +274,66 @@ theorem test_arrSet_scoped_unfold (h : FullHdr) (vs : ArrVals) (m : Mem 64)
 #print axioms test_fcarve_by_and_sym
 #print axioms test_fcarve_sym_for
 #print axioms test_arrSet_scoped_unfold
+
+opaque ExtraArrF : BitVec 64 → FullHdr → Mem 64 → Prop
+
+def RestoreBumpPreserveSpec : Spec [i64] [] := fun (hp, ()) m Q _ =>
+  ∃ (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop),
+    (RestoreBumpMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
+    ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      h.CfgEq h' →
+      (∀ t ∈ ArrayFieldTag.all.filter (· ∉ restoreBumpArrays), vs' t = vs t) →
+      (RestoreBumpMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' → Q () m'
+
+theorem test_fcall_v2_restoreBumpMem_preserve_merge (Γ : Env) (X : XPost)
+    (hCall : Γ.Has "restore_bump" RestoreBumpPreserveSpec)
+    (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+      ArrSet h ArrayFieldTag.all vs ⋆ ExtraArrF hp h ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => ∃ (h' : FullHdr) (vs' : ArrVals),
+        h.CfgEq h' ∧
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+          ArrSet h' ArrayFieldTag.all vs' ⋆ ExtraArrF hp h' ⋆ R) m') X
+      (Expr.call (as := [i64]) (bs := []) "restore_bump"
+        (Arg.var hp, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  open scoped LeanQbeTest.T.KissatArrSetTest in
+  sym =>
+    fcall!
+    fsteps
+    framecalc
+
+def TwoArrMutMem (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ ArrSet h [.mark, .level] vs
+
+def TwoArrMutSpec : Spec [i64] [] := fun (hp, ()) m Q _ =>
+  ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+    (TwoArrMutMem hp h vs ⋆ R) m ∧
+    ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      h.CfgEq h' →
+      (TwoArrMutMem hp h' vs' ⋆ R) m' → Q () m'
+
+-- Unconstrained post-call `vs'` triggers `ArrVals.mk` merge + `let` extraction
+-- + E-graph internalisation, threading both updated `.mark` and untouched `.heap`.
+theorem test_fcall_v2_arrSet_merge_unconstrained_vs (Γ : Env) (X : XPost)
+    (hCall : Γ.Has "mut_two" TwoArrMutSpec)
+    (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h ArrayFieldTag.all vs ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => ∃ (h' : FullHdr) (vs' vsM : ArrVals),
+        h.CfgEq h' ∧ vsM .mark = vs' .mark ∧ vsM .heap = vs .heap ∧
+        (Eq (h'.At hp) ⋆ ArrSet h' ArrayFieldTag.all vsM ⋆ R) m') X
+      (Expr.call (as := [i64]) (bs := []) "mut_two"
+        (Arg.var hp, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  sym =>
+  fcall!
+  fsteps
+  framecalc
+
+#print axioms test_fcall_v2_restoreBumpMem_preserve_merge
+#print axioms test_fcall_v2_arrSet_merge_unconstrained_vs
 
 end AutomationTests
 

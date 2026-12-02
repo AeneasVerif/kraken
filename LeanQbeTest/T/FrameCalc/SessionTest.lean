@@ -320,4 +320,62 @@ example (m : Mem 64) (hp : BitVec 64) (r1 r2 : TestRec)
 
 end ViewAndExtraFrameTests
 
+section RankHypsTests
+
+-- Contrast with unannotated `framecalc`: with `framecalc.rankHyps true`, the
+-- already-carved `hm2` strictly beats `hm1` (fewer steps & higher exact affinity)
+-- without needing `using hm2`.
+/-- framecalc: several hypotheses frame -/
+#guard_msgs (substring := true) in
+example (m : Mem 64) (a : BitVec 64) (bs : List UInt8) (R : Mem 64 → Prop)
+    (hlen : bs.length = 16) (hm1 : (Eq (bs.At a) ⋆ R) m)
+    (hm2 : (Eq ((bs.take 8).At a) ⋆ (Eq ((bs.drop 8).At (a + 8)) ⋆ R)) m) :
+    ∃ F : Mem 64 → Prop, (Eq ((bs.take 8).At a) ⋆ F) m := by
+  framecalc
+
+set_option framecalc.rankHyps true in
+theorem rankHyps_prefers_already_carved_slice (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
+    (R : Mem 64 → Prop) (hlen : bs.length = 16) (hm1 : (Eq (bs.At a) ⋆ R) m)
+    (hm2 : (Eq ((bs.take 8).At a) ⋆ (Eq ((bs.drop 8).At (a + 8)) ⋆ R)) m) :
+    ∃ F : Mem 64 → Prop, (Eq ((bs.take 8).At a) ⋆ F) m := by
+  framecalc
+
+-- Avoids over-absorbing concrete target-like atoms into the existential frame.
+set_option framecalc.rankHyps true in
+theorem rankHyps_prefers_no_overabsorb (m : Mem 64) (a : BitVec 64) (P Q : Mem 64 → Prop)
+    (h1 : (pt a 1 ⋆ pt a 2 ⋆ P) m) (h2 : (pt a 1 ⋆ Q) m) :
+    ∃ F : Mem 64 → Prop, (pt a 1 ⋆ F) m := by
+  framecalc
+
+-- Among multiple framing hypotheses, the direct exact-atom hit (`h2`) strictly beats
+-- a hypothesis needing rewriting (`h1`) under `framecalc.rankHyps true`, while default
+-- `false` preserves the legacy multi-hypothesis ambiguity error.
+/-- framecalc: several hypotheses frame -/
+#guard_msgs (substring := true) in
+example (m : Mem 64) (a : BitVec 64) (x : Nat) (P Q : Mem 64 → Prop)
+    (hx : x = 1) (h1 : (pt a x ⋆ Q) m) (h2 : (pt a 1 ⋆ P) m) :
+    ∃ F : Mem 64 → Prop, (pt a 1 ⋆ F) m := by
+  framecalc
+
+set_option framecalc.rankHyps true in
+theorem rankHyps_prefers_direct_hit (m : Mem 64) (a : BitVec 64) (x : Nat) (P Q : Mem 64 → Prop)
+    (hx : x = 1) (h1 : (pt a x ⋆ Q) m) (h2 : (pt a 1 ⋆ P) m) :
+    ∃ F : Mem 64 → Prop, (pt a 1 ⋆ F) m := by
+  framecalc
+
+-- Disjunctive / tie check: symmetric equal-scoring hypotheses STILL report
+-- "several hypotheses frame" even when `framecalc.rankHyps` is `true`.
+/-- framecalc: several hypotheses frame -/
+#guard_msgs (substring := true) in
+set_option framecalc.rankHyps true in
+example (m : Mem 64) (a : BitVec 64) (P Q : Mem 64 → Prop) (h1 : (pt a 1 ⋆ P) m)
+    (h2 : (Q ⋆ pt a 1) m) : ∃ F : Mem 64 → Prop, (pt a 1 ⋆ F) m := by
+  framecalc
+
+#eval Lean.collectAxioms ``rankHyps_prefers_already_carved_slice
+#eval Lean.collectAxioms ``rankHyps_prefers_no_overabsorb
+#eval Lean.collectAxioms ``rankHyps_prefers_direct_hit
+
+end RankHypsTests
+
 end FCSessionTest

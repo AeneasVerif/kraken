@@ -93,6 +93,12 @@ register_option framecalc.foldPk : Bool := {
     "framecalc: fold post-store pk chains into targets and pure postconditions at fsteps exit"
 }
 
+register_option framecalc.rankHyps : Bool := {
+  defValue := false
+  descr :=
+    "framecalc: pick strictly dominant spatial hypothesis by similarity on multi-hyp matches"
+}
+
 /-! ## Address Indexing, Relevance Components and Telemetry -/
 
 /-- Caller category for `solverProve?` telemetry. -/
@@ -2259,6 +2265,13 @@ partial def discharge? (prop : Expr) (tac? : Option Syntax := none) (structDepth
   if let some h := solverRes then return some h
   let propEq ← unfoldEqAlias? prop
   if let some (eqTy, a, b) := propEq.eq? then
+    let hasLetRef (e : Expr) : Bool :=
+      (e.find? fun s => s.isFVar && ((lctx.find? s.fvarId!).any (·.isLet))).isSome
+    if !a.hasExprMVar && !b.hasExprMVar && (hasLetRef a || hasLetRef b) then
+      if ← withNewMCtxDepth (withDefault (isDefEq a b)) then
+        let pf ← share (← mkExpectedTypeHint (← mkEqRefl a) prop)
+        if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+        return some pf
     if let .const sName _ := (← whnfR eqTy).getAppFn then
       if isRecordStruct (← getEnv) sName then
         if let some h? ← proveStructEq? a b true false then
