@@ -105,7 +105,7 @@ structure FuzzConfig (MachineData StatusFlags StateSummary : Type) where
   setStatus : MachineData → StatusFlags → MachineData
   /-- Parses `asmCode` into positioned steps where `directive s p h` runs the directive at
   address range `p` from state `s`, resolving `undefined` choices with `h`. -/
-  parseSteps : String → Option (List (Addressable (MachineData → Std.Rco Int64 → UInt64 → Option (MachineData × Bool))))
+  parseSteps : String → OptionT IO (List (Addressable (MachineData → Std.Rco Int64 → UInt64 → Option (MachineData × Bool))))
   summarize : MachineData → StateSummary
   genInstr : GenM String
   runAssembler : System.FilePath → IO IO.Process.Output
@@ -125,29 +125,30 @@ Resolving to all-zeros and all-ones makes every bit of an `undefined` value diff
 runs. That suffices to expose any dependence on it because `Semantics.lean` only ever stores an
 undefined choice directly into a flag, all flags, or a register, never computes with it. -/
 def FuzzConfig.stepDeterministic (cfg : FuzzConfig MachineData StatusFlags StateSummary)
-    (d : MachineData) (u : UndefFlags) (asmCode : String) : Option (MachineData × UndefFlags) := do
+    (d : MachineData) (u : UndefFlags) (asmCode : String) : OptionT IO (MachineData × UndefFlags) := do
   let steps ← cfg.parseSteps asmCode
-  let mut (d, u) := (d, u)
-  for {addr := pc, directive := step, size := sz} in steps do
-    let run (status : StatusFlags) (pc : Int64) (h : UInt64) : Option (MachineData × Bool) :=
-      step (cfg.setStatus d status) (.mk pc (pc + .ofNat sz)) h
-    let dStatus := cfg.getStatus d
-    let mut outs : Array MachineData := #[]
-    for status in u.completions dStatus do
-      let (s, sawUndef) ← run status pc 0
-      outs := outs.push s
-      if sawUndef then outs := outs.push (← run status pc (-1)).1
-    outs := outs.push (← run dStatus (pc + 0x1000) 0).1
-    let s0 ← outs[0]?
-    let s0Status := cfg.getStatus s0
-    if outs.any (cfg.setStatus · s0Status != s0) then failure
-    (d, u) := (s0, .disagreeing s0Status (outs.map cfg.getStatus))
-  return (d, u)
+  OptionT.mk <| pure do
+    let mut (d, u) := (d, u)
+    for {addr := pc, directive := step, size := sz} in steps do
+      let run (status : StatusFlags) (pc : Int64) (h : UInt64) : Option (MachineData × Bool) :=
+        step (cfg.setStatus d status) (.mk pc (pc + .ofNat sz)) h
+      let dStatus := cfg.getStatus d
+      let mut outs : Array MachineData := #[]
+      for status in u.completions dStatus do
+        let (s, sawUndef) ← run status pc 0
+        outs := outs.push s
+        if sawUndef then outs := outs.push (← run status pc (-1)).1
+      outs := outs.push (← run dStatus (pc + 0x1000) 0).1
+      let s0 ← outs[0]?
+      let s0Status := cfg.getStatus s0
+      if outs.any (cfg.setStatus · s0Status != s0) then failure
+      (d, u) := (s0, .disagreeing s0Status (outs.map cfg.getStatus))
+    return (d, u)
 
-def FuzzConfig.predict (cfg : FuzzConfig MachineData StatusFlags StateSummary) (asmCode : String) : Json :=
-  match cfg.stepDeterministic cfg.initData .none asmCode with
-  | some (s, ⟨0⟩) => Json.mkObj [("ok", toJson true), ("state", toJson (cfg.summarize s))]
-  | _ => Json.mkObj [("ok", toJson false), ("error", toJson "unparseable, faulting, jumping, or non-deterministic")]
+def FuzzConfig.predict (cfg : FuzzConfig MachineData StatusFlags StateSummary) (asmCode : String) : IO Json := do
+  match ← (cfg.stepDeterministic cfg.initData .none asmCode).run with
+  | some (s, ⟨0⟩) => return Json.mkObj [("ok", toJson true), ("state", toJson (cfg.summarize s))]
+  | _ => return Json.mkObj [("ok", toJson false), ("error", toJson "unparseable, faulting, jumping, or non-deterministic")]
 
 def FuzzConfig.genPool (cfg : FuzzConfig MachineData StatusFlags StateSummary) (n : Nat) : StateM StdGen (Array String) :=
   (Array.range n).filterMapM fun _ => cfg.genInstr.run
@@ -155,35 +156,103 @@ def FuzzConfig.genPool (cfg : FuzzConfig MachineData StatusFlags StateSummary) (
 def FuzzConfig.assemblable (cfg : FuzzConfig MachineData StatusFlags StateSummary) (cands : Array String) : IO (Array String) :=
   filterAssemblable cfg.runAssembler cands
 
-/-- Four random register initializations (`genSeed`) followed by `length` instructions from `pool`,
-each drawn until `stepDeterministic` accepts one. A final `defineAllFlagsInstr` makes all flags defined. -/
+/-- Which mnemonic to group an instruction under. We special case `rep` prefixes and drop `addr32`.
+This means that `rep movsb` is distinct from `movsb`, but `addr32 rep movsb` is not distinct from
+`rep movsb`. -/
+private def mnemonic (line : String) : String :=
+  match (line.splitOn " ").filter (· ≠ "") with
+  | "addr32" :: "rep" :: w :: _ | "rep" :: w :: _ => s!"rep {w}"
+  | "addr32" :: w :: _ | w :: _ => w
+  | [] => ""
+
+#guard mnemonic "addq $1, %rax" == "addq"
+#guard mnemonic "movsb" == "movsb"
+#guard mnemonic "addr32 movsb" == "movsb"
+#guard mnemonic "rep movsb" == "rep movsb"
+#guard mnemonic "addr32 rep movsb" == "rep movsb"
+#guard mnemonic "ldr x0, [x1, #8]" == "ldr"
+
+private def poolTarget : Nat := 64
+
+/-- Builds a pool of instructions grouped by mnemonic, keeping up to `poolTarget` forms for each
+mnemonic. `only` restricts the set of mnemonics in the pool. -/
+private def FuzzConfig.buildPool (cfg : FuzzConfig MachineData StatusFlags StateSummary) (g : StdGen)
+    (only : Array String := #[]) : IO (Array (String × Array String) × StdGen) := do
+  let mut forms : Std.HashMap String (Array String) := {}
+  let mut g := g
+  for _ in [0 : if only.isEmpty then 8 else 64] do
+    let (cands, g') := (cfg.genPool 5000).run g
+    g := g'
+    let fresh := cands.filter fun c =>
+      let m := mnemonic c
+      let seen := forms.getD m #[]
+      (only.isEmpty || only.any (m.startsWith ·)) && seen.size < poolTarget && !seen.contains c
+    if fresh.isEmpty then continue
+    for c in ← cfg.assemblable fresh do
+      let m := mnemonic c
+      let seen := forms.getD m #[]
+      if seen.size < poolTarget && !seen.contains c then
+        forms := forms.insert m (seen.push c)
+  return (forms.toArray.qsort (·.1 < ·.1), g)
+
+/-- The first result of `cands` that `stepDeterministic` accepts, trying `tries` times. -/
+private def FuzzConfig.firstAccepted (cfg : FuzzConfig MachineData StatusFlags StateSummary)
+    (d : MachineData) (undef : UndefFlags) (cands : GenM String) (tries : Nat) :
+    StateT StdGen IO (Option (String × MachineData × UndefFlags)) := do
+  for _ in [0 : tries] do
+    let some cand ← modifyGet cands.run.run | continue
+    if let some (d', undef') ← (cfg.stepDeterministic d undef cand).run then
+      return some (cand, d', undef')
+  return none
+
+/-- Generates a sequence of instructions: first four random initializations from `genSeed`, then up
+to `length` instructions from `pool`, and finally `defineAllFlagsInstr` to fix flags (if necessary).
+Returns the instruction sequence and the mnemonics of the instructions drawn from the pool.
+
+We attempt (i.e., run up to a bound) to keep an equal distribution of mnemonics by trying
+multiple variants until we find one that doesn't take a branch, fault, or depend on nondeterministic
+state. -/
 def FuzzConfig.genSequence (cfg : FuzzConfig MachineData StatusFlags StateSummary)
-    (pool : Array String) (length : Nat) : StateM StdGen String := do
-  let mut (d, undef, lines) := (cfg.initData, UndefFlags.none, #[])
-  for i in [0 : 4 + length] do
-    for _ in [0 : 200] do
-      let some cand ← (if i < 4 then cfg.genSeed else pick pool).run | continue
-      if let some (d', undef') := cfg.stepDeterministic d undef cand then
-        (d, undef, lines) := (d', undef', lines.push cand)
+    (pool : Array (String × Array String)) (length : Nat) : StateT StdGen IO (String × Array String) := do
+  let mut (d, undef, lines, drawn) := (cfg.initData, UndefFlags.none, #[], (#[] : Array String))
+  for _ in [0 : 4] do
+    if let some (cand, d', undef') ← cfg.firstAccepted d undef cfg.genSeed 200 then
+      (d, undef, lines) := (d', undef', lines.push cand)
+  for _ in [0 : length] do
+    for _ in [0 : 10] do
+      let some (m, forms) ← modifyGet (pick pool).run.run | continue
+      if let some (cand, d', undef') ← cfg.firstAccepted d undef (pick forms) 20 then
+        (d, undef, lines, drawn) := (d', undef', lines.push cand, drawn.push m)
         break
   if undef != .none then lines := lines.push cfg.defineAllFlagsInstr
-  return "\n".intercalate lines.toList
+  return ("\n".intercalate lines.toList, drawn)
 
-/-- Handles `--generate <seed> <count> <length>` and `--batch` CLI invocations, returning `none`
-when `args` is a normal single-file runner invocation. -/
+/-- `--generate` reads `{"seed": n, "count": n, "length": n, "only": [prefixes]}` from stdin
+to produce test sequences. `--batch` reads a JSON string array of instruction sequences from
+stdin and runs them. -/
 def FuzzConfig.handleCli? (cfg : FuzzConfig MachineData StatusFlags StateSummary)
     (args : List String) : IO (Option UInt32) := do
   match args with
-  | ["--generate", seed, count, length] =>
-    let (pool, g) := (cfg.genPool 5000).run (mkStdGen seed.toNat!)
-    let pool ← cfg.assemblable pool
-    let gen := (List.range count.toNat!).mapM fun _ => cfg.genSequence pool length.toNat!
-    IO.println (toJson (gen.run' g).run).compress
+  | ["--generate"] =>
+    let req ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let seed ← IO.ofExcept (req.getObjValAs? Nat "seed")
+    let count ← IO.ofExcept (req.getObjValAs? Nat "count")
+    let length ← IO.ofExcept (req.getObjValAs? Nat "length")
+    let only ← IO.ofExcept (req.getObjValAs? (Array String) "only")
+    let (pool, g) ← cfg.buildPool (mkStdGen seed) only
+    let gen := (List.range count).mapM fun _ => cfg.genSequence pool length
+    let results ← gen.run' g
+    let runs := (results.toArray.flatMap (·.2)).foldl (init := ({} : Std.HashMap String Nat))
+      fun acc m => acc.insert m (acc.getD m 0 + 1)
+    IO.println (Json.mkObj [
+      ("pool", toJson (pool.map (·.1))),
+      ("seqs", toJson (results.map (·.1))),
+      ("runs", Json.mkObj (runs.toList.map fun (m, n) => (m, toJson n)))]).compress
     return some 0
   | ["--batch"] =>
     let raw ← (← IO.getStdin).readToEnd
     let seqs ← IO.ofExcept (Json.parse raw >>= fromJson? (α := Array String))
-    IO.println (toJson (seqs.map cfg.predict)).compress
+    IO.println (toJson (← seqs.mapM cfg.predict)).compress
     return some 0
   | _ => return none
 

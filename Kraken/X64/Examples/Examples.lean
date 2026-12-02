@@ -18,11 +18,11 @@ import Kraken.Tactics
 import Std.Tactic.BVDecide
 import Kraken.X64.OmniSemantics
 import Kraken.X64.Parser
-import Kraken.X64.PrettyPrint
 import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 import Kraken.X64.Sep
 
+open Kraken (Layout WellFormedLayout)
 open Kraken.X64.Parser
 
 --------------------------------------------------------------------------------
@@ -30,10 +30,12 @@ open Kraken.X64.Parser
 def p1 := ⸨prog| start: mov $1, %rax ⸩
 
 -- Super-simple example to debug tactics
-example [layout : Layout] s : straightlineStep (layout p1) ⟨s, layout.start⟩ (fun s => s.1.regs.rax = 1) := by
+example [layout : WellFormedLayout p1] s :
+    Eventually (step1 p1.toExecutable)
+      (fun s => s.pc = p1.toExecutable.addrOf p1.length ∧ s.1.regs.rax = 1) ⟨s, layout.start⟩ := by
   kprologue p1 with s
   sym => kstep; tactic =>
-  decide
+  exact .done _ ⟨rfl, rfl⟩
   /- simp [Instr.interp,Operation.interp,Operand.interp,MachineData.set] -/
   /- simp [MachineData.setReg,Reg64s.set,Reg64s.set64,ConstExpr.interp] -/
   /- simp [Width.bits] -/
@@ -44,16 +46,16 @@ def swap : Program := ⸨prog|
   xor %rax, %rbx
   xor %rbx, %rax⸩
 
-theorem swap_correct [layout : Layout] (d : MachineData) :
-      Eventually (straightlineStep (layout swap))
+theorem swap_correct [layout : WellFormedLayout swap] (d : MachineData) :
+    Eventually (step1 swap.toExecutable)
       (fun s' =>
-          s'.1.regs.get Reg.rax = d.regs.get Reg.rbx ∧
-          s'.1.regs.get Reg.rbx = d.regs.get Reg.rax)
+        s'.pc = swap.toExecutable.addrOf swap.length ∧
+        s'.1.regs.get Reg.rax = d.regs.get Reg.rbx ∧
+        s'.1.regs.get Reg.rbx = d.regs.get Reg.rax)
       ⟨d, layout.start⟩ := by
-  apply step_cps
   kprologue swap with d
   sym => kstep; tactic =>
-  apply Eventually.done
+  refine .done _ ⟨rfl, ?_⟩
   grind
 
 -- Stepping demo. Ideally, this demo should be without the first .mov
@@ -65,33 +67,58 @@ start:
   mov $2, %rax⸩
 
 -- Example 2: stepping through both straightline and control instructions
-example [layout : Layout] (s : MachineData): Eventually (straightlineStep (layout p2)) (fun s => s.1.regs.rax = 2) ⟨s, layout.start⟩ := by
-  apply step_cps
+example [layout : WellFormedLayout p2] (s : MachineData) :
+    Eventually (step1 p2.toExecutable)
+      (fun s => s.pc = p2.toExecutable.addrOf p2.length ∧ s.1.regs.rax = 2) ⟨s, layout.start⟩ := by
   kprologue p2 with s
   sym =>
   kstep
   tactic =>
   -- TODO: would be nice to have these simp steps be part of kstep
-  rename_i v v1 status
+  rename_i v status
   have: v = 0 := by grind
   simp [this]
   sym =>
   kstep
   tactic =>
-  apply Eventually.done
+  refine .done _ ⟨rfl, ?_⟩
+  dsimp only
+  bv_decide
+
+def p2_jump : Program := ⸨prog|
+  mov $2, %rax
+loop:
+  sub $1, %rax
+  jnz loop
+  mov $42, %rax⸩
+
+-- Example 2b: taking a jump to an internal label once, then falling through
+example [layout : WellFormedLayout p2_jump] (s : MachineData) :
+    Eventually (step1 p2_jump.toExecutable)
+      (fun s => s.pc = p2_jump.toExecutable.addrOf p2_jump.length ∧ s.1.regs.rax = 42)
+      ⟨s, layout.start⟩ := by
+  kprologue p2_jump with s
+  sym => kstep; tactic =>
+  rename_i v status
+  have : v = 1 := by grind
+  simp [this]
+  sym => kstep; tactic =>
+  rename_i v' status'
+  have : v' = 0 := by grind
+  simp [this]
+  sym => kstep; tactic =>
+  refine .done _ ⟨rfl, ?_⟩
   dsimp only
   bv_decide
 
 -- Example 3, more sophisticated
-
--- TODO: restore p3
 
 def p3: Program := ⸨prog|
 init:
   mov $2, %rdx             -- rdx: current result = 2
 start:
   sub $0, %rbx             -- TEST: zf = (rbx == 0)
-  jz _end                 -- end loop if rbx == 0 (a.k.a. « while rbx >= 0 »)
+  jz _end                 -- end loop if rbx == 0
   mulx %rdx, %rdx, %rax    -- BODY: rdx := rdx * rdx
   sub $1, %rbx              -- rbx -= 1
   jmp start               -- go back to test & loop body
@@ -100,114 +127,88 @@ _end:
 
 def p3_spec (s: MachineData): Nat := 2^(2^s.regs.rbx.toNat)
 
-set_option maxHeartbeats 4000000 in
-theorem p3_correct [layout: Layout] (s: MachineData):
-    p3_spec s < 2^64 →
-    Eventually (straightlineStep (layout p3)) (fun s => s.1.regs.rdx.toNat = p3_spec s.1 ∧ s.1.regs.rax = 0) ⟨s, layout.start⟩ :=
-  by
-    intros h_bounds
-    apply step_cps
-    kprologue p3 with s
-
-    sym =>
-    -- kstep 3
-    -- tactic =>
-    -- apply reg_dec_loop
-    -- intros
-
-    sorry
-
-/-     intros h_bounds h_rip
-    simp [p3]
-    -- First step sets rdx = 2
-    apply step_cps
-    step_one
-    rw [h_rip]
-    clear h_rip
-    simp
-    -- Loop invariant introduction
-    apply reg_dec_loop p3 _ _ (fun i s => s.rip = 1 ∧ s.regs.rbx.toNat = i ∧ i ≤ initial.regs.rbx.toNat ∧ s.regs.rdx.toNat = 2^(2^(initial.regs.rbx.toNat - i))) initial.regs.rbx.toNat
-    constructor
-    . simp
-    . constructor
-      -- Invariant at index 0 ==> post
-      . intros state inv
-        rcases inv with ⟨ h_rip, h_rbx_zero, h_rbx_le, h_inv ⟩
-        -- Step through a few program steps
-        simp [p3]
-        apply step_cps
-        step_one
-        rw [h_rip]
-        simp
-        apply step_cps
-        step_one
-        have : state.regs.rbx.toNat = 0 := by grind
-        simp [this]
-        apply step_cps
-        step_one
-        apply eventually.done
-        simp
-        -- Now functional correctness for initial invariant
-        simp [p3_spec]
-        grind
-      -- Invariant preserved
-      . intro state k h_k_nonzero inv
-        rcases inv with ⟨ h_rip, h_rbx_is_k, h_rbx_le, h_inv ⟩
-        simp [p3]
-        apply step_cps
-        step_one
-        rw [h_rip]
-        simp
-        apply step_cps
-        step_one
-        have h_k_ne : k ≠ 0 := by grind
-        -- state.regs.rbx.toNat = k and toNat < 2^64 for UInt64
-        have h_k_lt : k < 2^64 := h_rbx_is_k ▸ (state.regs.rbx.toNat_lt)
-        -- Simplify all the Int64.toUInt64 terms
-        simp_all only [ne_eq, not_false_eq_true]
-        -- Prove the if-condition is false: UInt64.ofInt ↑k ≠ 0 when k ≠ 0
-        have h_cond : UInt64.ofInt (k : Int) ≠ 0 := UInt64_ofInt_natCast_ne_zero k h_k_lt h_k_ne
-        rw [if_neg h_cond]
-        apply step_cps
-        step_one
-        apply step_cps
-        step_one
-        apply step_cps
-        step_one
-        apply eventually.done
-        -- Goals for invariant preservation
-        constructor
-        . simp -- back to correct address
-        . match h_state:state.regs.rbx, h_init:initial.regs.rbx with
-          | ⟨v_s⟩, ⟨v_i⟩ =>
-            have h_k_lt : k < 2^64 := h_rbx_is_k ▸ (by rw [h_state]; exact v_s.isLt)
-            have h_init_lt : v_i.toNat < 2^64 := v_i.isLt
-            simp [h_state, h_init, p3_spec, Reg.width, UInt64.ofInt, UInt64.ofNat, UInt64.toNat_ofNat] at *
-            constructor
-            . omega
-            . constructor
-              . omega
-              . rw [h_inv]
-                have h_vi_k : v_i.toNat - (k - 1) = (v_i.toNat - k) + 1 := by omega
-                rw [h_vi_k, Nat.mod_eq_of_lt]
-                . rw [← Nat.pow_two, ← Nat.pow_mul, ← Nat.pow_succ]
-                . apply Nat.lt_of_le_of_lt _ h_bounds
-                  rw [← Nat.pow_two, ← Nat.pow_mul, ← Nat.pow_succ]
-                  apply Nat.pow_le_pow_right (by decide)
-                  apply Nat.pow_le_pow_right (by decide)
-                  omega -/
+theorem p3_correct [layout : WellFormedLayout p3] (s : MachineData) :
+    p3_spec s < 2 ^ 64 →
+    Eventually (step1 p3.toExecutable)
+      (fun s' => s'.pc = p3.toExecutable.addrOf p3.length ∧
+        s'.1.regs.rdx.toNat = p3_spec s ∧
+        (0 < s.regs.rbx.toNat → s'.1.regs.rax = 0))
+      ⟨s, layout.start⟩ := by
+  intro h_bounds
+  unfold p3_spec at h_bounds ⊢
+  change Eventually (step1 p3.toExecutable) _ ⟨s, p3.toExecutable.startAddr⟩
+  rw [← Kraken.Executable.addrOf_zero]
+  sym => kstep 1; tactic =>
+  refine tailrec_loop
+    (onLoop := fun i st =>
+      st.pc = p3.toExecutable.addrOf 2 ∧
+      st.1.regs.rbx.toNat = i ∧
+      i ≤ s.regs.rbx.toNat ∧
+      st.1.regs.rdx.toNat = 2 ^ (2 ^ (s.regs.rbx.toNat - i)) ∧
+      (i < s.regs.rbx.toNat → st.1.regs.rax = 0))
+    (onExit := fun _ st =>
+      st.pc = p3.toExecutable.addrOf p3.length ∧
+      st.1.regs.rdx.toNat = 2 ^ 2 ^ s.regs.rbx.toNat ∧
+      (0 < s.regs.rbx.toNat → st.1.regs.rax = 0))
+    (· < ·) Nat.lt_wfRel.wf s.regs.rbx.toNat ?_ ?_ (fun _ h => h)
+  · exact ⟨rfl, rfl, Nat.le_refl _, by rw [Nat.sub_self]; rfl, fun h => absurd h (Nat.lt_irrefl _)⟩
+  · rintro k ⟨d, pc⟩ ⟨hpc, h_rbx_k, h_k_le, h_rdx, h_rax⟩
+    dsimp only at hpc h_rbx_k h_rdx h_rax
+    subst hpc
+    by_cases hk : k = 0
+    · subst hk
+      sym => kstep 2; tactic =>
+      rename_i v status
+      have hv : v = 0 := by grind
+      simp [hv]
+      sym => kstep; tactic =>
+      exact .done _ (.break ⟨rfl, by simpa using h_rdx, h_rax⟩)
+    · sym => kstep 2; tactic =>
+      rename_i v status
+      have hzf : (v == BitVec.zero 64) = false := by grind
+      simp only [hzf, Bool.false_eq_true, ↓reduceIte]
+      sym => kstep 3; tactic =>
+      rename_i b_mul v_mul _ _ v_sub status'
+      have h_pow_eq : d.regs.rdx.toNat * d.regs.rdx.toNat = 2 ^ 2 ^ (s.regs.rbx.toNat - (k - 1)) := by
+        rw [h_rdx, show s.regs.rbx.toNat - (k - 1) = (s.regs.rbx.toNat - k) + 1 by omega]
+        rw [← Nat.pow_two, ← Nat.pow_mul, ← Nat.pow_succ]
+      have h_prod_lt : d.regs.rdx.toNat * d.regs.rdx.toNat < 2 ^ 64 := by
+        rw [h_pow_eq]
+        refine Nat.lt_of_le_of_lt ?_ h_bounds
+        apply Nat.pow_le_pow_right (by decide)
+        apply Nat.pow_le_pow_right (by decide)
+        omega
+      have hv_mul : v_mul = ↑(d.regs.rdx.toNat * d.regs.rdx.toNat) := by
+        dsimp [v_mul, b_mul, BitVec.unsigned] <;> grind
+      refine .done _ (.loop (k - 1) ⟨rfl, ?_, by omega, ?_, ?_⟩ (by omega) (fun _ h => h))
+      · grind
+      · dsimp only
+        rw [hv_mul, ← h_pow_eq]
+        change (BitVec.ofNat 64 (d.regs.rdx.toNat * d.regs.rdx.toNat)).toNat =
+          d.regs.rdx.toNat * d.regs.rdx.toNat
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h_prod_lt]
+      · intro _
+        dsimp only
+        rw [hv_mul]
+        change ({ toBitVec := BitVec.ofNat 64 ((d.regs.rdx.toNat * d.regs.rdx.toNat) >>> 64) } : UInt64) = 0
+        have h_shr : (d.regs.rdx.toNat * d.regs.rdx.toNat) >>> 64 = 0 :=
+          Nat.shiftRight_eq_div_pow _ _ ▸ Nat.div_eq_of_lt h_prod_lt
+        rw [h_shr]
+        rfl
 
 def p4 := eval% ⸨prog|start: mov $2, %rax
 dec %rax⸩
 
 -- Super-simple example to debug tactics
-example [layout : Layout] s : straightlineStep (layout p4) ⟨s, layout.start⟩ (fun s => s.1.regs.rax = 1) := by
+example [layout : WellFormedLayout p4] s :
+    Eventually (step1 p4.toExecutable)
+      (fun s => s.pc = p4.toExecutable.addrOf p4.length ∧ s.1.regs.rax = 1) ⟨s, layout.start⟩ := by
   kprologue p4 with s
   sym =>
   kstep
   -- intros
   tactic =>
-  decide
+  exact .done _ ⟨rfl, rfl⟩
 
 /- Examples -/
 
@@ -220,9 +221,13 @@ set_option maxHeartbeats 1000000
 set_option pp.rawOnError true
 /- set_option pp.all true -/
 
-example [layout : Layout] s : straightlineStep (layout p5) ⟨s, layout.start⟩ (fun s => s.1.regs.rax = 0) := by
+example [layout : WellFormedLayout p5] s :
+    Eventually (step1 p5.toExecutable)
+      (fun s => s.pc = p5.toExecutable.addrOf p5.length ∧ s.1.regs.rax = 0) ⟨s, layout.start⟩ := by
   kprologue p5 with s
   sym => kstep; tactic =>
+  refine .done _ ⟨rfl, ?_⟩
+  dsimp only
   bv_decide
 
 def p6 := ⸨prog|push %rax
@@ -254,20 +259,20 @@ attribute [ksimp]
   UInt64.toBitVec_sub
   UInt64.toNat_toBitVec
 
-theorem p6_correct [layout : Layout] (s₀ : MachineData)
+theorem p6_correct [layout : WellFormedLayout p6] (s₀ : MachineData)
     (stack : List UInt8) (h_len : stack.length = 8) (R : DataMem → Prop)
     (h_mem : s₀.dmem =⋆ Eq (stack.At (s₀.regs.rsp.toBitVec - 8#64)) ⋆ R) :
-    Eventually (straightlineStep (layout p6))
-      (fun s' => s'.1.regs.rax = s₀.regs.rax ∧ s'.1.regs.rsp = s₀.regs.rsp)
+    Eventually (step1 p6.toExecutable)
+      (fun s' => s'.pc = p6.toExecutable.addrOf p6.length ∧
+        s'.1.regs.rax = s₀.regs.rax ∧ s'.1.regs.rsp = s₀.regs.rsp)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue p6 with s₀
   have h_bs : stack.length = 8 := h_len
   have h_mem1 := Mem.storeInt_sep (rsp.toBitVec - 8#64) 8 stack R mem ⟨h_mem, h_bs⟩ rax.toBitVec.toInt
   sym =>
   kstep
   tactic =>
-  apply Eventually.done
+  refine .done _ ⟨rfl, ?_⟩
   rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl]
   simp (config := { zetaDelta := true }) only [show (OfNat.ofNat 8 : UInt64) = 8 from rfl]
   bv_decide
@@ -290,15 +295,16 @@ done:
 The hypothesis `h_mem` says the loader put that value in memory: nothing in this framework links
 the program text to memory yet, so it is assumed.
 -/
-theorem p7_correct [layout : Layout] (s₀ : MachineData) (R : DataMem → Prop)
-    (h_mem : letI := Executable.labels (layout p7)
-      s₀.dmem =⋆ Eq ((Int.toBytes 4 (label "end" - label "start").toInt).At (label "size").toBitVec) ⋆ R) :
-    Eventually (straightlineStep (layout p7))
-      (fun s' => letI := Executable.labels (layout p7)
-        s'.1.regs.rax = UInt64.ofBitVec (((label "end" - label "start").toBitVec.setWidth 32).setWidth 64))
+theorem p7_correct [layout : WellFormedLayout p7] (s₀ : MachineData) (R : DataMem → Prop)
+    (h_mem : let := Executable.labels p7.toExecutable
+      s₀.dmem =⋆ Eq ((Int.toBytes 4 (label! "end" - label! "start").toInt).At (label! "size").toBitVec) ⋆ R) :
+    Eventually (step1 p7.toExecutable)
+      (fun s' => let := Executable.labels p7.toExecutable
+        s'.pc = p7.toExecutable.addrOf p7.length ∧
+        s'.1.regs.rax = UInt64.ofBitVec (((label! "end" - label! "start").toBitVec.setWidth 32).setWidth 64))
       ⟨s₀, layout.start⟩ := by
   have h_addr (X Y : Int64) :
-      (BitVec.ofInt 64 X.toInt + BitVec.ofInt 64 0 + BitVec.ofInt 64 (Y - X).toInt).setWidth 64
+      (BitVec.ofInt 64 X.toInt + BitVec.ofInt 64 (Y - X).toInt).setWidth 64
         = Y.toBitVec := by
     simp only [BitVec.setWidth_eq, Int64.toInt, BitVec.ofInt_toInt, Int64.toBitVec_sub]
     grind
@@ -307,17 +313,19 @@ theorem p7_correct [layout : Layout] (s₀ : MachineData) (R : DataMem → Prop)
     rw [ofBytes_toBytes, Int.take, show 8 * 4 = 32 from rfl, Int64.toInt,
       ← BitVec.signExtend_eq_setWidth_of_le _ (by decide)]
     simp [BitVec.ofInt, BitVec.signExtend]
-  apply step_cps
+  have h_size : @Labels.label? (Executable.labels p7.toExecutable) "size" = some (p7.toExecutable.addrOf 6) :=
+    label?_eq_some_addrOf (p := p7) rfl
   kprologue p7 with s₀
   sym =>
   kstep
-  case h_mem => tactic => dsimp only; rw [h_addr]; exact h_mem
+  case h_mem => tactic => dsimp only; rw [h_addr, ← Labels.label!_of_label? h_size]; exact h_mem
   case h_len => exact Int.toBytes_length 4 _
   kstep
   tactic =>
-  apply Eventually.done
-  simp only [h_val, Int64.toBitVec_sub]
-  rfl
+  refine .done _ ⟨rfl, ?_⟩
+  simp only [h_val, Int64.toBitVec_sub,
+    Labels.label!_of_label? (label?_eq_some_addrOf (p := p7) (lbl := "end") rfl),
+    Labels.label!_of_label? (label?_eq_some_addrOf (p := p7) (lbl := "start") rfl)]
 
 -- The same run under `fakeLayout`, where the nops take 5 + 3 bytes. The eval plays the loader: it
 -- stores the word's value at `size`.
@@ -326,9 +334,9 @@ theorem p7_correct [layout : Layout] (s₀ : MachineData) (R : DataMem → Prop)
 #eval
   let exe := p7.fakeLayout
   let := exe.labels
-  let word : Int64 := label "end" - label "start"
-  let data : MachineData := { dmem := Mem.storeInt {} (label "size").toBitVec 4 word.toInt }
-  (Executable.eval exe {data, pc := label "start"} (fun st => st.pc = label "done")).bind
+  let word : Int64 := label! "end" - label! "start"
+  let data : MachineData := { dmem := Mem.storeInt {} (label! "size").toBitVec 4 word.toInt }
+  (Executable.eval exe {data, pc := label! "start"} (fun st => st.pc = label! "done")).bind
     (fun s => .ok s.1.regs.rax)
 
 -- def bigp := parseFile("./ecc-secp521r1-modp.S")
@@ -336,22 +344,11 @@ theorem p7_correct [layout : Layout] (s₀ : MachineData) (R : DataMem → Prop)
 /- set_option maxRecDepth 4000 -/
 /- set_option maxHeartbeats 2000000 -/
 
--- example [layout : Layout] s
+-- example [layout : WellFormedLayout bigp] s
 --   (hAlign: s.regs.rsp % 8 = 0)
 --   (hContains: forall x, x ∈ s.dmem)
--- : straightlineStep (layout bigp) ⟨s, layout.start⟩ (fun s => s.1.regs.rax = 0) := by
---   -- Refine the state to make registers apparent -- note that `cases` consumes
---   -- the hypothesis, and substitutes it, so we make a copy of it to have a
---   -- refined state in the hypotheses, not the goal.
---   let ss := s
---   change (straightlineStep _ (ss, _) _)
---   cases s with | mk regs flags mem =>
---   cases regs with | mk rax =>
---   -- Rewrite the program to make layout, addresses, etc. apparent
---   delta bigp
---   dsimp only [straightlineStep,Executable.straightline]
---   rw [Executable.directivesFromStart]
---   simp [List.mapIdx,List.mapIdx.go]
+-- : Eventually (step1 bigp.toExecutable) (fun s => s.1.regs.rax = 0) ⟨s, layout.start⟩ := by
+--   kprologue bigp with s
 --   sym =>
 --   kstep
 --   done
@@ -367,17 +364,17 @@ def move_2_regs_to_heap := ⸨prog|
     movq 8(%rdi), %r13
 ⸩
 
-theorem move_2_regs_to_heap_correct [layout : Layout] (s₀ : MachineData)
-  (v1 v2 : UInt64)
-  (R : DataMem → Prop)
-  (h_mem : s₀.dmem =⋆ Eq (v1.At s₀.regs.rdi.toBitVec) ⋆ Eq (v2.At (s₀.regs.rdi.toBitVec + 8#64)) ⋆ R)
-  : Eventually (straightlineStep (layout move_2_regs_to_heap))
+theorem move_2_regs_to_heap_correct [layout : WellFormedLayout move_2_regs_to_heap]
+    (s₀ : MachineData) (v1 v2 : UInt64) (R : DataMem → Prop)
+    (h_mem : s₀.dmem =⋆ Eq (v1.At s₀.regs.rdi.toBitVec) ⋆
+      Eq (v2.At (s₀.regs.rdi.toBitVec + 8#64)) ⋆ R) :
+    Eventually (step1 move_2_regs_to_heap.toExecutable)
       (fun s' =>
+        s'.pc = move_2_regs_to_heap.toExecutable.addrOf move_2_regs_to_heap.length ∧
         s'.1.regs.r12 = s₀.regs.rax ∧
         s'.1.regs.r13 = s₀.regs.rcx ∧
         s'.1.regs.rdi = s₀.regs.rdi)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue move_2_regs_to_heap with s₀
 
   have h_bs1 : v1.toBytes.length = 8 := UInt64.toBytes_length v1
@@ -408,7 +405,7 @@ theorem move_2_regs_to_heap_correct [layout : Layout] (s₀ : MachineData)
   tactic =>
   apply Eventually.done
   rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, BitVec.ofInt_ofBytes_toBytes 64 8 rfl]
-  exact ⟨rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 def sib_example := ⸨prog|
     movq $42, %rax
@@ -418,13 +415,12 @@ def sib_example := ⸨prog|
 
 -- FIXME: I had to replace `s₀.regs.r15.toBitVec * 8#64` with `BitVec.ofInt 64
 -- (s₀.regs.r15.toBitVec.toInt * 8)` to make the example go through. Why?
-theorem sib_example_correct [layout : Layout] (s₀ : MachineData)
+theorem sib_example_correct [layout : WellFormedLayout sib_example] (s₀ : MachineData)
     (v : UInt64) (R : DataMem → Prop)
     (h_mem : s₀.dmem =⋆ Eq (v.At (s₀.regs.rdi.toBitVec + BitVec.ofInt 64 (s₀.regs.r15.toBitVec.toInt * 8))) ⋆ R) :
-    Eventually (straightlineStep (layout sib_example))
-      (fun s' => s'.1.regs.rax = 42)
+    Eventually (step1 sib_example.toExecutable)
+      (fun s' => s'.pc = sib_example.toExecutable.addrOf sib_example.length ∧ s'.1.regs.rax = 42)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue sib_example with s₀
   have h_bs : v.toBytes.length = 8 := UInt64.toBytes_length v
   simp at h_mem
@@ -438,8 +434,7 @@ theorem sib_example_correct [layout : Layout] (s₀ : MachineData)
   case h_len => exact by decide
   kstep
   tactic =>
-  apply Eventually.done
-  rfl
+  exact .done _ ⟨rfl, rfl⟩
 
 def alu_mem_example := ⸨prog|
     movq $42, %rax
@@ -447,13 +442,13 @@ def alu_mem_example := ⸨prog|
     movq $100, %rcx
     addq 136(%rdx), %rcx⸩
 
-theorem alu_mem_example_correct [layout : Layout] (s₀ : MachineData)
+theorem alu_mem_example_correct [layout : WellFormedLayout alu_mem_example] (s₀ : MachineData)
     (v : UInt64) (R : DataMem → Prop)
     (h_mem : s₀.dmem =⋆ Eq (v.At (s₀.regs.rdx.toBitVec + 136#64)) ⋆ R) :
-    Eventually (straightlineStep (layout alu_mem_example))
-      (fun s' => s'.1.regs.rcx = 142)
+    Eventually (step1 alu_mem_example.toExecutable)
+      (fun s' => s'.pc = alu_mem_example.toExecutable.addrOf alu_mem_example.length ∧
+        s'.1.regs.rcx = 142)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue alu_mem_example with s₀
   have h_bs : v.toBytes.length = 8 := UInt64.toBytes_length v
   have h_mem1 := Mem.storeInt_sep (rdx.toBitVec + 136#64) 8 v.toBytes R mem ⟨h_mem, h_bs⟩ 42
@@ -466,7 +461,7 @@ theorem alu_mem_example_correct [layout : Layout] (s₀ : MachineData)
   case h_len => exact Int.toBytes_length 8 _
   kstep
   tactic =>
-  apply Eventually.done
+  refine .done _ ⟨rfl, ?_⟩
   dsimp [UInt64.toBitVec]
   change (100 : UInt64) + { toBitVec := BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 (42#64).toInt)) } = (142 : UInt64)
   rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl]
@@ -483,14 +478,15 @@ def dynamic_stack_example := ⸨prog|
     movq %rbp, %rsp
     movq -8(%rsp), %rbx⸩
 
-theorem dynamic_stack_example_correct [layout : Layout] (s₀ : MachineData)
+theorem dynamic_stack_example_correct [layout : WellFormedLayout dynamic_stack_example]
+    (s₀ : MachineData)
     (stack : List UInt8) (lstack : stack.length = 1024) R
     (h : s₀.regs.r9.toNat + s₀.regs.r15.toNat < 125)
     (h_mem : s₀.dmem =⋆ Eq (stack.At (s₀.regs.rsp.toBitVec - 1024)) ⋆ R) :
-    Eventually (straightlineStep (layout dynamic_stack_example))
-      (fun s' => s'.1.regs.rax = 42 ∧ s'.1.regs.rbx = 99 ∧ s'.1.regs.rsp = s₀.regs.rsp)
+    Eventually (step1 dynamic_stack_example.toExecutable)
+      (fun s' => s'.pc = dynamic_stack_example.toExecutable.addrOf dynamic_stack_example.length ∧
+        s'.1.regs.rax = 42 ∧ s'.1.regs.rbx = 99 ∧ s'.1.regs.rsp = s₀.regs.rsp)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue dynamic_stack_example with s₀
   have h_bs : stack.length = 1024 := lstack
   have h_take_drop : stack = stack.take 1016 ++ stack.drop 1016 := by exact (List.take_append_drop 1016 stack).symm

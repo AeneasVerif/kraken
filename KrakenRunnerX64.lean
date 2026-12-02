@@ -6,7 +6,7 @@ KrakenRunnerX64 - Run assembly instructions through Kraken Semantics and obtain 
 At this point this expects a file only containing a list of assembly instructions, no data block or similar.
 
 Usage: krakenrunner_x64 <assembly.S>
-       krakenrunner_x64 --generate <seed> <count> <length>  (random sequences that Kraken deems deterministic)
+       krakenrunner_x64 --generate < request.json         (random sequences that Kraken deems deterministic)
        krakenrunner_x64 --batch < sequences.json              (predict final states for a JSON array of sequences)
 
 Arguments:
@@ -72,14 +72,18 @@ def summarize (s : MachineData) : StateSummary :=
 def stackLocation : UInt64 := 0x7ffecafee200
 def initData : MachineData := {regs := {rsp := stackLocation}, dmem := initStack stackLocation}
 
-def finishCriterion (p : Program) (s : MachineState) : Bool :=
-  s.pc = p.fakeLayout.labels.label _end
-
 def runKraken (asmCode : String)
-    : Except String MachineState := do
-  let prog ← Kraken.X64.Parser.parse (_start ++ ":" ++ asmCode ++ "\n" ++ _end ++ ":")
-  let initState : MachineState := ⟨initData, prog.fakeLayout.labels.label _start⟩
-  prog.fakeLayout.eval initState (finishCriterion prog)
+    : IO (Except String MachineState) := do
+  try
+    let prog ← Kraken.X64.Parser.parse (_start ++ ":" ++ asmCode ++ "\n" ++ _end ++ ":")
+    let exe := prog.fakeLayout
+    let some start := exe.labels.label? _start
+      | return .error s!"Missing start label {_start}"
+    let endPc := exe.labels.label? _end
+    let initState : MachineState := ⟨initData, start⟩
+    return exe.eval initState (fun s => some s.pc == endPc)
+  catch e =>
+    return .error e.toString
 
 /-! ## Fuzzer instantiation -/
 
@@ -107,6 +111,8 @@ instance : Gen AddrIndex := ⟨gen_ctors% AddrIndex⟩
 
 -- No nop lengths or alignments; other control flow is rejected by `stepDeterministic`.
 instance : Gen Nat := ⟨failure⟩
+-- A string instruction whose pointers leave the stack mapping faults, and the candidate is dropped.
+instance : Gen Bool := ⟨pick #[true, false]⟩
 instance : Gen Int64 := ⟨genInt64 #[3, 8, 16, 32, 64]⟩
 -- Code addresses differ between Kraken's layout and the hardware binary, so no labels, nor
 -- `before/after_current_instruction`, nor rip-relative addressing.
@@ -131,8 +137,13 @@ instance {w} : Gen (Operation w) := ⟨gen_ctors% Operation⟩
 instance {w} : Gen (AvxOperation w) := ⟨gen_ctors% AvxOperation⟩
 instance : Gen Instr := ⟨gen_ctors% Instr⟩
 
--- Loads a random 64-bit value into a register other than rsp.
+-- Loads a random 64-bit value into a register other than rsp, or sets up a string instruction.
 def genSeed : GenM String := do
+  -- A pointer into the stack mapping, far enough from both ends for a short string, or a small count.
+  match ← nextNat 4 with
+  | 0 => return s!"leaq -{100 + (← nextNat 600)}(%rsp), %{← pick #["rsi", "rdi"]}"
+  | 1 => return s!"movq ${← nextNat 12}, %rcx"
+  | _ => pure ()
   let r ← gen; guard (r != Reg64.rsp)
   let r := Kraken.X64.ATT.reg (.low r .W64)
   let movabs := s!"movabsq ${← nextNat (2 ^ 64)}, {r}"
@@ -148,7 +159,8 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
   getStatus := (·.status)
   setStatus s status := { s with status }
   parseSteps asmCode := do
-    let exe := (← (Kraken.X64.Parser.parse asmCode).toOption).fakeLayout
+    let .ok prog ← (Kraken.X64.Parser.parse asmCode).toBaseIO | failure
+    let exe := prog.fakeLayout
     let := exe.labels
     return exe.withAddresses.map fun d : Kraken.Addressable Directive =>
       { d with directive := fun s p h => evalEffects h false (d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")) }
@@ -165,7 +177,7 @@ public def main (args : List String) : IO UInt32 := do
 
   let asmCode ← IO.FS.readFile args[0]!
 
-  match runKraken asmCode with
+  match ← runKraken asmCode with
   | .ok {data, ..} =>
       IO.println (toJson (summarize data)).compress
       return 0
