@@ -61,7 +61,7 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut idx_u : Nat}
     {hp wl_d wu_d : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {wv_d ws_d wso_d : List (BitVec 32)} {R : Mem 64 → Prop} {ml_d : Mem 64}
-    {f0 f1 : BitVec 32} {Jw : Cont []}
+    {f0 f1 cref : BitVec 32} {Jw : Cont []}
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
     (hok : OtfsBinOk h vs) (hiu_cut : idx_u < cut)
     (hf0_lt : f0.toNat < 2 * h.cur_vars.toNat) (hf1_lt : f1.toNat < 2 * h.cur_vars.toNat)
@@ -73,6 +73,9 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
     (hwso_d : wso_d.length = 2 * h.max_vars.toNat)
     (hw_d : DeduceCutCoreInvW F0 F_cur cut ((h.set_wlen wl_d).set_wusable wu_d)
       { vs with watch_vec := wv_d, watch_stk := ws_d, wsort := wso_d })
+    (hlp_d : SparseWatchLargePairs0 h vs →
+      SparseWatchLargePairs0 ((h.set_wlen wl_d).set_wusable wu_d)
+        { vs with watch_vec := wv_d, watch_stk := ws_d, wsort := wso_d })
     (hm_d :
       let h_d := (h.set_wlen wl_d).set_wusable wu_d
       let vs_d := { vs with watch_vec := wv_d, watch_stk := ws_d, wsort := wso_d }
@@ -84,6 +87,7 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
         wl2.toNat ≤ h.wcap.toNat ∧ wv2.length = 4 * h.max_vars.toNat ∧
         ws2.length = h.wcap.toNat ∧ wso2.length = 2 * h.max_vars.toNat ∧
         DeduceCutCoreInvW F0 F_cur cut h2 vs2 ∧
+        (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h2 vs2) ∧
         (Eq (h2.At hp) ⋆ ArrSet h2 otfsBinArrs vs2 ⋆ R) ml) →
       Jw xs ml)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (arena' wvec' wstk' wsort' : List (BitVec 32))
@@ -92,7 +96,10 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
                             watch_stk := wstk', wsort := wsort' }
       OtfsBinHdrPres h h' → OtfsBinOk h' vs' →
       DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
+      (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h' vs') →
       arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+      (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
+        arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →
       (ok = true → h'.confl_type = 1#64 ∧ DeduceConflictOkCut F_cur idx_u h' vs') →
       (Eq (h'.At hp) ⋆ ArrSet h' otfsBinArrs vs' ⋆ R) m'' → Q (ok, ()) m'') :
     wp Γ Q X
@@ -119,13 +126,15 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       wl_o.toNat ≤ h.wcap.toNat ∧ wv_o.length = 4 * h.max_vars.toNat ∧
       ws_o.length = h.wcap.toNat ∧ wso_o.length = 2 * h.max_vars.toNat ∧
       DeduceCutCoreInvW F0 F_cur cut h_o vs_o ∧
+      (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h_o vs_o) ∧
       (Eq (h_o.At hp) ⋆ ArrSet h_o otfsBinArrs vs_o ⋆ R) ml_o)
-    (fun _ ⟨⟩ ml_o ⟨wl_o, wu_o, wv_o, ws_o, wso_o, hwl_o, hwv_o, hws_o, hwso_o, hw_o, hm_o⟩ => by
+    (fun _ ⟨⟩ ml_o ⟨wl_o, wu_o, wv_o, ws_o, wso_o, hwl_o, hwv_o, hws_o, hwso_o, hw_o, hlp_o,
+        hm_o⟩ => by
       rw [Blocks.get_here]
       sym =>
         fsteps_nogrp
         ftactic =>
-          refine otfsBin_oom_exit hiu_cut hwl_o hwv_o hws_o hwso_o hok hw_o ?_ hQ
+          refine otfsBin_oom_exit hiu_cut hwl_o hwv_o hws_o hwso_o hok hw_o hlp_o ?_ hQ
           have hset_eq : ArrSet (((h.set_wlen wl_o).set_wusable wu_o).set_oom 1#64) otfsBinArrs
               { vs with watch_vec := wv_o, watch_stk := ws_o, wsort := wso_o } =
               ArrSet ((h.set_wlen wl_o).set_wusable wu_o) otfsBinArrs
@@ -149,6 +158,8 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
   let vs1 := { vs_d with watch_vec := wv1, watch_stk := ws1, wsort := wso1 }
   have hw1 := otfsBin_push_witness (wu' := wu1) hw_d
     (by cases h; exact hf0_lt) (by cases h; exact hf1_lt) hb0_p hent_f hpost1
+  have hlp1 : SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h1 vs1 := fun hlp =>
+    otfsBin_push_large0 hw_d (by cases h; exact hf0_lt) hb0_p.2.1 hpost1 (hlp_d hlp)
   rcases hpost1 with ⟨hwl1, hwv1, hws1, hwso1, _, _, _, _⟩
   have h1_mv : h1.max_vars = h.max_vars := by cases h; rfl
   have h1_wc : h1.wcap = h.wcap := by cases h; rfl
@@ -171,6 +182,8 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
         let vs2 := { vs1 with watch_vec := wv2, watch_stk := ws2, wsort := wso2 }
         have hw2 := otfsBin_push_witness (wu' := wu2) hw1
           (by rw [h1_cv]; exact hf1_lt) (by rw [h1_cv]; exact hf0_lt) hb1_p hent_sym hpost2
+        have hlp2 : SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h2 vs2 := fun hlp =>
+          otfsBin_push_large0 hw1 (by rw [h1_cv]; exact hf1_lt) hb1_p.2.1 hpost2 (hlp1 hlp)
         rcases hpost2 with ⟨hwl2, hwv2, hws2, hwso2, _, _, _, _⟩
         have h2_eq : (h.set_wlen wl2).set_wusable wu2 = h2 := by cases h; rfl
         dsimp only [Arg.val] at hm2
@@ -186,8 +199,12 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
                 deduceCutCoreInvW_with_hdr hw2 (by cases h; rfl) (by cases h; rfl)
                   (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
                   (by cases h; rfl)
+              have hlp2_nb : SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h2_nb
+                  { vs with watch_vec := wv2, watch_stk := ws2, wsort := wso2 } := fun hlp =>
+                SparseWatchLargePairs0.congr (by cases h; rfl) (by cases h; rfl)
+                  (by cases h; rfl) rfl rfl rfl (hlp2 hlp)
               refine ⟨wl2, wu2, h.num_binary + 1#64, wv2, ws2, wso2,
-                (by cases h; exact hwl2), hwv2, hws2, hwso2, hw2_nb, ?_⟩
+                (by cases h; exact hwl2), hwv2, hws2, hwso2, hw2_nb, hlp2_nb, ?_⟩
               rw [otfsBin_carve_defrag]
               have hnb_a : h2_nb.arena = h.arena ∧ h2_nb.level = h.level := by
                 cases h; exact ⟨rfl, rfl⟩
@@ -207,7 +224,7 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
             fsteps_nogrp
             ftactic =>
               refine ⟨wl2, wu2, wv2, ws2, wso2, (by cases h; exact hwl2), hwv2, hws2,
-                hwso2, h2_eq.symm ▸ hw2, ?_⟩
+                hwso2, h2_eq.symm ▸ hw2, h2_eq.symm ▸ hlp2, ?_⟩
               rw [otfsBin_carve_defrag, h2_eq]
               have h2_a : h2.arena = h.arena ∧ h2.level = h.level := by cases h; exact ⟨rfl, rfl⟩
               rw [h2_a.1, h2_a.2]
@@ -218,7 +235,7 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       fsteps_nogrp
       ftactic =>
         refine ⟨wl1, wu1, wv1, ws1, wso1, (by cases h; exact hwl1), hwv1, hws1, hwso1,
-          h1_eq.symm ▸ hw1, ?_⟩
+          h1_eq.symm ▸ hw1, h1_eq.symm ▸ hlp1, ?_⟩
         rw [otfsBin_carve_defrag, h1_eq]
         have h1_a : h1.arena = h.arena ∧ h1.level = h.level := by cases h; exact ⟨rfl, rfl⟩
         rw [h1_a.1, h1_a.2]

@@ -72,10 +72,17 @@ private theorem removeBinaryWatch_noop {h : FullHdr} {lit : BitVec 32} {vs : Arr
           vs.watch_vec vs.watch_stk →
         ModeWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat h'.dense_mode ar
           wvec' wstk') →
+      (∀ F_cur alen ar,
+        WatchSliceOk F_cur h.cur_vars.toNat alen ar vs.watch_stk lit.toNat
+          (watchOff vs.watch_vec lit.toNat) (watchSize vs.watch_vec lit.toNat) →
+        (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat)
+          (watchSize wvec' lit.toNat)).Sublist
+          (Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec lit.toNat)
+            (watchSize vs.watch_vec lit.toNat))) →
       (Eq (h'.toBytes.At hp) ⋆ ArrSet h' watchBaseArrs vs' ⋆ R) m' →
       Q PUnit.unit m') :
     Q PUnit.unit m := by
-  refine hQ vs.watch_vec vs.watch_stk h.wusable m ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine hQ vs.watch_vec vs.watch_stk h.wusable m ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · exact wt_arrLensOk_congr_hdr (by rfl)
       (wt_arrLensOk_set (wt_arrLensOk_set hlen
         (wt_arrLensOk_get hlen (a := .watch_vec) (by decide)))
@@ -87,6 +94,7 @@ private theorem removeBinaryWatch_noop {h : FullHdr} {lit : BitVec 32} {vs : Arr
   · intro _ _ _ hs; exact hs
   · intro hlay; exact hlay
   · intro _ _ _ hmw; exact hmw
+  · intro _ _ _ _; exact .refl _
   · have hself : h.set_wusable h.wusable = h := by cases h; rfl
     rw [hself, wt_arrSet_watchBaseArrs]
     have h1 : ((vs.set .watch_vec vs.watch_vec).set .watch_stk vs.watch_stk).watch_vec =
@@ -154,6 +162,13 @@ private theorem removeBinaryWatch_finish {h : FullHdr} {lit : BitVec 32} {vs : A
           vs.watch_vec vs.watch_stk →
         ModeWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat h'.dense_mode ar
           wvec' wstk') →
+      (∀ F_cur alen ar,
+        WatchSliceOk F_cur h.cur_vars.toNat alen ar vs.watch_stk lit.toNat
+          (watchOff vs.watch_vec lit.toNat) (watchSize vs.watch_vec lit.toNat) →
+        (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat)
+          (watchSize wvec' lit.toNat)).Sublist
+          (Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec lit.toNat)
+            (watchSize vs.watch_vec lit.toNat))) →
       (Eq (h'.toBytes.At hp) ⋆ ArrSet h' watchBaseArrs vs' ⋆ R) m' →
       Q PUnit.unit m') :
     Q PUnit.unit m' := by
@@ -187,7 +202,7 @@ private theorem removeBinaryWatch_finish {h : FullHdr} {lit : BitVec 32} {vs : A
       exact hlay.no_sentinel lit.toNat hlit idx (by omega)
     · rw [hsh _ (by omega) (by omega)]
       exact hlay.no_sentinel lit.toNat hlit (idx + 1) (by omega)
-  refine hQ wvec' wstk' wu' m' ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine hQ wvec' wstk' wu' m' ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · exact wt_arrLensOk_congr_hdr (by rfl)
       (wt_arrLensOk_set (wt_arrLensOk_set hlen hwvec_len') hwstk_len')
   · intro _; exact ⟨hoff_self, by rw [hsz_self]; omega⟩
@@ -208,6 +223,9 @@ private theorem removeBinaryWatch_finish {h : FullHdr} {lit : BitVec 32} {vs : A
       (fun _ _ _ hs => watchSliceOk_erase1 hq0_ge hq0_lt hw0 hw0_bin hpre hsh hs)
       (fun _ _ _ hds => denseWatchSliceOk_erase1 hq0_ge hq0_lt hw0 hw0_bin hpre hsh hds)
       hmw
+  · intro F_cur alen ar hs
+    rw [hoff_self, hsz_self, arenaWatchLargePairs_erase1 hq0_ge hq0_lt hw0 hw0_bin hpre hsh hs]
+    exact .refl _
   · rw [wt_arrSet_watchBaseArrs]
     have h1 : (h.set_wusable wu').watch_vec = h.watch_vec := rfl
     have h2 : (h.set_wusable wu').watch_stk = h.watch_stk := rfl

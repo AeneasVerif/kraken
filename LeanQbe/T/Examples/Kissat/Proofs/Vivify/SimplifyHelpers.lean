@@ -608,13 +608,15 @@ public theorem viv_cw_update_arena_watches {F0 : CNF Nat} {F_cur : List (List Na
       arenaClauseGarb vs'.arena r = arenaClauseGarb vs.arena r)
     (ha' : ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena)
     (hwat' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
-      h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk) :
+      h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk)
+    (hsrch' : arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena) :
     CoreWitnessInv F0 F_cur h' vs' := by
   refine
     { ext_sound := by rw [hcv]; exact hcw.ext_sound
       inconsistent_sound := hinc
       arena := ha'
       watches := hwat'
+      srch_ok := hsrch'
       cur_level_le := by rw [hcl, hte]; exact hcw.cur_level_le
       trail_lits_lt := by rw [hte, hcv, htr]; exact hcw.trail_lits_lt
       trail_vars_nodup := by rw [hte, htr]; exact hcw.trail_vars_nodup
@@ -703,7 +705,7 @@ public theorem viv_unwatch_one_wp {Γ : Env}
   · by_cases hdm : h.dense_mode = 0#64
     · simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw; exact hmw.layout
     · simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw; exact hmw.layout
-  · intro wus' wv' ws' m' _ _ hwv' hws' hlay' hmw_fn hm'
+  · intro wus' wv' ws' m' _ _ hwv' hws' hlay' hmw_fn _ _ hm'
     let h' := h.set_wusable wus'
     let vs' := { vs with watch_vec := wv', watch_stk := ws' }
     have hcfg : h.CfgEq h' := by rfl
@@ -1009,7 +1011,7 @@ public theorem viv_assign_unit_call_wp {Γ : Env}
       h'.dense_mode vs_au.arena vs_au.watch_vec vs_au.watch_stk := by
     rw [har_eq, hwv_eq, hws_eq]; exact hcw.watches
   have hcw' := Forward.coreWitnessInv_of_clauseTrailOk_lvl0 hok'.trail_ok hpost.cur_level_zero
-    har_inv hmw_inv
+    har_inv hmw_inv (har_eq ▸ hcw.srch_ok)
   have hm_m := viv_merge hsub has_nd (by decide) hcfg hpost.unowned_eq hm'
   exact hK ok h' vs_au m' hcfg hb' hlen' hcw' hpost.cur_level_zero rfl rfl rfl rfl rfl
     har_eq (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))

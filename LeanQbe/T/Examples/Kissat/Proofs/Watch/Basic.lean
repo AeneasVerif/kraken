@@ -568,4 +568,63 @@ public theorem binFlushSliceOk_step {F_cur : List (List Nat)} {cv : Nat}
   | @nonbin _ r' w0 hp hfl rest =>
     exact ⟨w0, by omega, hp, by simpa using rest, fun hne => absurd hfl hne⟩
 
+public theorem arenaWatchLargePairs_succ (wstk : List (BitVec 32)) (p rem : Nat) :
+    Spec.Arena.arenaWatchLargePairs wstk p (rem + 1) =
+      if (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+        match rem with
+        | 0 => []
+        | rem' + 1 =>
+          (wstk[p]?.getD 0#32, wstk[p + 1]?.getD 0#32) ::
+            Spec.Arena.arenaWatchLargePairs wstk (p + 2) rem'
+      else Spec.Arena.arenaWatchLargePairs wstk (p + 1) rem := by
+  cases rem <;> rfl
+
+public theorem arenaWatchLargePairs_congr_slice {w1 w2 : List (BitVec 32)} :
+    ∀ {rem p1 p2 : Nat}, (∀ j < rem, w1[p1 + j]? = w2[p2 + j]?) →
+      Spec.Arena.arenaWatchLargePairs w1 p1 rem =
+        Spec.Arena.arenaWatchLargePairs w2 p2 rem
+  | 0, _, _, _ => rfl
+  | r + 1, p1, p2, heq => by
+    have h0 : w1[p1]?.getD 0#32 = w2[p2]?.getD 0#32 := by
+      have := heq 0 (by omega); simp only [Nat.add_zero] at this; rw [this]
+    rw [arenaWatchLargePairs_succ, arenaWatchLargePairs_succ, h0]
+    by_cases hfl : (w2[p2]?.getD 0#32 &&& 0x80000000#32) = 0#32
+    · simp only [hfl, ↓reduceIte]; cases r with
+      | zero => rfl
+      | succ r' =>
+        dsimp only; rw [show w1[p1 + 1]?.getD 0#32 = w2[p2 + 1]?.getD 0#32 by rw [heq 1 (by omega)]]
+        congr 1; exact arenaWatchLargePairs_congr_slice fun j hj => by
+          simpa [Nat.add_assoc, Nat.add_comm 2 j] using heq (j + 2) (by omega)
+    · simp only [hfl, ↓reduceIte]
+      exact arenaWatchLargePairs_congr_slice fun j hj => by
+        simpa [Nat.add_assoc, Nat.add_comm 1 j] using heq (j + 1) (by omega)
+
+public theorem arenaWatchLargePairs_append_slice {F_cur : List (List Nat)} {cv al : Nat}
+    {ar wstk : List (BitVec 32)} {lit p n1 : Nat} (n2 : Nat)
+    (h1 : WatchSliceOk F_cur cv al ar wstk lit p n1) :
+    Spec.Arena.arenaWatchLargePairs wstk p (n1 + n2) =
+      Spec.Arena.arenaWatchLargePairs wstk p n1 ++
+        Spec.Arena.arenaWatchLargePairs wstk (p + n1) n2 := by
+  induction h1 with
+  | empty => simp [Spec.Arena.arenaWatchLargePairs]
+  | @bin p rem w0 hp hflag _ _ _ _ ih =>
+    have h1' : Spec.Arena.arenaWatchLargePairs wstk p (rem + 1 + n2) =
+        Spec.Arena.arenaWatchLargePairs wstk (p + 1) (rem + n2) := by
+      rw [show rem + 1 + n2 = (rem + n2) + 1 by omega, arenaWatchLargePairs_succ]
+      simp only [hp, Option.getD_some, hflag, ↓reduceIte]
+    have h2' : Spec.Arena.arenaWatchLargePairs wstk p (rem + 1) =
+        Spec.Arena.arenaWatchLargePairs wstk (p + 1) rem := by
+      rw [arenaWatchLargePairs_succ]; simp only [hp, Option.getD_some, hflag, ↓reduceIte]
+    rw [h1', h2', show p + (rem + 1) = p + 1 + rem by omega]; exact ih
+  | @large p rem w0 cr hp0 hp1 hflag _ _ _ ih =>
+    have h1' : Spec.Arena.arenaWatchLargePairs wstk p (rem + 2 + n2) =
+        (w0, cr) :: Spec.Arena.arenaWatchLargePairs wstk (p + 2) (rem + n2) := by
+      rw [show rem + 2 + n2 = (rem + n2 + 1) + 1 by omega, arenaWatchLargePairs_succ]
+      simp [hp0, hp1, hflag]
+    have h2' : Spec.Arena.arenaWatchLargePairs wstk p (rem + 2) =
+        (w0, cr) :: Spec.Arena.arenaWatchLargePairs wstk (p + 2) rem := by
+      rw [show rem + 2 = (rem + 1) + 1 by omega, arenaWatchLargePairs_succ]
+      simp [hp0, hp1, hflag]
+    rw [h1', h2', show p + (rem + 2) = p + 2 + rem by omega, List.cons_append, ih]
+
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

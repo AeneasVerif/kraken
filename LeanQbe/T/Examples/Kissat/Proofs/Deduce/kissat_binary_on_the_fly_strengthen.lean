@@ -69,7 +69,10 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
   have hpres_self : OtfsBinHdrPres h h := ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hret_same : Q (false, ()) m :=
     hQ false h vs.arena vs.watch_vec vs.watch_stk vs.wsort m hpres_self hok
-      (deduceCutCoreInvW_shrink_cut hw (Nat.le_of_lt hiu_cut)) rfl (fun hc => by cases hc) hm
+      (deduceCutCoreInvW_shrink_cut hw (Nat.le_of_lt hiu_cut)) rfl (fun hlp => hlp)
+      (fun _ _ _ => rfl) (fun hc => by cases hc) hm
+  let hQ_h := fun ok h' ar' wv' ws' wso' m' hp' hok' hw' hlp' href' hng' hc' hm' =>
+    hQ ok h' ar' wv' ws' wso' m' hp' hok' hw' href' hlp' hng' hc' hm'
   have hcr2_z : (cref.setWidth 64 + 2#64).toNat = cref.toNat + 2 := by
     rw [BitVec.toNat_add, bv32_setWidth64_toNat cref, show (2#64 : BitVec 64).toNat = 2 from rfl,
       Nat.mod_eq_of_lt (by omega)]
@@ -179,20 +182,23 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
                                         ws2.length = h.wcap.toNat ∧
                                         wso2.length = 2 * h.max_vars.toNat ∧
                                         DeduceCutCoreInvW F0 F_cur cut h2 vs2 ∧
+                                        (SparseWatchLargePairs0 h vs →
+                                          SparseWatchLargePairs0 h2 vs2) ∧
                                         (Eq (h2.At hp) ⋆ ArrSet h2 otfsBinArrs vs2 ⋆ R) ml) ?_ ?_
                                   · rintro _ ⟨⟩ ml ⟨wl2, wu2, nb2, wv2, ws2, wso2, hwl2, hwv2, hws2,
-                                      hwso2, hw2, hm2⟩
+                                      hwso2, hw2, hlp2, hm2⟩
                                     rw [Blocks.get_here]
                                     exact otfsBin_tail_wp hNext hUnw hok hw hcref hng hiu_cut hiu_te
                                       ht_u hr_u hlev_u hf0_m hf1_m hf0_u hf1_u hf0_lt hf1_lt hent_f
-                                      hwl2 hwv2 hws2 hwso2 hw2 hm2 hQ
+                                      hwl2 hwv2 hws2 hwso2 hw2 hlp2 hm2 hQ_h
                                   · intro Jw hJw
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
                                           exact ⟨h.wlen, h.wusable, h.num_binary, vs.watch_vec,
                                             vs.watch_stk, vs.wsort, hwl_le, hwvec_len, hwstk_len,
-                                            hok.wsort_len, hw, by rw [otfsBin_arrSet_eq]; exact hm⟩
+                                            hok.wsort_len, hw, fun hlp => hlp,
+                                            by rw [otfsBin_arrSet_eq]; exact hm⟩
                                       · ftactic =>
                                           refine wp_join_group (ts := []) (fun () ml_d =>
                                             ∃ (wl_d wu_d : BitVec 64)
@@ -204,10 +210,12 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
                                               ws_d.length = h.wcap.toNat ∧
                                               wso_d.length = 2 * h.max_vars.toNat ∧
                                               DeduceCutCoreInvW F0 F_cur cut h_d vs_d ∧
+                                              (SparseWatchLargePairs0 h vs →
+                                                SparseWatchLargePairs0 h_d vs_d) ∧
                                               (Eq (h_d.At hp) ⋆ ArrSet h_d otfsBinArrs vs_d ⋆
                                                 R) ml_d) ?_ ?_
                                           · rintro _ ⟨⟩ ml_d ⟨wl_d, wu_d, wv_d, ws_d, wso_d,
-                                              hwl_d, hwv_d, hws_d, hwso_d, hw_d, hm_d⟩
+                                              hwl_d, hwv_d, hws_d, hwso_d, hw_d, hlp_d, hm_d⟩
                                             rw [Blocks.get_here]
                                             sym =>
                                               fsteps_nogrp
@@ -215,7 +223,7 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
                                                 dsimp only
                                                 have hwp := otfsBin_push_bin_pair_wp (X := X) hPush
                                                   hok hiu_cut hf0_lt hf1_lt hf0_31 hf1_31 hent_f
-                                                  hwl_d hwv_d hws_d hwso_d hw_d hm_d hJw hQ
+                                                  hwl_d hwv_d hws_d hwso_d hw_d hlp_d hm_d hJw hQ_h
                                                 dsimp only [otfsBin_push_bin_pair_expr, pwLitMask,
                                                   pwBinFlag] at hwp
                                                 exact hwp
@@ -223,9 +231,9 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
                                             exact otfsBin_wstack_ensure2_ret_false_wp hDefrag hok hw
                                               (by rw [otfsBin_arrSet_eq]; exact hm)
                                               (fun wl_i wu_i wv_i ws_i wso_i ml_o hwl_i hwv_i hws_i
-                                                  hwso_i hw_i hm_o =>
+                                                  hwso_i hw_i hlp_i hm_o =>
                                                 otfsBin_oom_exit hiu_cut hwl_i hwv_i hws_i hwso_i
-                                                  hok hw_i hm_o hQ)
+                                                  hok hw_i hlp_i hm_o hQ_h)
                                               hJd
                             · intro Jb hJb
                               dsimp only

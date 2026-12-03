@@ -64,6 +64,13 @@ outside `watch_stk` entries, `WatchSliceOk`, `DenseWatchSliceOk`, `WatchStackLay
             vs.watch_vec vs.watch_stk →
           ModeWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat h'.dense_mode ar
             wvec' wstk') →
+        (∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+          WatchSliceOk F_cur h.cur_vars.toNat alen ar vs.watch_stk lit.toNat
+            (watchOff vs.watch_vec lit.toNat) (watchSize vs.watch_vec lit.toNat) →
+          (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat)
+            (watchSize wvec' lit.toNat)).Sublist
+            (Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec lit.toNat)
+              (watchSize vs.watch_vec lit.toNat))) →
         (Eq (h'.At hp) ⋆ ArrSet h' watchBaseArrs vs' ⋆ R) m' →
         Q () m'
 

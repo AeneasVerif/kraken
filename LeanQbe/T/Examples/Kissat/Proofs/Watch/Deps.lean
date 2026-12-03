@@ -103,7 +103,7 @@ public theorem removeBinaryWatchSpec_to_delBin :
       sep_comm (arrAtom h .flags vs)] using hm
   · intro wvec' wstk' wu' m'
     dsimp only
-    intro hlen' _ _ _ _ _ hlay_fn hmode_fn hm'
+    intro hlen' _ _ _ _ _ hlay_fn hmode_fn _ hm'
     have h_cfg : h.CfgEq (h.set_wusable wu') := rfl
     have hlen_c := wt_arrLensOk_congr_hdr h_cfg hlen
     have hlen_full : ArrLensOk (h.set_wusable wu') deleteBinaryArrs

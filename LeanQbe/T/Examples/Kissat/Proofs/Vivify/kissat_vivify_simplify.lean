@@ -734,12 +734,19 @@ private theorem viv_simplify_nsz1_prep_wp {Γ : Env}
       have hsz_le : 1 ≤ arenaClauseSize vs2.arena cref.toNat := by
         have := hcw2.arena.refs_wf cref.toNat href2; omega
       exact Or.inr (by omega)))
+  have hsrch_g := viv_simplify_nsz1_or_2_srch hb2 hlen2 hcw2.arena
+    (by rw [har2, hal2]; exact hnd0) hcw2.srch_ok href2 harL_len
+    (by intro q hq; exact hout1 q (by
+      rcases hq with h | h; exact Or.inl h
+      have hsz_le : 1 ≤ arenaClauseSize vs2.arena cref.toNat := by
+        have := hcw2.arena.refs_wf cref.toNat href2; omega
+      exact Or.inr (by omega)))
   let ag' := h2.arena_garbage + 3#64 + BitVec.setWidth 64 old_sz_bv
   have h3_eq : ((h2.set_arena_garbage ag').set_num_irred
       h2.num_irred).set_num_redundant h2.num_redundant =
       h2.set_arena_garbage ag' := by cases h2; rfl
   have hcw_g := viv_simplify_nsz1_cw_garb (ag' := ag')
-    (ni := h2.num_irred) (nr := h2.num_redundant) hb2 hlen2 hcw2 hl2 hdm2 hmg_ar
+    (ni := h2.num_irred) (nr := h2.num_redundant) hb2 hlen2 hcw2 hl2 hdm2 hmg_ar hsrch_g
   rw [h3_eq] at hcw_g
   let h3 := h2.set_arena_garbage ag'
   let ar_g := arL.set cref.toNat (arenaHdr vs2.arena cref.toNat ||| 524288#32)
@@ -1023,7 +1030,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                       have hcw2 : CoreWitnessInv F0 F_cur h2 vs2 :=
                         Forward.coreWitnessInv_update_arena_watches_lvl0 (h' := h2) (vs' := vs2)
                           hcw0 hl0 rfl hl0 rfl (fun hinc => hcw0.inconsistent_sound hinc)
-                          rfl rfl rfl rfl rfl rfl hcw0.arena hmw2
+                          rfl rfl rfl rfl rfl rfl hcw0.arena hmw2 hcw0.srch_ok
                       exact viv_simplify_early_sat_wp (h0 := h0) (h2 := h2) (vs0 := vs0)
                         (vs2 := vs2) hb2 hlen2 hcw2 hnd0 hcfg2 hl0 hdm0 rfl rfl rfl rfl rfl
                         (fun _ ha => viv_arrVals_set_watches_ne vs0 wv2 ws2 ha)
@@ -1147,7 +1154,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                 have hcw2 : CoreWitnessInv F0 F_cur h2 vs2 :=
                   Forward.coreWitnessInv_update_arena_watches_lvl0 (h' := h2) (vs' := vs2)
                     hcw0 hl0 rfl hl0 rfl (fun hinc => hcw0.inconsistent_sound hinc)
-                    rfl rfl rfl rfl rfl rfl hcw0.arena hmw2
+                    rfl rfl rfl rfl rfl rfl hcw0.arena hmw2 hcw0.srch_ok
                 have hm2c := viv_simplify_carve_mem hm2
                 change (Eq (h2.At hp) ⋆ array (t := i32) h2.arena vs2.arena ⋆
                   array (t := i8) h2.values vs2.values ⋆

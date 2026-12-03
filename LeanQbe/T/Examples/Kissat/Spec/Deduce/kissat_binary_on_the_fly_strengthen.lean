@@ -50,6 +50,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
         OtfsBinHdrPres h h' → OtfsBinOk h' vs' →
         DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
         arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+        (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h' vs') →
+        (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
+          arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →
         (ok = true → h'.confl_type = 1#64 ∧ DeduceConflictOkCut F_cur idx_u h' vs') →
         (Eq (h'.At hp) ⋆ ArrSet h' otfsBinArrs vs' ⋆ R) m' → Q (ok, ()) m'
 

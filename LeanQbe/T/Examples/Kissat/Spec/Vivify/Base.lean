@@ -268,7 +268,8 @@ garb/size/lits, and all non-glue header bits
     (arenaHdr ar' r &&& 0x00400000#32) = (arenaHdr ar r &&& 0x00400000#32) ∧
     (arenaHdr ar' r &&& 0x00200000#32) = (arenaHdr ar r &&& 0x00200000#32) ∧
     (arenaHdr ar' r &&& 0x00800000#32) = (arenaHdr ar r &&& 0x00800000#32) ∧
-    (arenaHdr ar' r &&& 0x01000000#32) = (arenaHdr ar r &&& 0x01000000#32)
+    (arenaHdr ar' r &&& 0x01000000#32) = (arenaHdr ar r &&& 0x01000000#32) ∧
+    ar'[r + 1]?.getD 0#32 = ar[r + 1]?.getD 0#32
 
 /-- Arena preservation for `kissat_vivify_{clear_tier,collect}`: preserves `arenaClauseRefs`,
 clause garb/size/lits, and all non-`PH_VIV` header bits (`PH_SHRK`, `PH_RED`, `PH_RSN`, glue). -/
@@ -281,7 +282,8 @@ clause garb/size/lits, and all non-`PH_VIV` header bits (`PH_SHRK`, `PH_RED`, `P
     (arenaHdr ar' r &&& 0x00800000#32) = (arenaHdr ar r &&& 0x00800000#32) ∧
     (arenaHdr ar' r &&& 0x00400000#32) = (arenaHdr ar r &&& 0x00400000#32) ∧
     (arenaHdr ar' r &&& 0x00200000#32) = (arenaHdr ar r &&& 0x00200000#32) ∧
-    (arenaHdr ar' r &&& 0x0007FFFF#32) = (arenaHdr ar r &&& 0x0007FFFF#32)
+    (arenaHdr ar' r &&& 0x0007FFFF#32) = (arenaHdr ar r &&& 0x0007FFFF#32) ∧
+    ar'[r + 1]?.getD 0#32 = ar[r + 1]?.getD 0#32
 
 /-- Small-footprint trail-only witness invariant for `kissat_vivify_deduce` (identical to
 `CoreWitnessInv` except `watches` is omitted because `deduce` frames out
@@ -348,6 +350,7 @@ structure VivDeduceCoreOk (F0 : CNF Nat) (F_cur : List (List Nat))
     let rsn := vs.reason[p / 2]?.getD 0xFFFFFFFF#32
     rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       p ∈ arenaClauseLits vs.arena rsn.toNat
+  srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
 
 /-- Project `VivDeduceCoreOk` from `CoreWitnessInv`. -/
 theorem vivDeduceCoreOk_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -372,7 +375,8 @@ theorem vivDeduceCoreOk_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
     frame_trail_mono := hw.frame_trail_mono
     frame_trail_before_lt := hw.frame_trail_before_lt
     reason_inv := hw.reason_inv
-    reason_lit_mem := hw.reason_lit_mem }
+    reason_lit_mem := hw.reason_lit_mem
+    srch_ok := hw.srch_ok }
 
 /-- Rebuild `CoreWitnessInv` from `VivDeduceCoreOk` and `ModeWatchesInv`. -/
 theorem coreWitnessInv_of_vivDeduceCoreOk {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -400,6 +404,7 @@ theorem coreWitnessInv_of_vivDeduceCoreOk {F0 : CNF Nat} {F_cur : List (List Nat
     frame_trail_mono := hd.frame_trail_mono
     frame_trail_before_lt := hd.frame_trail_before_lt
     reason_inv := hd.reason_inv
-    reason_lit_mem := hd.reason_lit_mem }
+    reason_lit_mem := hd.reason_lit_mem
+    srch_ok := hd.srch_ok }
 
 end LeanQbe.T.Examples.Kissat.Spec.Vivify

@@ -45,6 +45,7 @@ marks `FL_ELIM_C` flags on irredundant literals while preserving `CoreWitnessInv
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         (∀ a, a ∉ vivMarkGarbArrs → vs' a = vs a) →
         (Eq (h'.At hp) ⋆ ArrSet h' vivMarkGarbArrs vs' ⋆ R) m' →
         Q () m'

@@ -163,7 +163,8 @@ private theorem mg_unwatch_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
         frame_trail_mono := hw.frame_trail_mono
         frame_trail_before_lt := hw.frame_trail_before_lt
         reason_inv := hw.reason_inv
-        reason_lit_mem := hw.reason_lit_mem }
+        reason_lit_mem := hw.reason_lit_mem
+        srch_ok := hw.srch_ok }
   exact ⟨hmpr, hbd', hlen', hw', hna⟩
 
 private theorem mg_mark_arena_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -274,7 +275,12 @@ private theorem mg_mark_arena_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
       frame_trail_mono := hw.frame_trail_mono
       frame_trail_before_lt := hw.frame_trail_before_lt
       reason_inv := hrs_inv'
-      reason_lit_mem := hrs_mem' }
+      reason_lit_mem := hrs_mem'
+      srch_ok := by
+        dsimp only [vs']
+        rw [← har_eq]
+        exact Dense.arenaLargeSrchOk_markGarb (by rw [har_len]; exact hbd.arena_len_le)
+          hw.arena href hw.srch_ok }
   exact ⟨hmpr, hbd', hlen', hw', hnd', hrefs⟩
 
 private theorem mg_tail_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -323,8 +329,71 @@ private theorem mg_tail_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
         frame_trail_mono := hw.frame_trail_mono
         frame_trail_before_lt := hw.frame_trail_before_lt
         reason_inv := hw.reason_inv
-        reason_lit_mem := hw.reason_lit_mem }
+        reason_lit_mem := hw.reason_lit_mem
+        srch_ok := hw.srch_ok }
   exact ⟨hmpr, hbd', hlen', hw', hnd, rfl⟩
+
+private theorem mg_denseWatchLargeOk {F_cur : List (List Nat)} {h1 h6 : FullHdr}
+    {vs1 vs6 : ArrVals} {cref : BitVec 32}
+    (hwat1 : DenseWatchLargeOk h1 vs1)
+    (ha1 : ArenaClausesInv F_cur h1.cur_vars.toNat h1.arena_len.toNat vs1.arena)
+    (hal_le1 : h1.arena_len.toNat ≤ vs1.arena.length)
+    (hdm6 : h6.dense_mode = h1.dense_mode) (hcv6 : h6.cur_vars = h1.cur_vars)
+    (hal6 : h6.arena_len = h1.arena_len) (hoom6 : h6.oom = h1.oom)
+    (hsub : h1.dense_mode = 0#64 → ∀ l < 2 * h1.cur_vars.toNat,
+      (arenaWatchLargePairs vs6.watch_stk (watchOff vs6.watch_vec l)
+        (watchSize vs6.watch_vec l)).Sublist
+        (arenaWatchLargePairs vs1.watch_stk (watchOff vs1.watch_vec l)
+          (watchSize vs1.watch_vec l)))
+    (href : cref.toNat ∈ arenaClauseRefs vs1.arena h1.arena_len.toNat)
+    (hcr0_lt : cref.toNat < vs1.arena.length)
+    (har6 : vs6.arena = vs1.arena.set cref.toNat
+      ((vs1.arena[cref.toNat]'hcr0_lt) ||| 0x00080000#32)) :
+    DenseWatchLargeOk h6 vs6 := by
+  intro hdm l hl
+  have hdm1 : h1.dense_mode = 0#64 := hdm6 ▸ hdm
+  have hl1 : l < 2 * h1.cur_vars.toNat := hcv6 ▸ hl
+  have hw1 := hwat1 hdm1 l hl1
+  have hsub_l := hsub hdm1 l hl1
+  have hmg := arenaClausesInv_markGarb hal_le1 ha1 href
+  have hhdr_eq : arenaHdr vs1.arena cref.toNat = vs1.arena[cref.toNat]'hcr0_lt := by
+    unfold arenaHdr; rw [List.getElem?_eq_getElem hcr0_lt, Option.getD_some]
+  rw [hhdr_eq, ← har6] at hmg
+  have hrefs := hmg.1
+  have hdisj := hmg.2.2.2.2
+  refine ⟨(hsub_l.map _).nodup hw1.1, fun pr hmem => ?_⟩
+  have h0 := hw1.2 pr (hsub_l.mem hmem)
+  refine ⟨hcv6 ▸ h0.1, by rw [hal6, hrefs]; exact h0.2.1, fun hoom hng => ?_⟩
+  have hne : pr.2.toNat ≠ cref.toNat := by
+    intro heq
+    have hg : ((vs6.arena[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = true := by
+      rw [heq, har6, List.getElem?_set_self hcr0_lt, Option.getD_some]
+      have hbits := (Dense.bv32_or_garb_bits (vs1.arena[cref.toNat]'hcr0_lt)).1
+      simp [hbits]
+    rw [hg] at hng; contradiction
+  have hd := hdisj pr.2.toNat h0.2.1 hne
+  have hng1 : ((vs1.arena[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
+    have hg := hd.2
+    unfold arenaClauseGarb arenaHdr at hg
+    simpa [hg] using hng
+  have hwf := ha1.refs_wf pr.2.toNat h0.2.1
+  have h0_32 := h0.2.2 (hoom6 ▸ hoom) hng1
+  have hidx_eq : ∀ k < 3, vs6.arena[pr.2.toNat + 3 + k]? = vs1.arena[pr.2.toNat + 3 + k]? := by
+    intro k hk
+    have hne_c : pr.2.toNat + 3 + k ≠ cref.toNat := by
+      rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+      · have := Dense.arenaScanRefs_disjoint h0.2.1 href hlt
+        have := (Dense.arenaNextOff_bounds (ar := vs1.arena) hwf.1).1
+        have := hwf.2.2.1; omega
+      · have := Dense.arenaScanRefs_disjoint href h0.2.1 hgt
+        have := (Dense.arenaNextOff_bounds (ar := vs1.arena)
+          (ha1.refs_wf cref.toNat href).1).1; omega
+    rw [har6, List.getElem?_set_ne hne_c.symm]
+  have he3 := hidx_eq 0 (by omega)
+  have he4 := hidx_eq 1 (by omega)
+  simp only [Nat.add_zero] at he3
+  simp only [show pr.2.toNat + 3 + 1 = pr.2.toNat + 4 by omega] at he4
+  simpa only [he3, he4] using h0_32
 
 public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
     (hUnreason : Γ.Has "kissat_vivify_unreason" vivUnreasonSpec)
@@ -362,6 +431,9 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             exact hQ h1 vs1 m1 hmpr1 hbd1 hlen1 hw1 hnd1 hcl_le1 hrefs1
+              (fun hwat0 => Dense.denseWatchLargeOk_congr hwat0 hmpr1.dense_mode hmpr1.cur_vars
+                hmpr1.arena_len hmpr1.oom (hun1 .arena (by decide)) (hun1 .watch_vec (by decide))
+                (hun1 .watch_stk (by decide)))
               (fun _ ha => hun1 _ fun hu => ha (by simp [vivMarkGarbArrs, hu]))
               (by rw [mg_arrSet_carve]; framecalc)
         · ftactic =>
@@ -374,7 +446,7 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
             dsimp only [unwatchLargeArrSetSpec, vals, Arg.val]
             refine ⟨h1, vs1, R, hbd1.max_vars_lt, hbd1.wcap_lt, hbd1.cur_vars_le, hbd1.wlen_le,
               hlen1, modeWatchesInv_layout hw1.watches, (by rw [mg_arrSet_carve]; framecalc), ?_⟩
-            intro wu2 wvec2 wstk2 m2 hwv2 hws2 _ hmode2 hm2
+            intro wu2 wvec2 wstk2 m2 hwv2 hws2 _ hmode2 hsub2 _ hm2
             obtain ⟨h2, vs2, hh2, hvs2⟩ :
                 ∃ (h2 : FullHdr) (vs2 : ArrVals), h2 = h1.set_wusable wu2 ∧
                   vs2 = { vs1 with watch_vec := wvec2, watch_stk := wstk2 } := ⟨_, _, rfl, rfl⟩
@@ -396,7 +468,7 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
                 refine ⟨h2, vs2, R, hbd2.max_vars_lt, hbd2.wcap_lt, hbd2.cur_vars_le,
                   hbd2.wlen_le, hlen2, modeWatchesInv_layout hw2.watches,
                   (by rw [mg_arrSet_carve, har2, hfl2, hvsa2, hvsfl2]; framecalc), ?_⟩
-                intro wu3 wvec3 wstk3 m3 hwv3 hws3 _ hmode3 hm3
+                intro wu3 wvec3 wstk3 m3 hwv3 hws3 _ hmode3 hsub3 _ hm3
                 obtain ⟨h3, vs3, hh3, hvs3⟩ :
                     ∃ (h3 : FullHdr) (vs3 : ArrVals), h3 = h2.set_wusable wu3 ∧
                       vs3 = { vs2 with watch_vec := wvec3, watch_stk := wstk3 } :=
@@ -521,6 +593,43 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
                             rw [hvs6, hvs4, hvs3, hvs2]
                             cases a <;> first | exact absurd (by decide) ha | rfl
                           exact hQ h6 vs6 _ hmpr06 hbd6 hlen6 hw6 hnd6 hcl6 hrefs06
+                            (fun hwat0 => by
+                              have hwat1 := Dense.denseWatchLargeOk_congr hwat0 hmpr1.dense_mode
+                                hmpr1.cur_vars hmpr1.arena_len hmpr1.oom
+                                (hun1 .arena (by decide)) (hun1 .watch_vec (by decide))
+                                (hun1 .watch_stk (by decide))
+                              refine mg_denseWatchLargeOk hwat1 hw1.arena
+                                (by rw [har1_len]; exact hbd1.arena_len_le)
+                                (hmpr46.dense_mode.trans (hmpr34.dense_mode.trans
+                                  (hmpr23.dense_mode.trans hmpr12.dense_mode)))
+                                (hmpr46.cur_vars.trans (hmpr34.cur_vars.trans
+                                  (hmpr23.cur_vars.trans hmpr12.cur_vars)))
+                                (hmpr46.arena_len.trans (hmpr34.arena_len.trans
+                                  (hmpr23.arena_len.trans hmpr12.arena_len)))
+                                (hmpr46.oom.trans (hmpr34.oom.trans
+                                  (hmpr23.oom.trans hmpr12.oom)))
+                                (fun hdm1 l hl => by
+                                  have hdm2 : h2.dense_mode = 0#64 := hmpr12.dense_mode.trans hdm1
+                                  have hw1_w : WatchesInv F_cur h1.cur_vars.toNat h1.arena_len.toNat
+                                      h1.wlen.toNat vs1.arena vs1.watch_vec vs1.watch_stk := by
+                                    simpa only [ModeWatchesInv, hdm1, ↓reduceIte] using hw1.watches
+                                  have hw2_w : WatchesInv F_cur h2.cur_vars.toNat h2.arena_len.toNat
+                                      h2.wlen.toNat vs2.arena vs2.watch_vec vs2.watch_stk := by
+                                    simpa only [ModeWatchesInv, hdm2, ↓reduceIte] using hw2.watches
+                                  have harc2 := hbd2.arena_cap_lt; unfold dimacsBound at harc2
+                                  have hsub_a := hsub2 hdm1 F_cur h1.arena_len.toNat vs1.arena
+                                    (by have := hbd1.arena_len_le; omega) hw1_w l hl
+                                  have hsub_b := hsub3 hdm2 F_cur h2.arena_len.toNat vs2.arena
+                                    (by have := hbd2.arena_len_le; omega) hw2_w l
+                                    (hmpr12.cur_vars ▸ hl)
+                                  have hsub_b' :
+                                      (arenaWatchLargePairs wstk3 (watchOff wvec3 l)
+                                        (watchSize wvec3 l)).Sublist
+                                        (arenaWatchLargePairs wstk2 (watchOff wvec2 l)
+                                          (watchSize wvec2 l)) := by
+                                    simpa only [hvs2] using hsub_b
+                                  simpa only [hvs6, hvs4, hvs3] using hsub_b'.trans hsub_a)
+                                href1 hcr0_lt (hvsa6.trans har4))
                             (fun a ha => (hget6 a ha).trans
                               (hun1 a fun hu => ha (by simp [vivMarkGarbArrs, hu])))
                             (by

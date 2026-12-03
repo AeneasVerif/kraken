@@ -315,50 +315,6 @@ public theorem otfsBin_ok_upd {h : FullHdr} {vs : ArrVals}
   exact ⟨⟨hok.max_vars_lt, hok.arena_cap_lt, hok.cur_vars_le, hok.arena_len_le, hok.trail_end_le,
     har⟩, hok.wcap_lt, hwl, hok.level_len, hwv, hws, hwso⟩
 
-public theorem otfsBin_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {cut idx_u : Nat} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {R : Mem 64 → Prop} {Q : Post [.bool]}
-    {wl wu : BitVec 64} {wv ws wso : List (BitVec 32)} {m' : Mem 64}
-    (hiu : idx_u < cut) (hwl : wl.toNat ≤ h.wcap.toNat)
-    (hwv : wv.length = 4 * h.max_vars.toNat) (hws : ws.length = h.wcap.toNat)
-    (hwso : wso.length = 2 * h.max_vars.toNat)
-    (hok : OtfsBinOk h vs)
-    (hw_in : DeduceCutCoreInvW F0 F_cur cut ((h.set_wlen wl).set_wusable wu)
-      { vs with watch_vec := wv, watch_stk := ws, wsort := wso })
-    (hm' : (Eq ((((h.set_wlen wl).set_wusable wu).set_oom 1#64).At hp) ⋆
-      ArrSet (((h.set_wlen wl).set_wusable wu).set_oom 1#64) otfsBinArrs
-        { vs with watch_vec := wv, watch_stk := ws, wsort := wso } ⋆ R) m')
-    (hQ : ∀ (ok : Bool) (h' : FullHdr) (arena' wvec' wstk' wsort' : List (BitVec 32))
-      (m'' : Mem 64),
-      let vs' := { vs with arena := arena', watch_vec := wvec',
-                            watch_stk := wstk', wsort := wsort' }
-      OtfsBinHdrPres h h' → OtfsBinOk h' vs' →
-      DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
-      arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
-      (ok = true → h'.confl_type = 1#64 ∧ DeduceConflictOkCut F_cur idx_u h' vs') →
-      (Eq (h'.At hp) ⋆ ArrSet h' otfsBinArrs vs' ⋆ R) m'' → Q (ok, ()) m'') :
-    Q (false, ()) m' := by
-  let h' := ((h.set_wlen wl).set_wusable wu).set_oom 1#64
-  have hpres : OtfsBinHdrPres h h' := by
-    cases h; exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hok' : OtfsBinOk h' ({ vs with watch_vec := wv, watch_stk := ws, wsort := wso }) := by
-    have h0 := otfsBin_ok_upd wl wu h.num_binary h.arena_garbage h.confl_type h.confl_lit0
-      h.confl_lit1 h.confl_ref 1#64 h.otfs_cnt hok hwl hok.arena_len_arr hwv hws hwso
-    have heq : (((((((((h.set_wlen wl).set_wusable wu).set_num_binary
-        h.num_binary).set_arena_garbage h.arena_garbage).set_confl_type
-        h.confl_type).set_confl_lit0 h.confl_lit0).set_confl_lit1
-        h.confl_lit1).set_confl_ref h.confl_ref).set_oom 1#64).set_otfs_cnt h.otfs_cnt = h' := by
-      cases h; rfl
-    rwa [heq] at h0
-  have hw' := deduceCutCoreInvW_shrink_cut
-    (deduceCutCoreInvW_with_hdr (h := (h.set_wlen wl).set_wusable wu) (h' := h') hw_in
-      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
-      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl))
-    (Nat.le_of_lt hiu)
-  exact hQ false h' vs.arena wv ws wso m' hpres hok' hw'
-    (by unfold arenaClauseRefs; rw [show h'.arena_len = h.arena_len from by cases h; rfl])
-    (fun hc => by cases hc) hm'
-
 public theorem otfsBin_cut_with_watches {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {h h' : FullHdr} {vs : ArrVals} {wv' ws' wso' : List (BitVec 32)}
     (hw : DeduceCutCoreInvW F0 F_cur cut h vs)
@@ -430,6 +386,76 @@ public theorem otfsBin_cut_with_watches {F0 : CNF Nat} {F_cur : List (List Nat)}
         · rw [har_refs]; exact hr
       reason_lit_mem_cut := hw.reason_lit_mem_cut }
 
+public theorem otfsBin_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {cut idx_u : Nat} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+    {R : Mem 64 → Prop} {Q : Post [.bool]}
+    {wl wu : BitVec 64} {wv ws wso : List (BitVec 32)} {cref : BitVec 32} {m' : Mem 64}
+    (hiu : idx_u < cut) (hwl : wl.toNat ≤ h.wcap.toNat)
+    (hwv : wv.length = 4 * h.max_vars.toNat) (hws : ws.length = h.wcap.toNat)
+    (hwso : wso.length = 2 * h.max_vars.toNat)
+    (hok : OtfsBinOk h vs)
+    (hw_in : DeduceCutCoreInvW F0 F_cur cut ((h.set_wlen wl).set_wusable wu)
+      { vs with watch_vec := wv, watch_stk := ws, wsort := wso })
+    (hlp_in : SparseWatchLargePairs0 h vs →
+      SparseWatchLargePairs0 ((h.set_wlen wl).set_wusable wu)
+        { vs with watch_vec := wv, watch_stk := ws, wsort := wso })
+    (hm' : (Eq ((((h.set_wlen wl).set_wusable wu).set_oom 1#64).At hp) ⋆
+      ArrSet (((h.set_wlen wl).set_wusable wu).set_oom 1#64) otfsBinArrs
+        { vs with watch_vec := wv, watch_stk := ws, wsort := wso } ⋆ R) m')
+    (hQ : ∀ (ok : Bool) (h' : FullHdr) (arena' wvec' wstk' wsort' : List (BitVec 32))
+      (m'' : Mem 64),
+      let vs' := { vs with arena := arena', watch_vec := wvec',
+                            watch_stk := wstk', wsort := wsort' }
+      OtfsBinHdrPres h h' → OtfsBinOk h' vs' →
+      DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
+      (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h' vs') →
+      arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+      (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
+        arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →
+      (ok = true → h'.confl_type = 1#64 ∧ DeduceConflictOkCut F_cur idx_u h' vs') →
+      (Eq (h'.At hp) ⋆ ArrSet h' otfsBinArrs vs' ⋆ R) m'' → Q (ok, ()) m'') :
+    Q (false, ()) m' := by
+  let h' := ((h.set_wlen wl).set_wusable wu).set_oom 1#64
+  have hpres : OtfsBinHdrPres h h' := by
+    cases h; exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hok' : OtfsBinOk h' ({ vs with watch_vec := wv, watch_stk := ws, wsort := wso }) := by
+    have h0 := otfsBin_ok_upd wl wu h.num_binary h.arena_garbage h.confl_type h.confl_lit0
+      h.confl_lit1 h.confl_ref 1#64 h.otfs_cnt hok hwl hok.arena_len_arr hwv hws hwso
+    have heq : (((((((((h.set_wlen wl).set_wusable wu).set_num_binary
+        h.num_binary).set_arena_garbage h.arena_garbage).set_confl_type
+        h.confl_type).set_confl_lit0 h.confl_lit0).set_confl_lit1
+        h.confl_lit1).set_confl_ref h.confl_ref).set_oom 1#64).set_otfs_cnt h.otfs_cnt = h' := by
+      cases h; rfl
+    rwa [heq] at h0
+  have hwat' : SparseWatchesInv F_cur h' vs.arena wv ws :=
+    { hw_in.watches with
+      bounds := fun l hl => hw_in.watches.bounds l (by cases h; exact hl)
+      pos_off := fun l hl => hw_in.watches.pos_off l (by cases h; exact hl)
+      disjoint := fun l1 l2 h1 h2 =>
+        hw_in.watches.disjoint l1 l2 (by cases h; exact h1) (by cases h; exact h2)
+      no_sentinel := fun l hl => hw_in.watches.no_sentinel l (by cases h; exact hl)
+      slices := fun l hl => sparseWatchSliceOk_mono (by cases h; exact Nat.le_refl _)
+        (fun r hr => by unfold arenaClauseRefs at hr ⊢; cases h; exact hr)
+        (fun _ _ _ => rfl) (hw_in.watches.slices l (by cases h; exact hl))
+      srch_ok := by unfold arenaClauseRefs; cases h; exact hw_in.watches.srch_ok
+      large_pairs_ok := fun l hl => by
+        have hp0 := hw_in.watches.large_pairs_ok l (by cases h; exact hl)
+        have hoom' : h'.oom = 1#64 := by cases h; rfl
+        refine ⟨hp0.1, fun pr hmem => ⟨by cases h; exact (hp0.2 pr hmem).1,
+          by unfold arenaClauseRefs; cases h; exact (hp0.2 pr hmem).2.1,
+          fun ho => absurd (hoom' ▸ ho) (by decide)⟩⟩ }
+  have hw' := deduceCutCoreInvW_shrink_cut
+    (otfsBin_cut_with_watches (h := (h.set_wlen wl).set_wusable wu) (h' := h')
+      (vs := { vs with watch_vec := wv, watch_stk := ws, wsort := wso }) (wso' := wso) hw_in
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) hwat')
+    (Nat.le_of_lt hiu)
+  exact hQ false h' vs.arena wv ws wso m' hpres hok' hw'
+    (fun hlp => SparseWatchLargePairs0.congr (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) rfl rfl rfl (hlp_in hlp))
+    (by unfold arenaClauseRefs; rw [show h'.arena_len = h.arena_len from by cases h; rfl])
+    (fun _ _ _ => rfl) (fun hc => by cases hc) hm'
+
 public theorem otfsBin_push_witness {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut : Nat} {h_in : FullHdr} {vs_in : ArrVals}
     {wl' wu' : BitVec 64} {wv' ws' wso' : List (BitVec 32)}
@@ -469,6 +495,49 @@ public theorem otfsBin_push_witness {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact otfsBin_cut_with_watches hw_in hcv hal (by cases h_in; rfl) (by cases h_in; rfl)
     (by cases h_in; rfl) (by cases h_in; rfl) hwat'
 
+public theorem otfsBin_push_large0 {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {cut : Nat} {h_in : FullHdr} {vs_in : ArrVals}
+    {wl' wu' : BitVec 64} {wv' ws' wso' : List (BitVec 32)}
+    {ok : Bool} {lit b : BitVec 32}
+    (hw_in : DeduceCutCoreInvW F0 F_cur cut h_in vs_in)
+    (hlit_lt : lit.toNat < 2 * h_in.cur_vars.toNat)
+    (hb_bin : (b &&& pwBinFlag) ≠ 0#32)
+    (hpost : PushWatchPost h_in vs_in.watch_vec vs_in.watch_stk lit b 0#32 1#32 ok
+      wl' wv' ws' wso') :
+    let h' := (h_in.set_wlen wl').set_wusable wu'
+    let vs' := { vs_in with watch_vec := wv', watch_stk := ws', wsort := wso' }
+    SparseWatchLargePairs0 h_in vs_in → SparseWatchLargePairs0 h' vs' := by
+  intro h' vs' hlp
+  rcases hpost with ⟨_, _, _, _, _, hother, hokt, hokf⟩
+  have hcv : h'.cur_vars = h_in.cur_vars := by cases h_in; rfl
+  have hal : h'.arena_len = h_in.arena_len := by cases h_in; rfl
+  have hdm : h'.dense_mode = h_in.dense_mode := by cases h_in; rfl
+  refine sparseWatchLargePairs0_of_sublist hlp hcv hal hdm rfl fun l hl => ?_
+  by_cases hokb : ok = true
+  · obtain ⟨_, _, hsz, hpref, hnew, _⟩ := hokt hokb
+    by_cases hle : l = lit.toNat
+    · subst hle; dsimp only [vs']
+      have hsz1 : watchSize wv' lit.toNat = watchSize vs_in.watch_vec lit.toNat + 1 := by
+        simpa using hsz
+      rw [hsz1]
+      have hpre := sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _)
+        (fun r hr => by unfold arenaClauseRefs at hr ⊢; rwa [hal]) hpref
+        (hw_in.watches.slices lit.toNat hlit_lt)
+      have happ := arenaWatchLargePairs_append_bin hpre (by simpa using hnew)
+        (by simpa [pwBinFlag] using hb_bin)
+      rw [happ, arenaWatchLargePairs_congr_slice hpref]
+      exact List.Sublist.refl _
+    · obtain ⟨hsz', hk⟩ := hother l hl hle
+      dsimp only [vs']; rw [hsz', arenaWatchLargePairs_congr_slice hk]
+      exact List.Sublist.refl _
+  · have hsame := hokf (Bool.eq_false_iff.mpr hokb) hlit_lt
+    by_cases hle : l = lit.toNat
+    · subst hle; dsimp only [vs']; rw [hsame.1, arenaWatchLargePairs_congr_slice hsame.2]
+      exact List.Sublist.refl _
+    · obtain ⟨hsz', hk⟩ := hother l hl hle
+      dsimp only [vs']; rw [hsz', arenaWatchLargePairs_congr_slice hk]
+      exact List.Sublist.refl _
+
 public theorem otfsBin_mark_fin {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut idx_u : Nat} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [.bool]}
@@ -493,6 +562,9 @@ public theorem otfsBin_mark_fin {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hwso4 : wso4.length = 2 * h.max_vars.toNat)
     (hw4 : DeduceCutCoreInvW F0 F_cur cut (((h.set_wlen wl4).set_wusable wu4).set_num_binary nb4)
       { vs with watch_vec := wv4, watch_stk := ws4, wsort := wso4 })
+    (hlp4 : SparseWatchLargePairs0 h vs →
+      SparseWatchLargePairs0 (((h.set_wlen wl4).set_wusable wu4).set_num_binary nb4)
+        { vs with watch_vec := wv4, watch_stk := ws4, wsort := wso4 })
     (hm' :
       let h4 := ((h.set_wlen wl4).set_wusable wu4).set_num_binary nb4
       let ar5 := vs.arena.set (cref.setWidth 64).toNat
@@ -509,7 +581,10 @@ public theorem otfsBin_mark_fin {F0 : CNF Nat} {F_cur : List (List Nat)}
                             watch_stk := wstk', wsort := wsort' }
       OtfsBinHdrPres h h' → OtfsBinOk h' vs' →
       DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
+      (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h' vs') →
       arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+      (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
+        arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →
       (ok = true → h'.confl_type = 1#64 ∧ DeduceConflictOkCut F_cur idx_u h' vs') →
       (Eq (h'.At hp) ⋆ ArrSet h' otfsBinArrs vs' ⋆ R) m'' → Q (ok, ()) m'') :
     Q (true, ()) m' := by
@@ -547,7 +622,7 @@ public theorem otfsBin_mark_fin {F0 : CNF Nat} {F_cur : List (List Nat)}
       (fun hlt => Or.inl (Nat.lt_min.mpr ⟨Nat.lt_trans hlt hiu_cut, hlt⟩)) Or.inr))
   dsimp only [vs4] at hmg5
   rw [← har5_eq] at hmg5
-  obtain ⟨hw5, hrefs5, _⟩ := hmg5
+  obtain ⟨hw5, hrefs5, hpres5⟩ := hmg5
   have hwf := hw.arena.refs_wf cref.toNat hcref
   have hcr_lt : cref.toNat < 2 ^ 31 - 1 := by omega
   have hcref_ne : cref ≠ 0xFFFFFFFF#32 := otfsBin_bv32_neq_ff hcr_lt
@@ -580,7 +655,7 @@ public theorem otfsBin_mark_fin {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [hct5, hcl0_5, hcl1_5, hcv5, hclv5, hto0, hto1]
     simp only [↓reduceIte]
     exact ⟨Or.inl ⟨trivial, hf0_lt, hf1_lt, p0.1, p1.1, hent_f⟩, p0.2, p1.2⟩
-  have hpres5 : OtfsBinHdrPres h h5 := by
+  have hpres5_hdr : OtfsBinHdrPres h h5 := by
     cases h; exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hok5 : OtfsBinOk h5 vs5 :=
     otfsBin_ok_upd wl4 wu4 nb4 (h.arena_garbage + gsz) 1#64 (f0.setWidth 64)
@@ -588,7 +663,66 @@ public theorem otfsBin_mark_fin {F0 : CNF Nat} {F_cur : List (List Nat)}
       (by simp [ar5, har_len]) hwv4 hws4 hwso4
   have hrefs5' : arenaClauseRefs h5 ar5 = arenaClauseRefs h vs.arena := by
     rw [hrefs5]; unfold arenaClauseRefs; rw [show h4.arena_len = h.arena_len from by cases h; rfl]
-  exact hQ true h5 ar5 wv4 ws4 wso4 m' hpres5 hok5 hw5 hrefs5'
+  have hlp5 : SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h5 vs5 := fun hlp hdm5 l hl => by
+    have h4p := hlp4 hlp (by cases h; exact hdm5) l (by cases h; exact hl)
+    refine ⟨h4p.1, fun pr hmem => ?_⟩
+    have hpr := h4p.2 pr hmem
+    have hpr_ref4 : pr.2.toNat ∈ arenaClauseRefs h4 vs.arena := hpr.2.1
+    have hpr_ref : pr.2.toNat ∈ arenaClauseRefs h5 ar5 := by
+      rw [hrefs5']; unfold arenaClauseRefs at hpr_ref4 ⊢
+      rw [show h.arena_len = h4.arena_len from by cases h; rfl]; exact hpr_ref4
+    refine ⟨by cases h; exact hpr.1, hpr_ref, fun _ hng_pr => ?_⟩
+    dsimp only [vs5] at hng_pr
+    have hne_c : pr.2.toNat ≠ cref.toNat := fun heq => by
+      have h19 : ((arenaHdr vs.arena cref.toNat ||| phGarb) &&& 0x00080000#32) ≠ 0#32 :=
+        (bv32_or_garb_bits (arenaHdr vs.arena cref.toNat)).1
+      have har5_c : ar5[pr.2.toNat]?.getD 0#32 = arenaHdr vs.arena cref.toNat ||| phGarb := by
+        rw [har5_eq, heq, List.getElem?_set_self hcr_lt_len, Option.getD_some]
+      rw [har5_c] at hng_pr; simp only [bne_eq_false_iff_eq] at hng_pr
+      exact absurd hng_pr h19
+    obtain ⟨hsz_pr, hlits_pr, hgb_pr⟩ := hpres5 pr.2.toNat hpr_ref4
+    have hgb_vs : arenaClauseGarb vs.arena pr.2.toNat = false := by
+      have h1 := hgb_pr hne_c
+      unfold arenaClauseGarb arenaHdr at h1 ⊢
+      exact h1.symm.trans hng_pr
+    have hwf_pr := hw4.arena.refs_wf pr.2.toNat hpr_ref4
+    have hwf_5 := hw5.arena.refs_wf pr.2.toNat hpr_ref
+    dsimp only [vs4, vs5] at hwf_pr hwf_5 hlits_pr hsz_pr
+    have hal4 :
+        (((h.set_wlen wl4).set_wusable wu4).set_num_binary nb4).arena_len = h.arena_len := by
+      cases h; rfl
+    have hal5 : h5.arena_len = h.arena_len := by cases h; rfl
+    rw [hal4] at hwf_pr
+    rw [hal5] at hwf_5
+    have hget_lit : ∀ k < 2, (ar5[pr.2.toNat + 3 + k]?.getD 0#32).toNat =
+        (vs.arena[pr.2.toNat + 3 + k]?.getD 0#32).toNat := fun k hk => by
+      have hlen_a : pr.2.toNat + 3 + k < vs.arena.length := by
+        have := hwf_pr.2.1; have := hwf_pr.2.2.1; have := hwf_pr.2.2.2.1; omega
+      have hlen_5 : pr.2.toNat + 3 + k < ar5.length := by
+        have : ar5.length = vs.arena.length := by rw [har5_eq, List.length_set]
+        have := hwf_5.2.1; have := hwf_5.2.2.1; have := hwf_5.2.2.2.1; omega
+      have hk_sz : k < arenaClauseSize vs.arena pr.2.toNat := by have := hwf_pr.2.1; omega
+      have hk_sz5 : k < arenaClauseSize ar5 pr.2.toNat := by rw [hsz_pr]; exact hk_sz
+      have hcong := congrArg (·[k]?) hlits_pr
+      unfold arenaClauseLits at hcong
+      rw [List.getElem?_map, List.getElem?_take_of_lt hk_sz5, List.getElem?_drop,
+        List.getElem?_map, List.getElem?_take_of_lt hk_sz, List.getElem?_drop,
+        List.getElem?_eq_getElem hlen_5, List.getElem?_eq_getElem hlen_a] at hcong
+      simp only [Option.map_some, Option.some.injEq] at hcong
+      rw [List.getElem?_eq_getElem hlen_5, List.getElem?_eq_getElem hlen_a,
+        Option.getD_some, Option.getD_some]
+      exact hcong
+    have he0 := hget_lit 0 (by omega); simp only [Nat.add_zero] at he0
+    have he1 := hget_lit 1 (by omega)
+    rw [show pr.2.toNat + 3 + 1 = pr.2.toNat + 4 by omega] at he1
+    change (ar5[pr.2.toNat + 3]?.getD 0#32).toNat = l ∨
+      (ar5[pr.2.toNat + 4]?.getD 0#32).toNat = l
+    rw [he0, he1]
+    exact hpr.2.2 rfl hgb_vs
+  exact hQ true h5 ar5 wv4 ws4 wso4 m' hpres5_hdr hok5 hw5 hlp5 hrefs5'
+    (fun r hr hne => (hpres5 r (by
+      unfold arenaClauseRefs at hr ⊢
+      rw [show h4.arena_len = h.arena_len from by cases h; rfl]; exact hr)).2.2 hne)
     (fun _ => ⟨by cases h; rfl, hconfl_ok⟩) hm'
 
 public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -604,6 +738,8 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
       wl_i.toNat ≤ h.wcap.toNat → wv_i.length = 4 * h.max_vars.toNat →
       ws_i.length = h.wcap.toNat → wso_i.length = 2 * h.max_vars.toNat →
       DeduceCutCoreInvW F0 F_cur cut ((h.set_wlen wl_i).set_wusable wu_i) vs_i →
+      (SparseWatchLargePairs0 h vs →
+        SparseWatchLargePairs0 ((h.set_wlen wl_i).set_wusable wu_i) vs_i) →
       (Eq (h_o.At hp) ⋆ ArrSet h_o otfsBinArrs vs_i ⋆ R) ml_o →
       Q (false, ()) ml_o)
     (hJd : ∀ xs ml_d,
@@ -613,6 +749,7 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
         wl_d.toNat ≤ h.wcap.toNat ∧ wv_d.length = 4 * h.max_vars.toNat ∧
         ws_d.length = h.wcap.toNat ∧ wso_d.length = 2 * h.max_vars.toNat ∧
         DeduceCutCoreInvW F0 F_cur cut h_d vs_d ∧
+        (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h_d vs_d) ∧
         (Eq (h_d.At hp) ⋆ ArrSet h_d otfsBinArrs vs_d ⋆ R) ml_d) →
       Jd xs ml_d) :
     wp Γ Q X
@@ -657,13 +794,15 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
             wl_i.toNat ≤ h.wcap.toNat ∧ wv_i.length = 4 * h.max_vars.toNat ∧
             ws_i.length = h.wcap.toNat ∧ wso_i.length = 2 * h.max_vars.toNat ∧
             DeduceCutCoreInvW F0 F_cur cut h_i vs_i ∧
+            (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h_i vs_i) ∧
             (Eq (h_i.At hp) ⋆ ArrSet h_i otfsBinArrs vs_i ⋆ R) ml_i) ?_ ?_
-        · rintro _ ⟨⟩ ml_i ⟨wl_i, wu_i, wv_i, ws_i, wso_i, hwl_i, hwv_i, hws_i, hwso_i, hw_i, hm_i⟩
+        · rintro _ ⟨⟩ ml_i ⟨wl_i, wu_i, wv_i, ws_i, wso_i, hwl_i, hwv_i, hws_i, hwso_i, hw_i,
+            hlp_i, hm_i⟩
           rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
             · ftactic =>
-                refine hOom wl_i wu_i wv_i ws_i wso_i _ hwl_i hwv_i hws_i hwso_i hw_i ?_
+                refine hOom wl_i wu_i wv_i ws_i wso_i _ hwl_i hwv_i hws_i hwso_i hw_i hlp_i ?_
                 have hset_eq : ArrSet (((h.set_wlen wl_i).set_wusable wu_i).set_oom 1#64)
                     otfsBinArrs { vs with watch_vec := wv_i, watch_stk := ws_i, wsort := wso_i } =
                     ArrSet ((h.set_wlen wl_i).set_wusable wu_i) otfsBinArrs
@@ -672,7 +811,8 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
                 rw [hset_eq]
                 framecalc
             · ftactic =>
-                exact ⟨wl_i, wu_i, wv_i, ws_i, wso_i, hwl_i, hwv_i, hws_i, hwso_i, hw_i, hm_i⟩
+                exact ⟨wl_i, wu_i, wv_i, ws_i, wso_i, hwl_i, hwv_i, hws_i, hwso_i, hw_i, hlp_i,
+                  hm_i⟩
         · intro _ hJi
           sym =>
             fsteps_nogrp
@@ -695,7 +835,16 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
                       (h' := (h.set_wlen wl_i).set_wusable 0#64) (wso' := wso_i) hw
                       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
                       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) hwat_i
-                    refine ⟨wl_i, 0#64, wv_i, ws_i, wso_i, hwl_i, hwv_i, hws_i, hwso_i, hw_i, ?_⟩
+                    have hlp_i : SparseWatchLargePairs0 h vs →
+                        SparseWatchLargePairs0 ((h.set_wlen wl_i).set_wusable 0#64)
+                          { vs with watch_vec := wv_i, watch_stk := ws_i, wsort := wso_i } :=
+                      fun hlp => sparseWatchLargePairs0_of_sublist hlp (by cases h; rfl)
+                        (by cases h; rfl) (by cases h; rfl) rfl fun l hl => by
+                          obtain ⟨hsz, hk⟩ := hslices l hl
+                          dsimp only; rw [hsz, arenaWatchLargePairs_congr_slice hk]
+                          exact List.Sublist.refl _
+                    refine ⟨wl_i, 0#64, wv_i, ws_i, wso_i, hwl_i, hwv_i, hws_i, hwso_i, hw_i, hlp_i,
+                      ?_⟩
                     have h_al : ((h.set_wlen wl_i).set_wusable 0#64).arena = h.arena ∧
                         ((h.set_wlen wl_i).set_wusable 0#64).level = h.level := by
                       cases h; exact ⟨rfl, rfl⟩
@@ -703,10 +852,12 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
                     framecalc
             · ftactic =>
                 exact ⟨h.wlen, h.wusable, vs.watch_vec, vs.watch_stk, vs.wsort,
-                  hok.wlen_le, hok.watch_vec_len, hok.watch_stk_len, hok.wsort_len, hw, hm⟩
+                  hok.wlen_le, hok.watch_vec_len, hok.watch_stk_len, hok.wsort_len, hw,
+                  fun hlp => hlp, hm⟩
     · ftactic =>
         exact ⟨h.wlen, h.wusable, vs.watch_vec, vs.watch_stk, vs.wsort,
-          hok.wlen_le, hok.watch_vec_len, hok.watch_stk_len, hok.wsort_len, hw, hm⟩
+          hok.wlen_le, hok.watch_vec_len, hok.watch_stk_len, hok.wsort_len, hw,
+          fun hlp => hlp, hm⟩
 
 public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut idx_u : Nat}
@@ -733,6 +884,9 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hwso2 : wso2.length = 2 * h.max_vars.toNat)
     (hw2 : DeduceCutCoreInvW F0 F_cur cut (((h.set_wlen wl2).set_wusable wu2).set_num_binary nb2)
       { vs with watch_vec := wv2, watch_stk := ws2, wsort := wso2 })
+    (hlp2 : SparseWatchLargePairs0 h vs →
+      SparseWatchLargePairs0 (((h.set_wlen wl2).set_wusable wu2).set_num_binary nb2)
+        { vs with watch_vec := wv2, watch_stk := ws2, wsort := wso2 })
     (hm2 :
       let h2 := ((h.set_wlen wl2).set_wusable wu2).set_num_binary nb2
       let vs2 := { vs with watch_vec := wv2, watch_stk := ws2, wsort := wso2 }
@@ -743,7 +897,10 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             watch_stk := wstk', wsort := wsort' }
       OtfsBinHdrPres h h' → OtfsBinOk h' vs' →
       DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
+      (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h' vs') →
       arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+      (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
+        arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →
       (ok = true → h'.confl_type = 1#64 ∧ DeduceConflictOkCut F_cur idx_u h' vs') →
       (Eq (h'.At hp) ⋆ ArrSet h' otfsBinArrs vs' ⋆ R) m'' → Q (ok, ()) m'') :
     wp Γ Q X
@@ -827,13 +984,23 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (by rw [h2_cv, h2_mv]; exact hok.cur_vars_le), (by rw [h2_wl, h2_wc]; exact hwl2),
         (by rw [h2_mv]; exact hwv2), (by rw [h2_wc]; exact hws2),
         SparseWatchesInv.layout hw2.watches, ?_,
-        fun wu3 wv3 ws3 m3 hwv3 hws3 hlay3 hmw3 hm3 => ?_⟩)
+        fun wu3 wv3 ws3 m3 hwv3 hws3 hlay3 hsl3 hsub3 _hne3 hm3 => ?_⟩)
       · have hset2 : ArrSet h2 unwatchArrs vs2 = ArrSet h unwatchArrs vs2 := by cases h; rfl
         dsimp only [Arg.val]
         framecalc
       · let h3 := h2.set_wusable wu3
         let vs3 := { vs with watch_vec := wv3, watch_stk := ws3, wsort := wso2 }
-        have hwat3 := hmw3 F_cur vs.arena hw2.watches
+        have hal30 : h2.arena_len.toNat < 2 ^ 30 := by
+          have := Nat.lt_trans (Nat.lt_of_le_of_lt har_le hac)
+            (by decide : 2 * dimacsBound < 2 ^ 30)
+          rwa [show h2.arena_len = h.arena_len from by cases h; rfl]
+        have hdm2 : h2.dense_mode = 0#64 := by cases h; exact hw2.dense_zero
+        have hwat3 := sparseWatchesInv_of_sublist hw2.watches (by cases h; rfl)
+          (by cases h; rfl) (by cases h; rfl) (hsl3 F_cur vs.arena hw2.watches.toSlices)
+          (hsub3 hdm2 F_cur vs.arena hal30 hw2.watches.toSlices)
+        have hlp3 : SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h3 vs3 := fun hlp =>
+          sparseWatchLargePairs0_of_sublist (hlp2 hlp) (by cases h; rfl) (by cases h; rfl)
+            (by cases h; rfl) rfl (hsub3 hdm2 F_cur vs.arena hal30 hw2.watches.toSlices)
         have hw3 : DeduceCutCoreInvW F0 F_cur cut h3 vs3 :=
           otfsBin_cut_with_watches (h := (((h.set_wlen wl2).set_wusable wu2).set_num_binary nb2))
             (h' := h3) (vs := vs2) (wso' := wso2) hw2
@@ -858,14 +1025,22 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (by rw [h3_mv]; exact hok.max_vars_lt), (by rw [h3_wc]; exact hok.wcap_lt),
               (by rw [h3_cv, h3_mv]; exact hok.cur_vars_le), (by rw [h3_wl, h3_wc]; exact hwl2),
               (by rw [h3_mv]; exact hwv3), (by rw [h3_wc]; exact hws3), hlay3, ?_,
-              fun wu4 wv4 ws4 m4 hwv4 hws4 hlay4 hmw4 hm4 => ?_⟩)
+              fun wu4 wv4 ws4 m4 hwv4 hws4 hlay4 hsl4 hsub4 _hne4 hm4 => ?_⟩)
             · have hset3 : ArrSet h3 unwatchArrs vs3 = ArrSet h2 unwatchArrs vs3 := by
                 cases h; rfl
               dsimp only [Arg.val]
               framecalc
             · let h4 := h3.set_wusable wu4
               let vs4 := { vs with watch_vec := wv4, watch_stk := ws4, wsort := wso2 }
-              have hwat4 := hmw4 F_cur vs.arena hw3.watches
+              have hal3' : h3.arena_len.toNat < 2 ^ 30 := by
+                rwa [show h3.arena_len = h2.arena_len from by cases h; rfl]
+              have hdm3 : h3.dense_mode = 0#64 := by cases h; exact hw3.dense_zero
+              have hwat4 := sparseWatchesInv_of_sublist hw3.watches (by cases h; rfl)
+                (by cases h; rfl) (by cases h; rfl) (hsl4 F_cur vs.arena hw3.watches.toSlices)
+                (hsub4 hdm3 F_cur vs.arena hal3' hw3.watches.toSlices)
+              have hlp4 : SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h4 vs4 := fun hlp =>
+                sparseWatchLargePairs0_of_sublist (hlp3 hlp) (by cases h; rfl) (by cases h; rfl)
+                  (by cases h; rfl) rfl (hsub4 hdm3 F_cur vs.arena hal3' hw3.watches.toSlices)
               have hw4 : DeduceCutCoreInvW F0 F_cur cut h4 vs4 :=
                 otfsBin_cut_with_watches (h := h3) (h' := h4) (vs := vs3) (wso' := wso2) hw3
                   (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
@@ -911,7 +1086,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             h4 := by cases h; rfl
                         refine otfsBin_mark_fin (gsz := gsz) hok hw hcref hng hiu_cut hiu_te ht_u
                           hr_u hlev_u hf0_m hf1_m hf0_u hf1_u hf0_lt hf1_lt hent_f hcr0_bd hwl2
-                          hwv4 hws4 hwso2 (h4_eq_w.symm ▸ hw4) ?_ hQ
+                          hwv4 hws4 hwso2 (h4_eq_w.symm ▸ hw4) (h4_eq_w.symm ▸ hlp4) ?_ hQ
                         dsimp only
                         rw [otfsBin_carve_unwatch, sep_assoc, sep_assoc, sep_assoc]
                         dsimp only [phGarb] at *
