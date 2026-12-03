@@ -78,6 +78,7 @@ public import LeanQbe.T.Amd64.IselZero
 public import LeanQbe.T.Amd64.IselZeroLemmas
 public import LeanQbe.T.Amd64.KissatAbi
 public import LeanQbe.T.Amd64.KissatFidelity
+public import LeanQbe.T.Amd64.KissatFidelityObj
 public import LeanQbe.T.Amd64.KissatFidelityParam
 public import LeanQbe.T.Amd64.KissatPlain
 public import LeanQbe.T.Amd64.KissatPlainBounds
@@ -209,6 +210,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Dimacs
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate.KissatEliminateVariable
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Extend
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.FEmitData
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorCommit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorConnectClauses

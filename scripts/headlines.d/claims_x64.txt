@@ -31,6 +31,8 @@ LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.module_fnspe
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.solve_bytes_unsat_x64
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.unsat_correct
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.run_unsat
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.fid_x64_emit_eq
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound
 # LeanQbe.Claims.X64.KissatPlain
 LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.x64Target_Defined_def
 LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.x64Target_FnSpec_def
