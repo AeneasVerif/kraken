@@ -71,6 +71,7 @@ public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselStepRules
 public import LeanQbe.T.Arm64.KissatAbi
 public import LeanQbe.T.Arm64.KissatFidelity
+public import LeanQbe.T.Arm64.KissatFidelityObj
 public import LeanQbe.T.Arm64.KissatFidelityParam
 public import LeanQbe.T.Arm64.KissatPlain
 public import LeanQbe.T.Arm64.KissatPlainBounds
@@ -199,6 +200,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dimacs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariable
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Extend
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.FEmitData
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorCommit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorConnectClauses

@@ -247,6 +247,31 @@
       "witness": "run_unsat (unit_forced (x1)&(~x1) on fullCert.host)"
     },
     {
+      "id": "kissat_fidelity_x64_obj",
+      "workstream": "KissatFidelity",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/KissatFidelity.lean",
+      "module": "LeanQbe.Claims.X64.KissatFidelity",
+      "theorems": [
+        "LeanQbe.Claims.X64.KissatFidelity.fid_x64_emit_eq",
+        "LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Kernel compileModule equality FEmitData.{fns, hints} = fullCert.code and closed-module (loopAlign = false, relocs = []) ELF .text soundness (XedKrakenDecodeRel CodeBlobRefinesProg) for the bench/kissat/build_solver.sh --emit obj-certified binary; lowerDirectives result obtained by compiled-Lean execution (TCB).",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "emit_eq",
+        "obj_text_sound"
+      ],
+      "witness": "build_solver.sh --emit obj-certified (relocs = [], .text sha256)"
+    },
+    {
       "id": "kissat_fidelity_arm64_host",
       "workstream": "KissatFidelity",
       "status": "landed",
@@ -296,6 +321,31 @@
         "20_unsat"
       ],
       "witness": "run_unsat + run_unsat_maxB (unit_forced (x1)&(~x1))"
+    },
+    {
+      "id": "kissat_fidelity_arm64_obj",
+      "workstream": "KissatFidelity",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/KissatFidelity.lean",
+      "module": "LeanQbe.Claims.Arm64.KissatFidelity",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.KissatFidelity.fid_arm64_emit_eq",
+        "LeanQbe.Claims.Arm64.KissatFidelity.fid_arm64_obj_sound"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Kernel compileModule equality FEmitData.{fns, hints} = fullCert.code and closed-module (loopAlign = false, relocs = []) ELF .text soundness (DirsBytesSound (ArmXmlSpec + ArmMatchesKraken)) for the bench/kissat/build_solver.sh --emit obj-certified binary; lowerDirectives result obtained by compiled-Lean execution (TCB).",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "emit_eq",
+        "obj_text_sound"
+      ],
+      "witness": "build_solver.sh --emit obj-certified (relocs = [], .text sha256)"
     },
     {
       "id": "kissat_plain_x64_host",

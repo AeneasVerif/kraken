@@ -2,6 +2,7 @@ module
 
 public import Kraken.Separation
 public import LeanQbe.T.Amd64.KissatFidelity
+public import LeanQbe.T.Amd64.KissatFidelityObj
 
 /-!
 # Materialized 421-Fn Kissat UNSAT Soundness on x86-64 (`LeanQbe/Claims/X64/KissatFidelity.lean`)
@@ -22,6 +23,11 @@ entry `kissat_solve_bytes`) is compiled and linked into a closed SysV x86-64 cer
 3. `run_unsat`: Unconditional closed concrete Kraken run on `fullCert.host` (`x64UniformLayout`)
    starting at `kissat_solve_bytes` on `nvM6UnsatBytes` (`(x1) ∧ (¬x1)`) terminates at `x64Init.ra0`
    with `%rax = 20#64` and proves `nvM6UnsatCnf.Unsat`.
+4. `fid_x64_emit_eq` & `fid_x64_obj_sound`: `compileModule` on the computable
+   `FEmitData.{fns, hints}` returns exactly `(fullCert.code, fullCert.bounds)`; whenever
+   `lowerDirectives globals fullCert.code false true = .ok lm` with `lm.relocs = []` (the checks
+   `build_solver.sh --emit obj-certified` runs), `lm.bytes` is `assembleX64With rc fullCert.code`
+   and refines `fullCert.code` under `XedKrakenDecodeRel` (`CodeBlobRefinesProg`).
 
 ## Trusted Definitions (TCB)
 * DIMACS parser & CNF semantics (`parseDimacs`, `CNF.Unsat`) (`Kissat.Ref`, `Std.Sat`).
@@ -40,6 +46,11 @@ entry `kissat_solve_bytes`) is compiled and linked into a closed SysV x86-64 cer
   directives (`IsInfixAt`, `LabelsUnique`); `run_unsat` fixes uniform-layout `fullCert.host`.
   Static byte-image/JIT bridges are in `AsmAndJit.lean`, while `bv_decide_qbe` still uses
   `_leanqbe.bv_solve.ax` outside `fullCert`.
+* **Certified `.o` residual TCB**: `fid_x64_obj_sound` is conditional on the `lowerDirectives`
+  result, which `build_solver.sh --emit obj-certified` obtains by compiled-Lean execution (same
+  trust as `#eval`); `emitElf64` (ELF section layout and `kissat_solve_bytes` entry symbol
+  offset, cross-checked against `nm` on `.o`), the static linker placing `.text` unchanged, and
+  `kissat_cli.c` are trusted.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/
@@ -207,6 +218,33 @@ theorem run_unsat :
         (x64Target.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
   LeanQbe.T.Amd64.KissatFidelity.run_unsat
 
+section ObjEmit
+open LeanQbe.T.Asm LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Examples.Kissat.Build.Amd64
+
+/-- Kernel `compileModule` equality: computable `FEmitData.{fns, hints}` emit `fullCert.code`. -/
+theorem fid_x64_emit_eq :
+    compileModule x64Isa x64LegalTarget x64Target.frame.raBytes [] [] 0
+        FEmitData.fns FEmitData.hints = Except.ok (fullCert.code, fullCert.bounds) :=
+  LeanQbe.T.Amd64.KissatFidelityObj.fid_x64_emit_eq
+
+/-- Closed-module (`loopAlign = false`, `relocs = []`) ELF `.text` soundness for `fullCert.code`:
+the bytes are `assembleX64With rc fullCert.code` and refine it under `XedKrakenDecodeRel`. -/
+theorem fid_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals fullCert.code false true = .ok lm)
+    (hno : lm.relocs = []) (baseAddr : Int64) :
+    ∃ rc : RelaxChoices,
+      assembleX64With rc fullCert.code none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
+      let blob := CodeBlob.mkChecked .x86_64 lm.bytes
+      let layout := mkX64V2Layout rc fullCert.code baseAddr
+      let exe := Kraken.Layout.apply layout fullCert.code
+      (∃ hsmall : exe.sizeBefore fullCert.code.length < 2 ^ 64,
+        @_root_.Host.LabelsUnique (mkX64V2Host fullCert.code layout hsmall)) ∧
+      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
+        fullCert.code layout blob :=
+  LeanQbe.T.Amd64.KissatFidelityObj.fid_x64_obj_sound globals lm h hno baseAddr
+
+end ObjEmit
+
 end
 
 /-- info: 'LeanQbe.Claims.X64.KissatFidelity.x64Target_Defined_def' depends on axioms:
@@ -253,5 +291,13 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.KissatFidelity.run_unsat
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.fid_x64_emit_eq' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.KissatFidelity.fid_x64_emit_eq
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound
 
 end LeanQbe.Claims.X64.KissatFidelity

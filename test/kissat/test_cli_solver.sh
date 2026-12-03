@@ -4,7 +4,8 @@
 # Builds Plain (certified SAT+UNSAT) and KissatFidelity (--allow-uncertified until Step-12
 # KissatFidelity certs land) on both x64 and arm64 (qemu-aarch64), verifying SAT/UNSAT/UNKNOWN
 # exit codes, DIMACS `v ... 0` models on sat_unit/sat_chain/multi-clause SAT canary,
-# `-n`/`--no-model`, stdin `-`, and guard-page safety.
+# `-n`/`--no-model`, stdin `-`, and guard-page safety. Also smoke-tests the certified
+# `--emit obj-certified` `.o` path (`fid_{x64,arm64}_obj_sound`) on the same canary corpus.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -43,6 +44,20 @@ for mod_pair in "KissatFidelity:KissatFidelity"; do
   done
 done
 
+for bad in "--inline-max 4" "--debug" "--module Plain" "--keep-asm"; do
+  set +e
+  # shellcheck disable=SC2086
+  err_out="$(timeout "$RUN_TIMEOUT" bash bench/kissat/build_solver.sh --emit obj-certified \
+    $bad -o "$TMP/should_fail" 2>&1)"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 2 ] || ! grep -q -- 'not allowed' <<<"$err_out"; then
+    echo "FAIL: --emit obj-certified must refuse '$bad' with exit 2, got $rc" >&2
+    echo "$err_out" >&2
+    exit 1
+  fi
+done
+
 echo "== [2/4] build Plain (certified) and KissatFidelity on x64 + arm64 =="
 if [ -z "${STAGE_LEAN_PATH:-}" ]; then
   if [ "${SKIP_BUILD:-0}" != "1" ]; then
@@ -52,7 +67,9 @@ if [ -z "${STAGE_LEAN_PATH:-}" ]; then
       LeanQbe.T.Examples.Kissat.Src.InlPolicy \
       LeanQbe.T.Opt LeanQbe.T.Driver LeanQbe.T.MainInline \
       LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign \
-      LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign
+      LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign \
+      LeanQbe.T.Examples.Kissat.Build.Amd64.FEmitData LeanQbe.T.Amd64.AsmV2.ElfLower \
+      LeanQbe.T.Examples.Kissat.Build.Arm64.FEmitData LeanQbe.T.Arm64.AsmV2.ElfLower
   fi
   STAGE_LEAN_PATH="$(timeout "$RUN_TIMEOUT" lake env printenv LEAN_PATH)"
   export STAGE_LEAN_PATH
@@ -101,6 +118,22 @@ run_build_wave \
   "fid-arm64" --module fidelity --arch arm64 ${FID_ARM64_FLAGS[@]+"${FID_ARM64_FLAGS[@]}"} \
     -o "$TMP/kissat-fid-arm64"
 
+run_build_wave \
+  "fidobj-x64" --module KissatFidelity --arch x64 --emit obj-certified \
+    -o "$TMP/kissat-fidobj-x64" :: \
+  "fidobj-arm64" --module KissatFidelity --arch arm64 --emit obj-certified \
+    -o "$TMP/kissat-fidobj-arm64"
+for arch in x64 arm64; do
+  grep -q "certified bytes: fid_${arch}_obj_sound" "$TMP/build_fidobj-${arch}.log" || {
+    echo "FAIL: obj-certified ($arch) banner missing 'certified bytes: fid_${arch}_obj_sound'" >&2
+    exit 1
+  }
+  grep -Eq '^[0-9a-f]{64}  \.text ' "$TMP/kissat-fidobj-${arch}.text.sha256" || {
+    echo "FAIL: obj-certified ($arch) missing/garbled .text.sha256" >&2
+    exit 1
+  }
+done
+
 echo "== [3/4] generate SAT/UNSAT/UNKNOWN/guard-page CNF corpus =="
 CDIR="$TMP/cnfs"
 mkdir -p "$CDIR"
@@ -145,7 +178,7 @@ w("sat_multi.cnf", "\n".join(lines) + "\n")
 PY
 
 echo "== [4/4] verify exit codes, DIMACS models, -n, stdin -, and guard pages =="
-timeout 360 python3 -B - "$TMP" "$CDIR" "$RUN_TIMEOUT" <<'PY'
+timeout 540 python3 -B - "$TMP" "$CDIR" "$RUN_TIMEOUT" <<'PY'
 import os, subprocess, sys
 
 tmp, cdir, run_to = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -204,6 +237,9 @@ targets = [
     ("Plain-arm64", ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", f"{tmp}/kissat-plain-arm64"]),
     ("KissatFidelity-x64", [f"{tmp}/kissat-fid-x64"]),
     ("KissatFidelity-arm64", ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", f"{tmp}/kissat-fid-arm64"]),
+    ("KissatFidelity-obj-x64", [f"{tmp}/kissat-fidobj-x64"]),
+    ("KissatFidelity-obj-arm64",
+     ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", f"{tmp}/kissat-fidobj-arm64"]),
 ]
 
 for label, cmd in targets:
