@@ -19,3 +19,7 @@ LeanQbe.T.Arm64.Arisca LeanQbe.T.Arm64.Arisca.module_fnspec
 LeanQbe.T.Arm64.Arisca LeanQbe.T.Arm64.Arisca.check_bytes_arm64_correct
 LeanQbe.T.Arm64.Arisca LeanQbe.T.Arm64.Arisca.check_bytes_arm64_sound
 LeanQbe.T.Arm64.Arisca LeanQbe.T.Arm64.Arisca.arm64_nonvacuous
+LeanQbe.T.Examples.Xed.Summary LeanQbe.T.Examples.Xed.Summary.decodes_deterministic
+LeanQbe.T.Examples.Xed.Summary LeanQbe.T.Examples.Xed.Summary.decodes_prefix_free
+LeanQbe.T.Examples.Xed.Summary LeanQbe.T.Examples.Xed.Summary.decodeOne_sound
+LeanQbe.T.Examples.Xed.Summary LeanQbe.T.Examples.Xed.Summary.decodeOne_complete

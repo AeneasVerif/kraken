@@ -75,6 +75,7 @@ LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_alloc_fnSpec
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_nat_slow_fnSpec
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_nat_to_str_fnSpec
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.lean_fn_compiled_arm64
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.e2eAddNatArm64_fnSpec
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.e2eFactAccArm64_fnSpec
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.e2eListSumArm64_fnSpec

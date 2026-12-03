@@ -20,8 +20,11 @@ preconditions:
 * `hOfP_retTyped`, `hOfPIdx_retTyped` — automatic `HEnv.RetTyped` discharge.
 * `rtC0CoreEnv_le_semChunks_acyc` — target-generic acyclic runtime lift through `LinkedCertScc`.
 * `lowerModule_budgetSemScc` — `BudgetEnv.semScc` soundness via `BudgetEnv.lfp_wf_mkSccOp`.
+* `sccCert_fnSpec_src_of_le` — arbitrary-host `LinkedCertScc` source-level lift.
 * `lean_fn_compiled_acyclic`, `lean_fn_compiled_loop`, `lean_fn_compiled_scc` — target-parametric
-  end-to-end theorems on any `T : Target` (`Amd64`, `Arm64`).
+  end-to-end theorems on any `T : Target` (`Amd64`, `Arm64`) and ANY host `h : T.mach.Host`
+  containing `cert.code` at offset `k₀` (unique labels, `rtExitSyms` defined).
+* `rtC0Core_{all,alloc,nat_slow,nat_to_str}_fnSpec_any` — arbitrary-host runtime certificate lifts.
 -/
 
 set_option autoImplicit false
@@ -635,11 +638,52 @@ private theorem lowerModule_budgetStep_helper {m : LcModule} {Δh : Nat → HEnv
   have hsig : bfn.toFn.sig ∈ BM.fnSigs := List.mem_map_of_mem hbfn
   exact hres k sb hsb bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs mem Q X ⟨hsig, hlift⟩
 
-/-! ## 5. Top-Level Target-Parametric `lean_fn_compiled_*` Theorems -/
+/-! ## 5. Arbitrary-Host `LinkedCertScc` Lift (`sccCert_fnSpec_src_of_le`) -/
+
+private theorem mem_chunk_of_mem_sccChunksFns' {T : Target} {lt : LegalTarget}
+    {exits : List Sym} {nX : Nat} {f : Fn} :
+    ∀ {chunks : List (Chunk T lt exits nX)}, f ∈ sccChunksFns chunks → ∃ c ∈ chunks, f ∈ c.fns
+  | [], hf => by simp [sccChunksFns] at hf
+  | c₀ :: cs, hf => by
+      dsimp only [sccChunksFns] at hf
+      rcases List.mem_append.mp hf with h0 | hcs
+      · exact ⟨c₀, List.mem_cons_self, h0⟩
+      · obtain ⟨c', hc', hfc'⟩ := mem_chunk_of_mem_sccChunksFns' hcs
+        exact ⟨c', List.mem_cons_of_mem _ hc', hfc'⟩
+
+/-- Arbitrary-host analogue of `LinkedCertScc.fnSpec_host_src_of_le`: any host `h` containing
+`cert.code` at offset `k₀` with unique labels and all `exits` defined (via `linkChunks_fnSpec`). -/
+theorem sccCert_fnSpec_src_of_le {T : Target} [PostPairOk T] {L : TargetLayout T}
+    {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {mod : Module} {exits : List Sym}
+    {nX maxBound : Nat} (cert : LinkedCertScc T L lt hcl mod [] exits nX maxBound [])
+    (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ exits, T.Defined h g)
+    (hwf : ∀ f ∈ mod.fns, f.Wf) {f : Fn} (hf : f ∈ mod.fns) (spec : Spec f.as f.rs)
+    (has : lt.legalSig f.as = f.as) (hrs : lt.legalSig f.rs = f.rs)
+    (hnoex : ∀ args m Q X X', spec args m Q X → spec args m Q X')
+    (hle : ∀ args m Q X, spec args m Q X →
+      cert.sem (fun _ _ _ _ _ _ _ => False) f.name f.as f.rs args m Q X) :
+    T.Defined h f.name ∧ T.FnSpec h f.name spec (cert.bound f.name) nX := by
+  have hp := checkLinkSccList_parts cert.linkCheck
+  have hnd_fns := (List.nodup_append.mp hp.2.2.2.2.1).1
+  have hnd : ((sccChunksFns cert.chunks).map Fn.name ++
+      ([] : List SigEntry).map Prod.fst).Nodup := by simpa using hnd_fns
+  obtain ⟨c, hcm, hfc⟩ := mem_chunk_of_mem_sccChunksFns' (cert.fns_eq ▸ hf)
+  obtain ⟨hdef, hspec⟩ := linkChunks_fnSpec h [] [] (fun _ _ _ _ _ _ _ => False) cert.chunks
+    k₀ hc hu hp.1 cert.callsCheck hnd (fun g hg => hwf g (cert.fns_eq ▸ hg))
+    (fun g hg => cert.supportsAll g (cert.fns_eq ▸ hg)) (fun _ hq => nomatch hq)
+    (fun _ hq => nomatch hq) (fun _ hq => nomatch hq) hexits c hcm f hfc
+  rw [show cert.bound f.name = c.bound f.name from
+    sccBound_eq_chunk cert.chunks hnd_fns c hcm (List.mem_map_of_mem hfc)]
+  exact ⟨hdef, Target.FnSpec.of_spec T (LinkRec.fnSpec_of_legalEnv_onlyFn has hrs hspec)
+    fun args m Q X hs => hle args m Q _ (hnoex args m Q X _ hs)⟩
+
+/-! ## 6. Top-Level Target-Parametric Arbitrary-Host `lean_fn_compiled_*` Theorems -/
 
 /-- End-to-end verified compilation of a non-loop acyclic Lean function into machine code on any
-target `T : Target` (`Amd64`, `Arm64`). Composes `perceus_sound`, `lowerModule_moduleOk`, and
-`linkRtC0Cert_fnSpec_of_spec` with zero hand-written Tier-H or Tier-T WP. -/
+target `T : Target` (`Amd64`, `Arm64`) and any host `h` containing `cert.code` at `k₀`. Composes
+`perceus_sound`, `lowerModule_moduleOk`, and `LinkedCert.fnSpec` with zero hand-written Tier-H or
+Tier-T WP. -/
 theorem lean_fn_compiled_acyclic
     {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa}
@@ -651,6 +695,8 @@ theorem lean_fn_compiled_acyclic
     (hnoLoop : ∀ d ∈ m.decls, hasSelfTail d.name d.params.length d.body = false)
     {Δp : PEnv} (hp : PModuleOk Δp m)
     (cert : LinkedCert T L lt hcl (linkLcnfWithRtC0 progTfs false) [] rtExitSyms 64 maxB)
+    (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
     (hleg : LegalSigAll lt (linkLcnfWithRtC0 progTfs false).fns)
     {d : LcDecl} (hd : d ∈ m.decls) {tf : Frontend.C0.TFlatFn} (htf : tf ∈ progTfs)
     (hlowD : lowerDecl (firstOrderLEnv m) d = .ok tf)
@@ -665,8 +711,8 @@ theorem lean_fn_compiled_acyclic
     (ha : tf.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
       (lowerDecl_sig hlowD).2.1)
     (hr : tf.toFn.rs = [d.retTy.toTTy] := (lowerDecl_sig hlowD).2.2) :
-    T.Defined cert.host tf.toFn.name ∧
-      T.FnSpec cert.host tf.toFn.name
+    T.Defined h tf.toFn.name ∧
+      T.FnSpec h tf.toFn.name
         (fun xs mem Q X => encDeclSpec d PreP PostP (ha ▸ xs) mem (hr ▸ Q) X)
         (cert.bound tf.toFn.name) 64 := by
   have hH : HModuleOk (hOfP m Δp) m := perceus_sound hrc hmwf hp
@@ -690,8 +736,9 @@ theorem lean_fn_compiled_acyclic
     rw [linkLcnfWithRtC0_fns_eq]; exact List.mem_append_right _ hfProg
   have hdisj_tf : ¬tf.toFn.name ∈ rtCoreFnNames :=
     lcnfProgMod_disjoint_rt_of_nodup (linkLcnfWithRtC0_nodup_of_checkAcyclic hacyc) tf.toFn hfProg
-  have ⟨hdef, hlegSpec⟩ := cert.fnSpec_host (linkRtC0Env (liftEnv m (hOfP m Δp))) hacyc
-    (linkLcnfWithRtC0_fns_wf progTfs) (linkLcnfWithRtC0_wp_all _ hacyc hwp) hfLink
+  have ⟨hdef, hlegSpec⟩ := cert.fnSpec h (linkRtC0Env (liftEnv m (hOfP m Δp))) k₀ hc hu hacyc
+    (linkLcnfWithRtC0_fns_wf progTfs) (linkLcnfWithRtC0_wp_all _ hacyc hwp)
+    (fun _ hp => nomatch hp) ⟨(fun _ hp => nomatch hp), (fun _ hp => nomatch hp)⟩ hexits hfLink
   have hsrc := fnSpec_of_legalEnv_legalSig_eq (hleg tf.toFn hfLink).1 (hleg tf.toFn hfLink).2
     (List.mem_append_left _ (List.mem_map_of_mem hfLink)) hlegSpec
   refine ⟨hdef, Target.FnSpec.of_spec T hsrc fun args mem Q X hspec => ?_⟩
@@ -699,8 +746,8 @@ theorem lean_fn_compiled_acyclic
     (liftEnv_of_decl hd hsig.1 ha hr (encDeclSpec_le_liftHOfP hd hresOk hpre hspec))
 
 /-- End-to-end verified compilation of a self-tail or acyclic Lean function into machine code
-on any target `T : Target` (`Amd64`, `Arm64`), via `perceus_sound_idx` and
-`lowerModule_moduleOk_idx`. -/
+on any target `T : Target` (`Amd64`, `Arm64`) and any host `h` containing `cert.code` at `k₀`, via
+`perceus_sound_idx` and `lowerModule_moduleOk_idx`. -/
 theorem lean_fn_compiled_loop
     {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa}
@@ -711,6 +758,8 @@ theorem lean_fn_compiled_loop
     (hacyc : (linkLcnfWithRtC0 progTfs false).checkAcyclic = true)
     {Δp : Nat → PEnv} (hp : PModuleOkIdx Δp m) (k : Nat)
     (cert : LinkedCert T L lt hcl (linkLcnfWithRtC0 progTfs false) [] rtExitSyms 64 maxB)
+    (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
     (hleg : LegalSigAll lt (linkLcnfWithRtC0 progTfs false).fns)
     {d : LcDecl} (hd : d ∈ m.decls) {tf : Frontend.C0.TFlatFn} (htf : tf ∈ progTfs)
     (hlowD : lowerDecl (firstOrderLEnv m) d = .ok tf)
@@ -725,8 +774,8 @@ theorem lean_fn_compiled_loop
     (ha : tf.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
       (lowerDecl_sig hlowD).2.1)
     (hr : tf.toFn.rs = [d.retTy.toTTy] := (lowerDecl_sig hlowD).2.2) :
-    T.Defined cert.host tf.toFn.name ∧
-      T.FnSpec cert.host tf.toFn.name
+    T.Defined h tf.toFn.name ∧
+      T.FnSpec h tf.toFn.name
         (fun xs mem Q X => encDeclSpec d PreP PostP (ha ▸ xs) mem (hr ▸ Q) X)
         (cert.bound tf.toFn.name) 64 := by
   have hH : HModuleOkIdx (hOfPIdx m Δp) m := perceus_sound_idx hrc hmwf hp
@@ -750,8 +799,9 @@ theorem lean_fn_compiled_loop
     rw [linkLcnfWithRtC0_fns_eq]; exact List.mem_append_right _ hfProg
   have hdisj_tf : ¬tf.toFn.name ∈ rtCoreFnNames :=
     lcnfProgMod_disjoint_rt_of_nodup (linkLcnfWithRtC0_nodup_of_checkAcyclic hacyc) tf.toFn hfProg
-  have ⟨hdef, hlegSpec⟩ := cert.fnSpec_host (linkRtC0Env (liftEnv m (hOfPIdx m Δp k))) hacyc
-    (linkLcnfWithRtC0_fns_wf progTfs) (linkLcnfWithRtC0_wp_all _ hacyc hwp) hfLink
+  have ⟨hdef, hlegSpec⟩ := cert.fnSpec h (linkRtC0Env (liftEnv m (hOfPIdx m Δp k))) k₀ hc hu hacyc
+    (linkLcnfWithRtC0_fns_wf progTfs) (linkLcnfWithRtC0_wp_all _ hacyc hwp)
+    (fun _ hp => nomatch hp) ⟨(fun _ hp => nomatch hp), (fun _ hp => nomatch hp)⟩ hexits hfLink
   have hsrc := fnSpec_of_legalEnv_legalSig_eq (hleg tf.toFn hfLink).1 (hleg tf.toFn hfLink).2
     (List.mem_append_left _ (List.mem_map_of_mem hfLink)) hlegSpec
   refine ⟨hdef, Target.FnSpec.of_spec T hsrc fun args mem Q X hspec => ?_⟩
@@ -777,8 +827,9 @@ private theorem sccChunksSigAcc_append {T : Target} {lt : LegalTarget} {exits : 
   | cons c rest ih => exact ih (c.fns.map Fn.sig ++ extSigs)
 
 /-- End-to-end verified compilation of a recursive Lean function into native machine code on any
-`T : Target` (`Amd64`, `Arm64`) backed by a closed `LinkedCertScc` whose runtime prefix is lifted
-from a pre-verified `rtC0CoreMod` `LinkedCert` without recompiling the runtime. -/
+`T : Target` (`Amd64`, `Arm64`) and any host `h` containing `cert.code` at `k₀`, backed by a closed
+`LinkedCertScc` whose runtime prefix is lifted from a pre-verified `rtC0CoreMod` `LinkedCert`
+without recompiling the runtime. -/
 theorem lean_fn_compiled_scc
     {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa}
@@ -786,6 +837,8 @@ theorem lean_fn_compiled_scc
     {ext : List (SigEntry × Nat)} {bfs : List BudgetFn}
     {hints : List T.toIsa.Hints} {exportBounds : List (Sym × Nat)}
     (cert : LinkedCertScc T L lt hcl linkedMod [] rtExitSyms 64 maxBound [])
+    (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
     (rtCert : LinkedCert T L lt hcl rtC0CoreMod [] rtExitSyms 64 maxBrt)
     (hcalls_rt : checkChunksCalls rtExitSyms [] (rtCert.chunks.map Chunk.acyc) = true)
     (cbr : CompiledBudgetRec T lt ext rtExitSyms 64 bfs hints maxB exportBounds)
@@ -832,8 +885,8 @@ theorem lean_fn_compiled_scc
       rw [← htf]; exact (lowerDecl_sig hlowD).2.1)
     (hr : bfn.toFn.rs = [d.retTy.toTTy] := by
       rw [← htf]; exact (lowerDecl_sig hlowD).2.2) :
-    T.Defined cert.host bfn.toFn.name ∧
-      T.FnSpec cert.host bfn.toFn.name
+    T.Defined h bfn.toFn.name ∧
+      T.FnSpec h bfn.toFn.name
         (fun xs mem Q X => encDeclSpec d PreP PostP (ha ▸ xs) mem (hr ▸ Q) X)
         (cert.bound bfn.toFn.name) 64 := by
   let Δh := hOfPIdx m Δp
@@ -900,7 +953,7 @@ theorem lean_fn_compiled_scc
     cert.bound_eq_chunk hchunk_mem (List.mem_map_of_mem hfn_mem_chunk)
   have hbd_le : reqBudget k ≤ budgetBound exportBounds maxB bfn.toFn.name := by
     simpa [chunk, Chunk.bound, CompiledBudgetRec.bound, hbd_eq] using hk_bound
-  refine cert.fnSpec_host_src_of_le hwf_linked hf_linked
+  refine sccCert_fnSpec_src_of_le cert h k₀ hc hu hexits hwf_linked hf_linked
     (fun xs mem Q X => encDeclSpec d PreP PostP (ha ▸ xs) mem (hr ▸ Q) X)
     has hrs (fun _ _ _ _ _ h => h) ?_
   intro xs mem Q X hspec
@@ -913,5 +966,108 @@ theorem lean_fn_compiled_scc
   exact LinkedCertScc.semChunks_of_head hnot_after xs mem Q X
     (LinkedCertScc.recBudgetChunk_sem_of_budgetSemScc cbr hbfn hbd_le
       (hsem_budget k (reqBudget k) (Nat.le_refl _) bfn hbfn xs mem Q X hdl))
+
+/-! ## 7. Arbitrary-Host `rtC0CoreMod` Runtime Certificate Lifts (`rtC0Core_*_any`) -/
+
+section RtAnyHost
+
+variable {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+  {hcl : Rega.LabelClean T.toIsa} {maxB : Nat}
+
+private theorem rtC0CoreMod_hwp_any :
+    ∀ fn ∈ rtC0CoreMod.fns, ∀ xs m Q X,
+      rtC0CoreEnv fn.name fn.as fn.rs xs m Q X → Func.wp rtC0CoreEnv fn.body xs m Q X := by
+  intro fn hfn xs m Q X hc
+  obtain ⟨pre, post, hsp⟩ := List.mem_iff_append.mp hfn
+  exact (rtC0CoreMod_moduleOk.fnsOk pre fn post hsp).2.2 xs m Q X hc
+
+/-- Whole-module legalized `Defined` + `FnSpec` for all `80` runtime functions over any host `h`
+containing `rtCert.code` at `k₀` with unique labels and `lcnf_panic` defined. -/
+theorem rtC0Core_all_fnSpec_any
+    (rtCert : LinkedCert T L lt hcl rtC0CoreMod [] rtExitSyms 64 maxB)
+    (h : T.mach.Host) (k₀ : Nat) (hc : rtCert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
+    {fn : Fn} (hfn : fn ∈ rtC0CoreMod.fns) :
+    T.Defined h fn.name ∧ T.FnSpec h fn.name
+      (legalEnv lt (Env.ofModule rtC0CoreMod rtC0CoreEnv) fn.name (lt.legalSig fn.as)
+        (lt.legalSig fn.rs)) (rtCert.bound fn.name) 64 :=
+  rtCert.fnSpec h rtC0CoreEnv k₀ hc hu rtC0CoreMod_checkAcyclic rtC0CoreMod_fns_wf
+    rtC0CoreMod_hwp_any (fun _ hp => nomatch hp)
+    ⟨(fun _ hp => nomatch hp), (fun _ hp => nomatch hp)⟩ hexits hfn
+
+/-- Index-accessed source-signature arbitrary-host `Defined` + `FnSpec` for `rtC0CoreMod`. -/
+theorem rtC0Core_fnSpec_src_any
+    (rtCert : LinkedCert T L lt hcl rtC0CoreMod [] rtExitSyms 64 maxB)
+    (hleg : LegalSigAll lt rtC0CoreMod.fns)
+    (h : T.mach.Host) (k₀ : Nat) (hc : rtCert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
+    {i : Nat} (hi : i < rtC0CoreMod.fns.length) :
+    T.Defined h (rtC0CoreMod.fns[i]).name ∧ T.FnSpec h (rtC0CoreMod.fns[i]).name
+      (fun args m Q X =>
+        rtC0CoreEnv (rtC0CoreMod.fns[i]).name (rtC0CoreMod.fns[i]).as (rtC0CoreMod.fns[i]).rs
+          args m Q (fun g cs xs m' => X g (lt.legalSig cs) (encodeTup lt cs xs) m'))
+      (rtCert.bound (rtC0CoreMod.fns[i]).name) 64 := by
+  have hfn := List.getElem_mem hi
+  obtain ⟨hdef, hsp⟩ := rtC0Core_all_fnSpec_any rtCert h k₀ hc hu hexits hfn
+  obtain ⟨has, hrs⟩ := hleg _ hfn
+  exact ⟨hdef, fnSpec_of_legalEnv_legalSig_eq has hrs
+    (List.mem_append_left _ (List.mem_map.mpr ⟨_, hfn, rfl⟩)) hsp⟩
+
+/-- Arbitrary-host `FnSpec` for `lcnf_alloc` (`[i64, i64] → [i64]`) against `lcnfAllocRemSpec`. -/
+theorem rtC0Core_alloc_fnSpec_any
+    (rtCert : LinkedCert T L lt hcl rtC0CoreMod [] rtExitSyms 64 maxB)
+    (hleg : LegalSigAll lt rtC0CoreMod.fns)
+    (h : T.mach.Host) (k₀ : Nat) (hc : rtCert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g) :
+    T.Defined h "lcnf_alloc" ∧
+      T.FnSpec h "lcnf_alloc" lcnfAllocRemSpec (rtCert.bound "lcnf_alloc") 64 :=
+  let hs := rtC0Core_fnSpec_src_any rtCert hleg h k₀ hc hu hexits (i := 0) (by decide)
+  ⟨hs.1, Target.FnSpec.of_spec T hs.2 fun _ _ _ _ hx => rtC0CoreEnv_lcnf_alloc hx⟩
+
+/-- Arbitrary-host `FnSpec` for `lcnf_nat_slow` (`[i64, i64, i64, i64] → [i64]`). -/
+theorem rtC0Core_nat_slow_fnSpec_any
+    (rtCert : LinkedCert T L lt hcl rtC0CoreMod [] rtExitSyms 64 maxB)
+    (hleg : LegalSigAll lt rtC0CoreMod.fns)
+    (h : T.mach.Host) (k₀ : Nat) (hc : rtCert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g) :
+    T.Defined h "lcnf_nat_slow" ∧
+      T.FnSpec h "lcnf_nat_slow" lcnfNatSlowSpec (rtCert.bound "lcnf_nat_slow") 64 :=
+  let hs := rtC0Core_fnSpec_src_any rtCert hleg h k₀ hc hu hexits (i := 34) (by decide)
+  ⟨hs.1, Target.FnSpec.of_spec T hs.2 fun _ _ _ _ hx =>
+    Runtime.Spec.BigNum.has_lcnf_nat_slow rtC0CoreEnv_sat_bignum _ _ _ _ hx⟩
+
+/-- Arbitrary-host `FnSpec` for `lcnf_nat_to_str` (`[i64, i64] → [i64]`) against
+`lcnfNatToStrSpec` (translating `lcnf_panic` exits via `legal_xpost_of_legalSig_eq`). -/
+theorem rtC0Core_nat_to_str_fnSpec_any
+    (rtCert : LinkedCert T L lt hcl rtC0CoreMod [] rtExitSyms 64 maxB)
+    (hleg : LegalSigAll lt rtC0CoreMod.fns)
+    (h : T.mach.Host) (k₀ : Nat) (hc : rtCert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g) :
+    T.Defined h "lcnf_nat_to_str" ∧
+      T.FnSpec h "lcnf_nat_to_str" lcnfNatToStrSpec (rtCert.bound "lcnf_nat_to_str") 64 := by
+  have hsrc := rtC0Core_fnSpec_src_any rtCert hleg h k₀ hc hu hexits (i := 79) (by decide)
+  have hleg2 : lt.legalSig [i64, i64] = [i64, i64] :=
+    (hleg _ (List.getElem_mem (show 79 < rtC0CoreMod.fns.length by decide))).1
+  refine ⟨hsrc.1, Target.FnSpec.of_spec T hsrc.2 ?_⟩
+  rintro ⟨rt, n, ⟨⟩⟩ m Q X ⟨st, val, objs, R, hIn, hwf, hm, hrest⟩
+  refine Runtime.Spec.Strings.has_lcnf_nat_to_str rtC0CoreEnv_sat_strings _ _ _ _ ?_
+  refine ⟨st, val, objs, R, hIn, hwf, hm, ?_⟩
+  by_cases hsc : (n &&& 1#64) ≠ 0#64
+  · simp only [eq_true hsc, ↓reduceIte] at hrest ⊢
+    exact hrest
+  · simp only [eq_false hsc, ↓reduceIte] at hrest ⊢
+    rcases hrest with ⟨nObj, hmem, haddr, hcanon, hrc, hcn⟩
+    refine ⟨nObj, hmem, haddr, hcanon, hrc, ?_⟩
+    by_cases hzero : trimZeroLimbsLen nObj.limbs nObj.arrSize = 0
+    · simp only [eq_true hzero, ↓reduceIte] at hcn ⊢
+      exact hcn
+    · simp only [eq_false hzero, ↓reduceIte] at hcn ⊢
+      by_cases hoob : mpzMaxLimbsNat < trimZeroLimbsLen nObj.limbs nObj.arrSize
+      · simp only [eq_true hoob, ↓reduceIte] at hcn ⊢
+        exact legal_xpost_of_legalSig_eq hleg2 hcn
+      · simp only [eq_false hoob, ↓reduceIte] at hcn ⊢
+        exact hcn
+
+end RtAnyHost
 
 end LeanQbe.T.LeanLCNF.Sem

@@ -1,6 +1,6 @@
 module
 
-public import LeanQbeTest.T.LcnfE2EDemos
+public import LeanQbe.T.LeanLCNF.E2EDemos
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
@@ -9,18 +9,19 @@ public import LeanQbe.T.MainCertFlat
 meta import Lean
 import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertFlatElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64
-meta import LeanQbeTest.T.LcnfE2EDemos
+meta import LeanQbe.T.LeanLCNF.E2EDemos
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 meta import Kraken.AArch64.Syntax
 
 /-!
-# End-to-End AAPCS64 Arm64 `lean_fn_compiled` Certificates (`LcnfE2ECertArm64`)
+# End-to-End AAPCS64 Arm64 `lean_fn_compiled` Certificates (`LcnfC0E2ECertArm64`)
 
-Concrete AArch64 native machine-code compilation theorems instantiated from the target-parametric
-proofs in `LcnfE2EDemos` while reusing pre-verified `rtC0CoreArm64Cert`, `recDemoArm64Cert`, and
-`treeDemoArm64Cert` with ZERO runtime recompilation and ZERO hand-written Tier-H or Tier-T WP:
+Arbitrary-host (`[hh : Host]` containing `cert.code` at `k₀`, unique labels, `lcnf_panic`
+defined) AArch64 native machine-code compilation theorems instantiated from the target-parametric
+proofs in `LeanQbe.T.LeanLCNF.E2EDemos` while reusing pre-verified runtime/demo certificates
+with ZERO runtime recompilation and ZERO hand-written Tier-H or Tier-T WP:
 
 1. `e2eAddNatArm64_fnSpec` (`E2EAddNat.addNat`, `lean_fn_compiled_acyclic`)
 2. `e2eFactAccArm64_fnSpec` (`E2EFactAcc.factAcc`, `lean_fn_compiled_loop`)
@@ -33,17 +34,10 @@ set_option autoImplicit false
 
 public section
 
-namespace LeanQbeTest.T.LcnfE2ECertArm64
+namespace LeanQbe.T.Arm64.LcnfC0E2ECertArm64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbe.T.Arm64
-open LeanQbeTest.T.LcnfE2EDemos Kraken
-
-#eval show Lean.CoreM Unit from do
-  let env ← Lean.getEnv
-  for m in env.allImportedModuleNames do
-    let s := m.toString
-    if s.startsWith "LeanQbe.T.Amd64" || s.startsWith "Kraken.X64" then
-      throwError "arch isolation violation: Arm64 cert imported {s}"
+open LeanQbe.T.LeanLCNF.E2EDemos Kraken
 
 /-! ## 1. `E2EAddNat.addNat` (`lean_fn_compiled_acyclic` + `linkRtC0Cert rtC0CoreArm64Cert`) -/
 
@@ -60,14 +54,17 @@ theorem e2eAddNatLinkedMod_arm64_legalSig :
     LegalSigAll armLegalTarget e2eAddNatLinkedMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Closed AArch64 machine-code theorem for extracted `E2EAddNat.addNat`. -/
-theorem e2eAddNatArm64_fnSpec :
-    armTarget.Defined e2eAddNatArm64Cert.host e2eAddNatName ∧
-      armTarget.FnSpec e2eAddNatArm64Cert.host e2eAddNatName
+/-- Arbitrary-host AArch64 machine-code theorem for extracted `E2EAddNat.addNat`. -/
+theorem e2eAddNatArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : e2eAddNatArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh e2eAddNatName ∧
+      armTarget.FnSpec hh e2eAddNatName
         (encSpec2 (e2eAddNatLcMod.decls[0])
           (fun a b _ _ _ => E2EAddNat.addNat a b < 2 ^ 63) E2EAddNat.addNat)
         (e2eAddNatArm64Cert.bound e2eAddNatName) 64 :=
-  e2eAddNat_compiled e2eAddNatArm64Cert e2eAddNatLinkedMod_arm64_legalSig
+  e2eAddNat_compiled e2eAddNatArm64Cert hh k₀ hc hu hexits
+    e2eAddNatLinkedMod_arm64_legalSig
 
 /-! ## 2. `E2EFactAcc.factAcc` (`lean_fn_compiled_loop` + `linkRtC0Cert rtC0CoreArm64Cert`) -/
 
@@ -84,62 +81,68 @@ theorem e2eFactAccLinkedMod_arm64_legalSig :
     LegalSigAll armLegalTarget e2eFactAccLinkedMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Closed AArch64 machine-code theorem for extracted `E2EFactAcc.factAcc` (`k = 20`). -/
-theorem e2eFactAccArm64_fnSpec :
-    armTarget.Defined e2eFactAccArm64Cert.host e2eFactAccName ∧
-      armTarget.FnSpec e2eFactAccArm64Cert.host e2eFactAccName
+/-- Arbitrary-host AArch64 machine-code theorem for extracted `E2EFactAcc.factAcc` (`k = 20`). -/
+theorem e2eFactAccArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : e2eFactAccArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh e2eFactAccName ∧
+      armTarget.FnSpec hh e2eFactAccName
         (encSpec2 (e2eFactAccLcMod.decls[0])
           (fun n acc _ _ _ =>
             n ≤ 20 ∧ n < 2 ^ 63 ∧ acc < 2 ^ 63 ∧ E2EFactAcc.factAcc n acc < 2 ^ 63)
           E2EFactAcc.factAcc)
         (e2eFactAccArm64Cert.bound e2eFactAccName) 64 :=
-  e2eFactAcc_compiled e2eFactAccArm64Cert e2eFactAccLinkedMod_arm64_legalSig 20
+  e2eFactAcc_compiled e2eFactAccArm64Cert hh k₀ hc hu hexits
+    e2eFactAccLinkedMod_arm64_legalSig 20
 
 /-! ## 3. Reusing `recDemoArm64Cert` & `treeDemoArm64Cert` (Zero Recompilation) -/
 
-/-- Closed AArch64 `lean_fn_compiled_scc` theorem for `RecDemo.listSum` reusing
+/-- Arbitrary-host AArch64 `lean_fn_compiled_scc` theorem for `RecDemo.listSum` reusing
 `recDemoArm64Cert`. -/
-theorem e2eListSumArm64_fnSpec :
-    armTarget.Defined recDemoArm64Cert.host recDemoListSumName ∧
-      armTarget.FnSpec recDemoArm64Cert.host recDemoListSumName
+theorem e2eListSumArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : recDemoArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh recDemoListSumName ∧
+      armTarget.FnSpec hh recDemoListSumName
         (encSpec1 (recDemoLcMod.decls[0])
           (fun xs _ _ _ => xs.length < recDemoDepthBudget ∧ RecDemo.listSum xs < 2 ^ 63)
           RecDemo.listSum)
         (recDemoArm64Cert.bound recDemoListSumName) 64 :=
-  recDemo_listSum_compiled recDemoArm64Cert rtC0CoreArm64Cert rtC0CoreSccCertArm64.callsCheck
+  recDemo_listSum_compiled recDemoArm64Cert hh k₀ hc hu hexits
+    rtC0CoreArm64Cert rtC0CoreSccCertArm64.callsCheck
     ⟨_, _, _, _, _, rfl⟩ recDemoLinkedMod_fns_wf
     (by rw [recDemoArm64Cert_listSum_bound]; decide) (by decide) (by decide)
 
-/-- Closed AArch64 `lean_fn_compiled_scc` theorem for `TreeDemo.treeSum` reusing
+/-- Arbitrary-host AArch64 `lean_fn_compiled_scc` theorem for `TreeDemo.treeSum` reusing
 `treeDemoArm64Cert`. -/
-theorem e2eTreeSumArm64_fnSpec :
-    armTarget.Defined treeDemoArm64Cert.host treeDemoSumName ∧
-      armTarget.FnSpec treeDemoArm64Cert.host treeDemoSumName
+theorem e2eTreeSumArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : treeDemoArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh treeDemoSumName ∧
+      armTarget.FnSpec hh treeDemoSumName
         (encSpec1 (treeDemoLcMod.decls[0])
           (fun t _ _ _ => t.depth < treeDemoDepthBudget ∧ TreeDemo.treeSum t < 2 ^ 63)
           TreeDemo.treeSum)
         (treeDemoArm64Cert.bound treeDemoSumName) 64 :=
-  treeDemo_treeSum_compiled treeDemoArm64Cert rtC0CoreArm64Cert rtC0CoreSccCertArm64.callsCheck
+  treeDemo_treeSum_compiled treeDemoArm64Cert hh k₀ hc hu hexits
+    rtC0CoreArm64Cert rtC0CoreSccCertArm64.callsCheck
     ⟨_, _, _, _, _, _, _, _, rfl⟩ treeDemoLinkedMod_fns_wf
     (by rw [treeDemoArm64Cert_treeSum_bound]; decide) (by decide) (by decide)
 
-/-- Closed AArch64 `lean_fn_compiled_scc` theorem for `TreeDemo.treeSize` reusing
+/-- Arbitrary-host AArch64 `lean_fn_compiled_scc` theorem for `TreeDemo.treeSize` reusing
 `treeDemoArm64Cert`. -/
-theorem e2eTreeSizeArm64_fnSpec :
-    armTarget.Defined treeDemoArm64Cert.host treeDemoSizeName ∧
-      armTarget.FnSpec treeDemoArm64Cert.host treeDemoSizeName
+theorem e2eTreeSizeArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : treeDemoArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh treeDemoSizeName ∧
+      armTarget.FnSpec hh treeDemoSizeName
         (encSpec1 (treeDemoLcMod.decls[1])
           (fun t _ _ _ => t.depth < treeDemoDepthBudget ∧ TreeDemo.treeSize t < 2 ^ 63)
           TreeDemo.treeSize)
         (treeDemoArm64Cert.bound treeDemoSizeName) 64 :=
-  treeDemo_treeSize_compiled treeDemoArm64Cert rtC0CoreArm64Cert rtC0CoreSccCertArm64.callsCheck
+  treeDemo_treeSize_compiled treeDemoArm64Cert hh k₀ hc hu hexits
+    rtC0CoreArm64Cert rtC0CoreSccCertArm64.callsCheck
     ⟨_, _, _, _, _, rfl⟩ treeDemoLinkedMod_fns_wf
     (by rw [treeDemoArm64Cert_treeSize_bound]; decide) (by decide) (by decide)
 
-#print axioms e2eAddNatArm64_fnSpec
-#print axioms e2eFactAccArm64_fnSpec
-#print axioms e2eListSumArm64_fnSpec
-#print axioms e2eTreeSumArm64_fnSpec
-#print axioms e2eTreeSizeArm64_fnSpec
-
-end LeanQbeTest.T.LcnfE2ECertArm64
+end LeanQbe.T.Arm64.LcnfC0E2ECertArm64

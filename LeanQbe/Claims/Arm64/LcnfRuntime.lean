@@ -3,23 +3,26 @@ module
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
-public import LeanQbeTest.T.LcnfE2ECertArm64
+public import LeanQbe.T.Arm64.LcnfC0E2ECertArm64
 
 /-!
 # Lean LCNF Runtime & E2E Demos on AAPCS64 (`LeanQbe/Claims/Arm64/LcnfRuntime.lean`)
 
-**Assurance Level:** **Assembly** (at fixed `cert.host`, `armLayout`, `step1` over directives — NOT
-arbitrary `[hh : Host]`).
+**Assurance Level:** **Assembly** (runtime, composed E2E, and `e2e*` pipeline theorems over
+ARBITRARY `[hh : Host]` containing `cert.code` at `k₀`; `step1` over directives).
 
 ## Plain-English Claim
 1. **80-function C0 runtime (`rtC0CoreArm64Cert`)**: Compiles all `80` functions of `rtC0CoreMod`
    (`0` externs, `exits = ["lcnf_panic"]`, `nX = 64`, stack `≤ 272` B), proving `armTarget.Defined`
    + `armTarget.FnSpec` (`rtC0CoreArm64_all_fnSpec`) and specs for `lcnf_alloc`, `lcnf_nat_slow`,
-   and `lcnf_nat_to_str`.
-2. **5 E2E compiled Lean functions (`LeanQbeTest.T.LcnfE2ECertArm64`)**: Proves `armTarget.Defined`
-   + `FnSpec` against pure Lean functions `E2EAddNat.addNat`, `E2EFactAcc.factAcc`,
-   `RecDemo.listSum`, `TreeDemo.treeSum`, and `TreeDemo.treeSize` reusing `rtC0CoreArm64Cert`.
-3. **Concrete `Mem 64` non-vacuity**: `recDemoArm64_listSum_10_20_30_run` runs on
+   and `lcnf_nat_to_str` on ANY host containing `rtC0CoreArm64Cert.code` (`lcnf_panic` defined).
+2. **Composed first-order E2E (`lean_fn_compiled_arm64`)**: `perceus_sound_idx` +
+   `lowerModule_moduleOk_idx` + `LinkedCert.fnSpec`: any lowered first-order LCNF decl meets
+   `encDeclSpec` on ANY host containing the linked `cert.code` (subsumes the acyclic case).
+3. **5 E2E compiled Lean functions (`LeanQbe.T.Arm64.LcnfC0E2ECertArm64`)**: arbitrary-host
+   `armTarget.Defined` + `FnSpec` against pure Lean functions `E2EAddNat.addNat`,
+   `E2EFactAcc.factAcc`, `RecDemo.listSum`, `TreeDemo.treeSum`, and `TreeDemo.treeSize`.
+4. **Concrete `Mem 64` non-vacuity**: `recDemoArm64_listSum_10_20_30_run` runs on
    `recDemoArm64Cert.host` via hand-proved `listSumSpec` (`rt = 0#64`, `0` heap allocation).
 
 ## Trusted Definitions (TCB)
@@ -27,11 +30,9 @@ arbitrary `[hh : Host]`).
   `PEnc`, `HInv`, `RcInv`, `ValRep`, and Kraken AArch64 semantics (`step1`, `Host.exe`, `Mem 64`).
 
 ## Explicit Non-Claims / Known Gaps
-* **Uniform `cert.host` layout only (`layout: cert_host`)**: Theorems bind each certificate's
-  `*.host` (`rtC0CoreArm64Cert.host`, `e2eAddNatArm64Cert.host`, etc.), NOT arbitrary `[hh : Host]`,
-  and govern Kraken directives (not byte-fetching `stepB`).
-* **`LeanQbeTest` import & NV gap**: The `5` `e2e*Arm64_fnSpec` pipeline theorems are re-exported
-  from `LeanQbeTest.T.LcnfE2ECertArm64` and have `0` pipeline runs here (`recDemoArm64_*_run`
+* **Concrete run at `cert.host` only**: `recDemoArm64_listSum_10_20_30_run` binds
+  `recDemoArm64Cert.host`; all theorems govern Kraken directives (not byte-fetching `stepB`).
+* **NV gap**: the `5` `e2e*Arm64_fnSpec` pipeline theorems have `0` pipeline runs here (the run
   uses `listSumSpec` with `rt = 0#64`); `lcnf_of_lean!` is out-of-kernel, `3` float ops stay
   external, and C `lcnf_rt_init` is unverified.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
@@ -44,7 +45,7 @@ namespace LeanQbe.Claims.Arm64.LcnfRuntime
 
 open Kraken LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbe.T.Arm64
 open LeanQbe.T.LeanLCNF.Runtime.Spec LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
-open LeanQbeTest.T.LcnfE2EDemos LeanQbeTest.T.LcnfE2ECertArm64
+open LeanQbe.T.LeanLCNF.E2EDemos LeanQbe.T.Arm64.LcnfC0E2ECertArm64
 
 public section
 
@@ -105,72 +106,121 @@ theorem rtC0CoreArm64Cert_bounds_le :
     rtC0CoreArm64Cert.bounds.all (fun p => Nat.ble p.2 272) = true :=
   LeanQbe.T.Arm64.rtC0CoreArm64Cert_bounds_le
 
-/-- Whole-module `FnSpec` across all `80` runtime fns on `rtC0CoreArm64Cert.host` (`nX = 64`). -/
-theorem rtC0CoreArm64_all_fnSpec {fn : Fn} (hfn : fn ∈ rtC0CoreMod.fns) :
-    armTarget.Defined rtC0CoreArm64Cert.host fn.name ∧
-    armTarget.FnSpec rtC0CoreArm64Cert.host fn.name (legalEnv armLegalTarget
+/-- Whole-module `FnSpec` across all `80` runtime fns on ANY host `hh` (`nX = 64`). -/
+theorem rtC0CoreArm64_all_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : rtC0CoreArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g)
+    {fn : Fn} (hfn : fn ∈ rtC0CoreMod.fns) :
+    armTarget.Defined hh fn.name ∧
+    armTarget.FnSpec hh fn.name (legalEnv armLegalTarget
       (Env.ofModule rtC0CoreMod rtC0CoreEnv) fn.name (armLegalTarget.legalSig fn.as)
       (armLegalTarget.legalSig fn.rs)) (rtC0CoreArm64Cert.bound fn.name) 64 :=
-  LeanQbe.T.Arm64.rtC0CoreArm64_all_fnSpec hfn
+  rtC0Core_all_fnSpec_any rtC0CoreArm64Cert hh k₀ hc hu hexits hfn
 
-/-- Unwrapped `FnSpec` for `lcnf_alloc` (`[i64, i64] → [i64]`) on `rtC0CoreArm64Cert.host`. -/
-theorem rtC0CoreArm64_alloc_fnSpec :
-    armTarget.Defined rtC0CoreArm64Cert.host "lcnf_alloc" ∧
-    armTarget.FnSpec rtC0CoreArm64Cert.host "lcnf_alloc" lcnfAllocRemSpec
-      (rtC0CoreArm64Cert.bound "lcnf_alloc") 64 := LeanQbe.T.Arm64.rtC0CoreArm64_alloc_fnSpec
+/-- Unwrapped arbitrary-host `FnSpec` for `lcnf_alloc` (`[i64, i64] → [i64]`). -/
+theorem rtC0CoreArm64_alloc_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : rtC0CoreArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh "lcnf_alloc" ∧
+    armTarget.FnSpec hh "lcnf_alloc" lcnfAllocRemSpec (rtC0CoreArm64Cert.bound "lcnf_alloc") 64 :=
+  rtC0Core_alloc_fnSpec_any rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig hh k₀ hc hu hexits
 
-/-- Unwrapped `FnSpec` for `lcnf_nat_slow` (`[i64, i64, i64, i64] → [i64]`). -/
-theorem rtC0CoreArm64_nat_slow_fnSpec :
-    armTarget.Defined rtC0CoreArm64Cert.host "lcnf_nat_slow" ∧
-    armTarget.FnSpec rtC0CoreArm64Cert.host "lcnf_nat_slow" lcnfNatSlowSpec
-      (rtC0CoreArm64Cert.bound "lcnf_nat_slow") 64 := LeanQbe.T.Arm64.rtC0CoreArm64_nat_slow_fnSpec
+/-- Unwrapped arbitrary-host `FnSpec` for `lcnf_nat_slow` (`[i64, i64, i64, i64] → [i64]`). -/
+theorem rtC0CoreArm64_nat_slow_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : rtC0CoreArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh "lcnf_nat_slow" ∧
+    armTarget.FnSpec hh "lcnf_nat_slow" lcnfNatSlowSpec
+      (rtC0CoreArm64Cert.bound "lcnf_nat_slow") 64 :=
+  rtC0Core_nat_slow_fnSpec_any rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig hh k₀ hc hu hexits
 
-/-- Unwrapped `FnSpec` for `lcnf_nat_to_str` (`[i64, i64] → [i64]`). -/
-theorem rtC0CoreArm64_nat_to_str_fnSpec :
-    armTarget.Defined rtC0CoreArm64Cert.host "lcnf_nat_to_str" ∧
-    armTarget.FnSpec rtC0CoreArm64Cert.host "lcnf_nat_to_str" lcnfNatToStrSpec
+/-- Unwrapped arbitrary-host `FnSpec` for `lcnf_nat_to_str` (`[i64, i64] → [i64]`). -/
+theorem rtC0CoreArm64_nat_to_str_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : rtC0CoreArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh "lcnf_nat_to_str" ∧
+    armTarget.FnSpec hh "lcnf_nat_to_str" lcnfNatToStrSpec
       (rtC0CoreArm64Cert.bound "lcnf_nat_to_str") 64 :=
-  LeanQbe.T.Arm64.rtC0CoreArm64_nat_to_str_fnSpec
+  rtC0Core_nat_to_str_fnSpec_any rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig hh k₀ hc hu hexits
 
-/-- Closed AArch64 `FnSpec` for extracted `E2EAddNat.addNat` on `e2eAddNatArm64Cert.host`. -/
-theorem e2eAddNatArm64_fnSpec :
-    armTarget.Defined e2eAddNatArm64Cert.host e2eAddNatName ∧
-      armTarget.FnSpec e2eAddNatArm64Cert.host e2eAddNatName (encSpec2 (e2eAddNatLcMod.decls[0])
+/-- Composed first-order E2E (`lean_fn_compiled_loop`, subsumes acyclic): every lowered first-order
+LCNF decl `d` linked with the C0 runtime meets `encDeclSpec` on ANY AArch64 host `hh`. -/
+theorem lean_fn_compiled_arm64 [hh : Host] {L : TargetLayout armTarget} {lt : LegalTarget}
+    {hcl : Rega.LabelClean armTarget.toIsa} {m : LcModule} {progTfs : List Frontend.C0.TFlatFn}
+    {maxB : Nat} (hfrag : m.inFirstOrderFragment = true) (hrc : RcCheck m = true)
+    (hmwf : perceusModWf m = true) (hlow : lowerModule m = .ok progTfs)
+    (hacyc : (linkLcnfWithRtC0 progTfs false).checkAcyclic = true) {Δp : Nat → PEnv}
+    (hp : PModuleOkIdx Δp m) (k : Nat)
+    (cert : LinkedCert armTarget L lt hcl (linkLcnfWithRtC0 progTfs false) [] rtExitSyms 64 maxB)
+    (k₀ : Nat) (hc : cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g)
+    (hleg : LegalSigAll lt (linkLcnfWithRtC0 progTfs false).fns)
+    {d : LcDecl} (hd : d ∈ m.decls) {tf : Frontend.C0.TFlatFn} (htf : tf ∈ progTfs)
+    (hlowD : lowerDecl (firstOrderLEnv m) d = .ok tf)
+    {PreP : List PVal → Nat → Nat → Nat → Prop} {PostP : List PVal → PVal → Nat → Nat → Nat → Prop}
+    {Δr : Nat → PResEnv} (hresOk : PResOkIdx Δr m)
+    (hpre : ∀ pvs rem₀ wr₀ rcr₀, PreP pvs rem₀ wr₀ rcr₀ → ∃ Qp Pr,
+      Δp k d.name pvs Qp (fun _ => False) ∧
+      Δr k d.name pvs rem₀ wr₀ rcr₀ Pr (fun _ _ _ _ => False) ∧
+      (∀ r rem' wr' rcr', Qp r → Pr r rem' wr' rcr' → PostP pvs r rem' wr' rcr'))
+    (ha : tf.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
+      (lowerDecl_sig hlowD).2.1)
+    (hr : tf.toFn.rs = [d.retTy.toTTy] := (lowerDecl_sig hlowD).2.2) :
+    armTarget.Defined hh tf.toFn.name ∧ armTarget.FnSpec hh tf.toFn.name
+      (fun xs mem Q X => encDeclSpec d PreP PostP (ha ▸ xs) mem (hr ▸ Q) X)
+      (cert.bound tf.toFn.name) 64 :=
+  lean_fn_compiled_loop hfrag hrc hmwf hlow hacyc hp k cert hh k₀ hc hu hexits hleg hd htf hlowD
+    hresOk hpre ha hr
+
+/-- Arbitrary-host AArch64 `FnSpec` for extracted `E2EAddNat.addNat` on `hh`. -/
+theorem e2eAddNatArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : e2eAddNatArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh e2eAddNatName ∧
+      armTarget.FnSpec hh e2eAddNatName (encSpec2 (e2eAddNatLcMod.decls[0])
         (fun a b _ _ _ => E2EAddNat.addNat a b < 2 ^ 63) E2EAddNat.addNat)
         (e2eAddNatArm64Cert.bound e2eAddNatName) 64 :=
-  LeanQbeTest.T.LcnfE2ECertArm64.e2eAddNatArm64_fnSpec
+  LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eAddNatArm64_fnSpec k₀ hc hu hexits
 
-/-- Closed AArch64 `FnSpec` for extracted `E2EFactAcc.factAcc` (`k = 20`) on `cert.host`. -/
-theorem e2eFactAccArm64_fnSpec :
-    armTarget.Defined e2eFactAccArm64Cert.host e2eFactAccName ∧
-      armTarget.FnSpec e2eFactAccArm64Cert.host e2eFactAccName (encSpec2 (e2eFactAccLcMod.decls[0])
+/-- Arbitrary-host AArch64 `FnSpec` for extracted `E2EFactAcc.factAcc` (`k = 20`). -/
+theorem e2eFactAccArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : e2eFactAccArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh e2eFactAccName ∧
+      armTarget.FnSpec hh e2eFactAccName (encSpec2 (e2eFactAccLcMod.decls[0])
         (fun n acc _ _ _ => n ≤ 20 ∧ n < 2 ^ 63 ∧ acc < 2 ^ 63 ∧ E2EFactAcc.factAcc n acc <
           2 ^ 63) E2EFactAcc.factAcc) (e2eFactAccArm64Cert.bound e2eFactAccName) 64 :=
-  LeanQbeTest.T.LcnfE2ECertArm64.e2eFactAccArm64_fnSpec
+  LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eFactAccArm64_fnSpec k₀ hc hu hexits
 
-/-- Closed AArch64 `FnSpec` for `RecDemo.listSum` reusing `recDemoArm64Cert`. -/
-theorem e2eListSumArm64_fnSpec :
-    armTarget.Defined recDemoArm64Cert.host recDemoListSumName ∧
-      armTarget.FnSpec recDemoArm64Cert.host recDemoListSumName (encSpec1 (recDemoLcMod.decls[0])
+/-- Arbitrary-host AArch64 `FnSpec` for `RecDemo.listSum` reusing `recDemoArm64Cert`. -/
+theorem e2eListSumArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : recDemoArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh recDemoListSumName ∧
+      armTarget.FnSpec hh recDemoListSumName (encSpec1 (recDemoLcMod.decls[0])
         (fun xs _ _ _ => xs.length < recDemoDepthBudget ∧ RecDemo.listSum xs < 2 ^ 63)
         RecDemo.listSum) (recDemoArm64Cert.bound recDemoListSumName) 64 :=
-  LeanQbeTest.T.LcnfE2ECertArm64.e2eListSumArm64_fnSpec
+  LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eListSumArm64_fnSpec k₀ hc hu hexits
 
-/-- Closed AArch64 `FnSpec` for `TreeDemo.treeSum` reusing `treeDemoArm64Cert`. -/
-theorem e2eTreeSumArm64_fnSpec :
-    armTarget.Defined treeDemoArm64Cert.host treeDemoSumName ∧
-      armTarget.FnSpec treeDemoArm64Cert.host treeDemoSumName (encSpec1 (treeDemoLcMod.decls[0])
+/-- Arbitrary-host AArch64 `FnSpec` for `TreeDemo.treeSum` reusing `treeDemoArm64Cert`. -/
+theorem e2eTreeSumArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : treeDemoArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh treeDemoSumName ∧
+      armTarget.FnSpec hh treeDemoSumName (encSpec1 (treeDemoLcMod.decls[0])
         (fun t _ _ _ => t.depth < treeDemoDepthBudget ∧ TreeDemo.treeSum t < 2 ^ 63)
         TreeDemo.treeSum) (treeDemoArm64Cert.bound treeDemoSumName) 64 :=
-  LeanQbeTest.T.LcnfE2ECertArm64.e2eTreeSumArm64_fnSpec
+  LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eTreeSumArm64_fnSpec k₀ hc hu hexits
 
-/-- Closed AArch64 `FnSpec` for `TreeDemo.treeSize` reusing `treeDemoArm64Cert`. -/
-theorem e2eTreeSizeArm64_fnSpec :
-    armTarget.Defined treeDemoArm64Cert.host treeDemoSizeName ∧
-      armTarget.FnSpec treeDemoArm64Cert.host treeDemoSizeName (encSpec1 (treeDemoLcMod.decls[1])
+/-- Arbitrary-host AArch64 `FnSpec` for `TreeDemo.treeSize` reusing `treeDemoArm64Cert`. -/
+theorem e2eTreeSizeArm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : treeDemoArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (hexits : ∀ g ∈ rtExitSyms, armTarget.Defined hh g) :
+    armTarget.Defined hh treeDemoSizeName ∧
+      armTarget.FnSpec hh treeDemoSizeName (encSpec1 (treeDemoLcMod.decls[1])
         (fun t _ _ _ => t.depth < treeDemoDepthBudget ∧ TreeDemo.treeSize t < 2 ^ 63)
         TreeDemo.treeSize) (treeDemoArm64Cert.bound treeDemoSizeName) 64 :=
-  LeanQbeTest.T.LcnfE2ECertArm64.e2eTreeSizeArm64_fnSpec
+  LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eTreeSizeArm64_fnSpec k₀ hc hu hexits
 
 /-- Concrete AArch64 execution of `RecDemo.listSum` on `[10, 20, 30]` returning `boxNat 60`. -/
 theorem recDemoArm64_listSum_10_20_30_run :
@@ -225,6 +275,10 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.LcnfRuntime.rtC0CoreArm64_nat_to_str_fnSpec
+/-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.lean_fn_compiled_arm64'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.LcnfRuntime.lean_fn_compiled_arm64
 /-- info: 'LeanQbe.Claims.Arm64.LcnfRuntime.e2eAddNatArm64_fnSpec'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in

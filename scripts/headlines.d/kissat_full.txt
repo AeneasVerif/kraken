@@ -29,3 +29,4 @@ LeanQbe.T.Arm64.KissatFidelity LeanQbe.T.Arm64.KissatFidelity.solve_bytes_unsat_
 LeanQbe.T.Arm64.KissatFidelity LeanQbe.T.Arm64.KissatFidelity.unsat_correct
 LeanQbe.T.Arm64.KissatFidelity LeanQbe.T.Arm64.KissatFidelity.run_unsat
 LeanQbe.T.Arm64.KissatFidelity LeanQbe.T.Arm64.KissatFidelity.run_unsat_maxB
+LeanQbe.T.Examples.Kissat.ExportCnfSummary LeanQbe.T.Examples.Kissat.ExportCnfSummary.kissat_simplify_export_bytes_sound
