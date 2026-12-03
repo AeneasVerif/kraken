@@ -193,6 +193,33 @@ theorem collatz_ne_stuck (n fuel : BitVec 64) : collatzMod.exec (n, fuel, ()) �
   Program.exec_ne_stuck collatz_parametric collatz_wp (args := (n, fuel, ()))
     (Q := fun _ => True) (fun _ _ => trivial)
 
+/-- Every call to `collatz_check` terminates for sufficiently large fuel with a value satisfying
+`checkSpec`. -/
+theorem collatz_total (n fuel : BitVec 64) :
+    ∃ v, (v = 1 → collatzReachesOne fuel.toNat n.toNat) ∧
+      ∃ f₀, ∀ f, f₀ ≤ f → collatzMod.run f (n, fuel, ()) = .ok v :=
+  Program.run_total collatz_parametric collatz_wp (args := (n, fuel, ()))
+    (Q := fun rc => rc = 1 → collatzReachesOne fuel.toNat n.toNat) (fun _ h => h)
+
+/-- For all sufficiently large loop fuel, `collatz_check` neither runs out of fuel nor gets
+stuck. -/
+theorem collatz_terminates (n fuel : BitVec 64) :
+    ∃ f₀, ∀ f, f₀ ≤ f →
+      collatzMod.run f (n, fuel, ()) ≠ .outOfFuel ∧
+        collatzMod.run f (n, fuel, ()) ≠ .stuck :=
+  Program.run_terminates collatz_parametric collatz_wp (args := (n, fuel, ()))
+    (Q := fun _ => True) (fun _ _ => trivial)
+
+/-- Fuel-free total evaluation of `collatz_check`. -/
+def collatz_eval (n fuel : BitVec 64) : BitVec 64 :=
+  Program.eval collatz_parametric collatz_wp (args := (n, fuel, ()))
+    (Q := fun rc => rc = 1 → collatzReachesOne fuel.toNat n.toNat) (fun _ h => h)
+
+theorem collatz_eval_sound (n fuel : BitVec 64) :
+    collatz_eval n fuel = 1 → collatzReachesOne fuel.toNat n.toNat :=
+  Program.eval_sound collatz_parametric collatz_wp (args := (n, fuel, ()))
+    (Q := fun rc => rc = 1 → collatzReachesOne fuel.toNat n.toNat) (fun _ h => h)
+
 /-- `27` reaches `1` (in 111 steps): the run is checked by the kernel. -/
 theorem collatz_27 : collatzReachesOne 200 27 := by
   word_exec h := collatzMod (27, 200, ())
