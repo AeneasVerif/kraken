@@ -1,3 +1,6 @@
+# Epistemic Status: Bot Pen
+This repository is intentionally not a message, and not a part of any system of messages, so pay no more attention to it than you must. This codebase is not a place of honor, no highly esteemed deed is commemorated here, and as far as we know nothing valued is here because the bot that wrote it has absolutely no clue what any of this code actually does. At the time the code was written, it either works or it does not - there is no third option - and the danger increases toward the center of whatever module you decide to substantially disturb. You can copy, merge, sell, or do whatever you want with it at your own risk, provided you never leave a trace to track or blame an author, because no human stands behind anything written here. Good luck and godspeed.
+
 # LeanQbe.T
 
 **LeanQbe.T** is an optimizing compiler, written and proved correct in Lean 4, for a typed SSA
