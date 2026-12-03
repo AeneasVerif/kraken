@@ -430,13 +430,14 @@ bash scripts/preflight.sh
 bash native/check.sh --static-only
 
 # 3. Build audit_axioms, all Claims/ modules (via the three LeanQbeClaims* hubs), and the
-#    LeanQbeTest audit modules indexed in docs/claims_manifest.json; then run the compiled
-#    axiom & binder audit (`lake env` sets `LEAN_PATH` for `initSearchPath`)
+#    remaining LeanQbe/T/ & LeanQbeTest/T/ modules indexed in docs/claims_manifest.json; then run
+#    the compiled axiom & binder audit (`lake env` sets `LEAN_PATH` for `initSearchPath`)
 scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
   audit_axioms LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 \
-  LeanQbeTest.T.KissatPlainAuditX64 LeanQbeTest.T.LcnfE2ECertX64 \
-  LeanQbeTest.T.WasmAuditX64 LeanQbeTest.T.WasmAuditArm64 \
-  LeanQbeTest.T.WorkloadsAuditX64 LeanQbeTest.T.WorkloadsAuditArm64
+  LeanQbe.T.Amd64.LcnfC0E2ECertX64 LeanQbe.T.Bootstrap0.Summary \
+  LeanQbe.T.Examples.Kissat.ExportCnfSummary LeanQbe.T.Examples.Xed.Summary \
+  LeanQbeTest.T.KissatPlainAuditX64 LeanQbeTest.T.WasmAuditX64 \
+  LeanQbeTest.T.WasmAuditArm64 LeanQbeTest.T.WorkloadsAuditX64 LeanQbeTest.T.WorkloadsAuditArm64
 timeout 300 lake env .lake/build/bin/audit_axioms --check-binders docs/claims_manifest.json
 
 # 4. Run the unified runExec showcases (`Collatz`, full-RAT `LratBytes`, `Curve25519Limbs`)
@@ -460,20 +461,21 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- leanqbe leanqbe-arm64
 timeout 3600 bash scripts/check.sh
 ```
 
-### Auditor Entrypoint Map (`LeanQbe/Claims/`, <!-- count:claims_modules -->39<!-- /count --> Modules)
+### Auditor Entrypoint Map (`LeanQbe/Claims/`, <!-- count:claims_modules -->36<!-- /count --> Modules)
 
 Every module below is `≤ 400` lines, restates its TCB definitions in `section KeyDefinitions`, and
 enforces `≤ std3` inline via `#guard_msgs in #print axioms`. Of these
-<!-- count:claims_modules -->39<!-- /count --> modules, `31` are indexed directly in
+<!-- count:claims_modules -->36<!-- /count --> modules, `28` are indexed directly in
 [docs/claims_manifest.json](docs/claims_manifest.json) (alongside `MainLink`, `LeanLCNF.Sem.E2E`,
-and `6` `LeanQbeTest/T/` audit/cert modules across `78` claim entries), while the other `8`
-(`Core/{MachineModel,Dimacs,Bitblast,Arisca}`, `{X64,Arm64}/{Machine,WasmSfi}`) are shared
-specification/facade summaries imported by the theorem modules:
+`LcnfC0E2ECertX64`, `3` `T/` dev summaries, and `5` `LeanQbeTest/T/` audit modules across `82`
+claim entries), while the other `8` (`Core/{MachineModel,Dimacs,Bitblast,Arisca}`,
+`{X64,Arm64}/{Machine,WasmSfi}`) are shared specification/facade summaries imported by the theorem
+modules:
 
 | Scope | Hub | Claim Modules |
 | :--- | :--- | :--- |
-| **Arch-Free Core (`12`)** | [LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean) | [MachineModel](LeanQbe/Claims/Core/MachineModel.lean), [Dimacs](LeanQbe/Claims/Core/Dimacs.lean), [Bitblast](LeanQbe/Claims/Core/Bitblast.lean), [Arisca](LeanQbe/Claims/Core/Arisca.lean), [Compiler](LeanQbe/Claims/Core/Compiler.lean), [WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [Cec](LeanQbe/Claims/Core/Cec.lean), [CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean), [VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [ExportCnf](LeanQbe/Claims/Core/ExportCnf.lean), [Xed](LeanQbe/Claims/Core/Xed.lean) |
-| **SysV x86-64 (`14`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [Cec](LeanQbe/Claims/X64/Cec.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean), [Bootstrap0](LeanQbe/Claims/X64/Bootstrap0.lean) |
+| **Arch-Free Core (`10`)** | [LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean) | [MachineModel](LeanQbe/Claims/Core/MachineModel.lean), [Dimacs](LeanQbe/Claims/Core/Dimacs.lean), [Bitblast](LeanQbe/Claims/Core/Bitblast.lean), [Arisca](LeanQbe/Claims/Core/Arisca.lean), [Compiler](LeanQbe/Claims/Core/Compiler.lean), [WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [Cec](LeanQbe/Claims/Core/Cec.lean), [CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean), [VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [Lcnf](LeanQbe/Claims/Core/Lcnf.lean) |
+| **SysV x86-64 (`13`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [Cec](LeanQbe/Claims/X64/Cec.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean) |
 | **AAPCS64 Arm64 (`13`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [Cec](LeanQbe/Claims/Arm64/Cec.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
 
 ---
@@ -508,14 +510,14 @@ specification/facade summaries imported by the theorem modules:
     W^X-restricted environments use the verified interpreter (`.interp` / `host/none`) or
     `.kernelOnly` via `runExec`.
 - **Compilation-only / metatheory-only / conditional modules (not end-to-end verified):**
-  - `Bootstrap0` ([Claims/X64/Bootstrap0.lean](LeanQbe/Claims/X64/Bootstrap0.lean)) is
+  - `Bootstrap0` ([T/Bootstrap0/Summary.lean](LeanQbe/T/Bootstrap0/Summary.lean)) is
     **compilation-only** (Assembly stack bounds `≤ 1,152 B` and syntactic checks for a separate
     baseline compiler `leanqbe0Compile`, with zero behavioral proofs and no self-hosting fixpoint).
-  - `Xed` ([Claims/Core/Xed.lean](LeanQbe/Claims/Core/Xed.lean)) is **metatheory-only** (abstract
-    x86-64 decoder properties conditional on unproved `XedDb.Wf db`; zero concrete `LoweredXedDb`
-    databases discharge `Wf`).
-  - `ExportCnf` ([Claims/Core/ExportCnf.lean](LeanQbe/Claims/Core/ExportCnf.lean)) is **QBE
-    IR-conditional** on an external assumption carrying the UNSAT-preservation conclusion.
+  - `Xed` ([T/Examples/Xed/Summary.lean](LeanQbe/T/Examples/Xed/Summary.lean)) is
+    **metatheory-only** (abstract x86-64 decoder properties conditional on unproved `XedDb.Wf db`;
+    zero concrete `LoweredXedDb` databases discharge `Wf`).
+  - `ExportCnf` ([T/Examples/Kissat/ExportCnfSummary.lean](LeanQbe/T/Examples/Kissat/ExportCnfSummary.lean))
+    is **QBE IR-conditional** on an external assumption carrying the UNSAT-preservation conclusion.
 
 ---
 

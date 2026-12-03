@@ -4,7 +4,7 @@ public import LeanQbe.T.Bootstrap0.Mod0
 public import LeanQbe.T.Bootstrap0.Cert
 
 /-!
-# Stage-0 Baseline Compiler Syntactic Certs (`LeanQbe/Claims/X64/Bootstrap0.lean`)
+# Stage-0 Baseline Compiler Syntactic Certs (`LeanQbe/T/Bootstrap0/Summary.lean`)
 
 **Assurance Level:** **Assembly** (`compilation_only` — syntactic well-formedness, acyclicity, stack
 bounds ONLY (`0` WP, `ModuleOk`, `FnSpec`, or `Eventually` proofs for compiler functions).
@@ -38,7 +38,7 @@ C0 runtime = `204` functions total, `0` externs, exit `["lcnf_panic"]`, `nX = 64
 
 set_option autoImplicit false
 
-namespace LeanQbe.Claims.X64.Bootstrap0
+namespace LeanQbe.T.Bootstrap0.Summary
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Bootstrap0
 
@@ -132,73 +132,73 @@ theorem leanqbe0LinkedCert_bounds_le_max :
 
 end
 
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.Fn_Wf_def' depends on axioms:
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.Fn_Wf_def' depends on axioms:
 [propext, Classical.choice] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.Fn_Wf_def
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.LegalSigAll_def' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.Fn_Wf_def
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.LegalSigAll_def' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.LegalSigAll_def
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.Module_checkAcyclic_def' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.LegalSigAll_def
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.Module_checkAcyclic_def' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.Module_checkAcyclic_def
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.LinkedCert_bounds_len_eq' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.Module_checkAcyclic_def
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.LinkedCert_bounds_len_eq' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.LinkedCert_bounds_len_eq
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.LinkedCert_bound_le_max_def' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.LinkedCert_bounds_len_eq
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.LinkedCert_bound_le_max_def' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.LinkedCert_bound_le_max_def
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_wf' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.LinkedCert_bound_le_max_def
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0Mod0_wf' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_wf
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_acyclic' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0Mod0_wf
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0Mod0_acyclic' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_acyclic
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_legalSig' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0Mod0_acyclic
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0Mod0_legalSig' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_legalSig
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_len' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0Mod0_legalSig
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_len' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_len
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_len
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le_max' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le_max' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le_max
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_wf' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le_max
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedMod_wf' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_wf
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_acyclic' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedMod_wf
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedMod_acyclic' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_acyclic
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_legalSig' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedMod_acyclic
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedMod_legalSig' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_legalSig
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_len' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedMod_legalSig
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_len' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_len
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_len
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le
-/-- info: 'LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le_max' depends on axioms:
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le
+/-- info: 'LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le_max' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le_max
+#print axioms LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le_max
 
-end LeanQbe.Claims.X64.Bootstrap0
+end LeanQbe.T.Bootstrap0.Summary

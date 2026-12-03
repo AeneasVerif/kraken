@@ -637,6 +637,7 @@ public import LeanQbe.T.Examples.Xed.Spec.MetaParser2
 public import LeanQbe.T.Examples.Xed.Spec.MetaParser3
 public import LeanQbe.T.Examples.Xed.Spec.PatParser
 public import LeanQbe.T.Examples.Xed.Spec.PatTokParser
+public import LeanQbe.T.Examples.Xed.Summary
 
 set_option autoImplicit false
 

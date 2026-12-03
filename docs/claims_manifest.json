@@ -1790,20 +1790,20 @@
       "id": "bootstrap0_cert",
       "workstream": "Bootstrap0",
       "status": "compilation_only",
-      "file": "LeanQbe/Claims/X64/Bootstrap0.lean",
-      "module": "LeanQbe.Claims.X64.Bootstrap0",
+      "file": "LeanQbe/T/Bootstrap0/Summary.lean",
+      "module": "LeanQbe.T.Bootstrap0.Summary",
       "theorems": [
-        "LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le",
-        "LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le_max",
-        "LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le",
-        "LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le_max"
+        "LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le",
+        "LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le_max",
+        "LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le",
+        "LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le_max"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
         "ModuleOk"
       ],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "headlines_file": "scripts/headlines.d/bootstrap0.txt",
       "notes": "Assembly compilation-only stack-bound (<= 1152 B) and syntactic checks for separate baseline compiler leanqbe0Compile (124 baseline fns + 80 rtC0CoreMod = 204 fns); not WS1 compileModule and 0 behavioral/WP proofs.",
       "level": "Assembly",
       "arch": "x64",
@@ -1816,20 +1816,20 @@
       "id": "xed_db_semantics",
       "workstream": "Xed",
       "status": "metatheory_only",
-      "file": "LeanQbe/Claims/Core/Xed.lean",
-      "module": "LeanQbe.Claims.Core.Xed",
+      "file": "LeanQbe/T/Examples/Xed/Summary.lean",
+      "module": "LeanQbe.T.Examples.Xed.Summary",
       "theorems": [
-        "LeanQbe.Claims.Core.Xed.decodes_deterministic",
-        "LeanQbe.Claims.Core.Xed.decodes_prefix_free",
-        "LeanQbe.Claims.Core.Xed.decodeOne_sound",
-        "LeanQbe.Claims.Core.Xed.decodeOne_complete"
+        "LeanQbe.T.Examples.Xed.Summary.decodes_deterministic",
+        "LeanQbe.T.Examples.Xed.Summary.decodes_prefix_free",
+        "LeanQbe.T.Examples.Xed.Summary.decodeOne_sound",
+        "LeanQbe.T.Examples.Xed.Summary.decodeOne_complete"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
         "ModuleOk"
       ],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "headlines_file": "scripts/headlines.d/examples.txt",
       "notes": "Decoder metatheory conditional on unproved hWf : XedDb.Wf db (0 LoweredXedDb terms in library; XedMatchesKraken unimplemented).",
       "level": "Assembly",
       "arch": "core",
@@ -1842,17 +1842,17 @@
       "id": "export_cnf_sound",
       "workstream": "Kissat",
       "status": "ir_conditional",
-      "file": "LeanQbe/Claims/Core/ExportCnf.lean",
-      "module": "LeanQbe.Claims.Core.ExportCnf",
+      "file": "LeanQbe/T/Examples/Kissat/ExportCnfSummary.lean",
+      "module": "LeanQbe.T.Examples.Kissat.ExportCnfSummary",
       "theorems": [
-        "LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound"
+        "LeanQbe.T.Examples.Kissat.ExportCnfSummary.kissat_simplify_export_bytes_sound"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
         "ModuleOk"
       ],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "headlines_file": "scripts/headlines.d/kissat_full.txt",
       "notes": "IR-only 12-fn wrapper conditional on hMemInit and hLoaded (whose spec kissatSimplifyExportLoadedSpec already assumes cnfOut.Unsat -> F0.Unsat); ExportCnfEntryProof0 unlinked here.",
       "level": "QBE",
       "arch": "core",
