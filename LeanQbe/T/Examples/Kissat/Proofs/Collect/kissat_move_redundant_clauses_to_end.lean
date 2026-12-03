@@ -66,14 +66,19 @@ private theorem end_buf_post_to_end_post {h : FullHdr}
       rcases refInChain_split hmv_irred' hr with h1 | h2
       · exact Or.inl (refInChain_congr h1 (fun i _ hi => (har_eq i (by omega)).symm))
       · exact Or.inr (refInChain_congr h2 (fun i _ hi => (har_eq i hi).symm))
-    obtain ⟨h0, _, src, hsrc, hsz_s, hcp_s⟩ := hblk r hsplit
+    obtain ⟨h0, src, hsrc, h2, h1, hsz_s, hcp_s⟩ := hblk r hsplit
     have hsrc_fit := (refInChain_of_moveRangeChain hmv_pre_orig hsrc).2.2.2
     have har_r2 := har_eq (r + 2) (by omega)
     have hpre_s2 := hpre_eq (src + 2) (by omega)
     have hfit_out : r + 3 + (arOut[r + 2]?.getD 0#32).toNat ≤ dst := by
       rw [← har_r2]; exact hr_fit
     refine ⟨by rw [har_eq r (by omega)]; exact h0, src,
-      refInChain_congr hsrc (fun i _ hi => (hpre_eq i hi).symm), ?_, fun j hj => ?_⟩
+      refInChain_congr hsrc (fun i _ hi => (hpre_eq i hi).symm),
+      (by rcases hsplit with hr1 | hr2
+          · exact Or.inr (by rw [har_eq (r + 1) (by omega),
+              h1 (by have := (refInChain_bounds hr1).2; omega), hpre_eq (src + 1) (by omega)])
+          · exact Or.inl (by rw [har_eq (r + 1) (by omega)]; exact h2 (refInChain_bounds hr2).1)),
+      ?_, fun j hj => ?_⟩
     · rw [har_r2, ← hsz_s, hpre_s2]
     · have hj' : j < (arOut[r + 2]?.getD 0#32).toNat := by rw [← hsz_s, hpre_s2]; exact hj
       rw [har_eq (r + 3 + j) (by omega), ← hpre_eq (src + 3 + j) (by omega)]
@@ -347,6 +352,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                     (∀ r, RefInChain arCurr first_red.toNat q r →
                       (arCurr[r]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
                       RefInChain ar first_red.toNat dst.toNat r ∧
+                      arCurr[r + 1]? = ar[r + 1]? ∧
                       (arCurr[r + 2]?.getD 0#32).toNat = (ar[r + 2]?.getD 0#32).toNat ∧
                       ∀ j < (ar[r + 2]?.getD 0#32).toNat, arCurr[r + 3 + j]? = ar[r + 3 + j]?) ∧
                     (Eq (h.At hp) ⋆ array (t := i32) h.arena arCurr ⋆
@@ -459,6 +465,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                               ∀ r, RefInChain arCurr' first_red.toNat (q + 3 + sz.toNat) r →
                               (arCurr'[r]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
                               RefInChain ar first_red.toNat dst.toNat r ∧
+                              arCurr'[r + 1]? = ar[r + 1]? ∧
                               (arCurr'[r + 2]?.getD 0#32).toNat = (ar[r + 2]?.getD 0#32).toNat ∧
                               ∀ j < (ar[r + 2]?.getD 0#32).toNat,
                                 arCurr'[r + 3 + j]? = ar[r + 3 + j]? := by
@@ -470,12 +477,13 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                               have hr1_c : RefInChain arCurr first_red.toNat q r :=
                                 refInChain_congr hr1 fun i _ hi => by
                                   dsimp [arCurr']; exact (List.getElem?_set_ne (by omega)).symm
-                              obtain ⟨hfl0, hrf0, hsz0, hcp0⟩ := hblkC r hr1_c
+                              obtain ⟨hfl0, hrf0, h1_eq, hsz0, hcp0⟩ := hblkC r hr1_c
                               have hr_lt_q : r + 3 + (ar[r + 2]?.getD 0#32).toNat ≤ q := by
                                 have h1 := (refInChain_bounds hr1_c).2
                                 rw [← hsz0]; exact h1
-                              refine ⟨?_, hrf0, ?_, fun j hj => ?_⟩
+                              refine ⟨?_, hrf0, ?_, ?_, fun j hj => ?_⟩
                               · dsimp [arCurr']; rw [List.getElem?_set_ne (by omega)]; exact hfl0
+                              · dsimp [arCurr']; rw [List.getElem?_set_ne (by omega)]; exact h1_eq
                               · rw [harC'_r2]; exact hsz0
                               · dsimp [arCurr']
                                 rw [List.getElem?_set_ne (by omega)]; exact hcp0 j hj
@@ -485,6 +493,8 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                                   refInChain_append_left hfit (refInChain_append_right hmv_p
                                     (.head (by omega) hclean_q hsz3_q
                                       (Nat.le_of_eq (by rw [hsz_ar, Option.getD_some])))),
+                                  by dsimp [arCurr']; rw [List.getElem?_set_ne (by omega)]
+                                     exact harC_suf (q + 1) (by omega) (by omega),
                                   by rw [harC'_2, hsz_ar],
                                   fun j hj => ?_⟩
                                 rw [hsz_ar, Option.getD_some] at hj
@@ -540,8 +550,8 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                               refine hQ arCurr scr rsns first_red rw0 _ ⟨harC_len, hscr_len,
                                 rfl, harC_pre, hmvC_p, fun r hr => ?_, fun v hv => ?_⟩
                                 (by framecalc)
-                              · obtain ⟨h0, hsrc, hsz_r, hcp_r⟩ := hblkC r hr
-                                exact ⟨h0, r, hsrc, hsz_r, hcp_r⟩
+                              · obtain ⟨h0, hsrc, h1_eq, hsz_r, hcp_r⟩ := hblkC r hr
+                                exact ⟨h0, r, hsrc, Or.inr h1_eq, hsz_r, hcp_r⟩
                               · dsimp only
                                 by_cases hcond : MoveLiveRsn ar vals rsns first_red.toNat
                                     dst.toNat v
@@ -551,7 +561,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                                   have hrc_curr := hrc_fwd _ hcond.2.2.1
                                   have h1 := hblkC _ hrc_curr
                                   refine ⟨hcond.1, hcond.2.1, by omega, hrc_curr,
-                                    h1.2.2.1, h1.2.2.2⟩
+                                    h1.2.2.2.1, h1.2.2.2.2⟩
                                 · rw [ite_eq_right hcond]
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

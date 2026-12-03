@@ -372,6 +372,7 @@ private theorem commit_after_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok_post.trail_ok hpost.cur_level_zero
       (by rw [har']; exact hst.witness.arena)
       (by rw [har', hwv', hws']; exact hst.witness.watches)
+      (by rw [har']; exact hst.witness.srch_ok)
   exact ⟨hst.frame.trans hfrStep, hb', hlen', hw', har' ▸ hst.nodup,
     fun cr hcr => har' ▸ hst.refs_mono cr hcr, hscr'.trans hst.scr_eq⟩
 
@@ -406,6 +407,7 @@ private theorem commit_after_addBin {F0 : CNF Nat} {F_cur : List (List Nat)}
     coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok.trail_ok hst.frame.cur_level_zero
       (by rw [har']; exact hst.witness.arena)
       (by rw [har']; exact hmw')
+      (by rw [har']; exact hst.witness.srch_ok)
   exact ⟨hst.frame.trans hfrStep, hb', hlen', hw', har' ▸ hst.nodup,
     fun cr hcr => har' ▸ hst.refs_mono cr hcr, hscr'.trans hst.scr_eq⟩
 
@@ -425,6 +427,7 @@ private theorem commit_after_copy {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hflK_len : flK.length = hL.max_vars.toNat)
     (hhold : ∀ i < hL.arena_len.toNat, arK[i]? = vsL.arena[i]?)
     (hhdr : arK[hL.arena_len.toNat]? = some (arenaHdrWord 0#32 false ||| 0x01000000#32))
+    (hsrch_slot : arK[hL.arena_len.toNat + 1]? = some 2#32)
     (hsz_slot : arK[hL.arena_len.toNat + 2]? = some sz_bv)
     (hlits_eq : ∀ i < sz, arK[hL.arena_len.toNat + 3 + i]? = vs0.scratch_buf[p + 1 + i]?) :
     let hA := hL.set_arena_len (hL.arena_len + 3#64 + sz_bv.setWidth 64)
@@ -488,6 +491,12 @@ private theorem commit_after_copy {F0 : CNF Nat} {F_cur : List (List Nat)}
       rfl rfl rfl rfl rfl rfl
       (by change ArenaClausesInv F_cur hL.cur_vars.toNat hA.arena_len.toNat arK
           rw [halA_n, hcv_eq]; exact haA) hmwA
+      (by
+        change Spec.Arena.arenaLargeSrchOk (arenaClauseRefs arK hA.arena_len.toNat) arK
+        rw [halA_n]
+        exact arenaLargeSrchOk_append hst.witness.srch_ok
+          (fun r hr => (hst.witness.arena.refs_wf r hr).1) hrefs_eq hhold
+          (by rw [hsrch_slot, Option.getD_some]; rfl) (by rw [hsz_get]; exact hge3))
   refine ⟨⟨hst.frame.trans hfrStep, hbA, hlenA, hwA, halA_n ▸ hndA_fn hst.nodup,
     fun cr hcr => hmonoStep cr (hst.refs_mono cr hcr), hst.scr_eq⟩, ?_⟩
   rw [hhrefs]; exact List.mem_append.mpr (Or.inr (List.mem_singleton.mpr rfl))
@@ -576,6 +585,8 @@ private theorem commit_after_push_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     coreWitnessInv_update_arena_watches_lvl0 hst.witness hst.frame.cur_level_zero rfl
       hst.frame.cur_level_zero rfl hst.witness.inconsistent_sound
       rfl rfl rfl rfl rfl rfl haG hmwG
+      (by simpa only [harG_eq] using arenaLargeSrchOk_markGarb hal_le hst.witness.arena href
+        hst.witness.srch_ok)
   exact ⟨hst.frame.trans hfrStep, hbG, hlenG, hwG, hndG,
     fun r hr => hrefsG ▸ hst.refs_mono r hr, hst.scr_eq⟩
 
@@ -1271,6 +1282,15 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                                       List.length_set, harL_len]; omega)]
                                                 exact congrArg (fun x => some (x ||| 0x01000000#32))
                                                   harA_0
+                                            have hsrchK : arK[hL.arena_len.toNat + 1]? =
+                                                some 2#32 := by
+                                              rw [hhold (hL.arena_len.toNat + 1) (by omega),
+                                                harS0, List.getElem?_set_ne (by omega),
+                                                List.getElem?_set_ne (by omega)]
+                                              dsimp only [arA]
+                                              rw [List.getElem?_set_ne (by omega),
+                                                List.getElem?_set_self (by
+                                                  rw [List.length_set, harL_len]; omega)]
                                             have hszK : arK[hL.arena_len.toNat + 2]? =
                                                 some vs0.scratch_buf[p.toNat] := by
                                               rw [hhold (hL.arena_len.toNat + 2) (by omega), harS0,
@@ -1281,7 +1301,8 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                             obtain ⟨hstA, href_al⟩ := commit_after_copy hst hdm0
                                               hsz_eq hsz_ge3 hcap_ok (by omega) hlits_lt hnd_lits
                                               hent_lits (by rw [harK_len, harS0_len, hacL])
-                                              (by rw [hflK_len, hflL_len, hmvL]) hhold' hhdrK hszK
+                                              (by rw [hflK_len, hflL_len, hmvL]) hhold' hhdrK
+                                              hsrchK hszK
                                               (fun i hi => by
                                                 rw [hlits i (by rw [hsz_eq]; exact hi), hp1_n])
                                             let vsA := { vsL with arena := arK, flags := flK }

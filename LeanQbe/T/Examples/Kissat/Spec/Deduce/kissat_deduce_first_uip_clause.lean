@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
 
 /-!
 # Specification of `kissat_deduce_first_uip_clause`
@@ -21,6 +22,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Reduce
 
 /-- Small-footprint `13`-array + `M6HdrExt` specification of
 `kissat_deduce_first_uip_clause(h)`. -/
@@ -29,6 +31,7 @@ open LeanQbe.T.Examples.Kissat.Spec
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat)
       (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       DeduceCutInvW F0 F_cur cut hp h ext vs ∧
+      SparseWatchLargePairs0 h vs ∧
       0 < h.cur_level.toNat ∧ DeduceConflictOkCut F_cur cut h vs ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h deduceArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
@@ -53,6 +56,7 @@ open LeanQbe.T.Examples.Kissat.Spec
             (cnfClause ((vs'.tmp_lits.take h'.tmp_len.toNat).map BitVec.toNat))) →
         (r = 2#64 → ∃ cut' ≤ h'.trail_end.toNat,
           DeduceCutInvW F0 F_cur cut' hp h' ext' vs' ∧
+          SparseWatchLargePairs0 h' vs' ∧
           DeduceConflictOkCut F_cur cut' h' vs') →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' deduceArrs vs' ⋆ R) m' →
         Q (r, ()) m'

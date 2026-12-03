@@ -44,48 +44,38 @@ private theorem nat_or1_of_even {n : Nat} (he : n % 2 = 0) : n ||| 1 = n + 1 := 
     rw [Nat.testBit_or, show Nat.testBit 1 (j + 1) = false by rw [Nat.testBit_succ]; simp,
       Bool.or_false, Nat.testBit_succ, Nat.testBit_succ, show (n + 1) / 2 = n / 2 by omega]
 
-theorem bv32_or1_of_even {x : BitVec 32} (he : x.toNat % 2 = 0) :
-    (x ||| 1#32).toNat = x.toNat + 1 := by
+theorem bv32_or1_of_even {x : BitVec 32} (he : x.toNat % 2 = 0) : (x ||| 1#32).toNat = x.toNat +
+    1 := by
   rw [BitVec.toNat_or, show (1#32).toNat = 1 from rfl]; exact nat_or1_of_even he
-
-theorem bv64_or1_of_even {x : BitVec 64} (he : x.toNat % 2 = 0) :
-    (x ||| 1#64).toNat = x.toNat + 1 := by
+theorem bv64_or1_of_even {x : BitVec 64} (he : x.toNat % 2 = 0) : (x ||| 1#64).toNat = x.toNat +
+    1 := by
   rw [BitVec.toNat_or, show (1#64).toNat = 1 from rfl]; exact nat_or1_of_even he
-
-theorem bv32_and_mask_eq {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
-    (x &&& 0x7FFFFFFF#32) = x := by
+theorem bv32_and_mask_eq {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) : (x &&& 0x7FFFFFFF#32) = x := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_and, show (0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 from rfl,
     Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
-
 theorem bv32_and_bin_eq_zero_of_lt {x : BitVec 32} (hlt : x.toNat < 0x80000000) :
     (x &&& 0x80000000#32) = 0#32 := by
-  ext i hi
-  simp only [BitVec.getElem_and, BitVec.getElem_zero]
+  ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_zero]
   by_cases h31 : i = 31
-  · subst h31
-    have hf : x[31] = false := by
+  · subst h31; have hf : x[31] = false := by
       rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
       simp [show x.toNat / 2 ^ 31 = 0 by omega]
     simp [hf]
   · have hmask : (0x80000000#32 : BitVec 32)[i] = false := by
-      rw [BitVec.getElem_eq_testBit_toNat]
-      change Nat.testBit (2 ^ 31) i = false
+      rw [BitVec.getElem_eq_testBit_toNat]; change Nat.testBit (2 ^ 31) i = false
       rw [Nat.testBit_two_pow]; exact decide_eq_false (Ne.symm h31)
     simp [hmask]
-
 private theorem bit31_bin : (0x80000000#32 : BitVec 32)[31] = true := by decide
 private theorem bit19_garb : (0x00080000#32 : BitVec 32)[19] = true := by decide
 private theorem bit23_shrk : (0x00800000#32 : BitVec 32)[23] = true := by decide
-
-theorem bv32_and_bin_ne_zero_iff (x : BitVec 32) :
-    (x &&& 0x80000000#32) ≠ 0#32 ↔ 0x80000000 ≤ x.toNat := by
+theorem bv32_and_bin_ne_zero_iff (x : BitVec 32) : (x &&& 0x80000000#32) ≠ 0#32 ↔
+    0x80000000 ≤ x.toNat := by
   constructor
   · intro hne
     exact Classical.byContradiction fun hlt =>
       hne (bv32_and_bin_eq_zero_of_lt (Nat.lt_of_not_ge hlt))
-  · intro hge heq
-    have h31 := congrArg (·[31]) heq
+  · intro hge heq; have h31 := congrArg (·[31]) heq
     have hx31 : x[31] = true := by
       rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
       have hlt : x.toNat < 2 ^ 32 := x.isLt
@@ -94,16 +84,10 @@ theorem bv32_and_bin_ne_zero_iff (x : BitVec 32) :
 
 theorem bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
   rw [BitVec.toNat_xor]; rfl
-
-theorem bv8_slt0_iff_eq_ff {b : BitVec 8}
-    (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
-    (b.signExtend 32).slt 0#32 = true ↔ b = 0xFF#8 := by
-  rcases hd with rfl | rfl | rfl <;> decide
-
-theorem bv8_sge0_iff_ne_ff {b : BitVec 8}
-    (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
-    (0#32).sle (b.signExtend 32) = true ↔ b ≠ 0xFF#8 := by
-  rcases hd with rfl | rfl | rfl <;> decide
+theorem bv8_slt0_iff_eq_ff {b : BitVec 8} (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
+    (b.signExtend 32).slt 0#32 = true ↔ b = 0xFF#8 := by rcases hd with rfl | rfl | rfl <;> decide
+theorem bv8_sge0_iff_ne_ff {b : BitVec 8} (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
+    (0#32).sle (b.signExtend 32) = true ↔ b ≠ 0xFF#8 := by rcases hd with rfl | rfl | rfl <;> decide
 
 end FullBvaFwdTactics
 
@@ -463,6 +447,11 @@ theorem fullDenseInv_add_fresh_var {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
         intro α hα; exact hu α (hent_orig α hα)
       arena := harena'
       watches := by unfold ModeWatchesInv; rw [hdm', ite_eq_right hdm]; exact hdw'
+      bcp_ok := ⟨fun r hr hng => by
+        simpa [fullArenaClauseSizeCore, har'] using hw.bcp_ok.srch_ok r
+          (by unfold fullArenaClauseRefsCore at hr ⊢; rwa [har', hal'] at hr)
+          (by unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har'] at hng),
+        fun hdm0 => absurd (hdm' ▸ hdm0) hdm⟩
       cur_level_le := by rw [hcl_0]; exact Nat.zero_le _
       trail_lits_lt := fun i hi => by
         rw [hte'] at hi; rw [htrl', hcv']; have := hw.trail_lits_lt i hi; omega
@@ -557,12 +546,14 @@ theorem fullArenaSkipShrk_skip_prefix {ar : List (BitVec 32)} {alen : Nat} :
 `fullArenaClauseRefsCore` and `FullWitnessInv c F0 F_cur`. -/
 theorem fullWitnessInv_shrink_at_root {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hlen : k.LengthsOk c) (hw : FullWitnessInv c F0 F_cur k)
-    (hl0 : k.cur_level = 0) {cref nsz : Nat} (href : cref ∈ fullArenaClauseRefsCore k)
+    (hl0 : k.cur_level = 0) (hdm : k.dense_mode ≠ 0#64) {cref nsz : Nat}
+    (href : cref ∈ fullArenaClauseRefsCore k)
     (hnsz3 : 3 ≤ nsz) (hnsz_lt : nsz < fullArenaClauseSizeCore k cref)
     {arena' : List (BitVec 32)}
     (hal : arena'.length = c.arena_cap)
     (hhdr' : arena'[cref]? = some (if (fullArenaHdrCore k cref &&& 0x00800000#32) = 0#32
       then fullArenaHdrCore k cref ||| 0x00800000#32 else fullArenaHdrCore k cref))
+    (hsrch' : arena'[cref + 1]? = some 2#32)
     (hsz' : arena'[cref + 2]? = some (BitVec.ofNat 32 nsz))
     (hpad_new : (fullArenaHdrCore k cref &&& 0x00800000#32) = 0#32 →
       arena'[cref + 3 + fullArenaClauseSizeCore k cref - 1]? = some 0xFFFFFFFF#32 ∧
@@ -717,6 +708,16 @@ theorem fullWitnessInv_shrink_at_root {c : FullCfg} {F0 : CNF Nat} {F_cur : List
     { hw with
       arena := harena'
       watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hrefs ▸ hr)
+      bcp_ok := ⟨fun r hr hng => by
+        rw [hrefs] at hr; rw [hsz_eq r hr]
+        by_cases hrc : r = cref
+        · subst r; simp [k', hsrch']; omega
+        · rw [hgarb_eq r hr hrc] at hng; rw [ite_eq_right hrc]
+          have := (hw.arena.refs_wf r hr).2.1
+          have hr1 := hout (r + 1) ((hne_outside r hr hrc).imp (fun _ => by
+              omega) (fun _ => by omega))
+          simpa [k', hr1] using hw.bcp_ok.srch_ok r hr hng,
+        fun hdm0 => absurd hdm0 hdm⟩
       reason_inv := fun idx hidx hne => absurd (hno_rsn idx hidx) hne
       reason_lit_mem := fun idx hidx hne _ => absurd (hno_rsn idx hidx) hne },
     fun r hr hne => ⟨hgarb_eq r hr hne, hlits_eq r hr hne⟩⟩
@@ -727,7 +728,8 @@ theorem fullWitnessInv_set_inconsistent {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
     FullWitnessInv c F0 F_cur { k with inconsistent := 1#64 } :=
   { hw with
     inconsistent_sound := fun _ => hu, arena := { hw.arena with len_ok := hw.arena.len_ok },
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 /-- `(setWidth 32 (ofNat 64 v) <<< 1) ^^^ 1#32` equals `2 * v + 1` when in 32-bit range. -/
 theorem bva_bv32_shl1_xor1 {v : Nat} (hv : 2 * v + 1 < 2 ^ 32) :
@@ -894,22 +896,19 @@ theorem fullDenseInv_add_fresh_var_gen {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
 /-- Bit-20 (`PH_VIV = 0x00100000`) updates on arena clause headers leave `PH_GARB` (bit 19) and
 `PH_SHRK` (bit 23) unchanged, hence preserve `fullArenaClauseRefsCore`, `FullWitnessInv`, and
 `FullDenseInv`. -/
-theorem bv32_or_viv_garb (x : BitVec 32) :
-    ((x ||| 0x00100000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) := by
-  rw [BitVec.and_or_distrib_right,
-    show (0x00100000#32 &&& 0x00080000#32) = 0#32 from rfl, BitVec.or_zero]
-
-theorem bv32_or_viv_shrk (x : BitVec 32) :
-    ((x ||| 0x00100000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
-  rw [BitVec.and_or_distrib_right,
-    show (0x00100000#32 &&& 0x00800000#32) = 0#32 from rfl, BitVec.or_zero]
-
-theorem bv32_and_not_viv_garb (x : BitVec 32) :
-    ((x &&& ~~~0x00100000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) := by
+theorem bv32_or_viv_garb (x : BitVec 32) : ((x ||| 0x00100000#32) &&& 0x00080000#32) =
+    (x &&& 0x00080000#32) := by
+  rw [BitVec.and_or_distrib_right, show (0x00100000#32 &&& 0x00080000#32) = 0#32 from rfl,
+    BitVec.or_zero]
+theorem bv32_or_viv_shrk (x : BitVec 32) : ((x ||| 0x00100000#32) &&& 0x00800000#32) =
+    (x &&& 0x00800000#32) := by
+  rw [BitVec.and_or_distrib_right, show (0x00100000#32 &&& 0x00800000#32) = 0#32 from rfl,
+    BitVec.or_zero]
+theorem bv32_and_not_viv_garb (x : BitVec 32) : ((x &&& ~~~0x00100000#32) &&& 0x00080000#32) =
+    (x &&& 0x00080000#32) := by
   rw [BitVec.and_assoc, show (~~~0x00100000#32 &&& 0x00080000#32) = 0x00080000#32 from rfl]
-
-theorem bv32_and_not_viv_shrk (x : BitVec 32) :
-    ((x &&& ~~~0x00100000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
+theorem bv32_and_not_viv_shrk (x : BitVec 32) : ((x &&& ~~~0x00100000#32) &&& 0x00800000#32) =
+    (x &&& 0x00800000#32) := by
   rw [BitVec.and_assoc, show (~~~0x00100000#32 &&& 0x00800000#32) = 0x00800000#32 from rfl]
 
 theorem bv32_viv_roundtrip {x : BitVec 32} (h : (x &&& 0x00100000#32) = 0#32) :
@@ -1035,6 +1034,27 @@ theorem fullWitnessInv_set_hdr_bit20 {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     { hw with
       arena := harena'
       watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hrefs ▸ hr)
+      bcp_ok := ⟨fun r hr hng => by
+        rw [hrefs] at hr; rw [hsz_eq r hr]
+        rw [hgarb_eq r hr] at hng
+        have h1ne : r + 1 ≠ cref := by
+          by_cases hrc : r = cref; · subst r; omega
+          · rcases hne_out r hr hrc with ⟨_, _⟩ | ⟨_, _⟩
+            · have := (hw.arena.refs_wf r hr).2.1; omega
+            · omega
+        simpa [k', List.getElem?_set_ne h1ne.symm] using hw.bcp_ok.srch_ok r hr hng,
+        fun hdm l hl => by
+        obtain ⟨hnd, hall⟩ := hw.bcp_ok.watch_ok hdm l hl
+        refine ⟨hnd, fun pr hmem => ?_⟩; obtain ⟨h1, hr, h2⟩ := hall pr hmem
+        refine ⟨h1, hrefs ▸ hr, fun hoom hng => ?_⟩
+        rw [hgarb_eq _ hr] at hng
+        have h_ne : ∀ d, (d = 3 ∨ d = 4) → pr.2.toNat + d ≠ cref := fun d hd => by
+          by_cases hrc : pr.2.toNat = cref; · subst hrc; rcases hd with rfl | rfl <;> omega
+          · rcases hne_out _ hr hrc with ⟨_, _⟩ | ⟨_, _⟩
+            · have := (hw.arena.refs_wf _ hr).2.1; rcases hd with rfl | rfl <;> omega
+            · rcases hd with rfl | rfl <;> omega
+        simpa [k', List.getElem?_set_ne (h_ne 3 (Or.inl rfl)).symm,
+          List.getElem?_set_ne (h_ne 4 (Or.inr rfl)).symm] using h2 hoom hng⟩
       reason_inv := fun idx hidx hne => absurd (hno_rsn idx hidx) hne
       reason_lit_mem := fun idx hidx hne _ => absurd (hno_rsn idx hidx) hne },
     fun r hr => ⟨hgarb_eq r hr, hsz_eq r hr, hlits_eq r hr⟩⟩
@@ -1049,7 +1069,8 @@ theorem fullWitnessInv_with_core_aux {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
                tmp_cnt := tc', tmp_len := tl' } :=
   { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem fullDenseInv_with_core_aux {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hinv : FullDenseInvW c F0 F_cur s)
@@ -1127,14 +1148,10 @@ theorem nodup_sublist_perm_of_length {α : Type} [DecidableEq α] :
 
 theorem clause_entails_of_perm {F : CNF Nat} {C1 C2 : List Nat} (hp : C1.Perm C2)
     (h1 : F.EntailsClause (cnfClause C1)) : F.EntailsClause (cnfClause C2) := by
-  rw [CNF.entails_clause_def] at h1 ⊢
-  intro α hα
+  rw [CNF.entails_clause_def] at h1 ⊢; intro α hα
   have h1' := (clauseEvalVal_iff α C1).mpr (h1 α hα)
-  rw [← clauseEvalVal_iff]
-  simp only [clauseEvalVal, List.any_eq_true] at h1' ⊢
-  obtain ⟨x, hx, hxt⟩ := h1'
-  exact ⟨x, hp.subset hx, hxt⟩
-
+  rw [← clauseEvalVal_iff]; simp only [clauseEvalVal, List.any_eq_true] at h1' ⊢
+  obtain ⟨x, hx, hxt⟩ := h1'; exact ⟨x, hp.subset hx, hxt⟩
 theorem filter_ne_nodup_length {l : List Nat} {x : Nat} (hnd : l.Nodup) (hx : x ∈ l) :
     (l.filter (· != x)).length + 1 = l.length := by
   have hperm := (List.perm_cons_erase hx).filter (· != x)
@@ -1144,23 +1161,17 @@ theorem filter_ne_nodup_length {l : List Nat} {x : Nat} (hnd : l.Nodup) (hx : x 
       have hne : y ≠ x := fun h => by
         subst h; exact (List.nodup_cons.mp (hnd.perm (List.perm_cons_erase hx))).1 hy
       simp [hne]
-  rw [he] at hperm
-  have h1 := hperm.length_eq
-  have h2 := (List.perm_cons_erase hx).length_eq
+  rw [he] at hperm; have h1 := hperm.length_eq; have h2 := (List.perm_cons_erase hx).length_eq
   simp only [List.length_cons] at h2; omega
-
-theorem bva_match_large_perm {R D : List Nat} {f : Nat}
-    (hR_nd : R.Nodup) (hD_nd : D.Nodup) (hf_in : f ∈ D)
-    (hlen : D.length = R.length + 1) (hsub : ∀ x ∈ D, x ≠ f → x ∈ R) :
+theorem bva_match_large_perm {R D : List Nat} {f : Nat} (hR_nd : R.Nodup) (hD_nd : D.Nodup)
+    (hf_in : f ∈ D) (hlen : D.length = R.length + 1) (hsub : ∀ x ∈ D, x ≠ f → x ∈ R) :
     D.Perm (f :: R) ∧ (D.filter (· != f)).Perm R := by
   have hD'_nd : (D.filter (· != f)).Nodup := hD_nd.filter _
   have hD'_len : (D.filter (· != f)).length = R.length := by
     have := filter_ne_nodup_length hD_nd hf_in; omega
-  have hD'_sub : ∀ x ∈ D.filter (· != f), x ∈ R := fun x hx => by
-    simp only [List.mem_filter, bne_iff_ne, ne_eq] at hx
-    exact hsub x hx.1 hx.2
   have hfilt : (D.filter (· != f)).Perm R :=
-    nodup_sublist_perm_of_length hD'_nd hR_nd hD'_sub hD'_len
+    nodup_sublist_perm_of_length hD'_nd hR_nd (fun x hx => by
+      simp only [List.mem_filter, bne_iff_ne, ne_eq] at hx; exact hsub x hx.1 hx.2) hD'_len
   have herase : (D.filter (· != f)).Perm (D.erase f) := by
     have hperm := (List.perm_cons_erase hf_in).filter (· != f)
     have he : (f :: D.erase f).filter (· != f) = D.erase f := by
@@ -1170,19 +1181,13 @@ theorem bva_match_large_perm {R D : List Nat} {f : Nat}
           subst h; exact (List.nodup_cons.mp (hD_nd.perm (List.perm_cons_erase hf_in))).1 hy
         simp [hne]
     rwa [he] at hperm
-  have hD_perm : D.Perm (f :: R) :=
-    (List.perm_cons_erase hf_in).trans ((herase.symm.trans hfilt).cons f)
-  exact ⟨hD_perm, hfilt⟩
-
+  exact ⟨(List.perm_cons_erase hf_in).trans ((herase.symm.trans hfilt).cons f), hfilt⟩
 theorem bva_bin_swap_entails {F_cur : List (List Nat)} {a b : Nat}
     (h : (cnfOfClauses F_cur).EntailsClause (cnfClause [a, b])) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [b, a]) :=
-  clause_entails_of_perm (List.Perm.swap b a []) h
-
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [b,
+      a]) := clause_entails_of_perm (List.Perm.swap b a []) h
 theorem nodup_of_map_div2 {l : List Nat} (h : (l.map (· / 2)).Nodup) : l.Nodup := by
-  induction l with
-  | nil => exact List.nodup_nil
-  | cons x xs ih =>
+  induction l with | nil => exact List.nodup_nil | cons x xs ih =>
     simp only [List.map_cons, List.nodup_cons, List.mem_map] at h
     exact List.nodup_cons.mpr ⟨fun hx => h.1 ⟨x, hx, rfl⟩, ih h.2⟩
 

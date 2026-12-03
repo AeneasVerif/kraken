@@ -89,7 +89,7 @@ theorem kissat_forward_reconnect_irredundant_wp (Γ : Env)
   fwd_call hFlush
   refine fullFwdFlushLargeM7Spec_intro rfl hdw0.1 hdw0.2.1 hdw0.2.2.1 hdw0.2.2.2.1
     hdw0.2.2.2.2.1 hm0 ?_
-  intro s1 m1 hlen1 hw1 hlm1 hnd1 hext1 hcv1 hcl1 hdm1 har1 hal1 _ _ _ hfl1 _ hinc1 _ _ _ _ _
+  intro s1 m1 hlen1 hw1 hlm1 hnd1 hext1 _ hcv1 hcl1 hdm1 har1 hal1 _ _ _ hfl1 _ hinc1 _ _ _ _ _
     _ _ _ _ _ _ _ _ htmk1 _ _ _ _ _ hm1
   have hdw1 : FullDenseInvW c F0 F_cur s1 :=
     ⟨hlen1, hw1, hlm1, hnd1, hext1, hcl1 ▸ hdw0.2.2.2.2.2.1, hdm1 ▸ hdw0.2.2.2.2.2.2⟩

@@ -36,6 +36,7 @@ and `lit_mark` read-only). -/
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
       DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar wvec wstk ∧
       ArenaVarsNodup h.arena_len.toNat ar ∧
+      Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
       cref.toNat ∈ arenaClauseRefs ar h.arena_len.toNat ∧
       arenaClauseGarb ar cref.toNat = false ∧
       sz.toNat = arenaClauseSize ar cref.toNat ∧
@@ -54,6 +55,7 @@ and `lit_mark` read-only). -/
         DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar' wvec' wstk' →
         ArenaVarsNodup h.arena_len.toNat ar' →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar h.arena_len.toNat →
+        Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
         arenaHdr ar' cref.toNat = arenaHdr ar cref.toNat →
         arenaClauseGarb ar' cref.toNat = false →
         arenaClauseSize ar' cref.toNat = arenaClauseSize ar cref.toNat →

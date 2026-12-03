@@ -1016,6 +1016,7 @@ public theorem viv_commit_nsz12_body_wp {Γ : Env}
             have hcw6 : CoreWitnessInv F0 F_cur h6 vs6 :=
               Forward.coreWitnessInv_of_clauseTrailOk_lvl0 hct6 hl6
                 (by rw [har6, hcv6, hal6]; exact hcw5.arena) (by rw [har6]; exact hmw6)
+                (by rw [har6, hal6]; exact hcw5.srch_ok)
             have hnd6 : ArenaVarsNodup h6.arena_len.toNat vs6.arena := by
               rw [har6, hal6]; exact hnd5
             have hrefs6 : arenaClauseRefs vs6.arena h6.arena_len.toNat =
@@ -1225,7 +1226,7 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
         have hcw3 : CoreWitnessInv F0 F_cur h3 vs3 :=
           Forward.coreWitnessInv_update_arena_watches_lvl0 (h' := h3) (vs' := vs3)
             hcw2 hl2 rfl hl2 rfl (fun hinc => hcw2.inconsistent_sound hinc)
-            rfl rfl rfl rfl rfl rfl hcw2.arena hmw3
+            rfl rfl rfl rfl rfl rfl hcw2.arena hmw3 hcw2.srch_ok
         have hm3_a := viv_commit_carve_arena hm3
         clear hm3
         have hidx0 : ((BitVec.setWidth 64 cref) * 4#64).toNat / 4 = cref.toNat := by
@@ -1277,9 +1278,16 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
               let h5 := (h4.set_num_irred ni).set_num_redundant nr
               have h5_eq : (((h3.set_arena_garbage ag').set_num_irred ni).set_num_redundant nr) =
                   h5 := rfl
+              have hsrch_g := viv_simplify_nsz1_or_2_srch hb3
+                (viv_arrLensOk_subset vivSimplifyArrs_sub_commit hlen3) hcw3.arena
+                (by change ArenaVarsNodup h2.arena_len.toNat vs2.arena
+                    rw [har2, hal2, hal1]; exact hnd0) hcw3.srch_ok
+                (by change cref.toNat ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat
+                    rw [har2, hal2, hal1]; exact href0)
+                rfl (fun _ _ => rfl)
               have hcw5_s := viv_simplify_nsz1_cw_garb (ag' := ag') (ni := ni) (nr := nr)
                 hb3 (viv_arrLensOk_subset vivSimplifyArrs_sub_commit hlen3) hcw3 hl2
-                (hdm2.trans hdm1) hmg_ar
+                (hdm2.trans hdm1) hmg_ar hsrch_g
               rw [h5_eq] at hcw5_s
               have hcfg05 : h0.CfgEq h5 := hcfg23.trans (hcfg12.trans hcfg01)
               have hlen5 : ArrLensOk h5 vivCommitArrs vs4 := by

@@ -232,7 +232,8 @@ theorem m8_fullDenseInvW_lm_scr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
     { h.1.scratch_ok with scratch_buf_len := hscr_len }⟩,
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
+       bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    ⟨h.2.2.1.1, hlm_clr⟩, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem m8_fullDenseInvW_scr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -252,7 +253,8 @@ theorem m8_fullDenseInvW_scr_fuel {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     { h.1.scratch_ok with scratch_buf_len := hscr_len }⟩,
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
+       bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem m8_fullDenseInvW_def {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -268,7 +270,8 @@ theorem m8_fullDenseInvW_def {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     { h.1.scratch_ok with wsort_len := hel, tarjan_mark_len := html, scratch_buf_len := hscl }⟩,
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
+       bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem m8_fullDenseInvW_fuel {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -277,7 +280,8 @@ theorem m8_fullDenseInvW_fuel {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
   ⟨⟨{ h.1.core_ok with tmp_len_arr := h.1.core_ok.tmp_len_arr }, h.1.scratch_ok⟩,
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
+       bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem m7_p6_fullDenseInvW_def {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -479,7 +483,8 @@ theorem assignLvl0_preserves_denseInvW {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound
       arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r),
+        bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       cur_level_le := by change s.core.cur_level ≤ s.core.trail_end + 1; omega
       trail_lits_lt := fun i hi => by
         change i < s.core.trail_end + 1 at hi
@@ -675,7 +680,8 @@ theorem m6_denseInvW_set_inconsistent {c : FullCfg} {F0 : CNF Nat}
     { hw with
       inconsistent_sound := fun _ => huns
       arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r),
+        bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨hlen', hw', hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2.1,
     hinv.2.2.2.2.2.2⟩
 

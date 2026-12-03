@@ -197,7 +197,7 @@ public theorem red_unflushed_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
                           (by cases hP; rfl) (by cases hP; rfl) (by cases hP; rfl)
                           (by cases hP; rfl) (by cases hP; rfl) (by cases hP; rfl)
                           (by cases hP; rfl) (by cases hP; rfl) (by cases hP; rfl)
-                          (by cases hP; rfl) (by cases hP; rfl) (by
+                          (by cases hP; rfl) (by cases hP; rfl) (by cases hP; rfl) (by
                             unfold ReduceMem; rw [← ArrSet.congr_hdr hcfgU]; framecalc))
                         (Or.inr (Or.inl rfl)) (fun h => by cases h) (fun _ => by cases hP; rfl)
                         (fun _ ho0 => by change hP.oom = 0#64; exact h0P ‹_› (hoomB.trans ho0))
@@ -704,7 +704,7 @@ public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                       (by cases hB; rfl) (by cases hB; rfl) (by cases hB; rfl)
                       (by cases hB; rfl) (by cases hB; rfl) (by cases hB; rfl)
                       (by cases hB; rfl) (by cases hB; rfl) (by cases hB; rfl)
-                      (by cases hB; rfl) (by cases hB; rfl) (by
+                      (by cases hB; rfl) (by cases hB; rfl) (by cases hB; rfl) (by
                         unfold ReduceMem; rw [← ArrSet.congr_hdr hcfgU]; framecalc),
                      fun _ => by change hB.oom = 0#64; exact h0B ‹_› hoomA0,
                      fun hpos => by

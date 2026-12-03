@@ -610,7 +610,8 @@ public theorem adapt_prep_propagate {Γ : Env}
     searchSparseInvW_to_legacy (List.Subset.refl _) hhdr hlen hcl_eq hel_eq hin hspW
   subst hhp
   refine hFn (c.hdr, ()) m Q X ?_
-  refine ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext, hlen, hw_leg, hsp_leg.2.2.2.2, hm_m6, ?_⟩
+  refine ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext, hlen, hw_leg, hsp_leg.2.2.1,
+    hsp_leg.2.2.2.2, hm_m6, ?_⟩
   intro res ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk'
     wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' s'
     hext' _ hlen' hw' hte_ext _ hperm hprobe_pr _ _ _ _ hfuel hr h0 h1 h2 _ hm'
@@ -673,7 +674,8 @@ public theorem adapt_prep_sparse_collect {Γ : Env}
     exact sep_cast hm_m6 (by ac_rfl)
   subst hhp
   refine hFn (c.hdr, ()) m Q X ?_
-  refine ⟨c, F0, F_cur, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hlen, hw,
+  refine ⟨c, F0, F_cur, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hlen,
+    ⟨s.core.dense_mode, s.core.oom, fun _ => ⟨hsp_leg.2.2.2.2, rfl⟩, hw⟩,
     hsp_leg.2.2.1, hsp_leg.2.2.2.2, fun hlt => absurd hlt (by omega), hm_f, ?_⟩
   intro res vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena' alen'
     wlen' wu' fred' ni' nr' nb' oom' sc' m' s'

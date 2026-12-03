@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.Examples.Kissat.Spec.Search
 import LeanQbe.T.Examples.Kissat.Src.Search
+import LeanQbe.T.Examples.Kissat.Proof.Dense.ShimBase
 import LeanQbe.T.Examples.Kissat.Proof.Search.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
@@ -373,7 +374,10 @@ private theorem coreWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : L
         exact hrs
       reason_lit_mem := fun idx hidx => by
         rw [hte] at hidx
-        exact hw.reason_lit_mem idx hidx }
+        exact hw.reason_lit_mem idx hidx
+      srch_ok := by
+        dsimp only [toArrVals]
+        rw [hal, arenaClauseRefs_eq_legacy]; exact hw.bcp_ok.srch_ok }
 
 private theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
@@ -403,12 +407,14 @@ private theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw.frame_trail_before_lt
     reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
-    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem }
+    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem
+    srch_ok := har.symm ▸ hw.srch_ok }
 
 private theorem fullWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s' : FullState} (hlen' : s'.LengthsOk c)
     (hcl : (toFullHdr c s').cur_level.toNat = s'.core.cur_level)
     (hfd : SearchFrameDecOk (toFullHdr c s') (toArrVals s').frame_dec)
+    (hwat : DenseWatchLargeOk (toFullHdr c s') (toArrVals s'))
     (hw : CoreWitnessInv F0 F_cur (toFullHdr c s') (toArrVals s')) :
     FullWitnessInv c F0 F_cur s'.core := by
   obtain ⟨hcv, hal, hwl, hte, _, _, _⟩ := hdr_cur_toNat_eqs c s' hlen'
@@ -419,6 +425,7 @@ private theorem fullWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat}
         have ha := hw.arena; rw [hcv, hal] at ha; exact arenaClausesInv_to_legacy ha
       watches := by
         have hw' := hw.watches; rw [hcv, hal, hwl] at hw'; exact modeWatchesInv_to_legacy hw'
+      bcp_ok := Proof.Dense.Shim.fullBcpInv_of_dense hlen' hw.srch_ok hwat
       cur_level_le := by have h := hw.cur_level_le; rwa [hcl, hte] at h
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h
@@ -456,6 +463,7 @@ private theorem searchSparseInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {s : Full
   have hel := hdr_extend_len_toNat hext_ok.2
   refine ⟨F_cur,
     { witness := coreWitnessInv_of_legacy hlen hw0
+      watch_ok := Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw0.bcp_ok
       frame_dec_ok := fun L h1 hL => by
         rw [hcv]; exact hw0.frame_dec_lt L h1 (hcl ▸ hL)
       marks_clear := ⟨fun v hv => hlm.1 v (hmax ▸ hv), fun l hl => hlm.2 l (hmax ▸ hl)⟩
@@ -474,7 +482,7 @@ private theorem searchSparseInv_to_legacy {c' : FullCfg} {F0 : CNF Nat} {s' : Fu
     (hin : ∀ a ∈ as, (toArrVals s') a = vs' a)
     (hsp' : SearchSparseInv F0 h' vs') :
     FullSparseInv c' F0 s' := by
-  obtain ⟨F_cur', hw', hfd', hmk', hnd', hll', hel_le', hdm'⟩ := hsp'
+  obtain ⟨F_cur', hw', hwat', hfd', hmk', hnd', hll', hel_le', hdm'⟩ := hsp'
   obtain ⟨_, _, hmax', _, _, _, _, _, hec', _⟩ := hdr_cap_toNat_eqs c' s'
   obtain ⟨_, hal', _, _, _, _, _⟩ := hdr_cur_toNat_eqs c' s' hlen'
   have hget : ∀ a ∈ preprocessArrs, (toArrVals s') a = vs' a := fun a ha => hin a (hsub ha)
@@ -484,11 +492,15 @@ private theorem searchSparseInv_to_legacy {c' : FullCfg} {F0 : CNF Nat} {s' : Fu
       (hget .values (by decide)) (hget .level (by decide)) (hget .reason (by decide))
       (hget .trail (by decide)) (hget .trail_pos (by decide)) (hget .frame_trail (by decide))
       (hget .watch_vec (by decide)) (hget .arena (by decide)) (hget .watch_stk (by decide)) hw'
+  have hwat_s : DenseWatchLargeOk (toFullHdr c' s') (toArrVals s') := by
+    rw [hhdr]
+    exact Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl
+      (hget .arena (by decide)) (hget .watch_vec (by decide)) (hget .watch_stk (by decide))
   have hfd_s : SearchFrameDecOk (toFullHdr c' s') (toArrVals s').frame_dec := by
     have hfd_eq : (toArrVals s').frame_dec = vs'.frame_dec := hget .frame_dec (by decide)
     rw [hhdr, hfd_eq]; exact hfd'
   have hw_leg : FullWitnessInv c' F0 F_cur' s'.core :=
-    fullWitnessInv_of_core hlen' (by rw [hhdr, hcl']) hfd_s hw_s
+    fullWitnessInv_of_core hlen' (by rw [hhdr, hcl']) hfd_s hwat_s hw_s
   have hmrk_s : (toArrVals s').mark = vs'.mark := hget .mark (by decide)
   have hlm_s : (toArrVals s').lit_mark = vs'.lit_mark := hget .lit_mark (by decide)
   have har_s : (toArrVals s').arena = vs'.arena := hget .arena (by decide)

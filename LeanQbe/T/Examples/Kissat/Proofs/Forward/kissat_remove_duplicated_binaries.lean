@@ -303,6 +303,7 @@ private theorem dedup_after_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok_post.trail_ok hpost.cur_level_zero
       (by rw [hcv', hal', har']; exact hwU.arena)
       (by rw [hcv', hal', hwl', hdm', har', hwv', hws']; exact hwU.watches)
+      (by rw [hal', har']; exact hwU.srch_ok)
   exact ⟨hfr', hwl'.trans hwlU, har'.trans harU, hb', hlen', hw',
     by rw [hmv', hlm']; exact hlmU⟩
 

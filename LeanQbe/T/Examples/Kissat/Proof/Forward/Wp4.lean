@@ -794,7 +794,7 @@ theorem kissat_forward_subsume_during_elimination_wp (Γ : Env)
         · c0_hsteps_nogrp; fwd_call hFlushLarge
           refine fullFwdFlushLargeM7Spec_intro rfl hdw3.1 hdw3.2.1 hdw3.2.2.1 hdw3.2.2.2.1
             hdw3.2.2.2.2.1 hm3 ?_
-          intro s4 m4 hlen4 hw4 hlm4 hnd4 hext4 hcv4 hcl4 hdm4 har4 hal4
+          intro s4 m4 hlen4 hw4 hlm4 hnd4 hext4 _ hcv4 hcl4 hdm4 har4 hal4
             _ _ _ hfl4 _ _ _ _ _ _ _ _ _ _ _ _ _ _ hrr4 htmk4 _ _ _ _ _ hm4
           have htmk_s4 := htmk4.trans (htmk3.trans (htmk2.trans htmk1))
           have hdw4 := fwd_sub_denseInvW_of_flushLarge hdw3 hlen4 hw4 hlm4 hnd4 hext4 hcl4 hdm4

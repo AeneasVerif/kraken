@@ -232,33 +232,27 @@ theorem fullArenaSkipShrk_eq_of_sentinel {ar1 ar2 : List (BitVec 32)} {al1 al2 t
     else if (hdr &&& 0x00800000#32) ≠ 0#32 then fullArenaSkipShrk ar alen p (alen - p)
     else p
 
-theorem fullArenaNextOff_bounds {ar : List (BitVec 32)} {alen cref : Nat}
-    (hle : cref + 3 ≤ alen) :
+theorem fullArenaNextOff_bounds {ar : List (BitVec 32)} {alen cref : Nat} (hle : cref + 3 ≤ alen) :
     cref < fullArenaNextOff ar alen cref ∧ fullArenaNextOff ar alen cref ≤ alen := by
-  unfold fullArenaNextOff
-  have hnot : ¬ (cref + 3 > alen) := by omega
+  unfold fullArenaNextOff; have hnot : ¬ (cref + 3 > alen) := by omega
   simp only [hnot, ↓reduceIte]; split
   · exact ⟨by omega, by omega⟩
   · split
-    · rename_i hle_p _
-      have hb := fullArenaSkipShrk_bounds (ar := ar) (alen := alen)
-        (p := cref + 3 + (ar[cref + 2]?.getD 0#32).toNat)
-        (fuel := alen - (cref + 3 + (ar[cref + 2]?.getD 0#32).toNat)) (by omega)
-      omega
+    · have hb := fullArenaSkipShrk_bounds (ar := ar) (alen := alen)
+        (p := cref + 3 + (ar[cref + 2]?.getD 0#32).toNat) (fuel :=
+          alen - (cref + 3 + (ar[cref + 2]?.getD 0#32).toNat)) (by omega); omega
     · exact ⟨by omega, by omega⟩
 
 theorem fullArenaNextOff_congr_block {ar1 ar2 : List (BitVec 32)} {alen r : Nat}
     (h0 : ar2[r]? = ar1[r]?) (h2 : ar2[r + 2]? = ar1[r + 2]?)
-    (hpad : ∀ k, r + 3 + (ar1[r + 2]?.getD 0#32).toNat ≤ k →
-      k < fullArenaNextOff ar1 alen r → ar2[k]? = ar1[k]?) :
+    (hpad : ∀ k,
+      r + 3 + (ar1[r + 2]?.getD 0#32).toNat ≤ k → k < fullArenaNextOff ar1 alen r →
+        ar2[k]? = ar1[k]?) :
     fullArenaNextOff ar2 alen r = fullArenaNextOff ar1 alen r := by
-  unfold fullArenaNextOff; split
-  · rfl
-  · rename_i hnot; simp only [h0, h2]; split
-    · rfl
+  unfold fullArenaNextOff; split; · rfl
+  · rename_i hnot; simp only [h0, h2]; split; · rfl
     · split
-      · rename_i hle_p hshrk
-        refine fullArenaSkipShrk_congr fun k hk1 hk2 => hpad k hk1 ?_
+      · rename_i hle_p hshrk; refine fullArenaSkipShrk_congr fun k hk1 hk2 => hpad k hk1 ?_
         unfold fullArenaNextOff
         simp only [hnot, ↓reduceIte, hle_p, hshrk, ne_eq, not_false_eq_true]; exact hk2
       · rfl
@@ -266,42 +260,39 @@ theorem fullArenaNextOff_congr_block {ar1 ar2 : List (BitVec 32)} {alen r : Nat}
 theorem fullArenaNextOff_hits_sentinel {ar : List (BitVec 32)} {alen r t : Nat}
     (hr3 : r + 3 ≤ alen) (hshrk : (ar[r]?.getD 0#32 &&& 0x00800000#32) ≠ 0#32)
     (ht1 : r + 3 + (ar[r + 2]?.getD 0#32).toNat ≤ t) (ht2 : t < alen)
-    (hsent : ar[t]? = some 0xFFFFFFFF#32) :
+      (hsent : ar[t]? = some 0xFFFFFFFF#32) :
     let nxt := fullArenaNextOff ar alen r
-    ∃ t0, r + 3 + (ar[r + 2]?.getD 0#32).toNat ≤ t0 ∧ t0 ≤ t ∧ nxt = t0 + 1 ∧
-      ar[t0]? = some 0xFFFFFFFF#32 := by
+    ∃ t0,
+      r + 3 + (ar[r + 2]?.getD 0#32).toNat ≤ t0 ∧ t0 ≤ t ∧ nxt = t0 + 1 ∧
+        ar[t0]? = some 0xFFFFFFFF#32 := by
   have hnot1 : ¬ (r + 3 > alen) := by omega
   have hnot2 : ¬ (r + 3 + (ar[r + 2]?.getD 0#32).toNat > alen) := by omega
-  unfold fullArenaNextOff
-  simp only [hnot1, hnot2, hshrk, ↓reduceIte, ne_eq, not_false_eq_true]
+  unfold fullArenaNextOff; simp only [hnot1, hnot2, hshrk, ↓reduceIte, ne_eq, not_false_eq_true]
   exact fullArenaSkipShrk_hits_sentinel ht1 ht2 hsent (by omega)
 
 @[expose] def fullArenaScanRefs (ar : List (BitVec 32)) (alen pos : Nat) : Nat → List Nat
   | 0 => []
   | fuel + 1 =>
-    if pos + 3 ≤ alen then pos :: fullArenaScanRefs ar alen (fullArenaNextOff ar alen pos) fuel
-    else []
+      if pos + 3 ≤ alen then pos ::
+        fullArenaScanRefs ar alen (fullArenaNextOff ar alen pos) fuel else []
 
 @[expose] def fullArenaClauseRefsCore (k : FullCoreState) : List Nat :=
-  fullArenaScanRefs k.arena k.arena_len 0 k.arena_len
-
+    fullArenaScanRefs k.arena k.arena_len 0 k.arena_len
 @[inline] abbrev fullArenaClauseRefs (s : FullState) : List Nat := fullArenaClauseRefsCore s.core
 
 theorem fullArenaScanRefs_fuel_ge {ar : List (BitVec 32)} {alen : Nat} :
-    ∀ {f1 f2 pos : Nat}, alen - pos ≤ f1 → alen - pos ≤ f2 →
-      fullArenaScanRefs ar alen pos f1 = fullArenaScanRefs ar alen pos f2
+    ∀ {f1 f2 pos : Nat},
+      alen - pos ≤ f1 → alen - pos ≤ f2 →
+        fullArenaScanRefs ar alen pos f1 = fullArenaScanRefs ar alen pos f2
   | 0, f2, pos, h1, _ => by
-    have hp : ¬ (pos + 3 ≤ alen) := by omega
-    cases f2 <;> simp [fullArenaScanRefs, hp]
+    have hp : ¬ (pos + 3 ≤ alen) := by { omega }; cases f2 <;> simp [fullArenaScanRefs, hp]
   | f1 + 1, 0, pos, _, h2 => by
-    have hp : ¬ (pos + 3 ≤ alen) := by omega
-    simp [fullArenaScanRefs, hp]
+    have hp : ¬ (pos + 3 ≤ alen) := by { omega }; simp [fullArenaScanRefs, hp]
   | f1 + 1, f2 + 1, pos, h1, h2 => by
     unfold fullArenaScanRefs; split
-    · rename_i hle
-      have hnb := fullArenaNextOff_bounds (ar := ar) (alen := alen) (cref := pos) hle
-      rw [fullArenaScanRefs_fuel_ge (ar := ar) (alen := alen) (f1 := f1) (f2 := f2)
-        (pos := fullArenaNextOff ar alen pos) (by omega) (by omega)]
+    · rename_i hle; have hnb := fullArenaNextOff_bounds (ar := ar) (alen := alen) (cref := pos) hle
+      rw [fullArenaScanRefs_fuel_ge (ar := ar) (alen := alen) (f1 := f1) (f2 := f2) (pos :=
+        fullArenaNextOff ar alen pos) (by omega) (by omega)]
     · rfl
 
 theorem fullArenaScanRefs_mem_bounds {ar : List (BitVec 32)} {alen : Nat} :
@@ -309,8 +300,7 @@ theorem fullArenaScanRefs_mem_bounds {ar : List (BitVec 32)} {alen : Nat} :
   | 0, _, _, h => by simp [fullArenaScanRefs] at h
   | fuel + 1, pos, r, h => by
     unfold fullArenaScanRefs at h; split at h
-    · rename_i hle; simp only [List.mem_cons] at h
-      rcases h with rfl | hrest
+    · rename_i hle; simp only [List.mem_cons] at h; rcases h with rfl | hrest
       · exact ⟨Nat.le_refl _, hle⟩
       · have hb := fullArenaNextOff_bounds (ar := ar) (alen := alen) (cref := pos) hle
         have ih := fullArenaScanRefs_mem_bounds hrest; omega
@@ -340,11 +330,9 @@ theorem fullArenaScanRefs_congr {ar1 ar2 : List (BitVec 32)} {alen : Nat} :
   | 0, _, _ => rfl
   | fuel + 1, pos, h => by
     unfold fullArenaScanRefs; split
-    · rename_i hle
-      have heq := h pos (by simp [fullArenaScanRefs, hle])
-      rw [heq]
-      rw [fullArenaScanRefs_congr (ar1 := ar1) (ar2 := ar2) (alen := alen) (fuel := fuel)
-        (pos := fullArenaNextOff ar1 alen pos)
+    · rename_i hle; rw [h pos (by simp [fullArenaScanRefs, hle])]
+      rw [fullArenaScanRefs_congr (ar1 := ar1) (ar2 := ar2) (alen := alen) (fuel := fuel) (pos :=
+        fullArenaNextOff ar1 alen pos)
         fun r hr => h r (by simp [fullArenaScanRefs, hle, hr])]
     · rfl
 
@@ -352,7 +340,7 @@ theorem fullArenaClauseRefsCore_congr {k1 k2 : FullCoreState} (hlen : k2.arena_l
     (heq : ∀ r ∈ fullArenaClauseRefsCore k1,
       fullArenaNextOff k2.arena k1.arena_len r = fullArenaNextOff k1.arena k1.arena_len r) :
     fullArenaClauseRefsCore k2 = fullArenaClauseRefsCore k1 := by
-  unfold fullArenaClauseRefsCore; rw [hlen]; exact fullArenaScanRefs_congr heq
+      unfold fullArenaClauseRefsCore; rw [hlen]; exact fullArenaScanRefs_congr heq
 
 theorem fullArenaScanRefs_last {ar : List (BitVec 32)} {alen : Nat} :
     ∀ {fuel pos : Nat}, alen - pos ≤ fuel → pos + 3 ≤ alen →
@@ -365,14 +353,15 @@ theorem fullArenaScanRefs_last {ar : List (BitVec 32)} {alen : Nat} :
     rcases hchain pos List.mem_cons_self with hlast | hmore
     · exact ⟨pos, List.mem_cons_self, hlast⟩
     · have hb := fullArenaNextOff_bounds (ar := ar) (alen := alen) (cref := pos) hle
-      obtain ⟨r, hr, hre⟩ := fullArenaScanRefs_last (fuel := fuel)
-        (pos := fullArenaNextOff ar alen pos) (by omega) hmore
+      obtain ⟨r, hr,
+        hre⟩ := fullArenaScanRefs_last (fuel := fuel) (pos := fullArenaNextOff ar alen pos) (by
+            omega) hmore
         fun r' hr' => hchain r' (List.mem_cons_of_mem _ hr')
       exact ⟨r, List.mem_cons_of_mem _ hr, hre⟩
 
 private theorem fullArenaScanRefs_append_one {ar : List (BitVec 32)} {alen sz : Nat}
     (hsz : 3 ≤ sz) (hhdr : (ar[alen]?.getD 0#32 &&& 0x00800000#32) = 0#32)
-    (hsz_eq : (ar[alen + 2]?.getD 0#32).toNat = sz) :
+      (hsz_eq : (ar[alen + 2]?.getD 0#32).toNat = sz) :
     ∀ fuel, 2 ≤ fuel → fullArenaScanRefs ar (alen + 3 + sz) alen fuel = [alen]
   | fuel + 1, hf => by
     have hp : alen + 3 ≤ alen + 3 + sz := by omega
@@ -380,9 +369,8 @@ private theorem fullArenaScanRefs_append_one {ar : List (BitVec 32)} {alen sz : 
       unfold fullArenaNextOff; simp [hsz_eq, hhdr]
     cases fuel with
     | zero => omega
-    | succ f' =>
-      have hp2 : ¬ (alen + 3 + sz + 3 ≤ alen + 3 + sz) := by omega
-      simp [fullArenaScanRefs, hp, hnxt, hp2]
+    | succ f' => have hp2 : ¬ (alen + 3 + sz + 3 ≤ alen + 3 + sz) := by
+      { omega }; simp [fullArenaScanRefs, hp, hnxt, hp2]
 
 theorem fullArenaScanRefs_eq_of_prefix {ar1 ar2 : List (BitVec 32)} {alen sz : Nat}
     (hsz : 3 ≤ sz) (hhdr2 : (ar2[alen]?.getD 0#32 &&& 0x00800000#32) = 0#32)
@@ -510,14 +498,11 @@ theorem fullArenaClauseRefsCore_append {c : FullCfg} {F_cur : List (List Nat)}
     (fun r hr => (ha.refs_wf r hr).2.2.2.2) ha.chain_end
     (ha.arenaNextOff_extend (by omega) hhold)
 
-theorem FullArenaClausesInv.markGarb {c : FullCfg} {F_cur : List (List Nat)}
-    {k : FullCoreState} (h : FullArenaClausesInv c F_cur k)
-    (hlen : k.LengthsOk c) {cref : Nat} (href : cref ∈ fullArenaClauseRefsCore k)
-    (ag' : BitVec 64) :
-    let k' :=
-      { k with
-        arena := k.arena.set cref (fullArenaHdrCore k cref ||| 0x00080000#32)
-        arena_garbage := ag' }
+theorem FullArenaClausesInv.markGarb {c : FullCfg} {F_cur : List (List Nat)} {k : FullCoreState}
+    (h : FullArenaClausesInv c F_cur k) (hlen : k.LengthsOk c) {cref : Nat}
+    (href : cref ∈ fullArenaClauseRefsCore k) (ag' : BitVec 64) :
+    let k' := { k with arena := k.arena.set cref (fullArenaHdrCore k cref ||| 0x00080000#32)
+                       arena_garbage := ag' }
     fullArenaClauseRefsCore k' = fullArenaClauseRefsCore k ∧ FullArenaClausesInv c F_cur k' := by
   intro k'
   have hcref_wf := h.refs_wf cref href
@@ -531,55 +516,51 @@ theorem FullArenaClausesInv.markGarb {c : FullCfg} {F_cur : List (List Nat)}
       (r + 3 + fullArenaClauseSizeCore k r ≤ cref ∧ fullArenaNextOff k.arena k.arena_len r ≤ cref) ∨
       (cref + 3 ≤ fullArenaNextOff k.arena k.arena_len cref ∧
         fullArenaNextOff k.arena k.arena_len cref ≤ r) := by
-    intro r hr hne
-    rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
-    · exact Or.inl ⟨by have := fullArenaScanRefs_disjoint hr href hlt
-                       have := (h.refs_wf r hr).2.2.1; omega,
+    intro r hr hne; rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+    · exact Or.inl ⟨by
+          have := fullArenaScanRefs_disjoint hr href hlt; have := (h.refs_wf r hr).2.2.1; omega,
         fullArenaScanRefs_disjoint hr href hlt⟩
     · exact Or.inr ⟨by omega, fullArenaScanRefs_disjoint href hr hgt⟩
   have hnxt : ∀ r ∈ fullArenaClauseRefsCore k,
-      fullArenaNextOff k'.arena k.arena_len r = fullArenaNextOff k.arena k.arena_len r := by
+    fullArenaNextOff k'.arena k.arena_len r = fullArenaNextOff k.arena k.arena_len r := by
     intro r hr; by_cases hrc : r = cref
     · subst r
       have h2eq : k'.arena[cref + 2]? = k.arena[cref + 2]? := List.getElem?_set_ne (by omega)
       have h1 : ¬ (cref + 3 > k.arena_len) := by omega
       have h2 : ¬ (cref + 3 + (k.arena[cref + 2]?.getD 0#32).toNat > k.arena_len) := by
         unfold fullArenaClauseSizeCore at hcref_wf; omega
-      unfold fullArenaNextOff
-      simp only [h1, ↓reduceIte, h2eq, h2, ha_cref, Option.getD_some]
+      unfold fullArenaNextOff; simp only [h1, ↓reduceIte, h2eq, h2, ha_cref, Option.getD_some]
       rw [bit23_or_garb, show fullArenaHdrCore k cref = k.arena[cref]?.getD 0#32 from rfl]
       split
-      · exact fullArenaSkipShrk_congr fun i hi _ => List.getElem?_set_ne (by omega)
+      · exact fullArenaSkipShrk_congr fun i _ _ => List.getElem?_set_ne (by omega)
       · rfl
     · refine fullArenaNextOff_congr_block (List.getElem?_set_ne (Ne.symm hrc)) ?_ ?_
-      · rcases hne_outside r hr hrc with ⟨hlt, _⟩ | ⟨h3, hgt⟩
+      · rcases hne_outside r hr hrc with ⟨hlt, _⟩ | ⟨_, _⟩
         · have := (h.refs_wf r hr).2.1; exact List.getElem?_set_ne (by omega)
         · exact List.getElem?_set_ne (by omega)
-      · intro i hi1 _
-        rcases hne_outside r hr hrc with ⟨_, hle⟩ | ⟨h3, hgt⟩
+      · intro i _ _; rcases hne_outside r hr hrc with ⟨_, _⟩ | ⟨_, _⟩
         · exact List.getElem?_set_ne (by omega)
         · have := (h.refs_wf r hr).2.2.1; exact List.getElem?_set_ne (by omega)
   have hrefs : fullArenaClauseRefsCore k' = fullArenaClauseRefsCore k :=
     fullArenaClauseRefsCore_congr rfl hnxt
   have hsz_eq : ∀ r ∈ fullArenaClauseRefsCore k,
-      fullArenaClauseSizeCore k' r = fullArenaClauseSizeCore k r := fun r hr => by
-    unfold fullArenaClauseSizeCore; dsimp only [k']
-    by_cases hrc : r = cref
+    fullArenaClauseSizeCore k' r = fullArenaClauseSizeCore k r := fun r hr => by
+    unfold fullArenaClauseSizeCore; dsimp only [k']; by_cases hrc : r = cref
     · subst r; rw [List.getElem?_set_ne (by omega)]
-    · rcases hne_outside r hr hrc with ⟨hlt, _⟩ | ⟨h3, hgt⟩
+    · rcases hne_outside r hr hrc with ⟨_, _⟩ | ⟨_, _⟩
       · have := (h.refs_wf r hr).2.1; rw [List.getElem?_set_ne (by omega)]
       · rw [List.getElem?_set_ne (by omega)]
-  have hlits_eq : ∀ r ∈ fullArenaClauseRefsCore k, r ≠ cref →
-      fullArenaClauseLitsCore k' r = fullArenaClauseLitsCore k r := fun r hr hne => by
+  have hlits_eq : ∀ r ∈ fullArenaClauseRefsCore k,
+    r ≠ cref → fullArenaClauseLitsCore k' r = fullArenaClauseLitsCore k r := fun r hr hne => by
     have hwf := h.refs_wf r hr
     have hk_bd : r + 3 + fullArenaClauseSizeCore k r ≤ k.arena.length := by
       have := hlen.arena_len_le; have := hlen.arena_len_arr; omega
     have hout : r + 3 + fullArenaClauseSizeCore k r ≤ cref ∨ cref + 3 ≤ r := by
-      rcases hne_outside r hr hne with ⟨h1, _⟩ | ⟨h3, h2⟩ <;> omega
+      rcases hne_outside r hr hne with ⟨_, _⟩ | ⟨_, _⟩ <;> omega
     exact (fullArenaClauseLitsCore_set_outside hk_bd hout).2
   refine ⟨hrefs, ⟨h.len_ok, ?_, ?_, ?_, ?_⟩⟩
-  · intro r hr; rw [hrefs] at hr; have hwf := h.refs_wf r hr
-    dsimp only [k'] at hnxt ⊢; rw [hnxt r hr, hsz_eq r hr]; exact hwf
+  · intro r hr; rw [hrefs] at hr; have hwf := h.refs_wf r hr; dsimp only [k'] at hnxt ⊢
+    rw [hnxt r hr, hsz_eq r hr]; exact hwf
   · intro r hr hsh; rw [hrefs] at hr
     have hsh0 : (fullArenaHdrCore k r &&& 0x00800000#32) ≠ 0#32 := by
       by_cases hrc : r = cref
@@ -588,39 +569,34 @@ theorem FullArenaClausesInv.markGarb {c : FullCfg} {F_cur : List (List Nat)}
       · unfold fullArenaHdrCore at hsh ⊢; simpa [k', List.getElem?_set_ne (Ne.symm hrc)] using hsh
     obtain ⟨t, ht1, ht2, hsent⟩ := h.shrk_term r hr hsh0
     have hget_r : k.arena[r]? = some (fullArenaHdrCore k r) := by
-      have hr3 := (h.refs_wf r hr).1
-      have : r < k.arena.length := by have := hlen.arena_len_le; have := hlen.arena_len_arr; omega
+      have hr3 := (h.refs_wf r hr).1; have : r < k.arena.length := by
+        have := hlen.arena_len_le; have := hlen.arena_len_arr; omega
       unfold fullArenaHdrCore; rw [List.getElem?_eq_getElem this, Option.getD_some]
-    have hsh_ar : (k.arena[r]?.getD 0#32 &&& 0x00800000#32) ≠ 0#32 := by
-      rw [hget_r, Option.getD_some]; exact hsh0
-    obtain ⟨t0, ht0_lo, _, ht0_nxt, ht0_sent⟩ :=
-      fullArenaNextOff_hits_sentinel (h.refs_wf r hr).1 hsh_ar ht1 ht2 hsent
+    obtain ⟨t0, ht0_lo, ht0_hi, _,
+      ht0_sent⟩ := fullArenaNextOff_hits_sentinel (h.refs_wf r hr).1 (by
+          rw [hget_r, Option.getD_some]; exact hsh0) ht1 ht2 hsent
     have ht0_ne : t0 ≠ cref := by
       by_cases hrc : r = cref
       · subst r; have := (h.refs_wf cref hr).2.1; omega
-      · rcases hne_outside r hr hrc with ⟨_, hle⟩ | ⟨h3, hgt⟩
+      · rcases hne_outside r hr hrc with ⟨_, _⟩ | ⟨_, _⟩
         · omega
         · have := (h.refs_wf r hr).2.1; omega
-    have hszr := hsz_eq r hr
-    have hkal : k'.arena_len = k.arena_len := rfl
-    refine ⟨t0, by rw [hszr]; exact ht0_lo, by omega, ?_⟩
-    dsimp only [k']; rw [List.getElem?_set_ne ht0_ne.symm]; exact ht0_sent
+    refine ⟨t0, by rw [hsz_eq r hr]; exact ht0_lo, by exact Nat.lt_of_le_of_lt ht0_hi ht2, ?_⟩
+    · dsimp only [k']; rw [List.getElem?_set_ne ht0_ne.symm]; exact ht0_sent
   · intro r hr hng l hl; rw [hrefs] at hr
     have hne : r ≠ cref := by
       rintro rfl; unfold fullArenaClauseGarbCore fullArenaHdrCore at hng
       rw [ha_cref, Option.getD_some] at hng; simp [bit19_or_garb_ne0] at hng
-    have hng0 : fullArenaClauseGarbCore k r = false := by
-      unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢
-      simpa [k', List.getElem?_set_ne (Ne.symm hne)] using hng
-    rw [hlits_eq r hr hne] at hl; exact h.lits_lt r hr hng0 l hl
+    rw [hlits_eq r hr hne] at hl; exact h.lits_lt r hr (by
+        unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢
+        simpa [k', List.getElem?_set_ne (Ne.symm hne)] using hng) l hl
   · intro r hr hng; rw [hrefs] at hr
     have hne : r ≠ cref := by
       rintro rfl; unfold fullArenaClauseGarbCore fullArenaHdrCore at hng
       rw [ha_cref, Option.getD_some] at hng; simp [bit19_or_garb_ne0] at hng
-    have hng0 : fullArenaClauseGarbCore k r = false := by
-      unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢
-      simpa [k', List.getElem?_set_ne (Ne.symm hne)] using hng
-    rw [hlits_eq r hr hne]; exact h.entails r hr hng0
+    rw [hlits_eq r hr hne]; exact h.entails r hr (by
+        unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢
+        simpa [k', List.getElem?_set_ne (Ne.symm hne)] using hng)
 
 /-! ## 2. Mode-indexed watches (`WatchesInv` 2WL & `DenseWatchesInv` binary + occ) -/
 
@@ -676,11 +652,11 @@ theorem WatchSliceOk.mono {F F' : List (List Nat)} {k k' : FullCoreState} {lit p
   | empty => exact .empty
   | @bin p rem w0 hp hflag hne hlt hent _ ih =>
     exact .bin (by rw [hwstk p (by omega) (by omega), hp]) hflag hne (by omega)
-      (CNF.entails_clause_trans hF hent) (ih fun idx hi1 hi2 => hwstk idx (by omega) (by omega))
+      (CNF.entails_clause_trans hF hent) (ih fun idx _ _ => hwstk idx (by omega) (by omega))
   | @large p rem w0 cref hp hp1 hflag hlt href _ ih =>
-    exact .large (by rw [hwstk p (by omega) (by omega), hp])
-      (by rw [hwstk (p + 1) (by omega) (by omega), hp1])
-      hflag hlt (hsub _ href) (ih fun idx hi1 hi2 => hwstk idx (by omega) (by omega))
+    exact .large (by
+        rw [hwstk p (by omega) (by omega), hp]) (by rw [hwstk (p + 1) (by omega) (by omega), hp1])
+      hflag hlt (hsub _ href) (ih fun idx _ _ => hwstk idx (by omega) (by omega))
 
 theorem DenseWatchSliceOk.mono {F F' : List (List Nat)} {k k' : FullCoreState} {lit p rem : Nat}
     (hF : (cnfOfClauses F').Entails (cnfOfClauses F)) (hvars : k.cur_vars ≤ k'.cur_vars)
@@ -691,15 +667,14 @@ theorem DenseWatchSliceOk.mono {F F' : List (List Nat)} {k k' : FullCoreState} {
   | empty => exact .empty
   | @bin p rem w0 hp hflag hne hlt hent _ ih =>
     exact .bin (by rw [hwstk p (by omega) (by omega), hp]) hflag hne (by omega)
-      (CNF.entails_clause_trans hF hent) (ih fun idx hi1 hi2 => hwstk idx (by omega) (by omega))
+      (CNF.entails_clause_trans hF hent) (ih fun idx _ _ => hwstk idx (by omega) (by omega))
   | @occ p rem w0 cref hp hp1 hflag hsz hlt href _ ih =>
-    exact .occ (by rw [hwstk p (by omega) (by omega), hp])
-      (by rw [hwstk (p + 1) (by omega) (by omega), hp1])
-      hflag hsz hlt (hsub _ href) (ih fun idx hi1 hi2 => hwstk idx (by omega) (by omega))
+    exact .occ (by
+        rw [hwstk p (by omega) (by omega), hp]) (by rw [hwstk (p + 1) (by omega) (by omega), hp1])
+      hflag hsz hlt (hsub _ href) (ih fun idx _ _ => hwstk idx (by omega) (by omega))
 
 theorem WatchSliceOk.ne_sentinel {F_cur : List (List Nat)} {k : FullCoreState} {lit p rem : Nat}
-    (h : WatchSliceOk F_cur k lit p rem) :
-    ∀ idx < rem, k.wstk[p + idx]? ≠ some 0xFFFFFFFF#32 := by
+    (h : WatchSliceOk F_cur k lit p rem) : ∀ idx < rem, k.wstk[p + idx]? ≠ some 0xFFFFFFFF#32 := by
   induction h with
   | empty => intro _ hk; omega
   | @bin p rem w0 hp _ hne _ _ _ ih =>
@@ -708,14 +683,15 @@ theorem WatchSliceOk.ne_sentinel {F_cur : List (List Nat)} {k : FullCoreState} {
     | succ k' => simpa [Nat.add_assoc, Nat.add_comm 1 k'] using ih k' (by omega)
   | @large p rem w0 cref hp hp1 hflag hlt _ _ ih =>
     intro idx hk; rcases idx with _ | _ | k''
-    · rw [Nat.add_zero, hp]; intro heq; have hw := Option.some.inj heq
-      subst hw; revert hflag; decide
+    · rw [Nat.add_zero, hp]; intro heq; have hw := Option.some.inj heq; subst hw; revert hflag
+      decide
     · rw [hp1]; intro heq; have hc := Option.some.inj heq; subst hc; revert hlt; decide
     · simpa [show p + 2 + k'' = p + (k'' + 2) by omega] using ih k'' (by omega)
 
 theorem DenseWatchSliceOk.ne_sentinel {F_cur : List (List Nat)} {k : FullCoreState}
-    {lit p rem : Nat} (h : DenseWatchSliceOk F_cur k lit p rem) :
-    ∀ idx < rem, k.wstk[p + idx]? ≠ some 0xFFFFFFFF#32 := by
+    {lit p rem : Nat}
+    (h : DenseWatchSliceOk F_cur k lit p rem) : ∀ idx < rem,
+      k.wstk[p + idx]? ≠ some 0xFFFFFFFF#32 := by
   induction h with
   | empty => intro _ hk; omega
   | @bin p rem w0 hp _ hne _ _ _ ih =>
@@ -724,8 +700,8 @@ theorem DenseWatchSliceOk.ne_sentinel {F_cur : List (List Nat)} {k : FullCoreSta
     | succ k' => simpa [Nat.add_assoc, Nat.add_comm 1 k'] using ih k' (by omega)
   | @occ p rem w0 cref hp hp1 hflag _ hlt _ _ ih =>
     intro idx hk; rcases idx with _ | _ | k''
-    · rw [Nat.add_zero, hp]; intro heq; have hw := Option.some.inj heq
-      subst hw; revert hflag; decide
+    · rw [Nat.add_zero, hp]; intro heq; have hw := Option.some.inj heq; subst hw; revert hflag
+      decide
     · rw [hp1]; intro heq; have hc := Option.some.inj heq; subst hc; revert hlt; decide
     · simpa [show p + 2 + k'' = p + (k'' + 2) by omega] using ih k'' (by omega)
 
@@ -744,10 +720,10 @@ theorem WatchStackLayout.with_wstk {k k' : FullCoreState} (h : WatchStackLayout 
     (hvars : k'.cur_vars = k.cur_vars) (hw : k'.wvec = k.wvec) (hs : k'.wstk = k.wstk)
     (hl : k'.wlen = k.wlen) : WatchStackLayout k' :=
   ⟨fun l hl' => by
-     unfold fullWatchOffCore fullWatchSizeCore; rw [hw, hl]; exact h.bounds l (hvars ▸ hl'),
+      unfold fullWatchOffCore fullWatchSizeCore; rw [hw, hl]; exact h.bounds l (hvars ▸ hl'),
    fun l hl' hpos => by
-     unfold fullWatchSizeCore at hpos; unfold fullWatchOffCore
-     rw [hw] at hpos ⊢; exact h.pos_off l (hvars ▸ hl') hpos,
+     unfold fullWatchSizeCore at hpos; unfold fullWatchOffCore; rw [hw] at hpos ⊢
+     exact h.pos_off l (hvars ▸ hl') hpos,
    fun l1 l2 h1 h2 hne hp1 hp2 => by
      unfold fullWatchSizeCore at hp1 hp2; unfold fullWatchOffCore fullWatchSizeCore
      rw [hw] at hp1 hp2 ⊢; exact h.disjoint l1 l2 (hvars ▸ h1) (hvars ▸ h2) hne hp1 hp2,
@@ -767,77 +743,271 @@ structure DenseWatchesInv (F_cur : List (List Nat)) (k : FullCoreState) : Prop w
   slices : ∀ l < 2 * k.cur_vars,
     DenseWatchSliceOk F_cur k l (fullWatchOffCore k l) (fullWatchSizeCore k l)
 
-/-- Mode-indexed watch invariant covering sparse 2WL (`dense_mode = 0`) and dense mode
-(`dense_mode ≠ 0`). -/
+/-- Mode-indexed watch invariant covering sparse 2WL (`dense_mode = 0`)
+and dense mode (`dense_mode ≠ 0`). -/
 @[expose] def ModeWatchesInv (F_cur : List (List Nat)) (k : FullCoreState) : Prop :=
   if k.dense_mode = 0#64 then WatchesInv F_cur k else DenseWatchesInv F_cur k
 
 theorem WatchesInv.of_slices {F_cur : List (List Nat)} {k : FullCoreState}
     (hb : ∀ l < 2 * k.cur_vars, fullWatchOffCore k l + fullWatchSizeCore k l ≤ k.wlen)
     (hp : ∀ l < 2 * k.cur_vars, 0 < fullWatchSizeCore k l → 1 ≤ fullWatchOffCore k l)
-    (hd : ∀ l1 l2, l1 < 2 * k.cur_vars → l2 < 2 * k.cur_vars → l1 ≠ l2 →
-      0 < fullWatchSizeCore k l1 → 0 < fullWatchSizeCore k l2 →
-      fullWatchOffCore k l1 + fullWatchSizeCore k l1 ≤ fullWatchOffCore k l2 ∨
+    (hd : ∀ l1 l2,
+      l1 < 2 * k.cur_vars → l2 < 2 * k.cur_vars → l1 ≠ l2 → 0 < fullWatchSizeCore k l1 →
+      0 < fullWatchSizeCore k l2 →
+        fullWatchOffCore k l1 + fullWatchSizeCore k l1 ≤ fullWatchOffCore k l2 ∨
       fullWatchOffCore k l2 + fullWatchSizeCore k l2 ≤ fullWatchOffCore k l1)
     (hs : ∀ l < 2 * k.cur_vars,
       WatchSliceOk F_cur k l (fullWatchOffCore k l) (fullWatchSizeCore k l)) :
-    WatchesInv F_cur k :=
-  ⟨⟨hb, hp, hd, fun l hl => (hs l hl).ne_sentinel⟩, hs⟩
+    WatchesInv F_cur k := ⟨⟨hb, hp, hd, fun l hl => (hs l hl).ne_sentinel⟩, hs⟩
 
 theorem DenseWatchesInv.of_slices {F_cur : List (List Nat)} {k : FullCoreState}
     (hb : ∀ l < 2 * k.cur_vars, fullWatchOffCore k l + fullWatchSizeCore k l ≤ k.wlen)
     (hp : ∀ l < 2 * k.cur_vars, 0 < fullWatchSizeCore k l → 1 ≤ fullWatchOffCore k l)
-    (hd : ∀ l1 l2, l1 < 2 * k.cur_vars → l2 < 2 * k.cur_vars → l1 ≠ l2 →
-      0 < fullWatchSizeCore k l1 → 0 < fullWatchSizeCore k l2 →
-      fullWatchOffCore k l1 + fullWatchSizeCore k l1 ≤ fullWatchOffCore k l2 ∨
+    (hd : ∀ l1 l2,
+      l1 < 2 * k.cur_vars → l2 < 2 * k.cur_vars → l1 ≠ l2 → 0 < fullWatchSizeCore k l1 →
+      0 < fullWatchSizeCore k l2 →
+        fullWatchOffCore k l1 + fullWatchSizeCore k l1 ≤ fullWatchOffCore k l2 ∨
       fullWatchOffCore k l2 + fullWatchSizeCore k l2 ≤ fullWatchOffCore k l1)
     (hs : ∀ l < 2 * k.cur_vars,
       DenseWatchSliceOk F_cur k l (fullWatchOffCore k l) (fullWatchSizeCore k l)) :
-    DenseWatchesInv F_cur k :=
-  ⟨⟨hb, hp, hd, fun l hl => (hs l hl).ne_sentinel⟩, hs⟩
+    DenseWatchesInv F_cur k := ⟨⟨hb, hp, hd, fun l hl => (hs l hl).ne_sentinel⟩, hs⟩
 
 theorem ModeWatchesInv.mono {F F' : List (List Nat)} {k : FullCoreState}
-    (hF : (cnfOfClauses F').Entails (cnfOfClauses F)) (h : ModeWatchesInv F k) :
-    ModeWatchesInv F' k := by
+    (hF : (cnfOfClauses F').Entails (cnfOfClauses F)) (h : ModeWatchesInv F k) : ModeWatchesInv F'
+      k := by
   by_cases hc : k.dense_mode = 0#64 <;> simp only [ModeWatchesInv, hc, ↓reduceIte] at h ⊢
-  · exact ⟨h.layout, fun l hl =>
-      (h.slices l hl).mono hF (Nat.le_refl _) (fun _ r => r) (fun _ _ _ => rfl)⟩
-  · exact ⟨h.layout, fun l hl =>
-      (h.slices l hl).mono hF (Nat.le_refl _) (fun _ r => r) (fun _ _ _ => rfl)⟩
+  · exact ⟨h.layout,
+      fun l hl => (h.slices l hl).mono hF (Nat.le_refl _) (fun _ r => r) (fun _ _ _ => rfl)⟩
+  · exact ⟨h.layout,
+      fun l hl => (h.slices l hl).mono hF (Nat.le_refl _) (fun _ r => r) (fun _ _ _ => rfl)⟩
 
 theorem ModeWatchesInv.with_wstk {F_cur : List (List Nat)} {k k' : FullCoreState}
     (h : ModeWatchesInv F_cur k) (hdm : k'.dense_mode = k.dense_mode)
     (hvars : k'.cur_vars = k.cur_vars) (hw : k'.wvec = k.wvec) (hs : k'.wstk = k.wstk)
-    (hl : k'.wlen = k.wlen)
-    (ha : ∀ r ∈ fullArenaClauseRefsCore k, r ∈ fullArenaClauseRefsCore k') :
+    (hl : k'.wlen = k.wlen) (ha : ∀ r ∈ fullArenaClauseRefsCore k, r ∈ fullArenaClauseRefsCore k') :
     ModeWatchesInv F_cur k' := by
-  by_cases hc : k.dense_mode = 0#64 <;>
-    simp only [ModeWatchesInv, hdm, hc, ↓reduceIte] at h ⊢
-  · refine ⟨h.layout.with_wstk hvars hw hs hl, fun l hl' => ?_⟩
-    simpa [fullWatchOffCore, fullWatchSizeCore, hw] using
-      (h.slices l (hvars ▸ hl')).mono (by rw [CNF.entails_def]; exact fun _ p => p)
-        (by omega) ha (fun _ _ _ => by simp [hs])
-  · refine ⟨h.layout.with_wstk hvars hw hs hl, fun l hl' => ?_⟩
-    simpa [fullWatchOffCore, fullWatchSizeCore, hw] using
-      (h.slices l (hvars ▸ hl')).mono (by rw [CNF.entails_def]; exact fun _ p => p)
-        (by omega) ha (fun _ _ _ => by simp [hs])
+  by_cases hc : k.dense_mode = 0#64 <;> simp only [ModeWatchesInv, hdm, hc, ↓reduceIte] at h ⊢
+  · exact ⟨h.layout.with_wstk hvars hw hs hl, fun l hl' => by
+      simpa [fullWatchOffCore, fullWatchSizeCore, hw] using
+        (h.slices l (hvars ▸ hl')).mono (by
+            rw [CNF.entails_def]; exact fun _ p => p) (by omega) ha (fun _ _ _ => by simp [hs])⟩
+  · exact ⟨h.layout.with_wstk hvars hw hs hl, fun l hl' => by
+      simpa [fullWatchOffCore, fullWatchSizeCore, hw] using
+        (h.slices l (hvars ▸ hl')).mono (by
+            rw [CNF.entails_def]; exact fun _ p => p) (by omega) ha (fun _ _ _ => by simp [hs])⟩
 
 theorem ModeWatchesInv.layout {F_cur : List (List Nat)} {k : FullCoreState}
-    (h : ModeWatchesInv F_cur k) : WatchStackLayout k := by
+    (h : ModeWatchesInv F_cur k) :
+    WatchStackLayout k := by
   by_cases hc : k.dense_mode = 0#64 <;> simp only [ModeWatchesInv, hc, ↓reduceIte] at h
-  · exact h.layout
-  · exact h.layout
+  exact h.layout; exact h.layout
 
 theorem ModeWatchesInv.bounds {F_cur : List (List Nat)} {k : FullCoreState}
     (h : ModeWatchesInv F_cur k) :
-    ∀ l < 2 * k.cur_vars, fullWatchOffCore k l + fullWatchSizeCore k l ≤ k.wlen :=
-  h.layout.bounds
+    ∀ l < 2 * k.cur_vars, fullWatchOffCore k l + fullWatchSizeCore k l ≤ k.wlen := h.layout.bounds
 
 theorem ModeWatchesInv.no_sentinel {F_cur : List (List Nat)} {k : FullCoreState}
     (h : ModeWatchesInv F_cur k) :
     ∀ l < 2 * k.cur_vars, ∀ idx < fullWatchSizeCore k l,
       k.wstk[fullWatchOffCore k l + idx]? ≠ some 0xFFFFFFFF#32 :=
   h.layout.no_sentinel
+
+/-- Extract `(w0, cref)` large watch pairs in `wstk[p ..< p + rem)`. -/
+@[expose] def watchLargePairs (wstk : List (BitVec 32)) (p : Nat) : Nat →
+    List (BitVec 32 × BitVec 32)
+  | 0 => []
+  | rem + 1 =>
+    if (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+      match rem with
+      | 0 => []
+      | rem' + 1 => (wstk[p]?.getD 0#32,
+          wstk[p + 1]?.getD 0#32) :: watchLargePairs wstk (p + 2) rem'
+    else watchLargePairs wstk (p + 1) rem
+
+private theorem watchLargePairs_succ (wstk : List (BitVec 32)) (p rem : Nat) :
+    watchLargePairs wstk p (rem + 1) =
+      if (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+        match rem with
+        | 0 => []
+        | rem' + 1 => (wstk[p]?.getD 0#32,
+            wstk[p + 1]?.getD 0#32) :: watchLargePairs wstk (p + 2) rem'
+      else watchLargePairs wstk (p + 1) rem := by cases rem <;> rfl
+
+theorem watchLargePairs_congr {w1 w2 : List (BitVec 32)} :
+    ∀ {rem p1 p2 : Nat}, (∀ j < rem, w1[p1 + j]? = w2[p2 + j]?) →
+      watchLargePairs w1 p1 rem = watchLargePairs w2 p2 rem
+  | 0, _, _, _ => rfl
+  | r + 1, p1, p2, heq => by
+    have h0 : w1[p1]?.getD 0#32 = w2[p2]?.getD 0#32 := by
+      have := heq 0 (by omega); simp only [Nat.add_zero] at this; rw [this]
+    rw [watchLargePairs_succ, watchLargePairs_succ, h0]
+    by_cases hfl : (w2[p2]?.getD 0#32 &&& 0x80000000#32) = 0#32
+    · simp only [hfl, ↓reduceIte]; cases r with
+      | zero => rfl
+      | succ r' =>
+        dsimp only; rw [show w1[p1 + 1]?.getD 0#32 = w2[p2 + 1]?.getD 0#32 by rw [heq 1 (by omega)]]
+        congr 1; exact watchLargePairs_congr fun j hj => by
+          simpa [Nat.add_assoc, Nat.add_comm 2 j] using heq (j + 2) (by omega)
+    · simp only [hfl, ↓reduceIte]
+      exact watchLargePairs_congr fun j hj => by
+        simpa [Nat.add_assoc, Nat.add_comm 1 j] using heq (j + 1) (by omega)
+
+theorem watchLargePairs_append {F : List (List Nat)} {k : FullCoreState} {lit p n1 n2 : Nat}
+    (h : WatchSliceOk F k lit p n1) :
+    watchLargePairs k.wstk p (n1 + n2) =
+      watchLargePairs k.wstk p n1 ++ watchLargePairs k.wstk (p + n1) n2 := by
+  induction h with
+  | empty => simp [watchLargePairs]
+  | @bin p rem w0 hp hflag _ _ _ _ ih =>
+    rw [show rem + 1 + n2 = (rem + n2) + 1 by omega, watchLargePairs_succ, watchLargePairs_succ]
+    simp only [hp, Option.getD_some, hflag, ↓reduceIte]
+    simpa [Nat.add_assoc, Nat.add_comm 1 rem] using ih
+  | @large p rem w0 cref hp hp1 hflag _ _ _ ih =>
+    rw [show rem + 2 + n2 = (rem + n2 + 1) + 1 by omega, watchLargePairs_succ,
+      show watchLargePairs k.wstk p (rem + 2) =
+        (w0, cref) :: watchLargePairs k.wstk (p + 2) rem from by
+          rw [show rem + 2 = (rem + 1) + 1 by omega, watchLargePairs_succ]; simp [hp, hflag, hp1]]
+    simp only [hp, Option.getD_some, hflag, ↓reduceIte, hp1, List.cons_append, List.cons.injEq,
+      true_and]
+    simpa [Nat.add_assoc, Nat.add_comm 2 rem] using ih
+
+theorem watchLargePairs_mem_refs {F : List (List Nat)} {k : FullCoreState} {lit p rem : Nat}
+    (h : WatchSliceOk F k lit p rem) :
+    ∀ pr ∈ watchLargePairs k.wstk p rem, pr.2.toNat ∈ fullArenaClauseRefsCore k := by
+  induction h with
+  | empty => intro _ hmem; cases hmem
+  | @bin p rem w0 hp hflag _ _ _ _ ih =>
+    rw [watchLargePairs_succ]; simp only [hp, Option.getD_some, hflag, ↓reduceIte]; exact ih
+  | @large p rem w0 cref hp hp1 hflag _ href _ ih =>
+    rw [show rem + 2 = (rem + 1) + 1 by omega, watchLargePairs_succ]
+    simp only [hp, Option.getD_some, hflag, ↓reduceIte, hp1, List.mem_cons]
+    rintro _ (rfl | hmem); exact href; exact ih _ hmem
+
+/-- `WatchLargePairsOk k lit ps`: no duplicate `cref`s in `ps`, every blocking literal
+`< 2 * cur_vars`, and every non-garbage clause still watches `lit` at slot 0 or slot 1. -/
+@[expose] def WatchLargePairsOk (k : FullCoreState) (lit : Nat)
+    (ps : List (BitVec 32 × BitVec 32)) : Prop :=
+  (ps.map (·.2.toNat)).Nodup ∧
+  ∀ pr ∈ ps, pr.1.toNat < 2 * k.cur_vars ∧ pr.2.toNat ∈ fullArenaClauseRefsCore k ∧
+    (k.oom = 0#64 → fullArenaClauseGarbCore k pr.2.toNat = false →
+      (k.arena[pr.2.toNat + 3]?.getD 0#32).toNat = lit ∨
+      (k.arena[pr.2.toNat + 4]?.getD 0#32).toNat = lit)
+
+@[expose] def WatchLargePairs0 (k : FullCoreState) : Prop :=
+  k.dense_mode = 0#64 → ∀ l < 2 * k.cur_vars,
+    WatchLargePairsOk { k with oom :=
+      0#64 } l (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l))
+
+/-- BCP inner-loop guard invariant (`S2`, `S3`, `S5`): valid clause search position `2 ≤ srch < sz`
+and sparse 2WL `WatchLargePairsOk` whenever `dense_mode = 0`. -/
+structure FullBcpInv (k : FullCoreState) : Prop where
+  srch_ok : ∀ r ∈ fullArenaClauseRefsCore k, fullArenaClauseGarbCore k r = false →
+    2 ≤ (k.arena[r + 1]?.getD 0#32).toNat ∧
+    (k.arena[r + 1]?.getD 0#32).toNat < fullArenaClauseSizeCore k r
+  watch_ok : k.dense_mode = 0#64 → ∀ l < 2 * k.cur_vars,
+    WatchLargePairsOk k l (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l))
+
+theorem FullBcpInv.with_eq {k k' : FullCoreState} (h : FullBcpInv k)
+    (hcv : k'.cur_vars = k.cur_vars) (hdm : k'.dense_mode = k.dense_mode)
+    (har : k'.arena = k.arena) (hal : k'.arena_len = k.arena_len)
+    (hwv : k'.wvec = k.wvec) (hws : k'.wstk = k.wstk)
+    (hoom : k'.dense_mode = 0#64 → k'.oom = 0#64 → k.oom = 0#64 := by
+      first | (intro _ h; exact h) | (intro _ h; exfalso; revert h; decide)) :
+    FullBcpInv k' :=
+  { srch_ok := fun r hr hng => by
+      have hr0 : r ∈ fullArenaClauseRefsCore k := by
+        unfold fullArenaClauseRefsCore at hr ⊢; rwa [har, hal] at hr
+      have hng0 : fullArenaClauseGarbCore k r = false := by
+        unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng
+      simpa only [fullArenaClauseSizeCore, har] using h.srch_ok r hr0 hng0
+    watch_ok := fun hdm' l hl => by
+      have h0 := h.watch_ok (hdm ▸ hdm') l (hcv ▸ hl)
+      refine ⟨by
+          simpa only [fullWatchOffCore, fullWatchSizeCore, hwv, hws] using h0.1, fun pr hmem => ?_⟩
+      have hmem0 : pr ∈ watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l) := by
+        simpa only [fullWatchOffCore, fullWatchSizeCore, hwv, hws] using hmem
+      have hp := h0.2 pr hmem0
+      have href' : pr.2.toNat ∈ fullArenaClauseRefsCore k' := by
+        unfold fullArenaClauseRefsCore; rw [har, hal]; exact hp.2.1
+      refine ⟨hcv ▸ hp.1, href', fun hoom' hng => ?_⟩
+      have hng0 : fullArenaClauseGarbCore k pr.2.toNat = false := by
+        unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng
+      simpa only [har] using hp.2.2 (hoom hdm' hoom') hng0 }
+
+theorem FullBcpInv.with_wstk {k k' : FullCoreState} (h : FullBcpInv k)
+    (hcv : k'.cur_vars = k.cur_vars) (hdm : k'.dense_mode = k.dense_mode)
+    (har : k'.arena = k.arena) (hal : k'.arena_len = k.arena_len)
+    (hsub : k'.dense_mode = 0#64 → ∀ l < 2 * k'.cur_vars,
+      (∀ pr ∈ watchLargePairs k'.wstk (fullWatchOffCore k' l) (fullWatchSizeCore k' l),
+        pr ∈ watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l)) ∧
+      ((watchLargePairs k'.wstk (fullWatchOffCore k' l) (fullWatchSizeCore k' l)).map
+        (·.2.toNat)).Nodup)
+    (hoom : k'.dense_mode = 0#64 → k'.oom = 0#64 → k.oom = 0#64 := by
+      first | (intro _ h; exact h) | (intro _ h; exfalso; revert h; decide)) :
+    FullBcpInv k' :=
+  { srch_ok := fun r hr hng => by
+      have hr0 : r ∈ fullArenaClauseRefsCore k := by
+        unfold fullArenaClauseRefsCore at hr ⊢; rwa [har, hal] at hr
+      have hng0 : fullArenaClauseGarbCore k r = false := by
+        unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng
+      simpa only [fullArenaClauseSizeCore, har] using h.srch_ok r hr0 hng0
+    watch_ok := fun hdm' l hl => by
+      obtain ⟨hsub_l, hnd⟩ := hsub hdm' l hl
+      refine ⟨hnd, fun pr hmem => ?_⟩
+      have hp := (h.watch_ok (hdm ▸ hdm') l (hcv ▸ hl)).2 pr (hsub_l pr hmem)
+      have href' : pr.2.toNat ∈ fullArenaClauseRefsCore k' := by
+        unfold fullArenaClauseRefsCore; rw [har, hal]; exact hp.2.1
+      refine ⟨hcv ▸ hp.1, href', fun hoom' hng => ?_⟩
+      have hng0 : fullArenaClauseGarbCore k pr.2.toNat = false := by
+        unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng
+      simpa only [har] using hp.2.2 (hoom hdm' hoom') hng0 }
+
+theorem FullBcpInv.markGarb {c : FullCfg} {F_cur : List (List Nat)} {k : FullCoreState}
+    (ha : FullArenaClausesInv c F_cur k) (hb : FullBcpInv k) (hlen : k.LengthsOk c)
+    {cref : Nat} (href : cref ∈ fullArenaClauseRefsCore k) (ag' : BitVec 64) :
+    let k' := { k with arena := k.arena.set cref (fullArenaHdrCore k cref ||| 0x00080000#32)
+                       arena_garbage := ag' }
+    FullBcpInv k' := by
+  intro k'
+  have hmg := ha.markGarb hlen href ag'
+  have hlen_ar : cref < k.arena.length := by
+    have := (ha.refs_wf cref href).1; have := hlen.arena_len_le; have := hlen.arena_len_arr; omega
+  have hgarb_c : fullArenaClauseGarbCore k' cref = true := by
+    unfold fullArenaClauseGarbCore fullArenaHdrCore k'
+    rw [List.getElem?_set_self hlen_ar, Option.getD_some, bne_iff_ne]; exact bit19_or_garb_ne0 _
+  have href_diff : ∀ {r : Nat}, r ∈ fullArenaClauseRefsCore k → r ≠ cref →
+      r + 3 + fullArenaClauseSizeCore k r ≤ cref ∨ cref + 3 ≤ r := fun hr hne => by
+    rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+    · exact Or.inl (ha.disjoint hr href hlt)
+    · exact Or.inr (by have := ha.disjoint href hr hgt; omega)
+  refine ⟨fun r hr hng => ?_, fun hdm l hl => ?_⟩
+  · rw [hmg.1] at hr
+    have hne : r ≠ cref := fun h => by subst h; rw [hgarb_c] at hng; cases hng
+    have hdisj := href_diff hr hne; have hr3 := (ha.refs_wf r hr).2.1
+    have hng0 : fullArenaClauseGarbCore k r = false := by
+      unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢
+      simpa [k', List.getElem?_set_ne hne.symm] using hng
+    have h1 : (k'.arena[r + 1]?.getD 0#32).toNat = (k.arena[r + 1]?.getD 0#32).toNat := by
+      dsimp only [k']; rcases hdisj with h1 | h2 <;> rw [List.getElem?_set_ne (by omega)]
+    have h2 : fullArenaClauseSizeCore k' r = fullArenaClauseSizeCore k r := by
+      unfold fullArenaClauseSizeCore k'; rcases hdisj with h1 | h2 <;> rw [List.getElem?_set_ne (by
+          omega)]
+    rw [h1, h2]; exact hb.srch_ok r hr hng0
+  · obtain ⟨hnd, hall⟩ := hb.watch_ok hdm l hl
+    refine ⟨hnd, fun pr hmem => ?_⟩
+    obtain ⟨h1, hmem_r, h2⟩ := hall pr hmem
+    refine ⟨h1, hmg.1 ▸ hmem_r, fun hoom hng => ?_⟩
+    by_cases hrc : pr.2.toNat = cref
+    · rw [hrc, hgarb_c] at hng; cases hng
+    · have hdisj := href_diff hmem_r hrc; have hsz3 := (ha.refs_wf _ hmem_r).2.1
+      have hng0 : fullArenaClauseGarbCore k pr.2.toNat = false := by
+        unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢
+        simpa [k', List.getElem?_set_ne (Ne.symm hrc)] using hng
+      have h3 : k'.arena[pr.2.toNat + 3]? = k.arena[pr.2.toNat + 3]? := by
+        dsimp only [k']; rcases hdisj with h1 | h2 <;> rw [List.getElem?_set_ne (by omega)]
+      have h4 : k'.arena[pr.2.toNat + 4]? = k.arena[pr.2.toNat + 4]? := by
+        dsimp only [k']; rcases hdisj with h1 | h2 <;> rw [List.getElem?_set_ne (by omega)]
+      rw [h3, h4]; exact h2 hoom hng0
 
 /-! ## 3. Stage-4 UNSAT-only core invariant, `ChronoTrailInv` bridge, & refutation -/
 
@@ -850,6 +1020,7 @@ structure FullWitnessInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   inconsistent_sound : k.inconsistent ≠ 0#64 → (cnfOfClauses F_cur).Unsat
   arena : FullArenaClausesInv c F_cur k
   watches : ModeWatchesInv F_cur k
+  bcp_ok : FullBcpInv k
   cur_level_le : k.cur_level ≤ k.trail_end
   trail_lits_lt : ∀ i < k.trail_end, (k.trl[i]?.getD 0#32).toNat < 2 * k.cur_vars
   trail_vars_nodup : ∀ i j, i < k.trail_end → j < k.trail_end →
@@ -943,26 +1114,18 @@ Only non-garbage arena slots become `some c` so `db_sound` holds under GC and we
     ((List.range k.cur_vars).map fun v =>
       decide (0 < (k.lvl[v]?.getD 0#32).toNat ∧
         k.rsns[v]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)).toArray
-  { cdcl :=
-      { f0 := cnfOfClauses F_cur
-        numVars := k.cur_vars
-        clauses := clauses
-        units := []
-        trail := ((k.trl.take k.trail_end).map BitVec.toNat).toArray
-        levels := ((k.lvl.take k.cur_vars).map BitVec.toNat).toArray
-        reasons := reasons
-        level := k.cur_level
-        inconsistent := decide (k.inconsistent ≠ 0#64) }
-    isDec := isDec
-    frames := ((k.frame_trail.take (k.cur_level + 1)).map BitVec.toNat).toArray }
+  { cdcl := { f0 := cnfOfClauses F_cur, numVars := k.cur_vars, clauses := clauses, units := [],
+              trail := ((k.trl.take k.trail_end).map BitVec.toNat).toArray
+              levels := ((k.lvl.take k.cur_vars).map BitVec.toNat).toArray
+              reasons := reasons, level := k.cur_level,
+                inconsistent := decide (k.inconsistent ≠ 0#64) }
+    isDec := isDec, frames := ((k.frame_trail.take (k.cur_level + 1)).map BitVec.toNat).toArray }
 
-private theorem toArray_getElem?_eq {α : Type} (xs : List α) (i : Nat) :
-    xs.toArray[i]? = xs[i]? := by
+private theorem toArray_getElem?_eq {α : Type} (xs : List α) (i : Nat) : xs.toArray[i]? = xs[i]? :=
+    by
   by_cases hi : i < xs.length
-  · have hlt : i < xs.toArray.size := by simpa using hi
-    rw [Array.getElem?_eq_getElem hlt, List.getElem?_eq_getElem hi]; rfl
-  · have hge : ¬ i < xs.toArray.size := by simpa using hi
-    rw [Array.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+  · rw [Array.getElem?_eq_getElem (by simpa using hi), List.getElem?_eq_getElem hi]; rfl
+  · rw [Array.getElem?_eq_none (by simpa using hi), List.getElem?_eq_none (by omega)]
 
 theorem fullWitnessInv_to_chronoTrailInv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hlen : k.LengthsOk c) (hw : FullWitnessInv c F0 F_cur k) :
@@ -971,67 +1134,61 @@ theorem fullWitnessInv_to_chronoTrailInv {c : FullCfg} {F0 : CNF Nat} {F_cur : L
   let cs := toChronoState k F_cur
   have htrl_sz : cs.cdcl.trail.size = k.trail_end := by
     change ((k.trl.take k.trail_end).map BitVec.toNat).toArray.size = k.trail_end
-    rw [show ∀ (xs : List Nat), xs.toArray.size = xs.length from fun _ => rfl,
-      List.length_map, List.length_take]
+    rw [show ∀ (xs : List Nat), xs.toArray.size = xs.length from fun _ => rfl, List.length_map,
+      List.length_take]
     have := hlen.trl_len; have := hlen.trail_end_le; have := hlen.cur_vars_le; omega
   have htrl_get : ∀ i (hi : i < cs.cdcl.trail.size),
-      cs.cdcl.trail[i] = (k.trl[i]?.getD 0#32).toNat := fun i hi => by
+    cs.cdcl.trail[i] = (k.trl[i]?.getD 0#32).toNat := fun i hi => by
     have hilt : i < k.trail_end := htrl_sz ▸ hi
     have hik : i < k.trl.length := by
       have := hlen.trl_len; have := hlen.trail_end_le; have := hlen.cur_vars_le; omega
     change ((k.trl.take k.trail_end).map BitVec.toNat)[i]'(by
-      rw [List.length_map, List.length_take]; omega) = _
+        rw [List.length_map, List.length_take]; omega) = _
     rw [List.getElem_map, List.getElem_take, List.getElem?_eq_getElem hik, Option.getD_some]
-  have hsl : ∀ l, litVar l < k.cur_vars →
-      stateLevel cs.cdcl l = (k.lvl[litVar l]?.getD 0#32).toNat := fun l hlt => by
+  have hsl : ∀ l,
+    litVar l < k.cur_vars → stateLevel cs.cdcl l = (k.lvl[litVar l]?.getD 0#32).toNat :=
+      fun l hlt => by
     have hlv := hlen.lvl_len; have hcv := hlen.cur_vars_le
     unfold stateLevel; rw [Array.getD_eq_getD_getElem?]
     change ((k.lvl.take k.cur_vars).map BitVec.toNat).toArray[litVar l]?.getD 0 = _
     rw [toArray_getElem?_eq, List.getElem?_map, List.getElem?_take, ite_eq_left hlt,
       List.getElem?_eq_getElem (by omega), Option.map_some, Option.getD_some, Option.getD_some]
-  have hsr : ∀ l, litVar l < k.cur_vars →
-      stateReason cs.cdcl l =
-        if (k.lvl[litVar l]?.getD 0#32).toNat = 0 then Reason.unit
-        else if k.rsns[litVar l]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 then Reason.decision
-        else if (k.rsns[litVar l]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then
-          Reason.binary (k.rsns[litVar l]?.getD 0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat
-        else Reason.large (k.rsns[litVar l]?.getD 0xFFFFFFFF#32).toNat := fun l hlt => by
+  have hsr : ∀ l, litVar l < k.cur_vars → stateReason cs.cdcl l =
+      if (k.lvl[litVar l]?.getD 0#32).toNat = 0 then Reason.unit
+      else if k.rsns[litVar l]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 then Reason.decision
+      else if (k.rsns[litVar l]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then
+        Reason.binary (k.rsns[litVar l]?.getD 0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat
+      else Reason.large (k.rsns[litVar l]?.getD 0xFFFFFFFF#32).toNat := fun l hlt => by
     unfold stateReason; rw [Array.getD_eq_getD_getElem?]
     change (((List.range k.cur_vars).map fun v => _).toArray[litVar l]?).getD Reason.unit = _
-    rw [toArray_getElem?_eq, List.getElem?_map, List.getElem?_range hlt,
-      Option.map_some, Option.getD_some]
-  have hisdec : ∀ l, litVar l < k.cur_vars →
-      cs.isDecision l =
-        decide (0 < (k.lvl[litVar l]?.getD 0#32).toNat ∧
-          k.rsns[litVar l]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) := fun l hlt => by
+    rw [toArray_getElem?_eq, List.getElem?_map, List.getElem?_range hlt, Option.map_some,
+      Option.getD_some]
+  have hisdec : ∀ l, litVar l < k.cur_vars → cs.isDecision l = decide
+      (0 < (k.lvl[litVar l]?.getD 0#32).toNat ∧
+        k.rsns[litVar l]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) := fun l hlt => by
     unfold ChronoState.isDecision; rw [Array.getD_eq_getD_getElem?]
     change (((List.range k.cur_vars).map fun v => _).toArray[litVar l]?).getD false = _
-    rw [toArray_getElem?_eq, List.getElem?_map, List.getElem?_range hlt,
-      Option.map_some, Option.getD_some]
+    rw [toArray_getElem?_eq, List.getElem?_map, List.getElem?_range hlt, Option.map_some,
+      Option.getD_some]
   have hdec_sync : ∀ i (hi : i < cs.cdcl.trail.size),
-      cs.isDecision cs.cdcl.trail[i] =
-        decide (stateReason cs.cdcl cs.cdcl.trail[i] = .decision) := fun i hi => by
-    have hilt : i < k.trail_end := htrl_sz ▸ hi
+      cs.isDecision cs.cdcl.trail[i] = decide (stateReason cs.cdcl cs.cdcl.trail[i] = .decision) :=
+        fun i hi => by
     have hlt : litVar cs.cdcl.trail[i] < k.cur_vars := by
-      rw [htrl_get i hi]; exact Nat.div_lt_of_lt_mul (hw.trail_lits_lt i hilt)
+      rw [htrl_get i hi]; exact Nat.div_lt_of_lt_mul (hw.trail_lits_lt i (htrl_sz ▸ hi))
     rw [hisdec _ hlt, hsr _ hlt]
-    by_cases h0 : (k.lvl[litVar cs.cdcl.trail[i]]?.getD 0#32).toNat = 0
-    · simp [h0]
+    by_cases h0 : (k.lvl[litVar cs.cdcl.trail[i]]?.getD 0#32).toNat = 0; · simp [h0]
     · by_cases hr : k.rsns[litVar cs.cdcl.trail[i]]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
       · simp [h0, Nat.zero_lt_of_ne_zero h0, hr]
-      · by_cases hb : (k.rsns[litVar cs.cdcl.trail[i]]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
-        · simp [h0, hr, hb]
-        · simp [h0, hr, hb]
+      · by_cases hb : (k.rsns[litVar cs.cdcl.trail[i]]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠
+          0#32 <;> simp [h0, hr, hb]
   refine ⟨⟨?_, ?_, hdec_sync, ?_, ?_, ?_, ?_, ?_⟩, rfl⟩
   · intro i j hi hj hveq; rw [htrl_get i hi, htrl_get j hj] at hveq
     exact hw.trail_vars_nodup i j (htrl_sz ▸ hi) (htrl_sz ▸ hj) hveq
-  · intro i hi
-    have hilt : i < k.trail_end := htrl_sz ▸ hi
+  · intro i hi; have hilt := htrl_sz ▸ hi
     have hlt : litVar cs.cdcl.trail[i] < k.cur_vars := by
       rw [htrl_get i hi]; exact Nat.div_lt_of_lt_mul (hw.trail_lits_lt i hilt)
     rw [hsl _ hlt, htrl_get i hi]; exact hw.lvl_le i hilt
-  · intro i j hi hj hleq hdec
-    have hilt := htrl_sz ▸ hi; have hjlt := htrl_sz ▸ hj
+  · intro i j hi hj hleq hdec; have hilt := htrl_sz ▸ hi; have hjlt := htrl_sz ▸ hj
     have hli : litVar cs.cdcl.trail[i] < k.cur_vars := by
       rw [htrl_get i hi]; exact Nat.div_lt_of_lt_mul (hw.trail_lits_lt i hilt)
     have hlj : litVar cs.cdcl.trail[j] < k.cur_vars := by
@@ -1041,82 +1198,75 @@ theorem fullWitnessInv_to_chronoTrailInv {c : FullCfg} {F0 : CNF Nat} {F_cur : L
     exact hw.dec_earliest i j hilt hjlt hleq (of_decide_eq_true hdec)
   · intro cid cl hget
     change (((List.range k.arena_len).map fun r => _).toArray[cid]?) = some (some cl) at hget
-    rw [toArray_getElem?_eq, List.getElem?_map] at hget
-    by_cases hlt : cid < k.arena_len
+    rw [toArray_getElem?_eq, List.getElem?_map] at hget; by_cases hlt : cid < k.arena_len
     · rw [List.getElem?_range hlt] at hget; simp only [Option.map_some, Option.some.injEq] at hget
       by_cases hc : cid ∈ fullArenaClauseRefsCore k ∧ fullArenaClauseGarbCore k cid = false
       · rw [ite_eq_left hc] at hget; cases hget; exact hw.arena.entails cid hc.1 hc.2
       · rw [ite_eq_right hc] at hget; cases hget
     · rw [List.getElem?_eq_none (by simp; omega)] at hget; cases hget
-  · intro u hu; cases hu
-  · intro i hi
-    have hilt : i < k.trail_end := htrl_sz ▸ hi
-    let p := (k.trl[i]?.getD 0#32).toNat
+  · intro _ hu; cases hu
+  · intro i hi; have hilt : i < k.trail_end := htrl_sz ▸ hi; let p := (k.trl[i]?.getD 0#32).toNat
     have hp_lt : p < 2 * k.cur_vars := hw.trail_lits_lt i hilt
     have hp_v : litVar p < k.cur_vars := Nat.div_lt_of_lt_mul hp_lt
     have heql : cs.cdcl.trail[i] = p := htrl_get i hi
-    change match stateReason cs.cdcl cs.cdcl.trail[i] with | _ => _
-    rw [heql, hsr p hp_v, show litVar p = p / 2 from rfl]
+    change match stateReason cs.cdcl cs.cdcl.trail[i] with | _ => _; rw [heql, hsr p hp_v,
+      show litVar p = p / 2 from rfl]
     by_cases hlv0 : (k.lvl[p / 2]?.getD 0#32).toNat = 0
-    · rw [ite_eq_left hlv0]
-      exact ⟨by rw [hsl p hp_v]; exact hlv0, hw.level0_sound i hilt hlv0⟩
-    · rw [ite_eq_right hlv0]
-      by_cases hrsn : k.rsns[p / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+    · rw [ite_eq_left hlv0]; exact ⟨by rw [hsl p hp_v]; exact hlv0, hw.level0_sound i hilt hlv0⟩
+    · rw [ite_eq_right hlv0]; by_cases hrsn : k.rsns[p / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
       · rw [ite_eq_left hrsn]; rw [hsl p hp_v]; exact Nat.zero_lt_of_ne_zero hlv0
-      · rw [ite_eq_right hrsn]
-        have hri := hw.reason_inv i hilt hrsn
-        change (if (k.rsns[p / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then _ else _)
-          at hri
+      · rw [ite_eq_right hrsn]; have hri := hw.reason_inv i hilt hrsn
+        change (if (k.rsns[p / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then _
+          else _) at hri
         by_cases hbin : (k.rsns[p / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
-        · rw [ite_eq_left hbin] at hri ⊢
-          obtain ⟨hot_lt, hent, m, hm_lt, hmeq, hlvl_le⟩ := hri
+        · rw [ite_eq_left hbin] at hri ⊢; obtain ⟨hot_lt, hent, m, hm_lt, hmeq, hlvl_le⟩ := hri
           have hm_sz : m < cs.cdcl.trail.size := htrl_sz ▸ by omega
           have hot_v : litVar ((k.rsns[p / 2]?.getD 0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat) <
-              k.cur_vars := Nat.div_lt_of_lt_mul hot_lt
-          refine ⟨hent, m, hm_sz, hm_lt, htrl_get m hm_sz ▸ hmeq, ?_, ?_⟩
-          · rw [hsl _ hot_v, hsl p hp_v]; exact hlvl_le
-          · rw [hsl _ hot_v, hsl p hp_v]
-            exact (Nat.lt_or_eq_of_le hlvl_le).elim Or.inl fun he => Or.inr ⟨he, hm_lt⟩
+            k.cur_vars := Nat.div_lt_of_lt_mul hot_lt
+          refine ⟨hent, m, hm_sz, hm_lt, htrl_get m hm_sz ▸ hmeq, by
+              rw [hsl _ hot_v, hsl p hp_v]; exact hlvl_le, ?_⟩
+          rw [hsl _ hot_v, hsl p hp_v]
+          exact (Nat.lt_or_eq_of_le hlvl_le).elim Or.inl fun he => Or.inr ⟨he, hm_lt⟩
         · have hbin' : (k.rsns[p / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) = 0#32 :=
             Classical.byContradiction fun h => hbin h
-          rw [ite_eq_right hbin] at hri ⊢
-          obtain ⟨href, hng, hall⟩ := hri
+          rw [ite_eq_right hbin] at hri ⊢; obtain ⟨href, hng, hall⟩ := hri
           dsimp only [p] at href hng hall ⊢
           have hr_lt : (k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat <
-              k.arena_len := by
-            have := (hw.arena.refs_wf _ href).1; omega
-          have hmem_p := hw.reason_lit_mem i hilt hrsn hbin'
-          refine ⟨{ lits := fullArenaClauseLitsCore k
-                      (k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat
-                    redundant := (fullArenaHdrCore k
-                      (k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat &&&
-                      0x00100000#32) != 0#32
-                    garbage := false
-                    glue := (fullArenaHdrCore k
-                      (k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat &&&
-                      0xFFFF#32).toNat },
-            ?_, rfl, hmem_p, ?_⟩
-          · change (((List.range k.arena_len).map fun r => _).toArray[
-              (k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat]?) = _
-            rw [toArray_getElem?_eq, List.getElem?_map, List.getElem?_range hr_lt]
-            simp [href, hng]
-          · intro q hq hne
-            rcases hall q hq with rfl | ⟨m, hm_lt, hmeq, hlvl_le⟩
+            k.arena_len := by have := (hw.arena.refs_wf _ href).1; omega
+          refine ⟨
+            { lits :=
+                fullArenaClauseLitsCore k
+                  (k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat
+              redundant :=
+                (fullArenaHdrCore k
+                  (k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat &&&
+                    0x00100000#32) != 0#32
+              garbage := false
+              glue :=
+                (fullArenaHdrCore k
+                  (k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat &&&
+                    0xFFFF#32).toNat },
+            ?_, rfl, hw.reason_lit_mem i hilt hrsn hbin', ?_⟩
+          · change (((List.range k.arena_len).map fun r =>
+              _).toArray[(k.rsns[(k.trl[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat]?) = _
+            rw [toArray_getElem?_eq, List.getElem?_map, List.getElem?_range hr_lt]; simp [href, hng]
+          · intro q hq hne; rcases hall q hq with rfl | ⟨m, hm_lt, hmeq, hlvl_le⟩
             · exact absurd rfl hne
             · have hm_sz : m < cs.cdcl.trail.size := htrl_sz ▸ by omega
               have hq_v : litVar q < k.cur_vars :=
                 Nat.div_lt_of_lt_mul (hw.arena.lits_lt _ href hng q hq)
-              refine ⟨m, hm_sz, hm_lt, htrl_get m hm_sz ▸ hmeq, ?_, ?_⟩
-              · rw [hsl _ hq_v, hsl p hp_v]; exact hlvl_le
-              · rw [hsl _ hq_v, hsl p hp_v]
-                exact (Nat.lt_or_eq_of_le hlvl_le).elim Or.inl fun he => Or.inr ⟨he, hm_lt⟩
+              refine ⟨m, hm_sz, hm_lt, htrl_get m hm_sz ▸ hmeq, by
+                  rw [hsl _ hq_v, hsl p hp_v]; exact hlvl_le, ?_⟩
+              rw [hsl _ hq_v, hsl p hp_v]
+              exact (Nat.lt_or_eq_of_le hlvl_le).elim Or.inl fun he => Or.inr ⟨he, hm_lt⟩
   · intro hinc; simp only [toChronoState, decide_eq_true_eq] at hinc
     exact hw.inconsistent_sound hinc
 
 theorem fullCoreInv_to_chronoTrailInv {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hinv : FullCoreInv c F0 s) :
-    ∃ F_cur, ExtUnsatSound F0 s.core.cur_vars F_cur ∧
-      FullWitnessInv c F0 F_cur s.core ∧ ChronoTrailInv (toChronoState s.core F_cur) := by
+    ∃ F_cur,
+      ExtUnsatSound F0 s.core.cur_vars F_cur ∧ FullWitnessInv c F0 F_cur s.core ∧
+        ChronoTrailInv (toChronoState s.core F_cur) := by
   obtain ⟨F_cur, hw⟩ := hinv.witness
   exact ⟨F_cur, hw.ext_sound, hw, (fullWitnessInv_to_chronoTrailInv hinv.lengths.core_ok hw).1⟩
 
@@ -1124,22 +1274,20 @@ theorem FullWitnessInv.vals_zero_iff {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k) {l : Nat} (hl : l < 2 * k.cur_vars) :
     k.vals[l]?.getD 0#8 = 0#8 ↔ ∀ i < k.trail_end, (k.trl[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
   constructor
-  · intro hz i hi hvar
-    rcases (litVar_eq_iff _ l).mp hvar with h1 | h2
+  · intro hz i hi hvar; rcases (litVar_eq_iff _ l).mp hvar with h1 | h2
     · have ht := (h.vals_true_iff l hl).mpr ⟨i, hi, h1⟩; rw [hz] at ht; cases ht
     · have hf := (h.vals_false_iff l hl).mpr ⟨i, hi, h2⟩; rw [hz] at hf; cases hf
-  · intro hnone
-    rcases h.vals_domain l hl with h0 | h1 | h2
-    · exact h0
+  · intro hnone; rcases h.vals_domain l hl with h0 | h1 | h2; · exact h0
     · obtain ⟨i, hi, heq⟩ := (h.vals_true_iff l hl).mp h1; exact absurd (by rw [heq]) (hnone i hi)
-    · obtain ⟨i, hi, heq⟩ := (h.vals_false_iff l hl).mp h2
-      exact absurd (by rw [heq, fullInv_var_xor1]) (hnone i hi)
+    · obtain ⟨i, hi, heq⟩ := (h.vals_false_iff l hl).mp h2; exact absurd (by
+          rw [heq, fullInv_var_xor1]) (hnone i hi)
 
 theorem FullWitnessInv.trail_end_lt_of_unassigned {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k) {l : Nat}
-    (hl : l < 2 * k.cur_vars) (hun : k.vals[l]?.getD 0#8 = 0#8) : k.trail_end < k.cur_vars :=
-  inj_lt_of_missing (fun i => (k.trl[i]?.getD 0#32).toNat / 2)
-    (fun i j hi hj heq => h.trail_vars_nodup i j hi hj heq)
+    {F_cur : List (List Nat)}
+    {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k) {l : Nat} (hl : l < 2 * k.cur_vars)
+    (hun : k.vals[l]?.getD 0#8 = 0#8) : k.trail_end < k.cur_vars :=
+  inj_lt_of_missing (fun i => (k.trl[i]?.getD 0#32).toNat / 2) (fun i j hi hj heq =>
+    h.trail_vars_nodup i j hi hj heq)
     (fun i hi => by have := h.trail_lits_lt i hi; omega) (by omega) ((h.vals_zero_iff hl).mp hun)
 
 theorem FullCoreInv.inconsistent_unsat {c : FullCfg} {F0 : CNF Nat} {s : FullState}
@@ -1148,14 +1296,15 @@ theorem FullCoreInv.inconsistent_unsat {c : FullCfg} {F0 : CNF Nat} {s : FullSta
 
 theorem FullCoreInv.level0_unsat_of_bin_conflict {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (h : FullCoreInv c F0 s) (hl0 : s.core.cur_level = 0) {l0 l1 : Nat}
-    (h0lt : l0 < 2 * s.core.cur_vars) (h1lt : l1 < 2 * s.core.cur_vars)
-    (hent : ∀ F_cur, FullWitnessInv c F0 F_cur s.core →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [l0, l1]))
+      (h0lt : l0 < 2 * s.core.cur_vars)
+    (h1lt : l1 < 2 * s.core.cur_vars)
+    (hent : ∀ F_cur,
+      FullWitnessInv c F0 F_cur s.core → (cnfOfClauses F_cur).EntailsClause (cnfClause [l0, l1]))
     (hf0 : s.core.vals[l0]?.getD 0#8 = 0xFF#8) (hf1 : s.core.vals[l1]?.getD 0#8 = 0xFF#8) :
-    F0.Unsat := by
+      F0.Unsat := by
   obtain ⟨F_cur, hw⟩ := h.witness
-  refine hw.ext_sound.2
-    (unsat_of_entails_nil (entails_of_mem_or_false (hent F_cur hw) fun l hl => ?_))
+  refine hw.ext_sound.2 (unsat_of_entails_nil (entails_of_mem_or_false (hent F_cur hw) fun l hl =>
+    ?_))
   right; simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
   rcases hl with rfl | rfl
   · obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff l h0lt).mp hf0
@@ -1164,12 +1313,14 @@ theorem FullCoreInv.level0_unsat_of_bin_conflict {c : FullCfg} {F0 : CNF Nat} {s
     have hs := hw.level0_sound i hi (by have := hw.lvl_le i hi; omega); rwa [hieq] at hs
 
 theorem FullCoreInv.level0_unsat_of_conflict {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    (h : FullCoreInv c F0 s) (hl0 : s.core.cur_level = 0)
-    {cref : Nat} (href : cref ∈ fullArenaClauseRefs s) (hg : fullArenaClauseGarb s cref = false)
+    (h : FullCoreInv c F0 s) (hl0 : s.core.cur_level = 0) {cref : Nat}
+      (href : cref ∈ fullArenaClauseRefs s)
+    (hg : fullArenaClauseGarb s cref = false)
     (hfals : ∀ l ∈ fullArenaClauseLits s cref, s.core.vals[l]?.getD 0#8 = 0xFF#8) : F0.Unsat := by
   obtain ⟨F_cur, hw⟩ := h.witness
-  refine hw.ext_sound.2 (unsat_of_entails_nil
-    (entails_of_mem_or_false (hw.arena.entails cref href hg) fun l hl => Or.inr ?_))
+  refine hw.ext_sound.2
+    (unsat_of_entails_nil (entails_of_mem_or_false (hw.arena.entails cref href hg) fun l hl =>
+      Or.inr ?_))
   obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff l (hw.arena.lits_lt cref href hg l hl)).mp (hfals l hl)
   have hs := hw.level0_sound i hi (by have := hw.lvl_le i hi; omega); rwa [hieq] at hs
 
@@ -1279,19 +1430,29 @@ structure FullFactorWitnessInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List 
   base : FullWitnessInv c F0 F_cur k.stripWatches
   watches : FactorWatchesInv F_cur k
 
+private theorem stripWatches_bcpInv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k) : FullBcpInv k.stripWatches :=
+  { srch_ok := h.bcp_ok.srch_ok
+    watch_ok := fun _ _ _ =>
+      ⟨List.nodup_nil, fun _ hm => by
+        simp [FullCoreState.stripWatches, fullWatchOffCore, fullWatchSizeCore,
+          watchLargePairs] at hm⟩ }
+
 theorem FullWitnessInv.toFactor {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k) (hf : FactorWatchesInv F_cur k) :
     FullFactorWitnessInv c F0 F_cur k :=
   ⟨{ h with
      arena := { h.arena with len_ok := h.arena.len_ok }
-     watches := stripWatches_watchesInv F_cur k }, hf⟩
+     watches := stripWatches_watchesInv F_cur k
+     bcp_ok := stripWatches_bcpInv h }, hf⟩
 
 theorem FullFactorWitnessInv.toFullWitnessInv {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {k : FullCoreState} (h : FullFactorWitnessInv c F0 F_cur k)
-    (hm : ModeWatchesInv F_cur k) : FullWitnessInv c F0 F_cur k :=
+    (hm : ModeWatchesInv F_cur k) (hb : FullBcpInv k) : FullWitnessInv c F0 F_cur k :=
   { h.base with
     arena := { h.base.arena with len_ok := h.base.arena.len_ok }
-    watches := hm }
+    watches := hm
+    bcp_ok := hb }
 
 /-- Factor-local core invariant (`OPT-B9a`). -/
 structure FullFactorInv (c : FullCfg) (F0 : CNF Nat) (s : FullState) : Prop where

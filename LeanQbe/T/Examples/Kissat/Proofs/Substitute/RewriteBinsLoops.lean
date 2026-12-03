@@ -540,6 +540,7 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                   (watchOff vs_out.watch_vec l.toNat) (watchSize vs_out.watch_vec l.toNat)
                   pn.toNat (p + 1).toNat q.toNat := by
                 rw [hp1]; exact rb_bin_nb_step hin hp_lt hrem_p1
+                  (by rw [hw0_eq, Option.getD_some]; exact hfl_ne)
               refine wp_join_group (ts := [i64, .bool])
                 (fun (pn', ovf', ()) m2 => ∃ h2 vs2,
                   RbInner1Pure F_cur h_out h2 vs_out vs2 l.toNat
@@ -626,6 +627,7 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                                         · rw [hpn1, hp1]
                                           exact rb_bin_push_step ho.hb hin hp_lt hpn_lt hrl_lt
                                             hrot_lt hent_sub hrem_p1
+                                            (by rw [hw0_eq, Option.getD_some]; exact hfl_ne)
                                         · rw [pk1_h, pk2_h, pk3_h, hpn_div] at hm_push
                                           rw [rb_scanRest_eq]
                                           dsimp only [lm', ws1', ws2']
@@ -645,7 +647,8 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                       rw [this]; exact hm_e⟩
         · ftactic =>
             exact ⟨h1.set_num_binary h1.num_binary, vs1, by
-              rw [hp1]; exact rb_bin_nb_step hin hp_lt hrem_p1, by
+              rw [hp1]; exact rb_bin_nb_step hin hp_lt hrem_p1
+                (by rw [hw0_eq, Option.getD_some]; exact hfl_ne), by
                 have : h1.set_num_binary h1.num_binary = h1 := by cases h1; rfl
                 rw [this]; exact hm_e⟩
     · -- Then branch: rl == l && rot == ot
@@ -681,7 +684,7 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                       refine ⟨h1, { vs1 with lit_mark := lm', watch_stk := ws' }, ?_, ?_⟩
                       · rw [hp1, hq1]
                         exact rb_bin_keep_step ho.hb hin rfl hp_lt hend_le hfl_ne hne_ff hot_lt
-                          hent_bin hrem_p1
+                          hent_bin hrem_p1 (by rw [hw0_eq, Option.getD_some]; exact hfl_ne)
                       · rw [pk1_h, pk2_h, hq_div] at hm_keep
                         rw [rb_scanRest_eq]
                         dsimp only [lm', ws']; rw [← hlm_or1]; dsimp only [ot]
@@ -695,7 +698,8 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                       sym => fsteps_nogrp
                              ftactic =>
                                exact ⟨h1.set_num_binary nb', vs1, by
-                                 rw [hp1]; exact rb_bin_nb_step hin hp_lt hrem_p1, hm_nb⟩)
+                                 rw [hp1]; exact rb_bin_nb_step hin hp_lt hrem_p1
+                                   (by rw [hw0_eq, Option.getD_some]; exact hfl_ne), hm_nb⟩)
                     (fun _ hT3 => by
                       sym =>
                         fsteps_nogrp
@@ -737,7 +741,8 @@ public theorem rb_emit_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
     (hm4 : (SubstMem hp h4 substBinsArrs vs4 ⋆ F hp h4 ⋆ R) m4)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substBinsArrs vs' →
-      SubstRewriteInvW F0 F_cur h' vs' → h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
+      SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+      h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
       vs'.arena = vs0.arena → ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
       (ok = false → F0.Unsat) → (SubstMem hp h' substBinsArrs vs' ⋆ F hp h' ⋆ R) m' →
       Q (ok, ()) m')
@@ -830,25 +835,27 @@ public theorem rb_emit_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                 (hAddUnit _ _ _ _ ?_)
                 (fun ⟨ok1, ⟨⟩⟩ m6 ⟨h6, vs6, he6, hfail6, hm6⟩ => ?_)
               · dsimp only [vals, Arg.val]
-                refine ⟨F0, F_cur, h5, vs5, R, he.hb, he.len, he.inv.core.witness,
+                refine ⟨F0, F_cur, h5, vs5, R, he.hb, he.len, he.inv.core.witness, he.wat,
                   he.inv.core.cur_level_zero, he.inv.core.dense_zero,
                   fun _ => by rw [hpa_i]; exact hent_u, hm5, ?_⟩
-                intro ok1 h6 vs6 m6 hfr6 hb6 hlen6 hw6 hl06 hdm6 hfl6 hal6 har6 hpres6 hfail6 hm6
+                intro ok1 h6 vs6 m6 hfr6 hb6 hlen6 hw6 _ hwat_fn6 hl06 hdm6 hfl6 hal6 har6 hpres6
+                  hfail6 hm6
                 have hpa_lt5 :
                     (vs5.work_stk1[(ci4 * 4#64).toNat / 4]'(by rw [hci_div]; exact hci_w1)).toNat <
                     2 * h5.cur_vars.toNat := by
                   rw [hpa_i, hcv5, ← hcv_out]; exact hpa_lt
                 exact ⟨h6, vs6,
-                  rb_emit_after_unit he hfr6 hb6 hlen6 hw6 hl06 hdm6 hfl6 hal6 har6 hpres6,
+                  rb_emit_after_unit he hfr6 hb6 hlen6 hw6 hwat_fn6 hl06 hdm6 hfl6 hal6 har6
+                    hpres6,
                   fun hf => (hfail6 hpa_lt5 hf).1, hm6⟩
               · sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      exact ⟨h6, vs6, ⟨he6.fr, he6.hb, he6.len, he6.inv, he6.fuel_eq,
+                      exact ⟨h6, vs6, ⟨he6.fr, he6.hb, he6.len, he6.inv, he6.wat, he6.fuel_eq,
                         he6.alen_eq, he6.ar_eq, he6.repr_ok, he6.ws1_eq, he6.ws2_eq,
                         by rw [hci1]; omega⟩, hm6⟩
                   · ftactic =>
-                      exact hQ false h6 vs6 m6 he6.fr he6.hb he6.len he6.inv he6.fuel_eq
+                      exact hQ false h6 vs6 m6 he6.fr he6.hb he6.len he6.inv he6.wat he6.fuel_eq
                         he6.alen_eq he6.ar_eq he6.repr_ok
                         (fun _ => hfail6 (by
                           cases ok1 <;> first | rfl | exact absurd (by assumption) (by decide)))
@@ -869,18 +876,21 @@ public theorem rb_emit_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                 (hAddBin _ _ _ _ ?_)
                 (fun ⟨br, ⟨⟩⟩ m6 ⟨h6, vs6, he6, hfail6, hm6⟩ => ?_)
               · dsimp only [vals, Arg.val]
-                refine ⟨F0, F_cur, h5, vs5, R, he.hb, he.len, he.inv.core.witness,
+                refine ⟨F0, F_cur, h5, vs5, R, he.hb, he.len, he.inv.core.witness, he.wat,
                   he.inv.core.cur_level_zero, he.inv.core.dense_zero,
                   fun _ _ => by rw [hpa_i, hpb_i]; exact hpa_ent, hm5, ?_⟩
-                intro br h6 vs6 m6 hfr6 hb6 hlen6 hw6 hl06 hdm6 hfl6 hal6 har6 hpres6 _ hr20 _ hm6
+                intro br h6 vs6 m6 hfr6 hb6 hlen6 hw6 _ hwat_fn6 hl06 hdm6 hfl6 hal6 har6 hpres6 _
+                  hr20
+                  _ hm6
                 exact ⟨h6, vs6,
-                  rb_emit_after_bin he hfr6 hb6 hlen6 hw6 hl06 hdm6 hfl6 hal6 har6 hpres6,
+                  rb_emit_after_bin he hfr6 hb6 hlen6 hw6 hwat_fn6 hl06 hdm6 hfl6 hal6 har6
+                    hpres6,
                   fun h20 => (hr20 h20).1, hm6⟩
               · sym =>
                   fsteps_nogrp
                   · ftactic =>
                       have h20 : br = 20#64 := by assumption
-                      exact hQ false h6 vs6 m6 he6.fr he6.hb he6.len he6.inv he6.fuel_eq
+                      exact hQ false h6 vs6 m6 he6.fr he6.hb he6.len he6.inv he6.wat he6.fuel_eq
                         he6.alen_eq he6.ar_eq he6.repr_ok (fun _ => hfail6 h20) hm6
                   · ftactic =>
                       have hm6_o :
@@ -898,6 +908,7 @@ public theorem rb_emit_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                                 rb_set_oom_inv he6.hb he6.len he6.inv 1#64
                               exact hQ true (h6.set_oom 1#64) vs6 _
                                 (DenseHdrFrame.trans he6.fr hfr_o) hb_o hlen_o hinv_o
+                                (denseWatchLargeOk_set_oom_congr he6.wat rfl rfl rfl rfl rfl)
                                 he6.fuel_eq he6.alen_eq he6.ar_eq he6.repr_ok
                                 (fun h => by cases h)
                                 (rb_set_oom_mem hF 1#64 (by framecalc using hm_oom)))
@@ -907,12 +918,12 @@ public theorem rb_emit_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                             · ftactic => exact hm6_o
                             · ftactic => exact hm6_o
                             · ftactic =>
-                                exact ⟨h6, vs6, ⟨he6.fr, he6.hb, he6.len, he6.inv,
+                                exact ⟨h6, vs6, ⟨he6.fr, he6.hb, he6.len, he6.inv, he6.wat,
                                   he6.fuel_eq, he6.alen_eq, he6.ar_eq, he6.repr_ok, he6.ws1_eq,
                                   he6.ws2_eq, by rw [hci1]; omega⟩, hm6⟩)
     · ftactic =>
-        exact hJ h5 vs5 m5 ⟨he.fr, he.hb, he.len, he.inv, he.fuel_eq, he.alen_eq, he.ar_eq,
-          he.repr_ok, by rw [hl1]; omega⟩ hm5
+        exact hJ h5 vs5 m5 ⟨he.fr, he.hb, he.len, he.inv, he.wat, he.fuel_eq, he.alen_eq,
+          he.ar_eq, he.repr_ok, by rw [hl1]; omega⟩ hm5
 
 /-! ## 5. Post-Scan Phase WP Proof (`rb_post_scan`) -/
 
@@ -937,7 +948,8 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
     (hm1 : RbScanMem0 F hp h0 h_out h1 vs1 R m1)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substBinsArrs vs' →
-      SubstRewriteInvW F0 F_cur h' vs' → h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
+      SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+      h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
       vs'.arena = vs0.arena → ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
       (ok = false → F0.Unsat) → (SubstMem hp h' substBinsArrs vs' ⋆ F hp h' ⋆ R) m' →
       Q (ok, ()) m')
@@ -1135,7 +1147,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                     -- ovf = true: commit wvec/wusable + h->oom = 1; return true
                     rename_i pk pk_h _ _ _ _ m_ovf hm_ovf
                     let wu4 := h1.wusable + (end_bv - q)
-                    obtain ⟨heq4, hfr4, hb4, hlen4, hinv4, hfl4, hal4, har4, hrepr4, _, _⟩ :=
+                    obtain ⟨heq4, hfr4, hb4, hlen4, hinv4, hwat4, hfl4, hal4, har4, hrepr4, _, _⟩ :=
                       rb_finish_slice ho hin ht hlm_zero hl_lt_o hq_hi (wu4 := wu4)
                     let h4 := h1.set_wusable wu4
                     let wv4 :=
@@ -1150,13 +1162,15 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                     obtain ⟨hfr_o, hb_o, hlen_o, hinv_o⟩ :=
                       rb_set_oom_inv hb4 hlen4 hinv4 1#64
                     exact hQ true (h4.set_oom 1#64) vs4 m_ovf (DenseHdrFrame.trans hfr4 hfr_o)
-                      hb_o hlen_o hinv_o hfl4 hal4 har4 hrepr4 (fun h => by cases h)
+                      hb_o hlen_o hinv_o
+                      (denseWatchLargeOk_set_oom_congr hwat4 rfl rfl rfl rfl rfl)
+                      hfl4 hal4 har4 hrepr4 (fun h => by cases h)
                       hm4_closed
                 · ftactic =>
                     -- ovf = false: close scan, enter rb_emit_loop
                     rename_i pk pk_h _ _ m_noovf hm_noovf
                     let wu4 := h1.wusable + (end_bv - q)
-                    obtain ⟨heq4, _, _, _, _, _, _, _, _, hpa4, he4⟩ :=
+                    obtain ⟨heq4, _, _, _, _, _, _, _, _, _, hpa4, he4⟩ :=
                       rb_finish_slice ho hin ht hlm_zero hl_lt_o hq_hi (wu4 := wu4)
                     let h4 := h1.set_wusable wu4
                     let wv4 :=

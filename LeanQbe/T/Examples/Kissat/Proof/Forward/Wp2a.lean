@@ -392,7 +392,8 @@ private theorem fwd_scan_with_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   have hw_ar' : FullWitnessInv c F0 F_cur s_ar'.core :=
     { hw_ar with
       arena := { hw_ar.arena with len_ok := hw_ar.arena.len_ok }
-      watches := hw_ar.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+      watches := hw_ar.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+      bcp_ok := hw_ar.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   let k1 : FullCoreState :=
     { s0.core with arena := ar_p, arena_garbage := ag_p, flags := fl_p, wstk := wstk_p }
   let k2 : FullCoreState := { s_ar'.core with wstk := wstk_p }
@@ -505,16 +506,15 @@ private theorem fwd_scan_finalize_shrink {c : FullCfg} {F0 : CNF Nat} {F_cur : L
     have hdm_ar : k_c.dense_mode = s0.core.dense_mode := rfl
     have hoff_ar : fullWatchOffCore s_ar.core scan_lit = off_s := hoff_eq.symm
     rw [hdm_ar, ite_eq_right hdm0, hoff_ar]; exact hcat
-  have hshr := fwd_witnessInv_of_shrink_watch hlen_ar hw_ar (l := scan_lit)
-    (nsz := q_fin - off_s) hsl (by
-      change q_fin - off_s ≤ fullWatchSizeCore s0.core scan_lit
-      have : fullWatchSizeCore s0.core scan_lit = end_s - off_s := hsz_eq.symm; omega)
-    (wu' := wu') hwl (fun idx hidx => by
+  have hshr :=
+    fwd_witnessInv_of_shrink_watch hlen_ar hw_ar (l := scan_lit) (nsz := q_fin - off_s) hsl
+    (by change q_fin - off_s ≤ fullWatchSizeCore s0.core scan_lit; rw [← hsz_eq]; omega)
+    (wu' := wu') hwl
+    (fun idx hidx => hout idx (by
       change idx < fullWatchOffCore s0.core scan_lit ∨
         fullWatchOffCore s0.core scan_lit + fullWatchSizeCore s0.core scan_lit ≤ idx at hidx
-      rw [← hoff_eq, ← hsz_eq] at hidx
-      exact hout idx (by omega))
-    hmws
+      rw [← hoff_eq, ← hsz_eq] at hidx; omega)) hmws
+    (fun hz => absurd hz hdm0)
   exact ⟨hshr.1, hshr.2, hnd_ar, rfl, hl0, hdm0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     hrefs_ar, hhdr_ar, hng_ar, hsz_ar, hlits_ar⟩
 

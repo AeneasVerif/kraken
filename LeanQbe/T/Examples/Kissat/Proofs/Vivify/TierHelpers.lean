@@ -181,7 +181,9 @@ public theorem viv_coreWitnessInv_vivArenaPres {F0 : CNF Nat} {F_cur : List (Lis
         have hm := hw.reason_lit_mem idx hidx hne hmask
         have hr := hw.reason_inv idx hidx hne
         simp only [hmask, ne_eq, not_true_eq_false, ↓reduceIte] at hr
-        rw [(hvp.2 _ hr.1).2.2.1]; exact hm }
+        rw [(hvp.2 _ hr.1).2.2.1]; exact hm
+      srch_ok := viv_arenaLargeSrchOk_of_pres hw.srch_ok hvp.1 fun r hr =>
+        let p := hvp.2 r hr; ⟨p.1, p.2.1, p.2.2.2.2.2.2.2⟩ }
 
 public theorem viv_tier_backtrackOk {h : FullHdr} {vs : ArrVals} {tlvl : BitVec 64}
     (hdb : DenseHdrBounds h) (hcl : h.cur_level.toNat ≤ h.trail_end.toNat)
@@ -374,7 +376,8 @@ public theorem viv_tier_of_collect {F0 : CNF Nat} {F_cur : List (List Nat)}
       frame_trail_mono := by rw [hcl2]; exact hw1_vs2.frame_trail_mono
       frame_trail_before_lt := by rw [hcl2]; exact hw1_vs2.frame_trail_before_lt
       reason_inv := by rw [hte, hcv, hal]; exact hw1_vs2.reason_inv
-      reason_lit_mem := by rw [hte]; exact hw1_vs2.reason_lit_mem }
+      reason_lit_mem := by rw [hte]; exact hw1_vs2.reason_lit_mem
+      srch_ok := by rw [hal]; exact hw1_vs2.srch_ok }
   refine
     { cfg := hcfg02
       m6 := hm6
@@ -622,7 +625,8 @@ public theorem viv_tier_set_res_sz_probing {F0 : CNF Nat} {hp : BitVec 64} {h0 h
       frame_trail_mono := by rw [hcl']; exact hw.frame_trail_mono
       frame_trail_before_lt := by rw [hcl']; exact hw.frame_trail_before_lt
       reason_inv := by rw [hte, hcv, hal]; exact hw.reason_inv
-      reason_lit_mem := by rw [hte]; exact hw.reason_lit_mem }
+      reason_lit_mem := by rw [hte]; exact hw.reason_lit_mem
+      srch_ok := by rw [hal]; exact hw.srch_ok }
   rw [ArrSet.congr_hdr hcfg] at hm
   exact hQ res ext h' vs m (hinv.cfg.trans hcfg) hinv.m6 hinv.m6_rel hdb'
     (viv_arrLensOk_of_cfgEq hcfg hinv.lens) ⟨F_cur, hw'⟩ (by rw [hal]; exact hinv.nodup)
@@ -737,7 +741,7 @@ public theorem viv_tier_sortSift_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       hw.arena, hinv.nodup, hw.watches, hinv.bn_le,
       by rcases hmode with h1 | h2; exact Or.inl h1; exact Or.inr (Or.inl h2),
       hinv.rr_in, viv_carve_x hsub vivFullArrs_nodup vivSortSiftArrs_nodup hm,
-      fun h' vs' m' _ _ _ _ _ _ _ hmem' _ _ _ hne10 hm' => ?_⟩)
+      fun h' vs' m' _ _ _ _ _ _ _ _ _ hmem' _ _ _ hne10 hm' => ?_⟩)
   have hnot10 : mode ≠ 10#64 := by
     rcases hmode with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide
   obtain ⟨rr', scr', hrr', hscr', rfl, rfl⟩ := hne10 hnot10

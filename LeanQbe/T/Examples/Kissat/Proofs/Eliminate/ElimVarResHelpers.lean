@@ -269,6 +269,7 @@ private theorem elimVar_def_post_inv {F : ElimExtraFrame} {F0 : CNF Nat}
           evMergeArrVals_not_mem (sub := defGatesArrs) (a := .watch_stk) (by decide)
         rw [harU, har', hal', hwvU, hwsU, hfr'.cur_vars, hfr'.dense_mode, hwl_eq]
         exact hs.wit.watches)
+      (by rw [harU]; exact hw'.srch_ok)
   refine ⟨⟨hs.frame.trans hfr', hb', hcap', hlU, hwU, hlmU, htmkU, harU ▸ hnd',
     by rw [harU, har', hal']; exact hs.refs_mono,
     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩,

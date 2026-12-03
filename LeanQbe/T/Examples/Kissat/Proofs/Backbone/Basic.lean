@@ -749,7 +749,8 @@ public theorem CoreWitnessInv.of_bbRound {F0 : CNF Nat} {F_cur : List (List Nat)
       reason_lit_mem := fun idx hidx hne => by
         have hr0 := hw0.level0_rsn_none idx (hte_nat ▸ hidx)
           (Nat.le_zero.mp (hl0_nat ▸ hw0.lvl_le idx (hte_nat ▸ hidx)))
-        rw [(hlvl_eq idx hidx).2, htrl_eq idx hidx] at hne; exact absurd hr0 hne }
+        rw [(hlvl_eq idx hidx).2, htrl_eq idx hidx] at hne; exact absurd hr0 hne
+      srch_ok := by rw [hal, har]; exact hw0.srch_ok }
 
 public theorem BackboneProbeSeg.single {F_cur : List (List Nat)} {cur_vars saved max_lvl : Nat}
     {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)}

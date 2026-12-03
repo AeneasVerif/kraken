@@ -61,7 +61,7 @@ public theorem viv_core_congr {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' : F
         level0_rsn_none := hw.level0_rsn_none, frame_trail_lt := hw.frame_trail_lt,
         frame_trail_mono := hw.frame_trail_mono,
         frame_trail_before_lt := hw.frame_trail_before_lt, reason_inv := hw.reason_inv,
-        reason_lit_mem := hw.reason_lit_mem }
+        reason_lit_mem := hw.reason_lit_mem, srch_ok := hw.srch_ok }
   exact
     { ext_sound := hcv ▸ hw'.ext_sound
       inconsistent_sound := hin ▸ hw'.inconsistent_sound
@@ -83,7 +83,8 @@ public theorem viv_core_congr {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' : F
       frame_trail_mono := hcl ▸ hw'.frame_trail_mono
       frame_trail_before_lt := hcl ▸ hw'.frame_trail_before_lt
       reason_inv := hte ▸ hcv ▸ hal ▸ hw'.reason_inv
-      reason_lit_mem := hte ▸ hw'.reason_lit_mem }
+      reason_lit_mem := hte ▸ hw'.reason_lit_mem
+      srch_ok := hal ▸ hw'.srch_ok }
 
 /-- An unassigned literal's even sibling is unassigned. -/
 private theorem viv_val0_even {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr}

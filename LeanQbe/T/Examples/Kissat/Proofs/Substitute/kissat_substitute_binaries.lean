@@ -54,7 +54,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
     (hAddBin : Γ.Has "kissat_new_binary_clause" (addBinSpecWith substBinsArrs F)) :
     ∀ args m Q X, substBinsSpecWith F args m Q X →
       Func.wp Γ kissat_substitute_binaries_body args m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hrepr0, hm0, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hwat0, hrepr0, hm0, hQ⟩
   have hmx0 : h0.max_vars.toNat < 2 * dimacsBound := hb0.dense.max_vars_lt
   have hcv_le0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := hb0.dense.cur_vars_le
   have hwcap0 : h0.wcap.toNat < 2 * dimacsBound := hb0.dense.wcap_lt
@@ -65,7 +65,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exact hQ true h0 vs0 m (DenseHdrFrame.refl h0) hb0 hlen0 hinv0 rfl rfl rfl hrepr0
+        exact hQ true h0 vs0 m (DenseHdrFrame.refl h0) hb0 hlen0 hinv0 hwat0 rfl rfl rfl hrepr0
           (fun h => by cases h) hm0
     · ftactic =>
         clear hm0'
@@ -80,7 +80,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact ⟨h0, vs0, ⟨DenseHdrFrame.refl h0, hb0, hlen0, hinv0, rfl, rfl, rfl,
+              exact ⟨h0, vs0, ⟨DenseHdrFrame.refl h0, hb0, hlen0, hinv0, hwat0, rfl, rfl, rfl,
                 hrepr0, Nat.zero_le _⟩, hm0⟩
         rintro _ ⟨l, ⟨⟩⟩ ml ⟨h_out, vs_out, ho, hml⟩ hJ
         have hcv_out : h_out.cur_vars = h0.cur_vars := ho.fr.cur_vars
@@ -128,8 +128,8 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                 fsteps_nogrp
                 · ftactic => rw [hl1]; omega
                 · ftactic =>
-                    exact ⟨h_out, vs_out, ⟨ho.fr, ho.hb, ho.len, ho.inv, ho.fuel_eq, ho.alen_eq,
-                      ho.ar_eq, ho.repr_ok, by rw [hl1]; omega⟩, hml⟩
+                    exact ⟨h_out, vs_out, ⟨ho.fr, ho.hb, ho.len, ho.inv, ho.wat, ho.fuel_eq,
+                      ho.alen_eq, ho.ar_eq, ho.repr_ok, by rw [hl1]; omega⟩, hml⟩
                 · ftactic =>
                     let off_bv : BitVec 64 := BitVec.setWidth 64
                       (vs_out.watch_vec[((l <<< (1 : Nat)) * 4#64).toNat / 4]'h2l_lt')
@@ -263,7 +263,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                               hJ (l + 1, ()) m5 (by dsimp only; rw [hl1]; omega)
                                 ⟨h5, vs5, ho5, hm5⟩)
           · ftactic =>
-              exact hQ true h_out vs_out ml ho.fr ho.hb ho.len ho.inv ho.fuel_eq ho.alen_eq
+              exact hQ true h_out vs_out ml ho.fr ho.hb ho.len ho.inv ho.wat ho.fuel_eq ho.alen_eq
                 ho.ar_eq ho.repr_ok (fun h => by cases h) hml
 
 /-- Canonical standalone WP soundness theorem for `kissat_substitute_binaries` against
@@ -273,12 +273,12 @@ public theorem kissat_substitute_binaries_wp (Γ : Env)
     (hAddBin : Γ.Has "kissat_new_binary_clause" (addBinSpecWith substBinsArrs substEmpFrame)) :
     ∀ args m Q X, substBinsSpec args m Q X →
       Func.wp Γ kissat_substitute_binaries_body args m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hrepr0, hm0, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hwat0, hrepr0, hm0, hQ⟩
   exact kissat_substitute_binaries_wp_framed substEmpFrame substEmpFrame_ok Γ hAddUnit hAddBin
-    (hp, ()) m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hrepr0,
+    (hp, ()) m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hwat0, hrepr0,
       by unfold substEmpFrame; framecalc using hm0,
-      fun ok h' vs' m' hfr hb' hlen' hinv' hfl hal har hrepr hfail hm' =>
-        hQ ok h' vs' m' hfr hb' hlen' hinv' hfl hal har hrepr hfail
+      fun ok h' vs' m' hfr hb' hlen' hinv' hwat' hfl hal har hrepr hfail hm' =>
+        hQ ok h' vs' m' hfr hb' hlen' hinv' hwat' hfl hal har hrepr hfail
           (by unfold substEmpFrame at hm'; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

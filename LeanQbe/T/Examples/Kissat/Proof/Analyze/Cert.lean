@@ -75,7 +75,8 @@ theorem cert : SegCert deps Src.Analyze.fns Spec.specs := fun Γ hDeps hSat => b
     ⟨ SpecEntry.Impl.of (legacy_failedLit_of_framed fun c s0 =>
         Proofs.Analyze.kissat_analyze_failed_literal_wp_framed Γ
           (ExtRel := ExtFrame.w2aOnly.rel) extFrame_w2aOnly_refl (failedLitExtraFrame_hdr c s0)
-          (fun _ _ _ _ _ hcv hal hwl hw => Proofs.Analyze.sparseWatchesInv_congr_hdr hcv hal hwl hw)
+          (fun _ _ _ _ _ hcv hal hwl hoom hw =>
+            Proofs.Analyze.sparseWatchesInv_congr_hdr hcv hal hwl hoom hw)
           (adapt_fl_reset c s0 hClear) (adapt_fl_bump c s0 hBumpMode)
           (adapt_fl_bt0 c s0 hBt) (adapt_fl_assign0 c s0 hAsgn)
           (adapt_fl_hdrVoid c s0 hTick) (adapt_fl_hdrVoid c s0 hEma))

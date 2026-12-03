@@ -643,25 +643,30 @@ theorem walk_call_bin_roundtrip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     {c : FullCfg} {F0 : CNF Nat} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, ())) (hsp : FullSparseInv c F0 s) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m',
-      FullSparseInv c F0 s' → FullArenaPermEq s.core s'.core →
+      FullSparseInv c F0 s' →
+      (∀ l < 2 * s'.core.cur_vars,
+        watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
+      FullArenaPermEq s.core s'.core →
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.fuel = s.core.fuel → s'.core.probing = s.core.probing →
       FullExtScratchPres s s' → (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call "kissat_forward_dense_roundtrip" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   obtain ⟨F_cur, hlen, hw, hlm, hnd, hext, hdm⟩ := hsp.exists_witness
-  exact hBin _ _ _ _
-    ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hlm, hnd, hext, hm, fun s' m'
-      hlen' hw' hlm' hnd' hext' hcv' hcl' hdm' _ _ _ _ _ hfu' _ _ _ _ _ _ _ hpr' hap'
+  exact hBin _ _ _ _ ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hlm, hnd, hext, hm, fun s' m'
+      hlen' hw' hlm' hnd' hext' hnil' hcv' hcl' hdm' _ _ _ _ _ hfu' _ _ _ _ _ _ _ hpr' hap'
       hel' _ _ hll' hm' =>
-    hk s' m' ⟨⟨hlen', F_cur, hw'⟩, hlm', hnd', hext', hdm'.trans hdm⟩
-      hap' hcv' hcl' hfu' hpr' ⟨hll', hel'⟩ hm'⟩
+    hk s' m' ⟨⟨hlen', F_cur, hw'⟩, hlm', hnd', hext', hdm'.trans hdm⟩ hnil' hap' hcv' hcl' hfu' hpr'
+      ⟨hll', hel'⟩ hm'⟩
 
 theorem walk_call_watch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64]} {k : Tup Val [] → Expr Val Cont rs}
     (hLarge : Γ.Has "kissat_watch_large_clauses" fullWatchLargeClausesSpec)
     {c : FullCfg} {F0 : CNF Nat} {s : FullState} {R : Mem 64 → Prop}
-    (hargs : vals args = (c.hdr, ())) (hsp : FullSparseInv c F0 s) (hm : (FullMem c s ⋆ R) m)
+    (hargs : vals args = (c.hdr, ())) (hsp : FullSparseInv c F0 s)
+    (hnil : ∀ l < 2 * s.core.cur_vars,
+      watchLargePairs s.core.wstk (fullWatchOff s l) (fullWatchSize s l) = [])
+    (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m',
       FullSparseInv c F0 s' → FullArenaPermEq s.core s'.core →
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
@@ -670,12 +675,11 @@ theorem walk_call_watch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     wp Γ Q X (.call "kissat_watch_large_clauses" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   obtain ⟨F_cur, hlen, hw, hlm, hnd, hext, hdm⟩ := hsp.exists_witness
-  exact hLarge _ _ _ _
-    ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hlm, hnd, hext, hdm, hm, fun s' m'
-      hlen' hw' hlm' hnd' hext' hcv' hcl' hdm' _ _ _ _ hfu' _ _ _ hpr' hap'
+  exact hLarge _ _ _ _ ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hlm, hnd, hext, hnil, hdm, hm,
+    fun s' m' hlen' hw' hlm' hnd' hext' hcv' hcl' hdm' _ _ _ _ hfu' _ _ _ hpr' hap'
       hel' _ _ hll' hm' =>
-    hk s' m' ⟨⟨hlen', F_cur, hw'⟩, hlm', hnd', hext', hdm'.trans hdm⟩
-      hap' hcv' hcl' hfu' hpr' ⟨hll', hel'⟩ hm'⟩
+    hk s' m' ⟨⟨hlen', F_cur, hw'⟩, hlm', hnd', hext', hdm'.trans hdm⟩ hap' hcv' hcl' hfu' hpr'
+      ⟨hll', hel'⟩ hm'⟩
 
 theorem walk_fullContract_of_safetySlice {extraArgs rs : List Ty}
     {K : FullContract extraArgs rs PUnit} {xs : Tup Val (i64 :: extraArgs)}
@@ -759,15 +763,14 @@ theorem walk_call_backtrack_m6 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call "kissat_backtrack" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
-  have hsp := hinv.sparse
-  obtain ⟨F_cur, hw⟩ := hsp.1.witness
+  have hsp := hinv.sparse; obtain ⟨F_cur, hw⟩ := hsp.1.witness
   have hcl_lt : s.core.cur_level < 2 ^ 64 := by
     have hmxc := c.hmaxv; unfold dimacsBound at hmxc
-    have hcl_le := hw.cur_level_le; have hte_le := hsp.lengths.core_ok.trail_end_le
-    have hcv := hsp.lengths.core_ok.cur_vars_le; omega
+    have := hw.cur_level_le; have := hsp.lengths.core_ok.trail_end_le
+    have := hsp.lengths.core_ok.cur_vars_le; omega
   have htlvl_lt : tlvl.toNat < s.core.cur_level → tlvl.toNat < c.max_vars := fun hlt => by
-    have hcl_le := hw.cur_level_le; have hte_le := hsp.lengths.core_ok.trail_end_le
-    have hcv := hsp.lengths.core_ok.cur_vars_le; omega
+    have := hw.cur_level_le; have := hsp.lengths.core_ok.trail_end_le
+    have := hsp.lengths.core_ok.cur_vars_le; omega
   refine hBt _ _ _ _
     ⟨c, s, _, rfl, hsp.lengths, hcl_lt, htlvl_lt, hw.trail_lits_lt,
       fullM6HdrMem_focus_full hm, fun vals' lvl' rsns' trl' tp' te' prop' cl' unass' sc' m'
@@ -800,10 +803,10 @@ theorem walk_call_propagate_beyond_m7_m6 {Γ : Env} {rs : List Ty} {Q : Post rs}
       FullExtScratchPres s s' → (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (.call "kissat_propagate_beyond_conflicts" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
-  have hsp := hinv.sparse
-  obtain ⟨F_cur, hw⟩ := hsp.1.witness
+  have hsp := hinv.sparse; obtain ⟨F_cur, hw⟩ := hsp.1.witness
   exact hProp _ _ _ _
-    ⟨c, F0, F_cur, ext, s, R, rfl, hinv.cfgOk, hinv.extOk, hsp.lengths, hw, hsp.2.2.2.2, hm,
+    ⟨c, F0, F_cur, ext, s, R, rfl, hinv.cfgOk, hinv.extOk, hsp.lengths, hw, hsp.2.2.1,
+      hsp.2.2.2.2, hm,
       fun r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk'
         wlen' wu' fuel' oom' sc' m' hext' _ hlen' hw' _ _ hap' hpr' _ _ _ _ hfu' hdom' hr0
         _ _ hm' =>
@@ -815,8 +818,7 @@ theorem walk_call_propagate_beyond_m7_m6 {Γ : Env} {rs : List Ty} {Q : Post rs}
                               arena := arena', wstk := wstk', wlen := wlen', wusable := wu',
                               fuel := fuel', oom := oom' }
         scratch := sc' }
-    have hnd' : FullArenaVarsNodup s' := fullArenaVarsNodup_of_permEq hsp.2.2.1 hap'
-    have hextPres : FullExtScratchPres s s' := hpr'.1
+    have hnd' := fullArenaVarsNodup_of_permEq hsp.2.2.1 hap'; have hextPres := hpr'.1
     have hsp' : FullSparseInv c F0 s' :=
       fullSparseInv_of_fields hsp hlen' hw' hnd' rfl rfl hsp.2.2.2.2 hextPres.1 hextPres.2
         (fun ref href => by unfold fullArenaClauseRefs at href ⊢; rwa [hap'.2.1])

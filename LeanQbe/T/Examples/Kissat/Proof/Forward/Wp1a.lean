@@ -201,13 +201,14 @@ theorem runSliceOk_set_odd {c : FullCfg} {F_cur : List (List Nat)} {s : FullStat
 
 theorem s13_fullState_set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
-    (v : BitVec 64) :
+    (v : BitVec 64) (hv : v ≠ 0#64 := by decide) :
     let s' : FullState := { s with core := { s.core with oom := v } }
     s'.LengthsOk c ∧ FullWitnessInv c F0 F_cur s'.core :=
   ⟨⟨{ hlen.core_ok with cur_vars_le := hlen.core_ok.cur_vars_le }, hlen.scratch_ok⟩,
-   { hw with
-     arena := { hw.arena with len_ok := hw.arena.len_ok }
-     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }⟩
+   { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+             watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+             bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
+               (fun _ h => absurd h hv) }⟩
 
 private theorem s13_empty_modeWatchesInv {c : FullCfg} {F_cur : List (List Nat)} {k : FullCoreState}
     (_hwvec : k.wvec.length = 4 * c.max_vars) (_hcv : k.cur_vars ≤ c.max_vars)
@@ -248,12 +249,16 @@ private theorem s13_bin_roundtrip_call_push {Γ : Env} {rs : List Ty} {Q : Post 
     {a b : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {cont : Tup Val [.bool] → Expr Val Cont rs}
     (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
+    (hbin : ∀ l < 2 * s.core.cur_vars, ∀ i < fullWatchSize s l,
+      (s.core.wstk[fullWatchOff s l + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32)
     (_ha_lt : a.toNat < 2 * s.core.cur_vars) (hb_lt : b.toNat < 2 * s.core.cur_vars)
     (hb_bd : b.toNat < 2 ^ 30)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat]))
     (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ (ok : Bool) (s' : FullState) (m' : Mem 64),
       s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
+      (∀ l < 2 * s'.core.cur_vars, ∀ i < fullWatchSize s' l,
+        (s'.core.wstk[fullWatchOff s' l + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) →
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.dense_mode = s.core.dense_mode →
       s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
@@ -262,10 +267,8 @@ private theorem s13_bin_roundtrip_call_push {Γ : Env} {rs : List Ty} {Q : Post 
       s'.core.d_cur = s.core.d_cur → s'.core.d_val = s.core.d_val →
       s'.core.frame_trail = s.core.frame_trail → s'.core.frame_dec = s.core.frame_dec →
       s'.core.trail_end = s.core.trail_end → s'.core.propagated = s.core.propagated →
-      s'.core.probing = s.core.probing →
-      s'.scratch.extend_len = s.scratch.extend_len →
-      s'.scratch.walk_vals = s.scratch.walk_vals →
-      s'.scratch.walk_best = s.scratch.walk_best →
+      s'.core.probing = s.core.probing → s'.scratch.extend_len = s.scratch.extend_len →
+      s'.scratch.walk_vals = s.scratch.walk_vals → s'.scratch.walk_best = s.scratch.walk_best →
       s'.scratch.last_learned = s.scratch.last_learned →
       s'.scratch.scratch_buf = s.scratch.scratch_buf →
       s'.core.lit_mark = s.core.lit_mark → s'.core.mrk = s.core.mrk →
@@ -282,19 +285,35 @@ private theorem s13_bin_roundtrip_call_push {Γ : Env} {rs : List Ty} {Q : Post 
         fun h => by exfalso; revert h; decide, hm, ?_⟩)
   intro ok wvec' wstk' wlen' wu' ws' m' _ hlen' hlay' hoth' hokT' hokF' hm'
   let s' : FullState :=
-    { s with
-      core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu' }
-      scratch := { s.scratch with wsort := ws' } }
+    { s with core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu' }
+             scratch := { s.scratch with wsort := ws' } }
+  have hbin' : ∀ l < 2 * s'.core.cur_vars, ∀ i < fullWatchSize s' l,
+      (s'.core.wstk[fullWatchOff s' l + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
+    intro l hl i hi
+    by_cases hla : l = a.toNat
+    · subst hla; cases ok
+      · obtain ⟨hsz, hk⟩ := (hokF' rfl).1 hl
+        rw [hsz] at hi; rw [hk i hi]; exact hbin a.toNat hl i hi
+      · obtain ⟨_, _, hsz, hk, hnew, _⟩ := hokT' rfl
+        have hcnt1 : (1#32 : BitVec 32).toNat = 1 := rfl
+        rw [hcnt1] at hsz; rw [hsz] at hi; by_cases hil : i < fullWatchSize s a.toNat
+        · rw [hk i hil]; exact hbin a.toNat hl i hil
+        · have hieq : i = fullWatchSize s a.toNat := by omega
+          rw [hieq, hnew, Option.getD_some]; exact hwp.1
+    · obtain ⟨hsz, hk⟩ := hoth' l hl hla
+      rw [hsz] at hi; rw [hk i hi]; exact hbin l hl i hi
   have hwat' : ModeWatchesInv F_cur s'.core :=
     fullWatchPush_preserves_modeWatchesInv hw.watches hlay' rfl rfl (fun _ hr => hr)
-      (fun _ => ⟨hwp.1, hwp.2.1, by rw [hwp.2.2]; exact hb_lt,
-        by rw [hwp.2.2]; exact hent⟩)
-      (fun h2 => by exfalso; revert h2; decide)
-      hoth' hokT' (fun hf ha => (hokF' hf).1 ha)
+      (fun _ => ⟨hwp.1, hwp.2.1, by rw [hwp.2.2]; exact hb_lt, by rw [hwp.2.2]; exact hent⟩)
+      (fun h2 => by exfalso; revert h2; decide) hoth' hokT' (fun hf ha => (hokF' hf).1 ha)
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
-    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat' }
-  exact hk ok s' m' hlen' hw' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    rfl rfl rfl rfl rfl rfl rfl rfl hm'
+    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+              watches := hwat'
+              bcp_ok := hw.bcp_ok.with_wstk rfl rfl rfl rfl fun _ l hl => by
+                rw [watchLargePairs_nil_of_all_bin (hbin' l hl)]
+                exact ⟨(fun _ h => by cases h), List.nodup_nil⟩ }
+  exact hk ok s' m' hlen' hw' hbin' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl hm'
 
 /-- Watch-clearing and buffered binary-watch re-emission WP lemma shared by
 `kissat_forward_dense_roundtrip_wp`. -/
@@ -310,6 +329,8 @@ theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hExit : ∀ (s' : FullState) (m' : Mem 64),
       s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
       FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      (∀ l < 2 * s'.core.cur_vars,
+        watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.dense_mode = s.core.dense_mode →
       s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
@@ -497,13 +518,26 @@ theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     have hwat0 : ModeWatchesInv F_cur s0.core :=
       s13_empty_modeWatchesInv hwvL hcv_le rfl fun i hi => by
         dsimp only [s0] at hi; exact hzeroL i (by omega)
+    have hbin0 : ∀ x < 2 * s0.core.cur_vars, ∀ i < fullWatchSize s0 x,
+        (s0.core.wstk[fullWatchOff s0 x + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 :=
+          fun x hx i hi => by
+      have h0 : fullWatchSize s0 x = 0 := by
+        unfold fullWatchSize fullWatchSizeCore; rw [(hzeroL x (by
+            dsimp only [s0] at hx; omega)).2]; rfl
+      omega
     have hw0 : FullWitnessInv c F0 F_cur s0.core :=
-      { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat0 }
+      { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+                watches := hwat0
+                bcp_ok := hw.bcp_ok.with_wstk rfl rfl rfl rfl fun _ x hx => by
+                  rw [watchLargePairs_nil_of_all_bin (hbin0 x hx)]
+                  exact ⟨(fun _ h => by cases h), List.nodup_nil⟩ }
     have hbp0 : BinPairsOk c F_cur s0 nb.toNat s0.scratch.scratch_buf :=
       ⟨hbp.1, hbp.2.1, fun i hi => hbp.2.2 i hi⟩
     let EmitStateInv (mK : Mem 64) : Prop :=
       ∃ sK : FullState,
         sK.LengthsOk c ∧ FullWitnessInv c F0 F_cur sK.core ∧
+        (∀ l < 2 * sK.core.cur_vars, ∀ i < fullWatchSize sK l,
+          (sK.core.wstk[fullWatchOff sK l + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) ∧
         sK.core.cur_vars = s.core.cur_vars ∧ sK.core.cur_level = s.core.cur_level ∧
         sK.core.dense_mode = s.core.dense_mode ∧ sK.core.arena = s.core.arena ∧
         sK.core.arena_len = s.core.arena_len ∧ sK.core.vals = s.core.vals ∧
@@ -512,30 +546,27 @@ theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         sK.core.d_cur = s.core.d_cur ∧ sK.core.d_val = s.core.d_val ∧
         sK.core.frame_trail = s.core.frame_trail ∧ sK.core.frame_dec = s.core.frame_dec ∧
         sK.core.trail_end = s.core.trail_end ∧ sK.core.propagated = s.core.propagated ∧
-        sK.core.probing = s.core.probing ∧
-        sK.scratch.extend_len = s.scratch.extend_len ∧
-        sK.scratch.walk_vals = s.scratch.walk_vals ∧
-        sK.scratch.walk_best = s.scratch.walk_best ∧
+        sK.core.probing = s.core.probing ∧ sK.scratch.extend_len = s.scratch.extend_len ∧
+        sK.scratch.walk_vals = s.scratch.walk_vals ∧ sK.scratch.walk_best = s.scratch.walk_best ∧
         sK.scratch.last_learned = s.scratch.last_learned ∧
-        sK.scratch.scratch_buf = s.scratch.scratch_buf ∧
-        sK.core.lit_mark = s.core.lit_mark ∧ sK.core.mrk = s.core.mrk ∧
-        (FullMem c sK ⋆ R) mK
+          sK.scratch.scratch_buf = s.scratch.scratch_buf ∧
+        sK.core.lit_mark = s.core.lit_mark ∧ sK.core.mrk = s.core.mrk ∧ (FullMem c sK ⋆ R) mK
     refine wp_join_group (ts := [i64]) (fun _ mB => EmitStateInv mB)
-      (fun _ _ mB ⟨sK, hlenK, hwK, hcvK, hclK, hdmK, harK, halK, hvalK, hlvlK, hflK, hfuK,
+      (fun _ _ mB ⟨sK, hlenK, hwK, hbinK, hcvK, hclK, hdmK, harK, halK, hvalK, hlvlK, hflK, hfuK,
           hincK, hdcK, hdvK, hftK, hfdK, hteK, hprK, hprbK, helK, hwvK, hwbK, hllK,
           _hsbK, hlmkK, hmrkK, hmK⟩ => by
         have hlmK : FullLitMarksClear c sK :=
-          ⟨by simpa only [FullMrkZero, hmrkK] using hlm.1,
-            fun l hl => by rw [hlmkK]; exact hlm.2 l hl⟩
+          ⟨by simpa only [FullMrkZero, hmrkK] using hlm.1, fun l hl => by
+              rw [hlmkK]; exact hlm.2 l hl⟩
         have hndK : FullArenaVarsNodup sK := by
           simpa [FullArenaVarsNodup, fullArenaClauseRefs, fullArenaClauseRefsCore,
             fullArenaClauseGarb, fullArenaClauseGarbCore, fullArenaHdrCore, fullArenaClauseLits,
             fullArenaClauseLitsCore, fullArenaClauseSizeCore, harK, halK] using hnd
         have hextK : FullExtScratchOk c sK :=
-          FullExtScratchOk.of_pres hext ⟨hllK, by omega⟩
-            fun r hr => by
-              simpa [fullArenaClauseRefs, fullArenaClauseRefsCore, harK, halK] using hr
-        exact hExit sK mB hlenK hwK hlmK hndK hextK
+          FullExtScratchOk.of_pres hext ⟨hllK, by omega⟩ fun r hr => by
+            simpa [fullArenaClauseRefs, fullArenaClauseRefsCore, harK, halK] using hr
+        exact hExit sK mB hlenK hwK hlmK hndK hextK (fun l hl =>
+          watchLargePairs_nil_of_all_bin (hbinK l hl))
           hcvK hclK hdmK harK halK hvalK hlvlK hflK hfuK hincK hdcK hdvK hftK hfdK hteK hprK hprbK
           helK hwvK hwbK hllK hmK)
       (fun Jbrk hJbrk => ?_)
@@ -544,7 +575,7 @@ theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (fun (k, ()) _ => nb.toNat - k.toNat)
       (fun Jk hLoopK => by
         c0_hsteps_nogrp
-        refine hLoopK (0#64, ()) _ ⟨Nat.zero_le _, s0, hlen0, hw0, rfl, rfl, rfl, rfl, rfl,
+        refine hLoopK (0#64, ()) _ ⟨Nat.zero_le _, s0, hlen0, hw0, hbin0, rfl, rfl, rfl, rfl, rfl,
           rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
           rfl, ?_⟩
         let wstk0_c0 := s.core.wstk.set (BitVec.setWidth 64 0#32).toNat 0#32
@@ -552,7 +583,7 @@ theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           { s with core := { s.core with wvec := wvecL, wstk := wstk0_c0,
                                          wlen := (1#64).toNat, wusable := 0#64, num_binary := nb } }
         change (FullMem c s0_c0 ⋆ R) _ at *; exact (by assumption))
-      (fun Jk ⟨k, ⟨⟩⟩ mK ⟨hk_le, sK, hlenK, hwK, hcvK, hclK, hdmK, harK, halK, hvalK, hlvlK,
+      (fun Jk ⟨k, ⟨⟩⟩ mK ⟨hk_le, sK, hlenK, hwK, hbinK, hcvK, hclK, hdmK, harK, halK, hvalK, hlvlK,
           hflK, hfuK, hincK, hdcK, hdvK, hftK, hfdK, hteK, hprK, hprbK, helK, hwvK, hwbK, hllK,
           hsbK, hlmkK, hmrkK, hmK⟩ hLoopK => ?_)
     c0_hsplit
@@ -573,102 +604,99 @@ theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       have hk0_gen : (k <<< OfNat.ofNat 1).toNat = 2 * k.toNat := by
         rw [show (k <<< OfNat.ofNat 1) = k <<< 1#64 from rfl, hk0]
       have hk1_gen : (k <<< OfNat.ofNat 1 + (1 : BitVec 64)).toNat = 2 * k.toNat + 1 := by
-        rw [show (k <<< OfNat.ofNat 1) = k <<< 1#64 from rfl,
-          show (1 : BitVec 64) = 1#64 from rfl, hk1]
-      have hsc_get : ∀ (sX : FullState) (hsX : sX.scratch.scratch_buf = s.scratch.scratch_buf)
-          (idx mIdx : Nat) (hEq : idx = mIdx) (hBd : idx < sX.scratch.scratch_buf.length),
+        rw [show (k <<< OfNat.ofNat 1) = k <<< 1#64 from rfl, show (1 : BitVec 64) = 1#64 from rfl,
+          hk1]
+      have hsc_get : ∀ (sX : FullState) (_ : sX.scratch.scratch_buf = s.scratch.scratch_buf)
+          (idx mIdx : Nat) (_ : idx = mIdx) (hBd : idx < sX.scratch.scratch_buf.length),
           sX.scratch.scratch_buf[idx]'hBd = s.scratch.scratch_buf[mIdx]?.getD 0#32 := by
         intro sX hsX idx mIdx hEq hBd
         have hBd' : mIdx < s.scratch.scratch_buf.length := by rw [← hsX, ← hEq]; exact hBd
-        rw [List.getElem?_eq_getElem hBd', Option.getD_some]
-        apply Option.some.inj
+        rw [List.getElem?_eq_getElem hBd', Option.getD_some]; apply Option.some.inj
         rw [← List.getElem?_eq_getElem hBd, ← List.getElem?_eq_getElem hBd', hsX, hEq]
-      have ha_k : ∀ (hBd : (k <<< OfNat.ofNat 1).toNat < sK.scratch.scratch_buf.length),
-          sK.scratch.scratch_buf[(k <<< OfNat.ofNat 1).toNat]'hBd =
-          s.scratch.scratch_buf[2 * k.toNat]?.getD 0#32 :=
-        fun hBd => hsc_get sK hsbK _ _ hk0_gen hBd
-      have hb_k : ∀ (hBd : (k <<< OfNat.ofNat 1 + (1 : BitVec 64)).toNat <
-          sK.scratch.scratch_buf.length),
-          sK.scratch.scratch_buf[(k <<< OfNat.ofNat 1 + (1 : BitVec 64)).toNat]'hBd =
-          s.scratch.scratch_buf[2 * k.toNat + 1]?.getD 0#32 :=
-        fun hBd => hsc_get sK hsbK _ _ hk1_gen hBd
+      have ha_k : ∀ hBd, sK.scratch.scratch_buf[(k <<< OfNat.ofNat 1).toNat]'hBd =
+          s.scratch.scratch_buf[2 * k.toNat]?.getD 0#32 := fun hBd =>
+            hsc_get sK hsbK _ _ hk0_gen hBd
+      have hb_k : ∀ hBd, sK.scratch.scratch_buf[(k <<< OfNat.ofNat 1 + (1 : BitVec 64)).toNat]'hBd =
+          s.scratch.scratch_buf[2 * k.toNat + 1]?.getD 0#32 := fun hBd =>
+            hsc_get sK hsbK _ _ hk1_gen hBd
       have hkn : (k + 1#64).toNat = k.toNat + 1 := by bv_omega
       have hpent_sw : (cnfOfClauses F_cur).EntailsClause (cnfClause
           [(s.scratch.scratch_buf[2 * k.toNat + 1]?.getD 0#32).toNat,
            (s.scratch.scratch_buf[2 * k.toNat]?.getD 0#32).toNat]) := by
-        rw [CNF.entails_clause_def] at hpent ⊢
-        intro α hα
-        have h1 := hpent α hα
-        rw [clause_sat_cnfClause_iff] at h1 ⊢
-        obtain ⟨lit, hlit, hs⟩ := h1
+        rw [CNF.entails_clause_def] at hpent ⊢; intro α hα
+        obtain ⟨lit, hlit, hs⟩ := (clause_sat_cnfClause_iff α _).mp (hpent α hα)
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hlit
-        exact ⟨lit, by rcases hlit with rfl | rfl <;> simp, hs⟩
+        exact (clause_sat_cnfClause_iff α _).mpr ⟨lit, by rcases hlit with rfl | rfl <;> simp, hs⟩
       c0_hsteps_nogrp
-      refine s13_bin_roundtrip_call_push hPush hlenK hwK
-        (by rw [ha_k, hcvK]; exact hpa)
-        (by rw [hb_k, hcvK]; exact hpb)
-        (by rw [hb_k]; omega)
-        (by rw [ha_k, hb_k]; exact hpent) hmK ?_
-      intro ok1 sK1 mK1 hlenK1 hwK1 hcvK1 hclK1 hdmK1 harK1 halK1 hvalK1 hlvlK1 hflK1 hfuK1
+      refine s13_bin_roundtrip_call_push hPush hlenK hwK hbinK
+        (by rw [ha_k, hcvK]; exact hpa) (by rw [hb_k, hcvK]; exact hpb)
+        (by rw [hb_k]; omega) (by rw [ha_k, hb_k]; exact hpent) hmK ?_
+      intro ok1 sK1 mK1 hlenK1 hwK1 hbinK1 hcvK1 hclK1 hdmK1 harK1 halK1 hvalK1 hlvlK1 hflK1 hfuK1
         hincK1 hdcK1 hdvK1 hftK1 hfdK1 hteK1 hprK1 hprbK1 helK1 hwvK1 hwbK1 hllK1 hsbK1 hlmkK1
         hmrkK1 hmK1
       c0_hsplit
       · c0_hsteps_nogrp
-        refine s13_bin_roundtrip_call_push hPush hlenK1 hwK1
-          (by rw [hb_k, hcvK1, hcvK]; exact hpb)
-          (by rw [ha_k, hcvK1, hcvK]; exact hpa)
-          (by rw [ha_k]; omega)
-          (by rw [ha_k, hb_k]; exact hpent_sw)
-          hmK1 ?_
-        intro ok2 sK2 mK2 hlenK2 hwK2 hcvK2 hclK2 hdmK2 harK2 halK2 hvalK2 hlvlK2 hflK2 hfuK2
+        refine s13_bin_roundtrip_call_push hPush hlenK1 hwK1 hbinK1
+          (by rw [hb_k, hcvK1, hcvK]; exact hpb) (by rw [ha_k, hcvK1, hcvK]; exact hpa)
+          (by rw [ha_k]; omega) (by rw [ha_k, hb_k]; exact hpent_sw) hmK1 ?_
+        intro ok2 sK2 mK2 hlenK2 hwK2 hbinK2 hcvK2 hclK2 hdmK2 harK2 halK2 hvalK2 hlvlK2 hflK2 hfuK2
           hincK2 hdcK2 hdvK2 hftK2 hfdK2 hteK2 hprK2 hprbK2 helK2 hwvK2 hwbK2 hllK2 hsbK2 hlmkK2
           hmrkK2 hmK2
         c0_hsplit
         · c0_hsteps_nogrp
           exact hLoopK (k + 1#64, ()) mK2 (by dsimp only; omega)
-            ⟨by omega, sK2, hlenK2, hwK2,
+            ⟨by omega, sK2, hlenK2, hwK2, hbinK2,
              hcvK2.trans (hcvK1.trans hcvK), hclK2.trans (hclK1.trans hclK),
-             hdmK2.trans (hdmK1.trans hdmK), harK2.trans (harK1.trans harK),
-             halK2.trans (halK1.trans halK), hvalK2.trans (hvalK1.trans hvalK),
+               hdmK2.trans (hdmK1.trans hdmK),
+             harK2.trans (harK1.trans harK), halK2.trans (halK1.trans halK),
+               hvalK2.trans (hvalK1.trans hvalK),
              hlvlK2.trans (hlvlK1.trans hlvlK), hflK2.trans (hflK1.trans hflK),
-             hfuK2.trans (hfuK1.trans hfuK), hincK2.trans (hincK1.trans hincK),
-             hdcK2.trans (hdcK1.trans hdcK), hdvK2.trans (hdvK1.trans hdvK),
+               hfuK2.trans (hfuK1.trans hfuK),
+             hincK2.trans (hincK1.trans hincK), hdcK2.trans (hdcK1.trans hdcK),
+               hdvK2.trans (hdvK1.trans hdvK),
              hftK2.trans (hftK1.trans hftK), hfdK2.trans (hfdK1.trans hfdK),
-             hteK2.trans (hteK1.trans hteK), hprK2.trans (hprK1.trans hprK),
-             hprbK2.trans (hprbK1.trans hprbK), helK2.trans (helK1.trans helK),
+               hteK2.trans (hteK1.trans hteK),
+             hprK2.trans (hprK1.trans hprK), hprbK2.trans (hprbK1.trans hprbK),
+               helK2.trans (helK1.trans helK),
              hwvK2.trans (hwvK1.trans hwvK), hwbK2.trans (hwbK1.trans hwbK),
-             hllK2.trans (hllK1.trans hllK), hsbK2.trans (hsbK1.trans hsbK),
-             hlmkK2.trans (hlmkK1.trans hlmkK), hmrkK2.trans (hmrkK1.trans hmrkK), hmK2⟩
+               hllK2.trans (hllK1.trans hllK),
+             hsbK2.trans (hsbK1.trans hsbK), hlmkK2.trans (hlmkK1.trans hlmkK),
+               hmrkK2.trans (hmrkK1.trans hmrkK), hmK2⟩
         · c0_hsteps_nogrp
           obtain ⟨hlenO, hwO⟩ := s13_fullState_set_oom hlenK2 hwK2 1#64
           exact hJbrk (k, ()) _
-            ⟨{ sK2 with core := { sK2.core with oom := 1#64 } }, hlenO, hwO,
+            ⟨{ sK2 with core := { sK2.core with oom := 1#64 } }, hlenO, hwO, hbinK2,
              hcvK2.trans (hcvK1.trans hcvK), hclK2.trans (hclK1.trans hclK),
-             hdmK2.trans (hdmK1.trans hdmK), harK2.trans (harK1.trans harK),
-             halK2.trans (halK1.trans halK), hvalK2.trans (hvalK1.trans hvalK),
+               hdmK2.trans (hdmK1.trans hdmK),
+             harK2.trans (harK1.trans harK), halK2.trans (halK1.trans halK),
+               hvalK2.trans (hvalK1.trans hvalK),
              hlvlK2.trans (hlvlK1.trans hlvlK), hflK2.trans (hflK1.trans hflK),
-             hfuK2.trans (hfuK1.trans hfuK), hincK2.trans (hincK1.trans hincK),
-             hdcK2.trans (hdcK1.trans hdcK), hdvK2.trans (hdvK1.trans hdvK),
+               hfuK2.trans (hfuK1.trans hfuK),
+             hincK2.trans (hincK1.trans hincK), hdcK2.trans (hdcK1.trans hdcK),
+               hdvK2.trans (hdvK1.trans hdvK),
              hftK2.trans (hftK1.trans hftK), hfdK2.trans (hfdK1.trans hfdK),
-             hteK2.trans (hteK1.trans hteK), hprK2.trans (hprK1.trans hprK),
-             hprbK2.trans (hprbK1.trans hprbK), helK2.trans (helK1.trans helK),
+               hteK2.trans (hteK1.trans hteK),
+             hprK2.trans (hprK1.trans hprK), hprbK2.trans (hprbK1.trans hprbK),
+               helK2.trans (helK1.trans helK),
              hwvK2.trans (hwvK1.trans hwvK), hwbK2.trans (hwbK1.trans hwbK),
-             hllK2.trans (hllK1.trans hllK), hsbK2.trans (hsbK1.trans hsbK),
-             hlmkK2.trans (hlmkK1.trans hlmkK), hmrkK2.trans (hmrkK1.trans hmrkK), by assumption⟩
+               hllK2.trans (hllK1.trans hllK),
+             hsbK2.trans (hsbK1.trans hsbK), hlmkK2.trans (hlmkK1.trans hlmkK),
+               hmrkK2.trans (hmrkK1.trans hmrkK), by assumption⟩
       · c0_hsteps_nogrp
         obtain ⟨hlenO, hwO⟩ := s13_fullState_set_oom hlenK1 hwK1 1#64
         exact hJbrk (k, ()) _
-          ⟨{ sK1 with core := { sK1.core with oom := 1#64 } }, hlenO, hwO,
-           hcvK1.trans hcvK, hclK1.trans hclK, hdmK1.trans hdmK, harK1.trans harK,
-           halK1.trans halK, hvalK1.trans hvalK, hlvlK1.trans hlvlK, hflK1.trans hflK,
-           hfuK1.trans hfuK, hincK1.trans hincK, hdcK1.trans hdcK, hdvK1.trans hdvK,
-           hftK1.trans hftK, hfdK1.trans hfdK, hteK1.trans hteK, hprK1.trans hprK,
-           hprbK1.trans hprbK, helK1.trans helK, hwvK1.trans hwvK, hwbK1.trans hwbK,
-           hllK1.trans hllK, hsbK1.trans hsbK, hlmkK1.trans hlmkK, hmrkK1.trans hmrkK,
-           by assumption⟩
+          ⟨{ sK1 with core := { sK1.core with oom := 1#64 } }, hlenO, hwO, hbinK1,
+           hcvK1.trans hcvK, hclK1.trans hclK, hdmK1.trans hdmK, harK1.trans harK, halK1.trans halK,
+           hvalK1.trans hvalK, hlvlK1.trans hlvlK, hflK1.trans hflK, hfuK1.trans hfuK,
+             hincK1.trans hincK,
+           hdcK1.trans hdcK, hdvK1.trans hdvK, hftK1.trans hftK, hfdK1.trans hfdK, hteK1.trans hteK,
+           hprK1.trans hprK, hprbK1.trans hprbK, helK1.trans helK, hwvK1.trans hwvK,
+             hwbK1.trans hwbK,
+           hllK1.trans hllK, hsbK1.trans hsbK, hlmkK1.trans hlmkK, hmrkK1.trans hmrkK, by
+             assumption⟩
     · c0_hsteps_nogrp
       exact hJbrk (k, ()) mK
-        ⟨sK, hlenK, hwK, hcvK, hclK, hdmK, harK, halK, hvalK, hlvlK, hflK, hfuK, hincK, hdcK,
+        ⟨sK, hlenK, hwK, hbinK, hcvK, hclK, hdmK, harK, halK, hvalK, hlvlK, hflK, hfuK, hincK, hdcK,
          hdvK, hftK, hfdK, hteK, hprK, hprbK, helK, hwvK, hwbK, hllK, hsbK, hlmkK, hmrkK, hmK⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Forward

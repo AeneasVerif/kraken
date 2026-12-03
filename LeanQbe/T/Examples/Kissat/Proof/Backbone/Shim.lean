@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_propagate
 import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
 import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_round
 import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_binary_clauses_backbone
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.FramedDeps
@@ -63,6 +64,7 @@ open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat
+open LeanQbe.T.Examples.Kissat.Proofs.Dense (denseWatchLargeOk_congr)
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -119,7 +121,8 @@ private theorem cwi_congr_of_hin {F0 : CNF Nat} {F_cur : List (List Nat)}
     reason_inv := fun idx hidx hne => by
       rw [hr, hl, ht, har] at *; exact hw.reason_inv idx hidx hne
     reason_lit_mem := fun idx hidx hne => by
-      rw [hr, ht, har] at *; exact hw.reason_lit_mem idx hidx hne }
+      rw [hr, ht, har] at *; exact hw.reason_lit_mem idx hidx hne
+    srch_ok := har ▸ hw.srch_ok }
 
 private theorem bbWatchSlice_of_dense {F_cur : List (List Nat)} {cur_vars alen : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
@@ -773,7 +776,7 @@ private theorem round_legacy_shim (Γ : Env)
       hh'_eq ▸ hdb0.cur_vars_le, hh'_eq ▸ hdb0.arena_len_le, hh'_eq ▸ hdb0.wlen_le,
       hh'_eq ▸ hdb0.trail_end_le, hh'_eq ▸ hdb0.propagated_le⟩
   obtain ⟨s_ex, s', _, _, hs_ex, hhdr', hlen', hext', hin, hout, hcv', hal', hwl', hte', _, _, _,
-      hcl', _, hfuel', hdm', hinc', _, _, _, _, hm_rec⟩ :=
+      hcl', _, hfuel', hdm', hinc', hoom', _, _, _, hm_rec⟩ :=
     reconstruct_dense bbRoundArrs_nodup (by decide) hdb' hpost.hdr_ok.arrs_ok hm'
   subst s_ex
   have hcv_eq : h'.cur_vars = (toFullHdr c s0).cur_vars := by rw [hh'_eq]; rfl
@@ -783,6 +786,7 @@ private theorem round_legacy_shim (Γ : Env)
   have hal_eq : h'.arena_len = (toFullHdr c s0).arena_len := by rw [hh'_eq]; rfl
   have hwl_eq : h'.wlen = (toFullHdr c s0).wlen := by rw [hh'_eq]; rfl
   have hdm_eq : h'.dense_mode = (toFullHdr c s0).dense_mode := by rw [hh'_eq]; rfl
+  have hoom_eq : h'.oom = (toFullHdr c s0).oom := by rw [hh'_eq]; rfl
   have hfuel_eq' : s'.core.fuel = s0.core.fuel := by
     rw [hfuel', hh'_eq]; dsimp only [toFullHdr]; rfl
   have hcl'_0 : s'.core.cur_level = 0 := by rw [hcl', hcl'_bv]; rfl
@@ -805,8 +809,16 @@ private theorem round_legacy_shim (Γ : Env)
       change (toArrVals s').watch_stk = vs'.watch_stk at h1; rw [h1]; exact hpost.watch_stk_eq
   have hfd' : FrameDecOk (toFullHdr c s') s'.core.frame_dec := by
     rw [hhdr']; intro L hL1 hL2; rw [hcl'_bv] at hL2; simp only [BitVec.toNat_zero] at hL2; omega
+  have hwat' : DenseWatchLargeOk (toFullHdr c s') (toArrVals s') := by
+    have hw0 := denseWatchLargeOk_of_legacy hsp0.1 hsp0.2.1.bcp_ok
+    rw [hhdr']
+    exact denseWatchLargeOk_congr hw0 hdm_eq hcv_eq hal_eq hoom_eq
+      (hout .arena (by decide))
+      ((hin .watch_vec (by decide)).trans hpost.watch_vec_eq)
+      ((hin .watch_stk (by decide)).trans hpost.watch_stk_eq)
   have hfw' : FullWitnessInv c F0 F_cur s'.core :=
-    coreWitnessInv_to_legacy hlen' (by rw [hhdr', hcl'_0, hcl'_bv]; rfl) hfd' (hhdr'.symm ▸ hcw')
+    coreWitnessInv_to_legacy hlen' (by rw [hhdr', hcl'_0, hcl'_bv]; rfl) hfd'
+      (hhdr'.symm ▸ hcw') hwat'
   have hsp' : FullSparseInvW c F0 F_cur s' := by
     refine ⟨hlen', hfw', ⟨fun v hv => ?_, fun l hl => ?_⟩, ?_, ⟨fun i hi => ?_, hext'⟩, ?_⟩
     · have h1 := hin .mark (by decide); change s'.core.mrk = vs'.mark at h1
@@ -901,7 +913,7 @@ private theorem bbTop_reconstruct_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : 
     (hsex : bbTopExPred c s_ex h) (hhdr : toFullHdr c s = h) (hlen : s.LengthsOk c)
     (hin : ∀ a ∈ bbTopArrs, (toArrVals s).get a = vs.get a)
     (hout : ∀ a ∉ bbTopArrs, (toArrVals s).get a = (toArrVals s_ex).get a)
-    (hcw : CoreWitnessInv F0 F_cur h vs)
+    (hcw : CoreWitnessInv F0 F_cur h vs) (hwat : DenseWatchLargeOk h vs)
     (hand : ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
     (hdm : h.dense_mode = 0#64) (hcl : s.core.cur_level = h.cur_level.toNat)
@@ -909,10 +921,14 @@ private theorem bbTop_reconstruct_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : 
     FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧ FullLastLearnedWf s ∧
     s.core.dense_mode = 0#64 ∧ (∀ l < 2 * c.max_vars, s.core.lit_mark[l]?.getD 0#8 = 0#8) := by
   have hcw_s := cwi_congr_topArrs hcw hin
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s) (toArrVals s) := by
+    rw [hhdr]
+    exact denseWatchLargeOk_congr hwat rfl rfl rfl rfl (hin .arena (by decide))
+      (hin .watch_vec (by decide)) (hin .watch_stk (by decide))
   have hfd_s : FrameDecOk (toFullHdr c s) s.core.frame_dec := by
     have h1 : s.core.frame_dec = s_ex.core.frame_dec := hout .frame_dec (by decide)
     rw [hhdr, h1]; exact hsex.2
-  have hfw_s := coreWitnessInv_to_legacy hlen (by rw [hhdr, hcl]) hfd_s (hhdr.symm ▸ hcw_s)
+  have hfw_s := coreWitnessInv_to_legacy hlen (by rw [hhdr, hcl]) hfd_s (hhdr.symm ▸ hcw_s) hwat_s
   refine ⟨hfw_s, ?_, ?_, ?_, ?_⟩
   · have har : s.core.arena = vs.arena := hin .arena (by decide)
     exact arenaVarsNodup_to_legacy (by rw [hal, har]; exact hand)
@@ -930,7 +946,7 @@ private theorem bbTop_reconstruct_fullSparse {c : FullCfg} {F0 : CNF Nat} {F_cur
     (hext : s.scratch.extend_len ≤ c.extend_cap)
     (hin : ∀ a ∈ bbTopArrs, (toArrVals s).get a = vs.get a)
     (hout : ∀ a ∉ bbTopArrs, (toArrVals s).get a = (toArrVals s_ex).get a)
-    (hcw : CoreWitnessInv F0 F_cur h vs)
+    (hcw : CoreWitnessInv F0 F_cur h vs) (hwat : DenseWatchLargeOk h vs)
     (hand : ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
     (hmz : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8)
@@ -938,7 +954,7 @@ private theorem bbTop_reconstruct_fullSparse {c : FullCfg} {F0 : CNF Nat} {F_cur
     (hal : s.core.arena_len = h.arena_len.toNat) : FullSparseInvW c F0 F_cur s := by
   have hcap := hdr_cap_toNat_eqs c s
   obtain ⟨hfw, hand_s, hll_s, hdm_s, hlm_s⟩ :=
-    bbTop_reconstruct_witness hsex hhdr hlen hin hout hcw hand hll hdm hcl hal
+    bbTop_reconstruct_witness hsex hhdr hlen hin hout hcw hwat hand hll hdm hcl hal
   refine ⟨hlen, hfw, ⟨fun v hv => ?_, hlm_s⟩, hand_s, ⟨hll_s, hext⟩, hdm_s⟩
   have h1 : s.core.mrk = vs.mark := hin .mark (by decide)
   rw [h1]; exact hmz v (hhdr ▸ hcap.1 ▸ hv)
@@ -963,14 +979,14 @@ private theorem adapt_bbTop_Backtrack {Γ : Env} {c : FullCfg}
     (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
     Γ.Has "kissat_backtrack" (bbTopBacktrackSpecWith (bbTopFrame c)) := by
   intro ⟨hp, target_lvl, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hdb, hal, hcw, htl0, hcl_ne, hdm, hand, hll, hm, hQ⟩
+    ⟨h, F0, F_cur, vs, R, hdb, hal, hcw, hwat, htl0, hcl_ne, hdm, hand, hll, hm, hQ⟩
   subst htl0
   obtain ⟨s_ex, s, rfl, _, hsex, hhdr, hlen, hext, hin, hout, hcv, _, _, hte, _, _, _,
       hcl, _, _, _, _, _, _, _, _, hm_rec⟩ :=
     reconstruct_dense bbTopArrs_nodup (by decide) hdb hal hm
   have hcur := hdr_cur_toNat_eqs c s hlen
   obtain ⟨hfw, _, _, _, hlm_s⟩ :=
-    bbTop_reconstruct_witness hsex hhdr hlen hin hout hcw hand hll hdm hcl
+    bbTop_reconstruct_witness hsex hhdr hlen hin hout hcw hwat hand hll hdm hcl
       (by rw [← hhdr]; exact hcur.2.1.symm)
   have hcl_lt64 : s.core.cur_level < 2 ^ 64 := by rw [hcl]; exact h.cur_level.isLt
   have hmax_pos : 0 < c.max_vars := by
@@ -999,7 +1015,9 @@ private theorem adapt_bbTop_Backtrack {Γ : Env} {c : FullCfg}
     rw [← hhdr]; exact bbTop_bbHdrFrame_of_states rfl rfl rfl rfl rfl rfl
   have hdb' := denseHdrBounds_of_legacy hlen'
   have hal_ed : ArrLensOk h' enterDenseArrs vs_ed := arrLensOk_of_legacy hlen' (by decide)
-  have hcw' := coreWitnessInv_of_legacy hlen' (hfw_t F0 F_cur hfw (Nat.zero_le _))
+  have hfw'_core := hfw_t F0 F_cur hfw (Nat.zero_le _)
+  have hcw' := coreWitnessInv_of_legacy hlen' hfw'_core
+  have hwat' := denseWatchLargeOk_of_legacy hlen' hfw'_core.bcp_ok
   have hopen := open_dense bbTopArrs_nodup (P_ex := bbTopExPred c) hlen' hext
     ⟨hlm_s, fun L hL1 hL2 => by
       rw [hcl_bv'] at hL2; simp only [BitVec.toNat_zero] at hL2; omega⟩ hm'
@@ -1011,7 +1029,7 @@ private theorem adapt_bbTop_Backtrack {Γ : Env} {c : FullCfg}
     | work_stk2 => exact hin .work_stk2 (by decide)
     | _ => rfl
   rw [hcongr] at hopen
-  refine hQ h' vs_ed m' hfr' hdb' hal_ed hcw' hcl_bv' (by rw [← hhdr]; rfl)
+  refine hQ h' vs_ed m' hfr' hdb' hal_ed hcw' hwat' hcl_bv' (by rw [← hhdr]; rfl)
     (by rw [← hhdr]; rfl) (by rw [← hhdr]; rfl) (by rw [← hhdr]; rfl) (by rw [← hhdr]; rfl)
     ?_ ?_ hopen
   · change s.core.arena = vs.arena; exact hin .arena (by decide)
@@ -1021,20 +1039,20 @@ private theorem adapt_bbTop_SearchProp {Γ : Env} {c : FullCfg}
     (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec) :
     Γ.Has "kissat_search_propagate" (bbTopSearchPropSpecWith (bbTopFrame c) BbLegacyExtRel) := by
   intro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, ext, vs, R, hm6g, hdb, hmc, hal, hcw, hand, hll, hcl0, hdm, hm, hQ⟩
+    ⟨h, F0, F_cur, ext, vs, R, hm6g, hdb, hmc, hal, hcw, hwat, hand, hll, hcl0, hdm, hm, hQ⟩
   obtain ⟨s_ex, s, rfl, _, hsex, hhdr, hlen, hext, hin, hout, hcv, _, _, hte, _, _, _,
       hcl, _, _, _, _, _, _, _, _, hm_rec⟩ :=
     reconstruct_denseM6 bbTopArrs_nodup (by decide) hdb hal hm
   have hcur := hdr_cur_toNat_eqs c s hlen
   obtain ⟨hfw, hand_s, _, hdm_s, hlm_s⟩ :=
-    bbTop_reconstruct_witness hsex hhdr hlen hin hout hcw hand hll hdm hcl
+    bbTop_reconstruct_witness hsex hhdr hlen hin hout hcw hwat hand hll hdm hcl
       (by rw [← hhdr]; exact hcur.2.1.symm)
   have hm6cfg : FullM6HdrCfgOk c := by
     change Src.fullM6ExtBytes ≤ c.hdr.toNat; exact hm6g.cfg
   have hm6ext : M6HdrExtOk ext := by
     change ext.length = Src.fullM6ExtWords; exact hm6g.len
   refine hProp (c.hdr, ()) m Q X
-    ⟨c, F0, F_cur, ext, s, R, rfl, hm6cfg, hm6ext, hlen, hfw, hdm_s, hm_rec,
+    ⟨c, F0, F_cur, ext, s, R, rfl, hm6cfg, hm6ext, hlen, hfw, hand_s, hdm_s, hm_rec,
       fun r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk'
         wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m'
         hext'_ok hext'_rel hlen' hfw' hte_ext hrsn_p haperm hpr' hred_eq hdl_eq hprob_eq hdel_eq
@@ -1060,6 +1078,7 @@ private theorem adapt_bbTop_SearchProp {Γ : Env} {c : FullCfg}
   have hdb' := denseHdrBounds_of_legacy hlen'
   have hal_ed : ArrLensOk h' enterDenseArrs vs_ed := arrLensOk_of_legacy hlen' (by decide)
   have hcw' := coreWitnessInv_of_legacy hlen' hfw'
+  have hwat' := denseWatchLargeOk_of_legacy hlen' hfw'.bcp_ok
   have hcur' := hdr_cur_toNat_eqs c s' hlen'
   have hand_s' : FullArenaVarsNodup s' := fun r hr hng => by
     have hr0 : r ∈ fullArenaClauseRefs s := by
@@ -1101,21 +1120,22 @@ private theorem adapt_bbTop_SearchProp {Γ : Env} {c : FullCfg}
   have hunsat : r = 1#64 → F0.Unsat := fun hr =>
     unsat_of_conflict_level0 hfw' hcl_s' (hr1 hr).2.2
   have hm6g' : M6Geom c.hdr ext' := ⟨hm6g.cfg, hext'_ok⟩
-  exact hQ r h' ext' vs_ed m' hm6g' hext'_rel hfr' hdb' hal_ed hcw' hand' hll' hcl_bv' hdm_bv'
-    (by rw [← hhdr]; rfl) (by rw [← hhdr]; dsimp only [h', toFullHdr, s']; exact hfuel_le)
+  exact hQ r h' ext' vs_ed m' hm6g' hext'_rel hfr' hdb' hal_ed hcw' hwat' hand' hll' hcl_bv'
+    hdm_bv' (by rw [← hhdr]; rfl)
+    (by rw [← hhdr]; dsimp only [h', toFullHdr, s']; exact hfuel_le)
     hr_cases hunsat hopen
 
 private theorem adapt_bbTop_PrioritizeBin {Γ : Env} {c : FullCfg}
     (hPrio : Γ.Has "kissat_prioritize_binaries" Watch.Spec.fullPrioritizeBinariesM6Spec) :
     Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinSpecWith (bbTopFrame c)) := by
   intro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hdb, hal, hcw, hand, hll, hmz, hcl0, hdm, hm, hQ⟩
+    ⟨h, F0, F_cur, vs, R, hdb, hal, hcw, hwat, hand, hll, hmz, hcl0, hdm, hm, hQ⟩
   obtain ⟨s_ex, s, rfl, _, hsex, hhdr, hlen, hext, hin, hout, hcv, _, _, hte, _, _, _,
       hcl, _, _, _, _, _, _, _, _, hm_rec⟩ :=
     reconstruct_dense bbTopArrs_nodup (by decide) hdb hal hm
   have hcur := hdr_cur_toNat_eqs c s hlen
-  have hsp := bbTop_reconstruct_fullSparse hsex hhdr hlen hext hin hout hcw hand hll hmz hdm hcl
-    (by rw [← hhdr]; exact hcur.2.1.symm)
+  have hsp := bbTop_reconstruct_fullSparse hsex hhdr hlen hext hin hout hcw hwat hand hll hmz
+    hdm hcl (by rw [← hhdr]; exact hcur.2.1.symm)
   refine hPrio (c.hdr, ()) m Q X ⟨c, F0, F_cur, s, R, rfl, hsp, hm_rec,
     fun ok wstk' scr' m' hsp' hm' => ?_⟩
   let s' : FullState :=
@@ -1135,6 +1155,10 @@ private theorem adapt_bbTop_PrioritizeBin {Γ : Env} {c : FullCfg}
     (hin .reason (by decide)).symm (hin .trail (by decide)).symm
     (hin .trail_pos (by decide)).symm (hin .frame_trail (by decide)).symm
     (hin .watch_vec (by decide)).symm rfl (hin .arena (by decide)).symm
+  have hwat'_vs : DenseWatchLargeOk h vs' := by
+    have h1 := denseWatchLargeOk_of_legacy hsp'.1 hsp'.2.1.bcp_ok; rw [hhdr'] at h1
+    exact denseWatchLargeOk_congr h1 rfl rfl rfl rfl (hin .arena (by decide)).symm
+      (hin .watch_vec (by decide)).symm rfl
   have hopen := open_dense bbTopArrs_nodup (P_ex := bbTopExPred c) hsp'.1 hsp'.2.2.2.2.1.2
     ⟨hsp'.2.2.1.2, fun L hL1 hL2 => by
       rw [hhdr', hcl0] at hL2; simp only [BitVec.toNat_zero] at hL2; omega⟩ hm'
@@ -1145,24 +1169,24 @@ private theorem adapt_bbTop_PrioritizeBin {Γ : Env} {c : FullCfg}
     | watch_stk | scratch_buf => rfl
     | _ => exact hin _ ha
   rw [hcongr] at hopen
-  exact hQ ok wstk' scr' m' hal_ed hcw'_vs hopen
+  exact hQ ok wstk' scr' m' hal_ed hcw'_vs hwat'_vs hopen
 
 private theorem adapt_bbTop_AssignUnit {Γ : Env} {c : FullCfg}
     (hAssign : Γ.Has "kissat_assign_unit" fullAddUnitSpec) :
     Γ.Has "kissat_assign_unit" (bbTopAssignUnitSpecWith (bbTopFrame c)) := by
   intro ⟨hp, lit, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hdb, hal, hcw, hand, hll, hcl0, hdm, hlit, hent, hm, hQ⟩
+    ⟨h, F0, F_cur, vs, R, hdb, hal, hcw, hwat, hand, hll, hcl0, hdm, hlit, hent, hm, hQ⟩
   obtain ⟨s_ex, s, rfl, _, hsex, hhdr, hlen, hext, hin, hout, hcv, _, _, hte, _, _, _,
       hcl, _, _, _, _, _, _, _, _, hm_rec⟩ :=
     reconstruct_dense bbTopArrs_nodup (by decide) hdb hal hm
   have hcur := hdr_cur_toNat_eqs c s hlen
   obtain ⟨hfw, _, _, hdm_s, hlm_s⟩ :=
-    bbTop_reconstruct_witness hsex hhdr hlen hin hout hcw hand hll hdm hcl
+    bbTop_reconstruct_witness hsex hhdr hlen hin hout hcw hwat hand hll hdm hcl
       (by rw [← hhdr]; exact hcur.2.1.symm)
-  refine hAssign (c.hdr, lit, ()) m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hfw,
-    fun _ => hent, hm_rec,
+  refine hAssign (c.hdr, lit, ()) m Q X ⟨c, F0, F_cur, s, R, rfl, hlen,
+    ⟨s.core.oom, fun _ => rfl, hfw⟩, fun _ => hent, hm_rec,
     fun ok vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass' unfl' inc' phases'
-      ta' ba' pt' pb' hp' ps' hl' qsi' qss' m' hlen' hfw' hcl0' hon_t hon_f hm' => ?_⟩
+      ta' ba' pt' pb' hp' ps' hl' qsi' qss' m' hlen' _ hfw_pres hcl0' hon_t hon_f hm' => ?_⟩
   let s' : FullState :=
     { core := { s.core with
         unassigned := unass', unflushed := unfl', trail_end := te', propagated := prop',
@@ -1181,7 +1205,9 @@ private theorem adapt_bbTop_AssignUnit {Γ : Env} {c : FullCfg}
     rw [← hhdr]; exact bbTop_bbHdrFrame_of_states rfl rfl rfl rfl rfl rfl
   have hdb' := denseHdrBounds_of_legacy hlen'
   have hal_ed : ArrLensOk h' enterDenseArrs vs_ed := arrLensOk_of_legacy hlen' (by decide)
+  have hfw' := hfw_pres hfw
   have hcw' := coreWitnessInv_of_legacy hlen' hfw'
+  have hwat' := denseWatchLargeOk_of_legacy hlen' hfw'.bcp_ok
   have hopen := open_dense bbTopArrs_nodup (P_ex := bbTopExPred c) hlen' hext
     ⟨hlm_s, fun L hL1 hL2 => by
       rw [hcl_bv'] at hL2; simp only [BitVec.toNat_zero] at hL2; omega⟩ hm'
@@ -1193,7 +1219,7 @@ private theorem adapt_bbTop_AssignUnit {Γ : Env} {c : FullCfg}
     | work_stk2 => exact hin .work_stk2 (by decide)
     | _ => rfl
   rw [hcongr] at hopen
-  refine hQ ok h' vs_ed m' hfr' hdb' hal_ed hcw' hcl_bv' hdm_bv' (by rw [← hhdr]; rfl)
+  refine hQ ok h' vs_ed m' hfr' hdb' hal_ed hcw' hwat' hcl_bv' hdm_bv' (by rw [← hhdr]; rfl)
     (by rw [← hhdr]; rfl) (by rw [← hhdr]; rfl) ?_ ?_
     (fun hok => (hon_t (by rw [hcv]; exact hlit) hok).1) hopen
   · change s.core.arena = vs.arena; exact hin .arena (by decide)
@@ -1208,7 +1234,7 @@ private theorem adapt_bbTop_Sched {Γ : Env} {c : FullCfg}
       hcl, _, _, _, _, _, _, _, _, hm_rec⟩ :=
     reconstruct_dense bbTopArrs_nodup (by decide) hwit.bounds hal hm
   have hcur := hdr_cur_toNat_eqs c s hlen
-  have hsp := bbTop_reconstruct_fullSparse hsex hhdr hlen hext hin hout hwit.witness
+  have hsp := bbTop_reconstruct_fullSparse hsex hhdr hlen hext hin hout hwit.witness hwit.watch_ok
     hwit.arena_nodup hwit.last_learned_wf hwit.mrk_zero hwit.dense_zero hcl
     (by rw [← hhdr]; exact hcur.2.1.symm)
   refine hSched (c.hdr, ()) m Q X ⟨c, F0, F_cur, s, R, rfl, hsp, hm_rec,
@@ -1248,7 +1274,7 @@ private theorem adapt_bbTop_Keep {Γ : Env} {c : FullCfg}
       hcl, _, _, _, _, _, _, _, _, hm_rec⟩ :=
     reconstruct_dense bbTopArrs_nodup (by decide) hwit.bounds hal hm
   have hcur := hdr_cur_toNat_eqs c s hlen
-  have hsp := bbTop_reconstruct_fullSparse hsex hhdr hlen hext hin hout hwit.witness
+  have hsp := bbTop_reconstruct_fullSparse hsex hhdr hlen hext hin hout hwit.witness hwit.watch_ok
     hwit.arena_nodup hwit.last_learned_wf hwit.mrk_zero hwit.dense_zero hcl
     (by rw [← hhdr]; exact hcur.2.1.symm)
   have hws1_eq : s.scratch.work_stk1 = vs.work_stk1 := hin .work_stk1 (by decide)
@@ -1278,14 +1304,14 @@ private theorem adapt_bbTop_Round {Γ : Env} {c : FullCfg}
     (hRound : Γ.Has "kissat_backbone_round" fullBackboneRoundM6Spec) :
     Γ.Has "kissat_backbone_round" (bbTopRoundSpecWith (bbTopFrame c) BbLegacyHFr) := by
   intro ⟨hp, cand_n, stop_early, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h, vs, R, hpre, hdb, hal, hcw, hand, hll, hdm, hm, hQ⟩
+    ⟨F0, F_cur, h, vs, R, hpre, hdb, hal, hcw, hwat, hand, hll, hdm, hm, hQ⟩
   obtain ⟨s_ex, s, rfl, _, hsex, hhdr, hlen, hext, hin, hout, hcv, _, _, hte, _, _, _,
       hcl, _, _, _, _, _, _, _, _, hm_rec⟩ :=
     reconstruct_dense bbTopArrs_nodup (by decide) hdb hal hm
   have hcur := hdr_cur_toNat_eqs c s hlen
   have hmz : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8 := hpre.mrk_zero
-  have hsp := bbTop_reconstruct_fullSparse hsex hhdr hlen hext hin hout hcw hand hll hmz hdm hcl
-    (by rw [← hhdr]; exact hcur.2.1.symm)
+  have hsp := bbTop_reconstruct_fullSparse hsex hhdr hlen hext hin hout hcw hwat hand hll hmz
+    hdm hcl (by rw [← hhdr]; exact hcur.2.1.symm)
   have hcl_s : s.core.cur_level = 0 := by rw [hcl, hpre.cur_level_zero]; rfl
   have hws1_eq : s.scratch.work_stk1 = vs.work_stk1 := hin .work_stk1 (by decide)
   refine hRound (c.hdr, cand_n, stop_early, ()) m Q X ⟨c, F0, F_cur, s, R, rfl, hsp, hcl_s,
@@ -1301,6 +1327,7 @@ private theorem adapt_bbTop_Round {Γ : Env} {c : FullCfg}
     { hdr_fr := hfr', bounds := denseHdrBounds_of_legacy hsp'.1
       arrs_ok := arrLensOk_of_legacy hsp'.1 (by decide)
       witness := coreWitnessInv_of_legacy hsp'.1 hsp'.2.1
+      watch_ok := denseWatchLargeOk_of_legacy hsp'.1 hsp'.2.1.bcp_ok
       mrk_zero := fun v hv => hsp'.2.2.1.1 v (hcap'.1 ▸ hv)
       arena_nodup := by rw [hcur'.2.1]; exact arenaVarsNodup_of_legacy hsp'.2.2.2.1
       last_learned_wf := by rw [hcur'.2.1]; exact lastLearnedWf_of_legacy hsp'.2.2.2.2.1.1
@@ -1395,12 +1422,12 @@ private theorem adapt_bbTop_Wm4Set {Γ : Env} {c : FullCfg}
   have heq_hdr : h'.cur_level = h.cur_level ∧ h'.trail_end = h.trail_end ∧
       h'.propagated = h.propagated ∧ h'.arena_len = h.arena_len ∧ h'.wlen = h.wlen ∧
       h'.dense_mode = h.dense_mode ∧ h'.inconsistent = h.inconsistent ∧ h'.fuel = h.fuel ∧
-      h'.probing = h.probing := by
+      h'.probing = h.probing ∧ h'.oom = h.oom := by
     rw [← hhdr]; dsimp only [h', toFullHdr]; rw [hs_core]
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact hQ h' ext' vs_ed m' ⟨hm6g.cfg, hext'_ok⟩ hext'_rel hfr' hdb' hal' heq_hdr.1 heq_hdr.2.1
     heq_hdr.2.2.1 heq_hdr.2.2.2.1 heq_hdr.2.2.2.2.1 heq_hdr.2.2.2.2.2.1 heq_hdr.2.2.2.2.2.2.1
-    heq_hdr.2.2.2.2.2.2.2.1 heq_hdr.2.2.2.2.2.2.2.2 hopen
+    heq_hdr.2.2.2.2.2.2.2.1 heq_hdr.2.2.2.2.2.2.2.2.1 heq_hdr.2.2.2.2.2.2.2.2.2 hopen
 
 private theorem top_legacy_shim (Γ : Env) (hDeps : Γ.Sat Proof.Backbone.Spec.deps)
     (hSched : Γ.Has "kissat_schedule_backbone_candidates" fullBackboneSchedM6Spec)
@@ -1423,6 +1450,7 @@ private theorem top_legacy_shim (Γ : Env) (hDeps : Γ.Sat Proof.Backbone.Spec.d
   have hok0 : BbTopOk c.hdr (toFullHdr c s0) F0 ext (toArrVals s0) :=
     { m6_geom := hm6g0, bounds := hdb0, m6_caps := hm6c0,
       arrs_ok := hal0, witness := ⟨F_cur0, hcw0⟩,
+      watch_ok := denseWatchLargeOk_of_legacy hlen0 hfw0.bcp_ok,
       mrk_zero := fun v hv => hmrk0 v (hcap0.1 ▸ hv),
       arena_nodup := by rw [hcur0.2.1]; exact arenaVarsNodup_of_legacy hand0,
       last_learned_wf := by rw [hcur0.2.1]; exact lastLearnedWf_of_legacy hll0,
@@ -1455,8 +1483,8 @@ private theorem top_legacy_shim (Γ : Env) (hDeps : Γ.Sat Proof.Backbone.Spec.d
   obtain ⟨F_cur', hcw'⟩ := hpost.top_ok.witness
   have hcur' := hdr_cur_toNat_eqs c s' hlen'
   have hsp' := bbTop_reconstruct_fullSparse hsex' hhdr' hlen' hext' hin' hout' hcw'
-    hpost.top_ok.arena_nodup hpost.top_ok.last_learned_wf hpost.top_ok.mrk_zero
-    hpost.top_ok.dense_zero hcl' (by rw [← hhdr']; exact hcur'.2.1.symm)
+    hpost.top_ok.watch_ok hpost.top_ok.arena_nodup hpost.top_ok.last_learned_wf
+    hpost.top_ok.mrk_zero hpost.top_ok.dense_zero hcl' (by rw [← hhdr']; exact hcur'.2.1.symm)
   have hsp_fin : FullSparseInv c F0 s' :=
     ⟨⟨hsp'.1, F_cur', hsp'.2.1⟩, hsp'.2.2.1, hsp'.2.2.2.1, hsp'.2.2.2.2.1, hsp'.2.2.2.2.2⟩
   have hcl'_0 : s'.core.cur_level = 0 := by rw [hcl', hpost.cur_level_zero]; rfl

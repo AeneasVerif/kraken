@@ -658,7 +658,7 @@ public theorem fl_post_bump_clear_otfs {F0 : CNF Nat} {F_cur : List (List Nat)} 
     FailedLitLengthsOk h_c vs_c ∧ FailedLitOtfsCoreInvW F0 F_cur h_c vs_c ∧
     h.CfgEq h_c ∧ h_c.cur_level = h.cur_level ∧ h_c.cur_vars = h.cur_vars ∧
     h_c.arena_len = h.arena_len ∧ h_c.wlen = h.wlen ∧ h_c.fuel = h.fuel ∧
-    h_c.probing = h.probing ∧ h_c.dense_mode = h.dense_mode ∧
+    h_c.probing = h.probing ∧ h_c.dense_mode = h.dense_mode ∧ h_c.oom = h.oom ∧
     h_c.extend_len = h.extend_len ∧ vs_c.arena = vs.arena ∧ vs_c.frame_dec = vs.frame_dec ∧
     vs_c.tmp_lits = vs_t.tmp_lits := by
   intro h_c vs_c
@@ -681,6 +681,8 @@ public theorem fl_post_bump_clear_otfs {F0 : CNF Nat} {F_cur : List (List Nat)} 
     (congrArg CoreHdrExceptMcl.probing hfr_tc.core).trans (by rw [hok_t.hdr]; rfl)
   have hdm : h_c.dense_mode = h.dense_mode :=
     (congrArg CoreHdrExceptMcl.dense_mode hfr_tc.core).trans (by rw [hok_t.hdr]; rfl)
+  have hoom : h_c.oom = h.oom :=
+    (congrArg CoreHdrExceptMcl.oom hfr_tc.core).trans (by rw [hok_t.hdr]; rfl)
   have hinc : h_c.inconsistent = h.inconsistent :=
     (congrArg CoreHdrExceptMcl.inconsistent hfr_tc.core).trans (by rw [hok_t.hdr]; rfl)
   have htrl : vs_c.trail = vs.trail := htrl_b.trans (by rw [hok_t.vals])
@@ -732,7 +734,7 @@ public theorem fl_post_bump_clear_otfs {F0 : CNF Nat} {F_cur : List (List Nat)} 
         intro idx hidx; dsimp only; rw [hte] at hidx
         rw [htrl, hrsn_eq, hlvl_eq, hcl, har_eq]
         exact hw.reason_lit_mem_below idx hidx }
-  exact ⟨hlen_c, hotfs_c, hcfg, hcl, hcv, hal, hwl, hfu, hpb, hdm, hext,
+  exact ⟨hlen_c, hotfs_c, hcfg, hcl, hcv, hal, hwl, hfu, hpb, hdm, hoom, hext,
     har_eq, hfd, hbp.tmp_lits_eq⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Analyze

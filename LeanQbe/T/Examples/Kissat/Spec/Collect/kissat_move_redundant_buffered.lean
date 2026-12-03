@@ -55,8 +55,9 @@ open LeanQbe.T.Examples.Kissat.Spec
   (∀ r, RefInChain arOut fr mid r ∨ RefInChain arOut mid dst r →
     let sz := (arOut[r + 2]?.getD 0#32).toNat
     (arOut[r]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
-    (mid ≤ r → arOut[r + 1]? = some 2#32) ∧
     ∃ src, RefInChain arPre fr dst src ∧
+      (mid ≤ r → arOut[r + 1]? = some 2#32) ∧
+      (r < mid → arOut[r + 1]? = arPre[src + 1]?) ∧
       (arPre[src + 2]?.getD 0#32).toNat = sz ∧
       ∀ j < sz, arOut[r + 3 + j]? = arPre[src + 3 + j]?) ∧
   (∀ v < h.cur_vars.toNat,

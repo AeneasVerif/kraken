@@ -1113,7 +1113,9 @@ public theorem coreWitnessInv_of_clauseTrailOk_lvl0 {F0 : CNF Nat} {F_cur : List
     (ht : ClauseTrailOk F0 F_cur h vs) (hl0 : h.cur_level = 0#64)
     (har : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
     (hwat : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      h.dense_mode vs.arena vs.watch_vec vs.watch_stk) :
+      h.dense_mode vs.arena vs.watch_vec vs.watch_stk)
+    (hsrch : Spec.Arena.arenaLargeSrchOk
+      (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena) :
     CoreWitnessInv F0 F_cur h vs := by
   have hcl0 : h.cur_level.toNat = 0 := by rw [hl0]; rfl
   have hr_none : ∀ idx < h.trail_end.toNat,
@@ -1126,6 +1128,7 @@ public theorem coreWitnessInv_of_clauseTrailOk_lvl0 {F0 : CNF Nat} {F_cur : List
       inconsistent_sound := ht.inconsistent_sound
       arena := har
       watches := hwat
+      srch_ok := hsrch
       cur_level_le := ht.cur_level_le
       trail_lits_lt := ht.trail_lits_lt
       trail_vars_nodup := ht.trail_vars_nodup
@@ -1163,6 +1166,7 @@ public theorem coreWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     inconsistent_sound := hinc
     arena := hcv ▸ hal ▸ har ▸ hw.arena
     watches := hcv ▸ hal ▸ hwl ▸ hdm ▸ har ▸ hwv ▸ hws ▸ hw.watches
+    srch_ok := hal ▸ har ▸ hw.srch_ok
     cur_level_le := hcl ▸ hte ▸ hw.cur_level_le
     trail_lits_lt := hcv ▸ hte ▸ htr ▸ hw.trail_lits_lt
     trail_vars_nodup := hte ▸ htr ▸ hw.trail_vars_nodup
@@ -1195,7 +1199,9 @@ public theorem coreWitnessInv_update_arena_watches_lvl0 {F0 : CNF Nat} {F_cur : 
     (hft : vs'.frame_trail = vs.frame_trail)
     (har' : ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena)
     (hwat' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
-      h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk) :
+      h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk)
+    (hsrch' : Spec.Arena.arenaLargeSrchOk
+      (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena := by exact hw.srch_ok) :
     CoreWitnessInv F0 F_cur h' vs' := by
   have ht : ClauseTrailOk F0 F_cur h' vs' :=
     { ext_sound := hcv ▸ hw.ext_sound
@@ -1215,7 +1221,7 @@ public theorem coreWitnessInv_update_arena_watches_lvl0 {F0 : CNF Nat} {F_cur : 
       frame_trail_lt := by rw [hcl, hte, hft]; exact hl0 ▸ hw.frame_trail_lt
       frame_trail_mono := by rw [hcl, hft]; exact hl0 ▸ hw.frame_trail_mono
       frame_trail_before_lt := by rw [hcl, hft, hlv, htr]; exact hl0 ▸ hw.frame_trail_before_lt }
-  exact coreWitnessInv_of_clauseTrailOk_lvl0 ht hcl har' hwat'
+  exact coreWitnessInv_of_clauseTrailOk_lvl0 ht hcl har' hwat' hsrch'
 
 public theorem forwardCapBounds_of_cfg {h h' : FullHdr} (hc : h.CfgEq h')
     (hb : ForwardCapBounds h) : ForwardCapBounds h' := by

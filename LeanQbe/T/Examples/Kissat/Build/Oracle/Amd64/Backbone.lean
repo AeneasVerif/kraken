@@ -235,7 +235,7 @@ termination_by t + f
   "l/Zrl/N00056019A3B"]
 @[expose] def ext_kissat_binary_clauses_backbone : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_prioritize_binaries", [i64], [.bool]), 56),
    (("kissat_schedule_backbone_candidates", [i64], [i64]), 24),
    (("kissat_keep_backbone_candidates", [i64, i64], []), 8),
@@ -249,7 +249,7 @@ termination_by t + f
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_prioritize_binaries", [i64], [.bool]), 56),
    (("kissat_assign_unit", [i64, i32], [.bool]), 280)]
 

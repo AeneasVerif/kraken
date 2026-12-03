@@ -713,7 +713,8 @@ theorem fullWitnessInv_with_litMark {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {k : FullCoreState} (h : FullWitnessInv c F0 F_cur k)
     (lm : List (BitVec 8)) : FullWitnessInv c F0 F_cur { k with lit_mark := lm } :=
   { h with arena := { h.arena with len_ok := h.arena.len_ok }
-           watches := h.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+           watches := h.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+           bcp_ok := h.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 
 theorem arViv_congr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -770,8 +771,8 @@ theorem arViv_congr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     rcases hpt r (by omega) with heq | ⟨_, hset_r⟩
     · rw [heq]
     · rw [hset_r, Option.getD_some, bv32_or_viv_garb]
-  · exact fullArenaClauseLitsCore_congr hsz fun j hj =>
-      hgt_eq r hr (r + 3 + j) (by omega) (by omega)
+  · exact fullArenaClauseLitsCore_congr hsz fun j hj => hgt_eq r hr (r + 3 + j) (by
+        omega) (by omega)
 
 
 theorem fullDenseInvW_set_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}

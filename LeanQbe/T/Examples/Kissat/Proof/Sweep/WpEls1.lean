@@ -134,10 +134,12 @@ private theorem m6_denseInvW_watchPop {c : FullCfg} {F0 : CNF Nat}
     · obtain ⟨ho, hs⟩ := hoth l' hll; rw [ho, hs]
       exact DenseWatchSliceOk.relocate (k := s.core) (k' := s'.core) hrefl (le_refl _)
         (fun _ r => r) (fun _ _ => rfl) (hwm.slices l' hl')
-  exact ⟨hlen', { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat' },
+  exact ⟨hlen', { hw with
+    arena := { hw.arena with len_ok := hw.arena.len_ok }
+    watches := hwat'
+    bcp_ok := hw.bcp_ok.with_wstk rfl rfl rfl rfl (fun h0 => absurd h0 hinv.2.2.2.2.2.2) },
     hinv.2.2.1, m6_arenaVarsNodup_eq rfl rfl hinv.2.2.2.1,
     hinv.2.2.2.2.1, hinv.2.2.2.2.2.1, hinv.2.2.2.2.2.2⟩
-
 private theorem m6_denseInvW_watchCompact {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState} (hinv : FullDenseInvW c F0 F_cur s)
     {ot newSz : Nat} (hot : ot < 2 * s.core.cur_vars) (hle_sz : newSz ≤ fullWatchSize s ot)
@@ -256,16 +258,17 @@ private theorem m6_denseInvW_watchCompact {c : FullCfg} {F0 : CNF Nat}
           (hwm.slices l' hl')
       · have hz : fullWatchSizeCore s.core l' = 0 := by omega
         rw [hz]; exact .empty
-  exact ⟨hlen', { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat' },
+  exact ⟨hlen', { hw with
+    arena := { hw.arena with len_ok := hw.arena.len_ok }
+    watches := hwat'
+    bcp_ok := hw.bcp_ok.with_wstk rfl rfl rfl rfl (fun h0 => absurd h0 hinv.2.2.2.2.2.2) },
     hinv.2.2.1, m6_arenaVarsNodup_eq rfl rfl hinv.2.2.2.1,
     hinv.2.2.2.2.1, hinv.2.2.2.2.2.1, hinv.2.2.2.2.2.2⟩
-
 private theorem m6_litEquiv_refl (f : CNF Nat) (a : Nat) : LitEquiv f a a := by
   constructor <;> (
     rw [CNF.entails_clause_def]; intro α _; rw [← clauseEvalVal_iff]
     simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false, evalLitVal_litNeg]
     cases evalLitVal α a <;> rfl)
-
 private theorem m6_litEquiv_symm {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
     LitEquiv f b a := by
   have hcomm : ∀ x y, f.EntailsClause (cnfClause [x, y]) →
@@ -276,7 +279,6 @@ private theorem m6_litEquiv_symm {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) 
     simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false] at h1 ⊢
     simpa [Bool.or_comm] using h1
   exact ⟨hcomm _ _ h.2, hcomm _ _ h.1⟩
-
 private theorem m6_litEquiv_trans {f : CNF Nat} {a b c : Nat}
     (h1 : LitEquiv f a b) (h2 : LitEquiv f b c) : LitEquiv f a c := by
   constructor <;> (
@@ -285,14 +287,12 @@ private theorem m6_litEquiv_trans {f : CNF Nat} {a b c : Nat}
     rw [← clauseEvalVal_iff]
     simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false, evalLitVal_litNeg]
     rw [e1, e2]; cases evalLitVal α c <;> rfl)
-
 private theorem m6_litEquiv_self_neg_unsat {f : CNF Nat} {a : Nat}
     (h : LitEquiv f (a ^^^ 1) a) : f.Unsat := by
   rw [CNF.unsat_iff_not_sat]; intro α hα
   have e := litEquiv_eval hα h
   rw [show a ^^^ 1 = litNeg a from rfl, evalLitVal_litNeg] at e
   cases hb : evalLitVal α a <;> simp [hb] at e
-
 private theorem m6_litEquiv_entails_bin {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
     f.EntailsClause (cnfClause [a, b ^^^ 1]) ∧ f.EntailsClause (cnfClause [a ^^^ 1, b]) := by
   constructor <;> (
@@ -302,7 +302,6 @@ private theorem m6_litEquiv_entails_bin {f : CNF Nat} {a b : Nat} (h : LitEquiv 
     simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false,
       show a ^^^ 1 = litNeg a from rfl, show b ^^^ 1 = litNeg b from rfl, evalLitVal_litNeg]
     rw [e]; cases evalLitVal α b <;> rfl)
-
 private theorem m6_div2_lt_of_lt_ne_xor1 {ra rb : BitVec 32}
     (hlt : ra.toNat < rb.toNat) (hne : ra ≠ rb ^^^ 1#32) : ra.toNat / 2 < rb.toNat / 2 := by
   cases Nat.lt_or_ge (ra.toNat / 2) (rb.toNat / 2) with
@@ -310,7 +309,6 @@ private theorem m6_div2_lt_of_lt_ne_xor1 {ra rb : BitVec 32}
   | inr hge =>
     exfalso; apply hne; apply BitVec.eq_of_toNat_eq
     rw [m6_els_bv32_xor1_toNat, m6_nat_xor1_cases]; split <;> omega
-
 private theorem m6_congReprInv_merge {F_cur : List (List Nat)} {nvars : Nat}
     {repr : List (BitVec 32)} (hinv : FullCongReprInv F_cur (2 * nvars) repr)
     {ra rb : BitVec 32} (hlt : ra.toNat < rb.toNat) (hrb : rb.toNat < 2 * nvars)

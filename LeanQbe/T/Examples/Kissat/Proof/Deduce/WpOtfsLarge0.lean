@@ -4,11 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Kissat.Proof.Deduce.WpCommon
 public import LeanQbe.T.Examples.Kissat.Proof.Deduce.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Deduce.WpOtfsBin
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proof.Deduce.WpCommon
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
@@ -189,9 +189,9 @@ theorem otfsActCnt_mono {k : FullCoreState} {cref : Nat} :
 /-! ## 2. Pure Swap01 & In-Place Shrink Semantics -/
 
 theorem otfs_large_swap01 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {cut : Nat} {s : FullState} (hlen : s.LengthsOk c)
-    (hw : FullWitnessCutInv c F0 F_cur cut s.core) (hnd : FullArenaVarsNodup s)
-    {cref l0 uip : BitVec 32} (hcref : cref.toNat ∈ fullArenaClauseRefs s)
+    {cut : Nat} {s : FullState} {cref l0 uip : BitVec 32} (hlen : s.LengthsOk c)
+    (hw : FullWitnessCutMid c F0 F_cur cut cref.toNat s.core) (hnd : FullArenaVarsNodup s)
+    (hcref : cref.toNat ∈ fullArenaClauseRefs s)
     (hng : fullArenaClauseGarb s cref.toNat = false)
     (hs01 : (l0 = s.core.arena[cref.toNat + 3]?.getD 0#32 ∧
         s.core.arena[cref.toNat + 4]?.getD 0#32 = uip) ∨
@@ -199,13 +199,13 @@ theorem otfs_large_swap01 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
         s.core.arena[cref.toNat + 3]?.getD 0#32 = uip)) :
     let ar1 := (s.core.arena.set (cref.toNat + 3) l0).set (cref.toNat + 4) uip
     let s1 : FullState := { s with core := { s.core with arena := ar1 } }
-    FullWitnessCutInv c F0 F_cur cut s1.core ∧ FullArenaVarsNodup s1 ∧
+    FullWitnessCutMid c F0 F_cur cut cref.toNat s1.core ∧ FullArenaVarsNodup s1 ∧
     fullArenaClauseRefs s1 = fullArenaClauseRefs s ∧
     fullArenaClauseSize s1 cref.toNat = fullArenaClauseSize s cref.toNat ∧
     fullArenaClauseGarb s1 cref.toNat = false ∧
     (∀ q, 2 ≤ q → ar1[cref.toNat + 3 + q]? = s.core.arena[cref.toNat + 3 + q]?) ∧
     ar1[cref.toNat + 3]? = some l0 ∧ ar1[cref.toNat + 4]? = some uip := by
-  intro ar1 s1; have hwf := hw.arena.refs_wf cref.toNat hcref
+  intro ar1 s1; have hwf := (fcutMid_arena hw).refs_wf cref.toNat hcref
   have har_len := hlen.core_ok.arena_len_arr; have har_le := hlen.core_ok.arena_len_le
   have h3 : cref.toNat + 3 < s.core.arena.length := by omega
   have h4 : cref.toNat + 4 < s.core.arena.length := by omega
@@ -213,18 +213,13 @@ theorem otfs_large_swap01 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
   · have ha1 : ar1 = s.core.arena := by
       dsimp only [ar1]; rw [List.getElem?_eq_getElem h3, List.getElem?_eq_getElem h4,
         Option.getD_some, Option.getD_some, List.set_getElem_self, List.set_getElem_self]
-    have h0 : s.core.arena[cref.toNat + 3]? = some (s.core.arena[cref.toNat + 3]?.getD 0#32) := by
-      rw [List.getElem?_eq_getElem h3, Option.getD_some]
-    have h1 : s.core.arena[cref.toNat + 4]? = some (s.core.arena[cref.toNat + 4]?.getD 0#32) := by
-      rw [List.getElem?_eq_getElem h4, Option.getD_some]
-    simpa only [s1, ha1] using (⟨hw, hnd, rfl, rfl, hng, fun _ _ => rfl, h0, h1⟩ :
-      FullWitnessCutInv c F0 F_cur cut s.core ∧ FullArenaVarsNodup s ∧
-      fullArenaClauseRefs s = fullArenaClauseRefs s ∧
-      fullArenaClauseSize s cref.toNat = fullArenaClauseSize s cref.toNat ∧
-      fullArenaClauseGarb s cref.toNat = false ∧
-      (∀ q, 2 ≤ q → s.core.arena[cref.toNat + 3 + q]? = s.core.arena[cref.toNat + 3 + q]?) ∧
-      s.core.arena[cref.toNat + 3]? = some (s.core.arena[cref.toNat + 3]?.getD 0#32) ∧
-      s.core.arena[cref.toNat + 4]? = some (s.core.arena[cref.toNat + 4]?.getD 0#32))
+    have h0 : ar1[cref.toNat + 3]? = some (s.core.arena[cref.toNat + 3]?.getD 0#32) := by
+      rw [ha1, List.getElem?_eq_getElem h3, Option.getD_some]
+    have h1 : ar1[cref.toNat + 4]? = some (s.core.arena[cref.toNat + 4]?.getD 0#32) := by
+      rw [ha1, List.getElem?_eq_getElem h4, Option.getD_some]
+    exact ⟨by dsimp only [s1]; rw [ha1]; exact hw, by dsimp only [s1]; rw [ha1]; exact hnd,
+      by dsimp only [s1]; rw [ha1], by dsimp only [s1]; rw [ha1], by dsimp only [s1]; rwa [ha1],
+      fun _ _ => by rw [ha1], h0, h1⟩
   · obtain ⟨hw1, hrefs1, hsz1, hng1, hperm1, hother1⟩ :=
       fa_swapCl_preserves_fullWitnessCut hlen.core_ok hw hcref (i := 0) (j := 1)
         (by omega) (by omega)
@@ -257,7 +252,7 @@ theorem otfs_large_shrink_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     {ar3 : List (BitVec 32)} {origMap : List Nat}
     (hlen : s.LengthsOk c) (hw : FullWitnessCutInv c F0 F_cur cut s.core)
     (hnd : FullArenaVarsNodup s) (hlen2 : s2.LengthsOk c)
-    (hw2 : FullWitnessCutInv c F0 F_cur cut s2.core) (hnd2 : FullArenaVarsNodup s2)
+    (hw2 : FullWitnessCutMid c F0 F_cur cut cref.toNat s2.core) (hnd2 : FullArenaVarsNodup s2)
     (hcv2 : s2.core.cur_vars = s.core.cur_vars) (htrl2 : s2.core.trl = s.core.trl)
     (hrsns2 : s2.core.rsns = s.core.rsns) (hlvl2 : s2.core.lvl = s.core.lvl)
     (hte2 : s2.core.trail_end = s.core.trail_end) (hcl2 : s2.core.cur_level = s.core.cur_level)
@@ -302,7 +297,7 @@ theorem otfs_large_shrink_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     (hout : ∀ i, i < cref.toNat ∨ cref.toNat + 3 + fullArenaClauseSize s cref.toNat ≤ i →
       ar3[i]? = s2.core.arena[i]?) :
     let s3 : FullState := { s2 with core := { s2.core with arena := ar3 } }
-    s3.LengthsOk c ∧ FullWitnessCutInv c F0 F_cur idx_u s3.core ∧ FullArenaVarsNodup s3 ∧
+    s3.LengthsOk c ∧ FullWitnessCutMid c F0 F_cur idx_u cref.toNat s3.core ∧ FullArenaVarsNodup s3 ∧
     fullArenaClauseRefsCore s3.core = fullArenaClauseRefsCore s2.core ∧
     cref.toNat ∈ fullArenaClauseRefsCore s3.core ∧
     fullArenaClauseSizeCore s3.core cref.toNat = nsz ∧
@@ -313,7 +308,8 @@ theorem otfs_large_shrink_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
   intro s3; let k3 : FullCoreState := s3.core
   let old_sz := fullArenaClauseSizeCore s.core cref.toNat
   unfold fullArenaClauseSize at hsz2 hnsz_lt hlt_map hpad_ne hlast_sent hlast_keep
-  have hwf := hw.arena.refs_wf cref.toNat hcref; have hwf2 := hw2.arena.refs_wf cref.toNat hcref2
+  have hwf := hw.arena.refs_wf cref.toNat hcref
+  have hwf2 := (fcutMid_arena hw2).refs_wf cref.toNat hcref2
   have har_len := hlen.core_ok.arena_len_arr; have har_le := hlen.core_ok.arena_len_le
   have har2_le := hlen2.core_ok.arena_len_le
   have hold_bd : cref.toNat + 3 + old_sz ≤ s.core.arena_len := by
@@ -391,15 +387,20 @@ theorem otfs_large_shrink_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
         · have := hinj_old p 0 hp_lt (by omega) (by rw [hl3]); omega
         · have := hinj_old p 1 hp_lt (by omega) (by rw [hl4]); omega
     rw [hlits_map, List.mem_map]; exact ⟨p, hp_in, rfl⟩
-  have hna := otfs_nonactive_on_trail hw2 hlen2.core_ok hiu_cut (hte2 ▸ hiu_te)
-    (htrl2 ▸ ht_u) (hrsns2 ▸ hr_u) (hlvl2 ▸ hcl2 ▸ hlev_u) hcref2
+  have hna := otfs_nonactive_on_trail hw hlen.core_ok hiu_cut hiu_te ht_u hr_u hlev_u hcref
   obtain ⟨hw3, hrefs3, hsz_3, hng_3, hother3⟩ := fa_inPlaceShrink_preserves_fullWitnessCut
     hw2 hlen2.core_ok (Nat.le_of_lt hiu_cut) hcref2 hng2 hnsz3 hnsz_s2 har3_len hhdr3 hsz3
     (fun j hj1 hj2 => hpad_ne j hj1 (by simpa [hsz2] using hj2))
     (by simpa [hsz2] using hlast_sent) (by simpa [hsz2] using hlast_keep)
     (fun i hi => hout i (by simpa [hsz2] using hi)) hlits_lt' hent'
-    (fun idx hi hc => hna idx hi (hc.elim (fun h => Or.inl (Nat.lt_min.mpr
-      ⟨Nat.lt_trans h hiu_cut, h⟩)) Or.inr))
+    (fun idx hi hc => by
+      have hi' : idx < s.core.trail_end := by omega
+      have hc' : idx < min cut idx_u ∨
+        (s.core.lvl[(s.core.trl[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < s.core.cur_level :=
+          by
+        rcases hc with h | h; exact Or.inl (Nat.lt_min.mpr ⟨Nat.lt_trans h hiu_cut, h⟩)
+        exact Or.inr (by simpa [htrl2, hlvl2, hcl2] using h)
+      simpa [htrl2, hrsns2] using hna idx hi' hc')
   have hnd3 : FullArenaVarsNodup s3 := fun r hr hngr => by
     change r ∈ fullArenaClauseRefsCore s3.core at hr; rw [hrefs3] at hr
     by_cases hrc : r = cref.toNat
@@ -427,7 +428,8 @@ theorem otfs_large_shrink_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
         hsz_3, har3_len]; omega, by simp [List.getElem_take, List.getElem_drop]⟩,
       by rw [List.getElem?_eq_getElem (by rw [har3_len]; omega), Option.getD_some]⟩
   exact ⟨⟨{ hlen2.core_ok with arena_len_arr := har3_len }, hlen2.scratch_ok⟩, hw3, hnd3,
-    hrefs3, hcref3, hsz_3, hng_3, har3_l0, hlits_sub, hcv2 ▸ hw3.arena.lits_lt _ hcref3 hng_3 _ hm4⟩
+    hrefs3, hcref3, hsz_3, hng_3, har3_l0, hlits_sub,
+      hcv2 ▸ (fcutMid_arena hw3).lits_lt _ hcref3 hng_3 _ hm4⟩
 
 /-! ## 3. Shrink Invariants, Step-13 Header & Loop-Step Helpers -/
 
@@ -460,7 +462,7 @@ theorem otfs_large_shrink_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
          (hdr0 &&& ~~~0x7FFFF#32) ||| (BitVec.ofNat 32 nsz - 1#32)
        else hdr0
      ar3[cref.toNat]? = some (if sh0 then hdr_gl ||| 0x00800000#32 else hdr_gl) ∧
-     ar3[cref.toNat + 2]? = some (BitVec.ofNat 32 nsz) ∧
+     ar3[cref.toNat + 2]? = some (BitVec.ofNat 32 nsz) ∧ ar3[cref.toNat + 1]? = some 2#32 ∧
      (∀ k, k < nsz →
        ar3[cref.toNat + 3 + k]? = s.core.arena[cref.toNat + 3 + origMap[k]?.getD 0]?) ∧
      (∀ j, nsz ≤ j → j < old_sz - 1 →
@@ -477,7 +479,8 @@ theorem s13_anaWitnessCut_with_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     FullWitnessCutInv c F0 F_cur cut { k with flags := fl' } :=
   ⟨{ hw.toFullOtfsWitnessInv with
       arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
     hw.cut_le, hw.reason_inv_cut, hw.reason_lit_mem_cut⟩
 
 theorem s13_otfs_shrink_loop_step {c : FullCfg} {s : FullState} {ar1 ar_cur : List (BitVec 32)}
@@ -670,10 +673,12 @@ theorem s13_otfs_hdr_ok {c : FullCfg} {s s2 : FullState}
   subst har3_def
   cases sh0 <;> rcases hsh with ⟨hb, hshv⟩ | ⟨hb, hshv⟩ <;> try exact absurd hb (by decide)
   · have hshv0 : (hdr0 &&& 0x00800000#32) ≠ 0#32 := by rwa [← hgl_shrk]
-    refine ⟨ar_b, fl3, hm, har_bl, hfl3, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨ar_b, fl3, hm, har_bl, hfl3, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [ite_eq_right hshv0]; exact har_b_cref
     · rw [har_b_ne (cref.toNat + 2) (by omega)]; dsimp only [ar_a]
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by rw [har_c]; omega)]
+    · rw [har_b_ne (cref.toNat + 1) (by omega)]; dsimp only [ar_a]
+      rw [List.getElem?_set_self (by simp [har_c]; omega)]
     · intro k hk; rw [har_b_ne (cref.toNat + 3 + k) (by omega)]; dsimp only [ar_a]
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]; exact hmapeq k hk
     · intro j hj1 hj2; rw [har_b_ne (cref.toNat + 3 + j) (by omega)]; dsimp only [ar_a]
@@ -696,13 +701,16 @@ theorem s13_otfs_hdr_ok {c : FullCfg} {s s2 : FullState}
     let ar_c := ar_b.set cref.toNat (hdr_gl ||| 0x00800000#32)
     let ar3 := ar_c.set (cref.toNat + 3 + old_sz - 1) 0xFFFFFFFF#32
     have har_cl : ar_c.length = c.arena_cap := by simp [ar_c, har_bl]
-    refine ⟨ar3, fl3, hm, by simp [ar3, har_cl], hfl3, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨ar3, fl3, hm, by simp [ar3, har_cl], hfl3, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [ite_eq_left hshv0]; dsimp only [ar3, ar_c]
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by rw [har_bl]; omega)]
     · dsimp only [ar3, ar_c]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
         har_b_ne (cref.toNat + 2) (by omega)]
       dsimp only [ar_a]; rw [List.getElem?_set_ne (by omega),
         List.getElem?_set_self (by rw [har_c]; omega)]
+    · dsimp only [ar3, ar_c]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        har_b_ne (cref.toNat + 1) (by omega)]
+      dsimp only [ar_a]; rw [List.getElem?_set_self (by simp [har_c]; omega)]
     · intro k hk; dsimp only [ar3, ar_c]
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
         har_b_ne (cref.toNat + 3 + k) (by omega)]
@@ -729,8 +737,7 @@ theorem s13_otfs_shrink_ok_of_hdrPost {c : FullCfg} {F0 : CNF Nat} {F_cur : List
     {origMap : List Nat} {R : Mem 64 → Prop} {ml3 : Mem 64}
     (hlen : s.LengthsOk c) (hw : FullWitnessCutInv c F0 F_cur cut s.core)
     (hnd : FullArenaVarsNodup s) (hlen2 : s2.LengthsOk c)
-    (hw2 : FullWitnessCutInv c F0 F_cur cut s2.core)
-    (hnd2 : FullArenaVarsNodup s2)
+    (hw2 : FullWitnessCutMid c F0 F_cur cut cref.toNat s2.core) (hnd2 : FullArenaVarsNodup s2)
     (hcv2 : s2.core.cur_vars = s.core.cur_vars) (htrl2 : s2.core.trl = s.core.trl)
     (hrsns2 : s2.core.rsns = s.core.rsns) (hlvl2 : s2.core.lvl = s.core.lvl)
     (hte2 : s2.core.trail_end = s.core.trail_end) (hcl2 : s2.core.cur_level = s.core.cur_level)
@@ -764,17 +771,22 @@ theorem s13_otfs_shrink_ok_of_hdrPost {c : FullCfg} {F0 : CNF Nat} {F_cur : List
       s3.core.arena.length = c.arena_cap ∧ s3.core.flags.length = c.max_vars ∧
       (∃ ar3 fl3, s3 = { s2 with core := { s2.core with arena := ar3, flags := fl3 } }) ∧
       (FullMem c s3 ⋆ R) ml3 ∧
-      s3.LengthsOk c ∧ FullWitnessCutInv c F0 F_cur idx_u s3.core ∧
-      FullArenaVarsNodup s3 ∧
+      s3.LengthsOk c ∧ FullWitnessCutMid c F0 F_cur idx_u cref.toNat s3.core ∧
+        FullArenaVarsNodup s3 ∧
       fullArenaClauseRefsCore s3.core = fullArenaClauseRefsCore s2.core ∧
       cref.toNat ∈ fullArenaClauseRefsCore s3.core ∧
-      fullArenaClauseSizeCore s3.core cref.toNat = nsz ∧
+        fullArenaClauseSizeCore s3.core cref.toNat = nsz ∧
       fullArenaClauseGarbCore s3.core cref.toNat = false ∧
-      s3.core.arena[cref.toNat + 3]? = some l0 ∧
+        s3.core.arena[cref.toNat + 3]? = some l0 ∧
+      s3.core.arena[cref.toNat + 1]? = some 2#32 ∧
+      (∀ k < nsz,
+        s3.core.arena[cref.toNat + 3 + k]? = s.core.arena[cref.toNat + 3 + origMap[k]?.getD 0]?) ∧
       (∀ l ∈ fullArenaClauseLits s3 cref.toNat,
-        l ≠ uip.toNat ∧ l ∈ fullArenaClauseLits s cref.toNat) := by
-  obtain ⟨ar3, fl3, hm3, har3_l, hfl3, hhdr3, hsz3, hmap3, hpad3, hsent3, hkeep3, hout3⟩ :=
-    hpost
+        l ≠ uip.toNat ∧ l ∈ fullArenaClauseLits s cref.toNat) ∧
+      (∀ i, i < cref.toNat ∨ cref.toNat + 3 + old_sz ≤ i →
+        s3.core.arena[i]? = s2.core.arena[i]?) := by
+  obtain ⟨ar3, fl3, hm3, har3_l, hfl3, hhdr3, hsz3, hsr1, hmap3, hpad3, hsent3, hkeep3,
+    hout3⟩ := hpost
   let hdr0 := fullArenaHdrCore s2.core cref.toNat
   let sh0 := (hdr0 &&& 0x00800000#32) = 0#32
   let hdr_can := if sh0 then hdr0 ||| 0x00800000#32 else hdr0
@@ -798,71 +810,63 @@ theorem s13_otfs_shrink_ok_of_hdrPost {c : FullCfg} {F0 : CNF Nat} {F_cur : List
       (by dsimp only [ar3_can]; rw [List.getElem?_set_self hcr_lt_ar3])
       (by rw [hcan_ne (cref.toNat + 2) (by omega)]; exact hsz3)
       (fun j hj1 hj2 => by
-        rw [hcan_ne (cref.toNat + 3 + j) (by omega)]
-        exact hpad3 j hj1 (hsz_orig ▸ hj2))
-      (fun h => by
-        rw [hsz_orig, hcan_ne (cref.toNat + 3 + old_sz - 1) (by omega)]
-        exact hsent3 h)
-      (fun h => by
-        rw [hsz_orig, hcan_ne (cref.toNat + 3 + old_sz - 1) (by omega)]
-        exact hkeep3 h)
+          rw [hcan_ne (cref.toNat + 3 + j) (by omega)]; exact hpad3 j hj1 (hsz_orig ▸ hj2))
+      (fun h => by rw [hsz_orig, hcan_ne (cref.toNat + 3 + old_sz - 1) (by omega)]; exact hsent3 h)
+      (fun h => by rw [hsz_orig, hcan_ne (cref.toNat + 3 + old_sz - 1) (by omega)]; exact hkeep3 h)
       (fun i hi => by
-        rw [hsz_orig] at hi
-        rw [hcan_ne i (by rcases hi with h | h <;> omega)]; exact hout3 i hi)
+          rw [hsz_orig] at hi; rw [hcan_ne i (by rcases hi with h | h <;> omega)]; exact hout3 i hi)
   have har3_eq_set : ar3 = ar3_can.set cref.toNat hdr_fin := by
     dsimp only [ar3_can]
     rw [List.set_set, show hdr_fin = ar3[cref.toNat] from
       (Option.some.inj (by rw [← List.getElem?_eq_getElem hcr_lt_ar3]; exact hhdr3)).symm]
     exact (List.set_getElem_self hcr_lt_ar3).symm
-  have hand_or : ∀ (a b c m : BitVec 32), (a &&& m) = (b &&& m) →
-      ((a ||| c) &&& m) = ((b ||| c) &&& m) := fun a b c m h => by
+  have hand_or : ∀ (a b c m : BitVec 32),
+    (a &&& m) = (b &&& m) → ((a ||| c) &&& m) = ((b ||| c) &&& m) := fun a b c m h => by
     ext i hi; have hi' := congrArg (·[i]) h
     simp only [BitVec.getElem_and, BitVec.getElem_or] at hi' ⊢
     cases hm : m[i]
     · simp
     · simp only [hm, Bool.and_true] at hi' ⊢; rw [hi']
-  have hgarb_eq : (hdr_fin &&& 0x00080000#32) = (fullArenaHdrCore { s2.core with arena := ar3_can }
-      cref.toNat &&& 0x00080000#32) := by
+  have hgarb_eq : (hdr_fin &&& 0x00080000#32) =
+      (fullArenaHdrCore { s2.core with arena := ar3_can } cref.toNat &&& 0x00080000#32) := by
     have harc_hdr : fullArenaHdrCore { s2.core with arena := ar3_can } cref.toNat = hdr_can := by
       unfold fullArenaHdrCore; dsimp only [ar3_can]
       rw [List.getElem?_set_self hcr_lt_ar3, Option.getD_some]
     rw [harc_hdr]; dsimp only [hdr_fin, hdr_can, hdr_gl]
     by_cases hsh0 : sh0 <;> simp only [hsh0, ↓reduceIte] <;> split
     · next h =>
-      exact hand_or _ _ 0x00800000#32 0x00080000#32 (s13_glue_tighten_bits hdr0 nsz hnsz3 h.2).1
+        exact hand_or _ _ 0x00800000#32 0x00080000#32 (s13_glue_tighten_bits hdr0 nsz hnsz3 h.2).1
     · rfl
     · next h => exact (s13_glue_tighten_bits hdr0 nsz hnsz3 h.2).1
     · rfl
-  have hshrk_eq : (hdr_fin &&& 0x00800000#32) = (fullArenaHdrCore { s2.core with arena := ar3_can }
-      cref.toNat &&& 0x00800000#32) := by
+  have hshrk_eq : (hdr_fin &&& 0x00800000#32) =
+      (fullArenaHdrCore { s2.core with arena := ar3_can } cref.toNat &&& 0x00800000#32) := by
     have harc_hdr : fullArenaHdrCore { s2.core with arena := ar3_can } cref.toNat = hdr_can := by
       unfold fullArenaHdrCore; dsimp only [ar3_can]
       rw [List.getElem?_set_self hcr_lt_ar3, Option.getD_some]
     rw [harc_hdr]; dsimp only [hdr_fin, hdr_can, hdr_gl]
     by_cases hsh0 : sh0 <;> simp only [hsh0, ↓reduceIte] <;> split
     · next h =>
-      exact hand_or _ _ 0x00800000#32 0x00800000#32 (s13_glue_tighten_bits hdr0 nsz hnsz3 h.2).2
+        exact hand_or _ _ 0x00800000#32 0x00800000#32 (s13_glue_tighten_bits hdr0 nsz hnsz3 h.2).2
     · rfl
     · next h => exact (s13_glue_tighten_bits hdr0 nsz hnsz3 h.2).2
     · rfl
   let k_can : FullCoreState := { s2.core with arena := ar3_can }
   obtain ⟨hw_gl, hrefs_gl, hprops_gl⟩ :=
-    hdrBitsUpdate_preserves_fullWitnessCut hlen_c.core_ok hw_c hcref_c (fun _ => hdr_fin)
+    fcutMid_hdrBitsUpdate hlen_c.core_ok hw_c hcref_c (fun _ => hdr_fin)
       k_can.arena_garbage k_can.num_irred k_can.num_redundant hgarb_eq hshrk_eq
   dsimp only [k_can] at hw_gl hrefs_gl hprops_gl
   rw [← har3_eq_set] at hw_gl hrefs_gl hprops_gl
   let s3 : FullState := { s2 with core := { s2.core with arena := ar3, flags := fl3 } }
   have hs3_len : s3.LengthsOk c :=
     ⟨{ hlen2.core_ok with arena_len_arr := har3_l, flags_len := hfl3 }, hlen2.scratch_ok⟩
-  have hw3 : FullWitnessCutInv c F0 F_cur idx_u s3.core :=
-    s13_anaWitnessCut_with_flags hw_gl fl3
+  have hw3 : FullWitnessCutMid c F0 F_cur idx_u cref.toNat s3.core := fcutMid_with_flags hw_gl fl3
   have hnd3 : FullArenaVarsNodup s3 := fun r hr hngr => by
     change r ∈ fullArenaClauseRefsCore s3.core at hr
     have hrf : fullArenaClauseRefsCore s3.core = fullArenaClauseRefsCore k_can := by
       change fullArenaClauseRefsCore { s2.core with arena := ar3, flags := fl3 } = _
       simpa [fullArenaClauseRefsCore] using hrefs_gl
-    rw [hrf] at hr
-    have hpr := hprops_gl r hr
+    rw [hrf] at hr; have hpr := hprops_gl r hr
     have hgr_can : fullArenaClauseGarb { s2 with core := k_can } r = false := by
       change fullArenaClauseGarbCore k_can r = false
       rw [← hpr.2.1]; simpa [fullArenaClauseGarbCore, fullArenaHdrCore, s3] using hngr
@@ -875,19 +879,19 @@ theorem s13_otfs_shrink_ok_of_hdrPost {c : FullCfg} {F0 : CNF Nat} {F_cur : List
     by simpa [fullArenaClauseRefsCore, s3] using hrefs_gl.trans hrefs_c,
     by change cref.toNat ∈ fullArenaClauseRefsCore { s2.core with arena := ar3, flags := fl3 }
        rw [show fullArenaClauseRefsCore { s2.core with arena := ar3, flags := fl3 } =
-         fullArenaClauseRefsCore { s2.core with arena := ar3 } from rfl, hrefs_gl]
-       exact hcref_c,
+         fullArenaClauseRefsCore { s2.core with arena := ar3 } from rfl, hrefs_gl]; exact hcref_c,
     by simpa [fullArenaClauseSizeCore, s3] using hcref_gl.1.trans hsz_c,
     by simpa [fullArenaClauseGarbCore, fullArenaHdrCore, s3] using hcref_gl.2.1.trans hng_c,
-    by change ar3[cref.toNat + 3]? = some l0
-       rw [← hcan_ne (cref.toNat + 3) (by omega)]; exact harc_l0,
-    fun l hl => by
-      change l ∈ fullArenaClauseLitsCore { s2.core with arena := ar3, flags := fl3 } cref.toNat
-        at hl
+    by change ar3[cref.toNat + 3]? = some l0; rw [← hcan_ne (cref.toNat + 3) (by
+        omega)]; exact harc_l0,
+    hsr1, hmap3, fun l hl => by
+      change l ∈ fullArenaClauseLitsCore
+        { s2.core with arena := ar3, flags := fl3 } cref.toNat at hl
       rw [show fullArenaClauseLitsCore { s2.core with arena := ar3, flags := fl3 } cref.toNat =
         fullArenaClauseLitsCore { s2.core with arena := ar3 } cref.toNat from rfl,
-        hcref_gl.2.2] at hl
-      exact hlits_c l hl⟩
+          hcref_gl.2.2] at hl
+      exact hlits_c l hl,
+    hout3⟩
 
 theorem s13_otfs_ar_idx3_lt_len {ar : List (BitVec 32)} {cref : BitVec 32}
     {cap old_sz j : Nat} (hcap : cap < 2 ^ 31 - 1) (har : ar.length = cap)

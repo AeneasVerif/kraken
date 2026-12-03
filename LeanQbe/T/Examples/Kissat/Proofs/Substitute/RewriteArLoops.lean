@@ -144,7 +144,8 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
     (hm3 : RaScanMem0 F hp h0 h_out h_out vs3 R m3)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
-      SubstRewriteInvW F0 F_cur h' vs' → h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
+      SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+      h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       (ok = false → F0.Unsat) →
@@ -230,19 +231,19 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                       refine ra_wp_call' hAddBin ?_
                       dsimp only [vals, Arg.val]
                       refine ⟨F0, F_cur, h4, vs4, R, hd4.hb, hd4.len, hd4.inv.core.witness,
-                        hd4.inv.core.cur_level_zero, hd4.inv.core.dense_zero,
+                        hd4.wat, hd4.inv.core.cur_level_zero, hd4.inv.core.dense_zero,
                         fun _ _ => by rw [hla_eq, hlb_eq]; exact hent_bin, hm4_closed, ?_⟩
-                      intro br h6 vs6 m6 hfr6 hb6 hlen6 hw6 hl06 hdm6 hfl6 hal6 har6 hpres6 _
-                        h20 _ hm6
-                      have hd6 := ra_after_bin hd4 hfr6 hb6 hlen6 hw6 hl06 hdm6 hfl6 hal6 har6
-                        hpres6
+                      intro br h6 vs6 m6 hfr6 hb6 hlen6 hw6 _ hwat_fn6 hl06 hdm6 hfl6 hal6 har6
+                        hpres6 _ h20 _ hm6
+                      have hd6 := ra_after_bin hd4 hfr6 hb6 hlen6 hw6 hwat_fn6 hl06 hdm6 hfl6
+                        hal6 har6 hpres6
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
                             have hbr20 : br = 20#64 := by assumption
-                            exact hQ false h6 vs6 m6 hd6.fr hd6.hb hd6.len hd6.inv hd6.fuel_eq
-                              hd6.alen_eq (hd6.refs_eq.trans ho.refs_eq) (fun _ => (h20 hbr20).1)
-                              hm6
+                            exact hQ false h6 vs6 m6 hd6.fr hd6.hb hd6.len hd6.inv hd6.wat
+                              hd6.fuel_eq hd6.alen_eq (hd6.refs_eq.trans ho.refs_eq)
+                              (fun _ => (h20 hbr20).1) hm6
                         · ftactic =>
                             refine wp_join0
                               (fun mo => (SubstMem hp h6 substClausesArrs vs6 ⋆ F hp h6 ⋆ R) mo)
@@ -261,6 +262,7 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                                     hF 1#64 (by framecalc using hmo_s)
                                   exact hQ true (h6.set_oom 1#64) vs6 mo'
                                     (DenseHdrFrame.trans hd6.fr hfr_o) hb_o hlen_o hinv_o
+                                    (denseWatchLargeOk_set_oom_congr hd6.wat rfl rfl rfl rfl rfl)
                                     hd6.fuel_eq hd6.alen_eq (hd6.refs_eq.trans ho.refs_eq)
                                     (fun h => by cases h) hmo_f
                             · have hm6' : (Eq (h6.At hp) ⋆ ArrSet h6 substClausesArrs vs6 ⋆
@@ -298,18 +300,18 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                       refine ra_wp_call' hAddUnit ?_
                       dsimp only [vals, Arg.val]
                       refine ⟨F0, F_cur, h4, vs4, R, hd4.hb, hd4.len, hd4.inv.core.witness,
-                        hd4.inv.core.cur_level_zero, hd4.inv.core.dense_zero,
+                        hd4.wat, hd4.inv.core.cur_level_zero, hd4.inv.core.dense_zero,
                         fun _ => by rw [hlu_eq]; exact hent_u, hm4_closed, ?_⟩
-                      intro ok_u h5 vs5 m5 hfr5 hb5 hlen5 hw5 hl05 hdm5 hfl5 hal5 har5 hpres5
-                        hfail5 hm5
-                      have hd5 := ra_after_unit hd4 hfr5 hb5 hlen5 hw5 hl05 hdm5 hfl5 hal5 har5
-                        hpres5
+                      intro ok_u h5 vs5 m5 hfr5 hb5 hlen5 hw5 _ hwat_fn5 hl05 hdm5 hfl5 hal5 har5
+                        hpres5 hfail5 hm5
+                      have hd5 := ra_after_unit hd4 hfr5 hb5 hlen5 hw5 hwat_fn5 hl05 hdm5 hfl5 hal5
+                        har5 hpres5
                       cases ok_u
                       · sym =>
                           fsteps_nogrp
                           ftactic =>
-                            exact hQ false h5 vs5 m5 hd5.fr hd5.hb hd5.len hd5.inv hd5.fuel_eq
-                              hd5.alen_eq (hd5.refs_eq.trans ho.refs_eq)
+                            exact hQ false h5 vs5 m5 hd5.fr hd5.hb hd5.len hd5.inv hd5.wat
+                              hd5.fuel_eq hd5.alen_eq (hd5.refs_eq.trans ho.refs_eq)
                               (fun _ => (hfail5 (by rw [hlu_eq]; exact hlit_lt4) rfl).1) hm5
                       · sym =>
                           fsteps_nogrp
@@ -397,7 +399,8 @@ public theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
     (hm3 : RaScanMem0 F hp h0 h_out h_out vs3 R m3)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
-      SubstRewriteInvW F0 F_cur h' vs' → h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
+      SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+      h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       (ok = false → F0.Unsat) →
@@ -619,7 +622,8 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
     (hml_open : RaScanMem0 F hp h0 h_out h_out vs_out R ml)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
-      SubstRewriteInvW F0 F_cur h' vs' → h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
+      SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+      h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       (ok = false → F0.Unsat) →

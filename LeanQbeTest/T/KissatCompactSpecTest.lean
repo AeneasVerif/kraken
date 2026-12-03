@@ -7,6 +7,7 @@ module
 import LeanQbe.T.Examples.Kissat.Spec.Compact
 import LeanQbe.T.Examples.Kissat.Src.Compact
 import LeanQbe.T.Examples.Kissat.Proof.Compact.Spec
+import LeanQbe.T.Examples.Kissat.Proof.Dense.ShimBase
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeM6
@@ -393,7 +394,7 @@ private theorem compactArenaOk_to_legacy {ncv : Nat} {inv : List (BitVec 32)}
     {F_cur : List (List Nat)} {k : FullCoreState}
     (h : Spec.Compact.CompactArenaOk ncv inv F_cur k.arena_len k.arena) :
     Proof.Compact.Spec.CompactArenaOk ncv inv F_cur k := by
-  refine ⟨h.len_ok, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
+  refine ⟨h.len_ok, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
     fun r hr => ?_, fun r hr => ?_, fun r hr => ?_⟩
   · rw [← arenaClauseRefs_eq_legacy] at hr
     have hwf := h.refs_wf r hr
@@ -401,6 +402,7 @@ private theorem compactArenaOk_to_legacy {ncv : Nat} {inv : List (BitVec 32)}
     exact hwf
   · rw [← arenaClauseRefs_eq_legacy] at hr; exact h.no_shrk r hr
   · rw [← arenaClauseRefs_eq_legacy] at hr; exact h.no_garb r hr
+  · rw [← arenaClauseRefs_eq_legacy] at hr; exact h.srch_2 r hr
   · rw [← arenaClauseRefs_eq_legacy] at hr; exact h.lits_lt r hr
   · rw [← arenaClauseRefs_eq_legacy] at hr; exact h.nodup r hr
   · rw [← arenaClauseRefs_eq_legacy] at hr; exact h.entails r hr
@@ -438,7 +440,10 @@ private theorem coreWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : L
         exact hrs
       reason_lit_mem := fun idx hidx => by
         rw [hte] at hidx
-        exact hw.reason_lit_mem idx hidx }
+        exact hw.reason_lit_mem idx hidx
+      srch_ok := by
+        dsimp only [toArrVals]
+        rw [hal, arenaClauseRefs_eq_legacy]; exact hw.bcp_ok.srch_ok }
 
 private theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
@@ -468,13 +473,15 @@ private theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw.frame_trail_before_lt
     reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
-    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem }
+    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem
+    srch_ok := har.symm ▸ hw.srch_ok }
 
 private theorem fullWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s' : FullState} (hlen' : s'.LengthsOk c)
     (hcl : (toFullHdr c s').cur_level.toNat = s'.core.cur_level)
     (hfd : ∀ L, 1 ≤ L → L ≤ s'.core.cur_level →
       (s'.core.frame_dec[L]?.getD 0#32).toNat < 2 * s'.core.cur_vars)
+    (hwat : DenseWatchLargeOk (toFullHdr c s') (toArrVals s'))
     (hw : CoreWitnessInv F0 F_cur (toFullHdr c s') (toArrVals s')) :
     FullWitnessInv c F0 F_cur s'.core := by
   obtain ⟨_, _, _, _, _, _, hcv, hal, hwl, hte, _⟩ := hdr_toNat_eqs c s' hlen'
@@ -485,6 +492,7 @@ private theorem fullWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat}
         have ha := hw.arena; rw [hcv, hal] at ha; exact arenaClausesInv_to_legacy ha
       watches := by
         have hw' := hw.watches; rw [hcv, hal, hwl] at hw'; exact modeWatchesInv_to_legacy hw'
+      bcp_ok := Proof.Dense.Shim.fullBcpInv_of_dense hlen' hw.srch_ok hwat
       cur_level_le := by have h := hw.cur_level_le; rwa [hcl, hte] at h
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h
@@ -758,9 +766,10 @@ theorem compactFlush_legacy_le :
       c.pad ⋆ R,
     m6Geom_of_legacy hcfg hext, denseHdrBounds_of_legacy hlen, hdc ▸ c.hdel,
     arrLensOk_of_legacy hlen compactFlushArrs, ⟨F_cur, coreWitnessInv_of_legacy hlen hw0⟩,
+    Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw0.bcp_ok,
     hal_s.symm ▸ arenaVarsNodup_of_legacy hnd, hdm0,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro r h' ext' vs' m' hm6' hw2a' hfr' hb' hlens' ⟨F_cur', hw'⟩ hnd' hdm' hrefs'
+  intro r h' ext' vs' m' hm6' hw2a' hfr' hb' hlens' ⟨F_cur', hw'⟩ hwat' hnd' hdm' hrefs'
     hcl_le hr_cases hfuel' huns20 hok1 hm'
   let s0 := patchCompactFlush s vs'
   let s' := s0.withHdr h'
@@ -833,8 +842,13 @@ theorem compactFlush_legacy_le :
     rw [hcv']
     change (s.core.frame_dec[L]?.getD 0#32).toNat < 2 * s.core.cur_vars
     exact hw0.frame_dec_lt L h1 (by rw [hcl'] at hL; rw [← hcl_s]; exact Nat.le_trans hL hcl_le)
+  have hwat_s' : DenseWatchLargeOk (toFullHdr c s') (toArrVals s') :=
+    Proofs.Dense.denseWatchLargeOk_congr hwat' (congrArg FullHdr.dense_mode hhdr)
+      (congrArg FullHdr.cur_vars hhdr) (congrArg FullHdr.arena_len hhdr)
+      (congrArg FullHdr.oom hhdr) (hin .arena (by decide))
+      (hin .watch_vec (by decide)) (hin .watch_stk (by decide))
   have hw_leg : FullWitnessInv c F0 F_cur' s'.core := by
-    refine fullWitnessInv_of_core hlen' (by rw [hhdr, hcl']) hfd' ?_
+    refine fullWitnessInv_of_core hlen' (by rw [hhdr, hcl']) hfd' hwat_s' ?_
     rw [hhdr]
     exact coreWitnessInv_congr_vals (hin .values (by decide)) (hin .level (by decide))
       (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))
@@ -1291,9 +1305,10 @@ theorem compact_legacy_le :
       c.pad ⋆ R,
     m6Geom_of_legacy hcfg hext, compactHdrBounds_of_legacy hlen hext_ok.2,
     arrLensOk_of_legacy hlen compactArrs, ⟨F_cur, coreWitnessInv_of_legacy hlen hw0⟩,
+    Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw0.bcp_ok,
     hal_s.symm ▸ arenaVarsNodup_of_legacy hnd, hal_s.symm ▸ lastLearnedWf_of_legacy hext_ok.1, hdm0,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hfr' hb' hlens' ⟨F_cur', hw'⟩ hnd' hll' hdm'
+  intro r h' ext' vs' m' hm6' _ hfr' hb' hlens' ⟨F_cur', hw'⟩ hwat' hnd' hll' hdm'
     hfd_cases hr_cases hcv_le_h hfuel' huns20 hok1 hm'
   obtain ⟨c', hcompat, hhdr_c', hpad_c', _, hcfg_c'⟩ := cfg_of_compactCompat hlen hfr'.compat
   let s0 := patchCompact s vs'
@@ -1375,8 +1390,13 @@ theorem compact_legacy_le :
       have hcv_s' : s'.core.cur_vars = s.core.cur_vars := by rw [hcv', hcv_eq, hcv_s]
       rw [hfd_s', hcv_s']
       exact hw0.frame_dec_lt L h1 (by rw [hcl'] at hL; rw [← hcl_s]; exact Nat.le_trans hL hcl_le)
+  have hwat_s' : DenseWatchLargeOk (toFullHdr c' s') (toArrVals s') :=
+    Proofs.Dense.denseWatchLargeOk_congr hwat' (congrArg FullHdr.dense_mode hhdr)
+      (congrArg FullHdr.cur_vars hhdr) (congrArg FullHdr.arena_len hhdr)
+      (congrArg FullHdr.oom hhdr) (hin .arena (by decide))
+      (hin .watch_vec (by decide)) (hin .watch_stk (by decide))
   have hw_leg : FullWitnessInv c' F0 F_cur' s'.core := by
-    refine fullWitnessInv_of_core hlen' (by rw [hhdr, hcl']) hfd' ?_
+    refine fullWitnessInv_of_core hlen' (by rw [hhdr, hcl']) hfd' hwat_s' ?_
     rw [hhdr]
     exact coreWitnessInv_congr_vals (hin .values (by decide)) (hin .level (by decide))
       (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))

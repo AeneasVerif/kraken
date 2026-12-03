@@ -67,7 +67,8 @@ theorem ded_witnessCut_with_ana {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
       { k with mrk := mrk', tmp := tmp', tmp_cnt := tc', tmp_len := tl', min_clr_len := mcl' } :=
   ⟨{ hw.toFullOtfsWitnessInv with
       arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
+      bcp_ok := ⟨hw.bcp_ok.srch_ok, hw.bcp_ok.watch_ok⟩ },
     hw.cut_le, hw.reason_inv_cut, hw.reason_lit_mem_cut⟩
 
 theorem ded_otfsInvW_of_cleared_state {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -273,7 +274,7 @@ theorem deduce_hdr_otfs_bin_wp {Γ : Env}
     {k : Tup Val [.bool] → Expr Val Cont rs}
     (hlen : s.LengthsOk c) (hw : FullWitnessCutInv c F0 F_cur cut s.core)
     (hnd : FullArenaVarsNodup s) (hdm : s.core.dense_mode = 0#64)
-    (href : cref.toNat ∈ fullArenaClauseRefs s)
+    (hwl0 : WatchLargePairs0 s.core) (href : cref.toNat ∈ fullArenaClauseRefs s)
     (hng : fullArenaClauseGarb s cref.toNat = false)
     (huip_lt : uip.toNat < 2 * s.core.cur_vars) (hidx_cut : idx_u < cut)
     (htrl_u : (s.core.trl[idx_u]?.getD 0#32).toNat = uip.toNat)
@@ -300,6 +301,7 @@ theorem deduce_hdr_otfs_bin_wp {Γ : Env}
       FullExtScratchPres s s' → sc'.work_stk1 = s.scratch.work_stk1 →
       sc'.work_stk2 = s.scratch.work_stk2 → sc'.res_sz = s.scratch.res_sz →
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
+      WatchLargePairs0 s'.core ∧
       (ok = true → ctype' = 1#64 ∧ FullConflictOkCut F_cur idx_u s') →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := [.bool])
@@ -309,7 +311,7 @@ theorem deduce_hdr_otfs_bin_wp {Γ : Env}
   refine wp_call_of_spec _ _ (hBin (c.hdr, cref, uip, ()) m
     (fun r m' => wp Γ Q X (k r) m') X ?_)
   exact ⟨c, F0, F_cur, cut, idx_u, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hlen, hw, hnd,
-    hdm, href, hng, huip_lt, hidx_cut, htrl_u, hrsn_u, hlvl_u, hent, hmf,
+    hdm, hwl0, href, hng, huip_lt, hidx_cut, htrl_u, hrsn_u, hlvl_u, hent, hmf,
     fun ok ar ag wv ws wl wu nb ct cr c0 c1 oom sc' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 hm' =>
       hk ok ar ag wv ws wl wu nb ct cr c0 c1 oom sc' m' h1 h2 h3 h4 h5 h6 h7 h8 h9
         (fullM6HdrMem_unfocus_full hm')⟩
@@ -322,7 +324,7 @@ theorem deduce_hdr_otfs_large_wp {Γ : Env}
     {k : Tup Val [.bool] → Expr Val Cont rs}
     (hlen : s.LengthsOk c) (hw : FullWitnessCutInv c F0 F_cur cut s.core)
     (hnd : FullArenaVarsNodup s) (hdm : s.core.dense_mode = 0#64)
-    (href : cref.toNat ∈ fullArenaClauseRefs s)
+    (hwl0 : WatchLargePairs0 s.core) (href : cref.toNat ∈ fullArenaClauseRefs s)
     (hng : fullArenaClauseGarb s cref.toNat = false)
     (huip_lt : uip.toNat < 2 * s.core.cur_vars) (hidx_cut : idx_u < cut)
     (htrl_u : (s.core.trl[idx_u]?.getD 0#32).toNat = uip.toNat)
@@ -344,6 +346,7 @@ theorem deduce_hdr_otfs_large_wp {Γ : Env}
       FullExtScratchPres s s' → sc'.work_stk1 = s.scratch.work_stk1 →
       sc'.work_stk2 = s.scratch.work_stk2 → sc'.res_sz = s.scratch.res_sz →
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
+      WatchLargePairs0 s'.core ∧
       (ok = true → cref.toNat ∈ fullArenaClauseRefs s' ∧
         fullArenaClauseGarb s' cref.toNat = false ∧
         ∀ l ∈ fullArenaClauseLits s' cref.toNat, s'.core.vals[l]?.getD 0#8 = 0xFF#8 ∧
@@ -356,7 +359,7 @@ theorem deduce_hdr_otfs_large_wp {Γ : Env}
   refine wp_call_of_spec _ _ (hLarge (c.hdr, cref, uip, ()) m
     (fun r m' => wp Γ Q X (k r) m') X ?_)
   exact ⟨c, F0, F_cur, cut, idx_u, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hlen, hw, hnd,
-    hdm, href, hng, huip_lt, hidx_cut, htrl_u, hrsn_u, hlvl_u, hent, hmf,
+    hwl0, hdm, href, hng, huip_lt, hidx_cut, htrl_u, hrsn_u, hlvl_u, hent, hmf,
     fun ok fl ar wv ws wl wu oom sc' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 hm' =>
       hk ok fl ar wv ws wl wu oom sc' m' h1 h2 h3 h4 h5 h6 h7 h8 h9
         (fullM6HdrMem_unfocus_full hm')⟩
@@ -387,7 +390,8 @@ theorem deduce_hdr_otfs_subsume_wp {Γ : Env}
       (∀ r ∈ fullArenaClauseRefs s,
         fullArenaClauseLits s' r = fullArenaClauseLits s r ∧
         ((old_ctype = 2#64 → r ≠ old_cref.toNat) →
-          fullArenaClauseGarb s' r = fullArenaClauseGarb s r)) →
+          fullArenaClauseGarb s' r = fullArenaClauseGarb s r) ∧
+        (fullArenaClauseGarb s' r = false → fullArenaClauseGarb s r = false)) →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := []) "kissat_on_the_fly_subsume"
       (Arg.var c.hdr, Arg.var new_confl, Arg.var old_ctype, Arg.var old_cref, Arg.var to_bin, ())

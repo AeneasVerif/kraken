@@ -349,6 +349,7 @@ private structure FlAssignInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bit
   fu : h_k.fuel = h.fuel
   pb : h_k.probing = h.probing
   dm : h_k.dense_mode = h.dense_mode
+  om : h_k.oom = h.oom
   ex : h_k.extend_len = h.extend_len
   ar : vs_k.arena = vs.arena
   fd : vs_k.frame_dec = vs.frame_dec
@@ -368,7 +369,8 @@ private theorem fl_assignInv_of_bt {F0 : CNF Nat} {F_cur : List (List Nat)} {cut
     (hbt : BtAfterConfl0Post F0 F_cur (h_b.set_min_clr_len 0#64) h_bt
       { vs_b with mark := mrk_c } vs_bt) :
     FlAssignInv F0 F_cur hp h h_bt ext_b vs vs_bt vs_t.tmp_lits := by
-  obtain ⟨_, _, hcfg_c, _, hcv_c, hal_c, hwl_c, hfu_c, hpb_c, hdm_c, hex_c, har_c, hfd_c, htmp_c⟩ :=
+  obtain ⟨_, _, hcfg_c, _, hcv_c, hal_c, hwl_c, hfu_c, hpb_c, hdm_c, hoom_c, hex_c, har_c,
+      hfd_c, htmp_c⟩ :=
     fl_post_bump_clear_otfs hw hok_t hbp hlen_b htrl_b htp_b hft_b hfd_b hml_c
   have hmv_bt : h_bt.max_vars = h_b.max_vars := congrArg FullHdrCfg.max_vars hbt.cfg_eq
   exact
@@ -382,6 +384,7 @@ private theorem fl_assignInv_of_bt {F0 : CNF Nat} {F_cur : List (List Nat)} {cut
       fu := hbt.fuel_eq.trans hfu_c
       pb := hbt.probing_eq.trans hpb_c
       dm := hbt.dense_mode_eq.trans hdm_c
+      om := hbt.oom_eq.trans hoom_c
       ex := hbt.extend_len_eq.trans hex_c
       ar := (hbt.unowned_eq .arena (by decide)).trans har_c
       fd := (hbt.unowned_eq .frame_dec (by decide)).trans hfd_c
@@ -411,6 +414,7 @@ private theorem fl_assignInv_of_void {F0 : CNF Nat} {F_cur : List (List Nat)} {h
     fu := (congrArg CoreHdrExceptMcl.fuel hfr.core).trans hk.fu
     pb := (congrArg CoreHdrExceptMcl.probing hfr.core).trans hk.pb
     dm := (congrArg CoreHdrExceptMcl.dense_mode hfr.core).trans hk.dm
+    om := (congrArg CoreHdrExceptMcl.oom hfr.core).trans hk.om
     ex := hfr.extend_len.trans hk.ex
     ar := har.trans hk.ar
     fd := hfd.trans hk.fd
@@ -496,7 +500,8 @@ private theorem fl_post_assign_step_wp {Γ Q X}
           { cfg_eq := hinv_k.cfg, m6 := hm6_b, ext_w2a := hw2a_b, lengths := hinv_k.len
             ret_cases := Or.inr (Or.inr rfl), cur_vars_eq := hinv_k.cv, arena_len_eq := hinv_k.al
             wlen_eq := hinv_k.wl, fuel_eq := hinv_k.fu, probing_eq := hinv_k.pb
-            dense_mode_eq := hinv_k.dm, extend_len_eq := hinv_k.ex, arena_eq := hinv_k.ar
+            dense_mode_eq := hinv_k.dm, oom_eq := hinv_k.om, extend_len_eq := hinv_k.ex,
+            arena_eq := hinv_k.ar
             frame_dec_eq := hinv_k.fd, mrk_zero := hinv_k.mz
             cur_level_le := by rw [hinv_k.cl0]; exact Nat.zero_le _
             on_20 := fun _ => ⟨hunsat, hinv_k.sp.toFailedLitOtfsCoreInvW⟩
@@ -603,7 +608,8 @@ private theorem fl_post_exit_wp {Γ Q X}
             { cfg_eq := hinv_fin.cfg, m6 := hm6_b, ext_w2a := hw2a_b, lengths := hinv_fin.len
               ret_cases := Or.inr (Or.inl rfl), cur_vars_eq := hinv_fin.cv
               arena_len_eq := hinv_fin.al, wlen_eq := hinv_fin.wl, fuel_eq := hinv_fin.fu
-              probing_eq := hinv_fin.pb, dense_mode_eq := hinv_fin.dm, extend_len_eq := hinv_fin.ex
+              probing_eq := hinv_fin.pb, dense_mode_eq := hinv_fin.dm, oom_eq := hinv_fin.om,
+              extend_len_eq := hinv_fin.ex
               arena_eq := hinv_fin.ar, frame_dec_eq := hinv_fin.fd, mrk_zero := hinv_fin.mz
               cur_level_le := hinv_fin.cl0.symm ▸ Nat.zero_le _
               on_20 := (fun h => by cases h), on_0 := (fun h => by cases h)
@@ -663,7 +669,8 @@ public theorem fl_post_loop_wp {Γ Q X}
     (hF : ∀ hp h1 h2, h1.CfgEq h2 → h2.cur_vars = h1.cur_vars → h2.wlen = h1.wlen →
       F hp h1 = F hp h2)
     (hPw_hdr : ∀ F_cur h1 h2 ar, h1.CfgEq h2 → h2.cur_vars = h1.cur_vars →
-      h2.arena_len = h1.arena_len → h2.wlen = h1.wlen → P_w F_cur h1 ar → P_w F_cur h2 ar)
+      h2.arena_len = h1.arena_len → h2.wlen = h1.wlen → h2.oom = h1.oom →
+      P_w F_cur h1 ar → P_w F_cur h2 ar)
     (hReset : ∀ a m Q X, flResetSpecWith F a m Q X →
       Γ "kissat_reset_analyzed" [i64] [] a m Q X)
     (hBump : ∀ a m Q X, flBumpSpecWith F ExtRel a m Q X →
@@ -724,6 +731,7 @@ public theorem fl_post_loop_wp {Γ Q X}
             fuel_eq := by rw [hhdr_c]; rfl
             probing_eq := by rw [hhdr_c]; rfl
             dense_mode_eq := by rw [hhdr_c]; rfl
+            oom_eq := by rw [hhdr_c]; rfl
             extend_len_eq := by rw [hhdr_c]; rfl
             arena_eq := by rw [hvals_c]
             frame_dec_eq := by rw [hvals_c]
@@ -784,8 +792,8 @@ public theorem fl_post_loop_wp {Γ Q X}
                 intro mrk_c m_c; dsimp only; intro hml_c _ hcov_c hm_c
                 have hcov_b : AnaMarksCov h_b vs_b.mark vs_b.work_stk1 := hbp.cov_pres hok_t.cov
                 have hmz_c : MrkZero h_b mrk_c := hcov_c hcov_b
-                obtain ⟨hlen_c, hotfs_c, hcfg_c, hcl_c, hcv_c, hal_c, hwl_c, _, _, _, _,
-                    har_c, hfd_c, _⟩ :=
+                obtain ⟨hlen_c, hotfs_c, hcfg_c, hcl_c, hcv_c, hal_c, hwl_c, _, _, _,
+                    hoom_c, _, har_c, hfd_c, _⟩ :=
                   fl_post_bump_clear_otfs hpre.core hok_t hbp hlen_b htrl_b htp_b hft_b hfd_b hml_c
                 sym =>
                   fsteps_nogrp
@@ -794,7 +802,9 @@ public theorem fl_post_loop_wp {Γ Q X}
                       ext_b, { vs_b with mark := mrk_c }, R, hbp.m6, hlen_c, hotfs_c,
                       fun L h1 hL => by
                         rw [hfd_c, hcv_c]; exact hpre.frame_dec_ok L h1 (hcl_c ▸ hL),
-                      by rw [har_c]; exact hPw_hdr F_cur h _ vs.arena hcfg_c hcv_c hal_c hwl_c hPw,
+                      by
+                        rw [har_c]
+                        exact hPw_hdr F_cur h _ vs.arena hcfg_c hcv_c hal_c hwl_c hoom_c hPw,
                       by rw [hcl_c]; omega, rfl, hm_c, ?_⟩)
                     intro h_bt vs_bt m_bt hbt hm_bt
                     have hinv_bt :=

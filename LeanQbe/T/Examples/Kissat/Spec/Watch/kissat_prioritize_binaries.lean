@@ -36,6 +36,11 @@ preserving `WatchesInv` and leaving `FullHdr` unchanged. -/
         let vs' := (vs.set .watch_stk wstk').set .scratch_buf scr'
         ArrLensOk h prioBinArrs vs' →
         WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec wstk' →
+        (∀ l < 2 * h.cur_vars.toNat,
+          Spec.Arena.arenaWatchLargePairs wstk'
+            (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) =
+          Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+            (watchSize vs.watch_vec l)) →
         (Eq (h.At hp) ⋆ ArrSet h prioBinArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 

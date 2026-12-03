@@ -62,7 +62,7 @@ private theorem removeBinWatch_full_bridge {Γ : Env} {c : FullCfg}
     change fullWatchOffCore s.core lit.toNat + fullWatchSizeCore s.core lit.toNat ≤ s.core.wlen
     simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize, hwv_eq, hwl] using h1
   refine hDel (c.hdr, lit, other, ()) m Q X ⟨c, s, R, rfl, hlen, hcl_bnd, hmem, ?_⟩
-  intro wvec' wstk' wu' m' s' hlen' hslice_l hothers hrest hws_l hdws_l hlay_l _ hm'
+  intro wvec' wstk' wu' m' s' hlen' hslice_l hothers hrest hws_l hdws_l hlay_l _ hsub_l hm'
   let h' := (toFullHdr c s).set_wusable wu'
   let vs' := (vs.set .watch_vec wvec').set .watch_stk wstk'
   have hhdr : h' = toFullHdr c s' := rfl
@@ -139,30 +139,49 @@ private theorem removeBinWatch_full_bridge {Γ : Env} {c : FullCfg}
     have hl'_d := watchStackLayout_of_legacy hl_leg
     rw [← hcv, ← hwl] at hl'_d
     exact hl'_d
+  have hsub_dense : ∀ F_cur,
+      Spec.Dense.WatchSliceOk F_cur (toFullHdr c s).cur_vars.toNat (toFullHdr c s).arena_len.toNat
+        vs.arena vs.watch_stk lit.toNat (watchOff vs.watch_vec lit.toNat)
+        (watchSize vs.watch_vec lit.toNat) →
+      (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat)
+        (watchSize wvec' lit.toNat)).Sublist
+        (Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec lit.toNat)
+          (watchSize vs.watch_vec lit.toNat)) := by
+    intro F_cur hsl
+    have har_eq : vs.arena = s.core.arena := hvs_ar0.trans har_s0.symm
+    rw [hcv, hal, har_eq, hws_s, hwv_s] at hsl
+    have hsub := hsub_l F_cur (watchSliceOk_to_legacy hsl)
+    rw [watchLargePairs_eq_arena, watchLargePairs_eq_arena] at hsub
+    simpa only [fullWatchOff, fullWatchSize, fullWatchOffCore, fullWatchSizeCore, watchOff,
+      watchSize, hwv_s, hws_s] using hsub
   have hvs'_ar : vs'.arena = ar_ref := hvs_ar0
   have hcx' : FullLitCtx c ar_ref ws1_ref c.hdr h' vs'
       (ArrSet h' (ArrayFieldTag.all.filter (· ∉ transLitArrs)) (toArrVals s') ⋆ c.pad) :=
     ⟨s', rfl, hhdr, hagr', har_s0, hvs'_ar, hws1_s, hlen', hcl0, hlm, hnd, hext, rfl⟩
   have hm_r := reclose_arrSet_ctx transLitArrs_nodup hhdr hm'
   rw [ArrSet.congr_vals hagr'] at hm_r
-  exact hQ wvec' wstk' wu' _ m' hlens' hself' hoth' hstk_r' hslice_dense hlay_dense hcx' hm_r
+  exact hQ wvec' wstk' wu' _ m' hlens' hself' hoth' hstk_r' hslice_dense hlay_dense hsub_dense hcx'
+    hm_r
 
 private theorem assignUnit_full_bridge {Γ : Env} {c : FullCfg}
     {ar_ref ws1_ref : List (BitVec 32)}
     (hAu : Γ.Has "kissat_assign_unit" fullAddUnitSpec) :
     Γ.Has "kissat_assign_unit" (assignUnitCtxSpec (FullLitCtx c ar_ref ws1_ref)) := by
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R_ctx, R, hb, hlens, hw, hdm, hent,
+    ⟨h, F0, F_cur, vs, R_ctx, R, hb, hlens, hw, hwat, hdm, hent,
       ⟨s, rfl, rfl, hagr, har_s0, hvs_ar0, hws1_s, hlen, hcl0, hlm, hnd, hext, rfl⟩, hm, hQ⟩
   obtain ⟨_, _, _, _, _, hcv, hal, _, _, _⟩ := hdr_toNat_eqs c s hlen
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s) (toArrVals s) :=
+    denseWatchLargeOk_of_lit_agree hagr (har_s0.trans hvs_ar0.symm) hwat
   have hw_leg : FullWitnessInv c F0 F_cur s.core :=
     fullWitnessInv_of_core hlen (hcl0 ▸ Nat.zero_le _) (fun _ h1 _ => by omega)
-      (coreWitnessInv_of_lit_agree hagr (har_s0.trans hvs_ar0.symm) hw)
+      (coreWitnessInv_of_lit_agree hagr (har_s0.trans hvs_ar0.symm) hw) hwat_s
   have hmem := open_fullMem_arrSet transLitArrs_nodup hagr (by simpa only [sep_assoc] using hm)
-  refine hAu (c.hdr, lit, ()) m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw_leg,
-    fun hlt => hent (hcv.symm ▸ hlt), hmem, ?_⟩
+  refine hAu (c.hdr, lit, ()) m Q X ⟨c, F0, F_cur, s, R, rfl, hlen,
+    ⟨s.core.oom, fun _ => rfl, hw_leg⟩, fun hlt => hent (hcv.symm ▸ hlt), hmem, ?_⟩
   intro ok vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass' unfl' inc'
-    phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m' s' hlen' hw' hcl' hu_lt _ hm'
+    phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m' s' hlen' _ hpres hcl' hu_lt _ hm'
+  have hw' := hpres hw_leg
   let h' := toFullHdr c s'
   let vs' := toArrVals s'
   have hcl_bv : h'.cur_level = 0#64 := by
@@ -176,14 +195,14 @@ private theorem assignUnit_full_bridge {Γ : Env} {c : FullCfg}
       (ArrSet h' (ArrayFieldTag.all.filter (· ∉ transLitArrs)) (toArrVals s') ⋆ c.pad) :=
     ⟨s', rfl, rfl, fun _ _ => rfl, har_s0, har_s0, hws1_s, hlen', hcl', hlm, hnd, hext, rfl⟩
   exact hQ ok h' vs' _ m' hfr' har_eq (denseHdrBounds_of_legacy hlen')
-    (arrLensOk_of_legacy hlen' transLitArrs) hw'_c (fun hlt hok => (hu_lt (hcv ▸ hlt) hok).1)
-    hcx' (reclose_arrSet_ctx transLitArrs_nodup rfl hm')
+    (arrLensOk_of_legacy hlen' transLitArrs) hw'_c (denseWatchLargeOk_of_legacy hlen' hw'.bcp_ok)
+    (fun hlt hok => (hu_lt (hcv ▸ hlt) hok).1) hcx' (reclose_arrSet_ctx transLitArrs_nodup rfl hm')
 
 private theorem backtrack_full_bridge {Γ : Env} {c : FullCfg}
     (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
     Γ.Has "kissat_backtrack" (backtrackCtxSpec (FullRedCtx c)) := by
   rintro ⟨hp, target_lvl, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R_ctx, R, hb, hlens, hw, hdm, htgt,
+    ⟨h, F0, F_cur, vs, R_ctx, R, hb, hlens, hw, hwat, hdm, htgt,
       ⟨s, rfl, rfl, hagr, hlen, hdm_s, hcl_le, hlm, hnd, hext, hfd, rfl⟩, hm, hQ⟩
   subst htgt
   have hm_c := c.hmaxv; unfold dimacsBound at hm_c
@@ -216,6 +235,7 @@ private theorem backtrack_full_bridge {Γ : Env} {c : FullCfg}
   have hcl0' : s'.core.cur_level = 0 := by dsimp only [s']; rw [hcl']; simp
   have hw_in : FullWitnessInv c F0 F_cur s.core :=
     fullWitnessInv_of_core hlen hcl_le hfd (coreWitnessInv_of_red_agree hagr hw)
+      (denseWatchLargeOk_of_red_agree hagr hwat)
   have hw'_leg : FullWitnessInv c F0 F_cur s'.core := hwf F0 F_cur hw_in (Nat.zero_le _)
   rcases hsc' with ⟨ta', ba', pt', pb', hp', ps', hl', qsi', qss', hsc_eq⟩
   have hdm_eq : s'.core.dense_mode = 0#64 := hdm
@@ -248,17 +268,18 @@ private theorem backtrack_full_bridge {Γ : Env} {c : FullCfg}
       fun _ h1 _ => by omega, rfl⟩
   exact hQ (toFullHdr c s') (toArrVals s') _ m' hfr' har' hws1' hflg' hfl'
     (denseHdrBounds_of_legacy hlen') (arrLensOk_of_legacy hlen' transReductionArrs)
-    (coreWitnessInv_of_legacy hlen' hw'_leg) hcx'
-    (reclose_arrSet_ctx transReductionArrs_nodup rfl hm')
+    (coreWitnessInv_of_legacy hlen' hw'_leg) (denseWatchLargeOk_of_legacy hlen' hw'_leg.bcp_ok)
+    hcx' (reclose_arrSet_ctx transReductionArrs_nodup rfl hm')
 
 private theorem prioritizeBinaries_full_bridge {Γ : Env} {c : FullCfg}
     (hPri : Γ.Has "kissat_prioritize_binaries" Watch.Spec.fullPrioritizeBinariesM6Spec) :
     Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec (FullRedCtx c)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R_ctx, R, hb, hlens, hw, hcl0, hdm,
+    ⟨h, F0, F_cur, vs, R_ctx, R, hb, hlens, hw, hwat, hcl0, hdm,
       ⟨s, rfl, rfl, hagr, hlen, _, hcl_le, hlm, hnd, hext, hfd, rfl⟩, hm, hQ⟩
   have hw_leg : FullWitnessInv c F0 F_cur s.core :=
     fullWitnessInv_of_core hlen hcl_le hfd (coreWitnessInv_of_red_agree hagr hw)
+      (denseWatchLargeOk_of_red_agree hagr hwat)
   have hspW : FullSparseInvW c F0 F_cur s := ⟨hlen, hw_leg, hlm, hnd, hext, hdm⟩
   have hmem := open_fullMem_arrSet transReductionArrs_nodup hagr
     (by simpa only [sep_assoc] using hm)
@@ -273,7 +294,8 @@ private theorem prioritizeBinaries_full_bridge {Γ : Env} {c : FullCfg}
   refine hQ ok (toArrVals s') _ m' (hagr .arena (by decide)) (hagr .values (by decide))
     (hagr .flags (by decide)) (hagr .work_stk1 (by decide))
     (hhdr ▸ arrLensOk_of_legacy hspW'.1 transReductionArrs)
-    (hhdr ▸ coreWitnessInv_of_legacy hspW'.1 hspW'.2.1) hcx' ?_
+    (hhdr ▸ coreWitnessInv_of_legacy hspW'.1 hspW'.2.1)
+    (hhdr ▸ denseWatchLargeOk_of_legacy hspW'.1 hspW'.2.1.bcp_ok) hcx' ?_
   rw [hhdr]
   exact reclose_arrSet_ctx transReductionArrs_nodup rfl hm'
 
@@ -285,15 +307,16 @@ private theorem searchPropagate_full_bridge {Γ : Env} {c : FullCfg}
           M6HdrExtInitOk ext → M6HdrExtInitOk ext' ∧ Proof.Spec.M6ExtW2bPres ext ext')
         (FullRedCtx c)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hlens, hw, hcl0, hdm,
+    ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hlens, hw, hwat, hcl0, hdm,
       ⟨s, rfl, rfl, hagr, hlen, _, hcl_le, hlm, hnd, hext, hfd, rfl⟩, hm, hQ⟩
   have hcl_s : s.core.cur_level = 0 := cur_level_eq_zero_of_hdr hlen hcl_le hcl0
   have hw_leg : FullWitnessInv c F0 F_cur s.core :=
     fullWitnessInv_of_core hlen hcl_le hfd (coreWitnessInv_of_red_agree hagr hw)
+      (denseWatchLargeOk_of_red_agree hagr hwat)
   have hmem := open_fullM6HdrMem_arrSet transReductionArrs_nodup hagr
     (by simpa only [sep_assoc] using hm)
   refine hProp (c.hdr, ()) m Q X ⟨c, F0, F_cur, ext, s, R, rfl, hm6.cfg, hm6.len,
-    hlen, hw_leg, hdm, hmem, ?_⟩
+    hlen, hw_leg, hnd, hdm, hmem, ?_⟩
   intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
     wu' fuel' ctype' cref' c0' c1' oom' sc' m' s' hext'_ok hext'_rel hlen' hw' _ _ hperm' hprs'
     _ hdl_eq _ _ hfl_le hr _ hr1 _ _ hm'
@@ -339,17 +362,18 @@ private theorem searchPropagate_full_bridge {Γ : Env} {c : FullCfg}
     hext'_rel
   exact hQ r (toFullHdr c s') ext' (toArrVals s') _ m' ⟨hm6.cfg, hext'_ok⟩ hrel' hfr'
     (denseHdrBounds_of_legacy hlen') (arrLensOk_of_legacy hlen' transReductionArrs)
-    (coreWitnessInv_of_legacy hlen' hw') hperm_dense hws1' hr hu' hcx'
-    (reclose_m6_arrSet_ctx transReductionArrs_nodup rfl hm')
+    (coreWitnessInv_of_legacy hlen' hw') (denseWatchLargeOk_of_legacy hlen' hw'.bcp_ok)
+    hperm_dense hws1' hr hu' hcx' (reclose_m6_arrSet_ctx transReductionArrs_nodup rfl hm')
 
 private theorem defragVectors_full_bridge {Γ : Env} {c : FullCfg}
     (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec) :
     Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec (FullRedCtx c)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R_ctx, R, hb, hlens, hw, hcl0, hdm,
+    ⟨h, F0, F_cur, vs, R_ctx, R, hb, hlens, hw, hwat, hcl0, hdm,
       ⟨s, rfl, rfl, hagr, hlen, _, hcl_le, hlm, hnd, hext, hfd, rfl⟩, hm, hQ⟩
   have hw_leg : FullWitnessInv c F0 F_cur s.core :=
     fullWitnessInv_of_core hlen hcl_le hfd (coreWitnessInv_of_red_agree hagr hw)
+      (denseWatchLargeOk_of_red_agree hagr hwat)
   have hmw_s : Proof.Spec.WatchesInv F_cur s.core := by
     have := hw_leg.watches
     dsimp only [toFullHdr] at hdm
@@ -362,11 +386,23 @@ private theorem defragVectors_full_bridge {Γ : Env} {c : FullCfg}
   intro wvec' wstk' wlen' wsort' m' s' hlen' hlay' _ hslice' hm'
   have hmw'_leg : Proof.Spec.ModeWatchesInv F_cur s'.core :=
     fullWstackDefrag_preserves_modeWatchesInv hw_leg.watches hlay' rfl rfl (fun _ h => h) hslice'
+  have hbcp'_leg : FullBcpInv s'.core :=
+    { srch_ok := hw_leg.bcp_ok.srch_ok
+      watch_ok := fun hdm' l hl => by
+        obtain ⟨hsz, hpre⟩ := hslice' l hl
+        have heq := (congrArg _ hsz).trans (watchLargePairs_congr hpre)
+        dsimp only [WatchLargePairsOk] at heq ⊢
+        change WatchLargePairsOk s'.core l
+          (watchLargePairs wstk' (fullWatchOff s' l) (fullWatchSize s' l))
+        unfold WatchLargePairsOk
+        rw [heq]
+        exact hw_leg.bcp_ok.watch_ok hdm' l hl }
   have hw'_leg : FullWitnessInv c F0 F_cur s'.core :=
     { hw_leg with
       arena := ⟨hw_leg.arena.len_ok, hw_leg.arena.refs_wf, hw_leg.arena.shrk_term,
         hw_leg.arena.lits_lt, hw_leg.arena.entails⟩
-      watches := hmw'_leg }
+      watches := hmw'_leg
+      bcp_ok := hbcp'_leg }
   have hfr' : TransReductionFrame (toFullHdr c s) (toFullHdr c s') :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hdm, hcl0, Nat.le_refl _⟩
   have hcx' : FullRedCtx c c.hdr (toFullHdr c s') (toArrVals s')
@@ -375,7 +411,7 @@ private theorem defragVectors_full_bridge {Γ : Env} {c : FullCfg}
     ⟨s', rfl, rfl, fun _ _ => rfl, hlen', hdm, hcl_le, hlm, hnd, hext, hfd, rfl⟩
   exact hQ (toFullHdr c s') (toArrVals s') _ m' hfr' (hagr .arena (by decide))
     (denseHdrBounds_of_legacy hlen') (arrLensOk_of_legacy hlen' transReductionArrs)
-    (coreWitnessInv_of_legacy hlen' hw'_leg) hcx'
+    (coreWitnessInv_of_legacy hlen' hw'_leg) (denseWatchLargeOk_of_legacy hlen' hbcp'_leg) hcx'
     (reclose_arrSet_ctx transReductionArrs_nodup rfl hm')
 
 private theorem sortCandidates_full_bridge {Γ : Env} {c : FullCfg}
@@ -383,12 +419,12 @@ private theorem sortCandidates_full_bridge {Γ : Env} {c : FullCfg}
     Γ.Has "kissat_transitive_sort_candidates"
       (transitiveSortCandidatesCtxSpec (FullRedCtx c)) := by
   rintro ⟨hp_s, n_s, ⟨⟩⟩ m_s Q_s X_s
-    ⟨h_s, vs_s, R_ctx_s, R_s, hb_s, hlens_s, ⟨F0_s, F_cur_s, hw_s⟩, hn_s, hcands_s,
+    ⟨h_s, vs_s, R_ctx_s, R_s, hb_s, hlens_s, ⟨F0_s, F_cur_s, hw_s, hwat_s⟩, hn_s, hcands_s,
       ⟨s_s, rfl, rfl, hagr_s, hlen_s, hdm_s, hcl_le_s, hlm_s, hnd_s, hext_s, hfd_s, rfl⟩,
       hm_s, hQ_s⟩
   have hcv_eq := (hdr_toNat_eqs c s_s hlen_s).2.2.2.2.2.1
   have hw_leg := fullWitnessInv_of_core hlen_s hcl_le_s hfd_s
-    (coreWitnessInv_of_red_agree hagr_s hw_s)
+    (coreWitnessInv_of_red_agree hagr_s hw_s) (denseWatchLargeOk_of_red_agree hagr_s hwat_s)
   have hsp_s : FullSparseInv c F0_s s_s :=
     ⟨⟨hlen_s, F_cur_s, hw_leg⟩, hlm_s, hnd_s, hext_s, hdm_s⟩
   have hmem := open_fullMem_arrSet transReductionArrs_nodup hagr_s
@@ -436,7 +472,8 @@ private theorem reduceLiteral_full_bridge {Γ : Env} {c : FullCfg}
     ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralModeCtxSpec false (FullRedCtx c) vs_ref) := by
   intro vs_ref ⟨hp_l, src_l, stop_l, ⟨⟩⟩ m_l Q_l X_l
-    ⟨h_l, F0_l, F_c_l, vs_l, R_l, R_rest, hb_l, hl_l, hw_l, hcl0_l, hdm_l, hsrc_l, hvs_ar_eq,
+    ⟨h_l, F0_l, F_c_l, vs_l, R_l, R_rest, hb_l, hl_l, hw_l, hwat_l, hcl0_l, hdm_l, hsrc_l,
+      hvs_ar_eq,
       ⟨vs_f, R_r, hagr_f, har_f, hws1_f, hl_ex_f,
         ⟨s_l, h_hp_eq, h_hl_eq, hagr_s, hlen_l, hdm_s, hcl_le_l, hlm_l, hnd_l, hext_l, hfd_l,
           hR_r_eq⟩,
@@ -451,8 +488,10 @@ private theorem reduceLiteral_full_bridge {Γ : Env} {c : FullCfg}
     (hagr_s .arena (by decide)).trans ((har_f vs_ref.arena rfl).trans hvs_ar_eq.symm)
   have hcl_s : s_l.core.cur_level = 0 := cur_level_eq_zero_of_hdr hlen_l hcl_le_l hcl0_l
   have hcv_eq := (hdr_toNat_eqs c s_l hlen_l).2.2.2.2.2.1
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s_l) (toArrVals s_l) :=
+    denseWatchLargeOk_of_lit_agree hagr_sl har_sl hwat_l
   have hw_leg := fullWitnessInv_of_core hlen_l hcl_le_l hfd_l
-    (coreWitnessInv_of_lit_agree hagr_sl har_sl hw_l)
+    (coreWitnessInv_of_lit_agree hagr_sl har_sl hw_l) hwat_s
   have hsp_l : FullSparseInv c F0_l s_l :=
     ⟨⟨hlen_l, F_c_l, hw_leg⟩, hlm_l, hnd_l, hext_l, hdm_s⟩
   have hm_full : (FullMem c s_l ⋆ R_rest) m_l := by
@@ -488,6 +527,9 @@ private theorem reduceLiteral_full_bridge {Γ : Env} {c : FullCfg}
   have hw_c' : CoreWitnessInv F0_l F_cur' (toFullHdr c s')
       ((toArrVals s').set .arena (toArrVals s').arena) := by
     rw [hset_eq]; exact coreWitnessInv_of_legacy hlen' hw'
+  have hwat_c' : DenseWatchLargeOk (toFullHdr c s')
+      ((toArrVals s').set .arena (toArrVals s').arena) := by
+    rw [hset_eq]; exact denseWatchLargeOk_of_legacy hlen' hw'.bcp_ok
   have hcx_r' : FullRedCtx c c.hdr (toFullHdr c s') (toArrVals s')
       (ArrSet (toFullHdr c s') (ArrayFieldTag.all.filter (· ∉ transReductionArrs))
         (toArrVals s') ⋆ c.pad) :=
@@ -502,7 +544,7 @@ private theorem reduceLiteral_full_bridge {Γ : Env} {c : FullCfg}
       arrLensOk_of_legacy hlen' transRedExtraArrs, hcx_r', rfl⟩
   refine hQ_l ok (toFullHdr c s') (toArrVals s') (toArrVals s').arena F_cur' _ m'
     hbase' (fun h => by cases h) (denseHdrBounds_of_legacy hlen')
-    (arrLensOk_of_legacy hlen' transLitArrs) hw_c' hu' hcx_l' ?_
+    (arrLensOk_of_legacy hlen' transLitArrs) hw_c' hwat_c' hu' hcx_l' ?_
   rw [fullMem_carve_arrSet c s' transReductionArrs transReductionArrs_nodup,
     arrSet_transReduction_eq_lit_extra] at hm'
   simpa only [sep_assoc] using hm'
@@ -544,17 +586,19 @@ public theorem kissat_transitive_reduction_full_wp (Γ : Env)
     (c.hdr, tick_lim, ()) m Q X
     ⟨toFullHdr c s, F0, F_cur, ext, toArrVals s, _, R,
       m6Geom_of_legacy hcfg hext, denseHdrBounds_of_legacy hlen, denseM6CapBounds_of_legacy hlen,
-      arrLensOk_of_legacy hlen transReductionArrs, coreWitnessInv_of_legacy hlen hw0, hdm,
+      arrLensOk_of_legacy hlen transReductionArrs, coreWitnessInv_of_legacy hlen hw0,
+      denseWatchLargeOk_of_legacy hlen hw0.bcp_ok, hdm,
       ⟨s, rfl, rfl, fun _ _ => rfl, hlen, hdm, hw0.cur_level_le, hlm, hnd, hext_ok,
         hw0.frame_dec_lt, rfl⟩,
       hm',
-      fun r h' ext' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hpr' _ hb' hlens' hw' hr hu hcx'
+      fun r h' ext' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hpr' _ hb' hlens' hw' hwat' hr hu hcx'
         hm' => ?_⟩
   rcases hcx' with ⟨s', _, rfl, hagr', hlen', hdm', hcl_le', hlm', hnd', hext_ok', hfd', rfl⟩
   have hcl' : s'.core.cur_level = 0 :=
     cur_level_eq_zero_of_hdr hlen' hcl_le' hbase'.cur_level_zero
   have hw'_leg : FullWitnessInv c F0 F_cur' s'.core :=
     fullWitnessInv_of_core hlen' hcl_le' hfd' (coreWitnessInv_of_red_agree hagr' hw')
+      (denseWatchLargeOk_of_red_agree hagr' hwat')
   have hsp' : FullSparseInv c F0 s' :=
     ⟨⟨hlen', F_cur', hw'_leg⟩, hlm', hnd', hext_ok', hdm'⟩
   have hext_post : M6HdrExtOk ext' ∧
@@ -591,14 +635,17 @@ public theorem kissat_transitive_reduce_literal_full_wp (Γ : Env)
     (c.hdr, src, stop_early, ()) m Q X
     ⟨toFullHdr c s, F0, F_cur, toArrVals s, _, R,
       denseHdrBounds_of_legacy hlen, arrLensOk_of_legacy hlen transLitArrs,
-      coreWitnessInv_of_legacy hlen hw0, hcl_bv, hdm, hcv.symm ▸ hsrc_lt,
+      coreWitnessInv_of_legacy hlen hw0, denseWatchLargeOk_of_legacy hlen hw0.bcp_ok, hcl_bv,
+      hdm, hcv.symm ▸ hsrc_lt,
       ⟨s, rfl, rfl, fun _ _ => rfl, rfl, rfl, rfl, hlen, hcl0, hlm, hnd, hext, rfl⟩, hm',
-      fun ok h' vs' R_ctx' m' hfr' har' hb' hlens' hw' hu' hcx' hm' => ?_⟩
+      fun ok h' vs' R_ctx' m' hfr' har' hb' hlens' hw' hwat' hu' hcx' hm' => ?_⟩
   rcases hcx' with
     ⟨s', _, rfl, hagr', har_s', hvs_ar', hws1', hlen', hcl0', hlm', hnd', hext', rfl⟩
+  have hwat_s' : DenseWatchLargeOk (toFullHdr c s') (toArrVals s') :=
+    denseWatchLargeOk_of_lit_agree hagr' (har_s'.trans hvs_ar'.symm) hwat'
   have hw_leg : FullWitnessInv c F0 F_cur s'.core :=
     fullWitnessInv_of_core hlen' (hcl0' ▸ Nat.zero_le _) (fun _ h1 _ => by omega)
-      (coreWitnessInv_of_lit_agree hagr' (har_s'.trans hvs_ar'.symm) hw')
+      (coreWitnessInv_of_lit_agree hagr' (har_s'.trans hvs_ar'.symm) hw') hwat_s'
   have hsp' : FullSparseInv c F0 s' :=
     ⟨⟨hlen', F_cur, hw_leg⟩, hlm', hnd', hext', hfr'.dense_mode⟩
   have hcv' : s'.core.cur_vars = s.core.cur_vars := by

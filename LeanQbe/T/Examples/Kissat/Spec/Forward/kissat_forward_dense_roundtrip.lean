@@ -42,6 +42,8 @@ dense (`Probe`) modes, modifying only `oom`, `wlen`, `wusable`, `num_binary`, an
         DenseRoundtripOk h' vals lvl lm' wvec' wstk' wsort' scr' →
         LitMarksClear h.max_vars.toNat lm' →
         ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk' →
+        (∀ l < 2 * h.cur_vars.toNat,
+          Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
         (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
           array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.watch_vec wvec' ⋆
           array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆

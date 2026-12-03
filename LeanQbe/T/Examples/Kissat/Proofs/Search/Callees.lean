@@ -565,7 +565,7 @@ public theorem extraArrFrame_ok
         SearchSparseInvW F0 F_cur h' vs' →
         h'.fuel.toNat ≤ h.fuel.toNat → h.trail_end.toNat ≤ h'.trail_end.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-        (r = 1#64 → h'.fuel.toNat < h.fuel.toNat ∧ LearnConflictOkW F_cur h' vs') →
+        (r = 1#64 → h'.fuel.toNat < h.fuel.toNat ∧ h'.oom = 0#64 ∧ LearnConflictOkW F_cur h' vs') →
         (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -576,7 +576,7 @@ public theorem extraArrFrame_ok
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h searchArrs vs ∧
-      SearchSparseInvW F0 F_cur h vs ∧ LearnConflictOkW F_cur h vs ∧
+      SearchSparseInvW F0 F_cur h vs ∧ h.oom = 0#64 ∧ LearnConflictOkW F_cur h vs ∧
       (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → h.CfgEq h' → SearchHdrBounds h' → ArrLensOk h' searchArrs vs' →

@@ -263,10 +263,22 @@ public theorem watchStackLayout_to_legacy {c : FullCfg} {s : FullState} (hlen : 
     by have hd := h.disjoint; rwa [hcv] at hd,
     by have hn := h.no_sentinel; rwa [hcv] at hn⟩
 
-public theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
+public theorem watchLargePairs_eq_arena (wstk : List (BitVec 32)) :
+    ∀ (rem p : Nat),
+      Proof.Spec.watchLargePairs wstk p rem = Spec.Arena.arenaWatchLargePairs wstk p rem
+  | 0, _ => rfl
+  | rem + 1, p => by
+    unfold Proof.Spec.watchLargePairs Spec.Arena.arenaWatchLargePairs
+    split
+    · cases rem with
+      | zero => rfl
+      | succ rem' => simp [watchLargePairs_eq_arena wstk rem' (p + 2)]
+    · exact watchLargePairs_eq_arena wstk rem (p + 1)
+
+public theorem sparseWatchSlicesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
     (h : Proof.Spec.ModeWatchesInv F_cur s.core) :
-    SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk := by
+    SparseWatchSlicesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk := by
   obtain ⟨hcv, _, hwl, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
   simp only [Proof.Spec.ModeWatchesInv, hdm, ↓reduceIte] at h
   exact
@@ -276,9 +288,9 @@ public theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)
       no_sentinel := by rw [hcv]; exact h.layout.no_sentinel
       slices := fun l hl => sparseWatchSliceOk_of_legacy hlen (h.slices l (hcv ▸ hl)) }
 
-public theorem sparseWatchesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
+public theorem sparseWatchSlicesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
-    (h : SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk) :
+    (h : SparseWatchSlicesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk) :
     Proof.Spec.ModeWatchesInv F_cur s.core := by
   obtain ⟨hcv, _, hwl, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
   simp only [Proof.Spec.ModeWatchesInv, hdm, ↓reduceIte]
@@ -289,6 +301,106 @@ public theorem sparseWatchesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)
           disjoint := by have hd := h.disjoint; rwa [hcv] at hd
           no_sentinel := by have hn := h.no_sentinel; rwa [hcv] at hn }
       slices := fun l hl => sparseWatchSliceOk_to_legacy hlen (h.slices l (hcv.symm ▸ hl)) }
+
+public theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
+    {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
+    (h : Proof.Spec.ModeWatchesInv F_cur s.core) (hb : Proof.Spec.FullBcpInv s.core) :
+    SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk := by
+  obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy (h := toFullHdr c s) hal
+  have hs := sparseWatchSlicesInv_of_legacy hlen hdm h
+  have hoom : (toFullHdr c s).oom = s.core.oom := rfl
+  exact
+    { bounds := hs.bounds
+      pos_off := hs.pos_off
+      disjoint := hs.disjoint
+      no_sentinel := hs.no_sentinel
+      slices := hs.slices
+      srch_ok := by
+        intro r hr hng
+        exact hb.srch_ok r (hrefs ▸ hr)
+          (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)
+      large_pairs_ok := fun l hl => by
+        have hwp := hb.watch_ok hdm l (hcv ▸ hl)
+        rw [← watchLargePairs_eq_arena]
+        refine ⟨by simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using
+          hwp.1, fun pr hmem => ?_⟩
+        have hmem' : pr ∈ Proof.Spec.watchLargePairs s.core.wstk (fullWatchOffCore s.core l)
+            (fullWatchSizeCore s.core l) := by
+          simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hmem
+        have hpr := hwp.2 pr hmem'
+        exact ⟨hcv ▸ hpr.1, hrefs ▸ hpr.2.1, fun ho hng =>
+          hpr.2.2 (hoom ▸ ho)
+            (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)⟩ }
+
+public theorem fullBcpInv_of_sparse {c : FullCfg} {F_cur : List (List Nat)}
+    {s : FullState} (hlen : s.LengthsOk c) (_hdm : s.core.dense_mode = 0#64)
+    (hw : SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk) :
+    FullBcpInv s.core := by
+  obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy (h := toFullHdr c s) hal
+  have hoom : (toFullHdr c s).oom = s.core.oom := rfl
+  refine ⟨fun r hr hng => ?_, fun _ l hl => ?_⟩
+  · exact hw.srch_ok r (hrefs ▸ hr)
+      (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)
+  · have hwp := hw.large_pairs_ok l (hcv.symm ▸ hl)
+    rw [← watchLargePairs_eq_arena] at hwp
+    refine ⟨by simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hwp.1,
+      fun pr hmem => ?_⟩
+    rw [watchLargePairs_eq_arena] at hwp
+    have hmem' : pr ∈ Spec.Arena.arenaWatchLargePairs s.core.wstk (watchOff s.core.wvec l)
+        (watchSize s.core.wvec l) := by
+      rw [← watchLargePairs_eq_arena]
+      simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hmem
+    have hpr := hwp.2 pr hmem'
+    exact ⟨hcv.symm ▸ hpr.1, hrefs.symm ▸ hpr.2.1, fun ho hng =>
+      hpr.2.2 (hoom.symm ▸ ho)
+        (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)⟩
+
+public theorem watchLargePairs0_of_sparse {c : FullCfg} {s : FullState}
+    (hlen : s.LengthsOk c)
+    (hp : SparseWatchLargePairs0 (toFullHdr c s) (toArrVals s)) :
+    WatchLargePairs0 s.core := by
+  obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy (h := toFullHdr c s) hal
+  intro hdm l hl
+  have hwp := hp hdm l (hcv.symm ▸ hl)
+  dsimp only [toArrVals] at hwp
+  rw [← watchLargePairs_eq_arena] at hwp
+  refine ⟨by simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hwp.1,
+    fun pr hmem => ?_⟩
+  have hmem' : pr ∈ Spec.Arena.arenaWatchLargePairs s.core.wstk (watchOff s.core.wvec l)
+      (watchSize s.core.wvec l) := by
+    rw [← watchLargePairs_eq_arena]
+    simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hmem
+  rw [watchLargePairs_eq_arena] at hwp
+  have hpr := hwp.2 pr hmem'
+  exact ⟨hcv.symm ▸ hpr.1, hrefs.symm ▸ hpr.2.1, fun _ hng =>
+    hpr.2.2 rfl (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)⟩
+
+public theorem sparseWatchLargePairs0_of_legacy {c : FullCfg} {s : FullState}
+    (hlen : s.LengthsOk c) (hp : WatchLargePairs0 s.core) :
+    SparseWatchLargePairs0 (toFullHdr c s) (toArrVals s) := by
+  obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy (h := toFullHdr c s) hal
+  intro hdm l hl
+  have hwp := hp hdm l (hcv ▸ hl)
+  dsimp only [toArrVals]
+  rw [← watchLargePairs_eq_arena]
+  refine ⟨by simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hwp.1,
+    fun pr hmem => ?_⟩
+  have hmem' : pr ∈ Proof.Spec.watchLargePairs s.core.wstk (fullWatchOffCore s.core l)
+      (fullWatchSizeCore s.core l) := by
+    simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hmem
+  have hpr := hwp.2 pr hmem'
+  exact ⟨hcv ▸ hpr.1, hrefs ▸ hpr.2.1, fun _ hng =>
+    hpr.2.2 rfl (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)⟩
+
+public theorem sparseWatchesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
+    {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
+    (h : SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk) :
+    Proof.Spec.ModeWatchesInv F_cur s.core :=
+  sparseWatchSlicesInv_to_legacy hlen hdm h.toSlices
 
 private theorem watchSliceOk_of_refs_eq {F_cur : List (List Nat)} {k k' : FullCoreState}
     {lit p rem : Nat} (hcv : k'.cur_vars = k.cur_vars) (hws : k'.wstk = k.wstk)
@@ -316,7 +428,7 @@ public theorem learnOtfsCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur :
       dense_zero := hdm
       arena := arenaClausesInv_of_legacy hlen hw.arena
       arena_nodup := arenaVarsNodup_of_legacy hlen hnd
-      watches := sparseWatchesInv_of_legacy hlen hdm hw.watches
+      watches := sparseWatchesInv_of_legacy hlen hdm hw.watches hw.bcp_ok
       cur_level_le := by rw [hcl, hte]; exact hw.cur_level_le
       trail_lits_lt := by rw [hte, hcv]; exact hw.trail_lits_lt
       trail_vars_nodup := by rw [hte]; exact hw.trail_vars_nodup
@@ -349,7 +461,8 @@ public theorem learnSparseCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur
   have hrefs := arenaClauseRefs_eq_legacy (h := toFullHdr c s) hal
   have hotfs : FullOtfsWitnessInv c F0 F_cur s.core :=
     { ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound
-      arena := hw.arena, watches := hw.watches, cur_level_le := hw.cur_level_le
+      arena := hw.arena, watches := hw.watches, bcp_ok := hw.bcp_ok
+      cur_level_le := hw.cur_level_le
       trail_lits_lt := hw.trail_lits_lt, trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain, vals_true_iff := hw.vals_true_iff
       vals_false_iff := hw.vals_false_iff, lvl_le := hw.lvl_le, dec_earliest := hw.dec_earliest
@@ -481,6 +594,10 @@ public theorem fullOtfsWitnessInv_of_learn {c : FullCfg} {F0 : CNF Nat} {F_cur :
       inconsistent_sound := hw.inconsistent_sound
       arena := arenaClausesInv_to_legacy hlen' hw.arena
       watches := sparseWatchesInv_to_legacy hlen' hw.dense_zero hw.watches
+      bcp_ok := fullBcpInv_of_sparse hlen' hw.dense_zero
+        (by rw [show s'.core.arena = (toArrVals s').arena from rfl,
+                show s'.core.wvec = (toArrVals s').watch_vec from rfl,
+                show s'.core.wstk = (toArrVals s').watch_stk from rfl]; exact hw.watches)
       cur_level_le := by have h := hw.cur_level_le; rwa [hcl', hte] at h
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h
@@ -536,6 +653,7 @@ public theorem fullWitnessInv_of_learnSparse {c : FullCfg} {F0 : CNF Nat} {F_cur
       inconsistent_sound := ho.inconsistent_sound
       arena := ho.arena
       watches := ho.watches
+      bcp_ok := ho.bcp_ok
       cur_level_le := ho.cur_level_le
       trail_lits_lt := ho.trail_lits_lt
       trail_vars_nodup := ho.trail_vars_nodup
@@ -762,7 +880,7 @@ public theorem detNewLevel_legacy_le :
 /-- `1`: `kissat_one_literal_on_conflict_level` (`18`-array `ArrSet` entailment). -/
 public theorem oneLitConfl_legacy_le :
     Proof.Learn.Spec.oneLitConflSpec.Le Spec.Learn.oneLitConflSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, s, ⟨F0, F_cur, cut⟩, R, rfl, _, ⟨hcutInv, hconfl⟩, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, s, ⟨F0, F_cur, cut⟩, R, rfl, _, ⟨hcutInv, hwl, hconfl⟩, hm, hQ⟩
   obtain ⟨hlen, hw0, hlm, hnd, hext_ok, hdm⟩ := hcutInv
   obtain ⟨hmv, hac, hwc, _, _, _, _, _, _⟩ := hdr_cap_toNat_eqs c s
   obtain ⟨hcv_s, hal_s, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
@@ -773,6 +891,7 @@ public theorem oneLitConfl_legacy_le :
       c.pad ⋆ R,
     oneLitLengthsOk_of_legacy hlen,
     learnCutCoreInvW_of_legacy hlen hdm hnd hw0,
+    sparseWatchLargePairs0_of_legacy hlen hwl,
     learnConflictOkCut_of_legacy hlen hw0.cur_level_le hconfl,
     by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' vs' m' hpst hm'
@@ -921,7 +1040,7 @@ public theorem oneLitConfl_legacy_le :
         exact ⟨hlen', fullOtfsWitnessInv_of_learn hlen' hcl_hdr' hfd' ho', hlm',
           arenaVarsNodup_to_legacy hlen' ho'.arena_nodup, hext', ho'.dense_zero⟩
       on_0 := fun hr => by
-        obtain ⟨cut', hcut'le, hcw, hpos, hcf'⟩ := hpst.on_0 hr
+        obtain ⟨cut', hcut'le, hcw, hpos, hcf', hlp_fn⟩ := hpst.on_0 hr
         have hcw' : LearnCutCoreInvW F0 F_cur cut' (toFullHdr c s') (toArrVals s') := by
           rw [hhdr]
           exact learnCutCoreInvW_congr_vals (hin .values (by decide)) (hin .level (by decide))
@@ -932,11 +1051,17 @@ public theorem oneLitConfl_legacy_le :
           rw [hhdr]
           exact learnConflictOkCut_congr_vals (hin .values (by decide)) (hin .level (by decide))
             (hin .trail (by decide)) (hin .arena (by decide)) hcf'
+        have hlp' : SparseWatchLargePairs0 (toFullHdr c s') (toArrVals s') := by
+          rw [hhdr]
+          exact SparseWatchLargePairs0.congr rfl rfl rfl (hin .arena (by decide))
+            (hin .watch_vec (by decide)) (hin .watch_stk (by decide))
+            (hlp_fn (sparseWatchLargePairs0_of_legacy hlen hwl))
         exact ⟨cut', hte'.symm ▸ hcut'le,
           ⟨hlen', fullWitnessCutInv_of_learn hlen' hcl_hdr' hfd' hcw', hlm',
            arenaVarsNodup_to_legacy hlen' hcw'.arena_nodup, hext', hcw'.dense_zero⟩,
           by rw [hcl']; exact hpos, by rw [hcl', ← hcl_s]; exact hpst.cur_level_le,
-          fullConflictOkCut_of_learn hlen' hcl_hdr' hcf''⟩ }
+          fullConflictOkCut_of_learn hlen' hcl_hdr' hcf'',
+          fun _ => watchLargePairs0_of_sparse hlen' hlp'⟩ }
     (close_fullMem_arrSet oneLitArrays_nodup hhdr hpst.cfg_eq hin hout hm')
 
 /-- `2`: `kissat_eagerly_subsume_last_learned` (`7`-array explicit-atom entailment). -/
@@ -1029,6 +1154,68 @@ public theorem eagerSubsume_legacy_le :
     { hw0 with
       arena := arenaClausesInv_to_legacy hlen' har_inv'
       watches := hwat'
+      bcp_ok :=
+        { srch_ok := fun r hr hng => by
+            have hr0 : r ∈ arenaClauseRefs (toFullHdr c s) s.core.arena := by
+              rw [arenaClauseRefs_eq_legacy hal]; exact hrefs_leg ▸ hr
+            have hng0 : arenaClauseGarb s.core.arena r = false :=
+              hrel.garb_mono r hr0
+                (by simpa only [arenaClauseGarb, arenaHdr, fullArenaClauseGarbCore,
+                  fullArenaHdrCore] using hng)
+            have hr_leg : r ∈ fullArenaClauseRefsCore s.core := hrefs_leg ▸ hr
+            have hs0 := hw0.bcp_ok.srch_ok r hr_leg hng0
+            have hsr := hrel.srch_eq r hr0
+            have hsz := hrel.size_eq r hr0
+            dsimp only [s', fullArenaClauseSizeCore] at hsr hsz ⊢
+            unfold arenaClauseSize at hsz
+            rw [hsr]; simpa [fullArenaClauseSizeCore, hsz] using hs0
+          watch_ok := fun hdm_s' l hl => by
+            obtain ⟨hnd0, hall0⟩ := hw0.bcp_ok.watch_ok (by simpa [s'] using hdm_s') l hl
+            refine ⟨hnd0, fun pr hmem => ?_⟩
+            obtain ⟨h1, h2, h3⟩ := hall0 pr hmem
+            refine ⟨h1, hrefs_leg.symm ▸ h2, fun hoom hng => ?_⟩
+            have hrm : pr.2.toNat ∈ arenaClauseRefs (toFullHdr c s) s.core.arena := by
+              rw [arenaClauseRefs_eq_legacy hal]; exact h2
+            have hng0 : fullArenaClauseGarbCore s.core pr.2.toNat = false :=
+              hrel.garb_mono _ hrm
+                (by simpa only [arenaClauseGarb, arenaHdr, fullArenaClauseGarbCore,
+                  fullArenaHdrCore] using hng)
+            have hsz3 : 3 ≤ arenaClauseSize s.core.arena pr.2.toNat :=
+              (arenaClausesInv_of_legacy hlen hw0.arena |>.refs_wf _ hrm).2.1
+            have hsz3' : 3 ≤ arenaClauseSize ar' pr.2.toNat := (hrel.size_eq _ hrm).symm ▸ hsz3
+            have hbd0 : pr.2.toNat + 3 + arenaClauseSize s.core.arena pr.2.toNat ≤
+                s.core.arena.length := by
+              have hwf0 := (arenaClausesInv_of_legacy hlen hw0.arena |>.refs_wf _ hrm)
+              have := hwf0.2.2.1; have := hwf0.2.2.2.1
+              have := hlen.core_ok.arena_len_le; have := hlen.core_ok.arena_len_arr
+              change (toFullHdr c s).arena_len.toNat = s.core.arena_len at hal
+              omega
+            have hbd' : pr.2.toNat + 3 + arenaClauseSize ar' pr.2.toNat ≤ ar'.length := by
+              rw [hrel.size_eq _ hrm, hrel.ar_len]; exact hbd0
+            have hle := hrel.lits_eq _ hrm
+            have hl3 : ar'[pr.2.toNat + 3]? = s.core.arena[pr.2.toNat + 3]? := by
+              have h3' : (arenaClauseLits ar' pr.2.toNat)[0]? =
+                  (arenaClauseLits s.core.arena pr.2.toNat)[0]? := by rw [hle]
+              unfold arenaClauseLits at h3'
+              rw [List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
+                List.getElem?_drop, List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
+                List.getElem?_drop, List.getElem?_eq_getElem (by omega),
+                List.getElem?_eq_getElem (by omega)] at h3'
+              simp only [Option.map_some, Option.some.injEq] at h3'
+              rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)]
+              exact congrArg some (BitVec.eq_of_toNat_eq h3')
+            have hl4 : ar'[pr.2.toNat + 4]? = s.core.arena[pr.2.toNat + 4]? := by
+              have h4' : (arenaClauseLits ar' pr.2.toNat)[1]? =
+                  (arenaClauseLits s.core.arena pr.2.toNat)[1]? := by rw [hle]
+              unfold arenaClauseLits at h4'
+              rw [List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
+                List.getElem?_drop, List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
+                List.getElem?_drop, List.getElem?_eq_getElem (by omega),
+                List.getElem?_eq_getElem (by omega)] at h4'
+              simp only [Option.map_some, Option.some.injEq] at h4'
+              rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)]
+              exact congrArg some (BitVec.eq_of_toNat_eq h4')
+            dsimp only [s'] at hoom ⊢; rw [hl3, hl4]; exact h3 hoom hng0 }
       reason_inv := fun idx hidx hne => by
         have hrs := hw0.reason_inv idx hidx hne
         dsimp only [s'] at hrs ⊢

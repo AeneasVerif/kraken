@@ -131,6 +131,7 @@ level-`0` `CoreWitnessInv`, cleared mark tables, non-tautological `ArenaVarsNodu
 structure ParseSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (vs : ArrVals) : Prop where
   witness : CoreWitnessInv F0 F_cur h vs
+  watch_ok : DenseWatchLargeOk h vs
   cur_level_zero : h.cur_level = 0#64
   marks_clear : ParseMarksZero h vs.mark vs.lit_mark
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena

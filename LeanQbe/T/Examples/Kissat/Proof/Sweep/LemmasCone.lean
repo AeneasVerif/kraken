@@ -111,11 +111,11 @@ theorem s13ConeMask_preserves_dense {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   have hw' : FullWitnessInv c F0 F_cur { s.core with tmp := tmp' } :=
     { hw_orig with
       arena := { hw_orig.arena with len_ok := hw_orig.arena.len_ok }
-      watches := hw_orig.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+      watches := hw_orig.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw_orig.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   refine ⟨hlen, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hc0]; exact hw'
-  · have hmc := hdw.2.2.1
-    exact ⟨fun v hv => by simpa [hc0] using hmc.1 v hv,
+  · have hmc := hdw.2.2.1; exact ⟨fun v hv => by simpa [hc0] using hmc.1 v hv,
       fun l hl => by simpa [hc0] using hmc.2 l hl⟩
   · have hnda := hdw.2.2.2.1; intro r hr hng
     dsimp only [fullArenaClauseRefs, fullArenaClauseGarb, fullArenaClauseLits] at hr hng ⊢

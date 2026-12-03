@@ -83,7 +83,7 @@ backtracked to lower level, `20`: `F0.Unsat`). -/
   M6HdrContract.toSpec (W := CNF Nat × List (List Nat))
     { extFrame := .any
       pre := fun c _ s () (F0, F_cur) =>
-        FullSparseInvW c F0 F_cur s ∧ FullConflictOkW F_cur s
+        s.core.oom = 0#64 ∧ FullSparseInvW c F0 F_cur s ∧ FullConflictOkW F_cur s
       post := fun c _ s () (F0, F_cur) (r, ()) _ s' =>
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) ∧
         s'.core.cur_vars = s.core.cur_vars ∧

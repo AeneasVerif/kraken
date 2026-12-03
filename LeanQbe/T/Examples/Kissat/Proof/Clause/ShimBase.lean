@@ -729,7 +729,7 @@ public theorem allocClauseSpec_of_full {Γ : Env} {fcfg : FullCfg} {s0 : FullSta
   · simp only [hoom, ↓reduceIte] at hQ ⊢
     exact hQ
   · simp only [hoom, ↓reduceIte] at hQ ⊢
-    intro arena' m' hslen' hpre hbit1 hbit2 _ hsz hm'
+    intro arena' m' hslen' hpre hbit1 hbit2 _ hsrch hsz hm'
     have har'_len : arena'.length = h.arena_cap.toNat := by
       rw [hcap_eq]; exact hslen'.core_ok.arena_len_arr
     let alen' := h.arena_len + 3#64 + sz.setWidth 64
@@ -773,7 +773,7 @@ public theorem allocClauseSpec_of_full {Γ : Env} {fcfg : FullCfg} {s0 : FullSta
       simpa only [s, mkClauseState, show .arena ∈ newClauseArrs by decide, ↓reduceIte] using hpi
     have hal_bv : BitVec.ofNat 64 h.arena_len.toNat = h.arena_len := by simp
     rw [hal_bv]
-    exact hQ arena' m' har'_len hpre' hbit1 hbit2 hsz hm_carve
+    exact hQ arena' m' har'_len hpre' hbit1 hbit2 hsrch hsz hm_carve
 
 public theorem pushWatchSpec_of_full {Γ : Env} {fcfg : FullCfg} {s0 : FullState}
     {as : List ArrayFieldTag} (hnd : as.Nodup) (hmin : .min_stk ∉ as)
@@ -952,8 +952,9 @@ public theorem popWatchSpec_of_full {Γ : Env} {fcfg : FullCfg} {s0 : FullState}
   exact hQ wu' wvec' wstk' m' hpost hm_carve
 
 public theorem hasBinSpec_of_full {Γ : Env} {fcfg : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {s0 : FullState}
-    (hlen0 : s0.LengthsOk fcfg) (hw0 : FullWitnessInv fcfg F0 F_cur s0.core)
+    {F_cur : List (List Nat)} {s0 : FullState} {oom0 : BitVec 64}
+    (hlen0 : s0.LengthsOk fcfg)
+    (hw0 : FullWitnessInv fcfg F0 F_cur { s0.core with oom := oom0 })
     (hHasBin : Γ.Has "kissat_has_binary" fullHasBinSpec) :
     Γ.Has "kissat_has_binary"
       (hasBinSpecWith addBinArrs (clauseHoleFrame fcfg s0 addBinArrs)
@@ -962,7 +963,7 @@ public theorem hasBinSpec_of_full {Γ : Env} {fcfg : FullCfg} {F0 : CNF Nat}
   rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨h, vs, R, _, _, _, _, _, _, ⟨rfl, rfl⟩, hm, hQ⟩
   have hm_full : (FullMem fcfg s0 ⋆ R) m :=
     fullMem_of_clauseFrame_state addBinArrs_nodup (FullHdr.CfgEq.refl _) (fun _ _ => rfl) hm
-  refine ⟨fcfg, F0, F_cur, s0, R, ?_, hlen0, hw0, hm_full, fun ok _ => hQ ok⟩
+  refine ⟨fcfg, F0, F_cur, s0, R, ?_, hlen0, ⟨oom0, hw0⟩, hm_full, fun ok _ => hQ ok⟩
   rw [clauseHoleFrame_sep3] at hm
   exact hm.1.1
 
@@ -1170,7 +1171,11 @@ public theorem assignUnitStateRel_ext {s0 s1 s2 : FullState}
     (toFullHdr fcfg s0).CfgEq h1 ∧
     (∀ a, a ∉ assignUnitArrs → vs1.get a = (toArrVals s0).get a) ∧
     assignUnitStateRel s0 s1 ∧
-    s1.LengthsOk fcfg ∧ FullWitnessInv fcfg F0 F_cur s1.core
+    s1.LengthsOk fcfg ∧
+    (∃ oom1, (s0.core.oom ≠ 0#64 → oom1 = s0.core.oom) ∧
+      FullWitnessInv fcfg F0 F_cur { s1.core with oom := oom1 }) ∧
+    (FullWitnessInv fcfg F0 F_cur s0.core → FullWitnessInv fcfg F0 F_cur s1.core) ∧
+    (0 < s1.core.cur_level → FullWitnessInv fcfg F0 F_cur s1.core)
 
 public theorem backtrackSpec_of_full {Γ : Env} {fcfg : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s0 : FullState}
@@ -1180,21 +1185,28 @@ public theorem backtrackSpec_of_full {Γ : Env} {fcfg : FullCfg} {F0 : CNF Nat}
         (assignUnitBtPred fcfg F0 F_cur s0) (fun _ _ => assignUnitBtPred fcfg F0 F_cur s0)) := by
   refine hBt.of_le ?_
   rintro ⟨hp, target_lvl, ⟨⟩⟩ m Q X
-    ⟨h, vs, R, hmv, hcv, hte, hpr, hcl_lt, hlen, hW, rfl, hm, hQ⟩
-  rcases hW with ⟨s1, rfl, rfl, hcfg1, hout1, hrel1, hs1_len, hw1⟩
+    ⟨h, vs, R, hmv, hcv, hte, hpr, hcl_lt, hne_lvl, hlen, hW, rfl, hm, hQ⟩
+  rcases hW with
+    ⟨s1, rfl, rfl, hcfg1, hout1, hrel1, hs1_len, ⟨oom1, hoom1, hw1⟩, hw1_fn, hw1_pos⟩
   have hm_full : (FullMem fcfg s1 ⋆ R) m :=
     fullMem_of_clauseFrame_state assignUnitArrs_nodup hcfg1 hout1 hm
   have hzero_lt : (0#64 : BitVec 64).toNat < s1.core.cur_level →
       (0#64 : BitVec 64).toNat < fcfg.max_vars := fun hpos => by
-    have := hw1.cur_level_le
+    have : s1.core.cur_level ≤ s1.core.trail_end := hw1.cur_level_le
     have := hs1_len.core_ok.trail_end_le
     have := hs1_len.core_ok.cur_vars_le
     change 0 < fcfg.max_vars; omega
   have hcl_s1 : s1.core.cur_level < 2 ^ 64 := by
-    have := hw1.cur_level_le
+    have : s1.core.cur_level ≤ s1.core.trail_end := hw1.cur_level_le
     have := hs1_len.core_ok.trail_end_le
     have := hs1_len.core_ok.cur_vars_le
     have := fcfg.hmaxv; unfold dimacsBound at this; omega
+  have hpos_s1 : 0 < s1.core.cur_level := by
+    have h1 : (toFullHdr fcfg s1).cur_level.toNat ≠ 0 := fun hz =>
+      hne_lvl (by rw [← BitVec.toNat_inj]; exact hz)
+    dsimp only [toFullHdr] at h1
+    rw [ofNat64_toNat_of_lt hcl_s1] at h1
+    omega
   have hhp : hp = fcfg.hdr := by rw [clauseHoleFrame_sep3] at hm; exact hm.1.1
   subst hhp
   refine ⟨fcfg, s1, R, rfl, hs1_len, hcl_s1, hzero_lt, hw1.trail_lits_lt, hm_full, ?_⟩
@@ -1213,7 +1225,11 @@ public theorem backtrackSpec_of_full {Γ : Env} {fcfg : FullCfg} {F0 : CNF Nat}
             q_search_idx := qsi', q_search_stamp := qss', phases_target := pt',
             phases_best := pb', heap := hp', pos := ps' } }
     change (FullMem fcfg s2 ⋆ R) m' at hm'
-    have hw2 : FullWitnessInv fcfg F0 F_cur s2.core := hw_cb F0 F_cur hw1 (Nat.zero_le _)
+    have hw2_pos : FullWitnessInv fcfg F0 F_cur s2.core :=
+      hw_cb F0 F_cur (hw1_pos hpos_s1) (Nat.zero_le _)
+    have hw2_oom : ∃ oom2, (s0.core.oom ≠ 0#64 → oom2 = s0.core.oom) ∧
+        FullWitnessInv fcfg F0 F_cur { s2.core with oom := oom2 } :=
+      ⟨s2.core.oom, fun _ => (congrArg (fun st => st.core.oom) hrel1).symm, hw2_pos⟩
     have hcl0 : cl' = 0 := by simp at hcl'; exact hcl'
     have hte_bv : (BitVec.ofNat 64 te').toNat = te' := by
       have := hs1_len.core_ok.trail_end_le
@@ -1247,7 +1263,7 @@ public theorem backtrackSpec_of_full {Γ : Env} {fcfg : FullCfg} {F0 : CNF Nat}
           rw [hpr_bv, hte_bv]; exact hpr',
        by rw [hs2_hdr]; change BitVec.ofNat 64 cl' = 0#64; rw [hcl0]⟩
     have hW2 : assignUnitBtPred fcfg F0 F_cur s0 (toFullHdr fcfg s2) (toArrVals s2) :=
-      ⟨s2, rfl, rfl, hcfg2, hout2, hrel2, hslen', hw2⟩
+      ⟨s2, rfl, rfl, hcfg2, hout2, hrel2, hslen', hw2_oom, fun _ => hw2_pos, fun _ => hw2_pos⟩
     have hm_carve := clauseFrame_of_fullMem_state assignUnitArrs_nodup hcfg2 hout2 hm'
     rw [hs2_hdr] at hm_carve hpost hW2
     exact hQ (BitVec.ofNat 64 te') (BitVec.ofNat 64 prop') (BitVec.ofNat 64 cl') unass'

@@ -181,6 +181,8 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
     (∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
       ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec0 wstk0 →
       ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvecL wstkL) ∧
+    (∀ j < l.toNat,
+      Spec.Arena.arenaWatchLargePairs wstkL (watchOff wvecL j) (watchSize wvecL j) = []) ∧
     (Eq (hL.At hp) ⋆ array (t := i32) h.watch_vec wvecL ⋆
       array (t := i32) h.watch_stk wstkL ⋆ array (t := i32) h.wsort wsort0 ⋆ F hp hL ⋆ R) mL
   unfold Func.wp kissat_forward_flush_large_body
@@ -196,8 +198,8 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
             have hset_self : h.set_wusable h.wusable = h := by cases h; rfl
             exact hLoop (0#64, h.wusable, wvec0, wstk0) m
               ⟨Nat.zero_le _, by simpa [hset_self] using hok0, hlay0, fun _ _ _ hm => hm,
-               by simpa [hset_self] using hm0⟩
-      · rintro _ ⟨l, wuL, wvecL, wstkL⟩ mL ⟨hl_le, hokL, hlayL, hmodeL, hmL⟩ hLoop
+               fun _ hj => by simp at hj, by simpa [hset_self] using hm0⟩
+      · rintro _ ⟨l, wuL, wvecL, wstkL⟩ mL ⟨hl_le, hokL, hlayL, hmodeL, hnilL, hmL⟩ hLoop
         rw [Blocks.get_here]; dsimp only
         sym =>
           fsteps_nogrp
@@ -254,6 +256,8 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                               wstkP[idx]? = wstkL[idx]?) ∧
                             (∀ idx, offv.toNat ≤ idx → idx < q.toNat →
                               wstkP[idx]? ≠ some 0xFFFFFFFF#32) ∧
+                            (∀ idx, offv.toNat ≤ idx → idx < q.toNat →
+                              (wstkP[idx]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) ∧
                             FlushSlicePres h.cur_vars.toNat l.toNat offv.toNat szv.toNat
                               p.toNat q.toNat wstkL wstkP ∧
                             (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i32) h.watch_vec wvecL ⋆
@@ -269,9 +273,10 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                 exact hILoop (offv, offv, wstkL) mL
                                   ⟨by omega, by omega, by omega, hws_len, fun _ _ => rfl,
                                    fun _ _ _ => rfl, fun _ _ _ => by omega,
-                                   flushSlicePres_init, hmL⟩
+                                   fun _ _ _ => by omega, flushSlicePres_init, hmL⟩
                           · rintro _ ⟨p, q, wstkP⟩ mP
-                              ⟨hq_ge, hqp, hp_le, hwsP_len, houtP, hremP, hnsP, hpresP, hmP⟩ hILoop
+                              ⟨hq_ge, hqp, hp_le, hwsP_len, houtP, hremP, hnsP, hbinP, hpresP, hmP⟩
+                              hILoop
                             rw [Blocks.get_here]; dsimp only
                             sym =>
                               fsteps_nogrp
@@ -329,6 +334,15 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                                   simpa using hw0_ns
                                                 · rw [List.getElem?_set_ne (Ne.symm hxq)]
                                                   exact hnsP idx h1 (by omega),
+                                              fun idx h1 h2 => by
+                                                rw [pk_h]
+                                                by_cases hxq : idx = q.toNat
+                                                · subst hxq
+                                                  rw [List.getElem?_set_self hq_ws,
+                                                    Option.getD_some]
+                                                  exact hbin
+                                                · rw [List.getElem?_set_ne (Ne.symm hxq)]
+                                                  exact hbinP idx h1 (by omega),
                                               by rw [pk_h]; simpa [hp1_n, hq1_n] using hpres',
                                               by simpa only [sep_assoc] using hm'⟩,
                                              by dsimp only; omega⟩
@@ -359,7 +373,7 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                                     (by omega) hw0_eq hnb hpresP).1 (by omega)
                                                   exact ⟨⟨hq_ge, by omega, by omega, hwsP_len,
                                                       houtP, fun idx h1 h2 =>
-                                                        hremP idx (by omega) h2, hnsP,
+                                                        hremP idx (by omega) h2, hnsP, hbinP,
                                                       by rw [hp2_n]; exact hpres', hmP⟩,
                                                      by omega⟩
                                               · ftactic =>
@@ -370,7 +384,7 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                                     (by omega) hw0_eq hnb hpresP).2 (by omega)
                                                   exact ⟨⟨hq_ge, by omega, by omega, hwsP_len,
                                                       houtP, fun idx h1 h2 =>
-                                                        hremP idx (by omega) h2, hnsP,
+                                                        hremP idx (by omega) h2, hnsP, hbinP,
                                                       by rw [hp1_n]; exact hpres', hmP⟩,
                                                      by omega⟩
                               · ftactic =>
@@ -465,6 +479,55 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                               rw [hpk_eq]; simpa [hq_sub32, hoff_n] using
                                                 hmode_step F_cur alen ar
                                                   (hmodeL F_cur alen ar hm0'),
+                                            fun j hj => by
+                                              rcases Nat.lt_or_eq_of_le
+                                                  (Nat.lt_succ_iff.mp (hl1_n ▸ hj)) with
+                                                  hj_lt | rfl
+                                              · have hsz_j : watchSize pk j =
+                                                    watchSize wvecL j := by
+                                                  unfold watchSize; rw [hpk_eq]
+                                                  rw [List.getElem?_set_ne (by omega)]
+                                                have hoff_j : watchOff pk j =
+                                                    watchOff wvecL j := by
+                                                  unfold watchOff; rw [hpk_eq]
+                                                  rw [List.getElem?_set_ne (by omega)]
+                                                rw [hoff_j, hsz_j]
+                                                by_cases hpos : 0 < watchSize wvecL j
+                                                · have hout_j : ∀ k < watchSize wvecL j,
+                                                      wstkC[watchOff wvecL j + k]? =
+                                                        wstkL[watchOff wvecL j + k]? :=
+                                                    fun k hk => by
+                                                    by_cases hpos_l : 0 < szv.toNat
+                                                    · have hdisj := hlayL.disjoint j l.toNat
+                                                        (by omega) hl_lt (Nat.ne_of_lt hj_lt) hpos
+                                                        (by rw [← hsz_n]; exact hpos_l)
+                                                      rw [hend_n] at *
+                                                      exact houtC (watchOff wvecL j + k)
+                                                        (by rw [hoff_n, hsz_n]; omega)
+                                                    · exact houtC (watchOff wvecL j + k)
+                                                        (by omega)
+                                                  rw [arenaWatchLargePairs_congr hout_j]
+                                                  exact hnilL j hj_lt
+                                                · have hz : watchSize wvecL j = 0 := by omega
+                                                  rw [hz]; rfl
+                                              · have hsz_s : watchSize pk l.toNat =
+                                                    q.toNat - offv.toNat := by
+                                                  unfold watchSize; rw [hpk_eq]
+                                                  rw [List.getElem?_set_self h2l1_lt,
+                                                    Option.getD_some, hq_sub32,
+                                                    bv32_ofNat_toNat (by omega)]
+                                                have hoff_s : watchOff pk l.toNat =
+                                                    offv.toNat := by
+                                                  unfold watchOff at hoff_n ⊢; rw [hpk_eq]
+                                                  rw [List.getElem?_set_ne (by omega), ← hoff_n]
+                                                rw [hoff_s, hsz_s]
+                                                exact arenaWatchLargePairs_eq_nil_of_bin
+                                                  fun k hk => by
+                                                  have hpk_k := hprefC (offv.toNat + k)
+                                                    (by omega) (by omega)
+                                                  have hbn := hbinP (offv.toNat + k)
+                                                    (by omega) (by omega)
+                                                  rwa [hpk_k],
                                             ?_⟩
                                           rw [← hF_eq]
                                           have hm'' : (Eq ((h.set_wusable wuL').At hp) ⋆
@@ -475,7 +538,27 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                                             rw [← hset_wu]; exact hm'
                                           simpa only [sep_assoc] using hm''
                       · ftactic =>
-                          exact hStep (wuL, wvecL, wstkL) mL ⟨by omega, hokL, hlayL, hmodeL, hmL⟩
+                          exact hStep (wuL, wvecL, wstkL) mL
+                            ⟨by omega, hokL, hlayL, hmodeL, fun j hj => by
+                               rcases Nat.lt_or_eq_of_le
+                                   (Nat.lt_succ_iff.mp (hl1_n ▸ hj)) with hj_lt | rfl
+                               · exact hnilL j hj_lt
+                               · have hz : watchSize wvecL l.toNat = 0 := by
+                                   have h0n : ¬ BitVec.toNat (0#64) <
+                                       (wvecL[2 * l.toNat + 1]'h2l1_lt).toNat % 2 ^ 64 := by
+                                     assumption
+                                   have hmod : (wvecL[2 * l.toNat + 1]'h2l1_lt).toNat % 2 ^ 64 =
+                                       (wvecL[2 * l.toNat + 1]'h2l1_lt).toNat :=
+                                     Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _) (by decide))
+                                   have h0pos : (0#64 : BitVec 64).toNat = 0 := rfl
+                                   rw [hmod, h0pos] at h0n
+                                   have hszv : szv.toNat =
+                                       (wvecL[2 * l.toNat + 1]'h2l1_lt).toNat := by
+                                     dsimp only [szv]; exact Dense.bv32_setWidth64_toNat _
+                                   rw [← hsz_n, hszv]
+                                   exact Nat.eq_zero_of_not_pos h0n
+                                 rw [hz]; rfl,
+                             hmL⟩
           · ftactic =>
               refine wp_join0 (fun mEnd => Q () mEnd) ?_ ?_
               · intro _ mEnd hEnd
@@ -484,6 +567,9 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                   fsteps_nogrp
                   ftactic => exact hEnd
               · intro _ hEnd
+                have hl_eq : l.toNat = 2 * h.cur_vars.toNat := by
+                  have hncmp : ¬ l.toNat < (h.cur_vars <<< 1#64).toNat := by assumption
+                  rw [hnlits] at hncmp; omega
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -496,13 +582,17 @@ public theorem kissat_forward_flush_large_wp_framed (Γ : Env)
                       rw [hhdr_eq] at hok' hm'
                       rw [wp_jump]
                       exact hEnd m' (hQ wlen' 0#64 wvec' wstk' wsort' m' hok' hlay'
+                        (fun j hj => by
+                          obtain ⟨hsz', hk'⟩ := hpres' j hj
+                          rw [hsz', arenaWatchLargePairs_congr hk']
+                          exact hnilL j (by omega))
                         (fun F_cur alen ar hm0' =>
                           modeWatchesInv_of_defrag (hmodeL F_cur alen ar hm0') hlay' hpres') hm')
                   · ftactic =>
                       have hhdr_eq : (h.set_wlen h.wlen).set_wusable wuL = h.set_wusable wuL := by
                         cases h; rfl
                       exact hQ h.wlen wuL wvecL wstkL wsort0 mL (by rwa [hhdr_eq]) hlayL
-                        hmodeL (by rwa [hhdr_eq])
+                        (fun j hj => hnilL j (by omega)) hmodeL (by rwa [hhdr_eq])
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_forward_flush_large`. -/
 public theorem kissat_forward_flush_large_wp (Γ : Env)
@@ -512,8 +602,8 @@ public theorem kissat_forward_flush_large_wp (Γ : Env)
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, wvec, wstk, wsort, R, hok, hlay, hm, hQ⟩
   exact kissat_forward_flush_large_wp_framed Γ fwdEmpFrame fwdEmpFrame_ok hDefrag (hp, ()) m Q X
     ⟨h, wvec, wstk, wsort, R, hok, hlay, by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun wlen' wu' wvec' wstk' wsort' m' hok' hlay' hmode hm' =>
-        hQ wlen' wu' wvec' wstk' wsort' m' hok' hlay' hmode
+      fun wlen' wu' wvec' wstk' wsort' m' hok' hlay' hnil' hmode hm' =>
+        hQ wlen' wu' wvec' wstk' wsort' m' hok' hlay' hnil' hmode
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

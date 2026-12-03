@@ -634,7 +634,8 @@ theorem kissat_vivify_instantiate_check_wp (Γ : Env) :
               ⟨hlen',
                 { hsp.2.1 with
                   arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok },
-                  watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+                  watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
+                  bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
                 hclr', hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩
             exact hQ ok lmC mC hsp' hok_post hmC
       · refine wp_loop_inv (ts := [i32])
@@ -985,8 +986,7 @@ theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
                 fun j hj1 hj2 => by rw [htail'' j hj1 hj2]; exact htail' j hj1 hj2,
                 fun j hj => ?_, hm''⟩
               have hmem_take : tmp''[j]?.getD 0#32 ∈ tmp''.take sz.toNat := by
-                rw [List.mem_take_iff_getElem]
-                refine ⟨j, by omega, ?_⟩
+                rw [List.mem_take_iff_getElem]; refine ⟨j, by omega, ?_⟩
                 rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
               have hmem_old : tmp''[j]?.getD 0#32 ∈ tmp2'.take sz.toNat :=
                 hperm''.mem_iff.mp hmem_take

@@ -158,7 +158,7 @@ private theorem analyzeLengthsOk_patch_oneLit {h h' : FullHdr} {vs vs' : ArrVals
 public theorem acOneLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → F hp h = F hp h') :
     (acOneLitSpecWith F).Le Spec.Learn.oneLitConflSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, ext, vs, R, hi, hcf, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, ext, vs, R, hi, hlp, hcf, hm, hQ⟩
   rw [analyzeMem_carve_oneLit] at hm
   have hl1 : OneLitLengthsOk h vs :=
     ⟨hi.lengths.max_vars_lt, hi.lengths.arena_cap_lt, hi.lengths.wcap_lt, hi.lengths.cur_vars_le,
@@ -171,7 +171,7 @@ public theorem acOneLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
      hi.lengths.q_stamp_len, hi.lengths.wsort_len, hi.lengths.score_len⟩
   refine ⟨F0, F_cur, cut, h, vs,
     (array64 (hp - 2304#64) ext ⋆ ArrSet h analyzeOneLitRestTags vs) ⋆ F hp h ⋆ R,
-    hl1, hi.core, hcf,
+    hl1, hi.core, hlp, hcf,
     by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' vs' m' hpst hm'
   let vs'' := patchArrVals oneLitArrays vs vs'
@@ -223,11 +223,13 @@ public theorem acOneLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
       exact ⟨⟨hi.m6, hl'', hs''.toReduce hll'', hfd'', hmk'', hlm''⟩, hcl⟩)
     (fun h2 => mkOtfs (hpst.on_2 h2))
     (fun h0 => by
-      obtain ⟨cut', hcle, hcut', hpos', hcf'⟩ := hpst.on_0 h0
+      obtain ⟨cut', hcle, hcut', hpos', hcf', hlp_pres⟩ := hpst.on_0 h0
       exact ⟨cut', hcle,
         ⟨hi.m6, hl'', learnCutCoreInvW_congr_vals hva hlv hrs htr htp hft hwv har hws hcut',
          hll'', hfd'', hmk'', hlm''⟩, hpos', hpst.cur_level_le,
-        learnConflictOkCut_congr_vals hva har hlv htr hcf'⟩)
+        learnConflictOkCut_congr_vals hva har hlv htr hcf',
+        fun hlp => SparseWatchLargePairs0.congr rfl rfl rfl har.symm hwv.symm hws.symm
+          (hlp_pres hlp)⟩)
     ?_
   rw [analyzeMem_carve_oneLit, ← hF hp h h' hpst.cfg_eq hpst.cur_vars_eq]
   dsimp only [OneLitMem] at hm' ⊢
@@ -323,7 +325,8 @@ public theorem acFailedLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
     har0.symm ▸ arenaVarsNodup_congr_hdr hpst.arena_len_eq hi.core.arena_nodup
   have hwt'' : SparseWatchesInv F_cur h' vs''.arena vs''.watch_vec vs''.watch_stk := by
     rw [har'', hwv_v, hws_v]
-    exact sparseWatchesInv_congr_hdr hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hi.core.watches
+    exact sparseWatchesInv_congr_hdr hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.oom_eq
+      hi.core.watches
   have hll'' : LastLearnedWf h' vs''.arena vs''.last_learned := by
     rw [har'', hll_v]; exact lastLearnedWf_congr_hdr hpst.arena_len_eq hi.last_learned
   have hfd'' : FrameDecOk h' vs''.frame_dec := fun L h1 hle => by
@@ -391,7 +394,7 @@ public theorem acTierLimitsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 6
   intro h' ext' m' hf hmcl hm6' _ hm'
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hf.cfg
   have hcv : h'.cur_vars = h.cur_vars := congrArg CoreHdrExceptMcl.cur_vars hf.core
-  refine hQ h' ext' vs m' hf hmcl rfl
+  refine hQ h' ext' vs m' hf hmcl rfl rfl rfl rfl
     (analyzeCutInvW_congr_hdr hf (by rw [hmcl, hmv]; exact hi.lengths.min_clr_len_le) hm6' hi)
     (learnConflictOkCut_congr_hdr hf.core hcf) ?_
   dsimp only [AnalyzeMem]
@@ -504,7 +507,7 @@ public theorem acRestoreBumpSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 
      fun l hl => by rw [hlm_v]; exact hi.lit_mark_zero l (hmv ▸ hl)⟩
   have hcf' : LearnConflictOkCut F_cur cut h' vs'' :=
     learnConflictOkCut_congr_vals hva har hlv htr (learnConflictOkCut_congr_hdr hpst.hdr.core hcf)
-  refine hQ h' ext' vs'' m' hpst.hdr (hout .work_stk2 (by decide)) hi' hcf' ?_
+  refine hQ h' ext' vs'' m' hpst.hdr (hout .work_stk2 (by decide)) har hwv hws hi' hcf' ?_
   rw [analyzeMem_carve_restoreBump, ← hF hp h h' hpst.hdr.cfg hcv]
   dsimp only [RestoreBumpMem] at hm' ⊢
   rw [hrb_eq, hrest_eq]

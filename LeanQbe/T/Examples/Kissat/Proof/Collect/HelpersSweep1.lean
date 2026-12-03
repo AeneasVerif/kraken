@@ -144,9 +144,9 @@ inductive PreSweepClrInv (c : FullCfg) (s : FullState) (R : Mem 64 → Prop) (fp
       (arL : List (BitVec 32))
       (harL_l : arL.length = c.arena_cap)
       (htailL : ∀ i, cp.toNat ≤ i → i < s.core.arena_len → arL[i]? = s.core.arena[i]?)
-      (hmatchL : ∀ r ∈ fullArenaClauseRefsCore { s.core with arena_len := fp },
-        r < cp.toNat →
-        (arL[r]?.getD 0#32 &&& 0x00C80000#32) = 0#32 ∧ arL[r + 2]? = s.core.arena[r + 2]? ∧
+      (hmatchL : ∀ r ∈ fullArenaClauseRefsCore { s.core with arena_len := fp }, r < cp.toNat →
+        (arL[r]?.getD 0#32 &&& 0x00C80000#32) = 0#32 ∧ arL[r + 1]? = s.core.arena[r + 1]? ∧
+        arL[r + 2]? = s.core.arena[r + 2]? ∧
         ∀ j < (s.core.arena[r + 2]?.getD 0#32).toNat, arL[r + 3 + j]? = s.core.arena[r + 3 + j]?)
       (hmL : (FullMem c { s with core := { s.core with arena := arL } } ⋆ R) mL) :
       PreSweepClrInv c s R fp cp mL
@@ -206,10 +206,9 @@ theorem m6_trivial_post_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
     (hw : FullWitnessInv c F0 F_cur { k with arena_len := dst }) :
     FullWitnessInv c F0 F_cur { { k with first_reducible := fr } with arena_len := dst } :=
   { hw with
-    arena :=
-      { len_ok := hw.arena.len_ok, refs_wf := hw.arena.refs_wf, shrk_term := hw.arena.shrk_term,
-        lits_lt := hw.arena.lits_lt, entails := hw.arena.entails }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+    arena := { hw.arena with len_ok := hw.arena.len_ok }
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 inductive M6PostLike (s sM : FullState) : Prop where
   | mk (v : List (BitVec 8)) (f l r t tp : List (BitVec 32)) (te : Nat) (u uf : BitVec 64)
@@ -234,10 +233,9 @@ theorem m6_witness_upd_stats {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     FullWitnessInv c F0 F_cur
       { k with arena_garbage := ag, num_irred := ni, num_redundant := nr } :=
   { hw with
-    arena :=
-      { len_ok := hw.arena.len_ok, refs_wf := hw.arena.refs_wf, shrk_term := hw.arena.shrk_term,
-        lits_lt := hw.arena.lits_lt, entails := hw.arena.entails }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+    arena := { hw.arena with len_ok := hw.arena.len_ok }
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem m6_start_in_post_move {c : FullCfg} {F_cur : List (List Nat)} {s : FullState}
     {kE kM : FullCoreState} {start fr dst : Nat}
@@ -282,6 +280,9 @@ inductive M6PostMoveInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
       (hndM : FullArenaVarsNodup s →
         ∀ r ∈ fullArenaClauseRefsCore { sM.core with arena_len := dst.toNat },
           ((fullArenaClauseLitsCore { sM.core with arena_len := dst.toNat } r).map (· / 2)).Nodup)
+      (hlpM : ∀ l < 2 * s.core.cur_vars,
+        ∀ pr ∈ watchLargePairs sM.core.wstk (fullWatchOff sM l) (fullWatchSize sM l),
+          pr.2.toNat < start)
       (hstM_in : start < dst.toNat →
         start ∈ fullArenaClauseRefsCore { sM.core with arena_len := dst.toNat })
       (hunsM : unsat = true → s.core.cur_level = 0 ∧ F0.Unsat)
@@ -355,6 +356,7 @@ theorem m6_root_post_move_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     (hwEnd : FullWitnessInv c F0 F_cur { kE with arena_len := dst })
     (haM : FullArenaClausesInv c F_cur { kM with arena_len := dst })
     (hwatM : ModeWatchesInv F_cur { kM with arena_len := dst })
+    (hbcpM : FullBcpInv { kM with arena_len := dst })
     (hvals : kM.vals = kE.vals) (hlvl : kM.lvl = kE.lvl) (htrl : kM.trl = kE.trl)
     (htp : kM.trail_pos = kE.trail_pos) (hte : kM.trail_end = kE.trail_end)
     (hcl : kM.cur_level = kE.cur_level) (hcv : kM.cur_vars = kE.cur_vars)
@@ -365,8 +367,7 @@ theorem m6_root_post_move_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     FullWitnessInv c F0 F_cur { kM with arena_len := dst } :=
   { ext_sound := by dsimp only; rw [hcv]; exact hwEnd.ext_sound
     inconsistent_sound := by dsimp only; rw [hinc]; exact hwEnd.inconsistent_sound
-    arena := haM
-    watches := hwatM
+    arena := haM, watches := hwatM, bcp_ok := hbcpM
     cur_level_le := by dsimp only; rw [hcl, hte]; exact hwEnd.cur_level_le
     trail_lits_lt := fun i hi => by
       dsimp only at hi ⊢; rw [htrl, hcv]; exact hwEnd.trail_lits_lt i (hte ▸ hi)
@@ -384,8 +385,8 @@ theorem m6_root_post_move_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     dec_earliest := fun i j hi hj hlt hdec => by
       dsimp only at hi hj hlt hdec; rw [hlvl, htrl] at hlt hdec
       exact hwEnd.dec_earliest i j (hte ▸ hi) (hte ▸ hj) hlt
-        ⟨hdec.1, hwEnd.level0_rsn_none j (hte ▸ hj)
-          (by have := hwEnd.lvl_le j (hte ▸ hj); change _ ≤ kE.cur_level at this; omega)⟩
+        ⟨hdec.1, hwEnd.level0_rsn_none j (hte ▸ hj) (by
+            have := hwEnd.lvl_le j (hte ▸ hj); change _ ≤ kE.cur_level at this; omega)⟩
     levels_inhabited := fun L h1 h2 => by
       dsimp only at h2 ⊢; rw [hte, hlvl, htrl]; exact hwEnd.levels_inhabited L h1 (hcl ▸ h2)
     level0_sound := fun i hi h0 => by
@@ -405,11 +406,9 @@ theorem m6_root_post_move_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     frame_dec_lt := fun L h1 h2 => by
       dsimp only at h2 ⊢; rw [hfd, hcv]; exact hwEnd.frame_dec_lt L h1 (hcl ▸ h2)
     reason_inv := fun idx hidx hne => by
-      dsimp only at hidx hne; rw [htrl] at hne
-      exact absurd (hrsn_ff idx (hte ▸ hidx)) hne
+      dsimp only at hidx hne; rw [htrl] at hne; exact absurd (hrsn_ff idx (hte ▸ hidx)) hne
     reason_lit_mem := fun idx hidx hne => by
-      dsimp only at hidx hne; rw [htrl] at hne
-      exact absurd (hrsn_ff idx (hte ▸ hidx)) hne }
+      dsimp only at hidx hne; rw [htrl] at hne; exact absurd (hrsn_ff idx (hte ▸ hidx)) hne }
 
 theorem cleanIrredChain_three_le {ar : List (BitVec 32)} {lo hi : Nat}
     (h : CleanIrredChain ar lo hi) (hlt : lo < hi) : lo + 3 ≤ hi := by
@@ -453,7 +452,8 @@ theorem m6_sweep_end_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
         r ∈ fullArenaClauseRefsCore { sL.core with arena_len := dst } := fun r hr hlt =>
       (fullArenaClauseRefsCore_mono_prefix hst_dst hcmpL_st.1 r
         (m6_refs_lt_compactPrefix hcmpL_st hst_al r hr hlt)).1
-    exact SweepReasonMapInv.toFullWitnessInvLt hlenL.core_ok hwPre hcmpL.1 hdk' hlay_dst hltL
+    exact SweepReasonMapInv.toFullWitnessInvLt hlenL.core_ok hwPre hcmpL.1
+      (fun r hr _ => hcmpL.2.2.2 r hr) hdk' hlay_dst hltL
       hkeep (hvals.trans hvals_pre.symm) (hlvl.trans hlvl_pre.symm) (htrl.trans htrl_pre.symm)
       (htp.trans htp_pre.symm) (hte.trans hte_pre.symm) (hu.2.2.1.trans hcl_pre.symm)
       (hu.1.trans hcv_pre.symm) (hu.2.2.2.2.1.trans hft_pre.symm)
@@ -464,13 +464,13 @@ theorem m6_pre_clr_step {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hcp_lt : cp.toNat < fp) (hcp3 : cp.toNat + 3 ≤ fp) (hfp_le : fp ≤ s.core.arena_len)
     (hal_le : s.core.arena_len ≤ c.arena_cap) (hcap_bd : c.arena_cap < 2 * dimacsBound)
     (hdone : CleanIrredChain s.core.arena 0 cp.toNat)
-    (hrem : CleanIrredChain s.core.arena cp.toNat fp)
-    (hcp_in : cp.toNat < fp →
-      cp.toNat ∈ fullArenaClauseRefsCore { s.core with arena_len := fp })
+      (hrem : CleanIrredChain s.core.arena cp.toNat fp)
+    (hcp_in : cp.toNat < fp → cp.toNat ∈ fullArenaClauseRefsCore { s.core with arena_len := fp })
     {arL : List (BitVec 32)} (harL_l : arL.length = c.arena_cap)
     (htailL : ∀ i, cp.toNat ≤ i → i < s.core.arena_len → arL[i]? = s.core.arena[i]?)
     (hmatchL : ∀ r ∈ fullArenaClauseRefsCore { s.core with arena_len := fp }, r < cp.toNat →
-      (arL[r]?.getD 0#32 &&& 0x00C80000#32) = 0#32 ∧ arL[r + 2]? = s.core.arena[r + 2]? ∧
+      (arL[r]?.getD 0#32 &&& 0x00C80000#32) = 0#32 ∧ arL[r + 1]? = s.core.arena[r + 1]? ∧
+      arL[r + 2]? = s.core.arena[r + 2]? ∧
       ∀ j < (s.core.arena[r + 2]?.getD 0#32).toNat, arL[r + 3 + j]? = s.core.arena[r + 3 + j]?)
     {hdr sz : BitVec 32} (hhdr : hdr = arL[cp.toNat]'(by rw [harL_l]; omega))
     (hsz : sz = arL[cp.toNat + 2]'(by rw [harL_l]; omega))
@@ -484,10 +484,12 @@ theorem m6_pre_clr_step {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
   cases hrem with
   | empty => omega
   | @step _ _ h3 hfl_cp hsz3 hfit hrem_nxt =>
-    have hcp_ar : arL[cp.toNat]? = s.core.arena[cp.toNat]? :=
-      htailL cp.toNat (Nat.le_refl _) (by omega)
-    have hcp2_ar : arL[cp.toNat + 2]? = s.core.arena[cp.toNat + 2]? :=
-      htailL (cp.toNat + 2) (by omega) (by omega)
+    have hcp_ar : arL[cp.toNat]? = s.core.arena[cp.toNat]? := htailL cp.toNat (Nat.le_refl _) (by
+        omega)
+    have hcp1_ar : arL[cp.toNat + 1]? = s.core.arena[cp.toNat + 1]? := htailL (cp.toNat + 1) (by
+        omega) (by omega)
+    have hcp2_ar : arL[cp.toNat + 2]? = s.core.arena[cp.toNat + 2]? := htailL (cp.toNat + 2) (by
+        omega) (by omega)
     have hhdr_s : s.core.arena[cp.toNat]? = some hdr := by
       rw [← hcp_ar, hhdr]; exact List.getElem?_eq_getElem _
     have hsz_s : s.core.arena[cp.toNat + 2]? = some sz := by
@@ -532,21 +534,21 @@ theorem m6_pre_clr_step {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
           (CleanIrredChain.step h3 hfl_cp (by rw [hsz_eq]; exact hsz3)
             (by rw [hsz_eq]; exact hfit) (by rw [hsz_eq]; exact hrem_nxt))
           r hr hrc
-        obtain ⟨h1, h2, h3m⟩ := hmatchL r hr hrc
-        exact ⟨by rwa [har'_ag r (by omega)], by rwa [har'_ag (r + 2) (by omega)], fun j hj => by
-          rw [har'_ag (r + 3 + j) (by omega)]; exact h3m j hj⟩
+        obtain ⟨h1, h1m, h2, h3m⟩ := hmatchL r hr hrc
+        exact ⟨by rwa [har'_ag r (by omega)], by rwa [har'_ag (r + 1) (by omega)],
+          by rwa [har'_ag (r + 2) (by
+              omega)], fun j hj => by rw [har'_ag (r + 3 + j) (by omega)]; exact h3m j hj⟩
       · have hreq : r = cp.toNat := by
           rcases Nat.eq_or_lt_of_le (Nat.le_of_not_lt hrc) with rfl | hgt
           · rfl
-          · have hd := fullArenaScanRefs_disjoint (hcp_in hcp_lt) hr hgt
-            rw [hnx_fp] at hd; omega
+          · have hd := fullArenaScanRefs_disjoint (hcp_in hcp_lt) hr hgt; rw [hnx_fp] at hd; omega
         subst r
-        refine ⟨?_, ?_, fun j hj => ?_⟩
+        refine ⟨?_, by rw [har'_ag (cp.toNat + 1) (by omega)]; exact hcp1_ar,
+          by rw [har'_ag (cp.toNat + 2) (by omega)]; exact hcp2_ar, fun j hj => ?_⟩
         · rcases har'_eq with rfl | ⟨_, rfl⟩
-          · rw [List.getElem?_set_self (by rw [harL_l]; omega), Option.getD_some,
-              bv32_clear_rsn_keeps_clean, hfl_hdr]
+          · rw [List.getElem?_set_self (by
+                rw [harL_l]; omega), Option.getD_some, bv32_clear_rsn_keeps_clean, hfl_hdr]
           · rw [hcp_ar]; exact hfl_cp
-        · rw [har'_ag (cp.toNat + 2) (by omega)]; exact hcp2_ar
         · rw [har'_ag (cp.toNat + 3 + j) (by omega)]
           exact htailL (cp.toNat + 3 + j) (by omega) (by rw [hsz_eq] at hj; omega)
 

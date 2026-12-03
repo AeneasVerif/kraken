@@ -311,6 +311,7 @@ structure CompactArenaOk (ncv : Nat) (inv : List (BitVec 32))
     (arenaNextOff ar alen r = alen ∨ arenaNextOff ar alen r + 3 ≤ alen)
   no_shrk : ∀ r ∈ arenaClauseRefs ar alen, (arenaHdr ar r &&& 0x00800000#32) = 0#32
   no_garb : ∀ r ∈ arenaClauseRefs ar alen, (arenaHdr ar r &&& 0x00080000#32) = 0#32
+  srch_2 : ∀ r ∈ arenaClauseRefs ar alen, (ar[r + 1]?.getD 0#32).toNat = 2
   lits_lt : ∀ r ∈ arenaClauseRefs ar alen, ∀ l ∈ arenaClauseLits ar r, l < 2 * ncv
   nodup : ∀ r ∈ arenaClauseRefs ar alen, ((arenaClauseLits ar r).map (· / 2)).Nodup
   entails : ∀ r ∈ arenaClauseRefs ar alen,

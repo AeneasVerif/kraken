@@ -29,11 +29,13 @@ clauses garbage (assigning units or adding binaries), and shrinks larger clauses
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h substClausesArrs vs ∧
-      SubstRewriteInvW F0 F_cur h vs ∧ ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      SubstRewriteInvW F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
       (SubstMem hp h substClausesArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
-        SubstRewriteInvW F0 F_cur h' vs' → h'.fuel = h.fuel →
+        SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+        h'.fuel = h.fuel →
         h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         (ok = false → F0.Unsat) →

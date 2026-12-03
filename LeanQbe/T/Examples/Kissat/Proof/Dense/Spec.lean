@@ -170,6 +170,8 @@ marking satisfied large clauses `PH_GARB` while preserving BVE/forward scratch b
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
     FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧
+    (∀ l < 2 * s.core.cur_vars,
+      watchLargePairs s.core.wstk (fullWatchOff s l) (fullWatchSize s l) = []) ∧
     s.core.dense_mode = 0#64 ∧ (FullMem c s ⋆ R) m ∧
     ∀ (s' : FullState) (m' : Mem 64),
       s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
@@ -251,52 +253,42 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
 
 theorem has_kissat_count_occurrences {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide))
-    fullDenseOccCntSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide)) fullDenseOccCntSpec_xfree
 
 theorem has_kissat_enter_dense_mode_extended {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_enter_dense_mode_extended" fullEnterDenseExM6Spec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide))
-    fullEnterDenseExM6Spec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide)) fullEnterDenseExM6Spec_xfree
 
 theorem has_kissat_enter_dense_mode {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_enter_dense_mode" fullEnterDenseM6Spec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide))
-    fullEnterDenseM6Spec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide)) fullEnterDenseM6Spec_xfree
 
 theorem has_kissat_resume_sparse_nosort {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_resume_sparse_nosort" fullRebuildWatchesM6Spec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide))
-    fullRebuildWatchesM6Spec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide)) fullRebuildWatchesM6Spec_xfree
 
 theorem has_kissat_resume_sparse_mode {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_resume_sparse_mode" fullRebuildWatchesM6Spec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide))
-    fullRebuildWatchesM6Spec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide)) fullRebuildWatchesM6Spec_xfree
 
 theorem has_kissat_dense_propagate_literal {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_dense_propagate_literal" fullDensePropLitSpec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide))
-    fullDensePropLitSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide)) fullDensePropLitSpec_xfree
 
 theorem has_kissat_dense_propagate {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_dense_propagate" fullDensePropSpec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 6) (by decide))
-    fullDensePropSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 6) (by decide)) fullDensePropSpec_xfree
 
 theorem has_kissat_dense_propagate_unit {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_dense_propagate_unit" fullDensePropUnitSpec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 7) (by decide))
-    fullDensePropUnitSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 7) (by decide)) fullDensePropUnitSpec_xfree
 
 theorem has_kissat_dense_flush_units {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_dense_flush_units" fullDenseFlushUnitsSpec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 8) (by decide))
-    fullDenseFlushUnitsSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 8) (by decide)) fullDenseFlushUnitsSpec_xfree
 
 theorem has_kissat_watch_large_clauses {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_watch_large_clauses" fullWatchLargeClausesSpec :=
-  Env.Sat.has h (List.getElem_mem (l := specs) (n := 9) (by decide))
-    fullWatchLargeClausesSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := specs) (n := 9) (by decide)) fullWatchLargeClausesSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Proof.Dense.Spec

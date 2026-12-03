@@ -193,7 +193,8 @@ public theorem bve_defrag_preserves_fullDenseInvW {c : FullCfg} {F0 : CNF Nat}
   have hmw' : ModeWatchesInv F_cur s'.core :=
     fullWstackDefrag_preserves_modeWatchesInv hdw.2.1.watches hlay' rfl rfl (fun _ h => h) hwat'
   refine ⟨hlok', ⟨hdw.2.1.ext_sound, hdw.2.1.inconsistent_sound,
-    { hdw.2.1.arena with len_ok := hdw.2.1.arena.len_ok }, hmw', hdw.2.1.cur_level_le,
+    { hdw.2.1.arena with len_ok := hdw.2.1.arena.len_ok }, hmw',
+    ⟨hdw.2.1.bcp_ok.srch_ok, fun hdm => absurd hdm hdw.2.2.2.2.2.2⟩, hdw.2.1.cur_level_le,
     hdw.2.1.trail_lits_lt, hdw.2.1.trail_vars_nodup, hdw.2.1.vals_domain, hdw.2.1.vals_true_iff,
     hdw.2.1.vals_false_iff, hdw.2.1.lvl_le, hdw.2.1.dec_earliest, hdw.2.1.levels_inhabited,
     hdw.2.1.level0_sound, hdw.2.1.trail_pos_inv, hdw.2.1.level0_rsn_none,
@@ -287,6 +288,7 @@ public theorem bve_assign0_preserves_fullDenseInvW {c : FullCfg} {F0 : CNF Nat}
     inconsistent_sound := hw.inconsistent_sound
     arena := { hw.arena with len_ok := hw.arena.len_ok }
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     cur_level_le := by dsimp [s']; omega
     trail_lits_lt := fun i hi => by
       rw [htrl_get i hi]; split; · exact hlit

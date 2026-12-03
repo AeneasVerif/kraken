@@ -200,7 +200,7 @@ private theorem ac_analyzeOtfsInvW_of_minShrink {F0 : CNF Nat} {F_cur : List (Li
     ⟨ho.core.ext_sound, ho.core.inconsistent_sound, ho.core.dense_zero,
      arenaClausesInv_congr_hdr (h := h) (h' := h') rfl rfl ho.core.arena,
      arenaVarsNodup_congr_hdr (h := h) (h' := h') rfl ho.core.arena_nodup,
-     sparseWatchesInv_congr_hdr (h := h) (h' := h') rfl rfl rfl ho.core.watches,
+     sparseWatchesInv_congr_hdr (h := h) (h' := h') rfl rfl rfl rfl ho.core.watches,
      ho.core.cur_level_le, ho.core.trail_lits_lt, ho.core.trail_vars_nodup,
      ho.core.vals_domain, ho.core.vals_true_iff, ho.core.vals_false_iff, ho.core.lvl_le,
      ho.core.dec_earliest, ho.core.levels_inhabited, ho.core.level0_sound, ho.core.trail_pos_inv,
@@ -265,7 +265,7 @@ private theorem ac_set_tmp0_cut {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
     ⟨⟨hc.core.ext_sound, hc.core.inconsistent_sound, hc.core.dense_zero,
       arenaClausesInv_congr_hdr (h := h) (h' := h') rfl rfl hc.core.arena,
       arenaVarsNodup_congr_hdr (h := h) (h' := h') rfl hc.core.arena_nodup,
-      sparseWatchesInv_congr_hdr (h := h) (h' := h') rfl rfl rfl hc.core.watches,
+      sparseWatchesInv_congr_hdr (h := h) (h' := h') rfl rfl rfl rfl hc.core.watches,
       hc.core.cur_level_le, hc.core.trail_lits_lt, hc.core.trail_vars_nodup,
       hc.core.vals_domain, hc.core.vals_true_iff, hc.core.vals_false_iff, hc.core.lvl_le,
       hc.core.dec_earliest, hc.core.levels_inhabited, hc.core.level0_sound, hc.core.trail_pos_inv,
@@ -837,6 +837,8 @@ public theorem ac_post_deduce2_wp (Γ : Env)
     (hJ : ∀ mc, (∃ h3c ext3c vs3c, cut3 ≤ h3c.trail_end.toNat ∧ h.CfgEq h3c ∧
       AnalyzeCutInvW F0 F_cur cut3 hp h3c ext3c vs3c ∧
       LearnConflictOkCut F_cur cut3 h3c vs3c ∧ h3c.cur_vars = h.cur_vars ∧
+      h3c.arena_len = h3.arena_len ∧ h3c.dense_mode = h3.dense_mode ∧
+      vs3c.arena = vs3.arena ∧ vs3c.watch_vec = vs3.watch_vec ∧ vs3c.watch_stk = vs3.watch_stk ∧
       h3c.fuel = h.fuel ∧ h3c.cur_level.toNat ≤ h.cur_level.toNat ∧
       vs3c.work_stk2 = vs.work_stk2 ∧ (AnalyzeMem hp h3c ext3c vs3c ⋆ F hp h3c ⋆ R) mc) →
       J () mc) :
@@ -858,7 +860,7 @@ public theorem ac_post_deduce2_wp (Γ : Env)
         clear hm3 hm3k
         refine wp_call_of_spec _ _ (hUpdTier (hp, PUnit.unit) m3k _ _
           ⟨F0, F_cur, cut3, h3k, ext3, vs3, R, hcut3k, hcf3k, hm3k', ?_⟩)
-        intro h3t ext3t vs3t m3t hf3t _ hws3t hcut3t hcf3t hm3t
+        intro h3t ext3t vs3t m3t hf3t _ hws3t har_t' hwv_t' hws_t' hcut3t hcf3t hm3t
         have hcfg_t : h.CfgEq h3t := FullHdr.CfgEq.trans hcfg13 hf3t.cfg
         have hmv_t : h3t.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg_t
         have hac_t : h3t.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg_t
@@ -867,6 +869,9 @@ public theorem ac_post_deduce2_wp (Γ : Env)
         have har_t : vs3t.arena.length = h.arena_cap.toNat := hac_t ▸ hcut3t.lengths.arena_len_arr
         have hcv_t : h3t.cur_vars = h.cur_vars :=
           (congrArg CoreHdrExceptMcl.cur_vars hf3t.core).trans hcv13
+        have hal_t' : h3t.arena_len = h3.arena_len := congrArg CoreHdrExceptMcl.arena_len hf3t.core
+        have hdm_t' : h3t.dense_mode = h3.dense_mode :=
+          congrArg CoreHdrExceptMcl.dense_mode hf3t.core
         have hfl_t : h3t.fuel = h.fuel := (congrArg CoreHdrExceptMcl.fuel hf3t.core).trans hfl13
         have hcl_t : h3t.cur_level.toNat ≤ h.cur_level.toNat := by
           have heq : h3t.cur_level = h3k.cur_level :=
@@ -880,15 +885,18 @@ public theorem ac_post_deduce2_wp (Γ : Env)
           ∃ h3b vs3b, cut3 ≤ h3b.trail_end.toNat ∧ h.CfgEq h3b ∧
             AnalyzeCutInvW F0 F_cur cut3 hp h3b ext3t vs3b ∧
             LearnConflictOkCut F_cur cut3 h3b vs3b ∧ h3b.cur_vars = h.cur_vars ∧
+            h3b.arena_len = h3.arena_len ∧ h3b.dense_mode = h3.dense_mode ∧
+            vs3b.arena = vs3.arena ∧ vs3b.watch_vec = vs3.watch_vec ∧
+            vs3b.watch_stk = vs3.watch_stk ∧
             h3b.fuel = h.fuel ∧ h3b.cur_level.toNat ≤ h.cur_level.toNat ∧
             vs3b.work_stk2 = vs.work_stk2 ∧ (AnalyzeMem hp h3b ext3t vs3b ⋆ F hp h3b ⋆ R) m3b
         refine wp_join_group (ts := []) P3b
-          (fun _ ⟨⟩ m3b ⟨h3b, vs3b, hcut3b_le, hcfg3b, hcut3b, hcf3b, hcv3b, hfl3b, hcl3b,
-              hws3b, hm3b⟩ => by
+          (fun _ ⟨⟩ m3b ⟨h3b, vs3b, hcut3b_le, hcfg3b, hcut3b, hcf3b, hcv3b, hal3b, hdm3b,
+              har3b, hwv3b, hws_b, hfl3b, hcl3b, hws3b, hm3b⟩ => by
             rw [Blocks.get_here]
             refine wp_call_of_spec _ _ (hRestore (hp, false, PUnit.unit) m3b _ _
               ⟨F0, F_cur, cut3, h3b, ext3t, vs3b, R, hcut3b, hcf3b, hm3b, ?_⟩)
-            intro h3r ext3r vs3r m3r hf3r hws3r hcut3r hcf3r hm3r
+            intro h3r ext3r vs3r m3r hf3r hws3r har3r hwv3r hws_r hcut3r hcf3r hm3r
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -899,6 +907,9 @@ public theorem ac_post_deduce2_wp (Γ : Env)
                 exact ⟨h3r, ext3r, vs3r, by rw [hte_r]; exact hcut3b_le,
                   FullHdr.CfgEq.trans hcfg3b hf3r.cfg, hcut3r, hcf3r,
                   (congrArg CoreHdrExceptMcl.cur_vars hf3r.core).trans hcv3b,
+                  (congrArg CoreHdrExceptMcl.arena_len hf3r.core).trans hal3b,
+                  (congrArg CoreHdrExceptMcl.dense_mode hf3r.core).trans hdm3b,
+                  har3r.trans har3b, hwv3r.trans hwv3b, hws_r.trans hws_b,
                   (congrArg CoreHdrExceptMcl.fuel hf3r.core).trans hfl3b,
                   by rw [hcl_r]; exact hcl3b, hws3r.trans hws3b, hm3r⟩)
           (fun _ _ => by
@@ -928,7 +939,8 @@ public theorem ac_post_deduce2_wp (Γ : Env)
                               dsimp only [AcFocusMem, h3b, vs3b]
                               rw [acRest_set_tmp, ← hpt]; framecalc
                             exact ⟨h3b, vs3b, hte_t, hcfg_t, ac_set_tmp0_cut hcut3t hcv_pos _,
-                              hcf3t, hcv_t, hfl_t, hcl_t, hws_t, hm3b'⟩
+                              hcf3t, hcv_t, hal_t', hdm_t', har_t', hwv_t', hws_t', hfl_t, hcl_t,
+                              hws_t, hm3b'⟩
                         · ftactic =>
                             refine wp_join_group (ts := []) P3b
                               (fun _ ⟨⟩ m3b _ => by rw [Blocks.get_here]; sym => fsteps_nogrp)
@@ -974,33 +986,39 @@ public theorem ac_post_deduce2_wp (Γ : Env)
                                               dsimp only [AcFocusMem, h3b, vs3b]
                                               rw [acRest_set_tmp, ← hpt]; framecalc
                                           exact ⟨h3b, vs3b, hte_t, hcfg_t,
-                                            ac_set_tmp0_cut hcut3t hcv_pos v0, hcf3t, hcv_t, hfl_t,
+                                            ac_set_tmp0_cut hcut3t hcv_pos v0, hcf3t, hcv_t,
+                                            hal_t', hdm_t', har_t', hwv_t', hws_t', hfl_t,
                                             hcl_t, hws_t, hm3b'⟩
                                   · ftactic =>
                                       have hm3t' :
                                           (AnalyzeMem hp h3t ext3t vs3t ⋆ F hp h3t ⋆ R) m3t := by
                                         rw [← acFocusMem_eq_analyzeMem hcfg_t]
                                         dsimp only [AcFocusMem]; framecalc
-                                      exact ⟨h3t, vs3t, hte_t, hcfg_t, hcut3t, hcf3t, hcv_t, hfl_t,
+                                      exact ⟨h3t, vs3t, hte_t, hcfg_t, hcut3t, hcf3t, hcv_t,
+                                        hal_t', hdm_t', har_t', hwv_t', hws_t', hfl_t,
                                         hcl_t, hws_t, hm3t'⟩
                                   · ftactic =>
                                       have hm3t' :
                                           (AnalyzeMem hp h3t ext3t vs3t ⋆ F hp h3t ⋆ R) m3t := by
                                         rw [← acFocusMem_eq_analyzeMem hcfg_t]
                                         dsimp only [AcFocusMem]; framecalc
-                                      exact ⟨h3t, vs3t, hte_t, hcfg_t, hcut3t, hcf3t, hcv_t, hfl_t,
+                                      exact ⟨h3t, vs3t, hte_t, hcfg_t, hcut3t, hcf3t, hcv_t,
+                                        hal_t', hdm_t', har_t', hwv_t', hws_t', hfl_t,
                                         hcl_t, hws_t, hm3t'⟩
                                   · ftactic =>
                                       have hm3t' :
                                           (AnalyzeMem hp h3t ext3t vs3t ⋆ F hp h3t ⋆ R) m3t := by
                                         rw [← acFocusMem_eq_analyzeMem hcfg_t]
                                         dsimp only [AcFocusMem]; framecalc
-                                      exact ⟨h3t, vs3t, hte_t, hcfg_t, hcut3t, hcf3t, hcv_t, hfl_t,
+                                      exact ⟨h3t, vs3t, hte_t, hcfg_t, hcut3t, hcf3t, hcv_t,
+                                        hal_t', hdm_t', har_t', hwv_t', hws_t', hfl_t,
                                         hcl_t, hws_t, hm3t'⟩))
               · ftactic =>
-                  exact ⟨h3t, vs3t, hte_t, hcfg_t, hcut3t, hcf3t, hcv_t, hfl_t, hcl_t, hws_t,
+                  exact ⟨h3t, vs3t, hte_t, hcfg_t, hcut3t, hcf3t, hcv_t,
+                    hal_t', hdm_t', har_t', hwv_t', hws_t', hfl_t, hcl_t, hws_t,
                     hm3t⟩)
     · ftactic =>
-        exact ⟨h3, ext3, vs3, hcut3_le, hcfg13, hcut3, hcf3, hcv13, hfl13, hcl13, hws13, hm3⟩
+        exact ⟨h3, ext3, vs3, hcut3_le, hcfg13, hcut3, hcf3, hcv13, rfl, rfl, rfl, rfl, rfl,
+          hfl13, hcl13, hws13, hm3⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Analyze

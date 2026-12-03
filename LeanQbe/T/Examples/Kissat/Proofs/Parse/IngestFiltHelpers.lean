@@ -397,7 +397,8 @@ private theorem coreWitnessInv_add_clause {F0 : CNF Nat} {F_cur : List (List Nat
         · exact absurd h1 h2
         · exact absurd h2 h1
         · exact hri
-      reason_lit_mem := hw.reason_lit_mem }
+      reason_lit_mem := hw.reason_lit_mem
+      srch_ok := hw.srch_ok }
 
 public theorem ingest_level0_false_entails_neg {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
@@ -689,7 +690,7 @@ public theorem ingest_add_cl_pre {accCnf : CNF Nat} {F_cur : List (List Nat)}
 
 public theorem ingest_exit_ge2 {F0' : CNF Nat} {F_cur' : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals}
-    (hw' : CoreWitnessInv F0' F_cur' h' vs')
+    (hw' : CoreWitnessInv F0' F_cur' h' vs') (hwat' : DenseWatchLargeOk h' vs')
     (hcl0' : h'.cur_level = 0#64)
     (hmrk' : vs'.mark = vs.mark) (hlmrk' : vs'.lit_mark = vs.lit_mark)
     (hmrk0 : ParseMarksZero h vs.mark vs.lit_mark)
@@ -705,6 +706,7 @@ public theorem ingest_exit_ge2 {F0' : CNF Nat} {F_cur' : List (List Nat)}
   have hmx_eq : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   refine
     { witness := hw'
+      watch_ok := hwat'
       cur_level_zero := hcl0'
       marks_clear := ⟨fun v hv => by rw [hmrk']; exact hmrk0.1 v (hmx_eq ▸ hv),
                       fun l hl => by rw [hlmrk']; exact hmrk0.2 l (hmx_eq ▸ hl)⟩
@@ -878,6 +880,9 @@ public theorem ingest_activateCall_pres {F0 : CNF Nat} {F_cur : List (List Nat)}
     hnact .last_learned (by decide) (by decide) (by decide) (by decide)
   have hsp' : ParseSparseInvW F0 F_cur h' vs' :=
     { witness := hw'
+      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hsp.watch_ok hbh.dense_mode hcv hal hbh.oom
+        harn (hnact .watch_vec (by decide) (by decide) (by decide) (by decide))
+        (hnact .watch_stk (by decide) (by decide) (by decide) (by decide))
       cur_level_zero := hbh.cur_level.trans hsp.cur_level_zero
       marks_clear := ⟨hmax ▸ hmrk ▸ hsp.marks_clear.1, hmax ▸ hlmt ▸ hsp.marks_clear.2⟩
       arena_nodup := hal ▸ harn ▸ hsp.arena_nodup

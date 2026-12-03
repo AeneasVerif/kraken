@@ -110,7 +110,7 @@ reason, guaranteeing `NonActiveReason s'.core cref.toNat`. -/
       s'.scratch.red_refs = s.scratch.red_refs →
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
       s'.core.cur_level ≤ s.core.cur_level → (s.core.cur_level = 0 → s' = s) →
-      (FullMem c s' ⋆ R) m' → Q () m'
+      s'.core.oom = s.core.oom → (FullMem c s' ⋆ R) m' → Q () m'
 
 /-- `kissat_vivify_watch_rank(h, lit)`: read-only 2WL watch-selection priority key. -/
 @[expose] def fullVivWatchRankM6Spec : Spec [i64, i32] [i64] := fun (h, lit, ()) m Q _ =>
@@ -136,7 +136,7 @@ or in-place arena shrink with glue lowering). Returns `0`, `1`, `2` (OOM), or `2
 @[expose] def fullVivSimplifyM6Spec : Spec [i64, i32] [i64] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧
+    h = c.hdr ∧ s.core.oom = 0#64 ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧
     cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
     (FullMem c s ⋆ R) m ∧
     ∀ r s' m',
@@ -147,7 +147,7 @@ or in-place arena shrink with glue lowering). Returns `0`, `1`, `2` (OOM), or `2
       s'.scratch.red_refs = s.scratch.red_refs →
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
-      (r = 0#64 →
+      (r = 0#64 → s'.core.oom = 0#64 ∧
         cref.toNat ∈ fullArenaClauseRefs s' ∧ fullArenaClauseGarb s' cref.toNat = false) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
@@ -158,7 +158,7 @@ preserving `fullArenaClauseRefs`, `red_refs`, and `tarjan_reach`. -/
   fun (h, cref, olen, _implied, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
-      h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧
+      h = c.hdr ∧ s.core.oom = 0#64 ∧ FullSparseInvW c F0 F_cur s ∧
       cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
       olen.toNat ≤ c.max_vars ∧
       (olen.toNat < fullArenaClauseSize s cref.toNat →
@@ -345,7 +345,8 @@ calling `kissat_propagate_ignore`, dropping `tmp[sz - 1]` and committing `tmp[0 
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
     (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ FullSparseInvW c F0 F_cur s ∧
-    cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
+    s.core.oom = 0#64 ∧ cref.toNat ∈ fullArenaClauseRefs s ∧
+    fullArenaClauseGarb s cref.toNat = false ∧
     fullArenaClauseSize s cref.toNat = sz.toNat ∧ sz.toNat ≤ c.max_vars ∧
     ((s.core.tmp.take sz.toNat).map BitVec.toNat).Perm (fullArenaClauseLits s cref.toNat) ∧
     (FullM6HdrMem c ext s ⋆ R) m ∧
@@ -367,7 +368,7 @@ subsumption promotion/glue-lowering, commit, deletion, instantiation (`FullM6Hdr
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ FullSparseInvW c F0 F_cur s ∧
-      sz.toNat ≤ c.max_vars ∧
+      s.core.oom = 0#64 ∧ sz.toNat ≤ c.max_vars ∧
       cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
       fullArenaClauseSize s cref.toNat = sz.toNat ∧
       ((s.core.tmp.take sz.toNat).map BitVec.toNat).Perm (fullArenaClauseLits s cref.toNat) ∧
@@ -430,7 +431,8 @@ to level `0` and runs `kissat_vivify_simplify`; returns `0`, `1`, `2`, or `20`. 
   fun (h, cref, sz, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
-      h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ cref.toNat ∈ fullArenaClauseRefs s ∧
+      h = c.hdr ∧ s.core.oom = 0#64 ∧ FullSparseInvW c F0 F_cur s ∧
+      cref.toNat ∈ fullArenaClauseRefs s ∧
       fullArenaClauseGarb s cref.toNat = false ∧ sz.toNat = fullArenaClauseSize s cref.toNat ∧
       (FullMem c s ⋆ R) m ∧
       ∀ r s' m',
@@ -440,7 +442,7 @@ to level `0` and runs `kissat_vivify_simplify`; returns `0`, `1`, `2`, or `20`. 
         fullArenaClauseRefs s' = fullArenaClauseRefs s →
         s'.scratch.red_refs = s.scratch.red_refs →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
-        (r = 0#64 →
+        (r = 0#64 → s'.core.oom = 0#64 ∧
           cref.toNat ∈ fullArenaClauseRefs s' ∧ fullArenaClauseGarb s' cref.toNat = false) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
@@ -458,7 +460,7 @@ decision prefix and backtracking only to `keep_lvl`. -/
         s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
         s'.core.probing = s.core.probing → s'.core.fuel = s.core.fuel →
         s'.core.tmp = s.core.tmp → s'.scratch.red_refs = s.scratch.red_refs →
-        (FullMem c s' ⋆ R) m' → Q () m'
+        s'.core.oom = s.core.oom → (FullMem c s' ⋆ R) m' → Q () m'
 
 /-- `kissat_vivify_clause(h, cref)`: full M6 single-clause vivification threading
 `FullM6HdrMem` across `kissat_propagate_ignore` and `kissat_vivify_finish`, clearing `PH_VIV`. -/
@@ -466,7 +468,7 @@ decision prefix and backtracking only to `keep_lvl`. -/
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
     (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ FullSparseInvW c F0 F_cur s ∧
-    cref.toNat ∈ fullArenaClauseRefs s ∧ (FullM6HdrMem c ext s ⋆ R) m ∧
+    s.core.oom = 0#64 ∧ cref.toNat ∈ fullArenaClauseRefs s ∧ (FullM6HdrMem c ext s ⋆ R) m ∧
     ∀ r ext' s' m',
       M6HdrExtOk ext' → (M6HdrExtInitOk ext → M6HdrExtInitOk ext' ∧ M6ExtW2bPres ext ext') →
       FullSparseInvW c F0 F_cur s' →
@@ -520,7 +522,7 @@ Shell sort (`mode = 10`). -/
       h = c.hdr ∧ FullSparseInv c F0 s ∧ bn.toNat ≤ c.red_cap ∧
       ((mode = 1#64 ∧ 3 * bn.toNat ≤ c.red_cap) ∨
        (mode = 2#64 ∧ 2 * bn.toNat ≤ c.scratch_cap) ∨
-       mode = 10#64) ∧
+       (mode = 10#64 ∧ s.core.oom = 0#64)) ∧
       (∀ k < bn.toNat, (s.scratch.red_refs[k]?.getD 0#32).toNat ∈ fullArenaClauseRefs s) ∧
       (FullMem c s ⋆ R) m ∧
       ∀ s' m',

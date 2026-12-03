@@ -216,14 +216,14 @@ private theorem sc_witness_with_ar {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
   refine { hw_dst with
     arena := ⟨hw_dst.arena.len_ok,
       fun r hr => by
-        rw [hrefs] at hr; have h := hw_dst.arena.refs_wf r hr
-        dsimp [k1, k0] at hnxt h ⊢; rw [hnxt r hr, (hcl r hr).2.1]; exact h,
+        rw [hrefs] at hr; have h := hw_dst.arena.refs_wf r hr; dsimp [k1, k0] at hnxt h ⊢
+        rw [hnxt r hr, (hcl r hr).2.1]; exact h,
       fun r hr hsh => by
         rw [hrefs] at hr; rw [(hcl r hr).1] at hsh
-        obtain ⟨t, ht1, ht2, ht3⟩ := hw_dst.arena.shrk_term r hr hsh
-        dsimp [k0] at ht1 ht2 ht3
-        exact ⟨t, by dsimp [k1]; rw [(hcl r hr).2.1]; exact ht1, ht2,
-          by dsimp [k1]; rw [hpre t ht2]; exact ht3⟩,
+        obtain ⟨t, ht1, ht2, ht3⟩ := hw_dst.arena.shrk_term r hr hsh; dsimp [k0] at ht1 ht2 ht3
+        exact ⟨t, by
+            dsimp [k1]; rw [(hcl r hr).2.1]; exact ht1, ht2, by
+              dsimp [k1]; rw [hpre t ht2]; exact ht3⟩,
       fun r hr hng l hl => by
         rw [hrefs] at hr; rw [(hcl r hr).2.2.1] at hng; rw [(hcl r hr).2.2.2] at hl
         exact hw_dst.arena.lits_lt r hr hng l hl,
@@ -231,18 +231,29 @@ private theorem sc_witness_with_ar {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
         rw [hrefs] at hr; rw [(hcl r hr).2.2.1] at hng; rw [(hcl r hr).2.2.2]
         exact hw_dst.arena.entails r hr hng⟩
     watches := hw_dst.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hrefs ▸ hr)
+    bcp_ok := {
+      srch_ok := fun r hr hng => by
+        rw [hrefs] at hr; rw [(hcl r hr).2.2.1] at hng
+        have hwf := hw_dst.arena.refs_wf r hr; dsimp [k0] at hwf
+        rw [hpre (r + 1) (by omega), (hcl r hr).2.1]; exact hw_dst.bcp_ok.srch_ok r hr hng
+      watch_ok := fun hdm l hl => by
+        obtain ⟨hnd, hall⟩ := hw_dst.bcp_ok.watch_ok hdm l hl; refine ⟨hnd, fun pr hmem => ?_⟩
+        obtain ⟨h1, href_r, h2⟩ := hall pr hmem; refine ⟨h1, hrefs ▸ href_r, fun hoom hng => ?_⟩
+        rw [(hcl _ href_r).2.2.1] at hng; have hwf := hw_dst.arena.refs_wf _ href_r
+        have hsz3 := hwf.2.1; dsimp [k0] at hwf
+        have h3 := hpre (pr.2.toNat + 3) (by omega); have h4 := hpre (pr.2.toNat + 4) (by omega)
+        dsimp only [k1, k0] at h3 h4 ⊢; rw [h3, h4]; exact h2 hoom hng }
     reason_inv := fun idx hidx hne => by
       have hrs := hw_dst.reason_inv idx hidx hne; dsimp only [k1, k0] at hrs ⊢
-      by_cases hb : (k0.rsns[(k0.trl[idx]?.getD 0#32).toNat / 2]?.getD
-          0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
+      by_cases hb :
+        (k0.rsns[(k0.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
       · rw [ite_eq_left hb] at hrs ⊢; exact hrs
-      · rw [ite_eq_right hb] at hrs ⊢
-        have hc := hcl _ hrs.1
+      · rw [ite_eq_right hb] at hrs ⊢; have hc := hcl _ hrs.1
         exact ⟨hrefs ▸ hrs.1, hc.2.2.1.trans hrs.2.1, fun q hq => hrs.2.2 q (hc.2.2.2 ▸ hq)⟩
     reason_lit_mem := fun idx hidx hne hlg => by
       have hrs := hw_dst.reason_inv idx hidx hne
-      have hb : ¬ (k0.rsns[(k0.trl[idx]?.getD 0#32).toNat / 2]?.getD
-          0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 := fun h => absurd hlg h
+      have hb : ¬ (k0.rsns[(k0.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
+        0x80000000#32) ≠ 0#32 := fun h => absurd hlg h
       rw [ite_eq_right hb] at hrs
       exact (hcl _ hrs.1).2.2.2 ▸ hw_dst.reason_lit_mem idx hidx hne hlg }
 
@@ -384,24 +395,20 @@ private theorem sc_step_keep {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
         dst.toNat + 3 + j)]
       exact hlits j (by omega)
   · rw [hnz1, htake_ar', htake_src]; exact hsub.append (List.Sublist.refl _)
-  · intro l hl
-    rw [htake_src, List.mem_append, List.mem_singleton] at hl
+  · intro l hl; rw [htake_src, List.mem_append, List.mem_singleton] at hl
     rw [hnz1, htake_ar', List.mem_append, List.mem_singleton]
     rcases hl with hl_prev | rfl
-    · rcases hdrop l hl_prev with hin | hfl
-      · exact Or.inl (Or.inl hin)
-      · exact Or.inr hfl
+    · rcases hdrop l hl_prev with hin | hfl; exact Or.inl (Or.inl hin); exact Or.inr hfl
     · exact Or.inl (Or.inr rfl)
 
-private theorem sc_ret_sat {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} {R : Mem 64 → Prop} {src dst : BitVec 64} {old_sz : BitVec 32}
-    {at_root : Bool} {Q : Post [i64]} {arL : List (BitVec 32)} {mL : Mem 64}
-    (hlen : s.LengthsOk c) (hdst_le : dst.toNat ≤ c.arena_cap) (_hsz_lt : old_sz.toNat < 2 * 2 ^ 28)
-    (har_t : at_root = true)
-    (hw_dst : FullWitnessInv c F0 F_cur { s.core with arena_len := dst.toNat })
-    (hbin0 : FullBinOnlyWatchesInv F_cur s.core)
-    (hQ : ScPost c F0 F_cur s R src dst old_sz at_root Q)
-    (harL : arL.length = c.arena_cap)
+private theorem sc_ret_sat {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
+    {R : Mem 64 → Prop} {src dst : BitVec 64} {old_sz : BitVec 32} {at_root : Bool} {Q : Post [i64]}
+    {arL : List (BitVec 32)} {mL : Mem 64} (hlen : s.LengthsOk c)
+      (hdst_le : dst.toNat ≤ c.arena_cap)
+    (_hsz_lt : old_sz.toNat < 2 * 2 ^ 28) (har_t : at_root = true)
+    (hw_dst : FullWitnessInv c F0 F_cur { s.core with arena_len :=
+      dst.toNat }) (hbin0 : FullBinOnlyWatchesInv F_cur s.core)
+    (hQ : ScPost c F0 F_cur s R src dst old_sz at_root Q) (harL : arL.length = c.arena_cap)
     (hout : OutsideSliceAgrees (dst.toNat + 3) (dst.toNat + 3 + old_sz.toNat) s.core.arena arL)
     (hmL : (FullMem c (scArState s arL) ⋆ R) mL) :
     Q (0xFFFFFFFF#64, ()) mL := by
@@ -526,7 +533,8 @@ private theorem sc_ret_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
   have hw1 : FullWitnessInv c F0 F_cur k1 :=
     { hw0 with
       arena := sc_arenaInv_with_core hw0.arena rfl rfl rfl
-      watches := hbin_k1.toModeWatchesInv }
+      watches := hbin_k1.toModeWatchesInv
+      bcp_ok := bcpInv_of_binOnly hw0.bcp_ok hbin_k1 rfl rfl }
   exact hQ 0xFFFFFFFD#64 arL s.core.vals s.core.flags s.core.lvl s.core.rsns s.core.trl
     s.core.trail_pos s.core.trail_end s.core.unassigned s.core.unflushed wvec' wstk' wlen'
     wu' s.core.num_binary 1#64 s.scratch.phases wsort' m' hlen' hout
@@ -618,7 +626,8 @@ private theorem sc_ret_new2_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
   have hw1 : FullWitnessInv c F0 F_cur k1 :=
     { hw0 with
       arena := sc_arenaInv_with_core hw0.arena rfl rfl rfl
-      watches := hbin_k1.toModeWatchesInv }
+      watches := hbin_k1.toModeWatchesInv
+      bcp_ok := bcpInv_of_binOnly hw0.bcp_ok hbin_k1 rfl rfl }
   exact hQ 0xFFFFFFFF#64 arL s.core.vals s.core.flags s.core.lvl s.core.rsns s.core.trl
     s.core.trail_pos s.core.trail_end s.core.unassigned s.core.unflushed wvec' wstk' wlen'
     wu' (s.core.num_binary + 1#64) s.core.oom s.scratch.phases wsort' m' hlen' hout

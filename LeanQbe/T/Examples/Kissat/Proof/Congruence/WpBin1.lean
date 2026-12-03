@@ -1115,11 +1115,13 @@ private theorem fue_pass1_body_wp (Γ : Env)
                         have hent_u := hfu_ent hfu_t
                         refine wp_call_of_spec _ _ ?_
                         exact hAddUnit _ _ _ _
-                          ⟨c, F0, F_cur, ss_c, R, rfl, hss_clean.1, hss_clean.2.1,
+                          ⟨c, F0, F_cur, ss_c, R, rfl, hss_clean.1,
+                            ⟨ss_c.core.oom, fun _ => rfl, hss_clean.2.1⟩,
                             fun _ => hent_u, hmc1_full,
                             fun ok vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass'
                               unfl' inc' phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m2
-                              hl2 hw2 hcl0 h20 _ hm2 => by
+                              hl2 _ hw2_fn hcl0 h20 _ hm2 => by
+                          have hw2 := hw2_fn hss_clean.2.1
                           let s2 : FullState := {
                             core := { ss_c.core with
                               vals := vals', flags := flags', lvl := lvl', rsns := rsns',

@@ -499,7 +499,14 @@ theorem dense_defrag_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     simp only [show k'.dense_mode = s.core.dense_mode from rfl, hd.2.2.2.2.2.2, ↓reduceIte]
     exact hdw'
   exact ⟨hlen',
-    { hd.2.1 with arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }, watches := hwat' },
+    { hd.2.1 with
+      arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }
+      watches := hwat'
+      bcp_ok := ⟨hd.2.1.bcp_ok.srch_ok, fun hdm' => by
+        have hdm_ne : ¬ k'.dense_mode = 0#64 := by
+          simp only [show k'.dense_mode = s.core.dense_mode from rfl,
+            hd.2.2.2.2.2.2, not_false_eq_true]
+        exact absurd hdm' hdm_ne⟩ },
     hd.2.2.1, hd.2.2.2.1, hd.2.2.2.2.1, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
 
 @[expose] def fid_cong_flush_defrag_expr {V : Ty → Type} {L : List Ty → Type}

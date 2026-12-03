@@ -208,7 +208,7 @@ termination_by t + f
   "WWWWWWY00Zy/////o/tt+/////vlllz//+dl+/x//tld/N000542789"]
 @[expose] def ext_kissat_substitute_eliminate_vars : List (SigEntry × Nat) :=
   [(("kissat_assign_unit", [i64, i32], [.bool]), 280),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_deactivate_variable", [i64, i32, i32], []), 72)]
 
 @[expose] def hint_kissat_substitute_binaries : x64Isa.Hints := _decH #[
@@ -260,11 +260,11 @@ termination_by t + f
 @[expose] def ext_kissat_substitute : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
    (("kissat_determine_representatives", [i64], [i64]), 184),
-   (("kissat_substitute_eliminate_vars", [i64, i64], [.bool]), 1096),
+   (("kissat_substitute_eliminate_vars", [i64, i64], [.bool]), 1080),
    (("kissat_substitute_binaries", [i64], [.bool]), 440),
    (("kissat_substitute_clauses", [i64], [.bool]), 408),
    (("kissat_sparse_collect_impl", [i64], [i64]), 520),
-   (("kissat_search_propagate", [i64], [i64]), 1016)]
+   (("kissat_search_propagate", [i64], [i64]), 1000)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_tarjan_pop_scc,
     hint_kissat_determine_representatives, hint_kissat_substitute_eliminate_vars,
@@ -272,7 +272,7 @@ termination_by t + f
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_assign_unit", [i64, i32], [.bool]), 280),
-   (("kissat_search_propagate", [i64], [i64]), 1016),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_deactivate_variable", [i64, i32, i32], []), 72),
    (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 312),
    (("kissat_backtrack", [i64, i64], []), 216),

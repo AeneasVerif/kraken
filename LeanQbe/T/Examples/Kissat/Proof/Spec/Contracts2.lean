@@ -187,7 +187,7 @@ def fullAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var, 
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (cut idx_u : Nat) (s : FullState)
     (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessCutInv c F0 F_cur cut s.core ∧ FullArenaVarsNodup s ∧
-    s.core.dense_mode = 0#64 ∧ cref.toNat ∈ fullArenaClauseRefs s ∧
+    s.core.dense_mode = 0#64 ∧ WatchLargePairs0 s.core ∧ cref.toNat ∈ fullArenaClauseRefs s ∧
     fullArenaClauseGarb s cref.toNat = false ∧ uip.toNat < 2 * s.core.cur_vars ∧
     idx_u < cut ∧ (s.core.trl[idx_u]?.getD 0#32).toNat = uip.toNat ∧
     s.core.rsns[uip.toNat / 2]?.getD 0xFFFFFFFF#32 = cref ∧
@@ -205,13 +205,12 @@ def fullAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var, 
           core := { s.core with arena := arena', arena_garbage := ag', wvec := wvec',
                                 wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb',
                                 confl_type := ctype', confl_ref := cr', confl_lit0 := c0',
-                                confl_lit1 := c1', oom := oom' }
-          scratch := sc' }
+                                confl_lit1 := c1', oom := oom' }, scratch := sc' }
       s'.LengthsOk c → FullWitnessCutInv c F0 F_cur idx_u s'.core → FullArenaVarsNodup s' →
       FullExtScratchPres s s' → sc'.work_stk1 = s.scratch.work_stk1 →
       sc'.work_stk2 = s.scratch.work_stk2 → sc'.res_sz = s.scratch.res_sz →
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
-      (ok = true → ctype' = 1#64 ∧ FullConflictOkCut F_cur idx_u s') →
+      WatchLargePairs0 s'.core ∧ (ok = true → ctype' = 1#64 ∧ FullConflictOkCut F_cur idx_u s') →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 @[expose] def fullOtfsSubsumeSpec : Spec [i64, i32, i64, i64, .bool] [] :=
@@ -236,7 +235,8 @@ def fullAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var, 
         fullArenaClauseRefs s' = fullArenaClauseRefs s →
         (∀ r ∈ fullArenaClauseRefs s, fullArenaClauseLits s' r = fullArenaClauseLits s r ∧
           ((old_ctype = 2#64 → r ≠ old_cref.toNat) →
-            fullArenaClauseGarb s' r = fullArenaClauseGarb s r)) →
+            fullArenaClauseGarb s' r = fullArenaClauseGarb s r) ∧
+          (fullArenaClauseGarb s' r = false → fullArenaClauseGarb s r = false)) →
         (FullMem c s' ⋆ R) m' → Q () m'
 
 /-- Purely structural minimization mark invariant (`FullMinSpecs.FullMinMarkInv`). -/

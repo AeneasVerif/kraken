@@ -370,9 +370,10 @@ theorem cmt_fullFactorInvW_set_garb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     FullFactorInvW c F0 F_cur { s with core := { s.core with arena_garbage := ag' } } :=
   ⟨⟨{ h.1.core_ok with arena_len_le := h.1.core_ok.arena_len_le }, h.1.scratch_ok⟩,
    { base :=
-       { h.2.1.base with
-         arena := { h.2.1.base.arena with len_ok := h.2.1.base.arena.len_ok }
-         watches := cmt0_stripWatches_modeWatchesInv F_cur _ }
+        { h.2.1.base with
+          arena := { h.2.1.base.arena with len_ok := h.2.1.base.arena.len_ok }
+          watches := cmt0_stripWatches_modeWatchesInv F_cur _
+          bcp_ok := ⟨h.2.1.base.bcp_ok.srch_ok, h.2.1.base.bcp_ok.watch_ok⟩ }
      watches := h.2.1.watches.with_wstk rfl rfl rfl rfl (fun _ hr => hr) },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
@@ -528,6 +529,54 @@ theorem cmt_fullFactorInvW_markGarb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     { h.2.1.base with
       arena := harena_sw
       watches := cmt0_stripWatches_modeWatchesInv F_cur _
+      bcp_ok :=
+        { srch_ok := fun r hr hng => by
+            change r ∈ fullArenaClauseRefs s' at hr; rw [hrefs] at hr
+            have hne : r ≠ cs := fun he => by
+              subst he
+              have har_cs : r < s.core.arena.length := by
+                have := (factorArena h.2.1).refs_wf r hr
+                have := hcl.arena_len_le; have := hcl.arena_len_arr; omega
+              dsimp only [FullCoreState.stripWatches, s'] at hng
+              unfold fullArenaClauseGarbCore fullArenaHdrCore at hng
+              rw [List.getElem?_set_self har_cs, Option.getD_some] at hng
+              by_cases h0 : (fullArenaHdr s r ||| 0x00080000#32) &&& 0x00080000#32 = 0#32
+              · have hb19 := congrArg (·[19]) h0
+                revert hb19; simp
+              · simp [bne, h0] at hng
+            have hne1 : cs ≠ r + 1 := by
+              rcases Nat.lt_or_ge r cs with hlt | hge
+              · have hdisj := h.2.1.base.arena.disjoint hr hcs hlt
+                dsimp only [FullCoreState.stripWatches] at hdisj; omega
+              · rcases Nat.eq_or_lt_of_le hge with rfl | hgt
+                · exact absurd rfl hne
+                · have hdisj := h.2.1.base.arena.disjoint hcs hr hgt
+                  dsimp only [FullCoreState.stripWatches] at hdisj; omega
+            have hne2 : cs ≠ r + 2 := by
+              rcases Nat.lt_or_ge r cs with hlt | hge
+              · have hdisj := h.2.1.base.arena.disjoint hr hcs hlt
+                dsimp only [FullCoreState.stripWatches] at hdisj; omega
+              · rcases Nat.eq_or_lt_of_le hge with rfl | hgt
+                · exact absurd rfl hne
+                · have hdisj := h.2.1.base.arena.disjoint hcs hr hgt
+                  dsimp only [FullCoreState.stripWatches] at hdisj; omega
+            have hng0 : fullArenaClauseGarbCore s.core.stripWatches r = false := by
+              dsimp only [FullCoreState.stripWatches, s'] at hng ⊢
+              unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢
+              simpa [List.getElem?_set_ne hne.symm] using hng
+            have h1 : (s'.core.stripWatches.arena[r + 1]?.getD 0#32).toNat =
+                (s.core.stripWatches.arena[r + 1]?.getD 0#32).toNat := by
+              dsimp only [s', FullCoreState.stripWatches]; rw [List.getElem?_set_ne hne1]
+            have hsz_r : fullArenaClauseSizeCore s'.core.stripWatches r =
+                fullArenaClauseSizeCore s.core.stripWatches r := by
+              dsimp only [s', FullCoreState.stripWatches]
+              unfold fullArenaClauseSizeCore
+              rw [List.getElem?_set_ne hne2]
+            rw [h1, hsz_r]; exact h.2.1.base.bcp_ok.srch_ok r hr hng0
+          watch_ok := fun _ _ _ =>
+            ⟨List.nodup_nil, fun _ hm => by
+              simp [FullCoreState.stripWatches, fullWatchOffCore, fullWatchSizeCore,
+                watchLargePairs] at hm⟩ }
       reason_inv := fun idx hidx hne => absurd (hno_rsn idx hidx) hne
       reason_lit_mem := fun idx hidx hne _ => absurd (hno_rsn idx hidx) hne }
   have hw' : FullFactorWitnessInv c F0 F_cur s'.core :=
@@ -623,6 +672,7 @@ theorem cmt_fullFactorInvW_addClause {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     (hhold : ∀ i < s.core.arena_len, arena'[i]? = s.core.arena[i]?)
     (hnoshrk : (arena'[s.core.arena_len]?.getD 0#32 &&& 0x00800000#32) = 0#32)
     (_hnogarb : (arena'[s.core.arena_len]?.getD 0#32 &&& 0x00080000#32) = 0#32)
+    (hsrch : (arena'[s.core.arena_len + 1]?.getD 0#32).toNat = 2)
     (hsz : (arena'[s.core.arena_len + 2]?.getD 0#32).toNat = len)
     (hlits_eq : ∀ j < len, arena'[s.core.arena_len + 3 + j]? = s.core.tmp[j]?)
     (hlits_lt : ∀ l ∈ (s.core.tmp.take len).map BitVec.toNat, l < 2 * s.core.cur_vars)
@@ -732,6 +782,27 @@ theorem cmt_fullFactorInvW_addClause {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     { h.2.1.base with
       arena := harena'
       watches := cmt0_stripWatches_modeWatchesInv F_cur _
+      bcp_ok :=
+        { srch_ok := fun r hr hng => by
+            change r ∈ fullArenaClauseRefsCore s'.core at hr
+            rw [hrefs, List.mem_append, List.mem_singleton] at hr
+            rcases hr with hr | rfl
+            · have hr3 := (harena_s.refs_wf r hr).1
+              have hng0 : fullArenaClauseGarbCore s.core.stripWatches r = false := by
+                change fullArenaClauseGarbCore s'.core r = false at hng
+                rw [hold_garb r hr] at hng; exact hng
+              have h1 : (s'.core.stripWatches.arena[r + 1]?.getD 0#32).toNat =
+                  (s.core.stripWatches.arena[r + 1]?.getD 0#32).toNat := by
+                dsimp only [s', FullCoreState.stripWatches]; rw [hhold (r + 1) (by omega)]
+              have hsz_r : fullArenaClauseSizeCore s'.core.stripWatches r =
+                  fullArenaClauseSizeCore s.core.stripWatches r := hold_sz r hr
+              rw [h1, hsz_r]; exact h.2.1.base.bcp_ok.srch_ok r hr hng0
+            · dsimp only [s', FullCoreState.stripWatches, fullArenaClauseSizeCore]
+              rw [hsrch, hsz]; exact ⟨by omega, hge3⟩
+          watch_ok := fun _ _ _ =>
+            ⟨List.nodup_nil, fun _ hm => by
+              simp [FullCoreState.stripWatches, fullWatchOffCore, fullWatchSizeCore,
+                watchLargePairs] at hm⟩ }
       reason_inv := fun idx hidx hne => absurd (hno_rsn idx hidx) hne
       reason_lit_mem := fun idx hidx hne _ => absurd (hno_rsn idx hidx) hne }
   have hw' : FullFactorWitnessInv c F0 F_cur s'.core :=

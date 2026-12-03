@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.FramedDeps
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -33,6 +34,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
@@ -142,6 +144,7 @@ private theorem bb_top_hdr_pres {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' :
       inconsistent_sound := by simpa only [hinc] using hw.inconsistent_sound
       arena := by simpa only [hcv, hal] using hw.arena
       watches := by simpa only [hcv, hal, hwl, hdm] using hw.watches
+      srch_ok := by simpa only [hal] using hw.srch_ok
       cur_level_le := by simpa only [hcl, hte] using hw.cur_level_le
       trail_lits_lt := fun i hi => by
         rw [hcv]; exact hw.trail_lits_lt i (by simpa only [hte] using hi)
@@ -338,6 +341,7 @@ private structure BbLoopState (HFr : FullHdr → FullHdr → Prop)
   m6_caps : DenseM6CapBounds h
   arrs_ok : ArrLensOk h bbTopArrs vs
   witness : CoreWitnessInv F0 F_cur h vs
+  watch_ok : DenseWatchLargeOk h vs
   mrk_zero : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned_wf : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
@@ -374,6 +378,7 @@ private theorem bb_top_ret {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg (h := h) (h' := h') rfl st.m6_caps
       arrs_ok := hpres.2.2.1
       witness := ⟨F_cur, hpres.2.2.2⟩
+      watch_ok := denseWatchLargeOk_congr st.watch_ok rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := st.mrk_zero
       arena_nodup := st.arena_nodup
       last_learned_wf := st.last_learned_wf
@@ -393,7 +398,8 @@ private theorem bb_top_hdrUpdate {HFr : FullHdr → FullHdr → Prop}
     (hcl : h'.cur_level = h.cur_level) (hte : h'.trail_end = h.trail_end)
     (hpr : h'.propagated = h.propagated) (hal : h'.arena_len = h.arena_len)
     (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
-    (hinc : h'.inconsistent = h.inconsistent) (hfu : h'.fuel = h.fuel) :
+    (hinc : h'.inconsistent = h.inconsistent) (hfu : h'.fuel = h.fuel)
+    (hoom : h'.oom = h.oom) :
     BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h' ext vs := by
   have hp' := bb_top_hdr_pres hcfg hcv htl hmc hel hdc hdv hcl hte hpr hal hwl hdm hinc
     st.bounds st.arrs_ok st.witness
@@ -406,6 +412,7 @@ private theorem bb_top_hdrUpdate {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hcfg st.m6_caps
       arrs_ok := hp'.2.2.1
       witness := hp'.2.2.2
+      watch_ok := denseWatchLargeOk_congr st.watch_ok hdm hcv hal hoom rfl rfl rfl
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv] using hv)
       arena_nodup := by simpa only [hal] using st.arena_nodup
       last_learned_wf := by simpa only [hal] using st.last_learned_wf
@@ -446,9 +453,9 @@ private theorem bb_top_spec_prop {HFr : FullHdr → FullHdr → Prop}
   dsimp only [bbTopSearchPropSpecWith]
   refine ⟨h, F0, F_cur, ext, vs, R,
     st.m6_geom, st.bounds, st.m6_caps, st.arrs_ok,
-    st.witness, st.arena_nodup, st.last_learned_wf, st.cur_level_zero, st.dense_zero,
+    st.witness, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.cur_level_zero, st.dense_zero,
     hm, ?_⟩
-  intro pr h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' hw' hnd' hll' hcl' hdm' hpr' hfu'
+  intro pr h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu'
     hdom' huns' hm'
   let vs' : ArrVals :=
     { vs_ed with
@@ -464,6 +471,7 @@ private theorem bb_top_spec_prop {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hfr'.cfg st.m6_caps
       arrs_ok := bb_top_arrLensOk_merge hlen' (arrLensOk_congr_hdr hfr'.cfg st.arrs_ok)
       witness := bb_top_coreWitness_merge hw'
+      watch_ok := denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
       arena_nodup := hnd'
       last_learned_wf := hll'
@@ -516,9 +524,9 @@ private theorem bb_top_spec_assign {HFr : FullHdr → FullHdr → Prop}
     bbTopAssignUnitSpecWith F (hp, lit, ()) m Q' X := by
   dsimp only [bbTopAssignUnitSpecWith]
   refine ⟨h, F0, F_cur, vs, array64 (hp - 2304#64) ext ⋆ R,
-    st.bounds, st.arrs_ok, st.witness, st.arena_nodup,
+    st.bounds, st.arrs_ok, st.witness, st.watch_ok, st.arena_nodup,
     st.last_learned_wf, st.cur_level_zero, st.dense_zero, hlit, hent, by framecalc, ?_⟩
-  intro ok h' vs_ed m' hfr' hb' hlen' hw' hcl' hdm' hpr' hfu' hal' har' hll' huns' hm'
+  intro ok h' vs_ed m' hfr' hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' huns' hm'
   let vs' := bbTopMergeEd vs_ed vs
   have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
   have hst' : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h' ext vs' :=
@@ -529,6 +537,7 @@ private theorem bb_top_spec_assign {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hfr'.cfg st.m6_caps
       arrs_ok := bb_top_arrLensOk_merge hlen' (arrLensOk_congr_hdr hfr'.cfg st.arrs_ok)
       witness := bb_top_coreWitness_merge hw'
+      watch_ok := denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
       arena_nodup := by rw [hal', har']; exact st.arena_nodup
       last_learned_wf := by rw [hal', har', hll']; exact st.last_learned_wf
@@ -564,9 +573,9 @@ private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
     bbTopBacktrackSpecWith F (hp, 0#64, ()) m0 Q' X := by
   dsimp only [bbTopBacktrackSpecWith]
   refine ⟨h0, F0, F_cur, vs0, array64 (hp - 2304#64) ext0 ⋆ R,
-    hok0.bounds, hok0.arrs_ok, hw0, rfl, hne0, hok0.dense_zero,
+    hok0.bounds, hok0.arrs_ok, hw0, hok0.watch_ok, rfl, hne0, hok0.dense_zero,
     hok0.arena_nodup, hok0.last_learned_wf, by framecalc, ?_⟩
-  intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hcl1 hdm1 hpr1 _ hfu1 hal1 har1 hll1 hm1
+  intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat1 hcl1 hdm1 hpr1 _ hfu1 hal1 har1 hll1 hm1
   let vs1m : ArrVals := bbTopMergeEd vs1 vs0
   have hmv1 : h1.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfr1.cfg
   have hst1 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h1 ext0 vs1m :=
@@ -577,6 +586,7 @@ private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hfr1.cfg hok0.m6_caps
       arrs_ok := bb_top_arrLensOk_merge hlen1 (arrLensOk_congr_hdr hfr1.cfg hok0.arrs_ok)
       witness := bb_top_coreWitness_merge hw1
+      watch_ok := denseWatchLargeOk_congr hwat1 rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := fun v hv => hok0.mrk_zero v (by simpa only [hmv1] using hv)
       arena_nodup := by rw [hal1, har1]; exact hok0.arena_nodup
       last_learned_wf := by rw [hal1, har1, hll1]; exact hok0.last_learned_wf
@@ -602,9 +612,9 @@ private theorem bb_top_spec_prio {HFr : FullHdr → FullHdr → Prop}
     bbTopPrioritizeBinSpecWith F (hp, ()) m Q' X := by
   dsimp only [bbTopPrioritizeBinSpecWith]
   refine ⟨h, F0, F_cur, vs, array64 (hp - 2304#64) ext ⋆ R,
-    st.bounds, st.arrs_ok, st.witness, st.arena_nodup,
+    st.bounds, st.arrs_ok, st.witness, st.watch_ok, st.arena_nodup,
     st.last_learned_wf, st.mrk_zero, st.cur_level_zero, st.dense_zero, by framecalc, ?_⟩
-  intro ok wstk3 scr3 m3 hlen3 hw3 hm3
+  intro ok wstk3 scr3 m3 hlen3 hw3 hwat3 hm3
   let vs3 : ArrVals := { vs with watch_stk := wstk3, scratch_buf := scr3 }
   have hst3 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs3 :=
     { st with
@@ -616,7 +626,8 @@ private theorem bb_top_spec_prio {HFr : FullHdr → FullHdr → Prop}
           · have hget : vs3 a = vs a := by
               cases a <;> first | rfl | exact absurd rfl he | exact absurd rfl hs
             rw [hget]; exact st.arrs_ok a ha
-      witness := { hw3 with } }
+      witness := { hw3 with }
+      watch_ok := hwat3 }
   exact hK ok wstk3 scr3 m3 hst3 (by framecalc)
 
 private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
@@ -640,7 +651,7 @@ private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
   dsimp only [bbTopSchedSpecWith]
   refine ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) ext ⋆ R,
     bb_top_to_schedOk st.bounds st.arrs_ok, st.arrs_ok,
-    ⟨st.bounds, st.witness, st.arena_nodup, st.last_learned_wf, st.mrk_zero,
+    ⟨st.bounds, st.witness, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.mrk_zero,
       st.cur_level_zero, st.dense_zero⟩,
     by framecalc, ?_⟩
   intro cand_n0 fl4 ws1_4 m4 hfl_len _ hws1_len hcn0_le hlt0 hm4
@@ -694,6 +705,7 @@ private theorem bb_top_roundPost_to_state {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg (hOps.cfg hpost_n.hdr_fr) hst_s.m6_caps
       arrs_ok := hpost_n.arrs_ok
       witness := hpost_n.witness
+      watch_ok := hpost_n.watch_ok
       mrk_zero := hpost_n.mrk_zero
       arena_nodup := hpost_n.arena_nodup
       last_learned_wf := hpost_n.last_learned_wf
@@ -716,6 +728,7 @@ private theorem bb_top_init_state {HFr : FullHdr → FullHdr → Prop}
     m6_caps := hok0.m6_caps
     arrs_ok := hok0.arrs_ok
     witness := hw0
+    watch_ok := hok0.watch_ok
     mrk_zero := hok0.mrk_zero
     arena_nodup := hok0.arena_nodup
     last_learned_wf := hok0.last_learned_wf
@@ -746,7 +759,7 @@ private theorem bb_top_spec_keep {HFr : FullHdr → FullHdr → Prop}
   dsimp only [bbTopKeepSpecWith]
   refine ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) ext ⋆ R,
     bb_top_to_keepOk st.bounds st.arrs_ok hcn hlt, hKBnd hcn hlt, st.arrs_ok,
-    ⟨st.bounds, st.witness, st.arena_nodup, st.last_learned_wf, st.mrk_zero,
+    ⟨st.bounds, st.witness, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.mrk_zero,
       st.cur_level_zero, st.dense_zero⟩,
     by framecalc, ?_⟩
   intro fl_k mk hfl_k hm_k
@@ -802,7 +815,7 @@ private theorem bb_top_ui_delayed_step {HFr : FullHdr → FullHdr → Prop}
   have hlen2 : vs_a.work_stk2.length = 2 * h_a.max_vars.toNat :=
     hst_a.arrs_ok .work_stk2 (by decide)
   have hst_d := bb_top_hdrUpdate hOps hst_a rfl rfl rfl rfl rfl rfl rfl rfl
-    rfl rfl rfl rfl rfl rfl rfl (h' := h_d)
+    rfl rfl rfl rfl rfl rfl rfl rfl (h' := h_d)
   have hui1 : (ui + 1#64).toNat = ui.toNat + 1 := by grind
   exact ⟨hst_d, hui1⟩
 
@@ -930,7 +943,7 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
       · ftactic =>
           let h1p := h1.set_probing 1#64
           have hst1p := bb_top_hdrUpdate hOps hst1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-            rfl rfl rfl (h' := h1p)
+            rfl rfl rfl rfl (h' := h1p)
           refine wp_call_of_spec _ _ (hProp _ _ _ _ ?_)
           dsimp only [Arg.val, vals]
           refine bb_top_spec_prop hOps hExt (R := R) hst1p ?_ ?_
@@ -964,7 +977,7 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                         ftactic =>
                           let h4a := h2.set_ant_sz tick_lim
                           have hst4a := bb_top_hdrUpdate hOps hst4 rfl rfl rfl rfl rfl rfl rfl rfl
-                            rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
+                            rfl rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
                           refine wp_call_of_spec _ _ (hWm4Get _ _ _ _ ?_)
                           dsimp only [bbTopWm4GetSpecWith, Arg.val, vals]
                           refine ⟨h4a, ext2, vs4, R, hst4a.m6_geom, hst4a.bounds,
@@ -979,7 +992,7 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                             refine ⟨h4a, ext2, vs4, R, hst4a.m6_geom, hst4a.bounds,
                               hst4a.arrs_ok, hm_g, ?_⟩
                             intro h_w ext_w vs_ed mw hmg_w hex_w hfr_w hb_w hl_w hcl_w hte_w
-                              hpr_w hal_w hwl_w hdm_w hinc_w hfu_w _ hm_w
+                              hpr_w hal_w hwl_w hdm_w hinc_w hfu_w _ hoom_w hm_w
                             let vs_w : ArrVals :=
                               { vs4 with
                                 phases := vs_ed.phases, phases_target := vs_ed.phases_target,
@@ -1007,6 +1020,7 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                                     inconsistent_sound := hw_w.inconsistent_sound
                                     arena := hw_w.arena
                                     watches := hw_w.watches
+                                    srch_ok := hw_w.srch_ok
                                     cur_level_le := hw_w.cur_level_le
                                     trail_lits_lt := hw_w.trail_lits_lt
                                     trail_vars_nodup := hw_w.trail_vars_nodup
@@ -1024,6 +1038,8 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                                     frame_trail_before_lt := hw_w.frame_trail_before_lt
                                     reason_inv := hw_w.reason_inv
                                     reason_lit_mem := hw_w.reason_lit_mem }
+                                watch_ok := denseWatchLargeOk_congr hst4a.watch_ok hdm_w
+                                  hfr_w.cur_vars hal_w hoom_w rfl rfl rfl
                                 mrk_zero := fun v hv => hst4a.mrk_zero v (hmv_w ▸ hv)
                                 arena_nodup := by simpa only [hal_w] using hst4a.arena_nodup
                                 last_learned_wf := by
@@ -1084,7 +1100,8 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                                               hst_s.witness hst_s.cur_level_zero hst_s.dense_zero
                                               hst_s.mrk_zero hcn_s hlt_s,
                                             hst_s.bounds, hst_s.arrs_ok, hst_s.witness,
-                                            hst_s.arena_nodup, hst_s.last_learned_wf,
+                                            hst_s.watch_ok, hst_s.arena_nodup,
+                                            hst_s.last_learned_wf,
                                             hst_s.dense_zero, by framecalc, ?_⟩
                                           intro keep_n h_n vs_n mn hpost_n hm_n
                                           let vs_nm := vs_n

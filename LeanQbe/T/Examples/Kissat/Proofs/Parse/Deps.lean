@@ -275,7 +275,8 @@ public theorem assignAtLevelSpecWith_xfree (F : ParseExtraFrame) :
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (R : Mem 64 → Prop),
       ParseHdrBounds h ∧ ArrLensOk h parseClauseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       len.toNat ≤ h.max_vars.toNat ∧
       (2 ≤ len.toNat →
         (∀ l ∈ (vs.tmp_lits.take len.toNat).map BitVec.toNat, l < 2 * h.cur_vars.toNat) ∧
@@ -292,7 +293,7 @@ public theorem assignAtLevelSpecWith_xfree (F : ParseExtraFrame) :
               flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
           (r = 0xFFFFFFFF#64 ∨ r = 0xFFFFFFFE#64) →
           ParseHdrBounds h' → ArrLensOk h' parseClauseArrs vs' →
-          CoreWitnessInv F0 F_cur h' vs' →
+          CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
           (ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
       else
         ∀ r arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' m',
@@ -303,7 +304,7 @@ public theorem assignAtLevelSpecWith_xfree (F : ParseExtraFrame) :
               arena := arena', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
           (r = 0xFFFFFFFF#64 ∨ r = h.arena_len) →
           ParseHdrBounds h' → ArrLensOk h' parseClauseArrs vs' →
-          CoreWitnessInv F0 F_cur h' vs' →
+          CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
           (∀ ref ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
             ref ∈ arenaClauseRefs arena' alen'.toNat) →
           (ArenaVarsNodup h.arena_len.toNat vs.arena →
@@ -337,7 +338,9 @@ public theorem newClauseSpecWith_xfree (F : ParseExtraFrame) :
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ ParseHdrBounds h ∧ ArrLensOk h parseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       h.probing = 0#64 ∧
       (ParseM6Mem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64))
@@ -353,7 +356,7 @@ public theorem newClauseSpecWith_xfree (F : ParseExtraFrame) :
             trail := trl', trail_pos := tp', watch_vec := wvec', arena := arena',
             watch_stk := wstk', phases := phases', wsort := wsort', delayed := delayed' }
         M6Geom hp ext' → ParseHdrBounds h' → ArrLensOk h' parseArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
         (r = 0#64 → h'.propagated = h'.trail_end ∧ (h.oom = 0#64 → h'.oom = 0#64)) →
@@ -746,10 +749,14 @@ public theorem parseSparseInvW_merge_clause {F0 : CNF Nat} {F_cur : List (List N
     (merge_clause_get .arena (by decide) vs vs')
     (merge_clause_get .watch_stk (by decide) vs vs')
     hsp.witness
+  have hwat := Proofs.Dense.denseWatchLargeOk_congr hsp.watch_ok rfl rfl rfl rfl
+    (merge_clause_get .arena (by decide) vs vs').symm
+    (merge_clause_get .watch_vec (by decide) vs vs').symm
+    (merge_clause_get .watch_stk (by decide) vs vs').symm
   have hm := hsp.marks_clear
   have han := hsp.arena_nodup
   have hll := hsp.last_learned
-  refine ⟨hw, hsp.cur_level_zero, ?_, ?_, ?_, hsp.extend_len_le, hsp.dense_zero⟩
+  refine ⟨hw, hwat, hsp.cur_level_zero, ?_, ?_, ?_, hsp.extend_len_le, hsp.dense_zero⟩
   · change ParseMarksZero h ((mergeArrVals parseClauseArrs vs' vs).get .mark)
       ((mergeArrVals parseClauseArrs vs' vs).get .lit_mark)
     rw [merge_clause_get .mark (by decide) vs vs', merge_clause_get .lit_mark (by decide) vs vs']

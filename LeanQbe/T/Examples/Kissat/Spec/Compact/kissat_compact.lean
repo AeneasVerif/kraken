@@ -31,6 +31,7 @@ UNSAT soundness (`r = 20 → F0.Unsat`). -/
       M6Geom hp ext ∧ CompactHdrBounds h ∧
       ArrLensOk h compactArrs vs ∧
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
+      DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.dense_mode = 0#64 ∧
@@ -40,6 +41,7 @@ UNSAT soundness (`r = 20 → F0.Unsat`). -/
         CompactHdrFrame h h' → CompactHdrBounds h' →
         ArrLensOk h' compactArrs vs' →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
+        DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         h'.dense_mode = 0#64 →

@@ -110,13 +110,14 @@ public theorem m6ExtW2aRel_wm4Write (ext : List (BitVec 64)) (v : BitVec 64) :
   fun (hp, target_lvl, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ target_lvl = 0#64 ∧ h.cur_level ≠ 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      target_lvl = 0#64 ∧ h.cur_level ≠ 0#64 ∧
       h.dense_mode = 0#64 ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         BbHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode → h'.probing = h.probing →
         h'.oom = h.oom → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs'.arena = vs.arena → vs'.last_learned = vs.last_learned →
@@ -134,14 +135,14 @@ public theorem bbBacktrackSpec_xfree : Spec.XFree bbBacktrackSpec := by xfree
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h enterDenseArrs vs ∧ CoreWitnessInv F0 F_cur h vs ∧
-      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      DenseWatchLargeOk h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → M6ExtW2aRel ext ext' → BbHdrFrame h h' →
         DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
@@ -160,7 +161,7 @@ public theorem bbSearchPropSpec_xfree : Spec.XFree bbSearchPropSpec := by xfree
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
@@ -168,6 +169,7 @@ public theorem bbSearchPropSpec_xfree : Spec.XFree bbSearchPropSpec := by xfree
       ∀ (ok : Bool) (wstk' scr' : List (BitVec 32)) (m' : Mem 64),
         let vs' := { vs with watch_stk := wstk', scratch_buf := scr' }
         ArrLensOk h enterDenseArrs vs' → CoreWitnessInv F0 F_cur h vs' →
+        DenseWatchLargeOk h vs' →
         (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs' ⋆ F hp h ⋆ R) m' → Q (ok, ()) m'
 
 public abbrev bbPrioritizeBinSpec : Spec [i64] [.bool] :=
@@ -180,7 +182,7 @@ public theorem bbPrioritizeBinSpec_xfree : Spec.XFree bbPrioritizeBinSpec := by 
   fun (hp, lit, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
@@ -189,7 +191,7 @@ public theorem bbPrioritizeBinSpec_xfree : Spec.XFree bbPrioritizeBinSpec := by 
       (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         BbHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs'.arena = vs.arena → vs'.last_learned = vs.last_learned →

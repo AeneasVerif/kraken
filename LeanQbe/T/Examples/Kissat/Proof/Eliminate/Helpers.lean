@@ -331,7 +331,8 @@ theorem fullDenseInvW_with_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
   let hw := h.2.1
   exact ⟨⟨{ h.1.core_ok with vals_len := h.1.core_ok.vals_len }, h.1.scratch_ok⟩,
     { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+              bcp_ok := ⟨hw.bcp_ok.srch_ok, fun hdm => absurd hdm h.2.2.2.2.2.2⟩ },
     h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fullDenseInvW_with_inconsistent {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -342,7 +343,8 @@ theorem fullDenseInvW_with_inconsistent {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
   exact ⟨⟨{ h.1.core_ok with vals_len := h.1.core_ok.vals_len }, h.1.scratch_ok⟩,
     { hw with inconsistent_sound := hinc
               arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
     h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fullDenseInvW_with_scratch_buf {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -379,7 +381,8 @@ theorem fullDenseInvW_with_flags_unassigned {c : FullCfg} {F0 : CNF Nat} {F_cur 
   let hw := h.2.1
   exact ⟨⟨{ h.1.core_ok with flags_len := hfl }, h.1.scratch_ok⟩,
     { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
     h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fullDenseInvW_with_lit_mark {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -390,7 +393,8 @@ theorem fullDenseInvW_with_lit_mark {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   ⟨⟨{ h.1.core_ok with lit_mark_len := hlm_len }, h.1.scratch_ok⟩,
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    ⟨h.2.2.1.1, hlm_clr⟩, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fullDenseInvW_of_safetySlice {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -425,6 +429,7 @@ theorem fullDenseInvW_of_markGarb_zero {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
     { h.2.1 with
       arena := hmg.2
       watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hrefs ▸ hr)
+      bcp_ok := h.2.1.bcp_ok.markGarb h.2.1.arena h.1.core_ok href ag'
       reason_inv := fun idx hi hne =>
         absurd (h.2.1.level0_rsn_none idx hi (by have := h.2.1.lvl_le idx hi; omega)) hne
       reason_lit_mem := fun idx hi hne _ =>
@@ -447,7 +452,11 @@ theorem fullDenseInvW_of_deleteBinary {c : FullCfg} {F0 : CNF Nat} {F_cur : List
       { s with core := { s.core with flags := fl', wvec := wvec', wstk := wstk',
                                      wusable := wu', num_binary := nb' } } := by
   let hw := h.2.1
-  refine ⟨hlen', { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat },
+  refine ⟨hlen',
+    { hw with
+      arena := { hw.arena with len_ok := hw.arena.len_ok }
+      watches := hwat
+      bcp_ok := ⟨hw.bcp_ok.srch_ok, fun hdm => absurd hdm h.2.2.2.2.2.2⟩ },
     h.2.2.1, ?_, ?_, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
   · unfold FullArenaVarsNodup fullArenaClauseRefs fullArenaClauseGarb fullArenaClauseLits
       fullArenaClauseRefsCore fullArenaClauseGarbCore fullArenaClauseLitsCore fullArenaHdrCore
@@ -548,6 +557,7 @@ theorem fullDenseInvW_addEntailedClause {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
       { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len } s.core.arena_len)))
     (hhold_arena : ∀ k < s.core.arena_len, arena'[k]? = s.core.arena[k]?)
     (hnew_noshrk : (arena'[s.core.arena_len]?.getD 0#32 &&& 0x00800000#32) = 0#32)
+    (hnew_srch : (arena'[s.core.arena_len + 1]?.getD 0#32).toNat = 2)
     (hnew_sz : (arena'[s.core.arena_len + 2]?.getD 0#32).toNat = len)
     (hwat : ModeWatchesInv F_cur
       { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len,
@@ -634,6 +644,19 @@ theorem fullDenseInvW_addEntailedClause {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { hw with
       arena := harena', watches := hwat
+      bcp_ok :=
+        ⟨fun r hr hng => by
+          rw [hrefs, List.mem_append, List.mem_singleton] at hr
+          rcases hr with hr | rfl
+          · rw [hold_garb r hr] at hng; rw [hold_sz r hr]
+            have := (hw.arena.refs_wf r hr).1
+            simpa only [s', hhold_arena (r + 1) (by omega)] using hw.bcp_ok.srch_ok r hr hng
+          · change 2 ≤ (arena'[s.core.arena_len + 1]?.getD 0#32).toNat ∧
+              (arena'[s.core.arena_len + 1]?.getD 0#32).toNat <
+                fullArenaClauseSizeCore s'.core s.core.arena_len
+            rw [show fullArenaClauseSizeCore s'.core s.core.arena_len = len from hnew_sz]
+            omega,
+         fun hdm => absurd hdm h.2.2.2.2.2.2⟩
       reason_inv := fun idx hi hne =>
         absurd (hw.level0_rsn_none idx hi (by have := hw.lvl_le idx hi; omega)) hne
       reason_lit_mem := fun idx hi hne _ =>
@@ -740,6 +763,15 @@ theorem fullDenseInvW_addGarbageClause {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { hw with
       arena := harena', watches := hwat
+      bcp_ok :=
+        ⟨(fun r hr hng => by
+          rw [hrefs, List.mem_append, List.mem_singleton] at hr
+          rcases hr with hr | rfl
+          · rw [hold_garb r hr] at hng; rw [hold_sz r hr]
+            have := (hw.arena.refs_wf r hr).1
+            simpa only [s', hhold_arena (r + 1) (by omega)] using hw.bcp_ok.srch_ok r hr hng
+          · rw [hnew_garb_s'] at hng; cases hng),
+         fun hdm => absurd hdm h.2.2.2.2.2.2⟩
       reason_inv := fun idx hi hne =>
         absurd (hw.level0_rsn_none idx hi (by have := hw.lvl_le idx hi; omega)) hne
       reason_lit_mem := fun idx hi hne _ =>
@@ -791,7 +823,8 @@ theorem fullDenseInv_with_min_clr_ws2 {c : FullCfg} {F0 : CNF Nat} {s : FullStat
     ⟨⟨{ hdw.1.core_ok with min_clr_len_arr := hmc },
       { hdw.1.scratch_ok with work_stk2_len := hws2 }⟩,
      { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-               watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
+               watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+               bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
      hdw.2.2.1, hdw.2.2.2.1, hdw.2.2.2.2.1, hdw.2.2.2.2.2.1, hdw.2.2.2.2.2.2⟩
   exact hdw'.toDense
 
@@ -803,7 +836,8 @@ theorem fullDenseInv_with_min_clr {c : FullCfg} {F0 : CNF Nat} {s : FullState}
   have hdw' : FullDenseInvW c F0 F_cur { s with core := { s.core with min_clr := mclr' } } :=
     ⟨⟨{ hdw.1.core_ok with min_clr_len_arr := hmc }, hdw.1.scratch_ok⟩,
      { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-               watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
+               watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+               bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
      hdw.2.2.1, hdw.2.2.2.1, hdw.2.2.2.2.1, hdw.2.2.2.2.2.1, hdw.2.2.2.2.2.2⟩
   exact hdw'.toDense
 
@@ -824,7 +858,8 @@ theorem fullDenseInv_with_flags_fuel {c : FullCfg} {F0 : CNF Nat} {s : FullState
     ⟨⟨{ hdw.1.core_ok with flags_len := hfl }, hdw.1.scratch_ok⟩,
      { hw with
        arena := { hw.arena with len_ok := hw.arena.len_ok }
-       watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+       watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+       bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
      hdw.2.2.1, hdw.2.2.2.1, hdw.2.2.2.2.1, hdw.2.2.2.2.2.1, hdw.2.2.2.2.2.2⟩
   exact h2.toDense
 

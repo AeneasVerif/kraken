@@ -237,6 +237,7 @@ public theorem fullM6HdrInv_of_compact {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
     (hin : ∀ a ∈ compactArrs, (toArrVals s) a = vs a)
     (hout : ∀ a ∉ compactArrs, (toArrVals s) a = (toArrVals s_ex) a)
     (hmk : FullLitMarksClear c s_ex) (hcw : CoreWitnessInv F0 F_cur h vs)
+    (hwat : DenseWatchLargeOk h vs)
     (hfd : FrameDecOk h vs.frame_dec) (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
     (hdm : h.dense_mode = 0#64) : FullM6HdrInv c F0 ext s := by
@@ -248,11 +249,16 @@ public theorem fullM6HdrInv_of_compact {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
       (hin .trail (by decide)) (hin .trail_pos (by decide))
       (hin .frame_trail (by decide)) (hin .watch_vec (by decide))
       (hin .arena (by decide)) (hin .watch_stk (by decide)) hcw
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s) (toArrVals s) := by
+    rw [hhdr]
+    exact Proofs.Dense.denseWatchLargeOk_congr hwat rfl rfl rfl rfl
+      (hin .arena (by decide)) (hin .watch_vec (by decide))
+      (hin .watch_stk (by decide))
   have hfd_s : FrameDecOk (toFullHdr c s) s.core.frame_dec := by
     have h1 : (toArrVals s).frame_dec = vs.frame_dec := hin .frame_dec (by decide)
     rw [hhdr]; change FrameDecOk h (toArrVals s).frame_dec; rwa [h1]
   have hcl_nat : (toFullHdr c s).cur_level.toNat = s.core.cur_level := by rw [hhdr, hcl_eq]
-  have hw := coreWitnessInv_to_legacy hlen_s hcl_nat hfd_s hcw_s
+  have hw := coreWitnessInv_to_legacy hlen_s hcl_nat hfd_s hcw_s hwat_s
   have hmk_s := fullLitMarksClear_of_extra (by decide) (by decide) hout hmk
   have hnd_s := fullArenaVarsNodup_compactArrs_to_legacy (hhdr ▸ hal.symm) hin hnd
   have hll_s := fullLastLearnedWf_compactArrs_to_legacy (hhdr ▸ hal.symm) hin hll
@@ -469,6 +475,7 @@ public theorem compactArenaPost_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : 
         simpa only [arenaNextOff_eq_legacy, arenaClauseSize, fullArenaClauseSizeCore] using hwf,
       fun r hr => by rw [hal_bv] at hr; exact har'.no_shrk r (hrefs ▸ hr),
       fun r hr => by rw [hal_bv] at hr; exact har'.no_garb r (hrefs ▸ hr),
+      fun r hr => by rw [hal_bv] at hr; exact har'.srch_2 r (hrefs ▸ hr),
       fun r hr => by rw [hal_bv] at hr; exact har'.lits_lt r (hrefs ▸ hr),
       fun r hr => by rw [hal_bv] at hr; exact har'.nodup r (hrefs ▸ hr),
       fun r hr => by rw [hal_bv] at hr; rw [← hinv]; exact har'.entails r (hrefs ▸ hr)⟩,

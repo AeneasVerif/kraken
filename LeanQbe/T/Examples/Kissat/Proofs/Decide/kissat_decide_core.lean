@@ -74,6 +74,9 @@ private theorem coreWitness_congr_scratch {F0 : CNF Nat} {F_cur : List (List Nat
       change ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
         h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk
       rw [hcv, hal, hwl, hdm, har, hwv, hws]; exact hw.watches
+    srch_ok := by
+      change Spec.Arena.arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena
+      rw [hal, har]; exact hw.srch_ok
     cur_level_le := by rw [hcl, hte]; exact hw.cur_level_le
     trail_lits_lt := fun i hi => by rw [hte] at hi; rw [hcv, htrl]; exact hw.trail_lits_lt i hi
     trail_vars_nodup := fun i j hi hj => by

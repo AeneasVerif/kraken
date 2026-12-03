@@ -61,7 +61,8 @@ private def DedSeedPost (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat)
     DeduceCutCoreInvW F0 F_cur cut hb vsb ∧ AnaMarksCov hb vsb.mark vsb.work_stk1 ∧
     DedStaticEq h0 hb vs0 vsb ∧
     (hb.confl_type = h0.confl_type ∧ hb.confl_ref = h0.confl_ref ∧
-      arenaClauseRefs hb vsb.arena = arenaClauseRefs h0 vs0.arena) ∧
+      arenaClauseRefs hb vsb.arena = arenaClauseRefs h0 vs0.arena ∧
+      (h0.confl_type = 2#64 → arenaClauseGarb vsb.arena h0.confl_ref.toNat = false)) ∧
     (seed_ok = true → DedStateInv F0 F_cur cut hb.trail_end.toNat hp h0 hb ext0 extb vs0 vsb) ∧
     (DedFocusMem hp h0 hb extb vsb ⋆ R) m'
 
@@ -121,6 +122,7 @@ private theorem ded_seed_bin_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_litera
     {Q : Post [i64]} {X : XPost} {m : Mem 64} (hm6 : M6Geom hp ext0)
     (hlena : DeduceLengthsOk (dedInitAna h0) vs0)
     (hwa : DeduceCutCoreInvW F0 F_cur cut (dedInitAna h0) vs0)
+    (hlp0 : SparseWatchLargePairs0 h0 vs0)
     (hcov_a : AnaMarksCov (dedInitAna h0) vs0.mark vs0.work_stk1)
     (hstat_a : DedStaticEq h0 (dedInitAna h0) vs0 vs0)
     (hconfl_a : DeduceConflictOkCut F_cur cut (dedInitAna h0) vs0)
@@ -163,7 +165,8 @@ private theorem ded_seed_bin_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_litera
   have hw1 := ded_cutCoreInvW_anaLit hwa mcl1 tc1 tl1 ant1 res1 mrk1 tmp1 ws1
   have hstat1 := dedStaticEq_of_anaLit hstat_a mcl1 tc1 tl1 ant1 res1 mrk1 tmp1 ws1; dsimp only
   refine wp_jnz_bool ok1 rfl (fun hok1_t => ?_) (fun _ => hJ1 (false, ()) m1 ⟨hb1, ext0, vsb1, hm6,
-    M6ExtW2aRel.refl ext0, hlen1, hw1, hcov1, hstat1, ⟨rfl, rfl, rfl⟩,
+    M6ExtW2aRel.refl ext0, hlen1, hw1, hcov1, hstat1,
+    ⟨rfl, rfl, rfl, fun h => absurd (hct0.symm.trans h) (by decide)⟩,
     fun h => Bool.noConfusion h, hm1⟩)
   have hmaxv1 := hlen1.max_vars_lt; unfold dimacsBound at hmaxv1; have hcv1 := hlen1.cur_vars_le
   obtain ⟨_, _, _, _, htl1_1, htl1_cv', htc1_eq, hlow1, hmcov1, hcm1, _, hl0_res, hres1',
@@ -196,7 +199,8 @@ private theorem ded_seed_bin_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_litera
       have hw2 := ded_cutCoreInvW_anaLit hw1 mcl2 tc2 tl2 ant2 res2 mrk2 tmp2 ws2
       have hstat2 := dedStaticEq_of_anaLit hstat1 mcl2 tc2 tl2 ant2 res2 mrk2 tmp2 ws2; dsimp only
       refine wp_jnz_bool ok2 rfl (fun hok2_t => ?_) (fun _ => hJ1 (false, ()) m2 ⟨hb2, ext0, vsb2,
-        hm6_1, hext1, hlen2, hw2, hcov2, hstat2, ⟨rfl, rfl, rfl⟩,
+        hm6_1, hext1, hlen2, hw2, hcov2, hstat2,
+        ⟨rfl, rfl, rfl, fun h => absurd (hct0.symm.trans h) (by decide)⟩,
         fun h => Bool.noConfusion h, hm2⟩)
       have hmaxv2 := hlen2.max_vars_lt; unfold dimacsBound at hmaxv2; have hcv2 := hlen2.cur_vars_le
       obtain ⟨_, _, _, _, htl2_1, htl2_cv', htc2_eq, hlow2, hmcov2, hcm2, _, hl1_res, hres2',
@@ -221,12 +225,14 @@ private theorem ded_seed_bin_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_litera
         have hvs2' : vsb2 = { { vsb1 with mark := mrk2, tmp_lits := tmp2 } with
             work_stk1 := ws2 } := arrVals_mrk_tmp_ws1 vsb1 mrk2 tmp2 ws2
         rw [hvs2', dedActiveResolvent_with_ws1, anaLitHdr_trail_end hb1]; exact h1
+      have hlp_b2 : SparseWatchLargePairs0 hb2 vsb2 :=
+        SparseWatchLargePairs0.congr rfl rfl rfl rfl rfl rfl hlp0
       have hst := ded_seed_bin_sem (h0 := h0) (ha := hb1) (hb := hb2) (vsa := vsb1) (vsb := vsb2)
         hent_bin (by rw [hl0_32] at hl0_res; exact hl0_res)
-        (by rw [hl1_32] at hl1_res; exact hl1_res) hl0_mono hm6_2 hext2 hlen2 hw2 hcov2 hstat2
-        htl2_1 htl2_cv' htc2_eq hlow2 hmcov2 hcm2 hres2'
+        (by rw [hl1_32] at hl1_res; exact hl1_res) hl0_mono hm6_2 hext2 hlen2 hw2 hlp_b2 hcov2
+        hstat2 htl2_1 htl2_cv' htc2_eq hlow2 hmcov2 hcm2 hres2'
       exact hJ1 (true, ()) m2 ⟨hb2, ext0, vsb2, hm6_2, hext2, hlen2, hw2, hcov2, hstat2,
-        ⟨rfl, rfl, rfl⟩, fun _ => hst, hm2⟩
+        ⟨rfl, rfl, rfl, fun h => absurd (hct0.symm.trans h) (by decide)⟩, fun _ => hst, hm2⟩
 
 private abbrev dedEarlyExitExpr (hp : Val i64) (seed_ok : Val .bool) : Expr Val Cont [i64] :=
   .call (as := [i64]) (bs := []) "kissat_reset_analyzed" (.var hp, ()) fun _ =>
@@ -420,9 +426,12 @@ private theorem ded_otfs_subsume_ret2_wp {Γ : Env}
     (hQ : DedPostQ F0 F_cur hp h0 ext0 vs0 R Q) (hm6 : M6Geom hp ext_otfs)
     (hext : M6ExtW2aRel ext0 ext_otfs) (hlen : DeduceLengthsOk h_otfs vs_otfs)
     (hw : DeduceCutCoreInvW F0 F_cur cut_u h_otfs vs_otfs)
+    (hlp : SparseWatchLargePairs0 h_otfs vs_otfs)
     (hcov : AnaMarksCov h_otfs vs_otfs.mark vs_otfs.work_stk1)
     (hstat : DedStaticEq h0 h_otfs vs0 vs_otfs)
     (hconfl : DeduceConflictOkCut F_cur cut_u h_otfs vs_otfs)
+    (hng_old : resolved_v = 1#64 → h_otfs.res_sz < init_res_sz → old_ct = 2#64 →
+      old_cr ≠ 0xFFFFFFFF#64 → arenaClauseGarb vs_otfs.arena old_cr.toNat = false)
     (hsub_pre : resolved_v = 1#64 → h_otfs.res_sz < init_res_sz → old_ct = 2#64 →
       old_cr ≠ 0xFFFFFFFF#64 → old_cr.toNat ∈ arenaClauseRefs h_otfs vs_otfs.arena ∧
       (to_bin = false → new_confl.toNat ∈ arenaClauseRefs h_otfs vs_otfs.arena) ∧
@@ -447,9 +456,10 @@ private theorem ded_otfs_subsume_ret2_wp {Γ : Env}
     ftactic =>
       refine wp_join_group (fun (_ : Tup Val []) m' => ∃ (h_s : FullHdr) (vs_s : ArrVals),
           DeduceLengthsOk h_s vs_s ∧ DeduceCutCoreInvW F0 F_cur cut_u h_s vs_s ∧
-          AnaMarksCov h_s vs_s.mark vs_s.work_stk1 ∧ DedStaticEq h0 h_s vs0 vs_s ∧
+          SparseWatchLargePairs0 h_s vs_s ∧ AnaMarksCov h_s vs_s.mark vs_s.work_stk1 ∧
+          DedStaticEq h0 h_s vs0 vs_s ∧
           DeduceConflictOkCut F_cur cut_u h_s vs_s ∧ (DedFocusMem hp h0 h_s ext_otfs vs_s ⋆ R) m')
-        (fun _ () m' ⟨h_s, vs_s, hlen_s, hw_s, hcov_s, hstat_s, hconfl_s, hm_s⟩ => by
+        (fun _ () m' ⟨h_s, vs_s, hlen_s, hw_s, hlp_s, hcov_s, hstat_s, hconfl_s, hm_s⟩ => by
           rw [Blocks.get_here]; have hm_s_hdr := dedFocus_to_hdr hm_s
           sym =>
             fsteps_nogrp
@@ -465,7 +475,8 @@ private theorem ded_otfs_subsume_ret2_wp {Γ : Env}
               dsimp only [Arg.val] at hm''; dsimp only [wp_ret]
               exact ded_post_ret2 hQ hm6 hext (ded_lengthsOk_clear hlen1 hmrk)
                 (ded_cutCoreInvW_congr hw_s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                  rfl rfl) (ded_conflOk_congr hconfl_s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                  rfl rfl) (SparseWatchLargePairs0.congr rfl rfl rfl rfl rfl rfl hlp_s)
+                (ded_conflOk_congr hconfl_s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
                     fun _ => ⟨rfl, rfl⟩) (fun v hv => hzero hcov_s v hv)
                 (dedStaticEq_mrk hstat1 ⟨rfl, rfl⟩) hm'')
         (fun Js hJs => by
@@ -477,17 +488,18 @@ private theorem ded_otfs_subsume_ret2_wp {Γ : Env}
                 dsimp only
                 refine wp_call_of_spec _ _ (ded_otfs_subsume_call_wp hSub (old_ctype := old_ct)
                   (old_cref := old_cr) (new_confl := new_confl_arg.val) (to_bin := to_bin)
-                  hlen.toOtfsSubsume hw (by rw [hnc]; exact hsub_pre hr1 hlt) hstat.hdr.cfg hm
-                  fun arena' ag' ni' nr' m' hok' hw' hrefs' hprops' hm' => ?_)
+                  hlen.toOtfsSubsume hw hlp (hng_old hr1 hlt) (by rw [hnc]; exact hsub_pre hr1 hlt)
+                  hstat.hdr.cfg hm
+                  fun arena' ag' ni' nr' m' hok' hw' hlp' hrefs' hprops' hm' => ?_)
                 let h' := otfsSubsumeHdr h_otfs ag' nr' ni'
                 let vs' := { vs_otfs with arena := arena' }
                 have hstat' : DedStaticEq h0 h' vs0 vs' := hstat.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl,
                   fun (a : ArrayFieldTag) ha => by
                     cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) ha⟩
                 exact hJs () m' ⟨h', vs', { hlen with arena_len_arr := hok'.arena_len_arr }, hw',
-                  hcov, hstat', hconfl_pres hr1 hlt arena' ag' ni' nr' hrefs' hprops', hm'⟩
-            · ftactic => exact ⟨h_otfs, vs_otfs, hlen, hw, hcov, hstat, hconfl, hm⟩
-            · ftactic => exact ⟨h_otfs, vs_otfs, hlen, hw, hcov, hstat, hconfl, hm⟩)
+                  hlp', hcov, hstat', hconfl_pres hr1 hlt arena' ag' ni' nr' hrefs' hprops', hm'⟩
+            · ftactic => exact ⟨h_otfs, vs_otfs, hlen, hw, hlp, hcov, hstat, hconfl, hm⟩
+            · ftactic => exact ⟨h_otfs, vs_otfs, hlen, hw, hlp, hcov, hstat, hconfl, hm⟩)
 
 private theorem dedStaticEq_of_anaRsn {h0 h1 h2 : FullHdr} {vs0 vs1 : ArrVals}
     {mrk' : List (BitVec 8)} {tmp' mclr' ar' ws' : List (BitVec 32)}
@@ -530,7 +542,8 @@ private structure DedLpState (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat
   hres_bd : resolved.toNat + idx.toNat ≤ h.trail_end.toNat
   hrsz0 : resolved = 0#64 → h.res_sz = hb.res_sz
   hct0 : resolved = 0#64 → h.confl_type = h0.confl_type ∧ h.confl_ref = h0.confl_ref ∧
-    arenaClauseRefs h vs.arena = arenaClauseRefs h0 vs0.arena
+    arenaClauseRefs h vs.arena = arenaClauseRefs h0 vs0.arena ∧
+    (h0.confl_type = 2#64 → arenaClauseGarb vs.arena h0.confl_ref.toNat = false)
 
 private def dedBrkState_of_lp {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {hp : BitVec 64} {h0 hb : FullHdr} {ext0 : List (BitVec 64)} {vs0 : ArrVals}
@@ -582,7 +595,8 @@ private theorem ded_otfs_old_cr_ctx {F0 : CNF Nat} {F_cur : List (List Nat)} {cu
     (hres_add1 : (resolved_old + 1#64).toNat = resolved_old.toNat + 1)
     (hr1 : resolved_old + 1#64 = 1#64) (hct2 : h3.confl_type = 2#64)
     (hinit : resolved_old = 0#64 → h3.confl_type = h0.confl_type ∧ h3.confl_ref = h0.confl_ref ∧
-      arenaClauseRefs h3 vs2.arena = arenaClauseRefs h0 vs0.arena)
+      arenaClauseRefs h3 vs2.arena = arenaClauseRefs h0 vs0.arena ∧
+      (h0.confl_type = 2#64 → arenaClauseGarb vs2.arena h0.confl_ref.toNat = false))
     (hstat_c : DedStaticEq h0 h_c vs0 vs_c) :
     h3.confl_ref.toNat ∈ arenaClauseRefs h0 vs0.arena ∧
     (∀ (u_rsn : BitVec 32), (vs_c.trail[idx'.toNat]?.getD 0#32).toNat < 2 * h_c.cur_vars.toNat →
@@ -593,14 +607,15 @@ private theorem ded_otfs_old_cr_ctx {F0 : CNF Nat} {F_cur : List (List Nat)} {cu
       let rsn := vs_c.reason[v]?.getD 0xFFFFFFFF#32
       (idx < idx'.toNat ∨ (vs_c.level[v]?.getD 0#32).toNat < h_c.cur_level.toNat) →
       rsn ≠ 0xFFFFFFFF#32 → (rsn &&& pwBinFlag) = 0#32 → rsn.toNat ≠ h3.confl_ref.toNat) ∧
-    arenaClauseRefs h3 vs2.arena = arenaClauseRefs h0 vs0.arena := by
+    arenaClauseRefs h3 vs2.arena = arenaClauseRefs h0 vs0.arena ∧
+    arenaClauseGarb vs2.arena h3.confl_ref.toNat = false := by
   have hr0 : resolved_old = 0#64 := BitVec.eq_of_toNat_eq (by
     have h1 := congrArg BitVec.toNat hr1; rw [hres_add1] at h1
     change resolved_old.toNat + 1 = 1 at h1; change resolved_old.toNat = 0; omega)
-  obtain ⟨hct0, hcr0, hrefs0⟩ := hinit hr0
+  obtain ⟨hct0, hcr0, hrefs0, hng0⟩ := hinit hr0
   have hna := ded_otfs_old_cr_nonactive hw0 hconfl0 (Nat.lt_of_lt_of_le hidx'_cut hst_cut) hstat_c
     (by rwa [← hct0])
-  rw [hcr0]; exact ⟨hna.1, hna.2.1, hna.2.2, hrefs0⟩
+  rw [hcr0]; exact ⟨hna.1, hna.2.1, hna.2.2, hrefs0, hng0 (hct0.symm.trans hct2)⟩
 
 private theorem ded_otfs_bin_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed" resetAnalyzedSpec)
     (hBin : Γ.Has "kissat_binary_on_the_fly_strengthen" binaryOtfsSpec)
@@ -630,7 +645,8 @@ private theorem ded_otfs_bin_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed
       decide (0 < (vs2.level[l / 2]?.getD 0#32).toNat)).length)
     (hant3 : h3.ant_sz = 3#64) (hlt_ant : h3.res_sz < h3.ant_sz)
     (hinit : resolved_old = 0#64 → h3.confl_type = h0.confl_type ∧ h3.confl_ref = h0.confl_ref ∧
-      arenaClauseRefs h3 vs2.arena = arenaClauseRefs h0 vs0.arena)
+      arenaClauseRefs h3 vs2.arena = arenaClauseRefs h0 vs0.arena ∧
+      (h0.confl_type = 2#64 → arenaClauseGarb vs2.arena h0.confl_ref.toNat = false))
     (hm3 : (DedFocusMem hp h0 h3 ext2 vs2 ⋆ R) m3) :
     wp Γ Q X (.call (as := [i64, i32, i32]) (bs := [.bool])
       "kissat_binary_on_the_fly_strengthen" (.var hp, .var rsn, .var p_bv, ()) fun p_11 =>
@@ -642,7 +658,8 @@ private theorem ded_otfs_bin_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed
     hlvl_get3 hnb hcref hng hmrk_rsn hant_eq hant3 hlt_ant
   refine wp_call_of_spec _ _ (ded_otfs_bin_call_wp hBin hs3.len.toOtfsBin hs3.hw hcref hng huip_lt
     hidx'_cut hp_get3 hrsn_get3 hlvl_get3 hent_b hs3.stat.hdr.cfg hm3
-    fun ok_b h_b ar_b wv_b ws_b wso_b m_b hpres_b hok_b hw_b hrefs_b hconfl_b hm_b => ?_)
+    fun ok_b h_b ar_b wv_b ws_b wso_b m_b hpres_b hok_b hw_b hrefs_b hlp_b hng_oth_b hconfl_b
+      hm_b => ?_)
   dsimp only [Arg.val] at hm_b; let vs_b : ArrVals :=
     { vs2 with arena := ar_b, watch_vec := wv_b, watch_stk := ws_b, wsort := wso_b }
   have hlen_b : DeduceLengthsOk h_b vs_b := ded_lengthsOk_otfsBin hs3.len hpres_b hok_b
@@ -654,9 +671,9 @@ private theorem ded_otfs_bin_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed
     have hc := hs3.cov; unfold AnaMarksCov at hc ⊢
     rw [hpres_b.min_clr_len, hstat_b.cur_vars, ← hs3.stat.cur_vars, hmv_b]; exact hc
   dsimp only; refine wp_jnz_bool ok_b rfl (fun ok_t => ?_) (fun _ => by
-    have hs_fail := dedStateInv_otfs_fail hs3 hlen_b hw_b hpres_b.toDeduceHdrFrame rfl rfl rfl rfl
-      rfl rfl hpres_b.tmp_cnt hpres_b.tmp_len hpres_b.min_clr_len hpres_b.res_sz fun a hna => by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna
+    have hs_fail := dedStateInv_otfs_fail hs3 hlen_b hw_b (hlp_b hs3.lp) hpres_b.toDeduceHdrFrame
+      rfl rfl rfl rfl rfl rfl hpres_b.tmp_cnt hpres_b.tmp_len hpres_b.min_clr_len hpres_b.res_sz
+      fun a hna => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna
     exact hJo () m_b ⟨⟨idx'.toNat, h_b, ext2, vs_b, idx', resolved_old + 1#64,
       Nat.le_of_lt (Nat.lt_of_lt_of_le hidx'_cut hst_cut), hs_fail,
       by rw [hstat_b.trail_end, ← hs3.stat.trail_end]; exact Nat.le_of_lt hidx'_te,
@@ -685,12 +702,30 @@ private theorem ded_otfs_bin_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed
           have hconfl_c : DeduceConflictOkCut F_cur idx'.toNat h_cnt vs_b :=
             ded_conflOk_congr (hconfl_b ok_t).2 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
               (fun h => by rw [(hconfl_b ok_t).1] at h; cases h)
+          have hlp_c : SparseWatchLargePairs0 h_cnt vs_b :=
+            SparseWatchLargePairs0.congr rfl rfl rfl rfl rfl rfl (hlp_b hs3.lp)
           refine ded_otfs_subsume_ret2_wp hClr hSub (h_otfs := h_cnt) (new_confl := 0#32) rfl hQ
-            hs3.m6 hs3.ext_rel { hlen_b with } hw_c hcov_b hstat_c hconfl_c
+            hs3.m6 hs3.ext_rel { hlen_b with } hw_c hlp_c hcov_b hstat_c hconfl_c
+            (fun hr1 _ hold2 _ => by
+              obtain ⟨hmem0, hna1, _, hrefs0, hng0⟩ := ded_otfs_old_cr_ctx hw0.core hconfl0 hst_cut
+                hidx'_cut hres_add1 hr1 hold2 hinit hstat_c
+              have hrsn_ne : rsn ≠ 0xFFFFFFFF#32 := fun h => by subst h; simp [pwBinFlag] at hnb
+              have hrsn_u : vs_b.reason[(vs_b.trail[idx'.toNat]?.getD 0#32).toNat / 2]?.getD
+                  0xFFFFFFFF#32 = rsn := by
+                rw [show vs_b.reason = vs2.reason from rfl, show vs_b.trail = vs2.trail from rfl,
+                  hp_get3, hrsn_get3]
+              have htr_lt :
+                  (vs_b.trail[idx'.toNat]?.getD 0#32).toNat < 2 * h_cnt.cur_vars.toNat := by
+                rw [show vs_b.trail = vs2.trail from rfl, hp_get3, hstat_c.cur_vars,
+                  ← hs3.stat.cur_vars]; exact huip_lt
+              have href_b : h3.confl_ref.toNat ∈ arenaClauseRefs h3 vs2.arena := by
+                rw [hrefs0]; exact hmem0
+              exact (hng_oth_b h3.confl_ref.toNat href_b
+                (Ne.symm (hna1 rsn htr_lt hrsn_u hrsn_ne hnb))).trans hng0)
             (fun hr1 _ hold2 _ => ?_)
             (fun _ _ ar' ag' ni'' nr'' hrefs' _ => ded_conflOk_congr (hconfl_b ok_t).2 rfl rfl rfl
               rfl rfl rfl rfl rfl rfl hrefs' (fun h => by rw [(hconfl_b ok_t).1] at h; cases h)) hm'
-          obtain ⟨_, _, hna2, hrefs0⟩ := ded_otfs_old_cr_ctx hw0.core hconfl0 hst_cut hidx'_cut
+          obtain ⟨_, _, hna2, hrefs0, _⟩ := ded_otfs_old_cr_ctx hw0.core hconfl0 hst_cut hidx'_cut
             hres_add1 hr1 hold2 hinit hstat_c
           refine ⟨?_, fun h => Bool.noConfusion h, hna2⟩
           have har_c : arenaClauseRefs h_cnt vs_b.arena = arenaClauseRefs h_b vs_b.arena := rfl
@@ -755,7 +790,8 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
     (hant_eq : h3.ant_sz.toNat = ((arenaClauseLits vs2.arena rsn.toNat).filter fun l =>
       decide (0 < (vs2.level[l / 2]?.getD 0#32).toNat)).length) (hlt_ant : h3.res_sz < h3.ant_sz)
     (hinit : resolved_old = 0#64 → h3.confl_type = h0.confl_type ∧ h3.confl_ref = h0.confl_ref ∧
-      arenaClauseRefs h3 vs2.arena = arenaClauseRefs h0 vs0.arena)
+      arenaClauseRefs h3 vs2.arena = arenaClauseRefs h0 vs0.arena ∧
+      (h0.confl_type = 2#64 → arenaClauseGarb vs2.arena h0.confl_ref.toNat = false))
     (hm3 : (DedFocusMem hp h0 h3 ext2 vs2 ⋆ R) m3) :
     wp Γ Q X (.call (as := [i64, i32, i32]) (bs := [.bool])
       "kissat_large_on_the_fly_strengthen" (.var hp, .var rsn, .var p_bv, ()) fun p_11 =>
@@ -765,9 +801,10 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
     have h1 := hs3.hw.trail_lits_lt idx'.toNat hidx'_te; rwa [hp_get3] at h1
   have hent_l := otfs_entails_large_of_res_lt_ant hs3 hcur_pos hidx'_te hidx'_cut hp_get3 hrsn_get3
     hlvl_get3 hnb hcref hng hmrk_rsn hant_eq hlt_ant
-  refine wp_call_of_spec _ _ (ded_otfs_large_call_wp hLarge hs3.len.toOtfsLarge hs3.hw hcref hng
-    huip_lt hidx'_cut hp_get3 hrsn_get3 hlvl_get3 hent_l hs3.stat.hdr.cfg hm3
-    fun ok_l h_l fl_l ar_l wv_l ws_l wso_l m_l hpres_l hok_l hw_l hrefs_l hlits_l hm_l => ?_)
+  refine wp_call_of_spec _ _ (ded_otfs_large_call_wp hLarge hs3.len.toOtfsLarge hs3.hw hs3.lp
+    hcref hng huip_lt hidx'_cut hp_get3 hrsn_get3 hlvl_get3 hent_l hs3.stat.hdr.cfg hm3
+    fun ok_l h_l fl_l ar_l wv_l ws_l wso_l m_l hpres_l hok_l hw_l hrefs_l hlp_l hng_oth_l hlits_l
+      hm_l => ?_)
   dsimp only [Arg.val] at hm_l; let vs_l : ArrVals :=
     { vs2 with flags := fl_l, arena := ar_l, watch_vec := wv_l, watch_stk := ws_l, wsort := wso_l }
   have hlen_l : DeduceLengthsOk h_l vs_l := ded_lengthsOk_otfsLarge hs3.len hpres_l hok_l
@@ -779,8 +816,8 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
     have hc := hs3.cov; unfold AnaMarksCov at hc ⊢
     rw [hpres_l.min_clr_len, hstat_l.cur_vars, ← hs3.stat.cur_vars, hmv_l]; exact hc
   dsimp only; refine wp_jnz_bool ok_l rfl (fun ok_t => ?_) (fun _ => by
-    have hs_fail := dedStateInv_otfs_fail hs3 hlen_l hw_l hpres_l.toDeduceHdrFrame rfl rfl rfl rfl
-      rfl rfl hpres_l.tmp_cnt hpres_l.tmp_len hpres_l.min_clr_len hpres_l.res_sz fun a hna => by
+    have hs_fail := dedStateInv_otfs_fail hs3 hlen_l hw_l hlp_l hpres_l.toDeduceHdrFrame rfl rfl rfl
+      rfl rfl rfl hpres_l.tmp_cnt hpres_l.tmp_len hpres_l.min_clr_len hpres_l.res_sz fun a hna => by
         cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna
     exact hJo () m_l ⟨⟨idx'.toNat, h_l, ext2, vs_l, idx', resolved_old + 1#64,
       Nat.le_of_lt (Nat.lt_of_lt_of_le hidx'_cut hst_cut), hs_fail,
@@ -803,10 +840,29 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
       have hconfl_lg := ded_conflOk_large_init (F_cur := F_cur) (h := h_lg) (vs := vs_l)
         hcref_l hng_l rfl rfl hvals_l
       have hrsn_ne : rsn ≠ 0xFFFFFFFF#32 := fun h => by subst h; simp [pwBinFlag] at hnb
+      have hlp_lg : SparseWatchLargePairs0 h_lg vs_l :=
+        SparseWatchLargePairs0.congr rfl rfl rfl rfl rfl rfl hlp_l
       refine ded_otfs_subsume_ret2_wp hClr hSub (h_otfs := h_lg) (new_confl := rsn) rfl hQ hs3.m6
-        hs3.ext_rel { hlen_l with } hw_lg hcov_l hstat_lg hconfl_lg (fun hr1 _ hold2 _ => ?_)
+        hs3.ext_rel { hlen_l with } hw_lg hlp_lg hcov_l hstat_lg hconfl_lg
+        (fun hr1 _ hold2 _ => by
+          obtain ⟨hmem0, hna1, _, hrefs0, hng0⟩ :=
+            ded_otfs_old_cr_ctx hw0.core hconfl0 hst_cut hidx'_cut
+              hres_add1 hr1 hold2 hinit hstat_lg
+          have hrsn_u : vs_l.reason[(vs_l.trail[idx'.toNat]?.getD 0#32).toNat / 2]?.getD
+              0xFFFFFFFF#32 = rsn := by
+            rw [show vs_l.reason = vs2.reason from rfl, show vs_l.trail = vs2.trail from rfl,
+              hp_get3, hrsn_get3]
+          have htr_lt :
+              (vs_l.trail[idx'.toNat]?.getD 0#32).toNat < 2 * h_lg.cur_vars.toNat := by
+            rw [show vs_l.trail = vs2.trail from rfl, hp_get3, hstat_lg.cur_vars,
+              ← hs3.stat.cur_vars]; exact huip_lt
+          have href_l : h3.confl_ref.toNat ∈ arenaClauseRefs h3 vs2.arena := by
+            rw [hrefs0]; exact hmem0
+          exact (hng_oth_l h3.confl_ref.toNat href_l
+            (Ne.symm (hna1 rsn htr_lt hrsn_u hrsn_ne hnb))).trans hng0)
+        (fun hr1 _ hold2 _ => ?_)
         (fun hr1 _ ar' ag' ni' nr' hrefs' hprops' => ?_) hm_lg'
-      · obtain ⟨hmem0, _, hna2, hrefs0⟩ :=
+      · obtain ⟨hmem0, _, hna2, hrefs0, _⟩ :=
           ded_otfs_old_cr_ctx hw0.core hconfl0 hst_cut hidx'_cut hres_add1 hr1 hold2 hinit hstat_lg
         refine ⟨?_, fun _ => hcref_l, hna2⟩
         have har_lg : arenaClauseRefs h_lg vs_l.arena = arenaClauseRefs h_l vs_l.arena := rfl
@@ -815,7 +871,7 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
         have hcr_nat : h_lg.confl_ref.toNat = rsn.toNat := bv32_setWidth64_toNat rsn
         refine ded_conflOk_congr hconfl_lg rfl rfl rfl rfl rfl rfl rfl rfl rfl hrefs' fun _ =>
           ⟨by rw [hcr_nat]; refine hmem_lits.2 fun hold2 heq => ?_
-              obtain ⟨_, hna1, _, _⟩ := ded_otfs_old_cr_ctx hw0.core hconfl0 hst_cut hidx'_cut
+              obtain ⟨_, hna1, _, _, _⟩ := ded_otfs_old_cr_ctx hw0.core hconfl0 hst_cut hidx'_cut
                 hres_add1 hr1 hold2 hinit hstat_lg
               have hrsn_u : vs_l.reason[(vs_l.trail[idx'.toNat]?.getD 0#32).toNat / 2]?.getD
                   0xFFFFFFFF#32 = rsn := by
@@ -892,7 +948,8 @@ private theorem ded_rsn_after_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyze
     (hres_bd0 : resolved_old.toNat + (idx'.toNat + 1) ≤ h2.trail_end.toNat)
     (hinit : resolved_old = 0#64 → (h2.set_res_sz (h2.res_sz - 1#64)).confl_type = h0.confl_type ∧
       (h2.set_res_sz (h2.res_sz - 1#64)).confl_ref = h0.confl_ref ∧
-      arenaClauseRefs (h2.set_res_sz (h2.res_sz - 1#64)) vs2.arena = arenaClauseRefs h0 vs0.arena)
+      arenaClauseRefs (h2.set_res_sz (h2.res_sz - 1#64)) vs2.arena = arenaClauseRefs h0 vs0.arena ∧
+      (h0.confl_type = 2#64 → arenaClauseGarb vs2.arena h0.confl_ref.toNat = false))
     (hm2 : (DedFocusMem hp h0 h2 ext2 vs2 ⋆ R) m2) :
     wp Γ Q X (dedRsnAfterExpr hp p_bv rsn (resolved_old + 1#64) init_res_sz Js) m2 := by
   let h3 := h2.set_res_sz (h2.res_sz - 1#64)
@@ -1057,10 +1114,22 @@ private theorem ded_lp_rsn_wp {Γ : Env} (hRsn : Γ.Has "kissat_analyze_reason" 
   have hinit_l : st.resolved = 0#64 →
       (h2.set_res_sz (h2.res_sz - 1#64)).confl_type = h0.confl_type ∧
       (h2.set_res_sz (h2.res_sz - 1#64)).confl_ref = h0.confl_ref ∧
-      arenaClauseRefs (h2.set_res_sz (h2.res_sz - 1#64)) vs2.arena = arenaClauseRefs h0 vs0.arena :=
-    fun hr0 => by obtain ⟨hc1, hc2, hc3⟩ := st.hct0 hr0; refine ⟨hc1, hc2, ?_⟩
-                  change arenaClauseRefs h2 vs2.arena = _; rw [hrefs2]
-                  change arenaClauseRefs st.h st.vs.arena = _; exact hc3
+      arenaClauseRefs (h2.set_res_sz (h2.res_sz - 1#64)) vs2.arena = arenaClauseRefs h0 vs0.arena ∧
+      (h0.confl_type = 2#64 → arenaClauseGarb vs2.arena h0.confl_ref.toNat = false) :=
+    fun hr0 => by
+      obtain ⟨hc1, hc2, hc3, hc4⟩ := st.hct0 hr0
+      refine ⟨hc1, hc2, ?_, fun hct2 => ?_⟩
+      · change arenaClauseRefs h2 vs2.arena = _; rw [hrefs2]
+        change arenaClauseRefs st.h st.vs.arena = _; exact hc3
+      · have hmem0 : h0.confl_ref.toNat ∈ arenaClauseRefs h0 vs0.arena :=
+          (hconfl0.1.resolve_left (fun h => by
+            have h1 := h.1; rw [hct2] at h1; exact absurd h1 (by decide))).2.1
+        have hmem_hl : h0.confl_ref.toNat ∈ arenaClauseRefs hl st.vs.arena := by
+          change h0.confl_ref.toNat ∈ arenaClauseRefs st.h st.vs.arena
+          rw [hc3]; exact hmem0
+        change arenaClauseGarb ar2 h0.confl_ref.toNat = false
+        rw [(hcl2 h0.confl_ref.toNat hmem_hl).2.1]
+        exact hc4 hct2
   exact ded_rsn_after_wp hClr hLarge hBin hSub (h2 := h2) (p_bv := p_bv) (rsn := rsn)
     (resolved_old := st.resolved) (init_res_sz := hb.res_sz) hw0 hcur_pos hconfl0 hQ hJs
     st.cut_cur st.hcut_le hidx'_cut_s hidx'_te hpos_res hs3 hp_nat hrsn_eq
@@ -1089,7 +1158,8 @@ private theorem ded_seed_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_literal" a
     (hRsn : Γ.Has "kissat_analyze_reason" analyzeReasonSpec)
     {F0 F_cur cut} {hp : Val i64} {h0 : FullHdr} {ext0} {vs0 : ArrVals} {R : Mem 64 → Prop}
     {Q : Post [i64]} {X : XPost} {m_init : Mem 64} {Jseed : Cont [.bool]}
-    (hw0 : DeduceCutInvW F0 F_cur cut hp h0 ext0 vs0) (hcur_pos : 0 < h0.cur_level.toNat)
+    (hw0 : DeduceCutInvW F0 F_cur cut hp h0 ext0 vs0) (hlp0 : SparseWatchLargePairs0 h0 vs0)
+    (hcur_pos : 0 < h0.cur_level.toNat)
     (hconfl0 : DeduceConflictOkCut F_cur cut h0 vs0)
     (hm_init : (Eq (dedInitAna h0 |>.toBytes.At hp) ⋆ DedHdrTail hp h0 ext0 vs0 R) m_init)
     (hJseed : ∀ (xs : Tup Val [.bool]) (m' : Mem 64),
@@ -1141,7 +1211,7 @@ private theorem ded_seed_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_literal" a
             sym =>
               fsteps_nogrp
               ftactic =>
-                dsimp only; exact ded_seed_bin_wp hLit hw0.m6 hlena hwa hcov_a hstat_a hconfl_a
+                dsimp only; exact ded_seed_bin_wp hLit hw0.m6 hlena hwa hlp0 hcov_a hstat_a hconfl_a
                   htc_a_eq hlow_a hmcov_a hcm_a hana_a hct0 hm_a hJ1)
     · ftactic =>
         have hnbin0 : h0.confl_type ≠ 1#64 := by assumption
@@ -1173,9 +1243,16 @@ private theorem ded_seed_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_literal" a
                     ⟨deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _, rfl, rfl, rfl, fun a hna => by
                       cases a <;> first | rfl | exact absurd hna (by decide)⟩
                   exact hJ2 (ok2, ()) m2 ⟨hb2, ext2, vsb2, hm6_2, hext2, hlen2, hw2, hcov2, hstat2,
-                    ⟨rfl, rfl, hrefs2⟩, fun hokt => ded_seed_rsn_sem hw0.lengths hw0.core hcur_pos
+                    ⟨rfl, rfl, hrefs2, fun hct2 => by
+                      have hc2 := hconfl0.1.resolve_left (fun h => by
+                        have h1 := h.1; rw [hct2] at h1; exact absurd h1 (by decide))
+                      change arenaClauseGarb ar2 h0.confl_ref.toNat = false
+                      rw [(hcl2 h0.confl_ref.toNat hc2.2.1).2.1]
+                      exact hc2.2.2.1⟩,
+                    fun hokt => ded_seed_rsn_sem hw0.lengths hw0.core hlp0 hcur_pos
                       hw0.mrk_zero hconfl0 rfl rfl rfl hm6_2 hext2 hok2 hw2 hcov2 htl2_ge htl2_cv
-                      hmp2 htp2 hnm2 hnt2 hnd2 hcnt2 hres2 (hok2_lits hokt).2.2 hnbin, hm2⟩
+                      hrefs2 hcl2 hmp2 htp2 hnm2 hnt2 hnd2 hcnt2 hres2
+                      (hok2_lits hokt).2.2 hnbin, hm2⟩
               · ftactic =>
                   have hno : ¬ h0.confl_ref + 3#64 ≤ h0.arena_len := by assumption
                   have hcap := hw0.lengths.arena_cap_lt; unfold dimacsBound at hcap
@@ -1397,7 +1474,8 @@ private theorem ded_while_wp {Γ : Env} (hRsn : Γ.Has "kissat_analyze_reason" a
     (hw0 : DeduceCutInvW F0 F_cur cut hp h0 ext0 vs0) (hcur_pos : 0 < h0.cur_level.toNat)
     (hconfl0 : DeduceConflictOkCut F_cur cut h0 vs0) (hQ : DedPostQ F0 F_cur hp h0 ext0 vs0 R Q)
     (hstat_b : DedStaticEq h0 hb vs0 vsb) (hb_confl : hb.confl_type = h0.confl_type ∧
-      hb.confl_ref = h0.confl_ref ∧ arenaClauseRefs hb vsb.arena = arenaClauseRefs h0 vs0.arena)
+      hb.confl_ref = h0.confl_ref ∧ arenaClauseRefs hb vsb.arena = arenaClauseRefs h0 vs0.arena ∧
+      (h0.confl_type = 2#64 → arenaClauseGarb vsb.arena h0.confl_ref.toNat = false))
     (hst_b : DedStateInv F0 F_cur cut hb.trail_end.toNat hp h0 hb ext0 extb vs0 vsb)
     (hm_b : (DedFocusMem hp h0 hb extb vsb ⋆ R) m1) :
     wp Γ Q X (dedWhileExpr hp hb.tmp_cnt hb.trail_end hb.cur_vars hb.trail hb.mark
@@ -1478,7 +1556,7 @@ public theorem kissat_deduce_first_uip_clause_wp (Γ : Env)
     (hSub : Γ.Has "kissat_on_the_fly_subsume" otfsSubsumeSpec) :
     ∀ a m Q X,
       deduceFirstUipSpec a m Q X → Func.wp Γ kissat_deduce_first_uip_clause_body a m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h0, ext0, vs0, R, hw0, hcur_pos, hconfl0, hm0, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h0, ext0, vs0, R, hw0, hlp0, hcur_pos, hconfl0, hm0, hQ⟩
   rw [← dedFocusMem_eq_deduceMem (FullHdr.CfgEq.refl h0)] at hm0
   have hm0_hdr := dedFocus_to_hdr hm0; unfold kissat_deduce_first_uip_clause_body Func.wp
   sym =>
@@ -1493,6 +1571,7 @@ public theorem kissat_deduce_first_uip_clause_wp (Γ : Env)
         (fun Jseed hJseed => by
           have ha_eq : (((((h0.set_tmp_cnt 0#64).set_tmp_len 1#64).set_min_clr_len 0#64).set_ant_sz
               0#64).set_res_sz 0#64) = dedInitAna h0 := rfl
-          rw [ha_eq] at hm_init; exact ded_seed_wp hLit hRsn hw0 hcur_pos hconfl0 hm_init hJseed)
+          rw [ha_eq] at hm_init
+          exact ded_seed_wp hLit hRsn hw0 hlp0 hcur_pos hconfl0 hm_init hJseed)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Deduce

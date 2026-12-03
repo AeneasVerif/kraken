@@ -341,7 +341,8 @@ public theorem elimVar_mark_garb {F : ElimExtraFrame} (hF : ElimFrameOk F)
       | (change ar'.length = h.arena_cap.toNat; rw [List.length_set]; exact har_len)
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
-      hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl hmark.2.1 hmw'
+      hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl
+      hmark.2.1 hmw' (arenaLargeSrchOk_markGarb hal_le hs.wit.arena hcr hs.wit.srch_ok)
   have hfr' : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,

@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeM6
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # Legacy-to-FrameCalc Refinement Adapters for `Search` (`Proof.Search.Shim`)
@@ -342,6 +343,55 @@ private theorem modeWatchesInv_to_legacy {F_cur : List (List Nat)} {k : FullCore
     exact ⟨⟨h.layout.bounds, h.layout.pos_off, h.layout.disjoint, h.layout.no_sentinel⟩,
       fun l hl => denseWatchSliceOk_to_legacy (h.slices l hl)⟩
 
+private theorem watchLargePairs_eq_arena {wstk : List (BitVec 32)} :
+    ∀ rem p : Nat,
+      Proof.Spec.watchLargePairs wstk p rem = Spec.Arena.arenaWatchLargePairs wstk p rem
+  | 0, _ => rfl
+  | r + 1, p => by
+    unfold Proof.Spec.watchLargePairs Spec.Arena.arenaWatchLargePairs
+    by_cases hfl : (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32
+    · simp only [hfl, ↓reduceIte]; cases r with
+      | zero => rfl | succ r' => exact congrArg _ (watchLargePairs_eq_arena r' (p + 2))
+    · simp only [hfl, ↓reduceIte]; exact watchLargePairs_eq_arena r (p + 1)
+
+private theorem denseWatchLargeOk_of_legacy {c : FullCfg} {s : FullState}
+    (hlen : s.LengthsOk c) (hb : FullBcpInv s.core) :
+    DenseWatchLargeOk (toFullHdr c s) (toArrVals s) := by
+  obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy s.core
+  have hoom : (toFullHdr c s).oom = s.core.oom := rfl
+  have hdm_eq : (toFullHdr c s).dense_mode = s.core.dense_mode := rfl
+  intro hdm l hl
+  have hwp := hb.watch_ok (hdm_eq ▸ hdm) l (hcv ▸ hl)
+  unfold WatchLargePairsOk fullArenaClauseGarbCore fullArenaHdrCore at hwp
+  unfold Spec.Arena.arenaWatchLargePairsOk
+  dsimp only [toArrVals]
+  rw [hal, hcv, hoom, hrefs, ← watchLargePairs_eq_arena]
+  simpa only [Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOffCore, fullWatchSizeCore]
+    using hwp
+
+private theorem fullBcpInv_of_dense {c : FullCfg} {s : FullState}
+    (hlen : s.LengthsOk c)
+    (hsrch : Spec.Arena.arenaLargeSrchOk (Spec.Dense.arenaClauseRefs (toArrVals s).arena
+      (toFullHdr c s).arena_len.toNat) (toArrVals s).arena)
+    (hwat : DenseWatchLargeOk (toFullHdr c s) (toArrVals s)) :
+    FullBcpInv s.core := by
+  obtain ⟨hcv, hal, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy s.core
+  have hoom : (toFullHdr c s).oom = s.core.oom := rfl
+  have hdm_eq : (toFullHdr c s).dense_mode = s.core.dense_mode := rfl
+  refine ⟨?_, fun hdm l hl => ?_⟩
+  · change Spec.Arena.arenaLargeSrchOk (Spec.Dense.arenaClauseRefs s.core.arena
+      (toFullHdr c s).arena_len.toNat) s.core.arena at hsrch
+    rwa [hal, hrefs] at hsrch
+  · have hwp := hwat (hdm_eq.symm ▸ hdm) l (hcv.symm ▸ hl)
+    unfold Spec.Arena.arenaWatchLargePairsOk at hwp
+    dsimp only [toArrVals] at hwp
+    rw [hal, hcv, hoom, hrefs, ← watchLargePairs_eq_arena] at hwp
+    unfold WatchLargePairsOk fullArenaClauseGarbCore fullArenaHdrCore
+    simpa only [Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOffCore, fullWatchSizeCore]
+      using hwp
+
 private theorem coreWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core) :
     CoreWitnessInv F0 F_cur (toFullHdr c s) (toArrVals s) := by
@@ -375,7 +425,11 @@ private theorem coreWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : L
         exact hrs
       reason_lit_mem := fun idx hidx => by
         rw [hte] at hidx
-        exact hw.reason_lit_mem idx hidx }
+        exact hw.reason_lit_mem idx hidx
+      srch_ok := by
+        dsimp only [toArrVals]
+        rw [hal, arenaClauseRefs_eq_legacy]
+        exact hw.bcp_ok.srch_ok }
 
 private theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
@@ -405,13 +459,15 @@ private theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw.frame_trail_before_lt
     reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
-    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem }
+    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem
+    srch_ok := har.symm ▸ hw.srch_ok }
 
 private theorem fullWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s' : FullState} (hlen' : s'.LengthsOk c)
     (hcl : (toFullHdr c s').cur_level.toNat = s'.core.cur_level)
     (hfd : SearchFrameDecOk (toFullHdr c s') (toArrVals s').frame_dec)
-    (hw : CoreWitnessInv F0 F_cur (toFullHdr c s') (toArrVals s')) :
+    (hw : CoreWitnessInv F0 F_cur (toFullHdr c s') (toArrVals s'))
+    (hwat : DenseWatchLargeOk (toFullHdr c s') (toArrVals s')) :
     FullWitnessInv c F0 F_cur s'.core := by
   obtain ⟨hcv, hal, hwl, hte, _, _, _⟩ := hdr_cur_toNat_eqs c s' hlen'
   refine
@@ -444,7 +500,8 @@ private theorem fullWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat}
         dsimp only [toArrVals] at hrs
         rw [hcv, hal, arenaClauseRefs_eq_legacy] at hrs
         exact hrs
-      reason_lit_mem := fun idx hidx => hw.reason_lit_mem idx (hte.symm ▸ hidx) }
+      reason_lit_mem := fun idx hidx => hw.reason_lit_mem idx (hte.symm ▸ hidx)
+      bcp_ok := fullBcpInv_of_dense hlen' hw.srch_ok hwat }
 
 public theorem searchSparseInvW_of_legacy {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState}
@@ -458,6 +515,7 @@ public theorem searchSparseInvW_of_legacy {c : FullCfg} {F0 : CNF Nat}
   have hel := hdr_extend_len_toNat hext_ok.2
   exact
     { witness := coreWitnessInv_of_legacy hlen hw0
+      watch_ok := denseWatchLargeOk_of_legacy hlen hw0.bcp_ok
       frame_dec_ok := fun L h1 hL => by
         rw [hcv]; exact hw0.frame_dec_lt L h1 (hcl ▸ hL)
       marks_clear := ⟨fun v hv => hlm.1 v (hmax ▸ hv), fun l hl => hlm.2 l (hmax ▸ hl)⟩
@@ -484,7 +542,7 @@ public theorem searchSparseInvW_to_legacy {c' : FullCfg} {F0 : CNF Nat}
     (hin : ∀ a ∈ as, (toArrVals s') a = vs' a)
     (hspW' : SearchSparseInvW F0 F_cur' h' vs') :
     FullSparseInv c' F0 s' ∧ FullWitnessInv c' F0 F_cur' s'.core := by
-  obtain ⟨hw', hfd', hmk', hnd', hll', hel_le', hdm'⟩ := hspW'
+  obtain ⟨hw', hwat', hfd', hmk', hnd', hll', hel_le', hdm'⟩ := hspW'
   obtain ⟨_, _, hmax', _, _, _, _, _, hec', _⟩ := hdr_cap_toNat_eqs c' s'
   obtain ⟨_, hal', _, _, _, _, _⟩ := hdr_cur_toNat_eqs c' s' hlen'
   have hget : ∀ a ∈ preprocessArrs, (toArrVals s') a = vs' a := fun a ha => hin a (hsub ha)
@@ -494,11 +552,15 @@ public theorem searchSparseInvW_to_legacy {c' : FullCfg} {F0 : CNF Nat}
       (hget .values (by decide)) (hget .level (by decide)) (hget .reason (by decide))
       (hget .trail (by decide)) (hget .trail_pos (by decide)) (hget .frame_trail (by decide))
       (hget .watch_vec (by decide)) (hget .arena (by decide)) (hget .watch_stk (by decide)) hw'
+  have hwat_s : DenseWatchLargeOk (toFullHdr c' s') (toArrVals s') := by
+    rw [hhdr]
+    exact Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl
+      (hget .arena (by decide)) (hget .watch_vec (by decide)) (hget .watch_stk (by decide))
   have hfd_s : SearchFrameDecOk (toFullHdr c' s') (toArrVals s').frame_dec := by
     have hfd_eq : (toArrVals s').frame_dec = vs'.frame_dec := hget .frame_dec (by decide)
     rw [hhdr, hfd_eq]; exact hfd'
   have hw_leg : FullWitnessInv c' F0 F_cur' s'.core :=
-    fullWitnessInv_of_core hlen' (by rw [hhdr, hcl']) hfd_s hw_s
+    fullWitnessInv_of_core hlen' (by rw [hhdr, hcl']) hfd_s hw_s hwat_s
   have hmrk_s : (toArrVals s').mark = vs'.mark := hget .mark (by decide)
   have hlm_s : (toArrVals s').lit_mark = vs'.lit_mark := hget .lit_mark (by decide)
   have har_s : (toArrVals s').arena = vs'.arena := hget .arena (by decide)

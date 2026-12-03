@@ -23,6 +23,7 @@ open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
 
@@ -84,6 +85,10 @@ public structure TransOuterBase (F0 : CNF Nat) (F_cur : List (List Nat))
   other_slices : ∀ l < 2 * h.cur_vars.toNat, l ≠ src →
     WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk l
       (watchOff vs.watch_vec l) (watchSize vs.watch_vec l)
+  other_watch_ok : h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat, l ≠ src →
+    Spec.Arena.arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
+      h.oom h.cur_vars.toNat l
+      (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
 
 public theorem TransOuterBase.arena_eq {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off end_v : Nat}
@@ -164,7 +169,14 @@ public theorem TransOuterBase.frame_wstk {F0 : CNF Nat} {F_cur : List (List Nat)
         rw [hout _ (hdisj l hl hls idx hi)]
         exact hb.other_no_sent l hl hls idx hi
       other_slices := fun l hl hls => watchSlice_relocate_same (Nat.le_refl _) (fun _ hr => hr)
-        (fun idx hi => hout _ (hdisj l hl hls idx hi)) (hb.other_slices l hl hls) }
+        (fun idx hi => hout _ (hdisj l hl hls idx hi)) (hb.other_slices l hl hls)
+      other_watch_ok := fun hdm l hl hls => by
+        change Spec.Arena.arenaWatchLargePairsOk (arenaClauseRefs vs.arena h'.arena_len.toNat)
+          vs.arena h'.oom h'.cur_vars.toNat l
+          (arenaWatchLargePairs wstk' (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
+        rw [Proofs.Dense.arenaWatchLargePairs_congr_slice
+          fun idx hi => hout _ (hdisj l hl hls idx hi)]
+        exact hb.other_watch_ok hdm l hl hls }
 
 public theorem TransOuterBase.toWitness_of_src_clean {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off end_v : Nat}
@@ -172,8 +184,13 @@ public theorem TransOuterBase.toWitness_of_src_clean {F0 : CNF Nat} {F_cur : Lis
     (hdm0 : h0.dense_mode = 0#64) (hcl0 : h0.cur_level = 0#64)
     (hb : TransOuterBase F0 F_cur h0 vs0 src off end_v h vs)
     (hclean : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk src
-      (watchOff vs.watch_vec src) (watchSize vs.watch_vec src)) :
-    CoreWitnessInv F0 F_cur h vs := by
+      (watchOff vs.watch_vec src) (watchSize vs.watch_vec src))
+    (hwat_src : h.dense_mode = 0#64 →
+      Spec.Arena.arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
+        h.oom h.cur_vars.toNat src
+        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec src)
+          (watchSize vs.watch_vec src))) :
+    CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs := by
   have hcv := hb.cur_vars_eq
   have hal := hb.arena_len_eq
   have hwl := hb.wlen_eq
@@ -216,6 +233,8 @@ public theorem TransOuterBase.toWitness_of_src_clean {F0 : CNF Nat} {F_cur : Lis
     fun v => by rw [hlvl]
   have hrsn_d : ∀ v : Nat, vs.reason[v]?.getD 0xFFFFFFFF#32 =
       vs0.reason[v]?.getD 0xFFFFFFFF#32 := fun v => by rw [hrsn]
+  refine ⟨?_, fun hdm' l hl =>
+    if hls : l = src then hls ▸ hwat_src hdm' else hb.other_watch_ok hdm' l hl hls⟩
   refine
     { ext_sound := hcv.symm ▸ hw0.ext_sound
       inconsistent_sound := fun hi => hw0.inconsistent_sound (hinc ▸ hi)
@@ -269,7 +288,8 @@ public theorem TransOuterBase.toWitness_of_src_clean {F0 : CNF Nat} {F_cur : Lis
         rw [htrl_d idx hidx, hrsn_d] at hne
         have hl0 : (vs0.level[(vs0.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
           have := hw0.lvl_le idx (hte ▸ hidx); omega
-        exact absurd (hw0.level0_rsn_none idx (hte ▸ hidx) hl0) hne }
+        exact absurd (hw0.level0_rsn_none idx (hte ▸ hidx) hl0) hne
+      srch_ok := by rw [hal, har]; exact hw0.srch_ok }
 
 /-! ## 2. Outer Scan Loop Invariant (`TransOuterInv`) -/
 
@@ -285,6 +305,38 @@ public structure TransOuterInv (F0 : CNF Nat) (F_cur : List (List Nat))
     src off (p - off) reduced
   src_rem : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
     src p (end_v - p)
+  src_pairs_eq : arenaWatchLargePairs vs.watch_stk off (end_v - off) =
+    arenaWatchLargePairs vs0.watch_stk (watchOff vs0.watch_vec src) (watchSize vs0.watch_vec src)
+
+private theorem arenaWatchLargePairs_set_tomb {F_cur : List (List Nat)} {cv al : Nat}
+    {ar wstk : List (BitVec 32)} {src off p end_v reduced : Nat} {w0 : BitVec 32}
+    (hp : off ≤ p) (hpe : p < end_v)
+    (hpref : TombWatchSliceOk F_cur cv al ar wstk src off (p - off) reduced)
+    (hget : wstk[p]? = some w0) (hfl : (w0 &&& 0x80000000#32) ≠ 0#32) :
+    arenaWatchLargePairs (wstk.set p 0xFFFFFFFF#32) off (end_v - off) =
+      arenaWatchLargePairs wstk off (end_v - off) := by
+  let wstk' := wstk.set p 0xFFFFFFFF#32
+  have hset_ne : ∀ idx, idx ≠ p → wstk'[idx]? = wstk[idx]? :=
+    fun idx hne => List.getElem?_set_ne hne.symm
+  have hpref' : TombWatchSliceOk F_cur cv al ar wstk' src off (p - off) reduced :=
+    TombWatchSliceOk.mono (Nat.le_refl _) (fun _ hr => hr)
+      (fun idx _ hi => hset_ne idx (by omega)) hpref
+  have h1 : end_v - off = (p - off) + (end_v - p) := by omega
+  have h2 : off + (p - off) = p := by omega
+  have h3 : end_v - p = (end_v - (p + 1)) + 1 := by omega
+  rw [h1, arenaWatchLargePairs_append_tomb hpref', arenaWatchLargePairs_append_tomb hpref, h2]
+  have h_pref_eq : arenaWatchLargePairs wstk' off (p - off) =
+      arenaWatchLargePairs wstk off (p - off) :=
+    Proofs.Dense.arenaWatchLargePairs_congr_slice fun j hj => hset_ne (off + j) (by omega)
+  have h_tail_eq : arenaWatchLargePairs wstk' p (end_v - p) =
+      arenaWatchLargePairs wstk p (end_v - p) := by
+    rw [h3, tr_arenaWatchLargePairs_succ, tr_arenaWatchLargePairs_succ]
+    have htp : wstk'[p]?.getD 0#32 = 0xFFFFFFFF#32 := by
+      rw [show wstk'[p]? = some 0xFFFFFFFF#32 from
+        List.getElem?_set_self (List.getElem?_eq_some_iff.mp hget).1]; rfl
+    simp only [hget, Option.getD_some, hfl, ↓reduceIte, htp, tr_tomb_bin_flag]
+    exact Proofs.Dense.arenaWatchLargePairs_congr_slice fun j _ => hset_ne (p + 1 + j) (by omega)
+  rw [h_pref_eq, h_tail_eq]
 
 public theorem TransOuterInv.src_full_tomb {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v reduced : Nat}
@@ -300,6 +352,7 @@ public theorem TransOuterInv.src_full_tomb {F0 : CNF Nat} {F_cur : List (List Na
 public theorem TransOuterInv.init {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 : FullHdr} {vs0 : ArrVals} (hb0 : DenseHdrBounds h0)
     (hl0 : ArrLensOk h0 transLitArrs vs0) (hw0 : CoreWitnessInv F0 F_cur h0 vs0)
+    (hwat0 : DenseWatchLargeOk h0 vs0)
     (hdm : h0.dense_mode = 0#64) {src : Nat} (hsrc : src < 2 * h0.cur_vars.toNat)
     (hpos : 0 < watchSize vs0.watch_vec src) :
     let off := watchOff vs0.watch_vec src
@@ -324,12 +377,14 @@ public theorem TransOuterInv.init {F0 : CNF Nat} {F_cur : List (List Nat)}
           other_pos_off := fun l hl _ hp => hwm.layout.pos_off l hl hp
           disjoint_all := hwm.layout.disjoint
           other_no_sent := fun l hl _ => hwm.layout.no_sentinel l hl
-          other_slices := fun l hl _ => hwm.slices l hl }
+          other_slices := fun l hl _ => hwm.slices l hl
+          other_watch_ok := fun hdm' l hl _ => hwat0 hdm' l hl }
       off_le_p := Nat.le_refl _
       p_le_end := Nat.le_add_right _ _
       red_le := by simp
       src_pref := by simp only [Nat.sub_self]; exact .empty
-      src_rem := by simpa only [Nat.add_sub_cancel_left] using hwm.slices src hsrc }
+      src_rem := by simpa only [Nat.add_sub_cancel_left] using hwm.slices src hsrc
+      src_pairs_eq := by simp only [Nat.add_sub_cancel_left] }
 
 public theorem TransOuterInv.skip_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v reduced : Nat} {w0 : BitVec 32}
@@ -351,7 +406,8 @@ public theorem TransOuterInv.skip_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
       p_le_end := by omega
       red_le := by have := hi.red_le; omega
       src_pref := hpref
-      src_rem := by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail }⟩
+      src_rem := by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail
+      src_pairs_eq := hi.src_pairs_eq }⟩
 
 public theorem TransOuterInv.skip_large {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v reduced : Nat} {w0 : BitVec 32}
@@ -371,7 +427,8 @@ public theorem TransOuterInv.skip_large {F0 : CNF Nat} {F_cur : List (List Nat)}
       p_le_end := by omega
       red_le := by have := hi.red_le; omega
       src_pref := hpref
-      src_rem := by rwa [show end_v - p - 2 = end_v - (p + 2) by omega] at htail }⟩
+      src_rem := by rwa [show end_v - p - 2 = end_v - (p + 2) by omega] at htail
+      src_pairs_eq := hi.src_pairs_eq }⟩
 
 public theorem TransOuterInv.with_flags {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v reduced : Nat}
@@ -387,9 +444,11 @@ public theorem TransOuterInv.with_flags {F0 : CNF Nat} {F_cur : List (List Nat)}
           have hne : a ≠ .flags := fun e => ha (e ▸ by decide)
           rw [ArrVals.get_set_ne vs hne fl']
           exact hi.base.nonactive_eq a ha
-        other_slices := hi.base.other_slices }
+        other_slices := hi.base.other_slices
+        other_watch_ok := hi.base.other_watch_ok }
     src_pref := hi.src_pref
-    src_rem := hi.src_rem }
+    src_rem := hi.src_rem
+    src_pairs_eq := hi.src_pairs_eq }
 
 public theorem TransOuterInv.with_ant_sz {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v reduced : Nat} (as' : BitVec 64)
@@ -404,7 +463,8 @@ public theorem TransOuterInv.with_ant_sz {F0 : CNF Nat} {F_cur : List (List Nat)
       { hi.base with
         hdr_step := hst
         bounds := { hi.base.bounds with }
-        lens := arrLensOk_congr_hdr (by cases h; rfl) hi.base.lens } }
+        lens := arrLensOk_congr_hdr (by cases h; rfl) hi.base.lens
+        other_watch_ok := hi.base.other_watch_ok } }
 
 public theorem TransOuterInv.mark_tomb {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v reduced : Nat} {w0 : BitVec 32}
@@ -437,7 +497,10 @@ public theorem TransOuterInv.mark_tomb {F0 : CNF Nat} {F_cur : List (List Nat)}
       src_pref := hpref
       src_rem := watchSlice_relocate_same (Nat.le_refl _) (fun _ hr => hr)
         (fun idx _ => hset_ne (p + 1 + idx) (by omega))
-        (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail) }
+        (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail)
+      src_pairs_eq :=
+        (arenaWatchLargePairs_set_tomb hi.off_le_p hp hi.src_pref hget hflag).trans
+          hi.src_pairs_eq }
 
 public theorem TransOuterInv.del_side_and_tomb {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v reduced dst : Nat}
@@ -459,7 +522,12 @@ public theorem TransOuterInv.del_side_and_tomb {F0 : CNF Nat} {F_cur : List (Lis
     (hsl : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk dst
         (watchOff vs.watch_vec dst) (watchSize vs.watch_vec dst) →
       WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena wstk' dst
-        (watchOff wvec' dst) (watchSize wvec' dst)) :
+        (watchOff wvec' dst) (watchSize wvec' dst))
+    (hsub_l : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk dst
+        (watchOff vs.watch_vec dst) (watchSize vs.watch_vec dst) →
+      (arenaWatchLargePairs wstk' (watchOff wvec' dst) (watchSize wvec' dst)).Sublist
+        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec dst)
+          (watchSize vs.watch_vec dst))) :
     TransOuterInv F0 F_cur h0 vs0 src off (p + 1) end_v (reduced + 1)
       ((h.set_wusable wu').set_trans_cnt tc')
       (((vs.set .watch_vec wvec').set .watch_stk wstk').set .watch_stk
@@ -565,7 +633,24 @@ public theorem TransOuterInv.del_side_and_tomb {F0 : CNF Nat} {F_cur : List (Lis
             exact watchSlice_ne_sentinel (hother_sl l hl hls)
           other_slices := fun l hl hls => by
             rw [hvs1_wv, hvs1_ws, hvs1_ar]
-            exact hother_sl l hl hls }
+            exact hother_sl l hl hls
+          other_watch_ok := fun hdm l hl hls => by
+            rw [hvs1_wv, hvs1_ws, hvs1_ar]
+            have h1 := hb.other_watch_ok hdm l hl hls
+            by_cases hld : l = dst
+            · subst hld
+              have hs_sub := hsub_l (hb.other_slices l hl hls)
+              exact ⟨(hs_sub.map _).nodup h1.1, fun pr hmem => h1.2 pr (hs_sub.mem hmem)⟩
+            · have hlws := hows l hl hld
+              rw [hlws.1, hlws.2]
+              rw [Proofs.Dense.arenaWatchLargePairs_congr_slice fun idx hi =>
+                hout_range (watchOff vs.watch_vec l)
+                  (watchOff vs.watch_vec l + watchSize vs.watch_vec l) (hb.other_bounds l hl hls)
+                  (by by_cases hdz : watchSize vs.watch_vec dst = 0
+                      · exact Or.inl hdz
+                      · exact Or.inr (hb.disjoint_all l dst hl hd_lt hld (by omega)
+                          (Nat.pos_of_ne_zero hdz))) _ (by omega) (by omega)]
+              exact h1 }
       off_le_p := hto.off_le_p
       p_le_end := hto.p_le_end
       red_le := hto.red_le
@@ -576,7 +661,11 @@ public theorem TransOuterInv.del_side_and_tomb {F0 : CNF Nat} {F_cur : List (Lis
         (fun idx _ => by
           rw [hvs1_ws]
           exact hsrc_wstk (p + idx) (by have := hto.off_le_p; omega) (by omega))
-        hto.src_rem }
+        hto.src_rem
+      src_pairs_eq := by
+        rw [hvs1_ws, Proofs.Dense.arenaWatchLargePairs_congr_slice
+          fun idx hi => hsrc_wstk (off + idx) (by omega) (by omega)]
+        exact hto.src_pairs_eq }
   have hmt := hto1.mark_tomb (wu' := wu') (tc' := tc') hp_lt hs_lt
     ((hout p hp_wc hp_out).trans hget) hfl
   have h_h : ((h1.set_wusable wu').set_trans_cnt tc') =
@@ -587,11 +676,19 @@ public theorem TransOuterInv.del_side_and_tomb {F0 : CNF Nat} {F_cur : List (Lis
 
 public theorem TransOuterInv.of_reduced0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p end_v : Nat}
-    (hw0 : CoreWitnessInv F0 F_cur h0 vs0) (hdm0 : h0.dense_mode = 0#64)
-    (hcl0 : h0.cur_level = 0#64)
-    (hi : TransOuterInv F0 F_cur h0 vs0 src off p end_v 0 h vs) : CoreWitnessInv F0 F_cur h vs :=
+    (hw0 : CoreWitnessInv F0 F_cur h0 vs0) (hwat0 : DenseWatchLargeOk h0 vs0)
+    (hdm0 : h0.dense_mode = 0#64) (hcl0 : h0.cur_level = 0#64)
+    (hsrc : src < 2 * h0.cur_vars.toNat)
+    (hi : TransOuterInv F0 F_cur h0 vs0 src off p end_v 0 h vs) :
+    CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs :=
   hi.base.toWitness_of_src_clean hw0 hdm0 hcl0
     (by rw [hi.base.src_off, hi.base.src_sz]; exact hi.src_full_tomb.to_watchSlice)
+    (fun hdm => by
+      have hcv := hi.base.cur_vars_eq; have hal := hi.base.arena_len_eq
+      have har := hi.base.arena_eq
+      have hoom : h.oom = h0.oom := by rw [hi.base.hdr_step]; rfl
+      rw [hi.base.src_off, hi.base.src_sz, hi.src_pairs_eq, hcv, hal, har, hoom]
+      exact hwat0 hdm0 src hsrc)
 
 /-! ## 3. Compaction Loop Invariant (`TransCompactInv`) -/
 
@@ -606,6 +703,9 @@ public structure TransCompactInv (F0 : CNF Nat) (F_cur : List (List Nat))
     src off (q - off)
   comp_rem : TombWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
     src p (end_v - p) (reduced - (p - q))
+  pairs_eq : arenaWatchLargePairs vs.watch_stk off (q - off) ++
+      arenaWatchLargePairs vs.watch_stk p (end_v - p) =
+    arenaWatchLargePairs vs0.watch_stk (watchOff vs0.watch_vec src) (watchSize vs0.watch_vec src)
 
 public theorem TransCompactInv.init {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off p_old end_v reduced : Nat}
@@ -615,7 +715,11 @@ public theorem TransCompactInv.init {F0 : CNF Nat} {F_cur : List (List Nat)}
     q_range := ⟨Nat.le_refl _, Nat.le_refl _, hi.base.off_le_end⟩
     red_le := by simp
     comp_pref := by simp only [Nat.sub_self]; exact .empty
-    comp_rem := by simpa only [Nat.sub_self, Nat.sub_zero] using hi.src_full_tomb }
+    comp_rem := by simpa only [Nat.sub_self, Nat.sub_zero] using hi.src_full_tomb
+    pairs_eq := by
+      simp only [Nat.sub_self]
+      rw [show arenaWatchLargePairs vs.watch_stk off 0 = [] from rfl, List.nil_append]
+      exact hi.src_pairs_eq }
 
 public theorem TransCompactInv.step_tomb {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off q p end_v reduced : Nat} {w0 : BitVec 32}
@@ -631,7 +735,13 @@ public theorem TransCompactInv.step_tomb {F0 : CNF Nat} {F_cur : List (List Nat)
       q_range := by omega
       red_le := by omega
       comp_rem := by rwa [show end_v - p - 1 = end_v - (p + 1) by omega,
-        show reduced - (p - q) - 1 = reduced - (p + 1 - q) by omega] at htail }
+        show reduced - (p - q) - 1 = reduced - (p + 1 - q) by omega] at htail
+      pairs_eq := by
+        have h_eq : arenaWatchLargePairs vs.watch_stk p (end_v - p) =
+            arenaWatchLargePairs vs.watch_stk (p + 1) (end_v - (p + 1)) := by
+          rw [show end_v - p = (end_v - (p + 1)) + 1 by omega, tr_arenaWatchLargePairs_succ]
+          simp only [hget, Option.getD_some, tr_tomb_bin_flag, ↓reduceIte]
+        rw [← h_eq]; exact hc.pairs_eq }
 
 public theorem TransCompactInv.step_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off q p end_v reduced : Nat} {w0 : BitVec 32}
@@ -651,8 +761,9 @@ public theorem TransCompactInv.step_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
   let wstk' := vs.watch_stk.set q w0
   have hset_ne : ∀ idx, idx ≠ q → wstk'[idx]? = vs.watch_stk[idx]? :=
     fun idx hi => List.getElem?_set_ne hi.symm
-  have hpref := watchSlice_append (watchSlice_relocate_same (p' := off) (Nat.le_refl _)
-    (fun _ hr => hr) (fun idx hi => hset_ne (off + idx) (by omega)) hc.comp_pref)
+  have hpref_old := watchSlice_relocate_same (p' := off) (Nat.le_refl _) (fun _ hr => hr)
+    (fun idx hi => hset_ne (off + idx) (by omega)) hc.comp_pref
+  have hpref := watchSlice_append hpref_old
     (by rw [show off + (q - off) = q by omega]
         exact .bin (List.getElem?_set_self hqlen) hflag hne hlt hent .empty)
   rw [show q - off + 1 = (q + 1) - off by omega] at hpref
@@ -669,7 +780,27 @@ public theorem TransCompactInv.step_bin {F0 : CNF Nat} {F_cur : List (List Nat)}
         rw [show p + 1 - (q + 1) = p - q by omega]
         exact TombWatchSliceOk.mono (Nat.le_refl _) (fun _ hr => hr)
           (fun idx ha _ => hset_ne idx (by omega))
-          (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail) }
+          (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail)
+      pairs_eq := by
+        have h1 : arenaWatchLargePairs wstk' off (q + 1 - off) =
+            arenaWatchLargePairs vs.watch_stk off (q - off) := by
+          rw [show q + 1 - off = (q - off) + 1 by
+              omega, arenaWatchLargePairs_append_watch hpref_old,
+            show off + (q - off) = q by omega, Proofs.Dense.arenaWatchLargePairs_congr_slice
+              fun idx hi => hset_ne (off + idx) (by omega)]
+          have hb1 : arenaWatchLargePairs wstk' q 1 = [] := by
+            rw [tr_arenaWatchLargePairs_succ, List.getElem?_set_self hqlen, Option.getD_some]
+            simp only [hflag, ↓reduceIte]; rfl
+          rw [hb1, List.append_nil]
+        have h2 : arenaWatchLargePairs wstk' (p + 1) (end_v - (p + 1)) =
+            arenaWatchLargePairs vs.watch_stk p (end_v - p) := by
+          rw [show end_v - p = (end_v - (p + 1)) + 1 by omega, tr_arenaWatchLargePairs_succ,
+            hget, Option.getD_some]
+          simp only [hflag, ↓reduceIte]
+          exact Proofs.Dense.arenaWatchLargePairs_congr_slice fun idx _ =>
+            hset_ne (p + 1 + idx) (by omega)
+        have hws_eq : (vs.set .watch_stk wstk').watch_stk = wstk' := rfl
+        rw [hws_eq, h1, h2]; exact hc.pairs_eq }
 
 public theorem TransCompactInv.step_large {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off q p end_v reduced : Nat} {w0 : BitVec 32}
@@ -696,8 +827,9 @@ public theorem TransCompactInv.step_large {F0 : CNF Nat} {F_cur : List (List Nat
     fun idx h0n h1n => (List.getElem?_set_ne h1n.symm).trans (List.getElem?_set_ne h0n.symm)
   have hget_q : wstk'[q]? = some w0 :=
     (List.getElem?_set_ne (by omega : q + 1 ≠ q)).trans (List.getElem?_set_self hqlen)
-  have hpref := watchSlice_append (watchSlice_relocate_same (p' := off) (Nat.le_refl _)
-    (fun _ hr => hr) (fun idx hi => hset_ne (off + idx) (by omega) (by omega)) hc.comp_pref)
+  have hpref_old := watchSlice_relocate_same (p' := off) (Nat.le_refl _) (fun _ hr => hr)
+    (fun idx hi => hset_ne (off + idx) (by omega) (by omega)) hc.comp_pref
+  have hpref := watchSlice_append hpref_old
     (by rw [show off + (q - off) = q by omega]
         exact .large hget_q (List.getElem?_set_self hq1len) hflag hcr_lt hcr_ref .empty)
   rw [show q - off + 2 = (q + 2) - off by omega] at hpref
@@ -714,21 +846,49 @@ public theorem TransCompactInv.step_large {F0 : CNF Nat} {F_cur : List (List Nat
         rw [show p + 2 - (q + 2) = p - q by omega]
         exact TombWatchSliceOk.mono (Nat.le_refl _) (fun _ hr => hr)
           (fun idx ha _ => hset_ne idx (by omega) (by omega))
-          (by rwa [show end_v - p - 2 = end_v - (p + 2) by omega] at htail) }
+          (by rwa [show end_v - p - 2 = end_v - (p + 2) by omega] at htail)
+      pairs_eq := by
+        have h1 : arenaWatchLargePairs wstk' off (q + 2 - off) =
+            arenaWatchLargePairs vs.watch_stk off (q - off) ++ [(w0, cr)] := by
+          rw [show q + 2 - off = (q - off) + 2 by omega,
+            Proofs.Dense.arenaWatchLargePairs_append_pair hpref_old
+              (by rw [show off + (q - off) = q by omega]; exact hget_q)
+              (by rw [show off + (q - off) + 1 = q + 1 by omega]
+                  exact List.getElem?_set_self hq1len) hflag,
+            Proofs.Dense.arenaWatchLargePairs_congr_slice
+              fun idx hi => hset_ne (off + idx) (by omega) (by omega)]
+        have h2 : arenaWatchLargePairs vs.watch_stk p (end_v - p) =
+            (w0, cr) :: arenaWatchLargePairs wstk' (p + 2) (end_v - (p + 2)) := by
+          rw [show end_v - p = ((end_v - (p + 2)) + 1) + 1 by omega,
+            tr_arenaWatchLargePairs_succ]
+          simp only [hget, hcr_get, Option.getD_some, hflag, ↓reduceIte]
+          congr 1
+          exact (Proofs.Dense.arenaWatchLargePairs_congr_slice fun idx _ =>
+            hset_ne (p + 2 + idx) (by omega) (by omega)).symm
+        have hws_eq : (vs.set .watch_stk wstk').watch_stk = wstk' := rfl
+        rw [hws_eq, h1, ← hc.pairs_eq, h2]
+        simp only [List.append_assoc, List.cons_append, List.nil_append] }
 
 public theorem TransCompactInv.at_end {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off q end_v reduced : Nat}
     (hc : TransCompactInv F0 F_cur h0 vs0 src off q end_v end_v reduced h vs) :
     q = end_v - reduced ∧ off ≤ end_v - reduced ∧ end_v - reduced ≤ end_v ∧
     WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
-      src off (end_v - off - reduced) := by
+      src off (end_v - off - reduced) ∧
+    arenaWatchLargePairs vs.watch_stk off (end_v - off - reduced) =
+      arenaWatchLargePairs vs0.watch_stk (watchOff vs0.watch_vec src)
+        (watchSize vs0.watch_vec src) := by
   have hqr := hc.q_range; have hrl := hc.red_le
   have hz : reduced - (end_v - q) = 0 := by
     have hr := hc.comp_rem; rw [Nat.sub_self] at hr; exact hr.eq_zero_of_rem0
   have hq : q = end_v - reduced := by omega
   have hp := hc.comp_pref
+  have hpeq := hc.pairs_eq
+  rw [Nat.sub_self] at hpeq
+  change arenaWatchLargePairs vs.watch_stk off (q - off) ++ [] = _ at hpeq
+  rw [List.append_nil, hq, show end_v - reduced - off = end_v - off - reduced by omega] at hpeq
   rw [hq, show end_v - reduced - off = end_v - off - reduced by omega] at hp
-  exact ⟨hq, by omega, by omega, hp⟩
+  exact ⟨hq, by omega, by omega, hp, hpeq⟩
 
 public theorem TransOuterBase.sentinel_fill_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off q_start q end_v : Nat}
@@ -739,7 +899,9 @@ public theorem TransOuterBase.sentinel_fill_step {F0 : CNF Nat} {F_cur : List (L
     let vs' := vs.set .watch_stk (vs.watch_stk.set q 0xFFFFFFFF#32)
     TransOuterBase F0 F_cur h0 vs0 src off end_v h vs' ∧
     WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena vs'.watch_stk
-      src off (q_start - off) := by
+      src off (q_start - off) ∧
+    arenaWatchLargePairs vs'.watch_stk off (q_start - off) =
+      arenaWatchLargePairs vs.watch_stk off (q_start - off) := by
   intro vs'
   have hbase := hb.frame_wstk hsrc_lt (wu' := h.wusable) (tc' := h.trans_cnt)
     (wstk' := vs.watch_stk.set q 0xFFFFFFFF#32)
@@ -749,22 +911,27 @@ public theorem TransOuterBase.sentinel_fill_step {F0 : CNF Nat} {F_cur : List (L
   have h_h : ((h.set_wusable h.wusable).set_trans_cnt h.trans_cnt) = h := by cases h; rfl
   rw [h_h] at hbase
   exact ⟨hbase, watchSlice_relocate_same (p' := off) (Nat.le_refl _) (fun _ hr => hr)
-    (fun idx hi => List.getElem?_set_ne (i := q) (by have := hq.1; have := hq.2.1; omega)) hsl⟩
+    (fun idx hi => List.getElem?_set_ne (i := q) (by have := hq.1; have := hq.2.1; omega)) hsl,
+    Proofs.Dense.arenaWatchLargePairs_congr_slice fun idx hi =>
+      List.getElem?_set_ne (i := q) (by have := hq.1; have := hq.2.1; omega)⟩
 
 public theorem TransOuterBase.of_compact_done {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {src off end_v reduced : Nat}
     {wu' nb' : BitVec 64}
-    (hw0 : CoreWitnessInv F0 F_cur h0 vs0) (hdm0 : h0.dense_mode = 0#64)
-    (hcl0 : h0.cur_level = 0#64)
+    (hw0 : CoreWitnessInv F0 F_cur h0 vs0) (hwat0 : DenseWatchLargeOk h0 vs0)
+    (hdm0 : h0.dense_mode = 0#64) (hcl0 : h0.cur_level = 0#64)
     (hb : TransOuterBase F0 F_cur h0 vs0 src off end_v h vs)
     (hsrc_lt : src < 2 * h.cur_vars.toNat) (hred : reduced ≤ end_v - off)
     (hsl : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
-      src off (end_v - off - reduced)) :
+      src off (end_v - off - reduced))
+    (hpairs : arenaWatchLargePairs vs.watch_stk off (end_v - off - reduced) =
+      arenaWatchLargePairs vs0.watch_stk (watchOff vs0.watch_vec src)
+        (watchSize vs0.watch_vec src)) :
     let new_sz := BitVec.ofNat 32 ((end_v - off) - reduced)
     let h' := (h.set_wusable wu').set_num_binary nb'
     let vs' := vs.set .watch_vec (vs.watch_vec.set (2 * src + 1) new_sz)
     TransLitHdrStep h0 h' ∧ DenseHdrBounds h' ∧ ArrLensOk h' transLitArrs vs' ∧
-    CoreWitnessInv F0 F_cur h' vs' := by
+    CoreWitnessInv F0 F_cur h' vs' ∧ DenseWatchLargeOk h' vs' := by
   intro new_sz h' vs'
   have hnw : new_sz.toNat = end_v - off - reduced := by
     have h1 := hb.end_le_wlen; have h2 := hb.bounds.wlen_le; have h3 := hb.bounds.wcap_lt
@@ -837,8 +1004,16 @@ public theorem TransOuterBase.of_compact_done {F0 : CNF Nat} {F_cur : List (List
       other_slices := fun l hl hls => by
         rw [hwv_even l hl, hwv_odd_ne l hl hls]
         exact watchSlice_relocate_same (Nat.le_refl _) (fun _ hr => hr)
-          (fun _ _ => rfl) (hb.other_slices l hl hls) }
-  exact ⟨hst', hbnds', hlens', hb'.toWitness_of_src_clean hw0 hdm0 hcl0 hsl'⟩
+          (fun _ _ => rfl) (hb.other_slices l hl hls)
+      other_watch_ok := fun hdm l hl hls => by
+        rw [hwv_even l hl, hwv_odd_ne l hl hls]
+        exact hb.other_watch_ok hdm l hl hls }
+  exact ⟨hst', hbnds', hlens', hb'.toWitness_of_src_clean hw0 hdm0 hcl0 hsl'
+    (fun hdm => by
+      have hcv := hb'.cur_vars_eq; have hal := hb'.arena_len_eq
+      have har := hb'.arena_eq; have hoom : h'.oom = h0.oom := by rw [hb'.hdr_step]; rfl
+      rw [hsrc_off', hsrc_sz', hvs'_ws, hpairs, hcv, hal, har, hoom]
+      exact hwat0 hdm0 src (hb.cur_vars_eq ▸ hsrc_lt))⟩
 
 /-! ## 4. BFS & Rollback Invariant (`TransUnrollInv`) -/
 
@@ -1338,9 +1513,11 @@ public theorem TransUnrollInv.done {F0 : CNF Nat} {F_cur : List (List Nat)}
             change vs.trail[i]? = vs0.trail[i]?
             rw [hu.trl_pres i (by rw [hu.saved_eq, htr_te]; exact hi)]
             exact ho.base.trail_pref i hi
-          other_slices := ho.base.other_slices }
+          other_slices := ho.base.other_slices
+          other_watch_ok := ho.base.other_watch_ok }
       src_pref := ho.src_pref
-      src_rem := ho.src_rem }
+      src_rem := ho.src_rem
+      src_pairs_eq := ho.src_pairs_eq }
 
 public theorem TransUnrollInv.watch_slice {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h_pre h : FullHdr} {vs0 vs_pre vs : ArrVals} {src off p end_v reduced saved nl : Nat}

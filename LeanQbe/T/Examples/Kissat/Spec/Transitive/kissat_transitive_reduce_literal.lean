@@ -32,14 +32,14 @@ literal detection, while framing `arena`, `work_stk1`, `mark`, `lit_mark`, `last
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
       (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h transLitArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       src.toNat < 2 * h.cur_vars.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h transLitArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         TransLitFrame h h' → vs'.arena = vs.arena →
         DenseHdrBounds h' → ArrLensOk h' transLitArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         (ok = false → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' transLitArrs vs' ⋆ R) m' →
         Q (ok, ()) m'

@@ -214,11 +214,11 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
   refine wp_call_of_spec _ _ (hprop _ m_hc _ _ ?_)
   dsimp only [LeanQbe.T.vals, LeanQbe.T.Arg.val, searchPropagateParseSpecWith]
   refine ⟨_, F_cur', h', ext, vs_post, bytes cnf_ptr cnfBytes ⋆ R, hm6, hb', hl_m, hsp'.witness,
-    (hpres.cur_level rfl).trans st.cur_level, hsp'.dense_zero,
+    hsp'.watch_ok, hsp'.arena_nodup, (hpres.cur_level rfl).trans st.cur_level, hsp'.dense_zero,
     hpres.probing.trans st.probing, hm_in, ?_⟩
   intro r_pr ext' unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
     vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed' m_pr
-    hm6'_pr hb_pr hl_pr hcw_pr hperm hr_pr hpr0 hpr1 hpr2 hm_pr
+    hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hr_pr hpr0 hpr1 hpr2 hm_pr
   clear hm_hc hm_in
   dsimp only [ParseM6Mem, FullHdr.At] at hm_pr
   let h_pr := propSearchHdr h' unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te'
@@ -247,7 +247,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
               have hr1p : r_pr = 1#64 := ‹_›
               refine ⟨h_f, ext', vs_pr,
                 pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hcv' hdcur'
-                  hm6'_pr hb_pr hl_pr hcw_pr hperm hsp' hent' hti' htc' hvb' hno_ut
+                  hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc' hvb' hno_ut
                   true false (fun _ => (hpr1 hr1p).1) (fun _ => rfl) (fun _ => (hpr1 hr1p).2),
                 ?_⟩
               refine parseM6Mem_congr_hdr (h := h_pr) (h' := h_f) rfl rfl hF ?_
@@ -273,7 +273,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
                   · ftactic =>
                       refine ⟨h_f, ext', vs_pr,
                         pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hcv'
-                          hdcur' hm6'_pr hb_pr hl_pr hcw_pr hperm hsp' hent' hti' htc'
+                          hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc'
                           hvb' hno_ut false true (fun hne => absurd hne Bool.false_ne_true.symm)
                           (fun hu => absurd hu Bool.false_ne_true)
                           (fun hu => absurd hu Bool.false_ne_true),
@@ -290,7 +290,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
                         · exact absurd rfl hr2ne
                       refine ⟨h_f, ext', vs_pr,
                         pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hcv'
-                          hdcur' hm6'_pr hb_pr hl_pr hcw_pr hperm hsp' hent' hti' htc'
+                          hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc'
                           hvb' hno_ut false false
                           (fun _ => (hpr0 hr0p).2 ((hpres.oom rfl).trans (st.oom_false rfl)))
                           (fun hu => absurd hu Bool.false_ne_true)

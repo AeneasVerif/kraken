@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 
@@ -62,11 +63,12 @@ public structure SearchCoreView where
   extend_len : BitVec 64
   dense_mode : BitVec 64
   inconsistent : BitVec 64
+  oom : BitVec 64
 
 /-- Reducible projection `FullHdr → SearchCoreView`. -/
 @[expose, reducible] public def searchView (h : FullHdr) : SearchCoreView :=
   ⟨h.cfg, h.cur_vars, h.arena_len, h.wlen, h.trail_end, h.propagated, h.cur_level,
-   h.tmp_len, h.min_clr_len, h.extend_len, h.dense_mode, h.inconsistent⟩
+   h.tmp_len, h.min_clr_len, h.extend_len, h.dense_mode, h.inconsistent, h.oom⟩
 
 public theorem searchHdrBounds_of_view {h h' : FullHdr}
     (hv : searchView h' = searchView h) (hb : SearchHdrBounds h) :
@@ -127,6 +129,7 @@ public theorem searchSparseInvW_of_view {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcl : h'.cur_level = h.cur_level := congrArg SearchCoreView.cur_level hv
   have hel : h'.extend_len = h.extend_len := congrArg SearchCoreView.extend_len hv
   have hdm : h'.dense_mode = h.dense_mode := congrArg SearchCoreView.dense_mode hv
+  have hoom : h'.oom = h.oom := congrArg SearchCoreView.oom hv
   have hin : h'.inconsistent = h.inconsistent := congrArg SearchCoreView.inconsistent hv
   have hcw : CoreWitnessInv F0 F_cur h' vs :=
     { ext_sound := hcv ▸ hw.witness.ext_sound
@@ -149,9 +152,11 @@ public theorem searchSparseInvW_of_view {F0 : CNF Nat} {F_cur : List (List Nat)}
       frame_trail_mono := hcl ▸ hw.witness.frame_trail_mono
       frame_trail_before_lt := hcl ▸ hw.witness.frame_trail_before_lt
       reason_inv := hte ▸ hcv ▸ hal ▸ hw.witness.reason_inv
-      reason_lit_mem := hte ▸ hw.witness.reason_lit_mem }
+      reason_lit_mem := hte ▸ hw.witness.reason_lit_mem
+      srch_ok := hal ▸ hw.witness.srch_ok }
   exact
     { witness := hcw
+      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw.watch_ok hdm hcv hal hoom rfl rfl rfl
       frame_dec_ok := fun L h1 hL => hcv ▸ hw.frame_dec_ok L h1 (hcl ▸ hL)
       marks_clear := ⟨fun v hv => hw.marks_clear.1 v (hmax ▸ hv),
         fun l hl => hw.marks_clear.2 l (hmax ▸ hl)⟩
@@ -281,11 +286,12 @@ private theorem watchSlice_of_reduce {F_cur : List (List Nat)} {h : FullHdr}
 
 public theorem coreWitnessInv_toReduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (hwat : DenseWatchLargeOk h vs)
     (hd : h.dense_mode = 0#64) (hnd : Spec.Dense.ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : Spec.Dense.LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned) :
     ReduceSparseCoreInvW F0 F_cur h vs := by
-  have hwat := hw.watches
-  simp only [ModeWatchesInv, hd, ↓reduceIte] at hwat
+  have hwt := hw.watches
+  simp only [ModeWatchesInv, hd, ↓reduceIte] at hwt
   have hr := reduce_arenaClauseRefs_eq_dense h vs.arena
   exact
     { ext_sound := hw.ext_sound
@@ -297,8 +303,9 @@ public theorem coreWitnessInv_toReduceCore {F0 : CNF Nat} {F_cur : List (List Na
         fun r hm => hw.arena.lits_lt r (hr ▸ hm),
         fun r hm => hw.arena.entails r (hr ▸ hm)⟩
       arena_nodup := fun r hm => hnd r (hr ▸ hm)
-      watches := ⟨hwat.layout.bounds, hwat.layout.pos_off, hwat.layout.disjoint,
-        hwat.layout.no_sentinel, fun l hl => watchSlice_to_reduce (hwat.slices l hl)⟩
+      watches := ⟨hwt.layout.bounds, hwt.layout.pos_off, hwt.layout.disjoint,
+        hwt.layout.no_sentinel, fun l hl => watchSlice_to_reduce (hwt.slices l hl),
+        hr ▸ hw.srch_ok, fun l hl => hr ▸ hwat hd l hl⟩
       last_learned := fun i hi => by
         have := hll i hi
         dsimp only at this ⊢
@@ -369,7 +376,13 @@ public theorem reduceCore_to_coreWitness {F0 : CNF Nat} {F_cur : List (List Nat)
         · simp_all
         · simp_all
         · rwa [← hr]
-      reason_lit_mem := rc.reason_lit_mem }
+      reason_lit_mem := rc.reason_lit_mem
+      srch_ok := hr.symm ▸ rc.watches.srch_ok }
+
+public theorem reduceCore_to_denseWatchLargeOk {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (rc : ReduceSparseCoreInvW F0 F_cur h vs) :
+    DenseWatchLargeOk h vs := fun _ l hl =>
+  (reduce_arenaClauseRefs_eq_dense h vs.arena).symm ▸ rc.watches.large_pairs_ok l hl
 
 public theorem reduceArenaNodup_to_dense {h : FullHdr} {ar : List (BitVec 32)}
     (hnd : Spec.Reduce.ArenaVarsNodup h ar) :
@@ -500,7 +513,8 @@ public theorem searchSparseInv_toLucky {F0 : CNF Nat} {hp : BitVec 64} {h : Full
   exact ⟨F_cur,
     { m6 := hm6
       lengths := arrLensOk_toLucky hb hl hw.extend_len_le
-      core := coreWitnessInv_toReduceCore hw.witness hw.dense_zero hw.arena_nodup hw.last_learned
+      core := coreWitnessInv_toReduceCore hw.witness hw.watch_ok hw.dense_zero hw.arena_nodup
+        hw.last_learned
       frame_dec_ok := hw.frame_dec_ok
       mark_zero := hw.marks_clear.1
       lit_mark_zero := hw.marks_clear.2 }⟩
@@ -565,6 +579,7 @@ public theorem searchSparseInv_ofLucky {F0 : CNF Nat} {hp : BitVec 64} {h' : Ful
   obtain ⟨F_cur, hw⟩ := hsp
   exact ⟨F_cur,
     { witness := reduceCore_to_coreWitness hw.core
+      watch_ok := reduceCore_to_denseWatchLargeOk hw.core
       frame_dec_ok := hw.frame_dec_ok
       marks_clear := ⟨hw.mark_zero, hw.lit_mark_zero⟩
       arena_nodup := reduceArenaNodup_to_dense hw.core.arena_nodup
@@ -637,7 +652,8 @@ public theorem coreWitnessInv_congr_compact {F0 : CNF Nat} {F_cur : List (List N
     frame_trail_mono := hft ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft ▸ ht ▸ hl ▸ hw.frame_trail_before_lt
     reason_inv := hr ▸ ht ▸ hl ▸ ha ▸ hw.reason_inv
-    reason_lit_mem := ht ▸ hr ▸ ha ▸ hw.reason_lit_mem }
+    reason_lit_mem := ht ▸ hr ▸ ha ▸ hw.reason_lit_mem
+    srch_ok := ha ▸ hw.srch_ok }
 
 public theorem searchSparseInv_congr_lucky {F0 : CNF Nat} {h : FullHdr} {vs vs' : ArrVals}
     (heq : ∀ a ∈ luckyArrays, vs' a = vs a)
@@ -650,9 +666,12 @@ public theorem searchSparseInv_congr_lucky {F0 : CNF Nat} {h : FullHdr} {vs vs' 
   have hmk : vs'.mark = vs.mark := heq .mark (by decide)
   have hlm : vs'.lit_mark = vs.lit_mark := heq .lit_mark (by decide)
   have har : vs'.arena = vs.arena := heq .arena (by decide)
+  have hwv : vs'.watch_vec = vs.watch_vec := heq .watch_vec (by decide)
+  have hws : vs'.watch_stk = vs.watch_stk := heq .watch_stk (by decide)
   have hll : vs'.last_learned = vs.last_learned := heq .last_learned (by decide)
   exact ⟨F_cur,
     { witness := coreWitnessInv_congr_compact hc hw.witness
+      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw.watch_ok rfl rfl rfl rfl har hwv hws
       frame_dec_ok := hfd ▸ hw.frame_dec_ok
       marks_clear := ⟨hmk ▸ hw.marks_clear.1, hlm ▸ hw.marks_clear.2⟩
       arena_nodup := har ▸ hw.arena_nodup
@@ -665,6 +684,7 @@ public theorem searchSparseInv_of_compact {F0 : CNF Nat} {h h' : FullHdr} {vs vs
     (heq : ∀ a ∉ compactArrs, vs' a = vs a)
     (hcb : CompactHdrBounds h')
     (hw : ∃ F_cur', CoreWitnessInv F0 F_cur' h' vs')
+    (hwat : DenseWatchLargeOk h' vs')
     (hnd : Spec.Dense.ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hll : Spec.Dense.LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned)
     (hdm : h'.dense_mode = 0#64) (hl0 : h'.cur_level = 0#64) :
@@ -675,6 +695,7 @@ public theorem searchSparseInv_of_compact {F0 : CNF Nat} {h h' : FullHdr} {vs vs
   have hlm_eq : vs'.lit_mark = vs.lit_mark := heq .lit_mark (by decide)
   exact ⟨F_cur',
     { witness := hw'
+      watch_ok := hwat
       frame_dec_ok := searchFrameDecOk_of_zero hl0 vs'.frame_dec
       marks_clear := ⟨fun v hv => by rw [hmk_eq]; exact hmk.1 v (hmax ▸ hv),
         fun l hl => by rw [hlm_eq]; exact hmk.2 l (hmax ▸ hl)⟩
@@ -732,6 +753,7 @@ public theorem searchSparseInv_of_reduce {F0 : CNF Nat} {hp : BitVec 64} {h h' :
   have hlm_eq : vs'.lit_mark = vs.lit_mark := heq .lit_mark (by decide)
   exact ⟨F_cur',
     { witness := reduceCore_to_coreWitness hw.core
+      watch_ok := reduceCore_to_denseWatchLargeOk hw.core
       frame_dec_ok := hw.frame_dec_ok
       marks_clear := ⟨fun v hv => by rw [hmk_eq]; exact hmk.1 v (hmax ▸ hv),
         fun l hl => by rw [hlm_eq]; exact hmk.2 l (hmax ▸ hl)⟩
@@ -770,7 +792,8 @@ public theorem searchSparseInvW_toReduceInvW {F0 : CNF Nat} {F_cur : List (List 
   let hll := arrLensOk_toLucky hb hl hw.extend_len_le
   { m6 := hm6
     lengths := hll.toReduceLengthsOk
-    core := coreWitnessInv_toReduceCore hw.witness hw.dense_zero hw.arena_nodup hw.last_learned
+    core := coreWitnessInv_toReduceCore hw.witness hw.watch_ok hw.dense_zero hw.arena_nodup
+      hw.last_learned
     frame_dec_ok := hw.frame_dec_ok }
 
 public theorem searchSparseInvW_toAnalyze {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -787,7 +810,8 @@ public theorem searchSparseInvW_toAnalyze {F0 : CNF Nat} {F_cur : List (List Nat
         min_clr_len_arr := hll.min_clr_len_arr
         repr_len := hll.repr_len
         shrink_stk_len := hll.shrink_stk_len }
-    core := coreWitnessInv_toReduceCore hw.witness hw.dense_zero hw.arena_nodup hw.last_learned
+    core := coreWitnessInv_toReduceCore hw.witness hw.watch_ok hw.dense_zero hw.arena_nodup
+      hw.last_learned
     frame_dec_ok := hw.frame_dec_ok
     mrk_zero := hw.marks_clear.1
     lit_mark_zero := hw.marks_clear.2 }
@@ -850,6 +874,7 @@ public theorem searchSparseInv_of_analyze {F0 : CNF Nat} {F_cur : List (List Nat
     SearchSparseInv F0 h' vs' :=
   ⟨F_cur,
     { witness := reduceCore_to_coreWitness hsp.core
+      watch_ok := reduceCore_to_denseWatchLargeOk hsp.core
       frame_dec_ok := hsp.frame_dec_ok
       marks_clear := ⟨hsp.mrk_zero, hsp.lit_mark_zero⟩
       arena_nodup := reduceArenaNodup_to_dense hsp.core.arena_nodup

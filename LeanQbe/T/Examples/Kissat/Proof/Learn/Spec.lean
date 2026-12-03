@@ -45,7 +45,8 @@ structure OneLitConflPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   on_2 : r = 2#64 → FullOtfsInvW c F0 F_cur s'
   on_0 : r = 0#64 → ∃ cut' ≤ s'.core.trail_end,
     FullCutInvW c F0 F_cur cut' s' ∧ 0 < s'.core.cur_level ∧
-    s'.core.cur_level ≤ s.core.cur_level ∧ FullConflictOkCut F_cur cut' s'
+    s'.core.cur_level ≤ s.core.cur_level ∧ FullConflictOkCut F_cur cut' s' ∧
+      (WatchLargePairs0 s.core → WatchLargePairs0 s'.core)
 
 /-- Precondition package for `kissat_learn_clause` (`7` fields). -/
 structure LearnClausePre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
@@ -97,7 +98,7 @@ literal at `cur_level`. -/
 @[expose] def oneLitConflSpec : Spec [i64] [i64] :=
   FullContract.toSpec (W := CNF Nat × List (List Nat) × Nat)
     { pre := fun c s () (F0, F_cur, cut) =>
-        FullCutInvW c F0 F_cur cut s ∧ FullConflictOkCut F_cur cut s
+        FullCutInvW c F0 F_cur cut s ∧ WatchLargePairs0 s.core ∧ FullConflictOkCut F_cur cut s
       post := fun c s () (F0, F_cur, _) (r, ()) s' => OneLitConflPost c F0 F_cur s s' r }
 
 /-- `kissat_eagerly_subsume_last_learned(h, new_ref)`: marks recently learned clauses subsumed by

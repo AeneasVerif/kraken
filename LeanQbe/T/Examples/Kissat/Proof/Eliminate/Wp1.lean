@@ -73,6 +73,7 @@ private abbrev CommitCopyInv (c : FullCfg) (s1 : FullState) (ar0 : List (BitVec 
       (∀ i < alen0, ar'[i]? = ar0[i]?) ∧
       ar'[alen0]?.getD 0#32 &&& 8388608#32 = 0#32 ∧
       ar'[alen0]?.getD 0#32 &&& 524288#32 = 0#32 ∧
+      (ar'[alen0 + 1]?.getD 0#32).toNat = 2 ∧
       (ar'[alen0 + 2]?.getD 0#32).toNat = sz.toNat ∧
       (∀ i < k.toNat,
         ar'[alen0 + 3 + i]? = s1.scratch.scratch_buf[rp0 + 1 + i]?) ∧
@@ -265,6 +266,7 @@ private theorem commit_alloc_init_ok {c : FullCfg} {sp : FullState}
     (har1_pre : ∀ i < sp.core.arena_len, arena1[i]? = sp.core.arena[i]?)
     (har1_8m : arena1[sp.core.arena_len]?.getD 0#32 &&& 8388608#32 = 0#32)
     (har1_512k : arena1[sp.core.arena_len]?.getD 0#32 &&& 524288#32 = 0#32)
+    (har1_1 : (arena1[sp.core.arena_len + 1]?.getD 0#32).toNat = 2)
     (har1_sz : (arena1[sp.core.arena_len + 2]?.getD 0#32).toNat = sz.toNat) :
     let w0 := arena1[cr.toNat]'hcr_ar
     let arena_i := arena1.set cr.toNat (w0 ||| 16777216#32)
@@ -272,13 +274,14 @@ private theorem commit_alloc_init_ok {c : FullCfg} {sp : FullState}
     (∀ i < sp.core.arena_len, arena_i[i]? = sp.core.arena[i]?) ∧
     arena_i[sp.core.arena_len]?.getD 0#32 &&& 8388608#32 = 0#32 ∧
     arena_i[sp.core.arena_len]?.getD 0#32 &&& 524288#32 = 0#32 ∧
+    (arena_i[sp.core.arena_len + 1]?.getD 0#32).toNat = 2 ∧
     (arena_i[sp.core.arena_len + 2]?.getD 0#32).toNat = sz.toNat := by
   intro w0 arena_i
   have hset : arena_i[sp.core.arena_len]? = some (w0 ||| 16777216#32) := by
     simpa [arena_i, hcr_eq] using List.getElem?_set_self hcr_ar
   have hcr_len : sp.core.arena_len < arena1.length := hcr_eq ▸ hcr_ar
   rw [List.getElem?_eq_getElem hcr_len, Option.getD_some] at har1_8m har1_512k
-  refine ⟨by simp [arena_i, har1_len], ?_, ?_, ?_, ?_⟩
+  refine ⟨by simp [arena_i, har1_len], ?_, ?_, ?_, ?_, ?_⟩
   · intro i hi
     dsimp only [arena_i]
     rw [List.getElem?_set_ne (by rw [hcr_eq]; omega)]; exact har1_pre i hi
@@ -286,6 +289,8 @@ private theorem commit_alloc_init_ok {c : FullCfg} {sp : FullState}
     exact commit_or_16m_and_8m (by simpa [w0, hcr_eq] using har1_8m)
   · rw [hset, Option.getD_some]
     exact commit_or_16m_and_512k (by simpa [w0, hcr_eq] using har1_512k)
+  · dsimp only [arena_i]
+    rw [List.getElem?_set_ne (by rw [hcr_eq]; omega)]; exact har1_1
   · dsimp only [arena_i]
     rw [List.getElem?_set_ne (by rw [hcr_eq]; omega)]; exact har1_sz
 
@@ -300,6 +305,7 @@ private theorem commit_copy_step_ok {c : FullCfg} {sp s1 : FullState}
     (harc_pre : ∀ i < sp.core.arena_len, arc[i]? = sp.core.arena[i]?)
     (harc_8m : arc[sp.core.arena_len]?.getD 0#32 &&& 8388608#32 = 0#32)
     (harc_512k : arc[sp.core.arena_len]?.getD 0#32 &&& 524288#32 = 0#32)
+    (harc_1 : (arc[sp.core.arena_len + 1]?.getD 0#32).toNat = 2)
     (harc_sz : (arc[sp.core.arena_len + 2]?.getD 0#32).toNat = sz.toNat)
     (hcopy : ∀ i < kc.toNat,
       arc[sp.core.arena_len + 3 + i]? = s1.scratch.scratch_buf[rp.toNat + 1 + i]?)
@@ -312,6 +318,7 @@ private theorem commit_copy_step_ok {c : FullCfg} {sp s1 : FullState}
     (∀ i < sp.core.arena_len, arc'[i]? = sp.core.arena[i]?) ∧
     arc'[sp.core.arena_len]?.getD 0#32 &&& 8388608#32 = 0#32 ∧
     arc'[sp.core.arena_len]?.getD 0#32 &&& 524288#32 = 0#32 ∧
+    (arc'[sp.core.arena_len + 1]?.getD 0#32).toNat = 2 ∧
     (arc'[sp.core.arena_len + 2]?.getD 0#32).toNat = sz.toNat ∧
     ∀ i < (kc + 1#32).toNat,
       arc'[sp.core.arena_len + 3 + i]? = s1.scratch.scratch_buf[rp.toNat + 1 + i]? := by
@@ -331,7 +338,7 @@ private theorem commit_copy_step_ok {c : FullCfg} {sp s1 : FullState}
     exact Nat.mod_eq_of_lt (by omega)
   have hdst_ar : (cr + 3#64 + kc.setWidth 64).toNat < arc.length := by
     rw [harc_len, hdst_eq]; omega
-  refine ⟨hsrc_eq, hkc1_eq, by simp [arc', harc_len], ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hsrc_eq, hkc1_eq, by simp [arc', harc_len], ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro i hi
     dsimp only [arc']
     rw [List.getElem?_set_ne (by rw [hdst_eq]; omega)]; exact harc_pre i hi
@@ -339,6 +346,8 @@ private theorem commit_copy_step_ok {c : FullCfg} {sp s1 : FullState}
     rw [List.getElem?_set_ne (by rw [hdst_eq]; omega)]; exact harc_8m
   · dsimp only [arc']
     rw [List.getElem?_set_ne (by rw [hdst_eq]; omega)]; exact harc_512k
+  · dsimp only [arc']
+    rw [List.getElem?_set_ne (by rw [hdst_eq]; omega)]; exact harc_1
   · dsimp only [arc']
     rw [List.getElem?_set_ne (by rw [hdst_eq]; omega)]; exact harc_sz
   · intro i hi; rw [hkc1_eq] at hi
@@ -494,6 +503,7 @@ private theorem commit_watch_done_dw {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     (harc_len : scp.core.arena.length = c.arena_cap)
     (harc_pre : ∀ i < sp.core.arena_len, scp.core.arena[i]? = sp.core.arena[i]?)
     (harc_8m : scp.core.arena[sp.core.arena_len]?.getD 0#32 &&& 8388608#32 = 0#32)
+    (harc_1 : (scp.core.arena[sp.core.arena_len + 1]?.getD 0#32).toNat = 2)
     (harc_sz : (scp.core.arena[sp.core.arena_len + 2]?.getD 0#32).toNat = sz.toNat)
     (hlits_cp : ∀ l ∈ fullArenaClauseLitsCore scp.core sp.core.arena_len,
       l < 2 * sp.core.cur_vars)
@@ -540,7 +550,7 @@ private theorem commit_watch_done_dw {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     simpa [sf_base, sf, ite_eq_right (fun h0 => hdwp.2.2.2.2.2.2 h0)] using hdw_f
   exact fullDenseInvW_with_wsort
     (fullDenseInvW_addEntailedClause hdwp hlok_base hsz_ge3 hlits_cp hnodup_cp hent_cp
-      harc_pre harc_8m harc_sz hmw_f) hwsort_len
+      harc_pre harc_8m harc_1 harc_sz hmw_f) hwsort_len
 
 private theorem commit_watch_false_dw {F_cur : List (List Nat)} {sk sk' : FullState}
     {lit : BitVec 32}
@@ -575,6 +585,271 @@ private theorem commit_lit_var_lt {buf : List (BitVec 32)} {idx v max_v : Nat}
   have : (buf[idx]'hidx >>> 1#32).toNat = (buf[idx]'hidx).toNat / 2 := by
     simp [Nat.shiftRight_eq_div_pow]
   omega
+
+private abbrev commitWatchLoopExpr (hdr pArena cr : BitVec 64) (sz : BitVec 32)
+    (J27 : Cont []) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i32]])
+    (fun Js =>
+      Blocks.cons
+        (fun p =>
+          Expr.let_
+            { sig := [i32, i32],
+              code := OpCode.cmp CmpOp.ult i32 Ty.bool (Eq.refl Ty.bool),
+              args := (Arg.var p.fst, Arg.var sz, ()) }
+            fun p_1 =>
+            Expr.jnz (Arg.var p_1.fst)
+              (Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var cr, Arg.imm 3, ()) }
+                fun p_2 =>
+                Expr.let_
+                  { sig := [i32], code := OpCode.zext 32 64,
+                    args := (Arg.var p.fst, ()) }
+                  fun p_3 =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var p_2.fst, Arg.var p_3.fst, ()) }
+                    fun p_4 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var p_4.fst, Arg.imm 4, ()) }
+                      fun p_5 =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var pArena, Arg.var p_5.fst, ()) }
+                        fun p_6 =>
+                        Expr.load i32 (Arg.var p_6.fst) fun ld =>
+                          Expr.let_
+                            { sig := [i32, i32], code := OpCode.and i32,
+                              args := (Arg.var sz, Arg.imm 2147483647, ()) }
+                            fun p_7 =>
+                            Expr.let_
+                              { sig := [i64], code := OpCode.trunc 64 32,
+                                args := (Arg.var cr, ()) }
+                              fun p_8 =>
+                              Expr.call "kissat_push_watch" (as := [i64, i32, i32, i32, i32])
+                                (bs := [.bool])
+                                (Arg.var hdr, Arg.var ld, Arg.var p_7.fst,
+                                  Arg.var p_8.fst, Arg.imm 2, ())
+                                fun p_9 =>
+                                Expr.jnz (Arg.var p_9.fst)
+                                  (Expr.let_
+                                    { sig := [i32, i32], code := OpCode.add i32,
+                                      args := (Arg.var p.fst, Arg.imm 1, ()) }
+                                    fun p => Expr.jump Js.fst (Arg.var p.fst, ()))
+                                  (Expr.let_
+                                    { sig := [i64, i64], code := OpCode.mul i64,
+                                      args := (Arg.var cr, Arg.imm 4, ()) }
+                                    fun p =>
+                                    Expr.let_
+                                      { sig := [i64, i64], code := OpCode.add i64,
+                                        args := (Arg.var pArena, Arg.var p.fst, ()) }
+                                      fun p =>
+                                      Expr.let_
+                                        { sig := [i64, i64], code := OpCode.mul i64,
+                                          args := (Arg.var cr, Arg.imm 4, ()) }
+                                        fun p_10 =>
+                                        Expr.let_
+                                          { sig := [i64, i64], code := OpCode.add i64,
+                                            args := (Arg.var pArena, Arg.var p_10.fst, ()) }
+                                          fun p_11 =>
+                                          Expr.load i32 (Arg.var p_11.fst) fun ld =>
+                                            Expr.let_
+                                              { sig := [i32, i32], code := OpCode.or i32,
+                                                args := (Arg.var ld, Arg.imm 524288, ()) }
+                                              fun p_12 =>
+                                              Expr.store (Arg.var p_12.fst) (Arg.var p.fst)
+                                                (Expr.let_
+                                                  { sig := [i64, i64], code := OpCode.add i64,
+                                                    args := (Arg.var hdr, Arg.imm 472, ()) }
+                                                  fun p =>
+                                                  Expr.load i64 (Arg.var p.fst) fun ld =>
+                                                    Expr.let_
+                                                      { sig := [i64, i64], code := OpCode.add i64,
+                                                        args := (Arg.var ld, Arg.imm 3, ()) }
+                                                      fun p =>
+                                                      Expr.let_
+                                                        { sig := [i32], code := OpCode.zext 32 64,
+                                                          args := (Arg.var sz, ()) }
+                                                        fun p_13 =>
+                                                        Expr.let_
+                                                          { sig := [i64, i64],
+                                                            code := OpCode.add i64,
+                                                            args := (Arg.var p.fst,
+                                                              Arg.var p_13.fst, ()) }
+                                                          fun p =>
+                                                          Expr.let_
+                                                            { sig := [i64, i64],
+                                                              code := OpCode.add i64,
+                                                              args := (Arg.var hdr,
+                                                                Arg.imm 472, ()) }
+                                                            fun p_14 =>
+                                                            Expr.store (Arg.var p.fst)
+                                                              (Arg.var p_14.fst)
+                                                              (Expr.let_
+                                                                { sig := [i64, i64],
+                                                                  code := OpCode.add i64,
+                                                                  args := (Arg.var hdr,
+                                                                    Arg.imm 760, ()) }
+                                                                fun p =>
+                                                                Expr.store (t := i64) (Arg.imm 1)
+                                                                  (Arg.var p.fst)
+                                                                  (Expr.ret (Arg.imm 2, ()))))))
+              (Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var hdr, Arg.imm 488, ()) }
+                fun p =>
+                Expr.load i64 (Arg.var p.fst) fun ld =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var ld, Arg.imm 1, ()) }
+                    fun p =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var hdr, Arg.imm 488, ()) }
+                      fun p_2 =>
+                      Expr.store (Arg.var p.fst) (Arg.var p_2.fst)
+                        (Expr.jump J27 ())))
+        Blocks.nil)
+    fun Js => Expr.jump Js.fst (Arg.imm 0, ())
+
+private theorem commit_watch_loop_wp (Γ : Env)
+    (hWatchPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 sp : FullState}
+    {arc flc : List (BitVec 32)} {cr : BitVec 64} {sz : BitVec 32}
+    {J27 : Cont []} {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop} {mc : Mem 64}
+    (hdwp : FullDenseInvW c F0 F_cur sp) (htmkt : TmkZero sp)
+    (hcvp : sp.core.cur_vars = s0.core.cur_vars) (hflp : sp.core.fuel = s0.core.fuel)
+    (harc : c.arena_cap < 2 * 2 ^ 28)
+    (hsz_ge3 : 3 ≤ sz.toNat) (hsz_28 : sz.toNat < 2 ^ 28)
+    (har_fit : sp.core.arena_len + 3 + sz.toNat ≤ c.arena_cap)
+    (hcr_eq : cr.toNat = sp.core.arena_len)
+    (hcr32 : cr.setWidth 32 ≠ 0xFFFFFFFF#32)
+    (hcr32_lt : (cr.setWidth 32).toNat < 0x80000000)
+    (hflc_len : flc.length = c.max_vars) (harc_len : arc.length = c.arena_cap)
+    (harc_pre : ∀ i < sp.core.arena_len, arc[i]? = sp.core.arena[i]?)
+    (harc_8m : arc[sp.core.arena_len]?.getD 0#32 &&& 8388608#32 = 0#32)
+    (harc_1 : (arc[sp.core.arena_len + 1]?.getD 0#32).toNat = 2)
+    (harc_sz : (arc[sp.core.arena_len + 2]?.getD 0#32).toNat = sz.toNat)
+    (hcopy_lits : ∀ i < sz.toNat,
+      (arc[sp.core.arena_len + 3 + i]?.getD 0#32).toNat < 2 * sp.core.cur_vars)
+    (hmc : (FullMem c { sp with core := { sp.core with
+      arena_len := sp.core.arena_len + 3 + sz.toNat, arena := arc, flags := flc } } ⋆ R) mc)
+    (hlok_cp : ({ sp with core := { sp.core with
+      arena_len := sp.core.arena_len + 3 + sz.toNat, arena := arc, flags := flc } } :
+      FullState).LengthsOk c)
+    (hrefs_cp : fullArenaClauseRefsCore { sp.core with
+      arena_len := sp.core.arena_len + 3 + sz.toNat, arena := arc, flags := flc } =
+      fullArenaClauseRefsCore sp.core ++ [sp.core.arena_len])
+    (hdw_cp : DenseWatchesInv F_cur { sp.core with
+      arena_len := sp.core.arena_len + 3 + sz.toNat, arena := arc, flags := flc })
+    (hlits_cp : ∀ l ∈ fullArenaClauseLitsCore { sp.core with
+      arena_len := sp.core.arena_len + 3 + sz.toNat, arena := arc, flags := flc }
+      sp.core.arena_len, l < 2 * sp.core.cur_vars)
+    (hnodup_cp : (List.map (fun x => x / 2) (fullArenaClauseLitsCore { sp.core with
+      arena_len := sp.core.arena_len + 3 + sz.toNat, arena := arc, flags := flc }
+      sp.core.arena_len)).Nodup)
+    (hent_cp : (cnfOfClauses F_cur).EntailsClause (cnfClause (fullArenaClauseLitsCore
+      { sp.core with
+        arena_len := sp.core.arena_len + 3 + sz.toNat, arena := arc, flags := flc }
+      sp.core.arena_len)))
+    (hJ27 : ∀ m', CommitStepInv c F0 F_cur sp R m' → J27 () m')
+    (hQ : ∀ (r : BitVec 64) (s' : FullState) (m' : Mem 64),
+      FullDenseInvW c F0 F_cur s' → TmkZero s' →
+      s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
+      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
+    wp Γ Q X (commitWatchLoopExpr c.hdr c.pArena cr sz J27) mc := by
+  let scp : FullState :=
+    { sp with core := { sp.core with
+        arena_len := sp.core.arena_len + 3 + sz.toNat, arena := arc, flags := flc } }
+  have hsz31 := commit_sz31_props hsz_ge3 hsz_28
+  unfold commitWatchLoopExpr
+  refine wp_loop_group (ts := [i32]) (CommitWatchInv c F_cur scp sz R) ?_ ?_
+  · rintro Lw remw ⟨kw, ⟨⟩⟩ mw hLw
+      ⟨wv', ws', wlen', wu', wsort', hkw_le, hremw, hlok_w, hdw_w, hmw⟩
+    let sk : FullState :=
+      { core := { scp.core with wlen := wlen', wusable := wu', wvec := wv', wstk := ws' }
+        scratch := { scp.scratch with wsort := wsort' } }
+    elim_steps_nogrp
+    · have hkw_lt : kw.toNat < sz.toNat := hc
+      have hidx_eq : (cr + 3#64 + kw.setWidth 64).toNat =
+          sp.core.arena_len + 3 + kw.toNat := by
+        rw [BitVec.toNat_add, BitVec.toNat_add, elim_zext32_toNat, hcr_eq,
+          show (3#64 : BitVec 64).toNat = 3 from rfl]
+        rw [Nat.mod_eq_of_lt (by omega : sp.core.arena_len + 3 < 2 ^ 64)]
+        exact Nat.mod_eq_of_lt (by omega)
+      have hidx_ar : (cr + 3#64 + kw.setWidth 64).toNat < sk.core.arena.length := by
+        rw [hlok_w.core_ok.arena_len_arr]; omega
+      let lit := sk.core.arena[(cr + 3#64 + kw.setWidth 64).toNat]'hidx_ar
+      have hlit_lt : lit.toNat < 2 * sp.core.cur_vars := by
+        have hget : lit = sk.core.arena[sp.core.arena_len + 3 + kw.toNat]?.getD 0#32 := by
+          simp only [lit, hidx_eq]
+          rw [List.getElem?_eq_getElem (by rw [hlok_w.core_ok.arena_len_arr]; omega),
+            Option.getD_some]
+        rw [hget]
+        exact hcopy_lits kw.toNat hkw_lt
+      elim_steps_nogrp
+      elim_call hWatchPush
+      refine ⟨c, sk, R, rfl, hlok_w, hdw_w.layout,
+        fun h => absurd h (by decide), fun _ => ⟨hsz31.2.1, hcr32⟩, hmw, ?_⟩
+      intro ok wv'' ws'' wlen'' wu'' wsort'' mw' sk' hlok_w' hlay_w' hother_w hok_t hok_f hmw'
+      have hcr_ar' : cr.toNat < sk'.core.arena.length := by
+        rw [show sk'.core.arena = arc from rfl, harc_len]; omega
+      elim_steps_nogrp
+      · have hrefs_eq : ∀ r ∈ fullArenaClauseRefsCore sk.core,
+            r ∈ fullArenaClauseRefsCore sk'.core := fun _ h => h
+        have hcr_ref : (cr.setWidth 32).toNat ∈ fullArenaClauseRefsCore sk'.core := by
+          rw [BitVec.toNat_setWidth, hcr_eq, Nat.mod_eq_of_lt (by omega)]
+          have hsame : fullArenaClauseRefsCore sk'.core = fullArenaClauseRefsCore scp.core := rfl
+          rw [hsame, hrefs_cp]
+          exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
+        obtain ⟨_, _, hsz_p, hkeep_p, hw0_p, hw1_p⟩ := hok_t hc
+        dsimp only at hsz_p hkeep_p hw0_p hw1_p
+        have hdw_w' : DenseWatchesInv F_cur sk'.core :=
+          commit_dense_push_occ hdw_w hlay_w' hlit_lt rfl hrefs_eq hother_w hsz_p hkeep_p
+            hw0_p (hw1_p rfl) hsz31.2.2.1 hsz31.2.2.2 hcr32_lt hcr_ref
+        have hkw1_eq : (kw + 1#32).toNat = kw.toNat + 1 := by
+          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+          exact Nat.mod_eq_of_lt (by omega)
+        exact hLw (sz.toNat - (kw + 1#32).toNat) (kw + 1#32, ()) mw' (by omega)
+          ⟨wv'', ws'', wlen'', wu'', wsort'', by omega, rfl, hlok_w', hdw_w', hmw'⟩
+      · have hokf : ok = false := by cases ok <;> simp at hc ⊢
+        have hdw_w' := commit_watch_false_dw hdw_w hlay_w' rfl rfl rfl hother_w (hok_f hokf).1
+        let wg := sk'.core.arena[cr.toNat]'hcr_ar'
+        let ar_g := sk'.core.arena.set cr.toNat (wg ||| 524288#32)
+        let ag' := sk'.core.arena_garbage + 3#64 + sz.setWidth 64
+        let sg : FullState :=
+          { core := { sp.core with
+              arena_len := sp.core.arena_len + 3 + sz.toNat, wlen := wlen'',
+              wusable := wu'', arena_garbage := ag', oom := 1#64,
+              flags := flc, wvec := wv'', arena := ar_g, wstk := ws'' }
+            scratch := { sp.scratch with wsort := wsort'' } }
+        have hdw_g := commit_watch_oom_dw (wu'' := wu'') hdwp hlok_w' hdw_w'
+          hrefs_cp rfl rfl rfl rfl rfl rfl rfl hcr_eq hcr_ar' hsz_ge3
+          hflc_len harc_pre harc_8m harc_sz hlok_w'.scratch_ok.wsort_len
+        have htmk_g : TmkZero sg := tmkZero_congr htmkt rfl rfl
+        elim_steps!
+        exact hQ 2#64 sg m hdw_g htmk_g hcvp hflp (Or.inr (Or.inl rfl))
+          (fun h => absurd h (by decide)) hm
+    · elim_steps!
+      let sf : FullState :=
+        { core := { sp.core with
+            arena_len := sp.core.arena_len + 3 + sz.toNat, wlen := wlen',
+            wusable := wu', num_irred := sp.core.num_irred + 1#64,
+            flags := flc, wvec := wv', arena := arc, wstk := ws' }
+          scratch := { sp.scratch with wsort := wsort' } }
+      have hdw_f := commit_watch_done_dw (wu' := wu') hdwp hlok_w hdw_w
+        hrefs_cp rfl rfl rfl rfl rfl rfl rfl hsz_ge3 hflc_len harc_len
+        harc_pre harc_8m harc_1 harc_sz hlits_cp hnodup_cp hent_cp
+        hlok_w.scratch_ok.wsort_len
+      have htmk_f : TmkZero sf := tmkZero_congr htmkt rfl rfl
+      exact hJ27 m ⟨sf, hdw_f, htmk_f, rfl, rfl, rfl, hm⟩
+  · intro Lw hLw; elim_steps!
+    exact hLw sz.toNat (0#32, ()) mc
+      ⟨scp.core.wvec, scp.core.wstk, scp.core.wlen, scp.core.wusable,
+       scp.scratch.wsort, Nat.zero_le _, rfl, hlok_cp, hdw_cp, hmc⟩
 
 /-! ## 1. `kissat_bve_commit_resolvents_wp` -/
 
@@ -670,9 +945,11 @@ public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
                 simpa [l0, hrp1_eq] using hent
               elim_steps_nogrp
               elim_call hAddUnit
-              refine ⟨c, F0, F_cur, sp, R, rfl, hdwp.1, hdwp.2.1, fun _ => hl0_ent, hmp, ?_⟩
+              refine ⟨c, F0, F_cur, sp, R, rfl, hdwp.1,
+                ⟨sp.core.oom, fun _ => rfl, hdwp.2.1⟩, fun _ => hl0_ent, hmp, ?_⟩
               intro ok vals' fl' lvl' rsns' trl' tp' te' prop' cl' unass' unfl' inc'
-                ph' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m' _s' hlok' hwi' hcl0 huns_lt _ hm'
+                ph' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m' _s' hlok' _ hw_fn hcl0 huns_lt _ hm'
+              have hwi' := hw_fn hdwp.2.1
               let s' : FullState :=
                 { core := { sp.core with
                     unassigned := unass', unflushed := unfl', trail_end := te',
@@ -723,10 +1000,12 @@ public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
                     simpa [l0, l1, hrp1_eq, hrp2_eq] using hent
                   elim_steps_nogrp
                   elim_call hAddBin
-                  refine ⟨c, F0, F_cur, sp, R, rfl, hdwp.1, hdwp.2.1, hdwp.2.2.2.2.2.1,
+                  refine ⟨c, F0, F_cur, sp, R, rfl, hdwp.1,
+                    ⟨sp.core.oom, fun _ => rfl, hdwp.2.1⟩, hdwp.2.2.2.2.2.1,
                     fun _ _ => hent2, hmp, ?_⟩
                   intro r vals' fl' lvl' rsns' trl' tp' te' unass' unfl' wv' ws' wl' wu' nb'
-                    oom' inc' ph' wsort' m' _s' hlok' hwi' hr_cases huns20 _ hm'
+                    oom' inc' ph' wsort' m' _s' hlok' _ hw_fn hr_cases huns20 _ hm'
+                  have hwi' := hw_fn hdwp.2.1
                   let s' : FullState :=
                     { core := { sp.core with
                         unassigned := unass', wlen := wl', wusable := wu', num_binary := nb',
@@ -814,7 +1093,7 @@ public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
                     exact hQ 2#64 s_oom m hdw_oom htmk_oom hcvp hflp (Or.inr (Or.inl rfl))
                       (fun h => absurd h (by decide)) hm
                   · simp only [hoom_cl, ↓reduceIte]
-                    intro arena1 m1 hlok1 har1_pre har1_8m har1_512k _ har1_sz hm1
+                    intro arena1 m1 hlok1 har1_pre har1_8m har1_512k _ har1_1 har1_sz hm1
                     let cr := BitVec.ofNat 64 sp.core.arena_len
                     have hal_le : sp.core.arena_len ≤ c.arena_cap := hdwp.1.core_ok.arena_len_le
                     have har_fit : sp.core.arena_len + 3 + sz.toNat ≤ c.arena_cap := by omega
@@ -827,14 +1106,14 @@ public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
                     elim_steps!
                     let w0 := arena1[cr.toNat]'hcr_ar
                     let arena_i := arena1.set cr.toNat (w0 ||| 16777216#32)
-                    obtain ⟨hari_len, hari_pre, hari_8m, hari_512k, hari_sz⟩ :=
+                    obtain ⟨hari_len, hari_pre, hari_8m, hari_512k, hari_1, hari_sz⟩ :=
                       commit_alloc_init_ok hcr_eq hcr_ar hlok1.core_ok.arena_len_arr har1_pre
-                        har1_8m har1_512k har1_sz
+                        har1_8m har1_512k har1_1 har1_sz
                     refine wp_loop_group (ts := [i32])
                       (CommitCopyInv c s1 sp.core.arena sp.core.arena_len rp.toNat sz R) ?_ ?_
                     · rintro Lc remc ⟨kc, ⟨⟩⟩ mc hLc
                         ⟨arc, flc, hkc_le, hremc, harc_len, hflc_len, harc_pre, harc_8m,
-                         harc_512k, harc_sz, hcopy, hmc⟩
+                         harc_512k, harc_1, harc_sz, hcopy, hmc⟩
                       elim_steps_nogrp
                       · have hkc_lt : kc.toNat < sz.toNat := hc
                         have hsz_ub : sz.toNat ≤ c.scratch_cap := hsz_lt_sc
@@ -848,10 +1127,10 @@ public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
                           rw [Nat.mod_eq_of_lt (by omega)]; omega
                         let lk := s1.scratch.scratch_buf[(rp + 1#64 + kc.setWidth 64).toNat]'hsrc_sc
                         let arc' := arc.set (cr + 3#64 + kc.setWidth 64).toNat lk
-                        obtain ⟨_, hkc1_eq, harc'_len, harc'_pre, harc'_8m, harc'_512k,
+                        obtain ⟨_, hkc1_eq, harc'_len, harc'_pre, harc'_8m, harc'_512k, harc'_1,
                           harc'_sz, hcopy'⟩ := commit_copy_step_ok rfl hcr_eq harc_len har_fit
                             harc hkc_lt (by omega) (by omega) hsc harc_pre harc_8m harc_512k
-                            harc_sz hcopy hsrc_sc rfl
+                            harc_1 harc_sz hcopy hsrc_sc rfl
                         elim_steps_nogrp
                         let sc1 : FullState :=
                           { s1 with core := { s1.core with arena := arc', flags := flc } }
@@ -863,7 +1142,7 @@ public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
                           elim_steps!
                           exact hLc (sz.toNat - (kc + 1#32).toNat) (kc + 1#32, ()) m_next
                             (by omega) ⟨arc', fl_next, by omega, rfl, harc'_len, hfl_next,
-                              harc'_pre, harc'_8m, harc'_512k, harc'_sz, hcopy', hm_next⟩
+                              harc'_pre, harc'_8m, harc'_512k, harc'_1, harc'_sz, hcopy', hm_next⟩
                         · intro J103 hJ103
                           have hvk_ar : ((lk >>> 1#32).setWidth 64).toNat < flc.length := by
                             rw [hflc_len]
@@ -906,7 +1185,6 @@ public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
                             (fun k hk => by rw [hpn]; exact hlits_bd k hk)
                             (by rw [hpn]; exact hnodup)
                             (by rw [hpn]; exact hent)
-                        have hsz31 := commit_sz31_props hsz_ge3 (by omega)
                         have hcr32 : (cr.setWidth 32) ≠ 0xFFFFFFFF#32 := by
                           intro h; have h1 := congrArg BitVec.toNat h
                           rw [BitVec.toNat_setWidth, hcr_eq, Nat.mod_eq_of_lt (by omega)] at h1
@@ -915,107 +1193,16 @@ public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
                         have hcr32_lt : (cr.setWidth 32).toNat < 0x80000000 := by
                           rw [BitVec.toNat_setWidth, hcr_eq, Nat.mod_eq_of_lt (by omega)]; omega
                         elim_steps_nogrp
-                        refine wp_loop_group (ts := [i32]) (CommitWatchInv c F_cur scp sz R) ?_ ?_
-                        · rintro Lw remw ⟨kw, ⟨⟩⟩ mw hLw
-                            ⟨wv', ws', wlen', wu', wsort', hkw_le, hremw, hlok_w, hdw_w, hmw⟩
-                          let sk : FullState :=
-                            { core := { scp.core with
-                                wlen := wlen', wusable := wu', wvec := wv', wstk := ws' }
-                              scratch := { scp.scratch with wsort := wsort' } }
-                          elim_steps_nogrp
-                          · have hkw_lt : kw.toNat < sz.toNat := hc
-                            have hidx_eq : (cr + 3#64 + kw.setWidth 64).toNat =
-                                sp.core.arena_len + 3 + kw.toNat := by
-                              rw [BitVec.toNat_add, BitVec.toNat_add, elim_zext32_toNat, hcr_eq,
-                                show (3#64 : BitVec 64).toNat = 3 from rfl]
-                              rw [Nat.mod_eq_of_lt (by omega : sp.core.arena_len + 3 < 2 ^ 64)]
-                              exact Nat.mod_eq_of_lt (by omega)
-                            have hidx_ar : (cr + 3#64 + kw.setWidth 64).toNat <
-                                sk.core.arena.length := by
-                              rw [hlok_w.core_ok.arena_len_arr]; omega
-                            let lit := sk.core.arena[(cr + 3#64 + kw.setWidth 64).toNat]'hidx_ar
-                            have hlit_lt : lit.toNat < 2 * sp.core.cur_vars := by
-                              have hc_ar := hcopy_all kw.toNat hkw_lt
-                              have hget : lit =
-                                  sk.core.arena[sp.core.arena_len + 3 + kw.toNat]?.getD 0#32 := by
-                                simp only [lit, hidx_eq]
-                                rw [List.getElem?_eq_getElem
-                                  (by rw [hlok_w.core_ok.arena_len_arr]; omega), Option.getD_some]
-                              rw [hget]
-                              have hsame_ar : sk.core.arena = arc := rfl
-                              rw [hsame_ar, hc_ar, hpn]
-                              exact hlits_bd kw.toNat (by omega)
-                            elim_steps_nogrp
-                            elim_call hWatchPush
-                            refine ⟨c, sk, R, rfl, hlok_w, hdw_w.layout,
-                              fun h => absurd h (by decide),
-                              fun _ => ⟨hsz31.2.1, hcr32⟩, hmw, ?_⟩
-                            intro ok wv'' ws'' wlen'' wu'' wsort'' mw' sk' hlok_w' hlay_w'
-                              hother_w hok_t hok_f hmw'
-                            have hcr_ar' : cr.toNat < sk'.core.arena.length := by
-                              rw [show sk'.core.arena = arc from rfl, harc_len]; omega
-                            elim_steps_nogrp
-                            · have hrefs_eq : ∀ r ∈ fullArenaClauseRefsCore sk.core,
-                                  r ∈ fullArenaClauseRefsCore sk'.core := fun _ h => h
-                              have hcr_ref : (cr.setWidth 32).toNat ∈
-                                  fullArenaClauseRefsCore sk'.core := by
-                                rw [BitVec.toNat_setWidth, hcr_eq, Nat.mod_eq_of_lt (by omega)]
-                                have hsame : fullArenaClauseRefsCore sk'.core =
-                                    fullArenaClauseRefsCore scp.core := rfl
-                                rw [hsame, hrefs_cp]
-                                exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
-                              obtain ⟨_, _, hsz_p, hkeep_p, hw0_p, hw1_p⟩ := hok_t hc
-                              dsimp only at hsz_p hkeep_p hw0_p hw1_p
-                              have hdw_w' : DenseWatchesInv F_cur sk'.core :=
-                                commit_dense_push_occ hdw_w hlay_w' hlit_lt rfl hrefs_eq
-                                  hother_w hsz_p hkeep_p hw0_p (hw1_p rfl) hsz31.2.2.1 hsz31.2.2.2
-                                  hcr32_lt hcr_ref
-                              have hkw1_eq : (kw + 1#32).toNat = kw.toNat + 1 := by
-                                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-                                exact Nat.mod_eq_of_lt (by omega)
-                              exact hLw (sz.toNat - (kw + 1#32).toNat) (kw + 1#32, ()) mw'
-                                (by omega) ⟨wv'', ws'', wlen'', wu'', wsort'', by omega, rfl,
-                                  hlok_w', hdw_w', hmw'⟩
-                            · have hokf : ok = false := by cases ok <;> simp at hc ⊢
-                              have hdw_w' := commit_watch_false_dw hdw_w hlay_w' rfl rfl rfl
-                                hother_w (hok_f hokf).1
-                              let wg := sk'.core.arena[cr.toNat]'hcr_ar'
-                              let ar_g := sk'.core.arena.set cr.toNat (wg ||| 524288#32)
-                              let ag' := sk'.core.arena_garbage + 3#64 + sz.setWidth 64
-                              let sg : FullState :=
-                                { core := { sp.core with
-                                    arena_len := sp.core.arena_len + 3 + sz.toNat, wlen := wlen'',
-                                    wusable := wu'', arena_garbage := ag', oom := 1#64,
-                                    flags := flc, wvec := wv'', arena := ar_g, wstk := ws'' }
-                                  scratch := { sp.scratch with wsort := wsort'' } }
-                              have hdw_g := commit_watch_oom_dw (wu'' := wu'') hdwp hlok_w' hdw_w'
-                                hrefs_cp rfl rfl rfl rfl rfl rfl rfl hcr_eq hcr_ar' hsz_ge3
-                                hflc_len harc_pre harc_8m harc_sz hlok_w'.scratch_ok.wsort_len
-                              have htmk_g : TmkZero sg := tmkZero_congr htmkt rfl rfl
-                              elim_steps!
-                              exact hQ 2#64 sg m hdw_g htmk_g hcvp hflp (Or.inr (Or.inl rfl))
-                                (fun h => absurd h (by decide)) hm
-                          · elim_steps!
-                            let sf : FullState :=
-                              { core := { sp.core with
-                                  arena_len := sp.core.arena_len + 3 + sz.toNat, wlen := wlen',
-                                  wusable := wu', num_irred := sp.core.num_irred + 1#64,
-                                  flags := flc, wvec := wv', arena := arc, wstk := ws' }
-                                scratch := { sp.scratch with wsort := wsort' } }
-                            have hdw_f := commit_watch_done_dw (wu' := wu') hdwp hlok_w hdw_w
-                              hrefs_cp rfl rfl rfl rfl rfl rfl rfl hsz_ge3 hflc_len harc_len
-                              harc_pre harc_8m harc_sz hlits_cp hnodup_cp hent_cp
-                              hlok_w.scratch_ok.wsort_len
-                            have htmk_f : TmkZero sf := tmkZero_congr htmkt rfl rfl
-                            exact hJ27 m ⟨sf, hdw_f, htmk_f, rfl, rfl, rfl, hm⟩
-                        · intro Lw hLw; elim_steps!
-                          exact hLw sz.toNat (0#32, ()) mc
-                            ⟨scp.core.wvec, scp.core.wstk, scp.core.wlen, scp.core.wusable,
-                             scp.scratch.wsort, Nat.zero_le _, rfl, hlok_cp, hdw_cp, hmc⟩
+                        exact commit_watch_loop_wp Γ hWatchPush hdwp htmkt hcvp hflp harc hsz_ge3
+                          (by omega : sz.toNat < 2 ^ 28) har_fit hcr_eq hcr32 hcr32_lt hflc_len
+                          harc_len harc_pre harc_8m harc_1 harc_sz
+                          (fun i hi => by
+                            rw [hcopy_all i hi, hpn]; exact hlits_bd i (hsz_eq ▸ hi))
+                          hmc hlok_cp hrefs_cp hdw_cp hlits_cp hnodup_cp hent_cp hJ27 hQ
                     · intro Lc hLc; elim_steps!
                       exact hLc sz.toNat (0#32, ()) m
                         ⟨arena_i, sp.core.flags, Nat.zero_le _, rfl, hari_len,
-                         hlok1.core_ok.flags_len, hari_pre, hari_8m, hari_512k, hari_sz,
+                         hlok1.core_ok.flags_len, hari_pre, hari_8m, hari_512k, hari_1, hari_sz,
                          fun _ hi => absurd hi (Nat.not_lt_zero _),
                          commit_mem_congr rfl hm⟩
     · exact hQ 1#64 sp mp hdwp htmkt hcvp hflp (Or.inl rfl)

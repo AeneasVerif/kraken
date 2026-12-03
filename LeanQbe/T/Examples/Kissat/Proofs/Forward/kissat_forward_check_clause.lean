@@ -383,6 +383,9 @@ private theorem cc_post_filter_nsz3_wp (Γ : Env) (F : FwdExtraFrame)
                           rw [List.getElem?_set_self (by simp [ar_w, harc_l]; omega)])
                       (by dsimp only [ar_s, ar_w]
                           rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                            List.getElem?_set_self (by simp [harc_l]; omega)])
+                      (by dsimp only [ar_s, ar_w]
+                          rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
                             List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]
                           simp)
                       (fun idx hidx => by
@@ -418,6 +421,8 @@ private theorem cc_post_filter_nsz3_wp (Γ : Env) (F : FwdExtraFrame)
                             hout_c cref.toNat (Or.inl (by omega)), hhdr]
                           unfold arenaHdr; rw [List.getElem?_eq_getElem (by omega),
                             Option.getD_some])
+                      (by dsimp only [ar_w]
+                          rw [List.getElem?_set_self (by simp [harc_l]; omega)])
                       (by dsimp only [ar_w]
                           rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]
                           simp)

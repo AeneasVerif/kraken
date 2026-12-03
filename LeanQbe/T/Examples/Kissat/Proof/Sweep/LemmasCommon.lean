@@ -1232,9 +1232,9 @@ theorem m6_fullDenseInvW_with_fuel_scr {c : FullCfg} {F0 : CNF Nat}
      { h.1.scratch_ok with sim_sig_len := hsig, scratch_buf_len := hscr }⟩
   have hw := h.2.1
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
-    { hw with
-      arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨hlen', hw', h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem m6_fullDenseInvW_with_scratch {c : FullCfg} {F0 : CNF Nat}
@@ -1258,9 +1258,9 @@ theorem m6_fullDenseInvW_with_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   let s' : FullState := { s with core := { s.core with flags := flags' } }
   have hw := h.2.1
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
-    { hw with
-      arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨⟨{ h.1.core_ok with flags_len := hfl }, h.1.scratch_ok⟩, hw',
     h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
@@ -1310,9 +1310,9 @@ theorem m6_fullDenseInvW_with_cls_scratch {c : FullCfg} {F0 : CNF Nat}
       scratch := { s.scratch with scratch_buf := scr', shrink_stk := sstk', wsort := wso' } }
   have hw := h.2.1
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
-    { hw with
-      arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨⟨{ h.1.core_ok with min_clr_len_arr := hmc },
       { h.1.scratch_ok with scratch_buf_len := hscr, shrink_stk_len := hsst, wsort_len := hwso }⟩,
     hw', h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
@@ -1324,9 +1324,9 @@ theorem m6_fullDenseInvW_set_repr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
   let s' : FullState := { s with core := { s.core with repr := rp' } }
   have hw := h.2.1
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
-    { hw with
-      arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨⟨{ h.1.core_ok with repr_len := hrp }, h.1.scratch_ok⟩,
     hw', h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
@@ -1344,9 +1344,10 @@ theorem m6_fullDenseInvW_set_inconsistent {c : FullCfg} {F0 : CNF Nat}
   have hw := h.2.1
   have hw' : FullWitnessInv c F0 F_cur { s.core with inconsistent := 1#64 } :=
     { hw with
-      inconsistent_sound := fun _ => huns
-      arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+      inconsistent_sound := fun _ => huns,
+      arena := { hw.arena with len_ok := hw.arena.len_ok },
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r),
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨⟨{ h.1.core_ok with vals_len := h.1.core_ok.vals_len }, h.1.scratch_ok⟩,
     hw', h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 

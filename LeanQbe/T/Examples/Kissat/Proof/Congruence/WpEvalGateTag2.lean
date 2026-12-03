@@ -457,12 +457,13 @@ private theorem ev_t2_add_bin_call (Γ : Env)
         .jnz (.var rp) (.jump Jg2 (.imm true, ())) (.ret (.imm 2, ())) ) (
         .jump Jg2 (ch_in, ()) ) ) )) m0 := by
   c0_call hAddBin
-  refine ⟨c, F0, F_cur, st, R, rfl, hok.1.1, hok.1.2.1, hok.1.2.2.2.2.2.1, fun _ _ => hent,
-    hm0, ?_⟩
+  refine ⟨c, F0, F_cur, st, R, rfl, hok.1.1, ⟨st.core.oom, fun _ => rfl, hok.1.2.1⟩,
+    hok.1.2.2.2.2.2.1, fun _ _ => hent, hm0, ?_⟩
   intro r1 vals1 flags1 lvl1 rsns1 trl1 tp1 te1 unass1 unfl1 wvec1 wstk1 wlen1 wu1 nb1
     oom1 inc1 ph1 ws1 m1
   dsimp only
-  intro hlen1 hw1 _ hr20 _ hm1
+  intro hlen1 _ hw1_fn _ hr20 _ hm1
+  have hw1 := hw1_fn hok.1.2.1
   let s1 : FullState :=
     { st with
       core := { st.core with vals := vals1, flags := flags1, lvl := lvl1, rsns := rsns1,

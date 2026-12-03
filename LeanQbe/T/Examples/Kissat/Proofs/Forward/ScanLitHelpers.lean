@@ -111,6 +111,7 @@ public abbrev ScanResOk (F_cur : List (List Nat)) (ar0 : List (BitVec 32))
   ScanLitOk (slHdr h ag h.wusable h.ant_sz) vals lm fl ar wvec0 wstk ∧
   ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
   ArenaVarsNodup h.arena_len.toNat ar ∧
+  Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
   arenaClauseRefs ar h.arena_len.toNat = arenaClauseRefs ar0 h.arena_len.toNat ∧
   arenaHdr ar cref.toNat = arenaHdr ar0 cref.toNat ∧
   arenaClauseGarb ar cref.toNat = false ∧
@@ -132,6 +133,7 @@ public abbrev ScanResOk (F_cur : List (List Nat)) (ar0 : List (BitVec 32))
   ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
   DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar wvec wstk ∧
   ArenaVarsNodup h.arena_len.toNat ar ∧
+  Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
   arenaClauseRefs ar h.arena_len.toNat = arenaClauseRefs ar0 h.arena_len.toNat ∧
   arenaHdr ar cref.toNat = arenaHdr ar0 cref.toNat ∧
   arenaClauseGarb ar cref.toNat = false ∧
@@ -215,7 +217,7 @@ public theorem sl_push_bin {h : FullHdr} {F_cur : List (List Nat)}
       (cnfClause [scan_lit.toNat, (w0 &&& 0x7FFFFFFF#32).toNat]) ∧
     ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 cref scan_lit off_s end_s (p + 1) (q + 1)
       ag fl ar (wstk.set q w0) := by
-  obtain ⟨hok, ha, hnd, hrefs, hhdr, hng, hsz, hlits, hq_ge, hq_le, hp_le, hout, hrem,
+  obtain ⟨hok, ha, hnd, hsrch, hrefs, hhdr, hng, hsz, hlits, hq_ge, hq_le, hp_le, hout, hrem,
     hpref, hsuf⟩ := hinv
   have hwp : wstk[p]? = some (wstk[p]'hp_ws) := List.getElem?_eq_getElem hp_ws
   have hne : wstk[p]'hp_ws ≠ 0xFFFFFFFF#32 := by
@@ -226,7 +228,7 @@ public theorem sl_push_bin {h : FullHdr} {F_cur : List (List Nat)}
   let wstk2 := wstk.set q (wstk[p]'hp_ws)
   refine ⟨hq_ws, hne, hot_lt, hent,
     { hok with wstk_len := by simp [hok.wstk_len] },
-    ha, hnd, hrefs, hhdr, hng, hsz, hlits, by omega, by omega, by omega,
+    ha, hnd, hsrch, hrefs, hhdr, hng, hsz, hlits, by omega, by omega, by omega,
     fun idx hidx => by rw [List.getElem?_set_ne (by omega)]; exact hout idx hidx,
     fun idx hi1 hi2 => by
       rw [List.getElem?_set_ne (by omega)]; exact hrem idx (by omega) hi2,
@@ -260,7 +262,7 @@ public theorem sl_occ_info {h : FullHdr} {F_cur : List (List Nat)}
       q + 1 < wstk.length ∧
       ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 cref scan_lit off_s end_s (p + 2) (q + 2)
         ag fl ar ((wstk.set q w0).set (q + 1) cr) := by
-  obtain ⟨hok, ha, hnd, hrefs, hhdr, hng, hsz, hlits, hq_ge, hq_le, hp_le, hout, hrem,
+  obtain ⟨hok, ha, hnd, hsrch, hrefs, hhdr, hng, hsz, hlits, hq_ge, hq_le, hp_le, hout, hrem,
     hpref, hsuf⟩ := hinv
   have hwp : wstk[p]? = some (wstk[p]'hp_ws) := List.getElem?_eq_getElem hp_ws
   obtain ⟨cr, h2le, hcr_s, hw0_ge3, hcr_lt, hcr_mem, hsuf'⟩ :=
@@ -275,13 +277,13 @@ public theorem sl_occ_info {h : FullHdr} {F_cur : List (List Nat)}
     denseSlice_congr rfl (by omega) hsuf'
   have hskip : ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 cref scan_lit off_s end_s (p + 2) q
       ag fl ar wstk :=
-    ⟨hok, ha, hnd, hrefs, hhdr, hng, hsz, hlits, hq_ge, by omega, by omega, hout,
+    ⟨hok, ha, hnd, hsrch, hrefs, hhdr, hng, hsz, hlits, hq_ge, by omega, by omega, hout,
       fun idx hi1 hi2 => hrem idx (by omega) hi2, hpref, hsuf2⟩
   let wstk2 := (wstk.set q (wstk[p]'hp_ws)).set (q + 1) (wstk[p + 1]'hp1_ws)
   have hpush : ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 cref scan_lit off_s end_s
       (p + 2) (q + 2) ag fl ar wstk2 :=
     ⟨{ hok with wstk_len := by simp [wstk2, hok.wstk_len] },
-      ha, hnd, hrefs, hhdr, hng, hsz, hlits, by omega, by omega, by omega,
+      ha, hnd, hsrch, hrefs, hhdr, hng, hsz, hlits, by omega, by omega, by omega,
       fun idx hidx => by
         dsimp only [wstk2]
         rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
@@ -323,11 +325,15 @@ public theorem sl_mark_garb {h : FullHdr} {F_cur : List (List Nat)}
     let ar' := ar.set cr (arenaHdr ar cr ||| 0x00080000#32)
     ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 cref scan_lit off_s end_s p q
       ag' fl ar' wstk := by
-  obtain ⟨hok, ha, hnd, hrefs, hhdr, hng, hsz, hlits, hq_ge, hq_le, hp_le, hout, hrem,
+  obtain ⟨hok, ha, hnd, hsrch, hrefs, hhdr, hng, hsz, hlits, hq_ge, hq_le, hp_le, hout, hrem,
     hpref, hsuf⟩ := hinv
   have hal_le : h.arena_len.toNat ≤ ar.length := by rw [hok.ar_len]; exact hok.arena_len_le
   have hmg := arenaClausesInv_markGarb hal_le ha hcr
   have hnd' := hmg.2.2.1 hnd
+  have hsrch' : Spec.Arena.arenaLargeSrchOk
+      (arenaClauseRefs (ar.set cr (arenaHdr ar cr ||| 0x00080000#32)) h.arena_len.toNat)
+      (ar.set cr (arenaHdr ar cr ||| 0x00080000#32)) :=
+    arenaLargeSrchOk_markGarb hal_le ha hcr hsrch
   have href_ar : cref.toNat ∈ arenaClauseRefs ar h.arena_len.toNat := hrefs.symm ▸ href0
   have hwf_cr := ha.refs_wf cr hcr
   have hwf_ref := ha.refs_wf cref.toNat href_ar
@@ -353,7 +359,7 @@ public theorem sl_mark_garb {h : FullHdr} {F_cur : List (List Nat)}
       ar_len := by
         show ar'.length = h.arena_cap.toNat
         dsimp only [ar']; rw [List.length_set, (sl_ok_to_base hok).ar_len] },
-    hmg.2.1, hnd', hmg.1.trans hrefs, hhdr'.trans hhdr, hgb'.trans hng,
+    hmg.2.1, hnd', hsrch', hmg.1.trans hrefs, hhdr'.trans hhdr, hgb'.trans hng,
     hsz'.trans hsz, hlits'.trans hlits, hq_ge, hq_le, hp_le, hout, hrem,
     denseWatchSliceOk_congr_refs hmg.1 hpref,
     denseWatchSliceOk_congr_refs hmg.1 hsuf⟩
@@ -385,7 +391,7 @@ public theorem sl_finalize_shrink {h : FullHdr} {F_cur : List (List Nat)}
     (hsuf_c : ∀ idx < end_s - p, wstk_c[q + idx]? = wstk[p + idx]?) :
     let wvec' := wvec0.set (2 * scan_lit.toNat + 1) (BitVec.ofNat 32 (q_fin - off_s))
     ScanPostOk h F_cur vals lm ar0 cref ag wu' fl ar wvec' wstk_c := by
-  obtain ⟨hok, ha, hnd, hrefs, hhdr, hng, hsz, hlits, hq_ge0, hq_le0, hp_le0, _, _,
+  obtain ⟨hok, ha, hnd, hsrch, hrefs, hhdr, hng, hsz, hlits, hq_ge0, hq_le0, hp_le0, _, _,
     hpref0, hsuf0⟩ := hinv
   have hokb := sl_ok_to_base hok
   have hmx := hokb.max_vars_lt; have hwc := hokb.wcap_lt; have hcv := hokb.cur_vars_le
@@ -444,7 +450,7 @@ public theorem sl_finalize_shrink {h : FullHdr} {F_cur : List (List Nat)}
         show wvec'.length = 4 * h.max_vars.toNat
         dsimp only [wvec']; rw [List.length_set, hwv0],
       wstk_len := hwl },
-    ha, hdw', hnd, hrefs, hhdr, hng, hsz, hlits⟩
+    ha, hdw', hnd, hsrch, hrefs, hhdr, hng, hsz, hlits⟩
 
 public theorem sl_finalize_eq {h : FullHdr} {F_cur : List (List Nat)}
     {vals lm : List (BitVec 8)} {ar0 wvec0 wstk0 fl ar wstk : List (BitVec 32)}
@@ -463,9 +469,9 @@ public theorem sl_finalize_eq {h : FullHdr} {F_cur : List (List Nat)}
   have h2l1 : 2 * scan_lit.toNat + 1 < wvec0.length := by rw [hwv0]; omega
   have hs := sl_finalize_shrink hdw0 hinv hsl hoff_eq hsz_eq (wstk_c := wstk)
     (wu' := h.wusable) (q_fin := end_s) hokb.wstk_len
-    (by have := hinv.2.2.2.2.2.2.2.2.1; have := hinv.2.2.2.2.2.2.2.2.2.2.1; omega)
-    (by have := hinv.2.2.2.2.2.2.2.2.2.2.1; omega) (Nat.le_refl _) rfl
-    hinv.2.2.2.2.2.2.2.2.2.2.2.1 (fun _ _ => rfl) (fun _ _ => rfl)
+    (by have := hinv.2.2.2.2.2.2.2.2.2.1; have := hinv.2.2.2.2.2.2.2.2.2.2.2.1; omega)
+    (by have := hinv.2.2.2.2.2.2.2.2.2.2.2.1; omega) (Nat.le_refl _) rfl
+    hinv.2.2.2.2.2.2.2.2.2.2.2.2.1 (fun _ _ => rfl) (fun _ _ => rfl)
   have hwv_self : wvec0.set (2 * scan_lit.toNat + 1) (BitVec.ofNat 32 (end_s - off_s)) = wvec0 := by
     rw [hsz_eq]; unfold watchSize
     rw [List.getElem?_eq_getElem h2l1, Option.getD_some, BitVec.ofNat_toNat]
@@ -763,10 +769,10 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
   have hok := sl_ok_to_base hinv.1
   have hmx := hok.max_vars_lt; have hwc := hok.wcap_lt; have hcv := hok.cur_vars_le
   unfold dimacsBound at hmx hwc
-  have hqb_ge : off_s.toNat ≤ q_b.toNat := hinv.2.2.2.2.2.2.2.2.1
-  have hqb_le : q_b.toNat ≤ p_b.toNat := hinv.2.2.2.2.2.2.2.2.2.1
-  have hpb_le : p_b.toNat ≤ end_s.toNat := hinv.2.2.2.2.2.2.2.2.2.2.1
-  have hout_b := hinv.2.2.2.2.2.2.2.2.2.2.2.1
+  have hqb_ge : off_s.toNat ≤ q_b.toNat := hinv.2.2.2.2.2.2.2.2.2.1
+  have hqb_le : q_b.toNat ≤ p_b.toNat := hinv.2.2.2.2.2.2.2.2.2.2.1
+  have hpb_le : p_b.toNat ≤ end_s.toNat := hinv.2.2.2.2.2.2.2.2.2.2.2.1
+  have hout_b := hinv.2.2.2.2.2.2.2.2.2.2.2.2.1
   unfold slCompactExpr
   sym =>
     fsteps_nogrp

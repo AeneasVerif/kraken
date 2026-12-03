@@ -452,20 +452,97 @@ theorem fullWatchesInv_empty (c : FullCfg) (F_cur : List (List Nat)) (k : FullCo
       (fullWatchSizeCore (withEmptyWatchesCore c k) l)
     rw [ho, hs]; exact .empty
 
+theorem watchLargePairs_succ_bin {w : List (BitVec 32)} {p rem : Nat} {w0 : BitVec 32}
+    (hp : w[p]? = some w0) (hflag : (w0 &&& 0x80000000#32) ≠ 0#32) :
+    watchLargePairs w p (rem + 1) = watchLargePairs w (p + 1) rem := by
+  cases rem <;> simp [watchLargePairs, hp, hflag]
+
+theorem watchLargePairs_succ_pair {w : List (BitVec 32)} {p rem : Nat} {w0 cref : BitVec 32}
+    (hp : w[p]? = some w0) (hp1 : w[p + 1]? = some cref)
+    (hflag : (w0 &&& 0x80000000#32) = 0#32) :
+    watchLargePairs w p (rem + 2) = (w0, cref) :: watchLargePairs w (p + 2) rem := by
+  rw [show rem + 2 = (rem + 1) + 1 by omega]
+  cases rem <;> simp [watchLargePairs, hp, hp1, hflag]
+
+theorem watchLargePairs_append_pair {F_cur : List (List Nat)} {k : FullCoreState}
+    {lit p n : Nat} {w0 cref : BitVec 32}
+    (hpre : WatchSliceOk F_cur k lit p n) (hp0 : k.wstk[p + n]? = some w0)
+    (hp1 : k.wstk[p + n + 1]? = some cref) (hflag : (w0 &&& 0x80000000#32) = 0#32) :
+    watchLargePairs k.wstk p (n + 2) = watchLargePairs k.wstk p n ++ [(w0, cref)] := by
+  rw [watchLargePairs_append hpre]; congr 1
+  rw [watchLargePairs_succ_pair (rem := 0) hp0 hp1 hflag]; rfl
+
+theorem watchLargePairsOk_drop_oom {k : FullCoreState} {l : Nat}
+    {ps : List (BitVec 32 × BitVec 32)} (h : WatchLargePairsOk { k with oom := 0#64 } l ps) :
+    WatchLargePairsOk k l ps :=
+  ⟨h.1, fun pr hmem =>
+    let ⟨h1, h2, h3⟩ := h.2 pr hmem
+    ⟨h1, h2, fun hoom hng => by simpa using h3 rfl hng⟩⟩
+
+theorem watchLargePairsOk_congr {k k' : FullCoreState} {l : Nat}
+    {ps : List (BitVec 32 × BitVec 32)} (h : WatchLargePairsOk { k with oom := 0#64 } l ps)
+    (hcv : k'.cur_vars = k.cur_vars)
+    (href : ∀ r ∈ fullArenaClauseRefsCore k, r ∈ fullArenaClauseRefsCore k')
+    (hgb : ∀ r ∈ fullArenaClauseRefsCore k,
+      fullArenaClauseGarbCore k' r = fullArenaClauseGarbCore k r)
+    (har : ∀ pr ∈ ps, fullArenaClauseGarbCore k pr.2.toNat = false →
+      (k'.arena[pr.2.toNat + 3]?.getD 0#32).toNat = l ∨
+      (k'.arena[pr.2.toNat + 4]?.getD 0#32).toNat = l) :
+    WatchLargePairsOk { k' with oom := 0#64 } l ps :=
+  ⟨h.1, fun pr hmem =>
+    let ⟨h1, h2, _⟩ := h.2 pr hmem
+    ⟨hcv ▸ h1, href _ h2, fun _ hng =>
+      har pr hmem ((hgb _ h2).symm.trans hng)⟩⟩
+
+theorem watchLargePairsOk_append_pair {k : FullCoreState} {l : Nat}
+    {ps : List (BitVec 32 × BitVec 32)} {w0 cref : BitVec 32}
+    (h : WatchLargePairsOk { k with oom := 0#64 } l ps)
+    (hw0 : w0.toNat < 2 * k.cur_vars) (href : cref.toNat ∈ fullArenaClauseRefsCore k)
+    (hnotin : cref.toNat ∉ ps.map (·.2.toNat))
+    (hwt : fullArenaClauseGarbCore k cref.toNat = false →
+      (k.arena[cref.toNat + 3]?.getD 0#32).toNat = l ∨
+      (k.arena[cref.toNat + 4]?.getD 0#32).toNat = l) :
+    WatchLargePairsOk { k with oom := 0#64 } l (ps ++ [(w0, cref)]) := by
+  refine ⟨?_, fun pr hmem => ?_⟩
+  · rw [List.map_append, List.map_singleton]
+    exact List.nodup_append.mpr ⟨h.1, by simp, fun _ h1 _ h2 heq => by
+      simp only [List.mem_singleton] at h2; subst h2; exact hnotin (heq ▸ h1)⟩
+  · simp only [List.mem_append, List.mem_singleton] at hmem
+    rcases hmem with hp | rfl
+    · exact h.2 pr hp
+    · exact ⟨hw0, href, fun _ hng => hwt hng⟩
+
+private theorem fullBcpInv_empty_watches {c : FullCfg} {k : FullCoreState}
+    (hcv : k.cur_vars ≤ c.max_vars)
+    (hsrch : ∀ r ∈ fullArenaClauseRefsCore (withEmptyWatchesCore c k),
+      fullArenaClauseGarbCore (withEmptyWatchesCore c k) r = false →
+      2 ≤ ((withEmptyWatchesCore c k).arena[r + 1]?.getD 0#32).toNat ∧
+      ((withEmptyWatchesCore c k).arena[r + 1]?.getD 0#32).toNat <
+        fullArenaClauseSizeCore (withEmptyWatchesCore c k) r) :
+    FullBcpInv (withEmptyWatchesCore c k) :=
+  ⟨hsrch, fun _ l hl => by
+    rw [wew_cur_vars] at hl
+    have hsz0 : fullWatchSizeCore (withEmptyWatchesCore c k) l = 0 := by
+      unfold fullWatchSizeCore withEmptyWatchesCore
+      simp [show 2 * l + 1 < 4 * c.max_vars by omega]
+    rw [hsz0]; exact ⟨List.nodup_nil, fun _ h => by cases h⟩⟩
+
 theorem fullWitnessInv_to_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hcv : k.cur_vars ≤ c.max_vars) (hw : FullWitnessInv c F0 F_cur k) :
     FullWitnessInv c F0 F_cur (withEmptyWatchesCore c k) :=
   { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := fullWatchesInv_empty c F_cur k hcv }
+    watches := fullWatchesInv_empty c F_cur k hcv
+    bcp_ok := fullBcpInv_empty_watches hcv hw.bcp_ok.srch_ok }
 
 theorem fullWitnessInv_of_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hnw : FullWitnessInv c F0 F_cur (withEmptyWatchesCore c k))
-    (hdm : k.dense_mode = 0#64) (hwat : WatchesInv F_cur k) :
+    (hdm : k.dense_mode = 0#64) (hwat : WatchesInv F_cur k) (hbcp : FullBcpInv k) :
     FullWitnessInv c F0 F_cur k :=
   { hnw with
     arena := { hnw.arena with len_ok := hnw.arena.len_ok }
-    watches := by simp only [ModeWatchesInv, hdm, ↓reduceIte]; exact hwat }
+    watches := by simp only [ModeWatchesInv, hdm, ↓reduceIte]; exact hwat
+    bcp_ok := hbcp }
 
 theorem fullWitnessInv_nw_congr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k k' : FullCoreState} (hcv' : k'.cur_vars ≤ c.max_vars)
@@ -510,6 +587,11 @@ theorem fullWitnessInv_nw_congr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
           entails := fun r hmem hng => by
             rw [hlt r]; exact hnw.arena.entails r (href ▸ hmem) (hgb r ▸ hng) }
       watches := fullWatchesInv_empty c F_cur k' hcv'
+      bcp_ok := fullBcpInv_empty_watches hcv' fun r hr hng => by
+        have hr0 : r ∈ fullArenaClauseRefsCore (withEmptyWatchesCore c k) := href ▸ hr
+        have hng0 : fullArenaClauseGarbCore (withEmptyWatchesCore c k) r = false := hgb r ▸ hng
+        have hsr0 := hnw.bcp_ok.srch_ok r hr0 hng0
+        simpa only [withEmptyWatchesCore, har, fullArenaClauseSizeCore] using hsr0
       cur_level_le := by change k'.cur_level ≤ k'.trail_end; rw [hcl, hte]; exact hnw.cur_level_le
       trail_lits_lt := fun i hi => by
         change (k'.trl[i]?.getD 0#32).toNat < 2 * k'.cur_vars; rw [ht, hcv]
@@ -614,7 +696,8 @@ theorem fullWitnessInv_with_fuel_prop {c : FullCfg} {F0 : CNF Nat} {F_cur : List
     FullWitnessInv c F0 F_cur { k with fuel := fuel', propagated := prop' } :=
   { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 /-! ## 2. Arena Clause Swap / Search / Falsification & Unit-Assign `nw` Helpers -/
 
@@ -759,6 +842,27 @@ theorem full_swapLits_preserves_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
               (clause_sat_cnfClause_iff α (fullArenaClauseLitsCore k r)).mp (hent α hα)
             exact (clause_sat_cnfClause_iff α _).mpr ⟨l, (hperm r hr0).mem_iff.mpr hl, hsat⟩ }
       watches := fullWatchesInv_empty c F_cur k' hl.cur_vars_le
+      bcp_ok := fullBcpInv_empty_watches hl.cur_vars_le fun r hr hng => by
+        have hr0 : r ∈ fullArenaClauseRefsCore k := har_congr ▸ hr
+        have hng0 : fullArenaClauseGarbCore k r = false := (hgb_eq r hr0).symm.trans hng
+        have hsr0 := hnw.bcp_ok.srch_ok r hr0 hng0
+        have hw0 := nw_refs_wf hnw hr0
+        have hne1 : r + 1 ≠ cref + 3 + k1 := by
+          rcases Nat.lt_trichotomy r cref with hlt | rfl | hlt
+          · have := fullArenaScanRefs_disjoint hr0 href hlt; omega
+          · omega
+          · have := fullArenaScanRefs_disjoint href hr0 hlt; omega
+        have hne2 : r + 1 ≠ cref + 3 + k2 := by
+          rcases Nat.lt_trichotomy r cref with hlt | rfl | hlt
+          · have := fullArenaScanRefs_disjoint hr0 href hlt; omega
+          · omega
+          · have := fullArenaScanRefs_disjoint href hr0 hlt; omega
+        have har1 : k'.arena[r + 1]? = k.arena[r + 1]? := by
+          simp only [k']
+          rw [List.getElem?_set_ne hne2.symm, List.getElem?_set_ne hne1.symm]
+        have hsr1 := hnw.bcp_ok.srch_ok r hr0 hng0
+        simpa only [withEmptyWatchesCore, fullArenaClauseSizeCore, har1, (hk'_hdr r hr0).2]
+          using hsr1
       reason_inv := fun idx hidx hne => by
         have hri := hnw.reason_inv idx hidx hne; dsimp only at hri ⊢
         split at hri <;> split
@@ -802,7 +906,8 @@ theorem full_swapCl_preserves_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
 theorem full_setSrch_preserves_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hl : k.LengthsOk c)
     (hnw : FullWitnessInv c F0 F_cur (withEmptyWatchesCore c k)) {cref : Nat} {srch : BitVec 32}
-    (href : cref ∈ fullArenaClauseRefsCore k) :
+    (href : cref ∈ fullArenaClauseRefsCore k)
+    (hsrch_lo : 2 ≤ srch.toNat) (hsrch_hi : srch.toNat < fullArenaClauseSizeCore k cref) :
     let k' : FullCoreState := { k with arena := k.arena.set (cref + 1) srch }
     FullWitnessInv c F0 F_cur (withEmptyWatchesCore c k') ∧ FullArenaPermEq k k' := by
   intro k'
@@ -896,6 +1001,23 @@ theorem full_setSrch_preserves_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
             simp only [wew_lits]
             rw [hlits_eq r hr0]; exact hnw.arena.entails r hr0 ((hgb_eq r hr0).symm.trans hng) }
       watches := fullWatchesInv_empty c F_cur k' hl.cur_vars_le
+      bcp_ok := fullBcpInv_empty_watches hl.cur_vars_le fun r hr hng => by
+        have hr0 : r ∈ fullArenaClauseRefsCore k := har_congr ▸ hr
+        have hng0 : fullArenaClauseGarbCore k r = false := (hgb_eq r hr0).symm.trans hng
+        simp only [withEmptyWatchesCore, fullArenaClauseSizeCore]
+        rw [(hk'_hdr r hr0).2]
+        by_cases heq : r = cref
+        · subst heq
+          have har1 : k'.arena[r + 1]? = some srch := by
+            simp only [k']; exact List.getElem?_set_self (by omega)
+          rw [har1, Option.getD_some]; exact ⟨hsrch_lo, hsrch_hi⟩
+        · have hdj := hdiff r hr0 heq
+          have hwr := nw_refs_wf hnw hr0
+          have har1 : k'.arena[r + 1]? = k.arena[r + 1]? := by
+            simp only [k']; exact List.getElem?_set_ne (by omega)
+          rw [har1]
+          simpa only [withEmptyWatchesCore,
+            fullArenaClauseSizeCore] using hnw.bcp_ok.srch_ok r hr0 hng0
       reason_inv := fun idx hidx hne => by
         have hri := hnw.reason_inv idx hidx hne; dsimp only at hri ⊢
         split at hri <;> split
@@ -1049,6 +1171,7 @@ theorem unitAssign_preserves_fullWitness_nw {c : FullCfg} {F0 : CNF Nat}
             simpa only [wew_cur_vars] using hnw.arena.lits_lt r hr hng l hl_m
           entails := hnw.arena.entails }
       watches := fullWatchesInv_empty c F_cur k_next hl.cur_vars_le
+      bcp_ok := hnw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       cur_level_le := by
         have := hnw.cur_level_le; simp only [wew_cur_level, wew_trail_end] at this ⊢
         change k.cur_level ≤ k.trail_end + 1; omega
@@ -1457,6 +1580,7 @@ theorem s13_ar_swap_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hsz3 : 3 ≤ fullArenaClauseSizeCore k cref)
     (hfit : cref + 3 + fullArenaClauseSizeCore k cref ≤ k.arena_len)
     (hri2 : 2 ≤ ri) (hri_lt : ri < fullArenaClauseSizeCore k cref)
+    (hsrch_lo : 2 ≤ srch.toNat) (hsrch_hi : srch.toNat < fullArenaClauseSizeCore k cref)
     (hl1 : k.arena[cref + 4]? = some l1)
     (hrepl : k.arena[cref + 3 + ri]? = some repl) :
     let k' : FullCoreState :=
@@ -1465,7 +1589,7 @@ theorem s13_ar_swap_nw {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     k'.arena[cref + 4]? = some repl ∧ k'.arena[cref + 3 + ri]? = some l1 := by
   intro k'
   have ha := hl.arena_len_arr; have hle := hl.arena_len_le
-  have ⟨hnw1, hperm1⟩ := full_setSrch_preserves_nw hl hnw (srch := srch) hcref
+  have ⟨hnw1, hperm1⟩ := full_setSrch_preserves_nw hl hnw (srch := srch) hcref hsrch_lo hsrch_hi
   let k1 : FullCoreState := { k with arena := k.arena.set (cref + 1) srch }
   have hl1_k1 : k1.LengthsOk c := { hl with arena_len_arr := by simp [k1, ha] }
   have hcref1 : cref ∈ fullArenaClauseRefsCore k1 := hperm1.2.1.symm ▸ hcref

@@ -393,6 +393,7 @@ public theorem ded_seed_bin_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
       h0.confl_lit0.toNat ∈ dedActiveResolvent hb vsb hb.trail_end.toNat)
     (hm6 : M6Geom hp extb) (hext_r : M6ExtW2aRel ext0 extb)
     (hlen : DeduceLengthsOk hb vsb) (hw : DeduceCutCoreInvW F0 F_cur cut hb vsb)
+    (hlp : SparseWatchLargePairs0 hb vsb)
     (hcov : AnaMarksCov hb vsb.mark vsb.work_stk1) (hstat : DedStaticEq h0 hb vs0 vsb)
     (htl1 : 1 ≤ hb.tmp_len.toNat) (htl_cv : hb.tmp_len.toNat ≤ hb.cur_vars.toNat)
     (htc : hb.tmp_cnt.toNat = (dedCurTrailIdxs hb vsb hb.trail_end.toNat).length)
@@ -400,7 +401,7 @@ public theorem ded_seed_bin_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
     (hcm : DedCurMarksBelow hb vsb hb.trail_end.toNat cut)
     (hres : hb.res_sz = BitVec.ofNat 64 ((hb.tmp_len.toNat - 1) + hb.tmp_cnt.toNat)) :
     DedStateInv F0 F_cur cut hb.trail_end.toNat hp h0 hb ext0 extb vs0 vsb := by
-  refine ⟨hm6, hext_r, hlen, hw, hcov, hstat, htl1, htl_cv, htc, hlow, hmcov, hcm, ?_, hres⟩
+  refine ⟨hm6, hext_r, hlen, hw, hcov, hstat, htl1, htl_cv, htc, hlow, hmcov, hcm, ?_, hres, hlp⟩
   refine ded_clause_entails_strip hent_bin fun l hl => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
   rcases hl with rfl | rfl
@@ -438,7 +439,7 @@ public theorem ded_seed_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
     {vs0 vs2 : ArrVals} {mrk' : List (BitVec 8)} {tmp' mclr' arena' ws1' : List (BitVec 32)}
     {tc' tl' mcl' ant' res' : BitVec 64}
     (hlen0 : DeduceLengthsOk h0 vs0) (hw0 : DeduceCutCoreInvW F0 F_cur cut h0 vs0)
-    (hcur_pos : 0 < h0.cur_level.toNat)
+    (hlp0 : SparseWatchLargePairs0 h0 vs0) (hcur_pos : 0 < h0.cur_level.toNat)
     (hmrk0 : MrkZero h0 vs0.mark) (hconfl : DeduceConflictOkCut F_cur cut h0 vs0)
     (hhl_eq : hl = anaLitHdr h0 0#64 0#64 1#64 0#64 0#64)
     (hh2_eq : h2 = anaLitHdr hl mcl' tc' tl' ant' res')
@@ -448,6 +449,11 @@ public theorem ded_seed_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
     (hlen2 : AnalyzeRsnOk h2 vs2) (hw2 : DeduceCutCoreInvW F0 F_cur cut h2 vs2)
     (hcov2 : AnaMarksCov h2 mrk' ws1')
     (htl2_ge : 1 ≤ tl'.toNat) (htl2_cv : tl'.toNat ≤ hl.cur_vars.toNat)
+    (hrefs2 : arenaClauseRefs h2 arena' = arenaClauseRefs hl vs0.arena)
+    (hcl2 : ∀ r ∈ arenaClauseRefs hl vs0.arena,
+      arenaClauseSize arena' r = arenaClauseSize vs0.arena r ∧
+      arenaClauseGarb arena' r = arenaClauseGarb vs0.arena r ∧
+      arenaClauseLits arena' r = arenaClauseLits vs0.arena r)
     (hmp : ∀ v < hl.max_vars.toNat, vs0.mark[v]?.getD 0#8 ≠ 0#8 →
       mrk'[v]?.getD 0#8 = vs0.mark[v]?.getD 0#8)
     (htp : ∀ k < 1, tmp'[k]? = vs0.tmp_lits[k]?)
@@ -549,14 +555,20 @@ public theorem ded_seed_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
   have hlen2_d : DeduceLengthsOk h2 vs2 := by
     rw [hh2_eq, hvs2_eq]
     exact ded_lengthsOk_analyzeRsn hlen_l (by rw [← hh2_eq, ← hvs2_eq]; exact hlen2)
+  have hlp_l : SparseWatchLargePairs0 hl vs0 :=
+    SparseWatchLargePairs0.congr (by rw [hhl_eq]; rfl) (by rw [hhl_eq]; rfl)
+      (by rw [hhl_eq]; rfl) rfl rfl rfl hlp0
   obtain ⟨_, _, hlen2', hw2', hcov2', hstat2', htl2_ge1', htl2_cv', htc2_eq', hlow2', hmcov2',
-      _, hres2', hall_mrk⟩ :=
-    ded_rsn_inv_step (extra := 0) hm6_2 hext_r2 hlen_l hw_l hstat_l
+      _, hres2', hall_mrk, hlp2'⟩ :=
+    ded_rsn_inv_step (extra := 0) hm6_2 hext_r2 hlen_l hw_l hlp_l hstat_l
       (by rw [htl_l]; exact Nat.le_refl 1) (by rw [htl_l]; exact Nat.le_trans htl2_ge htl2_cv)
       htc_eq_l hw_l.cut_le (Nat.le_refl cut) hlow_l hmcov_l hcm_l
       (by rw [hres_l, htl_l, htc_l]) hh2_frm (by rw [hvs2_eq]) (by rw [hvs2_eq])
       (by rw [hvs2_eq])
       (fun a ha => by rw [hvs2_eq]; cases a <;> first | rfl | exact absurd ha (by decide))
+      (by rw [hvs2_eq]) (by rw [hvs2_eq])
+      (by unfold arenaClauseRefs at hrefs2 ⊢; rw [hvs2_eq]; exact hrefs2)
+      (fun r hr => by rw [hvs2_eq]; exact ⟨(hcl2 r hr).2.1, (hcl2 r hr).2.2⟩)
       hlen2_d hw2 (by rw [hvs2_m, hvs2_ws1]; exact hcov2)
       (by rw [hh2_tl, htl_l]; exact htl2_ge) (by rw [hh2_tl]; exact htl2_cv)
       (by rw [hh2_tc, htc_l]; exact Nat.zero_le _) (by rw [hvs2_m]; exact hmp)
@@ -617,7 +629,7 @@ public theorem ded_seed_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
     unfold dedActiveResolvent dedCurLits at hent_cut ⊢; rw [hcur_eq]; exact hent_cut
   exact ⟨hm6_2, hext_r2, hlen2', hw2', hcov2', hstat2', htl2_ge1', htl2_cv',
     by rw [hcur_eq]; exact htc2_eq', hlow2', hmcov2', hcm2_te, hent_te,
-    by rw [hres2', Nat.add_zero]⟩
+    by rw [hres2', Nat.add_zero], hlp2'⟩
 
 public theorem ded_loop_rsn_pre {F0 : CNF Nat} {F_cur : List (List Nat)} {cut idx' : Nat}
     {h1 : FullHdr} {vs1 : ArrVals}
@@ -851,14 +863,20 @@ public theorem ded_loop_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut id
     rw [hh2_eq, hvs2_eq]
     exact ded_lengthsOk_analyzeRsn hlen_l (by rw [← hh2_eq, ← hvs2_eq]; exact hlen2)
   have hsk : (p_bv >>> 1#32).toNat = p_bv.toNat / 2 := bv32_lshr1_toNat p_bv
+  have hlp_l : SparseWatchLargePairs0 hl vs1 :=
+    SparseWatchLargePairs0.congr (by rw [hhl_eq]; rfl) (by rw [hhl_eq]; rfl)
+      (by rw [hhl_eq]; rfl) rfl rfl rfl hs1.lp
   obtain ⟨_, _, hlen2', hw2', hcov2', hstat2', htl2_ge1', htl2_cv',
-      htc2_eq', hlow2', hmcov2', hcm2', hres2', hall_mrk⟩ :=
+      htc2_eq', hlow2', hmcov2', hcm2', hres2', hall_mrk, hlp2'⟩ :=
     ded_rsn_inv_step (extra := 1) (skip_var := p_bv >>> 1#32) hm6_2 (hs1.ext_rel.trans hext_r12)
-      hlen_l hw_l hstat_l (by rw [htl_l]; exact hs1.tl_ge)
+      hlen_l hw_l hlp_l hstat_l (by rw [htl_l]; exact hs1.tl_ge)
       (by rw [htl_l, hcv_l]; exact hs1.tl_cv) htc_eq_l
       (by rw [hte_l]; exact Nat.le_of_lt hidx_te) (Nat.le_of_lt hidx_cut) hlow_l hmcov_l hcm_l
       hres_l hh2_frm (by rw [hvs2_eq]) (by rw [hvs2_eq]) (by rw [hvs2_eq])
       (fun a ha => by rw [hvs2_eq]; cases a <;> first | rfl | exact absurd ha (by decide))
+      (by rw [hvs2_eq]) (by rw [hvs2_eq])
+      (by unfold arenaClauseRefs at hrefs2 ⊢; rw [hvs2_eq]; exact hrefs2)
+      (fun r hr => by rw [hvs2_eq]; exact ⟨(hcl2 r hr).2.1, (hcl2 r hr).2.2⟩)
       hlen2_d hw2 (by rw [hvs2_m, hvs2_ws1]; exact hcov2)
       (by rw [hh2_tl]; exact htl2_ge) (by rw [hh2_tl]; exact htl2_cv)
       (by rw [hh2_tc]; exact htc2_ge) (by rw [hvs2_m]; exact hmp)
@@ -977,11 +995,13 @@ public theorem ded_loop_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut id
       Nat.mod_eq_of_lt (by omega : h2.tmp_len.toNat - 1 + h2.tmp_cnt.toNat < 2 ^ 64)]
     omega
   have hh3_frm : DeduceHdrFrame h2 h3 := ⟨rfl, rfl⟩
+  have hlp3 : SparseWatchLargePairs0 h3 vs2 :=
+    SparseWatchLargePairs0.congr rfl rfl rfl rfl rfl rfl hlp2'
   have hs3_inv : DedStateInv F0 F_cur cut idx' hp h0 h3 ext0 ext2 vs0 vs2 :=
     ⟨hm6_2, hs1.ext_rel.trans hext_r12, ded_lengthsOk_with_res hlen2' _,
      deduceCutCoreInvW_with_hdr hw2' rfl rfl rfl rfl rfl rfl rfl,
      hcov2', hstat2'.trans ⟨hh3_frm, rfl, rfl, rfl, fun _ _ => rfl⟩,
-     htl2_ge1', htl2_cv', htc2_eq', hlow2', hmcov2', hcm2', hent_s2, hres_s3⟩
+     htl2_ge1', htl2_cv', htc2_eq', hlow2', hmcov2', hcm2', hent_s2, hres_s3, hlp3⟩
   refine ⟨hidx_cut, hpos_res, hs3_inv, fun hnb => ?_, fun l hl_ hne hp_ => ?_⟩
   · have hrefs_hl : arenaClauseRefs hl vs1.arena = arenaClauseRefs h1 vs1.arena := by
       unfold arenaClauseRefs; rw [hhl_eq]; rfl
@@ -1400,6 +1420,9 @@ public theorem ded_otfs_bin_call_wp {Γ : Env}
       OtfsBinHdrPres h h' → OtfsBinOk h' vs' →
       DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
       arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+      (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h' vs') →
+      (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
+        arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →
       (ok = true → h'.confl_type = 1#64 ∧ DeduceConflictOkCut F_cur idx_u h' vs') →
       (DedFocusMem hp h_ptr h' ext vs' ⋆ R) m' → Q (ok, ()) m') :
     Γ "kissat_binary_on_the_fly_strengthen" [i64, i32, i32] [.bool] (hp, cref, uip, ()) m Q X :=
@@ -1407,8 +1430,8 @@ public theorem ded_otfs_bin_call_wp {Γ : Env}
     array64 (hp - 2304#64) ext ⋆ ArrSet h (deduceArrs.filter (· ∉ otfsBinArrs)) vs ⋆ R,
     hok, hw, hcref, hng, huip_lt, hiu_cut, htrl_u, hrsn_u, hlvl_u, hent,
     dedFocusMem_carve_sub otfsBinArrs otfsBinArrs_sub_deduce otfsBinArrs_nodup hcfg hm,
-    fun ok h' arena' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 hm' =>
-      hk ok h' arena' wvec' wstk' wsort' m' h1 h2 h3 h4 h5
+    fun ok h' arena' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 h6 h7 hm' =>
+      hk ok h' arena' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 h6 h7
         (dedFocusMem_merge_sub otfsBinArrs otfsBinArrs_sub_deduce otfsBinArrs_nodup
           (hcfg.trans h1.cfg) h1.cfg (fun a _ hnot => by
             cases a <;> first | rfl | exact absurd (by decide : _ ∈ otfsBinArrs) hnot) hm')⟩
@@ -1420,6 +1443,7 @@ public theorem ded_otfs_large_call_wp {Γ : Env}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [.bool]} {X : XPost}
     (hok : OtfsLargeOk h vs) (hw : DeduceCutCoreInvW F0 F_cur cut h vs)
+    (hlp : SparseWatchLargePairs0 h vs)
     (hcref : cref.toNat ∈ arenaClauseRefs h vs.arena)
     (hng : arenaClauseGarb vs.arena cref.toNat = false)
     (huip_lt : uip.toNat < 2 * h.cur_vars.toNat) (hiu_cut : idx_u < cut)
@@ -1439,6 +1463,9 @@ public theorem ded_otfs_large_call_wp {Γ : Env}
       OtfsLargeHdrPres h h' → OtfsLargeOk h' vs' →
       DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
       arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+      SparseWatchLargePairs0 h' vs' →
+      (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
+        arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →
       (ok = true → cref.toNat ∈ arenaClauseRefs h' arena' ∧
         arenaClauseGarb arena' cref.toNat = false ∧
         ∀ l ∈ arenaClauseLits arena' cref.toNat,
@@ -1449,10 +1476,10 @@ public theorem ded_otfs_large_call_wp {Γ : Env}
     Γ "kissat_large_on_the_fly_strengthen" [i64, i32, i32] [.bool] (hp, cref, uip, ()) m Q X :=
   hLarge _ m Q X ⟨F0, F_cur, cut, idx_u, h, vs,
     array64 (hp - 2304#64) ext ⋆ ArrSet h (deduceArrs.filter (· ∉ otfsLargeArrs)) vs ⋆ R,
-    hok, hw, hcref, hng, huip_lt, hiu_cut, htrl_u, hrsn_u, hlvl_u, hent,
+    hok, hw, hlp, hcref, hng, huip_lt, hiu_cut, htrl_u, hrsn_u, hlvl_u, hent,
     dedFocusMem_carve_sub otfsLargeArrs otfsLargeArrs_sub_deduce otfsLargeArrs_nodup hcfg hm,
-    fun ok h' flags' arena' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 hm' =>
-      hk ok h' flags' arena' wvec' wstk' wsort' m' h1 h2 h3 h4 h5
+    fun ok h' flags' arena' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 h6 h7 hm' =>
+      hk ok h' flags' arena' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 h6 h7
         (dedFocusMem_merge_sub otfsLargeArrs otfsLargeArrs_sub_deduce otfsLargeArrs_nodup
           (hcfg.trans h1.cfg) h1.cfg (fun a _ hnot => by
             cases a <;> first | rfl | exact absurd (by decide : _ ∈ otfsLargeArrs) hnot) hm')⟩
@@ -1464,6 +1491,9 @@ public theorem ded_otfs_subsume_call_wp {Γ : Env}
     {h_ptr h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post []} {X : XPost}
     (hok : OtfsSubsumeOk h vs) (hw : DeduceCutCoreInvW F0 F_cur cut h vs)
+    (hlp : SparseWatchLargePairs0 h vs)
+    (hng_old : old_ctype = 2#64 → old_cref ≠ 0xFFFFFFFF#64 →
+      arenaClauseGarb vs.arena old_cref.toNat = false)
     (hpre : old_ctype = 2#64 → old_cref ≠ 0xFFFFFFFF#64 →
       old_cref.toNat ∈ arenaClauseRefs h vs.arena ∧
       (to_bin = false → new_confl.toNat ∈ arenaClauseRefs h vs.arena) ∧
@@ -1477,6 +1507,7 @@ public theorem ded_otfs_subsume_call_wp {Γ : Env}
       let h' := otfsSubsumeHdr h ag' nr' ni'
       let vs' := { vs with arena := arena' }
       OtfsSubsumeOk h' vs' → DeduceCutCoreInvW F0 F_cur cut h' vs' →
+      SparseWatchLargePairs0 h' vs' →
       arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
       (∀ r ∈ arenaClauseRefs h vs.arena,
         arenaClauseLits arena' r = arenaClauseLits vs.arena r ∧
@@ -1490,7 +1521,30 @@ public theorem ded_otfs_subsume_call_wp {Γ : Env}
     hok, hw, hpre,
     dedFocusMem_carve_sub otfsSubsumeArrs otfsSubsumeArrs_sub_deduce otfsSubsumeArrs_nodup hcfg hm,
     fun arena' ag' ni' nr' m' h1 h2 h3 h4 hm' =>
-      hk arena' ag' ni' nr' m' h1 h2 h3 h4
+      let h' := otfsSubsumeHdr h ag' nr' ni'
+      let vs' := { vs with arena := arena' }
+      have hlp' : SparseWatchLargePairs0 h' vs' :=
+        ded_sparseWatchLargePairs0_of_lits hlp hw h2
+          (Nat.le_trans hok.arena_len_le (Nat.le_of_eq hok.arena_len_arr.symm))
+          (Nat.le_trans h1.arena_len_le (Nat.le_of_eq h1.arena_len_arr.symm))
+          rfl rfl rfl rfl h3 fun r hr hng' => by
+            by_cases hcond : old_ctype = 2#64 ∧ r = old_cref.toNat
+            · rcases hcond with ⟨hct2, rfl⟩
+              have hwf := h2.arena.refs_wf old_cref.toNat (h3 ▸ hr)
+              have hcap := h1.arena_cap_lt; unfold dimacsBound at hcap
+              have hne : old_cref ≠ 0xFFFFFFFF#64 := fun heq => by
+                dsimp only [h', vs'] at hwf h1
+                have h42 : old_cref.toNat = 4294967295 :=
+                  heq ▸ (rfl : (0xFFFFFFFF#64 : BitVec 64).toNat = 4294967295)
+                have hlt : old_cref.toNat < (otfsSubsumeHdr h ag' nr' ni').arena_len.toNat := by
+                  have := hwf.2.1; have := hwf.2.2.1; omega
+                have := Nat.lt_of_lt_of_le hlt h1.arena_len_le
+                omega
+              exact ⟨hng_old hct2 hne, (h4 old_cref.toNat hr).1⟩
+            · refine ⟨?_, (h4 r hr).1⟩
+              rw [← (h4 r hr).2 (fun hct2 heq => hcond ⟨hct2, heq⟩)]
+              exact hng'
+      hk arena' ag' ni' nr' m' h1 h2 hlp' h3 h4
         (dedFocusMem_merge_sub otfsSubsumeArrs otfsSubsumeArrs_sub_deduce otfsSubsumeArrs_nodup
           hcfg rfl (fun a _ hnot => by
             cases a <;> first | rfl | exact absurd (by decide : _ ∈ otfsSubsumeArrs) hnot) hm')⟩

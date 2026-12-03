@@ -161,7 +161,8 @@ private theorem viv_top_of_hdr_ext {F0 : CNF Nat} {hp : BitVec 64} {h0 h h' : Fu
       frame_trail_mono := by rw [hcl]; exact hw.frame_trail_mono
       frame_trail_before_lt := by rw [hcl]; exact hw.frame_trail_before_lt
       reason_inv := by rw [hte, hcv, hal]; exact hw.reason_inv
-      reason_lit_mem := by rw [hte]; exact hw.reason_lit_mem }
+      reason_lit_mem := by rw [hte]; exact hw.reason_lit_mem
+      srch_ok := by rw [hal]; exact hw.srch_ok }
   { cfg := hinv.cfg.trans hcfg
     m6 := hm6'
     m6_rel := hrel'

@@ -150,6 +150,68 @@ public theorem probeMem_restore_flags {F : ProbeExtraFrame} {hp : BitVec 64}
 
 /-! ## 3. Shared Exit Helpers (`set_watermark(0)` + `return`) -/
 
+public theorem wp_probe_finish_ret20_hdr {Γ : Env} {F : ProbeExtraFrame}
+    (hSetWm : Γ.Has "kissat_set_watermark" (probeWmCallSpec [i64] [] F))
+    {F0 : CNF Nat} {hp kind val : BitVec 64}
+    {hpArg kindArg valArg retArg : Arg Val i64}
+    (hk8 : kind.toNat < 8)
+    {h0 h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost} (hQ : ProbePost F F0 hp h0 R Q)
+    (hm6 : M6Geom hp ext) (hcfg : h0.CfgEq h) (hb : ProbeHdrBounds h)
+    (hl : ArrLensOk h probeArrs vs) (hfl : h.fuel.toNat ≤ h0.fuel.toNat) (hunsat : F0.Unsat)
+    (hm : (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m)
+    (hhp : hpArg.val = hp) (hk : kindArg.val = kind) (hval : valArg.val = val)
+    (hret : retArg.val = 20#64)
+    {k : Tup Val [] → Expr Val Cont [i64]}
+    (hk_eq : k PUnit.unit = Expr.ret (retArg, PUnit.unit)) :
+    wp Γ Q X (Expr.call (as := [i64, i64, i64]) "kissat_set_watermark"
+      (hpArg, kindArg, valArg, PUnit.unit) k) m := by
+  refine wp_probe_setWm hSetWm hk8 hm6 hb hl hm hhp hk hval ?_
+  intro h' ext' vs' m' hm6' hv' hc' hb' hl' hfu' _ _ hm'
+  rw [hk_eq]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rw [hret]
+        exact hQ 20#64 h' ext' vs' m' hm6' (hc'.trans hcfg) hb' hl'
+          (Nat.le_trans (hfu' ▸ Nat.le_refl _) hfl) (Or.inr rfl)
+          (fun _ => hunsat) (fun hc => by cases hc) hm'
+
+public theorem wp_probe_finish_ret20_setProbing {Γ : Env} {F : ProbeExtraFrame}
+    (hSetWm : Γ.Has "kissat_set_watermark" (probeWmCallSpec [i64] [] F))
+    {F0 : CNF Nat} {hp kind val : BitVec 64}
+    {hpArg kindArg valArg retArg : Arg Val i64}
+    (hk8 : kind.toNat < 8)
+    {h0 h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost} (hQ : ProbePost F F0 hp h0 R Q)
+    (hm6 : M6Geom hp ext) (hcfg : h0.CfgEq h) (hb : ProbeHdrBounds h)
+    (hl : ArrLensOk h probeArrs vs) (hfl : h.fuel.toNat ≤ h0.fuel.toNat) (hunsat : F0.Unsat)
+    (hm : (ProbeMem hp (h.set_probing h0.probing) ext vs ⋆ F hp (h.set_probing h0.probing) ⋆ R) m)
+    (hhp : hpArg.val = hp) (hk : kindArg.val = kind) (hval : valArg.val = val)
+    (hret : retArg.val = 20#64)
+    {k : Tup Val [] → Expr Val Cont [i64]}
+    (hk_eq : k PUnit.unit = Expr.ret (retArg, PUnit.unit)) :
+    wp Γ Q X (Expr.call (as := [i64, i64, i64]) "kissat_set_watermark"
+      (hpArg, kindArg, valArg, PUnit.unit) k) m := by
+  have hb' : ProbeHdrBounds (h.set_probing h0.probing) :=
+    { dense :=
+        { max_vars_lt := hb.dense.max_vars_lt
+          arena_cap_lt := hb.dense.arena_cap_lt
+          wcap_lt := hb.dense.wcap_lt
+          cur_vars_le := hb.dense.cur_vars_le
+          arena_len_le := hb.dense.arena_len_le
+          wlen_le := hb.dense.wlen_le
+          trail_end_le := hb.dense.trail_end_le
+          propagated_le := hb.dense.propagated_le }
+      caps := ⟨hb.caps.delayed_cap_lt, hb.caps.scratch_cap_lt⟩
+      tmp_len_le := hb.tmp_len_le
+      min_clr_len_le := hb.min_clr_len_le
+      extend_cap_lt := hb.extend_cap_lt
+      red_cap_lt := hb.red_cap_lt
+      extend_len_le := hb.extend_len_le }
+  exact wp_probe_finish_ret20_hdr (h := h.set_probing h0.probing) hSetWm hk8 hQ hm6 hcfg hb'
+    (fun a ha => hl a ha) hfl hunsat hm hhp hk hval hret hk_eq
+
 public theorem wp_probe_finish_ret20_sp {Γ : Env} {F : ProbeExtraFrame}
     (hSetWm : Γ.Has "kissat_set_watermark" (probeWmCallSpec [i64] [] F))
     {F0 : CNF Nat} {hp kind val : BitVec 64}
@@ -164,16 +226,9 @@ public theorem wp_probe_finish_ret20_sp {Γ : Env} {F : ProbeExtraFrame}
     {k : Tup Val [] → Expr Val Cont [i64]}
     (hk_eq : k PUnit.unit = Expr.ret (retArg, PUnit.unit)) :
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) "kissat_set_watermark"
-      (hpArg, kindArg, valArg, PUnit.unit) k) m := by
-  refine wp_probe_setWm hSetWm hk8 hs.m6 hs.bounds hs.lens hm hhp hk hval ?_
-  intro h' ext' vs' m' hm6' hv' hc' hb' hl' hfu' _ hca' hm'
-  rw [hk_eq]
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        rw [hret]
-        exact probeSpState_ret20 hQ
-          (probeSpState_of_core hm6' hv' hc' hb' hl' hfu' hca' hs) hunsat hm'
+      (hpArg, kindArg, valArg, PUnit.unit) k) m :=
+  wp_probe_finish_ret20_hdr hSetWm hk8 hQ hs.m6 hs.cfg hs.bounds hs.lens hs.fuel hunsat hm
+    hhp hk hval hret hk_eq
 
 public theorem wp_probe_finish_ret20_dn {Γ : Env} {F : ProbeExtraFrame}
     (hSetWm : Γ.Has "kissat_set_watermark" (probeWmCallSpec [i64] [] F))
