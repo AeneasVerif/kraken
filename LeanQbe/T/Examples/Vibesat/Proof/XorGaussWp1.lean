@@ -131,7 +131,7 @@ public theorem vg_full_has_bin_step {Γ : Env} (hFn : Γ.Has "kissat_has_binary"
     unfold FullM6HdrMem at hm; exact sep_cast hm (by ac_rfl)
   exact wp_call_of_spec (as := [i64, i32, i32]) (bs := [Ty.bool]) _ k
     (hFn _ _ _ _ ⟨c, F0, F_cur, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ wasmMemBytes memBase wmem ⋆ R,
-      rfl, hInv.sparseW.1, hInv.sparseW.2.1, hm', hk⟩)
+      rfl, hInv.sparseW.1, ⟨s.core.oom, hInv.sparseW.2.1⟩, hm', hk⟩)
 
 public theorem vg_full_has_ternary_step {Γ : Env}
     (hFn : Γ.Has "kissat_has_ternary" fullHasTernarySpec)

@@ -174,11 +174,11 @@ theorem fullM6HdrInv_clear_unflushed {c : FullCfg} {F0 : CNF Nat} {ext : List (B
   have hw' : FullWitnessInv c F0 F_cur (HdrWordField.unflushed.set s 0#64).core :=
     ⟨hw.ext_sound, hw.inconsistent_sound,
       ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term, hw.arena.lits_lt, hw.arena.entails⟩,
-      hwt, hw.cur_level_le, hw.trail_lits_lt, hw.trail_vars_nodup, hw.vals_domain,
-      hw.vals_true_iff, hw.vals_false_iff, hw.lvl_le, hw.dec_earliest, hw.levels_inhabited,
-      hw.level0_sound, hw.trail_pos_inv, hw.level0_rsn_none, hw.frame_trail_lt,
-      hw.frame_trail_mono, hw.frame_trail_before_lt, hw.frame_dec_lt, hw.reason_inv,
-      hw.reason_lit_mem⟩
+      hwt, hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le, hw.trail_lits_lt,
+      hw.trail_vars_nodup, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff, hw.lvl_le,
+      hw.dec_earliest, hw.levels_inhabited, hw.level0_sound, hw.trail_pos_inv, hw.level0_rsn_none,
+      hw.frame_trail_lt, hw.frame_trail_mono, hw.frame_trail_before_lt, hw.frame_dec_lt,
+      hw.reason_inv, hw.reason_lit_mem⟩
   exact ⟨⟨hl, ⟨F_cur, hw'⟩⟩, hsp.2.1, hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2⟩
 
 /-! ## 2. Header Load / Store Stepping Helpers over `FullM6HdrMem` -/
@@ -287,7 +287,7 @@ theorem search_call_propagate {Γ : Env} {ret : List Ty}
   obtain ⟨F_cur, hw⟩ := hinv.sparse.1.witness
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   refine ⟨c, F0, F_cur, ext, s, R, rfl, hinv.cfgOk, hinv.extOk, hinv.sparse.lengths,
-    hw, hinv.sparse.2.2.2.2, hm, ?_⟩
+    hw, hinv.sparse.2.2.1, hinv.sparse.2.2.2.2, hm, ?_⟩
   intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
     wvec' arena' wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' s'
     hext' _ hlen' hw' hte_ext _ hperm hprobe_pr _ _ _ _ hfuel hr h0 h1 h2 _ hm'
@@ -328,8 +328,8 @@ theorem search_call_arena_sweep {Γ : Env} {ret : List Ty}
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   refine ⟨c, F0, F_cur, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl,
-    hinv.sparse.lengths, hw, hinv.sparse.2.2.1, hinv.sparse.2.2.2.2,
-    (fun hlt => absurd hlt (by omega)), hmf, ?_⟩
+    hinv.sparse.lengths, ⟨s.core.dense_mode, s.core.oom, fun _ => ⟨hinv.sparse.2.2.2.2, rfl⟩, hw⟩,
+    hinv.sparse.2.2.1, hinv.sparse.2.2.2.2, (fun hlt => absurd hlt (by omega)), hmf, ?_⟩
   intro r vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena'
     alen' wlen' wu' fred' ni' nr' nb' oom' sc' m' s'
     hlen' hr hex_len hws2 hll' hw' hnodup' h01 _ h1 h2 h3 hm'
