@@ -126,7 +126,7 @@ private theorem wp_parse_hdr_tail {Γ : Env}
                         Expr.jnz (Arg.var p_8.fst) (Expr.ret (Arg.imm (t := .bool) false, ()))
                           (Expr.let_
                             { sig := [i32, i32], code := OpCode.cmp .ugt i32 .bool rfl,
-                              args := (Arg.var p_7.snd.fst, Arg.imm 65536#32, ()) }
+                              args := (Arg.var p_7.snd.fst, Arg.imm 1048576#32, ()) }
                             fun p_9 =>
                             Expr.jnz (Arg.var p_9.fst)
                               (Expr.ret (Arg.imm (t := .bool) false, ()))
@@ -290,7 +290,7 @@ private theorem wp_parse_hdr_tail {Γ : Env}
     rw [hnO_eq] at hnz hle
     have hnz2 := of_decide_eq_false (show decide (nOut = 0#32) = false from hnz)
     have hle2 := of_decide_eq_false
-      (show decide ((65536#32).toNat < nOut.toNat) = false from hle)
+      (show decide ((1048576#32).toNat < nOut.toNat) = false from hle)
     unfold cecMaxOutNat; bv_omega
   let origLen := nPi + 1#32 + nGates
   let newCap := (origLen + 4#32 * nOut + 1#32) &&& 4294967294#32

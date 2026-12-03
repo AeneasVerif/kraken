@@ -19,8 +19,8 @@ open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Kissat.Ref
 
 /-- Tier-1 bounded Kitten solver refutation contract (`cec_cone_refute_kitten`). -/
-@[expose] public def cecConeRefuteKittenSpec : Spec [i64, i32, i32, i32, i32] [.bool] :=
-  fun (cxPtr, lhs, rhs, nCone, nv, ()) m Q _ =>
+@[expose] public def cecConeRefuteKittenSpec : Spec [i64, i32, i32, i32, i32, i64] [.bool] :=
+  fun (cxPtr, lhs, rhs, nCone, nv, _tickLim, ()) m Q _ =>
     ∃ (s : CecCtxState) (newW : List (BitVec 64)) (n2l l2n cone lits : List (BitVec 32))
       (R : Mem 64 → Prop),
       ConeAssignedInv s newW n2l l2n cone

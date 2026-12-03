@@ -52,7 +52,7 @@ public theorem cec_cone_refute_wp (Γ : Env)
     (hClear : Γ.Has "cec_clear_local" cecClearLocalSpec) :
     ∀ xs m Q X, cecConeRefuteSpec xs m Q X →
       Func.wp Γ cec_cone_refute_body xs m Q X := by
-  rintro ⟨cxPtr, lhs, rhs, nCone, ⟨⟩⟩ m Q X
+  rintro ⟨cxPtr, lhs, rhs, nCone, tickLim, ⟨⟩⟩ m Q X
     ⟨s, newW, n2l, l2n, cone, lits, dimBs, ng, R,
       hcx, haig, hclr, hl2n_len, hlits_len, hdim_cap, hdim_fit, hdim_len,
       hsubw_le, hbuf, hm, hQ⟩

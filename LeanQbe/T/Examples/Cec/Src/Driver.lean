@@ -41,8 +41,10 @@ extern cec_bool_u32 cec_next_u32(CecCtx *cx);
 extern cec_bool_u32 cec_hint_u32(CecCtx *cx);
 extern bool cec_strash_step(CecCtx *cx, u32 stop_node);
 extern bool cec_init_kitten(CecCtx *cx);
-extern bool cec_cone_refute(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone);
+extern bool cec_cone_refute(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone, u64 tick_lim);
 extern bool cec_check_equiv_sat(CecCtx *cx, u32 target, u32 ref_lit, u32 flags, u32 n_cone);
+extern bool cec_check_equiv_sim(CecCtx *cx, u32 target, u32 ref_lit, u32 flags,
+                                u32 n_cut, u32 n_cone);
 extern u32 cec_fold_miter_xor(CecCtx *cx);
 extern bool cec_check_output_sat(CecCtx *cx, u32 n_cone);
 
@@ -260,6 +262,17 @@ bool cec_exec_hint_op(CecCtx *cx) {
     if (!ok || n_cone != ((op_len - 16u) >> 2)) { return false; }
     return cec_check_equiv_sat(cx, target, ref_lit, flags, n_cone);
   }
+  if (tag == CEC_OP_EQUIV_SIM) {
+    if (op_len < 20u || ((op_len - 20u) & 3u) != 0u) { return false; }
+    u32 target = 0u; u32 ref_lit = 0u; u32 flags = 0u; u32 n_cut = 0u; u32 n_cone = 0u;
+    C0_TIE2(ok, target, cec_hint_u32(cx));  if (!ok) { return false; }
+    C0_TIE2(ok, ref_lit, cec_hint_u32(cx)); if (!ok) { return false; }
+    C0_TIE2(ok, flags, cec_hint_u32(cx));   if (!ok) { return false; }
+    C0_TIE2(ok, n_cut, cec_hint_u32(cx));   if (!ok) { return false; }
+    C0_TIE2(ok, n_cone, cec_hint_u32(cx));
+    if (!ok || (u64)n_cut + (u64)n_cone != (u64)((op_len - 20u) >> 2)) { return false; }
+    return cec_check_equiv_sim(cx, target, ref_lit, flags, n_cut, n_cone);
+  }
   if (tag == CEC_OP_OUTPUT_SAT) {
     if (op_len < 4u || ((op_len - 4u) & 3u) != 0u) { return false; }
     u32 n_cone = 0u;
@@ -284,7 +297,7 @@ bool cec_check_empty_hints(CecCtx *cx) {
     cone[i] = cx->n_pi + 1u + i;
     i = i + 1u;
   }
-  if (!cec_cone_refute(cx, acc, 0u, n_cone)) { return false; }
+  if (!cec_cone_refute(cx, acc, 0u, n_cone, CEC_K6_TICK_LIM)) { return false; }
   cx->out_ok = 1u;
   return true;
 }

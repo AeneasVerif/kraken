@@ -40,15 +40,20 @@ def cecOpEquivSat : Nat := 2
 def cecOpEquivArtCut : Nat := 3
 def cecOpOutputSat : Nat := 4
 def cecOpCexPi : Nat := 5
+def cecOpEquivSim : Nat := 6
 def cecNone : Nat := 0xFFFFFFFF
 def cecMaxNodes : Nat := 0x04000000
-def cecMaxOut : Nat := 65536
+def cecMaxOut : Nat := 1048576
 def cecDimacsBound : Nat := 268435456
 def cecKittenMinAvail : Nat := 524288
 def cecK6MaxV : Nat := 8192
 def cecK6TickLim : Nat := 16384
+def cecK6TickMax : Nat := 1048576
+def cecKittenQueryFuel : Nat := 1000000
+def cecKissatFuelOff : Nat := 168
 def cecKissatGlueUsedOff : Nat := 432
 def cecKissatScrCapOff : Nat := 928
+def cecSimMaxCut : Nat := 12
 def cecSatFuel : Nat := 100000000
 def cecAccept : BitVec 64 := 20#64
 def cecSat : BitVec 64 := 10#64
@@ -66,15 +71,20 @@ c0_header! "cec_internal.h" "
 #define CEC_OP_EQUIV_ART_CUT  3u
 #define CEC_OP_OUTPUT_SAT     4u
 #define CEC_OP_CEX_PI         5u
+#define CEC_OP_EQUIV_SIM      6u
 #define CEC_NONE              0xFFFFFFFFu
 #define CEC_MAX_NODES         0x04000000u
-#define CEC_MAX_OUT           65536u
+#define CEC_MAX_OUT           1048576u
 #define CEC_DIMACS_BOUND      268435456ULL
 #define CEC_KITTEN_MIN_AVAIL  524288ULL
 #define CEC_K6_MAX_V          8192u
 #define CEC_K6_TICK_LIM       16384ULL
+#define CEC_K6_TICK_MAX       1048576ULL
+#define CEC_KITTEN_QUERY_FUEL 1000000ULL
+#define CEC_KISSAT_FUEL_OFF   168ULL
 #define CEC_KISSAT_GLUE_USED_OFF 432ULL
 #define CEC_KISSAT_SCRCAP_OFF    928ULL
+#define CEC_SIM_MAX_CUT       12u
 #define CEC_SAT_FUEL          100000000ULL
 #define CEC_ACCEPT            20ULL
 #define CEC_SAT               10ULL

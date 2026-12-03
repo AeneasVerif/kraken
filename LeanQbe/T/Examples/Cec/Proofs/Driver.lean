@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_cone_refute
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_check_equiv_sat
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_fold_miter_xor
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_check_output_sat
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_check_equiv_sim
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_compute_layout
 import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_init_tables
@@ -46,20 +47,23 @@ open LeanQbe.T.Examples.Cec.Src.Driver
 open LeanQbe.T.Examples.Cec.Spec.Header
 open LeanQbe.T.Examples.Cec.Spec.AigStrash
 open LeanQbe.T.Examples.Cec.Spec.ConeSat
+open LeanQbe.T.Examples.Cec.Spec.ConeSim
 open LeanQbe.T.Examples.Cec.Spec.Driver
 
-/-- Extern dependency specification table (`9` rows) matching `Src.Driver` externs. -/
+/-- Extern dependency specification table (`10` rows) matching `Src.Driver` externs. -/
 @[expose] public def deps : List SpecEntry :=
   [ ⟨"cec_rd32", [i64], [i32], cecRd32Spec, true⟩
   , ⟨"cec_next_u32", [i64], [.bool, i32], cecNextU32Spec, true⟩
   , ⟨"cec_hint_u32", [i64], [.bool, i32], cecHintU32Spec, true⟩
   , ⟨"cec_strash_step", [i64, i32], [.bool], cecStrashStepSpec, true⟩
   , ⟨"cec_init_kitten", [i64], [.bool], cecInitKittenSpec, true⟩
-  , ⟨"cec_cone_refute", [i64, i32, i32, i32], [.bool], cecConeRefuteSpec, true⟩
+  , ⟨"cec_cone_refute", [i64, i32, i32, i32, i64], [.bool], cecConeRefuteSpec, true⟩
   , ⟨"cec_check_equiv_sat",
       [i64, i32, i32, i32, i32], [.bool], cecCheckEquivSatSpec, true⟩
   , ⟨"cec_fold_miter_xor", [i64], [i32], cecFoldMiterXorSpec, true⟩
-  , ⟨"cec_check_output_sat", [i64, i32], [.bool], cecCheckOutputSatSpec, true⟩ ]
+  , ⟨"cec_check_output_sat", [i64, i32], [.bool], cecCheckOutputSatSpec, true⟩
+  , ⟨"cec_check_equiv_sim",
+      [i64, i32, i32, i32, i32, i32], [.bool], cecCheckEquivSimSpec, true⟩ ]
 
 /-- Signature list of `Spec.Driver.specs` matches `Src.Driver.cec_driver_fns` 1-to-1. -/
 public theorem specs_sigs :
@@ -91,6 +95,8 @@ public theorem cert :
   have hFold := dep_has "cec_fold_miter_xor" cecFoldMiterXorSpec hDeps (by simp [deps]) (by xfree)
   have hOutSat :=
     dep_has "cec_check_output_sat" cecCheckOutputSatSpec hDeps (by simp [deps]) (by xfree)
+  have hEqSim :=
+    dep_has "cec_check_equiv_sim" cecCheckEquivSimSpec hDeps (by simp [deps]) (by xfree)
   have hLay :=
     own_has "cec_compute_layout" cecComputeLayoutSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
   have hTab :=
@@ -120,7 +126,7 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩, cec_parse_problem_wp Γ hNext hLay hTab hGates hOuts⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_eval_orig_cex_wp Γ hRd32⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_check_cex_pi_wp Γ hHint hEval⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_exec_hint_op_wp Γ hHint hStrash hEqSat hOutSat hCex⟩,
+    ⟨⟨rfl, rfl, rfl⟩, cec_exec_hint_op_wp Γ hHint hStrash hEqSat hEqSim hOutSat hCex⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_check_empty_hints_wp Γ hStrash hFold hRefute⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_init_ctx_wp Γ hHint hParse hKitten⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_run_ctx_wp Γ hExec hEmpty⟩,

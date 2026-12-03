@@ -200,6 +200,7 @@ def execCeh2Op (prob : CecProb) (satUnsat : SatOracle) (art : CutArtOracle)
       if checkCexAssign prob.orig prob.outs ρ then
         some { st with cexFound := true }
       else none
+    | .equivSim _ _ _ _ _ => none
 
 /-- Execute a list of decoded `CEH2` records sequentially, stopping early if `cexFound`. -/
 def execCeh2Ops (prob : CecProb) (satUnsat : SatOracle) (art : CutArtOracle)
@@ -354,11 +355,11 @@ theorem parseCecProb_wf {bs : List UInt8} {p : CecProb} (hp : parseCecProb bs = 
             have hop := parseOutPairs_prop bs ((hdr.getD 2 0).toNat + 1 + (hdr.getD 3 0).toNat)
               (hdr.getD 4 0).toNat pos1 [] outs pos2 (fun _ h => by cases h) ho
             have hcm : cecMaxNodes = 0x04000000 := rfl
-            have hco : cecMaxOut = 65536 := rfl
+            have hco : cecMaxOut = 1048576 := rfl
             have hbd1 : (hdr.getD 2 0).toNat + 1 + (hdr.getD 3 0).toNat < 0x04000000 := by
               rw [← hcm]; exact hhdr.1.1.2
             have hbd2 : 1 ≤ (hdr.getD 4 0).toNat := hhdr.1.2
-            have hbd3 : (hdr.getD 4 0).toNat ≤ 65536 := by rw [← hco]; exact hhdr.2
+            have hbd3 : (hdr.getD 4 0).toNat ≤ 1048576 := by rw [← hco]; exact hhdr.2
             refine ⟨fun i hi => hgwf.2 i hi, ?_, ?_, ?_, ?_⟩
             · change (hdr.getD 2 0).toNat + 1 + gates.size < cecMaxNodes
               rw [hgwf.1, hcm]; exact hbd1
@@ -681,6 +682,7 @@ private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
           fun ht => by simp [houtF] at ht, fun ht => by simp [houtF] at ht,
           fun _ => ⟨assignOfPiBits prob.orig.A piBits, checkCexAssign_sound hcex⟩⟩
       · simp at hop
+    | equivSim _ _ _ _ _ => simp at hop
 
 private theorem execCeh2Ops_ok {prob : CecProb} (hp : ProbWf prob)
     {satUnsat : SatOracle} (hsat : SatOracleSound satUnsat)
@@ -716,7 +718,7 @@ private theorem cecCheckEmptyHints_sound {prob : CecProb} (hp : ProbWf prob)
   have hi := initCecState_ok hp
   have horig_bd := hp.orig_bd
   have hcm : cecMaxNodes = 0x04000000 := rfl
-  have hco : cecMaxOut = 65536 := rfl
+  have hco : cecMaxOut = 1048576 := rfl
   let st0 := initCecState prob
   let origLen := prob.orig.A + 1 + prob.orig.nodes.size
   have hr := strashRange_ok origLen (Nat.le_refl _) horig_bd st0.newAig st0.subst st0.cur
@@ -869,6 +871,7 @@ private theorem execCeh2Op_cex_sound {prob : CecProb} {satUnsat : SatOracle} {ar
         subst hop
         exact fun _ => ⟨assignOfPiBits prob.orig.A piBits, checkCexAssign_sound hc⟩
       · simp at hop
+    | equivSim _ _ _ _ _ => simp at hop
 
 private theorem execCeh2Ops_cex_sound {prob : CecProb} {satUnsat : SatOracle} {art : CutArtOracle}
     (ops : List Ceh2Op) (st st' : CecState)

@@ -9,11 +9,13 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Cec.Src.Header
 public import LeanQbe.T.Examples.Cec.Src.AigStrash
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
+public import LeanQbe.T.Examples.Cec.Src.ConeSim
 public import LeanQbe.T.Examples.Cec.Src.Driver
 import LeanQbe.T.Examples.Cec.Src.HeaderElab
 meta import LeanQbe.T.Examples.Cec.Src.Header
 meta import LeanQbe.T.Examples.Cec.Src.AigStrash
 meta import LeanQbe.T.Examples.Cec.Src.ConeSat
+meta import LeanQbe.T.Examples.Cec.Src.ConeSim
 meta import LeanQbe.T.Examples.Cec.Src.Driver
 meta import LeanQbe.T.Examples.Cec.Src.HeaderElab
 
@@ -37,13 +39,14 @@ open LeanQbe.T.Examples.Cec.Src
 open LeanQbe.T.Examples.Cec.Src.Header
 open LeanQbe.T.Examples.Cec.Src.AigStrash
 open LeanQbe.T.Examples.Cec.Src.ConeSat
+open LeanQbe.T.Examples.Cec.Src.ConeSim
 open LeanQbe.T.Examples.Cec.Src.Driver
 
 @[expose] public section
 
-/-- Ordered `35` functions of the CEC v2 C0 core (`callees-first`). -/
+/-- Ordered `39` functions of the CEC v2 C0 core (`callees-first`). -/
 def cecCoreFns : List Fn :=
-  cec_hdr_fns ++ cec_strash_fns ++ cec_cone_fns ++ cec_driver_fns
+  cec_hdr_fns ++ cec_strash_fns ++ cec_cone_fns ++ cec_sim_fns ++ cec_driver_fns
 
 /-- Exact `12` external callees resolved against `Bitblast.Src` and `Kissat.Src`. -/
 def cecCoreExterns : List Extern :=
@@ -68,8 +71,8 @@ def cecCoreModule : Module where
 
 end
 
-#guard cecCoreModule.fns.length == 35
-#guard (cecCoreModule.fns.map Fn.name).eraseDups.length == 35
+#guard cecCoreModule.fns.length == 39
+#guard (cecCoreModule.fns.map Fn.name).eraseDups.length == 39
 #guard cecCoreModule.checkAcyclic == true
 #guard cecCoreModule.exits.isEmpty
 #guard cecCoreModule.fns.all (fun f => f.as.length <= 6)
@@ -78,10 +81,11 @@ public section
 
 theorem cecCoreFns_wf : ∀ f ∈ cecCoreFns, Fn.Wf f := by
   intro f hf
-  simp only [cecCoreFns, cec_hdr_fns, cec_strash_fns, cec_cone_fns, cec_driver_fns,
+  simp only [cecCoreFns, cec_hdr_fns, cec_strash_fns, cec_cone_fns, cec_sim_fns, cec_driver_fns,
     List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with (((rfl | rfl | rfl | rfl | rfl | rfl) | (rfl | rfl | rfl | rfl)) |
+  rcases hf with ((((rfl | rfl | rfl | rfl | rfl | rfl) | (rfl | rfl | rfl | rfl)) |
     (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)) |
+    (rfl | rfl | rfl | rfl)) |
     (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
   · exact cec_rd32_wf
   · exact cec_rd32_at_wf
@@ -106,6 +110,10 @@ theorem cecCoreFns_wf : ∀ f ∈ cecCoreFns, Fn.Wf f := by
   · exact cec_check_equiv_sat_wf
   · exact cec_fold_miter_xor_wf
   · exact cec_check_output_sat_wf
+  · exact cec_sim_cut_word_wf
+  · exact cec_sim_map_cut_cone_wf
+  · exact cec_sim_chunk_wf
+  · exact cec_check_equiv_sim_wf
   · exact cec_compute_layout_wf
   · exact cec_init_tables_wf
   · exact cec_parse_gates_wf
@@ -127,7 +135,7 @@ theorem cecCoreModule_wf : ∀ f ∈ cecCoreModule.fns, Fn.Wf f :=
 
 theorem cecCoreModule_namesNodup : cecCoreModule.namesNodup := by
   simp only [Module.namesNodup, Module.names, cecCoreModule, cecCoreFns,
-    cec_hdr_fns, cec_strash_fns, cec_cone_fns, cec_driver_fns]
+    cec_hdr_fns, cec_strash_fns, cec_cone_fns, cec_sim_fns, cec_driver_fns]
   decide
 
 end
