@@ -783,5 +783,121 @@ class TestModsysFirewalls(unittest.TestCase):
         self.assertEqual(rc, 0)
 
 
+class TestHintsFirewall(unittest.TestCase):
+    """Covers `H1` hints-firewall isolation (`Build/*`, `Vibesat/Link/*`, `MainCert*`, `Claims/*`)."""
+
+    def test_repo_hints_firewall_is_clean(self) -> None:
+        groups = cf.run_audit(REPO_ROOT)
+        by_id = {g.leak_id: g for g in groups}
+        self.assertIn("H1", by_id)
+        h1 = by_id["H1"]
+        self.assertFalse(h1.report_only)
+        self.assertEqual(h1.violations, [], f"unexpected H1 violations: {h1.violations}")
+        scoped = set(h1.files)
+        for expected in (
+            "LeanQbe/T/MainCertCore.lean",
+            "LeanQbe/T/MainCertMeta.lean",
+            "LeanQbe/T/MainCertElab.lean",
+            "LeanQbe/T/MainCertFlatElab.lean",
+            "LeanQbe/T/MainCertScc.lean",
+            "LeanQbe/T/MainCertSeg.lean",
+            "LeanQbe/T/MainCertSegElab.lean",
+            "LeanQbe/T/MainCertSegStaged.lean",
+            "LeanQbe/T/MainCertFlat.lean",
+            "LeanQbe/T/MainCertProof.lean",
+            "LeanQbe/T/MainCertSlices.lean",
+            "LeanQbe/T/Examples/Kissat/Build/Amd64/Analyze.lean",
+            "LeanQbe/T/Examples/Vibesat/Link/Amd64.lean",
+            "LeanQbe/Claims/Core/Bitblast.lean",
+            "LeanQbe/Claims/X64/Vibesat.lean",
+        ):
+            self.assertIn(expected, scoped)
+
+    def test_hints_firewall_gf_shrink_only_and_self_pruning(self) -> None:
+        expected_gf = {
+            "LeanQbe/Claims/Arm64/AsmV2.lean",
+            "LeanQbe/Claims/Arm64/Compiler.lean",
+            "LeanQbe/Claims/Arm64/Kernels.lean",
+            "LeanQbe/Claims/Arm64/KissatPlain.lean",
+            "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
+            "LeanQbe/Claims/Arm64/Lrat.lean",
+            "LeanQbe/Claims/Arm64/WasmSfi.lean",
+            "LeanQbe/Claims/X64/AsmV2.lean",
+            "LeanQbe/Claims/X64/Compiler.lean",
+            "LeanQbe/Claims/X64/Kernels.lean",
+            "LeanQbe/Claims/X64/KissatPlain.lean",
+            "LeanQbe/Claims/X64/LcnfRuntime.lean",
+            "LeanQbe/Claims/X64/Lrat.lean",
+            "LeanQbe/Claims/X64/WasmSfi.lean",
+        }
+        self.assertEqual(set(cf.H1_CLAIMS_GF), expected_gf)
+        cache: dict[Path, list[cf.ImportStmt]] = {}
+        all_files = cf._discover_modsys_files(REPO_ROOT)
+        for rel in sorted(cf.H1_CLAIMS_GF):
+            self.assertTrue((REPO_ROOT / rel).is_file(), f"missing H1_CLAIMS_GF file: {rel}")
+            _, raw_viols = cf.check_h1_hints_firewall(
+                REPO_ROOT, all_files, cache, scoped_files=[rel], gf_claims=frozenset()
+            )
+            self.assertTrue(
+                raw_viols,
+                f"migrated legacy Claims module {rel} should be pruned from H1_CLAIMS_GF",
+            )
+
+    def test_hints_firewall_catches_direct_and_transitive_leaks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            wf("LeanQbe/T/Live.lean", "module\n")
+            wf("LeanQbe/T/Spill.lean", "module\npublic import LeanQbe.T.Live\n")
+            wf("LeanQbe/T/Main.lean", "module\n")
+            wf("LeanQbe/T/MainHints.lean", "module\npublic import LeanQbe.T.Spill\n")
+            wf("LeanQbe/T/Helper.lean", "module\nimport LeanQbe.T.MainHints\n")
+            wf("LeanQbe/T/MainCertCore.lean", "module\npublic import LeanQbe.T.Main\n")
+            wf(
+                "LeanQbe/T/Examples/Kissat/Build/Amd64/Clean.lean",
+                "module\nimport LeanQbe.T.MainCertCore\n",
+            )
+            wf(
+                "LeanQbe/T/Examples/Kissat/Build/Amd64/Dirty.lean",
+                "module\nimport LeanQbe.T.Helper\n",
+            )
+            wf("LeanQbe/T/MainCertElab.lean", "module\nmeta import LeanQbe.T.MainHints\n")
+            wf(
+                "LeanQbe/T/Examples/Vibesat/Link/Amd64.lean",
+                "module\nimport LeanQbe.T.Spill\n",
+            )
+            wf(
+                "LeanQbe/Claims/X64/NewBad.lean",
+                "module\nmeta import LeanQbe.T.MainHints\n",
+            )
+
+            groups = cf.run_audit(root, modsys_report_only=True)
+            h1 = {g.leak_id: g for g in groups}["H1"]
+            self.assertFalse(h1.report_only)
+            hit_files = {v.file: v for v in h1.violations}
+            self.assertNotIn("LeanQbe/T/MainCertCore.lean", hit_files)
+            self.assertNotIn("LeanQbe/T/Examples/Kissat/Build/Amd64/Clean.lean", hit_files)
+            self.assertEqual(
+                set(hit_files),
+                {
+                    "LeanQbe/Claims/X64/NewBad.lean",
+                    "LeanQbe/T/Examples/Kissat/Build/Amd64/Dirty.lean",
+                    "LeanQbe/T/Examples/Vibesat/Link/Amd64.lean",
+                    "LeanQbe/T/MainCertElab.lean",
+                },
+            )
+            self.assertIn(
+                "LeanQbe.T.Helper -> LeanQbe.T.MainHints -> LeanQbe.T.Spill",
+                hit_files["LeanQbe/T/Examples/Kissat/Build/Amd64/Dirty.lean"].detail,
+            )
+            self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

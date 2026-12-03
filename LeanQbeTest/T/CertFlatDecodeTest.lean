@@ -13,6 +13,7 @@ meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainCertFlatDecode
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.MainHints
 
 /-!
 # `.olean` `TFlatFn` Decoder & `(compile := false)` Cert Elaboration Test (`CertFlatDecodeTest`)

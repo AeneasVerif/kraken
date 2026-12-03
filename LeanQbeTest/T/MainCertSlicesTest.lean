@@ -19,6 +19,7 @@ import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
+meta import LeanQbe.T.MainHints
 
 /-!
 # Additive Slice-List Certificate & Kissat ABI Common Tests (`MainCertSlicesTest`)

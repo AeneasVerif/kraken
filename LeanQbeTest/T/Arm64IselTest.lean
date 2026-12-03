@@ -7,11 +7,13 @@ import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Main
 import LeanQbe.T.Examples.Bignum
 import Kraken.AArch64.Parser
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.Frame
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.Bignum
 meta import LeanQbe.T.Legal
+meta import LeanQbe.T.MainHints
 
 /-!
 # AArch64 Scalar `GprIsa` + `GprTarget` Test & Witness Suite

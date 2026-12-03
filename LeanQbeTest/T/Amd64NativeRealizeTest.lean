@@ -13,6 +13,7 @@ meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.AsmV2.NativeBridge
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.MainLinkFixtures
+meta import LeanQbe.T.MainHints
 
 /-!
 # End-to-End Tests for `Amd64.Native.realize` (`Amd64NativeRealizeTest`)

@@ -12,6 +12,7 @@ meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.ScalarTarg
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.MainHints
 
 /-!
 # Verification Suite for Scalar x64 Target Firewall (`x64ScalarTarget`)

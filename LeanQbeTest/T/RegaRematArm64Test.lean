@@ -8,6 +8,7 @@ import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Spill
 meta import Lean
 meta import LeanQbe.T.MainCertElab
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Targ

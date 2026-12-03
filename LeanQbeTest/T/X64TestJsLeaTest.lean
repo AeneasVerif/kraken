@@ -6,11 +6,13 @@ import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbe.T.MainFlatLemmas
+import LeanQbe.T.MainHints
 meta import Lean
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.MainHints
 
 /-!
 # x64 Sign-Bit `test %r, %r; js/jns` & Constant-Multiply `lea` Regression Tests (`X64TestJsLeaTest`)

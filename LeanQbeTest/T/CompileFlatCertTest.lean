@@ -12,6 +12,7 @@ meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.MainHints
 
 /-!
 # SysV x64 Flat vs Legacy Certificate Parity Test (`CompileFlatCertTest`)

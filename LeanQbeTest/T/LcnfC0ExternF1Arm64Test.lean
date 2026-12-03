@@ -7,6 +7,7 @@ meta import Lean
 import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.LeanLCNF.Lower
+meta import LeanQbe.T.MainHints
 
 /-!
 # Shard `F1` Arm64 `LinkedCert.weakenNoExit` Test (`LcnfC0ExternF1Arm64Test`)

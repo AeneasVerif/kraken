@@ -8,6 +8,7 @@ meta import Lean
 import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.MainHints
 
 /-!
 # SysV x64 Compiler Coverage Ops/SIMD & Parity Test (`CompilerCoverageX64OpsTest`)

@@ -12,6 +12,7 @@ import LeanQbe.T.MainCertFlatElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Arisca.Build.Flat
+meta import LeanQbe.T.MainHints
 
 /-!
 # Exported Stack-Bound Prefix Table for `ariscaModule` (SysV x86-64)

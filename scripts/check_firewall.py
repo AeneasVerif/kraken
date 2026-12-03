@@ -336,6 +336,46 @@ M5_KRAKEN_READONLY_ALLOWLIST: dict[str, frozenset[str]] = {
         }
     ),
 }
+H1_CORE_FORBIDDEN_MODS: frozenset[str] = frozenset(
+    {
+        "LeanQbe.T.Live",
+        "LeanQbe.T.LiveW62",
+        "LeanQbe.T.Spill",
+        "LeanQbe.T.SpillP4",
+    }
+)
+H1_BRIDGE_FORBIDDEN_MODS: frozenset[str] = frozenset(
+    {
+        "LeanQbe.T.MainHints",
+        "LeanQbe.T.MainSplice",
+    }
+)
+H1_SCOPE_RE = re.compile(
+    r"^(?:LeanQbe/(?:.*/)?Build/.*\.lean"
+    r"|LeanQbe/T/Examples/Vibesat/Link(?:/.*)?\.lean"
+    r"|LeanQbe/T/MainCert[^/]*\.lean"
+    r"|LeanQbe/Claims/.*\.lean)$"
+)
+# Exact 14 legacy live-hint Claims modules audited at PR-1/PR-2; shrink-only and
+# guarded by a self-pruning unit test until migrated onto precomputed Build/* oracles.
+H1_CLAIMS_GF: frozenset[str] = frozenset(
+    {
+        "LeanQbe/Claims/Arm64/AsmV2.lean",
+        "LeanQbe/Claims/Arm64/Compiler.lean",
+        "LeanQbe/Claims/Arm64/Kernels.lean",
+        "LeanQbe/Claims/Arm64/KissatPlain.lean",
+        "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
+        "LeanQbe/Claims/Arm64/Lrat.lean",
+        "LeanQbe/Claims/Arm64/WasmSfi.lean",
+        "LeanQbe/Claims/X64/AsmV2.lean",
+        "LeanQbe/Claims/X64/Compiler.lean",
+        "LeanQbe/Claims/X64/Kernels.lean",
+        "LeanQbe/Claims/X64/KissatPlain.lean",
+        "LeanQbe/Claims/X64/LcnfRuntime.lean",
+        "LeanQbe/Claims/X64/Lrat.lean",
+        "LeanQbe/Claims/X64/WasmSfi.lean",
+    }
+)
 
 
 @dataclass
@@ -1614,6 +1654,109 @@ def check_m6_hub_and_leaf_tests(
     return violations
 
 
+def _reverse_bfs_reach(
+    targets: AbstractSet[str],
+    rev_adj: Mapping[str, list[str]],
+) -> dict[str, tuple[int, str | None, str]]:
+    """Compute shortest `(hops, next_hop, sink)` from each module reaching `targets`."""
+    dist: dict[str, tuple[int, str | None, str]] = {
+        t: (0, None, t) for t in sorted(targets)
+    }
+    queue: collections.deque[str] = collections.deque(sorted(targets))
+    while queue:
+        cur = queue.popleft()
+        hops, _, sink = dist[cur]
+        for caller in rev_adj.get(cur, ()):
+            if caller not in dist:
+                dist[caller] = (hops + 1, cur, sink)
+                queue.append(caller)
+    return dist
+
+
+def _shortest_chain_from_imps(
+    imps: list[ImportStmt],
+    dist: Mapping[str, tuple[int, str | None, str]],
+) -> tuple[ImportStmt, str, list[str]] | None:
+    """Return `(first_imp, sink, chain)` minimizing hop count to `dist`, breaking ties by line."""
+    best: tuple[int, int, ImportStmt, str] | None = None
+    for imp in imps:
+        hit = dist.get(imp.module)
+        if hit is None:
+            continue
+        cand = (hit[0], imp.line, imp, hit[2])
+        if best is None or (cand[0], cand[1]) < (best[0], best[1]):
+            best = cand
+    if best is None:
+        return None
+    _, _, first_imp, sink = best
+    chain: list[str] = [first_imp.module]
+    nxt = dist[first_imp.module][1]
+    while nxt is not None:
+        chain.append(nxt)
+        nxt = dist[nxt][1]
+    return first_imp, sink, chain
+
+
+def check_h1_hints_firewall(
+    root: Path,
+    all_files: list[str],
+    cache: dict[Path, list[ImportStmt]],
+    *,
+    scoped_files: list[str] | None = None,
+    gf_claims: AbstractSet[str] | None = None,
+) -> tuple[list[str], list[Violation]]:
+    """H1: Ban `{Build/*, Vibesat/Link/*, MainCert*, Claims/*}` transitive paths to Live/Spill."""
+    eff_gf = H1_CLAIMS_GF if gf_claims is None else gf_claims
+    graph_files = (
+        all_files
+        if scoped_files is None
+        else sorted(set(all_files) | set(_discover_modsys_files(root, ("LeanQbe",))))
+    )
+    scoped = sorted(
+        rel
+        for rel in (all_files if scoped_files is None else scoped_files)
+        if H1_SCOPE_RE.match(rel)
+    )
+    rev_adj: dict[str, list[str]] = collections.defaultdict(list)
+    imps_by_rel: dict[str, list[ImportStmt]] = {}
+    for rel in graph_files:
+        mod = rel_path_to_mod(Path(rel))
+        imps = _load_imports(root / rel, cache)
+        imps_by_rel[rel] = imps
+        for imp in imps:
+            rev_adj[imp.module].append(mod)
+
+    core_dist = _reverse_bfs_reach(H1_CORE_FORBIDDEN_MODS, rev_adj)
+    bridge_dist = _reverse_bfs_reach(H1_BRIDGE_FORBIDDEN_MODS, rev_adj)
+    violations: list[Violation] = []
+    for rel in scoped:
+        if rel in eff_gf:
+            continue
+        imps = imps_by_rel.get(rel)
+        if imps is None:
+            imps = _load_imports(root / rel, cache)
+        hit = _shortest_chain_from_imps(imps, core_dist) or _shortest_chain_from_imps(
+            imps, bridge_dist
+        )
+        if hit is None:
+            continue
+        first_imp, sink, chain = hit
+        violations.append(
+            Violation(
+                leak_id="H1",
+                file=rel,
+                line=first_imp.line,
+                module=sink,
+                kind="h1-hints-firewall-leak",
+                detail=(
+                    f"transitive path to `{sink}` (via `{' -> '.join(chain)}`; "
+                    "keep live hints behind `MainHints`)"
+                ),
+            )
+        )
+    return scoped, violations
+
+
 def run_audit(
     root: Path,
     require_isa: bool = False,
@@ -1624,6 +1767,7 @@ def run_audit(
     modsys_report_only: bool = False,
     m5_allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
     ref_gf_theorems: Mapping[str, AbstractSet[str]] | None = None,
+    hints_gf_claims: AbstractSet[str] | None = None,
 ) -> list[LeakGroupReport]:
     """Run firewall checks (`L1-L5`, optional `D1-D2`, `P-Ref`, `P-Spec`, `M1-M6`) against `root`."""
     cache: dict[Path, list[ImportStmt]] = {}
@@ -1752,6 +1896,19 @@ def run_audit(
             )
         )
     all_modsys_files = _discover_modsys_files(root)
+    h1_files, h1_viols = check_h1_hints_firewall(
+        root, all_modsys_files, cache, gf_claims=hints_gf_claims
+    )
+    h1_report = LeakGroupReport(
+        leak_id="H1",
+        label=(
+            "Hints firewall (`Build/*`, `Vibesat/Link/*`, `MainCert*`, `Claims/*` -> "
+            "`Live`/`Spill`)"
+        ),
+        files=h1_files,
+        violations=h1_viols,
+        report_only=False,
+    )
     m5_report = LeakGroupReport(
         leak_id="M5",
         label="Repo-wide strict `import all` ban (`LeanQbe*` & `LeanQbe*Test`)",
@@ -1768,6 +1925,7 @@ def run_audit(
         m_ro = modsys_report_only
         reports.extend(
             [
+                h1_report,
                 LeakGroupReport(
                     leak_id="M1",
                     label="Executable-root zero-proof `metaTransTrace` firewall",
@@ -1807,7 +1965,7 @@ def run_audit(
             ]
         )
     else:
-        reports.append(m5_report)
+        reports.extend([h1_report, m5_report])
     return reports
 
 

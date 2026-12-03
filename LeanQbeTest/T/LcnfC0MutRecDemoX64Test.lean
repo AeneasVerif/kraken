@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Amd64.LcnfC0MutRecDemoCertX64
 meta import Lean
 meta import LeanQbe.T.MainCertScc
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
@@ -65,12 +66,12 @@ example : boxNat 80 = 161#64 := rfl
     [⟨mutRecDemoRoseFn, 40, 272⟩, ⟨mutRecDemoForestFn, 40, 272⟩]
   let badEntry : List BudgetFn :=
     [⟨mutRecDemoRoseFn, 48, 264⟩, ⟨mutRecDemoForestFn, 48, 264⟩]
-  if (evalLinkedBudgetSccChunks x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
-      rtC0CoreAllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
+  if (evalLinkedBudgetSccChunks x64Target.toIsa x64LegalTarget (Spill.hints x64Target.toIsa)
+      x64Target.frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
       mutRecDemoExportBounds).toOption.isSome then
     throwError "expected maxFrame=40 < 48 rejection on x64 for mutual SCC"
-  if (evalLinkedBudgetSccChunks x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
-      rtC0CoreAllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
+  if (evalLinkedBudgetSccChunks x64Target.toIsa x64LegalTarget (Spill.hints x64Target.toIsa)
+      x64Target.frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
       mutRecDemoExportBounds).toOption.isSome then
     throwError "expected minEntry=264 < 272 rejection on x64 for mutual SCC"
 

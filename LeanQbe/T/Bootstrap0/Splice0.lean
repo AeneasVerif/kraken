@@ -298,14 +298,14 @@ elab "splice_lcnf_tflat! " modId:ident lcModT:term : command => do
     (Lean.mkConst outNm) (Lean.mkConst rawNm)
 
 /-- Compiled `meta` helper evaluating per-function compiled directive counts `(name, dirs)`. -/
-def evalModuleDirCounts (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+def evalModuleDirCounts (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (fs : List Fn) : Except String (List (Sym × Nat)) := do
   let rec go (acc : List (SigEntry × Nat)) :
       List Fn → Except String (List (Sym × Nat))
     | [] => .ok []
     | f :: rest => do
-      let (_, code, b, sig) ← evalOneFn I lt raBytes exits nX maxBound acc f
+      let (_, code, b, sig) ← evalOneFn I lt hintsOf raBytes exits nX maxBound acc f
       let tl ← go ((sig, b) :: acc) rest
       .ok ((f.name, code.length) :: tl)
   go ext0 fs
@@ -328,11 +328,12 @@ elab "eval_dir_stats! " statsId:ident targT:term:arg ltT:term:arg modT:term:arg
     let exitsE ← Term.elabTerm exitsT (some listSymTy)
     Term.synthesizeSyntheticMVarsNoPostponing
     let isaE := mkApp (Lean.mkConst ``LeanQbe.T.Target.toIsa) (← instantiateMVars targE)
+    let hintsE ← elabSpillHintsFn isaE
     let frameE ← mkAppM ``LeanQbe.T.Isa.frame #[isaE]
     let raE ← mkAppM ``LeanQbe.T.FrameIsa.raBytes #[frameE]
     let fnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (← instantiateMVars modE)
     let callE ← instantiateMVars <| mkAppN (Lean.mkConst ``evalModuleDirCounts)
-      #[isaE, ← instantiateMVars ltE, raE, ← instantiateMVars ext0E,
+      #[isaE, ← instantiateMVars ltE, hintsE, raE, ← instantiateMVars ext0E,
         ← instantiateMVars exitsE, mkNatLit 64, mkNatLit 2048, fnsE]
     let pairTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero])
       (Lean.mkConst ``LeanQbe.T.Sym) (Lean.mkConst ``Nat)

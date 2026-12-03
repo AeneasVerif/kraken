@@ -20,12 +20,14 @@ import LeanQbe.T.WPLemmas
 meta import Lean
 import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Targ
 meta import Kraken.AArch64.Print
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbe.T.MainHints
 
 /-!
 # AAPCS64 Arm64 `ZeroPeel` Widening / Unrolling Parity & Execution (`ZeroPeelWidenArm64Test`)

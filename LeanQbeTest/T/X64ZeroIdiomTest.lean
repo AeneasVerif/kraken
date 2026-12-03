@@ -7,12 +7,14 @@ import LeanQbe.T.RegaLemmasZero
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbe.T.MainFlatLemmas
+import LeanQbe.T.MainHints
 meta import Lean
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Amd64.IselZeroLemmas
 meta import LeanQbe.T.RegaLemmasZero
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.MainHints
 
 /-!
 # x64 `xorl %rd, %rd` Zero-Idiom & Flag-Liveness Gate Tests (`X64ZeroIdiomTest`)

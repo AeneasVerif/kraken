@@ -8,6 +8,7 @@ import LeanQbe.T.Driver
 import LeanQbe.T.Examples.LitmusProgs
 import LeanQbe.T.Notation
 import Kraken.X64.PrintATT
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.DebugAsm
 meta import LeanQbe.T.Amd64.Frame
 meta import LeanQbe.T.Amd64.PrintATTAlign
@@ -15,6 +16,7 @@ meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.LitmusProgs
 meta import Kraken.X64.PrintATT
+meta import LeanQbe.T.MainHints
 
 /-!
 # X64 Debug Assembly & CFI Unit Checks

@@ -2,9 +2,11 @@ module
 
 public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.Main
+public import LeanQbe.T.MainHints
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertProof
 meta import LeanQbe.T.Main
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainLinkScc
 
 /-!

@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
 meta import Lean
 meta import LeanQbe.T.MainCertScc
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
@@ -54,12 +55,12 @@ example : boxNat 60 = 121#64 := rfl
   let rtSigs := rtC0CoreMod.fns.map Fn.sig
   let badFrame : List BudgetFn := [⟨recDemoListSumFn, 24, 256⟩]
   let badEntry : List BudgetFn := [⟨recDemoListSumFn, 32, 248⟩]
-  if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget armTarget.frame.raBytes
-      rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 768 0
+  if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget (Spill.hints armTarget.toIsa)
+      armTarget.frame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 768 0
       [(recDemoListSumName, 768)]).toOption.isSome then
     throwError "expected maxFrame=24 < 32 rejection on arm64"
-  if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget armTarget.frame.raBytes
-      rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 768 0
+  if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget (Spill.hints armTarget.toIsa)
+      armTarget.frame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 768 0
       [(recDemoListSumName, 768)]).toOption.isSome then
     throwError "expected minEntry=248 < 256 rejection on arm64"
 

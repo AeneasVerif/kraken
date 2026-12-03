@@ -13,6 +13,7 @@ meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 meta import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 meta import Kraken.AArch64.Syntax
+meta import LeanQbe.T.MainHints
 
 /-!
 # AAPCS64 AArch64 Closed Linked Certificate for `FactLoop` (`LcnfC0LoopDemoCertArm64`)

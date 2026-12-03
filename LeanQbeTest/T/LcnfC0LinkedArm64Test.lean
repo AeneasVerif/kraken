@@ -14,6 +14,7 @@ meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0Demo
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.MainHints
 
 /-!
 # End-to-End AAPCS64 AArch64 Linked Certificate & Execution Suite (`demoNatStrLinkedMod`)

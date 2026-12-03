@@ -12,6 +12,7 @@ meta import LeanQbe.T.Amd64.KissatPlainBounds
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0FfiPilot
 meta import LeanQbe.T.LeanLCNF.LcnfC0FfiPilotProof2
+meta import LeanQbe.T.MainHints
 
 /-!
 # Shard `F3` SysV x86-64 Linked Certificate & Machine `Eventually` Witnesses

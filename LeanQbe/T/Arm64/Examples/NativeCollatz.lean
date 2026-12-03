@@ -12,6 +12,7 @@ meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Native.ExecConfig
+meta import LeanQbe.T.MainHints
 
 /-!
 # Closed AArch64 Realization of `Collatz` (`LeanQbe.T.Arm64.Examples.NativeCollatz`)

@@ -8,6 +8,7 @@ meta import Lean
 import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.MainHints
 
 /-!
 # AAPCS64 Arm64 Compiler Coverage Ops & Parity Test (`CompilerCoverageArm64OpsTest`)

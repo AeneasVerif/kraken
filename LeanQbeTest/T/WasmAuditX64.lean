@@ -5,6 +5,7 @@ import LeanQbeTest.T.WasmCertKit
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.MainCertElab
 meta import LeanQbeTest.T.WasmAuditSpec
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import Kraken.X64.Syntax
 

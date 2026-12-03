@@ -8,6 +8,7 @@ public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FlatLemmas
 public meta import Lean
 public meta import LeanQbe.T.MainCertElab
+public meta import LeanQbe.T.MainHints
 public meta import LeanQbe.T.Arm64.Targ
 public meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public meta import LeanQbe.T.Native.ExecConfig

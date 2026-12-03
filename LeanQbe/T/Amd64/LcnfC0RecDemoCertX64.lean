@@ -10,6 +10,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
+meta import LeanQbe.T.MainHints
 
 /-!
 # SysV x86-64 `compile_linked_budget_scc!` Certificate for `RecDemo.listSum`

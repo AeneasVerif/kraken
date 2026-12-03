@@ -14,6 +14,7 @@ meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
 meta import LeanQbeTest.T.Common.Fixtures
+meta import LeanQbe.T.MainHints
 
 /-!
 # End-to-End Test of `Arm64.Native.realize` (`Arm64NativeRealizeTest`)

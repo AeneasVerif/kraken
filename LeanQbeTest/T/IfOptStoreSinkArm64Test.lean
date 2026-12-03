@@ -6,12 +6,14 @@ import LeanQbe.T.PassFlatKit
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Arm64.Targ
 import Kraken.AArch64.Print
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.OptFlatCfg
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Arm64.Targ
 meta import Kraken.AArch64.Print
+meta import LeanQbe.T.MainHints
 
 /-!
 # Arm64 Codegen Verification for Store-Sinking RMW Diamond (`IfOptStoreSinkArm64Test`)

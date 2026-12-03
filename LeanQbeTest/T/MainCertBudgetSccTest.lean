@@ -9,6 +9,8 @@ import LeanQbeTest.T.MainCertSccFixtures
 meta import LeanQbeTest.T.MainCertSccFixtures
 meta import Lean
 meta import LeanQbe.T.MainCertScc
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.MainSplice
 meta import LeanQbe.T.FlatLemmas
 meta import LeanQbeTest.T.RegaLitmusTarget
 
@@ -354,12 +356,12 @@ theorem minEntryIsoCert_ext32_bound : minEntryIsoCert.bound "ext32" = 32 := by r
   [⟨fnF, 16, 16⟩, ⟨fnG, 72, 72⟩, ⟨fnH, 16, 16⟩]
   (match cycHints with | [_, h1, h2, h3, _] => [h1, h2, h3] | _ => [])).toOption.isNone
 #guard (evalLinkedBudgetSccChunks litmusTarget.toIsa LegalTarget.aarch64
-  litmusTarget.frame.raBytes [] [] [] 0
+  (Spill.hints litmusTarget.toIsa) litmusTarget.frame.raBytes [] [] [] 0
   [⟨fnF, 16, 16⟩, ⟨fnG, 72, 72⟩, ⟨fnH, 16, 16⟩] 2 256 0).toOption.isNone
 
 -- Fails closed if `fnSibA` (`16 + 32 = 48`) is given `minEntry = 40 < 48` below `ext32`.
 #guard (evalLinkedBudgetSccChunks litmusTarget.toIsa LegalTarget.aarch64
-  litmusTarget.frame.raBytes [] [] [] 0
+  (Spill.hints litmusTarget.toIsa) litmusTarget.frame.raBytes [] [] [] 0
   [⟨fnInc1B, 8, 8⟩, ⟨fnExt32, 32, 32⟩, ⟨fnSibA, 16, 40⟩, ⟨fnSibB, 16, 16⟩]
   2 256 0).toOption.isNone
 

@@ -15,6 +15,7 @@ meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.KissatPlainBounds
 meta import LeanQbe.T.Examples.Bitblast.Build.Flat
+meta import LeanQbe.T.MainHints
 
 /-!
 # Bitblast AAPCS64 Arm64 Certificate Slice 0/6 (`[0, 11)`)

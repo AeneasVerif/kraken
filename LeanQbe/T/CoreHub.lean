@@ -202,6 +202,7 @@ public import LeanQbe.T.MainCertSegStaged
 public import LeanQbe.T.MainCertSlices
 public import LeanQbe.T.MainFlat
 public import LeanQbe.T.MainFlatLemmas
+public import LeanQbe.T.MainHints
 public import LeanQbe.T.MainInline
 public import LeanQbe.T.MainLateInline
 public import LeanQbe.T.MainLemmas

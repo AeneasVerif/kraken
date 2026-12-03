@@ -4,10 +4,12 @@ import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Main
 import LeanQbe.T.Spill
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
+meta import LeanQbe.T.MainHints
 
 /-!
 # Spill-Hints High-Pressure Multi-Local Regression & Determinism Tests (`Spill.hints`)

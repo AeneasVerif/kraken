@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Driver
 import LeanQbe.T.Notation
 import Kraken.X64.PrintATT
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Amd64.DebugAsm
 meta import LeanQbe.T.Amd64.Targ
@@ -20,6 +21,7 @@ meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Notation
 meta import Kraken.X64.PrintATT
+meta import LeanQbe.T.MainHints
 
 /-!
 # x86-64 Entry & Loop-Header Alignment Printer Tests (`PrintATTAlignX64Test`)

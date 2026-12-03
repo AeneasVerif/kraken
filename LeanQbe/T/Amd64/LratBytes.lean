@@ -7,6 +7,7 @@ meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Examples.LratBytes
+meta import LeanQbe.T.MainHints
 
 /-!
 # Untrusted-bytes LRAT proof checker (`lratBytesFns`) on SysV x64

@@ -6,6 +6,7 @@ public import LeanQbe.T.MainCertElab
 meta import LeanQbe.Claims.Core.WasmSfi
 meta import LeanQbe.T.Arm64.TargLemmas
 meta import Kraken.AArch64.Syntax
+meta import LeanQbe.T.MainHints
 
 /-!
 # AAPCS64 AArch64 Closed WebAssembly SFI Memory Safety (`LeanQbe/Claims/Arm64/WasmSfi.lean`)

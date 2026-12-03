@@ -16,6 +16,7 @@ import LeanQbe.T.MainCertFlatElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.SegCertToy.SrcFull
+meta import LeanQbe.T.MainHints
 
 /-!
 # Gate G1 AAPCS64 Arm64 End-to-End Soundness & Legacy Parity (`SegCertToyTestArm64`)

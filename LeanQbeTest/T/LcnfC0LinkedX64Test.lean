@@ -14,6 +14,7 @@ meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0Demo
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.MainHints
 
 /-!
 # End-to-End SysV x86-64 Linked Certificate & Execution Suite (`demoNatStrLinkedMod`)

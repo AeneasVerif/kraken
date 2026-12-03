@@ -20,12 +20,14 @@ import LeanQbe.T.WPLemmas
 meta import Lean
 import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbe.T.MainHints
 
 /-!
 # `u32` IV & Multi-Store `ZeroPeel` Widening / Unrolling Regression Tests (`ZeroPeelWidenTest`)

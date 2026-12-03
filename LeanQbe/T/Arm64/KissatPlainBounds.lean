@@ -7,6 +7,7 @@ meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbe.T.MainHints
 
 set_option autoImplicit false
 

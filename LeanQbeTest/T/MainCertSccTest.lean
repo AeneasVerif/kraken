@@ -6,10 +6,12 @@ import LeanQbe.T.Notation
 import LeanQbe.T.Logic.Rules
 import LeanQbeTest.T.MainTest
 import LeanQbeTest.T.MainCertSccFixtures
+import LeanQbe.T.MainHints
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.FlatLemmas
 meta import LeanQbeTest.T.RegaLitmusTarget
+meta import LeanQbe.T.MainHints
 
 /-!
 # Mixed `LinkedCertScc` Smoke, Composition, & Axiom Audit Tests (`MainCertSccTest`)

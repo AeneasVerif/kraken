@@ -10,6 +10,7 @@ import LeanQbe.T.Notation
 import LeanQbe.T.SimplifyGroupPlan
 import LeanQbe.T.Opt
 import LeanQbe.T.Spill
+import LeanQbe.T.MainHints
 meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainCertFlatElab
@@ -21,6 +22,7 @@ meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.SimplifyGroupPlan
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Spill
+meta import LeanQbe.T.MainHints
 
 /-!
 # P0 Backend Performance Pack — SysV x64 Regression & Parity Tests

@@ -14,6 +14,7 @@ meta import Lean
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
+meta import LeanQbe.T.MainHints
 
 /-!
 # Certified Inlined Compilation Bridge Tests on SysV x64 (`MainCertInline`)

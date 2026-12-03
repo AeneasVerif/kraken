@@ -15,6 +15,7 @@ meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Examples.Bitblast.Build.Flat
 meta import LeanQbeTest.T.BitblastCertX64S2
+meta import LeanQbe.T.MainHints
 
 /-!
 # Bitblast SysV x86-64 Certificate Slice 3/6 (`[33, 44)`)

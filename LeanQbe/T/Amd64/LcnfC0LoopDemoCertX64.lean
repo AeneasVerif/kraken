@@ -13,6 +13,7 @@ meta import LeanQbe.T.Amd64.LcnfC0FullCertX64
 meta import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 meta import Kraken.X64.Syntax
+meta import LeanQbe.T.MainHints
 
 /-!
 # SysV x86-64 Closed Linked Certificate for `FactLoop` (`LcnfC0LoopDemoCertX64`)

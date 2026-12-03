@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainFlat
+public import LeanQbe.T.MainHints
 
 /-!
 # Subsystem-Aligned Build Oracle Serializer (`SegCertOracleCommon`)

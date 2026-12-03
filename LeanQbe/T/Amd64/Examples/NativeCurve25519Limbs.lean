@@ -12,6 +12,7 @@ meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Native.Curve25519Limbs
 meta import LeanQbe.T.Native.ExecConfig
+meta import LeanQbe.T.MainHints
 
 /-!
 # Closed x86-64 Realization of Curve25519 Limb Kernels (`NativeCurve25519Limbs`)

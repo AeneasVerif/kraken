@@ -12,6 +12,7 @@ meta import Lean
 import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
+meta import LeanQbe.T.MainHints
 
 /-!
 # Pruned-`ext` (`N4`) & 2-Level Balanced `MainCertSlices` Tree (`N6`) Tests

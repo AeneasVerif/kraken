@@ -10,6 +10,7 @@ import LeanQbeTest.T.XcapBridgeTest
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
+meta import LeanQbe.T.MainHints
 import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.XcapBridgeTest

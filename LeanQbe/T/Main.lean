@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.Opt
 public import LeanQbe.T.Legal
-public import LeanQbe.T.Spill
 public import LeanQbe.T.Rega
 public import LeanQbe.T.Module
 
@@ -15,12 +14,10 @@ architecture crate or earlier untyped-IR module:
 * `Fn.earlyOpt` / `Fn.lateOpt` / `Fn.mid`: `earlyOpt → Legal lt → lateOpt` staged mid-end lowering.
 * `Expr.extAux` / `Fn.ext`: PHOAS traversal collecting `(calleeSym, as, bs)` triples and exit
   symbols matching `Rega.lowerExpr` (ignoring dead `.jnz (.imm b)` branches).
-* `Fn.computeHints`: untrusted heuristic entry point calling `Spill.hints` (for meta/CLI hint
-  splicing ONLY — never invoked by `compileFn`, `compile`, or `compileModule`).
 * `compileFn`, `compile`, `calleesBound`, `checkAndBound`, `compileModule`: verified backend
-  driver taking pre-computed literal `I.Hints` and checking callee bounds by legalized
-  `SigEntry` (`Sym × List Ty × List Ty`) via `SigEntry.beq`, exit permissions, and 64-bit
-  stack-frame overflow.
+  driver taking pre-computed literal `I.Hints` (e.g. from `LeanQbe.T.MainHints`) and checking
+  callee bounds by legalized `SigEntry` (`Sym × List Ty × List Ty`) via `SigEntry.beq`, exit
+  permissions, and 64-bit stack-frame overflow.
 * `fnNameOk`, `stringsNodup`, `checkCompileResult`, `checkCompileResultWithLabels`,
   `extractCode`, `extractBounds`: single-pass kernel-reducible validity checkers and extractors.
 -/
@@ -31,7 +28,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T
 
-/-! ## Mid-end pipeline and external hint computation -/
+/-! ## Mid-end pipeline -/
 
 /-- Run legacy source-level PHOAS optimizations (`copy`, `gvn`, `fold`, `dce`) on a typed
 function. -/
@@ -80,11 +77,6 @@ def Fn.midFromEarly (lt : LegalTarget) (ef : Fn) : Fn :=
 materializing each stage boundary via `Fn.renorm`. -/
 def Fn.mid (lt : LegalTarget) (f : Fn) : Fn :=
   Fn.midFromEarly lt f.earlyOpt
-
-/-- Compute register-allocation / spill hints for `f.mid lt`. For meta/CLI hint splicing ONLY;
-never invoked inside `compileFn`, `compile`, or `compileModule`. -/
-def Fn.computeHints (I : Isa) (lt : LegalTarget) (f : Fn) : I.Hints :=
-  Spill.hints I (f.mid lt)
 
 /-! ## PHOAS `Rega.Ext` collection -/
 

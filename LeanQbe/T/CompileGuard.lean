@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Spill
 public import LeanQbe.T.Inline
 
 /-!

@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Bignum
 import LeanQbe.T.Examples.ChaCha
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Notation
+import LeanQbe.T.MainHints
 meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainCertFlatElab
@@ -23,6 +24,7 @@ meta import LeanQbe.T.Examples.Bignum
 meta import LeanQbe.T.Examples.ChaCha
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.MainHints
 
 /-!
 # P0 Backend Performance Pack — AAPCS64 Arm64 Regression & Parity Tests

@@ -8,6 +8,7 @@ meta import Lean
 import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
+meta import LeanQbe.T.MainHints
 
 /-!
 # Auto-Computed Prefix Bounds (`eval_prefix_ext!`) Test on AAPCS64 Arm64

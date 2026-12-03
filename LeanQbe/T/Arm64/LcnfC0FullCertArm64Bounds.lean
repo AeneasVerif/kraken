@@ -8,6 +8,7 @@ import LeanQbe.T.MainCertFlatElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
+meta import LeanQbe.T.MainHints
 
 /-!
 # Exported Stack-Bound Prefix Table for `rtC0CoreMod` (AAPCS64 Arm64)

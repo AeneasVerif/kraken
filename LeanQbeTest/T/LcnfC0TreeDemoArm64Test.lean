@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
 meta import Lean
 meta import LeanQbe.T.MainCertScc
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
@@ -62,12 +63,12 @@ example : boxNat 4 = 9#64 := rfl
   for (nm, fn) in [(treeDemoSumName, treeDemoSumFn), (treeDemoSizeName, treeDemoSizeFn)] do
     let badFrame : List BudgetFn := [⟨fn, 40, 272⟩]
     let badEntry : List BudgetFn := [⟨fn, 48, 264⟩]
-    if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget armTarget.frame.raBytes
-        rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
+    if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget (Spill.hints armTarget.toIsa)
+        armTarget.frame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
         [(nm, 1040)]).toOption.isSome then
       throwError "expected maxFrame=40 < 48 rejection on arm64 for {nm}"
-    if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget armTarget.frame.raBytes
-        rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
+    if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget (Spill.hints armTarget.toIsa)
+        armTarget.frame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
         [(nm, 1040)]).toOption.isSome then
       throwError "expected minEntry=264 < 272 rejection on arm64 for {nm}"
 

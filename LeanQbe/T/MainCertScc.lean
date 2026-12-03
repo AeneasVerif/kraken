@@ -12,7 +12,6 @@ public meta import Lean
 public meta import LeanQbe.T.MainCertMeta
 public meta import LeanQbe.T.MainCertFlatElab
 public meta import LeanQbe.T.LinkBudgetCore
-public meta import LeanQbe.T.MainSplice
 public meta import LeanQbe.T.Scc
 
 /-!
@@ -742,7 +741,7 @@ private def evalSccItemsFromList (I : Isa) (raBytes : Nat)
               (sccCh :: out1)
   walk (allItems.length * 2 + 4) 0 extSigs0 ext0 ext0 0 0 [] allItems []
 
-private def evalSccItemsCore (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+private def evalSccItemsCore (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (extSigs0 : List SigEntry) (exits : List Sym) (nX : Nat)
     (bfs : List BudgetFn) (chunkSize maxBound maxDirs : Nat) (exportBounds : List (Sym × Nat))
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
@@ -750,7 +749,7 @@ private def evalSccItemsCore (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   if bfs.isEmpty then
     pure (evalSccEmpty I ext0)
   else
-    let allItems ← spawnLowerItems I lt bfs (fun b => b.toFn)
+    let allItems ← spawnLowerItems I lt hintsOf bfs (fun b => b.toFn)
         fun nm h c mf ext b =>
       let cals := b.toFn.callees
       SccItem.mk nm b.toFn.sig mf.sig h c ext cals (b.toFn.checkCallsOk cals exits)
@@ -758,24 +757,25 @@ private def evalSccItemsCore (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     evalSccItemsFromList I raBytes ext0 extSigs0 exits nX chunkSize maxBound maxDirs
       exportBounds allItems
 
-def evalLinkedBudgetSccChunks (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+def evalLinkedBudgetSccChunks (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (extSigs0 : List SigEntry) (exits : List Sym) (nX : Nat)
     (bfs : List BudgetFn) (chunkSize maxBound maxDirs : Nat) (exportBounds : List (Sym × Nat) := [])
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     Except String EvalSccModuleData :=
-  evalSccItemsCore I lt raBytes ext0 extSigs0 exits nX bfs chunkSize maxBound maxDirs exportBounds
+  evalSccItemsCore I lt hintsOf raBytes ext0 extSigs0 exits nX bfs chunkSize maxBound maxDirs
+    exportBounds
 
 /-- Flat `TFlatFn` meta evaluator mirroring `evalLinkedBudgetSccChunks` via `MainFlat`. -/
-def evalLinkedBudgetSccChunksFlat (I : Isa) (lt : LegalTarget) (raBytes : Nat)
-    (ext0 : List (SigEntry × Nat)) (extSigs0 : List SigEntry) (exits : List Sym) (nX : Nat)
-    (chunkSize maxBound maxDirs : Nat) (exportBounds : List (Sym × Nat))
+def evalLinkedBudgetSccChunksFlat (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
+    (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (extSigs0 : List SigEntry)
+    (exits : List Sym) (nX chunkSize maxBound maxDirs : Nat) (exportBounds : List (Sym × Nat))
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
     (items : List (TFlatFn × Nat × Nat)) :
     Except String EvalSccModuleData := do
   if items.isEmpty then
     pure (evalSccEmpty I ext0)
   else
-    let allItems ← spawnLowerFlatItems I lt items (·.1)
+    let allItems ← spawnLowerFlatItems I lt hintsOf items (·.1)
         fun nm h c mf ext it =>
       let (tf, maxFrame, minEntry) := it
       let cals := (tflatCalleesAux tf.body []).reverse
@@ -829,6 +829,7 @@ def elabAndEvalSccChunks (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
   let b ← elabCertBase targT layoutT ltT clT {
     maxBT? := opts.maxBT?, extT? := opts.extT?, exitsT? := opts.exitsT?, nXT? := opts.nXT?,
     maxDirsT? := opts.maxDirsT?, compileT? := opts.compileT?, compileExtT? := opts.compileExtT? }
+  let hintsE ← elabSpillHintsFn b.isaE
   let tys := mkCertTypes
   let bModE ← Term.elabTerm modT (some (Lean.mkConst ``LeanQbe.T.BudgetModule))
   let modE := mkApp (Lean.mkConst ``LeanQbe.T.BudgetModule.toModule) bModE
@@ -855,8 +856,9 @@ def elabAndEvalSccChunks (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
         let runnerTy := Lean.mkForall `_ .default listFlatItemTy outTy
         let callE ← instantiateMVars <|
           mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedBudgetSccChunksFlat)
-            #[b.isaE, b.ltE, b.raE, b.ext0E, extSigsE, b.exitsE, b.nXE, mkNatLit chunkSize,
-              b.maxBE, b.maxDirsE, exportBoundsE, b.toExprHintsInst, b.toExprDirInst]
+            #[b.isaE, b.ltE, hintsE, b.raE, b.ext0E, extSigsE, b.exitsE, b.nXE,
+              mkNatLit chunkSize, b.maxBE, b.maxDirsE, exportBoundsE,
+              b.toExprHintsInst, b.toExprDirInst]
         let runner ← unsafe evalExpr
           (List (TFlatFn × Nat × Nat) → Except String EvalSccModuleData) runnerTy callE
         pure (runner flatItems, some (flatBfsListE, bfsEqProof, flatFnsListE, fnsEqProof))
@@ -865,8 +867,9 @@ def elabAndEvalSccChunks (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
           TFlatFn/denoteFunc BudgetModule slice (decodeFlatBudgetSliceExpr returned none)"
     else
       let callE ← instantiateMVars <| mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedBudgetSccChunks)
-        #[b.isaE, b.ltE, b.raE, b.ext0E, extSigsE, b.exitsE, b.nXE, bfsBaseE, mkNatLit chunkSize,
-          b.maxBE, b.maxDirsE, exportBoundsE, b.toExprHintsInst, b.toExprDirInst]
+        #[b.isaE, b.ltE, hintsE, b.raE, b.ext0E, extSigsE, b.exitsE, b.nXE, bfsBaseE,
+          mkNatLit chunkSize, b.maxBE, b.maxDirsE, exportBoundsE,
+          b.toExprHintsInst, b.toExprDirInst]
       pure (← unsafe evalExpr (Except String EvalSccModuleData) outTy callE, none)
   match evalRes with
   | .error e => throwError "compile_linked_budget_scc!: {e}"

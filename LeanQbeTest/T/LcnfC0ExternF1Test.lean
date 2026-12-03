@@ -14,6 +14,7 @@ meta import LeanQbe.T.LeanLCNF.C0ExternElab
 meta import LeanQbe.T.Bootstrap0.Splice0
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
+meta import LeanQbe.T.MainHints
 
 /-!
 # Shard `F1` Verification Tests (`LinkedCert.weakenNoExit` Amd64 & `C0Extern`)

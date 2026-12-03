@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.MainLemmas
 public import LeanQbe.T.MainCertProof
+public import LeanQbe.T.MainHints
 public import LeanQbe.T.Spill
 
 /-!

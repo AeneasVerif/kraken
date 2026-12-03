@@ -3,7 +3,6 @@ module
 public meta import Lean
 public meta import LeanQbe.T.Main
 public meta import LeanQbe.T.MainCertFlatDecode
-public meta import LeanQbe.T.MainSplice
 
 /-!
 # Sealed Pure-Executable Meta Helpers for Certificate Elaborators (`MainCertMeta`)
@@ -23,8 +22,35 @@ meta section
 
 open Lean Elab Command Meta
 
+instance : Lean.ToExpr Empty where
+  toTypeExpr := Lean.mkConst ``Empty
+  toExpr e := e.elim
 
-open Lean Elab Command Meta
+instance : Lean.ToExpr Fmt where
+  toTypeExpr := mkConst ``LeanQbe.T.Fmt
+  toExpr
+    | .h => mkConst ``LeanQbe.T.Fmt.h
+    | .s => mkConst ``LeanQbe.T.Fmt.s
+    | .d => mkConst ``LeanQbe.T.Fmt.d
+    | .q => mkConst ``LeanQbe.T.Fmt.q
+
+partial def tyToExpr : Ty → Lean.Expr
+  | .bool => mkConst ``LeanQbe.T.Ty.bool
+  | .bits n => mkApp (mkConst ``LeanQbe.T.Ty.bits) (mkNatLit n)
+  | .float f => mkApp (mkConst ``LeanQbe.T.Ty.float) (Lean.toExpr f)
+  | .pair a b => mkApp2 (mkConst ``LeanQbe.T.Ty.pair) (tyToExpr a) (tyToExpr b)
+
+instance : Lean.ToExpr Ty where
+  toTypeExpr := mkConst ``LeanQbe.T.Ty
+  toExpr := tyToExpr
+
+/-- Resolve `LeanQbe.T.spillHintsFn I : Fn → I.Hints` dynamically from the meta environment so
+`MainCertMeta` stays `Spill`/`Live`-free for precomputed-oracle cert builds. -/
+def elabSpillHintsFn (isaE : Lean.Expr) : MetaM Lean.Expr := do
+  let spillHintsNm := `LeanQbe.T.spillHintsFn
+  unless (← getEnv).contains spillHintsNm do
+    throwError "live hints: add meta import LeanQbe.T.MainHints"
+  return mkApp (Lean.mkConst spillHintsNm) isaE
 
 /-- Meta-evaluated literal expressions for a single compiled chunk. -/
 structure EvalChunkData where
@@ -47,14 +73,14 @@ structure EvalModuleData where
 private def matFn (fn : Fn) : Fn := ⟨fn.name, fn.as, fn.rs, denoteFunc (reifyFunc fn.body)⟩
 
 /-- Independent per-function meta prepass (`earlyOpt → supportsSource → legal → lateOpt →
-`Spill.hints` → `mf.ext`), safe to evaluate across worker tasks before sequential linking. -/
-def evalOneFnStage1 (I : Isa) (lt : LegalTarget) (f : Fn) :
+`hintsOf` → `mf.ext`), safe to evaluate across worker tasks before sequential linking. -/
+def evalOneFnStage1 (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (f : Fn) :
     Except String (Sym × I.Hints × Fn × Rega.Ext) :=
   let ef := matFn f.earlyOpt
   if !ef.body.supportsSource lt then .error s!"{f.name}: unsupported source op for target"
-  else let mf := Fn.midFromEarly lt ef; .ok (f.name, Spill.hints I mf, mf, mf.ext)
+  else let mf := Fn.midFromEarly lt ef; .ok (f.name, hintsOf mf, mf, mf.ext)
 
-/-- Sequential callee stack-bound check over pre-evaluated `Spill.hints` and `Rega.Ext`. -/
+/-- Sequential callee stack-bound check over pre-evaluated hints and `Rega.Ext`. -/
 def evalOneFnBoundCheck (I : Isa) (raBytes : Nat) (exits : List Sym) (nX maxBound : Nat)
     (acc : List (SigEntry × Nat)) (name : Sym) (h : I.Hints) (ext : Rega.Ext) :
     Except String Nat :=
@@ -65,16 +91,16 @@ def evalOneFnBoundCheck (I : Isa) (raBytes : Nat) (exits : List Sym) (nX maxBoun
   | none => .error s!"{name}: unknown callee, undeclared exit, or stack overflow"
 
 /-- Bound-only stage-1 prepass (drops `Fn` body immediately so tasks retain no ASTs). -/
-def evalOneFnBoundStage1 (I : Isa) (lt : LegalTarget) (f : Fn) :
+def evalOneFnBoundStage1 (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (f : Fn) :
     Except String (Sym × I.Hints × Rega.Ext × SigEntry) :=
-  match evalOneFnStage1 I lt f with
+  match evalOneFnStage1 I lt hintsOf f with
   | .error e => .error e | .ok (nm, h, mf, ext) => .ok (nm, h, ext, mf.sig)
 
 /-- Single-function fused meta pass matching `compileModule` without repeating `earlyOpt`/`mid`. -/
-def evalOneFn (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+def evalOneFn (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
     (exits : List Sym) (nX maxBound : Nat) (acc : List (SigEntry × Nat)) (f : Fn) :
     Except String (I.Hints × List I.Directive × Nat × SigEntry) :=
-  match evalOneFnStage1 I lt f with
+  match evalOneFnStage1 I lt hintsOf f with
   | .error e => .error e
   | .ok (nm, h, mf, ext) =>
     match Rega.lowerFn I h ext mf, evalOneFnBoundCheck I raBytes exits nX maxBound acc nm h ext with
@@ -91,11 +117,12 @@ def pruneExtCallees (callees : List SigEntry)
   uniq.filterMap fun g => (lookupBound acc g).map fun b => (g, b)
 
 /-- Spawn stage-1 + `Rega.lowerFn` across worker threads and collect outputs in source order. -/
-def spawnLowerItems {α β : Type _} (I : Isa) (lt : LegalTarget) (xs : List α)
-    (getFn : α → Fn) (mkOut : Sym → I.Hints → List I.Directive → Fn → Rega.Ext → α → β) :
+def spawnLowerItems {α β : Type _} (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
+    (xs : List α) (getFn : α → Fn)
+    (mkOut : Sym → I.Hints → List I.Directive → Fn → Rega.Ext → α → β) :
     Except String (List β) :=
   let tasks := xs.map fun x => Task.spawn fun () =>
-    match evalOneFnStage1 I lt (getFn x) with
+    match evalOneFnStage1 I lt hintsOf (getFn x) with
     | .error e => .error e
     | .ok (nm, h, mf, ext) =>
       match Rega.lowerFn I h ext mf with
@@ -169,23 +196,23 @@ def evalLinkedChunksCore (I : Isa) (raBytes : Nat)
 /-- Compiled meta evaluator splitting `fs` into callee-first chunks bounded by `chunkSize` and
 optional `maxDirs`, returning literal `Lean.Expr` data for every chunk. When `pruneExt` is `true`,
 each chunk's `extLit` contains only direct `ext.callees` bounds looked up in `acc`. -/
-def evalLinkedChunks (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+def evalLinkedChunks (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (fs : List Fn) (chunkSize maxBound maxDirs : Nat)
     (pruneExt : Bool := false)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     Except String EvalModuleData := do
-  let lowered ← spawnLowerItems I lt fs id fun nm h c mf ext _ => (nm, h, c, ext, mf.sig)
+  let lowered ← spawnLowerItems I lt hintsOf fs id fun nm h c mf ext _ => (nm, h, c, ext, mf.sig)
   evalLinkedChunksCore I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt lowered
 
 /-- Curried meta chunk evaluator over decoded `List TFlatFn` (converting via `TFlatFn.toFn`). -/
-def makeChunkEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+def makeChunkEvaluator (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym)
     (nX chunkSize maxBound maxDirs : Nat) (pruneExt : Bool := false)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String EvalModuleData :=
   fun fs =>
-    evalLinkedChunks I lt raBytes ext0 exits nX (fs.map TFlatFn.toFn)
+    evalLinkedChunks I lt hintsOf raBytes ext0 exits nX (fs.map TFlatFn.toFn)
       chunkSize maxBound maxDirs pruneExt
 
 def addCertDef (declNm : Name) (ty val : Lean.Expr) (compile : Bool := true) : CoreM Unit :=
@@ -500,6 +527,7 @@ def emitAcycCompiledChunk (b : CertBaseEnv) (ac : AcycChunkNames) : CoreM Lean.E
 def elabAndEvalChunks (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
     (opts : CertOptions) : TermElabM CertInputs := do
   let b ← elabCertBase targT layoutT ltT clT opts
+  let hintsE ← elabSpillHintsFn b.isaE
   let pruneExt ← evalBoolOpt opts.pruneExtT? false
   let flat ← evalBoolOpt opts.flatT? false
   let modE ← instantiateMVars (← Term.elabTerm modT (some (Lean.mkConst ``LeanQbe.T.Module)))
@@ -521,13 +549,13 @@ def elabAndEvalChunks (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
               (add `public import LeanQbe.T.MainCertFlat` and \
               `meta import LeanQbe.T.MainCertFlatElab`)"
         let callE ← instantiateMVars (mkAppN (Lean.mkConst `LeanQbe.T.makeChunkEvaluatorFlat)
-          #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
+          #[b.isaE, b.ltE, hintsE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
             b.maxDirsE, pruneExtE, b.toExprHintsInst, b.toExprDirInst])
         let runner ← unsafe evalExpr (List TFlatFn → Except String EvalModuleData) runnerTy callE
         pure (runner flatFns, some (flatListE, pf))
       else
         let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.makeChunkEvaluator)
-          #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
+          #[b.isaE, b.ltE, hintsE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
             b.maxDirsE, pruneExtE, b.toExprHintsInst, b.toExprDirInst])
         let runner ← unsafe evalExpr (List TFlatFn → Except String EvalModuleData) runnerTy callE
         pure (runner flatFns, none)
@@ -536,8 +564,8 @@ def elabAndEvalChunks (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
         throwError "compile_linked_chunks!: (flat := true) requires a materialized \
           TFlatFn/denoteFunc slice (decodeFlatSliceExpr returned none)"
       let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedChunks)
-        #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, fnsE, mkNatLit chunkSize, b.maxBE,
-          b.maxDirsE, pruneExtE, b.toExprHintsInst, b.toExprDirInst])
+        #[b.isaE, b.ltE, hintsE, b.raE, b.ext0E, b.exitsE, b.nXE, fnsE, mkNatLit chunkSize,
+          b.maxBE, b.maxDirsE, pruneExtE, b.toExprHintsInst, b.toExprDirInst])
       pure (← unsafe evalExpr (Except String EvalModuleData) outTy callE, none)
   match evalRes with
   | .error e => throwError "compile_linked_chunks!: {e}"
@@ -572,29 +600,30 @@ def evalPrefixExtFromTasks (I : Isa) (raBytes : Nat)
 /-- Evaluates per-function bound/signature passes in order over `fs` starting from `ext0`, returning
 `(totalLen, extLit)` in `compileModule`'s reverse `(sig, bound) :: acc` order. When `pruneFor?` is
 `some targetFns`, prunes the emitted literal down to direct callees of `targetFns`. -/
-def evalPrefixExtWithLen (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+def evalPrefixExtWithLen (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (fs : List Fn) (pruneFor? : Option (List Fn) := none) :
     Except String (Nat × Lean.Expr) :=
-  let tasks := fs.map fun f => Task.spawn fun () => evalOneFnBoundStage1 I lt f
+  let tasks := fs.map fun f => Task.spawn fun () => evalOneFnBoundStage1 I lt hintsOf f
   let pruneTasks? := pruneFor?.map fun targetFns =>
-    targetFns.map fun f => Task.spawn fun () => evalOneFnBoundStage1 I lt f
+    targetFns.map fun f => Task.spawn fun () => evalOneFnBoundStage1 I lt hintsOf f
   evalPrefixExtFromTasks I raBytes ext0 exits nX maxBound tasks pruneTasks?
 
 /-- Curried meta prefix-bound evaluator over decoded `List TFlatFn`. -/
-def makePrefixExtEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+def makePrefixExtEvaluator (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (pruneFor? : Option (List Fn) := none) :
     List TFlatFn → Except String (Nat × Lean.Expr) :=
   fun fs =>
-    evalPrefixExtWithLen I lt raBytes ext0 exits nX maxBound (fs.map TFlatFn.toFn) pruneFor?
+    evalPrefixExtWithLen I lt hintsOf raBytes ext0 exits nX maxBound
+      (fs.map TFlatFn.toFn) pruneFor?
 
 /-- Curried meta prefix-bound evaluator when both `fns` and `pruneFor` are `TFlatFn`-decoded. -/
-def makePrefixExtPrunedEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
-    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat) :
+def makePrefixExtPrunedEvaluator (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
+    (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat) :
     List TFlatFn → List TFlatFn → Except String (Nat × Lean.Expr) :=
   fun fs pfs =>
-    evalPrefixExtWithLen I lt raBytes ext0 exits nX maxBound
+    evalPrefixExtWithLen I lt hintsOf raBytes ext0 exits nX maxBound
       (fs.map TFlatFn.toFn) (some (pfs.map TFlatFn.toFn))
 
 structure PrefixExtOptions where
@@ -644,6 +673,7 @@ def elabAndEvalPrefixExt (targT ltT fnsT : Term) (opts : PrefixExtOptions) :
     | some pfE => mkApp2 (Lean.mkConst ``Option.some [1]) tys.listFnTy pfE
     | none => mkApp (Lean.mkConst ``Option.none [1]) tys.listFnTy
   let isaE ← instantiateMVars (← resolveTargetIsa targE)
+  let hintsE ← elabSpillHintsFn isaE
   let raE ← mkAppM ``LeanQbe.T.FrameIsa.raBytes #[← mkAppM ``LeanQbe.T.Isa.frame #[isaE]]
   let pairTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) tys.natTy (Lean.mkConst ``Lean.Expr)
   let outTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String) pairTy
@@ -667,7 +697,7 @@ def elabAndEvalPrefixExt (targT ltT fnsT : Term) (opts : PrefixExtOptions) :
         let fnNm := if flat then `LeanQbe.T.makePrefixExtPrunedEvaluatorFlat
           else ``LeanQbe.T.makePrefixExtPrunedEvaluator
         let callE ← instantiateMVars (mkAppN (Lean.mkConst fnNm)
-          #[isaE, ltE, raE, ext0E, exitsE, nXE, maxBE])
+          #[isaE, ltE, hintsE, raE, ext0E, exitsE, nXE, maxBE])
         let runner ← unsafe evalExpr
           (List TFlatFn → List TFlatFn → Except String (Nat × Lean.Expr)) runnerTy callE
         pure (runner flatFns pruneFlats)
@@ -676,7 +706,7 @@ def elabAndEvalPrefixExt (targT ltT fnsT : Term) (opts : PrefixExtOptions) :
         let fnNm := if flat then `LeanQbe.T.makePrefixExtEvaluatorFlat
           else ``LeanQbe.T.makePrefixExtEvaluator
         let callE ← instantiateMVars (mkAppN (Lean.mkConst fnNm)
-          #[isaE, ltE, raE, ext0E, exitsE, nXE, maxBE, pruneForE])
+          #[isaE, ltE, hintsE, raE, ext0E, exitsE, nXE, maxBE, pruneForE])
         let runner ← unsafe evalExpr
           (List TFlatFn → Except String (Nat × Lean.Expr)) runnerTy callE
         pure (runner flatFns)
@@ -685,7 +715,7 @@ def elabAndEvalPrefixExt (targT ltT fnsT : Term) (opts : PrefixExtOptions) :
         throwError "eval_prefix_ext!: (flat := true) requires a materialized \
           TFlatFn/denoteFunc slice (decodeFlatSliceExpr returned none)"
       let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.evalPrefixExtWithLen)
-        #[isaE, ltE, raE, ext0E, exitsE, nXE, maxBE, fnsE, pruneForE])
+        #[isaE, ltE, hintsE, raE, ext0E, exitsE, nXE, maxBE, fnsE, pruneForE])
       unsafe evalExpr (Except String (Nat × Lean.Expr)) outTy callE
   match evalRes with
   | .error e => throwError "eval_prefix_ext!: {e}"

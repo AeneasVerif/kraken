@@ -5,11 +5,13 @@ import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Main
 import LeanQbe.T.Spill
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
+meta import LeanQbe.T.MainHints
 
 /-!
 # Spill-Placement Heuristics on x64 (`Spill.Cfg`)

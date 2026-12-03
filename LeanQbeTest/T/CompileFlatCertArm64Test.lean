@@ -12,6 +12,7 @@ meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.MainHints
 
 /-!
 # AAPCS64 Arm64 Flat vs Legacy Certificate Parity Test (`CompileFlatCertArm64Test`)

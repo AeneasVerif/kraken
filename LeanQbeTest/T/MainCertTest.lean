@@ -10,6 +10,7 @@ meta import Lean
 import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
+meta import LeanQbe.T.MainHints
 
 /-!
 # Chunked Native Compilation Certificate Test on SysV x64 (`MainCert`)

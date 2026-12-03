@@ -9,6 +9,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.PrintAsm0
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.OptFlatCfg
 meta import LeanQbe.T.SimplifyGroupPlan
@@ -16,6 +17,7 @@ meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.PrintAsm0
+meta import LeanQbe.T.MainHints
 
 /-!
 # Store-Sinking Common-Address RMW Diamond If-Conversion Tests (`IfOptStoreSinkTest`)

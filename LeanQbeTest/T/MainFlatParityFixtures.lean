@@ -1,10 +1,12 @@
 module
 
 public import LeanQbe.T.MainFlatLemmas
+public import LeanQbe.T.MainHints
 public import LeanQbe.T.Examples.LitmusProgsProg
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.Kissat.Plain1
 meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.LitmusProgsProg
 meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Examples.Kissat.Plain1

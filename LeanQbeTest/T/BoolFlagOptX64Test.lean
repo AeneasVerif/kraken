@@ -4,8 +4,10 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
+import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbe.T.MainHints
 
 /-!
 # Bool-Zext Elision, `.gpr` Branch Inversion, Flag Reuse & Compare Canonicalization Tests (x64)

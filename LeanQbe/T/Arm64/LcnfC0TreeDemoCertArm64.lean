@@ -10,6 +10,7 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
+meta import LeanQbe.T.MainHints
 
 /-!
 # AAPCS64 AArch64 `compile_linked_budget_scc!` Certificate for `TreeDemo.{treeSum, treeSize}`

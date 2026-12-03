@@ -14,6 +14,7 @@ meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 meta import LeanQbe.T.LeanLCNF.E2EDemos
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 meta import Kraken.AArch64.Syntax
+meta import LeanQbe.T.MainHints
 
 /-!
 # End-to-End AAPCS64 Arm64 `lean_fn_compiled` Certificates (`LcnfC0E2ECertArm64`)
