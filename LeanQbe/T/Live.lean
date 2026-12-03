@@ -577,8 +577,8 @@ def bumpUses (xs : List Nat) (cnt : Trie Nat) : Trie Nat :=
 
 mutual
 @[expose] def countRawUses (addrDeps : Trie (List Nat)) : Tree → Trie Nat → Trie Nat
-  | .let_ _ _ _ _ op k, cnt =>
-    countRawUses addrDeps k (bumpUses (op.vars.map (·.2)) cnt)
+  | .let_ _ ip _ _ op k, cnt =>
+    countRawUses addrDeps k (bumpUses (addrDeps.getD ip (op.vars.map (·.2))) cnt)
   | .load _ ip _ _ a k, cnt =>
     countRawUses addrDeps k (bumpUses (addrDeps.getD ip (argVarIds a)) cnt)
   | .store _ ip _ v a k, cnt =>
@@ -1221,10 +1221,12 @@ def scanAluMemElide (I : Isa) (r0 : I.Reg) (useCnt : Trie Nat) (elideIps : Trie 
     Tree → Trie Bool × Trie (List Nat) × List (Nat × Nat × Nat × Option Nat × List Nat) →
       Trie Bool × Trie (List Nat) × List (Nat × Nat × Nat × Option Nat × List Nat)
   | .let_ _ ip nv0 _ op k, (eip, adeps, cands) =>
-    let (eip', adeps', cands') := match matchAluMemOp I r0 elideIps availLoad ip nv0 op with
-      | some c@(ipL, _, _, ov?, ldeps) =>
-        (eip.insert ipL true, adeps.insert ip (dedup (ldeps ++ ov?.toList)), c :: cands)
-      | none => (eip, adeps, cands)
+    let (eip', adeps', cands') :=
+      if (addrDeps.find? ip).isSome then (eip, adeps, cands)
+      else match matchAluMemOp I r0 elideIps availLoad ip nv0 op with
+        | some c@(ipL, _, _, ov?, ldeps) =>
+          (eip.insert ipL true, adeps.insert ip (dedup (ldeps ++ ov?.toList)), c :: cands)
+        | none => (eip, adeps, cands)
     scanAluMemElide I r0 useCnt elideIps addrDeps availLoad k (eip', adeps', cands')
   | .load _ ip x t a k, acc =>
     let availLoad' :=
