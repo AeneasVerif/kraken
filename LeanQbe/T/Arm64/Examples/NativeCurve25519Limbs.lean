@@ -55,7 +55,7 @@ public theorem curve25519_noLitAddr :
 `@[expose]` for `runAttested`'s kernel reduction), shared across all three Curve25519 entries. -/
 @[expose, native_realization] public noncomputable def curve25519Real :
     Realization byteSem curve25519Unit :=
-  realizeLinked curve25519Unit curve25519Cert (Nat.le_refl _)
+  realizeLinked curve25519Unit curve25519Cert (by decide)
     curve25519Img.image ["mul4x4_limbs", "addMod25519_limbs", "subMod25519_limbs"]
     (ImageOk.of_checkValidNat (checkImageCore_validNat curve25519Img.core))
     (imageHostOf curve25519Img.core) curve25519Img.hosts curve25519_abiClean curve25519_noLitAddr

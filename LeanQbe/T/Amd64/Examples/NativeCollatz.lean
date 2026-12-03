@@ -53,7 +53,7 @@ public theorem collatz_noBareRelLabel :
 `@[expose]` for `runAttested`'s kernel reduction). -/
 @[expose, native_realization] public noncomputable def collatzReal :
     Realization byteSem collatzUnit :=
-  realizeLinked collatzUnit collatzCert (Nat.le_refl _)
+  realizeLinked collatzUnit collatzCert (by decide)
     collatzImg ["collatz_check"] (ImageOk.of_checkValidNat collatzImg.valid)
     collatzImg.hostOf collatzImg.loaded collatz_abiClean collatz_noBareRelLabel
 

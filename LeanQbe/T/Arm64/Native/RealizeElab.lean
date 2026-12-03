@@ -92,7 +92,7 @@ elab_rules : command
         rw [LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf_prog]
         t_kernel_rfl))
     let realTy ← `(LeanQbe.T.Native.Realization LeanQbe.T.Arm64.Native.byteSem $unitId)
-    let realVal ← `(LeanQbe.T.Arm64.Native.realizeLinked $unitId $certId (Nat.le_refl _)
+    let realVal ← `(LeanQbe.T.Arm64.Native.realizeLinked $unitId $certId (by decide)
       $imgImageId [$gs,*]
       (LeanQbe.T.Arm64.Native.ImageOk.of_checkValidNat
         (LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_validNat $imgCoreId))

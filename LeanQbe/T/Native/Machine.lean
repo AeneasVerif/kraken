@@ -186,6 +186,9 @@ public structure NativeMachine where
   shrink_entryFrame : ∀ (s : abi.T.mach.MData) (ra : abi.T.mach.Addr)
     (bound maxStack : Nat), bound ≤ maxStack → maxStack < 2 ^ 64 →
     ∀ m, abi.entryFrame s ra maxStack m → ∃ P_lo, (P_lo ⋆ abi.entryFrame s ra bound) m
+  arenaBase : BitVec 64
+  arenaBase_fit :
+    maxNativeStack ≤ arenaBase.toNat ∧ arenaBase.toNat + maxNativeArenaBytes < 2 ^ 64
   conforming_init : ∀ (img : CodeImage), img.text.size < 2 ^ 63 →
     ∀ (payload : List UInt8), payload.length ≤ maxNativeArenaBytes →
     ∀ (a0 a1 a2 a3 a4 a5 : BitVec 64),
@@ -195,7 +198,7 @@ public structure NativeMachine where
       abi.stackPre s (addrEq.symm ▸ ra) ∧
       (abi.argAt 0 s = a0 ∧ abi.argAt 1 s = a1 ∧ abi.argAt 2 s = a2 ∧
        abi.argAt 3 s = a3 ∧ abi.argAt 4 s = a4 ∧ abi.argAt 5 s = a5) ∧
-      (abi.T.mach.mem s =⋆ Eq (payload.At 0x1000#64) ⋆
+      (abi.T.mach.mem s =⋆ Eq (payload.At arenaBase) ⋆
         abi.entryFrame s (addrEq.symm ▸ ra) maxNativeStack ⋆ R)
 
 /-- Cast `a : Int64` to `M.abi.T.mach.Addr` (reduces definitionally when `addrEq = rfl`). -/
@@ -308,8 +311,8 @@ public theorem conformingCall_of_dom (M : NativeMachine)
     have hx := NativeAbi.extra_of_guardDom hdom; simpa using hx
   let inList : List (List UInt8) := ins.toList
   let scrList : List (List UInt8) := abi.scratch.toList.map fun n => List.replicate n 0
-  let inBufs := layoutBufs 0x1000#64 inList
-  let scrPtr0 : BitVec 64 := 0x1000#64 + BitVec.ofNat 64 inList.flatten.length
+  let inBufs := layoutBufs M.arenaBase inList
+  let scrPtr0 : BitVec 64 := M.arenaBase + BitVec.ofNat 64 inList.flatten.length
   let scrBufs := layoutBufs scrPtr0 scrList
   let payload : List UInt8 := (inList ++ scrList).flatten
   have hscrFlat : scrList.flatten.length = abi.scratch.toList.sum := by
@@ -325,31 +328,34 @@ public theorem conformingCall_of_dom (M : NativeMachine)
   obtain ⟨baseAddr, s, ra, R, hfit, houtside, hsp, hargs, hmemInit⟩ :=
     M.conforming_init img hsz63 payload hpayLen
       (argVal 0) (argVal 1) (argVal 2) (argVal 3) (argVal 4) (argVal 5)
-  have hpayMem : (arenaMem inBufs ⋆ arenaMem scrBufs) (payload.At 0x1000#64) := by
-    have h1 := layoutBufs_arenaMem 0x1000#64 (inList ++ scrList)
+  have hpayMem : (arenaMem inBufs ⋆ arenaMem scrBufs) (payload.At M.arenaBase) := by
+    have h1 := layoutBufs_arenaMem M.arenaBase (inList ++ scrList)
       (by change payload.length ≤ 2 ^ 64; unfold maxNativeArenaBytes at hpayLen; omega)
     rwa [layoutBufs_append, arenaMem_append] at h1
-  have hmemInit' : M.abi.T.mach.mem s =⋆ Eq (payload.At 0x1000#64) ⋆
+  have hmemInit' : M.abi.T.mach.mem s =⋆ Eq (payload.At M.arenaBase) ⋆
       M.abi.entryFrame s (M.toAddr ra) maxNativeStack ⋆ R := hmemInit
   have hmemA : M.abi.T.mach.mem s =⋆ (arenaMem inBufs ⋆ arenaMem scrBufs) ⋆
       M.abi.entryFrame s (M.toAddr ra) maxNativeStack ⋆ R :=
     sep_mono (fun _ hL => sep_mono (fun _ heq => heq ▸ hpayMem) hL) hmemInit'
-  have hscrPtr0 : scrPtr0.toNat = 0x1000 + inList.flatten.length := by
-    change (0x1000#64 + BitVec.ofNat 64 inList.flatten.length).toNat = _
+  have hscrPtr0 : scrPtr0.toNat = M.arenaBase.toNat + inList.flatten.length := by
+    change (M.arenaBase + BitVec.ofNat 64 inList.flatten.length).toNat = _
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    unfold maxNativeArenaBytes at hmax; omega
+    have hfitA := M.arenaBase_fit.2
+    unfold maxNativeArenaBytes at hmax hfitA; omega
   refine ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, hfit, hoffEq, hoffLt, {
     matches_inputs := ⟨by simp [inBufs, inList, layoutBufs_length], fun i hi => by
-      have h := layoutBufs_getElem_snd 0x1000#64 inList i (by simpa [inList] using hi)
+      have h := layoutBufs_getElem_snd M.arenaBase inList i (by simpa [inList] using hi)
       simpa [inBufs, inList] using h⟩
     matches_scratch := ⟨by simp [scrBufs, scrList, layoutBufs_length], fun j hj => by
       have h := layoutBufs_getElem_snd scrPtr0 scrList j (by simpa [scrList] using hj)
       simpa [scrBufs, scrList] using h⟩
-    no_wrap_in := layoutBufs_noWrap 0x1000#64 inList (by
-      change 0x1000 + inList.flatten.length < 2 ^ 64
-      unfold maxNativeArenaBytes at hmax; omega)
-    no_wrap_scr := layoutBufs_noWrap scrPtr0 scrList
-      (by rw [hscrPtr0]; unfold maxNativeArenaBytes at hmax; omega)
+    no_wrap_in := layoutBufs_noWrap M.arenaBase inList (by
+      have hfitA := M.arenaBase_fit.2
+      unfold maxNativeArenaBytes at hmax hfitA; omega)
+    no_wrap_scr := layoutBufs_noWrap scrPtr0 scrList (by
+      rw [hscrPtr0]
+      have hfitA := M.arenaBase_fit.2
+      unfold maxNativeArenaBytes at hmax hfitA; omega)
     abi_wf := habiWf
     ra_outside := houtside
     args_in := fun i hi h6 => by
