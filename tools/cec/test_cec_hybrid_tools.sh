@@ -575,6 +575,67 @@ tr1 = gt2.mk_or(tx0 ^ 1, tx1 ^ 1) ^ 1
 (tmp / "cases" / "trivial_w2_no_art.cec2").write_bytes(
     a2c.encode_cec2(gt2.n_pi, gt2.gates, [(tl0, tr0), (tl1, tr1)])
 )
+
+# (h) mul_hold_mux_eq_low_mixed_pol_32 (+ mutant):
+# Exercises Bug 1 (eq0 && eq1 low bits [0..3] must still peel to preserve w=32),
+# Bug 2 (impl targets have mixed odd polarities so orient=1 fails -> orient=0 +
+# outer-mux promotion for d1l < ol < d1r), and Bug 4 (fast Pass-2 sibling probe).
+def emit_hold_mux_eq_low_mixed_pol_32(name: str, bug: bool = False) -> None:
+    # 30 sel + 16 xs + 16 ys + 32 hold + 16 sibling = 110 PIs
+    g3 = Aig(30 + 16 + 16 + 32 + 16)
+    sel_pis = [g3.pi(i) for i in range(30)]
+    xs = [g3.pi(30 + i) for i in range(16)]
+    ys = [g3.pi(46 + i) for i in range(16)]
+    hold = [g3.pi(62 + i) for i in range(32)]
+    sib_a = [g3.pi(94 + i) for i in range(8)]
+    sib_b = [g3.pi(102 + i) for i in range(8)]
+    sel_l, sel_r = build_wide_sel_pair(g3, sel_pis)
+
+    # Spec cones + outer hold muxes emitted first (`d1l < ol_mul`).
+    mul_l = mul_array(g3, xs, ys, 32)
+    ol_mul = [g3.mk_mux(sel_l, m, h) for m, h in zip(mul_l, hold)]
+    sib_add_l = add_ripple(g3, sib_a, sib_b)
+    sib_mux_l = [g3.mk_mux(sel_l, s, hold[i]) for i, s in enumerate(sib_add_l)]
+
+    # Impl cones emitted AFTER `ol_mul` (`ol_mul < d1r`):
+    # - bits [0..3] use structurally identical array gates (Pass-1 strash + eq0 && eq1)
+    # - mixed_bits force odd root literal polarity `(nd << 1) | 1` via `(v & x0) | (v & ~x0)`
+    arr_low4 = mul_array(g3, xs, ys, 4)
+    booth_r = mul_booth_r4(g3, xs, ys, 32, bug=bug)
+    mixed_bits = {5, 7, 11, 14, 17, 21, 25, 29}
+    mul_r = []
+    for j in range(32):
+        v = arr_low4[j] if (j < 4 and not bug) else booth_r[j]
+        if j in mixed_bits:
+            v = g3.mk_or(g3.mk_and(v, xs[0]), g3.mk_and(v, xs[0] ^ 1))
+        mul_r.append(v)
+    or_mul = [g3.mk_mux_xor(sel_r ^ 1, hold[j], mul_r[j]) for j in range(32)]
+    sib_add_r = add_cla(g3, sib_a, sib_b)
+    sib_mux_r = [g3.mk_mux_xor(sel_r ^ 1, hold[i], s) for i, s in enumerate(sib_add_r)]
+
+    # Nibble-reverse multiplier outputs so low bits [0..3] sit inside [0..31].
+    nib = [off + (3 - k) for off in range(0, 32, 4) for k in range(4)]
+    outs = [(ol_mul[j], or_mul[j]) for j in nib] + list(zip(sib_mux_l, sib_mux_r))
+    (tmp / "cases" / f"{name}.cec2").write_bytes(a2c.encode_cec2(g3.n_pi, g3.gates, outs))
+
+emit_hold_mux_eq_low_mixed_pol_32("mul_hold_mux_eq_low_mixed_pol_32", bug=False)
+emit_hold_mux_eq_low_mixed_pol_32("mul_hold_mux_eq_low_mixed_pol_32_bug", bug=True)
+
+# (i) mul_high_coi_func1_msb_34:
+# Signed-16 x unsigned-16 -> 34-bit product where MSBs [32, 33] depend functionally on
+# only 1 cut input (`xs[15]`) across random patterns while keeping large structural
+# support (`pi_supp=32`) and COI (`coi_gates >> 256`). Must NOT trigger `out_multi_lsb`.
+gs34 = Aig(32)
+xs16 = [gs34.pi(i) for i in range(16)]
+ys16 = [gs34.pi(16 + i) for i in range(16)]
+xs34 = xs16 + [xs16[15]] * 18
+ys34 = ys16 + [0] * 18
+s0_34 = mul_array(gs34, xs34, ys34, 34)
+s1_34 = mul_booth_r4(gs34, xs34, ys34, 34)
+nib34 = [off + (3 - k) for off in range(0, 32, 4) for k in range(4)] + [32, 33]
+(tmp / "cases" / "mul_high_coi_func1_msb_34.cec2").write_bytes(
+    a2c.encode_cec2(gs34.n_pi, gs34.gates, [(s0_34[i], s1_34[i]) for i in nib34])
+)
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
@@ -620,7 +681,7 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
         ht[key] = nid * 2
         return nid * 2
 
-    art_count = 0
+    art_widths = []
     cex_count = 0
     out_count = 0
     for _ in range(n_ops):
@@ -653,8 +714,8 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
                 prev = nd
             subst[tgt] = rw
         elif tag == 3:  # OP_EQUIV_ART_CUT
-            art_count += 1
             w, n_cut, n_cone = pl[:3]
+            art_widths.append(w)
             assert 1 <= w <= 128
             assert len(pl) == 3 + 3 * w + n_cut + n_cone
             lhs = pl[3 : 3 + w]
@@ -706,10 +767,10 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
     else:
         assert out_count == 1
     if expect_art:
-        assert art_count >= 1
+        assert len(art_widths) >= 1
     else:
-        assert art_count == 0
-    return art_count
+        assert len(art_widths) == 0
+    return art_widths
 
 eq_cases = [
     ("mul_wallace_16", 1),
@@ -725,6 +786,8 @@ eq_cases = [
     ("mul_hold_mux_wide_sel_32", 1),
     ("mul_four_lanes_hold_mux_32", 4),
     ("mul_high_half_dropped_msb_32", 1),
+    ("mul_hold_mux_eq_low_mixed_pol_32", 1),
+    ("mul_high_coi_func1_msb_34", 1),
     ("trivial_w2_no_art", 0),
     ("add_eq_64", 0),
 ]
@@ -735,19 +798,26 @@ for name, min_arts in eq_cases:
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
     dt = time.monotonic() - t0
     print(res.stdout.strip())
-    arts = validate_ceh2_art_bridge(prob, ceh2, expect_art=(min_arts > 0), expect_cex=False)
+    widths = validate_ceh2_art_bridge(prob, ceh2, expect_art=(min_arts > 0), expect_cex=False)
+    arts = len(widths)
     assert arts >= min_arts, f"{name}: expected art_cuts >= {min_arts}, got {arts}"
-    if name in ("mul_muxed_operands_32", "mul_hold_mux_wide_sel_32", "mul_four_lanes_hold_mux_32"):
+    if name in ("mul_muxed_operands_32", "mul_hold_mux_wide_sel_32", "mul_four_lanes_hold_mux_32",
+                "mul_hold_mux_eq_low_mixed_pol_32", "mul_high_coi_func1_msb_34"):
         assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
+    if name == "mul_hold_mux_eq_low_mixed_pol_32":
+        assert widths == [32], f"expected full w=32 (no low-bit truncation), got {widths}"
+        assert dt < 10.0, f"mul_hold_mux_eq_low_mixed_pol_32 took {dt:.2f}s >= 10s"
+    if name == "mul_high_coi_func1_msb_34":
+        assert widths == [34], f"expected full w=34 (no MSB->LSB split), got {widths}"
     if name == "mul_four_lanes_hold_mux_32":
-        assert arts == 4, f"expected art_cuts=4, got {arts}"
+        assert widths == [32, 32, 32, 32], f"expected [32, 32, 32, 32], got {widths}"
         assert dt < 20.0, f"mul_four_lanes_hold_mux_32 took {dt:.2f}s >= 20s"
     if cec_hyb_cli:
         cli_res = subprocess.run([cec_hyb_cli, str(prob), str(ceh2)], capture_output=True, text=True)
         assert cli_res.returncode == 20, (
             f"{name}: cec_hyb_cli replay rc={cli_res.returncode} != 20\n{cli_res.stderr}"
         )
-    print(f"PASS {name}: validated CEH2 (art_cuts={arts}, dt={dt:.2f}s)")
+    print(f"PASS {name}: validated CEH2 (art_cuts={arts}, widths={widths}, dt={dt:.2f}s)")
 
 # A/B check: --no-art-cut leaves wide hold-muxed multiplier UNKNOWN while --art-cut closes
 no_art_hold = tmp / "cases" / "mul_hold_mux_wide_sel_32_noart.ceh2"
@@ -790,8 +860,25 @@ subprocess.run(
 validate_ceh2_art_bridge(tmp / "cases" / "mul_wallace_16.cec2", spec_ceh2, expect_art=True, expect_cex=False)
 print("PASS --art-cut-spec explicit bundle")
 
+# Pass-2 fast-probe non-hang check: covering only lane 0 of mul_two_lanes_32 via --art-cut-spec
+# leaves lane 1 uncovered in Pass 2 and must finish UNKNOWN quickly (< 10s, not stall on 200K).
+partial_spec = tmp / "cases" / "two_lanes_p0.spec"
+partial_spec.write_text("lane0: " + " ".join(str(2 * i) for i in range(32)) + "\n")
+partial_ceh2 = tmp / "cases" / "mul_two_lanes_partial_p2.ceh2"
+t_p2 = time.monotonic()
+res_p2 = subprocess.run(
+    [hyb_gen, str(tmp / "cases" / "mul_two_lanes_32.cec2"), str(partial_ceh2),
+     "--art-cut-spec", str(partial_spec)],
+    capture_output=True, text=True, check=True,
+)
+dt_p2 = time.monotonic() - t_p2
+assert "status=UNKNOWN" in res_p2.stdout and "art_cuts=1" in res_p2.stdout, res_p2.stdout
+assert dt_p2 < 10.0, f"Pass-2 partial-cover took {dt_p2:.2f}s >= 10s"
+print(f"PASS Pass-2 fast-probe non-hang (art_cuts=1, status=UNKNOWN, dt={dt_p2:.2f}s)")
+
 # Mutant CEX bailout checks
-for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug", "mul_hold_mux_wide_sel_32_bug"):
+for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
+             "mul_hold_mux_wide_sel_32_bug", "mul_hold_mux_eq_low_mixed_pol_32_bug"):
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
@@ -812,7 +899,8 @@ timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mid_mul_mux_16.cec2" "$TMP/cases/asan_mu
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_muxed_operands_32.cec2" "$TMP/cases/asan_muxed32.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_nibble_reordered_32.cec2" "$TMP/cases/asan_nib32.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_wide_sel_32.cec2" "$TMP/cases/asan_hold32.ceh2"
-timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_high_half_dropped_msb_32.cec2" "$TMP/cases/asan_hh32.ceh2"
+timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_eq_low_mixed_pol_32.cec2" "$TMP/cases/asan_hold_mix32.ceh2"
+timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_high_coi_func1_msb_34.cec2" "$TMP/cases/asan_msb34.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_bug_booth_32.cec2" "$TMP/cases/asan_bug32.ceh2"
 if "$ASAN_HYB_GEN" "$TMP/cases/mul_wallace_16.cec2" "$TMP/cases/bad.ceh2" --mode bogus 2>/dev/null; then
   echo "FAIL: invalid --mode should fail" >&2
