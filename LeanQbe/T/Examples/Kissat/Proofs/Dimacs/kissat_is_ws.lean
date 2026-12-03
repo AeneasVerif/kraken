@@ -14,7 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 public section
 

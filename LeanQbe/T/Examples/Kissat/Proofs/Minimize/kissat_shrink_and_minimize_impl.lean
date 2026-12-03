@@ -24,7 +24,7 @@ Proves `public theorem kissat_shrink_and_minimize_impl_wp` against the small-foo
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
