@@ -206,6 +206,7 @@ structure Ctx (I : Isa) where
   (latchIps : Trie Bool := .empty)
   (latchPrefs : Trie (List (Nat × Nat)) := .empty)
   (blkLoops : Trie (List Nat) := .empty)
+  (blkZ32 : Trie (Trie Bool) := .empty)
 
 def isEagerBk (bk : Trie (Nat × SlotWidth × Bool)) (x : Nat) : Bool :=
   match bk.find? x with | some (_, _, e) => e | none => false

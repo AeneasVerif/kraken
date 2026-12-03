@@ -284,7 +284,9 @@ def computeBlockInZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty)
     (fnPs : List (Nat × Ty)) (elide deferJnz deferLea : Trie Bool) (lTrie : Trie (List Nat))
     (t : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree))
     (noZ32Ips : Trie Bool := .empty)
-    (entry? : Option (Trie (Entry I.Reg I.VReg I.Cond)) := none) :
+    (entry? : Option (Trie (Entry I.Reg I.VReg I.Cond)) := none)
+    (assumeImmGpr : Bool := false)
+    (badImm : Std.HashSet Nat := {}) :
     Trie (Trie Bool) × Trie (List Bool) :=
   if !(I.gpr.zeroExtLoad && I.gpr.zeroUpper32Load) || tBlocks.isEmpty then (.empty, .empty)
   else Id.run do
@@ -302,9 +304,12 @@ def computeBlockInZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty)
       psLenArr := psLenArr.push ps.length
       let gprArr := match entry? with
         | some entry => match entry.find? l with
-          | some en => (en.ploc.map fun loc => match loc with | .gpr _ => true | _ => false).toArray
+          | some en =>
+            (en.ploc.map fun loc => match loc with | .gpr _ => true | _ => false).toArray
           | none => #[]
-        | none => Array.replicate ps.length false
+        | none =>
+          if assumeImmGpr then (ps.map fun (p, _) => !badImm.contains p).toArray
+          else Array.replicate ps.length false
       plocGprArr := plocGprArr.push gprArr
     let mut state : Array (Array Bool) := Array.mkEmpty nBlks
     let mut inIdxArr : Array (Std.HashMap Nat Nat) := Array.mkEmpty nBlks
@@ -422,6 +427,64 @@ def computeZextEntries (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty) (fnPs : Li
       let plocZ := (en.ploc.zip (ps.zip zp)).map fun (loc, (_, z)) =>
         isSmallNonFlagLoc loc && z
       m.insert l { en with liveZ := liveZ, plocZ := plocZ }) entry
+
+private def addImmJumpArgs (acc : Std.HashSet Nat) :
+    List Nat → {ts : List Ty} → Tup (Arg VNat) ts → Std.HashSet Nat
+  | [], _, _ | _, [], () => acc
+  | _ :: ps, _ :: _, (.var _, as) => addImmJumpArgs acc ps as
+  | p :: ps, t :: _, (.imm _, as) =>
+    addImmJumpArgs (if isSmallBitsTy t then acc.insert p else acc) ps as
+
+mutual
+private def collectImmJumpGo (bparams : Trie (List Nat)) (acc : Std.HashSet Nat) :
+    Tree → Std.HashSet Nat
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .call _ _ _ _ _ _ _ k | .skip _ _ k => collectImmJumpGo bparams acc k
+  | .jnz _ _ _ _ t e => collectImmJumpGo bparams (collectImmJumpGo bparams acc t) e
+  | .group _ bs k => collectImmJumpGoB bparams (collectImmJumpGo bparams acc k) bs
+  | .jump _ _ j _ args => addImmJumpArgs acc (bparams.getD j []) args
+  | _ => acc
+
+private def collectImmJumpGoB (bparams : Trie (List Nat)) (acc : Std.HashSet Nat) :
+    TreeBlocks → Std.HashSet Nat
+  | .nil => acc
+  | .cons _ _ b bs => collectImmJumpGoB bparams (collectImmJumpGo bparams acc b) bs
+end
+
+/-- Block parameters (`i8/i16/i32`) receiving at least one `.imm` argument on a `.jump`. -/
+def collectImmJumpParams (bparams : Trie (List Nat)) (t : Tree) : Std.HashSet Nat :=
+  collectImmJumpGo bparams {} t
+
+/-- Build pre-coloring `blkZ32` map from `computeBlockInZ32` (`entry? := none`). -/
+def buildBlkZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty) (fnPs : List (Nat × Ty))
+    (elide : Trie Bool) (lTrie : Trie (List Nat)) (t : Tree)
+    (tBlocks : List (Nat × List (Nat × Ty) × Tree))
+    (noZ32Ips : Trie Bool := .empty) (assumeImmGpr : Bool := false)
+    (badImm : Std.HashSet Nat := {}) : Trie (Trie Bool) :=
+  if tBlocks.isEmpty then .empty
+  else
+    let (inZ, inP) := computeBlockInZ32 I r0? tys fnPs elide .empty .empty lTrie t
+      tBlocks noZ32Ips none assumeImmGpr badImm
+    tBlocks.foldl (fun m (l, ps, _) =>
+      let z0 := inZ.getD l .empty
+      let zp := inP.getD l []
+      m.insert l ((ps.zip zp).foldl (fun z ((p, _), b) =>
+        if b then z.insert p true else z) z0)) .empty
+
+/-- Return block parameters `p ∈ immParams` assumed `.gpr` in `blkZ32` yet assigned non-`.gpr`
+in `entArr`. -/
+def spilledOptZ32ImmParams {R V C : Type} (immParams : Std.HashSet Nat)
+    (blkZ32 : Trie (Trie Bool)) (tBlocks : List (Nat × List (Nat × Ty) × Tree))
+    (entArr : Array (Option (Entry R V C))) : List Nat :=
+  if immParams.isEmpty then []
+  else tBlocks.foldl (fun bad (l, ps, _) =>
+    match blkZ32.find? l, entArr.getD l none with
+    | some zMap, some en =>
+      (ps.zip en.ploc).foldl (fun b ((p, _), loc) =>
+        if immParams.contains p && zMap.getD p false then
+          match loc with | .gpr _ => b | _ => p :: b
+        else b) bad
+    | _, _ => bad) []
 
 /-! ## Natural-Loop Large Constant Hoisting (`OPT-7b`) -/
 
