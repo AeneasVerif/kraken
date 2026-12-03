@@ -6,6 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
 
@@ -23,9 +27,13 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Collect
 
+open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Watch
 
 /-! ## 1. Arena Clause-Chain & Reason-Mapping Predicates -/
 
@@ -106,5 +114,105 @@ inductive RefInChain (ar : List (BitVec 32)) : Nat → Nat → Nat → Prop wher
     let i0 := (ftrl[1]?.getD 0#32).toNat
     let te := h.trail_end.toNat
     markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat trl lvl rsns (te - i0) i0 ar
+
+/-! ## 3. Exact `ArrSet` Footprints & Option D Header Updaters -/
+
+/-- Exact `5`-array footprint of `kissat_flush_binary_watches_range`,
+`kissat_flush_binary_watches_impl`, and `kissat_flush_binary_watches`. -/
+@[expose] def collectFlushArrs : List ArrayFieldTag :=
+  [.values, .level, .watch_vec, .watch_stk, .wsort]
+
+/-- Exact `6`-array footprint of `kissat_rewatch_clauses_range`, `kissat_rewatch_arena_impl`,
+and `kissat_rewatch_arena`. -/
+@[expose] def collectRewatchArrs : List ArrayFieldTag :=
+  [.arena, .values, .level, .watch_vec, .watch_stk, .wsort]
+
+/-- Exact `11`-array footprint of `kissat_sparse_sweep_clause`. -/
+@[expose] def collectSweepClauseArrs : List ArrayFieldTag :=
+  [.arena, .flags, .level, .values, .reason, .trail, .trail_pos, .phases,
+   .watch_vec, .watch_stk, .wsort]
+
+/-- Exact `13`-array footprint of `kissat_sparse_collect_impl` and `kissat_sparse_collect`. -/
+@[expose] def sparseCollectArrs : List ArrayFieldTag :=
+  collectSweepClauseArrs ++ [.last_learned, .scratch_buf]
+
+/-- Exact `7`-array footprint of `Spec.Backtrack.assignAtLevelSpec`. -/
+@[expose] def collectAssignArrs : List ArrayFieldTag :=
+  [.values, .phases, .flags, .level, .reason, .trail, .trail_pos]
+
+/-- Exact `4`-array footprint of `moveEndSpec`. -/
+@[expose] def collectMoveEndArrs : List ArrayFieldTag :=
+  [.arena, .scratch_buf, .values, .reason]
+
+/-- Exact `FullHdr` update of `kissat_flush_binary_watches*`. -/
+@[expose] noncomputable def collectFlushHdr (h : FullHdr) (wlen' wu' nb' : BitVec 64) :
+    FullHdr :=
+  ((h.set_wlen wlen').set_wusable wu').set_num_binary nb'
+
+/-- Exact `FullHdr` update of `kissat_rewatch_*`. -/
+@[expose] noncomputable def collectRewatchHdr (h : FullHdr) (wlen' wu' oom' : BitVec 64) :
+    FullHdr :=
+  ((h.set_wlen wlen').set_wusable wu').set_oom oom'
+
+/-- Exact `FullHdr` update of `kissat_sparse_sweep_clause`. -/
+@[expose] noncomputable def collectSweepClauseHdr (h : FullHdr)
+    (unass' unfl' te' wlen' wu' nb' oom' : BitVec 64) : FullHdr :=
+  ((((((h.set_unassigned unass').set_unflushed unfl').set_trail_end te').set_wlen wlen').set_wusable
+    wu').set_num_binary nb').set_oom oom'
+
+/-- Exact `FullHdr` update of `kissat_sparse_collect_impl` and `kissat_sparse_collect`. -/
+@[expose] noncomputable def sparseCollectHdr (h : FullHdr)
+    (unass' unfl' te' alen' wlen' wu' fred' ni' nr' nb' oom' : BitVec 64) : FullHdr :=
+  (((((((((((h.set_unassigned unass').set_unflushed unfl').set_trail_end te').set_arena_len
+    alen').set_wlen wlen').set_wusable wu').set_arena_garbage 0#64).set_first_reducible
+      fred').set_num_irred ni').set_num_redundant nr').set_num_binary nb').set_oom oom'
+
+/-! ## 4. Small-Footprint Watch, Binary-Only & Reason-Marking Predicates -/
+
+/-- Watch slice containing binary watches and only large-clause refs strictly below `keep`. -/
+inductive WatchSliceLtOk (keep : Nat) (F_cur : List (List Nat)) (cur_vars alen : Nat)
+    (ar wstk : List (BitVec 32)) (lit : Nat) : Nat → Nat → Prop where
+  | empty {p} : WatchSliceLtOk keep F_cur cur_vars alen ar wstk lit p 0
+  | bin {p rem w0} :
+      wstk[p]? = some w0 → (w0 &&& 0x80000000#32) ≠ 0#32 → w0 ≠ 0xFFFFFFFF#32 →
+      (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cur_vars →
+      (cnfOfClauses F_cur).EntailsClause
+        (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat]) →
+      WatchSliceLtOk keep F_cur cur_vars alen ar wstk lit (p + 1) rem →
+      WatchSliceLtOk keep F_cur cur_vars alen ar wstk lit p (rem + 1)
+  | large {p rem w0 cref} :
+      wstk[p]? = some w0 → wstk[p + 1]? = some cref →
+      (w0 &&& 0x80000000#32) = 0#32 → cref.toNat < 0x80000000 → cref.toNat < keep →
+      cref.toNat ∈ arenaClauseRefs ar alen →
+      WatchSliceLtOk keep F_cur cur_vars alen ar wstk lit (p + 2) rem →
+      WatchSliceLtOk keep F_cur cur_vars alen ar wstk lit p (rem + 2)
+
+/-- Arena-independent binary-only watch slice (`0` large watches). -/
+inductive BinOnlyWatchSliceOk (F_cur : List (List Nat)) (cur_vars : Nat)
+    (wstk : List (BitVec 32)) (lit : Nat) : Nat → Nat → Prop where
+  | empty {p} : BinOnlyWatchSliceOk F_cur cur_vars wstk lit p 0
+  | bin {p rem w0} :
+      wstk[p]? = some w0 → (w0 &&& 0x80000000#32) ≠ 0#32 → w0 ≠ 0xFFFFFFFF#32 →
+      (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cur_vars →
+      (cnfOfClauses F_cur).EntailsClause
+        (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat]) →
+      BinOnlyWatchSliceOk F_cur cur_vars wstk lit (p + 1) rem →
+      BinOnlyWatchSliceOk F_cur cur_vars wstk lit p (rem + 1)
+
+/-- All watch slices in `0 ..< 2 * cur_vars` contain only valid binary watches. -/
+structure BinOnlyWatchesInv (F_cur : List (List Nat)) (cur_vars wlen : Nat)
+    (wvec wstk : List (BitVec 32)) : Prop where
+  layout : WatchStackLayout cur_vars wlen wvec wstk
+  slices : ∀ l < 2 * cur_vars,
+    BinOnlyWatchSliceOk F_cur cur_vars wstk l (watchOff wvec l) (watchSize wvec l)
+
+/-- Every large arena reason referenced by a positive-level trail literal has `PH_RSN`
+(`0x00200000#32`) set. -/
+@[expose] def CollectReasonsMarked (h : FullHdr) (vs : ArrVals) : Prop :=
+  ∀ idx < h.trail_end.toNat,
+    let v := (vs.trail[idx]?.getD 0#32).toNat / 2
+    let rsn := vs.reason[v]?.getD 0xFFFFFFFF#32
+    0 < (vs.level[v]?.getD 0#32).toNat → (rsn &&& 0x80000000#32) = 0#32 →
+    (arenaHdr vs.arena rsn.toNat &&& 0x00200000#32) ≠ 0#32
 
 end LeanQbe.T.Examples.Kissat.Spec.Collect

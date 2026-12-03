@@ -141,7 +141,6 @@ KISSAT_GF_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {}
 # Seeded at refs/heads/leanqbe/main @ 28b34ff3; shrink-only (touching requires flipping to `true`).
 KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Arena/kissat_allocate_clause.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_mark_reason_clauses.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_flag.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_has_id.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
@@ -389,6 +388,25 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp8.lean": frozenset({
         "kissat_factor_unwatch_large_wp",
         "kissat_factor_flush_large_wp",
+    }),
+    # Pre-existing legacy Wp files not yet retired after Collect Proofs land.
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpLitRank.lean": frozenset({
+        "kissat_collect_lit_rank_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpRewatch.lean": frozenset({
+        "kissat_rewatch_clauses_range_wp",
+        "kissat_rewatch_arena_impl_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpSweepBins.lean": frozenset({
+        "kissat_flush_binary_watches_range_wp",
+        "kissat_flush_binary_watches_impl_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpSweepCopy.lean": frozenset({
+        "kissat_sparse_sweep_clause_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpSweep.lean": frozenset({
+        "kissat_sparse_collect_impl_wp",
+        "kissat_sparse_collect_wp",
     }),
 }
 
