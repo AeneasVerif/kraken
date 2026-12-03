@@ -1837,32 +1837,6 @@
       "witness": "in WorkloadsAuditArm64"
     },
     {
-      "id": "bootstrap0_cert",
-      "workstream": "Bootstrap0",
-      "status": "compilation_only",
-      "file": "LeanQbe/T/Bootstrap0/Summary.lean",
-      "module": "LeanQbe.T.Bootstrap0.Summary",
-      "theorems": [
-        "LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le",
-        "LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le_max",
-        "LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le",
-        "LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le_max"
-      ],
-      "layout": "n/a",
-      "forbid_hypotheses": [
-        "ModuleOk"
-      ],
-      "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/bootstrap0.txt",
-      "notes": "Assembly compilation-only stack-bound (<= 1152 B) and syntactic checks for separate baseline compiler leanqbe0Compile (124 baseline fns + 80 rtC0CoreMod = 204 fns); not WS1 compileModule and 0 behavioral/WP proofs.",
-      "level": "Assembly",
-      "arch": "x64",
-      "verdicts": [
-        "none (compilation_only)"
-      ],
-      "witness": "none (0 WP/FnSpec proofs)"
-    },
-    {
       "id": "xed_db_semantics",
       "workstream": "Xed",
       "status": "metatheory_only",

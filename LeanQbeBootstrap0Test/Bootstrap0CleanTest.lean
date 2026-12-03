@@ -5,27 +5,24 @@ public import LeanQbeBootstrap0Test.Dummies0
 public import LeanQbe.T.Bootstrap0.Bridge0
 public import LeanQbe.T.Bootstrap0.Mod0
 import LeanQbe.T.Bootstrap0.Splice0
-public import LeanQbe.T.Bootstrap0.Cert
 public import Kraken.X64.PrintATT
 meta import LeanQbe.T.Bootstrap0.Compiler0
 meta import LeanQbeBootstrap0Test.Dummies0
 meta import LeanQbe.T.Bootstrap0.Bridge0
 meta import LeanQbe.T.Bootstrap0.Mod0
 meta import LeanQbe.T.Bootstrap0.Splice0
-meta import LeanQbe.T.Bootstrap0.Cert
 meta import LeanQbe.T.Amd64.Targ
 meta import Kraken.X64.PrintATT
 
 /-!
-# Bootstrap Stage A (`leanqbe0`) Clean LCNF, Kernel Cert & Assembly Validation Gate
+# Bootstrap Stage A (`leanqbe0`) Clean LCNF & Assembly Validation Gate
 
 Verifies that `leanqbe0Compile` (general `TFlatModule0 → CompileRes0`):
 1. Lowers via `LeanLCNF` with zero closures (`papTargets = []`, `maxAp = 0`), zero globals,
    `≤ 125` functions (`124`), `≤ 260` x64 directives/fn, `Func.checkTFlat`, `checkAcyclic`.
-2. Compiles end-to-end inside the Lean 4 kernel (`leanqbe0Cert : LinkedCert ... leanqbe0Mod0 ...`).
-3. Compiles dummy witness ASTs, exhaustive scalar opcodes, and real bridged `Frontend.C0.TFlatFn`
+2. Compiles dummy witness ASTs, exhaustive scalar opcodes, and real bridged `Frontend.C0.TFlatFn`
    IR into valid x86-64 assembly, and rejects malformed IR cleanly.
-4. Regression witnesses: multi-block `.group`s, `.jump`s into `.group`s opened after a `.jnz`, and
+3. Regression witnesses: multi-block `.group`s, `.jump`s into `.group`s opened after a `.jnz`, and
    `.un .neg .bool` rejection.
 -/
 
@@ -63,11 +60,6 @@ private def isCompileErr (m : TFlatModule0) (ec fn : UInt32) : Bool :=
   leanqbe0DirStats.length == leanqbe0Mod0.fns.length &&
   (leanqbe0DirStats.all fun p => p.2 <= 260) &&
   (leanqbe0Mod0.fns.all fun f => Func.checkTFlat f.body) && leanqbe0Mod0.checkAcyclic
-
-example : leanqbe0Cert.bounds.length = 124 := leanqbe0Cert_bounds_len
-example : leanqbe0Cert.numChunks > 0 := leanqbe0Cert_numChunks_pos
-example : leanqbe0Cert.bounds.all (fun p => Nat.ble p.2 2048) = true := leanqbe0Cert_bounds_le
-example : (!leanqbe0Cert.code.isEmpty) = true := leanqbe0Cert_code_nonempty
 
 #guard [dummyAddMod0, dummyLoopMod0, dummyCallTailMod0].all isCompileOk
 
@@ -292,7 +284,5 @@ def okUnOps0 : List (UnOp0 × Ty0) :=
 
 #print axioms leanqbe0Mod0_wf
 #print axioms leanqbe0Mod0_acyclic
-#print axioms leanqbe0Mod0_legalSig
-#print axioms leanqbe0Cert
 
 end LeanQbeBootstrap0Test.Bootstrap0CleanTest
