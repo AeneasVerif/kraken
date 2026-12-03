@@ -319,6 +319,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Forward.Wp4
 public import LeanQbe.T.Examples.Kissat.Proof.Full
 public import LeanQbe.T.Examples.Kissat.Proof.FullNv
 public import LeanQbe.T.Examples.Kissat.Proof.FullNvCec
+public import LeanQbe.T.Examples.Kissat.Proof.FullNvPhp
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.ShimG1
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.ShimG2
