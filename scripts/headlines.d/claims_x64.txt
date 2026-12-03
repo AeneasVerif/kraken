@@ -1,4 +1,4 @@
-# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (205 theorems)
+# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (206 theorems)
 # Format: <LeanModule> <FullyQualifiedTheoremName>
 # LeanQbe.Claims.X64.Compiler
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_Defined_def
@@ -108,6 +108,7 @@ LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_all_fnSpe
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_alloc_fnSpec
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_nat_slow_fnSpec
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_nat_to_str_fnSpec
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.lean_fn_compiled_x64
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.recDemoX64_listSum_fnSpec
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.recDemoX64_listSum_10_20_30_run
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.treeDemoX64_treeSum_fnSpec

@@ -6,6 +6,7 @@ public import LeanQbe.T.LeanLCNF.C0Extern
 public import LeanQbe.T.LeanLCNF.C0ExternElab
 public import LeanQbe.T.LeanLCNF.Coverage
 public import LeanQbe.T.LeanLCNF.Demo
+public import LeanQbe.T.LeanLCNF.E2EDemos
 public import LeanQbe.T.LeanLCNF.FromIRElab
 public import LeanQbe.T.LeanLCNF.LExprSem
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
