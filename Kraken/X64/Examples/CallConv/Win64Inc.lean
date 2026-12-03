@@ -66,18 +66,23 @@ theorem inc_spec : IncSpec 0 (lbl "win64_inc") := by
   rintro n R ra t ⟨⟨-, hdf, hmem⟩, harg⟩
   rw [shadow_split, sep_assoc, sep_comm_l] at hmem
   obtain ⟨bs, hbs, hmem⟩ := Owned.elim hmem
-  have e8 : ∀ x : BitVec 64, x + 8 = BitVec.ofInt 64 (x.toInt + 8) := fun x => by
-    simp [BitVec.ofInt_add]
-  rw [e8] at hmem
   have hmem' := Mem.storeInt_sep _ 8 bs _ _ ⟨hmem, hbs⟩ t.regs.rcx.toBitVec.toInt
   have hmem'' := hmem'
   rw [sep_comm_l] at hmem''
   sym =>
   kstep 1
-  case h_mem => tactic => simp; exact hmem
+  case h_mem =>
+    tactic =>
+      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl]
+      exact hmem
   case h_len => exact hbs
   kstep 1
-  case h_mem => tactic => simp; exact hmem'
+  case h_mem =>
+    tactic =>
+      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl]
+      exact hmem'
   case h_len => exact Int.toBytes_length _ _
   kstep
   case h_mem => tactic => simp (config := { zetaDelta := true }); exact hmem''
@@ -88,9 +93,8 @@ theorem inc_spec : IncSpec 0 (lbl "win64_inc") := by
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
   · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
   · simp (config := { zetaDelta := true })
-  · simp only [← e8] at hmem''
-    simp only [Nat.shiftRight_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq, Int.add_zero]
-    rw [show Int64.toInt 8 = 8 from rfl, ← e8]
+  · simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+      show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl]
     show (Owned 8 _ ⋆ (Shadow _ ⋆ _)) _
     refine Owned.intro (sep_mono (fun _ h => h) (fun m hm => ?_) hmem'') (Int.toBytes_length _ _)
     rw [shadow_split, sep_assoc]

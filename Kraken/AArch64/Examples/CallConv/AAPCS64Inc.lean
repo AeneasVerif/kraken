@@ -83,9 +83,9 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
   rw [sep_comm_l] at hmem
   have hsp_align : (t.regs.SP.toBitVec % 16#64 != 0#64) = false := by
     dsimp only [EntryAligned] at hal; simp only [bne_eq_false_iff_eq]; bv_omega
-  have hsp_addr : BitVec.ofInt 64 (t.regs.SP.toBitVec.toInt + Int64.toInt (-16)) =
+  have hsp_addr : t.regs.SP.toBitVec + BitVec.ofInt 64 (Int64.toInt (-16)) =
       t.regs.SP.toBitVec - 16 := by
-    rw [BitVec.ofInt_add, BitVec.ofInt_toInt, show Int64.toInt (-16) = -16 from rfl]; bv_omega
+    rw [show BitVec.ofInt 64 (Int64.toInt (-16)) = -16#64 from rfl]; bv_omega
   have hsp_addr2 : (t.regs.SP.toBitVec - 16) + 8#64 = t.regs.SP.toBitVec - 8 := by bv_omega
   have hmem1 := Mem.storeInt_sep (t.regs.SP.toBitVec - 16) 8 bs1 _ _ ⟨hmem, hbs1⟩
     t.regs.X29.toBitVec.toInt
@@ -139,7 +139,7 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
   kstep 1
   tactic =>
   simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, hsp'_align,
-    Bool.false_eq_true, ↓reduceIte, BitVec.ofInt_toInt]
+    Bool.false_eq_true, ↓reduceIte]
   rw [load_sep _ s'.regs.SP.toBitVec .W64 _ _ _ (by exact hm_x29) (Int.toBytes_length _ _)]
   dsimp only [Effects.All]
   rw [load_sep _ (s'.regs.SP.toBitVec + 8#64) .W64 _ _ _ (by exact hm_x30) (Int.toBytes_length _ _)]
@@ -153,8 +153,7 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
   · simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self,
       BitVec.ofInt_ofBytes_toBytes 64 8 rfl, hlr]
     exact Int64.toBitVec_inj.mp (by simp [Int64.ofInt])
-  · simp (config := { zetaDelta := true }) only [BitVec.ofInt_add, BitVec.ofInt_toInt, hrsp,
-      show Int64.toInt 16 = 16 from rfl]
+  · simp (config := { zetaDelta := true }) only [hrsp, show Int64.toInt 16 = 16 from rfl]
     bv_omega
   · apply UInt64.eq_of_toBitVec_eq
     simp (config := { zetaDelta := true }) only [BitVec.ofInt_ofBytes_toBytes 64 8 rfl]
