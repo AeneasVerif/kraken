@@ -938,6 +938,7 @@ public theorem phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                   array (t := i32) h2.work_stk1 vs2.work_stk1 ⋆
                   array (t := i32) h2.work_stk2 vs2.work_stk2 ⋆ R)) m' := by
               framecalc
+            clear hm'_unfold
             sym =>
               fsteps_nogrp
               ftactic =>
