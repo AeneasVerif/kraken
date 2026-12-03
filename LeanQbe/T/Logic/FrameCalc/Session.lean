@@ -848,7 +848,7 @@ def isRecordStruct (env : Environment) (sName : Name) : Bool :=
 /-- View a kernel projection `.proj sName idx t` or projection-function application
 `S.f p... t` on a non-dependent record struct (`isRecordStruct`). Returns
 `(sName, projIdx, target, mkProj)`. -/
-private def recordProjView? (env : Environment) (e : Expr) :
+def recordProjView? (env : Environment) (e : Expr) :
     Option (Name × Nat × Expr × (Expr → Expr)) :=
   match e with
   | .proj sName idx t =>
@@ -990,17 +990,19 @@ private def reduceRecordProjStep? (sName : Name) (projIdx : Nat) (mkProj : Expr 
 `eqPf : e = val'` is a chain of O(depth) depth-1 kernel proofs that abstract setter arguments,
 never invoking `isDefEq` on sibling field values (such as `h + 768#64` or `1#64 <<< 28`). Only
 reduces projections on record structs (`isRecordStruct`), never `BitVec`/`Fin`/`Subtype`. -/
-partial def reduceRecordProjChainProof? (e : Expr) (fuel : Nat := 512) :
+partial def reduceRecordProjChainProof? (e : Expr) (fuel : Nat := 512)
+    (unfoldLets : Bool := false) (unfoldAfterStep : Bool := false) :
     MetaM (Option (Expr × Expr)) := do
   if fuel == 0 then return none
   let env ← getEnv
   let some (sName, projIdx, target, mkProj) := recordProjView? env e | return none
-  let (t, hTarget?) ← match ← reduceRecordProjChainProof? target (fuel - 1) with
+  let (t, hTarget?) ←
+    match ← reduceRecordProjChainProof? target (fuel - 1) unfoldLets unfoldAfterStep with
     | some (t', ht) => pure (t', some (← mkProjCongr mkProj target t' ht))
     | none => pure (target, none)
   if t.isMVar then
     return hTarget?.map fun h => (mkProj t, h)
-  let tStep ← if t.isFVar then
+  let tStep ← if unfoldLets && t.isFVar then
       let mut cur := t
       for _ in [:8] do
         let .fvar id := cur | break
@@ -1017,7 +1019,8 @@ partial def reduceRecordProjChainProof? (e : Expr) (fuel : Nat := 512) :
     let h1 ← match hTarget? with
       | some ht => mkEqTrans ht hStep
       | none => pure hStep
-    match ← reduceRecordProjChainProof? val1 (fuel - 1) with
+    let unfNext := unfoldLets || unfoldAfterStep
+    match ← reduceRecordProjChainProof? val1 (fuel - 1) unfNext unfoldAfterStep with
     | some (val2, h2) => return some (val2, ← mkEqTrans h1 h2)
     | none => return some (val1, h1)
   | none =>
@@ -1044,10 +1047,10 @@ private def reduceRecordProjOrDecodeProof? (e : Expr) : MetaM (Option (Expr × E
                 let kLit := bs.getArg! 0
                 let hDec := mkApp4 (mkConst ``BitVec.ofInt_ofBytes_toBytes)
                   wLit kLit (← mkEqRefl wLit) x
-                match ← reduceRecordProjChainProof? x with
+                match ← reduceRecordProjChainProof? x (unfoldLets := true) with
                 | some (x', hx) => return some (x', ← mkEqTrans hDec hx)
                 | none => return some (x, hDec)
-  reduceRecordProjChainProof? e
+  reduceRecordProjChainProof? e (unfoldLets := true)
 
 /-! ## Record View Preservation (`R2`) & View-Equality Congruence -/
 
@@ -1155,8 +1158,10 @@ private def checkViewPreserved? (viewAppFn : Expr) (sName : Name)
           let la := lArgs[j]!
           let ra := rArgs[j]!
           if la == ra then continue
-          let la' := match ← reduceRecordProjChainProof? la with | some (x, _) => x | none => la
-          let ra' := match ← reduceRecordProjChainProof? ra with | some (x, _) => x | none => ra
+          let la' := match ← reduceRecordProjChainProof? la (unfoldLets := true) with
+            | some (x, _) => x | none => la
+          let ra' := match ← reduceRecordProjChainProof? ra (unfoldLets := true) with
+            | some (x, _) => x | none => ra
           unless sameRecordProj env la' ra' do return none
         let stepEq ← mkEq lhsAbs rhsAbs
         let stepTy ← mkForallFVars absVars stepEq
@@ -1258,9 +1263,9 @@ private partial def collectViewEdges (outerStruct : Name) :
   let lctx ← getLCtx
   let addReducedProjPair (lRaw rRaw : Expr) (step : ProjStepProof)
       (pEdges : Array DirectProjEdge) : MetaM (Array DirectProjEdge) := do
-    let (lp, hlp?) ← match ← reduceRecordProjChainProof? lRaw with
+    let (lp, hlp?) ← match ← reduceRecordProjChainProof? lRaw (unfoldLets := true) with
       | some (x, h) => pure (x, some h) | none => pure (lRaw, none)
-    let (rp, hrp?) ← match ← reduceRecordProjChainProof? rRaw with
+    let (rp, hrp?) ← match ← reduceRecordProjChainProof? rRaw (unfoldLets := true) with
       | some (x, h) => pure (x, some h) | none => pure (rRaw, none)
     if let (some (sA, pathA, baseA, _), some (sB, pathB, baseB, _)) :=
         (recordProjPath? env lp, recordProjPath? env rp) then
@@ -1848,10 +1853,10 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool)
   let .const sName us := ty.getAppFn | return none
   let env ← getEnv
   unless isRecordStruct env sName do return none
-  let (lhs', hl1?) ← match ← reduceRecordProjChainProof? lhs with
+  let (lhs', hl1?) ← match ← reduceRecordProjChainProof? lhs (unfoldLets := true) with
     | some (x, h) => pure (x, some h)
     | none => pure (lhs, none)
-  let (rhs', hr1?) ← match ← reduceRecordProjChainProof? rhs with
+  let (rhs', hr1?) ← match ← reduceRecordProjChainProof? rhs (unfoldLets := true) with
     | some (x, h) => pure (x, some h)
     | none => pure (rhs, none)
   if lhs' == rhs' then
@@ -1890,10 +1895,10 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool)
     if ai == bi || sameRecordProj env ai bi then
       pf ← mkCongrFun pf ai
     else
-      let (ai', hai?) ← match ← reduceRecordProjChainProof? ai with
+      let (ai', hai?) ← match ← reduceRecordProjChainProof? ai (unfoldLets := true) with
         | some (x, h) => pure (x, some h)
         | none => pure (ai, none)
-      let (bi', hbi?) ← match ← reduceRecordProjChainProof? bi with
+      let (bi', hbi?) ← match ← reduceRecordProjChainProof? bi (unfoldLets := true) with
         | some (x, h) => pure (x, some h)
         | none => pure (bi, none)
       if ai' == bi' then

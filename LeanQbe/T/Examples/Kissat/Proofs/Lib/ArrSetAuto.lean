@@ -309,7 +309,7 @@ private def reduceArrValsGet? (v tagE : Lean.Expr) : MetaM (Option (Lean.Expr ×
     match ← reduceMatcher? cur with
     | .reduced e' => cur := e'.headBeta
     | _ => break
-  let (res, pf) ← match ← FC.reduceRecordProjChainProof? cur with
+  let (res, pf) ← match ← FC.reduceRecordProjChainProof? cur (unfoldLets := true) with
     | some (r, p) => pure (r, ← mkExpectedTypeHint p (← mkEq e r))
     | none => pure (cur, ← mkExpectedTypeHint (← mkEqRefl cur) (← mkEq e cur))
   return some (res, pf)
@@ -425,7 +425,7 @@ private def matchSingleArrayTarget? (asList : List ArrayFieldTag) (hSrc tgt : Le
   let some elemTy := elemTy? | return none
   if addr.hasExprMVar then return none
   let addrRed ← FC.withCtx do
-    match ← FC.reduceRecordProjChainProof? addr with
+    match ← FC.reduceRecordProjChainProof? addr (unfoldLets := true) with
     | some (a', _) => pure a'
     | none => pure addr
   if addrRed.isApp then

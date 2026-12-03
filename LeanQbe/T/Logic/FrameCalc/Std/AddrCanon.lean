@@ -640,6 +640,14 @@ def mayOwnAddr? (b a : Expr) : FC.GrindContextM Bool := FC.withCtx do
     let (sameRoot2, bothPinned2) ← shareBaseRoot cb ca
     if sameRoot2 || bothPinned2 then return true
     if (← get).comps.sameComponent cb.fvars ca.fvars then return true
+  if let (some bBase, some aBase) := (cb.base?, ca.base?) then
+    let env ← getEnv
+    if (FC.recordProjView? env bBase).isSome || (FC.recordProjView? env aBase).isSome then
+      let bRed := match ← FC.reduceRecordProjChainProof? bBase (unfoldLets := true) with
+        | some (x, _) => x | none => bBase
+      let aRed := match ← FC.reduceRecordProjChainProof? aBase (unfoldLets := true) with
+        | some (x, _) => x | none => aBase
+      if bRed == aRed then return true
   return false
 
 /-- Relevance gate for `proveArgEq?` on `BitVec 64`: like `mayOwnAddr?`, plus if one side is a
@@ -951,6 +959,10 @@ private def proveBv64RingWithSubst? (lhs rhs : Expr)
     if b != s && (s.find? (· == b)).isNone then
       if let some hBase ← FC.egraphEq? b s then
         rawSubsts := rawSubsts.push (b, s, hBase)
+      else if (FC.recordProjView? (← getEnv) b).isSome ||
+          (FC.recordProjView? (← getEnv) s).isSome then
+        if let some h? ← FC.proveArgEq? b s (useSolver := false) then
+          rawSubsts := rawSubsts.push (b, s, ← FC.pGet h? b)
   let lhsZ ← zetaReduce (← instantiateMVars lhs)
   let rhsZ ← zetaReduce (← instantiateMVars rhs)
   let (lhsPre, rhsPre, substPairs, natSubPairs) ← Elab.Tactic.Grind.liftGrindM do
@@ -1050,6 +1062,11 @@ def ringEq? (a b : Expr) (useSolver : Bool := true) : FC.GrindContextM (Option E
       let (ra?, rb?) := (infos[0]!.1, infos[1]!.1)
       if ra?.isSome && ra? == rb? then
         return ← proveBv64RingWithSubst? a b #[(ba, bb)] useSolver
+      if ba != a || bb != b then
+        let env ← getEnv
+        if (FC.recordProjView? env ba).isSome || (FC.recordProjView? env bb).isSome then
+          if (← FC.proveArgEq? ba bb (useSolver := false)).isSome then
+            return ← proveBv64RingWithSubst? a b #[(ba, bb)] useSolver
   return none
 
 /-! ## Canonical Polynomial Index Extraction (`focusIndex?`) -/
@@ -1114,6 +1131,11 @@ private def alignAndDiff? (b a : Expr) :
     let (bInfo?, aInfo?) := (infos[0]!, infos[1]!)
     if let (some (rb, _), some (ra, _)) := (bInfo?, aInfo?) then
       if rb == ra then
+        let d := (diff0.addTerm #[bBase] 1).addTerm #[aBase] (-1)
+        return some (d, #[(aBase, bBase)])
+    let env ← getEnv
+    if (FC.recordProjView? env bBase).isSome || (FC.recordProjView? env aBase).isSome then
+      if (← FC.proveArgEq? aBase bBase (useSolver := false)).isSome then
         let d := (diff0.addTerm #[bBase] 1).addTerm #[aBase] (-1)
         return some (d, #[(aBase, bBase)])
     let bExps := expandPolyWithSibs bBase cb.fullPoly bInfo?
