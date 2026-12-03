@@ -177,9 +177,13 @@ theorem armUniformLayout_small (p : List Directive) (h : armProgSmall p = true) 
 
 /-! ## 3. Concrete Initial Machine State (`armInit : TargetInit armTarget 2048 8192`) -/
 
+/-- `n`-byte zero stack below `sp = sp0` and payload `bs` at `sp0`. -/
+@[expose] def armInitMemAt (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) : Mem 64 :=
+  (stackZeros n ++ bs).At (sp0 - BitVec.ofNat 64 n)
+
 /-- `n`-byte zero stack below `sp = 0x1000` and payload `bs` at `0x1000`. -/
 @[expose] def armInitMem (n : Nat) (bs : List UInt8) : Mem 64 :=
-  (stackZeros n ++ bs).At (0x1000#64 - BitVec.ofNat 64 n)
+  armInitMemAt 0x1000#64 n bs
 
 theorem armInitMem_entry (n : Nat) (bs : List UInt8) (hn : n ≤ 2048) (hbs : bs.length ≤ 8192) :
     armInitMem n bs =⋆
@@ -211,16 +215,21 @@ theorem armInitMem_entry (n : Nat) (bs : List UInt8) (hn : n ≤ 2048) (hbs : bs
   | .bits _, v => v.setWidth 64
   | _, _ => 0
 
-/-- Populate AAPCS64 argument registers `x0..x7` with `SP = 0x1000` and `X30 = 0x1234`. -/
-@[expose] def setArmAbiRegs :
+/-- Populate AAPCS64 argument registers `x0..x7` with `SP = sp0` and `X30 = 0x1234`. -/
+@[expose] def setArmAbiRegsAt (sp0 : BitVec 64) :
     {ts : List Ty} → Tup (AbiReg Reg Empty) ts → Tup Val ts → Reg64s
-  | [], _, _ => { SP := 0x1000, X30 := (0x1234 : Int64).toUInt64 }
+  | [], _, _ => { SP := UInt64.ofBitVec sp0, X30 := (0x1234 : Int64).toUInt64 }
   | t :: _, (loc, locs), (v, vs) =>
-    let p := setArmAbiRegs locs vs
+    let p := setArmAbiRegsAt sp0 locs vs
     match loc with
     | .gpr (.reg x) => p.setXReg x (valToGpr t v)
     | .gpr .SP => p
     | .vec vr => vr.elim
+
+/-- Populate AAPCS64 argument registers `x0..x7` with `SP = 0x1000` and `X30 = 0x1234`. -/
+@[expose] def setArmAbiRegs :
+    {ts : List Ty} → Tup (AbiReg Reg Empty) ts → Tup Val ts → Reg64s :=
+  setArmAbiRegsAt 0x1000#64
 
 private theorem armAssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg Empty t}
     {locs : Tup (AbiReg Reg Empty) ts} {gs : List Reg} {vs : List Empty}
@@ -256,11 +265,11 @@ private theorem armAssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg Empt
   | float _ => simp [Isa.assignSig] at h
   | pair _ _ => cases vs with | nil => simp [Isa.assignSig] at h | cons v _ => exact v.elim
 
-private theorem setArmAbiRegs_get_sp :
+theorem setArmAbiRegsAt_get_sp (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
       {gs : List Reg} {vs : List Empty},
       armTarget.toIsa.assignSig ts gs vs = some locs →
-      (setArmAbiRegs locs args).SP = 0x1000
+      (setArmAbiRegsAt sp0 locs args).SP = UInt64.ofBitVec sp0
   | [], (), (), _, _, _ => rfl
   | t :: ts, (loc, locs), (_, vs), gs, vs', h => by
     have hc := armAssignSig_cons h
@@ -270,16 +279,18 @@ private theorem setArmAbiRegs_get_sp :
       obtain ⟨gs', rfl, h', _⟩ := hc
       cases r with
       | reg x =>
-        dsimp only [setArmAbiRegs]
+        dsimp only [setArmAbiRegsAt]
         rw [Reg64s.SP_setXReg]
-        exact setArmAbiRegs_get_sp (args := vs) h'
-      | SP => dsimp only [setArmAbiRegs]; exact setArmAbiRegs_get_sp (args := vs) h'
+        exact setArmAbiRegsAt_get_sp sp0 (args := vs) h'
+      | SP =>
+        dsimp only [setArmAbiRegsAt]
+        exact setArmAbiRegsAt_get_sp sp0 (args := vs) h'
 
-private theorem setArmAbiRegs_get_x30 :
+theorem setArmAbiRegsAt_get_x30 (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
       {gs : List Reg} {vs : List Empty},
       .reg .X30 ∉ gs → armTarget.toIsa.assignSig ts gs vs = some locs →
-      (setArmAbiRegs locs args).X30 = (0x1234 : Int64).toUInt64
+      (setArmAbiRegsAt sp0 locs args).X30 = (0x1234 : Int64).toUInt64
   | [], (), (), _, _, _, _ => rfl
   | t :: ts, (loc, locs), (v, vs), gs, vs', h30, h => by
     have hc := armAssignSig_cons h
@@ -290,17 +301,18 @@ private theorem setArmAbiRegs_get_x30 :
       cases r with
       | reg x =>
         have hne : x ≠ .X30 := fun e => h30 (e ▸ List.mem_cons_self)
-        have ih := setArmAbiRegs_get_x30 (args := vs)
+        have ih := setArmAbiRegsAt_get_x30 sp0 (args := vs)
           (fun hm => h30 (List.mem_cons_of_mem _ hm)) h'
-        have hx : (setArmAbiRegs (ts := t :: ts)
+        have hx : (setArmAbiRegsAt sp0 (ts := t :: ts)
             (AbiReg.gpr (.reg x), locs) (v, vs)).getXReg .X30 =
-            (setArmAbiRegs locs vs).getXReg .X30 := by
-          dsimp only [setArmAbiRegs]
+            (setArmAbiRegsAt sp0 locs vs).getXReg .X30 := by
+          dsimp only [setArmAbiRegsAt]
           exact Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne
         simpa [Reg64s.getXReg] using hx.trans ih
       | SP =>
-        dsimp only [setArmAbiRegs]
-        exact setArmAbiRegs_get_x30 (args := vs) (fun hm => h30 (List.mem_cons_of_mem _ hm)) h'
+        dsimp only [setArmAbiRegsAt]
+        exact setArmAbiRegsAt_get_x30 sp0 (args := vs)
+          (fun hm => h30 (List.mem_cons_of_mem _ hm)) h'
 
 private theorem armAbi_frame {g g' : Reg64s} :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
@@ -325,12 +337,12 @@ private theorem armAbi_frame {g g' : Reg64s} :
         exact .cons (by simpa [hg r List.mem_cons_self] using h1)
           (armAbi_frame (fun x hm => hg x (List.mem_cons_of_mem _ hm)) h' h2)
 
-private theorem setArmAbiRegs_holds :
+theorem setArmAbiRegsAt_holds (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
       {gs : List Reg} {vs : List Empty},
       gs.Nodup → .SP ∉ gs → armTarget.toIsa.assignSig ts gs vs = some locs →
       TRel (fun t loc val => match loc with
-        | .gpr r => AbiGprHolds ((setArmAbiRegs locs args).getRegOrSp64 r) t val
+        | .gpr r => AbiGprHolds ((setArmAbiRegsAt sp0 locs args).getRegOrSp64 r) t val
         | .vec vr => vr.elim) locs args
   | [], (), (), _, _, _, _, _ => .nil
   | t :: ts, (loc, locs), (v, vs), gs, vs', hgs, hsp, h => by
@@ -344,34 +356,40 @@ private theorem setArmAbiRegs_holds :
       | SP => exact absurd List.mem_cons_self hsp
       | reg x =>
         have hhead :
-            AbiGprHolds ((setArmAbiRegs (ts := t :: ts)
+            AbiGprHolds ((setArmAbiRegsAt sp0 (ts := t :: ts)
               (AbiReg.gpr (.reg x), locs) (v, vs)).getRegOrSp64 (.reg x)) t v := by
           rcases hty with rfl | ⟨n, rfl, hn⟩
-          · change AbiGprHolds (((setArmAbiRegs locs vs).setXReg x
+          · change AbiGprHolds (((setArmAbiRegsAt sp0 locs vs).setXReg x
               (valToGpr .bool v)).getXReg x).toBitVec .bool v
             dsimp only [valToGpr, AbiGprHolds]; simp
-          · change AbiGprHolds (((setArmAbiRegs locs vs).setXReg x
+          · change AbiGprHolds (((setArmAbiRegsAt sp0 locs vs).setXReg x
               (valToGpr (.bits n) v)).getXReg x).toBitVec (.bits n) v
             dsimp only [valToGpr, AbiGprHolds]; simp [hn]
-        refine .cons hhead (armAbi_frame ?_ h' (setArmAbiRegs_holds hgs'
+        refine .cons hhead (armAbi_frame ?_ h' (setArmAbiRegsAt_holds sp0 hgs'
           (fun hm => hsp (List.mem_cons_of_mem _ hm)) h'))
         intro y hy
         cases y with
         | SP => exact absurd (List.mem_cons_of_mem _ hy) hsp
         | reg y =>
           have hne : x ≠ y := fun e => hnmem (e ▸ hy)
-          dsimp only [setArmAbiRegs]
+          dsimp only [setArmAbiRegsAt]
           exact congrArg UInt64.toBitVec (Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne)
+
+/-- Concrete initial `MachineData` with `n`-byte stack below `sp0`, return address `0x1234`
+in `x30`, payload `bs` at `sp0`, and AAPCS64 argument registers populated from `args`. -/
+@[expose] def armInitStateAt (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
+    (args : Tup Val as) : MachineData :=
+  let regs :=
+    match armTarget.toIsa.assignArgs as with
+    | some locs => setArmAbiRegsAt sp0 locs args
+    | none => { SP := UInt64.ofBitVec sp0, X30 := (0x1234 : Int64).toUInt64 }
+  { regs := regs, dmem := armInitMemAt sp0 n bs }
 
 /-- Concrete initial `MachineData` with `n`-byte stack, `sp0 = 0x1000#64`, return address `0x1234`
 in `x30`, payload `bs` at `0x1000#64`, and AAPCS64 argument registers populated from `args`. -/
 @[expose] def armInitState (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as) :
     MachineData :=
-  let regs :=
-    match armTarget.toIsa.assignArgs as with
-    | some locs => setArmAbiRegs locs args
-    | none => { SP := 0x1000, X30 := (0x1234 : Int64).toUInt64 }
-  { regs := regs, dmem := armInitMem n bs }
+  armInitStateAt 0x1000#64 n bs args
 
 private theorem trel_arm_imp {P Q : ∀ t, AbiReg Reg Empty t → Val t → Prop}
     (h : ∀ t a v, P t a v → Q t a v) :
@@ -380,6 +398,40 @@ private theorem trel_arm_imp {P Q : ∀ t, AbiReg Reg Empty t → Val t → Prop
   | [], _, _, .nil => .nil
   | _ :: _, _, _, .cons hx hxs => .cons (h _ _ _ hx) (trel_arm_imp h hxs)
 
+theorem armInitStateAt_get_sp (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
+    (args : Tup Val as) :
+    armTarget.mach.getGpr (armInitStateAt sp0 n bs args) armTarget.frame.sp = sp0 := by
+  dsimp only [armTarget, armMach, get, armInitStateAt]
+  cases h : armTarget.toIsa.assignArgs as with
+  | none => rfl
+  | some locs =>
+    change (setArmAbiRegsAt sp0 locs args).SP.toBitVec = sp0
+    rw [setArmAbiRegsAt_get_sp sp0 h]
+
+theorem armInitStateAt_argsIn (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
+    (args : Tup Val as) (his : (armTarget.toIsa.assignArgs as).isSome) :
+    armTarget.ArgsIn args (armInitStateAt sp0 n bs args) := by
+  obtain ⟨locs, hlocs⟩ := Option.isSome_iff_exists.mp his
+  refine ⟨locs, hlocs, ?_⟩
+  dsimp only [armInitStateAt]; rw [hlocs]; dsimp only
+  exact trel_arm_imp (fun t loc v h => by
+      cases loc with
+      | gpr _ => exact h
+      | vec vr => exact vr.elim)
+    (setArmAbiRegsAt_holds sp0 (by simp) (by simp) hlocs)
+
+theorem armInitStateAt_raReg (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
+    (args : Tup Val as) :
+    armTarget.frameSpec.raReg (armInitStateAt sp0 n bs args) 0x1234 := by
+  dsimp only [armTarget, armFrameTarget, armFramePreds, get, get_reg, armInitStateAt]
+  cases h : armTarget.toIsa.assignArgs as with
+  | none => rfl
+  | some locs =>
+    have hx : (setArmAbiRegsAt sp0 locs args).X30 = (0x1234 : Int64).toUInt64 :=
+      setArmAbiRegsAt_get_x30 sp0 (by simp) h
+    change ((setArmAbiRegsAt sp0 locs args).X30).toBitVec = (0x1234 : Int64).toBitVec
+    rw [hx]; rfl
+
 /-- Closed concrete execution harness for `armTarget` (`sp0 = 0x1000#64`, `ra0 = 0x1234`). -/
 @[expose] def armInit : TargetInit armTarget 2048 8192 where
   sp0 := 0x1000#64
@@ -387,31 +439,9 @@ private theorem trel_arm_imp {P Q : ∀ t, AbiReg Reg Empty t → Val t → Prop
   ret0 := .reg .X0
   arg0 := .reg .X0
   initState := armInitState
-  get_sp := fun n bs {as} args => by
-    dsimp only [armTarget, armMach, get, armInitState]
-    cases h : armTarget.toIsa.assignArgs as with
-    | none => rfl
-    | some locs =>
-      change (setArmAbiRegs locs args).SP.toBitVec = 0x1000#64
-      exact congrArg UInt64.toBitVec (setArmAbiRegs_get_sp h)
-  argsIn := fun n bs {as} args his => by
-    obtain ⟨locs, hlocs⟩ := Option.isSome_iff_exists.mp his
-    refine ⟨locs, hlocs, ?_⟩
-    dsimp only [armInitState]; rw [hlocs]; dsimp only
-    exact trel_arm_imp (fun t loc v h => by
-        cases loc with
-        | gpr _ => exact h
-        | vec vr => exact vr.elim)
-      (setArmAbiRegs_holds (by simp) (by simp) hlocs)
-  raReg := fun n bs {as} args => by
-    dsimp only [armTarget, armFrameTarget, armFramePreds, get, get_reg, armInitState]
-    cases h : armTarget.toIsa.assignArgs as with
-    | none => rfl
-    | some locs =>
-      have hx : (setArmAbiRegs locs args).X30 = (0x1234 : Int64).toUInt64 :=
-        setArmAbiRegs_get_x30 (by simp) h
-      change ((setArmAbiRegs locs args).X30).toBitVec = (0x1234 : Int64).toBitVec
-      rw [hx]; rfl
+  get_sp := armInitStateAt_get_sp 0x1000#64
+  argsIn := armInitStateAt_argsIn 0x1000#64
+  raReg := armInitStateAt_raReg 0x1000#64
   spEntry := by dsimp only [armTarget, armFrameTarget, armFramePreds]; decide
   mem_entry n bs {_} _ hn hbs := armInitMem_entry n bs hn hbs
   retsIn_singleton v s h := by

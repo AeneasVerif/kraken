@@ -175,7 +175,7 @@ public theorem ariscaImg_ok : ImageOk ariscaImg ["arisca_check_bytes"] :=
 `@[expose]` for `runAttested`'s kernel reduction). -/
 @[expose, native_realization] public noncomputable def ariscaReal :
     Realization byteSem ariscaUnit :=
-  realizeLinked ariscaUnit ariscaX64Cert (Nat.le_refl _)
+  realizeLinked ariscaUnit ariscaX64Cert (by decide)
     ariscaImg ["arisca_check_bytes"] ariscaImg_ok
     ariscaImg.hostOf ariscaImg.loaded arisca_abiClean arisca_noBareRelLabel
 
@@ -183,7 +183,7 @@ public theorem ariscaImg_ok : ImageOk ariscaImg ["arisca_check_bytes"] :=
 public theorem ariscaX64_pinned_spec (workLen : Nat := 16000) :
     ariscaImg.Spec (pinnedSem ariscaImg.hostOf) (ariscaDom workLen) "arisca_check_bytes"
       (ariscaAbi workLen) ariscaPost :=
-  spec_of_linkedCert ariscaUnit ariscaX64Cert (Nat.le_refl _)
+  spec_of_linkedCert ariscaUnit ariscaX64Cert (by decide)
     ariscaImg_ok ariscaImg.loaded List.mem_cons_self
     (arisca_callSpec workLen)
 
@@ -203,15 +203,34 @@ public theorem ariscaX64_consistent :
 
 /-! ## Concrete Reject (`0#64`) & Accept (`20#64`) `byteSem` `Returns` Witnesses -/
 
+private def sp0Ptr : BitVec 64 := 0x20008#64
+
+private theorem x64InitMemAt_entryFrame (s : MachineData) (hsp : s.regs.get64 .rsp = sp0Ptr) :
+    (x64BenchAbi.entryFrame s 0x1234 maxNativeStack)
+      (x64InitMemAt sp0Ptr maxNativeStack 0x1234 []) := by
+  have hs := x64_initMemAt_split_bound sp0Ptr 0x1234 [] maxNativeStack (Nat.le_refl _)
+    (by decide) (by unfold maxNativeStack sp0Ptr; decide)
+    (by unfold maxNativeArenaBytes sp0Ptr; decide)
+  simp only [Nat.sub_self, List.take_zero] at hs
+  rw [← eq_nil_At (sp0Ptr + 8#64), ← eq_nil_At (sp0Ptr - BitVec.ofNat 64 maxNativeStack),
+    emp_sep, sep_emp] at hs
+  simpa [x64BenchAbi, x64Target, x64FrameTarget, x64FramePreds, hsp] using hs
+
 private def nvRejectInBufs : List (BitVec 64 × List UInt8) :=
   [(ariscaNvAigPtr, nvAigBytes), (ariscaNvArtPtr, nvArtBytes)]
 
 private def nvRejectScrBufs : List (BitVec 64 × List UInt8) :=
   [(ariscaNvWorkPtr, List.replicate 4096 0)]
 
+private noncomputable def rejectState0 : MachineData :=
+  { regs := { rdi := 0x1000, rsi := 18, rdx := 0x1012, rcx := 4,
+              r8 := 0x1016, r9 := 0x1000, rsp := 0x20008 },
+    dmem := (ariscaNvPayload.At ariscaNvAigPtr).union
+      (x64InitMemAt sp0Ptr maxNativeStack 0x1234 []) }
+
 private theorem nvRejectBufs_arenaMem :
     (arenaMem nvRejectInBufs ⋆ arenaMem nvRejectScrBufs)
-      (ariscaNvPayload.At 0x1000#64) := by
+      (ariscaNvPayload.At ariscaNvAigPtr) := by
   have hl_aig : nvAigBytes.length = 18 := rfl
   have hl_art : nvArtBytes.length = 4 := rfl
   have hl_rep : (List.replicate 0x1000 (0 : UInt8)).length = 0x1000 := List.length_replicate
@@ -229,50 +248,44 @@ private theorem nvRejectBufs_arenaMem :
   have hadr2 : ariscaNvArtPtr + BitVec.ofNat 64 nvArtBytes.length = ariscaNvWorkPtr := by
     rw [hl_art]; rfl
   have hself : Eq ((nvAigBytes ++ nvArtBytes ++ List.replicate 0x1000 (0 : UInt8)).At
-      ariscaNvAigPtr) (ariscaNvPayload.At 0x1000#64) := rfl
+      ariscaNvAigPtr) (ariscaNvPayload.At ariscaNvAigPtr) := rfl
   rw [List.append_assoc, hsep1, hadr1, hsep2, hadr2] at hself
   dsimp only [nvRejectInBufs, nvRejectScrBufs, arenaMem]
   rw [show (4096 : Nat) = 0x1000 from rfl, sep_emp, sep_emp]
   exact sep_cast hself (by ac_rfl)
 
-private theorem nvReject_init_mem (b : Nat) (hb : b ≤ maxNativeStack) :
-    let s := x64InitState maxNativeStack ariscaNvPayload ariscaNvArgs
-    s.regs.get64 .rsp = 0x0ff8#64 ∧
-    (s.dmem =⋆ Eq (ariscaNvPayload.At 0x1000#64) ⋆
-      (region (s.regs.get64 .rsp - BitVec.ofNat 64 b) b ⋆
-        cell64 (s.regs.get64 .rsp) (0x1234 : Int64).toBitVec) ⋆
-      Eq (((stackZeros maxNativeStack).take (maxNativeStack - b)).At
-        (0x0ff8#64 - BitVec.ofNat 64 maxNativeStack))) := by
-  let s := x64InitState maxNativeStack ariscaNvPayload ariscaNvArgs
-  have hspEq : s.regs.get64 .rsp = 0x0ff8#64 :=
-    x64Init.get_sp maxNativeStack ariscaNvPayload ariscaNvArgs
-  have hpayLen : ariscaNvPayload.length ≤ maxNativeArenaBytes :=
-    Nat.le_trans ariscaNvPayload_length (by decide)
-  refine ⟨hspEq, ?_⟩; rw [hspEq]
-  exact x64_initMem_split_bound 0x1234 ariscaNvPayload b hb hpayLen
+private theorem reject_disj :
+    (ariscaNvPayload.At ariscaNvAigPtr).inter
+      (x64InitMemAt sp0Ptr maxNativeStack 0x1234 []) = ∅ :=
+  mem_At_inter_empty ariscaNvPayload
+    ((stackZeros maxNativeStack ++ Int.toBytes 8 (0x1234 : Int64).toBitVec.toInt) ++ [])
+    ariscaNvAigPtr (sp0Ptr - BitVec.ofNat 64 maxNativeStack)
+    (by
+      have hlen := ariscaNvPayload_length
+      change ariscaNvAigPtr.toNat + ariscaNvPayload.length ≤
+        (sp0Ptr - BitVec.ofNat 64 maxNativeStack).toNat
+      have hsp : (sp0Ptr - BitVec.ofNat 64 maxNativeStack).toNat = 0x18008 := by
+        unfold sp0Ptr maxNativeStack; decide
+      have haig : ariscaNvAigPtr.toNat = 0x1000 := rfl
+      omega)
+    (by
+      rw [List.length_append, List.length_append, stackZeros_length, Int.toBytes_length,
+        List.length_nil]
+      unfold sp0Ptr maxNativeStack; decide)
+
+private theorem reject_dmem_max :
+    (rejectState0.dmem =⋆
+      (arenaMem nvRejectInBufs ⋆ arenaMem nvRejectScrBufs) ⋆
+      x64BenchAbi.entryFrame rejectState0 0x1234 maxNativeStack ⋆ emp) := by
+  rw [sep_assoc, sep_iff]
+  refine ⟨ariscaNvPayload.At ariscaNvAigPtr, x64InitMemAt sp0Ptr maxNativeStack 0x1234 [],
+    rfl, reject_disj, nvRejectBufs_arenaMem, ?_⟩
+  rw [sep_emp]; exact x64InitMemAt_entryFrame rejectState0 rfl
 
 private theorem nvReject_conforming :
     ∃ R, X64ConformingCall ariscaImg 0x400000 (ariscaAbi 4096) #[nvAigBytes, nvArtBytes]
-      nvRejectInBufs nvRejectScrBufs
-      (x64InitState maxNativeStack ariscaNvPayload ariscaNvArgs) 0x1234 maxNativeStack R := by
-  let s := x64InitState maxNativeStack ariscaNvPayload ariscaNvArgs
-  obtain ⟨hspEq, hsplit⟩ := nvReject_init_mem maxNativeStack (Nat.le_refl _)
-  have hmemA : s.dmem =⋆
-      (arenaMem nvRejectInBufs ⋆ arenaMem nvRejectScrBufs) ⋆
-      (region (s.regs.get64 .rsp - BitVec.ofNat 64 maxNativeStack) maxNativeStack ⋆
-        cell64 (s.regs.get64 .rsp) (0x1234 : Int64).toBitVec) ⋆
-      Eq (((stackZeros maxNativeStack).take (maxNativeStack - maxNativeStack)).At
-        (0x0ff8#64 - BitVec.ofNat 64 maxNativeStack)) :=
-    sep_mono (fun _ hL => sep_mono (fun _ heq => heq ▸ nvRejectBufs_arenaMem) hL) hsplit
-  have hargsIn := x64Init.argsIn maxNativeStack ariscaNvPayload ariscaNvArgs (by decide)
-  rcases hargsIn with ⟨locs, hlocs, htrel⟩
-  have hassign : x64Target.toIsa.assignArgs [i64, i64, i64, i64, i64, i64] =
-      some (.gpr .rdi, .gpr .rsi, .gpr .rdx, .gpr .rcx, .gpr .r8, .gpr .r9, ()) := rfl
-  rw [hassign] at hlocs
-  have hlocsEq := Option.some.inj hlocs.symm; subst hlocsEq
-  rcases htrel with _ | ⟨hrdi, _ | ⟨hrsi, _ | ⟨hrdx, _ | ⟨hrcx, _ | ⟨hr8, _ | ⟨hr9, _⟩⟩⟩⟩⟩⟩
-  refine ⟨Eq (((stackZeros maxNativeStack).take (maxNativeStack - maxNativeStack)).At
-      (0x0ff8#64 - BitVec.ofNat 64 maxNativeStack)),
+      nvRejectInBufs nvRejectScrBufs rejectState0 0x1234 maxNativeStack R := by
+  refine ⟨emp,
     { matches_inputs := ⟨rfl, fun i hi => by match i, hi with | 0, _ => rfl | 1, _ => rfl⟩
       matches_scratch := ⟨rfl, fun j hj => by match j, hj with | 0, _ => rfl⟩
       no_wrap_in := by
@@ -288,16 +301,17 @@ private theorem nvReject_conforming :
       ra_outside := Or.inl (by decide)
       args_in := fun i hi h6 => by
         match i, hi, h6 with
-        | 0, _, _ => exact hrdi.2
-        | 1, _, _ => exact hrsi.2
-        | 2, _, _ => exact hrdx.2
-        | 3, _, _ => exact hrcx.2
-        | 4, _, _ => exact hr8.2
+        | 0, _, _ => rfl
+        | 1, _, _ => rfl
+        | 2, _, _ => rfl
+        | 3, _, _ => rfl
+        | 4, _, _ => rfl
         | 5, _, _ =>
-          change s.regs.get64 .r9 = BitVec.ofNat 64 (List.replicate 4096 (0 : UInt8)).length
-          rw [List.length_replicate]; exact hr9.2
-      stack_pre := by dsimp only [x64Machine, x64BenchAbi]; rw [hspEq]; decide
-      mem_sep := hmemA }⟩
+          change rejectState0.regs.get64 .r9 =
+            BitVec.ofNat 64 (List.replicate 4096 (0 : UInt8)).length
+          rw [List.length_replicate]; rfl
+      stack_pre := by decide
+      mem_sep := reject_dmem_max }⟩
 
 private theorem ariscaImg_hosts :
     HostsImage ariscaImg ariscaX64Cert.code ariscaImg.hostOf :=
@@ -322,28 +336,27 @@ private theorem nvReject_hev (off : Nat) (hent : ariscaImg.entry? "arisca_check_
     Eventually (step1 (@Host.exe (ariscaImg.hostOf 0x400000)))
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 0#64 ∧
         ArenaReadsOuts st.data.dmem nvRejectScrBufs (ariscaAbi 4096).outs #[])
-      ⟨x64InitState maxNativeStack ariscaNvPayload ariscaNvArgs,
-        (0x400000 : Int64) + Int64.ofNat off⟩ := by
+      ⟨rejectState0, (0x400000 : Int64) + Int64.ofNat off⟩ := by
   obtain ⟨hlbl, _⟩ := nvReject_hload.entry_label_eq hent
   let h := ariscaImg.hostOf 0x400000
-  let s := x64InitState maxNativeStack ariscaNvPayload ariscaNvArgs
   have hboundLe : ariscaX64Cert.bound "arisca_check_bytes" ≤ maxNativeStack :=
-    ariscaX64Cert.bound_le_max "arisca_check_bytes"
-  obtain ⟨hspEq, hmem⟩ := nvReject_init_mem (ariscaX64Cert.bound "arisca_check_bytes") hboundLe
-  have hargsIn := x64Init.argsIn maxNativeStack ariscaNvPayload ariscaNvArgs (by decide)
-  rcases hargsIn with ⟨locs, hlocs, htrel⟩
-  have hassign : x64Target.toIsa.assignArgs [i64, i64, i64, i64, i64, i64] =
-      some (.gpr .rdi, .gpr .rsi, .gpr .rdx, .gpr .rcx, .gpr .r8, .gpr .r9, ()) := rfl
-  rw [hassign] at hlocs
-  have hlocsEq := Option.some.inj hlocs.symm; subst hlocsEq
-  rcases htrel with _ | ⟨hrdi, _ | ⟨hrsi, _ | ⟨hrdx, _ | ⟨hrcx, _ | ⟨hr8, _ | ⟨hr9, _⟩⟩⟩⟩⟩⟩
+    Nat.le_trans (ariscaX64Cert.bound_le_max "arisca_check_bytes") (by decide)
+  obtain ⟨Plo, hShrink⟩ := x64Machine.shrink_entryFrame rejectState0 0x1234
+    (ariscaX64Cert.bound "arisca_check_bytes") maxNativeStack hboundLe (by decide)
+    (x64InitMemAt sp0Ptr maxNativeStack 0x1234 []) (x64InitMemAt_entryFrame rejectState0 rfl)
+  have hmem : (rejectState0.dmem =⋆ Eq (ariscaNvPayload.At ariscaNvAigPtr) ⋆
+      x64BenchAbi.entryFrame rejectState0 0x1234
+        (ariscaX64Cert.bound "arisca_check_bytes") ⋆ Plo) := by
+    rw [sep_assoc, sep_iff]
+    refine ⟨ariscaNvPayload.At ariscaNvAigPtr, x64InitMemAt sp0Ptr maxNativeStack 0x1234 [],
+      rfl, reject_disj, rfl, ?_⟩
+    exact sep_cast hShrink (sep_comm _ _)
   letI : _root_.Host := h; rw [← hlbl]
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, hrax, _⟩ =>
       ⟨hpc, hrax, ArenaReadsOuts.empty⟩)
     (arisca_check_bytes_reject_nv_host_abi x64BenchAbi ariscaX64Cert ariscaX64_legalSigAll
-      h 0 nvReject_hc nvReject_hload.labels_unique s 0x1234 _
-      hrdi.2 hrsi.2 hrdx.2 hrcx.2 hr8.2 hr9.2
-      (by dsimp only [x64Machine, x64BenchAbi]; rw [hspEq]; decide) hmem)
+      h 0 nvReject_hc nvReject_hload.labels_unique rejectState0 0x1234 Plo
+      rfl rfl rfl rfl rfl rfl (by decide) hmem)
 
 private theorem nvReject_pinned :
     ariscaImg.Returns (pinnedSem ariscaImg.hostOf) "arisca_check_bytes"
@@ -351,8 +364,7 @@ private theorem nvReject_pinned :
   obtain ⟨off, hent, hoff⟩ := ariscaImg_ok.entry_ok "arisca_check_bytes" List.mem_cons_self
   obtain ⟨R, hconf⟩ := nvReject_conforming
   exact x64V2_returns_of_eventually (hostOf := ariscaImg.hostOf) 0x400000 nvReject_hfit0
-    nvReject_hload off hent hoff nvRejectInBufs nvRejectScrBufs
-    (x64InitState maxNativeStack ariscaNvPayload ariscaNvArgs) 0x1234 R hconf
+    nvReject_hload off hent hoff nvRejectInBufs nvRejectScrBufs rejectState0 0x1234 R hconf
     (nvReject_hev off hent)
 
 /-- Closed host-free x86-64 operational `ByteSteps` `Returns` witness for rejecting header
@@ -372,9 +384,9 @@ private def nvMul2ScrBufs : List (BitVec 64 × List UInt8) :=
 
 private noncomputable def mul2State0 : MachineData :=
   { regs := { rdi := 0x10000, rsi := 48, rdx := 0x10030, rcx := 248,
-              r8 := 0x10128, r9 := 16000, rsp := 0x0ff8 },
+              r8 := 0x10128, r9 := 16000, rsp := 0x20008 },
     dmem := (nvMul2Payload.At nvMul2AigPtr).union
-      (x64InitMem maxNativeStack 0x1234 []) }
+      (x64InitMemAt sp0Ptr maxNativeStack 0x1234 []) }
 
 private theorem nvMul2Bufs_arenaMem :
     (arenaMem nvMul2InBufs ⋆ arenaMem nvMul2ScrBufs)
@@ -403,26 +415,25 @@ private theorem nvMul2Bufs_arenaMem :
   exact sep_cast hself (by ac_rfl)
 
 private theorem mul2_disj :
-    (nvMul2Payload.At nvMul2AigPtr).inter (x64InitMem maxNativeStack 0x1234 []) = ∅ :=
-  disjoint_symm (mem_At_inter_empty
+    (nvMul2Payload.At nvMul2AigPtr).inter
+      (x64InitMemAt sp0Ptr maxNativeStack 0x1234 []) = ∅ :=
+  mem_At_inter_empty nvMul2Payload
     ((stackZeros maxNativeStack ++ Int.toBytes 8 (0x1234 : Int64).toBitVec.toInt) ++ [])
-    nvMul2Payload (0x0ff8#64 - BitVec.ofNat 64 maxNativeStack) nvMul2AigPtr
-    (by rw [List.length_append, List.length_append, stackZeros_length, Int.toBytes_length,
-          List.length_nil]; decide)
-    (by rw [nvMul2Payload_length]; decide))
+    nvMul2AigPtr (sp0Ptr - BitVec.ofNat 64 maxNativeStack)
+    (by rw [nvMul2Payload_length]; unfold sp0Ptr maxNativeStack; decide)
+    (by
+      rw [List.length_append, List.length_append, stackZeros_length, Int.toBytes_length,
+        List.length_nil]
+      unfold sp0Ptr maxNativeStack; decide)
 
 private theorem mul2_dmem_max :
     (mul2State0.dmem =⋆
       (arenaMem nvMul2InBufs ⋆ arenaMem nvMul2ScrBufs) ⋆
       x64BenchAbi.entryFrame mul2State0 0x1234 maxNativeStack ⋆ emp) := by
-  have hStack : (x64BenchAbi.entryFrame mul2State0 0x1234 maxNativeStack ⋆ emp)
-      (x64InitMem maxNativeStack 0x1234 []) := by
-    have hs := x64InitMem_entry maxNativeStack 0x1234 [] (by decide) (by decide)
-    rw [← eq_nil_At 0x1000#64, emp_sep] at hs
-    exact hs
   rw [sep_assoc, sep_iff]
-  refine ⟨nvMul2Payload.At nvMul2AigPtr, x64InitMem maxNativeStack 0x1234 [],
-    rfl, mul2_disj, nvMul2Bufs_arenaMem, hStack⟩
+  refine ⟨nvMul2Payload.At nvMul2AigPtr, x64InitMemAt sp0Ptr maxNativeStack 0x1234 [],
+    rfl, mul2_disj, nvMul2Bufs_arenaMem, ?_⟩
+  rw [sep_emp]; exact x64InitMemAt_entryFrame mul2State0 rfl
 
 private theorem nvMul2_conforming :
     ∃ R, X64ConformingCall ariscaImg 0x400000 (ariscaAbi 16000)
@@ -471,18 +482,14 @@ private theorem nvMul2_hev (off : Nat) (hent : ariscaImg.entry? "arisca_check_by
   obtain ⟨hlbl, _⟩ := nvReject_hload.entry_label_eq hent
   let h := ariscaImg.hostOf 0x400000
   have hb : ariscaX64Cert.bound "arisca_check_bytes" = 688 := ariscaX64_entry_bound
-  have hStackMax : (x64BenchAbi.entryFrame mul2State0 0x1234 maxNativeStack)
-      (x64InitMem maxNativeStack 0x1234 []) := by
-    have hs := x64InitMem_entry maxNativeStack 0x1234 [] (by decide) (by decide)
-    rw [← eq_nil_At 0x1000#64, emp_sep, sep_emp] at hs
-    exact hs
   obtain ⟨Plo, hShrink⟩ := x64Machine.shrink_entryFrame mul2State0 0x1234 688 maxNativeStack
-    (by decide) (by decide) (x64InitMem maxNativeStack 0x1234 []) hStackMax
+    (by decide) (by decide) (x64InitMemAt sp0Ptr maxNativeStack 0x1234 [])
+    (x64InitMemAt_entryFrame mul2State0 rfl)
   have hmem : (mul2State0.dmem =⋆ Eq (nvMul2Payload.At nvMul2AigPtr) ⋆
       x64BenchAbi.entryFrame mul2State0 0x1234
         (ariscaX64Cert.bound "arisca_check_bytes") ⋆ Plo) := by
     rw [hb, sep_assoc, sep_iff]
-    refine ⟨nvMul2Payload.At nvMul2AigPtr, x64InitMem maxNativeStack 0x1234 [],
+    refine ⟨nvMul2Payload.At nvMul2AigPtr, x64InitMemAt sp0Ptr maxNativeStack 0x1234 [],
       rfl, mul2_disj, rfl, ?_⟩
     exact sep_cast hShrink (sep_comm _ _)
   letI : _root_.Host := h; rw [← hlbl]

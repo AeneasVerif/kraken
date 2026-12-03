@@ -10,7 +10,7 @@ import LeanQbe.T.OpsLemmas
 Pure, ISA-independent (`0` `Kraken.X64`/`Kraken.AArch64` imports, `0` `@[extern]`, `0` `unsafe`,
 `0` custom axioms, `<= std3`) separation-logic arena definitions and lemmas shared by both
 `LeanQbe.T.Amd64.NativeBridge` and `LeanQbe.T.Arm64.NativeBridge`:
-- `maxNativeStack` (`2048` B) and `maxNativeArenaBytes` (`2^40` B, matching native `Code.call`).
+- `maxNativeStack` (`32768` B) and `maxNativeArenaBytes` (`2^40` B, matching native `Code.call`).
 - `evalNativeArg`, `arenaMem`, `arenaMem_append`, `ArenaMatchesInputs`, `ArenaMatchesScratch`,
   `ArenaNoWrap`, `RaOutsideImage`, and `nativeArenaDom`.
 - Contiguous arena builder `layoutBufs` with length, element, non-wraparound, and separation-logic
@@ -24,8 +24,8 @@ namespace LeanQbe.T.Native
 open Std Std.ExtHashMap
 open LeanQbe.T
 
-/-- Default stack reservation budget matching LeanQbe's `LinkedCert` stack bound (`2048` B). -/
-@[expose] public def maxNativeStack : Nat := 2048
+/-- Default stack reservation budget matching LeanQbe's `LinkedCert` stack bound (`32768` B). -/
+@[expose] public def maxNativeStack : Nat := 32768
 
 /-- Default maximum combined arena size (`2^40` B, matching `LeanQbe.Native.Code.call`). -/
 @[expose] public def maxNativeArenaBytes : Nat := 2 ^ 40

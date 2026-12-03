@@ -94,7 +94,7 @@ elab_rules : command
         rw [(LeanQbe.T.Amd64.AsmV2.ImageCheck.checkImage_loaded $imgCheckId base hfit).1]
         t_kernel_rfl))
     let realTy ← `(LeanQbe.T.Native.Realization LeanQbe.T.Amd64.Native.byteSem $unitId)
-    let realVal ← `(LeanQbe.T.Amd64.Native.realizeLinked $unitId $certId (Nat.le_refl _)
+    let realVal ← `(LeanQbe.T.Amd64.Native.realizeLinked $unitId $certId (by decide)
       $imgId [$gs,*] (LeanQbe.T.Amd64.Native.ImageOk.of_checkValidNat $imgValidId)
       $imgHostOfId $imgLoadedId $abiId $relId)
     let realCmd ← if isMod then

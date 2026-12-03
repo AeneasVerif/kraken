@@ -149,7 +149,7 @@ theorem twoCertScc_noBareRelLabel : noBareRelLabelProg twoCertScc.code = true :=
 noncomputable def twoReal (img : CodeImage)
     (hbuild : assembleX64CodeImage .allRel32 twoExports twoCert.code = .ok img) :
     Realization byteSem twoUnit :=
-  realizeLinked twoUnit twoCert (Nat.le_refl _) img twoExports
+  realizeLinked twoUnit twoCert (by decide) img twoExports
     (ImageOk.of_build hbuild) _ (hostsImage_of_build _ _ _ _ hbuild)
     twoCert_abiClean (noBareRelLabel_of_build _ _ _ _ hbuild twoCert_noBareRelLabel)
 
@@ -157,7 +157,7 @@ noncomputable def twoReal (img : CodeImage)
 noncomputable def twoRealScc (img : CodeImage)
     (hbuild : assembleX64CodeImage .allRel32 twoExports twoCertScc.code = .ok img) :
     Realization byteSem twoUnit :=
-  realize twoUnit twoCertScc twoCertScc_allAcyc (Nat.le_refl _) img twoExports
+  realize twoUnit twoCertScc twoCertScc_allAcyc (by decide) img twoExports
     (ImageOk.of_build hbuild) _ (hostsImage_of_build _ _ _ _ hbuild)
     twoCertScc_abiClean (noBareRelLabel_of_build _ _ _ _ hbuild twoCertScc_noBareRelLabel)
 
@@ -223,7 +223,7 @@ theorem doubleBump_exists_run (x : UInt64) :
         (x64V2HostOfBuild .allRel32 twoExports twoCert.code img hbuild base) := by
   obtain ⟨obs, hret, _, hpost⟩ := (twoReal img hbuild).exists_returns (P := doubleBumpProc x)
     (List.mem_cons_of_mem _ List.mem_cons_self) (cellDom_empty x)
-  have hpSpec := spec_of_linkedCert twoUnit twoCert (Nat.le_refl _) (ImageOk.of_build hbuild)
+  have hpSpec := spec_of_linkedCert twoUnit twoCert (by decide) (ImageOk.of_build hbuild)
     (hostsImage_of_build _ _ _ _ hbuild) (List.mem_cons_of_mem _ List.mem_cons_self)
     (doubleBump_callSpec x)
   have hpin := returns_pinned_of_byteSem hpSpec (cellDom_empty x)

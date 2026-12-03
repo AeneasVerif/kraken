@@ -65,7 +65,7 @@ public theorem lrat_noLitAddr :
 `@[expose]` for `runAttested`'s kernel reduction). -/
 @[expose, native_realization] public noncomputable def lratReal :
     Realization byteSem lratUnit :=
-  realizeLinked lratUnit LeanQbe.T.Arm64.LratBytes.lratCert (Nat.le_refl _)
+  realizeLinked lratUnit LeanQbe.T.Arm64.LratBytes.lratCert (by decide)
     lratImg.image ["lrat_check_bytes"]
     (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core))
     (imageHostOf lratImg.core) lratImg.hosts lrat_abiClean lrat_noLitAddr
@@ -75,7 +75,7 @@ reflection tests). -/
 public theorem lratArm64_pinned_spec (workLen : Nat := 512) :
     lratImg.image.Spec (pinnedSem (imageHostOf lratImg.core)) (lratDom workLen)
       "lrat_check_bytes" (lratAbi workLen) lratPost :=
-  spec_of_linkedCert lratUnit LeanQbe.T.Arm64.LratBytes.lratCert (Nat.le_refl _)
+  spec_of_linkedCert lratUnit LeanQbe.T.Arm64.LratBytes.lratCert (by decide)
     (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)) lratImg.hosts
     List.mem_cons_self (lrat_callSpec workLen)
 
@@ -85,36 +85,45 @@ public theorem lratArm64_spec (workLen : Nat := 512) :
       (lratAbi workLen) lratPost :=
   lratReal.lift List.mem_cons_self (lrat_callSpec workLen)
 
+private def basePtr : BitVec 64 := 0x20000#64
+private def sp0Ptr : BitVec 64 := 0x20000#64
+private def prfPtr (cnfBytes : List UInt8) : BitVec 64 :=
+  basePtr + BitVec.ofNat 64 cnfBytes.length
+private def workPtr (cnfBytes prfBytes : List UInt8) : BitVec 64 :=
+  prfPtr cnfBytes + BitVec.ofNat 64 prfBytes.length
+
 private def lratPayloadW (cnfBytes prfBytes : List UInt8) (workLen : Nat) : List UInt8 :=
   (cnfBytes ++ prfBytes) ++ List.replicate workLen 0
 
 private def lratArgsW (cnfBytes prfBytes : List UInt8) (workLen : Nat) :
     Tup Val [i64, i64, i64, i64, i64, i64] :=
-  (nvCnfPtr, BitVec.ofNat 64 cnfBytes.length,
-   nvPrfPtr cnfBytes, BitVec.ofNat 64 prfBytes.length,
-   nvWorkPtr cnfBytes prfBytes, BitVec.ofNat 64 workLen, ())
+  (basePtr, BitVec.ofNat 64 cnfBytes.length,
+   prfPtr cnfBytes, BitVec.ofNat 64 prfBytes.length,
+   workPtr cnfBytes prfBytes, BitVec.ofNat 64 workLen, ())
 
 private def lratInBufs (cnfBytes prfBytes : List UInt8) : List (BitVec 64 × List UInt8) :=
-  [(nvCnfPtr, cnfBytes), (nvPrfPtr cnfBytes, prfBytes)]
+  [(basePtr, cnfBytes), (prfPtr cnfBytes, prfBytes)]
 
 private def lratScrBufs (cnfBytes prfBytes : List UInt8) (workLen : Nat) :
     List (BitVec 64 × List UInt8) :=
-  [(nvWorkPtr cnfBytes prfBytes, List.replicate workLen 0)]
+  [(workPtr cnfBytes prfBytes, List.replicate workLen 0)]
 
 private theorem lratPayloadW_sep (cnfBytes prfBytes : List UInt8) (workLen : Nat)
     (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048) :
-    (Eq (cnfBytes.At nvCnfPtr) ⋆
-      Eq (prfBytes.At (nvPrfPtr cnfBytes)) ⋆
-      region (nvWorkPtr cnfBytes prfBytes) workLen)
-      ((lratPayloadW cnfBytes prfBytes workLen).At nvCnfPtr) := by
+    (Eq (cnfBytes.At basePtr) ⋆
+      Eq (prfBytes.At (prfPtr cnfBytes)) ⋆
+      region (workPtr cnfBytes prfBytes) workLen)
+      ((lratPayloadW cnfBytes prfBytes workLen).At basePtr) := by
   have hwlen : (List.replicate workLen (0 : UInt8)).length = workLen := List.length_replicate
-  have h1 := Mem.At_append_sep (cnfBytes ++ prfBytes) (List.replicate workLen 0) nvCnfPtr
+  have h1 := Mem.At_append_sep (cnfBytes ++ prfBytes) (List.replicate workLen 0) basePtr
     (by simp only [List.length_append, hwlen]; omega)
-  rw [show nvCnfPtr + BitVec.ofNat 64 (cnfBytes ++ prfBytes).length =
-      nvWorkPtr cnfBytes prfBytes by grind] at h1
-  have h2 := Mem.At_append_sep cnfBytes prfBytes nvCnfPtr (by omega)
-  have h0 : Eq (((cnfBytes ++ prfBytes) ++ List.replicate workLen 0).At nvCnfPtr)
-      ((lratPayloadW cnfBytes prfBytes workLen).At nvCnfPtr) := rfl
+  rw [show basePtr + BitVec.ofNat 64 (cnfBytes ++ prfBytes).length =
+      workPtr cnfBytes prfBytes by
+    simp only [workPtr, prfPtr, basePtr, List.length_append]
+    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega] at h1
+  have h2 := Mem.At_append_sep cnfBytes prfBytes basePtr (by omega)
+  have h0 : Eq (((cnfBytes ++ prfBytes) ++ List.replicate workLen 0).At basePtr)
+      ((lratPayloadW cnfBytes prfBytes workLen).At basePtr) := rfl
   rw [h1] at h0
   exact sep_mono (fun _ hfL => by rwa [h2] at hfL)
     (sep_mono_r (fun _ hfW => ⟨List.replicate workLen 0, hwlen, hfW.symm⟩) h0)
@@ -122,63 +131,66 @@ private theorem lratPayloadW_sep (cnfBytes prfBytes : List UInt8) (workLen : Nat
 private theorem lratBufs_arenaMem (cnfBytes prfBytes : List UInt8) (workLen : Nat)
     (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048) :
     (arenaMem (lratInBufs cnfBytes prfBytes) ⋆ arenaMem (lratScrBufs cnfBytes prfBytes workLen))
-      ((lratPayloadW cnfBytes prfBytes workLen).At 0x1000#64) := by
+      ((lratPayloadW cnfBytes prfBytes workLen).At basePtr) := by
   have hwlen : (List.replicate workLen (0 : UInt8)).length = workLen := List.length_replicate
-  have h1 := Mem.At_append_sep (cnfBytes ++ prfBytes) (List.replicate workLen 0) nvCnfPtr
+  have h1 := Mem.At_append_sep (cnfBytes ++ prfBytes) (List.replicate workLen 0) basePtr
     (by simp only [List.length_append, hwlen]; omega)
-  rw [show nvCnfPtr + BitVec.ofNat 64 (cnfBytes ++ prfBytes).length =
-      nvWorkPtr cnfBytes prfBytes by grind] at h1
-  have h2 := Mem.At_append_sep cnfBytes prfBytes nvCnfPtr (by omega)
-  have h0 : Eq (((cnfBytes ++ prfBytes) ++ List.replicate workLen 0).At nvCnfPtr)
-      ((lratPayloadW cnfBytes prfBytes workLen).At 0x1000#64) := rfl
-  rw [h1, h2] at h0; dsimp only [lratInBufs, lratScrBufs, arenaMem]
+  rw [show basePtr + BitVec.ofNat 64 (cnfBytes ++ prfBytes).length =
+      workPtr cnfBytes prfBytes by
+    simp only [workPtr, prfPtr, basePtr, List.length_append]
+    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega] at h1
+  have h2 := Mem.At_append_sep cnfBytes prfBytes basePtr (by omega)
+  have h0 : Eq (((cnfBytes ++ prfBytes) ++ List.replicate workLen 0).At basePtr)
+      ((lratPayloadW cnfBytes prfBytes workLen).At basePtr) := rfl
+  rw [h1, h2] at h0; dsimp only [lratInBufs, lratScrBufs, arenaMem, prfPtr]
   simpa only [Std.ExtHashMap.sep_emp] using h0
 
 private theorem lrat_init_mem (cnfBytes prfBytes : List UInt8) (workLen b : Nat)
     (hb : b ≤ maxNativeStack) (hcb : cnfBytes.length ≤ 1500)
     (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048) :
-    let s := armInitState maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+    let s := armInitStateAt sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
       (lratArgsW cnfBytes prfBytes workLen)
-    s.regs.SP.toBitVec = 0x1000#64 ∧
-    (s.dmem =⋆ Eq ((lratPayloadW cnfBytes prfBytes workLen).At 0x1000#64) ⋆
+    s.regs.SP.toBitVec = sp0Ptr ∧
+    (s.dmem =⋆ Eq ((lratPayloadW cnfBytes prfBytes workLen).At basePtr) ⋆
       region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆
       Eq (((stackZeros maxNativeStack).take (maxNativeStack - b)).At
-        (0x1000#64 - BitVec.ofNat 64 maxNativeStack))) := by
-  let s := armInitState maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+        (sp0Ptr - BitVec.ofNat 64 maxNativeStack))) := by
+  let s := armInitStateAt sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
     (lratArgsW cnfBytes prfBytes workLen)
-  have hspBv : s.regs.SP.toBitVec = 0x1000#64 :=
-    armInit.get_sp maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+  have hspBv : s.regs.SP.toBitVec = sp0Ptr :=
+    armInitStateAt_get_sp sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
       (lratArgsW cnfBytes prfBytes workLen)
   have hpayLen : (lratPayloadW cnfBytes prfBytes workLen).length ≤ maxNativeArenaBytes := by
     simp only [lratPayloadW, List.length_append, List.length_replicate, maxNativeArenaBytes]
     omega
   refine ⟨hspBv, ?_⟩; rw [hspBv]
-  exact arm64_initMem_split_bound (lratPayloadW cnfBytes prfBytes workLen) b hb hpayLen
+  exact arm64_initMemAt_split_bound sp0Ptr (lratPayloadW cnfBytes prfBytes workLen) b hb hpayLen
+    (by unfold maxNativeStack sp0Ptr; decide) (by unfold maxNativeArenaBytes sp0Ptr; decide)
 
 private theorem lrat_conforming (cnfBytes prfBytes : List UInt8) (workLen : Nat)
     (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048) :
     ∃ R, Arm64ConformingCall lratImg.image 0x400000 (lratAbi workLen) #[cnfBytes, prfBytes]
       (lratInBufs cnfBytes prfBytes) (lratScrBufs cnfBytes prfBytes workLen)
-      (armInitState maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+      (armInitStateAt sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
         (lratArgsW cnfBytes prfBytes workLen)) 0x1234 maxNativeStack R := by
-  let s := armInitState maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+  let s := armInitStateAt sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
     (lratArgsW cnfBytes prfBytes workLen)
   obtain ⟨hspBv, hsplit⟩ := lrat_init_mem cnfBytes prfBytes workLen maxNativeStack
     (Nat.le_refl _) hcb hpb hw
-  have hspU64 : s.regs.SP = 0x1000 := UInt64.toBitVec_inj.mp hspBv
+  have hspU64 : s.regs.SP = UInt64.ofBitVec sp0Ptr := UInt64.toBitVec_inj.mp (by simpa using hspBv)
   have hraReg : s.regs.X30 = (0x1234 : Int64).toUInt64 := UInt64.toBitVec_inj.mp
-    (armInit.raReg maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+    (armInitStateAt_raReg sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
       (lratArgsW cnfBytes prfBytes workLen))
   have hmemA : s.dmem =⋆
       (arenaMem (lratInBufs cnfBytes prfBytes) ⋆ arenaMem (lratScrBufs cnfBytes prfBytes workLen)) ⋆
       region (s.regs.SP.toBitVec - BitVec.ofNat 64 maxNativeStack) maxNativeStack ⋆
       Eq (((stackZeros maxNativeStack).take (maxNativeStack - maxNativeStack)).At
-        (0x1000#64 - BitVec.ofNat 64 maxNativeStack)) :=
+        (sp0Ptr - BitVec.ofNat 64 maxNativeStack)) :=
     sep_mono (fun _ hL =>
       sep_mono (fun _ heq => heq ▸ lratBufs_arenaMem cnfBytes prfBytes workLen hcb hpb hw) hL)
       hsplit
-  have hargsIn := armInit.argsIn maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
-    (lratArgsW cnfBytes prfBytes workLen) (by decide)
+  have hargsIn := armInitStateAt_argsIn sp0Ptr maxNativeStack
+    (lratPayloadW cnfBytes prfBytes workLen) (lratArgsW cnfBytes prfBytes workLen) (by decide)
   rcases hargsIn with ⟨locs, hlocs, htrel⟩
   have hassign : armTarget.toIsa.assignArgs [i64, i64, i64, i64, i64, i64] =
       some (.gpr (.reg .X0), .gpr (.reg .X1), .gpr (.reg .X2),
@@ -187,17 +199,17 @@ private theorem lrat_conforming (cnfBytes prfBytes : List UInt8) (workLen : Nat)
   have hlocsEq := Option.some.inj hlocs.symm; subst hlocsEq
   rcases htrel with _ | ⟨hx0, _ | ⟨hx1, _ | ⟨hx2, _ | ⟨hx3, _ | ⟨hx4, _ | ⟨hx5, _⟩⟩⟩⟩⟩⟩
   refine ⟨Eq (((stackZeros maxNativeStack).take (maxNativeStack - maxNativeStack)).At
-      (0x1000#64 - BitVec.ofNat 64 maxNativeStack)),
+      (sp0Ptr - BitVec.ofNat 64 maxNativeStack)),
     { matches_inputs := ⟨rfl, fun i hi => by match i, hi with | 0, _ => rfl | 1, _ => rfl⟩
       matches_scratch := ⟨rfl, fun j hj => by match j, hj with | 0, _ => rfl⟩
       no_wrap_in := by
         intro b hb; simp only [lratInBufs, List.mem_cons, List.not_mem_nil, or_false] at hb
         rcases hb with rfl | rfl <;>
-          simp only [nvPrfPtr, nvCnfPtr, BitVec.toNat_add, BitVec.toNat_ofNat] <;> omega
+          simp only [prfPtr, basePtr, BitVec.toNat_add, BitVec.toNat_ofNat] <;> omega
       no_wrap_scr := by
         intro b hb; simp only [lratScrBufs, List.mem_cons, List.not_mem_nil, or_false] at hb
-        rcases hb with rfl; change (nvWorkPtr cnfBytes prfBytes).toNat + _ < 2 ^ 64
-        simp only [nvWorkPtr, nvPrfPtr, nvCnfPtr, List.length_replicate,
+        rcases hb with rfl; change (workPtr cnfBytes prfBytes).toNat + _ < 2 ^ 64
+        simp only [workPtr, prfPtr, basePtr, List.length_replicate,
           BitVec.toNat_add, BitVec.toNat_ofNat]; omega
       abi_wf := by
         simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, lratAbi, NativeAbi.ofArgs]
@@ -210,7 +222,7 @@ private theorem lrat_conforming (cnfBytes prfBytes : List UInt8) (workLen : Nat)
           change (s.regs.getXReg .X5).toBitVec =
             BitVec.ofNat 64 (List.replicate workLen (0 : UInt8)).length
           rw [List.length_replicate]; exact hx5.2
-      stack_pre := ⟨hraReg, by rw [hspU64]; decide⟩
+      stack_pre := ⟨hraReg, by rw [hspU64]; unfold sp0Ptr; decide⟩
       mem_sep := hmemA }⟩
 
 private theorem lratArm64_nv_run_core
@@ -225,7 +237,7 @@ private theorem lratArm64_nv_run_core
     (b : Bool) (hrun : runLratCheckBytes cnfBytes prfBytes workLen = b)
     (hconfEx : ∃ R, Arm64ConformingCall img 0x400000 (lratAbi workLen) #[cnfBytes, prfBytes]
       (lratInBufs cnfBytes prfBytes) (lratScrBufs cnfBytes prfBytes workLen)
-      (armInitState maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+      (armInitStateAt sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
         (lratArgsW cnfBytes prfBytes workLen)) 0x1234 maxNativeStack R) :
     img.Returns (pinnedSem hostOf) "lrat_check_bytes" (lratAbi workLen)
       #[cnfBytes, prfBytes] { rc := if b then 1#64 else 0#64 } := by
@@ -238,27 +250,27 @@ private theorem lratArm64_nv_run_core
   obtain ⟨hlbl, _⟩ := hload.entry_label_eq hent
   let h := hostOf 0x400000
   have hfn := hfn_of h hc hload.labels_unique
-  let s := armInitState maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+  let s := armInitStateAt sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
     (lratArgsW cnfBytes prfBytes workLen)
   have hboundLe : LeanQbe.T.Arm64.LratBytes.compiled.bound "lrat_check_bytes" ≤ maxNativeStack :=
-    LeanQbe.T.Arm64.LratBytes.compiled.bound_le "lrat_check_bytes"
+    Nat.le_trans (LeanQbe.T.Arm64.LratBytes.compiled.bound_le "lrat_check_bytes") (by decide)
   obtain ⟨hspBv, hmem⟩ := lrat_init_mem cnfBytes prfBytes workLen
     (LeanQbe.T.Arm64.LratBytes.compiled.bound "lrat_check_bytes") hboundLe hcb hpb hw
-  have hspU64 : s.regs.SP = 0x1000 := UInt64.toBitVec_inj.mp hspBv
+  have hspU64 : s.regs.SP = UInt64.ofBitVec sp0Ptr := UInt64.toBitVec_inj.mp (by simpa using hspBv)
   have hraReg : s.regs.X30 = (0x1234 : Int64).toUInt64 := UInt64.toBitVec_inj.mp
-    (armInit.raReg maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+    (armInitStateAt_raReg sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
       (lratArgsW cnfBytes prfBytes workLen))
   have hargs : armTarget.ArgsIn (lratArgsW cnfBytes prfBytes workLen) s :=
-    armInit.argsIn maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
+    armInitStateAt_argsIn sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
       (lratArgsW cnfBytes prfBytes workLen) (by decide)
   have hspec : lratCheckBytesExactSpec (lratArgsW cnfBytes prfBytes workLen)
-      ((lratPayloadW cnfBytes prfBytes workLen).At 0x1000#64)
+      ((lratPayloadW cnfBytes prfBytes workLen).At basePtr)
       (fun rs _ => rs = ((if b then 1#64 else 0#64), ())) (fun _ _ _ _ => False) := by
-    refine ⟨nvCnfPtr, nvPrfPtr cnfBytes, nvWorkPtr cnfBytes prfBytes, cnfBytes, prfBytes,
+    refine ⟨basePtr, prfPtr cnfBytes, workPtr cnfBytes prfBytes, cnfBytes, prfBytes,
       workLen, emp, rfl,
-      by simp only [nvCnfPtr, BitVec.toNat_ofNat]; omega,
-      by simp only [nvPrfPtr, nvCnfPtr, BitVec.toNat_add, BitVec.toNat_ofNat]; omega,
-      by simp only [nvWorkPtr, nvPrfPtr, nvCnfPtr, BitVec.toNat_add, BitVec.toNat_ofNat]; omega,
+      by simp only [basePtr, BitVec.toNat_ofNat]; omega,
+      by simp only [prfPtr, basePtr, BitVec.toNat_add, BitVec.toNat_ofNat]; omega,
+      by simp only [workPtr, prfPtr, basePtr, BitVec.toNat_add, BitVec.toNat_ofNat]; omega,
       by rw [sep_emp]; exact lratPayloadW_sep cnfBytes prfBytes workLen hcb hpb hw, ?_⟩
     intro r m' hr _
     rw [hrun] at hr
@@ -273,7 +285,7 @@ private theorem lratArm64_nv_run_core
     letI : _root_.Host := h; rw [← hlbl]
     refine eventually_weaken _ _ _ _ ?_
       (arm64_of_returns (hh := h) hfn hspec s 0x1234 _ hargs hraReg
-        (by rw [hspU64]; decide) hmem)
+        (by rw [hspU64]; unfold sp0Ptr; decide) hmem)
     rintro st ⟨hpc, _, _, _, _, rfl, hrets, _⟩
     have hx0 : (st.data.regs.getXReg .X0).toBitVec = (if b then 1#64 else 0#64) := by
       simpa [armInit, get_reg] using

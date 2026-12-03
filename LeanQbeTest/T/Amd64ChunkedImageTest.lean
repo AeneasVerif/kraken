@@ -114,7 +114,7 @@ theorem lratChunk_hosts :
 /-- Closed host-free x86-64 `Realization byteSem lratUnit` (`0` `hbuild`, `abiClean`) from the
 4-chunk path. -/
 noncomputable def lratChunkReal : Realization byteSem lratUnit :=
-  realizeLinked lratUnit lratCert (Nat.le_refl _)
+  realizeLinked lratUnit lratCert (by decide)
     lratChunkImg ["lrat_check_bytes"] (ImageOk.of_checkValidNat lratChunkImg.valid)
     lratChunkImg.hostOf lratChunk_hosts
     LeanQbe.T.Amd64.Examples.NativeLratBytes.lrat_abiClean
