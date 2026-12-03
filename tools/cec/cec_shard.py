@@ -20,6 +20,8 @@ import sys
 import tempfile
 
 CEC2_MAGIC = 0x32434543
+CEH2_MAGIC = 0x32484543
+OP_EQUIV_ART_CUT = 3
 CEC2_VER = 2
 CEC_MAX_NODES = 0x04000000
 CEC_MAX_OUT = 65536
@@ -162,10 +164,35 @@ def create_shards(
     return manifest
 
 
+def ceh2_has_art_cut(hints_path: pathlib.Path) -> bool:
+    """Return True if `hints_path` is a CEH2 stream containing OP_EQUIV_ART_CUT (tag=3)."""
+    if not hints_path.is_file():
+        return False
+    data = hints_path.read_bytes()
+    if len(data) < 8:
+        return False
+    magic, n_ops = struct.unpack_from("<2I", data, 0)
+    if magic != CEH2_MAGIC:
+        return False
+    pos = 8
+    for _ in range(n_ops):
+        if pos + 8 > len(data):
+            return False
+        tag, op_len = struct.unpack_from("<2I", data, pos)
+        pos += 8
+        if tag == OP_EQUIV_ART_CUT:
+            return True
+        if pos + op_len > len(data):
+            return False
+        pos += op_len
+    return False
+
+
 def _run_one_shard(
     entry: dict[str, object],
     sweeper: str,
     cec_cli: str,
+    cec_hyb_cli: str | None,
     work_mb: int | None,
     extra_sweeper_args: list[str],
 ) -> tuple[int, int, str]:
@@ -176,7 +203,8 @@ def _run_one_shard(
     sw_res = subprocess.run(sw_cmd, capture_output=True, text=True, check=False)
     if sw_res.returncode != 0:
         return idx, 0, f"sweeper failed rc={sw_res.returncode}: {sw_res.stderr.strip()}"
-    cli_cmd = [cec_cli, str(prob), str(hints)]
+    use_cli = cec_hyb_cli if (cec_hyb_cli and ceh2_has_art_cut(hints)) else cec_cli
+    cli_cmd = [use_cli, str(prob), str(hints)]
     if work_mb is not None:
         cli_cmd.extend(["--work-mb", str(work_mb)])
     cli_res = subprocess.run(cli_cmd, capture_output=True, text=True, check=False)
@@ -192,6 +220,10 @@ def cmd_split(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    if args.hybrid and not args.cec_hyb_cli:
+        print("cec_shard.py: --hybrid requires --cec-hyb-cli <path>", file=sys.stderr)
+        return 2
+    hyb_cli = args.cec_hyb_cli if (args.hybrid or args.cec_hyb_cli) else None
     cleanup_dir = None
     if args.work_dir is not None:
         work_dir = args.work_dir
@@ -204,11 +236,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
         jobs = args.jobs or min(len(manifest), os.cpu_count() or 4)
         extra = ["--mode", args.sweep_mode] if args.sweep_mode else []
+        if args.art_cut:
+            extra.append("--art-cut")
         results: dict[int, tuple[int, str]] = {}
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             futs = {
                 pool.submit(
-                    _run_one_shard, entry, args.sweeper, args.cec_cli, args.work_mb, extra
+                    _run_one_shard, entry, args.sweeper, args.cec_cli, hyb_cli, args.work_mb, extra
                 ): entry
                 for entry in manifest
             }
@@ -263,6 +297,12 @@ def main(argv: list[str] | None = None) -> int:
     rn.add_argument("--trim-coi", action="store_true")
     rn.add_argument("--keep-shards", action="store_true")
     rn.add_argument("--sweep-mode", default=None)
+    rn.add_argument("--hybrid", action="store_true",
+                    help="Dispatch shards containing OP_EQUIV_ART_CUT to --cec-hyb-cli")
+    rn.add_argument("--cec-hyb-cli", default=None,
+                    help="Path to hybrid cec_hyb_cli binary for ART-cut shards")
+    rn.add_argument("--art-cut", action="store_true",
+                    help="Pass --art-cut to the sweeper")
     rn.set_defaults(func=cmd_run)
 
     args = ap.parse_args(argv)
