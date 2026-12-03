@@ -47,6 +47,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len →
         h'.d = h.d →
+        vs'.frame_trail = vs.frame_trail →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
         (Eq (h'.At hp) ⋆ ArrSet h' congMergeArrs vs' ⋆ R) m' → Q (ch, ()) m'
 
