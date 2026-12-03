@@ -7,6 +7,27 @@ module
 import LeanQbeTest.T.KissatSweepSpecBase
 import LeanQbe.T.Examples.Kissat.Spec.Sweep
 import LeanQbe.T.Examples.Kissat.Src.Sweep
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_add_cone
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_signatures
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_randomize_phases
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_solve
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_flip_round
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_simulate
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_rearm
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_build_partition_table
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_extract_partition_table
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_partition
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_backbone_units
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_equivalence_classes
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_arena
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_literal
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_dense_substitute
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_variable
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_candidate_sift
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_collect_candidates
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_variables
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep
 import LeanQbe.T.Examples.Kissat.Proof.Sweep.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecRefine
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecRefineBase
@@ -1194,5 +1215,30 @@ theorem sweep_specRowsLe :
 #print axioms sweepVars_legacy_le
 #print axioms sweepDense_legacy_le
 #print axioms sweep_specRowsLe
+
+/-! ## 4. `#assert_std3` on All `20` `Proofs.Sweep` Leaves & Hub `cert` -/
+
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_add_cone_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_signatures_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_randomize_phases_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_solve_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_flip_round_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_simulate_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_rearm_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_build_partition_table_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_extract_partition_table_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_partition_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_backbone_units_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_equivalence_classes_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_arena_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_literal_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_dense_substitute_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_variable_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_candidate_sift_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_collect_candidates_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_variables_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.specs_sigs
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Sweep.cert
 
 end LeanQbeTest.T.KissatSweepSpecTest

@@ -46,6 +46,7 @@ private structure UnitsStateInv (F0 : CNF Nat) (F_cur : List (List Nat))
   core : SweepCoreInvW F0 F_cur h' vs'
   lens : ArrLensOk h' sweepUnitsArrs vs'
   out : ∀ a : ArrayFieldTag, a ∉ sweepUnitsArrs → vs' a = vs₀ a
+  ar : vs'.arena = vs₀.arena
   ws1 : vs'.work_stk1 = vs₀.work_stk1
   cone : SweepConeOk F_cur h' vs' nv.toNat
   hwm : SweepHwmOk h' vs'.glue_used vs'.scratch_buf
@@ -116,7 +117,8 @@ private theorem unitsInv_scr_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
         rw [ArrVals.get_set_ne vs (a := .scratch_buf) (b := a)
           (fun he => ha (by subst he; decide)) scr']
         exact hu.out a ha
-      ws1 := hu.ws1, cone := sweepConeOk_congr hu.cone hsc hcv' rfl (hsc ▸ hinv') (hsc ▸ hnv')
+      ws1 := hu.ws1, ar := hu.ar
+      cone := sweepConeOk_congr hu.cone hsc hcv' rfl (hsc ▸ hinv') (hsc ▸ hnv')
       hwm := hhwm', rbit_le := hu.rbit_le, mv_eq := hmv'.trans hu.mv_eq }
 
 private theorem unitsInv_set_scr_prefix {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -172,7 +174,7 @@ private theorem unitsInv_upd_meta {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀
       out := fun a ha => by
         rw [heq a (fun he => ha (he ▸ by decide)) (fun he => ha (he ▸ by decide))]
         exact hu.out a ha
-      ws1 := hws1.trans hu.ws1
+      ws1 := hws1.trans hu.ws1, ar := (heq .arena (by decide) (by decide)).trans hu.ar
       cone := sweepConeOk_congr hu.cone rfl rfl hws1 (hscr ▸ hu.cone.inv) (hscr ▸ hu.cone.nv_eq)
       hwm := hgu ▸ hscr ▸ hu.hwm, rbit_le := hr, mv_eq := hscr ▸ hu.mv_eq }
 
@@ -207,7 +209,7 @@ private theorem unitsInv_assign_upd {F0 : CNF Nat} {F_cur : List (List Nat)} {h�
       lens := arrLensOk_merge hcfg hu.lens hau.ok_post.arr_lens h1_out
       out := fun a ha => by
         rw [h1_out a (fun hm => ha (assignUnitArrs_sub_sweepUnits hm))]; exact hu.out a ha
-      ws1 := hws1.trans hu.ws1
+      ws1 := hws1.trans hu.ws1, ar := (h1_out .arena (by decide)).trans hu.ar
       cone := sweepConeOk_congr hu.cone hsc hcv1 hws1
         (by rw [hscr]; exact hu.cone.inv) (by rw [hscr]; exact hu.cone.nv_eq)
       hwm := by dsimp only [SweepHwmOk]; rw [hsc, hgu, hscr]; exact hu.hwm
@@ -233,7 +235,7 @@ private theorem unitsInv_sweepCnt_upd {F0 : CNF Nat} {F_cur : List (List Nat)} {
     khdr := sweepKittenHdr_set_sweep_cnt hu.khdr _
     core := sweepCoreInvW_congr hu.core rfl rfl rfl rfl hu.core.cur_level_zero rfl
       hu.core.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    lens := arrLensOk_congr_hdr rfl hu.lens, out := hu.out, ws1 := hu.ws1
+    lens := arrLensOk_congr_hdr rfl hu.lens, out := hu.out, ar := hu.ar, ws1 := hu.ws1
     cone := sweepConeOk_congr hu.cone rfl rfl rfl hu.cone.inv hu.cone.nv_eq
     hwm := hu.hwm, rbit_le := hu.rbit_le, mv_eq := hu.mv_eq }
 
@@ -249,7 +251,7 @@ private theorem unitsInv_set_incons_unsat {F0 : CNF Nat} {F_cur : List (List Nat
       khdr := sweepKittenHdr_set_inconsistent hu.khdr _
       core := sweepCoreInvW_congr hu.core rfl rfl rfl rfl hu.core.cur_level_zero rfl
         (fun _ => hcur) rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      lens := arrLensOk_congr_hdr rfl hu.lens, out := hu.out, ws1 := hu.ws1
+      lens := arrLensOk_congr_hdr rfl hu.lens, out := hu.out, ar := hu.ar, ws1 := hu.ws1
       cone := sweepConeOk_congr hu.cone rfl rfl rfl hu.cone.inv hu.cone.nv_eq
       hwm := hu.hwm, rbit_le := hu.rbit_le, mv_eq := hu.mv_eq }⟩
 
@@ -281,7 +283,7 @@ private abbrev UnitsPost (F0 : CNF Nat) (F_cur : List (List Nat)) (h₀ : FullHd
     SweepDenseFrame h₀ h' → h'.cur_vars = h₀.cur_vars → h'.fuel.toNat ≤ h₀.fuel.toNat →
     SweepHdrBounds h' → SweepCoreInvW F0 F_cur h' vs' → ArrLensOk h' sweepUnitsArrs vs' →
     (∀ a : ArrayFieldTag, a ∉ sweepUnitsArrs → vs' a = vs₀ a) →
-    vs'.work_stk1 = vs₀.work_stk1 → SweepConeOk F_cur h' vs' nv.toNat →
+    vs'.arena = vs₀.arena → vs'.work_stk1 = vs₀.work_stk1 → SweepConeOk F_cur h' vs' nv.toNat →
     SweepHwmOk h' vs'.glue_used vs'.scratch_buf → (r = 0xFFFFFFFFFFFFFFFF#64 → F0.Unsat) →
     (r ≠ 0xFFFFFFFFFFFFFFFF#64 → r.toNat ≤ 64) →
     (Eq (h'.At hp) ⋆ ArrSet h' sweepUnitsArrs vs' ⋆ R) m' → Q (r, ()) m'
@@ -292,7 +294,6 @@ private theorem units_lens5 {h : FullHdr} {vs : ArrVals} (hl : ArrLensOk h sweep
     vs.sim_sig.length = h.max_vars.toNat :=
   ⟨hl .scratch_buf (by decide), hl .work_stk1 (by decide),
    hl .flags (by decide), hl .values (by decide), hl .sim_sig (by decide)⟩
-
 private theorem units_ret_from_inv {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr}
     {hp : BitVec 64} {nv rbit : BitVec 32} {vs₀ vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (Q : BitVec 64 × PUnit → Mem 64 → Prop) (hQ : UnitsPost F0 F_cur h₀ hp nv vs₀ R Q)
@@ -300,7 +301,7 @@ private theorem units_ret_from_inv {F0 : CNF Nat} {F_cur : List (List Nat)} {h�
     (r : BitVec 64) (hr_unsat : r = 0xFFFFFFFFFFFFFFFF#64 → F0.Unsat)
     (hr_bd : r ≠ 0xFFFFFFFFFFFFFFFF#64 → r.toNat ≤ 64)
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepUnitsArrs vs ⋆ R) m) : Q (r, ()) m :=
-  hQ r h vs m hu.fr hu.cv hu.fuel hu.bounds hu.core hu.lens hu.out hu.ws1 hu.cone hu.hwm
+  hQ r h vs m hu.fr hu.cv hu.fuel hu.bounds hu.core hu.lens hu.out hu.ar hu.ws1 hu.cone hu.hwm
     hr_unsat hr_bd hm
 
 private theorem units_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1381,7 +1382,7 @@ public theorem kissat_sweep_backbone_units_wp (Γ : Env)
   have hu0 : UnitsStateInv F0 F_cur h hp nv vs h vs rbit_in :=
     { fr := SweepDenseFrame.refl hcore.cur_level_zero, cv := rfl, fuel := Nat.le_refl _
       bounds := hb, khdr := hkh, core := hcore, lens := hlens, out := fun _ _ => rfl
-      ws1 := rfl, cone := hcone, hwm := hhwm, rbit_le := hrbit0, mv_eq := rfl }
+      ar := rfl, ws1 := rfl, cone := hcone, hwm := hhwm, rbit_le := hrbit0, mv_eq := rfl }
   have hlen_scr := hlens .scratch_buf (by decide)
   change vs.scratch_buf.length = h.scratch_cap.toNat at hlen_scr
   have hscr_bd := (units_k6_scr_le h vs.scratch_buf.length nv.toNat hscr_ge hscr_lt hlen_scr).1

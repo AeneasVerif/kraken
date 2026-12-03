@@ -136,6 +136,7 @@ private abbrev VarPost (F0 : CNF Nat) (F_cur : List (List Nat)) (h₀ : FullHdr)
     SweepDenseFrame h₀ h' → h'.cur_vars = h₀.cur_vars → h'.fuel.toNat ≤ h₀.fuel.toNat →
     SweepKittenHdr h' hp → SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepVarArrs vs' →
     (∀ a : ArrayFieldTag, a ∉ sweepVarArrs → vs' a = vs₀ a) →
+    arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs₀.arena h₀.arena_len.toNat →
     SweepTmkZero h'.cur_vars.toNat vs'.tarjan_mark →
     CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
     (∀ i < 64, i ≠ swpGuHwm → vs'.glue_used[i]? = vs₀.glue_used[i]?) →
@@ -299,6 +300,8 @@ private theorem var_set_tmk_q {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h :
     (hfuel : h.fuel.toNat ≤ h₀.fuel.toNat) (hkh : SweepKittenHdr h hp)
     (hd : SweepDenseInvW F0 F_cur h vs) (hlens : ArrLensOk h sweepVarArrs vs)
     (hout : ∀ a, a ∉ sweepVarArrs → vs a = vs₀ a)
+    (hrefs : arenaClauseRefs vs.arena h.arena_len.toNat =
+      arenaClauseRefs vs₀.arena h₀.arena_len.toNat)
     (hrep : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr)
     (hgu : ∀ i < 64, i ≠ swpGuHwm → vs.glue_used[i]? = vs₀.glue_used[i]?)
     (hhwm : KittenHwmClean (kittenLayoutOfCap h.scratch_cap.toNat)
@@ -320,6 +323,8 @@ private theorem var_set_tmk_q {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h :
       rw [show (vs.set .tarjan_mark tmk').get a = vs a from
         @ArrVals.get_set_ne vs .tarjan_mark a (fun he => ha (by subst he; decide)) tmk']
       exact hout a ha)
+    (by rw [show (vs.set .tarjan_mark tmk').arena = vs.arena from
+          @ArrVals.get_set_ne vs .tarjan_mark .arena (by decide) tmk']; exact hrefs)
     ht_z
     (by rw [show (vs.set .tarjan_mark tmk').repr = vs.repr from
           @ArrVals.get_set_ne vs .tarjan_mark .repr (by decide) tmk']; exact hrep)
@@ -345,6 +350,8 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
     (hfr : SweepDenseFrame h₀ h) (hcv : h.cur_vars = h₀.cur_vars)
     (hfuel : h.fuel.toNat ≤ h₀.fuel.toNat)
     (hout : ∀ a : ArrayFieldTag, a ∉ sweepVarArrs → vs a = vs₀ a)
+    (hrefs : arenaClauseRefs vs.arena h.arena_len.toNat =
+      arenaClauseRefs vs₀.arena h₀.arena_len.toNat)
     (hrep : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr)
     (hgu : ∀ i < 64, i ≠ swpGuHwm → vs.glue_used[i]? = vs₀.glue_used[i]?)
     (hhwm : KittenHwmClean (kittenLayoutOfCap h.scratch_cap.toNat)
@@ -398,6 +405,8 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
                 hE.cur_vars = h₀.cur_vars ∧ hE.fuel.toNat ≤ h₀.fuel.toNat ∧ SweepKittenHdr hE hp ∧
                 SweepDenseInvW F0 F_cur hE vsE ∧ ArrLensOk hE sweepVarArrs vsE ∧
                 (∀ a, a ∉ sweepVarArrs → vsE a = vs₀ a) ∧
+                arenaClauseRefs vsE.arena hE.arena_len.toNat =
+                  arenaClauseRefs vs₀.arena h₀.arena_len.toNat ∧
                 SweepTmkZero hE.cur_vars.toNat vsE.tarjan_mark ∧
                 CongReprInv F_cur (2 * hE.cur_vars.toNat) vsE.repr ∧
                 (∀ i < 64, i ≠ swpGuHwm → vsE.glue_used[i]? = vs₀.glue_used[i]?) ∧
@@ -405,8 +414,8 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
                   (vsE.glue_used[swpGuHwm]?.getD 0#32) (kittenStateOfScratch
                     (kittenLayoutOfCap hE.scratch_cap.toNat) vsE.scratch_buf) ∧
                 (Eq (hE.At hp) ⋆ ArrSet hE sweepVarArrs vsE ⋆ R) mE) ?_ ?_
-            · intro _Js mE ⟨hE, vsE, hfrE, hcvE, hfuelE, hkhE, hdE, hlensE, houtE, htmkE, hrepE,
-                  hguE, hhwmE, hmE⟩
+            · intro _Js mE ⟨hE, vsE, hfrE, hcvE, hfuelE, hkhE, hdE, hlensE, houtE, hrefsE, htmkE,
+                  hrepE, hguE, hhwmE, hmE⟩
               rw [Blocks.get_here]
               refine wp_join_state1 (t := i64) (fun x => x) (fun r' m' =>
                 (r' = 1#64 ∨ r' = 20#64) ∧ (r' = 20#64 → hE.inconsistent ≠ 0#64) ∧ m' = mE) ?_ ?_
@@ -415,9 +424,9 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
                   fstep
                   ftactic =>
                     rcases hr' with rfl | rfl
-                    · exact hQ 1#64 hE vsE _ hfrE hcvE hfuelE hkhE hdE hlensE houtE htmkE
+                    · exact hQ 1#64 hE vsE _ hfrE hcvE hfuelE hkhE hdE hlensE houtE hrefsE htmkE
                         hrepE hguE hhwmE (Or.inl rfl) (fun h => by cases h) hmE
-                    · exact hQ 20#64 hE vsE _ hfrE hcvE hfuelE hkhE hdE hlensE houtE htmkE
+                    · exact hQ 20#64 hE vsE _ hfrE hcvE hfuelE hkhE hdE hlensE houtE hrefsE htmkE
                         hrepE hguE hhwmE (Or.inr rfl)
                         (fun _ => sweepDenseInvW_unsat_of_inconsistent hdE (hinc' rfl)) hmE
               · intro _Je _hJe
@@ -445,7 +454,12 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
                       by change SweepEqBufOk F_cur h.cur_vars.toNat vs1.work_stk2 neq.toNat
                          rw [hneq_v]; exact heqb,
                       hrep, by framecalc, fun ok h' vs_sub m' hfr' hcv' hfuel' hb' hd' hlen' hout'
-                        _ hrep' hokf hm' => ?_⟩
+                        _ hrefs' hrep' hokf hm' => ?_⟩
+                    have hrefs_0 : arenaClauseRefs vs_sub.arena h'.arena_len.toNat =
+                        arenaClauseRefs vs₀.arena h₀.arena_len.toNat := by
+                      have h1 : vs1.arena = vs.arena :=
+                        @ArrVals.get_set_ne vs .tarjan_mark .arena (by decide) tmk'
+                      exact hrefs'.trans (h1 ▸ hrefs)
                     have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' sweepVarArrs vs_sub ⋆ R) m' :=
                       var_merge_eq sweepDenseElsArrs_sub_sweepVar sweepDenseElsArrs_nodup
                         hfr'.hdr.cfg hout' (by framecalc)
@@ -482,13 +496,13 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
                         fstep
                         ftactic =>
                           exact hQ 20#64 h' vs_sub m' (hfr.trans hfr') hcv_0 hfuel_0 hkh' hd'
-                            hlens' hout_0 ht_z' hrep' hgu' hhwm' (Or.inr rfl)
+                            hlens' hout_0 hrefs_0 ht_z' hrep' hgu' hhwm' (Or.inr rfl)
                             (fun _ => (hokf rfl).1) hm''
                     · sym =>
                         fstep
                         ftactic =>
                           exact hJs _ ⟨h', vs_sub, hfr.trans hfr', hcv_0, hfuel_0, hkh', hd',
-                            hlens', hout_0, ht_z', hrep', hgu', hhwm', hm''⟩
+                            hlens', hout_0, hrefs_0, ht_z', hrep', hgu', hhwm', hm''⟩
                 · ftactic =>
                     have hlens1 : ArrLensOk h sweepVarArrs vs1 :=
                       arrLensOk_set hlens .tarjan_mark tmk' ht_len
@@ -502,11 +516,16 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
                       rw [show vs1.get a = vs a from @ArrVals.get_set_ne vs .tarjan_mark a
                         (fun he => ha (by subst he; decide)) tmk']
                       exact hout a ha
-                    exact ⟨h, vs1, hfr, hcv, hfuel, hkh, hd1, hlens1, hout1, ht_z,
+                    have hrefs1 : arenaClauseRefs vs1.arena h.arena_len.toNat =
+                        arenaClauseRefs vs₀.arena h₀.arena_len.toNat := by
+                      rw [show vs1.arena = vs.arena from
+                        @ArrVals.get_set_ne vs .tarjan_mark .arena (by decide) tmk']
+                      exact hrefs
+                    exact ⟨h, vs1, hfr, hcv, hfuel, hkh, hd1, hlens1, hout1, hrefs1, ht_z,
                       hrep, hgu, hhwm, hm1'⟩
   · sym =>
       fsteps_nogrp; ftactic =>
-        exact var_set_tmk_q hQ hfr hcv hfuel hkh hd hlens hout hrep hgu hhwm ht_len ht_z
+        exact var_set_tmk_q hQ hfr hcv hfuel hkh hd hlens hout hrefs hrep hgu hhwm ht_len ht_z
           (Or.inr rfl) (fun _ => (hcr20 rfl).1) hm1
 
 private theorem var_after_units_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
@@ -520,6 +539,8 @@ private theorem var_after_units_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
     (hfr : SweepDenseFrame h₀ h) (hcv : h.cur_vars = h₀.cur_vars)
     (hfuel : h.fuel.toNat ≤ h₀.fuel.toNat)
     (hout : ∀ a : ArrayFieldTag, a ∉ sweepVarArrs → vs a = vs₀ a)
+    (hrefs : arenaClauseRefs vs.arena h.arena_len.toNat =
+      arenaClauseRefs vs₀.arena h₀.arena_len.toNat)
     (hrep : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr)
     (hgu : ∀ i < 64, i ≠ swpGuHwm → vs.glue_used[i]? = vs₀.glue_used[i]?)
     (hcone : SweepConeOk F_cur h vs nv.toNat) (hrb : rbit.toNat ≤ 64)
@@ -537,7 +558,11 @@ private theorem var_after_units_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
   c0_hcall hUnits
   refine ⟨h, F0, F_cur, vs, _, hkh, hd.toCoreInvW,
     arrLensOk_subset sweepUnitsArrs_sub_sweepVar hlens, hcone, hrb, hhwm, by framecalc,
-    fun ur h1 vs1 m1 hfr1 hcv1 hfuel1 hb1 hcore1 hlen1 hout1 hws1 hcone1 hhwm1 huns1 hur1 hm1 => ?_⟩
+    fun ur h1 vs1 m1 hfr1 hcv1 hfuel1 hb1 hcore1 hlen1 hout1 har1 hws1 hcone1 hhwm1 huns1 hur1
+      hm1 => ?_⟩
+  have hrefs1 : arenaClauseRefs vs1.arena h1.arena_len.toNat =
+      arenaClauseRefs vs₀.arena h₀.arena_len.toNat := by
+    rw [show h1.arena_len = h.arena_len from hfr1.arena_len, har1]; exact hrefs
   have hm1' : (Eq (h1.At hp) ⋆ ArrSet h1 sweepVarArrs vs1 ⋆ R) m1 :=
     var_merge_eq sweepUnitsArrs_sub_sweepVar sweepUnitsArrs_nodup hfr1.hdr.cfg hout1 (by framecalc)
   have hmv_eq : h1.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr1.hdr.cfg
@@ -572,7 +597,7 @@ private theorem var_after_units_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
               fstep
               ftactic =>
                 exact var_set_tmk_q hQ (hfr.trans hfr1) hcv1_0 hfuel1_0 hkh1 hd1 hlens1 hout1_0
-                  hrep1 hgu1 hhwm1.1 ht_len ht_z (Or.inr rfl)
+                  hrefs1 hrep1 hgu1 hhwm1.1 ht_len ht_z (Or.inr rfl)
                   (fun _ => huns1 (by assumption)) hm_end
     · ftactic =>
         have hur_le64 : (ur.setWidth 32).toNat ≤ 64 := by
@@ -623,6 +648,7 @@ private theorem var_after_units_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
           (hcv2.trans hcv1_0) (Nat.le_trans hfuel2 hfuel1_0)
           (fun a ha => (hout2 a fun hm => ha (sweepClassesArrs_sub_sweepVar hm)).trans
             (hout1_0 a ha))
+          (by rw [show h2.arena_len = h1.arena_len from hfr2.arena_len, har2]; exact hrefs1)
           hrep2 hgu2 hhwm2 hcr_disj hcr1 hcr20 (hcv2 ▸ hnv_cv1)
           (fun i hi => by rw [hws1_2, hcv2]; exact hws_lt1 i hi)
           (by rw [show vs2.tarjan_mark = vs1.tarjan_mark from hout2 .tarjan_mark (by decide),
@@ -640,6 +666,8 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
     (hfr : SweepDenseFrame h₀ h) (hcv : h.cur_vars = h₀.cur_vars)
     (hfuel : h.fuel.toNat ≤ h₀.fuel.toNat)
     (hout : ∀ a : ArrayFieldTag, a ∉ sweepVarArrs → vs a = vs₀ a)
+    (hrefs : arenaClauseRefs vs.arena h.arena_len.toNat =
+      arenaClauseRefs vs₀.arena h₀.arena_len.toNat)
     (hrep : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr)
     (hgu : ∀ i < 64, i ≠ swpGuHwm → vs.glue_used[i]? = vs₀.glue_used[i]?)
     (hcone : SweepConeOk F_cur h vs nv.toNat)
@@ -670,6 +698,8 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
       SweepDenseFrame h₀ hE → hE.cur_vars = h₀.cur_vars → hE.fuel.toNat ≤ h₀.fuel.toNat →
       SweepHdrBounds hE → ArrLensOk hE sweepVarArrs vsE →
       (∀ a, a ∉ sweepVarArrs → vsE a = vs₀ a) →
+      arenaClauseRefs vsE.arena hE.arena_len.toNat =
+        arenaClauseRefs vs₀.arena h₀.arena_len.toNat →
       CongReprInv F_cur (2 * hE.cur_vars.toNat) vsE.repr →
       (∀ i < 64, i ≠ swpGuHwm → vsE.glue_used[i]? = vs₀.glue_used[i]?) →
       KittenHwmClean (kittenLayoutOfCap hE.scratch_cap.toNat)
@@ -681,7 +711,7 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
       nv.toNat ≤ hE.cur_vars.toNat → (cnfOfClauses F_cur).Unsat →
       (Eq (hE.At hp) ⋆ ArrSet hE sweepVarArrs vsE ⋆ R) mE →
       wp Γ Q X (swVarTmkClearAst nv hE.work_stk1 hE.tarjan_mark (swVarInconsRet20Ast hp)) mE :=
-    fun hE vsE mE hdE hfrE hcvE hfuelE hbE hlensE houtE hrepE hguE hhwmE htmkE hconeE hnvE
+    fun hE vsE mE hdE hfrE hcvE hfuelE hbE hlensE houtE hrefsE hrepE hguE hhwmE htmkE hconeE hnvE
       hcur hmE =>
       var_arr_tmk_clear_wp hbE hlensE hcvE hnvE hconeE htmkE hmE fun tmk' m' ht_len ht_z hm' => by
         unfold swVarInconsRet20Ast
@@ -694,8 +724,8 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
                 (hfr.hdr.cfg.symm.trans hfrE.hdr.cfg)) 1#64)
               (sweepDenseInvW_congr hdE rfl rfl rfl rfl hdE.cur_level_zero rfl (fun _ => hcur)
                 rfl rfl rfl rfl rfl rfl rfl rfl rfl fun l hl => hdE.lit_marks_clear l hl)
-              (arrLensOk_congr_hdr rfl hlensE) houtE hrepE hguE hhwmE ht_len ht_z (Or.inr rfl)
-              (fun _ => hdE.witness.ext_sound.2 hcur) ?_
+              (arrLensOk_congr_hdr rfl hlensE) houtE hrefsE hrepE hguE hhwmE ht_len ht_z
+              (Or.inr rfl) (fun _ => hdE.witness.ext_sound.2 hcur) ?_
             rw [show ArrSet (hE.set_inconsistent 1#64) sweepVarArrs (vsE.set .tarjan_mark tmk') =
                 ArrSet hE sweepVarArrs (vsE.set .tarjan_mark tmk') from ArrSet.congr_hdr rfl]
             framecalc
@@ -716,8 +746,9 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           rw [← hinc_eq]; assumption
         have hm_full : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs ⋆ R) m := by
           rw [ArrSet.extract (a := .scratch_buf) (by decide)]; dsimp only [arrAtom]; framecalc
-        exact inconsExit h vs _ hd hfr hcv hfuel hb hlens hout hrep hgu hhwm_c htmk_sub hcone_lt
-          hnv_cv (coneModelSet_unsat_of_empty (hcone.inv.clauses.incons_ok hinc_k6)) hm_full
+        exact inconsExit h vs _ hd hfr hcv hfuel hb hlens hout hrefs hrep hgu hhwm_c htmk_sub
+          hcone_lt hnv_cv (coneModelSet_unsat_of_empty (hcone.inv.clauses.incons_ok hinc_k6))
+          hm_full
     · ftactic =>
         have hm' : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs ⋆ R) m := by
           rw [ArrSet.extract (a := .scratch_buf) (by decide)]; dsimp only [arrAtom]; framecalc
@@ -728,8 +759,8 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
               sym =>
                 fstep
                 ftactic =>
-                  exact var_set_tmk_q hQ hfr hcv hfuel hkh hd hlens hout hrep hgu hhwm_c ht_len
-                    ht_z (Or.inl rfl) (fun he => by cases he) hm1
+                  exact var_set_tmk_q hQ hfr hcv hfuel hkh hd hlens hout hrefs hrep hgu hhwm_c
+                    ht_len ht_z (Or.inl rfl) (fun he => by cases he) hm1
         · intro _Js hJs
           sym =>
             fsteps_nogrp
@@ -780,7 +811,7 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
                   fsteps_nogrp
                   · ftactic =>
                       rw [hws_h2, htmk_h2]
-                      exact inconsExit h2 vs2 m2 hd2 hfr2 hcv hfuel2_0 hb2 hlens2 hout2_0
+                      exact inconsExit h2 vs2 m2 hd2 hfr2 hcv hfuel2_0 hb2 hlens2 hout2_0 hrefs
                         hrep2 hgu2 hhwm2.1 htmk_sub2 hcone2.cone_lt hcone2.nv_le_cv
                         (huns2 (by assumption)) hm2'
                   · ftactic =>
@@ -791,13 +822,13 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
                             fstep
                             ftactic =>
                               exact var_set_tmk_q hQ hfr2 hcv hfuel2_0 hkh2 hd2 hlens2 hout2_0
-                                hrep2 hgu2 hhwm2.1 ht_len ht_z (Or.inl rfl)
+                                hrefs hrep2 hgu2 hhwm2.1 ht_len ht_z (Or.inl rfl)
                                 (fun he => by cases he) hm_end
                   · ftactic =>
                       rw [hws_h2, htmk_h2, hsb_h2, hsc_h2]
                       exact var_after_units_wp hUnits hClasses hEls hQ hkh2 hd2
-                        hlens2 hfr2 hcv hfuel2_0 hout2_0 hrep2 hgu2 hcone2 (hrb2 (by assumption))
-                        hhwm2 htmk_sub2 hm2'
+                        hlens2 hfr2 hcv hfuel2_0 hout2_0 hrefs hrep2 hgu2 hcone2
+                        (hrb2 (by assumption)) hhwm2 htmk_sub2 hm2'
 
 private theorem list_nodup_len_le {xs ys : List Nat} (hx : xs.Nodup)
     (hsub : ∀ a ∈ xs, a ∈ ys) : xs.length ≤ ys.length := by
@@ -991,7 +1022,7 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 exact hQ 1#64 h vs0 m0 (SweepDenseFrame.refl hd.cur_level_zero) rfl
-                  (Nat.le_refl _) hkh hd0 hlens0 hout0 htmk0 hrep0 (fun _ _ _ => rfl) hhwm0
+                  (Nat.le_refl _) hkh hd0 hlens0 hout0 rfl htmk0 hrep0 (fun _ _ _ => rfl) hhwm0
                   (Or.inl rfl) (fun he => by cases he) hm0'
             · ftactic =>
                 rw [ArrSet.carve sweepConeArrs sweepConeArrs_sub_sweepVar sweepVarArrs_nodup
@@ -1000,38 +1031,37 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
                 refine ⟨h, F0, F_cur, vs0, _, hb, hkh.scr_ge, hd0,
                   arrLensOk_subset sweepConeArrs_sub_sweepVar hlens0, hroot, htmk0, hhwm0,
                   by framecalc,
-                  fun pk h1 vs1 m1 hfr1 hb1 hcv1 hfuel1 hinc1 hva1 hfl1 hwv1 har1 hws1 hd1
-                    hlen1 hcone1 _ _ hgu1 hhwm1 hhw_ge2 htmk1 hm1 => ?_⟩
+                  fun pk h1 vs1 m1 heq_h _ hva1 hfl1 hwv1 har1 hws1 hd1 hlen1 hcone1 _ _
+                    hgu1 hhwm1 hhw_ge2 htmk1 hm1 => ?_⟩
+                subst h1
                 obtain ⟨hm1', h1_in, h1_out⟩ := arrSet_merge_call sweepConeArrs_sub_sweepVar
-                  sweepVarArrs_nodup sweepConeArrs_nodup hfr1.hdr.cfg (vs_sub := vs1)
+                  sweepVarArrs_nodup sweepConeArrs_nodup (rfl : h.CfgEq h) (vs_sub := vs1)
                   (R := R) (m := m1) (by framecalc)
                 let vs1' := ArrVals.ofFn fun a =>
                   if a ∈ sweepConeArrs then vs1 a else vs0 a
-                have hkh1 := sweepKittenHdr_of_frame hkh hb1 hfr1.hdr.cfg
-                have hlens1 : ArrLensOk h1 sweepVarArrs vs1' :=
-                  arrLensOk_merge hfr1.hdr.cfg hlens0 (fun a ha => by
+                have hkh1 := hkh
+                have hlens1 : ArrLensOk h sweepVarArrs vs1' :=
+                  arrLensOk_merge rfl hlens0 (fun a ha => by
                     rw [show vs1'.get a = vs1.get a from h1_in a ha]; exact hlen1 a ha) h1_out
-                have hmv1_eq : h1.max_vars = h.max_vars :=
-                  congrArg FullHdrCfg.max_vars hfr1.hdr.cfg
-                have hd1' : SweepDenseInvW F0 F_cur h1 vs1' := sweepDenseInvW_of_cone_merge
-                  hd0 hd1 hcv1 hfr1.arena_len hfr1.dense_mode
+                have hd1' : SweepDenseInvW F0 F_cur h vs1' := sweepDenseInvW_of_cone_merge
+                  hd0 hd1 rfl rfl rfl
                   ((h1_in .values (by decide)).trans hva1) hva1
                   (h1_in .arena (by decide)) har1 (h1_in .watch_vec (by decide))
                   (h1_in .watch_stk (by decide)) (h1_out .level (by decide))
                   (h1_out .reason (by decide)) (h1_out .trail (by decide))
                   (h1_out .trail_pos (by decide)) (h1_out .frame_trail (by decide)) fun l hl => by
                     rw [show vs1'.lit_mark = vs0.lit_mark from h1_out .lit_mark (by decide)]
-                    exact hd0.lit_marks_clear l (hmv1_eq ▸ hl)
+                    exact hd0.lit_marks_clear l hl
                 have hout1 : ∀ a, a ∉ sweepVarArrs → vs1' a = vs a := fun a ha =>
                   (h1_out a fun hm => ha (sweepConeArrs_sub_sweepVar hm)).trans (hout0 a ha)
-                have hrep1 : CongReprInv F_cur (2 * h1.cur_vars.toNat) vs1'.repr := by
-                  rw [hcv1, show vs1'.repr = vs0.repr from h1_out .repr (by decide)]
+                have hrep1 : CongReprInv F_cur (2 * h.cur_vars.toNat) vs1'.repr := by
+                  rw [show vs1'.repr = vs0.repr from h1_out .repr (by decide)]
                   exact hrep0
                 have hgu1' : ∀ i < 64, i ≠ swpGuHwm →
                     vs1'.glue_used[i]? = vs.glue_used[i]? := fun i hi hne => by
                   rw [show vs1'.glue_used = vs1.glue_used from h1_in .glue_used (by decide)]
                   exact hgu1 i hi hne
-                have hcone1' : SweepConeOk F_cur h1 vs1' (pk &&& 0xFFFF#64).toNat :=
+                have hcone1' : SweepConeOk F_cur h vs1' (pk &&& 0xFFFF#64).toNat :=
                   sweepConeOk_congr hcone1 rfl rfl (h1_in .work_stk1 (by decide))
                     (by rw [show vs1'.scratch_buf = vs1.scratch_buf from
                           h1_in .scratch_buf (by decide)]; exact hcone1.inv)
@@ -1044,11 +1074,11 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
                     have h1 := hcone1'.nv_le_maxV
                     have h2 := sweep_maxV_bounds hkh1.scr_ge
                     change _ < 2 ^ 32; omega)]
-                have hcone1'' : SweepConeOk F_cur h1 vs1' nv.toNat := by
+                have hcone1'' : SweepConeOk F_cur h vs1' nv.toNat := by
                   rw [hnv_eq]; exact hcone1'
-                have hhwm_c1 : KittenHwmClean (kittenLayoutOfCap h1.scratch_cap.toNat)
+                have hhwm_c1 : KittenHwmClean (kittenLayoutOfCap h.scratch_cap.toNat)
                     (vs1'.glue_used[swpGuHwm]?.getD 0#32) (kittenStateOfScratch
-                      (kittenLayoutOfCap h1.scratch_cap.toNat) vs1'.scratch_buf) := by
+                      (kittenLayoutOfCap h.scratch_cap.toNat) vs1'.scratch_buf) := by
                   rw [show vs1'.glue_used = vs1.glue_used from h1_in .glue_used (by decide),
                     show vs1'.scratch_buf = vs1.scratch_buf from
                       h1_in .scratch_buf (by decide)]; exact hhwm1
@@ -1066,24 +1096,15 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
                         show vs1'.work_stk1 = vs1.work_stk1 from
                           h1_in .work_stk1 (by decide), hnv_eq] at *
                     exact htmk1 u hu hne
-                have hcfg1 : h.CfgEq h1 := hfr1.hdr.cfg
-                have hmv_eq1 : (kittenLayoutOfCap h1.scratch_cap.toNat).mv32 = L.mv32 := by
-                  have hsc : h1.scratch_cap = h.scratch_cap := by
-                    exact congrArg FullHdrCfg.scratch_cap hcfg1
-                  rw [hsc]
-                have hsb_eq1 : h1.scratch_buf = h.scratch_buf := by
-                  exact congrArg FullHdrCfg.scratch_buf hcfg1
-                have hws_eq1 : h1.work_stk1 = h.work_stk1 := by
-                  exact congrArg FullHdrCfg.work_stk1 hcfg1
-                have htmk_eq1 : h1.tarjan_mark = h.tarjan_mark := by
-                  exact congrArg FullHdrCfg.tarjan_mark hcfg1
+                have hrefs1' : arenaClauseRefs vs1'.arena h.arena_len.toNat =
+                    arenaClauseRefs vs.arena h.arena_len.toNat := by
+                  rw [show vs1'.arena = vs1.arena from h1_in .arena (by decide), har1]; rfl
                 clear hm1
                 sym =>
                   fsteps_nogrp; ftactic =>
-                    rw [hmv_eq, ← hmv_eq1]
-                    exact var_after_cone_wp hSim hUnits hClasses hEls hQ hb1 hkh1 hd1' hlens1
-                      (SweepDenseFrame.refl hd.cur_level_zero |>.trans hfr1) hcv1
-                      (hfuel1 ▸ Nat.le_refl _) hout1 hrep1 hgu1' hcone1'' hhwm_c1 hhwm_ge2'
-                      htmk1' hm1'
+                    rw [hmv_eq]
+                    exact var_after_cone_wp hSim hUnits hClasses hEls hQ hb hkh hd1' hlens1
+                      (SweepDenseFrame.refl hd.cur_level_zero) rfl (Nat.le_refl _) hout1
+                      hrefs1' hrep1 hgu1' hcone1'' hhwm_c1 hhwm_ge2' htmk1' hm1'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

@@ -282,30 +282,27 @@ private def swVarsTopAst (hp budget tlim : Val i64) : Expr Val Cont [i64] :=
   (imm 20, ())))))))
 
 end SwVarsAst
-
 private theorem swVarsTopAst_rfl (hp budget tlim : BitVec 64) :
     kissat_sweep_variables_body Val Cont (hp, budget, tlim, ()) =
       swVarsTopAst hp budget tlim := by
   set_option maxRecDepth 8192 in rfl
 
 /-! ## 2. Pure & Framing Helpers for `kissat_sweep_variables` -/
-
+private abbrev VarsF0 := CNF Nat × List Nat
 private abbrev VarsMem (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
     (m : Mem 64) : Prop := (Eq (h.At hp) ⋆ ArrSet h sweepVarsArrs vs ⋆ R) m
-
 private abbrev VarsHwm (h : FullHdr) (vs : ArrVals) : Prop := KittenHwmClean
   (kittenLayoutOfCap h.scratch_cap.toNat) (vs.glue_used[swpGuHwm]?.getD 0#32)
   (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
-
-private abbrev VarsPost (F0 : CNF Nat) (h₀ : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
+private abbrev VarsPost (F0 : VarsF0) (h₀ : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
     (Q : Post [i64]) : Prop :=
   ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64), SweepDenseFrame h₀ h' →
     h'.cur_vars = h₀.cur_vars → h'.fuel.toNat ≤ h₀.fuel.toNat → SweepHdrGeom h' hp →
-    SweepDenseInv F0 h' vs' → ArrLensOk h' sweepVarsArrs vs' → SweepTmkZero h'.cur_vars.toNat
-      vs'.tarjan_mark → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) → VarsMem hp h' vs' R m' →
-    Q (r, ()) m'
-
-private structure VarsCtx (Γ : Env) (F0 : CNF Nat) (h₀ : FullHdr) (hp : BitVec 64)
+    SweepDenseInv F0.1 h' vs' → ArrLensOk h' sweepVarsArrs vs' →
+    arenaClauseRefs vs'.arena h'.arena_len.toNat = F0.2 →
+    SweepTmkZero h'.cur_vars.toNat vs'.tarjan_mark →
+    (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.1.Unsat) → VarsMem hp h' vs' R m' → Q (r, ()) m'
+private structure VarsCtx (Γ : Env) (F0 : VarsF0) (h₀ : FullHdr) (hp : BitVec 64)
     (R : Mem 64 → Prop) (Q : Post [i64]) : Prop where
   dp : Γ.Has "kissat_dense_propagate" densePropagateSpec
   occ : Γ.Has "kissat_count_occurrences" countOccurrencesSpec
@@ -314,27 +311,24 @@ private structure VarsCtx (Γ : Env) (F0 : CNF Nat) (h₀ : FullHdr) (hp : BitVe
   find : Γ.Has "kissat_congruence_find" congFindSpec
   post : VarsPost F0 h₀ hp R Q
   geom : SweepHdrGeom h₀ hp
-
-private structure VarsState (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
+private structure VarsState (F0 : VarsF0) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h₀ h : FullHdr) (vs : ArrVals) : Prop where
   fr : SweepDenseFrame h₀ h
   cv_eq : h.cur_vars = h₀.cur_vars
   fl_le : h.fuel.toNat ≤ h₀.fuel.toNat
   khdr : SweepKittenHdr h hp
-  dw : SweepDenseInvW F0 F_cur h vs
+  dw : SweepDenseInvW F0.1 F_cur h vs
   lens : ArrLensOk h sweepVarsArrs vs
   tmk : SweepTmkZero h.cur_vars.toNat vs.tarjan_mark
-
-private abbrev VarsGuInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
+  refs : arenaClauseRefs vs.arena h.arena_len.toNat = F0.2
+private abbrev VarsGuInv (F0 : VarsF0) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h₀ h : FullHdr) (gu sb : List (BitVec 32)) (R : Mem 64 → Prop) (vs : ArrVals) (m : Mem 64) :
     Prop := VarsState F0 F_cur hp h₀ h vs ∧ vs.glue_used = gu ∧ vs.scratch_buf = sb ∧
   VarsMem hp h vs R m
-
-private abbrev VarsHwmInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
+private abbrev VarsHwmInv (F0 : VarsF0) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h₀ h : FullHdr) (R : Mem 64 → Prop) (vs : ArrVals) (m : Mem 64) : Prop :=
   VarsState F0 F_cur hp h₀ h vs ∧ VarsHwm h vs ∧ VarsMem hp h vs R m
-
-private abbrev VarsRecInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
+private abbrev VarsRecInv (F0 : VarsF0) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h₀ h : FullHdr) (nc_lo : Nat) (gu0 sb0 : List (BitVec 32)) (R : Mem 64 → Prop)
     (nc1 : BitVec 32) (m1 : Mem 64) : Prop :=
   ∃ vs1, VarsState F0 F_cur hp h₀ h vs1 ∧ CongReprInv F_cur (2 * h.cur_vars.toNat) vs1.repr ∧
@@ -342,7 +336,7 @@ private abbrev VarsRecInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
       (vs1.tarjan_reach[i]?.getD 0#32).toNat < h.cur_vars.toNat) ∧ vs1.glue_used = gu0 ∧
     vs1.scratch_buf = sb0 ∧ VarsMem hp h vs1 R m1
 
-private abbrev VarsStepInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp budget : BitVec 64)
+private abbrev VarsStepInv (F0 : VarsF0) (F_cur : List (List Nat)) (hp budget : BitVec 64)
     (h₀ hi : FullHdr) (rb : BitVec 64) (ci : BitVec 32) (R : Mem 64 → Prop) (_nx_rt nx_rb :
       BitVec 64) (nx_nc : BitVec 32) (hx : FullHdr) (vx : ArrVals) (m_nx : Mem 64) : Prop :=
   (nx_rb.toNat < rb.toNat ∨ nx_rb = rb) ∧ hi.CfgEq hx ∧ (ci + 1#32).toNat ≤ nx_nc.toNat ∧
@@ -381,10 +375,10 @@ private theorem vars_lt_of_mod {a : BitVec 32} {n : Nat} (h : a.toNat % 2 ^ 64 <
 
 private theorem VarsState.ret {F0 F_cur hp h₀ h vs R Q m} (hQ : VarsPost F0 h₀ hp R Q)
     (hg₀ : SweepHdrGeom h₀ hp) (hst : VarsState F0 F_cur hp h₀ h vs) (r : BitVec 64)
-    (hr : r = 1#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat) (hm : VarsMem hp h vs R m) :
+    (hr : r = 1#64 ∨ r = 20#64) (huns : r = 20#64 → F0.1.Unsat) (hm : VarsMem hp h vs R m) :
     Q (r, ()) m :=
   hQ r h vs m hst.fr hst.cv_eq hst.fl_le (sweepHdrGeom_of_frame hg₀ hst.khdr.toBounds
-    hst.fr.hdr.cfg) ⟨F_cur, hst.dw⟩ hst.lens hst.tmk hr huns hm
+    hst.fr.hdr.cfg) ⟨F_cur, hst.dw⟩ hst.lens hst.refs hst.tmk hr huns hm
 
 private theorem vars_merge_eq {h h' : FullHdr} {hp sub vs vs_sub R m} (hsub : sub ⊆ sweepVarsArrs)
     (hnd : sub.Nodup) (hcfg : h.CfgEq h') (hout : ∀ a, a ∉ sub → vs_sub a = vs a) (hm : (Eq
@@ -412,15 +406,17 @@ private theorem vars_set_arr {F0 F_cur hp h₀ h vs} (hst : VarsState F0 F_cur h
   have gs (c) (hc : c ∈ [ArrayFieldTag.values, .arena, .watch_vec, .watch_stk, .level, .reason,
       .trail, .trail_pos, .frame_trail, .lit_mark, .tarjan_mark]) :
       (vs.set a xs) c = vs c := @ArrVals.get_set_ne vs a c (hne c hc) xs
-  have hdw' : SweepDenseInvW F0 F_cur h (vs.set a xs) := sweepDenseInvW_congr hst.dw rfl rfl rfl rfl
-    hst.dw.cur_level_zero rfl hst.dw.witness.inconsistent_sound (gs .values (by simp))
+  have hdw' : SweepDenseInvW F0.1 F_cur h (vs.set a xs) := sweepDenseInvW_congr hst.dw rfl rfl rfl
+    rfl hst.dw.cur_level_zero rfl hst.dw.witness.inconsistent_sound (gs .values (by simp))
     (gs .level (by simp)) (gs .reason (by simp)) (gs .trail (by simp)) (gs .trail_pos (by simp))
     (gs .frame_trail (by simp)) (gs .arena (by simp)) (gs .watch_vec (by simp))
     (gs .watch_stk (by simp)) fun l hl => by
       rw [show (vs.set a xs).lit_mark = vs.lit_mark from gs .lit_mark (by simp)]
       exact hst.dw.lit_marks_clear l hl
-  refine ⟨hst.fr, hst.cv_eq, hst.fl_le, hst.khdr, hdw', arrLensOk_set hst.lens a xs hlen, ?_⟩
-  rw [show (vs.set a xs).tarjan_mark = vs.tarjan_mark from gs .tarjan_mark (by simp)]; exact hst.tmk
+  refine ⟨hst.fr, hst.cv_eq, hst.fl_le, hst.khdr, hdw', arrLensOk_set hst.lens a xs hlen,
+    by rw [show (vs.set a xs).tarjan_mark = vs.tarjan_mark from gs .tarjan_mark (by simp)]
+       exact hst.tmk, by rw [show (vs.set a xs).arena = vs.arena from gs .arena (by simp)]
+                         exact hst.refs⟩
 
 private theorem vars_ext {hp h vs R m} (a : ArrayFieldTag) (ha : a ∈ sweepVarsArrs)
     (atom : Mem 64 → Prop) (hat : arrAtom h a vs = atom) (hm : VarsMem hp h vs R m) :
@@ -484,12 +480,12 @@ private theorem vars_denseProp_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
     (hDP : Γ.Has "kissat_dense_propagate" densePropagateSpec) (hst : VarsState F0 F_cur hp h₀ h vs)
     (hm : VarsMem hp h vs R m) {k : Tup Val [.bool] → Expr Val Cont [i64]}
     (hk : ∀ ok h' vs' m', h'.cur_level = 0#64 → h.CfgEq h' → VarsState F0 F_cur hp h₀ h' vs' →
-      (ok = true ↔ h'.inconsistent = 0#64) → (ok = false → F0.Unsat) →
+      (ok = true ↔ h'.inconsistent = 0#64) → (ok = false → F0.1.Unsat) →
       (∀ a, a ∉ densePropArrs → vs' a = vs a) → VarsMem hp h' vs' R m' → wp Γ Q X (k (ok, ()))
       m') : wp Γ Q X (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate" (Arg.var hp,
       ()) k) m := by
   have hm_c := vars_carve densePropArrs densePropArrs_sub_sweepVars densePropArrs_nodup hm
-  c0_hcall hDP; refine ⟨h, F0, F_cur, vs, _, hst.khdr.toBounds.dense, arrLensOk_subset
+  c0_hcall hDP; refine ⟨h, F0.1, F_cur, vs, _, hst.khdr.toBounds.dense, arrLensOk_subset
     densePropArrs_sub_sweepVars hst.lens, hst.dw.witness.toLevel0 hst.dw.cur_level_zero,
     hst.dw.arena_nodup, hst.dw.dense_nz, by framecalc using hm_c, fun ok h' vs_s m' hfr' hb'
       hlen' hl0' hnd' hte' hok1 hok0 hm' => ?_⟩
@@ -525,7 +521,8 @@ private theorem vars_denseProp_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
       arrLensOk_merge hcfg hst.lens (fun a ha => by
         rw [show vs' a = vs_s a from h_in a ha]; exact hlen' a ha) h_out,
       by rw [hcv, show vs'.tarjan_mark = vs.tarjan_mark from h_out .tarjan_mark (by decide)]
-         exact hst.tmk⟩ hok1 (fun hf => (hok0 hf).1) h_out hm_m'
+         exact hst.tmk,
+      by rw [har]; exact hfr'.arena_refs.trans hst.refs⟩ hok1 (fun hf => (hok0 hf).1) h_out hm_m'
 
 private theorem vars_count_occ_wp {Γ Q X F0 F_cur h vs hp R m}
     (hOcc : Γ.Has "kissat_count_occurrences" countOccurrencesSpec) (hb : DenseHdrBounds h)
@@ -1031,19 +1028,20 @@ private theorem vars_main_step_wp {Γ Q X F0 F_cur} {h₀ h hi : FullHdr} {v_gu 
             (BitVec.le_def.mpr (by exact hrb_pos : (1#64 : BitVec 64).toNat ≤ rb.toNat))]; rfl
           have hcarve :=
             vars_carve sweepVarArrs sweepVarArrs_sub_sweepVars sweepVarArrs_nodup hm_cl'
-          c0_hcall ctx.var; refine ⟨hi, F0, F_cur, v_cl, _, hst_cl.khdr, hst_cl.dw,
+          c0_hcall ctx.var; refine ⟨hi, F0.1, F_cur, v_cl, _, hst_cl.khdr, hst_cl.dw,
             arrLensOk_subset sweepVarArrs_sub_sweepVars hst_cl.lens, hv_lt, hst_cl.tmk,
             hrep_cl ▸ hrep_gu, hgu_cl ▸ hsb_cl ▸ hhwm_gu, by framecalc using hcarve,
-            fun rv hv_o vv_o mv_o hfr_v hcv_v hfl_v hkh_v hdw_v hlen_v hout_v htmk_v
+            fun rv hv_o vv_o mv_o hfr_v hcv_v hfl_v hkh_v hdw_v hlen_v hout_v hrefs_v htmk_v
               hrep_v hgu_v hhwm_v hrv huns_v hm_v => ?_⟩
           have hm_vm := vars_merge_eq (hp := hp) (R := R) (vs := v_cl) (m := mv_o)
             sweepVarArrs_sub_sweepVars sweepVarArrs_nodup hfr_v.hdr.cfg hout_v (by framecalc)
           clear hm_v hm_cl hm_cl' hm_fl hm_va hm_gu hcarve; have hst_v : VarsState F0 F_cur hp h₀
             hv_o vv_o := ⟨hst_cl.fr.trans hfr_v, hcv_v.trans hst_cl.cv_eq, Nat.le_trans hfl_v
               hst_cl.fl_le, hkh_v, hdw_v, arrLensOk_merge hfr_v.hdr.cfg hst_cl.lens hlen_v hout_v,
-              htmk_v⟩; have hbd_v : ∀ i < nc.toNat, (vv_o.tarjan_reach[i]?.getD 0#32).toNat <
-              hv_o.cur_vars.toNat := by rw [hcv_v, show vv_o.tarjan_reach = v_cl.tarjan_reach from
-            hout_v .tarjan_reach (by decide), htr_cl]; exact hbd_gu
+              htmk_v, hrefs_v.trans hst_cl.refs⟩; have hbd_v : ∀ i < nc.toNat,
+              (vv_o.tarjan_reach[i]?.getD 0#32).toNat < hv_o.cur_vars.toNat := by
+            rw [hcv_v, show vv_o.tarjan_reach = v_cl.tarjan_reach from
+              hout_v .tarjan_reach (by decide), htr_cl]; exact hbd_gu
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -1056,7 +1054,7 @@ private theorem vars_main_step_wp {Γ Q X F0 F_cur} {h₀ h hi : FullHdr} {v_gu 
         · ftactic => exact hskip
     · ftactic => exact hskip
 
-private def VarsMainInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp budget : BitVec 64)
+private def VarsMainInv (F0 : VarsF0) (F_cur : List (List Nat)) (hp budget : BitVec 64)
     (h₀ h : FullHdr) (R : Mem 64 → Prop) (st : BitVec 64 × BitVec 64 × BitVec 32 × BitVec 32 ×
       FullHdr × ArrVals) (mi : Mem 64) : Prop :=
   let (_rt, rb, nc, ci, hi, vi) := st
@@ -1217,7 +1215,7 @@ private theorem vars_init_repr_wp {Γ Q X F0 F_cur h₀ h vs hp R m}
             cases a <;> first | exact absurd (by decide : _ ∈ sweepCollectCandsArrs) ha | rfl
           have hm2' := vars_merge_eq (hp := hp) (R := R) (vs := vs1) (m := m2)
             sweepCollectCandsArrs_sub_sweepVars sweepCollectCandsArrs_nodup rfl hout (by framecalc)
-          have hdw2 : SweepDenseInvW F0 F_cur h vs2 := sweepDenseInvW_congr hst1.dw rfl rfl rfl
+          have hdw2 : SweepDenseInvW F0.1 F_cur h vs2 := sweepDenseInvW_congr hst1.dw rfl rfl rfl
             rfl hst1.dw.cur_level_zero rfl hst1.dw.witness.inconsistent_sound rfl rfl rfl rfl rfl
             rfl rfl rfl rfl fun l hl => hst1.dw.lit_marks_clear l hl
           have hlen2 : ArrLensOk h sweepVarsArrs vs2 := arrLensOk_merge rfl hst1.lens
@@ -1225,8 +1223,8 @@ private theorem vars_init_repr_wp {Γ Q X F0 F_cur h₀ h vs hp R m}
               cases a <;> first | exact htr_len | exact hws_len |
                 exact hst1.lens _ (sweepCollectCandsArrs_sub_sweepVars ha)) hout
           refine vars_main_loop_wp ctx ⟨hst1.fr, hst1.cv_eq, hst1.fl_le, hst1.khdr, hdw2, hlen2,
-            hst1.tmk⟩ (Nat.le_trans hnc_le (Nat.le_mul_of_pos_left _ (by decide))) hrep1 hhwm hbd
-            hm2'
+            hst1.tmk, hst1.refs⟩ (Nat.le_trans hnc_le (Nat.le_mul_of_pos_left _ (by decide)))
+            hrep1 hhwm hbd hm2'
 
 private theorem vars_mark_step_wp {Γ Q X F0 F_cur hp h₀ h gu0 sb0 R}
     (hOcc : Γ.Has "kissat_count_occurrences" countOccurrencesSpec)
@@ -1432,7 +1430,8 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
     (hFind : Γ.Has "kissat_congruence_find" congFindSpec) :
     ∀ args m Q X, sweepVarsSpec args m Q X → Func.wp Γ kissat_sweep_variables_body args m Q X := by
   rintro ⟨hp, budget, tlim, ⟨⟩⟩ m Q X ⟨h₀, F0, vs₀, R, hg₀, ⟨F_cur, hdw₀⟩, hlen₀, htmk₀, hm₀, hQ⟩
-  let ctx : VarsCtx Γ F0 h₀ hp R Q := ⟨hDenseProp, hOcc, hCands, hVar, hFind, hQ, hg₀⟩
+  let P0 : VarsF0 := (F0, arenaClauseRefs vs₀.arena h₀.arena_len.toNat)
+  let ctx : VarsCtx Γ P0 h₀ hp R Q := ⟨hDenseProp, hOcc, hCands, hVar, hFind, hQ, hg₀⟩
   unfold Func.wp; rw [swVarsTopAst_rfl]; dsimp only [swVarsTopAst]; rcases id hg₀ with ⟨avail, hb₀⟩
   have hgu_len : vs₀.glue_used.length = 64 := hlen₀ .glue_used (by decide)
   have h33_bd : (BitVec.signExtend 64 33#32 * 4#64) = BitVec.ofNat 64 (33 * 4) := rfl
@@ -1452,8 +1451,8 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
       vars_arr_reasm .glue_used (by decide) (by decide) gu' (array (t := i32) _ gu') rfl
         (sep_cast hm' (by ac_rfl))
     clear hm_gu; have hret1 : Q (1#64, ()) _ := hQ 1#64 h₀ vs1 _ (SweepDenseFrame.refl
-      hdw1.cur_level_zero) rfl (Nat.le_refl _) ⟨avail, hb₀⟩ ⟨F_cur, hdw1⟩ hlen1 htmk₀ (Or.inl rfl)
-      (fun h => by cases h) hm1'
+      hdw1.cur_level_zero) rfl (Nat.le_refl _) ⟨avail, hb₀⟩ ⟨F_cur, hdw1⟩ hlen1 rfl htmk₀
+      (Or.inl rfl) (fun h => by cases h) hm1'
     refine wp_call_of_spec _ _ (hMaxV (h₀.scratch_cap, ()) _ _ X ?_); dsimp only [kittenMaxVarsSpec]
     sym =>
       fsteps_nogrp
@@ -1465,8 +1464,8 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
           by assumption
         have hkh₀ : SweepKittenHdr h₀ hp := ⟨avail, kittenMaxVars h₀.scratch_cap.toNat,
           hb₀.toKittenHdrOk (Nat.pos_of_ne_zero fun h0 => hmv_nz (by rw [h0]; rfl))⟩
-        have hst₀ : VarsState F0 F_cur hp h₀ h₀ vs1 := ⟨SweepDenseFrame.refl hdw1.cur_level_zero,
-          rfl, Nat.le_refl _, hkh₀, hdw1, hlen1, htmk₀⟩
+        have hst₀ : VarsState P0 F_cur hp h₀ h₀ vs1 := ⟨SweepDenseFrame.refl hdw1.cur_level_zero,
+          rfl, Nat.le_refl _, hkh₀, hdw1, hlen1, htmk₀, rfl⟩
         have hmv_eq := (vars_k6_bounds hkh₀ hlen1).1
         refine vars_denseProp_wp ctx.dp hst₀ hm1' fun ok h₁ vs₂ m₂ _ hcfg₁ hst₁ hok1 hok0 hout₁
           hm₂ => ?_

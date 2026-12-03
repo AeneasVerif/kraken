@@ -237,7 +237,7 @@ public theorem sweepConeOk_of_sim {F_cur : List (List Nat)} {h : FullHdr} {vs : 
     inv := hinv'
     nv_eq := hnv' }
 
-public theorem sweepHwmOk_of_tailEq {h : FullHdr} {gu scr scr' : List (BitVec 32)}
+public theorem sweepHwmOk_setFuel_of_tailEq {h : FullHdr} {gu scr scr' : List (BitVec 32)}
     (hhw : SweepHwmOk h gu scr)
     (htl : kittenTailEq (kittenLayoutOfCap h.scratch_cap.toNat)
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr)

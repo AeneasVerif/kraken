@@ -68,15 +68,15 @@ public theorem kissat_sweep_wp (Γ : Env)
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             let St := BitVec 64 × List (BitVec 32)
             let Inv : St → Mem 64 → Prop := fun (i, tmk_i) mi =>
@@ -138,20 +138,20 @@ public theorem kissat_sweep_wp (Γ : Env)
                     refine wp_call_of_spec _ _ (hVars (hp, budget, tick_lim, ()) mi _ X ?_)
                     dsimp only [sweepVarsSpec, vals, Arg.val]
                     refine ⟨h, F0, vs1, R, ⟨avail, hbase⟩, ⟨F_cur, hw1⟩, hlen1, htmk1, hm1, ?_⟩
-                    intro r h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' htmk' hr' huns' hm'
+                    intro r h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs' htmk' hr' huns' hm'
                     sym =>
                       fsteps
                       · ftactic =>
-                          exact hQ 20#64 h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' (Or.inr rfl)
-                            (fun _ => huns' (by assumption)) hm'
+                          exact hQ 20#64 h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs'
+                            (Or.inr rfl) (fun _ => huns' (by assumption)) hm'
                       · ftactic =>
                           rcases hinv' with ⟨F_cur', hw'⟩
                           have huns_f0 : F0.Unsat :=
                             sweepDenseInvW_unsat_of_inconsistent hw' (by assumption)
-                          exact hQ 20#64 h' vs' m' hfr' hcv' hfuel' hg' ⟨F_cur', hw'⟩ hlen'
+                          exact hQ 20#64 h' vs' m' hfr' hcv' hfuel' hg' ⟨F_cur', hw'⟩ hlen' hrefs'
                             (Or.inr rfl) (fun _ => huns_f0) hm'
                       · ftactic =>
-                          exact hQ 1#64 h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' (Or.inl rfl)
-                            (fun h => by cases h) hm'
+                          exact hQ 1#64 h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs'
+                            (Or.inl rfl) (fun h => by cases h) hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

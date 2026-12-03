@@ -46,7 +46,6 @@ private structure ClsEnv (Γ : Env) (Q : Post [i64]) (X : XPost) (F0 : CNF Nat)
   hSolve : Γ.Has "kissat_sweep_solve" sweepSolveSpec
   hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec
   hRearm : Γ.Has "kissat_sweep_rearm" sweepRearmSpec
-
 private structure ClsCont {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h₀ : FullHdr} {hp : BitVec 64} {nv : BitVec 32} {vs₀ : ArrVals}
     {R : Mem 64 → Prop} (rbit neq ncls a c : BitVec 32) (h_sb : BitVec 64)
@@ -65,7 +64,6 @@ private structure ClsCont {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
       eq' → nc'.toNat ≤ h'.max_vars.toNat → SweepPartitionOk nv.toNat nc'.toNat vs'.scratch_buf
       vs'.shrink_stk → (Eq (h'.At hp) ⋆ ArrSet h' sweepClassesArrs vs' ⋆ R) m' →
     wp Γ Q X (k_nxt nc' eq') m'
-
 private theorem classes_build_pht_wp {Γ rs Q X F0 F_cur h₀ h hp smask nv rbit neq vs₀ vs R m}
     (hBuild : Γ.Has "kissat_sweep_build_partition_table" sweepBuildPhtSpec)
     (hu : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs rbit neq)
@@ -80,8 +78,10 @@ private theorem classes_build_pht_wp {Γ rs Q X F0 F_cur h₀ h hp smask nv rbit
   rw [ArrSet.carve sweepBuildPhtArrs sweepBuildPhtArrs_sub_sweepClasses sweepClassesArrs_nodup
     sweepBuildPhtArrs_nodup] at hm; c0_hcall hBuild
   refine ⟨h, vs, _, hu.bounds.dense.max_vars_lt, hu.bounds.scratch_cap_lt, hcv_le,
-    arrLensOk_subset sweepBuildPhtArrs_sub_sweepClasses hu.lens, hu.cone.nv_le_maxV, hnv_2mv,
-    hu.cone.cone_lt, by framecalc, fun scr' m' hlen' hpre' hpht' hm' => ?_⟩
+    arrLensOk_subset sweepBuildPhtArrs_sub_sweepClasses hu.lens,
+    Nat.lt_of_lt_of_le (by decide) (sweep_maxV_bounds hu.cone.scr_ge).1,
+    hu.cone.nv_le_maxV, hnv_2mv, hu.cone.cone_lt, by framecalc,
+    fun scr' m' hlen' hpre' hpht' hm' => ?_⟩
   let vs_sub := { vs with scratch_buf := scr' }
   obtain ⟨hm_m', h_in, _⟩ := arrSet_merge_call sweepBuildPhtArrs_sub_sweepClasses
     sweepClassesArrs_nodup sweepBuildPhtArrs_nodup (rfl : h.CfgEq h) (vs_sub := vs_sub)

@@ -239,7 +239,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                             have htl12 : kittenTailEq L ks (kittenStateOfScratch L scr2) := by
                               rw [hof1] at htl2; exact sim_tailEq_trans htl1 htl2
                             have hhw2 : SweepHwmOk (h.set_fuel fuel') vs.glue_used scr2 :=
-                              sweepHwmOk_of_tailEq hhw (hks ▸ htl12) fuel'
+                              sweepHwmOk_setFuel_of_tailEq hhw (hks ▸ htl12) fuel'
                             have hnv2' :
                                 (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat)
                                   scr2).nv = BitVec.ofNat 32 nv.toNat := by
