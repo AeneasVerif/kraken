@@ -141,7 +141,6 @@ KISSAT_GF_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {}
 # Seeded at refs/heads/leanqbe/main @ 28b34ff3; shrink-only (touching requires flipping to `true`).
 KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Arena/kissat_allocate_clause.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_mark_reason_clauses.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_flag.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_has_id.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
@@ -217,6 +216,47 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     }),
     "LeanQbe/T/Examples/Kissat/Proof/Forward/Wp4.lean": frozenset({
         "kissat_forward_subsume_during_elimination_wp",
+    }),
+    # Sweep legacy WP proofs kept untouched while waved-s2345-bcp finishes; retire on follow-up:
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpCands.lean": frozenset({
+        "kissat_sweep_candidate_sift_wp",
+        "kissat_sweep_collect_candidates_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpCone.lean": frozenset({
+        "kissat_sweep_add_cone_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpDriver.lean": frozenset({
+        "kissat_sweep_variables_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpDriver0.lean": frozenset({
+        "kissat_sweep_backbone_units_wp",
+        "kissat_sweep_variable_wp",
+        "kissat_sweep_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpDriver1.lean": frozenset({
+        "kissat_sweep_equivalence_classes_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpEls0.lean": frozenset({
+        "kissat_sweep_substitute_arena_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpEls1.lean": frozenset({
+        "kissat_sweep_substitute_literal_wp",
+        "kissat_sweep_dense_substitute_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpPart0.lean": frozenset({
+        "kissat_sweep_rearm_wp",
+        "kissat_sweep_build_partition_table_wp",
+        "kissat_sweep_extract_partition_table_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpPart1.lean": frozenset({
+        "kissat_sweep_refine_partition_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpSim.lean": frozenset({
+        "kissat_sweep_refine_signatures_wp",
+        "kissat_sweep_randomize_phases_wp",
+        "kissat_sweep_solve_wp",
+        "kissat_sweep_flip_round_wp",
+        "kissat_sweep_simulate_wp",
     }),
     "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp0.lean": frozenset({
         "kissat_bve_collect_occurrences_wp",
@@ -417,6 +457,25 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpXor1.lean": frozenset({
         "kissat_congruence_extract_xor_k_wp",
         "kissat_congruence_try_xor_ite_wp",
+    }),
+    # Pre-existing legacy Wp files not yet retired after Collect Proofs land.
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpLitRank.lean": frozenset({
+        "kissat_collect_lit_rank_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpRewatch.lean": frozenset({
+        "kissat_rewatch_clauses_range_wp",
+        "kissat_rewatch_arena_impl_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpSweepBins.lean": frozenset({
+        "kissat_flush_binary_watches_range_wp",
+        "kissat_flush_binary_watches_impl_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpSweepCopy.lean": frozenset({
+        "kissat_sparse_sweep_clause_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpSweep.lean": frozenset({
+        "kissat_sparse_collect_impl_wp",
+        "kissat_sparse_collect_wp",
     }),
 }
 

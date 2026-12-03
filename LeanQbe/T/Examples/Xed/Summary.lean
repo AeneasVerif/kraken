@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Examples.Xed.Db.Semantics
 
 /-!
-# Intel XED Decoder Semantics (`LeanQbe/Claims/Core/Xed.lean`)
+# Intel XED Decoder Semantics (`LeanQbe/T/Examples/Xed/Summary.lean`)
 
 **Assurance Level:** **Assembly** (`metatheory_only` — abstract `db : LoweredXedDb`; `XedDb.Wf`
 is not proved for the full Intel XED database or any concrete shard).
@@ -48,7 +48,7 @@ For any lowered Intel XED database `db : LoweredXedDb`:
 
 set_option autoImplicit false
 
-namespace LeanQbe.Claims.Core.Xed
+namespace LeanQbe.T.Examples.Xed.Summary
 
 open LeanQbe.T.Examples.Xed.Spec
 open LeanQbe.T.Examples.Xed.Db
@@ -163,38 +163,38 @@ end
 example : XedMode.long64.toNat = 2 := rfl
 
 /-- info:
-'LeanQbe.Claims.Core.Xed.decodes_deterministic' depends on axioms:
+'LeanQbe.T.Examples.Xed.Summary.decodes_deterministic' depends on axioms:
 [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Core.Xed.decodes_deterministic
+#print axioms LeanQbe.T.Examples.Xed.Summary.decodes_deterministic
 
 /-- info:
-'LeanQbe.Claims.Core.Xed.decodes_append_tail' depends on axioms:
+'LeanQbe.T.Examples.Xed.Summary.decodes_append_tail' depends on axioms:
 [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Core.Xed.decodes_append_tail
+#print axioms LeanQbe.T.Examples.Xed.Summary.decodes_append_tail
 
 /-- info:
-'LeanQbe.Claims.Core.Xed.decodes_prefix_free' depends on axioms:
+'LeanQbe.T.Examples.Xed.Summary.decodes_prefix_free' depends on axioms:
 [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Core.Xed.decodes_prefix_free
+#print axioms LeanQbe.T.Examples.Xed.Summary.decodes_prefix_free
 
 /-- info:
-'LeanQbe.Claims.Core.Xed.decodeOne_sound' depends on axioms:
+'LeanQbe.T.Examples.Xed.Summary.decodeOne_sound' depends on axioms:
 [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Core.Xed.decodeOne_sound
+#print axioms LeanQbe.T.Examples.Xed.Summary.decodeOne_sound
 
 /-- info:
-'LeanQbe.Claims.Core.Xed.decodeOne_complete' depends on axioms:
+'LeanQbe.T.Examples.Xed.Summary.decodeOne_complete' depends on axioms:
 [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Core.Xed.decodeOne_complete
+#print axioms LeanQbe.T.Examples.Xed.Summary.decodeOne_complete
 
-end LeanQbe.Claims.Core.Xed
+end LeanQbe.T.Examples.Xed.Summary

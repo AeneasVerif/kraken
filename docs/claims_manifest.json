@@ -6,7 +6,8 @@
     "kissat_src_files": "LeanQbe/T/Examples/Kissat/Src/**/*.lean",
     "kissat_spec_files": "LeanQbe/T/Examples/Kissat/Spec/**/*.lean",
     "kissat_proofs_files": "LeanQbe/T/Examples/Kissat/Proofs/**/*.lean",
-    "xed_datafiles": "third_party/xed-v2026.08.23/{dgen,enum}/*.txt"
+    "xed_datafiles": "third_party/xed-v2026.08.23/{dgen,enum}/*.txt",
+    "claims_modules": "LeanQbe/Claims/**/*.lean"
   },
   "unlanded_denylist_in_status_table": [
     "cec_check_bytes",
@@ -1379,47 +1380,47 @@
         "LeanQbe.T.LeanLCNF.Sem.lean_fn_compiled_loop",
         "LeanQbe.T.LeanLCNF.Sem.lean_fn_compiled_scc"
       ],
-      "layout": "cert_host",
+      "layout": "arbitrary_host",
       "forbid_hypotheses": [
         "ModuleOk"
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/lcnf.txt",
-      "notes": "End-to-end Lean LCNF compiler theorems quantified on cert.host.",
+      "notes": "End-to-end Lean LCNF compiler theorems quantified over arbitrary host containing cert.code.",
       "level": "Assembly",
       "arch": "core",
       "verdicts": [
         "return_encoded_val"
       ],
-      "witness": "none (cert_host)",
+      "witness": "none (arbitrary_host)",
       "generic_compiler_theorem": true
     },
     {
       "id": "lcnf_e2e_cert_x64",
       "workstream": "Lcnf",
       "status": "landed",
-      "file": "LeanQbeTest/T/LcnfE2ECertX64.lean",
-      "module": "LeanQbeTest.T.LcnfE2ECertX64",
+      "file": "LeanQbe/T/Amd64/LcnfC0E2ECertX64.lean",
+      "module": "LeanQbe.T.Amd64.LcnfC0E2ECertX64",
       "theorems": [
-        "LeanQbeTest.T.LcnfE2ECertX64.e2eAddNatX64_fnSpec",
-        "LeanQbeTest.T.LcnfE2ECertX64.e2eFactAccX64_fnSpec",
-        "LeanQbeTest.T.LcnfE2ECertX64.e2eListSumX64_fnSpec",
-        "LeanQbeTest.T.LcnfE2ECertX64.e2eTreeSumX64_fnSpec",
-        "LeanQbeTest.T.LcnfE2ECertX64.e2eTreeSizeX64_fnSpec"
+        "LeanQbe.T.Amd64.LcnfC0E2ECertX64.e2eAddNatX64_fnSpec",
+        "LeanQbe.T.Amd64.LcnfC0E2ECertX64.e2eFactAccX64_fnSpec",
+        "LeanQbe.T.Amd64.LcnfC0E2ECertX64.e2eListSumX64_fnSpec",
+        "LeanQbe.T.Amd64.LcnfC0E2ECertX64.e2eTreeSumX64_fnSpec",
+        "LeanQbe.T.Amd64.LcnfC0E2ECertX64.e2eTreeSizeX64_fnSpec"
       ],
-      "layout": "cert_host",
+      "layout": "arbitrary_host",
       "forbid_hypotheses": [
         "ModuleOk"
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/lcnf.txt",
-      "notes": "Concrete x86-64 compiled Lean LCNF example certificate FnSpec theorems.",
+      "notes": "Arbitrary-host x86-64 compiled Lean LCNF example certificate FnSpec theorems.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "return_encoded_val"
       ],
-      "witness": "none in Claims (runs in Test)"
+      "witness": "none in Claims (concrete demo runs in Claims/X64/LcnfRuntime)"
     },
     {
       "id": "lcnf_rt_c0_x64",
@@ -1428,9 +1429,58 @@
       "file": "LeanQbe/Claims/X64/LcnfRuntime.lean",
       "module": "LeanQbe.Claims.X64.LcnfRuntime",
       "theorems": [
+        "LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_all_fnSpec",
+        "LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_alloc_fnSpec",
+        "LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_nat_slow_fnSpec",
+        "LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_nat_to_str_fnSpec"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Arbitrary-host x86-64 Lean LCNF C0 runtime certificate (80 functions, <= 272 B).",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "return_q_or_panic"
+      ],
+      "witness": "recDemo + treeDemo + mutRecDemo (rt=0, cert_host)"
+    },
+    {
+      "id": "lcnf_compiled_x64",
+      "workstream": "Lcnf",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/LcnfRuntime.lean",
+      "module": "LeanQbe.Claims.X64.LcnfRuntime",
+      "theorems": [
+        "LeanQbe.Claims.X64.LcnfRuntime.lean_fn_compiled_x64"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Arbitrary-host composed first-order Lean LCNF E2E theorem specialized to x86-64.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "return_encoded_val"
+      ],
+      "witness": "none (generic_compiler_theorem; concrete certs in LcnfC0E2ECertX64)",
+      "generic_compiler_theorem": true
+    },
+    {
+      "id": "lcnf_rt_c0_x64_nv",
+      "workstream": "Lcnf",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/LcnfRuntime.lean",
+      "module": "LeanQbe.Claims.X64.LcnfRuntime",
+      "theorems": [
         "LeanQbe.Claims.X64.LcnfRuntime.rtC0CoreCert_bounds_len",
         "LeanQbe.Claims.X64.LcnfRuntime.rtC0CoreCert_bounds_le",
-        "LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_all_fnSpec",
         "LeanQbe.Claims.X64.LcnfRuntime.recDemoX64_listSum_10_20_30_run",
         "LeanQbe.Claims.X64.LcnfRuntime.treeDemoX64_treeSum_sample_run",
         "LeanQbe.Claims.X64.LcnfRuntime.mutRecDemoX64_roseSum_sample_run"
@@ -1441,7 +1491,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "x86-64 Lean LCNF C0 runtime certificate (80 functions, <= 272 B) and 5 E2E executable demo witnesses.",
+      "notes": "Concrete x86-64 LCNF runtime stack-bound checks and 3 cert.host demo execution witnesses.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
@@ -1464,7 +1514,53 @@
         "LeanQbe.Claims.Arm64.LcnfRuntime.e2eFactAccArm64_fnSpec",
         "LeanQbe.Claims.Arm64.LcnfRuntime.e2eListSumArm64_fnSpec",
         "LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSumArm64_fnSpec",
-        "LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSizeArm64_fnSpec",
+        "LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSizeArm64_fnSpec"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Arbitrary-host AArch64 80-fn rtC0CoreArm64Cert + 5 compiled Lean LCNF E2E FnSpec theorems.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "return_encoded_val"
+      ],
+      "witness": "recDemoArm64_listSum_10_20_30_run (rt=0, hand-proved spec)"
+    },
+    {
+      "id": "lcnf_compiled_arm64",
+      "workstream": "Lcnf",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
+      "module": "LeanQbe.Claims.Arm64.LcnfRuntime",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.LcnfRuntime.lean_fn_compiled_arm64"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Arbitrary-host composed first-order Lean LCNF E2E theorem specialized to AArch64.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "return_encoded_val"
+      ],
+      "witness": "none (generic_compiler_theorem; 5 concrete E2E certs in same module)",
+      "generic_compiler_theorem": true
+    },
+    {
+      "id": "lcnf_e2e_cert_arm64_nv",
+      "workstream": "Lcnf",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
+      "module": "LeanQbe.Claims.Arm64.LcnfRuntime",
+      "theorems": [
         "LeanQbe.Claims.Arm64.LcnfRuntime.recDemoArm64_listSum_10_20_30_run"
       ],
       "layout": "cert_host",
@@ -1473,7 +1569,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "AArch64 80-fn rtC0CoreArm64Cert + 5 compiled Lean LCNF E2E FnSpec theorems (uniform cert.host layout).",
+      "notes": "Concrete certificate-host AArch64 execution witness for RecDemo.listSum (rt=0).",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
@@ -1694,20 +1790,20 @@
       "id": "bootstrap0_cert",
       "workstream": "Bootstrap0",
       "status": "compilation_only",
-      "file": "LeanQbe/Claims/X64/Bootstrap0.lean",
-      "module": "LeanQbe.Claims.X64.Bootstrap0",
+      "file": "LeanQbe/T/Bootstrap0/Summary.lean",
+      "module": "LeanQbe.T.Bootstrap0.Summary",
       "theorems": [
-        "LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le",
-        "LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le_max",
-        "LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le",
-        "LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le_max"
+        "LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le",
+        "LeanQbe.T.Bootstrap0.Summary.leanqbe0Cert_bounds_le_max",
+        "LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le",
+        "LeanQbe.T.Bootstrap0.Summary.leanqbe0LinkedCert_bounds_le_max"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
         "ModuleOk"
       ],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "headlines_file": "scripts/headlines.d/bootstrap0.txt",
       "notes": "Assembly compilation-only stack-bound (<= 1152 B) and syntactic checks for separate baseline compiler leanqbe0Compile (124 baseline fns + 80 rtC0CoreMod = 204 fns); not WS1 compileModule and 0 behavioral/WP proofs.",
       "level": "Assembly",
       "arch": "x64",
@@ -1720,20 +1816,20 @@
       "id": "xed_db_semantics",
       "workstream": "Xed",
       "status": "metatheory_only",
-      "file": "LeanQbe/Claims/Core/Xed.lean",
-      "module": "LeanQbe.Claims.Core.Xed",
+      "file": "LeanQbe/T/Examples/Xed/Summary.lean",
+      "module": "LeanQbe.T.Examples.Xed.Summary",
       "theorems": [
-        "LeanQbe.Claims.Core.Xed.decodes_deterministic",
-        "LeanQbe.Claims.Core.Xed.decodes_prefix_free",
-        "LeanQbe.Claims.Core.Xed.decodeOne_sound",
-        "LeanQbe.Claims.Core.Xed.decodeOne_complete"
+        "LeanQbe.T.Examples.Xed.Summary.decodes_deterministic",
+        "LeanQbe.T.Examples.Xed.Summary.decodes_prefix_free",
+        "LeanQbe.T.Examples.Xed.Summary.decodeOne_sound",
+        "LeanQbe.T.Examples.Xed.Summary.decodeOne_complete"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
         "ModuleOk"
       ],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "headlines_file": "scripts/headlines.d/examples.txt",
       "notes": "Decoder metatheory conditional on unproved hWf : XedDb.Wf db (0 LoweredXedDb terms in library; XedMatchesKraken unimplemented).",
       "level": "Assembly",
       "arch": "core",
@@ -1746,17 +1842,17 @@
       "id": "export_cnf_sound",
       "workstream": "Kissat",
       "status": "ir_conditional",
-      "file": "LeanQbe/Claims/Core/ExportCnf.lean",
-      "module": "LeanQbe.Claims.Core.ExportCnf",
+      "file": "LeanQbe/T/Examples/Kissat/ExportCnfSummary.lean",
+      "module": "LeanQbe.T.Examples.Kissat.ExportCnfSummary",
       "theorems": [
-        "LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound"
+        "LeanQbe.T.Examples.Kissat.ExportCnfSummary.kissat_simplify_export_bytes_sound"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
         "ModuleOk"
       ],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "headlines_file": "scripts/headlines.d/kissat_full.txt",
       "notes": "IR-only 12-fn wrapper conditional on hMemInit and hLoaded (whose spec kissatSimplifyExportLoadedSpec already assumes cnfOut.Unsat -> F0.Unsat); ExportCnfEntryProof0 unlinked here.",
       "level": "QBE",
       "arch": "core",
@@ -2163,6 +2259,68 @@
         "0_reject"
       ],
       "witness": "lratArm64_returns_accept + lratArm64_returns_rat_accept + lratArm64_returns_reject"
+    },
+    {
+      "id": "arisca_x64v2_native",
+      "workstream": "Amd64AsmV2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/ByteSem.lean",
+      "module": "LeanQbe.Claims.X64.ByteSem",
+      "theorems": [
+        "LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_spec",
+        "LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_returns_accept_mul2",
+        "LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_returns_reject",
+        "LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_consistent",
+        "LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_accept_mul2",
+        "LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_reject"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert",
+        "LinkedCertScc"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Closed host-free standalone 45-fn ARiSCA Realization byteSem assembled via Amd64/AsmV2 (292 Intel XED blocks, 0 hbuild, abiClean checked, 704 B stack) with operational ByteSteps accept (20#64 on 2x2 unsigned multiplier) and reject (0#64) Returns witnesses.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_accept_circuit",
+        "0_reject"
+      ],
+      "witness": "ariscaX64_byteSem_returns_accept_mul2 + ariscaX64_byteSem_returns_reject"
+    },
+    {
+      "id": "arisca_arm64v2_native",
+      "workstream": "Arm64AsmV2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/ByteSem.lean",
+      "module": "LeanQbe.Claims.Arm64.ByteSem",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.ByteSem.ariscaArm64_byteSem_spec",
+        "LeanQbe.Claims.Arm64.ByteSem.ariscaArm64_byteSem_returns_accept_mul2",
+        "LeanQbe.Claims.Arm64.ByteSem.ariscaArm64_byteSem_returns_reject",
+        "LeanQbe.Claims.Arm64.ByteSem.ariscaArm64_byteSem_consistent",
+        "LeanQbe.Claims.Arm64.ByteSem.ariscaProc_arm64_returns_accept_mul2",
+        "LeanQbe.Claims.Arm64.ByteSem.ariscaProc_arm64_returns_reject"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert",
+        "LinkedCertScc"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Closed host-free standalone 45-fn ARiSCA Realization byteSem assembled via Arm64/AsmV2 (148 official Arm ISA_A64_xml rows, 0 hbuild, abiClean checked, 672 B stack) with operational ByteSteps accept (20#64 on 2x2 unsigned multiplier) and reject (0#64) Returns witnesses.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_accept_circuit",
+        "0_reject"
+      ],
+      "witness": "ariscaArm64_byteSem_returns_accept_mul2 + ariscaArm64_byteSem_returns_reject"
     }
   ]
 }
