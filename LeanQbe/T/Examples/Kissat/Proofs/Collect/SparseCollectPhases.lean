@@ -1434,4 +1434,3 @@ public theorem sweep_rsn_hit_false_at_root {F0 : CNF Nat} {F_cur : List (List Na
   rw [hieq] at hr_ff; rw [hr_ff] at hrsn_eq; simp at hrsn_eq; omega
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect
-

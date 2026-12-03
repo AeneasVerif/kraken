@@ -1068,7 +1068,8 @@ private theorem sweepLoop_postNext_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr cv al
             hpre_ar_le htailL hfit
         c0_hcall (sweepClauseWithUnwSpec_of_spec hSweep)
         refine ⟨hL, F0, F_cur, vsL, R, hbL, hlenL, by rwa [hsrc_tn], hsz3,
-          by rw [hrelL.al, hsrc_tn]; exact hfit, by rw [hrelL.cl],
+          by rw [hrelL.al, hsrc_tn]; exact hfit,
+          fun ht => by rw [hrelL.cl]; exact decide_eq_true_eq.mp ht,
           fun j hj => by rw [hrelL.cv, hsrc_tn]; exact hlits_lt j hj,
           fun hat => ?_, hmL, fun r unass' unfl' te' wlen' wu' nb' oom' vsC mC hbC
             hlenC hunwC hpreC hnf htr hmC => ?_⟩

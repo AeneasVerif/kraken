@@ -33,7 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       dst.toNat ≤ src.toNat ∧
       3 ≤ old_sz.toNat ∧
       src.toNat + 3 + old_sz.toNat ≤ h.arena_len.toNat ∧
-      at_root = decide (h.cur_level = 0#64) ∧
+      (at_root = true → h.cur_level = 0#64) ∧
       (∀ j < old_sz.toNat,
         (vs.arena[src.toNat + 3 + j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
       (at_root = true →

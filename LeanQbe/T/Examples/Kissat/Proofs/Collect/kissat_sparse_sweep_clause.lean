@@ -1175,7 +1175,7 @@ public theorem kissat_sparse_sweep_clause_wp (Γ : Env)
   by_cases har_t : at_root = true
   · subst har_t
     obtain ⟨hw_dst, hbin0, horig⟩ := hroot rfl
-    have hcl0 : h.cur_level = 0#64 := decide_eq_true_eq.mp hat.symm
+    have hcl0 : h.cur_level = 0#64 := hat rfl
     exact sc_at_root_true_wp Γ hAssign hPush hPop hp src dst old_sz m Q X h F0 F_cur vs R
       hb hlen hds hsz3 hsro hcl0 hlits0 hw_dst hbin0 horig hm hQ
   · have hat_f : at_root = false := Bool.eq_false_iff.mpr har_t
