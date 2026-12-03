@@ -414,6 +414,41 @@ theorem fullhdr_proj_arith_frame (h : BitVec 64) (s : FullHdr) (v : BitVec 64)
     (cell (t := i64) h (1#64 + v) ⋆ R) m := by
   framecalc
 
+-- Regression: `stepLoad` keeps direct `let`-bound record headers (`s1.left`, `s1.right`)
+-- un-unfolded instead of emitting `s0.left`/`s0.right`.
+fc_budget 900 in
+theorem bst_let_hdr_load_preserves_name (Γ : Env) (X : XPost) (p l0 : BitVec 64)
+    (k : BitVec 32) (s0 : BstNode) (R : Mem 64 → Prop) (m : Mem 64)
+    (hl0_eq : s0.left = l0)
+    (hm : (Eq ((s0.set_key k).toBytes.At p) ⋆ R) m) :
+    Func.wp Γ bst_sum_body (p, ()) m
+      (fun res _ => res.1 = l0 + k.zeroExtend 64 + s0.right) X := by
+  let s1 := s0.set_key k
+  have hm1 : (Eq (s1.toBytes.At p) ⋆ R) m := hm
+  have hl1 : s1.left = l0 := hl0_eq
+  clear hl0_eq hm
+  sym =>
+  fsteps
+  ftactic =>
+    rw [hl1]
+    rfl
+
+-- Regression: outer explicit setter chain `(s1.set_right r).toBytes` reduces through `let s1`
+-- via `unfoldAfterStep := true`.
+fc_budget 900 in
+theorem bst_outer_setter_over_let_load (Γ : Env) (X : XPost) (p r : BitVec 64) (k : BitVec 32)
+    (s0 : BstNode) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Eq (((s0.set_key k).set_right r).toBytes.At p) ⋆ R) m) :
+    Func.wp Γ bst_sum_body (p, ()) m
+      (fun res _ => res.1 = s0.left + k.zeroExtend 64 + r) X := by
+  let s1 := s0.set_key k
+  have hm1 : (Eq ((s1.set_right r).toBytes.At p) ⋆ R) m := hm
+  clear hm
+  sym =>
+  fsteps
+  ftactic =>
+    rfl
+
 /-! ## 7. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
 #eval Lean.collectAxioms ``PubPair.toBytes_length
@@ -455,5 +490,7 @@ theorem fullhdr_proj_arith_frame (h : BitVec 64) (s : FullHdr) (v : BitVec 64)
 #eval Lean.collectAxioms ``fullhdr_At_slice_d_At
 #eval Lean.collectAxioms ``bst_of_region_frame_At
 #eval Lean.collectAxioms ``fullhdr_proj_arith_frame
+#eval Lean.collectAxioms ``bst_let_hdr_load_preserves_name
+#eval Lean.collectAxioms ``bst_outer_setter_over_let_load
 
 end FCRecordBytesTest

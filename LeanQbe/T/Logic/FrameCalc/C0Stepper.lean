@@ -283,7 +283,7 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
   let (hl, v, decoded) ← match ← FC.withCtx (toBytesBv? f.bs n w) with
     | some x =>
       let (hl, x') ← FC.withCtx do
-        match ← FC.reduceRecordProjChainProof? x with
+        match ← FC.reduceRecordProjChainProof? x (unfoldAfterStep := true) with
         | some (x', hx) =>
           let bs0 := f.bs.consumeMData
           let hInt ← mkCongrArg (bs0.getArg! 1).appFn! hx
@@ -306,7 +306,7 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
         let some (mid, hmid) ← Elab.Tactic.Grind.liftGrindM (FC.Bytes.rewriteWholeSliceSym? f.bs)
           | return none
         let some x ← toBytesBv? mid n w | return none
-        let (x', hmid') ← match ← FC.reduceRecordProjChainProof? x with
+        let (x', hmid') ← match ← FC.reduceRecordProjChainProof? x (unfoldAfterStep := true) with
           | some (x', hx) =>
             let mid0 := mid.consumeMData
             let hInt ← mkCongrArg (mid0.getArg! 1).appFn! hx
