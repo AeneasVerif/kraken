@@ -479,6 +479,8 @@ public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Compose
 public import LeanQbe.T.Examples.Cec.Seq.FieldCompose
+public import LeanQbe.T.Examples.Cec.Seq.KInduction
+public import LeanQbe.T.Examples.Cec.Seq.KInductionCore
 public import LeanQbe.T.Examples.Cec.Seq.Model
 public import LeanQbe.T.Examples.Cec.Seq.SelfComp
 public import LeanQbe.T.Examples.Cec.Seq.SelfCompAig
