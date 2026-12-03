@@ -89,6 +89,7 @@ public import LeanQbe.T.Amd64.KissatPlainCert3
 public import LeanQbe.T.Amd64.KissatPlainCert4
 public import LeanQbe.T.Amd64.KissatPlainCert5
 public import LeanQbe.T.Amd64.KissatPlainCert6
+public import LeanQbe.T.Amd64.KissatPlainOracle
 public import LeanQbe.T.Amd64.LcnfC0ArrayDemoCertX64
 public import LeanQbe.T.Amd64.LcnfC0E2ECertX64
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64
