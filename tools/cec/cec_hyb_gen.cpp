@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -606,7 +607,9 @@ void print_usage() {
             << "[--merge-budget N] [--out-budget N] "
             << "[--art-cut | --no-art-cut] [--art-cut-spec <file>] "
             << "[--pre-art-sweep | --no-pre-art-sweep] "
-            << "[--art-timeout-ms N] [--art-deadline-ms N] [-q|--quiet]\n";
+            << "[--art-timeout-ms N] [--art-deadline-ms N] "
+            << "[--arisca-max-terms N] [--arisca-promo-ms MS] "
+            << "[--arisca-promo-max-terms N] [-q|--quiet]\n";
 }
 
 bool parse_u64_arg(const char* s, uint64_t& out) {
@@ -649,6 +652,29 @@ int main(int argc, char** argv) {
         return 2;
       }
       cfg.art_cfg.deadline_explicit = true;
+    } else if (arg == "--arisca-max-terms") {
+      uint64_t mt = 0;
+      if (i + 1 >= argc || !parse_u64_arg(argv[++i], mt) || mt == 0ULL ||
+          mt > std::numeric_limits<size_t>::max()) {
+        std::cerr << "cec_hyb_gen: invalid --arisca-max-terms\n";
+        return 2;
+      }
+      cfg.art_cfg.arisca_max_terms = static_cast<size_t>(mt);
+    } else if (arg == "--arisca-promo-ms") {
+      if (i + 1 >= argc || !parse_u64_arg(argv[++i], cfg.art_cfg.arisca_promo_ms)) {
+        std::cerr << "cec_hyb_gen: invalid --arisca-promo-ms\n";
+        return 2;
+      }
+      cfg.art_cfg.promo_ms_explicit = true;
+    } else if (arg == "--arisca-promo-max-terms") {
+      uint64_t pmt = 0;
+      if (i + 1 >= argc || !parse_u64_arg(argv[++i], pmt) || pmt == 0ULL ||
+          pmt > std::numeric_limits<size_t>::max()) {
+        std::cerr << "cec_hyb_gen: invalid --arisca-promo-max-terms\n";
+        return 2;
+      }
+      cfg.art_cfg.arisca_promo_max_terms = static_cast<size_t>(pmt);
+      cfg.art_cfg.promo_max_terms_explicit = true;
     } else if (arg == "--mode" && i + 1 < argc) {
       cfg.mode = argv[++i];
       if (cfg.mode != "fraig" && cfg.mode != "mono" && cfg.mode != "empty") {

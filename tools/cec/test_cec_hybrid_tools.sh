@@ -636,6 +636,45 @@ nib34 = [off + (3 - k) for off in range(0, 32, 4) for k in range(4)] + [32, 33]
 (tmp / "cases" / "mul_high_coi_func1_msb_34.cec2").write_bytes(
     a2c.encode_cec2(gs34.n_pi, gs34.gates, [(s0_34[i], s1_34[i]) for i in nib34])
 )
+
+# (j) mul_hold_mux_promoted_34 (+ mutant):
+# Signed-17 x signed-17 -> 34-bit product wrapped behind an outer 2:1 hold mux with
+# 30-PI selector, spec gates < impl gates, and mixed impl polarities (requires outer-mux promote).
+def emit_hold_mux_promoted_34(name: str, bug: bool = False) -> None:
+    nw = 17
+    g4 = Aig(30 + 2 * nw + 34 + 16)
+    sel_pis = [g4.pi(i) for i in range(30)]
+    xs = [g4.pi(30 + i) for i in range(nw)]
+    ys = [g4.pi(30 + nw + i) for i in range(nw)]
+    hold = [g4.pi(30 + 2 * nw + i) for i in range(34)]
+    sib_a = [g4.pi(30 + 2 * nw + 34 + i) for i in range(8)]
+    sib_b = [g4.pi(30 + 2 * nw + 42 + i) for i in range(8)]
+    sel_l, sel_r = build_wide_sel_pair(g4, sel_pis)
+
+    xs34 = xs + [xs[nw - 1]] * (34 - nw)
+    ys34 = ys + [ys[nw - 1]] * (34 - nw)
+    mul_l = mul_array(g4, xs34, ys34, 34)
+    ol_mul = [g4.mk_mux(sel_l, m, h) for m, h in zip(mul_l, hold)]
+    sib_add_l = add_ripple(g4, sib_a, sib_b)
+    sib_mux_l = [g4.mk_mux(sel_l, s, hold[i]) for i, s in enumerate(sib_add_l)]
+
+    booth_r = mul_booth_r4(g4, xs34, ys34, 34, bug=bug)
+    mixed_bits = {4, 7, 11, 15, 19, 23, 27, 31}
+    mul_r = []
+    for j in range(34):
+        v = booth_r[j]
+        if j in mixed_bits:
+            v = g4.mk_or(g4.mk_and(v, xs[0]), g4.mk_and(v, xs[0] ^ 1))
+        mul_r.append(v)
+    or_mul = [g4.mk_mux_xor(sel_r ^ 1, hold[j], mul_r[j]) for j in range(34)]
+    sib_add_r = add_cla(g4, sib_a, sib_b)
+    sib_mux_r = [g4.mk_mux_xor(sel_r ^ 1, hold[i], s) for i, s in enumerate(sib_add_r)]
+
+    outs = [(ol_mul[j], or_mul[j]) for j in nib34] + list(zip(sib_mux_l, sib_mux_r))
+    (tmp / "cases" / f"{name}.cec2").write_bytes(a2c.encode_cec2(g4.n_pi, g4.gates, outs))
+
+emit_hold_mux_promoted_34("mul_hold_mux_promoted_34", bug=False)
+emit_hold_mux_promoted_34("mul_hold_mux_promoted_34_bug", bug=True)
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
@@ -788,6 +827,7 @@ eq_cases = [
     ("mul_high_half_dropped_msb_32", 1),
     ("mul_hold_mux_eq_low_mixed_pol_32", 1),
     ("mul_high_coi_func1_msb_34", 1),
+    ("mul_hold_mux_promoted_34", 1),
     ("trivial_w2_no_art", 0),
     ("add_eq_64", 0),
 ]
@@ -802,13 +842,17 @@ for name, min_arts in eq_cases:
     arts = len(widths)
     assert arts >= min_arts, f"{name}: expected art_cuts >= {min_arts}, got {arts}"
     if name in ("mul_muxed_operands_32", "mul_hold_mux_wide_sel_32", "mul_four_lanes_hold_mux_32",
-                "mul_hold_mux_eq_low_mixed_pol_32", "mul_high_coi_func1_msb_34"):
+                "mul_hold_mux_eq_low_mixed_pol_32", "mul_high_coi_func1_msb_34",
+                "mul_hold_mux_promoted_34"):
         assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
     if name == "mul_hold_mux_eq_low_mixed_pol_32":
         assert widths == [32], f"expected full w=32 (no low-bit truncation), got {widths}"
         assert dt < 10.0, f"mul_hold_mux_eq_low_mixed_pol_32 took {dt:.2f}s >= 10s"
     if name == "mul_high_coi_func1_msb_34":
         assert widths == [34], f"expected full w=34 (no MSB->LSB split), got {widths}"
+    if name == "mul_hold_mux_promoted_34":
+        assert widths == [34], f"expected full promoted w=34, got {widths}"
+        assert dt < 15.0, f"mul_hold_mux_promoted_34 took {dt:.2f}s >= 15s"
     if name == "mul_four_lanes_hold_mux_32":
         assert widths == [32, 32, 32, 32], f"expected [32, 32, 32, 32], got {widths}"
         assert dt < 20.0, f"mul_four_lanes_hold_mux_32 took {dt:.2f}s >= 20s"
@@ -876,9 +920,42 @@ assert "status=UNKNOWN" in res_p2.stdout and "art_cuts=1" in res_p2.stdout, res_
 assert dt_p2 < 10.0, f"Pass-2 partial-cover took {dt_p2:.2f}s >= 10s"
 print(f"PASS Pass-2 fast-probe non-hang (art_cuts=1, status=UNKNOWN, dt={dt_p2:.2f}s)")
 
+# CLI flag smoke tests on w=34 hold-mux promoted case:
+promo34_prob = tmp / "cases" / "mul_hold_mux_promoted_34.cec2"
+promo34_flags_ceh2 = tmp / "cases" / "mul_hold_mux_promoted_34_flags.ceh2"
+res_promo_flags = subprocess.run(
+    [hyb_gen, str(promo34_prob), str(promo34_flags_ceh2),
+     "--arisca-max-terms", "500000", "--arisca-promo-ms", "60000",
+     "--arisca-promo-max-terms", "2000000", "-v"],
+    capture_output=True, text=True, check=True,
+)
+assert "status=UNSAT_ART_STRASH" in res_promo_flags.stdout and "art_cuts=1" in res_promo_flags.stdout, res_promo_flags.stdout
+assert "[art] promote" in res_promo_flags.stderr, res_promo_flags.stderr
+w_promo = validate_ceh2_art_bridge(promo34_prob, promo34_flags_ceh2, expect_art=True, expect_cex=False)
+assert w_promo == [34], w_promo
+print("PASS CLI --arisca-max-terms/--arisca-promo-ms/--arisca-promo-max-terms on w=34 promoted mux")
+
+promo34_tiny_ceh2 = tmp / "cases" / "mul_hold_mux_promoted_34_tiny_ms.ceh2"
+res_promo_tiny = subprocess.run(
+    [hyb_gen, str(promo34_prob), str(promo34_tiny_ceh2),
+     "--art-timeout-ms", "500", "--arisca-promo-ms", "1"],
+    capture_output=True, text=True, check=True,
+)
+assert "status=UNKNOWN" in res_promo_tiny.stdout and "art_cuts=0" in res_promo_tiny.stdout, res_promo_tiny.stdout
+print("PASS A/B --arisca-promo-ms 1 -> UNKNOWN while 60000 -> UNSAT_ART_STRASH")
+
+promo34_unb_ceh2 = tmp / "cases" / "mul_hold_mux_promoted_34_unb.ceh2"
+res_promo_unb = subprocess.run(
+    [hyb_gen, str(promo34_prob), str(promo34_unb_ceh2), "--arisca-promo-ms", "0"],
+    capture_output=True, text=True, check=True,
+)
+assert "status=UNSAT_ART_STRASH" in res_promo_unb.stdout and "art_cuts=1" in res_promo_unb.stdout, res_promo_unb.stdout
+print("PASS CLI --arisca-promo-ms 0 (unbounded promote)")
+
 # Mutant CEX bailout checks
 for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
-             "mul_hold_mux_wide_sel_32_bug", "mul_hold_mux_eq_low_mixed_pol_32_bug"):
+             "mul_hold_mux_wide_sel_32_bug", "mul_hold_mux_eq_low_mixed_pol_32_bug",
+             "mul_hold_mux_promoted_34_bug"):
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
@@ -894,18 +971,46 @@ for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
 PY
 
 echo "== [4/5] ASan+UBSan pass on cec_hyb_gen (equivalent + mutant + CLI guards) =="
-timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_wallace_16.cec2" "$TMP/cases/asan_eq16.ceh2"
-timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mid_mul_mux_16.cec2" "$TMP/cases/asan_mux16.ceh2"
-timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_muxed_operands_32.cec2" "$TMP/cases/asan_muxed32.ceh2"
-timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_nibble_reordered_32.cec2" "$TMP/cases/asan_nib32.ceh2"
-timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_wide_sel_32.cec2" "$TMP/cases/asan_hold32.ceh2"
-timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_eq_low_mixed_pol_32.cec2" "$TMP/cases/asan_hold_mix32.ceh2"
-timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_high_coi_func1_msb_34.cec2" "$TMP/cases/asan_msb34.ceh2"
+asan_pids=()
+run_asan_bg() {
+  timeout 120 "$ASAN_HYB_GEN" "$@" &
+  asan_pids+=($!)
+}
+run_asan_bg "$TMP/cases/mul_wallace_16.cec2" "$TMP/cases/asan_eq16.ceh2"
+run_asan_bg "$TMP/cases/mid_mul_mux_16.cec2" "$TMP/cases/asan_mux16.ceh2"
+run_asan_bg "$TMP/cases/mul_muxed_operands_32.cec2" "$TMP/cases/asan_muxed32.ceh2"
+run_asan_bg "$TMP/cases/mul_nibble_reordered_32.cec2" "$TMP/cases/asan_nib32.ceh2"
+for pid in "${asan_pids[@]}"; do
+  wait "$pid"
+done
+asan_pids=()
+run_asan_bg "$TMP/cases/mul_hold_mux_wide_sel_32.cec2" "$TMP/cases/asan_hold32.ceh2"
+run_asan_bg "$TMP/cases/mul_hold_mux_eq_low_mixed_pol_32.cec2" "$TMP/cases/asan_hold_mix32.ceh2"
+run_asan_bg "$TMP/cases/mul_high_coi_func1_msb_34.cec2" "$TMP/cases/asan_msb34.ceh2"
+run_asan_bg "$TMP/cases/mul_hold_mux_promoted_34.cec2" "$TMP/cases/asan_promo34.ceh2" \
+  --arisca-max-terms 500000 --arisca-promo-ms 60000 --arisca-promo-max-terms 2000000
+for pid in "${asan_pids[@]}"; do
+  wait "$pid"
+done
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_bug_booth_32.cec2" "$TMP/cases/asan_bug32.ceh2"
-if "$ASAN_HYB_GEN" "$TMP/cases/mul_wallace_16.cec2" "$TMP/cases/bad.ceh2" --mode bogus 2>/dev/null; then
-  echo "FAIL: invalid --mode should fail" >&2
-  exit 1
-fi
+timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_promoted_34_bug.cec2" "$TMP/cases/asan_promo34_bug.ceh2"
+for bad_args in \
+  "--mode bogus" \
+  "--arisca-max-terms 0" \
+  "--arisca-max-terms abc" \
+  "--arisca-max-terms" \
+  "--arisca-promo-ms -1" \
+  "--arisca-promo-ms abc" \
+  "--arisca-promo-ms" \
+  "--arisca-promo-max-terms 0" \
+  "--arisca-promo-max-terms abc" \
+  "--arisca-promo-max-terms"; do
+  # shellcheck disable=SC2086
+  if "$ASAN_HYB_GEN" "$TMP/cases/mul_wallace_16.cec2" "$TMP/cases/bad.ceh2" $bad_args 2>/dev/null; then
+    echo "FAIL: invalid CLI ($bad_args) should fail" >&2
+    exit 1
+  fi
+done
 echo "PASS: ASan+UBSan clean"
 
 echo "== [5/5] Test cec_shard.py --hybrid smart dispatch =="
