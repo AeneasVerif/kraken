@@ -36,6 +36,7 @@ public import LeanQbe.T.Arm64.BitblastAriscaCert
 public import LeanQbe.T.Arm64.BitblastFidelityParam
 public import LeanQbe.T.Arm64.BitblastPlanFidelity
 public import LeanQbe.T.Arm64.CecCert
+public import LeanQbe.T.Arm64.CecCertKitten
 public import LeanQbe.T.Arm64.CecHybCert
 public import LeanQbe.T.Arm64.ChaCha
 public import LeanQbe.T.Arm64.DebugAsm
