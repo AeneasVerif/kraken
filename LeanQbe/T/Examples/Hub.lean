@@ -473,7 +473,11 @@ public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Compose
 public import LeanQbe.T.Examples.Cec.Seq.Model
+public import LeanQbe.T.Examples.Cec.Seq.SelfComp
+public import LeanQbe.T.Examples.Cec.Seq.SelfCompAig
+public import LeanQbe.T.Examples.Cec.Seq.SelfCompCore
 public import LeanQbe.T.Examples.Cec.Seq.StepMiter
+public import LeanQbe.T.Examples.Cec.Seq.SubAig
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.Base
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_or
