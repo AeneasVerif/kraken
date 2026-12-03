@@ -93,7 +93,7 @@ public theorem kissat_elim_heap_up_wp (Γ : Env) :
                       h.cur_vars.toNat := by
                   have h1 : ¬h.cur_vars.toNat ≤
                       (ws1'[((p - 1#64) >>> (1 : Nat)).toNat]'(by omega)).toNat % 2 ^ 64 := by
-                    assumption
+                    simp only [hpar_n]; assumption
                   have := (ws1'[((p - 1#64) >>> (1 : Nat)).toNat]'(by omega)).isLt; omega
                 exact hL ((p - 1#64) >>> (1 : Nat),
                   (ws1'.set p.toNat (ws1'[((p - 1#64) >>> (1 : Nat)).toNat]'(by omega))).set
