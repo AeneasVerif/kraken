@@ -398,6 +398,7 @@ public import LeanQbe.T.Examples.Cec.Build.Flat
 public import LeanQbe.T.Examples.Cec.HybLink
 public import LeanQbe.T.Examples.Cec.HybSlab
 public import LeanQbe.T.Examples.Cec.KissatLink
+public import LeanQbe.T.Examples.Cec.KittenPlanBridge
 public import LeanQbe.T.Examples.Cec.LinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
@@ -461,6 +462,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_parse_problem
 public import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_run_ctx
 public import LeanQbe.T.Examples.Cec.Proofs.Full
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
+public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 public import LeanQbe.T.Examples.Cec.Proofs.Header
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_hint_u32
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_next_u32

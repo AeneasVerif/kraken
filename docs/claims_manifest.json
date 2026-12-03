@@ -1879,7 +1879,8 @@
         "LeanQbe.Claims.Core.Cec.cec_nv_parse_equiv",
         "LeanQbe.Claims.Core.Cec.cec_nv_parse_nonequiv",
         "LeanQbe.Claims.Core.Cec.cec_check_bytes_accept_nv",
-        "LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv"
+        "LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv",
+        "LeanQbe.Claims.Core.Cec.cec_check_bytes_kitten_nv"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
@@ -1887,7 +1888,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "CEC v2 Kitten+Kissat 35-fn core ModuleOk, closed 519-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts belong in M4).",
+      "notes": "CEC v2 Kitten+Kissat 35-fn core ModuleOk, closed 519-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX/Tier-1-Kitten witnesses (machine-code LinkedCerts live in Claims/{X64,Arm64}/Cec).",
       "level": "QBE",
       "arch": "core",
       "verdicts": [
@@ -1895,7 +1896,7 @@
         "10_nonequiv",
         "0_unknown"
       ],
-      "witness": "cec_check_bytes_accept_nv + cex_nv (0-gate miter)"
+      "witness": "cec_check_bytes_accept_nv + cex_nv (0-gate) + cec_check_bytes_kitten_nv (2-gate Tier-1 Kitten)"
     },
     {
       "id": "cec_hybrid_core",
@@ -1992,7 +1993,8 @@
       "module": "LeanQbe.Claims.X64.Cec",
       "theorems": [
         "LeanQbe.Claims.X64.Cec.cec_x64_nv_accept_run",
-        "LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run"
+        "LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run",
+        "LeanQbe.Claims.X64.Cec.cec_x64_nv_kitten_run"
       ],
       "layout": "cert_host",
       "forbid_hypotheses": [
@@ -2000,14 +2002,14 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Unconditional concrete-host x86-64 machine-code non-vacuity runs on Linked.cecCert.host returning %rax = 20#64 (MiterEquiv) and %rax = 10#64 (MiterNonEquiv).",
+      "notes": "Unconditional concrete-host x86-64 machine-code non-vacuity runs on Linked.cecCert.host returning %rax = 20#64 (MiterEquiv, 0-gate & 2-gate Tier-1 Kitten with nvKittenEvidence) and %rax = 10#64 (MiterNonEquiv).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_equiv",
         "10_nonequiv"
       ],
-      "witness": "cec_x64_nv_accept_run (nvProbBs) + cec_x64_nv_cex_run (nvBadProbBs)"
+      "witness": "cec_x64_nv_accept_run (nvProbBs) + cec_x64_nv_cex_run (nvBadProbBs) + cec_x64_nv_kitten_run (nvKProbBs)"
     },
     {
       "id": "cec_arm64_bounds",
@@ -2073,7 +2075,8 @@
       "module": "LeanQbe.Claims.Arm64.Cec",
       "theorems": [
         "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_accept_run",
-        "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_cex_run"
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_cex_run",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_kitten_run"
       ],
       "layout": "cert_host",
       "forbid_hypotheses": [
@@ -2081,14 +2084,14 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Unconditional concrete-host AAPCS64 Arm64 machine-code non-vacuity runs on Linked.cecCert.host returning X0 = 20#64 (MiterEquiv) and X0 = 10#64 (MiterNonEquiv).",
+      "notes": "Unconditional concrete-host AAPCS64 Arm64 machine-code non-vacuity runs on Linked.cecCert.host returning X0 = 20#64 (MiterEquiv, 0-gate & 2-gate Tier-1 Kitten with nvKittenEvidence) and X0 = 10#64 (MiterNonEquiv).",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_equiv",
         "10_nonequiv"
       ],
-      "witness": "cec_arm64_nv_accept_run (nvProbBs) + cec_arm64_nv_cex_run (nvBadProbBs)"
+      "witness": "cec_arm64_nv_accept_run (nvProbBs) + cec_arm64_nv_cex_run (nvBadProbBs) + cec_arm64_nv_kitten_run (nvKProbBs)"
     },
     {
       "id": "x64v2_asm_codeimage_bridge",

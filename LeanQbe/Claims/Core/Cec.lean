@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.Proofs.Full
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
+public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 
 /-!
 # CEC v2 Kitten+Kissat Combinational Equivalence Checker (`LeanQbe/Claims/Core/Cec.lean`)
@@ -33,6 +34,9 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
    - `cec_check_bytes_accept_nv` / `cec_check_bytes_cex_nv`: kernel-reduced closed-module
      execution on concrete `668 B` `nvMem` and `692 B` `nvCexMem` forces any valid `Func.wp`
      postcondition `Q` to hold at `20#64` (accept) and `10#64` (counterexample), respectively.
+   - `cec_check_bytes_kitten_nv`: kernel-reduced closed-module execution on concrete `532,524 B`
+     `nvKMem` (`2`-PI / `2`-gate equivalent miter, `520 KiB` workspace, zero Kissat calls)
+     forces any valid `Func.wp` postcondition `Q` to hold at `20#64` with `nvKittenEvidence m'`.
 
 ## Trusted Definitions (TCB)
 * `Aig`, `Aig.Wf`, `Aig.evalNode`, `Aig.evalLit` (`Bitblast.Ref.Aig`).
@@ -45,11 +49,11 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 * **Core IR scope only (no Kraken assembly / machine-byte proof here)**: This file establishes
   arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness; dual-arch x86-64 / AArch64 `LinkedCert`
   Kraken assembly-level claims belong in `LeanQbe/Claims/{X64,Arm64}/Cec.lean`.
-* **0-gate NV witness, ARiSCA cut-cone & SAT completeness**: `NV-1` (`cec_check_bytes_accept_nv`,
-  `cec_check_bytes_cex_nv`) exercises the closed `519`-function Tier-0 accept (`20#64`) and
-  `CEX_PI` (`10#64`) paths on a `0`-gate miter (`outputs = [(2, 2)]`), exercising neither Kitten
-  nor Kissat SAT search. Bundled ARiSCA cut-cone verification (`CEC_OP_EQUIV_ART_CUT`) is not
-  proved here, and Kitten/Kissat SAT-solver completeness is not claimed.
+* **Tier-1 Kitten NV covered; Tier-2 Kissat NV, ARiSCA cut-cone & SAT completeness**: `NV-1`
+  covers Tier-0 accept (`20#64`), `CEX_PI` (`10#64`), and Tier-1 Kitten refutation
+  (`cec_check_bytes_kitten_nv` on a `2`-PI/`2`-gate miter without `kissat_solve_bytes`). Tier-2
+  Kissat fallback NV is not separately exercised here; ARiSCA cut-cone verification lives in
+  `Claims/Core/CecHybrid.lean`, and Kitten/Kissat SAT-solver completeness is not claimed.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/
@@ -70,6 +74,7 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.KissatLink
 open LeanQbe.T.Examples.Cec.Proofs.FullNv
+open LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 
 public section
 
@@ -281,6 +286,18 @@ theorem cec_check_bytes_cex_nv :
       ∃ m' : Mem 64, Q (cecSat64, ()) m' :=
   LeanQbe.T.Examples.Cec.Proofs.FullNv.cec_check_bytes_cex_nv
 
+/-- `NV-1` (Tier-1 Kitten, `ret = 20#64`): any postcondition `Q` valid for `cec_check_bytes` in
+the closed `cecLinkedMod` on the `532,524`-byte `Mem 64` slab `nvKMem` (`2`-PI / `2`-gate miter,
+`520 KiB` workspace) must hold at `(20#64, m')` with `nvKittenEvidence m'` (no Kissat calls). -/
+theorem cec_check_bytes_kitten_nv :
+    ∀ (Q : Post [i64]),
+      Func.wp (Env.ofModule cecLinkedMod cecLinkedEnv)
+        LeanQbe.T.Examples.Cec.Src.Driver.cec_check_bytes_body
+        (nvKProbPtr, nvKProbLen, nvKHintsPtr, nvKHintsLen, nvKWorkPtr, nvKWorkCap, ()) nvKMem
+        Q (fun _ _ _ _ => False) →
+      ∃ m' : Mem 64, Q (cecAccept64, ()) m' ∧ nvKittenEvidence m' :=
+  LeanQbe.T.Examples.Cec.Proofs.FullNvKitten.cec_check_bytes_kitten_nv
+
 end
 
 /-- info: 'LeanQbe.Claims.Core.Cec.cec_moduleOk' depends on axioms:
@@ -319,5 +336,9 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_check_bytes_kitten_nv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_kitten_nv
 
 end LeanQbe.Claims.Core.Cec

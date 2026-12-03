@@ -199,3 +199,4 @@ LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_accept_sound
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_cex_sound
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_accept_run
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_kitten_run
