@@ -48,6 +48,17 @@ public theorem noLitAddrProg_append (a b : _root_.Program) :
     noLitAddrProg (a ++ b) = (noLitAddrProg a && noLitAddrProg b) :=
   List.all_append
 
+/-- `noLitAddrProg` distributes over `List.flatten` for `O(K)` chunked composition. -/
+public theorem noLitAddrProg_flatten :
+    ∀ {chunks : List _root_.Program},
+      (∀ ds ∈ chunks, noLitAddrProg ds = true) →
+      noLitAddrProg chunks.flatten = true
+  | [], _ => rfl
+  | ds :: rest, h => by
+    simp only [List.flatten_cons, noLitAddrProg_append, Bool.and_eq_true]
+    exact ⟨h ds List.mem_cons_self,
+      noLitAddrProg_flatten fun c hc => h c (List.mem_cons_of_mem _ hc)⟩
+
 public theorem noLitAddrInstr_of_mem {prog : _root_.Program} {ins : _root_.Instr}
     (hprog : noLitAddrProg prog = true) (hmem : Kraken.Directive.instr ins ∈ prog) :
     noLitAddrInstr ins = true :=

@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Arm64.LratBytes
+import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -254,5 +255,32 @@ example : lratImgU.textNat = lratImg.textNat := rfl
 #assert_std3 lratCode_unique
 #assert_std3 lratImgU.core
 #assert_std3 lratU_loaded
+
+/-! ## 6. Flatten & PoolTail Helpers -/
+
+private theorem smallDirs_eq_flatten :
+    smallDirs = [smallDirs.take 6, smallDirs.drop 6].flatten := by
+  decide
+
+theorem smallDirs_abiClean_flatten :
+    LeanQbe.T.Arm64.Native.abiClean [smallDirs.take 6, smallDirs.drop 6].flatten = true :=
+  LeanQbe.T.Arm64.Native.abiClean_flatten fun ds h => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> decide
+
+theorem smallDirs_noLitAddr_flatten :
+    LeanQbe.T.Arm64.Native.noLitAddrProg [smallDirs.take 6, smallDirs.drop 6].flatten = true :=
+  LeanQbe.T.Arm64.Native.noLitAddrProg_flatten fun ds h => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> decide
+
+theorem smallImg_noLitAddr_host (base : Int64) :
+    LeanQbe.T.Arm64.Native.noLitAddrProg (imageHostOf smallImg.core base).prog = true :=
+  LeanQbe.T.Arm64.Native.noLitAddrProg_imageHostOf smallImg.core
+    (smallDirs_eq_flatten ▸ smallDirs_noLitAddr_flatten) base
+
+#assert_std3 smallDirs_abiClean_flatten
+#assert_std3 smallDirs_noLitAddr_flatten
+#assert_std3 smallImg_noLitAddr_host
 
 end LeanQbeTest.T.Arm64ImageCheckTest
