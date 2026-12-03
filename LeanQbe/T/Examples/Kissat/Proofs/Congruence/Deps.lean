@@ -4,7 +4,39 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_merge
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_mark_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_unit_fold
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_equiv_fold
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_emit_xor
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_has_clause_k
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_emit_xor4
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_xor_k
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_try_xor_ite
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_count_binaries
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_match_binary
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_binaries
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_and_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_gates
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_match_and
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_match_xor
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_enqueue_var
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_gate
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sift_pairs
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sort_pairs
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_forward_subsume
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_u64_sift
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_u64_sort
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_bsearch_u64
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_copy_condbin
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_condeq
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_merge_condeq
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_ites
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
