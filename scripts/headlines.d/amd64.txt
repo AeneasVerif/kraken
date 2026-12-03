@@ -138,6 +138,15 @@ LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCu
 LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.mul4x4_x64_exists_returns
 LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.addMod25519_x64_exists_returns
 LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs.subMod25519_x64_exists_returns
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_legalSigAll
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_bound_le
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_bound_eq
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_bounds_le
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_emit_eq
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_fnSpec
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_sound_of_host
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_accept_sound
+LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_cex_sound
 LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.sortedFrom_add_of
 LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.checkDirs_acc
 LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.checkDirs_append_of

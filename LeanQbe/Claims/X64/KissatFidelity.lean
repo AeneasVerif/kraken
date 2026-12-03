@@ -12,12 +12,12 @@ public import LeanQbe.T.Amd64.KissatFidelityObj
 ## Plain-English Claim
 `kissatModule` (syntactic translation of Kissat's C solver into `421` typed QBE IR functions,
 entry `kissat_solve_bytes`) is compiled and linked into a closed SysV x86-64 certificate
-`fullCert` (`entry stack bound = 1784 B`):
+`fullCert` (`entry stack bound = 1768 B`):
 1. `entry_bound` & `module_fnspec`: Every one of the `421` functions in `kissatModule` satisfies
    `x64Target.Defined` and `x64Target.FnSpec` for any `[hh : Host]` whose program contains
-   `fullCert.code` with unique labels (`nX = 0`), with `fullCert.bound "kissat_solve_bytes" = 1784`.
+   `fullCert.code` with unique labels (`nX = 0`), with `fullCert.bound "kissat_solve_bytes" = 1768`.
 2. `solve_bytes_unsat_x64` & `unsat_correct`: Calling `kissat_solve_bytes` from SysV x86-64 state
-   with disjoint `cnfBytes`, workspace region, and `1784 B` stack returns to `ra` preserving
+   with disjoint `cnfBytes`, workspace region, and `1768 B` stack returns to `ra` preserving
    callee-saved registers and heap framing with `%rax ∈ {0#64, 10#64, 20#64}`, and whenever
    `%rax = 20#64`, `parseDimacs cnfBytes = some cnf` with `cnf.Unsat`.
 3. `run_unsat`: Unconditional closed concrete Kraken run on `fullCert.host` (`x64UniformLayout`)
@@ -137,8 +137,8 @@ public theorem fullEnv_entry_of_solveBytesSpec {a : Tup Val [i64, i64, i64, i64,
 
 end KeyDefinitions
 
-/-- Exact entry stack bound (`1784` bytes) of `fullCert` for `"kissat_solve_bytes"`. -/
-theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1784 :=
+/-- Exact entry stack bound (`1768` bytes) of `fullCert` for `"kissat_solve_bytes"`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1768 :=
   LeanQbe.T.Amd64.KissatFidelity.entry_bound
 
 /-- Arbitrary-`Host` `FnSpec` for all `421` functions in `kissatModule` (`nX = 0`). -/
@@ -148,7 +148,7 @@ theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
       x64Target.FnSpec hh f.name (fullEnv f.name f.as f.rs) (fullCert.bound f.name) 0 :=
   LeanQbe.T.Amd64.KissatFidelity.module_fnspec k₀ hc hu hf
 
-/-- Arbitrary-`Host` SysV x86-64 UNSAT soundness + callee-saved/heap framing (`1784` B stack). -/
+/-- Arbitrary-`Host` SysV x86-64 UNSAT soundness + callee-saved/heap framing (`1768` B stack). -/
 theorem solve_bytes_unsat_x64 [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
     (hu : Host.LabelsUnique) (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8)
     (wlen : Nat) (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)

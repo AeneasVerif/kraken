@@ -213,7 +213,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1784 B stack).",
+      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1768 B stack).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
@@ -1166,11 +1166,11 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "SysV x86-64 entry stack bound (1832 <= 2048 B) for vibesat_solve_bytes.",
+      "notes": "SysV x86-64 entry stack bound (1816 <= 2048 B) for vibesat_solve_bytes.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
-        "stack_bound_1832"
+        "stack_bound_1816"
       ],
       "witness": "vibesat_x64_entry_bound"
     },
@@ -1971,12 +1971,12 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Zero-recompilation SysV x86-64 CEC v2 SAT-only LinkedCert (519 fns = 421 Kissat + 63 Bitblast Core + 35 CEC Core, 0 externs) legality, 2040 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
+      "notes": "Zero-recompilation SysV x86-64 CEC v2 SAT-only LinkedCert (519 fns = 421 Kissat + 63 Bitblast Core + 35 CEC Core, 0 externs) legality, 2024 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "sig_legality",
-        "stack_bound_2040",
+        "stack_bound_2024",
         "emit_eq"
       ],
       "witness": "cec_x64_emit_eq"
@@ -2285,6 +2285,142 @@
       "witness": "lratArm64_returns_accept + lratArm64_returns_rat_accept + lratArm64_returns_reject"
     },
     {
+      "id": "cec_hybrid_x64_bounds",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/CecHybrid.lean",
+      "module": "LeanQbe.Claims.X64.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_legalSigAll",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bound_le",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bound_eq",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bounds_le",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_emit_eq"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Zero-recompilation SysV x86-64 hybrid cecHybCert (579 fns = ALinked.baCert + deduplicated Kissat + Core.cecCoreLC + Art.cecArtLC, sole extern wasmGuestExtern) legality, 31104 B entry bound (<= 34816 B), and kernel compileModule emit_eq.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "sig_legality",
+        "stack_bound_31104",
+        "emit_eq"
+      ],
+      "witness": "cecHyb_x64_emit_eq"
+    },
+    {
+      "id": "cec_hybrid_x64_host",
+      "workstream": "Cec",
+      "status": "parametric",
+      "file": "LeanQbe/Claims/X64/CecHybrid.lean",
+      "module": "LeanQbe.Claims.X64.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_fnSpec",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_accept_sound",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_cex_sound"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Arbitrary-host SysV x86-64 hybrid CEC soundness: 0 ModuleOk hypotheses, no LRAT, strictly .checked Wasm32 guest LinkedCertScc (<= 30720 B), %rax = 20#64 -> MiterEquiv and %rax = 10#64 -> MiterNonEquiv with callee-saved, rsp+8, descriptor, and Wasm SFI memory framing.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cecHyb_x64_accept_sound + cecHyb_x64_cex_sound (parametric over validated <= 30720 B Wasm32 guestCert)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hwf",
+        "hname",
+        "hmem",
+        "hft",
+        "hmemTopo",
+        "guestCert",
+        "hacyc",
+        "hbound"
+      ]
+    },
+    {
+      "id": "cec_hybrid_arm64_bounds",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/CecHybrid.lean",
+      "module": "LeanQbe.Claims.Arm64.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_legalSigAll",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_bound_le",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_bound_eq",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_bounds_le",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_emit_eq"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Zero-recompilation AAPCS64 Arm64 hybrid cecHybCert (579 fns = ALinked.baCert + deduplicated Kissat + Core.cecCoreLC + Art.cecArtLC, sole extern wasmGuestExtern) legality, 31104 B entry bound (<= 34816 B), and kernel compileModule emit_eq.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "sig_legality",
+        "stack_bound_31104",
+        "emit_eq"
+      ],
+      "witness": "cecHyb_arm64_emit_eq"
+    },
+    {
+      "id": "cec_hybrid_arm64_host",
+      "workstream": "Cec",
+      "status": "parametric",
+      "file": "LeanQbe/Claims/Arm64/CecHybrid.lean",
+      "module": "LeanQbe.Claims.Arm64.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_fnSpec",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_accept_sound",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_cex_sound"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Arbitrary-host AAPCS64 Arm64 hybrid CEC soundness: 0 ModuleOk hypotheses, no LRAT, strictly .checked Wasm32 guest LinkedCertScc (<= 30720 B), X0 = 20#64 -> MiterEquiv and X0 = 10#64 -> MiterNonEquiv with X19..X29, SP, descriptor, and Wasm SFI memory framing.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cecHyb_arm64_accept_sound + cecHyb_arm64_cex_sound (parametric over validated <= 30720 B Wasm32 guestCert)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hwf",
+        "hname",
+        "hmem",
+        "hft",
+        "hmemTopo",
+        "guestCert",
+        "hacyc",
+        "hbound"
+      ]
+    },
+    {
       "id": "arisca_x64v2_native",
       "workstream": "Amd64AsmV2",
       "status": "landed",
@@ -2306,7 +2442,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Closed host-free standalone 45-fn ARiSCA Realization byteSem assembled via Amd64/AsmV2 (292 Intel XED blocks, 0 hbuild, abiClean checked, 704 B stack) with operational ByteSteps accept (20#64 on 2x2 unsigned multiplier) and reject (0#64) Returns witnesses.",
+      "notes": "Closed host-free standalone 45-fn ARiSCA Realization byteSem assembled via Amd64/AsmV2 (292 Intel XED blocks, 0 hbuild, abiClean checked, 688 B stack) with operational ByteSteps accept (20#64 on 2x2 unsigned multiplier) and reject (0#64) Returns witnesses.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [

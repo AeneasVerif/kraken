@@ -408,8 +408,8 @@ theorem pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : L
 
 end CondThreadOptImpl
 
-theorem Func.pathCondOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
-    (Func.pathCondOpt f).Wf := by
+theorem Func.pathCondOptCore_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (Func.pathCondOptCore f).Wf := by
   intro V₁ V₂ L₁ L₂ xs₁ xs₂
   have hwf := hf (PVal V₁) (PVal V₂) L₁ L₂ (freshPVals as xs₁ 0) (freshPVals as xs₂ 0)
   have hrel : CondThreadOptImpl.PRelG (Tup.zip xs₁ xs₂)
@@ -418,9 +418,9 @@ theorem Func.pathCondOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
       (fun _ hp => nomatch hp) xs₁ xs₂ 0
   exact CondThreadOptImpl.pathCondOpt_wf hwf hrel as.length []
 
-theorem Func.pathCondOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+theorem Func.pathCondOptCore_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.pathCondOpt f) xs m Q X := by
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.pathCondOptCore f) xs m Q X := by
   have hwf := hf (PVal Val) Val Cont Cont (freshPVals as xs 0) xs
   have hgood : CondThreadOptImpl.PGoodCtx (CondThreadOptImpl.PEnv.updTup (fun _ => none) 0 xs)
       as.length (Tup.zip (freshPVals as xs 0) xs) := by
@@ -429,10 +429,10 @@ theorem Func.pathCondOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ
   exact CondThreadOptImpl.pathCondOpt_wp hwf (fun _ hp => nomatch hp) as.length _ [] hgood
     CondThreadOptImpl.FactsOk.nil m h
 
-theorem Func.pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym}
+theorem Func.pathCondOptCore_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
-    ((Func.pathCondOpt f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+    ((Func.pathCondOptCore f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits :=
   CondThreadOptImpl.pathCondOpt_callsOk
     (hf (PVal (fun _ => Unit)) (fun _ => Unit) (fun _ => Unit) (fun _ => Unit)

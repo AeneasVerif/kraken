@@ -26,10 +26,15 @@ public import LeanQbe.T.CanonLemmas
 public import LeanQbe.T.CleanCode
 public import LeanQbe.T.CompileGuard
 public import LeanQbe.T.CondThreadOpt
+public import LeanQbe.T.CondThreadOptBase
+public import LeanQbe.T.CondThreadOptCross
 public import LeanQbe.T.CondThreadOptLemmas
 public import LeanQbe.T.CondThreadOptLemmas0
 public import LeanQbe.T.CondThreadOptLemmas1
 public import LeanQbe.T.CondThreadOptLemmas2
+public import LeanQbe.T.CondThreadOptLemmas3
+public import LeanQbe.T.CondThreadOptLemmas4
+public import LeanQbe.T.CondThreadOptLemmas5
 public import LeanQbe.T.Copy
 public import LeanQbe.T.CopyLemmas
 public import LeanQbe.T.Dce

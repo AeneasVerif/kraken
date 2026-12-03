@@ -13,7 +13,7 @@ arbitrary-`Host` theorems; fixed-layout `vibesatClosedHost` for closed/run theor
 `vibesatHostInlMod` (`436` C0 functions = `413` frozen Kissat leaf functions, `18` `XorGaussWasm`
 witness-verifier/commit functions, and `5` `Vibesat.Src.Search` functions, calling `1` external
 Wasm function `vibesat_wasm_xorgauss`) compiles into SysV x86-64 host certificate
-`vibesatX64HostCert` (entry `vibesat_solve_bytes`, stack `1832 B ≤ 2048 B`, guest bound `1048 B`):
+`vibesatX64HostCert` (entry `vibesat_solve_bytes`, stack `1816 B ≤ 2048 B`, guest bound `1048 B`):
 1. `vibesat_x64_entry_bound` & `vibesat_x64_linked{_certScc,}_fnSpec`: Linking `vibesatX64HostCert`
    with ANY validated acyclic freestanding Wasm guest (`vibesat_wasm_xorgauss` stack `≤ 1048 B`)
    satisfies `x64Target.Defined` and `x64Target.FnSpec` for `vibesatHostEnv` on ANY
@@ -156,10 +156,10 @@ public theorem vibesatHostEnv_entry_of_solveBytesSpec {a : Tup Val [i64, i64, i6
 
 end KeyDefinitions
 
-/-- Exact compiled SysV x86-64 stack bound (`1832` B) for `"vibesat_solve_bytes"`. -/
+/-- Exact compiled SysV x86-64 stack bound (`1816` B) for `"vibesat_solve_bytes"`. -/
 public theorem vibesat_x64_entry_bound :
-    vibesatX64HostCert.bound "vibesat_solve_bytes" = 1832 := vibesat_x64_solve_bytes_bound
-/-- `"vibesat_solve_bytes"` fits inside `x64KissatAbi.maxStack` (`1832 ≤ 2048` B). -/
+    vibesatX64HostCert.bound "vibesat_solve_bytes" = 1816 := vibesat_x64_solve_bytes_bound
+/-- `"vibesat_solve_bytes"` fits inside `x64KissatAbi.maxStack` (`1816 ≤ 2048` B). -/
 public theorem vibesat_x64_entry_bound_le :
     vibesatX64HostCert.bound "vibesat_solve_bytes" ≤ x64KissatAbi.maxStack :=
   vibesat_x64_solve_bytes_bound_le
@@ -226,7 +226,7 @@ public theorem vibesat_x64_closed_linked_fnSpec {maxBG : Nat} {cfg : WNormConfig
       (vibesatX64HostCert.bound "vibesat_solve_bytes") 0 :=
   LeanQbe.T.Examples.Vibesat.Link.Amd64.vibesat_x64_closed_linked_fnSpec hdec hsub hacyc hext hexits
     hwf hnm hmem hty hfEntry guestCert hble hsmall hndG hokG hdisj
-/-- End-to-end SysV x86-64 UNSAT soundness + callee-saved/heap framing (`1832` B stack) over any
+/-- End-to-end SysV x86-64 UNSAT soundness + callee-saved/heap framing (`1816` B stack) over any
 disjoint DIMACS buffer, workspace, and validated acyclic Wasm `XorGauss` guest. -/
 public theorem vibesat_x64_solve_bytes_unsat {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module}

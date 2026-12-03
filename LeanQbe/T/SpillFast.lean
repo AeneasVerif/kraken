@@ -40,6 +40,26 @@ def unionFast (a b : List Nat) : List Nat :=
         pre := x :: pre
     pre.reverseAux b
 
+/-- Select a zero-extension or lazy-truncation source variable to elide in `gatherAtFast`,
+returning `(isLazyTrunc, zextSrc?)`. -/
+def gatherZextOrLazyTrunc? (elideZext32 : Bool) (lazyTruncVars isZ32 : Trie Bool)
+    (nv0 : Nat) (defs : List Nat) {ts : List Ty} (op : Op VNat ts) : Bool × Option Nat :=
+  if !elideZext32 then (false, none)
+  else
+    let truncSrc? : Option Nat :=
+      if lazyTruncVars.getD nv0 false then
+        let { sig := _, code, args } := op
+        match code, args with
+        | .trunc m n, (.var x, ()) =>
+          if Nat.ble n 32 && Nat.blt n m && !natMem x defs then some x else none
+        | _, _ => none
+      else none
+    let zextSrc? := match zextVarSrc? op with
+      | some (_, n, x) =>
+        if Nat.ble n 64 && isZ32.getD x false && !natMem x defs then some x else none
+      | none => truncSrc?
+    (truncSrc?.isSome, zextSrc?)
+
 /-! ## 3. Fast `scanSlotPlocBad`, `fitBlockGprs`, and `slotPlocMap` -/
 
 def fitBlockGprsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
@@ -842,6 +862,9 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
       match shareOk? with
       | some (rx, slotOpt') =>
         let destArr := setArr dA nv0 (some (.gpr (fc.gRegArr.getD rx fc.spReg)))
+        let { sig := _, code, args := _ } := op
+        let isTrunc : Bool := match code with | .trunc _ _ => true | _ => false
+        let vA' := if isTrunc then setArr vA ip (some .noFlags) else vA
         let (gSt', df2, gC2) :
             List (Nat × Nat × Nat) × List (Nat × Nat × Nat) × List (Nat × Nat) :=
           match slotOpt' with
@@ -858,7 +881,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
         let vC2 := vC1.filter fun (x, _) => natMem x k.lv
         emitAllocFast fc r0 r1 k { gSt := gSt', gDf := df2 } evAfter sv gC2 vC2
           ⟨destArr, recordPreFast ip (fc.clrAtArr.getD ip false) mvs0 pA,
-            eA, vA, uCs, cin, evA, lA, njt⟩
+            eA, vA', uCs, cin, evA, lA, njt⟩
       | none =>
         let noLoad :=
           if ops.any (isSlot64Arr fc.homeArr) then

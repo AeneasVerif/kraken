@@ -167,9 +167,9 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_bv_solve_bytes : armIsa.Hints := _decH #[
-  "U500000010201010103040506471838000017160601072102010227180806100170010AG23000633132231",
-  "30204302200322003220022200Q231422200222000qWXegXwmWWWW0000XaWWqWWWWeaL0mYWWuWWWbY00l//",
-  "//ynl+d////dYL00040"]
+  "T5000000102010101030405064718380000171606172102010227180806100170010AG2300063313223130",
+  "204302200322003220022200Q231422200222000qWXggXwmWWWW0000XaWWqWWWWeaL0mYWWuWWWbY00l////",
+  "ynl+d////dYL00040"]
 @[expose] def ext_bv_solve_bytes : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
    (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),
