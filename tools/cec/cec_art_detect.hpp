@@ -1306,16 +1306,34 @@ inline bool try_orient_and_verify(
 
   const AigView wview = AigView::from_waig(swept.pre_waig);
 
-  // Order orientations so we prefer the target side whose outer POs (`outer_pairs`)
-  // are strictly downstream of `max_gate` (critical for sound replay when `ol < fR`).
+  auto eval_pol_score = [&](const std::vector<std::pair<uint32_t, uint32_t>>& sp,
+                            int orient) -> size_t {
+    size_t odd = 0u;
+    for (size_t j = 0u; j < w; ++j) {
+      const uint32_t lit = (orient == 0) ? sp[lsb_trim + j].first : sp[lsb_trim + j].second;
+      if ((lit & 1u) != 0u) ++odd;
+    }
+    if (odd == 0u) return 0u;
+    if (odd == w) return 1u;
+    return 2u + std::min(odd, w - odd);
+  };
+  bool has_distinct_outer = (outer_pairs.size() == pairs_in.size());
+  if (has_distinct_outer) {
+    has_distinct_outer = false;
+    for (size_t j = 0u; j < w; ++j) {
+      if (outer_pairs[lsb_trim + j] != pairs_in[lsb_trim + j]) {
+        has_distinct_outer = true;
+        break;
+      }
+    }
+  }
   auto count_bad_outer = [&](int orient, uint32_t max_gate) -> size_t {
-    if (outer_pairs.size() != pairs_in.size()) return 0u;
+    if (!has_distinct_outer) return 0u;
     size_t bad = 0u;
     for (size_t j = 0u; j < w; ++j) {
       const auto [oa, ob] = outer_pairs[lsb_trim + j];
-      const uint32_t o_tgt = (orient == 0) ? oa : ob;
-      const uint32_t o_nd = o_tgt >> 1;
-      if (o_nd > prob.n_pi && o_nd <= max_gate) ++bad;
+      const uint32_t nd = ((orient == 0) ? oa : ob) >> 1;
+      if (nd > prob.n_pi && nd <= max_gate) ++bad;
     }
     return bad;
   };
@@ -1324,66 +1342,96 @@ inline bool try_orient_and_verify(
     const auto [pa, pb] = pairs_in[lsb_trim + j];
     max_gate_est = std::max(max_gate_est, std::max(pa >> 1, pb >> 1));
   }
-  const size_t bad0 = count_bad_outer(0, max_gate_est);
-  const size_t bad1 = count_bad_outer(1, max_gate_est);
-  const int orient_order[2] = {(bad0 <= bad1) ? 0 : 1, (bad0 <= bad1) ? 1 : 0};
+  const size_t ps0 = eval_pol_score(pairs_in, 0), ps1 = eval_pol_score(pairs_in, 1);
+  const bool low_mix0 = (ps0 <= 3u), low_mix1 = (ps1 <= 3u);
+  const size_t bad0 = count_bad_outer(0, max_gate_est), bad1 = count_bad_outer(1, max_gate_est);
+  int first_orient = 0;
+  if (low_mix0 != low_mix1) first_orient = low_mix0 ? 0 : 1;
+  else if (bad0 != bad1) first_orient = (bad0 < bad1) ? 0 : 1;
+  else first_orient = (ps0 <= ps1) ? 0 : 1;
+  const int orient_order[2] = {first_orient, 1 - first_orient};
 
-  for (int oi = 0; oi < 2; ++oi) {
-    const int orient = orient_order[oi];
-    std::vector<uint32_t> targets(w, 0u);
-    std::vector<uint32_t> others(w, 0u);
-    std::vector<uint8_t> pols(w, 0u);
-    std::vector<uint32_t> lhs_w(w, 0u);
-    std::vector<uint32_t> rhs_w(w, 0u);
-    std::unordered_set<uint32_t> seen_targets;
-    seen_targets.reserve(w * 2u);
-
-    bool ok_targets = true;
+  struct OrientPack {
+    std::vector<uint32_t> targets, others, lhs_w, rhs_w, cut_w, cone_w;
+    std::vector<uint8_t> pols;
     uint32_t max_gate = 0u;
+  };
+  auto try_pack = [&](const std::vector<std::pair<uint32_t, uint32_t>>& sp, int orient,
+                      uint64_t deadline_ov, const char* phase, OrientPack& pk,
+                      bool& out_trivial) -> bool {
+    out_trivial = false;
+    pk.targets.assign(w, 0u);
+    pk.others.assign(w, 0u);
+    pk.pols.assign(w, 0u);
+    pk.lhs_w.assign(w, 0u);
+    pk.rhs_w.assign(w, 0u);
+    pk.max_gate = 0u;
+    std::unordered_set<uint32_t> seen;
+    seen.reserve(w * 2u);
     for (size_t j = 0u; j < w; ++j) {
-      const auto [pa, pb] = pairs_in[lsb_trim + j];
+      const auto [pa, pb] = sp[lsb_trim + j];
       const uint32_t tgt_lit = (orient == 0) ? pa : pb;
       const uint32_t oth_lit = (orient == 0) ? pb : pa;
       const uint32_t tgt_nd = tgt_lit >> 1;
-      if (tgt_nd <= prob.n_pi || !seen_targets.insert(tgt_nd).second) {
-        ok_targets = false;
-        break;
-      }
+      if (tgt_nd <= prob.n_pi || !seen.insert(tgt_nd).second) return false;
       const uint8_t p = static_cast<uint8_t>(tgt_lit & 1u);
-      targets[j] = tgt_nd;
-      pols[j] = p;
-      others[j] = oth_lit ^ p;
-      lhs_w[j] = swept.map_orig_lit(tgt_nd << 1);
-      rhs_w[j] = swept.map_orig_lit(others[j]);
-      max_gate = std::max(max_gate, std::max(tgt_nd, others[j] >> 1));
+      pk.targets[j] = tgt_nd;
+      pk.pols[j] = p;
+      pk.others[j] = oth_lit ^ p;
+      pk.lhs_w[j] = swept.map_orig_lit(tgt_nd << 1);
+      pk.rhs_w[j] = swept.map_orig_lit(pk.others[j]);
+      pk.max_gate = std::max(pk.max_gate, std::max(tgt_nd, pk.others[j] >> 1));
     }
-    if (!ok_targets) continue;
-
-    std::vector<uint32_t> cut_nodes_w;
-    std::vector<uint32_t> cone_w;
-    extract_aig_cut_and_cone(wview, lhs_w, rhs_w, cut_nodes_w, cone_w);
-    // Filter out degenerate trivial bundles (`cone == 0` or `cut <= 2`) early so
-    // normal strash/SAT handles them without triggering Pass 2 unthrottled sweeping.
-    if (cone_w.empty() || cut_nodes_w.size() <= 2u) {
+    extract_aig_cut_and_cone(wview, pk.lhs_w, pk.rhs_w, pk.cut_w, pk.cone_w);
+    if (pk.cone_w.empty() || pk.cut_w.size() <= 2u) {
+      out_trivial = true;
       if (cfg.verbose) {
-        std::fprintf(stderr,
-                     "[art] skip trivial tag=%s orient=%d w=%zu cut=%zu cone=%zu\n",
-                     tag.c_str(), orient, w, cut_nodes_w.size(), cone_w.size());
+        std::fprintf(stderr, "[art] skip trivial tag=%s orient=%d w=%zu cut=%zu cone=%zu\n",
+                     tag.c_str(), orient, w, pk.cut_w.size(), pk.cone_w.size());
       }
       return false;
     }
-    const bool ok_ar = verify_with_arisca(wview, lhs_w, rhs_w, cut_nodes_w, cone_w, cfg);
+    const bool ok = verify_with_arisca(wview, pk.lhs_w, pk.rhs_w, pk.cut_w, pk.cone_w, cfg, deadline_ov);
     if (cfg.verbose) {
-      std::fprintf(stderr,
-                   "[art] verify tag=%s orient=%d w=%zu cut=%zu cone=%zu -> %s\n",
-                   tag.c_str(), orient, w, cut_nodes_w.size(), cone_w.size(),
-                   ok_ar ? "OK" : "FAIL");
+      std::fprintf(stderr, "[art] %s tag=%s orient=%d w=%zu cut=%zu cone=%zu -> %s\n",
+                   phase, tag.c_str(), orient, w, pk.cut_w.size(), pk.cone_w.size(),
+                   ok ? "OK" : "FAIL");
     }
-    if (!ok_ar) {
-      // Swapping (lhs, rhs) is algebraically symmetric for Miter; only try the
-      // second orientation if the first failed `ok_targets`.
-      return false;
+    return ok;
+  };
+
+  for (int oi = 0; oi < 2; ++oi) {
+    const int orient = orient_order[oi];
+    OrientPack pk;
+    bool trivial = false;
+    if (!try_pack(pairs_in, orient, 0ULL, "verify", pk, trivial)) {
+      if (trivial) return false;
+      continue;
     }
+    if (count_bad_outer(orient, pk.max_gate) > 0u) {
+      const size_t ops0 = eval_pol_score(outer_pairs, 0), ops1 = eval_pol_score(outer_pairs, 1);
+      const int o_first = ((ops0 <= 3u) != (ops1 <= 3u)) ? ((ops0 <= 3u) ? 0 : 1) : orient;
+      const uint64_t promo_ms =
+          cfg.deadline_explicit ? 0ULL
+                                : std::max<uint64_t>(effective_arisca_deadline_ms(cfg), 10000ULL);
+      bool promoted = false;
+      for (int ooi = 0; ooi < 2; ++ooi) {
+        OrientPack opk;
+        bool o_triv = false;
+        if (try_pack(outer_pairs, (ooi == 0) ? o_first : (1 - o_first), promo_ms, "promote", opk, o_triv)) {
+          pk = std::move(opk);
+          promoted = true;
+          break;
+        }
+      }
+      if (!promoted) continue;
+    }
+    auto& targets = pk.targets;
+    auto& others = pk.others;
+    auto& pols = pk.pols;
+    auto& cut_nodes_w = pk.cut_w;
+    auto& cone_w = pk.cone_w;
+    const uint32_t max_gate = pk.max_gate;
 
     // Recover original core gates strictly downstream of `cut_nodes_w` for Pass 2 freezing.
     std::vector<uint8_t> in_cut_w(wview.len, 0u);
@@ -1611,15 +1659,31 @@ inline bool run_scored_orders(
     pos_in_asc[asc[k].index] = k;
   }
 
-  // Detect multiple distinct minimal-support LSBs (e.g. 2+ independent 32-bit lanes).
+  // Detect multiple distinct minimal-support LSBs (e.g. 2+ independent 32-bit lanes),
+  // gating by structural support/COI so simplified high-COI MSBs are not counted as LSBs.
+  size_t min_struct_supp = SIZE_MAX;
+  uint32_t min_struct_coi = UINT32_MAX;
+  for (size_t k = 0u; k < asc.size(); ++k) {
+    if (!func_supp[k].empty() && !asc[k].supp.empty()) {
+      min_struct_supp = std::min(min_struct_supp, asc[k].supp.size());
+      min_struct_coi = std::min(min_struct_coi, asc[k].coi_gates);
+    }
+  }
+  auto is_structural_lsb = [&](size_t k) -> bool {
+    if (func_supp[k].empty() || asc[k].supp.empty()) return false;
+    if (asc[k].supp.size() >= 16u || asc[k].supp.size() > min_struct_supp * 2u + 4u) {
+      return false;
+    }
+    return asc[k].coi_gates <= std::max<uint32_t>(min_struct_coi * 4u + 64u, 256u);
+  };
   size_t min_nz_func = SIZE_MAX;
   for (size_t k = 0u; k < asc.size(); ++k) {
-    if (!func_supp[k].empty()) min_nz_func = std::min(min_nz_func, func_supp[k].size());
+    if (is_structural_lsb(k)) min_nz_func = std::min(min_nz_func, func_supp[k].size());
   }
   if (asc.size() >= 32u && min_nz_func <= 4u) {
     size_t lsb_cnt = 0u;
     for (size_t k = 0u; k < asc.size(); ++k) {
-      if (func_supp[k].size() == min_nz_func) ++lsb_cnt;
+      if (is_structural_lsb(k) && func_supp[k].size() == min_nz_func) ++lsb_cnt;
     }
     if (lsb_cnt >= 2u) {
       out_multi_lsb = true;
@@ -2014,26 +2078,26 @@ inline bool try_po_bundle_variants(
     if (po_fits_union(idx, pf)) contig.push_back(std::move(pf));
   }
   uint32_t miss_down = 0u;
-  for (uint32_t step = 1u; step <= 32u && min_idx >= step; ++step) {
+  for (uint32_t step = 1u; step <= 64u && min_idx >= step; ++step) {
     const uint32_t idx = min_idx - step;
     if (unres_set.count(idx)) continue;
     PairFeature pf;
     if (po_fits_union(idx, pf) && pf.supp.size() <= min_idx_supp + 2u) {
       contig.push_back(std::move(pf));
       miss_down = 0u;
-    } else if (++miss_down >= 4u) {
+    } else if (++miss_down >= 16u) {
       break;
     }
   }
   uint32_t miss_up = 0u;
-  for (uint32_t step = 1u; step <= 32u && max_idx + step < prob.n_out; ++step) {
+  for (uint32_t step = 1u; step <= 64u && max_idx + step < prob.n_out; ++step) {
     const uint32_t idx = max_idx + step;
     if (unres_set.count(idx)) continue;
     PairFeature pf;
     if (po_fits_union(idx, pf) && pf.supp.size() <= max_idx_supp + 2u) {
       contig.push_back(std::move(pf));
       miss_up = 0u;
-    } else if (++miss_up >= 4u) {
+    } else if (++miss_up >= 16u) {
       break;
     }
   }
@@ -2528,6 +2592,7 @@ inline void peel_outer_muxes(
     return ok;
   };
 
+  std::vector<uint8_t> resolved_after_peel(prob.n_out, 0u);
   for (int round = 0; round < 3; ++round) {
     std::vector<std::pair<uint32_t, uint32_t>> verified_sels;
     std::unordered_set<uint64_t> seen_vsel;
@@ -2549,7 +2614,18 @@ inline void peel_outer_muxes(
     }
     if (verified_sels.empty()) break;
 
-    bool any_peeled = false;
+    struct MatchedMux {
+      uint32_t idx, sl, sr, b0_l, b0_r, b1_l, b1_r;
+      uint8_t spol;
+      bool eq0, eq1;
+    };
+    struct SelVotes {
+      uint32_t b1_arith = 0u;
+      uint32_t b0_arith = 0u;
+    };
+    std::vector<MatchedMux> matches;
+    std::unordered_map<uint64_t, SelVotes> sel_votes;
+
     for (uint32_t idx = 0u; idx < prob.n_out; ++idx) {
       if (fast_resolved[idx]) continue;
       const auto [cur_l, cur_r] = eff_pairs[idx];
@@ -2592,30 +2668,52 @@ inline void peel_outer_muxes(
       const uint32_t b1_r = (spol == 0u) ? d1r : d0r;
       const uint32_t b0_l = d0l;
       const uint32_t b0_r = (spol == 0u) ? d0r : d1r;
-
       const bool eq0 = check_hold_equiv(b0_l, b0_r);
       const bool eq1 = check_hold_equiv(b1_l, b1_r);
-      if (eq0 && eq1) {
-        record_force(sl, sr, spol);
-        record_force(b0_l, b0_r, 0u);
-        record_force(b1_l, b1_r, 0u);
-        fast_resolved[idx] = 1u;
-        any_peeled = true;
-      } else if (eq0) {
-        record_force(sl, sr, spol);
-        record_force(b0_l, b0_r, 0u);
-        eff_pairs[idx] = {b1_l, b1_r};
-        peeled[idx] = 1u;
-        any_peeled = true;
-      } else if (eq1) {
-        record_force(sl, sr, spol);
-        record_force(b1_l, b1_r, 0u);
-        eff_pairs[idx] = {b0_l, b0_r};
-        peeled[idx] = 1u;
-        any_peeled = true;
-      }
+      if (!eq0 && !eq1) continue;
+      const uint64_t sk = (static_cast<uint64_t>(sl >> 1) << 32) | (sr >> 1);
+      if (eq0 && !eq1) ++sel_votes[sk].b1_arith;
+      else if (eq1 && !eq0) ++sel_votes[sk].b0_arith;
+      matches.push_back({idx, sl, sr, b0_l, b0_r, b1_l, b1_r, spol, eq0, eq1});
+    }
+
+    bool any_peeled = false;
+    auto apply_peel = [&](const MatchedMux& m, uint32_t hl, uint32_t hr,
+                          uint32_t al, uint32_t ar, bool res) {
+      record_force(m.sl, m.sr, m.spol);
+      record_force(hl, hr, 0u);
+      eff_pairs[m.idx] = {al, ar};
+      peeled[m.idx] = 1u;
+      if (res) resolved_after_peel[m.idx] = 1u;
+      any_peeled = true;
+    };
+    for (const auto& m : matches) {
+      resolved_after_peel[m.idx] = 0u;
+      if (m.eq0 && m.eq1) {
+        const auto vt = sel_votes[(static_cast<uint64_t>(m.sl >> 1) << 32) | (m.sr >> 1)];
+        int br = (vt.b1_arith > 0u && vt.b0_arith == 0u) ? 1
+               : (vt.b0_arith > 0u && vt.b1_arith == 0u) ? 0 : -1;
+        if (br < 0 && (vt.b1_arith > 0u || vt.b0_arith > 0u)) {
+          const bool l0 = ((m.b0_l >> 1) <= prob.n_pi) && ((m.b0_r >> 1) <= prob.n_pi);
+          const bool l1 = ((m.b1_l >> 1) <= prob.n_pi) && ((m.b1_r >> 1) <= prob.n_pi);
+          br = (l0 != l1) ? (l0 ? 1 : 0) : ((vt.b1_arith >= vt.b0_arith) ? 1 : 0);
+        }
+        if (br == 1) apply_peel(m, m.b0_l, m.b0_r, m.b1_l, m.b1_r, true);
+        else if (br == 0) apply_peel(m, m.b1_l, m.b1_r, m.b0_l, m.b0_r, true);
+        else {
+          record_force(m.sl, m.sr, m.spol);
+          record_force(m.b0_l, m.b0_r, 0u);
+          record_force(m.b1_l, m.b1_r, 0u);
+          fast_resolved[m.idx] = 1u;
+          any_peeled = true;
+        }
+      } else if (m.eq0) apply_peel(m, m.b0_l, m.b0_r, m.b1_l, m.b1_r, false);
+      else if (m.eq1) apply_peel(m, m.b1_l, m.b1_r, m.b0_l, m.b0_r, false);
     }
     if (!any_peeled) break;
+  }
+  for (uint32_t idx = 0u; idx < prob.n_out; ++idx) {
+    if (resolved_after_peel[idx]) fast_resolved[idx] = 1u;
   }
 }
 
@@ -2660,11 +2758,11 @@ inline std::vector<ArtBundleCandidate> detect_art_word_bundles(
   std::vector<uint32_t> swept_roots;
   swept_roots.reserve(prob.n_out * 2u + force_merges.size() * 2u);
   for (uint32_t idx = 0u; idx < prob.n_out; ++idx) {
-    const auto [ol, or_] = prob.outs[idx];
-    const uint64_t bm = stats.bloom64[ol >> 1] | stats.bloom64[or_ >> 1];
+    const auto [el, er] = eff_pairs[idx];
+    const uint64_t bm = stats.bloom64[el >> 1] | stats.bloom64[er >> 1];
     if ((bm & ~unres_bloom) == 0ULL) {
-      swept_roots.push_back(ol);
-      swept_roots.push_back(or_);
+      swept_roots.push_back(prob.outs[idx].first);
+      swept_roots.push_back(prob.outs[idx].second);
     }
   }
   for (const auto& fm : force_merges) {
@@ -2765,7 +2863,7 @@ inline bool build_pass2_art_cut_hint(
   // give Pass 2 slightly more headroom against OS jitter unless explicit small timeout.
   const uint64_t p2_ms = cfg.deadline_explicit
                              ? cfg.arisca_deadline_ms
-                             : std::max<uint64_t>(detail::effective_arisca_deadline_ms(cfg), 4000ULL);
+                             : std::max<uint64_t>(detail::effective_arisca_deadline_ms(cfg), 10000ULL);
   return detail::verify_with_arisca(
       waig_view, out_hint.lhs, out_hint.rhs, out_hint.cut_nodes, out_hint.cone, cfg, p2_ms);
 }

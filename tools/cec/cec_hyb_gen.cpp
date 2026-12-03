@@ -322,7 +322,7 @@ SweepPassOutput run_sweep_pass(
 
   ConeScratch scratch;
   uint32_t cur = prob.n_pi + 1u;
-  uint32_t pass1_unknown_sat = 0u;
+  uint32_t pass_unknown_sat = 0u;
   const bool do_fraig = (cfg.mode == "fraig");
 
   for (uint32_t g = prob.n_pi + 1u; g < orig_len; ++g) {
@@ -389,12 +389,11 @@ SweepPassOutput run_sweep_pass(
         if (cex_mask != 0ULL && t_cex != cex_val(r_w)) {
           continue;
         }
-        const bool fast_pass1_probe =
-            (bundles == nullptr && cfg.art_cut && pass1_unknown_sat >= 8u);
+        const bool fast_probe = (cfg.art_cut && pass_unknown_sat >= 8u);
         const uint64_t eff_merge_budget =
-            fast_pass1_probe ? std::min<uint64_t>(cfg.merge_budget, 250ULL) : cfg.merge_budget;
+            fast_probe ? std::min<uint64_t>(cfg.merge_budget, 250ULL) : cfg.merge_budget;
         auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
-                                    cfg.cut_limit, eff_merge_budget, !fast_pass1_probe);
+                                    cfg.cut_limit, eff_merge_budget, !fast_probe);
         if (res.status == SatStatus::Unsat) {
           if (cur < g + 1u) {
             writer.add_strash(g + 1u);
@@ -417,9 +416,11 @@ SweepPassOutput run_sweep_pass(
             return out;
           }
           record_pi_cex(res.pi_bits);
-        } else if (res.status == SatStatus::Unknown && bundles == nullptr) {
-          ++pass1_unknown_sat;
-          out.unknown_pairs.push_back({g, lit_to_orig(r_w)});
+        } else if (res.status == SatStatus::Unknown) {
+          ++pass_unknown_sat;
+          if (bundles == nullptr) {
+            out.unknown_pairs.push_back({g, lit_to_orig(r_w)});
+          }
         }
       }
       if (!merged && bucket.size() < 16u) {
@@ -465,21 +466,18 @@ SweepPassOutput run_sweep_pass(
   }
 
   if (do_fraig) {
-    // In Pass 1 with `--art-cut`, cap per-output SAT probing to avoid spending
-    // minutes on wide multiplier outputs before ARiSCA bundle detection runs.
+    // With `--art-cut`, cap per-output SAT probing in both Pass 1 and Pass 2
+    // so uncovered/remaining arithmetic outputs do not stall on `out_budget=200K`.
     const uint64_t per_out_budget =
-        (bundles == nullptr && cfg.art_cut)
-            ? std::min<uint64_t>(cfg.out_budget, 2000ULL)
-            : cfg.out_budget;
+        cfg.art_cut ? std::min<uint64_t>(cfg.out_budget, 2000ULL) : cfg.out_budget;
     for (uint32_t idx = 0u; idx < prob.n_out; ++idx) {
       const auto [ol, or_] = prob.outs[idx];
       const uint32_t nl = subst[ol >> 1] ^ (ol & 1u);
       const uint32_t nr = subst[or_ >> 1] ^ (or_ & 1u);
       if (nl == nr) continue;
       auto res = verify_equiv_sat(waig, scratch, nl, nr,
-                                  cfg.cut_limit, per_out_budget,
-                                  !(bundles == nullptr && cfg.art_cut));
-      if (res.status == SatStatus::Unknown && bundles == nullptr && cfg.art_cut) {
+                                  cfg.cut_limit, per_out_budget, !cfg.art_cut);
+      if (res.status == SatStatus::Unknown && cfg.art_cut) {
         std::vector<uint32_t> full_cone;
         bool hit_lim = false;
         scratch.extract(waig, nl, nr, /*stop_shared=*/false, 4096u, full_cone, hit_lim);
@@ -532,7 +530,7 @@ SweepPassOutput run_sweep_pass(
   bool dummy_cut = false;
   scratch.extract(waig, acc, 0u, /*stop_shared=*/false, 0u, out_cone, dummy_cut);
   const uint64_t final_budget =
-      (bundles == nullptr && cfg.art_cut && !out.unresolved_pos.empty())
+      (cfg.art_cut && !out.unresolved_pos.empty())
           ? std::min<uint64_t>(cfg.out_budget, 2000ULL)
           : cfg.out_budget;
   auto final_res = solve_cone_with_core(waig, scratch, out_cone, acc, 0u,
