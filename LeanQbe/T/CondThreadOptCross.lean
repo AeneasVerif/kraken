@@ -353,8 +353,7 @@ def buildCrossPlan {rs : List Ty} (nl : Nat) (facts : List BoolFact)
         let fs := bfs.headD []
         let inD' := inD + ts.length
         let inE' := insertTupEnv inD inE (freshPVals ts (Tup.levels ts outD) outD)
-        let canInl := !(ts.contains .bool) &&
-          checkThreadableHead fs inD' inE' (outD + ts.length) 6 b
+        let canInl := checkThreadableHead fs inD' inE' (outD + ts.length) 6 b
         let (ctxs, inls) := mkCtxs bfs.tail bs'
         (some ⟨ts, b, inD, inE, canInl⟩ :: ctxs, canInl :: inls)
     let (newCtxs, blkInl) := mkCtxs blkFacts bs
