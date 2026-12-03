@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.C0HeadStep
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 public section
 

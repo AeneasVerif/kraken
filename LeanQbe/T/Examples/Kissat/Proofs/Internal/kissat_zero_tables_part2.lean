@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.MemLemmas
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
 

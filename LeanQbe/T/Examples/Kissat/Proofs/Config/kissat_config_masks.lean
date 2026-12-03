@@ -17,7 +17,7 @@ Proves `kissat_config_mask_{default,plain,basic,sat,unsat}_wp` against `maskSpec
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Config
 

@@ -23,7 +23,7 @@ Proves `Func.wp Γ kissat_shrink_lower_literal_body args m Q X` against
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
