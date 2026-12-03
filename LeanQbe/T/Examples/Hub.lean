@@ -179,6 +179,7 @@ public import LeanQbe.T.Examples.Arisca.WasmFull.Spec
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.BignumProg
+public import LeanQbe.T.Examples.Bitblast.Build.ALinkedClosed
 public import LeanQbe.T.Examples.Bitblast.Build.ArtFlat
 public import LeanQbe.T.Examples.Bitblast.Build.BaCommon
 public import LeanQbe.T.Examples.Bitblast.Build.CertElab
@@ -200,12 +201,15 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_lits_mark
 public import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_lits_release
 public import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_mk_and
 public import LeanQbe.T.Examples.Bitblast.Proofs.AriscaFull
+public import LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 public import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.Basic
 public import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.bv_check_miter_root
 public import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.bv_eval_miter_with_retry
 public import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.bv_fill_miter_olit
 public import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.bv_solve_bytes_arisca
+public import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.bv_solve_bytes_arisca_native
+public import LeanQbe.T.Examples.Bitblast.Proofs.BVProgInitBridge
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_node
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_ops_core
@@ -288,6 +292,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Validate.bv_validate
 public import LeanQbe.T.Examples.Bitblast.Proofs.Validate.bv_validate_node
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
+public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.Base
@@ -308,6 +313,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_check_miter_root
 public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_eval_miter_with_retry
 public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_fill_miter_olit
 public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_solve_bytes_arisca
+public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_solve_bytes_arisca_native
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_eval_node
@@ -633,6 +639,8 @@ public import LeanQbe.T.Examples.LratBytesRupLemmas
 public import LeanQbe.T.Examples.LratBytesSpec
 public import LeanQbe.T.Examples.LratTrimProg
 public import LeanQbe.T.Examples.Native.AriscaCheck
+public import LeanQbe.T.Examples.Native.AriscaInterp
+public import LeanQbe.T.Examples.Native.AriscaWasm
 public import LeanQbe.T.Examples.Native.BvSolve
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
