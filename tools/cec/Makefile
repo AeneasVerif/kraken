@@ -6,7 +6,7 @@ BUILD    ?= /tmp/cec_tools_build
 
 all: $(BUILD)/cec_sweep_gen
 
-$(BUILD)/cec_sweep_gen: cec_sweep_gen.cpp cec_wire.hpp cec_cdcl.hpp
+$(BUILD)/cec_sweep_gen: cec_sweep_gen.cpp cec_wire.hpp cec_cdcl.hpp cec_sim_cut.hpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) cec_sweep_gen.cpp -o $@
 

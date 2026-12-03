@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_strash_step
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_check_equiv_sat
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_check_output_sat
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_check_equiv_sim
 public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_cex_pi
 public import LeanQbe.T.Examples.Cec.Src.Driver
 import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
@@ -40,6 +41,7 @@ open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.Header
 open LeanQbe.T.Examples.Cec.Spec.AigStrash
 open LeanQbe.T.Examples.Cec.Spec.ConeSat
+open LeanQbe.T.Examples.Cec.Spec.ConeSim
 open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Bitblast.Ref
@@ -451,6 +453,80 @@ private theorem wp_exec_equiv {Γ : Env}
       fsteps
       ftactic => exact hQ ok s' b' ng m' hex' hinv' hmFull'
 
+private theorem wp_exec_equiv_sim {Γ : Env}
+    (hEqSim : ∀ xs m Q X, cecCheckEquivSimSpec xs m Q X →
+      Γ "cec_check_equiv_sim" [i64, i32, i32, i32, i32, i32] [.bool] xs m Q X)
+    {cxPtr : BitVec 64} {s0 s : CecCtxState} {b : CecBufs} {probBs hintsBs : List UInt8}
+    {orig ng : Aig} {outs : List (UInt32 × UInt32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {Q : Tup Val [.bool] → Mem 64 → Prop}
+    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    (hQ : ∀ (ok : Bool) (s' : CecCtxState) (b' : CecBufs) (ng' : Aig) m',
+      CecExecInv s' b' probBs hintsBs orig ng' outs →
+      s'.work_base = s0.work_base ∧ s'.work_end = s0.work_end ∧
+      s'.prob_ptr = s0.prob_ptr ∧ s'.prob_end = s0.prob_end ∧
+      s'.hints_ptr = s0.hints_ptr ∧ s'.hints_end = s0.hints_end ∧
+      s'.n_ops = s0.n_ops →
+      (cecFullMem s' b' probBs hintsBs ⋆ R) m' → Q (ok, ()) m')
+    (hcx : cxPtr = s.work_base) (hne : ¬ hintsBs.isEmpty)
+    (hinv : s.work_base = s0.work_base ∧ s.work_end = s0.work_end ∧
+      s.prob_ptr = s0.prob_ptr ∧ s.prob_end = s0.prob_end ∧
+      s.hints_ptr = s0.hints_ptr ∧ s.hints_end = s0.hints_end ∧ s.n_ops = s0.n_ops)
+    (hex : CecExecInv s b probBs hintsBs orig ng outs)
+    (hm : (cecFullMem s b probBs hintsBs ⋆ R) m)
+    (target refLit flags nCut nCone : BitVec 32) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [.bool])
+        "cec_check_equiv_sim"
+        (Arg.var cxPtr, Arg.var target, Arg.var refLit, Arg.var flags,
+          Arg.var nCut, Arg.var nCone, ())
+        fun (p : Tup Val [.bool]) => Expr.ret (Arg.var p.fst, ())) m := by
+  have hexC := hex
+  rcases hexC with ⟨⟨hlay, horig, hnew, hht, hsub, hout, hn2l⟩, hsok, hparse, hpend,
+    hhints, houtS, hcexS⟩
+  simp only [hne, Bool.false_eq_true, ↓reduceIte] at hhints
+  have hBufs := cecModelInv_to_coneSatBufsOk hlay
+  apply wp_call_of_spec
+  apply hEqSim
+  simp only [vals, Arg.val]
+  refine ⟨s, b.newW, b.sub, b.n2l, b.l2n, b.cone, b.lits, b.dimBs, hintsBs, orig, ng,
+    array64 s.orig_aig b.origW ⋆
+      bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
+      array (t := i32) s.ht b.ht ⋆ array64 s.out_pairs b.outW ⋆ bytesMem s.prob_ptr probBs ⋆ R,
+    hcx, hnew, hsub, hsok, hn2l, hBufs, hhints, ?_, ?_⟩
+  · unfold cecFullMem at hm
+    rw [cecArenaMem_eq_coneSatMem] at hm
+    framecalc using hm
+  · intro ok s' sub' n2l' l2n' cone' dimBs' m' hs' hSub' hOk' hN2l' hBufs' hStr' hm' _
+    let b' : CecBufs :=
+      { b with sub := sub', n2l := n2l', l2n := l2n', cone := cone', dimBs := dimBs' }
+    have hsEq' : s' = { s with hints_pos := s'.hints_pos, kissat_hdr := s'.kissat_hdr,
+                               kitten_ok := s'.kitten_ok, kitten_max_v := s'.kitten_max_v } := by
+      rw [hs']
+    have hex' := cecExecInv_after_equiv hex hsEq' hSub' hOk' hN2l' hBufs' hStr' hne
+    have hinv' : s'.work_base = s0.work_base ∧ s'.work_end = s0.work_end ∧
+        s'.prob_ptr = s0.prob_ptr ∧ s'.prob_end = s0.prob_end ∧
+        s'.hints_ptr = s0.hints_ptr ∧ s'.hints_end = s0.hints_end ∧
+        s'.n_ops = s0.n_ops := by
+      have h1 := hinv.1; have h2 := hinv.2.1; have h3 := hinv.2.2.1
+      have h4 := hinv.2.2.2.1; have h5 := hinv.2.2.2.2.1
+      have h6 := hinv.2.2.2.2.2.1; have h7 := hinv.2.2.2.2.2.2
+      rw [hs']
+      exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+    have hmFull' : (cecFullMem s' b' probBs hintsBs ⋆ R) m' := by
+      unfold cecFullMem
+      rw [cecArenaMem_eq_coneSatMem]
+      rw [show s'.orig_aig = s.orig_aig by rw [hs'],
+        show s'.subst = s.subst by rw [hs'],
+        show s'.orig_len = s.orig_len by rw [hs'],
+        show s'.ht = s.ht by rw [hs'],
+        show s'.out_pairs = s.out_pairs by rw [hs'],
+        show s'.prob_ptr = s.prob_ptr by rw [hs'],
+        show s'.hints_ptr = s.hints_ptr by rw [hs']]
+      framecalc using hm'
+    sym =>
+      fsteps
+      ftactic => exact hQ ok s' b' ng m' hex' hinv' hmFull'
+
 private theorem wp_exec_output {Γ : Env}
     (hOut : ∀ xs m Q X, cecCheckOutputSatSpec xs m Q X →
       Γ "cec_check_output_sat" [i64, i32] [.bool] xs m Q X)
@@ -704,6 +780,8 @@ public theorem cec_exec_hint_op_wp (Γ : Env)
       Γ "cec_strash_step" [i64, i32] [.bool] xs m Q X)
     (hEq : ∀ xs m Q X, cecCheckEquivSatSpec xs m Q X →
       Γ "cec_check_equiv_sat" [i64, i32, i32, i32, i32] [.bool] xs m Q X)
+    (hEqSim : ∀ xs m Q X, cecCheckEquivSimSpec xs m Q X →
+      Γ "cec_check_equiv_sim" [i64, i32, i32, i32, i32, i32] [.bool] xs m Q X)
     (hOut : ∀ xs m Q X, cecCheckOutputSatSpec xs m Q X →
       Γ "cec_check_output_sat" [i64, i32] [.bool] xs m Q X)
     (hCex : ∀ xs m Q X, cecCheckCexPiSpec xs m Q X →
@@ -841,6 +919,88 @@ public theorem cec_exec_hint_op_wp (Γ : Env)
                                 · ftactic =>
                                     exact wp_exec_equiv hEq hQ hcx6 hne hinv6 hex6 hm6
                                       target refLit flags nCone
+              · ftactic => exact hQ false s2 b ng m2 hex2 hinv2 hm2
+              · ftactic => exact hQ false s2 b ng m2 hex2 hinv2 hm2
+              · ftactic =>
+                  apply wp_hint_u32_exec hHint _ hcx2 hne hex2 hm2
+                  · intro hmF
+                    sym =>
+                      fsteps
+                      ftactic => exact hQ false s2 b ng m2 hex2 hinv2 hmF
+                  intro target s3 m3 hs3 hex3 hm3
+                  have hcx3 : cxPtr = s3.work_base := by rw [← hs3, hcx2]
+                  have hinv3 : s3.work_base = s.work_base ∧ s3.work_end = s.work_end ∧
+                      s3.prob_ptr = s.prob_ptr ∧ s3.prob_end = s.prob_end ∧
+                      s3.hints_ptr = s.hints_ptr ∧ s3.hints_end = s.hints_end ∧
+                      s3.n_ops = s.n_ops := by
+                    rw [← hs3]; exact hinv2
+                  sym =>
+                    fsteps
+                    ftactic =>
+                      apply wp_hint_u32_exec hHint _ hcx3 hne hex3 hm3
+                      · intro hmF
+                        sym =>
+                          fsteps
+                          ftactic => exact hQ false s3 b ng m3 hex3 hinv3 hmF
+                      intro refLit s4 m4 hs4 hex4 hm4
+                      have hcx4 : cxPtr = s4.work_base := by rw [← hs4, hcx3]
+                      have hinv4 : s4.work_base = s.work_base ∧ s4.work_end = s.work_end ∧
+                          s4.prob_ptr = s.prob_ptr ∧ s4.prob_end = s.prob_end ∧
+                          s4.hints_ptr = s.hints_ptr ∧ s4.hints_end = s.hints_end ∧
+                          s4.n_ops = s.n_ops := by
+                        rw [← hs4]; exact hinv3
+                      sym =>
+                        fsteps
+                        ftactic =>
+                          apply wp_hint_u32_exec hHint _ hcx4 hne hex4 hm4
+                          · intro hmF
+                            sym =>
+                              fsteps
+                              ftactic => exact hQ false s4 b ng m4 hex4 hinv4 hmF
+                          intro flags s5 m5 hs5 hex5 hm5
+                          have hcx5 : cxPtr = s5.work_base := by rw [← hs5, hcx4]
+                          have hinv5 : s5.work_base = s.work_base ∧ s5.work_end = s.work_end ∧
+                              s5.prob_ptr = s.prob_ptr ∧ s5.prob_end = s.prob_end ∧
+                              s5.hints_ptr = s.hints_ptr ∧ s5.hints_end = s.hints_end ∧
+                              s5.n_ops = s.n_ops := by
+                            rw [← hs5]; exact hinv4
+                          sym =>
+                            fsteps
+                            ftactic =>
+                              apply wp_hint_u32_exec hHint _ hcx5 hne hex5 hm5
+                              · intro hmF
+                                sym =>
+                                  fsteps
+                                  ftactic => exact hQ false s5 b ng m5 hex5 hinv5 hmF
+                              intro nCut s6 m6 hs6 hex6 hm6
+                              have hcx6 : cxPtr = s6.work_base := by rw [← hs6, hcx5]
+                              have hinv6 : s6.work_base = s.work_base ∧ s6.work_end = s.work_end ∧
+                                  s6.prob_ptr = s.prob_ptr ∧ s6.prob_end = s.prob_end ∧
+                                  s6.hints_ptr = s.hints_ptr ∧ s6.hints_end = s.hints_end ∧
+                                  s6.n_ops = s.n_ops := by
+                                rw [← hs6]; exact hinv5
+                              sym =>
+                                fsteps
+                                ftactic =>
+                                  apply wp_hint_u32_exec hHint _ hcx6 hne hex6 hm6
+                                  · intro hmF
+                                    sym =>
+                                      fsteps
+                                      ftactic => exact hQ false s6 b ng m6 hex6 hinv6 hmF
+                                  intro nCone s7 m7 hs7 hex7 hm7
+                                  have hcx7 : cxPtr = s7.work_base := by rw [← hs7, hcx6]
+                                  have hinv7 :
+                                      s7.work_base = s.work_base ∧ s7.work_end = s.work_end ∧
+                                      s7.prob_ptr = s.prob_ptr ∧ s7.prob_end = s.prob_end ∧
+                                      s7.hints_ptr = s.hints_ptr ∧ s7.hints_end = s.hints_end ∧
+                                      s7.n_ops = s.n_ops := by
+                                    rw [← hs7]; exact hinv6
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic => exact hQ false s7 b ng m7 hex7 hinv7 hm7
+                                    · ftactic =>
+                                        exact wp_exec_equiv_sim hEqSim hQ hcx7 hne hinv7 hex7 hm7
+                                          target refLit flags nCut nCone
               · ftactic => exact hQ false s2 b ng m2 hex2 hinv2 hm2
               · ftactic => exact hQ false s2 b ng m2 hex2 hinv2 hm2
               · ftactic =>

@@ -130,7 +130,7 @@ private theorem hlay_with_out_ok {s : CecCtxState} {b : CecBufs} {v : BitVec 32}
 
 private theorem cec_empty_refute_tail (Γ : Env)
     (hRefute : ∀ xs m Q X, cecConeRefuteSpec xs m Q X →
-      Γ "cec_cone_refute" [i64, i32, i32, i32] [.bool] xs m Q X)
+      Γ "cec_cone_refute" [i64, i32, i32, i32, i64] [.bool] xs m Q X)
     (s0 s2 : CecCtxState) (b3 : CecBufs) (probBs hintsBs : List UInt8)
     (orig ng1 ng2 : Aig) (outs : List (UInt32 × UInt32)) (sub1 : List (BitVec 32))
     (R : Mem 64 → Prop) (acc : BitVec 32) (nCone : BitVec 32) (ml : Mem 64)
@@ -157,8 +157,9 @@ private theorem cec_empty_refute_tail (Γ : Env)
       (ok = true → s'.out_ok = 1#32 ∧ MiterEquiv ⟨orig, outs⟩) →
       (cecFullMem s' b' probBs hintsBs ⋆ R) m' → Q (ok, ()) m') :
     wp Γ Q X
-      (Expr.call "cec_cone_refute" (as := [i64, i32, i32, i32]) (bs := [.bool])
-        (Arg.var s0.work_base, Arg.var acc, Arg.imm 0#32, Arg.var nCone, ()) fun (p, ()) =>
+      (Expr.call "cec_cone_refute" (as := [i64, i32, i32, i32, i64]) (bs := [.bool])
+        (Arg.var s0.work_base, Arg.var acc, Arg.imm 0#32, Arg.var nCone, Arg.imm 16384#64, ())
+        fun (p, ()) =>
         Expr.jnz (Arg.var p)
           (Expr.let_ ⟨OpCode.add i64, (Arg.var s0.work_base, Arg.imm 232#64, ())⟩ fun (p, ()) =>
             Expr.store (t := i32) (Arg.imm 1#32) (Arg.var p) (Expr.ret (Arg.imm true, ())))
@@ -290,7 +291,7 @@ private theorem cec_empty_refute_tail (Γ : Env)
 
 private theorem cec_empty_cone_step (Γ : Env)
     (hRefute : ∀ xs m Q X, cecConeRefuteSpec xs m Q X →
-      Γ "cec_cone_refute" [i64, i32, i32, i32] [.bool] xs m Q X)
+      Γ "cec_cone_refute" [i64, i32, i32, i32, i64] [.bool] xs m Q X)
     (s0 s2 : CecCtxState) (b2 : CecBufs) (probBs hintsBs : List UInt8)
     (orig ng1 ng2 : Aig) (outs : List (UInt32 × UInt32)) (sub1 : List (BitVec 32))
     (R : Mem 64 → Prop) (acc : BitVec 32) (m2 : Mem 64)
@@ -336,8 +337,9 @@ private theorem cec_empty_cone_step (Γ : Env)
               Expr.store (Arg.var p_11.fst) (Arg.var p.fst)
                 (Expr.let_ ⟨OpCode.add i32, (Arg.var p_7, Arg.imm 1#32, ())⟩ fun p =>
                   Expr.jump J (Arg.var p.fst, ())))
-            (Expr.call "cec_cone_refute" (as := [i64, i32, i32, i32]) (bs := [.bool])
-              (Arg.var s0.work_base, Arg.var acc, Arg.imm 0#32, Arg.var p_6.fst, ()) fun (p, ()) =>
+            (Expr.call "cec_cone_refute" (as := [i64, i32, i32, i32, i64]) (bs := [.bool])
+              (Arg.var s0.work_base, Arg.var acc, Arg.imm 0#32, Arg.var p_6.fst,
+                Arg.imm 16384#64, ()) fun (p, ()) =>
               Expr.jnz (Arg.var p)
                 (Expr.let_ ⟨OpCode.add i64, (Arg.var s0.work_base, Arg.imm 232#64, ())⟩
                     fun (p, ()) =>
@@ -445,7 +447,7 @@ public theorem cec_check_empty_hints_wp (Γ : Env)
     (hFold : ∀ xs m Q X, cecFoldMiterXorSpec xs m Q X →
       Γ "cec_fold_miter_xor" [i64] [i32] xs m Q X)
     (hRefute : ∀ xs m Q X, cecConeRefuteSpec xs m Q X →
-      Γ "cec_cone_refute" [i64, i32, i32, i32] [.bool] xs m Q X) :
+      Γ "cec_cone_refute" [i64, i32, i32, i32, i64] [.bool] xs m Q X) :
     ∀ xs m Q X, cecCheckEmptyHintsSpec xs m Q X →
       Func.wp Γ cec_check_empty_hints_body xs m Q X := by
   rintro ⟨cxPtr, ⟨⟩⟩ m Q X

@@ -904,7 +904,7 @@ public theorem cec_check_equiv_art_cut_wp (Γ : Env)
           have hneedLe :
               32 + 16 * w.toNat + ((w.toNat + 1) / 2) * 8 +
                 8 * (1 + nCut.toNat + nCone.toNat) ≤ s.dimacs_cap.toNat := by
-            have hcapBd : s.new_cap.toNat ≤ 67371008 := by
+            have hcapBd : s.new_cap.toNat ≤ 71303168 := by
               unfold cecMaxNodesNat cecMaxOutNat at hnewCapBd; omega
             have hneedRaw : ¬ s3.dimacs_cap.toNat <
                 ((32 : BitVec 64).toNat + (16 : BitVec 64).toNat * w.toNat +

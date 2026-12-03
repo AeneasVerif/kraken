@@ -41,14 +41,14 @@ open LeanQbe.T
   , ⟨"cec_init_kitten", [i64], [.bool], cecInitKittenSpec, true⟩
   , ⟨"cec_fill_gate_lits", [i64, i64, i32, i64], [], cecFillGateLitsSpec, true⟩
   , ⟨"cec_cone_refute_kitten",
-      [i64, i32, i32, i32, i32], [.bool], cecConeRefuteKittenSpec, true⟩
+      [i64, i32, i32, i32, i32, i64], [.bool], cecConeRefuteKittenSpec, true⟩
   , ⟨"cec_cone_dimacs_bytes",
       [i64, i32, i32, i32, i32], [i64], cecConeDimacsBytesSpec, true⟩
   , ⟨"cec_write_cone_dimacs",
       [i64, i32, i32, i32, i32], [i64], cecWriteConeDimacsSpec, true⟩
   , ⟨"cec_cone_refute_kissat",
       [i64, i32, i32, i32, i32], [.bool], cecConeRefuteKissatSpec, true⟩
-  , ⟨"cec_cone_refute", [i64, i32, i32, i32], [.bool], cecConeRefuteSpec, true⟩
+  , ⟨"cec_cone_refute", [i64, i32, i32, i32, i64], [.bool], cecConeRefuteSpec, true⟩
   , ⟨"cec_check_equiv_sat",
       [i64, i32, i32, i32, i32], [.bool], cecCheckEquivSatSpec, true⟩
   , ⟨"cec_fold_miter_xor", [i64], [i32], cecFoldMiterXorSpec, true⟩

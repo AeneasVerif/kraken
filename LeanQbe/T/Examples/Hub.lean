@@ -402,6 +402,7 @@ public import LeanQbe.T.Examples.Cec.LinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 public import LeanQbe.T.Examples.Cec.Model.CutArt
+public import LeanQbe.T.Examples.Cec.Model.CutSim
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.NvSlabWp
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash
@@ -444,6 +445,12 @@ public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_fold_miter_xor
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_init_kitten
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_map_local
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_write_cone_dimacs
+public import LeanQbe.T.Examples.Cec.Proofs.ConeSim
+public import LeanQbe.T.Examples.Cec.Proofs.ConeSim.Basic
+public import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_check_equiv_sim
+public import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_chunk
+public import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_cut_word
+public import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_map_cut_cone
 public import LeanQbe.T.Examples.Cec.Proofs.Driver
 public import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
 public import LeanQbe.T.Examples.Cec.Proofs.Driver.ParseProblemHelpers
@@ -507,6 +514,12 @@ public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_fold_miter_xor
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_init_kitten
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_map_local
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_write_cone_dimacs
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim.Base
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_check_equiv_sim
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_sim_chunk
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_sim_cut_word
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_sim_map_cut_cone
 public import LeanQbe.T.Examples.Cec.Spec.Core
 public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.Spec.Driver.Base
@@ -534,6 +547,7 @@ public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
 public import LeanQbe.T.Examples.Cec.Src.AigStrash
 public import LeanQbe.T.Examples.Cec.Src.ArtBridge
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
+public import LeanQbe.T.Examples.Cec.Src.ConeSim
 public import LeanQbe.T.Examples.Cec.Src.Driver
 public import LeanQbe.T.Examples.Cec.Src.Header
 public import LeanQbe.T.Examples.Cec.Src.HeaderElab

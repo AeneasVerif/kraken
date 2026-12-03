@@ -468,8 +468,9 @@ private theorem check_output_post_readCone_wp (Γ : Env)
       (ok = false → s'.out_ok = s0.out_ok) →
       Q (ok, ()) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "cec_cone_refute"
-        (Arg.var s0.work_base, Arg.var acc, Arg.imm (t := i32) 0, Arg.var nCone, ())
+      (Expr.call (as := [i64, i32, i32, i32, i64]) (bs := [Ty.bool]) "cec_cone_refute"
+        (Arg.var s0.work_base, Arg.var acc, Arg.imm (t := i32) 0, Arg.var nCone,
+          Arg.imm (t := i64) 16384, ())
         fun p_11 =>
           Expr.jnz (Arg.var (t := Ty.bool) p_11.1)
             (Expr.let_
@@ -659,8 +660,9 @@ private theorem check_output_post_fold_wp (Γ : Env)
           (Expr.call (as := [i64, i32]) (bs := [Ty.bool]) "cec_read_cone"
             (Arg.var s0.work_base, Arg.var nCone, ()) fun p_10 =>
             Expr.jnz (Arg.var (t := Ty.bool) p_10.1)
-              (Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "cec_cone_refute"
-                (Arg.var s0.work_base, Arg.var acc, Arg.imm (t := i32) 0, Arg.var nCone, ())
+              (Expr.call (as := [i64, i32, i32, i32, i64]) (bs := [Ty.bool]) "cec_cone_refute"
+                (Arg.var s0.work_base, Arg.var acc, Arg.imm (t := i32) 0, Arg.var nCone,
+                  Arg.imm (t := i64) 16384, ())
                 fun p_11 =>
                   Expr.jnz (Arg.var (t := Ty.bool) p_11.1)
                     (Expr.let_

@@ -172,7 +172,7 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
   rcases hOrigInv with ⟨hwf, hnPi, hOrigLen, hOrigBd, hOrigWLen, hOrigGates⟩
   rcases hOutInv with ⟨hOutGe, hOutLe, hOutsLen, hOutWLen, hOutPairs⟩
   have hcm : cecMaxNodesNat = 0x04000000 := rfl
-  have hco : cecMaxOutNat = 65536 := rfl
+  have hco : cecMaxOutNat = 1048576 := rfl
   have hol32 : s.orig_len.toNat < 2 ^ 32 := s.orig_len.isLt
   have hnpiLt : orig.A + 1 ≤ s.orig_len.toNat := by omega
   have hl2nPos : 0 < l2n.length := by omega

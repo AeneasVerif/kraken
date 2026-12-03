@@ -334,7 +334,7 @@ private theorem wp_kittenSolveStep {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hSolve : Γ.Has "kitten_solve" kittenSolveSpec)
     (cxPtr kh subWork : BitVec 64) (subAvail maxV : Nat)
     (s : CecCtxState) (newW : List (BitVec 64)) (n2l l2n cone xs : List (BitVec 32))
-    (lhs rhs : UInt32) (nCone nv : Nat)
+    (lhs rhs : UInt32) (nCone nv : Nat) (tickLim : BitVec 64)
     (hinv : ConeAssignedInv s newW n2l l2n cone lhs rhs nCone nv)
     (hnv_bd : nv < 0x80000000)
     (h : FullHdr) (ext : List (BitVec 64)) (gu scr : List (BitVec 32))
@@ -363,7 +363,7 @@ private theorem wp_kittenSolveStep {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       Q (ok, ()) m') :
     wp Γ Q X
       (Expr.call (as := [i64, i64]) (bs := [i64]) "kitten_solve"
-        (Arg.var kh, Arg.imm (t := i64) 16384, ())
+        (Arg.var kh, Arg.var tickLim, ())
         (fun r => Expr.let_
           { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
             args := (Arg.var r.1, Arg.imm (t := i64) 20, ()) }
@@ -403,6 +403,23 @@ private theorem wp_kittenSolveStep {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   intro hbeq
   have hr20 : r0 = 20#64 := eq_of_beq hbeq
   exact coneKittenPred_unsat hinv hnv_bd hinv.2.2.1 (hno hr20)
+
+private theorem wp_initFuelHdr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (kh : BitVec 64) (h : FullHdr) (R_tail : Mem 64 → Prop) (m : Mem 64)
+    (hm_ctx : (Eq (h.At kh) ⋆ R_tail) m)
+    (k : Expr Val Cont rs)
+    (hk : ∀ (h1 : FullHdr) m', h1 = h.set_fuel 1000000#64 →
+      (Eq (h1.At kh) ⋆ R_tail) m' → wp Γ Q X k m') :
+    wp Γ Q X
+      (Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var kh, Arg.imm (t := i64) 168, ()) }
+        fun p_fuel =>
+          Expr.store (t := i64) (Arg.imm (t := i64) 1000000) (Arg.var p_fuel.1) k) m := by
+  sym =>
+    fsteps
+    tactic =>
+      exact hk (h.set_fuel 1000000#64) _ rfl (by assumption)
 
 private theorem wp_initGlueUsedHwm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (kh : BitVec 64) (h : FullHdr)
@@ -710,7 +727,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
     (cxPtr kh subWork : BitVec 64) (subAvail maxV : Nat) (s : CecCtxState)
     (newW : List (BitVec 64)) (n2l l2n cone lits_l : List (BitVec 32))
     (h : FullHdr) (ext : List (BitVec 64)) (gu_l scr_l : List (BitVec 32))
-    (lhs rhs nCone nv : BitVec 32) (R : Mem 64 → Prop) (ml : Mem 64)
+    (lhs rhs nCone nv : BitVec 32) (tickLim : BitVec 64) (R : Mem 64 → Prop) (ml : Mem 64)
     (hinv : ConeAssignedInv s newW n2l l2n cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs)
       nCone.toNat nv.toNat)
     (hnv_bd : nv.toNat < 0x80000000)
@@ -776,7 +793,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
           (Arg.var kh, Arg.var s.lits_buf, Arg.imm (t := i32) 1, ()) fun p =>
           Expr.jnz (Arg.var p.1)
             (Expr.call (as := [i64, i64]) (bs := [i64]) "kitten_solve"
-              (Arg.var kh, Arg.imm (t := i64) 16384, ()) fun p =>
+              (Arg.var kh, Arg.var tickLim, ()) fun p =>
               Expr.let_
                 { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
                   args := (Arg.var p.1, Arg.imm (t := i64) 20, ()) } fun p =>
@@ -857,7 +874,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
               (Arg.var kh, Arg.var s.lits_buf, Arg.imm (t := i32) 2, ()) fun p =>
               Expr.jnz (Arg.var p.1)
                 (Expr.call (as := [i64, i64]) (bs := [i64]) "kitten_solve"
-                  (Arg.var kh, Arg.imm (t := i64) 16384, ()) fun p =>
+                  (Arg.var kh, Arg.var tickLim, ()) fun p =>
                   Expr.let_
                     { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
                       args := (Arg.var p.1, Arg.imm (t := i64) 20, ()) } fun p =>
@@ -933,7 +950,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
         · apply C0HeadStep.head_wp_jnz rfl
           · intro _
             exact wp_kittenSolveStep hSolve cxPtr kh subWork subAvail maxV s newW n2l l2n cone
-              lits_u (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat nv.toNat
+              lits_u (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat nv.toNat tickLim
               hinv_copy hnv_bd h ext gu_u scr_u R m_u' hmin hhp hbound hext hs_sw hs_av hs_kok
               hs_kh hs_mv hlits_u_len hLive_u hm_u' hQ
           · intro h0; exact False.elim (Bool.false_ne_true h0.symm)
@@ -1062,8 +1079,8 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
                       · intro _
                         exact wp_kittenSolveStep hSolve cxPtr kh subWork subAvail maxV s newW n2l
                           l2n cone lits_r2 (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
-                          nv.toNat hinv_copy hnv_bd h ext gu_r2 scr_r2 R m_r2' hmin hhp hbound hext
-                          hs_sw hs_av hs_kok hs_kh hs_mv hlits_r2_len hLive_r2 hm_r2' hQ
+                          nv.toNat tickLim hinv_copy hnv_bd h ext gu_r2 scr_r2 R m_r2' hmin hhp
+                          hbound hext hs_sw hs_av hs_kok hs_kh hs_mv hlits_r2_len hLive_r2 hm_r2' hQ
                       · intro h0; exact False.elim (Bool.false_ne_true h0.symm)
                     · apply C0HeadStep.head_wp_jnz rfl
                       · intro h0; exact absurd h0 Bool.false_ne_true
@@ -1089,7 +1106,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
     (hSolve : Γ.Has "kitten_solve" kittenSolveSpec) :
     ∀ xs m Q X, cecConeRefuteKittenSpec xs m Q X →
       Func.wp Γ cec_cone_refute_kitten_body xs m Q X := by
-  rintro ⟨cxPtr, lhs, rhs, nCone, nv, ⟨⟩⟩ m Q X
+  rintro ⟨cxPtr, lhs, rhs, nCone, nv, tickLim, ⟨⟩⟩ m Q X
     ⟨s, newW, n2l, l2n, cone, lits, R, hinv, hlits_len, hm, hQ⟩
   let R_guard : Mem 64 → Prop :=
     array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
@@ -1132,47 +1149,70 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
         obtain ⟨h, ext, gu, scr, hmin, hhp, hbound, hext, hkhdr, hgu_len, hscr_len, hm_work⟩ :=
           cecKittenMem_split_work hm_sub
         let kh := s.kissat_hdr
-        have h_hdr_slice : bytes kh h.toBytes =
-            (bytes (kh + 432#64) (Int.toBytes 8 h.glue_used.toInt) ⋆
-              (bytes kh (h.toBytes.take 432) ⋆ bytes (kh + 440#64) (h.toBytes.drop 440))) := by
-          have hs := FC.bytes_slice kh h.toBytes 432 8
-            (by rw [h.toBytes_length]; omega) (by rw [h.toBytes_length]; omega)
-          rw [h.slice_glue_used] at hs
+        let R_fuel_tail : Mem 64 → Prop :=
+          kittenWorkMem h kh (subAvail - 2304) gu scr ⋆
+          (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆
+            array64 s.sub_work ext ⋆ R)
+        have hm_fuel : (Eq (h.At kh) ⋆ R_fuel_tail) m := by
+          dsimp only [R_fuel_tail]
+          have hm1 := repack_work_to_hdr (array64 s.sub_work ext) (Eq (h.At kh)) _
+            (coneMapMem cxPtr s newW n2l l2n cone) (array (t := i32) s.lits_buf lits) R m hm_work
+          exact sep_cast hm1 (by ac_rfl)
+        refine wp_initFuelHdr kh h R_fuel_tail m hm_fuel _ ?_
+        intro h1 mf hh1_eq hmf
+        have h1_set : h1 = { h with fuel := 1000000#64 } := by rw [hh1_eq]; cases h; rfl
+        have hkhdr1 : KittenHdrOk h1 kh (subAvail - 2304) s.kitten_max_v.toNat :=
+          h1_set ▸ kittenHdrOk_with_fuel hkhdr 1000000#64
+        have hscr_len1 : scr.length = h1.scratch_cap.toNat := by rw [h1_set]; exact hscr_len
+        have hkw_eq : kittenWorkMem h1 kh (subAvail - 2304) gu scr =
+            kittenWorkMem h kh (subAvail - 2304) gu scr := by
+          rw [h1_set]; rfl
+        have hmf_work : (Eq (h1.At kh) ⋆ kittenWorkMem h1 kh (subAvail - 2304) gu scr ⋆
+            (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆
+              array64 s.sub_work ext ⋆ R)) mf := by
+          dsimp only [R_fuel_tail] at hmf
+          rw [← hkw_eq] at hmf
+          exact sep_cast hmf (by ac_rfl)
+        have h_hdr_slice : bytes kh h1.toBytes =
+            (bytes (kh + 432#64) (Int.toBytes 8 h1.glue_used.toInt) ⋆
+              (bytes kh (h1.toBytes.take 432) ⋆ bytes (kh + 440#64) (h1.toBytes.drop 440))) := by
+          have hs := FC.bytes_slice kh h1.toBytes 432 8
+            (by rw [h1.toBytes_length]; omega) (by rw [h1.toBytes_length]; omega)
+          rw [h1.slice_glue_used] at hs
           exact hs
         let R_kh_hdr_rest : Mem 64 → Prop :=
-          bytes kh (h.toBytes.take 432) ⋆ bytes (kh + 440#64) (h.toBytes.drop 440)
+          bytes kh (h1.toBytes.take 432) ⋆ bytes (kh + 440#64) (h1.toBytes.drop 440)
         let R_work_rest : Mem 64 → Prop :=
-          region (kh + 1152#64) (h.glue_used.toNat - (kh.toNat + 1152)) ⋆
-          region (h.glue_used + 256#64) (h.scratch_buf.toNat - (h.glue_used.toNat + 256)) ⋆
-          array (t := i32) h.scratch_buf scr ⋆
-          region (h.scratch_buf + BitVec.ofNat 64 (4 * h.scratch_cap.toNat))
-            ((kh.toNat + (subAvail - 2304)) - (h.scratch_buf.toNat + 4 * h.scratch_cap.toNat))
+          region (kh + 1152#64) (h1.glue_used.toNat - (kh.toNat + 1152)) ⋆
+          region (h1.glue_used + 256#64) (h1.scratch_buf.toNat - (h1.glue_used.toNat + 256)) ⋆
+          array (t := i32) h1.scratch_buf scr ⋆
+          region (h1.scratch_buf + BitVec.ofNat 64 (4 * h1.scratch_cap.toNat))
+            ((kh.toNat + (subAvail - 2304)) - (h1.scratch_buf.toNat + 4 * h1.scratch_cap.toNat))
         let R_kh_tail : Mem 64 → Prop :=
           R_kh_hdr_rest ⋆ R_work_rest ⋆
           (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆
             array64 s.sub_work ext ⋆ R)
-        have hm_gu : (bytes (kh + 432#64) (Int.toBytes 8 h.glue_used.toInt) ⋆
-            array (t := i32) h.glue_used gu ⋆ R_kh_tail) m := by
+        have hm_gu : (bytes (kh + 432#64) (Int.toBytes 8 h1.glue_used.toInt) ⋆
+            array (t := i32) h1.glue_used gu ⋆ R_kh_tail) mf := by
           dsimp only [R_kh_tail, R_work_rest]
-          have hm1 : (Eq (h.toBytes.At kh) ⋆
-              kittenWorkMem h kh (subAvail - 2304) gu scr ⋆
+          have hm1 : (Eq (h1.toBytes.At kh) ⋆
+              kittenWorkMem h1 kh (subAvail - 2304) gu scr ⋆
               (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆
-                array64 s.sub_work ext ⋆ R)) m :=
-            repack_work_to_hdr (array64 s.sub_work ext) (Eq (h.At kh)) _ _ _ R m hm_work
+                array64 s.sub_work ext ⋆ R)) mf := hmf_work
           rw [FC.eq_At_eq_bytes, h_hdr_slice] at hm1
-          change ((bytes (kh + 432#64) (Int.toBytes 8 h.glue_used.toInt) ⋆ R_kh_hdr_rest) ⋆
-              kittenWorkMem h kh (subAvail - 2304) gu scr ⋆
+          change ((bytes (kh + 432#64) (Int.toBytes 8 h1.glue_used.toInt) ⋆ R_kh_hdr_rest) ⋆
+              kittenWorkMem h1 kh (subAvail - 2304) gu scr ⋆
               (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆
-                array64 s.sub_work ext ⋆ R)) m at hm1
+                array64 s.sub_work ext ⋆ R)) mf at hm1
           unfold kittenWorkMem at hm1
-          exact repack_hdr_gu_in _ R_kh_hdr_rest _ _ _ _ _ _ m hm1
-        clear hm_sub hm_work
-        refine wp_initGlueUsedHwm kh h gu R_kh_tail m hgu_len hm_gu _ ?_
+          exact repack_hdr_gu_in _ R_kh_hdr_rest _ _ _ _ _ _ mf hm1
+        clear hm_sub hm_work hm_fuel hmf_work R_fuel_tail hmf
+        refine wp_initGlueUsedHwm kh h1 gu R_kh_tail mf hgu_len hm_gu _ ?_
         intro m0 hm0
         let gu0 := gu.set 33 0xFFFFFFFF#32
         have hgu0_len : gu0.length = 64 := by simp [gu0, hgu_len]
         have hgu0_33 : gu0[33]? = some 0xFFFFFFFF#32 := by simp [gu0, hgu_len]
-        have hm0_kit : (Eq (h.At kh) ⋆ kittenWorkMem h kh (subAvail - 2304) gu0 scr ⋆
+        have hm0_kit : (Eq (h1.At kh) ⋆ kittenWorkMem h1 kh (subAvail - 2304) gu0 scr ⋆
             (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆
               array64 s.sub_work ext ⋆ R)) m0 := by
           dsimp only [R_kh_tail, R_work_rest] at hm0
@@ -1184,23 +1224,23 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
         clear hm0 hm_gu R_kh_tail R_kh_hdr_rest R_work_rest
         c0_call hInit
         dsimp only [vals, Arg.val]
-        refine ⟨h, subAvail - 2304, s.kitten_max_v.toNat, gu0, scr, _, hkhdr, hnv_le_max,
-          hgu0_len, hscr_len, kittenHwmClean_of_ff hgu0_33, hm0_kit, ?_⟩
+        refine ⟨h1, subAvail - 2304, s.kitten_max_v.toNat, gu0, scr, _, hkhdr1, hnv_le_max,
+          hgu0_len, hscr_len1, kittenHwmClean_of_ff hgu0_33, hm0_kit, ?_⟩
         intro gu1 scr1 m1 hLive_all hm1
         let P := coneKittenPred newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs)
           nCone.toNat
-        have hLive1 : KittenLive P h kh (subAvail - 2304) s.kitten_max_v.toNat nv.toNat gu1 scr1 :=
+        have hLive1 : KittenLive P h1 kh (subAvail - 2304) s.kitten_max_v.toNat nv.toNat gu1 scr1 :=
           hLive_all P
         let R_ptrs : Mem 64 → Prop :=
           array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
           array (t := i32) s.local_to_node l2n ⋆ array (t := i32) s.cone_buf cone ⋆
           array (t := i32) s.lits_buf lits ⋆ array64 s.sub_work ext ⋆
-          Eq (h.At kh) ⋆ kittenWorkMem h kh (subAvail - 2304) gu1 scr1 ⋆ R
+          Eq (h1.At kh) ⋆ kittenWorkMem h1 kh (subAvail - 2304) gu1 scr1 ⋆ R
         have hm1_ptrs : (Eq ((toCecCtx s).At cxPtr) ⋆ R_ptrs) m1 := by
           dsimp only [R_ptrs]
           unfold coneMapMem at hm1
           rw [cecCtxMem_eq_At] at hm1
-          exact repack_ptrs_in (Eq ((toCecCtx s).At cxPtr)) _ _ _ _ _ _ (Eq (h.At kh)) _ R m1 hm1
+          exact repack_ptrs_in (Eq ((toCecCtx s).At cxPtr)) _ _ _ _ _ _ (Eq (h1.At kh)) _ R m1 hm1
         clear hm1 hm0_kit
         sym =>
           fsteps_nogrp
@@ -1210,10 +1250,10 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                 ∃ gu_l scr_l lits_l,
                   i.toNat ≤ nCone.toNat ∧
                   lits_l.length = 4 ∧
-                  KittenLive P h kh (subAvail - 2304) s.kitten_max_v.toNat nv.toNat gu_l scr_l ∧
+                  KittenLive P h1 kh (subAvail - 2304) s.kitten_max_v.toNat nv.toNat gu_l scr_l ∧
                   (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits_l ⋆
-                    array64 s.sub_work ext ⋆ Eq (h.At kh) ⋆
-                    kittenWorkMem h kh (subAvail - 2304) gu_l scr_l ⋆ R) ml)
+                    array64 s.sub_work ext ⋆ Eq (h1.At kh) ⋆
+                    kittenWorkMem h1 kh (subAvail - 2304) gu_l scr_l ⋆ R) ml)
               (fun (i, ()) _ => nCone.toNat - i.toNat)
               (fun J hJ => by
                 sym =>
@@ -1223,7 +1263,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                     dsimp only [R_ptrs] at hm1_ptrs
                     unfold coneMapMem
                     rw [cecCtxMem_eq_At]
-                    exact repack_ptrs_out (Eq ((toCecCtx s).At cxPtr)) _ _ _ _ _ _ (Eq (h.At kh)) _
+                    exact repack_ptrs_out (Eq ((toCecCtx s).At cxPtr)) _ _ _ _ _ _ (Eq (h1.At kh)) _
                       R m1 hm1_ptrs)
               (fun J (i, ()) ml ⟨gu_l, scr_l, lits_l, hi_le, hlits_l_len, hLive_l, hml⟩ ih => by
                 sym =>
@@ -1295,16 +1335,16 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                       let R_fill : Mem 64 → Prop :=
                         cecCtxMem cxPtr s ⋆ array (t := i32) s.local_to_node l2n ⋆
                         array (t := i32) s.cone_buf cone ⋆ array64 s.sub_work ext ⋆
-                        Eq (h.At kh) ⋆ kittenWorkMem h kh (subAvail - 2304) gu_l scr_l ⋆ R
+                        Eq (h1.At kh) ⋆ kittenWorkMem h1 kh (subAvail - 2304) gu_l scr_l ⋆ R
                       have hml_arr : (array (t := i32) s.cone_buf cone ⋆
                           (cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆
                             array (t := i32) s.node_to_local n2l ⋆
                             array (t := i32) s.local_to_node l2n ⋆
                             array (t := i32) s.lits_buf lits_l ⋆ array64 s.sub_work ext ⋆
-                            Eq (h.At kh) ⋆ kittenWorkMem h kh (subAvail - 2304) gu_l scr_l ⋆
+                            Eq (h1.At kh) ⋆ kittenWorkMem h1 kh (subAvail - 2304) gu_l scr_l ⋆
                             R)) ml := by
                         unfold coneMapMem at hml
-                        exact repack_cone_head (cecCtxMem cxPtr s) _ _ _ _ _ _ (Eq (h.At kh)) _
+                        exact repack_cone_head (cecCtxMem cxPtr s) _ _ _ _ _ _ (Eq (h1.At kh)) _
                           R ml hml
                       sym =>
                         fsteps
@@ -1315,7 +1355,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                               array (t := i32) s.node_to_local n2l ⋆
                               array (t := i32) s.lits_buf lits_l ⋆ R_fill) ml := by
                             dsimp only [R_fill]
-                            exact repack_to_fill (cecCtxMem cxPtr s) _ _ _ _ _ _ (Eq (h.At kh)) _
+                            exact repack_to_fill (cecCtxMem cxPtr s) _ _ _ _ _ _ (Eq (h1.At kh)) _
                               R ml hml_arr
                           refine ⟨newW, n2l, lits_l, R_fill, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
                             hlits_l_len, hfill_pre, ?_⟩
@@ -1329,18 +1369,18 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                           intro m_f oLoc_ aLoc_ bLoc_ lits'_ hm_f
                           have hm_f_map : (coneMapMem cxPtr s newW n2l l2n cone ⋆
                               array (t := i32) s.lits_buf lits_f ⋆ array64 s.sub_work ext ⋆
-                              Eq (h.At kh) ⋆ kittenWorkMem h kh (subAvail - 2304) gu_l scr_l ⋆
+                              Eq (h1.At kh) ⋆ kittenWorkMem h1 kh (subAvail - 2304) gu_l scr_l ⋆
                               R) m_f := by
                             dsimp only [lits'_, oLoc_, aLoc_, bLoc_] at hm_f
                             rw [hcone_get', hl0_eq, hl1_eq, ho_eq, ha_eq, hb_eq] at hm_f
                             unfold coneMapMem
                             exact repack_fill_to_map (cecCtxMem cxPtr s) _ _ _ _ _ _
-                              (Eq (h.At kh)) _ R m_f hm_f
+                              (Eq (h1.At kh)) _ R m_f hm_f
                           let R_lits_f : Mem 64 → Prop :=
                             coneMapMem cxPtr s newW n2l l2n cone ⋆ array64 s.sub_work ext ⋆
-                            Eq (h.At kh) ⋆ kittenWorkMem h kh (subAvail - 2304) gu_l scr_l ⋆ R
+                            Eq (h1.At kh) ⋆ kittenWorkMem h1 kh (subAvail - 2304) gu_l scr_l ⋆ R
                           have hm_f_arr : (array (t := i32) s.lits_buf lits_f ⋆ R_lits_f) m_f :=
-                            repack_lits_head _ _ _ (Eq (h.At kh)) _ R m_f hm_f_map
+                            repack_lits_head _ _ _ (Eq (h1.At kh)) _ R m_f hm_f_map
                           dsimp only [lits_f] at hm_f_arr
                           clear hml hml_arr hfill_pre hm_f hm_f_map
                           sym =>
@@ -1348,9 +1388,9 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                             tactic =>
                               have hm_f_w : (coneMapMem cxPtr s newW n2l l2n cone ⋆
                                   array (t := i32) s.lits_buf lits_f ⋆
-                                  array64 s.sub_work ext ⋆ Eq (h.At kh) ⋆
-                                  kittenWorkMem h kh (subAvail - 2304) gu_l scr_l ⋆ R) m_f :=
-                                repack_lits_unhead _ _ _ (Eq (h.At kh)) _ R m_f hm_f_arr
+                                  array64 s.sub_work ext ⋆ Eq (h1.At kh) ⋆
+                                  kittenWorkMem h1 kh (subAvail - 2304) gu_l scr_l ⋆ R) m_f :=
+                                repack_lits_unhead _ _ _ (Eq (h1.At kh)) _ R m_f hm_f_arr
                               clear hm_f_arr R_lits_f
                               have h_cl_mem : ∀ cl ∈ andGateClauses1 oLoc aLoc bLoc,
                                   cl ∈ coneCnfClauses1 newW n2l cone
@@ -1361,7 +1401,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                                     (by dsimp only; rw [hnd_getD, hdec, ho_eq, ha_eq, hb_eq]
                                         exact hcl)
                               refine wp_refute_kitten_clauses hAddClause cxPtr kh s.sub_work
-                                subAvail s.kitten_max_v.toNat s newW n2l l2n cone lits_f h ext
+                                subAvail s.kitten_max_v.toNat s newW n2l l2n cone lits_f h1 ext
                                 gu_l scr_l (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
                                 R m_f nv oLoc aLoc bLoc l3 (BitVec.ofNat 32 aLoc)
                                 (BitVec.ofNat 32 bLoc) hnv_bd hmin hhp hbound hext rfl rfl hkok_ne
@@ -1380,15 +1420,15 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                               array (t := i32) s.local_to_node l2n ⋆
                               array (t := i32) s.cone_buf cone ⋆
                               array (t := i32) s.lits_buf lits_l ⋆ array64 s.sub_work ext ⋆
-                              Eq (h.At kh) ⋆ kittenWorkMem h kh (subAvail - 2304) gu_l scr_l ⋆
+                              Eq (h1.At kh) ⋆ kittenWorkMem h1 kh (subAvail - 2304) gu_l scr_l ⋆
                               R)) ml := by
                           unfold coneMapMem at hml
-                          exact repack_n2l_head (cecCtxMem cxPtr s) _ _ _ _ _ _ (Eq (h.At kh)) _
+                          exact repack_n2l_head (cecCtxMem cxPtr s) _ _ _ _ _ _ (Eq (h1.At kh)) _
                             R ml hml
                         clear hml
                         exact wp_refute_kitten_target hAddClause hSolve cxPtr kh s.sub_work
-                          subAvail s.kitten_max_v.toNat s newW n2l l2n cone lits_l h ext gu_l scr_l
-                          lhs rhs nCone nv R ml hinv hnv_bd hmin hhp hbound hext rfl rfl hkok_ne rfl
-                          rfl hlits_l_len hLive_l hml_n2l hQ)
+                          subAvail s.kitten_max_v.toNat s newW n2l l2n cone lits_l h1 ext gu_l scr_l
+                          lhs rhs nCone nv tickLim R ml hinv hnv_bd hmin hhp hbound hext rfl rfl
+                          hkok_ne rfl rfl hlits_l_len hLive_l hml_n2l hQ)
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSat

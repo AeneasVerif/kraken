@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Cec.Src.Module
 public import LeanQbe.T.Examples.Cec.Spec.Header
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim
 public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
@@ -26,15 +27,17 @@ public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
 import LeanQbe.T.Examples.Cec.Proofs.Header
 import LeanQbe.T.Examples.Cec.Proofs.AigStrash
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat
+import LeanQbe.T.Examples.Cec.Proofs.ConeSim
 import LeanQbe.T.Examples.Cec.Proofs.Driver
 
 /-!
 # CEC v2 Core Module Composition & Top-Level WP Soundness (`Cec.Proofs.Full`)
 
-Composes the `4` upward-only `SegCert` segment hubs (`Proofs.Header`, `Proofs.AigStrash`,
-`Proofs.ConeSat`, `Proofs.Driver`) into `cec_moduleOk : ModuleOk cecEnv cecCoreModule` (`35`
-defined functions + `12` `FullMem`-free extern rows, `0` waivers, `0` `Kissat.Proof.*` imports,
-`0` `public section`) and derives `cec_check_bytes_sound` (`XPost := False`).
+Composes the `5` upward-only `SegCert` segment hubs (`Proofs.Header`, `Proofs.AigStrash`,
+`Proofs.ConeSat`, `Proofs.ConeSim`, `Proofs.Driver`) into
+`cec_moduleOk : ModuleOk cecEnv cecCoreModule` (`39` defined functions + `12` `FullMem`-free
+extern rows, `0` waivers, `0` `Kissat.Proof.*` imports, `0` `public section`) and derives
+`cec_check_bytes_sound` (`XPost := False`).
 -/
 
 set_option autoImplicit false
@@ -46,6 +49,7 @@ open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.Header
 open LeanQbe.T.Examples.Cec.Src.AigStrash
 open LeanQbe.T.Examples.Cec.Src.ConeSat
+open LeanQbe.T.Examples.Cec.Src.ConeSim
 open LeanQbe.T.Examples.Cec.Src.Driver
 open LeanQbe.T.Examples.Cec.Src.Module
 open LeanQbe.T.Examples.Cec.Spec
@@ -56,12 +60,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Search
 
-/-! ## 1. Canonical `47`-Row Specification Table (`35` Own + `12` Externs) -/
+/-! ## 1. Canonical `51`-Row Specification Table (`39` Own + `12` Externs) -/
 
-/-- Own `35`-row specification table matching `cecCoreModule.fns` 1-to-1 (`0..5` Header,
-`6..9` AigStrash, `10..22` ConeSat, `23..34` Driver). -/
+/-- Own `39`-row specification table matching `cecCoreModule.fns` 1-to-1 (`0..5` Header,
+`6..9` AigStrash, `10..22` ConeSat, `23..26` ConeSim, `27..38` Driver). -/
 @[expose] public def cecOwnSpecs : List SpecEntry :=
-  Spec.Header.specs ++ Spec.AigStrash.specs ++ Spec.ConeSat.specs ++ Spec.Driver.specs
+  Spec.Header.specs ++ Spec.AigStrash.specs ++ Spec.ConeSat.specs ++
+    Spec.ConeSim.specs ++ Spec.Driver.specs
 
 /-- `12`-row extern contract table matching `cecCoreExterns` 1-to-1 (`FullMem`-free). -/
 @[expose] public def cecExternRows : List SpecEntry :=
@@ -78,7 +83,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Search
   , ⟨"kitten_solve", [i64, i64], [i64], kittenSolveSpec, true⟩
   , ⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64], solveBytesSpec, true⟩ ]
 
-/-- Full `47`-row canonical specification table (`35` own + `12` externs). -/
+/-- Full `51`-row canonical specification table (`39` own + `12` externs). -/
 @[expose] public def cecSpecTable : List SpecEntry :=
   cecOwnSpecs ++ cecExternRows
 
@@ -86,21 +91,21 @@ open LeanQbe.T.Examples.Kissat.Spec.Search
 @[expose] public def cecEnv : Env :=
   Env.ofTable cecSpecTable
 
-/-- Callee prefix before `cec_check_bytes` inside `cecCoreModule.fns` (`34` functions). -/
+/-- Callee prefix before `cec_check_bytes` inside `cecCoreModule.fns` (`38` functions). -/
 @[expose] public def cecPre : List Fn :=
-  cec_hdr_fns ++ cec_strash_fns ++ cec_cone_fns ++ cec_driver_fns.take 11
+  cec_hdr_fns ++ cec_strash_fns ++ cec_cone_fns ++ cec_sim_fns ++ cec_driver_fns.take 11
 
-/-- Top-level `cec_check_bytes` entry function matching slot `34` of `cecCoreModule.fns`. -/
+/-- Top-level `cec_check_bytes` entry function matching slot `38` of `cecCoreModule.fns`. -/
 @[expose] public def cecCheckBytesFn : Fn :=
   ⟨"cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], Src.Driver.cec_check_bytes_body⟩
 
-/-- Restricted `Env` visible to `cec_check_bytes` (`34` internal callees + `12` externs). -/
+/-- Restricted `Env` visible to `cec_check_bytes` (`38` internal callees + `12` externs). -/
 @[expose] public def cecSolvedEnv : Env :=
   Env.restrict cecEnv (cecPre.map Fn.sig ++ cecCoreExterns.map Extern.sig)
 
 /-! ## 2. Table Structural Lemmas (`length`, `nodup`, `noExit`, Row Intro/Elim) -/
 
-public theorem cecSpecTable_length : cecSpecTable.length = 47 := rfl
+public theorem cecSpecTable_length : cecSpecTable.length = 51 := rfl
 
 public theorem cecSpecTable_nodup : (cecSpecTable.map SpecEntry.name).Nodup := by
   show ([ "cec_rd32", "cec_rd32_at", "cec_next_u32", "cec_hint_u32", "cec_subst_lit"
@@ -109,6 +114,7 @@ public theorem cecSpecTable_nodup : (cecSpecTable.map SpecEntry.name).Nodup := b
     , "cec_fill_gate_lits", "cec_cone_refute_kitten", "cec_cone_dimacs_bytes"
     , "cec_write_cone_dimacs", "cec_cone_refute_kissat", "cec_cone_refute"
     , "cec_check_equiv_sat", "cec_fold_miter_xor", "cec_check_output_sat"
+    , "cec_sim_cut_word", "cec_sim_map_cut_cone", "cec_sim_chunk", "cec_check_equiv_sim"
     , "cec_compute_layout", "cec_init_tables", "cec_parse_gates", "cec_parse_outs"
     , "cec_parse_problem", "cec_eval_orig_cex", "cec_check_cex_pi", "cec_exec_hint_op"
     , "cec_check_empty_hints", "cec_init_ctx", "cec_run_ctx", "cec_check_bytes"
@@ -121,13 +127,15 @@ public theorem cecSpecTable_nodup : (cecSpecTable.map SpecEntry.name).Nodup := b
 public theorem cecSpecTable_noExit : ∀ e ∈ cecSpecTable, e.noExit = true := by
   intro e he
   simp only [cecSpecTable, cecOwnSpecs, cecExternRows,
-    Spec.Header.specs, Spec.AigStrash.specs, Spec.ConeSat.specs, Spec.Driver.specs,
+    Spec.Header.specs, Spec.AigStrash.specs, Spec.ConeSat.specs,
+    Spec.ConeSim.specs, Spec.Driver.specs,
     List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with (((he | he) | he) | he) | he
+  rcases he with ((((he | he) | he) | he) | he) | he
   · rcases he with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   · rcases he with rfl | rfl | rfl | rfl <;> rfl
   · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       <;> rfl
+  · rcases he with rfl | rfl | rfl | rfl <;> rfl
   · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
@@ -174,7 +182,7 @@ private theorem cecEnv_sat_strashDeps : cecEnv.Sat Proofs.AigStrash.deps := by
   simp only [Proofs.AigStrash.deps, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
   · exact cecEnv_row_at 4 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecEnv_row_at 35 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 39 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
 
 private theorem cecEnv_sat_coneDeps : cecEnv.Sat Proofs.ConeSat.deps := by
   intro e he xs m Q X h
@@ -185,10 +193,6 @@ private theorem cecEnv_sat_coneDeps : cecEnv.Sat Proofs.ConeSat.deps := by
   · exact cecEnv_row_at 5 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 7 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 8 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecEnv_row_at 36 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecEnv_row_at 37 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecEnv_row_at 38 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecEnv_row_at 39 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 40 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 41 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 42 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
@@ -196,11 +200,24 @@ private theorem cecEnv_sat_coneDeps : cecEnv.Sat Proofs.ConeSat.deps := by
   · exact cecEnv_row_at 44 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 45 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 46 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 47 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 48 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 49 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 50 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+
+private theorem cecEnv_sat_coneSimDeps : cecEnv.Sat Proofs.ConeSim.deps := by
+  intro e he xs m Q X h
+  simp only [Proofs.ConeSim.deps, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl
+  · exact cecEnv_row_at 3 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 4 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 5 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 11 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
 
 private theorem cecEnv_sat_driverDeps : cecEnv.Sat Proofs.Driver.deps := by
   intro e he xs m Q X h
   simp only [Proofs.Driver.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact cecEnv_row_at 0 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 2 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 3 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
@@ -210,6 +227,7 @@ private theorem cecEnv_sat_driverDeps : cecEnv.Sat Proofs.Driver.deps := by
   · exact cecEnv_row_at 20 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 21 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 22 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecEnv_row_at 26 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
 
 private theorem tableImpl_append_trailing {Γ : Env} :
     ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
@@ -222,25 +240,30 @@ private theorem tableImpl_append_trailing {Γ : Env} :
 private theorem cecCoreModule_fns_nodup : (cecCoreModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic cecCoreModule_checkAcyclic
 
-/-- All `35` C0 functions of `cecCoreModule` implement `cecSpecTable`. -/
+/-- All `39` C0 functions of `cecCoreModule` implement `cecSpecTable`. -/
 public theorem cec_tableImpl : TableImpl cecEnv cecCoreModule.fns cecSpecTable := by
   have hOwn := Env.Sat.left cecEnv_sat_self
-  have hHAC := Env.Sat.left hOwn
+  have hHACS := Env.Sat.left hOwn
+  have hHAC := Env.Sat.left hHACS
   have hHA := Env.Sat.left hHAC
   have hH := Proofs.Header.cert cecEnv (Env.Sat.nil cecEnv) (Env.Sat.left hHA)
   have hA := Proofs.AigStrash.cert cecEnv cecEnv_sat_strashDeps (Env.Sat.right hHA)
   have hC := Proofs.ConeSat.cert cecEnv cecEnv_sat_coneDeps (Env.Sat.right hHAC)
+  have hS := Proofs.ConeSim.cert cecEnv cecEnv_sat_coneSimDeps (Env.Sat.right hHACS)
   have hD := Proofs.Driver.cert cecEnv cecEnv_sat_driverDeps (Env.Sat.right hOwn)
   have hH_A := TableImpl.append_sigs hH Proofs.Header.specs_sigs hA
   have hH_AC := TableImpl.append_sigs hH_A
     (by simp [List.map_append, Proofs.Header.specs_sigs, Proofs.AigStrash.specs_sigs]) hC
-  have hAll35 := TableImpl.append_sigs hH_AC
+  have hH_ACS := TableImpl.append_sigs hH_AC
     (by simp [List.map_append, Proofs.Header.specs_sigs, Proofs.AigStrash.specs_sigs,
-      Proofs.ConeSat.specs_sigs]) hD
+      Proofs.ConeSat.specs_sigs]) hS
+  have hAll39 := TableImpl.append_sigs hH_ACS
+    (by simp [List.map_append, Proofs.Header.specs_sigs, Proofs.AigStrash.specs_sigs,
+      Proofs.ConeSat.specs_sigs, Proofs.ConeSim.specs_sigs]) hD
   have hLen : cecCoreModule.fns.length = cecOwnSpecs.length := rfl
-  exact tableImpl_append_trailing hLen hAll35
+  exact tableImpl_append_trailing hLen hAll39
 
-/-- Closed-to-externs `ModuleOk` for `cecCoreModule` (`35` fns + `12` `FullMem`-free externs). -/
+/-- Closed-to-externs `ModuleOk` for `cecCoreModule` (`39` fns + `12` `FullMem`-free externs). -/
 public theorem cec_moduleOk : ModuleOk cecEnv cecCoreModule :=
   Module.moduleOk_of_checkAcyclic cecCoreModule_checkAcyclic cecCoreModule_wf
     (Env.ofTable_sound cecCoreModule_fns_nodup cec_tableImpl)
@@ -250,7 +273,7 @@ public theorem cecCoreModule_fns_split :
   rfl
 
 /-- Top-level `cec_check_bytes` WP soundness (`XPost := False`) under `cecEnv` restricted to
-the `34` internal callees and `12` declared externs. -/
+the `38` internal callees and `12` declared externs. -/
 public theorem cec_check_bytes_sound
     (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
     (probBs hintsBs workBs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64) (Q : Post [i64])
@@ -268,7 +291,7 @@ public theorem cec_check_bytes_sound
     Func.wp cecSolvedEnv Src.Driver.cec_check_bytes_body
       (probPtr, probLen, hintsPtr, hintsLen, workPtr, workCap, ()) m Q (fun _ _ _ _ => False) :=
   cec_moduleOk.wp_restrict (fn := cecCheckBytesFn) cecCoreModule_fns_split
-    (cecEnv_row_at 34
+    (cecEnv_row_at 38
       ⟨"cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], cecCheckBytesSpec, true⟩
       (by rfl) (by intro _ _ _ _ h; exact h)
       (probPtr, probLen, hintsPtr, hintsLen, workPtr, workCap, ()) m Q (fun _ _ _ _ => False)
