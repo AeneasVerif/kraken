@@ -489,4 +489,65 @@ meta def zextOtherFirstFn : Fn :=
 #guard lowers {} zextOtherFirstFn
 #guard lowersWith armLikeZextIsa {} zextOtherFirstFn
 
+/-! ## `X2` (`backEdgeCoal` + `loopRegIn`): Nested Header Memory-Compare Elimination -/
+
+private meta def loads64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (a : V i64) :
+    Nat → (List (V i64) → Expr V L rs) → Expr V L rs
+  | 0, body => body []
+  | n + 1, body =>
+    .let_ (op2 (.add i64) (.var a) (.imm (BitVec.ofNat 64 (8 * (n + 1))))) fun (ad, ()) =>
+    .load i64 (.var ad) fun x => loads64 a n fun xs => body (x :: xs)
+
+private meta def sumOnce64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    List (V i64) → V i64 → (V i64 → Expr V L rs) → Expr V L rs
+  | [], acc, k => k acc
+  | x :: xs, acc, k =>
+    .let_ (op2 (.add i64) (.var acc) (.var x)) fun (a', ()) => sumOnce64 xs a' k
+
+/-- Three-deep nested loop where inner-header bound `lim` ties outer invariants without X2
+(`{ backEdgeCoal := false }`), causing a folded `cmp (%rsp)` in the innermost loop; default
+`{}` promotes `lim` into a GPR and drops `foldRspCmps` (`3 -> 2`) cleanly. -/
+meta def x2NestedHdrCmpFn : Fn :=
+  ⟨"x2NestedHdrCmpW62", [i64, i64, i64], [i64], fun _ _ (p, m, n, ()) =>
+    .load i64 (.var n) fun lim =>
+    loads64 p 12 fun outer =>
+    loop1 (ts := [i64, i64])
+      (fun L1 (i1, a1, ()) =>
+        .let_ (op2 (.cmp .ult i64) (.var i1) (.var m)) fun (c1, ()) =>
+        .jnz (.var c1)
+          (loop1 (ts := [i64, i64])
+            (fun L2 (i2, a2, ()) =>
+              sumOnce64 outer a2 fun a2m =>
+              .let_ (op2 (.cmp .ult i64) (.var i2) (.var m)) fun (c2, ()) =>
+              .jnz (.var c2)
+                (loop1 (ts := [i64, i64])
+                  (fun L3 (i3, a3, ()) =>
+                    sumOnce64 outer a3 fun aF =>
+                    .let_ (op2 (.cmp .ult i64) (.var i3) (.var lim)) fun (c3, ()) =>
+                    .jnz (.var c3)
+                      (.let_ (op2 (.add i64) (.var p) (.var i3)) fun (addr, ()) =>
+                       .load i64 (.var addr) fun v =>
+                       .let_ (op2 (.cmp .eq i64) (.var v) (.imm 0)) fun (cz, ()) =>
+                       .jnz (.var cz)
+                         (.let_ (op2 (.add i64) (.var i3) (.imm 8)) fun (i3', ()) =>
+                          .jump L3 (.var i3', .var aF, ()))
+                         (.let_ (op2 (.add i64) (.var aF) (.var v)) fun (a3', ()) =>
+                          .let_ (op2 (.add i64) (.var i3) (.imm 8)) fun (i3', ()) =>
+                          .jump L3 (.var i3', .var a3', ())))
+                      (.let_ (op2 (.add i64) (.var i2) (.imm 1)) fun (i2', ()) =>
+                       .jump L2 (.var i2', .var aF, ())))
+                  (fun L3 => .jump L3 (.imm 0, .var a2m, ())))
+                (.let_ (op2 (.add i64) (.var i1) (.imm 1)) fun (i1', ()) =>
+                 .jump L1 (.var i1', .var a2m, ())))
+            (fun L2 => .jump L2 (.imm 0, .var a1, ())))
+          (.ret (.var a1, ())))
+      (fun L1 => .jump L1 (.imm 0, .imm 0, ()))⟩
+
+#guard lowers { backEdgeCoal := false } x2NestedHdrCmpFn
+#guard lowers {} x2NestedHdrCmpFn
+#guard
+  match lowerAsm? { backEdgeCoal := false } x2NestedHdrCmpFn, lowerAsm? {} x2NestedHdrCmpFn with
+  | some asmOff, some asmOn => foldRspCmps asmOff == 3 && foldRspCmps asmOn == 2
+  | _, _ => false
+
 end LeanQbeTest.T.OptW61SpillOracleTest

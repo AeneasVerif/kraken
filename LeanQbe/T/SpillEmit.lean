@@ -60,6 +60,16 @@ def tupSymArgs (I : Isa) : {ts : List Ty} → Tup (Arg VNat) ts → List (Option
 
 /-! ## Operand Affinity & `VariantHint.disp` Probing -/
 
+/-- Whether an `OpCode` is an integer bitvector comparison yielding `bool`. -/
+def isCmpBitsCode {sig ts : List Ty} : OpCode sig ts → Bool
+  | .cmp _ (.bits _) .bool _ => true
+  | _ => false
+
+/-- Whether `op.code` is a comparison whose operand `I` may fold from a stack slot. -/
+def isFoldCmpCode (I : Isa) {sig ts : List Ty} : OpCode sig ts → Bool
+  | .cmp _ (.bits n) .bool _ => I.supportsCmpMem (.bits n)
+  | _ => false
+
 def firstOpVar {ts : List Ty} (op : Op VNat ts) : Option Nat × Bool :=
   let { sig := _, code, args } := op
   match code, args with
@@ -225,6 +235,34 @@ namespace LeanQbe.T
 namespace Spill
 
 open Live Rega SpillFlags
+
+@[inline] def isSelectOpCode {sig ts : List Ty} : OpCode sig ts → Bool
+  | .select _ => true
+  | _ => false
+
+@[inline] def addSegUseW (mult : Nat) (isSel : Bool) (uses seen : List Nat)
+    (ws : List (Nat × List Nat)) : List (Nat × List Nat) × List Nat :=
+  if uses.isEmpty then (ws, seen)
+  else if !isSel then
+    let fresh := uses.filter (!natMem · seen)
+    ((mult, uses) :: ws, fresh ++ seen)
+  else
+    let (fresh, rep) := uses.partition (!natMem · seen)
+    let ws1 := if fresh.isEmpty then ws else (mult, fresh) :: ws
+    let ws2 := if rep.isEmpty then ws1 else (max 1 (mult / 4), rep) :: ws1
+    (ws2, fresh ++ seen)
+
+/-- Boost weights of foldable compare operands live into deeply nested (`>= 3`) non-subloop
+headers so they prefer callee-saved GPRs over stack-slot memory compares on x86-64. -/
+@[inline] def hdrUseMult {I : Isa} (c : Ctx I) (hotVars? : Option (Std.HashSet Nat))
+    (lps : List Nat) (mult : Nat) (xs : List Nat) : Nat :=
+  match hotVars? with
+  | none => mult
+  | some hs =>
+    if I.supportsCmpMem i64 && Nat.ble 3 lps.length && c.cfg.loopRegIn &&
+        c.cfg.backEdgeCoal && xs.any hs.contains then
+      min (mult + mult / 2) 160000
+    else mult
 
 def emitParMovesAux {α β : Type} (mkMov : α → α → β) (toR : Nat → α) (scrOpt : Option Nat) :
     Nat → List (Nat × Nat) → List β → List β
