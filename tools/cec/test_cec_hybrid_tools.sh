@@ -398,14 +398,194 @@ s1_b = mul_wallace(gs, sa_r, sc1, 32)
 (tmp / "cases" / "mul_two_lanes_shared_32.cec2").write_bytes(
     a2c.encode_cec2(gs.n_pi, gs.gates, list(zip(s0_a, s0_b)) + list(zip(s1_a, s1_b)))
 )
+
+def build_wide_sel_pair(g: Aig, sel_pis: list[int]) -> tuple[int, int]:
+    """Build two differently-synthesized 30-PI combinational selector cones (sel_L, sel_R)."""
+    assert len(sel_pis) == 30
+    # Spec cone: pairwise eq/threshold + tree reduction (with 4-PI sub-trees).
+    def eq4_l(a: list[int], b: list[int]) -> int:
+        bits = [g.mk_or(g.mk_and(u, v), g.mk_and(u ^ 1, v ^ 1)) for u, v in zip(a, b)]
+        return g.mk_and(g.mk_and(bits[0], bits[1]), g.mk_and(bits[2], bits[3]))
+
+    def eq4_r(a: list[int], b: list[int]) -> int:
+        d = [g.mk_xor(u, v) for u, v in zip(a, b)]
+        return g.mk_or(g.mk_or(g.mk_or(d[0], d[1]), d[2]), d[3]) ^ 1
+
+    c0_l = eq4_l(sel_pis[0:4], sel_pis[4:8])
+    c1_l = eq4_l(sel_pis[8:12], sel_pis[12:16])
+    c2_l = g.mk_or(g.mk_and(sel_pis[16], sel_pis[17]), g.mk_xor(sel_pis[18], sel_pis[19]))
+    par_l = sel_pis[20]
+    for p in sel_pis[21:30]:
+        par_l = g.mk_xor(par_l, p)
+    sel_l = g.mk_or(g.mk_and(g.mk_or(c0_l, c1_l), c2_l), par_l)
+
+    c0_r = eq4_r(sel_pis[0:4], sel_pis[4:8])
+    c1_r = eq4_r(sel_pis[8:12], sel_pis[12:16])
+    # De Morgan rewrite of (s16 & s17) | (s18 ^ s19)
+    c2_r = g.mk_and(g.mk_and(sel_pis[16], sel_pis[17]) ^ 1,
+                    g.mk_xor(sel_pis[18], sel_pis[19]) ^ 1) ^ 1
+    par_r = sel_pis[29]
+    for p in reversed(sel_pis[20:29]):
+        par_r = g.mk_xor(p, par_r)
+    sel_r = g.mk_and(g.mk_and(g.mk_and(c0_r ^ 1, c1_r ^ 1) ^ 1, c2_r) ^ 1, par_r ^ 1) ^ 1
+    return sel_l, sel_r
+
+# (d) mul_hold_mux_wide_sel_32 (+ mutant):
+# 32-bit multiplier wrapped behind an outer 2:1 hold mux with 30-PI selector cone,
+# shared feedback/hold branch, sibling non-arithmetic POs, and spec gates strictly < impl gates.
+def emit_hold_mux_wide_sel_32(name: str, bug: bool = False) -> None:
+    # 30 sel + 32 xs + 32 ys + 32 hold + 16 sibling = 142 PIs
+    g2 = Aig(30 + 32 + 32 + 32 + 16)
+    sel_pis = [g2.pi(i) for i in range(30)]
+    xs = [g2.pi(30 + i) for i in range(32)]
+    ys = [g2.pi(62 + i) for i in range(32)]
+    hold = [g2.pi(94 + i) for i in range(32)]
+    sib_a = [g2.pi(126 + i) for i in range(8)]
+    sib_b = [g2.pi(134 + i) for i in range(8)]
+
+    def build_sel_l() -> int:
+        def eq4_l(a: list[int], b: list[int]) -> int:
+            bits = [g2.mk_or(g2.mk_and(u, v), g2.mk_and(u ^ 1, v ^ 1)) for u, v in zip(a, b)]
+            return g2.mk_and(g2.mk_and(bits[0], bits[1]), g2.mk_and(bits[2], bits[3]))
+        c0 = eq4_l(sel_pis[0:4], sel_pis[4:8])
+        c1 = eq4_l(sel_pis[8:12], sel_pis[12:16])
+        c2 = g2.mk_or(g2.mk_and(sel_pis[16], sel_pis[17]), g2.mk_xor(sel_pis[18], sel_pis[19]))
+        par = sel_pis[20]
+        for p in sel_pis[21:30]:
+            par = g2.mk_xor(par, p)
+        return g2.mk_or(g2.mk_and(g2.mk_or(c0, c1), c2), par)
+
+    def build_sel_r() -> int:
+        def eq4_r(a: list[int], b: list[int]) -> int:
+            d = [g2.mk_xor(u, v) for u, v in zip(a, b)]
+            return g2.mk_or(g2.mk_or(g2.mk_or(d[0], d[1]), d[2]), d[3]) ^ 1
+        c0 = eq4_r(sel_pis[0:4], sel_pis[4:8])
+        c1 = eq4_r(sel_pis[8:12], sel_pis[12:16])
+        c2 = g2.mk_and(g2.mk_and(sel_pis[16], sel_pis[17]) ^ 1,
+                       g2.mk_xor(sel_pis[18], sel_pis[19]) ^ 1) ^ 1
+        par = sel_pis[29]
+        for p in reversed(sel_pis[20:29]):
+            par = g2.mk_xor(p, par)
+        return g2.mk_and(g2.mk_and(g2.mk_and(c0 ^ 1, c1 ^ 1) ^ 1, c2) ^ 1, par ^ 1) ^ 1
+
+    # Spec side first
+    sel_l = build_sel_l()
+    mul_l = mul_array(g2, xs, ys, 32)
+    ol_mul = [g2.mk_mux(sel_l, m, h) for m, h in zip(mul_l, hold)]
+    sib_add_l = add_ripple(g2, sib_a, sib_b)
+    sib_mux_l = [g2.mk_mux(sel_l, s, hold[i]) for i, s in enumerate(sib_add_l)]
+    sib_flag_l = g2.mk_or(sib_add_l[0], sib_add_l[7])
+
+    # Impl side second (note: ol_mul < mul_r, AND inverted selector with XOR mux!)
+    sel_r = build_sel_r()
+    mul_r = mul_booth_r4(g2, xs, ys, 32, bug=bug)
+    or_mul = [g2.mk_mux_xor(sel_r ^ 1, h, m) for m, h in zip(mul_r, hold)]
+    sib_add_r = add_cla(g2, sib_a, sib_b)
+    sib_mux_r = [g2.mk_mux_xor(sel_r ^ 1, hold[i], s) for i, s in enumerate(sib_add_r)]
+    sib_flag_r = g2.mk_and(sib_add_r[0] ^ 1, sib_add_r[7] ^ 1) ^ 1
+
+    outs = list(zip(ol_mul, or_mul)) + list(zip(sib_mux_l, sib_mux_r)) + [(sib_flag_l, sib_flag_r)]
+    (tmp / "cases" / f"{name}.cec2").write_bytes(a2c.encode_cec2(g2.n_pi, g2.gates, outs))
+
+emit_hold_mux_wide_sel_32("mul_hold_mux_wide_sel_32", bug=False)
+emit_hold_mux_wide_sel_32("mul_hold_mux_wide_sel_32_bug", bug=True)
+
+# (e) mul_four_lanes_hold_mux_32:
+# 4x32-bit multiplier lanes sharing a 30-PI outer hold-mux selector + shuffled/nibble-reversed
+# PO indices + 64 non-arithmetic sibling POs, with all spec gates < impl gates.
+def emit_four_lanes_hold_mux_32() -> None:
+    # 30 sel + 4*(16+16+32) + 64 sib = 350 PIs
+    g = Aig(30 + 4 * 64 + 64)
+    sel_pis = [g.pi(i) for i in range(30)]
+    lanes = []
+    off = 30
+    for _ in range(4):
+        xs = [g.pi(off + i) for i in range(16)]
+        ys = [g.pi(off + 16 + i) for i in range(16)]
+        hold = [g.pi(off + 32 + i) for i in range(32)]
+        lanes.append((xs, ys, hold))
+        off += 64
+    sib_x = [g.pi(off + i) for i in range(32)]
+    sib_y = [g.pi(off + 32 + i) for i in range(32)]
+
+    sel_l, sel_r = build_wide_sel_pair(g, sel_pis)
+
+    # Spec cones
+    spec_lanes = []
+    for xs, ys, hold in lanes:
+        m = mul_array(g, xs, ys, 32)
+        spec_lanes.append([g.mk_mux(sel_l, a, h) for a, h in zip(m, hold)])
+    sib_add_l = add_ripple(g, sib_x, sib_y)
+    sib_xor_l = [g.mk_mux(sel_l, g.mk_xor(sx, sy), sx) for sx, sy in zip(sib_x, sib_y)]
+
+    # Impl cones (alternating Booth r4 and Wallace + CLA, commuted/XOR muxes)
+    impl_lanes = []
+    for li, (xs, ys, hold) in enumerate(lanes):
+        m = mul_booth_r4(g, xs, ys, 32) if (li % 2 == 0) else mul_wallace(g, xs, ys, 32)
+        if li % 2 == 0:
+            impl_lanes.append([g.mk_mux(sel_r ^ 1, h, b) for b, h in zip(m, hold)])
+        else:
+            impl_lanes.append([g.mk_mux_xor(sel_r, b, h) for b, h in zip(m, hold)])
+    sib_add_r = add_cla(g, sib_x, sib_y)
+    sib_xor_r = [g.mk_mux_xor(sel_r ^ 1, sx, g.mk_xor(sx, sy)) for sx, sy in zip(sib_x, sib_y)]
+
+    # Nibble-reverse each lane and interleave/shuffle with the 64 non-arithmetic sibling POs.
+    nib = [k0 + (3 - k1) for k0 in range(0, 32, 4) for k1 in range(4)]
+    lane_pairs = [[(spec_lanes[li][b], impl_lanes[li][b]) for b in nib] for li in range(4)]
+    sib_pairs = list(zip(sib_add_l, sib_add_r)) + list(zip(sib_xor_l, sib_xor_r))
+
+    outs = []
+    # Interleave 2 sibling POs + 1 bit from each of the 4 lanes in rotated order
+    for i in range(32):
+        outs.append(sib_pairs[2 * i])
+        for li in range(4):
+            outs.append(lane_pairs[(li + i) % 4][i])
+        outs.append(sib_pairs[2 * i + 1])
+
+    (tmp / "cases" / "mul_four_lanes_hold_mux_32.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, outs)
+    )
+
+emit_four_lanes_hold_mux_32()
+
+# (f) mul_high_half_dropped_msb_32:
+# Arbitrarily shuffled 32-bit product (array vs radix-4 Booth) where MSBs drop in
+# functional simulation support, verifying monotonic `(pi_supp, coi_gates, depth)`
+# `_struct` ordering recovers exact LSB->MSB order without relying on fixed perms.
+gh = Aig(32)
+xh = [gh.pi(i) for i in range(16)]
+yh = [gh.pi(16 + i) for i in range(16)]
+h0 = mul_array(gh, xh, yh, 32)
+h1 = mul_booth_r4(gh, xh, yh, 32)
+shuf_perm = list(range(32))
+# Deterministic permutation (neither asc, desc, nib4, byte8, nor half16)
+shuf_perm[0:16] = [3, 0, 2, 1, 7, 4, 6, 5, 11, 8, 10, 9, 15, 12, 14, 13]
+shuf_perm[16:32] = [31, 18, 29, 16, 27, 20, 25, 22, 23, 24, 21, 26, 19, 28, 17, 30]
+(tmp / "cases" / "mul_high_half_dropped_msb_32.cec2").write_bytes(
+    a2c.encode_cec2(gh.n_pi, gh.gates, [(h0[i], h1[i]) for i in shuf_perm])
+)
+
+# (g) trivial_w2_no_art: degenerate w=2 bundle (cut <= 2) must be skipped by ART detection (art_cuts=0)
+gt2 = Aig(2)
+tx0, tx1 = gt2.pi(0), gt2.pi(1)
+tl0 = gt2.mk_xor(tx0, tx1)
+tr0 = gt2.mk_or(gt2.mk_and(tx0, tx1 ^ 1), gt2.mk_and(tx0 ^ 1, tx1))
+tl1 = gt2.mk_and(tx0, tx1)
+tr1 = gt2.mk_or(tx0 ^ 1, tx1 ^ 1) ^ 1
+(tmp / "cases" / "trivial_w2_no_art.cec2").write_bytes(
+    a2c.encode_cec2(gt2.n_pi, gt2.gates, [(tl0, tr0), (tl1, tr1)])
+)
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
 timeout 300 python3 -u -B - "$HYB_GEN" "$TMP" <<'PY'
-import pathlib, struct, subprocess, sys
+import os, pathlib, struct, subprocess, sys, time
 
 hyb_gen = sys.argv[1]
 tmp = pathlib.Path(sys.argv[2])
+cec_hyb_cli = os.environ.get("CEC_HYB_CLI", "")
+if not cec_hyb_cli and pathlib.Path("/tmp/cec_hyb_cli").is_file():
+    cec_hyb_cli = "/tmp/cec_hyb_cli"
 
 def read_cec2(p: pathlib.Path):
     b = p.read_bytes()
@@ -458,8 +638,20 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
                 cur += 1
         elif tag == 2:  # OP_EQUIV_SAT
             tgt, ref_lit, flags, n_cone = pl[:4]
+            assert len(pl) == 4 + n_cone
             assert n_pi < tgt < cur
-            subst[tgt] = (subst[ref_lit >> 1] ^ (ref_lit & 1)) if (flags & 1) else ref_lit
+            new_len = n_pi + 1 + len(new_gates)
+            if flags & 1:
+                assert (ref_lit >> 1) < cur
+                rw = subst[ref_lit >> 1] ^ (ref_lit & 1)
+            else:
+                assert (ref_lit >> 1) < new_len
+                rw = ref_lit
+            prev = n_pi
+            for nd in pl[4:]:
+                assert prev < nd < new_len
+                prev = nd
+            subst[tgt] = rw
         elif tag == 3:  # OP_EQUIV_ART_CUT
             art_count += 1
             w, n_cut, n_cone = pl[:3]
@@ -530,18 +722,42 @@ eq_cases = [
     ("mul_nibble_reordered_32", 1),
     ("mul_two_lanes_32", 2),
     ("mul_two_lanes_shared_32", 2),
+    ("mul_hold_mux_wide_sel_32", 1),
+    ("mul_four_lanes_hold_mux_32", 4),
+    ("mul_high_half_dropped_msb_32", 1),
+    ("trivial_w2_no_art", 0),
     ("add_eq_64", 0),
 ]
 for name, min_arts in eq_cases:
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
+    t0 = time.monotonic()
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
+    dt = time.monotonic() - t0
     print(res.stdout.strip())
     arts = validate_ceh2_art_bridge(prob, ceh2, expect_art=(min_arts > 0), expect_cex=False)
     assert arts >= min_arts, f"{name}: expected art_cuts >= {min_arts}, got {arts}"
-    if name == "mul_muxed_operands_32":
+    if name in ("mul_muxed_operands_32", "mul_hold_mux_wide_sel_32", "mul_four_lanes_hold_mux_32"):
         assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
-    print(f"PASS {name}: validated CEH2 (art_cuts={arts})")
+    if name == "mul_four_lanes_hold_mux_32":
+        assert arts == 4, f"expected art_cuts=4, got {arts}"
+        assert dt < 20.0, f"mul_four_lanes_hold_mux_32 took {dt:.2f}s >= 20s"
+    if cec_hyb_cli:
+        cli_res = subprocess.run([cec_hyb_cli, str(prob), str(ceh2)], capture_output=True, text=True)
+        assert cli_res.returncode == 20, (
+            f"{name}: cec_hyb_cli replay rc={cli_res.returncode} != 20\n{cli_res.stderr}"
+        )
+    print(f"PASS {name}: validated CEH2 (art_cuts={arts}, dt={dt:.2f}s)")
+
+# A/B check: --no-art-cut leaves wide hold-muxed multiplier UNKNOWN while --art-cut closes
+no_art_hold = tmp / "cases" / "mul_hold_mux_wide_sel_32_noart.ceh2"
+res_noart_hold = subprocess.run(
+    [hyb_gen, str(tmp / "cases" / "mul_hold_mux_wide_sel_32.cec2"), str(no_art_hold),
+     "--no-art-cut", "--out-budget", "2000"],
+    capture_output=True, text=True, check=True,
+)
+assert "status=UNKNOWN" in res_noart_hold.stdout and "art_cuts=0" in res_noart_hold.stdout, res_noart_hold.stdout
+print("PASS A/B mul_hold_mux_wide_sel_32 --no-art-cut -> UNKNOWN while --art-cut -> UNSAT_ART_STRASH")
 
 # A/B check: --no-pre-art-sweep fails on mul_muxed_operands_32 while --pre-art-sweep succeeds
 no_pre_ceh2 = tmp / "cases" / "mul_muxed_operands_32_nopre.ceh2"
@@ -575,13 +791,18 @@ validate_ceh2_art_bridge(tmp / "cases" / "mul_wallace_16.cec2", spec_ceh2, expec
 print("PASS --art-cut-spec explicit bundle")
 
 # Mutant CEX bailout checks
-for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug"):
+for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug", "mul_hold_mux_wide_sel_32_bug"):
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
     print(res.stdout.strip())
     assert "status=SAT_SIM" in res.stdout, res.stdout
     validate_ceh2_art_bridge(prob, ceh2, expect_art=False, expect_cex=True)
+    if cec_hyb_cli:
+        cli_res = subprocess.run([cec_hyb_cli, str(prob), str(ceh2)], capture_output=True, text=True)
+        assert cli_res.returncode == 10, (
+            f"{name}: cec_hyb_cli replay rc={cli_res.returncode} != 10\n{cli_res.stderr}"
+        )
     print(f"PASS {name}: fast CEX bailout verified")
 PY
 
@@ -590,6 +811,8 @@ timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_wallace_16.cec2" "$TMP/cases/asan_eq
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mid_mul_mux_16.cec2" "$TMP/cases/asan_mux16.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_muxed_operands_32.cec2" "$TMP/cases/asan_muxed32.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_nibble_reordered_32.cec2" "$TMP/cases/asan_nib32.ceh2"
+timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_wide_sel_32.cec2" "$TMP/cases/asan_hold32.ceh2"
+timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_high_half_dropped_msb_32.cec2" "$TMP/cases/asan_hh32.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_bug_booth_32.cec2" "$TMP/cases/asan_bug32.ceh2"
 if "$ASAN_HYB_GEN" "$TMP/cases/mul_wallace_16.cec2" "$TMP/cases/bad.ceh2" --mode bogus 2>/dev/null; then
   echo "FAIL: invalid --mode should fail" >&2

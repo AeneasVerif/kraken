@@ -479,6 +479,15 @@ SweepPassOutput run_sweep_pass(
       auto res = verify_equiv_sat(waig, scratch, nl, nr,
                                   cfg.cut_limit, per_out_budget,
                                   !(bundles == nullptr && cfg.art_cut));
+      if (res.status == SatStatus::Unknown && bundles == nullptr && cfg.art_cut) {
+        std::vector<uint32_t> full_cone;
+        bool hit_lim = false;
+        scratch.extract(waig, nl, nr, /*stop_shared=*/false, 4096u, full_cone, hit_lim);
+        if (!hit_lim) {
+          res = solve_cone_with_core(waig, scratch, full_cone, nl, nr, false,
+                                     std::min<uint64_t>(per_out_budget, 1000ULL));
+        }
+      }
       if (res.status == SatStatus::Sat && res.has_cex) {
         if (verify_cex_on_orig(prob, res.pi_bits)) {
           writer.clear();

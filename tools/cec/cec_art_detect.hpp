@@ -58,7 +58,7 @@ struct ArtDetectConfig {
   bool deadline_explicit = false;
   size_t arisca_max_terms = 500'000ULL;
   size_t arisca_max_steps = 2'000'000ULL;
-  uint32_t min_bundle_width = 2u;
+  uint32_t min_bundle_width = 3u;
   uint32_t max_bundle_width = kCecMaxArtWidth;
   bool pre_art_sweep = true;
   uint64_t pre_art_merge_budget = 4000ULL;
@@ -781,6 +781,9 @@ struct PairFeature {
   uint32_t index = 0u;
   uint32_t ol = 0u;
   uint32_t or_ = 0u;
+  uint32_t outer_ol = 0u;
+  uint32_t outer_or = 0u;
+  bool peeled = false;
   std::vector<uint32_t> supp;
   uint32_t coi_gates = 0u;
   uint32_t depth = 0u;
@@ -846,7 +849,8 @@ struct PreArtSwept {
               const std::vector<UnknownOrigPair>& pass1_merges,
               const ArtDetectConfig& cfg,
               const std::vector<uint64_t>* orig_sim,
-              uint32_t sim_words)
+              uint32_t sim_words,
+              const std::vector<UnknownOrigPair>& force_merges = {})
       : n_pi(prob.n_pi),
         orig_len(prob.orig_len()),
         pre_waig(prob.n_pi, std::max<uint32_t>(1024u, prob.n_gates)),
@@ -988,12 +992,20 @@ struct PreArtSwept {
       }
     }
 
-    // 2. Map Pass 1 merges inside `in_B`.
+    // 2. Map Pass 1 merges and forced outer-mux (selector/hold) merges inside `in_B`.
     std::vector<uint32_t> p1_map(orig_len, kCecNone);
     for (const auto& mp : pass1_merges) {
       if (mp.orig_gate > n_pi && mp.orig_gate < orig_len && in_B[mp.orig_gate] &&
           p1_map[mp.orig_gate] == kCecNone) {
         p1_map[mp.orig_gate] = mp.orig_other_lit;
+      }
+    }
+    std::vector<uint32_t> force_map(orig_len, kCecNone);
+    for (const auto& fm : force_merges) {
+      if (fm.orig_gate > n_pi && fm.orig_gate < orig_len && in_B[fm.orig_gate] &&
+          (fm.orig_other_lit >> 1) < fm.orig_gate &&
+          force_map[fm.orig_gate] == kCecNone) {
+        force_map[fm.orig_gate] = fm.orig_other_lit;
       }
     }
 
@@ -1140,16 +1152,18 @@ struct PreArtSwept {
         append_new_sim(nid, s0, s1);
       }
 
-      const bool can_sweep =
+      const bool has_forced = (force_map[g] != kCecNone);
+      const bool has_p1 = (p1_map[g] != kCecNone && (p1_map[g] >> 1) < g);
+      const bool can_sweep_normal =
           (!is_core_arith[g] &&
-           (supp_sz[g] <= cfg.pre_art_max_supp || is_mux_node[g] ||
-            (p1_map[g] != kCecNone && supp_sz[g] <= cfg.pre_art_max_supp * 2u))) ||
-          (is_mux_node[g] && p1_map[g] != kCecNone);
-      if (!can_sweep) continue;
+           (supp_sz[g] <= cfg.pre_art_max_supp || is_mux_node[g] || has_p1)) ||
+          (is_mux_node[g] && has_p1);
+      if (!has_forced && !can_sweep_normal) continue;
 
       bool merged = false;
-      if (p1_map[g] != kCecNone && (p1_map[g] >> 1) < g) {
-        const uint32_t r_w = pre_subst[p1_map[g] >> 1] ^ (p1_map[g] & 1u);
+      auto try_direct_target = [&](uint32_t target_orig_lit) {
+        if (merged || target_orig_lit == kCecNone || (target_orig_lit >> 1) >= g) return;
+        const uint32_t r_w = pre_subst[target_orig_lit >> 1] ^ (target_orig_lit & 1u);
         if (r_w == t_w) {
           merged = true;
         } else if (cex_mask == 0ULL || cex_val(t_w) == cex_val(r_w)) {
@@ -1163,9 +1177,12 @@ struct PreArtSwept {
             record_pi_cex(res.pi_bits);
           }
         }
-      }
+      };
 
-      if (!merged) {
+      if (has_forced) try_direct_target(force_map[g]);
+      if (!merged && has_p1) try_direct_target(p1_map[g]);
+
+      if (!merged && can_sweep_normal) {
         uint32_t t_pol = 0u;
         const SigKey key = norm_key(t_w, t_pol);
         auto& bucket = sig_map[key];
@@ -1268,8 +1285,11 @@ inline bool try_orient_and_verify(
     const std::vector<uint32_t>& covered_out_indices,
     const ArtDetectConfig& cfg,
     const std::string& tag,
-    ArtBundleCandidate& out_cand) {
+    ArtBundleCandidate& out_cand,
+    const std::vector<std::pair<uint32_t, uint32_t>>& outer_pairs = {},
+    const std::vector<UnknownOrigPair>& extra_merges = {}) {
   if (pairs_in.size() < cfg.min_bundle_width) return false;
+  if (tag != "spec" && pairs_in.size() <= 2u) return false;
 
   // Trim leading trivially-equal constant/PI LSBs (`ol == or` and `<= n_pi`).
   size_t lsb_trim = 0u;
@@ -1278,15 +1298,38 @@ inline bool try_orient_and_verify(
          (pairs_in[lsb_trim].first >> 1) <= prob.n_pi) {
     ++lsb_trim;
   }
-  if (pairs_in.size() - lsb_trim < cfg.min_bundle_width ||
-      pairs_in.size() - lsb_trim > cfg.max_bundle_width) {
+  const size_t w = pairs_in.size() - lsb_trim;
+  if (w < cfg.min_bundle_width || w > cfg.max_bundle_width) {
     return false;
   }
+  if (tag != "spec" && w <= 2u) return false;
 
-  const size_t w = pairs_in.size() - lsb_trim;
   const AigView wview = AigView::from_waig(swept.pre_waig);
 
-  for (int orient = 0; orient < 2; ++orient) {
+  // Order orientations so we prefer the target side whose outer POs (`outer_pairs`)
+  // are strictly downstream of `max_gate` (critical for sound replay when `ol < fR`).
+  auto count_bad_outer = [&](int orient, uint32_t max_gate) -> size_t {
+    if (outer_pairs.size() != pairs_in.size()) return 0u;
+    size_t bad = 0u;
+    for (size_t j = 0u; j < w; ++j) {
+      const auto [oa, ob] = outer_pairs[lsb_trim + j];
+      const uint32_t o_tgt = (orient == 0) ? oa : ob;
+      const uint32_t o_nd = o_tgt >> 1;
+      if (o_nd > prob.n_pi && o_nd <= max_gate) ++bad;
+    }
+    return bad;
+  };
+  uint32_t max_gate_est = 0u;
+  for (size_t j = 0u; j < w; ++j) {
+    const auto [pa, pb] = pairs_in[lsb_trim + j];
+    max_gate_est = std::max(max_gate_est, std::max(pa >> 1, pb >> 1));
+  }
+  const size_t bad0 = count_bad_outer(0, max_gate_est);
+  const size_t bad1 = count_bad_outer(1, max_gate_est);
+  const int orient_order[2] = {(bad0 <= bad1) ? 0 : 1, (bad0 <= bad1) ? 1 : 0};
+
+  for (int oi = 0; oi < 2; ++oi) {
+    const int orient = orient_order[oi];
     std::vector<uint32_t> targets(w, 0u);
     std::vector<uint32_t> others(w, 0u);
     std::vector<uint8_t> pols(w, 0u);
@@ -1319,6 +1362,16 @@ inline bool try_orient_and_verify(
     std::vector<uint32_t> cut_nodes_w;
     std::vector<uint32_t> cone_w;
     extract_aig_cut_and_cone(wview, lhs_w, rhs_w, cut_nodes_w, cone_w);
+    // Filter out degenerate trivial bundles (`cone == 0` or `cut <= 2`) early so
+    // normal strash/SAT handles them without triggering Pass 2 unthrottled sweeping.
+    if (cone_w.empty() || cut_nodes_w.size() <= 2u) {
+      if (cfg.verbose) {
+        std::fprintf(stderr,
+                     "[art] skip trivial tag=%s orient=%d w=%zu cut=%zu cone=%zu\n",
+                     tag.c_str(), orient, w, cut_nodes_w.size(), cone_w.size());
+      }
+      return false;
+    }
     const bool ok_ar = verify_with_arisca(wview, lhs_w, rhs_w, cut_nodes_w, cone_w, cfg);
     if (cfg.verbose) {
       std::fprintf(stderr,
@@ -1327,8 +1380,8 @@ inline bool try_orient_and_verify(
                    ok_ar ? "OK" : "FAIL");
     }
     if (!ok_ar) {
-      // Swapping (lhs, rhs) is algebraically symmetric for Miter; only try orient=1
-      // if orient=0 failed `ok_targets`.
+      // Swapping (lhs, rhs) is algebraically symmetric for Miter; only try the
+      // second orientation if the first failed `ok_targets`.
       return false;
     }
 
@@ -1389,11 +1442,17 @@ inline bool try_orient_and_verify(
     for (uint32_t fg : frozen) is_frozen_gate[fg] = 1u;
 
     out_cand.pre_art_merges.clear();
-    for (const auto& pm : swept.pre_merges) {
-      if (pm.orig_gate <= max_gate && !is_frozen_gate[pm.orig_gate]) {
+    std::unordered_set<uint32_t> seen_pm;
+    auto push_pm = [&](const UnknownOrigPair& pm) {
+      if (pm.orig_gate > prob.n_pi && pm.orig_gate < prob.orig_len() &&
+          (pm.orig_other_lit >> 1) < pm.orig_gate &&
+          !is_frozen_gate[pm.orig_gate] && seen_pm.insert(pm.orig_gate).second) {
         out_cand.pre_art_merges.push_back(pm);
       }
-    }
+    };
+    for (const auto& pm : extra_merges) push_pm(pm);
+    for (const auto& pm : swept.pre_merges) push_pm(pm);
+
     out_cand.orig_targets = std::move(targets);
     out_cand.orig_other_lits = std::move(others);
     out_cand.target_pol = std::move(pols);
@@ -1485,20 +1544,27 @@ inline bool verify_ordered_bundle(
     std::vector<uint8_t>& used_target,
     std::vector<ArtBundleCandidate>& accepted,
     std::vector<uint8_t>* po_covered,
-    bool record_po_indices) {
+    bool record_po_indices,
+    const std::vector<UnknownOrigPair>& extra_merges = {}) {
   if (items.size() < cfg.min_bundle_width || items.size() > cfg.max_bundle_width) {
     return false;
   }
+  if (tag != "spec" && items.size() <= 2u) return false;
   std::vector<std::pair<uint32_t, uint32_t>> pairs;
+  std::vector<std::pair<uint32_t, uint32_t>> outer_pairs;
   std::vector<uint32_t> idxs;
   pairs.reserve(items.size());
+  outer_pairs.reserve(items.size());
   idxs.reserve(items.size());
   for (const auto& pf : items) {
     pairs.emplace_back(pf.ol, pf.or_);
+    outer_pairs.emplace_back(pf.outer_ol ? pf.outer_ol : pf.ol,
+                             pf.outer_or ? pf.outer_or : pf.or_);
     if (record_po_indices) idxs.push_back(pf.index);
   }
   ArtBundleCandidate cand;
-  if (!try_orient_and_verify(prob, swept, pairs, idxs, cfg, tag, cand)) {
+  if (!try_orient_and_verify(prob, swept, pairs, idxs, cfg, tag, cand,
+                             outer_pairs, extra_merges)) {
     return false;
   }
   const size_t before = accepted.size();
@@ -1522,11 +1588,13 @@ inline bool run_scored_orders(
     std::vector<ArtBundleCandidate>& accepted,
     std::vector<uint8_t>* po_covered,
     bool record_po_indices,
-    bool& out_multi_lsb) {
+    bool& out_multi_lsb,
+    const std::vector<UnknownOrigPair>& extra_merges = {}) {
   out_multi_lsb = false;
   if (items.size() < cfg.min_bundle_width || items.size() > cfg.max_bundle_width) {
     return false;
   }
+  if (pfx != "spec" && items.size() <= 2u) return false;
 
   std::vector<PairFeature> asc = items;
   std::sort(asc.begin(), asc.end(), [](const PairFeature& a, const PairFeature& b) {
@@ -1562,8 +1630,10 @@ inline bool run_scored_orders(
   struct OrderCand {
     std::vector<PairFeature> seq;
     std::string tag;
+    uint32_t supp_invs = 0u;
+    uint32_t coi_invs = 0u;
+    uint32_t depth_invs = 0u;
     uint32_t low_invs = 0u;
-    uint32_t struct_invs = 0u;
     bool lsb_subset = true;
     uint32_t pref = 0u;
   };
@@ -1593,6 +1663,17 @@ inline bool run_scored_orders(
     oc.tag = tag;
     oc.pref = pref;
 
+    // Monotonic structural tuple scoring `(pi_supp_sz, coi_gate_count, max_depth)`.
+    for (size_t i = 0u; i < w; ++i) {
+      const auto& a = oc.seq[trim + i];
+      for (size_t j = i + 1u; j < w; ++j) {
+        const auto& b = oc.seq[trim + j];
+        if (a.supp.size() > b.supp.size()) ++oc.supp_invs;
+        if (a.coi_gates > b.coi_gates + 4u) ++oc.coi_invs;
+        if (a.depth > b.depth + 1u) ++oc.depth_invs;
+      }
+    }
+
     const size_t low_k = std::min<size_t>(w, 6u);
     for (size_t i = 0u; i < low_k; ++i) {
       const size_t pi = pos_in_asc[oc.seq[trim + i].index];
@@ -1602,13 +1683,6 @@ inline bool run_scored_orders(
         const size_t pj = pos_in_asc[oc.seq[trim + j].index];
         const size_t sj = func_supp[pj].size();
         if (sj > 0u && si > sj) ++oc.low_invs;
-      }
-    }
-    // Check structural support of bit 0 is never grossly larger than later bits (catches `desc`).
-    const size_t s0_struct = oc.seq[trim].supp.size();
-    for (size_t j = 1u; j < w; ++j) {
-      if (s0_struct > oc.seq[trim + j].supp.size() + 2u) {
-        ++oc.struct_invs;
       }
     }
     if (w >= 2u) {
@@ -1639,8 +1713,28 @@ inline bool run_scored_orders(
     add_cand(reverse_lane_chunks(asc, 16u), pfx + "_half16", 6u);
   }
 
-  std::vector<PairFeature> struc = asc;
-  std::sort(struc.begin(), struc.end(), [&](const PairFeature& a, const PairFeature& b) {
+  // Monotonic structural `(pi_supp_sz, coi_gates, depth)` ordering (handles high-half
+  // / Booth / truncated products where functional support drops at MSBs).
+  std::vector<PairFeature> struc_mono = asc;
+  std::sort(struc_mono.begin(), struc_mono.end(), [](const PairFeature& a, const PairFeature& b) {
+    if (a.supp.size() != b.supp.size()) return a.supp.size() < b.supp.size();
+    if (a.coi_gates != b.coi_gates) return a.coi_gates < b.coi_gates;
+    if (a.depth != b.depth) return a.depth < b.depth;
+    return a.index < b.index;
+  });
+  add_cand(std::move(struc_mono), pfx + "_struct", 7u);
+
+  std::vector<PairFeature> struc_depth = asc;
+  std::sort(struc_depth.begin(), struc_depth.end(), [](const PairFeature& a, const PairFeature& b) {
+    if (a.supp.size() != b.supp.size()) return a.supp.size() < b.supp.size();
+    if (a.depth != b.depth) return a.depth < b.depth;
+    if (a.coi_gates != b.coi_gates) return a.coi_gates < b.coi_gates;
+    return a.index < b.index;
+  });
+  add_cand(std::move(struc_depth), pfx + "_struct_d", 8u);
+
+  std::vector<PairFeature> struc_func = asc;
+  std::sort(struc_func.begin(), struc_func.end(), [&](const PairFeature& a, const PairFeature& b) {
     const size_t fa = func_supp[pos_in_asc[a.index]].size();
     const size_t fb = func_supp[pos_in_asc[b.index]].size();
     if (fa != fb) return fa < fb;
@@ -1649,22 +1743,29 @@ inline bool run_scored_orders(
     if (a.coi_gates != b.coi_gates) return a.coi_gates < b.coi_gates;
     return a.index < b.index;
   });
-  add_cand(std::move(struc), pfx + "_struct", 7u);
+  add_cand(std::move(struc_func), pfx + "_func", 9u);
 
   std::stable_sort(cands.begin(), cands.end(), [](const OrderCand& a, const OrderCand& b) {
+    if (a.supp_invs != b.supp_invs) return a.supp_invs < b.supp_invs;
+    const uint32_t ma = a.coi_invs + a.depth_invs;
+    const uint32_t mb = b.coi_invs + b.depth_invs;
+    if (ma != mb) return ma < mb;
     if (a.low_invs != b.low_invs) return a.low_invs < b.low_invs;
-    if (a.struct_invs != b.struct_invs) return a.struct_invs < b.struct_invs;
     if (a.lsb_subset != b.lsb_subset) return a.lsb_subset > b.lsb_subset;
     return a.pref < b.pref;
   });
 
-  const bool have_monotone = !cands.empty() && cands[0].low_invs == 0u && cands[0].struct_invs == 0u;
+  const bool have_monotone =
+      !cands.empty() && cands[0].supp_invs == 0u && cands[0].coi_invs == 0u &&
+      cands[0].depth_invs == 0u;
   for (const auto& oc : cands) {
     // Never waste 2s ARiSCA budget on non-monotone permutations when width >= 8.
-    if (have_monotone && (oc.low_invs > 0u || oc.struct_invs > 0u)) break;
-    if (!have_monotone && n >= 8u && (oc.low_invs > 0u || oc.struct_invs > 0u)) break;
+    const bool non_mono = (oc.supp_invs > 0u || oc.coi_invs > 0u || oc.depth_invs > 0u);
+    if (have_monotone && non_mono) break;
+    if (!have_monotone && n >= 8u && non_mono) break;
     if (verify_ordered_bundle(prob, swept, oc.seq, cfg, oc.tag,
-                              used_target, accepted, po_covered, record_po_indices)) {
+                              used_target, accepted, po_covered, record_po_indices,
+                              extra_merges)) {
       return true;
     }
   }
@@ -1678,7 +1779,8 @@ inline bool try_multi_lane_splits(
     const ArtDetectConfig& cfg,
     std::vector<uint8_t>& used_target,
     std::vector<ArtBundleCandidate>& accepted,
-    std::vector<uint8_t>& po_covered) {
+    std::vector<uint8_t>& po_covered,
+    const std::vector<UnknownOrigPair>& extra_merges = {}) {
   std::sort(items.begin(), items.end(), [](const PairFeature& a, const PairFeature& b) {
     return a.index < b.index;
   });
@@ -1700,7 +1802,8 @@ inline bool try_multi_lane_splits(
       if (!all_uncovered(slice)) continue;
       bool dummy_multi = false;
       if (run_scored_orders(prob, swept, slice, cfg, "po_lane_c",
-                            used_target, accepted, &po_covered, true, dummy_multi)) {
+                            used_target, accepted, &po_covered, true, dummy_multi,
+                            extra_merges)) {
         any_ok = true;
       }
     }
@@ -1729,7 +1832,8 @@ inline bool try_multi_lane_splits(
       if (!all_uncovered(sl)) continue;
       bool dummy_multi = false;
       if (run_scored_orders(prob, swept, sl, cfg, "po_drop",
-                            used_target, accepted, &po_covered, true, dummy_multi)) {
+                            used_target, accepted, &po_covered, true, dummy_multi,
+                            extra_merges)) {
         any_ok = true;
       }
     }
@@ -1759,11 +1863,84 @@ inline bool try_multi_lane_splits(
       if (has_drop) continue;
       bool dummy_multi = false;
       if (run_scored_orders(prob, swept, slice, cfg, "po_lane_s",
-                            used_target, accepted, &po_covered, true, dummy_multi)) {
+                            used_target, accepted, &po_covered, true, dummy_multi,
+                            extra_merges)) {
         any_ok = true;
       }
     }
     if (any_ok) return true;
+  }
+
+  // Strategy D: Strict high-support core splitting (handles arbitrarily shuffled
+  // multi-lane bundles that share a subset of operand PIs).
+  size_t max_supp_sz = 0u;
+  for (const auto& pf : items) max_supp_sz = std::max(max_supp_sz, pf.supp.size());
+  if (max_supp_sz >= 8u) {
+    struct CoreGroup {
+      std::vector<uint32_t> union_supp;
+      std::vector<PairFeature> members;
+    };
+    std::vector<CoreGroup> cores;
+    std::vector<uint8_t> used_item(n, 0u);
+    const size_t hi_thresh = (max_supp_sz * 3u) / 4u;
+    for (size_t i = 0u; i < n; ++i) {
+      if (items[i].supp.size() < hi_thresh) continue;
+      size_t best_c = SIZE_MAX;
+      for (size_t ci = 0u; ci < cores.size(); ++ci) {
+        const size_t inter = sorted_intersection_count(cores[ci].union_supp, items[i].supp);
+        const size_t mx = std::max(cores[ci].union_supp.size(), items[i].supp.size());
+        if (inter * 8u >= mx * 7u) {
+          best_c = ci;
+          break;
+        }
+      }
+      if (best_c == SIZE_MAX) {
+        CoreGroup cg;
+        cg.union_supp = items[i].supp;
+        cg.members.push_back(items[i]);
+        cores.push_back(std::move(cg));
+      } else {
+        auto& cg = cores[best_c];
+        cg.union_supp.insert(cg.union_supp.end(), items[i].supp.begin(), items[i].supp.end());
+        std::sort(cg.union_supp.begin(), cg.union_supp.end());
+        cg.union_supp.erase(std::unique(cg.union_supp.begin(), cg.union_supp.end()),
+                            cg.union_supp.end());
+        cg.members.push_back(items[i]);
+      }
+      used_item[i] = 1u;
+    }
+    if (cores.size() >= 2u) {
+      for (size_t i = 0u; i < n; ++i) {
+        if (used_item[i] || items[i].supp.empty()) continue;
+        size_t fit_c = SIZE_MAX;
+        size_t fit_cnt = 0u;
+        for (size_t ci = 0u; ci < cores.size(); ++ci) {
+          if (sorted_is_subset(items[i].supp, cores[ci].union_supp)) {
+            fit_c = ci;
+            ++fit_cnt;
+          }
+        }
+        if (fit_cnt == 1u) {
+          cores[fit_c].members.push_back(items[i]);
+          used_item[i] = 1u;
+        }
+      }
+      bool any_ok = false;
+      for (auto& cg : cores) {
+        if (cg.members.size() < cfg.min_bundle_width ||
+            cg.members.size() > cfg.max_bundle_width ||
+            !all_uncovered(cg.members)) {
+          continue;
+        }
+        bool dummy_multi = false;
+        if (run_scored_orders(prob, swept, cg.members, cfg, "po_lane_core",
+                              used_target, accepted, &po_covered, true, dummy_multi,
+                              extra_merges)) {
+          any_ok = true;
+        }
+      }
+      if (any_ok) return true;
+    }
   }
   return false;
 }
@@ -1773,10 +1950,13 @@ inline bool try_po_bundle_variants(
     const OrigStats& stats,
     const PreArtSwept& swept,
     const std::vector<PairFeature>& cluster,
+    const std::vector<std::pair<uint32_t, uint32_t>>& eff_pairs,
+    const std::vector<uint8_t>& peeled,
     const ArtDetectConfig& cfg,
     std::vector<uint8_t>& used_target,
     std::vector<ArtBundleCandidate>& accepted,
-    std::vector<uint8_t>& po_covered) {
+    std::vector<uint8_t>& po_covered,
+    const std::vector<UnknownOrigPair>& extra_merges = {}) {
   std::vector<uint32_t> union_supp;
   uint64_t union_bloom = 0ULL;
   uint32_t min_idx = prob.n_out;
@@ -1785,7 +1965,9 @@ inline bool try_po_bundle_variants(
   size_t min_idx_supp = SIZE_MAX;
   size_t max_idx_supp = SIZE_MAX;
   uint32_t max_coi = 0u;
+  bool cluster_all_peeled = !cluster.empty();
   for (const auto& pf : cluster) {
+    if (!pf.peeled) cluster_all_peeled = false;
     union_supp.insert(union_supp.end(), pf.supp.begin(), pf.supp.end());
     union_bloom |= stats.bloom64[pf.ol >> 1] | stats.bloom64[pf.or_ >> 1];
     if (pf.index <= min_idx) {
@@ -1804,12 +1986,16 @@ inline bool try_po_bundle_variants(
 
   auto po_fits_union = [&](uint32_t idx, PairFeature& out_pf) -> bool {
     if (po_covered[idx]) return false;
-    const auto [ol, or_] = prob.outs[idx];
+    if (cluster_all_peeled && !peeled[idx]) return false;
+    const auto [ol, or_] = eff_pairs[idx];
     const uint64_t bm = stats.bloom64[ol >> 1] | stats.bloom64[or_ >> 1];
     if ((bm & ~union_bloom) != 0ULL) return false;
     out_pf.index = idx;
     out_pf.ol = ol;
     out_pf.or_ = or_;
+    out_pf.outer_ol = prob.outs[idx].first;
+    out_pf.outer_or = prob.outs[idx].second;
+    out_pf.peeled = (peeled[idx] != 0u);
     stats.compute_pi_support(prob, ol, or_, out_pf.supp, out_pf.coi_gates);
     if (out_pf.supp.empty()) return true;
     if (out_pf.coi_gates > max_coi * 2u + 16u) return false;
@@ -1859,13 +2045,15 @@ inline bool try_po_bundle_variants(
   bool is_multi_lsb = false;
   if (contig.size() <= cfg.max_bundle_width &&
       run_scored_orders(prob, swept, contig, cfg, "po_contig",
-                        used_target, accepted, &po_covered, true, is_multi_lsb)) {
+                        used_target, accepted, &po_covered, true, is_multi_lsb,
+                        extra_merges)) {
     return true;
   }
 
   // Variant 2: Multi-lane split (`>= 64` outputs or `> max_bundle_width` or multiple LSBs).
   if (contig.size() >= 64u || contig.size() > cfg.max_bundle_width || is_multi_lsb) {
-    if (try_multi_lane_splits(prob, swept, contig, cfg, used_target, accepted, po_covered)) {
+    if (try_multi_lane_splits(prob, swept, contig, cfg, used_target, accepted, po_covered,
+                              extra_merges)) {
       return true;
     }
     if (contig.size() > cfg.max_bundle_width) {
@@ -1877,7 +2065,7 @@ inline bool try_po_bundle_variants(
         std::vector<PairFeature> slice(contig.begin() + off, contig.begin() + end);
         bool dm = false;
         run_scored_orders(prob, swept, slice, cfg, "po_split",
-                          used_target, accepted, &po_covered, true, dm);
+                          used_target, accepted, &po_covered, true, dm, extra_merges);
       }
       bool any_cov = false;
       for (const auto& pf : cluster) {
@@ -1903,7 +2091,7 @@ inline bool try_po_bundle_variants(
     bool dm = false;
     if (completed.size() > contig.size() &&
         run_scored_orders(prob, swept, completed, cfg, "po_alllow",
-                          used_target, accepted, &po_covered, true, dm)) {
+                          used_target, accepted, &po_covered, true, dm, extra_merges)) {
       return true;
     }
   }
@@ -1912,7 +2100,7 @@ inline bool try_po_bundle_variants(
   if (contig.size() == cluster.size()) return false;
   bool dm = false;
   return run_scored_orders(prob, swept, cluster, cfg, "po_raw",
-                           used_target, accepted, &po_covered, true, dm);
+                           used_target, accepted, &po_covered, true, dm, extra_merges);
 }
 
 inline std::vector<std::vector<PairFeature>> cluster_by_support(
@@ -2036,6 +2224,401 @@ inline void detect_internal_bundles(
   }
 }
 
+inline bool extract_xor_pair(const AigView& aig, uint32_t lit,
+                             uint32_t& out_x, uint32_t& out_y, uint32_t& out_neg) {
+  const uint32_t nd = lit >> 1;
+  if (nd <= aig.n_pi || nd >= aig.len) return false;
+  const auto [l0, l1] = aig.gate(nd);
+  if ((l0 & 1u) != 1u || (l1 & 1u) != 1u) return false;
+  const uint32_t n0 = l0 >> 1;
+  const uint32_t n1 = l1 >> 1;
+  if (n0 <= aig.n_pi || n1 <= aig.n_pi) return false;
+  const auto [a0, a1] = aig.gate(n0);
+  const auto [b0, b1] = aig.gate(n1);
+  if ((a0 == (b0 ^ 1u) && a1 == (b1 ^ 1u)) ||
+      (a0 == (b1 ^ 1u) && a1 == (b0 ^ 1u))) {
+    out_x = a0;
+    out_y = a1;
+    out_neg = lit & 1u;
+    return true;
+  }
+  return false;
+}
+
+// Recognize 2:1 mux `ite(sel, d1, d0)` in AIG representation, handling AND-OR
+// muxes (both root polarities), XOR muxes, and commuted/inverted selectors.
+// Canonicalizes `out_sel` to positive node literal `(sel_nd << 1)`.
+inline bool extract_ite(const AigView& aig, uint32_t lit,
+                        uint32_t& out_sel, uint32_t& out_d1, uint32_t& out_d0) {
+  const uint32_t nd = lit >> 1;
+  if (nd <= aig.n_pi || nd >= aig.len) return false;
+  const uint32_t pol = lit & 1u;
+  const auto [l0, l1] = aig.gate(nd);
+  if ((l0 & 1u) != 1u || (l1 & 1u) != 1u) return false;
+  const uint32_t n0 = l0 >> 1;
+  const uint32_t n1 = l1 >> 1;
+  if (n0 <= aig.n_pi || n1 <= aig.n_pi) return false;
+
+  const auto [a0, a1] = aig.gate(n0);
+  const auto [b0, b1] = aig.gate(n1);
+  const bool is_xor =
+      (a0 == (b0 ^ 1u) && a1 == (b1 ^ 1u)) ||
+      (a0 == (b1 ^ 1u) && a1 == (b0 ^ 1u));
+  if (is_xor) {
+    for (int sw = 0; sw < 2; ++sw) {
+      const uint32_t cx = (sw == 0) ? a0 : a1;
+      const uint32_t cm = (sw == 0) ? a1 : a0;
+      if ((cm & 1u) != 0u || (cm >> 1) <= aig.n_pi) continue;
+      const auto [m0, m1] = aig.gate(cm >> 1);
+      for (int msw = 0; msw < 2; ++msw) {
+        uint32_t s = (msw == 0) ? m0 : m1;
+        const uint32_t xtf = (msw == 0) ? m1 : m0;
+        uint32_t u = 0u, v = 0u, xneg = 0u;
+        if (!extract_xor_pair(aig, xtf, u, v, xneg)) continue;
+        uint32_t d1 = 0u;
+        if ((u >> 1) == (cx >> 1)) {
+          d1 = v ^ (u ^ cx) ^ xneg;
+        } else if ((v >> 1) == (cx >> 1)) {
+          d1 = u ^ (v ^ cx) ^ xneg;
+        } else {
+          continue;
+        }
+        uint32_t d0 = cx;
+        if (pol != 0u) {
+          d1 ^= 1u;
+          d0 ^= 1u;
+        }
+        if ((s & 1u) != 0u) {
+          s ^= 1u;
+          std::swap(d1, d0);
+        }
+        out_sel = s;
+        out_d1 = d1;
+        out_d0 = d0;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  uint32_t sel = 0u, d1 = 0u, d0 = 0u;
+  if (a0 == (b0 ^ 1u)) {
+    sel = a0; d1 = a1; d0 = b1;
+  } else if (a0 == (b1 ^ 1u)) {
+    sel = a0; d1 = a1; d0 = b0;
+  } else if (a1 == (b0 ^ 1u)) {
+    sel = a1; d1 = a0; d0 = b1;
+  } else if (a1 == (b1 ^ 1u)) {
+    sel = a1; d1 = a0; d0 = b0;
+  } else {
+    return false;
+  }
+  if (pol == 0u) {
+    d1 ^= 1u;
+    d0 ^= 1u;
+  }
+  if ((sel & 1u) != 0u) {
+    sel ^= 1u;
+    std::swap(d1, d0);
+  }
+  out_sel = sel;
+  out_d1 = d1;
+  out_d0 = d0;
+  return true;
+}
+
+inline bool extract_degenerate_and_mux(const AigView& aig, uint32_t lit,
+                                       uint32_t target_sel_nd,
+                                       uint32_t& out_d1, uint32_t& out_d0) {
+  const uint32_t nd = lit >> 1;
+  if (nd <= aig.n_pi || nd >= aig.len) return false;
+  const uint32_t pol = lit & 1u;
+  const auto [l0, l1] = aig.gate(nd);
+  for (int sw = 0; sw < 2; ++sw) {
+    const uint32_t s = (sw == 0) ? l0 : l1;
+    const uint32_t x = (sw == 0) ? l1 : l0;
+    if ((s >> 1) != target_sel_nd) continue;
+    uint32_t d1 = ((s & 1u) == 0u) ? x : 0u;
+    uint32_t d0 = ((s & 1u) == 0u) ? 0u : x;
+    if (pol != 0u) {
+      d1 ^= 1u;
+      d0 ^= 1u;
+    }
+    out_d1 = d1;
+    out_d0 = d0;
+    return true;
+  }
+  return false;
+}
+
+inline bool sim_match_pol(const CecProb& prob,
+                          const std::vector<uint64_t>* orig_sim,
+                          uint32_t sim_words,
+                          uint32_t lit_a, uint32_t lit_b,
+                          uint8_t& out_pol, bool allow_inv) {
+  if (orig_sim == nullptr || sim_words == 0u ||
+      orig_sim->size() < static_cast<size_t>(prob.orig_len()) * sim_words) {
+    out_pol = 0u;
+    return true;
+  }
+  const uint64_t* sa = &(*orig_sim)[static_cast<size_t>(lit_a >> 1) * sim_words];
+  const uint64_t* sb = &(*orig_sim)[static_cast<size_t>(lit_b >> 1) * sim_words];
+  const uint64_t ma = (lit_a & 1u) ? ~0ULL : 0ULL;
+  const uint64_t mb = (lit_b & 1u) ? ~0ULL : 0ULL;
+  const uint64_t last_mask =
+      (prob.n_pi < 6u) ? ((1ULL << (1u << prob.n_pi)) - 1ULL) : ~0ULL;
+  bool eq0 = true;
+  bool eq1 = allow_inv;
+  for (uint32_t w = 0u; w < sim_words; ++w) {
+    const uint64_t va = sa[w] ^ ma;
+    const uint64_t vb = sb[w] ^ mb;
+    uint64_t diff = va ^ vb;
+    uint64_t sum = ~(va ^ vb);
+    if (w + 1u == sim_words && prob.n_pi < 6u) {
+      diff &= last_mask;
+      sum &= last_mask;
+    }
+    if (diff != 0ULL) eq0 = false;
+    if (sum != 0ULL) eq1 = false;
+    if (!eq0 && !eq1) return false;
+  }
+  if (eq0) {
+    out_pol = 0u;
+    return true;
+  }
+  if (eq1) {
+    out_pol = 1u;
+    return true;
+  }
+  return false;
+}
+
+inline bool verify_orig_pair_sat(const CecProb& prob,
+                                 uint32_t lit_a, uint32_t lit_b,
+                                 uint32_t max_coi_gates, uint32_t cut_limit,
+                                 uint64_t conflict_budget) {
+  if (lit_a == lit_b) return true;
+  if (lit_a == (lit_b ^ 1u)) return false;
+
+  std::vector<uint8_t> in_coi(prob.orig_len(), 0u);
+  std::vector<uint32_t> stk;
+  auto push = [&](uint32_t nd) {
+    if (nd > prob.n_pi && nd < prob.orig_len() && !in_coi[nd]) {
+      in_coi[nd] = 1u;
+      stk.push_back(nd);
+    }
+  };
+  push(lit_a >> 1);
+  push(lit_b >> 1);
+  uint32_t coi_cnt = 0u;
+  while (!stk.empty()) {
+    const uint32_t nd = stk.back();
+    stk.pop_back();
+    ++coi_cnt;
+    if (max_coi_gates > 0u && coi_cnt > max_coi_gates) return false;
+    const auto [l0, l1] = prob.gates[nd - (prob.n_pi + 1u)];
+    push(l0 >> 1);
+    push(l1 >> 1);
+  }
+
+  WorkingAig waig(prob.n_pi, std::max<uint32_t>(256u, coi_cnt + 16u));
+  std::vector<uint32_t> sub(prob.orig_len(), 0u);
+  for (uint32_t i = 1u; i <= prob.n_pi; ++i) sub[i] = 2u * i;
+  for (uint32_t g = prob.n_pi + 1u; g < prob.orig_len(); ++g) {
+    if (!in_coi[g]) continue;
+    const auto [l0, l1] = prob.gates[g - (prob.n_pi + 1u)];
+    const uint32_t s0 = sub[l0 >> 1] ^ (l0 & 1u);
+    const uint32_t s1 = sub[l1 >> 1] ^ (l1 & 1u);
+    sub[g] = waig.mk_and(s0, s1);
+  }
+  const uint32_t wa = sub[lit_a >> 1] ^ (lit_a & 1u);
+  const uint32_t wb = sub[lit_b >> 1] ^ (lit_b & 1u);
+  ConeScratch scratch;
+  auto res = verify_equiv_sat(waig, scratch, wa, wb, cut_limit, conflict_budget, true);
+  return res.status == SatStatus::Unsat;
+}
+
+inline void peel_outer_muxes(
+    const CecProb& prob,
+    const std::vector<uint32_t>& unresolved_pos,
+    const ArtDetectConfig& cfg,
+    const std::vector<uint64_t>* orig_sim,
+    uint32_t sim_words,
+    std::vector<std::pair<uint32_t, uint32_t>>& eff_pairs,
+    std::vector<uint8_t>& peeled,
+    std::vector<uint8_t>& fast_resolved,
+    std::vector<UnknownOrigPair>& out_force_merges) {
+  eff_pairs = prob.outs;
+  peeled.assign(prob.n_out, 0u);
+  fast_resolved.assign(prob.n_out, 0u);
+  out_force_merges.clear();
+
+  const AigView pview = AigView::from_prob(prob);
+  std::unordered_map<uint64_t, int> sel_cache;  // -1 = fail, 0 = eq pol0, 1 = eq pol1
+  std::unordered_map<uint64_t, bool> branch_cache;
+  std::unordered_set<uint32_t> seen_force;
+
+  auto record_force = [&](uint32_t lit_a, uint32_t lit_b, uint8_t pol) {
+    const uint32_t na = lit_a >> 1;
+    const uint32_t nb = lit_b >> 1;
+    if (na == nb) return;
+    const uint32_t tgt = std::max(na, nb);
+    const uint32_t oth_nd = std::min(na, nb);
+    const uint32_t oth_pol = ((lit_a & 1u) ^ (lit_b & 1u) ^ pol);
+    if (tgt > prob.n_pi && seen_force.insert(tgt).second) {
+      out_force_merges.push_back({tgt, (oth_nd << 1) | oth_pol});
+    }
+  };
+
+  auto check_sel_equiv = [&](uint32_t sel_l, uint32_t sel_r, uint8_t& out_pol) -> bool {
+    if (sel_l == sel_r) {
+      out_pol = 0u;
+      return true;
+    }
+    if (sel_l == (sel_r ^ 1u)) {
+      out_pol = 1u;
+      return true;
+    }
+    const uint64_t key = (static_cast<uint64_t>(sel_l >> 1) << 32) | (sel_r >> 1);
+    auto it = sel_cache.find(key);
+    if (it != sel_cache.end()) {
+      if (it->second < 0) return false;
+      out_pol = static_cast<uint8_t>(it->second);
+      return true;
+    }
+    uint8_t sim_pol = 0u;
+    const bool have_sim = (orig_sim != nullptr && sim_words > 0u);
+    if (have_sim && !sim_match_pol(prob, orig_sim, sim_words, sel_l, sel_r, sim_pol, true)) {
+      sel_cache[key] = -1;
+      return false;
+    }
+    const uint64_t budget = std::max<uint64_t>(cfg.pre_art_merge_budget, 4000ULL);
+    if ((!have_sim || sim_pol == 0u) &&
+        verify_orig_pair_sat(prob, sel_l, sel_r, 8192u, cfg.pre_art_cut_limit, budget)) {
+      sel_cache[key] = 0;
+      out_pol = 0u;
+      return true;
+    }
+    if ((!have_sim || sim_pol == 1u) &&
+        verify_orig_pair_sat(prob, sel_l, sel_r ^ 1u, 8192u, cfg.pre_art_cut_limit, budget)) {
+      sel_cache[key] = 1;
+      out_pol = 1u;
+      return true;
+    }
+    sel_cache[key] = -1;
+    return false;
+  };
+
+  auto check_hold_equiv = [&](uint32_t la, uint32_t lb) -> bool {
+    if (la == lb) return true;
+    if (la == (lb ^ 1u)) return false;
+    uint32_t ka = la, kb = lb;
+    if (ka > kb) std::swap(ka, kb);
+    const uint64_t key = (static_cast<uint64_t>(ka) << 32) | kb;
+    auto it = branch_cache.find(key);
+    if (it != branch_cache.end()) return it->second;
+    uint8_t dummy_pol = 0u;
+    if (orig_sim != nullptr && sim_words > 0u &&
+        !sim_match_pol(prob, orig_sim, sim_words, la, lb, dummy_pol, false)) {
+      branch_cache[key] = false;
+      return false;
+    }
+    const bool ok = verify_orig_pair_sat(prob, la, lb, 2048u, cfg.pre_art_cut_limit, 1000ULL);
+    branch_cache[key] = ok;
+    return ok;
+  };
+
+  for (int round = 0; round < 3; ++round) {
+    std::vector<std::pair<uint32_t, uint32_t>> verified_sels;
+    std::unordered_set<uint64_t> seen_vsel;
+    for (uint32_t idx : unresolved_pos) {
+      if (fast_resolved[idx]) continue;
+      uint32_t sl = 0u, d1l = 0u, d0l = 0u;
+      uint32_t sr = 0u, d1r = 0u, d0r = 0u;
+      if (!extract_ite(pview, eff_pairs[idx].first, sl, d1l, d0l) ||
+          !extract_ite(pview, eff_pairs[idx].second, sr, d1r, d0r)) {
+        continue;
+      }
+      uint8_t spol = 0u;
+      if (check_sel_equiv(sl, sr, spol)) {
+        const uint64_t sk = (static_cast<uint64_t>(sl >> 1) << 32) | (sr >> 1);
+        if (seen_vsel.insert(sk).second) {
+          verified_sels.emplace_back(sl >> 1, sr >> 1);
+        }
+      }
+    }
+    if (verified_sels.empty()) break;
+
+    bool any_peeled = false;
+    for (uint32_t idx = 0u; idx < prob.n_out; ++idx) {
+      if (fast_resolved[idx]) continue;
+      const auto [cur_l, cur_r] = eff_pairs[idx];
+      uint32_t sl = 0u, d1l = 0u, d0l = 0u;
+      uint32_t sr = 0u, d1r = 0u, d0r = 0u;
+      bool got_l = extract_ite(pview, cur_l, sl, d1l, d0l);
+      bool got_r = extract_ite(pview, cur_r, sr, d1r, d0r);
+      uint8_t spol = 0u;
+      bool matched = false;
+      if (got_l && got_r && check_sel_equiv(sl, sr, spol)) {
+        matched = true;
+      } else {
+        for (const auto [vsl_nd, vsr_nd] : verified_sels) {
+          uint32_t td1l = 0u, td0l = 0u, td1r = 0u, td0r = 0u;
+          bool ok_l = got_l && ((sl >> 1) == vsl_nd);
+          if (ok_l) {
+            td1l = d1l; td0l = d0l;
+          } else {
+            ok_l = extract_degenerate_and_mux(pview, cur_l, vsl_nd, td1l, td0l);
+          }
+          bool ok_r = got_r && ((sr >> 1) == vsr_nd);
+          if (ok_r) {
+            td1r = d1r; td0r = d0r;
+          } else {
+            ok_r = extract_degenerate_and_mux(pview, cur_r, vsr_nd, td1r, td0r);
+          }
+          if (ok_l && ok_r && check_sel_equiv(vsl_nd << 1, vsr_nd << 1, spol)) {
+            sl = vsl_nd << 1;
+            sr = vsr_nd << 1;
+            d1l = td1l; d0l = td0l;
+            d1r = td1r; d0r = td0r;
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (!matched) continue;
+
+      const uint32_t b1_l = d1l;
+      const uint32_t b1_r = (spol == 0u) ? d1r : d0r;
+      const uint32_t b0_l = d0l;
+      const uint32_t b0_r = (spol == 0u) ? d0r : d1r;
+
+      const bool eq0 = check_hold_equiv(b0_l, b0_r);
+      const bool eq1 = check_hold_equiv(b1_l, b1_r);
+      if (eq0 && eq1) {
+        record_force(sl, sr, spol);
+        record_force(b0_l, b0_r, 0u);
+        record_force(b1_l, b1_r, 0u);
+        fast_resolved[idx] = 1u;
+        any_peeled = true;
+      } else if (eq0) {
+        record_force(sl, sr, spol);
+        record_force(b0_l, b0_r, 0u);
+        eff_pairs[idx] = {b1_l, b1_r};
+        peeled[idx] = 1u;
+        any_peeled = true;
+      } else if (eq1) {
+        record_force(sl, sr, spol);
+        record_force(b1_l, b1_r, 0u);
+        eff_pairs[idx] = {b0_l, b0_r};
+        peeled[idx] = 1u;
+        any_peeled = true;
+      }
+    }
+    if (!any_peeled) break;
+  }
+}
+
 }  // namespace detail
 
 // Detect and ARiSCA-verify arithmetic word bundles on a CEC2 problem after Pass 1
@@ -2054,22 +2637,28 @@ inline std::vector<ArtBundleCandidate> detect_art_word_bundles(
   if (unresolved_pos.empty()) return {};
 
   const detail::OrigStats stats(prob);
-  std::vector<detail::PairFeature> unres_feats;
-  unres_feats.reserve(unresolved_pos.size());
+
+  // 1. Peel outer identical-branch hold/enable muxes and collect wide-selector
+  //    SAT merge targets BEFORE constructing `PreArtSwept` and clustering.
+  std::vector<std::pair<uint32_t, uint32_t>> eff_pairs;
+  std::vector<uint8_t> peeled;
+  std::vector<uint8_t> fast_resolved;
+  std::vector<UnknownOrigPair> force_merges;
+  detail::peel_outer_muxes(prob, unresolved_pos, cfg, orig_sim, sim_words,
+                           eff_pairs, peeled, fast_resolved, force_merges);
+
   uint64_t unres_bloom = 0ULL;
   for (uint32_t idx : unresolved_pos) {
-    detail::PairFeature pf;
-    pf.index = idx;
-    pf.ol = prob.outs[idx].first;
-    pf.or_ = prob.outs[idx].second;
-    unres_bloom |= stats.bloom64[pf.ol >> 1] | stats.bloom64[pf.or_ >> 1];
-    stats.compute_pi_support(prob, pf.ol, pf.or_, pf.supp, pf.coi_gates);
-    pf.depth = std::max(stats.topo_depth[pf.ol >> 1], stats.topo_depth[pf.or_ >> 1]);
-    unres_feats.push_back(std::move(pf));
+    if (fast_resolved[idx]) continue;
+    unres_bloom |= stats.bloom64[prob.outs[idx].first >> 1] |
+                   stats.bloom64[prob.outs[idx].second >> 1];
+  }
+  for (const auto& fm : force_merges) {
+    unres_bloom |= stats.bloom64[fm.orig_gate] | stats.bloom64[fm.orig_other_lit >> 1];
   }
 
   std::vector<uint32_t> swept_roots;
-  swept_roots.reserve(prob.n_out * 2u);
+  swept_roots.reserve(prob.n_out * 2u + force_merges.size() * 2u);
   for (uint32_t idx = 0u; idx < prob.n_out; ++idx) {
     const auto [ol, or_] = prob.outs[idx];
     const uint64_t bm = stats.bloom64[ol >> 1] | stats.bloom64[or_ >> 1];
@@ -2078,7 +2667,57 @@ inline std::vector<ArtBundleCandidate> detect_art_word_bundles(
       swept_roots.push_back(or_);
     }
   }
-  const detail::PreArtSwept swept(prob, swept_roots, pass1_merges, cfg, orig_sim, sim_words);
+  for (const auto& fm : force_merges) {
+    swept_roots.push_back(fm.orig_gate << 1);
+    swept_roots.push_back(fm.orig_other_lit);
+  }
+  const detail::PreArtSwept swept(prob, swept_roots, pass1_merges, cfg,
+                                  orig_sim, sim_words, force_merges);
+
+  // 2. Fast pre-clustering resolution of easy non-arithmetic sibling POs
+  //    (on peeled inner cones in `swept.pre_waig`), then build `unres_feats`
+  //    using ONLY the peeled inner cones `(el, er)` for clean clustering hygiene.
+  std::vector<detail::PairFeature> unres_feats;
+  unres_feats.reserve(unresolved_pos.size());
+  ConeScratch fast_scratch;
+  for (uint32_t idx : unresolved_pos) {
+    if (fast_resolved[idx]) continue;
+    const auto [el, er] = eff_pairs[idx];
+    const uint32_t wl = swept.map_orig_lit(el);
+    const uint32_t wr = swept.map_orig_lit(er);
+    if (wl == wr) {
+      fast_resolved[idx] = 1u;
+      continue;
+    }
+    if (wl != (wr ^ 1u)) {
+      auto r_fast = verify_equiv_sat(swept.pre_waig, fast_scratch, wl, wr,
+                                     cfg.pre_art_cut_limit, 1000ULL, false);
+      if (r_fast.status == SatStatus::Unknown) {
+        std::vector<uint32_t> full_cone;
+        bool hit_lim = false;
+        fast_scratch.extract(swept.pre_waig, wl, wr, false, 4096u, full_cone, hit_lim);
+        if (!hit_lim) {
+          r_fast = solve_cone_with_core(swept.pre_waig, fast_scratch, full_cone,
+                                        wl, wr, false, 1000ULL);
+        }
+      }
+      if (r_fast.status == SatStatus::Unsat) {
+        fast_resolved[idx] = 1u;
+        continue;
+      }
+    }
+
+    detail::PairFeature pf;
+    pf.index = idx;
+    pf.ol = el;
+    pf.or_ = er;
+    pf.outer_ol = prob.outs[idx].first;
+    pf.outer_or = prob.outs[idx].second;
+    pf.peeled = (peeled[idx] != 0u);
+    stats.compute_pi_support(prob, el, er, pf.supp, pf.coi_gates);
+    pf.depth = std::max(stats.topo_depth[el >> 1], stats.topo_depth[er >> 1]);
+    if (!pf.supp.empty()) unres_feats.push_back(std::move(pf));
+  }
 
   std::vector<uint8_t> used_target(prob.orig_len(), 0u);
   std::vector<uint8_t> po_covered(prob.n_out, 0u);
@@ -2086,12 +2725,13 @@ inline std::vector<ArtBundleCandidate> detect_art_word_bundles(
 
   auto clusters = detail::cluster_by_support(unres_feats);
   for (const auto& cl : clusters) {
-    detail::try_po_bundle_variants(prob, stats, swept, cl, cfg, used_target, accepted, po_covered);
+    detail::try_po_bundle_variants(prob, stats, swept, cl, eff_pairs, peeled, cfg,
+                                   used_target, accepted, po_covered, force_merges);
   }
 
   std::vector<uint32_t> remaining_pos;
   for (uint32_t idx : unresolved_pos) {
-    if (!po_covered[idx]) remaining_pos.push_back(idx);
+    if (!po_covered[idx] && !fast_resolved[idx]) remaining_pos.push_back(idx);
   }
   if (!remaining_pos.empty()) {
     detail::detect_internal_bundles(
