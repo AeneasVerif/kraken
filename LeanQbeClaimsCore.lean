@@ -9,6 +9,7 @@ public import LeanQbe.Claims.Core.WasmSfi
 public import LeanQbe.Claims.Core.Lcnf
 public import LeanQbe.Claims.Core.VibesatGf2
 public import LeanQbe.Claims.Core.Cec
+public import LeanQbe.Claims.Core.CecFrontDoor
 public import LeanQbe.Claims.Core.CecHybrid
 
 set_option autoImplicit false

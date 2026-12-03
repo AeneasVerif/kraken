@@ -38,6 +38,7 @@ public import LeanQbe.T.Arm64.BitblastKbNv
 public import LeanQbe.T.Arm64.BitblastPlanFidelity
 public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Arm64.CecCertKitten
+public import LeanQbe.T.Arm64.CecFrontDoorCert
 public import LeanQbe.T.Arm64.CecHybCert
 public import LeanQbe.T.Arm64.ChaCha
 public import LeanQbe.T.Arm64.DebugAsm
@@ -163,11 +164,15 @@ public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.KEntry
 public import LeanQbe.T.Examples.Cec.Build.Arm64.Art
 public import LeanQbe.T.Examples.Cec.Build.Arm64.Core
 public import LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
+public import LeanQbe.T.Examples.Cec.Build.Arm64.FrontDoor
+public import LeanQbe.T.Examples.Cec.Build.Arm64.FrontDoorEmitData
+public import LeanQbe.T.Examples.Cec.Build.Arm64.FrontDoorLinked
 public import LeanQbe.T.Examples.Cec.Build.Arm64.HybEmitData
 public import LeanQbe.T.Examples.Cec.Build.Arm64.HybLinked
 public import LeanQbe.T.Examples.Cec.Build.Arm64.Linked
 public import LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.Art
 public import LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.Core
+public import LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.FrontDoor
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Arena
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone

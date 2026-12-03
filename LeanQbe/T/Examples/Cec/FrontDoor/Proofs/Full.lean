@@ -373,7 +373,14 @@ public theorem cec_check_aiger_pair_implies_traceEquiv
               buildStepMiterProb g0 g1 rm = some p ∧
               (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
                 TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))))
+                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+          (res = fdSat64 →
+            ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
+              parseAigerSeq aig0Bs = some g0 ∧
+              parseAigerSeq aig1Bs = some g1 ∧
+              parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
+              buildStepMiterProb g0 g1 rm = some p ∧
+              MiterNonEquiv p.toMiter))
       (fun _ _ _ _ => False) := by
   refine cecFrontDoorPair_moduleOk.wp_restrict (fn := cecCheckAigerPairFn)
     cecFrontDoorPairModule_fns_split ?_
@@ -383,8 +390,8 @@ public theorem cec_check_aiger_pair_implies_traceEquiv
     (descPtr, hintsPtr, hintsLen, ()) m _ (fun _ _ _ _ => False) ?_
   refine ⟨d, aig0Bs, aig1Bs, rmapBs, hintsBs, workBs, R,
     hDescNz, hA0Len, hA1Len, hRmLen, hHintsLen, hWCapLen, hm, ?_⟩
-  intro res workBs' m' hLen hRes hAcc hm'
-  refine ⟨workBs', hLen, hRes, hm', ?_⟩
+  intro res workBs' m' hLen hRes hAcc hSat hm'
+  refine ⟨workBs', hLen, hRes, hm', ?_, hSat⟩
   intro hEqAcc
   obtain ⟨g0, g1, rm, p, hP0, hP1, hRm, hProb, hMiter⟩ := hAcc hEqAcc
   have hwf0 := parseAigerSeq_wf hP0

@@ -237,3 +237,17 @@ LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_consiste
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_accept_mul2
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_reject
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_kitten_run
+# LeanQbe.Claims.X64.CecFrontDoor
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_legalSigAll
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_bound_le
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_bound_eq
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_bounds_le
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_emit_eq
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_obj_sound
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_fnSpec
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_sound_of_host
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_accept_sound
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_cex_sound
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_comb_run
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_cex_run
+LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_seq_run

@@ -291,7 +291,7 @@ private theorem buildStepMiterProb_of_fd (g0 g1 : AigerSeq) (rm : RMap)
     unfold fdCecMaxNodesNat cecMaxNodes fdCecMaxOutNat cecMaxOut at *
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
     refine ⟨⟨⟨⟨hIEq, hOEq⟩, hRmSz⟩, hMaxN⟩, ?_⟩
-    rw [hOutLen]; exact hOBd
+    rw [hOutLen]; exact Nat.le_trans hOBd (by decide)
   simp only [hOk, ↓reduceIte]
   exact ⟨_, rfl⟩
 
@@ -1254,12 +1254,12 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
         · ftactic =>
             rename_i cec2Len workBs' m1 hWLen _hFail
             exact hQ fdReject64 workBs' m1 hWLen (Or.inr (Or.inr rfl))
-              (fun h => absurd h (by decide))
+              (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
               (by framecalc using hm)
         · ftactic =>
             rename_i cec2Len workBs' m1 hWLen _hOk _hBr
             exact hQ fdReject64 workBs' m1 hWLen (Or.inr (Or.inr rfl))
-              (fun h => absurd h (by decide))
+              (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
               (by framecalc using hm)
         · tactic =>
             rename_i cec2Len workBs' m1 hWLen hOk hBr
@@ -1286,7 +1286,7 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
                 · cases hProb
               have hOutLen := buildStepMiterOuts_len g0 g1 rm (parseRMap_wf hRm).entries_sz
               have hOutIf : (if g0.O + fdNMapped rm = 0 then 1 else g0.O + fdNMapped rm) ≤
-                  65536 := by
+                  1048576 := by
                 rw [← hOutLen, ← hPFields.2]; exact hOLe
               rw [hEnc.1]
               omega
@@ -1330,7 +1330,7 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
               fcall hCheckBytes using hmCheck
               fsteps_nogrp
               ftactic =>
-                rename_i res workTail' m2 hWtLen hResCases hAcc _hSat
+                rename_i res workTail' m2 hWtLen hResCases hAcc hSat
                 have hPadLen : padBs.length = off.toNat - cec2Len.toNat := by
                   dsimp only [padBs]
                   rw [List.length_take, List.length_drop, hWLen]; omega
@@ -1370,7 +1370,13 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
                     dsimp only [workBs'']
                     rw [← bytesMem_join hJoin2]; framecalc using h1
                   framecalc using h2
-                refine hQ res workBs'' m2 hWLen'' ?_ ?_ hmRes
+                have hProbEq : ∀ {p'}, parseCecProb probBs = some p' → p' = p := by
+                  intro p' hParseP'
+                  have h1 := parseCecProb_encodeCecProbOf hProbWf
+                  dsimp only [probBs] at hParseP'
+                  rw [h1, Option.some.injEq] at hParseP'
+                  exact hParseP'.symm
+                refine hQ res workBs'' m2 hWLen'' ?_ ?_ ?_ hmRes
                 · simpa [fdAccept64, fdSat64, fdReject64,
                     LeanQbe.T.Examples.Cec.Spec.cecAccept64,
                     LeanQbe.T.Examples.Cec.Spec.cecSat64,
@@ -1379,9 +1385,9 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
                   have hCecAcc : res = LeanQbe.T.Examples.Cec.Spec.cecAccept64 := by
                     simpa [fdAccept64, LeanQbe.T.Examples.Cec.Spec.cecAccept64] using hResAcc
                   obtain ⟨p', hParseP', hMiter⟩ := hAcc hCecAcc
-                  have hPeq : p' = p := by
-                    have h1 := parseCecProb_encodeCecProbOf hProbWf
-                    dsimp only [probBs] at hParseP'
-                    rw [h1, Option.some.injEq] at hParseP'
-                    exact hParseP'.symm
-                  exact ⟨g0, g1, rm, p, hP0, hP1, hRm, hProb, hPeq ▸ hMiter⟩
+                  exact ⟨g0, g1, rm, p, hP0, hP1, hRm, hProb, hProbEq hParseP' ▸ hMiter⟩
+                · intro hResSat
+                  have hCecSat : res = LeanQbe.T.Examples.Cec.Spec.cecSat64 := by
+                    simpa [fdSat64, LeanQbe.T.Examples.Cec.Spec.cecSat64] using hResSat
+                  obtain ⟨p', hParseP', hNonEq⟩ := hSat hCecSat
+                  exact ⟨g0, g1, rm, p, hP0, hP1, hRm, hProb, hProbEq hParseP' ▸ hNonEq⟩

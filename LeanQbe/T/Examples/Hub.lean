@@ -403,9 +403,12 @@ public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge
 public import LeanQbe.T.Examples.Cec.Build.Flat
 public import LeanQbe.T.Examples.Cec.Build.FlatArt
+public import LeanQbe.T.Examples.Cec.Build.FrontDoorFlat
 public import LeanQbe.T.Examples.Cec.Build.HybHelpers
+public import LeanQbe.T.Examples.Cec.FrontDoor.Link
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full
+public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.InitCtx
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.ParseAiger
@@ -425,6 +428,7 @@ public import LeanQbe.T.Examples.Cec.FrontDoor.Src.HeaderElab
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.ParseAiger
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
+public import LeanQbe.T.Examples.Cec.FrontDoorLinkedBridge
 public import LeanQbe.T.Examples.Cec.HybLink
 public import LeanQbe.T.Examples.Cec.HybLinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.HybSlab

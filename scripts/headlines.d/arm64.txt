@@ -175,3 +175,17 @@ LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChun
 LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_consistent
 LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_text_eq
 LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunk_valid_entry
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_legalSigAll
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_bound_le
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_bound_le_2048
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_bound_eq
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_bounds_le
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_emit_eq
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_obj_sound
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_fnSpec
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_sound_of_host
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_accept_sound
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_cex_sound
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_nv_comb_run
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_nv_cex_run
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_nv_seq_run

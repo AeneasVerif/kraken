@@ -2536,6 +2536,219 @@
         "0_reject"
       ],
       "witness": "ariscaArm64_byteSem_returns_accept_mul2 + ariscaArm64_byteSem_returns_reject"
+    },
+    {
+      "id": "cec_frontdoor_core",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Core/CecFrontDoor.lean",
+      "module": "LeanQbe.Claims.Core.CecFrontDoor",
+      "theorems": [
+        "LeanQbe.Claims.Core.CecFrontDoor.cecFdPair_moduleOk",
+        "LeanQbe.Claims.Core.CecFrontDoor.cecFdPairModule_wf",
+        "LeanQbe.Claims.Core.CecFrontDoor.cecFdLinked_moduleOk",
+        "LeanQbe.Claims.Core.CecFrontDoor.cecFdLinkedMod_fns_length",
+        "LeanQbe.Claims.Core.CecFrontDoor.cec_check_aiger_pair_linked_sound",
+        "LeanQbe.Claims.Core.CecFrontDoor.cec_fd_nv0_comb_equiv",
+        "LeanQbe.Claims.Core.CecFrontDoor.cec_fd_nv0_comb_nonequiv",
+        "LeanQbe.Claims.Core.CecFrontDoor.cec_fd_nv0_seq_equiv",
+        "LeanQbe.Claims.Core.CecFrontDoor.cec_fd_comb_accept_nv",
+        "LeanQbe.Claims.Core.CecFrontDoor.cec_fd_comb_cex_nv",
+        "LeanQbe.Claims.Core.CecFrontDoor.cec_fd_seq_accept_nv"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "notes": "20-fn AIGER+RMAP1 front-door linked onto 523-fn cecPlanLinkedMod (543-fn closed cecFrontDoorLinkedMod), relational sequential TraceEquiv soundness (20 -> TraceEquiv under rm.toRegCorr, 10 -> MiterNonEquiv), and NV-0/NV-1 witnesses for L=0 accept, L=0 CEX, and L=1 sequential accept.",
+      "level": "QBE",
+      "arch": "core",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cec_fd_comb_accept_nv + cec_fd_comb_cex_nv + cec_fd_seq_accept_nv"
+    },
+    {
+      "id": "cec_frontdoor_x64_bounds",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/CecFrontDoor.lean",
+      "module": "LeanQbe.Claims.X64.CecFrontDoor",
+      "theorems": [
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_legalSigAll",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_bound_le",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_bound_eq",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_bounds_le",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_emit_eq",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_obj_sound"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Zero-recompilation SysV x86-64 Front-Door LinkedCert (543 fns, oracle-only Build/Oracle/Amd64/FrontDoor, 2104 B stack bound <= 4096 B), compileModule emit_eq, and AsmV2 closed .text obj_sound.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "sig_legality",
+        "stack_bound_2104",
+        "emit_eq",
+        "obj_sound"
+      ],
+      "witness": "cecFd_x64_emit_eq + cecFd_x64_obj_sound"
+    },
+    {
+      "id": "cec_frontdoor_x64_host",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/CecFrontDoor.lean",
+      "module": "LeanQbe.Claims.X64.CecFrontDoor",
+      "theorems": [
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_fnSpec",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_sound_of_host",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_accept_sound",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_cex_sound"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Arbitrary-host SysV x86-64 Front-Door CEC soundness: 0 ModuleOk/LinkedCert hypotheses, %rax = 20#64 -> TraceEquiv under rm.toRegCorr, %rax = 10#64 -> MiterNonEquiv, with callee-saved, rsp+8, and descriptor/AIG/RMAP1/hints/work framing.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cecFd_x64_nv_comb_run + cecFd_x64_nv_cex_run + cecFd_x64_nv_seq_run"
+    },
+    {
+      "id": "cec_frontdoor_x64_nv",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/CecFrontDoor.lean",
+      "module": "LeanQbe.Claims.X64.CecFrontDoor",
+      "theorems": [
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_comb_run",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_cex_run",
+        "LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_seq_run"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Unconditional concrete-host x86-64 machine-code non-vacuity runs on FrontDoorLinked.cecFdCert.host: L=0 accept (%rax = 20#64), L=0 CEX (%rax = 10#64), and L=1 sequential accept (%rax = 20#64 with RMAP1 -> TraceEquiv).",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv"
+      ],
+      "witness": "cecFd_x64_nv_comb_run + cecFd_x64_nv_cex_run + cecFd_x64_nv_seq_run"
+    },
+    {
+      "id": "cec_frontdoor_arm64_bounds",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/CecFrontDoor.lean",
+      "module": "LeanQbe.Claims.Arm64.CecFrontDoor",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_legalSigAll",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_bound_le",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_bound_le_2048",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_bound_eq",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_bounds_le",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_emit_eq",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_obj_sound"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Zero-recompilation AAPCS64 Arm64 Front-Door LinkedCert (543 fns, oracle-only Build/Oracle/Arm64/FrontDoor, 1872 B stack bound <= 2048 B), compileModule emit_eq, and AsmV2 closed .text obj_sound.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "sig_legality",
+        "stack_bound_1872",
+        "emit_eq",
+        "obj_sound"
+      ],
+      "witness": "cecFd_arm64_emit_eq + cecFd_arm64_obj_sound"
+    },
+    {
+      "id": "cec_frontdoor_arm64_host",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/CecFrontDoor.lean",
+      "module": "LeanQbe.Claims.Arm64.CecFrontDoor",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_fnSpec",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_sound_of_host",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_accept_sound",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_cex_sound"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Arbitrary-host AAPCS64 Arm64 Front-Door CEC soundness: 0 ModuleOk/LinkedCert hypotheses, X0 = 20#64 -> TraceEquiv under rm.toRegCorr, X0 = 10#64 -> MiterNonEquiv, with X19..X29, SP, and descriptor/AIG/RMAP1/hints/work framing.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cecFd_arm64_nv_comb_run + cecFd_arm64_nv_cex_run + cecFd_arm64_nv_seq_run"
+    },
+    {
+      "id": "cec_frontdoor_arm64_nv",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/CecFrontDoor.lean",
+      "module": "LeanQbe.Claims.Arm64.CecFrontDoor",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_comb_run",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_cex_run",
+        "LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_seq_run"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": [
+        "ModuleOk",
+        "LinkedCert"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Unconditional concrete-host Arm64 machine-code non-vacuity runs on FrontDoorLinked.cecFdCert.host: L=0 accept (X0 = 20#64), L=0 CEX (X0 = 10#64), and L=1 sequential accept (X0 = 20#64 with RMAP1 -> TraceEquiv).",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv"
+      ],
+      "witness": "cecFd_arm64_nv_comb_run + cecFd_arm64_nv_cex_run + cecFd_arm64_nv_seq_run"
     }
   ]
 }

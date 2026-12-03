@@ -192,3 +192,16 @@ LeanQbeTest.T.Amd64ByteSemTest LeanQbeTest.T.Amd64ByteSemTest.lratX64_byteSem_re
 LeanQbeTest.T.Amd64ByteSemTest LeanQbeTest.T.Amd64ByteSemTest.lratX64_byteSem_returns_reject
 LeanQbeTest.T.Amd64ByteSemTest LeanQbeTest.T.Amd64ByteSemTest.lratX64_pinned_of_byteSem_rat_accept
 LeanQbeTest.T.Amd64ByteSemTest LeanQbeTest.T.Amd64ByteSemTest.lratProc_byteSem_returns_rat_accept
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_legalSigAll
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_bound_le
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_bound_eq
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_bounds_le
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_emit_eq
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_obj_sound
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_fnSpec
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_sound_of_host
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_accept_sound
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_cex_sound
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_nv_comb_run
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_nv_cex_run
+LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_nv_seq_run

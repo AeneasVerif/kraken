@@ -79,6 +79,13 @@ returns `20 | 10 | 0`, and `20` implies `MiterEquiv p.toMiter` on the built `CEC
             parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
             buildStepMiterProb g0 g1 rm = some p ∧
             MiterEquiv p.toMiter) →
+        (res = fdSat64 →
+          ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
+            parseAigerSeq aig0Bs = some g0 ∧
+            parseAigerSeq aig1Bs = some g1 ∧
+            parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
+            buildStepMiterProb g0 g1 rm = some p ∧
+            MiterNonEquiv p.toMiter) →
         (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
           bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
           bytesMem hintsPtr hintsBs ⋆ bytesMem d.work_ptr workBs' ⋆ R) m' →
