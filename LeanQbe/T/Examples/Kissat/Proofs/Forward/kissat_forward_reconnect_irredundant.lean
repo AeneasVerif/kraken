@@ -471,6 +471,7 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                                                                       hpost2 hm2
                                                                     obtain ⟨hok2, haw2, hww2, hnd2,
                                                                       hrefs2, hsrch2, hm2'⟩ := hst2
+                                                                    clear hm2
                                                                     sym =>
                                                                       fsteps_nogrp
                                                                       · ftactic =>

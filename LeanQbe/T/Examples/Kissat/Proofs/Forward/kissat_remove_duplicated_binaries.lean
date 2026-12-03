@@ -747,8 +747,8 @@ private theorem dedup_clear_lm_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
                       refine hJ lm' m'
                         ⟨by rw [lm'_h, List.length_set]; exact hlmC, ?_,
                          by simpa only [sep_assoc] using hm'⟩
-                      rw [lm'_h]
-                      simpa using dedup_clear_step hc_lt hc_ws hremC hbin_c hot_c
+                      rw [lm'_h, ← bv32_and_7fffffff_toNat]
+                      exact dedup_clear_step hc_lt hc_ws hremC hbin_c hot_c
               · ftactic =>
                   have hnb_c : (wstkP[c.toNat] &&& 0x80000000#32) = 0#32 := by
                     simpa using (by assumption : (wstkP[c.toNat] &&& 2147483648) = 0)
@@ -851,6 +851,76 @@ private theorem dedup_sep_fill {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) =
       (P2 ⋆ (P0 ⋆ P1 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8)) := by ac_rfl
   rw [heq]
+
+private theorem dedup_assign_step_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
+    (F : FwdExtraFrame) (hAssign : Γ.Has "kissat_assign_unit" (assignUnitSpecWith F))
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 hU : FullHdr}
+    {vs0 vsU : ArrVals} {R : Mem 64 → Prop} {l : BitVec 64} {mU : Mem 64} {ul : Bool}
+    (J : Cont [])
+    (hl_lt : l.toNat < 2 * h0.cur_vars.toNat) (hl1_n : (l + 1).toNat = l.toNat + 1)
+    (hl_ltU : l.toNat < 2 * hU.cur_vars.toNat)
+    (hstU : ForwardDenseFrame h0 hU ∧ hU.wlen = h0.wlen ∧ vsU.arena = vs0.arena ∧
+      DenseHdrBounds hU ∧ ArrLensOk hU dedupBinsArrs vsU ∧ CoreWitnessInv F0 F_cur hU vsU)
+    (hlmU : LitMarksClear hU.max_vars.toNat vsU.lit_mark)
+    (hulP : ul = true → (cnfOfClauses F_cur).EntailsClause (cnfClause [l.toNat]))
+    (hmU_pack : (Eq (hU.toBytes.At hp) ⋆ ArrSet hU dedupBinsArrs vsU ⋆ F hp hU ⋆ R) mU)
+    (hJA : ∀ (st : FullHdr × ArrVals) (m' : Mem 64),
+      DedupOuterInv F F0 F_cur hp h0 vs0 R (l + 1, st.1, st.2) m' → J PUnit.unit m')
+    (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      ForwardDenseFrame h0 h' → h'.wlen = h0.wlen → vs'.arena = vs0.arena →
+      DenseHdrBounds h' → ArrLensOk h' dedupBinsArrs vs' →
+      CoreWitnessInv F0 F_cur h' vs' → LitMarksClear h'.max_vars.toNat vs'.lit_mark →
+      (ok = false → F0.Unsat) →
+      (Eq (h'.toBytes.At hp) ⋆ ArrSet h' dedupBinsArrs vs' ⋆ F hp h' ⋆ R) m' →
+      Q (ok, PUnit.unit) m') :
+    wp Γ Q X
+      (Expr.jnz (Arg.var ul)
+        (Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var l, PUnit.unit) }
+          fun p =>
+            Expr.call "kissat_assign_unit" (as := [i64, i32]) (bs := [.bool])
+              (Arg.var hp, Arg.var p.1, PUnit.unit) fun q =>
+              Expr.jnz (Arg.var q.1) (Expr.jump (ts := []) J ())
+                (Expr.ret (Arg.imm false, PUnit.unit)))
+        (Expr.jump (ts := []) J ())) mU := by
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hul_t : ul = true := by assumption
+        have hlit_n : (l.setWidth 32).toNat = l.toNat := by
+          have hmvU := hstU.2.2.2.1.max_vars_lt
+          have hcvU := hstU.2.2.2.1.cur_vars_le
+          unfold dimacsBound at hmvU
+          rw [BitVec.toNat_setWidth]
+          exact Nat.mod_eq_of_lt (by omega)
+        have hmU_carve := hmU_pack
+        rw [dedup_carve_assign hU vsU] at hmU_carve
+        refine wp_call_of_spec _ _ (hAssign _ mU _ X ?_)
+        dsimp only [assignUnitSpecWith, vals, Arg.val]
+        refine ⟨F0, F_cur, hU, vsU, ArrSet hU dedupAssignRest vsU ⋆ R,
+          dedup_mk_assign_ok hstU.2.2.2.1 hstU.2.2.2.2.1 hstU.2.2.2.2.2,
+          fun _ => by simpa [hlit_n] using hulP hul_t,
+          dedup_sep_to_assign.mp hmU_carve, ?_⟩
+        intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' hpost hm'
+        have hst' := dedup_after_assignUnit hstU.1 hstU.2.1 hstU.2.2.1 hstU.2.2.2.1
+          hstU.2.2.2.2.1 hstU.2.2.2.2.2 hlmU hpost
+        let h' := assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        have hm'_pack := dedup_pack_assign_post hpost.unowned_eq hm'
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              exact hJA (h', vs') m'
+                ⟨by rw [hl1_n]; omega, hst'.1, hst'.2.1, hst'.2.2.1, hst'.2.2.2.1,
+                 hst'.2.2.2.2.1, hst'.2.2.2.2.2.1, hst'.2.2.2.2.2.2,
+                 dedup_unpack_mem hst'.1.hdr.cfg hm'_pack⟩
+          · ftactic =>
+              have hok_f : ok = false := by assumption
+              exact hQ false h' vs' m' hst'.1 hst'.2.1 hst'.2.2.1 hst'.2.2.2.1 hst'.2.2.2.2.1
+                hst'.2.2.2.2.2.1 hst'.2.2.2.2.2.2
+                (fun _ => (hpost.on_false_lt (by rw [hlit_n]; exact hl_ltU) hok_f).1) hm'_pack
+    · ftactic =>
+        exact hJA (hU, vsU) mU
+          ⟨by rw [hl1_n]; omega, hstU.1, hstU.2.1, hstU.2.2.1, hstU.2.2.2.1,
+           hstU.2.2.2.2.1, hstU.2.2.2.2.2, hlmU, dedup_unpack_mem hstU.1.hdr.cfg hmU_pack⟩
 
 /-- Framed FrameCalc WP soundness proof for `kissat_remove_duplicated_binaries`. -/
 public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
@@ -1083,8 +1153,11 @@ public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
                                       fsteps_nogrp
                                       ftactic =>
                                         rename_i m1' lm' lm'_h _ hm1'
-                                        exact hLm lm' m1' ⟨by simpa [ot] using lm'_h,
-                                          by simpa only [sep_assoc] using hm1'⟩
+                                        exact hLm lm' m1'
+                                          ⟨by rw [lm'_h]
+                                              dsimp only [ot]
+                                              rw [bv32_and_7fffffff_toNat],
+                                            by simpa only [sep_assoc] using hm1'⟩
                                 · intro _ hU1
                                   sym =>
                                     fsteps_nogrp
@@ -1248,54 +1321,9 @@ public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
                                       exact hLoop (l + 1, hA, vsA) mA
                                         (by dsimp only; rw [hl1_n]; omega) hinvA
                                 · intro _ hJA
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have hul_t : ul = true := by assumption
-                                        have hlit_n : (l.setWidth 32).toNat = l.toNat := by
-                                          rw [BitVec.toNat_setWidth]
-                                          exact Nat.mod_eq_of_lt (by omega)
-                                        rw [dedup_carve_assign hU vsU] at hmU_pack
-                                        refine wp_call_of_spec _ _ (hAssign _ mU _ X ?_)
-                                        dsimp only [assignUnitSpecWith, vals, Arg.val]
-                                        refine ⟨F0, F_cur, hU, vsU,
-                                          ArrSet hU dedupAssignRest vsU ⋆ R,
-                                          dedup_mk_assign_ok hstU.2.2.2.1
-                                            hstU.2.2.2.2.1 hstU.2.2.2.2.2,
-                                          fun _ => by simpa [hlit_n] using hulP hul_t,
-                                          dedup_sep_to_assign.mp hmU_pack, ?_⟩
-                                        intro ok te' prop' cl' unass' unfl' inc' ta' ba'
-                                          hl' qsi' qss' vs' m' hpost hm'
-                                        have hst' := dedup_after_assignUnit hstU.1
-                                          hstU.2.1 hstU.2.2.1 hstU.2.2.2.1
-                                          hstU.2.2.2.2.1 hstU.2.2.2.2.2 hlmU hpost
-                                        let h' := assignUnitHdr hU te' prop' cl' unass'
-                                          unfl' inc' ta' ba' hl' qsi' qss'
-                                        have hm'_pack :=
-                                          dedup_pack_assign_post hpost.unowned_eq hm'
-                                        sym =>
-                                          fsteps_nogrp
-                                          · ftactic =>
-                                              exact hJA (h', vs') m'
-                                                ⟨by rw [hl1_n]; omega, hst'.1, hst'.2.1,
-                                                 hst'.2.2.1, hst'.2.2.2.1,
-                                                 hst'.2.2.2.2.1, hst'.2.2.2.2.2.1,
-                                                 hst'.2.2.2.2.2.2,
-                                                 dedup_unpack_mem hst'.1.hdr.cfg hm'_pack⟩
-                                          · ftactic =>
-                                              have hok_f : ok = false := by assumption
-                                              exact hQ false h' vs' m' hst'.1 hst'.2.1
-                                                hst'.2.2.1 hst'.2.2.2.1 hst'.2.2.2.2.1
-                                                hst'.2.2.2.2.2.1 hst'.2.2.2.2.2.2
-                                                (fun _ => (hpost.on_false_lt
-                                                  (by rw [hlit_n]; exact hl_ltL)
-                                                  hok_f).1) hm'_pack
-                                    · ftactic =>
-                                        exact hJA (hU, vsU) mU
-                                          ⟨by rw [hl1_n]; omega, hstU.1, hstU.2.1,
-                                           hstU.2.2.1, hstU.2.2.2.1, hstU.2.2.2.2.1,
-                                           hstU.2.2.2.2.2, hlmU,
-                                           dedup_unpack_mem hstU.1.hdr.cfg hmU_pack⟩
+                                  exact dedup_assign_step_wp Γ Q X F hAssign _ hl_lt hl1_n
+                                    (by change l.toNat < 2 * hL.cur_vars.toNat; exact hl_ltL)
+                                    hstU hlmU hulP hmU_pack hJA hQ
           · ftactic =>
               exact hQ true hL vsL mL hfrL hwlL harL hbL hlenL hwL hlmL
                 (fun hf => absurd hf (by decide)) (dedup_pack_exit_mem hcfgL hmL)

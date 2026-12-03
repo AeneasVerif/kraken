@@ -56,10 +56,13 @@ The file has no explanatory comments, so here is a map. It is split into named s
    readings of a program are the same syntax tree, with related labels and functions. This is true
    of every program, but Lean cannot derive it from the type alone; the tactic `sim_auto` proves it
    for a given program.
-4. **Soundness** (`section Soundness`). `Module.sound`: if an exported closure returns `v`, then
-   `Q v` for every postcondition `Q` that the function's spec admits.
+4. **Soundness** (`section Soundness`). `Res.Sat Q r` says a run result `r` is acceptable: `Q v` if
+   it is `Res.ok v`, never `Res.stuck`, and anything goes for `Res.outOfFuel`. `Module.sound`: the
+   result of an exported closure satisfies `Res.Sat Q` for every postcondition `Q` that the
+   function's spec admits.
 5. **Programs** (`namespace Program`). The interface used by examples. `Program.exec_sound` is the
    theorem to remember: a run `m.exec args = .ok v` of a verified program proves `Q v`.
+   `Program.exec_ne_stuck` says such a run never hits undefined behavior.
 6. **Proof rules** (`section ProofRules`). Derived rules and tactics for writing `Wp` proofs.
 
 ### The loop rule
@@ -120,7 +123,8 @@ skips the `injEq` lemmas Lean generates for each constructor, which nothing here
   on `BitVec` depends on `propext`, which would otherwise show up in every run.
 - **Shifts.** `shl` and `lshr` leave the result unspecified when the shift amount is 64 or more.
 - **Fuel.** `Program.exec` runs with loop fuel `2 ^ 62`, which no run can exhaust in practice.
-- **What `exec_sound` does not say.** It speaks only about runs that return a value. That the
-  interpreter does return one for every program with a `Wp` is not proved here.
+- **What soundness does not say.** A run of a verified program is never `Res.stuck`, and a returned
+  value satisfies the postcondition. That the run does return a value, rather than exhaust its
+  fuel, is not proved here.
 - **Module system.** `WordLoop.lean` is a Lean `module` whose contents sit in one
   `@[expose] public section`, so that other files can unfold its definitions.

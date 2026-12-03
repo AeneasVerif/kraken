@@ -4,7 +4,7 @@ public import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof0
 import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
 /-!
-# Kissat Simplify-Export Entry Soundness (`LeanQbe/Claims/Core/ExportCnf.lean`)
+# Kissat Simplify-Export Entry Soundness (`LeanQbe/T/Examples/Kissat/ExportCnfSummary.lean`)
 
 **Assurance Level:** **QBE** (`ir_conditional` — IR `Func.wp` wrapper over `exportCnfEntryMod`
 conditional on `hMemInit` and `hLoaded`.
@@ -42,7 +42,7 @@ returns status `r ∈ {0#64, 1#64, 10#64, 20#64}`, preserves frame memory `R`, a
 
 set_option autoImplicit false
 
-namespace LeanQbe.Claims.Core.ExportCnf
+namespace LeanQbe.T.Examples.Kissat.ExportCnfSummary
 
 open Std.Sat
 open Kraken
@@ -247,9 +247,11 @@ end
 example : exportCnfEntryMod.fns.length = 12 := rfl
 example : exportCnfEntryMod.externs.length = 4 := rfl
 
-/-- info: 'LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
+/-- info:
+'LeanQbe.T.Examples.Kissat.ExportCnfSummary.kissat_simplify_export_bytes_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound
+#print axioms
+  LeanQbe.T.Examples.Kissat.ExportCnfSummary.kissat_simplify_export_bytes_sound
 
-end LeanQbe.Claims.Core.ExportCnf
+end LeanQbe.T.Examples.Kissat.ExportCnfSummary

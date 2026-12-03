@@ -120,6 +120,7 @@ public import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
 public import LeanQbe.T.Examples.Kissat.ExportCnfRecord
 public import LeanQbe.T.Examples.Kissat.ExportCnfState
 public import LeanQbe.T.Examples.Kissat.ExportCnfStateProof
+public import LeanQbe.T.Examples.Kissat.ExportCnfSummary
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 public import LeanQbe.T.Examples.Kissat.KissatPlainCertCommon
 public import LeanQbe.T.Examples.Kissat.Plain

@@ -485,7 +485,8 @@ public theorem rt_clear_lm_wp {Γ : Env} {Q : Post []} {X : XPost}
                               hot_lt hdirtyP hhiP
                             refine (fun {lm1} (hpk : lm1 = lmP.set
                                 (wstk[p.toNat]'hp_ws &&& 0x7FFFFFFF#32).toNat 0#8) => ?_)
-                              (by assumption)
+                              (Eq.trans (by assumption)
+                                (congrArg (lmP.set · 0#8) (bv32_and_7fffffff_toNat _).symm))
                             subst hpk
                             exact ⟨lmP.set _ 0#8, by simp [hlmP], h1, h2, by framecalc⟩
                   · ftactic =>
@@ -763,7 +764,8 @@ public theorem rt_scan_slice_wp {Γ : Env} {Q : Post []} {X : XPost}
                                   by omega
                                 refine (fun {lm1} (hpk : lm1 = lmP.set
                                     (wstk[p.toNat]'hp_ws &&& 0x7FFFFFFF#32).toNat 1#8) => ?_)
-                                  (by assumption)
+                                  (Eq.trans (by assumption)
+                                    (congrArg (lmP.set · 1#8) (bv32_and_7fffffff_toNat _).symm))
                                 subst hpk
                                 sym =>
                                   fsteps_nogrp
@@ -1112,6 +1114,7 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                                 rt_push_bin_post hokK hmwK hb_lt hent hpost1 hm1
                               have hbin1 := rt_push_bin_only_pres hcv_le (by omega) hbinK hpost1
                                 hwb.1 rfl
+                              clear hm1
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
@@ -1125,7 +1128,7 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                                         array (t := i32) h.scratch_buf scr ⋆ R,
                                       rt_ok_to_flushLargeOk hok1', modeWatchesInv_layout hmw1',
                                       fun _ => hwa.2.1, fun h2 => by simp at h2, ?_, ?_⟩
-                                    · dsimp only [rtHdr]; framecalc
+                                    · dsimp only [rtHdr]; framecalc using hm1'
                                     · intro ok2 wlen2 wu2 wvec2 wstk2 wsort2 m2
                                       dsimp only; intro hpost2 hm2
                                       obtain ⟨hok2', hmw2', hm2'⟩ :=
@@ -1133,6 +1136,7 @@ public theorem rt_emit_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post []} {X : XPos
                                           (rt_entails_pair_comm hent) hpost2 hm2
                                       have hbin2 := rt_push_bin_only_pres hcv_le (by omega) hbin1
                                         hpost2 hwa.1 rfl
+                                      clear hm2 hm1'
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>

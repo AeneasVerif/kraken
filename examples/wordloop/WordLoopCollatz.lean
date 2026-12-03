@@ -188,6 +188,11 @@ theorem collatz_of_exec {n fuel : BitVec 64} (hrun : collatzMod.exec (n, fuel, (
   Program.exec_sound collatz_parametric collatz_wp (args := (n, fuel, ()))
     (Q := fun rc => rc = 1 → collatzReachesOne fuel.toNat n.toNat) (fun _ h => h) hrun rfl
 
+/-- No run of `collatz_check` hits undefined behavior, whatever its arguments. -/
+theorem collatz_ne_stuck (n fuel : BitVec 64) : collatzMod.exec (n, fuel, ()) ≠ .stuck :=
+  Program.exec_ne_stuck collatz_parametric collatz_wp (args := (n, fuel, ()))
+    (Q := fun _ => True) (fun _ _ => trivial)
+
 /-- `27` reaches `1` (in 111 steps): the run is checked by the kernel. -/
 theorem collatz_27 : collatzReachesOne 200 27 := by
   word_exec h := collatzMod (27, 200, ())

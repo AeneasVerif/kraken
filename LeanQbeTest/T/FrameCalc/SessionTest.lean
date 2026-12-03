@@ -318,6 +318,34 @@ example (m : Mem 64) (hp : BitVec 64) (r1 r2 : TestRec)
 #eval Lean.collectAxioms ``test_extra_frame_congr
 #eval Lean.collectAxioms ``test_solvePredEq_extra_frame
 
+def updTestRec (r : TestRec) (v1 v2 : BitVec 64) : TestRec :=
+  (r.set_mut1 v1).set_mut2 v2
+
+-- Regression: non-reducible `let`-bound updater preserves immutable pointer equality and
+-- aligns under `framecalc.canonAddr true` (`AddrCanon` base alignment + `ringEq?`).
+fc_budget 800 in
+theorem test_let_nonreducible_rec_frame (m : Mem 64) (r0 : TestRec) (v1 v2 : BitVec 64)
+    (R : Mem 64 → Prop)
+    (hm : (pt r0.ptr1 1 ⋆ R) m) :
+    let r1 := updTestRec r0 v1 v2
+    (pt r1.ptr1 1 ⋆ R) m := by
+  intro r1
+  framecalc
+
+set_option framecalc.canonAddr true in
+fc_budget 1000 in
+theorem test_let_nonreducible_rec_canonAddr (m : Mem 64) (r0 : TestRec) (v1 v2 : BitVec 64)
+    (xs : List (BitVec 64)) (R : Mem 64 → Prop) (hlen : 2 < xs.length)
+    (hm : (array64 r0.ptr1 xs ⋆ R) m) :
+    let r1 := updTestRec r0 v1 v2
+    ∃ (v : BitVec 64) (F : Mem 64 → Prop),
+      (cell64 (r1.ptr1 + 8#64) v ⋆ F) m := by
+  intro r1
+  framecalc
+
+#eval Lean.collectAxioms ``test_let_nonreducible_rec_frame
+#eval Lean.collectAxioms ``test_let_nonreducible_rec_canonAddr
+
 end ViewAndExtraFrameTests
 
 section RankHypsTests
