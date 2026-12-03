@@ -1,16 +1,16 @@
 module
 
-public import LeanQbe.T.MainCertCore
+public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Plain
+public import LeanQbe.T.Examples.Kissat.PlainFlat
 public import LeanQbe.T.Amd64.KissatPlainBounds
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.Kissat.Dimacs
-meta import LeanQbe.T.Examples.Kissat.Plain1
-meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Amd64.KissatPlainBounds
+meta import LeanQbe.T.Amd64.KissatPlainOracle
 
 set_option autoImplicit false
 
@@ -24,8 +24,24 @@ open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Plain LeanQbe.T.Amd64.K
   { fns := (plainFns.drop 47).take 5, externs := [], exits := [] }
 
 open scoped LeanQbe.T in
-compile_linked_chunks! cert5
-  x64Target x64Layout x64LegalTarget x64LabelClean slice5Mod 4
-  (ext := plainExtPrefix 47) (maxDirs := 450)
+seg_cert! seg5
+  x64Target x64Layout x64LegalTarget x64LabelClean
+  ((plainFlatMod.fns.drop 47).take 5)
+  (hints := (KissatPlainOracle.hints.drop 47).take 5)
+  (ext := plainExtPrefix 47) (chunkSize := 1) (maxDirs := 450) (pruneExt := false)
+  (staged := true)
+
+theorem cert5_fns_eq : slice5Mod.fns = SegChunks.allFns [seg5] := by
+  change (plainFns.drop 47).take 5 = ((plainFlatMod.fns.drop 47).take 5) ++ []
+  rw [List.append_nil, plainFlatMod_fns_eq]
+
+theorem cert5_link :
+    checkLinkList x64Layout (plainExtPrefix 47) (SegChunks.allChunks [seg5]) = true := by
+  t_kernel_rfl
+
+@[expose] noncomputable def cert5 :
+    LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
+      slice5Mod (plainExtPrefix 47) [] 0 2048 :=
+  LinkedCert.ofSegs [seg5] cert5_fns_eq cert5_link
 
 end LeanQbe.T.Amd64.KissatPlainCert5

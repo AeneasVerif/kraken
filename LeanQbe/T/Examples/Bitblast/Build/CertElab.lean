@@ -32,6 +32,7 @@ elab "kb_hints_unfold" mod:ident : tactic => do
   let rbtNm := pfx ++ `_rBTrie
   let mkNm := pfx ++ `_mkBTGo
   let env ← getEnv
+  let legacyInline := env.contains rbtNm && env.contains mkNm
   let goal ← getMainGoal
   let tgt ← instantiateMVars (← goal.getType)
   let some (_, lhs, _) := tgt.consumeMData.eq?
@@ -42,8 +43,8 @@ elab "kb_hints_unfold" mod:ident : tactic => do
   while !queue.isEmpty do
     let c := queue.head!
     queue := queue.tail!
-    if !seen.contains c && pfx.isPrefixOf c &&
-        c != decNm && c != rbtNm && c != mkNm then
+    let skipDec := legacyInline && (c == decNm || c == rbtNm || c == mkNm)
+    if !seen.contains c && pfx.isPrefixOf c && !skipDec then
       seen := seen.insert c
       toUnfold := toUnfold.push c
       if let some ci := env.find? c then
@@ -53,32 +54,36 @@ elab "kb_hints_unfold" mod:ident : tactic => do
               queue := d :: queue
   let deltaList ← toUnfold.mapM (fun n =>
     `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident))
-  let mkRep ← Elab.Term.elabTerm
-    (← `(fun i t f acc => btFuel (t + f + 1) i t f acc)) none
-  let some decInfo := env.find? decNm | throwError "unknown {decNm}"
-  let some decBody := decInfo.value? | throwError "no value for {decNm}"
-  let decWithRbt ← Meta.deltaExpand decBody (· == rbtNm)
-  let decFuel := decWithRbt.replace
-    (fun e => if e.isConstOf mkNm then some mkRep else none)
-  let hDecTy ← mkEq (mkConst decNm) decFuel
-  let hDecMVar ← mkFreshExprMVar hDecTy
-  let gs ← getGoals
-  setGoals [hDecMVar.mvarId!]
-  evalTactic (← `(tactic|
-    (have h_mk : $(mkIdent mkNm) = fun i t f acc => btFuel (t + f + 1) i t f acc :=
-      btFuel_mk $(mkIdent mkNm)
-        (fun i t f acc => by conv => lhs; unfold $(mkIdent mkNm); rfl)
-     funext chunks
-     dsimp only [$(mkIdent decNm):ident, $(mkIdent rbtNm):ident]
-     rw [h_mk]
-     try rfl)))
-  setGoals gs
-  let g' ← goal.assert (Name.mkSimple "h_dec") hDecTy hDecMVar
-  let (_, g'') ← g'.intro1P
-  replaceMainGoal [g'']
-  if !deltaList.isEmpty then
-    evalTactic (← `(tactic| dsimp only [$[$deltaList],*]))
-  evalTactic (← `(tactic| try rw [h_dec]))
+  if legacyInline then
+    let mkRep ← Elab.Term.elabTerm
+      (← `(fun i t f acc => btFuel (t + f + 1) i t f acc)) none
+    let some decInfo := env.find? decNm | throwError "unknown {decNm}"
+    let some decBody := decInfo.value? | throwError "no value for {decNm}"
+    let decWithRbt ← Meta.deltaExpand decBody (· == rbtNm)
+    let decFuel := decWithRbt.replace
+      (fun e => if e.isConstOf mkNm then some mkRep else none)
+    let hDecTy ← mkEq (mkConst decNm) decFuel
+    let hDecMVar ← mkFreshExprMVar hDecTy
+    let gs ← getGoals
+    setGoals [hDecMVar.mvarId!]
+    evalTactic (← `(tactic|
+      (have h_mk : $(mkIdent mkNm) = fun i t f acc => btFuel (t + f + 1) i t f acc :=
+        btFuel_mk $(mkIdent mkNm)
+          (fun i t f acc => by conv => lhs; unfold $(mkIdent mkNm); rfl)
+       funext chunks
+       dsimp only [$(mkIdent decNm):ident, $(mkIdent rbtNm):ident]
+       rw [h_mk]
+       try rfl)))
+    setGoals gs
+    let g' ← goal.assert (Name.mkSimple "h_dec") hDecTy hDecMVar
+    let (_, g'') ← g'.intro1P
+    replaceMainGoal [g'']
+    if !deltaList.isEmpty then
+      evalTactic (← `(tactic| dsimp only [$[$deltaList],*]))
+    evalTactic (← `(tactic| try rw [h_dec]))
+  else
+    if !deltaList.isEmpty then
+      evalTactic (← `(tactic| dsimp only [$[$deltaList],*]))
   let goal' ← getMainGoal
   let tgt' ← instantiateMVars (← goal'.getType)
   let some (α, lhs', rhs') := tgt'.consumeMData.eq?

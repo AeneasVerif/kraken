@@ -129,6 +129,7 @@ public import LeanQbe.T.Examples.Kissat.PlainAnalyzeLemmas
 public import LeanQbe.T.Examples.Kissat.PlainAnalyzeLemmas1
 public import LeanQbe.T.Examples.Kissat.PlainArena
 public import LeanQbe.T.Examples.Kissat.PlainArena1
+public import LeanQbe.T.Examples.Kissat.PlainFlat
 public import LeanQbe.T.Examples.Kissat.PlainHeurLemmas
 public import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
 public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas
