@@ -236,7 +236,8 @@ private theorem env_cast_sig {Γ : Env} {nm : Sym} {as as' bs bs' : List Ty}
 `guestName : (.i32, .i32, .i32) → .i32` onto `T.FnSpec h guestName wasmI32x3GuestSpec guestBound 0`.
 -/
 theorem linked_certScc_wasmGuest_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {maxBG guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module} {guestName : Sym}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
@@ -422,7 +423,8 @@ Composes ANY `ModuleOk Γ M` acyclic host `LinkedCert` whose sole extern is
 `T.Defined h entryFn.name` and `T.FnSpec h entryFn.name entrySpec (hostCert.bound entryFn.name) 0`.
 -/
 theorem linked_certScc_host_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (M : Module) (Γ : Env) (guestName : Sym)

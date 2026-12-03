@@ -103,7 +103,8 @@ private theorem cecHybPlanLinkedEnv_elim_wasmGuest
 `decodeNormalizeAndLowerWasm`-validated `.wasm` guest `LinkedCertScc` (`0` `ModuleOk`
 hypotheses). -/
 theorem cec_check_bytes_hybrid_fnSpec_of_plan_cert
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
@@ -144,7 +145,7 @@ theorem cec_check_bytes_hybrid_fnSpec_of_plan_cert
 /-- Arbitrary-host `BenchAbi` `Eventually` soundness for `"cec_check_bytes_hybrid"` covering
 both `retGpr = 20#64 → MiterEquiv` and `retGpr = 10#64 → MiterNonEquiv`, return-code domain
 `{20#64, 10#64, 0#64}`, callee-saved/SP restoration, and hybrid buffer/Wasm SFI framing. -/
-theorem cec_check_bytes_hybrid_sound_of_plan_cert (A : BenchAbi)
+theorem cec_check_bytes_hybrid_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T]
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
@@ -226,7 +227,7 @@ theorem cec_check_bytes_hybrid_sound_of_plan_cert (A : BenchAbi)
 
 /-- Arbitrary-host `BenchAbi` `Eventually` accept-soundness projection
 (`retGpr = 20#64 → MiterEquiv`) with callee-saved/SP/Wasm SFI frame preservation. -/
-theorem cec_check_bytes_hybrid_accept_sound_of_plan_cert (A : BenchAbi)
+theorem cec_check_bytes_hybrid_accept_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T]
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
@@ -287,7 +288,7 @@ theorem cec_check_bytes_hybrid_accept_sound_of_plan_cert (A : BenchAbi)
 
 /-- Arbitrary-host `BenchAbi` `Eventually` counterexample-soundness projection
 (`retGpr = 10#64 → MiterNonEquiv`) with callee-saved/SP/Wasm SFI frame preservation. -/
-theorem cec_check_bytes_hybrid_cex_sound_of_plan_cert (A : BenchAbi)
+theorem cec_check_bytes_hybrid_cex_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T]
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
