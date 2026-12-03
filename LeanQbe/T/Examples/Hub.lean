@@ -219,6 +219,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_program
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Full
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Driver0Helpers

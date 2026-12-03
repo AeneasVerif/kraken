@@ -527,6 +527,31 @@
       "witness": "kb_x64_nv_unsat_run (BCONST false on kbCert.host)"
     },
     {
+      "id": "bitblast_kb_x64_nv_absorp",
+      "workstream": "BitblastPlanFidelity",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/BitblastKb.lean",
+      "module": "LeanQbe.Claims.X64.BitblastKb",
+      "theorems": [
+        "LeanQbe.Claims.X64.BitblastKb.nvAbsorpBytes_parse",
+        "LeanQbe.Claims.X64.BitblastKb.nvAbsorp_not_trivialUnsat",
+        "LeanQbe.Claims.X64.BitblastKb.kb_x64_nv_absorp_run"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Concrete certificate-host Kissat-invoking UNSAT execution witness (bv1Absorp, w=1, 8,192 B work, invoking kissat_solve_bytes) for kbCert on x86-64.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat"
+      ],
+      "witness": "kb_x64_nv_absorp_run (bv1Absorp on kbCert.host)"
+    },
+    {
       "id": "bitblast_kb_arm64_host",
       "workstream": "BitblastPlanFidelity",
       "status": "landed",
@@ -573,6 +598,31 @@
         "20_unsat"
       ],
       "witness": "kb_arm64_nv_unsat_run (BCONST false on kbCert.host)"
+    },
+    {
+      "id": "bitblast_kb_arm64_nv_absorp",
+      "workstream": "BitblastPlanFidelity",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/BitblastKb.lean",
+      "module": "LeanQbe.Claims.Arm64.BitblastKb",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.BitblastKb.nvAbsorpBytes_parse",
+        "LeanQbe.Claims.Arm64.BitblastKb.nvAbsorp_not_trivialUnsat",
+        "LeanQbe.Claims.Arm64.BitblastKb.kb_arm64_nv_absorp_run"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Concrete certificate-host Kissat-invoking UNSAT execution witness (bv1Absorp, w=1, 8,192 B work, invoking kissat_solve_bytes) for kbCert on AArch64.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat"
+      ],
+      "witness": "kb_arm64_nv_absorp_run (bv1Absorp on kbCert.host)"
     },
     {
       "id": "bitblast_ba_x64_bounds",

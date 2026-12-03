@@ -51,6 +51,7 @@ public import LeanQbe.T.Amd64.Bignum
 public import LeanQbe.T.Amd64.BinaryLayout
 public import LeanQbe.T.Amd64.BitblastAriscaCert
 public import LeanQbe.T.Amd64.BitblastFidelityParam
+public import LeanQbe.T.Amd64.BitblastKbNv
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
 public import LeanQbe.T.Amd64.CecCert
 public import LeanQbe.T.Amd64.CecCertKitten
@@ -81,8 +82,8 @@ public import LeanQbe.T.Amd64.IselZero
 public import LeanQbe.T.Amd64.IselZeroLemmas
 public import LeanQbe.T.Amd64.KissatAbi
 public import LeanQbe.T.Amd64.KissatFidelity
-public import LeanQbe.T.Amd64.KissatFidelityObj
 public import LeanQbe.T.Amd64.KissatFidelityNvPhp
+public import LeanQbe.T.Amd64.KissatFidelityObj
 public import LeanQbe.T.Amd64.KissatFidelityParam
 public import LeanQbe.T.Amd64.KissatPlain
 public import LeanQbe.T.Amd64.KissatPlainBounds

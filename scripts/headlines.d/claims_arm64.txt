@@ -196,3 +196,10 @@ LeanQbe.Claims.Arm64.ByteSem LeanQbe.Claims.Arm64.ByteSem.ariscaArm64_byteSem_co
 LeanQbe.Claims.Arm64.ByteSem LeanQbe.Claims.Arm64.ByteSem.ariscaProc_arm64_returns_accept_mul2
 LeanQbe.Claims.Arm64.ByteSem LeanQbe.Claims.Arm64.ByteSem.ariscaProc_arm64_returns_reject
 LeanQbe.Claims.Arm64.Cec LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_kitten_run
+# LeanQbe.Claims.Arm64.BitblastKb
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.armTarget_Defined_def
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.bvSolveTrivialUnsatCond_def
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.BVLogicalExpr_Unsat_def
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.nvAbsorpBytes_parse
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.nvAbsorp_not_trivialUnsat
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.kb_arm64_nv_absorp_run
