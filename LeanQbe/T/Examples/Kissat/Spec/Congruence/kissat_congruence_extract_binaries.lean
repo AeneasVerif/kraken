@@ -37,7 +37,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len → h'.d = h.d →
-        vs'.arena = vs.arena →
+        vs'.arena = vs.arena → vs'.frame_trail = vs.frame_trail →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' congExtractBinsArrs vs' ⋆ R) m' → Q (r, ()) m'
 

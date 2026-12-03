@@ -268,11 +268,12 @@ public theorem eb_addBin_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
     h'.cur_vars = h.cur_vars ∧ h'.fuel = h.fuel ∧ h'.arena_len = h.arena_len ∧
     h'.tmp_len = h.tmp_len ∧ h'.min_clr_len = h.min_clr_len ∧
     h'.extend_len = h.extend_len ∧ h'.delayed_len = h.delayed_len ∧ h'.d = h.d ∧
-    vs'.arena = vs.arena ∧ vs'.work_stk1 = vs.work_stk1 ∧
+    vs'.arena = vs.arena ∧ vs'.frame_trail = vs.frame_trail ∧ vs'.work_stk1 = vs.work_stk1 ∧
     vs'.scratch_buf = vs.scratch_buf := by
   intro h'
   have hcfg : h.CfgEq h' := rfl
   have har : vs'.arena = vs.arena := hpost.unowned_eq .arena (by decide)
+  have hft : vs'.frame_trail = vs.frame_trail := hpost.unowned_eq .frame_trail (by decide)
   have hws1 : vs'.work_stk1 = vs.work_stk1 := hpost.unowned_eq .work_stk1 (by decide)
   have hscr : vs'.scratch_buf = vs.scratch_buf := hpost.unowned_eq .scratch_buf (by decide)
   have hlen' : ArrLensOk h' congExtractBinsArrs vs' :=
@@ -308,7 +309,7 @@ public theorem eb_addBin_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
       nodup := hnd'
       cur_level_zero := hcl0'
       dense_nonzero := hc.dense_nonzero }
-  exact ⟨hcfg, hlen', hc', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har, hws1, hscr⟩
+  exact ⟨hcfg, hlen', hc', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har, hft, hws1, hscr⟩
 
 public theorem eb_reset_oom_ant_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}

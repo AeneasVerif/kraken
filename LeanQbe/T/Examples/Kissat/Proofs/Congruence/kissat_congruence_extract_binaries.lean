@@ -135,8 +135,8 @@ private theorem eb_call_addBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
       h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
       h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
       h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len → h'.d = h.d →
-      vs'.arena = vs.arena → vs'.work_stk1 = vs.work_stk1 →
-      vs'.scratch_buf = vs.scratch_buf →
+      vs'.arena = vs.arena → vs'.frame_trail = vs.frame_trail →
+      vs'.work_stk1 = vs.work_stk1 → vs'.scratch_buf = vs.scratch_buf →
       (Eq (h'.At hp) ⋆ ArrSet h' congExtractBinsArrs vs' ⋆ R) m' →
       wp Γ Q X (cont (r, ())) m') :
     wp Γ Q X (.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
@@ -150,7 +150,7 @@ private theorem eb_call_addBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
       hc.witness hc.cur_level_zero,
     fun _ _ => hent, hm', fun r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hp' hm_p => ?_⟩
   let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
-  obtain ⟨hcfg, hlen', hc', hcv, hfu, hal, htl, hmcl, hel, hdl, hd, har, hws1, hscr⟩ :=
+  obtain ⟨hcfg, hlen', hc', hcv, hfu, hal, htl, hmcl, hel, hdl, hd, har, hft, hws1, hscr⟩ :=
     eb_addBin_dense hc hlen hp'
   have hrem : ArrSet h' (congExtractBinsArrs.filter (· ∉ addBinArrs)) vs' =
       ArrSet h (congExtractBinsArrs.filter (· ∉ addBinArrs)) vs := by
@@ -161,7 +161,7 @@ private theorem eb_call_addBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
   have hm_out : (Eq (h'.At hp) ⋆ ArrSet h' congExtractBinsArrs vs' ⋆ R) m' := by
     rw [eb_carve_addBin h' vs', hrem]; exact sep_cast hm_p (by ac_rfl)
   exact hcont r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hp' hcfg hlen' hc'
-    hcv hfu hal htl hmcl hel hdl hd har hws1 hscr hm_out
+    hcv hfu hal htl hmcl hel hdl hd har hft hws1 hscr hm_out
 
 private def EbPhase1Inv (_F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h : FullHdr) (vs0 : ArrVals) (R : Mem 64 → Prop)
@@ -186,7 +186,7 @@ private def EbPhase2Inv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64
     h'.cur_vars = h0.cur_vars ∧ h'.fuel = h0.fuel ∧ h'.arena_len = h0.arena_len ∧
     h'.tmp_len = h0.tmp_len ∧ h'.min_clr_len = h0.min_clr_len ∧
     h'.extend_len = h0.extend_len ∧ h'.delayed_len = h0.delayed_len ∧ h'.d = h0.d ∧
-    vs'.arena = vs0.arena ∧ vs'.scratch_buf = scr_end ∧
+    vs'.arena = vs0.arena ∧ vs'.frame_trail = vs0.frame_trail ∧ vs'.scratch_buf = scr_end ∧
     (Eq (h'.At hp) ⋆ ArrSet h' congExtractBinsArrs vs' ⋆ R) m
 
 /-- FrameCalc WP proof of `kissat_congruence_extract_binaries`. -/
@@ -214,7 +214,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
     fsteps_nogrp
     · ftactic => {
         c0_hsteps!
-        exact hQ 20#64 h vs m0 rfl hlen hcore rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        exact hQ 20#64 h vs m0 rfl hlen hcore rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
           (Or.inr rfl) (fun _ => cg_unsat_of_inconsistent hcore.witness hc) hm0
       }
     · ftactic => {
@@ -273,9 +273,9 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
       (fun (bi, ()) _ => npairs.toNat - bi.toNat)
       (fun J2 hJ2 => by
         c0_hsteps!; refine hJ2 (0#64, ()) mp ⟨Nat.zero_le _, by decide, h, vsl, rfl, hlenl, hcl,
-          rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hvs_l_ar, rfl, hmp⟩)
+          rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hvs_l_ar, rfl, rfl, hmp⟩)
       (fun J2 (bi, ()) m2 ⟨hbi_le, hbi_ev, h', vs', hcfg', hlen', hc', hcv', hfu', hal', htl',
-        hmcl', hel', hdl', hd', har', hscr', hm2⟩ ih2 => ?_)
+        hmcl', hel', hdl', hd', har', hft', hscr', hm2⟩ ih2 => ?_)
     have hmxc' := hc'.bounds.max_vars_lt; have hscc' := hc'.caps.scratch_cap_lt
     unfold dimacsBound at hmxc' hscc'
     have hscr'l : vs'.scratch_buf.length = h'.scratch_cap.toNat := hlen' .scratch_buf (by decide)
@@ -323,17 +323,17 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
       · c0_hsteps!
         exact ih2 (bi + 2#64, ()) m2 (by dsimp only; rw [hbi2]; omega)
           ⟨by rw [hbi2]; omega, by rw [hbi2]; omega, h', vs', hcfg', hlen', hc',
-            hcv', hfu', hal', htl', hmcl', hel', hdl', hd', har', hscr', hm2⟩
+            hcv', hfu', hal', htl', hmcl', hel', hdl', hd', har', hft', hscr', hm2⟩
       · c0_hsteps_nogrp
         refine eb_call_addBin hAddBin hc' hlen' hbin_ent hm2
           fun r te' unass' unfl' wlen' wu' nb' oom' inc' vs'' m'' hp'' hcfg'' hlen'' hc''
-            hcv'' hfu'' hal'' htl'' hmcl'' hel'' hdl'' hd'' har'' hws1'' hscr'' hm'' => ?_
+            hcv'' hfu'' hal'' htl'' hmcl'' hel'' hdl'' hd'' har'' hft'' hws1'' hscr'' hm'' => ?_
         c0_hsplit
         · c0_hsteps!
           exact hQ 20#64 _ vs'' m'' (hcfg'.trans hcfg'') hlen'' hc'' (hcv''.trans hcv')
             (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl') (hmcl''.trans hmcl')
             (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd') (har''.trans har')
-            (Or.inr rfl) (fun _ => (hp''.on_20 (by assumption)).1) hm''
+            (hft''.trans hft') (Or.inr rfl) (fun _ => (hp''.on_20 (by assumption)).1) hm''
         c0_hsplit
         · obtain ⟨hcfg_r, hlen_r, hc_r⟩ := eb_reset_oom_ant_dense hc'' hlen''
           let h_r := ((addBinHdr h' te' unass' unfl' wlen' wu' nb' oom' inc').set_oom
@@ -348,7 +348,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                 exact hQ 20#64 h_r vs'' m_s (hcfg''.trans hcfg') hlen_r hc_r
                   (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
                   (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
-                  (har''.trans har') (Or.inr rfl)
+                  (har''.trans har') (hft''.trans hft') (Or.inr rfl)
                   (fun _ => cg_unsat_of_inconsistent hc_r.witness hc) (sep_cast hm_s (by ac_rfl))
               }
             · ftactic => {
@@ -359,7 +359,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                 exact hQ 1#64 h_r vs'' m_s (hcfg''.trans hcfg') hlen_r hc_r
                   (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
                   (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
-                  (har''.trans har') (Or.inl rfl)
+                  (har''.trans har') (hft''.trans hft') (Or.inl rfl)
                   (fun h20 => absurd h20 (by decide)) (sep_cast hm_s (by ac_rfl))
               }
         c0_hsteps!
@@ -367,17 +367,17 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
           ⟨by rw [hbi2]; omega, by rw [hbi2]; omega, _, vs'', hcfg'.trans hcfg'', hlen'', hc'',
             hcv''.trans hcv', hfu''.trans hfu', hal''.trans hal', htl''.trans htl',
             hmcl''.trans hmcl', hel''.trans hel', hdl''.trans hdl', hd''.trans hd',
-            har''.trans har', hscr''.trans hscr', hm''⟩
+            har''.trans har', hft''.trans hft', hscr''.trans hscr', hm''⟩
     · clear hc hm2_sav
       sym =>
         fsteps
         · ftactic => {
             exact hQ 20#64 h' vs' m2 hcfg' hlen' hc' hcv' hfu' hal' htl' hmcl' hel' hdl' hd' har'
-              (Or.inr rfl) (fun _ => cg_unsat_of_inconsistent hc'.witness hc) hm2
+              hft' (Or.inr rfl) (fun _ => cg_unsat_of_inconsistent hc'.witness hc) hm2
           }
         · ftactic => {
             exact hQ 1#64 h' vs' m2 hcfg' hlen' hc' hcv' hfu' hal' htl' hmcl' hel' hdl' hd' har'
-              (Or.inl rfl) (fun h20 => absurd h20 (by decide)) hm2
+              hft' (Or.inl rfl) (fun h20 => absurd h20 (by decide)) hm2
           }
   clear hJ; c0_hstep; c0_hsplit
   · have hp_lt : p.toNat < h.arena_len.toNat := by assumption
