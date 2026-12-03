@@ -56,6 +56,7 @@ public import LeanQbe.T.Amd64.CecCert
 public import LeanQbe.T.Amd64.CecHybCert
 public import LeanQbe.T.Amd64.ChaCha
 public import LeanQbe.T.Amd64.DebugAsm
+public import LeanQbe.T.Amd64.Examples.NativeAriscaCheck
 public import LeanQbe.T.Amd64.Examples.NativeCollatz
 public import LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs
 public import LeanQbe.T.Amd64.Examples.NativeLratBytes

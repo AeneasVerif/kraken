@@ -55,10 +55,10 @@ Claims in this document and [docs/claims_manifest.json](docs/claims_manifest.jso
 
 Within **`Assembly`**, most execution theorems govern symbolic Kraken assembly directives
 (`step1 Host.exe`), while `AsmV2` grounds the encoded bytes in verbatim vendor ISA tables. For
-`Collatz`, full-RAT `LratBytes`, and `Curve25519Limbs`, closed host-free `byteSem` realizations
-(the byte-fetching step `stepB`) connect those bytes to execution, with `abiClean` checking
-`DF`/`MXCSR`/`x18`/`d8–d15`. The larger certificates (`KissatFidelity`, `kbCert`, `baCert`,
-`Arisca`, `Cec`, `Vibesat`, `LcnfRuntime`) currently stop at Kraken directives.
+`Collatz`, full-RAT `LratBytes`, `Curve25519Limbs`, and standalone `Arisca`, closed host-free
+`byteSem` realizations (the byte-fetching step `stepB`) connect those bytes to execution, with
+`abiClean` checking `DF`/`MXCSR`/`x18`/`d8–d15`. The larger certificates (`KissatFidelity`, `kbCert`,
+`baCert`, `AriscaCertWasmFull`, `Cec`, `Vibesat`, `LcnfRuntime`) currently stop at Kraken directives.
 
 ---
 
@@ -75,11 +75,11 @@ distinguishing **Assembly (closed `∀ Host`)**, **Assembly (guest-parametric / 
 | **Minimal CDCL Solver (`KissatPlain`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `59`-fn CDCL solver (`≤ 2,048 B` stack): dual **SAT + UNSAT** soundness (`20 → Unsat`, `10 → ∃ α, Sat α`), concrete SAT & UNSAT witnesses | [X64/KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Arm64/KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean) |
 | **Bitblaster + Kissat (`kbCert`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `485` fns (`421` Kissat + `64` Bitblast, `≤ 2,048 B` stack): `ret = 20 → BVLogicalExpr.Unsat` (Lean `Std` semantics), kernel `emit_eq`, UNSAT witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
 | **Bitblaster + ARiSCA (`baCert`)** | **Assembly** — guest-parametric (`∀ Host`, `0` `ModuleOk`) | x86-64, Arm64 | `114`-fn host (`≤ 32,768 B` proved) + any validated acyclic `.wasm` guest (`≤ 30,720 B`): `ret = 20 → BVLogicalExpr.Unsat`, kernel `emit_eq`, miter witness | [X64/Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean) |
-| **ARiSCA Algebraic Checker** | **Assembly** — closed (standalone) + guest-parametric (Wasm host) | Core, x86-64, Arm64 | Pure-Lean `checkArt_sound` (`4×4`/`8×8` Booth kernel witnesses); `45`-fn C0 checker (`688 B` / `672 B` stack), cert-opaque unsigned/signed multiplier corollaries, `20#64` accept (`2×2` mul) & `0#64` reject witnesses; `47`-fn Wasm host (`≤ 32,768 B`) | [Core/Arisca](LeanQbe/Claims/Core/Arisca.lean), [X64/Arisca](LeanQbe/Claims/X64/Arisca.lean), [Arm64/Arisca](LeanQbe/Claims/Arm64/Arisca.lean) |
+| **ARiSCA Algebraic Checker** | **Assembly** — closed (standalone + `byteSem`) + guest-parametric (Wasm host) | Core, x86-64, Arm64 | Pure-Lean `checkArt_sound` (`4×4`/`8×8` Booth kernel witnesses); `45`-fn C0 checker (`688 B` / `672 B` stack), `byteSem` `Realization` (`20#64` / `0#64` `Returns`), cert-opaque multiplier corollaries; `47`-fn Wasm host (`≤ 32,768 B`) | [Core/Arisca](LeanQbe/Claims/Core/Arisca.lean), [X64/Arisca](LeanQbe/Claims/X64/Arisca.lean), [Arm64/Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [X64/ByteSem](LeanQbe/Claims/X64/ByteSem.lean), [Arm64/ByteSem](LeanQbe/Claims/Arm64/ByteSem.lean) |
 | **Full Binary LRAT Checker (`LratBytes`)** | **Assembly** — closed (`∀ Host`) + `AsmV2` closed `Realization` | x86-64, Arm64 | Untrusted-bytes full Binary LRAT (`RUP + RAT + deletion`, `≤ 2,048 B` stack): unconditional termination, `ret = 1 → cnf.Unsat`, parser-free `ValidDimacsCnf` corollary, RUP+del & non-RUP RAT accept + reject witnesses | [X64/Lrat](LeanQbe/Claims/X64/Lrat.lean), [Arm64/Lrat](LeanQbe/Claims/Arm64/Lrat.lean) |
 | **WebAssembly SFI Sandbox (`WasmSfi`)** | **QBE** universal + **Assembly** closed (`∀ Host`) | Core, x86-64, Arm64 | Universal host-memory isolation for all validated freestanding `.wasm` modules (`Env.semScc`, status `∈ {0, 1, 2}`); closed `3`-chunk dual-arch Assembly safety certs | [Core/WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [X64/WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Arm64/WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean) |
 | **Zero-LRAT CEC v2 (`Cec` & `CecHybrid`)** | **Assembly** — closed (`∀ Host`, `Cec`) + guest-parametric (`∀ Host`, `0` `ModuleOk`, `CecHybrid`) | Core, x86-64, Arm64 | `519`-fn Kitten+Kissat `cecCert` (`2,024 B` / `1,776 B` stack; `20 → MiterEquiv`, `10 → MiterNonEquiv`, accept & CEX witnesses) + `579`-fn Hybrid Kitten+Kissat+ARiSCA (`31,104 B` host + any validated `.wasm` guest `≤ 30,720 B`, kernel `emit_eq`) | [Core/Cec](LeanQbe/Claims/Core/Cec.lean), [X64/Cec](LeanQbe/Claims/X64/Cec.lean), [Arm64/Cec](LeanQbe/Claims/Arm64/Cec.lean), [Core/CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean), [X64/CecHybrid](LeanQbe/Claims/X64/CecHybrid.lean), [Arm64/CecHybrid](LeanQbe/Claims/Arm64/CecHybrid.lean) |
-| **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + closed `byteSem` `Realization` | x86-64, Arm64 | `Amd64/AsmV2` (`292` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`148` Arm `ISA_A64_xml` rows), host-free `byteSem` (`stepB`/`ByteSteps`) + `abiClean`-checked `Collatz` / `LratBytes` / `Curve25519Limbs` realizations | [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean) |
+| **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + closed `byteSem` `Realization` | x86-64, Arm64 | `Amd64/AsmV2` (`292` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`148` Arm `ISA_A64_xml` rows), host-free `byteSem` (`stepB`/`ByteSteps`) + `abiClean`-checked `Collatz` / `LratBytes` / `Curve25519Limbs` / `Arisca` realizations | [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [X64/ByteSem](LeanQbe/Claims/X64/ByteSem.lean), [Arm64/ByteSem](LeanQbe/Claims/Arm64/ByteSem.lean) |
 | **WP-Guarded Native Execution & `runExec`** | **Assembly** — host-free `byteSem` + `.interp` / `.kernelOnly` + `Std3Guard` | Core, x86-64, Arm64 | W^X loader (`LeanQbeNative`), unified `runExec` + `0`-axiom `probeExec` dispatching `.auto` JIT (`byteSem`), verified QBE interpreter (`.interp` / W^X fallback / `host/none`), and `.kernelOnly` (`≤ std3`), plus `NatBytes` & `Std3Guard` | [ExecConfig](LeanQbe/T/Native/ExecConfig.lean), [Portable](LeanQbe/T/Native/Portable.lean), [Std3Guard](LeanQbe/T/Native/Std3Guard.lean) |
 | **Vibesat GF(2) + `VXG1` Verifier** | **QBE** host `ModuleOk` + **Assembly** guest-parametric | Core, x86-64, Arm64 | `436`-fn host `ModuleOk`, `VXG1` witness-verifier WP (`vibesat_verify_vxg1_wp`), dual-arch parametric host certs (`1,816 B` / `1,568 B` host stack) | [Core/VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [X64/Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [Arm64/Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean) |
 | **Lean `LCNF` Runtime & First-Order Pipeline** | **QBE** pipeline + **Assembly** fixed `cert.host` | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 272 B` stack), Perceus RC checker (`≤` monotonicity), first-order lowering, `5` compiled E2E demos (`cert.host`) | [Core/Lcnf](LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
@@ -239,6 +239,11 @@ without recompiling Kissat or ARiSCA:
   (`spec = 0`) and signed (`spec = 1`) multiplier corollaries with `AigRep.outs_wf` (`g.I % 2 = 0`,
   `1 ≤ |O| ≤ 128`), plus **both** unconditional accepting (`20#64` on a `2×2` unsigned multiplier)
   and unconditional rejecting (`0#64` on `[0,0,0,0]`) witnesses on both ISAs.
+  [Claims/X64/ByteSem.lean](LeanQbe/Claims/X64/ByteSem.lean) and
+  [Claims/Arm64/ByteSem.lean](LeanQbe/Claims/Arm64/ByteSem.lean) lift the standalone `45`-fn
+  checker onto closed host-free `byteSem` (`Realization byteSem ariscaUnit` via chunked
+  `ImageCheck`, `abiClean` checked, plus `ByteSteps` accept `20#64` & reject `0#64` `Returns`
+  witnesses).
 - **WebAssembly SFI (`Claims/{Core,X64,Arm64}/WasmSfi.lean`):**
   [Claims/Core/WasmSfi.lean](LeanQbe/Claims/Core/WasmSfi.lean) proves universal **QBE** IR
   host-memory isolation for **every** validated freestanding (zero-WASI) `.wasm` module
@@ -359,13 +364,15 @@ QBE interpreter, and pure Lean kernel reduction:
   nondeterminism. The vendor-ISA `AsmV2` bridges
   ([Amd64/AsmV2/NativeBridge.lean](LeanQbe/T/Amd64/AsmV2/NativeBridge.lean),
   [Arm64/AsmV2/NativeBridge.lean](LeanQbe/T/Arm64/AsmV2/NativeBridge.lean); claims in
-  [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean))
+  [X64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean),
+  [X64/ByteSem](LeanQbe/Claims/X64/ByteSem.lean), [Arm64/ByteSem](LeanQbe/Claims/Arm64/ByteSem.lean))
   and `{Amd64,Arm64}/Native/Realize.lean` produce closed, host-free dual-arch
   `Realization byteSem`s (`0` `hbuild`, no `host` parameter in `Realization`, `abiClean` enforced
   at realization for `DF`/`MXCSR`/`x18`/`d8–d15`, shrinking Assumption A1 to `CPU = byteSem`)
   for `Collatz`, full-RAT `LratBytes` (with host-free `ByteSteps` RUP+del `1#64`, non-RUP RAT
-  `1#64`, and reject `0#64` operational witnesses), and multi-entry Curve25519 limb arithmetic
-  (`Curve25519Limbs`: `mul4x4_limbs`, `addMod25519_limbs`, `subMod25519_limbs`).
+  `1#64`, and reject `0#64` operational witnesses), multi-entry Curve25519 limb arithmetic
+  (`Curve25519Limbs`: `mul4x4_limbs`, `addMod25519_limbs`, `subMod25519_limbs`), and standalone
+  `45`-fn `Arisca` (`arisca_check_bytes`: `ByteSteps` `20#64` accept + `0#64` reject).
 - **Unified `runExec` & Verified QBE Interpreter (`attest/`, `ExecConfig`):**
   [LeanQbeAttest.lean](attest/LeanQbeAttest.lean) (`144` code lines `≤ 150`, `1` `.axiomDecl` site,
   `0` `evalExpr`/`evalConst`) and [ExecConfig.lean](LeanQbe/T/Native/ExecConfig.lean) expose
@@ -465,13 +472,13 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- leanqbe leanqbe-arm64
 timeout 3600 bash scripts/check.sh
 ```
 
-### Auditor Entrypoint Map (`LeanQbe/Claims/`, <!-- count:claims_modules -->38<!-- /count --> Modules)
+### Auditor Entrypoint Map (`LeanQbe/Claims/`, <!-- count:claims_modules -->40<!-- /count --> Modules)
 
 Every module below is `≤ 400` lines, restates its TCB definitions in `section KeyDefinitions`, and
 enforces `≤ std3` inline via `#guard_msgs in #print axioms`. Of these
-<!-- count:claims_modules -->38<!-- /count --> modules, `30` are indexed directly in
+<!-- count:claims_modules -->40<!-- /count --> modules, `32` are indexed directly in
 [docs/claims_manifest.json](docs/claims_manifest.json) (alongside `MainLink`, `LeanLCNF.Sem.E2E`,
-`LcnfC0E2ECertX64`, `3` `T/` dev summaries, and `5` `LeanQbeTest/T/` audit modules across `86`
+`LcnfC0E2ECertX64`, `3` `T/` dev summaries, and `5` `LeanQbeTest/T/` audit modules across `88`
 claim entries), while the other `8` (`Core/{MachineModel,Dimacs,Bitblast,Arisca}`,
 `{X64,Arm64}/{Machine,WasmSfi}`) are shared specification/facade summaries imported by the theorem
 modules:
@@ -479,8 +486,8 @@ modules:
 | Scope | Hub | Claim Modules |
 | :--- | :--- | :--- |
 | **Arch-Free Core (`10`)** | [LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean) | [MachineModel](LeanQbe/Claims/Core/MachineModel.lean), [Dimacs](LeanQbe/Claims/Core/Dimacs.lean), [Bitblast](LeanQbe/Claims/Core/Bitblast.lean), [Arisca](LeanQbe/Claims/Core/Arisca.lean), [Compiler](LeanQbe/Claims/Core/Compiler.lean), [WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [Cec](LeanQbe/Claims/Core/Cec.lean), [CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean), [VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [Lcnf](LeanQbe/Claims/Core/Lcnf.lean) |
-| **SysV x86-64 (`14`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [Cec](LeanQbe/Claims/X64/Cec.lean), [CecHybrid](LeanQbe/Claims/X64/CecHybrid.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean) |
-| **AAPCS64 Arm64 (`14`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [Cec](LeanQbe/Claims/Arm64/Cec.lean), [CecHybrid](LeanQbe/Claims/Arm64/CecHybrid.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
+| **SysV x86-64 (`15`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [ByteSem](LeanQbe/Claims/X64/ByteSem.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [Cec](LeanQbe/Claims/X64/Cec.lean), [CecHybrid](LeanQbe/Claims/X64/CecHybrid.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean) |
+| **AAPCS64 Arm64 (`15`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [ByteSem](LeanQbe/Claims/Arm64/ByteSem.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [Cec](LeanQbe/Claims/Arm64/Cec.lean), [CecHybrid](LeanQbe/Claims/Arm64/CecHybrid.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
 
 ---
 
@@ -527,9 +534,9 @@ modules:
 
 ## Work in Progress
 
-- **Bytes for the flagship certificates:** realizing `KissatFidelity`, `Cec`, and standalone
-  `Arisca` on `byteSem`, tying the benchmarked Kissat binary to `fullCert` byte-for-byte, and
-  proving loop-header alignment padding (`loopAlign`) sound in `Amd64/AsmV2`.
+- **Bytes for the flagship certificates:** realizing `KissatFidelity` and `Cec` on `byteSem`,
+  tying the benchmarked Kissat binary to `fullCert` byte-for-byte, and proving loop-header alignment
+  padding (`loopAlign`) sound in `Amd64/AsmV2`.
 - **Tactics without conclusion axioms:** routing `bv_decide_qbe` / `arisca_wasm_decide` through
   `runExec` (`Native.Spec` + `Std3Guard`), and materializing the shipped Wasm guests as kernel
   certificates (`AriscaCertWasmFull`, `baCert`, `CecHybrid`, `Vibesat`).

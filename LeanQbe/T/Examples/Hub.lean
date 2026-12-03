@@ -474,6 +474,9 @@ public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_subst_lit
 public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
+public import LeanQbe.T.Examples.Cec.Seq.Compose
+public import LeanQbe.T.Examples.Cec.Seq.Model
+public import LeanQbe.T.Examples.Cec.Seq.StepMiter
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.Base
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_or
@@ -590,6 +593,7 @@ public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytesRupLemmas
 public import LeanQbe.T.Examples.LratBytesSpec
 public import LeanQbe.T.Examples.LratTrimProg
+public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Examples.Native.BvSolve
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs

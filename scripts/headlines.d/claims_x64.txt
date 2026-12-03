@@ -215,3 +215,13 @@ LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_emit_eq
 LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_fnSpec
 LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_accept_sound
 LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_cex_sound
+# LeanQbe.Claims.X64.ByteSem
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.byteSem_mayReturn_def
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaCircuitProp_def
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaPost_def
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_spec
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_returns_accept_mul2
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_returns_reject
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_consistent
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_accept_mul2
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_reject
