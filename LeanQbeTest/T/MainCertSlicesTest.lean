@@ -6,7 +6,8 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.KissatAbi
 import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 import LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
-import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
+import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
+import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.Common.Fixtures
 import Std.Sat.CNF
@@ -50,7 +51,7 @@ namespace LeanQbeTest.T.MainCertSlicesTest
 open Std Std.ExtHashMap Std.Sat
 open LeanQbe.T LeanQbe.T.Amd64 Kraken
 open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Proof.Spec hiding sep_exists_eq
+open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
 open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 open LeanQbeTest.T.Common.Fixtures
@@ -358,7 +359,8 @@ theorem abi_solve5_x64 [hh : Host] (k₀ : Nat)
 
 /-! ## 4. Parametric `KissatUnsatPkg` Compatibility on `x64KissatAbi` -/
 
-theorem pkg_module_fnspec (P : KissatUnsatPkg)
+theorem pkg_module_fnspec
+    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns)
@@ -369,7 +371,8 @@ theorem pkg_module_fnspec (P : KissatUnsatPkg)
       x64Target.FnSpec hh f.name (P.env f.name f.as f.rs) (cert.bound f.name) 0 :=
   module_fnspec_of_abi x64KissatAbi P cert hleg hh k₀ hc hu hf
 
-theorem pkg_solve_bytes_unsat_x64 (P : KissatUnsatPkg)
+theorem pkg_solve_bytes_unsat_x64
+    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns)
@@ -410,7 +413,8 @@ theorem pkg_solve_bytes_unsat_x64 (P : KissatUnsatPkg)
       cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
       ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp hmem)
 
-theorem pkg_unsat_correct_x64 (P : KissatUnsatPkg)
+theorem pkg_unsat_correct_x64
+    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns)
@@ -443,7 +447,8 @@ theorem pkg_unsat_correct_x64 (P : KissatUnsatPkg)
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
     ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp hmem
 
-theorem pkg_unsat_nv_x64 (P : KissatUnsatPkg)
+theorem pkg_unsat_nv_x64
+    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns)
@@ -472,7 +477,8 @@ theorem pkg_unsat_nv_x64 (P : KissatUnsatPkg)
     unsat_nonvacuous_of_abi x64KissatAbi P cert hleg hh k₀ hc hu
   exact ⟨cp, wp, fu, cb, wl, s, ra, R, hcf, hwf, h0, h1, h2, h3, h4, hsp, hdm, hev⟩
 
-theorem pkg_run_unsat_x64 (P : KissatUnsatPkg)
+theorem pkg_run_unsat_x64
+    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns) :

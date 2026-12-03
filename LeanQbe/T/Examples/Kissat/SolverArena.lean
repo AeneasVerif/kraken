@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Solver
 public import LeanQbe.T.Examples.Kissat.DimacsLemmas
-public import LeanQbe.T.Examples.Kissat.Proof.Ref.Dimacs
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
