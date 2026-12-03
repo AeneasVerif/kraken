@@ -107,7 +107,6 @@ TOOLCHAIN_CORE_FILES: frozenset[str] = frozenset(
 CERT_SLICE_PATH_RE = re.compile(
     r"^LeanQbe/T/(?:"
     r"(?:Amd64|Arm64)/Kissat.*Cert[^/]*\.lean"
-    r"|Bootstrap0/Cert[^/]*\.lean"
     r"|Examples/Kissat/.*Cert[^/]*\.lean"
     r"|MainCert[^/]*\.lean"
     r")$"
@@ -116,7 +115,6 @@ KISSAT_C0_OR_CERT_PATH_RE = re.compile(
     r"^LeanQbe/T/(?:"
     r"(?:Amd64|Arm64)/Kissat[^/]*\.lean"
     r"|Examples/Kissat/.*\.lean"
-    r"|Bootstrap0/Cert[^/]*\.lean"
     r"|MainCert[^/]*\.lean"
     r"|FlatInterp\.lean"
     r")$"
@@ -124,7 +122,6 @@ KISSAT_C0_OR_CERT_PATH_RE = re.compile(
 CERT_SLICE_MOD_RE = re.compile(
     r"^LeanQbe\.T\.(?:"
     r"(?:Amd64|Arm64)\.Kissat.*Cert"
-    r"|Bootstrap0\.Cert"
     r"|Examples\.Kissat\..*Cert"
     r"|MainCert"
     r")"
@@ -163,7 +160,7 @@ def _is_infra_fast_path(path: str) -> bool:
 
 
 def is_cert_slice_module(mod: str) -> bool:
-    """Return True if Lean module `mod` is a Kissat or Bootstrap0 cert slice."""
+    """Return True if Lean module `mod` is a Kissat or MainCert cert slice."""
     return bool(CERT_SLICE_MOD_RE.match(mod))
 
 

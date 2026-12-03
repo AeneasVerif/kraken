@@ -51,7 +51,7 @@ Claims in this document and [docs/claims_manifest.json](docs/claims_manifest.jso
 | Level | Meaning | Where LeanQbe Stands |
 | :---: | :--- | :--- |
 | **`QBE`** | Typed QBE/SSA IR semantics, specifications, and pure mathematical/IR proofs (`Func.wp`, `ModuleOk`, `Env.semScc`) | Universal Wasm SFI IR isolation, `CecHybrid`, `Vibesat` host `ModuleOk` & GF(2) theory, `LCNF` Perceus/lowering IR proofs, flat-to-PHOAS IR parity, `ExportCnf` (`ir_conditional`) |
-| **`Assembly`** | Target x86-64 / AArch64 assembly & machine-code certificates (`Eventually (step1 Host.exe)`, `FnSpec`, byte-image bridges, and vendor-ISA encoders/decoders) | Closed dual-arch compiler, Kissat, `kbCert`, standalone ARiSCA, `Cec`, full Binary LRAT (`RUP + RAT + deletion`), Wasm SFI certs, algorithmic kernels, `X64`/`Arm64` `AsmV2` vendor-table assemblers + `Native.{Spec,Portable}` & `runExec` bridges; guest-parametric `baCert`, Wasm-ARiSCA, and Vibesat; fixed-layout `LcnfRuntime`; plus non-end-to-end `Bootstrap0` (`compilation_only`) and `Xed` (`metatheory_only`) |
+| **`Assembly`** | Target x86-64 / AArch64 assembly & machine-code certificates (`Eventually (step1 Host.exe)`, `FnSpec`, byte-image bridges, and vendor-ISA encoders/decoders) | Closed dual-arch compiler, Kissat, `kbCert`, standalone ARiSCA, `Cec`, full Binary LRAT (`RUP + RAT + deletion`), Wasm SFI certs, algorithmic kernels, `X64`/`Arm64` `AsmV2` vendor-table assemblers + `Native.{Spec,Portable}` & `runExec` bridges; guest-parametric `baCert`, Wasm-ARiSCA, and Vibesat; fixed-layout `LcnfRuntime`; plus non-end-to-end `Xed` (`metatheory_only`) |
 
 Within **`Assembly`**, most execution theorems govern symbolic Kraken assembly directives
 (`step1 Host.exe`), while `AsmV2` grounds the encoded bytes in verbatim vendor ISA tables. For
@@ -441,7 +441,7 @@ bash native/check.sh --static-only
 #    the compiled axiom & binder audit (`lake env` sets `LEAN_PATH` for `initSearchPath`)
 scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
   audit_axioms LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 \
-  LeanQbe.T.Amd64.LcnfC0E2ECertX64 LeanQbe.T.Bootstrap0.Summary \
+  LeanQbe.T.Amd64.LcnfC0E2ECertX64 \
   LeanQbe.T.Examples.Kissat.ExportCnfSummary LeanQbe.T.Examples.Xed.Summary \
   LeanQbeTest.T.KissatPlainAuditX64 LeanQbeTest.T.WasmAuditX64 \
   LeanQbeTest.T.WasmAuditArm64 LeanQbeTest.T.WorkloadsAuditX64 LeanQbeTest.T.WorkloadsAuditArm64
@@ -474,7 +474,7 @@ Every module below is `≤ 400` lines, restates its TCB definitions in `section 
 enforces `≤ std3` inline via `#guard_msgs in #print axioms`. Of these
 <!-- count:claims_modules -->38<!-- /count --> modules, `30` are indexed directly in
 [docs/claims_manifest.json](docs/claims_manifest.json) (alongside `MainLink`, `LeanLCNF.Sem.E2E`,
-`LcnfC0E2ECertX64`, `3` `T/` dev summaries, and `5` `LeanQbeTest/T/` audit modules across `84`
+`LcnfC0E2ECertX64`, `2` `T/` dev summaries, and `5` `LeanQbeTest/T/` audit modules across `83`
 claim entries), while the other `8` (`Core/{MachineModel,Dimacs,Bitblast,Arisca}`,
 `{X64,Arm64}/{Machine,WasmSfi}`) are shared specification/facade summaries imported by the theorem
 modules:
@@ -516,10 +516,7 @@ modules:
   - `LeanQbeNative` (`native/`) native JIT supports Linux x86-64 and AArch64; non-Linux hosts or
     W^X-restricted environments use the verified interpreter (`.interp` / `host/none`) or
     `.kernelOnly` via `runExec`.
-- **Compilation-only / metatheory-only / conditional modules (not end-to-end verified):**
-  - `Bootstrap0` ([T/Bootstrap0/Summary.lean](LeanQbe/T/Bootstrap0/Summary.lean)) is
-    **compilation-only** (Assembly stack bounds `≤ 1,152 B` and syntactic checks for a separate
-    baseline compiler `leanqbe0Compile`, with zero behavioral proofs and no self-hosting fixpoint).
+- **Metatheory-only / conditional modules (not end-to-end verified):**
   - `Xed` ([T/Examples/Xed/Summary.lean](LeanQbe/T/Examples/Xed/Summary.lean)) is
     **metatheory-only** (abstract x86-64 decoder properties conditional on unproved `XedDb.Wf db`;
     zero concrete `LoweredXedDb` databases discharge `Wf`).
