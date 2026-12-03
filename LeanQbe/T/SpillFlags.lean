@@ -301,15 +301,17 @@ def scanRanges (isCand : Nat → Bool) (lTrie : Trie (List Nat)) :
     let lvC := lv.filter isCand
     let anc? := if lvC.isEmpty then some ip else anchor?
     scanRanges isCand lTrie (some ip) anc? k (stepScan ip lvC lvC prev? anc? s)
-  | prev?, anchor?, .jump lv ip j _ _, s =>
+  | prev?, anchor?, .jump lv ip j _ args, s =>
     let lvC := lv.filter isCand
     let anc? := if lvC.isEmpty then some ip else anchor?
     let s1 := stepScan ip lvC ((lTrie.getD j []).filter isCand) prev? anc? s
+    let uses := (tupVarIds args).foldl (fun u x => if isCand x then trieAdd u x ip else u)
+      s1.usesOf
     let hb :=
       if s1.immFalseJumps.any (fun (ij, _, p) => Nat.beq ij ip && isCand p) then
         markIfHoist s1.prevIp s1.hoistBlocked anc? ip
       else s1.hoistBlocked
-    { s1 with hoistBlocked := hb }
+    { s1 with usesOf := uses, hoistBlocked := hb }
   | prev?, _, .ret lv ip _ _, s | prev?, _, .exit lv ip _ _ _, s =>
     stepScan ip (lv.filter isCand) [] prev? none s
   | prev?, anchor?, .group _ bs k, s =>
@@ -368,6 +370,7 @@ def probeIntervening (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : 
                     (carryVhs opU).any fun vhU =>
                       let fArgU y := if Nat.beq y nv0 then some c else fArg y
                       (probeOp I r0 r1 v0 v1 fArgU (fun _ => none) none nu opU vhU).isSome
+                  | some (.jump ..) => !st.clearAt.getD u false
                   | _ => true
                 if FlagMask.disjoint reqMask cl' && usesOk then
                   some { lockVh ip .decInc cl' st with flagHome := st.flagHome.insert nv0 c }
@@ -568,6 +571,7 @@ def tryColorWeb (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
             let vh := stU.variant.getD ip_u .default
             if (probeOp I r0 r1 v0 v1 fArg stU.flagHome.find? none nv0 op vh).isSome then some stU
             else none
+        | some (.jump ..) => if stU.clearAt.getD ip_u false then none else some stU
         | _ => some stU) (some stAcc)) (some st1)
     let st3? := st2?.bind fun st2 => liveIps.foldl (fun acc? ip' => acc?.bind fun stAcc =>
       if stAcc.clearAt.getD ip' false then none else
@@ -621,26 +625,39 @@ def colorRound (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I
     else (tryColorWeb I r0 r1 v0 v1 conds isCand info vs st).getD st) st1
   (st2, cands)
 
+def jumpHasFlagImmTrie {C : Type} (fh : Trie C) :
+    {ts : List Ty} → Tup (Arg VNat) ts → List Nat → Bool
+  | [], (), _ | _ :: _, _, [] => false
+  | _ :: _, (.imm _, as), p :: ps => (fh.find? p).isSome || jumpHasFlagImmTrie fh as ps
+  | _ :: _, (.var _, as), _ :: ps => jumpHasFlagImmTrie fh as ps
+
 mutual
-/-- Mark each instruction pointer `ip` whose live-in set contains no flag-homed variable as safe
+/-- Mark each instruction pointer `ip` whose live-in set contains no flag-homed variable
+(nor a flag-homed target block parameter receiving an `.imm` argument on `.jump`) as safe
 for flag-clobbering zero-idiom materialization (`Hints.deadFlags`). -/
-def computeDeadFlags {C : Type} (fh : Trie C) : Tree → Trie Bool → Trie Bool
+def computeDeadFlags {C : Type} (fh : Trie C) (bparams : Trie (List Nat)) :
+    Tree → Trie Bool → Trie Bool
   | .let_ lv ip _ _ _ k, acc =>
-    computeDeadFlags fh k (acc.insert ip (!(lv.any fun x => (fh.find? x).isSome)))
+    computeDeadFlags fh bparams k (acc.insert ip (!(lv.any fun x => (fh.find? x).isSome)))
   | .load lv ip _ _ _ k, acc | .store lv ip _ _ _ k, acc | .skip lv ip k, acc
   | .call lv ip _ _ _ _ _ k, acc =>
-    computeDeadFlags fh k (acc.insert ip (!(lv.any fun x => (fh.find? x).isSome)))
+    computeDeadFlags fh bparams k (acc.insert ip (!(lv.any fun x => (fh.find? x).isSome)))
   | .jnz lv ip _ _ t e, acc =>
-    computeDeadFlags fh t
-      (computeDeadFlags fh e (acc.insert ip (!(lv.any fun x => (fh.find? x).isSome))))
-  | .jump lv ip _ _ _, acc | .ret lv ip _ _, acc | .exit lv ip _ _ _, acc =>
+    computeDeadFlags fh bparams t
+      (computeDeadFlags fh bparams e (acc.insert ip (!(lv.any fun x => (fh.find? x).isSome))))
+  | .jump lv ip j _ args, acc =>
+    let liveFh := lv.any fun x => (fh.find? x).isSome
+    let paramFh := jumpHasFlagImmTrie fh args (bparams.getD j [])
+    acc.insert ip (!(liveFh || paramFh))
+  | .ret lv ip _ _, acc | .exit lv ip _ _ _, acc =>
     acc.insert ip (!(lv.any fun x => (fh.find? x).isSome))
-  | .group _ bs k, acc => computeDeadFlagsB fh bs (computeDeadFlags fh k acc)
+  | .group _ bs k, acc => computeDeadFlagsB fh bparams bs (computeDeadFlags fh bparams k acc)
   | .stop _, acc => acc
 
-def computeDeadFlagsB {C : Type} (fh : Trie C) : TreeBlocks → Trie Bool → Trie Bool
+def computeDeadFlagsB {C : Type} (fh : Trie C) (bparams : Trie (List Nat)) :
+    TreeBlocks → Trie Bool → Trie Bool
   | .nil, acc => acc
-  | .cons _ _ b bs, acc => computeDeadFlagsB fh bs (computeDeadFlags fh b acc)
+  | .cons _ _ b bs, acc => computeDeadFlagsB fh bparams bs (computeDeadFlags fh bparams b acc)
 end
 
 def expandCmpVar (extSrc : Trie Nat) (x : Nat) : List Nat :=
@@ -942,18 +959,20 @@ def scanRangesArr (s0 : ScanArrInfo) (isCandArr : Array Bool) (lTrie : Trie (Lis
     let anc? := if lvC.isEmpty then some ip else anchor?
     scanRangesArr s0 isCandArr lTrie baseLi? baseLa? (some ip) anc? k
       (stepScanArr ip lvC lvC prev? anc? r)
-  | prev?, anchor?, .jump lv ip j _ _, r =>
+  | prev?, anchor?, .jump lv ip j _ args, r =>
     let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
       (isCandArr.getD · false)
     let anc? := if lvC.isEmpty then some ip else anchor?
     let afterC := (match baseLa? with | some ba => ba.getD ip [] | none => lTrie.getD j []).filter
       (isCandArr.getD · false)
     let ⟨p1, a1, li1, la1, hb1, uo1, int1, vli1⟩ := stepScanArr ip lvC afterC prev? anc? r
+    let uses := (tupVarIds args).foldl (fun u x =>
+      if isCandArr.getD x false then pushArrList u x ip else u) uo1
     let hb :=
       if (s0.immFalseByIp.getD ip []).any (isCandArr.getD · false) then
         markIfHoistArr p1 hb1 anc? ip
       else hb1
-    ⟨p1, a1, li1, la1, hb, uo1, int1, vli1⟩
+    ⟨p1, a1, li1, la1, hb, uses, int1, vli1⟩
   | prev?, _, .ret lv ip _ _, r | prev?, _, .exit lv ip _ _ _, r =>
     let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
       (isCandArr.getD · false)
@@ -988,6 +1007,7 @@ structure FlagArrSt (Cond : Type) where
   variant : Std.HashMap Nat VariantHint := {}
   clearAt : Std.HashSet Nat := {}
   lockedClob : Std.HashMap Nat FlagMask := {}
+  clearProtected : Std.HashSet Nat := {}
 
 def maskOfArr {I : Isa} (fh : Array (Option I.Cond)) (xs : List Nat) : FlagMask :=
   xs.foldl (fun m x =>
@@ -1026,6 +1046,7 @@ def probeInterveningArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
                     (carryVhs opU).any fun vhU =>
                       let fArgU y := if Nat.beq y nv0 then some c else fArg y
                       (probeOp I r0 r1 v0 v1 fArgU (fun _ => none) none nu opU vhU).isSome
+                  | some (.jump ..) => !st.clearAt.contains u
                   | _ => true
                 if FlagMask.disjoint reqMask cl' && usesOk then
                   some { lockVhArr ip .decInc cl' st with
@@ -1111,7 +1132,9 @@ def placeOrHoistClearArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
               let fArg x := if extraLive.contains x then some cc else stAcc.flagHome.getD x none
               probeInterveningArr I r0 r1 v0 v1 conds isCandArr s0 ra fArg req ip' stAcc)
               (some st)
-            st'?.map fun st1 => { st1 with clearAt := st1.clearAt.insert a }
+            st'?.map fun st1 =>
+              let cp := (ip :: path).foldl (fun s ip' => s.insert ip') st1.clearProtected
+              { st1 with clearAt := st1.clearAt.insert a, clearProtected := cp }
 
 def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
     (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo) (vars : List Nat)
@@ -1233,6 +1256,7 @@ def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : Li
             if (probeOp I r0 r1 v0 v1 fArg (stU.flagHome.getD · none) none nv0 op vh).isSome then
               some stU
             else none
+        | some (.jump ..) => if stU.clearAt.contains ip_u then none else some stU
         | _ => some stU) (some stAcc)) (some st1)
     let st3? := st2?.bind fun st2 => liveIps.foldl (fun acc? ip' => acc?.bind fun stAcc =>
       if stAcc.clearAt.contains ip' then none else
@@ -1310,26 +1334,41 @@ def colorRoundArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : Lis
     else (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st).getD st) st1
   (st2, cands, ra0.liveIn, ra0.liveAfter)
 
+def jumpHasFlagImm {C : Type} (fh : Array (Option C)) :
+    {ts : List Ty} → Tup (Arg VNat) ts → List Nat → Bool
+  | [], (), _ | _ :: _, _, [] => false
+  | _ :: _, (.imm _, as), p :: ps => (fh.getD p none).isSome || jumpHasFlagImm fh as ps
+  | _ :: _, (.var _, as), _ :: ps => jumpHasFlagImm fh as ps
+
 mutual
-def computeDeadFlagsArr {C : Type} (fh : Array (Option C)) :
+def computeDeadFlagsArr {C : Type} (fh : Array (Option C)) (bparams : Trie (List Nat)) :
     Tree → Array Bool → Array Bool
   | .let_ lv ip _ _ _ k, acc =>
-    computeDeadFlagsArr fh k (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome)))
+    computeDeadFlagsArr fh bparams k
+      (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome)))
   | .load lv ip _ _ _ k, acc | .store lv ip _ _ _ k, acc | .skip lv ip k, acc
   | .call lv ip _ _ _ _ _ k, acc =>
-    computeDeadFlagsArr fh k (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome)))
+    computeDeadFlagsArr fh bparams k
+      (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome)))
   | .jnz lv ip _ _ t e, acc =>
-    computeDeadFlagsArr fh t
-      (computeDeadFlagsArr fh e (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome))))
-  | .jump lv ip _ _ _, acc | .ret lv ip _ _, acc | .exit lv ip _ _ _, acc =>
+    computeDeadFlagsArr fh bparams t
+      (computeDeadFlagsArr fh bparams e
+        (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome))))
+  | .jump lv ip j _ args, acc =>
+    let liveFh := lv.any fun x => (fh.getD x none).isSome
+    let paramFh := jumpHasFlagImm fh args (bparams.getD j [])
+    setArrBool acc ip (!(liveFh || paramFh))
+  | .ret lv ip _ _, acc | .exit lv ip _ _ _, acc =>
     setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome))
-  | .group _ bs k, acc => computeDeadFlagsArrB fh bs (computeDeadFlagsArr fh k acc)
+  | .group _ bs k, acc =>
+    computeDeadFlagsArrB fh bparams bs (computeDeadFlagsArr fh bparams k acc)
   | .stop _, acc => acc
 
-def computeDeadFlagsArrB {C : Type} (fh : Array (Option C)) :
+def computeDeadFlagsArrB {C : Type} (fh : Array (Option C)) (bparams : Trie (List Nat)) :
     TreeBlocks → Array Bool → Array Bool
   | .nil, acc => acc
-  | .cons _ _ b bs, acc => computeDeadFlagsArrB fh bs (computeDeadFlagsArr fh b acc)
+  | .cons _ _ b bs, acc =>
+    computeDeadFlagsArrB fh bparams bs (computeDeadFlagsArr fh bparams b acc)
 end
 
 def hasNextCmpVar (avail : List Nat) (extSrc : Trie Nat) : Tree → Bool
@@ -1448,7 +1487,7 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
     a
   let hasAnyBool := isBoolArr.any id
   if !hasAnyBool then
-    let df0 := computeDeadFlagsArr (C := I.Cond) (Array.replicate nv none) t
+    let df0 := computeDeadFlagsArr (C := I.Cond) (Array.replicate nv none) bparams t
       (Array.replicate nip false)
     let df1 := protectReuseFlagsArr emptyNext [] .empty t df0
     { deadFlags := arrayToDeadTrie df1 }
@@ -1501,8 +1540,9 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
           let isCand' := newFail.foldl (fun a x => setArrBool a x false) isCand
           loop fuel isCand' (some li) (some la)
     let st := loop (nv + 2) baseCand none none
-    let df0 := computeDeadFlagsArr st.flagHome t (Array.replicate nip false)
+    let df0 := computeDeadFlagsArr st.flagHome bparams t (Array.replicate nip false)
     let df1 := protectReuseFlagsArr emptyNext [] .empty t df0
+    let df2 := st.clearProtected.fold (fun df ip' => setArrBool df ip' false) df1
     let fhTrie := Id.run do
       let mut fh : Trie I.Cond := .empty
       for x in [0:nv] do
@@ -1512,7 +1552,7 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
     let vhTrie := st.variant.fold (fun m ip vh => m.insert ip vh) .empty
     let clrTrie := st.clearAt.fold (fun m ip => m.insert ip true) .empty
     { flagHome := fhTrie, variant := vhTrie, clearAt := clrTrie,
-      deadFlags := arrayToDeadTrie df1 }
+      deadFlags := arrayToDeadTrie df2 }
 
 end SpillFlags
 end LeanQbe.T

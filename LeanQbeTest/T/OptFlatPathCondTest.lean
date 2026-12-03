@@ -205,9 +205,9 @@ theorem negativeNoDom_unchanged :
     pathCondOptFlat [i64, i64, .bool] negativeNoDomFlat = negativeNoDomFlat := by
   t_kernel_rfl
 
-/-- Blocks carrying a `.bool` parameter do not trigger guard-head inlining (`!(ts.contains .bool)`
-in `mkCtxs`), avoiding orphan single-`false` call-site flag-homing in `SpillFlags` while still
-allowing cross-block path-fact CSE inside the block body. -/
+/-- Blocks carrying a `.bool` parameter trigger guard-head inlining when the call sites supply
+constant `.imm true`/`.imm false` arguments, folding the block's `.jnz` in the continuation
+(`boolParamHead_threaded`). -/
 def boolParamHeadFn : Func [i64, .bool] [i64] := fun _ _ (x, b, ()) =>
   .group (sig := [[i64], [.bool, i64]])
     (fun (done, _head, ()) => .cons
@@ -225,12 +225,39 @@ def boolParamHeadFn : Func [i64, .bool] [i64] := fun _ _ (x, b, ()) =>
 def boolParamHeadFlat : TFlat [i64] := reifyFunc boolParamHeadFn
 
 #guard countJnz (pathCondOptFlat [i64, .bool] boolParamHeadFlat) == 2
+#guard (pathCondOptFlat [i64, .bool] boolParamHeadFlat).wfCheck
+  (pushTypes [i64, .bool] []) [] == true
 
-theorem boolParamHead_preserved :
-    pathCondOptFlat [i64, .bool] boolParamHeadFlat = boolParamHeadFlat := by
+theorem boolParamHead_flat_eq :
+    pathCondOptFlat [i64, .bool] boolParamHeadFlat =
+      reifyFunc (as := [i64, .bool])
+        (Func.pathCondOpt (denoteFunc (as := [i64, .bool]) boolParamHeadFlat)) :=
+  pathCondOptFlat_eq boolParamHeadFlat rfl
+
+theorem boolParamHead_flat_wf :
+    (pathCondOptFlat [i64, .bool] boolParamHeadFlat).wfCheck
+      (pushTypes [i64, .bool] []) [] = true :=
+  pathCondOptFlat_wfCheck boolParamHeadFlat rfl
+
+theorem boolParamHead_threaded :
+    pathCondOptFlat [i64, .bool] boolParamHeadFlat =
+      reifyFunc (as := [i64, .bool]) (fun _ _ (x, b, ()) =>
+        .group (sig := [[i64], [.bool, i64]])
+          (fun (done, _head, ()) => .cons
+            (fun (r, ()) => .ret (.var r, ()))
+            (.cons (fun (flg, v, ()) =>
+              .jnz (.var flg)
+                (.jump done (.var v, ()))
+                (.let_ (op2 (.add i64) (.var v) (.imm 1)) fun (v1, ()) =>
+                 .jump done (.var v1, ()))) .nil))
+          (fun (done, _head, ()) =>
+            .jnz (.var b)
+              (.jump done (.var x, ()))
+              (.let_ (op2 (.add i64) (.var x) (.imm 1)) fun (v1, ()) =>
+               .jump done (.var v1, ())))) := by
   t_kernel_rfl
 
-#assert_std3 boolParamHead_preserved
+#assert_std3 boolParamHead_threaded
 
 /-! ## 5. Formal `Wf`, `Func.spec`, `callsOk`, `#assert_std3`, and `#print axioms` -/
 
