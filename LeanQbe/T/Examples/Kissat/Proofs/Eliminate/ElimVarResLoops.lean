@@ -809,7 +809,8 @@ public theorem elimVar_res_loops_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
                                       Option.getD_some] at h1
                                     exact h1
                                   refine elimVar_call_gen_pair hF hGP hsI
-                                    (by rw [hcvI]; exact hv0) hpc_ok hnc_ok ?_
+                                    (by rw [hcvI]; exact hv0) hpc_ok
+                                    (by simpa only [hnoj_eq] using hnc_ok) ?_
                                   intro gp_ok rlen vsP mP hrl_le hsP harP hscrP hgp_post
                                   have hpsP : ∀ idx < np.toNat,
                                       vsP.scratch_buf[idx]? = vs2.scratch_buf[idx]? :=

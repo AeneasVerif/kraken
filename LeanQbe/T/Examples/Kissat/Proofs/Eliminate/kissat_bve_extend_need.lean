@@ -92,7 +92,8 @@ public theorem kissat_bve_extend_need_wp (Γ : Env) :
                         dsimp only at hcase
                         rw [hw_eq] at hcase
                         have hw_nb : (scr[(off + i).toNat] &&& 0x80000000#32) = 0#32 := by
-                          simpa using (by assumption : (scr[(off + i).toNat] &&& 2147483648) = 0)
+                          simpa [hoffi_n] using
+                            (by assumption : (scr[off.toNat + i.toNat] &&& 2147483648) = 0)
                         have hw2_lt : scr[(off + i).toNat].toNat + 2 < h.arena_cap.toNat :=
                           hcase.resolve_left (fun hne => hne hw_nb)
                         have hw2_n :
