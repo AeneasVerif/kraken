@@ -477,6 +477,37 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_sparse_collect_impl_wp",
         "kissat_sparse_collect_wp",
     }),
+    "LeanQbe/T/Examples/Kissat/Proof/Factor/Wp0.lean": frozenset({
+        "kissat_factor_steps_cap_wp",
+        "kissat_factor_clause_lines_wp",
+        "kissat_factor_heap_up_wp",
+        "kissat_factor_heap_down_wp",
+        "kissat_factor_count_literal_degree_wp",
+        "kissat_factor_match_large_wp",
+        "kissat_has_factor_candidates_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Factor/WpConnect.lean": frozenset({
+        "kissat_factor_connect_clauses_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Factor/WpScan1.lean": frozenset({
+        "kissat_factor_scan_candidates_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Factor/WpPickUpd.lean": frozenset({
+        "kissat_factor_pick_candidate_wp",
+        "kissat_factor_update_literal_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Factor/WpFilter1.lean": frozenset({
+        "kissat_factor_filter_row_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Factor/WpCommit3.lean": frozenset({
+        "kissat_factor_commit_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Factor/WpTop.lean": frozenset({
+        "kissat_factor_try_literal_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Factor/WpFactor.lean": frozenset({
+        "kissat_factor_wp",
+    }),
 }
 
 KISSAT = C0Scope(
