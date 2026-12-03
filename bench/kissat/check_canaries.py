@@ -359,8 +359,8 @@ int main(int argc, char **argv) {
     if (pb != 1ULL) {
       st = pb;
     } else {
-      uint64_t pp = tqbe_gen::full_preprocess(mem, ::tqbe::bits<64>(hdr_addr)).data;
-      st = (pp == 1ULL) ? tqbe_gen::full_search(mem, ::tqbe::bits<64>(hdr_addr)).data : pp;
+      uint64_t pp = tqbe_gen::kissat_preprocess(mem, ::tqbe::bits<64>(hdr_addr)).data;
+      st = (pp == 1ULL) ? tqbe_gen::kissat_search(mem, ::tqbe::bits<64>(hdr_addr)).data : pp;
     }
     if (st == 10ULL) {
       tqbe_gen::kissat_extend(mem, ::tqbe::bits<64>(hdr_addr));

@@ -13,7 +13,7 @@ elaboration, `LeanQbe.T.Module`, `PrintCpp`, and `clang++`.
      `{ name := "export_name", ..., body := orig_body }`), `List Fn` splice definitions
      (`++`, `.take`, `.drop`, `[...]`, `spliceFns`, `patchFns`), and `patchFns` insertion
      plans (`List (Sym × List Fn)`: `[("anchor", <List Fn>), ...]`, named plans, `++`).
-   - Evaluates `Src.Full.kissatFns` (`418` functions, default
+   - Evaluates `Src.Full.kissatFns` (`421` functions, default
      `--target fidelity`, aliases `fid`, `src-full`, `srcfull`, `fidelity-src`) or
      `Plain.plainFns` (`59` functions, `--target plain`) in exact topological splice order.
    - Supports `--check-fns <file|lean|csv>` to assert 1-to-1 ordered name parity.
@@ -57,7 +57,7 @@ elaboration, `LeanQbe.T.Module`, `PrintCpp`, and `clang++`.
 ## Usage
 
 ```bash
-# Build incremental split-TU release C0-direct binary (default: Step-7 fidelity, 501 fns)
+# Build incremental split-TU release C0-direct binary (default: fidelity, 421 fns)
 bash bench/kissat/build_c0_direct.sh --target fidelity --out-dir /tmp/c0direct
 
 # Build strict -O1 ASan + UBSan binary and run 40-canary verification
@@ -72,5 +72,5 @@ python3 -B bench/kissat/check_canaries.py --include-c11 --fn-diff-json /tmp/c0di
   --fid-c0d /tmp/c0direct/bench_c0direct_fidelity_asan
 
 # Legacy monolithic C99 extraction + parity verification against Lean
-python3 -B bench/kissat/extract_c0_direct.py --target m5 --out /tmp/m5_direct.c --check-fns lean
+python3 -B bench/kissat/extract_c0_direct.py --target fidelity --out /tmp/fidelity_direct.c --check-fns lean
 ```

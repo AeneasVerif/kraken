@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import random
 import re
@@ -15,7 +16,7 @@ import sys
 import tempfile
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PREBUILT_ROOT = Path("/usr/local/google/home/andreser/monorepo-work/builds/bee-4/wt")
+PREBUILT_ROOT = Path(os.environ.get("KISA_BIN_ROOT") or REPO_ROOT).resolve()
 ALLOWLIST_PATH = Path(__file__).resolve().with_name("allow_x64.txt")
 
 X64_REGS = [

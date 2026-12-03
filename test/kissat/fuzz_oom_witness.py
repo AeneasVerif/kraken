@@ -141,7 +141,7 @@ int main(int argc, char **argv) {
     if (pb != 1ULL) {
       status = pb;
     } else {
-      uint64_t pp = tqbe_gen::full_preprocess(mem, ::tqbe::bits<64>(hdr_addr)).data;
+      uint64_t pp = tqbe_gen::kissat_preprocess(mem, ::tqbe::bits<64>(hdr_addr)).data;
       oom_pre = rd_hdr_u64(hp, 95);
       if ((oom_parse == 1ULL || oom_init == 1ULL) && oom_pre == 0ULL) mono_ok = false;
       if (check_inv && pp == 1ULL && oom_pre == 0ULL) {
@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
       }
       if (force_oom_sticky && oom_pre == 0ULL) wr_hdr_u64(hp, 95, 1ULL);
       uint64_t pre_search_oom = rd_hdr_u64(hp, 95);
-      status = (pp == 1ULL) ? tqbe_gen::full_search(mem, ::tqbe::bits<64>(hdr_addr)).data : pp;
+      status = (pp == 1ULL) ? tqbe_gen::kissat_search(mem, ::tqbe::bits<64>(hdr_addr)).data : pp;
       oom_search = rd_hdr_u64(hp, 95);
       if (pre_search_oom == 1ULL && oom_search == 0ULL) mono_ok = false;
     }
@@ -460,7 +460,7 @@ def main():
     ap.add_argument("--test-oom-sticky", action="store_true", help="Probe h->oom stickiness")
     ap.add_argument("--check-inv", action="store_true", help="Enable -DKISSAT_C3B_CHECK_INV")
     ap.add_argument("--check-search-inv", action="store_true",
-                    help="Check bins/2wl after full_search before kissat_extend")
+                    help="Check bins/2wl after kissat_search before kissat_extend")
     ap.add_argument("--fast", action="store_true", help="Use reduced fine-offset grid")
     ap.add_argument("--json-out", default="", help="Write full JSON report")
     args = ap.parse_args()

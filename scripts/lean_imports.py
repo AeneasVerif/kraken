@@ -881,7 +881,7 @@ FORBIDDEN_CLASS0_RE = re.compile(
 CLASS0_RE = re.compile(
     r"^(?:(?:LeanQbe-)?README\.md|NOTES\.md|DEVELOPER\.md|CONTRIBUTING\.md|docs/.*|img/.*|bench/.*"
     r"|test/.*\.(?:c|h|py|sh|cnf|lrat)|scripts/(?:fast_land|all|preflight)\.sh"
-    r"|scripts/(?:test_infra_speedup|merge_lean_imports|select_tests)\.py)$"
+    r"|scripts/(?:test_infra_speedup|select_tests)\.py)$"
 )
 X64_LEAN_RE = re.compile(
     r"^(?:LeanQbe/T/Amd64/.*"

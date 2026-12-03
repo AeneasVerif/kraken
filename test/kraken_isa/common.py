@@ -13,7 +13,7 @@ import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
-FALLBACK_BIN_ROOT = Path("/usr/local/google/home/andreser/monorepo-work/builds/bee-4/wt")
+FALLBACK_BIN_ROOT = Path(os.environ.get("KISA_BIN_ROOT") or ROOT).resolve()
 
 CANARY_SEQS: Dict[str, List[str]] = {
     "x64": ["movq $5, %rax"],
@@ -23,24 +23,39 @@ CANARY_SEQS: Dict[str, List[str]] = {
 _CANARY_VERIFIED: set[Tuple[str, str, str]] = set()
 
 
+def _fallback_bin_root() -> Path:
+    env_root = os.environ.get("KISA_BIN_ROOT")
+    if env_root:
+        return Path(env_root).resolve()
+    return FALLBACK_BIN_ROOT
+
+
 def resolve_bin_root(binary: str = "krakenrunner_x64") -> Path:
-    """Return ROOT if ROOT/.lake/build/bin/<binary> exists, else FALLBACK_BIN_ROOT."""
+    """Return ROOT if ROOT/.lake/build/bin/<binary> exists, else $KISA_BIN_ROOT."""
     if (ROOT / ".lake/build/bin" / binary).exists():
         return ROOT
-    if (FALLBACK_BIN_ROOT / ".lake/build/bin" / binary).exists():
-        return FALLBACK_BIN_ROOT
-    raise FileNotFoundError(
-        f"Binary {binary!r} not found in {ROOT / '.lake/build/bin'} "
-        f"or {FALLBACK_BIN_ROOT / '.lake/build/bin'}"
-    )
+    fallback = _fallback_bin_root()
+    if (fallback / ".lake/build/bin" / binary).exists():
+        return fallback
+    checked = [str(ROOT / ".lake/build/bin")]
+    if fallback != ROOT:
+        checked.append(str(fallback / ".lake/build/bin"))
+    raise FileNotFoundError(f"Binary {binary!r} not found in {' or '.join(checked)}")
 
 
-BIN_ROOT = resolve_bin_root("krakenrunner_x64")
+def _try_bin_root(binary: str = "krakenrunner_x64") -> Path:
+    try:
+        return resolve_bin_root(binary)
+    except FileNotFoundError:
+        return _fallback_bin_root()
+
+
+BIN_ROOT = _try_bin_root("krakenrunner_x64")
 BIN_DIR = BIN_ROOT / ".lake/build/bin"
 
 
 def get_bin(name: str) -> Path:
-    """Resolve a pre-built binary under .lake/build/bin/ in ROOT or FALLBACK_BIN_ROOT."""
+    """Resolve a pre-built binary under .lake/build/bin/ in ROOT or $KISA_BIN_ROOT."""
     return resolve_bin_root(name) / ".lake/build/bin" / name
 
 

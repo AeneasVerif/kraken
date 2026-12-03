@@ -31,7 +31,7 @@
     "mod_expr": "LeanQbe.T.Examples.Kissat.Src.Full.kissatModule",
     "extra_imports": ["LeanQbe.T.MainInline", "LeanQbe.T.Examples.Kissat.Src.InlPolicy"],
     "fns_expr": "((LeanQbe.T.Examples.Kissat.Src.Full.kissatModule).optInlinePolicy LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy).fns",
-    "policy_desc": "Src.InlPolicy.kissatInlPolicy / Src.Full.kissatModule (Kissat 4.0.4 flat 418-fn assembly; certified UNSAT + runtime-checked SAT)",
+    "policy_desc": "Src.InlPolicy.kissatInlPolicy / Src.Full.kissatModule (Kissat 4.0.4 flat 421-fn assembly; certified UNSAT + runtime-checked SAT)",
     "cert_name": "KissatFidelity",
     "cert_x64_file": "LeanQbe/T/Amd64/KissatFidelity.lean",
     "cert_arm64_file": "LeanQbe/T/Arm64/KissatFidelity.lean",

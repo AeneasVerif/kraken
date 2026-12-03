@@ -80,7 +80,7 @@ CANARY_FRONTIER: tuple[str, ...] = (
     "LeanQbe.T.PassFlatKit",
     "LeanQbe.T.Wasm.BulkSafety",
     "LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap",
-    "LeanQbe.T.Frontend.Bedrock2.ToT",
+    "LeanQbe.T.Bedrock2.ToT",
     "LeanQbe.T.MainLinkReuseLegalCalls",
     "LeanQbe.T.Amd64.Targ",
     "LeanQbe.T.Arm64.Targ",
@@ -1147,7 +1147,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--c0-target",
-        choices=("fidelity", "step12", "plain", "m8opt"),
+        choices=("fidelity", "plain"),
         default=None,
         help="Optional Kissat C0 ASan+UBSan SHA-256 memoized check target.",
     )

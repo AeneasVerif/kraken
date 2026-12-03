@@ -49,7 +49,7 @@ SAFE_NONLEAN_RE = re.compile(
     r"|docs/.*|img/.*|bench/.*"
     r"|test/.*\.(?:c|h|py|sh|cnf|lrat|qbe|txt)"
     r"|scripts/(?:fast_land|all|preflight)\.sh"
-    r"|scripts/(?:test_infra_speedup|merge_lean_imports|select_tests)\.py)$"
+    r"|scripts/(?:test_infra_speedup|select_tests)\.py)$"
 )
 
 HEADLINES_D_RE = re.compile(r"^scripts/headlines\.d/[^/]+\.txt$")

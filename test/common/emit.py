@@ -236,7 +236,6 @@ SUITE_ALIASES: dict[str, str] = {
     "kissat": "kissat",
     "solver": "kissat",
     "dmin": "kissat",
-    "coreplus": "coreplus",
     "plain": "plain",
     "lcnf": "lcnf",
     "bignum": "bignum",
@@ -311,7 +310,7 @@ def parse_args(argv: list[str]) -> tuple[list[str], str, dict[str, list[str]]]:
     if suite_raw is None or suite_raw not in SUITE_ALIASES:
         raise ValueError(
             "missing or invalid --suite "
-            "<kissat|coreplus|plain|lcnf|bignum|chacha>"
+            "<kissat|plain|lcnf|bignum|chacha>"
         )
     suite = SUITE_ALIASES[suite_raw]
 

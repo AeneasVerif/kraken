@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_PREBUILT_ROOT = Path("/usr/local/google/home/andreser/monorepo-work/builds/bee-4/wt")
+DEFAULT_PREBUILT_ROOT = REPO_ROOT
 
 
 def resolve_bin_root() -> Path:

@@ -29,7 +29,7 @@
 # the whole run, put all.sh under an outer `timeout`, as with the scripts themselves.
 #
 # Environment knobs:
-#   ALL_JOBS=1|4|...   Parallel jobs for the 12 post-check test suites (default: 1).
+#   ALL_JOBS=1|4|...   Parallel jobs for the 16 post-check test suites (default: 1).
 #   SKIP_CHECK=1       Skip running scripts/check.sh first (e.g. if caller just ran it).
 #   SKIP_BUILD=1       Forwarded to test scripts (set automatically when check.sh succeeds).
 #   QBE, QBE_SRC, CC_AARCH64, BUILD_TIMEOUT, ...
