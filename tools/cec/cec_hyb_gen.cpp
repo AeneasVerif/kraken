@@ -176,279 +176,8 @@ bool run_initial_sim(const CecProb& prob, uint32_t W, uint64_t seed,
   return false;
 }
 
-struct ConeScratch {
-  std::vector<uint32_t> stamp0;
-  std::vector<uint32_t> stamp1;
-  std::vector<uint32_t> n2l;
-  uint32_t cur_stamp = 0;
-
-  void ensure(uint32_t n) {
-    if (stamp0.size() < n) {
-      stamp0.resize(n, 0u);
-      stamp1.resize(n, 0u);
-      n2l.resize(n, kCecNone);
-    }
-  }
-
-  void extract(const WorkingAig& waig, uint32_t lhs, uint32_t rhs,
-               bool stop_shared, uint32_t max_gates,
-               std::vector<uint32_t>& out_cone, bool& has_internal_cut) {
-    ensure(waig.new_len());
-    out_cone.clear();
-    has_internal_cut = false;
-    const uint32_t n_pi = waig.n_pi;
-    std::vector<uint32_t> stk;
-
-    if (stop_shared) {
-      const uint32_t s0 = ++cur_stamp;
-      const uint32_t s1 = ++cur_stamp;
-      if ((lhs >> 1) > n_pi) {
-        stamp0[lhs >> 1] = s0;
-        stk.push_back(lhs >> 1);
-        while (!stk.empty()) {
-          const uint32_t nd = stk.back();
-          stk.pop_back();
-          const auto [l0, l1] = waig.gate(nd);
-          if ((l0 >> 1) > n_pi && stamp0[l0 >> 1] != s0) {
-            stamp0[l0 >> 1] = s0;
-            stk.push_back(l0 >> 1);
-          }
-          if ((l1 >> 1) > n_pi && stamp0[l1 >> 1] != s0) {
-            stamp0[l1 >> 1] = s0;
-            stk.push_back(l1 >> 1);
-          }
-        }
-      }
-      if ((rhs >> 1) > n_pi) {
-        stamp1[rhs >> 1] = s1;
-        stk.push_back(rhs >> 1);
-        while (!stk.empty()) {
-          const uint32_t nd = stk.back();
-          stk.pop_back();
-          const auto [l0, l1] = waig.gate(nd);
-          if ((l0 >> 1) > n_pi && stamp1[l0 >> 1] != s1) {
-            stamp1[l0 >> 1] = s1;
-            stk.push_back(l0 >> 1);
-          }
-          if ((l1 >> 1) > n_pi && stamp1[l1 >> 1] != s1) {
-            stamp1[l1 >> 1] = s1;
-            stk.push_back(l1 >> 1);
-          }
-        }
-      }
-      const uint32_t sv = ++cur_stamp;
-      auto push_root = [&](uint32_t lit) {
-        const uint32_t nd = lit >> 1;
-        if (nd > n_pi && stamp0[nd] != sv) {
-          if (stamp0[nd] == s0 && stamp1[nd] == s1) {
-            has_internal_cut = true;
-            return;
-          }
-          stamp0[nd] = sv;
-          stk.push_back(nd);
-        }
-      };
-      push_root(lhs);
-      push_root(rhs);
-      while (!stk.empty()) {
-        const uint32_t nd = stk.back();
-        stk.pop_back();
-        out_cone.push_back(nd);
-        if (max_gates > 0u && out_cone.size() >= max_gates) {
-          has_internal_cut = true;
-          break;
-        }
-        const auto [l0, l1] = waig.gate(nd);
-        for (uint32_t ch : {l0 >> 1, l1 >> 1}) {
-          if (ch > n_pi) {
-            if (stamp0[ch] == s0 && stamp1[ch] == s1) {
-              has_internal_cut = true;
-            } else if (stamp0[ch] != sv) {
-              stamp0[ch] = sv;
-              stk.push_back(ch);
-            }
-          }
-        }
-      }
-      std::sort(out_cone.begin(), out_cone.end());
-      return;
-    }
-
-    const uint32_t sv = ++cur_stamp;
-    std::vector<uint32_t> q;
-    size_t qh = 0;
-    auto push_bfs = [&](uint32_t nd) {
-      if (nd > n_pi && stamp0[nd] != sv) {
-        stamp0[nd] = sv;
-        q.push_back(nd);
-      }
-    };
-    push_bfs(lhs >> 1);
-    if (rhs >= 2u) push_bfs(rhs >> 1);
-    while (qh < q.size()) {
-      if (max_gates > 0u && q.size() >= max_gates) {
-        has_internal_cut = true;
-        break;
-      }
-      const uint32_t nd = q[qh++];
-      const auto [l0, l1] = waig.gate(nd);
-      push_bfs(l0 >> 1);
-      push_bfs(l1 >> 1);
-    }
-    if (qh < q.size()) has_internal_cut = true;
-    out_cone = std::move(q);
-    std::sort(out_cone.begin(), out_cone.end());
-  }
-};
-
-struct VerifyResult {
-  SatStatus status = SatStatus::Unknown;
-  bool has_cex = false;
-  std::vector<uint32_t> cone;
-  std::vector<uint8_t> pi_bits;
-};
-
-VerifyResult solve_cone_with_core(const WorkingAig& waig,
-                                  ConeScratch& scratch,
-                                  const std::vector<uint32_t>& cone,
-                                  uint32_t lhs,
-                                  uint32_t rhs,
-                                  bool has_internal_cut,
-                                  uint64_t conflict_budget) {
-  VerifyResult res;
-  if (lhs == rhs) {
-    res.status = SatStatus::Unsat;
-    return res;
-  }
-  if (lhs == (rhs ^ 1u)) {
-    res.status = SatStatus::Sat;
-    res.has_cex = true;
-    res.pi_bits.assign(waig.n_pi, 0u);
-    return res;
-  }
-
-  scratch.ensure(waig.new_len());
-  uint32_t nv = 0;
-  std::vector<uint32_t> l2n;
-  auto map_local = [&](uint32_t lit) -> uint32_t {
-    const uint32_t nd = lit >> 1;
-    uint32_t v = scratch.n2l[nd];
-    if (v == kCecNone) {
-      v = nv++;
-      scratch.n2l[nd] = v;
-      l2n.push_back(nd);
-    }
-    return (v << 1) | (lit & 1u);
-  };
-
-  for (uint32_t nd : cone) map_local(nd << 1);
-  for (uint32_t nd : cone) {
-    const auto [l0, l1] = waig.gate(nd);
-    map_local(l0);
-    map_local(l1);
-  }
-  uint32_t a = lhs;
-  uint32_t b = rhs;
-  if (a < 2u) std::swap(a, b);
-  const uint32_t tl = map_local(a);
-  const uint32_t rl = (b >= 2u) ? map_local(b) : 0u;
-
-  CdclSolver solver(nv);
-  for (uint32_t nd : cone) {
-    const auto [l0, l1] = waig.gate(nd);
-    const uint32_t vo = scratch.n2l[nd] << 1;
-    const uint32_t va = (scratch.n2l[l0 >> 1] << 1) | (l0 & 1u);
-    const uint32_t vb = (scratch.n2l[l1 >> 1] << 1) | (l1 & 1u);
-    solver.add_clause({vo ^ 1u, va});
-    solver.add_clause({vo ^ 1u, vb});
-    solver.add_clause({vo, va ^ 1u, vb ^ 1u});
-  }
-  if (b <= 1u) {
-    solver.add_clause({tl ^ (b & 1u)});
-  } else {
-    solver.add_clause({tl, rl});
-    solver.add_clause({tl ^ 1u, rl ^ 1u});
-  }
-
-  const SatStatus st = solver.solve(conflict_budget);
-  res.status = st;
-  if (st == SatStatus::Unsat) {
-    const std::vector<uint8_t> used = solver.extract_unsat_core();
-    res.cone.reserve(cone.size());
-    for (size_t i = 0; i < cone.size(); ++i) {
-      const size_t base = 3u * i;
-      if ((base + 2u < used.size()) &&
-          (used[base] || used[base + 1u] || used[base + 2u])) {
-        res.cone.push_back(cone[i]);
-      }
-    }
-  } else if (st == SatStatus::Sat && !has_internal_cut) {
-    bool pure_pi = true;
-    for (uint32_t v = static_cast<uint32_t>(cone.size()); v < nv; ++v) {
-      if (l2n[v] > waig.n_pi) {
-        pure_pi = false;
-        break;
-      }
-    }
-    if (pure_pi) {
-      res.has_cex = true;
-      res.pi_bits.assign(waig.n_pi, 0u);
-      for (uint32_t v = static_cast<uint32_t>(cone.size()); v < nv; ++v) {
-        const uint32_t nd = l2n[v];
-        if (nd >= 1u && nd <= waig.n_pi && solver.var_value(v) > 0) {
-          res.pi_bits[nd - 1u] = 1u;
-        }
-      }
-    } else {
-      res.status = SatStatus::Unknown;
-    }
-  } else if (st == SatStatus::Sat) {
-    res.status = SatStatus::Unknown;
-  }
-
-  for (uint32_t nd : l2n) scratch.n2l[nd] = kCecNone;
-  return res;
-}
-
-VerifyResult verify_equiv_sat(const WorkingAig& waig, ConeScratch& scratch,
-                              uint32_t lhs, uint32_t rhs,
-                              uint32_t cut_limit, uint64_t conflict_budget,
-                              bool allow_full_coi_fallback = true) {
-  if (lhs == rhs) return {SatStatus::Unsat, false, {}, {}};
-  if (lhs == (rhs ^ 1u)) {
-    return {SatStatus::Sat, true, {}, std::vector<uint8_t>(waig.n_pi, 0u)};
-  }
-  std::vector<uint32_t> cone;
-  bool has_cut = false;
-  scratch.extract(waig, lhs, rhs, /*stop_shared=*/true, cut_limit, cone, has_cut);
-  auto r1 = solve_cone_with_core(waig, scratch, cone, lhs, rhs, has_cut,
-                                 std::min<uint64_t>(conflict_budget, 2000ULL));
-  if (r1.status == SatStatus::Unsat || r1.status == SatStatus::Sat) {
-    return r1;
-  }
-  if (!allow_full_coi_fallback || (!has_cut && conflict_budget <= 2000ULL)) {
-    return r1;
-  }
-  scratch.extract(waig, lhs, rhs, /*stop_shared=*/false, 0u, cone, has_cut);
-  return solve_cone_with_core(waig, scratch, cone, lhs, rhs, false, conflict_budget);
-}
-
-struct SigKey {
-  uint64_t w[6];
-  bool operator==(const SigKey& o) const {
-    return std::memcmp(w, o.w, sizeof(w)) == 0;
-  }
-};
-
-struct SigKeyHash {
-  size_t operator()(const SigKey& k) const {
-    uint64_t h = 0x517cc1b727220a95ULL;
-    for (uint64_t v : k.w) {
-      h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
-    }
-    return static_cast<size_t>(h);
-  }
-};
+// ConeScratch, VerifyResult, solve_cone_with_core, verify_equiv_sat,
+// SigKey, and SigKeyHash are shared from cec_art_detect.hpp.
 
 struct SweepPassOutput {
   std::string status;
@@ -479,14 +208,23 @@ SweepPassOutput run_sweep_pass(
 
   std::vector<uint32_t> frozen_cnt;
   std::vector<uint8_t> waig_frozen;
+  std::vector<uint32_t> pre_art_merge_target;
   std::unordered_map<uint32_t, std::vector<size_t>> bundles_at_gate;
   if (bundles != nullptr && !bundles->empty()) {
     frozen_cnt.assign(orig_len, 0u);
     waig_frozen.assign(prob.n_pi + 1u, 0u);
+    pre_art_merge_target.assign(orig_len, kCecNone);
     for (size_t bi = 0u; bi < bundles->size(); ++bi) {
       const auto& b = (*bundles)[bi];
       for (uint32_t g : b.frozen_orig_gates) {
         if (g < orig_len) ++frozen_cnt[g];
+      }
+      for (const auto& pm : b.pre_art_merges) {
+        if (pm.orig_gate > prob.n_pi && pm.orig_gate < orig_len &&
+            (pm.orig_other_lit >> 1) < pm.orig_gate &&
+            pre_art_merge_target[pm.orig_gate] == kCecNone) {
+          pre_art_merge_target[pm.orig_gate] = pm.orig_other_lit;
+        }
       }
       bundles_at_gate[b.max_orig_gate].push_back(bi);
     }
@@ -609,14 +347,43 @@ SweepPassOutput run_sweep_pass(
       bool merged = false;
       const uint64_t t_cex = cex_val(t_w);
 
+      if (!pre_art_merge_target.empty() && pre_art_merge_target[g] != kCecNone) {
+        const uint32_t p_lit = pre_art_merge_target[g];
+        const uint32_t r_w = subst[p_lit >> 1] ^ (p_lit & 1u);
+        if (r_w == t_w) {
+          merged = true;
+        } else if (waig_frozen.empty() || !waig_frozen[r_w >> 1]) {
+          auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
+                                      cfg.cut_limit, cfg.merge_budget, true);
+          if (res.status == SatStatus::Unsat) {
+            if (cur < g + 1u) {
+              writer.add_strash(g + 1u);
+              cur = g + 1u;
+            }
+            writer.add_equiv_sat(g, r_w, 0u, res.cone);
+            subst[g] = r_w;
+            ++out.merges;
+            merged = true;
+          } else if (res.status == SatStatus::Sat && res.has_cex) {
+            if (verify_cex_on_orig(prob, res.pi_bits)) {
+              writer.clear();
+              writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
+              out.status = "SAT_SWEEP";
+              return out;
+            }
+            record_pi_cex(res.pi_bits);
+          }
+        }
+      }
+
       for (uint32_t cand_norm : bucket) {
+        if (merged) break;
         const uint32_t r_w = cand_norm ^ t_pol;
         if (r_w == t_w) {
           merged = true;
           break;
         }
-        if (!waig_frozen.empty() &&
-            (waig_frozen[t_w >> 1] || waig_frozen[r_w >> 1])) {
+        if (!waig_frozen.empty() && waig_frozen[r_w >> 1]) {
           continue;
         }
         if (cex_mask != 0ULL && t_cex != cex_val(r_w)) {
@@ -806,8 +573,12 @@ SweepPassOutput run_hybrid_sweeper(const CecProb& prob, const HybridConfig& cfg,
   }
 
   // Detect & ARiSCA-verify arithmetic word bundles, then run Pass 2 (freeze-before-art).
+  ArtDetectConfig art_cfg = cfg.art_cfg;
+  art_cfg.pre_art_merge_budget = cfg.merge_budget;
+  art_cfg.pre_art_cut_limit = cfg.cut_limit;
   std::vector<ArtBundleCandidate> bundles = detect_art_word_bundles(
-      prob, out.unresolved_pos, out.unknown_pairs, out.merges_list, cfg.art_cfg);
+      prob, out.unresolved_pos, out.unknown_pairs, out.merges_list,
+      art_cfg, &orig_sim, cfg.sim_words);
   if (bundles.empty()) {
     return out;
   }
@@ -827,7 +598,8 @@ void print_usage() {
             << "[--mode fraig|mono|empty] [--seed N] [--sim-words N] "
             << "[--merge-budget N] [--out-budget N] "
             << "[--art-cut | --no-art-cut] [--art-cut-spec <file>] "
-            << "[--art-deadline-ms N] [-q|--quiet]\n";
+            << "[--pre-art-sweep | --no-pre-art-sweep] "
+            << "[--art-timeout-ms N] [--art-deadline-ms N] [-q|--quiet]\n";
 }
 
 bool parse_u64_arg(const char* s, uint64_t& out) {
@@ -851,6 +623,8 @@ int main(int argc, char** argv) {
       return 0;
     } else if (arg == "-q" || arg == "--quiet") {
       cfg.quiet = true;
+    } else if (arg == "-v" || arg == "--verbose") {
+      cfg.art_cfg.verbose = true;
     } else if (arg == "--art-cut") {
       cfg.art_cut = true;
     } else if (arg == "--no-art-cut") {
@@ -858,11 +632,16 @@ int main(int argc, char** argv) {
     } else if (arg == "--art-cut-spec" && i + 1 < argc) {
       cfg.art_cfg.spec_path = argv[++i];
       cfg.art_cut = true;
-    } else if (arg == "--art-deadline-ms" && i + 1 < argc) {
+    } else if (arg == "--pre-art-sweep") {
+      cfg.art_cfg.pre_art_sweep = true;
+    } else if (arg == "--no-pre-art-sweep") {
+      cfg.art_cfg.pre_art_sweep = false;
+    } else if ((arg == "--art-timeout-ms" || arg == "--art-deadline-ms") && i + 1 < argc) {
       if (!parse_u64_arg(argv[++i], cfg.art_cfg.arisca_deadline_ms)) {
-        std::cerr << "cec_hyb_gen: invalid --art-deadline-ms\n";
+        std::cerr << "cec_hyb_gen: invalid " << arg << "\n";
         return 2;
       }
+      cfg.art_cfg.deadline_explicit = true;
     } else if (arg == "--mode" && i + 1 < argc) {
       cfg.mode = argv[++i];
       if (cfg.mode != "fraig" && cfg.mode != "mono" && cfg.mode != "empty") {
