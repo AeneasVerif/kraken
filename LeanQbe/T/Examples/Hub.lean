@@ -590,6 +590,7 @@ public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytesRupLemmas
 public import LeanQbe.T.Examples.LratBytesSpec
 public import LeanQbe.T.Examples.LratTrimProg
+public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Examples.Native.BvSolve
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
