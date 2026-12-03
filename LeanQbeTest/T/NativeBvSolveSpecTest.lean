@@ -92,26 +92,22 @@ theorem big_unsat_of_post
 #assert_std3 LeanQbe.T.Examples.Native.BvSolve.bvSolveDom_of_len_le
 #assert_std3 LeanQbe.T.Examples.Native.BvSolve.bvWordsBodyEncode_eq
 #assert_std3 LeanQbe.T.Examples.Native.BvSolve.bvWordsEncodeSplit_eq
+#assert_std3 LeanQbe.T.Examples.Native.BvSolve.bvSolveUnit
+#assert_std3 LeanQbe.T.Examples.Native.BvSolve.bvSolve_callSpec
+#assert_std3 LeanQbe.T.Examples.Native.BvSolve.bvSolveProc
+#assert_std3 LeanQbe.T.Examples.Native.BvSolve.unsat_of_bv_solve_sizedBytes
 #assert_std3 nvDomOk
 #assert_std3 nvEnc_eq_encodeBytes
 #assert_std3 bigWords_len
 #assert_std3 bigEnc_sentinel
 #assert_std3 bigEnc_magic
+#assert_std3 nv_unsat_of_post
+#assert_std3 big_unsat_of_post
 
 run_meta do
-  for declNm in
-      [ ``LeanQbe.T.Examples.Native.BvSolve.bvSolveUnit
-      , ``LeanQbe.T.Examples.Native.BvSolve.bvSolve_callSpec
-      , ``LeanQbe.T.Examples.Native.BvSolve.bvSolveProc
-      , ``LeanQbe.T.Examples.Native.BvSolve.unsat_of_bv_solve_sizedBytes
-      , ``nv_unsat_of_post
-      , ``big_unsat_of_post ] do
-    let rep ← LeanQbe.T.Native.Std3Guard.auditDeclStd3 declNm
-    if !rep.disallowedAxioms.isEmpty || !rep.unsafeDecls.isEmpty ||
-        !rep.externDecls.isEmpty || !rep.missingDecls.isEmpty || rep.kernelError?.isSome then
-      throwError "BvSolve std3/kernel audit failed on {declNm}:\n{rep.formatErrors s!"{declNm}"}"
-    for (c, _) in rep.implementedByDecls do
-      unless c.getRoot == `Std do
-        throwError "unexpected non-Std @[implemented_by] {c} in {declNm}"
+  LeanQbe.T.Native.Std3Guard.ensureStd3ClosedOfType
+    (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Examples.Native.BvSolve.bvSolveProc)
+      (Lean.mkNatLit 262144) (Lean.mkNatLit 15000000))
+    (Lean.mkConst ``LeanQbe.T.Native.NativeProc)
 
 end LeanQbeTest.T.NativeBvSolveSpecTest

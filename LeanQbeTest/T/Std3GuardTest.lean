@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Native.Spec
 import LeanQbe.T.Native.Std3Guard
+import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 meta import Lean
 meta import Lean.Meta.Native
 meta import LeanQbe.T.Native.Std3Guard
@@ -415,6 +416,26 @@ private def runAllLoopholeTests : MetaM Unit := do
     r.implementedByDecls.contains (``Lean.TSyntaxArray.mk, ``Lean.TSyntaxArray.mkImpl)
   let repStrictMix ← auditExprStd3 (Expr.const ``mixHash []) none { allowInitRuntime := false }
   expectReject "strict_mixHash" repStrictMix fun r => r.externDecls.contains ``mixHash
+
+  -- K5: Module-pinned `Std.Tactic.BVDecide` hash-consing `._override` allowlist
+  checkDeclStd3 ``Std.Tactic.BVDecide.BVExpr.var
+  checkDeclStd3 ``Std.Tactic.BVDecide.BVLogicalExpr.const
+  checkDeclStd3 ``Std.Tactic.BVDecide.BVLogicalExpr.casesOn
+  let repStrictBV ← auditDeclStd3 ``Std.Tactic.BVDecide.BVLogicalExpr.const
+    { allowInitRuntime := false }
+  expectReject "strict_bvdecide_const" repStrictBV fun r =>
+    r.implementedByDecls.contains
+      (``Std.Tactic.BVDecide.BVLogicalExpr.const,
+        ``Std.Tactic.BVDecide.BVLogicalExpr.const._override)
+  let repBVOver ← auditExprStd3
+    (Expr.const ``Std.Tactic.BVDecide.BVLogicalExpr.const._override [])
+  expectReject "direct_bvdecide_override_unsafe" repBVOver fun r =>
+    r.unsafeDecls.contains ``Std.Tactic.BVDecide.BVLogicalExpr.const._override
+  let repBVHash ← auditExprStd3 (Expr.const ``Std.Tactic.BVDecide.BVLogicalExpr.hashCode [])
+  expectReject "unlisted_bvdecide_hashCode" repBVHash fun r =>
+    r.implementedByDecls.contains
+      (``Std.Tactic.BVDecide.BVLogicalExpr.hashCode,
+        ``Std.Tactic.BVDecide.BVLogicalExpr.hashCode._override)
 
   assertTrue "all_loopholes_caught" true
 

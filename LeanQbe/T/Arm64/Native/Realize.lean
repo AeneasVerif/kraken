@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Arm64.AsmV2.NativeBridge
+public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.Native.ByteSem
 public import LeanQbe.T.Arm64.Native.AbiClean
 
@@ -114,6 +115,20 @@ public theorem noLitAddr_of_build (globals : List String) (code : _root_.Program
     rw [hprog, arm64AssembledProg, expandArm64Nops_default, noLitAddrProg_append, hno,
       noLitAddrProg_arm64PoolTailDirs]
     rfl
+
+/-- Pool tail directives contain only `.byteArray` entries, so `noLitAddrProg` holds in `O(1)`. -/
+public theorem noLitAddrProg_poolTail (d : ImageCheck.ImageLit) :
+    noLitAddrProg d.poolTail = true := by
+  unfold ImageCheck.ImageLit.poolTail noLitAddrProg
+  cases d.needPad <;> simp
+
+/-- `noLitAddrProg` on an `ImageCheck.imageHostOf` family reduces to `dirs` in `O(1)`. -/
+public theorem noLitAddrProg_imageHostOf {dirs : _root_.Program} {d : ImageCheck.ImageLit}
+    {globals : List String} (h : ImageCheck.checkImageCore dirs d globals = true)
+    (hno : noLitAddrProg dirs = true) (base : Int64) :
+    noLitAddrProg (ImageCheck.imageHostOf h base).prog = true := by
+  rw [ImageCheck.imageHostOf_prog, noLitAddrProg_append, hno, noLitAddrProg_poolTail]
+  rfl
 
 /-! ## 3. Generic `ArgsIn` & Certificate Realizations via `arm64Machine` -/
 

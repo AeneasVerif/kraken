@@ -220,6 +220,49 @@ private def isGenuineCtorIdxImpl (privateEnv : Environment)
     return false
   return true
 
+private def bvDecideBasicMod : Name :=
+  `Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
+
+private def bvDecideHashConsTargets : Array Name :=
+  #[ `Std.Tactic.BVDecide.BVExpr.var
+   , `Std.Tactic.BVDecide.BVExpr.const
+   , `Std.Tactic.BVDecide.BVExpr.extract
+   , `Std.Tactic.BVDecide.BVExpr.bin
+   , `Std.Tactic.BVDecide.BVExpr.un
+   , `Std.Tactic.BVDecide.BVExpr.append
+   , `Std.Tactic.BVDecide.BVExpr.replicate
+   , `Std.Tactic.BVDecide.BVExpr.shiftLeft
+   , `Std.Tactic.BVDecide.BVExpr.shiftRight
+   , `Std.Tactic.BVDecide.BVExpr.arithShiftRight
+   , `Std.Tactic.BVDecide.BVExpr.casesOn
+   , `Std.Tactic.BVDecide.BVLogicalExpr.literal
+   , `Std.Tactic.BVDecide.BVLogicalExpr.const
+   , `Std.Tactic.BVDecide.BVLogicalExpr.not
+   , `Std.Tactic.BVDecide.BVLogicalExpr.gate
+   , `Std.Tactic.BVDecide.BVLogicalExpr.ite
+   , `Std.Tactic.BVDecide.BVLogicalExpr.casesOn ]
+
+/-- Verify that `(c, impName)` is one of the 17 module-pinned `Std.Tactic.BVDecide` hash-consing
+`@[implemented_by]` overrides (`BVExpr` / `BVLogicalExpr` constructors and `casesOn`) in
+`Std.Tactic.BVDecide.Bitblast.BVExpr.Basic`, with matching type and zero `@[extern]`. Direct
+references to `._override` remain rejected as `unsafe`. -/
+private def isGenuineBVDecideHashConsOverride (privateEnv : Environment)
+    (checkedEnv : Kernel.Environment) (cfg : Std3Config) (c impName : Name)
+    (ci : ConstantInfo) : Bool :=
+  cfg.allowInitRuntime &&
+  !ci.isUnsafe &&
+  !isOpaqueDecl privateEnv c ci &&
+  !Lean.isExtern privateEnv c &&
+  bvDecideHashConsTargets.contains c &&
+  impName == Name.str c "_override" &&
+  getModuleName? privateEnv c == some bvDecideBasicMod &&
+  getModuleName? privateEnv impName == some bvDecideBasicMod &&
+  match findConstInfo? privateEnv checkedEnv impName with
+  | some (.defnInfo impVal) =>
+    impVal.levelParams == ci.levelParams && impVal.type == ci.type &&
+      !Lean.isExtern privateEnv impName
+  | _ => false
+
 private structure ClosureScan where
   axioms : Array Name := #[]
   disallowedAxioms : Array Name := #[]
@@ -258,7 +301,8 @@ private def scanConstantClosure (roots : Array Name) (cfg : Std3Config) :
       if let some impName := Lean.Compiler.getImplementedBy? privateEnv c then
         let impTrusted :=
           isTrustedInitImplementedBy privateEnv cfg c impName ci ||
-          isGenuineCtorIdxImpl privateEnv checkedEnv c impName ci
+          isGenuineCtorIdxImpl privateEnv checkedEnv c impName ci ||
+          isGenuineBVDecideHashConsOverride privateEnv checkedEnv cfg c impName ci
         if !impTrusted then
           let pair := (c, impName)
           if !scan.implementedByDecls.contains pair then

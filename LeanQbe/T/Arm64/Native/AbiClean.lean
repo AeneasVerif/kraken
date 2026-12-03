@@ -65,6 +65,18 @@ public theorem abiClean_append (xs ys : List Arm64Dir) :
   | cons d ds ih => simp [abiClean, ih, Bool.and_assoc]
 #assert_std3 abiClean_append
 
+/-- `abiClean` distributes over `List.flatten` for `O(K)` chunked composition. -/
+public theorem abiClean_flatten :
+    ∀ {chunks : List (List Arm64Dir)},
+      (∀ ds ∈ chunks, abiClean ds = true) →
+      abiClean chunks.flatten = true
+  | [], _ => rfl
+  | ds :: rest, h => by
+    simp only [List.flatten_cons, abiClean_append, Bool.and_eq_true]
+    exact ⟨h ds List.mem_cons_self,
+      abiClean_flatten fun c hc => h c (List.mem_cons_of_mem _ hc)⟩
+#assert_std3 abiClean_flatten
+
 public theorem abiClean_iff_forall (prog : List Arm64Dir) :
     abiClean prog = true ↔ ∀ d ∈ prog, dirClean d = true := by
   induction prog with

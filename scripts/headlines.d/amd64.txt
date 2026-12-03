@@ -112,6 +112,7 @@ LeanQbeTest.T.Amd64ImageCheckTest LeanQbeTest.T.Amd64ImageCheckTest.lratImg_fnSp
 LeanQbe.T.Amd64.Native.AbiClean LeanQbe.T.Amd64.Native.abiClean_nil
 LeanQbe.T.Amd64.Native.AbiClean LeanQbe.T.Amd64.Native.abiClean_cons
 LeanQbe.T.Amd64.Native.AbiClean LeanQbe.T.Amd64.Native.abiClean_append
+LeanQbe.T.Amd64.Native.AbiClean LeanQbe.T.Amd64.Native.abiClean_flatten
 LeanQbe.T.Amd64.Native.AbiClean LeanQbe.T.Amd64.Native.abiClean_iff_forall
 LeanQbe.T.Amd64.Native.AbiClean LeanQbe.T.Amd64.Native.dirClean_of_mem
 LeanQbe.T.Amd64.Native.AbiClean LeanQbe.T.Amd64.Native.opClean_of_mem
@@ -141,6 +142,8 @@ LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.sortedFrom_add
 LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.checkDirs_acc
 LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.checkDirs_append_of
 LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.checkImage_hostsImage_of_chain
+LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.AsmV2.ImageCheck.x64V2HostOfChain_prog
+LeanQbe.T.Amd64.Native.ByteSemDecode LeanQbe.T.Amd64.Native.noBareRelLabelProg_flatten
 LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunkImg.valid
 LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunkImg.chain
 LeanQbeTest.T.Amd64ChunkedImageTest LeanQbeTest.T.Amd64ChunkedImageTest.lratChunkImg.loaded

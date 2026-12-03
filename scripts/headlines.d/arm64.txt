@@ -107,6 +107,7 @@ LeanQbeTest.T.Arm64ImageCheckTest LeanQbeTest.T.Arm64ImageCheckTest.lratU_loaded
 LeanQbe.T.Arm64.Native.AbiClean LeanQbe.T.Arm64.Native.abiClean_nil
 LeanQbe.T.Arm64.Native.AbiClean LeanQbe.T.Arm64.Native.abiClean_cons
 LeanQbe.T.Arm64.Native.AbiClean LeanQbe.T.Arm64.Native.abiClean_append
+LeanQbe.T.Arm64.Native.AbiClean LeanQbe.T.Arm64.Native.abiClean_flatten
 LeanQbe.T.Arm64.Native.AbiClean LeanQbe.T.Arm64.Native.abiClean_iff_forall
 LeanQbe.T.Arm64.Native.AbiClean LeanQbe.T.Arm64.Native.dirClean_of_mem
 LeanQbe.T.Arm64.Native.AbiClean LeanQbe.T.Arm64.Native.opClean_of_mem
@@ -154,6 +155,9 @@ LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCu
 LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.addMod25519_arm64_exists_returns
 LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs.subMod25519_arm64_exists_returns
 LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.walk_of_chain
+LeanQbe.T.Arm64.Native.ByteSemDecode LeanQbe.T.Arm64.Native.noLitAddrProg_flatten
+LeanQbe.T.Arm64.Native.Realize LeanQbe.T.Arm64.Native.noLitAddrProg_poolTail
+LeanQbe.T.Arm64.Native.Realize LeanQbe.T.Arm64.Native.noLitAddrProg_imageHostOf
 LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.core
 LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.loaded
 LeanQbeTest.T.Arm64ChunkedImageTest LeanQbeTest.T.Arm64ChunkedImageTest.lratChunkLit.hosts

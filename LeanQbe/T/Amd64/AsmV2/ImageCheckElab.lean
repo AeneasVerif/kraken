@@ -376,12 +376,8 @@ private def readLabelTable (metaNm : Name) (nL : Nat) :
       idxOf := idxOf.insert name idx
   return (labels, idxOf)
 
-private def proveSortedSliced (labelsC : Lean.Expr) (nL slices : Nat) : MetaM Lean.Expr := do
-  let boolTy := mkConst ``Bool
+private def sortedSliceBounds (nL slices : Nat) : Array (Nat × Nat) := Id.run do
   let s := min (max slices 1) (max nL 1)
-  if s ≤ 1 || nL == 0 then
-    return mkApp2 (mkConst ``Eq.refl [.succ .zero]) boolTy
-      (mkApp4 (mkConst ``sortedFrom) labelsC (lit nL) (lit 1) (lit 0))
   let mut bounds : Array (Nat × Nat) := #[]
   let mut r := 1
   for j in [0:s] do
@@ -390,6 +386,15 @@ private def proveSortedSliced (labelsC : Lean.Expr) (nL slices : Nat) : MetaM Le
     let f := (rem + remSlices - 1) / remSlices
     bounds := bounds.push (r, f)
     r := r + f
+  return bounds
+
+private def proveSortedSliced (labelsC : Lean.Expr) (nL slices : Nat) : MetaM Lean.Expr := do
+  let boolTy := mkConst ``Bool
+  let bounds := sortedSliceBounds nL slices
+  let s := bounds.size
+  if s ≤ 1 || nL == 0 then
+    return mkApp2 (mkConst ``Eq.refl [.succ .zero]) boolTy
+      (mkApp4 (mkConst ``sortedFrom) labelsC (lit nL) (lit 1) (lit 0))
   let (rLast, fLast) := bounds[s - 1]!
   let prevLast := mkApp2 (mkConst ``sortedLastKey) labelsC (lit (rLast - 1))
   let lhsLast := mkApp4 (mkConst ``sortedFrom) labelsC (lit fLast) (lit rLast) prevLast
@@ -424,8 +429,8 @@ def emitX64SketchShard (declNm : Name) (rcE progE : Lean.Expr) (br0 : Nat := 0) 
   addNoncomputableDef declNm (mkConst ``X64ChunkSketch) skVal
 
 /-- Build global label tree, entries, chunk start coordinates, and sortedness proof from `sks`. -/
-def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat := 1) :
-    MetaM Unit := do
+def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat := 1)
+    (emitSorted : Bool := true) : MetaM Unit := do
   let globals ← strListOf exportsE
   let skEs ← exprListOf "sketches" sksE
   let mut labels : Array (String × Nat) := #[]
@@ -469,14 +474,95 @@ def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat
   let nLabelsC := mkConst nLabelsNm
   let entriesC := mkConst entriesNm
   let entryHintsC := mkConst entryHintsNm
-  let sortedTy := mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Bool)
-    (mkApp4 (mkConst ``sortedFrom) labelsC nLabelsC (lit 1) (lit 0)) (mkConst ``Bool.true)
-  addThm (metaNm ++ `sorted) sortedTy (← proveSortedSliced labelsC labels.size sortSlices)
+  if emitSorted then
+    let sortedTy := mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Bool)
+      (mkApp4 (mkConst ``sortedFrom) labelsC nLabelsC (lit 1) (lit 0)) (mkConst ``Bool.true)
+    addThm (metaNm ++ `sorted) sortedTy (← proveSortedSliced labelsC labels.size sortSlices)
   addEqThm (metaNm ++ `entriesOk) (mkConst ``Bool)
     (mkApp4 (mkConst ``entriesOk) labelsC nLabelsC entriesC entryHintsC) (mkConst ``Bool.true)
   addEqThm (metaNm ++ `entryNamesOk) (mkListTy pairTy)
     (mkApp2 (mkConst ``entryPairs) entriesC entryHintsC)
     (mkApp2 (mkConst ``ImageWitness.expectedOf) labelsC entryHintsC)
+
+/-- Emit an independent `sortedFrom` slice theorem `thmNm` for `metaNm` (`idx` of `total`). -/
+def emitX64SortedShard (thmNm metaNm : Name) (idx total : Nat) : MetaM Unit := do
+  let nL ← natOf "nLabels" (mkConst (metaNm ++ `nLabels))
+  let labelsC := mkConst (metaNm ++ `labels)
+  let boolTy := mkConst ``Bool
+  if nL == 0 then
+    unless idx == 0 && total == 1 do
+      throwError "x64_sorted_shard: empty label table requires `at 0 of 1` (got {idx} of {total})"
+    let lhs := mkApp4 (mkConst ``sortedFrom) labelsC (lit 0) (lit 1) (lit 0)
+    addEqThm thmNm boolTy lhs (mkConst ``Bool.true)
+    return
+  unless 0 < total && total ≤ nL && idx < total do
+    throwError "x64_sorted_shard: invalid slice {idx} of {total} for nLabels={nL}"
+  let bounds := sortedSliceBounds nL total
+  let (rj, fj) := bounds[idx]!
+  let prevj := if idx == 0 then lit 0 else mkApp2 (mkConst ``sortedLastKey) labelsC (lit (rj - 1))
+  let lhs := mkApp4 (mkConst ``sortedFrom) labelsC (lit fj) (lit rj) prevj
+  addEqThm thmNm boolTy lhs (mkConst ``Bool.true)
+
+/-- Compose adjacent `x64_sorted_shard` proofs into `thmNm : sortedFrom m.labels ... = true`. -/
+def emitX64ChainSorted (thmNm metaNm : Name) (shardEs : Array Lean.Expr) : MetaM Unit := do
+  let nL ← natOf "nLabels" (mkConst (metaNm ++ `nLabels))
+  let labelsC := mkConst (metaNm ++ `labels)
+  let nLabelsC := mkConst (metaNm ++ `nLabels)
+  let boolTy := mkConst ``Bool
+  let sortedTy := mkApp3 (mkConst ``Eq [.succ .zero]) boolTy
+    (mkApp4 (mkConst ``sortedFrom) labelsC nLabelsC (lit 1) (lit 0)) (mkConst ``Bool.true)
+  if nL == 0 then
+    if shardEs.isEmpty then
+      addEqThm thmNm boolTy
+        (mkApp4 (mkConst ``sortedFrom) labelsC nLabelsC (lit 1) (lit 0)) (mkConst ``Bool.true)
+      return
+    unless shardEs.size == 1 do
+      throwError "x64_chain_sorted: expected at most 1 shard for nLabels=0"
+    let sE := shardEs[0]!
+    let sTy ← inferType sE
+    unless (Kernel.isDefEq (← getEnv) {} sTy sortedTy) matches .ok true do
+      throwError "x64_chain_sorted: shard type mismatch{indentExpr sTy}"
+    addThm thmNm sortedTy sE
+    return
+  if shardEs.isEmpty then
+    throwError "x64_chain_sorted: expected at least one sorted shard"
+  let env ← getEnv
+  let mut slices : Array (Nat × Nat × Lean.Expr × Lean.Expr) := #[]
+  let mut expR := 1
+  for i in [0:shardEs.size] do
+    let sE := shardEs[i]!
+    let sTy := (← inferType sE).consumeMData
+    unless sTy.isAppOfArity ``Eq 3 do
+      throwError "x64_chain_sorted: shard {i} is not an equality{indentExpr sTy}"
+    let lhs := (sTy.getArg! 1).consumeMData
+    let rhs := (sTy.getArg! 2).consumeMData
+    unless lhs.isAppOfArity ``sortedFrom 4 && rhs.isConstOf ``Bool.true do
+      throwError "x64_chain_sorted: shard {i} must prove `sortedFrom ... = true`{indentExpr sTy}"
+    let lblE := (lhs.getArg! 0).consumeMData
+    unless lblE.isConstOf (metaNm ++ `labels) do
+      throwError "x64_chain_sorted: shard {i} references wrong label tree{indentExpr lblE}"
+    let fj ← natOf s!"shard {i} len" (lhs.getArg! 1)
+    let rj ← natOf s!"shard {i} start" (lhs.getArg! 2)
+    unless 0 < fj && rj == expR do
+      throwError "x64_chain_sorted: shard {i} range ({rj}, {fj}) does not continue from {expR}"
+    let prevj := (lhs.getArg! 3).consumeMData
+    let expPrev := if i == 0 then lit 0 else mkApp2 (mkConst ``sortedLastKey) labelsC (lit (rj - 1))
+    unless prevj == expPrev || (Kernel.isDefEq env {} prevj expPrev matches .ok true) do
+      throwError "x64_chain_sorted: shard {i} prev key mismatch{indentExpr prevj}"
+    slices := slices.push (rj, fj, prevj, sE)
+    expR := expR + fj
+  unless expR == nL + 1 do
+    throwError "x64_chain_sorted: covered ranks 1..{expR - 1}, expected 1..{nL}"
+  let mut accPf := slices[slices.size - 1]!.2.2.2
+  let mut accLen := slices[slices.size - 1]!.2.1
+  for revIdx in [1:slices.size] do
+    let j := slices.size - 1 - revIdx
+    let (rj, fj, prevj, pfj) := slices[j]!
+    let hfPos := mkApp (mkConst ``Nat.zero_lt_succ) (lit (fj - 1))
+    accPf := mkAppN (mkConst ``sortedFrom_add_of)
+      #[labelsC, lit fj, lit accLen, hfPos, lit rj, prevj, pfj, accPf]
+    accLen := fj + accLen
+  addThm thmNm sortedTy accPf
 
 /-- Emit `encNm.{rawNat, hints, syms}` for Pass 2 on chunk `idx` using `metaNm`. -/
 def emitX64EncodeShard (encNm : Name) (rcE progE : Lean.Expr) (metaNm : Name) (idx : Nat) :
@@ -578,7 +664,8 @@ def emitX64CheckShard (chkNm : Name) (rcE progE : Lean.Expr) (encNm imgNm metaNm
 
 /-- Compose `[chk_0, ..., chk_{K-1}]` into `imgNm.chain`, `imgNm.hostOf`, and `imgNm.loaded`. -/
 def emitX64ChainImage (imgNm metaNm : Name) (rcE progE chunksE : Lean.Expr)
-    (chkEs : Array Lean.Expr) (hprogE : Lean.Expr) : MetaM Unit := do
+    (chkEs : Array Lean.Expr) (hprogE : Lean.Expr)
+    (sortedPf? : Option Lean.Expr := none) : MetaM Unit := do
   let starts ← readStarts metaNm
   let dsEs ← exprListOf "chunk programs" chunksE
   unless dsEs.size == chkEs.size && dsEs.size + 1 == starts.size do
@@ -686,13 +773,14 @@ def emitX64ChainImage (imgNm metaNm : Name) (rcE progE chunksE : Lean.Expr)
   addThm chainNm chainTy chainPf
   let hsh := mkConst (imgNm ++ `shift_ok)
   let hlen := mkConst (imgNm ++ `len_lt)
+  let hsorted := sortedPf?.getD (mkConst (metaNm ++ `sorted))
   let hostE := mkAppN (mkConst ``x64V2HostOfChain)
     #[rcE, progE, chunksE, labelsC, nLabelsC, textC, lenC, lit brEnd, entriesC, entryHintsC,
-      hprogE, hsh, hlen, mkConst (metaNm ++ `sorted), mkConst (metaNm ++ `entriesOk),
+      hprogE, hsh, hlen, hsorted, mkConst (metaNm ++ `entriesOk),
       mkConst (metaNm ++ `entryNamesOk), mkConst chainNm]
   let loadedE := mkAppN (mkConst ``checkImage_hostsImage_of_chain)
     #[rcE, progE, chunksE, labelsC, nLabelsC, textC, lenC, lit brEnd, entriesC, entryHintsC,
-      hprogE, hsh, hlen, mkConst (metaNm ++ `sorted), mkConst (metaNm ++ `entriesOk),
+      hprogE, hsh, hlen, hsorted, mkConst (metaNm ++ `entriesOk),
       mkConst (metaNm ++ `entryNamesOk), mkConst chainNm]
   addNoncomputableDef (imgNm ++ `hostOf)
     (.forallE `base (mkConst ``Int64) (mkConst ``_root_.Host) .default) hostE
@@ -728,19 +816,44 @@ scoped elab_rules : command
       let br0 := match br0? with | some n => n.getNat | none => 0
       emitX64SketchShard declNm rcE progE br0
 
-/-- Global layout/tree builder: `x64_img_meta m := sks exports gs [(sortSlices := k)]`. -/
+/-- Global layout/tree builder: `x64_img_meta m := sks exports gs [(sortSlices := k)] ...`. -/
 scoped syntax "x64_img_meta " ident " := " term " exports " term:max
-  ("(" &"sortSlices" " := " num ")")? : command
+  ("(" &"sortSlices" " := " num ")")? (&" deferSorted")? : command
 
 scoped elab_rules : command
-  | `(x64_img_meta $name:ident := $sks exports $gs $[(sortSlices := $k?)]?) => do
+  | `(x64_img_meta $name:ident := $sks exports $gs $[(sortSlices := $k?)]?
+        $[deferSorted%$def?]?) => do
     let declNm := (← getCurrNamespace) ++ name.getId
     liftTermElabM do
       let sksE ← Term.elabTermEnsuringType sks (mkListTy (mkConst ``X64ChunkSketch))
       let gsE ← Term.elabTermEnsuringType gs (mkListTy (mkConst ``String))
       Term.synthesizeSyntheticMVarsNoPostponing
       let slices := match k? with | some k => k.getNat | none => 1
-      emitX64ImgMeta declNm (← instantiateMVars sksE) (← instantiateMVars gsE) slices
+      emitX64ImgMeta declNm (← instantiateMVars sksE) (← instantiateMVars gsE) slices def?.isNone
+
+/-- Independent `sortedFrom` slice theorem: `x64_sorted_shard s := m at i of total`. -/
+scoped syntax "x64_sorted_shard " ident " := " ident " at " num " of " num : command
+
+scoped elab_rules : command
+  | `(x64_sorted_shard $name:ident := $metaId at $idx of $total) => do
+    let thmNm := (← getCurrNamespace) ++ name.getId
+    let metaLenNm ← liftCoreM <| Lean.resolveGlobalConstNoOverload (mkIdent (metaId.getId ++ `len))
+    liftTermElabM do
+      emitX64SortedShard thmNm metaLenNm.getPrefix idx.getNat total.getNat
+
+/-- Compose `x64_sorted_shard` proofs: `x64_chain_sorted thm := m with [s0, ...]`. -/
+scoped syntax "x64_chain_sorted " ident " := " ident " with " "[" term,* "]" : command
+
+scoped elab_rules : command
+  | `(x64_chain_sorted $name:ident := $metaId with [$shards,*]) => do
+    let thmNm := (← getCurrNamespace) ++ name.getId
+    let metaLenNm ← liftCoreM <| Lean.resolveGlobalConstNoOverload (mkIdent (metaId.getId ++ `len))
+    liftTermElabM do
+      let mut shardEs : Array Lean.Expr := #[]
+      for s in shards.getElems do
+        shardEs := shardEs.push (← instantiateMVars (← Term.elabTerm s none))
+      Term.synthesizeSyntheticMVarsNoPostponing
+      emitX64ChainSorted thmNm metaLenNm.getPrefix shardEs
 
 /-- Pass 2 shard command: `x64_encode_shard enc [(rc := ...)] := ds from m at i`. -/
 scoped syntax "x64_encode_shard " ident ("(" &"rc" " := " term ")")?
@@ -794,11 +907,12 @@ scoped elab_rules : command
 
 /-- Chain `DirChunkOk` shards: `x64_chain_image img := prog from chunks with [c0, ...] ...`. -/
 scoped syntax "x64_chain_image " ident ("(" &"rc" " := " term ")")?
-  " := " term " from " term " with " "[" term,* "]" " using " ident " proof " term : command
+  " := " term " from " term " with " "[" term,* "]" " using " ident
+  ("(" &"sorted" " := " term ")")? " proof " term : command
 
 scoped elab_rules : command
   | `(x64_chain_image $imgId $[(rc := $rc?)]? := $prog from $chunks with [$chks,*]
-        using $metaId proof $hprog) => do
+        using $metaId $[(sorted := $sorted?)]? proof $hprog) => do
     let imgNm ← liftCoreM <| Lean.resolveGlobalConstNoOverload imgId
     let metaLenNm ← liftCoreM <| Lean.resolveGlobalConstNoOverload (mkIdent (metaId.getId ++ `len))
     liftTermElabM do
@@ -808,10 +922,12 @@ scoped elab_rules : command
       let mut chkEs : Array Lean.Expr := #[]
       for c in chks.getElems do
         chkEs := chkEs.push (← instantiateMVars (← Term.elabTerm c none))
+      let sortedPf? ← sorted?.mapM fun s => do
+        instantiateMVars (← Term.elabTerm s none)
       let hprogE ← Term.elabTerm hprog none
       Term.synthesizeSyntheticMVarsNoPostponing
       emitX64ChainImage imgNm metaLenNm.getPrefix rcE progE (← instantiateMVars chunksE)
-        chkEs (← instantiateMVars hprogE)
+        chkEs (← instantiateMVars hprogE) sortedPf?
 
 end
 

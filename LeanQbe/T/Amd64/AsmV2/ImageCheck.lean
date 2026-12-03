@@ -1258,6 +1258,21 @@ public theorem checkImage_hostsImage {rc : RelaxChoices} {prog : _root_.Program}
     (base : Int64) : _root_.Host :=
   x64V2HostOfOk (CheckImageOk.of_chain hprog hsh hlen hsort hent hentNames hchain) base
 
+/-- The program of `x64V2HostOfChain` is `prog`. -/
+public theorem x64V2HostOfChain_prog
+    {rc : RelaxChoices} {prog : _root_.Program} {chunks : List _root_.Program}
+    {t : LabelTree} {nL n len br₁ : Nat}
+    {entries : List (String × Nat)} {entryHints : List Nat}
+    (hprog : prog = chunks.flatten)
+    (hsh : n >>> (8 * len) = 1) (hlen : len < 2 ^ 64)
+    (hsort : sortedFrom t nL 1 0 = true)
+    (hent : entriesOk t nL entries entryHints = true)
+    (hentNames : entryPairs entries entryHints = ImageWitness.expectedOf t entryHints)
+    (hchain : DirChainOk rc t nL n chunks 0 len 0 br₁ 1 (nL + 1))
+    (base : Int64) :
+    (x64V2HostOfChain hprog hsh hlen hsort hent hentNames hchain base).prog = prog :=
+  rfl
+
 /-- **Soundness of chunked `DirChainOk`** in the shape consumed by `Amd64.Native.realize`:
 at every non-wrapping base, `prog` is the host program and the image literal is loaded. -/
 public theorem checkImage_hostsImage_of_chain

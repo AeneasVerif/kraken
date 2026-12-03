@@ -1479,6 +1479,17 @@ public theorem noBareRelLabelProg_append (a b : _root_.Program) :
     noBareRelLabelProg (a ++ b) = (noBareRelLabelProg a && noBareRelLabelProg b) :=
   List.all_append
 
+/-- `noBareRelLabelProg` distributes over `List.flatten` for `O(K)` chunked composition. -/
+public theorem noBareRelLabelProg_flatten :
+    ∀ {chunks : List _root_.Program},
+      (∀ ds ∈ chunks, noBareRelLabelProg ds = true) →
+      noBareRelLabelProg chunks.flatten = true
+  | [], _ => rfl
+  | ds :: rest, h => by
+    simp only [List.flatten_cons, noBareRelLabelProg_append, Bool.and_eq_true]
+    exact ⟨h ds List.mem_cons_self,
+      noBareRelLabelProg_flatten fun c hc => h c (List.mem_cons_of_mem _ hc)⟩
+
 public theorem noBareRelLabelInstr_of_mem {prog : _root_.Program} {ins : _root_.Instr}
     (hprog : noBareRelLabelProg prog = true) (hmem : Kraken.Directive.instr ins ∈ prog) :
     noBareRelLabelInstr ins = true :=

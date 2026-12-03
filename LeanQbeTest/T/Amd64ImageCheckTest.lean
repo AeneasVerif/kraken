@@ -3,6 +3,8 @@ module
 import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.LratBytes
+import LeanQbe.T.Amd64.Native.AbiClean
+import LeanQbe.T.Amd64.Native.ByteSemDecode
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
@@ -184,5 +186,70 @@ x64_native_image badEntry := [.label "f", ins .ret] exports ["g"]
 #assert_std3 lratImg_loaded
 #assert_std3 lratImg_valid_entry
 #assert_std3 lratImg_fnSpec
+
+/-! ## 6. Deferred Sorted Shards & Flatten Helpers -/
+
+private def smallChunk0 : _root_.Program := smallProg.take 6
+private def smallChunk1 : _root_.Program := smallProg.drop 6
+
+private theorem smallProg_eq_flatten :
+    smallProg = [smallChunk0, smallChunk1].flatten := by
+  decide
+
+x64_sketch_shard smallSk0 := smallChunk0
+x64_sketch_shard smallSk1 := smallChunk1
+
+x64_img_meta smallDefMeta := [smallSk0, smallSk1] exports ["main_fn", "helper_fn"] deferSorted
+
+x64_sorted_shard smallSort0 := smallDefMeta at 0 of 3
+x64_sorted_shard smallSort1 := smallDefMeta at 1 of 3
+x64_sorted_shard smallSort2 := smallDefMeta at 2 of 3
+x64_chain_sorted smallDefSorted := smallDefMeta with [smallSort0, smallSort1, smallSort2]
+
+x64_encode_shard smallEnc0 := smallChunk0 from smallDefMeta at 0
+x64_encode_shard smallEnc1 := smallChunk1 from smallDefMeta at 1
+
+x64_img_lit smallDefImg := smallDefMeta
+  with [smallEnc0.rawNat, smallEnc1.rawNat]
+  exports ["main_fn", "helper_fn"]
+
+x64_check_shard smallChk0 := smallChunk0 with smallEnc0 on smallDefImg using smallDefMeta at 0
+x64_check_shard smallChk1 := smallChunk1 with smallEnc1 on smallDefImg using smallDefMeta at 1
+
+x64_chain_image smallDefImg := smallProg
+  from [smallChunk0, smallChunk1]
+  with [smallChk0, smallChk1]
+  using smallDefMeta (sorted := smallDefSorted)
+  proof smallProg_eq_flatten
+
+theorem smallDefImg_text_eq : smallDefImg.textNat = smallImg.textNat := rfl
+
+theorem smallDefImg_host_prog (base : Int64) :
+    (smallDefImg.hostOf base).prog = smallProg :=
+  x64V2HostOfChain_prog smallProg_eq_flatten smallDefImg.shift_ok smallDefImg.len_lt
+    smallDefSorted smallDefMeta.entriesOk smallDefMeta.entryNamesOk smallDefImg.chain base
+
+private def cleanChunk0 : _root_.Program := [.label "f", ins .ret]
+private def cleanChunk1 : _root_.Program :=
+  [.label "g", ins (.mov (.reg (.low .rax .W64)) (.imm (.int64 1))), ins .ret]
+
+theorem cleanChunks_abiClean :
+    LeanQbe.T.Amd64.Native.abiClean [cleanChunk0, cleanChunk1].flatten = true :=
+  LeanQbe.T.Amd64.Native.abiClean_flatten fun ds h => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> decide
+
+theorem cleanChunks_noBareRel :
+    LeanQbe.T.Amd64.Native.noBareRelLabelProg [cleanChunk0, cleanChunk1].flatten = true :=
+  LeanQbe.T.Amd64.Native.noBareRelLabelProg_flatten fun ds h => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> decide
+
+#assert_std3 smallDefSorted
+#assert_std3 smallDefImg.loaded
+#assert_std3 smallDefImg_text_eq
+#assert_std3 smallDefImg_host_prog
+#assert_std3 cleanChunks_abiClean
+#assert_std3 cleanChunks_noBareRel
 
 end LeanQbeTest.T.Amd64ImageCheckTest
