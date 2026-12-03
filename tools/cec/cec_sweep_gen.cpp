@@ -12,6 +12,7 @@
 #include "cec_wire.hpp"
 
 #include <bit>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -85,7 +86,8 @@ bool run_initial_sim(const CecProb& prob, uint32_t W, uint64_t seed,
   orig_sim.assign(static_cast<size_t>(orig_len) * W, 0ULL);
   uint64_t rng = seed;
 
-  if (prob.n_pi <= 9u) {
+  if (prob.n_pi <= 9u &&
+      (static_cast<uint64_t>(1u) << prob.n_pi) <= static_cast<uint64_t>(W) * 64ULL) {
     const uint32_t total_pats = 1u << prob.n_pi;
     for (uint32_t k = 0; k < prob.n_pi; ++k) {
       uint64_t* row = &orig_sim[static_cast<size_t>(k + 1u) * W];
@@ -303,6 +305,7 @@ struct ConeScratch {
 
 struct VerifyResult {
   SatStatus status = SatStatus::Unknown;
+  bool has_cex = false;
   std::vector<uint32_t> cone;
   std::vector<uint8_t> pi_bits;
 };
@@ -321,6 +324,7 @@ VerifyResult solve_cone_with_core(const WorkingAig& waig,
   }
   if (lhs == (rhs ^ 1u)) {
     res.status = SatStatus::Sat;
+    res.has_cex = true;
     res.pi_bits.assign(waig.n_pi, 0u);
     return res;
   }
@@ -394,6 +398,7 @@ VerifyResult solve_cone_with_core(const WorkingAig& waig,
       }
     }
     if (pure_pi) {
+      res.has_cex = true;
       res.pi_bits.assign(waig.n_pi, 0u);
       for (uint32_t v = static_cast<uint32_t>(cone.size()); v < nv; ++v) {
         const uint32_t nd = l2n[v];
@@ -418,10 +423,10 @@ VerifyResult verify_equiv_sat(const WorkingAig& waig, ConeScratch& scratch,
                               uint32_t lhs, uint32_t rhs,
                               uint32_t cut_limit, uint64_t conflict_budget) {
   if (lhs == rhs) {
-    return {SatStatus::Unsat, {}, {}};
+    return {SatStatus::Unsat, false, {}, {}};
   }
   if (lhs == (rhs ^ 1u)) {
-    return {SatStatus::Sat, {}, std::vector<uint8_t>(waig.n_pi, 0u)};
+    return {SatStatus::Sat, true, {}, std::vector<uint8_t>(waig.n_pi, 0u)};
   }
 
   std::vector<uint32_t> cone;
@@ -604,7 +609,7 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
         merged = true;
         break;
       }
-      if (res.status == SatStatus::Sat && !res.pi_bits.empty()) {
+      if (res.status == SatStatus::Sat && res.has_cex) {
         if (verify_cex_on_orig(prob, res.pi_bits)) {
           writer.clear();
           writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
@@ -632,7 +637,7 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
       if (nl == nr) continue;
       auto res = verify_equiv_sat(waig, scratch, nl, nr,
                                   cfg.cut_limit, cfg.out_budget);
-      if (res.status == SatStatus::Sat && !res.pi_bits.empty()) {
+      if (res.status == SatStatus::Sat && res.has_cex) {
         if (verify_cex_on_orig(prob, res.pi_bits)) {
           writer.clear();
           writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
@@ -676,7 +681,7 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
   scratch.extract(waig, acc, 0u, /*stop_shared=*/false, 0u, out_cone, dummy_cut);
   auto final_res = solve_cone_with_core(waig, scratch, out_cone, acc, 0u,
                                         false, cfg.out_budget);
-  if (final_res.status == SatStatus::Sat && !final_res.pi_bits.empty()) {
+  if (final_res.status == SatStatus::Sat && final_res.has_cex) {
     if (verify_cex_on_orig(prob, final_res.pi_bits)) {
       writer.clear();
       writer.add_cex_pi(pack_pi_cex(prob.n_pi, final_res.pi_bits));
@@ -701,6 +706,16 @@ void print_usage() {
             << "[--merge-budget N] [--out-budget N] [-q|--quiet]\n";
 }
 
+bool parse_u64_arg(const char* s, uint64_t& out) {
+  if (!s || !*s || s[0] == '-') return false;
+  errno = 0;
+  char* end = nullptr;
+  const unsigned long long v = std::strtoull(s, &end, 10);
+  if (errno != 0 || !end || *end != '\0') return false;
+  out = static_cast<uint64_t>(v);
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -714,15 +729,33 @@ int main(int argc, char** argv) {
       cfg.quiet = true;
     } else if (arg == "--mode" && i + 1 < argc) {
       cfg.mode = argv[++i];
+      if (cfg.mode != "fraig" && cfg.mode != "mono" && cfg.mode != "empty") {
+        std::cerr << "cec_sweep_gen: unknown --mode '" << cfg.mode << "'\n";
+        print_usage();
+        return 2;
+      }
     } else if (arg == "--seed" && i + 1 < argc) {
-      cfg.seed = std::strtoull(argv[++i], nullptr, 10);
+      if (!parse_u64_arg(argv[++i], cfg.seed)) {
+        std::cerr << "cec_sweep_gen: invalid --seed\n";
+        return 2;
+      }
     } else if (arg == "--sim-words" && i + 1 < argc) {
-      cfg.sim_words = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
-      if (cfg.sim_words == 0u) cfg.sim_words = 1u;
+      uint64_t sw = 0;
+      if (!parse_u64_arg(argv[++i], sw) || sw == 0 || sw > 1024ULL) {
+        std::cerr << "cec_sweep_gen: --sim-words expects integer in [1, 1024]\n";
+        return 2;
+      }
+      cfg.sim_words = static_cast<uint32_t>(sw);
     } else if (arg == "--merge-budget" && i + 1 < argc) {
-      cfg.merge_budget = std::strtoull(argv[++i], nullptr, 10);
+      if (!parse_u64_arg(argv[++i], cfg.merge_budget)) {
+        std::cerr << "cec_sweep_gen: invalid --merge-budget\n";
+        return 2;
+      }
     } else if (arg == "--out-budget" && i + 1 < argc) {
-      cfg.out_budget = std::strtoull(argv[++i], nullptr, 10);
+      if (!parse_u64_arg(argv[++i], cfg.out_budget)) {
+        std::cerr << "cec_sweep_gen: invalid --out-budget\n";
+        return 2;
+      }
     } else if (!arg.empty() && arg[0] == '-') {
       std::cerr << "cec_sweep_gen: unknown option " << arg << "\n";
       print_usage();

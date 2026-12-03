@@ -257,4 +257,48 @@ set -e
 [ "$rc_bug" -eq 10 ] || { echo "FAIL: shard bug expected 10, got $rc_bug" >&2; exit 1; }
 echo "PASS: shard add_bug_carry_256 (8 shards, --trim-coi) -> rc=$rc_bug"
 
+echo "== [6/6] ASan+UBSan --sim-words 1 (n_pi=9,7,0) & CLI validation =="
+timeout 60 make -C "$ROOT/tools/cec" BUILD="$TMP/asan_build" \
+  CXXFLAGS="-std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined"
+ASAN_SWEEPER="$TMP/asan_build/cec_sweep_gen"
+timeout 30 python3 -B - "$ROOT" "$TMP/cases" <<'PY'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+out = pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(root / "tools" / "cec"))
+import aig2cec2 as a2c
+
+# n_pi=9, n_gates=1 equivalent pair
+(out / "sim1_npi9.cec2").write_bytes(a2c.encode_cec2(9, [(2, 4)], [(20, 20)]))
+# n_pi=7, n_gates=1 equivalent pair
+(out / "sim1_npi7.cec2").write_bytes(a2c.encode_cec2(7, [(2, 4)], [(16, 16)]))
+# n_pi=0 constant miters (equivalent and non-equivalent)
+(out / "sim1_npi0.cec2").write_bytes(a2c.encode_cec2(0, [(0, 0)], [(2, 0)]))
+(out / "sim1_npi0_sat.cec2").write_bytes(a2c.encode_cec2(0, [(0, 0)], [(2, 1)]))
+PY
+for c in sim1_npi9 sim1_npi7 sim1_npi0; do
+  timeout 30 "$ASAN_SWEEPER" "$TMP/cases/$c.cec2" "$TMP/cases/$c.ceh2" --sim-words 1
+  set +e
+  timeout 30 "$CEC_CLI" "$TMP/cases/$c.cec2" "$TMP/cases/$c.ceh2"
+  rc=$?
+  set -e
+  [ "$rc" -eq 20 ] || { echo "FAIL: $c expected rc=20, got $rc" >&2; exit 1; }
+done
+timeout 30 "$ASAN_SWEEPER" "$TMP/cases/sim1_npi9.cec2" "$TMP/cases/sim1_npi9_w8.ceh2" --sim-words 8
+timeout 30 "$ASAN_SWEEPER" "$TMP/cases/sim1_npi0_sat.cec2" "$TMP/cases/sim1_npi0_sat.ceh2" --sim-words 1
+set +e
+timeout 30 "$CEC_CLI" "$TMP/cases/sim1_npi0_sat.cec2" "$TMP/cases/sim1_npi0_sat.ceh2"
+rc=$?
+set -e
+[ "$rc" -eq 10 ] || { echo "FAIL: sim1_npi0_sat expected rc=10, got $rc" >&2; exit 1; }
+if "$ASAN_SWEEPER" "$TMP/cases/sim1_npi9.cec2" "$TMP/cases/bad.ceh2" --mode bogus 2>/dev/null; then
+  echo "FAIL: invalid --mode should fail" >&2
+  exit 1
+fi
+if "$ASAN_SWEEPER" "$TMP/cases/sim1_npi9.cec2" "$TMP/cases/bad.ceh2" --sim-words abc 2>/dev/null; then
+  echo "FAIL: non-numeric --sim-words should fail" >&2
+  exit 1
+fi
+echo "PASS: ASan+UBSan --sim-words 1 & CLI validation"
+
 echo "== test_cec_tools.sh: ALL PASSED =="
