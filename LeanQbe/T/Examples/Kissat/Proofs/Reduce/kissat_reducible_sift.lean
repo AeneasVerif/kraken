@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Reduce
 

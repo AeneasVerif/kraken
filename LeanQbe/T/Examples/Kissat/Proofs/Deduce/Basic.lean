@@ -1372,4 +1372,7 @@ public theorem sparseWatchesInv_push_large {F_cur : List (List Nat)} {h h' : Ful
       have hpr := hprev.2 pr hmem
       exact ⟨hcv ▸ hpr.1, hrefs _ hpr.2.1, fun ho => hpr.2.2 (hoom ▸ ho)⟩
 
+public theorem anaLitHdr_max_vars (h : FullHdr) (mcl tc tl ant res : BitVec 64) :
+    (Spec.Deduce.anaLitHdr h mcl tc tl ant res).max_vars = h.max_vars := by cases h; rfl
+
 end LeanQbe.T.Examples.Kissat.Proofs.Deduce

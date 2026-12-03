@@ -1540,8 +1540,6 @@ public theorem dedActiveResolvent_with_ws1 (h : FullHdr) (vs : ArrVals) (ws1 : L
     dedActiveResolvent h { vs with work_stk1 := ws1 } lim = dedActiveResolvent h vs lim := rfl
 public theorem anaLitHdr_trail_end (h : FullHdr) (mcl tc tl ant res : BitVec 64) :
     (anaLitHdr h mcl tc tl ant res).trail_end = h.trail_end := rfl
-public theorem anaLitHdr_max_vars (h : FullHdr) (mcl tc tl ant res : BitVec 64) :
-    (anaLitHdr h mcl tc tl ant res).max_vars = h.max_vars := rfl
 public theorem arrVals_mrk_tmp_ws1 (vs : ArrVals) (m : List (BitVec 8)) (t w : List (BitVec 32)) :
     { vs with mark := m, tmp_lits := t, work_stk1 := w } =
       { { vs with mark := m, tmp_lits := t } with work_stk1 := w } := rfl

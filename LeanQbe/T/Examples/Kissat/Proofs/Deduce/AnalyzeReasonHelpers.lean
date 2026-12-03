@@ -43,9 +43,6 @@ public theorem anaLitHdr_eq_stores (h : FullHdr) (mcl tc tl ant res : BitVec 64)
 public theorem anaLitHdr_cur_vars (h : FullHdr) (mcl tc tl ant res : BitVec 64) :
     (anaLitHdr h mcl tc tl ant res).cur_vars = h.cur_vars := by cases h; rfl
 
-public theorem anaLitHdr_max_vars (h : FullHdr) (mcl tc tl ant res : BitVec 64) :
-    (anaLitHdr h mcl tc tl ant res).max_vars = h.max_vars := by cases h; rfl
-
 public theorem anaLitHdr_cur_level (h : FullHdr) (mcl tc tl ant res : BitVec 64) :
     (anaLitHdr h mcl tc tl ant res).cur_level = h.cur_level := by cases h; rfl
 

@@ -271,8 +271,8 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                             have hbin : (vsL.scratch_buf[(off + i).toNat] &&& 0x80000000#32) ≠
                                 0#32 := by
                               intro heq
-                              exact (by assumption : ¬(vsL.scratch_buf[(off + i).toNat] &&&
-                                2147483648) = 0) (by simpa using heq)
+                              exact (by assumption : ¬(vsL.scratch_buf[off.toNat + i.toNat] &&&
+                                2147483648) = 0) (by simpa [hoffi_n] using heq)
                             unfold BveWeakItemOk at hitem
                             rw [ite_eq_left hbin] at hitem
                             have hptrs : hL.flags = h.flags ∧ hL.watch_vec = h.watch_vec ∧
@@ -295,7 +295,8 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                               by rw [hwcL]; exact hws_lenL,
                               modeWatchesInv_layout hwL,
                               by rw [hmvL]; omega,
-                              by rw [hmvL]; simpa using Nat.lt_of_lt_of_le hitem (by omega),
+                              by rw [hmvL]
+                                 simpa [hoffi_n] using Nat.lt_of_lt_of_le hitem (by omega),
                               by rw [hptrs.1, hptrs.2.1, hptrs.2.2]; exact wunit_sep_delBin.mp hmL,
                               fun wu' nb' fl' wvec' wstk' m' hfl' hwv' hws' _ hmw_pres hm' => ?_⟩
                             sym =>
@@ -314,8 +315,8 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                         · ftactic =>
                             have hnb : (vsL.scratch_buf[(off + i).toNat] &&& 0x80000000#32) =
                                 0#32 := by
-                              simpa using (by assumption :
-                                (vsL.scratch_buf[(off + i).toNat] &&& 2147483648) = 0)
+                              simpa [hoffi_n] using (by assumption :
+                                (vsL.scratch_buf[off.toNat + i.toNat] &&& 2147483648) = 0)
                             unfold BveWeakItemOk at hitem
                             rw [ite_eq_right (fun hne => hne hnb)] at hitem
                             have hrefL : vsL.scratch_buf[(off + i).toNat].toNat ∈
@@ -333,9 +334,10 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                                 let cr := vsL.scratch_buf[(off + i).toNat].toNat
                                 have har1_eq : ar1 =
                                     vsL.arena.set cr (arenaHdr vsL.arena cr ||| 0x00080000#32) := by
-                                  rw [har1]
-                                  unfold arenaHdr
-                                  rw [List.getElem?_eq_getElem hw_ar, Option.getD_some]
+                                  simp only [cr, hoffi_n]
+                                  rw [har1]; unfold arenaHdr
+                                  rw [List.getElem?_eq_getElem (by simpa [hoffi_n] using hw_ar),
+                                    Option.getD_some]
                                 have hmg := arenaClausesInv_markGarb (by omega) haL hrefL
                                 have hrefs1 : arenaClauseRefs ar1 hL.arena_len.toNat =
                                     arenaClauseRefs vs.arena h.arena_len.toNat := by
@@ -360,7 +362,8 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                                    wunit_arrLens_garb hlensL (by rw [har1_eq, List.length_set]),
                                    hscrL, ha1, hnd1, hw1, hrefs1, ?_⟩
                                 rw [← hFeq]
-                                simpa only [vs1, h1, ag', cr, sep_assoc] using hm1
+                                simp only [vs1, h1, ag', cr, hoffi_n, sep_assoc] at hm1 ⊢
+                                exact hm1
             · ftactic =>
                 have hel_ltL : hL.extend_len.toNat < vsL.extend_stk.length := by
                   rw [helL]; omega

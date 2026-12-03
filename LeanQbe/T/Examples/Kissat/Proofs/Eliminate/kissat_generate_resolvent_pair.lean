@@ -604,7 +604,8 @@ public theorem kissat_generate_resolvent_pair_wp (Γ : Env) :
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
-                                        have hmk0 := res_lm_zero hl_lm (by assumption)
+                                        have hmk0 := res_lm_zero hl_lm
+                                          (by simp only [bv32_and_7fffffff_toNat]; assumption)
                                         have hr_lt := resBufState_lt_cv hst1 hcv hl_lt hmk0 hmk1
                                         have hr_tmp : rlen1.toNat < tmp1.length := by
                                           rw [hst1.tmp_len]; omega
@@ -621,7 +622,8 @@ public theorem kissat_generate_resolvent_pair_wp (Γ : Env) :
                                                 rw [hr1_n, htmp2, hpush.2, List.mem_append]
                                                 exact Or.inl hx
                                             refine hJe (rlen1 + 1#32, lm2, tmp2) m2
-                                              ⟨by rw [hr1_n, hlm2, htmp2]; exact hpush.1,
+                                              ⟨by rw [hr1_n, hlm2, htmp2, ← bv32_and_7fffffff_toNat]
+                                                  exact hpush.1,
                                                fun _ => bve_resolve_sound hC1_ent hC2_ent
                                                  (resCover_mono (hcov1 rfl) hsub)
                                                  (hC2_eq ▸ res_bin_cover_of_lit (Or.inl (by
@@ -634,13 +636,15 @@ public theorem kissat_generate_resolvent_pair_wp (Γ : Env) :
                                             resTmpLits tmp1 rlen1.toNat :=
                                           (hst1.lm_iff _ (by omega)).mp (by
                                             rw [List.getElem?_eq_getElem hl_lm, Option.getD_some]
-                                            exact res_u8_ne_zero_of_zext32 (by assumption))
+                                            exact res_u8_ne_zero_of_zext32
+                                              (by simp only [bv32_and_7fffffff_toNat]; assumption))
                                         exact hJe (rlen1, lm1, tmp1) m1 ⟨hst1, fun _ =>
                                           bve_resolve_sound hC1_ent hC2_ent (hcov1 rfl)
                                             (hC2_eq ▸ res_bin_cover_of_lit (Or.inl hmem)), hm1⟩
                                     · ftactic =>
                                         have hfals := res_vals_false_entails hvs hl_lt hl_va
-                                          (by assumption) (by assumption)
+                                          (by simp only [bv32_and_7fffffff_toNat]; assumption)
+                                          (by simp only [bv32_and_7fffffff_toNat]; assumption)
                                         exact hJe (rlen1, lm1, tmp1) m1 ⟨hst1, fun _ =>
                                           bve_resolve_sound hC1_ent hC2_ent (hcov1 rfl)
                                             (hC2_eq ▸ res_bin_cover_of_lit (Or.inr hfals)), hm1⟩
@@ -820,7 +824,8 @@ public theorem kissat_generate_resolvent_pair_wp (Γ : Env) :
                               have hpush2 : resTmpLits (tmp.set 0 (pc &&& 0x7FFFFFFF#32)) 1 =
                                   resTmpLits tmp 0 ++ [(pc &&& 0x7FFFFFFF#32).toNat] := hpush.2
                               refine hJe (1#32, lm1, tmp1) m1
-                                ⟨by rw [hlm1, htmp1]; simpa using hpush.1, fun _ => by
+                                ⟨by rw [hlm1, htmp1, ← bv32_and_7fffffff_toNat]
+                                    simpa using hpush.1, fun _ => by
                                    dsimp only [C1]; rw [hC1_eq]
                                    refine res_bin_cover_of_lit (Or.inl ?_)
                                    rw [htmp1, show (1#32 : BitVec 32).toNat = 1 from rfl, hpush2]
@@ -828,7 +833,8 @@ public theorem kissat_generate_resolvent_pair_wp (Γ : Env) :
                                  by simpa only [Heap, sep_assoc] using hm1⟩
                           · ftactic =>
                               have hfals := res_vals_false_entails hvs hl_lt hl_va
-                                (by assumption) (by assumption)
+                                (by simp only [bv32_and_7fffffff_toNat]; assumption)
+                                (by simp only [bv32_and_7fffffff_toNat]; assumption)
                               exact hJe (0#32, lm, tmp) m ⟨hst0, fun _ => by
                                 dsimp only [C1]; rw [hC1_eq]
                                 exact res_bin_cover_of_lit (Or.inr hfals), hm⟩
