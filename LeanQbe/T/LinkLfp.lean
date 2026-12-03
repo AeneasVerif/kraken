@@ -237,7 +237,7 @@ private theorem unfoldRecAt_wp_step (mod : Module) (hnd : mod.namesNodup) (Γext
 /-- **`Lfp` static-bound linking theorem:** every compiled function `f ∈ mod.fns` satisfies
 `T.FnSpec` for the `d`-step Kleene approximant `Env.unfoldRecAt mod Γext d` at stack bound
 `M.baseBound + d * M.stepBound`, proved by instantiating `LinkRec.link_rec_compiled`. -/
-theorem link_scc_static {T : Target} {lt : LegalTarget}
+theorem link_scc_static {T : Target} [PostPairOk T] {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)
@@ -263,7 +263,7 @@ theorem link_scc_static {T : Target} {lt : LegalTarget}
     hext hext_uniq hexits
 
 /-- Specialization of `link_scc_static` to `M.host` with `extCallees = []`. -/
-theorem link_scc_static_host {T : Target} {lt : LegalTarget}
+theorem link_scc_static_host {T : Target} [PostPairOk T] {lt : LegalTarget}
     {exits : List Sym} {nX fuel : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {maxBound : Nat}
     (M : CompiledRec T lt [] exits nX fuel fs hints maxBound)
@@ -280,7 +280,8 @@ theorem link_scc_static_host {T : Target} {lt : LegalTarget}
 
 /-- Derive `T.FnSpec` for a strict `ModuleSccOk` spec directly from `link_scc_static` +
 `moduleSccOk_le_unfoldRecAt` (no `compileScc_sound` induction). -/
-theorem link_scc_static_of_scc {ι : Type} {idx : RecIdx ι} {T : Target} {lt : LegalTarget}
+theorem link_scc_static_of_scc {ι : Type} {idx : RecIdx ι} {T : Target} [PostPairOk T]
+    {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : CompiledRec T lt extCallees exits nX fuel fs hints maxBound)

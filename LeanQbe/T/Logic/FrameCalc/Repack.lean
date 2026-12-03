@@ -71,4 +71,23 @@ def repackIn (steps : Array Step) (h : Expr) : GrindContextM Expr := do
   let sc ← getSC
   replayTrace sc steps h
 
+/-- Active `(asExpr, subExpr, remExpr)` carve buffer during an `fcall v2` run (`none` outside). -/
+initialize recordedArrSetCarvesRef : IO.Ref (Option (Array (Expr × Expr × Expr))) ←
+  IO.mkRef none
+
+def recordArrSetCarve (asExpr subExpr remExpr : Expr) : IO Unit := do
+  if (← recordedArrSetCarvesRef.get).isSome then
+    recordedArrSetCarvesRef.modify (·.map (·.push (asExpr, subExpr, remExpr)))
+
+/-- Hook for domain post-call heap merging when `replayTrace` leaves split `ArrSet`s unmerged
+(takes `d.toExpr`, `carves`, returns `some (pf', ty')`). -/
+initialize postHeapMergeFallbackHookRef :
+    IO.Ref (Expr → Array (Expr × Expr × Expr) → GrindContextM (Option (Expr × Expr))) ←
+  IO.mkRef fun _ _ => pure none
+
+/-- Hook extracting newly synthesized data bundle terms (e.g. `ArrVals.mk` / `ArrVals.ofFn`) in
+post-call repacked types that should be cleanly `let`-bound and internalized. -/
+initialize postHeapLetExtractHookRef : IO.Ref (Expr → Array (Name × Expr)) ←
+  IO.mkRef fun _ => #[]
+
 end FC

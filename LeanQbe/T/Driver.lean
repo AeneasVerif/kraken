@@ -63,7 +63,7 @@ def compileFnFlat (I : Isa) (lt : LegalTarget) (f : Fn) :
     let mf := midStageFlat lt (earlyOptFlat ff)
     let h := Spill.hints I mf.toFn
     match Rega.lowerFlatFn I h (TFlat.ext mf.body) mf with
-    | .ok c => .ok c
+    | .ok c => .ok (I.postPair c)
     | .error e => .error s!"{f.name}: {e}"
 
 /-- Lower each function through the first-order `TFlat` pipeline (`reifyFunc → earlyOptFlat →

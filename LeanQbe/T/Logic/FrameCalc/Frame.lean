@@ -98,11 +98,72 @@ def startSearch (goal : MVarId) (hyp : Expr) (hypTy : Expr) (isContains : Bool) 
       goal, mem, hypName := m!"{hyp}", src, srcPf, tgt := T, hasFrame := frameIdx.isSome,
       tgtImps := imps, tgtTree, tgtTreeEq := ht } }
 
+private partial def splitSepAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
+  let e := e.consumeMData
+  if e.getAppFn.isConstOf ``Std.ExtHashMap.sep && e.getAppNumArgs ≥ 2 then
+    splitSepAtoms e.appArg! (splitSepAtoms e.appFn!.appArg! acc)
+  else if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then
+    acc
+  else
+    acc.push e
+
+private def hypPredExpr (hyp : SpatialHyp) : Expr :=
+  if hyp.isContains then hyp.ty.appArg! else hyp.ty.appFn!
+
+private def atomHitScore (s t : Expr) : Nat :=
+  let aff := affinity s t
+  let hd := if (headName? s).isSome && headName? s == headName? t then 4 else 0
+  let eq := if s == t then 16 else 0
+  aff + hd + eq
+
+private def scoreAtomsAgainstTarget (srcAtoms tgtAtoms : Array Expr) : Nat := Id.run do
+  let mut used := Array.replicate srcAtoms.size false
+  let mut total := 0
+  for t in tgtAtoms do
+    if t.isMVar then continue
+    let mut bestIdx? : Option Nat := none
+    let mut bestScore := 0
+    for i in [0:srcAtoms.size] do
+      if used[i]! then continue
+      let sc := atomHitScore srcAtoms[i]! t
+      if sc > bestScore then
+        bestScore := sc
+        bestIdx? := some i
+    if let some i := bestIdx? then
+      used := used.set! i true
+      total := total + bestScore
+  return total
+
+private def countOverAbsorbed (restAtoms tgtAtoms : Array Expr) : Nat := Id.run do
+  let expTgts := tgtAtoms.filter (!·.isMVar)
+  let mut n := 0
+  for s in restAtoms do
+    if s.isFVar || s.isMVar then continue
+    if expTgts.any fun t => affinity s t ≥ 8 then
+      n := n + 1
+  return n
+
+private structure WinScore where
+  negUnsolvedPures : Int
+  negOverAbsorbed  : Int
+  negRewriteSteps  : Int
+  exactAtomHits    : Int
+  deriving BEq, Inhabited
+
+private def WinScore.gt (a b : WinScore) : Bool :=
+  a.negUnsolvedPures > b.negUnsolvedPures ||
+  (a.negUnsolvedPures == b.negUnsolvedPures &&
+    (a.negOverAbsorbed > b.negOverAbsorbed ||
+    (a.negOverAbsorbed == b.negOverAbsorbed &&
+      (a.negRewriteSteps > b.negRewriteSteps ||
+      (a.negRewriteSteps == b.negRewriteSteps && a.exactAtomHits > b.exactAtomHits)))))
+
 /-- Solve one spatial goal from a single hypothesis (one hypothesis per spatial goal, §3.5). Every
 hypothesis about the heap is tried (rule 5: each attempt from the same saved state). Exactly one
-must frame the goal; two or more is an error unless `using h` selects one (§12). Returns the
-winning hypothesis and the trace of the winning attempt. -/
-def solveTask (goal : MVarId) (using? : Option Expr := none) :
+must frame the goal; two or more is an error unless `using h` selects one (§12) or
+`framecalc.rankHyps` (or `forceRank`) finds a strictly dominant winner. Returns the winning
+hypothesis and the trace of the winning attempt. -/
+def solveTask (goal : MVarId) (using? : Option Expr := none) (forceRank : Bool := false) :
     GrindContextM (Expr × Array Step) :=
   withTraceNode `framecalc.search (fun _ => withCtx do
     let goalTy ← instantiateMVars (← goal.getType)
@@ -125,7 +186,13 @@ def solveTask (goal : MVarId) (using? : Option Expr := none) :
       unless seenTys.contains ty do
         seenTys := seenTys.push ty
         uniq := uniq.push hyp
-    hyps := uniq
+    let tgtAtoms := splitSepAtoms goalTy.appFn!
+    -- Always-on syntactic pre-ordering so the best candidate runs first in traces
+    let preScores := uniq.mapIdx fun i h =>
+      (i, scoreAtomsAgainstTarget (splitSepAtoms (hypPredExpr h)) tgtAtoms)
+    let preOrder := preScores.qsort fun a b =>
+      a.2 > b.2 || (a.2 == b.2 && a.1 < b.1)
+    hyps := preOrder.filterMap fun p => uniq[p.1]?
     if hyps.isEmpty then
       withCtx do
         let nm ← Lean.Elab.Tactic.Grind.liftGrindM (normMemSym mem)
@@ -141,21 +208,33 @@ def solveTask (goal : MVarId) (using? : Option Expr := none) :
     let mut s0 ← get
     let b0 : Lean.Elab.Tactic.Grind.SavedState ← (saveState : GrindTacticM _)
     let mut errs : Array MessageData := #[]
-    let mut wins : Array (Expr × Lean.Elab.Tactic.Grind.SavedState × FrameState × Array Step) := #[]
+    let mut wins : Array (Expr × Lean.Elab.Tactic.Grind.SavedState × FrameState × Array Step ×
+      WinScore) := #[]
     for hyp in hyps do
       rollbackTo s0 b0
       s0 ← get
       let fvar := Expr.fvar hyp.fvarId
       try
-        let steps ← withTraceNode `framecalc.search (fun
+        let (steps, restAtoms, tgtImpsCount) ← withTraceNode `framecalc.search (fun
           | .ok _ => withCtx <| addMessageContext m!"from {fvar}: framed"
           | .error _ => withCtx <| addMessageContext m!"from {fvar}: failed") do
           startSearch goal hyp.pf hyp.ty hyp.isContains
-          runSearch
-        wins := wins.push (fvar, ← (saveState : GrindTacticM _), ← get, steps)
+          runSearchWithInfo
+        let st ← get
+        let unsolved ← st.pures.foldlM (init := 0) fun acc p => do
+          return if ← p.isAssigned then acc else acc + 1
+        let srcAtoms := splitSepAtoms (← instantiateMVars (hypPredExpr hyp))
+        let rewriteSteps := (if steps.size > 0 then steps.size - 1 else 0) + tgtImpsCount
+        let wScore : WinScore := {
+          negUnsolvedPures := -(unsolved : Int)
+          negOverAbsorbed := -(countOverAbsorbed restAtoms tgtAtoms : Int)
+          negRewriteSteps := -(rewriteSteps : Int)
+          exactAtomHits := (scoreAtomsAgainstTarget srcAtoms tgtAtoms : Int)
+        }
+        wins := wins.push (fvar, ← (saveState : GrindTacticM _), st, steps, wScore)
       catch e => errs := errs.push m!"from {fvar}:{indentD e.toMessageData}"
     match wins with
-    | #[(h, b, st, steps)] =>
+    | #[(h, b, st, steps, _)] =>
       (restoreState b : GrindTacticM Unit)
       set st
       return (h, steps)
@@ -164,6 +243,19 @@ def solveTask (goal : MVarId) (using? : Option Expr := none) :
       let errMsg := MessageData.joinSep errs.toList "\n"
       throwError "framecalc: no hypothesis frames{indentExpr goalTy}\n{errMsg}"
     | _ =>
+      let doRank := forceRank || FC.framecalc.rankHyps.get (← getOptions)
+      if doRank then
+        let scoredWins := wins.mapIdx fun i w => (i, w.2.2.2.2)
+        let sortedWins := scoredWins.qsort fun a b =>
+          WinScore.gt a.2 b.2 || (!WinScore.gt b.2 a.2 && a.1 < b.1)
+        if h : 1 < sortedWins.size then
+          let bestPair := sortedWins[0]
+          let secondPair := sortedWins[1]
+          if WinScore.gt bestPair.2 secondPair.2 then
+            if let some (bfvar, bstate, bst, bsteps, _) := wins[bestPair.1]? then
+              (restoreState bstate : GrindTacticM Unit)
+              set bst
+              return (bfvar, bsteps)
       rollbackTo s0 b0
       let winMsg := MessageData.joinSep (wins.toList.map (m!"{·.1}")) ", "
       throwError "framecalc: several hypotheses frame{indentExpr goalTy}\n\
@@ -204,6 +296,11 @@ def solvePredEq (g : MVarId) : GrindContextM Unit :=
       let (L, hl) ← sc.toCanon lhs
       let (R, hr) ← sc.toCanon rhs
       unless L.size == R.size do
+        if let some m ← matchExtraFrame? lhs rhs then
+          let pf ← pGet m.pf lhs
+          checkPf "predEq" pf ty
+          g.assign pf
+          return
         throwError "framecalc: {L.size} atoms on the left, {R.size} on the right"
       let mut used := Array.replicate L.size false
       let mut σ := #[]

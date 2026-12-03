@@ -139,7 +139,7 @@ def compileModuleRecAux (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     | .ok c, some (bf, sf) =>
       match compileModuleRecAux I lt raBytes recSigs extCallees exits nX fs hs with
       | .ok (cs, brest, srest) =>
-        .ok (c ++ cs, Nat.max bf brest, Nat.max sf srest)
+        .ok (I.postPair c ++ cs, Nat.max bf brest, Nat.max sf srest)
       | .error e => .error e
     | .error e, _ => .error s!"{f.name}: {e}"
     | _, none => .error s!"{f.name}: unknown callee or undeclared exit"

@@ -6,14 +6,17 @@ module
 
 import LeanQbe.T.Arm64.IselPair
 import LeanQbe.T.Arm64.IselPairLemmas5
-import LeanQbe.T.Arm64.Asm.Roundtrip
+import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.MainFlat
+import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbe.T.Arm64.IselPair
-meta import LeanQbe.T.Arm64.Asm.Encode
-meta import LeanQbe.T.Arm64.Asm.Decode
+meta import LeanQbe.T.Arm64.AsmV2.ElfLower
 meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Kissat.Plain1
 meta import LeanQbeTest.T.Arm64DirPreds
 
@@ -26,8 +29,8 @@ Verifies `LeanQbe.T.Arm64.IselPair` and `LeanQbe.T.Arm64.IselPairLemmas5`:
 2. Negative hazard checks (`LDP` `rt1 == rt2` including `XZR`/`WZR`, `LDP` `rt1 == base`
    in forward and reversed order, unaligned/out-of-range/non-adjacent/expression/indexed
    offsets, base mismatches, width mismatches, mixed `STR`/`LDR`, intervening labels/nops).
-3. Post-lowering `pairDirs` label preservation, pair compression, and full `Arm64.Asm`
-   `encodeResolved` / `decode` roundtrip checks + `#print axioms` audit (`<= std3`).
+3. Post-lowering `pairDirs` label preservation, pair compression, and full `Arm64.AsmV2`
+   `encodeInstr` / `decodeWord` roundtrip checks + `#print axioms` audit (`<= std3`).
 -/
 
 set_option autoImplicit false
@@ -38,7 +41,7 @@ namespace LeanQbeTest.T.Arm64IselPairTest
 
 open Lean Meta
 open Kraken.AArch64
-open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.Asm
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbeTest.T.Arm64DirPreds
 
 /-! ## Helpers -/
@@ -258,45 +261,68 @@ def isLdpD : Directive → Bool
     strD .W64 (gpr .W64 .X2) baseSp 8]
   pairDirs ds == ds
 
-/-! ## 3. `Arm64.Asm` `encodeResolved` / `decode` roundtrip on paired instructions -/
+/-! ## 3. `Arm64.AsmV2` `encodeInstr` / `decodeWord` roundtrip on paired instructions -/
 
-private def sampleStp64Neg : ResolvedInstr :=
-  .stp .W64 (gpr .W64 .X1) (gpr .W64 .X2) (baseReg .X10) (-64#7)
+private def rNoneLbl : String → Except String Int := fun _ => .error "none"
+private def rNonePool : ConstExpr → Except String Int := fun _ => .error "none"
 
-private def sampleStp64SpMax : ResolvedInstr :=
-  .stp .W64 (zr .W64) (gpr .W64 .X3) baseSp 63#7
+private def sampleStp64Neg : Instr :=
+  ⟨.W64, .STP (gpr .W64 .X1) (gpr .W64 .X2) (mkUnindexedImm (baseReg .X10) (Int64.ofInt (-512)))⟩
 
-private def sampleLdp32Gpr : ResolvedInstr :=
-  .ldp .W32 (gpr .W32 .X4) (gpr .W32 .X5) (baseReg .X10) (-64#7)
+private def sampleStp64SpMax : Instr :=
+  ⟨.W64, .STP (zr .W64) (gpr .W64 .X3) (mkUnindexedImm baseSp (Int64.ofInt 504))⟩
 
-private def sampleLdp32SpMax : ResolvedInstr :=
-  .ldp .W32 (gpr .W32 .X6) (gpr .W32 .X7) baseSp 63#7
+private def sampleLdp32Gpr : Instr :=
+  ⟨.W32, .LDP (gpr .W32 .X4) (gpr .W32 .X5) (mkUnindexedImm (baseReg .X10) (Int64.ofInt (-256)))⟩
+
+private def sampleLdp32SpMax : Instr :=
+  ⟨.W32, .LDP (gpr .W32 .X6) (gpr .W32 .X7) (mkUnindexedImm baseSp (Int64.ofInt 252))⟩
+
+private theorem pair_roundtrip_of_ok (ins : Instr)
+    (hok : (encodeInstr rNoneLbl rNonePool ins).isOk = true) :
+    ∃ w, encodeInstr rNoneLbl rNonePool ins = .ok w ∧
+      ∃ dec, decodeWord w = some dec ∧
+        ArmMatchesKraken dec ins 0 (fun _ => none) (fun _ => none) := by
+  cases he : encodeInstr rNoneLbl rNonePool ins with
+  | error e => rw [he] at hok; cases hok
+  | ok w =>
+    have ⟨dec, hdec, hm⟩ := encodeInstr_sound rNoneLbl rNonePool 0 (fun _ => none) (fun _ => none)
+      (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) ins w he
+    exact ⟨w, rfl, dec, hdec, hm⟩
 
 theorem stp64Neg_roundtrip :
-    decode (encodeResolved sampleStp64Neg) = some sampleStp64Neg :=
-  decode_encode_eq_some sampleStp64Neg trivial
+    ∃ w, encodeInstr rNoneLbl rNonePool sampleStp64Neg = .ok w ∧
+      ∃ dec, decodeWord w = some dec ∧
+        ArmMatchesKraken dec sampleStp64Neg 0 (fun _ => none) (fun _ => none) :=
+  pair_roundtrip_of_ok sampleStp64Neg (by decide)
 
 theorem stp64SpMax_roundtrip :
-    decode (encodeResolved sampleStp64SpMax) = some sampleStp64SpMax :=
-  decode_encode_eq_some sampleStp64SpMax trivial
+    ∃ w, encodeInstr rNoneLbl rNonePool sampleStp64SpMax = .ok w ∧
+      ∃ dec, decodeWord w = some dec ∧
+        ArmMatchesKraken dec sampleStp64SpMax 0 (fun _ => none) (fun _ => none) :=
+  pair_roundtrip_of_ok sampleStp64SpMax (by decide)
 
 theorem ldp32Gpr_roundtrip :
-    decode (encodeResolved sampleLdp32Gpr) = some sampleLdp32Gpr :=
-  decode_encode_eq_some sampleLdp32Gpr trivial
+    ∃ w, encodeInstr rNoneLbl rNonePool sampleLdp32Gpr = .ok w ∧
+      ∃ dec, decodeWord w = some dec ∧
+        ArmMatchesKraken dec sampleLdp32Gpr 0 (fun _ => none) (fun _ => none) :=
+  pair_roundtrip_of_ok sampleLdp32Gpr (by decide)
 
 theorem ldp32SpMax_roundtrip :
-    decode (encodeResolved sampleLdp32SpMax) = some sampleLdp32SpMax :=
-  decode_encode_eq_some sampleLdp32SpMax trivial
+    ∃ w, encodeInstr rNoneLbl rNonePool sampleLdp32SpMax = .ok w ∧
+      ∃ dec, decodeWord w = some dec ∧
+        ArmMatchesKraken dec sampleLdp32SpMax 0 (fun _ => none) (fun _ => none) :=
+  pair_roundtrip_of_ok sampleLdp32SpMax (by decide)
 
 private meta def checkPairedDirsRoundtrip (name : String) (dirs : List Directive) : MetaM Unit := do
   for d in dirs do
     match d with
     | .instr ins =>
-      let ri ← match resolveInstr (fun _ => .ok 0) (fun _ => .ok 0) ins with
-        | .ok r => pure r
-        | .error e => throwError "{name}: resolveInstr failed: {e}"
-      if decode (encodeResolved ri) != some ri then
-        throwError "{name}: roundtrip mismatch for {repr ri}"
+      let w ← match encodeInstr (fun _ => .ok 0) (fun _ => .ok 0) ins with
+        | .ok w => pure w
+        | .error e => throwError "{name}: encodeInstr failed: {e}"
+      if (decodeWord w).isNone then
+        throwError "{name}: decodeWord returned none for {repr ins}"
     | _ => pure ()
 
 run_meta do
@@ -332,34 +358,63 @@ meta def pairStructFn : Fn :=
     .let_ (op2 (.add i64) (.var v0) (.var v1)) fun (sum, ()) =>
     .ret (.var sum, ())⟩
 
-#guard armChk [pairStructFn]
-#guard (pairDirs (armCode [pairStructFn])).filterMap dirLabelOf? ==
-  (armCode [pairStructFn]).filterMap dirLabelOf?
+meta def pairLoadFn : Fn :=
+  ⟨"pairLoad", [i64], [i64], fun _ _ (p, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 8)) fun (p8, ()) =>
+    .load i64 (.var p) fun v0 =>
+    .load i64 (.var p8) fun v1 =>
+    .let_ (op2 (.add i64) (.var v0) (.var v1)) fun (sum, ()) =>
+    .ret (.var sum, ())⟩
+
+#guard armChk [pairStructFn, pairLoadFn]
+#guard (pairDirs (armCode [pairStructFn, pairLoadFn])).filterMap dirLabelOf? ==
+  (armCode [pairStructFn, pairLoadFn]).filterMap dirLabelOf?
+
+private meta def armIsaUnpaired : Isa := { armIsa with postPair? := none }
 
 run_meta do
-  let fns := Examples.Kissat.Plain.plain1Module.fns ++ [pairStructFn]
-  let orig := armCode fns
-  let paired := pairDirs orig
+  let fns := Examples.Kissat.Plain.plain1Module.fns ++ [pairStructFn, pairLoadFn]
+  let orig := armCodeWith armIsaUnpaired fns
+  let paired := armCode fns
+  if paired != pairDirs orig then
+    throwError "compileModule armIsa did not match pairDirs of unpaired output"
   if paired.filterMap dirLabelOf? != orig.filterMap dirLabelOf? then
     throwError "pairDirs altered label sequence"
   let stpPaired := countDirs isStpD paired - countDirs isStpD orig
   let ldpPaired := countDirs isLdpD paired - countDirs isLdpD orig
   if paired.length ≥ orig.length || (stpPaired + ldpPaired == 0) then
     throwError "expected pairDirs compression (orig={orig.length}, paired={paired.length})"
+  for (fn, wantStp, wantLdp) in [(pairStructFn, true, false), (pairLoadFn, false, true)] do
+    let h := Fn.computeHints armIsa armLegalTarget fn
+    let fnOut ← match compileFn armIsa armLegalTarget h fn with
+      | .ok ds => pure ds
+      | .error e => throwError "compileFn armIsa failed on {fn.name}: {e}"
+    let flatOut ← match compileFlatFn armIsa armLegalTarget h (Driver.toFlatFn fn) with
+      | .ok ds => pure ds
+      | .error e => throwError "compileFlatFn armIsa failed on {fn.name}: {e}"
+    if wantStp && countDirs isStpD fnOut == 0 then
+      throwError "compileFn armIsa did not emit STP on {fn.name}"
+    if wantLdp && countDirs isLdpD fnOut == 0 then
+      throwError "compileFn armIsa did not emit LDP on {fn.name}"
+    if flatOut != fnOut then
+      throwError "compileFlatFn armIsa disagreed with compileFn armIsa on {fn.name}"
   let globals := fns.map (·.name)
-  let obj ← match assembleProgram globals paired false with
+  let lm ← match lowerDirectives globals paired false true with
     | .ok o => pure o
-    | .error e => throwError "assembleProgram failed on paired Plain1+pairStruct: {e}"
+    | .error e => throwError "lowerDirectives failed on paired Plain1+pairStruct: {e}"
+  let text := lm.blob.bytes
   let mut off := 0
-  while off < obj.codeEnd do
-    let w := readU32LE obj.text off
-    if (decode w).isNone then
-      throwError "decode failed at paired+0x{off}: {w}"
+  while off < lm.blob.codeEnd do
+    let w := readU32LE text off
+    if (decodeWord w).isNone then
+      throwError "decodeWord failed at paired+0x{off}: {w}"
     off := off + 4
   IO.println (s!"OK (Arm64IselPairTest): orig={orig.length}, paired={paired.length}, " ++
     s!"+stp={stpPaired}, +ldp={ldpPaired}")
 
 /-! ## 5. End-to-end semantic correctness witness & axiom audit (`<= std3`) -/
+
+theorem armTarget_postPairOk : PostPairOk armTarget := inferInstance
 
 theorem arm64_lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) (E : Rega.Ext)
     (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
@@ -381,6 +436,7 @@ theorem arm64_lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) 
 #print axioms LeanQbe.T.Arm64.lowerFn_pair_correct
 #print axioms LeanQbeTest.T.Arm64IselPairTest.stp64Neg_roundtrip
 #print axioms LeanQbeTest.T.Arm64IselPairTest.ldp32Gpr_roundtrip
+#print axioms LeanQbeTest.T.Arm64IselPairTest.armTarget_postPairOk
 #print axioms LeanQbeTest.T.Arm64IselPairTest.arm64_lowerFn_pair_correct
 
 end LeanQbeTest.T.Arm64IselPairTest

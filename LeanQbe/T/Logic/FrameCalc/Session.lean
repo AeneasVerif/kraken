@@ -81,6 +81,24 @@ register_option framecalc.canonAddr : Bool := {
     "framecalc: use canonical Sym.Arith address focusing, ring certs, and wnf normalization"
 }
 
+register_option framecalc.normIdx : Bool := {
+  defValue := false
+  descr :=
+    "framecalc: normalize new non-spatial u64/shift index hypotheses in C0Stepper"
+}
+
+register_option framecalc.foldPk : Bool := {
+  defValue := false
+  descr :=
+    "framecalc: fold post-store pk chains into targets and pure postconditions at fsteps exit"
+}
+
+register_option framecalc.rankHyps : Bool := {
+  defValue := false
+  descr :=
+    "framecalc: pick strictly dominant spatial hypothesis by similarity on multi-hyp matches"
+}
+
 /-! ## Address Indexing, Relevance Components and Telemetry -/
 
 /-- Caller category for `solverProve?` telemetry. -/
@@ -324,6 +342,14 @@ initialize addrRingEqHookRef : IO.Ref (Expr → Expr → Bool → GrindContextM 
 
 initialize addrMayAlignEGraphHookRef : IO.Ref (Expr → Expr → GrindContextM Bool) ←
   IO.mkRef fun _ _ => pure false
+
+initialize listSetChainEqHookRef :
+    IO.Ref (Expr → Expr → Expr → (Expr → Expr → GrindContextM (Option Expr)) →
+      GrindContextM (Option Expr)) ←
+  IO.mkRef fun _ _ _ _ => pure none
+
+initialize dischargeEqHookRef : IO.Ref (Expr → Expr → GrindContextM (Option Expr)) ←
+  IO.mkRef fun _ _ => pure none
 
 def recordAddrStat (f : AddrStats → AddrStats) : GrindContextM Unit := do
   modify fun s => { s with addrStats := f s.addrStats }
@@ -822,7 +848,7 @@ def isRecordStruct (env : Environment) (sName : Name) : Bool :=
 /-- View a kernel projection `.proj sName idx t` or projection-function application
 `S.f p... t` on a non-dependent record struct (`isRecordStruct`). Returns
 `(sName, projIdx, target, mkProj)`. -/
-private def recordProjView? (env : Environment) (e : Expr) :
+def recordProjView? (env : Environment) (e : Expr) :
     Option (Name × Nat × Expr × (Expr → Expr)) :=
   match e with
   | .proj sName idx t =>
@@ -964,22 +990,37 @@ private def reduceRecordProjStep? (sName : Name) (projIdx : Nat) (mkProj : Expr 
 `eqPf : e = val'` is a chain of O(depth) depth-1 kernel proofs that abstract setter arguments,
 never invoking `isDefEq` on sibling field values (such as `h + 768#64` or `1#64 <<< 28`). Only
 reduces projections on record structs (`isRecordStruct`), never `BitVec`/`Fin`/`Subtype`. -/
-partial def reduceRecordProjChainProof? (e : Expr) (fuel : Nat := 512) :
+partial def reduceRecordProjChainProof? (e : Expr) (fuel : Nat := 512)
+    (unfoldLets : Bool := false) (unfoldAfterStep : Bool := false) :
     MetaM (Option (Expr × Expr)) := do
   if fuel == 0 then return none
   let env ← getEnv
   let some (sName, projIdx, target, mkProj) := recordProjView? env e | return none
-  let (t, hTarget?) ← match ← reduceRecordProjChainProof? target (fuel - 1) with
+  let (t, hTarget?) ←
+    match ← reduceRecordProjChainProof? target (fuel - 1) unfoldLets unfoldAfterStep with
     | some (t', ht) => pure (t', some (← mkProjCongr mkProj target t' ht))
     | none => pure (target, none)
-  if t.isFVar || t.isMVar then
+  if t.isMVar then
     return hTarget?.map fun h => (mkProj t, h)
-  match ← reduceRecordProjStep? sName projIdx mkProj t with
-  | some (val1, hStep) =>
+  let tStep ← if unfoldLets && t.isFVar then
+      let mut cur := t
+      for _ in [:8] do
+        let .fvar id := cur | break
+        let some val ← id.getValue? | break
+        cur := val
+      pure cur
+    else pure t
+  if tStep.isFVar || tStep.isMVar then
+    return hTarget?.map fun h => (mkProj t, h)
+  match ← reduceRecordProjStep? sName projIdx mkProj tStep with
+  | some (val1, hStep0) =>
+    let hStep ← if tStep == t then pure hStep0
+      else mkExpectedTypeHint hStep0 (← mkEq (mkProj t) val1)
     let h1 ← match hTarget? with
       | some ht => mkEqTrans ht hStep
       | none => pure hStep
-    match ← reduceRecordProjChainProof? val1 (fuel - 1) with
+    let unfNext := unfoldLets || unfoldAfterStep
+    match ← reduceRecordProjChainProof? val1 (fuel - 1) unfNext unfoldAfterStep with
     | some (val2, h2) => return some (val2, ← mkEqTrans h1 h2)
     | none => return some (val1, h1)
   | none =>
@@ -1006,10 +1047,427 @@ private def reduceRecordProjOrDecodeProof? (e : Expr) : MetaM (Option (Expr × E
                 let kLit := bs.getArg! 0
                 let hDec := mkApp4 (mkConst ``BitVec.ofInt_ofBytes_toBytes)
                   wLit kLit (← mkEqRefl wLit) x
-                match ← reduceRecordProjChainProof? x with
+                match ← reduceRecordProjChainProof? x (unfoldLets := true) with
                 | some (x', hx) => return some (x', ← mkEqTrans hDec hx)
                 | none => return some (x, hDec)
-  reduceRecordProjChainProof? e
+  reduceRecordProjChainProof? e (unfoldLets := true)
+
+/-! ## Record View Preservation (`R2`) & View-Equality Congruence -/
+
+private def isRecordViewFn? (env : Environment) (fnName : Name) : MetaM Bool := do
+  unless ← isReducible fnName do return false
+  let some (.defnInfo di) := env.find? fnName | return false
+  let .lam _ dom body _ := di.value | return false
+  let some sName := dom.getAppFn.constName? | return false
+  unless isRecordStruct env sName do return false
+  let some (.ctorInfo ci) := body.getAppFn.constName?.bind env.find? | return false
+  return isRecordStruct env ci.induct
+
+private def isCtorVal (env : Environment) (e : Expr) : Bool :=
+  match e.getAppFn with
+  | .const nm _ => match env.find? nm with | some (.ctorInfo _) => true | _ => false
+  | _ => false
+
+private partial def findUpdateBase? (env : Environment) (sName : Name) (t : Expr)
+    (letFuel : Nat := 8) : MetaM (Option (Expr × Expr)) := do
+  if let .letE _ _ val body _ := t then
+    if letFuel == 0 then return none
+    return ← findUpdateBase? env sName (body.instantiate1 val) (letFuel - 1)
+  if t.isFVar then
+    if letFuel == 0 then return none
+    let some val ← t.fvarId!.getValue? | return none
+    return ← findUpdateBase? env sName val (letFuel - 1)
+  let fn := t.getAppFn
+  let .const fnName _ := fn | return none
+  let args := t.getAppArgs
+  if let some (.ctorInfo ci) := env.find? fnName then
+    if ci.induct == sName && args.size == ci.numParams + ci.numFields then
+      for j in [:ci.numFields] do
+        if let some (pS, pIdx, base, _) := recordProjView? env args[ci.numParams + j]! then
+          if pS == sName && pIdx == j then
+            return some (t, base)
+    return none
+  for arg in args do
+    let argTy ← whnfR (← inferType arg)
+    if argTy.getAppFn.constName? == some sName then
+      return some (t, arg)
+  return none
+
+private def unfoldToRecordCtor? (env : Environment) (sName : Name) (cur0 : Expr)
+    (steps : Nat := 8) : MetaM (Option (Array Expr × ConstructorVal)) := do
+  let mut cur := cur0
+  for _ in [:steps] do
+    if let .const cName _ := cur.getAppFn then
+      if let some (.ctorInfo ci) := env.find? cName then
+        let cArgs := cur.getAppArgs
+        if ci.induct == sName && cArgs.size == ci.numParams + ci.numFields then
+          return some (cArgs, ci)
+        return none
+    match ← withDefault (unfoldDefinition? cur) with
+    | some cur' => cur := cur'.headBeta
+    | none => return none
+  return none
+
+private def checkViewPreserved? (viewAppFn : Expr) (sName : Name)
+    (origT tUnfolded base : Expr) : MetaM (Option (Expr × Expr)) := do
+  let env ← getEnv
+  let sTy ← inferType base
+  let fn := tUnfolded.getAppFn
+  let args := tUnfolded.getAppArgs
+  withLocalDeclD `sVar sTy fun sVar => do
+    let rec abstractSetterArgs (i : Nat) (fnTy : Expr) (mixed absVars absArgs : Array Expr) :
+        MetaM (Option (Expr × Expr)) := do
+      if h : i < args.size then
+        let .forallE n dom body _ ← whnfR fnTy | return none
+        let arg := args[i]
+        if arg == base then
+          abstractSetterArgs (i + 1) (body.instantiate1 sVar) (mixed.push sVar) absVars absArgs
+        else if let some (pS, _, pBase, mkP) := recordProjView? env arg then
+          if pS == sName && pBase == base then
+            let argAbs := mkP sVar
+            abstractSetterArgs (i + 1) (body.instantiate1 argAbs)
+              (mixed.push argAbs) absVars absArgs
+          else if !body.hasLooseBVar 0 && !(← isType arg) && !(← isProof arg) &&
+              !isCtorVal env arg then
+            withLocalDeclD n dom fun v =>
+              abstractSetterArgs (i + 1) body (mixed.push v) (absVars.push v) (absArgs.push arg)
+          else
+            abstractSetterArgs (i + 1) (body.instantiate1 arg) (mixed.push arg) absVars absArgs
+        else if !body.hasLooseBVar 0 && !(← isType arg) && !(← isProof arg) &&
+            !isCtorVal env arg then
+          withLocalDeclD n dom fun v =>
+            abstractSetterArgs (i + 1) body (mixed.push v) (absVars.push v) (absArgs.push arg)
+        else
+          abstractSetterArgs (i + 1) (body.instantiate1 arg) (mixed.push arg) absVars absArgs
+      else
+        let tAbs := mkAppN fn mixed
+        let some _ ← unfoldToRecordCtor? env sName tAbs | return none
+        let lhsAbs := mkApp viewAppFn tAbs
+        let rhsAbs := mkApp viewAppFn sVar
+        let some lhsUnf ← withDefault (unfoldDefinition? lhsAbs) | return none
+        let some rhsUnf ← withDefault (unfoldDefinition? rhsAbs) | return none
+        let lhsUnf := lhsUnf.headBeta
+        let rhsUnf := rhsUnf.headBeta
+        let lFn := lhsUnf.getAppFn
+        let rFn := rhsUnf.getAppFn
+        unless lFn == rFn do return none
+        let lArgs := lhsUnf.getAppArgs
+        let rArgs := rhsUnf.getAppArgs
+        unless lArgs.size == rArgs.size do return none
+        for j in [:lArgs.size] do
+          let la := lArgs[j]!
+          let ra := rArgs[j]!
+          if la == ra then continue
+          let la' := match ← reduceRecordProjChainProof? la (unfoldLets := true) with
+            | some (x, _) => x | none => la
+          let ra' := match ← reduceRecordProjChainProof? ra (unfoldLets := true) with
+            | some (x, _) => x | none => ra
+          unless sameRecordProj env la' ra' do return none
+        let stepEq ← mkEq lhsAbs rhsAbs
+        let stepTy ← mkForallFVars absVars stepEq
+        let stepPf ← mkLambdaFVars absVars (← mkEqRefl rhsAbs)
+        let pf0 := mkApp (mkLambda `step .default stepTy (mkAppN (mkBVar 0) absArgs)) stepPf
+        let res := mkApp viewAppFn base
+        let pf ← if origT == tUnfolded then pure pf0
+          else mkExpectedTypeHint pf0 (← mkEq (mkApp viewAppFn origT) res)
+        return some (res, pf)
+    abstractSetterArgs 0 (← inferType fn) #[] #[sVar] #[base]
+
+/-- Reduce a chain of view-preserving record updates inside `π t`:
+`π ((h.set_f v1).set_g v2) ↦ π h`. -/
+private partial def reduceDirectViewChain? (e : Expr) (fuel : Nat := 16) :
+    MetaM (Option (Expr × Expr)) := do
+  if fuel == 0 || !e.isApp then return none
+  let env ← getEnv
+  let some fnName := e.getAppFn.constName? | return none
+  unless ← isRecordViewFn? env fnName do return none
+  let t := e.appArg!
+  let tTy ← whnfR (← inferType t)
+  let some sName := tTy.getAppFn.constName? | return none
+  unless isRecordStruct env sName do return none
+  let some (tUnf, base) ← findUpdateBase? env sName t | return none
+  let some (res, pf1) ← checkViewPreserved? e.appFn! sName t tUnf base | return none
+  match ← reduceDirectViewChain? res (fuel - 1) with
+  | some (res2, pf2) => return some (res2, ← mkEqTrans pf1 pf2)
+  | none => return some (res, pf1)
+
+private partial def recordProjPath? (env : Environment) (e : Expr) :
+    Option (Name × List (Name × Nat) × Expr × (Expr → Expr)) :=
+  match recordProjView? env e with
+  | none => none
+  | some (sName, idx, t, mkOuter) =>
+    match recordProjPath? env t with
+    | some (rootS, path, base, mkInner) =>
+      some (rootS, path ++ [(sName, idx)], base, fun x => mkOuter (mkInner x))
+    | none =>
+      some (sName, [(sName, idx)], t, mkOuter)
+
+private structure ViewEdge where
+  viewFn  : Name
+  viewApp : Expr
+  lhs     : Expr
+  rhs     : Expr
+  pf      : Expr
+
+private inductive ProjStepProof where
+  | direct (pf : Expr)
+  | ctorField (vTy : Expr) (vStruct : Name) (vIdx : Nat) (eqPf : Expr)
+  | viewField (viewApp : Expr) (vStruct : Name) (vIdx : Nat) (eqPf : Expr)
+
+private structure DirectProjEdge where
+  path : List (Name × Nat)
+  lhs  : Expr
+  rhs  : Expr
+  hl?  : Option Expr := none
+  hr?  : Option Expr := none
+  step : ProjStepProof
+
+private def unfoldEqAlias? (e : Expr) : MetaM Expr := do
+  if e.isAppOfArity ``Eq 3 then return e
+  let some fnName := e.getAppFn.constName? | return e
+  if (← getEnv).find? fnName |>.any (·.hasValue) then
+    if let some unf ← withDefault (unfoldDefinition? e) then
+      let unf := unf.headBeta
+      if unf.isAppOfArity ``Eq 3 then return unf
+  return e
+
+private def mkProjEdgeEqPf (sTy : Expr) (mkPath : Expr → Expr) (e : DirectProjEdge)
+    (rev : Bool) : MetaM Expr := do
+  let midPf ← match e.step with
+    | .direct pf => pure pf
+    | .ctorField vTy vStruct vIdx eqPf =>
+      let projLam := Expr.lam `v vTy (Expr.proj vStruct vIdx (.bvar 0)) .default
+      mkCongrArg projLam eqPf
+    | .viewField viewApp vStruct vIdx eqPf =>
+      withLocalDeclD `x1 sTy fun x1 =>
+        withLocalDeclD `x2 sTy fun x2 => do
+          let vTy ← inferType (mkApp viewApp x1)
+          let vEqTy ← mkEq (mkApp viewApp x1) (mkApp viewApp x2)
+          withLocalDeclD `hv vEqTy fun hv => do
+            let projLam := Expr.lam `v vTy (Expr.proj vStruct vIdx (.bvar 0)) .default
+            let bodyPf ← mkCongrArg projLam hv
+            let bodyEq ← mkEq (mkPath x1) (mkPath x2)
+            let bodyPf' ← mkExpectedTypeHint bodyPf bodyEq
+            let lam ← mkLambdaFVars #[x1, x2, hv] bodyPf'
+            return mkApp3 lam e.lhs e.rhs eqPf
+  let fwdPf ← pGet (← pTrans (← pSymm e.hl?) (← pTrans (some midPf) e.hr?)) (mkPath e.lhs)
+  let fwdPf ← mkExpectedTypeHint fwdPf (← mkEq (mkPath e.lhs) (mkPath e.rhs))
+  if rev then mkEqSymm fwdPf else pure fwdPf
+
+/-- Collect view-equality edges `π lhs = π rhs` and unified projection-equality edges
+(from direct field equations, `CfgEq`/`ViewEq` aliases, unfolded view-constructor equations,
+and `Prop`-structure frame hypotheses) for `outerStruct`. -/
+private partial def collectViewEdges (outerStruct : Name) :
+    GrindContextM (Array ViewEdge × Array DirectProjEdge) := withCtx do
+  let env ← getEnv
+  let lctx ← getLCtx
+  let addReducedProjPair (lRaw rRaw : Expr) (step : ProjStepProof)
+      (pEdges : Array DirectProjEdge) : MetaM (Array DirectProjEdge) := do
+    let (lp, hlp?) ← match ← reduceRecordProjChainProof? lRaw (unfoldLets := true) with
+      | some (x, h) => pure (x, some h) | none => pure (lRaw, none)
+    let (rp, hrp?) ← match ← reduceRecordProjChainProof? rRaw (unfoldLets := true) with
+      | some (x, h) => pure (x, some h) | none => pure (rRaw, none)
+    if let (some (sA, pathA, baseA, _), some (sB, pathB, baseB, _)) :=
+        (recordProjPath? env lp, recordProjPath? env rp) then
+      if sA == outerStruct && sB == outerStruct && pathA == pathB && baseA != baseB then
+        return pEdges.push
+          { path := pathA, lhs := baseA, rhs := baseB, hl? := hlp?, hr? := hrp?, step }
+    return pEdges
+  let pushEq (ty proof : Expr) (edges : Array ViewEdge × Array DirectProjEdge) :
+      MetaM (Array ViewEdge × Array DirectProjEdge) := do
+    let tyW ← unfoldEqAlias? ty
+    let some (eqTy, l0, r0) := tyW.eq? | return edges
+    let mut (vEdges, pEdges) := edges
+    let (lv, hlv?) ← match ← reduceDirectViewChain? l0 with
+      | some (x, h) => pure (x, some h) | none => pure (l0, none)
+    let (rv, hrv?) ← match ← reduceDirectViewChain? r0 with
+      | some (x, h) => pure (x, some h) | none => pure (r0, none)
+    if lv.isApp && rv.isApp && lv.appFn! == rv.appFn! then
+      if let some vn := lv.getAppFn.constName? then
+        if ← isRecordViewFn? env vn then
+          let sTy ← whnfR (← inferType lv.appArg!)
+          if sTy.getAppFn.constName? == some outerStruct then
+            let pf ← pGet (← pTrans (← pSymm hlv?) (← pTrans (some proof) hrv?)) lv
+            let lhsB := lv.appArg!
+            let rhsB := rv.appArg!
+            vEdges := vEdges.push
+              { viewFn := vn, viewApp := lv.appFn!, lhs := lhsB, rhs := rhsB, pf }
+            if lhsB != rhsB then
+              if let some unf ← withDefault (unfoldDefinition? lv) then
+                let unf := unf.headBeta
+                if let some (.ctorInfo ci) := unf.getAppFn.constName?.bind env.find? then
+                  let args := unf.getAppArgs
+                  for j in [:ci.numFields] do
+                    let fj := args[ci.numParams + j]!
+                    if let some (pS, pathF, _, _) := recordProjPath? env fj then
+                      if pS == outerStruct then
+                        pEdges := pEdges.push {
+                          path := pathF, lhs := lhsB, rhs := rhsB,
+                          step := .viewField lv.appFn! ci.induct j pf }
+            return (vEdges, pEdges)
+    if let some (.ctorInfo ci) := l0.getAppFn.constName?.bind env.find? then
+      if isStructure env ci.induct && !isClass env ci.induct &&
+          r0.isAppOfArity ci.name (ci.numParams + ci.numFields) &&
+          l0.getAppNumArgs == ci.numParams + ci.numFields then
+        let lArgs := l0.getAppArgs
+        let rArgs := r0.getAppArgs
+        for j in [:ci.numFields] do
+          pEdges ← addReducedProjPair lArgs[ci.numParams + j]! rArgs[ci.numParams + j]!
+            (.ctorField eqTy ci.induct j proof) pEdges
+        return (vEdges, pEdges)
+    pEdges ← addReducedProjPair l0 r0 (.direct proof) pEdges
+    return (vEdges, pEdges)
+  let rec collectHyp (ty proof : Expr) (depth : Nat)
+      (edges : Array ViewEdge × Array DirectProjEdge) :
+      MetaM (Array ViewEdge × Array DirectProjEdge) := do
+    if ty.isAppOfArity ``Eq 3 then
+      return ← pushEq ty proof edges
+    if depth > 0 then
+      if let .const sName _ := ty.getAppFn then
+        if isStructure env sName && !isClass env sName then
+          let ctor := getStructureCtor env sName
+          if ctor.numFields ≤ 16 && (ty.getAppArgs.any (·.isFVar)) then
+            let mut acc := edges
+            for j in [:ctor.numFields] do
+              let projPf := Expr.proj sName j proof
+              let projTy ← instantiateMVars (← inferType projPf)
+              if ← isProp projTy then
+                acc ← collectHyp projTy projPf (depth - 1) acc
+            return acc
+    pushEq ty proof edges
+  let mut edges : Array ViewEdge × Array DirectProjEdge := (#[], #[])
+  for d in lctx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasExprMVar then continue
+    if mentionsMemOrWp ty then continue
+    unless ← isProp ty do continue
+    edges ← collectHyp ty d.toExpr 2 edges
+  return edges
+
+/-- Find a proof of `π baseA = π baseB` by BFS over collected view-equality edges. -/
+private def findViewEqBfs? (viewFn : Name) (edges : Array ViewEdge) (baseA baseB : Expr) :
+    MetaM (Option Expr) := do
+  if baseA == baseB then return none
+  let mut visited : Array Expr := #[baseA]
+  let mut queue : Array (Expr × Option Expr) := #[(baseA, none)]
+  let mut head := 0
+  while head < queue.size do
+    let (cur, pf?) := queue[head]!
+    head := head + 1
+    for e in edges do
+      if e.viewFn != viewFn then continue
+      if e.lhs == cur then
+        let stepPf ← pGet (← pTrans pf? (some e.pf)) (mkApp e.viewApp baseA)
+        if e.rhs == baseB then return some stepPf
+        unless visited.contains e.rhs do
+          visited := visited.push e.rhs
+          queue := queue.push (e.rhs, some stepPf)
+      else if e.rhs == cur then
+        let sym ← mkEqSymm e.pf
+        let stepPf ← pGet (← pTrans pf? (some sym)) (mkApp e.viewApp baseA)
+        if e.lhs == baseB then return some stepPf
+        unless visited.contains e.lhs do
+          visited := visited.push e.lhs
+          queue := queue.push (e.lhs, some stepPf)
+  return none
+
+/-- Find a proof of `mkPath baseA = mkPath baseB` by BFS over unified projection edges, building
+proofs lazily only along the winning path. -/
+private def findProjEqBfs? (sTy : Expr) (path : List (Name × Nat)) (mkPath : Expr → Expr)
+    (edges : Array DirectProjEdge) (baseA baseB : Expr) : MetaM (Option Expr) := do
+  if baseA == baseB then return none
+  let mut visited : Array Expr := #[baseA]
+  let mut queue : Array (Expr × Array (DirectProjEdge × Bool)) := #[(baseA, #[])]
+  let mut head := 0
+  let mut winChain? : Option (Array (DirectProjEdge × Bool)) := none
+  while head < queue.size && winChain?.isNone do
+    let (cur, chain) := queue[head]!
+    head := head + 1
+    for e in edges do
+      if e.path != path then continue
+      if e.lhs == cur then
+        let nextChain := chain.push (e, false)
+        if e.rhs == baseB then winChain? := some nextChain; break
+        unless visited.contains e.rhs do
+          visited := visited.push e.rhs
+          queue := queue.push (e.rhs, nextChain)
+      else if e.rhs == cur then
+        let nextChain := chain.push (e, true)
+        if e.lhs == baseB then winChain? := some nextChain; break
+        unless visited.contains e.lhs do
+          visited := visited.push e.lhs
+          queue := queue.push (e.lhs, nextChain)
+  let some winChain := winChain? | return none
+  let mut pf? : Option Expr := none
+  for (e, rev) in winChain do
+    let stepPf ← mkProjEdgeEqPf sTy mkPath e rev
+    pf? ← pTrans pf? (some stepPf)
+  return some (← pGet pf? (mkPath baseA))
+
+/-- Prove `π a = π b` when `π` is a record view and `a`, `b` are connected by local view
+equalities or view-preserving record updates. -/
+private def proveViewAppEq? (a b : Expr) : GrindContextM (Option Expr) := withCtx do
+  let env ← getEnv
+  let (a', ha?) ← match ← reduceDirectViewChain? a with
+    | some (x, h) => pure (x, some h) | none => pure (a, none)
+  let (b', hb?) ← match ← reduceDirectViewChain? b with
+    | some (x, h) => pure (x, some h) | none => pure (b, none)
+  if a' == b' then
+    return some (← pGet (← pTrans ha? (← pSymm hb?)) a)
+  unless a'.isApp && b'.isApp && a'.appFn! == b'.appFn! do return none
+  let some vn := a'.getAppFn.constName? | return none
+  unless ← isRecordViewFn? env vn do return none
+  let sTy ← whnfR (← inferType a'.appArg!)
+  let some sName := sTy.getAppFn.constName? | return none
+  let (edges, _) ← collectViewEdges sName
+  let some hView ← findViewEqBfs? vn edges a'.appArg! b'.appArg! | return none
+  return some (← pGet (← pTrans ha? (← pTrans (some hView) (← pSymm hb?))) a)
+
+/-- Prove `a = b` when `a` and `b` project the same path from two `outerStruct` values connected
+by a local view equality (`h.CfgEq h'` or unfolded `CfgEq`) or direct projection equality
+(`RestoreBumpHdrFrame`) in O(1). -/
+private def proveProjViaViewEq? (a b : Expr) : GrindContextM (Option Expr) := withCtx do
+  let env ← getEnv
+  let some (sA, pathA, baseA, mkPath) := recordProjPath? env a | return none
+  let some (sB, pathB, baseB, _) := recordProjPath? env b | return none
+  unless sA == sB && pathA == pathB && baseA != baseB do return none
+  let (edges, projEdges) ← collectViewEdges sA
+  let sTy ← inferType baseA
+  if !projEdges.isEmpty then
+    if let some pf ← findProjEqBfs? sTy pathA mkPath projEdges baseA baseB then
+      return some (← mkExpectedTypeHint pf (← mkEq a b))
+  if edges.isEmpty then return none
+  let mut seenViews : Array Name := #[]
+  for e in edges do
+    if seenViews.contains e.viewFn then continue
+    seenViews := seenViews.push e.viewFn
+    let fieldIdx? ← withLocalDeclD `x sTy fun x => do
+      let some unf ← withDefault (unfoldDefinition? (mkApp e.viewApp x)) | return none
+      let unf := unf.headBeta
+      let some (.ctorInfo ci) := unf.getAppFn.constName?.bind env.find? | return none
+      let args := unf.getAppArgs
+      let targetP := mkPath x
+      for j in [:ci.numFields] do
+        let fj := args[ci.numParams + j]!
+        if sameRecordProj env fj targetP then
+          return some (ci.induct, j)
+      return none
+    let some (vStruct, vIdx) := fieldIdx? | continue
+    let some hView ← findViewEqBfs? e.viewFn edges baseA baseB | continue
+    let pf ← withLocalDeclD `x1 sTy fun x1 =>
+      withLocalDeclD `x2 sTy fun x2 => do
+        let vTy ← inferType (mkApp e.viewApp x1)
+        let vEqTy ← mkEq (mkApp e.viewApp x1) (mkApp e.viewApp x2)
+        withLocalDeclD `hv vEqTy fun hv => do
+          let projLam := Expr.lam `v vTy (Expr.proj vStruct vIdx (.bvar 0)) .default
+          let bodyPf ← mkCongrArg projLam hv
+          let bodyEq ← mkEq (mkPath x1) (mkPath x2)
+          let bodyPf' ← mkExpectedTypeHint bodyPf bodyEq
+          let lam ← mkLambdaFVars #[x1, x2, hv] bodyPf'
+          return mkApp3 lam baseA baseB hView
+    return some (← mkExpectedTypeHint pf (← mkEq a b))
+  return none
 
 /-- Bounded Grind config for address-equality and offset-bound queries (no E-matching or splits). -/
 def addrGrindConfig (base : Lean.Grind.Config := {}) : Lean.Grind.Config :=
@@ -1040,22 +1498,38 @@ def solverProve? (prop : Expr) (mode : SolverMode := .general) : GrindContextM (
       recordAddrStat fun st => { st with failedHits := st.failedHits + 1 }
       trace[framecalc.solver] "memo (failed): {prop}"
       return none
-  if let some (_, a, b) := prop.eq? then
+  let propW ← if prop.isAppOfArity ``Eq 3 then pure prop else withCtx do
+    let u ← unfoldEqAlias? prop
+    if u.isAppOfArity ``Eq 3 then pure u else whnfR prop
+  if let some (_, a, b) := propW.eq? then
+    let wrapW (pf : Expr) : MetaM Expr :=
+      if propW == prop then pure pf else mkExpectedTypeHint pf prop
+    if let some pf ← proveViewAppEq? a b then
+      let pf ← withCtx do share (← wrapW pf)
+      checkPf "reduceView" pf prop
+      if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+      return some pf
     let (a'?, b'?) ← withCtx do
       pure (← reduceRecordProjOrDecodeProof? a, ← reduceRecordProjOrDecodeProof? b)
     if a'?.isSome || b'?.isSome then
       let (a', ha?) := match a'? with | some (x, h) => (x, some h) | none => (a, none)
       let (b', hb?) := match b'? with | some (x, h) => (x, some h) | none => (b, none)
       if a' == b' then
-        let pf ← withCtx do share (← pGet (← pTrans ha? (← pSymm hb?)) a)
+        let pf ← withCtx do share (← wrapW (← pGet (← pTrans ha? (← pSymm hb?)) a))
         checkPf "reduceProj" pf prop
         if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
         return some pf
       if sameRecordProj (← getEnv) a' b' then
         let pf ← withCtx do
           let hMid ← mkExpectedTypeHint (← mkEqRefl b') (← mkEq a' b')
-          share (← pGet (← pTrans ha? (← pTrans (some hMid) (← pSymm hb?))) a)
+          share (← wrapW (← pGet (← pTrans ha? (← pTrans (some hMid) (← pSymm hb?))) a))
         checkPf "reduceProj" pf prop
+        if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+        return some pf
+      if let some hMid ← proveProjViaViewEq? a' b' then
+        let pf ← withCtx do
+          share (← wrapW (← pGet (← pTrans ha? (← pTrans (some hMid) (← pSymm hb?))) a))
+        checkPf "reduceProjView" pf prop
         if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
         return some pf
       if a' != a || b' != b then
@@ -1063,13 +1537,18 @@ def solverProve? (prop : Expr) (mode : SolverMode := .general) : GrindContextM (
         match ← solverProveNoProj? prop' true with
         | some pf' =>
           let pf ← withCtx do
-            share (← pGet (← pTrans ha? (← pTrans (some pf') (← pSymm hb?))) a)
+            share (← wrapW (← pGet (← pTrans ha? (← pTrans (some pf') (← pSymm hb?))) a))
           checkPf "reduceProj" pf prop
           if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
           return some pf
         | none =>
           if cacheable then modify fun s => { s with failed := s.failed.insert prop }
           return none
+    else if let some pf ← proveProjViaViewEq? a b then
+      let pf ← withCtx do share (← wrapW pf)
+      checkPf "reduceProjView" pf prop
+      if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+      return some pf
   solverProveNoProj? prop false
 where
   solverProveNoProj? (prop : Expr) (checkMemo : Bool) : GrindContextM (Option Expr) := do
@@ -1374,10 +1853,10 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool)
   let .const sName us := ty.getAppFn | return none
   let env ← getEnv
   unless isRecordStruct env sName do return none
-  let (lhs', hl1?) ← match ← reduceRecordProjChainProof? lhs with
+  let (lhs', hl1?) ← match ← reduceRecordProjChainProof? lhs (unfoldLets := true) with
     | some (x, h) => pure (x, some h)
     | none => pure (lhs, none)
-  let (rhs', hr1?) ← match ← reduceRecordProjChainProof? rhs with
+  let (rhs', hr1?) ← match ← reduceRecordProjChainProof? rhs (unfoldLets := true) with
     | some (x, h) => pure (x, some h)
     | none => pure (rhs, none)
   if lhs' == rhs' then
@@ -1416,10 +1895,10 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool)
     if ai == bi || sameRecordProj env ai bi then
       pf ← mkCongrFun pf ai
     else
-      let (ai', hai?) ← match ← reduceRecordProjChainProof? ai with
+      let (ai', hai?) ← match ← reduceRecordProjChainProof? ai (unfoldLets := true) with
         | some (x, h) => pure (x, some h)
         | none => pure (ai, none)
-      let (bi', hbi?) ← match ← reduceRecordProjChainProof? bi with
+      let (bi', hbi?) ← match ← reduceRecordProjChainProof? bi (unfoldLets := true) with
         | some (x, h) => pure (x, some h)
         | none => pure (bi, none)
       if ai' == bi' then
@@ -1555,7 +2034,8 @@ private partial def proveListEqFromLCtx? (aTy a b : Expr) : GrindContextM (Optio
     if r == a && l == b then return some (← mkEqSymm d.toExpr)
     if isDataUpdateExpr l || isDataUpdateExpr r then
       dataEqs := dataEqs.push (d.toExpr, l, r)
-  if dataEqs.isEmpty then return none
+  if dataEqs.isEmpty then
+    return ← (← listSetChainEqHookRef.get) aTy a b proveTakeDropAppend?
   let mut seen : Std.HashSet Expr := {}
   let mut queryExprs : Array Expr := #[]
   (seen, queryExprs) := addSliceSubterms seen queryExprs a
@@ -1589,7 +2069,7 @@ private partial def proveListEqFromLCtx? (aTy a b : Expr) : GrindContextM (Optio
       if (listAppendView? l).isSome && b.getArg! 2 == r then
         if let some pf ← proveTakeDropViaEq? b a (← mkEqSymm h) r l then
           return some (← mkEqSymm pf)
-  return none
+  (← listSetChainEqHookRef.get) aTy a b proveTakeDropAppend?
 
 /-- Equality of two atom arguments: identical, memo, E-graph, fast affine `BitVec`, structure
 equality, read-only `FastProp`, then solvers (with local `List`-equality fallback). -/
@@ -1617,6 +2097,14 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
       if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
       return some (some pf)
   let env ← getEnv
+  if a.isApp && b.isApp && a.appFn! == b.appFn! then
+    if let some vn := a.getAppFn.constName? then
+      if ← isRecordViewFn? env vn then
+        if let some pf ← proveViewAppEq? a b then
+          let pf ← share pf
+          checkPf "reduceView" pf eqProp
+          if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+          return some (some pf)
   if (recordProjView? env a).isSome || (recordProjView? env b).isSome ||
       a.isAppOfArity ``BitVec.ofInt 2 || b.isAppOfArity ``BitVec.ofInt 2 then
     let a'? ← reduceRecordProjOrDecodeProof? a
@@ -1635,6 +2123,11 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
         checkPf "reduceProj" pf eqProp
         if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
         return some (some pf)
+      if let some hMid ← proveProjViaViewEq? a' b' then
+        let pf ← share (← pGet (← pTrans ha? (← pTrans (some hMid) (← pSymm hb?))) a)
+        checkPf "reduceProjView" pf eqProp
+        if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+        return some (some pf)
       if a' != a || b' != b then
         if let some h? ← proveArgEq? a' b' useSolver allowListFallback then
           let pf ← share (← pGet (← pTrans ha? (← pTrans h? (← pSymm hb?))) a)
@@ -1642,6 +2135,11 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
           if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
           return some (some pf)
         return none
+    else if let some pf ← proveProjViaViewEq? a b then
+      let pf ← share pf
+      checkPf "reduceProjView" pf eqProp
+      if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+      return some (some pf)
   if a.isAppOfArity ``Int.toBytes 2 && b.isAppOfArity ``Int.toBytes 2 &&
       a.getArg! 0 == b.getArg! 0 then
     let aInt := a.getArg! 1
@@ -1741,7 +2239,7 @@ def runTac? (goalTy : Expr) (tac : Syntax) (ctx? : Option (LocalContext × Local
   | none => return none
 
 /-- Discharger helpers offered to procs (§3.6): memo, assumption, FastProp, solvers, a tactic. -/
-def discharge? (prop : Expr) (tac? : Option Syntax := none) :
+partial def discharge? (prop : Expr) (tac? : Option Syntax := none) (structDepth : Nat := 2) :
     GrindContextM (Option Expr) := withCtx do
   let prop ← instantiateMVars prop
   let cacheable := !prop.hasExprMVar
@@ -1773,6 +2271,52 @@ def discharge? (prop : Expr) (tac? : Option Syntax := none) :
   let solverRes ←
     if curCaller == .other then withSolverCaller .discharge solverCall else solverCall
   if let some h := solverRes then return some h
+  let propEq ← unfoldEqAlias? prop
+  if let some (eqTy, a, b) := propEq.eq? then
+    if !a.hasExprMVar && !b.hasExprMVar then
+      let hasLetRef (e : Expr) : Bool :=
+        (e.find? fun s => s.isFVar && ((lctx.find? s.fvarId!).any (·.isLet))).isSome
+      if hasLetRef a || hasLetRef b then
+        if ← withNewMCtxDepth (withReducible (isDefEq a b)) then
+          let pf ← share (← mkExpectedTypeHint (← mkEqRefl a) prop)
+          if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+          return some pf
+      if let some pf ← (← dischargeEqHookRef.get) a b then
+        let pf ← share (← if propEq == prop then pure pf else mkExpectedTypeHint pf prop)
+        checkPf "dischargeEqHook" pf prop
+        if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+        return some pf
+    if let .const sName _ := (← whnfR eqTy).getAppFn then
+      if isRecordStruct (← getEnv) sName then
+        if let some h? ← proveStructEq? a b true false then
+          let pf ← share (← if propEq == prop then pGet h? a
+            else mkExpectedTypeHint (← pGet h? a) prop)
+          checkPf "dischargeStructEq" pf prop
+          if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+          return some pf
+  if structDepth > 0 && !prop.hasExprMVar then
+    let env ← getEnv
+    if let .const sName us := prop.getAppFn then
+      if isStructure env sName && !isClass env sName && (← isProp prop) then
+        let ctor := getStructureCtor env sName
+        if ctor.numFields > 0 && ctor.numFields ≤ 16 &&
+            prop.getAppNumArgs == ctor.numParams then
+          let pf? ← (do
+            let ctorApp := mkAppN (mkConst ctor.name us) prop.getAppArgs
+            let mut curTy ← inferType ctorApp
+            let mut curPf := ctorApp
+            for _ in [:ctor.numFields] do
+              let .forallE _ dom body _ ← whnfR curTy | return none
+              if body.hasLooseBVar 0 || !(← isProp dom) then return none
+              let some fPf ← discharge? dom none (structDepth - 1) | return none
+              curPf := mkApp curPf fPf
+              curTy := body
+            return some curPf)
+          if let some pf := pf? then
+            checkPf "dischargeStruct" pf prop
+            let pf ← share pf
+            if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+            return some pf
   if let some tac := tac? then return ← runTac? prop tac
   return none
 

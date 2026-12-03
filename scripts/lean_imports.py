@@ -49,6 +49,24 @@ BANNED_TOKEN_RE = re.compile(
     r"|decide\s+\+native"
 )
 BANNED_ATTR_RE = re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b")
+# Per-file exemptions from the hygiene checks, for `examples/wordloop`: its language definitions
+# are kept as originally written, and `word_exec!` is the documented compiled-evaluation tactic.
+LONG_LINE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoop.lean"})
+BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
+    "examples/wordloop/WordLoopExec.lean": frozenset({"native_decide"}),
+}
+# `word_exec` finds a run's value with `Meta.evalExpr`, an `unsafe` API; the run is then proved by
+# a standard tactic, so the `unsafe` code is not trusted.
+UNSAFE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoopExec.lean"})
+
+
+def is_allowed_banned_line(rel_path: str, line: str) -> bool:
+    """True when every banned token on `line` is allowlisted for `rel_path`."""
+    allowed = BANNED_TOKEN_ALLOWLIST.get(rel_path)
+    if not allowed:
+        return False
+    found = BANNED_TOKEN_RE.findall(line)
+    return bool(found) and all(tok in allowed for tok in found)
 AXIOM_DECL_RE = re.compile(
     r"(?:^|;|\bin\s+)\s*(?:(?:@\[[^\]]*\]|public|private|protected|unsafe|"
     r"noncomputable|local|scoped|meta)\s+)*axiom\b"
@@ -1425,6 +1443,8 @@ def collect_hygiene_violations(
             errs.append(f"{rel_path}: {loc} LOC >= {max_loc}")
 
     long_lines: list[dict[str, object]] = rep["long_lines"]  # type: ignore[assignment]
+    if rel_path in LONG_LINE_ALLOWLIST:
+        long_lines = []
     if changed_lines is not None and not is_proof_shard_path(rel_path):
         active_long_lines = [
             ln_info for ln_info in long_lines if int(ln_info["line"]) in changed_lines
@@ -1455,6 +1475,7 @@ def collect_hygiene_violations(
     errs.extend(
         f"{rel_path}:{hit['line']}: {banned_label} in `{hit['text']}`"
         for hit in rep["banned_hits"]  # type: ignore[attr-defined]
+        if not is_allowed_banned_line(rel_path, str(hit["text"]))
     )
     errs.extend(
         f"{rel_path}:{ln}: @[expose] on theorem/lemma"
@@ -1523,7 +1544,9 @@ def scan_forbidden_tokens(root: Path) -> list[str]:
             continue
         cleaned = strip_lean_code(raw_txt)
         for lineno, line in enumerate(cleaned.splitlines(), 1):
-            if BANNED_TOKEN_RE.search(line) or AXIOM_DECL_RE.search(line):
+            if AXIOM_DECL_RE.search(line) or (
+                BANNED_TOKEN_RE.search(line) and not is_allowed_banned_line(rel, line)
+            ):
                 hits.append(f"{rel}:{lineno}: {line.strip()}")
         for m in BANNED_ATTR_RE.finditer(cleaned):
             hits.append(f"{rel}:{cleaned[: m.start()].count(chr(10)) + 1}: {m.group(0)}")

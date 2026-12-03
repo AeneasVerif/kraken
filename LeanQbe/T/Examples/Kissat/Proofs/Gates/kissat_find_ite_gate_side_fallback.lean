@@ -446,9 +446,7 @@ public theorem kissat_find_ite_gate_side_fallback_wp_framed (Γ : Env)
                     fsteps_nogrp
                     · ftactic => (
                         have hi_lt : idx.toNat < (if neg then nn else np).toNat := by assumption
-                        have hi1 : (idx + 1#32).toNat = idx.toNat + 1 := by
-                          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
+                        have hi1 : (idx + 1#32).toNat = idx.toNat + 1 := by grind
                         refine wp_join_state_pure (ts := [i64]) (α := BitVec 64)
                           (fun x => (x, ())) (fun _ => True) ?_ ?_
                         · rintro _ lc' _
@@ -485,18 +483,10 @@ public theorem kissat_find_ite_gate_side_fallback_wp_framed (Γ : Env)
                                 have hi01_lt :
                                     (i0 + 1#32).toNat < (if neg then nn else np).toNat := by
                                   assumption
-                                have hi0_lt : i0.toNat < (if neg then nn else np).toNat := by
-                                  have h1 : (i0 + 1#32).toNat = i0.toNat + 1 := by
-                                    rw [BitVec.toNat_add,
-                                      show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
-                                  omega
-                                have hi01 : (i0 + 1#32).toNat = i0.toNat + 1 := by
-                                  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega)]
+                                have hi0_lt : i0.toNat < (if neg then nn else np).toNat := by grind
+                                have hi01 : (i0 + 1#32).toNat = i0.toNat + 1 := by grind
                                 have hi0_eq : ((if neg then 512#32 else 0#32) + i0).toNat =
-                                    (if neg then 512#32 else 0#32).toNat + i0.toNat := by
-                                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                                    (if neg then 512#32 else 0#32).toNat + i0.toNat := by grind
                                 have hi0_sc : ((if neg then 512#32 else 0#32) + i0).toNat <
                                     scr1.length := by rw [hf1.1]; omega
                                 let w0 := scr1[((if neg then 512#32 else 0#32) + i0).toNat]'hi0_sc
@@ -566,18 +556,12 @@ public theorem kissat_find_ite_gate_side_fallback_wp_framed (Γ : Env)
                                                             (if neg then nn else np).toNat := by
                                                         assumption
                                                       have hi11 : (i1 + 1#32).toNat =
-                                                          i1.toNat + 1 := by
-                                                        rw [BitVec.toNat_add,
-                                                          show (1#32 : BitVec 32).toNat = 1 from
-                                                            rfl,
-                                                          Nat.mod_eq_of_lt (by omega)]
+                                                          i1.toNat + 1 := by grind
                                                       have hi1_eq :
                                                           ((if neg then 512#32 else 0#32) +
                                                             i1).toNat =
                                                           (if neg then 512#32 else 0#32).toNat +
-                                                            i1.toNat := by
-                                                        rw [BitVec.toNat_add,
-                                                          Nat.mod_eq_of_lt (by omega)]
+                                                            i1.toNat := by grind
                                                       have hi1_sc :
                                                           ((if neg then 512#32 else 0#32) +
                                                             i1).toNat < scr3.length := by

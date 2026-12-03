@@ -496,7 +496,7 @@ private partial def reduceProjStepUpd? (sName : Name) (projIdx : Nat) (mkProj : 
   abstractArgs 0 (← inferType fn) #[] #[] #[]
 
 /-- Reduce a chain of record projections over updates/constructors/`let`-bound updates. -/
-private partial def reduceProjChainUpd? (e : Expr) (fuel : Nat := 128) :
+public partial def reduceProjChainUpd? (e : Expr) (fuel : Nat := 128) :
     MetaM (Option (Expr × Expr)) := do
   if fuel == 0 then return none
   let env ← getEnv
@@ -652,7 +652,7 @@ private def reduceDirectViewApp? (env : Environment) (viewExpr : Expr) :
   return some (base, res, pf)
 
 /-- Reduce a record view `π t` (`R2`) or view-equality alias `R a b` (`FullHdr.CfgEq h h'`). -/
-private def reduceViewUpd? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+public def reduceViewUpd? (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let env ← getEnv
   let fn := e.getAppFn
   let some fnName := fn.constName? | return none
@@ -706,7 +706,7 @@ private def simprocRecordView : Sym.Simp.Simproc := fun e => do
 
 /-- `K` simproc: literal tag-keyed read-over-update `(vs.set .tag₁ v) .tag₂ ↦ v` (if same tag)
 or `vs .tag₂` (if distinct tags), for any tag-keyed record bundle (such as `ArrVals`). -/
-private def reduceTagKeyedUpd? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+public def reduceTagKeyedUpd? (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let env ← getEnv
   unless e.isApp && e.appFn!.isApp do return none
   let tag2 := e.appArg!

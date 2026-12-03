@@ -1043,16 +1043,16 @@ private theorem units_main_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   · ftactic =>
                       have hinc5 : (kittenStateOfScratch (kittenLayoutOfCap h4.scratch_cap.toNat)
                           vs5.scratch_buf).incons ≠ 0#32 := by
-                        have hidx32 : (1280#32 + L.mv32 <<< 1).toNat =
-                            (1280 + (L.mv32 <<< 1).toNat) % 2 ^ 32 := by
-                          rw [BitVec.toNat_add]; rfl
-                        have hbd6_nat : (1280 + (L.mv32 <<< 1).toNat) % 2 ^ 32 + 6 <
-                            vs5.scratch_buf.length := by
-                          rw [← hidx32, hk32]; dsimp only [L]; rw [← hsc5]
-                          exact hk5_rd.1 6 (by decide)
+                        have hk6_eq : L.k6Base + 6 =
+                            1280 + 2 * (kittenLayoutOfCap h.scratch_cap.toNat).mv32.toNat + 6 := by
+                          dsimp only [L]; unfold KittenLayout.k6Base
+                          rw [Proofs.Kitten.kittenLayout_mv32_toNat hL_valid]
                         have hne_opt : vs5.scratch_buf[L.k6Base + 6]? ≠ some 0#32 := by
-                          rw [← hk32, hidx32, List.getElem?_eq_getElem hbd6_nat]
-                          exact fun h0 => hc (Option.some.inj h0)
+                          have hbd6 : L.k6Base + 6 < vs5.scratch_buf.length := by
+                            dsimp only [L]; rw [← hsc5]; exact hk5_rd.1 6 (by decide)
+                          rw [List.getElem?_eq_getElem hbd6]
+                          intro h0; have h0' := Option.some.inj h0
+                          simp only [hk6_eq] at h0'; exact hc h0'
                         rw [← hk5_rd.2.1, List.getElem?_eq_getElem (hk5_rd.1 6 (by decide)),
                           Option.getD_some]
                         intro h0; exact hne_opt (by
@@ -1482,14 +1482,13 @@ public theorem kissat_sweep_backbone_units_wp (Γ : Env)
                           rw [List.getElem?_eq_getElem (hk_rd0.1 21 (by decide)), Option.getD_some]
                             at hk21
                           let mv0 := (kittenStateOfScratch L vs.scratch_buf).max_v
-                          have hkmv0 : vs.scratch_buf[(1280#32 + L.mv32 <<< 1).toNat + 21]'(by
-                              rw [hk32_0]; exact hk_rd0.1 21 (by decide)) = mv0 := by
-                            simpa [hk32_0] using hk21
-                          have hkmv0' : vs.scratch_buf[(BitVec.setWidth 64
-                              (1280#32 + L.mv32 <<< 1)).toNat + 21]'(by
-                                rw [hk64_0]; exact hk_rd0.1 21 (by decide)) = mv0 := by
-                            simpa [hk64_0] using hk21
-                          try rw [hkmv0]; try rw [hkmv0']
+                          have hk6_21 : 1280 + 2 * L.mv32.toNat + 21 = L.k6Base + 21 := by
+                            unfold KittenLayout.k6Base
+                            rw [Proofs.Kitten.kittenLayout_mv32_toNat hL_valid]
+                          have hkmv0 : vs.scratch_buf[1280 + 2 * L.mv32.toNat + 21]'(by
+                              rw [hk6_21]; exact hk_rd0.1 21 (by decide)) = mv0 := by
+                            simpa [hk6_21] using hk21
+                          rw [hkmv0]
                           exact units_main_wp (X := X) (tlim := tlim) (smask0 := smask_p)
                             hFlip hSig hSolve hUnit hAddLive hRearm hQ hup rfl rfl rfl hmp
                         · intro J_pre hJ_pre

@@ -252,8 +252,8 @@ private theorem mem_chunk_of_mem_sccChunksFns {T : Target} {lt : LegalTarget}
 /-- **Acyclic `LinkedCert`.** On any host `h` containing `cert.code`, the compiled native entry
 `fn` of `U` satisfies `U.nativeSpec fn l` as a machine-level `FnSpec` within stack bound
 `cert.bound fn`. -/
-public theorem fnSpec_native_of_linkedCert {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa} (U : QbeUnit) {nX maxBound : Nat}
+public theorem fnSpec_native_of_linkedCert {T : Target} [PostPairOk T] {L : TargetLayout T}
+    {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCert T L lt hcl U.mod [] [] nX maxBound)
     (hacyc : U.mod.checkAcyclic = true) (h64 : lt.legalSig [i64] = [i64])
     (h : T.mach.Host) (hc : cert.code.IsInfixAt (T.mach.prog h) 0) (hu : T.LabelsUnique h)
@@ -275,7 +275,7 @@ public theorem fnSpec_native_of_linkedCert {T : Target} {L : TargetLayout T} {lt
 /-- **All-acyclic `LinkedCertScc`.** On any host `h` containing `cert.code`, the compiled native
 entry `fn` of `U` satisfies `U.nativeSpec fn l` as a machine-level `FnSpec` within stack bound
 `cert.bound fn`. Uses the generic bridge `LinkedCertScc.sem_of_moduleOk`. -/
-public theorem fnSpec_native_of_linkedCertScc {T : Target} {L : TargetLayout T}
+public theorem fnSpec_native_of_linkedCertScc {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCertScc T L lt hcl U.mod [] [] nX maxBound [])
     (hacyc : cert.AllAcyc) (h64 : lt.legalSig [i64] = [i64])

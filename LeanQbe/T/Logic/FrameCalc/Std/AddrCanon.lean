@@ -104,6 +104,31 @@ theorem bv64_zeroExtend_eq (x : BitVec 64) :
     BitVec.zeroExtend 64 x = x :=
   BitVec.setWidth_eq x
 
+theorem bv_ushiftRight_zero {w : Nat} (x : BitVec w) : x >>> (0 : Nat) = x := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_zero]
+
+theorem bv_ushiftRight_bv_eq_nat {w w' : Nat} (x : BitVec w) (y : BitVec w') (sh : Nat)
+    (h : y.toNat = sh) : x >>> y = x >>> sh := by
+  rw [BitVec.ushiftRight_eq', h]
+
+theorem bv64_ushiftRight_of_ge {x : BitVec 64} {sh : Nat} (h : 64 ≤ sh) :
+    x >>> sh = 0#64 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, show (0#64).toNat = 0 from rfl]
+  have hpow : 2 ^ 64 ≤ 2 ^ sh := Nat.pow_le_pow_right (by decide) h
+  exact Nat.div_eq_of_lt (Nat.lt_of_lt_of_le x.isLt hpow)
+
+theorem bv_setWidth_toNat_of_le {w1 w2 : Nat} (x : BitVec w1) (h : w1 ≤ w2) :
+    (BitVec.setWidth w2 x).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth]
+  have hpow : 2 ^ w1 ≤ 2 ^ w2 := Nat.pow_le_pow_right (by decide) h
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le x.isLt hpow)
+
+theorem bv_zeroExtend_toNat_of_le {w1 w2 : Nat} (x : BitVec w1) (h : w1 ≤ w2) :
+    (BitVec.zeroExtend w2 x).toNat = x.toNat :=
+  bv_setWidth_toNat_of_le x h
+
 end LeanQbe.T.FC.AddrCanon
 
 end
@@ -209,6 +234,23 @@ private def mkOfNat64 (t : Expr) : Expr :=
 private def mkToNat (w x : Expr) : Expr :=
   mkApp2 (mkConst ``BitVec.toNat) w x
 
+private def evalBvShiftAmt? (tyRhs rhs : Expr) : Option Nat :=
+  let tyRhs := tyRhs.consumeMData
+  if tyRhs.isConstOf ``Nat then
+    FC.Wnf.evalConstNat? rhs
+  else if tyRhs.isAppOfArity ``BitVec 1 then
+    FC.Wnf.evalConstNat? (mkToNat tyRhs.appArg! rhs)
+  else none
+
+private def mkBvShiftRightNatE (wE lhs : Expr) (sh : Nat) : Expr :=
+  let bvTy := mkApp (mkConst ``BitVec) wE
+  let inst := mkApp (mkConst ``BitVec.instHShiftRightNat) wE
+  mkApp6 (mkConst ``HShiftRight.hShiftRight [Level.zero, Level.zero, Level.zero])
+    bvTy (mkConst ``Nat) bvTy inst lhs (mkSymNatLit sh)
+
+private def mkBvShiftRightNat (w : Nat) (lhs : Expr) (sh : Nat) : Expr :=
+  mkBvShiftRightNatE (mkSymNatLit w) lhs sh
+
 private def liftNatPolyToBv64 (p : Poly) : Poly :=
   { const := p.const
     terms := p.terms.map fun (m, c) => (m.map mkOfNat64, c) }
@@ -232,6 +274,33 @@ partial def reifyNatPoly (e0 : Expr) : Poly :=
       if sh < 64 then (reifyNatPoly (e.getArg! 4)).scale (Int.ofNat (2 ^ sh))
       else Poly.atom e
     | none => Poly.atom e
+  else if e.isAppOfArity ``HShiftRight.hShiftRight 6 && (e.getArg! 0).isConstOf ``Nat &&
+      FC.Wnf.evalConstNat? (e.getArg! 5) == some 0 then
+    reifyNatPoly (e.getArg! 4)
+  else if e.isAppOfArity ``Nat.shiftRight 2 &&
+      FC.Wnf.evalConstNat? (e.getArg! 1) == some 0 then
+    reifyNatPoly (e.getArg! 0)
+  else if e.isAppOfArity ``BitVec.toNat 2 then
+    let wE := e.getArg! 0
+    let arg := (e.getArg! 1).consumeMData
+    if (arg.isAppOfArity ``BitVec.setWidth 3 || arg.isAppOfArity ``BitVec.zeroExtend 3) then
+      match FC.Wnf.evalConstNat? (arg.getArg! 0), FC.Wnf.evalConstNat? wE with
+      | some w1, some w2 =>
+        if w1 ≤ w2 then reifyNatPoly (mkToNat (mkSymNatLit w1) (arg.getArg! 2))
+        else Poly.atom e
+      | _, _ => Poly.atom e
+    else if arg.isAppOfArity ``HShiftRight.hShiftRight 6 &&
+        arg.getArg! 0 == arg.getArg! 2 then
+      match FC.Wnf.evalConstNat? wE, evalBvShiftAmt? (arg.getArg! 1) (arg.getArg! 5) with
+      | some w, some 0 => reifyNatPoly (mkToNat (mkSymNatLit w) (arg.getArg! 4))
+      | some w, some sh =>
+        if w == 64 && sh ≥ 64 then Poly.constOf 0
+        else Poly.atom (mkToNat (mkSymNatLit w) (mkBvShiftRightNat w (arg.getArg! 4) sh))
+      | some _w, none =>
+        Poly.atom (mkToNat wE arg)
+      | _, _ => Poly.atom e
+    else
+      Poly.atom e
   else
     Poly.atom e
 
@@ -287,7 +356,10 @@ partial def reifyBv64Poly (e0 : Expr) : Poly :=
   if let some n := FC.natLit? e then
     Poly.constOf (Int.ofNat n)
   else if e.isAppOfArity ``BitVec.ofNat 2 && FC.natLit? (e.getArg! 0) == some 64 then
-    liftNatPolyToBv64 (reifyNatPoly (e.getArg! 1))
+    let t := (e.getArg! 1).consumeMData
+    let t := if t.isAppOfArity ``HMod.hMod 6 && (t.getArg! 0).isConstOf ``Nat &&
+        FC.Wnf.twoPowExp? (t.getArg! 5) == some 64 then t.getArg! 4 else t
+    liftNatPolyToBv64 (reifyNatPoly t)
   else if e.isAppOfArity ``BitVec.ofInt 2 && FC.natLit? (e.getArg! 0) == some 64 then
     match intSum64? (e.getArg! 1) with
     | some (x, c) => (reifyBv64Poly x).add (Poly.constOf c)
@@ -302,7 +374,7 @@ partial def reifyBv64Poly (e0 : Expr) : Poly :=
     match FC.Wnf.evalConstNat? wE with
     | some w =>
       if w == 64 then reifyBv64Poly y
-      else if w < 64 then Poly.atom (mkOfNat64 (mkToNat wE y))
+      else if w < 64 then liftNatPolyToBv64 (reifyNatPoly (mkToNat wE y))
       else Poly.atom e
     | none => Poly.atom e
   else if e.isAppOfArity ``HAdd.hAdd 6 && isBv64Type (e.getArg! 0) &&
@@ -320,15 +392,21 @@ partial def reifyBv64Poly (e0 : Expr) : Poly :=
       isBv64Type (e.getArg! 2) then
     let lhs := e.getArg! 4
     let rhs := e.getArg! 5
-    let sh? := FC.Wnf.evalConstNat? rhs <|>
-      (if rhs.isAppOfArity ``BitVec.ofNat 2 then FC.Wnf.evalConstNat? (rhs.getArg! 1)
-       else if rhs.isAppOfArity ``OfNat.ofNat 3 then FC.Wnf.evalConstNat? (rhs.getArg! 1)
-       else none)
-    match sh? with
+    match evalBvShiftAmt? (e.getArg! 1) rhs with
     | some sh =>
       if sh < 64 then (reifyBv64Poly lhs).scale (Int.ofNat (2 ^ sh))
       else Poly.atom e
     | none => Poly.atom e
+  else if e.isAppOfArity ``HShiftRight.hShiftRight 6 && isBv64Type (e.getArg! 0) &&
+      isBv64Type (e.getArg! 2) then
+    let lhs := e.getArg! 4
+    let rhs := e.getArg! 5
+    match evalBvShiftAmt? (e.getArg! 1) rhs with
+    | some 0 => reifyBv64Poly lhs
+    | some sh =>
+      if sh ≥ 64 then Poly.constOf 0
+      else Poly.atom (mkOfNat64 (mkToNat (mkSymNatLit 64) (mkBvShiftRightNat 64 lhs sh)))
+    | none => Poly.atom (mkOfNat64 (mkToNat (mkSymNatLit 64) e))
   else
     Poly.atom e
 
@@ -562,6 +640,14 @@ def mayOwnAddr? (b a : Expr) : FC.GrindContextM Bool := FC.withCtx do
     let (sameRoot2, bothPinned2) ← shareBaseRoot cb ca
     if sameRoot2 || bothPinned2 then return true
     if (← get).comps.sameComponent cb.fvars ca.fvars then return true
+  if let (some bBase, some aBase) := (cb.base?, ca.base?) then
+    let env ← getEnv
+    if (FC.recordProjView? env bBase).isSome || (FC.recordProjView? env aBase).isSome then
+      let bRed := match ← FC.reduceRecordProjChainProof? bBase (unfoldLets := true) with
+        | some (x, _) => x | none => bBase
+      let aRed := match ← FC.reduceRecordProjChainProof? aBase (unfoldLets := true) with
+        | some (x, _) => x | none => aBase
+      if bRed == aRed then return true
   return false
 
 /-- Relevance gate for `proveArgEq?` on `BitVec 64`: like `mayOwnAddr?`, plus if one side is a
@@ -713,6 +799,68 @@ private def bv64RingPreSimproc (subProofs : Std.HashMap (Expr × Expr) Expr)
           let rhs' ← Sym.share (mkOfNat64 powE)
           let e' ← Sym.share (← mkAppM ``HMul.hMul #[lhs, rhs'])
           return .step e' (mkApp3 (mkConst ``bv64_shiftLeft_bv_eq_mul) w' lhs rhs)
+  if e0.isAppOfArity ``HShiftRight.hShiftRight 6 &&
+      (e0.getArg! 0).isAppOfArity ``BitVec 1 && e0.getArg! 2 == e0.getArg! 0 then
+    let wE := (e0.getArg! 0).appArg!
+    let tyR := e0.getArg! 1
+    let lhs := e0.getArg! 4
+    let rhs := e0.getArg! 5
+    if tyR.isConstOf ``Nat then
+      if let some sh := FC.Wnf.evalConstNat? rhs then
+        if sh == 0 then
+          let lhsS ← Sym.share lhs
+          return .step lhsS (mkApp2 (mkConst ``bv_ushiftRight_zero) wE lhs)
+        else if FC.Wnf.evalConstNat? wE == some 64 && sh ≥ 64 then
+          let z ← Sym.share (mkBv64OfNatLit 0)
+          let hGe ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit 64, rhs])
+          return .step z (mkApp3 (mkConst ``bv64_ushiftRight_of_ge) lhs rhs hGe) (done := true)
+        else if rhs != mkSymNatLit sh then
+          let e' ← Sym.share (mkBvShiftRightNatE wE lhs sh)
+          let pf ← mkExpectedTypeHint (← mkEqRefl e') (← mkEq e0 e')
+          return .step e' pf
+    else if tyR.isAppOfArity ``BitVec 1 then
+      let w' := tyR.appArg!
+      if let some sh := FC.Wnf.evalConstNat? (mkToNat w' rhs) then
+        let shE := mkSymNatLit sh
+        let hToNat ← mkExpectedTypeHint (← mkEqRefl shE) (← mkEq (mkToNat w' rhs) shE)
+        let hNat := mkApp6 (mkConst ``bv_ushiftRight_bv_eq_nat) wE w' lhs rhs shE hToNat
+        if sh == 0 then
+          let lhsS ← Sym.share lhs
+          let hZero := mkApp2 (mkConst ``bv_ushiftRight_zero) wE lhs
+          return .step lhsS (← mkEqTrans hNat hZero)
+        else if FC.Wnf.evalConstNat? wE == some 64 && sh ≥ 64 then
+          let z ← Sym.share (mkBv64OfNatLit 0)
+          let hGe ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit 64, shE])
+          let hZero := mkApp3 (mkConst ``bv64_ushiftRight_of_ge) lhs shE hGe
+          return .step z (← mkEqTrans hNat hZero) (done := true)
+        else
+          let e' ← Sym.share (← mkAppM ``HShiftRight.hShiftRight #[lhs, shE])
+          return .step e' hNat
+  if e0.isAppOfArity ``HShiftRight.hShiftRight 6 && (e0.getArg! 0).isConstOf ``Nat &&
+      FC.Wnf.evalConstNat? (e0.getArg! 5) == some 0 then
+    let lhs := e0.getArg! 4
+    let lhsS ← Sym.share lhs
+    return .step lhsS (mkApp (mkConst ``Nat.shiftRight_zero) lhs)
+  if e0.isAppOfArity ``Nat.shiftRight 2 &&
+      FC.Wnf.evalConstNat? (e0.getArg! 1) == some 0 then
+    let lhs := e0.getArg! 0
+    let lhsS ← Sym.share lhs
+    return .step lhsS (mkApp (mkConst ``Nat.shiftRight_zero) lhs)
+  if e0.isAppOfArity ``BitVec.toNat 2 then
+    let wE := e0.getArg! 0
+    let arg := (e0.getArg! 1).consumeMData
+    if arg.isAppOfArity ``BitVec.setWidth 3 || arg.isAppOfArity ``BitVec.zeroExtend 3 then
+      if let (some w1, some w2) :=
+          (FC.Wnf.evalConstNat? (arg.getArg! 0), FC.Wnf.evalConstNat? wE) then
+        if w1 ≤ w2 then
+          let y := arg.getArg! 2
+          let w1E ← Sym.share (mkSymNatLit w1)
+          let e' ← Sym.share (mkToNat w1E y)
+          let hLe ← mkDecideProof (← mkAppM ``LE.le #[arg.getArg! 0, wE])
+          let nm := if arg.isAppOfArity ``BitVec.setWidth 3 then ``bv_setWidth_toNat_of_le
+                    else ``bv_zeroExtend_toNat_of_le
+          let pf := mkApp4 (mkConst nm) (arg.getArg! 0) wE y hLe
+          return .step e' (← mkExpectedTypeHint pf (← mkEq e0 e'))
   if e0.isAppOfArity ``BitVec.ofNat 2 && FC.natLit? (e0.getArg! 0) == some 64 then
     let t := (e0.getArg! 1).consumeMData
     if let some n := FC.Wnf.evalConstNat? t then
@@ -811,6 +959,10 @@ private def proveBv64RingWithSubst? (lhs rhs : Expr)
     if b != s && (s.find? (· == b)).isNone then
       if let some hBase ← FC.egraphEq? b s then
         rawSubsts := rawSubsts.push (b, s, hBase)
+      else if (FC.recordProjView? (← getEnv) b).isSome ||
+          (FC.recordProjView? (← getEnv) s).isSome then
+        if let some h? ← FC.proveArgEq? b s (useSolver := false) then
+          rawSubsts := rawSubsts.push (b, s, ← FC.pGet h? b)
   let lhsZ ← zetaReduce (← instantiateMVars lhs)
   let rhsZ ← zetaReduce (← instantiateMVars rhs)
   let (lhsPre, rhsPre, substPairs, natSubPairs) ← Elab.Tactic.Grind.liftGrindM do
@@ -910,6 +1062,11 @@ def ringEq? (a b : Expr) (useSolver : Bool := true) : FC.GrindContextM (Option E
       let (ra?, rb?) := (infos[0]!.1, infos[1]!.1)
       if ra?.isSome && ra? == rb? then
         return ← proveBv64RingWithSubst? a b #[(ba, bb)] useSolver
+      if ba != a || bb != b then
+        let env ← getEnv
+        if (FC.recordProjView? env ba).isSome || (FC.recordProjView? env bb).isSome then
+          if (← FC.proveArgEq? ba bb (useSolver := false)).isSome then
+            return ← proveBv64RingWithSubst? a b #[(ba, bb)] useSolver
   return none
 
 /-! ## Canonical Polynomial Index Extraction (`focusIndex?`) -/
@@ -974,6 +1131,11 @@ private def alignAndDiff? (b a : Expr) :
     let (bInfo?, aInfo?) := (infos[0]!, infos[1]!)
     if let (some (rb, _), some (ra, _)) := (bInfo?, aInfo?) then
       if rb == ra then
+        let d := (diff0.addTerm #[bBase] 1).addTerm #[aBase] (-1)
+        return some (d, #[(aBase, bBase)])
+    let env ← getEnv
+    if (FC.recordProjView? env bBase).isSome || (FC.recordProjView? env aBase).isSome then
+      if (← FC.proveArgEq? aBase bBase (useSolver := false)).isSome then
         let d := (diff0.addTerm #[bBase] 1).addTerm #[aBase] (-1)
         return some (d, #[(aBase, bBase)])
     let bExps := expandPolyWithSibs bBase cb.fullPoly bInfo?

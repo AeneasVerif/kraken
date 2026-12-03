@@ -60,38 +60,48 @@ theorem compile_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa) (lt : L
       · rename_i c cs hl hrest
         simp only [Except.ok.injEq] at hcm; subst hcm
         obtain ⟨ih_mem, ih_uniq⟩ := compile_code_labels hcl lt hrest hnd.2 hok.2
-        have hc_mem : ∀ (i : Nat) (l : Sym), c[i]? = some (T.frame.label l) →
-            l = f.name ∨ ∃ a, l = Rega.lname f.name a :=
-          fun i l hi => Rega.lowerFn_label_mem hcl hl hi
-        have hc_uniq := Rega.lowerFn_labelsUnique hcl hl
-        constructor
-        · intro i l hi
-          by_cases hlt : i < c.length
-          · rw [List.getElem?_append_left hlt] at hi; exact ⟨f, List.mem_cons_self, hc_mem i l hi⟩
-          · rw [List.getElem?_append_right (Nat.le_of_not_lt hlt)] at hi
-            obtain ⟨g, hg, hl'⟩ := ih_mem (i - c.length) l hi
-            exact ⟨g, List.mem_cons_of_mem f hg, hl'⟩
-        · intro i j l hi hj
-          have disj : ∀ {i₁ j₁ : Nat}, c[i₁]? = some (T.frame.label l) →
-              cs[j₁]? = some (T.frame.label l) → False := by
-            intro i₁ j₁ hi₁ hj₁; obtain ⟨g, hg, hlg⟩ := ih_mem j₁ l hj₁
-            have hgok := List.all_eq_true.mp hok.2 g hg
-            rcases hc_mem i₁ l hi₁ with rfl | ⟨a, rfl⟩ <;> rcases hlg with hgl | ⟨b, hgl⟩
-            · exact hnd.1 g hg hgl.symm
-            · exact lname_ne_cross hok.1 hgl.symm
-            · exact lname_ne_cross hgok hgl
-            · exact hnd.1 g hg (lname_inj_cross hok.1 hgok hgl).1.symm
-          by_cases hic : i < c.length <;> by_cases hjc : j < c.length
-          · rw [List.getElem?_append_left hic] at hi; rw [List.getElem?_append_left hjc] at hj
-            exact hc_uniq i j l hi hj
-          · rw [List.getElem?_append_left hic] at hi
-            rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
-            exact absurd hi (fun h' => disj h' hj)
-          · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
-            rw [List.getElem?_append_left hjc] at hj; exact absurd hj (fun h' => disj h' hi)
-          · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
-            rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
-            have heq := ih_uniq (i - c.length) (j - c.length) l hi hj; omega
+        dsimp only [compileFn] at hl
+        cases hlow : Rega.lowerFn T.toIsa h (f.mid lt).ext (f.mid lt) with
+        | error _ => simp [hlow] at hl
+        | ok origCode =>
+          simp only [hlow, Except.ok.injEq] at hl; subst hl
+          have hc_mem : ∀ (i : Nat) (l : Sym),
+              (T.toIsa.postPair origCode)[i]? = some (T.frame.label l) →
+              l = f.name ∨ ∃ a, l = Rega.lname f.name a :=
+            fun i l hi => lowerFn_postPair_label_mem hcl hlow i l hi
+          have hc_uniq := lowerFn_postPair_labelsUnique hcl hlow
+          constructor
+          · intro i l hi
+            by_cases hlt : i < (T.toIsa.postPair origCode).length
+            · rw [List.getElem?_append_left hlt] at hi
+              exact ⟨f, List.mem_cons_self, hc_mem i l hi⟩
+            · rw [List.getElem?_append_right (Nat.le_of_not_lt hlt)] at hi
+              obtain ⟨g, hg, hl'⟩ := ih_mem (i - (T.toIsa.postPair origCode).length) l hi
+              exact ⟨g, List.mem_cons_of_mem f hg, hl'⟩
+          · intro i j l hi hj
+            have disj : ∀ {i₁ j₁ : Nat},
+                (T.toIsa.postPair origCode)[i₁]? = some (T.frame.label l) →
+                cs[j₁]? = some (T.frame.label l) → False := by
+              intro i₁ j₁ hi₁ hj₁; obtain ⟨g, hg, hlg⟩ := ih_mem j₁ l hj₁
+              have hgok := List.all_eq_true.mp hok.2 g hg
+              rcases hc_mem i₁ l hi₁ with rfl | ⟨a, rfl⟩ <;> rcases hlg with hgl | ⟨b, hgl⟩
+              · exact hnd.1 g hg hgl.symm
+              · exact lname_ne_cross hok.1 hgl.symm
+              · exact lname_ne_cross hgok hgl
+              · exact hnd.1 g hg (lname_inj_cross hok.1 hgok hgl).1.symm
+            by_cases hic : i < (T.toIsa.postPair origCode).length <;>
+              by_cases hjc : j < (T.toIsa.postPair origCode).length
+            · rw [List.getElem?_append_left hic] at hi; rw [List.getElem?_append_left hjc] at hj
+              exact hc_uniq i j l hi hj
+            · rw [List.getElem?_append_left hic] at hi
+              rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
+              exact absurd hi (fun h' => disj h' hj)
+            · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
+              rw [List.getElem?_append_left hjc] at hj; exact absurd hj (fun h' => disj h' hi)
+            · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
+              rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
+              have heq := ih_uniq (i - (T.toIsa.postPair origCode).length)
+                (j - (T.toIsa.postPair origCode).length) l hi hj; omega
       · simp at hcm
       · simp at hcm
 

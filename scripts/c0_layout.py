@@ -141,12 +141,7 @@ KISSAT_GF_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {}
 # Seeded at refs/heads/leanqbe/main @ 28b34ff3; shrink-only (touching requires flipping to `true`).
 KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Arena/kissat_allocate_clause.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Arena/kissat_arena_next.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_mark_reason_clauses.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_mark_reason_clauses_impl.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_move_redundant_buffered.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_move_redundant_clauses_to_end.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_move_redundant_pass2.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_flag.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_has_id.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
@@ -154,36 +149,14 @@ KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_stable.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_target.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_set_configuration.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_check_model.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_digit.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_ws.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_next_lit.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_parse_header.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_read_nat.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_clause.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws1.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws_comments.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Extend/kissat_extend.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Extend/kissat_extend_stack.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Extend/kissat_unpermute_model.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Extend/kissat_weaken_binary.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Extend/kissat_weaken_clause.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_extend_cap.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_max_vars.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_scratch_cap.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_fixed_bytes.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_zero_tables_part1.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_zero_tables_part2.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinDfsSteps.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinShrinkLoops.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinShrinkRevLoops.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/ShrinkBlkLoops.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/SortMerge.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/kissat_minimize_literal.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Minimize/kissat_shrink_and_minimize_impl.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/kissat_shrink_block.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Minimize/kissat_shrink_lower_literal.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/kissat_sort_deduced_clause.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Reduce/kissat_reducible_less.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Reduce/kissat_reducible_sift.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Reduce/kissat_sort_reducibles.lean",
@@ -285,6 +258,137 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_sweep_solve_wp",
         "kissat_sweep_flip_round_wp",
         "kissat_sweep_simulate_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp0.lean": frozenset({
+        "kissat_bve_collect_occurrences_wp",
+        "kissat_bve_extend_need_wp",
+        "kissat_bve_weaken_clauses_wp",
+        "kissat_bve_weaken_unit_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp0b.lean": frozenset({
+        "kissat_generate_resolvent_pair_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp1.lean": frozenset({
+        "kissat_bve_commit_resolvents_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp2.lean": frozenset({
+        "kissat_eliminate_variable_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp3.lean": frozenset({
+        "kissat_eliminate_variable_score_wp",
+        "kissat_elim_heap_up_wp",
+        "kissat_elim_heap_down_wp",
+        "kissat_elim_heap_push_wp",
+        "kissat_elim_heap_pop_wp",
+        "kissat_elim_collect_neighbors_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Eliminate/Wp4.lean": frozenset({
+        "kissat_eliminate_variables_wp",
+        "kissat_has_elim_candidates_wp",
+        "kissat_eliminate_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpCollect.lean": frozenset({
+        "kissat_vivify_tier_match_wp",
+        "kissat_vivify_clear_tier_wp",
+        "kissat_vivify_collect_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpCore.lean": frozenset({
+        "kissat_vivify_unreason_wp",
+        "kissat_vivify_watch_rank_wp",
+        "kissat_vivify_best_watch_wp",
+        "kissat_vivify_mark_garbage_wp",
+        "kissat_vivify_subsumes_binary_wp",
+        "kissat_vivify_subsumes_clause_wp",
+        "kissat_recompute_and_promote_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpCounts.lean": frozenset({
+        "kissat_vivify_best_implied_wp",
+        "kissat_vivify_reestablish_wp",
+        "kissat_vivify_instantiate_check_wp",
+        "kissat_vivify_sift_counts_wp",
+        "kissat_vivify_sort_by_counts_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpSortFid.lean": frozenset({
+        "kissat_vivify_sort_sift_wp",
+        "kissat_vivify_sort_schedule_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpClause.lean": frozenset({
+        "kissat_vivify_has_root_lit_wp",
+        "kissat_vivify_root_simplify_wp",
+        "kissat_vivify_reuse_prefix_wp",
+        "kissat_vivify_clause_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpCommit.lean": frozenset({
+        "kissat_vivify_commit_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpDeduce.lean": frozenset({
+        "kissat_vivify_deduce_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpFinish.lean": frozenset({
+        "kissat_vivify_finish_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpInst.lean": frozenset({
+        "kissat_vivify_instantiate_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpSimplify.lean": frozenset({
+        "kissat_vivify_simplify_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Vivify/WpTop.lean": frozenset({
+        "kissat_vivify_tier_wp",
+        "kissat_vivify_wp",
+    }),
+    # Pre-existing legacy Wp files not yet retired after Deduce Proofs land.
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpAnalyzeLitClear.lean": frozenset({
+        "kissat_analyze_literal_wp",
+        "kissat_reset_analyzed_wp",
+        "kissat_on_the_fly_subsume_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpAnalyzeRsn.lean": frozenset({
+        "kissat_analyze_reason_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpOtfsBin.lean": frozenset({
+        "kissat_binary_on_the_fly_strengthen_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Deduce/WpOtfsLarge2b.lean": frozenset({
+        "kissat_large_on_the_fly_strengthen_wp",
+    }),
+    # Pre-existing legacy Wp files not yet retired after Watch Proofs land.
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp0.lean": frozenset({
+        "kissat_vector_sift_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp1.lean": frozenset({
+        "kissat_vector_radix_sort_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp2.lean": frozenset({
+        "kissat_defrag_vectors_impl_wp",
+        "kissat_defrag_vectors_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp3.lean": frozenset({
+        "kissat_push_watch_slow_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp4.lean": frozenset({
+        "kissat_push_watch_impl_wp",
+        "kissat_push_watch_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp5.lean": frozenset({
+        "kissat_pop_watch_wp",
+        "kissat_unwatch_large_wp",
+        "kissat_has_binary_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp6.lean": frozenset({
+        "kissat_remove_binary_watch_wp",
+        "kissat_delete_binary_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp7.lean": frozenset({
+        "kissat_has_ternary_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp7a.lean": frozenset({
+        "kissat_sort_binary_watches_wp",
+        "kissat_prioritize_binaries_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp8.lean": frozenset({
+        "kissat_factor_unwatch_large_wp",
+        "kissat_factor_flush_large_wp",
     }),
 }
 

@@ -742,8 +742,15 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           have h1 := hk_rd.2.1; rw [List.getElem?_eq_getElem hbd6, Option.getD_some] at h1
           exact (Option.some.inj (by
             rw [← List.getElem?_eq_getElem hbd6', hk32, List.getElem?_eq_getElem hbd6])).trans h1
+        have hk32' :
+            (1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 6 = (1280#32 + L.mv32 <<< 1).toNat + 6 := by
+          rw [BitVec.toNat_add, BitVec.toNat_shiftLeft]
+          simp only [show (1280#32).toNat = 1280 from rfl, Nat.shiftLeft_eq, Nat.pow_one,
+            Nat.add_mod_mod, Nat.mul_comm L.mv32.toNat 2]
         have hinc_k6 : (kittenStateOfScratch L vs.scratch_buf).incons ≠ 0#32 := by
-          rw [← hinc_eq]; assumption
+          rw [← hinc_eq]
+          simpa only [hk32'] using (‹_› : vs.scratch_buf[(1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 6]'
+            (by rw [hk32']; exact hbd6') ≠ 0#32)
         have hm_full : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs ⋆ R) m := by
           rw [ArrSet.extract (a := .scratch_buf) (by decide)]; dsimp only [arrAtom]; framecalc
         exact inconsExit h vs _ hd hfr hcv hfuel hb hlens hout hrefs hrep hgu hhwm_c htmk_sub

@@ -413,6 +413,13 @@ private theorem classes_unlink_continue_wp {Γ Q X F0 F_cur h₀ h hp pht_next n
             exact ⟨by rw [hsub1]; omega, hsub1 ▸ sweepPartitionOk_pop hpart', by framecalc⟩
         · ftactic => exact ⟨hncls, hpart', by framecalc⟩)
 
+private theorem classes_k6_norm (L : KittenLayout)
+    (hk32 : (1280#32 + L.mv32 <<< 1).toNat = L.k6Base) :
+    (1280 + 2 * L.mv32.toNat) % 2 ^ 32 = L.k6Base := by
+  rw [← hk32, BitVec.toNat_add, BitVec.toNat_shiftLeft]
+  simp only [show (1280#32).toNat = 1280 from rfl, Nat.shiftLeft_eq, Nat.pow_one,
+    Nat.add_mod_mod, Nat.mul_comm]
+
 private theorem classes_merge_add_live_wp {Γ Q X F0 F_cur h₀ h hp nv}
     {nc1 rbit neq la lb : BitVec 32} {vs₀ vs R m}
     (hQ : ClassesPost F0 F_cur h₀ hp nv vs₀ R Q)
@@ -451,7 +458,11 @@ private theorem classes_merge_add_live_wp {Γ Q X F0 F_cur h₀ h hp nv}
   rw [sweepClasses_carve_scr h vs'] at hm'
   sym =>
     fsteps_nogrp
-    · ftactic => exact classes_k6_inc_exit hQ hu' hlen' hk_bd (by assumption) (by framecalc)
+    · ftactic => exact classes_k6_inc_exit hQ hu' hlen' hk_bd (by
+        have h1 : (1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 6 = (1280#32 + L.mv32 <<< 1).toNat + 6 :=
+          congrArg (· + 6) ((classes_k6_norm L hk32).trans hk32.symm)
+        simpa only [h1] using (‹_› : vs'.scratch_buf[(1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 6]'
+          (by rw [h1]; exact hk_bd) ≠ 0#32)) (by framecalc)
     · ftactic => rw [← sweepClasses_carve_scr h vs'] at hm'; exact hk vs' m' hu' hpart' hm'
 
 private theorem classes_merge_eqb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -530,10 +541,9 @@ private theorem classes_merge_eqb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (by rw [hla_nat, hlc_nat]; exact litEquiv_of_sweep_unsat hpol_lt hent1 hent2)
           have hws2_match : ws2_new =
               (vs5.work_stk2.set (2 * neq.toNat) la).set (2 * neq.toNat + 1) lc := by
-            rw [hws2_new, hws2_0, hneq2, show (neq <<< 1 + 1#32 : BitVec 32) =
-              neq <<< 1 + 1 from rfl, hneq2_1]
+            rw [hws2_new, hws2_0]
           have hscr_match : scr_new = vs5.scratch_buf.set (L.k6Base + 24) (neq + 1) := by
-            rw [hscr_new, hk32]; rfl
+            rw [hscr_new, Nat.add_mod_mod, classes_k6_norm L hk32]; rfl
           have heqb'' : SweepEqBufOk F_cur h.cur_vars.toNat ws2_new (neq + 1#32).toNat := by
             rw [hws2_match, show (neq + 1#32).toNat = neq.toNat + 1 from by
               rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
@@ -625,13 +635,15 @@ private theorem classes_merge_wp {Γ Q X F0 F_cur h₀ hp tlim nv vs₀ R}
   rw [sweepClasses_carve_scr h vs] at hm; rw [P.pht_n, P.pht_m, P.k_p, P.fl_p, P.eqb_p]
   sym => (fsteps_nogrp; ftactic =>
     rename_i pk0 hpk0 _len0 _l0 _m2 pk hpk _len hmp
+    have hpm32' : (1280 + L.mv32.toNat) % 2 ^ 32 = L.phtMerged := by
+      rw [← hpm32, BitVec.toNat_add]; rfl
     have hpk_scr : pk = scr2 := by
       have hval : pk0[c.toNat + 1280] = nx := by
         dsimp only [nx, swpPhtNext]
         rw [Nat.add_comm 1280 c.toNat, ← Option.getD_some (b := 0xFFFFFFFF#32)
-          (a := pk0[c.toNat + 1280]), ← List.getElem?_eq_getElem
-            (by omega : c.toNat + 1280 < pk0.length), hpk0, hpm32, Nat.add_comm c.toNat L.phtMerged]
-      rw [hpk, hval, hpk0, hpm32]; dsimp only [scr2, scr1, nx, swpPhtNext]
+          (a := pk0[c.toNat + 1280]), ← List.getElem?_eq_getElem (by omega), hpk0, hpm32',
+          Nat.add_comm c.toNat L.phtMerged]
+      rw [hpk, hval, hpk0, hpm32']; dsimp only [scr2, scr1, nx, swpPhtNext]
       rw [Nat.add_comm c.toNat L.phtMerged, Nat.add_comm a.toNat 1280]
     rw [hpk_scr] at hmp
     refine wp_join_state1 (t := i32) (fun st => st.1) JncInv ?_ ?_
@@ -1341,38 +1353,25 @@ private theorem classes_loop_body_wp {Γ Q X F0 F_cur h₀ hp tlim nv vs₀ R}
       sym => (fsteps_nogrp <;> ftactic => first
         | exact hJ_loop rbit (ncls - 1#32) neq (steps - 1) vs m (by rw [hsub_st]; omega)
             hu (by rw [hsub_nc]; omega) (hsub_nc ▸ sweepPartitionOk_pop hpart) (hrest hm4)
-        | (have hidx_eq : (2 ^ 32 - 1 % 2 ^ 32 + ncls.toNat) % 2 ^ 32 = (ncls - 1#32).toNat := by
-             rw [hsub_nc]; omega
+        | (have hs_lt' : ncls.toNat - 1 < vs.shrink_stk.length := by rw [← hsub_nc]; omega
+           have hs_eq : vs.shrink_stk[ncls.toNat - 1]'hs_lt' = vs.shrink_stk[(ncls - 1#32).toNat] :=
+             Option.some.inj (by rw [← List.getElem?_eq_getElem hs_lt',
+               ← List.getElem?_eq_getElem (by rw [hsub_nc]; exact hs_lt'), hsub_nc])
            have hc_lt_nv : (vs.scratch_buf[vs.shrink_stk[(ncls - 1#32).toNat].toNat +
                1280]).toNat < nv.toNat := by
-             have hs_lt : (ncls - 1#32).toNat < vs.shrink_stk.length := by rw [hsub_nc]; omega
-             have hs_eq : vs.shrink_stk[(2 ^ 32 - 1 % 2 ^ 32 + ncls.toNat) % 2 ^ 32]'(by
-                 rw [hidx_eq]; exact hs_lt) = vs.shrink_stk[(ncls - 1#32).toNat] := Option.some.inj
-               (by rw [← List.getElem?_eq_getElem (hidx_eq.symm ▸ hs_lt),
-                 ← List.getElem?_eq_getElem hs_lt, hidx_eq])
-             have hsc_lt : vs.shrink_stk[(2 ^ 32 - 1 % 2 ^ 32 + ncls.toNat) % 2 ^ 32].toNat +
-                 1280 < vs.scratch_buf.length := by rw [hs_eq]; exact hswp_a_lt
-             have hc_eq' : vs.scratch_buf[vs.shrink_stk[(2 ^ 32 - 1 % 2 ^ 32 + ncls.toNat) %
-                 2 ^ 32].toNat + 1280] = vs.scratch_buf[vs.shrink_stk[(ncls - 1#32).toNat].toNat +
-                 1280] := Option.some.inj (by rw [← List.getElem?_eq_getElem hsc_lt,
-                   ← List.getElem?_eq_getElem hswp_a_lt, hs_eq])
-             rw [← hc_eq']; exact Nat.lt_of_not_ge hc
-           have hc_eq : vs.scratch_buf[swpPhtNext +
-               vs.shrink_stk[(ncls - 1#32).toNat].toNat]?.getD 0xFFFFFFFF#32 =
-               vs.scratch_buf[vs.shrink_stk[(ncls - 1#32).toNat].toNat + 1280] := by
-             change vs.scratch_buf[1280 +
-               vs.shrink_stk[(ncls - 1#32).toNat].toNat]?.getD 0xFFFFFFFF#32 = _
+             simpa only [hs_eq] using Nat.lt_of_not_ge (‹_› : ¬ nv.toNat ≤
+               (vs.scratch_buf[vs.shrink_stk[ncls.toNat - 1].toNat + 1280]'(hs_eq ▸
+                 hswp_a_lt)).toNat)
+           have hc_eq : vs.scratch_buf[swpPhtNext + vs.shrink_stk[(ncls - 1#32).toNat].toNat]?.getD
+               0xFFFFFFFF#32 = vs.scratch_buf[vs.shrink_stk[(ncls - 1#32).toNat].toNat + 1280] := by
+             change vs.scratch_buf[1280 + vs.shrink_stk[(ncls - 1#32).toNat].toNat]?.getD _ = _
              rw [Nat.add_comm 1280 _, List.getElem?_eq_getElem hswp_a_lt, Option.getD_some]
-           have hgva : vs.work_stk1[vs.shrink_stk[(ncls - 1#32).toNat].toNat]?.getD 0#32 =
-               vs.work_stk1[vs.shrink_stk[(ncls - 1#32).toNat].toNat] := by
-             rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-           have hgvc : vs.work_stk1[(vs.scratch_buf[vs.shrink_stk[(ncls - 1#32).toNat].toNat +
-               1280]).toNat]?.getD 0#32 = vs.work_stk1[(vs.scratch_buf[vs.shrink_stk[(ncls -
-               1#32).toNat].toNat + 1280]).toNat] := by
-             rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
            have hinner := classes_loop_body_inner_wp E P hu hncls_pos hncls hpart ha_lt_nv hc_lt_nv
-             hc_eq hgva hgvc hsteps_pos (hrest hm4) J_loop hJ_loop
-           clear hm4; sym => (fsteps_nogrp; ftactic => rw [← P.pht_n, ← P.k_p]; exact hinner)))))
+             hc_eq (by rw [List.getElem?_eq_getElem (by omega), Option.getD_some])
+             (by rw [List.getElem?_eq_getElem (by omega), Option.getD_some])
+             hsteps_pos (hrest hm4) J_loop hJ_loop
+           clear hm4; sym => (fsteps_nogrp; ftactic =>
+             rw [← P.pht_n, ← P.k_p]; simp only [hs_eq]; exact hinner)))))
 
 private theorem classes_main_wp {Γ Q X F0 F_cur h₀ hp tlim nv vs₀ R}
     {h : FullHdr} {pht_next pht_merged k_ptr assump_ptr kvals fl eqb heads ws1 pols : BitVec 64}
@@ -1423,8 +1422,8 @@ private theorem classes_top_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h : Full
   rw [Func.wp, hrfl]
   let L := kittenLayoutOfCap h.scratch_cap.toNat; let ks := kittenStateOfScratch L vs.scratch_buf
   have hb := hkh.toBounds; have hscr_ge := hcone.scr_ge; have hscr_lt := hb.scratch_cap_lt
-  have hL := sweep_layout_valid hscr_ge hscr_lt; have hL_scr := sweep_layout_scrLen hscr_ge
-  have hmv_bds := sweep_maxV_bounds hscr_ge
+  have hL := sweep_layout_valid hscr_ge hscr_lt
+  have hL_scr := sweep_layout_scrLen hscr_ge; have hmv_bds := sweep_maxV_bounds hscr_ge
   have hlen_s : vs.scratch_buf.length = h.scratch_cap.toNat := hlens .scratch_buf (by decide)
   have ⟨hk64, hk32⟩ := classes_k6_base_toNat L hL hmv_bds.2.1
   have hk_scr := (classes_k6_scr_le h vs.scratch_buf.length nv.toNat hscr_ge hscr_lt hlen_s).1
@@ -1433,11 +1432,10 @@ private theorem classes_top_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h : Full
       vs.scratch_buf.length := by rw [hk64]; dsimp only [L, KittenLayout.k6Base] at hk_scr ⊢; omega
   have hk_bd21 : (BitVec.setWidth 64 (1280#32 + L.mv32 <<< 1)).toNat + 21 <
       vs.scratch_buf.length := by omega
-  have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 := by
-    have h2 : L.maxV ≤ 8192 := hmv_bds.2.1
-    exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      Proofs.Kitten.kittenLayout_mv32_toNat hL, hmv_bds.2.2, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)])
+  have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 :=
+    BitVec.eq_of_toNat_eq (by have h2 : L.maxV ≤ 8192 := hmv_bds.2.1; rw [BitVec.toNat_setWidth,
+      BitVec.toNat_ofNat, Proofs.Kitten.kittenLayout_mv32_toNat hL, hmv_bds.2.2,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
   unfold swClsTopAst; sym => (fsteps_nogrp; ftactic =>
     c0_hcall hMaxV; dsimp only [kittenMaxVarsSpec]; sym => (fstep; ftactic =>
       have hmv_nat := Proofs.Kitten.kittenLayout_mv32_toNat hL
@@ -1454,18 +1452,20 @@ private theorem classes_top_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h : Full
             rw [hks1]; exact hcone.nv_eq
           have hu1 : ClassesStateInv F0 F_cur h hp nv vs h (vs.set .scratch_buf scr1) rbit_in
               0#32 := ⟨SweepDenseFrame.refl hl0, rfl, rfl, rfl, rfl, Nat.le_refl _, hext, hinc,
-            hb, hkh, arrLensOk_set hlens .scratch_buf scr1 (hlen1.trans hL_scr),
-            fun a ha => by have hne : a ≠ .scratch_buf := fun he => ha (by subst he; decide)
-                           rw [ArrVals.get_set_ne vs hne scr1],
+            hb, hkh, arrLensOk_set hlens .scratch_buf scr1 (hlen1.trans hL_scr), fun a ha => by
+              rw [ArrVals.get_set_ne vs (show a ≠ .scratch_buf from fun he => ha (by
+                subst he; decide)) scr1],
             rfl, rfl, rfl, rfl, rfl, har, hwat, hvsd, sweepConeOk_congr hcone rfl rfl rfl
               (by rw [hsb1, hks1]; exact kittenInv_set_neq 0#32 hcone.inv) (hsb1 ▸ hnv1),
             sweepHwmOk_of_tailEq hhwm rfl (by rw [hsb1, hks1]; exact ⟨rfl, rfl, fun _ _ _ => ⟨rfl,
               rfl, rfl, rfl, rfl, rfl, rfl⟩⟩) ((hsb1 ▸ hnv1).trans hcone.nv_eq.symm), hrbit0,
             by rw [hsb1, hks1], ⟨Nat.zero_le _, fun i hi => by
               simp only [BitVec.toNat_ofNat] at hi; omega⟩, by rw [hsb1, hks1]⟩
-          have hkmv_eq : vs.scratch_buf[(1280#32 + L.mv32 <<< 1).toNat + 21] = ks.max_v := by
-            have h1 := hk_rd.2.2.2.2.1; rw [List.getElem?_eq_getElem (hk_rd.1 21 (by decide)),
-              Option.getD_some] at h1; simpa [hk32] using h1
+          have hk6_21 : 1280 + 2 * L.mv32.toNat + 21 = L.k6Base + 21 := by
+            unfold KittenLayout.k6Base; rw [Proofs.Kitten.kittenLayout_mv32_toNat hL]
+          have hkmv_eq : vs.scratch_buf[1280 + 2 * L.mv32.toNat + 21]'(hk6_21 ▸ hk_rd.1 21
+              (by decide)) = ks.max_v := by
+            simpa [hk6_21, List.getElem?_eq_getElem (hk_rd.1 21 (by decide))] using hk_rd.2.2.2.2.1
           refine wp_join_state1 (t := i64) (fun x => x) (fun _ m' => (Eq (h.At hp) ⋆ ArrSet h
             sweepClassesArrs (vs.set .scratch_buf scr1) ⋆ R) m') ?_ ?_
           · intro _Js smask m_sm hm_sm; rw [Blocks.get_here]; dsimp only
@@ -1474,8 +1474,8 @@ private theorem classes_top_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h : Full
               ?_
             sym => (fsteps_nogrp; ftactic =>
               rw [hkmv_eq, ← hu3.mv_eq]
-              exact classes_main_wp E ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hu3 hncls3
-                hpart3 hm3)
+              exact classes_main_wp E ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+                hu3 hncls3 hpart3 hm3)
           · intro _Js hJs; sym => fsteps_nogrp <;> ftactic => first
               | exact sweepClasses_set_scr_mem rfl rfl (by framecalc)
               | exact hJs _ _ (sweepClasses_set_scr_mem rfl rfl (by framecalc))))))

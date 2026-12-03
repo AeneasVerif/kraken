@@ -64,6 +64,10 @@ noncomputable abbrev of_eq := @castModule
 
 /-! ### `Module.optInlinePolicy` & `Module.optInline` `FnSpec` lifts -/
 
+section WithPostPair
+
+variable [PostPairOk T]
+
 /-- Lift a `LinkedCert` over `mod.optInlinePolicy policy` and source `ModuleOk Γ mod` to
 `T.Defined ∧ T.FnSpec` over any host `h` containing `cert.code` at `k₀`. -/
 theorem fnSpec_optInlinePolicy
@@ -176,6 +180,8 @@ theorem fnSpec_noExit_of_legalSigAll_optInline {maxSize : Nat}
     T.Defined h f.name ∧ T.FnSpec h f.name (Γ f.name f.as f.rs) (cert.bound f.name) nX :=
   cert.fnSpec_noExit_of_legalSigAll_optInlinePolicy h Γ k₀ hc hu hM hleg hf hnoex
 
+end WithPostPair
+
 /-! ### Concrete `TargetInit` `Eventually` lifts for `optInlinePolicy` / `optInline` -/
 
 section ConcreteInit
@@ -193,6 +199,10 @@ abbrev InlRet1SepEv
         Std.ExtHashMap.emp))
     (T.mach.mkState (I.initState (cert.bound f.name) bsMem args)
       (T.mach.labelAddr cert.host f.name))
+
+section EventuallyWithPostPair
+
+variable [PostPairOk T]
 
 /-- End-to-end `Eventually` theorem from source `ModuleOk Γ mod` to execution on `cert.host`. -/
 theorem eventually_fnSpec_optInlinePolicy
@@ -285,6 +295,8 @@ theorem eventually_ret1_sep_i64_optInline {maxSize : Nat}
   cert.eventually_ret1_sep_i64_optInlinePolicy I Γ hM hf hret has hrs hnoex
     bsMem args v P hbs hargs hspec hQ hbound
 
+end EventuallyWithPostPair
+
 end ConcreteInit
 
 end LinkedCert
@@ -306,7 +318,7 @@ private theorem fn_mem_eq_of_nodup :
 /-- Raw `compileModuleOptInlinePolicy` soundness bridge to `T.Defined ∧ T.FnSpec` over any
 host `host` containing `code` at `k₀` (zero `LinkedCert` or `TargetLayout` dependency). -/
 theorem fnSpec_of_compileModuleOptInlinePolicy
-    {T : Target} {lt : LegalTarget} {M : Module} {Γ : Env} {policy : InlinePolicy}
+    {T : Target} [PostPairOk T] {lt : LegalTarget} {M : Module} {Γ : Env} {policy : InlinePolicy}
     {hints : List T.toIsa.Hints} {code : List T.Directive} {bounds : List (Sym × Nat)}
     (host : T.mach.Host) (k₀ : Nat)
     (hcm : compileModuleOptInlinePolicy T.toIsa lt T.frame.raBytes [] [] 0
@@ -335,7 +347,7 @@ theorem fnSpec_of_compileModuleOptInlinePolicy
 /-- Fixed-`maxB` raw `compileModuleOptInlinePolicy` soundness bridge, discharging stack
 monotonicity via `Target.FnSpec.mono_stack`. -/
 theorem fnSpec_maxB_of_compileModuleOptInlinePolicy
-    {T : Target} {lt : LegalTarget} {M : Module} {Γ : Env} {policy : InlinePolicy}
+    {T : Target} [PostPairOk T] {lt : LegalTarget} {M : Module} {Γ : Env} {policy : InlinePolicy}
     {hints : List T.toIsa.Hints} {code : List T.Directive} {bounds : List (Sym × Nat)}
     {maxB : Nat} (host : T.mach.Host) (k₀ : Nat)
     (hcm : compileModuleOptInlinePolicy T.toIsa lt T.frame.raBytes [] [] 0

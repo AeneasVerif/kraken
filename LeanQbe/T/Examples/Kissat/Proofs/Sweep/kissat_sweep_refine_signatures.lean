@@ -161,16 +161,18 @@ public theorem kissat_sweep_refine_signatures_wp (Γ : Env)
                         have hi_vals : (i <<< (1 : Nat)).toNat < ks.vals.length := by
                           rw [hsh_ks.vals_len, hE_eff]; grind
                         have hi1 : (i + 1).toNat = i.toNat + 1 := by grind
-                        simp only [hmv_eq]
-                        have h1280 : (1280#32 + L.mv32 <<< (1 : Nat)).toNat + 21 -
-                            (1280 + L.mv32 <<< (1 : Nat)).toNat = 21 := by
-                          change (1280#32 + L.mv32 <<< (1 : Nat)).toNat + 21 -
-                            (1280#32 + L.mv32 <<< (1 : Nat)).toNat = 21
-                          exact Nat.add_sub_cancel_left _ 21
+                        have hmv_nat' :
+                            kittenMaxVars h.scratch_cap.toNat % 2 ^ 64 % 2 ^ 32 = L.mv32.toNat := by
+                          simpa [BitVec.toNat_setWidth, BitVec.toNat_ofNat] using
+                            congrArg BitVec.toNat hmv_eq
+                        simp only [hmv_eq, hmv_nat']
+                        have h1280 : (1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 21 -
+                            (1280 + 2 * L.mv32.toNat) % 2 ^ 32 = 21 :=
+                          Nat.add_sub_cancel_left _ 21
                         have h21 :
                             (kittenHdrWords (KittenState.ofSlab L (vs.scratch_buf.drop L.k6Base)))[
-                              (1280#32 + L.mv32 <<< (1 : Nat)).toNat + 21 -
-                                (1280 + L.mv32 <<< (1 : Nat)).toNat]'(by
+                              (1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 21 -
+                                (1280 + 2 * L.mv32.toNat) % 2 ^ 32]'(by
                               rw [h1280, kittenHdrWords_length_eq]; omega) =
                               E.mv32 := by
                           have h21' :

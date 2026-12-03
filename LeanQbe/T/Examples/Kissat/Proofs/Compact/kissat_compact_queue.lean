@@ -70,18 +70,14 @@ private structure QLinkSt (qs qp qn : List (BitVec 32)) (ncv : Nat) where
   hqn : qnL.length = qn.length
 
 private theorem qinit_step_lo {wsL : List (BitVec 32)} {i : BitVec 64} {ncv : Nat}
-    (hi_lt : i.toNat < ncv) (hi_ws : i.toNat < wsL.length) (hncv_bd : ncv < 2 ^ 32)
+    (hi_lt : i.toNat < ncv) (hi_ws : i.toNat < wsL.length)
     (hlo : ∀ k, k < i.toNat → (wsL[k]?.getD 0#32).toNat < ncv) :
     ∀ k, k < i.toNat + 1 →
       ((wsL.set i.toNat (i.setWidth 32))[k]?.getD 0#32).toNat < ncv := by
   intro k hk
   by_cases hki : k = i.toNat
-  · subst hki
-    rw [List.getElem?_set_self hi_ws, Option.getD_some, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by omega)]
-    exact hi_lt
-  · rw [List.getElem?_set_ne (Ne.symm hki)]
-    exact hlo k (by omega)
+  · subst hki; rw [List.getElem?_set_self hi_ws, Option.getD_some]; grind (instances := 0)
+  · rw [List.getElem?_set_ne (Ne.symm hki)]; exact hlo k (by omega)
 
 private theorem qsort_lo_of_sift {wsL ws' : List (BitVec 32)} {m ncv : Nat}
     (hm : m ≤ ncv)
@@ -198,24 +194,22 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                 · ftactic =>
                     have hi_ws : st1.i.toNat < st1.wsL.length := by
                       rw [st1.hlen]; exact Nat.lt_of_lt_of_le hc hws_len
-                    have hi4_div : (st1.i * 4#64).toNat / 4 = st1.i.toNat :=
-                      bv64_mul4_div4 (by have := hc; omega)
-                    have hi4_mod : (st1.i * 4#64).toNat % 4 = 0 :=
-                      bv64_mul4_mod4 (by have := hc; omega)
+                    have hi4_div : (st1.i * 4#64).toNat / 4 = st1.i.toNat := by
+                      have := hc; grind (instances := 0)
+                    have hi4_mod : (st1.i * 4#64).toNat % 4 = 0 := by
+                      have := hc; grind (instances := 0)
                     sym =>
                       fsteps
                       ftactic =>
                         rename_i m2 ws1 hws1 hlen1 hm2
-                        have hi1 : (st1.i + 1#64).toNat = st1.i.toNat + 1 :=
-                          bv64_add1_toNat (by have := hc; omega)
+                        have hi1 : (st1.i + 1#64).toNat = st1.i.toNat + 1 := by
+                          have := hc; grind (instances := 0)
                         have hlo' : ∀ k, k < (st1.i + 1#64).toNat →
                             (ws1[k]?.getD 0#32).toNat < ncv.toNat := by
                           rw [hi1, hws1, hi4_div]
-                          exact qinit_step_lo hc hi_ws hncv_bd st1.hlo
-                        have hdec : ncv.toNat - (st1.i + 1#64).toNat < ncv.toNat - st1.i.toNat := by
-                          rw [hi1]; have := hc; omega
+                          exact qinit_step_lo hc hi_ws st1.hlo
                         exact hstep1 ⟨st1.i + 1#64, ws1, by omega, by rw [hlen1, st1.hlen], hlo'⟩
-                          m2 hdec
+                          m2 (by dsimp only; rw [hi1]; have := hc; omega)
                           (by simp only [Std.ExtHashMap.sep_assoc] at hm2 ⊢; exact hm2)
                 · ftactic =>
                     have hlo_all : ∀ k, k < ncv.toNat → (st1.wsL[k]?.getD 0#32).toNat < ncv.toNat :=
@@ -246,10 +240,10 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                           · ftactic =>
                               have hi_ws2 : st4.i.toNat < st2.wsL.length :=
                                 Nat.lt_of_lt_of_le hc hws2_len
-                              have hi4_div : (st4.i * 4#64).toNat / 4 = st4.i.toNat :=
-                                bv64_mul4_div4 (by have := hc; omega)
-                              have hi4_mod : (st4.i * 4#64).toNat % 4 = 0 :=
-                                bv64_mul4_mod4 (by have := hc; omega)
+                              have hi4_div : (st4.i * 4#64).toNat / 4 = st4.i.toNat := by
+                                have := hc; grind (instances := 0)
+                              have hi4_mod : (st4.i * 4#64).toNat % 4 = 0 := by
+                                have := hc; grind (instances := 0)
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
@@ -261,12 +255,10 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                     rw [hv_eq]
                                     have htmp := st2.hlo st4.i.toNat hc
                                     rwa [List.getElem?_eq_getElem hi_ws2, Option.getD_some] at htmp
-                                  have hv_bd : (v.setWidth 64).toNat < 2 ^ 62 := by
-                                    rw [bv32_setWidth64_toNat]; omega
                                   have hv4_div : (v.setWidth 64 * 4#64).toNat / 4 = v.toNat := by
-                                    rw [bv64_mul4_div4 hv_bd, bv32_setWidth64_toNat]
-                                  have hv4_mod : (v.setWidth 64 * 4#64).toNat % 4 = 0 :=
-                                    bv64_mul4_mod4 hv_bd
+                                    grind (instances := 0)
+                                  have hv4_mod : (v.setWidth 64 * 4#64).toNat % 4 = 0 := by
+                                    grind (instances := 0)
                                   refine wp_join_state
                                     (fun x : BitVec 32 => (x, ())) (fun _ mx => mx = m4) ?_ ?_
                                   · rintro _ prev mx rfl
@@ -295,39 +287,32 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                               rename_i m4n qn1 hqn1 hlen_qn1 hm4n m4s qs1 hqs1
                                                 hlen_qs1 hm4s
                                               have hi1 : (st4.i + 1#64).toNat = st4.i.toNat + 1 :=
-                                                bv64_add1_toNat (by have := hc; omega)
-                                              have hdec : ncv.toNat - (st4.i + 1#64).toNat <
-                                                  ncv.toNat - st4.i.toNat := by
-                                                rw [hi1]; have := hc; omega
+                                                by have := hc; grind (instances := 0)
                                               refine hstep4 ⟨st4.i + 1#64, qs1, qp1, qn1, by omega,
                                                 by rw [hlen_qs1, st4.hqs],
                                                 by rw [hlen_qp1, st4.hqp],
-                                                by rw [hlen_qn1, st4.hqn]⟩ m4s hdec ?_
+                                                by rw [hlen_qn1, st4.hqn]⟩ m4s
+                                                (by dsimp only; rw [hi1]; have := hc; omega) ?_
                                               dsimp only
                                               simp only [Std.ExtHashMap.sep_assoc] at hm4s ⊢
                                               exact hm4s
                                         · intro Jn hJn
-                                          have hi1 : (st4.i + 1#64).toNat = st4.i.toNat + 1 :=
-                                            bv64_add1_toNat (by have := hc; omega)
+                                          have hi1 : (st4.i + 1#64).toNat = st4.i.toNat + 1 := by
+                                            have := hc; grind (instances := 0)
                                           sym =>
                                             fsteps_nogrp
                                             · ftactic => rfl
                                             · ftactic =>
                                                 have hi1_lt : (st4.i + 1#64).toNat <
                                                     st2.wsL.length := by
-                                                  have hlt' := hc
-                                                  change ¬ ncv.toNat ≤
-                                                      (st4.i.toNat + (1#64).toNat) % 2 ^ 64 at hlt'
-                                                  rw [← BitVec.toNat_add] at hlt'
-                                                  have := Nat.lt_of_not_le hlt'
-                                                  omega
+                                                  have hlt' := hc; grind (instances := 0)
                                                 have hi1_div :
                                                     ((st4.i + 1#64) * 4#64).toNat / 4 =
-                                                      (st4.i + 1#64).toNat :=
-                                                  bv64_mul4_div4 (by omega)
+                                                      (st4.i + 1#64).toNat := by
+                                                  grind (instances := 0)
                                                 have hi1_mod :
-                                                    ((st4.i + 1#64) * 4#64).toNat % 4 = 0 :=
-                                                  bv64_mul4_mod4 (by omega)
+                                                    ((st4.i + 1#64) * 4#64).toNat % 4 = 0 := by
+                                                  grind (instances := 0)
                                                 sym =>
                                                   fsteps
                                                   ftactic => rfl
@@ -336,32 +321,30 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                       fsteps_nogrp
                                       · ftactic => rfl
                                       · ftactic =>
-                                          have hi_pos : 0 < st4.i.toNat :=
-                                            Nat.pos_of_ne_zero fun h0 =>
-                                              hc (BitVec.eq_of_toNat_eq h0)
-                                          have him1 : (st4.i - 1#64).toNat = st4.i.toNat - 1 :=
-                                            bv64_sub1_toNat hi_pos
+                                          have hi_pos : 0 < st4.i.toNat := by
+                                            have := hc; grind (instances := 0)
+                                          have him1 : (st4.i - 1#64).toNat = st4.i.toNat - 1 := by
+                                            grind (instances := 0)
                                           have him1_lt : (st4.i - 1#64).toNat < st2.wsL.length := by
                                             omega
                                           have him1_div : ((st4.i - 1#64) * 4#64).toNat / 4 =
-                                              (st4.i - 1#64).toNat := bv64_mul4_div4 (by omega)
+                                              (st4.i - 1#64).toNat := by grind (instances := 0)
                                           have him1_mod : ((st4.i - 1#64) * 4#64).toNat % 4 = 0 :=
-                                            bv64_mul4_mod4 (by omega)
+                                            by grind (instances := 0)
                                           sym =>
                                             fsteps
                                             ftactic => rfl
                           · ftactic =>
                               have h0_lt : (0#64 : BitVec 64).toNat < st2.wsL.length := by
-                                have : (0#64 : BitVec 64).toNat = 0 := rfl
-                                omega
-                              have hnm1 : (ncv - 1#64).toNat = ncv.toNat - 1 :=
-                                bv64_sub1_toNat hncv_pos
+                                grind (instances := 0)
+                              have hnm1 : (ncv - 1#64).toNat = ncv.toNat - 1 := by
+                                grind (instances := 0)
                               have hnm1_lt : (ncv - 1#64).toNat < st2.wsL.length := by
                                 rw [hnm1]; omega
                               have hnm1_div : ((ncv - 1#64) * 4#64).toNat / 4 =
-                                  (ncv - 1#64).toNat := bv64_mul4_div4 (by omega)
-                              have hnm1_mod : ((ncv - 1#64) * 4#64).toNat % 4 = 0 :=
-                                bv64_mul4_mod4 (by omega)
+                                  (ncv - 1#64).toNat := by grind (instances := 0)
+                              have hnm1_mod : ((ncv - 1#64) * 4#64).toNat % 4 = 0 := by
+                                grind (instances := 0)
                               sym =>
                                 fsteps
                                 ftactic =>
@@ -384,8 +367,7 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                 array (t := i32) h.wsort st2.wsL ⋆ R) m2)
                               ?_ ?_
                             · intro J3 hJ3
-                              exact hJ3 ⟨ncv >>> 1#64, st1.wsL,
-                                by rw [bv64_shr1_toNat]; exact Nat.div_le_self _ _,
+                              exact hJ3 ⟨ncv >>> 1#64, st1.wsL, by grind (instances := 0),
                                 st1.hlen, hlo_all⟩ m1
                                 (by simp only [Std.ExtHashMap.sep_assoc] at hm1 ⊢; exact hm1)
                             · rintro J3 st3 m3 hm3 hstep3
@@ -394,8 +376,6 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                 fsteps_nogrp
                                 · ftactic =>
                                     have hst_pos : 0 < st3.start.toNat := hc
-                                    have hsm1 : (st3.start - 1#64).toNat = st3.start.toNat - 1 :=
-                                      bv64_sub1_toNat hst_pos
                                     let Rs := (Eq (h.At hp) ⋆ array (t := i32) h.q_prev qp ⋆
                                       array (t := i32) h.q_next qn ⋆ R)
                                     let Ps : Post [] := fun _ m' =>
@@ -411,9 +391,7 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                     refine ⟨Ps, X, hsift _ m3 Ps X ?_,
                                       fun _ m' hm' => ?_, fun _ _ _ _ hx => hx⟩
                                     · refine ⟨qs, st3.wsL, Rs,
-                                        by
-                                          change (st3.start - 1#64).toNat < ncv.toNat
-                                          rw [hsm1]; have := hst_pos; have := st3.hst; omega,
+                                        by have := st3.hst; grind (instances := 0),
                                         by rw [st3.hlen]; exact hws_len,
                                         by have := hncv_bd; omega,
                                         fun k hk => Nat.lt_of_lt_of_le (st3.hlo k hk) hqs_len,
@@ -428,10 +406,10 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                         fstep
                                         ftactic =>
                                           refine hstep3 ⟨st3.start - 1#64, ws',
-                                            by have := hsm1; have := st3.hst; omega,
+                                            by have := st3.hst; grind (instances := 0),
                                             by rw [hlen', st3.hlen], hlo_all'⟩ m' ?_
                                             (qmem_from_sift hm'')
-                                          dsimp only; have := hsm1; have := hst_pos; omega
+                                          dsimp only; grind (instances := 0)
                                 · ftactic =>
                                     rename_i hc_gt1 _
                                     refine wp_while_state
@@ -444,10 +422,8 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                         array (t := i32) h.wsort st4.wsL ⋆ R) m4)
                                       ?_ ?_
                                     · intro J4 hJ4
-                                      have hnm1 : (ncv - 1#64).toNat = ncv.toNat - 1 :=
-                                        bv64_sub1_toNat hncv_pos
-                                      exact hJ4 ⟨ncv - 1#64, st3.wsL, by omega, st3.hlen,
-                                        st3.hlo⟩ m3 hm3
+                                      exact hJ4 ⟨ncv - 1#64, st3.wsL, by grind (instances := 0),
+                                        st3.hlen, st3.hlo⟩ m3 hm3
                                     · rintro J4 st4 m4 hm4 hstep4
                                       rw [Blocks.get_here]; dsimp only
                                       sym =>
@@ -462,10 +438,10 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                             have he_lt : st4.endIdx.toNat < st4.wsL.length := by
                                               rw [st4.hlen]; have := st4.hend; omega
                                             have he4_div : (st4.endIdx * 4#64).toNat / 4 =
-                                                st4.endIdx.toNat :=
-                                              bv64_mul4_div4 (by have := st4.hend; omega)
-                                            have he4_mod : (st4.endIdx * 4#64).toNat % 4 = 0 :=
-                                              bv64_mul4_mod4 (by have := st4.hend; omega)
+                                                st4.endIdx.toNat := by
+                                              have := st4.hend; grind (instances := 0)
+                                            have he4_mod : (st4.endIdx * 4#64).toNat % 4 = 0 := by
+                                              have := st4.hend; grind (instances := 0)
                                             have he_idx : (st4.endIdx * 4#64).toNat / 4 <
                                                 st4.wsL.length := by
                                               rw [he4_div]; exact he_lt
@@ -532,18 +508,14 @@ public theorem kissat_compact_queue_wp (Γ : Env)
                                                       (ws'[k]?.getD 0#32).toNat < ncv.toNat :=
                                                     qsort_lo_of_sift (Nat.le_of_lt st4.hend)
                                                       hlo_sw hhi' hlo'
-                                                  have hem1 : (st4.endIdx - 1#64).toNat =
-                                                      st4.endIdx.toNat - 1 :=
-                                                    bv64_sub1_toNat he_pos
                                                   sym =>
                                                     fsteps
                                                     ftactic =>
                                                       refine hstep4 ⟨st4.endIdx - 1#64, ws',
-                                                        by have := hem1; have := st4.hend; omega,
+                                                        by have := st4.hend; grind (instances := 0),
                                                         by rw [hlen', hws2_len], hlo_all'⟩ m' ?_
                                                         (qmem_from_sift hm'')
-                                                      dsimp only; have := hem1; have := he_pos
-                                                      omega
+                                                      dsimp only; grind (instances := 0)
                                         · ftactic =>
                                             exact hJ2 ⟨st4.wsL, st4.hlen, st4.hlo⟩ m4 hm4
                         · ftactic =>

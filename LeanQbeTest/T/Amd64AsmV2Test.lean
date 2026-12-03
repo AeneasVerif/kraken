@@ -2,7 +2,7 @@ module
 
 import LeanQbe.T.Amd64.AsmV2.Sound
 import LeanQbe.T.Amd64.AsmV2.InstrSound6
-import LeanQbe.T.Asm.MiniElf64
+import LeanQbe.T.Asm.Elf64
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
 meta import Lean
@@ -10,7 +10,7 @@ meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.AsmV2.Sound
-meta import LeanQbe.T.Asm.MiniElf64
+meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 meta import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
@@ -25,7 +25,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
    (`W8/W16/W32/W64`), addressing modes (`baseDisp`, `sib`, `idxOnly`, `ripRel`), `CondCode`s,
    `RelaxChoices` (`allRel32` & `shortBranches`), `placeEntryZero` (`k₀ = 0` & `k₀ = 1` trampoline),
    negative rejection tests (`alignLoopHeaders = true`, unsupported `.cld`), `CodeBlob` `.bin`
-   roundtrip & digest check, and `MiniElf64` `.o` structure validation (`readelf`).
+   roundtrip & digest check, and `Elf64` `.o` structure validation (`readelf`).
 2. `LinkedCert` and `LinkedCertScc` soundness instantiation (`linkedCert_codeBlob_sound` and
    `linkedCertScc_codeBlob_sound`), `<= std3` axiom audit (`checkAllowedAxioms`), and module
    isolation (`0` Arm64 / `Vll`).
@@ -325,7 +325,7 @@ private meta def countDisasmBytesAndInsns (outText : String) : Nat × Nat :=
 private meta def checkObjdumpParity (tag : String) (prog : _root_.Program)
     (entry? : Option String) (verifyReadelf : Bool := false) : IO (Nat × Nat × Nat) := do
   let blob ← IO.ofExcept <| assembleX64 prog entry?
-  let elfBytes ← IO.ofExcept <| serializeMiniElf64 blob "main_fn"
+  let elfBytes ← IO.ofExcept <| serializeCodeBlobElf64 blob "main_fn"
   let pid ← IO.Process.getPID
   let tmpPath : System.FilePath := s!"/tmp/leanqbe_asmv2_{tag}_{pid}.o"
   IO.FS.writeBinFile tmpPath elfBytes

@@ -400,19 +400,23 @@ public theorem kissat_sweep_extract_partition_table_wp (Γ : Env)
                             refine hL_out (ncls_b, b + 1#32, scr_b, sstk_b, mclr_b) mj
                               (by dsimp only; rw [hb1]; unfold swpPhtSz at hb_lt ⊢; omega) hInvOut
                       · intro Js hJs
+                        have hhead_b_eq : ((256 : BitVec 32) + b).toNat = 256 + b.toNat := by
+                          rw [BitVec.toNat_add, show ((256 : BitVec 32)).toNat = 256 by decide,
+                            Nat.mod_eq_of_lt (by unfold swpPhtSz at hb_lt; omega)]
                         have hhead_b_lt : ((256 : BitVec 32) + b).toNat < scr_b.length := by
-                          rw [hscr_bL, BitVec.toNat_add, show ((256 : BitVec 32)).toNat = 256 by
-                            decide, Nat.mod_eq_of_lt (by unfold swpPhtSz at hb_lt; omega)]
-                          unfold swpPhtSz at hb_lt; unfold kittenMinScr at hge_scr; omega
+                          rw [hhead_b_eq, hscr_bL]; unfold swpPhtSz at hb_lt
+                          unfold kittenMinScr at hge_scr; omega
+                        have hhead_b_lt256 : 256 + b.toNat < scr_b.length :=
+                          hhead_b_eq ▸ hhead_b_lt
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
                               rename_i scr_c hscr_c hlen_c _ _ mclr_c hmclr_c hmlen_c hm_c
                               have hh0_lt :
-                                  (scr_b[((256 : BitVec 32) + b).toNat]'(hhead_b_lt)).toNat <
-                                    nv.toNat := by assumption
+                                  (scr_b[256 + b.toNat]'(hhead_b_lt256)).toNat < nv.toNat := by
+                                assumption
                               have hg_pos : 0 < guard.toNat := by assumption
-                              let h0 := scr_b[((256 : BitVec 32) + b).toNat]'(hhead_b_lt)
+                              let h0 := scr_b[256 + b.toNat]'(hhead_b_lt256)
                               have hh0_lt' : h0.toNat < nv.toNat := hh0_lt
                               have hsig_bd : ∀ hp',
                                   (vs.work_stk1[h0.toNat]'hp').toNat < vs.sim_sig.length := by
@@ -432,7 +436,7 @@ public theorem kissat_sweep_extract_partition_table_wp (Γ : Env)
                                   have hy0_bd : h0.toNat + 1280 < scr_c.length := by
                                     rw [hlen_c, hscr_bL]; unfold swpPhtNext at hbd_next; omega
                                   have hc := ext_clear_head_ok hb_lt hh0_lt' hge_scr hL_ge512
-                                    hbd_next hscr_bL hfr_b hpht_b hscr_c hy0_bd
+                                    hbd_next hscr_bL hfr_b hpht_b (hhead_b_eq ▸ hscr_c) hy0_bd
                                   rcases hc with ⟨hscr_cL, hfr_c, hpht_c, hy0_rel⟩
                                   have hmclr_cL : mclr_c.length = h.max_vars.toNat := by
                                     rw [hmlen_c, hmclr_bL]
@@ -671,7 +675,8 @@ public theorem kissat_sweep_extract_partition_table_wp (Γ : Env)
                                                                   rename_i scr' hscr' _ hm'
                                                                   have hr := ext_relink_head_ok
                                                                     hb_lt hy_lt hge_scr hL_ge512
-                                                                    hscr_inL hfr_in hpht_in hscr'
+                                                                    hscr_inL hfr_in hpht_in
+                                                                    (hhead_b_eq ▸ hscr')
                                                                   exact ⟨scr', hr.1, hr.2.1,
                                                                     hr.2.2, hm'⟩
                                                               · ftactic =>

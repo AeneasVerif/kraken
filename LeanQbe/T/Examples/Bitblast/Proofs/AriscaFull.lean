@@ -865,7 +865,8 @@ Composes ANY `decodeNormalizeAndLowerWasm`-accepted `.wasm` guest (compiled as a
 yielding `T.Defined h "bv_solve_bytes_arisca"` and
 `T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec` (`0` ISA imports, `<= std3`). -/
 public theorem linked_certScc_bv_arisca_fnSpec
-    {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))

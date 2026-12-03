@@ -47,7 +47,7 @@ theorem rfc8439_expected_bytes_eq_bytesOf :
 theorem chachaInitBytes_length : chachaInitBytes.length ≤ 8192 := by
   simp [chachaInitBytes, bytesOf_length, chachaOut0, State.toRows, Ty.bytes, Ty.size]
 
-theorem chacha20_module_fnspec_gen {T : Target} {lt : LegalTarget}
+theorem chacha20_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
     {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] [] 0 chacha20Module.fns hints 2048)
     (hh : T.mach.Host)
@@ -238,7 +238,7 @@ theorem subMod25519_spec_ok {out pa pb : BitVec 64} {as bs out0 : List (BitVec 6
     fun rs m' hrs hsub hlt hm' =>
       ⟨rs, hrs, hsub, hlt, by rw [sep_emp] at hm'; exact sep_ac hm'⟩⟩
 
-theorem bignum_single_fnspec_gen {T : Target} {lt : LegalTarget} {f : Fn}
+theorem bignum_single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {f : Fn}
     {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] [] 0 [f] hints 2048) (hh : T.mach.Host)
     (hacyc : ({ fns := [f], externs := [], exits := [] } : Module).checkAcyclic = true)
@@ -312,7 +312,7 @@ open LeanQbe.T.Examples.UnionFind
 theorem ufInitBytes_length : ufInitBytes.length ≤ 8192 := by
   simp [ufInitBytes, bytes64_length, init]
 
-theorem uf_module_fnspec_gen {T : Target} {lt : LegalTarget}
+theorem uf_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
     {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] [] 0 ufFns hints 2048) (hh : T.mach.Host)
     (hi64 : lt.legalSig [i64] = [i64])
@@ -370,7 +370,7 @@ theorem litmus_allFns_wf : ∀ fn ∈ allFns, fn.Wf := by
   · exact spill10_wf
   · exact sumcall_wf
 
-theorem litmus_noExit_fnspec_gen {T : Target} {lt : LegalTarget} {mod : Module}
+theorem litmus_noExit_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {mod : Module}
     {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] [] 0 mod.fns hints 2048) (hh : T.mach.Host)
     (hsupp : ∀ fn ∈ allFns, (fn.earlyOpt).body.supportsSource lt = true)
@@ -388,7 +388,7 @@ theorem litmus_noExit_fnspec_gen {T : Target} {lt : LegalTarget} {mod : Module}
     (fun g hg => litmusEnv_sound g (hsub g hg))
     hf has hrs hnoex
 
-theorem litmus_single_fnspec_gen {T : Target} {lt : LegalTarget} {f : Fn}
+theorem litmus_single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {f : Fn}
     {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] [] 0 [f] hints 2048) (hh : T.mach.Host)
     (hsupp : ∀ fn ∈ allFns, (fn.earlyOpt).body.supportsSource lt = true)
@@ -403,7 +403,7 @@ theorem litmus_single_fnspec_gen {T : Target} {lt : LegalTarget} {f : Fn}
   litmus_noExit_fnspec_gen (mod := ⟨[f], [], []⟩) M hh hsupp hacyc
     (fun g hg => by simp at hg; subst hg; exact hf) k₀ hc hu List.mem_cons_self has hrs hnoex
 
-theorem litmus_twoFn_fnspec_gen {T : Target} {lt : LegalTarget}
+theorem litmus_twoFn_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
     (mod : Module) {f1 f2 : Fn} {hints : List T.toIsa.Hints}
     (hm : mod.fns = [f1, f2]) (hacyc : mod.checkAcyclic = true)
     (h1 : f1.as = [i64] ∧ f1.rs = [i64]) (h2 : f2.as = [i64, i64] ∧ f2.rs = [i64])
@@ -426,7 +426,7 @@ theorem litmus_twoFn_fnspec_gen {T : Target} {lt : LegalTarget}
     · rw [h2.1, h2.2]; exact ⟨legalSig_two_i64 hi64, hi64⟩
   exact litmus_noExit_fnspec_gen M hh hsupp hacyc hsub k₀ hc hu hf has hrs (hnoex fn hf)
 
-theorem twice_module_fnspec_gen {T : Target} {lt : LegalTarget}
+theorem twice_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
     {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] ["fail"] 0 twiceModule.fns hints 2048) (hh : T.mach.Host)
     (hi64 : lt.legalSig [i64] = [i64])
@@ -487,7 +487,7 @@ theorem evenOdd_wf_mem : ∀ f ∈ evenOddRecMod.fns, f.Wf := by
   simp only [evenOddRecMod, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl <;> first | exact isEven_wf | exact isOdd_wf
 
-theorem evenOdd_module_fnspec_gen {T : Target} {lt : LegalTarget}
+theorem evenOdd_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
     {hints : List T.toIsa.Hints}
     (M : CompiledRec T lt [] [] 0 32 evenOddRecMod.fns hints 2048) (hh : T.mach.Host)
     (hi64 : lt.legalSig [i64] = [i64])
@@ -509,7 +509,7 @@ theorem evenOdd_module_fnspec_gen {T : Target} {lt : LegalTarget}
   exact ⟨hrec.1, Target.FnSpec.of_spec T (fnSpec_of_legalEnv_onlyFn has hrs hrec.2)
     fun args m Q X h => hnoex args m Q X _ h⟩
 
-theorem recSum_module_fnspec_gen {T : Target} {lt : LegalTarget}
+theorem recSum_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
     {hints : List T.toIsa.Hints}
     (M : CompiledRec T lt [] ["out_of_fuel"] 16 16 recSumMod.fns hints 2048) (hh : T.mach.Host)
     (hi64 : lt.legalSig [i64] = [i64])
@@ -571,7 +571,7 @@ open LeanQbe.T.Examples.LratBytes
 
 /-! ### 6.1 `ChaCha` -/
 
-theorem chacha20Block_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
+theorem chacha20Block_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 chacha20Module.fns hints 2048)
     (hsupp : ∀ f ∈ chacha20Module.fns, (f.earlyOpt).body.supportsSource A.lt = true)
     (k₀ : Nat) (hc : M.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
@@ -593,7 +593,7 @@ theorem chacha20Block_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
     (chacha20_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu List.mem_cons_self).2
     s ra R (A.argsIn_2 hout hinp) hsp hmem (fun _ => chacha20_spec_ok hold)
 
-theorem rfc8439_vector_abi_nonvacuous (A : BenchAbi)
+theorem rfc8439_vector_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 chacha20Module.fns hints 2048)
     (hsupp : ∀ f ∈ chacha20Module.fns, (f.earlyOpt).body.supportsSource A.lt = true) :
     Eventually (A.T.mach.step M.host)
@@ -654,7 +654,7 @@ theorem rfc8439_vector_abi_nonvacuous (A : BenchAbi)
 
 /-! ### 6.2 `Bignum` -/
 
-theorem bignum_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
+theorem bignum_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {f : Fn} {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] [] 0 [f] hints 2048)
     (hacyc : ({ fns := [f], externs := [], exits := [] } : Module).checkAcyclic = true)
@@ -690,7 +690,7 @@ theorem bignum_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
   rw [hfa, hfr] at hfn
   exact abi_of_returns_sep0 A hh hfn s ra R (A.argsIn_3 hout_reg hpa hpb) hsp hmem hspec
 
-theorem bignum_abi_nonvacuous (A : BenchAbi)
+theorem bignum_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
     {f : Fn} {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] [] 0 [f] hints 2048)
     (hacyc : ({ fns := [f], externs := [], exits := [] } : Module).checkAcyclic = true)
@@ -721,7 +721,7 @@ theorem bignum_abi_nonvacuous (A : BenchAbi)
 
 /-! ### 6.3 `UnionFind` -/
 
-theorem uf_find_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
+theorem uf_find_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
     (hsupp : ∀ f ∈ ufModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
     (k₀ : Nat) (hc : M.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
@@ -741,7 +741,7 @@ theorem uf_find_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
   exact abi_of_returns_ret1_sep A hh hfn s ra R (A.argsIn_2 hp hxx) hsp hmem
     (fun _ => find_spec_ok hx)
 
-theorem uf_unionLike_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
+theorem uf_unionLike_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
     (hsupp : ∀ f ∈ ufModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
     (k₀ : Nat) (hc : M.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
@@ -764,7 +764,7 @@ theorem uf_unionLike_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
   exact abi_of_returns_sep0 A hh hfn0 s ra R (A.argsIn_3 hp hxx hyy) hsp hmem
     (fun _ => union_spec_ok hx hy)
 
-theorem uf_find_abi_nonvacuous (A : BenchAbi)
+theorem uf_find_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
     (hsupp : ∀ f ∈ ufModule.fns, (f.earlyOpt).body.supportsSource A.lt = true) :
     Eventually (A.T.mach.step M.host)
@@ -781,7 +781,7 @@ theorem uf_find_abi_nonvacuous (A : BenchAbi)
     (uf 0x1000#64 4 id) ufInitBytes_length (A.assignArgs_i64 2 (by decide)) find_nonvacuous
     fun _ _ ⟨hr, hm⟩ => ⟨hr, by rwa [sep_emp] at hm⟩
 
-theorem uf_unionLike_abi_nonvacuous (A : BenchAbi)
+theorem uf_unionLike_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
     (hsupp : ∀ f ∈ ufModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
     {fn : Fn} (hfn_mem : fn ∈ ufModule.fns) (has : fn.as = [i64, i64, i64]) (hrs : fn.rs = [])
@@ -808,7 +808,7 @@ theorem uf_unionLike_abi_nonvacuous (A : BenchAbi)
 
 /-! ### 6.4 `Litmus` -/
 
-theorem litmus_tracer_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
+theorem litmus_tracer_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] [] 0 tracerModule.fns hints 2048)
     (hsupp : ∀ fn ∈ allFns, (fn.earlyOpt).body.supportsSource A.lt = true)
@@ -856,7 +856,7 @@ theorem litmus_ret2_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
       (A.T.mach.mkState s (A.T.mach.labelAddr hh sym)) :=
   abi_of_returns_ret1_emp A hh hfn hspec s ra R (A.argsIn_2 hx hy) hsp hmem
 
-theorem litmus_twice_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
+theorem litmus_twice_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] ["fail"] 0 twiceModule.fns hints 2048)
     (hsupp : ∀ fn ∈ allFns, (fn.earlyOpt).body.supportsSource A.lt = true)
@@ -887,7 +887,7 @@ theorem litmus_twice_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
     · exact Or.inr (Or.inl ⟨hna, hpc, A.arg0_eq_of_argsIn has', hspE⟩)
     · exact Or.inr (Or.inr ⟨hta, hnb, hpc, A.arg0_eq_of_argsIn has', hspE⟩)
 
-theorem litmus_twice_exit_abi_nonvacuous (A : BenchAbi)
+theorem litmus_twice_exit_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] ["fail"] 0 twiceModule.fns hints 2048)
     (hsupp : ∀ fn ∈ allFns, (fn.earlyOpt).body.supportsSource A.lt = true) :
@@ -907,7 +907,7 @@ theorem litmus_twice_exit_abi_nonvacuous (A : BenchAbi)
 
 /-! ### 6.5 `LinkRec` -/
 
-theorem linkrec_evenOdd_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
+theorem linkrec_evenOdd_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
     (M : CompiledRec A.T A.lt [] [] 0 32 evenOddRecMod.fns hints 2048)
     (hsupp : ∀ f ∈ evenOddRecMod.fns, (f.earlyOpt).body.supportsSource A.lt = true)
@@ -930,7 +930,7 @@ theorem linkrec_evenOdd_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
   rw [hfn_sig.1, hfn_sig.2, hspec_eq] at hfn0
   exact abi_of_returns_ret1_emp A hh hfn0 hspec_ok s ra R (A.argsIn_1 harg) hsp hmem
 
-theorem linkrec_recSum_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
+theorem linkrec_recSum_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
     (M : CompiledRec A.T A.lt [] ["out_of_fuel"] 16 16 recSumMod.fns hints 2048)
     (hsupp : ∀ f ∈ recSumMod.fns, (f.earlyOpt).body.supportsSource A.lt = true)
@@ -957,7 +957,7 @@ theorem linkrec_recSum_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
   · exact Or.inl ⟨sum, hsum, hpc, A.retGpr_eq_of_retsIn hrets, hcs, hsp'⟩
   · exact Or.inr ⟨rem, hrem, hpc, A.arg0_eq_of_argsIn has', hspE⟩
 
-theorem linkrec_recSum_normal_abi_nv (A : BenchAbi)
+theorem linkrec_recSum_normal_abi_nv (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints}
     (M : CompiledRec A.T A.lt [] ["out_of_fuel"] 16 16 recSumMod.fns hints 2048)
     (hsupp : ∀ f ∈ recSumMod.fns, (f.earlyOpt).body.supportsSource A.lt = true) :
@@ -974,7 +974,7 @@ theorem linkrec_recSum_normal_abi_nv (A : BenchAbi)
       | .inl s => (s, ()) = (6#64, ()) | .inr _ => False; rw [ho]⟩
     fun _ _ h => h
 
-theorem linkrec_recSum_exit_abi_nv (A : BenchAbi)
+theorem linkrec_recSum_exit_abi_nv (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints}
     (M : CompiledRec A.T A.lt [] ["out_of_fuel"] 16 16 recSumMod.fns hints 2048)
     (hsupp : ∀ f ∈ recSumMod.fns, (f.earlyOpt).body.supportsSource A.lt = true) :
@@ -995,7 +995,7 @@ theorem linkrec_recSum_exit_abi_nv (A : BenchAbi)
 
 /-! ### 6.6 `LratBytes` -/
 
-theorem lrat_mk_module_fnspec_abi (A : BenchAbi) (hh : A.T.mach.Host)
+theorem lrat_mk_module_fnspec_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] [] 0 lratBytesFns hints 2048)
     (hsupp : ∀ f ∈ lratBytesModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
@@ -1084,7 +1084,7 @@ theorem lrat_check_bytes_of_fnspec_abi (A : BenchAbi) (hh : A.T.mach.Host) {b : 
   rw [← A.retGpr_eq_of_retsIn hrets] at hr01 hunsat
   exact ⟨hpc, hr01, hunsat, hcs, hsp', sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hm''⟩
 
-theorem lrat_check_bytes_correct_abi (A : BenchAbi) (hh : A.T.mach.Host)
+theorem lrat_check_bytes_correct_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] [] 0 lratBytesFns hints 2048)
     (hsupp : ∀ f ∈ lratBytesModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
@@ -1125,7 +1125,7 @@ theorem lrat_check_bytes_correct_abi (A : BenchAbi) (hh : A.T.mach.Host)
     cnf_ptr prf_ptr work_ptr cnfBytes prfBytes work_len
     hcnf hprf hwork s ra R ha0 ha1 ha2 ha3 ha4 ha5 hsp hmem
 
-theorem lrat_check_bytes_unsat_abi (A : BenchAbi) (hh : A.T.mach.Host)
+theorem lrat_check_bytes_unsat_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] [] 0 lratBytesFns hints 2048)
     (hsupp : ∀ f ∈ lratBytesModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
@@ -1171,7 +1171,7 @@ theorem lrat_check_bytes_unsat_abi (A : BenchAbi) (hh : A.T.mach.Host)
    nvPrfPtr cnfBytes, BitVec.ofNat 64 prfBytes.length,
    nvWorkPtr cnfBytes prfBytes, 512#64, ())
 
-theorem lrat_check_bytes_accepts_abi (A : BenchAbi)
+theorem lrat_check_bytes_accepts_abi (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] [] 0 lratBytesFns hints 2048)
     (hsupp : ∀ f ∈ lratBytesModule.fns, (f.earlyOpt).body.supportsSource A.lt = true) :
@@ -1207,7 +1207,7 @@ theorem lrat_check_bytes_accepts_abi (A : BenchAbi)
   · exact ⟨hpc, A.retGpr_eq_of_retsIn hrets, hu⟩
   · exact hx.elim
 
-theorem lrat_check_bytes_rejects_abi (A : BenchAbi)
+theorem lrat_check_bytes_rejects_abi (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] [] 0 lratBytesFns hints 2048)
     (hsupp : ∀ f ∈ lratBytesModule.fns, (f.earlyOpt).body.supportsSource A.lt = true) :

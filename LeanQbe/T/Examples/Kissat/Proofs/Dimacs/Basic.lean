@@ -26,14 +26,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 /-! ## 1. BitVec, `UInt8`, and cursor arithmetic helpers -/
 
 theorem u8_toBitVec_zext64 (b : UInt8) :
-    b.toBitVec.setWidth 64 = BitVec.ofNat 64 b.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat, UInt8.toNat_toBitVec]
+    b.toBitVec.setWidth 64 = BitVec.ofNat 64 b.toNat := by grind
 
 theorem u8_toBitVec_zext32 (b : UInt8) :
-    b.toBitVec.setWidth 32 = BitVec.ofNat 32 b.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat, UInt8.toNat_toBitVec]
+    b.toBitVec.setWidth 32 = BitVec.ofNat 32 b.toNat := by grind
 
 theorem u8_toBitVec_toNat (b : UInt8) : b.toBitVec.toNat = b.toNat :=
   UInt8.toNat_toBitVec b
@@ -41,202 +37,101 @@ theorem u8_toBitVec_toNat (b : UInt8) : b.toBitVec.toNat = b.toNat :=
 theorem u8_le_iff_toNat {a b : UInt8} : (a ≤ b) ↔ a.toNat ≤ b.toNat := Iff.rfl
 
 theorem bv64_u8_eq {b k : UInt8} :
-    BitVec.ofNat 64 b.toNat = BitVec.ofNat 64 k.toNat ↔ b = k := by
-  have hb := b.toNat_lt
-  have hk := k.toNat_lt
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    simp only [BitVec.toNat_ofNat] at h1
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1
-    exact UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h1))
-  · intro h; rw [h]
+    BitVec.ofNat 64 b.toNat = BitVec.ofNat 64 k.toNat ↔ b = k := by grind
 
 theorem bv32_u8_eq {b k : UInt8} :
-    BitVec.ofNat 32 b.toNat = BitVec.ofNat 32 k.toNat ↔ b = k := by
-  have hb := b.toNat_lt
-  have hk := k.toNat_lt
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    simp only [BitVec.toNat_ofNat] at h1
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1
-    exact UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h1))
-  · intro h; rw [h]
+    BitVec.ofNat 32 b.toNat = BitVec.ofNat 32 k.toNat ↔ b = k := by grind
 
 theorem bv64_add1_eq_add_succ {base : BitVec 64} {k : Nat} :
     base + BitVec.ofNat 64 k + 1#64 = base + BitVec.ofNat 64 (k + 1) := by
-  bv_omega
+  grind
 
 theorem isWsWord_ofUInt8 (b : UInt8) :
     isWsWord (BitVec.ofNat 64 b.toNat) = isDimacsWs b := by
-  unfold isWsWord isDimacsWs
-  have hb := b.toNat_lt
-  simp only [BitVec.ule, BitVec.toNat_ofNat, u8_le_iff_toNat,
-    Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64)]
-  grind
+  unfold isWsWord isDimacsWs; grind [BitVec.ule]
 
 theorem isDigitWord_ofUInt8 (b : UInt8) :
     isDigitWord (BitVec.ofNat 64 b.toNat) = isDimacsDigit b := by
-  unfold isDigitWord isDimacsDigit
-  have hb := b.toNat_lt
-  simp only [BitVec.ule, BitVec.toNat_ofNat, u8_le_iff_toNat,
-    Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64)]
-  grind
+  unfold isDigitWord isDimacsDigit; grind [BitVec.ule]
 
 theorem i8_sext32_sgt_zero (b : UInt8) :
     (0#32).slt (b.toBitVec.signExtend 32) = i8BytePos b := by
-  have hb := b.toNat_lt
-  unfold i8BytePos BitVec.slt
-  grind
+  grind [i8BytePos, BitVec.slt]
 
 theorem i8_sext32_slt_zero (b : UInt8) :
     (b.toBitVec.signExtend 32).slt 0#32 = i8ByteNeg b := by
-  have hb := b.toNat_lt
-  unfold i8ByteNeg BitVec.slt
-  grind
+  grind [i8ByteNeg, BitVec.slt]
 
 theorem bv64_add_ofNat_toNat {base : BitVec 64} {n : Nat} (h : base.toNat + n < 2 ^ 64) :
     (base + BitVec.ofNat 64 n).toNat = base.toNat + n := by
-  bv_omega
+  grind
 
 theorem cursor_ult_eq {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
     (base + BitVec.ofNat 64 i).ult (base + BitVec.ofNat 64 n) = decide (i < n) := by
-  simp only [BitVec.ult, bv64_add_ofNat_toNat (by omega : base.toNat + i < 2 ^ 64),
-    bv64_add_ofNat_toNat hfit]
-  grind
+  grind [BitVec.ult]
 
 theorem cursor_ule_rev_eq {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
     (base + BitVec.ofNat 64 n).ule (base + BitVec.ofNat 64 i) = decide (i = n) := by
-  simp only [BitVec.ule, bv64_add_ofNat_toNat (by omega : base.toNat + i < 2 ^ 64),
-    bv64_add_ofNat_toNat hfit]
-  grind
+  grind [BitVec.ule]
 
 theorem cursor_sub_eq {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
     (base + BitVec.ofNat 64 n) - (base + BitVec.ofNat 64 i) = BitVec.ofNat 64 (n - i) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (by
-      rw [BitVec.le_def, bv64_add_ofNat_toNat (by omega), bv64_add_ofNat_toNat hfit]; omega),
-    bv64_add_ofNat_toNat hfit, bv64_add_ofNat_toNat (by omega),
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  omega
+  grind
 
 theorem cursor_lt_of_mod_lt {base : BitVec 64} {k n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hlt : (base.toNat + k) % 2 ^ 64 < (base.toNat + n) % 2 ^ 64) : k < n := by
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hfit] at hlt
-  omega
+  let _ := hfit; grind
 
 theorem cursor_eq_of_not_mod_lt {base : BitVec 64} {k n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hle : ¬(base.toNat + k) % 2 ^ 64 < (base.toNat + n) % 2 ^ 64) : k = n := by
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hfit] at hle
-  omega
+  grind
 
 theorem cursor_eq_of_mod_le {base cur : BitVec 64} {k n : Nat}
     (hcur : cur = base + BitVec.ofNat 64 k) (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hle : (base.toNat + n) % 2 ^ 64 ≤ cur.toNat) : k = n := by
-  rw [hcur, bv64_add_ofNat_toNat (by omega), Nat.mod_eq_of_lt hfit] at hle
-  omega
+  grind
 
 theorem cursor_lt_of_not_mod_le {base cur : BitVec 64} {k n : Nat}
     (hcur : cur = base + BitVec.ofNat 64 k) (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hlt : ¬(base.toNat + n) % 2 ^ 64 ≤ cur.toNat) : k < n := by
-  rw [hcur, bv64_add_ofNat_toNat (by omega), Nat.mod_eq_of_lt hfit] at hlt
-  omega
+  grind
 
 theorem cursor_eq_of_mod_le_nat {base : BitVec 64} {k n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hle : (base.toNat + n) % 2 ^ 64 ≤ (base.toNat + k) % 2 ^ 64) : k = n := by
-  rw [Nat.mod_eq_of_lt (by omega : base.toNat + k < 2 ^ 64), Nat.mod_eq_of_lt hfit] at hle
-  omega
+  grind
 
 theorem cursor_lt_of_not_mod_le_nat {base : BitVec 64} {k n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hlt : ¬(base.toNat + n) % 2 ^ 64 ≤ (base.toNat + k) % 2 ^ 64) : k < n := by
-  rw [Nat.mod_eq_of_lt (by omega : base.toNat + k < 2 ^ 64), Nat.mod_eq_of_lt hfit] at hlt
-  omega
+  let _ := hfit; grind
 
 theorem drop_eq_cons_of_lt {α : Type _} {bs : List α} {i : Nat} (hi : i < bs.length) :
     bs.drop i = bs[i] :: bs.drop (i + 1) := by
-  have h1 : bs.drop i = bs[i] :: (bs.drop i).tail := by
-    cases hd : bs.drop i with
-    | nil => have := congrArg List.length hd; simp at this; omega
-    | cons x xs =>
-      have hx : x = bs[i] := by
-        have hget : (bs.drop i)[0]'(by rw [hd]; simp) = bs[i] := by simp
-        simpa [hd] using hget
-      subst hx; rfl
   simp
-
-private theorem two_mul_or_one (k : Nat) : (2 * k) ||| 1 = 2 * k + 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_or]
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ j =>
-    simp only [Nat.testBit_succ, Nat.div_eq_of_lt (by omega : 1 < 2),
-      Nat.zero_testBit, Bool.or_false]
-    congr 1; omega
 
 theorem bv_encode_neg_lit (v : Nat) (hv1 : 1 ≤ v) (hv : v < dimacsBound) :
     ((BitVec.ofNat 64 v - 1#64) <<< (1 : Nat)) ||| 1#64 =
       BitVec.ofNat 64 (mkLit (v - 1) false) := by
-  unfold dimacsBound at hv
-  have hsub : BitVec.ofNat 64 v - 1#64 = BitVec.ofNat 64 (v - 1) := by
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub]; omega
-  rw [hsub]
-  apply BitVec.eq_of_toNat_eq
-  simp only [mkLit, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_or, BitVec.toNat_shiftLeft,
-    BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega : v - 1 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : (v - 1) <<< 1 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 2 * (v - 1) + 1 < 2 ^ 64),
-    Nat.shiftLeft_eq, Nat.pow_one]
-  change (v - 1) * 2 ||| 1 = 2 * (v - 1) + 1
-  rw [Nat.mul_comm, two_mul_or_one]
+  unfold dimacsBound mkLit at *
+  apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
 
 theorem bv_encode_pos_lit (v : Nat) (hv1 : 1 ≤ v) (hv : v < dimacsBound) :
     (BitVec.ofNat 64 v - 1#64) <<< (1 : Nat) = BitVec.ofNat 64 (mkLit (v - 1) true) := by
-  unfold dimacsBound at hv
-  have hsub : BitVec.ofNat 64 v - 1#64 = BitVec.ofNat 64 (v - 1) := by
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub]; omega
-  rw [hsub]
-  apply BitVec.eq_of_toNat_eq
-  simp only [mkLit, ↓reduceIte, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  omega
+  unfold dimacsBound mkLit at *; grind
 
 theorem bv_lit_var_addr {l : Nat} (hl : l < 2 * dimacsBound) :
     ((BitVec.ofNat 64 l >>> (1 : Nat)) <<< (1 : Nat)) = BitVec.ofNat 64 (2 * litVar l) := by
-  unfold dimacsBound at hl
-  unfold litVar
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
-    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-  omega
+  unfold dimacsBound litVar at *; grind
 
 theorem bv_lit_sign_zero_iff {l : Nat} (hl : l < 2 * dimacsBound) :
     (BitVec.ofNat 64 l &&& 1#64 = 0#64) ↔ litSign l = false := by
-  unfold dimacsBound at hl
-  unfold litSign
-  have hm : (BitVec.ofNat 64 l &&& 1#64).toNat = l % 2 := by
-    simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega : l < 2 ^ 64), Nat.and_one_is_mod]
-  constructor
-  · intro h
-    have h0 := congrArg BitVec.toNat h
-    rw [hm, BitVec.toNat_ofNat] at h0
-    simp only [beq_eq_false_iff_ne, ne_eq]
-    omega
-  · intro h
-    apply BitVec.eq_of_toNat_eq
-    rw [hm, BitVec.toNat_ofNat]
-    simp only [beq_eq_false_iff_ne, ne_eq] at h
-    omega
+  unfold dimacsBound litSign at *; grind
 
 /-! ## 2. Pure DIMACS parser bounds & stepping helpers -/
 
@@ -355,32 +250,13 @@ theorem parseDigitsAux_other_fail {acc : Nat} {bs : List UInt8} {k : Nat}
 
 theorem bv64_digit_sub48 (b : UInt8) (hd : isDimacsDigit b = true) :
     BitVec.ofNat 64 b.toNat - 48#64 = BitVec.ofNat 64 (b.toNat - 48) := by
-  unfold isDimacsDigit at hd
-  have hb := b.toNat_lt
-  simp only [Bool.and_eq_true, decide_eq_true_eq, u8_le_iff_toNat] at hd
-  change 48 ≤ b.toNat ∧ b.toNat ≤ 57 at hd
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
-  omega
+  unfold isDimacsDigit at hd; grind
 
 theorem bv64_acc_step (acc : Nat) (b : UInt8) (ha : acc < dimacsBound)
     (hd : isDimacsDigit b = true) :
     BitVec.ofNat 64 acc * 10#64 + (BitVec.ofNat 64 b.toNat - 48#64) =
       BitVec.ofNat 64 (acc * 10 + (b.toNat - 48)) := by
-  unfold dimacsBound at ha
-  have hsub := bv64_digit_sub48 b hd
-  unfold isDimacsDigit at hd
-  have hb := b.toNat_lt
-  simp only [Bool.and_eq_true, decide_eq_true_eq, u8_le_iff_toNat] at hd
-  change 48 ≤ b.toNat ∧ b.toNat ≤ 57 at hd
-  rw [hsub]
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega : acc < 2 ^ 64),
-    Nat.mod_eq_of_lt (by decide : 10 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : acc * 10 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : b.toNat - 48 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : acc * 10 + (b.toNat - 48) < 2 ^ 64)]
+  unfold dimacsBound isDimacsDigit at *; grind
 
 theorem bv64_acc_ge_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
     (hd : isDimacsDigit b = true)
@@ -388,16 +264,7 @@ theorem bv64_acc_ge_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
       (acc % 2 ^ 64 * BitVec.toNat (10 : BitVec 64) +
         (2 ^ 64 - BitVec.toNat (48 : BitVec 64) + b.toNat)) % 2 ^ 64) :
     ¬acc * 10 + (b.toNat - 48) < dimacsBound := by
-  unfold dimacsBound at ha ⊢
-  unfold isDimacsDigit at hd
-  have hb := b.toNat_lt
-  simp only [Bool.and_eq_true, decide_eq_true_eq, u8_le_iff_toNat] at hd
-  change 48 ≤ b.toNat ∧ b.toNat ≤ 57 at hd
-  change 268435456 ≤ (acc % 2 ^ 64 * 10 + (2 ^ 64 - 48 + b.toNat)) % 2 ^ 64 at hge
-  rw [Nat.mod_eq_of_lt (by omega : acc < 2 ^ 64),
-    show acc * 10 + (2 ^ 64 - 48 + b.toNat) = 2 ^ 64 + (acc * 10 + (b.toNat - 48)) from by omega,
-    Nat.add_mod_left, Nat.mod_eq_of_lt (by omega : acc * 10 + (b.toNat - 48) < 2 ^ 64)] at hge
-  omega
+  let _ := ha; unfold dimacsBound isDimacsDigit at *; grind
 
 theorem bv64_acc_lt_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
     (hd : isDimacsDigit b = true)
@@ -405,16 +272,7 @@ theorem bv64_acc_lt_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
       (acc % 2 ^ 64 * BitVec.toNat (10 : BitVec 64) +
         (2 ^ 64 - BitVec.toNat (48 : BitVec 64) + b.toNat)) % 2 ^ 64) :
     acc * 10 + (b.toNat - 48) < dimacsBound := by
-  unfold dimacsBound at ha ⊢
-  unfold isDimacsDigit at hd
-  have hb := b.toNat_lt
-  simp only [Bool.and_eq_true, decide_eq_true_eq, u8_le_iff_toNat] at hd
-  change 48 ≤ b.toNat ∧ b.toNat ≤ 57 at hd
-  change ¬268435456 ≤ (acc % 2 ^ 64 * 10 + (2 ^ 64 - 48 + b.toNat)) % 2 ^ 64 at hlt
-  rw [Nat.mod_eq_of_lt (by omega : acc < 2 ^ 64),
-    show acc * 10 + (2 ^ 64 - 48 + b.toNat) = 2 ^ 64 + (acc * 10 + (b.toNat - 48)) from by omega,
-    Nat.add_mod_left, Nat.mod_eq_of_lt (by omega : acc * 10 + (b.toNat - 48) < 2 ^ 64)] at hlt
-  omega
+  unfold dimacsBound isDimacsDigit at *; grind
 
 @[expose] def parseHeaderAfterP (bs1 : List UInt8) : Option (Nat × Nat × List UInt8) := do
   let bs2 ← skipWs1 bs1
@@ -512,9 +370,7 @@ theorem skipWsComments_drop_idx {bs : List UInt8} {i0 j : Nat}
     (hdrop : bs.drop j = skipWsComments (bs.drop i0))
     (hj : j ≤ bs.length) :
     j = bs.length - (skipWsComments (bs.drop i0)).length := by
-  have := congrArg List.length hdrop
-  simp [List.length_drop] at this
-  omega
+  have := congrArg List.length hdrop; grind
 
 theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat} {rest : List UInt8}
     (hacc : acc < dimacsBound) (h : parseDigitsAux acc bs = some (v, rest)) :
@@ -539,19 +395,7 @@ theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
 private theorem parseDigitsAux_length_le {acc : Nat} {bs : List UInt8} {v : Nat}
     {rest : List UInt8} (h : parseDigitsAux acc bs = some (v, rest)) :
     rest.length ≤ bs.length := by
-  induction bs generalizing acc with
-  | nil => simp [parseDigitsAux] at h; obtain ⟨_, rfl⟩ := h; exact Nat.le_refl _
-  | cons b bs ih =>
-    rw [parseDigitsAux] at h
-    by_cases hd : isDimacsDigit b
-    · simp only [hd, ↓reduceIte] at h
-      split at h
-      · exact Nat.le_trans (ih h) (by simp)
-      · cases h
-    · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h
-      split at h
-      · simp at h; obtain ⟨_, rfl⟩ := h; exact Nat.le_refl _
-      · cases h
+  induction bs generalizing acc <;> grind [parseDigitsAux]
 
 theorem parseNat_length_lt {bs : List UInt8} {v : Nat} {rest : List UInt8}
     (h : parseNat bs = some (v, rest)) : rest.length < bs.length := by
@@ -709,22 +553,10 @@ theorem parseClauseAux_vars_pos {fuel mv : Nat} {acc : List (Literal Nat)} {bs :
     ∀ lit ∈ cl.literals, 1 ≤ lit.1 := by
   induction fuel generalizing acc bs with
   | zero => simp [parseClauseAux] at h
-  | succ fuel ih =>
+  | succ f ih =>
     rw [parseClauseAux_eq_nextLitPure] at h
-    cases hn : nextLitPure mv bs with
-    | err => rw [hn] at h; cases h
-    | endClause rest' =>
-      rw [hn] at h; simp only [Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      intro lit hmem
-      simp only [CNF.Clause.literals_ofLiterals, List.mem_reverse] at hmem
-      exact hacc lit hmem
-    | lit l rest' =>
-      rw [hn] at h
-      refine ih (fun x hx => ?_) h
-      rcases List.mem_cons.mp hx with rfl | hx'
-      · unfold kissatLitToDimacsLiteral; dsimp only; omega
-      · exact hacc x hx'
+    cases hn : nextLitPure mv bs <;>
+      grind [kissatLitToDimacsLiteral, CNF.Clause.literals_ofLiterals]
 
 theorem checkClauseValsAux_fuel_irrel {f1 f2 mv : Nat} {valsBytes : List UInt8} {sat : Bool}
     {bs : List UInt8} (h1 : bs.length < f1) (h2 : bs.length < f2) :

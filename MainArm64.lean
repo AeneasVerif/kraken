@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Driver
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Arm64.PrintAlign
-public import LeanQbe.T.Arm64.Asm.EmitElf
+public import LeanQbe.T.Arm64.AsmV2.ElfLower
 
 /-!
 `leanqbe-arm64`: the command-line driver (`LeanQbe.T.Driver`) for AArch64, with the interface of
@@ -21,7 +21,7 @@ public def main (args : List String) : IO UInt32 :=
   let rest := args.filter (· != "--no-loop-align")
   let printer := if align then LeanQbe.T.Arm64.toAsmAligned else LeanQbe.T.Arm64.toAsm
   let emitObj := fun globals code =>
-    LeanQbe.T.Arm64.Asm.assembleDirectivesToElf64 globals code align true
+    LeanQbe.T.Arm64.AsmV2.assembleDirectivesToElf64 globals code align true
   LeanQbe.T.Driver.mainWithObj "leanqbe-arm64" LeanQbe.T.Arm64.armIsa
     LeanQbe.T.Arm64.armLegalTarget (fun code => ".p2align 2\n" ++ printer code ++ "\n")
     emitObj rest

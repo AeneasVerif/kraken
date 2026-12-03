@@ -219,7 +219,8 @@ theorem armTarget_toIsa :
         supportsTestFuse := true,
         supportsAddrZextIdx := armSupportsAddrIdx,
         supportsCmpMem := armSupportsCmpMem,
-        supportsCmpMemZextIdx := armSupportsCmpMem } :=
+        supportsCmpMemZextIdx := armSupportsCmpMem,
+        postPair? := some pairDirs } :=
   rfl
 
 /-! ## 2. Parity Theorems (`armLegalTarget` ↔ `armTarget.toIsa`) & Kernel Checks -/

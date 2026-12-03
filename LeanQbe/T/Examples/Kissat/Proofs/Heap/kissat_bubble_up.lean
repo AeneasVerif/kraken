@@ -41,15 +41,9 @@ public theorem kissat_bubble_up_wp (Γ : Env) :
     · ftactic => exact hQ hp ps m rfl rfl hm
     · ftactic => exact hQ hp ps m rfl rfl hm
     · ftactic =>
-        have hv_lt : v.toNat < h.cur_vars.toNat := by
-          have h1 : ¬h.cur_vars.toNat ≤ v.toNat % 2 ^ 64 := by assumption
-          have := v.isLt; omega
-        have hp0_lt : ps[v.toNat].toNat < h.heap_len.toNat := by
-          have h1 : ¬h.heap_len.toNat ≤ ps[v.toNat].toNat % 2 ^ 64 := by assumption
-          have := ps[v.toNat].isLt; omega
-        have hhl_le : h.heap_len.toNat ≤ h.cur_vars.toNat := by
-          have h1 : ¬h.cur_vars.toNat < h.heap_len.toNat := by assumption
-          omega
+        have hv_lt : v.toNat < h.cur_vars.toNat := by grind (instances := 0)
+        have hp0_lt : ps[v.toNat].toNat < h.heap_len.toNat := by grind (instances := 0)
+        have hhl_le : h.heap_len.toNat ≤ h.cur_vars.toNat := by grind (instances := 0)
         let Inv : (BitVec 32 × List (BitVec 32) × List (BitVec 32)) → Mem 64 → Prop :=
           fun (i, hp', ps') m' =>
             i.toNat < h.heap_len.toNat ∧ hp'.length = hp.length ∧ ps'.length = ps.length ∧

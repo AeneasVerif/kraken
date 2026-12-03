@@ -11,12 +11,12 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Arena
 
 open LeanQbe.T LeanQbe.T.Amd64
 
-@[expose] def _regs : Array x64Isa.Reg := #[Reg64.r8, Reg64.rsi, Reg64.r9]
+@[expose] def _regs : Array x64Isa.Reg := #[Reg64.r9, Reg64.rsi]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
-  (.gpr Reg64.rdx), (.gpr Reg64.rcx), (.gpr Reg64.r8), (.gpr Reg64.rsi), (.flag CondCode.c),
-  (.gpr Reg64.rax), (.flag CondCode.nz), (.gpr Reg64.r9), (.gpr Reg64.rdi), (.flag CondCode.nc)]
+  (.gpr Reg64.r8), (.gpr Reg64.rdx), (.gpr Reg64.rsi), (.gpr Reg64.rax), (.flag CondCode.c),
+  (.gpr Reg64.rcx), (.flag CondCode.nz), (.gpr Reg64.r9), (.gpr Reg64.rdi), (.flag CondCode.nc)]
 
 @[expose] def _d64 (c : Char) : Nat :=
   let n := c.toNat
@@ -162,12 +162,12 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_kissat_arena_next : x64Isa.Hints := _decH #[
-  "K301102030465050504160514360504010505010130015001032709115201002Q591020001020011X551Xu",
-  "Wmlu50aYYWWW00YXXaWY00aWeWXce00X/pxzzmlvV00000"]
+  "M30110203046505030416030436130436140503030101300130010319113101002917015201001XE51XuWy",
+  "Wmlu50aYWXYWWW00YXXWnaWY00YWeWaWXce00/vxyz+zmlvV00000"]
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : x64Isa.Hints := _decH #[
-  "C4703121502040318090021001001500101020210ZtZYWK000a00XpXWY10X///lmN00000"]
+  "C4702101300040218090125011001300101020010ZtZYWK000a00XpXWY10X///lmN00000"]
 @[expose] def ext_kissat_allocate_clause : List (SigEntry × Nat) := []
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_arena_next, hint_kissat_allocate_clause]

@@ -1,4 +1,4 @@
-# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (213 theorems)
+# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (206 theorems)
 # Format: <LeanModule> <FullyQualifiedTheoremName>
 # LeanQbe.Claims.X64.Compiler
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_Defined_def
@@ -19,21 +19,6 @@ LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.tracer_x64_correct
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.isEven_4_x64_nonvacuous
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.recSum_normal_x64_nonvacuous
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.tracer_x64_nonvacuous
-# LeanQbe.Claims.X64.AsmAndJit
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.M0DecodeRel_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.CodeImageRefinesHost_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.JitCodeLoaded_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.JitExecSpec_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.x64Target_Defined_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.x64Target_FnSpec_def
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound_rel
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.linkedCert_assembled_sound_src
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.linkedCertScc_assembled_sound_rel
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.jitImage_linkedCert_sound_rel
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.jitImage_linkedCert_sound
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.jitImage_ofObj_linkedCert_sound_src
-LeanQbe.Claims.X64.AsmAndJit LeanQbe.Claims.X64.AsmAndJit.jitExecSpec_eventually_returns
 # LeanQbe.Claims.X64.KissatFidelity
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.x64Target_Defined_def
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.x64Target_Exit_def
@@ -123,6 +108,7 @@ LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_all_fnSpe
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_alloc_fnSpec
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_nat_slow_fnSpec
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.rtC0Core_nat_to_str_fnSpec
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.lean_fn_compiled_x64
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.recDemoX64_listSum_fnSpec
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.recDemoX64_listSum_10_20_30_run
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.treeDemoX64_treeSum_fnSpec
@@ -148,24 +134,6 @@ LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.mul4x4_x64_nonvacuous
 LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.find_x64_correct
 LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.union_x64_correct
 LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.unionInline_x64_correct
-# LeanQbe.Claims.X64.Bootstrap0
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.Fn_Wf_def
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.LegalSigAll_def
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.Module_checkAcyclic_def
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.LinkedCert_bounds_len_eq
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.LinkedCert_bound_le_max_def
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_wf
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_acyclic
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0Mod0_legalSig
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_len
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0Cert_bounds_le_max
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_wf
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_acyclic
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedMod_legalSig
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_len
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le
-LeanQbe.Claims.X64.Bootstrap0 LeanQbe.Claims.X64.Bootstrap0.leanqbe0LinkedCert_bounds_le_max
 # LeanQbe.Claims.X64.Vibesat
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesatX64GuestBound_def
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesatWasmExtSig_def
@@ -231,3 +199,13 @@ LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_accept_sound
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_cex_sound
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_accept_run
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run
+# LeanQbe.Claims.X64.ByteSem
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.byteSem_mayReturn_def
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaCircuitProp_def
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaPost_def
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_spec
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_returns_accept_mul2
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_returns_reject
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_consistent
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_accept_mul2
+LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_reject

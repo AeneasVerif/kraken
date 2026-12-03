@@ -68,8 +68,8 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
       · rintro B L st m1 hB hL hm1
         rw [Blocks.get_here]
         dsimp only
-        have hch_eq : (st.root <<< 1#64 + 1#64).toNat = 2 * st.root.toNat + 1 :=
-          bv64_shl1_add1_toNat (have := st.hr; by omega)
+        have hch_eq : (st.root <<< 1#64 + 1#64).toNat = 2 * st.root.toNat + 1 := by
+          have := st.hr; grind (instances := 0)
         sym =>
           fsteps_nogrp
           · ftactic => exact hm1
@@ -85,26 +85,22 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
               have hch_ws : (st.root <<< 1#64 + 1#64).toNat < st.wsL.length := by
                 rw [st.hlen]; exact Nat.lt_of_lt_of_le hch_lt hn_le
               have hch4_div : ((st.root <<< 1#64 + 1#64) * 4#64).toNat / 4 =
-                  (st.root <<< 1#64 + 1#64).toNat := bv64_mul4_div4 (by omega)
-              have hch4_mod : ((st.root <<< 1#64 + 1#64) * 4#64).toNat % 4 = 0 :=
-                bv64_mul4_mod4 (by omega)
+                  (st.root <<< 1#64 + 1#64).toNat := by grind (instances := 0)
+              have hch4_mod : ((st.root <<< 1#64 + 1#64) * 4#64).toNat % 4 = 0 := by
+                grind (instances := 0)
               have hcv_lt : ((st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws).setWidth 64).toNat <
                   qs.length := by
-                rw [bv32_setWidth64_toNat]
                 have htmp := hq_lt_ws _ hch_lt
-                rwa [List.getElem?_eq_getElem hch_ws, Option.getD_some] at htmp
-              have hcv_bd : ((st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws).setWidth 64).toNat <
-                  2 ^ 62 := by
-                rw [bv32_setWidth64_toNat]
-                exact Nat.lt_trans (st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws).isLt (by decide)
+                rw [List.getElem?_eq_getElem hch_ws, Option.getD_some] at htmp
+                grind (instances := 0)
               have hq4_div :
-                  ((st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws).setWidth 64 * 4#64).toNat / 4 =
-                    ((st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws).setWidth 64).toNat :=
-                bv64_mul4_div4 hcv_bd
+                  ((st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws).setWidth 64 *
+                    4#64).toNat / 4 =
+                    ((st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws).setWidth 64).toNat := by
+                grind (instances := 0)
               have hq4_mod :
                   ((st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws).setWidth 64 * 4#64).toNat
-                    % 4 = 0 :=
-                bv64_mul4_mod4 hcv_bd
+                    % 4 = 0 := by grind (instances := 0)
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -118,42 +114,34 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                     have hr_lt : st.root.toNat < n.toNat := st.hr
                     have hr_ws : st.root.toNat < st.wsL.length := by
                       rw [st.hlen]; exact Nat.lt_of_lt_of_le hr_lt hn_le
-                    have hr4_div : (st.root * 4#64).toNat / 4 = st.root.toNat :=
-                      bv64_mul4_div4 (by omega)
-                    have hr4_mod : (st.root * 4#64).toNat % 4 = 0 := bv64_mul4_mod4 (by omega)
+                    have hr4_div : (st.root * 4#64).toNat / 4 = st.root.toNat := by
+                      have := st.hr; grind (instances := 0)
+                    have hr4_mod : (st.root * 4#64).toNat % 4 = 0 := by
+                      have := st.hr; grind (instances := 0)
                     have hr_idx : (st.root * 4#64).toNat / 4 < st.wsL.length := by
                       rw [hr4_div]; exact hr_ws
-                    have hrv_bd : ((st.wsL[(st.root * 4#64).toNat / 4]'hr_idx).setWidth 64).toNat <
-                        2 ^ 62 := by
-                      rw [bv32_setWidth64_toNat]
-                      exact Nat.lt_trans (st.wsL[(st.root * 4#64).toNat / 4]'hr_idx).isLt
-                        (by decide)
-                    have hrv_lt : ((st.wsL[(st.root * 4#64).toNat / 4]'hr_idx).setWidth 64).toNat <
+                    have hrv_lt :
+                        ((st.wsL[(st.root * 4#64).toNat / 4]'hr_idx).setWidth 64).toNat <
                         qs.length := by
-                      rw [bv32_setWidth64_toNat]
                       have htmp := hq_lt_ws st.root.toNat hr_lt
-                      have h1 : st.wsL[(st.root * 4#64).toNat / 4]? = st.wsL[st.root.toNat]? := by
-                        rw [hr4_div]
-                      rw [List.getElem?_eq_getElem hr_idx] at h1
-                      rw [← h1, Option.getD_some] at htmp
-                      exact htmp
+                      rw [← hr4_div, List.getElem?_eq_getElem hr_idx, Option.getD_some] at htmp
+                      grind (instances := 0)
                     have hq_rv_div :
                         ((st.wsL[(st.root * 4#64).toNat / 4]'hr_idx).setWidth 64 * 4#64).toNat /
                             4 =
-                          ((st.wsL[(st.root * 4#64).toNat / 4]'hr_idx).setWidth 64).toNat :=
-                      bv64_mul4_div4 hrv_bd
+                          ((st.wsL[(st.root * 4#64).toNat / 4]'hr_idx).setWidth 64).toNat := by
+                      grind (instances := 0)
                     have hq_rv_mod :
                         ((st.wsL[(st.root * 4#64).toNat / 4]'hr_idx).setWidth 64 * 4#64).toNat %
-                            4 = 0 :=
-                      bv64_mul4_mod4 hrv_bd
+                            4 = 0 := by grind (instances := 0)
                     have hch_ws' :
                         cst.ch.toNat <
                           (st.wsL.set ((st.root * 4#64).toNat / 4) cst.cv).length := by
                       rw [List.length_set, st.hlen]; exact Nat.lt_of_lt_of_le cst.hlt hn_le
-                    have hc4_div : (cst.ch * 4#64).toNat / 4 = cst.ch.toNat :=
-                      bv64_mul4_div4 (by have := cst.hlt; omega)
-                    have hc4_mod : (cst.ch * 4#64).toNat % 4 = 0 :=
-                      bv64_mul4_mod4 (by have := cst.hlt; omega)
+                    have hc4_div : (cst.ch * 4#64).toNat / 4 = cst.ch.toNat := by
+                      have := cst.hlt; grind (instances := 0)
+                    have hc4_mod : (cst.ch * 4#64).toNat % 4 = 0 := by
+                      have := cst.hlt; grind (instances := 0)
                     have hc_idx : (cst.ch * 4#64).toNat / 4 <
                         (st.wsL.set ((st.root * 4#64).toNat / 4) cst.cv).length := by
                       rw [hc4_div]; exact hch_ws'
@@ -192,13 +180,7 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                       dsimp only [ch]; rw [hch4_div]; exact hch_ws
                     let cv := st.wsL[(ch * 4#64).toNat / 4]'hch_idx
                     have hcv_qs : cv.toNat < qs.length := by
-                      dsimp only [cv, ch]
-                      have htmp := hcv_lt
-                      rw [bv32_setWidth64_toNat] at htmp
-                      have hget : st.wsL[((st.root <<< 1#64 + 1#64) * 4#64).toNat / 4]'hch_idx =
-                          st.wsL[(st.root <<< 1#64 + 1#64).toNat]'hch_ws := by
-                        congr 1
-                      rwa [hget]
+                      dsimp only [cv, ch]; grind (instances := 0)
                     let cs := qs[cv.toNat]'hcv_qs
                     have hcv_in : ∃ j, j < n.toNat ∧ some cv = ws[j]? := by
                       obtain ⟨j, hj, hj_eq⟩ := st.hlo (st.root <<< 1#64 + 1#64).toNat hch_lt
@@ -212,54 +194,36 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                       fsteps_nogrp
                       · ftactic =>
                           have hch1_eq : (st.root <<< 1#64 + 1#64 + 1#64).toNat =
-                              2 * st.root.toNat + 2 := bv64_shl1_add2_toNat (by omega)
-                          have hshl : (st.root <<< 1#64).toNat = 2 * st.root.toNat :=
-                            bv64_shl1_toNat (by have := st.hr; omega)
+                              2 * st.root.toNat + 2 := by have := st.hr; grind (instances := 0)
                           have hc2_lt : (st.root <<< 1#64 + 1#64 + 1#64).toNat < n.toNat := by
                             change ((st.root <<< 1#64).toNat + (1#64).toNat + (1#64).toNat) %
                                 2 ^ 64 < n.toNat at hc
-                            rw [hshl] at hc
-                            have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-                            omega
+                            have := st.hr; grind (instances := 0)
                           have hc2_ws : (st.root <<< 1#64 + 1#64 + 1#64).toNat < st.wsL.length := by
                             rw [st.hlen]; exact Nat.lt_of_lt_of_le hc2_lt hn_le
                           have hc2_4_div : ((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4 =
-                              (st.root <<< 1#64 + 1#64 + 1#64).toNat := bv64_mul4_div4 (by omega)
+                              (st.root <<< 1#64 + 1#64 + 1#64).toNat := by grind (instances := 0)
                           have hc2_4_mod : ((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat % 4 =
-                              0 := bv64_mul4_mod4 (by omega)
+                              0 := by grind (instances := 0)
                           have hc2_idx : ((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4 <
                               st.wsL.length := by
                             rw [hc2_4_div]; exact hc2_ws
                           have hsv_lt :
                               ((st.wsL[((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4]'
                                   hc2_idx).setWidth 64).toNat < qs.length := by
-                            rw [bv32_setWidth64_toNat]
                             have htmp := hq_lt_ws _ hc2_lt
-                            have h1 :
-                                st.wsL[((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4]? =
-                                  st.wsL[(st.root <<< 1#64 + 1#64 + 1#64).toNat]? := by
-                              rw [hc2_4_div]
-                            rw [List.getElem?_eq_getElem hc2_idx] at h1
-                            rw [← h1, Option.getD_some] at htmp
-                            exact htmp
-                          have hsv_bd :
-                              ((st.wsL[((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4]'
-                                  hc2_idx).setWidth 64).toNat < 2 ^ 62 := by
-                            rw [bv32_setWidth64_toNat]
-                            exact Nat.lt_trans
-                              (st.wsL[((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4]'
-                                hc2_idx).isLt
-                              (by decide)
+                            rw [← hc2_4_div, List.getElem?_eq_getElem hc2_idx, Option.getD_some]
+                              at htmp
+                            grind (instances := 0)
                           have hs4_div :
                               ((st.wsL[((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4]'
                                   hc2_idx).setWidth 64 * 4#64).toNat / 4 =
                                 ((st.wsL[((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4]'
-                                    hc2_idx).setWidth 64).toNat :=
-                            bv64_mul4_div4 hsv_bd
+                                    hc2_idx).setWidth 64).toNat := by grind (instances := 0)
                           have hs4_mod :
                               ((st.wsL[((st.root <<< 1#64 + 1#64 + 1#64) * 4#64).toNat / 4]'
-                                  hc2_idx).setWidth 64 * 4#64).toNat % 4 = 0 :=
-                            bv64_mul4_mod4 hsv_bd
+                                  hc2_idx).setWidth 64 * 4#64).toNat % 4 = 0 := by
+                            grind (instances := 0)
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -279,9 +243,7 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                                 let ch2 := st.root <<< 1#64 + 1#64 + 1#64
                                 let sv := st.wsL[(ch2 * 4#64).toNat / 4]'hc2_idx
                                 have hsv_qs : sv.toNat < qs.length := by
-                                  dsimp only [sv, ch2]
-                                  have htmp := hsv_lt
-                                  rwa [bv32_setWidth64_toNat] at htmp
+                                  dsimp only [sv, ch2]; grind (instances := 0)
                                 let ss := qs[sv.toNat]'hsv_qs
                                 have hsv_in : ∃ j, j < n.toNat ∧ some sv = ws[j]? := by
                                   obtain ⟨j, hj, hj_eq⟩ := st.hlo _ hc2_lt

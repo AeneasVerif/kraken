@@ -479,7 +479,8 @@ private theorem fn_sig_mem_of_map_eq {l₁ l₂ : List Fn} (hsigs : l₁.map Fn.
 
 /-- End-to-end compilation soundness after verified `Module.optInlinePolicy policy`, exposing
 source module hypotheses `M` and source-level specifications under `Env.ofModule M Γ`. -/
-theorem compile_sound_optInlinePolicy (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+theorem compile_sound_optInlinePolicy (T : Target) [PostPairOk T] (host : T.mach.Host)
+    (lt : LegalTarget)
     (M : Module) (Γ : Env) (extCallees : List (SigEntry × Nat)) (exits : List Sym)
     (nX : Nat) (policy : InlinePolicy) (hints : List T.toIsa.Hints) (code : List T.Directive)
     (bounds : List (Sym × Nat)) (k₀ : Nat)
@@ -508,7 +509,8 @@ abbrev optInlinePolicy_sound := @compile_sound_optInlinePolicy
 
 /-- End-to-end compilation soundness after verified `Module.optInline maxSize`, exposing source
 module hypotheses `M` and source-level specifications under `Env.ofModule M Γ`. -/
-theorem compile_sound_optInline (T : Target) (host : T.mach.Host) (lt : LegalTarget)
+theorem compile_sound_optInline (T : Target) [PostPairOk T] (host : T.mach.Host)
+    (lt : LegalTarget)
     (M : Module) (Γ : Env) (extCallees : List (SigEntry × Nat)) (exits : List Sym)
     (nX maxSize : Nat) (hints : List T.toIsa.Hints) (code : List T.Directive)
     (bounds : List (Sym × Nat)) (k₀ : Nat)
@@ -525,7 +527,7 @@ theorem compile_sound_optInline (T : Target) (host : T.mach.Host) (lt : LegalTar
 
 namespace Compiled
 
-variable {T : Target} {lt : LegalTarget} {extCallees : List (SigEntry × Nat)}
+variable {T : Target} [PostPairOk T] {lt : LegalTarget} {extCallees : List (SigEntry × Nat)}
   {exits : List Sym} {nX : Nat} {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
 
 /-- `Compiled` linking theorem after verified `Module.optInlinePolicy policy`, proving source

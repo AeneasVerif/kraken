@@ -281,6 +281,7 @@ private theorem assembleArm64_exact_bytes {dirs : _root_.Program} {choices : Rel
         simp only [Except.ok.injEq] at h0
         subst h0
         refine ⟨codeBuf, hce, rfl, ?_⟩
+        dsimp only [Arm64CodeBlob.bytes, CodeBlob.mkChecked]
         rw [emitPool_data_toList]
         split <;> simp [pushU32LE_data_toList, List.append_assoc]
 

@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.C0HeadStep
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 public section
 
@@ -74,9 +74,7 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                   rw [Blocks.get_here]; dsimp only
                   sym =>
                     fsteps
-                    · ftactic =>
-                        rw [cursor_sub_eq hbound hk'l, cursor_sub_eq hbound (Nat.le_of_lt hk_lt)]
-                        bv_omega
+                    · ftactic => grind (instances := 0)
                     · ftactic => exact ⟨k', by omega, hk'l, rfl, hdrop', rfl⟩
                 · intro Jc hJc
                   c0_hcall hWs
@@ -99,9 +97,7 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                               ← ofInt_ofBytes_take1 bs k hk_lt]
                             assumption
                           have hc99 : bs[k] = 99 := by
-                            apply bv64_u8_eq.mp
-                            rw [← u8_toBitVec_zext64, ← ofInt_ofBytes_take1 bs k hk_lt]
-                            assumption
+                            have := ofInt_ofBytes_take1 bs k hk_lt; grind (instances := 0)
                           refine wp_join_group (ts := [i64])
                             (fun (q', ()) m' =>
                               ∃ k', k < k' ∧ k' ≤ bs.length ∧
@@ -140,10 +136,8 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                                     have hk'_lt : k' < bs.length :=
                                       cursor_lt_of_mod_lt hbound hk'l (by assumption)
                                     have hc10 : bs[k'] = 10 := by
-                                      apply bv64_u8_eq.mp
-                                      rw [← u8_toBitVec_zext64,
-                                        ← ofInt_ofBytes_take1 bs k' hk'_lt]
-                                      assumption
+                                      have := ofInt_ofBytes_take1 bs k' hk'_lt
+                                      grind (instances := 0)
                                     refine ⟨k' + 1, by omega, hk'_lt,
                                       bv64_add1_eq_add_succ, ?_, rfl⟩
                                     have hs := skipWsCommentsAux_true_step hk'_lt
@@ -156,16 +150,9 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                                 · ftactic =>
                                     have hk'_lt : k' < bs.length :=
                                       cursor_lt_of_mod_lt hbound hk'l (by assumption)
-                                    have hne10 : bs[k'] ≠ 10 := fun h => by
-                                      have h0 :
-                                          (BitVec.ofInt 8
-                                            (Int.ofBytes ((bs.drop k').take 1))).setWidth
-                                            64 = 10#64 := by
-                                        rw [ofInt_ofBytes_take1 bs k' hk'_lt,
-                                          u8_toBitVec_zext64, h]; rfl
-                                      exact (‹(BitVec.ofInt 8
-                                        (Int.ofBytes ((bs.drop k').take 1))).setWidth 64 ≠
-                                        10#64›) h0
+                                    have hne10 : bs[k'] ≠ 10 := by
+                                      have := ofInt_ofBytes_take1 bs k' hk'_lt
+                                      grind (instances := 0)
                                     refine ⟨k' + 1, by omega, hk'_lt,
                                       bv64_add1_eq_add_succ, ?_, rfl⟩
                                     have hs := skipWsCommentsAux_true_step hk'_lt
@@ -182,14 +169,8 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                             rw [← isWsWord_ofUInt8, ← u8_toBitVec_zext64,
                               ← ofInt_ofBytes_take1 bs k hk_lt]
                             assumption
-                          have hne99 : bs[k] ≠ 99 := fun h => by
-                            have h0 :
-                                (BitVec.ofInt 8
-                                  (Int.ofBytes ((bs.drop k).take 1))).setWidth 64 =
-                                  99#64 := by
-                              rw [ofInt_ofBytes_take1 bs k hk_lt, u8_toBitVec_zext64, h]; rfl
-                            exact (‹(BitVec.ofInt 8
-                              (Int.ofBytes ((bs.drop k).take 1))).setWidth 64 ≠ 99#64›) h0
+                          have hne99 : bs[k] ≠ 99 := by
+                            have := ofInt_ofBytes_take1 bs k hk_lt; grind (instances := 0)
                           exact ⟨k, hik, hkl, rfl,
                             by rw [← hdrop, skipWsComments_drop_stop hk_lt hnw hne99], rfl⟩
             · ftactic =>

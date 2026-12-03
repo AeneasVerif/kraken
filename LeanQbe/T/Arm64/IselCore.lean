@@ -1119,6 +1119,10 @@ def armCmpOpScrIns (scr : List (Reg × BitVec 64)) (o : CmpOp) (n : Nat)
             match armCmpImmIns? (armWidthOf n) ra cb with
             | some cmp => finish cmp (armCmpCond o) scr
             | none => none
+          else if armIsSignedCmp o then
+            let cmn := armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
+              { reg := zr ra .W32, amount := Int64.ofNat (32 - n), shift := .LSL })
+            finish [cmn] (armCmpCond o) scr
           else
             let ext := armExt32I (armIsSignedCmp o) n .X16 ra
             match armCmpImmIns? .W32 .X16 0#32 with
@@ -1151,6 +1155,10 @@ def armCmpOpScrIns (scr : List (Reg × BitVec 64)) (o : CmpOp) (n : Nat)
             match armCmpImmIns? (armWidthOf n) rb ca with
             | some cmp => finish cmp (armCmpCond o.swap) scr
             | none => none
+          else if armIsSignedCmp o then
+            let cmn := armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
+              { reg := zr rb .W32, amount := Int64.ofNat (32 - n), shift := .LSL })
+            finish [cmn] (armCmpCond o.swap) scr
           else
             let ext := armExt32I (armIsSignedCmp o) n .X16 rb
             match armCmpImmIns? .W32 .X16 0#32 with

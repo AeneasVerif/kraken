@@ -138,7 +138,7 @@ public theorem kissat_sweep_build_partition_table_wp (Γ : Env)
                     rw [BitVec.toNat_add, show (256#32).toNat = 256 by decide,
                       Nat.mod_eq_of_lt (by unfold swpPhtSz at hb_lt; omega)]
                   have hscr1' : scr1 = scr.set (swpPhtHead + b.toNat) 0xFFFFFFFF#32 := by
-                    rw [hscr1, hidx_eq]
+                    unfold swpPhtHead; exact hscr1
                   refine hL1 (b + 1#32, scr1) m1 (by
                       dsimp only; rw [hb1]; unfold swpPhtSz at hb_lt ⊢; omega)
                     ⟨by rw [hb1]; unfold swpPhtSz at hb_lt ⊢; omega,
@@ -284,6 +284,18 @@ public theorem kissat_sweep_build_partition_table_wp (Γ : Env)
                                           have hmask64 :
                                               (BitVec.ofNat 32 swpPhtMask).setWidth 64 =
                                                 1023#64 := by decide
+                                          have hidx_nat :
+                                              (key ^^^ key >>> 17 ^^^ key >>> 34 ^^^
+                                                key >>> 51).toNat % 1024 = hidx.toNat := by
+                                            dsimp only [hidx]
+                                            rw [BitVec.toNat_setWidth, BitVec.toNat_and,
+                                              show (BitVec.setWidth 64
+                                                (BitVec.ofNat 32 swpPhtMask)).toNat =
+                                                2 ^ 10 - 1 from rfl,
+                                              Nat.and_two_pow_sub_one_eq_mod,
+                                              Nat.mod_eq_of_lt (Nat.lt_trans
+                                                (Nat.mod_lt _ (by decide)) (by decide))]
+                                            rfl
                                           have hidx_eq :
                                               (256#32 + BitVec.setWidth 32 ((key ^^^ key >>> 17 ^^^
                                                 key >>> 34 ^^^ key >>> 51) &&& 1023#64)).toNat =
@@ -315,12 +327,23 @@ public theorem kissat_sweep_build_partition_table_wp (Γ : Env)
                                           have hscr3' : scr3 = scr2.set (swpPhtNext + i.toNat)
                                               (scr2[swpPhtHead + hidx.toNat]?.getD
                                                 0xFFFFFFFF#32) := by
-                                            rw [hscr3, hget_eq]; congr 1
+                                            have hge1 :
+                                                scr2[256 + (key ^^^ key >>> 17 ^^^ key >>> 34 ^^^
+                                                  key >>> 51).toNat % 1024]'(by
+                                                  rw [hidx_nat]; exact hhead_bd) =
+                                                scr2[swpPhtHead + hidx.toNat]?.getD
+                                                  0xFFFFFFFF#32 := by
+                                              simp only [hidx_nat]
+                                              change scr2[swpPhtHead + hidx.toNat]'hhead_bd = _
+                                              rw [List.getElem?_eq_getElem hhead_bd,
+                                                Option.getD_some]
+                                            rw [hscr3, hge1]; congr 1
                                             unfold swpPhtNext; omega
                                           have hscr4' : scr4 = scr3.set (swpPhtHead + hidx.toNat)
                                               (BitVec.ofNat 32 i.toNat) := by
-                                            rw [hscr4, hidx_eq, BitVec.ofNat_toNat,
-                                              BitVec.setWidth_eq]
+                                            rw [hscr4, show (2 ^ 10 : Nat) = 1024 from rfl,
+                                              hidx_nat, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+                                            rfl
                                           refine ⟨scr4, by rw [hlen4, hlen3, hlen2], ?_, ?_, ?_⟩
                                           · intro idx hidx_bd hcond
                                             rw [hscr4', hscr3', List.getElem?_set_ne,

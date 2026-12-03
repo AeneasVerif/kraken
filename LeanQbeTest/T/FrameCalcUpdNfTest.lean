@@ -459,4 +459,24 @@ example (r : Rec3) (xs : List Nat) (i j v : Nat) (hj : j < xs.length) :
 example (x : Nat) : x = x := by
   upd_nf (discharger := bogus)
 
+-- Direct MetaM API check for exposed `reduceProjChainUpd?`, `reduceViewUpd?`, `reduceTagKeyedUpd?`.
+open Lean Meta in
+#eval show MetaM Unit from do
+  withLocalDeclD `r (mkConst ``Rec3) fun r =>
+    withLocalDeclD `v (mkConst ``Nat) fun v => do
+      let upd := mkApp2 (mkConst ``Rec3.set_a) r v
+      let proj := mkApp (mkConst ``Rec3.b) upd
+      let some (_, _) ← LeanQbe.T.FC.UpdNf.reduceProjChainUpd? proj |
+        throwError "reduceProjChainUpd? failed"
+      let view := mkApp (mkConst ``Rec3.bcView) upd
+      let some (_, _) ← LeanQbe.T.FC.UpdNf.reduceViewUpd? view |
+        throwError "reduceViewUpd? failed"
+  withLocalDeclD `vs (mkConst ``ArrVals) fun vs =>
+    withLocalDeclD `xs (mkApp (mkConst ``List [.zero])
+        (mkApp (mkConst ``BitVec) (mkNatLit 32))) fun xs => do
+      let vsUpd := mkApp3 (mkConst ``ArrVals.set) vs (mkConst ``ArrayFieldTag.arena) xs
+      let getE := mkApp2 (mkConst ``ArrVals.get) vsUpd (mkConst ``ArrayFieldTag.heap)
+      let some (_, _) ← LeanQbe.T.FC.UpdNf.reduceTagKeyedUpd? getE |
+        throwError "reduceTagKeyedUpd? failed"
+
 end FrameCalcUpdNfTest

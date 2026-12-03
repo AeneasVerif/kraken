@@ -1,5 +1,4 @@
-import LeanQbe.T.Arm64.Asm.Encode
-import LeanQbe.T.Arm64.Asm.Decode
+import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 import LeanQbe.T.Driver
@@ -8,7 +7,7 @@ import LeanQbe.T.Notation
 import Kraken.AArch64.Print
 
 open Kraken.AArch64
-open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.Asm
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 
 private def r0 (w : RegWidth) : RegOrZr w := .low (.reg .X0) w
 private def r1 (w : RegWidth) : RegOrZr w := .low (.reg .X1) w
@@ -192,7 +191,7 @@ def main (args : List String) : IO UInt32 := do
   -- Emit unit_all_opcodes (.s and .lean.o)
   let unitAsm := ".text\n.globl unit_all_m0\n" ++ toAsm unitAllOpcodesDirs ++ "\n"
   IO.FS.writeFile (outDir / "unit_all_m0.s") unitAsm
-  match assembleToElf64 ["unit_all_m0"] unitAllOpcodesDirs false with
+  match assembleDirectivesToElf64 ["unit_all_m0"] unitAllOpcodesDirs false with
   | .ok bs => IO.FS.writeBinFile (outDir / "unit_all_m0.lean.o") bs
   | .error e => IO.eprintln s!"unit_all_m0 elf error: {e}"; return 1
 
@@ -211,7 +210,7 @@ def main (args : List String) : IO UInt32 := do
         else
           Driver.emitAsm toAsm inl ds ++ "\n"
       IO.FS.writeFile (outDir / s!"{name}_{tag}.s") sTxt
-      match assembleToElf64 globals ds loopAlign with
+      match assembleDirectivesToElf64 globals ds loopAlign with
       | .ok bs => IO.FS.writeBinFile (outDir / s!"{name}_{tag}.lean.o") bs
       | .error e => IO.eprintln s!"elf {name}_{tag}: {e}"; return 1
   IO.println s!"emitted unit_all_m0 + {suites.length} suites (noalign + align) to {outDir}"

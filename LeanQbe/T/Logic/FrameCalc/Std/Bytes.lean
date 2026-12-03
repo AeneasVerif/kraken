@@ -718,13 +718,15 @@ private def reduceMidProjProof? (mid : Expr) : MetaM (Option (Expr × Expr)) := 
   if mid.isAppOfArity ``Int.toBytes 2 then
     let vInt := mid.getArg! 1
     if vInt.isAppOfArity ``BitVec.toInt 2 then
-      if let some (val', hv) ← FC.reduceRecordProjChainProof? (vInt.getArg! 1) then
+      if let some (val', hv) ← FC.reduceRecordProjChainProof? (vInt.getArg! 1)
+          (unfoldAfterStep := true) then
         let hInt ← mkCongrArg vInt.appFn! hv
         let hToB ← mkCongrArg mid.appFn! hInt
         return some (mkApp mid.appFn! (mkApp vInt.appFn! val'), hToB)
     return none
   if mid.isApp && mid.appFn!.isConst then
-    if let some (val', hv) ← FC.reduceRecordProjChainProof? mid.appArg! then
+    if let some (val', hv) ← FC.reduceRecordProjChainProof? mid.appArg!
+        (unfoldAfterStep := true) then
       return some (mkApp mid.appFn! val', ← mkCongrArg mid.appFn! hv)
   return none
 

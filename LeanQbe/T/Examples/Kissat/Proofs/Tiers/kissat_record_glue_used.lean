@@ -56,13 +56,9 @@ public theorem kissat_record_glue_used_wp_gen (Γ : Env)
   have hbase_le : base.toNat ≤ 160 ∧ 32 ≤ base.toNat := by
     dsimp only [base]; split <;> decide
   have hidx_base : 8 ≤ ((base + g) * 8#64).toNat / 8 ∧ ((base + g) * 8#64).toNat / 8 < 288 := by
-    rw [BitVec.toNat_mul, BitVec.toNat_add, show (8#64).toNat = 8 from rfl]
-    omega
+    grind (instances := 0)
   have hidx_14 : 8 ≤ ((14#64 + stFlag) * 8#64).toNat / 8 ∧
-      ((14#64 + stFlag) * 8#64).toNat / 8 < 288 := by
-    rw [BitVec.toNat_mul, BitVec.toNat_add, show (14#64).toNat = 14 from rfl,
-      show (8#64).toNat = 8 from rfl]
-    omega
+      ((14#64 + stFlag) * 8#64).toNat / 8 < 288 := by grind (instances := 0)
   let Inv : List (BitVec 64) → Mem 64 → Prop := fun ext' m' =>
     M6Geom hp ext' ∧ M6ExtInitOk ext' ∧ (M6ExtInitOk ext → W2b ext ext') ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ R) m'

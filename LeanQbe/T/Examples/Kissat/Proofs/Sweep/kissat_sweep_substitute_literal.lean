@@ -772,6 +772,13 @@ public theorem kissat_sweep_substitute_literal_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
+                                have hot_eq : vsL.watch_stk[(vsL.watch_vec[2 * l.toNat]'(by
+                                    omega)).toNat].toNat % 2 ^ 31 = ot.toNat := by
+                                  dsimp only [ot]
+                                  rw [BitVec.toNat_and,
+                                    show (0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 from rfl,
+                                    Nat.and_two_pow_sub_one_eq_mod]
+                                simp only [hot_eq]
                                 exact elsLit_compact_ot_wp Γ stP hot_lt hooff_n hoend_n hmP'
                                   fun hC vsC mC stC hmC => by
                                     sym =>

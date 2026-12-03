@@ -12,24 +12,24 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Art
 open LeanQbe.T LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[
-  (XRegOrSp.reg (XReg.X19)), (XRegOrSp.reg (XReg.X0)), (XRegOrSp.reg (XReg.X20)),
-  (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X21)), (XRegOrSp.reg (XReg.X2)),
-  (XRegOrSp.reg (XReg.X22)), (XRegOrSp.reg (XReg.X23)), (XRegOrSp.reg (XReg.X5)),
-  (XRegOrSp.reg (XReg.X4)), (XRegOrSp.reg (XReg.X3)), (XRegOrSp.reg (XReg.X6)),
-  (XRegOrSp.reg (XReg.X9)), (XRegOrSp.reg (XReg.X8))]
+  ((XRegOrSp.reg (XReg.X19))), ((XRegOrSp.reg (XReg.X0))), ((XRegOrSp.reg (XReg.X20))),
+  ((XRegOrSp.reg (XReg.X1))), ((XRegOrSp.reg (XReg.X21))), ((XRegOrSp.reg (XReg.X2))),
+  ((XRegOrSp.reg (XReg.X22))), ((XRegOrSp.reg (XReg.X23))), ((XRegOrSp.reg (XReg.X5))),
+  ((XRegOrSp.reg (XReg.X4))), ((XRegOrSp.reg (XReg.X3))), ((XRegOrSp.reg (XReg.X6))),
+  ((XRegOrSp.reg (XReg.X9))), ((XRegOrSp.reg (XReg.X8)))]
 @[expose] def _vregs : Array armIsa.VReg := #[]
 @[expose] def _conds : Array armIsa.Cond := #[]
 @[expose] def _locs : Array (Loc armIsa.Reg armIsa.VReg armIsa.Cond) := #[
-  (.gpr (XRegOrSp.reg (XReg.X20))), (.gpr (XRegOrSp.reg (XReg.X1))),
-  (.gpr (XRegOrSp.reg (XReg.X0))), (.flag LeanQbe.T.Arm64.ArmCond.ne),
-  (.flag LeanQbe.T.Arm64.ArmCond.cc), (.flag LeanQbe.T.Arm64.ArmCond.cs),
-  (.gpr (XRegOrSp.reg (XReg.X23))), (.gpr (XRegOrSp.reg (XReg.X5))),
-  (.gpr (XRegOrSp.reg (XReg.X4))), (.flag LeanQbe.T.Arm64.ArmCond.ls),
-  (.flag LeanQbe.T.Arm64.ArmCond.hi), (.gpr (XRegOrSp.reg (XReg.X19))),
-  (.gpr (XRegOrSp.reg (XReg.X22))), (.gpr (XRegOrSp.reg (XReg.X21))),
-  (.gpr (XRegOrSp.reg (XReg.X6))), (.gpr (XRegOrSp.reg (XReg.X7))),
-  (.gpr (XRegOrSp.reg (XReg.X3))), (.gpr (XRegOrSp.reg (XReg.X2))),
-  (.flag LeanQbe.T.Arm64.ArmCond.eq), (.gpr (XRegOrSp.reg (XReg.X8)))]
+  (.gpr ((XRegOrSp.reg (XReg.X20)))), (.gpr ((XRegOrSp.reg (XReg.X1)))),
+  (.gpr ((XRegOrSp.reg (XReg.X0)))), (.flag (LeanQbe.T.Arm64.ArmCond.ne)),
+  (.flag (LeanQbe.T.Arm64.ArmCond.cc)), (.flag (LeanQbe.T.Arm64.ArmCond.cs)),
+  (.gpr ((XRegOrSp.reg (XReg.X23)))), (.gpr ((XRegOrSp.reg (XReg.X5)))),
+  (.gpr ((XRegOrSp.reg (XReg.X4)))), (.flag (LeanQbe.T.Arm64.ArmCond.ls)),
+  (.flag (LeanQbe.T.Arm64.ArmCond.hi)), (.gpr ((XRegOrSp.reg (XReg.X19)))),
+  (.gpr ((XRegOrSp.reg (XReg.X22)))), (.gpr ((XRegOrSp.reg (XReg.X21)))),
+  (.gpr ((XRegOrSp.reg (XReg.X6)))), (.gpr ((XRegOrSp.reg (XReg.X7)))),
+  (.gpr ((XRegOrSp.reg (XReg.X3)))), (.gpr ((XRegOrSp.reg (XReg.X2)))),
+  (.flag (LeanQbe.T.Arm64.ArmCond.eq)), (.gpr ((XRegOrSp.reg (XReg.X8))))]
 
 @[expose] def _d64 (c : Char) : Nat :=
   let n := c.toNat
@@ -181,11 +181,11 @@ termination_by t + f
   [(("bv_read_u32", [i64, i64], [i32]), 0)]
 
 @[expose] def hint_bv_eval_miter_with_retry : armIsa.Hints := _decH #[
-  "G3500060527780705042804290A000005600100010045B4C6D9610401015B06D965B4C0500005B05B4C6D9",
-  "618501005B05B4C6D96185010355B4C6D96B0050001060450030610eWbgrW00eWYaWmWWWW00aaWYWgWWWW8",
+  "G3500060527780705042804290A000005600120010045B4C6D9610401015B06D965B4C0500005B05B4C6D9",
+  "618501005B05B4C6D96185010355B4C6D96B0050001060450030610eWbgrW00eWWaWmWWWW00aaWYWgWWWW8",
   "0XWWWWXWWWW00dqd/v/X////D0000502467"]
 @[expose] def ext_bv_eval_miter_with_retry : List (SigEntry × Nat) :=
-  [(("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 160),
+  [(("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),
    (("bv_eval_program", [i64], [.bool]), 560)]
 
 @[expose] def hint_bv_fill_miter_olit : armIsa.Hints := _decH #[
@@ -198,7 +198,7 @@ termination_by t + f
 @[expose] def hint_bv_solve_bytes_arisca : armIsa.Hints := _decH #[
   "Y66I0I0I020A020A0202020E0408072H041I111E0E210I110101011F0F010E0E0E1202010E111E0101012B",
   "11010B0F040F010F0F0502020F0F0F04070A020J0G071F2H3G1E1E38100120010Q02001J83183093BA3355",
-  "22816229052353E432334122232123630223602371022B7122521438136B0209102210D225442281422507",
+  "22816229052353E432334122252123630223602371022B7122521438136B0209102210D225442281422507",
   "42B62C53439A2B80A3A831132937334D1229002211122D402237622920oqokwWWWWWqWWWaaiqWWWWW00oWW",
   "W00XaXWmWWWWWXWXaWYXaL0ceWXqweWmXanmaWWWXeo00Z////////yty+l/////z/zt/vuoL000C10"]
 @[expose] def ext_bv_solve_bytes_arisca : List (SigEntry × Nat) :=
@@ -214,7 +214,7 @@ termination_by t + f
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
-   (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 160),
+   (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),
    (("bv_eval_program", [i64], [.bool]), 560),
    (("bv_validate", [i64, i64], [.bool]), 160),
    (("arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]), 30880)]

@@ -403,6 +403,12 @@ public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 public import LeanQbe.T.Examples.Cec.Model.CutArt
 public import LeanQbe.T.Examples.Cec.Model.Strash
+public import LeanQbe.T.Examples.Cec.Netlist.AigLower
+public import LeanQbe.T.Examples.Cec.Netlist.Cells
+public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
+public import LeanQbe.T.Examples.Cec.Netlist.Lower
+public import LeanQbe.T.Examples.Cec.Netlist.Parser
+public import LeanQbe.T.Examples.Cec.Netlist.Syntax
 public import LeanQbe.T.Examples.Cec.NvSlabWp
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
@@ -471,6 +477,15 @@ public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_subst_lit
 public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
+public import LeanQbe.T.Examples.Cec.Seq.Compose
+public import LeanQbe.T.Examples.Cec.Seq.Model
+public import LeanQbe.T.Examples.Cec.Seq.SelfComp
+public import LeanQbe.T.Examples.Cec.Seq.SelfCompAig
+public import LeanQbe.T.Examples.Cec.Seq.SelfCompCore
+public import LeanQbe.T.Examples.Cec.Seq.StepMiter
+public import LeanQbe.T.Examples.Cec.Seq.SubAig
+public import LeanQbe.T.Examples.Cec.Seq.TernaryLogic
+public import LeanQbe.T.Examples.Cec.Seq.TernaryX
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.Base
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_or
@@ -587,6 +602,7 @@ public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytesRupLemmas
 public import LeanQbe.T.Examples.LratBytesSpec
 public import LeanQbe.T.Examples.LratTrimProg
+public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Examples.Native.BvSolve
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
@@ -637,6 +653,7 @@ public import LeanQbe.T.Examples.Xed.Spec.MetaParser2
 public import LeanQbe.T.Examples.Xed.Spec.MetaParser3
 public import LeanQbe.T.Examples.Xed.Spec.PatParser
 public import LeanQbe.T.Examples.Xed.Spec.PatTokParser
+public import LeanQbe.T.Examples.Xed.Summary
 
 set_option autoImplicit false
 

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -119,6 +121,19 @@ class TestPreflightGuards(unittest.TestCase):
                 )
                 self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
                 self.assertIn("FAIL:", res.stderr)
+
+        # `unsafe` is allowlisted for `examples/wordloop/WordLoopExec.lean` only.
+        unsafe_src = "module\nunsafe def u : Nat := 0\n"
+        res_allowed = _run_preflight(
+            {"README.md": "ok\n"},
+            {"examples/wordloop/WordLoopExec.lean": unsafe_src},
+        )
+        self.assertNotIn("forbidden TCB token `unsafe`", res_allowed.stderr)
+        res_other = _run_preflight(
+            {"README.md": "ok\n"},
+            {"examples/wordloop/WordLoopCollatz.lean": unsafe_src},
+        )
+        self.assertIn("forbidden TCB token `unsafe`", res_other.stderr)
 
         # Untracked file introducing `unsafe` must also fail.
         res_untracked = _run_preflight(
@@ -669,47 +684,77 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertEqual(res_true.returncode, 0, res_true.stdout + res_true.stderr)
 
         # Touching a grandfathered Kissat file without flipping to `framecalc.check true` -> FAIL.
-        gf_path = "LeanQbe/T/Examples/Kissat/Proofs/Arena/kissat_arena_next.lean"
-        res_gf_bad = _run_preflight(
-            {
-                gf_path: (
-                    "module\n"
-                    "set_option framecalc.check false\n"
-                    "public theorem kissat_arena_next_wp : True := by\n"
-                    "  fsteps\n"
-                ),
-            },
-            {
-                gf_path: (
-                    "module\n"
-                    "set_option framecalc.check false\n"
-                    "public theorem kissat_arena_next_wp : True := by\n"
-                    "  fsteps -- touched\n"
-                ),
-            },
-        )
-        self.assertNotEqual(res_gf_bad.returncode, 0, res_gf_bad.stdout + res_gf_bad.stderr)
-        self.assertIn("grandfathered file modified", res_gf_bad.stderr)
+        if c0_layout.KISSAT_GF_FC_CHECK_OFF:
+            gf_path = sorted(c0_layout.KISSAT_GF_FC_CHECK_OFF)[0]
+            gf_thm = f"{Path(gf_path).stem}_wp"
+            res_gf_bad = _run_preflight(
+                {
+                    gf_path: (
+                        "module\n"
+                        "set_option framecalc.check false\n"
+                        f"public theorem {gf_thm} : True := by\n"
+                        "  fsteps\n"
+                    ),
+                },
+                {
+                    gf_path: (
+                        "module\n"
+                        "set_option framecalc.check false\n"
+                        f"public theorem {gf_thm} : True := by\n"
+                        "  fsteps -- touched\n"
+                    ),
+                },
+            )
+            self.assertNotEqual(res_gf_bad.returncode, 0, res_gf_bad.stdout + res_gf_bad.stderr)
+            self.assertIn("grandfathered file modified", res_gf_bad.stderr)
 
-        res_gf_fixed = _run_preflight(
-            {
-                gf_path: (
-                    "module\n"
-                    "set_option framecalc.check false\n"
-                    "public theorem kissat_arena_next_wp : True := by\n"
-                    "  fsteps\n"
-                ),
-            },
-            {
-                gf_path: (
-                    "module\n"
-                    "set_option framecalc.check true\n"
-                    "public theorem kissat_arena_next_wp : True := by\n"
-                    "  fsteps\n"
-                ),
-            },
-        )
-        self.assertEqual(res_gf_fixed.returncode, 0, res_gf_fixed.stdout + res_gf_fixed.stderr)
+            res_gf_fixed = _run_preflight(
+                {
+                    gf_path: (
+                        "module\n"
+                        "set_option framecalc.check false\n"
+                        f"public theorem {gf_thm} : True := by\n"
+                        "  fsteps\n"
+                    ),
+                },
+                {
+                    gf_path: (
+                        "module\n"
+                        "set_option framecalc.check true\n"
+                        f"public theorem {gf_thm} : True := by\n"
+                        "  fsteps\n"
+                    ),
+                },
+            )
+            self.assertEqual(res_gf_fixed.returncode, 0, res_gf_fixed.stdout + res_gf_fixed.stderr)
+        else:
+            syn_gf = "LeanQbe/T/Examples/Kissat/Proofs/Arena/kissat_arena_next.lean"
+            syn_scope = dataclasses.replace(c0_layout.KISSAT, gf_fc_check_off=frozenset({syn_gf}))
+            bad_src = (
+                "module\n"
+                "set_option framecalc.check false\n"
+                "public theorem kissat_arena_next_wp : True := by\n"
+                "  fsteps\n"
+            )
+            good_src = (
+                "module\n"
+                "set_option framecalc.check true\n"
+                "public theorem kissat_arena_next_wp : True := by\n"
+                "  fsteps\n"
+            )
+            with tempfile.TemporaryDirectory() as td, mock.patch.object(
+                c0_layout, "SCOPES", (syn_scope,)
+            ):
+                bad_errs = c0_layout.check_changed_file(
+                    syn_gf, bad_src, strip_lean_code(bad_src).splitlines(), {4}, Path(td),
+                    fail_on_gf_r7=True,
+                )
+                self.assertTrue(any("grandfathered file modified" in e for e in bad_errs), bad_errs)
+                good_errs = c0_layout.check_changed_file(
+                    syn_gf, good_src, strip_lean_code(good_src).splitlines(), {2}, Path(td),
+                    fail_on_gf_r7=True,
+                )
+                self.assertEqual(good_errs, [])
 
     def test_r10_legacy_ratchet_and_new_legacy_wp_ban(self) -> None:
         # (e) Self-contained legacy ratchet fixture: +1 line above baseline -> FAIL; -10 lines -> PASS.

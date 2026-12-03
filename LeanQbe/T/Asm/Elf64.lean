@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.Asm.CodeBlob
 import Std.Data.HashMap
 
 /-!
@@ -393,5 +394,33 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   let hdr := pushEhdr ByteArray.empty inp.mach (UInt64.ofNat shoff) shnum shstrtabIdx
   let finalBytes := hdr ++ body.extract 64 body.size
   pure finalBytes
+
+/-- Map a `CodeBlob` target tag to `ElfMach`. -/
+@[expose] def Arch.toElfMach : Arch → ElfMach
+  | .x86_64 => .x86_64
+  | .aarch64 => .aarch64
+
+/-- Wrap a relocation-free `CodeBlob` in a single-symbol ELF64 `ET_REL` `.o` image
+exporting `symName` (`STT_FUNC`, `STB_GLOBAL`) at `.text` offset `0`. -/
+def serializeCodeBlobElf64 (blob : CodeBlob) (symName : String)
+    (textAlign : Nat := 16) : Except String ByteArray := do
+  if symName.isEmpty then
+    throw "Elf64: empty symbol name"
+  if symName.toUTF8.toList.contains 0 then
+    throw "Elf64: NUL byte in symbol name"
+  let mapSyms := if blob.arch == .aarch64 then [{ name := "$x", textOff := 0 }] else []
+  serializeElf64
+    { mach := blob.arch.toElfMach
+      text := blob.bytes
+      textAlign := max 1 textAlign
+      syms :=
+        [ { name := symName
+            textOff := 0
+            isGlobal := true
+            isDefined := true
+            size := blob.bytes.size
+            isFunc := true } ]
+      mapSyms
+      emitTextSectionSym := true }
 
 end LeanQbe.T.Asm

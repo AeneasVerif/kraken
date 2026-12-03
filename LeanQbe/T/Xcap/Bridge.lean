@@ -501,7 +501,8 @@ theorem moduleOk_wf_hwp {Γ : Env} {mod : Module} (hM : ModuleOk Γ mod) :
     exact (hM.fnsOk pre f post hsplit).2.2
 
 /-- Link XCAP external `cptr` callees into `Compiled.fnSpec` via `ModuleOk`. -/
-theorem compiled_fnSpec_of_cptr_ext {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem compiled_fnSpec_of_cptr_ext {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : Compiled T lt extCallees exits nX fs hints maxBound)
@@ -525,7 +526,7 @@ theorem compiled_fnSpec_of_cptr_ext {T : Target} (C : AddrCodec T) {lt : LegalTa
 
 /-- Bidirectional `Compiled` bridge: consume XCAP external `cptr` callees and export any compiled
 function `f ∈ mod.fns` back as an XCAP `cptr` for every `TargetClosed` `Ψ`. -/
-theorem compiled_to_cptr {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem compiled_to_cptr {T : Target} [PostPairOk T] (C : AddrCodec T) {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : Compiled T lt extCallees exits nX fs hints maxBound)
@@ -568,7 +569,8 @@ structure XcapExtTableOk {T : Target} (C : AddrCodec T) (lt : LegalTarget)
 
 /-- End-to-end `Compiled` + `Env.ofTable_moduleOk` bridge taking source-level XCAP `cptr` proofs
 for external rows `extRows` and yielding source-level `T.FnSpec` for `f ∈ mod.fns`. -/
-theorem compiled_ofTable_fnSpec_src {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem compiled_ofTable_fnSpec_src {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {lt : LegalTarget}
     {extRows : List (SpecEntry × Nat)} {exits : List Sym} {nX : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : Compiled T lt (extCalleesOfTable lt extRows) exits nX fs hints maxBound)
@@ -594,7 +596,8 @@ theorem compiled_ofTable_fnSpec_src {T : Target} (C : AddrCodec T) {lt : LegalTa
 
 /-- Lift `compiled_ofTable_fnSpec_src` directly back into an XCAP `cptr` for any `TargetClosed`
 `Ψ` (full XCAP → `Compiled` (`Env.ofTable`) → XCAP round-trip). -/
-theorem compiled_ofTable_cptr_src {T : Target} (C : AddrCodec T) {lt : LegalTarget}
+theorem compiled_ofTable_cptr_src {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {lt : LegalTarget}
     {extRows : List (SpecEntry × Nat)} {exits : List Sym} {nX : Nat}
     {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
     (M : Compiled T lt (extCalleesOfTable lt extRows) exits nX fs hints maxBound)
@@ -614,7 +617,8 @@ theorem compiled_ofTable_cptr_src {T : Target} (C : AddrCodec T) {lt : LegalTarg
   ⟨hdef, fnSpec_to_cptr C hfn hcl⟩
 
 /-- Link XCAP external `cptr` callees into `LinkedCert.fnSpec` via `ModuleOk`. -/
-theorem linkedCert_fnSpec_of_cptr_ext {T : Target} (C : AddrCodec T) {L : TargetLayout T}
+theorem linkedCert_fnSpec_of_cptr_ext {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {L : TargetLayout T}
     {lt : LegalTarget} {hcl_lab : Rega.LabelClean T.toIsa} {mod : Module}
     {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
     (cert : LinkedCert T L lt hcl_lab mod ext₀ exits nX maxBound)
@@ -637,7 +641,7 @@ theorem linkedCert_fnSpec_of_cptr_ext {T : Target} (C : AddrCodec T) {L : Target
 
 /-- Lift any `LinkedCert.fnSpec` with XCAP external `cptr` callees directly into an XCAP `cptr`
 for every `TargetClosed` `Ψ`. -/
-theorem linkedCert_to_cptr {T : Target} (C : AddrCodec T) {L : TargetLayout T}
+theorem linkedCert_to_cptr {T : Target} [PostPairOk T] (C : AddrCodec T) {L : TargetLayout T}
     {lt : LegalTarget} {hcl_lab : Rega.LabelClean T.toIsa} {mod : Module}
     {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
     (cert : LinkedCert T L lt hcl_lab mod ext₀ exits nX maxBound)
@@ -664,7 +668,8 @@ theorem linkedCert_to_cptr {T : Target} (C : AddrCodec T) {L : TargetLayout T}
 
 /-- Self-contained `LinkedCert` (`ext₀ = []`) export on `cert.host` to a source-level XCAP
 `cptr` for every `TargetClosed` `Ψ`. -/
-theorem linkedCert_host_to_cptr_src {T : Target} (C : AddrCodec T) {L : TargetLayout T}
+theorem linkedCert_host_to_cptr_src {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {L : TargetLayout T}
     {lt : LegalTarget} {hcl_lab : Rega.LabelClean T.toIsa} {mod : Module}
     {exits : List Sym} {nX maxBound : Nat}
     (cert : LinkedCert T L lt hcl_lab mod [] exits nX maxBound)
@@ -682,7 +687,8 @@ theorem linkedCert_host_to_cptr_src {T : Target} (C : AddrCodec T) {L : TargetLa
 
 /-- End-to-end `LinkedCert` + `Env.ofTable_moduleOk` bridge consuming source-level XCAP `cptr`
 proofs for external rows `extRows` and yielding source-level `T.FnSpec` for `f ∈ mod.fns`. -/
-theorem linkedCert_ofTable_fnSpec_src {T : Target} (C : AddrCodec T) {L : TargetLayout T}
+theorem linkedCert_ofTable_fnSpec_src {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {L : TargetLayout T}
     {lt : LegalTarget} {hcl_lab : Rega.LabelClean T.toIsa} {mod : Module}
     {extRows : List (SpecEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
     (cert : LinkedCert T L lt hcl_lab mod (extCalleesOfTable lt extRows) exits nX maxBound)
@@ -700,7 +706,8 @@ theorem linkedCert_ofTable_fnSpec_src {T : Target} (C : AddrCodec T) {L : Target
 
 /-- Full `LinkedCert` + `Env.ofTable_moduleOk` round-trip: XCAP external `cptr` callees →
 `LinkedCert` compiled functions → XCAP `cptr` exports for every `TargetClosed` `Ψ`. -/
-theorem linkedCert_ofTable_cptr_src {T : Target} (C : AddrCodec T) {L : TargetLayout T}
+theorem linkedCert_ofTable_cptr_src {T : Target} [PostPairOk T] (C : AddrCodec T)
+    {L : TargetLayout T}
     {lt : LegalTarget} {hcl_lab : Rega.LabelClean T.toIsa} {mod : Module}
     {extRows : List (SpecEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
     (cert : LinkedCert T L lt hcl_lab mod (extCalleesOfTable lt extRows) exits nX maxBound)

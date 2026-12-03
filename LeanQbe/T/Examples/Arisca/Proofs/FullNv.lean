@@ -68,7 +68,7 @@ private theorem ret_eq_of_tupNatRel_i64 {r : Tup Val [i64]} {retN : Nat}
 
 section AbiSlab
 
-variable (A : BenchAbi)
+variable (A : BenchAbi) [PostPairOk A.T]
 
 /-- Lift any verified `SlabRuns` trace of `"arisca_check_bytes"` onto ANY host embedding
 `cert.code`, asserting the EXACT concrete return value `A.retGpr = BitVec.ofNat 64 retN`,
@@ -262,9 +262,67 @@ private noncomputable def checkRejectRun : Bool :=
 
 private theorem chk_reject : checkRejectRun = true := by t_kernel_rfl
 
+private theorem nvReject_spec_witness :
+    ∃ s' : SlabMem,
+      SlabRuns "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
+        [0x1000, 18, 0x1012, 4, 0x1016, 0x1000] nvRejectSlab [0] s' ∧
+      nvRejectSlab.Rel (ariscaNvPayload.At 0x1000#64) ∧
+      nvAigBytes.length + nvArtBytes.length + ariscaNvWorkCap.toNat = s'.len ∧
+      (WTree.getBytes s'.tree 0 (nvAigBytes.length + nvArtBytes.length) ==
+        nvAigBytes ++ nvArtBytes) = true ∧
+      ariscaNvAigPtr = BitVec.ofNat 64 s'.base := by
+  have hchk := chk_reject
+  unfold checkRejectRun at hchk
+  cases hi : interpNH [] 15000 [] (pushRevN [0x1000, 18, 0x1012, 4, 0x1016, 0x1000] [])
+      f44.body nvRejectSlab with
+  | none => rw [hi] at hchk; cases hchk
+  | some p =>
+    rcases p with ⟨r, s'⟩
+    rw [hi] at hchk
+    simp only [Bool.and_eq_true, Nat.beq_eq] at hchk
+    rcases hchk with ⟨⟨⟨hr, hbase⟩, hlen⟩, hro⟩
+    rw [natListBeq_eq hr] at hi
+    refine ⟨s', .mk "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] f44 [] 15000
+        [0x1000, 18, 0x1012, 4, 0x1016, 0x1000] [0] nvRejectSlab s'
+        rfl rfl rfl (fun _ h => by cases h) hi,
+      slabMem_rel_setBytes2 0x1000 nvAigBytes nvArtBytes 0x1000 (by decide) (by decide),
+      by rw [hlen]; rfl, hro, by rw [hbase]; rfl⟩
+
+/-- Concrete arbitrary-host `0#64` (`AR_REJECT`) execution witness for `"arisca_check_bytes"` on
+`ariscaNvPayload` (`nvArtBytes = [0,0,0,0]`) over ANY host embedding `cert.code`. -/
+public theorem arisca_check_bytes_reject_nv_host_abi (A : BenchAbi) [PostPairOk A.T]
+    (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
+    (hleg : LegalSigAll A.lt ariscaModule.fns)
+    (hh : A.T.mach.Host) (k₀ : Nat)
+    (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
+    (s : A.T.mach.MData) (ra : A.T.mach.Addr) (R : Mem 64 → Prop)
+    (h0 : A.argAt 0 s = ariscaNvAigPtr) (h1 : A.argAt 1 s = nvAigLen)
+    (h2 : A.argAt 2 s = ariscaNvArtPtr) (h3 : A.argAt 3 s = nvArtLen)
+    (h4 : A.argAt 4 s = ariscaNvWorkPtr) (h5 : A.argAt 5 s = ariscaNvWorkCap)
+    (hsp : A.stackPre s ra)
+    (hmem : (A.T.mach.mem s =⋆
+      Eq (ariscaNvPayload.At ariscaNvAigPtr) ⋆
+      A.entryFrame s ra (cert.bound "arisca_check_bytes") ⋆ R)) :
+    Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.retGpr (A.T.mach.data st) = 0#64 ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.T.mach.mem (A.T.mach.data st) =⋆
+          (bytes ariscaNvAigPtr nvAigBytes ⋆ bytes ariscaNvArtPtr nvArtBytes ⋆
+            region ariscaNvWorkPtr ariscaNvWorkCap.toNat) ⋆
+          A.exitFrame s (cert.bound "arisca_check_bytes") ⋆ R))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh "arisca_check_bytes")) := by
+  obtain ⟨s', hrun, hrel0, hlen, hro, hbase⟩ := nvReject_spec_witness
+  exact arisca_slab_entry_eventually_abi A cert hleg hh k₀ hc hu
+    nvAigBytes nvArtBytes ariscaNvWorkCap.toNat
+    ariscaNvAigPtr nvAigLen ariscaNvArtPtr nvArtLen ariscaNvWorkPtr ariscaNvWorkCap
+    nvRejectSlab s' 0 hrel0 hrun hlen hro hbase rfl rfl s ra R h0 h1 h2 h3 h4 h5 hsp hmem
+
 /-- Concrete closed-host `0#64` (`AR_REJECT`) execution witness for `"arisca_check_bytes"` on
 `ariscaNvPayload` (`nvArtBytes = [0,0,0,0]`) over `cert.host`. -/
-public theorem arisca_check_bytes_reject_nv_abi (A : BenchAbi)
+public theorem arisca_check_bytes_reject_nv_abi (A : BenchAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns) :
     Eventually (A.T.mach.step cert.host)
@@ -279,26 +337,8 @@ public theorem arisca_check_bytes_reject_nv_abi (A : BenchAbi)
         (A.init.initState (as := [i64, i64, i64, i64, i64, i64])
           (cert.bound "arisca_check_bytes") ariscaNvPayload ariscaNvArgs)
         (A.T.mach.labelAddr cert.host "arisca_check_bytes")) := by
-  have hchk := chk_reject
-  unfold checkRejectRun at hchk
-  cases hi : interpNH [] 15000 [] (pushRevN [0x1000, 18, 0x1012, 4, 0x1016, 0x1000] [])
-      f44.body nvRejectSlab with
-  | none => rw [hi] at hchk; cases hchk
-  | some p =>
-    rcases p with ⟨r, s'⟩
-    rw [hi] at hchk
-    simp only [Bool.and_eq_true, Nat.beq_eq] at hchk
-    rcases hchk with ⟨⟨⟨hr, hbase⟩, hlen⟩, hro⟩
-    rw [natListBeq_eq hr] at hi
-    have hrun : SlabRuns "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
-        [0x1000, 18, 0x1012, 4, 0x1016, 0x1000] nvRejectSlab [0] s' :=
-      .mk "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] f44 [] 15000
-        [0x1000, 18, 0x1012, 4, 0x1016, 0x1000] [0] nvRejectSlab s'
-        rfl rfl rfl (fun _ h => by cases h) hi
-    have hrel0 : nvRejectSlab.Rel (ariscaNvPayload.At 0x1000#64) :=
-      slabMem_rel_setBytes2 0x1000 nvAigBytes nvArtBytes 0x1000 (by decide) (by decide)
-    exact arisca_slab_run_nv_abi A cert hleg nvRejectSlab s' 0 hrel0 hrun
-      (by rw [hlen]; rfl) hro (by rw [hbase]; rfl)
+  obtain ⟨s', hrun, hrel0, hlen, hro, hbase⟩ := nvReject_spec_witness
+  exact arisca_slab_run_nv_abi A cert hleg nvRejectSlab s' 0 hrel0 hrun hlen hro hbase
 
 /-! ## 3. Checkpointed Accepting `2x2` Multiplier Witness (`20#64`, `AR_ACCEPT`) -/
 
@@ -550,7 +590,7 @@ private theorem nvMul2_slabRuns :
 /-- Genuine unconditional accepting (`20#64` = `AR_ACCEPT`) machine-code execution witness for
 compiled `"arisca_check_bytes"` on the concrete `2x2` unsigned multiplier (`nvMul2AigBytes` +
 `nvMul2ArtBytes`, `spec = 0`), over ANY host embedding `cert.code`. -/
-public theorem arisca_check_bytes_accept_mul2_abi (A : BenchAbi)
+public theorem arisca_check_bytes_accept_mul2_abi (A : BenchAbi) [PostPairOk A.T]
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)

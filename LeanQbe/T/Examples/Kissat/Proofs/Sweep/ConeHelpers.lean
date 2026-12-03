@@ -623,7 +623,8 @@ public theorem cone_rollback_loop_wp {Γ : Env}
                       cases a <;> first | exact absurd ha (by decide) | rfl
                   have hpk_eq : pk = vs'.tarjan_mark := by
                     rw [hpk]; dsimp only [vs']
-                    rw [List.getElem?_eq_getElem hnv1_lt, Option.getD_some]
+                    rw [List.getElem?_eq_getElem hnv1_lt, Option.getD_some,
+                      cone_getElem_congr hnv1.symm (by rw [← hnv1]; exact hnv1_lt) hnv1_lt]
                   rw [ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs')
                       [.work_stk1, .tarjan_mark] (by decide) sweepConeArrs_nodup (by decide),
                     hrest]
@@ -1247,6 +1248,11 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
   obtain ⟨_, hot_lt, hbin_ent, hbin_slice⟩ :=
     denseSlice_step_bin hslice (Nat.sub_pos_of_lt hp_lt) hw0_s hw0_bin
   let ot := w0 &&& 2147483647#32; let ov := ot >>> (1 : Nat)
+  have hot_eq : w0.toNat % 2 ^ 31 = ot.toNat := by
+    dsimp only [ot]; rw [BitVec.toNat_and, show (2147483647#32).toNat = 2 ^ 31 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have hov_eq : w0.toNat % 2 ^ 31 / 2 = ov.toNat := by
+    dsimp only [ov]; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ← hot_eq]
   have hslice1 : DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs0.arena
       vs0.watch_stk lit.toNat (pw.toNat + 1) (pWEnd.toNat - (pw.toNat + 1)) := by
     simpa only [show pWEnd.toNat - pw.toNat - 1 = pWEnd.toNat - (pw.toNat + 1) by omega]
@@ -1325,15 +1331,10 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
         clear hmw
         have hs_slt : (BitVec.signExtend 32 (vs0.values[ot.toNat]?.getD 0#8)).slt 0#32 = true := by
           rw [← hvl_eq, List.getElem?_eq_getElem hot_vl, Option.getD_some]
-          have hc' :
-              (BitVec.signExtend 32 (vs_w.values[(BitVec.setWidth 64 ot).toNat]'hot_vl64)).slt
-              (BitVec.signExtend 32 (BitVec.truncate 8 (BitVec.ofNat 32 0))) = true := ‹_›
-          have hcongr := cone_getElem_congr (by
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans ot.isLt (by decide))])
-            hot_vl64 hot_vl
-          rw [hcongr] at hc'
-          simpa only [show BitVec.signExtend 32 (BitVec.truncate 8 (BitVec.ofNat 32 0)) = 0#32
-            from rfl] using hc'
+          have hot_vl31 : w0.toNat % 2 ^ 31 < vs_w.values.length := by rw [hot_eq]; exact hot_vl
+          have hc' : (BitVec.signExtend 32 (vs_w.values[w0.toNat % 2 ^ 31]'hot_vl31)).slt
+              0#32 = true := ‹_›
+          rwa [cone_getElem_congr hot_eq hot_vl31 hot_vl] at hc'
         have h255 : vs0.values[ot.toNat]?.getD 0#8 = 255#8 :=
           cone_vals_slt_neg (hdense.witness.vals_domain ot.toNat hot_lt) hs_slt
         have hent_u : (cnfOfClauses F_cur).EntailsClause
@@ -1399,7 +1400,11 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
                   have hcongr : vs_b.tarjan_mark[ov.toNat]'hov_tmk_b =
                       vs_b.tarjan_mark[ov.toNat]?.getD 0#32 := by
                     rw [List.getElem?_eq_getElem hov_tmk_b, Option.getD_some]
-                  have hpk_eq : pk1 = vs_t.tmp_lits := by rw [hpk1, hpk0, hact, hap, hcongr]
+                  have hpk_eq : pk1 = vs_t.tmp_lits := by
+                    dsimp only [vs_t, l0, l1]
+                    rw [hpk1, hpk0, hact, hap,
+                      cone_getElem_congr hov_eq (by rw [hov_eq]; exact hov_tmk_b) hov_tmk_b,
+                      hcongr]
                   rw [cone_arrSet_unfold, ← hpk_eq]; dsimp only [FullHdr.At, vs_t]
                   exact sep_cast hm_t (by simp only [sep_assoc])
                 have hqi_w : qi_l.toNat < nv_w.toNat := Nat.lt_of_lt_of_le hqi_le hle_nv
@@ -1420,13 +1425,11 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
               · ftactic => exact hBrk
               · ftactic =>
                   have htmk_0 : vs_w.tarjan_mark[ov.toNat]?.getD 0#32 = 0#32 := by
-                    have h0 : vs_w.tarjan_mark[(BitVec.setWidth 64 ov).toNat]'hov_tmk_w64 =
-                        BitVec.ofNat 32 0 := ‹_›
+                    have hov_tm31 : w0.toNat % 2 ^ 31 / 2 < vs_w.tarjan_mark.length :=
+                      hov_eq ▸ hov_tm
+                    have h0 : vs_w.tarjan_mark[w0.toNat % 2 ^ 31 / 2]'hov_tm31 = 0#32 := ‹_›
                     rw [List.getElem?_eq_getElem hov_tm, Option.getD_some]
-                    simpa only [cone_getElem_congr (by
-                      rw [BitVec.toNat_setWidth,
-                        Nat.mod_eq_of_lt (Nat.lt_trans ov.isLt (by decide))])
-                      hov_tmk_w64 hov_tm] using h0
+                    simpa only [cone_getElem_congr hov_eq hov_tm31 hov_tm] using h0
                   have hnv_lt : nv_w.toNat < mvC.toNat := by
                     have hng : ¬ aLimV.val.toNat ≤ nv_w.toNat := ‹_›; omega
                   obtain ⟨hnv_cv, hnv1_to, hsb_p, hpush_wk⟩ :=
@@ -1447,7 +1450,8 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
                           tarjan_mark := vs_w.tarjan_mark.set ov.toNat (nv_w + 1#32) }
                       have hm_p' : (Eq (h.At hp) ⋆ ArrSet h sweepConeArrs vs_p ⋆ R) m_p := by
                         rw [cone_arrSet_unfold]; dsimp only [FullHdr.At, vs_p, ov]
-                        rw [← hpk0, ← hpk1]; exact sep_cast hm_p (by simp only [sep_assoc])
+                        rw [← hov_eq, ← hpk0, ← hpk1]
+                        exact sep_cast hm_p (by simp only [sep_assoc])
                       have htmk'_ov : vs_p.tarjan_mark[ov.toNat]?.getD 0#32 = nv_w + 1#32 := by
                         have h1 : ov.toNat < vs_p.tarjan_mark.length := by simp [vs_p, hov_tm]
                         rw [List.getElem?_eq_getElem h1, Option.getD_some]; simp [vs_p]
@@ -1462,13 +1466,11 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
                       rw [hnv1_to] at h1; omega
               · ftactic =>
                   have htmk_nz : vs_w.tarjan_mark[ov.toNat]?.getD 0#32 ≠ 0#32 := by
-                    have hne : ¬ vs_w.tarjan_mark[(BitVec.setWidth 64 ov).toNat]'hov_tmk_w64 =
-                        BitVec.ofNat 32 0 := ‹_›
+                    have hov_tm31 : w0.toNat % 2 ^ 31 / 2 < vs_w.tarjan_mark.length :=
+                      hov_eq ▸ hov_tm
+                    have hne : ¬ vs_w.tarjan_mark[w0.toNat % 2 ^ 31 / 2]'hov_tm31 = 0#32 := ‹_›
                     rw [List.getElem?_eq_getElem hov_tm, Option.getD_some]
-                    simpa only [cone_getElem_congr (by
-                      rw [BitVec.toNat_setWidth,
-                        Nat.mod_eq_of_lt (Nat.lt_trans ov.isLt (by decide))])
-                      hov_tmk_w64 hov_tm] using hne
+                    simpa only [cone_getElem_congr hov_eq hov_tm31 hov_tm] using hne
                   obtain ⟨i_ov, hi_lt, hi_wk, hi_tmk⟩ : ∃ i < nv_w.toNat,
                       (vs_w.work_stk1[i]?.getD 0#32).toNat = ov.toNat ∧
                       vs_w.tarjan_mark[ov.toNat]?.getD 0#32 = BitVec.ofNat 32 (i + 1) :=

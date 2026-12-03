@@ -553,8 +553,8 @@ private theorem cone_occ_scan_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                 let vs_u' : ArrVals := { vs_u with tmp_lits := vs_u.tmp_lits.set cnt.toNat nl }
                 have hpk_eq : pk_tmp = vs_u'.tmp_lits := by
                   have ht_bd : lit_k.toNat / 2 < vs_u.tarjan_mark.length := htm_u ▸ by omega
-                  dsimp only [vs_u', nl]; rw [hpk_tmp, ← cone_tmk_get (ht_bd := ht_bd)
-                    (hlv_eq := hlv_eq) (htm_bd := htm_u_bd)]
+                  dsimp only [vs_u', nl, lit_k]
+                  rw [hpk_tmp, List.getElem?_eq_getElem ht_bd, Option.getD_some]
                 have hm_u'' : (Eq (h.At hp) ⋆ ArrSet h sweepConeArrs vs_u' ⋆ R) m_u' := by
                   rw [cone_arrSet_unfold, ← hpk_eq]; dsimp only [FullHdr.At, vs_u']
                   exact sep_cast hm_u' (by simp only [sep_assoc])
@@ -583,7 +583,8 @@ private theorem cone_occ_scan_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                   let tm_p := vs_k.tarjan_mark.set (lit_k >>> 1).toNat (nv_k + 1#32)
                   let vs_p : ArrVals := { vs_k with work_stk1 := ws_p, tarjan_mark := tm_p }
                   have hm_p' : (Eq (h.At hp) ⋆ ArrSet h sweepConeArrs vs_p ⋆ R) m_p := by
-                    rw [cone_arrSet_unfold]; dsimp only [FullHdr.At, vs_p, ws_p, tm_p, lit_k]
+                    rw [cone_arrSet_unfold]; dsimp only [FullHdr.At, vs_p, ws_p, tm_p]
+                    rw [hlv_eq]; dsimp only [lit_k]
                     rw [← hpk_ws, ← hpk_tm]; exact sep_cast hm_p (by simp only [sep_assoc])
                   have hvs_p_tmk : vs_p.tarjan_mark[lit_k.toNat / 2]?.getD 0#32 = BitVec.ofNat 32
                       (nv_k.toNat + 1) := by
@@ -1475,7 +1476,7 @@ public theorem kissat_sweep_add_cone_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_v
   have hscr1_len := hinit.scr_len; have h25_scr := h25_lt; apply cone_init_post_beta
   sym => fsteps_nogrp; ftactic =>
   rename_i _ _ hpk_scr _ _ _ _ hpk_ws _ _ m_d _ hpk_tm _ hm_d
-  rw [hpk_tm, hpk_ws, hpk_scr, hmv_eq, cone_scr_hdr_idx L hL 25 (by decide)] at hm_d
+  rw [hpk_tm, hpk_ws, hpk_scr, ← hmv_nat, Proofs.Kitten.kittenLayout_mv32_toNat hL] at hm_d
   have hm1_d := cone_arrSet_reassemble h hp vs1 R hm_d
   refine (congrArg (fun e => wp Γ Q X e m_d) (show _ = coneJdLoopExpr hp h.values h.flags
     h.tarjan_mark h.tmp_lits h.work_stk1 h.watch_vec h.watch_stk h.arena (h.scratch_buf +

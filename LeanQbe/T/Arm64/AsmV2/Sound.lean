@@ -1345,9 +1345,9 @@ public theorem assembleArm64_sound (dirs : List Directive) (choices : RelaxChoic
         · exact readU32LE_pushU32LE_lt codeBuf 0#32 (by rw [hcodeSz]; omega)
         · rfl
       let finalBlob : Arm64CodeBlob :=
-        { bytes := emitPool st.poolVals.toList
+        { core := LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 (emitPool st.poolVals.toList
             (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
-              else codeBuf),
+              else codeBuf)),
           codeEnd := st.pc,
           poolStart := if !st.poolVals.isEmpty && (st.pc % 8 != 0) then st.pc + 4 else st.pc,
           needPadWord := !st.poolVals.isEmpty && (st.pc % 8 != 0),

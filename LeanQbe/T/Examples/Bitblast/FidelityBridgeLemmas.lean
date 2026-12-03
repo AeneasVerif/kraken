@@ -409,8 +409,8 @@ theorem bv_solve_bytes_unsat_of_fnspec (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- Machine-code UNSAT soundness over raw `compileModuleOptInlinePolicy` on
 `bitblastLinkedModOfPkg P` for ANY `policy : InlinePolicy`. -/
-theorem bv_solve_bytes_unsat_of_compile_optInline (A : ArchKissatAbi) (P : KissatUnsatPkg)
-    (hEntry : P.entryFn = "kissat_solve_bytes")
+theorem bv_solve_bytes_unsat_of_compile_optInline (A : ArchKissatAbi) [PostPairOk A.T]
+    (P : KissatUnsatPkg) (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])
     (hDisj : ∀ s ∈ P.mod.fns.map Fn.name, s ∉ bitblastModule.fns.map Fn.name)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
@@ -463,8 +463,8 @@ theorem bv_solve_bytes_unsat_of_compile_optInline (A : ArchKissatAbi) (P : Kissa
 
 /-- Machine-code UNSAT soundness over raw `compileModule` on `bitblastInlLinkedModOfPkg P`
 (`(P.mod.optInlinePolicy P.inlPolicy).fns ++ bitblastModule.fns` — `bv_decide_qbe` assembly). -/
-theorem bv_solve_bytes_unsat_of_compile_inl (A : ArchKissatAbi) (P : KissatUnsatPkg)
-    (hEntry : P.entryFn = "kissat_solve_bytes")
+theorem bv_solve_bytes_unsat_of_compile_inl (A : ArchKissatAbi) [PostPairOk A.T]
+    (P : KissatUnsatPkg) (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])
     (hDisj : ∀ s ∈ P.mod.fns.map Fn.name, s ∉ bitblastModule.fns.map Fn.name)
     (has : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64])
@@ -515,7 +515,7 @@ theorem bv_solve_bytes_unsat_of_compile_inl (A : ArchKissatAbi) (P : KissatUnsat
     progBytes m Rm R s ra hplen hm hargs hsp hmem
 
 /-- `LinkedCert`-parameterized `FnSpec` for `bv_solve_bytes` on `bitblastInlLinkedModOfPkg P`. -/
-theorem bv_solve_bytes_fnSpec_of_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem bv_solve_bytes_fnSpec_of_cert (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])
     (hDisj : ∀ s ∈ P.mod.fns.map Fn.name, s ∉ bitblastModule.fns.map Fn.name)
@@ -534,7 +534,7 @@ theorem bv_solve_bytes_fnSpec_of_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
     (fun args m Q X X' h => bitblastLinkedEnv_noExit P _ _ _ args m Q X X' h)
 
 /-- `LinkedCert`-parameterized machine-code UNSAT soundness on `bitblastInlLinkedModOfPkg P`. -/
-theorem bv_solve_bytes_unsat_of_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem bv_solve_bytes_unsat_of_cert (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])
     (hDisj : ∀ s ∈ P.mod.fns.map Fn.name, s ∉ bitblastModule.fns.map Fn.name)
@@ -570,7 +570,7 @@ theorem bv_solve_bytes_unsat_of_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
 
 /-- `LinkedCert`-parameterized closed concrete-host non-vacuity run on `nvSlabBytes`
 (`BCONST false` -> `ret0 = 20#64` and `prog.Unsat`). -/
-theorem bv_solve_bytes_nv_run_of_cert (A : ArchKissatAbi) (P : KissatUnsatPkg)
+theorem bv_solve_bytes_nv_run_of_cert (A : ArchKissatAbi) [PostPairOk A.T] (P : KissatUnsatPkg)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : P.mod.externs = []) (hEx : P.mod.exits = [])
     (hDisj : ∀ s ∈ P.mod.fns.map Fn.name, s ∉ bitblastModule.fns.map Fn.name)

@@ -192,7 +192,8 @@ private theorem infix_trans {α : Type} {a b c : List α} {k₁ k₂ : Nat}
 
 /-- Every function `f ∈ fs` lowered by `compileModuleRecAux` is `T.Defined` in any host
 containing `code` at `k₀` (independent of `ι`). -/
-theorem defined_of_compileModuleRecAux {T : Target} {host : T.mach.Host} {lt : LegalTarget}
+theorem defined_of_compileModuleRecAux {T : Target} [PostPairOk T] {host : T.mach.Host}
+    {lt : LegalTarget}
     {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym}
     {nX : Nat} {fs : List Fn} {hints : List T.toIsa.Hints}
     {code : List T.Directive} {baseBound stepBound k₀ : Nat}
@@ -201,7 +202,7 @@ theorem defined_of_compileModuleRecAux {T : Target} {host : T.mach.Host} {lt : L
     (hc : code.IsInfixAt (T.mach.prog host) k₀)
     {f : Fn} (hf : f ∈ fs) : T.Defined host f.name := by
   obtain ⟨_, _, k_f, _, _, hl, hinf, hklen, _⟩ := compileModuleRecAux_mem haux f hf
-  exact defined_of_lowerFn (f := f.mid lt) hl (infix_trans hklen hinf hc)
+  exact defined_of_lowerFn_postPair (f := f.mid lt) hl (infix_trans hklen hinf hc)
 
 private theorem fnSpec_of_spec_scc {T : Target} {h : T.mach.Host} {sym : Sym} {as bs : List Ty}
     {spec₁ spec₂ : Spec as bs} {n nX : Nat}
@@ -244,12 +245,13 @@ private theorem compileFn_stepIdx_mid {ι : Type} {idx : RecIdx ι} {lt : LegalT
     (hsound _ m _ _ hel.choose_spec.choose_spec.choose_spec.2.2.2)
 
 private theorem compileFn_correct_stepIdx {ι : Type} (idx : RecIdx ι) (T : Target)
+    [PostPairOk T]
     (host : T.mach.Host) (lt : LegalTarget) (hints : T.toIsa.Hints) (E : Rega.Ext) (f : Fn)
     (recSigs extSigs : List SigEntry) (Γrec : ι → Env) (Γext : Env) (strict : Bool) (i : ι)
     (n nX : Nat) (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat}
     (hwf : f.Wf) (hsupp : (f.earlyOpt).body.supportsSource lt = true)
     (hl : Rega.lowerFn T.toIsa hints E (f.mid lt) = .ok code)
-    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hc : (T.toIsa.postPair code).IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
     (hfr : Rega.frame T hints ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
     (hsound : ∀ xs m P E', Γrec i f.name f.as f.rs xs m P E' →
       Func.wp (Env.stepIdx idx recSigs extSigs Γrec Γext strict i) f.body xs m P E')
@@ -263,7 +265,7 @@ private theorem compileFn_correct_stepIdx {ι : Type} (idx : RecIdx ι) (T : Tar
       n nX :=
   fnSpec_of_spec_scc
     (compileFn_stepIdx_mid hwf hsupp recSigs extSigs Γrec Γext strict i hsound)
-    (Rega.lowerFn_correct T host hints E (f.mid lt)
+    (PostPairOk.lowerFn_correct host hints E (f.mid lt)
       (legalEnv lt (Env.stepIdx idx recSigs extSigs Γrec Γext strict i)) n nX bound
       (fn_mid_wf hwf) hl hc hu (Nat.le_trans (Rega.effFrame_le T.toIsa hints E) hfr) hn
       (fun g as bs hg =>
@@ -340,7 +342,8 @@ private def sccCallBound (mod : Module) (extCallees : List (SigEntry × Nat))
 for any index `i : ι` whose stack budget fits (`baseBound + idx.depth i * stepBound ≤ maxBound`
 and `+ T.frame.raBytes ≤ 2 ^ 64`), every `f ∈ mod.fns` is `T.Defined` and satisfies `T.FnSpec` at
 `baseBound + idx.depth i * stepBound`. -/
-theorem compileScc_sound {ι : Type} (idx : RecIdx ι) (T : Target) (host : T.mach.Host)
+theorem compileScc_sound {ι : Type} (idx : RecIdx ι) (T : Target) [PostPairOk T]
+    (host : T.mach.Host)
     (lt : LegalTarget) (mod : Module) (Γrec : ι → Env) (Γext : Env)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (hints : List T.toIsa.Hints) (code : List T.Directive)
@@ -371,8 +374,9 @@ theorem compileScc_sound {ι : Type} (idx : RecIdx ι) (T : Target) (host : T.ma
     intro hmax hra f hf
     obtain ⟨hint, c, k_f, bf, sf, hl, hinf, hklen, hchk, hbf, hsf⟩ :=
       compileModuleRecAux_mem haux f hf
-    have hc_f : c.IsInfixAt (T.mach.prog host) (k₀ + k_f) := infix_trans hklen hinf hc
-    have hfdef : T.Defined host f.name := defined_of_lowerFn (f := f.mid lt) hl hc_f
+    have hc_f : (T.toIsa.postPair c).IsInfixAt (T.mach.prog host) (k₀ + k_f) :=
+      infix_trans hklen hinf hc
+    have hfdef : T.Defined host f.name := defined_of_lowerFn_postPair (f := f.mid lt) hl hc_f
     obtain ⟨hsf_eq, hfr_b, hcal_b, hex_b⟩ := checkAndBoundRecExt_spec hchk
     have hfr : Rega.frame T hint ≤ baseBound + idx.depth i * stepBound :=
       Nat.le_trans hfr_b (Nat.le_trans hbf (Nat.le_add_right _ _))

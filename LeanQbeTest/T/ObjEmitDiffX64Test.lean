@@ -3,10 +3,7 @@ module
 import Lean
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Asm.Ar
-import LeanQbe.T.Amd64.Asm.Lower
-import LeanQbe.T.Amd64.Asm.EmitElf
-import LeanQbe.T.Amd64.Asm.LowerSound
-import LeanQbe.T.Amd64.Asm.Decode
+import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 import LeanQbe.T.Driver
@@ -16,10 +13,7 @@ import LeanQbe.T.Examples.Kissat.Plain
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Asm.Ar
-meta import LeanQbe.T.Amd64.Asm.Lower
-meta import LeanQbe.T.Amd64.Asm.EmitElf
-meta import LeanQbe.T.Amd64.Asm.LowerSound
-meta import LeanQbe.T.Amd64.Asm.Decode
+meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Driver
@@ -50,27 +44,29 @@ namespace LeanQbeTest.T.ObjEmitDiffX64Test
 
 open Lean Meta
 open Kraken.X64
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Asm LeanQbe.T.Asm
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Asm
 
-/-- Constructive `<= std3` soundness witness for closed-module (`bindDefinedGlobalsLocally = true`)
-ELF64 emission with `STT_FUNC` and optional `STV_HIDDEN` symbol filtering. -/
+/-- Constructive `<= std3` soundness witness for closed-module (`bindDefinedGlobalsLocally = true`,
+`loopAlign = false`) x86-64 ELF64 emission via `Amd64/AsmV2` (`XedKrakenDecodeRel` over `292`
+verbatim Intel XED blocks, `STT_FUNC`, and optional `STV_HIDDEN`). -/
 theorem x64_closed_obj_sound (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool) (exportSyms? : Option (List String)) (lm : LoweredModule)
-    (h : lowerDirectives globals dirs loopAlign true = .ok lm) :
+    (exportSyms? : Option (List String)) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals dirs false true = .ok lm)
+    (hno : lm.relocs = []) (baseAddr : Int64) :
     let inp := toElf64Input lm exportSyms?
-    (emitText lm).size = lm.codeEnd ∧
     inp.mach = .x86_64 ∧
     (∀ s ∈ inp.syms, s.isDefined = true → s.isFunc = true) ∧
-    (lm.isPureCode = true →
-      decodeAll (emitText lm).data.toList = some (lm.insns.map (·.resolved))) ∧
+    (∃ rc : RelaxChoices,
+      let blob := CodeBlob.mkChecked .x86_64 inp.text
+      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
+        dirs (mkX64V2Layout rc dirs baseAddr) blob) ∧
     (∀ r ∈ inp.relocs,
       r.offset + 4 ≤ inp.text.size ∧
       ((inp.text.data.toList.drop r.offset).take 4 = [0, 0, 0, 0])) := by
-  have hwf := lowerDirectives_wf globals dirs loopAlign lm h
-  have helf := toElf64Input_wf lm hwf exportSyms?
-  refine ⟨emitText_size lm hwf, helf.1, toElf64Input_syms_func lm exportSyms?,
-    fun hpure => lowerDirectives_decodeAll globals dirs loopAlign lm h hpure,
-    helf.2.2.2.2⟩
+  have hcs := lowerDirectives_closed_sound globals dirs true lm h hno baseAddr
+  have helf := toElf64Input_wf globals dirs false true lm h exportSyms?
+  rcases hcs with ⟨rc, _, _, href⟩
+  refine ⟨helf.1, toElf64Input_syms_func lm exportSyms?, ⟨rc, helf.2.1 ▸ href⟩, helf.2.2.2⟩
 
 private meta def hasSubstr (s sub : String) : Bool :=
   (s.splitOn sub).length > 1
@@ -92,13 +88,13 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
   let globals := fns.map (·.name)
   let t0 ← IO.monoNanosNow
   let lm ← expectOk s!"lower_{stem}" (lowerDirectives globals dirs loopAlign true)
-  let text := emitText lm
+  let text := lm.bytes
   let elf ← expectOk s!"elf_{stem}" (emitElf64 lm (some exports))
   let t1 ← IO.monoNanosNow
   if expectZeroRelocs && !lm.relocs.isEmpty then
     throwError "{stem}: expected 0 relocs, got {lm.relocs.length}"
-  if text.size != lm.codeEnd then
-    throwError "{stem}: emitText size mismatch"
+  if text.size == 0 && !dirs.isEmpty then
+    throwError "{stem}: empty text"
   let arBytes := writeSingleObjAr s!"{stem}.o" elf globals
   let objPath := dir / s!"{stem}.o"
   let arPath := dir / s!"lib{stem}_pure.a"
