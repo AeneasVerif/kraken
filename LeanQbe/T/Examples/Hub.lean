@@ -403,6 +403,12 @@ public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 public import LeanQbe.T.Examples.Cec.Model.CutArt
 public import LeanQbe.T.Examples.Cec.Model.Strash
+public import LeanQbe.T.Examples.Cec.Netlist.AigLower
+public import LeanQbe.T.Examples.Cec.Netlist.Cells
+public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
+public import LeanQbe.T.Examples.Cec.Netlist.Lower
+public import LeanQbe.T.Examples.Cec.Netlist.Parser
+public import LeanQbe.T.Examples.Cec.Netlist.Syntax
 public import LeanQbe.T.Examples.Cec.NvSlabWp
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
