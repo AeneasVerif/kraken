@@ -63,20 +63,12 @@ Excluded
 
 ### Incidental extensions to x64
 
-While the model is centrally a subset of x64, we work with assembly, and
-we do not seek to model [which assembly programs are encodable](https://godbolt.org/z/Mb5YzbxMG),
-and instead give semantics to some instructions that cannot be assembled.
-For example, a `mov` from memory to memory is interpreted in the obvious way,
-even though an assembler would reject it.
-(We do model restrictions on operands where they simplify the semantics,
-e.g. entirely ruling out a memory operand in a particular position 
-to make its evaluation infallible).
-However, if code proven against our semantics assembles for a real x64 target,
-we want to be sure that it will satisfy the proven specification.
-Thus incidental extensions to x64 must not clash with actual features of x64,
-or undefined behavior in x64 (e.g. bswap r16).
-
-More guidance on reviewing semantics is in [CONTRIBUTING.md](CONTRIBUTING.md).
+Kraken models assembly rather than machine encodings and may accept unencodable
+instructions, as long as every program that *does* assemble for real x64
+hardware satisfies its proven specification. See
+[Guidelines.md](Guidelines.md#semantics) for the design rules and examples, and
+[CONTRIBUTING.md](CONTRIBUTING.md#reviewing-semantics) for the semantics review
+checklist.
 
 ## Using the embedded syntax
 
