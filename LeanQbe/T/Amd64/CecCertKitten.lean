@@ -30,7 +30,7 @@ open LeanQbe.T.Examples.Cec.KittenPlanBridge
 open LeanQbe.T.Examples.Cec.Build.Amd64
 
 private theorem x64InitMem_entry_1M (n : Nat) (ra : Int64) (bs : List UInt8)
-    (hn : n ≤ 2048) (hbs : bs.length ≤ 1048576) :
+    (hn : n ≤ 4096) (hbs : bs.length ≤ 1048576) :
     x64InitMem n ra bs =⋆
       Eq (bs.At 0x1000#64) ⋆ x64Target.Entry 0x0ff8#64 ra n ⋆ Std.ExtHashMap.emp := by
   let raBytes : List UInt8 := Int.toBytes 8 ra.toBitVec.toInt
@@ -69,7 +69,7 @@ private theorem x64InitMem_entry_1M (n : Nat) (ra : Int64) (bs : List UInt8)
     exact sep_mono (fun _ hm' => ⟨stackZeros n, hzs, hm'.symm⟩) hm
   exact sep_mono_mid hsub hmem
 
-private noncomputable def x64Init1M : TargetInit x64Target 2048 1048576 where
+private noncomputable def x64Init1M : TargetInit x64Target 4096 1048576 where
   sp0 := x64Init.sp0
   ra0 := x64Init.ra0
   ret0 := x64Init.ret0
@@ -88,7 +88,7 @@ private noncomputable def x64Init1M : TargetInit x64Target 2048 1048576 where
   L := x64BenchAbi.L
   lt := x64BenchAbi.lt
   hcl := x64BenchAbi.hcl
-  maxStack := 2048
+  maxStack := 4096
   maxMem := 1048576
   init := x64Init1M
   legalSig_i64 := x64BenchAbi.legalSig_i64
@@ -138,6 +138,6 @@ public theorem cec_x64_nv_kitten_run :
         (x64Init.initState (Linked.cecCert.bound "cec_check_bytes") nvKSlabBytes args)
         (x64Target.mach.labelAddr Linked.cecCert.host "cec_check_bytes")) :=
   cec_check_bytes_nv_kitten_run_of_plan_cert x64BenchAbi1M Linked.cecCert cec_x64_legalSigAll
-    cec_x64_bound_le_2048 (by rw [nvKSlabBytes_length]; decide)
+    cec_x64_bound_le (by rw [nvKSlabBytes_length]; decide)
 
 end LeanQbe.T.Amd64.CecCertKitten

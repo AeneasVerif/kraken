@@ -37,18 +37,20 @@ def main (_args : List String) : IO Unit := do
   let maxB := ariscaRows.foldl (fun m r => max m r.2.1) 0
   let maxD := ariscaRows.foldl (fun m r => max m r.2.2) 0
   IO.println s!"arm64 Arisca Hints: {ariscaRows.length} fns, maxBound={maxB}, maxDirs={maxD}"
-  let ext0 := ariscaExt ++ LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Core.allExt
-  let (artSrc, _, artRows) ← renderArchOracleLean armIsa fmt fmtV fmt
-    armLegalTarget "LeanQbe.T.Arm64.Isa" "LeanQbe.T.Arm64" "armIsa"
-    "LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Art" ext0 [] 0 2048 (fns.map toFlat)
-  writeIfChanged s!"{artDir}/Art.lean" artSrc
-  for (nm, bnd, dirs) in artRows do
-    IO.println s!"arm64 Art: {nm} bound={bnd} dirs={dirs}"
   let wfExt0 := (wasmGuestExtern.sig, 30720) :: ariscaExt
-  let (wfSrc, _, wfRows) ← renderArchOracleLean armIsa fmt fmtV fmt
+  let (wfSrc, wfExt, wfRows) ← renderArchOracleLean armIsa fmt fmtV fmt
     armLegalTarget "LeanQbe.T.Arm64.Isa" "LeanQbe.T.Arm64" "armIsa"
     "LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmFull" wfExt0 [] 0 32768
     (fullHostFns.map toFlat)
   writeIfChanged s!"{ariscaDir}/WasmFull.lean" wfSrc
   for (nm, bnd, dirs) in wfRows do
     IO.println s!"arm64 WasmFull: {nm} bound={bnd} dirs={dirs}"
+  let wfAigExt := wfExt.filter (fun p => p.1.1 == "arisca_full_solve_and_check_aig")
+  let ext0 := wfAigExt ++ LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Core.allExt
+  let (artSrc, _, artRows) ← renderArchOracleLean armIsa fmt fmtV fmt
+    armLegalTarget "LeanQbe.T.Arm64.Isa" "LeanQbe.T.Arm64" "armIsa"
+    "LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Art" ext0 [] 0 32768
+    (bvAriscaModule.fns.map toFlat)
+  writeIfChanged s!"{artDir}/Art.lean" artSrc
+  for (nm, bnd, dirs) in artRows do
+    IO.println s!"arm64 Art: {nm} bound={bnd} dirs={dirs}"

@@ -15,14 +15,14 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 **Assurance Level:** **QBE** (arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness).
 
 ## Plain-English Claim
-1. `cec_moduleOk` & `cecCoreModule_wf`: The `35`-function CEC v2 C0 core module (`cecCoreModule`,
+1. `cec_moduleOk` & `cecCoreModule_wf`: The `39`-function CEC v2 C0 core module (`cecCoreModule`,
    `12` typed externs into Bitblast Core + Kissat/Kitten, `0` LRAT externs, `0` exits) satisfies
    `ModuleOk cecEnv cecCoreModule` and structural `Fn.Wf` for every function (`0` waivers).
 2. `cec_linked_moduleOk` & `cec_planLinked_moduleOk`: Composing Kissat (`421` fns, un-inlined or
    `inlinePlan fullPlan`), Bitblast Core (`63` fns, with exact `bv_hash_pair` discharge), and CEC
-   Core (`35` fns) produces a closed `519`-function, `0`-extern, `0`-exit module satisfying
+   Core (`39` fns) produces a closed `523`-function, `0`-extern, `0`-exit module satisfying
    `ModuleOk cecLinkedEnv cecLinkedMod` and `ModuleOk cecPlanLinkedEnv cecPlanLinkedMod`.
-3. `cec_check_bytes_linked_sound`: Executing `cec_check_bytes` in the closed `519`-function module
+3. `cec_check_bytes_linked_sound`: Executing `cec_check_bytes` in the closed `523`-function module
    (`Env.ofModule cecLinkedMod cecLinkedEnv`, `XPost := False`) on any disjoint three-buffer layout
    `(probBs, hintsBs, workBs)` returns `res ∈ {0#64, 10#64, 20#64}`, witnesses
    `∃ p, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter` whenever `res = 20#64`, witnesses
@@ -190,14 +190,14 @@ theorem Env.ofModule_def (M : Module) (Γ : Env) (f : Sym) (as bs : List Ty)
       ((f, as, bs) ∈ M.sigs ∧ Γ f as bs xs m Q X) :=
   Iff.rfl
 
-/-- CEC v2 core module shape: `35` C0 functions (`cecCoreFns`), `12` typed externs
+/-- CEC v2 core module shape: `39` C0 functions (`cecCoreFns`), `12` typed externs
 (`cecCoreExterns`), and empty exit list (`exits = []`). -/
 theorem cecCoreModule_def :
     cecCoreModule = { fns := cecCoreFns, externs := cecCoreExterns, exits := [] } :=
   rfl
 
-/-- Closed linked CEC v2 module shape: `421` Kissat + `63` Bitblast Core + `35` CEC Core
-(`519` C0 functions total), `0` externs, `0` exits. -/
+/-- Closed linked CEC v2 module shape: `421` Kissat + `63` Bitblast Core + `39` CEC Core
+(`523` C0 functions total), `0` externs, `0` exits. -/
 theorem cecLinkedMod_def :
     cecLinkedMod =
       { fns := (kissatModule.fns ++ bbCoreFns) ++ cecCoreFns
@@ -207,7 +207,7 @@ theorem cecLinkedMod_def :
 
 end KeyDefinitions
 
-/-- The `35`-function CEC v2 C0 core module satisfies `ModuleOk cecEnv cecCoreModule`
+/-- The `39`-function CEC v2 C0 core module satisfies `ModuleOk cecEnv cecCoreModule`
 (see `ModuleOk_def` and `cecCoreModule_def` above). -/
 theorem cec_moduleOk : ModuleOk cecEnv cecCoreModule :=
   LeanQbe.T.Examples.Cec.Proofs.Full.cec_moduleOk
@@ -216,7 +216,7 @@ theorem cec_moduleOk : ModuleOk cecEnv cecCoreModule :=
 theorem cecCoreModule_wf : ∀ f ∈ cecCoreModule.fns, f.Wf :=
   cecCoreFns_wf
 
-/-- Closed `519`-function linked CEC v2 + Bitblast Core + Kissat module satisfies
+/-- Closed `523`-function linked CEC v2 + Bitblast Core + Kissat module satisfies
 `ModuleOk cecLinkedEnv cecLinkedMod` (`0` externs, `0` exits; see `cecLinkedMod_def`). -/
 theorem cec_linked_moduleOk : ModuleOk cecLinkedEnv cecLinkedMod :=
   cecLinked_uninl_moduleOk
@@ -226,7 +226,7 @@ satisfies `ModuleOk cecPlanLinkedEnv cecPlanLinkedMod` (`0` externs, `0` exits).
 theorem cec_planLinked_moduleOk : ModuleOk cecPlanLinkedEnv cecPlanLinkedMod :=
   LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinked_moduleOk
 
-/-- Closed `519`-function IR execution soundness and frame preservation for `cec_check_bytes`
+/-- Closed `523`-function IR execution soundness and frame preservation for `cec_check_bytes`
 under `Env.ofModule cecLinkedMod cecLinkedEnv` (`XPost := False`, `0` externs, `0` exits):
 `ret = 20#64 → MiterEquiv`, `ret = 10#64 → MiterNonEquiv`, for arbitrary untrusted `hintsBs`. -/
 theorem cec_check_bytes_linked_sound

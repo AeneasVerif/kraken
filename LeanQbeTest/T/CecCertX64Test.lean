@@ -19,15 +19,14 @@ namespace LeanQbeTest.T.CecCertX64Test
 open LeanQbe.T.Amd64.CecCert
 open LeanQbe.T.Examples.Cec.Build.Amd64
 
-example : EmitData.fns.length = 519 := by t_kernel_rfl
-example : EmitData.hints.length = 519 := by t_kernel_rfl
+example : EmitData.fns.length = 523 := by t_kernel_rfl
+example : EmitData.hints.length = 523 := by t_kernel_rfl
 example : EmitData.fns.length = EmitData.hints.length := by t_kernel_rfl
 example : Linked.cecMod.externs = [] := rfl
 
 #check @cec_x64_legalSigAll
 #check @cec_x64_bound_le
 #check @cec_x64_bound_eq
-#check @cec_x64_bound_le_2048
 #check @cec_x64_bounds_le
 #check @cec_x64_emit_eq
 #check @cec_x64_fnSpec

@@ -21,8 +21,8 @@ open LeanQbe.T.Arm64.CecHybCert
 open LeanQbe.T.Examples.Cec.Build.Arm64
 open LeanQbe.T.Examples.Bitblast.Build.Arm64
 
-example : HybEmitData.fns.length = 579 := by t_kernel_rfl
-example : HybEmitData.hints.length = 579 := by t_kernel_rfl
+example : HybEmitData.fns.length = 583 := by t_kernel_rfl
+example : HybEmitData.hints.length = 583 := by t_kernel_rfl
 example : HybEmitData.fns.length = HybEmitData.hints.length := by t_kernel_rfl
 example : HybLinked.cecHybMod.externs = [LeanQbe.T.Examples.Arisca.WasmFull.wasmGuestExtern] := rfl
 example : ALinked.baExt = [(LeanQbe.T.Examples.Arisca.WasmFull.wasmGuestExtern.sig, 30720)] := rfl

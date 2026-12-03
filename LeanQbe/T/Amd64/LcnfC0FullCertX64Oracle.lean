@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 
 set_option autoImplicit false
@@ -9,163 +10,24 @@ public section
 
 namespace LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
-  Reg64.r14, Reg64.rdi, Reg64.rbx, Reg64.rbp, Reg64.r12, Reg64.r13, Reg64.rsi, Reg64.r8,
-  Reg64.rdx, Reg64.rax, Reg64.rcx, Reg64.r15, Reg64.r9]
+  (Reg64.r14), (Reg64.rdi), (Reg64.rbx), (Reg64.rbp), (Reg64.r12), (Reg64.r13), (Reg64.rsi),
+  (Reg64.r8), (Reg64.rdx), (Reg64.rax), (Reg64.rcx), (Reg64.r15), (Reg64.r9)]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
-  (.flag CondCode.nc), (.gpr Reg64.rsi), (.flag CondCode.c), (.gpr Reg64.rcx), (.gpr Reg64.rax),
-  (.flag CondCode.nz), (.flag CondCode.z), (.gpr Reg64.rdx), (.gpr Reg64.rdi), (.gpr Reg64.r12),
-  (.gpr Reg64.r13), (.gpr Reg64.r8), (.gpr Reg64.rbx), (.gpr Reg64.r9), (.gpr Reg64.r14),
-  (.gpr Reg64.rbp), (.flag CondCode.ge), (.slot 1 .w64), (.slot 2 .w64), (.gpr Reg64.r15),
-  (.slot 0 .w64), (.slot 5 .w64), (.slot 4 .w64), (.slot 3 .w64), (.flag CondCode.l),
-  (.flag CondCode.le), (.flag CondCode.g), (.slot 6 .w64)]
-
-@[expose] def _d64 (c : Char) : Nat :=
-  let n := c.toNat
-  if n >= 97 then n - 61
-  else if n >= 65 then n - 55
-  else if n >= 48 then n - 48
-  else if n == 43 then 62 else 63
-
-@[expose] def _rNatAux (acc : Nat) : List Char → Nat × List Char
-  | [] => (acc, [])
-  | c :: cs =>
-    let v := _d64 c; let acc' := acc * 32 + v % 32
-    if v >= 32 then _rNatAux acc' cs else (acc', cs)
-
-@[expose] def _rNat (cs : List Char) : Nat × List Char := _rNatAux 0 cs
-
-@[expose] def _rList {α : Type} (f : List Char → α × List Char) :
-    Nat → List Char → List α × List Char
-  | 0, cs => ([], cs)
-  | n + 1, cs =>
-    let (x, cs1) := f cs; let (xs, cs2) := _rList f n cs1; (x :: xs, cs2)
-
-@[expose] def _rDeltas {α : Type} (f : List Char → α × List Char) :
-    Nat → Bool → Nat → List Char → List (Nat × α) × List Char
-  | 0, _, _, cs => ([], cs)
-  | n + 1, isF, prev, cs =>
-    let (d, cs1) := _rNat cs
-    let k := if isF then d else prev + 1 + d
-    let (v, cs2) := f cs1
-    let (rest, cs3) := _rDeltas f n false k cs2
-    ((k, v) :: rest, cs3)
-
-@[expose] def _rTrie {α : Type} (f : List Char → α × List Char)
-    (cs : List Char) : Trie α × List Char :=
-  let (n, cs1) := _rNat cs
-  let (ps, cs2) := _rDeltas f n true 0 cs1
-  (ps.foldl (fun t (k, v) => t.insert k v) .empty, cs2)
-
-@[expose] def _rTrieOpt {α : Type} (f : List Char → Option α × List Char)
-    (cs : List Char) : Trie α × List Char :=
-  let (n, cs1) := _rNat cs
-  let (ps, cs2) := _rDeltas f n true 0 cs1
-  (ps.foldl (fun t (k, vo) => match vo with | some v => t.insert k v | none => t) .empty,
-    cs2)
-
-@[expose] def _mkBTGo (i t f : Nat) (acc : Trie Bool) : Trie Bool :=
-  if h : t = 0 ∧ f = 0 then acc
-  else
-    let acc' := if t % 2 == 1 then acc.insert i true
-      else if f % 2 == 1 then acc.insert i false else acc
-    _mkBTGo (i + 1) (t / 2) (f / 2) acc'
-termination_by t + f
-
-@[expose] def _rBTrie (cs : List Char) : Trie Bool × List Char :=
-  let (tm, cs1) := _rNat cs; let (fm, cs2) := _rNat cs1
-  (_mkBTGo 0 tm fm .empty, cs2)
-
-@[expose] def _rBoolsAux : Nat → Nat → List Bool
-  | 0, _ => []
-  | n + 1, m => (m % 2 == 1) :: _rBoolsAux n (m / 2)
-
-@[expose] def _rBools (cs : List Char) : List Bool × List Char :=
-  let (n, cs1) := _rNat cs; let (m, cs2) := _rNat cs1
-  (_rBoolsAux n m, cs2)
-
-@[expose] def _sw : Nat → SlotWidth
-  | 0 => .w64 | 1 => .w128 | 2 => .w256 | _ => .w512
-
-@[expose] def _rSymArg (cs : List Char) : SymArg × List Char :=
-  let (t, cs1) := _rNat cs
-  match t with
-  | 0 => (.immBool false, cs1)
-  | 1 => (.immBool true, cs1)
-  | 2 => let (w, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (.immBits w (BitVec.ofNat 64 c), c3)
-  | 3 => let (w, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (.immVec (_sw w) (BitVec.ofNat 512 c), c3)
-  | k + 4 => (.var k, cs1)
-
-@[expose] def _rLoc (cs : List Char) : Option (Loc x64Isa.Reg x64Isa.VReg
-    x64Isa.Cond) × List Char :=
-  let (i, cs1) := _rNat cs; (_locs[i]?, cs1)
-
-@[expose] def _rMove (cs : List Char) : Option (Move x64Isa.Reg x64Isa.VReg
-    x64Isa.Cond) × List Char :=
-  let (t, cs1) := _rNat cs
-  match t with
-  | 0 => let (d, c2) := _rNat cs1; let (s, c3) := _rNat c2
-    ((_regs[d]?.bind fun dr => _regs[s]?.map (.mov dr ·)), c3)
-  | 1 => let (d, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (_regs[d]?.map (.movi · (BitVec.ofNat 64 c)), c3)
-  | 2 => let (d, c2) := _rNat cs1; let (i, c3) := _rNat c2
-    (_regs[d]?.map (.ld · i), c3)
-  | 3 => let (i, c2) := _rNat cs1; let (s, c3) := _rNat c2
-    (_regs[s]?.map (.st i ·), c3)
-  | 4 => let (d, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    ((_regs[d]?.bind fun dr => _conds[c]?.map (.setcc dr ·)), c3)
-  | 5 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (s, c4) := _rNat c3
-    ((_vregs[d]?.bind fun dv => _vregs[s]?.map (.vmov (_sw w) dv ·)), c4)
-  | 6 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (c, c4) := _rNat c3
-    (_vregs[d]?.map (.vmovi (_sw w) · (BitVec.ofNat 512 c)), c4)
-  | 7 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (i, c4) := _rNat c3
-    (_vregs[d]?.map (.vld (_sw w) · i), c4)
-  | _ => let (w, c2) := _rNat cs1; let (i, c3) := _rNat c2; let (s, c4) := _rNat c3
-    (_vregs[s]?.map (.vst (_sw w) i ·), c4)
-
-@[expose] def _rEntry (cs : List Char) : Entry x64Isa.Reg x64Isa.VReg
-    x64Isa.Cond × List Char :=
-  let (nl, c1) := _rNat cs
-  let (lv, c2) := _rList (fun s => let (sa, s1) := _rSymArg s
-    let (lo, s2) := _rLoc s1; (lo.map (sa, ·), s2)) nl c1
-  let (np, c3) := _rNat c2
-  let (pl, c4) := _rList _rLoc np c3
-  let (lz, c5) := _rBools c4; let (pz, c6) := _rBools c5
-  ({ live := lv.filterMap id, ploc := pl.filterMap id, liveZ := lz, plocZ := pz }, c6)
-
-@[expose] def _rPre (cs : List Char) : PreStep x64Isa.Reg x64Isa.VReg
-    x64Isa.Cond × List Char :=
-  let (pk, c1) := _rNat cs
-  let (ms, c2) := _rList _rMove (pk / 2) c1
-  ({ clearFlags := pk % 2 == 1, moves := ms.filterMap id }, c2)
-
-@[expose] def _rVar (cs : List Char) : VariantHint × List Char :=
-  let (t, c1) := _rNat cs
-  match t with
-  | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
-  | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
+  (.flag (CondCode.nc)), (.gpr (Reg64.rsi)), (.flag (CondCode.c)), (.gpr (Reg64.rcx)),
+  (.gpr (Reg64.rax)), (.flag (CondCode.nz)), (.flag (CondCode.z)), (.gpr (Reg64.rdx)),
+  (.gpr (Reg64.rdi)), (.gpr (Reg64.r12)), (.gpr (Reg64.r13)), (.gpr (Reg64.r8)),
+  (.gpr (Reg64.rbx)), (.gpr (Reg64.r9)), (.gpr (Reg64.r14)), (.gpr (Reg64.rbp)),
+  (.flag (CondCode.ge)), (.slot 1 .w64), (.slot 2 .w64), (.gpr (Reg64.r15)), (.slot 0 .w64),
+  (.slot 5 .w64), (.slot 4 .w64), (.slot 3 .w64), (.flag (CondCode.l)), (.flag (CondCode.le)),
+  (.flag (CondCode.g)), (.slot 6 .w64)]
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
-  let cs := (chunks.foldl (· ++ ·) "").toList
-  let (dt, c1) := _rTrieOpt _rLoc cs
-  let (et, c2) := _rTrie _rEntry c1
-  let (pt, c3) := _rTrie _rPre c2
-  let (vt, c4) := _rTrie _rVar c3
-  let (el, c5) := _rBTrie c4; let (ij, c6) := _rBTrie c5
-  let (dj, c7) := _rBTrie c6; let (dl, c8) := _rBTrie c7
-  let (df, c9) := _rBTrie c8; let (mh, c10) := _rBTrie c9
-  let (ns, c11) := _rNat c10; let (sn, c12) := _rNat c11
-  let (sv, _) := _rList (fun s => let (i, s1) := _rNat s; (_regs[i]?, s1)) sn c12
-  { dest := dt, entry := et, pre := pt, variant := vt, elide := el, invertJnz := ij
-    deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
-    nslots := ns, saved := sv.filterMap id }
+  decHints _regs _vregs _conds _locs chunks
 
 @[expose] def hint_lcnf_alloc : x64Isa.Hints := _decH #[
   "X02001010203021405461305130556141302030203340514130203020317B3032250014001022488114201",
@@ -334,10 +196,10 @@ termination_by t + f
    (("bn_copy", [i64, i64, i64], []), 0)]
 
 @[expose] def hint_bn_divmod : x64Isa.Hints := _decH #[
-  "X966060606040307040B08142J2F03034D0703030402151G0504030407040A05431D03070402040A052590",
+  "X966060606040307040B08142J2F0D0D43070D0D0402151G0504030407040A05431D03070402040A052590",
   "000000265F4L8B9C6E790600029J8JH4L8M9C6E79IBIK1F90100BLNJ8JH4L8M9C6E79IBIKKI1AB0100CJ8J",
-  "HOJLN4L8MKI9C6E79IBIK2AFC0200ERFJ8JHOJLN4L8MKIPAIBIK9C6E7913E0100EPARFJ8JHOJLN4L8MKI9C",
-  "6E79IBIK234E0202ERFJ8JHOJLN4L8MKIPA799C6EIBIK0E0003ERFJ8JHOJLN4L8MKIPA799C6EIBIK274E02",
+  "HOJLN4L8MKI9C6E79IBIK2AFC0200ERFJ8JHOJLN4L8MKIPAIBIK9C6E791DE0100EPARFJ8JHOJLN4L8MKI9C",
+  "6E79IBIK2D4E0202ERFJ8JHOJLN4L8MKIPA799C6EIBIK0E0003ERFJ8JHOJLN4L8MKIPA799C6EIBIK274E02",
   "0B0802C04A00803642351B23472230702311322A504339323P42112700421127004211270V42942620XWWY",
   "uWWWWWWuWuWWW00eYWWWmWYWaWWWWWWf00aXYWWeWXfYWWWWWWaL0eWWYWWWWYeWWWWW00ltzv//l/zjv///+/",
   "/sL0006623450B"]
@@ -843,4 +705,5 @@ termination_by t + f
    (("lcnf_dec_ref_cold", [i64, i64], []), 112),
    (("lcnf_free_obj", [i64, i64], []), 64),
    (("lcnf_alloc", [i64, i64], [i64]), 64)]
+
 end LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle
