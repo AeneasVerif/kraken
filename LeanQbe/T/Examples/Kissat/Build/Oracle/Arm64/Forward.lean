@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 
 set_option autoImplicit false
@@ -9,7 +10,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward
 
-open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[
   (XRegOrSp.reg (XReg.X10)), (XRegOrSp.reg (XReg.X3)), (XRegOrSp.reg (XReg.X0)),
@@ -43,148 +44,8 @@ open LeanQbe.T LeanQbe.T.Arm64
   (.flag LeanQbe.T.Arm64.ArmCond.lt), (.gpr (XRegOrSp.reg (XReg.X28))), (.slot 2 .w64),
   (.gpr (XRegOrSp.reg (XReg.X29)))]
 
-@[expose] def _d64 (c : Char) : Nat :=
-  let n := c.toNat
-  if n >= 97 then n - 61
-  else if n >= 65 then n - 55
-  else if n >= 48 then n - 48
-  else if n == 43 then 62 else 63
-
-@[expose] def _rNatAux (acc : Nat) : List Char → Nat × List Char
-  | [] => (acc, [])
-  | c :: cs =>
-    let v := _d64 c; let acc' := acc * 32 + v % 32
-    if v >= 32 then _rNatAux acc' cs else (acc', cs)
-
-@[expose] def _rNat (cs : List Char) : Nat × List Char := _rNatAux 0 cs
-
-@[expose] def _rList {α : Type} (f : List Char → α × List Char) :
-    Nat → List Char → List α × List Char
-  | 0, cs => ([], cs)
-  | n + 1, cs =>
-    let (x, cs1) := f cs; let (xs, cs2) := _rList f n cs1; (x :: xs, cs2)
-
-@[expose] def _rDeltas {α : Type} (f : List Char → α × List Char) :
-    Nat → Bool → Nat → List Char → List (Nat × α) × List Char
-  | 0, _, _, cs => ([], cs)
-  | n + 1, isF, prev, cs =>
-    let (d, cs1) := _rNat cs
-    let k := if isF then d else prev + 1 + d
-    let (v, cs2) := f cs1
-    let (rest, cs3) := _rDeltas f n false k cs2
-    ((k, v) :: rest, cs3)
-
-@[expose] def _rTrie {α : Type} (f : List Char → α × List Char)
-    (cs : List Char) : Trie α × List Char :=
-  let (n, cs1) := _rNat cs
-  let (ps, cs2) := _rDeltas f n true 0 cs1
-  (ps.foldl (fun t (k, v) => t.insert k v) .empty, cs2)
-
-@[expose] def _rTrieOpt {α : Type} (f : List Char → Option α × List Char)
-    (cs : List Char) : Trie α × List Char :=
-  let (n, cs1) := _rNat cs
-  let (ps, cs2) := _rDeltas f n true 0 cs1
-  (ps.foldl (fun t (k, vo) => match vo with | some v => t.insert k v | none => t) .empty,
-    cs2)
-
-@[expose] def _mkBTGo (i t f : Nat) (acc : Trie Bool) : Trie Bool :=
-  if h : t = 0 ∧ f = 0 then acc
-  else
-    let acc' := if t % 2 == 1 then acc.insert i true
-      else if f % 2 == 1 then acc.insert i false else acc
-    _mkBTGo (i + 1) (t / 2) (f / 2) acc'
-termination_by t + f
-
-@[expose] def _rBTrie (cs : List Char) : Trie Bool × List Char :=
-  let (tm, cs1) := _rNat cs; let (fm, cs2) := _rNat cs1
-  (_mkBTGo 0 tm fm .empty, cs2)
-
-@[expose] def _rBoolsAux : Nat → Nat → List Bool
-  | 0, _ => []
-  | n + 1, m => (m % 2 == 1) :: _rBoolsAux n (m / 2)
-
-@[expose] def _rBools (cs : List Char) : List Bool × List Char :=
-  let (n, cs1) := _rNat cs; let (m, cs2) := _rNat cs1
-  (_rBoolsAux n m, cs2)
-
-@[expose] def _sw : Nat → SlotWidth
-  | 0 => .w64 | 1 => .w128 | 2 => .w256 | _ => .w512
-
-@[expose] def _rSymArg (cs : List Char) : SymArg × List Char :=
-  let (t, cs1) := _rNat cs
-  match t with
-  | 0 => (.immBool false, cs1)
-  | 1 => (.immBool true, cs1)
-  | 2 => let (w, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (.immBits w (BitVec.ofNat 64 c), c3)
-  | 3 => let (w, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (.immVec (_sw w) (BitVec.ofNat 512 c), c3)
-  | k + 4 => (.var k, cs1)
-
-@[expose] def _rLoc (cs : List Char) : Option (Loc armIsa.Reg armIsa.VReg
-    armIsa.Cond) × List Char :=
-  let (i, cs1) := _rNat cs; (_locs[i]?, cs1)
-
-@[expose] def _rMove (cs : List Char) : Option (Move armIsa.Reg armIsa.VReg
-    armIsa.Cond) × List Char :=
-  let (t, cs1) := _rNat cs
-  match t with
-  | 0 => let (d, c2) := _rNat cs1; let (s, c3) := _rNat c2
-    ((_regs[d]?.bind fun dr => _regs[s]?.map (.mov dr ·)), c3)
-  | 1 => let (d, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (_regs[d]?.map (.movi · (BitVec.ofNat 64 c)), c3)
-  | 2 => let (d, c2) := _rNat cs1; let (i, c3) := _rNat c2
-    (_regs[d]?.map (.ld · i), c3)
-  | 3 => let (i, c2) := _rNat cs1; let (s, c3) := _rNat c2
-    (_regs[s]?.map (.st i ·), c3)
-  | 4 => let (d, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    ((_regs[d]?.bind fun dr => _conds[c]?.map (.setcc dr ·)), c3)
-  | 5 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (s, c4) := _rNat c3
-    ((_vregs[d]?.bind fun dv => _vregs[s]?.map (.vmov (_sw w) dv ·)), c4)
-  | 6 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (c, c4) := _rNat c3
-    (_vregs[d]?.map (.vmovi (_sw w) · (BitVec.ofNat 512 c)), c4)
-  | 7 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (i, c4) := _rNat c3
-    (_vregs[d]?.map (.vld (_sw w) · i), c4)
-  | _ => let (w, c2) := _rNat cs1; let (i, c3) := _rNat c2; let (s, c4) := _rNat c3
-    (_vregs[s]?.map (.vst (_sw w) i ·), c4)
-
-@[expose] def _rEntry (cs : List Char) : Entry armIsa.Reg armIsa.VReg
-    armIsa.Cond × List Char :=
-  let (nl, c1) := _rNat cs
-  let (lv, c2) := _rList (fun s => let (sa, s1) := _rSymArg s
-    let (lo, s2) := _rLoc s1; (lo.map (sa, ·), s2)) nl c1
-  let (np, c3) := _rNat c2
-  let (pl, c4) := _rList _rLoc np c3
-  let (lz, c5) := _rBools c4; let (pz, c6) := _rBools c5
-  ({ live := lv.filterMap id, ploc := pl.filterMap id, liveZ := lz, plocZ := pz }, c6)
-
-@[expose] def _rPre (cs : List Char) : PreStep armIsa.Reg armIsa.VReg
-    armIsa.Cond × List Char :=
-  let (pk, c1) := _rNat cs
-  let (ms, c2) := _rList _rMove (pk / 2) c1
-  ({ clearFlags := pk % 2 == 1, moves := ms.filterMap id }, c2)
-
-@[expose] def _rVar (cs : List Char) : VariantHint × List Char :=
-  let (t, c1) := _rNat cs
-  match t with
-  | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
-  | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
-
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
-  let cs := (chunks.foldl (· ++ ·) "").toList
-  let (dt, c1) := _rTrieOpt _rLoc cs
-  let (et, c2) := _rTrie _rEntry c1
-  let (pt, c3) := _rTrie _rPre c2
-  let (vt, c4) := _rTrie _rVar c3
-  let (el, c5) := _rBTrie c4; let (ij, c6) := _rBTrie c5
-  let (dj, c7) := _rBTrie c6; let (dl, c8) := _rBTrie c7
-  let (df, c9) := _rBTrie c8; let (mh, c10) := _rBTrie c9
-  let (ns, c11) := _rNat c10; let (sn, c12) := _rNat c11
-  let (sv, _) := _rList (fun s => let (i, s1) := _rNat s; (_regs[i]?, s1)) sn c12
-  { dest := dt, entry := et, pre := pt, variant := vt, elide := el, invertJnz := ij
-    deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
-    nslots := ns, saved := sv.filterMap id }
+  decHints _regs _vregs _conds _locs chunks
 
 @[expose] def hint_kissat_remove_duplicated_binaries : armIsa.Hints := _decH #[
   "Z72000111213141526170707080839090A091B2C5D0E1A0F0F0C1G060H0D060D0I0A0I0I1I0A0C0F3I0I0C",
@@ -290,9 +151,9 @@ termination_by t + f
 @[expose] def ext_kissat_forward_scan_literal : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_forward_check_clause : armIsa.Hints := _decH #[
-  "dQ3M171Q1P112B0M3R160HB60M3V0X30M0K623V0A0L0X30M0D0C0M1M0M0L0M0M060K5I220A0I32020I4I22",
+  "dQ3M171Q1P112B0M3R160HB60M3V0X30M0K623V0A0L0X30M0D0C0M1M0M0R0M0M060K5I220A0I32020I4I22",
   "0A0I32020I4I220A0I32020I4I220A0I32020L0I0K1C5I220A0I32020L0C1A035M06726I0C030M0D0C1M0M",
-  "062A4T160A0T2A060X40T1A060X40P0C260K5D2D4D2D4D2D4D220D0K1C5M220C0M1M0M0L0M1M0M0M060K5I",
+  "062A4T160A0T2A060X40T1A060X40P0C260K5D2D4D2D4D2D4D220D0K1C5M220C0M1M0M0R0M1M0M0M060K5I",
   "220A0I32020I4I220A0I32020I4I220A0I32020I4I220A0I32020L0I0K1C5I220A0I32020L0C1A2M0A0M0L",
   "3I0I0M0M066M06020C33020C1X00A0A0A0K6D0D590D590D59020D0K0C6M020C1A0M4M0M07111A0A0M4M0M0",
   "R0M171M3L0H0L0A2L0B1L0X00M0M0A0M1M0M0R0M0L271M3L0H0L0A2L0B1L0X00M0M0A0M1M0M0R0MXA001M0",
@@ -329,10 +190,10 @@ termination_by t + f
 
 @[expose] def hint_kissat_forward_connect_subsumer : armIsa.Hints := _decH #[
   "YV3I142G0L3I160H0G8L0D3D160F0C1A033D0D0D3J0J0A0E0J0H2316030D0D2C2916090D0D030K130K0D0N",
-  "0A000N0F0C260H0I0L1D0D0K1D1F061H03090H1303090H3E191J0303340403060F0K5D0D0N0K0N0N0G0A3G",
-  "0A041L0K0L0A0F0K5403B0000000234M52HI20N3623054M52HI94LG30NF5637394M52HI94LGQFULO0PN139",
-  "l6101B4M52HI94LGQFULO0PNXNEXOJ2D3Bl6204000000214X201000144MYP0YTI5204E00274MYUL52YTIZ4",
-  "DYP0Z6F07XC00074MYUL52YTIZ4DYP0Z6F07XC006C4Ma13ZPJZLEYULZV452ZN9YTIYP0Z6FZ4D0Cx0008020",
+  "0A000N0F0C260H0I001L0L0K1L1E061H0D030H1D0D030H3J13190D0D3N0N0D060E0K5L0L0F0K0F0F040A34",
+  "0A0N1L0K0L0A0E0K5N0DB0000000234M52HI20N3623054M52HI94LG30NF5637394M52HI94LGQFULO0PN139",
+  "l6101B4M52HI94LGQFULO0PNXNEXOJ2D3Bl6204000000214X201000144MYP0YTI5204E00274MYU052YTIZ4",
+  "LYP0Z6E07XC00074MYU052YTIZ4LYP0Z6E07XC006C4Ma1DZP9ZLJYU0ZVN52ZN3YTIYP0Z6EZ4L0Cx0008020",
   "16ZL230202062H230202062YL230202062622205Y151052A51052YR6YeWdiWWaWkWWWkuWkbiWYWWWqaWWWW",
   "WXiWhWXuyeXkkubvL0YWfXWWWWXWWeWWWXWWWWWW00nWmXWeaWWXaWWWXWaaYXWammWYWWmWaeWWmoWWXeW00Z",
   "aeWWWcXYWcencaWWWWWWWmWWWWWeaYXWWuqWWdcWWv00d////+j+/z/lp//yp///z/ttxz/s+fdvZ+u/tl/++h",
@@ -361,27 +222,27 @@ termination_by t + f
 @[expose] def ext_kissat_forward_collect_and_sort : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_forward_subsume_during_elimination : armIsa.Hints := _decH #[
-  "dF2A211M3I0H0I0A2L071I0X00M0M0A1M1A1P113M0A0M0A4T1M060M0C0Q0Q0M0A0M0A3M1A0R0C060M0A0M0",
+  "dF2A211M3I0H0I0A2L071I0X00M0M0A2M1A1P113M0A0M0A4T1M060M0C0Q0Q0M0A0M0A3M1A0R0C060M0A0M0",
   "A1M0A0M0A121D060K1L0L03033303330333030I0L0K0C3M0M0I0C1M0M0E0C4M2J0L1A030C390J06030C5L0",
   "L0L0C0I0C030C2M1A0I0C030C0M0I0C030C2M0633030F390L0E0L0J0H2N3L0L0L0H160L0C2J061J0C2L061",
   "C0L0L0L0L0L1L160M0H0M1A0K0M0H39330M0J0M0C2I1A000I16090I1J0C0M0H2I1A000I16030I0M0H0F060",
-  "M0H5I0M0M0C030C0M0H2J1A000J160I0J030C0M0H1M060M0H1M0X0110M2L0H0L0A2L071L0X00M0M0A0L0M0",
-  "60M1213060K1L0L0D0D3D0D3D0D3D0D0I0L0K0C3M0M0I0C1M060MR001M0010224B5Q02000034B915Q1M301",
-  "0034B5QEM0300055V74BUX2X41X2P1R5010054BX41X2PV7UX22RQ502037XNQ4BX41X2PV7UX2XCR0700072U",
-  "X24B1R201028Y9RUX24BV7X41X2PYF2YHD0800008Y9RV74BYHDYF2UX2X41X2P1I801008Y9RV74BYHDYF2UX",
-  "2X41X2P1I8010554BX41UX2YF2YHD1E501007UX24BV7X41X2PYF2YHD2E370203AUX24BV7X41X2PZP3a89YF",
-  "2YHDa9J2EIAY022A74BX41UX2YF2YHD2Y0X042Y0Y0G3M0I70301CbD04BX41UX2bL9bG3YF2YHDbEIbHF2Y0X",
-  "042Y0Y0G1LCmG113DbD04BX41UX2bL9bG3YF2YHDbEIbHFbCM2Y0X042Y0Y0G1JDmG100EbD04BX41UX2bL9bG",
-  "3YF2YHDbEIbHFbCMbNE2Y0X042Y0Y0G1LEmG109AcSL4BX41UX2YF2dE3YHDdGJ2Y0X042Y0Y0G10Ab0104AcS",
-  "L4BX41UX2bL9YF2YHDeGF2Y0X042Y0Y0G203AG22824BfGR0200022fGR4B02000034BfP1fGR1M301003fGR4",
-  "BfSM03000414B01000034BgI3gG21I3010034BgI3gG21I30104040C6082X6230202092iE22602Y86d951mW",
-  "uWXuykWWbWWWWiWamaWWWXYuWWkWWWahWWYbmZtWXWXWWWuWiWmkuXuWmWWWYuWWkWXuXcuXWZWWdZnuWWqWWW",
-  "WWYyWWWZWXreaWWZWXr00XWWmWWWWWXWWWWaXYWXXWXWWWWmWWaWmWWaWWWaWWaWXWWWaYWXWWWWWWWXWWmWWm",
-  "WWaWXWWWWaWYWWWWWWaXYXYamWWWWXWWeWWWWXWemW80mWgWWWWWamWXWWWnWWmnWoWWWfaWYeeWWYeWWYWWYg",
-  "WoWWYXXWnaWYWWYWoWfaWfaWYeWoWWmYWXeWWWWWoWnWnYeaWnWWWYaWXWeWWaeW10eXWuicYWWWWWWaWWWWWW",
-  "WWWeWXcWWWWXWWWWmXpWWWWWYWeWaWXceWvWWWWWWeWXcWWuWaeaWXWaZXmueWWWWWWWWiWaWXWWWWWWWXWWW0",
-  "0Zx+l/X/////o/xzx/+z/+cz+vxt/it/xllk/xltlx//xh+x/vxyz+zmkv//x+f/at/at/vl+h/+/v/yd////+",
-  "h+z+zxdt+zo//xt/z/k//tl/T0001789ABCDE"]
+  "M0H5I0M0M0C030C0M0H2J1A000J160I0J030C0M0H1M060M0H1M0X0110M2L0H0L0A2L071L0X00M0M0A1L0M0",
+  "60M1213060K1L0L0D0D3D0D3D0D3D0D0I0L0K0C3M0M0I0C1M060MR001M0010224B5Q1A2010034B915Q1M30",
+  "10034B5QEM0300055X074BVX2X51X3P1R5010054BX51X3PX07VX22RQ502037XOQ4BX51X3PX07VX2XDR0700",
+  "072VX24B1R201028YARVX24BX07X51X3PYG2YID0800008YARX074BYIDYG2VX2X51X3P1I801008YARX074BY",
+  "IDYG2VX2X51X3P1I8010554BX51VX2YG2YID1E501007VX24BX07X51X3PYG2YID2E370203AVX24BX07X51X3",
+  "PZQ3a99YG2YIDaAJ2EIAY022A74BX51VX2YG2YID2Y0X042Y0Y0G3M0I70301CbE04BX51VX2bM9bH3YG2YIDb",
+  "FIbIF2Y0X042Y0Y0G1LCmG113DbE04BX51VX2bM9bH3YG2YIDbFIbIFbDM2Y0X042Y0Y0G1JDmG100EbE04BX5",
+  "1VX2bM9bH3YG2YIDbFIbIFbDMbOE2Y0X042Y0Y0G1LEmG109AcTL4BX51VX2YG2dF3YIDdHJ2Y0X042Y0Y0G10",
+  "Ab0104AcTL4BX51VX2bM9YG2YIDeHF2Y0X042Y0Y0G203AG22824BfHR0200022fHR4B1A2010034BfQ1fHR1M",
+  "301003fHR4BfTM03000414B01000034BgK3gI21I3010034BgK3gI21I30104040C6082X6230202092iE2260",
+  "2Y86d951mWuWXuykWWbWWWWiWamaWWWXYuWWkWWWahWWYbmZtWXWXWWWuWiWmkuXuWmWWWYuWWkWXuXcuXWZWW",
+  "dZnuWWqWWWWWYyWWWZWXreaWWZWXr00XWWmWWWWWXWWaWaXYWXXWXWWWWmWWaWmWWaWWWaWWaWXWWWaYWXWWWW",
+  "WWWXWWmWWmWWaWXWWWWaWYWWWWWWaXYXYamWWWWXWWeWWXWXWemW80mWgWWWWWamWWWWWnWWmnWoWWWfaWYeeW",
+  "WYeWWYWWYgWoWWYXXWnaWYWWYWoWfaWfaWYeWoWWmYWXeWWWWWoWnWnYeaWnWWWYaWXWWWWaeW10eXWuicYWWW",
+  "WWWaWWWWWWWWWeWXcWWWWXWWWWmXpWWWWWYWeWaWXceWvWWWWWWeWXcWWuWaeaWXWaZXmueWWWWWWWWiWaWXWW",
+  "WWWWWXWWW00Zx+l/X/////o/xvx/+z/+cz+vxt/it/xllk/xltlx//xh+x/vxyz+zmkv//x+f/at/at/vl+h/+",
+  "/v/yd////+h+z+zxdt+zo//xt/z+k//tl/T0001789ABCDE"]
 @[expose] def ext_kissat_forward_subsume_during_elimination : List (SigEntry × Nat) :=
   [(("kissat_remove_duplicated_binaries", [i64], [.bool]), 272),
    (("kissat_dense_propagate_unit", [i64, i32], [.bool]), 256),

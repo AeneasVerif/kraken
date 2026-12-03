@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 
 set_option autoImplicit false
@@ -9,7 +10,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Deduce
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
   Reg64.r8, Reg64.rax, Reg64.r9, Reg64.rcx, Reg64.rdx, Reg64.rdi, Reg64.rsi, Reg64.rbx,
@@ -26,148 +27,8 @@ open LeanQbe.T LeanQbe.T.Amd64
   (.slot 10 .w64), (.slot 20 .w64), (.slot 15 .w64), (.slot 11 .w64), (.slot 18 .w64),
   (.slot 16 .w64), (.slot 13 .w64), (.slot 21 .w64), (.slot 12 .w64), (.slot 14 .w64)]
 
-@[expose] def _d64 (c : Char) : Nat :=
-  let n := c.toNat
-  if n >= 97 then n - 61
-  else if n >= 65 then n - 55
-  else if n >= 48 then n - 48
-  else if n == 43 then 62 else 63
-
-@[expose] def _rNatAux (acc : Nat) : List Char → Nat × List Char
-  | [] => (acc, [])
-  | c :: cs =>
-    let v := _d64 c; let acc' := acc * 32 + v % 32
-    if v >= 32 then _rNatAux acc' cs else (acc', cs)
-
-@[expose] def _rNat (cs : List Char) : Nat × List Char := _rNatAux 0 cs
-
-@[expose] def _rList {α : Type} (f : List Char → α × List Char) :
-    Nat → List Char → List α × List Char
-  | 0, cs => ([], cs)
-  | n + 1, cs =>
-    let (x, cs1) := f cs; let (xs, cs2) := _rList f n cs1; (x :: xs, cs2)
-
-@[expose] def _rDeltas {α : Type} (f : List Char → α × List Char) :
-    Nat → Bool → Nat → List Char → List (Nat × α) × List Char
-  | 0, _, _, cs => ([], cs)
-  | n + 1, isF, prev, cs =>
-    let (d, cs1) := _rNat cs
-    let k := if isF then d else prev + 1 + d
-    let (v, cs2) := f cs1
-    let (rest, cs3) := _rDeltas f n false k cs2
-    ((k, v) :: rest, cs3)
-
-@[expose] def _rTrie {α : Type} (f : List Char → α × List Char)
-    (cs : List Char) : Trie α × List Char :=
-  let (n, cs1) := _rNat cs
-  let (ps, cs2) := _rDeltas f n true 0 cs1
-  (ps.foldl (fun t (k, v) => t.insert k v) .empty, cs2)
-
-@[expose] def _rTrieOpt {α : Type} (f : List Char → Option α × List Char)
-    (cs : List Char) : Trie α × List Char :=
-  let (n, cs1) := _rNat cs
-  let (ps, cs2) := _rDeltas f n true 0 cs1
-  (ps.foldl (fun t (k, vo) => match vo with | some v => t.insert k v | none => t) .empty,
-    cs2)
-
-@[expose] def _mkBTGo (i t f : Nat) (acc : Trie Bool) : Trie Bool :=
-  if h : t = 0 ∧ f = 0 then acc
-  else
-    let acc' := if t % 2 == 1 then acc.insert i true
-      else if f % 2 == 1 then acc.insert i false else acc
-    _mkBTGo (i + 1) (t / 2) (f / 2) acc'
-termination_by t + f
-
-@[expose] def _rBTrie (cs : List Char) : Trie Bool × List Char :=
-  let (tm, cs1) := _rNat cs; let (fm, cs2) := _rNat cs1
-  (_mkBTGo 0 tm fm .empty, cs2)
-
-@[expose] def _rBoolsAux : Nat → Nat → List Bool
-  | 0, _ => []
-  | n + 1, m => (m % 2 == 1) :: _rBoolsAux n (m / 2)
-
-@[expose] def _rBools (cs : List Char) : List Bool × List Char :=
-  let (n, cs1) := _rNat cs; let (m, cs2) := _rNat cs1
-  (_rBoolsAux n m, cs2)
-
-@[expose] def _sw : Nat → SlotWidth
-  | 0 => .w64 | 1 => .w128 | 2 => .w256 | _ => .w512
-
-@[expose] def _rSymArg (cs : List Char) : SymArg × List Char :=
-  let (t, cs1) := _rNat cs
-  match t with
-  | 0 => (.immBool false, cs1)
-  | 1 => (.immBool true, cs1)
-  | 2 => let (w, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (.immBits w (BitVec.ofNat 64 c), c3)
-  | 3 => let (w, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (.immVec (_sw w) (BitVec.ofNat 512 c), c3)
-  | k + 4 => (.var k, cs1)
-
-@[expose] def _rLoc (cs : List Char) : Option (Loc x64Isa.Reg x64Isa.VReg
-    x64Isa.Cond) × List Char :=
-  let (i, cs1) := _rNat cs; (_locs[i]?, cs1)
-
-@[expose] def _rMove (cs : List Char) : Option (Move x64Isa.Reg x64Isa.VReg
-    x64Isa.Cond) × List Char :=
-  let (t, cs1) := _rNat cs
-  match t with
-  | 0 => let (d, c2) := _rNat cs1; let (s, c3) := _rNat c2
-    ((_regs[d]?.bind fun dr => _regs[s]?.map (.mov dr ·)), c3)
-  | 1 => let (d, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    (_regs[d]?.map (.movi · (BitVec.ofNat 64 c)), c3)
-  | 2 => let (d, c2) := _rNat cs1; let (i, c3) := _rNat c2
-    (_regs[d]?.map (.ld · i), c3)
-  | 3 => let (i, c2) := _rNat cs1; let (s, c3) := _rNat c2
-    (_regs[s]?.map (.st i ·), c3)
-  | 4 => let (d, c2) := _rNat cs1; let (c, c3) := _rNat c2
-    ((_regs[d]?.bind fun dr => _conds[c]?.map (.setcc dr ·)), c3)
-  | 5 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (s, c4) := _rNat c3
-    ((_vregs[d]?.bind fun dv => _vregs[s]?.map (.vmov (_sw w) dv ·)), c4)
-  | 6 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (c, c4) := _rNat c3
-    (_vregs[d]?.map (.vmovi (_sw w) · (BitVec.ofNat 512 c)), c4)
-  | 7 => let (w, c2) := _rNat cs1; let (d, c3) := _rNat c2; let (i, c4) := _rNat c3
-    (_vregs[d]?.map (.vld (_sw w) · i), c4)
-  | _ => let (w, c2) := _rNat cs1; let (i, c3) := _rNat c2; let (s, c4) := _rNat c3
-    (_vregs[s]?.map (.vst (_sw w) i ·), c4)
-
-@[expose] def _rEntry (cs : List Char) : Entry x64Isa.Reg x64Isa.VReg
-    x64Isa.Cond × List Char :=
-  let (nl, c1) := _rNat cs
-  let (lv, c2) := _rList (fun s => let (sa, s1) := _rSymArg s
-    let (lo, s2) := _rLoc s1; (lo.map (sa, ·), s2)) nl c1
-  let (np, c3) := _rNat c2
-  let (pl, c4) := _rList _rLoc np c3
-  let (lz, c5) := _rBools c4; let (pz, c6) := _rBools c5
-  ({ live := lv.filterMap id, ploc := pl.filterMap id, liveZ := lz, plocZ := pz }, c6)
-
-@[expose] def _rPre (cs : List Char) : PreStep x64Isa.Reg x64Isa.VReg
-    x64Isa.Cond × List Char :=
-  let (pk, c1) := _rNat cs
-  let (ms, c2) := _rList _rMove (pk / 2) c1
-  ({ clearFlags := pk % 2 == 1, moves := ms.filterMap id }, c2)
-
-@[expose] def _rVar (cs : List Char) : VariantHint × List Char :=
-  let (t, c1) := _rNat cs
-  match t with
-  | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
-  | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
-
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
-  let cs := (chunks.foldl (· ++ ·) "").toList
-  let (dt, c1) := _rTrieOpt _rLoc cs
-  let (et, c2) := _rTrie _rEntry c1
-  let (pt, c3) := _rTrie _rPre c2
-  let (vt, c4) := _rTrie _rVar c3
-  let (el, c5) := _rBTrie c4; let (ij, c6) := _rBTrie c5
-  let (dj, c7) := _rBTrie c6; let (dl, c8) := _rBTrie c7
-  let (df, c9) := _rBTrie c8; let (mh, c10) := _rBTrie c9
-  let (ns, c11) := _rNat c10; let (sn, c12) := _rNat c11
-  let (sv, _) := _rList (fun s => let (i, s1) := _rNat s; (_regs[i]?, s1)) sn c12
-  { dest := dt, entry := et, pre := pt, variant := vt, elide := el, invertJnz := ij
-    deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
-    nslots := ns, saved := sv.filterMap id }
+  decHints _regs _vregs _conds _locs chunks
 
 @[expose] def hint_kissat_analyze_literal : x64Isa.Hints := _decH #[
   "I401112132302022421050637251816751214300120010300000025495ACBH3P105I004A230002321X1222",
@@ -175,9 +36,9 @@ termination_by t + f
 @[expose] def ext_kissat_analyze_literal : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_analyze_reason : x64Isa.Hints := _decH #[
-  "aC3517120A0126180C3D060D0106170203041E111A1F303000000602062G0G07020614020623150206032H",
+  "aC3517120A0126180C3D060D0106170203041E111A1F323000000602062G0G07020614020623150206032H",
   "0402061704308080805200040630520607060C020C45272702040G05010G21060131060102060C0C121H11",
-  "1A1F2313121E1A10623G0202042A070106060C070106250106062E1205042A01060A01065A13111D1F2G02",
+  "1A1F2313121E1A10613G0202042A070106060C070106250106062E1205042A01060A01065A13111D1F2G02",
   "022421050637251816751214G001200105449ND6II8046001449I8ND6I2CG4C211849I8JCVBX41X6AND6I1",
   "38c4100A49I8JCVBX41X6AND6IX2EX8F2H2Ac422A7YF349I8ND6IJCVB07XO0009YF349I8JCVBX41X6AND6I",
   "129i81009YF349I8JCVBX41X6AND6I129i8107549ND6II8aAC05M001649ND6II8aACaBG06M001649ND6II8",
@@ -199,9 +60,9 @@ termination_by t + f
 @[expose] def ext_kissat_reset_analyzed : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_large_on_the_fly_strengthen : x64Isa.Hints := _decH #[
-  "b14C1F0E323105074D1104320247090423330347020609040206161G04303A003006030802062222062702",
+  "b14C1F0E323105074D1104320247090422330347020609040206161G04323A003006030802062222062702",
   "12061A02110104111907160903061909030639132909300009070904510100043545011204020501045109",
-  "244330033307020608360A09010206294713025704113101514101514101514101520104061F3F0F520602",
+  "244230033307020601360A0901020629471302570412310151410151410151410152010406123F0F520602",
   "0409000925090D0D37020A31091211150A38083202040208044305020303020439N00120010066P4HAF8CB",
   "E5E1Q6X111286P4HQDAF5EMQ8CBE198XL11096P4HQDAF5EMQ8CBES12929XL23794HY0G6P8CBEQDAF5EMQ18",
   "9j411094HQDAFY0G5EMQ6P8CBE32389ZI372A4HY0G6P8CBEQDAF5EMQYK80Az4001A4HY0G6P8CBEQDAF5EMQ",
@@ -224,24 +85,24 @@ termination_by t + f
    (("kissat_unwatch_large", [i64, i32, i32], []), 24)]
 
 @[expose] def hint_kissat_binary_on_the_fly_strengthen : x64Isa.Hints := _decH #[
-  "aR4H100F391307213A07020601470206050206250511130E5C420408000832023909090631170206010502",
-  "06222206270212061101080812020412190716090306190903061309290910000907090722020004350212",
-  "070205020722093202041213071601090611010906190D2101100001070307220230043502120702050307",
-  "2201AD2A3A03190642020206170206371206371601020209091909N0012001004BF4G5F8H2DA4423084GF9",
-  "A068H3BF5F8H2D28YA23984GXMCXGE8HBF5FX9AX8D128d0100B4GXMCXGE8HBF5FX9AX8DYA9XU0XF312Bt01",
-  "0564GXMCXGE8HBF5F06X000184GBF5F8HXMCX9AXGEX8D08b400184GBF5F8HXMCX9AXGEX8D08b400284GXMC",
-  "XGE8HBF5FZA8X9A08d000014G010001A4GXMCXGE8HBF5FZA8X9AX8DZ810A/0002C4GBF5F8HXMCZA8X9AXGE",
-  "Z81X8DZIBZG20Cx4000C4GBF5F8HXMCZA8X9AXGEZ81X8DZIBZG20Cx4006G4GBF5F8HXMCZA8X9Aa89ZV3XGE",
-  "a6KZ81a0JX8DZIBZG20GhZ400664GXMCXGE8HBF5F06X000014G01000184GXMCXGE8HBF5FX9AZA808d0002A",
-  "4GXMCXGE8HBF5FZA8X9AbB3b920Ad0000A4GXMCXGE8HBF5FZA8X9AbB3b920Ad0006E4GXMCXGE8HBF5Fc11b",
-  "O9bVBZA8bPDX9AbB3b920EYv000654GXMCXGE8HBF195010364GXMCXGE8HBFdI9126010074GXMCXGE8HBFdI",
-  "9dG3117010I04096075ZN230602260O43143062424126012325D4314306242412605233532342322525225",
-  "3D2223G2222522135431430624241260XE23223bT6Z66ZN51ZrgzyWWZmXuXW+akiapoWyZWWXWkWyXmWpWWa",
-  "WWXefWWuWWeZmWcWYiWWmWWbXWeeZXqWWWsWkkXz+gWWWZuWkWt50eaWYaWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-  "aWWWWWWWWWWWWWWWWWWWWmWYWeeWaWmWWWWWWWWWnYWWmWWW00aYYXYeWmWWWWWWWWaeaWmeWWYeWWYWeeaYWW",
-  "WXYXWaYWWfWWWeXXWmeWXWaaWYefWaWWWWWWqenaWfWYW00bWaWmWeWYYWcaWWWWWXYWWWYaWWnYXWWWWWWXWW",
-  "WemWWWnWYaeaWWWWWWaWWmWYWWWWYXcbWeaWWWWWuWdWn00Z//////ptvxzxW+/////////plt+/d//vd//x/l",
-  "ltx///yxz/tv//a///lzz+/l/y/tp/vdb/t//d//+tcyt/b/x/V00056789ABC"]
+  "aR4H100F311907223A07020603470206050206250511130D5E420408000832023909090631170206010502",
+  "06222206270212061101080C12020412130716080906180809061908280810000807030722020004350212",
+  "07020503072208320204121907160108061101080618032101100001070907220230043502120702050907",
+  "2201AC2A3A03190642020206170206371206371601020209091909N0012001004BF4G5F8H2DA4423084GF1",
+  "A068H9BF5F8H2D28YA23984GXMEXGD8HBF5FX9AX8D128d0100B4GXMEXGD8HBF5FX9AX8DYA9XU0XF312Bt01",
+  "0564GXMEXGD8HBF5F06X000184GBF5F8HXMEX9AXGDX8D08b400184GBF5F8HXMEX9AXGDX8D08b400284GXME",
+  "XGD8HBF5FZACX9A08d000014G010001A4GXMEXGD8HBF5FZACX9AX8DZ810A/0002C4GBF5F8HXMEZACX9AXGD",
+  "Z81X8DZI3ZG20Cx4000C4GBF5F8HXMEZACX9AXGDZ81X8DZI3ZG20Cx4006G4GBF5F8HXMEZACX9Aa88ZV9XGD",
+  "a6BZ81a0QX8DZI3ZG20GhZ400664GXMEXGD8HBF5F06X000014G01000184GXMEXGD8HBF5FX9AZAC08d0002A",
+  "4GXMEXGD8HBF5FZACX9AbB9b920Ad0000A4GXMEXGD8HBF5FZACX9AbB9b920Ad0006E4GXMEXGD8HBF5Fc11b",
+  "O8bVQZACbP3X9AbB9b920EYv000654GXMEXGD8HBF195010364GXMEXGD8HBFdI9126010074GXMEXGD8HBFdI",
+  "9dG3117010F04096075ZN230602260O230622260F230622260523143232292241D2221M22115230622260X",
+  "E23123bT6Z66ZN51ZrgzyWWZmXuXW+akiapoWyZWWXWkWyXmWpWWaWWXefWWuWWeZmWcWYiWWmWWbXWeeZXqWW",
+  "WsWkkXz+gWWWZuWkWt50eaWYaWWWWWWWWWWWWWWWWWWWWWWWWWWWWaWWWWWWWWWWWWWWWWWWWWmWYWeeWaWmWW",
+  "WWWWWWWnYWWmWWW00aYYXYeWmWWWWWWWWaeaWmeWWYeWWYWeeaYWWWXYXWaYWWfWWWeXXWmeWXWaaWYefWaWWW",
+  "WWWqenaWfWYW00bWaWmWeWYYWcaWWWWWXYWWWYaWWnYXWWWWWWXWWWemWWWnWYaeaWWWWWWaWWmWYWWWWYXcbW",
+  "eaWWWWWuWdWn00Z//////ptvxzxW+/////////plt+/d//vd//x/lltx///yxz/tv//a///lzz+/l/y/tp/vdb",
+  "/t//d//+tcyt/b/x/V00036789ABC"]
 @[expose] def ext_kissat_binary_on_the_fly_strengthen : List (SigEntry × Nat) :=
   [(("kissat_defrag_vectors_impl", [i64], []), 152),
    (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232),
@@ -254,14 +115,14 @@ termination_by t + f
 @[expose] def ext_kissat_on_the_fly_subsume : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_deduce_first_uip_clause : x64Isa.Hints := _decH #[
-  "mS8512012402051711020806100C3D060D0806170203041E11181F3A3A0A0A0602062G0G0702061402062A",
+  "mS8512012402051711020806100C3D060D0806170203041E11181F323A0A0A0602062G0G0702061402062A",
   "1502060A2H04020617043A8A8A8A520A04063A520607060C020C45272702040G05010G2106013106010206",
-  "0C0C121H11181F2A0A020E080307623G02020428070106060C070106250106062E12050428010608010652",
+  "0C0C121H11181F2A0A020E080307613G02020428070106060C070106250106062E12050428010608010652",
   "18131G1D2A010124230506072508166501148113181G1D2A020224280506072503166502148113181G1D2A",
   "02022428050627250316650214720805111A131C101G2D12D50D2G0A010427073507080511030517010208",
-  "161F023H060H08061702010402010308223202020608062E0E070806140806221508060220040806170438",
+  "161F023H060H08061702010402010308283202020608062E0E070806140806221508060220040806170438",
   "8888885208040638520607060E020E35171702040005010021060131060102060E0E02010803001E080201",
-  "000E07623E03030422070106060807010625010606201305042E01060001065F00010E0H18020214210506",
+  "000E07613E03030422070106060807010625010606201305042E01060001065F00010E0H18020214210506",
   "072500166502146F0207022407060715070E0H051701051607050228170A1A0A33030A1718070828170812",
   "07024A070A2A170308060A080203080A070202062431010612161702571107011107010516070521170818",
   "08320208171207021207020203080A0702020624310106121603080A170202062431010612160G03080A17",
@@ -320,7 +181,7 @@ termination_by t + f
 @[expose] def ext_kissat_deduce_first_uip_clause : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("kissat_large_on_the_fly_strengthen", [i64, i32, i32], [.bool]), 344),
-   (("kissat_binary_on_the_fly_strengthen", [i64, i32, i32], [.bool]), 328)]
+   (("kissat_binary_on_the_fly_strengthen", [i64, i32, i32], [.bool]), 312)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_analyze_literal,
     hint_kissat_analyze_reason, hint_kissat_reset_analyzed,
