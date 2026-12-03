@@ -31,8 +31,9 @@ Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound` — `<= std3
 
 - **[Part 1 — Generic `framecalc` Capabilities](#part-1--generic-framecalc-capabilities)**: The
   standalone separation-logic framing engine (heap model, AC matching, search passes, repacking,
-  user extensibility via the registry, record-projection/byte-view handling, options, and
-  troubleshooting).
+  user extensibility via the registry, record-projection/byte-view handling, options & tracing,
+  [performance, backtracking & complexity](#18-performance-backtracking-complexity--realistic-timings),
+  and [practical troubleshooting](#19-troubleshooting-tactic-failures)).
 - **[Part 2 — Companion Tactics & Standard Library (`FrameCalc/Std/*`)](#part-2--companion-tactics--standard-library-framecalcstd)**:
   Every `Std/*` module and every companion tactic (`fold_pk`, `fc_unfold`, `wnf`, `upd_nf`,
   `fcall`/`fcall!`, `floop`/`floop_tailrec`, and `fcarve`).
@@ -264,66 +265,391 @@ mechanisms collapse these back to high-level record expressions:
   2-argument setters (`S.set_f s v`) and native Lean record updates (`{ s with f := v }`) in O(1)
   per projection without unfolding unrelated fields.
 
-## 1.7 Configuration Options, Tracing & Troubleshooting
+## 1.7 Configuration Options & Tracing
 
 ### Options Reference
 
 | Option | Default | Scope / Effect |
 |---|---:|---|
-| `framecalc.check` | `false` | Kernel type-check every proof term at the step that builds it (recommended in development and proofs). |
-| `framecalc.fastProp` | `true` | Enable the fast read-only E-graph `Nat`/`BitVec` decision path before calling Grind. Set `false` to route all pure queries through Grind. |
-| `framecalc.addr.prune` | `true` | Prune address-disjoint source/target candidates via `AddrCanon` and relevance components. |
-| `framecalc.addr.pruneCheck` | `false` | Debug check verifying that no pruned address candidate is actually provable by the solver. |
+| `framecalc.check` | `false` | Kernel type-check every proof term at the step that builds it (`Lean.Kernel.check` + `isDefEqGuarded`, gate G1). Required (`true`) by repo layout checks in all `Proofs/` files using FrameCalc tactics. |
+| `framecalc.fastProp` | `true` | Enable the fast read-only E-graph `Nat`/`BitVec` decision path before calling Grind. Set `false` temporarily to route all pure queries through Grind when diagnosing a suspected fast-path gap. |
+| `framecalc.addr.prune` | `true` | Prune address-disjoint source/target candidates via `AddrCanon` and relevance components before invoking procedures or Grind. |
+| `framecalc.addr.pruneCheck` | `false` | Debug check verifying that no pruned address candidate is actually provable by the solver (warns `FALSE PRUNE` if one is). |
 | `framecalc.addr.fullSolverFallback` | `true` | Allow full Grind solver (with splits) in `.addr` mode when fast paths are inconclusive. |
-| `framecalc.addr.boundedFirst` | `false` | Try bounded `addrGrindConfig` before full solver in `.addr` mode. |
-| `framecalc.canonAddr` | `false` | Enable canonical `Sym.Arith` address focusing (`focusIndex?`), ring certificates (`ringEq?`), and `wnf` index normalization. |
-| `framecalc.normIdx` | `false` | Normalize new non-spatial `u64`/shift index hypotheses during `C0Stepper` stepping. |
-| `framecalc.foldPk` | `false` | Automatically fold post-store `pk = xs.set …` chains into targets and pure postconditions at `fsteps` exit. |
-| `framecalc.rankHyps` | `false` | Pick a strictly dominant spatial hypothesis by similarity when multiple hypotheses match. |
+| `framecalc.addr.boundedFirst` | `false` | Try bounded `addrGrindConfig` before full solver in `.addr` mode. Keep `false` in production (enabling it causes duplicate Grind runs on unprovable `Array`/`Bytes` queries). |
+| `framecalc.canonAddr` | `false` | Enable canonical `Sym.Arith` address focusing (`focusIndex?`), ring certificates (`ringEq?`), E-graph alignment filtering, and `wnf` index normalization. |
+| `framecalc.normIdx` | `false` | Normalize new non-spatial `u64`/shift/mask `BitVec.toNat` index hypotheses during `C0Stepper` stepping, and enable guarded `BitVec 64` stride matching in `Std.Array`. |
+| `framecalc.foldPk` | `false` | Automatically fold post-store `pk = xs.set …` chains into targets and pure postconditions at `fsteps` / `fsteps_nogrp` exit. |
+| `framecalc.rankHyps` | `false` | Pick a strictly dominant spatial hypothesis by `WinScore` when multiple hypotheses frame a goal (exact ties still fail). |
 | `framecalc.fcall.v2` | `false` | Make `fcall` behave like `fcall!` (nested `*Mem` unfolding, `ExtraFrame` inference, hypothesis ranking, `ArrSet` post-call merge). |
-| `fstep.stepBudget` | `0` | Fail `fsteps` if any single step exceeds this many thousand heartbeats (`0` = disabled). |
+| `fstep.stepBudget` | `0` | Per-**single-step** regression gate in thousands of raw heartbeats (`0` = disabled); fails `fsteps` if any single step exceeds this threshold. Does *not* change `runFsteps`'s hardcoded `10,000`-step iteration cap. |
 | `upd_nf.discharger` | `"grind"` | Default side-condition discharger for `upd_nf`: `"grind"` or `"lia"`. |
 | `upd_nf.strict` | `false` | Fail `upd_nf` whenever any read-over-update redex remains undecided (printing CutSat countermodels). |
 
 ### Trace Classes
 
-Enable any of these with `set_option trace.<class> true`:
+Enable any of these with `set_option trace.<class> true` (prefer scoped `set_option ... true in` on
+large files to avoid drowning output):
 
 | Trace Class | What It Logs |
 |---|---|
 | `trace.framecalc` | Umbrella trace class (enables `search`, `match`, `solver`, `ctx`, `repack`, `check`, `addr`). |
-| `trace.framecalc.search` | Pass 0–3 progression, rule firings, and `frameproc` / `frametproc` calls. |
-| `trace.framecalc.match` | Atom matching attempts and argument-equality failure reasons. |
-| `trace.framecalc.solver` | Pure guard and obligation solver queries (`FastProp` vs. Grind). |
+| `trace.framecalc.search` | `solveTask` entry, per-hypothesis `framed`/`failed`, Pass 0–3 progression, and `dropEmpSources`. |
+| `trace.framecalc.match` | Atom matching attempts, `arg i: a vs b not unifiable` / `a = b undecided`, and coupled pure checks. |
+| `trace.framecalc.solver` | Pure guard and obligation solver queries (`memo`, `fast`, `fast (refuted)`, `proved:`, `failed:`). |
 | `trace.framecalc.ctx` | E-graph context updates, opened existentials, and hypothesis retirement. |
-| `trace.framecalc.repack` | `@[fc_bytes]` `Sym.Simp` rewrites and post-store repacking. |
-| `trace.framecalc.check` | Kernel check telemetry when `framecalc.check` is enabled. |
-| `trace.framecalc.addr` | `AddrCanon` polynomial reification, bucketing, and pruning telemetry. |
-| `trace.fstep` | Each C0 `wp` step taken by `fstep` / `fsteps` / `fsteps_nogrp`. |
-| `trace.wnf` | Retained wraps and interval diagnostics in `wnf`. |
-| `trace.upd_nf` | Read-over-update rewrites and undecided redexes in `upd_nf`. |
+| `trace.framecalc.repack` | `@[fc_bytes]` `Sym.Simp` rewrites, replay trace steps, and why repacking stopped (`irreversible` or blocked guard). |
+| `trace.framecalc.check` | Per-helper kernel check telemetry when `framecalc.check` is enabled. |
+| `trace.framecalc.addr` | End-of-call summary (`cands`, `pruned`, `procs`, `solver(arr/bytes/match/rule/disch/other/total)`, `memo`, `failed`, `resets`, `addrOk`, `rescue`, `addrFail`, `falsePrune`). |
+| `trace.fstep` | Each C0 `wp` step taken by `fstep` / `fsteps` / `fsteps_nogrp`, resulting goals, or stuck report. |
+| `trace.wnf` | Retained modular wraps and interval diagnostics in `wnf`. |
+| `trace.upd_nf` | Read-over-update rewrites and undecided redexes with CutSat countermodels in `upd_nf`. |
 
-### Common Diagnostics & Fixes
+## 1.8 Performance: Backtracking, Complexity & Realistic Timings
 
-- **`several hypotheses frame …; select one with 'framecalc using h'`**: Two hypotheses describe the
-  same heap `m`. Specify `framecalc using hm` (or `using ‹type›`), or enable
-  `set_option framecalc.rankHyps true`.
-- **`the goal has no frame, but these source atoms are left over`**: The target lacks a trailing
-  `⋆ ?F` frame unknown and does not account for all source atoms. Either consume/fold the leftover
-  atoms or add a frame existential.
-- **`caller-created metavariable ?m would need the witness x`**: An existential hypothesis (such as
-  `region`) was opened inside a session, introducing a fresh witness `x` that cannot escape into an
-  outer metavariable `?m` created before opening. Open the existential before creating `?m`, or
-  disable `region_open` with `framecalc [-region_open]`.
-- **Missing `open scoped LeanQbe.T.FC`**: If `framecalc` fails on `List.length` of slices/updates
-  or address arithmetic (the diagnostic even reminds you about `length_take_ite`), add
-  `open scoped LeanQbe.T.FC`.
-- **Non-linear arithmetic guards**: Grind's CutSat is linear. Prove non-linear bounds (such as
-  `i * stride + k ≤ n` or `u32` addition no-wrap `a.toNat + b.toNat < 2 ^ 32`) with `have`
-  *before* entering `sym => fsteps` so they sit in the E-graph when memory steps fire.
-- **Hygienic `✝` binders**: `fsteps` and `framecalc` introduce hygienic binders (`ld✝`, `pk✝`,
-  `m'✝`). Avoid fragile `rename_i` on them; match by type (`‹...›`), use `fold_pk`, or let
-  `fframe` / `grind` discharge them directly.
+FrameCalc is engineered to stay in a fast, predictable regime—even on large verified C0 codebases
+with 144-field headers and 41-array bundles—without raising Lean's default `maxHeartbeats`
+(`200,000`). Knowing where the engine commits greedily, where it backtracks, and where costs can
+turn quadratic lets you keep proofs fast from the start.
+
+### How Much Backtracking Actually Happens?
+
+Contrary to general separation-logic proof search, FrameCalc does **no global backtracking** over
+atom pairings or rewrite chains. Almost every phase is greedy and commit-first, with backtracking
+strictly confined to four bounded local checkpoints:
+
+1. **Outer hypothesis selection (`solveTask`, [`Frame.lean`](../LeanQbe/T/Logic/FrameCalc/Frame.lean))** —
+   *the main multi-branch loop*:
+   - Unless `framecalc using h` restricts the search to a single hypothesis, `solveTask` deduplicates
+     all spatial hypotheses mentioning `m`, pre-sorts them syntactically for readability, and runs a
+     full search from **every** hypothesis—rolling back `FrameState`, `Meta.MCtx`, `LCtx`, and the
+     `Meta.Grind.Goal` E-graph between attempts (`rollbackTo`).
+   - It does **not** short-circuit after the first success: when `framecalc.rankHyps` is `false` it
+     checks that exactly one hypothesis succeeds; when `rankHyps` is `true` (or inside `fcall!`), it
+     still evaluates all candidates so it can verify a strictly dominant `WinScore`.
+   - `solvePredEq` (for `P = Q` goals) has **zero backtracking**: it matches target atoms greedily in
+     one pass.
+2. **Speculative `matchCoupled` (`pass1`, [`Match.lean`](../LeanQbe/T/Logic/FrameCalc/Match.lean))**:
+   - **Phase A (anchored targets)** is greedy and commit-first across three escalating tiers:
+     syntactic `==` (`matchIdentical`), then reducible `isDefEq` + `FastProp`/E-graph/record-proj
+     (`useSolver := false`), and only if needed `Grind.solve` (`useSolver := true`).
+   - Within `matchPass`, each candidate source atom is tested inside `matchCoupled`, which saves
+     state, unifies/proves argument equalities, and checks any newly constrained coupled pure goals
+     (such as `bs.length = 4`). If a coupled pure goal is refuted (or undecided while
+     `allowUndecided = false`), only that single candidate match rolls back and the next source
+     candidate is tried. Once a target commits to a source atom, Phase A never backtracks across
+     earlier committed atoms.
+   - **Phase B (unanchored targets)** uses a single rollback checkpoint: it runs speculatively and
+     commits only if *every* remaining target matches; otherwise it rolls back all of Phase B at once.
+3. **Rule and procedure probes (`attempt` in `pass2` / `pass3`, [`Rules.lean`](../LeanQbe/T/Logic/FrameCalc/Rules.lean))**:
+   - Each candidate `@[frameproc]`, `@[frametproc]`, or `@[framecalc]` rule runs inside `attempt`,
+     which rolls back on `.none`, `.blocked`, or duplicate `(src, tgt)` hash cycle detection.
+   - Both `pass2` and `pass3` **commit on the very first `.applied` rule**, re-run `pass0`, and
+     continue the outer loop (capped at `maxSteps = 64`). If neither makes progress, the loop tries
+     `pass1 (allowUndecided := true)` once before emitting `diagnose`.
+4. **Hard internal fuel caps** prevent hidden solver blowups:
+   - `Config.maxSteps = 64` (outer search steps per `framecalc` call) and `runFsteps` `fuel = 10000`
+     (total symbolic C0 steps per `fsteps` call).
+   - `FastProp.egraphAddrClasses` scans at most `16` E-graph nodes per address expression;
+     `FastProp.affineNorm` uses `fuel = 4` (for bitwidths `≤ 128`).
+   - `proveListSetChainEq?` ([`Std/List.lean`](../LeanQbe/T/Logic/FrameCalc/Std/List.lean)) uses
+     `fuel = 32`.
+   - `reduceRecordProjChainProof?` ([`Session.lean`](../LeanQbe/T/Logic/FrameCalc/Session.lean)) caps
+     chain depth at `512` and `let`-unfolding at `8`; `flattenSetterChainProof?` chunks multi-store
+     setter chains into groups of `16` up to `512` updates.
+
+### Asymptotic Complexity (Elaboration vs. Proof-Term & Kernel Checking)
+
+Let `n` = source atoms in the selected heap hypothesis, `m` = target atoms, `H` = spatial
+hypotheses about `m` in context, `k` = duplicate-head multiplicity (atoms sharing the same head
+predicate, such as `array` or `bytes`), `r` = struct fields, `L` = live hypotheses/`let` bindings in
+`LCtx`, and `s` = stepped statements.
+
+| Dimension | Fast / Typical Regime | Slow / Blowup Regime | Why |
+|---|---|---|---|
+| **Context (`n`) & goal (`m`) atoms** | `O(m · n)` cheap syntactic scans + `O(m)` solver checks | `O(n²)` AC proof-term construction (`SepCtx.permute`) | `matchIdentical` and `byAffinityScoredM` reject mismatched heads/bases in `O(1)`; `framecalc.addr.prune` skips disjoint bases. [`AC.lean`](../LeanQbe/T/Logic/FrameCalc/AC.lean)'s `permute` rotates atoms one by one (`O(n²)` AST steps), then `FC.share` (`Sym.shareCommonWithoutChecks`) collapses the DAG (~`4×` fewer objects at `n = 40`). |
+| **Heap hypotheses (`H`)** | `O(1)` with `using h` | `O(H × single-hyp cost)` without `using h` | `solveTask` evaluates all `H` deduplicated hypotheses on `m` even when `rankHyps = true`. |
+| **Duplicate-head multiplicity (`k`)** | `O(1)` solver calls per target when bases are syntactically distinct (`aff ≥ 8`) | **`O(k²)`** `proveArgEq?` / `Grind.solve` calls | When `k` same-head atoms lack syntactic base affinity (e.g., unfolded 15–41 array bundles or aliased pointers `p = q + 8`), `pass1`/`pass2` must test up to `O(k)` sources per target. Keeping `ArrSet` folded via `ArrSetAuto` / `fcarve` keeps `k = 1..4`. |
+| **Record fields (`r`)** | `O(1)` per projection, `O(log r)` byte-tree depth, `O(c)` for `c` updates | `O(r)` only on manual whole-record `rfl` | Structs with `r ≤ 8` slots (`smallStructMaxSlots`) use `{ s with ... }`; structs with `r > 8` (up to `144` fields) use 2-arg `S.set_<path>` over a balanced binary `toBytes` tree. Depth-1 projection reduction and 16-update chunking avoid `O(r · c²)` blowups. |
+| **`let` count (`L`) & statements (`s`)** | `O(s)` across split phases or carried `sym =>` sessions with flat `LCtx` | **`O(s²)`** in monolithic unsplit proofs where `L = Ω(s)` | Inside `sym =>`, each step adds only its new declarations to the carried E-graph (and `skipDataEq` keeps `++`/`take`/`drop`/`cons` update trees out of Grind). In a long unsplit theorem, `fold_pk` (`O(c · L)` rewrites + E-graph re-internalisation on `LCtx` mutation), standalone `by framecalc` (`O(L)` E-graph rebuild), and downstream `omega`/`grind` grow linearly with `L`, summing to `O(s²)`. |
+| **Repacking (`Repack.lean`)** | `O(t)` in trace length `t ≤ 64` | Stops early on irreversible rules | `replayTrace` walks `trace.reverse` linearly once per store/call. |
+| **Kernel check (`framecalc.check`)** | `false`: 1 kernel pass at `Qed`; `true`: ~`2–13%` overhead on well-factored proofs | `O(s · \|proof\| + #lctx_mutations · L)` in huge unsplit contexts | `checkPf` runs `Lean.Kernel.check` + `isDefEqGuarded` at each helper with `CheckedLCtx` caching (`O(1)` when `LCtx` is unchanged). Catching ill-typed terms immediately at the helper is mandatory in repo `Proofs/` files and stays comfortably within `200,000` `maxHeartbeats` when phases are split. |
+
+### Realistic Running Times & Measured Benchmarks
+
+To interpret numbers below: Lean's internal `IO.getNumHeartbeats` returns raw heartbeats, while
+`set_option maxHeartbeats` and [`fc_budget`](../LeanQbeTest/T/FrameCalc/Budget.lean) report
+**thousands of raw heartbeats** (so Lean's default `maxHeartbeats = 200,000` corresponds to
+`fc_budget 200000`, or `200M` raw heartbeats). On [`PerfTest.lean`](../LeanQbeTest/T/FrameCalc/PerfTest.lean),
+observed tactic CPU throughput is roughly `6k–13k` raw heartbeats per millisecond, plus a fixed
+`~0.32–0.43 s` import load and `~740–790 MB` baseline RSS for standalone `lake env lean` runs.
+
+#### Pure AC vs. E-Graph Address Scaling ([`PerfTest.lean`](../LeanQbeTest/T/FrameCalc/PerfTest.lean), live-measured)
+
+| Benchmark | Raw Heartbeats | Elaboration | Kernel Check | Proof Term Objects | Observed Scaling |
+|---|---:|---:|---:|---:|---|
+| `AC n=10` (reverse 10 opaque atoms) | `88k` | `14 ms` | `1 ms` | `1,833` | Baseline |
+| `AC n=20` | `303k` | `19 ms` | `4 ms` | `7,838` | `3.4×` hb, `4.3×` objs (`~O(n²)`) |
+| `AC n=40` | `1,398k` | `87 ms` | `22 ms` | `32,748` | `4.6×` hb, `4.2×` objs (`FC.share` cuts pre-sharing `134k` objs by `4×` and kernel `32 → 22 ms`) |
+| `addr n=10` (`a + 8i` vs. `a + 4i + 4i`, reversed) | `1,094k` | `151 ms` | `7 ms` | `4,249` | `~12×` AC cost due to E-graph / `FastProp` per pair |
+| `addr n=20` | `2,448k` | `282 ms` | `19 ms` | `12,501` | `2.2×` hb, `1.9×` elab, `2.9×` objs |
+| `addr n=40` | `6,399k` | `767 ms` | `44 ms` | `41,901` | `2.6×` hb, `2.7×` elab, `3.4×` objs |
+
+#### Realistic Tier Expectations Across Repository Benchmarks & Production Suites
+
+*(Wall-clock times below are live-measured with `lake env lean -Dprofiler=true`; `fc_budget` ceilings
+and recorded round medians come directly from the repo's checked regression suites.)*
+
+| Workload Tier | Representative Files | Typical Per-Call / Per-Step Cost | Typical Full-File / Declaration Cost |
+|---|---|---|---|
+| **Tiny framing, local rules, single `canonAddr` focus** (`n ≤ 4`, `k ≤ 2`, `check true`) | `ToyTest`, `MonadTest`, `AddrTest`, [`ErgoScaleFcallTest`](../LeanQbeTest/T/FrameCalc/ErgoScaleFcallTest.lean) | `~10–30 ms` (`fc_budget 600–1,500`, `< 1%` of `maxHeartbeats`) | **Measured `0.71–1.15 s` wall**, `739–787 MB` RSS (`LocalRuleTest`, 371 LOC: `1.03 s`; `AddrTest`: `1.15 s`) |
+| **Medium leaf, distinct-base arrays, C0 `fcall`/`normIdx`** (`n = 8..20`, `check true`) | [`BenchTest`](../LeanQbeTest/T/FrameCalc/BenchTest.lean) (`arrays12_last_elem`), `ErgoScaleFcallTest` | `~150–350 ms` (`fc_budget 1,500–4,500`; `arrays12_last_elem` stays at `1,500` thanks to `addr.prune`) | `PerfTest` (all 6 scaling tests, `n = 10..40`): **measured `2.35 s` wall**, `783 MB` RSS |
+| **Heavy records (`93–144` fields), aliased bases, or `40`-atom heaps** (`check true`) | [`RecordChainScaleTest`](../LeanQbeTest/T/FrameCalc/RecordChainScaleTest.lean), [`RecordKissatScaleTest`](../LeanQbeTest/T/FrameCalc/RecordKissatScaleTest.lean), `BenchTest`, [`Amd64/FrameLemmas`](../LeanQbe/T/Amd64/FrameLemmas.lean) | `diff_base_alias_array` (`p = q + 8`): `fc_budget 25,000` (`16.7×` distinct-base `arrays12_last_elem`); `PlainHdr` (93 slots) `64` sequential `fsteps_nogrp`: `fc_budget 15,000` (`~234`/step); `FullHdr` (144 fields) `4→16` stores: `fc_budget 4,600→23,500`; `cells40_15` (`30` steps on `40` cells): `24.8M` raw hb baseline (`~2%` `check true` delta, `1.10×` drift) | **`Amd64/FrameLemmas.lean` (980 LOC): measured `2.04 s` wall**, `1,043 MB` RSS (`Amd64FrameTest.lean`, 440 LOC: `2.10 s`, `914 MB` RSS) |
+| **Multi-loop split-phase production modules** (`1,000–1,500` LOC, `41`-array `ArrSet` carved) | Kissat `Congruence`, `Collect`, `Definition` ([`Fa2CorePhases`](../LeanQbe/T/Examples/Kissat/Proofs/Definition/Fa2CorePhases.lean)) | Linear per step when `ArrSet` exposes only `1–4` live arrays and phases start with fresh `LCtx` | Fits under Lean's default **`200,000` `maxHeartbeats`** with **zero overrides** across all production suites |
+| **Pathological unsplit regime (avoid)** (`> 40` unsplit rounds, `k > 10` unfolded arrays) | Unsplit `BenchTest.long_run` (`40` store+load rounds) | Per-round cost drifts **`2.91–3.40×`** from first 10% to last 10% (`check true` adds `~10–13%` per round) | Risks hitting `200,000` `maxHeartbeats` or high worker RSS (`> 2–10 GB`) |
+
+### Keeping Proofs in the Fast Regime
+
+1. **Stay inside `sym =>` sessions** rather than repeatedly leaving and re-entering `by framecalc`
+   (which rebuilds and re-internalises the entire `O(L)` local context each time).
+2. **Stop before `.group` blocks with `fsteps_nogrp`** (never `fsteps` across `if`/`else` joins or
+   loops) and discharge them via `wp_join_group`, `wp_while_record`, or `floop` so downstream
+   stepping is never duplicated across branches.
+3. **Keep large array bundles folded** (`ArrSet` + `ArrSetAuto` / `fcarve` / `ArrSet.carve`) so
+   only the `1–4` arrays touched in the current block are exposed as live `array` atoms.
+4. **Eliminate redundant spatial hypotheses**: pass `framecalc using hm` or `clear hm_old` after
+   repacking/carving so `solveTask` does not multiply work by `H`.
+5. **Split long functions into phase helper lemmas** (`*Helpers.lean` / `*Phases.lean`, targeting
+   `≤ 450` LOC per declaration and `≤ 1,300–1,500` LOC per heavy module; repo hard cap is `2,500`
+   LOC). Each phase starts with an `O(1)` local context, turning `O(s²)` back into `Σ O(sᵢ²) = O(s)`.
+6. **Keep `framecalc.addr.boundedFirst` at `false`** (default), and avoid passing whole heap bundles
+   or large `ArrSet` equalities into `simp [*]` or unguarded `grind` (use `dsimp only [...]` /
+   `simp only [...]` + `upd_nf`).
+7. **Profile regressions surgically**: combine `set_option profiler true in`,
+   `set_option fstep.stepBudget 200 in` (fails any single C0 step exceeding `200k` raw heartbeats
+   with its exact AST head), and `set_option trace.framecalc.addr true in` (check `solver(...)`
+   totals, `memo` hit rate, and `resets`).
+
+## 1.9 Troubleshooting Tactic Failures
+
+The workflow and fixes below are distilled from production failures across `Kissat`, `Cec`,
+`Bitblast`, `Arisca`, `LratBytes`, and `Bedrock2`.
+
+### Triage Decision Tree
+
+```text
+Tactic failed or timed out
+├─ Error is `framecalc G1 (<helper>): ...` (with `framecalc.check true`)
+│  └─ Engine helper built an ill-typed/mismatched term -> inspect `<helper>` with `trace.framecalc.check`.
+├─ Error is `several hypotheses frame ...` or `fstep` picks wrong heap hyp
+│  ├─ Stale heap hyp on same `m`? -> `clear hm_old` (or `framecalc using hm`).
+│  └─ 11+ array bundle / subset ambiguity? -> `set_option framecalc.rankHyps true` (symmetric ties still need `using hm`).
+├─ Error is `framecalc: no hypothesis about the heap m'`
+│  └─ Heap variable changed after a step/call -> `rw [hm'_eq]` or check `goals before` for the live `m'` hyp.
+├─ Error is `framecalc: cannot frame the goal` -> READ `diagnose` FIRST!
+│  ├─ `hint: open scoped LeanQbe.T.FC is not active` -> add `open scoped LeanQbe.T.FC`.
+│  ├─ `same-head source atoms: (no source atom with this head)`
+│  │  └─ Atom opacity or folded container -> `dsimp only [...]`, `fc_unfold MyMem`, `fcarve`, or `fcall!`.
+│  ├─ `candidates considered: proc ... blocked by <guard> (guard)`
+│  │  └─ Prove `<guard>` (often non-linear arithmetic) with `have ... := by omega` BEFORE `sym => fsteps`.
+│  └─ `same-head source atoms: <src>: arguments not provably equal`
+│     ├─ Address/offset algebra? -> `framecalc.canonAddr true` / `wnf (strict := true)`.
+│     ├─ Record/array update mismatch? -> `upd_nf` (`upd_nf.strict true`) or `fold_pk`.
+│     └─ Suspected `FastProp` gap? -> sanity-test once with `set_option framecalc.fastProp false in`.
+├─ Error is `unsolved goals` right after `framecalc` succeeds
+│  └─ Residual `FC.Later` obligation (e.g., `xs.length ≤ 2 ^ 64`) or leftover pure conjunct -> discharge with `omega` / `have` beforehand.
+├─ Error is `caller-created metavariable ?m would need the witness x` (Rule 4)
+│  └─ Premature existential opening (`region_open`) -> open before creating `?m`, or `framecalc [-FC.region_open]`.
+├─ Error is `the goal has no frame, but these source atoms are left over`
+│  └─ Target lacks `⋆ ?F` -> consume/fold leftover atoms or add an existential frame `∃ F, (... ⋆ F) m`.
+├─ Error is `fcall:` or `floop_tailrec:`
+│  └─ See Callee & Loop table below (`fcall!`, `fsteps_nogrp` before `floop`, binder/measure match).
+└─ Timeout / `maxHeartbeats` / `maxRecDepth` / OOM
+   └─ `set_option profiler true in` + `set_option fstep.stepBudget 200 in` -> switch `fsteps` to `fsteps_nogrp`,
+      avoid `simp [*]`, narrow `maxRecDepth 4096 in rfl` for 144-field structs, or split into phase helpers.
+```
+
+### 5-Step Diagnostic Workflow
+
+1. **Pinpoint the exact failing tactic and goal state**: Use `scripts/beam_bounded.sh diag <file.lean>`
+   to get the 1-based `<line>:<col>` and `<version>`, then inspect the exact `before`/`after` goal
+   using 0-based coordinates (`line0 = line - 1`, `col0 = col - 1`):
+   ```bash
+   scripts/beam_bounded.sh goals before <file.lean> <version> <line0> <col0>
+   scripts/beam_bounded.sh goals after  <file.lean> <version> <line0> <col0>
+   ```
+   Ensure `set_option framecalc.check true` is at the top of the file (mandatory in `Proofs/` files
+   using FrameCalc tactics).
+2. **Read `diagnose` output before changing anything**: When `framecalc: cannot frame the goal`
+   fires ([`Rules.lean`](../LeanQbe/T/Logic/FrameCalc/Rules.lean)), it prints up to four blocks:
+   - `unmatched target atoms` + `same-head source atoms` (`(no source atom with this head)` vs.
+     `arguments not provably equal`),
+   - `source atoms (<hyp>)` currently exposed in the selected hypothesis,
+   - `candidates considered` (specifically `proc ...: blocked by <guard> (guard)` when a search
+     guard failed), and
+   - an automatic `hint` whenever `open scoped LeanQbe.T.FC` is missing.
+3. **Turn on only the narrowest local trace** (`set_option ... true in` — avoid global
+   `trace.framecalc true` on large files):
+   - Framing failure → `trace.framecalc.search` + `trace.framecalc.match`
+   - Guard / address arithmetic → `trace.framecalc.solver` + `trace.framecalc.addr`
+   - Post-store / post-call heap mismatch → `trace.fstep` + `trace.framecalc.repack`
+   - Stuck `wnf` / `upd_nf` → `wnf (strict := true)` or `set_option upd_nf.strict true in upd_nf`
+   - Slow step / heartbeat spike → `profiler` + `set_option fstep.stepBudget 200 in`
+4. **Probe candidate fixes in-memory before editing disk**: Test small tactic repairs directly via
+   `run-at --stdin` without re-elaborating the whole file:
+   ```bash
+   scripts/beam_bounded.sh run-at <file.lean> <version> <line0> <col0> --stdin <<'EOF'
+   clear hm_old
+   dsimp only [MySpecMem]
+   framecalc using hm
+   EOF
+   ```
+5. **Clean up and conserve worker RAM**: Remove temporary `trace.*`, `profiler`, and `fastProp false`
+   flags, keep `framecalc.check true`, close finished files (`scripts/beam_bounded.sh close <file>`),
+   and run `scripts/beam_bounded.sh stop` before `scripts/build_bounded.sh` or `scripts/preflight.sh`
+   (each open Lean worker uses ~`0.8–2 GiB` RSS).
+
+### Battle-Tested Failure Symptoms & Proven Fixes
+
+#### 1. Stale Heap Hypotheses & Multi-Hypothesis Ambiguity
+
+When you carve or rewrite a heap fact `hm` into `hm_new` on the *same* memory state `m'`, leaving the
+old hypothesis in context causes either `several hypotheses frame` or `fsteps_nogrp` picking the
+wrong view. Even with `set_option framecalc.rankHyps true`, `WinScore` ranks by
+`(fewer unsolved pures, fewer non-mvar source atoms absorbed into ?F, fewer rewrite steps, more
+exact-atom hits)` and **still fails on exact ties**
+([`SessionTest.lean`](../LeanQbeTest/T/FrameCalc/SessionTest.lean)).
+
+```lean
+-- Before: `hm'_unfold` stays on `m'` alongside newly framed `hm'_scr`, breaking the next load.
+have hm'_scr : (array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ …) m' := by
+  framecalc
+sym =>
+  fsteps_nogrp   -- ambiguous / stale heap hyp on `m'`!
+
+-- After (from Kissat `Congruence/ItePhase2.lean` & `CongTopAttach.lean`):
+have hm'_scr : (array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ …) m' := by
+  framecalc
+clear hm'_unfold   -- drop the superseded hypothesis on `m'` before stepping
+sym =>
+  fsteps_nogrp
+```
+
+When two hypotheses genuinely must stay in scope, anchor explicitly with `framecalc using hms`
+([`CongTopAttach.lean`](../LeanQbe/T/Examples/Kissat/Proofs/Congruence/CongTopAttach.lean)) or
+enable `set_option framecalc.rankHyps true` on 11–20+ array modules.
+
+#### 2. Blocking Guards vs. Residual Obligations & Non-Linear Bounds
+
+`framecalc` distinguishes **search guards** (which block a rule/procedure and print
+`blocked by <guard> (guard)`) from **deferred obligations** (`FC.Later`, such as `xs.length ≤ 2 ^ 64`
+on `bytesSlice`, which let the rule fire and leave `unsolved goals` if unproved — see
+[`NegativeTest.lean`](../LeanQbeTest/T/FrameCalc/NegativeTest.lean)).
+
+Because Grind's CutSat solver is linear, prove non-linear bounds (`i * stride + k ≤ n`, `u32`
+no-wrap `a.toNat + b.toNat < 2 ^ 32`, or `4 + 4 ≤ xs.length` across `xs = ys ++ zs`) with `have`
+*before* entering `sym => fsteps` so they sit in the ambient E-graph:
+
+```lean
+-- Before: `bytesSlice` blocks with `blocked by 4 + 4 ≤ xs.length (guard)`.
+-- After: supply both the slice guard and length-fit bound before framing/stepping:
+have h_guard : 4 + 4 ≤ xs.length := by omega
+have h_fit   : xs.length ≤ 2 ^ 64 := by omega
+sym =>
+  fsteps
+  framecalc
+```
+
+#### 3. Atom Opacity, Single-Hypothesis Boundary & Unfolded Containers
+
+Two intentional core contracts ([`NegativeTest.lean`](../LeanQbeTest/T/FrameCalc/NegativeTest.lean))
+often surprise newcomers:
+
+- **No implicit `rfl` across `def` aliases**: If `def pt' := pt`, `pt a 1 m ⊢ pt' a 1 m` fails with
+  `(no source atom with this head)`. Fix with `dsimp only [pt']`, a `@[framecalc]` equation, or
+  `fc_unfold MyMem` inside a namespace.
+- **One spatial hypothesis per spatial goal**: `framecalc` never combines atoms from two separate
+  hypotheses `(pt a 1 ⋆ P) m` and `(pt (a + 8) 2 ⋆ Q) m` into one goal.
+- **Large bundles & packed headers**: For Kissat's 41-array `ArrSet`, carve needed tags with
+  `fcarve [tags] at hm` / `fcarve for spec at hm` (or `rw [ArrSet.carve ...]`). For single-field
+  operations inside a very wide packed header where you want a minimal sub-footprint before
+  stepping, slice explicitly with `FC.bytes_slice` + `h.slice_<field>` and `clear` the unsplit hyp
+  ([`cec_init_kitten.lean`](../LeanQbe/T/Examples/Cec/Proofs/ConeSat/cec_init_kitten.lean)).
+
+#### 4. `region_open` & Rule 4 Metavariable Scope Escapes
+
+When coalescing contiguous regions (`Arisca`'s [`D2Geom.lean`](../LeanQbe/T/Examples/Arisca/Proofs/Driver/D2Geom.lean),
+`LratBytes`'s [`WorkState.lean`](../LeanQbe/T/Examples/LratBytes/Proofs/Lib/WorkState.lean)) or
+framing into an outer metavariable `?m`, letting `region_open` turn `region a n` into
+`∃ bs, bytes a bs` introduces a fresh witness `bs` that cannot escape into `?m`
+(`caller-created metavariable ?m would need the witness x`, Rule 4).
+
+Fix: either open the existential *before* introducing `?m`, or disable `region_open` locally:
+
+```lean
+-- Coalescing contiguous regions without opening them into existential `bytes`:
+dsimp only [rs, regionSeq]
+framecalc [-FC.region_open]
+-- (or `framecalc [-LeanQbe.T.FC.region_open]` if `FC` is not opened)
+```
+
+#### 5. `framecalc.normIdx` Downstream Index-Expression Drift
+
+Enabling `set_option framecalc.normIdx true` automatically rewrites new pure branch/index hypotheses
+mentioning `BitVec.toNat` with `{<<<, >>>, *, setWidth, zeroExtend, &&&}` into canonical `Nat` form
+(e.g., `(x &&& 0x7FFFFFFF#32).toNat` becomes `x.toNat % 2 ^ 31`, and `(BitVec.setWidth 64 ov).toNat`
+simplifies to `ov.toNat`). This makes array-indexing guards much easier to discharge, **but** manual
+`have` / `exact` / `assumption` steps written against the raw `BitVec` expression will no longer
+match syntactically!
+
+```lean
+-- Before (breaks once `normIdx true` rewrites `(w &&& 0x7FFFFFFF#32).toNat` -> `w.toNat % 2 ^ 31`):
+refine (fun {lm1} (hpk : lm1 = lmP.set (w &&& 0x7FFFFFFF#32).toNat 0#8) => ?_) (by assumption)
+
+-- After (from Kissat `Forward/RoundtripHelpers.lean`): bridge with `congrArg` (or match the `Nat` form):
+refine (fun {lm1} (hpk : lm1 = lmP.set (w &&& 0x7FFFFFFF#32).toNat 0#8) => ?_)
+  (Eq.trans (by assumption) (congrArg (lmP.set · 0#8) (bv32_and_7fffffff_toNat _).symm))
+```
+
+#### 6. `framecalc.foldPk` Exit Surprises & Hygienic `✝` Binders
+
+- `set_option framecalc.foldPk true` runs `fold_pk` automatically on exit from `fsteps` /
+  `fsteps_nogrp`. If a particular theorem manually matches post-store `let tmp' := ...` / `simp only`
+  hypotheses, auto-folding can change the hypothesis shapes it expects: disable it narrowly with
+  `set_option framecalc.foldPk false in` around that theorem
+  ([`EvalGateTag2.lean`](../LeanQbe/T/Examples/Kissat/Proofs/Congruence/EvalGateTag2.lean)), or
+  keep it off and call `fold_pk; framecalc` explicitly at join points
+  ([`CongTopAttach.lean`](../LeanQbe/T/Examples/Kissat/Proofs/Congruence/CongTopAttach.lean)).
+- Never use positional `rename_i` on hygienic binders (`ld✝`, `pk✝`, `m'✝`) introduced by stepping;
+  match by type (`‹...›`), use `fold_pk`, or let `fframe` / `grind` close them directly.
+
+#### 7. `fcall` / `fcall!` and `floop` / `floop_tailrec` Failures
+
+| Error / Symptom | Root Cause | Proven Fix |
+|---|---|---|
+| `fcall: no callee hypothesis for f` | `Γ.Has "f" fSpec` missing or behind an alias | Add `Γ.Has` parameter / `have`, or pass `fcall hSpec`. |
+| `fcall: multiple callee hypotheses for f` | Two matching `Γ.Has` hypotheses in context | Disambiguate with `fcall hSpec`. |
+| `fcall` fails on nested `*Mem`, `ExtraFrame`, `ArrSet`, or stale hyp | Default `fcall` (`fcall.v2 = false`) lacks nested unfold, `ExtraFrame`, `forceRank`, and `ArrSet` merge repack | Use **`fcall!`** or `set_option framecalc.fcall.v2 true` (verified in [`ErgoScaleFcallTest.lean`](../LeanQbeTest/T/FrameCalc/ErgoScaleFcallTest.lean)). |
+| `floop_tailrec: head of wp goal is not an Expr.group loop` | Unstepped `let`/`get` prefix remains before the loop | Run `sym => fsteps_nogrp` right up to `.group` first. |
+| `floop_tailrec: binder mismatch` / `binder type mismatch` | Loop binder count, order, or `BitVec` widths differ from `.group` signature | Match exact `(x : Val irTy)` binders in group order. |
+| `floop_tailrec: measure has type ..., expected Nat` | Measure is `Int`/`Bool`/tuple without `wf` | Use a `Nat` measure, or pass `wf <lt> <Hwf>`. |
+| `floop_tailrec: requires an exit ... and/or break ...` | Standard invariant loop invoked with `floop_tailrec` | Supply `exit` / `break ... after ...` or use `floop`. |
+
+#### 8. `wnf` / `upd_nf` Stalls, `maxRecDepth`, and `FastProp` Checks
+
+- **Stuck word or record-update goals**: Run `wnf (strict := true)` to print every retained wrap and
+  missing interval bound, or `set_option upd_nf.strict true in upd_nf` to print undecided
+  read-over-update redexes together with CutSat countermodels (or try `upd_nf (discharger := lia)`).
+- **`maxRecDepth` on wide structs**: FrameCalc's own record-projection and `let`-binding paths stay
+  bounded (`withReducible`, depth-1 reduction, 16-update chunks). If a *manual* `rfl` across a
+  144-field `FullHdr` updater hits `maxRecDepth`, scope `set_option maxRecDepth 4096 in rfl` to that
+  single `rfl` ([`kissat_init_arenas.lean`](../LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_init_arenas.lean))
+  rather than raising it file-wide, and never leave symbolic `Nat.mod`/`BitVec.toNat` `let`s
+  unreduced inside `rfl`.
+- **Checking a suspected `FastProp` miss**: Wrap the single failing call in
+  `set_option framecalc.fastProp false in` once to see if full Grind discharges it. If Grind
+  succeeds where `FastProp` did not, supply the missing intermediate `have` (or file a regression
+  case) and remove `fastProp false` before committing.
 
 ---
 
