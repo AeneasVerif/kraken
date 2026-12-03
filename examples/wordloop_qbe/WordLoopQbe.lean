@@ -149,21 +149,6 @@ theorem ofNat_decide (p : Prop) [Decidable p] :
     BitVec.ofNat 64 (decide p).toNat = if p then 1 else 0 := by
   by_cases h : p <;> simp [h]
 
-/-- Induction over the rounds of a loop that has a WP. -/
-theorem Body.Wp.loop_induction {t : type} {t_c t_b : List type}
-    {body : Pre t_c → Pre t_b → vars type.Interp t_c → Body type.Interp Pre FnWp t}
-    {after : vars type.Interp t_b → Body type.Interp Pre FnWp t} {Q : type.Interp t → Prop}
-    {motive : vars type.Interp t_c → Prop}
-    (step : ∀ (P_c : Pre t_c) (P_b : Pre t_b) a, Body.Wp (body P_c P_b a) Q →
-      (∀ a', P_c a' → motive a') → (∀ b, P_b b → Body.Wp (after b) Q) → motive a)
-    {a : vars type.Interp t_c} (h : Body.Wp (.loop a body after) Q) : motive a := by
-  generalize hl : Body.loop a body after = l at h
-  induction h generalizing a with
-  | loop P_c P_b hbody _ hafter _ ih _ =>
-    cases hl
-    exact step P_c P_b a hbody (fun a' ha' => ih a' ha' step rfl) hafter
-  | _ => cases hl
-
 theorem Op.toT_wp {Γ : Env} {X : XPost} {rs : List Ty} {R : Post rs} {m : Mem 64} {t : type}
     {argts : List type} (op : Op argts t) (args : vars type.Interp argts) {Q' : t.Interp → Prop}
     {k : TVar Val t → Expr Val Cont rs} (hop : op.Wp argts args Q')

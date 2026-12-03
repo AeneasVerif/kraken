@@ -4,7 +4,7 @@ WordLoop is a very small programming language, formalized in Lean 4 to show one 
 formalization end to end. A program computes on 64-bit words with loops and function calls. There
 is no memory.
 
-The whole development is four files, about 700 lines:
+The whole development is four files, about 1000 lines:
 
 | File | What it contains |
 |---|---|
@@ -48,21 +48,28 @@ The file has no explanatory comments, so here is a map. It is split into named s
    - `Module` is a list of function definitions ending in the exported functions.
    - `Body.Wp b Q` says: `b` returns some `v`, and `Q v` holds. `unreach` has no rule, so a
      program with a `Wp` never reaches it.
-2. **The interpreter** (`section Interpreter`). Labels become closures that compute the final
-   answer of the enclosing function. `fuel` bounds the rounds of each loop, which is what makes the
-   interpreter a total Lean function. A run returns `Res.ok v`, `Res.stuck` (undefined behavior) or
+2. **The interpreter** (`section Interpreter`). Labels and functions become closures parameterized
+   by remaining loop `fuel : Nat`; `Module.run` needs no fuel. Each loop round costs one unit of
+   fuel, shared along the execution path and passed to calls, which is what makes `Body.run` a
+   total Lean function. A run returns `Res.ok v`, `Res.stuck` (undefined behavior) or
    `Res.outOfFuel`.
 3. **Relating two readings** (`section Simulation`). `Body.Sim` and `Module.Sim` say that two
    readings of a program are the same syntax tree, with related labels and functions. This is true
    of every program, but Lean cannot derive it from the type alone; the tactic `sim_auto` proves it
    for a given program.
 4. **Soundness** (`section Soundness`). `Res.Sat Q r` says a run result `r` is acceptable: `Q v` if
-   it is `Res.ok v`, never `Res.stuck`, and anything goes for `Res.outOfFuel`. `Module.sound`: the
-   result of an exported closure satisfies `Res.Sat Q` for every postcondition `Q` that the
-   function's spec admits.
-5. **Programs** (`namespace Program`). The interface used by examples. `Program.exec_sound` is the
-   theorem to remember: a run `m.exec args = .ok v` of a verified program proves `Q v`.
-   `Program.exec_ne_stuck` says such a run never hits undefined behavior.
+   it is `Res.ok v`, never `Res.stuck`, and anything goes for `Res.outOfFuel`. `Module.sound` proves
+   partial soundness for every `fuel`. `Res.Le`, `Body.mono`, `Body.sound_total`, and
+   `Module.sound_total` prove total termination: for every precondition-respecting call there exist
+   `v` with `Q v` and `fuel₀` such that `f fuel args = .ok v` for all `fuel ≥ fuel₀`.
+5. **Programs** (`namespace Program`). The interface used by examples. `Program.Parametric` says
+   any two readings of `m` are related by `Module.Sim`. `Program.run_total` proves total
+   termination, `Program.run_mono` proves fuel monotonicity (`(m.run fuel₁ args).Le (m.run fuel₂ args)`
+   for `fuel₁ ≤ fuel₂`, without needing a `Wp`), `Program.run_ne_outOfFuel` /
+   `Program.run_terminates` rule out `.outOfFuel` and `.stuck` for `fuel ≥ fuel₀`, `Program.eval` /
+   `Program.eval_sound` constructively find such a fuel and return `v : r.Interp` directly, and
+   `Program.exec_sound` / `Program.exec_ne_stuck` handle fixed-fuel (`2 ^ 62`) runs for
+   `word_exec` / `word_exec!`.
 6. **Proof rules** (`section ProofRules`). Derived rules and tactics for writing `Wp` proofs.
 
 ### The loop rule
@@ -109,7 +116,7 @@ prove the run.
 
 | Part | Axioms used |
 |---|---|
-| Everything in `WordLoop.lean`, including `Module.sound` and `Program.exec_sound` | none |
+| Everything in `WordLoop.lean`, including `Module.sound`, `Program.run_total`, `Program.eval`, and `Program.exec_sound` | none |
 | A run proved by `word_exec` | none |
 | The `Wp` proof of the Collatz example | `propext`, `Classical.choice`, `Quot.sound` (from `omega`, `bv_omega`, `simp`) |
 | A run proved by `word_exec!` | one more, stating what the compiled run returned |
@@ -122,9 +129,14 @@ skips the `injEq` lemmas Lean generates for each constructor, which nothing here
 - **`lshr64`.** Logical shift right is written out by hand because Lean core's definition of `>>>`
   on `BitVec` depends on `propext`, which would otherwise show up in every run.
 - **Shifts.** `shl` and `lshr` leave the result unspecified when the shift amount is 64 or more.
-- **Fuel.** `Program.exec` runs with loop fuel `2 ^ 62`, which no run can exhaust in practice.
-- **What soundness does not say.** A run of a verified program is never `Res.stuck`, and a returned
-  value satisfies the postcondition. That the run does return a value, rather than exhaust its
-  fuel, is not proved here.
+- **Fuel.** `Program.run` takes an explicit loop `fuel : Nat`; `Program.exec` runs with
+  `fuel = 2 ^ 62`, which no tactic run exhausts in practice.
+- **Total correctness.** For any verified program and precondition-respecting call,
+  `Program.run_total` proves there exist a return value `v` satisfying `Q v` and a fuel threshold
+  `fuel₀` such that `m.run fuel args = .ok v` for all `fuel ≥ fuel₀` (never `Res.outOfFuel` and
+  never `Res.stuck`). `Program.eval` constructively searches for such a fuel and returns
+  `v : r.Interp` directly with zero axioms. Fixed-fuel `Program.exec` (`2 ^ 62`) cannot be proved
+  `≠ .outOfFuel` for all verified programs because a verified `2 ^ 64`-round countdown loop needs
+  more than `2 ^ 62` steps.
 - **Module system.** `WordLoop.lean` is a Lean `module` whose contents sit in one
   `@[expose] public section`, so that other files can unfold its definitions.
