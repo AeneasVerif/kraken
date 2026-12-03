@@ -389,6 +389,75 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_factor_unwatch_large_wp",
         "kissat_factor_flush_large_wp",
     }),
+    # Pre-existing legacy Wp files not yet retired after Congruence Proofs land.
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpBin0.lean": frozenset({
+        "kissat_congruence_match_binary_wp",
+        "kissat_congruence_count_binaries_wp",
+        "kissat_congruence_extract_binaries_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpBin1.lean": frozenset({
+        "kissat_congruence_find_units_equivs_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpCore.lean": frozenset({
+        "kissat_congruence_find_wp",
+        "kissat_congruence_merge_wp",
+        "kissat_congruence_mark_trail_wp",
+        "kissat_congruence_unit_fold_wp",
+        "kissat_congruence_equiv_fold_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpDense.lean": frozenset({
+        "kissat_congruence_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpEnqVar.lean": frozenset({
+        "kissat_congruence_enqueue_var_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpEvalGate.lean": frozenset({
+        "kissat_congruence_eval_gate_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpExtractFid1.lean": frozenset({
+        "kissat_congruence_extract_gates_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpExtractFidA.lean": frozenset({
+        "kissat_congruence_extract_and_clause_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpFwdSubsume.lean": frozenset({
+        "kissat_congruence_forward_subsume_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpIte0a.lean": frozenset({
+        "kissat_congruence_u64_sift_wp",
+        "kissat_congruence_u64_sort_wp",
+        "kissat_congruence_bsearch_u64_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpIte0b.lean": frozenset({
+        "kissat_congruence_copy_condbin_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpIte1.lean": frozenset({
+        "kissat_congruence_extract_condeq_wp",
+        "kissat_congruence_merge_condeq_wp",
+        "kissat_congruence_extract_ites_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpMatch.lean": frozenset({
+        "kissat_congruence_match_and_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpMatch1.lean": frozenset({
+        "kissat_congruence_match_xor_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpSubsume0.lean": frozenset({
+        "kissat_congruence_sift_pairs_wp",
+        "kissat_congruence_sort_pairs_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpWorklist1.lean": frozenset({
+        "kissat_congruence_worklist_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpXor0.lean": frozenset({
+        "kissat_congruence_emit_xor_wp",
+        "kissat_congruence_emit_xor4_wp",
+        "kissat_congruence_has_clause_k_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpXor1.lean": frozenset({
+        "kissat_congruence_extract_xor_k_wp",
+        "kissat_congruence_try_xor_ite_wp",
+    }),
     # Pre-existing legacy Wp files not yet retired after Collect Proofs land.
     "LeanQbe/T/Examples/Kissat/Proof/Collect/WpLitRank.lean": frozenset({
         "kissat_collect_lit_rank_wp",
