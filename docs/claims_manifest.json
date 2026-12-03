@@ -221,7 +221,7 @@
         "10_unverified",
         "0_unknown_unverified"
       ],
-      "witness": "run_unsat (unit_forced (x1)&(~x1))"
+      "witness": "run_unsat (unit_forced (x1)&(~x1)) + run_unsat_php (PHP(3,2), lucky)"
     },
     {
       "id": "kissat_fidelity_x64_nv",
@@ -230,7 +230,8 @@
       "file": "LeanQbe/Claims/X64/KissatFidelity.lean",
       "module": "LeanQbe.Claims.X64.KissatFidelity",
       "theorems": [
-        "LeanQbe.Claims.X64.KissatFidelity.run_unsat"
+        "LeanQbe.Claims.X64.KissatFidelity.run_unsat",
+        "LeanQbe.Claims.X64.KissatFidelity.run_unsat_php"
       ],
       "layout": "cert_host",
       "forbid_hypotheses": [
@@ -238,13 +239,13 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Concrete certificate-host non-vacuity run for x86-64 Kissat.",
+      "notes": "Concrete certificate-host non-vacuity runs for x86-64 Kissat (unit-forced and PHP(3,2) ¬UnitUnsatTrace solved in kissat_lucky).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat"
       ],
-      "witness": "run_unsat (unit_forced (x1)&(~x1) on fullCert.host)"
+      "witness": "run_unsat (unit_forced (x1)&(~x1)) + run_unsat_php (PHP(3,2), ¬UnitUnsatTrace, kissat_lucky, conflicts=0) on fullCert.host"
     },
     {
       "id": "kissat_fidelity_x64_obj",
@@ -296,7 +297,7 @@
         "10_unverified",
         "0_unknown_unverified"
       ],
-      "witness": "run_unsat + run_unsat_maxB (unit_forced)"
+      "witness": "run_unsat + run_unsat_maxB (unit_forced) + run_unsat_php (PHP(3,2), lucky)"
     },
     {
       "id": "kissat_fidelity_arm64_nv",
@@ -306,7 +307,8 @@
       "module": "LeanQbe.Claims.Arm64.KissatFidelity",
       "theorems": [
         "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat",
-        "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_maxB"
+        "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_maxB",
+        "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_php"
       ],
       "layout": "cert_host",
       "forbid_hypotheses": [
@@ -314,13 +316,13 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Unconditional concrete certificate-host non-vacuity runs (ret0 = 20#64) for AArch64 Kissat.",
+      "notes": "Unconditional concrete certificate-host non-vacuity runs (ret0 = 20#64) for AArch64 Kissat (unit-forced and PHP(3,2) ¬UnitUnsatTrace solved in kissat_lucky).",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat"
       ],
-      "witness": "run_unsat + run_unsat_maxB (unit_forced (x1)&(~x1))"
+      "witness": "run_unsat + run_unsat_maxB (unit_forced) + run_unsat_php (PHP(3,2), ¬UnitUnsatTrace, kissat_lucky, conflicts=0) on fullCert.host"
     },
     {
       "id": "kissat_fidelity_arm64_obj",

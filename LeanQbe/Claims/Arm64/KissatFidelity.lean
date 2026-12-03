@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Arm64.KissatFidelity
 public import LeanQbe.T.Arm64.KissatFidelityObj
+public import LeanQbe.T.Arm64.KissatFidelityNvPhp
 
 /-!
 # Kissat 4.0.4 Full-Fidelity UNSAT Soundness on AAPCS64 (`LeanQbe/Claims/Arm64/KissatFidelity.lean`)
@@ -15,9 +16,10 @@ public import LeanQbe.T.Arm64.KissatFidelityObj
 2. `solve_bytes_unsat_arm64` & `unsat_correct`: Executing `kissat_solve_bytes` (`X0..X4`) returns
    `X0 ∈ {0, 10, 20}`, restores `X19..X29`/`SP` and disjoint memory, and whenever `X0 = 20#64`
    proves `∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat`.
-3. `run_unsat` & `run_unsat_maxB`: Unconditional Kraken runs on `fullCert.host` (`armLayout`) on
-   `(x1) ∧ (¬x1)` (`nvM6UnsatBytes`) terminating at `ret0 = 20#64` with `nvM6UnsatCnf.Unsat`
-   (`1520B` exact and `2048B` ceiling).
+3. `run_unsat`, `run_unsat_maxB`, & `run_unsat_php`: Unconditional Kraken runs on `fullCert.host`
+   (`armLayout`) terminating at `ret0 = 20#64` with `Unsat`: `(x1) ∧ (¬x1)` (`nvM6UnsatBytes`,
+   `1520B` exact and `2048B` ceiling) and `PHP(3,2)` (`phpBytes`, `p cnf 6 9`, 0 unit clauses,
+   `¬ UnitUnsatTrace phpCnf`, `1520B` exact).
 4. `fid_arm64_emit_eq` & `fid_arm64_obj_sound`: `compileModule` on the computable
    `FEmitData.{fns, hints}` returns exactly `(fullCert.code, fullCert.bounds)`; whenever
    `lowerDirectives globals fullCert.code false true = .ok lm` with `lm.relocs = []` (the checks
@@ -30,8 +32,10 @@ public import LeanQbe.T.Arm64.KissatFidelityObj
 
 ## Explicit Non-Claims / Known Gaps
 * **UNSAT-only**: Does NOT claim `X0 = 10#64` implies SAT or solver completeness (`0#64` unknown).
-* **Parse-time unit-forced NV witness**: `run_unsat` and `run_unsat_maxB` run `(x1) ∧ (¬x1)`,
-  returning `20#64` via `UnitUnsatForced` at DIMACS parse time without entering CDCL search.
+* **Preprocessing-solved NV witnesses**: `run_unsat`/`run_unsat_maxB` run `(x1) ∧ (¬x1)`, returning
+  `20#64` via `UnitUnsatForced` at parse time; `run_unsat_php` runs `PHP(3,2)` (`phpBytes`, 0 unit
+  clauses, `¬ UnitUnsatTrace phpCnf`), solved in `kissat_lucky` preprocessing (`conflicts = 0`,
+  `decisions = 0`) without entering CDCL branching.
 * **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Targets
   `fullCert.code.IsInfixAt Host.prog` directives (`run_unsat*` fix `fullCert.host`).
 * **Certified `.o` residual TCB**: `fid_arm64_obj_sound` is conditional on the `lowerDirectives`
@@ -50,6 +54,7 @@ namespace LeanQbe.Claims.Arm64.KissatFidelity
 open Std.Sat Std.ExtHashMap Kraken
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Full LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proof.FullNvPhp LeanQbe.T.Arm64.KissatFidelityNvPhp
 open LeanQbe.T.Examples.Kissat.Proof.Spec LeanQbe.T.Examples.Kissat.Build.Arm64.Full
 open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 
@@ -192,6 +197,22 @@ theorem run_unsat_maxB :
         (armTarget.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
   LeanQbe.T.Arm64.KissatFidelity.run_unsat_maxB
 
+/-- Unconditional concrete-host AAPCS64 `PHP(3,2)` UNSAT run (`¬ UnitUnsatTrace`, `lucky`). -/
+theorem run_unsat_php :
+    Eventually (armTarget.mach.step fullCert.host)
+      (fun st => armTarget.mach.pc st = armInit.ra0 ∧
+        armTarget.mach.getGpr (armTarget.mach.data st) armInit.ret0 = 20#64 ∧
+        (armTarget.mach.mem (armTarget.mach.data st) =⋆
+          (fun m' => phpCnf.Unsat ∧
+            (bytes nvM6CnfPtr phpBytes ⋆ region phpWorkPtr m6NvWorkLen ⋆ emp) m') ⋆
+          armTarget.Exit armInit.sp0 (fullCert.bound "kissat_solve_bytes") ⋆ emp))
+      (armTarget.mach.mkState (armInit.initState (as := [i64, i64, i64, i64, i64])
+        (fullCert.bound "kissat_solve_bytes") (m6NvPayload phpBytes)
+        (nvM6CnfPtr, BitVec.ofNat 64 phpBytes.length,
+          phpWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 1024#64, ()))
+        (armTarget.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
+  LeanQbe.T.Arm64.KissatFidelityNvPhp.run_unsat_php
+
 section ObjEmit
 open LeanQbe.T.Asm LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Examples.Kissat.Build.Arm64
 
@@ -260,6 +281,10 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_maxB
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_php'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_php
 /-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.fid_arm64_emit_eq' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
