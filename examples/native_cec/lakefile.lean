@@ -40,7 +40,12 @@ private def hostDir : System.FilePath :=
 lean_lib CecHost where
   srcDir := hostDir
 
+lean_lib FastBvMiter
+
 @[default_target]
 lean_lib NativeCecDemo
+
+@[default_target]
+lean_lib NativeCecCircuitDemo
 
 lean_lib NativeCecInterpDemo
