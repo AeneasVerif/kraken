@@ -76,11 +76,12 @@ private theorem init_bv32_shl2_add_eq (base : BitVec 64) (idx : BitVec 32) :
 
 /-! ## 2. Pure BitVec / Alignment / `region` Workspace Partition Helpers -/
 
-private theorem align8_ge (n : Nat) : n ≤ align8 n := by unfold align8; omega
+private theorem spec_align8_ge (n : Nat) : n ≤ Spec.align8 n := by
+  unfold Spec.align8; omega
 
 private theorem bv64_align8_u32 (x : Nat) (hx : x < 2 ^ 32) :
     (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< 2 + 7#64 &&& ~~~7#64).toNat =
-      align8 (4 * x) := by
+      Spec.align8 (4 * x) := by
   let w : BitVec 64 := BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< 2 + 7#64
   have hw_and : w &&& ~~~7#64 = (w >>> 3) <<< 3 := by
     apply BitVec.eq_of_getLsbD_eq
@@ -102,16 +103,16 @@ private theorem bv64_align8_u32 (x : Nat) (hx : x < 2 ^ 32) :
   rw [hw_and, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
     Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 3 = 8 from rfl, hw_nat,
     Nat.mod_eq_of_lt (by omega : (4 * x + 7) / 8 * 8 < 2 ^ 64)]
-  unfold align8; omega
+  unfold Spec.align8; omega
 
 private theorem bv64_align8_raw (x : Nat) (hx : x < 2 ^ 32) :
     (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
-      ~~~(7 : BitVec 64)).toNat = align8 (4 * x) :=
+      ~~~(7 : BitVec 64)).toNat = Spec.align8 (4 * x) :=
   bv64_align8_u32 x hx
 
 private theorem align8_lt_of_u32 (x : Nat) (hx : x < 2 ^ 32) :
-    align8 (4 * x) < 2 ^ 35 := by
-  unfold align8; omega
+    Spec.align8 (4 * x) < 2 ^ 35 := by
+  unfold Spec.align8; omega
 
 private theorem bv64_pow2_mask_lt {s : Nat} (hs_pow : ∃ p, s = 2 ^ p) (hs_pos : 0 < s)
     (hs_le : s ≤ 2 ^ 30) (x : BitVec 32) :
@@ -126,21 +127,21 @@ private theorem bv_init_fixed_raw (nv nn : Nat) (hnv : nv < 2 ^ 32) (hnn : nn < 
     (BitVec.toNat (128 : BitVec 64) +
       (BitVec.setWidth 64 (BitVec.ofNat 32 nv) <<< OfNat.ofNat 2 + 7 &&& ~~~7).toNat +
       (BitVec.setWidth 64 (BitVec.ofNat 32 nn) <<< OfNat.ofNat 2 + 7 &&& ~~~7).toNat) %
-      2 ^ 64 = 128 + align8 (4 * nv) + align8 (4 * nn) := by
+      2 ^ 64 = 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) := by
   have ha := align8_lt_of_u32 nv hnv
   have hs := align8_lt_of_u32 nn hnn
   rw [show BitVec.toNat (128 : BitVec 64) = 128 from rfl,
     bv64_align8_raw nv hnv, bv64_align8_raw nn hnn,
-    Nat.mod_eq_of_lt (by omega : 128 + align8 (4 * nv) + align8 (4 * nn) < 2 ^ 64)]
+    Nat.mod_eq_of_lt (by omega : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) < 2 ^ 64)]
 
 private theorem bv_init_so_eq (wb : BitVec 64) (nv nn av : Nat)
     (hnv : nv < 2 ^ 32) (hnn : nn < 2 ^ 32)
     (hfit : wb.toNat + av < 2 ^ 64)
-    (hrem : 128 + align8 (4 * nv) + align8 (4 * nn) + 64 ≤ av) :
+    (hrem : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) + 64 ≤ av) :
     wb + (128 : BitVec 64) +
       ((BitVec.ofNat 32 nv).setWidth 64 <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
         ~~~(7 : BitVec 64)) =
-    wb + BitVec.ofNat 64 (128 + align8 (4 * nv)) := by
+    wb + BitVec.ofNat 64 (128 + Spec.align8 (4 * nv)) := by
   have ha := align8_lt_of_u32 nv hnv
   have hs := align8_lt_of_u32 nn hnn
   have hwb := wb.isLt
@@ -148,22 +149,22 @@ private theorem bv_init_so_eq (wb : BitVec 64) (nv nn av : Nat)
   rw [BitVec.toNat_add, BitVec.toNat_add,
     show (128 : BitVec 64).toNat = 128 from rfl, bv64_align8_raw nv hnv,
     Nat.mod_eq_of_lt (by omega : wb.toNat + 128 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : wb.toNat + 128 + align8 (4 * nv) < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : wb.toNat + 128 + Spec.align8 (4 * nv) < 2 ^ 64),
     BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : 128 + align8 (4 * nv) < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : wb.toNat + (128 + align8 (4 * nv)) < 2 ^ 64)]
+    Nat.mod_eq_of_lt (by omega : 128 + Spec.align8 (4 * nv) < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : wb.toNat + (128 + Spec.align8 (4 * nv)) < 2 ^ 64)]
   omega
 
 private theorem bv_init_aig_eq (wb : BitVec 64) (nv nn av : Nat)
     (hnv : nv < 2 ^ 32) (hnn : nn < 2 ^ 32)
     (hfit : wb.toNat + av < 2 ^ 64)
-    (hrem : 128 + align8 (4 * nv) + align8 (4 * nn) + 64 ≤ av) :
+    (hrem : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) + 64 ≤ av) :
     wb + ((128 : BitVec 64) +
       ((BitVec.ofNat 32 nv).setWidth 64 <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
         ~~~(7 : BitVec 64)) +
       ((BitVec.ofNat 32 nn).setWidth 64 <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
         ~~~(7 : BitVec 64))) =
-    wb + BitVec.ofNat 64 (128 + align8 (4 * nv) + align8 (4 * nn)) := by
+    wb + BitVec.ofNat 64 (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) := by
   have ha := align8_lt_of_u32 nv hnv
   have hs := align8_lt_of_u32 nn hnn
   have hwb := wb.isLt
@@ -171,12 +172,14 @@ private theorem bv_init_aig_eq (wb : BitVec 64) (nv nn av : Nat)
   rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add,
     show (128 : BitVec 64).toNat = 128 from rfl,
     bv64_align8_raw nv hnv, bv64_align8_raw nn hnn,
-    Nat.mod_eq_of_lt (by omega : 128 + align8 (4 * nv) < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 128 + align8 (4 * nv) + align8 (4 * nn) < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : wb.toNat + (128 + align8 (4 * nv) + align8 (4 * nn)) < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 128 + Spec.align8 (4 * nv) < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) < 2 ^ 64),
+    Nat.mod_eq_of_lt (by
+      omega : wb.toNat + (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) < 2 ^ 64),
     BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : 128 + align8 (4 * nv) + align8 (4 * nn) < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : wb.toNat + (128 + align8 (4 * nv) + align8 (4 * nn)) < 2 ^ 64)]
+    Nat.mod_eq_of_lt (by omega : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) < 2 ^ 64),
+    Nat.mod_eq_of_lt (by
+      omega : wb.toNat + (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) < 2 ^ 64)]
 
 private theorem bv_init_lits_eq (aigPtr : BitVec 64) (ac s : Nat)
     (hac : ac < 2 ^ 60) (hs : s < 2 ^ 61) :
@@ -200,13 +203,13 @@ private theorem bv_init_lits_eq (aigPtr : BitVec 64) (ac s : Nat)
 
 private theorem bv_init_acap_raw (avail : BitVec 64) (nv nn : Nat)
     (hnv : nv < 2 ^ 32) (hnn : nn < 2 ^ 32)
-    (hrem : 128 + align8 (4 * nv) + align8 (4 * nn) + 64 ≤ avail.toNat) :
+    (hrem : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) + 64 ≤ avail.toNat) :
     (avail - ((128 : BitVec 64) +
       (BitVec.setWidth 64 (BitVec.ofNat 32 nv) <<< OfNat.ofNat 2 +
         (7 : BitVec 64) &&& ~~~(7 : BitVec 64)) +
       (BitVec.setWidth 64 (BitVec.ofNat 32 nn) <<< OfNat.ofNat 2 +
         (7 : BitVec 64) &&& ~~~(7 : BitVec 64)))) >>> OfNat.ofNat 5 =
-    BitVec.ofNat 64 ((avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn))) / 32) := by
+    BitVec.ofNat 64 ((avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn))) / 32) := by
   have ha := align8_lt_of_u32 nv hnv
   have hs := align8_lt_of_u32 nn hnn
   have hav := avail.isLt
@@ -215,24 +218,24 @@ private theorem bv_init_acap_raw (avail : BitVec 64) (nv nn : Nat)
         (7 : BitVec 64) &&& ~~~(7 : BitVec 64)) +
       (BitVec.setWidth 64 (BitVec.ofNat 32 nn) <<< OfNat.ofNat 2 +
         (7 : BitVec 64) &&& ~~~(7 : BitVec 64))).toNat =
-      128 + align8 (4 * nv) + align8 (4 * nn) := by
+      128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) := by
     rw [BitVec.toNat_add, BitVec.toNat_add,
       show (128 : BitVec 64).toNat = 128 from rfl,
       bv64_align8_raw nv hnv, bv64_align8_raw nn hnn,
-      Nat.mod_eq_of_lt (by omega : 128 + align8 (4 * nv) < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 128 + align8 (4 * nv) + align8 (4 * nn) < 2 ^ 64)]
+      Nat.mod_eq_of_lt (by omega : 128 + Spec.align8 (4 * nv) < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) < 2 ^ 64)]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ushiftRight, BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hadd_eq]; omega)),
     hadd_eq, Nat.shiftRight_eq_div_pow, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by omega :
-      (avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn))) / 2 ^ 5 < 2 ^ 64)]
+      (avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn))) / 2 ^ 5 < 2 ^ 64)]
 
 private theorem bv_init_lcap_raw (wb avail : BitVec 64) (nv nn ac s : Nat)
     (hnv : nv < 2 ^ 32) (hnn : nn < 2 ^ 32)
     (hac : ac < 2 ^ 60) (hs : s < 2 ^ 61)
     (hwb : wb.toNat + avail.toNat < 2 ^ 64)
-    (hrem : 128 + align8 (4 * nv) + align8 (4 * nn) + 64 ≤ avail.toNat)
-    (hle : 8 * ac + 4 * s ≤ avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn))) :
+    (hrem : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) + 64 ≤ avail.toNat)
+    (hle : 8 * ac + 4 * s ≤ avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn))) :
     (wb + avail -
       (wb + ((128 : BitVec 64) +
         ((BitVec.ofNat 32 nv).setWidth 64 <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
@@ -241,7 +244,7 @@ private theorem bv_init_lcap_raw (wb avail : BitVec 64) (nv nn ac s : Nat)
           ~~~(7 : BitVec 64))) +
         (BitVec.ofNat 64 ac <<< OfNat.ofNat 3) +
         (BitVec.ofNat 64 s <<< OfNat.ofNat 2))) >>> OfNat.ofNat 2 =
-    BitVec.ofNat 64 ((avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn)) -
+    BitVec.ofNat 64 ((avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) -
       (8 * ac + 4 * s)) / 4) := by
   have ha := align8_lt_of_u32 nv hnv
   have hbs := align8_lt_of_u32 nn hnn
@@ -251,40 +254,41 @@ private theorem bv_init_lcap_raw (wb avail : BitVec 64) (nv nn ac s : Nat)
     bv_init_lits_eq _ ac s hac hs]
   have hwe : (wb + avail).toNat = wb.toNat + avail.toNat := by
     rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwb]
-  have hlp : (wb + BitVec.ofNat 64 (128 + align8 (4 * nv) + align8 (4 * nn)) +
+  have hlp : (wb + BitVec.ofNat 64 (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) +
       BitVec.ofNat 64 (8 * ac) + BitVec.ofNat 64 (4 * s)).toNat =
-      wb.toNat + (128 + align8 (4 * nv) + align8 (4 * nn)) + (8 * ac + 4 * s) := by
+      wb.toNat + (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) + (8 * ac + 4 * s) := by
     rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add,
       BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : 128 + align8 (4 * nv) + align8 (4 * nn) < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : wb.toNat + (128 + align8 (4 * nv) + align8 (4 * nn)) < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) < 2 ^ 64),
+      Nat.mod_eq_of_lt (by
+        omega : wb.toNat + (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : 8 * ac < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega :
-        wb.toNat + (128 + align8 (4 * nv) + align8 (4 * nn)) + 8 * ac < 2 ^ 64),
+        wb.toNat + (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) + 8 * ac < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : 4 * s < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega :
-        wb.toNat + (128 + align8 (4 * nv) + align8 (4 * nn)) + 8 * ac + 4 * s < 2 ^ 64)]
+        wb.toNat + (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) + 8 * ac + 4 * s < 2 ^ 64)]
     omega
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ushiftRight,
     BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hwe, hlp]; omega)),
     hwe, hlp, Nat.shiftRight_eq_div_pow, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by
-      omega : (avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn)) -
+      omega : (avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) -
         (8 * ac + 4 * s)) / 2 ^ 2 < 2 ^ 64)]
   congr 1; omega
 
 private theorem bv_init_lcap_c0_nat (wb avail : BitVec 64) (nv nn ac s : Nat)
     (hnv : nv < 2 ^ 32) (hnn : nn < 2 ^ 32) (hac : ac < 2 ^ 60) (hs : s < 2 ^ 61)
     (hwb : wb.toNat + avail.toNat < 2 ^ 64)
-    (hrem : 128 + align8 (4 * nv) + align8 (4 * nn) + 64 ≤ avail.toNat)
-    (hle : 8 * ac + 4 * s ≤ avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn))) :
+    (hrem : 128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn) + 64 ≤ avail.toNat)
+    (hle : 8 * ac + 4 * s ≤ avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn))) :
     (2 ^ 64 - (wb.toNat + (BitVec.toNat (128 : BitVec 64) +
         (BitVec.setWidth 64 (BitVec.ofNat 32 nv) <<< OfNat.ofNat 2 + 7 &&& ~~~7).toNat +
         (BitVec.setWidth 64 (BitVec.ofNat 32 nn) <<< OfNat.ofNat 2 + 7 &&& ~~~7).toNat) +
         ac % 2 ^ 64 * 2 ^ OfNat.ofNat 3 + s % 2 ^ 64 * 2 ^ OfNat.ofNat 2) % 2 ^ 64 +
       (wb.toNat + avail.toNat)) % 2 ^ 64 / 2 ^ OfNat.ofNat 2 =
-    (avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn)) - (8 * ac + 4 * s)) / 4 := by
+    (avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) - (8 * ac + 4 * s)) / 4 := by
   have ha := align8_lt_of_u32 nv hnv
   have hbs := align8_lt_of_u32 nn hnn
   have hwb_lt := wb.isLt
@@ -295,14 +299,17 @@ private theorem bv_init_lcap_c0_nat (wb avail : BitVec 64) (nv nn ac s : Nat)
     show (2 ^ OfNat.ofNat 3 : Nat) = 8 from rfl,
     show (2 ^ OfNat.ofNat 2 : Nat) = 4 from rfl,
     Nat.mod_eq_of_lt (by omega :
-      wb.toNat + (128 + align8 (4 * nv) + align8 (4 * nn)) + ac * 8 + s * 4 < 2 ^ 64)]
-  have hdiff : 2 ^ 64 - (wb.toNat + (128 + align8 (4 * nv) + align8 (4 * nn)) + ac * 8 + s * 4) +
+      wb.toNat + (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) + ac * 8 + s * 4 < 2 ^ 64)]
+  have hdiff : 2 ^ 64 -
+      (wb.toNat + (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) + ac * 8 + s * 4) +
       (wb.toNat + avail.toNat) =
-      2 ^ 64 + (avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn)) - (8 * ac + 4 * s)) := by
+      2 ^ 64 + (avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) -
+        (8 * ac + 4 * s)) := by
     omega
   rw [hdiff, Nat.add_mod_left,
     Nat.mod_eq_of_lt (by omega :
-      avail.toNat - (128 + align8 (4 * nv) + align8 (4 * nn)) - (8 * ac + 4 * s) < 2 ^ 64)]
+      avail.toNat - (128 + Spec.align8 (4 * nv) + Spec.align8 (4 * nn)) -
+        (8 * ac + 4 * s) < 2 ^ 64)]
 
 private def hdrReg (a : BitVec 64) (m : Mem 64) : Prop :=
   ∃ s : BVHdrState, bvHdrMem a s m
@@ -407,8 +414,8 @@ private theorem region_split_initWorkspace_sep (cfg : BVWorkspaceCfg) (S : Mem 6
 private theorem drv_init_hdr1_eqs {workBase avail : BitVec 64} {progBytes : List UInt8}
     {cfg : BVWorkspaceCfg} (hwb : cfg.work_base = workBase) (hav : cfg.avail = avail.toNat)
     (hnv : cfg.n_vars = u32At progBytes 2) (hnn : cfg.n_nodes = u32At progBytes 3)
-    (hab : cfg.atom_bytes = align8 (4 * cfg.n_vars))
-    (hsb : cfg.slice_bytes = align8 (4 * cfg.n_nodes))
+    (hab : cfg.atom_bytes = Spec.align8 (4 * cfg.n_vars))
+    (hsb : cfg.slice_bytes = Spec.align8 (4 * cfg.n_nodes))
     (hap : cfg.aig_ptr = workBase + BitVec.ofNat 64 (128 + cfg.atom_bytes + cfg.slice_bytes))
     (hhp : cfg.ht_ptr = cfg.aig_ptr + BitVec.ofNat 64 (8 * cfg.aig_cap))
     (hlp : cfg.lits_ptr = cfg.ht_ptr + BitVec.ofNat 64 (4 * cfg.ht_slots))
@@ -664,8 +671,8 @@ public theorem bv_init_workspace_wp (Γ : Env)
         have hcnt_lt : countAtoms progBytes nv < bvDimacsBound := countAtoms_lt progBytes nv
         have hcnt_64 : countAtoms progBytes nv < 2 ^ 64 := by unfold bvDimacsBound at *; omega
         c0_hstraight
-        let atomB := align8 (4 * nv)
-        let sliceB := align8 (4 * nn)
+        let atomB := Spec.align8 (4 * nv)
+        let sliceB := Spec.align8 (4 * nn)
         have ha_lt35 : atomB < 2 ^ 35 := align8_lt_of_u32 nv hnv_lt
         have hs_lt35 : sliceB < 2 ^ 35 := align8_lt_of_u32 nn hnn_lt
         let fixed := 128 + atomB + sliceB
@@ -803,8 +810,8 @@ public theorem bv_init_workspace_wp (Γ : Env)
                         obtain ⟨hdr0, ab0, so0, ht0, lp0, hab0_len, hso0_len, hht0_len,
                             hlp0_len, hm_split⟩ :=
                           region_split_initWorkspace_sep cfg (bytes progPtr progBytes ⋆ R) m
-                            hwb_fit hcfg_tot (align8_ge (4 * nv)) (align8_ge (4 * nn)) hlc_fit
-                            rfl rfl rfl (by framecalc using hm)
+                            hwb_fit hcfg_tot (spec_align8_ge (4 * nv)) (spec_align8_ge (4 * nn))
+                            hlc_fit rfl rfl rfl (by framecalc using hm)
                         clear hm hm_bytes
                         have hm := hm_split
                         clear hm_split
@@ -919,8 +926,8 @@ public theorem bv_init_workspace_wp (Γ : Env)
                             · intro m' hm'
                               c0_hstraight
                               exact drv_init_post_aigInit hp hprog_fit hwb_fit rfl rfl rfl rfl rfl
-                                rfl rfl rfl rfl rfl rfl rfl rfl hcfg_tot (align8_ge (4 * nv))
-                                (align8_ge (4 * nn)) hlc_fit hnv_lt hnn_lt hnc_lt hrt_lt hac_lt
+                                rfl rfl rfl rfl rfl rfl rfl rfl hcfg_tot (spec_align8_ge (4 * nv))
+                                (spec_align8_ge (4 * nn)) hlc_fit hnv_lt hnn_lt hnc_lt hrt_lt hac_lt
                                 hs_pos hs_le hlc_32 rfl rfl rfl rfl hcnt_pos hcnt_lt hnum_lt hab_len
                                 hso0_len hlp0_len hpref hwe_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl
                                 rfl rfl rfl (fun x => by
