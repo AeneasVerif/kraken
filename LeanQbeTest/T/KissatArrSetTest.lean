@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.Kissat.Spec.ArrSet
-import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -13,15 +12,13 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Smoke Tests for `Spec.ArrSet` and `Proof.Spec.LegacyBridgeArrSet`
+# Smoke Tests for `Spec.ArrSet` and `Proofs.Lib.ArrSetAuto`
 
 Exercises:
-1. `ArrayFieldTag.all` (`41`), `coreArrays` (`17`), `scratchArrays` (`24`), `ArrVals.set`/`ext`,
-   and `ArrayField` ↔ `ArrayFieldTag` bijection.
+1. `ArrayFieldTag.all` (`41`), `coreArrays` (`17`), `scratchArrays` (`24`), and `ArrVals.set`/`ext`.
 2. `ArrSet.nil`, `ArrSet.cons`, `ArrSet.append`, `ArrSet.extract`/`insert`, `ArrSet.congr_hdr`,
    `ArrSet.congr_vals`, and `ArrSet.set_of_not_mem`.
-3. `25`-array `ArrSet.carve` / `ArrSet.merge` roundtrip + `fullArrs_eq_arrSet` /
-   `fullMem_carve_arrSet` / `hole_eq_arrSet` roundtrip.
+3. `25`-array `ArrSet.carve` / `ArrSet.merge` roundtrip.
 4. `framecalc` normalization on `ArrSet` atoms (`i8`, `i32`, `array64`).
 5. Single-line `#print axioms` (`<= std3`).
 -/
@@ -35,8 +32,6 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Proof.Spec
-open LeanQbe.T.Examples.Kissat.Proof.LegacyBridge
 
 section
 
@@ -57,22 +52,14 @@ private def rem16 : List ArrayFieldTag :=
 
 private theorem rem16_len : rem16.length = 16 := by decide
 
-private def sub25Fields : List ArrayField :=
-  sub25.map ArrayFieldTag.toField
-
-private theorem sub25Fields_nodup : sub25Fields.Nodup := by decide
-
-theorem smoke_bijection_counts :
+theorem smoke_arrSet_counts :
     ArrayFieldTag.all.length = 41 ∧
       ArrayFieldTag.coreArrays.length = 17 ∧
       ArrayFieldTag.scratchArrays.length = 24 ∧
       sub25.length = 25 ∧
-      rem16.length = 16 ∧
-      (∀ a : ArrayField, a.toTag.toField = a) ∧
-      (∀ t : ArrayFieldTag, t.toField.toTag = t) :=
+      rem16.length = 16 :=
   ⟨ArrayFieldTag.all_length, ArrayFieldTag.coreArrays_length,
-   ArrayFieldTag.scratchArrays_length, sub25_len, rem16_len,
-   toField_toTag, toTag_toField⟩
+   ArrayFieldTag.scratchArrays_length, sub25_len, rem16_len⟩
 
 theorem smoke_arrSet_nil_cons_append (h : FullHdr) (vs : ArrVals) :
     ArrSet h [] vs = emp ∧
@@ -128,65 +115,17 @@ theorem smoke_arrSet_carve_merge_roundtrip (h : FullHdr) (vs : ArrVals) :
       ArrSet h ArrayFieldTag.all vs :=
   ArrSet.merge sub25 sub25_subset_all ArrayFieldTag.all_nodup sub25_nodup
 
-theorem smoke_fullArrs_carve_25_roundtrip (c : FullCfg) (s : FullState)
-    (hp' : List (BitVec 32)) (sc' : List (BitVec 64)) :
-    let s' := ArrayField.score.set (ArrayField.heap.set s hp') sc'
-    let h := toFullHdr c s
-    let vs := toArrVals s
-    let vs' := (vs.set .heap hp').set .score sc'
-    FullArrs c s = (ArrSet h sub25 vs ⋆ ArrSet h rem16 vs ⋆ c.pad) ∧
-      FullArrs c s' = (ArrSet h sub25 vs' ⋆ ArrSet h rem16 vs ⋆ c.pad) ∧
-      hole c s sub25Fields = (ArrSet h rem16 vs ⋆ c.pad) ∧
-      FullMem c s' = (Eq (h.At c.hdr) ⋆ ArrSet h sub25 vs' ⋆ ArrSet h rem16 vs ⋆ c.pad) := by
-  intro s' h vs vs'
-  have hto_s' : toArrVals s' = vs' := rfl
-  have hhdr_s' : toFullHdr c s' = h := rfl
-  have hheap : ArrayFieldTag.heap ∉ rem16 := by decide
-  have hscore : ArrayFieldTag.score ∉ rem16 := by decide
-  have hrem_eq : ArrSet h rem16 vs' = ArrSet h rem16 vs := by
-    rw [ArrSet.set_of_not_mem hscore sc', ArrSet.set_of_not_mem hheap hp']
-  have hc0 : FullArrs c s = (ArrSet h sub25 vs ⋆ ArrSet h rem16 vs ⋆ c.pad) :=
-    fullArrs_carve_arrSet c s sub25 sub25_nodup
-  have hc1 : FullArrs c s' = (ArrSet h sub25 vs' ⋆ ArrSet h rem16 vs ⋆ c.pad) := by
-    rw [fullArrs_carve_arrSet c s' sub25 sub25_nodup, hhdr_s', hto_s']
-    change (ArrSet h sub25 vs' ⋆ ArrSet h rem16 vs' ⋆ c.pad) = _
-    rw [hrem_eq]
-  have hhole : hole c s sub25Fields = (ArrSet h rem16 vs ⋆ c.pad) := by
-    rw [hole_eq_arrSet]
-    have hmap : sub25Fields.map ArrayField.toTag = sub25 := by decide
-    rw [hmap]
-    rfl
-  have hmem : FullMem c s' =
-      (Eq (h.At c.hdr) ⋆ ArrSet h sub25 vs' ⋆ ArrSet h rem16 vs ⋆ c.pad) := by
-    rw [fullMem_eq_hdr, hhdr_s', hc1, ← sep_assoc, ← sep_assoc]
-  exact ⟨hc0, hc1, hhole, hmem⟩
-
-theorem smoke_framecalc_arrSet_carve (c : FullCfg) (s : FullState)
-    (R : Mem 64 → Prop) (m : Mem 64)
-    (hm : (FullMem c s ⋆ R) m) :
-    (array (t := i32) (toFullHdr c s).heap s.scratch.heap ⋆
-      array64 (toFullHdr c s).score s.scratch.score ⋆
-      Eq ((toFullHdr c s).At c.hdr) ⋆
-      ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ [.heap, .score])) (toArrVals s) ⋆
-      c.pad ⋆ R) m := by
-  rw [fullMem_carve_arrSet c s [.heap, .score] (by decide)] at hm
-  rw [ArrSet.cons, ArrSet.cons, ArrSet.nil] at hm
-  dsimp only [arrAtom, toArrVals] at hm
-  framecalc
-
 end
 
 /-! ## Single-line `#print axioms` (`<= std3`) -/
 
-#print axioms smoke_bijection_counts
+#print axioms smoke_arrSet_counts
 #print axioms smoke_arrSet_nil_cons_append
 #print axioms smoke_arrSet_congr_hdr
 #print axioms smoke_arrSet_extract_insert
 #print axioms smoke_arrSet_insert_back
 #print axioms smoke_arrSet_carve_25_roundtrip
 #print axioms smoke_arrSet_carve_merge_roundtrip
-#print axioms smoke_fullArrs_carve_25_roundtrip
-#print axioms smoke_framecalc_arrSet_carve
 
 section AutomationTests
 

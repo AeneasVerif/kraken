@@ -149,7 +149,7 @@ LeanQbe.T.Examples.Bignum LeanQbe.T.Examples.Bignum.mul4x4_moduleOk
 LeanQbe.T.Examples.Bignum LeanQbe.T.Examples.Bignum.addMod25519_moduleOk
 LeanQbe.T.Examples.Bignum LeanQbe.T.Examples.Bignum.subMod25519_moduleOk
 LeanQbe.T.Examples.ChaCha LeanQbe.T.Examples.ChaCha.chacha20_moduleOk
-LeanQbe.T.Examples.Kissat.Proof.Ref.Base LeanQbe.T.Examples.Kissat.Ref.checkModel_sound
+LeanQbe.T.Examples.Kissat.Spec.Ref.Base LeanQbe.T.Examples.Kissat.Ref.checkModel_sound
 LeanQbe.T.InlineLemmas LeanQbe.T.Module.inline_ok
 LeanQbe.T.FlatLemmas LeanQbe.T.Func.renorm_spec
 LeanQbe.T.CanonLemmas LeanQbe.T.Func.canon_spec

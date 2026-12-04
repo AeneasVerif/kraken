@@ -51,13 +51,13 @@ class TestRdepsScope(unittest.TestCase):
         mods = rs.compute_rdeps(
             REPO_ROOT,
             [
-                "LeanQbe/T/Examples/Kissat/Proof/Dimacs/Cert.lean",
+                "LeanQbe/T/Examples/Kissat/DimacsLemmas.lean",
                 "LeanQbe/T/Examples/Kissat/BaseHub.lean",
             ],
         )
         self.assertIsNotNone(mods)
         assert mods is not None
-        self.assertIn("LeanQbe.T.Examples.Kissat.Proof.Dimacs.Cert", mods)
+        self.assertIn("LeanQbe.T.Examples.Kissat.DimacsLemmas", mods)
         self.assertNotIn("LeanQbe.T.Examples.Kissat.BaseHub", mods)
         self.assertLess(len(mods), 120)
 
