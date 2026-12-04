@@ -262,6 +262,7 @@ M2_SCOPE_RE = re.compile(
 )
 M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
     {
+        "ImageCheckElabCore",
         "MainCertInline",
         "MainCertInlineMeta",
         "MainCertMeta",

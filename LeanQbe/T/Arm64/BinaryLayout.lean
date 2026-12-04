@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.BinaryLayout
+public import LeanQbe.T.BinaryLayoutArch
 public import LeanQbe.T.Arm64.TargLemmas
 public import Kraken.AArch64.WP.Host
 
@@ -10,17 +10,20 @@ public section
 
 namespace LeanQbe.T.Arm64
 
+/-- Per-ISA `BinaryHostKit` adapter for Kraken AArch64. -/
+@[reducible, expose] def armBinaryHostKit :
+    LeanQbe.T.BinaryHostKit armTarget _root_.Instr _root_.ConstExpr rfl where
+  mkHost := _root_.Host.ofLayout
+  prog_mkHost _ _ _ := rfl
+  labelsUnique_mkHost _ _ _ h := h
+
 /-- Construct an AArch64 `Layout` from a binary start VMA and size table. -/
-@[instance_reducible, expose] def armBinaryLayout (start : Int64) (sizes : Array Nat)
-    (hpos : sizes.all (· > 0) = true) : _root_.Layout :=
-  LeanQbe.T.tableLayout _ _ start sizes hpos
+abbrev armBinaryLayout :=
+  LeanQbe.T.archBinaryLayout _root_.Instr _root_.ConstExpr
 
 /-- Construct a concrete AArch64 `Host` from a verified program and binary size table. -/
-@[reducible, expose] def armHostOfBinary (start : Int64) (sizes : Array Nat)
-    (hpos : sizes.all (· > 0) = true) (prog : _root_.Program)
-    (hsmall : LeanQbe.T.tableProgSmall sizes prog = true) : _root_.Host :=
-  _root_.Host.ofLayout prog (armBinaryLayout start sizes hpos)
-    (LeanQbe.T.tableLayout_small start sizes hpos prog hsmall)
+abbrev armHostOfBinary :=
+  LeanQbe.T.archHostOfBinary armBinaryHostKit
 
 theorem armHostOfBinary_prog (start : Int64) (sizes : Array Nat)
     (hpos : sizes.all (· > 0) = true) (prog : _root_.Program)
@@ -33,17 +36,11 @@ theorem armHostOfBinary_labelsUnique (start : Int64) (sizes : Array Nat)
     (hsmall : LeanQbe.T.tableProgSmall sizes prog = true)
     (hnodup : labelsNodupBy LeanQbe.T.dirLabel? prog = true) :
     @_root_.Host.LabelsUnique (armHostOfBinary start sizes hpos prog hsmall) :=
-  LeanQbe.T.eq_of_filterMap_dirLabel?_nodup prog (labelsNodupBy_nodup LeanQbe.T.dirLabel? hnodup)
+  LeanQbe.T.archHostOfBinary_labelsUnique armBinaryHostKit start sizes hpos hsmall hnodup
 
 /-- Wrap a binary-derived size table as a `TargetLayout armTarget`. -/
-@[expose] def armBinaryTargetLayout (start : Int64) (sizes : Array Nat)
-    (hpos : sizes.all (· > 0) = true) : TargetLayout armTarget where
-  progSmall := LeanQbe.T.tableProgSmall sizes
-  layoutOf := armHostOfBinary start sizes hpos
-  prog_layoutOf := armHostOfBinary_prog start sizes hpos
-  labelsNodup := labelsNodupBy LeanQbe.T.dirLabel?
-  labelsUnique_layoutOf := fun hsmall hnodup =>
-    armHostOfBinary_labelsUnique start sizes hpos hsmall hnodup
+abbrev armBinaryTargetLayout :=
+  LeanQbe.T.archBinaryTargetLayout armBinaryHostKit
 
 end LeanQbe.T.Arm64
 

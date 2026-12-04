@@ -8,11 +8,13 @@ public import LeanQbe.T.Asm.Ar
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
+public import LeanQbe.T.AsmV2.ImageCheckElabCore
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.AssumeBitsLemmas
 public import LeanQbe.T.Bedrock2.Phoas
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.BinaryLayout
+public import LeanQbe.T.BinaryLayoutArch
 public import LeanQbe.T.BinaryLayoutElab
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
