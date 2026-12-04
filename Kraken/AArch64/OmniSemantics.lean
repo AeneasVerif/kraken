@@ -4,6 +4,7 @@ module
 Omnisemantics for AArch64.
 -/
 
+public import Kraken.AArch64.Monotonicity
 public import Kraken.AArch64.Semantics
 import Kraken.Attribute
 public import Kraken.OmniSemantics
@@ -85,3 +86,96 @@ theorem label?_eq_some_addrOf {p : Program} [l : Layout p] {lbl : Label} {k : Na
     (hk : p.findIdx? (·.isLabel lbl) = some k) :
     @Labels.label? (Executable.labels p.toExecutable) lbl = some (p.toExecutable.addrOf k) :=
   Kraken.Layout.withAddresses_findSome?_label p lbl hk
+
+theorem label?_eq_some_mem {p : Program} [Kraken.Layout p] {l : Label} {a : Int64}
+    (h : (Executable.labels p.toExecutable).label? l = some a) : l ∈ Kraken.Program.labels p := by
+  obtain ⟨x, hx, hfx⟩ := List.exists_of_findSome?_eq_some h
+  have hd : x.directive = .label l := by
+    rcases x with ⟨d, _, _⟩; dsimp only at hfx; split at hfx <;> simp_all
+  have hmem : Kraken.Directive.label l ∈ p :=
+    Kraken.Program.map_directive_withAddresses p ▸ hd ▸ List.mem_map_of_mem (f := (·.directive)) hx
+  exact List.mem_filterMap.mpr ⟨.label l, hmem, rfl⟩
+
+theorem label?_isSome_of_mem {p : Program} [Kraken.Layout p] {l : Label}
+    (h : l ∈ Kraken.Program.labels p) : ((Executable.labels p.toExecutable).label? l).isSome := by
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (show (p.findIdx? (·.isLabel l)).isSome by
+    obtain ⟨d, hd, hdl⟩ := List.mem_filterMap.mp h
+    cases d <;> simp_all [List.findIdx?_isSome])
+  rw [label?_eq_some_addrOf hk]
+  rfl
+
+theorem labels_append_left_subset (p₁ p₂ : Program) [layout : Kraken.Layout (p₁ ++ p₂)] :
+    letI := layout.take p₁
+    Executable.labels p₁.toExecutable ⊆ Executable.labels (p₁ ++ p₂).toExecutable := by
+  intro lbl a ha
+  change List.findSome? _ _ = some a at ha ⊢
+  rw [Kraken.Program.toExecutable_append_withAddresses p₁ p₂ (l := layout), List.findSome?_append, ha]
+  rfl
+
+theorem labels_append_right_subset (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)] :
+    letI := layout.drop p₁
+    Executable.labels p₂.toExecutable ⊆ Executable.labels (p₁ ++ p₂).toExecutable := by
+  intro lbl a ha
+  change List.findSome? _ _ = some a at ha ⊢
+  rw [Kraken.Program.toExecutable_append_withAddresses p₁ p₂ (l := layout.toLayout),
+    List.findSome?_append]
+  cases h₁ : List.findSome? _ (letI := layout.toLayout.take p₁; p₁.toExecutable).withAddresses with
+  | none => exact ha
+  | some _ =>
+    have hmem₁ : lbl ∈ Kraken.Program.labels p₁ := by
+      letI := layout.toLayout.take p₁; exact label?_eq_some_mem h₁
+    have hmem₂ : lbl ∈ Kraken.Program.labels p₂ := by
+      letI := layout.toLayout.drop p₁; exact label?_eq_some_mem ha
+    have hnodup : (Kraken.Program.labels p₁ ++ Kraken.Program.labels p₂).Nodup := by
+      simpa [Kraken.Program.labels, List.filterMap_append] using layout.unique_labels
+    exact absurd rfl ((List.nodup_append.mp hnodup).2.2 lbl hmem₁ lbl hmem₂)
+
+theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kraken.Layout q]
+    (hlabels : Executable.labels p.toExecutable ⊆ Executable.labels q.toExecutable)
+    (hbound : p.usedLabels ⊆ Kraken.Program.labels p)
+    (hdirs : ∀ pc, Kraken.Program.ContainsAddr p pc →
+      Kraken.ZeroSizePrefix (q.toExecutable.directivesAtAddress pc)
+        (p.toExecutable.directivesAtAddress pc))
+    {post : MachineState → Prop} {init : MachineState}
+    (h : Eventually (step1 p.toExecutable) post init) :
+    Eventually (step1 q.toExecutable) post init := by
+  induction h with
+  | done s hp => exact .done s hp
+  | step s mid_p hstep _ ih =>
+    by_cases hpc : Kraken.Program.ContainsAddr p s.pc
+    · refine .step s mid_p ?_ ih
+      dsimp only [step1, Executable.step] at hstep ⊢
+      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix (hdirs s.pc hpc),
+        ← Directives.interp_mono hlabels _ fun c hc l hl => ?_]
+      · exact hstep
+      · obtain ⟨i, rfl, -⟩ := Kraken.Program.mem_directivesAtAddress p hc
+        exact label?_isSome_of_mem (hbound (List.mem_flatMap.mpr ⟨p[i], List.getElem_mem _, hl⟩))
+    · have hall0 : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress s.pc) [] :=
+        ⟨p.toExecutable.directivesAtAddress s.pc, by simp,
+          fun c hc => Classical.byContradiction fun hz =>
+            hpc (Kraken.Program.containsAddr_of_mem_directivesAtAddress p hc (Nat.pos_of_ne_zero hz))⟩
+      dsimp only [step1, Executable.step] at hstep
+      letI := Executable.labels p.toExecutable
+      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
+          Directives.interp, Effects.All] at hstep
+      exact ih ⟨s.data, s.pc⟩ hstep
+
+theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
+    (hbound : p₁.usedLabels ⊆ Kraken.Program.labels p₁)
+    (post : MachineState → Prop) (init : MachineState)
+    (h : letI := layout.take p₁
+         Eventually (step1 p₁.toExecutable) post init) :
+    Eventually (step1 (p₁ ++ p₂).toExecutable) post init :=
+  letI := layout.take p₁
+  Eventually.mono_of_zeroSizePrefix (labels_append_left_subset p₁ p₂) hbound
+    (fun pc hpc => ⟨[], by rw [Kraken.Program.directivesAtAddress_append_left p₁ p₂ pc hpc]; rfl, by simp⟩) h
+
+theorem Eventually.append_right (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
+    (hbound : p₂.usedLabels ⊆ Kraken.Program.labels p₂)
+    (post : MachineState → Prop) (init : MachineState)
+    (h : letI := layout.drop p₁
+         Eventually (step1 p₂.toExecutable) post init) :
+    Eventually (step1 (p₁ ++ p₂).toExecutable) post init :=
+  letI := layout.drop p₁
+  Eventually.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂) hbound
+    (Kraken.Program.directivesAtAddress_append_right p₁ p₂) h
