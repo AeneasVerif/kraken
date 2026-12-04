@@ -293,9 +293,10 @@ DEMOS=(
   "native_collatz:CollatzDemo.lean:loadedImages"
   "native_lrat:LratDemo.lean:loadedImages"
   "native_limbs:Curve25519LimbsDemo.lean:shared_mmap_images"
+  "regex_c0:RegexDemo.lean:loadedImages"
 )
 
-echo "== native_ci: 2. 3 demos default .auto (Native JIT on host arch) =="
+echo "== native_ci: 2. 4 demos default .auto (Native JIT on host arch) =="
 for entry in "${DEMOS[@]}"; do
   IFS=":" read -r dir file imgs_key <<<"$entry"
   log="$TMP/${dir}_auto.log"
@@ -308,7 +309,7 @@ for entry in "${DEMOS[@]}"; do
   check_demo_log "$dir (.auto)" "$log" "native" "$imgs_key"
 done
 
-echo "== native_ci: 3. 3 demos forced verified interpreter (-Dleanqbe.exec.policy=interp) =="
+echo "== native_ci: 3. 4 demos forced verified interpreter (-Dleanqbe.exec.policy=interp) =="
 for entry in "${DEMOS[@]}"; do
   IFS=":" read -r dir file imgs_key <<<"$entry"
   log="$TMP/${dir}_interp.log"
@@ -320,7 +321,7 @@ for entry in "${DEMOS[@]}"; do
   check_demo_log "$dir (interp)" "$log" "interp" "$imgs_key"
 done
 
-echo "== native_ci: 4. 3 demos live W^X-denied fallback (MemoryDenyWriteExecute=yes) =="
+echo "== native_ci: 4. 4 demos live W^X-denied fallback (MemoryDenyWriteExecute=yes) =="
 if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
   for entry in "${DEMOS[@]}"; do
     IFS=":" read -r dir file imgs_key <<<"$entry"

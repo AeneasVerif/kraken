@@ -1,0 +1,347 @@
+#include "rx.h"
+
+/* Regex membership by Antimirov derivatives over a hash-consed term arena.
+
+   Every function takes the context c (RxCtx, rx.h): c->h holds n (nodes), oom (flag), cap
+   (node capacity), hmask (hash-cons table size - 1), cmask (derivative cache size - 1), tcap
+   (merge buffer), kcap (derivative stack capacity), fuel; the other fields are the buffers.
+   Arena ar: node i at ar[4i .. 4i+3] = tag, a, b, nullable.
+   Tags: 0 empty, 1 eps, 2 range [a, b], 3 cat, 4 alt, 5 inter, 6 compl, 7 star.
+   Node 0 is empty, node 1 is eps. */
+
+u64 rx_node(RxCtx *c, u64 tag, u64 a, u64 b) {
+  u64 *ar = (u64 *)c->ar;
+  u64 *ht = (u64 *)c->ht;
+  u64 n = c->h.n;
+  u64 mask = c->h.hmask;
+  u64 slot = ((tag * 0x9E3779B97F4A7C15ULL) ^ (a * 0xC2B2AE3D27D4EB4FULL) ^
+              (b * 0x165667B19E3779F9ULL)) & mask;
+  u64 wslot = mask + 1ULL;
+  u64 probe = 0ULL;
+  while (probe <= mask) {
+    u64 e = ht[slot];
+    if (e == 0ULL) { wslot = slot; break; }
+    u64 k = e - 1ULL;
+    if (k < n) {
+      if (ar[4ULL * k] == tag) {
+        if (ar[4ULL * k + 1ULL] == a) {
+          if (ar[4ULL * k + 2ULL] == b) { return k; }
+        }
+      }
+    }
+    probe = probe + 1ULL;
+    slot = (slot + 1ULL) & mask;
+  }
+  if (n >= c->h.cap) { c->h.oom = 1ULL; return 0ULL; }
+  u64 nul = 0ULL;
+  if (tag == 1ULL) { nul = 1ULL; }
+  if (tag == 3ULL) { nul = ar[4ULL * a + 3ULL] & ar[4ULL * b + 3ULL]; }
+  if (tag == 4ULL) { nul = ar[4ULL * a + 3ULL] | ar[4ULL * b + 3ULL]; }
+  if (tag == 5ULL) { nul = ar[4ULL * a + 3ULL] & ar[4ULL * b + 3ULL]; }
+  if (tag == 6ULL) { nul = 1ULL - ar[4ULL * a + 3ULL]; }
+  if (tag == 7ULL) { nul = 1ULL; }
+  ar[4ULL * n] = tag;
+  ar[4ULL * n + 1ULL] = a;
+  ar[4ULL * n + 2ULL] = b;
+  ar[4ULL * n + 3ULL] = nul;
+  c->h.n = n + 1ULL;
+  if (wslot <= mask) { ht[wslot] = n + 1ULL; }
+  return n;
+}
+u64 rx_cat(RxCtx *c, u64 a, u64 b) {
+  if (a == 0ULL) { return 0ULL; }
+  if (b == 0ULL) { return 0ULL; }
+  if (a == 1ULL) { return b; }
+  if (b == 1ULL) { return a; }
+  return rx_node(c, 3ULL, a, b);
+}
+u64 rx_compl(RxCtx *c, u64 a) {
+  u64 *ar = (u64 *)c->ar;
+  if (ar[4ULL * a] == 6ULL) { return ar[4ULL * a + 1ULL]; }
+  return rx_node(c, 6ULL, a, 0ULL);
+}
+u64 rx_star(RxCtx *c, u64 a) {
+  u64 *ar = (u64 *)c->ar;
+  if (a == 0ULL) { return 1ULL; }
+  if (a == 1ULL) { return 1ULL; }
+  if (ar[4ULL * a] == 7ULL) { return a; }
+  return rx_node(c, 7ULL, a, 0ULL);
+}
+/* Union (op = 4) or intersection (op = 5) of the spines of a and b, merged by node id. */
+u64 rx_ac(RxCtx *c, u64 op, u64 a, u64 b) {
+  u64 *ar = (u64 *)c->ar;
+  u64 *tb = (u64 *)c->tb;
+  if (a == b) { return a; }
+  if (op == 4ULL) {
+    if (a == 0ULL) { return b; }
+    if (b == 0ULL) { return a; }
+  }
+  if (op == 5ULL) {
+    if (a == 0ULL) { return 0ULL; }
+    if (b == 0ULL) { return 0ULL; }
+  }
+  u64 tcap = c->h.tcap;
+  u64 k = 0ULL;
+  u64 pa = a;
+  u64 pb = b;
+  u64 da = 0ULL;
+  u64 db = 0ULL;
+  while (da + db < 2ULL) {
+    if (k >= tcap) { c->h.oom = 1ULL; return 0ULL; }
+    u64 ea = pa;
+    u64 na = 0ULL;
+    u64 ma = 1ULL;
+    if (ar[4ULL * pa] == op) { ea = ar[4ULL * pa + 1ULL]; na = ar[4ULL * pa + 2ULL]; ma = 0ULL; }
+    u64 eb = pb;
+    u64 nb = 0ULL;
+    u64 mb = 1ULL;
+    if (ar[4ULL * pb] == op) { eb = ar[4ULL * pb + 1ULL]; nb = ar[4ULL * pb + 2ULL]; mb = 0ULL; }
+    if (db == 1ULL) {
+      tb[k] = ea; k = k + 1ULL; pa = na; da = ma;
+      continue;
+    }
+    if (da == 1ULL) {
+      tb[k] = eb; k = k + 1ULL; pb = nb; db = mb;
+      continue;
+    }
+    if (ea < eb) {
+      tb[k] = ea; k = k + 1ULL; pa = na; da = ma;
+      continue;
+    }
+    if (eb < ea) {
+      tb[k] = eb; k = k + 1ULL; pb = nb; db = mb;
+      continue;
+    }
+    tb[k] = ea; k = k + 1ULL; pa = na; da = ma; pb = nb; db = mb;
+  }
+  u64 acc = tb[k - 1ULL];
+  u64 j = k - 1ULL;
+  while (j > 0ULL) {
+    j = j - 1ULL;
+    acc = rx_node(c, op, tb[j], acc);
+  }
+  return acc;
+}
+/* Union of cat(e, b) over the union elements e of u. */
+u64 rx_catd(RxCtx *c, u64 u, u64 b) {
+  u64 *ar = (u64 *)c->ar;
+  u64 acc = 0ULL;
+  u64 p = u;
+  u64 done = 0ULL;
+  while (done == 0ULL) {
+    u64 e = p;
+    if (ar[4ULL * p] == 4ULL) { e = ar[4ULL * p + 1ULL]; p = ar[4ULL * p + 2ULL]; }
+    else { done = 1ULL; }
+    acc = rx_ac(c, 4ULL, acc, rx_cat(c, e, b));
+  }
+  return acc;
+}
+/* Union of inter(e, f) over the union elements e of u and f of v. */
+u64 rx_interd(RxCtx *c, u64 u, u64 v) {
+  u64 *ar = (u64 *)c->ar;
+  u64 acc = 0ULL;
+  u64 p = u;
+  u64 done = 0ULL;
+  while (done == 0ULL) {
+    u64 e = p;
+    if (ar[4ULL * p] == 4ULL) { e = ar[4ULL * p + 1ULL]; p = ar[4ULL * p + 2ULL]; }
+    else { done = 1ULL; }
+    u64 q = v;
+    u64 done2 = 0ULL;
+    while (done2 == 0ULL) {
+      u64 f = q;
+      if (ar[4ULL * q] == 4ULL) { f = ar[4ULL * q + 1ULL]; q = ar[4ULL * q + 2ULL]; }
+      else { done2 = 1ULL; }
+      acc = rx_ac(c, 4ULL, acc, rx_ac(c, 5ULL, e, f));
+    }
+  }
+  return acc;
+}
+/* Antimirov derivative of node s by code point p, as a union node. dc: derivative cache of
+   3-word entries (node + 1, p, value); fs: frame stack (node, phase); vs: value stack. */
+u64 rx_deriv(RxCtx *c, u64 s, u64 p) {
+  u64 *ar = (u64 *)c->ar;
+  u64 *dc = (u64 *)c->dc;
+  u64 *fs = (u64 *)c->fs;
+  u64 *vs = (u64 *)c->vs;
+  u64 cmask = c->h.cmask;
+  u64 kcap = c->h.kcap;
+  u64 fsp = 1ULL;
+  u64 vsp = 0ULL;
+  if (kcap == 0ULL) { c->h.oom = 1ULL; return 0ULL; }
+  fs[0] = s;
+  fs[1] = 0ULL;
+  while (fsp > 0ULL) {
+    u64 fuel = c->h.fuel;
+    if (fuel == 0ULL) { c->h.oom = 1ULL; return 0ULL; }
+    c->h.fuel = fuel - 1ULL;
+    if (fsp + 2ULL > kcap) { c->h.oom = 1ULL; return 0ULL; }
+    if (vsp + 1ULL > kcap) { c->h.oom = 1ULL; return 0ULL; }
+    u64 x = fs[2ULL * (fsp - 1ULL)];
+    u64 ph = fs[2ULL * (fsp - 1ULL) + 1ULL];
+    u64 t = ar[4ULL * x];
+    u64 a = ar[4ULL * x + 1ULL];
+    u64 b = ar[4ULL * x + 2ULL];
+    u64 slot = ((x * 0x9E3779B97F4A7C15ULL) ^ (p * 0xC2B2AE3D27D4EB4FULL)) & cmask;
+    if (ph == 0ULL) {
+      if (dc[3ULL * slot] == x + 1ULL) {
+        if (dc[3ULL * slot + 1ULL] == p) {
+          fsp = fsp - 1ULL;
+          vs[vsp] = dc[3ULL * slot + 2ULL];
+          vsp = vsp + 1ULL;
+          continue;
+        }
+      }
+      if (t <= 2ULL) {
+        u64 d = 0ULL;
+        if (t == 2ULL) { if (a <= p) { if (p <= b) { d = 1ULL; } } }
+        fsp = fsp - 1ULL;
+        vs[vsp] = d;
+        vsp = vsp + 1ULL;
+        continue;
+      }
+      fs[2ULL * (fsp - 1ULL) + 1ULL] = 1ULL;
+      if (t == 3ULL) {
+        if (ar[4ULL * a + 3ULL] == 1ULL) { fs[2ULL * fsp] = b; fs[2ULL * fsp + 1ULL] = 0ULL; fsp = fsp + 1ULL; }
+      }
+      if (t == 4ULL) { fs[2ULL * fsp] = b; fs[2ULL * fsp + 1ULL] = 0ULL; fsp = fsp + 1ULL; }
+      if (t == 5ULL) { fs[2ULL * fsp] = b; fs[2ULL * fsp + 1ULL] = 0ULL; fsp = fsp + 1ULL; }
+      fs[2ULL * fsp] = a;
+      fs[2ULL * fsp + 1ULL] = 0ULL;
+      fsp = fsp + 1ULL;
+      continue;
+    }
+    fsp = fsp - 1ULL;
+    u64 d = 0ULL;
+    if (t == 3ULL) {
+      if (ar[4ULL * a + 3ULL] == 1ULL) {
+        u64 vb = vs[vsp - 1ULL];
+        u64 va = vs[vsp - 2ULL];
+        vsp = vsp - 2ULL;
+        d = rx_ac(c, 4ULL, rx_catd(c, va, b), vb);
+      } else {
+        u64 va = vs[vsp - 1ULL];
+        vsp = vsp - 1ULL;
+        d = rx_catd(c, va, b);
+      }
+    }
+    if (t == 4ULL) {
+      d = rx_ac(c, 4ULL, vs[vsp - 2ULL], vs[vsp - 1ULL]);
+      vsp = vsp - 2ULL;
+    }
+    if (t == 5ULL) {
+      d = rx_interd(c, vs[vsp - 2ULL], vs[vsp - 1ULL]);
+      vsp = vsp - 2ULL;
+    }
+    if (t == 6ULL) {
+      d = rx_compl(c, vs[vsp - 1ULL]);
+      vsp = vsp - 1ULL;
+    }
+    if (t == 7ULL) {
+      d = rx_catd(c, vs[vsp - 1ULL], x);
+      vsp = vsp - 1ULL;
+    }
+    if (c->h.oom == 0ULL) {
+      dc[3ULL * slot] = x + 1ULL;
+      dc[3ULL * slot + 1ULL] = p;
+      dc[3ULL * slot + 2ULL] = d;
+    }
+    vs[vsp] = d;
+    vsp = vsp + 1ULL;
+  }
+  return vs[0];
+}
+/* Build the input regex: R records (tag, a, b) at in[0..3R); children are earlier records.
+   im maps record index to node. Returns the root node, or ~0 if malformed. */
+u64 rx_load(RxCtx *c, u64 *in, u64 r, u64 *im) {
+  u64 k = 0ULL;
+  while (k < r) {
+    u64 t = in[3ULL * k];
+    u64 a = in[3ULL * k + 1ULL];
+    u64 b = in[3ULL * k + 2ULL];
+    u64 x = 0ULL;
+    if (t > 7ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
+    if (t == 1ULL) { x = 1ULL; }
+    if (t == 2ULL) { x = rx_node(c, 2ULL, a, b); }
+    if (t >= 3ULL) {
+      if (a >= k) { return 0xFFFFFFFFFFFFFFFFULL; }
+      if (t <= 5ULL) {
+        if (b >= k) { return 0xFFFFFFFFFFFFFFFFULL; }
+      }
+    }
+    if (t == 3ULL) { x = rx_cat(c, im[a], im[b]); }
+    if (t == 4ULL) { x = rx_ac(c, 4ULL, im[a], im[b]); }
+    if (t == 5ULL) { x = rx_ac(c, 5ULL, im[a], im[b]); }
+    if (t == 6ULL) { x = rx_compl(c, im[a]); }
+    if (t == 7ULL) { x = rx_star(c, im[a]); }
+    im[k] = x;
+    k = k + 1ULL;
+  }
+  if (r == 0ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
+  return im[r - 1ULL];
+}
+
+/* Entry point. in: [R, cap, hbits, tcap, cbits, kcap, R records (tag, a, b)];
+   str: code points (u64 words); work: zeroed scratch.
+   Returns 1 if the string matches the last record, 0 if it does not, 2 if the input is
+   malformed, 3 if a capacity is exceeded. */
+u64 rx_match(u64 *in, u64 inlen, u64 *str, u64 strlen, u64 *work, u64 worklen) {
+  if ((inlen & 7ULL) != 0ULL) { return 2ULL; }
+  if ((strlen & 7ULL) != 0ULL) { return 2ULL; }
+  if ((worklen & 7ULL) != 0ULL) { return 2ULL; }
+  u64 nw = inlen >> 3ULL;
+  if (nw < 6ULL) { return 2ULL; }
+  u64 r = in[0];
+  u64 cap = in[1];
+  u64 hb = in[2];
+  u64 tcap = in[3];
+  u64 cb = in[4];
+  u64 kcap = in[5];
+  if (r > (nw - 6ULL) / 3ULL) { return 2ULL; }
+  if (r == 0ULL) { return 2ULL; }
+  if (cap < 2ULL) { return 2ULL; }
+  if (cap >= 0x10000000000ULL) { return 2ULL; }
+  if (tcap >= 0x10000000000ULL) { return 2ULL; }
+  if (kcap >= 0x10000000000ULL) { return 2ULL; }
+  if (hb > 40ULL) { return 2ULL; }
+  if (cb > 40ULL) { return 2ULL; }
+  u64 hsz = 1ULL << hb;
+  u64 csz = 1ULL << cb;
+  u64 need = 16ULL + 4ULL * cap + hsz + 3ULL * csz + tcap + 3ULL * kcap + r;
+  if (need > (worklen >> 3ULL)) { return 2ULL; }
+  RxCtx *c = (RxCtx *)work;
+  u64 *ar = work + 16ULL;
+  u64 *ht = ar + 4ULL * cap;
+  u64 *dc = ht + hsz;
+  u64 *tb = dc + 3ULL * csz;
+  u64 *fs = tb + tcap;
+  u64 *vs = fs + 2ULL * kcap;
+  u64 *im = vs + kcap;
+  c->h.n = 2ULL;
+  c->h.oom = 0ULL;
+  c->h.cap = cap;
+  c->h.hmask = hsz - 1ULL;
+  c->h.cmask = csz - 1ULL;
+  c->h.tcap = tcap;
+  c->h.kcap = kcap;
+  c->h.fuel = 0x1000000000000ULL;
+  c->ar = (u64)ar;
+  c->ht = (u64)ht;
+  c->tb = (u64)tb;
+  c->dc = (u64)dc;
+  c->fs = (u64)fs;
+  c->vs = (u64)vs;
+  ar[4ULL] = 1ULL;
+  ar[7ULL] = 1ULL;
+  u64 x = rx_load(c, in + 6ULL, r, im);
+  if (x == 0xFFFFFFFFFFFFFFFFULL) { return 2ULL; }
+  if (c->h.oom != 0ULL) { return 3ULL; }
+  u64 ns = strlen >> 3ULL;
+  u64 i = 0ULL;
+  while (i < ns) {
+    x = rx_deriv(c, x, str[i]);
+    if (c->h.oom != 0ULL) { return 3ULL; }
+    i = i + 1ULL;
+  }
+  return ar[4ULL * x + 3ULL];
+}
