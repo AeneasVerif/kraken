@@ -365,6 +365,13 @@ theorem valRel_bits64_of_nonScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k :
       · subst hn; rfl
       · exfalso; unfold ValRel at h; split at h <;> simp_all
     | bool | float _ | pair _ _ => exact h.elim
+  | optHdr r off =>
+    cases t with
+    | bits n =>
+      by_cases hn : n = 64
+      · subst hn; rfl
+      · exfalso; unfold ValRel at h; split at h <;> simp_all
+    | bool | float _ | pair _ _ => exact h.elim
   | optPtrOff r =>
     cases t with
     | bits n =>
@@ -380,15 +387,26 @@ theorem valRel_bits64_of_nonScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k :
       · exfalso; unfold ValRel at h; split at h <;> simp_all
     | bool | float _ | pair _ _ => exact h.elim
 
-theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : ScalInfo}
-    (hle : s₁.le s₂ = true) {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ s₁ t v) :
-    ScalRel cfg ρ₁ s₂ t v := by
+theorem ValRel.of_totalCap_of_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
+    (ht1 : TotalFit cfg ρ₁) (ht2 : TotalFit cfg ρ₂)
+    {lo : Nat} {v : BitVec 64} (hlo : lo ≤ v.toNat) (hhi : v.toNat ≤ totalRegionSize cfg ρ₁) :
+    ValRel cfg ρ₁ ρ₂ (.scal (.totalCap lo)) i64 v v := by
+  refine ⟨rfl, hlo, hhi, fun r hr => ?_, fun r hr => ?_⟩
+  · have := ht1 r hr; have h1 : 1 < relocSlack := by decide
+    omega
+  · have := ht2 r hr; rw [← totalRegionSize_eq_of_sameSize hsz] at this
+    have h1 : 1 < relocSlack := by decide
+    omega
+
+theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
+    (hle : s₁.le s₂ = true) {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ ρ₂ s₁ t v) :
+    ScalRel cfg ρ₁ ρ₂ s₂ t v := by
   cases s₁ with
   | any =>
     cases s₂ with
     | any => trivial
-    | range _ _ _ => cases hle
-    | regCap _ _ => cases hle
+    | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap => cases hle
   | range lo₁ hi₁ st₁ =>
     cases s₂ with
     | any => trivial
@@ -407,11 +425,11 @@ theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : ScalI
           rw [this, Nat.sub_self]; exact Nat.dvd_refl 0
         · exact dvd_step_lift hlo hvlo hvdvd ⟨hgt, hm1, hm2⟩
       | bool | float _ | pair _ _ => trivial
-    | regCap _ _ => cases hle
+    | regCap _ _ | totalCap _ | invTotalCap => cases hle
   | regCap r₁ lo₁ =>
     cases s₂ with
     | any => trivial
-    | range _ _ _ => cases hle
+    | range _ _ _ | totalCap _ | invTotalCap => cases hle
     | regCap r₂ lo₂ =>
       dsimp only [ScalInfo.le] at hle
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
@@ -424,6 +442,26 @@ theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : ScalI
           exact ⟨hr, by omega, hvhi⟩
         · unfold ScalRel; split <;> simp_all
       | bool | float _ | pair _ _ => trivial
+  | totalCap lo₁ =>
+    cases s₂ with
+    | any => trivial
+    | range _ _ _ | regCap _ _ | invTotalCap => cases hle
+    | totalCap lo₂ =>
+      dsimp only [ScalInfo.le] at hle
+      simp only [decide_eq_true_eq] at hle
+      cases t with
+      | bits n =>
+        by_cases hn : n = 64
+        · subst hn
+          rcases h with ⟨hvlo, hvhi, hf1, hf2⟩
+          exact ⟨by omega, hvhi, hf1, hf2⟩
+        · unfold ScalRel; split <;> simp_all
+      | bool | float _ | pair _ _ => trivial
+  | invTotalCap =>
+    cases s₂ with
+    | any => trivial
+    | invTotalCap => exact h
+    | range _ _ _ | regCap _ _ | totalCap _ => cases hle
 
 theorem PtrBndRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
     {pb₁ pb₂ : PtrBnd} (hle : pb₁.le pb₂ = true) {v₁ v₂ : BitVec 64}
@@ -483,7 +521,23 @@ theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : 
             exact ⟨hr₂, Or.inl ⟨h0, h0⟩⟩
           | succ _ => cases hle
         | succ _ => cases hle
-      | any | regCap _ _ => cases hle
+      | any | regCap _ _ | totalCap _ | invTotalCap => cases hle
+    | optHdr r₂ o₂ =>
+      cases s₁ with
+      | range lo hi st =>
+        cases lo with
+        | zero =>
+          cases hi with
+          | zero =>
+            dsimp only [RKind.le] at hle
+            simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
+            rcases hle with ⟨rfl, hr₂⟩
+            rcases h with ⟨rfl, _, hhi, _⟩
+            have h0 : v₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+            exact ⟨hr₂, Or.inl ⟨h0, h0⟩⟩
+          | succ _ => cases hle
+        | succ _ => cases hle
+      | any | regCap _ _ | totalCap _ | invTotalCap => cases hle
     | optPtrOff r₂ =>
       dsimp only [RKind.le] at hle
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
@@ -525,7 +579,7 @@ theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : 
       simp only [beq_iff_eq] at hle; subst hle
       have hu := PtrBndRel.le_sound (pb₂ := .unbnd) rfl h
       exact ⟨hu.1, Or.inr hu.2⟩
-    | scal _ | hdr _ _ _ _ | wrapLimit _ => cases hle
+    | scal _ | hdr _ _ _ _ | optHdr _ _ | wrapLimit _ => cases hle
   | hdr r₁ lo₁ hi₁ s₁ =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     rcases h with ⟨hr, off, hlo, hhi, hdvd, hoff_sl, rfl, rfl⟩
@@ -562,6 +616,13 @@ theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : 
         simp only [Bool.and_eq_true, beq_iff_eq] at hle
         rcases hle with ⟨rfl, rfl⟩
         exact ⟨hr, Or.inr ⟨off, by simp; omega, rfl, rfl⟩⟩
+    | optHdr r₂ o₂ =>
+      dsimp only [RKind.le] at hle
+      simp only [Bool.and_eq_true, beq_iff_eq] at hle
+      rcases hle with ⟨⟨rfl, h1⟩, h2⟩
+      have hoff_eq : off = o₂ := by omega
+      subst hoff_eq
+      exact ⟨hr, Or.inr ⟨hoff_sl, rfl, rfl⟩⟩
     | optPtrOff r₂ =>
       dsimp only [RKind.le] at hle; simp only [beq_iff_eq] at hle; subst hle
       exact ⟨hr, Or.inr (bv64_shift_add (ρ₁.base r₁) (ρ₂.base r₁) (BitVec.ofNat 64 off)).symm⟩
@@ -582,23 +643,51 @@ theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : 
       rcases h with ⟨hr, ⟨rfl, rfl⟩ | ⟨off, _, rfl, rfl⟩⟩
       · exact ⟨hr, Or.inl rfl⟩
       · exact ⟨hr, Or.inr (bv64_shift_add (ρ₁.base r₁) (ρ₂.base r₁) (BitVec.ofNat 64 off)).symm⟩
+    | scal _ | ptr _ _ | hdr _ _ _ _ | optHdr _ _ | wrapLimit _ => cases hle
+  | optHdr r₁ o₁ =>
+    have ht := valRel_bits64_of_nonScal rfl h; subst ht
+    cases k₂ with
+    | optHdr r₂ o₂ =>
+      dsimp only [RKind.le] at hle
+      simp only [Bool.and_eq_true, beq_iff_eq] at hle
+      rcases hle with ⟨rfl, rfl⟩
+      exact h
+    | optPtr r₂ b₂ =>
+      cases b₂ with
+      | false =>
+        dsimp only [RKind.le] at hle; simp only [beq_iff_eq] at hle; subst hle
+        rcases h with ⟨hr, h0 | ⟨hoff, rfl, rfl⟩⟩
+        · exact ⟨hr, Or.inl h0⟩
+        · exact ⟨hr, Or.inr ⟨o₁, by simpa using hoff, rfl, rfl⟩⟩
+      | true =>
+        dsimp only [RKind.le] at hle
+        simp only [Bool.and_eq_true, beq_iff_eq] at hle
+        rcases hle with ⟨rfl, rfl⟩
+        rcases h with ⟨hr, h0 | ⟨_, rfl, rfl⟩⟩
+        · exact ⟨hr, Or.inl h0⟩
+        · exact ⟨hr, Or.inr ⟨0, by simp, rfl, rfl⟩⟩
+    | optPtrOff r₂ =>
+      dsimp only [RKind.le] at hle; simp only [beq_iff_eq] at hle; subst hle
+      rcases h with ⟨hr, ⟨rfl, rfl⟩ | ⟨_, rfl, rfl⟩⟩
+      · exact ⟨hr, Or.inl rfl⟩
+      · exact ⟨hr, Or.inr (bv64_shift_add (ρ₁.base r₁) (ρ₂.base r₁) (BitVec.ofNat 64 o₁)).symm⟩
     | scal _ | ptr _ _ | hdr _ _ _ _ | wrapLimit _ => cases hle
   | optPtrOff r₁ =>
     cases k₂ with
     | optPtrOff r₂ =>
       dsimp only [RKind.le] at hle; simp only [beq_iff_eq] at hle; subst hle
       exact h
-    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | wrapLimit _ => cases hle
+    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | wrapLimit _ => cases hle
   | wrapLimit r₁ =>
     cases k₂ with
     | wrapLimit r₂ =>
       dsimp only [RKind.le] at hle; simp only [beq_iff_eq] at hle; subst hle
       exact h
-    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optPtrOff _ => cases hle
+    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ => cases hle
 
-theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : ScalInfo}
-    {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ s₁ t v) :
-    ScalRel cfg ρ₁ (s₁.join s₂) t v := by
+theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
+    {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ ρ₂ s₁ t v) :
+    ScalRel cfg ρ₁ ρ₂ (s₁.join s₂) t v := by
   cases s₁ with
   | any => cases s₂ <;> trivial
   | range lo₁ hi₁ st₁ =>
@@ -610,7 +699,7 @@ theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : Scal
         exact ⟨Nat.le_trans (Nat.min_le_left _ _) hlo,
           Nat.le_trans hhi (Nat.le_max_left _ _), dvd_join_left hlo hdvd⟩
       | bool | float _ | pair _ _ => trivial
-    | any | regCap _ _ => trivial
+    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
   | regCap r₁ lo₁ =>
     cases s₂ with
     | regCap r₂ lo₂ =>
@@ -626,11 +715,28 @@ theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : Scal
           · unfold ScalRel; split <;> simp_all
         | bool | float _ | pair _ _ => trivial
       · simp [hr, ScalRel]
-    | any | range _ _ _ => trivial
+    | any | range _ _ _ | totalCap _ | invTotalCap => trivial
+  | totalCap lo₁ =>
+    cases s₂ with
+    | totalCap lo₂ =>
+      dsimp only [ScalInfo.join]
+      cases t with
+      | bits n =>
+        by_cases hn : n = 64
+        · subst hn
+          rcases h with ⟨hlo, hhi, hf1, hf2⟩
+          exact ⟨Nat.le_trans (Nat.min_le_left _ _) hlo, hhi, hf1, hf2⟩
+        · unfold ScalRel; split <;> simp_all
+      | bool | float _ | pair _ _ => trivial
+    | any | range _ _ _ | regCap _ _ | invTotalCap => trivial
+  | invTotalCap =>
+    cases s₂ with
+    | invTotalCap => exact h
+    | any | range _ _ _ | regCap _ _ | totalCap _ => trivial
 
-theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : ScalInfo}
-    {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ s₂ t v) :
-    ScalRel cfg ρ₁ (s₁.join s₂) t v := by
+theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
+    {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ ρ₂ s₂ t v) :
+    ScalRel cfg ρ₁ ρ₂ (s₁.join s₂) t v := by
   cases s₁ with
   | any => cases s₂ <;> trivial
   | range lo₁ hi₁ st₁ =>
@@ -642,7 +748,7 @@ theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : Sca
         exact ⟨Nat.le_trans (Nat.min_le_right _ _) hlo,
           Nat.le_trans hhi (Nat.le_max_right _ _), dvd_join_right hlo hdvd⟩
       | bool | float _ | pair _ _ => trivial
-    | any | regCap _ _ => trivial
+    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
   | regCap r₁ lo₁ =>
     cases s₂ with
     | regCap r₂ lo₂ =>
@@ -658,7 +764,24 @@ theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ : Placement} {s₁ s₂ : Sca
           · unfold ScalRel; split <;> simp_all
         | bool | float _ | pair _ _ => trivial
       · simp [hr, ScalRel]
-    | any | range _ _ _ => trivial
+    | any | range _ _ _ | totalCap _ | invTotalCap => trivial
+  | totalCap lo₁ =>
+    cases s₂ with
+    | totalCap lo₂ =>
+      dsimp only [ScalInfo.join]
+      cases t with
+      | bits n =>
+        by_cases hn : n = 64
+        · subst hn
+          rcases h with ⟨hlo, hhi, hf1, hf2⟩
+          exact ⟨Nat.le_trans (Nat.min_le_right _ _) hlo, hhi, hf1, hf2⟩
+        · unfold ScalRel; split <;> simp_all
+      | bool | float _ | pair _ _ => trivial
+    | any | range _ _ _ | regCap _ _ | invTotalCap => trivial
+  | invTotalCap =>
+    cases s₂ with
+    | invTotalCap => exact h
+    | any | range _ _ _ | regCap _ _ | totalCap _ => trivial
 
 theorem PtrBndRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
     {pb₁ pb₂ : PtrBnd} {v₁ v₂ : BitVec 64} (h : PtrBndRel cfg ρ₁ ρ₂ r pb₁ v₁ v₂) :
@@ -753,7 +876,23 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
             exact ⟨⟨hb.1, Or.inl ⟨h0, h0⟩⟩, hb⟩
           | succ _ => cases hjoin
         | succ _ => cases hjoin
-      | any | regCap _ _ => cases hjoin
+      | any | regCap _ _ | totalCap _ | invTotalCap => cases hjoin
+    | optHdr r₂ o₂ =>
+      cases s₁ with
+      | range lo hi _ =>
+        cases lo with
+        | zero =>
+          cases hi with
+          | zero =>
+            cases hjoin
+            have ht : t = i64 := valRel_bits64_of_nonScal rfl hb
+            subst ht
+            rcases ha with ⟨rfl, _, hhi, _⟩
+            have h0 : x₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+            exact ⟨⟨hb.1, Or.inl ⟨h0, h0⟩⟩, hb⟩
+          | succ _ => cases hjoin
+        | succ _ => cases hjoin
+      | any | regCap _ _ | totalCap _ | invTotalCap => cases hjoin
     | optPtrOff r₂ =>
       cases hjoin
       have ht : t = i64 := valRel_bits64_of_nonScal rfl hb
@@ -818,7 +957,7 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
         have hu := PtrBndRel.le_sound (pb₂ := .unbnd) rfl ha
         exact ⟨⟨hu.1, Or.inr hu.2⟩, hb⟩
       · cases hjoin
-    | scal _ | wrapLimit _ => cases hjoin
+    | scal _ | optHdr _ _ | wrapLimit _ => cases hjoin
   | hdr r₁ lo₁ hi₁ s₁ =>
     have ht : t = i64 := valRel_bits64_of_nonScal rfl ha
     subst ht
@@ -862,6 +1001,17 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
           · refine ⟨hr, Or.inr ⟨off, ?_, rfl, rfl⟩⟩
             cases b₂ <;> by_cases h0 : hi₁ = 0 <;> simp [h0] at hoff ⊢ <;> omega
       · cases hjoin
+    | optHdr r₂ o₂ =>
+      dsimp only [RKind.join] at hjoin
+      split at hjoin
+      · next hc =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨⟨rfl, h1⟩, h2⟩; cases hjoin
+        rcases ha with ⟨hr, off, hlo, hhi, _, hsl, rfl, rfl⟩
+        have hoff_eq : off = o₂ := by omega
+        subst hoff_eq
+        exact ⟨⟨hr, Or.inr ⟨hsl, rfl, rfl⟩⟩, hb⟩
+      · cases hjoin
     | optPtrOff r₂ =>
       dsimp only [RKind.join] at hjoin
       split at hjoin
@@ -904,7 +1054,7 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
             exact ⟨ha, ⟨ha.1, Or.inl ⟨h0, h0⟩⟩⟩
           | succ _ => cases hjoin
         | succ _ => cases hjoin
-      | any | regCap _ _ => cases hjoin
+      | any | regCap _ _ | totalCap _ | invTotalCap => cases hjoin
     | ptr r₂ pb₂ =>
       cases pb₂ with
       | unbnd => cases hjoin
@@ -955,7 +1105,55 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
         · have hsh := (bv64_shift_add (ρ₁.base r₁) (ρ₂.base r₁) (BitVec.ofNat 64 off)).symm
           exact ⟨⟨hr, Or.inr hsh⟩, hb⟩
       · cases hjoin
-    | wrapLimit _ => cases hjoin
+    | optHdr _ _ | wrapLimit _ => cases hjoin
+  | optHdr r₁ o₁ =>
+    have ht : t = i64 := valRel_bits64_of_nonScal rfl ha
+    subst ht
+    cases k₂ with
+    | optHdr r₂ o₂ =>
+      dsimp only [RKind.join] at hjoin
+      split at hjoin
+      · next hc =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨rfl, rfl⟩; cases hjoin
+        exact ⟨ha, hb⟩
+      · cases hjoin
+    | scal s₂ =>
+      cases s₂ with
+      | range lo hi _ =>
+        cases lo with
+        | zero =>
+          cases hi with
+          | zero =>
+            cases hjoin
+            rcases hb with ⟨rfl, _, hhi, _⟩
+            have h0 : y₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+            exact ⟨ha, ⟨ha.1, Or.inl ⟨h0, h0⟩⟩⟩
+          | succ _ => cases hjoin
+        | succ _ => cases hjoin
+      | any | regCap _ _ | totalCap _ | invTotalCap => cases hjoin
+    | hdr r₂ lo₂ hi₂ _ =>
+      dsimp only [RKind.join] at hjoin
+      split at hjoin
+      · next hc =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨⟨rfl, h1⟩, h2⟩; cases hjoin
+        rcases hb with ⟨hr, off, hlo, hhi, _, hsl, rfl, rfl⟩
+        have hoff_eq : off = o₁ := by omega
+        subst hoff_eq
+        exact ⟨ha, ⟨hr, Or.inr ⟨hsl, rfl, rfl⟩⟩⟩
+      · cases hjoin
+    | optPtrOff r₂ =>
+      dsimp only [RKind.join] at hjoin
+      split at hjoin
+      · next hr =>
+        simp only [beq_iff_eq] at hr; subst hr; cases hjoin
+        rcases ha with ⟨hr, ⟨rfl, rfl⟩ | ⟨_, rfl, rfl⟩⟩
+        · exact ⟨⟨hr, Or.inl rfl⟩, hb⟩
+        · have hsh := (bv64_shift_add (ρ₁.base r₁) (ρ₂.base r₁) (BitVec.ofNat 64 o₁)).symm
+          exact ⟨⟨hr, Or.inr hsh⟩, hb⟩
+      · cases hjoin
+    | ptr _ _ | optPtr _ _ | wrapLimit _ => cases hjoin
   | optPtrOff r₁ =>
     have ht : t = i64 := valRel_bits64_of_nonScal rfl ha
     subst ht
@@ -973,6 +1171,16 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
         rcases hb with ⟨hr, ⟨rfl, rfl⟩ | ⟨off, _, rfl, rfl⟩⟩
         · exact ⟨ha, ⟨hr, Or.inl rfl⟩⟩
         · have hsh := (bv64_shift_add (ρ₁.base r₁) (ρ₂.base r₁) (BitVec.ofNat 64 off)).symm
+          exact ⟨ha, ⟨hr, Or.inr hsh⟩⟩
+      · cases hjoin
+    | optHdr r₂ o₂ =>
+      dsimp only [RKind.join] at hjoin
+      split at hjoin
+      · next hr =>
+        simp only [beq_iff_eq] at hr; subst hr; cases hjoin
+        rcases hb with ⟨hr, ⟨rfl, rfl⟩ | ⟨_, rfl, rfl⟩⟩
+        · exact ⟨ha, ⟨hr, Or.inl rfl⟩⟩
+        · have hsh := (bv64_shift_add (ρ₁.base r₁) (ρ₂.base r₁) (BitVec.ofNat 64 o₂)).symm
           exact ⟨ha, ⟨hr, Or.inr hsh⟩⟩
       · cases hjoin
     | ptr r₂ _ =>
@@ -1005,7 +1213,7 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
       split at hjoin
       · next hr => simp only [beq_iff_eq] at hr; subst hr; cases hjoin; exact ⟨ha, hb⟩
       · cases hjoin
-    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optPtrOff _ => cases hjoin
+    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ => cases hjoin
 
 end
 

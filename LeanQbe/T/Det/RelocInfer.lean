@@ -40,6 +40,9 @@ def widenJoinRKind (a b : RKind) : RKind :=
           else .ptr r (.bnd lo' sl')
       | .hdr r _ _ _, .hdr _ _ _ _, .hdr _ lo' hi' st' =>
           if lo' == hi' then .hdr r lo' hi' st' else .ptr r (.bnd 0 relocSlack)
+      | .scal (.range lo₁ hi₁ _), .scal (.range _ _ _), .scal (.range lo' hi' _) =>
+          if (hi' > hi₁ && hi₁ > lo₁) || (lo' < lo₁ && hi₁ > lo₁) then .scal .any
+          else k
       | _, _, k => k
   | none =>
       match ptrRegion? a, ptrRegion? b with
@@ -113,11 +116,19 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (cur : BlockHints) {rs : L
         | none => bs.map fun _ => .scal .any
       inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
   | .jnz c t e =>
-      let (envT, envF) := match argInfo nv env .bool c with
-        | some ci => (applyBranchRefs env ci.trueRefs, applyBranchRefs env ci.falseRefs)
-        | none => (env, env)
-      let (hid1, acc1) := inferFlatPass cfg sigs cur ls nv envT reach hid acc t
-      inferFlatPass cfg sigs cur ls nv envF reach hid1 acc1 e
+      match argInfo nv env .bool c with
+      | some ci =>
+          let envT := applyBranchRefs env ci.trueRefs
+          let envF := applyBranchRefs env ci.falseRefs
+          match ci.knownBool with
+          | some true => inferFlatPass cfg sigs cur ls nv envT reach hid acc t
+          | some false => inferFlatPass cfg sigs cur ls nv envF reach hid acc e
+          | none =>
+              let (hid1, acc1) := inferFlatPass cfg sigs cur ls nv envT reach hid acc t
+              inferFlatPass cfg sigs cur ls nv envF reach hid1 acc1 e
+      | none =>
+          let (hid1, acc1) := inferFlatPass cfg sigs cur ls nv env reach hid acc t
+          inferFlatPass cfg sigs cur ls nv env reach hid1 acc1 e
   | .jump j args =>
       let acc' :=
         if !reach then acc

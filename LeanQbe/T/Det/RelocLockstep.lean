@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocOpLemmas
+public import LeanQbe.T.Det.RelocExtend
 public import LeanQbe.T.Det.FlatInterpDet
 
 /-!
@@ -230,9 +231,43 @@ untrusted `BlockHints`. -/
     sigs f = some sig →
     ∃ hints, body.relocCheck cfg sigs hints sig = true
 
-theorem Module.relocCheck_calleeChecked {cfg : RelocCfg} {tbl : SigTable}
-    {hintsOf : Sym → BlockHints} {M : Module}
-    (h : M.relocCheck cfg tbl hintsOf = true) :
+/-- Check that every function in a shard `fns` passes `Fn.relocCheckTbl` under `cfg`, `tbl`, and
+`hintsOf`. -/
+@[expose] def fnsRelocChecked (cfg : RelocCfg) (tbl : SigTable)
+    (hintsOf : Sym → BlockHints) (fns : List Fn) : Bool :=
+  fns.all fun fn => fn.relocCheckTbl cfg tbl (hintsOf fn.name)
+
+theorem fnsRelocChecked_append {cfg : RelocCfg} {tbl : SigTable}
+    {hintsOf : Sym → BlockHints} {xs ys : List Fn}
+    (hx : fnsRelocChecked cfg tbl hintsOf xs = true)
+    (hy : fnsRelocChecked cfg tbl hintsOf ys = true) :
+    fnsRelocChecked cfg tbl hintsOf (xs ++ ys) = true := by
+  simp only [fnsRelocChecked] at hx hy ⊢
+  rw [List.all_append, hx, hy]; rfl
+
+theorem fnsRelocChecked_take_drop {cfg : RelocCfg} {tbl : SigTable}
+    {hintsOf : Sym → BlockHints} (n : Nat) {xs : List Fn}
+    (h1 : fnsRelocChecked cfg tbl hintsOf (xs.take n) = true)
+    (h2 : fnsRelocChecked cfg tbl hintsOf (xs.drop n) = true) :
+    fnsRelocChecked cfg tbl hintsOf xs = true := by
+  rw [← List.take_append_drop n xs]
+  exact fnsRelocChecked_append h1 h2
+
+theorem fnsRelocChecked_drop_split {cfg : RelocCfg} {tbl : SigTable}
+    {hintsOf : Sym → BlockHints} (k n : Nat) {xs : List Fn}
+    (h1 : fnsRelocChecked cfg tbl hintsOf ((xs.drop k).take n) = true)
+    (h2 : fnsRelocChecked cfg tbl hintsOf (xs.drop (k + n)) = true) :
+    fnsRelocChecked cfg tbl hintsOf (xs.drop k) = true := by
+  refine fnsRelocChecked_take_drop n h1 ?_
+  rw [List.drop_drop]
+  exact h2
+
+/-- Compose sharded per-subsystem `fnsRelocChecked` certificates into a single module-wide
+`CalleeRelocChecked` without re-running `t_kernel_rfl`. -/
+theorem CalleeRelocChecked.of_fnSubsets {cfg : RelocCfg} {tbl : SigTable} {M : Module}
+    {subsets : List (List Fn)}
+    (hcov : ∀ fn ∈ M.fns, (tbl.lookup fn.name).isSome = true → ∃ s ∈ subsets, fn ∈ s)
+    (hchk : ∀ s ∈ subsets, ∃ hintsOf, fnsRelocChecked cfg tbl hintsOf s = true) :
     CalleeRelocChecked cfg tbl.lookup M := by
   intro f as bs body sig hlook hsig
   dsimp only [lookupFn] at hlook
@@ -244,7 +279,7 @@ theorem Module.relocCheck_calleeChecked {cfg : RelocCfg} {tbl : SigTable}
     have hmem : fn ∈ M.fns := List.mem_of_find?_eq_some hfind
     have hpred := List.find?_some hfind
     simp only [Bool.and_eq_true, beq_iff_eq, Ty.listBeq_iff_eq] at hpred
-    rcases hpred with ⟨⟨hname, has⟩, hrs⟩
+    rcases hpred with ⟨⟨hname, _⟩, _⟩
     cases h1 : listTyDecEq fn.as as with
     | isFalse _ => rw [h1] at hlook; cases hlook
     | isTrue heq1 =>
@@ -252,11 +287,30 @@ theorem Module.relocCheck_calleeChecked {cfg : RelocCfg} {tbl : SigTable}
       | isFalse _ => rw [h1, h2] at hlook; cases hlook
       | isTrue heq2 =>
         rw [h1, h2] at hlook; cases hlook
-        have hall := List.all_eq_true.mp h fn hmem
+        have hsome : (tbl.lookup fn.name).isSome = true := by rw [hname, hsig]; rfl
+        obtain ⟨s, hs_mem, hfn_s⟩ := hcov fn hmem hsome
+        obtain ⟨hintsOf, hshard⟩ := hchk s hs_mem
+        have hall := List.all_eq_true.mp hshard fn hfn_s
         dsimp only [Fn.relocCheckTbl, Fn.relocCheck] at hall
         rw [hname, hsig] at hall
         subst heq1; subst heq2
         exact ⟨hintsOf f, hall⟩
+
+/-- Lift any `CalleeRelocChecked` certificate across appended regions (`⟨cfg.regions ++ extra⟩`). -/
+theorem CalleeRelocChecked.extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
+    {sigs : SigLookup} {M : Module} (h : CalleeRelocChecked cfg sigs M) :
+    CalleeRelocChecked ⟨cfg.regions ++ extra⟩ sigs M := by
+  intro f as bs body sig hlook hsig
+  obtain ⟨hints, hchk⟩ := h f as bs body sig hlook hsig
+  exact ⟨hints, Func.relocCheck_extendRegions hchk⟩
+
+theorem Module.relocCheck_calleeChecked {cfg : RelocCfg} {tbl : SigTable}
+    {hintsOf : Sym → BlockHints} {M : Module}
+    (h : M.relocCheck cfg tbl hintsOf = true) :
+    CalleeRelocChecked cfg tbl.lookup M :=
+  CalleeRelocChecked.of_fnSubsets (subsets := [M.fns])
+    (fun fn hmem _ => ⟨M.fns, List.mem_cons_self, hmem⟩)
+    (fun s hs => by simp only [List.mem_singleton] at hs; subst hs; exact ⟨hintsOf, h⟩)
 
 /-- Core same-fuel lock-step simulation for `relocCheckFlatAux` across any `GoodPair`.
 By induction on `fuel`, handles arbitrary loops (`.group`/`.jump`) and recursive `.call`s in one
@@ -327,7 +381,7 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
                   | none => rw [hld] at hchk; cases hchk
                   | some p =>
                     rcases p with ⟨resK, refK?⟩
-                    rw [hld] at hchk; dsimp only at hchk
+                    rw [hld] at hchk
                     have ha_rel := (argInfo_sound henv hai ha1 ha2).1
                     obtain ⟨hv_rel, href⟩ := load_reloc_sound hg hm hld ha_rel hl1 hl2
                     have henv1 := henv.refineAddrRef ha1 ha2 href
@@ -368,7 +422,7 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
                         cases hst : checkStoreAddr cfg _ vi.kind ai.kind with
                         | none => rw [hst] at hchk; cases hchk
                         | some refK? =>
-                          rw [hst] at hchk; dsimp only at hchk
+                          rw [hst] at hchk
                           have hv_rel := (argInfo_sound henv hvi hv1 hv2).1
                           have ha_rel := (argInfo_sound henv hai ha1 ha2).1
                           obtain ⟨hm', href⟩ :=
@@ -439,27 +493,47 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
               rw [hci] at hchk; dsimp only at hchk
               split at hchk
               · next hsc =>
-                cases ht : relocCheckFlatAux cfg sigs hints retKinds ls_chk nv
-                    (applyBranchRefs env ci.trueRefs) hid t with
-                | none => rw [ht] at hchk; cases hchk
-                | some hid1 =>
-                  rw [ht] at hchk
-                  obtain ⟨hcv, _, hcb⟩ := argInfo_sound henv hci hc1 hc2
-                  have hb_eq : b₁ = b₂ := by
-                    cases hk : ci.kind <;> rw [hk] at hsc hcv <;> simp [RKind.isScal] at hsc
-                    exact hcv.1
-                  subst hb_eq
-                  obtain ⟨ht_refs, hf_refs⟩ := hcb rfl
-                  simp only [cast_eq] at ht_refs hf_refs
+                obtain ⟨hcv, _, hcb⟩ := argInfo_sound henv hci hc1 hc2
+                have hb_eq : b₁ = b₂ := by
+                  cases hk : ci.kind <;> rw [hk] at hsc hcv <;> simp [RKind.isScal] at hsc
+                  exact hcv.1
+                subst hb_eq
+                obtain ⟨ht_refs, hf_refs, hkb⟩ := hcb rfl
+                simp only [cast_eq] at ht_refs hf_refs hkb
+                cases hkn : ci.knownBool with
+                | some b =>
+                  rw [hkn] at hchk
+                  have hb_val : b₁ = b := hkb b hkn
+                  subst hb_val
                   cases b₁ with
                   | true =>
-                    dsimp only at h1 hne2 ⊢
-                    exact relocCheckFlatAux_lockstep hcal hg fuel hfr
-                      (henv.refineBranchRefs (ht_refs rfl)) hm ht h1 hne2
+                    dsimp only at hchk h1 hne2 ⊢
+                    split at hchk
+                    · exact relocCheckFlatAux_lockstep hcal hg fuel hfr
+                        (henv.refineBranchRefs (ht_refs rfl)) hm hchk h1 hne2
+                    · cases hchk
                   | false =>
-                    dsimp only at h1 hne2 ⊢
-                    exact relocCheckFlatAux_lockstep hcal hg fuel hfr
-                      (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hne2
+                    dsimp only at hchk h1 hne2 ⊢
+                    split at hchk
+                    · exact relocCheckFlatAux_lockstep hcal hg fuel hfr
+                        (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hne2
+                    · cases hchk
+                | none =>
+                  rw [hkn] at hchk; dsimp only at hchk
+                  cases ht : relocCheckFlatAux cfg sigs hints retKinds ls_chk nv
+                      (applyBranchRefs env ci.trueRefs) hid t with
+                  | none => rw [ht] at hchk; cases hchk
+                  | some hid1 =>
+                    rw [ht] at hchk
+                    cases b₁ with
+                    | true =>
+                      dsimp only at h1 hne2 ⊢
+                      exact relocCheckFlatAux_lockstep hcal hg fuel hfr
+                        (henv.refineBranchRefs (ht_refs rfl)) hm ht h1 hne2
+                    | false =>
+                      dsimp only at h1 hne2 ⊢
+                      exact relocCheckFlatAux_lockstep hcal hg fuel hfr
+                        (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hne2
               · cases hchk
       | jump j args =>
         dsimp only [interpFlat] at h1 hne2 ⊢
@@ -663,12 +737,13 @@ theorem Fn.detOutcome_reloc_any_valid {cfg : RelocCfg} {M : Module} {fn : Fn} {s
       detOutcome M fn args₂ m₂ = (r₂, m₂') ∧
       TupValRel cfg ρ₁ ρ₂ sig.retKinds fn.rs r₁ r₂ ∧
       MemRel cfg ρ₁ ρ₂ m₁' m₂' := by
-  obtain ⟨ρm, hVm, hsz_m1, _, _, hG1, hG2⟩ := GoodPair.exists_mid hV₁ hV₂ hsz hfit
+  obtain ⟨ρm, hVm, hTotm, hsz_m1, _, _, hG1, hG2⟩ :=
+    GoodPair.exists_mid_totalFit hV₁ hV₂ hsz hfit
   have hsz_1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r := fun r hr => (hsz_m1 r hr).symm
   let args_m := relocTup ρ₁ ρm sig.argKinds fn.as args₁
   let m_m := relocMem cfg ρ₁ ρm m₁
   have hargs_1m : TupValRel cfg ρ₁ ρm sig.argKinds fn.as args₁ args_m :=
-    relocTup_rel hV₁ htr_arg hargs
+    relocTup_rel hV₁ hTotm hsz_1m htr_arg hargs
   have hm_1m : MemRel cfg ρ₁ ρm m₁ m_m :=
     relocMem_rel hV₁ hVm hsz_1m hfrs hm
   have hargs_m2 : TupValRel cfg ρm ρ₂ sig.argKinds fn.as args_m args₂ :=

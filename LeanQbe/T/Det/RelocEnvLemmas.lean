@@ -49,6 +49,12 @@ def BranchRefHolds (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (nv : Nat)
         lookupLvl vs₂ nv i64 lvl = some v₂ →
         ValRel cfg ρ₁ ρ₂ (.optPtr r bnd) i64 v₁ v₂ →
         ValRel cfg ρ₁ ρ₂ (.ptr r (.bnd 0 (if bnd then 0 else relocSlack))) i64 v₁ v₂
+  | .hdrNonNull lvl r off =>
+      lvl < nv ∧ ∀ (v₁ v₂ : BitVec 64),
+        lookupLvl vs₁ nv i64 lvl = some v₁ →
+        lookupLvl vs₂ nv i64 lvl = some v₂ →
+        ValRel cfg ρ₁ ρ₂ (.optHdr r off) i64 v₁ v₂ →
+        ValRel cfg ρ₁ ρ₂ (.hdr r off off 0) i64 v₁ v₂
   | .ptrStrictInReg lvl r =>
       lvl < nv ∧ ∀ (v₁ v₂ : BitVec 64),
         lookupLvl vs₁ nv i64 lvl = some v₁ →
@@ -76,7 +82,8 @@ structure RelocEnvRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (nv : Nat)
         (cast (congrArg Val h) v₁ = true →
           ∀ ref ∈ vi.trueRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
         (cast (congrArg Val h) v₁ = false →
-          ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref))
+          ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+        (∀ kb, vi.knownBool = some kb → cast (congrArg Val h) v₁ = kb))
 
 end
 
@@ -161,6 +168,11 @@ theorem BranchRefHolds.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat
     refine ⟨by omega, fun v₁ v₂ h1 h2 hr => ?_⟩
     rw [lookupLvl_cons_lt hlt] at h1 h2
     exact h.2 v₁ v₂ h1 h2 hr
+  | hdrNonNull lvl r off =>
+    have hlt := h.1
+    refine ⟨by omega, fun v₁ v₂ h1 h2 hr => ?_⟩
+    rw [lookupLvl_cons_lt hlt] at h1 h2
+    exact h.2 v₁ v₂ h1 h2 hr
   | ptrStrictInReg lvl r =>
     have hlt := h.1
     refine ⟨by omega, fun v₁ v₂ h1 h2 hr => ?_⟩
@@ -180,7 +192,8 @@ theorem RelocEnvRel.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {
       (cast (congrArg Val h) v₁ = true →
         ∀ ref ∈ vi.trueRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
       (cast (congrArg Val h) v₁ = false →
-        ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref)) :
+        ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (∀ kb, vi.knownBool = some kb → cast (congrArg Val h) v₁ = kb)) :
     RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (env.insert nv vi) (⟨t, v₁⟩ :: vs₁) (⟨t, v₂⟩ :: vs₂) where
   len₁ := by simp [henv.len₁]
   len₂ := by simp [henv.len₂]
@@ -194,7 +207,8 @@ theorem RelocEnvRel.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {
       rw [h0]
       refine ⟨t, v₁, v₂, rfl, rfl, hval, fun hb => ?_⟩
       exact ⟨fun ht ref hr => (hrefs hb).1 ht ref hr |>.push,
-        fun hf ref hr => (hrefs hb).2 hf ref hr |>.push⟩
+        fun hf ref hr => (hrefs hb).2.1 hf ref hr |>.push,
+        (hrefs hb).2.2⟩
     · simp only [heq, ↓reduceIte] at hfind
       have hlt : lvl < nv := by omega
       obtain ⟨t', x₁, x₂, hg1, hg2, hvr, hbr⟩ := henv.entry lvl hlt vi' hfind
@@ -202,13 +216,15 @@ theorem RelocEnvRel.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {
       rw [hidx]
       refine ⟨t', x₁, x₂, hg1, hg2, hvr, fun hb => ?_⟩
       exact ⟨fun ht ref hr => (hbr hb).1 ht ref hr |>.push,
-        fun hf ref hr => (hbr hb).2 hf ref hr |>.push⟩
+        fun hf ref hr => (hbr hb).2.1 hf ref hr |>.push,
+        (hbr hb).2.2⟩
 
 theorem RelocEnvRel.push_ofKind {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
     {t : Ty} {v₁ v₂ : Val t} {k : RKind} (hval : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
     RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (env.insert nv (.ofKind k)) (⟨t, v₁⟩ :: vs₁) (⟨t, v₂⟩ :: vs₂) :=
-  henv.push hval (fun _ => ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩)
+  henv.push hval (fun _ => ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h),
+    (fun _ h => by cases h)⟩)
 
 theorem RelocEnvRel.pushRKinds {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} :
     ∀ {ts : List Ty} {ks : List RKind} {nv : Nat} {env : Trie VarInfo}
@@ -247,6 +263,79 @@ theorem RelocEnvRel.pushVarInfos_ofKind {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
       have hlen : nv + 1 + ts.length = nv + (ts.length + 1) := by omega
       simpa [insertVarInfos, pushTup, List.length_cons, hlen] using hrec
 
+theorem evalArg_some_of_argInfo {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
+    {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
+    {t : Ty} {a : Arg K t} {vi : VarInfo} (hai : argInfo nv env t a = some vi)
+    {v₁ : Val t} (he₁ : evalArg vs₁ a = some v₁) :
+    ∃ v₂, evalArg vs₂ a = some v₂ := by
+  cases a with
+  | imm c => exact ⟨c, rfl⟩
+  | var idx =>
+    dsimp only [argInfo] at hai
+    by_cases hlt : (idx : Nat) < nv
+    · simp only [hlt, ↓reduceIte] at hai
+      have hidx_lt : ∀ (i : Nat), i < nv → nv - 1 - i < nv ∧ nv - 1 - (nv - 1 - i) = i :=
+        fun _ hi => ⟨by omega, by omega⟩
+      obtain ⟨hlvl, hidx_eq⟩ := hidx_lt idx hlt
+      obtain ⟨t', x₁, x₂, hg1, hg2, _, _⟩ := henv.entry (nv - 1 - idx) hlvl vi hai
+      rw [hidx_eq] at hg1 hg2
+      obtain ⟨ht1, _⟩ := lookupV_some_of_listGet? hg1 he₁
+      subst ht1
+      exact ⟨x₂, lookupV_of_listGet? hg2⟩
+    · simp only [hlt, ↓reduceIte] at hai; cases hai
+
+theorem evalArgs_some_of_checkArgSubtypes {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+    {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
+    (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) :
+    ∀ {ts : List Ty} {args : Tup (Arg K) ts} {ks : List RKind} {v₁ : Tup Val ts},
+      checkArgSubtypes cfg nv env args ks = true →
+      evalArgs vs₁ args = some v₁ →
+      ∃ v₂, evalArgs vs₂ args = some v₂
+  | [], (), [], (), _, _ => ⟨(), rfl⟩
+  | [], (), _ :: _, (), hchk, _ => by cases hchk
+  | _ :: _, (_, _), [], (_, _), hchk, _ => by cases hchk
+  | t :: _, (a, as), k :: ks, (x₁, xs₁), hchk, he₁ => by
+      dsimp only [checkArgSubtypes] at hchk
+      cases hai : argInfo nv env t a with
+      | none => rw [hai] at hchk; cases hchk
+      | some vi =>
+        rw [hai] at hchk; simp only [Bool.and_eq_true] at hchk
+        dsimp only [evalArgs] at he₁ ⊢
+        cases ha1 : evalArg vs₁ a with
+        | none => rw [ha1] at he₁; cases he₁
+        | some a₁ =>
+          cases has1 : evalArgs vs₁ as with
+          | none => rw [ha1, has1] at he₁; cases he₁
+          | some as₁ =>
+            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+            obtain ⟨as₂, has2⟩ := evalArgs_some_of_checkArgSubtypes henv hchk.2 has1
+            exact ⟨(a₂, as₂), by rw [ha2, has2]; rfl⟩
+
+theorem evalArgs_some_of_checkAllScalArgs {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+    {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
+    (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) :
+    ∀ {ts : List Ty} {args : Tup (Arg K) ts} {v₁ : Tup Val ts},
+      checkAllScalArgs nv env args = true →
+      evalArgs vs₁ args = some v₁ →
+      ∃ v₂, evalArgs vs₂ args = some v₂
+  | [], (), (), _, _ => ⟨(), rfl⟩
+  | t :: _, (a, as), (x₁, xs₁), hchk, he₁ => by
+      dsimp only [checkAllScalArgs] at hchk
+      cases hai : argInfo nv env t a with
+      | none => rw [hai] at hchk; cases hchk
+      | some vi =>
+        rw [hai] at hchk; simp only [Bool.and_eq_true] at hchk
+        dsimp only [evalArgs] at he₁ ⊢
+        cases ha1 : evalArg vs₁ a with
+        | none => rw [ha1] at he₁; cases he₁
+        | some a₁ =>
+          cases has1 : evalArgs vs₁ as with
+          | none => rw [ha1, has1] at he₁; cases he₁
+          | some as₁ =>
+            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+            obtain ⟨as₂, has2⟩ := evalArgs_some_of_checkAllScalArgs henv hchk.2 has1
+            exact ⟨(a₂, as₂), by rw [ha2, has2]; rfl⟩
+
 theorem argInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
     {t : Ty} {a : Arg K t} {vi : VarInfo} (hai : argInfo nv env t a = some vi)
@@ -258,7 +347,8 @@ theorem argInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env
         (cast (congrArg Val h) v₁ = true →
           ∀ ref ∈ vi.trueRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
         (cast (congrArg Val h) v₁ = false →
-          ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref)) := by
+          ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+        (∀ kb, vi.knownBool = some kb → cast (congrArg Val h) v₁ = kb)) := by
   cases a with
   | var idx =>
     dsimp only [argInfo] at hai
@@ -291,7 +381,8 @@ theorem argInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env
     | bool =>
       dsimp only [argInfo] at hai; cases hai
       exact ⟨⟨rfl, trivial⟩, (fun _ h => by cases h),
-        (fun _ => ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩)⟩
+        (fun _ => ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h),
+          (fun _ h => by cases h; rfl)⟩)⟩
     | float _ | pair _ _ =>
       dsimp only [argInfo] at hai; cases hai
       exact ⟨⟨rfl, trivial⟩, (fun _ h => by cases h), (fun h => by cases h)⟩
@@ -414,8 +505,8 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
             · exact hdvd
           | bool | float _ | pair _ _ => trivial
         · exact hv
-      | regCap _ _ => exact hv
-    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optPtrOff _ | wrapLimit _ => exact hv
+      | regCap _ _ | totalCap _ | invTotalCap => exact hv
+    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
   | scalGe lvl lo =>
     dsimp only [BranchRef.lvl] at hl1 hl2
     cases k with
@@ -430,6 +521,17 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
             have hlo := href.2 64 v₁ v₂ hl1 hl2
             rcases hv.2 with ⟨hr, hlo', hhi'⟩
             exact ⟨hr, Nat.max_le.mpr ⟨hlo', hlo⟩, hhi'⟩
+          · unfold ScalRel; split <;> simp_all
+        | bool | float _ | pair _ _ => trivial
+      | totalCap lo' =>
+        refine ⟨hv.1, ?_⟩
+        cases t with
+        | bits n =>
+          by_cases hn : n = 64
+          · subst hn
+            have hlo := href.2 64 v₁ v₂ hl1 hl2
+            rcases hv.2 with ⟨hlo', hhi', hf1, hf2⟩
+            exact ⟨Nat.max_le.mpr ⟨hlo', hlo⟩, hhi', hf1, hf2⟩
           · unfold ScalRel; split <;> simp_all
         | bool | float _ | pair _ _ => trivial
       | range lo' hi st =>
@@ -453,8 +555,8 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
               · exact Nat.one_dvd _
           | bool | float _ | pair _ _ => trivial
         · exact hv
-      | any => exact hv
-    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optPtrOff _ | wrapLimit _ => exact hv
+      | any | invTotalCap => exact hv
+    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
   | ptrNonNull lvl r bnd =>
     dsimp only [BranchRef.lvl] at hl1 hl2
     cases k with
@@ -467,7 +569,20 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
         have ht := valRel_bits64_of_nonScal rfl hv; subst ht
         exact href.2 v₁ v₂ hl1 hl2 hv
       · exact hv
-    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _ => exact hv
+    | scal _ | ptr _ _ | hdr _ _ _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
+  | hdrNonNull lvl r off =>
+    dsimp only [BranchRef.lvl] at hl1 hl2
+    cases k with
+    | optHdr r' off' =>
+      dsimp only [refineKind]
+      split
+      · next hcond =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+        rcases hcond with ⟨rfl, rfl⟩
+        have ht := valRel_bits64_of_nonScal rfl hv; subst ht
+        exact href.2 v₁ v₂ hl1 hl2 hv
+      · exact hv
+    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optPtrOff _ | wrapLimit _ => exact hv
   | ptrStrictInReg lvl r =>
     dsimp only [BranchRef.lvl] at hl1 hl2
     cases k with
@@ -479,7 +594,7 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
         have ht := valRel_bits64_of_nonScal rfl hv; subst ht
         exact href.2 v₁ v₂ hl1 hl2 ⟨b, hv⟩
       · exact hv
-    | scal _ | hdr _ _ _ _ | optPtr _ _ | optPtrOff _ | wrapLimit _ => exact hv
+    | scal _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
   | ptrGeLo lvl r lo =>
     dsimp only [BranchRef.lvl] at hl1 hl2
     cases k with
@@ -494,7 +609,7 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
           exact href.2 v₁ v₂ hl1 hl2 lo' sl hv
         · exact hv
       | unbnd | strictInReg => exact hv
-    | scal _ | hdr _ _ _ _ | optPtr _ _ | optPtrOff _ | wrapLimit _ => exact hv
+    | scal _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
 
 theorem RelocEnvRel.refineBranchRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}

@@ -50,6 +50,8 @@ inductive CellKind where
   | scal
   /-- Non-null 8-byte pointer into region `r`; when `bnd = true`, offset is in `[0, size r]`. -/
   | ptr (r : RegionId) (bnd : Bool := false)
+  /-- Non-null 8-byte bounded pointer into region `r` with explicit slack `sl ≤ relocSlack`. -/
+  | ptrSlack (r : RegionId) (sl : Nat)
   /-- Nullable 8-byte pointer into region `r` (`0` or bounded pointer into `r`). -/
   | optPtr (r : RegionId) (bnd : Bool := false)
   deriving DecidableEq, Repr, Inhabited
@@ -120,6 +122,11 @@ inductive ScalInfo where
   | range (lo hi step : Nat)
   /-- Unsigned `i64` value in `[lo, ρ.size r]`. -/
   | regCap (r : RegionId) (lo : Nat := 0)
+  /-- Unsigned `i64` capacity in `[lo, totalRegionSize cfg ρ]` fitting safely in both placements
+  (for multi-region entry wrap guards such as `work_cap > ~0 - work_ptr`). -/
+  | totalCap (lo : Nat := 0)
+  /-- Unsigned `i64` complement `~0 - x` of a `totalCap` value (for `work_base > ~0 - avail`). -/
+  | invTotalCap
   deriving DecidableEq, Repr, Inhabited
 
 /-- Boundedness level for a pointer into region `r`. -/
@@ -141,6 +148,8 @@ inductive RKind where
   | hdr (r : RegionId) (lo hi step : Nat)
   /-- Nullable pointer into region `r`: `0` or bounded pointer (`inReg` if `bnd`, else `slack`). -/
   | optPtr (r : RegionId) (bnd : Bool := false)
+  /-- Nullable exact-offset header pointer into region `r`: `0` or `base r + off`. -/
+  | optHdr (r : RegionId) (off : Nat)
   /-- Ext-1 shifted nullable pointer (`P? r ± S`): `(v₁ = v₂) ∨ (v₂ = v₁ + δ r)`. -/
   | optPtrOff (r : RegionId)
   /-- Canonical wrap-guard limit `BitVec.allOnes 64 - base r`. -/
@@ -152,6 +161,7 @@ def RKind.ofCellKind : CellKind → RKind
   | .scal => .scal .any
   | .ptr r false => .ptr r .unbnd
   | .ptr r true => .ptr r (.bnd 0 0)
+  | .ptrSlack r sl => .ptr r (.bnd 0 sl)
   | .optPtr r bnd => .optPtr r bnd
 
 /-- Decidable subtyping on `ScalInfo`. -/
@@ -162,6 +172,8 @@ def ScalInfo.le : ScalInfo → ScalInfo → Bool
       (s₂ == 1 || (s₂ == 0 && lo₁ == lo₂ && (s₁ == 0 || lo₁ == hi₁)) ||
         (s₂ > 0 && s₁ % s₂ == 0 && (lo₁ - lo₂) % s₂ == 0))
   | .regCap r₁ lo₁, .regCap r₂ lo₂ => r₁ == r₂ && lo₂ ≤ lo₁
+  | .totalCap lo₁, .totalCap lo₂ => lo₂ ≤ lo₁
+  | .invTotalCap, .invTotalCap => true
   | _, _ => false
 
 /-- Decidable subtyping on `PtrBnd`. -/
@@ -185,6 +197,7 @@ def RKind.le (cfg : RelocCfg) (t : Ty) : RKind → RKind → Bool
       r₁ == r₂ && lo₂ ≤ lo₁ && hi₁ ≤ sl₂ && sl₂ ≤ relocSlack
   | .hdr r₁ _ _ _, .optPtr r₂ false => r₁ == r₂
   | .hdr r₁ _ hi₁ _, .optPtr r₂ true => r₁ == r₂ && hi₁ == 0
+  | .hdr r₁ lo₁ hi₁ _, .optHdr r₂ off => r₁ == r₂ && lo₁ == off && hi₁ == off
   | .hdr r₁ _ _ _, .optPtrOff r₂ => r₁ == r₂
   | .ptr r₁ (.bnd _ sl₁), .optPtr r₂ false => r₁ == r₂ && sl₁ ≤ relocSlack
   | .ptr r₁ (.bnd _ sl₁), .optPtr r₂ true => r₁ == r₂ && sl₁ == 0
@@ -192,8 +205,13 @@ def RKind.le (cfg : RelocCfg) (t : Ty) : RKind → RKind → Bool
   | .ptr r₁ _, .optPtrOff r₂ => r₁ == r₂
   | .optPtr r₁ b₁, .optPtr r₂ b₂ => r₁ == r₂ && (b₁ || !b₂)
   | .optPtr r₁ _, .optPtrOff r₂ => r₁ == r₂
+  | .optHdr r₁ o₁, .optHdr r₂ o₂ => r₁ == r₂ && o₁ == o₂
+  | .optHdr r₁ _, .optPtr r₂ false => r₁ == r₂
+  | .optHdr r₁ o₁, .optPtr r₂ true => r₁ == r₂ && o₁ == 0
+  | .optHdr r₁ _, .optPtrOff r₂ => r₁ == r₂
   | .optPtrOff r₁, .optPtrOff r₂ => r₁ == r₂
   | .scal (.range 0 0 _), .optPtr r₂ _ => t == i64 && r₂ < cfg.numRegions
+  | .scal (.range 0 0 _), .optHdr r₂ _ => t == i64 && r₂ < cfg.numRegions
   | .scal _, .optPtrOff r₂ => t == i64 && r₂ < cfg.numRegions
   | .wrapLimit r₁, .wrapLimit r₂ => r₁ == r₂
   | _, _ => false
@@ -207,6 +225,8 @@ def ScalInfo.join : ScalInfo → ScalInfo → ScalInfo
       let s := Nat.gcd (Nat.gcd s₁ s₂) diff
       .range lo hi s
   | .regCap r₁ lo₁, .regCap r₂ lo₂ => if r₁ == r₂ then .regCap r₁ (min lo₁ lo₂) else .any
+  | .totalCap lo₁, .totalCap lo₂ => .totalCap (min lo₁ lo₂)
+  | .invTotalCap, .invTotalCap => .invTotalCap
   | _, _ => .any
 
 /-- Sound upper bound (join) on `PtrBnd`. -/
@@ -253,9 +273,19 @@ def RKind.join : RKind → RKind → Option RKind
       if r₁ == r₂ then some (.optPtr r₁ (b₁ && (hi₂ == 0))) else none
   | .hdr r₁ _ hi₁ _, .optPtr r₂ b₂ =>
       if r₁ == r₂ then some (.optPtr r₁ (b₂ && (hi₁ == 0))) else none
+  | .optHdr r₁ o₁, .optHdr r₂ o₂ =>
+      if r₁ == r₂ && o₁ == o₂ then some (.optHdr r₁ o₁) else none
+  | .optHdr r₁ o₁, .scal (.range 0 0 _) => some (.optHdr r₁ o₁)
+  | .scal (.range 0 0 _), .optHdr r₂ o₂ => some (.optHdr r₂ o₂)
+  | .optHdr r₁ o₁, .hdr r₂ lo₂ hi₂ _ =>
+      if r₁ == r₂ && lo₂ == o₁ && hi₂ == o₁ then some (.optHdr r₁ o₁) else none
+  | .hdr r₁ lo₁ hi₁ _, .optHdr r₂ o₂ =>
+      if r₁ == r₂ && lo₁ == o₂ && hi₁ == o₂ then some (.optHdr r₂ o₂) else none
   | .optPtrOff r₁, .optPtrOff r₂ => if r₁ == r₂ then some (.optPtrOff r₁) else none
   | .optPtrOff r₁, .optPtr r₂ _ => if r₁ == r₂ then some (.optPtrOff r₁) else none
   | .optPtr r₁ _, .optPtrOff r₂ => if r₁ == r₂ then some (.optPtrOff r₁) else none
+  | .optPtrOff r₁, .optHdr r₂ _ => if r₁ == r₂ then some (.optPtrOff r₁) else none
+  | .optHdr r₁ _, .optPtrOff r₂ => if r₁ == r₂ then some (.optPtrOff r₁) else none
   | .optPtrOff r₁, .ptr r₂ _ => if r₁ == r₂ then some (.optPtrOff r₁) else none
   | .ptr r₁ _, .optPtrOff r₂ => if r₁ == r₂ then some (.optPtrOff r₁) else none
   | .optPtrOff r₁, .hdr r₂ _ _ _ => if r₁ == r₂ then some (.optPtrOff r₁) else none
@@ -310,6 +340,17 @@ structure ValidPlacement (cfg : RelocCfg) (ρ : Placement) : Prop where
   disjoint : ∀ r₁ < cfg.numRegions, ∀ r₂ < cfg.numRegions, r₁ ≠ r₂ →
     ∀ p, inRegion ρ r₁ p → ¬ inRegion ρ r₂ p
 
+/-- Strong wrap-guard headroom: every region base plus `totalRegionSize + relocSlack` fits in
+`u64` (used for multi-region entry buffers such as `work_cap = ρ.size 1 + ρ.size 2`). -/
+def TotalFit (cfg : RelocCfg) (ρ : Placement) : Prop :=
+  ∀ r < cfg.numRegions, (ρ.base r).toNat + totalRegionSize cfg ρ + relocSlack < 2 ^ 64
+
+/-- Two valid placements of equal region sizes (no `GoodPair` disjointness / shift-coherence). -/
+structure ValidPair (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) : Prop where
+  valid₁ : ValidPlacement cfg ρ₁
+  valid₂ : ValidPlacement cfg ρ₂
+  sameSize : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r
+
 /-- Good pair of valid placements supporting two-sided lock-step relocation:
 `shift_coh₁`/`shift_coh₂` disambiguate mapped accesses across regions, and `null_disj` makes
 Ext-1 (`optPtr ± S`) dereferencing unconditionally sound. -/
@@ -326,15 +367,29 @@ structure GoodPair (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) : Prop where
   null_disj : ∀ r < cfg.numRegions, ρ₁.delta ρ₂ r ≠ 0 →
     ∀ p : BitVec 64, inDom cfg ρ₁ p → ¬ inDom cfg ρ₂ p
 
+theorem GoodPair.toValidPair {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    (hg : GoodPair cfg ρ₁ ρ₂) : ValidPair cfg ρ₁ ρ₂ :=
+  ⟨hg.valid₁, hg.valid₂, hg.sameSize⟩
+
 /-! ## 3. Value, Tuple, and Memory Relocation Relations -/
 
 /-- Refinement invariant for scalar values (`v₁ = v₂`). -/
-def ScalRel (cfg : RelocCfg) (ρ₁ : Placement) : ScalInfo → (t : Ty) → Val t → Prop
+def ScalRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) : ScalInfo → (t : Ty) → Val t → Prop
   | .any, _, _ => True
   | .range lo hi step, .bits _, v => lo ≤ v.toNat ∧ v.toNat ≤ hi ∧ step ∣ (v.toNat - lo)
   | .range _ _ _, _, _ => True
   | .regCap r lo, .bits 64, v => r < cfg.numRegions ∧ lo ≤ v.toNat ∧ v.toNat ≤ ρ₁.size r
   | .regCap _ _, _, _ => True
+  | .totalCap lo, .bits 64, v =>
+      lo ≤ v.toNat ∧ v.toNat ≤ totalRegionSize cfg ρ₁ ∧
+      (∀ r < cfg.numRegions, (ρ₁.base r).toNat + v.toNat + 1 < 2 ^ 64) ∧
+      (∀ r < cfg.numRegions, (ρ₂.base r).toNat + v.toNat + 1 < 2 ^ 64)
+  | .totalCap _, _, _ => True
+  | .invTotalCap, .bits 64, v =>
+      ∃ x : Nat, x ≤ totalRegionSize cfg ρ₁ ∧ v.toNat = 2 ^ 64 - 1 - x ∧
+        (∀ r < cfg.numRegions, (ρ₁.base r).toNat + x + 1 < 2 ^ 64) ∧
+        (∀ r < cfg.numRegions, (ρ₂.base r).toNat + x + 1 < 2 ^ 64)
+  | .invTotalCap, _, _ => True
 
 /-- Boundedness invariant for a pointer into region `r`. -/
 def PtrBndRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (r : RegionId) :
@@ -351,7 +406,7 @@ def PtrBndRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (r : RegionId) :
 
 /-- Semantic relocation relation between two SSA values of type `t` at kind `k`. -/
 def ValRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) : RKind → (t : Ty) → Val t → Val t → Prop
-  | .scal info, t, v₁, v₂ => v₁ = v₂ ∧ ScalRel cfg ρ₁ info t v₁
+  | .scal info, t, v₁, v₂ => v₁ = v₂ ∧ ScalRel cfg ρ₁ ρ₂ info t v₁
   | .ptr r bnd, .bits 64, v₁, v₂ => PtrBndRel cfg ρ₁ ρ₂ r bnd v₁ v₂
   | .ptr _ _, _, _, _ => False
   | .hdr r lo hi step, .bits 64, v₁, v₂ =>
@@ -365,6 +420,12 @@ def ValRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) : RKind → (t : Ty) → V
         ∃ off : Nat, off ≤ ρ₁.size r + (if bnd then 0 else relocSlack) ∧
           v₁ = ρ₁.base r + BitVec.ofNat 64 off ∧ v₂ = ρ₂.base r + BitVec.ofNat 64 off)
   | .optPtr _ _, _, _, _ => False
+  | .optHdr r off, .bits 64, v₁, v₂ =>
+      r < cfg.numRegions ∧
+      ((v₁ = 0 ∧ v₂ = 0) ∨
+        (off ≤ ρ₁.size r + relocSlack ∧
+          v₁ = ρ₁.base r + BitVec.ofNat 64 off ∧ v₂ = ρ₂.base r + BitVec.ofNat 64 off))
+  | .optHdr _ _, _, _, _ => False
   | .optPtrOff r, .bits 64, v₁, v₂ =>
       r < cfg.numRegions ∧ (v₁ = v₂ ∨ v₂ = v₁ + ρ₁.delta ρ₂ r)
   | .optPtrOff _, _, _, _ => False
@@ -436,6 +497,7 @@ def relocVal (ρ₁ ρ₂ : Placement) : RKind → (t : Ty) → Val t → Val t
   | .ptr r _, .bits 64, v => v + ρ₁.delta ρ₂ r
   | .hdr r _ _ _, .bits 64, v => v + ρ₁.delta ρ₂ r
   | .optPtr r _, .bits 64, v => if v == 0#64 then 0#64 else v + ρ₁.delta ρ₂ r
+  | .optHdr r _, .bits 64, v => if v == 0#64 then 0#64 else v + ρ₁.delta ρ₂ r
   | .optPtrOff r, .bits 64, v => v + ρ₁.delta ρ₂ r
   | .wrapLimit r, .bits 64, _ => BitVec.allOnes 64 - ρ₂.base r
   | _, _, v => v
@@ -614,12 +676,27 @@ theorem dvd_sub_bitvec64 {a b : BitVec 64} {k : Nat} (hk : k ≤ 64)
     exact Nat.dvd_sub h64 ha
   exact (Nat.dvd_mod_iff h64).mpr hdvd
 
+theorem totalRegionSize_eq_of_sameSize {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r) :
+    totalRegionSize cfg ρ₁ = totalRegionSize cfg ρ₂ := by
+  unfold totalRegionSize
+  congr 1
+  apply List.map_congr_left
+  intro r hr
+  exact hsz r (List.mem_range.mp hr)
+
+theorem ValidPair.align_dvd_delta {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    (hvp : ValidPair cfg ρ₁ ρ₂) {r : RegionId} (hr : r < cfg.numRegions)
+    {k : Nat} (hk : k ≤ cfg.alignLog2 r) :
+    2 ^ k ∣ (ρ₁.delta ρ₂ r).toNat := by
+  have hk64 : k ≤ 64 := Nat.le_trans hk (Nat.le_trans (hvp.valid₁.alignBound r hr) (by decide))
+  exact dvd_sub_bitvec64 hk64 (hvp.valid₁.align_dvd_base hr hk) (hvp.valid₂.align_dvd_base hr hk)
+
 theorem GoodPair.align_dvd_delta {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hg : GoodPair cfg ρ₁ ρ₂) {r : RegionId} (hr : r < cfg.numRegions)
     {k : Nat} (hk : k ≤ cfg.alignLog2 r) :
-    2 ^ k ∣ (ρ₁.delta ρ₂ r).toNat := by
-  have hk64 : k ≤ 64 := Nat.le_trans hk (Nat.le_trans (hg.valid₁.alignBound r hr) (by decide))
-  exact dvd_sub_bitvec64 hk64 (hg.valid₁.align_dvd_base hr hk) (hg.valid₂.align_dvd_base hr hk)
+    2 ^ k ∣ (ρ₁.delta ρ₂ r).toNat :=
+  hg.toValidPair.align_dvd_delta hr hk
 
 /-- Smart constructor for `GoodPair` deriving `shift_coh₂` from `shift_coh₁`. -/
 theorem GoodPair.mk' {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
@@ -1018,14 +1095,14 @@ private theorem mod_interval_of_offsets (b c : BitVec 64) (s₁ s₂ o₁ o₂ :
   omega
 
 /-- Constructive existence of a completely disjoint intermediate placement `V_mid` between ANY two
-valid placements `ρ₁` and `ρ₂` of the same sizes, giving two `GoodPair` hops `(ρ₁, ρ_mid)` and
-`(ρ_mid, ρ₂)` with `dom(ρ_mid) ∩ dom(ρ₁) = ∅` and `dom(ρ_mid) ∩ dom(ρ₂) = ∅`. -/
-theorem GoodPair.exists_mid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+valid placements `ρ₁` and `ρ₂` of the same sizes, additionally satisfying `TotalFit cfg ρ_mid`. -/
+theorem GoodPair.exists_mid_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hV₁ : ValidPlacement cfg ρ₁) (hV₂ : ValidPlacement cfg ρ₂)
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
     (hfit : RelocMidFit cfg ρ₁) :
     ∃ ρ_mid : Placement,
       ValidPlacement cfg ρ_mid ∧
+      TotalFit cfg ρ_mid ∧
       (∀ r < cfg.numRegions, ρ_mid.size r = ρ₁.size r) ∧
       (∀ p, inDom cfg ρ₁ p → ¬ inDom cfg ρ_mid p) ∧
       (∀ p, inDom cfg ρ_mid p → ¬ inDom cfg ρ₂ p) ∧
@@ -1044,7 +1121,7 @@ theorem GoodPair.exists_mid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   -- Build bases incrementally for `m = 0 .. N`.
   have hbuild : ∀ (m : Nat), m ≤ N →
       ∃ b : RegionId → BitVec 64,
-        (∀ r < m, b r ≠ 0 ∧ A ∣ (b r).toNat ∧ (b r).toNat + ρ₁.size r + relocSlack < 2 ^ 64) ∧
+        (∀ r < m, b r ≠ 0 ∧ A ∣ (b r).toNat ∧ (b r).toNat + T + relocSlack < 2 ^ 64) ∧
         (∀ r₁ < m, ∀ r₂ < m, r₁ ≠ r₂ → ∀ o₁ < ρ₁.size r₁, ∀ o₂ < ρ₁.size r₂,
           b r₁ + BitVec.ofNat 64 o₁ ≠ b r₂ + BitVec.ofNat 64 o₂) ∧
         (∀ r < m, ∀ j < N, ∀ o₁ < ρ₁.size r, ∀ o₂ < ρ₁.size j,
@@ -1186,7 +1263,7 @@ theorem GoodPair.exists_mid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       have hbm_toNat : bm.toNat = k * A := by
         have hlt : k * A < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.mul_le_mul_right A hkK) hKA
         exact Nat.mod_eq_of_lt hlt
-      have hbm_fit : bm.toNat + ρ₁.size m + relocSlack < 2 ^ 64 := by
+      have hbm_fit : bm.toNat + T + relocSlack < 2 ^ 64 := by
         rw [hbm_toNat]
         have h1 : K * A ≤ 2 ^ 64 - T - relocSlack - 1 := by
           have hdiv := Nat.div_add_mod (2 ^ 64 - T - relocSlack - 1) A
@@ -1195,7 +1272,7 @@ theorem GoodPair.exists_mid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           omega
         have h2 : k * A ≤ K * A := Nat.mul_le_mul_right A hkK
         have hT := hfit.1
-        dsimp only [T] at h1 hT hSm_le
+        dsimp only [T] at h1 hT
         omega
       have hbm_ne0 : bm ≠ 0 := by
         intro h0
@@ -1331,11 +1408,15 @@ theorem GoodPair.exists_mid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     aligned := fun r hr =>
       Nat.dvd_trans (Nat.pow_dvd_pow 2 (cfg.alignLog2_le_max hr)) (hb_v r hr).2.1
     structSize := hV₁.structSize
-    fits := fun r hr => (hb_v r hr).2.2
+    fits := fun r hr => by
+      have htot := (hb_v r hr).2.2
+      have hle := ValidPlacement.size_le_total (ρ := ρ₁) hr
+      dsimp only [ρ_mid, T] at htot ⊢; omega
     totalSize := hV₁.totalSize
     disjoint := fun r₁ hr₁ r₂ hr₂ hne p ⟨o₁, ho₁, h1⟩ ⟨o₂, ho₂, h2⟩ =>
       hb_disj r₁ hr₁ r₂ hr₂ hne o₁ ho₁ o₂ ho₂ (h1.symm.trans h2)
   }
+  have hTot_mid : TotalFit cfg ρ_mid := fun r hr => (hb_v r hr).2.2
   have hdisj1 : ∀ p, inDom cfg ρ₁ p → ¬ inDom cfg ρ_mid p := by
     intro p ⟨j, hj, o₂, ho₂, hp1⟩ ⟨r, hr, o₁, ho₁, hp2⟩
     exact (hb_ext r hr j hj o₁ ho₁ o₂ ho₂).1 (hp2.symm.trans hp1)
@@ -1387,7 +1468,23 @@ theorem GoodPair.exists_mid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       · exfalso
         apply hb_c2 r hr r₁ hr₁ r₂ hr₂ (Ne.symm h1) (Ne.symm h2) o₁ ho₁ o₂ ho₂
         rw [← hp1]; exact hp2
-  exact ⟨ρ_mid, hV_mid, fun _ _ => rfl, hdisj1, hdisj2, hG1, hG2⟩
+  exact ⟨ρ_mid, hV_mid, hTot_mid, fun _ _ => rfl, hdisj1, hdisj2, hG1, hG2⟩
+
+/-- Constructive existence of a completely disjoint intermediate placement `V_mid` between ANY two
+valid placements `ρ₁` and `ρ₂` of the same sizes, giving two `GoodPair` hops `(ρ₁, ρ_mid)` and
+`(ρ_mid, ρ₂)` with `dom(ρ_mid) ∩ dom(ρ₁) = ∅` and `dom(ρ_mid) ∩ dom(ρ₂) = ∅`. -/
+theorem GoodPair.exists_mid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    (hV₁ : ValidPlacement cfg ρ₁) (hV₂ : ValidPlacement cfg ρ₂)
+    (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
+    (hfit : RelocMidFit cfg ρ₁) :
+    ∃ ρ_mid : Placement,
+      ValidPlacement cfg ρ_mid ∧
+      (∀ r < cfg.numRegions, ρ_mid.size r = ρ₁.size r) ∧
+      (∀ p, inDom cfg ρ₁ p → ¬ inDom cfg ρ_mid p) ∧
+      (∀ p, inDom cfg ρ_mid p → ¬ inDom cfg ρ₂ p) ∧
+      GoodPair cfg ρ₁ ρ_mid ∧ GoodPair cfg ρ_mid ρ₂ :=
+  let ⟨ρ_mid, hV, _, hszm, hd1, hd2, hG1, hG2⟩ := GoodPair.exists_mid_totalFit hV₁ hV₂ hsz hfit
+  ⟨ρ_mid, hV, hszm, hd1, hd2, hG1, hG2⟩
 
 end
 

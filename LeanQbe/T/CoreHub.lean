@@ -45,11 +45,15 @@ public import LeanQbe.T.DebugAsmCommon
 public import LeanQbe.T.Det.FlatInterpDet
 public import LeanQbe.T.Det.OpDet
 public import LeanQbe.T.Det.Reloc
+public import LeanQbe.T.Det.RelocArithLemmas
+public import LeanQbe.T.Det.RelocBoundary
 public import LeanQbe.T.Det.RelocCheck
 public import LeanQbe.T.Det.RelocCmpLemmas
 public import LeanQbe.T.Det.RelocEnvLemmas
+public import LeanQbe.T.Det.RelocExtend
 public import LeanQbe.T.Det.RelocInfer
 public import LeanQbe.T.Det.RelocLockstep
+public import LeanQbe.T.Det.RelocMemBase
 public import LeanQbe.T.Det.RelocMemLemmas
 public import LeanQbe.T.Det.RelocOpLemmas
 public import LeanQbe.T.Det.RelocValLemmas
