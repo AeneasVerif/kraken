@@ -14,7 +14,6 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit

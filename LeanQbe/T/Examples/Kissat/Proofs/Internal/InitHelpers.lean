@@ -9,7 +9,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.SlabChain
+import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.OpsLemmas
 import Kraken.Separation
 
@@ -53,63 +53,17 @@ private theorem reg_peel {a b : BitVec 64} {n n1 n2 : Nat} {m : Mem 64}
     (region a n1 ⋆ region b n2) m := by
   subst hn hb; rwa [region_split hle] at hm
 
-private theorem region_to_array_bits (nbits : Nat) (hb : nbits = 8 ∨ nbits = 32) :
-    ∀ (k : Nat) (a : BitVec 64) {m : Mem 64},
-      (Ty.bits nbits).bytes * k ≤ 2 ^ 64 →
-      region a ((Ty.bits nbits).bytes * k) m →
-      ∃ xs : List (BitVec nbits), xs.length = k ∧ array (t := .bits nbits) a xs m := by
-  intro k
-  induction k with
-  | zero =>
-    intro a m _ hm
-    simp only [Nat.mul_zero, region_zero] at hm
-    refine ⟨[], rfl, ?_⟩
-    rw [array_nil, emp_iff]
-    exact emp_iff.mp hm
-  | succ k ih =>
-    intro a m hfit hm
-    let tb := (Ty.bits nbits).bytes
-    have htb : tb = (Ty.bits nbits).bytes := rfl
-    have htb_pos : 0 < tb := by rcases hb with rfl | rfl <;> decide
-    have hmul : tb * (k + 1) = tb + tb * k := by rw [Nat.mul_succ, Nat.add_comm]
-    have hsp : (region a tb ⋆ region (a + BitVec.ofNat 64 tb) (tb * k)) m := by
-      rw [← region_split (hmul ▸ hfit), ← hmul]; exact hm
-    obtain ⟨m1, m2, hu, hd, ⟨bs1, hl1, rfl⟩, hm2⟩ := sep_iff.mp hsp
-    let v : BitVec nbits := BitVec.ofInt nbits (Int.ofBytes bs1)
-    have hs1 : 8 * tb = nbits := by rcases hb with rfl | rfl <;> decide
-    have hsw : (v.setWidth (8 * tb)).toInt = (BitVec.ofInt (8 * tb) (Int.ofBytes bs1)).toInt := by
-      rcases hb with rfl | rfl <;> simp [v, tb, Ty.bytes, Ty.size]
-    have hv : Int.toBytes tb ((v.setWidth (8 * tb)).toInt) = bs1 := by
-      rw [hsw, ← Int.toBytes_emod]
-      have hmod : (BitVec.ofInt (8 * tb) (Int.ofBytes bs1)).toInt % (2 : Int) ^ (8 * tb) =
-          Int.ofBytes bs1 % (2 : Int) ^ (8 * tb) := by
-        rw [BitVec.toInt_ofInt]; exact Int.bmod_emod
-      change Int.toBytes tb
-        ((BitVec.ofInt (8 * tb) (Int.ofBytes bs1)).toInt % (2 : Int) ^ (8 * tb)) = bs1
-      rw [hmod]
-      change Int.toBytes tb (Int.take (Int.ofBytes bs1) (8 * tb)) = bs1
-      rw [Int.toBytes_emod, ← hl1, Int.toBytes_ofBytes_all]
-    have hcell : cell (t := .bits nbits) a v (bs1.At a) := by
-      change (Int.toBytes tb ((v.setWidth (8 * tb)).toInt)).At a = bs1.At a
-      rw [hv]
-    have hmul' : (Ty.bits nbits).bytes * k ≤ 2 ^ 64 := by
-      rcases hb with rfl | rfl <;> simp only [Ty.bytes, Ty.size] at hfit ⊢ <;> omega
-    obtain ⟨xs, hxs, hxs_arr⟩ := ih (a + BitVec.ofNat 64 tb) hmul' hm2
-    refine ⟨v :: xs, by simp [hxs], ?_⟩
-    rw [array_cons]
-    exact sep_iff.mpr ⟨bs1.At a, m2, hu, hd, hcell, hxs_arr⟩
-
 private theorem region_to_array_i8 {a : BitVec 64} (k : Nat) (hk : k ≤ 2 ^ 64) {m : Mem 64}
     (hm : region a k m) :
-    ∃ xs : List (BitVec 8), xs.length = k ∧ array (t := i8) a xs m :=
-  region_to_array_bits 8 (Or.inl rfl) k a (by simpa [Ty.bytes, Ty.size, i8] using hk)
-    (by simpa [Ty.bytes, Ty.size, i8] using hm)
+    ∃ xs : List (BitVec 8), xs.length = k ∧ array (t := i8) a xs m := by
+  simpa only [show (8 * 1 : Nat) = 8 from rfl] using
+    LeanQbe.T.region_to_array_bits (b := 1) a k (by omega) (by simpa using hm)
 
 private theorem region_to_array_i32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 64) {m : Mem 64}
     (hm : region a (4 * k) m) :
-    ∃ xs : List (BitVec 32), xs.length = k ∧ array (t := i32) a xs m :=
-  region_to_array_bits 32 (Or.inr rfl) k a (by simpa [Ty.bytes, Ty.size, i32] using hk)
-    (by simpa [Ty.bytes, Ty.size, i32] using hm)
+    ∃ xs : List (BitVec 32), xs.length = k ∧ array (t := i32) a xs m := by
+  simpa only [show (8 * 4 : Nat) = 32 from rfl] using
+    LeanQbe.T.region_to_array_bits (b := 4) a k hk hm
 
 private theorem reg_pad_i8 {a : BitVec 64} (k : Nat) {n : Nat} {m : Mem 64} (hm : region a n m)
     (hk : k ≤ n := by omega) (hle : n ≤ 2 ^ 64 := by omega) :
@@ -718,16 +672,13 @@ public theorem initRegs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 u
       (region a4 (4 * k4) ⋆ region (a4 + BitVec.ofNat 64 (4 * k4)) (ub - 4 * k4)) ⋆
       (region a5 (4 * k5) ⋆ region (a5 + BitVec.ofNat 64 (4 * k5)) (ub - 4 * k5))) m) :
     region a1 (5 * ub) m := by
-  let segs : List SlabSeg :=
-    [ SlabSeg.ofRegion (4 * k1), SlabSeg.ofRegion (ub - 4 * k1),
-      SlabSeg.ofRegion (4 * k2), SlabSeg.ofRegion (ub - 4 * k2),
-      SlabSeg.ofRegion (4 * k3), SlabSeg.ofRegion (ub - 4 * k3),
-      SlabSeg.ofRegion (4 * k4), SlabSeg.ofRegion (ub - 4 * k4),
-      SlabSeg.ofRegion (4 * k5), SlabSeg.ofRegion (ub - 4 * k5) ]
-  have htot : SlabChain.totalBytes segs = 5 * ub := by
-    simp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]; omega
-  refine SlabChain.to_region_eq htot hub ?_
-  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
+  let ns : List Nat :=
+    [ 4 * k1, ub - 4 * k1, 4 * k2, ub - 4 * k2, 4 * k3, ub - 4 * k3,
+      4 * k4, ub - 4 * k4, 4 * k5, ub - 4 * k5 ]
+  have htot : ns.sum = 5 * ub := by simp only [ns, List.sum_cons, List.sum_nil]; omega
+  refine regions_collapse_eq (a := a1) htot hub ?_
+  dsimp only [ns, List.foldr]
+  simp only [sep_emp]
   rw [show a1 + BitVec.ofNat 64 (4 * k1) + BitVec.ofNat 64 (ub - 4 * k1) = a2 by grind,
     show a2 + BitVec.ofNat 64 (4 * k2) + BitVec.ofNat 64 (ub - 4 * k2) = a3 by grind,
     show a3 + BitVec.ofNat 64 (4 * k3) + BitVec.ofNat 64 (ub - 4 * k3) = a4 by grind,
@@ -801,22 +752,17 @@ public theorem initRegs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat
   have hvb_le : 3 * valsBytes mx + 5 * markBytes mx ≤ 2 ^ 64 := by
     unfold valsBytes markBytes; omega
   unfold initPadBytes at hm
-  let segs : List SlabSeg :=
-    [ SlabSeg.ofRegion (2 * mx), SlabSeg.ofRegion (vb - 2 * mx),
-      SlabSeg.ofRegion (2 * mx), SlabSeg.ofRegion (vb - 2 * mx),
-      SlabSeg.ofRegion (2 * mx), SlabSeg.ofRegion (vb - 2 * mx),
-      SlabSeg.ofRegion mx, SlabSeg.ofRegion (mb - mx),
-      SlabSeg.ofRegion mx, SlabSeg.ofRegion (mb - mx),
-      SlabSeg.ofRegion mx, SlabSeg.ofRegion (mb - mx),
-      SlabSeg.ofRegion mx, SlabSeg.ofRegion (mb - mx),
-      SlabSeg.ofRegion mx, SlabSeg.ofRegion (mb - mx) ]
-  have htot : SlabChain.totalBytes segs = 3 * vb + 5 * mb := by
-    dsimp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]
+  let ns : List Nat :=
+    [ 2 * mx, vb - 2 * mx, 2 * mx, vb - 2 * mx, 2 * mx, vb - 2 * mx,
+      mx, mb - mx, mx, mb - mx, mx, mb - mx, mx, mb - mx, mx, mb - mx ]
+  have htot : ns.sum = 3 * vb + 5 * mb := by
+    simp only [ns, List.sum_cons, List.sum_nil]
     have hv_sum : 2 * mx + (vb - 2 * mx) = vb := Nat.add_sub_cancel' hv
     have hm_sum : mx + (mb - mx) = mb := Nat.add_sub_cancel' hmk
     grind
-  refine SlabChain.to_region_eq htot hvb_le ?_
-  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
+  refine regions_collapse_eq (a := hd.values) htot hvb_le ?_
+  dsimp only [ns, List.foldr]
+  simp only [sep_emp]
   have add_sub : ∀ {a : BitVec 64} {n m : Nat}, n ≤ m →
       a + BitVec.ofNat 64 n + BitVec.ofNat 64 (m - n) = a + BitVec.ofNat 64 m := fun h => by
     grind
@@ -1025,23 +971,20 @@ public theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
   let slack := avail - (fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
     12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
     4 * hd.scratch_cap.toNat)
-  let segs : List SlabSeg :=
-    [ SlabSeg.ofRegion (16 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
-      SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
-      SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
-      SlabSeg.ofRegion (8 * md), SlabSeg.ofRegion 256, SlabSeg.ofRegion 64,
-      SlabSeg.ofRegion (4 * hd.arena_cap.toNat), SlabSeg.ofRegion (4 * hd.wcap.toNat),
-      SlabSeg.ofRegion (12 * hd.delayed_cap.toNat), SlabSeg.ofRegion (4 * hd.red_cap.toNat),
-      SlabSeg.ofRegion (4 * hd.extend_cap.toNat), SlabSeg.ofRegion (4 * hd.scratch_cap.toNat),
-      SlabSeg.ofRegion slack ]
-  have htot : SlabChain.totalBytes segs =
+  let ns : List Nat :=
+    [ 16 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx,
+      8 * md, 256, 64, 4 * hd.arena_cap.toNat, 4 * hd.wcap.toNat,
+      12 * hd.delayed_cap.toNat, 4 * hd.red_cap.toNat, 4 * hd.extend_cap.toNat,
+      4 * hd.scratch_cap.toNat, slack ]
+  have htot : ns.sum =
       avail - (1152 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx) :=
     tail_slab_sum_eq avail mx hd.arena_cap.toNat hd.wcap.toNat hd.delayed_cap.toNat
       hd.red_cap.toNat hd.extend_cap.toNat hd.scratch_cap.toNat slack hg.hsize rfl
   have hle : avail - (1152 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx) ≤ 2 ^ 64 :=
     Nat.le_trans (Nat.sub_le _ _) (by omega)
-  refine SlabChain.to_region_eq htot hle ?_
-  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
+  refine regions_collapse_eq (a := hd.watch_vec) htot hle ?_
+  dsimp only [ns, List.foldr]
+  simp only [sep_emp]
   rw [← prp, ← pws, ← pws1, ← pws2, ← ptm, ← ptr, ← psc, ← psg, ← pms, ← pgu, ← pll, ← par,
     ← hwstk, ← hdel, ← hred, ← hext, ← hscr]
   exact sep_tail_repack hr_regs
@@ -1164,15 +1107,14 @@ public theorem initArrsRegionsMem_to_region {hd : FullHdr} {hp : BitVec 64} {ava
         (fun _ h => initRegs_u32_block pqn pqs pft pfd hu hu hu hu4 hu4 hub5
           (sep_u32_5_repack h)))
       (fun _ h => initRegs_tail_block hg (sep_ac h)) m hm1
-  let segs : List SlabSeg :=
-    [ SlabSeg.ofRegion (3 * vb + 5 * mb), SlabSeg.ofRegion (5 * ub),
-      SlabSeg.ofRegion (5 * ub), SlabSeg.ofRegion (5 * ub),
-      SlabSeg.ofRegion (avail - (1152 + 3 * vb + 5 * mb + 15 * ub)) ]
-  have htot : SlabChain.totalBytes segs = avail - 1152 := by
-    simp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]; omega
+  let ns : List Nat :=
+    [ 3 * vb + 5 * mb, 5 * ub, 5 * ub, 5 * ub,
+      avail - (1152 + 3 * vb + 5 * mb + 15 * ub) ]
+  have htot : ns.sum = avail - 1152 := by simp only [ns, List.sum_cons, List.sum_nil]; omega
   rw [← pv]
-  refine SlabChain.to_region_eq htot (by omega) ?_
-  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
+  refine regions_collapse_eq (a := hd.values) htot (by omega) ?_
+  dsimp only [ns, List.foldr]
+  simp only [sep_emp]
   rw [show hd.values + BitVec.ofNat 64 (3 * vb + 5 * mb) = hd.flags by grind,
     show hd.flags + BitVec.ofNat 64 (5 * ub) = hd.tmp_lits by grind,
     show hd.tmp_lits + BitVec.ofNat 64 (5 * ub) = hd.q_prev by grind,
@@ -1221,15 +1163,14 @@ public theorem initStateArrsMem_to_region {hd : FullHdr} {hp : BitVec 64} {avail
           List.length_replicate List.length_replicate List.length_replicate List.length_replicate
           hu hu hu hu4 hu4 hub5 h))
       (fun _ h => initArrs_tail_block hg a h) m hm1
-  let segs : List SlabSeg :=
-    [ SlabSeg.ofRegion (3 * vb + 5 * mb), SlabSeg.ofRegion (5 * ub),
-      SlabSeg.ofRegion (5 * ub), SlabSeg.ofRegion (5 * ub),
-      SlabSeg.ofRegion (avail - (1152 + 3 * vb + 5 * mb + 15 * ub)) ]
-  have htot : SlabChain.totalBytes segs = avail - 1152 := by
-    simp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]; omega
+  let ns : List Nat :=
+    [ 3 * vb + 5 * mb, 5 * ub, 5 * ub, 5 * ub,
+      avail - (1152 + 3 * vb + 5 * mb + 15 * ub) ]
+  have htot : ns.sum = avail - 1152 := by simp only [ns, List.sum_cons, List.sum_nil]; omega
   rw [← pv]
-  refine SlabChain.to_region_eq htot (by omega) ?_
-  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
+  refine regions_collapse_eq (a := hd.values) htot (by omega) ?_
+  dsimp only [ns, List.foldr]
+  simp only [sep_emp]
   rw [show hd.values + BitVec.ofNat 64 (3 * vb + 5 * mb) = hd.flags by grind,
     show hd.flags + BitVec.ofNat 64 (5 * ub) = hd.tmp_lits by grind,
     show hd.tmp_lits + BitVec.ofNat 64 (5 * ub) = hd.q_prev by grind,

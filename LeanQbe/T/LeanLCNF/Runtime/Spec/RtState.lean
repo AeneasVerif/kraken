@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.Logic.Mem
-public import LeanQbe.T.Logic.SlabChain
+public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!

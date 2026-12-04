@@ -12,10 +12,12 @@ Typed-IR byte-slice and untyped memory-region lemmas:
 * `bytesN n xs`, `byte1Array_eq`, `int4Array_eq`, `word8Array_eq`, `t_solve_bytes_at`
   (and scoped `solve_bytes_at` in `LeanQbe.T`).
 * `loadu8_At` (`loadVal m i8` from a `bytes` / `Eq (bs.At base)` slice) and `expectByte_branch`.
-* `region_split`, `region_zero`, `region_sep_elim`, `region_merge_eq`, `bytes_to_region`,
-  `byte1Array_to_region`, `int4Array_to_region`, `word8Array_to_region`,
-  `region_to_byte1Array`, `region_to_int4Array`, `region_to_word8Array`,
+* `region_split`, `region_zero`, `region_sep_elim`, `region_merge_eq`, `regions_collapse`,
+  `regions_collapse_eq`, `bytes_to_region`, `byte1Array_to_region`, `int4Array_to_region`,
+  `word8Array_to_region`, `region_to_byte1Array`, `region_to_int4Array`, `region_to_word8Array`,
+  `region_to_cell_bits`, `cell_to_region`, `region_to_array_bits`,
   `region_pop_int4`, `region_pop_store_int4`.
+* `align8` arithmetic helpers and 64-bit bitmask lemmas (`bv64_and_not7_*`, `bv64_align8_*`).
 -/
 
 set_option autoImplicit false
@@ -174,13 +176,16 @@ theorem loadu8_At {base : BitVec 64} {bs : List UInt8} {i : Nat} {R : Mem 64 →
         toBytes_u8]
     simp only [List.length_singleton]
     ac_rfl
-  have hm' : (Eq ((Int.toBytes 1 (bs[i].toNat : Int)).At (base + BitVec.ofNat 64 i)) ⋆
-      ((Eq ((bs.take i).At base) ⋆ Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1))) ⋆ R)) m := by
+  have hm' :
+      (Eq ((Int.toBytes 1 (bs[i].toNat : Int)).At (base + BitVec.ofNat 64 i)) ⋆
+        ((Eq ((bs.take i).At base) ⋆
+          Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1))) ⋆ R)) m := by
     rw [heq] at hm; exact sep_cast hm (by ac_rfl)
   rw [loadVal_toBytes_bits (n := 8) (by decide) hm']
   congr 1
 
-theorem load_bytes_at {base : BitVec 64} {bs : List UInt8} {i : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+theorem load_bytes_at {base : BitVec 64} {bs : List UInt8} {i : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64}
     (hi : i < bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
     loadVal m i8 (base + BitVec.ofNat 64 i) = some (BitVec.ofNat 8 bs[i].toNat) :=
@@ -306,7 +311,8 @@ theorem region_pop_store_int4 {wcur : BitVec 64} {rem : Nat} (v : BitVec 32)
     {R : Mem 64 → Prop} {m : Mem 64} (hrem : 0 < rem) (hfit : 4 * rem ≤ 2 ^ 64)
     (hm : (region wcur (4 * rem) ⋆ R) m) :
     storeOk m i32 wcur ∧
-    (int4 wcur (v.setWidth 64) ⋆ region (wcur + 4) (4 * (rem - 1)) ⋆ R) (storeMem m i32 wcur v) := by
+    (int4 wcur (v.setWidth 64) ⋆ region (wcur + 4) (4 * (rem - 1)) ⋆ R)
+      (storeMem m i32 wcur v) := by
   rw [sep_iff] at hm
   obtain ⟨f_w, f_rest, hu, hd, hf_w, hf_rest⟩ := hm
   obtain ⟨v0, hv0_cell⟩ := region_pop_int4 hrem hfit hf_w
@@ -362,5 +368,193 @@ theorem expectByte_step {base : BitVec 64} {bs : List UInt8} {i : Nat} (k : UInt
   rw [setWidth64_ofNat8]
   exact ⟨fun heq => hmatch hlt (by rwa [bv64_u8_eq.mp heq] at hdrop),
     fun hne => hmis bs[i] (bs.drop (i + 1)) hdrop (fun h => hne (bv64_u8_eq.mpr h))⟩
+
+/-! ## Contiguous Region Collapse (`regions_collapse`) -/
+
+/-- Collapse a contiguous list of `region` sizes `[n₁, ..., nₖ]` into `region a ns.sum`. -/
+theorem regions_collapse {a : BitVec 64} :
+    ∀ (ns : List Nat) (m : Mem 64),
+      ns.sum ≤ 2 ^ 64 →
+      (ns.foldr (fun k acc => fun p => region p k ⋆ acc (p + BitVec.ofNat 64 k))
+        (fun _ => emp) a) m →
+      region a ns.sum m
+  | [], _, _, hm => by simpa [region_zero] using hm
+  | k :: ks, m, hfit, hm => by
+    obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
+    have h2' := regions_collapse ks m2 (by simp at hfit; omega) h2
+    simp only [List.sum_cons] at hfit ⊢
+    rw [← region_merge_eq (n1 := k) (n2 := ks.sum) (n := k + ks.sum) rfl hfit]
+    exact sep_iff.mpr ⟨m1, m2, hu, hd, h1, h2'⟩
+
+/-- Collapse a contiguous list of `region` sizes `[n₁, ..., nₖ]` into `region a total`. -/
+theorem regions_collapse_eq {a : BitVec 64} {ns : List Nat} {total : Nat} {m : Mem 64}
+    (htot : ns.sum = total) (hfit : total ≤ 2 ^ 64)
+    (hm : (ns.foldr (fun k acc => fun p => region p k ⋆ acc (p + BitVec.ofNat 64 k))
+      (fun _ => emp) a) m) :
+    region a total m :=
+  htot ▸ regions_collapse ns m (htot ▸ hfit) hm
+
+/-! ## Generic `b`-byte Cell & Array Conversions -/
+
+private theorem int_toBytes_mod (n : Nat) (x y : Int)
+    (h : x % ((2 : Int) ^ (8 * n)) = y % ((2 : Int) ^ (8 * n))) :
+    Int.toBytes n x = Int.toBytes n y := by
+  induction n generalizing x y with
+  | zero => simp [Int.toBytes]
+  | succ n ih =>
+    simp only [Int.toBytes, Int.take]
+    have hpow : (2 : Int) ^ (8 * (n + 1)) = ((2 : Int) ^ 8) * (2 : Int) ^ (8 * n) := by
+      have : 8 * (n + 1) = 8 + 8 * n := by omega
+      rw [this, Int.pow_add]
+    have hpow2 : (2 : Int) ^ (8 * (n + 1)) = (2 : Int) ^ (8 * n) * ((2 : Int) ^ 8) := by
+      rw [hpow, Int.mul_comm]
+    have hmod8 : x % ((2 : Int) ^ 8) = y % ((2 : Int) ^ 8) := by
+      have aux : ∀ z : Int, z % ((2 : Int) ^ 8) =
+          (z % ((2 : Int) ^ (8 * (n + 1)))) % ((2 : Int) ^ 8) := by
+        intro z; rw [hpow2]
+        exact (Int.emod_emod_of_dvd z ⟨(2 : Int) ^ (8 * n), Int.mul_comm _ _⟩).symm
+      rw [aux x, aux y, h]
+    have hdiv : (x / (256 : Int)) % ((2 : Int) ^ (8 * n)) =
+        (y / (256 : Int)) % ((2 : Int) ^ (8 * n)) := by
+      have hm : x % (256 * (2 : Int) ^ (8 * n)) =
+          y % (256 * (2 : Int) ^ (8 * n)) := by
+        have h256 : ((2 : Int) ^ 8) = 256 := rfl
+        rw [hpow, h256] at h
+        exact h
+      have hdiv256 : (x - y) % (256 * (2 : Int) ^ (8 * n)) = 0 := by
+        rw [Int.sub_emod, hm, Int.sub_self, Int.zero_emod]
+      obtain ⟨q, hq⟩ := Int.dvd_of_emod_eq_zero hdiv256
+      have hd : x % (256 : Int) = y % (256 : Int) := by
+        simpa [show ((2 : Int) ^ 8) = 256 by rfl] using hmod8
+      let m2 := (2 : Int) ^ (8 * n) * q
+      have hsub : (256 : Int) * (x / 256 - y / 256) = 256 * m2 := by
+        have hq' : x - y = 256 * m2 := by simpa [m2, Int.mul_assoc] using hq
+        omega
+      have hsub2 : x / 256 - y / 256 = m2 := Int.eq_of_mul_eq_mul_left (by omega) hsub
+      have hadd : x / 256 = y / 256 + m2 := by omega
+      have hadd' : x / 256 = y / 256 + (2 : Int) ^ (8 * n) * q := hadd
+      rw [hadd', Int.add_mul_emod_self_left]
+    rw [hmod8, ih _ _ hdiv]
+
+/-- Convert a raw `b`-byte `region` into an arbitrary `(8 * b)`-bit `cell`. -/
+theorem region_to_cell_bits {b : Nat}
+    {a : BitVec 64} {m : Mem 64} (hm : region a b m) :
+    ∃ v : BitVec (8 * b), cell (t := .bits (8 * b)) a v m := by
+  obtain ⟨bs, hlen, rfl⟩ := hm
+  refine ⟨BitVec.ofNat (8 * b) (Int.ofBytes bs).toNat, ?_⟩
+  simp only [cell, toBits]
+  have hbytes : (Ty.bits (8 * b)).bytes = b := by simp [Ty.bytes, Ty.size]; omega
+  rw [hbytes]
+  have hge : 0 ≤ Int.ofBytes bs := Int.ofBytes_ge_zero bs
+  have hmod : (BitVec.setWidth (8 * b) (BitVec.ofNat (8 * b) (Int.ofBytes bs).toNat)).toInt %
+        ((2 : Int) ^ (8 * b)) = Int.ofBytes bs % ((2 : Int) ^ (8 * b)) := by
+    rw [BitVec.toInt_setWidth, BitVec.toNat_ofNat]
+    have hcoe : ((2 : Int) ^ (8 * b)) = ((2 ^ (8 * b) : Nat) : Int) := by simp [Int.natCast_pow]
+    rw [hcoe, Int.bmod_emod, Int.natCast_emod, Int.toNat_of_nonneg hge, Int.emod_emod]
+  rw [int_toBytes_mod b _ _ hmod, ← hlen, Int.toBytes_ofBytes_all]
+
+/-- Convert an arbitrary `(8 * b)`-bit `cell` into a `b`-byte `region`. -/
+theorem cell_to_region {b : Nat}
+    {a : BitVec 64} {v : BitVec (8 * b)} {m : Mem 64}
+    (hm : cell (t := .bits (8 * b)) a v m) : region a b m := by
+  have hreg := bytes_to_region (a := a)
+    (bs := Int.toBytes (Ty.bits (8 * b)).bytes
+      (BitVec.setWidth (8 * (Ty.bits (8 * b)).bytes) (toBits (.bits (8 * b)) v)).toInt)
+    hm
+  rw [Int.toBytes_length,
+    show (Ty.bits (8 * b)).bytes = b by simp [Ty.bytes, Ty.size]; omega] at hreg
+  exact hreg
+
+/-- Convert a `b * k`-byte `region` into an `array` of `k` `(8 * b)`-bit values. -/
+theorem region_to_array_bits {b : Nat} (a : BitVec 64) (k : Nat)
+    (hk : b * k ≤ 2 ^ 64) {m : Mem 64} (hm : region a (b * k) m) :
+    ∃ xs : List (BitVec (8 * b)), xs.length = k ∧ array (t := .bits (8 * b)) a xs m := by
+  induction k generalizing a m with
+  | zero =>
+    obtain ⟨bs, hlen, rfl⟩ := hm
+    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by simpa using hlen)
+    subst hnil
+    exact ⟨[], rfl, by simp only [array]; exact (congrFun (eq_nil_At a) ([].At a)).mpr rfl⟩
+  | succ k ih =>
+    have hmul : b * (k + 1) = b + b * k := by rw [Nat.mul_succ, Nat.add_comm]
+    rw [hmul, region_split (by omega)] at hm
+    have hsep := sep_mono2
+      (fun _ hm1 => region_to_cell_bits hm1)
+      (fun _ hm2 => show ∃ p : { xs : List (BitVec (8 * b)) // xs.length = k },
+          array (t := .bits (8 * b)) (a + BitVec.ofNat 64 b) p.1 _ by
+        obtain ⟨xs, hlen, hxs⟩ := ih (a + BitVec.ofNat 64 b) (by omega) hm2
+        exact ⟨⟨xs, hlen⟩, hxs⟩)
+      m hm
+    rw [sep_ex_l] at hsep; obtain ⟨v, hsep⟩ := hsep
+    rw [sep_ex_r] at hsep; obtain ⟨⟨xs, hlen⟩, hsep⟩ := hsep
+    have hbytes : (Ty.bits (8 * b)).bytes = b := by simp [Ty.bytes, Ty.size]; omega
+    refine ⟨v :: xs, by simp [hlen], ?_⟩
+    rwa [array_cons, hbytes]
+
+/-! ## 8-Byte Alignment Helper (`align8`) & 64-bit Bitmask Lemmas -/
+
+/-- Round `n` up to the next multiple of `8`. -/
+def align8 (n : Nat) : Nat := ((n + 7) / 8) * 8
+
+theorem align8_ge (n : Nat) : n ≤ align8 n := by
+  unfold align8; omega
+
+theorem align8_le (n : Nat) : align8 n ≤ n + 7 := by
+  unfold align8; omega
+
+theorem align8_mod (n : Nat) : align8 n % 8 = 0 := by
+  unfold align8; omega
+
+theorem align8_zero : align8 0 = 0 := rfl
+
+theorem align8_mul8 (k : Nat) : align8 (8 * k) = 8 * k := by
+  unfold align8; omega
+
+theorem align8_mono {a b : Nat} (h : a ≤ b) : align8 a ≤ align8 b := by
+  unfold align8; omega
+
+theorem bv64_and_not7_shift (a : BitVec 64) :
+    a &&& ~~~7#64 = (a >>> (3 : Nat)) <<< (3 : Nat) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_ushiftRight, hi]
+  by_cases h3 : i < 3
+  · have ht0 : Nat.testBit 7 0 = true := rfl
+    have ht1 : Nat.testBit 7 1 = true := rfl
+    have ht2 : Nat.testBit 7 2 = true := rfl
+    have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases this with rfl | rfl | rfl <;> simp [BitVec.getLsbD, ht0, ht1, ht2]
+  · have hnot : (7#64 : BitVec 64).getLsbD i = false := by
+      have hlt2 : 7 < 2 ^ i := by
+        have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) (by omega : 3 ≤ i); omega
+      simp [BitVec.getLsbD, show (7#64 : BitVec 64).toNat = 7 from rfl,
+        Nat.testBit_lt_two_pow hlt2]
+    simp only [hnot, h3, decide_true, Bool.not_false, Bool.and_true, Bool.true_and, decide_false]
+    congr 1; omega
+
+theorem bv64_and_not7_eq (a : BitVec 64) :
+    (a &&& ~~~7#64).toNat = (a.toNat / 8) * 8 := by
+  rw [bv64_and_not7_shift, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
+    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 3 = 8 from rfl,
+    Nat.mod_eq_of_lt (by have := a.isLt; omega)]
+
+theorem bv64_align8_toNat (x : BitVec 64) (hx : align8 x.toNat < 2 ^ 64) :
+    ((x + 7#64) &&& ~~~7#64).toNat = align8 x.toNat := by
+  have h7 : (x + 7#64).toNat = x.toNat + 7 := by
+    rw [BitVec.toNat_add, show (7#64 : BitVec 64).toNat = 7 from rfl,
+      Nat.mod_eq_of_lt (by unfold align8 at hx; omega)]
+  rw [bv64_and_not7_eq, h7]
+  unfold align8; omega
+
+theorem bv64_align8_ofNat {n : Nat} (hn : n + 7 < 2 ^ 64) :
+    (BitVec.ofNat 64 n + 7#64) &&& ~~~7#64 = BitVec.ofNat 64 (align8 n) := by
+  apply BitVec.eq_of_toNat_eq
+  have hlt : n < 2 ^ 64 := by omega
+  have ha : align8 n < 2 ^ 64 := by unfold align8; omega
+  have htonat : (BitVec.ofNat 64 n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  rw [bv64_align8_toNat _ (by rw [htonat]; exact ha), htonat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt ha]
 
 end LeanQbe.T

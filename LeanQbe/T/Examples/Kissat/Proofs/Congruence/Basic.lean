@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.SlabLayout
+import LeanQbe.T.Logic.Bytes
 
 /-!
 # Shared Helpers, `u32`/`u64` Work-Array Aliasing & Invariants (`Proofs.Congruence.Basic`)

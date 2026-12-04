@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.SlabLayout
 
 /-!
 # Pure `FullMem`-Free Kitten Workspace Helpers (`Proofs.Kitten.Basic`)

@@ -8,7 +8,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
 public import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.SlabChain
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

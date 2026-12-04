@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.Logic.C0Step
-public import LeanQbe.T.Logic.SlabChain
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
