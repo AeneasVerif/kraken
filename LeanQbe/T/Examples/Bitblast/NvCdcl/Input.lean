@@ -155,17 +155,6 @@ theorem bvCdclInitSlab_rel : bvCdclInitSlab.Rel bvCdclMem := by
     rw [bvCdclBytes_length]; rfl
   rwa [heq] at h
 
-private theorem wtree_getBytesAux_add (d : Nat) (t : WTree) :
-    ∀ (a b off : Nat),
-      WTree.getBytesAux d t off (a + b) =
-        WTree.getBytesAux d t off a ++ WTree.getBytesAux d t (off + a) b
-  | 0, _, _ => by simp [WTree.getBytesAux]
-  | a + 1, b, off => by
-    rw [Nat.succ_add]
-    dsimp only [WTree.getBytesAux]
-    rw [wtree_getBytesAux_add d t a b (off + 1), show off + (a + 1) = (off + 1) + a by omega]
-    rfl
-
 /-- Reconstruct `(bytes bvCdclProgPtr bvCdclBytes ⋆ region bvCdclWorkPtr 8192 ⋆ emp) m'` from
 `WSlab.Rel` and preserved input bytes. -/
 theorem bvCdcl_mem_sep_of_wslab {s' : WSlab} {m' : Mem 64} (hrel : s'.Rel m')
@@ -185,7 +174,7 @@ theorem bvCdcl_mem_sep_of_wslab {s' : WSlab} {m' : Mem 64} (hrel : s'.Rel m')
   let workBs := WTree.getBytesAux s'.depth s'.tree 184 8192
   have hall_split : WTree.getBytesAux s'.depth s'.tree 0 8376 = bvCdclBytes ++ workBs := by
     dsimp only [workBs]
-    rw [show (8376 : Nat) = 184 + 8192 from rfl, wtree_getBytesAux_add, Nat.zero_add, hprog_bs]
+    rw [show (8376 : Nat) = 184 + 8192 from rfl, WTree.getBytesAux_add, Nat.zero_add, hprog_bs]
   have hwork_len : workBs.length = bvCdclWorkCap.toNat := by
     dsimp only [workBs]
     rw [WTree.getBytesAux_length]; rfl

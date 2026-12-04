@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.NvKit.Shard
+public import LeanQbe.T.NvKit.SigsCommon
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Sigs
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Cec.Src.Module
@@ -103,17 +103,6 @@ defeq to `Cec.KissatLink.cecLinkedMod`). -/
 /-- Combined `523`-entry signature table matching `cecRawMod.fns` 1-to-1. -/
 @[expose] def cecSigs : List SigEntry := (kissatSigs ++ bbCoreSigs) ++ cecCoreSigs
 
-private theorem sub_l {α : Type _} {a b c : List α} (h : ∀ x ∈ a ++ b, x ∈ c) :
-    ∀ x ∈ a, x ∈ c := fun x hx => h x (List.mem_append_left b hx)
-
-private theorem sub_r {α : Type _} {a b c : List α} (h : ∀ x ∈ a ++ b, x ∈ c) :
-    ∀ x ∈ b, x ∈ c := fun x hx => h x (List.mem_append_right a hx)
-
-private theorem mem_take_append_left {α : Type _} {a b : List α} {n : Nat}
-    (hlen : a.length ≤ n) {x : α} (hx : x ∈ a) : x ∈ (a ++ b).take n := by
-  rw [List.take_append, List.take_of_length_le hlen]
-  exact List.mem_append_left _ hx
-
 private theorem bb_prefix3_in_bbCore :
     ∀ f ∈ (Bitblast.Src.Validate.fns ++ Bitblast.Src.Aig.fns) ++ Bitblast.Src.Tseitin.fns,
       f ∈ bbCoreFns := by
@@ -128,10 +117,10 @@ private theorem bb_prefix3_in_bbCore :
   exact mem_take_append_left hle hf
 
 theorem mem_bbCore_of_Tseitin : ∀ f ∈ Bitblast.Src.Tseitin.fns, f ∈ bbCoreFns :=
-  sub_r bb_prefix3_in_bbCore
+  NvKit.sub_r bb_prefix3_in_bbCore
 
 theorem mem_bbCore_of_Aig : ∀ f ∈ Bitblast.Src.Aig.fns, f ∈ bbCoreFns :=
-  sub_r (sub_l bb_prefix3_in_bbCore)
+  NvKit.sub_r (NvKit.sub_l bb_prefix3_in_bbCore)
 
 private theorem cec_self :
     ∀ f ∈ (((Header.cec_hdr_fns ++ AigStrash.cec_strash_fns) ++ ConeSat.cec_cone_fns) ++
@@ -139,160 +128,27 @@ private theorem cec_self :
   fun _ hf => hf
 
 theorem mem_cec_of_Driver : ∀ f ∈ Driver.cec_driver_fns, f ∈ cecCoreFns :=
-  sub_r cec_self
+  NvKit.sub_r cec_self
 private theorem cec_p3 : ∀ f ∈ ((Header.cec_hdr_fns ++ AigStrash.cec_strash_fns) ++
-    ConeSat.cec_cone_fns) ++ ConeSim.cec_sim_fns, f ∈ cecCoreFns := sub_l cec_self
+    ConeSat.cec_cone_fns) ++ ConeSim.cec_sim_fns, f ∈ cecCoreFns := NvKit.sub_l cec_self
 private theorem cec_p2 : ∀ f ∈ (Header.cec_hdr_fns ++ AigStrash.cec_strash_fns) ++
-    ConeSat.cec_cone_fns, f ∈ cecCoreFns := sub_l cec_p3
-theorem mem_cec_of_ConeSat : ∀ f ∈ ConeSat.cec_cone_fns, f ∈ cecCoreFns := sub_r cec_p2
+    ConeSat.cec_cone_fns, f ∈ cecCoreFns := NvKit.sub_l cec_p3
+theorem mem_cec_of_ConeSat : ∀ f ∈ ConeSat.cec_cone_fns, f ∈ cecCoreFns := NvKit.sub_r cec_p2
 private theorem cec_p1 : ∀ f ∈ Header.cec_hdr_fns ++ AigStrash.cec_strash_fns,
-    f ∈ cecCoreFns := sub_l cec_p2
+    f ∈ cecCoreFns := NvKit.sub_l cec_p2
 theorem mem_cec_of_AigStrash : ∀ f ∈ AigStrash.cec_strash_fns, f ∈ cecCoreFns :=
-  sub_r cec_p1
+  NvKit.sub_r cec_p1
 theorem mem_cec_of_Header : ∀ f ∈ Header.cec_hdr_fns, f ∈ cecCoreFns :=
-  sub_l cec_p1
-
-/-- `findSigIdx` is preserved when appending additional signatures on the right. -/
-theorem findSigIdx_append_left {target : SigEntry} {sigs2 : List SigEntry} :
-    ∀ {sigs1 : List SigEntry} {idx res : Nat},
-      findSigIdx target sigs1 idx = some res →
-      findSigIdx target (sigs1 ++ sigs2) idx = some res
-  | [], _, _, h => by cases h
-  | s :: ss, idx, res, h => by
-    dsimp only [List.cons_append, findSigIdx] at h ⊢
-    cases hb : SigEntry.beq s target
-    · rw [hb] at h; exact findSigIdx_append_left h
-    · rw [hb] at h; exact h
-
-mutual
-/-- `compileU` is preserved when appending additional signatures on the right. -/
-theorem compileU_sigs_append {sigs1 sigs2 : List SigEntry} :
-    ∀ {Δ : List (List Ty)} {Γ : List Ty} {rs : List Ty} {tf : TFlat rs} {uf : UFlat},
-      compileU sigs1 Δ Γ tf = some uf →
-      compileU (sigs1 ++ sigs2) Δ Γ tf = some uf
-  | _, _, _, .let_ op k, _, h => by
-    dsimp only [compileU] at h ⊢
-    cases hop : compileOp _ op with
-    | none => rw [hop] at h; cases h
-    | some mk =>
-      rw [hop] at h; dsimp only at h ⊢
-      cases hk : compileU sigs1 _ _ k with
-      | none => rw [hk] at h; cases h
-      | some uk =>
-        rw [hk] at h; rw [compileU_sigs_append hk]; exact h
-  | _, _, _, .load t a k, _, h => by
-    dsimp only [compileU] at h ⊢
-    cases hsc : scalarMemCode t with
-    | none => rw [hsc] at h; cases h
-    | some nb =>
-      cases ha : compileUArg _ i64 a with
-      | none => rw [hsc, ha] at h; cases h
-      | some ua =>
-        rw [hsc, ha] at h; dsimp only at h ⊢
-        cases hk : compileU sigs1 _ _ k with
-        | none => rw [hk] at h; cases h
-        | some uk =>
-          rw [hk] at h; rw [compileU_sigs_append hk]; exact h
-  | _, _, _, .store v a k, _, h => by
-    dsimp only [compileU] at h ⊢
-    cases hsc : scalarMemCode _ with
-    | none => rw [hsc] at h; cases h
-    | some nb =>
-      cases hv : compileUArg _ _ v with
-      | none => rw [hsc, hv] at h; cases h
-      | some uv =>
-        cases ha : compileUArg _ i64 a with
-        | none => rw [hsc, hv, ha] at h; cases h
-        | some ua =>
-          rw [hsc, hv, ha] at h; dsimp only at h ⊢
-          cases hk : compileU sigs1 _ _ k with
-          | none => rw [hk] at h; cases h
-          | some uk =>
-            rw [hk] at h; rw [compileU_sigs_append hk]; exact h
-  | _, _, _, .call f bs args k, _, h => by
-    dsimp only [compileU] at h ⊢
-    cases hidx : findSigIdx (f, _, bs) sigs1 0 with
-    | none => rw [hidx] at h; cases h
-    | some fnId =>
-      cases ha : compileUArgs _ args with
-      | none => rw [hidx, ha] at h; cases h
-      | some uargs =>
-        rw [hidx, ha] at h; rw [findSigIdx_append_left hidx]; dsimp only at h ⊢
-        cases hk : compileU sigs1 _ _ k with
-        | none => rw [hk] at h; cases h
-        | some uk =>
-          rw [hk] at h; rw [compileU_sigs_append hk]; exact h
-  | _, _, _, .jnz c t e, _, h => by
-    dsimp only [compileU] at h ⊢
-    cases hc : compileUArg _ .bool c with
-    | none => rw [hc] at h; cases h
-    | some uc =>
-      cases ht : compileU sigs1 _ _ t with
-      | none => rw [hc, ht] at h; cases h
-      | some ut =>
-        cases he : compileU sigs1 _ _ e with
-        | none => rw [hc, ht, he] at h; cases h
-        | some ue =>
-          rw [hc, ht, he] at h
-          rw [compileU_sigs_append ht, compileU_sigs_append he]
-          exact h
-  | _, _, _, .jump j args, _, h => h
-  | _, _, _, .ret vs, _, h => h
-  | _, _, _, .exit _ _, _, h => by cases h
-  | _, _, _, .hlt, _, h => h
-  | _, _, _, .group bodies k, _, h => by
-    dsimp only [compileU] at h ⊢
-    cases hb : compileUBlocks sigs1 _ _ bodies [] with
-    | none => rw [hb] at h; cases h
-    | some ubs =>
-      cases hk : compileU sigs1 _ _ k with
-      | none => rw [hb, hk] at h; cases h
-      | some uk =>
-        rw [hb, hk] at h
-        rw [compileUBlocks_sigs_append hb, compileU_sigs_append hk]
-        exact h
-
-theorem compileUBlocks_sigs_append {sigs1 sigs2 : List SigEntry} :
-    ∀ {Δ : List (List Ty)} {Γ : List Ty} {rs : List Ty} {sig : List (List Ty)}
-      {bodies : TBlocks rs sig} {acc ubs : List UFlat},
-      compileUBlocks sigs1 Δ Γ bodies acc = some ubs →
-      compileUBlocks (sigs1 ++ sigs2) Δ Γ bodies acc = some ubs
-  | _, _, _, [], .nil, _, _, h => h
-  | _, _, _, _ :: _, .cons b bs, acc, _, h => by
-    change (match compileU sigs1 _ _ b with
-      | some ub => compileUBlocks sigs1 _ _ bs (ub :: acc)
-      | none => none) = some _ at h
-    change (match compileU (sigs1 ++ sigs2) _ _ b with
-      | some ub => compileUBlocks (sigs1 ++ sigs2) _ _ bs (ub :: acc)
-      | none => none) = some _
-    cases hb : compileU sigs1 _ _ b with
-    | none => rw [hb] at h; cases h
-    | some ub =>
-      rw [hb] at h; rw [compileU_sigs_append hb]
-      exact compileUBlocks_sigs_append h
-end
+  NvKit.sub_l cec_p1
 
 /-- Lift any certified Kissat `UTblOkAt` leaf into `cecRawMod` / `cecSigs` in O(1)
 without re-running `compileU`. -/
 theorem utblOkAt_lift_kissat {fnId : Nat} {uf : UFlat}
     (hok : UTblOkAt kissatModule kissatSigs 0 fnId (.leaf uf)) :
     UTblOkAt cecRawMod cecSigs 0 fnId (.leaf uf) := by
-  cases hok with
-  | @leaf _ _ fn hmem hsig hwf hcomp =>
-    have hlt : fnId < kissatSigs.length := by
-      cases Nat.lt_or_ge fnId kissatSigs.length with
-      | inl h => exact h
-      | inr hge => rw [List.getElem?_eq_none hge] at hsig; cases hsig
-    have hsig' : cecSigs[fnId]? = some fn.sig := by
-      dsimp only [cecSigs]
-      rw [List.append_assoc, List.getElem?_append_left hlt]
-      exact hsig
-    have hcomp' : compileU cecSigs [] (pushTypes fn.as []) (reifyFunc fn.body) = some uf := by
-      dsimp only [cecSigs]
-      rw [List.append_assoc]
-      exact compileU_sigs_append hcomp
-    exact .leaf (List.mem_append_left cecCoreFns (List.mem_append_left bbCoreFns hmem))
-      hsig' hwf hcomp'
+  rw [cecSigs, List.append_assoc]
+  exact utblOkAt_lift_left
+    (fun _ h => List.mem_append_left cecCoreFns (List.mem_append_left bbCoreFns h)) hok
 
 /-- Certify one new Kissat leaf against `kissatSigs` and lift in O(1) to `cecRawMod`. -/
 theorem utbl_leaf_of_kissat_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf : UFlat}
@@ -308,9 +164,9 @@ theorem utbl_leaf_of_bb_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf :
     (hsig : cecSigs[fnId]? = some fn.sig)
     (hcomp : compileU cecSigs [] (pushTypes fn.as []) (reifyFunc fn.body) = some uf) :
     UTblOkAt cecRawMod cecSigs 0 fnId (.leaf uf) :=
-  have hmemB : fn ∈ bbCoreFns := hsub fn (List.mem_of_getElem? hget)
-  .leaf (List.mem_append_left cecCoreFns (List.mem_append_right kissatModule.fns hmemB))
-    hsig (bbCoreModule_wf fn hmemB) hcomp
+  utbl_leaf_of_sub
+    (fun _ h => List.mem_append_left cecCoreFns (List.mem_append_right kissatModule.fns h))
+    bbCoreModule_wf hsub hget hsig hcomp
 
 /-- Certify one CEC Core leaf for `cecRawMod`. -/
 theorem utbl_leaf_of_cec_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf : UFlat}
@@ -318,42 +174,20 @@ theorem utbl_leaf_of_cec_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf 
     (hsig : cecSigs[fnId]? = some fn.sig)
     (hcomp : compileU cecSigs [] (pushTypes fn.as []) (reifyFunc fn.body) = some uf) :
     UTblOkAt cecRawMod cecSigs 0 fnId (.leaf uf) :=
-  have hmemC : fn ∈ cecCoreFns := hsub fn (List.mem_of_getElem? hget)
-  .leaf (List.mem_append_right (kissatModule.fns ++ bbCoreFns) hmemC)
-    hsig (cecCoreFns_wf fn hmemC) hcomp
-
-private theorem hDisjBBKissatBool :
-    (bbCoreFns.map Fn.name).all
-      (fun s => !(kissatModule.fns.map Fn.name).contains s) = true := by
-  t_kernel_rfl
-
-private theorem hDisjCecKissatBool :
-    (cecCoreFns.map Fn.name).all
-      (fun s => !(kissatModule.fns.map Fn.name).contains s) = true := by
-  t_kernel_rfl
-
-private theorem hDisjCecBBBool :
-    (cecCoreFns.map Fn.name).all
-      (fun s => !(bbCoreFns.map Fn.name).contains s) = true := by
-  t_kernel_rfl
+  utbl_leaf_of_sub (fun _ h => List.mem_append_right (kissatModule.fns ++ bbCoreFns) h)
+    cecCoreFns_wf hsub hget hsig hcomp
 
 theorem bbCore_names_disj_kissat :
-    ∀ s ∈ bbCoreFns.map Fn.name, s ∉ kissatModule.fns.map Fn.name := by
-  intro s hs hk
-  have h1 := List.all_eq_true.mp hDisjBBKissatBool s hs
-  rw [List.contains_iff_mem.mpr hk] at h1; cases h1
+    ∀ s ∈ bbCoreFns.map Fn.name, s ∉ kissatModule.fns.map Fn.name :=
+  fn_names_disj_of_all (by t_kernel_rfl)
 
 theorem cecCore_names_disj_kissat :
-    ∀ s ∈ cecCoreFns.map Fn.name, s ∉ kissatModule.fns.map Fn.name := by
-  intro s hs hk
-  have h1 := List.all_eq_true.mp hDisjCecKissatBool s hs
-  rw [List.contains_iff_mem.mpr hk] at h1; cases h1
+    ∀ s ∈ cecCoreFns.map Fn.name, s ∉ kissatModule.fns.map Fn.name :=
+  fn_names_disj_of_all (by t_kernel_rfl)
 
 theorem cecCore_names_disj_bbCore :
-    ∀ s ∈ cecCoreFns.map Fn.name, s ∉ bbCoreFns.map Fn.name := by
-  intro s hs hb
-  have h1 := List.all_eq_true.mp hDisjCecBBBool s hs
-  rw [List.contains_iff_mem.mpr hb] at h1; cases h1
+    ∀ s ∈ cecCoreFns.map Fn.name, s ∉ bbCoreFns.map Fn.name :=
+  fn_names_disj_of_all (by t_kernel_rfl)
 
 /-- Canonical `Fn` entry for `"cec_check_bytes"` in `Cec.Src.Module.cecCoreModule`. -/
 @[expose] def cecTier2CheckBytesFn : Fn :=

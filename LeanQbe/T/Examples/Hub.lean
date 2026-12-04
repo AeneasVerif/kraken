@@ -512,6 +512,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_run_ctx_hybrid
 public import LeanQbe.T.Examples.Cec.Proofs.BvLink
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
+public import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge

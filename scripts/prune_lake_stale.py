@@ -21,16 +21,22 @@ Safety guards:
 
 from __future__ import annotations
 
-import argparse
 from collections import Counter
-from dataclasses import asdict, dataclass
-import json
+from dataclasses import dataclass
 from pathlib import Path
 import re
 import subprocess
 import sys
 
-MIB = float(1024**2)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _prune_common import (  # noqa: E402
+    MIB,
+    apply_prune_actions,
+    build_prune_parser,
+    build_summary_base,
+    emit_prune_output,
+    resolve_repo_root as _resolve_repo_root,
+)
 
 LIB_LEAN_SUFFIXES: tuple[str, ...] = tuple(
     sorted(
@@ -89,17 +95,7 @@ class StaleArtifact:
 
 def resolve_repo_root(raw_root: str | None) -> Path:
     """Resolve the git worktree top-level directory from `raw_root` or cwd."""
-    start = Path(raw_root).resolve() if raw_root else Path.cwd().resolve()
-    res = subprocess.run(
-        ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode != 0 or not res.stdout.strip():
-        msg = res.stderr.strip() or f"not a git worktree: {start}"
-        raise RuntimeError(msg)
-    return Path(res.stdout.strip()).resolve()
+    return _resolve_repo_root(raw_root, allow_bare=False, require_worktree=True)
 
 
 def validate_build_dir(repo_root: Path, raw_build_dir: str | None) -> Path:
@@ -234,35 +230,27 @@ def apply_pruning(
     build_dir: Path, stale: list[StaleArtifact]
 ) -> tuple[int, int, list[dict[str, str]]]:
     """Delete approved orphaned artifact files and empty subdirs."""
-    deleted_files = 0
-    deleted_bytes = 0
-    errors: list[dict[str, str]] = []
     build_resolved = build_dir.resolve()
     allowed_roots = (
         (build_dir / "lib" / "lean").resolve(),
         (build_dir / "ir").resolve(),
     )
 
-    for item in stale:
+    def unlink_stale(item: StaleArtifact) -> None:
         target = build_dir / item.rel_path
-        try:
-            resolved = target.resolve()
-            if not resolved.is_relative_to(build_resolved):
-                raise ValueError(f"path escaped build dir: {target}")
-            if not any(resolved.is_relative_to(r) for r in allowed_roots):
-                raise ValueError(f"path outside lib/lean or ir: {target}")
-            target.unlink()
-            deleted_files += 1
-            deleted_bytes += item.size_bytes
-        except OSError as exc:
-            errors.append({"path": str(target), "error": str(exc)})
-        except ValueError as exc:
-            errors.append({"path": str(target), "error": str(exc)})
+        resolved = target.resolve()
+        if not resolved.is_relative_to(build_resolved):
+            raise ValueError(f"path escaped build dir: {target}")
+        if not any(resolved.is_relative_to(r) for r in allowed_roots):
+            raise ValueError(f"path outside lib/lean or ir: {target}")
+        target.unlink()
 
-    pruned_dirs = remove_empty_subdirs(build_dir / "lib" / "lean")
-    pruned_dirs += remove_empty_subdirs(build_dir / "ir")
-    _ = pruned_dirs
-    return deleted_files, deleted_bytes, errors
+    removed, errors = apply_prune_actions(
+        stale, unlink_stale, path_fn=lambda item: str(build_dir / item.rel_path)
+    )
+    remove_empty_subdirs(build_dir / "lib" / "lean")
+    remove_empty_subdirs(build_dir / "ir")
+    return len(removed), sum(item.size_bytes for item in removed), errors
 
 
 def build_summary(
@@ -296,32 +284,32 @@ def build_summary(
         sfx_key = ".olean.private.tmp.*" if ".tmp." in item.suffix else item.suffix
         by_suffix[sfx_key] += 1
 
-    return {
-        "mode": "apply" if apply else "dry-run",
-        "repo_root": str(repo_root),
-        "build_dir": str(build_dir),
-        "build_dir_exists": build_dir.is_dir(),
-        "keep_untracked": keep_untracked,
-        "tracked_lean_count": tracked_count,
-        "scanned_file_count": scanned_count,
-        "stale_file_count": len(stale),
-        "stale_module_count": len(stale_modules),
-        "stale_bytes": total_bytes,
-        "stale_mib": round(total_bytes / MIB, 2),
-        "untracked_on_disk_modules": untracked_hits,
-        "skipped_unknown_count": len(skipped_unknown),
-        "skipped_unknown_sample": skipped_unknown[:20],
-        "by_prefix_files": dict(sorted(by_prefix.items())),
-        "by_prefix_mib": {
+    return build_summary_base(
+        apply=apply,
+        errors=errors,
+        repo_root=str(repo_root),
+        build_dir=str(build_dir),
+        build_dir_exists=build_dir.is_dir(),
+        keep_untracked=keep_untracked,
+        tracked_lean_count=tracked_count,
+        scanned_file_count=scanned_count,
+        stale_file_count=len(stale),
+        stale_module_count=len(stale_modules),
+        stale_bytes=total_bytes,
+        stale_mib=round(total_bytes / MIB, 2),
+        untracked_on_disk_modules=untracked_hits,
+        skipped_unknown_count=len(skipped_unknown),
+        skipped_unknown_sample=skipped_unknown[:20],
+        by_prefix_files=dict(sorted(by_prefix.items())),
+        by_prefix_mib={
             k: round(v / MIB, 2) for k, v in sorted(bytes_by_prefix.items())
         },
-        "by_suffix_files": dict(sorted(by_suffix.items())),
-        "sample_stale_modules": stale_modules[:30],
-        "deleted_files": deleted_files,
-        "deleted_bytes": deleted_bytes,
-        "deleted_mib": round(deleted_bytes / MIB, 2),
-        "errors": errors,
-    }
+        by_suffix_files=dict(sorted(by_suffix.items())),
+        sample_stale_modules=stale_modules[:30],
+        deleted_files=deleted_files,
+        deleted_bytes=deleted_bytes,
+        deleted_mib=round(deleted_bytes / MIB, 2),
+    )
 
 
 def format_human(summary: dict[str, object], stale: list[StaleArtifact], verbose: bool) -> str:
@@ -367,32 +355,17 @@ def format_human(summary: dict[str, object], stale: list[StaleArtifact], verbose
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for `scripts/prune_lake_stale.py`."""
-    ap = argparse.ArgumentParser(
-        description=(
-            "Find and optionally prune orphaned .lake/build module artifacts "
-            "whose source .lean file no longer exists in git tracked files."
-        )
-    )
-    ap.add_argument(
-        "--root",
-        default=None,
-        help="Git repository/worktree root (default: resolved from cwd).",
+    ap = build_prune_parser(
+        "Find and optionally prune orphaned .lake/build module artifacts "
+        "whose source .lean file no longer exists in git tracked files.",
+        root_help="Git repository/worktree root (default: resolved from cwd).",
+        dry_run_help="Report stale artifacts without deleting anything (default).",
+        apply_help="Delete orphaned module artifacts under .lake/build/{lib/lean,ir}.",
     )
     ap.add_argument(
         "--build-dir",
         default=None,
         help="Lake build dir to inspect (default: <root>/.lake/build).",
-    )
-    mode = ap.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Report stale artifacts without deleting anything (default).",
-    )
-    mode.add_argument(
-        "--apply",
-        action="store_true",
-        help="Delete orphaned module artifacts under .lake/build/{lib/lean,ir}.",
     )
     ap.add_argument(
         "--keep-untracked",
@@ -404,11 +377,6 @@ def main(argv: list[str] | None = None) -> int:
         "-v",
         action="store_true",
         help="List every matched stale artifact in human output.",
-    )
-    ap.add_argument(
-        "--json",
-        action="store_true",
-        help="Emit machine-readable JSON output.",
     )
     args = ap.parse_args(argv)
 
@@ -462,11 +430,11 @@ def main(argv: list[str] | None = None) -> int:
         deleted_bytes=deleted_bytes,
         errors=errors,
     )
-    if args.json:
-        print(json.dumps(summary, indent=2))
-    else:
-        print(format_human(summary, stale, verbose=bool(args.verbose)))
-    return 1 if errors else 0
+    return emit_prune_output(
+        summary,
+        lambda: format_human(summary, stale, verbose=bool(args.verbose)),
+        as_json=bool(args.json),
+    )
 
 
 if __name__ == "__main__":

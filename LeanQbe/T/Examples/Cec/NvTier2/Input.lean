@@ -211,17 +211,6 @@ emitted exclusively by `cec_cone_refute_kissat` → `cec_write_cone_dimacs`). -/
 
 /-! ## 4. `WSlab` ↔ Separation-Logic Footprint Bridge -/
 
-private theorem wtree_getBytesAux_add (d : Nat) (t : WTree) :
-    ∀ (a b off : Nat),
-      WTree.getBytesAux d t off (a + b) =
-        WTree.getBytesAux d t off a ++ WTree.getBytesAux d t (off + a) b
-  | 0, _, _ => by simp [WTree.getBytesAux]
-  | a + 1, b, off => by
-    rw [Nat.succ_add]
-    dsimp only [WTree.getBytesAux]
-    rw [wtree_getBytesAux_add d t a b (off + 1), show off + (a + 1) = (off + 1) + a by omega]
-    rfl
-
 private theorem i8_bytes_eq : i8.bytes = 1 := by decide
 
 private theorem toBytes_i8_eq (b : UInt8) :
@@ -278,7 +267,7 @@ theorem cecTier2_mem_sep_of_wslab {s' : WSlab} {m' : Mem 64} (hrel : s'.Rel m')
   have hall_split : WTree.getBytesAux s'.depth s'.tree 0 560160 =
       (cecTier2ProbBs ++ (cecTier2HintsBs ++ (cecTier2PadBs ++ workBs))) := by
     dsimp only [workBs]
-    rw [show (560160 : Nat) = 160 + 560000 from rfl, wtree_getBytesAux_add, Nat.zero_add,
+    rw [show (560160 : Nat) = 160 + 560000 from rfl, WTree.getBytesAux_add, Nat.zero_add,
       hpref_bs, cecTier2PrefixBs]
     simp only [List.append_assoc]
   have hwork_len : workBs.length = 560000 := WTree.getBytesAux_length s'.depth s'.tree 560000 160

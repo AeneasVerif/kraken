@@ -23,20 +23,28 @@ removing them when BOTH `--apply` and `--prune-dead-cache` are passed.
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import is_dirty_worktree  # noqa: E402
-
-GIB = float(1024**3)
+from _prune_common import (  # noqa: E402
+    GIB,
+    apply_prune_actions,
+    build_prune_parser,
+    build_summary_base,
+    emit_prune_output,
+    git_base_cmd,
+    is_bare_git_dir,
+    path_variants,
+    resolve_repo_root as _resolve_repo_root,
+)
 
 
 @dataclass
@@ -62,14 +70,14 @@ class WorktreeDecision:
     detached: bool
     action: str  # "prune" | "keep" | "prune_metadata"
     reason: str
-    size_bytes: int
-    exclusive_bytes: int
-    is_ancestor_of_base: bool
-    anchored_by_other_ref: bool
-    anchored_refs: list[str]
-    dirty: bool | None
-    active_pids: list[int]
-    active_workers: list[str]
+    size_bytes: int = 0
+    exclusive_bytes: int = 0
+    is_ancestor_of_base: bool = False
+    anchored_by_other_ref: bool = False
+    anchored_refs: list[str] = field(default_factory=list)
+    dirty: bool | None = None
+    active_pids: list[int] = field(default_factory=list)
+    active_workers: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -81,36 +89,9 @@ class DeadCacheReport:
     action: str  # "report" | "prune" | "removed"
 
 
-def is_bare_git_dir(repo: Path) -> bool:
-    """Return True if `repo` is a bare git directory (without `.git` subdir)."""
-    return (
-        (repo / "objects").is_dir()
-        and (repo / "HEAD").is_file()
-        and not (repo / ".git").exists()
-    )
-
-
-def git_base_cmd(repo: Path, *args: str) -> list[str]:
-    """Build `git` argv handling bare repos under `safe.bareRepository=explicit`."""
-    if is_bare_git_dir(repo):
-        return ["git", "--git-dir", str(repo), *args]
-    return ["git", "-C", str(repo), *args]
-
-
 def resolve_repo_root(raw_root: str | None) -> Path:
     """Resolve worktree top-level (preferred) or bare git dir."""
-    start = Path(raw_root).resolve() if raw_root else Path.cwd().resolve()
-    if is_bare_git_dir(start):
-        return start
-    res = subprocess.run(
-        ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode == 0 and res.stdout.strip():
-        return Path(res.stdout.strip()).resolve()
-    return start
+    return _resolve_repo_root(raw_root, allow_bare=True, require_worktree=False)
 
 
 def parse_worktree_list(repo: Path) -> list[WorktreeEntry]:
@@ -351,41 +332,26 @@ BEE_DIR_RE = re.compile(r"bee-[^/]+")
 
 def is_bee_wt(wt_path: Path) -> bool:
     """Return True iff `wt_path` is a protected `bee-*/wt` build worktree."""
-    candidates = [wt_path.parts]
-    if wt_path.exists():
-        candidates.append(wt_path.resolve().parts)
-    for parts in candidates:
-        if len(parts) >= 2 and parts[-1] == "wt" and BEE_DIR_RE.fullmatch(parts[-2]):
-            return True
-    return False
+    return any(
+        len(p.parts) >= 2 and p.parts[-1] == "wt" and BEE_DIR_RE.fullmatch(p.parts[-2])
+        for p in path_variants(wt_path)
+    )
 
 
 def is_swarm_worktree(wt_path: Path) -> bool:
     """Return True iff `wt_path` is a `swarm-*` worker worktree."""
-    if wt_path.name.startswith("swarm-"):
-        return True
-    if wt_path.exists() and wt_path.resolve().name.startswith("swarm-"):
-        return True
-    return False
+    return any(p.name.startswith("swarm-") for p in path_variants(wt_path))
 
 
 def is_vartmp_path(wt_path: Path) -> bool:
     """Return True iff `wt_path` resides under `/var/tmp`."""
     vt = Path("/var/tmp")
-    if wt_path == vt or vt in wt_path.parents:
-        return True
-    if wt_path.exists():
-        rp = wt_path.resolve()
-        if rp == vt or vt in rp.parents:
-            return True
-    return False
+    return any(p == vt or vt in p.parents for p in path_variants(wt_path))
 
 
 def is_current_worktree(wt_path: Path, cwd: Path, repo_root: Path) -> bool:
     """Return True if `cwd` or `repo_root` equals or is inside `wt_path`."""
-    candidates = [cwd]
-    if repo_root != cwd:
-        candidates.append(repo_root)
+    candidates = [cwd] if repo_root == cwd else [cwd, repo_root]
     wt_res = wt_path.resolve() if wt_path.exists() else wt_path
     for p in candidates:
         p_res = p.resolve() if p.exists() else p
@@ -492,14 +458,7 @@ def classify_worktrees(
                     detached=wt.detached,
                     action="keep",
                     reason="primary_or_bare",
-                    size_bytes=0,
-                    exclusive_bytes=0,
-                    is_ancestor_of_base=False,
-                    anchored_by_other_ref=False,
-                    anchored_refs=[],
                     dirty=False,
-                    active_pids=[],
-                    active_workers=[],
                 )
             )
             continue
@@ -513,14 +472,6 @@ def classify_worktrees(
                     detached=wt.detached,
                     action="prune_metadata",
                     reason="missing_directory",
-                    size_bytes=0,
-                    exclusive_bytes=0,
-                    is_ancestor_of_base=False,
-                    anchored_by_other_ref=False,
-                    anchored_refs=[],
-                    dirty=None,
-                    active_pids=[],
-                    active_workers=[],
                 )
             )
             continue
@@ -600,15 +551,10 @@ def apply_pruning(
     repo: Path, decisions: list[WorktreeDecision]
 ) -> tuple[list[str], list[dict[str, str]]]:
     """Remove approved worktrees and prune stale metadata."""
-    removed: list[str] = []
-    errors: list[dict[str, str]] = []
-    need_meta_prune = False
-    for d in decisions:
-        if d.action == "prune_metadata":
-            need_meta_prune = True
-            continue
-        if d.action != "prune":
-            continue
+    need_meta_prune = any(d.action == "prune_metadata" for d in decisions)
+    prunable = [d for d in decisions if d.action == "prune"]
+
+    def remove_worktree(d: WorktreeDecision) -> None:
         # Remove via `git worktree remove` (re-check clean status inside git).
         res = subprocess.run(
             git_base_cmd(repo, "worktree", "remove", d.path),
@@ -616,15 +562,13 @@ def apply_pruning(
             text=True,
             check=False,
         )
-        if res.returncode == 0:
-            removed.append(d.path)
-        else:
-            errors.append(
-                {
-                    "path": d.path,
-                    "error": (res.stderr or res.stdout).strip(),
-                }
-            )
+        if res.returncode != 0:
+            raise RuntimeError((res.stderr or res.stdout).strip())
+
+    removed_items, errors = apply_prune_actions(
+        prunable, remove_worktree, path_fn=lambda d: d.path
+    )
+    removed = [d.path for d in removed_items]
     if need_meta_prune or removed:
         subprocess.run(
             git_base_cmd(repo, "worktree", "prune"),
@@ -670,38 +614,38 @@ def build_summary(
     for d in decisions:
         reason_counts[d.reason] = reason_counts.get(d.reason, 0) + 1
 
-    return {
-        "mode": "apply" if apply else "dry-run",
-        "repo": str(repo),
-        "base": base_ref,
-        "all_anchored": all_anchored,
-        "include_vartmp": include_vartmp,
-        "include_non_swarm": include_non_swarm,
-        "include_bee": include_bee,
-        "prune_dead_cache": prune_dead_cache,
-        "total_worktrees": len(decisions),
-        "prunable_count": len(prunable),
-        "prunable_metadata_count": len(meta_only),
-        "kept_count": len(kept),
-        "reclaimable_bytes": wt_bytes,
-        "reclaimable_gib": round(wt_bytes / GIB, 3),
-        "exclusive_reclaimable_bytes": wt_excl_bytes,
-        "exclusive_reclaimable_gib": round(wt_excl_bytes / GIB, 3),
-        "anchored_extra_count": len(anch_extra),
-        "anchored_extra_gib": round(anch_extra_bytes / GIB, 3),
-        "active_lake_cache_dir": active_cache,
-        "dead_caches": [asdict(c) for c in dead_caches],
-        "dead_cache_total_gib": round(dead_cache_bytes / GIB, 3),
-        "dead_cache_reclaimable_gib": round(dead_cache_prune_bytes / GIB, 3),
-        "total_reclaimable_gib": round(
+    return build_summary_base(
+        apply=apply,
+        errors=errors,
+        repo=str(repo),
+        base=base_ref,
+        all_anchored=all_anchored,
+        include_vartmp=include_vartmp,
+        include_non_swarm=include_non_swarm,
+        include_bee=include_bee,
+        prune_dead_cache=prune_dead_cache,
+        total_worktrees=len(decisions),
+        prunable_count=len(prunable),
+        prunable_metadata_count=len(meta_only),
+        kept_count=len(kept),
+        reclaimable_bytes=wt_bytes,
+        reclaimable_gib=round(wt_bytes / GIB, 3),
+        exclusive_reclaimable_bytes=wt_excl_bytes,
+        exclusive_reclaimable_gib=round(wt_excl_bytes / GIB, 3),
+        anchored_extra_count=len(anch_extra),
+        anchored_extra_gib=round(anch_extra_bytes / GIB, 3),
+        active_lake_cache_dir=active_cache,
+        dead_caches=[asdict(c) for c in dead_caches],
+        dead_cache_total_gib=round(dead_cache_bytes / GIB, 3),
+        dead_cache_reclaimable_gib=round(dead_cache_prune_bytes / GIB, 3),
+        total_reclaimable_gib=round(
             (wt_bytes + dead_cache_prune_bytes) / GIB, 3
         ),
-        "reason_counts": reason_counts,
-        "removed_worktrees": removed_paths,
-        "errors": errors,
-        "prunable_worktrees": [asdict(d) for d in prunable],
-        "kept_worktrees": [asdict(d) for d in kept],
-    }
+        reason_counts=reason_counts,
+        removed_worktrees=removed_paths,
+        prunable_worktrees=[asdict(d) for d in prunable],
+        kept_worktrees=[asdict(d) for d in kept],
+    )
 
 
 def format_human(summary: dict[str, object]) -> str:
@@ -738,20 +682,11 @@ def format_human(summary: dict[str, object]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for `scripts/prune_worktrees.py`."""
-    ap = argparse.ArgumentParser(
-        description="Safely prune merged/anchored secondary git worktrees."
-    )
-    ap.add_argument("--root", default=None, help="Git repo or worktree root.")
-    mode = ap.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Report prunable worktrees without deleting anything (default).",
-    )
-    mode.add_argument(
-        "--apply",
-        action="store_true",
-        help="Actually remove approved clean secondary worktrees.",
+    ap = build_prune_parser(
+        "Safely prune merged/anchored secondary git worktrees.",
+        root_help="Git repo or worktree root.",
+        dry_run_help="Report prunable worktrees without deleting anything (default).",
+        apply_help="Actually remove approved clean secondary worktrees.",
     )
     ap.add_argument(
         "--base",
@@ -794,11 +729,6 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="Additional path substring to protect unconditionally (repeatable).",
     )
-    ap.add_argument(
-        "--json",
-        action="store_true",
-        help="Emit machine-readable JSON output.",
-    )
     args = ap.parse_args(argv)
 
     repo = resolve_repo_root(args.root)
@@ -838,11 +768,9 @@ def main(argv: list[str] | None = None) -> int:
         removed_paths=removed,
         errors=errors,
     )
-    if args.json:
-        print(json.dumps(summary, indent=2))
-    else:
-        print(format_human(summary))
-    return 1 if errors else 0
+    return emit_prune_output(
+        summary, lambda: format_human(summary), as_json=bool(args.json)
+    )
 
 
 if __name__ == "__main__":
