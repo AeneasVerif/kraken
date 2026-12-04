@@ -1,0 +1,253 @@
+module
+
+import LeanQbe.T.Amd64.Targ
+import LeanQbe.T.Main
+import LeanQbe.T.MainHints
+import LeanQbe.T.Spill
+meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Main
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Spill
+
+/-!
+# Hot-Loop Untrusted Spill & Branch Hint Tests (`SpillHotloopTest`)
+
+Regression tests for `opt-hints-hotloop` (`C1`, `C2`, `C6a-hint`) on `x64Target`:
+1. `C1` (`invertJnz`): nested hot-loop ordering compares (`isOrderCmpOp`) with short
+   `continue`-to-loop-latch fast paths invert (`invertJnz = true`), while bitmask (`& != 0`)
+   `continue` guards inside the same loop stay uninverted (`invertJnz = false`).
+2. `C2` (`coldCallM` + `rematDefArr0`): cold call-only guards inside nested loops (`mult >= 1600`)
+   discount `callW` (`coldCallM = max 1 (mult / 64)`) when `nGpr >= 12` (without starving x64's
+   `7` caller-saved GPRs), and leaf `addImm64` rematerialization (`rematDefArr0`) runs on x64
+   (`nGpr < 12`) cleanly through `Rega.lowerFn` and `compileModule`.
+3. `C6a-hint` (`csOrder`): x64 callee-saved allocation orders `[rbx, r12, r14, r15, rbp, r13]` so
+   functions needing `<= 4` callee-saved registers never touch `rbp` or `r13` (avoiding `+1B`
+   `disp8=0` base-pointer encodings).
+-/
+
+set_option autoImplicit false
+
+section
+
+namespace LeanQbeTest.T.SpillHotloopTest
+
+open LeanQbe.T LeanQbe.T.Amd64
+
+meta def x64Hints (f : Fn) : x64Target.toIsa.Hints :=
+  Spill.hints x64Target.toIsa f
+
+meta def x64Check (f : Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
+  let mf := f.mid x64LegalTarget
+  let h := Spill.hints x64Target.toIsa mf
+  (Rega.lowerFn x64Target.toIsa h mf.ext mf).isOk &&
+  (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes exs [] 0 [f]
+    [Fn.computeHints x64Target.toIsa x64LegalTarget f]).isOk
+
+meta def jnzIpsWhere (p : Live.Tree → Live.Tree → Bool) : Live.Tree → List Nat
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k
+  | .call _ _ _ _ _ _ _ k => jnzIpsWhere p k
+  | .jnz _ ip _ _ t e =>
+    (if p t e then [ip] else []) ++ jnzIpsWhere p t ++ jnzIpsWhere p e
+  | .group _ bs k => jnzIpsWhereB p bs ++ jnzIpsWhere p k
+  | _ => []
+where
+  jnzIpsWhereB (p : Live.Tree → Live.Tree → Bool) : Live.TreeBlocks → List Nat
+    | .nil => []
+    | .cons _ _ b bs => jnzIpsWhere p b ++ jnzIpsWhereB p bs
+
+/-! ## 1. `C1`: Ordering Fast-Path `continue` Fallthrough vs Bitmask Guard -/
+
+/-- Deep nested loop (`outer` -> `mid` -> `inner`, `mult >= 1600`): inside `inner`, `bv > 0` jumps
+straight to `inner` (`continue`) while its slow arm enters nested `slowLoop`, and
+`(chdr & 1) != 0` also jumps straight to `inner`. `bv > 0` must invert (`invertJnz = true`),
+while `(chdr & 1) != 0` stays `false`. -/
+meta def hotContNestedFn : Fn :=
+  ⟨"hotContNested", [i64, i64, i64], [i64], fun _ _ (n, bv, chdr, ()) =>
+    .group (sig := [[i64], [i64, i64]])
+      (fun (doneOuter, outer, ()) =>
+        .cons (fun (acc, ()) => .ret (.var acc, ()))
+        (.cons (fun (oi, acc, ()) =>
+          .let_ (op2 (.cmp .ult i64) (.var oi) (.var n)) fun (co, ()) =>
+          .jnz (.var co)
+            (.group (sig := [[i64], [i64, i64]])
+              (fun (doneMid, mid, ()) =>
+                .cons (fun (accM, ()) =>
+                  .let_ (op2 (.add i64) (.var oi) (.imm 1#64)) fun (oi1, ()) =>
+                  .jump outer (.var oi1, .var accM, ()))
+                (.cons (fun (mi, accMid, ()) =>
+                  .let_ (op2 (.cmp .ult i64) (.var mi) (.var n)) fun (cm, ()) =>
+                  .jnz (.var cm)
+                    (.group (sig := [[i64], [i64, i64]])
+                      (fun (doneInner, inner, ()) =>
+                        .cons (fun (accIn, ()) =>
+                          .let_ (op2 (.add i64) (.var mi) (.imm 1#64)) fun (mi1, ()) =>
+                          .jump mid (.var mi1, .var accIn, ()))
+                        (.cons (fun (p, accI, ()) =>
+                          .let_ (op2 (.cmp .ult i64) (.var p) (.var n)) fun (ci, ()) =>
+                          .jnz (.var ci)
+                            (.let_ (op2 (.add i64) (.var p) (.imm 1#64)) fun (p1, ()) =>
+                             .let_ (op2 (.cmp .sgt i64) (.var bv) (.imm 0#64)) fun (cOrd, ()) =>
+                             .jnz (.var cOrd)
+                               (.jump inner (.var p1, .var accI, ()))
+                               (.let_ (op2 (.and i64) (.var chdr) (.imm 1#64)) fun (m, ()) =>
+                                .let_ (op2 (.cmp .ne i64) (.var m) (.imm 0#64)) fun (cMask, ()) =>
+                                .jnz (.var cMask)
+                                  (.jump inner (.var p1, .var accI, ()))
+                                  (.group (sig := [[i64, i64]])
+                                    (fun (slowLoop, ()) =>
+                                      .cons (fun (j, accS, ()) =>
+                                        .let_ (op2 (.cmp .ult i64) (.var j) (.var n))
+                                          fun (cs, ()) =>
+                                        .jnz (.var cs)
+                                          (.let_ (op2 (.add i64) (.var j) (.imm 1#64))
+                                            fun (j1, ()) =>
+                                           .let_ (op2 (.add i64) (.var accS) (.var j1))
+                                             fun (accS1, ()) =>
+                                           .jump slowLoop (.var j1, .var accS1, ()))
+                                          (.jump inner (.var p1, .var accS, ()))) .nil)
+                                    (fun (slowLoop, ()) =>
+                                      .jump slowLoop (.imm 0#64, .var accI, ())))))
+                            (.jump doneInner (.var accI, ()))) .nil))
+                      (fun (_, inner, ()) => .jump inner (.imm 0#64, .var accMid, ())))
+                    (.jump doneMid (.var accMid, ()))) .nil))
+              (fun (_, mid, ()) => .jump mid (.imm 0#64, .var acc, ())))
+            (.jump doneOuter (.var acc, ()))) .nil))
+      (fun (_, outer, ()) => .jump outer (.imm 0#64, .imm 0#64, ()))⟩
+
+#guard x64Check hotContNestedFn
+#guard
+  let t0 := (Live.Tree.ofFn hotContNestedFn).1
+  let h := x64Hints hotContNestedFn
+  let ordIps := jnzIpsWhere (fun t e =>
+    match t, e with
+    | .jump .., .let_ .. => true
+    | _, _ => false) t0
+  let maskIps := jnzIpsWhere (fun t e =>
+    match t, e with
+    | .jump .., .group .. => true
+    | _, _ => false) t0
+  !ordIps.isEmpty && ordIps.all (h.invertJnz.getD · false) &&
+  !maskIps.isEmpty && maskIps.all (fun ip => !h.invertJnz.getD ip false)
+
+/-! ## 2. `C2`: Nested-Loop Cold-Call Discounting & Leaf x64 Rematerialization -/
+
+/-- Deep nested loop (`mult >= 1600`) with a cold call-only guard (`!lt && !le && ct && !ce`):
+`coldCallM` scales the call-arm branch weight to `max 1 (mult / 64)` when `nGpr >= 12` (Arm64)
+while preserving x64 (`nGpr = 7`) `exitM`/`asymM` thresholds. -/
+meta def coldLoopCallFn : Fn :=
+  ⟨"coldLoopCall", [i64, i64, i64], [i64], fun _ _ (n, ovf, x, ()) =>
+    .group (sig := [[i64], [i64, i64]])
+      (fun (doneOuter, outer, ()) =>
+        .cons (fun (acc, ()) => .ret (.var acc, ()))
+        (.cons (fun (oi, acc, ()) =>
+          .let_ (op2 (.cmp .ult i64) (.var oi) (.var n)) fun (co, ()) =>
+          .jnz (.var co)
+            (.group (sig := [[i64], [i64, i64]])
+              (fun (doneMid, mid, ()) =>
+                .cons (fun (accM, ()) =>
+                  .let_ (op2 (.add i64) (.var oi) (.imm 1#64)) fun (oi1, ()) =>
+                  .jump outer (.var oi1, .var accM, ()))
+                (.cons (fun (mi, accMid, ()) =>
+                  .let_ (op2 (.cmp .ult i64) (.var mi) (.var n)) fun (cm, ()) =>
+                  .jnz (.var cm)
+                    (.group (sig := [[i64], [i64, i64]])
+                      (fun (doneInner, inner, ()) =>
+                        .cons (fun (accIn, ()) =>
+                          .let_ (op2 (.add i64) (.var mi) (.imm 1#64)) fun (mi1, ()) =>
+                          .jump mid (.var mi1, .var accIn, ()))
+                        (.cons (fun (i, accI, ()) =>
+                          .let_ (op2 (.cmp .ult i64) (.var i) (.var n)) fun (ci, ()) =>
+                          .jnz (.var ci)
+                            (.let_ (op2 (.add i64) (.var i) (.imm 1#64)) fun (i1, ()) =>
+                             .let_ (op2 (.cmp .ne i64) (.var ovf) (.imm 0#64)) fun (cOvf, ()) =>
+                             .jnz (.var cOvf)
+                               (.call (as := [i64]) (bs := [i64]) "extFn" (.var x, ())
+                                 fun (r, ()) =>
+                                .let_ (op2 (.add i64) (.var accI) (.var r)) fun (acc1, ()) =>
+                                .jump inner (.var i1, .var acc1, ()))
+                               (.let_ (op2 (.add i64) (.var accI) (.var x)) fun (acc2, ()) =>
+                                .jump inner (.var i1, .var acc2, ())))
+                            (.jump doneInner (.var accI, ()))) .nil))
+                      (fun (_, inner, ()) => .jump inner (.imm 0#64, .var accMid, ())))
+                    (.jump doneMid (.var accMid, ()))) .nil))
+              (fun (_, mid, ()) => .jump mid (.imm 0#64, .var acc, ())))
+            (.jump doneOuter (.var acc, ()))) .nil))
+      (fun (_, outer, ()) => .jump outer (.imm 0#64, .imm 0#64, ()))⟩
+
+#guard x64Check coldLoopCallFn [(⟨"extFn", [i64], [i64]⟩, 0)]
+#guard
+  let t0 := (Live.Tree.ofFn coldLoopCallFn).1
+  let (loops, loopReach) := Spill.loopBlocksScoped (Spill.blocksWithMin t0)
+  let c16 : Spill.Ctx x64Target.toIsa := {
+    allGpr := x64Target.frame.allocatable, allVec := [], gReg := .empty, vReg := .empty,
+    nGpr := 16, nVec := 0, gAlloc := List.range 16, csIds := [], vAlloc := [],
+    gScr := none, vScr := none, cross := .empty, loops, loopReach, blkLoops := .empty,
+    banks := .empty, flagHome := .empty, bparams := .empty, lTrie := .empty,
+    addrDeps := .empty, rmwDeps := .empty, isLeaf := false, cfg := { backEdgeCoal := false } }
+  let acc := Spill.gather c16 [] [] Spill.baseMult .empty t0 {}
+  let callGuards := jnzIpsWhere (fun t e =>
+    match t, e with
+    | .call .., .let_ .. => true
+    | _, _ => false) t0
+  !callGuards.isEmpty && callGuards.all fun ip =>
+    match acc.brW.find? ip with
+    | some (m, mT, mE) => m >= 1600 && mT == max 1 (m / 64) && mT < mE
+    | none => false
+
+/-- High-pressure leaf function with rematerializable `base + 128` (`addImm64`) lowers cleanly
+with `rematDefArr0` active on x64 (`nGpr < 12`). -/
+meta def x64LeafRematFn : Fn :=
+  ⟨"x64LeafRemat", [i64, i64, i64], [i64], fun _ _ (k, a, b, ()) =>
+    .let_ (op2 (.add i64) (.var k) (.imm 128#64)) fun (p, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.imm 1#64)) fun (x0, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.imm 2#64)) fun (x1, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.imm 3#64)) fun (x2, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.imm 4#64)) fun (x3, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 5#64)) fun (x4, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 6#64)) fun (x5, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 7#64)) fun (x6, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.var x1)) fun (s0, ()) =>
+    .let_ (op2 (.add i64) (.var s0) (.var x2)) fun (s1, ()) =>
+    .let_ (op2 (.add i64) (.var s1) (.var x3)) fun (s2, ()) =>
+    .let_ (op2 (.add i64) (.var s2) (.var x4)) fun (s3, ()) =>
+    .let_ (op2 (.add i64) (.var s3) (.var x5)) fun (s4, ()) =>
+    .let_ (op2 (.add i64) (.var s4) (.var x6)) fun (s5, ()) =>
+    .let_ (op2 (.add i64) (.var s5) (.var p)) fun (res, ()) =>
+    .ret (.var res, ())⟩
+
+#guard x64Check x64LeafRematFn
+
+/-! ## 3. `C6a-hint`: `.rbp`/`.r13` Last in x64 `csIds` (`[rbx, r12, r14, r15, rbp, r13]`) -/
+
+/-- Function with 3 call-crossing live variables across two calls allocates `.rbx`/`.r12`/`.r14`
+and avoids `.rbp`/`.r13`, eliminating `+1B` `disp8=0` encodings without changing `Amd64/Frame`. -/
+meta def csOrderThreeVarsFn : Fn :=
+  ⟨"csOrderThreeVars", [i64, i64, i64], [i64], fun _ _ (a, b, c, ()) =>
+    .call (as := [i64]) (bs := [i64]) "extFn" (.var a, ()) fun (r0, ()) =>
+    .call (as := [i64]) (bs := [i64]) "extFn" (.var r0, ()) fun (r1, ()) =>
+    .let_ (op2 (.add i64) (.var r1) (.var a)) fun (s0, ()) =>
+    .let_ (op2 (.add i64) (.var s0) (.var a)) fun (s0b, ()) =>
+    .let_ (op2 (.add i64) (.var s0b) (.var b)) fun (s1, ()) =>
+    .let_ (op2 (.add i64) (.var s1) (.var b)) fun (s1b, ()) =>
+    .let_ (op2 (.add i64) (.var s1b) (.var c)) fun (s2, ()) =>
+    .let_ (op2 (.add i64) (.var s2) (.var c)) fun (s2b, ()) =>
+    .ret (.var s2b, ())⟩
+
+#guard x64Check csOrderThreeVarsFn [(⟨"extFn", [i64], [i64]⟩, 0)]
+#guard
+  let saved := (x64Hints csOrderThreeVarsFn).saved
+  saved.length == 3 && !saved.contains .rbp && !saved.contains .r13
+
+/-! ## 4. Target Isolation Check -/
+
+open Lean in
+private def isForbiddenMod (m : Name) : Bool :=
+  let s := m.toString
+  (s.splitOn "Arm64").length > 1 || s.startsWith "Kraken.AArch64" ||
+    (s.splitOn "Vll").length > 1
+
+#eval show Lean.MetaM Unit from do
+  let bad := (← Lean.getEnv).header.moduleNames.filter isForbiddenMod
+  if !bad.isEmpty then throwError "SpillHotloopTest imports forbidden module: {bad.toList}"
+
+end LeanQbeTest.T.SpillHotloopTest

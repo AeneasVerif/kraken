@@ -69,8 +69,9 @@ structure GatherAcc where
   (zextEdges : List (Nat × Nat) := [])
   (invertJnz : Trie Bool := .empty)
   (ipW : Trie Nat := .empty)
+  (ordCmp : Trie Bool := .empty)
   (ipWArr defWArr jmpWArr inWArr : Array Nat := #[])
-  (isBPArr invertJnzArr : Array Bool := #[])
+  (isBPArr invertJnzArr ordCmpArr : Array Bool := #[])
   (brWArr : Array (Option (Nat × Nat × Nat)) := #[])
   (zextElideArr : Array (Option Nat) := #[])
 
@@ -156,45 +157,6 @@ def isTrivialTerm : Tree → Bool
 def isExitTerm : Tree → Bool
   | .ret .. | .exit .. | .stop _ => true
   | _ => false
-
-/-- Precomputed per-`jnz` branch properties (`hasLoop`, `hasCall`, jump targets) for O(1) lookup
-in `gatherAt`, avoiding repeated O(N) subtree traversals on nested branches. -/
-structure JnzInfo where
-  hasLoopT : Bool
-  hasLoopE : Bool
-  hasCallT : Bool
-  hasCallE : Bool
-  jumpsT : List Nat
-  jumpsE : List Nat
-
-mutual
-def preScanJnz (loops : Trie Bool) :
-    Tree → Std.HashMap Nat JnzInfo → Bool × Bool × List Nat × Std.HashMap Nat JnzInfo
-  | .let_ _ _ _ _ _ k, m | .load _ _ _ _ _ k, m | .store _ _ _ _ _ k, m | .skip _ _ k, m =>
-    preScanJnz loops k m
-  | .call _ _ _ _ _ _ _ k, m =>
-    let (hl, _, js, m1) := preScanJnz loops k m
-    (hl, true, js, m1)
-  | .jnz _ ip _ _ t e, m =>
-    let (hlT, hcT, jT, m1) := preScanJnz loops t m
-    let (hlE, hcE, jE, m2) := preScanJnz loops e m1
-    let m3 := m2.insert ip ⟨hlT, hlE, hcT, hcE, jT, jE⟩
-    (hlT || hlE, hcT || hcE, unionFast jT jE, m3)
-  | .group _ bs k, m =>
-    let (hlB, hcB, jB, m1) := preScanJnzB loops bs m
-    let (hlK, hcK, jK, m2) := preScanJnz loops k m1
-    (hlB || hlK, hcB || hcK, unionFast jB jK, m2)
-  | .jump _ _ j _ _, m => (false, false, [j], m)
-  | .ret .., m | .exit .., m | .stop _, m => (false, false, [], m)
-
-def preScanJnzB (loops : Trie Bool) :
-    TreeBlocks → Std.HashMap Nat JnzInfo → Bool × Bool × List Nat × Std.HashMap Nat JnzInfo
-  | .nil, m => (false, false, [], m)
-  | .cons l _ b bs, m =>
-    let (hlB, hcB, jB, m1) := preScanJnz loops b m
-    let (hlBs, hcBs, jBs, m2) := preScanJnzB loops bs m1
-    (loops.getD l false || hlB || hlBs, hcB || hcBs, unionFast jB jBs, m2)
-end
 
 def splitBankArr {C : Type} (banks : Trie Bank) (flagHome : Trie C)
     (banksArr : Array Bank) (flagArr : Array Bool) (vs : List Nat) :
@@ -292,11 +254,16 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
     let ws' := addWeight defW defs wsU
     let (ipW, ipWA) := if 0 < acc.ipWArr.size then (acc.ipW, setArr acc.ipWArr ip mult)
       else (acc.ipW.insert ip mult, acc.ipWArr)
+    let (oc, ocA) :=
+      if isOrderCmpOp op then
+        if 0 < acc.ordCmpArr.size then (acc.ordCmp, setArr acc.ordCmpArr nv0 true)
+        else (acc.ordCmp.insert nv0 true, acc.ordCmpArr)
+      else (acc.ordCmp, acc.ordCmpArr)
     gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps blkZ32
       lazyTruncVars lps lpsS lr lrS mult loopMult isZ32' (some laBank) seen1 k
       { acc with
-        ipW, ipWArr := ipWA, weights := ws', defInterf := di, affEdges := aff,
-        gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts,
+        ipW, ipWArr := ipWA, ordCmp := oc, ordCmpArr := ocA, weights := ws', defInterf := di,
+        affEdges := aff, gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts,
         defWT := dw, defWArr := dwA, zextElide := ze, zextElideArr := zeA, zextEdges := zed }
   | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .load lv ip x t a k, acc =>
     let la := k.lv
@@ -410,6 +377,10 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
     let contM := max 1 (mult - guardM)
     let asymM := max 1 (mult / 4)
     let mainM := max 1 (mult - asymM)
+    let coldCallM :=
+      if Nat.ble 12 c.nGpr && Nat.ble (100 * baseMult) mult then max 1 (mult / 64) else exitM
+    let coldAsymM :=
+      if Nat.ble 12 c.nGpr && Nat.ble (100 * baseMult) mult then max 1 (mult / 64) else asymM
     let tt := isTrivialTerm t; let te := isTrivialTerm e
     let info := jnzMap.getD ip ⟨false, false, false, false, [], []⟩
     let (mT, mE) :=
@@ -426,10 +397,21 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
           else
             let lt := info.hasLoopT; let le := info.hasLoopE
             let ct := info.hasCallT; let ce := info.hasCallE
-            if !lt && !le && ct && !ce && !isExitTerm e then
-              (if te then (exitM, keepM) else (asymM, mainM))
+            let isOrd := if 0 < acc.ordCmpArr.size then acc.ordCmpArr.getD cx false
+              else acc.ordCmp.getD cx false
+            let isHotInner := Nat.ble (100 * baseMult) mult
+            let fastContT := isHotInner && isOrd && !lt && !ct && isShortContinue lpsS 16 t &&
+              (le || (isShortContinue lpsS 4 t && !ce &&
+                !isShortContinue lpsS 16 e && hasBranchTree e))
+            let fastContE := isHotInner && isOrd && !le && lt && !ce && isShortContinue lpsS 16 e
+            let fastContM :=
+              if Nat.ble 2 mult then (halfM + 1, max 1 (mult - (halfM + 1))) else (1, 1)
+            if fastContT && !fastContE then fastContM
+            else if fastContE && !fastContT then (fastContM.2, fastContM.1)
+            else if !lt && !le && ct && !ce && !isExitTerm e then
+              (if te then (coldCallM, keepM) else (coldAsymM, mainM))
             else if !lt && !le && ce && !ct && !isExitTerm t then
-              (if tt then (keepM, exitM) else (mainM, asymM))
+              (if tt then (keepM, coldCallM) else (mainM, coldAsymM))
             else if tt && !te then (guardM, contM)
             else if te && !tt then (contM, guardM)
             else (halfM, remHalf)
@@ -2119,7 +2101,12 @@ def hints (I : Isa) (f : Fn)
   let gRegArr := allGpr.toArray
   let vRegArr := (allVec.map some).toArray
   let gAlloc := List.range nGpr
-  let csIds := (List.range nCs).map (· + nGpr)
+  -- On x86-64 (nGpr = 7, nCs = 6, calleeSaved = [rbx, rbp, r12, r13, r14, r15]), allocate
+  -- rbx(0), r12(2), r14(4), r15(5) before rbp(1) and r13(3) to avoid +1B disp8=0 encoding.
+  let csOrder :=
+    if nGpr == 7 && nCs == 6 then [0, 2, 4, 5, 1, 3]
+    else List.range nCs
+  let csIds := csOrder.map (· + nGpr)
   let vAlloc := List.range nVec
   let gScr := if I.frame.scratch.isEmpty then none else some (nGpr + nCs)
   let vScr := if I.vec.vecScratch.isEmpty then none else some nVec
@@ -2132,12 +2119,10 @@ def hints (I : Isa) (f : Fn)
   let rmwDepsArr0 := trieToOptArr nip rmwDeps
   let latchIpsArr0 := trieToArrD nip false latchIps
   let rematDefArr0 : Array Bool :=
-    if Nat.blt nGpr 12 then #[]
-    else
-      let sc0 := scanRematTree I elideIps_0 addrDeps_0 rmwDeps .empty {} t0
-      sc0.cands.foldl (fun a cd =>
-        if sc0.bad.getD cd.x false || Nat.beq cd.x cd.base then a else setArr a cd.x true)
-        (Array.replicate nv false)
+    let sc0 := scanRematTree I elideIps_0 addrDeps_0 rmwDeps .empty {} t0
+    sc0.cands.foldl (fun a cd =>
+      if sc0.bad.getD cd.x false || Nat.beq cd.x cd.base then a else setArr a cd.x true)
+      (Array.replicate nv false)
   let colorPass (t1p : Tree) (adp : Trie (List Nat)) (useRemat : Bool) (rematRoot : Trie Nat)
       (rematOpIps : Trie Bool) (dropFlags : List Nat)
       (cachedFh? : Option (FlagHints I.Cond) := none) (assumeZImm : Bool := false)
@@ -2177,6 +2162,7 @@ def hints (I : Isa) (f : Fn)
       ipWArr := Array.replicate nip 0, defWArr := Array.replicate nv baseMult,
       jmpWArr := Array.replicate nip 0, inWArr := Array.replicate nl 0,
       isBPArr := Array.replicate nv false, invertJnzArr := Array.replicate nip false,
+      ordCmpArr := Array.replicate nv false,
       brWArr := Array.replicate nip none, zextElideArr := Array.replicate nip none }
     let acc := gather c [] [] baseMult initZ32 t acc0 rematRoot rematOpIps banksArr flagArr blkZ32
       lazyTruncVars
@@ -2346,6 +2332,7 @@ def hints (I : Isa) (f : Fn)
                   ipWArr := Array.replicate nip 0, defWArr := Array.replicate nv baseMult,
                   jmpWArr := Array.replicate nip 0, inWArr := Array.replicate nl 0,
                   isBPArr := Array.replicate nv false, invertJnzArr := Array.replicate nip false,
+                  ordCmpArr := Array.replicate nv false,
                   brWArr := Array.replicate nip none, zextElideArr := Array.replicate nip none }
                 let acc2 := gather c2 [] [] baseMult initZ32 t2 acc0_2 rRoot .empty
                   banksArr flagArr2 blkZ32_2 lazyTruncVars2

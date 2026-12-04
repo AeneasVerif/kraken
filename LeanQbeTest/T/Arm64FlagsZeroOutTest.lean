@@ -298,6 +298,26 @@ meta def cmpKeepSaLoadsFn : Fn :=
 #guard armChk [cmpKeepSaLoadsFn] &&
   countDirs isX16AddScaledDir (armCode [cmpKeepSaLoadsFn]) == 1
 
+/-! ## 4b. Dead-Flag ALU `.noFlags` (`SpillFlags.fillDeadNoFlags`, `C3`) -/
+
+/-- Dead-flag 32/64-bit `.add`/`.sub`/`.and` (including `add` feeding non-zero `.ult` compare
+`i' < n`) must receive `.noFlags` and emit `0` `ADDS`/`ANDS`/`ADDS`-like flag-setting ALU ops,
+while still keeping `CMP` (`SUBS XZR`) for the `.ult` compare. -/
+meta def deadFlagAluNoFlagsFn : Fn :=
+  ⟨"deadFlagAluNoFlags", [i64, i64, i32, i32], [i64], fun _ _ (i, n, a, b, ()) =>
+    .let_ (op2 (.add i64) (.var i) (.imm 1#64)) fun (i1, ()) =>
+    .let_ (op2 (.sub i64) (.var n) (.var i1)) fun (d, ()) =>
+    .let_ (op2 (.and i32) (.var a) (.var b)) fun (m, ()) =>
+    .let_ (op1 (.zext 32 64) (.var m)) fun (m64, ()) =>
+    .let_ (op2 (.add i64) (.var d) (.var m64)) fun (res, ()) =>
+    .let_ (op2 (.cmp .ult i64) (.var i1) (.var n)) fun (c, ()) =>
+    .jnz (.var c) (.ret (.var res, ())) (.ret (.var i1, ()))⟩
+
+#guard armChk [deadFlagAluNoFlagsFn] &&
+  countDirs isAddsDir (armCode [deadFlagAluNoFlagsFn]) == 0 &&
+  countDirs isAluSubsDir (armCode [deadFlagAluNoFlagsFn]) == 0 &&
+  countDirs isAndsDir (armCode [deadFlagAluNoFlagsFn]) == 0
+
 /-! ## 5. Axiom & Target Isolation Checks -/
 
 #print axioms LeanQbe.T.Arm64.armTarget

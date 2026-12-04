@@ -1469,6 +1469,74 @@ def arrayToDeadTrie (df : Array Bool) : Trie Bool := Id.run do
       t := t.insert ip true
   t
 
+/-- True when `I` supports a 1-for-1 flag-free `.noFlags` variant for 32/64-bit `.add`/`.sub`/`.and`
+(true on Arm64 via `armUsePlainBin`, false on x86-64). -/
+def isaHasPlainBinNoFlags (I : Isa) (r0 r1 : I.Reg) : Bool :=
+  match I.gpr.op (.add (.bits 64)) (.gpr r0, .gpr r1, ()) (.gpr r0, ()) .default,
+        I.gpr.op (.add (.bits 64)) (.gpr r0, .gpr r1, ()) (.gpr r0, ()) .noFlags with
+  | some (dDef, mDef), some (dNf, mNf) =>
+    !(mDef == FlagMask.none) && (mNf == FlagMask.none) && Nat.ble dNf.length dDef.length
+  | _, _ => false
+
+/-- True when `op` is a 32/64-bit `.add`/`.sub`/`.and` eligible for `.noFlags` on Arm64. -/
+def isArmFlagAluOp {ts : List Ty} (op : Op Rega.VNat ts) : Bool :=
+  let { sig := _, code, args := _ } := op
+  match ts, code with
+  | [.bits w], .add (.bits _)
+  | [.bits w], .sub (.bits _)
+  | [.bits w], .and (.bits _) => Nat.beq w 32 || Nat.beq w 64
+  | _, _ => false
+
+/-- Variables feeding a zero-equality compare (`x == 0` or `x != 0`, modulo `zext`/`sext` in
+`extSrc`) that `armAluZeroOut?` / `tryReuseFlagCmp` can elide. -/
+def isZeroEqCmp {ts : List Ty} (extSrc : Trie Nat) (op : Op Rega.VNat ts) : List Nat :=
+  let { sig := _, code, args } := op
+  match ts, code, args with
+  | [.bool], .cmp co (.bits n) .bool _, (a, b, ()) =>
+    if co == .eq || co == .ne then
+      match a, b with
+      | .var x, .imm c | .imm c, .var x =>
+        if c == 0#n then expandCmpVar extSrc x else []
+      | _, _ => []
+    else []
+  | _, _, _ => []
+
+/-- True when `k` contains a downstream `x == 0` / `x != 0` compare on `avail` (before a call or
+non-flag-preserving op) so `armAluZeroOut?` flag reuse should be preserved. -/
+def hasNextZeroCmpVar (avail : List Nat) (extSrc : Trie Nat) : Tree → Bool
+  | .let_ _ _ nv0 _ op k =>
+    if isBitsCmp op then (isZeroEqCmp extSrc op).any avail.contains
+    else
+      let extSrc' := nextExtSrc extSrc nv0 op
+      match opReuseFlagAction extSrc' nv0 op [] with
+      | some _ => hasNextZeroCmpVar avail extSrc' k
+      | none => false
+  | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k => hasNextZeroCmpVar avail extSrc k
+  | .jnz _ _ _ _ t e => hasNextZeroCmpVar avail extSrc t || hasNextZeroCmpVar avail extSrc e
+  | _ => false
+
+mutual
+/-- Populate `.noFlags` on dead-flag 32/64-bit `.add`/`.sub`/`.and` ops when `variant[ip]` is
+unset and `nv0` does not feed a downstream zero-compare (`armAluZeroOut?`). -/
+def fillDeadNoFlags (df : Array Bool) : Tree → Trie VariantHint → Trie VariantHint
+  | .let_ _ ip nv0 _ op k, vh =>
+    let vh1 :=
+      if df.getD ip false && (vh.find? ip).isNone && isArmFlagAluOp op &&
+          !hasNextZeroCmpVar [nv0] .empty k then
+        vh.insert ip .noFlags
+      else vh
+    fillDeadNoFlags df k vh1
+  | .load _ _ _ _ _ k, vh | .store _ _ _ _ _ k, vh | .skip _ _ k, vh
+  | .call _ _ _ _ _ _ _ k, vh => fillDeadNoFlags df k vh
+  | .jnz _ _ _ _ t e, vh => fillDeadNoFlags df t (fillDeadNoFlags df e vh)
+  | .group _ bs k, vh => fillDeadNoFlagsB df bs (fillDeadNoFlags df k vh)
+  | _, vh => vh
+
+def fillDeadNoFlagsB (df : Array Bool) : TreeBlocks → Trie VariantHint → Trie VariantHint
+  | .nil, vh => vh
+  | .cons _ _ b bs, vh => fillDeadNoFlagsB df bs (fillDeadNoFlags df b vh)
+end
+
 /-- Flag-web coloring to a fixpoint: a candidate left uncolored (e.g. an `.addc`/`.subb` carry-out
 whose `adcx`/`adox` variant another web targeted) is demoted to a non-candidate and the round
 is rerun, so no colored web relies on an unchosen variant. -/
@@ -1478,6 +1546,7 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
     (lTrie : Trie (List Nat)) (t : Tree) : FlagHints I.Cond :=
   let nip := maxIpTree t 0
   let emptyNext := nextCmpEmptyArr t nip
+  let doPlainNf := isaHasPlainBinNoFlags I r0 r1
   let isBoolArr : Array Bool := Id.run do
     let mut a := Array.replicate nv false
     for x in [0:nv] do
@@ -1490,7 +1559,8 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
     let df0 := computeDeadFlagsArr (C := I.Cond) (Array.replicate nv none) bparams t
       (Array.replicate nip false)
     let df1 := protectReuseFlagsArr emptyNext [] .empty t df0
-    { deadFlags := arrayToDeadTrie df1 }
+    let vh0 := if doPlainNf then fillDeadNoFlags df1 t .empty else .empty
+    { variant := vh0, deadFlags := arrayToDeadTrie df1 }
   else
     let initS : ScanArrInfo := {
       nv, nip,
@@ -1549,7 +1619,8 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
         if let some cc := st.flagHome[x]! then
           fh := fh.insert x cc
       fh
-    let vhTrie := st.variant.fold (fun m ip vh => m.insert ip vh) .empty
+    let vhTrie0 := st.variant.fold (fun m ip vh => m.insert ip vh) .empty
+    let vhTrie := if doPlainNf then fillDeadNoFlags df0 t vhTrie0 else vhTrie0
     let clrTrie := st.clearAt.fold (fun m ip => m.insert ip true) .empty
     { flagHome := fhTrie, variant := vhTrie, clearAt := clrTrie,
       deadFlags := arrayToDeadTrie df2 }

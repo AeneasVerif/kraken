@@ -1694,5 +1694,76 @@ def emitWithRefineFast {I : Isa} (c0 : Ctx I) (nv nl nip : Nat) (banksArr : Arra
                         evIn := listArrToTrie out.evInA, latchPrefs := listArrToTrie out.lpA }
   (stOut, out.finalSlots, cOut)
 
+/-! ## 5. Branch Pre-Scan & Hot-Loop Ordering Fast-Path Predicates -/
+
+/-- True when `op` defines a `.bool` ordering comparison (not `==`/`!=` equality/bitmask guard). -/
+def isOrderCmpOp {ts : List Ty} (op : Op VNat ts) : Bool :=
+  let { sig := _, code, args := _ } := op
+  match ts, code with
+  | [.bool], .cmp co (.bits _) .bool _ =>
+    match co with
+    | .slt | .sle | .sgt | .sge | .ult | .ule | .ugt | .uge => true
+    | _ => false
+  | _, _ => false
+
+/-- True when `t` contains a `.jnz` or `.group` control-flow split (not straight-line code). -/
+def hasBranchTree : Tree → Bool
+  | .jnz .. | .group .. => true
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .call _ _ _ _ _ _ _ k | .skip _ _ k => hasBranchTree k
+  | _ => false
+
+/-- True when `t` is a small straight-line fast-path (`<= fuel` non-branching nodes) ending in a
+direct jump to a label in `lpsS` (or a rotated loop-latch `jnz` whose `then` arm jumps to `lpsS`
+and `else` arm exits `lpsS`, as emitted for `continue;` inside C0 `while` loops). -/
+def isShortContinue (lpsS : Std.HashSet Nat) : Nat → Tree → Bool
+  | _, .jump _ _ j _ _ => lpsS.contains j
+  | _, .jnz _ _ _ _ (.jump _ _ j1 _ _) (.jump _ _ j2 _ _) =>
+    lpsS.contains j1 && !lpsS.contains j2
+  | fuel + 1, .let_ _ _ _ _ _ k => isShortContinue lpsS fuel k
+  | fuel + 1, .load _ _ _ _ _ k => isShortContinue lpsS fuel k
+  | fuel + 1, .store _ _ _ _ _ k => isShortContinue lpsS fuel k
+  | fuel + 1, .skip _ _ k => isShortContinue lpsS fuel k
+  | _, _ => false
+
+/-- Precomputed per-`jnz` branch properties (`hasLoop`, `hasCall`, jump targets) for O(1) lookup
+in `gatherAt`, avoiding repeated O(N) subtree traversals on nested branches. -/
+structure JnzInfo where
+  hasLoopT : Bool
+  hasLoopE : Bool
+  hasCallT : Bool
+  hasCallE : Bool
+  jumpsT : List Nat
+  jumpsE : List Nat
+
+mutual
+def preScanJnz (loops : Trie Bool) :
+    Tree → Std.HashMap Nat JnzInfo → Bool × Bool × List Nat × Std.HashMap Nat JnzInfo
+  | .let_ _ _ _ _ _ k, m | .load _ _ _ _ _ k, m | .store _ _ _ _ _ k, m | .skip _ _ k, m =>
+    preScanJnz loops k m
+  | .call _ _ _ _ _ _ _ k, m =>
+    let (hl, _, js, m1) := preScanJnz loops k m
+    (hl, true, js, m1)
+  | .jnz _ ip _ _ t e, m =>
+    let (hlT, hcT, jT, m1) := preScanJnz loops t m
+    let (hlE, hcE, jE, m2) := preScanJnz loops e m1
+    let m3 := m2.insert ip ⟨hlT, hlE, hcT, hcE, jT, jE⟩
+    (hlT || hlE, hcT || hcE, unionFast jT jE, m3)
+  | .group _ bs k, m =>
+    let (hlB, hcB, jB, m1) := preScanJnzB loops bs m
+    let (hlK, hcK, jK, m2) := preScanJnz loops k m1
+    (hlB || hlK, hcB || hcK, unionFast jB jK, m2)
+  | .jump _ _ j _ _, m => (false, false, [j], m)
+  | .ret .., m | .exit .., m | .stop _, m => (false, false, [], m)
+
+def preScanJnzB (loops : Trie Bool) :
+    TreeBlocks → Std.HashMap Nat JnzInfo → Bool × Bool × List Nat × Std.HashMap Nat JnzInfo
+  | .nil, m => (false, false, [], m)
+  | .cons l _ b bs, m =>
+    let (hlB, hcB, jB, m1) := preScanJnz loops b m
+    let (hlBs, hcBs, jBs, m2) := preScanJnzB loops bs m1
+    (loops.getD l false || hlB || hlBs, hcB || hcBs, unionFast jB jBs, m2)
+end
+
 end Spill
 end LeanQbe.T
