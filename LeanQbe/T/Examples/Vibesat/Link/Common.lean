@@ -10,9 +10,10 @@ public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Wasm.BulkSafety
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
-public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
+public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamDual
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
-public import LeanQbe.T.Examples.Vibesat.Proof.Full
+public import LeanQbe.T.Examples.Vibesat.Proofs.Full
+import LeanQbe.T.AbiLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.MainCertProof
@@ -22,7 +23,7 @@ import LeanQbe.T.Wasm.Safety
 /-!
 # Architecture-Neutral Linked Host/Wasm-Guest Verification Bridge (`Vibesat.Link.Common`)
 
-Connects `Vibesat.Proof.Full.vibesatHostModule_ok`, `Kissat.Build.Inl.Full` (`Float64..Walk`),
+Connects `Vibesat.Proofs.Full.vibesatHostModule_ok`, `Kissat.Build.Inl.Full` (`Float64..Walk`),
 `Wasm.Safety.wasm_preserves_host_mem`, `MainCertSeg.LinkedCert.fnSpec_inlinePlan`, and
 `MainLinkScc.linkChunks_fnSpec` (`0` ISA imports, `<= std3`, `M4`-clean) into:
 * `vibesatHostInlMod` & leaf/tail split aligned with `Kissat.Build.{Amd64,Arm64}.Full`,
@@ -39,14 +40,15 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
-open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
+open LeanQbe.T.Examples.Kissat.Build.Common.CertParamDual
 open LeanQbe.T.Examples.Vibesat.Src
 open LeanQbe.T.Examples.Vibesat.Wasm
-open LeanQbe.T.Examples.Vibesat.Proof.XorGaussSpec
-open LeanQbe.T.Examples.Vibesat.Proof.Full
+open LeanQbe.T.Examples.Vibesat.Spec
+open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+open LeanQbe.T.Examples.Vibesat.Proofs.Full
 
 /-! ## 1. External Guest Signature, Legalization, and Plan-Inlined Host Split -/
 
@@ -179,13 +181,13 @@ private theorem vibesatTail_planFor_empty :
       rw [hcon] at hne; cases hne
 
 private theorem vibesatLeafInlFns_eq :
-    inlineFnsPlan fullPlan [] vibesatLeafFns = vibesatLeafInlFns := by
+    inlineFnsPlan fullPlan [] Kissat.Proofs.Full.fullLeafFns = vibesatLeafInlFns := by
   have hlen_src : Kissat.Build.Inl.Search.inl.seg.srcFns = Kissat.Src.Search.fns := rfl
   have hlen_seg : Kissat.Build.Inl.Search.inl.seg.fns.length =
       Kissat.Src.Search.fns.length := by
     rw [Kissat.Build.Inl.Search.inl.seg.inl_eq, inlineFnsPlan_length, hlen_src]
   have hk : Kissat.Src.Full.kissatModule.fns =
-      vibesatLeafFns ++ Kissat.Src.Search.fns := rfl
+      Kissat.Proofs.Full.fullLeafFns ++ Kissat.Src.Search.fns := Kissat.Proofs.Full.kissatFns_split
   have hsplit : vibesatLeafSegs ++ [Kissat.Build.Inl.Search.inl.seg] = allSegs := by
     have hne : allSegs ≠ [] := by simp [allSegs]
     have hl : allSegs.getLast hne = Kissat.Build.Inl.Search.inl.seg := by simp [allSegs]
@@ -193,7 +195,7 @@ private theorem vibesatLeafInlFns_eq :
   have heq := inlFns_eq
   dsimp only [Module.inlinePlan, inlFns] at heq
   rw [hk, inlineFnsPlan_append, ← hsplit, inlSeg_allFns_append] at heq
-  have hlen_left : (inlineFnsPlan fullPlan [] vibesatLeafFns).length =
+  have hlen_left : (inlineFnsPlan fullPlan [] Kissat.Proofs.Full.fullLeafFns).length =
       vibesatLeafInlFns.length := by
     have hfull := congrArg List.length heq
     simp only [List.length_append, inlineFnsPlan_length, InlSeg.allFns,
@@ -207,14 +209,15 @@ private theorem vibesatLeafInlFns_eq :
 /-- `vibesatHostInlMod.fns` decomposes into frozen Kissat leaf chunks `++` `23` tail functions. -/
 public theorem vibesatHostInlMod_fns_eq :
     vibesatHostInlMod.fns = vibesatLeafInlFns ++ vibesatTailInlFns := by
-  have hf : Full.vibesatHostModule.fns = vibesatLeafFns ++ vibesatTailSrcFns := by
+  have hf : Full.vibesatHostModule.fns = Kissat.Proofs.Full.fullLeafFns ++ vibesatTailSrcFns := by
     dsimp only [Full.vibesatHostModule, vibesatTailSrcFns]
     rw [vibesatHostFns_eq, List.append_assoc]
   dsimp only [vibesatHostInlMod, Module.inlinePlan]
   rw [hf, inlineFnsPlan_append, vibesatLeafInlFns_eq]
   refine congrArg (vibesatLeafInlFns ++ ·) ?_
   have hcongr := inlineFnsPlan_congr (plan₁ := fullPlan) (plan₂ := [])
-    (c₁ := inlineFnsPlanCands fullPlan [] vibesatLeafFns) (c₂ := []) (B := vibesatTailSrcFns)
+    (c₁ := inlineFnsPlanCands fullPlan [] Kissat.Proofs.Full.fullLeafFns) (c₂ := [])
+    (B := vibesatTailSrcFns)
     (fun fn hfn => by simp [vibesatTail_planFor_empty fn hfn, planFor])
     (fun fn hfn nm hnm => by rw [vibesatTail_planFor_empty fn hfn] at hnm; cases hnm)
   exact hcongr.trans (inlineFnsPlan_nil_plan [] vibesatTailSrcFns)
@@ -1016,8 +1019,8 @@ public theorem vibesat_closed_linked_fnSpec {T : Target} [PostPairOk T] (L : Tar
     hmax hostCert h 0 guestCert.code.length hc_g hc_h
     (vibesatClosedHost_labelsUnique L hcl guestCert hostCert hsmall hndG hokG hdisj) h32 h64
 
-/-- Architecture-neutral Kraken `Eventually` UNSAT soundness + framing for ANY verified host
-satisfying `vibesatHostEnv "vibesat_solve_bytes"`. -/
+/-- Architecture-neutral Kraken `Eventually` dual SAT+UNSAT soundness + framing for ANY verified
+host satisfying `vibesatHostEnv "vibesat_solve_bytes"`. -/
 public theorem vibesat_solve_bytes_unsat_of_fnspec (A : ArchKissatAbi) (hh : A.T.mach.Host)
     {b : Nat}
     (hfn : A.T.FnSpec hh "vibesat_solve_bytes"
@@ -1038,14 +1041,16 @@ public theorem vibesat_solve_bytes_unsat_of_fnspec (A : ArchKissatAbi) (hh : A.T
           A.retGpr (A.T.mach.data st) = 20#64) ∧
         (A.retGpr (A.T.mach.data st) = 20#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+        (A.retGpr (A.T.mach.data st) = 10#64 →
+          ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
         A.calleeSpOk s (A.T.mach.data st) ∧
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           A.exitFrame s b ⋆ R) (A.T.mach.mem (A.T.mach.data st)))
       (A.T.mach.mkState s (A.T.mach.labelAddr hh "vibesat_solve_bytes")) :=
-  solve_bytes_unsat_of_fnspec A vibesatUnsatPkg hh hfn cnf_ptr work_ptr fuel cnfBytes wlen
+  solve_bytes_dual_of_fnspec A vibesatDualPkg hh hfn cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hargs hsp hmem
 
-/-- Architecture-neutral answer-only Kraken `Eventually` UNSAT soundness. -/
+/-- Architecture-neutral answer-only Kraken `Eventually` dual SAT+UNSAT soundness. -/
 public theorem vibesat_unsat_correct_of_fnspec (A : ArchKissatAbi) (hh : A.T.mach.Host)
     {b : Nat}
     (hfn : A.T.FnSpec hh "vibesat_solve_bytes"
@@ -1065,9 +1070,11 @@ public theorem vibesat_unsat_correct_of_fnspec (A : ArchKissatAbi) (hh : A.T.mac
         (A.retGpr (A.T.mach.data st) = 0#64 ∨ A.retGpr (A.T.mach.data st) = 10#64 ∨
           A.retGpr (A.T.mach.data st) = 20#64) ∧
         (A.retGpr (A.T.mach.data st) = 20#64 →
-          ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
+          ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+        (A.retGpr (A.T.mach.data st) = 10#64 →
+          ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
       (A.T.mach.mkState s (A.T.mach.labelAddr hh "vibesat_solve_bytes")) :=
-  unsat_correct_of_fnspec A vibesatUnsatPkg hh hfn cnf_ptr work_ptr fuel cnfBytes wlen
+  dual_correct_of_fnspec A vibesatDualPkg hh hfn cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hargs hsp hmem
 
 /-- Architecture-neutral closed-host concrete UNSAT execution witness (`b ≤ A.maxStack`). -/
@@ -1090,7 +1097,33 @@ public theorem vibesat_run_unsat_of_fnspec (A : ArchKissatAbi) (hh : A.T.mach.Ho
           (m6NvPayload nvM6UnsatBytes)
           (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,
             nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ()))
-        (A.T.mach.labelAddr hh "vibesat_solve_bytes")) :=
-  run_unsat_of_fnspec A vibesatUnsatPkg hh hfn hble
+        (A.T.mach.labelAddr hh "vibesat_solve_bytes")) := by
+  have ⟨locs, hlocs, _⟩ := A.argsIn_of_args5 (A.init_args5 0 [] 0#64 0#64 0#64 0#64 0#64)
+  have hassign : (A.T.toIsa.assignArgs [i64, i64, i64, i64, i64]).isSome = true :=
+    Option.isSome_iff_exists.mpr ⟨locs, hlocs⟩
+  have hcb_len : nvM6UnsatBytes.length ≤ 2048 := by decide
+  have hbs_len : (m6NvPayload nvM6UnsatBytes).length ≤ 8192 := by
+    rw [m6NvPayload_length, m6NvWorkLen_eq]
+    exact Nat.add_le_add_right hcb_len 6144
+  refine run_ret1_sep_i64_at A.init hh hfn hble
+    (m6NvPayload nvM6UnsatBytes)
+    (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,
+      nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ())
+    20#64
+    (fun m' => nvM6UnsatCnf.Unsat ∧
+      (bytes nvM6CnfPtr nvM6UnsatBytes ⋆
+        region nvM6UnsatWorkPtr m6NvWorkLen ⋆ emp) m')
+    (Nat.le_trans hbs_len A.maxMem_ge)
+    hassign
+    (Q := fun r m' => r = (20#64, ()) ∧ nvM6UnsatCnf.Unsat ∧
+      (bytes nvM6CnfPtr nvM6UnsatBytes ⋆
+        region nvM6UnsatWorkPtr m6NvWorkLen ⋆ emp) m')
+    ?_ (fun _ _ h => h)
+  refine vibesatDualPkg.solve_intro (R := emp) (by decide) (by decide) ?_ ?_
+  · rw [sep_emp, nvM6UnsatWorkPtr_eq_fullNvWorkPtr]
+    exact m6NvPayload_sep nvM6UnsatBytes hcb_len
+  · intro _ m' _ _ htr hm'
+    exact ⟨congrArg (·, ()) (htr 1 2 9 (by decide) (by decide) (by decide) m6Nv_unsat_bound
+      (by decide) nvM6Unsat_header nvM6Unsat_unitTrace), nvM6UnsatCnf_unsat, hm'⟩
 
 end LeanQbe.T.Examples.Vibesat.Link.Common

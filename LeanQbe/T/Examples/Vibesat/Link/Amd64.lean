@@ -153,10 +153,10 @@ public theorem vibesat_x64_hostCert_solve_bytes_fnSpec
     (hc_h : vibesatX64HostCert.code.IsInfixAt (x64Target.mach.prog h) k_h)
     (hu : x64Target.LabelsUnique h)
     (hguest : x64Target.FnSpec h "vibesat_wasm_xorgauss"
-      Vibesat.Proof.XorGaussSpec.vibesatWasmExternSpec vibesatX64GuestBound 0) :
+      Vibesat.Spec.vibesatWasmExternSpec vibesatX64GuestBound 0) :
     x64Target.Defined h "vibesat_solve_bytes" ∧
       x64Target.FnSpec h "vibesat_solve_bytes"
-        (Vibesat.Proof.Full.vibesatHostEnv "vibesat_solve_bytes"
+        (Vibesat.Proofs.Full.vibesatHostEnv "vibesat_solve_bytes"
           [i64, i64, i64, i64, i64] [i64])
         (vibesatX64HostCert.bound "vibesat_solve_bytes") 0 :=
   vibesat_hostCert_solve_bytes_fnSpec vibesatX64HostCert h k_h hc_h hu rfl rfl hguest
@@ -185,7 +185,7 @@ public theorem vibesat_x64_linked_scc_chunks_fnSpec
     (hu : x64Target.LabelsUnique h) :
     x64Target.Defined h "vibesat_solve_bytes" ∧
       x64Target.FnSpec h "vibesat_solve_bytes"
-        (Vibesat.Proof.Full.vibesatHostEnv "vibesat_solve_bytes"
+        (Vibesat.Proofs.Full.vibesatHostEnv "vibesat_solve_bytes"
           [i64, i64, i64, i64, i64] [i64])
         (vibesatX64HostCert.bound "vibesat_solve_bytes") 0 :=
   vibesat_linked_scc_chunks_fnSpec hdec hwf hnm hmem hty guestChunks hacyc hsub hext hcalls hnd
@@ -213,7 +213,7 @@ public theorem vibesat_x64_linked_certScc_fnSpec
     (hu : x64Target.LabelsUnique h) :
     x64Target.Defined h "vibesat_solve_bytes" ∧
       x64Target.FnSpec h "vibesat_solve_bytes"
-        (Vibesat.Proof.Full.vibesatHostEnv "vibesat_solve_bytes"
+        (Vibesat.Proofs.Full.vibesatHostEnv "vibesat_solve_bytes"
           [i64, i64, i64, i64, i64] [i64])
         (vibesatX64HostCert.bound "vibesat_solve_bytes") 0 :=
   vibesat_linked_certScc_fnSpec hdec hsub hwf hnm hmem hty hfEntry guestCert hacyc hble
@@ -241,7 +241,7 @@ public theorem vibesat_x64_linked_fnSpec
     (hu : x64Target.LabelsUnique h) :
     x64Target.Defined h "vibesat_solve_bytes" ∧
       x64Target.FnSpec h "vibesat_solve_bytes"
-        (Vibesat.Proof.Full.vibesatHostEnv "vibesat_solve_bytes"
+        (Vibesat.Proofs.Full.vibesatHostEnv "vibesat_solve_bytes"
           [i64, i64, i64, i64, i64] [i64])
         (vibesatX64HostCert.bound "vibesat_solve_bytes") 0 :=
   vibesat_linked_fnSpec hdec hsub hacyc hext hexits hwf hnm hmem hty hfEntry guestCert hble
@@ -270,7 +270,7 @@ public theorem vibesat_x64_closed_linked_fnSpec
     let h := vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall
     x64Target.Defined h "vibesat_solve_bytes" ∧
       x64Target.FnSpec h "vibesat_solve_bytes"
-        (Vibesat.Proof.Full.vibesatHostEnv "vibesat_solve_bytes"
+        (Vibesat.Proofs.Full.vibesatHostEnv "vibesat_solve_bytes"
           [i64, i64, i64, i64, i64] [i64])
         (vibesatX64HostCert.bound "vibesat_solve_bytes") 0 :=
   vibesat_closed_linked_fnSpec x64Layout x64LabelClean hdec hsub hacyc hext hexits hwf hnm hmem hty
@@ -314,6 +314,8 @@ public theorem vibesat_x64_solve_bytes_unsat
          x64KissatAbi.retGpr (x64Target.mach.data st) = 20#64) ∧
         (x64KissatAbi.retGpr (x64Target.mach.data st) = 20#64 →
           ∃ cnf, Kissat.Ref.parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+        (x64KissatAbi.retGpr (x64Target.mach.data st) = 10#64 →
+          ∃ cnf α, Kissat.Ref.parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
         x64KissatAbi.calleeSpOk s (x64Target.mach.data st) ∧
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           x64KissatAbi.exitFrame s (vibesatX64HostCert.bound "vibesat_solve_bytes") ⋆ R)
@@ -362,7 +364,9 @@ public theorem vibesat_x64_unsat_correct
          x64KissatAbi.retGpr (x64Target.mach.data st) = 10#64 ∨
          x64KissatAbi.retGpr (x64Target.mach.data st) = 20#64) ∧
         (x64KissatAbi.retGpr (x64Target.mach.data st) = 20#64 →
-          ∃ cnf, Kissat.Ref.parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
+          ∃ cnf, Kissat.Ref.parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+        (x64KissatAbi.retGpr (x64Target.mach.data st) = 10#64 →
+          ∃ cnf α, Kissat.Ref.parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
       (x64Target.mach.mkState s (x64Target.mach.labelAddr hh "vibesat_solve_bytes")) :=
   vibesat_unsat_correct_of_fnspec x64KissatAbi
     (vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall)
@@ -395,20 +399,20 @@ public theorem vibesat_x64_run_unsat
     Eventually (x64KissatAbi.T.mach.step hh) (fun st =>
       x64KissatAbi.T.mach.pc st = x64KissatAbi.init.ra0 ∧
         x64KissatAbi.T.mach.getGpr (x64KissatAbi.T.mach.data st) x64KissatAbi.init.ret0 = 20#64 ∧
-        ((fun m' => Kissat.Proof.Spec.nvM6UnsatCnf.Unsat ∧
-            (bytes Kissat.Proof.Spec.nvM6CnfPtr Kissat.Proof.Spec.nvM6UnsatBytes ⋆
-              region Kissat.Proof.Spec.nvM6UnsatWorkPtr Kissat.Proof.Spec.m6NvWorkLen ⋆
+        ((fun m' => Kissat.Spec.nvM6UnsatCnf.Unsat ∧
+            (bytes Kissat.Spec.nvM6CnfPtr Kissat.Spec.nvM6UnsatBytes ⋆
+              region Kissat.Spec.nvM6UnsatWorkPtr Kissat.Spec.m6NvWorkLen ⋆
               Std.ExtHashMap.emp) m') ⋆
           x64KissatAbi.T.Exit x64KissatAbi.init.sp0 b ⋆ Std.ExtHashMap.emp)
           (x64KissatAbi.T.mach.mem (x64KissatAbi.T.mach.data st)))
       (x64KissatAbi.T.mach.mkState
         (x64KissatAbi.init.initState b
-          (Kissat.Proof.Spec.m6NvPayload Kissat.Proof.Spec.nvM6UnsatBytes)
+          (Kissat.Spec.m6NvPayload Kissat.Spec.nvM6UnsatBytes)
           (as := [i64, i64, i64, i64, i64])
-          (Kissat.Proof.Spec.nvM6CnfPtr,
-           BitVec.ofNat 64 Kissat.Proof.Spec.nvM6UnsatBytes.length,
-           Kissat.Proof.Spec.nvM6UnsatWorkPtr,
-           BitVec.ofNat 64 Kissat.Proof.Spec.m6NvWorkLen, 16#64, ()))
+          (Kissat.Spec.nvM6CnfPtr,
+           BitVec.ofNat 64 Kissat.Spec.nvM6UnsatBytes.length,
+           Kissat.Spec.nvM6UnsatWorkPtr,
+           BitVec.ofNat 64 Kissat.Spec.m6NvWorkLen, 16#64, ()))
         (x64KissatAbi.T.mach.labelAddr hh "vibesat_solve_bytes")) :=
   vibesat_run_unsat_of_fnspec x64KissatAbi
     (vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall)

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.NvKit.Shard
 public import LeanQbe.T.Examples.Vibesat.Src.Full
-public import LeanQbe.T.Examples.Vibesat.Proof.Full
+public import LeanQbe.T.Examples.Vibesat.Proofs.Full
 public import LeanQbe.T.Examples.Vibesat.NvVxg1.Vxg1Trace
 
 /-!
@@ -37,7 +37,7 @@ open LeanQbe.T.Examples.Kissat.Src.Internal
 open LeanQbe.T.Examples.Kissat.Src.Parse
 open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm.Part2
 open LeanQbe.T.Examples.Vibesat.Src.Full
-open LeanQbe.T.Examples.Vibesat.Proof.Full
+open LeanQbe.T.Examples.Vibesat.Proofs.Full
 
 public section
 

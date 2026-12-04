@@ -4,43 +4,33 @@ public import Kraken.Separation
 public import LeanQbe.T.Examples.Vibesat.Link.Amd64
 
 /-!
-# Verified Wasm-Accelerated Vibesat UNSAT Solver on x86-64 (`LeanQbe/Claims/X64/Vibesat.lean`)
+# Verified Wasm-Accelerated Vibesat SAT+UNSAT Solver on x86-64 (`LeanQbe/Claims/X64/Vibesat.lean`)
 
 **Assurance Level:** **Assembly** (guest-parametric with 16 undischarged guest hypotheses for
-arbitrary-`Host` theorems; fixed-layout `vibesatClosedHost` for closed/run theorems).
+arbitrary-`Host` theorems; fixed-layout `vibesatClosedHost` for closed/run theorems; SAT+UNSAT).
 
 ## Plain-English Claim
-`vibesatHostInlMod` (`436` C0 functions = `413` frozen Kissat leaf functions, `18` `XorGaussWasm`
-witness-verifier/commit functions, and `5` `Vibesat.Src.Search` functions, calling `1` external
-Wasm function `vibesat_wasm_xorgauss`) compiles into SysV x86-64 host certificate
+`vibesatHostInlMod` (`436` C0 fns = `413` Kissat leaves, `18` `XorGaussWasm` witness fns, `5`
+`Vibesat.Src.Search` fns, calling external Wasm `vibesat_wasm_xorgauss`) compiles into SysV x64
 `vibesatX64HostCert` (entry `vibesat_solve_bytes`, stack `1800 B ≤ 2048 B`, guest bound `1048 B`):
-1. `vibesat_x64_entry_bound` & `vibesat_x64_linked{_certScc,}_fnSpec`: Linking `vibesatX64HostCert`
-   with ANY validated acyclic freestanding Wasm guest (`vibesat_wasm_xorgauss` stack `≤ 1048 B`)
-   satisfies `x64Target.Defined` and `x64Target.FnSpec` for `vibesatHostEnv` on ANY
-   `[h : x64Target.mach.Host]` embedding both code blobs with unique labels (`nX = 0`).
+1. `vibesat_x64_entry_bound` & `vibesat_x64_linked{_certScc,}_fnSpec`: Linking with ANY validated
+   acyclic freestanding Wasm guest (`≤ 1048 B`) yields `Defined` and `FnSpec` for `vibesatHostEnv`
+   on ANY `[h : x64Target.mach.Host]` embedding both code blobs with unique labels (`nX = 0`).
 2. `vibesat_x64_closed_linked_fnSpec`, `vibesat_x64_solve_bytes_unsat`, &
-   `vibesat_x64_unsat_correct`: On `vibesatClosedHost`, SysV execution of `vibesat_solve_bytes`
-   preserves `(bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R)` and callee-saved regs,
-   returns `%rax ∈ {0#64, 10#64, 20#64}`, and `%rax = 20#64` implies `cnf.Unsat`.
-3. `vibesat_x64_run_unsat`: Concrete accepting UNSAT Kraken execution witness on
-   `vibesatClosedHost` for `nvM6UnsatBytes`, returning `%rax = 20#64` with `nvM6UnsatCnf.Unsat`.
+   `vibesat_x64_unsat_correct`: On `vibesatClosedHost`, `vibesat_solve_bytes` preserves input/heap
+   and callee-saved regs, returns `%rax ∈ {0#64, 10#64, 20#64}`, with `%rax = 20#64 → cnf.Unsat`
+   and `%rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α`.
+3. `vibesat_x64_run_unsat`: Concrete accepting UNSAT witness on `vibesatClosedHost` (`%rax = 20`).
 
 ## Trusted Definitions (TCB)
-* DIMACS parser & CNF semantics (`parseDimacs`, `CNF.Unsat`) (`Kissat.Ref`, `Std.Sat`).
-* Wasm SFI normalization & memory invariant (`decodeNormalizeAndLowerWasm`, `WasmVmFrame`).
-* Kraken x86-64 operational semantics (`x64Target`, `x64Init`, `Host`, `step1`, `Eventually`).
+* DIMACS parser & CNF semantics (`parseDimacs`, `CNF.Unsat`, `CNF.Sat`) (`Kissat.Ref`, `Std.Sat`).
+* Wasm SFI & Kraken x86-64 semantics (`decodeNormalizeAndLowerWasm`, `x64Target`, `step1`).
 
 ## Explicit Non-Claims / Known Gaps
-* **Parametric with 16 undischarged guest hypotheses**: NO concrete `XorGauss` `LinkedCert` is
-  instantiated in this repo; all 6 machine theorems carry undischarged guest hypotheses (`hdec`,
-  `guestCert`, `hble ≤ 1048 B`, etc.).
-* **NV witness skips Wasm and GF(2)**: `vibesat_x64_run_unsat` uses `(x1) ∧ (¬x1)`
-  (`nvM6UnsatBytes`) with a `6144 B` workspace (`< 1 MiB` Wasm threshold), returning `20#64` from
-  the DIMACS parser without invoking Wasm or GF(2) verification.
-* **Fixed uniform layout & Kraken directives**: `vibesat_x64_{closed_linked_fnSpec,
-  solve_bytes_unsat,unsat_correct,run_unsat}` fix `vibesatClosedHost` (`x64Layout`); all theorems
-  govern Kraken directives (`step1`), not byte-fetching `stepB` or ELF bytes. SAT `10#64` is
-  unproved. Standard Lean kernel axioms (`std3`) enforced via `#guard_msgs in #print axioms`.
+* **Parametric guest (16 hypotheses)**: No concrete `XorGauss` `LinkedCert` is instantiated here.
+* **NV skips Wasm/GF(2)**: `vibesat_x64_run_unsat` uses `(x1) ∧ (¬x1)` (`6144 B < 1 MiB` threshold).
+* **Fixed layout & directives**: Closed theorems fix `vibesatClosedHost` (`step1`, not ELF/`stepB`).
+  Standard Lean kernel axioms (`std3`) enforced via `#guard_msgs in #print axioms`.
 -/
 
 set_option autoImplicit false
@@ -50,10 +40,12 @@ namespace LeanQbe.Claims.X64.Vibesat
 open Std.Sat Std.ExtHashMap Kraken
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Proof.Spec
-open LeanQbe.T.Examples.Kissat.Proof.Spec.Solver
-open LeanQbe.T.Examples.Vibesat.Proof.XorGaussSpec
-open LeanQbe.T.Examples.Vibesat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
+open LeanQbe.T.Examples.Kissat.Spec.Solver
+open LeanQbe.T.Examples.Vibesat.Spec
+open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+open LeanQbe.T.Examples.Vibesat.Proofs.Full
 open LeanQbe.T.Examples.Vibesat.Link.Common
 open LeanQbe.T.Examples.Vibesat.Link.Amd64
 
@@ -256,6 +248,8 @@ public theorem vibesat_x64_solve_bytes_unsat {maxBG : Nat} {cfg : WNormConfig} {
     Eventually (step1 hh.exe) (fun st => st.pc = ra ∧ (st.data.regs.get64 .rax = 0#64 ∨
       st.data.regs.get64 .rax = 10#64 ∨ st.data.regs.get64 .rax = 20#64) ∧
       (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+      (st.data.regs.get64 .rax = 10#64 →
+        ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
       ((∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15], st.data.regs.get64 r = s.regs.get64 r) ∧
         st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64) ∧
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ region (s.regs.get64 .rsp - BitVec.ofNat 64
@@ -293,7 +287,9 @@ public theorem vibesat_x64_unsat_correct {maxBG : Nat} {cfg : WNormConfig} {bs :
     let hh := vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall
     Eventually (step1 hh.exe) (fun st => st.pc = ra ∧ (st.data.regs.get64 .rax = 0#64 ∨
       st.data.regs.get64 .rax = 10#64 ∨ st.data.regs.get64 .rax = 20#64) ∧
-      (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
+      (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+      (st.data.regs.get64 .rax = 10#64 →
+        ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
       ⟨s, x64Target.mach.labelAddr hh "vibesat_solve_bytes"⟩ :=
   LeanQbe.T.Examples.Vibesat.Link.Amd64.vibesat_x64_unsat_correct hdec hsub hacyc hext hexits hwf
     hnm hmem hty hfEntry guestCert hble hsmall hndG hokG hdisj cnf_ptr work_ptr fuel cnfBytes

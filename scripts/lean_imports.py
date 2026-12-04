@@ -28,7 +28,6 @@ PROOF_SHARD_PREFIXES: tuple[str, ...] = (
     "LeanQbe/T/Examples/Kissat/Proof/",
     "LeanQbe/T/Examples/Bitblast/Proof/",
     "LeanQbe/T/Examples/Arisca/Proof/",
-    "LeanQbe/T/Examples/Vibesat/Proof/",
 )
 LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
     "LeanQbe",
