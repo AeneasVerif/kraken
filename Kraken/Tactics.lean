@@ -10,6 +10,23 @@ public import Kraken.Attribute
 import Kraken.Layout
 import Kraken.OmniSemantics
 
+public section
+
+attribute [ksimp]
+  BitVec.add_zero
+  BitVec.ofInt_add
+  BitVec.ofInt_ofNat
+  BitVec.ofInt_toInt
+  BitVec.ofNat_uInt64ToNat
+  BitVec.setWidth_eq
+  Nat.shiftRight_zero
+  UInt64.sub_add_cancel
+  UInt64.toBitVec_ofNat
+  UInt64.toBitVec_sub
+  UInt64.toNat_toBitVec
+
+end
+
 public meta section
 
 open Lean Meta Elab Tactic Kraken
