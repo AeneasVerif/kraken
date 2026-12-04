@@ -195,9 +195,17 @@ struct Cone {
 
 enum class ExtractPass : uint8_t {
   Adder,
+  AdderDeep,
+  AdderLut4,
   Xor3,
   Maj,
   Xor,
+};
+
+struct ExplCutHint {
+  NodeId node{0};
+  std::array<NetId, 4> leaves{};
+  uint8_t len{0};
 };
 
 class SmallCut {
@@ -275,7 +283,7 @@ class SmallCut {
         x = a[i++];
         ++j;
       }
-      if (k >= max_k || k >= 3U) {
+      if (k >= max_k || k >= 4U) {
         return std::nullopt;
       }
       out.ids_[k++] = x;
@@ -313,7 +321,7 @@ class SmallCut {
   }
 
  private:
-  std::array<uint32_t, 3> ids_{};
+  std::array<uint32_t, 4> ids_{};
   uint8_t len_{0};
 };
 
@@ -433,7 +441,23 @@ class Circuit {
 
   [[nodiscard]] CutDb get_cuts(
       std::size_t cut_size,
-      std::size_t cut_limit) const;
+      std::size_t cut_limit,
+      bool sort_by_depth = false) const;
+
+  void add_expl_cut(NodeId node, std::span<const NetId> leaves) {
+    ExplCutHint h;
+    h.node = node;
+    const std::size_t n = std::min<std::size_t>(leaves.size(), 4U);
+    h.len = static_cast<uint8_t>(n);
+    for (std::size_t i = 0U; i < n; ++i) {
+      h.leaves[i] = leaves[i];
+    }
+    expl_cuts_.push_back(h);
+  }
+
+  [[nodiscard]] std::span<const ExplCutHint> expl_cuts() const noexcept ARISCA_LIFETIMEBOUND {
+    return expl_cuts_;
+  }
 
   [[nodiscard]] Circuit apply_extractions(std::span<const ExtractPass> passes) const;
 
@@ -444,6 +468,7 @@ class Circuit {
   std::vector<NetId> inputs_;
   std::vector<NetLit> outputs_;
   std::vector<uint32_t> hints_;
+  std::vector<ExplCutHint> expl_cuts_;
 };
 
 }  // namespace arisca

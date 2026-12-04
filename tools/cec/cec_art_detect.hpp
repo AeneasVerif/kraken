@@ -694,22 +694,25 @@ inline bool run_scored_orders(
 
   std::stable_sort(cands.begin(), cands.end(), [](const OrderCand& a, const OrderCand& b) {
     if (a.supp_invs != b.supp_invs) return a.supp_invs < b.supp_invs;
-    const uint32_t ma = a.coi_invs + a.depth_invs;
-    const uint32_t mb = b.coi_invs + b.depth_invs;
-    if (ma != mb) return ma < mb;
+    if (a.coi_invs != b.coi_invs) return a.coi_invs < b.coi_invs;
+    if (a.depth_invs != b.depth_invs) return a.depth_invs < b.depth_invs;
     if (a.low_invs != b.low_invs) return a.low_invs < b.low_invs;
     if (a.lsb_subset != b.lsb_subset) return a.lsb_subset > b.lsb_subset;
     return a.pref < b.pref;
   });
 
+  // Note: allow `depth_invs > 0` when `supp_invs == 0 && coi_invs == 0` because
+  // parallel-prefix adders (`$lcu`) and `abc` balancing reduce depth on MSBs.
   const bool have_monotone =
-      !cands.empty() && cands[0].supp_invs == 0u && cands[0].coi_invs == 0u &&
-      cands[0].depth_invs == 0u;
+      !cands.empty() && cands[0].supp_invs == 0u && cands[0].coi_invs == 0u;
   for (const auto& oc : cands) {
     // Never waste 2s ARiSCA budget on non-monotone permutations when width >= 8.
-    const bool non_mono = (oc.supp_invs > 0u || oc.coi_invs > 0u || oc.depth_invs > 0u);
+    const bool non_mono = (oc.supp_invs > 0u || oc.coi_invs > 0u);
     if (have_monotone && non_mono) break;
-    if (!have_monotone && n >= 8u && non_mono) break;
+    if (!have_monotone && n >= 8u &&
+        (oc.supp_invs > 0u || oc.coi_invs > cands[0].coi_invs + 4u)) {
+      break;
+    }
     if (verify_ordered_bundle(prob, swept, oc.seq, cfg, oc.tag,
                               used_target, accepted, po_covered, record_po_indices,
                               extra_merges)) {

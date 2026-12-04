@@ -16,7 +16,7 @@ $(BUILD)/arisca_%.o: $(ARISCA_DIR)/%.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -Wno-sign-compare -Wno-array-bounds -Wno-unknown-pragmas -c $< -o $@
 
-$(BUILD)/cec_hyb_gen: cec_hyb_gen.cpp cec_art_detect.hpp cec_art_pre.hpp cec_wire.hpp cec_cdcl.hpp $(ARISCA_OBJ)
+$(BUILD)/cec_hyb_gen: cec_hyb_gen.cpp cec_art_detect.hpp cec_art_pre.hpp cec_wire.hpp cec_cdcl.hpp cec_sim_cut.hpp $(ARISCA_OBJ)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(ARISCA_DIR) cec_hyb_gen.cpp $(ARISCA_OBJ) -o $@
 

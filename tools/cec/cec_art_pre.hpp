@@ -4,6 +4,7 @@
 // and `cec_hyb_gen.cpp`.
 
 #include "cec_cdcl.hpp"
+#include "cec_sim_cut.hpp"
 #include "cec_wire.hpp"
 #include "io.hpp"
 #include "reduce.hpp"
@@ -571,11 +572,296 @@ inline void extract_aig_cut_and_cone(const AigView& aig,
     if (!changed) break;
   }
 
+  size_t pi_coi_cnt = 0u;
+  for (uint32_t nd = 1u; nd <= aig.n_pi && nd < aig.len; ++nd) {
+    if (in_l[nd] || in_r[nd]) ++pi_coi_cnt;
+  }
   for (uint32_t nd = 1u; nd < aig.len; ++nd) {
     if (in_F[nd]) {
       out_cut_nodes.push_back(nd);
     } else if (in_C[nd]) {
       out_cone.push_back(nd);
+    }
+  }
+  // If internal frontier splitting produced more cut leaves than reachable PIs,
+  // collapsing to the PI cut strictly reduces cut width and avoids breaking
+  // downstream HA/FA extraction across partial-product cut boundaries.
+  if (out_cut_nodes.size() > pi_coi_cnt) {
+    out_cut_nodes.clear();
+    out_cone.clear();
+    for (uint32_t nd = 1u; nd <= aig.n_pi && nd < aig.len; ++nd) {
+      if (in_l[nd] || in_r[nd]) out_cut_nodes.push_back(nd);
+    }
+    for (uint32_t nd = aig.n_pi + 1u; nd < aig.len; ++nd) {
+      if (in_l[nd] || in_r[nd]) out_cone.push_back(nd);
+    }
+    return;
+  }
+
+  // 256-bit cut consistency check + 4-step iterative selective cut widening.
+  using Sim256 = std::array<uint64_t, 4>;
+  auto check_cut_sim_valid = [&](const std::vector<uint32_t>& cut_nds,
+                                 const std::vector<uint32_t>& cone_nds,
+                                 std::vector<Sim256>& vals,
+                                 const std::vector<Sim256>* override_cut,
+                                 const std::vector<uint8_t>* use_override,
+                                 std::vector<uint8_t>* bad_out_mask) -> bool {
+    if (vals.size() < aig.len) vals.resize(aig.len, Sim256{});
+    vals[0] = Sim256{0ULL, 0ULL, 0ULL, 0ULL};
+    uint64_t rng = 0x9E3779B97F4A7C15ULL;
+    for (uint32_t c : cut_nds) {
+      if (override_cut != nullptr && use_override != nullptr && (*use_override)[c] != 0u) {
+        vals[c] = (*override_cut)[c];
+      } else {
+        for (size_t w = 0u; w < 4u; ++w) vals[c][w] = splitmix64_art(rng);
+      }
+    }
+    for (uint32_t nd : cone_nds) {
+      const auto [l0, l1] = aig.gate(nd);
+      const uint64_t m0 = (l0 & 1u) ? ~0ULL : 0ULL;
+      const uint64_t m1 = (l1 & 1u) ? ~0ULL : 0ULL;
+      const Sim256& v0 = vals[l0 >> 1];
+      const Sim256& v1 = vals[l1 >> 1];
+      Sim256& dst = vals[nd];
+      for (size_t w = 0u; w < 4u; ++w) {
+        dst[w] = (v0[w] ^ m0) & (v1[w] ^ m1);
+      }
+    }
+    bool all_ok = true;
+    if (bad_out_mask != nullptr) bad_out_mask->assign(lhs.size(), 0u);
+    for (size_t j = 0u; j < lhs.size(); ++j) {
+      const uint32_t la = lhs[j];
+      const uint32_t lb = rhs[j];
+      const uint64_t flip = ((la ^ lb) & 1u) ? ~0ULL : 0ULL;
+      const Sim256& va = vals[la >> 1];
+      const Sim256& vb = vals[lb >> 1];
+      bool eq = true;
+      for (size_t w = 0u; w < 4u; ++w) {
+        if ((va[w] ^ vb[w] ^ flip) != 0ULL) {
+          eq = false;
+          break;
+        }
+      }
+      if (!eq) {
+        all_ok = false;
+        if (bad_out_mask != nullptr) (*bad_out_mask)[j] = 1u;
+      }
+    }
+    return all_ok;
+  };
+
+  std::vector<Sim256> sim_vals(aig.len, Sim256{});
+  std::vector<uint8_t> bad_outs;
+  if (check_cut_sim_valid(out_cut_nodes, out_cone, sim_vals, nullptr, nullptr, &bad_outs)) {
+    return;
+  }
+
+  // Check PI-level consistency once; skip widening on genuinely non-equivalent cuts.
+  std::vector<Sim256> pi_vals(aig.len, Sim256{});
+  {
+    uint64_t rng = 0xD1B54A32D192ED03ULL;
+    for (uint32_t pi = 1u; pi <= aig.n_pi && pi < aig.len; ++pi) {
+      for (size_t w = 0u; w < 4u; ++w) pi_vals[pi][w] = splitmix64_art(rng);
+    }
+    for (uint32_t nd = aig.n_pi + 1u; nd < aig.len; ++nd) {
+      if (!in_l[nd] && !in_r[nd]) continue;
+      const auto [l0, l1] = aig.gate(nd);
+      const uint64_t m0 = (l0 & 1u) ? ~0ULL : 0ULL;
+      const uint64_t m1 = (l1 & 1u) ? ~0ULL : 0ULL;
+      const Sim256& v0 = pi_vals[l0 >> 1];
+      const Sim256& v1 = pi_vals[l1 >> 1];
+      for (size_t w = 0u; w < 4u; ++w) {
+        pi_vals[nd][w] = (v0[w] ^ m0) & (v1[w] ^ m1);
+      }
+    }
+    for (size_t j = 0u; j < lhs.size(); ++j) {
+      const uint32_t la = lhs[j];
+      const uint32_t lb = rhs[j];
+      const uint64_t flip = ((la ^ lb) & 1u) ? ~0ULL : 0ULL;
+      const Sim256& va = pi_vals[la >> 1];
+      const Sim256& vb = pi_vals[lb >> 1];
+      for (size_t w = 0u; w < 4u; ++w) {
+        if ((va[w] ^ vb[w] ^ flip) != 0ULL) {
+          return;
+        }
+      }
+    }
+  }
+
+  const size_t max_widen_cut =
+      std::max<size_t>(256u, static_cast<size_t>(aig.n_pi));
+  if (out_cut_nodes.size() > std::max<size_t>(512u, 2u * max_widen_cut)) {
+    return;
+  }
+
+  std::vector<Sim256> pi_supp(aig.len, Sim256{});
+  for (uint32_t pi = 1u; pi <= aig.n_pi && pi < aig.len; ++pi) {
+    const uint32_t b = (pi - 1u) & 255u;
+    pi_supp[pi][b >> 6] |= 1ULL << (b & 63u);
+  }
+  for (uint32_t nd = aig.n_pi + 1u; nd < aig.len; ++nd) {
+    if (!in_l[nd] && !in_r[nd]) continue;
+    const auto [l0, l1] = aig.gate(nd);
+    for (size_t w = 0u; w < 4u; ++w) {
+      pi_supp[nd][w] = pi_supp[l0 >> 1][w] | pi_supp[l1 >> 1][w];
+    }
+  }
+
+  for (int step = 0; step < 4; ++step) {
+    std::vector<uint32_t> int_cuts;
+    for (uint32_t c : out_cut_nodes) {
+      if (c > aig.n_pi) int_cuts.push_back(c);
+    }
+    if (int_cuts.empty()) break;
+
+    const size_t nc = int_cuts.size();
+    std::vector<uint32_t> uf(nc);
+    for (size_t i = 0u; i < nc; ++i) uf[i] = static_cast<uint32_t>(i);
+    auto uf_find = [&](uint32_t x) {
+      while (uf[x] != x) {
+        uf[x] = uf[uf[x]];
+        x = uf[x];
+      }
+      return x;
+    };
+    for (size_t i = 0u; i < nc; ++i) {
+      const Sim256& sa = pi_supp[int_cuts[i]];
+      for (size_t j = i + 1u; j < nc; ++j) {
+        const Sim256& sb = pi_supp[int_cuts[j]];
+        bool overlap = false;
+        for (size_t w = 0u; w < 4u; ++w) {
+          if ((sa[w] & sb[w]) != 0ULL) {
+            overlap = true;
+            break;
+          }
+        }
+        if (overlap) {
+          const uint32_t ra = uf_find(static_cast<uint32_t>(i));
+          const uint32_t rb = uf_find(static_cast<uint32_t>(j));
+          if (ra != rb) uf[rb] = ra;
+        }
+      }
+    }
+
+    // Find internal cuts reachable from mismatching outputs.
+    std::vector<uint8_t> in_bad_coi(aig.len, 0u);
+    {
+      std::vector<uint32_t> stk;
+      for (size_t j = 0u; j < lhs.size(); ++j) {
+        if (j < bad_outs.size() && bad_outs[j] == 0u) continue;
+        for (uint32_t lit : {lhs[j], rhs[j]}) {
+          const uint32_t nd = lit >> 1;
+          if (nd > 0u && nd < aig.len && !in_bad_coi[nd]) {
+            in_bad_coi[nd] = 1u;
+            stk.push_back(nd);
+          }
+        }
+      }
+      while (!stk.empty()) {
+        const uint32_t nd = stk.back();
+        stk.pop_back();
+        if (in_F[nd] || nd <= aig.n_pi) continue;
+        const auto [l0, l1] = aig.gate(nd);
+        for (uint32_t ch : {l0 >> 1, l1 >> 1}) {
+          if (ch > 0u && !in_bad_coi[ch]) {
+            in_bad_coi[ch] = 1u;
+            stk.push_back(ch);
+          }
+        }
+      }
+    }
+
+    std::vector<std::vector<uint32_t>> comps(nc);
+    for (size_t i = 0u; i < nc; ++i) {
+      comps[uf_find(static_cast<uint32_t>(i))].push_back(int_cuts[i]);
+    }
+    std::vector<uint32_t> widen_seeds;
+    std::vector<uint8_t> use_pi_override(aig.len, 1u);
+    for (size_t ci = 0u; ci < nc; ++ci) {
+      if (comps[ci].empty()) continue;
+      bool touches_bad = false;
+      for (uint32_t c : comps[ci]) {
+        if (in_bad_coi[c]) {
+          touches_bad = true;
+          break;
+        }
+      }
+      if (!touches_bad) continue;
+      for (uint32_t c : comps[ci]) use_pi_override[c] = 0u;
+      const bool ok_with_comp_rand = check_cut_sim_valid(
+          out_cut_nodes, out_cone, sim_vals, &pi_vals, &use_pi_override, nullptr);
+      for (uint32_t c : comps[ci]) use_pi_override[c] = 1u;
+      if (!ok_with_comp_rand) {
+        widen_seeds.insert(widen_seeds.end(), comps[ci].begin(), comps[ci].end());
+      }
+    }
+    if (widen_seeds.empty()) {
+      for (uint32_t c : int_cuts) {
+        if (in_bad_coi[c]) widen_seeds.push_back(c);
+      }
+    }
+    if (widen_seeds.empty()) break;
+
+    const int expand_depth = (step == 0) ? 2 : (step == 1) ? 4 : (step == 2) ? 8 : 1024;
+    std::vector<uint8_t> next_F = in_F;
+    std::vector<uint8_t> next_C = in_C;
+    std::vector<uint32_t> bfs_q;
+    std::vector<int> bfs_d;
+    std::vector<uint8_t> bfs_vis(aig.len, 0u);
+    std::vector<uint32_t> frontier_add;
+    for (uint32_t s : widen_seeds) {
+      if (s > aig.n_pi && !bfs_vis[s]) {
+        bfs_vis[s] = 1u;
+        bfs_q.push_back(s);
+        bfs_d.push_back(0);
+      }
+    }
+    for (size_t qh = 0u; qh < bfs_q.size(); ++qh) {
+      const uint32_t nd = bfs_q[qh];
+      const int d = bfs_d[qh];
+      if (nd <= aig.n_pi || d >= expand_depth) {
+        frontier_add.push_back(nd);
+        continue;
+      }
+      next_F[nd] = 0u;
+      next_C[nd] = 1u;
+      const auto [l0, l1] = aig.gate(nd);
+      for (uint32_t ch : {l0 >> 1, l1 >> 1}) {
+        if (ch == 0u || next_C[ch] || bfs_vis[ch]) continue;
+        if (next_F[ch]) {
+          frontier_add.push_back(ch);
+          continue;
+        }
+        if (ch <= aig.n_pi || d + 1 >= expand_depth) {
+          frontier_add.push_back(ch);
+        } else {
+          bfs_vis[ch] = 1u;
+          bfs_q.push_back(ch);
+          bfs_d.push_back(d + 1);
+        }
+      }
+    }
+    for (uint32_t fnd : frontier_add) {
+      if (fnd > 0u && !next_C[fnd]) next_F[fnd] = 1u;
+    }
+
+    std::vector<uint32_t> cand_cut;
+    std::vector<uint32_t> cand_cone;
+    for (uint32_t nd = 1u; nd < aig.len; ++nd) {
+      if (next_F[nd]) cand_cut.push_back(nd);
+      else if (next_C[nd]) cand_cone.push_back(nd);
+    }
+    const size_t step_cut_cap =
+        (step < 3) ? std::max<size_t>(max_widen_cut, out_cut_nodes.size() + 64u) : max_widen_cut;
+    if (cand_cut.size() > step_cut_cap || cand_cone.size() > 250'000u) {
+      break;
+    }
+    in_F = std::move(next_F);
+    in_C = std::move(next_C);
+    out_cut_nodes = std::move(cand_cut);
+    out_cone = std::move(cand_cone);
+    if (check_cut_sim_valid(out_cut_nodes, out_cone, sim_vals, nullptr, nullptr, &bad_outs)) {
+      break;
     }
   }
 }
@@ -760,6 +1046,7 @@ inline bool verify_raw_with_arisca(const arisca::RawAig& raw,
   sc.max_terms = max_terms;
   sc.max_steps = max_steps;
   sc.threads = 1u;
+  sc.cap_heavy_fallback = true;
   return run_arisca_bounded(raw, sc, wall_ms);
 }
 
@@ -1058,14 +1345,8 @@ struct PreArtSwept {
       }
     }
 
-    // 2. Map Pass 1 merges and forced outer-mux (selector/hold) merges inside `in_B`.
-    std::vector<uint32_t> p1_map(orig_len, kCecNone);
-    for (const auto& mp : pass1_merges) {
-      if (mp.orig_gate > n_pi && mp.orig_gate < orig_len && in_B[mp.orig_gate] &&
-          p1_map[mp.orig_gate] == kCecNone) {
-        p1_map[mp.orig_gate] = mp.orig_other_lit;
-      }
-    }
+    // 2. Map forced outer-mux (selector/hold) merges inside `in_B`.
+    (void)pass1_merges;
     std::vector<uint32_t> force_map(orig_len, kCecNone);
     for (const auto& fm : force_merges) {
       if (fm.orig_gate > n_pi && fm.orig_gate < orig_len && in_B[fm.orig_gate] &&
@@ -1203,6 +1484,7 @@ struct PreArtSwept {
     }
 
     ConeScratch scratch;
+    uint32_t pre_unknown_sat = 0u;
     for (uint32_t g = n_pi + 1u; g < orig_len; ++g) {
       if (!in_B[g]) continue;
       const auto [l0, l1] = prob.gates[g - (n_pi + 1u)];
@@ -1219,11 +1501,9 @@ struct PreArtSwept {
       }
 
       const bool has_forced = (force_map[g] != kCecNone);
-      const bool has_p1 = (p1_map[g] != kCecNone && (p1_map[g] >> 1) < g);
       const bool can_sweep_normal =
           (!is_core_arith[g] &&
-           (supp_sz[g] <= cfg.pre_art_max_supp || is_mux_node[g] || has_p1)) ||
-          (is_mux_node[g] && has_p1);
+           (supp_sz[g] <= cfg.pre_art_max_supp || is_mux_node[g]));
       if (!has_forced && !can_sweep_normal) continue;
 
       bool merged = false;
@@ -1246,7 +1526,6 @@ struct PreArtSwept {
       };
 
       if (has_forced) try_direct_target(force_map[g]);
-      if (!merged && has_p1) try_direct_target(p1_map[g]);
 
       if (!merged && can_sweep_normal) {
         uint32_t t_pol = 0u;
@@ -1260,8 +1539,12 @@ struct PreArtSwept {
             break;
           }
           if (cex_mask != 0ULL && t_cex != cex_val(r_w)) continue;
+          const bool fast_pre = (pre_unknown_sat >= 4u);
+          const uint64_t eff_budget =
+              fast_pre ? std::min<uint64_t>(cfg.pre_art_merge_budget, 250ULL)
+                       : cfg.pre_art_merge_budget;
           auto res = verify_equiv_sat(pre_waig, scratch, t_w, r_w,
-                                      cfg.pre_art_cut_limit, cfg.pre_art_merge_budget, true);
+                                      cfg.pre_art_cut_limit, eff_budget, !fast_pre);
           if (res.status == SatStatus::Unsat) {
             pre_subst[g] = r_w;
             pre_merges.push_back({g, lit_to_orig(r_w)});
@@ -1270,6 +1553,8 @@ struct PreArtSwept {
           }
           if (res.status == SatStatus::Sat && res.has_cex) {
             record_pi_cex(res.pi_bits);
+          } else if (res.status == SatStatus::Unknown) {
+            ++pre_unknown_sat;
           }
         }
         if (!merged && bucket.size() < 16u) {

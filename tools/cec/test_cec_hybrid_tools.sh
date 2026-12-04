@@ -732,6 +732,128 @@ def emit_four_lanes_hold_mux_32_34(name: str, mixed_outer: bool, bug: bool = Fal
 emit_four_lanes_hold_mux_32_34("mul_four_lanes_identical_hold_mux_32_34", mixed_outer=False)
 emit_four_lanes_hold_mux_32_34("mul_four_lanes_mixed_hold_mux_32_34", mixed_outer=True)
 emit_four_lanes_hold_mux_32_34("mul_four_lanes_mixed_hold_mux_32_34_bug", mixed_outer=True, bug=True)
+
+# (l) C1a/C1c: Relaxed MFFC (shared internal And fanout) + OR-on-HA vanishing pair.
+def emit_relaxed_mffc_or_ha_16() -> None:
+    w = 16
+    g = Aig(2 * w)
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    o0 = mul_array(g, xs, ys, 2 * w)
+    # Variant Wallace where internal HA carries also fan out to redundant OR(s, c) taps.
+    cols: list[list[int]] = [[] for _ in range(2 * w)]
+    for i, x in enumerate(xs):
+        for j, y in enumerate(ys):
+            cols[i + j].append(g.mk_and(x, y))
+    while any(len(c) > 2 for c in cols):
+        nxt: list[list[int]] = [[] for _ in range(2 * w)]
+        for k in range(2 * w):
+            col = cols[k]
+            idx = 0
+            while idx + 3 <= len(col):
+                s, c = g.mk_fa(col[idx], col[idx + 1], col[idx + 2])
+                nxt[k].append(s)
+                if k + 1 < 2 * w:
+                    nxt[k + 1].append(c)
+                idx += 3
+            while idx + 2 <= len(col):
+                a, b = col[idx], col[idx + 1]
+                s, c = g.mk_ha(a, b)
+                # Shared fanout on carry/OR-on-HA: `(a | b) ^ (s ^ c)` vanishes cleanly via C1a+C1c.
+                or_ab = g.mk_or(a, b)
+                van = g.mk_xor(or_ab, g.mk_or(s, c))
+                s = g.mk_xor(s, van)
+                nxt[k].append(s)
+                if k + 1 < 2 * w:
+                    nxt[k + 1].append(c)
+                idx += 2
+            while idx < len(col):
+                nxt[k].append(col[idx])
+                idx += 1
+        cols = nxt
+    v0 = [cols[k][0] if len(cols[k]) >= 1 else 0 for k in range(2 * w)]
+    v1 = [cols[k][1] if len(cols[k]) >= 2 else 0 for k in range(2 * w)]
+    o1 = add_cla(g, v0, v1)
+    (tmp / "cases" / "mul_relaxed_mffc_or_ha_16.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_relaxed_mffc_or_ha_16()
+
+# (m) C2: Fused 4-cut PP + FA (`AdderLut4`, `expl=1`), plus mutant.
+def emit_fused_pp_lut4_16(name: str, bug: bool = False) -> None:
+    w = 16
+    g = Aig(2 * w)
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    # LHS (`mul_wallace`) creates explicit `x_i & y_j` nodes in RawAig so `AdderLut4` finds `g_lit`,
+    # while differing globally from the RHS array so Pass 1 routes through ARiSCA.
+    o0 = mul_wallace(g, xs, ys, 2 * w)
+    acc = [0] * (2 * w)
+    for i in range(w):
+        c = 0
+        for j in range(w):
+            x, y = xs[i], ys[j]
+            d = acc[i + j]
+            if bug and i == 3 and j == 5:
+                d ^= 1
+            if i >= 1 and j >= 1 and (i + j) < 2 * w - 1:
+                # Re-associated 4-cut XOR3(x & y, d, c) and MAJ(x & y, d, c) without creating `x & y`.
+                de = g.mk_xor(d, c)
+                t_pos = g.mk_and(g.mk_and(x, de ^ 1), y)
+                t_neg = g.mk_or(g.mk_and(x ^ 1, de), g.mk_and(y ^ 1, de))
+                s = g.mk_or(t_pos, t_neg)
+                d_or_e = g.mk_or(d, c)
+                c_maj = g.mk_or(g.mk_and(d, c), g.mk_and(g.mk_and(x, d_or_e), y))
+                acc[i + j] = s
+                c = c_maj
+            else:
+                pp = g.mk_and(x, y)
+                s, c = g.mk_fa(d, pp, c)
+                acc[i + j] = s
+        if i + w < 2 * w:
+            acc[i + w] = c
+    (tmp / "cases" / f"{name}.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, acc)))
+    )
+
+emit_fused_pp_lut4_16("mul_fused_pp_lut4_16", bug=False)
+emit_fused_pp_lut4_16("mul_fused_pp_lut4_16_bug", bug=True)
+
+# (n) Selective cut widening + 256-bit `check_cut_sim_valid` on correlated shared outer cone.
+def emit_corr_widen_24() -> None:
+    w = 24
+    g = Aig(2 * w)
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    # Shared node `sh = xs[0] ^ ys[0]` enters correlated re-encoded operand pairs `(u ^ sh) ^ sh`.
+    sh = g.mk_xor(xs[0], ys[0])
+    xs_l = [g.mk_xor(g.mk_xor(xs[k], sh), sh) if k < 6 else xs[k] for k in range(w)]
+    xs_r = [g.mk_xor(g.mk_xor(xs[k] ^ 1, sh ^ 1), sh) if k < 6 else xs[k] for k in range(w)]
+    o0 = mul_array(g, xs_l, ys, 2 * w)
+    o1 = mul_booth_r4(g, xs_r, ys, 2 * w)
+    (tmp / "cases" / "mul_corr_widen_24.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_corr_widen_24()
+
+# (o) Unsigned/mixed Booth MAC (`W4` ratio=100 + `no_tier` schedule coverage).
+def emit_mac_booth_w4_16() -> None:
+    w = 16
+    g = Aig(3 * w + w)
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    cs = [g.pi(2 * w + i) for i in range(2 * w)]
+    m0 = mul_wallace(g, xs, ys, 2 * w)
+    m1 = mul_booth_r4(g, xs, ys, 2 * w)
+    o0 = add_ripple(g, m0, cs)
+    o1 = add_cla(g, m1, cs)
+    (tmp / "cases" / "mac_booth_w4_16.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_mac_booth_w4_16()
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
@@ -858,6 +980,26 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
             for idx, (l0, l1) in enumerate(gates):
                 ev[n_pi + 1 + idx] = (ev[l0 >> 1] ^ (l0 & 1)) & (ev[l1 >> 1] ^ (l1 & 1))
             assert any((ev[ol >> 1] ^ (ol & 1)) != (ev[or_ >> 1] ^ (or_ & 1)) for ol, or_ in outs)
+        elif tag == 6:  # OP_EQUIV_SIM
+            tgt, ref_lit, flags, n_cut, n_cone = pl[:5]
+            assert len(pl) == 5 + n_cut + n_cone
+            assert n_pi < tgt < cur and n_cut <= 12
+            new_len = n_pi + 1 + len(new_gates)
+            if flags & 1:
+                assert (ref_lit >> 1) < cur
+                rw = subst[ref_lit >> 1] ^ (ref_lit & 1)
+            else:
+                assert (ref_lit >> 1) < new_len
+                rw = ref_lit
+            prev = 0
+            for cnd in pl[5 : 5 + n_cut]:
+                assert prev < cnd < new_len
+                prev = cnd
+            prev = n_pi
+            for nd in pl[5 + n_cut :]:
+                assert prev < nd < new_len
+                prev = nd
+            subst[tgt] = rw
         elif tag == 7:  # OP_RE_STRASH
             assert op_len >= 4 and (op_len & 3) == 0
             n_nodes = pl[0]
@@ -903,6 +1045,10 @@ eq_cases = [
     ("mul_hold_mux_promoted_34", 1),
     ("mul_four_lanes_identical_hold_mux_32_34", 4),
     ("mul_four_lanes_mixed_hold_mux_32_34", 4),
+    ("mul_relaxed_mffc_or_ha_16", 1),
+    ("mul_fused_pp_lut4_16", 1),
+    ("mul_corr_widen_24", 1),
+    ("mac_booth_w4_16", 1),
     ("trivial_w2_no_art", 0),
     ("add_eq_64", 0),
 ]
@@ -1081,7 +1227,8 @@ if cec_hyb_cli:
 # Mutant CEX bailout checks
 for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
              "mul_hold_mux_wide_sel_32_bug", "mul_hold_mux_eq_low_mixed_pol_32_bug",
-             "mul_hold_mux_promoted_34_bug", "mul_four_lanes_mixed_hold_mux_32_34_bug"):
+             "mul_hold_mux_promoted_34_bug", "mul_four_lanes_mixed_hold_mux_32_34_bug",
+             "mul_fused_pp_lut4_16_bug"):
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
@@ -1122,6 +1269,13 @@ run_asan_bg "$TMP/cases/mul_four_lanes_identical_hold_mux_32_34.cec2" "$TMP/case
 run_asan_bg "$TMP/cases/mul_four_lanes_mixed_hold_mux_32_34.cec2" "$TMP/cases/asan_4mix.ceh2"
 run_asan_bg "$TMP/cases/mul_hold_mux_promoted_34.cec2" "$TMP/cases/asan_promo34_fb.ceh2" \
   --no-re-strash --arisca-max-terms 500000 --arisca-promo-ms 60000 --arisca-promo-max-terms 2000000
+for pid in "${asan_pids[@]}"; do
+  wait "$pid"
+done
+asan_pids=()
+run_asan_bg "$TMP/cases/mul_fused_pp_lut4_16.cec2" "$TMP/cases/asan_lut4_16.ceh2"
+run_asan_bg "$TMP/cases/mul_relaxed_mffc_or_ha_16.cec2" "$TMP/cases/asan_mffc16.ceh2"
+run_asan_bg "$TMP/cases/mul_corr_widen_24.cec2" "$TMP/cases/asan_widen24.ceh2"
 for pid in "${asan_pids[@]}"; do
   wait "$pid"
 done

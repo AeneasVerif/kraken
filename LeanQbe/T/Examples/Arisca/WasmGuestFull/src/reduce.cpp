@@ -2339,6 +2339,7 @@ struct StratRunReq {
   std::size_t prep_prod_limit{0};
   std::size_t max_steps{0};
   bool check_stall{false};
+  bool use_tier{true};
 };
 
 [[nodiscard]] ARISCA_NOINLINE StrategyResult run_single_strategy(
@@ -2383,7 +2384,7 @@ struct StratRunReq {
 
   const PreparedCones& prep = *prep_ptr;
   const std::vector<uint8_t>* tier_ptr =
-      shared.tier_map.has_value() ? &(*shared.tier_map) : nullptr;
+      (req.use_tier && shared.tier_map.has_value()) ? &(*shared.tier_map) : nullptr;
 
   Domain domain = [&]() {
     switch (strat.mode) {
@@ -2458,6 +2459,10 @@ struct StratEntry {
   std::size_t max_terms{0};
   std::size_t max_steps{0};
   bool check_stall{false};
+  bool use_tier{true};
+  constexpr StratEntry(
+      StrategyConfig c, std::size_t t, std::size_t s, bool cs, bool ut = true) noexcept
+      : cfg(c), max_terms(t), max_steps(s), check_stall(cs), use_tier(ut) {}
 };
 
 enum class ScheduleTier : uint8_t {
@@ -2475,14 +2480,18 @@ enum class ScheduleTier : uint8_t {
     ScheduleTier tier) {
   if (cfg.spec == SpecKind::Miter) {
     if (tier == ScheduleTier::FastDefault) {
+      const std::size_t cap30k = std::min<std::size_t>(cfg.max_terms, 30'000U);
       const std::size_t cap60k = std::min<std::size_t>(cfg.max_terms, 60'000U);
+      const std::size_t s1_steps = std::min<std::size_t>(cfg.max_steps, 45'000U);
+      const std::size_t nt_steps = std::min<std::size_t>(cfg.max_steps, 90'000U);
       return {
-          {{ReductionMode::MaxId, ConeExpansion::Medium, false, false, 10U}, cap60k, cfg.max_steps, true},
-          {{ReductionMode::Bfs, ConeExpansion::Medium, false, false, 10U}, cap60k, cfg.max_steps, true},
-          {{ReductionMode::Dfs, ConeExpansion::Medium, false, false, 10U}, cap60k, cfg.max_steps, true},
-          {{ReductionMode::Heuristic, ConeExpansion::Low, true, false, 10U}, cfg.max_terms, cfg.max_steps, true},
-          {{ReductionMode::Heuristic, ConeExpansion::None, true, true, 50U}, cfg.max_terms, cfg.max_steps, true},
-          {{ReductionMode::Heuristic, ConeExpansion::Medium, false, false, 10U}, cfg.max_terms, cfg.max_steps, true},
+          {{ReductionMode::MaxId, ConeExpansion::Medium, false, false, 10U}, cap30k, s1_steps, true},
+          {{ReductionMode::Bfs, ConeExpansion::Medium, false, false, 10U}, cap30k, s1_steps, true},
+          {{ReductionMode::Dfs, ConeExpansion::Medium, false, false, 10U}, cap30k, s1_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::Medium, false, false, 10U}, cap30k, s1_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::Medium, false, false, 10U}, cap60k, nt_steps, true, false},
+          {{ReductionMode::Heuristic, ConeExpansion::Low, false, false, 10U}, cap30k, s1_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, false, 10U}, cap30k, s1_steps, true},
       };
     }
     if (tier == ScheduleTier::FastAdderQuick) {
@@ -2491,17 +2500,52 @@ enum class ScheduleTier : uint8_t {
       return {
           {{ReductionMode::MaxId, ConeExpansion::Medium, false, false, 10U}, s1_terms, s1_steps, true},
           {{ReductionMode::Bfs, ConeExpansion::Medium, false, false, 10U}, s1_terms, s1_steps, true},
-          {{ReductionMode::Heuristic, ConeExpansion::Low, true, false, 10U}, s1_terms, s1_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::Low, false, false, 10U}, s1_terms, s1_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, false, 10U}, s1_terms, s1_steps, true},
       };
     }
-    if (tier == ScheduleTier::FullDefaultW4 || tier == ScheduleTier::FastAdderTail ||
-        tier == ScheduleTier::FullDefault || tier == ScheduleTier::FullAdder) {
-      return {};
+    if (tier == ScheduleTier::FullDefaultW4) {
+      const std::size_t s2_steps = std::min<std::size_t>(cfg.max_steps, 1'500'000U);
+      return {
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, false, 100U}, cfg.max_terms, s2_steps, true},
+      };
+    }
+    if (tier == ScheduleTier::FastAdderTail) {
+      const std::size_t fa_terms = std::min<std::size_t>(cfg.max_terms, 150'000U);
+      const std::size_t fa_steps = std::min<std::size_t>(cfg.max_steps, 100'000U);
+      return {
+          {{ReductionMode::Heuristic, ConeExpansion::None, false, true, 10U}, fa_terms, fa_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, true, 10U}, fa_terms, fa_steps, true},
+      };
+    }
+    if (tier == ScheduleTier::FullDefault) {
+      const std::size_t s2_steps = std::min<std::size_t>(cfg.max_steps, 1'500'000U);
+      return {
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, false, 10U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, false, 10U}, cfg.max_terms, s2_steps, true, false},
+          {{ReductionMode::Heuristic, ConeExpansion::None, false, true, 10U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, true, 10U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::Low, true, false, 10U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::Low, false, false, 10U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::Medium, false, false, 10U}, cfg.max_terms, s2_steps, true},
+      };
+    }
+    if (tier == ScheduleTier::FullAdder) {
+      const std::size_t s2_steps = std::min<std::size_t>(cfg.max_steps, 1'500'000U);
+      return {
+          {{ReductionMode::MaxId, ConeExpansion::Medium, false, false, 10U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Bfs, ConeExpansion::Medium, false, false, 10U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, false, 100U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::None, false, true, 10U}, cfg.max_terms, s2_steps, true},
+          {{ReductionMode::Heuristic, ConeExpansion::None, true, true, 10U}, cfg.max_terms, s2_steps, true},
+      };
     }
     const std::size_t h_terms = cfg.max_terms;
-    const std::size_t h_steps = std::max<std::size_t>(cfg.max_steps, 4'000'000U);
+    const std::size_t h_steps =
+        cfg.cap_heavy_fallback ? cfg.max_steps : std::max<std::size_t>(cfg.max_steps, 4'000'000U);
     return {
         {{ReductionMode::Heuristic, ConeExpansion::Low, true, false, 10U}, h_terms, h_steps, false},
+        {{ReductionMode::Heuristic, ConeExpansion::None, true, false, 100U}, h_terms, h_steps, false},
         {{ReductionMode::Heuristic, ConeExpansion::None, true, true, 50U}, h_terms, h_steps, false},
         {{ReductionMode::Heuristic, ConeExpansion::Medium, false, false, 10U}, h_terms, h_steps, false},
         {{ReductionMode::Bfs, ConeExpansion::Medium, false, false, 10U}, h_terms, h_steps, false},
@@ -2872,6 +2916,7 @@ struct PortfolioReq {
         0U,
         entry.max_steps,
         entry.check_stall,
+        entry.use_tier,
     };
     {
       StrategyResult res = run_single_strategy(shared, sreq);
@@ -2986,91 +3031,72 @@ SolveOutcome solve_aig(const RawAig& aig, const SolveConfig& cfg) {
   constexpr std::array<ExtractPass, 1> kAdderPasses = {
       ExtractPass::Adder,
   };
+  constexpr std::array<ExtractPass, 1> kAdderDeepPasses = {
+      ExtractPass::AdderDeep,
+  };
+  constexpr std::array<ExtractPass, 1> kAdderLut4Passes = {
+      ExtractPass::AdderLut4,
+  };
+
+  struct TierSpec {
+    std::span<const ExtractPass> passes;
+    ScheduleTier tier;
+    bool heavy;
+    bool miter_only;
+  };
+  const std::array<TierSpec, 10> kTiers = {{
+      {kDefaultPasses, ScheduleTier::FastDefault, false, false},
+      {kDefaultPasses, ScheduleTier::FullDefaultW4, false, false},
+      {kAdderPasses, ScheduleTier::FastAdderQuick, false, false},
+      {kAdderLut4Passes, ScheduleTier::FastAdderQuick, false, false},
+      {kAdderPasses, ScheduleTier::FastAdderTail, false, false},
+      {kDefaultPasses, ScheduleTier::FullDefault, false, false},
+      {kAdderPasses, ScheduleTier::FullAdder, false, false},
+      {kAdderDeepPasses, ScheduleTier::FullAdder, false, false},
+      {kAdderLut4Passes, ScheduleTier::FullAdder, false, false},
+      {kAdderDeepPasses, ScheduleTier::HeavyFallback, true, false},
+  }};
+  const std::array<TierSpec, 2> kHeavyTail = {{
+      {kAdderLut4Passes, ScheduleTier::HeavyFallback, true, false},
+      {kDefaultPasses, ScheduleTier::HeavyFallback, true, false},
+  }};
+
+  SolveConfig heavy_cfg = cfg;
+  if (!cfg.cap_heavy_fallback && cfg.max_terms == 1'000'000U) {
+#if defined(__wasm32__)
+    heavy_cfg.max_terms = std::max<std::size_t>(cfg.max_terms, 4'500'000U);
+#else
+    heavy_cfg.max_terms = std::max<std::size_t>(cfg.max_terms, 8'000'000U);
+#endif
+    heavy_cfg.max_steps = std::max<std::size_t>(cfg.max_steps, 4'000'000U);
+  }
 
   std::size_t max_terms_seen = 0U;
   std::size_t total_steps = 0U;
-
-  // Tier 1A: {Adder, Xor3, Maj, Xor} fast early screen (100k/90k, cone cap 8192).
-  SolveOutcome out = run_extract_tier(aig, cfg, w, kDefaultPasses, ScheduleTier::FastDefault);
-  merge_outcome_stats(max_terms_seen, total_steps, out);
-  if (out.status == SolveStatus::Ok || out.status == SolveStatus::NonZero) {
+  SolveOutcome out{SolveStatus::Limit, {}, 0U, 0U, 0ULL};
+  auto run_list = [&](std::span<const TierSpec> list, bool first_no_reset) -> bool {
+    for (std::size_t i = 0U; i < list.size(); ++i) {
+      const TierSpec& ts = list[i];
+      if (ts.miter_only && cfg.spec != SpecKind::Miter) {
+        continue;
+      }
+      if (!first_no_reset || i > 0U) {
+#if defined(__wasm32__)
+        arisca_wasm_arena_ctl(3U);
+#endif
+      }
+      out = run_extract_tier(aig, ts.heavy ? heavy_cfg : cfg, w, ts.passes, ts.tier);
+      merge_outcome_stats(max_terms_seen, total_steps, out);
+      if (out.status == SolveStatus::Ok || out.status == SolveStatus::NonZero) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (run_list(kTiers, true)) {
     return out;
   }
-
-  // Tier 1B: ARiSCA paper -e adder-only quick pass (W5,W6,W0,W1,W3) after full heap reclaim.
-#if defined(__wasm32__)
-  arisca_wasm_arena_ctl(3U);
-#endif
-  out = run_extract_tier(aig, cfg, w, kAdderPasses, ScheduleTier::FastAdderQuick);
-  merge_outcome_stats(max_terms_seen, total_steps, out);
-  if (out.status == SolveStatus::Ok || out.status == SolveStatus::NonZero) {
-    return out;
-  }
-
-  // Tier 2A: {Adder, Xor3, Maj, Xor} Stage-2 W4 (solves bp16-* cleanly via delay=false, ratio=100).
-#if defined(__wasm32__)
-  arisca_wasm_arena_ctl(3U);
-#endif
-  out = run_extract_tier(aig, cfg, w, kDefaultPasses, ScheduleTier::FullDefaultW4);
-  merge_outcome_stats(max_terms_seen, total_steps, out);
-  if (out.status == SolveStatus::Ok || out.status == SolveStatus::NonZero) {
-    return out;
-  }
-
-  // Tier 2B: -e adder-only delay=true fast pass (W7, W8; solves bp-cn-csf & sp-cwt-csf fast).
-#if defined(__wasm32__)
-  arisca_wasm_arena_ctl(3U);
-#endif
-  out = run_extract_tier(aig, cfg, w, kAdderPasses, ScheduleTier::FastAdderTail);
-  merge_outcome_stats(max_terms_seen, total_steps, out);
-  if (out.status == SolveStatus::Ok || out.status == SolveStatus::NonZero) {
-    return out;
-  }
-
-  // Tier 2C: {Adder, Xor3, Maj, Xor} remaining Stage-2 heuristics (1M terms, stall-bail).
-#if defined(__wasm32__)
-  arisca_wasm_arena_ctl(3U);
-#endif
-  out = run_extract_tier(aig, cfg, w, kDefaultPasses, ScheduleTier::FullDefault);
-  merge_outcome_stats(max_terms_seen, total_steps, out);
-  if (out.status == SolveStatus::Ok || out.status == SolveStatus::NonZero) {
-    return out;
-  }
-
-  // Tier 2D: -e adder-only full Stage-2 schedule (1M terms, stall-bail).
-#if defined(__wasm32__)
-  arisca_wasm_arena_ctl(3U);
-#endif
-  out = run_extract_tier(aig, cfg, w, kAdderPasses, ScheduleTier::FullAdder);
-  merge_outcome_stats(max_terms_seen, total_steps, out);
-  if (out.status == SolveStatus::Ok || out.status == SolveStatus::NonZero) {
-    return out;
-  }
-
-  // Tier 3: Bounded heavy fallback (check_stall = false, raised max_terms) only after fast
-  // and standard passes hit limits. Still strictly memory-bounded on Wasm32 (<4 GiB) & Native.
-  SolveConfig heavy_cfg = cfg;
-#if defined(__wasm32__)
-  heavy_cfg.max_terms = std::max<std::size_t>(cfg.max_terms, 4'500'000U);
-#else
-  heavy_cfg.max_terms = std::max<std::size_t>(cfg.max_terms, 8'000'000U);
-#endif
-  heavy_cfg.max_steps = std::max<std::size_t>(cfg.max_steps, 4'000'000U);
-
-#if defined(__wasm32__)
-  arisca_wasm_arena_ctl(3U);
-#endif
-  out = run_extract_tier(aig, heavy_cfg, w, kAdderPasses, ScheduleTier::HeavyFallback);
-  merge_outcome_stats(max_terms_seen, total_steps, out);
-  if (out.status == SolveStatus::Ok || out.status == SolveStatus::NonZero) {
-    return out;
-  }
-
-#if defined(__wasm32__)
-  arisca_wasm_arena_ctl(3U);
-#endif
-  out = run_extract_tier(aig, heavy_cfg, w, kDefaultPasses, ScheduleTier::HeavyFallback);
-  merge_outcome_stats(max_terms_seen, total_steps, out);
+  (void)run_list(kHeavyTail, false);
   return out;
 }
 

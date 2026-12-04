@@ -323,8 +323,10 @@ SweepPassOutput run_sweep_pass(
   }
 
   ConeScratch scratch;
+  SimCutScratch sim_scratch;
   uint32_t cur = prob.n_pi + 1u;
   uint32_t pass_unknown_sat = 0u;
+  uint32_t total_unknown_sat = 0u;
   const bool do_fraig = (cfg.mode == "fraig");
 
   for (uint32_t g = prob.n_pi + 1u; g < orig_len; ++g) {
@@ -355,25 +357,45 @@ SweepPassOutput run_sweep_pass(
         if (r_w == t_w) {
           merged = true;
         } else if (waig_frozen.empty() || !waig_frozen[r_w >> 1]) {
-          auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
-                                      cfg.cut_limit, cfg.merge_budget, true);
-          if (res.status == SatStatus::Unsat) {
+          auto sres = verify_equiv_sim(waig, sim_scratch, t_w, r_w, 8u, 256u);
+          if (sres.status == SimCutStatus::Proved) {
             if (cur < g + 1u) {
               writer.add_strash(g + 1u);
               cur = g + 1u;
             }
-            writer.add_equiv_sat(g, r_w, 0u, res.cone);
+            writer.add_equiv_sim(g, r_w, 0u, sres.cut_nodes, sres.cone_nodes);
             subst[g] = r_w;
             ++out.merges;
             merged = true;
-          } else if (res.status == SatStatus::Sat && res.has_cex) {
-            if (verify_cex_on_orig(prob, res.pi_bits)) {
+          } else if (sres.status == SimCutStatus::CexPi) {
+            if (verify_cex_on_orig(prob, sres.pi_bits)) {
               writer.clear();
-              writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
+              writer.add_cex_pi(pack_pi_cex(prob.n_pi, sres.pi_bits));
               out.status = "SAT_SWEEP";
               return out;
             }
-            record_pi_cex(res.pi_bits);
+            record_pi_cex(sres.pi_bits);
+          } else {
+            auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
+                                        cfg.cut_limit, cfg.merge_budget, true);
+            if (res.status == SatStatus::Unsat) {
+              if (cur < g + 1u) {
+                writer.add_strash(g + 1u);
+                cur = g + 1u;
+              }
+              writer.add_equiv_sat(g, r_w, 0u, res.cone);
+              subst[g] = r_w;
+              ++out.merges;
+              merged = true;
+            } else if (res.status == SatStatus::Sat && res.has_cex) {
+              if (verify_cex_on_orig(prob, res.pi_bits)) {
+                writer.clear();
+                writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
+                out.status = "SAT_SWEEP";
+                return out;
+              }
+              record_pi_cex(res.pi_bits);
+            }
           }
         }
       }
@@ -391,9 +413,13 @@ SweepPassOutput run_sweep_pass(
         if (cex_mask != 0ULL && t_cex != cex_val(r_w)) {
           continue;
         }
-        const bool fast_probe = (cfg.art_cut && pass_unknown_sat >= 8u);
+        const bool fast_probe =
+            (cfg.art_cut && (pass_unknown_sat >= 16u || total_unknown_sat >= 64u));
         const uint64_t eff_merge_budget =
-            fast_probe ? std::min<uint64_t>(cfg.merge_budget, 250ULL) : cfg.merge_budget;
+            fast_probe
+                ? std::min<uint64_t>(cfg.merge_budget, 250ULL)
+                : ((total_unknown_sat >= 8u) ? std::min<uint64_t>(cfg.merge_budget, 500ULL)
+                                             : cfg.merge_budget);
         auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
                                     cfg.cut_limit, eff_merge_budget, !fast_probe);
         if (res.status == SatStatus::Unsat) {
@@ -406,6 +432,7 @@ SweepPassOutput run_sweep_pass(
           ++out.merges;
           if (bundles == nullptr) {
             out.merges_list.push_back({g, lit_to_orig(r_w)});
+            pass_unknown_sat = 0u;
           }
           merged = true;
           break;
@@ -420,6 +447,7 @@ SweepPassOutput run_sweep_pass(
           record_pi_cex(res.pi_bits);
         } else if (res.status == SatStatus::Unknown) {
           ++pass_unknown_sat;
+          ++total_unknown_sat;
           if (bundles == nullptr) {
             out.unknown_pairs.push_back({g, lit_to_orig(r_w)});
           }
@@ -504,11 +532,17 @@ SweepPassOutput run_sweep_pass(
     // so uncovered/remaining arithmetic outputs do not stall on `out_budget=200K`.
     const uint64_t per_out_budget =
         cfg.art_cut ? std::min<uint64_t>(cfg.out_budget, 2000ULL) : cfg.out_budget;
+    uint32_t out_unknown_cnt = 0u;
     for (uint32_t idx = 0u; idx < prob.n_out; ++idx) {
       const auto [ol, or_] = prob.outs[idx];
       const uint32_t nl = subst[ol >> 1] ^ (ol & 1u);
       const uint32_t nr = subst[or_ >> 1] ^ (or_ & 1u);
       if (nl == nr) continue;
+      if (bundles == nullptr && cfg.art_cut && total_unknown_sat >= 8u &&
+          out_unknown_cnt >= 4u) {
+        out.unresolved_pos.push_back(idx);
+        continue;
+      }
       auto res = verify_equiv_sat(waig, scratch, nl, nr,
                                   cfg.cut_limit, per_out_budget, !cfg.art_cut);
       if (res.status == SatStatus::Unknown && cfg.art_cut) {
@@ -542,6 +576,7 @@ SweepPassOutput run_sweep_pass(
           ++out.merges;
         }
       } else {
+        ++out_unknown_cnt;
         out.unresolved_pos.push_back(idx);
       }
     }
@@ -621,6 +656,18 @@ SweepPassOutput run_hybrid_sweeper(const CecProb& prob, const HybridConfig& cfg,
       prob, out.unresolved_pos, out.unknown_pairs, out.merges_list,
       art_cfg, &orig_sim, cfg.sim_words);
   if (bundles.empty()) {
+    if (!cfg.art_cfg.deadline_explicit && !cfg.art_cfg.promo_ms_explicit &&
+        out.merges >= 64u) {
+      HybridConfig fcfg = cfg;
+      fcfg.art_cut = false;
+      fcfg.out_budget = std::min<uint64_t>(cfg.out_budget, 2000ULL);
+      Ceh2Writer rw;
+      SweepPassOutput r_out = run_sweep_pass(prob, fcfg, orig_sim, nullptr, rw);
+      if (r_out.status != "UNKNOWN") {
+        writer = std::move(rw);
+        return r_out;
+      }
+    }
     return out;
   }
 
@@ -660,6 +707,7 @@ bool parse_u64_arg(const char* s, uint64_t& out) {
 
 int main(int argc, char** argv) {
   HybridConfig cfg;
+  cfg.art_cfg.arisca_deadline_ms = 3500ULL;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "-h" || arg == "--help") {

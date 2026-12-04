@@ -87,6 +87,7 @@ struct SolveConfig {
   std::size_t max_terms{1'000'000};
   std::size_t max_steps{2'000'000};
   std::size_t threads{1};
+  bool cap_heavy_fallback{false};
 };
 
 enum class SolveStatus : uint8_t {
