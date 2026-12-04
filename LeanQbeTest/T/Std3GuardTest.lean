@@ -437,6 +437,28 @@ private def runAllLoopholeTests : MetaM Unit := do
       (``Std.Tactic.BVDecide.BVLogicalExpr.hashCode,
         ``Std.Tactic.BVDecide.BVLogicalExpr.hashCode._override)
 
+  -- K6: `@[extern]` or chained `@[implemented_by]` attached to a genuine `ctorIdx._impl`
+  withoutModifyingEnv do
+    let imp := ``SampleOp.ctorIdx._impl
+    let extData : ExternAttrData := { entries := [ExternEntry.standard `all "evil_ctor_idx"] }
+    setEnv (← ofExcept (externAttr.setParam (← getEnv) imp extData))
+    let repExtImpl ← auditExprStd3 (Expr.const ``SampleOp.ctorIdx [])
+    expectReject "ctorIdx_impl_extern" repExtImpl fun r =>
+      r.implementedByDecls.contains (``SampleOp.ctorIdx, imp)
+  withoutModifyingEnv do
+    let imp := ``SampleOp.ctorIdx._impl
+    let evil := `Std3Test.EvilCtorIdxChain
+    let some ci := (← getEnv).find? imp | throwError "missing SampleOp.ctorIdx._impl"
+    Lean.addDecl (.defnDecl {
+      name := evil, levelParams := ci.levelParams, type := ci.type,
+      value := Expr.lam `x (Expr.const ``SampleOp []) (mkNatLit 99) .default,
+      hints := .opaque, safety := .unsafe
+    })
+    setEnv (← ofExcept (Lean.Compiler.setImplementedBy (← getEnv) imp evil))
+    let repChainImpl ← auditExprStd3 (Expr.const ``SampleOp.ctorIdx [])
+    expectReject "ctorIdx_impl_chained_impl_by" repChainImpl fun r =>
+      r.implementedByDecls.contains (``SampleOp.ctorIdx, imp)
+
   assertTrue "all_loopholes_caught" true
 
 #eval show CommandElabM Unit from liftTermElabM runAllLoopholeTests

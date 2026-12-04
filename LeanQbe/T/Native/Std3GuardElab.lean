@@ -135,7 +135,8 @@ private def isTrustedInitDef (env : Environment) (cfg : Std3Config)
 private def isTrustedInitImplementedBy (env : Environment) (cfg : Std3Config)
     (c impName : Name) (ci : ConstantInfo) : Bool :=
   cfg.allowInitRuntime && !ci.isUnsafe && !isOpaqueDecl env c ci &&
-    isInitModule env c && isInitModule env impName
+    isInitModule env c && isInitModule env impName &&
+    (Lean.Compiler.getImplementedBy? env impName).all (isInitModule env)
 
 private def pushUniqueName (arr : Array Name) (n : Name) : Array Name :=
   if arr.contains n then arr else arr.push n
@@ -210,6 +211,9 @@ private def isGenuineCtorIdxImpl (privateEnv : Environment)
       return false
   let some (.defnInfo impVal) := findConstInfo? privateEnv checkedEnv impName
     | return false
+  if Lean.isExtern privateEnv impName ||
+      (Lean.Compiler.getImplementedBy? privateEnv impName).isSome then
+    return false
   unless impVal.levelParams == indVal.levelParams && impVal.type == cVal.type do
     return false
   unless impVal.safety == .unsafe && impVal.hints == .opaque do
@@ -260,7 +264,8 @@ private def isGenuineBVDecideHashConsOverride (privateEnv : Environment)
   match findConstInfo? privateEnv checkedEnv impName with
   | some (.defnInfo impVal) =>
     impVal.levelParams == ci.levelParams && impVal.type == ci.type &&
-      !Lean.isExtern privateEnv impName
+      !Lean.isExtern privateEnv impName &&
+      (Lean.Compiler.getImplementedBy? privateEnv impName).isNone
   | _ => false
 
 private structure ClosureScan where
@@ -270,15 +275,16 @@ private structure ClosureScan where
   externDecls : Array Name := #[]
   implementedByDecls : Array (Name × Name) := #[]
   missingDecls : Array Name := #[]
+  visited : Std.HashSet Name := {}
 
-private def scanConstantClosure (roots : Array Name) (cfg : Std3Config) :
-    CoreM ClosureScan := do
+private def scanConstantClosure (roots : Array Name) (cfg : Std3Config)
+    (visitedInit : Std.HashSet Name := {}) : CoreM ClosureScan := withoutExporting do
   let env ← getEnv
   let privateEnv := env.setExporting false
   let checkedEnv := privateEnv.checked.get
   let mut allAxioms : Std.HashSet Name := {}
   let mut axChecked : Std.HashSet Name := {}
-  let mut visited : Std.HashSet Name := {}
+  let mut visited : Std.HashSet Name := visitedInit
   let mut stack : Array Name := roots
   let mut scan : ClosureScan := {}
   while !stack.isEmpty do
@@ -310,14 +316,10 @@ private def scanConstantClosure (roots : Array Name) (cfg : Std3Config) :
       if Lean.isExtern privateEnv c then
         if !isTrustedInitDef privateEnv cfg c ci then
           scan := { scan with externDecls := pushUniqueName scan.externDecls c }
-      for d in ci.type.getUsedConstants do
-        if !visited.contains d then
-          stack := stack.push d
+      stack := ci.type.foldConsts stack (fun d s => if visited.contains d then s else s.push d)
       match ci.value? (allowOpaque := true) with
       | some val =>
-        for d in val.getUsedConstants do
-          if !visited.contains d then
-            stack := stack.push d
+        stack := val.foldConsts stack (fun d s => if visited.contains d then s else s.push d)
       | none =>
         match ci with
         | .inductInfo v =>
@@ -335,6 +337,7 @@ private def scanConstantClosure (roots : Array Name) (cfg : Std3Config) :
     scan with
     axioms := sortedAxioms
     disallowedAxioms := disallowed
+    visited
   }
 
 private def buildViolations (scan : ClosureScan) (fvarNames : Array String)
@@ -365,11 +368,9 @@ private def formatKernelException (ex : Kernel.Exception) : CoreM String := do
   let msg := ex.toMessageData (← getOptions)
   msg.toString
 
-/-- Audit an arbitrary term `h` (and its type, plus optional `expectedType?`) against `std3`,
-closure purity (`unsafe` / `@[implemented_by]` / `@[extern]`), closedness (`FVar`/`MVar`), and
-direct C++ kernel validation (`Lean.Kernel.check` under an empty `LocalContext`). -/
-def auditExprStd3 (h : Expr) (expectedType? : Option Expr := none)
-    (cfg : Std3Config := {}) : MetaM Std3Report := do
+private def auditExprStd3Core (h : Expr) (expectedType? : Option Expr := none)
+    (cfg : Std3Config := {}) (visitedInit : Std.HashSet Name := {}) :
+    MetaM (Std3Report × Std.HashSet Name) := do
   let h ← instantiateMVars h
   let expectedType? ← expectedType?.mapM instantiateMVars
   let elabTy? ←
@@ -420,9 +421,9 @@ def auditExprStd3 (h : Expr) (expectedType? : Option Expr := none)
     roots := roots ++ t.getUsedConstants
   if let some exp := expectedType? then
     roots := roots ++ exp.getUsedConstants
-  let scan ← scanConstantClosure roots cfg
+  let scan ← scanConstantClosure roots cfg visitedInit
   let violations := buildViolations scan fvars hasMVar hasLevelMVar kernelErr?
-  return {
+  return ({
     axioms := scan.axioms
     disallowedAxioms := scan.disallowedAxioms
     unsafeDecls := scan.unsafeDecls
@@ -434,7 +435,14 @@ def auditExprStd3 (h : Expr) (expectedType? : Option Expr := none)
     hasLevelMVar := hasLevelMVar
     kernelError? := kernelErr?
     violations := violations
-  }
+  }, scan.visited)
+
+/-- Audit an arbitrary term `h` (and its type, plus optional `expectedType?`) against `std3`,
+closure purity (`unsafe` / `@[implemented_by]` / `@[extern]`), closedness (`FVar`/`MVar`), and
+direct C++ kernel validation (`Lean.Kernel.check` under an empty `LocalContext`). -/
+def auditExprStd3 (h : Expr) (expectedType? : Option Expr := none)
+    (cfg : Std3Config := {}) : MetaM Std3Report :=
+  (·.1) <$> auditExprStd3Core h expectedType? cfg
 
 /-- Core `MetaM` guard: verify that `h` is closed, kernel-valid, and `std3`-only (zero extra
 axioms, zero `unsafe`, zero non-`Init` `@[extern]`/`@[implemented_by]`). Throws a crisp diagnostic
@@ -450,6 +458,21 @@ def ensureStd3ClosedOfType (h expectedType : Expr) (cfg : Std3Config := {}) : Me
   let rep ← auditExprStd3 h (some expectedType) cfg
   unless rep.isOk do
     throwError "{rep.formatErrors "typed expression"}"
+
+/-- Opaque witness of constants already verified `std3`-clean in a single read-only `env`. -/
+structure Std3Session where
+  private mk ::
+  private cfg : Std3Config := {}
+  private seen : Std.HashSet Name := {}
+  deriving Inhabited
+
+/-- Like `ensureStd3ClosedOfType`, reusing and extending `sess` within a read-only `env` pass. -/
+def ensureStd3ClosedOfTypeIn (sess : Std3Session) (h expectedType : Expr)
+    (cfg : Std3Config := {}) : MetaM Std3Session := do
+  let init := if sess.cfg == cfg then sess.seen else {}
+  let (rep, seen) ← auditExprStd3Core h (some expectedType) cfg init
+  unless rep.isOk do throwError "{rep.formatErrors "typed expression"}"
+  return { cfg, seen }
 
 /-- Audit a declared constant `declName` in the current environment against `std3`, closure
 purity (`unsafe` / `@[implemented_by]` / `@[extern]`), and `Lean.Kernel.check`. -/

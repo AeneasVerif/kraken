@@ -1392,6 +1392,168 @@ class TestNativeStaticGuard(unittest.TestCase):
         )
         self.assertEqual(ok_allow.returncode, 0, ok_allow.stdout + ok_allow.stderr)
 
+    def test_tcb_sections_5_6_7_reject_violations(self) -> None:
+        good_native = (
+            "module\n"
+            '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+            "private opaque okPrim : IO Unit\n"
+        )
+        good_hook = (
+            "module\n"
+            "public import LeanQbe.T.Native.Portable\n"
+            "public import LeanQbe.T.Native.InterpCodec\n"
+            "public meta import Lean\n"
+            "public meta import LeanQbeNative\n"
+            "public meta import LeanQbe.T.Native.Std3GuardElab\n"
+            "public meta import LeanQbe.T.Native.ExecConfig\n"
+            "meta def runAttestedWith : Nat := 0\n"
+            "meta def mint : Nat := addDecl (.axiomDecl 0)\n"
+        )
+        good_exec_elab = (
+            "module\n"
+            "-- BEGIN TCB_RUNTIME_ENCODE\n"
+            "def kWhnf : Nat := 0\n"
+            "def kNatLit : Nat := 0\n"
+            "def mkSizedBytesArray : Nat := 0\n"
+            "def mkInputsExpr : Nat := 0\n"
+            "def mkObsExpr : Nat := 0\n"
+            "def abiToExpr : Nat := 0\n"
+            "def kCheckProbes : Nat := 0\n"
+            "-- END TCB_RUNTIME_ENCODE\n"
+        )
+        good_std3 = (
+            "module\n"
+            "public meta import Lean\n"
+            "def okSafety (s : DefinitionSafety) : Bool := s == .unsafe\n"
+            "def ensureStd3Closed : Nat := 0\n"
+            "def ensureStd3ClosedOfType : Nat := 0\n"
+        )
+        runtime_files = {
+            f"LeanQbe/T/Native/{name}.lean": "module\ndef ok : Nat := 1\n"
+            for name in (
+                "Spec",
+                "NatBytes",
+                "Arena",
+                "VerifiedImage",
+                "Image",
+                "Portable",
+                "InterpArenaBytes",
+                "InterpArena",
+                "InterpVM",
+                "Interp",
+                "InterpCodecBytes",
+                "InterpCodec",
+            )
+        }
+        tc = "leanprover/lean4:nightly-2026-11-08\n"
+
+        def run(overrides: dict[str, str | None]) -> subprocess.CompletedProcess[str]:
+            files: dict[str, str | None] = {
+                "native/LeanQbeNative.lean": good_native,
+                "attest/lean-toolchain": tc,
+                "attest/LeanQbeAttest.lean": good_hook,
+                "LeanQbe/T/Native/ExecConfig.lean": "module\n",
+                "LeanQbe/T/Native/ExecConfigElab.lean": good_exec_elab,
+                "LeanQbe/T/Native/Std3Guard.lean": "module\n",
+                "LeanQbe/T/Native/Std3GuardElab.lean": good_std3,
+                **runtime_files,
+            }
+            files.update(overrides)
+            return self._run_native_static({k: v for k, v in files.items() if v is not None})
+
+        ok = run({})
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertIn("exec-config-elab TCB guard: OK", ok.stdout)
+        self.assertIn("std3-guard TCB check: OK", ok.stdout)
+        self.assertIn("native-runtime purity guard: OK (12 files", ok.stdout)
+
+        cases: list[tuple[dict[str, str | None], str]] = [
+            (
+                {
+                    "LeanQbe/T/Native/ExecConfigElab.lean": good_exec_elab.replace(
+                        "def mkInputsExpr : Nat := 0\n", ""
+                    )
+                },
+                "expected exactly 1 `mkInputsExpr` declaration",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/ExecConfigElab.lean": good_exec_elab.replace(
+                        "def abiToExpr : Nat := 0\n", ""
+                    )
+                },
+                "expected exactly 1 `abiToExpr` declaration",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/ExecConfigElab.lean": good_exec_elab.replace(
+                        "-- END TCB_RUNTIME_ENCODE",
+                        "".join(f"-- c\n" + f"def kWhnf_{i} : Nat := 0\n" for i in range(42))
+                        + "-- END TCB_RUNTIME_ENCODE",
+                    )
+                },
+                "exceeds <= 40 limit",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/ExecConfigElab.lean": good_exec_elab.replace(
+                        "def kWhnf : Nat := 0", "def kWhnf : Nat := addDecl 0"
+                    )
+                },
+                "forbidden token in TCB_RUNTIME_ENCODE",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/Std3GuardElab.lean": good_std3.replace(
+                        "public meta import Lean\n",
+                        "public meta import Lean\nimport LeanQbe.T.Native.Spec\n",
+                    )
+                },
+                "forbidden import `LeanQbe.T.Native.Spec`",
+            ),
+            (
+                {"LeanQbe/T/Native/Std3GuardElab.lean": good_std3 + "unsafe def bad : Nat := 0\n"},
+                "forbidden token",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/Std3GuardElab.lean": good_std3 + "def bad := addDecl 0\n"
+                },
+                "forbidden token",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/Std3GuardElab.lean": good_std3
+                    + "@[implemented_by foo] def bad : Nat := 0\n"
+                },
+                "forbidden token",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/Interp.lean": "module\n@[implemented_by foo] def f := 0\n"
+                },
+                "forbidden token in compiled runtime",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/InterpCodec.lean": 'module\n@[extern "c_fn"] def f := 0\n'
+                },
+                "forbidden token in compiled runtime",
+            ),
+            (
+                {"LeanQbe/T/Native/Portable.lean": "module\nunsafe def f : Nat := 0\n"},
+                "forbidden token in compiled runtime",
+            ),
+            (
+                {"LeanQbe/T/Native/Portable.lean": "module\nmeta import Lean\n"},
+                "forbidden `meta import` in pure runtime",
+            ),
+        ]
+        for overrides, needle in cases:
+            res = run(overrides)
+            self.assertNotEqual(res.returncode, 0, f"{needle}: {res.stdout}{res.stderr}")
+            self.assertIn(needle, res.stderr, f"{needle}: {res.stdout}{res.stderr}")
+
 
 class TestL2AuditNativeExclusion(unittest.TestCase):
     """Covers `scripts/l2_audit.py` `native/` exemptions, target planning, and static checks."""

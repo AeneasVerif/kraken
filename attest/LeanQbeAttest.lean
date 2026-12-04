@@ -27,12 +27,6 @@ set_option autoImplicit false
 namespace LeanQbe.Attest
 open LeanQbe.T LeanQbe.T.Native
 
-/-- Kernel-evaluated export membership check. Its `BEq String` instance is fixed here. -/
-@[expose] public def exported (fn : Sym) (es : List Sym) : Bool := es.contains fn
-
-public theorem mem_of_exported {fn : Sym} {es : List Sym} (h : exported fn es = true) : fn ∈ es :=
-  List.mem_of_elem_eq_true h
-
 public meta section
 open Lean Meta LeanQbe.Native Std3Guard
 
@@ -56,12 +50,14 @@ private def prodPin (arch : Arch) : MetaM Name := do
   return pin
 
 private def verifyReal (pinOf : Arch → MetaM Name) (arch : Arch) (env : Environment)
-    (proc real : Expr) : MetaM (Name × Expr × Nat × Nat) := do
-  let (pin, fnE) := (← pinOf arch, mkApp (mkConst ``NativeProc.fn) proc)
-  ensureStd3ClosedOfType real
-    (← mkAppM ``Realization #[mkConst pin, mkApp (mkConst ``NativeProc.unit) proc])
+    (sess : Std3Session) (unit fnE real : Expr) : MetaM (Name × Expr × Expr × Nat × Nat) := do
+  let pin ← pinOf arch
+  let sess ← ensureStd3ClosedOfTypeIn sess real (← mkAppM ``Realization #[mkConst pin, unit])
+  let expE ← mkAppM ``Realization.exports #[real]
   kBoolTrue env "the procedure is not an export of the realization"
-    (mkApp2 (mkConst ``exported) fnE (← mkAppM ``Realization.exports #[real]))
+    (mkApp2 (mkConst ``exported) fnE expE)
+  let hfn := mkApp3 (mkConst ``mem_of_exported) fnE expE (← mkEqRefl (mkConst ``Bool.true))
+  let _ ← ensureStd3ClosedOfTypeIn sess hfn (← mkAppM ``Membership.mem #[expE, fnE])
   let img ← mkAppM ``Realization.image #[real]
   let (``CodeImage.mk, #[archE, textE, _]) := (← kWhnf env img).getAppFnArgs
     | throwError "attest: the image is not a `CodeImage` literal"
@@ -71,7 +67,7 @@ private def verifyReal (pinOf : Arch → MetaM Name) (arch : Arch) (env : Enviro
     | throwError "attest: the image text is not `decodeByteArray` of a literal (`CodeImage.ofNat`)"
   let ent ← kWhnf env (mkApp2 (mkConst ``CodeImage.entry?) img fnE)
   let (``Option.some, #[_, offE]) := ent.getAppFnArgs | throwError "attest: no entry in image"
-  return (pin, img, ← kNatLit env textN, ← kNatLit env offE)
+  return (pin, img, hfn, ← kNatLit env textN, ← kNatLit env offE)
 
 private def tryNat (arch : Arch) (text entry : Nat) (inputs : Array ByteArray) (abi : NativeAbi)
     (rs : Array (Nat × Nat × Nat)) (allowFb : Bool) : MetaM (Option ExecResult) := do
@@ -88,80 +84,65 @@ private def tryNat (arch : Arch) (text entry : Nat) (inputs : Array ByteArray) (
     (rs.map fun (j, o, l) => (inputs.size + j, o, l))
   return some { rc := res.rc, outputs := res.outputs, mechanism := .native (toNArch arch) }
 
-private def abiToExpr (abi : NativeAbi) : MetaM Expr := do
-  let ap c e := mkApp (mkConst c) e
-  let args ← mkArrayLit (mkConst ``NativeArg) <| abi.args.toList.map fun
-    | .imm v => ap ``NativeArg.imm (toExpr v)
-    | .ptr i => ap ``NativeArg.ptr (mkNatLit i) | .len i => ap ``NativeArg.len (mkNatLit i)
-    | .scratchPtr j => ap ``NativeArg.scratchPtr (mkNatLit j)
-    | .scratchLen j => ap ``NativeArg.scratchLen (mkNatLit j)
-  return mkApp3 (mkConst ``NativeAbi.mk) args (toExpr abi.scratch) (toExpr abi.outs)
-
 private def runCore (pinOf : Arch → MetaM Name) (kind? : Option Name) (proc : Expr)
     (real? : Option Expr) (inputs : Array ByteArray) (rs? : Option (Array (Nat × Nat × Nat)))
     (cfg : ExecConfig) : MetaM (ExecResult × Expr) := do
   let ((pol, fuel), env, proc) :=
     (← resolvePolicyFuel cfg, (← getEnv).setExporting false, ← instantiateMVars proc)
-  let explicit? ← match real? with
-    | none => ensureStd3ClosedOfType proc (mkConst ``NativeProc); pure none
-    | some r =>
-      let some a := hostArch? | throwError "attest: unsupported host architecture"
-      ensureStd3Closed proc; let r ← instantiateMVars r
-      pure (some (a, r, ← verifyReal pinOf a env proc r))
+  let sess ← ensureStd3ClosedOfTypeIn default proc (mkConst ``NativeProc)
   let np c := mkApp (mkConst c) proc
   let (unit, abiE, fnE) := (np ``NativeProc.unit, np ``NativeProc.abi, np ``NativeProc.fn)
   let abi ← kNativeAbi env abiE
   unless Kernel.isDefEq env {} abiE (← abiToExpr abi) matches .ok true do throwError "attest: ABI"
-  let (bsE, insE, lenOnly) ← kDomCheck env proc abiE inputs
+  let (bsE, insE) ← mkInputsExpr inputs
+  let (lenOnly, hdom) ← kDomCheck env proc abiE bsE insE
+  let sess ← ensureStd3ClosedOfTypeIn sess hdom
+    (← mkEq (mkApp (np ``NativeProc.dom) insE) (mkConst ``Bool.true))
   let .lit (.strVal fn) ← kWhnf env fnE | throwError "attest: expected string `proc.fn`"
   let (rs, modE, uc) := (← kCheckProbes abi rs? (real?.isNone && pol == .kernelOnly),
     mkApp (mkConst ``QbeUnit.mod) unit, unitConst? env unit |>.getD .anonymous)
   if real?.isNone && pol == .kernelOnly then
     let (res, obsE, prf) ← mkKernelExec env proc unit abiE bsE insE lenOnly fuel
-    ensureStd3ClosedOfType prf (mkApp3 (mkConst ``NativeProc.post) proc insE obsE)
+    let _ ← ensureStd3ClosedOfTypeIn sess prf (mkApp3 (mkConst ``NativeProc.post) proc insE obsE)
     return (res, prf)
-  let nat? ← match explicit?, pol, hostArch? with
-    | some (a, r, pin, img, t, e), _, _ =>
-      (·.map (·, pin, r, img)) <$> tryNat a t e inputs abi rs false
+  let cand? ← match real?, pol, hostArch? with
+    | some r, _, some a => pure (some (a, ← instantiateMVars r))
     | none, .auto, some a | none, .nativeOnly, some a =>
-      if let some rC := findNativeRealization? env uc (toNArch a) cfg.realizations then
-        let r := mkConst rC; let (pin, img, t, e) ← verifyReal pinOf a env proc r
-        (·.map (·, pin, r, img)) <$> tryNat a t e inputs abi rs (pol == .auto)
-      else pure none
-    | none, .nativeOnly, none => throwError "attest: unsupported host architecture"
+      pure <| (findNativeRealization? env uc (toNArch a) cfg.realizations).map (a, mkConst ·)
+    | some _, _, none | none, .nativeOnly, none =>
+      throwError "attest: unsupported host architecture"
     | _, _, _ => pure none
-  let (res, kind, ir?) ← match nat? with
-    | some (r, pin, realE, img) => pure (r, `_native_obs, Sum.inl (pin, realE, img))
+  let nat? ← if let some (a, r) := cand? then
+    let (pin, img, hfn, t, e) ← verifyReal pinOf a env sess unit fnE r
+    (·.map (·, pin, r, img, hfn)) <$> tryNat a t e inputs abi rs (real?.isNone && pol == .auto)
+  else pure none
+  let (res, ir?) ← match nat? with
+    | some (r, pin, realE, img, hfn) => pure (r, Sum.inl (pin, realE, img, hfn))
     | none =>
       if real?.isSome || pol == .nativeOnly then throwError "attest: no Realization for `{uc}`"
       let irE ← kInterpTarget env unit modE uc cfg.interpRealizations
-      ensureStd3ClosedOfType irE (← mkAppM ``InterpRealization #[unit])
-      let flatNat ← kNatLit env (mkApp2 (mkConst ``InterpRealization.flatNat) unit irE)
+      let _ ← ensureStd3ClosedOfTypeIn sess irE (← mkAppM ``InterpRealization #[unit])
+      let fnNatE := mkApp2 (mkConst ``InterpRealization.flatNat) unit irE
+      let flatNat ← kNatLit env fnNatE
       let fm ← if let some p := (← loadedFlat.get).find? (·.1 == flatNat) then pure p.2 else
         let some fm := decodeFlatModule flatNat | throwError "attest: bad FlatModule"
         loadedFlat.modify (·.push (flatNat, fm)); pure fm
       match rs?.elim (interpFlatCallBA fm fn abi inputs fuel)
           (interpFlatProbeBA fm fn abi inputs · fuel) with
-      | .ok rc outs =>
-        pure ({ rc, outputs := outs, mechanism := .interp }, `_interp_obs, Sum.inr irE)
+      | .ok rc outs => pure ({ rc, outputs := outs, mechanism := .interp }, Sum.inr (irE, fnNatE))
       | .outOfFuel => throwError "attest: verified interpreter ran out of fuel ({fuel})"
       | _ => throwError "attest: verified interpreter error"
   if rs?.isSome then return (res, mkConst ``True.intro)
-  let (obsE, hdom) := (← mkObsExpr res.rc res.outputs, ← mkDomProof abiE bsE lenOnly)
-  ensureStd3ClosedOfType hdom (← mkEq (mkApp (np ``NativeProc.dom) insE) (mkConst ``Bool.true))
+  let obsE ← mkObsExpr res.rc res.outputs
   let (ty, retPrf) ← match ir? with
-    | .inl (pin, r, img) =>
-      let expE ← mkAppM ``Realization.exports #[r]
-      let hfn := mkApp3 (mkConst ``mem_of_exported) fnE expE (← mkEqRefl (mkConst ``Bool.true))
-      ensureStd3ClosedOfType hfn (← mkAppM ``Membership.mem #[expE, fnE])
+    | .inl (pin, r, img, hfn) =>
       pure (mkApp6 (mkConst ``CodeImage.Returns) img (mkConst pin) fnE abiE insE obsE,
         mkApp8 (mkConst ``Realization.returns) (mkConst pin) proc r hfn insE obsE hdom)
-    | .inr irE =>
-      let (fE, fn) := (mkNatLit fuel, mkApp2 (mkConst ``InterpRealization.flatNat) unit irE)
-      let lhs := mkApp5 (mkConst ``interpFlatNatResult) fn fnE abiE insE fE
-      pure (← mkEq lhs (mkApp (mkConst ``InterpCallResult.ok) obsE),
+    | .inr (irE, fnNatE) =>
+      let (fE, okE) := (mkNatLit fuel, mkApp (mkConst ``InterpCallResult.ok) obsE)
+      pure (← mkEq (mkApp5 (mkConst ``interpFlatNatResult) fnNatE fnE abiE insE fE) okE,
         mkApp7 (mkConst ``InterpRealization.returns) proc irE insE fE obsE hdom)
-  let ax ← mkAuxDeclName (kind?.getD kind)
+  let ax ← mkAuxDeclName (kind?.getD (if ir?.isLeft then `_native_obs else `_interp_obs))
   addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
   return (res, mkApp4 (mkConst ``NativeProc.post_of_returns) proc insE obsE (retPrf (mkConst ax)))
 

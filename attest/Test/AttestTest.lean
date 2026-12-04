@@ -230,7 +230,7 @@ run_meta do
   expectReject "other unit" "not defeq to expected type" <|
     run (mkConst ``toyOtherUnitProc) trap one
   expectReject "not a realization" "not defeq to expected type" <| run lenP lenP one
-  expectReject "not a procedure" "expected type invalid" <| run trap trap one
+  expectReject "not a procedure" "not defeq to expected type" <| run trap trap one
   -- Unpinned semantics: a pin table naming another semantics.
   expectReject "unpinned (other semantics)" "not defeq to expected type" <|
     runAttestedWith (fun a => some (match a with

@@ -309,11 +309,26 @@ def mkSizedBytesArray (bas : Array ByteArray) : MetaM Lean.Expr :=
   mkArrayLit (mkConst ``SizedBytes) (bas.toList.map fun b =>
     mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit b.size) (mkRawNatLit (encodeByteArray b)))
 
+/-- Encode runtime `inputs` as `(bsE : Array SizedBytes, insE := sizedInputs bsE)`. -/
+def mkInputsExpr (inputs : Array ByteArray) : MetaM (Lean.Expr × Lean.Expr) := do
+  let bsE ← mkSizedBytesArray inputs
+  return (bsE, mkApp (mkConst ``sizedInputs) bsE)
+
 /-- Encode `(rc, outs)` as a canonical `NativeObs` literal expression over `SizedBytes`. -/
 def mkObsExpr (rc : UInt64) (outs : Array ByteArray) : MetaM Lean.Expr := do
   return mkApp2 (mkConst ``NativeObs.mk)
     (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit rc.toNat))
     (mkApp (mkConst ``sizedOutputs) (← mkSizedBytesArray outs))
+
+/-- Encode a runtime `NativeAbi` as a canonical `NativeAbi` expression for kernel round-trip. -/
+def abiToExpr (abi : NativeAbi) : MetaM Lean.Expr := do
+  let ap c e := mkApp (mkConst c) e
+  let args ← mkArrayLit (mkConst ``NativeArg) <| abi.args.toList.map fun
+    | .imm v => ap ``NativeArg.imm (toExpr v)
+    | .ptr i => ap ``NativeArg.ptr (mkNatLit i) | .len i => ap ``NativeArg.len (mkNatLit i)
+    | .scratchPtr j => ap ``NativeArg.scratchPtr (mkNatLit j)
+    | .scratchLen j => ap ``NativeArg.scratchLen (mkNatLit j)
+  return mkApp3 (mkConst ``NativeAbi.mk) args (toExpr abi.scratch) (toExpr abi.outs)
 
 /-- Validate optional probe read slices against `abi.scratch`, defaulting to `abi.outs`. -/
 def kCheckProbes (abi : NativeAbi) (rs? : Option (Array (Nat × Nat × Nat))) (isKernel : Bool) :
@@ -393,17 +408,17 @@ def resolvePolicyFuel (cfg : ExecConfig := {}) : MetaM (ExecPolicy × Nat) := do
   | .ok p => return (p, resolveFuel opts cfg)
   | .error msg => throwError "attest: {msg}"
 
-/-- Check `proc.dom (sizedInputs bsE) = true` (using fast `nativeArenaDomSized` when `proc.dom`
-is definitionally `nativeArenaDom abi maxNativeArenaBytes`) and return `(bsE, insE, lenOnly)`. -/
-def kDomCheck (env : Environment) (proc abiE : Lean.Expr) (inputs : Array ByteArray) :
-    MetaM (Lean.Expr × Lean.Expr × Bool) := do
-  let (bsE, dom, maxE) := (← mkSizedBytesArray inputs,
-    mkApp (mkConst ``NativeProc.dom) proc, mkConst ``maxNativeArenaBytes)
-  let (insE, lenOnly) := (mkApp (mkConst ``sizedInputs) bsE,
-    (Kernel.isDefEq env {} dom (mkApp2 (mkConst ``nativeArenaDom) abiE maxE)) matches .ok true)
+/-- Fail-early domain check on pre-encoded `(bsE, insE)` (using fast `nativeArenaDomSized` when
+`proc.dom` is definitionally `nativeArenaDom abi maxNativeArenaBytes`) returning `(lenOnly, hdom)`.
+Untrusted hint: `LeanQbeAttest` immediately checks `hdom` in the kernel via `Std3Guard`. -/
+def kDomCheck (env : Environment) (proc abiE bsE insE : Lean.Expr) :
+    MetaM (Bool × Lean.Expr) := do
+  let (dom, maxE) := (mkApp (mkConst ``NativeProc.dom) proc, mkConst ``maxNativeArenaBytes)
+  let lenOnly :=
+    (Kernel.isDefEq env {} dom (mkApp2 (mkConst ``nativeArenaDom) abiE maxE)) matches .ok true
   kBoolTrue env "the input is outside the procedure's domain" <|
     if lenOnly then mkApp3 (mkConst ``nativeArenaDomSized) abiE bsE maxE else mkApp dom insE
-  return (bsE, insE, lenOnly)
+  return (lenOnly, ← mkDomProof abiE bsE lenOnly)
 
 /-- Construct the zero-axiom `.kernelOnly` proof (`NativeProc.post_of_returns` over
 `interpModule_returns`) for a closed `NativeProc`. Verified in `LeanQbeAttest` via `Kernel.check`

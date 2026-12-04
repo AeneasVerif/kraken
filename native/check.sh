@@ -446,7 +446,15 @@ exec_elab_summary = ""
 if exec_elab_required and not exec_elab_mod.is_file():
     errs.append(f"missing {exec_elab_rel}")
 elif exec_elab_mod.is_file():
-    tcb_helpers = ("kWhnf", "kNatLit", "mkSizedBytesArray", "mkObsExpr", "kCheckProbes")
+    tcb_helpers = (
+        "kWhnf",
+        "kNatLit",
+        "mkSizedBytesArray",
+        "mkInputsExpr",
+        "mkObsExpr",
+        "abiToExpr",
+        "kCheckProbes",
+    )
     tcb_max_code_lines = 40
     begin_marker = "-- BEGIN TCB_RUNTIME_ENCODE"
     end_marker = "-- END TCB_RUNTIME_ENCODE"
@@ -572,11 +580,144 @@ elif exec_elab_mod.is_file():
                 )
 
         exec_elab_summary = (
-            f"exec-config-elab TCB guard: OK ({exec_elab_rel}: 5 helpers in "
+            f"exec-config-elab TCB guard: OK ({exec_elab_rel}: {len(tcb_helpers)} helpers in "
             f"TCB_RUNTIME_ENCODE, {tcb_code_lines} code lines <= {tcb_max_code_lines}, "
             "0 sorry/admit/unsafe/@[extern]/evalExpr/import all/addDecl/"
             "native_decide/bv_decide/implemented_by)"
         )
+
+# 6. `Std3GuardElab.lean` static TCB guard (gates every `proc`/`real`/`irE`/`hdom`/`hfn`/`prf`
+# in `LeanQbeAttest`): `Lean`-only import, <= 480 code lines, line width <= 100, and same TCB bans
+# (allowing `.unsafe` enum constructor comparison via `(?<!\.)\bunsafe\b`).
+std3_guard_rel = "LeanQbe/T/Native/Std3GuardElab.lean"
+std3_guard_mod = repo_root / std3_guard_rel
+std3_guard_required = (
+    (repo_root / "LeanQbe/T/Native/Std3Guard.lean").is_file()
+    or (
+        attest_mod.is_file()
+        and "LeanQbe.T.Native.Std3GuardElab" in attest_mod.read_text(encoding="utf-8")
+    )
+)
+std3_guard_summary = ""
+if std3_guard_required and not std3_guard_mod.is_file():
+    errs.append(f"missing {std3_guard_rel}")
+elif std3_guard_mod.is_file():
+    std3_max_code_lines = 480
+    std3_raw = std3_guard_mod.read_text(encoding="utf-8")
+    for lineno, raw_ln in enumerate(std3_raw.splitlines(), 1):
+        if len(raw_ln) > 100:
+            errs.append(f"{std3_guard_rel}:{lineno}: line width {len(raw_ln)} > 100")
+    std3_code_lines = sum(1 for ln in strip_comments_only(std3_raw).splitlines() if ln.strip())
+    if std3_code_lines > std3_max_code_lines:
+        errs.append(
+            f"{std3_guard_rel}: {std3_code_lines} code lines exceeds <= {std3_max_code_lines} limit"
+        )
+    std3_code = strip_comments_and_strings(std3_raw)
+    std3_banned_tok = re.compile(
+        r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler)\b"
+        r"|(?<!\.)\bunsafe\b|decide\s+\+native"
+    )
+    std3_add_decl_re = re.compile(
+        r"\b(?:addDecl|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal)\b"
+    )
+    std3_ml_attr_re = re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL)
+    std3_ml_tok_re = re.compile(r"\bdecide\s+\+native\b|\bimport\s+all\b", re.DOTALL)
+    std3_entry_counts = {"ensureStd3Closed": 0, "ensureStd3ClosedOfType": 0}
+    std3_entry_re = re.compile(
+        r"^\s*(?:(?:public|private|meta)\s+)*def\s+(ensureStd3Closed(?:OfType)?)\b"
+    )
+    for lineno, ln in enumerate(std3_code.splitlines(), 1):
+        if (
+            std3_banned_tok.search(ln)
+            or axiom_re.search(ln)
+            or imp_by_re.search(ln)
+            or any_extern_re.search(ln)
+            or eval_re.search(ln)
+            or any_import_all_re.match(ln)
+            or std3_add_decl_re.search(ln)
+        ):
+            errs.append(f"{std3_guard_rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
+        m = imp_re.match(ln)
+        if m and m.group(1) != "Lean":
+            errs.append(
+                f"{std3_guard_rel}:{lineno}: forbidden import `{m.group(1)}` (may import `Lean` only)"
+            )
+        em = std3_entry_re.match(ln)
+        if em:
+            std3_entry_counts[em.group(1)] += 1
+    if std3_ml_attr_re.search(std3_code) or std3_ml_tok_re.search(std3_code):
+        errs.append(
+            f"{std3_guard_rel}: forbidden multi-line attr/`decide +native`/`import all`"
+        )
+    for nm, cnt in std3_entry_counts.items():
+        if cnt != 1:
+            errs.append(f"{std3_guard_rel}: expected exactly 1 `def {nm}`, found {cnt}")
+    std3_guard_summary = (
+        f"std3-guard TCB check: OK ({std3_guard_rel}: Lean-only import, "
+        f"{std3_code_lines} code lines <= {std3_max_code_lines}, "
+        "0 sorry/admit/unsafe/@[extern]/@[implemented_by]/evalExpr/import all/addDecl)"
+    )
+
+# 7. Compiled Native/Interp runtime stack guard (G3): pure Lean modules executed directly by
+# `LeanQbeAttest` (`NatBytes`, `Portable`, `Interp*`, `InterpCodec*`, etc.) must have 0
+# `@[implemented_by]`, 0 `@[extern]`, 0 `unsafe`, 0 `eval*`, 0 `import all`, and 0 `Lean` meta
+# imports so compiled evaluation matches the kernel definitions proved in `Interp.lean`.
+native_runtime_files = (
+    "LeanQbe/T/Native/Spec.lean",
+    "LeanQbe/T/Native/NatBytes.lean",
+    "LeanQbe/T/Native/Arena.lean",
+    "LeanQbe/T/Native/VerifiedImage.lean",
+    "LeanQbe/T/Native/Image.lean",
+    "LeanQbe/T/Native/Portable.lean",
+    "LeanQbe/T/Native/InterpArenaBytes.lean",
+    "LeanQbe/T/Native/InterpArena.lean",
+    "LeanQbe/T/Native/InterpVM.lean",
+    "LeanQbe/T/Native/Interp.lean",
+    "LeanQbe/T/Native/InterpCodecBytes.lean",
+    "LeanQbe/T/Native/InterpCodec.lean",
+)
+native_runtime_required = (
+    (repo_root / "LeanQbe/T/Native/InterpCodec.lean").is_file()
+    or (
+        attest_mod.is_file()
+        and "LeanQbe.T.Native.InterpCodec" in attest_mod.read_text(encoding="utf-8")
+    )
+)
+native_runtime_scanned = 0
+rt_ml_attr_re = re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL)
+rt_ml_tok_re = re.compile(r"\bdecide\s+\+native\b|\bimport\s+all\b", re.DOTALL)
+rt_meta_imp_re = re.compile(r"^\s*(?:(?:public|private)\s+)?meta\s+import\b")
+for rel in native_runtime_files:
+    p = repo_root / rel
+    if not p.is_file():
+        if native_runtime_required:
+            errs.append(f"missing {rel}")
+        continue
+    native_runtime_scanned += 1
+    rt_code = strip_comments_and_strings(p.read_text(encoding="utf-8"))
+    for lineno, ln in enumerate(rt_code.splitlines(), 1):
+        if (
+            banned_tok.search(ln)
+            or axiom_re.search(ln)
+            or imp_by_re.search(ln)
+            or any_extern_re.search(ln)
+            or eval_re.search(ln)
+            or any_import_all_re.match(ln)
+        ):
+            errs.append(f"{rel}:{lineno}: forbidden token in compiled runtime `{ln.strip()[:80]}`")
+        if rt_meta_imp_re.match(ln):
+            errs.append(f"{rel}:{lineno}: forbidden `meta import` in pure runtime `{ln.strip()[:80]}`")
+        m = imp_re.match(ln)
+        if m and (m.group(1) == "Lean" or m.group(1).startswith("Lean.")):
+            errs.append(f"{rel}:{lineno}: forbidden `Lean` import `{m.group(1)}` in pure runtime")
+    if rt_ml_attr_re.search(rt_code) or rt_ml_tok_re.search(rt_code):
+        errs.append(f"{rel}: forbidden multi-line @[extern]/@[implemented_by]/`import all`")
+native_runtime_summary = (
+    f"native-runtime purity guard: OK ({native_runtime_scanned} files: "
+    "0 @[implemented_by], 0 @[extern], 0 unsafe, 0 `import all`, 0 `Lean` meta imports)"
+    if native_runtime_scanned
+    else ""
+)
 
 if errs:
     for e in errs[:40]:
@@ -591,6 +732,10 @@ if attest_summary:
     print(attest_summary)
 if exec_elab_summary:
     print(exec_elab_summary)
+if std3_guard_summary:
+    print(std3_guard_summary)
+if native_runtime_summary:
+    print(native_runtime_summary)
 PY
 fi
 

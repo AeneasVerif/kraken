@@ -125,6 +125,12 @@ public structure Realization (sem : NativeSem) (U : QbeUnit) where
   lift : ∀ {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost},
     fn ∈ exports → QbeCallSpec U fn abi dom post → image.Spec sem dom fn abi post
 
+/-- Kernel-evaluated export membership check. Its `BEq String` instance is fixed here. -/
+@[expose] public def exported (fn : Sym) (es : List Sym) : Bool := es.contains fn
+
+public theorem mem_of_exported {fn : Sym} {es : List Sym} (h : exported fn es = true) : fn ∈ es :=
+  List.mem_of_elem_eq_true h
+
 /-! ## 2. Elimination, Soundness and Consistency of `Returns` -/
 
 /-- Eliminate an observation: the observed `obs` satisfies `P`'s own postcondition. -/
