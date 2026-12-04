@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.IngestHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.IngestLoops
-import LeanQbe.T.Logic.C0StepTactics
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

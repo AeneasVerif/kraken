@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.ControlComb
-public import LeanQbe.T.Logic.C0Agrees
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.ProofKitMasks
 
@@ -16,6 +15,64 @@ Pure definitions and theorems factored out of `LeanQbe.T.Logic.ProofKit`
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T
+
+@[expose] public section
+
+/-- `ys` agrees with `xs` on the prefix `[0, n)`. -/
+def PrefixAgrees {α : Type} (n : Nat) (xs ys : List α) : Prop :=
+  ∀ i < n, ys[i]? = xs[i]?
+
+namespace PrefixAgrees
+
+theorem refl {α : Type} (n : Nat) (xs : List α) : PrefixAgrees n xs xs := fun _ _ => rfl
+
+end PrefixAgrees
+
+/-- `ys` agrees with `xs` everywhere outside `[lo, hi)`. -/
+def OutsideSliceAgrees {α : Type} (lo hi : Nat) (xs ys : List α) : Prop :=
+  ∀ i, (i < lo ∨ hi ≤ i) → ys[i]? = xs[i]?
+
+namespace OutsideSliceAgrees
+
+variable {α : Type} {lo hi lo' hi' : Nat} {xs ys zs : List α}
+
+theorem refl (lo hi : Nat) (xs : List α) : OutsideSliceAgrees lo hi xs xs := fun _ _ => rfl
+
+theorem trans (h₁ : OutsideSliceAgrees lo hi xs ys) (h₂ : OutsideSliceAgrees lo hi ys zs) :
+    OutsideSliceAgrees lo hi xs zs :=
+  fun i hne => (h₂ i hne).trans (h₁ i hne)
+
+theorem mono (h : OutsideSliceAgrees lo hi xs ys) (hlo : lo' ≤ lo) (hhi : hi ≤ hi') :
+    OutsideSliceAgrees lo' hi' xs ys :=
+  fun i hor => h i (hor.elim (fun h1 => Or.inl (Nat.lt_of_lt_of_le h1 hlo))
+    (fun h2 => Or.inr (Nat.le_trans hhi h2)))
+
+theorem getElem?_lt (h : OutsideSliceAgrees lo hi xs ys) {i : Nat} (h1 : i < lo) :
+    ys[i]? = xs[i]? :=
+  h i (Or.inl h1)
+
+theorem getElem?_ge (h : OutsideSliceAgrees lo hi xs ys) {i : Nat} (h2 : hi ≤ i) :
+    ys[i]? = xs[i]? :=
+  h i (Or.inr h2)
+
+theorem set_of_mem (xs : List α) {k : Nat} (v : α) (h1 : lo ≤ k) (h2 : k < hi) :
+    OutsideSliceAgrees lo hi xs (xs.set k v) :=
+  fun i hor => List.getElem?_set_ne (by omega)
+
+theorem update_set (h : OutsideSliceAgrees lo hi xs ys) {k : Nat} (v : α)
+    (h1 : lo ≤ k) (h2 : k < hi) : OutsideSliceAgrees lo hi xs (ys.set k v) :=
+  h.trans (set_of_mem ys v h1 h2)
+
+theorem to_prefix (h : OutsideSliceAgrees lo hi xs ys) : PrefixAgrees lo xs ys :=
+  fun _ h1 => h.getElem?_lt h1
+
+end OutsideSliceAgrees
+
+end
+
+end LeanQbe.T
 
 namespace LeanQbe.T.ProofKit
 
@@ -548,30 +605,6 @@ theorem wp_while_state_mem {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost
     (fun J hJ => hentry J fun st ml hi hm => hJ st ml ⟨hi, hm⟩)
     (fun J st ml ⟨hi, hm⟩ hJ => hbody J st ml hi hm fun st' ml' hlt hi' hm' =>
       hJ st' ml' hlt ⟨hi', hm'⟩)
-
-/-- `wp_while_state` carrying transitive `AgreesExcept mask s₀ (snap st)` and
-`(MemPred (snap st) ⋆ R) ml` framing automatically across iterations. -/
-theorem wp_while_state_agrees {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs}
-    {σ : Type} (mask : σ → σ) (s₀ : σ) (MemPred : σ → Mem 64 → Prop) (R : Mem 64 → Prop)
-    {α : Type _} (snap : α → σ) (proj : α → Tup Val ts) (μ : α → Nat) (Inv : α → Prop)
-    (hentry : ∀ J : Cont ts,
-      (∀ st ml, AgreesExcept mask s₀ (snap st) → Inv st →
-        (MemPred (snap st) ⋆ R) ml → J (proj st) ml) →
-      wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) (st : α) (ml : Mem 64),
-      AgreesExcept mask s₀ (snap st) → Inv st → (MemPred (snap st) ⋆ R) ml →
-      (∀ st' ml', μ st' < μ st → AgreesExcept mask (snap st) (snap st') → Inv st' →
-        (MemPred (snap st') ⋆ R) ml' → J (proj st') ml') →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) ml) :
-    wp Γ Q X (.group (sig := [ts]) bodies entry) m :=
-  LeanQbe.T.wp_while_state proj μ
-    (fun st ml => AgreesExcept mask s₀ (snap st) ∧ Inv st ∧ (MemPred (snap st) ⋆ R) ml)
-    (fun J hJ => hentry J fun st ml hag hi hm => hJ st ml ⟨hag, hi, hm⟩)
-    (fun J st ml ⟨hag, hi, hm⟩ hJ =>
-      hbody J st ml hag hi hm fun st' ml' hlt hstep hi' hm' =>
-        hJ st' ml' hlt ⟨AgreesExcept.trans hag hstep, hi', hm'⟩)
 
 /-! ### `ArrayCursorInv` and `ArrayMutCursorInv` combinators -/
 

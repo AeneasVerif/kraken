@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.Logic.ProofKitRules
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.C0StepAttr
-public import LeanQbe.T.Logic.C0Agrees
 public import LeanQbe.T.Logic.ProofKitMasks
 public meta import Lean
 public meta import LeanQbe.T.Logic.C0StepAttr
@@ -833,17 +832,15 @@ elab_rules : tactic
 private meta partial def unfoldOnceForFrame? (ty : Lean.Expr) : MetaM (Option Lean.Expr) := do
   let fn := ty.getAppFn
   let some nm := fn.constName? | return none
-  if nm == ``wp || nm == ``PrefixAgrees || nm == ``SliceAgrees ||
-      nm == ``OutsideSliceAgrees || nm == ``And || nm == ``Eq || nm == ``Exists ||
-      nm == ``LE.le || nm == ``LT.lt then
+  if nm == ``wp || nm == ``PrefixAgrees || nm == ``OutsideSliceAgrees ||
+      nm == ``And || nm == ``Eq || nm == ``Exists || nm == ``LE.le || nm == ``LT.lt then
     return none
   let some (.defnInfo _) := (← getEnv).find? nm | return none
   let some unfolded ← unfoldDefinition? ty | return none
   let uFn := unfolded.getAppFn
   let some uNm := uFn.constName? | return none
   let env ← getEnv
-  if uNm == ``And || isStructure env uNm || uNm == ``AgreesExcept ||
-      uNm == ``PreservesCoreSlice || uNm == ``Eq then
+  if uNm == ``And || isStructure env uNm || uNm == ``AgreesExcept || uNm == ``Eq then
     return some unfolded
   return none
 
@@ -924,7 +921,7 @@ private meta def tryCloseFrameLeaf (cache : Array (Lean.Expr × Lean.Expr)) (agg
         simp (config := { zeta := true, zetaDelta := true }) only
           [List.length_set, List.length_append, List.length_cons, List.length_nil,
            List.length_map, List.length_take, List.length_drop, List.length_replicate,
-           LeanQbe.T.AgreesExcept, LeanQbe.T.PreservesCoreSlice]))
+           LeanQbe.T.AgreesExcept]))
     catch _ => pure ()
     try
       evalTactic (← `(tactic|
@@ -932,9 +929,7 @@ private meta def tryCloseFrameLeaf (cache : Array (Lean.Expr × Lean.Expr)) (agg
         | rfl
         | trivial
         | apply LeanQbe.T.AgreesExcept.refl
-        | apply LeanQbe.T.PreservesCoreSlice.refl
         | apply LeanQbe.T.PrefixAgrees.refl
-        | apply LeanQbe.T.SliceAgrees.refl
         | apply LeanQbe.T.OutsideSliceAgrees.refl))
       if (← getGoals).isEmpty then return true
     catch _ => pure ()

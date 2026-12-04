@@ -7,7 +7,6 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.C0Agrees
 import LeanQbe.T.Logic.SepTree
 import LeanQbe.T.Logic.SlabChain
 meta import LeanQbe.T.Logic.SlabChain
@@ -23,7 +22,7 @@ section
 
 This file exposes an auditor-facing summary of the C0 frontend elaboration guarantees,
 program-logic (`Func.wp` / `Prog`) rules, symbolic stepper (`C0Step` / `C0HeadStep` /
-`C0StepAttr` / `C0Agrees`), separation-tree and slab layout automation (`SepTree` /
+`C0StepAttr`), separation-tree and slab layout automation (`SepTree` /
 `SlabChain`), and legality-preserving control/emission combinators
 (`ControlComb` / `LegalEmit`).
 
@@ -47,15 +46,14 @@ Every theorem here uses standard Lean logic without trust assumptions beyond
      `Func.spec_mono`, `wp_env_mono`), mutual-block closure (`closed_iff`), call-spec rule
      (`wp_call_of_spec`), group loop/join rules (`wp_loop_group`, `wp_join_group`), and
      array load/store separation rules (`wp_load_array`, `wp_store_array`).
-2. **C0 Frontend, `C0Step`, `C0HeadStep`, `C0StepAttr`, & `C0Agrees`:**
+2. **C0 Frontend, `C0Step`, `C0HeadStep`, & `C0StepAttr`:**
    - Every elaborated `TFlatFn` produces a well-formed `Fn` (`TFlatFn.toFn_wf`).
    - `Env.ofTable` tables satisfy `ModuleOk` via per-function `SpecEntry.Impl` proofs and
      propagate `noExit` uniformly (`Env.ofTable_moduleOk`, `Env.ofTable_of_mem`,
      `Env.ofTable_noExit`, `SpecEntry.Impl.of`).
-   - Head-step rules (`head_wp_add`, `head_wp_jnz`, `head_wp_ret`, `c0_hsteps!`) and frame
-     preservation combinators (`wp_loop_agreesExcept`, `wp_loop_safety_slice`,
-     `SafetySlice.lift_scratchOnly`) are sound against `wp`; `C0StepAttr` only registers
-     and indexes proof-automation lemmas without expanding the trusted base.
+   - Head-step rules (`head_wp_add`, `head_wp_jnz`, `head_wp_ret`, `c0_hsteps!`) are sound
+     against `wp`; `C0StepAttr` only registers and indexes proof-automation lemmas without
+     expanding the trusted base.
 3. **`SepTree` & `SlabChain`:**
    - Balanced separation trees support O(log n) focus/unfocus without changing denoted
      memory propositions (`SepTree.eval_eq_focus`, `SepTree.focus`, `SepTree.unfocus_eq`,
@@ -152,7 +150,7 @@ theorem audit_wp_store_arr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (.store v a k) m :=
   wp_store_array hb heq hi hm hk
 
-/-! ## 2. C0 Frontend, `C0Step`, `C0HeadStep`, `C0StepAttr`, & `C0Agrees` -/
+/-! ## 2. C0 Frontend, `C0Step`, `C0HeadStep`, & `C0StepAttr` -/
 
 #guard (Frontend.C0.compileC0Source [] "int64_t inc(int64_t x) { return x + 1; }").isOk
 #guard
@@ -231,61 +229,6 @@ theorem audit_c0_hsteps_smoke (Γ : Env) (m : Mem 64) (x : BitVec 64) :
         (fun y => .ret (Arg.var y.1, ()))) m := by
   c0_hsteps!
   exact ⟨rfl, rfl⟩
-
-theorem audit_loop_agrees {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {ts : List Ty} {m : Mem 64} {σ : Type} (mask : σ → σ) (s₀ : σ)
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs}
-    (Inv : σ → Tup Val ts → Mem 64 → Prop) (μ : Tup Val ts → Mem 64 → Nat)
-    (hentry : ∀ (J : Cont ts),
-      (∀ (s' : σ) (xs : Tup Val ts) (ml : Mem 64),
-        AgreesExcept mask s₀ s' → Inv s' xs ml → J xs ml) →
-      wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) (s' : σ) (xs : Tup Val ts) (ml : Mem 64),
-      AgreesExcept mask s₀ s' → Inv s' xs ml →
-      (∀ (s'' : σ) (ys : Tup Val ts) (ml' : Mem 64),
-        μ ys ml' < μ xs ml → AgreesExcept mask s' s'' → Inv s'' ys ml' → J ys ml') →
-      wp Γ Q X ((bodies (J, ())).get .here xs) ml) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_loop_agreesExcept mask s₀ Inv μ hentry hbody
-
-theorem audit_loop_safety {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {ts : List Ty}
-    {m : Mem 64} {σ κ : Type} (sl : SafetySlice σ κ) (s₀ : σ) (R : Mem 64 → Prop)
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs}
-    (Inv : κ → Prop) (hInv : Inv (sl.coreProj s₀))
-    (LoopInv : σ → Tup Val ts → Prop) (μ : Tup Val ts → Nat)
-    (hentry : ∀ (J : Cont ts),
-      (∀ (s' : σ) (xs : Tup Val ts) (ml : Mem 64),
-        (sl.mem s' ⋆ R) ml → PreservesCoreSlice sl.coreProj s₀ s' →
-        sl.safe s' → LoopInv s' xs → J xs ml) →
-      wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) (s' : σ) (xs : Tup Val ts) (ml : Mem 64),
-      PreservesCoreSlice sl.coreProj s₀ s' → sl.safe s' → Inv (sl.coreProj s') →
-      LoopInv s' xs → (sl.mem s' ⋆ R) ml →
-      (∀ (s'' : σ) (ys : Tup Val ts) (ml' : Mem 64),
-        (sl.mem s'' ⋆ R) ml' → μ ys < μ xs → PreservesCoreSlice sl.coreProj s' s'' →
-        sl.safe s'' → LoopInv s'' ys → J ys ml') →
-      wp Γ Q X ((bodies (J, ())).get .here xs) ml) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_loop_safety_slice sl s₀ R Inv hInv LoopInv μ hentry hbody
-
-theorem audit_safety_lift {ι κ τ : Type} {as rs : List Ty}
-    {coreMem : ι → κ → Mem 64 → Prop} {scratchMem : ι → τ → Mem 64 → Prop}
-    {scratchSafe : ι → τ → Prop} {Pre : ι → Tup Val as → τ → Prop}
-    {Post : ι → Tup Val as → Tup Val rs → τ → τ → Prop}
-    {Γ : Env} {body : Func as rs}
-    (hScratch : ∀ (xs : Tup Val as) (m : Mem 64) (Q : LeanQbe.T.Post rs) (X : XPost),
-      (∃ c t R, Pre c xs t ∧ scratchSafe c t ∧ (scratchMem c t ⋆ R) m ∧
-        ∀ (r : Tup Val rs) (t' : τ) (m' : Mem 64),
-          scratchSafe c t' → Post c xs r t t' → (scratchMem c t' ⋆ R) m' → Q r m') →
-      Func.wp Γ body xs m Q X)
-    (xs : Tup Val as) (m : Mem 64) (Q : LeanQbe.T.Post rs) (X : XPost) :
-    SafetySlice.spec (fun c => SafetySlice.ofPair (coreMem c) (scratchMem c) (scratchSafe c))
-      (fun c xs p => Pre c xs p.snd) (fun c xs r p p' => Post c xs r p.snd p'.snd)
-      xs m Q X →
-    Func.wp Γ body xs m Q X :=
-  SafetySlice.lift_scratchOnly hScratch xs m Q X
 
 /-! ## 3. `SepTree` & `SlabChain` -/
 
@@ -474,9 +417,6 @@ theorem audit_ternlogBits_b (target : LegalTarget) {w : Nat} (hw : w ∈ target.
 #print axioms audit_hwp_jnz
 #print axioms audit_hwp_ret
 #print axioms audit_c0_hsteps_smoke
-#print axioms audit_loop_agrees
-#print axioms audit_loop_safety
-#print axioms audit_safety_lift
 #print axioms audit_sepTree_focus_eq
 #print axioms audit_sepTree_focus
 #print axioms audit_sepTree_unfocus

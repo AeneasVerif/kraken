@@ -215,9 +215,6 @@ LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_hwp_store
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_hwp_jnz
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_hwp_ret
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_c0_hsteps_smoke
-LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_loop_agrees
-LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_loop_safety
-LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_safety_lift
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_sepTree_focus_eq
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_sepTree_focus
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_sepTree_unfocus

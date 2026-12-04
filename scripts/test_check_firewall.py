@@ -152,7 +152,7 @@ class TestPurityFirewalls(unittest.TestCase):
             (sdir / "Clean.lean").write_text(
                 "module\n"
                 "public import LeanQbe.T.Logic.SpecTable\n"
-                "public import LeanQbe.T.Logic.C0Agrees\n"
+                "public import LeanQbe.T.Logic.C0StepRules\n"
                 "public import LeanQbe.T.Examples.Kissat.Spec.Core\n"
                 "public import LeanQbe.T.Examples.Kissat.Spec.Layout\n"
                 "public import LeanQbe.T.Examples.Kissat.Ref.Base\n"

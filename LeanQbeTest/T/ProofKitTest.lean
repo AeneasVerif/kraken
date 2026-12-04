@@ -123,7 +123,7 @@ theorem state_frame_bang_closes_bounds (c : MiniCfg) (s : MiniState)
         core := { s.core with trail := s.core.trail.set i v }
         scratch := { s.scratch with pos := s.scratch.pos + 1 } }
     s'.LengthsOk c ∧
-    PreservesCoreSlice MiniState.core s' { s' with ticks := 99 } := by
+    { s' with ticks := 99 }.core = s'.core := by
   intro s'
   state_frame!
 

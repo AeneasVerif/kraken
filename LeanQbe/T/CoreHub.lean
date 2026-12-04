@@ -172,7 +172,6 @@ public import LeanQbe.T.Logic.BitVec
 public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.BytesUnaligned
-public import LeanQbe.T.Logic.C0Agrees
 public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.C0HeadStep
 public import LeanQbe.T.Logic.C0HeadStepRules
