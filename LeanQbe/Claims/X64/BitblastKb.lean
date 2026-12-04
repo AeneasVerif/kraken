@@ -5,26 +5,28 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.BitblastKbNv
+public import LeanQbe.T.Amd64.BitblastKbNvCdcl
 
 /-!
-# Kissat-Invoking `kbCert` Non-Vacuity Witness on x86-64 (`LeanQbe/Claims/X64/BitblastKb.lean`)
+# Kissat-Invoking `kbCert` Non-Vacuity Witnesses on x86-64 (`LeanQbe/Claims/X64/BitblastKb.lean`)
 
 **Assurance Level:** **Assembly** (Kraken assembly-level on `KLinked.kbCert.host`, `0` `ModuleOk`
 hypotheses, `<= std3`).
 
 ## Plain-English Claim
 Complements `LeanQbe/Claims/X64/Bitblast.lean` (`kb_x64_nv_unsat_run`, which exercised the trivial
-`BCONST false` short-circuit) with a genuine Kissat-invoking non-vacuity witness on `kbCert.host`:
-* **`nvAbsorpBytes_parse`**: Kernel `rfl` proof that
-  `BVProg.parse nvAbsorpBytes = some nvAbsorpExpr` (`¬((x &&& y) ||| x = x)`, `w = 1`, `42` `BVP1`
-  words = `168` B).
-* **`nvAbsorp_not_trivialUnsat`**: Proves `¬ bvSolveTrivialUnsatCond ...` (the constant-node
-  trivial-UNSAT short-circuit is NOT taken).
-* **`kb_x64_nv_absorp_run`**: Unconditional execution on `KLinked.kbCert.host` (`8,192` B
-  workspace, `fuel = 1024`) returning `%rax = 20#64` together with
-  `∀ prog : BVLogicalExpr, BVProg.parse nvAbsorpBytes = some prog → prog.Unsat` (backed by
-  `Bitblast.Proofs.FullNvKb.bv_solve_bytes_absorp_requires_kissat` showing `kissat_solve_bytes` is
-  invoked on `p cnf 8 11`).
+`BCONST false` short-circuit) with genuine Kissat-invoking and CDCL non-vacuity witnesses on
+`kbCert.host`:
+* **`nvAbsorpBytes_parse`**, **`nvAbsorp_not_trivialUnsat`**, **`kb_x64_nv_absorp_run`**:
+  `bv1Absorp` (`¬((x &&& y) ||| x = x)`, `w = 1`, `42` `BVP1` words = `168` B, `8,192` B
+  workspace, `fuel = 1024`) returning `%rax = 20#64` together with `prog.Unsat` (invoking
+  `kissat_solve_bytes` on `p cnf 8 11`).
+* **`bvCdclBytes_parse`**, **`bvCdcl_not_trivialUnsat`**, **`kb_x64_nv_cdcl_run`**:
+  `bv2XorTwice` (`¬(((x ^ (x <<< 1#2)) ^ (x <<< 1#2)) = x)`, `w = 2`, `46` `BVP1` words = `184` B,
+  `8,192` B workspace, `fuel = 1024`) executing full Bitblast AIG → Tseitin → `p cnf 12 13` DIMACS
+  → real Kissat CDCL search on `KLinked.kbCert.host` (`%rax = 20#64`, `prog.Unsat`, preserved
+  `bytes ⋆ region`, Kissat `M6HdrExt` magic, `conflicts = 3 ≥ 1`, `decisions = 3 ≥ 1`,
+  `learned_lits = 4 ≥ 1`, `search_ticks = 38`, `probings = 1`, `inconsistent = 0`).
 
 ## Trusted Definitions (TCB)
 * `BVLogicalExpr`, `BVProg.parse`, `BVLogicalExpr.Unsat`, `bvSolveTrivialUnsatCond`,
@@ -42,10 +44,11 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.X64.BitblastKb
 
 open Std.Sat Std.Tactic.BVDecide Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64
-open LeanQbe.T.Amd64.BitblastKbNv
+open LeanQbe.T.Amd64.BitblastKbNv LeanQbe.T.Amd64.BitblastKbNvCdcl
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+open LeanQbe.T.Examples.Bitblast.NvCdcl
 open LeanQbe.T.Examples.Bitblast.Build.Amd64
 
 public section
@@ -124,6 +127,45 @@ theorem kb_x64_nv_absorp_run :
         (x64Init.initState (KLinked.kbCert.bound "bv_solve_bytes") nvAbsorpSlabBytes args)
         (x64Target.mach.labelAddr KLinked.kbCert.host "bv_solve_bytes")) :=
   LeanQbe.T.Amd64.BitblastKbNv.kb_x64_nv_absorp_run
+
+/-- Kernel `rfl` proof that `bvCdclBytes` parses to `bvCdclExpr`
+(`¬(((x ^ (x <<< 1#2)) ^ (x <<< 1#2)) = x)`). -/
+theorem bvCdclBytes_parse : BVProg.parse bvCdclBytes = some bvCdclExpr :=
+  LeanQbe.T.Examples.Bitblast.NvCdcl.bvCdclBytes_parse
+
+/-- `bvCdclBytes` is NOT a constant-node trivial UNSAT instance (`bvSolveTrivialUnsatCond` is
+false for every pointer/workspace/fuel configuration). -/
+theorem bvCdcl_not_trivialUnsat (progPtr workPtr workCap fuel : BitVec 64) :
+    ¬ bvSolveTrivialUnsatCond progPtr bvCdclBytes workPtr workCap fuel :=
+  LeanQbe.T.Examples.Bitblast.NvCdcl.bvCdcl_not_trivialUnsat progPtr workPtr workCap fuel
+
+/-- Unconditional concrete-host x86-64 `bv2XorTwice` genuine-CDCL UNSAT execution on
+`KLinked.kbCert.host` (`%rax = 20#64`, `prog.Unsat`, `8,192` B workspace, Kissat `M6HdrExt` magic,
+`conflicts = 3 ≥ 1`, `decisions = 3 ≥ 1`, `learned_lits = 4 ≥ 1`, `search_ticks = 38`,
+`probings = 1`, `inconsistent = 0`). -/
+theorem kb_x64_nv_cdcl_run :
+    Eventually (x64Target.mach.step KLinked.kbCert.host)
+      (fun st =>
+        x64Target.mach.pc st = x64Init.ra0 ∧
+        x64Target.mach.getGpr (x64Target.mach.data st) x64Init.ret0 = 20#64 ∧
+        (x64Target.mach.mem (x64Target.mach.data st) =⋆
+          (fun m' =>
+            (∀ prog : BVLogicalExpr, BVProg.parse bvCdclBytes = some prog → prog.Unsat) ∧
+            (bytes bvCdclProgPtr bvCdclBytes ⋆
+              region bvCdclWorkPtr bvCdclWorkCap.toNat ⋆ emp) m' ∧
+            loadVal m' i64 bvCdclWorkBase = some 0x4D36484452455831#64 ∧
+            loadVal m' i64 (bvCdclHdrPtr + 336#64) = some 3#64 ∧
+            (∃ dr, loadVal m' i64 (bvCdclWorkBase + 8#64) = some dr ∧
+              (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
+            loadVal m' i64 (bvCdclHdrPtr + 344#64) = some 4#64 ∧
+            loadVal m' i64 (bvCdclHdrPtr + 600#64) = some 38#64 ∧
+            loadVal m' i64 (bvCdclHdrPtr + 984#64) = some 1#64 ∧
+            loadVal m' i64 (bvCdclHdrPtr + 1024#64) = some 0#64) ⋆
+          x64Target.Exit x64Init.sp0 (KLinked.kbCert.bound "bv_solve_bytes") ⋆ emp))
+      (x64Target.mach.mkState
+        (x64Init.initState (KLinked.kbCert.bound "bv_solve_bytes") bvCdclSlabBytes bvCdclArgs)
+        (x64Target.mach.labelAddr KLinked.kbCert.host "bv_solve_bytes")) :=
+  LeanQbe.T.Amd64.BitblastKbNvCdcl.kb_x64_nv_cdcl_run
 end
 
 /-- info: 'LeanQbe.Claims.X64.BitblastKb.x64Target_Defined_def' depends on axioms:
@@ -154,4 +196,16 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.BitblastKb.kb_x64_nv_absorp_run
+/-- info: 'LeanQbe.Claims.X64.BitblastKb.bvCdclBytes_parse' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.BitblastKb.bvCdclBytes_parse
+/-- info: 'LeanQbe.Claims.X64.BitblastKb.bvCdcl_not_trivialUnsat' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.BitblastKb.bvCdcl_not_trivialUnsat
+/-- info: 'LeanQbe.Claims.X64.BitblastKb.kb_x64_nv_cdcl_run' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.BitblastKb.kb_x64_nv_cdcl_run
 end LeanQbe.Claims.X64.BitblastKb

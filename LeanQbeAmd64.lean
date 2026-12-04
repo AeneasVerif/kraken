@@ -52,6 +52,7 @@ public import LeanQbe.T.Amd64.BinaryLayout
 public import LeanQbe.T.Amd64.BitblastAriscaCert
 public import LeanQbe.T.Amd64.BitblastFidelityParam
 public import LeanQbe.T.Amd64.BitblastKbNv
+public import LeanQbe.T.Amd64.BitblastKbNvCdcl
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
 public import LeanQbe.T.Amd64.CecCert
 public import LeanQbe.T.Amd64.CecCertKitten

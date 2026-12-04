@@ -204,6 +204,9 @@ LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.BVLogicalExpr_Un
 LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.nvAbsorpBytes_parse
 LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.nvAbsorp_not_trivialUnsat
 LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.kb_arm64_nv_absorp_run
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.bvCdclBytes_parse
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.bvCdcl_not_trivialUnsat
+LeanQbe.Claims.Arm64.BitblastKb LeanQbe.Claims.Arm64.BitblastKb.kb_arm64_nv_cdcl_run
 # LeanQbe.Claims.Arm64.CecFrontDoor
 LeanQbe.Claims.Arm64.CecFrontDoor LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_legalSigAll
 LeanQbe.Claims.Arm64.CecFrontDoor LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_bound_le
