@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Full
 # Shared Kissat Oracle Subsystem List (`LeanQbeTest.T.KissatOracleSegs`)
 
 Shared 41-subsystem descriptor table `(name, srcMod, fns)` consumed by
-`scripts/KissatOracle.lean`, `scripts/KissatOracleX64.lean`, and `scripts/KissatOracleArm64.lean`.
+`scripts/KissatOracle.lean` and `scripts/GenOracle{X64,Arm64}.lean`.
 -/
 
 set_option autoImplicit false

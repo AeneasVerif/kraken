@@ -821,4 +821,247 @@ def formatManifestJson (baseNs srcFullMod srcFullModSym : String)
   String.intercalate ",\n" segObjs ++
   "\n  ]\n}\n"
 
+/-! ## 4. Arch-Parametric Oracle Generation Drivers -/
+
+/-- Per-architecture oracle formatting and target configuration. -/
+structure ArchOracleCfg where
+  isa : Isa
+  lt : LegalTarget
+  archTag : String
+  archDir : String
+  archTitle : String
+  archDesc : String
+  isaMod : String
+  archNs : String
+  isaExpr : String
+  fmtRegArg : isa.Reg → String
+  fmtVRegArg : isa.VReg → String
+  fmtCondArg : isa.Cond → String
+  fmtReg : isa.Reg → String
+  fmtVReg : isa.VReg → String
+  fmtCond : isa.Cond → String
+
+/-- Write `content` to `path` only when missing or different. -/
+def writeIfChanged (path : System.FilePath) (content : String) : IO Unit := do
+  let same ← try pure ((← IO.FS.readFile path) == content) catch _ => pure false
+  if !same then IO.FS.writeFile path content
+
+/-- Lower a `Fn` into `TFlatFn` for oracle hint generation. -/
+def toTFlatFn (f : Fn) : TFlatFn :=
+  ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
+
+private def fmtTyCompact : Ty → String
+  | .bool => ".bool"
+  | .bits 32 => "i32"
+  | .bits 64 => "i64"
+  | .bits n => s!".bits {n}"
+  | t => s!"({reprStr t})"
+
+/-- Render `@[expose] def allExt : List (SigEntry × Nat)` for `Bitblast` `Core.lean`. -/
+def fmtAllExt (ext : List (SigEntry × Nat)) : String :=
+  let entries := ext.map fun ((nm, as, rs), b) =>
+    let aStr := String.intercalate ", " (as.map fmtTyCompact)
+    let rStr := String.intercalate ", " (rs.map fmtTyCompact)
+    s!"(({reprStr nm}, [{aStr}], [{rStr}]), {b})"
+  let body := String.intercalate ",\n   " entries
+  s!"@[expose] def allExt : List (SigEntry × Nat) :=\n  [{body}]\n"
+
+/-- Compute the exact stack bound `(fn0.sig, b)` of `fn0` under `cfg` and `h`. -/
+def computeFnBound (cfg : ArchOracleCfg) (fn0 : Fn)
+    (h : cfg.isa.Hints) (ext : List (SigEntry × Nat)) : IO (SigEntry × Nat) := do
+  let ef0 := (fn0.renorm).earlyOpt
+  let ef : Fn := ⟨ef0.name, ef0.as, ef0.rs, denoteFunc (reifyFunc ef0.body)⟩
+  if !ef.body.supportsSource cfg.lt then
+    throw (IO.userError s!"{fn0.name}: unsupported source op")
+  let mf := Fn.midFromEarly cfg.lt ef
+  match checkAndBoundExt cfg.isa cfg.isa.frame.raBytes [] 0 ext h mf.ext with
+  | some b => return (fn0.sig, b)
+  | none => throw (IO.userError s!"{fn0.name}: checkAndBoundExt failed")
+
+private def lookupSigBound (fs : List Fn) (bs : List (Sym × Nat)) (nm : Sym) :
+    IO (SigEntry × Nat) := do
+  let some fn := fs.find? (·.name == nm)
+    | throw (IO.userError s!"{nm} not found in module")
+  let some (_, b) := bs.find? (·.1 == nm)
+    | throw (IO.userError s!"{nm} bound not found")
+  return (fn.sig, b)
+
+private def renderCfgOracle (cfg : ArchOracleCfg) (useArgFmt : Bool) (modNs : String)
+    (ext0 : List (SigEntry × Nat)) (maxBound : Nat) (flats : List TFlatFn) :
+    IO (String × List (SigEntry × Nat) × List (Sym × Nat × Nat)) :=
+  let (fR, fV, fC) :=
+    if useArgFmt then (cfg.fmtRegArg, cfg.fmtVRegArg, cfg.fmtCondArg)
+    else (cfg.fmtReg, cfg.fmtVReg, cfg.fmtCond)
+  renderArchOracleLean cfg.isa fR fV fC cfg.lt cfg.isaMod cfg.archNs cfg.isaExpr
+    modNs ext0 [] 0 maxBound flats
+
+/-- Generate Arisca `Hints`, `WasmFull`, and `Bitblast/Art` oracle files for `cfg`. -/
+def runAriscaOracle (cfg : ArchOracleCfg) (ariscaFns fullHostFns bvAriscaFns : List Fn)
+    (wasmGuestExt : Extern) (bbCoreAllExt : List (SigEntry × Nat)) : IO Unit := do
+  let ariscaDir := s!"LeanQbe/T/Examples/Arisca/Build/Oracle/{cfg.archDir}"
+  let artDir := s!"LeanQbe/T/Examples/Bitblast/Build/Oracle/{cfg.archDir}"
+  IO.FS.createDirAll ariscaDir
+  IO.FS.createDirAll artDir
+  let (ariscaSrc, ariscaExt, ariscaRows) ← renderCfgOracle cfg true
+    s!"LeanQbe.T.Examples.Arisca.Build.Oracle.{cfg.archDir}.Hints" [] 2048
+    (ariscaFns.map toTFlatFn)
+  writeIfChanged s!"{ariscaDir}/Hints.lean" ariscaSrc
+  let maxB := ariscaRows.foldl (fun m r => max m r.2.1) 0
+  let maxD := ariscaRows.foldl (fun m r => max m r.2.2) 0
+  IO.println <|
+    s!"{cfg.archTag} Arisca Hints: {ariscaRows.length} fns, maxBound={maxB}, maxDirs={maxD}"
+  let wfExt0 := (wasmGuestExt.sig, 30720) :: ariscaExt
+  let (wfSrc, wfExt, wfRows) ← renderCfgOracle cfg true
+    s!"LeanQbe.T.Examples.Arisca.Build.Oracle.{cfg.archDir}.WasmFull" wfExt0 32768
+    (fullHostFns.map toTFlatFn)
+  writeIfChanged s!"{ariscaDir}/WasmFull.lean" wfSrc
+  for (nm, bnd, dirs) in wfRows do
+    IO.println s!"{cfg.archTag} WasmFull: {nm} bound={bnd} dirs={dirs}"
+  let wfAigExt := wfExt.filter (fun p => p.1.1 == "arisca_full_solve_and_check_aig")
+  let ext0 := wfAigExt ++ bbCoreAllExt
+  let (artSrc, _, artRows) ← renderCfgOracle cfg true
+    s!"LeanQbe.T.Examples.Bitblast.Build.Oracle.{cfg.archDir}.Art" ext0 32768
+    (bvAriscaFns.map toTFlatFn)
+  writeIfChanged s!"{artDir}/Art.lean" artSrc
+  for (nm, bnd, dirs) in artRows do
+    IO.println s!"{cfg.archTag} Art: {nm} bound={bnd} dirs={dirs}"
+
+/-- Generate Bitblast `Core` and `KEntry` oracle files for `cfg`. -/
+def runBitblastOracle (cfg : ArchOracleCfg) (args : List String)
+    (bbCoreFns : List Fn) (bvSolveBytesFn : Fn) (kissatSearchFns : List Fn)
+    (kissatSearchPlan : InlPlan) (kSolveHint : cfg.isa.Hints)
+    (kSolveExt : List (SigEntry × Nat)) : IO Unit := do
+  let buildDir := args.headD "LeanQbe/T/Examples/Bitblast/Build"
+  let outDir := s!"{buildDir}/Oracle/{cfg.archDir}"
+  IO.FS.createDirAll outDir
+  let coreFlats := bbCoreFns.map toTFlatFn
+  let kEntryFlats := [toTFlatFn bvSolveBytesFn]
+  let modNs := s!"LeanQbe.T.Examples.Bitblast.Build.Oracle.{cfg.archDir}.Core"
+  let (coreSrc0, coreExt, coreRows) ← renderCfgOracle cfg true modNs [] 2048 coreFlats
+  let endTag := s!"end {modNs}"
+  let coreSrc := coreSrc0.replace endTag s!"{fmtAllExt coreExt}\n{endTag}"
+  writeIfChanged s!"{outDir}/Core.lean" coreSrc
+  let coreMaxDirs := coreRows.foldl (fun m r => max m r.2.2) 0
+  let coreMaxBound := coreRows.foldl (fun m r => max m r.2.1) 0
+  IO.println <|
+    s!"{cfg.archTag} Core: {coreRows.length} fns, maxBound={coreMaxBound}, maxDirs={coreMaxDirs}"
+  let some kFn0 := kissatSearchFns.find? (·.name == "kissat_solve_bytes")
+    | throw (IO.userError "kissat_solve_bytes not found in Kissat.Src.Search.fns")
+  let cs := selectPlanCands kissatSearchPlan [] kFn0.name
+  let (_, bK) ← computeFnBound cfg (kFn0.inline cs) kSolveHint kSolveExt
+  IO.println s!"{cfg.archTag} kissat_solve_bytes bound={bK}"
+  let kSig : SigEntry :=
+    ("kissat_solve_bytes", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64])
+  let ext0 := (kSig, bK) :: coreExt
+  let (kEntrySrc, _, kEntryRows) ← renderCfgOracle cfg true
+    s!"LeanQbe.T.Examples.Bitblast.Build.Oracle.{cfg.archDir}.KEntry" ext0 2048 kEntryFlats
+  writeIfChanged s!"{outDir}/KEntry.lean" kEntrySrc
+  for (nm, bnd, dirs) in kEntryRows do
+    IO.println s!"{cfg.archTag} KEntry: {nm} bound={bnd} dirs={dirs}"
+
+/-- Generate CEC v2 `Core` oracle file for `cfg`. -/
+def runCecOracle (cfg : ArchOracleCfg) (args : List String)
+    (inlFns cecCoreFns : List Fn)
+    (kSpecs : List (Sym × cfg.isa.Hints × List (SigEntry × Nat)))
+    (bbCoreAllExt : List (SigEntry × Nat)) : IO Unit := do
+  let buildDir := args.headD "LeanQbe/T/Examples/Cec/Build"
+  let outDir := s!"{buildDir}/Oracle/{cfg.archDir}"
+  IO.FS.createDirAll outDir
+  let mut kExts : List (SigEntry × Nat) := []
+  for (nm, h, ext) in kSpecs do
+    let some fn0 := inlFns.find? (·.name == nm)
+      | throw (IO.userError s!"{nm} not found in plan-inlined kissatModule")
+    let pair ← computeFnBound cfg fn0 h ext
+    IO.println s!"{cfg.archTag} Kissat extern {nm}: bound={pair.2}"
+    kExts := kExts ++ [pair]
+  let ext0 := kExts ++ bbCoreAllExt
+  let cecFlats := cecCoreFns.map toTFlatFn
+  let modNs := s!"LeanQbe.T.Examples.Cec.Build.Oracle.{cfg.archDir}.Core"
+  let (coreSrc, _, coreRows) ← renderCfgOracle cfg true modNs ext0 4096 cecFlats
+  writeIfChanged s!"{outDir}/Core.lean" coreSrc
+  let maxDirs := coreRows.foldl (fun m r => max m r.2.2) 0
+  let maxBound := coreRows.foldl (fun m r => max m r.2.1) 0
+  IO.println <|
+    s!"{cfg.archTag} Cec Core: {coreRows.length} fns, maxBound={maxBound}, maxDirs={maxDirs}"
+  for (nm, bnd, sz) in coreRows do
+    IO.println s!"  {nm}: bound={bnd} flat_size={sz}"
+
+/-- Generate CEC v2 ArtBridge `Art` oracle file for `cfg`. -/
+def runCecArtOracle (cfg : ArchOracleCfg) (args : List String)
+    (cecCoreFns hostAriscaFns cecArtFns : List Fn) (cecArtExterns : List Extern)
+    (cecCoreExt : List (SigEntry × Nat)) (cecCoreHints : List cfg.isa.Hints)
+    (aigHint : cfg.isa.Hints) (aigExt : List (SigEntry × Nat)) : IO Unit := do
+  let buildDir := args.headD "LeanQbe/T/Examples/Cec/Build"
+  let outDir := s!"{buildDir}/Oracle/{cfg.archDir}"
+  IO.FS.createDirAll outDir
+  let coreBounds ← match compileModule cfg.isa cfg.lt cfg.isa.frame.raBytes
+      cecCoreExt [] 0 cecCoreFns cecCoreHints with
+    | .ok (_, bs) => pure bs
+    | .error e => throw (IO.userError s!"cecCore compileModule failed: {e}")
+  let some aigFn := hostAriscaFns.find? (·.name == "arisca_full_solve_and_check_aig")
+    | throw (IO.userError "arisca_full_solve_and_check_aig not found")
+  let aigPair ← computeFnBound cfg aigFn aigHint aigExt
+  let mut ext0 : List (SigEntry × Nat) := []
+  for ex in cecArtExterns do
+    if ex.name == "arisca_full_solve_and_check_aig" then
+      IO.println s!"{cfg.archTag} baCert extern {ex.name}: bound={aigPair.2}"
+      ext0 := ext0 ++ [aigPair]
+    else
+      let p ← lookupSigBound cecCoreFns coreBounds ex.name
+      IO.println s!"{cfg.archTag} cecCore extern {ex.name}: bound={p.2}"
+      ext0 := ext0 ++ [p]
+  let artFlats := cecArtFns.map toTFlatFn
+  let modNs := s!"LeanQbe.T.Examples.Cec.Build.Oracle.{cfg.archDir}.Art"
+  let (artSrc, _, artRows) ← renderCfgOracle cfg true modNs ext0 34816 artFlats
+  writeIfChanged s!"{outDir}/Art.lean" artSrc
+  let maxDirs := artRows.foldl (fun m r => max m r.2.2) 0
+  let maxBound := artRows.foldl (fun m r => max m r.2.1) 0
+  IO.println <|
+    s!"{cfg.archTag} Cec Art: {artRows.length} fns, maxBound={maxBound}, maxDirs={maxDirs}"
+  for (nm, bnd, sz) in artRows do
+    IO.println s!"  {nm}: bound={bnd} flat_size={sz}"
+
+/-- Generate all 41 Kissat subsystem oracle files and profile JSON for `cfg`. -/
+def runKissatOracle (cfg : ArchOracleCfg) (args : List String)
+    (policy : InlinePolicy) (segs : List SegInput) : IO Unit := do
+  let outDir : System.FilePath := args.headD ".lake/kissat-oracle"
+  let baseNs := "LeanQbe.T.Examples.Kissat.Build"
+  let (_, infos) := computeSegPlans policy segs
+  let archDir := outDir / "Oracle" / cfg.archDir
+  IO.FS.createDirAll archDir
+  let mut extAcc : List (SigEntry × Nat) := []
+  let mut allMetrics : List (Sym × Nat × Nat) := []
+  for info in infos do
+    let modNs := s!"{baseNs}.Oracle.{cfg.archDir}.{info.seg.name}"
+    let (src, nextAcc, rows) ← renderCfgOracle cfg false modNs extAcc 2048 info.inlinedFlats
+    writeIfChanged (archDir / s!"{info.seg.name}.lean") src
+    extAcc := nextAcc
+    allMetrics := allMetrics ++ rows
+  writeIfChanged (outDir / s!"profile_{cfg.archTag}.json") (formatProfileJson allMetrics)
+  IO.println <|
+    s!"KissatOracle{cfg.archTitle}: wrote {infos.length} oracle files ({allMetrics.length} fns)"
+
+/-- Generate `KissatPlainOracle.lean` over `plainFns` for `cfg`. -/
+def runKissatPlainOracle (cfg : ArchOracleCfg) (args : List String)
+    (plainFns : List Fn) : IO Unit := do
+  let defaultOut := s!"LeanQbe/T/{cfg.archDir}/KissatPlainOracle.lean"
+  let outFile : System.FilePath := args.headD defaultOut
+  let flats := plainFns.map toTFlatFn
+  let modNs := s!"LeanQbe.T.{cfg.archDir}.KissatPlainOracle"
+  let (raw, _, rows) ← renderCfgOracle cfg false modNs [] 2048 flats
+  let docBlock := String.intercalate "\n"
+    [ "/-!"
+    , s!"# {cfg.archDesc} KissatPlain Oracle (`{defaultOut}`)"
+    , ""
+    , s!"Generated by `lake env lean --run scripts/GenOracle.lean {cfg.archTag} kissat-plain`;"
+    , "regenerate after compiler-pass changes."
+    , "-/"
+    , ""
+    , "set_option autoImplicit false" ]
+  let src := raw.replace "set_option autoImplicit false" docBlock
+  if let some parent := outFile.parent then
+    IO.FS.createDirAll parent
+  writeIfChanged outFile src
+  IO.println s!"KissatPlainOracle{cfg.archTitle}: wrote {outFile} ({rows.length} fns)"
+
 end LeanQbeTest.T.SegCertOracle
