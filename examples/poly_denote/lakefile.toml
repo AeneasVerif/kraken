@@ -1,0 +1,10 @@
+name = "poly_denote"
+defaultTargets = ["PolyDenote"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[lean_lib]]
+name = "PolyDenote"
+globs = ["PolyDenote.+"]
