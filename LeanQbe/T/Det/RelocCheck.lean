@@ -1,0 +1,1075 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Det.Reloc
+public import LeanQbe.T.Det.OpDet
+
+/-!
+# Single-Pass `Trie`-Indexed Relocation Checker (`relocCheck`)
+
+Computable, kernel-`rfl`-friendly (`t_kernel_rfl`, no `WellFounded.fix`, no `native_decide`)
+single-pass relocation checker over `TFlat` / `Func` / `Fn` / `Module`:
+- `VarInfo` & `BranchRef`: per-SSA-level relocation kind plus lexically scoped branch refinements
+  (`x <u c`, `x ≥u c`, `p == 0`, `p <u end`, `p ≥u floor`).
+- `StructDesc.checkScalarSpan`, `StructDesc.checkHomogPtrSpan`, `checkFieldRangesOnStore`:
+  `Trie`-indexed struct cell validation supporting exact offsets, strided scalar intervals
+  (Kissat M6 `e[base + g]`), Ext-2 homogeneous pointer arrays (`ArCtx.{tm..pool}[tc/pc]`),
+  and Ext-2 store-checked scalar field ranges (`ArCtx.{tc,pc} ∈ [0,1]`).
+- `checkOp`: handles all 64 `OpCode`s (rejecting non-`opCodeIsDet` float ops), including
+  linear pointer arithmetic (`P r ± S`, `P r - P r = S`), Ext-1 (`optPtr ± S → optPtrOff`),
+  Ext-4 (`bndSmallOffset` + `2^k ∣ δ` low-bit extract & alignment masks `& ~31` / `& ~15`),
+  canonical wrap guards (`~0ULL - base_r`), and generic pure-scalar fallback.
+- `relocCheckFlat` / `Func.relocCheck` / `Fn.relocCheck` / `Module.relocCheck`: single-pass
+  checker consuming untrusted block-param hints (`Trie (List RKind)`) and callee signatures,
+  with `relocCheck_implies_opsDet` proving every checked term satisfies `TFlat.opsDet = true`.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T
+
+open LeanQbe.T.NvKit
+
+@[expose] public section
+
+/-! ## 1. Struct Span & Ext-2 Field-Range Checkers -/
+
+/-- Structural loop checking `count` consecutive 8-byte slots starting at `q` are all `.scal`. -/
+def StructDesc.allScalarSlotsAux (sd : StructDesc) : Nat → Nat → Bool
+  | 0, _ => true
+  | count + 1, q => sd.isScalarSlot q && sd.allScalarSlotsAux count (q + 1)
+
+/-- Check that every byte in `[lo, hi + width)` lies within `[0, sd.size)` and falls strictly in
+`.scal` 8-byte slots (`width > 0`). -/
+def StructDesc.checkScalarSpan (sd : StructDesc) (lo hi width : Nat) : Bool :=
+  if lo ≤ hi && 0 < width && hi + width ≤ sd.size then
+    let qLo := lo / 8
+    let qHi := (hi + width - 1) / 8
+    sd.allScalarSlotsAux (qHi - qLo + 1) qLo
+  else false
+
+/-- Structural loop checking `count` strided 8-byte slots `lo/8, (lo+step)/8, ...` all have
+`CellKind` equal to `ck`. -/
+def StructDesc.allSameSlotAux (sd : StructDesc) (ck : CellKind) (qStep : Nat) : Nat → Nat → Bool
+  | 0, _ => true
+  | count + 1, q => (sd.slotKind q == ck) && sd.allSameSlotAux ck qStep (count) (q + qStep)
+
+/-- Ext-2 homogeneous pointer-array check: verifies that every 8-byte access at `off ∈ [lo, hi]`
+with `step ∣ (off - lo)` hits an aligned 8-byte slot inside `[0, sd.size)` with the exact same
+non-scalar `CellKind`. -/
+def StructDesc.checkHomogPtrSpan (sd : StructDesc) (lo hi step : Nat) : Option CellKind :=
+  if lo ≤ hi && lo % 8 == 0 && hi + 8 ≤ sd.size then
+    let ck := sd.slotKind (lo / 8)
+    match ck with
+    | .scal => none
+    | _ =>
+      if lo == hi then some ck
+      else if step > 0 && step % 8 == 0 then
+        let qStep := step / 8
+        let count := (hi - lo) / step + 1
+        if sd.allSameSlotAux ck qStep count (lo / 8) then some ck else none
+      else none
+  else none
+
+/-- True iff byte interval `[lo, hi + width)` overlaps `[fr.off, fr.off + fr.width)`. -/
+def FieldRange.overlaps (fr : FieldRange) (lo hi width : Nat) : Bool :=
+  lo < fr.off + fr.width && fr.off < hi + width
+
+/-- Check a single `FieldRange` invariant against a scalar store at `[lo, hi + width)`. -/
+def FieldRange.checkStore (fr : FieldRange) (t : Ty) (lo hi : Nat) (valKind : RKind) : Bool :=
+  if !fr.overlaps lo hi t.bytes then true
+  else if lo == fr.off && hi == fr.off && t.bytes == fr.width then
+    match t, valKind with
+    | .bits _, .scal (.range vlo vhi _) => fr.lo ≤ vlo && vhi ≤ fr.hi
+    | _, _ => false
+  else false
+
+/-- Check all declared `fieldRanges` of `sd` on a scalar store at `[lo, hi + t.bytes)`. -/
+def StructDesc.checkFieldRangesOnStore (sd : StructDesc) (t : Ty) (lo hi : Nat)
+    (valKind : RKind) : Bool :=
+  sd.fieldRanges.all fun fr => fr.checkStore t lo hi valKind
+
+/-- Look up an exact matching `FieldRange` on a constant-offset scalar load. -/
+def StructDesc.findFieldRange (sd : StructDesc) (off width : Nat) : Option FieldRange :=
+  sd.fieldRanges.find? fun fr => fr.off == off && fr.width == width
+
+/-! ## 2. Branch Refinements and SSA Environment Entries -/
+
+/-- Lexically scoped refinement fact attached to a `.bool` SSA variable. -/
+inductive BranchRef where
+  /-- Strengthen scalar variable `lvl` (at `.bits n`) with upper bound `v.toNat ≤ hi`. -/
+  | scalLe (lvl : Nat) (hi : Nat)
+  /-- Strengthen scalar variable `lvl` (at `.bits n`) with lower bound `lo ≤ v.toNat`. -/
+  | scalGe (lvl : Nat) (lo : Nat)
+  /-- Strengthen `optPtr r bnd` variable `lvl` to non-null `ptr r (bnd 0 ...)`. -/
+  | ptrNonNull (lvl : Nat) (r : RegionId) (bnd : Bool)
+  /-- Strengthen `ptr r _` variable `lvl` to `ptr r .strictInReg`. -/
+  | ptrStrictInReg (lvl : Nat) (r : RegionId)
+  /-- Strengthen `ptr r (.bnd lo' sl)` variable `lvl` to `ptr r (.bnd (max lo' lo) sl)`. -/
+  | ptrGeLo (lvl : Nat) (r : RegionId) (lo : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+def BranchRef.lvl : BranchRef → Nat
+  | .scalLe l _ => l
+  | .scalGe l _ => l
+  | .ptrNonNull l _ _ => l
+  | .ptrStrictInReg l _ => l
+  | .ptrGeLo l _ _ => l
+
+/-- Per-variable abstract state stored in the `Trie` environment keyed by de Bruijn level. -/
+structure VarInfo where
+  kind : RKind
+  trueRefs : List BranchRef := []
+  falseRefs : List BranchRef := []
+  deriving DecidableEq, Repr, Inhabited
+
+def VarInfo.ofKind (k : RKind) : VarInfo := ⟨k, [], []⟩
+
+def RKind.isScal : RKind → Bool
+  | .scal _ => true
+  | _ => false
+
+/-- Refine `RKind` with a single verified `BranchRef`. -/
+def refineKind (k : RKind) : BranchRef → RKind
+  | .scalLe _ hi =>
+      match k with
+      | .scal .any => .scal (.range 0 hi 1)
+      | .scal (.range lo hi' s) =>
+          let newHi := min hi' hi
+          if lo ≤ newHi then
+            .scal (.range lo newHi (if lo == newHi then 0 else s))
+          else k
+      | _ => k
+  | .scalGe _ lo =>
+      match k with
+      | .scal (.regCap r lo') => .scal (.regCap r (max lo' lo))
+      | .scal (.range lo' hi s) =>
+          let newLo := max lo' lo
+          if newLo ≤ hi then
+            .scal (.range newLo hi (if newLo == hi then 0 else if lo ≤ lo' then s else 1))
+          else k
+      | _ => k
+  | .ptrNonNull _ r bnd =>
+      match k with
+      | .optPtr r' bnd' =>
+          if r == r' && bnd == bnd' then
+            .ptr r (.bnd 0 (if bnd then 0 else relocSlack))
+          else k
+      | _ => k
+  | .ptrStrictInReg _ r =>
+      match k with
+      | .ptr r' _ => if r == r' then .ptr r .strictInReg else k
+      | _ => k
+  | .ptrGeLo _ r lo =>
+      match k with
+      | .ptr r' (.bnd lo' sl) =>
+          if r == r' then .ptr r (.bnd (max lo' lo) sl) else k
+      | _ => k
+
+/-- Apply a single `BranchRef` to `env`. -/
+def applyBranchRef (env : Trie VarInfo) (ref : BranchRef) : Trie VarInfo :=
+  let l := ref.lvl
+  match env.find? l with
+  | some vi => env.insert l { vi with kind := refineKind vi.kind ref }
+  | none => env
+
+/-- Apply a list of `BranchRef`s to `env`. -/
+def applyBranchRefs (env : Trie VarInfo) : List BranchRef → Trie VarInfo
+  | [] => env
+  | ref :: refs => applyBranchRefs (applyBranchRef env ref) refs
+
+/-- Insert a list of `VarInfo`s sequentially starting at level `nv`. -/
+def insertVarInfos (env : Trie VarInfo) (nv : Nat) : List VarInfo → Trie VarInfo
+  | [] => env
+  | vi :: rest => insertVarInfos (env.insert nv vi) (nv + 1) rest
+
+/-- Insert a list of `RKind`s as plain `VarInfo`s starting at level `nv`. -/
+def insertRKinds (env : Trie VarInfo) (nv : Nat) : List RKind → Trie VarInfo
+  | [] => env
+  | k :: rest => insertRKinds (env.insert nv (.ofKind k)) (nv + 1) rest
+
+/-! ## 3. Argument Lookup & Alignment Mask Helpers -/
+
+/-- Return the de Bruijn level of a variable operand if in bounds. -/
+def argLevel? (nv : Nat) {t : Ty} : Arg K t → Option Nat
+  | .var idx => if idx < nv then some (nv - 1 - idx) else none
+  | .imm _ => none
+
+/-- Look up the `VarInfo` of an operand (`Arg.imm` synthesizes a constant scalar range). -/
+def argInfo (nv : Nat) (env : Trie VarInfo) (t : Ty) : Arg K t → Option VarInfo
+  | .var idx => if idx < nv then env.find? (nv - 1 - idx) else none
+  | .imm c =>
+      match t, c with
+      | .bits _, v => some (.ofKind (.scal (.range v.toNat v.toNat 0)))
+      | _, _ => some (.ofKind (.scal .any))
+
+/-- Check that every operand in a tuple has a valid `VarInfo` whose `RKind` is a subtype (`le`)
+of the corresponding expected `RKind`. -/
+def checkArgSubtypes (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) :
+    {ts : List Ty} → Tup (Arg K) ts → List RKind → Bool
+  | [], (), [] => true
+  | t :: _, (a, as), k :: ks =>
+      match argInfo nv env t a with
+      | some vi => vi.kind.le cfg t k && checkArgSubtypes cfg nv env as ks
+      | none => false
+  | _, _, _ => false
+
+/-- Check that every operand in a tuple is a scalar (`RKind.isScal`). -/
+def checkAllScalArgs (nv : Nat) (env : Trie VarInfo) :
+    {ts : List Ty} → Tup (Arg K) ts → Bool
+  | [], () => true
+  | t :: _, (a, as) =>
+      match argInfo nv env t a with
+      | some vi => vi.kind.isScal && checkAllScalArgs nv env as
+      | none => false
+
+/-- Maximum natural-number offset allowed for a `hdr r` pointer (`max relocSlack sd.size`). -/
+def maxHdrOff (cfg : RelocCfg) (r : RegionId) : Nat :=
+  match cfg.struct? r with
+  | some sd => max relocSlack sd.size
+  | none => relocSlack
+
+/-- `u64` maximum value `2^64 - 1`. -/
+def u64MaxNat : Nat := 18446744073709551615
+
+/-- `2^64` as a literal `Nat` for fast kernel comparisons. -/
+def u64ModNat : Nat := 18446744073709551616
+
+/-- Search `k ∈ [0 .. maxK]` for `m == 2^k - 1` (low-bit mask, e.g., `7`, `15`, `31`, `63`). -/
+def findLowMaskLog2Aux (m : Nat) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | fuel + 1, k =>
+      if m == 2 ^ k - 1 then some k else findLowMaskLog2Aux m fuel (k + 1)
+
+def findLowMaskLog2 (m maxK : Nat) : Option Nat :=
+  findLowMaskLog2Aux m (maxK + 1) 0
+
+/-- Search `k ∈ [0 .. maxK]` for `m == (2^64 - 1) - (2^k - 1)` (alignment mask `& ~31`, `& ~15`). -/
+def findHighAlignLog2Aux (m : Nat) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | fuel + 1, k =>
+      if m == u64MaxNat - (2 ^ k - 1) then some k else findHighAlignLog2Aux m fuel (k + 1)
+
+def findHighAlignLog2 (m maxK : Nat) : Option Nat :=
+  findHighAlignLog2Aux m (maxK + 1) 0
+
+/-- Default scalar info for a loaded value of type `t` (tracks exact bit-width range for ≤32b). -/
+def loadScalInfo : Ty → ScalInfo
+  | .bits 8 => .range 0 255 1
+  | .bits 16 => .range 0 65535 1
+  | .bits 32 => .range 0 4294967295 1
+  | _ => .any
+
+/-! ## 4. Operation Transfer Functions (`checkOp`) -/
+
+/-- `add` transfer on `i64` pointer/header + scalar (`a` is ptr-like, `b` is scalar). -/
+def checkAddPtrScal (cfg : RelocCfg) (ka kb : RKind) : Option RKind :=
+  match ka, kb with
+  | .hdr r lo hi step, .scal (.range a b s) =>
+      if r < cfg.numRegions then
+        if hi + b ≤ maxHdrOff cfg r then
+          some (.hdr r (lo + a) (hi + b) (Nat.gcd step s))
+        else some (.ptr r .unbnd)
+      else none
+  | .hdr r 0 0 0, .scal (.regCap r' lo) =>
+      if r < cfg.numRegions && r == r' then some (.ptr r (.bnd lo 0)) else none
+  | .hdr r _ _ _, .scal _ =>
+      if r < cfg.numRegions then some (.ptr r .unbnd) else none
+  | .ptr r .strictInReg, .scal (.range lo hi _) =>
+      if r < cfg.numRegions then
+        if hi ≤ 1 then some (.ptr r (.bnd lo 0))
+        else if hi - 1 ≤ relocSlack then some (.ptr r (.bnd lo (hi - 1)))
+        else some (.ptr r .unbnd)
+      else none
+  | .ptr r (.bnd lo sl), .scal (.range a b _) =>
+      if r < cfg.numRegions then
+        if sl + b ≤ relocSlack then some (.ptr r (.bnd (lo + a) (sl + b)))
+        else some (.ptr r .unbnd)
+      else none
+  | .ptr r _, .scal _ =>
+      if r < cfg.numRegions then some (.ptr r .unbnd) else none
+  | .optPtr r _, .scal _ =>
+      if r < cfg.numRegions then some (.optPtrOff r) else none
+  | .optPtrOff r, .scal _ =>
+      if r < cfg.numRegions then some (.optPtrOff r) else none
+  | _, _ => none
+
+/-- `and` transfer on `i64` pointer/header + constant mask `m`. -/
+def checkAndPtrMask (cfg : RelocCfg) (kp : RKind) (m : Nat) : Option RKind :=
+  match kp with
+  | .hdr r lo hi _ =>
+      if r < cfg.numRegions then
+        let maxK := cfg.alignLog2 r
+        match findLowMaskLog2 m maxK with
+        | some k =>
+            if lo == hi && lo % (2 ^ k) == 0 then some (.scal (.range 0 0 0))
+            else some (.scal (.range 0 m 1))
+        | none =>
+            match findHighAlignLog2 m maxK with
+            | some k =>
+                let p2 := 2 ^ k
+                let lo' := lo - lo % p2
+                if lo == hi then some (.hdr r lo' lo' 0)
+                else some (.hdr r lo' hi 1)
+            | none => none
+      else none
+  | .ptr r bnd =>
+      if r < cfg.numRegions then
+        let maxK := cfg.alignLog2 r
+        match findLowMaskLog2 m maxK with
+        | some _ => some (.scal (.range 0 m 1))
+        | none =>
+            match findHighAlignLog2 m maxK with
+            | some k =>
+                match bnd with
+                | .unbnd => some (.ptr r .unbnd)
+                | .strictInReg => some (.ptr r .strictInReg)
+                | .bnd lo sl =>
+                    if sl ≤ relocSlack then
+                      let p2 := 2 ^ k
+                      some (.ptr r (.bnd (lo - lo % p2) sl))
+                    else some (.ptr r .unbnd)
+            | none => none
+      else none
+  | _ => none
+
+/-- Helper: extract region ID of a bounded non-null pointer (`ptr .bnd`, `ptr .strictInReg`,
+or `hdr`). -/
+def boundedPtrRegion? : RKind → Option RegionId
+  | .ptr r (.bnd _ sl) => if sl ≤ relocSlack then some r else none
+  | .ptr r .strictInReg => some r
+  | .hdr r _ _ _ => some r
+  | _ => none
+
+/-- Helper: true iff `k` is known to lie in `[0, size r]` (`inReg`). -/
+def isInRegKind (r : RegionId) : RKind → Bool
+  | .ptr r' (.bnd _ 0) => r == r'
+  | .ptr r' .strictInReg => r == r'
+  | .hdr r' _ 0 _ => r == r'
+  | _ => false
+
+/-- Helper: known lower offset of a bounded pointer into region `r`. -/
+def ptrLoOff? (r : RegionId) : RKind → Option Nat
+  | .ptr r' (.bnd lo _) => if r == r' then some lo else none
+  | .hdr r' lo _ _ => if r == r' then some lo else none
+  | _ => none
+
+/-- Helper: extract region ID of any non-nullable pointer (`ptr` or `hdr`). -/
+def ptrRegion? : RKind → Option RegionId
+  | .ptr r _ => some r
+  | .hdr r _ _ _ => some r
+  | _ => none
+
+/-- Helper: build scalar comparison branch refinements for `lvl <op> c` (`n`-bit unsigned). -/
+def scalCmpRefs (o : CmpOp) (lvl c : Nat) : List BranchRef × List BranchRef :=
+  match o with
+  | .ult => (if c > 0 then [.scalLe lvl (c - 1)] else [], [.scalGe lvl c])
+  | .ule => ([.scalLe lvl c], [.scalGe lvl (c + 1)])
+  | .ugt => ([.scalGe lvl (c + 1)], [.scalLe lvl c])
+  | .uge => ([.scalGe lvl c], if c > 0 then [.scalLe lvl (c - 1)] else [])
+  | .eq => ([.scalLe lvl c, .scalGe lvl c], [])
+  | _ => ([], [])
+
+/-- Helper: flip `CmpOp` for constant-on-left (`c <op> x` ↔ `x <op.swap> c`). -/
+def swapCmpOp : CmpOp → CmpOp
+  | .eq => .eq | .ne => .ne
+  | .ult => .ugt | .ule => .uge | .ugt => .ult | .uge => .ule
+  | .slt => .sgt | .sle => .sge | .sgt => .slt | .sge => .sle
+
+/-- Check `.cmp o (.bits n)` on operands `(a, b)`. -/
+def checkCmpBits (cfg : RelocCfg) (n : Nat) (o : CmpOp)
+    (la lb : Option Nat) (ka kb : RKind) : Option VarInfo :=
+  match ka, kb with
+  | .scal sa, .scal sb =>
+      let (t1, f1) := match la, sb with
+        | some lvl, .range lo hi _ => if lo == hi then scalCmpRefs o lvl lo else ([], [])
+        | _, _ => ([], [])
+      let (t2, f2) := match lb, sa with
+        | some lvl, .range lo hi _ =>
+            if lo == hi then scalCmpRefs (swapCmpOp o) lvl lo else ([], [])
+        | _, _ => ([], [])
+      some ⟨.scal .any, t1 ++ t2, f1 ++ f2⟩
+  | _, _ =>
+      if n != 64 then none
+      else
+        -- Canonical wrap-guard comparison (`wrapLimit r` vs `regCap r` or small `range ≤ slack`)
+        let isWrapPair (kl ks : RKind) : Bool :=
+          match kl, ks with
+          | .wrapLimit r, .scal (.regCap r' _) => r < cfg.numRegions && r == r'
+          | .wrapLimit r, .scal (.range _ hi _) => r < cfg.numRegions && hi < relocSlack
+          | _, _ => false
+        let isUnsignedOrEq : Bool :=
+          match o with
+          | .eq | .ne | .ult | .ule | .ugt | .uge => true
+          | _ => false
+        if isUnsignedOrEq && (isWrapPair ka kb || isWrapPair kb ka) then
+          some (.ofKind (.scal .any))
+        else
+          match o with
+          | .eq | .ne =>
+              -- Null check `optPtr r bnd == 0` / `!= 0` (either operand order)
+              match ka, kb with
+              | .optPtr r bnd, .scal (.range 0 0 _) =>
+                  if r < cfg.numRegions then
+                    let refs := match la with
+                      | some l => [.ptrNonNull l r bnd]
+                      | none => []
+                    some (if o == .eq then ⟨.scal .any, [], refs⟩ else ⟨.scal .any, refs, []⟩)
+                  else none
+              | .scal (.range 0 0 _), .optPtr r bnd =>
+                  if r < cfg.numRegions then
+                    let refs := match lb with
+                      | some l => [.ptrNonNull l r bnd]
+                      | none => []
+                    some (if o == .eq then ⟨.scal .any, [], refs⟩ else ⟨.scal .any, refs, []⟩)
+                  else none
+              | .optPtr r _, .optPtr r' _ =>
+                  if r < cfg.numRegions && r == r' then some (.ofKind (.scal .any)) else none
+              | .optPtr r _, _ =>
+                  match boundedPtrRegion? kb with
+                  | some r' =>
+                      if r < cfg.numRegions && r == r' then some (.ofKind (.scal .any)) else none
+                  | none => none
+              | _, .optPtr r' _ =>
+                  match boundedPtrRegion? ka with
+                  | some r =>
+                      if r < cfg.numRegions && r == r' then some (.ofKind (.scal .any)) else none
+                  | none => none
+              | _, .scal (.range 0 0 _) =>
+                  match boundedPtrRegion? ka with
+                  | some r => if r < cfg.numRegions then some (.ofKind (.scal .any)) else none
+                  | none => none
+              | .scal (.range 0 0 _), _ =>
+                  match boundedPtrRegion? kb with
+                  | some r => if r < cfg.numRegions then some (.ofKind (.scal .any)) else none
+                  | none => none
+              | _, _ =>
+                  match ptrRegion? ka, ptrRegion? kb with
+                  | some r₁, some r₂ =>
+                      if r₁ < cfg.numRegions && r₁ == r₂ then some (.ofKind (.scal .any)) else none
+                  | _, _ => none
+          | .ult | .ule | .ugt | .uge =>
+              match boundedPtrRegion? ka, boundedPtrRegion? kb with
+              | some r₁, some r₂ =>
+                  if r₁ < cfg.numRegions && r₁ == r₂ then
+                    let (tStrict, fStrict) := match o with
+                      | .ult =>
+                          (if isInRegKind r₁ kb then
+                            match la with | some l => [.ptrStrictInReg l r₁] | none => []
+                           else [],
+                           match la, ptrLoOff? r₁ kb with
+                           | some l, some lo => [.ptrGeLo l r₁ lo]
+                           | _, _ => [])
+                      | .uge =>
+                          (match la, ptrLoOff? r₁ kb with
+                           | some l, some lo => [.ptrGeLo l r₁ lo]
+                           | _, _ => [],
+                           if isInRegKind r₁ kb then
+                            match la with | some l => [.ptrStrictInReg l r₁] | none => []
+                           else [])
+                      | .ugt =>
+                          (if isInRegKind r₁ ka then
+                            match lb with | some l => [.ptrStrictInReg l r₁] | none => []
+                           else [],
+                           match lb, ptrLoOff? r₁ ka with
+                           | some l, some lo => [.ptrGeLo l r₁ lo]
+                           | _, _ => [])
+                      | .ule =>
+                          (match lb, ptrLoOff? r₁ ka with
+                           | some l, some lo => [.ptrGeLo l r₁ lo]
+                           | _, _ => [],
+                           if isInRegKind r₁ ka then
+                            match lb with | some l => [.ptrStrictInReg l r₁] | none => []
+                           else [])
+                      | _ => ([], [])
+                    some ⟨.scal .any, tStrict, fStrict⟩
+                  else none
+              | _, _ => none
+          | _ => none
+
+/-- Compute resulting `VarInfo`s for a deterministic `OpCode` applied to operands `args`. -/
+def checkOpCode (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) :
+    {sig rs : List Ty} → OpCode sig rs → Tup (Arg K) sig → Option (List VarInfo)
+  | _, _, .copy t, (a, ()) =>
+      (argInfo nv env t a).map fun vi => [vi]
+  | _, _, .not .bool, (a, ()) =>
+      match argInfo nv env .bool a with
+      | some vi =>
+          if vi.kind.isScal then some [⟨.scal .any, vi.falseRefs, vi.trueRefs⟩] else none
+      | none => none
+  | _, _, .select t, (c, a, b, ()) =>
+      match argInfo nv env .bool c, argInfo nv env t a, argInfo nv env t b with
+      | some vc, some va, some vb =>
+          if vc.kind.isScal then
+            (va.kind.join vb.kind).map fun k => [.ofKind k]
+          else none
+      | _, _, _ => none
+  | _, _, .zext m n, (a, ()) =>
+      if m ≤ n then
+        match argInfo nv env (.bits m) a with
+        | some ⟨.scal (.range lo hi s), _, _⟩ => some [.ofKind (.scal (.range lo hi s))]
+        | some ⟨.scal _, _, _⟩ =>
+            if m ≤ 63 then some [.ofKind (.scal (.range 0 (2 ^ m - 1) 1))]
+            else some [.ofKind (.scal .any)]
+        | _ => none
+      else none
+  | _, _, .trunc m n, (a, ()) =>
+      if n ≤ m then
+        match argInfo nv env (.bits m) a with
+        | some ⟨.scal (.range lo hi s), _, _⟩ =>
+            if n ≤ 63 && hi < 2 ^ n then some [.ofKind (.scal (.range lo hi s))]
+            else if n ≤ 63 then some [.ofKind (.scal (.range 0 (2 ^ n - 1) 1))]
+            else some [.ofKind (.scal .any)]
+        | some ⟨.scal _, _, _⟩ =>
+            if n ≤ 63 then some [.ofKind (.scal (.range 0 (2 ^ n - 1) 1))]
+            else some [.ofKind (.scal .any)]
+        | _ => none
+      else none
+  | _, _, .ofBool n, (a, ()) =>
+      match argInfo nv env .bool a with
+      | some vi =>
+          if vi.kind.isScal then
+            some [.ofKind (.scal (if n ≥ 1 then .range 0 1 1 else .any))]
+          else none
+      | none => none
+  | _, _, .shl (.bits n), (a, b, ()) =>
+      match argInfo nv env (.bits n) a, argInfo nv env (.bits n) b with
+      | some ⟨.scal sa, _, _⟩, some ⟨.scal sb, _, _⟩ =>
+          let info := match sa, sb with
+            | .range lo hi s, .range k k' _ =>
+                if k == k' && k < n && n ≤ 64 && hi * (2 ^ k) < 2 ^ n then
+                  .range (lo * (2 ^ k)) (hi * (2 ^ k)) (s * (2 ^ k))
+                else .any
+            | _, _ => .any
+          some [.ofKind (.scal info)]
+      | _, _ => none
+  | _, _, .lshr (.bits n), (a, b, ()) =>
+      match argInfo nv env (.bits n) a, argInfo nv env (.bits n) b with
+      | some ⟨.scal sa, _, _⟩, some ⟨.scal sb, _, _⟩ =>
+          let info := match sa, sb with
+            | .range lo hi _, .range k k' _ =>
+                if k == k' && k < n && n ≤ 64 then .range (lo / (2 ^ k)) (hi / (2 ^ k)) 1
+                else .any
+            | .regCap r _, .range k k' _ =>
+                if k == k' && k < n && n == 64 then .regCap r 0 else .any
+            | _, _ => .any
+          some [.ofKind (.scal info)]
+      | _, _ => none
+  | _, _, .mul (.bits n), (a, b, ()) =>
+      match argInfo nv env (.bits n) a, argInfo nv env (.bits n) b with
+      | some ⟨.scal sa, _, _⟩, some ⟨.scal sb, _, _⟩ =>
+          let info := match sa, sb with
+            | .range lo₁ hi₁ s₁, .range lo₂ hi₂ s₂ =>
+                if n ≤ 64 && hi₁ * hi₂ < 2 ^ n then
+                  if lo₂ == hi₂ then .range (lo₁ * lo₂) (hi₁ * hi₂) (s₁ * lo₂)
+                  else if lo₁ == hi₁ then .range (lo₁ * lo₂) (hi₁ * hi₂) (lo₁ * s₂)
+                  else .range (lo₁ * lo₂) (hi₁ * hi₂) 1
+                else .any
+            | _, _ => .any
+          some [.ofKind (.scal info)]
+      | _, _ => none
+  | _, _, .and (.bits n), (a, b, ()) =>
+      match argInfo nv env (.bits n) a, argInfo nv env (.bits n) b with
+      | some ⟨.scal sa, _, _⟩, some ⟨.scal sb, _, _⟩ =>
+          let info := match sa, sb with
+            | .range lo₁ hi₁ _, .range lo₂ hi₂ _ =>
+                if lo₁ == hi₁ && lo₂ == hi₂ then
+                  let v := lo₁ &&& lo₂
+                  .range v v 0
+                else .range 0 (min hi₁ hi₂) 1
+            | .regCap r _, _ => if n == 64 then .regCap r 0 else .any
+            | _, .regCap r _ => if n == 64 then .regCap r 0 else .any
+            | .range _ hi _, _ => .range 0 hi 1
+            | _, .range _ hi _ => .range 0 hi 1
+            | _, _ => .any
+          some [.ofKind (.scal info)]
+      | some ⟨ka, _, _⟩, some ⟨.scal (.range m m' _), _, _⟩ =>
+          if n == 64 && m == m' then (checkAndPtrMask cfg ka m).map fun k => [.ofKind k]
+          else none
+      | some ⟨.scal (.range m m' _), _, _⟩, some ⟨kb, _, _⟩ =>
+          if n == 64 && m == m' then (checkAndPtrMask cfg kb m).map fun k => [.ofKind k]
+          else none
+      | _, _ => none
+  | _, _, .add (.bits n), (a, b, ()) =>
+      match argInfo nv env (.bits n) a, argInfo nv env (.bits n) b with
+      | some ⟨.scal sa, _, _⟩, some ⟨.scal sb, _, _⟩ =>
+          let info := match sa, sb with
+            | .range lo₁ hi₁ s₁, .range lo₂ hi₂ s₂ =>
+                if n ≤ 64 && hi₁ + hi₂ < 2 ^ n then
+                  .range (lo₁ + lo₂) (hi₁ + hi₂) (Nat.gcd s₁ s₂)
+                else .any
+            | _, _ => .any
+          some [.ofKind (.scal info)]
+      | some ⟨ka, _, _⟩, some ⟨kb, _, _⟩ =>
+          if n != 64 then none
+          else
+            match checkAddPtrScal cfg ka kb with
+            | some k => some [.ofKind k]
+            | none => (checkAddPtrScal cfg kb ka).map fun k => [.ofKind k]
+      | _, _ => none
+  | _, _, .sub (.bits n), (a, b, ()) =>
+      match argInfo nv env (.bits n) a, argInfo nv env (.bits n) b with
+      | some ⟨.scal sa, _, _⟩, some ⟨.scal sb, _, _⟩ =>
+          let info := match sa, sb with
+            | .range lo₁ hi₁ s₁, .range lo₂ hi₂ _ =>
+                if n ≤ 64 && hi₁ < 2 ^ n && hi₂ ≤ lo₁ then
+                  .range (lo₁ - hi₂) (hi₁ - lo₂) (if lo₂ == hi₂ then s₁ else 1)
+                else .any
+            | .regCap r lo, .range _ hi₂ _ =>
+                if n == 64 && hi₂ ≤ lo then .regCap r (lo - hi₂) else .any
+            | _, _ => .any
+          some [.ofKind (.scal info)]
+      | some ⟨.scal (.range lo hi _), _, _⟩, some ⟨.hdr r 0 0 0, _, _⟩ =>
+          if n == 64 && r < cfg.numRegions && lo == u64MaxNat && hi == u64MaxNat then
+            some [.ofKind (.wrapLimit r)]
+          else none
+      | some ⟨.hdr r lo hi step, _, _⟩, some ⟨.scal (.range a b _), _, _⟩ =>
+          if n == 64 && r < cfg.numRegions then
+            if b ≤ lo then
+              some [.ofKind (.hdr r (lo - b) (hi - a) (if a == b then step else 1))]
+            else some [.ofKind (.ptr r .unbnd)]
+          else none
+      | some ⟨.hdr r _ _ _, _, _⟩, some ⟨.scal _, _, _⟩ =>
+          if n == 64 && r < cfg.numRegions then some [.ofKind (.ptr r .unbnd)] else none
+      | some ⟨.ptr r (.bnd lo sl), _, _⟩, some ⟨.scal (.range _ b _), _, _⟩ =>
+          if n == 64 && r < cfg.numRegions then
+            if b ≤ lo && sl ≤ relocSlack then some [.ofKind (.ptr r (.bnd (lo - b) sl))]
+            else some [.ofKind (.ptr r .unbnd)]
+          else none
+      | some ⟨.ptr r _, _, _⟩, some ⟨.scal _, _, _⟩ =>
+          if n == 64 && r < cfg.numRegions then some [.ofKind (.ptr r .unbnd)] else none
+      | some ⟨.optPtr r _, _, _⟩, some ⟨.scal _, _, _⟩ =>
+          if n == 64 && r < cfg.numRegions then some [.ofKind (.optPtrOff r)] else none
+      | some ⟨.optPtrOff r, _, _⟩, some ⟨.scal _, _, _⟩ =>
+          if n == 64 && r < cfg.numRegions then some [.ofKind (.optPtrOff r)] else none
+      | some ⟨.ptr r (.bnd lo 0), _, _⟩, some ⟨.hdr r' 0 0 0, _, _⟩ =>
+          if n == 64 && r < cfg.numRegions && r == r' then
+            some [.ofKind (.scal (.regCap r lo))]
+          else none
+      | some ⟨.hdr r lo₁ hi₁ _, _, _⟩, some ⟨.hdr r' lo₂ hi₂ _, _, _⟩ =>
+          if n == 64 && r < cfg.numRegions && r == r' then
+            if hi₂ ≤ lo₁ && hi₁ < u64ModNat then
+              some [.ofKind (.scal (.range (lo₁ - hi₂) (hi₁ - lo₂) 1))]
+            else some [.ofKind (.scal .any)]
+          else none
+      | some ⟨ka, _, _⟩, some ⟨kb, _, _⟩ =>
+          if n == 64 then
+            match ptrRegion? ka, ptrRegion? kb with
+            | some r₁, some r₂ =>
+                if r₁ < cfg.numRegions && r₁ == r₂ then some [.ofKind (.scal .any)] else none
+            | _, _ => none
+          else none
+      | _, _ => none
+  | _, _, .cmp o (.bits n) _ rfl, (a, b, ()) =>
+      match argInfo nv env (.bits n) a, argInfo nv env (.bits n) b with
+      | some va, some vb =>
+          (checkCmpBits cfg n o (argLevel? nv a) (argLevel? nv b) va.kind vb.kind).map
+            fun vi => [vi]
+      | _, _ => none
+  | _, _, .cmp o .bool _ rfl, (a, b, ()) =>
+      match argInfo nv env .bool a, argInfo nv env .bool b with
+      | some va, some vb =>
+          if va.kind.isScal && vb.kind.isScal then
+            let res := match o, a, b with
+              | .eq, .var _, .imm true => ⟨.scal .any, va.trueRefs, va.falseRefs⟩
+              | .eq, .var _, .imm false => ⟨.scal .any, va.falseRefs, va.trueRefs⟩
+              | .ne, .var _, .imm false => ⟨.scal .any, va.trueRefs, va.falseRefs⟩
+              | .ne, .var _, .imm true => ⟨.scal .any, va.falseRefs, va.trueRefs⟩
+              | .eq, .imm true, .var _ => ⟨.scal .any, vb.trueRefs, vb.falseRefs⟩
+              | .eq, .imm false, .var _ => ⟨.scal .any, vb.falseRefs, vb.trueRefs⟩
+              | .ne, .imm false, .var _ => ⟨.scal .any, vb.trueRefs, vb.falseRefs⟩
+              | .ne, .imm true, .var _ => ⟨.scal .any, vb.falseRefs, vb.trueRefs⟩
+              | _, _, _ => .ofKind (.scal .any)
+            some [res]
+          else none
+      | _, _ => none
+  | _, rs, _, args =>
+      if checkAllScalArgs nv env args then
+        some (rs.map fun _ => .ofKind (.scal .any))
+      else none
+
+/-- Compute the resulting `VarInfo`s for a single `Op K rs`, or `none` if rejected. -/
+def checkOp (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) {rs : List Ty} (op : Op K rs) :
+    Option (List VarInfo) :=
+  if !opCodeIsDet op.code then none
+  else checkOpCode cfg nv env op.code op.args
+
+/-! ## 5. Single-Pass `TFlat` / `TBlocks` Checker -/
+
+/-- Untrusted block-parameter hint table keyed by sequential block-visit ID. -/
+abbrev BlockHints := Trie (List RKind)
+
+/-- Callee relocation signature lookup function. -/
+abbrev SigLookup := Sym → Option RelocSig
+
+/-- Concrete association-list signature table for kernel-`rfl` checking. -/
+abbrev SigTable := List (Sym × RelocSig)
+
+def SigTable.lookup (tbl : SigTable) (f : Sym) : Option RelocSig :=
+  match tbl with
+  | [] => none
+  | (nm, sig) :: rest => if nm == f then some sig else rest.lookup f
+
+/-- Label specification in the checker's frame stack (mirrors `GroupFrame.entries`). -/
+abbrev LabelSpec := List Ty × List RKind
+
+/-- Look up label `j` in the checker's frame stack (exact mirror of `lookupLabel`). -/
+def lookupLabelSpec : List (List LabelSpec) → Nat → Option LabelSpec
+  | [], _ => none
+  | frame :: rest, j =>
+      if j < frame.length then listGet? frame j
+      else lookupLabelSpec rest (j - frame.length)
+
+/-- Build label specs for `sig` using `hints` at sequential IDs `hid .. hid + sig.length - 1`,
+accumulating in reverse order to mirror `pushTBlocks`. Returns `none` if any hint has mismatched
+arity. -/
+def pushLabelSpecs (hints : BlockHints) :
+    List (List Ty) → Nat → List LabelSpec → Option (List LabelSpec)
+  | [], _, acc => some acc
+  | ts :: rest, hid, acc =>
+      let ks := match hints.find? hid with
+        | some ks => ks
+        | none => ts.map fun _ => .scal .any
+      if ks.length == ts.length then
+        pushLabelSpecs hints rest (hid + 1) ((ts, ks) :: acc)
+      else none
+
+/-- Check a `load` address kind and compute `(loadedKind, optionalRefinedAddrKind)`. -/
+def checkLoadAddr (cfg : RelocCfg) (t : Ty) (ak : RKind) : Option (RKind × Option RKind) :=
+  match ak with
+  | .hdr r lo hi step =>
+      if r < cfg.numRegions then
+        match cfg.struct? r with
+        | none =>
+            if 0 < t.bytes then some (.scal (loadScalInfo t), none) else none
+        | some sd =>
+            if sd.checkScalarSpan lo hi t.bytes then
+              let info := match t with
+                | .bits n =>
+                    if lo == hi && n == 8 * t.bytes then
+                      match sd.findFieldRange lo t.bytes with
+                      | some fr => .range fr.lo fr.hi 1
+                      | none => loadScalInfo t
+                    else loadScalInfo t
+                | _ => loadScalInfo t
+              some (.scal info, none)
+            else if t == i64 then
+              (sd.checkHomogPtrSpan lo hi step).map fun ck => (RKind.ofCellKind ck, none)
+            else none
+      else none
+  | .ptr r _ | .optPtr r _ | .optPtrOff r =>
+      if r < cfg.numRegions && cfg.isScalarRegion r && 0 < t.bytes then
+        some (.scal (loadScalInfo t), some (.ptr r .strictInReg))
+      else none
+  | _ => none
+
+/-- Check a `store` value/address pair and compute optional refined address kind. -/
+def checkStoreAddr (cfg : RelocCfg) (t : Ty) (vk ak : RKind) : Option (Option RKind) :=
+  match ak with
+  | .hdr r lo hi step =>
+      if r < cfg.numRegions then
+        match cfg.struct? r with
+        | none =>
+            if 0 < t.bytes && vk.isScal then some none else none
+        | some sd =>
+            if sd.checkScalarSpan lo hi t.bytes then
+              if vk.isScal && sd.checkFieldRangesOnStore t lo hi vk then some none
+              else none
+            else if t == i64 then
+              match sd.checkHomogPtrSpan lo hi step with
+              | some ck =>
+                  if vk.le cfg t (RKind.ofCellKind ck) &&
+                     sd.fieldRanges.all (fun fr => !fr.overlaps lo hi 8) then
+                    some none
+                  else none
+              | none => none
+            else none
+      else none
+  | .ptr r _ | .optPtr r _ | .optPtrOff r =>
+      if r < cfg.numRegions && cfg.isScalarRegion r && 0 < t.bytes && vk.isScal then
+        some (some (.ptr r .strictInReg))
+      else none
+  | _ => none
+
+/-- Update variable at `lvl` with an optional post-dereference address refinement. -/
+def applyAddrRef (env : Trie VarInfo) (lvl? : Option Nat) (rk? : Option RKind) : Trie VarInfo :=
+  match lvl?, rk? with
+  | some lvl, some rk =>
+      match env.find? lvl with
+      | some vi => env.insert lvl { vi with kind := rk }
+      | none => env
+  | _, _ => env
+
+mutual
+/-- Single-pass computable checker for `TFlat rs`, threading sequential block-hint ID `hid`.
+Returns `some hid'` on success and `none` on rejection. -/
+def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
+    (retKinds : List RKind) {rs : List Ty}
+    (ls : List (List LabelSpec)) (nv : Nat) (env : Trie VarInfo) (hid : Nat) :
+    TFlat rs → Option Nat
+  | .let_ (ts := ts) op k =>
+      match checkOp cfg nv env op with
+      | some vis =>
+          if vis.length == ts.length then
+            relocCheckFlatAux cfg sigs hints retKinds ls (nv + ts.length)
+              (insertVarInfos env nv vis) hid k
+          else none
+      | none => none
+  | .load t a k =>
+      match argInfo nv env i64 a with
+      | some ai =>
+          match checkLoadAddr cfg t ai.kind with
+          | some (resK, refK?) =>
+              let env' := applyAddrRef env (argLevel? nv a) refK?
+              relocCheckFlatAux cfg sigs hints retKinds ls (nv + 1)
+                (env'.insert nv (.ofKind resK)) hid k
+          | none => none
+      | none => none
+  | .store (t := t) v a k =>
+      match argInfo nv env t v, argInfo nv env i64 a with
+      | some vi, some ai =>
+          match checkStoreAddr cfg t vi.kind ai.kind with
+          | some refK? =>
+              let env' := applyAddrRef env (argLevel? nv a) refK?
+              relocCheckFlatAux cfg sigs hints retKinds ls nv env' hid k
+          | none => none
+      | _, _ => none
+  | .call f (as := as) bs args k =>
+      match sigs f with
+      | some sig =>
+          if sig.argKinds.length == as.length && sig.retKinds.length == bs.length &&
+             checkArgSubtypes cfg nv env args sig.argKinds then
+            relocCheckFlatAux cfg sigs hints retKinds ls (nv + bs.length)
+              (insertRKinds env nv sig.retKinds) hid k
+          else none
+      | none => none
+  | .jnz c t e =>
+      match argInfo nv env .bool c with
+      | some ci =>
+          if ci.kind.isScal then
+            let envT := applyBranchRefs env ci.trueRefs
+            let envF := applyBranchRefs env ci.falseRefs
+            match relocCheckFlatAux cfg sigs hints retKinds ls nv envT hid t with
+            | some hid' => relocCheckFlatAux cfg sigs hints retKinds ls nv envF hid' e
+            | none => none
+          else none
+      | none => none
+  | .jump (ts := ts) j args =>
+      match lookupLabelSpec ls j with
+      | some (ts', paramKinds) =>
+          if Ty.listBeq ts' ts && paramKinds.length == ts.length &&
+             checkArgSubtypes cfg nv env args paramKinds then some hid
+          else none
+      | none => none
+  | .ret vs' =>
+      if retKinds.length == rs.length && checkArgSubtypes cfg nv env vs' retKinds then some hid
+      else none
+  | .exit _ _ => some hid
+  | .hlt => some hid
+  | .group (sig := sig) bodies k =>
+      match pushLabelSpecs hints sig hid [] with
+      | some frame =>
+          let ls' := frame :: ls
+          let hid₁ := hid + sig.length
+          match relocCheckBlocksAux cfg sigs hints retKinds ls' nv env hid hid₁ bodies with
+          | some hid₂ => relocCheckFlatAux cfg sigs hints retKinds ls' nv env hid₂ k
+          | none => none
+      | none => none
+
+/-- Check all block bodies in `TBlocks rs sig` using their hinted parameter kinds at
+`hintId, hintId + 1, ...` while threading the fresh child-block hint counter `curHid`. -/
+def relocCheckBlocksAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
+    (retKinds : List RKind) {rs : List Ty}
+    (ls : List (List LabelSpec)) (nv : Nat) (env : Trie VarInfo)
+    (hintId curHid : Nat) : {sig : List (List Ty)} → TBlocks rs sig → Option Nat
+  | [], .nil => some curHid
+  | ts :: _, .cons b bs =>
+      let ks := match hints.find? hintId with
+        | some ks => ks
+        | none => ts.map fun _ => .scal .any
+      if ks.length == ts.length then
+        match relocCheckFlatAux cfg sigs hints retKinds ls (nv + ts.length)
+            (insertRKinds env nv ks) curHid b with
+        | some nextHid =>
+            relocCheckBlocksAux cfg sigs hints retKinds ls nv env (hintId + 1) nextHid bs
+        | none => none
+      else none
+end
+
+/-- Top-level `Bool` relocation checker for a `TFlat rs` term. -/
+def relocCheckFlat (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
+    {as rs : List Ty} (sig : RelocSig) (tf : TFlat rs) : Bool :=
+  if sig.argKinds.length == as.length && sig.retKinds.length == rs.length then
+    (relocCheckFlatAux cfg sigs hints sig.retKinds [] as.length
+      (insertRKinds .empty 0 sig.argKinds) 0 tf).isSome
+  else false
+
+/-- Top-level `Bool` relocation checker for a `Func as rs` (reifies via `reifyFunc`). -/
+def Func.relocCheck (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
+    {as rs : List Ty} (sig : RelocSig) (f : Func as rs) : Bool :=
+  relocCheckFlat (as := as) cfg sigs hints sig (reifyFunc f)
+
+/-- Top-level `Bool` relocation checker for a `Fn` (kernel `t_kernel_rfl` target). -/
+def Fn.relocCheck (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
+    (sig : RelocSig) (fn : Fn) : Bool :=
+  fn.body.relocCheck cfg sigs hints sig
+
+/-- Convenience wrapper for `SigTable` + `Fn` (kernel `t_kernel_rfl` target). -/
+def Fn.relocCheckTbl (cfg : RelocCfg) (tbl : SigTable) (hints : BlockHints) (fn : Fn) : Bool :=
+  match tbl.lookup fn.name with
+  | some sig => fn.relocCheck cfg tbl.lookup hints sig
+  | none => false
+
+/-- Whole-module `Bool` relocation check over a `SigTable` and per-function hint map. -/
+def Module.relocCheck (cfg : RelocCfg) (tbl : SigTable)
+    (hintsOf : Sym → BlockHints) (M : Module) : Bool :=
+  M.fns.all fun fn => fn.relocCheckTbl cfg tbl (hintsOf fn.name)
+
+end
+
+public section
+
+/-! ## 6. `relocCheck` Implies `opsDet` -/
+
+mutual
+theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : BlockHints}
+    {retKinds : List RKind} {rs : List Ty}
+    {ls : List (List LabelSpec)} {nv : Nat} {env : Trie VarInfo} {hid hid' : Nat} :
+    (tf : TFlat rs) →
+    relocCheckFlatAux cfg sigs hints retKinds ls nv env hid tf = some hid' →
+    tf.opsDet = true
+  | .let_ op k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      cases hcop : checkOp cfg nv env op with
+      | none => rw [hcop] at h; cases h
+      | some vis =>
+        rw [hcop] at h; dsimp only at h
+        split at h
+        · have hdet : opCodeIsDet op.code = true := by
+            dsimp only [checkOp] at hcop
+            cases hd : opCodeIsDet op.code
+            · simp [hd] at hcop
+            · rfl
+          dsimp only [TFlat.opsDet]
+          rw [hdet, Bool.true_and]
+          exact relocCheckFlatAux_opsDet k h
+        · cases h
+  | .load _ a k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      cases hai : argInfo nv env i64 a with
+      | none => rw [hai] at h; cases h
+      | some ai =>
+        rw [hai] at h; dsimp only at h
+        cases hld : checkLoadAddr cfg _ ai.kind with
+        | none => rw [hld] at h; cases h
+        | some p =>
+          rw [hld] at h; dsimp only at h
+          exact relocCheckFlatAux_opsDet k h
+  | .store v a k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      cases hvi : argInfo nv env _ v with
+      | none => rw [hvi] at h; cases h
+      | some vi =>
+        cases hai : argInfo nv env i64 a with
+        | none => rw [hvi, hai] at h; cases h
+        | some ai =>
+          rw [hvi, hai] at h; dsimp only at h
+          cases hst : checkStoreAddr cfg _ vi.kind ai.kind with
+          | none => rw [hst] at h; cases h
+          | some refK? =>
+            rw [hst] at h; dsimp only at h
+            exact relocCheckFlatAux_opsDet k h
+  | .call f _ _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      cases hsig : sigs f with
+      | none => rw [hsig] at h; cases h
+      | some sig =>
+        rw [hsig] at h; dsimp only at h
+        split at h
+        · exact relocCheckFlatAux_opsDet k h
+        · cases h
+  | .jnz c t e, h => by
+      dsimp only [relocCheckFlatAux] at h
+      cases hci : argInfo nv env .bool c with
+      | none => rw [hci] at h; cases h
+      | some ci =>
+        rw [hci] at h; dsimp only at h
+        split at h
+        · cases ht : relocCheckFlatAux cfg sigs hints retKinds ls nv
+              (applyBranchRefs env ci.trueRefs) hid t with
+          | none => rw [ht] at h; cases h
+          | some hid1 =>
+            rw [ht] at h
+            dsimp only [TFlat.opsDet]
+            rw [relocCheckFlatAux_opsDet t ht, relocCheckFlatAux_opsDet e h]; rfl
+        · cases h
+  | .jump _ _, _ => rfl
+  | .ret _, _ => rfl
+  | .exit _ _, _ => rfl
+  | .hlt, _ => rfl
+  | .group bodies k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      cases hps : pushLabelSpecs hints _ hid [] with
+      | none => rw [hps] at h; cases h
+      | some frame =>
+        rw [hps] at h; dsimp only at h
+        cases hb : relocCheckBlocksAux cfg sigs hints retKinds (frame :: ls) nv env
+            hid (hid + _) bodies with
+        | none => rw [hb] at h; cases h
+        | some hid2 =>
+          rw [hb] at h
+          dsimp only [TFlat.opsDet]
+          rw [relocCheckBlocksAux_opsDet bodies hb, relocCheckFlatAux_opsDet k h]; rfl
+
+theorem relocCheckBlocksAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : BlockHints}
+    {retKinds : List RKind} {rs : List Ty}
+    {ls : List (List LabelSpec)} {nv : Nat} {env : Trie VarInfo} {hintId curHid hid' : Nat} :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
+    relocCheckBlocksAux cfg sigs hints retKinds ls nv env hintId curHid bs = some hid' →
+    bs.opsDet = true
+  | [], .nil, _ => rfl
+  | ts :: _, .cons b bs, h => by
+      simp only [relocCheckBlocksAux] at h
+      generalize hks : (match hints.find? hintId with
+        | some ks => ks
+        | none => ts.map fun _ => .scal .any) = ks at h
+      split at h
+      · cases hb : relocCheckFlatAux cfg sigs hints retKinds ls (nv + ts.length)
+            (insertRKinds env nv ks) curHid b with
+        | none => rw [hb] at h; cases h
+        | some nextHid =>
+          rw [hb] at h
+          dsimp only [TBlocks.opsDet]
+          rw [relocCheckFlatAux_opsDet b hb, relocCheckBlocksAux_opsDet bs h]; rfl
+      · cases h
+end
+
+theorem Fn.opsDet_of_relocCheck {cfg : RelocCfg} {sigs : SigLookup} {hints : BlockHints}
+    {sig : RelocSig} {fn : Fn} (h : fn.relocCheck cfg sigs hints sig = true) :
+    fn.opsDet = true := by
+  dsimp only [Fn.relocCheck, Func.relocCheck, relocCheckFlat] at h
+  split at h
+  · rcases Option.isSome_iff_exists.mp h with ⟨hid', haux⟩
+    exact relocCheckFlatAux_opsDet (reifyFunc fn.body) haux
+  · cases h
+
+theorem Module.opsDet_of_relocCheck {cfg : RelocCfg} {tbl : SigTable}
+    {hintsOf : Sym → BlockHints} {M : Module}
+    (h : M.relocCheck cfg tbl hintsOf = true) :
+    M.opsDet = true := by
+  rw [Module.opsDet, List.all_eq_true]
+  intro fn hfn
+  have h1 := List.all_eq_true.mp h fn hfn
+  dsimp only [Fn.relocCheckTbl] at h1
+  cases hlk : tbl.lookup fn.name with
+  | none => rw [hlk] at h1; cases h1
+  | some sig =>
+    rw [hlk] at h1
+    exact Fn.opsDet_of_relocCheck h1
+
+end
+
+end LeanQbe.T
