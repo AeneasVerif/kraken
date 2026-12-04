@@ -166,7 +166,13 @@ def checkInterpAxioms (thm : Name) : CoreM Unit := do
   unless axs.any isInterp do throwError "{thm}: expected an `_interp_obs` axiom, got {axs}"
   if axs.any isNative then throwError "{thm}: unexpected `_native_obs` axiom in {axs}"
   for ax in axs do
-    unless isInterp ax || Std3Guard.allowedStd3Axioms.contains ax do
+    if isInterp ax then
+      let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+      let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
+        | throwError "{ax}: expected Eq interp observation axiom, got {ci.type}"
+      unless ci.isAxiom && lhs.getAppFn.isConstOf ``interpFlatNatResult do
+        throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
+    else unless Std3Guard.allowedStd3Axioms.contains ax do
       throwError "{thm}: disallowed axiom {ax}"
 
 run_meta do
@@ -276,9 +282,17 @@ run_meta do
   unless rColIR.mechanism == .interp && rColIR.rc == 1 do
     throwError "cfg.interpRealizations collatzInterpReal unexpected result"
   Meta.check hColIR
-  -- Both calls minted 1 `_interp_obs` axiom each (`+2`)
+  -- Both calls minted 1 `_interp_obs` axiom each (`+2`) with narrowed `interpFlatNatResult` type
   unless axiomCount (← getEnv) == axBefore + 2 do
     throwError "expected 2 minted axioms from `@[interp_realization]` calls"
+  for prf in [hFast, hColIR] do
+    let ax? := prf.getUsedConstants.find? fun n => (n.toString.splitOn "_interp_obs").length > 1
+    let some ax := ax? | throwError "missing `_interp_obs` constant in proof"
+    let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+    let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
+      | throwError "{ax}: expected Eq interp observation axiom, got {ci.type}"
+    unless ci.isAxiom && lhs.getAppFn.isConstOf ``interpFlatNatResult do
+      throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
 
   -- `probeExec` (`0` axioms minted!) with dynamic scratch slices under `.interpOnly`, `.auto`,
   -- and `.kernelOnly`

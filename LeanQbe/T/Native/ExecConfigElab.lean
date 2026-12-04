@@ -322,6 +322,53 @@ partial def kListElems (env : Environment) (e : Lean.Expr) (acc : Array Lean.Exp
 def kBoolTrue (env : Environment) (what : String) (e : Lean.Expr) : MetaM Unit := do
   unless (← kWhnf env e).isConstOf ``Bool.true do throwError "attest: {what}"
 
+/-- Kernel-reduce a `NativeAbi` expression to its concrete descriptor. -/
+def kNativeAbi (env : Environment) (abiE : Lean.Expr) : MetaM NativeAbi := do
+  let kL f := do kListElems env (← mkAppM ``Array.toList #[mkApp (mkConst f) abiE])
+  let args ← (← kL ``NativeAbi.args).mapM (kNativeArg env)
+  let scratch ← (← kL ``NativeAbi.scratch).mapM (kNatLit env)
+  let outs ← (← kL ``NativeAbi.outs).mapM fun e => do
+    let (``Prod.mk, #[_, _, jE, lE]) := (← kWhnf env e).getAppFnArgs | throwError "attest: bad out"
+    let (j, len) := (← kNatLit env jE, ← kNatLit env lE)
+    if j < scratch.size then pure (j, len) else throwError "attest: output slice {j} out of range"
+  return ⟨args, scratch, outs⟩
+
+/-- Assert `modE.externs = []` in the kernel and return its `Eq.refl` proof. -/
+def kExternsEmpty (env : Environment) (modE : Lean.Expr) : MetaM Lean.Expr := do
+  kBoolTrue env "the module has externs"
+    (← mkAppM ``List.isEmpty #[mkApp (mkConst ``Module.externs) modE])
+  mkEqRefl (mkApp (mkConst ``List.nil [Level.zero]) (mkConst ``Extern))
+
+/-- Construct the kernel proof of `proc.dom (sizedInputs bsE) = true`. -/
+def mkDomProof (abiE bsE : Lean.Expr) (lenOnly : Bool) : MetaM Lean.Expr := do
+  let trueE := mkConst ``Bool.true
+  if lenOnly then
+    mkApp4 (mkConst ``nativeArenaDom_of_sized) abiE bsE (mkConst ``maxNativeArenaBytes) <$>
+      mkEqRefl trueE
+  else
+    mkEqRefl trueE
+
+/-- Validate optional probe read slices against `abi.scratch`, defaulting to `abi.outs`. -/
+def kCheckProbes (abi : NativeAbi) (rs? : Option (Array (Nat × Nat × Nat))) (isKernel : Bool) :
+    MetaM (Array (Nat × Nat × Nat)) := do
+  let defRs := abi.outs.map fun (j, l) => (j, 0, l)
+  let rs := rs?.getD defRs
+  for (j, o, l) in rs do
+    if abi.scratch.size ≤ j || abi.scratch[j]! < o + l then throwError "attest: bad probe {j}"
+  if isKernel then
+    unless rs?.isNone || rs == defRs do throwError "attest: probe .kernelOnly slice mismatch"
+  return rs
+
+/-- Build a candidate `InterpRealization unit` expression from `@[interp_realization]` / overrides
+or `InterpRealization.ofUnit` (untrusted until checked by `Std3Guard.ensureStd3ClosedOfType`). -/
+def kInterpTarget (env : Environment) (unit modE : Lean.Expr) (uc : Name)
+    (overrides : Array Name) : MetaM Lean.Expr := do
+  match findInterpRealization? env uc overrides with
+  | some irC => return mkConst irC
+  | none =>
+    let hext ← kExternsEmpty env modE
+    return mkApp2 (mkConst ``InterpRealization.ofUnit) unit hext
+
 /-- Resolve active `ExecPolicy` and interpreter fuel in `MetaM`, throwing on invalid options. -/
 def resolvePolicyFuel (cfg : ExecConfig := {}) : MetaM (ExecPolicy × Nat) := do
   let opts ← getOptions
@@ -333,6 +380,18 @@ def resolvePolicyFuel (cfg : ExecConfig := {}) : MetaM (ExecPolicy × Nat) := do
 def mkSizedBytesArray (bas : Array ByteArray) : MetaM Lean.Expr :=
   mkArrayLit (mkConst ``SizedBytes) (bas.toList.map fun b =>
     mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit b.size) (mkRawNatLit (encodeByteArray b)))
+
+/-- Check `proc.dom (sizedInputs bsE) = true` (using fast `nativeArenaDomSized` when `proc.dom`
+is definitionally `nativeArenaDom abi maxNativeArenaBytes`) and return `(bsE, insE, lenOnly)`. -/
+def kDomCheck (env : Environment) (proc abiE : Lean.Expr) (inputs : Array ByteArray) :
+    MetaM (Lean.Expr × Lean.Expr × Bool) := do
+  let (bsE, dom, maxE) := (← mkSizedBytesArray inputs,
+    mkApp (mkConst ``NativeProc.dom) proc, mkConst ``maxNativeArenaBytes)
+  let (insE, lenOnly) := (mkApp (mkConst ``sizedInputs) bsE,
+    (Kernel.isDefEq env {} dom (mkApp2 (mkConst ``nativeArenaDom) abiE maxE)) matches .ok true)
+  kBoolTrue env "the input is outside the procedure's domain" <|
+    if lenOnly then mkApp3 (mkConst ``nativeArenaDomSized) abiE bsE maxE else mkApp dom insE
+  return (bsE, insE, lenOnly)
 
 /-- Encode `(rc, outs)` as a canonical `NativeObs` literal expression over `SizedBytes`. -/
 def mkObsExpr (rc : UInt64) (outs : Array ByteArray) : MetaM Lean.Expr := do
@@ -347,7 +406,7 @@ def mkKernelExec (env : Environment) (proc unit abiE bsE insE : Lean.Expr) (lenO
     (fuel : Nat) : MetaM (ExecResult × Lean.Expr × Lean.Expr) := do
   let env' := env.setExporting false
   let (fuelE, modE) := (mkNatLit fuel, mkApp (mkConst ``QbeUnit.mod) unit)
-  let nilE := mkApp (mkConst ``List.nil [Level.zero]) (mkConst ``Extern)
+  let hext ← kExternsEmpty env' modE
   let callE := mkApp5 (mkConst ``interpFlatCallKernel)
     (mkApp (mkConst ``FlatModule.ofModule) modE)
     (mkApp (mkConst ``NativeProc.fn) proc) abiE insE fuelE
@@ -361,14 +420,10 @@ def mkKernelExec (env : Environment) (proc unit abiE bsE insE : Lean.Expr) (lenO
     return ⟨← (← kListElems env' l).mapM fun b =>
       return (← kNatLit env' (mkApp (mkConst ``UInt8.toNat) b)).toUInt8⟩
   let obsE ← mkObsExpr rc outs
-  let hdom ← if lenOnly then
-    mkApp4 (mkConst ``nativeArenaDom_of_sized) abiE bsE (mkConst ``maxNativeArenaBytes) <$>
-      mkEqRefl (mkConst ``Bool.true)
-  else
-    mkEqRefl (mkConst ``Bool.true)
+  let hdom ← mkDomProof abiE bsE lenOnly
   let prf := mkApp4 (mkConst ``NativeProc.post_of_returns) proc insE obsE
     (mkApp7 (mkConst ``interpModule_returns) proc insE fuelE obsE
-      (← mkEqRefl nilE) hdom (← mkEqRefl (mkApp (mkConst ``InterpCallResult.ok) obsE)))
+      hext hdom (← mkEqRefl (mkApp (mkConst ``InterpCallResult.ok) obsE)))
   return ({ rc, outputs := outs, mechanism := .kernel }, obsE, prf)
 
 end LeanQbe.T.Native

@@ -1108,4 +1108,23 @@ public structure InterpRealization (U : QbeUnit) where
     exact ⟨FlatModule.ofModule U.mod, heq ▸ decodeFlatModule_encodeModuleToNat U.mod,
       FlatModule.ofModule_refines U.mod⟩
 
+/-- Decoded-`FlatModule` interpreter observation evaluated by `runExec` in `.interp` mode. -/
+@[expose] public def interpFlatNatResult (flatNat : Nat) (fn : Sym) (abi : NativeAbi)
+    (ins : NativeInputs) (fuel : Nat) : InterpCallResult :=
+  match decodeFlatModule flatNat with
+  | some fm => (interpFlatCallBA fm fn abi (inputsToByteArrays ins) fuel).toCallResult
+  | none => .badAbi
+
+/-- **Soundness of interpreter minting.** Any decoded `FlatModule` observation of a valid
+`InterpRealization` on an admitted input yields `P.Returns ins obs` in the kernel. -/
+public theorem InterpRealization.returns {P : NativeProc} (ir : InterpRealization P.unit)
+    {ins : NativeInputs} {fuel : Nat} {obs : NativeObs} (hdom : P.dom ins = true)
+    (hrun : interpFlatNatResult ir.flatNat P.fn P.abi ins fuel = .ok obs) :
+    P.Returns ins obs := by
+  obtain ⟨fm, hdec, href⟩ := ir.refines
+  unfold interpFlatNatResult at hrun
+  rw [hdec] at hrun
+  exact interpFlatCall_returns ir.noExterns hdom
+    ((interpFlatCallBA_eq_interpFlatCall fm P.fn P.abi ins fuel).symm.trans hrun) href
+
 end LeanQbe.T.Native

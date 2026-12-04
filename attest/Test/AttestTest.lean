@@ -157,7 +157,11 @@ run_meta do
     let axs ← collectAxioms thm
     unless axs.any isObs do throwError "{thm}: no observation axiom"
     for ax in axs do
-      unless isObs ax || Std3Guard.allowedStd3Axioms.contains ax do
+      if isObs ax then
+        let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+        unless ci.isAxiom && ci.type.getAppFn.isConstOf ``LeanQbe.T.Native.CodeImage.Returns do
+          throwError "{ax}: expected narrowed CodeImage.Returns axiom, got {ci.type}"
+      else unless Std3Guard.allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
   let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
     if ci.isAxiom && isObs n then k + 1 else k

@@ -81,14 +81,30 @@ run_meta do
 
   let axsAuto ← collectAxioms ``collatz837799_x64_auto
   let has (tag : String) (axs : Array Name) := axs.any fun n => (n.toString.splitOn tag).length > 1
+  let checkObsTy (axs : Array Name) (isNat : Bool) := do
+    let tag := if isNat then "_native_obs" else "_interp_obs"
+    let some ax := axs.find? fun n => (n.toString.splitOn tag).length > 1
+      | throwError "missing {tag} axiom in {axs}"
+    let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+    unless ci.isAxiom do throwError "{ax}: expected axiom"
+    if isNat then
+      unless ci.type.getAppFn.isConstOf ``CodeImage.Returns do
+        throwError "{ax}: expected CodeImage.Returns, got {ci.type}"
+    else
+      let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
+        | throwError "{ax}: expected Eq, got {ci.type}"
+      unless lhs.getAppFn.isConstOf ``interpFlatNatResult do
+        throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
   if onHost && !wxMode then
     unless has "_native_obs" axsAuto && !has "_interp_obs" axsAuto do
       throwError "expected `_native_obs` on x86-64 host, got {axsAuto}"
+    checkObsTy axsAuto true
     unless (← loadedImages) == 1 do
       throwError "expected 1 loaded image on native x86-64 run"
   else
     unless has "_interp_obs" axsAuto && !has "_native_obs" axsAuto do
       throwError "expected `_interp_obs` fallback (wx={wxMode} host={onHost}), got {axsAuto}"
+    checkObsTy axsAuto false
     unless (← loadedImages) == 0 do
       throwError "expected 0 loaded images under W^X fallback / non-x64 host"
 
@@ -96,6 +112,7 @@ run_meta do
   let axsInterp ← collectAxioms ``collatz837799_x64_forced_interp
   unless has "_interp_obs" axsInterp && !has "_native_obs" axsInterp do
     throwError "forced interp theorem unexpected axioms: {axsInterp}"
+  checkObsTy axsInterp false
 
   -- On x86-64 host under MDWE, `.nativeOnly` MUST fail loudly (never fall back)
   if onHost && wxMode then
