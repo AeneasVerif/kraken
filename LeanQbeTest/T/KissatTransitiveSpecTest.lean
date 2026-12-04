@@ -734,7 +734,8 @@ theorem transitiveReduction_legacy_le :
       c.pad ⋆ R,
     m6Geom_of_legacy hcfg hext, denseHdrBounds_of_legacy hlen, denseM6CapBounds_of_legacy hlen,
     arrLensOk_of_legacy hlen transReductionArrs, coreWitnessInv_of_legacy hlen hw0,
-    Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw0.bcp_ok, hdm_zero,
+    Proof.Dense.Shim.denseWatchLargeOk_of_legacy hlen hw0.bcp_ok,
+    hal ▸ arenaVarsNodup_of_legacy hnd, hdm_zero,
     by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' ext' vs' m' hm6' hw2a' hfr' hb' hlens' hw' hwat' hperm' hr hu hm'
   let s0 := patchTransReduction s vs'

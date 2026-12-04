@@ -277,6 +277,7 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {F0 : CNF Nat} {hp tier_mode budget tick_lim : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hTier : Γ.Has "kissat_vivify_tier" vivifyTierSpec)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
     (k : Tup Val [i64] → Expr Val Cont rs)
@@ -291,7 +292,7 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have ⟨F_cur, hw⟩ := hinv.core
   refine wp_call_of_spec _ _ (hTier (hp, tier_mode, budget, tick_lim, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, hinv.m6, hinv.bounds, hinv.cap, hinv.lens, hw,
-      hinv.nodup, hinv.lm, hinv.mrk, hinv.dm, hm,
+      hinv.nodup, hinv.dw hdw0, hinv.lm, hinv.mrk, hinv.dm, hm,
       fun r ext' h' vs' m' hcfg hm6' hrel' hdb' hlen' ⟨F_cur', hw'⟩ hnd' hlm' hmrk' hdm'
         hcl0' hprob' _ hfl' htl' hmcl' hext' hal' harefs' hdw' hun' hret' huns' hm' => ?_⟩)
   exact hk r ext' h' vs' m'
@@ -429,6 +430,7 @@ private theorem viv_top_tier_budget_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     {F0 : CNF Nat} {hp tier_mode lim bud : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hTier : Γ.Has "kissat_vivify_tier" vivifyTierSpec)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
     {J : Cont [i64, i64]}
@@ -460,7 +462,7 @@ private theorem viv_top_tier_budget_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     sym =>
       fsteps_nogrp
       ftactic =>
-        refine viv_top_tier_call hTier hinv hm _ ?_
+        refine viv_top_tier_call hTier hdw0 hinv hm _ ?_
         intro r' ext' h' vs' m' hinv' hr' hu' hm'
         sym =>
           fsteps_nogrp
@@ -591,7 +593,7 @@ public theorem kissat_vivify_wp (Γ : Env)
     ∀ a m Q X, vivifySpec a m Q X →
       Func.wp Γ kissat_vivify_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, ext, h, vs, R, hm6, hdb, hcb, hlen, hw, hnd, hlm, hmrk, hdm, hm, hQ⟩
+    ⟨F0, F_cur, ext, h, vs, R, hm6, hdb, hcb, hlen, hw, hnd, hdw0, hlm, hmrk, hdm, hm, hQ⟩
   unfold Func.wp kissat_vivify_body
   let Inv0 : FullHdr × ArrVals → Mem 64 → Prop := fun (h1, vs1) m1 =>
     VivTopInv F0 hp h vs ext ext h1 vs1 ∧
@@ -688,7 +690,7 @@ public theorem kissat_vivify_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                refine viv_top_tier_budget_wp hTier hinv6 hm6 ?_
+                                refine viv_top_tier_budget_wp hTier hdw0 hinv6 hm6 ?_
                                 intro r' tlim' ext' h' vs' m' hinv' hr' hu' hm'
                                 exact hJ1 (r', tlim', ext', h', vs') m' ⟨hinv', hr', hu', hm'⟩
                             · ftactic =>
@@ -701,7 +703,7 @@ public theorem kissat_vivify_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                refine viv_top_tier_budget_wp hTier hinv7 hm7 ?_
+                                refine viv_top_tier_budget_wp hTier hdw0 hinv7 hm7 ?_
                                 intro r' tlim' ext' h' vs' m' hinv' hr' hu' hm'
                                 exact hJ2 (r', tlim', ext', h', vs') m' ⟨hinv', hr', hu', hm'⟩
                             all_goals ftactic =>
@@ -713,7 +715,7 @@ public theorem kissat_vivify_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                refine viv_top_tier_budget_wp hTier hinv8 hm8 ?_
+                                refine viv_top_tier_budget_wp hTier hdw0 hinv8 hm8 ?_
                                 intro r' tlim' ext' h' vs' m' hinv' hr' hu' hm'
                                 exact hJ3 (r', tlim', ext', h', vs') m' ⟨hinv', hr', hu', hm'⟩
                             all_goals ftactic =>
@@ -732,7 +734,7 @@ public theorem kissat_vivify_wp (Γ : Env)
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
-                                    refine viv_top_tier_call hTier hinv9 hm9 _ ?_
+                                    refine viv_top_tier_call hTier hdw0 hinv9 hm9 _ ?_
                                     intro r4' ext10 h10 vs10 m10 hinv10 hr4' hu4' hm10
                                     sym =>
                                       fsteps_nogrp

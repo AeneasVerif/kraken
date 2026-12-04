@@ -212,7 +212,8 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64)) (h : FullHdr)
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧ ArrLensOk h propSearchArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h propSearchArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         VivPropPost F0 F_cur hp h h' ext ext' vs vs' r →
@@ -228,7 +229,8 @@ public theorem vivPropIgnoreSpec_xfree : Spec.XFree vivPropIgnoreSpec := by xfre
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64)) (h : FullHdr)
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧ ArrLensOk h propSearchArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h propSearchArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         VivPropPost F0 F_cur hp h h' ext ext' vs vs' r →

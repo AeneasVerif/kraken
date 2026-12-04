@@ -232,4 +232,69 @@ public theorem fullM6_unsat_nv (Γ : Env) (solveBody : Func [i64, i64, i64, i64,
   rw [Std.ExtHashMap.sep_emp] at hm'
   exact ⟨hr20, nvM6UnsatCnf_unsat, hm'⟩
 
+/-- Canonical `Solver.solveBytesDualSpec` is exit-insensitive (`XFree`). -/
+public theorem solveBytesDualSpec_xfree : Solver.solveBytesDualSpec.XFree := by
+  unfold Solver.solveBytesDualSpec
+  exact Spec.Lib.FnContract.toSpec_xfree _
+
+/-- Canonical `Solver.solveBytesSeededDualSpec` is exit-insensitive (`XFree`). -/
+public theorem solveBytesSeededDualSpec_xfree : Solver.solveBytesSeededDualSpec.XFree := by
+  unfold Solver.solveBytesSeededDualSpec
+  exact Spec.Lib.FnContract.toSpec_xfree _
+
+/-- Dual SAT+UNSAT specification strictly refines UNSAT-only `Solver.solveBytesSpec`. -/
+public theorem solveBytesSpec_le_dual :
+    Solver.solveBytesSpec.Le Solver.solveBytesDualSpec := by
+  rintro ⟨cp, cl, wp, wl, fuel, ⟨⟩⟩ m Q X ⟨⟨bs, w⟩, R, hpre, hm, hk⟩
+  exact ⟨(bs, w), R, hpre, hm, fun ⟨r, ()⟩ () m' ⟨hpost, _⟩ hm' =>
+    hk (r, ()) () m' hpost hm'⟩
+
+/-- Generic byte-level dual SAT+UNSAT soundness for any `kissat_solve_bytes` function `body`
+in `M.fns` under `ModuleOk Γ M` and canonical `Solver.solveBytesDualSpec`. -/
+public theorem fid_solve_bytes_dual_sound_of_fn {Γ : Env} {M : LeanQbe.T.Module}
+    {body : Func [i64, i64, i64, i64, i64] [i64]}
+    (hM : ModuleOk Γ M)
+    (hMem : (⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64], body⟩ : Fn) ∈ M.fns)
+    (hSb : ∀ a m Q X, Solver.solveBytesDualSpec a m Q X →
+      Γ "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] a m Q X)
+    {cnf_ptr work_ptr fuel : BitVec 64} {cnfBytes : List UInt8}
+    {wlen : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
+    (hwfit : work_ptr.toNat + wlen < 2 ^ 64)
+    (hm : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m) :
+    Func.wp Γ body
+      (cnf_ptr, BitVec.ofNat 64 cnfBytes.length, work_ptr, BitVec.ofNat 64 wlen, fuel, ()) m
+      (fun rs m' =>
+        match rs with
+        | (r, ()) =>
+          (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) ∧
+          (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+          (r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
+          (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m')
+      (fun _ _ _ _ => False) := by
+  obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hMem
+  have hfn := (hM.fnsOk pre _ post hsplit).2.2
+  refine hfn _ m _ (fun _ _ _ _ => False) (hSb _ m _ _ ?_)
+  unfold Solver.solveBytesDualSpec
+  refine Spec.Lib.FnContract.intro (cnfBytes, wlen) R ⟨rfl, rfl, hcfit, hwfit⟩ hm ?_
+  rintro ⟨r, ⟨⟩⟩ ⟨⟩ m' ⟨⟨hdom, h20, _⟩, h10⟩ hm'
+  exact ⟨hdom, h20, h10, hm'⟩
+
+/-- Host-framed machine-memory dual SAT+UNSAT lift (`(Eq m' ⋆ F_host) st_dmem`). -/
+public theorem fid_solve_bytes_dual_host_sound
+    {cnf_ptr work_ptr : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
+    {R F_host : Mem 64 → Prop} {r : BitVec 64} {m' st_dmem : Mem 64}
+    (hpost :
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) ∧
+      (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+      (r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m')
+    (hhost : (Eq m' ⋆ F_host) st_dmem) :
+    (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) ∧
+    (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+    (r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
+    (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R ⋆ F_host) st_dmem :=
+  ⟨hpost.1, hpost.2.1, hpost.2.2.1,
+    sep_mono (fun _ hm0 => by subst hm0; exact hpost.2.2.2) hhost⟩
+
 end LeanQbe.T.Examples.Kissat.Spec

@@ -325,7 +325,8 @@ private theorem transRed_implies_with {Γ : Env}
   refine hTr (hp, tl, ()) m Q X ⟨h, F0, F_cur, ext, vs,
     ArrSet h (probeArrs.filter (· ∉ transReductionArrs)) vs ⋆ probeEmpFrame hp h ⋆ R,
     hm6, hb.dense, hb.caps, arrLensOk_mono transReductionArrs_subset_probeArrs hl,
-    hspW.witness, hspW.watch_ok, hspW.dense_zero, by simpa only [sep_assoc] using hcarve, ?_⟩
+    hspW.witness, hspW.watch_ok, hspW.arena_nodup, hspW.dense_zero,
+    by simpa only [sep_assoc] using hcarve, ?_⟩
   intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hwat' hperm hr h20 hm'
   let vs'' := mergeArrVals transReductionArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by

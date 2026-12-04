@@ -412,14 +412,62 @@ public abbrev trRedStep2Expr (V : Ty → Type) (L : List Ty → Type)
       (Expr.jump Js.fst ()))))
   (Expr.jump L_brk (Arg.imm 20, Arg.var p_17.fst, ()))
 
+private theorem tr_nodup_of_str {strict useNodup : Bool} {h0 h_l : FullHdr}
+    {vs0 vs_f : ArrVals} {F_cur_l F_cur0 : List (List Nat)}
+    (hnd0 : useNodup = true → strict = true ∧ ArenaVarsNodup h0.arena_len.toNat vs0.arena)
+    (hstr_0l : strict = true → F_cur_l = F_cur0 ∧ TransRedLoopFrame h0 h_l ∧
+      ArenaPermEq h0.arena_len.toNat vs0.arena vs_f.arena) :
+    useNodup = true → ArenaVarsNodup h_l.arena_len.toNat vs_f.arena := by
+  intro hu
+  obtain ⟨hst, hnd⟩ := hnd0 hu
+  obtain ⟨_, hfr_l, hperm_l⟩ := hstr_0l hst
+  exact hfr_l.arena_len ▸ arenaPermEq_arenaVarsNodup hperm_l hnd
+
+private theorem tr_call_prop_wp {Γ : Env}
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+    {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop}
+    {useNodup : Bool}
+    (hProp : if useNodup then
+        Γ.Has "kissat_search_propagate" (searchPropagateStrictRelCtxSpec ExtRel Ctx)
+      else Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
+    {hp : BitVec 64} {F0 : CNF Nat} {F_cur_l : List (List Nat)}
+    {h_l : FullHdr} {ext_k : List (BitVec 64)} {vs_f : ArrVals}
+    {R_f R : Mem 64 → Prop} {rs : List Ty} {Q : Post rs} {X : XPost} {m_l : Mem 64}
+    (hm6 : M6Geom hp ext_k) (hb_l : DenseHdrBounds h_l) (hcap_l : DenseM6CapBounds h_l)
+    (hl_f : ArrLensOk h_l transReductionArrs vs_f) (hw_f : CoreWitnessInv F0 F_cur_l h_l vs_f)
+    (hwat_f : DenseWatchLargeOk h_l vs_f)
+    (hnd_f : useNodup = true → ArenaVarsNodup h_l.arena_len.toNat vs_f.arena)
+    (hcl0 : h_l.cur_level = 0#64) (hdm : h_l.dense_mode = 0#64) (hcx_f : Ctx hp h_l vs_f R_f)
+    (hm_f : RedMem hp h_l ext_k vs_f R_f R m_l) (k : Tup Val [i64] → Expr Val Cont rs)
+    (hk : ∀ (r1 : BitVec 64) (h_p : FullHdr) (ext1 : List (BitVec 64)) (vs_p : ArrVals)
+        (R_p : Mem 64 → Prop) (m_p : Mem 64),
+      M6Geom hp ext1 → ExtRel ext_k ext1 → TransReductionFrame h_l h_p → DenseHdrBounds h_p →
+      ArrLensOk h_p transReductionArrs vs_p → CoreWitnessInv F0 F_cur_l h_p vs_p →
+      DenseWatchLargeOk h_p vs_p → ArenaPermEq h_l.arena_len.toNat vs_f.arena vs_p.arena →
+      vs_p.work_stk1 = vs_f.work_stk1 → (r1 = 0#64 ∨ r1 = 1#64 ∨ r1 = 2#64) →
+      (r1 = 1#64 → F0.Unsat) → Ctx hp h_p vs_p R_p →
+      (Eq (h_p.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+        ArrSet h_p transReductionArrs vs_p ⋆ R_p ⋆ R) m_p →
+      wp Γ Q X (k (r1, ())) m_p) :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_search_propagate" [i64] [i64]
+      (Arg.var hp, ()) k) m_l := by
+  dsimp only [RedMem] at hm_f
+  cases useNodup
+  · exact wp_call_of_spec _ _ (hProp (hp, ()) m_l _ _ ⟨h_l, F0, F_cur_l, ext_k, vs_f, R_f, R,
+      hm6, hb_l, hcap_l, hl_f, hw_f, hwat_f, hcl0, hdm, hcx_f, hm_f, hk⟩)
+  · exact wp_call_of_spec _ _ (hProp (hp, ()) m_l _ _ ⟨h_l, F0, F_cur_l, ext_k, vs_f, R_f, R,
+      hm6, hb_l, hcap_l, hl_f, hw_f, hwat_f, hnd_f rfl, hcl0, hdm, hcx_f, hm_f, hk⟩)
+
 private theorem tr_red_step2_wp {Γ : Env}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
     (hExtTrans : ∀ {e1 e2 e3}, ExtRel e1 e2 → ExtRel e2 e3 → ExtRel e1 e3)
     {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (hCtx : TransRedCtxOk Ctx)
-    {strict : Bool}
+    {strict useNodup : Bool}
     (hLit : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralModeCtxSpec strict Ctx vs_ref))
-    (hProp : Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
+    (hProp : if useNodup then
+        Γ.Has "kissat_search_propagate" (searchPropagateStrictRelCtxSpec ExtRel Ctx)
+      else Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
     {hp : BitVec 64} {stop_early : Bool} {pv : BitVec 32} {pi : BitVec 64}
     {F0 : CNF Nat} {F_cur0 F_cur : List (List Nat)}
     {h0 h_k : FullHdr} {ext0 ext_k : List (BitVec 64)} {vs0 vs_k : ArrVals} {pn : Nat}
@@ -431,6 +479,7 @@ private theorem tr_red_step2_wp {Γ : Env}
     (hw : CoreWitnessInv F0 F_cur h_k vs_k) (hwat : DenseWatchLargeOk h_k vs_k)
     (hstr : strict = true → F_cur = F_cur0 ∧ TransRedLoopFrame h0 h_k ∧
       ArenaPermEq h0.arena_len.toNat vs0.arena vs_k.arena)
+    (hnd0 : useNodup = true → strict = true ∧ ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hws1 : ∀ idx < pn, (vs_k.work_stk1[idx]?.getD 0#32).toNat < h_k.cur_vars.toNat)
     (hpv_lt : pv.toNat < h_k.cur_vars.toNat) (_hflg_eq : h_k.flags = h0.flags)
     (hcx : Ctx hp h_k vs_k R_ctx_k) (hm : RedMem hp h_k ext_k vs_k R_ctx_k R m_k)
@@ -520,12 +569,10 @@ private theorem tr_red_step2_wp {Γ : Env}
       sym =>
         fsteps_nogrp
         · ftactic =>
-            apply wp_call_of_spec
-            dsimp only [RedMem] at hm_f
-            refine hProp (hp, ()) m_l _ _ ⟨h_l, F0, F_cur_l, ext_k, vs_f, R_f, R,
-              hm6, hb_l, hcap_l, hl_f, hw_f, hwat_f, hbase_0l.cur_level_zero, hbase_0l.dense_mode,
-              hcx_f, hm_f, fun r2 h_p ext2 vs_p R_p m_p hm6_p hrel_p htf_p hb_p hl_p hw_p hwat_p
-                hperm_p hws1_p hr_p hu_p hcx_p hm_p => ?_⟩
+            refine tr_call_prop_wp hProp hm6 hb_l hcap_l hl_f hw_f hwat_f
+              (tr_nodup_of_str hnd0 hstr_0l) hbase_0l.cur_level_zero hbase_0l.dense_mode
+              hcx_f hm_f _ fun r2 h_p ext2 vs_p R_p m_p hm6_p hrel_p htf_p hb_p hl_p hw_p
+                hwat_p hperm_p hws1_p hr_p hu_p hcx_p hm_p => ?_
             have hbase_0p : TransRedLoopBase h0 h_p :=
               hbase_0l.trans (TransRedLoopBase.of_transReductionFrame htf_p)
             have hstr_0p : strict = true → F_cur_l = F_cur0 ∧ TransRedLoopFrame h0 h_p ∧
@@ -626,7 +673,8 @@ private theorem tr_red_step2_wp {Γ : Env}
                           exact ⟨vs_p, R_p, hl_p, hw_p, hwat_p, fun hst => (hstr_0p hst).2.2,
                             hws1_0p, hcx_p, hm_p_save⟩
         · ftactic =>
-            have hok : ok = false := by cases ok <;> simp_all
+            have hok : ok = false := by
+              cases ok; rfl; exfalso; simp_all only [Bool.true_eq_false]
             exact hBrk 20#64 ext_k h_l vs_f F_cur_l R_f m_l hm6 hrel hbase_0l hb_l hl_f hw_f
               hwat_f hstr_0l (Or.inr rfl) (fun _ => hu_l hok) hcx_f hm_f
 
@@ -712,10 +760,12 @@ private theorem tr_red_step1_wp {Γ : Env}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
     (hExtTrans : ∀ {e1 e2 e3}, ExtRel e1 e2 → ExtRel e2 e3 → ExtRel e1 e3)
     {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (hCtx : TransRedCtxOk Ctx)
-    {strict : Bool}
+    {strict useNodup : Bool}
     (hLit : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralModeCtxSpec strict Ctx vs_ref))
-    (hProp : Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
+    (hProp : if useNodup then
+        Γ.Has "kissat_search_propagate" (searchPropagateStrictRelCtxSpec ExtRel Ctx)
+      else Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
     {hp : BitVec 64} {stop_early : Bool} {pv : BitVec 32} {pi : BitVec 64}
     {F0 : CNF Nat} {F_cur0 F_cur : List (List Nat)}
     {h0 h_k : FullHdr} {ext0 ext_k : List (BitVec 64)} {vs0 vs_k : ArrVals} {pn : Nat}
@@ -727,6 +777,7 @@ private theorem tr_red_step1_wp {Γ : Env}
     (hw : CoreWitnessInv F0 F_cur h_k vs_k) (hwat : DenseWatchLargeOk h_k vs_k)
     (hstr : strict = true → F_cur = F_cur0 ∧ TransRedLoopFrame h0 h_k ∧
       ArenaPermEq h0.arena_len.toNat vs0.arena vs_k.arena)
+    (hnd0 : useNodup = true → strict = true ∧ ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hws1 : ∀ idx < pn, (vs_k.work_stk1[idx]?.getD 0#32).toNat < h_k.cur_vars.toNat)
     (hpv_lt : pv.toNat < h_k.cur_vars.toNat)
     (hflg_eq : h_k.flags = h0.flags) (hval_eq : h_k.values = h0.values)
@@ -841,13 +892,10 @@ private theorem tr_red_step1_wp {Γ : Env}
         sym =>
           fsteps_nogrp
           · ftactic =>
-              apply wp_call_of_spec
-              dsimp only [RedMem] at hm_f
-              refine hProp (hp, ()) m_l _ _ ⟨h_l, F0, F_cur_l, ext_k, vs_f, R_f, R,
-                hm6, hb_l, hcap_l, hl_f, hw_f, hwat_f, hbase_0l.cur_level_zero, hbase_0l.dense_mode,
-                hcx_f, hm_f,
-                fun r1 h_p ext1 vs_p R_p m_p hm6_p hrel_p htf_p hb_p hl_p hw_p hwat_p hperm_p
-                  hws1_p hr_p hu_p hcx_p hm_p => ?_⟩
+              refine tr_call_prop_wp hProp hm6 hb_l hcap_l hl_f hw_f hwat_f
+                (tr_nodup_of_str hnd0 hstr_0l) hbase_0l.cur_level_zero hbase_0l.dense_mode
+                hcx_f hm_f _ fun r1 h_p ext1 vs_p R_p m_p hm6_p hrel_p htf_p hb_p hl_p hw_p
+                  hwat_p hperm_p hws1_p hr_p hu_p hcx_p hm_p => ?_
               have hbase_0p : TransRedLoopBase h0 h_p :=
                 hbase_0l.trans (TransRedLoopBase.of_transReductionFrame htf_p)
               have hstr_0p : strict = true → F_cur_l = F_cur0 ∧ TransRedLoopFrame h0 h_p ∧
@@ -888,10 +936,12 @@ private theorem tr_red_step1_wp {Γ : Env}
                       hl_p hw_p hwat_p hstr_0p (Or.inl rfl) (fun h => by cases h) hcx_p hm_p
                 · ftactic =>
                     exact tr_red_step2_wp (ExtRel := ExtRel) hExtTrans hCtx hLit hProp hm6_p
-                      hrel_0p hbase_0p hb_p hcap_p hl_p hw_p hwat_p hstr_0p hws1_0p hpv_p hflg_p
+                      hrel_0p hbase_0p hb_p hcap_p hl_p hw_p hwat_p hstr_0p hnd0 hws1_0p hpv_p
+                      hflg_p
                       hcx_p hm_p hBrk hCont
           · ftactic =>
-              have hok : ok = false := by cases ok <;> simp_all
+              have hok : ok = false := by
+                cases ok; rfl; exfalso; simp_all only [Bool.true_eq_false]
               exact hBrk 20#64 ext_k h_l vs_f F_cur_l R_f m_l hm6 hrel hbase_0l hb_l hl_f hw_f
                 hwat_f hstr_0l (Or.inr rfl) (fun _ => hu_l hok) hcx_f hm_f
 
@@ -980,10 +1030,12 @@ public theorem tr_red_loop2_wp {Γ : Env}
     (hExtRefl : ∀ e, ExtRel e e)
     (hExtTrans : ∀ {e1 e2 e3}, ExtRel e1 e2 → ExtRel e2 e3 → ExtRel e1 e3)
     {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (hCtx : TransRedCtxOk Ctx)
-    {strict : Bool}
+    {strict useNodup : Bool}
     (hLit : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralModeCtxSpec strict Ctx vs_ref))
-    (hProp : Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
+    (hProp : if useNodup then
+        Γ.Has "kissat_search_propagate" (searchPropagateStrictRelCtxSpec ExtRel Ctx)
+      else Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
     {hp : BitVec 64} {stop_early : Bool} {pn_bv : BitVec 64}
     {F0 : CNF Nat} {F_cur0 F_cur : List (List Nat)}
     {h0 h_s : FullHdr} {ext0 : List (BitVec 64)} {vs0 vs_s : ArrVals} {pn_v : Nat}
@@ -997,6 +1049,7 @@ public theorem tr_red_loop2_wp {Γ : Env}
     (hw_s : CoreWitnessInv F0 F_cur h_s vs_s) (hwat_s : DenseWatchLargeOk h_s vs_s)
     (hstr_s : strict = true → F_cur = F_cur0 ∧ TransRedLoopFrame h0 h_s ∧
       ArenaPermEq h0.arena_len.toNat vs0.arena vs_s.arena)
+    (hnd0 : useNodup = true → strict = true ∧ ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hws1_s : ∀ idx < pn_v, (vs_s.work_stk1[idx]?.getD 0#32).toNat < h_s.cur_vars.toNat)
     (hcx_s : Ctx hp h_s vs_s R_ctx_s) (hm_s : RedMem hp h_s ext0 vs_s R_ctx_s R m_s)
     (hBrk : ∀ res pi_b ext' h' vs' F_cur' R_ctx' m',
@@ -1157,8 +1210,8 @@ public theorem tr_red_loop2_wp {Γ : Env}
                 · intro Jclr hJclr
                   simp only [hpi_idx]
                   exact tr_red_step1_wp (ExtRel := ExtRel) hExtTrans hCtx hLit hProp hm6_k hrel_k
-                    hbase_k hb_k hcap_k hl_k hw_k hwat_k hstr_k hws1_k hpv_lt hflg_k hval_k hcx_k
-                    hm_read
+                    hbase_k hb_k hcap_k hl_k hw_k hwat_k hstr_k hnd0 hws1_k hpv_lt hflg_k hval_k
+                    hcx_k hm_read
                     (hJclr m_k ⟨vs_k, R_ctx_k, hl_k, hw_k, hwat_k, fun hst => (hstr_k hst).2.2,
                       hws1_k, hcx_k, hm_read⟩)
                     (fun res ext' h' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hb' hl' hw' hwat'

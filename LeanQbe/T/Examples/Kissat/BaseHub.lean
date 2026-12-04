@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
+public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamDual
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena
@@ -969,6 +970,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_reconnect_
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_scan_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_subsume_during_elimination
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_remove_duplicated_binaries
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters1
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters1Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters2
@@ -977,7 +979,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part1
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part2
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.AdaptersPropSearch
 public import LeanQbe.T.Examples.Kissat.Proofs.FullLeaf
+public import LeanQbe.T.Examples.Kissat.Proofs.FullNv
+public import LeanQbe.T.Examples.Kissat.Proofs.FullNvPhp
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8

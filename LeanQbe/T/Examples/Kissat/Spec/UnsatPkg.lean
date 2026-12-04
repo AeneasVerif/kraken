@@ -260,4 +260,36 @@ structure KissatUnsatPkg where
       (cnf_ptr, BitVec.ofNat 64 cnfBytes.length, work_ptr, BitVec.ofNat 64 wlen, fuel, ())
       m Q X
 
+/-- Canonical dual SAT+UNSAT + deterministic `UnitUnsatTrace` demand for `kissat_solve_bytes`
+and `vibesat_solve_bytes`. -/
+@[expose] def CommonDualSolveReq
+    (cnfBytes : List UInt8) (cnf_ptr work_ptr fuel : BitVec 64) (wlen : Nat)
+    (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
+  ∀ r m',
+    (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+    (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
+    (r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) →
+    (∀ mv nc i0,
+      cnf_ptr ≠ 0#64 → work_ptr ≠ 0#64 → 0 < fuel.toNat →
+      fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen →
+      i0 ≤ cnfBytes.length →
+      parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+      UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc →
+      r = 20#64) →
+    (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' →
+    Q (r, ()) m'
+
+/-- Arch-free dual SAT+UNSAT solver package extending `KissatUnsatPkg` (shared by Kissat and
+Vibesat; `.toKissatUnsatPkg` projects back to `KissatUnsatPkg` in `O(1)`). -/
+structure KissatDualPkg extends KissatUnsatPkg where
+  solve_dual_intro : ∀ {cnf_ptr work_ptr fuel : BitVec 64} {cnfBytes : List UInt8}
+    {wlen : Nat} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost},
+    cnf_ptr.toNat + cnfBytes.length < 2 ^ 64 →
+    work_ptr.toNat + wlen < 2 ^ 64 →
+    (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m →
+    CommonDualSolveReq cnfBytes cnf_ptr work_ptr fuel wlen R Q →
+    env entryFn [i64, i64, i64, i64, i64] [i64]
+      (cnf_ptr, BitVec.ofNat 64 cnfBytes.length, work_ptr, BitVec.ofNat 64 wlen, fuel, ())
+      m Q X
+
 end LeanQbe.T.Examples.Kissat.Spec

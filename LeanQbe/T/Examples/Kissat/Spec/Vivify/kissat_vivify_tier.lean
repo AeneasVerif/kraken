@@ -36,6 +36,7 @@ one tier with watermark tick cap while preserving `h->probing` and `M6HdrExt` in
       ArrLensOk h vivFullArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      DenseWatchLargeOk h vs ∧
       VivLitMarksClear h.max_vars.toNat vs.lit_mark ∧
       VivMrkZero h.max_vars.toNat vs.mark ∧
       h.dense_mode = 0#64 ∧

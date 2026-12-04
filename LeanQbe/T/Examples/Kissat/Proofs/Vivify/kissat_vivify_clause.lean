@@ -174,6 +174,7 @@ private theorem viv_clause_finish_wp {Γ : Env}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {cref sz : BitVec 32}
     {h0 : FullHdr} {vs0 : ArrVals} {ext0 : List (BitVec 64)} {R : Mem 64 → Prop}
     {Q : Post [i64]} {X : XPost}
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hsz_le0 : sz.toNat ≤ h0.max_vars.toNat)
     (hQ : ∀ (rv : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
@@ -210,7 +211,7 @@ private theorem viv_clause_finish_wp {Γ : Env}
           have := congrArg FullHdrCfg.max_vars rb.cfg
           exact this
         have hsz_le_b : sz.toNat ≤ hb.max_vars.toNat := by rw [hmv_b]; exact hsz_le0
-        refine viv_rel_finish_call hFinish rb hoomb hsz_le_b hcr_b hng_b hsz_b hperm_b
+        refine viv_rel_finish_call hFinish hdw0 rb hoomb hsz_le_b hcr_b hng_b hsz_b hperm_b
           hcok_b himp_b hall' hmb _ ?_
         intro rv extf hf vsf mf rf hretf hunsf hmf
         dsimp only
@@ -316,6 +317,7 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
     (hB : ∀ bst m', vivClauseBrkPost F0 F_cur hp cref sz h0 vs0 ext0 R bst m' →
       B (bst.1, bst.2.1, bst.2.2, ()) m')
     (hJs2 : ∀ a m', vivClauseNextInv F0 F_cur hp cref sz i h0 vs0 ext0 R m' → Js2 a m')
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (rb : VivRel F0 F_cur hp h0 vs0 ext0 hb vsb extb) (hoomb : hb.oom = 0#64)
     (hconfl0 : hb.confl_type = 0#64)
     (hi_lt : i.toNat < sz.toNat) (hi_tl : i.toNat < vsb.tmp_lits.length)
@@ -383,7 +385,7 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        refine viv_rel_prop_call hProp (Arg.var (BitVec.setWidth 64 cref)) r_a hm_a _ ?_
+        refine viv_rel_prop_call hProp (Arg.var (BitVec.setWidth 64 cref)) r_a hdw0 hm_a _ ?_
         intro pr ext_p hp_r vs_p m_p r_p hprop _ hm_p
         dsimp only
         let hun_p := hprop.unowned
@@ -504,8 +506,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) :
     ∀ a m Q X, vivClauseSpec a m Q X → Func.wp Γ kissat_vivify_clause_body a m Q X := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, ext0, h0, vs0, R, hm6, hdb, hcb, hlen, hw, hnd, hlm, hmrk, hdm, hoom0, hcr0, hm,
-      hQ⟩
+    ⟨F0, F_cur, ext0, h0, vs0, R, hm6, hdb, hcb, hlen, hw, hnd, hdw0, hlm, hmrk, hdm, hoom0,
+      hcr0, hm, hQ⟩
   unfold Func.wp kissat_vivify_clause_body
   dsimp only [Prod.fst, Prod.snd]
   have r0 : VivRel F0 F_cur hp h0 vs0 ext0 h0 vs0 ext0 :=
@@ -683,7 +685,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                       have := congrArg FullHdrCfg.max_vars r1.cfg
                                       change h1.max_vars = h0.max_vars at this
                                       rw [← this]; exact hsz_le_mv
-                                    exact viv_clause_finish_wp hFinish hcr0 hsz_le0 hQ hbrk
+                                    exact viv_clause_finish_wp hFinish hdw0 hcr0 hsz_le0 hQ hbrk
                                   · intro B L i mi hB hRec
                                       ⟨hb, vsb, extb, rb, hoomb, hi_le, hconfl0, hcr_b, hng_b,
                                         hsz_b, hperm_b, hff_b, hmi⟩
@@ -857,7 +859,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                                               cases hb; rfl
                                                             refine viv_clause_assign_prop_wp
                                                               hAssign hProp hBest hBt hQ hB
-                                                              (fun a m' h => hJs2 a m' h) rb hoomb
+                                                              (fun a m' h => hJs2 a m' h) hdw0 rb
+                                                              hoomb
                                                               hconfl0 hi_lt hi_tl hsz_le_b hcr_b
                                                               hng_b hsz_b hperm_b hff_b hlit_lt
                                                               hbv0

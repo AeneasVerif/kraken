@@ -891,7 +891,7 @@ public theorem probe_vivify_le :
   refine ⟨F0, F_cur, ext, h, vs,
       ArrSet h (Spec.Probe.probeArrs.filter (· ∉ Spec.Vivify.vivFullArrs)) vs ⋆
       Proofs.Probe.probeEmpFrame hp h ⋆ R,
-    hg, hb.dense, hvcb, fun a ha => hlen a (hsub ha), hw.witness, hw.arena_nodup,
+    hg, hb.dense, hvcb, fun a ha => hlen a (hsub ha), hw.witness, hw.arena_nodup, hw.watch_ok,
     hw.marks_clear.2, hw.marks_clear.1, hw.dense_zero, by framecalc using hm1, ?_⟩
   intro r ext' h' vs' m' hcfg hg' _hm6 hdb' hlen' hcore' hnd' hlm' hmrk' hdm' hcl' _hpr hfl'
     htl' hmcl' hext' har' hrefs' hdw' _hun hr h20 hm'

@@ -243,6 +243,7 @@ public theorem viv_rel_inst_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hInst : Γ.Has "kissat_vivify_instantiate" vivInstSpec)
     {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     {R : Mem 64 → Prop} {m : Mem 64} (carg sarg : Arg Val i32)
     (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) (hoom : h.oom = 0#64)
     (hcr : carg.val.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -262,7 +263,8 @@ public theorem viv_rel_inst_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_instantiate" [i64, i32, i32] [i64]
       (Arg.var hp, carg, sarg, ()) k) m := by
   refine wp_call_of_spec _ _ (hInst (hp, carg.val, sarg.val, ()) m _ X
-    ⟨F0, F_cur, e, h, vs, R, r.m6, r.bounds, r.cap, r.lens, r.core, r.nodup, r.lm, r.mrk, r.dm,
+    ⟨F0, F_cur, e, h, vs, R, r.m6, r.bounds, r.cap, r.lens, r.core, r.nodup, r.dw hdw0,
+      r.lm, r.mrk, r.dm,
       hoom, hcr, hng, hsize, hsz, hperm, hm,
       fun ir e' h' vs' m' hcfg hm6 hrel hdb hlen hw hnd hlm hmrk hdm hcv hprob hfl hal htl
         hmcl hext _ hdw hrefs hrr hun hir h20 hm' => ?_⟩)

@@ -364,7 +364,8 @@ public theorem sparseCollectSpec_xfree : Spec.XFree sparseCollectSpec := by xfre
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧ ArrLensOk h propSearchArrs vs ∧
-      Level0WitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧ h.dense_mode = 0#64 ∧
+      Level0WitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h propSearchArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → M6ExtW2aRel ext ext' →
@@ -656,7 +657,7 @@ public theorem searchPropagateL0SpecWith_of_spec :
   rw [hfilt] at hm
   simp only [denseEmpFrame, sep_emp, sep_assoc] at hm
   refine ⟨h, F0, F_cur, ext, vs, ArrSet h [.last_learned, .scratch_buf] vs ⋆ R,
-    hm6g, hb, hm6c, arrLensOk_mono propSearchArrs_sub_resume hlen, hw, hwat, hdm,
+    hm6g, hb, hm6c, arrLensOk_mono propSearchArrs_sub_resume hlen, hw, hwat, hnd, hdm,
     by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hdm' halen' hperm' hte' hfl' hr hr1 hm'
   let vs'' : ArrVals := { vs' with last_learned := vs.last_learned, scratch_buf := vs.scratch_buf }
@@ -704,7 +705,7 @@ public theorem searchPropagateCoreSpecWith_of_spec :
   refine ⟨h, F0, F_cur, ext, vs,
     ArrSet h [.frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score,
       .last_learned, .scratch_buf] vs ⋆ R,
-    hm6g, hb, hm6c, arrLensOk_mono propSearchArrs_sub_enter hlen, hw.toLevel0 hl0, hwat, hdm,
+    hm6g, hb, hm6c, arrLensOk_mono propSearchArrs_sub_enter hlen, hw.toLevel0 hl0, hwat, hnd, hdm,
     by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hdm' halen' hperm' hte' hfl' hr hr1 hm'
   let vs'' : ArrVals :=

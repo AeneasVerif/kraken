@@ -347,7 +347,7 @@ private theorem tr_call_prio_wp {Γ : Env}
 /-! ## 2. Main Theorem (`kissat_transitive_reduction_wp_mode`, `_ctx` & `_wp`) -/
 
 private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Bool}
-    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} (useCap : Bool)
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} (useCap useNodup : Bool)
     (hExtRefl : ∀ e, ExtRel e e)
     (hExtTrans : ∀ {e1 e2 e3}, ExtRel e1 e2 → ExtRel e2 e3 → ExtRel e1 e3)
     {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (hCtx : TransRedCtxOk Ctx)
@@ -357,12 +357,32 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
     (hSort : Γ.Has "kissat_transitive_sort_candidates" (transitiveSortCandidatesCtxSpec Ctx))
     (hLit : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralModeCtxSpec strict Ctx vs_ref))
-    (hProp : Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
-    (hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec Ctx)) :
-    ∀ a m Q X, transitiveReductionModeCtxSpec strict ExtRel Ctx a m Q X →
-      Func.wp Γ kissat_transitive_reduction_body a m Q X := by
-  rintro ⟨hp, tick_lim, ⟨⟩⟩ m0 Q X
-    ⟨h0, F0, F_cur, ext0, vs0, R_ctx0, R, hm6, hb0, hcap0, hl0, hw0, hwat0, hdm0, hcx0, hm0, hQ⟩
+    (hProp : if useNodup then
+        Γ.Has "kissat_search_propagate" (searchPropagateStrictRelCtxSpec ExtRel Ctx)
+      else Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
+    (hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec Ctx))
+    {hp tick_lim : BitVec 64} {m0 : Mem 64} {Q : Post [i64]} {X : XPost}
+    {h0 : FullHdr} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext0 : List (BitVec 64)}
+    {vs0 : ArrVals} {R_ctx0 R : Mem 64 → Prop}
+    (hm6 : M6Geom hp ext0) (hb0 : DenseHdrBounds h0) (hcap0 : DenseM6CapBounds h0)
+    (hl0 : ArrLensOk h0 transReductionArrs vs0) (hw0 : CoreWitnessInv F0 F_cur h0 vs0)
+    (hwat0 : DenseWatchLargeOk h0 vs0)
+    (hnd0 : useNodup = true → strict = true ∧ ArenaVarsNodup h0.arena_len.toNat vs0.arena)
+    (hdm0 : h0.dense_mode = 0#64) (hcx0 : Ctx hp h0 vs0 R_ctx0)
+    (hm0 : (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
+      ArrSet h0 transReductionArrs vs0 ⋆ R_ctx0 ⋆ R) m0)
+    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
+        (F_cur' : List (List Nat)) (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
+      M6Geom hp ext' → ExtRel ext0 ext' → TransRedLoopBase h0 h' → h'.probing = h0.probing →
+      (strict = true → TransReductionFrame h0 h' ∧
+        ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena ∧ F_cur' = F_cur) →
+      DenseHdrBounds h' → ArrLensOk h' transReductionArrs vs' →
+      CoreWitnessInv F0 F_cur' h' vs' → DenseWatchLargeOk h' vs' →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) → Ctx hp h' vs' R_ctx' →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+        ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
+      Q (r, ()) m') :
+    Func.wp Γ kissat_transitive_reduction_body (hp, tick_lim, ()) m0 Q X := by
   have hrm0 : RedMem hp h0 ext0 vs0 R_ctx0 R m0 := hm0
   unfold Func.wp kissat_transitive_reduction_body
   refine wp_join0 (fun m_bt => ∃ h_bt vs_bt R_ctx_bt,
@@ -513,7 +533,7 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
                     · intro Jbrk hJbrk
                       exact tr_red_loop2_wp hExtRefl hExtTrans hCtx hLit hProp rfl (hcv_pr ▸ hpn_le)
                         hm6 hbase_as hb_as hcap_as hl_as hw_as hwat_as
-                        (fun _ => ⟨rfl, hfr_as, hperm_as⟩) hlt' hcx_as hm_as'
+                        (fun _ => ⟨rfl, hfr_as, hperm_as⟩) hnd0 hlt' hcx_as hm_as'
                         (fun res pi_b ext' h' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hb' hl' hw'
                           hwat' hstr' hr' hu' hcx' hm' =>
                           hJbrk (res, pi_b, ext', h', vs', F_cur', R_ctx') m'
@@ -549,9 +569,11 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
     (hProp : Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
     (hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec Ctx)) :
     ∀ a m Q X, transitiveReductionModeCtxSpec strict ExtRel Ctx a m Q X →
-      Func.wp Γ kissat_transitive_reduction_body a m Q X :=
-  kissat_transitive_reduction_wp_mode_aux false hExtRefl hExtTrans hCtx hBt hPri hSort hLit hProp
-    hDefrag
+      Func.wp Γ kissat_transitive_reduction_body a m Q X := by
+  rintro ⟨hp, tick_lim, ⟨⟩⟩ m Q X
+    ⟨h0, F0, F_cur, ext0, vs0, R_ctx0, R, hm6, hb0, hcap0, hl0, hw0, hwat0, hdm0, hcx0, hm0, hQ⟩
+  exact kissat_transitive_reduction_wp_mode_aux false false hExtRefl hExtTrans hCtx hBt hPri hSort
+    hLit hProp hDefrag hm6 hb0 hcap0 hl0 hw0 hwat0 (fun h => Bool.noConfusion h) hdm0 hcx0 hm0 hQ
 
 private theorem kissat_transitive_reduction_wp_ctx_aux {Γ : Env}
     {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (useCap : Bool)
@@ -606,12 +628,13 @@ private theorem kissat_transitive_reduction_wp_ctx_aux {Γ : Env}
       hu ⟨vs_f', R_r', hagr',
         fun ar har_eq => (Option.some.inj har_eq) ▸ har_f'.trans hvs_ar_eq.symm,
         hws1', hl_ex', hcx_r', rfl⟩ hm'
-  rintro a m Q X ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hwat, hdm, hcx, hm, hQ⟩
-  refine kissat_transitive_reduction_wp_mode_aux useCap m6ExtW2aRel_refl m6ExtW2aRel_trans hCtx
-    hBt hPri hSort_ctx hLit_mode hProp hDefrag
-    a m Q X ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hwat, hdm, hcx, hm,
-      fun r h' ext' vs' F_cur' R_ctx' m' hm6' hrel hbase _ hstr hb' hl' hw' hwat' hr hu hcx'
-        hm' => ?_⟩
+  rintro ⟨hp, tick_lim, ⟨⟩⟩ m Q X
+    ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hwat, hnd, hdm, hcx, hm, hQ⟩
+  refine kissat_transitive_reduction_wp_mode_aux useCap true m6ExtW2aRel_refl m6ExtW2aRel_trans
+    hCtx hBt hPri hSort_ctx hLit_mode hProp hDefrag
+    hm6 hb hcap hl hw hwat (fun _ => ⟨rfl, hnd⟩) hdm hcx hm
+    fun r h' ext' vs' F_cur' R_ctx' m' hm6' hrel hbase _ hstr hb' hl' hw' hwat' hr hu hcx'
+      hm' => ?_
   obtain ⟨hfr', hperm', rfl⟩ := hstr rfl
   exact hQ r h' ext' vs' R_ctx' m' hm6' hrel hfr' hb' hl' hw' hwat' hperm' hr hu hcx' hm'
 
@@ -640,7 +663,7 @@ public theorem kissat_transitive_reduction_wp (Γ : Env)
     (hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec EmpCtx)) :
     ∀ a m Q X, transitiveReductionSpec a m Q X →
       Func.wp Γ kissat_transitive_reduction_body a m Q X := by
-  rintro a m Q X ⟨h, F0, F_cur, ext, vs, R, hm6, hb, hcap, hl, hw, hwat, hdm, hm, hQ⟩
+  rintro a m Q X ⟨h, F0, F_cur, ext, vs, R, hm6, hb, hcap, hl, hw, hwat, hnd, hdm, hm, hQ⟩
   have hLit_ctx : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralCtxSpec (liftTransLitCtxAt EmpCtx vs_ref)) := by
     intro vs_ref a_l m_l Q_l X_l
@@ -688,7 +711,7 @@ public theorem kissat_transitive_reduction_wp (Γ : Env)
     simp only [sep_assoc] at hmem' ⊢
     exact hmem'
   refine kissat_transitive_reduction_wp_ctx_aux true transRedCtxOk_emp hBt hPri hSort hLit_ctx hProp
-    hDefrag a m Q X ⟨h, F0, F_cur, ext, vs, emp, R, hm6, hb, hcap, hl, hw, hwat, hdm, rfl,
+    hDefrag a m Q X ⟨h, F0, F_cur, ext, vs, emp, R, hm6, hb, hcap, hl, hw, hwat, hnd, hdm, rfl,
       by framecalc,
       fun r h' ext' vs' R' m' hm6' hrel hfr hb' hl' hw' hwat' hperm hr hu hcx' hm' => ?_⟩
   unfold RedMem at hm'

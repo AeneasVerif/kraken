@@ -802,7 +802,7 @@ public theorem propSearchSpecWith_of_spec {as : List ArrayFieldTag}
   unfold SubstM6Mem substEmpFrame at hm1
   refine ⟨h, F0, F_cur, ext, vs,
     ArrSet h (as.filter (· ∉ propSearchArrs)) vs ⋆ R,
-    hm6, hb.dense, hb.caps, arrLensOk_mono hsub hlen, hw.toLevel0 hl0, hwat, hdm,
+    hm6, hb.dense, hb.caps, arrLensOk_mono hsub hlen, hw.toLevel0 hl0, hwat, _hnd_ar, hdm,
     by framecalc using hm1, ?_⟩
   intro r h' ext' vs' m' hm6' hm6r' hfr hd' hlen' hw' hwat' hdm' hal' hperm' hte' hfl' hr hr1 hm'
   let vs'' := mergeArrVals propSearchArrs vs' vs

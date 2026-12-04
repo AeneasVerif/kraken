@@ -594,6 +594,7 @@ public theorem fin_tail_wp {Γ : Env}
     {cref sz implied : Val i32} {confl all_done : Val .bool} {m1 : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1) (hoom1 : h1.oom = 0#64)
     (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hng1 : arenaClauseGarb vs1.arena cref.toNat = false)
@@ -622,7 +623,7 @@ public theorem fin_tail_wp {Γ : Env}
     fsteps_nogrp
     · ftactic => exact ⟨e1, h1, vs1, r1, hm1⟩
     · ftactic =>
-        refine viv_rel_inst_call hInst (Arg.var cref) (Arg.var sz) r1 hoom1 (r1.refs_mem hcr0)
+        refine viv_rel_inst_call hInst hdw0 (Arg.var cref) (Arg.var sz) r1 hoom1 (r1.refs_mem hcr0)
           hng1 hsize1 hsz1 hperm1 hm1 _ fun ir e2 h2 vs2 m2 r2 hir h20 hm2 => ?_
         sym =>
           fsteps_nogrp
@@ -679,6 +680,7 @@ public theorem fin_nonsub_branch_wp {Γ : Env}
     {cref sz olen implied : Val i32} {has_ded used_red is_red confl all_done : Val .bool}
     {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
     (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1) (hoom1 : h1.oom = 0#64)
     (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hng1 : arenaClauseGarb vs1.arena cref.toNat = false)
@@ -702,7 +704,7 @@ public theorem fin_nonsub_branch_wp {Γ : Env}
       refine wp_join0 (fun m' => m' = m1)
         (fun _ m' hm' => by
           subst m'; rw [Blocks.get_here]
-          exact fin_tail_wp hBt hReest hInst hQ r1 hoom1 hcr0 hng1 hsize1 hsz1 hperm1 hm1)
+          exact fin_tail_wp hBt hReest hInst hQ hdw0 r1 hoom1 hcr0 hng1 hsize1 hsz1 hperm1 hm1)
         (fun _ hJ20 => ?_)
       sym =>
         fsteps_nogrp
@@ -755,8 +757,8 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
     (hInst : Γ.Has "kissat_vivify_instantiate" vivInstSpec) :
     ∀ a m Q X, vivFinishSpec a m Q X → Func.wp Γ kissat_vivify_finish_body a m Q X := by
   rintro ⟨hp, cref, sz, confl, implied, all_done, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, ext, h, vs, R, hm6, hbd, hcap, hlen, hw, hnd, hlm, hmrk, hdm, hoom0, hsz, href,
-      hng, hsize, hperm, hconfl, himp, hall, hm, hQ⟩
+    ⟨F0, F_cur, ext, h, vs, R, hm6, hbd, hcap, hlen, hw, hnd, hdw, hlm, hmrk, hdm, hoom0, hsz,
+      href, hng, hsize, hperm, hconfl, himp, hall, hm, hQ⟩
   have r0 : VivRel F0 F_cur hp h vs ext h vs ext :=
     VivRel.refl hm6 hbd hcap hlen hw hnd hlm hmrk hdm
   have hQ' : FinQ F0 F_cur hp h vs ext R Q := fun rr e' h' vs' m' rel hr h20 hm' =>
@@ -821,7 +823,7 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
               exact fin_sub_branch_wp hMark hBt hQ' r1 href (hasz1 hne1) (fin_unview r1 hmc)
           · ftactic =>
               have heq1 : h1.ant_sz = 18446744073709551615#64 := by assumption
-              exact fin_nonsub_branch_wp hMark hBt hCommit hReest hInst hQ' r1 hoom1 href hng1
+              exact fin_nonsub_branch_wp hMark hBt hCommit hReest hInst hQ' hdw r1 hoom1 href hng1
                 hsize1 hsz1 hperm1 (fun hd => hded1 hd heq1) (fin_unview r1 hmc)
       · refine wp_join0 (fun mj => (confl = true ∨ implied ≠ 0xFFFFFFFF#32 ∨ all_done = true) ∧
             mj = mm) (fun _ mj ⟨hdisj, hmj⟩ => ?_) (fun _ hJ5 => ?_)

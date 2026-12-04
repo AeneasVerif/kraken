@@ -936,6 +936,7 @@ public theorem viv_tier_clause_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hClause : Γ.Has "kissat_vivify_clause" vivClauseSpec)
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hoom : h.oom = 0#64)
     (hcr : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
@@ -951,7 +952,7 @@ public theorem viv_tier_clause_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   have ⟨F_cur, hw⟩ := hinv.core
   refine wp_call_of_spec _ _ (hClause (hp, cref, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, hinv.m6, hinv.bounds, hinv.cap, hinv.lens, hw,
-      hinv.nodup, hinv.lm, hinv.mrk, hinv.dm, hoom, hcr, hm,
+      hinv.nodup, hinv.dw hdw0, hinv.lm, hinv.mrk, hinv.dm, hoom, hcr, hm,
       fun r ext' h' vs' m' hcfg hm6' hmrel' hdb' hlen' hw' hnd' hlm' hmrk' hdm' _ hprob'
         hfl' hal' htl' hmcl' hext' hdw' harefs hrr hun hret huns hm' => ?_⟩)
   exact hk r ext' h' vs' m'
@@ -963,6 +964,7 @@ public theorem viv_tier_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hProp : Γ.Has "kissat_search_propagate" vivSearchPropSpec)
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
     (k : Tup Val [i64] → Expr Val Cont rs)
     (hk : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
@@ -977,7 +979,8 @@ public theorem viv_tier_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   refine wp_call_of_spec _ _ (hProp (hp, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, ArrSet h (vivFullArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
       hinv.m6, hinv.bounds, hinv.cap, viv_arrLensOk_subset propSearchArrs_sub_full hinv.lens,
-      hw, hinv.dm, viv_carve_xin propSearchArrs_sub_full vivFullArrs_nodup propSearchArrs_nodup hm,
+      hw, hinv.dw hdw0, hinv.nodup, hinv.dm,
+      viv_carve_xin propSearchArrs_sub_full vivFullArrs_nodup propSearchArrs_nodup hm,
       fun r ext' h' vs' m' hvp hm' => ?_⟩)
   exact hk r ext' h' vs' m' (viv_tier_of_prop hinv hvp) hvp.on_1_root
     (viv_merge_xin propSearchArrs_sub_full vivFullArrs_nodup propSearchArrs_nodup

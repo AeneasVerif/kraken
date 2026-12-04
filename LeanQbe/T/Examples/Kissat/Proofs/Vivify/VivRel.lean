@@ -353,6 +353,7 @@ public theorem viv_rel_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (iarg : Arg Val i64)
     (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
     (k : Tup Val [i64] → Expr Val Cont rs)
     (hk : ∀ (pr : BitVec 64) (e' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
@@ -367,7 +368,7 @@ public theorem viv_rel_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   have hsub := propSearchArrs_sub_full
   refine wp_call_of_spec _ _ (hProp (hp, iarg.val, ()) m _ X
     ⟨F0, F_cur, e, h, vs, ArrSet h (vivFullArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
-      r.m6, r.bounds, r.cap, viv_arrLensOk_subset hsub r.lens, r.core, r.dm,
+      r.m6, r.bounds, r.cap, viv_arrLensOk_subset hsub r.lens, r.core, r.dw hdw0, r.nodup, r.dm,
       viv_carve_xin hsub vivFullArrs_nodup propSearchArrs_nodup hm,
       fun pr e' h' vs' m' hvp hign hm' => ?_⟩)
   have hcfg : h.CfgEq h' := hvp.hdr.cfg

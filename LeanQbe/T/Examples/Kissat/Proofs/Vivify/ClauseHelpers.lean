@@ -520,6 +520,7 @@ public theorem viv_rel_finish_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     {h0 h : FullHdr} {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hFinish : Γ.Has "kissat_vivify_finish" vivFinishSpec)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (r : VivRel F0 F_cur hp h0 vs0 ext0 h vs ext) (hoom : h.oom = 0#64)
     (hsz_le : sz.toNat ≤ h.max_vars.toNat)
     (hcr : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -546,7 +547,7 @@ public theorem viv_rel_finish_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         Arg.var all_done, ()) k) m := by
   refine wp_call_of_spec _ _ (hFinish (hp, cref, sz, confl, implied, all_done, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, r.m6, r.bounds, r.cap, r.lens, r.core,
-      r.nodup, r.lm, r.mrk, r.dm, hoom, hsz_le, hcr, hng, hsz, hperm, hcok, himp,
+      r.nodup, r.dw hdw0, r.lm, r.mrk, r.dm, hoom, hsz_le, hcr, hng, hsz, hperm, hcok, himp,
       hall, hm, fun rv ext' h' vs' m' hcfg hm6' hmrel' hdb' hlen' hw' hnd' hlm' hmrk' hdm'
         hcv' hpb' hfl' hal' htl' hmcl' hext' hdw' harefs' hrr' hun' hret huns hm' => ?_⟩)
   exact hk rv ext' h' vs' m'

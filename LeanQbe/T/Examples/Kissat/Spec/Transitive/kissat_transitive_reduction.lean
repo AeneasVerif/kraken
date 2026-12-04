@@ -34,7 +34,7 @@ returning `1#64` or `20#64` (`F0.Unsat`), preserving `M6ExtW2aRel`, `TransReduct
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h transReductionArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
-      h.dense_mode = 0#64 ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h transReductionArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64))

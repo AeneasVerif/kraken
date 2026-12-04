@@ -946,10 +946,37 @@ public theorem liftTransLitCtx_ok
           ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
         Q (r, ()) m'
 
+/-- Strict relation- and context-parameterized small-footprint spec for `kissat_search_propagate`
+requiring `ArenaVarsNodup`. -/
+@[expose] public def searchPropagateStrictRelCtxSpec
+    (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop)
+    (Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop) : Spec [i64] [i64] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
+      (vs : ArrVals) (R_ctx R : Mem 64 → Prop),
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
+      ArrLensOk h transReductionArrs vs ∧ CoreWitnessInv F0 F_cur h vs ∧
+      DenseWatchLargeOk h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧ Ctx hp h vs R_ctx ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+        ArrSet h transReductionArrs vs ⋆ R_ctx ⋆ R) m ∧
+      ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
+        (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
+        M6Geom hp ext' → ExtRel ext ext' → TransReductionFrame h h' →
+        DenseHdrBounds h' → ArrLensOk h' transReductionArrs vs' →
+        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
+        vs'.work_stk1 = vs.work_stk1 →
+        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 1#64 → F0.Unsat) →
+        Ctx hp h' vs' R_ctx' →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+          ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
+        Q (r, ()) m'
+
 /-- Context-parameterized small-footprint spec for `kissat_search_propagate`. -/
 @[expose] public def searchPropagateCtxSpec
     (Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop) : Spec [i64] [i64] :=
-  searchPropagateRelCtxSpec M6ExtW2aRel Ctx
+  searchPropagateStrictRelCtxSpec M6ExtW2aRel Ctx
 
 /-- Context-parameterized small-footprint spec for `kissat_defrag_vectors`. -/
 @[expose] public def defragVectorsCtxSpec
@@ -1060,7 +1087,8 @@ legacy `fullTransLitM6Spec`; `ar_opt = some ar` pins `vs_full.arena = ar`). -/
       (vs : ArrVals) (R_ctx R : Mem 64 → Prop),
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h transReductionArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       Ctx hp h vs R_ctx ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h transReductionArrs vs ⋆ R_ctx ⋆ R) m ∧

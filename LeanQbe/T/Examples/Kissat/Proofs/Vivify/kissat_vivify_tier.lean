@@ -546,6 +546,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     {vs0 : ArrVals} {ext0 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     {Jret : Cont [i64, i64, i64]}
     (hpRR : pRR = h0.red_refs)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn extStart hStart vsStart)
     (hm : (Eq (hStart.At hp) ⋆ array64 (hp - 2304#64) extStart ⋆
       ArrSet hStart vivFullArrs vsStart ⋆ R) m)
@@ -671,7 +672,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                           arenaClauseRefs vs1.arena h1.arena_len.toNat := by
                       have hmem := hinv2.rr_in (bn.toNat - (bi.toNat + 1)) hcr_idx
                       rwa [List.getElem?_eq_getElem hidx2, Option.getD_some] at hmem
-                    refine viv_tier_clause_call hClause hinv2
+                    refine viv_tier_clause_call hClause hinv2 hdw0
                       (by grind (instances := 0) : h1.oom = 0#64) hcr_mem hm2 _ ?_
                     intro vc ext3 h3 vs3 m3 hinv3 hvc huns3 hm3
                     sym =>
@@ -701,7 +702,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  refine viv_tier_prop_call hProp hinv3 hm3 _ ?_
+                                  refine viv_tier_prop_call hProp hinv3 hdw0 hm3 _ ?_
                                   intro pr ext4 h4 vs4 m4 hinv4 hpr_u hm4
                                   sym =>
                                     fsteps_nogrp
@@ -738,7 +739,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
     ∀ a m Q X, vivifyTierSpec a m Q X →
       Func.wp Γ kissat_vivify_tier_body a m Q X := by
   rintro ⟨hp, tier_mode, budget, tick_lim, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, ext, h, vs, R, hm6, hdb, hcb, hlen, hw, hnd, hlm, hmrk, hdm, hm, hQ⟩
+    ⟨F0, F_cur, ext, h, vs, R, hm6, hdb, hcb, hlen, hw, hnd, hdw0, hlm, hmrk, hdm, hm, hQ⟩
   unfold Func.wp kissat_vivify_tier_body
   sym =>
     fsteps_nogrp
@@ -948,7 +949,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                               exact hJbt (hf, vsf) mf ⟨hinvf, by grind (instances := 0), hmf⟩
                     · intro _ hJ5
                       exact tier_clauseLoop_wp hGetWm hClause hProp
-                        (pRR := h1.red_refs) (congrArg FullHdrCfg.red_refs hcfg1) hinv5 hm5
+                        (pRR := h1.red_refs) (congrArg FullHdrCfg.red_refs hcfg1) hdw0 hinv5 hm5
                         fun remf resf bi_f extf hf vsf mf hinvf hresf hunsf hmf =>
                           hJ5 (remf, resf, bi_f, extf, hf, vsf) mf ⟨hinvf, hresf, hunsf, hmf⟩)
           (fun _ hJ1 => by

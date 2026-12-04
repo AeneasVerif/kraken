@@ -431,8 +431,8 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
     (hCommit : Γ.Has "kissat_vivify_commit" vivCommitSpec) :
     ∀ a m Q X, vivInstSpec a m Q X → Func.wp Γ kissat_vivify_instantiate_body a m Q X := by
   rintro ⟨hp, cref, sz, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, ext, h, vs, R, hm6, hbd, hcap, hlen, hw, hnd, hlm, hmrk, hdm, hoom0, href, hng,
-      hsize, hsz, hperm, hm, hQ⟩
+    ⟨F0, F_cur, ext, h, vs, R, hm6, hbd, hcap, hlen, hw, hnd, hdw, hlm, hmrk, hdm, hoom0, href,
+      hng, hsize, hsz, hperm, hm, hQ⟩
   have r0 : VivRel F0 F_cur hp h vs ext h vs ext :=
     VivRel.refl hm6 hbd hcap hlen hw hnd hlm hmrk hdm
   have hQ' : ∀ (rr : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
@@ -561,7 +561,7 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
                             fsteps_nogrp
                             ftactic =>
                               refine viv_rel_prop_call hProp _
-                                (viv_rel_confl_hdr (a := 0#64) (b := 4294967295#64) r2)
+                                (viv_rel_confl_hdr (a := 0#64) (b := 4294967295#64) r2) hdw
                                 (by framecalc) _ fun pr e3 h3 vs3 m3 r3 hvp hign hm3 => ?_
                               have r2' := viv_rel_confl_hdr (a := 0#64) (b := 4294967295#64) r2
                               sym =>
