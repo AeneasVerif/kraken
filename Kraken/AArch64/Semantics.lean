@@ -223,17 +223,23 @@ def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w
 class Labels where label? : Label → Option Int64
 export Labels (label?)
 
+/-- `L₁ ⊆ L₂` means every label resolved by `L₁` resolves to the same address in `L₂`. -/
+instance : HasSubset Labels where
+  Subset L₁ L₂ := ∀ l a, L₁.label? l = some a → L₂.label? l = some a
+
+-- This prevents proofs from reasoning about the concrete value of
+-- unresolvedLabel -- see
+-- https://leanprover.zulipchat.com/#narrow/channel/639556-Kraken/topic/non-existing.20labels.20resolve.20to.20address.20.28-1.29/near/630167467
+-- for a rationale.
+opaque unresolvedLabel (l : Label) : Int64 :=
+  panic! s!"unresolved label: {l}"
+
 def Labels.label! [Labels] (l : Label) : Int64 :=
   match label? l with
   | .some a => a
-  | .none => panic! s!"unresolved label: {l}"
-export Labels (label!)
+  | .none => unresolvedLabel l
 
-@[grind =]
-theorem Labels.label!_eq_get!_label? {_ : Labels} (l : Label) :
-    label! l = (label? l).get! := by
-  simp only [label!, Option.get!]
-  cases label? l <;> rfl
+export Labels (label!)
 
 @[simp]
 theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
