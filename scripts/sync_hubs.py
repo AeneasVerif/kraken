@@ -249,7 +249,6 @@ def list_tracked_lean_modules(root: Path) -> dict[str, Path]:
 NONCORE_LOGIC_MODULES: frozenset[str] = frozenset(
     {
         "LeanQbe.T.Logic.CanonicalEnv",
-        "LeanQbe.T.Logic.MemAlgebra",
     }
 )
 

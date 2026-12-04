@@ -432,7 +432,6 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
                 or m
                 in {
                     "LeanQbe.T.Logic.CanonicalEnv",
-                    "LeanQbe.T.Logic.MemAlgebra",
                 }
             ]
             self.assertEqual(trimmed, [], f"{test_mod} leaked trimmed modules: {trimmed[:5]}")
@@ -440,10 +439,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
     def test_trimmed_hub_classification_and_corehub_separation(self) -> None:
         self.assertEqual(sh.classify_module("LeanQbe.T.Unified.Ssa"), "LeanQbe.T.Unified.Hub")
         self.assertEqual(sh.classify_module("LeanQbe.T.Wasm.Ast"), "LeanQbe.T.Wasm.Hub")
-        for mod in (
-            "LeanQbe.T.Logic.CanonicalEnv",
-            "LeanQbe.T.Logic.MemAlgebra",
-        ):
+        for mod in ("LeanQbe.T.Logic.CanonicalEnv",):
             self.assertEqual(sh.classify_module(mod), "LeanQbe.T.Logic.ExtraHub")
         for hub in ("LeanQbe.T.Unified.Hub", "LeanQbe.T.Wasm.Hub", "LeanQbe.T.Logic.ExtraHub"):
             self.assertIn(hub, sh.ALL_HUBS)
@@ -455,7 +451,6 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
                 mod,
                 {
                     "LeanQbe.T.Logic.CanonicalEnv",
-                    "LeanQbe.T.Logic.MemAlgebra",
                 },
             )
 

@@ -217,7 +217,6 @@ public import LeanQbe.T.MainFlat
 public import LeanQbe.T.MainFlatLemmas
 public import LeanQbe.T.MainHints
 public import LeanQbe.T.MainInline
-public import LeanQbe.T.MainLateInline
 public import LeanQbe.T.MainLemmas
 public import LeanQbe.T.MainLink
 public import LeanQbe.T.MainLinkReuse
@@ -288,7 +287,6 @@ public import LeanQbe.T.OptFlatSimplifyGroupLemmas
 public import LeanQbe.T.OptFlatValue
 public import LeanQbe.T.OptFlatValueLemmas
 public import LeanQbe.T.OptLemmas
-public import LeanQbe.T.OptPolicy
 public import LeanQbe.T.OptUtil
 public import LeanQbe.T.OptUtilLemmas
 public import LeanQbe.T.OracleDecoder
@@ -334,14 +332,12 @@ public import LeanQbe.T.Scc
 public import LeanQbe.T.SccLemmas
 public import LeanQbe.T.SimplifyGroupPlan
 public import LeanQbe.T.SimplifyGroupPlanLemmas
-public import LeanQbe.T.SnippetCheck
 public import LeanQbe.T.Spill
 public import LeanQbe.T.SpillCoalesce
 public import LeanQbe.T.SpillEmit
 public import LeanQbe.T.SpillFast
 public import LeanQbe.T.SpillFlags
 public import LeanQbe.T.SpillRemat
-public import LeanQbe.T.SpillSnippet
 public import LeanQbe.T.SpillW62
 public import LeanQbe.T.StepSimp
 public import LeanQbe.T.TailDup

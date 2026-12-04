@@ -274,7 +274,6 @@ M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
 )
 M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
     {
-        "LeanQbe/T/Frontend/C0/Template/Scan.lean",
         "LeanQbe/T/Logic/FrameCalc/AC.lean",
         "LeanQbe/T/Logic/FrameCalc/C0Stepper.lean",
         "LeanQbe/T/Logic/FrameCalc/FastProp.lean",
