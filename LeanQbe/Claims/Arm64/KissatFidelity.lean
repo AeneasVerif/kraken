@@ -55,7 +55,8 @@ open Std.Sat Std.ExtHashMap Kraken
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Full LeanQbe.T.Examples.Kissat.Proof.Full
 open LeanQbe.T.Examples.Kissat.Proof.FullNvPhp LeanQbe.T.Arm64.KissatFidelityNvPhp
-open LeanQbe.T.Examples.Kissat.Proof.Spec LeanQbe.T.Examples.Kissat.Build.Arm64.Full
+open LeanQbe.T.Examples.Kissat.Proof.Spec LeanQbe.T.Examples.Kissat.Proof.Spec.Solver
+open LeanQbe.T.Examples.Kissat.Build.Arm64.Full
 open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 
 public section
@@ -98,6 +99,37 @@ public theorem armExit_def (sp : BitVec 64) (n : Nat) :
 
 /-- `fullEnv` is the canonical `421`-function Kissat 4.0.4 specification table. -/
 public theorem fullEnv_def : fullEnv = Env.ofTable fullSpecs := rfl
+
+/-- Kissat entry postcondition (`SolveBytesPost`): returns `{0, 10, 20}`, return `20#64` implies
+`parseDimacs cnfBytes = some cnf ∧ cnf.Unsat`, and `UnitUnsatForced` guarantees `r = 20#64`. -/
+public theorem SolveBytesPost_def (cnfBytes : List UInt8)
+    (cnf_ptr work_ptr fuel : BitVec 64) (wlen : Nat) (r : BitVec 64) :
+    SolveBytesPost cnfBytes cnf_ptr work_ptr fuel wlen r ↔
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) ∧
+      (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+      (UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → r = 20#64) := Iff.rfl
+
+/-- Top-level `kissat_solve_bytes` contract (`Solver.solveBytesSpec`) unfolds into `SolveBytesPre`,
+`solveBytesMem`, and `SolveBytesPost`. -/
+public theorem solveBytesSpec_def (cnf_ptr cnf_len work_ptr work_len fuel : BitVec 64)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost) :
+    solveBytesSpec (cnf_ptr, cnf_len, work_ptr, work_len, fuel, ()) m Q X ↔
+      ∃ (cnfBytes : List UInt8) (wlen : Nat) (R : Mem 64 → Prop),
+        SolveBytesPre cnf_ptr cnf_len work_ptr work_len cnfBytes wlen ∧
+        (solveBytesMem cnf_ptr work_ptr cnfBytes wlen ⋆ R) m ∧
+        ∀ r m', SolveBytesPost cnfBytes cnf_ptr work_ptr fuel wlen r →
+          (solveBytesMem cnf_ptr work_ptr cnfBytes wlen ⋆ R) m' → Q (r, ()) m' := by
+  simp only [solveBytesSpec, FnContract.toSpec]
+  exact ⟨fun ⟨⟨cb, wl⟩, R, hp, hm, hq⟩ =>
+      ⟨cb, wl, R, hp, hm, fun r m' hpost hm' => hq (r, ()) () m' hpost hm'⟩,
+    fun ⟨cb, wl, R, hp, hm, hq⟩ =>
+      ⟨(cb, wl), R, hp, hm, fun ⟨r, ()⟩ () m' hpost hm' => hq r m' hpost hm'⟩⟩
+
+/-- `fullEnv` at `"kissat_solve_bytes"` accepts `solveBytesSpec`. -/
+public theorem fullEnv_entry_of_solveBytesSpec {a : Tup Val [i64, i64, i64, i64, i64]}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost} (h : solveBytesSpec a m Q X) :
+    fullEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] a m Q X :=
+  fullEnv_solve_bytes_of h
 end KeyDefinitions
 
 /-- Exact AAPCS64 Arm64 stack bound (`1520` bytes) for `"kissat_solve_bytes"`. -/
@@ -257,6 +289,18 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.SolveBytesPost_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.SolveBytesPost_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.solveBytesSpec_def'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.solveBytesSpec_def
+/-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_entry_of_solveBytesSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_entry_of_solveBytesSpec
 /-- info: 'LeanQbe.Claims.Arm64.KissatFidelity.entry_bound'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in

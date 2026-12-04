@@ -49,7 +49,7 @@ entry `kissat_solve_bytes`) is compiled and linked into a closed SysV x86-64 cer
 * **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**:
   `module_fnspec`, `solve_bytes_unsat_x64`, and `unsat_correct` quantify over `[hh : Host]`
   directives (`IsInfixAt`, `LabelsUnique`); `run_unsat` fixes uniform-layout `fullCert.host`.
-  Static byte-image/JIT bridges are in `AsmAndJit.lean`, while `bv_decide_qbe` still uses
+  Static byte-image/`byteSem` bridges are in `AsmV2.lean` / `ByteSem.lean`; `bv_decide_qbe` uses
   `_leanqbe.bv_solve.ax` outside `fullCert`.
 * **Certified `.o` residual TCB**: `fid_x64_obj_sound` is conditional on the `lowerDirectives`
   result, which `build_solver.sh --emit obj-certified` obtains by compiled-Lean execution (same

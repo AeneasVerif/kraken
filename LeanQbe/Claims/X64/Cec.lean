@@ -30,7 +30,7 @@ public import LeanQbe.T.Amd64.CecCertKitten
 
 ## Explicit Non-Claims / Known Gaps
 * **Assembly Kraken directive scope (`step1`, not `stepB`)**: Machine-byte ELF/JIT assembly and
-  native decoding live in `Claims/X64/AsmAndJit.lean` / `AsmV2.lean`, not proved separately here.
+  native decoding live in `Claims/X64/AsmV2.lean` / `ByteSem.lean`, not proved separately here.
 * **SAT-only (`0` ARiSCA cut-cone) & Tier-1 Kitten NV**: Bundled ARiSCA cut-cone verification
   lives in `Claims/X64/CecHybrid.lean`. Concrete NV runs cover Tier-0 accept (`20#64`), `CEX_PI`
   (`10#64`), and Tier-1 Kitten (`cec_x64_nv_kitten_run`, `2`-PI/`2`-gate miter without

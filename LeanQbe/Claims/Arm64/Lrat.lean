@@ -33,7 +33,7 @@ full Binary LRAT: RUP + RAT + deletion).
   RUP + RAT + deletion steps); `X0 = 0` means malformed input, invalid RUP/RAT hint, omitted
   active `-pivot` clause, insufficient workspace, or rejected proof (no completeness claim).
 * **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Static
-  byte-image / JIT bridges live in `AsmAndJit.lean`.
+  byte-image / `byteSem` bridges live in `AsmV2.lean` / `ByteSem.lean`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/

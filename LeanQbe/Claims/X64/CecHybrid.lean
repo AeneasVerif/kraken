@@ -32,7 +32,7 @@ LRAT, strictly `.checked` Wasm32 guest via `decodeNormalizeAndLowerWasm` + `Link
 
 ## Explicit Non-Claims / Known Gaps
 * **Assembly Kraken scope (`step1`, not `stepB`)** & **guest-parametric**: Machine-byte ELF/JIT
-  assembly belongs in `Claims/X64/AsmAndJit.lean` / `AsmV2.lean`. Concrete Wasm32 guest
+  assembly belongs in `Claims/X64/AsmV2.lean` / `ByteSem.lean`. Concrete Wasm32 guest
   instantiation must supply a validated `.wasm` module and its `LinkedCertScc` (`≤ 30720` B).
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) via `#guard_msgs`.
 -/

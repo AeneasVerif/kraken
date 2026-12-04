@@ -39,7 +39,7 @@ exits) satisfies:
 * **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Arbitrary
   `[hh : Host]` proofs assume `compiled.code.IsInfixAt Host.prog k₀` and `Host.LabelsUnique`; the
   two concrete NV traces run on `compiled.host` (`x64UniformLayout`). Static byte-image / JIT
-  lifting lives in `AsmAndJit.lean`.
+  lifting lives in `AsmV2.lean` / `ByteSem.lean`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/

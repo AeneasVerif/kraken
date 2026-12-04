@@ -17,8 +17,9 @@ import LeanQbe.T.FlatLemmas
 Exports closed signature legality (`ba_x64_legalSigAll`), stack-bound guarantees
 (`ba_x64_bound_le`, `ba_x64_bounds_le`), emitter equality (`ba_x64_emit_eq`), closed
 guest-linked `Defined` + `FnSpec` (`ba_x64_linked_certScc_fnSpec`), SysV x64 machine-code
-`Eventually` UNSAT soundness (`ba_x64_unsat_eventually`), and concrete non-vacuity witness
-(`ba_x64_unsat_nv`) over `ALinked.baCert` (`0` `ModuleOk` hypotheses).
+`Eventually` UNSAT soundness (`ba_x64_unsat_eventually`), and parametric termination + frame +
+static `nvMiterProgBytes` UNSAT witness (`ba_x64_unsat_nv` / `ba_x64_terminates_nv`, no
+`%rax = 20#64` verdict) over `ALinked.baCert` (`0` `ModuleOk` hypotheses).
 -/
 
 set_option autoImplicit false
@@ -146,8 +147,8 @@ theorem ba_x64_unsat_eventually {maxBG : Nat}
     progPtr progLen vmCtx fuel workPtr workCap progBytes memBase memLen memCap R hplen hwmem
     s ra Rext hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
 
-/-- Concrete SysV x64 initial machine state for accepting non-vacuity witness `nvMiterProgBytes`
-(`sp0 = 0x20008#64`, `ra0 = 0x1234`, `nvVmCtx = 0x100000#64`, `nvMem`). -/
+/-- Concrete SysV x64 initial machine state for the parametric termination + frame witness on
+`nvMiterProgBytes` (`sp0 = 0x20008#64`, `ra0 = 0x1234`, `nvVmCtx = 0x100000#64`, `nvMem`). -/
 @[expose] noncomputable def ba_x64_nv_state : MachineData :=
   { regs :=
       { rsp := (0x20008 : UInt64)
@@ -161,8 +162,10 @@ theorem ba_x64_unsat_eventually {maxBG : Nat}
     dmem := BaCommon.nvHostMem 0x20008#64 (ALinked.baCert.bound "bv_solve_bytes_arisca")
       (Int.toBytes 8 (0x1234 : Int64).toBitVec.toInt) }
 
-/-- Concrete accepting SysV x64 machine-code non-vacuity witness for `nvMiterProgBytes`
-(`!(0#1 = 0#1)`), lifting `bv_solve_bytes_arisca_nv` onto `step1 Host.exe`. -/
+/-- Parametric SysV x64 termination + frame + static `nvMiterProgBytes` (`!(0#1 = 0#1)`) UNSAT
+witness on `step1 Host.exe`. Proves return to `ra`, callee-saved/`rsp`/`WasmMemInv` framing, and
+static input UNSAT over any validated `.wasm` guest; does NOT assert `%rax = 20#64` (since
+`bvSolveBytesAriscaSpec` is soundness-only over an abstract guest). -/
 theorem ba_x64_unsat_nv {maxBG : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
@@ -247,5 +250,8 @@ theorem ba_x64_unsat_nv {maxBG : Nat}
   exact hev
 
 end Generic
+
+/-- Honest-name alias for `ba_x64_unsat_nv` (termination + frame; no `%rax = 20#64` verdict). -/
+abbrev ba_x64_terminates_nv := @ba_x64_unsat_nv
 
 end LeanQbe.T.Amd64.BitblastAriscaCert

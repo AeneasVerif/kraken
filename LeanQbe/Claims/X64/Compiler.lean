@@ -6,19 +6,21 @@ public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.Amd64.LinkRec
 public import LeanQbe.T.Amd64.Litmus
+import LeanQbe.T.MainLemmas
 
 /-!
 # SysV x86-64 Backend Contracts & Linked Certificate Soundness (`LeanQbe/Claims/X64/Compiler.lean`)
 
 **Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic over directives) for
-`linkedCert_x64_fnSpec`, `isEven_x64_correct`, and `tracer_x64_correct`; concrete non-vacuity runs
-fix `*.host` (`x64UniformLayout`).
+`compile_x64_sound`, `linkedCert_x64_fnSpec`, `isEven_x64_correct`, and `tracer_x64_correct`;
+concrete non-vacuity runs fix `*.host` (`x64UniformLayout`).
 
 ## Plain-English Claim
 1. **Target contracts (`x64_gprSpec`, `x64_vecSpec`, `x64_frameSpec`, `x64_labelClean`,
    `x64Target_toIsa`, `x64SupportsOp_parity`):** GPR/SIMD isel, frame, regalloc, ISA, legalization.
-2. **Arbitrary-host module soundness (`linkedCert_x64_fnSpec`):** Any closed acyclic `LinkedCert`
-   on any `[hh : Host]` (`IsInfixAt`, `LabelsUnique`) yields `x64Target.Defined` and `FnSpec`.
+2. **Arbitrary-host module soundness (`compile_x64_sound`, `linkedCert_x64_fnSpec`):** Any acyclic
+   well-formed module compiled via `compileModule` or closed acyclic `LinkedCert` on any
+   `[hh : Host]` (`IsInfixAt`, `LabelsUnique`) yields `x64Target.Defined` and `FnSpec`.
 3. **Closed recursive & stateful workloads:** `isEven` and `tracer` satisfy arbitrary-`Host`
    Kraken assembly-level correctness, with concrete single-verdict runs on `*.host`
    (`isEven(4) = 1`, `recSum(3, 5) = 6`, `tracer = 42`; `recSum` has only a concrete run here).
@@ -29,11 +31,10 @@ fix `*.host` (`x64UniformLayout`).
 
 ## Explicit Non-Claims / Known Gaps
 * **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Arbitrary-`Host`
-  quantifies over symbolic `Host.prog` directives; static byte-image refinement and JIT/ELF
-  bridges live in `AsmAndJit.lean`.
-* **Residual obligations & missing general `compile_x64_sound`**: `linkedCert_x64_fnSpec` takes
-  `checkAcyclic`, `Wf`, `LegalSigAll`, and `Func.wp`; SCCs use `MainCertScc`. General
-  `compile_x64_sound` is not surfaced here.
+  quantifies over symbolic `Host.prog` directives; static byte-image refinement and `byteSem`
+  bridges live in `AsmV2.lean` / `ByteSem.lean`.
+* **Residual obligations**: `compile_x64_sound` and `linkedCert_x64_fnSpec` take `checkAcyclic`,
+  `Wf`, `LegalSigAll`/`supportsSource`, and `Func.wp`; cyclic SCCs use `MainCertScc`.
 * **ABI & witness scope**: `AbiGprHolds` requires 64-bit zero-extended sub-64-bit args; `Restored`
   omits `DF`/`MXCSR`. Non-vacuity witnesses omit negative verdicts (`isEven 5 = 0`) and exit paths.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
@@ -169,6 +170,29 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
       x64LegalTarget.isLegalOp .sha256msg2 false = false) :=
   LeanQbe.T.Amd64.x64SupportsOp_parity t hp imm u1 u2 u3 uSha1 uSha2
 
+/-- Arbitrary-host SysV x86-64 compiler soundness (`std3` axioms only). -/
+theorem compile_x64_sound (host : _root_.Host) (M : Module) (Γ : Env)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (hints : List x64Target.toIsa.Hints) (code : List x64Target.Directive)
+    (bounds : List (Sym × Nat)) (k₀ : Nat)
+    (hcm : compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+      extCallees exits nX M.fns hints = .ok (code, bounds))
+    (hc : code.IsInfixAt (x64Target.mach.prog host) k₀) (hu : x64Target.LabelsUnique host)
+    (hacyc : M.checkAcyclic = true) (hwf : ∀ f ∈ M.fns, f.Wf)
+    (hsupp : ∀ f ∈ M.fns, (f.earlyOpt).body.supportsSource x64LegalTarget = true)
+    (hwp : ∀ f ∈ M.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X)
+    (hext : ∀ p ∈ extCallees, x64Target.FnSpec host p.1.1
+      (legalEnv x64LegalTarget (Env.ofModule M Γ) p.1.1 p.1.2.1 p.1.2.2) p.2 nX)
+    (hext_uniq : (∀ p ∈ extCallees, ∀ q ∈ extCallees, p.1.1 = q.1.1 → p.2 = q.2) ∧
+      (∀ p ∈ extCallees, p.1.1 ∉ M.fns.map Fn.name))
+    (hexits : ∀ g ∈ exits, x64Target.Defined host g) :
+    ∀ p ∈ bounds, ∃ f ∈ M.fns, p.1 = f.name ∧ x64Target.Defined host p.1 ∧
+      x64Target.FnSpec host p.1
+        (legalEnv x64LegalTarget (Env.ofModule M Γ) p.1
+          (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs)) p.2 nX :=
+  LeanQbe.T.compile_sound x64Target host x64LegalTarget M Γ extCallees exits nX hints
+    code bounds k₀ hcm hc hu hacyc hwf hsupp hwp hext hext_uniq hexits
+
 /-- Arbitrary-`Host` Kraken assembly-level soundness for any closed acyclic SysV x86-64
 `LinkedCert`. -/
 theorem linkedCert_x64_fnSpec {mod : Module} {nX maxBound : Nat}
@@ -289,6 +313,10 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.Compiler.x64SupportsOp_parity
+/-- info: 'LeanQbe.Claims.X64.Compiler.compile_x64_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.Compiler.compile_x64_sound
 /-- info: 'LeanQbe.Claims.X64.Compiler.linkedCert_x64_fnSpec' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in

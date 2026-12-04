@@ -36,7 +36,7 @@ public import LeanQbe.T.Logic.Mem
 
 ## Explicit Non-Claims / Known Gaps
 * **Assembly directive level**: Targets directives (`code.IsInfixAt`); assembled bytes, ELF
-  `.o`, and JIT mapping live in `AsmAndJit.lean`.
+  `.o`, and `byteSem` bridges live in `AsmV2.lean` / `ByteSem.lean`.
 * **Scalar AAPCS64 only**: Disables FP/vector banks (`VReg := Empty`); `X18` and `d8..d15` are
   unstated in `Restored`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) only.

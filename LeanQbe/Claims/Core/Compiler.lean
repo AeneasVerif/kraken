@@ -36,7 +36,7 @@ import LeanQbe.T.MainFlatLemmas
 * **Kraken assembly-level (layout-polymorphic), NOT byte-level machine code**: `compileModule_sound`
   parameterizes over `(host : T.mach.Host)` (`step1` over `T.mach.prog host` directives) assuming
   code placement (`code.IsInfixAt`) and `T.LabelsUnique host`; concrete x86-64/AArch64 ISA targets
-  and static byte-image refinement live in `Claims/{X64,Arm64}/{Compiler,AsmAndJit}.lean`.
+  and static byte-image refinement live in `Claims/{X64,Arm64}/{Compiler,AsmV2,ByteSem}.lean`.
 * **Acyclic modules & residual caller obligations**: Requires `M.checkAcyclic = true` and IR
   `Func.wp` specs `(hwf, hsupp, hwp)` on `Mem 64`; conclusion ranges over `bounds`. Cyclic SCCs
   (`Env.semScc`, `link_scc_static`), policy inlining (`MainInline`), and multi-chunk linking

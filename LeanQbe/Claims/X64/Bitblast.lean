@@ -26,7 +26,8 @@ with stack `≤ 30720 B`; `0` `ModuleOk` hypotheses).
    * `ba_x64_linked_certScc_fnSpec` & `ba_x64_unsat_eventually`: Closed end-to-end guest-linked
      soundness (`0` `ModuleOk` hypotheses) for any validated `.wasm` guest `LinkedCertScc`
      (`≤ 30720 B`), proving `prog.Unsat` whenever `%rax = 20#64` + `WasmMemInv` preservation.
-   * `ba_x64_unsat_nv`: SysV x64 non-vacuity witness on concrete `nvMiterProgBytes` (parametric).
+   * `ba_x64_unsat_nv` (`ba_x64_terminates_nv`): Parametric termination + frame + static
+     `nvMiterProgBytes` UNSAT witness (does NOT assert `%rax = 20#64` over an abstract guest).
 
 ## Trusted Definitions (TCB)
 * `BVLogicalExpr`, `BVProg.parse`, `BVLogicalExpr.Unsat`, `bvSolveBytesSpec`,
@@ -34,10 +35,10 @@ with stack `≤ 30720 B`; `0` `ModuleOk` hypotheses).
   `ALinked.{baMod, baCert}`, `x64Target`, `Host`, `step1`, `Eventually`.
 
 ## Explicit Non-Claims / Known Gaps
-* **`baCert` & `kbCert` are UNSAT-only (`step1`)**: Prove `%rax = 20#64 → prog.Unsat` on Kraken
-  directives (not SAT, not `stepB`); `baCert` assumes `10` guest hyps (`≤ 30720 B`), `kb` runs
-  `BCONST false`. `bv_decide_qbe` mints `_leanqbe.bv_solve.ax`; `.aot` omits digest check;
-  `emit_obj_x64.lean` passes `loopAlign = true`. Axioms checked via `#guard_msgs`.
+* **`baCert` & `kbCert` are UNSAT-only (`step1`)**: Prove `%rax = 20#64 → prog.Unsat` on directives
+  (not SAT/not `stepB`); `baCert` assumes `10` guest hyps (`≤ 30720 B`) and `ba_x64_unsat_nv` proves
+  termination/framing only (no `%rax = 20#64`); `kb` runs `BCONST false`; `bv_decide_qbe` mints
+  `_leanqbe.bv_solve.ax`; `.aot` omits digest check; `emit_obj_x64.lean` uses `loopAlign = true`.
 -/
 
 set_option autoImplicit false
@@ -279,7 +280,8 @@ theorem ba_x64_unsat_eventually [hh : Host] {maxBG : Nat}
     guestCert hacyc hbound k_g k_h hc_g hc_h hu progPtr progLen vmCtx fuel workPtr workCap progBytes
     memBase memLen memCap R hplen hwmem s ra Rext hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
 
-/-- Concrete accepting SysV x64 machine-code non-vacuity witness on `nvMiterProgBytes`. -/
+/-- Parametric SysV x64 termination + frame + static `nvMiterProgBytes` UNSAT witness (does NOT
+assert `%rax = 20#64`; `bvSolveBytesAriscaSpec` is soundness-only over an abstract guest). -/
 theorem ba_x64_unsat_nv [hh : Host] {maxBG : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
@@ -319,6 +321,8 @@ theorem ba_x64_unsat_nv [hh : Host] {maxBG : Nat}
       ⟨ba_x64_nv_state, Labels.label "bv_solve_bytes_arisca"⟩ :=
   LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_unsat_nv hdec hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu
+/-- Honest-name alias for `ba_x64_unsat_nv` (termination + frame; no `%rax = 20#64` verdict). -/
+abbrev ba_x64_terminates_nv := @LeanQbe.Claims.X64.Bitblast.ba_x64_unsat_nv
 end
 
 /-- info: 'LeanQbe.Claims.X64.Bitblast.x64Target_Defined_def' depends on axioms:

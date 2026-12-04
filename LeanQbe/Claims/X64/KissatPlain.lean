@@ -36,7 +36,8 @@ public import LeanQbe.T.Amd64.KissatPlain
 * **Trivial 1-var NV instances**: `x64_unsat_nonvacuous` (`(x1) ∧ (¬x1)`) and `x64_sat_nonvacuous`
   (`(x1)`) use `plainCert.host` (`x64UniformLayout`) without exercising CDCL conflict/learning.
 * **Kraken assembly-level (`step1` over directives), NOT byte-level machine code**: Arbitrary-`Host`
-  theorems quantify over `Host.prog` directives; static byte-image/JIT bridges are in `AsmAndJit`.
+  theorems quantify over `Host.prog` directives; static byte-image / `byteSem` bridges are in
+  `AsmV2.lean` / `ByteSem.lean`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/

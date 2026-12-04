@@ -17,8 +17,9 @@ with stack `≤ 30720 B`; `0` `ModuleOk` hypotheses).
 2. **Bitblast + ARiSCA + WasmFull (`baCert`, `114` fns, proved host + parametric guest)**: Links
    `ariscaArm64WasmFullCert` with `Core` and `ArtSolver` (`≤ 32768 B`, `ba_arm64_legalSigAll`,
    `ba_arm64_bound_le`, `ba_arm64_bounds_le`, `ba_arm64_emit_eq`), discharging `ModuleOk` via
-   `Proofs.AriscaFull` (`ba_arm64_linked_certScc_fnSpec`, `ba_arm64_unsat_eventually`,
-   `ba_arm64_unsat_nv`).
+   `Proofs.AriscaFull` (`ba_arm64_linked_certScc_fnSpec`, `ba_arm64_unsat_eventually`, plus
+   parametric termination + frame + static `nvMiterProgBytes` UNSAT witness `ba_arm64_unsat_nv` /
+   `ba_arm64_terminates_nv`, without asserting `X0 = 20#64`).
 
 ## Trusted Definitions (TCB)
 * `BVProg.parse`, `BVLogicalExpr.Unsat`, `bvSolveBytesSpec`, `bvSolveBytesAriscaSpec`,
@@ -28,7 +29,8 @@ with stack `≤ 30720 B`; `0` `ModuleOk` hypotheses).
 ## Explicit Non-Claims / Known Gaps
 * **`kbCert` & `baCert` are UNSAT-only (`step1` directives)**: Both prove `X0 = 20#64 → prog.Unsat`
   at Kraken assembly level (not SAT models, not `stepB`); `baCert` quantifies over `10` guest
-  hypotheses (`hdec..hbound ≤ 30720 B`), and `kb_arm64_nv_unsat_run` runs `BCONST false`.
+  hypotheses (`hdec..hbound ≤ 30720 B`) and `ba_arm64_unsat_nv` witnesses termination + framing
+  only (does NOT assert `X0 = 20#64`); `kb_arm64_nv_unsat_run` runs `BCONST false`.
 * **`bv_decide_qbe` gaps**: Mints `_leanqbe.bv_solve.ax` outside `kbCert`'s cone; `.aot` omits
   digest checks; `emit_obj_arm64.lean` passes `bindDefinedGlobalsLocally = true`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
@@ -244,7 +246,8 @@ theorem ba_arm64_unsat_eventually [hh : Host] {maxBG : Nat}
     guestCert hacyc hbound k_g k_h hc_g hc_h hu progPtr progLen vmCtx fuel workPtr workCap progBytes
     memBase memLen memCap R hplen hwmem s ra Rext hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmemS
 
-/-- Concrete accepting AAPCS64 Arm64 machine-code non-vacuity witness on `nvMiterProgBytes`. -/
+/-- Parametric AAPCS64 Arm64 termination + frame + static `nvMiterProgBytes` UNSAT witness (does
+NOT assert `X0 = 20#64`; `bvSolveBytesAriscaSpec` is soundness-only over an abstract guest). -/
 theorem ba_arm64_unsat_nv [hh : Host] {maxBG : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
@@ -281,6 +284,8 @@ theorem ba_arm64_unsat_nv [hh : Host] {maxBG : Nat}
       ⟨ba_arm64_nv_state, Labels.label "bv_solve_bytes_arisca"⟩ :=
   T.Arm64.BitblastAriscaCert.ba_arm64_unsat_nv hdec hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu
+/-- Honest-name alias for `ba_arm64_unsat_nv` (termination + frame; no `X0 = 20#64` verdict). -/
+abbrev ba_arm64_terminates_nv := @LeanQbe.Claims.Arm64.Bitblast.ba_arm64_unsat_nv
 end
 
 example : ALinked.baMod.fns.length = 114 := rfl

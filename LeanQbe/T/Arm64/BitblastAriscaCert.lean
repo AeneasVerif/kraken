@@ -17,8 +17,9 @@ import LeanQbe.T.FlatLemmas
 Exports closed signature legality (`ba_arm64_legalSigAll`), stack-bound guarantees
 (`ba_arm64_bound_le`, `ba_arm64_bounds_le`), emitter equality (`ba_arm64_emit_eq`), closed
 guest-linked `Defined` + `FnSpec` (`ba_arm64_linked_certScc_fnSpec`), AAPCS64 Arm64 machine-code
-`Eventually` UNSAT soundness (`ba_arm64_unsat_eventually`), and concrete non-vacuity witness
-(`ba_arm64_unsat_nv`) over `ALinked.baCert` (`0` `ModuleOk` hypotheses).
+`Eventually` UNSAT soundness (`ba_arm64_unsat_eventually`), and parametric termination + frame +
+static `nvMiterProgBytes` UNSAT witness (`ba_arm64_unsat_nv` / `ba_arm64_terminates_nv`, no
+`X0 = 20#64` verdict) over `ALinked.baCert` (`0` `ModuleOk` hypotheses).
 -/
 
 set_option autoImplicit false
@@ -148,7 +149,7 @@ theorem ba_arm64_unsat_eventually {maxBG : Nat}
     progPtr progLen vmCtx fuel workPtr workCap progBytes memBase memLen memCap R hplen hwmem
     s ra Rext hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmemS
 
-/-- Concrete AAPCS64 Arm64 initial machine state for accepting non-vacuity witness
+/-- Concrete AAPCS64 Arm64 initial machine state for the parametric termination + frame witness on
 `nvMiterProgBytes` (`sp0 = 0x20000#64`, `ra0 = 0x1234`, `nvVmCtx = 0x100000#64`, `nvMem`). -/
 @[expose] noncomputable def ba_arm64_nv_state : MachineData :=
   { regs :=
@@ -162,8 +163,10 @@ theorem ba_arm64_unsat_eventually {maxBG : Nat}
         X5 := UInt64.ofBitVec nvWorkCap }
     dmem := BaCommon.nvHostMem 0x20000#64 (ALinked.baCert.bound "bv_solve_bytes_arisca") [] }
 
-/-- Concrete accepting AAPCS64 Arm64 machine-code non-vacuity witness for `nvMiterProgBytes`
-(`!(0#1 = 0#1)`), lifting `bv_solve_bytes_arisca_nv` onto `step1 Host.exe`. -/
+/-- Parametric AAPCS64 Arm64 termination + frame + static `nvMiterProgBytes` (`!(0#1 = 0#1)`)
+UNSAT witness on `step1 Host.exe`. Proves return to `ra`, callee-saved/`SP`/`WasmMemInv` framing,
+and static input UNSAT over any validated `.wasm` guest; does NOT assert `X0 = 20#64` (since
+`bvSolveBytesAriscaSpec` is soundness-only over an abstract guest). -/
 theorem ba_arm64_unsat_nv {maxBG : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
@@ -246,5 +249,8 @@ theorem ba_arm64_unsat_nv {maxBG : Nat}
   exact hev
 
 end Generic
+
+/-- Honest-name alias for `ba_arm64_unsat_nv` (termination + frame; no `X0 = 20#64` verdict). -/
+abbrev ba_arm64_terminates_nv := @ba_arm64_unsat_nv
 
 end LeanQbe.T.Arm64.BitblastAriscaCert

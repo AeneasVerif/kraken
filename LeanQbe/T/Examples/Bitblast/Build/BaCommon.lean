@@ -15,8 +15,8 @@ import LeanQbe.T.Logic.MemLemmas
 
 Arch-free (`0` `Amd64`/`Arm64`/`Kraken.X64`/`Kraken.AArch64` imports) shared helpers for
 `ALinked` (`relinkChunkListCover_hints`), `BitblastAriscaCert` (`ba_linked_certScc_fnSpec_gen`,
-`ba_unsat_eventually_of_abi`), and concrete machine-code non-vacuity (`nvHostMem`,
-`nvHostMem_sep`, `ba_unsat_nv_of_abi`).
+`ba_unsat_eventually_of_abi`), and parametric termination/frame non-vacuity (`nvHostMem`,
+`nvHostMem_sep`, `ba_unsat_nv_of_abi` / `ba_terminates_nv_of_abi`).
 -/
 
 set_option autoImplicit false
@@ -191,8 +191,9 @@ theorem nvHostMem_sep (sp0 : BitVec 64) (b : Nat) (extra : List UInt8)
     sep_cast hcast (by ac_rfl)
   exact sep_mono_mid (fun _ => sep_mono fun _ hreg => ⟨stackZeros b, hzs, hreg.symm⟩) hcast'
 
-/-- Generic `BenchAbi` concrete non-vacuity machine-code witness lifting
-`nvMiterProgBytes_unsat` + `nvMem_ok` + `linked_bv_arisca_unsat_of_fnSpec`. -/
+/-- Generic `BenchAbi` parametric termination + frame + static `nvMiterProgBytes` UNSAT witness
+lifting `nvMiterProgBytes_unsat` + `nvMem_ok` + `linked_bv_arisca_unsat_of_fnSpec`. Does NOT
+assert `ret = 20#64` (since `bvSolveBytesAriscaSpec` is soundness-only over an abstract guest). -/
 theorem ba_unsat_nv_of_abi (A : BenchAbi) (hh : A.T.mach.Host) {bound : Nat}
     (hBv : A.T.FnSpec hh "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec bound 0)
     (s : A.T.mach.MData) (ra : A.T.mach.Addr) (Rext : Mem 64 → Prop)
@@ -221,5 +222,8 @@ theorem ba_unsat_nv_of_abi (A : BenchAbi) (hh : A.T.mach.Host) {bound : Nat}
       ha0 ha1 ha2 ha3 ha4 ha5 hsp hmemS)
   rintro st ⟨hpc, hcs, hspR, _, m', hwmem', hm'⟩
   exact ⟨hpc, hcs, hspR, nvMiterProgBytes_unsat, m', hwmem', hm'⟩
+
+/-- Honest-name alias for `ba_unsat_nv_of_abi` (termination + frame; no `ret = 20#64` verdict). -/
+abbrev ba_terminates_nv_of_abi := @ba_unsat_nv_of_abi
 
 end LeanQbe.T.Examples.Bitblast.Build.BaCommon
