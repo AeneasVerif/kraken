@@ -121,11 +121,16 @@ theorem fn_ext_callees_sub {allowed : List SigEntry} {exits : List Sym} {f : Fn}
   dsimp only [Fn.ext] at hg
   exact extAux_callees_sub [] [] _ (fun _ h => nomatch h) hc g (List.mem_reverse.mp hg)
 
-/-- For any well-formed `f`, every callee in `(f.mid lt).ext.callees` lies in
-`f.rawCalls.map (sigEntryLegal lt)`. -/
+/-- For any well-formed `f` and `cd : List Nat`, every callee in `(Fn.midWith lt cd f).ext.callees`
+lies in `f.rawCalls.map (sigEntryLegal lt)`. -/
+theorem fn_midWith_ext_callees_sub (lt : LegalTarget) (cd : List Nat) {f : Fn} (hf : f.Wf) :
+    ∀ g ∈ (Fn.midWith lt cd f).ext.callees, g ∈ f.rawCalls.map (sigEntryLegal lt) :=
+  fn_ext_callees_sub (Fn.midWith_callsOk lt cd hf)
+
+/-- Backward-compatible specialization of `fn_midWith_ext_callees_sub` at `cd = []`. -/
 theorem fn_mid_ext_callees_sub (lt : LegalTarget) {f : Fn} (hf : f.Wf) :
     ∀ g ∈ (f.mid lt).ext.callees, g ∈ f.rawCalls.map (sigEntryLegal lt) :=
-  fn_ext_callees_sub (Fn.mid_callsOk lt hf)
+  fn_midWith_ext_callees_sub lt [] hf
 
 mutual
 private theorem rawLegalCallsAux_acc (lt : LegalTarget) {rs : List Ty}
@@ -260,16 +265,17 @@ kernel `Fn.mid` evaluation. -/
 /-- Every well-formed function list is covered by its mapped `Fn.rawCalls` list. -/
 theorem calleesCover_rawCalls (lt : LegalTarget) {fs : List Fn} (hwf : ∀ f ∈ fs, f.Wf) :
     CalleesCover lt fs (fs.flatMap fun f => f.rawCalls.map (sigEntryLegal lt)) := by
-  intro f hf g hg
-  exact List.mem_flatMap.mpr ⟨f, hf, fn_mid_ext_callees_sub lt (hwf f hf) g hg⟩
+  intro f hf cd g hg
+  exact List.mem_flatMap.mpr ⟨f, hf, fn_midWith_ext_callees_sub lt cd (hwf f hf) g hg⟩
 
-/-- **Option B soundness theorem**: `rawLegalCalleesOf lt fs` always covers `(f.mid lt).ext.callees`
-when every `f ∈ fs` is well-formed (`Fn.Wf`), requiring zero kernel `Fn.mid` evaluation. -/
+/-- **Option B soundness theorem**: `rawLegalCalleesOf lt fs` always covers
+`(Fn.midWith lt cd f).ext.callees` when every `f ∈ fs` is well-formed (`Fn.Wf`), requiring zero
+kernel `Fn.midWith` evaluation. -/
 theorem calleesCover_rawLegal (lt : LegalTarget) {fs : List Fn} (hwf : ∀ f ∈ fs, f.Wf) :
     CalleesCover lt fs (rawLegalCalleesOf lt fs) := by
-  intro f hf g hg
+  intro f hf cd g hg
   have hmem := rawCalls_map_sub_rawLegalCallees lt f g
-    (fn_mid_ext_callees_sub lt (hwf f hf) g hg)
+    (fn_midWith_ext_callees_sub lt cd (hwf f hf) g hg)
   exact List.mem_flatMap.mpr ⟨f, hf, hmem⟩
 
 /-- Proves `CalleesCover lt fs S` from `∀ f ∈ fs, f.Wf` and `checkRawCallsCover lt fs S = true`
@@ -277,21 +283,21 @@ without running `Fn.mid` in the kernel. -/
 theorem calleesCover_of_checkRaw {lt : LegalTarget} {fs : List Fn} {S : List SigEntry}
     (hwf : ∀ f ∈ fs, f.Wf) (hchk : checkRawCallsCover lt fs S = true) :
     CalleesCover lt fs S := by
-  intro f hf g hg
+  intro f hf cd g hg
   have hfchk : checkSigSub (f.rawCalls.map (sigEntryLegal lt)) S = true :=
     List.all_eq_true.mp hchk f hf
-  exact checkSigSub_mem hfchk g (fn_mid_ext_callees_sub lt (hwf f hf) g hg)
+  exact checkSigSub_mem hfchk g (fn_midWith_ext_callees_sub lt cd (hwf f hf) g hg)
 
 /-- Proves `CalleesCover lt fs S` from `∀ f ∈ fs, f.Wf` and `checkRawLegalCover lt fs S = true`
 without running `Fn.mid` in the kernel. -/
 theorem calleesCover_of_checkRawLegal {lt : LegalTarget} {fs : List Fn} {S : List SigEntry}
     (hwf : ∀ f ∈ fs, f.Wf) (hchk : checkRawLegalCover lt fs S = true) :
     CalleesCover lt fs S := by
-  intro f hf g hg
+  intro f hf cd g hg
   have hfchk : checkSigSub (f.rawLegalCallees lt) S = true :=
     List.all_eq_true.mp hchk f hf
   have hraw := rawCalls_map_sub_rawLegalCallees lt f g
-    (fn_mid_ext_callees_sub lt (hwf f hf) g hg)
+    (fn_midWith_ext_callees_sub lt cd (hwf f hf) g hg)
   exact checkSigSub_mem hfchk g hraw
 
 /-- Subset transport for `CalleesCover` checked via `checkSigSub`. -/
@@ -367,8 +373,8 @@ theorem calleesCover_cons_left {lt : LegalTarget} {T : Target}
     {c : CompiledChunk T lt exits nX} {cs : List (CompiledChunk T lt exits nX)}
     {S : List SigEntry} (h : CalleesCover lt (chunksFns (c :: cs)) S) :
     CalleesCover lt c.fs S := by
-  intro f hf
-  exact h f (List.mem_append_left _ hf)
+  intro f hf cd
+  exact h f (List.mem_append_left _ hf) cd
 
 /-- Right projection of `CalleesCover` across `c :: cs`. -/
 theorem calleesCover_cons_right {lt : LegalTarget} {T : Target}
@@ -376,8 +382,8 @@ theorem calleesCover_cons_right {lt : LegalTarget} {T : Target}
     {c : CompiledChunk T lt exits nX} {cs : List (CompiledChunk T lt exits nX)}
     {S : List SigEntry} (h : CalleesCover lt (chunksFns (c :: cs)) S) :
     CalleesCover lt (chunksFns cs) S := by
-  intro f hf
-  exact h f (List.mem_append_right _ hf)
+  intro f hf cd
+  exact h f (List.mem_append_right _ hf) cd
 
 @[simp] theorem relinkCover_fs {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
     (c : CompiledChunk T lt exits nX) (ext₂ : List (SigEntry × Nat)) (S : List SigEntry)

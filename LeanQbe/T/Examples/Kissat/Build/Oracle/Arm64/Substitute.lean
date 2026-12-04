@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS36
 
 set_option autoImplicit false
 
@@ -52,7 +53,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "0mWWWYWWWWWWmamWWaWW00//+/dd/o/b/al//z/n/l/V00000"]
 @[expose] def ext_kissat_tarjan_pop_scc : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_determine_representatives : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_determine_representatives : armIsa.Hints :=
+  let h := _decH #[
   "bJ2I0I1A171H1D1412151K18060L0F0D080E0J0E0D0E010L010D0L0D0D0L0D180D3D383J080L19560D0B4D",
   "0B0D2D160M0D1828080D380B0321081J300000380F381J060N0C0O0P0Q0R0S260028090J0B2D094848310B",
   "060009180E000908010F000928080009000908010F28081606063D3J0F0J00281B0J080809060J3J16062J",
@@ -72,6 +74,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "0mWmWWmWWmWWmWWmWWWWWWXWWWZWWWkWWXuXpWWWWeWWWYWWWWWWmamWXWWWXXneWWWmWWuWWWWXWWWWWWWWWW",
   "WWWWWW00l/+l/t+y//t//t//t//tyxtdlp///xw/x+t/qk//l/ttl/+/dd/o/b/al//zylx/x/l///l///lz/k",
   "/zv/////+++avpoh///V0003B6789ABCDEFG"]
+  { h with crossData := CrossOracleS36.cd_kissat_determine_representatives }
 @[expose] def ext_kissat_determine_representatives : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_substitute_eliminate_vars : armIsa.Hints := _decH #[
@@ -87,7 +90,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("kissat_search_propagate", [i64], [i64]), 864),
    (("kissat_deactivate_variable", [i64, i32, i32], []), 0)]
 
-@[expose] def hint_kissat_substitute_binaries : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_substitute_binaries : armIsa.Hints :=
+  let h := _decH #[
   "aA2G061P0P1Q1R1M1O1N1U261C0C0C0I0I37070B20070G05096A0G1B0H0H092J1B0H1J0J1B0F0D060D0J0J",
   "280H0F0A060A0D060J091A0A1B090A0A3X239097G080D093F0G0L3A160A5A160A5A160A5A160A2D0A0L093",
   "G160D090G2D09060L1H0H0J5J5J5H2A0H0L093G2A09090G0L1D0D7A0H0L093A090G0G0G070G063D1A0B1B0",
@@ -108,6 +112,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "gWYWWeWXWWaWnYWWYaWWoWnWemWWneXWYaWeXWWYWWW40emYWeWWXXWWoWepavcfWWXWWeXXWaaWmmYYWeeWXi",
   "mWWWWWWWWeeWWWWWmWaWaZYWWWW00dpyy//oux/t/y/ul///vtd/ul/////vklyt/X/x//l/z//t+juZzxt/+x",
   "+y/k//+zlz/xt/lz//x///N0000B6789ABCDEFG"]
+  { h with crossData := CrossOracleS36.cd_kissat_substitute_binaries }
 @[expose] def ext_kissat_substitute_binaries : List (SigEntry × Nat) :=
   [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 192),
    (("kissat_assign_unit", [i64, i32], [.bool]), 176)]

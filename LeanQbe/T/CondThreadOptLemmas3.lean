@@ -1256,5 +1256,17 @@ theorem Func.pathCondOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
   · exact Func.crossOptOnce_wf _
   · exact Func.pathCondOptCore_wf hf
 
+/-- `Func.pathCondOptWith` preserves relational well-formedness `Func.Wf`. -/
+theorem Func.pathCondOptWith_wf (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (Func.pathCondOptWith plans? f).Wf := by
+  unfold Func.pathCondOptWith
+  cases plans? with
+  | none => exact Func.pathCondOpt_wf hf
+  | some ps =>
+    dsimp only
+    split
+    · exact Func.crossWithPlan_wf ps.2 (Func.wf_of_denote (reifyFunc _) rfl)
+    · exact Func.pathCondOptCore_wf hf
 
 end LeanQbe.T

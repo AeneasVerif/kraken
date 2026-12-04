@@ -432,6 +432,39 @@ theorem Func.pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym}
   · simp only [hgrp, Bool.false_eq_true, ↓reduceIte]
     exact Func.pathCondOptCore_callsOk hf hc
 
+/-- `Func.pathCondOptWith` preserves `Expr.callsOk` for any well-formed `f`. -/
+theorem Func.pathCondOptWith_callsOk {allowed : List SigEntry} {exits : List Sym}
+    (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.pathCondOptWith plans? f) UnitV (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  unfold Func.pathCondOptWith
+  cases plans? with
+  | none => exact Func.pathCondOpt_callsOk hf hc
+  | some ps =>
+    dsimp only
+    by_cases hgrp : tflatHasGroup (reifyFunc f) = true
+    · simp only [hgrp, ↓reduceIte]
+      have hc0 : ((denoteFunc (reifyFunc f)) UnitV (fun _ => Unit) (Tup.units as)).callsOk
+          allowed exits := by
+        simpa [denoteFunc, reifyFunc] using
+          denote_toTFlat_callsOk (hf K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
+            as.length 0 (pushTup (Tup.units as) []) [] hc
+      have hwf0 : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote (reifyFunc f) rfl
+      have hc1 := Func.crossWithPlan_callsOk ps.1 hwf0 hc0
+      have hwf1 : (Func.crossWithPlan ps.1 (denoteFunc (as := as) (reifyFunc f))).Wf :=
+        Func.crossWithPlan_wf ps.1 hwf0
+      have hc2 : ((denoteFunc (as := as) (reifyFunc (Func.crossWithPlan ps.1
+          (denoteFunc (as := as) (reifyFunc f))))) UnitV (fun _ => Unit) (Tup.units as)).callsOk
+          allowed exits := by
+        simpa [denoteFunc, reifyFunc] using
+          denote_toTFlat_callsOk (hwf1 K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
+            as.length 0 (pushTup (Tup.units as) []) [] hc1
+      exact Func.crossWithPlan_callsOk ps.2 (Func.wf_of_denote _ rfl) hc2
+    · simp only [hgrp, Bool.false_eq_true, ↓reduceIte]
+      exact Func.pathCondOptCore_callsOk hf hc
+
 namespace CondThreadOptImpl
 
 /-! ### Part 3e.1: `PGoodOptCtx` bridge and `pcStep_opt_wp` -/

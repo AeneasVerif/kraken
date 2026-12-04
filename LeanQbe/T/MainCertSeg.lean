@@ -447,6 +447,103 @@ theorem midStageFlat_eq {lt : LegalTarget} {ef : TFlatFn}
   dsimp only [TailDup.defaultConfig] at h5
   rw [h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b, h5]
 
+/-- Lift `midStageFlat lt ef = mf` to `midStageFlatWith lt crossData ef = mf` when
+`decodeCrossPlans` returns `none` (including `crossData = []`). -/
+theorem midStageFlatWith_eq_none {lt : LegalTarget} {crossData : List Nat} {ef mf : TFlatFn}
+    (hdec : CondThreadOpt.decodeCrossPlans crossData = none)
+    (hmf : midStageFlat lt ef = mf) :
+    midStageFlatWith lt crossData ef = mf := by
+  dsimp only [midStageFlatWith]
+  split
+  · exact hmf
+  · simp [hdec, hmf]
+
+/-- Decompose `midStageFlatWith lt crossData ef` into staged per-pass equalities using decoded
+precomputed `(p1, p2, some (p3, p4))` plans when post-`gvn` `pathCondOptFlatWith` is triggered. -/
+theorem midStageFlatWith_eq_plans_clean {lt : LegalTarget} {crossData : List Nat} {ef : TFlatFn}
+    {p1 p2 p3 p4 : CondThreadOpt.CrossPlan}
+    {t0 t1 t2a t2b t2 t3a t3b t3 t4a t4 t5a t5b t5c t5d t5e t5 : TFlat (lt.legalSig ef.rs)}
+    (hdec : CondThreadOpt.decodeCrossPlans crossData = some (p1, p2, some (p3, p4)))
+    (h0 : legalFlat lt (as := ef.as) ef.body = t0)
+    (h1 : OptFlatValue.copyFlat (lt.legalSig ef.as) (OptFlatMem.divConstFlat (lt.legalSig ef.as)
+      (OptFlatValue.canonFlat (lt.legalSig ef.as)
+        (OptFlatValue.foldFlat (lt.legalSig ef.as) t0))) = t1)
+    (h2a : OptFlatMem.memLoadFlat (lt.legalSig ef.as) t1 = t2a)
+    (h2b : OptFlatValue.gvnFlat (lt.legalSig ef.as) t2a = t2b)
+    (h2 : OptFlatValue.foldFlat (lt.legalSig ef.as)
+      (OptFlatMem.assumeBitsFlat (lt.legalSig ef.as) t2b) = t2)
+    (h3a : OptFlatValue.foldFlat (lt.legalSig ef.as) (assumeElimFlat
+      (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
+        (simplifyGroupFastFlat (lt.legalSig ef.as)
+          (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
+    (h3b : addrRangeOptFlatWith lt.foldAddrDisp (lt.legalSig ef.as) t3a = t3b)
+    (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
+    (h4a : OptFlatCfg.dcePFlat (lt.legalSig ef.as) (licmFlat (lt.legalSig ef.as) t3) = t4a)
+    (h4 : loopRotateFlat (lt.legalSig ef.as) t4a = t4)
+    (h5a : OptFlatPathCond.pathCondOptFlatWith (some (p1, p2)) (lt.legalSig ef.as) t4 = t5a)
+    (h5b : condThreadPassFlat (lt.legalSig ef.as) t5a = t5b)
+    (h5c : tailDupFlat (lt.legalSig ef.as) (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) TailDup.defaultConfig = t5c)
+    (hg : (tflatLoops t5c > 0 || tflatSize t5c ≥ 32) = true)
+    (hp : (tflatLoops t5c > 0 && tflatSize t5c ≥ 400) = true)
+    (h5d : OptFlatValue.foldFlat (lt.legalSig ef.as) (OptFlatLoop.licmPureFlat (lt.legalSig ef.as)
+      (OptFlatMem.memLoadFlat (lt.legalSig ef.as)
+        (OptFlatValue.gvnFlat (lt.legalSig ef.as) t5c))) = t5d)
+    (h5e : OptFlatPathCond.pathCondOptFlatWith (some (p3, p4)) (lt.legalSig ef.as) t5d = t5e)
+    (h5 : mergeRetsFlat (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5e)) = t5) :
+    midStageFlatWith lt crossData ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
+  dsimp only [midStageFlatWith]
+  cases hcdEmpty : crossData.isEmpty
+  · simp only [Bool.false_eq_true, ↓reduceIte, hdec, condThreadLateOptFlatWith]
+    dsimp only [TailDup.defaultConfig] at h5c
+    rw [h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b, h5c]
+    dsimp only [lateTailCleanFlatWith]
+    simp only [hg, hp, ↓reduceIte, h5d, h5e, h5]
+  · exfalso
+    rw [List.isEmpty_iff] at hcdEmpty
+    subst hcdEmpty
+    simp [CondThreadOpt.decodeCrossPlans] at hdec
+
+/-- Decompose `midStageFlatWith lt crossData ef` into staged per-pass equalities using decoded
+precomputed `(p1, p2, p34?)` plans (when post-`gvn` `pathCondOptFlatWith` is not triggered). -/
+theorem midStageFlatWith_eq_plans {lt : LegalTarget} {crossData : List Nat} {ef : TFlatFn}
+    {p1 p2 : CondThreadOpt.CrossPlan}
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {t0 t1 t2a t2b t2 t3a t3b t3 t4a t4 t5a t5b t5 : TFlat (lt.legalSig ef.rs)}
+    (hdec : CondThreadOpt.decodeCrossPlans crossData = some (p1, p2, p34?))
+    (h0 : legalFlat lt (as := ef.as) ef.body = t0)
+    (h1 : OptFlatValue.copyFlat (lt.legalSig ef.as) (OptFlatMem.divConstFlat (lt.legalSig ef.as)
+      (OptFlatValue.canonFlat (lt.legalSig ef.as)
+        (OptFlatValue.foldFlat (lt.legalSig ef.as) t0))) = t1)
+    (h2a : OptFlatMem.memLoadFlat (lt.legalSig ef.as) t1 = t2a)
+    (h2b : OptFlatValue.gvnFlat (lt.legalSig ef.as) t2a = t2b)
+    (h2 : OptFlatValue.foldFlat (lt.legalSig ef.as)
+      (OptFlatMem.assumeBitsFlat (lt.legalSig ef.as) t2b) = t2)
+    (h3a : OptFlatValue.foldFlat (lt.legalSig ef.as) (assumeElimFlat
+      (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
+        (simplifyGroupFastFlat (lt.legalSig ef.as)
+          (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
+    (h3b : addrRangeOptFlatWith lt.foldAddrDisp (lt.legalSig ef.as) t3a = t3b)
+    (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
+    (h4a : OptFlatCfg.dcePFlat (lt.legalSig ef.as) (licmFlat (lt.legalSig ef.as) t3) = t4a)
+    (h4 : loopRotateFlat (lt.legalSig ef.as) t4a = t4)
+    (h5a : OptFlatPathCond.pathCondOptFlatWith (some (p1, p2)) (lt.legalSig ef.as) t4 = t5a)
+    (h5b : condThreadPassFlat (lt.legalSig ef.as) t5a = t5b)
+    (h5 : mergeRetsFlat (lateTailCleanFlatWith p34? (lt.legalSig ef.as)
+      (tailDupFlat (lt.legalSig ef.as) (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
+        (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) TailDup.defaultConfig)) = t5) :
+    midStageFlatWith lt crossData ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
+  dsimp only [midStageFlatWith]
+  cases hcdEmpty : crossData.isEmpty
+  · simp only [Bool.false_eq_true, ↓reduceIte, hdec, condThreadLateOptFlatWith]
+    dsimp only [TailDup.defaultConfig] at h5
+    rw [h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b, h5]
+  · exfalso
+    rw [List.isEmpty_iff] at hcdEmpty
+    subst hcdEmpty
+    simp [CondThreadOpt.decodeCrossPlans] at hdec
+
 /-- Assemble a singleton `compileModuleFlat` certificate from staged per-stage equalities. -/
 theorem compileModuleFlat_single
     {I : Isa} {lt : LegalTarget} {raBytes : Nat}
@@ -456,7 +553,7 @@ theorem compileModuleFlat_single
     (hwf : f.wfCheck = true)
     (hef : earlyOptFlat f = ef)
     (hsupp : ef.supportsSource lt = true)
-    (hmf : midStageFlat lt ef = mf)
+    (hmf : midStageFlatWith lt h.crossData ef = mf)
     (hext : TFlat.ext mf.body = ext)
     (hlow : lowerFlatFnPost I h ext mf = .ok code)
     (hbnd : checkAndBoundExt I raBytes exits nX extCallees h ext = some b) :
@@ -483,7 +580,7 @@ theorem compileModuleFlat_cons
     (hwf : f.wfCheck = true)
     (hef : earlyOptFlat f = ef)
     (hsupp : ef.supportsSource lt = true)
-    (hmf : midStageFlat lt ef = mf)
+    (hmf : midStageFlatWith lt h.crossData ef = mf)
     (hext : TFlat.ext mf.body = ext)
     (hlow : lowerFlatFnPost I h ext mf = .ok c)
     (hbnd : checkAndBoundExt I raBytes exits nX extCallees h ext = some b)

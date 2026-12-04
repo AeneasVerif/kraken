@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS06
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS05
 
 set_option autoImplicit false
 
@@ -40,7 +42,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   [(("kissat_backtrack", [i64, i64], []), 216),
    (("kissat_search_propagate", [i64], [i64]), 1000)]
 
-@[expose] def hint_kissat_compact_mark_live : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_compact_mark_live : x64Isa.Hints :=
+  let h := _decH #[
   "bF27031819161A1B11000460350C70350C70350C70350C110C040260350C11020041013707070D0D1E323C",
   "1001020C0F0201020001021501022501022001020C50010211020G021A001G020C0C0F3F010D070B01026E",
   "0E0102100102301B02301201010107071715040F0G043B3101020B022H050B02015D0E0G070B0230000411",
@@ -62,6 +65,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WaWfWW00XWWWWyWmWaWW+WXWWdmWeWXyWYWWkWWWWWiWWWWycWWXWaWYWWpaWceWWWWWWmWWWWWWWWWXWWaumW",
   "WaWWYWeWWaWWYWWXWWWWW00+y/b/ytvl/m/t/ll/z/xx//l++//x/tt/s/lp//odvl/dj/yz+k/kudy//vxyy/",
   "o/+hytvlavZo/x///+yz+/+Zxz/z+/+/l/lt/b//V00046045678"]
+  { h with crossData := CrossOracleS05.cd_x64_kissat_compact_mark_live }
 @[expose] def ext_kissat_compact_mark_live : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_compact_assign_map : x64Isa.Hints := _decH #[
@@ -76,7 +80,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWY10qWaWYWYWWWgWnWW00ly//mll/p/Zb+dol/xT000040456"]
 @[expose] def ext_kissat_compact_record_extend : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_compact_binaries : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_compact_binaries : x64Isa.Hints :=
+  let h := _decH #[
   "c73113161C13105D0D37070501302517025F1001020G01020G0201020E3E0001022501020E0F0E2E0E0F0G",
   "0102220104A10804023102050101171B020B021G1004131E000E000E071818070718081807071808180E0E",
   "13031307031E000E000E071818070718081807071808180E0E130313010304021E13000102030001020307",
@@ -93,9 +98,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "aWWamfWYeeYeXXXWmWXW00ivoWYcivfpcgivopcimeWZijnsbWWWWWecuxZigWWWxZijneWWWWWWeXWXWaWWWm",
   "mWWmWWWcWWWWWmWWaXnWW00Zp///xp/////////////+jv//////yno/ul//////nl//////+b/b/dp//klyd/",
   "//yxp//o/b/vZbvlzzz+//z/V00066045678"]
+  { h with crossData := CrossOracleS05.cd_kissat_compact_binaries }
 @[expose] def ext_kissat_compact_binaries : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_compact_arena : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_compact_arena : x64Isa.Hints :=
+  let h := _decH #[
   "bE311F13061G70570209090838010E030101026C0C0102100102301C023012010101030313100208070203",
   "032331010203022H0503020737050C3701070C03021505052375030809000D0A080B0C0B02393C08080E0E",
   "09030304030100120701020707010227012707310707000700230301043503030003050300230729030304",
@@ -121,6 +128,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWnWWWYaWWaepYWWWWWWeWWYaWWWemXYaumWWWWWYWciYWWiumWWWycWWWWkfmWXWaWYWWpaWceWWW00Xv/kl/",
   "////+///l/+//vtx+/dl/+f///x++/k////c/lxy//ol//+/ttxt///lZt//mlp/z/vZyt/vr/yz+k/kudy//v",
   "x//V000D6045678"]
+  { h with crossData := CrossOracleS05.cd_x64_kissat_compact_arena }
 @[expose] def ext_kissat_compact_arena : List (SigEntry × Nat) :=
   [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232)]
 
@@ -145,7 +153,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "010XnzmdiZs00XWW00mYWWWWmW40mimZaXo00+lx/u/+l/J00003045"]
 @[expose] def ext_kissat_compact_queue_sift : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_compact_queue : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_compact_queue : x64Isa.Hints :=
+  let h := _decH #[
   "ZQ2518161C1104003307270727072703070402330302040D001D070B0400533G0F02273A020F030G574427",
   "0B0400000300172F0203005D370B022F3A020B0D075A442E0G0403000300040037353F2F042F2F0F27350F",
   "2F042F2F0F27350F2F042F2F0F27350F2F042F230307040237353F2F042F23030203034101P00000001659",
@@ -161,6 +170,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWYWWoWXYWYWWWWWWW00aWXWWmWgWWeXWWWaWmWWYWeWWXWWmWgaaeXWWWWeWYaWaafWaWWWXWWfWenWXeWWWW",
   "bW10ZWWWaWcYeXWXWWamWmWYeWeWXaWaWcYeWWWWeceXoWvWWaWWWXWvWceZaWWWWXWaaaaaWW00X//////m/y",
   "/+//X//dz///p+///v/l//y/+//Zppdz/yl/d/vt/tti/t/n/y//i/ky/yd////n/T00026045678"]
+  { h with crossData := CrossOracleS06.cd_kissat_compact_queue }
 @[expose] def ext_kissat_compact_queue : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_compact_heap_sift : x64Isa.Hints := _decH #[

@@ -1935,20 +1935,17 @@ private theorem lookupAddr_filter_of_addr (cm : CodeMap) (p : BitVec 64 → Bool
       · subst heq; simp [hp, CodeMap.lookupAddr]
       · cases hpe : p e.addr <;> simp [beq_false_of_ne heq, CodeMap.lookupAddr, ih]
 
-private theorem checkAndLiftWitness_hybrid_soundG (useRo : Bool) (cm : CodeMap) (wit : CfgWitness)
-    (Ψ_cold : CodeSpec) (H : HaltPost) (X : XPost) (lt : LegalTarget)
+theorem checkAndLiftWitness_hybrid_src_soundG (useRo : Bool) (cm : CodeMap) (wit : CfgWitness)
+    (Ψ_cold : CodeSpec) (H : HaltPost) (X : XPost)
     {fns : List Fn} {wRes : CodeMap}
     (hLift : checkAndLiftWitness cm wit = .ok (fns, wRes))
     (hH : ∀ c m', H c m' → X haltSym [i64] (c, ()) m')
     (hMode : useRo = true ∨ wit.hasMemTableRo = false)
-    (hSupp : ∀ rw ∈ wit.regions, ((liftRegion cm rw).earlyOpt).body.supportsSource lt = true)
     (hRes : SpecsClosed wRes cm.symEnv Ψ_cold H)
     (hEntry : ∀ rw ∈ wit.regions, ∀ r₀ m₀,
       (RoPred useRo wit rw.entryPc m₀ →
-        Func.spec (legalEnv lt (witEnv cm wit)) ((liftRegion cm rw).mid lt).body
-          (encodeTup lt regSig r₀.toRegsV.toTup) m₀
-          (legalPost lt (regionRetPost rw.abi (PsiHybG useRo cm wit Ψ_cold H) r₀.rp))
-          (legalXPost lt X)) →
+        Func.spec (witEnv cm wit) (liftRegion cm rw).body r₀.toRegsV.toTup m₀
+          (regionRetPost rw.abi (PsiHybG useRo cm wit Ψ_cold H) r₀.rp) X) →
       Ψ_cold rw.entryPc ⟨r₀, m₀⟩)
     (hDrop : ∀ rw ∈ wit.regions, rw.retainFallbacks = false →
       ∀ pc ∈ rw.allPcs, pc ≠ rw.entryPc → ∀ st,
@@ -1994,8 +1991,8 @@ private theorem checkAndLiftWitness_hybrid_soundG (useRo : Bool) (cm : CodeMap) 
         by_cases hEqEnt : pc = rw.entryPc
         · subst hEqEnt
           exact hEntry rw hRwMem st.regs st.mem (fun hRo =>
-            psiRegG_to_mid_spec useRo cm wit Ψ_cold H X lt hH hChk hMode hRwMem
-              (hSupp rw hRwMem) st.regs st.mem hRo (hRegPc hRo))
+            psiRegG_to_func_spec useRo cm wit Ψ_cold H X hH hChk hMode hRwMem st.regs st.mem hRo
+              (hRegPc hRo))
         · by_cases hRet : rw.retainFallbacks = true
           · exact hResAt (fun hInEnt => by
               rw [List.mem_map] at hInEnt
@@ -2033,6 +2030,96 @@ private theorem checkAndLiftWitness_hybrid_soundG (useRo : Bool) (cm : CodeMap) 
     · exact hHyb.2
     · exact hHyb
   · cases hLift
+
+/-- Source-level hybrid soundness theorem (`useRo = false`). -/
+theorem checkAndLiftWitness_hybrid_src_sound (cm : CodeMap) (wit : CfgWitness)
+    (Ψ_cold : CodeSpec) (H : HaltPost) (X : XPost)
+    {fns : List Fn} {wRes : CodeMap}
+    (hLift : checkAndLiftWitness cm wit = .ok (fns, wRes))
+    (hH : ∀ c m', H c m' → X haltSym [i64] (c, ()) m')
+    (hRes : SpecsClosed wRes cm.symEnv Ψ_cold H)
+    (hEntry : ∀ rw ∈ wit.regions, ∀ r₀ m₀,
+      Func.spec (witEnv cm wit) (liftRegion cm rw).body r₀.toRegsV.toTup m₀
+        (regionRetPost rw.abi (PsiHyb cm wit Ψ_cold H) r₀.rp) X →
+      Ψ_cold rw.entryPc ⟨r₀, m₀⟩)
+    (hDrop : ∀ rw ∈ wit.regions, rw.retainFallbacks = false →
+      ∀ pc ∈ rw.allPcs, pc ≠ rw.entryPc → ∀ st,
+        PsiReg cm wit Ψ_cold H pc st → Ψ_cold pc st)
+    (hNoRo : wit.hasMemTableRo = false := by decide) :
+    SpecsClosed cm cm.symEnv (PsiHyb cm wit Ψ_cold H) H ∧
+      ∀ pc₀ st₀, cm.wp H pc₀ st₀ → Ψ_cold pc₀ st₀ := by
+  have hMain := checkAndLiftWitness_hybrid_src_soundG false cm wit Ψ_cold H X hLift hH
+    (Or.inr hNoRo) hRes
+    (fun rw hRwMem r₀ m₀ hSp => by
+      have hSp' := hSp (roPred_of_noRo false wit rw.entryPc m₀ (Or.inl rfl))
+      rw [psiHybG_false_eq] at hSp'
+      exact hEntry rw hRwMem r₀ m₀ hSp')
+    (fun rw hRwMem hRet pc hpc hne st hReg =>
+      hDrop rw hRwMem hRet pc hpc hne st (hReg (roPred_of_noRo false wit pc st.mem (Or.inl rfl))))
+  rw [psiHybG_false_eq] at hMain
+  exact hMain
+
+/-- Source-level RO-table hybrid soundness theorem (`useRo = true`). -/
+theorem checkAndLiftWitness_ro_hybrid_src_sound (cm : CodeMap) (wit : CfgWitness)
+    (Ψ_cold : CodeSpec) (H : HaltPost) (X : XPost)
+    {fns : List Fn} {wRes : CodeMap}
+    (hLift : checkAndLiftWitness cm wit = .ok (fns, wRes))
+    (hH : ∀ c m', H c m' → X haltSym [i64] (c, ()) m')
+    (hRes : SpecsClosed wRes cm.symEnv Ψ_cold H)
+    (hEntry : ∀ rw ∈ wit.regions, ∀ r₀ m₀,
+      (RoPred true wit rw.entryPc m₀ →
+        Func.spec (witEnv cm wit) (liftRegion cm rw).body r₀.toRegsV.toTup m₀
+          (regionRetPost rw.abi (PsiHybG true cm wit Ψ_cold H) r₀.rp) X) →
+      Ψ_cold rw.entryPc ⟨r₀, m₀⟩)
+    (hDrop : ∀ rw ∈ wit.regions, rw.retainFallbacks = false →
+      ∀ pc ∈ rw.allPcs, pc ≠ rw.entryPc → ∀ st,
+        (RoPred true wit pc st.mem → PsiRegG true cm wit Ψ_cold H pc st) →
+        Ψ_cold pc st) :
+    SpecsClosed cm cm.symEnv (PsiHybG true cm wit Ψ_cold H) H ∧
+      ∀ pc₀ st₀, cm.wp H pc₀ st₀ → Ψ_cold pc₀ st₀ :=
+  checkAndLiftWitness_hybrid_src_soundG true cm wit Ψ_cold H X hLift hH (Or.inl rfl)
+    hRes hEntry hDrop
+
+private theorem checkAndLiftWitness_hybrid_soundG (useRo : Bool) (cm : CodeMap) (wit : CfgWitness)
+    (Ψ_cold : CodeSpec) (H : HaltPost) (X : XPost) (lt : LegalTarget)
+    {fns : List Fn} {wRes : CodeMap}
+    (hLift : checkAndLiftWitness cm wit = .ok (fns, wRes))
+    (hH : ∀ c m', H c m' → X haltSym [i64] (c, ()) m')
+    (hMode : useRo = true ∨ wit.hasMemTableRo = false)
+    (hSupp : ∀ rw ∈ wit.regions, ((liftRegion cm rw).earlyOpt).body.supportsSource lt = true)
+    (hRes : SpecsClosed wRes cm.symEnv Ψ_cold H)
+    (hEntry : ∀ rw ∈ wit.regions, ∀ r₀ m₀,
+      (RoPred useRo wit rw.entryPc m₀ →
+        Func.spec (legalEnv lt (witEnv cm wit)) ((liftRegion cm rw).mid lt).body
+          (encodeTup lt regSig r₀.toRegsV.toTup) m₀
+          (legalPost lt (regionRetPost rw.abi (PsiHybG useRo cm wit Ψ_cold H) r₀.rp))
+          (legalXPost lt X)) →
+      Ψ_cold rw.entryPc ⟨r₀, m₀⟩)
+    (hDrop : ∀ rw ∈ wit.regions, rw.retainFallbacks = false →
+      ∀ pc ∈ rw.allPcs, pc ≠ rw.entryPc → ∀ st,
+        (RoPred useRo wit pc st.mem → PsiRegG useRo cm wit Ψ_cold H pc st) →
+        Ψ_cold pc st) :
+    SpecsClosed cm cm.symEnv (PsiHybG useRo cm wit Ψ_cold H) H ∧
+      ∀ pc₀ st₀, cm.wp H pc₀ st₀ → Ψ_cold pc₀ st₀ := by
+  refine checkAndLiftWitness_hybrid_src_soundG useRo cm wit Ψ_cold H X hLift hH hMode hRes
+    (fun rw hRwMem r₀ m₀ hSrcImp =>
+      hEntry rw hRwMem r₀ m₀ (fun hRo => by
+        let s : SSpec := {
+          Γ := witEnv cm wit
+          C := fun as rs xs m' Q' X' =>
+            ∃ (h₁ : as = regSig) (h₂ : rs = rw.abi.retSig),
+              Func.spec (witEnv cm wit) (liftRegion cm rw).body
+                (cast (congrArg (Tup Val) h₁) xs) m' (cast (congrArg Post h₂) Q') X'
+        }
+        have hSat : ssa.Sat (liftRegion cm rw) s := fun xs m' Q' X' ⟨h₁, h₂, hSp⟩ => by
+          cases h₁; cases h₂; exact hSp
+        exact midEnd_sound lt (liftRegion cm rw) ((liftRegion cm rw).mid lt) s
+          (liftRegion_wf cm rw) (by simp [hSupp rw hRwMem]) hSat
+          (encodeTup lt regSig r₀.toRegsV.toTup) m₀ _ _
+          ⟨rfl, rfl, r₀.toRegsV.toTup,
+            regionRetPost rw.abi (PsiHybG useRo cm wit Ψ_cold H) r₀.rp, X,
+            ⟨rfl, rfl, hSrcImp hRo⟩, rfl, rfl, rfl⟩))
+    hDrop
 
 /-- Hybrid soundness theorem (`Ψ_hyb = Ψ_reg ∧ Ψ_cold`): if `W_res` blocks satisfy `Ψ_cold`,
 lifted `(fn.mid lt)` specs satisfy `Ψ_cold` at region entries, and any dropped non-entry PCs

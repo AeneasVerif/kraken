@@ -3,6 +3,9 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS27
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS26
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS25
 
 set_option autoImplicit false
 
@@ -58,7 +61,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_kissat_forward_flush_large : List (SigEntry × Nat) :=
   [(("kissat_defrag_vectors_impl", [i64], []), 152)]
 
-@[expose] def hint_kissat_forward_dense_roundtrip : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_forward_dense_roundtrip : x64Isa.Hints :=
+  let h := _decH #[
   "cU2H0H092929181714101B14046F0F32020613020C0A4305160A04040A03030A0A290A0L0A2L0A0A0A0A6E",
   "0A2A3305160A04040A03030A0A1A2C0A1642010A49140A491C0D0A0A05040456030C3E053C030A0D0A6E05",
   "0A1C0A03055E0A0D0A35030A0D0A00031E0E1B06120A44060E0E120A400A0A0DS4020D0A740A26473H0505",
@@ -86,6 +90,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWcWWiWWeWWWiXqWWXmWiXWWWWWWWeXWWimWWWWWWWWaWmWWumWWWW00///p+l/cy/b/lpp/yp//+llxxpxt//",
   "/+j+/tv//a///z/lltl//x/v//m///////++p/lv++//wZ/zh+ld/qd//l+jdlvx+/z/+k/eyb/xt/zwzlrzlq",
   "kY/z/l////tlF0008627890A"]
+  { h with crossData := CrossOracleS26.cd_kissat_forward_dense_roundtrip }
 @[expose] def ext_kissat_forward_dense_roundtrip : List (SigEntry × Nat) :=
   [(("kissat_forward_flush_large", [i64], []), 200),
    (("kissat_flush_binary_watches_impl", [i64], []), 264),
@@ -108,7 +113,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   [(("kissat_forward_flush_large", [i64], []), 200),
    (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232)]
 
-@[expose] def hint_kissat_forward_scan_literal : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_forward_scan_literal : x64Isa.Hints :=
+  let h := _decH #[
   "a36417121E1E4404330309000A460401042A460F0404010D1D040401032A650F160D2H0F010H1804160916",
   "310A06203C39000A2P09000A0C3609000A04000001000C0D1534390454443904544439045444390455040D",
   "1A0A15343904550A0A7B090A090A5B0A5B0A0A2B0A053605060A360A460A680B050A1A040DA5080D0A350A",
@@ -131,9 +137,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WYWWWYWWmWafWaqYeWYmfeWYmXWaeWYWWoWWW00eeXWaWWWmmWYmWWYWWmWmWZaWceWWZaWWiXdWWeZWfyZWfy",
   "ZWfyZWfuXWWWaWWWWdWZWWmeWmWmXWmeaWcbW00///+lyd///yxp/ztw/qt+/+z//x//hr//q//l/zkl/x///x",
   "///x///x/+//pj/odvl/w/jl/w/z/talxZ+x///V000C627890A"]
+  { h with crossData := CrossOracleS27.cd_x64_kissat_forward_scan_literal }
 @[expose] def ext_kissat_forward_scan_literal : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_forward_check_clause : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_forward_check_clause : x64Isa.Hints :=
+  let h := _decH #[
   "cT341B1H121F04110430160AB6053P0U050D22343P09030U05020A041404000402060D1435390555453905",
   "554539055545390554050D1A14353905540A190E55063234630A0E05020A36290732160902290604021906",
   "05070A260D143222422242224224020D1A1432240A041404000432060D1435390555453905554539055545",
@@ -164,6 +172,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "dmiXdmiXdmiXdWWmWWWpmWaWpWXoW00l//xt/zx////tl/xt///+d///lv//X//////+mZp/o/z//++y//l/xp",
   "/+///+///+///+//o///y//zv///////yz+eyls/zx+f///l/kl/t/zv//l///l///l///l/vl/+gt/+n/l/w/",
   "//V0008627890A"]
+  { h with crossData := CrossOracleS25.cd_kissat_forward_check_clause }
 @[expose] def ext_kissat_forward_check_clause : List (SigEntry × Nat) :=
   [(("kissat_forward_scan_literal", [i64, i32, i32, i32, .bool], [i32]), 152),
    (("kissat_unwatch_large", [i64, i32, i32], []), 24),
@@ -183,7 +192,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_kissat_forward_connect_subsumer : List (SigEntry × Nat) :=
   [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 232)]
 
-@[expose] def hint_kissat_forward_collect_and_sort : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_forward_collect_and_sort : x64Isa.Hints :=
+  let h := _decH #[
   "aB231C1418140422063E0E0H3107000B040A6505040A16040A361B0A361A02020202021019020A0D020A16",
   "0H35323P09050A0256020B050A0H02020102020A1A020A0D020A0A020A24020A1D2D12A50C0D0A350A0C0C",
   "0D3E5E0A8E5E0A8E5E0A8E5E0A550E0D0A3E5E0A050A550A4E05010A354B0A010A3E0E0A010A2E0E010A0D",
@@ -201,9 +211,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "afWWmWWmW00micZWWWfWWuWkeWaWZWXuWXWiZmucXuiZWycXmkWXWaWmWWYWWWYWWWWWaWXXmWYkWWWWWWmYWX",
   "WWfoWceWW00ld/m/////xmZul+h//d/p/vl//X/+////l///t///x//tv/m////zzx/sztjx//a/+e//++xs/+",
   "k/dltiZ+l/+//V0003627890A"]
+  { h with crossData := CrossOracleS27.cd_x64_kissat_forward_collect_and_sort }
 @[expose] def ext_kissat_forward_collect_and_sort : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_forward_subsume_during_elimination : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_forward_subsume_during_elimination : x64Isa.Hints :=
+  let h := _decH #[
   "c0292F144A19280B120D04192419171H4919481406040200001919590F0A06191929191518060DK2030D0A",
   "520A1404000A44041E29030A3F06030A2C3202020A0C0A030A24190C0A030A040C0A030A24063B0B003F07",
   "0E07020A6303020A16020A36130A361A04040404041216040A04190D040A333B040F040A2C190E0C16030C",
@@ -223,6 +235,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "YeaWnWWWYaWXWWWWaeW10eXWuicYWWWWWWaWWWWWWWWWeWWdWWWWXWWWWmXpWWWWWYWeWaWXceWvWWWWWWeWWd",
   "WWuWaeWWXWaZXmueWWWWWWWWiWaWXWWWWWWWXWWW00Zx+l/X/////o/xvx/+z/+kz+vxt/it/ztlk/xltlx//x",
   "h+x/vxyz+zmlv//x+f/at/at/yt+h/+/v/yd////+h+z+zxdt+z+//xt/z+k//tl/T0002627890A"]
+  { h with crossData := CrossOracleS26.cd_x64_kissat_forward_subsume_during_elimination }
 @[expose] def ext_kissat_forward_subsume_during_elimination : List (SigEntry × Nat) :=
   [(("kissat_remove_duplicated_binaries", [i64], [.bool]), 392),
    (("kissat_dense_propagate_unit", [i64, i32], [.bool]), 360),

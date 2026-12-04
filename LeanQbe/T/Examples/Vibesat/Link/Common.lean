@@ -937,9 +937,9 @@ public theorem vibesatClosedHost_labelsUnique {T : Target} (L : TargetLayout T)
     intro f hf
     exact List.all_eq_true.mp hHostParts.2.1 f.name (by
       rw [← hostCert.fns_eq]; exact List.mem_map_of_mem hf)
-  have ⟨hmemG, huniqG⟩ := compile_code_labels hcl lt guestCert.compiled.compile_eq
+  have ⟨hmemG, huniqG⟩ := compileWith_code_labels hcl lt guestCert.compiled.compile_eq
     (guestCert.fns_eq ▸ hndG) (guestCert.fns_eq ▸ hokG)
-  have ⟨hmemH, huniqH⟩ := compile_code_labels hcl lt hostCert.compiled.compile_eq
+  have ⟨hmemH, huniqH⟩ := compileWith_code_labels hcl lt hostCert.compiled.compile_eq
     (hostCert.fns_eq ▸ hndH) (hostCert.fns_eq ▸ hokH)
   have hmemG' : ∀ (i : Nat) (l : Sym), guestCert.code[i]? = some (T.frame.label l) →
       ∃ f ∈ topoMod.fns, l = f.name ∨ ∃ a, l = Rega.lname f.name a := by

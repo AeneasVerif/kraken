@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS32
 
 set_option autoImplicit false
 
@@ -34,7 +35,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "9500112331405160728200000002390C2G30340000ZvsoaYz30XWW00mqW80YWWWW00Z///++t/F00000"]
 @[expose] def ext_kissat_minimize_mark : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_sort_deduced_clause : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_sort_deduced_clause : x64Isa.Hints :=
+  let h := _decH #[
   "c2291A0707161807131212022B50100020070B070C02072C0D0C0E020501020100000401A20B010732070A",
   "0A02013C0C0C2C8C0C0C2C8C0C0C2C8C0C0C2C5B0C01073C0C0C2C5B07044D0B0D0B0A07013E0E0B2B3A0A",
   "0C0C5E0E0B2B3A0A0C0C5E0E0B2B3A0A0C0C5E0E0B2B3A0A0C0C200B01173E0E0B2B3A0A0C0C2007170017",
@@ -56,6 +58,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WYmWXeWWWeqooWWWWWYevfWYanopanopanopanooWXXWWZbaWmiquiquiquiqmiWmYWWWeWnWaWWgWbWWW00Zy",
   "/t/z/l/x//p/ul////yxn/zu/+zsWd///ombzy////xp////////////////td/xp///m////////////z/d+Z",
   "///+hxqlvZ////neV00056456708"]
+  { h with crossData := CrossOracleS32.cd_kissat_sort_deduced_clause }
 @[expose] def ext_kissat_sort_deduced_clause : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_minimize_literal : x64Isa.Hints := _decH #[

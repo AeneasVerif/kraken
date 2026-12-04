@@ -506,6 +506,89 @@ theorem Func.lateCondThread_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) 
   have htd_sp := tailDup_wp hdp_wf {} hdp_sp
   exact Func.mergeRets_spec (Func.lateTailClean_wf _) (Func.lateTailClean_spec htd_wf htd_sp)
 
+/-- `Func.lateTailCleanWith` preserves well-formedness. -/
+theorem Func.lateTailCleanWith_wf
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) :
+    (Func.lateTailCleanWith p34? f).Wf := by
+  unfold Func.lateTailCleanWith
+  cases p34? with
+  | none => exact Func.lateTailClean_wf f
+  | some p34 =>
+    dsimp only
+    split
+    · exact Func.renorm_wf _
+    · exact Func.wf_of_denote (reifyFunc f) rfl
+
+/-- `Func.lateTailCleanWith` refines function contracts. -/
+theorem Func.lateTailCleanWith_spec
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateTailCleanWith p34? f) xs m Q X := by
+  unfold Func.lateTailCleanWith
+  cases p34? with
+  | none => exact Func.lateTailClean_spec hf h
+  | some p34 =>
+    dsimp only
+    have hdenWf : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote (reifyFunc f) rfl
+    have hdenSp : Func.spec Γ (denoteFunc (as := as) (reifyFunc f)) xs m Q X :=
+      Func.renorm_spec hf h
+    by_cases hc : (tflatLoops (reifyFunc f) > 0 || tflatSize (reifyFunc f) ≥ 32) = true
+    · simp only [hc, ↓reduceIte]
+      have h1 := Func.gvn_wf hdenWf
+      have hs1 := Func.gvn_spec hdenWf hdenSp
+      have h2 := Func.memLoad_wf h1
+      have hs2 := Func.memLoad_spec h1 hs1
+      have h3 := Func.licmPure_wf h2
+      have hs3 := Func.licmPure_spec h2 hs2
+      have h4 := Func.fold_wf h3
+      have hs4 := Func.fold_spec h3 hs3
+      by_cases hp : (tflatLoops (reifyFunc f) > 0 && tflatSize (reifyFunc f) ≥ 400) = true
+      · simp only [hp, ↓reduceIte]
+        have h5 := Func.pathCondOptWith_wf (some p34) h4
+        have hs5 := Func.pathCondOptWith_spec (some p34) h4 hs4
+        have h6 := Func.fold_wf h5
+        have hs6 := Func.fold_spec h5 hs5
+        have h7 := Func.dceP_wf h6
+        have hs7 := Func.dceP_spec h6 hs6
+        exact Func.renorm_spec h7 hs7
+      · simp only [hp, Bool.false_eq_true, ↓reduceIte]
+        have h7 := Func.dceP_wf h4
+        have hs7 := Func.dceP_spec h4 hs4
+        exact Func.renorm_spec h7 hs7
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+      exact hdenSp
+
+/-- `Func.lateCondThreadWith` preserves well-formedness. -/
+theorem Func.lateCondThreadWith_wf
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (Func.lateCondThreadWith p12? p34? f).Wf := by
+  unfold Func.lateCondThreadWith
+  cases p12? <;> cases p34?
+  · exact Func.lateCondThread_wf hf
+  all_goals exact Func.mergeRets_wf (Func.lateTailCleanWith_wf _ _)
+
+/-- `Func.lateCondThreadWith` refines function contracts. -/
+theorem Func.lateCondThreadWith_spec
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (Func.lateCondThreadWith p12? p34? f) xs m Q X := by
+  unfold Func.lateCondThreadWith
+  cases p12? <;> cases p34?
+  · exact Func.lateCondThread_spec hf h
+  all_goals
+    exact Func.mergeRets_spec (Func.lateTailCleanWith_wf _ _)
+      (Func.lateTailCleanWith_spec _ (Func.tailDup_wf (Func.dceP_wf (Func.fold_wf
+        (Func.condThreadLateOptWith_wf _ f))) {})
+        (tailDup_wp (Func.dceP_wf (Func.fold_wf (Func.condThreadLateOptWith_wf _ f))) {}
+          (Func.dceP_spec (Func.fold_wf (Func.condThreadLateOptWith_wf _ f))
+            (Func.fold_spec (Func.condThreadLateOptWith_wf _ f)
+              (Func.condThreadLateOptWith_spec _ hf h)))))
+
 /-- Post-`Legal` mid-end (`Func.lateOpt`) preserves well-formedness. -/
 theorem Func.lateOpt_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
     (Func.lateOpt f).Wf := by

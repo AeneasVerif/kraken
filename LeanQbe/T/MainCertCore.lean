@@ -384,13 +384,13 @@ theorem compileModule_of_exits_nil (isa : Isa) (lt : LegalTarget) (raBytes : Nat
       | false => simp [hsupp] at h
       | true =>
         simp only [hsupp, ↓reduceIte] at h ⊢
-        cases hlow : Rega.lowerFn isa h0 (Fn.midFromEarly lt f.earlyOpt).ext
-            (Fn.midFromEarly lt f.earlyOpt) with
+        cases hlow : Rega.lowerFn isa h0 (Fn.midFromEarlyWith lt h0.crossData f.earlyOpt).ext
+            (Fn.midFromEarlyWith lt h0.crossData f.earlyOpt) with
         | error e => simp [hlow] at h
         | ok c =>
           simp only [hlow] at h ⊢
           cases hcb : checkAndBoundExt isa raBytes [] nX extCallees h0
-              (Fn.midFromEarly lt f.earlyOpt).ext with
+              (Fn.midFromEarlyWith lt h0.crossData f.earlyOpt).ext with
           | none => simp [hcb] at h
           | some b =>
             have hcb' := checkAndBoundExt_of_exits_nil isa raBytes nX extCallees h0 _ hcb
@@ -398,12 +398,13 @@ theorem compileModule_of_exits_nil (isa : Isa) (lt : LegalTarget) (raBytes : Nat
             simp only [hcb] at h
             simp only [hcb']
             cases hrest : compileModule isa lt raBytes
-                (((Fn.midFromEarly lt f.earlyOpt).sig, b) :: extCallees) [] nX fs hs with
+                (((Fn.midFromEarlyWith lt h0.crossData f.earlyOpt).sig, b) :: extCallees)
+                [] nX fs hs with
             | error e => simp [hrest] at h
             | ok res =>
               simp only [hrest] at h
-              have ih' := ih (((Fn.midFromEarly lt f.earlyOpt).sig, b) :: extCallees)
-                hs res.1 res.2 hrest
+              have ih' := ih (((Fn.midFromEarlyWith lt h0.crossData f.earlyOpt).sig, b) ::
+                extCallees) hs res.1 res.2 hrest
               simpa [ih'] using h
 
 theorem compileModule_mono_exits (isa : Isa) (lt : LegalTarget) (raBytes : Nat)
@@ -428,13 +429,13 @@ theorem compileModule_mono_exits (isa : Isa) (lt : LegalTarget) (raBytes : Nat)
       | false => simp [hsupp] at h
       | true =>
         simp only [hsupp, ↓reduceIte] at h ⊢
-        cases hlow : Rega.lowerFn isa h0 (Fn.midFromEarly lt f.earlyOpt).ext
-            (Fn.midFromEarly lt f.earlyOpt) with
+        cases hlow : Rega.lowerFn isa h0 (Fn.midFromEarlyWith lt h0.crossData f.earlyOpt).ext
+            (Fn.midFromEarlyWith lt h0.crossData f.earlyOpt) with
         | error e => simp [hlow] at h
         | ok c =>
           simp only [hlow] at h ⊢
           cases hcb : checkAndBoundExt isa raBytes exits nX extCallees h0
-              (Fn.midFromEarly lt f.earlyOpt).ext with
+              (Fn.midFromEarlyWith lt h0.crossData f.earlyOpt).ext with
           | none => simp [hcb] at h
           | some b =>
             have hcb' := checkAndBoundExt_mono_exits isa raBytes exits exits' nX extCallees h0 _ hcb
@@ -442,12 +443,13 @@ theorem compileModule_mono_exits (isa : Isa) (lt : LegalTarget) (raBytes : Nat)
             simp only [hcb] at h
             simp only [hcb']
             cases hrest : compileModule isa lt raBytes
-                (((Fn.midFromEarly lt f.earlyOpt).sig, b) :: extCallees) exits nX fs hs with
+                (((Fn.midFromEarlyWith lt h0.crossData f.earlyOpt).sig, b) :: extCallees)
+                exits nX fs hs with
             | error e => simp [hrest] at h
             | ok res =>
               simp only [hrest] at h
-              have ih' := ih (((Fn.midFromEarly lt f.earlyOpt).sig, b) :: extCallees)
-                hs res.1 res.2 hrest
+              have ih' := ih (((Fn.midFromEarlyWith lt h0.crossData f.earlyOpt).sig, b) ::
+                extCallees) hs res.1 res.2 hrest
               simpa [ih'] using h
 
 @[expose] def checkWeakenExitsChunk {T : Target} {lt : LegalTarget} {exits : List Sym}

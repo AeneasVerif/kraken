@@ -942,4 +942,27 @@ theorem Func.pathCondOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
       (Func.crossOptOnce_spec (Func.wf_of_denote (reifyFunc f) rfl) (Func.renorm_spec hf h))
   · exact Func.pathCondOptCore_spec hf h
 
+/-- `Func.pathCondOptWith` refines `Func.wp` / `Func.spec` for any well-formed `f`. -/
+theorem Func.pathCondOptWith_spec (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (Func.pathCondOptWith plans? f) xs m Q X := by
+  unfold Func.pathCondOptWith
+  cases plans? with
+  | none => exact Func.pathCondOpt_spec hf h
+  | some ps =>
+    dsimp only
+    split
+    · have hwf0 : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote (reifyFunc f) rfl
+      have hs0 := Func.renorm_spec hf h
+      have hwf1 := Func.crossWithPlan_wf ps.1 hwf0
+      have hs1 := Func.crossWithPlan_spec ps.1 hwf0 hs0
+      have hwf2 : (denoteFunc (as := as)
+          (reifyFunc (Func.crossWithPlan ps.1 (denoteFunc (as := as) (reifyFunc f))))).Wf :=
+        Func.wf_of_denote _ rfl
+      have hs2 := Func.renorm_spec hwf1 hs1
+      exact Func.crossWithPlan_spec ps.2 hwf2 hs2
+    · exact Func.pathCondOptCore_spec hf h
+
 end LeanQbe.T

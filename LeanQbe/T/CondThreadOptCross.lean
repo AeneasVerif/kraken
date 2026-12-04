@@ -1061,6 +1061,296 @@ def planCrossOpt (as : List Ty) {rs : List Ty} (tf : TFlat rs) : CrossPlan :=
     (initEnv (fun {t} x next => PVal.fresh t x next) as) as.length []
   refineCrossPlan as tf 12 p0
 
+/-! ### RLE `List Nat` serialization for precomputed `CrossPlan` oracles -/
+
+/-- Encode `CmpOp` into `0..9`. -/
+def encodeCmpOp : CmpOp → Nat
+  | .eq => 0 | .ne => 1 | .ult => 2 | .ule => 3 | .ugt => 4
+  | .uge => 5 | .slt => 6 | .sle => 7 | .sgt => 8 | .sge => 9
+
+/-- Decode `CmpOp` from `0..9`. -/
+def decodeCmpOp : Nat → Option CmpOp
+  | 0 => some .eq | 1 => some .ne | 2 => some .ult | 3 => some .ule | 4 => some .ugt
+  | 5 => some .uge | 6 => some .slt | 7 => some .sle | 8 => some .sgt | 9 => some .sge
+  | _ => none
+
+/-- Encode `FKey (.bits w)` as `[0, idx]` or `[1, immNat]`. -/
+def encodeFKeyBits (w : Nat) : FKey (.bits w) → List Nat
+  | .var idx => [0, idx]
+  | .imm v => [1, v.toNat]
+
+/-- Decode `FKey (.bits w)`. -/
+def decodeFKeyBits (w : Nat) : List Nat → Option (FKey (.bits w) × List Nat)
+  | 0 :: idx :: rest => some (.var idx, rest)
+  | 1 :: v :: rest => some (.imm (BitVec.ofNat w v), rest)
+  | _ => none
+
+/-- Encode `FKey .bool` as `[0, idx]` or `[1, 0/1]`. -/
+def encodeFKeyBool : FKey .bool → List Nat
+  | .var idx => [0, idx]
+  | .imm b => [1, if b then 1 else 0]
+
+/-- Decode `FKey .bool`. -/
+def decodeFKeyBool : List Nat → Option (FKey .bool × List Nat)
+  | 0 :: idx :: rest => some (.var idx, rest)
+  | 1 :: b :: rest => some (.imm (b != 0), rest)
+  | _ => none
+
+/-- Encode `SymBits w`. -/
+def encodeSymBits {w : Nat} : SymBits w → List Nat
+  | .fkey k => 0 :: encodeFKeyBits w k
+  | .ext kind m _ _ src =>
+    1 :: (match kind with | .zext => 0 | .sext => 1) :: m :: encodeFKeyBits m src
+
+/-- Decode `SymBits w`. -/
+def decodeSymBits (w : Nat) : List Nat → Option (SymBits w × List Nat)
+  | 0 :: rest => do
+    let (k, r1) ← decodeFKeyBits w rest
+    some (.fkey k, r1)
+  | 1 :: k :: m :: rest => do
+    let kind ← match k with | 0 => some .zext | 1 => some .sext | _ => none
+    if h : m ≤ w then
+      let (src, r1) ← decodeFKeyBits m rest
+      some (.ext kind m w h src, r1)
+    else none
+  | _ => none
+
+/-- Encode `BoolFact`. -/
+def encodeBoolFact : BoolFact → List Nat
+  | .varEq idx b => [0, idx, if b then 1 else 0]
+  | .cmpBool o l r => 1 :: encodeCmpOp o :: encodeFKeyBool l ++ encodeFKeyBool r
+  | .cmpBits o w l r => 2 :: encodeCmpOp o :: w :: encodeSymBits l ++ encodeSymBits r
+
+/-- Decode `BoolFact`. -/
+def decodeBoolFact : List Nat → Option (BoolFact × List Nat)
+  | 0 :: idx :: b :: rest => some (.varEq idx (b != 0), rest)
+  | 1 :: o :: rest => do
+    let op ← decodeCmpOp o
+    let (l, r1) ← decodeFKeyBool rest
+    let (r, r2) ← decodeFKeyBool r1
+    some (.cmpBool op l r, r2)
+  | 2 :: o :: w :: rest => do
+    let op ← decodeCmpOp o
+    let (l, r1) ← decodeSymBits w rest
+    let (r, r2) ← decodeSymBits w r1
+    some (.cmpBits op w l r, r2)
+  | _ => none
+
+/-- Decode `n` elements from a `List Nat` using `elem`. -/
+def decNatList {α : Type} (elem : List Nat → Option (α × List Nat)) :
+    Nat → List Nat → Option (List α × List Nat)
+  | 0, xs => some ([], xs)
+  | n + 1, xs => do
+    let (x, r1) ← elem xs
+    let (rest, r2) ← decNatList elem n r1
+    some (x :: rest, r2)
+
+/-- Encode `List BoolFact` prefixed by length. -/
+def encodeBoolFacts (fs : List BoolFact) : List Nat :=
+  fs.length :: fs.flatMap encodeBoolFact
+
+/-- Decode length-prefixed `List BoolFact`. -/
+def decodeBoolFacts : List Nat → Option (List BoolFact × List Nat)
+  | n :: rest => decNatList decodeBoolFact n rest
+  | [] => none
+
+/-- Encode `List (List BoolFact)` prefixed by length. -/
+def encodeBlkFacts (fss : List (List BoolFact)) : List Nat :=
+  fss.length :: fss.flatMap encodeBoolFacts
+
+/-- Decode length-prefixed `List (List BoolFact)`. -/
+def decodeBlkFacts : List Nat → Option (List (List BoolFact) × List Nat)
+  | n :: rest => decNatList decodeBoolFacts n rest
+  | [] => none
+
+/-- Encode `List Bool` prefixed by length. -/
+def encodeBools (bs : List Bool) : List Nat :=
+  bs.length :: bs.map fun b => if b then 1 else 0
+
+/-- Decode length-prefixed `List Bool`. -/
+def decodeBools : List Nat → Option (List Bool × List Nat)
+  | n :: rest => decNatList (fun | b :: r => some (b != 0, r) | [] => none) n rest
+  | [] => none
+
+/-- Count consecutive `.node1` wrappers. -/
+def peelNode1 (acc : Nat) : CrossPlan → Nat × CrossPlan
+  | .node1 k => peelNode1 (acc + 1) k
+  | p => (acc, p)
+
+/-- Wrap `n` `.node1` constructors around `p`. -/
+def wrapNode1 : Nat → CrossPlan → CrossPlan
+  | 0, p => p
+  | n + 1, p => wrapNode1 n (.node1 p)
+
+private theorem sizeOf_peelNode1_le (acc : Nat) :
+    (q : CrossPlan) → sizeOf (peelNode1 acc q).2 ≤ sizeOf q
+  | .node1 k =>
+    have := sizeOf_peelNode1_le (acc + 1) k
+    by dsimp [peelNode1]; exact Nat.le_trans this (by simp_wf)
+  | .leaf => by dsimp [peelNode1]; exact Nat.le_refl _
+  | .jump _ => by dsimp [peelNode1]; exact Nat.le_refl _
+  | .node2 _ _ => by dsimp [peelNode1]; exact Nat.le_refl _
+  | .group _ _ _ _ => by dsimp [peelNode1]; exact Nat.le_refl _
+
+mutual
+/-- RLE-encode `CrossPlan` into a compact `List Nat`. -/
+def encodeCrossPlan : CrossPlan → List Nat
+  | .leaf => [0]
+  | .jump false => [1]
+  | .jump true => [2]
+  | .node2 t e => 3 :: encodeCrossPlan t ++ encodeCrossPlan e
+  | .group bfs inls bs k =>
+    4 :: encodeBlkFacts bfs ++ encodeBools inls ++ encodeCrossPlanB bs ++ encodeCrossPlan k
+  | .node1 k =>
+    match h : peelNode1 1 k with
+    | (c, rest) => (c + 4) :: encodeCrossPlan rest
+termination_by p => sizeOf p
+decreasing_by
+  all_goals simp_wf
+  all_goals
+    first
+    | omega
+    | (have hle := sizeOf_peelNode1_le 1 k; rw [h] at hle; dsimp only at hle; omega)
+
+/-- RLE-encode `CrossPlanB` into a compact `List Nat`. -/
+def encodeCrossPlanB : CrossPlanB → List Nat
+  | .nil => [0]
+  | .cons b bs => 1 :: encodeCrossPlan b ++ encodeCrossPlanB bs
+termination_by bs => sizeOf bs
+end
+
+mutual
+/-- Decode RLE-encoded `CrossPlan` with fuel `fuel`. -/
+def decodeCrossPlan : Nat → List Nat → Option (CrossPlan × List Nat)
+  | 0, _ => none
+  | _, [] => none
+  | fuel + 1, t :: rest =>
+    match t with
+    | 0 => some (.leaf, rest)
+    | 1 => some (.jump false, rest)
+    | 2 => some (.jump true, rest)
+    | 3 => do
+      let (pt, r1) ← decodeCrossPlan fuel rest
+      let (pe, r2) ← decodeCrossPlan fuel r1
+      some (.node2 pt pe, r2)
+    | 4 => do
+      let (bfs, r1) ← decodeBlkFacts rest
+      let (inls, r2) ← decodeBools r1
+      let (pbs, r3) ← decodeCrossPlanB fuel r2
+      let (pk, r4) ← decodeCrossPlan fuel r3
+      some (.group bfs inls pbs pk, r4)
+    | n + 5 => do
+      let (pk, r1) ← decodeCrossPlan fuel rest
+      some (wrapNode1 (n + 1) pk, r1)
+
+/-- Decode RLE-encoded `CrossPlanB` with fuel `fuel`. -/
+def decodeCrossPlanB : Nat → List Nat → Option (CrossPlanB × List Nat)
+  | 0, _ => none
+  | _, [] => none
+  | fuel + 1, t :: rest =>
+    match t with
+    | 0 => some (.nil, rest)
+    | 1 => do
+      let (b, r1) ← decodeCrossPlan fuel rest
+      let (bs, r2) ← decodeCrossPlanB fuel r1
+      some (.cons b bs, r2)
+    | _ => none
+end
+
+/-- Encode `List Nat` into 7-bit little-endian varint bytes (`< 256`). -/
+def packVarint7 : List Nat → List Nat
+  | [] => []
+  | x :: xs =>
+    let rec pushVar (fuel v : Nat) (acc : List Nat) : List Nat :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+        if v < 128 then v :: acc
+        else (128 + v % 128) :: pushVar f (v / 128) acc
+    pushVar 16 x (packVarint7 xs)
+
+/-- Pack `< 256` bytes 7-at-a-time into 56-bit `Nat` words (`< 2^56`). -/
+def packWords7 : List Nat → List Nat
+  | [] => []
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: rest =>
+    let w := b0 + 256 * (b1 + 256 * (b2 + 256 * (b3 + 256 * (b4 + 256 * (b5 + 256 * b6)))))
+    w :: packWords7 rest
+  | b0 :: rest =>
+    [(b0 :: rest).foldr (fun b acc => acc * 256 + b) 0]
+
+/-- Compress RLE `List Nat` as `[nBytes] ++ packWords7 (packVarint7 xs)`. -/
+def packCrossBytes (xs : List Nat) : List Nat :=
+  let bytes := packVarint7 xs
+  bytes.length :: packWords7 bytes
+
+/-- Unpack `rem` bytes from 7-byte little-endian `Nat` words. -/
+def unpackWords7 : Nat → List Nat → List Nat
+  | 0, _ => []
+  | _, [] => []
+  | rem, w :: ws =>
+    if rem ≤ 7 then
+      let rec takeBytes : Nat → Nat → List Nat
+        | 0, _ => []
+        | k + 1, x => (x % 256) :: takeBytes k (x / 256)
+      takeBytes rem w
+    else
+      let b0 := w % 256; let w1 := w / 256
+      let b1 := w1 % 256; let w2 := w1 / 256
+      let b2 := w2 % 256; let w3 := w2 / 256
+      let b3 := w3 % 256; let w4 := w3 / 256
+      let b4 := w4 % 256; let w5 := w4 / 256
+      let b5 := w5 % 256; let w6 := w5 / 256
+      let b6 := w6 % 256
+      b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: unpackWords7 (rem - 7) ws
+
+/-- Decode 7-bit little-endian varint bytes back into `List Nat`. -/
+def unpackVarint7Aux (fuel shift acc : Nat) : List Nat → List Nat
+  | [] => []
+  | b :: bs =>
+    match fuel with
+    | 0 => acc :: unpackVarint7Aux 16 1 0 bs
+    | f + 1 =>
+      if b < 128 then (acc + b * shift) :: unpackVarint7Aux 16 1 0 bs
+      else unpackVarint7Aux f (shift * 128) (acc + (b - 128) * shift) bs
+
+/-- Unpack `[nBytes] ++ words` produced by `packCrossBytes`. -/
+def unpackCrossData : List Nat → List Nat
+  | [] => []
+  | nBytes :: ws => unpackVarint7Aux 16 1 0 (unpackWords7 nBytes ws)
+
+/-- Encode `(p1, p2)` and optional `(p3, p4)` into unpacked `Hints.crossData`. -/
+def encodeCrossPlans (p1 p2 : CrossPlan) (p34? : Option (CrossPlan × CrossPlan) := none) :
+    List Nat :=
+  match p34? with
+  | none => 2 :: (encodeCrossPlan p1 ++ encodeCrossPlan p2)
+  | some (p3, p4) =>
+    4 :: (encodeCrossPlan p1 ++ encodeCrossPlan p2 ++ encodeCrossPlan p3 ++ encodeCrossPlan p4)
+
+/-- Decode raw unpacked `[2 | 4, ...]` stream into `(p1, p2, p34?)`. -/
+def decodeCrossPlansRaw :
+    List Nat → Option (CrossPlan × CrossPlan × Option (CrossPlan × CrossPlan))
+  | 2 :: rest =>
+    let fuel := rest.length
+    do
+      let (p1, r1) ← decodeCrossPlan fuel rest
+      let (p2, r2) ← decodeCrossPlan fuel r1
+      if r2.isEmpty then some (p1, p2, none) else none
+  | 4 :: rest =>
+    let fuel := rest.length
+    do
+      let (p1, r1) ← decodeCrossPlan fuel rest
+      let (p2, r2) ← decodeCrossPlan fuel r1
+      let (p3, r3) ← decodeCrossPlan fuel r2
+      let (p4, r4) ← decodeCrossPlan fuel r3
+      if r4.isEmpty then some (p1, p2, some (p3, p4)) else none
+  | _ => none
+
+/-- Decode `Hints.crossData` (raw `2`/`4` or packed `6` tag) into `(p1, p2, p34?)`. -/
+def decodeCrossPlans : List Nat → Option (CrossPlan × CrossPlan × Option (CrossPlan × CrossPlan))
+  | [] => none
+  | 6 :: rest => decodeCrossPlansRaw (unpackCrossData rest)
+  | xs => decodeCrossPlansRaw xs
+
 end CondThreadOpt
 
 open CondThreadOpt in
@@ -1092,5 +1382,22 @@ def Func.pathCondOpt {as rs : List Ty} (f : Func as rs) : Func as rs :=
     Func.pathCondOptCore f
 
 attribute [irreducible] Func.pathCondOpt
+
+open CondThreadOpt in
+/-- `Func.pathCondOpt` parameterized by optional precomputed `CrossPlan` pair `(p1, p2)`.
+When `plans? = none`, reduces definitionally to `Func.pathCondOpt f`. -/
+def Func.pathCondOptWith (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  match plans? with
+  | none => Func.pathCondOpt f
+  | some (p1, p2) =>
+    let tf := reifyFunc f
+    if tflatHasGroup tf then
+      let f1 : Func as rs := Func.crossWithPlan p1 (denoteFunc (as := as) tf)
+      Func.crossWithPlan p2 (denoteFunc (as := as) (reifyFunc f1))
+    else
+      Func.pathCondOptCore f
+
+attribute [irreducible] Func.pathCondOptWith
 
 end LeanQbe.T

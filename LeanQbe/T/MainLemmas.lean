@@ -635,10 +635,11 @@ theorem compileModule_cons_mid {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {f : Fn} {fs : List Fn} {h : I.Hints} {hs : List I.Hints}
     (hsupp : (f.earlyOpt).body.supportsSource lt = true) :
     compileModule I lt raBytes extCallees exits nX (f :: fs) (h :: hs) =
-      match Rega.lowerFn I h (f.mid lt).ext (f.mid lt),
-            checkAndBoundExt I raBytes exits nX extCallees h (f.mid lt).ext with
+      let mf := Fn.midWith lt h.crossData f
+      match Rega.lowerFn I h mf.ext mf,
+            checkAndBoundExt I raBytes exits nX extCallees h mf.ext with
       | .ok c, some b =>
-        match compileModule I lt raBytes (((f.mid lt).sig, b) :: extCallees) exits nX fs hs with
+        match compileModule I lt raBytes ((mf.sig, b) :: extCallees) exits nX fs hs with
         | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
         | .error e => .error e
       | .error e, _ => .error s!"{f.name}: {e}"
@@ -647,12 +648,12 @@ theorem compileModule_cons_mid {I : Isa} {lt : LegalTarget} {raBytes : Nat}
   simp only [hsupp, ↓reduceIte]
   rfl
 
-theorem compile_of_compileModule {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+theorem compileWith_of_compileModule {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {exits : List Sym} {nX : Nat} :
     ∀ {extCallees : List (SigEntry × Nat)} {fs : List Fn} {hints : List I.Hints}
       {code : List I.Directive} {bounds : List (Sym × Nat)},
       compileModule I lt raBytes extCallees exits nX fs hints = .ok (code, bounds) →
-      compile I lt fs hints = .ok code
+      compileWith I lt fs hints = .ok code
   | _, [], [], _, _, h => by dsimp only [compileModule] at h; cases h; rfl
   | _, [], _ :: _, _, _, h => by dsimp only [compileModule] at h; cases h
   | _, _ :: _, [], _, _, h => by dsimp only [compileModule] at h; cases h
@@ -669,10 +670,10 @@ theorem compile_of_compileModule {I : Isa} {lt : LegalTarget} {raBytes : Nat}
       · rename_i cs bs hrest
         simp only [Except.ok.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, rfl⟩
-        have h1 : compileFn I lt hint f = .ok (I.postPair c) := by
-          dsimp only [compileFn, Fn.mid]; rw [hl]
-        have h2 := compile_of_compileModule hrest
-        dsimp only [compile]; simp [h1, h2]
+        have h1 : compileFnWith I lt hint f = .ok (I.postPair c) := by
+          dsimp only [compileFnWith, Fn.midWith]; rw [hl]
+        have h2 := compileWith_of_compileModule hrest
+        dsimp only [compileWith]; simp [h1, h2]
       · simp at h
     · simp at h
     · simp at h
@@ -774,8 +775,135 @@ theorem compileFn_correct_iso (T : Target) [PostPairOk T] (host : T.mach.Host)
     (PostPairOk.lowerFn_correct host hints E (f.mid lt) (legalEnv lt Γ_src) n nX bound
       (fn_mid_wf hwf) hl hc hu hfr hn hcal hex)
 
-/-- Single-function `compileFn` correctness specialized to a module `M` via `Env.ofModule M Γ`
+theorem fn_midWith_sig (lt : LegalTarget) (cd : List Nat) (f : Fn) :
+    (Fn.midWith lt cd f).sig = (f.mid lt).sig := rfl
+
+theorem fn_midWith_wf {lt : LegalTarget} {cd : List Nat} {f : Fn} (hwf : f.Wf) :
+    (Fn.midWith lt cd f).Wf := by
+  dsimp only [Fn.midWith, Fn.midFromEarlyWith, Fn.Wf]
+  by_cases hcdEmpty : cd.isEmpty
+  · simp only [hcdEmpty, ↓reduceIte]
+    exact fn_mid_wf hwf
+  · simp only [hcdEmpty, Bool.false_eq_true, ↓reduceIte]
+    cases hdec : CondThreadOpt.decodeCrossPlans cd with
+    | none => exact fn_mid_wf hwf
+    | some p =>
+      rcases p with ⟨p1, p2, p34?⟩
+      dsimp only
+      rw [Fn.midStageWith_eq]
+      exact Func.renorm_wf _
+
+theorem fn_midWith_spec {lt : LegalTarget} {cd : List Nat} {f : Fn} (hwf : f.Wf)
+    (hsupp : (f.earlyOpt).body.supportsSource lt = true) (Γ : Env)
+    {xs : Tup Val f.as} {xs' : Tup Val (lt.legalSig f.as)} (hxs : encodeTup lt f.as xs = xs')
+    {m : Mem 64} {P : Post f.rs} {E : XPost}
+    {Q' : Post (lt.legalSig f.rs)} {X' : XPost}
+    (hQ : ∀ r m₁, legalPost lt P r m₁ → Q' r m₁)
+    (hX : ∀ g cs ys m₁, legalXPost lt E g cs ys m₁ → X' g cs ys m₁)
+    (hs : Func.spec Γ f.body xs m P E) :
+    Func.spec (legalEnv lt Γ) (Fn.midWith lt cd f).body xs' m Q' X' := by
+  dsimp only [Fn.midWith, Fn.midFromEarlyWith, Fn.earlyOpt]
+  by_cases hcdEmpty : cd.isEmpty
+  · simp only [hcdEmpty, ↓reduceIte]
+    exact fn_mid_spec hwf hsupp Γ hxs hQ hX hs
+  · simp only [hcdEmpty, Bool.false_eq_true, ↓reduceIte]
+    cases hdec : CondThreadOpt.decodeCrossPlans cd with
+    | none => exact fn_mid_spec hwf hsupp Γ hxs hQ hX hs
+    | some p =>
+      rcases p with ⟨p1, p2, p34?⟩
+      subst hxs
+      have hwf₁ : (Func.earlyOpt f.body).Wf := Func.earlyOpt_wf hwf
+      have hopt : Func.spec Γ (Func.earlyOpt f.body) xs m P E := Func.earlyOpt_spec hwf hs
+      have hleg := Func.legal_spec lt (Func.earlyOpt f.body) hwf₁ hsupp Γ xs m P E hopt
+      have hmono := Func.spec_mono (legalEnv lt Γ) (Func.legal lt (Func.earlyOpt f.body))
+        (encodeTup lt f.as xs) m (legalPost lt P) Q' (legalXPost lt E) X' hQ hX hleg
+      have h1 := Func.renorm_spec (Func.lateCorePre_wf (Func.legal_wf lt hwf₁))
+        (Func.lateCorePre_spec (Func.legal_wf lt hwf₁) hmono)
+      have h2 := Func.renorm_spec (Func.lateCorePost_wf (Func.renorm_wf _))
+        (Func.lateCorePost_spec (Func.renorm_wf _) h1)
+      have h3 := Func.renorm_spec (Func.lateCfgPreWith_wf lt.foldAddrDisp (Func.renorm_wf _))
+        (Func.lateCfgPreWith_spec lt.foldAddrDisp (Func.renorm_wf _) h2)
+      have h4 := Func.renorm_spec (Func.lateLoopRotate_wf (Func.renorm_wf _))
+        (Func.lateLoopRotate_spec (Func.renorm_wf _) h3)
+      have h5 := Func.renorm_spec
+        (Func.lateCondThreadWith_wf (some (p1, p2)) p34? (Func.renorm_wf _))
+        (Func.lateCondThreadWith_spec (some (p1, p2)) p34? (Func.renorm_wf _) h4)
+      dsimp only
+      rw [Fn.midStageWith_eq]
+      exact h5
+
+private theorem compileFnWith_mid_spec {lt : LegalTarget} {cd : List Nat} {f : Fn} (hwf : f.Wf)
+    (hsupp : (f.earlyOpt).body.supportsSource lt = true) (Γ_src : Env)
+    (hiso : ∀ as bs xs m P E, Γ_src f.name as bs xs m P E → as = f.as ∧ bs = f.rs)
+    (hsound : ∀ xs m P E, Γ_src f.name f.as f.rs xs m P E → Func.spec Γ_src f.body xs m P E) :
+    ∀ xs' m Q' X',
+      legalEnv lt Γ_src f.name (lt.legalSig f.as) (lt.legalSig f.rs) xs' m Q' X' →
+      Func.spec (legalEnv lt Γ_src) (Fn.midWith lt cd f).body xs' m Q' X' := by
+  intro xs' m Q' X' h
+  have hel := legalEnv_elim_mid hiso h
+  exact @fn_midWith_spec lt cd f hwf hsupp Γ_src hel.choose xs'
+    hel.choose_spec.choose_spec.choose_spec.1 m
+    hel.choose_spec.choose hel.choose_spec.choose_spec.choose Q' X'
+    hel.choose_spec.choose_spec.choose_spec.2.1
+    hel.choose_spec.choose_spec.choose_spec.2.2.1
+    (hsound _ m _ _ hel.choose_spec.choose_spec.choose_spec.2.2.2)
+
+/-- Generalized `compileFnWith_correct` for any signature-isolated source environment `Γ_src`. -/
+theorem compileFnWith_correct_iso (T : Target) [PostPairOk T] (host : T.mach.Host)
+    (lt : LegalTarget) (hints : T.toIsa.Hints) (E : Rega.Ext) (f : Fn) (Γ_src : Env)
+    (n nX : Nat) (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hsupp : (f.earlyOpt).body.supportsSource lt = true)
+    (hl : Rega.lowerFn T.toIsa hints E (Fn.midWith lt hints.crossData f) = .ok code)
+    (hc : (T.toIsa.postPair code).IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hfr : Rega.effFrame T.toIsa hints E ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hiso : ∀ as bs xs m P E', Γ_src f.name as bs xs m P E' → as = f.as ∧ bs = f.rs)
+    (hsound : ∀ xs m P E', Γ_src f.name f.as f.rs xs m P E' → Func.spec Γ_src f.body xs m P E')
+    (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpec host g (legalEnv lt Γ_src g as bs) (bound g) nX ∧
+      Rega.effFrame T.toIsa hints E + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n) :
+    T.FnSpec host f.name
+      (legalEnv lt Γ_src f.name (lt.legalSig f.as) (lt.legalSig f.rs)) n nX :=
+  fnSpec_of_spec (compileFnWith_mid_spec hwf hsupp Γ_src hiso hsound)
+    (PostPairOk.lowerFn_correct host hints E (Fn.midWith lt hints.crossData f)
+      (legalEnv lt Γ_src) n nX bound (fn_midWith_wf hwf) hl hc hu hfr hn hcal hex)
+
+/-- Single-function `compileFnWith` correctness specialized to a module `M` via `Env.ofModule M Γ`
 for signature isolation. -/
+theorem compileFnWith_correct (T : Target) [PostPairOk T] (host : T.mach.Host) (lt : LegalTarget)
+    (M : Module) (hnd : M.namesNodup) {f : Fn} (hf : f ∈ M.fns)
+    (hints : T.toIsa.Hints) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {code : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hsupp : (f.earlyOpt).body.supportsSource lt = true)
+    (hl : compileFnWith T.toIsa lt hints f = .ok code)
+    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hfr : Rega.effFrame T.toIsa hints (Fn.midWith lt hints.crossData f).ext ≤ n)
+    (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hsound : ∀ xs m P E',
+      Env.ofModule M Γ f.name f.as f.rs xs m P E' → Func.wp (Env.ofModule M Γ) f.body xs m P E')
+    (hcal : ∀ g as bs, (g, as, bs) ∈ (Fn.midWith lt hints.crossData f).ext.callees →
+      T.FnSpec host g (legalEnv lt (Env.ofModule M Γ) g as bs) (bound g) nX ∧
+      Rega.effFrame T.toIsa hints (Fn.midWith lt hints.crossData f).ext +
+        T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ (Fn.midWith lt hints.crossData f).ext.exits → T.Defined host g ∧ nX ≤ n) :
+    T.FnSpec host f.name
+      (legalEnv lt (Env.ofModule M Γ) f.name (lt.legalSig f.as) (lt.legalSig f.rs)) n nX := by
+  dsimp only [compileFnWith] at hl
+  cases hlow : Rega.lowerFn T.toIsa hints (Fn.midWith lt hints.crossData f).ext
+      (Fn.midWith lt hints.crossData f) with
+  | error e => simp [hlow] at hl
+  | ok origCode =>
+    simp only [hlow, Except.ok.injEq] at hl
+    subst hl
+    exact compileFnWith_correct_iso T host lt hints (Fn.midWith lt hints.crossData f).ext f
+      (Env.ofModule M Γ) n nX bound hwf hsupp hlow hc hu hfr hn
+      (fun as bs xs m P E' h => by
+        by_cases he : (as, bs) = (f.as, f.rs)
+        · exact ⟨congrArg Prod.fst he, congrArg Prod.snd he⟩
+        · exact absurd h (Env.ofModule_empty_off_sig hnd Γ hf he xs m P E'))
+      hsound hcal hex
+
+/-- `compileFn_correct` specialized for `Env.ofModule M Γ`. -/
 theorem compileFn_correct (T : Target) [PostPairOk T] (host : T.mach.Host) (lt : LegalTarget)
     (M : Module) (hnd : M.namesNodup) {f : Fn} (hf : f ∈ M.fns)
     (hints : T.toIsa.Hints) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
@@ -908,16 +1036,18 @@ private theorem compile_sound_aux (T : Target) [PostPairOk T] (host : T.mach.Hos
     simp only [List.map_cons, List.nodup_cons] at hfsnd
     obtain ⟨hfM, hfwf, hfsupp, hfwp⟩ := hfns f List.mem_cons_self
     rw [compileModule_cons_mid hfsupp] at hcm
-    cases hl : Rega.lowerFn T.toIsa hint (f.mid lt).ext (f.mid lt) with
+    dsimp only at hcm
+    cases hl : Rega.lowerFn T.toIsa hint (Fn.midWith lt hint.crossData f).ext
+        (Fn.midWith lt hint.crossData f) with
     | error e => simp [hl] at hcm
     | ok c =>
       cases hchk : checkAndBoundExt T.toIsa T.frame.raBytes exits nX extCallees hint
-          (f.mid lt).ext with
+          (Fn.midWith lt hint.crossData f).ext with
       | none => simp [hl, hchk] at hcm
       | some b =>
         simp only [hl, hchk] at hcm
-        cases hrest : compileModule T.toIsa lt T.frame.raBytes (((f.mid lt).sig, b) :: extCallees)
-            exits nX fs hints with
+        cases hrest : compileModule T.toIsa lt T.frame.raBytes
+            (((Fn.midWith lt hint.crossData f).sig, b) :: extCallees) exits nX fs hints with
         | error e => simp [hrest] at hcm
         | ok res =>
           rcases res with ⟨cs, bs⟩
@@ -933,9 +1063,10 @@ private theorem compile_sound_aux (T : Target) [PostPairOk T] (host : T.mach.Hos
             match extCallees.find? (fun q => q.1.1 == g) with
             | some q => q.2
             | none => 0
-          have hcal : ∀ g as bs', (g, as, bs') ∈ (f.mid lt).ext.callees →
+          have hcal : ∀ g as bs', (g, as, bs') ∈ (Fn.midWith lt hint.crossData f).ext.callees →
               T.FnSpec host g (legalEnv lt (Env.ofModule M Γ) g as bs') (bound g) nX ∧
-              Rega.effFrame T.toIsa hint (f.mid lt).ext + T.frame.raBytes + bound g ≤ b := by
+              Rega.effFrame T.toIsa hint (Fn.midWith lt hint.crossData f).ext +
+                T.frame.raBytes + bound g ≤ b := by
             intro g as bs' hg
             obtain ⟨bg, hlk, hle⟩ := hcal_b (g, as, bs') hg
             have hmem : ((g, as, bs'), bg) ∈ extCallees := lookupBound_mem hlk
@@ -952,36 +1083,41 @@ private theorem compile_sound_aux (T : Target) [PostPairOk T] (host : T.mach.Hos
                   beq_iff_eq.mp (find?_pred (p := fun q : SigEntry × Nat => q.1.1 == g) hfnd)
                 exact hext_eq q hqmem ((g, as, bs'), bg) hmem hpred
             rw [hbd_eq]; exact ⟨hext ((g, as, bs'), bg) hmem, hle⟩
-          have hex : ∀ g, g ∈ (f.mid lt).ext.exits → T.Defined host g ∧ nX ≤ b := fun g hg =>
+          have hex : ∀ g, g ∈ (Fn.midWith lt hint.crossData f).ext.exits →
+              T.Defined host g ∧ nX ≤ b := fun g hg =>
             ⟨hexits g (hex_b g hg).1, (hex_b g hg).2⟩
           have hfdef : T.Defined host f.name :=
-            defined_of_lowerFn_postPair (f := f.mid lt) hl hc_inf
+            defined_of_lowerFn_postPair (f := Fn.midWith lt hint.crossData f) hl hc_inf
           have hfspec : T.FnSpec host f.name
               (legalEnv lt (Env.ofModule M Γ) f.name (lt.legalSig f.as) (lt.legalSig f.rs)) b nX :=
-            compileFn_correct T host lt M hnd hfM hint Γ b nX bound
-              hfwf hfsupp (by dsimp only [compileFn]; rw [hl]) hc_inf hu hfr hn hfwp hcal hex
+            compileFnWith_correct T host lt M hnd hfM hint Γ b nX bound
+              hfwf hfsupp (by dsimp only [compileFnWith]; rw [hl]) hc_inf hu hfr hn hfwp hcal hex
           rcases List.mem_cons.mp hp with rfl | hp'
           · exact ⟨f, List.mem_cons_self, rfl, hfdef, hfspec⟩
-          · have hext' : ∀ q ∈ ((f.mid lt).sig, b) :: extCallees,
+          · have hext' : ∀ q ∈ ((Fn.midWith lt hint.crossData f).sig, b) :: extCallees,
                 T.FnSpec host q.1.1
                   (legalEnv lt (Env.ofModule M Γ) q.1.1 q.1.2.1 q.1.2.2) q.2 nX := by
               intro q hq
               rcases List.mem_cons.mp hq with rfl | hq'
               · exact hfspec
               · exact hext q hq'
-            have hext_disj' : ∀ q ∈ ((f.mid lt).sig, b) :: extCallees, q.1.1 ∉ fs.map Fn.name := by
+            have hext_disj' : ∀ q ∈ ((Fn.midWith lt hint.crossData f).sig, b) :: extCallees,
+                q.1.1 ∉ fs.map Fn.name := by
               intro q hq hmem
               rcases List.mem_cons.mp hq with rfl | hq'
               · exact hfsnd.1 hmem
               · exact hext_disj q hq' (List.mem_cons_of_mem f.name hmem)
-            have hext_eq' : ∀ q₁ ∈ ((f.mid lt).sig, b) :: extCallees,
-                ∀ q₂ ∈ ((f.mid lt).sig, b) :: extCallees, q₁.1.1 = q₂.1.1 → q₁.2 = q₂.2 := by
+            have hext_eq' : ∀ q₁ ∈ ((Fn.midWith lt hint.crossData f).sig, b) :: extCallees,
+                ∀ q₂ ∈ ((Fn.midWith lt hint.crossData f).sig, b) :: extCallees,
+                  q₁.1.1 = q₂.1.1 → q₁.2 = q₂.2 := by
               intro q₁ hq₁ q₂ hq₂ hsym
               rcases List.mem_cons.mp hq₁ with rfl | hq₁' <;>
                 rcases List.mem_cons.mp hq₂ with rfl | hq₂'
               · rfl
-              · exact absurd (hsym.symm ▸ List.mem_cons_self) (hext_disj q₂ hq₂')
-              · exact absurd (hsym ▸ List.mem_cons_self) (hext_disj q₁ hq₁')
+              · rw [fn_midWith_sig] at hsym
+                exact absurd (hsym.symm ▸ List.mem_cons_self) (hext_disj q₂ hq₂')
+              · rw [fn_midWith_sig] at hsym
+                exact absurd (hsym ▸ List.mem_cons_self) (hext_disj q₁ hq₁')
               · exact hext_eq q₁ hq₁' q₂ hq₂' hsym
             obtain ⟨g, hg, heqn, hgdef, hgspec⟩ := compile_sound_aux T host lt M Γ hnd exits nX
               hexits hrest hcs_inf hu hfsnd.2 hfns' hext' hext_eq' hext_disj' p hp'
@@ -1120,7 +1256,7 @@ structure Compiled (T : Target) (lt : LegalTarget) (extCallees : List (SigEntry 
   bounds : List (Sym × Nat)
   compileModule_eq :
     compileModule T.toIsa lt T.frame.raBytes extCallees exits nX fs hints = .ok (code, bounds)
-  compile_eq : compile T.toIsa lt fs hints = .ok code
+  compile_eq : compileWith T.toIsa lt fs hints = .ok code
   bound_mem : ∀ {nm : Sym}, nm ∈ fs.map Fn.name → (nm, (lookupFnBound bounds nm).getD 0) ∈ bounds
   bound_le : ∀ (nm : Sym), (lookupFnBound bounds nm).getD 0 ≤ maxBound
   host : T.mach.Host
@@ -1236,15 +1372,18 @@ theorem compileModule_supportsSource {I : Isa} {lt : LegalTarget} {raBytes : Nat
   | extCallees, f :: fs, hint :: hints, _, _, h, g, hg => by
     have hsupp := compileModule_cons_supportsSource h
     rw [compileModule_cons_mid hsupp] at h
-    cases hl : Rega.lowerFn I hint (f.mid lt).ext (f.mid lt) with
+    dsimp only at h
+    cases hl : Rega.lowerFn I hint (Fn.midWith lt hint.crossData f).ext
+        (Fn.midWith lt hint.crossData f) with
     | error _ => simp only [hl] at h; cases h
     | ok _ =>
-      cases hchk : checkAndBoundExt I raBytes exits nX extCallees hint (f.mid lt).ext with
+      cases hchk : checkAndBoundExt I raBytes exits nX extCallees hint
+          (Fn.midWith lt hint.crossData f).ext with
       | none => simp only [hl, hchk] at h; cases h
       | some b =>
         simp only [hl, hchk] at h
-        cases hrest : compileModule I lt raBytes (((f.mid lt).sig, b) :: extCallees)
-            exits nX fs hints with
+        cases hrest : compileModule I lt raBytes
+            (((Fn.midWith lt hint.crossData f).sig, b) :: extCallees) exits nX fs hints with
         | error _ => simp only [hrest] at h; cases h
         | ok _ =>
           rcases List.mem_cons.mp hg with rfl | hg'
@@ -1282,7 +1421,7 @@ theorem supportsAll_to_forall {lt : LegalTarget} {fs : List Fn}
   code := extractCode (compileModule T.toIsa lt T.frame.raBytes extCallees exits nX fs hints)
   bounds := extractBounds (compileModule T.toIsa lt T.frame.raBytes extCallees exits nX fs hints)
   compileModule_eq := (checkCompileResult_parts h).1
-  compile_eq := compile_of_compileModule (checkCompileResult_parts h).1
+  compile_eq := compileWith_of_compileModule (checkCompileResult_parts h).1
   bound_mem := fun hnm =>
     bound_mem_of_all (checkCompileResult_parts h).1 (checkCompileResult_parts h).2.2.2.2.2.2 hnm
   bound_le :=
@@ -1316,7 +1455,7 @@ supply `stringsNodup` without `Rega.LabelClean`). -/
   code := extractCode (compileModule T.toIsa lt T.frame.raBytes extCallees exits nX fs hints)
   bounds := extractBounds (compileModule T.toIsa lt T.frame.raBytes extCallees exits nX fs hints)
   compileModule_eq := (checkWithLabels_parts h).1
-  compile_eq := compile_of_compileModule (checkWithLabels_parts h).1
+  compile_eq := compileWith_of_compileModule (checkWithLabels_parts h).1
   bound_mem := fun hnm =>
     bound_mem_of_all (checkWithLabels_parts h).1 (checkWithLabels_parts h).2.2.2.2 hnm
   bound_le := bound_le_of_all (checkWithLabels_parts h).1 (checkWithLabels_parts h).2.2.2.1

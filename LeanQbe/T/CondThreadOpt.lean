@@ -1060,6 +1060,21 @@ def Fn.condThreadOpt (fn : Fn) : Fn :=
 def Func.condThreadLateOpt {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.renorm (Func.condThreadOpt f)
 
+open CondThreadOpt in
+/-- `Func.condThreadOpt` parameterized by optional precomputed `CrossPlan` pair. -/
+def Func.condThreadOptWith (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  Func.condThreadPass (Func.pathCondOptWith plans? f)
+
+open CondThreadOpt in
+/-- `Func.condThreadLateOpt` parameterized by optional precomputed `CrossPlan` pair.
+When `plans? = none`, reduces definitionally to `Func.condThreadLateOpt f`. -/
+def Func.condThreadLateOptWith (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  match plans? with
+  | none => Func.condThreadLateOpt f
+  | some _ => Func.renorm (Func.condThreadOptWith plans? f)
+
 attribute [irreducible] Func.condThreadPass
 
 end LeanQbe.T

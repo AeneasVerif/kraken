@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS00
 
 set_option autoImplicit false
 
@@ -43,7 +44,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
   decHints _regs _vregs _conds _locs chunks
 
-@[expose] def hint_kissat_analyze_failed_literal : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_analyze_failed_literal : armIsa.Hints :=
+  let h := _decH #[
   "fV201102031111040504061718193A210211021B1C1D1E1F21032101041G0H3I0I040H1J0J025103010106",
   "2G02040H1G03040H0G0H0K040H21010K040H000G0J010201010H110L31010H14010M212403030104010604",
   "062G021G030G2101310211030121010K31730J2G04040611022303010H2N3431031201040J0H3I0M0I040H",
@@ -72,6 +74,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWXWWWWWWYWWWWWaWiZciWWWWWWWeWWW00//Zz/x+/l////yW+XaZa/lzxtllpppp/////llxt//zzx+e/",
   "+//u/lz//tn+/z/lt//t//++++y/y//c/b+hxpb/yxyjt/+zltlz////xx//xxulZ//n+/z/lt+l/plo/bzx/l",
   "Wylx//zxx/z/wV0001812345678"]
+  { h with crossData := CrossOracleS00.cd_arm_kissat_analyze_failed_literal }
 @[expose] def ext_kissat_analyze_failed_literal : List (SigEntry × Nat) :=
   [(("kissat_bump_analyzed", [i64, .bool], []), 176),
    (("kissat_backtrack_after_conflict", [i64, i64], []), 144),
@@ -87,7 +90,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_kissat_restore_bump_analyzed_mode : List (SigEntry × Nat) :=
   [(("kissat_bump_analyzed", [i64, .bool], []), 176)]
 
-@[expose] def hint_kissat_analyze_reason_side_literals : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_analyze_reason_side_literals : armIsa.Hints :=
+  let h := _decH #[
   "bI2S021Q140M041V1U19171X01E0241010H0S0H1G030S0H2F0S0H240L024101010H0S0H2G020S0H1G030S0",
   "H0H0S0H2F0S0H230S0S020S0102010S0S020S0S0S031S02013S31020M131M0J0I0M0I22010L4S0S0S0H2S1",
   "2120S0S0S0H240214030H012S0S0S0104063G0L0G010601011000140L3S0S0S0H010H2B02010H1B03010H0",
@@ -104,6 +108,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "eYYWWYXWgWYWWnXYYWWfYeamamXWWmmaWWammeaeYWaeWYegWWaWmYWnWmWoamfWfWYeaWamfWaWWW40aWWWWm",
   "WWWWaWWWWWWWWmWWWWYWWuZWiZWWaWWYWWWmYWWWWWWiuYWWWWWWWmWWWWaWXWWWaWWWYWWWW00X+dx/lxx+lx",
   "z/h/x/+zzvv//bvlo/o/z/+k/n//s+/ltlx/tk/xlh/xt+/x+z+l+ho/b/b/xlp/o/b/t//lN0001912345678", "A"]
+  { h with crossData := CrossOracleS00.cd_arm_kissat_analyze_reason_side_literals }
 @[expose] def ext_kissat_analyze_reason_side_literals : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 16),

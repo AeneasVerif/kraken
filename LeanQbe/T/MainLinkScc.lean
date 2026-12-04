@@ -815,10 +815,6 @@ variable {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
   Chunk.casesOn c (·.compiled.sigBounds) (fun _ _ _ _ _ m => m.sigBounds)
 @[expose] def bound (c : Chunk T lt exits nX) (nm : Sym) : Nat :=
   Chunk.casesOn c (fun m => m.compiled.bound nm) (fun _ _ _ _ _ m => m.bound nm)
-theorem compile_eq (c : Chunk T lt exits nX) : compile T.toIsa lt c.fns c.hints = .ok c.code := by
-  cases c with
-  | acyc cc => exact cc.compiled.compile_eq
-  | recBudgetSCC _ _ _ _ _ cbr => exact cbr.compile_eq
 
 end Chunk
 
@@ -950,7 +946,15 @@ private theorem sccChunks_code_labels {T : Target} (hcl : Rega.LabelClean T.toIs
       dsimp only [sccChunksFns] at hnd hok
       simp only [List.map_append, List.all_append, Bool.and_eq_true] at hnd hok
       have hnd_s := List.nodup_append.mp hnd
-      obtain ⟨hc_mem, hc_uniq⟩ := compile_code_labels hcl lt c.compile_eq hnd_s.1 hok.1
+      have ⟨hc_mem, hc_uniq⟩ :
+          (∀ (i : Nat) (l : Sym), c.code[i]? = some (T.frame.label l) →
+            ∃ f ∈ c.fns, l = f.name ∨ ∃ a, l = Rega.lname f.name a) ∧
+          (∀ (i j : Nat) (l : Sym), c.code[i]? = some (T.frame.label l) →
+            c.code[j]? = some (T.frame.label l) → i = j) := by
+        cases c with
+        | acyc cc => exact compileWith_code_labels hcl lt cc.compiled.compile_eq hnd_s.1 hok.1
+        | recBudgetSCC _ _ _ _ _ cbr =>
+          exact compile_code_labels hcl lt cbr.compile_eq hnd_s.1 hok.1
       obtain ⟨ih_mem, ih_uniq⟩ := sccChunks_code_labels hcl cs hnd_s.2.1 hok.2
       have hdisj : ∀ {i₁ j₁ : Nat} {l : Sym}, c.code[i₁]? = some (T.frame.label l) →
           (sccChunksCode cs)[j₁]? = some (T.frame.label l) → False := by

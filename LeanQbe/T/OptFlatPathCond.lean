@@ -332,6 +332,18 @@ def pathCondOptFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   else
     pathCondCoreFlat as tf
 
+/-- `pathCondOptFlat` parameterized by optional precomputed `CrossPlan` pair `(p1, p2)`.
+Reduces definitionally to `pathCondOptFlat as tf` when `plans? = none`. -/
+def pathCondOptFlatWith (plans? : Option (CrossPlan × CrossPlan))
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  match plans? with
+  | none => pathCondOptFlat as tf
+  | some (p1, p2) =>
+    if tflatHasGroup tf then
+      crossWithPlanFlat as p2 (crossWithPlanFlat as p1 tf)
+    else
+      pathCondCoreFlat as tf
+
 /-- `TFlatFn` wrapper for `pathCondOptFlat`. -/
 def pathCondOptFlatFn (f : TFlatFn) : TFlatFn :=
   ⟨f.name, f.as, f.rs, pathCondOptFlat f.as f.body⟩

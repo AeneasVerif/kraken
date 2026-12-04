@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS44
 
 set_option autoImplicit false
 
@@ -95,7 +96,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "42675"]
 @[expose] def ext_kissat_walk_collect_clauses : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_walk_connect_occurrences : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_walk_connect_occurrences : armIsa.Hints :=
+  let h := _decH #[
   "bL371C1Q02190A020A090901070V0V0X00X10G0R1J1D131K1T181L0V0V0X00X00X10X16039140009053O05",
   "0O09051I0I59090A000A1N02000A2N0N2U090M000A00000A1O022O0O2U0M100A190229092U000M32160A0A",
   "160A1H260H060A144I0I01060O0A0O2616090A0D0D593I140906053I050I06051N0N0O49090A060A1M0206",
@@ -113,6 +115,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "meWWfWoWWmmaeWWWWWWWerY00YaeuWWWYaeuWWWWYeXWcWWWWWcccXmWiumWWWWWWYWWWWWmYWWWaWWXWaWWWc",
   "iiZWWvngWWWYaWW00X/v/+i//xx/+i//xxy/+fvd//b+h//dlvt//y//o/xmckYyz+l/lk/++/a//b+h/+k/pl",
   "///////cahV000082675089A"]
+  { h with crossData := CrossOracleS44.cd_arm_kissat_walk_connect_occurrences }
 @[expose] def ext_kissat_walk_connect_occurrences : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_walk_break_value : armIsa.Hints := _decH #[
@@ -122,7 +125,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//ctYV00000"]
 @[expose] def ext_kissat_walk_break_value : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_walk_pick_literal : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_walk_pick_literal : armIsa.Hints :=
+  let h := _decH #[
   "s54V1M1J160O0I020B0E0K0X20X2010V1X31X01019171T181X4403D14000B013G010G0B011X00X010000BA",
   "C0C0A0D0A19020D0A0K0B0602070A070B050A0A0B080L2B0B1808060A060A080B0B0B0J0406060A0506260",
   "2070546060A090A26020607090A170A29150600070B02050B0506060600000800001B04000000050B060B0",
@@ -184,6 +188,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/mlkd/immmmml/+XolWc//otdz/t/vdyt+t+ttyp//j//vdyt+t+ttyp//j/+l///a/o/w/w+/ol/zt//d///o",
   "lvlzlzllvd/+x//zzzz//ryt+XolWc//otdz/+f/b/r/rz+f//Yydytvl+x/b/mipuXt/yrv/l//udtZ/seeee",
   "ed+td/uh//yZa+Wj//bklx/yp+h/h/hxyp/+bulvlo//+j+j/////vuclV000DB2675089AKLM"]
+  { h with crossData := CrossOracleS44.cd_arm_kissat_walk_pick_literal }
 @[expose] def ext_kissat_walk_pick_literal : List (SigEntry × Nat) :=
   [(("f64u_add_slow", [i64, i64], [i64]), 16),
    (("f64u_mul", [i64, i64], [i64]), 16)]
@@ -211,7 +216,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//uV00000"]
 @[expose] def ext_kissat_walk_save_minimum : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_walk_run : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_walk_run : armIsa.Hints :=
+  let h := _decH #[
   "gU23101H020A100201190002010B0B01122B160A0B0B010B0B07060B0B06060Q0Q0B0B0B1G1H161D0B062B",
   "0B0607080B060704750A0B040B0B0B0X22B0B0E1J0J000X40J0E0B0M02060A0B050A0A0B0L060T0R5B0B16",
   "06080E080A080B0B0O0K0N000456060A0B0A270N020B0A040B0A050B0A17070A0B0A30040N0N2N0A0V0B0A",
@@ -263,6 +269,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWXWZWWWWWWmWaYfWWWWYaWatWmWWWWWW00d////dvlo/vlxptvl+Zzz/zz/zz/zz/oo//ylk/df/+m////",
   "/vril+/d/xp/////dlvxyt/X++/++/++/++/xas///p/v/+hodb/b/t+i//d/dXp/adavkh/o/x/cl//+bmz/t",
   "/zxk//////wlxcd+tZV0mWWWWWWW00IB2675089AKLM"]
+  { h with crossData := CrossOracleS44.cd_kissat_walk_run }
 @[expose] def ext_kissat_walk_run : List (SigEntry × Nat) :=
   [(("kissat_forward_dense_roundtrip", [i64], []), 208),
    (("kissat_watch_large_clauses", [i64], []), 224),

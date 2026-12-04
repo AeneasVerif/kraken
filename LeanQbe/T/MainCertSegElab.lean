@@ -56,7 +56,7 @@ private def evalLoweredFlatWithHints (I : Isa) (lt : LegalTarget)
       let ef := earlyOptFlat f
       if !ef.supportsSource lt then .error s!"{f.name}: unsupported source op for target"
       else
-        let mf := midStageFlat lt ef
+        let mf := midStageFlatWith lt h.crossData ef
         let ext := TFlat.ext mf.body
         if excluded then
           .ok (f.name, h, ([] : List I.Directive), ext, mf.sig, true)

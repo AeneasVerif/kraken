@@ -125,6 +125,50 @@ def Fn.ext (f : Fn) : Rega.Ext :=
   let (cs, xs) := Expr.extAux (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) [] []
   ⟨cs.reverse, xs.reverse⟩
 
+/-- Parameterized staged post-`Legal` mid-end accepting optional precomputed `CrossPlan` pairs
+`p12?` and `p34?`. When both are `none`, reduces definitionally to `Fn.midStage lt ef`. -/
+def Fn.midStageWith (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
+  match p12?, p34? with
+  | none, none => Fn.midStage lt ef
+  | _, _ =>
+    let lf := ef.legal lt
+    let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePre lf.body⟩
+    let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePost s1.body⟩
+    let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs, Func.lateCfgPreWith lt.foldAddrDisp s2.body⟩
+    let s4 := Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotate s3.body⟩
+    ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThreadWith p12? p34? s4.body⟩).body⟩
+
+theorem Fn.midStageWith_eq (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    (Fn.midStageWith lt p12? p34? ef).body =
+      Func.renorm (Func.lateCondThreadWith p12? p34? (Func.renorm (Func.lateLoopRotate
+        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (Func.renorm (Func.lateCorePost
+          (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
+  unfold Fn.midStageWith
+  cases p12? <;> cases p34?
+  · rw [Fn.midStage_eq]
+    unfold Func.lateCondThreadWith
+    rfl
+  all_goals dsimp only [Fn.renorm, Fn.legal, Func.renorm]
+
+attribute [irreducible] Fn.midStageWith
+
+/-- `Fn.midFromEarly` parameterized by `Hints.crossData`. When `crossData = []` or decoding
+fails, reduces to `Fn.midFromEarly lt ef`. -/
+def Fn.midFromEarlyWith (lt : LegalTarget) (crossData : List Nat) (ef : Fn) : Fn :=
+  ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
+    if crossData.isEmpty then (Fn.midStage lt ef).body
+    else
+      match CondThreadOpt.decodeCrossPlans crossData with
+      | none => (Fn.midStage lt ef).body
+      | some (p1, p2, p34?) => (Fn.midStageWith lt (some (p1, p2)) p34? ef).body⟩
+
+/-- `Fn.mid` parameterized by `Hints.crossData`. Reduces to `f.mid lt` when `crossData = []`. -/
+def Fn.midWith (lt : LegalTarget) (crossData : List Nat) (f : Fn) : Fn :=
+  Fn.midFromEarlyWith lt crossData f.earlyOpt
+
 /-! ## Certified backend compilation and module linking -/
 
 /-- Compile a single function with mid-end (`Opt → Legal lt → Opt`), external `hints`, and the
@@ -136,12 +180,33 @@ def compileFn (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
   | .ok c => .ok (I.postPair c)
   | .error e => .error e
 
+/-- Compile a single function using optional precomputed `CrossPlan` oracle hints
+(`hints.crossData`). Reduces definitionally to `compileFn I lt hints f` when
+`hints.crossData = []`. -/
+def compileFnWith (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
+    Except String (List I.Directive) :=
+  let mf := Fn.midWith lt hints.crossData f
+  match Rega.lowerFn I hints mf.ext mf with
+  | .ok c => .ok (I.postPair c)
+  | .error e => .error e
+
 /-- Compile a list of functions with aligned externally provided `hints`. -/
 def compile (I : Isa) (lt : LegalTarget) :
     List Fn → List I.Hints → Except String (List I.Directive)
   | [], [] => .ok []
   | f :: fs, h :: hs =>
     match compileFn I lt h f, compile I lt fs hs with
+    | .ok c, .ok cs => .ok (c ++ cs)
+    | .error e, _ => .error s!"{f.name}: {e}"
+    | _, .error e => .error e
+  | _, _ => .error "compile: fn/hints length mismatch"
+
+/-- `compile` using `compileFnWith` (`hints.crossData`-aware). -/
+def compileWith (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive)
+  | [], [] => .ok []
+  | f :: fs, h :: hs =>
+    match compileFnWith I lt h f, compileWith I lt fs hs with
     | .ok c, .ok cs => .ok (c ++ cs)
     | .error e, _ => .error s!"{f.name}: {e}"
     | _, .error e => .error e
@@ -197,7 +262,7 @@ def compileModule (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   | f :: fs, h :: hs =>
     let ef := f.earlyOpt
     if ef.body.supportsSource lt then
-      let mf := Fn.midFromEarly lt ef
+      let mf := Fn.midFromEarlyWith lt h.crossData ef
       let ext := mf.ext
       match Rega.lowerFn I h ext mf,
             checkAndBoundExt I raBytes exits nX extCallees h ext with

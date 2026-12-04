@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS32
 
 set_option autoImplicit false
 
@@ -30,7 +31,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
   decHints _regs _vregs _conds _locs chunks
 
-@[expose] def hint_kissat_lucky_order : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_lucky_order : x64Isa.Hints :=
+  let h := _decH #[
   "b8201112131415062708090A0808090B070916076949491C2909070D392B0D190B0E0F0G0D2C0C0F0E0A09",
   "0D5A090D0F0F0709090G07AB0E070D3B0D06074E0E0D2B091E0E0D29091E0E0D29091E0E0D290B0E070D49",
   "090D0B0D2B0B0D3C0C0D2C4C0C0D2C4C0C0D2C4C0C0D2C1B0C070D39090D2C1B0D2D0607A109070D310D41",
@@ -55,6 +57,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "aWWWmXWYWWWaWWWmWeWaWmWWYWWWXWeXWmcYWueZXWeWWmWiWmeWYWWmWaWmWWmYWWWeWWWWXWWmWWamYaXWmg",
   "WWeWWWW00Xv/td////bv/xlx/jxp/oytyt/v/m////ozv/t/X/x//l/z//t/+lyt/m/z//l/x/+/ytd+Z////y",
   "+dc/xdz/ul+Z/////o+fppt/V00046451670"]
+  { h with crossData := CrossOracleS32.cd_kissat_lucky_order }
 @[expose] def ext_kissat_lucky_order : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_lucky_scan : x64Isa.Hints := _decH #[

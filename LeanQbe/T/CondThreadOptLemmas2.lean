@@ -1835,4 +1835,67 @@ theorem Func.condThreadLateOpt_callsOk {allowed : List SigEntry} {exits : List S
       ((Func.condThreadOpt_wf hf) K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
       as.length 0 (pushTup (Tup.units as) []) [] (Func.condThreadOpt_callsOk hf hc)
 
+/-- `Func.condThreadOptWith` preserves relational well-formedness `Func.Wf`. -/
+theorem Func.condThreadOptWith_wf (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (Func.condThreadOptWith plans? f).Wf :=
+  Func.condThreadPass_wf (Func.pathCondOptWith_wf plans? hf)
+
+/-- `Func.condThreadOptWith` refines `Func.wp` / `Func.spec` for any well-formed `f`. -/
+theorem Func.condThreadOptWith_spec (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.condThreadOptWith plans? f) xs m Q X :=
+  Func.condThreadPass_spec (Func.pathCondOptWith_wf plans? hf)
+    (Func.pathCondOptWith_spec plans? hf h)
+
+/-- `Func.condThreadOptWith` preserves `Expr.callsOk` for any well-formed `f`. -/
+theorem Func.condThreadOptWith_callsOk {allowed : List SigEntry} {exits : List Sym}
+    (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.condThreadOptWith plans? f) UnitV (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits :=
+  Func.condThreadPass_callsOk (Func.pathCondOptWith_wf plans? hf)
+    (Func.pathCondOptWith_callsOk plans? hf hc)
+
+/-- `Func.condThreadLateOptWith` preserves relational well-formedness `Func.Wf`. -/
+theorem Func.condThreadLateOptWith_wf (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} (f : Func as rs) :
+    (Func.condThreadLateOptWith plans? f).Wf := by
+  unfold Func.condThreadLateOptWith
+  cases plans? with
+  | none => exact Func.condThreadLateOpt_wf f
+  | some _ => exact Func.renorm_wf _
+
+/-- `Func.condThreadLateOptWith` refines `Func.wp` / `Func.spec` for any well-formed `f`. -/
+theorem Func.condThreadLateOptWith_spec (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (Func.condThreadLateOptWith plans? f) xs m Q X := by
+  unfold Func.condThreadLateOptWith
+  cases plans? with
+  | none => exact Func.condThreadLateOpt_spec hf h
+  | some ps =>
+    exact Func.renorm_spec (Func.condThreadOptWith_wf (some ps) hf)
+      (Func.condThreadOptWith_spec (some ps) hf h)
+
+/-- `Func.condThreadLateOptWith` preserves `Expr.callsOk` for any well-formed `f`. -/
+theorem Func.condThreadLateOptWith_callsOk {allowed : List SigEntry} {exits : List Sym}
+    (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.condThreadLateOptWith plans? f) UnitV (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  unfold Func.condThreadLateOptWith
+  cases plans? with
+  | none => exact Func.condThreadLateOpt_callsOk hf hc
+  | some ps =>
+    simpa [Func.renorm, denoteFunc, reifyFunc] using
+      denote_toTFlat_callsOk
+        ((Func.condThreadOptWith_wf (some ps) hf) K UnitV KL (fun _ => Unit)
+          (Tup.levels as 0) (Tup.units as))
+        as.length 0 (pushTup (Tup.units as) []) [] (Func.condThreadOptWith_callsOk (some ps) hf hc)
+
 end LeanQbe.T

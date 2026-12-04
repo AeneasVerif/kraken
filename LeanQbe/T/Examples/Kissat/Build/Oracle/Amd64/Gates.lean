@@ -3,6 +3,9 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS30
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS29
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS28
 
 set_option autoImplicit false
 
@@ -40,7 +43,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "W00/d////c/zklyt/m/z//x//t//l/Xlb/o/vl/hp+h/b/xV000010"]
 @[expose] def ext_kissat_find_equivalence_gate_fallback : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_find_and_gate_fallback : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_find_and_gate_fallback : x64Isa.Hints :=
+  let h := _decH #[
   "cH440C020400081A14111D032535130006053700062700060E000616031030170506003E1A0305062C3003",
   "3F07003700050605061C060905061309103013002000301300200030130020003013002A0009061030130A",
   "06002A06070C30003C1A03203G0300063700060G370006050006132030130G0600370G06000045051D0G06",
@@ -67,6 +71,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WYWWyWWWYWXWXuauyWaWXuXXWdnWdnWdnWdWWWWWWWmXWyWauWZmWWWWWWWXuWW00y/x/xp/t//t//t//t/o+l",
   "+y////////bv/o/+Z/t//l/+//z/vkl//o/vl/klo/vlvl+//zv/o//X/x//x//x//x/vloppptylt/o//b/zk",
   "lo/b/o/+//V00056015378"]
+  { h with crossData := CrossOracleS29.cd_x64_kissat_find_and_gate_fallback }
 @[expose] def ext_kissat_find_and_gate_fallback : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_get_ternary_clause : x64Isa.Hints := _decH #[
@@ -113,7 +118,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWWWWyYi00v/v/k+/odyt/l/V0000501537"]
 @[expose] def ext_kissat_xor_gate_pattern : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_find_xor_gate : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_find_xor_gate : x64Isa.Hints :=
+  let h := _decH #[
   "eE6614111415032547080205061328570802050616060H020H090C0D13152517053G1H0325320305063F07",
   "05060E0723090E0000002E0E0E3805062906050G020G0505020803252H03170502080H3E1503070H3A3203",
   "3F071202060G02190513020B0G020H2A06070H1605130517020A0H4506031703230535170H0208053E1H03",
@@ -150,6 +156,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "fuXYayndafvYkWWkmWWWWWWWWWWZmYiWZmWWWdeWWWWWWWWWWXuXcWWcWWWWWWdbYWWWWWWyYiWuWaWXXuWacW",
   "W00d+kl//ul/////////yt/d///b///+/m///+////l///x///z+hjv///X//////////td/xxxq//tlln+/zl",
   "/z/xszp/zzzwl/xttu/l+t/+z/t+at/p///htodyt/l/l+++ta/+yp/t/N000G6015378"]
+  { h with crossData := CrossOracleS28.cd_x64_kissat_find_xor_gate }
 @[expose] def ext_kissat_find_xor_gate : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_find_equivalence_gate : x64Isa.Hints := _decH #[
@@ -163,7 +170,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "W00/d////c/zklyt/m/z//x//t//l/Xlb/o/vl/hp+h/b/xV000010"]
 @[expose] def ext_kissat_find_equivalence_gate : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_find_and_gate : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_find_and_gate : x64Isa.Hints :=
+  let h := _decH #[
   "cG53040200081A14111D032535130006053700062700060C000616031030170506003E1A0305062C30033F",
   "07003700050605061C060905061309103013002000301300200030130020003013002A0009061030130A06",
   "002A06070030003C1A03203G0300063700060G370006050006132030130G0600370G06000045051D0G0613",
@@ -189,6 +197,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "kWWXuWny+ldWWyWWaWZmYYW+aXyeZumdWWWnuWYWWyWWWYWXWXuauyWaWXuXXWdnWdnWdnWdWWWWWWWmXWyWau",
   "WZmWWWWWWWXuWW00y/x/xp/t//t//t//t/o+l+y////////bv/o/+Z/t//l/+//z/vkl//o/vl/klo/vlvl+//",
   "zv/o//X/x//x//x//x/vloppptylt/o//b/zklo/b/o/+/+300056015378"]
+  { h with crossData := CrossOracleS29.cd_x64_kissat_find_and_gate }
 @[expose] def ext_kissat_find_and_gate : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_match_ternary_clause : x64Isa.Hints := _decH #[
@@ -199,7 +208,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "0YkXcWyWW00Zp+Z//y+Yw//t/l/ttV00026015378"]
 @[expose] def ext_kissat_match_ternary_clause : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_find_ite_gate_side : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_find_ite_gate_side : x64Isa.Hints :=
+  let h := _decH #[
   "cD640B040B05040208000A0106062157010A0406160A097936043417080E0H043118034A34030A063F070A",
   "060707020A06020A06332G0206260434170H0G0204311H034A34030A063F070A060707080A06080A06332D",
   "0104070A0707070G020D340A0302040E0A13140604043413043D18033B343F0703070701062B0601061111",
@@ -235,6 +245,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWWWayYiXuWWWWWWWWWWWWWWXWXuauWdWWWWWWWWWaWdWpWWyWWWWWmyWW00X/ppt////////+c/ym/d/py/a",
   "br//l+//ll+/ym/d/py/abr//l+//llz/uYX/zy+kdalvl+//x/tt/tpvuyn/b/x//l++/+xol+t/V000H6015",
   "378"]
+  { h with crossData := CrossOracleS30.cd_x64_kissat_find_ite_gate_side }
 @[expose] def ext_kissat_find_ite_gate_side : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_find_if_then_else_gate : x64Isa.Hints := _decH #[

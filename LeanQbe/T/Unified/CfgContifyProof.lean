@@ -2326,20 +2326,18 @@ private theorem contify_lookupAddr_filter_of_addr (cm : CodeMap) (p : BitVec 64 
       · subst heq; simp [hp, CodeMap.lookupAddr]
       · cases hpe : p e.addr <;> simp [beq_false_of_ne heq, CodeMap.lookupAddr, ih]
 
-/-- Hybrid Stage-1 soundness (`Ψ_hyb = Ψ_reg ∧ Ψ_cold`) with `PrivFrameOk` entry precondition. -/
-theorem checkAndLiftContify_hybrid_sound (cm : CodeMap) (wit : ContifyWitness)
-    (Ψ_cold : CodeSpec) (H : HaltPost) (X : XPost) (lt : LegalTarget)
+/-- Source-level Stage-1 hybrid soundness (`Ψ_hyb = Ψ_reg ∧ Ψ_cold`) with `PrivFrameOk`. -/
+theorem checkAndLiftContify_hybrid_src_sound (cm : CodeMap) (wit : ContifyWitness)
+    (Ψ_cold : CodeSpec) (H : HaltPost) (X : XPost)
     {fns : List Fn} {wRes : CodeMap} (hLift : checkAndLiftContify cm wit = .ok (fns, wRes))
     (hH : ∀ c m', H c m' → X haltSym [i64] (c, ()) m')
-    (hSupp : ∀ cr ∈ wit.regions, ((liftContifyRegion cm cr).earlyOpt).body.supportsSource lt = true)
     (hPriv : ∀ cr ∈ wit.regions, ∀ r₀ m₀,
       PsiContReg cm wit Ψ_cold H cr.entryPc ⟨r₀, m₀⟩ → PrivFrameOk cr.privFrame.numSlots r₀.sp m₀)
     (hRes : SpecsClosed wRes cm.symEnv Ψ_cold H)
     (hEntry : ∀ cr ∈ wit.regions, ∀ r₀ m₀,
-      Func.spec (legalEnv lt (witContifyEnv cm wit)) ((liftContifyRegion cm cr).mid lt).body
-        (encodeTup lt regSig r₀.toRegsV.toTup) m₀
-        (legalPost lt (regionRetPost cr.abi (PsiContHyb cm wit Ψ_cold H) r₀.rp))
-        (legalXPost lt X) → Ψ_cold cr.entryPc ⟨r₀, m₀⟩)
+      Func.spec (witContifyEnv cm wit) (liftContifyRegion cm cr).body r₀.toRegsV.toTup m₀
+        (regionRetPost cr.abi (PsiContHyb cm wit Ψ_cold H) r₀.rp) X →
+      Ψ_cold cr.entryPc ⟨r₀, m₀⟩)
     (hDrop : ∀ cr ∈ wit.regions, cr.retainFallbacks = false →
       ∀ pc ∈ cr.allPcs, pc ≠ cr.entryPc → ∀ st,
         PsiContReg cm wit Ψ_cold H pc st → Ψ_cold pc st) :
@@ -2373,8 +2371,8 @@ theorem checkAndLiftContify_hybrid_sound (cm : CodeMap) (wit : ContifyWitness)
         by_cases hEqEnt : pc = cr.entryPc
         · subst hEqEnt
           exact hEntry cr hCrMem st.regs st.mem
-            (contify_psiReg_to_mid_spec cm wit Ψ_cold H X lt hH hChk hCrMem (hSupp cr hCrMem)
-              st.regs st.mem (hPriv cr hCrMem st.regs st.mem hRegPc) hRegPc)
+            (contify_psiReg_to_func_spec cm wit Ψ_cold H X hH hChk hCrMem st.regs st.mem
+              (hPriv cr hCrMem st.regs st.mem hRegPc) hRegPc)
         · by_cases hRet : cr.retainFallbacks = true
           · exact hResAt (fun hInEnt => by
               rw [List.mem_map] at hInEnt; rcases hInEnt with ⟨cr', hCr'Mem, hCr'Eq⟩
@@ -2405,5 +2403,43 @@ theorem checkAndLiftContify_hybrid_sound (cm : CodeMap) (wit : ContifyWitness)
     have hHyb := hWp (PsiContHyb cm wit Ψ_cold H) hClosed
     dsimp only [PsiContHyb] at hHyb; split at hHyb <;> first | exact hHyb.2 | exact hHyb
   · cases hLift
+
+/-- Hybrid Stage-1 soundness (`Ψ_hyb = Ψ_reg ∧ Ψ_cold`) with `PrivFrameOk` entry precondition. -/
+theorem checkAndLiftContify_hybrid_sound (cm : CodeMap) (wit : ContifyWitness)
+    (Ψ_cold : CodeSpec) (H : HaltPost) (X : XPost) (lt : LegalTarget)
+    {fns : List Fn} {wRes : CodeMap} (hLift : checkAndLiftContify cm wit = .ok (fns, wRes))
+    (hH : ∀ c m', H c m' → X haltSym [i64] (c, ()) m')
+    (hSupp : ∀ cr ∈ wit.regions, ((liftContifyRegion cm cr).earlyOpt).body.supportsSource lt = true)
+    (hPriv : ∀ cr ∈ wit.regions, ∀ r₀ m₀,
+      PsiContReg cm wit Ψ_cold H cr.entryPc ⟨r₀, m₀⟩ → PrivFrameOk cr.privFrame.numSlots r₀.sp m₀)
+    (hRes : SpecsClosed wRes cm.symEnv Ψ_cold H)
+    (hEntry : ∀ cr ∈ wit.regions, ∀ r₀ m₀,
+      Func.spec (legalEnv lt (witContifyEnv cm wit)) ((liftContifyRegion cm cr).mid lt).body
+        (encodeTup lt regSig r₀.toRegsV.toTup) m₀
+        (legalPost lt (regionRetPost cr.abi (PsiContHyb cm wit Ψ_cold H) r₀.rp))
+        (legalXPost lt X) → Ψ_cold cr.entryPc ⟨r₀, m₀⟩)
+    (hDrop : ∀ cr ∈ wit.regions, cr.retainFallbacks = false →
+      ∀ pc ∈ cr.allPcs, pc ≠ cr.entryPc → ∀ st,
+        PsiContReg cm wit Ψ_cold H pc st → Ψ_cold pc st) :
+    SpecsClosed cm cm.symEnv (PsiContHyb cm wit Ψ_cold H) H ∧
+      ∀ pc₀ st₀, cm.wp H pc₀ st₀ → Ψ_cold pc₀ st₀ :=
+  checkAndLiftContify_hybrid_src_sound cm wit Ψ_cold H X hLift hH hPriv hRes
+    (fun cr hCrMem r₀ m₀ hSrc => by
+      let s : SSpec := {
+        Γ := witContifyEnv cm wit
+        C := fun as rs xs m' Q' X' => ∃ (h₁ : as = regSig) (h₂ : rs = cr.abi.retSig),
+          Func.spec (witContifyEnv cm wit) (liftContifyRegion cm cr).body
+            (cast (congrArg (Tup Val) h₁) xs) m' (cast (congrArg Post h₂) Q') X'
+      }
+      have hSat : ssa.Sat (liftContifyRegion cm cr) s := fun xs m' Q' X' ⟨h₁, h₂, hSp⟩ => by
+        cases h₁; cases h₂; exact hSp
+      exact hEntry cr hCrMem r₀ m₀
+        (midEnd_sound lt (liftContifyRegion cm cr) ((liftContifyRegion cm cr).mid lt) s
+          (liftContifyRegion_wf cm cr) (by simp [hSupp cr hCrMem]) hSat
+          (encodeTup lt regSig r₀.toRegsV.toTup) m₀ _ _
+          ⟨rfl, rfl, r₀.toRegsV.toTup,
+            regionRetPost cr.abi (PsiContHyb cm wit Ψ_cold H) r₀.rp, X, ⟨rfl, rfl, hSrc⟩,
+            rfl, rfl, rfl⟩))
+    hDrop
 
 end LeanQbe.T.Unified

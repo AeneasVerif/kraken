@@ -42,8 +42,13 @@ namespace LeanQbe.T
 
 /-! ## 1. Callee covers and table agreement -/
 
-/-- `S` lists every direct callee signature that `compileModule` looks up for `fs`. -/
+/-- `S` lists every direct callee signature that `compileModule` looks up for `fs` (uniformly across
+all `Hints.crossData` values). -/
 @[expose] def CalleesCover (lt : LegalTarget) (fs : List Fn) (S : List SigEntry) : Prop :=
+  ∀ f ∈ fs, ∀ cd : List Nat, ∀ g ∈ (Fn.midWith lt cd f).ext.callees, g ∈ S
+
+/-- Callee cover specialized to empty `crossData` (`f.mid lt`). -/
+@[expose] def CalleesCoverEmpty (lt : LegalTarget) (fs : List Fn) (S : List SigEntry) : Prop :=
   ∀ f ∈ fs, ∀ g ∈ (f.mid lt).ext.callees, g ∈ S
 
 /-- Exact list of direct callees of `fs`, computed by running the mid-end (no `Rega`). -/
@@ -51,16 +56,16 @@ namespace LeanQbe.T
   fs.flatMap fun f => (f.mid lt).ext.callees
 
 theorem calleesCover_midCallees (lt : LegalTarget) (fs : List Fn) :
-    CalleesCover lt fs (midCallees lt fs) := by
+    CalleesCoverEmpty lt fs (midCallees lt fs) := by
   intro f hf g hg
   exact List.mem_flatMap.mpr ⟨f, hf, hg⟩
 
-/-- Kernel-reducible checker for `CalleesCover` (membership via `SigEntry.beq`). -/
+/-- Kernel-reducible checker for `CalleesCoverEmpty` (membership via `SigEntry.beq`). -/
 @[expose] def checkCalleesCover (lt : LegalTarget) (fs : List Fn) (S : List SigEntry) : Bool :=
   fs.all fun f => (f.mid lt).ext.callees.all fun g => S.any (SigEntry.beq g)
 
 theorem calleesCover_of_check {lt : LegalTarget} {fs : List Fn} {S : List SigEntry}
-    (h : checkCalleesCover lt fs S = true) : CalleesCover lt fs S := by
+    (h : checkCalleesCover lt fs S = true) : CalleesCoverEmpty lt fs S := by
   intro f hf g hg
   have hall := List.all_eq_true.mp (List.all_eq_true.mp h f hf) g hg
   obtain ⟨s, hs, hbeq⟩ := List.any_eq_true.mp hall
@@ -69,15 +74,15 @@ theorem calleesCover_of_check {lt : LegalTarget} {fs : List Fn} {S : List SigEnt
 
 theorem CalleesCover.mono {lt : LegalTarget} {fs : List Fn} {S S' : List SigEntry}
     (h : CalleesCover lt fs S) (hsub : ∀ g ∈ S, g ∈ S') : CalleesCover lt fs S' :=
-  fun f hf g hg => hsub g (h f hf g hg)
+  fun f hf cd g hg => hsub g (h f hf cd g hg)
 
 theorem CalleesCover.append {lt : LegalTarget} {fs₁ fs₂ : List Fn} {S : List SigEntry}
     (h₁ : CalleesCover lt fs₁ S) (h₂ : CalleesCover lt fs₂ S) :
     CalleesCover lt (fs₁ ++ fs₂) S := by
-  intro f hf
+  intro f hf cd
   rcases List.mem_append.mp hf with h | h
-  · exact h₁ f h
-  · exact h₂ f h
+  · exact h₁ f h cd
+  · exact h₂ f h cd
 
 theorem CalleesCover.of_eq {lt : LegalTarget} {fs₁ fs₂ : List Fn} {S : List SigEntry}
     (heq : fs₁ = fs₂) (h : CalleesCover lt fs₂ S) : CalleesCover lt fs₁ S :=
@@ -154,7 +159,7 @@ theorem compileModule_mono_callees {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {exits : List Sym} {nX : Nat} :
     ∀ {ext₁ ext₂ : List (SigEntry × Nat)} {fs : List Fn} {hints : List I.Hints}
       {code : List I.Directive} {bounds : List (Sym × Nat)},
-      (∀ f ∈ fs, ∀ g ∈ (f.mid lt).ext.callees, ∀ bg,
+      (∀ f ∈ fs, ∀ cd : List Nat, ∀ g ∈ (Fn.midWith lt cd f).ext.callees, ∀ bg,
         lookupBound ext₁ g = some bg → lookupBound ext₂ g = some bg) →
       compileModule I lt raBytes ext₁ exits nX fs hints = .ok (code, bounds) →
       compileModule I lt raBytes ext₂ exits nX fs hints = .ok (code, bounds)
@@ -164,6 +169,50 @@ theorem compileModule_mono_callees {I : Isa} {lt : LegalTarget} {raBytes : Nat}
   | ext₁, ext₂, f :: fs, hint :: hints, code, bounds, hmono, h => by
     have hsupp := compileModule_cons_supportsSource h
     rw [compileModule_cons_mid hsupp] at h ⊢
+    dsimp only at h ⊢
+    cases hl : Rega.lowerFn I hint (Fn.midWith lt hint.crossData f).ext
+        (Fn.midWith lt hint.crossData f) with
+    | error e => simp [hl] at h
+    | ok c =>
+      cases hchk : checkAndBoundExt I raBytes exits nX ext₁ hint
+          (Fn.midWith lt hint.crossData f).ext with
+      | none => simp [hl, hchk] at h
+      | some b =>
+        simp only [hl, hchk] at h ⊢
+        rw [checkAndBoundExt_mono_on (hmono f List.mem_cons_self hint.crossData) hchk]
+        dsimp only
+        cases hrest : compileModule I lt raBytes
+            (((Fn.midWith lt hint.crossData f).sig, b) :: ext₁) exits nX fs hints with
+        | error e => simp [hrest] at h
+        | ok res =>
+          simp only [hrest] at h
+          rw [compileModule_mono_callees
+            (fun f' hf' cd g hg => lookupBound_cons_mono_on
+              (hmono f' (List.mem_cons_of_mem f hf') cd g hg)) hrest]
+          exact h
+
+/-- `compileModule_mono_callees` when `hints` all have empty `crossData`. -/
+theorem compileModule_mono_callees_empty {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {exits : List Sym} {nX : Nat} :
+    ∀ {ext₁ ext₂ : List (SigEntry × Nat)} {fs : List Fn} {hints : List I.Hints}
+      {code : List I.Directive} {bounds : List (Sym × Nat)},
+      (∀ f ∈ fs, ∀ g ∈ (f.mid lt).ext.callees, ∀ bg,
+        lookupBound ext₁ g = some bg → lookupBound ext₂ g = some bg) →
+      hints.all (fun h => h.crossData.isEmpty) = true →
+      compileModule I lt raBytes ext₁ exits nX fs hints = .ok (code, bounds) →
+      compileModule I lt raBytes ext₂ exits nX fs hints = .ok (code, bounds)
+  | _, _, [], [], _, _, _, _, h => h
+  | _, _, [], _ :: _, _, _, _, _, h => by dsimp only [compileModule] at h; cases h
+  | _, _, _ :: _, [], _, _, _, _, h => by dsimp only [compileModule] at h; cases h
+  | ext₁, ext₂, f :: fs, hint :: hints, code, bounds, hmono, hcd, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at hcd
+    have hsupp := compileModule_cons_supportsSource h
+    rw [compileModule_cons_mid hsupp] at h ⊢
+    dsimp only at h ⊢
+    have hmidEq : Fn.midWith lt hint.crossData f = f.mid lt := by
+      dsimp only [Fn.midWith, Fn.midFromEarlyWith, Fn.mid, Fn.midFromEarly]
+      simp only [hcd.1, ↓reduceIte]
+    rw [hmidEq] at h ⊢
     cases hl : Rega.lowerFn I hint (f.mid lt).ext (f.mid lt) with
     | error e => simp [hl] at h
     | ok c =>
@@ -178,9 +227,9 @@ theorem compileModule_mono_callees {I : Isa} {lt : LegalTarget} {raBytes : Nat}
         | error e => simp [hrest] at h
         | ok res =>
           simp only [hrest] at h
-          rw [compileModule_mono_callees
+          rw [compileModule_mono_callees_empty
             (fun f' hf' g hg => lookupBound_cons_mono_on
-              (hmono f' (List.mem_cons_of_mem f hf') g hg)) hrest]
+              (hmono f' (List.mem_cons_of_mem f hf') g hg)) hcd.2 hrest]
           exact h
 
 /-- `compileModule_mono_callees` stated with a callee cover `S` and table agreement on `S`. -/
@@ -191,7 +240,7 @@ theorem compileModule_mono_cover {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     (hagree : ∀ g ∈ S, ∀ bg, lookupBound ext₁ g = some bg → lookupBound ext₂ g = some bg)
     (h : compileModule I lt raBytes ext₁ exits nX fs hints = .ok (code, bounds)) :
     compileModule I lt raBytes ext₂ exits nX fs hints = .ok (code, bounds) :=
-  compileModule_mono_callees (fun f hf g hg => hagree g (hcov f hf g hg)) h
+  compileModule_mono_callees (fun f hf cd g hg => hagree g (hcov f hf cd g hg)) h
 
 /-- Boolean form of `compileModule_mono_cover` (`checkExtAgreeOn`). -/
 theorem compileModule_mono_check {I : Isa} {lt : LegalTarget} {raBytes : Nat}
@@ -202,6 +251,18 @@ theorem compileModule_mono_check {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     (h : compileModule I lt raBytes ext₁ exits nX fs hints = .ok (code, bounds)) :
     compileModule I lt raBytes ext₂ exits nX fs hints = .ok (code, bounds) :=
   compileModule_mono_cover hcov (extAgreeOn_of_check hagree) h
+
+/-- Boolean form for `CalleesCoverEmpty` when `hints` have empty `crossData`. -/
+theorem compileModule_mono_check_empty {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {exits : List Sym} {nX : Nat} {ext₁ ext₂ : List (SigEntry × Nat)} {fs : List Fn}
+    {hints : List I.Hints} {code : List I.Directive} {bounds : List (Sym × Nat)}
+    {S : List SigEntry} (hcov : CalleesCoverEmpty lt fs S)
+    (hcd : hints.all (fun h => h.crossData.isEmpty) = true)
+    (hagree : checkExtAgreeOn S ext₁ ext₂ = true)
+    (h : compileModule I lt raBytes ext₁ exits nX fs hints = .ok (code, bounds)) :
+    compileModule I lt raBytes ext₂ exits nX fs hints = .ok (code, bounds) :=
+  compileModule_mono_callees_empty
+    (fun f hf g hg => extAgreeOn_of_check hagree g (hcov f hf g hg)) hcd h
 
 /-! ## 3. Retyping literal-backed `Compiled` bundles and `CompiledChunk`s -/
 
@@ -271,8 +332,16 @@ example a stored literal-cover theorem from the chunk's original build). -/
 /-- Relink chunk `c` to callee table `ext₂` with kernel-checked cover `S` and agreement. -/
 @[expose] def relink (c : CompiledChunk T lt exits nX) (ext₂ : List (SigEntry × Nat))
     (S : List SigEntry) (hcov : checkCalleesCover lt c.fs S = true)
-    (hagree : checkExtAgreeOn S c.extCallees ext₂ = true) : CompiledChunk T lt exits nX :=
-  c.relinkCover ext₂ S (calleesCover_of_check hcov) hagree
+    (hagree : checkExtAgreeOn S c.extCallees ext₂ = true)
+    (hcd : c.hints.all (fun h => h.crossData.isEmpty) = true := by rfl) :
+    CompiledChunk T lt exits nX where
+  extCallees := ext₂
+  fs := c.fs
+  hints := c.hints
+  maxBound := c.maxBound
+  compiled := c.compiled.reExt ext₂
+    (compileModule_mono_check_empty (calleesCover_of_check hcov) hcd hagree
+      c.compiled.compileModule_eq)
 
 variable (c : CompiledChunk T lt exits nX) (ext₂ : List (SigEntry × Nat)) (S : List SigEntry)
 
@@ -290,18 +359,20 @@ variable (c : CompiledChunk T lt exits nX) (ext₂ : List (SigEntry × Nat)) (S 
 @[simp] theorem relinkCover_host (hcov hagree) :
     (c.relinkCover ext₂ S hcov hagree).compiled.host = c.compiled.host := rfl
 
-@[simp] theorem relink_extCallees (hcov hagree) : (c.relink ext₂ S hcov hagree).extCallees = ext₂ :=
-  rfl
-@[simp] theorem relink_fs (hcov hagree) : (c.relink ext₂ S hcov hagree).fs = c.fs := rfl
-@[simp] theorem relink_hints (hcov hagree) : (c.relink ext₂ S hcov hagree).hints = c.hints := rfl
-@[simp] theorem relink_maxBound (hcov hagree) :
-    (c.relink ext₂ S hcov hagree).maxBound = c.maxBound := rfl
-@[simp] theorem relink_code (hcov hagree) :
-    (c.relink ext₂ S hcov hagree).compiled.code = c.compiled.code := rfl
-@[simp] theorem relink_bounds (hcov hagree) :
-    (c.relink ext₂ S hcov hagree).compiled.bounds = c.compiled.bounds := rfl
-@[simp] theorem relink_host (hcov hagree) :
-    (c.relink ext₂ S hcov hagree).compiled.host = c.compiled.host := rfl
+@[simp] theorem relink_extCallees (hcov hagree hcd) :
+    (c.relink ext₂ S hcov hagree hcd).extCallees = ext₂ := rfl
+@[simp] theorem relink_fs (hcov hagree hcd) :
+    (c.relink ext₂ S hcov hagree hcd).fs = c.fs := rfl
+@[simp] theorem relink_hints (hcov hagree hcd) :
+    (c.relink ext₂ S hcov hagree hcd).hints = c.hints := rfl
+@[simp] theorem relink_maxBound (hcov hagree hcd) :
+    (c.relink ext₂ S hcov hagree hcd).maxBound = c.maxBound := rfl
+@[simp] theorem relink_code (hcov hagree hcd) :
+    (c.relink ext₂ S hcov hagree hcd).compiled.code = c.compiled.code := rfl
+@[simp] theorem relink_bounds (hcov hagree hcd) :
+    (c.relink ext₂ S hcov hagree hcd).compiled.bounds = c.compiled.bounds := rfl
+@[simp] theorem relink_host (hcov hagree hcd) :
+    (c.relink ext₂ S hcov hagree hcd).compiled.host = c.compiled.host := rfl
 
 end CompiledChunk
 

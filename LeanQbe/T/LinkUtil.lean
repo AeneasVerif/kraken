@@ -40,35 +40,71 @@ theorem fn_name_not_mem_externs_mod {M : Module} (hnd : M.namesNodup)
 
 /-! ## 2. Shared Label-Uniqueness Proofs -/
 
-theorem compile_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa) (lt : LegalTarget) :
+private def compileBy (I : Isa) (fnMid : Fn → I.Hints → Fn) :
+    List Fn → List I.Hints → Except String (List I.Directive)
+  | [], [] => Except.ok []
+  | f :: fs, h :: hs =>
+    let mf := fnMid f h
+    let c1 : Except String (List I.Directive) :=
+      match Rega.lowerFn I h mf.ext mf with
+      | .ok c => Except.ok (I.postPair c)
+      | .error e => Except.error e
+    match c1, compileBy I fnMid fs hs with
+    | Except.ok c, Except.ok cs => Except.ok (c ++ cs)
+    | Except.error e, _ => Except.error s!"{f.name}: {e}"
+    | _, Except.error e => Except.error e
+  | _, _ => Except.error "compile: fn/hints length mismatch"
+
+private theorem compileBy_eq_compile (I : Isa) (lt : LegalTarget) :
+    ∀ fs hs, compileBy I (fun f _ => f.mid lt) fs hs = compile I lt fs hs
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | f :: fs, h :: hs => by
+    dsimp only [compileBy, compile, compileFn]
+    rw [compileBy_eq_compile I lt fs hs]
+    rfl
+
+private theorem compileBy_eq_compileWith (I : Isa) (lt : LegalTarget) :
+    ∀ fs hs, compileBy I (fun f h => Fn.midWith lt h.crossData f) fs hs = compileWith I lt fs hs
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | f :: fs, h :: hs => by
+    dsimp only [compileBy, compileWith, compileFnWith]
+    rw [compileBy_eq_compileWith I lt fs hs]
+    rfl
+
+private theorem compileBy_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa)
+    (fnMid : Fn → T.toIsa.Hints → Fn) (hname : ∀ f h, (fnMid f h).name = f.name) :
     ∀ {fs : List Fn} {hints : List T.toIsa.Hints} {code : List T.Directive},
-      compile T.toIsa lt fs hints = .ok code →
+      compileBy T.toIsa fnMid fs hints = .ok code →
       (fs.map Fn.name).Nodup → fs.all (fun f => fnNameOk f.name) = true →
       (∀ (i : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
         ∃ f ∈ fs, l = f.name ∨ ∃ a, l = Rega.lname f.name a) ∧
       (∀ (i j : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
         code[j]? = some (T.frame.label l) → i = j)
   | [], [], _, hcm, _, _ => by
-      dsimp only [compile] at hcm; simp only [Except.ok.injEq] at hcm; subst hcm
+      dsimp only [compileBy] at hcm; simp only [Except.ok.injEq] at hcm; subst hcm
       exact ⟨fun _ _ hi => by simp at hi, fun _ _ _ hi => by simp at hi⟩
   | [], _ :: _, _, hcm, _, _ | _ :: _, [], _, hcm, _, _ => by
-      dsimp only [compile] at hcm; cases hcm
+      dsimp only [compileBy] at hcm; cases hcm
   | f :: fs, h :: hs, code, hcm, hnd, hok => by
       simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-      simp only [List.all_cons, Bool.and_eq_true] at hok; dsimp only [compile] at hcm
+      simp only [List.all_cons, Bool.and_eq_true] at hok; dsimp only [compileBy] at hcm
       split at hcm
       · rename_i c cs hl hrest
         simp only [Except.ok.injEq] at hcm; subst hcm
-        obtain ⟨ih_mem, ih_uniq⟩ := compile_code_labels hcl lt hrest hnd.2 hok.2
-        dsimp only [compileFn] at hl
-        cases hlow : Rega.lowerFn T.toIsa h (f.mid lt).ext (f.mid lt) with
+        obtain ⟨ih_mem, ih_uniq⟩ := compileBy_code_labels hcl fnMid hname hrest hnd.2 hok.2
+        cases hlow : Rega.lowerFn T.toIsa h (fnMid f h).ext (fnMid f h) with
         | error _ => simp [hlow] at hl
         | ok origCode =>
           simp only [hlow, Except.ok.injEq] at hl; subst hl
           have hc_mem : ∀ (i : Nat) (l : Sym),
               (T.toIsa.postPair origCode)[i]? = some (T.frame.label l) →
-              l = f.name ∨ ∃ a, l = Rega.lname f.name a :=
-            fun i l hi => lowerFn_postPair_label_mem hcl hlow i l hi
+              l = f.name ∨ ∃ a, l = Rega.lname f.name a := by
+            intro i l hi
+            simpa [hname f h] using lowerFn_postPair_label_mem hcl hlow i l hi
           have hc_uniq := lowerFn_postPair_labelsUnique hcl hlow
           constructor
           · intro i l hi
@@ -104,6 +140,28 @@ theorem compile_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa) (lt : L
                 (j - (T.toIsa.postPair origCode).length) l hi hj; omega
       · simp at hcm
       · simp at hcm
+
+theorem compile_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa) (lt : LegalTarget)
+    {fs : List Fn} {hints : List T.toIsa.Hints} {code : List T.Directive}
+    (hcm : compile T.toIsa lt fs hints = .ok code)
+    (hnd : (fs.map Fn.name).Nodup) (hok : fs.all (fun f => fnNameOk f.name) = true) :
+    (∀ (i : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
+      ∃ f ∈ fs, l = f.name ∨ ∃ a, l = Rega.lname f.name a) ∧
+    (∀ (i j : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
+      code[j]? = some (T.frame.label l) → i = j) :=
+  compileBy_code_labels hcl (fun f _ => f.mid lt) (fun _ _ => rfl)
+    ((compileBy_eq_compile T.toIsa lt fs hints).symm ▸ hcm) hnd hok
+
+theorem compileWith_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa) (lt : LegalTarget)
+    {fs : List Fn} {hints : List T.toIsa.Hints} {code : List T.Directive}
+    (hcm : compileWith T.toIsa lt fs hints = .ok code)
+    (hnd : (fs.map Fn.name).Nodup) (hok : fs.all (fun f => fnNameOk f.name) = true) :
+    (∀ (i : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
+      ∃ f ∈ fs, l = f.name ∨ ∃ a, l = Rega.lname f.name a) ∧
+    (∀ (i j : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
+      code[j]? = some (T.frame.label l) → i = j) :=
+  compileBy_code_labels hcl (fun f h => Fn.midWith lt h.crossData f) (fun _ _ => rfl)
+    ((compileBy_eq_compileWith T.toIsa lt fs hints).symm ▸ hcm) hnd hok
 
 theorem append_exits_labelsUnique {T : Target} (hcl : Rega.LabelClean T.toIsa)
     {fs : List Fn} {exits : List Sym} {code : List T.Directive}

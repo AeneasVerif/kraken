@@ -1153,6 +1153,48 @@ flat_pass_corollaries pathCondOptFlat, Func.pathCondOpt, Func.pathCondOpt_wf,
   pathCondOptFlat_eq, denoteFunc_pathCondOptFlat, pathCondOptFlat_wfCheck,
   pathCondOptFlatFn, pathCondOptFlatFn_toFn, pathCondOptFlatFn_wfCheck
 
+/-- Exact `TFlat` equivalence for `pathCondOptFlatWith` under `wfCheck = true`. -/
+theorem pathCondOptFlatWith_eq (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    pathCondOptFlatWith plans? as tf =
+      reifyFunc (Func.pathCondOptWith plans? (denoteFunc (as := as) tf)) := by
+  unfold Func.pathCondOptWith
+  cases plans? with
+  | none => exact pathCondOptFlat_eq tf hwf
+  | some ps =>
+    rcases ps with ⟨p1, p2⟩
+    dsimp only [pathCondOptFlatWith]
+    rw [reifyFunc_denoteFunc_eq tf hwf]
+    split
+    · have h1 := crossWithPlanFlat_eq p1 tf hwf
+      have hwf1 : (Func.crossWithPlan p1 (denoteFunc (as := as) tf)).Wf :=
+        Func.crossWithPlan_wf p1 (Func.wf_of_denote (as := as) tf rfl)
+      have hwfFlat : (crossWithPlanFlat as p1 tf).wfCheck (pushTypes as []) [] = true := by
+        rw [h1]; exact PassFlatKit.reifyFunc_wfCheck hwf1
+      have h2 := crossWithPlanFlat_eq p2 (crossWithPlanFlat as p1 tf) hwfFlat
+      rw [h2, h1]
+    · exact pathCondCoreFlat_eq tf hwf
+
+/-- `denoteFunc (pathCondOptFlatWith plans? as tf) = Func.pathCondOptWith plans? (denoteFunc tf)`
+under `wfCheck = true`. -/
+theorem pathCondOptFlatWith_wfCheck (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (pathCondOptFlatWith plans? as tf).wfCheck (pushTypes as []) [] = true := by
+  rw [pathCondOptFlatWith_eq plans? tf hwf]
+  exact PassFlatKit.reifyFunc_wfCheck
+    (Func.pathCondOptWith_wf plans? (Func.wf_of_denote (as := as) tf rfl))
+
+theorem denoteFunc_pathCondOptFlatWith (plans? : Option (CrossPlan × CrossPlan))
+    {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (pathCondOptFlatWith plans? as tf) =
+      Func.pathCondOptWith plans? (denoteFunc (as := as) tf) :=
+  OptFlatSimKit.denoteFunc_of_flat_eq
+    (fun hf => Func.pathCondOptWith_wf plans? hf) tf hwf
+    (pathCondOptFlatWith_eq plans? tf hwf)
+
 end
 
 end OptFlatPathCond

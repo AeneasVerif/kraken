@@ -3,6 +3,11 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS19
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS18
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS17
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS16
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS15
 
 set_option autoImplicit false
 
@@ -57,7 +62,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "kXudWWyW00d/t/lh/////lz/x/+zR0000201"]
 @[expose] def ext_kissat_def_kitten_backtrack_fallback : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_def_kitten_propagate_fallback : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_propagate_fallback : x64Isa.Hints :=
+  let h := _decH #[
   "aF2D06140000260D241C0C293904000904390C570E320F0G3508000341041A0808380333030C050C040505",
   "35000541050008350C00084A0015350C080C044A080C2A1101080000030505353G053438040A0403341805",
   "04040C0C2F0F0F0F1334300435340C0C0C0C01010G00000E0303333403343G040A040E34180304040C0C2F",
@@ -74,6 +80,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWWWWeWW00amamXaWWamWWWmWWWWXeqXaamWWYWWWWfWWWXWWWWWYnemoWamWqWgWfWeWoWWaeYWWWmYWXaWb",
   "00XWWXmWWWdWWkkddWWWWWWWyXukkZWWWWkWWyykkWWWWWkWZmWyWkWcXueddWXucZWZWZmWWW00//o/o/zt//",
   "s///+/////zktzts///x////j///z/////wzk+h/o/+t/h/j/l+f//tlv//+/x/yt/rV000A601789A"]
+  { h with crossData := CrossOracleS19.cd_kissat_def_kitten_propagate_fallback }
 @[expose] def ext_kissat_def_kitten_propagate_fallback : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_def_kitten_analyze_clause_fallback : x64Isa.Hints := _decH #[
@@ -84,7 +91,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "040178"]
 @[expose] def ext_kissat_def_kitten_analyze_clause_fallback : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_def_kitten_analyze_fallback : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_analyze_fallback : x64Isa.Hints :=
+  let h := _decH #[
   "dR29005G140004030A2107043B080C030A045A030A0441030A0301043301030A0B0B1G000G0A0018380C08",
   "58380C0858380C0858380C085408000C18380C040C08540C0E07010400000100103838080C040C08380C03",
   "0B040C200A140B390F00080008140C04351F2A243400090340080B34043353340C0A0A3C0A14330F0C1B15",
@@ -107,11 +115,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWZmkdZmkXuWdWWWkWWWdWWyWWaWWkWZmYWyZmkXudWyZmkWWWWXuWWyWZmWkWWWW00X/////x//////r////",
   "l/////+t///////zhx////d//m/////////vld//m/////////xdt+l/lz/xw/////x/l+//tj//xkf/vl/kbj",
   "+l/o/+Z/+///l//t//x/ot/tluzt/j/zt/kx//R0001601789A"]
+  { h with crossData := CrossOracleS17.cd_kissat_def_kitten_analyze_fallback }
 @[expose] def ext_kissat_def_kitten_analyze_fallback : List (SigEntry × Nat) :=
   [(("kissat_def_kitten_analyze_clause_fallback", [i64, i32, i32], []), 40),
    (("kissat_def_kitten_mtf_fallback", [i64, i32], []), 8)]
 
-@[expose] def hint_kissat_def_kitten_solve_fallback : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_solve_fallback : x64Isa.Hints :=
+  let h := _decH #[
   "b73700130003140C0436172A243400090541030B34043B5B340C0A0A3C4A271B1E130000000F3A19390C04",
   "0C08380C040C08380C040C054101040C0600000605053536053939090A09093518060505040C040C040C1A",
   "3E390C190A090A11090C04044109390C2C0808410939040C11040C08084104380C2C0303410838040C1111",
@@ -126,11 +136,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWeWWWWWqaqWfWYeWoWaYqWWmWaWegWWWWWeXWYWWm20ZmWddZpnuXWZmWXyWWWXulWWydmWWkZuWdXyWWWWWW",
   "WWWWZmWddZpmWWWyWdWXuWkWWWWWWWWWWWkXuykXudWWyW00l/x/lx////l/////zl//xvl/r++/x/ttz/xtt+",
   "/zz/l+xlll/lvvv///l////+tod/b/vl+h/twt/+//t/lh/////lz/x/+zR0002501789"]
+  { h with crossData := CrossOracleS19.cd_kissat_def_kitten_solve_fallback }
 @[expose] def ext_kissat_def_kitten_solve_fallback : List (SigEntry × Nat) :=
   [(("kissat_def_kitten_propagate_fallback", [i64], [i32]), 136),
    (("kissat_def_kitten_analyze_fallback", [i64, i32], [.bool]), 104)]
 
-@[expose] def hint_kissat_def_kitten_core_fallback : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_core_fallback : x64Isa.Hints :=
+  let h := _decH #[
   "d527091F00000A00185858585408000C18540C130C0A00185858585408000C18540C043505033805040008",
   "0A001333030C03530333030C03530333030C03530333030C035403000C1333030C040C03540C1400040A12",
   "043303000438110804340008360604350604000A050A0A001838080C0A08580838080C0A08580838080C0A",
@@ -153,9 +165,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "kWWWeydXuXudWWWZmWkWeZmdmkW+XuZudWkWWnukWZmYXukZmyWWWXuXWydXukWW00lzv+h/vl+h/o/+yy/b/y",
   "t/ld/l/l/xv//X//////oz/q//qpqt/zX//b///o///vl//yt/phwl//l+/x/zlp/yt/ul/x///l//z///t/oy",
   "///p/+Z//////btv//X//////orV0001601789A"]
+  { h with crossData := CrossOracleS18.cd_kissat_def_kitten_core_fallback }
 @[expose] def ext_kissat_def_kitten_core_fallback : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_def_certify_unit : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_certify_unit : x64Isa.Hints :=
+  let h := _decH #[
   "d773141E121718140C000408040404000B0C0B1B140C04041A2404340D041A04341A043D150A39340A090C",
   "3R01090C044106090C000G102G06090C210C043S010441000G102G280C1A0014293939393939393409000C",
   "1429340C3S010404202900092A1G1315161218076A190A09212A0909B90471010B0B0C141A14043408041A",
@@ -181,12 +195,14 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWXWiXWWWXiWiWWmWyYiXuWyWWuWWWmWWWWWWWWoWWWWWWWWXpWaiyvvppcWWWWeWZWYWWWWmWWcWWeWkXcWyW",
   "kWWWWeWW00y//td///////o////////tt++////xxx+dty//ul///////lp//Z/l//p/zZ/odyt/l+/z//tyw/",
   "//////xx/ll///zzz/Z+l/yd///////o/d/vc/u/ylv/okj/vZ+h/t/l+//xd+Zu//V0009601789A"]
+  { h with crossData := CrossOracleS17.cd_x64_kissat_def_certify_unit }
 @[expose] def ext_kissat_def_certify_unit : List (SigEntry × Nat) :=
   [(("kitten_init", [i64, i32], []), 88),
    (("kitten_add_clause", [i64, i64, i32], [.bool]), 56),
    (("kitten_solve", [i64, i64], [i64]), 392)]
 
-@[expose] def hint_kissat_find_definition_fallback : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_find_definition_fallback : x64Isa.Hints :=
+  let h := _decH #[
   "eH540C0101050C0016151G171815020404140C04040E0F81020402040A643E031A043E1D0A39340A090C3R",
   "01090C0B4100030B0B002B100B5B0B0B040B03090C0F0C21000D0C090018342B080B68080B68080B680408",
   "000C18342B040C0E3E3E31090F0C0E39030F0C043S010F0C0441000D0909002D200D0C036B0B0B0E0B0E3E",
@@ -226,6 +242,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "sWYeWiWWmWyYiWyWWWYWWWW00///+//////+l////vl/k+kkkl//////zg///yp/v//xulv/////yckZnvvvu/",
   "p/////t////////wxp//X///////yttd+l//////vl/lj/vZ/y//c///y//yd////////irvy//+/++x/odyt/",
   "l+//sdv///ugN000Q601789A"]
+  { h with crossData := CrossOracleS16.cd_x64_kissat_find_definition_fallback }
 @[expose] def ext_kissat_find_definition_fallback : List (SigEntry × Nat) :=
   [(("kissat_def_kitten_solve_fallback", [i64, i64, i32], [i64]), 200),
    (("kissat_def_kitten_core_fallback", [i64], []), 56),
@@ -274,7 +291,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "/l//pr/l/s/yZV000040178"]
 @[expose] def ext_kissat_def_kitten_backtrack : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_def_kitten_propagate : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_propagate : x64Isa.Hints :=
+  let h := _decH #[
   "cL29141214180C000C080C03030303030303030303030303030303220408041C0C28380400080B380C0A5G",
   "0E370F0436030005410B1A03033B0335050C030C0B030333000D0D410003360C00034A0016360C030C0B4A",
   "030C2A11010315160C000E00000E0B0D0D0404050504340535440B3D36140A040E34150604040C0C0F0909",
@@ -302,6 +320,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WYWWYmeWWWZmWZpmyykWWeWWWWWWZmdXvugXWWWWkWWkkZpnuWXWWWWWZmWyWdWZmZWkYXvuWkXmuWZWZmWWWW",
   "WWWW00d/x/b/b/xl+Y/j////l///////wu/w/s+x///l//uhzt///z////////hZ/hto/yt/r/w/w/x/ol/zx+",
   "l//s/x/yt////sX/V000L601789A"]
+  { h with crossData := CrossOracleS19.cd_kissat_def_kitten_propagate }
 @[expose] def ext_kissat_def_kitten_propagate : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_def_kitten_analyze_clause : x64Isa.Hints := _decH #[
@@ -314,7 +333,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "/zx///zn///lt/b/z///zv/////+sn/V0006601789A"]
 @[expose] def ext_kissat_def_kitten_analyze_clause : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_def_kitten_analyze : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_analyze : x64Isa.Hints :=
+  let h := _decH #[
   "h4341F150C000C0908030B0B03030808060609090202070702020G0G59190C090D0A2107093E0G0C0D0A09",
   "5A0D0A09410D0A0D010D3D010D0A0E0E170C070A001G3B0C0B5G0G3B0C0B5G0G3B0C0B5G0G3B0C0B590G00",
   "0C1G3G0C090C0G590C0G0B0103000C010C303939090C0E0C09390C030F0E0C200A053D0F39091D150C000C",
@@ -358,10 +378,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WZpmWWdWWyXmXWWZmWyWmdW+XudmkXyZmkWWWWXuWWyWZmWkWWWWWWWWWW00d/////+////////rn/////t///",
   "////zil////////+/uwd/z////p//ul////////ytp//ul////////ysllyyyyy////z//t/x//l/Yd//lz/+/",
   "//dh+//j/ud///xkf/vl/lnhlp/yt/m//t//z///l//x/ot/tluzt/j/zt/kx//////yZV000H601789A"]
+  { h with crossData := CrossOracleS15.cd_kissat_def_kitten_analyze }
 @[expose] def ext_kissat_def_kitten_analyze : List (SigEntry × Nat) :=
   [(("kissat_def_kitten_analyze_clause", [i64, i32, i32], []), 104)]
 
-@[expose] def hint_kissat_def_kitten_solve : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_solve : x64Isa.Hints :=
+  let h := _decH #[
   "c2321D0C00170C0E0G0G0505180C081A14043904000B4108063909345A4C2A37141918040E0C0C0C0E0404",
   "0G0G040404040D0D030A14330C04340C04390C0441010418150C000600000D060606060608080636083846",
   "083835180A080D38190308080B0C1AA90C190A090A11090C04044109390C2C0808410939040C11080C0404",
@@ -380,11 +402,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "G0kWWkkZpnuWXWWmXuWW+WWWWkZuWdXyWWZm+WXulWWWWZWWWWWZmWZpmyykWWeWWZmkXudWWWWWWWWWWWWdZn",
   "udW+WWWW00//z/tz////z////////hZ///zyt/wztt+/zz/l+zz/t/llx/sxxx//ld////l///////wu/u/x/l",
   "z/x//rl//t+//l//pr/l/s/zuV000B601789A"]
+  { h with crossData := CrossOracleS18.cd_kissat_def_kitten_solve }
 @[expose] def ext_kissat_def_kitten_solve : List (SigEntry × Nat) :=
   [(("kissat_def_kitten_propagate", [i64], [i32]), 216),
    (("kissat_def_kitten_analyze", [i64, i32], [.bool]), 296)]
 
-@[expose] def hint_kissat_def_kitten_core : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_core : x64Isa.Hints :=
+  let h := _decH #[
   "e024171G18190C00090C0C090F0F060609090E0E090909090A00135303530353035903000C13590C1B0C0A",
   "00135303530353035903000C13590C0935050B33050900030A001B3B0B0C0B5B0B3B0B0C0B5B0B3B0B0C0B",
   "5B0B3B0B0C0B590B000C1B3B0B0C090C0B590C190C070A17093B0B00093311030939000332020935020900",
@@ -414,9 +438,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "dWWmdWXyZmW+XuWlWyWdWWWakZmyWyZmWWXuWdWaXuZudWlWyXyZmdWWeydWXuXW+ZulXuWWWZmYXydm+ZmWWW",
   "WmW00d/tdvl/b/vl+h/xppyt/o/zy/z/z//ld/yd//////vk/wl/wfwh/+m//o///vl//yt//+h/vrzd//t/lz",
   "/+tv/+h/yd/z///t//+///x/vkl//v//X//////+hlp/+Z//////yt//rn/V0006601789A"]
+  { h with crossData := CrossOracleS18.cd_kissat_def_kitten_core }
 @[expose] def ext_kissat_def_kitten_core : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_def_kitten_extract_and_solve : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_def_kitten_extract_and_solve : x64Isa.Hints :=
+  let h := _decH #[
   "gI740C0002020200070C0717010908030G0E0E0F0D0D0202020202020202020202020202191617121B1806",
   "0404140C040406048303010404040G04036C0E0E0403033306031103330E1A033E160A33340A030C3R0103",
   "0C0641000F0505002F1006560606040605030C21000F0C030015342B050B65050B65050B650405000C1E34",
@@ -476,6 +502,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "uXuWkXWWYWXmWWWWWWWWY00Z///d/m////z///d/z/+h/xv/yd////tpppppp///////lyjZ////a/+l/++Z+l",
   "/////Xpmykkkkdy/////z//////////rtd/+Z///////vlkl///////vl/lj/n///x///p//m////////zotv/",
   "/z/zzt/alvl+/z/+///xuly////////tuk7000XA601789A"]
+  { h with crossData := CrossOracleS15.cd_x64_kissat_def_kitten_extract_and_solve }
 @[expose] def ext_kissat_def_kitten_extract_and_solve : List (SigEntry × Nat) :=
   [(("kissat_def_kitten_solve", [i64, i32], [i64]), 440),
    (("kissat_def_kitten_core", [i64], []), 104)]

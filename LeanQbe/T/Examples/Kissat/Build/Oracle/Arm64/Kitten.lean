@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS31
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS30
 
 set_option autoImplicit false
 
@@ -52,7 +54,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "7330304010505050102001156100000X80uF00000"]
 @[expose] def ext_kitten_add_ticks : List (SigEntry × Nat) := []
 
-@[expose] def hint_kitten_init : armIsa.Hints := _decH #[
+@[expose] def hint_kitten_init : armIsa.Hints :=
+  let h := _decH #[
   "b6350001050405050501060006160708010115080810090A05080A1B1C0D051E2E15080507050F053G740G",
   "0100440036220D040D0H0D0A0D0D020207225D022I02022402022G02022602022J0K011A0202720A010842",
   "08013A720A01084208013A720A01084208014A3D3A320A01084A0801020146063A36320601084602080144",
@@ -78,6 +81,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "eWWK0iWmWWZWWXWaWWWmWzmiWWcWeuuuuWXmYdccZXWWiWnnnnmWcWeWWXmWcWeWWXmWcWeWWXmXvzvzuWWWXu",
   "WWWWZWaWWWuWcWWWWWWWWg00Z/+tp/m////vklyd///yt//+ju/ul///+y/+Z////vtn/m////zv/ul///zv/u",
   "l///zv/ul///zt////////l////y/yd///+Z//xtbzqlm+70a0010"]
+  { h with crossData := CrossOracleS30.cd_kitten_init }
 @[expose] def ext_kitten_init : List (SigEntry × Nat) := []
 
 @[expose] def hint_kitten_watch_clause : armIsa.Hints := _decH #[
@@ -140,7 +144,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "t////////V00020"]
 @[expose] def ext_kitten_analyze_clause : List (SigEntry × Nat) := []
 
-@[expose] def hint_kitten_analyze : armIsa.Hints := _decH #[
+@[expose] def hint_kitten_analyze : armIsa.Hints :=
+  let h := _decH #[
   "g63D1U122202022B02022502022O02022T0202040204022Q2R0V4F3A1G0K4334030K0208360K02081I1702",
   "080I083E170802083J02080902083X1160K27063204331K0G0K13070G0K0G07130709020A0A2C0A0A2P0A0",
   "A2A0A0A0D0A0D0A2A2D0E0N3I1A0J0H0K433G030K02083D0K02081F1702080F083J170802083H02080X002",
@@ -171,10 +176,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "XmWXmWWWWeWdWWehwdtdWWWWWWeuWWWWXmWXmWWWWeWdWXWWhwdtddd00Xyl+/////////+d/l////////////",
   "///l//////y//yd////////bb/td/lx/t/q//+////l////l/zta//xtd//m/////////vl/lvy/yr/xytyt+h",
   "/x///////zuztxl/zx/vy/yr/xytyt+h/x//////////V0002B9ABC46D5EFG"]
+  { h with crossData := CrossOracleS30.cd_kitten_analyze }
 @[expose] def ext_kitten_analyze : List (SigEntry × Nat) :=
   [(("kitten_move_to_front", [i64, i32], []), 0)]
 
-@[expose] def hint_kitten_solve : armIsa.Hints := _decH #[
+@[expose] def hint_kitten_solve : armIsa.Hints :=
+  let h := _decH #[
   "cF32000102030202020105000212071T02022T1O120K1A070J022H02022F0202220303291D0300362E443G",
   "053I072G3E1G000D060K4200120K120K130302010B0B0U3K03032X003032303032X10O0O2V0O1N131S4P1R",
   "03080K2S0K432507070408050505040G06260A0A2A0D0D2E0505251D554G050K05121K03020213080K0207",
@@ -195,6 +202,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WK0cWobvvvueXmWXmWWWZXmWicWWXmuWcZWWWWWWWWcWoZpppmWWWiWWWWWWkkklWXeWWWWWWWWemeuXmZppxm",
   "WXyWWg00l//xx/t/+++d/l//////////xvl+tjz/lxxz/k+/tzz+/s/+++d/l////////+e//tzz///////lul",
   "l+/z/zd//t///x////xx//lm+70a002B9ABC46D5EFG"]
+  { h with crossData := CrossOracleS30.cd_kitten_solve }
 @[expose] def ext_kitten_solve : List (SigEntry × Nat) :=
   [(("kitten_propagate", [i64], [i32]), 128),
    (("kitten_analyze", [i64, i32], [.bool]), 112)]
@@ -212,7 +220,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "Wetk+ZWWZWXyWWg00l//mZ++///z//lb/b/zlw/xxz///xzl//t///+/lj////lm+70a00069ABC46"]
 @[expose] def ext_kitten_flip_literal : List (SigEntry × Nat) := []
 
-@[expose] def hint_kitten_add_live_clause : armIsa.Hints := _decH #[
+@[expose] def hint_kitten_add_live_clause : armIsa.Hints :=
+  let h := _decH #[
   "c5440001040G040404010G000414071204042213151407140K1D0709042C04042B04042H04042F1E04003A",
   "2I4G36043J07263I16000E0A0K4400340K440K04042G0714160M0A1D080D0D030D0E0D2D2E0I3J760A0D06",
   "060E06260A2A0E2E2E1D070E0D0I0J096F0J3F6D093E161G070707050G160D0A2E0A0A2I0A0A2A0505251J",
@@ -227,6 +236,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "mWWWWmaeWWeWWK0cWfXvvvuWWWWWWWWWuXaddddWWWWWWiWoZpppmWWWdYidYiWkzxuWYdcbzWWWkWWWWWWWWW",
   "YaYcWiWyy+yWWWXyWWg00X//zyl+/////////zl/x/n/x/////////nu/z/////////xh///////x/////////",
   "/uxz/l/+//l/f//z///+////+/tl//lm+70a0030"]
+  { h with crossData := CrossOracleS31.cd_kitten_add_live_clause }
 @[expose] def ext_kitten_add_live_clause : List (SigEntry × Nat) :=
   [(("kitten_propagate", [i64], [i32]), 128)]
 

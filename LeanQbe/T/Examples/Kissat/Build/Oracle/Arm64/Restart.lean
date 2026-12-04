@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS36
 
 set_option autoImplicit false
 
@@ -57,7 +58,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("kissat_next_decision_variable", [i64], [i64]), 48),
    (("kissat_backtrack", [i64, i64], []), 144)]
 
-@[expose] def hint_kissat_switch_search_mode : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_switch_search_mode : armIsa.Hints :=
+  let h := _decH #[
   "fU290119100319090920030207090907020200090920091929200310290929100319100H00000020190H02",
   "0400551I1J1900000400062124321102160407060H2F0D010F2K0K0H240K0H26070F0L0M12020D070H2604",
   "2N041D0D36060E072E08544E0702060D1N0L0N08032604260F06086D0D082O0M0H2F0F0H2O03060D0F375N",
@@ -85,6 +87,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//x/tt/zzyl+//j/lt+/x/p/X////bv//+l/xZz/lt+ltn/x//+/zz//llZ/t+Y/t/t+cj+/xtz///yl/dz///",
   "l//+Xnl/lN0YWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
   "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00515"]
+  { h with crossData := CrossOracleS36.cd_kissat_switch_search_mode }
 @[expose] def ext_kissat_switch_search_mode : List (SigEntry × Nat) :=
   [(("kissat_nlogpown", [i64, i64], [i64]), 64),
    (("f64u_mul", [i64, i64], [i64]), 16),

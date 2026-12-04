@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS39
 
 set_option autoImplicit false
 
@@ -42,7 +43,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
   decHints _regs _vregs _conds _locs chunks
 
-@[expose] def hint_kissat_transitive_reduce_literal : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_transitive_reduce_literal : armIsa.Hints :=
+  let h := _decH #[
   "c340210213141516062107073808090A085B5C5D022E190E0E0F0G1H020D0I2H0J026K0L0K3H0M0M3N0N0N",
   "0D0C4H09190909010C010O120P0P090D0H090H0C0C1O0Q090C0O0P0J0C0O2O2H0H0C010H120O0O090D0C01",
   "0C3H0J023H0J1D2H2H2H0J0H0H0G0K0D2O0H0H3P0P090N0C3M01120C0H0H0C0M090C1C0H0G4H0H0M3M3M3M",
@@ -69,6 +71,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWWWZmWXcWbmYZZZYueWWYWeWcaYWXYeWWWWWWoWWaeWWWWWWoWWWYWpYmmWaWWWaWWYaWcaWW00Z//z//",
   "v/m////pkklyX+ys/s+ldddd//////p/+Z////+jzdXl+x//t+///t+x+lgl/l//r+n+mglvss/t///zt/xmh+",
   "/x//x///zV0001B23456789ABC"]
+  { h with crossData := CrossOracleS39.cd_kissat_transitive_reduce_literal }
 @[expose] def ext_kissat_transitive_reduce_literal : List (SigEntry × Nat) :=
   [(("kissat_assign_unit", [i64, i32], [.bool]), 176)]
 

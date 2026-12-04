@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS02
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS01
 
 set_option autoImplicit false
 
@@ -74,7 +76,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "040410190XmucWucWuc00YWWYWmYW00YWaXWWXWeXW40meYWeYWeY00Zv/tz/dz/dz/J0000245"]
 @[expose] def ext_kissat_bump_queue_sift : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_sort_bump_queue : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_sort_bump_queue : x64Isa.Hints :=
+  let h := _decH #[
   "dF2416041F1C131G0429000210080A09025505042G13042808042814030G450504281928080A0902020D02",
   "1523045505042A15042808042814050A43030428192808030900024A0A04201001200A0005042602D50F09",
   "0435043F0F0F7F0F0F7F0F0F7F0F0F450F09043F0F0F45040505052505024F050A04300505210F60050521",
@@ -101,9 +104,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "XYqeYbemaWWgWaYmgXebWeWZXXWaiaciaciaciaaWYYeWXXWaYZXXmmueeWmYWWWeWWfWmaWWWmeYWeYWeYWaW",
   "WWWeaXWaXWaXWWWWWW00lp/zv//////+y/t+/t+/y//z/ul//l//+///z///x/kl/td//////zyy///yd/////",
   "///////p/t/v//yd/////////d+Z////lp//x/pv/tz/dz/dz/t/tti/x+/p+/p+/xdxkbg50000545620"]
+  { h with crossData := CrossOracleS01.cd_kissat_sort_bump_queue }
 @[expose] def ext_kissat_sort_bump_queue : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_bump_analyzed : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_bump_analyzed : x64Isa.Hints :=
+  let h := _decH #[
   "e542111C161517131B1018221602062216060E2206383D02041E140D160406220509460606042612120606",
   "0604322E040546051933090305093829063505050406043206042E06040406040F46040G04050906042216",
   "0614152606040416042216040506172E523C0C040B04420B0419052D0609080D03060E0906090808080D0D",
@@ -131,6 +136,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "dWeZWuWXWWWmWWaWmWWWWWXpWWWWWWWWWW00Zyyy/yt/z/b//l/x/t//l/l///+Y/k/yto/vlz//xx+klb//+/",
   "zz//k+d/k//zol/s//otdzyt+h/lx/p+/lw/+//tlkkl/vkhytyt/t/pty//zttxzx+/zxt/jzl/k/x/lx////",
   "N00066456207"]
+  { h with crossData := CrossOracleS02.cd_x64_kissat_bump_analyzed }
 @[expose] def ext_kissat_bump_analyzed : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 16),

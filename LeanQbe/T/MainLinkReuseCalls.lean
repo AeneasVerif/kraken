@@ -1054,6 +1054,63 @@ theorem Func.lateCondThread_callsOk {allowed : List SigEntry} {exits : List Sym}
           (Func.fold_callsOk hf1
             (Func.condThreadLateOpt_callsOk hf hc)))))
 
+/-- `Func.lateTailCleanWith` preserves `Expr.callsOk`. -/
+theorem Func.lateTailCleanWith_callsOk {allowed : List SigEntry} {exits : List Sym}
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateTailCleanWith p34? f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  unfold Func.lateTailCleanWith
+  cases p34? with
+  | none => exact Func.lateTailClean_callsOk hf hc
+  | some p34 =>
+    dsimp only
+    have hwfd : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote (reifyFunc f) rfl
+    have hden : ((denoteFunc (as := as) (reifyFunc f)) (fun _ => Unit) (fun _ => Unit)
+        (Tup.units as)).callsOk allowed exits := by
+      simpa [Func.renorm] using Func.renorm_callsOk hf hc
+    split
+    · have hf1 := Func.gvn_wf hwfd
+      have hc1 := Func.gvn_callsOk hwfd hden
+      have hf2 := Func.memLoad_wf hf1
+      have hc2 := Func.memLoad_callsOk hf1 hc1
+      have hf3 := Func.licmPure_wf hf2
+      have hc3 := Func.licmPure_callsOk hf2 hc2
+      have hf4 := Func.fold_wf hf3
+      have hc4 := Func.fold_callsOk hf3 hc3
+      split
+      · have hf5 := Func.pathCondOptWith_wf (some p34) hf4
+        have hc5 := Func.pathCondOptWith_callsOk (some p34) hf4 hc4
+        have hf6 := Func.fold_wf hf5
+        have hc6 := Func.fold_callsOk hf5 hc5
+        have hf7 := Func.dceP_wf hf6
+        have hc7 := Func.dceP_callsOk hf6 0 hc6
+        exact Func.renorm_callsOk hf7 hc7
+      · have hf7 := Func.dceP_wf hf4
+        have hc7 := Func.dceP_callsOk hf4 0 hc4
+        exact Func.renorm_callsOk hf7 hc7
+    · exact hden
+
+/-- `Func.lateCondThreadWith` preserves `Expr.callsOk`. -/
+theorem Func.lateCondThreadWith_callsOk {allowed : List SigEntry} {exits : List Sym}
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateCondThreadWith p12? p34? f) (fun _ => Unit) (fun _ => Unit)
+        (Tup.units as)).callsOk allowed exits := by
+  unfold Func.lateCondThreadWith
+  cases p12? <;> cases p34?
+  · exact Func.lateCondThread_callsOk hf hc
+  all_goals
+    exact Func.mergeRets_callsOk
+      (Func.lateTailCleanWith_callsOk _ (Func.tailDup_wf (Func.dceP_wf (Func.fold_wf
+        (Func.condThreadLateOptWith_wf _ f))) {})
+        (Func.tailDup_callsOk (Func.dceP_wf (Func.fold_wf (Func.condThreadLateOptWith_wf _ f))) {}
+          (Func.dceP_callsOk (Func.fold_wf (Func.condThreadLateOptWith_wf _ f)) 0
+            (Func.fold_callsOk (Func.condThreadLateOptWith_wf _ f)
+              (Func.condThreadLateOptWith_callsOk _ hf hc)))))
+
 /-- Full mid-end (`Fn.mid lt f`) satisfies `callsOk` with `(f.rawCalls.map (sigEntryLegal lt))`
 and `f.rawExits`, without evaluating `Fn.mid` in the kernel. -/
 theorem Fn.mid_callsOk (lt : LegalTarget) {f : Fn} (hf : f.Wf) :
@@ -1078,5 +1135,44 @@ theorem Fn.mid_callsOk (lt : LegalTarget) {f : Fn} (hf : f.Wf) :
   have hc8 := Func.renorm_callsOk hw7 hc7; have hc9 := Func.lateLoopRotate_callsOk hw8 hc8
   have hc10 := Func.renorm_callsOk hw9 hc9
   exact Func.renorm_callsOk (Func.lateCondThread_wf hw10) (Func.lateCondThread_callsOk hw10 hc10)
+
+/-- `Fn.midWith lt cd f` satisfies `callsOk` with `(f.rawCalls.map (sigEntryLegal lt))` and
+`f.rawExits` for any `cd : List Nat`, without evaluating `Fn.midWith` in the kernel. -/
+theorem Fn.midWith_callsOk (lt : LegalTarget) (cd : List Nat) {f : Fn} (hf : f.Wf) :
+    (Fn.midWith lt cd f).callsOk (f.rawCalls.map (sigEntryLegal lt)) f.rawExits := by
+  dsimp only [Fn.callsOk, Fn.midWith, Fn.midFromEarlyWith]
+  by_cases hcdEmpty : cd.isEmpty
+  · simp only [hcdEmpty, ↓reduceIte]
+    exact Fn.mid_callsOk lt hf
+  · simp only [hcdEmpty, Bool.false_eq_true, ↓reduceIte]
+    cases hdec : CondThreadOpt.decodeCrossPlans cd with
+    | none => exact Fn.mid_callsOk lt hf
+    | some p =>
+      rcases p with ⟨p1, p2, p34?⟩
+      dsimp only
+      rw [Fn.midStageWith_eq]
+      let f1 := f.body.earlyOpt; have hw1 := Func.earlyOpt_wf hf
+      let f2 := Func.legal lt f1; have hw2 := Func.legal_wf lt hw1
+      let f3 := Func.lateCorePre f2; have hw3 := Func.lateCorePre_wf hw2
+      let f4 := Func.renorm f3; have hw4 := Func.renorm_wf f3
+      let f5 := Func.lateCorePost f4; have hw5 := Func.lateCorePost_wf hw4
+      let f6 := Func.renorm f5; have hw6 := Func.renorm_wf f5
+      let f7 := Func.lateCfgPreWith lt.foldAddrDisp f6
+      have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp hw6
+      let f8 := Func.renorm f7; have hw8 := Func.renorm_wf f7
+      let f9 := Func.lateLoopRotate f8; have hw9 := Func.lateLoopRotate_wf hw8
+      have hw10 := Func.renorm_wf f9
+      have hc1 := Func.earlyOpt_callsOk hf (Fn.callsOk_raw f)
+      have hc2 := Func.legal_callsOk lt hw1 hc1
+      have hc3 := Func.lateCorePre_callsOk hw2 hc2
+      have hc4 := Func.renorm_callsOk hw3 hc3
+      have hc5 := Func.lateCorePost_callsOk hw4 hc4
+      have hc6 := Func.renorm_callsOk hw5 hc5
+      have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp hw6 hc6
+      have hc8 := Func.renorm_callsOk hw7 hc7
+      have hc9 := Func.lateLoopRotate_callsOk hw8 hc8
+      have hc10 := Func.renorm_callsOk hw9 hc9
+      exact Func.renorm_callsOk (Func.lateCondThreadWith_wf (some (p1, p2)) p34? hw10)
+        (Func.lateCondThreadWith_callsOk (some (p1, p2)) p34? hw10 hc10)
 
 end LeanQbe.T

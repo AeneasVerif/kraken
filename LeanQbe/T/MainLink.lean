@@ -209,17 +209,20 @@ theorem compileModule_mono_lookupBound {I : Isa} {lt : LegalTarget} {raBytes : N
   | ext₁, ext₂, f :: fs, hint :: hints, code, bounds, hmono, h => by
     have hsupp := compileModule_cons_supportsSource h
     rw [compileModule_cons_mid hsupp] at h ⊢
-    cases hl : Rega.lowerFn I hint (f.mid lt).ext (f.mid lt) with
+    dsimp only at h ⊢
+    cases hl : Rega.lowerFn I hint (Fn.midWith lt hint.crossData f).ext
+        (Fn.midWith lt hint.crossData f) with
     | error e => simp [hl] at h
     | ok c =>
-      cases hchk : checkAndBoundExt I raBytes exits nX ext₁ hint (f.mid lt).ext with
+      cases hchk : checkAndBoundExt I raBytes exits nX ext₁ hint
+          (Fn.midWith lt hint.crossData f).ext with
       | none => simp [hl, hchk] at h
       | some b =>
         simp only [hl, hchk] at h ⊢
         rw [checkAndBoundExt_mono_lookupBound hmono hchk]
         dsimp only
-        cases hrest : compileModule I lt raBytes (((f.mid lt).sig, b) :: ext₁) exits nX fs
-            hints with
+        cases hrest : compileModule I lt raBytes
+            (((Fn.midWith lt hint.crossData f).sig, b) :: ext₁) exits nX fs hints with
         | error e => simp [hrest] at h
         | ok res =>
           simp only [hrest] at h
@@ -253,15 +256,18 @@ theorem compileModule_append {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     simp only [List.map_cons, List.nodup_cons] at hnd
     have hsupp := compileModule_cons_supportsSource h₁
     rw [compileModule_cons_mid hsupp] at h₁
-    cases hl : Rega.lowerFn I hint (f.mid lt).ext (f.mid lt) with
+    dsimp only at h₁
+    cases hl : Rega.lowerFn I hint (Fn.midWith lt hint.crossData f).ext
+        (Fn.midWith lt hint.crossData f) with
     | error e => simp [hl] at h₁
     | ok c =>
-      cases hchk : checkAndBoundExt I raBytes exits nX ext₀ hint (f.mid lt).ext with
+      cases hchk : checkAndBoundExt I raBytes exits nX ext₀ hint
+          (Fn.midWith lt hint.crossData f).ext with
       | none => simp [hl, hchk] at h₁
       | some b =>
         simp only [hl, hchk] at h₁ ⊢
-        cases hrest : compileModule I lt raBytes (((f.mid lt).sig, b) :: ext₀) exits nX fs₁
-            hints₁ with
+        cases hrest : compileModule I lt raBytes
+            (((Fn.midWith lt hint.crossData f).sig, b) :: ext₀) exits nX fs₁ hints₁ with
         | error e => simp [hrest] at h₁
         | ok res =>
           rcases res with ⟨cs₁, bs₁⟩
@@ -271,9 +277,10 @@ theorem compileModule_append {I : Isa} {lt : LegalTarget} {raBytes : Nat}
               ((f.mid lt).sig, b) :: sigBoundsOf lt fs₁ bs₁ :=
             sigBoundsOf_cons lt f fs₁ b bs₁ hnd.1
           have hsig' : ∀ g bg, lookupBound ext₂ g = some bg →
-              lookupBound (sigBoundsOf lt fs₁ bs₁ ++ (((f.mid lt).sig, b) :: ext₀)) g =
-                some bg := by
+              lookupBound (sigBoundsOf lt fs₁ bs₁ ++
+                (((Fn.midWith lt hint.crossData f).sig, b) :: ext₀)) g = some bg := by
             intro g bg hg
+            rw [fn_midWith_sig]
             have hsw : lookupBound (sigBoundsOf lt fs₁ bs₁ ++ (((f.mid lt).sig, b) :: ext₀)) g =
                 lookupBound (((f.mid lt).sig, b) :: (sigBoundsOf lt fs₁ bs₁ ++ ext₀)) g :=
               lookupBound_cons_swap (fun q hq e => by
@@ -286,7 +293,9 @@ theorem compileModule_append {I : Isa} {lt : LegalTarget} {raBytes : Nat}
             have h0 := hsig g bg hg
             rwa [hsb, List.cons_append] at h0
           have ih := compileModule_append hrest h₂ hnd.2 hsig'
-          rw [List.cons_append, List.cons_append, compileModule_cons_mid hsupp, hl, hchk]
+          rw [List.cons_append, List.cons_append, compileModule_cons_mid hsupp]
+          dsimp only
+          rw [hl, hchk]
           dsimp only
           rw [ih]
           simp only [List.append_assoc, List.cons_append]
@@ -334,7 +343,7 @@ whenever read in `t_kernel_rfl`), this stores `code` and `bounds` directly so do
   code := code
   bounds := bounds
   compileModule_eq := hcm
-  compile_eq := compile_of_compileModule hcm
+  compile_eq := compileWith_of_compileModule hcm
   bound_mem hnm := by
     have hp := checkCompileResult_parts hchk
     simp only [extractBounds_ok] at hp
@@ -370,7 +379,7 @@ whenever read in `t_kernel_rfl`), this stores `code` and `bounds` directly so do
   code := code
   bounds := bounds
   compileModule_eq := hcm
-  compile_eq := compile_of_compileModule hcm
+  compile_eq := compileWith_of_compileModule hcm
   bound_mem hnm := by
     have hp := checkWithLabels_parts hchk
     simp only [extractBounds_ok] at hp
@@ -513,7 +522,7 @@ metadata validation (`checkLink`) and `hcl : Rega.LabelClean T.toIsa`. -/
   code := M₁.code ++ M₂.code
   bounds := M₁.bounds ++ M₂.bounds
   compileModule_eq := compileModule_pair_eq M₁ M₂ (checkLink_parts h).2.2.1
-  compile_eq := compile_of_compileModule (compileModule_pair_eq M₁ M₂ (checkLink_parts h).2.2.1)
+  compile_eq := compileWith_of_compileModule (compileModule_pair_eq M₁ M₂ (checkLink_parts h).2.2.1)
   bound_mem := pair_bound_mem M₁ M₂
   bound_le := pair_bound_le M₁ M₂
   host := L.layoutOf (M₁.code ++ M₂.code ++ exits.map T.frame.label) (checkLink_parts h).2.2.2
@@ -539,7 +548,7 @@ metadata validation (`checkLink`) and `hcl : Rega.LabelClean T.toIsa`. -/
   bounds := M₁.bounds ++ M₂.bounds
   compileModule_eq := compileModule_pair_eq M₁ M₂ (checkLinkWithLabels_parts h).1
   compile_eq :=
-    compile_of_compileModule (compileModule_pair_eq M₁ M₂ (checkLinkWithLabels_parts h).1)
+    compileWith_of_compileModule (compileModule_pair_eq M₁ M₂ (checkLinkWithLabels_parts h).1)
   bound_mem := pair_bound_mem M₁ M₂
   bound_le := pair_bound_le M₁ M₂
   host := L.layoutOf (M₁.code ++ M₂.code ++ exits.map T.frame.label)
@@ -816,7 +825,7 @@ theorem chunks_bound_le {T : Target} {lt : LegalTarget}
   compileModule_eq :=
     compileModule_chunks_eq chunks (checkLinkList_parts h).1
       (List.nodup_append.mp (checkLinkList_parts h).2.2.2.1).1
-  compile_eq := compile_of_compileModule
+  compile_eq := compileWith_of_compileModule
     (compileModule_chunks_eq chunks (checkLinkList_parts h).1
       (List.nodup_append.mp (checkLinkList_parts h).2.2.2.1).1)
   bound_mem := chunks_bound_mem chunks
@@ -844,7 +853,7 @@ theorem chunks_bound_le {T : Target} {lt : LegalTarget}
   compileModule_eq :=
     compileModule_chunks_eq chunks (checkLinkListWithLabels_parts h).1
       (List.nodup_append.mp (checkLinkListWithLabels_parts h).2.1).1
-  compile_eq := compile_of_compileModule
+  compile_eq := compileWith_of_compileModule
     (compileModule_chunks_eq chunks (checkLinkListWithLabels_parts h).1
       (List.nodup_append.mp (checkLinkListWithLabels_parts h).2.1).1)
   bound_mem := chunks_bound_mem chunks

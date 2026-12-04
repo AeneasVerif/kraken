@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS03
 
 set_option autoImplicit false
 
@@ -35,7 +36,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
   decHints _regs _vregs _conds _locs chunks
 
-@[expose] def hint_kissat_new_clause : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_new_clause : armIsa.Hints :=
+  let h := _decH #[
   "fN5001020304151605070414080905050A0971140904040855054B054B054B090508075509070319090A03",
   "140408141C0D12050B0215050B023E1B1F05053G0G050D0C0854040H080H0H0I013I010G130803010C085G",
   "0523090903140408141H0D12050B0215050B023F1E1B05053C0C050D0H0854040G080G0G0I013I010C1308",
@@ -66,10 +68,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWaaaWXnWaWWWWWWcemWWWiYaWinYieWWWWWWXWWWWvYWWWXmemXoafnWWWWWWWaWWWeXWiZWuaZWZcYWaY00l",
   "//p/X////c+c///l/+//l////yxz/tv//a////lzz+/l///plt+/d/yp///z/ttxz///////p/X////c+c///l",
   "/t/////yxz/x+/d//vd///x/lltx/////plt/lxy///a////lzz+/l/y//X//////lx//+/Xk70003252"]
+  { h with crossData := CrossOracleS03.cd_arm_kissat_new_clause }
 @[expose] def ext_kissat_new_clause : List (SigEntry × Nat) :=
   [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144)]
 
-@[expose] def hint_kissat_new_binary_clause_impl : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_new_binary_clause_impl : armIsa.Hints :=
+  let h := _decH #[
   "c8450A0E0M0F0M0J011A140N1B0N0O0O1O010O14154A4B0M0B0J3A0A0A3B0B0B07341D0A0704010A070404",
   "0A0A1A1H0D12050B0215050B023B1G150J0J3C0C0J0D0H0D2A0A0I082I010C140D04010H0D2C0J14040814",
   "1H0D12050B0215050B023J1E1B05053C0C050D0H0D24040G082G010C1A0D0A010H0D2C053A04053B0B1D03",
@@ -90,6 +94,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWXaWWWWYWWWZWZWWWYaWWWaeWnYieWWWWWWXWWaeWWWemXYaumWWWWWWWWWWXWpYmkkWWWWWWW00l//////+",
   "+/xx///+xz///////tt++////w/l//x/x/////c/lz+l/vd///x/lltx//+j+/xy//ol///t++/l/ypo/x//p/",
   "/zhzrxyWV00050"]
+  { h with crossData := CrossOracleS03.cd_kissat_new_binary_clause_impl }
 @[expose] def ext_kissat_new_binary_clause_impl : List (SigEntry × Nat) :=
   [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144)]
 

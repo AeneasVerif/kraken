@@ -259,6 +259,37 @@ def Func.lateCondThread {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.mergeRets (Func.lateTailClean (Func.tailDup (Func.dceP (Func.fold
     (Func.condThreadLateOpt f)))))
 
+/-- `Func.lateTailClean` parameterized by an optional precomputed `(p3, p4)` `CrossPlan` pair.
+When `p34? = none`, reduces definitionally to `Func.lateTailClean f`. -/
+def Func.lateTailCleanWith
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  match p34? with
+  | none => Func.lateTailClean f
+  | some p34 =>
+    let tf := reifyFunc f
+    if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
+      let f1 := Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf))))
+      let f2 :=
+        if tflatLoops tf > 0 && tflatSize tf ≥ 400 then
+          Func.fold (Func.pathCondOptWith (some p34) f1)
+        else f1
+      Func.renorm (Func.dceP f2)
+    else
+      denoteFunc tf
+
+/-- `Func.lateCondThread` parameterized by optional precomputed `CrossPlan` pairs `p12?`
+(before `tailDup`) and `p34?` (inside `lateTailClean`). Reduces definitionally to
+`Func.lateCondThread f` when both are `none`. -/
+def Func.lateCondThreadWith
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  match p12?, p34? with
+  | none, none => Func.lateCondThread f
+  | _, _ =>
+    Func.mergeRets (Func.lateTailCleanWith p34? (Func.tailDup (Func.dceP (Func.fold
+      (Func.condThreadLateOptWith p12? f)))))
+
 /-- Post-`Legal` CFG/cleanup core (`renorm → ifOptBits → simplifyGroupFast → deadLoadElim →
 assumeElim → fold → addrRangeOpt → gvn → renorm → licm → dceP`). -/
 def Func.lateCfg {as rs : List Ty} (f : Func as rs) : Func as rs :=
@@ -407,6 +438,7 @@ attribute [irreducible] Func.earlyCore Func.earlyOpt
 attribute [irreducible] Func.lateCorePre Func.lateCorePost Func.lateCore
 attribute [irreducible] Func.lateCfgPreWith Func.lateCfgPre Func.lateCfgPost
 attribute [irreducible] Func.lateLoopRotate Func.lateTailClean Func.lateCondThread
+attribute [irreducible] Func.lateTailCleanWith Func.lateCondThreadWith
 attribute [irreducible] Func.lateCfg Func.lateOpt
 
 /-- Renormalize a named function's body to flat canonical AST form once, preserving metadata. -/

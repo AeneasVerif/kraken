@@ -114,7 +114,53 @@ structure Hints (Reg VReg Cond : Type) where
   mulHiIps : Trie Bool := .empty
   nslots : Nat := 0
   saved : List Reg := []
-  deriving Repr, Lean.ToExpr
+  /-- Optional RLE-encoded precomputed `CrossPlan`s `(p1, p2 [, p3, p4])` for
+  `Func.pathCondOptWith` / `pathCondOptFlatWith` (`[]` = fallback to `planCrossOpt`). -/
+  crossData : List Nat := []
+  deriving Repr
+
+def Hints.natChunkToExpr (ns : List Nat) : Lean.Expr :=
+  let natTy := Lean.mkConst ``Nat
+  ns.foldr (fun n acc =>
+    Lean.mkApp3 (Lean.mkConst ``List.cons [.zero]) natTy (Lean.toExpr n) acc)
+    (Lean.mkApp (Lean.mkConst ``List.nil [.zero]) natTy)
+
+def Hints.splitChunks {α : Type _} (sz : Nat) (xs : List α) : Array (List α) :=
+  let rec go (fuel : Nat) (cur : List α) (acc : Array (List α)) : Array (List α) :=
+    match fuel, cur with
+    | 0, _ | _, [] => acc
+    | fuel + 1, _ => go fuel (cur.drop sz) (acc.push (cur.take sz))
+  go (xs.length + 1) xs #[]
+
+def Hints.mergeAppendExpr (chunks : Array Lean.Expr) (lo hi : Nat) : Lean.Expr :=
+  let natTy := Lean.mkConst ``Nat
+  if hi ≤ lo then
+    Lean.mkApp (Lean.mkConst ``List.nil [.zero]) natTy
+  else if h : lo + 1 < hi then
+    let mid := (lo + hi) / 2
+    Lean.mkApp3 (Lean.mkConst ``List.append [.zero]) natTy
+      (Hints.mergeAppendExpr chunks lo mid) (Hints.mergeAppendExpr chunks mid hi)
+  else
+    chunks[lo]!
+termination_by hi - lo
+decreasing_by all_goals omega
+
+/-- Encode `List Nat` as a balanced tree of `List.append` over `≤ 128`-element chunks so kernel
+typechecking never exceeds `maxRecDepth` on large `Hints.crossData` payloads. -/
+def balancedListNatToExpr (ns : List Nat) : Lean.Expr :=
+  let cs := (Hints.splitChunks 128 ns).map Hints.natChunkToExpr
+  Hints.mergeAppendExpr cs 0 cs.size
+
+instance {R V C : Type} [Lean.ToExpr R] [Lean.ToExpr V] [Lean.ToExpr C] :
+    Lean.ToExpr (Hints R V C) where
+  toTypeExpr := Lean.mkApp3 (Lean.mkConst ``Hints)
+    (Lean.toTypeExpr R) (Lean.toTypeExpr V) (Lean.toTypeExpr C)
+  toExpr h := Lean.mkAppN (Lean.mkConst ``Hints.mk)
+    #[Lean.toTypeExpr R, Lean.toTypeExpr V, Lean.toTypeExpr C,
+      Lean.toExpr h.dest, Lean.toExpr h.entry, Lean.toExpr h.pre, Lean.toExpr h.variant,
+      Lean.toExpr h.elide, Lean.toExpr h.invertJnz, Lean.toExpr h.deferJnz, Lean.toExpr h.deferLea,
+      Lean.toExpr h.deadFlags, Lean.toExpr h.mulHiIps, Lean.toExpr h.nslots, Lean.toExpr h.saved,
+      balancedListNatToExpr h.crossData]
 
 def Hints.totalSlots {R V C : Type} (h : Hints R V C) : Nat :=
   h.nslots + h.saved.length

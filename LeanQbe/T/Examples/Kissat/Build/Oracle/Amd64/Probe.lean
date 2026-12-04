@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS32
 
 set_option autoImplicit false
 
@@ -32,7 +33,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_kissat_probe_delta_ticks : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_kissat_probe : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_probe : x64Isa.Hints :=
+  let h := _decH #[
   "e9762201020201014201024167106005020118200100012019102A1B010801011410010110010802011B19",
   "104910301B1910301B19103B100100012019102A1C0D1B010102080002020410010110010802011B191049",
   "10301B1910301B1910301B1910270105050421020408120402020004301910300A0A10080D2B19102E0700",
@@ -65,6 +67,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "aWWWWaWWWWWWWWWmmWWWWqW00l+/////x+//t/l/t+/+wls/l/z/tl/z//z//x/k+ty/t//lljz///z/t/tz/+",
   "/x/t/x//z//x/k+t+lx//ttzt/z/t/tz/+/yta/w/ot/x+z+/x/x+/zq+xz//lxt/tzx/x+z/z//x+/dx/zxxl",
   "l//lx/txl/lxt/tzx/x//x+/pz/+z+x/z/l+/lclz//////V0004623789A"]
+  { h with crossData := CrossOracleS32.cd_kissat_probe }
 @[expose] def ext_kissat_probe : List (SigEntry × Nat) :=
   [(("kissat_probe_delta_ticks", [i64, .bool], [i64]), 16),
    (("kissat_tiers_init", [i64], []), 0),

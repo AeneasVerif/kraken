@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS32
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS31
 
 set_option autoImplicit false
 
@@ -45,7 +47,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "8300100020314050410014001000e1000X4000XyiN00000"]
 @[expose] def ext_kissat_determine_new_level : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_one_literal_on_conflict_level : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_one_literal_on_conflict_level : armIsa.Hints :=
+  let h := _decH #[
   "dA2617140128080419053A17070B8C093909010D0500030D0E010E0F0G050G050G0541100DA90G3C0H056F",
   "0F3F0D0C0E0G051B0D3G020D0030030C030D030B030C030D100C030302030I0B1D0J0K0D0J0J0K0D2L0M1K",
   "0J0J3N0N0J0B0I0253030D0O020O0O0F013F010N000200010I025N0J0D2D12190109020013050910040409",
@@ -71,13 +74,15 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWWZaeWWWiYaWWcencaWWWWWWmWmWacWWuWWZpWdcWWWWWWWWWyuciWW00//////z/tt++////tz+/w//l",
   "yitW+zZ/////////z/tt++////tz+/+chtz//x//+j+/x+/dl//yp///tzz+z/y/td/xn+ta//x///+zvvvWXl",
   "/+/ylxV0007789AB0CD"]
+  { h with crossData := CrossOracleS31.cd_arm_kissat_one_literal_on_conflict_level }
 @[expose] def ext_kissat_one_literal_on_conflict_level : List (SigEntry × Nat) :=
   [(("kissat_backtrack_after_conflict", [i64, i64], []), 144),
    (("kissat_defrag_vectors_impl", [i64], []), 48),
    (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144),
    (("kissat_unwatch_large", [i64, i32, i32], []), 0)]
 
-@[expose] def hint_kissat_eagerly_subsume_last_learned : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_eagerly_subsume_last_learned : armIsa.Hints :=
+  let h := _decH #[
   "ZT3013161P191A1H1F0B020B1C0C0E5E5E5C2G0C02053C2G059M0B0M0E0J0U1N0O3C111B0C0D0E0U0L0B6E",
   "2E0B0K050G050J010G05110L0B4E0E0J0J0D0G052V0G050E3J0B0G051E010G050O0G0G0C0G0B0G0G0G1I0D",
   "1B020B1G0G0C5C5C5G240G02053C2405400B040D23040D1D040214047400020D340D0D2430230B04L00000",
@@ -92,9 +97,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WmeWXWWeWWWWWWWaWW00eWWemXeWWWXYaWfWXWWgWWWWWWbaeWYWWoXaWfWoWXYYeaoWXYaemWeaWWmWbWWWWW",
   "WYoWW00oWWXWaWWWmmWaWaWYeXYipavaWWWWWaWWWWiWWXXmWWWWWfmXWWXoWWmWXaWncfoioWWWW00/X//kly",
   "d///yxp/b/y//X//////mtd/x/+hyt/b+h/zxvdoh/zvtk//Zt/+l/m//////uh//V0001489AB"]
+  { h with crossData := CrossOracleS32.cd_arm_kissat_eagerly_subsume_last_learned }
 @[expose] def ext_kissat_eagerly_subsume_last_learned : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_learn_clause : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_learn_clause : armIsa.Hints :=
+  let h := _decH #[
   "bS371P1T0Q1L01023404032J02032G0G0C2C05520E2G0G0F2F053K05140404200014020800010204100508",
   "2400040410051410040D140B140004041005110B040B240B190H411101310B040B040B040B191A010D1109",
   "0B0B190D19200000010900000B1309391B030B001309091G021G1C020G1C0B1E0P1F1J1K1C0L4G1B1G0B0G",
@@ -112,6 +119,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WmWWWWWWYWWWWWWWWWXaWWWWWaWdWWWaWWWWWWWWWWWWWWYWWYWWXWXWWWWXuWeZoWmdaXvWW00l+//////++/",
   "xx///++/lt/Yh///////z/tt++////ttx/h/z+//nrtj/x/jn+tl/++uyl/lv+d/uwp//p+//tz//l/w/V0001",
   "789AB0CD"]
+  { h with crossData := CrossOracleS31.cd_kissat_learn_clause }
 @[expose] def ext_kissat_learn_clause : List (SigEntry × Nat) :=
   [(("kissat_backtrack_after_conflict", [i64, i64], []), 144),
    (("kissat_defrag_vectors_impl", [i64], []), 48),

@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS35
 
 set_option autoImplicit false
 
@@ -37,7 +38,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "We00aWWWXWWWWWWYWWWa40yyZZamXvuccfW00Zpyd/yd//vl/ul//pJ00003230"]
 @[expose] def ext_kissat_reducible_sift : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_sort_reducibles : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_sort_reducibles : x64Isa.Hints :=
+  let h := _decH #[
   "eD251811050600270C021C040307023005242A3606390902044A3A0500050034233A0A3606020A46360505",
   "12040307020B021024053005242C3606390902044C36050005003423360639090206493905051403070B02",
   "1A000D0D060000333909332909090303091409233E0E332E0E0E03030E1909233E0E332E0E0E03030E1909",
@@ -63,9 +65,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "ddWuvaWkkXnoeWWWWW00Xy/xv////l///y/zv/////v//ul///////zyp////oZ///////////////y/+hoX//",
   "/d+Z////p/////m//////////////////////vv+Z/+Z//yt/yd//vx/xxdzX//X//+h/+Z//yzpzpuL000152",
   "3078"]
+  { h with crossData := CrossOracleS35.cd_kissat_sort_reducibles }
 @[expose] def ext_kissat_sort_reducibles : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_reduce : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_reduce : x64Isa.Hints :=
+  let h := _decH #[
   "fJ310118010505100512040A010400020F043A060A0409010400020F041832221F021F2F22100511070101",
   "0532032F1A19181E10161B110125300000053210050004074115181D141011110F0205150A05661205060A",
   "0516054F110100056A0A000512000532110532150A010110054F1501690E03000B01056A0A010512010532",
@@ -97,6 +101,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "mWYWWYWimWWWWWWWemWWWmWWWWWWWaWWWWWWWWWWWWWaWWW00X+/+++//t/tu/l+cX/y/+k+/l+///z/k+/v//",
   "yt/xt/+b///xxn/xd/////i+z/xlkxtj+x/xxlj/vxyz+zmlv/+Xx+/ptvxzxW/pz/l/ct/nke///v/yzz+/z/",
   "//++/+yhttxyltt/r/thzk+tV0005623078A"]
+  { h with crossData := CrossOracleS35.cd_kissat_reduce }
 @[expose] def ext_kissat_reduce : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
    (("kissat_search_propagate", [i64], [i64]), 1000),

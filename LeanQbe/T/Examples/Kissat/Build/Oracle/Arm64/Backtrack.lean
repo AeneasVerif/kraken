@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS01
 
 set_option autoImplicit false
 
@@ -90,7 +91,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_kissat_backtrack : List (SigEntry × Nat) :=
   [(("kissat_backtrack_without_updating_phases", [i64, i64], []), 112)]
 
-@[expose] def hint_kissat_backtrack_after_conflict : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_backtrack_after_conflict : armIsa.Hints :=
+  let h := _decH #[
   "a53D021E0B1E040D1E0Q1F1316111E0G0E0E1D0G0402100007044704470440041C00020G100000040C0G1C",
   "0G1D0G0402100003044304430440041C00020G100000040C0G1C0G0E0B1F1316111E0G0E0E1C0G04021000",
   "07044704470440041C00020G100000040C0G1C0G1C0G0402100003044304430440041C00020G100000040C",
@@ -108,6 +110,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "oaYWoWgWeWeWeWeYemWWaWmamYmYWYWYWYWoaYWoWgWeWeWeWeYemWWaYY40YWeWeWeWeWeWWWWWeXWXWXWXWX",
   "WWXWWWWWWYWeWeWeWeWeWWWWWeXWXWXWXWXWWXWWWWW00l/++lo/ulx/x/x/x+htv+h/X/l/l/l/lvky//t+lo",
   "/ulx/x/x/x+htv+h/X/l/l/l/lvky//nxxN000213"]
+  { h with crossData := CrossOracleS01.cd_kissat_backtrack_after_conflict }
 @[expose] def ext_kissat_backtrack_after_conflict : List (SigEntry × Nat) :=
   [(("kissat_backtrack_without_updating_phases", [i64, i64], []), 112)]
 
