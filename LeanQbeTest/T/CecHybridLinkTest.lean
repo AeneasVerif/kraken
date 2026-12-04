@@ -39,15 +39,15 @@ open LeanQbe.Claims.Core.CecHybrid
 
 /-! ## 1. Linked Module Shape Checks (`583` fns, `1` Wasm extern, `0` exits) -/
 
-example : cecHybModule.fns.length = 49 := rfl
+example : cecHybModule.fns.length = 50 := rfl
 example : cecHybModule.externs.length = 13 := rfl
 example : cecHybModule.exits = [] := rfl
 
-example : cecHybLinkedMod.fns.length = 583 := by t_kernel_rfl
+example : cecHybLinkedMod.fns.length = 584 := by t_kernel_rfl
 example : cecHybLinkedMod.externs = [wasmGuestExtern] := rfl
 example : cecHybLinkedMod.exits = [] := rfl
 
-example : cecHybPlanLinkedMod.fns.length = 583 := by t_kernel_rfl
+example : cecHybPlanLinkedMod.fns.length = 584 := by t_kernel_rfl
 example : cecHybPlanLinkedMod.externs = [wasmGuestExtern] := rfl
 example : cecHybPlanLinkedMod.exits = [] := rfl
 

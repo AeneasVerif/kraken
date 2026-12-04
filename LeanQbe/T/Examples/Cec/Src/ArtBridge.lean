@@ -17,13 +17,13 @@ meta import LeanQbe.T.Examples.Arisca.WasmFull.Module
 # CEC v2 Bundled Certificate-Opaque ARiSCA Cut-Cone Bridge (`Cec/Src/ArtBridge.lean`)
 
 Implements the 48-byte `CecHybDesc` header (`c0_header! "cec_hybrid.h"`, `#include "arisca_full.h"`)
-and the `10` C0 functions (`cec_art_fns`, `<= 45` LOC each, `<= 6` args each) connecting CEC v2
+and the `11` C0 functions (`cec_art_fns`, `<= 45` LOC each, `<= 6` args each) connecting CEC v2
 directly to the unmodified bundled WasmFull ARiSCA checker `arisca_full_solve_and_check_aig`
 with zero `CecCtx` layout churn and zero `.art` visibility:
 - Cut-cone extraction & commit helpers: `cec_art_read_pairs`, `cec_art_map_cut`,
   `cec_art_build_cone`, `cec_art_map_olit`, `cec_art_read_targets`, `cec_art_commit`.
-- Cut-cone orchestrator & hybrid wrappers: `cec_check_equiv_art_cut`, `cec_exec_hint_op_hybrid`,
-  `cec_run_ctx_hybrid`, `cec_check_bytes_hybrid`.
+- Cut-cone orchestrator, re-strash & hybrid wrappers: `cec_check_equiv_art_cut`, `cec_re_strash`,
+  `cec_exec_hint_op_hybrid`, `cec_run_ctx_hybrid`, `cec_check_bytes_hybrid`.
 
 Every failure exit restores `LocalClearInv` via `cec_clear_local`; `I = 0` (`n_cut = 0`) is legal.
 Strictly data-pure (`0` proof/spec/lemma/ISA imports, `0` `public meta import`).
@@ -75,6 +75,8 @@ cec_c0! cec_art "
 #include \"cec_hybrid.h\"
 
 extern cec_bool_u32 cec_hint_u32(CecCtx *cx);
+extern u32 cec_subst_lit(const u32 *subst, u32 l);
+extern u32 cec_mk_and(CecCtx *cx, u32 lhs, u32 rhs);
 extern bool cec_read_cone(CecCtx *cx, u32 n_cone);
 extern void cec_clear_local(CecCtx *cx, u32 nv);
 extern bool cec_exec_hint_op(CecCtx *cx);
@@ -264,6 +266,32 @@ bool cec_check_equiv_art_cut(CecCtx *cx, u64 hd_ptr, u32 op_len) {
   return true;
 }
 
+bool cec_re_strash(CecCtx *cx, u32 op_len) {
+  if (op_len < 4u || (op_len & 3u) != 0u) { return false; }
+  bool ok = false;
+  u32 n_nodes = 0u;
+  C0_TIE2(ok, n_nodes, cec_hint_u32(cx));
+  if (!ok || n_nodes != ((op_len - 4u) >> 2)) { return false; }
+  u64 *orig = (u64 *)cx->orig_aig;
+  u32 *sub = (u32 *)cx->subst;
+  u32 i = 0u;
+  u32 g = 0u;
+  while (i < n_nodes) {
+    C0_TIE2(ok, g, cec_hint_u32(cx));
+    if (!ok || g <= cx->n_pi || g >= cx->cur) { return false; }
+    u64 gate = orig[g];
+    u32 l0 = (u32)(gate & 0xFFFFFFFFULL);
+    u32 l1 = (u32)(gate >> 32);
+    u32 s0 = cec_subst_lit(sub, l0);
+    u32 s1 = cec_subst_lit(sub, l1);
+    u32 out = cec_mk_and(cx, s0, s1);
+    if (out == CEC_NONE) { return false; }
+    sub[g] = out;
+    i = i + 1u;
+  }
+  return true;
+}
+
 bool cec_exec_hint_op_hybrid(CecCtx *cx, u64 hd) {
   if (cx->out_ok != 0u || cx->cex_found != 0u) { return false; }
   u64 saved_pos = cx->hints_pos;
@@ -276,6 +304,9 @@ bool cec_exec_hint_op_hybrid(CecCtx *cx, u64 hd) {
   if (!ok) { return false; }
   if (tag == CEC_OP_EQUIV_ART_CUT) {
     return cec_check_equiv_art_cut(cx, hd, op_len);
+  }
+  if (tag == CEC_OP_RE_STRASH) {
+    return cec_re_strash(cx, op_len);
   }
   u64 saved_vm = cx->vm_ctx;
   u64 saved_fuel = cx->wasm_fuel;
@@ -318,7 +349,7 @@ u64 cec_check_bytes_hybrid(u64 prob_ptr, u64 prob_len,
 
 end
 
-#guard cec_art_fns.length == 10
+#guard cec_art_fns.length == 11
 #guard cec_art_fns.all (fun f => f.as.length <= 6)
 
 public section
@@ -330,6 +361,7 @@ theorem cec_art_map_olit_wf : Func.Wf cec_art_map_olit_body := by cec_wf_reify
 theorem cec_art_read_targets_wf : Func.Wf cec_art_read_targets_body := by cec_wf_reify
 theorem cec_art_commit_wf : Func.Wf cec_art_commit_body := by cec_wf_reify
 theorem cec_check_equiv_art_cut_wf : Func.Wf cec_check_equiv_art_cut_body := by cec_wf_reify
+theorem cec_re_strash_wf : Func.Wf cec_re_strash_body := by cec_wf_reify
 theorem cec_exec_hint_op_hybrid_wf : Func.Wf cec_exec_hint_op_hybrid_body := by cec_wf_reify
 theorem cec_run_ctx_hybrid_wf : Func.Wf cec_run_ctx_hybrid_body := by cec_wf_reify
 theorem cec_check_bytes_hybrid_wf : Func.Wf cec_check_bytes_hybrid_body := by cec_wf_reify
@@ -337,7 +369,7 @@ theorem cec_check_bytes_hybrid_wf : Func.Wf cec_check_bytes_hybrid_body := by ce
 theorem cec_art_fns_wf : ∀ f ∈ cec_art_fns, Fn.Wf f := by
   intro f hf
   simp only [cec_art_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact cec_art_read_pairs_wf
   · exact cec_art_map_cut_wf
   · exact cec_art_build_cone_wf
@@ -345,6 +377,7 @@ theorem cec_art_fns_wf : ∀ f ∈ cec_art_fns, Fn.Wf f := by
   · exact cec_art_read_targets_wf
   · exact cec_art_commit_wf
   · exact cec_check_equiv_art_cut_wf
+  · exact cec_re_strash_wf
   · exact cec_exec_hint_op_hybrid_wf
   · exact cec_run_ctx_hybrid_wf
   · exact cec_check_bytes_hybrid_wf

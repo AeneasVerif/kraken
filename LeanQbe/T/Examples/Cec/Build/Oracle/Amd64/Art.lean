@@ -82,12 +82,21 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]), 30880),
    (("cec_art_commit", [i64, i64, i64, i32], []), 0)]
 
+@[expose] def hint_cec_re_strash : x64Isa.Hints := _decH #[
+  "J26132808031418234111022H04040H0B30240620014001044AIH845FG174011404043065K4319301C2291",
+  "520890XmWifWcqW40mWWWWeWWY00eaWWoWeXW90mWaWWWWe00l/dt/+h/lz/D00026640278"]
+@[expose] def ext_cec_re_strash : List (SigEntry × Nat) :=
+  [(("cec_hint_u32", [i64], [.bool, i32]), 32),
+   (("cec_subst_lit", [i64, i32], [i32]), 0),
+   (("cec_mk_and", [i64, i32, i32], [i32]), 64)]
+
 @[expose] def hint_cec_exec_hint_op_hybrid : x64Isa.Hints := _decH #[
-  "643231440141F1001400107020659431932322301822110432A309022A0022A20XeWfJ0oW00YWY4000Z//x",
-  "/xN000316"]
+  "74323144000141F10014001090206594319323020311230322230722110432A309022A0022A20bWWfJ0oW0",
+  "0gWY4000X///Z/xN000316"]
 @[expose] def ext_cec_exec_hint_op_hybrid : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
    (("cec_exec_hint_op", [i64], [.bool]), 2008),
+   (("cec_re_strash", [i64, i32], [.bool]), 144),
    (("cec_check_equiv_art_cut", [i64, i64, i32], [.bool]), 30992)]
 
 @[expose] def hint_cec_run_ctx_hybrid : x64Isa.Hints := _decH #[
@@ -105,14 +114,16 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def hints : List x64Isa.Hints := [hint_cec_art_read_pairs, hint_cec_art_map_cut,
     hint_cec_art_build_cone, hint_cec_art_map_olit, hint_cec_art_read_targets,
-    hint_cec_art_commit, hint_cec_check_equiv_art_cut, hint_cec_exec_hint_op_hybrid,
-    hint_cec_run_ctx_hybrid, hint_cec_check_bytes_hybrid]
+    hint_cec_art_commit, hint_cec_check_equiv_art_cut, hint_cec_re_strash,
+    hint_cec_exec_hint_op_hybrid, hint_cec_run_ctx_hybrid, hint_cec_check_bytes_hybrid]
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
    (("cec_clear_local", [i64, i32], []), 0),
    (("cec_read_cone", [i64, i32], [.bool]), 80),
    (("arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]), 30880),
+   (("cec_subst_lit", [i64, i32], [i32]), 0),
+   (("cec_mk_and", [i64, i32, i32], [i32]), 64),
    (("cec_exec_hint_op", [i64], [.bool]), 2008),
    (("cec_run_ctx", [i64], [i64]), 2040),
    (("cec_init_ctx", [i64, i64, i64, i64, i64, i64], [i64]), 248)]

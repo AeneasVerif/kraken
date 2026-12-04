@@ -41,6 +41,7 @@ struct ArtBundleCandidate {
   std::vector<uint8_t> target_pol;
   uint32_t max_orig_gate = 0u;
   std::vector<uint32_t> frozen_orig_gates;
+  std::vector<uint32_t> re_strash_gates;
   std::vector<UnknownOrigPair> pre_art_merges;
   std::vector<uint32_t> covered_out_indices;
   std::string tag;
@@ -61,6 +62,7 @@ struct ArtDetectConfig {
   uint32_t min_bundle_width = 3u;
   uint32_t max_bundle_width = kCecMaxArtWidth;
   bool pre_art_sweep = true;
+  bool enable_re_strash = true;
   uint64_t pre_art_merge_budget = 4000ULL;
   uint32_t pre_art_cut_limit = 8192u;
   uint32_t pre_art_max_supp = 12u;

@@ -184,6 +184,7 @@ struct SweepPassOutput {
   std::string status;
   uint32_t merges = 0u;
   uint32_t art_cuts = 0u;
+  uint32_t re_strash_ops = 0u;
   std::vector<uint32_t> unresolved_pos;
   std::vector<UnknownOrigPair> unknown_pairs;
   std::vector<UnknownOrigPair> merges_list;
@@ -445,6 +446,38 @@ SweepPassOutput run_sweep_pass(
             ++out.merges;
           }
           ++out.art_cuts;
+          if (!b.re_strash_gates.empty()) {
+            const uint32_t new_cap = (orig_len + 4u * prob.n_out + 1u) & 0xFFFFFFFEu;
+            if (waig.new_len() + b.re_strash_gates.size() <= new_cap) {
+              writer.add_re_strash(b.re_strash_gates);
+              for (uint32_t g_rs : b.re_strash_gates) {
+                const auto [rl0, rl1] = prob.gates[g_rs - (prob.n_pi + 1u)];
+                const uint32_t rs0 = subst[rl0 >> 1] ^ (rl0 & 1u);
+                const uint32_t rs1 = subst[rl1 >> 1] ^ (rl1 & 1u);
+                bool rcreated = false;
+                const uint32_t rt_w = waig.mk_and(rs0, rs1, &rcreated);
+                subst[g_rs] = rt_w;
+                if (rcreated) {
+                  const uint32_t nid = rt_w >> 1;
+                  if (waig_origin.size() <= nid) waig_origin.resize(nid + 1u, 0u);
+                  waig_origin[nid] = g_rs << 1;
+                  append_new_sim(nid, rs0, rs1, false);
+                } else if (!waig_frozen.empty() && (rt_w >> 1) < waig_frozen.size()) {
+                  waig_frozen[rt_w >> 1] = 0u;
+                }
+                if (do_fraig) {
+                  uint32_t rp = 0;
+                  const SigKey rk = norm_key(rt_w, rp);
+                  auto& rbucket = sig_map[rk];
+                  const uint32_t entry = rt_w ^ rp;
+                  rbucket.erase(std::remove(rbucket.begin(), rbucket.end(), entry), rbucket.end());
+                  rbucket.insert(rbucket.begin(), entry);
+                  if (rbucket.size() > 16u) rbucket.pop_back();
+                }
+              }
+              ++out.re_strash_ops;
+            }
+          }
         }
         for (uint32_t fg : b.frozen_orig_gates) {
           if (fg < frozen_cnt.size() && frozen_cnt[fg] > 0u) --frozen_cnt[fg];
@@ -607,6 +640,7 @@ void print_usage() {
             << "[--merge-budget N] [--out-budget N] "
             << "[--art-cut | --no-art-cut] [--art-cut-spec <file>] "
             << "[--pre-art-sweep | --no-pre-art-sweep] "
+            << "[--re-strash | --no-re-strash] "
             << "[--art-timeout-ms N] [--art-deadline-ms N] "
             << "[--arisca-max-terms N] [--arisca-promo-ms MS] "
             << "[--arisca-promo-max-terms N] [-q|--quiet]\n";
@@ -646,6 +680,10 @@ int main(int argc, char** argv) {
       cfg.art_cfg.pre_art_sweep = true;
     } else if (arg == "--no-pre-art-sweep") {
       cfg.art_cfg.pre_art_sweep = false;
+    } else if (arg == "--re-strash") {
+      cfg.art_cfg.enable_re_strash = true;
+    } else if (arg == "--no-re-strash") {
+      cfg.art_cfg.enable_re_strash = false;
     } else if ((arg == "--art-timeout-ms" || arg == "--art-deadline-ms") && i + 1 < argc) {
       if (!parse_u64_arg(argv[++i], cfg.art_cfg.arisca_deadline_ms)) {
         std::cerr << "cec_hyb_gen: invalid " << arg << "\n";
@@ -739,9 +777,9 @@ int main(int argc, char** argv) {
     if (!cfg.quiet) {
       std::printf(
           "cec_hyb_gen: status=%s n_pi=%u n_gates=%u n_out=%u "
-          "merges=%u art_cuts=%u ops=%u time_ms=%.2f\n",
+          "merges=%u art_cuts=%u re_strash=%u ops=%u time_ms=%.2f\n",
           res.status.c_str(), prob.n_pi, prob.n_gates, prob.n_out,
-          res.merges, res.art_cuts, writer.num_ops(), ms);
+          res.merges, res.art_cuts, res.re_strash_ops, writer.num_ops(), ms);
     }
   } catch (const std::exception& e) {
     std::cerr << "cec_hyb_gen: error: " << e.what() << "\n";

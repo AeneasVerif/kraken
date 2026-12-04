@@ -76,6 +76,58 @@ inline void compute_func_cut_supports(
   }
 }
 
+inline std::vector<uint32_t> collect_re_strash_gates(
+    const CecProb& prob,
+    const std::vector<uint32_t>& targets,
+    const std::vector<std::pair<uint32_t, uint32_t>>& outer_pairs,
+    size_t lsb_trim,
+    int orient,
+    uint32_t max_orig_gate) {
+  const uint32_t orig_len = prob.orig_len();
+  if (orig_len <= prob.n_pi + 1u || max_orig_gate <= prob.n_pi) return {};
+  const uint32_t limit = std::min(max_orig_gate, orig_len - 1u);
+  std::vector<uint8_t> is_target(orig_len, 0u);
+  for (uint32_t t : targets) {
+    if (t > prob.n_pi && t < orig_len) is_target[t] = 1u;
+  }
+  std::vector<uint8_t> in_outer(orig_len, 0u);
+  std::vector<uint32_t> stk;
+  for (size_t j = 0u; j < targets.size(); ++j) {
+    const auto [oa, ob] = outer_pairs[lsb_trim + j];
+    const uint32_t out_nd = ((orient == 0) ? oa : ob) >> 1;
+    if (out_nd > prob.n_pi && out_nd < orig_len &&
+        !is_target[out_nd] && !in_outer[out_nd]) {
+      in_outer[out_nd] = 1u;
+      stk.push_back(out_nd);
+    }
+  }
+  while (!stk.empty()) {
+    const uint32_t nd = stk.back();
+    stk.pop_back();
+    const auto [l0, l1] = prob.gates[nd - (prob.n_pi + 1u)];
+    for (uint32_t ch : {l0 >> 1, l1 >> 1}) {
+      if (ch > prob.n_pi && ch < orig_len && !is_target[ch] && !in_outer[ch]) {
+        in_outer[ch] = 1u;
+        stk.push_back(ch);
+      }
+    }
+  }
+  std::vector<uint8_t> dep(limit + 1u, 0u);
+  for (uint32_t t : targets) {
+    if (t > prob.n_pi && t <= limit) dep[t] = 1u;
+  }
+  std::vector<uint32_t> gates;
+  for (uint32_t g = prob.n_pi + 1u; g <= limit; ++g) {
+    if (!in_outer[g]) continue;
+    const auto [l0, l1] = prob.gates[g - (prob.n_pi + 1u)];
+    if (dep[l0 >> 1] || dep[l1 >> 1]) {
+      dep[g] = 1u;
+      gates.push_back(g);
+    }
+  }
+  return gates;
+}
+
 inline bool try_orient_and_verify(
     const CecProb& prob,
     const PreArtSwept& swept,
@@ -150,7 +202,7 @@ inline bool try_orient_and_verify(
   const int orient_order[2] = {first_orient, 1 - first_orient};
 
   struct OrientPack {
-    std::vector<uint32_t> targets, others, lhs_w, rhs_w, cut_w, cone_w;
+    std::vector<uint32_t> targets, others, lhs_w, rhs_w, cut_w, cone_w, re_strash_gates;
     std::vector<uint8_t> pols;
     uint32_t max_gate = 0u;
     arisca::RawAig raw;
@@ -217,32 +269,41 @@ inline bool try_orient_and_verify(
       continue;
     }
     if (count_bad_outer(orient, pk.max_gate) > 0u) {
-      const size_t ops0 = eval_pol_score(outer_pairs, 0), ops1 = eval_pol_score(outer_pairs, 1);
-      int o_first = orient;
-      if ((ops0 <= 3u) != (ops1 <= 3u)) o_first = (ops0 <= 3u) ? 0 : 1;
-      else if (ops0 > 1u || ops1 > 1u) o_first = (ops0 < ops1) ? 0 : (ops1 < ops0) ? 1 : orient;
-      const uint64_t promo_ms = effective_arisca_promo_ms(cfg);
-      const size_t promo_terms = effective_arisca_promo_max_terms(cfg);
-      bool promoted = false;
-      for (int ooi = 0; ooi < 2; ++ooi) {
-        const int p_orient = (ooi == 0) ? o_first : (1 - o_first);
-        OrientPack opk;
-        bool o_triv = false;
-        bool o_ran = false;
-        if (try_pack(outer_pairs, p_orient, promo_ms, promo_terms, "promote", opk, o_triv, o_ran)) {
-          pk = std::move(opk);
-          pk.promoted = true;
-          promoted = true;
-          break;
+      if (cfg.enable_re_strash) {
+        pk.re_strash_gates = collect_re_strash_gates(
+            prob, pk.targets, outer_pairs, lsb_trim, orient, pk.max_gate);
+        if (cfg.verbose) {
+          std::fprintf(stderr, "[art] re_strash tag=%s orient=%d w=%zu gates=%zu\n",
+                       tag.c_str(), orient, w, pk.re_strash_gates.size());
         }
-        if (o_triv) break;
-        if (o_ran) {
-          const size_t p_first = (o_first == 0) ? ops0 : ops1;
-          const size_t p_other = (o_first == 0) ? ops1 : ops0;
-          if (p_other > 3u || (p_first <= 1u && p_other <= 1u)) break;
+      } else {
+        const size_t ops0 = eval_pol_score(outer_pairs, 0), ops1 = eval_pol_score(outer_pairs, 1);
+        int o_first = orient;
+        if ((ops0 <= 3u) != (ops1 <= 3u)) o_first = (ops0 <= 3u) ? 0 : 1;
+        else if (ops0 > 1u || ops1 > 1u) o_first = (ops0 < ops1) ? 0 : (ops1 < ops0) ? 1 : orient;
+        const uint64_t promo_ms = effective_arisca_promo_ms(cfg);
+        const size_t promo_terms = effective_arisca_promo_max_terms(cfg);
+        bool promoted = false;
+        for (int ooi = 0; ooi < 2; ++ooi) {
+          const int p_orient = (ooi == 0) ? o_first : (1 - o_first);
+          OrientPack opk;
+          bool o_triv = false;
+          bool o_ran = false;
+          if (try_pack(outer_pairs, p_orient, promo_ms, promo_terms, "promote", opk, o_triv, o_ran)) {
+            pk = std::move(opk);
+            pk.promoted = true;
+            promoted = true;
+            break;
+          }
+          if (o_triv) break;
+          if (o_ran) {
+            const size_t p_first = (o_first == 0) ? ops0 : ops1;
+            const size_t p_other = (o_first == 0) ? ops1 : ops0;
+            if (p_other > 3u || (p_first <= 1u && p_other <= 1u)) break;
+          }
         }
+        if (!promoted) continue;
       }
-      if (!promoted) continue;
     }
     auto& targets = pk.targets;
     auto& others = pk.others;
@@ -324,6 +385,7 @@ inline bool try_orient_and_verify(
     out_cand.target_pol = std::move(pols);
     out_cand.max_orig_gate = max_gate;
     out_cand.frozen_orig_gates = std::move(frozen);
+    out_cand.re_strash_gates = std::move(pk.re_strash_gates);
     out_cand.covered_out_indices = covered_out_indices;
     out_cand.tag = tag;
     out_cand.verified_raw = std::move(pk.raw);

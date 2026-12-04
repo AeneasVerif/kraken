@@ -201,6 +201,7 @@ def execCeh2Op (prob : CecProb) (satUnsat : SatOracle) (art : CutArtOracle)
         some { st with cexFound := true }
       else none
     | .equivSim _ _ _ _ _ => none
+    | .reStrash _ => none
 
 /-- Execute a list of decoded `CEH2` records sequentially, stopping early if `cexFound`. -/
 def execCeh2Ops (prob : CecProb) (satUnsat : SatOracle) (art : CutArtOracle)
@@ -683,6 +684,7 @@ private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
           fun _ => ⟨assignOfPiBits prob.orig.A piBits, checkCexAssign_sound hcex⟩⟩
       · simp at hop
     | equivSim _ _ _ _ _ => simp at hop
+    | reStrash _ => simp at hop
 
 private theorem execCeh2Ops_ok {prob : CecProb} (hp : ProbWf prob)
     {satUnsat : SatOracle} (hsat : SatOracleSound satUnsat)
@@ -872,6 +874,7 @@ private theorem execCeh2Op_cex_sound {prob : CecProb} {satUnsat : SatOracle} {ar
         exact fun _ => ⟨assignOfPiBits prob.orig.A piBits, checkCexAssign_sound hc⟩
       · simp at hop
     | equivSim _ _ _ _ _ => simp at hop
+    | reStrash _ => simp at hop
 
 private theorem execCeh2Ops_cex_sound {prob : CecProb} {satUnsat : SatOracle} {art : CutArtOracle}
     (ops : List Ceh2Op) (st st' : CecState)

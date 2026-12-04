@@ -16,9 +16,9 @@ import LeanQbe.T.Logic.FrameCalc
 /-!
 # CEC v2 Hybrid Module Composition & Top-Level WP Soundness (`Cec.Proofs.HybFull`)
 
-Composes `Proofs.Full.cec_moduleOk` (`39` core functions) and `Proofs.ArtBridge.cert` (`10`
+Composes `Proofs.Full.cec_moduleOk` (`39` core functions) and `Proofs.ArtBridge.cert` (`11`
 certificate-opaque ARiSCA cut-cone bridge functions) into
-`cecHyb_moduleOk : ModuleOk cecHybEnv cecHybModule` (`49` defined functions + `13` `FullMem`-free
+`cecHyb_moduleOk : ModuleOk cecHybEnv cecHybModule` (`50` defined functions + `13` `FullMem`-free
 extern rows, `0` waivers, `0` `Kissat.Proof.*` imports, `0` `public section`) and derives
 `cec_check_bytes_hybrid_sound` (`XPost := False`).
 -/
@@ -60,22 +60,22 @@ open LeanQbe.T.Examples.Arisca.Spec.Module
 @[expose] public def cecHybEnv : Env :=
   Env.ofTable cecHybSpecTable
 
-/-- Callee prefix before `cec_check_bytes_hybrid` inside `cecHybModule.fns` (`48` functions). -/
+/-- Callee prefix before `cec_check_bytes_hybrid` inside `cecHybModule.fns` (`49` functions). -/
 @[expose] public def cecHybPre : List Fn :=
-  cecCoreFns ++ cec_art_fns.take 9
+  cecCoreFns ++ cec_art_fns.take 10
 
-/-- Top-level `cec_check_bytes_hybrid` entry function matching slot `48` of `cecHybModule.fns`. -/
+/-- Top-level `cec_check_bytes_hybrid` entry function matching slot `49` of `cecHybModule.fns`. -/
 @[expose] public def cecCheckBytesHybridFn : Fn :=
   ⟨"cec_check_bytes_hybrid", [i64, i64, i64, i64, i64, i64], [i64],
     Src.ArtBridge.cec_check_bytes_hybrid_body⟩
 
-/-- Restricted `Env` visible to `cec_check_bytes_hybrid` (`48` internal callees + `13` externs). -/
+/-- Restricted `Env` visible to `cec_check_bytes_hybrid` (`49` internal callees + `13` externs). -/
 @[expose] public def cecHybSolvedEnv : Env :=
   Env.restrict cecHybEnv (cecHybPre.map Fn.sig ++ cecHybExterns.map Extern.sig)
 
 /-! ## 2. Table Structural Lemmas (`length`, `nodup`, `noExit`, Row Intro/Elim) -/
 
-public theorem cecHybSpecTable_length : cecHybSpecTable.length = 62 := rfl
+public theorem cecHybSpecTable_length : cecHybSpecTable.length = 63 := rfl
 
 public theorem cecHybSpecTable_nodup : (cecHybSpecTable.map SpecEntry.name).Nodup := by
   show ([ "cec_rd32", "cec_rd32_at", "cec_next_u32", "cec_hint_u32", "cec_subst_lit"
@@ -89,7 +89,7 @@ public theorem cecHybSpecTable_nodup : (cecHybSpecTable.map SpecEntry.name).Nodu
     , "cec_parse_problem", "cec_eval_orig_cex", "cec_check_cex_pi", "cec_exec_hint_op"
     , "cec_check_empty_hints", "cec_init_ctx", "cec_run_ctx", "cec_check_bytes"
     , "cec_art_read_pairs", "cec_art_map_cut", "cec_art_build_cone", "cec_art_map_olit"
-    , "cec_art_read_targets", "cec_art_commit", "cec_check_equiv_art_cut"
+    , "cec_art_read_targets", "cec_art_commit", "cec_check_equiv_art_cut", "cec_re_strash"
     , "cec_exec_hint_op_hybrid", "cec_run_ctx_hybrid", "cec_check_bytes_hybrid"
     , "bv_hash_pair", "bv_dec_len", "bv_lit_bytes", "bv_write_lit"
     , "bv_write_dimacs_hdr", "bv_write_clause_end", "kissat_init_workspace"
@@ -103,7 +103,7 @@ public theorem cecHybSpecTable_noExit : ∀ e ∈ cecHybSpecTable, e.noExit = tr
   · rcases List.mem_append.mp hOwn with hCore | hArt
     · exact cecSpecTable_noExit e (List.mem_append_left _ hCore)
     · simp only [Spec.ArtBridge.specs, List.mem_cons, List.not_mem_nil, or_false] at hArt
-      rcases hArt with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+      rcases hArt with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   · rcases List.mem_append.mp hExt with hCoreExt | hArisca
     · exact cecSpecTable_noExit e (List.mem_append_right _ hCoreExt)
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hArisca
@@ -213,14 +213,16 @@ private theorem cecHybEnv_sat_self : cecHybEnv.Sat cecHybSpecTable :=
 private theorem cecHybEnv_sat_artDeps : cecHybEnv.Sat Proofs.ArtBridge.deps := by
   intro e he xs m Q X h
   simp only [Proofs.ArtBridge.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact cecHybEnv_row_at 3 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecHybEnv_row_at 4 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecHybEnv_row_at 6 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecHybEnv_row_at 5 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecHybEnv_row_at 11 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecHybEnv_row_at 34 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecHybEnv_row_at 36 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecHybEnv_row_at 37 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecHybEnv_row_at 61 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecHybEnv_row_at 62 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
 
 private theorem tableImpl_append_trailing {Γ : Env} :
     ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
@@ -251,7 +253,7 @@ public theorem cecHybModule_fns_split :
   rfl
 
 /-- Top-level `cec_check_bytes_hybrid` WP soundness (`XPost := False`) under `cecHybEnv` restricted
-to the `48` internal callees and `13` declared externs. -/
+to the `49` internal callees and `13` declared externs. -/
 public theorem cec_check_bytes_hybrid_sound
     (probPtr probLen hintsPtr hintsLen vmCtx hdPtr : BitVec 64)
     (d : CecHybDescState) (probBs hintsBs workBs : List UInt8)
@@ -274,7 +276,7 @@ public theorem cec_check_bytes_hybrid_sound
     Func.wp cecHybSolvedEnv Src.ArtBridge.cec_check_bytes_hybrid_body
       (probPtr, probLen, hintsPtr, hintsLen, vmCtx, hdPtr, ()) m Q (fun _ _ _ _ => False) :=
   cecHyb_moduleOk.wp_restrict (fn := cecCheckBytesHybridFn) cecHybModule_fns_split
-    (cecHybEnv_row_at 48
+    (cecHybEnv_row_at 49
       ⟨"cec_check_bytes_hybrid", [i64, i64, i64, i64, i64, i64], [i64],
         cecCheckBytesHybridSpec, true⟩
       (by rfl) (by intro _ _ _ _ h; exact h)

@@ -18,8 +18,8 @@ meta import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Art
 /-!
 # CEC v2 Hybrid Art Bridge Certificate (`Cec.Build.Amd64.Art`)
 
-Certifies all `10` C0 functions of `Cec.Build.cecArtModule` (`cec_art_fns`) against
-`Oracle.Amd64.Art.ext` (`6` CEC Core externs + `arisca_full_solve_and_check_aig`) on SysV x64
+Certifies all `11` C0 functions of `Cec.Build.cecArtModule` (`cec_art_fns`) against
+`Oracle.Amd64.Art.ext` (`8` CEC Core externs + `arisca_full_solve_and_check_aig`) on SysV x64
 (`maxBound = 34816`).
 -/
 
@@ -47,7 +47,7 @@ theorem cecArt_link :
     checkLinkList x64Layout Oracle.Amd64.Art.ext (SegChunks.allChunks [cert]) = true := by
   t_kernel_rfl
 
-/-- `LinkedCert` for `cecArtModule` (`10` fns, `7` externs, `maxBound = 34816`). -/
+/-- `LinkedCert` for `cecArtModule` (`11` fns, `9` externs, `maxBound = 34816`). -/
 @[expose] noncomputable def cecArtLC :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       cecArtModule Oracle.Amd64.Art.ext [] 0 34816 :=

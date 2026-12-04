@@ -30,9 +30,11 @@ open LeanQbe.T.Examples.Cec.Src.ArtBridge
 
 public section
 
-/-- External callees invoked by `cec_art_fns` (`6` CEC core + `arisca_full_solve_and_check_aig`). -/
+/-- External callees invoked by `cec_art_fns` (`8` CEC core + `arisca_full_solve_and_check_aig`). -/
 @[expose] def cecArtExterns : List Extern :=
   [ ⟨"cec_hint_u32", [i64], [.bool, i32]⟩
+  , ⟨"cec_subst_lit", [i64, i32], [i32]⟩
+  , ⟨"cec_mk_and", [i64, i32, i32], [i32]⟩
   , ⟨"cec_read_cone", [i64, i32], [.bool]⟩
   , ⟨"cec_clear_local", [i64, i32], []⟩
   , ⟨"cec_exec_hint_op", [i64], [.bool]⟩
@@ -40,7 +42,7 @@ public section
   , ⟨"cec_run_ctx", [i64], [i64]⟩
   , ⟨"arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]⟩ ]
 
-/-- Acyclic `10`-function sub-module for `cec_art_fns` (used by `cecArtLC`). -/
+/-- Acyclic `11`-function sub-module for `cec_art_fns` (used by `cecArtLC`). -/
 @[expose] def cecArtModule : Module :=
   { fns := cec_art_fns, externs := cecArtExterns, exits := [] }
 

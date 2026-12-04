@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_exec_hint_op_hybrid
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_equiv_art_cut
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_re_strash
 public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
 public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_exec_hint_op
 public import LeanQbe.T.Examples.Cec.Src.ArtBridge
@@ -102,6 +103,7 @@ private theorem wp_hint_u32_exec_hyb {Γ : Env}
 public theorem cec_exec_hint_op_hybrid_wp (Γ : Env)
     (hHint : Γ.Has "cec_hint_u32" cecHintU32Spec)
     (hArtCut : Γ.Has "cec_check_equiv_art_cut" cecCheckEquivArtCutSpec)
+    (hReStrash : Γ.Has "cec_re_strash" cecReStrashSpec)
     (hExec : Γ.Has "cec_exec_hint_op" cecExecHintOpSpec) :
     ∀ xs m Q X, cecExecHintOpHybridSpec xs m Q X →
       Func.wp Γ cec_exec_hint_op_hybrid_body xs m Q X := by
@@ -163,6 +165,26 @@ public theorem cec_exec_hint_op_hybrid_wp (Γ : Env)
                                 ⟨by rw [hs30], by rw [hs30], by rw [hs30], by rw [hs30],
                                  by rw [hs30], by rw [hs30], by rw [hs30], by rw [hs30],
                                  by rw [hs30]⟩ hm3
+                      · ftactic =>
+                          apply wp_call_of_spec
+                          apply hReStrash
+                          simp only [vals, Arg.val]
+                          refine ⟨s2, b, probBs, hintsBs, orig, ng, outs,
+                            cecHybExtraMem hdPtr d s.vm_ctx memBase memCap ⋆ R,
+                            hcx2, hex2, hne, ?_, ?_⟩
+                          · rw [hvm2] at *; framecalc using hm2
+                          · intro ok s3 b3 ng3 m3 hex3 hs3 hm3
+                            sym =>
+                              fsteps
+                              ftactic =>
+                                exact hQ ok s3 b3 ng3 m3 hex3
+                                  ⟨by rw [hs3.1, ← hs20], by rw [hs3.2.1, ← hs20],
+                                   by rw [hs3.2.2.1, ← hs20], by rw [hs3.2.2.2.1, ← hs20],
+                                   by rw [hs3.2.2.2.2.1, ← hs20], by rw [hs3.2.2.2.2.2.1, ← hs20],
+                                   by rw [hs3.2.2.2.2.2.2.1, ← hs20],
+                                   by rw [hs3.2.2.2.2.2.2.2.1, ← hs20],
+                                   by rw [hs3.2.2.2.2.2.2.2.2, ← hs20]⟩
+                                  (by framecalc using hm3)
                       · ftactic =>
                           have hm2At := hm2
                           unfold cecFullMem cecArenaMem at hm2At

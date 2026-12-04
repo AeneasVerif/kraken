@@ -7,7 +7,9 @@ module
 public import LeanQbe.T.Examples.Cec.Src.ArtBridge
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge
 public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
+public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
 public import LeanQbe.T.Examples.Cec.Spec.Header.cec_read_cone
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_mk_and
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_clear_local
 public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_exec_hint_op
 public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_init_ctx
@@ -21,6 +23,7 @@ import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_map_olit
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_targets
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_commit
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_equiv_art_cut
+import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_re_strash
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_exec_hint_op_hybrid
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_run_ctx_hybrid
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_bytes_hybrid
@@ -40,14 +43,17 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 open LeanQbe.T
 open LeanQbe.T.Examples.Cec.Src.ArtBridge
 open LeanQbe.T.Examples.Cec.Spec.Header
+open LeanQbe.T.Examples.Cec.Spec.AigStrash
 open LeanQbe.T.Examples.Cec.Spec.ConeSat
 open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Spec.ArtBridge
 open LeanQbe.T.Examples.Arisca.Spec.Module
 
-/-- Extern dependency specification table (`7` rows) matching `Src.ArtBridge` externs. -/
+/-- Extern dependency specification table (`9` rows) matching `Src.ArtBridge` externs. -/
 @[expose] public def deps : List SpecEntry :=
   [ ⟨"cec_hint_u32", [i64], [.bool, i32], cecHintU32Spec, true⟩
+  , ⟨"cec_subst_lit", [i64, i32], [i32], cecSubstLitSpec, true⟩
+  , ⟨"cec_mk_and", [i64, i32, i32], [i32], cecMkAndSpec, true⟩
   , ⟨"cec_read_cone", [i64, i32], [.bool], cecReadConeSpec, true⟩
   , ⟨"cec_clear_local", [i64, i32], [], cecClearLocalSpec, true⟩
   , ⟨"cec_exec_hint_op", [i64], [.bool], cecExecHintOpSpec, true⟩
@@ -72,10 +78,12 @@ private theorem own_has (nm : Sym) {as bs : List Ty} (sp : Spec as bs)
     Γ.Has nm sp :=
   Env.Sat.has hOwn hmem hx
 
-/-- Canonical segment certificate for `Cec.Src.ArtBridge` (`10` functions, `7` externs). -/
+/-- Canonical segment certificate for `Cec.Src.ArtBridge` (`11` functions, `9` externs). -/
 public theorem cert :
     SegCert deps Src.ArtBridge.cec_art_fns Spec.ArtBridge.specs := fun Γ hDeps hOwn => by
   have hHint := dep_has "cec_hint_u32" cecHintU32Spec hDeps (by simp [deps]) (by xfree)
+  have hSubst := dep_has "cec_subst_lit" cecSubstLitSpec hDeps (by simp [deps]) (by xfree)
+  have hMkAnd := dep_has "cec_mk_and" cecMkAndSpec hDeps (by simp [deps]) (by xfree)
   have hReadCone := dep_has "cec_read_cone" cecReadConeSpec hDeps (by simp [deps]) (by xfree)
   have hClear := dep_has "cec_clear_local" cecClearLocalSpec hDeps (by simp [deps]) (by xfree)
   have hExec := dep_has "cec_exec_hint_op" cecExecHintOpSpec hDeps (by simp [deps]) (by xfree)
@@ -105,6 +113,9 @@ public theorem cert :
   have hArtCut :=
     own_has "cec_check_equiv_art_cut" cecCheckEquivArtCutSpec hOwn
       (by simp [Spec.ArtBridge.specs]) (by xfree)
+  have hReStrash :=
+    own_has "cec_re_strash" cecReStrashSpec hOwn
+      (by simp [Spec.ArtBridge.specs]) (by xfree)
   have hExecHyb :=
     own_has "cec_exec_hint_op_hybrid" cecExecHintOpHybridSpec hOwn
       (by simp [Spec.ArtBridge.specs]) (by xfree)
@@ -121,7 +132,8 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩,
       cec_check_equiv_art_cut_wp Γ hHint hReadCone hClear hReadPairs hMapCut hBuildCone
         hMapOlit hReadTgts hCommit hArisca⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_exec_hint_op_hybrid_wp Γ hHint hArtCut hExec⟩,
+    ⟨⟨rfl, rfl, rfl⟩, cec_re_strash_wp Γ hHint hSubst hMkAnd⟩,
+    ⟨⟨rfl, rfl, rfl⟩, cec_exec_hint_op_hybrid_wp Γ hHint hArtCut hReStrash hExec⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_run_ctx_hybrid_wp Γ hRun hExecHyb⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_check_bytes_hybrid_wp Γ hInit hRunHyb⟩,
     trivial⟩

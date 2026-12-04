@@ -27,6 +27,7 @@ enum Ceh2Tag : uint32_t {
   OP_OUTPUT_SAT = 4u,
   OP_CEX_PI = 5u,
   OP_EQUIV_SIM = 6u,
+  OP_RE_STRASH = 7u,
 };
 
 struct CecProb {
@@ -266,6 +267,14 @@ class Ceh2Writer {
     pl.push_back(static_cast<uint32_t>(words.size()));
     pl.insert(pl.end(), words.begin(), words.end());
     push_record(OP_CEX_PI, pl);
+  }
+
+  void add_re_strash(const std::vector<uint32_t>& nodes) {
+    std::vector<uint32_t> pl;
+    pl.reserve(1 + nodes.size());
+    pl.push_back(static_cast<uint32_t>(nodes.size()));
+    pl.insert(pl.end(), nodes.begin(), nodes.end());
+    push_record(OP_RE_STRASH, pl);
   }
 
   void clear() {

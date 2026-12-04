@@ -466,6 +466,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_targets
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_bytes_hybrid
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_equiv_art_cut
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_exec_hint_op_hybrid
+public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_re_strash
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_run_ctx_hybrid
 public import LeanQbe.T.Examples.Cec.Proofs.BvLink
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
@@ -553,6 +554,7 @@ public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_targets
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_bytes_hybrid
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_equiv_art_cut
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_exec_hint_op_hybrid
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_re_strash
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_run_ctx_hybrid
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base

@@ -675,6 +675,63 @@ def emit_hold_mux_promoted_34(name: str, bug: bool = False) -> None:
 
 emit_hold_mux_promoted_34("mul_hold_mux_promoted_34", bug=False)
 emit_hold_mux_promoted_34("mul_hold_mux_promoted_34_bug", bug=True)
+
+# (k) 4-lane 32/34-bit peeled hold-mux bundles with d1l < ol < d1r < or_
+# (exercises OP_RE_STRASH tag=7 for both identical AND-OR muxes and mixed AND-OR/XOR muxes).
+def emit_four_lanes_hold_mux_32_34(name: str, mixed_outer: bool, bug: bool = False) -> None:
+    lane_specs = [(16, 32), (17, 34), (17, 34), (16, 32)]
+    total_bits = sum(w for _, w in lane_specs)
+    total_ops = sum(2 * nw + w for nw, w in lane_specs)
+    g5 = Aig(30 + total_ops)
+    sel_pis = [g5.pi(i) for i in range(30)]
+    lanes = []
+    off = 30
+    for nw, w in lane_specs:
+        xs = [g5.pi(off + i) for i in range(nw)]
+        ys = [g5.pi(off + nw + i) for i in range(nw)]
+        hold = [g5.pi(off + 2 * nw + i) for i in range(w)]
+        lanes.append((nw, w, xs, ys, hold))
+        off += 2 * nw + w
+
+    sel_l, sel_r = build_wide_sel_pair(g5, sel_pis)
+    # Force sel_l == sel_r on impl side with inverted polarity when identical muxes are used,
+    # keeping d1l < ol < d1r < or_.
+    spec_lanes = []
+    for nw, w, xs, ys, hold in lanes:
+        xs_e = xs + [xs[nw - 1]] * (w - nw)
+        ys_e = ys + [ys[nw - 1]] * (w - nw)
+        m = mul_array(g5, xs_e, ys_e, w)
+        spec_lanes.append([g5.mk_mux(sel_l, mv, h) for mv, h in zip(m, hold)])
+
+    impl_lanes = []
+    mixed_bits = {4, 9, 14, 19, 25, 30}
+    for li, (nw, w, xs, ys, hold) in enumerate(lanes):
+        xs_e = xs + [xs[nw - 1]] * (w - nw)
+        ys_e = ys + [ys[nw - 1]] * (w - nw)
+        bm = mul_booth_r4(g5, xs_e, ys_e, w, bug=(bug and li == 1))
+        mr = []
+        for j in range(w):
+            v = bm[j]
+            if j in mixed_bits:
+                v = g5.mk_or(g5.mk_and(v, xs[0]), g5.mk_and(v, xs[0] ^ 1))
+            mr.append(v)
+        if mixed_outer and (li % 2 == 1):
+            impl_lanes.append([g5.mk_mux_xor(sel_r ^ 1, hold[j], mr[j]) for j in range(w)])
+        elif mixed_outer:
+            impl_lanes.append([g5.mk_mux(sel_r ^ 1, hold[j], mr[j]) for j in range(w)])
+        else:
+            impl_lanes.append([g5.mk_mux(sel_r, mr[j], hold[j]) for j in range(w)])
+
+    outs = []
+    for li, (_, w, _, _, _) in enumerate(lanes):
+        for j in range(w):
+            outs.append((spec_lanes[li][j], impl_lanes[li][j]))
+    assert len(outs) == total_bits
+    (tmp / "cases" / f"{name}.cec2").write_bytes(a2c.encode_cec2(g5.n_pi, g5.gates, outs))
+
+emit_four_lanes_hold_mux_32_34("mul_four_lanes_identical_hold_mux_32_34", mixed_outer=False)
+emit_four_lanes_hold_mux_32_34("mul_four_lanes_mixed_hold_mux_32_34", mixed_outer=True)
+emit_four_lanes_hold_mux_32_34("mul_four_lanes_mixed_hold_mux_32_34_bug", mixed_outer=True, bug=True)
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
@@ -697,7 +754,8 @@ def read_cec2(p: pathlib.Path):
     outs = [(words[off + 2 * i], words[off + 2 * i + 1]) for i in range(n_out)]
     return n_pi, gates, outs
 
-def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_art: bool, expect_cex: bool):
+def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_art: bool, expect_cex: bool,
+                             stats_out: dict | None = None):
     n_pi, gates, outs = read_cec2(prob_p)
     orig_len = n_pi + 1 + len(gates)
     b = ceh2_p.read_bytes()
@@ -721,6 +779,8 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
         return nid * 2
 
     art_widths = []
+    re_strash_ops = 0
+    re_strash_nodes = 0
     cex_count = 0
     out_count = 0
     for _ in range(n_ops):
@@ -798,6 +858,16 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
             for idx, (l0, l1) in enumerate(gates):
                 ev[n_pi + 1 + idx] = (ev[l0 >> 1] ^ (l0 & 1)) & (ev[l1 >> 1] ^ (l1 & 1))
             assert any((ev[ol >> 1] ^ (ol & 1)) != (ev[or_ >> 1] ^ (or_ & 1)) for ol, or_ in outs)
+        elif tag == 7:  # OP_RE_STRASH
+            assert op_len >= 4 and (op_len & 3) == 0
+            n_nodes = pl[0]
+            assert len(pl) == 1 + n_nodes and n_nodes == ((op_len - 4) >> 2)
+            re_strash_ops += 1
+            re_strash_nodes += n_nodes
+            for g in pl[1:]:
+                assert n_pi < g < cur, f"OP_RE_STRASH bad node {g} (n_pi={n_pi}, cur={cur})"
+                l0, l1 = gates[g - (n_pi + 1)]
+                subst[g] = mk_and(subst[l0 >> 1] ^ (l0 & 1), subst[l1 >> 1] ^ (l1 & 1))
         else:
             raise AssertionError(f"unexpected tag {tag}")
     assert pos == len(b)
@@ -809,6 +879,9 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
         assert len(art_widths) >= 1
     else:
         assert len(art_widths) == 0
+    if stats_out is not None:
+        stats_out["re_strash_ops"] = re_strash_ops
+        stats_out["re_strash_nodes"] = re_strash_nodes
     return art_widths
 
 eq_cases = [
@@ -828,6 +901,8 @@ eq_cases = [
     ("mul_hold_mux_eq_low_mixed_pol_32", 1),
     ("mul_high_coi_func1_msb_34", 1),
     ("mul_hold_mux_promoted_34", 1),
+    ("mul_four_lanes_identical_hold_mux_32_34", 4),
+    ("mul_four_lanes_mixed_hold_mux_32_34", 4),
     ("trivial_w2_no_art", 0),
     ("add_eq_64", 0),
 ]
@@ -838,21 +913,33 @@ for name, min_arts in eq_cases:
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
     dt = time.monotonic() - t0
     print(res.stdout.strip())
-    widths = validate_ceh2_art_bridge(prob, ceh2, expect_art=(min_arts > 0), expect_cex=False)
+    ceh2_stats = {}
+    widths = validate_ceh2_art_bridge(prob, ceh2, expect_art=(min_arts > 0), expect_cex=False,
+                                     stats_out=ceh2_stats)
     arts = len(widths)
     assert arts >= min_arts, f"{name}: expected art_cuts >= {min_arts}, got {arts}"
     if name in ("mul_muxed_operands_32", "mul_hold_mux_wide_sel_32", "mul_four_lanes_hold_mux_32",
                 "mul_hold_mux_eq_low_mixed_pol_32", "mul_high_coi_func1_msb_34",
-                "mul_hold_mux_promoted_34"):
+                "mul_hold_mux_promoted_34",
+                "mul_four_lanes_identical_hold_mux_32_34",
+                "mul_four_lanes_mixed_hold_mux_32_34"):
         assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
     if name == "mul_hold_mux_eq_low_mixed_pol_32":
         assert widths == [32], f"expected full w=32 (no low-bit truncation), got {widths}"
+        assert ceh2_stats["re_strash_ops"] >= 1, ceh2_stats
         assert dt < 10.0, f"mul_hold_mux_eq_low_mixed_pol_32 took {dt:.2f}s >= 10s"
     if name == "mul_high_coi_func1_msb_34":
         assert widths == [34], f"expected full w=34 (no MSB->LSB split), got {widths}"
     if name == "mul_hold_mux_promoted_34":
-        assert widths == [34], f"expected full promoted w=34, got {widths}"
-        assert dt < 15.0, f"mul_hold_mux_promoted_34 took {dt:.2f}s >= 15s"
+        assert widths == [34], f"expected full w=34, got {widths}"
+        assert ceh2_stats["re_strash_ops"] == 1 and ceh2_stats["re_strash_nodes"] > 0, ceh2_stats
+        assert "re_strash=1" in res.stdout, res.stdout
+        assert dt < 5.0, f"mul_hold_mux_promoted_34 took {dt:.2f}s >= 5s"
+    if name in ("mul_four_lanes_identical_hold_mux_32_34", "mul_four_lanes_mixed_hold_mux_32_34"):
+        assert widths == [32, 34, 34, 32], f"{name}: expected [32, 34, 34, 32], got {widths}"
+        assert ceh2_stats["re_strash_ops"] == 4 and ceh2_stats["re_strash_nodes"] > 0, ceh2_stats
+        assert "re_strash=4" in res.stdout, res.stdout
+        assert dt < 25.0, f"{name} took {dt:.2f}s >= 25s"
     if name == "mul_four_lanes_hold_mux_32":
         assert widths == [32, 32, 32, 32], f"expected [32, 32, 32, 32], got {widths}"
         assert dt < 20.0, f"mul_four_lanes_hold_mux_32 took {dt:.2f}s >= 20s"
@@ -861,7 +948,7 @@ for name, min_arts in eq_cases:
         assert cli_res.returncode == 20, (
             f"{name}: cec_hyb_cli replay rc={cli_res.returncode} != 20\n{cli_res.stderr}"
         )
-    print(f"PASS {name}: validated CEH2 (art_cuts={arts}, widths={widths}, dt={dt:.2f}s)")
+    print(f"PASS {name}: validated CEH2 (art_cuts={arts}, re_strash={ceh2_stats['re_strash_ops']}, widths={widths}, dt={dt:.2f}s)")
 
 # A/B check: --no-art-cut leaves wide hold-muxed multiplier UNKNOWN while --art-cut closes
 no_art_hold = tmp / "cases" / "mul_hold_mux_wide_sel_32_noart.ceh2"
@@ -920,42 +1007,81 @@ assert "status=UNKNOWN" in res_p2.stdout and "art_cuts=1" in res_p2.stdout, res_
 assert dt_p2 < 10.0, f"Pass-2 partial-cover took {dt_p2:.2f}s >= 10s"
 print(f"PASS Pass-2 fast-probe non-hang (art_cuts=1, status=UNKNOWN, dt={dt_p2:.2f}s)")
 
-# CLI flag smoke tests on w=34 hold-mux promoted case:
+# CLI flag smoke tests on w=34 hold-mux promoted case (explicit --no-re-strash exercises promote fallback):
 promo34_prob = tmp / "cases" / "mul_hold_mux_promoted_34.cec2"
 promo34_flags_ceh2 = tmp / "cases" / "mul_hold_mux_promoted_34_flags.ceh2"
 res_promo_flags = subprocess.run(
     [hyb_gen, str(promo34_prob), str(promo34_flags_ceh2),
-     "--arisca-max-terms", "500000", "--arisca-promo-ms", "60000",
+     "--no-re-strash", "--arisca-max-terms", "500000", "--arisca-promo-ms", "60000",
      "--arisca-promo-max-terms", "2000000", "-v"],
     capture_output=True, text=True, check=True,
 )
 assert "status=UNSAT_ART_STRASH" in res_promo_flags.stdout and "art_cuts=1" in res_promo_flags.stdout, res_promo_flags.stdout
+assert "re_strash=0" in res_promo_flags.stdout, res_promo_flags.stdout
 assert "[art] promote" in res_promo_flags.stderr, res_promo_flags.stderr
-w_promo = validate_ceh2_art_bridge(promo34_prob, promo34_flags_ceh2, expect_art=True, expect_cex=False)
-assert w_promo == [34], w_promo
-print("PASS CLI --arisca-max-terms/--arisca-promo-ms/--arisca-promo-max-terms on w=34 promoted mux")
+promo_stats = {}
+w_promo = validate_ceh2_art_bridge(promo34_prob, promo34_flags_ceh2, expect_art=True, expect_cex=False,
+                                   stats_out=promo_stats)
+assert w_promo == [34] and promo_stats["re_strash_ops"] == 0, (w_promo, promo_stats)
+print("PASS CLI --no-re-strash + --arisca-max-terms/--arisca-promo-ms/--arisca-promo-max-terms on w=34 mux")
 
 promo34_tiny_ceh2 = tmp / "cases" / "mul_hold_mux_promoted_34_tiny_ms.ceh2"
 res_promo_tiny = subprocess.run(
     [hyb_gen, str(promo34_prob), str(promo34_tiny_ceh2),
-     "--art-timeout-ms", "500", "--arisca-promo-ms", "1"],
+     "--no-re-strash", "--art-timeout-ms", "500", "--arisca-promo-ms", "1"],
     capture_output=True, text=True, check=True,
 )
 assert "status=UNKNOWN" in res_promo_tiny.stdout and "art_cuts=0" in res_promo_tiny.stdout, res_promo_tiny.stdout
-print("PASS A/B --arisca-promo-ms 1 -> UNKNOWN while 60000 -> UNSAT_ART_STRASH")
+print("PASS A/B --no-re-strash --arisca-promo-ms 1 -> UNKNOWN while 60000 -> UNSAT_ART_STRASH")
 
 promo34_unb_ceh2 = tmp / "cases" / "mul_hold_mux_promoted_34_unb.ceh2"
 res_promo_unb = subprocess.run(
-    [hyb_gen, str(promo34_prob), str(promo34_unb_ceh2), "--arisca-promo-ms", "0"],
+    [hyb_gen, str(promo34_prob), str(promo34_unb_ceh2), "--no-re-strash", "--arisca-promo-ms", "0"],
     capture_output=True, text=True, check=True,
 )
 assert "status=UNSAT_ART_STRASH" in res_promo_unb.stdout and "art_cuts=1" in res_promo_unb.stdout, res_promo_unb.stdout
-print("PASS CLI --arisca-promo-ms 0 (unbounded promote)")
+print("PASS CLI --no-re-strash --arisca-promo-ms 0 (unbounded promote)")
+
+# Malformed OP_RE_STRASH (tag=7) rejection tests against verified cec_hyb_cli
+if cec_hyb_cli:
+    mal_prob = tmp / "cases" / "trivial_w2_no_art.cec2"
+    n_pi_m, _, _ = read_cec2(mal_prob)
+    cur_after_one = n_pi_m + 2
+    def mk_malformed_ceh2(payload_ops: bytes) -> pathlib.Path:
+        # OP_STRASH(stop = n_pi + 2), then custom payload, then OP_OUTPUT_SAT(0)
+        ops = [
+            struct.pack("<III", 1, 4, cur_after_one),
+            payload_ops,
+            struct.pack("<II", 4, 0),
+        ]
+        p = tmp / "cases" / "malformed_re_strash.ceh2"
+        p.write_bytes(struct.pack("<II", 0x32484543, 3) + b"".join(ops))
+        return p
+
+    mal_cases = [
+        ("op_len<4", struct.pack("<II", 7, 0)),
+        ("unaligned_op_len", struct.pack("<II", 7, 6) + b"\x00" * 6),
+        ("n_nodes_mismatch", struct.pack("<IIII", 7, 8, 2, n_pi_m + 1)),
+        ("g<=n_pi", struct.pack("<IIII", 7, 8, 1, n_pi_m)),
+        ("g>=cur", struct.pack("<IIII", 7, 8, 1, cur_after_one)),
+    ]
+    for label, op_bytes in mal_cases:
+        mp = mk_malformed_ceh2(op_bytes)
+        cli_res = subprocess.run([cec_hyb_cli, str(mal_prob), str(mp)], capture_output=True, text=True)
+        assert cli_res.returncode == 0, (
+            f"malformed OP_RE_STRASH ({label}) must fail closed (rc=0), got rc={cli_res.returncode}"
+        )
+    # Truncated OP_RE_STRASH payload (EOF before op_len bytes)
+    trunc_p = tmp / "cases" / "malformed_re_strash_trunc.ceh2"
+    trunc_p.write_bytes(struct.pack("<IIIII", 0x32484543, 1, 7, 8, 1))
+    cli_trunc = subprocess.run([cec_hyb_cli, str(mal_prob), str(trunc_p)], capture_output=True, text=True)
+    assert cli_trunc.returncode == 0, f"truncated OP_RE_STRASH rc={cli_trunc.returncode} != 0"
+    print("PASS malformed OP_RE_STRASH rejection on cec_hyb_cli (6 cases fail closed)")
 
 # Mutant CEX bailout checks
 for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
              "mul_hold_mux_wide_sel_32_bug", "mul_hold_mux_eq_low_mixed_pol_32_bug",
-             "mul_hold_mux_promoted_34_bug"):
+             "mul_hold_mux_promoted_34_bug", "mul_four_lanes_mixed_hold_mux_32_34_bug"):
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
@@ -987,13 +1113,21 @@ asan_pids=()
 run_asan_bg "$TMP/cases/mul_hold_mux_wide_sel_32.cec2" "$TMP/cases/asan_hold32.ceh2"
 run_asan_bg "$TMP/cases/mul_hold_mux_eq_low_mixed_pol_32.cec2" "$TMP/cases/asan_hold_mix32.ceh2"
 run_asan_bg "$TMP/cases/mul_high_coi_func1_msb_34.cec2" "$TMP/cases/asan_msb34.ceh2"
-run_asan_bg "$TMP/cases/mul_hold_mux_promoted_34.cec2" "$TMP/cases/asan_promo34.ceh2" \
-  --arisca-max-terms 500000 --arisca-promo-ms 60000 --arisca-promo-max-terms 2000000
+run_asan_bg "$TMP/cases/mul_hold_mux_promoted_34.cec2" "$TMP/cases/asan_promo34.ceh2"
+for pid in "${asan_pids[@]}"; do
+  wait "$pid"
+done
+asan_pids=()
+run_asan_bg "$TMP/cases/mul_four_lanes_identical_hold_mux_32_34.cec2" "$TMP/cases/asan_4id.ceh2"
+run_asan_bg "$TMP/cases/mul_four_lanes_mixed_hold_mux_32_34.cec2" "$TMP/cases/asan_4mix.ceh2"
+run_asan_bg "$TMP/cases/mul_hold_mux_promoted_34.cec2" "$TMP/cases/asan_promo34_fb.ceh2" \
+  --no-re-strash --arisca-max-terms 500000 --arisca-promo-ms 60000 --arisca-promo-max-terms 2000000
 for pid in "${asan_pids[@]}"; do
   wait "$pid"
 done
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_bug_booth_32.cec2" "$TMP/cases/asan_bug32.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_promoted_34_bug.cec2" "$TMP/cases/asan_promo34_bug.ceh2"
+timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_four_lanes_mixed_hold_mux_32_34_bug.cec2" "$TMP/cases/asan_4mix_bug.ceh2"
 for bad_args in \
   "--mode bogus" \
   "--arisca-max-terms 0" \

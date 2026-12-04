@@ -59,6 +59,8 @@ def cecOpOutputSat : UInt32 := 4
 def cecOpCexPi : UInt32 := 5
 /-- `CEH2` opcode: verify `t = r` on a local cut-cone (`k ≤ 12`) via 64-bit truth-table sim. -/
 def cecOpEquivSim : UInt32 := 6
+/-- `CEH2` opcode: re-strash specified original gates under the current `subst` map. -/
+def cecOpReStrash : UInt32 := 7
 
 /-- Return code for parse failure, OOM, fuel limit, or rejected check. -/
 def cecReject : UInt64 := 0
@@ -194,6 +196,7 @@ inductive Ceh2Op where
   | outputSat (cone : List Nat)
   | cexPi (piBits : Array UInt32)
   | equivSim (target : Nat) (refLit flags : UInt32) (cutNodes cone : List Nat)
+  | reStrash (nodes : List Nat)
   deriving Repr, DecidableEq
 
 /-- Decode one length-prefixed `CEH2` payload (`tag`, `payload` slice of exact byte length). -/
@@ -281,6 +284,16 @@ def parseCeh2Payload (tag : UInt32) (payload : List UInt8) : Option Ceh2Op :=
           | some (cone, _) =>
             some (.equivSim target refLit flags cutNodes cone)
       else none
+  else if tag == cecOpReStrash then
+    match rd32LE payload 0 with
+    | none => none
+    | some (nNodes32, p1) =>
+      let nNodes := nNodes32.toNat
+      if payload.length == 4 + 4 * nNodes then
+        match rdNatList payload nNodes p1 [] with
+        | some (nodes, _) => some (.reStrash nodes)
+        | none => none
+      else none
   else
     none
 
@@ -354,6 +367,8 @@ def encodeCeh2Op : Ceh2Op → List UInt8
   | .equivSim target refLit flags cutNodes cone =>
     encodeCeh2Record cecOpEquivSim
       ([target, refLit.toNat, flags.toNat, cutNodes.length, cone.length] ++ cutNodes ++ cone)
+  | .reStrash nodes =>
+    encodeCeh2Record cecOpReStrash ([nodes.length] ++ nodes)
 
 /-- Encode a `CEH2` guidance stream from a list of `Ceh2Op` records. -/
 def encodeCecHints (ops : List Ceh2Op) : List UInt8 :=
