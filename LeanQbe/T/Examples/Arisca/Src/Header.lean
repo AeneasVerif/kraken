@@ -261,39 +261,6 @@ ar_u64_u64 ar_cpow2(ArCtx *cx, u32 e) {
 }
 "
 
-/-- Ordered live functions of `Arisca/Src/Header.lean` (`10` fns). -/
-def fns : List Fn := arisca_hdr_fns
-
-end
-
-public section
-
-theorem ar_rd32_wf : Func.Wf ar_rd32_body := by arisca_wf_reify
-theorem ar_next_word_wf : Func.Wf ar_next_word_body := by arisca_wf_reify
-theorem ar_aalloc_wf : Func.Wf ar_aalloc_body := by arisca_wf_reify
-theorem u64_mul128_wf : Func.Wf u64_mul128_body := by arisca_wf_reify
-theorem ar_cmul_wf : Func.Wf ar_cmul_body := by arisca_wf_reify
-theorem ar_cadd_wf : Func.Wf ar_cadd_body := by arisca_wf_reify
-theorem ar_csub_wf : Func.Wf ar_csub_body := by arisca_wf_reify
-theorem ar_cneg_wf : Func.Wf ar_cneg_body := by arisca_wf_reify
-theorem ar_cfrom_small_wf : Func.Wf ar_cfrom_small_body := by arisca_wf_reify
-theorem ar_cpow2_wf : Func.Wf ar_cpow2_body := by arisca_wf_reify
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := by
-  intro f hf
-  simp only [fns, arisca_hdr_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact ar_rd32_wf
-  · exact ar_next_word_wf
-  · exact ar_aalloc_wf
-  · exact u64_mul128_wf
-  · exact ar_cmul_wf
-  · exact ar_cadd_wf
-  · exact ar_csub_wf
-  · exact ar_cneg_wf
-  · exact ar_cfrom_small_wf
-  · exact ar_cpow2_wf
-
 end
 
 end Header

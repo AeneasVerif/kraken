@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Bitblast.Src
 
 @[expose] public section
 
-bitblast_c0! ops_div_cpop "
+bitblast_c0! (postlude := false) ops_div_cpop "
 #include \"bitblast_internal.h\"
 
 extern u32 bv_mk_and(BVHdr *h, u32 lhs, u32 rhs);
@@ -345,32 +345,9 @@ end
 
 public section
 
-theorem bv_blast_ite_into_wf : Func.Wf bv_blast_ite_into_body := by bitblast_wf_reify
-theorem bv_blast_ite_slice_wf : Func.Wf bv_blast_ite_slice_body := by bitblast_wf_reify
-theorem bv_blast_sub_with_borrow_wf : Func.Wf bv_blast_sub_with_borrow_body := by
-  bitblast_wf_reify
-theorem bv_blast_udiv_umod_wf : Func.Wf bv_blast_udiv_umod_body := by bitblast_wf_reify
-theorem bv_blast_udiv_wf : Func.Wf bv_blast_udiv_body := by bitblast_wf_reify
-theorem bv_blast_umod_wf : Func.Wf bv_blast_umod_body := by bitblast_wf_reify
-theorem bv_blast_add_into_wf : Func.Wf bv_blast_add_into_body := by bitblast_wf_reify
-theorem bv_blast_cpop_layer_wf : Func.Wf bv_blast_cpop_layer_body := by bitblast_wf_reify
-theorem bv_blast_cpop_wf : Func.Wf bv_blast_cpop_body := by bitblast_wf_reify
+bitblast_src_postlude! ops_div_cpop
 
-theorem opsDivCpopFns_wf : ∀ f ∈ opsDivCpopFns, f.Wf := by
-  intro f hf
-  simp only [opsDivCpopFns, ops_div_cpop_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bv_blast_ite_into_wf
-  · exact bv_blast_ite_slice_wf
-  · exact bv_blast_sub_with_borrow_wf
-  · exact bv_blast_udiv_umod_wf
-  · exact bv_blast_udiv_wf
-  · exact bv_blast_umod_wf
-  · exact bv_blast_add_into_wf
-  · exact bv_blast_cpop_layer_wf
-  · exact bv_blast_cpop_wf
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := opsDivCpopFns_wf
+theorem opsDivCpopFns_wf : ∀ f ∈ opsDivCpopFns, f.Wf := fns_wf
 
 theorem opsDivCpop_checkAcyclic : opsDivCpopModule.checkAcyclic = true := by
   bitblast_kernel_rfl

@@ -155,41 +155,6 @@ u32 bv_lits_alloc(BVHdr *h, u32 count) {
 }
 "
 
-/-- Ordered live functions of `Bitblast/Src/Aig.lean` (`11` fns). -/
-def fns : List Fn := aig_fns
-
-end
-
-public section
-
-theorem bv_hash_pair_wf : Func.Wf bv_hash_pair_body := by bitblast_wf_reify
-theorem bv_aig_init_wf : Func.Wf bv_aig_init_body := by bitblast_wf_reify
-theorem bv_mk_and_wf : Func.Wf bv_mk_and_body := by bitblast_wf_reify
-theorem bv_aig_not_wf : Func.Wf bv_aig_not_body := by bitblast_wf_reify
-theorem bv_aig_or_wf : Func.Wf bv_aig_or_body := by bitblast_wf_reify
-theorem bv_aig_xor_wf : Func.Wf bv_aig_xor_body := by bitblast_wf_reify
-theorem bv_aig_beq_wf : Func.Wf bv_aig_beq_body := by bitblast_wf_reify
-theorem bv_aig_ite_wf : Func.Wf bv_aig_ite_body := by bitblast_wf_reify
-theorem bv_lits_mark_wf : Func.Wf bv_lits_mark_body := by bitblast_wf_reify
-theorem bv_lits_release_wf : Func.Wf bv_lits_release_body := by bitblast_wf_reify
-theorem bv_lits_alloc_wf : Func.Wf bv_lits_alloc_body := by bitblast_wf_reify
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := by
-  intro f hf
-  simp only [fns, aig_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bv_hash_pair_wf
-  · exact bv_aig_init_wf
-  · exact bv_mk_and_wf
-  · exact bv_aig_not_wf
-  · exact bv_aig_or_wf
-  · exact bv_aig_xor_wf
-  · exact bv_aig_beq_wf
-  · exact bv_aig_ite_wf
-  · exact bv_lits_mark_wf
-  · exact bv_lits_release_wf
-  · exact bv_lits_alloc_wf
-
 end
 
 end LeanQbe.T.Examples.Bitblast.Src.Aig

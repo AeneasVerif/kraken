@@ -23,7 +23,7 @@ theorem arisca_wf_of_reify {as rs : List Ty} {f : Func as rs}
 meta section
 open Lean Elab Command
 def elabAriscaC0 (pfx : Name) (src : String) : CommandElabM Unit :=
-  elabProjectC0 pfx src false
+  elabProjectC0 pfx src true
 scoped elab "arisca_c0! " pfx:ident src:str : command => elabAriscaC0 pfx.getId src.getString
 scoped elab "arisca_kernel_rfl" : tactic => elabKernelRfl "arisca_kernel_rfl"
 end

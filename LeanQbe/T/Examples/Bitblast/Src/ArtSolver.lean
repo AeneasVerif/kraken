@@ -51,7 +51,7 @@ open LeanQbe.T.Examples.Arisca.WasmFull
 
 @[expose] public section
 
-bitblast_c0! art_solver "
+bitblast_c0! (postlude := false) art_solver "
 #include \"bitblast_internal.h\"
 #include \"arisca_internal.h\"
 #include \"arisca_full.h\"
@@ -270,7 +270,7 @@ exposing `baNativeHostMod` (`115` fns, `externs := [wasmGuestExtern]`) for `Nati
 
 @[expose] public section
 
-bitblast_c0! art_solver_native "
+bitblast_c0! (postlude := false) art_solver_native "
 #include \"bitblast_internal.h\"
 #include \"arisca_internal.h\"
 #include \"arisca_full.h\"
@@ -663,11 +663,11 @@ theorem bvSolveBytesArtFn_rs : bvSolveBytesArtFn.rs = [i64] := rfl
 theorem ariscaSolverModule_checkAcyclic : ariscaSolverModule.checkAcyclic = true := by
   bitblast_kernel_rfl
 
-theorem bv_write_u32_le_wf : Func.Wf bv_write_u32_le_body := by bitblast_wf_reify
-theorem bv_bitblast_to_amit_wf : Func.Wf bv_bitblast_to_amit_body := by bitblast_wf_reify
-theorem bv_solve_bytes_art_wf : Func.Wf bv_solve_bytes_art_body := by bitblast_wf_reify
-theorem arisca_check_amit_bytes_wf : Func.Wf arisca_check_amit_bytes_body := by
-  bitblast_wf_reify
+theorem bv_write_u32_le_wf : Func.Wf bv_write_u32_le_body := Legacy.bv_write_u32_le_wf
+theorem bv_bitblast_to_amit_wf : Func.Wf bv_bitblast_to_amit_body := Legacy.bv_bitblast_to_amit_wf
+theorem bv_solve_bytes_art_wf : Func.Wf bv_solve_bytes_art_body := Legacy.bv_solve_bytes_art_wf
+theorem arisca_check_amit_bytes_wf : Func.Wf arisca_check_amit_bytes_body :=
+  Legacy.arisca_check_amit_bytes_wf
 
 theorem fns_wf : ∀ f ∈ fns, f.Wf := by
   intro f hf

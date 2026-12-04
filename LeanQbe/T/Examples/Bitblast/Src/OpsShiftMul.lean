@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Bitblast.Src
 
 @[expose] public section
 
-bitblast_c0! ops_shift_mul "
+bitblast_c0! (postlude := false) ops_shift_mul "
 #include \"bitblast_internal.h\"
 
 extern u32 bv_mk_and(BVHdr *h, u32 lhs, u32 rhs);
@@ -374,37 +374,9 @@ end
 
 public section
 
-theorem bv_copy_lits_wf : Func.Wf bv_copy_lits_body := by bitblast_wf_reify
-theorem bv_blast_replicate_wf : Func.Wf bv_blast_replicate_body := by bitblast_wf_reify
-theorem bv_blast_rotl_wf : Func.Wf bv_blast_rotl_body := by bitblast_wf_reify
-theorem bv_blast_rotr_wf : Func.Wf bv_blast_rotr_body := by bitblast_wf_reify
-theorem bv_blast_ashrc_wf : Func.Wf bv_blast_ashrc_body := by bitblast_wf_reify
-theorem bv_blast_reverse_wf : Func.Wf bv_blast_reverse_body := by bitblast_wf_reify
-theorem bv_blast_shift_var_wf : Func.Wf bv_blast_shift_var_body := by bitblast_wf_reify
-theorem bv_blast_shl_wf : Func.Wf bv_blast_shl_body := by bitblast_wf_reify
-theorem bv_blast_ushr_wf : Func.Wf bv_blast_ushr_body := by bitblast_wf_reify
-theorem bv_blast_ashr_wf : Func.Wf bv_blast_ashr_body := by bitblast_wf_reify
-theorem bv_blast_mul_wf : Func.Wf bv_blast_mul_body := by bitblast_wf_reify
-theorem bv_blast_clz_wf : Func.Wf bv_blast_clz_body := by bitblast_wf_reify
+bitblast_src_postlude! ops_shift_mul
 
-theorem opsShiftMulFns_wf : ∀ f ∈ opsShiftMulFns, f.Wf := by
-  intro f hf
-  simp only [opsShiftMulFns, ops_shift_mul_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bv_copy_lits_wf
-  · exact bv_blast_replicate_wf
-  · exact bv_blast_rotl_wf
-  · exact bv_blast_rotr_wf
-  · exact bv_blast_ashrc_wf
-  · exact bv_blast_reverse_wf
-  · exact bv_blast_shift_var_wf
-  · exact bv_blast_shl_wf
-  · exact bv_blast_ushr_wf
-  · exact bv_blast_ashr_wf
-  · exact bv_blast_mul_wf
-  · exact bv_blast_clz_wf
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := opsShiftMulFns_wf
+theorem opsShiftMulFns_wf : ∀ f ∈ opsShiftMulFns, f.Wf := fns_wf
 
 theorem opsShiftMul_checkAcyclic : opsShiftMulModule.checkAcyclic = true := by
   bitblast_kernel_rfl

@@ -186,27 +186,6 @@ bool bv_validate(u64 prog_ptr, u64 prog_len) {
 }
 "
 
-/-- Ordered live functions of `Bitblast/Src/Validate.lean` (`4` fns). -/
-def fns : List Fn := validate_fns
-
-end
-
-public section
-
-theorem bv_read_u32_wf : Func.Wf bv_read_u32_body := by bitblast_wf_reify
-theorem bv_count_atoms_wf : Func.Wf bv_count_atoms_body := by bitblast_wf_reify
-theorem bv_validate_node_wf : Func.Wf bv_validate_node_body := by bitblast_wf_reify
-theorem bv_validate_wf : Func.Wf bv_validate_body := by bitblast_wf_reify
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := by
-  intro f hf
-  simp only [fns, validate_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl
-  · exact bv_read_u32_wf
-  · exact bv_count_atoms_wf
-  · exact bv_validate_node_wf
-  · exact bv_validate_wf
-
 end
 
 end LeanQbe.T.Examples.Bitblast.Src.Validate

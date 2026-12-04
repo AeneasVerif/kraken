@@ -290,20 +290,8 @@ end
 
 public section
 
-theorem arisca_full_solve_and_check_aig_wf :
-    Func.Wf arisca_full_solve_and_check_aig_body := by
-  arisca_wf_reify
-
-theorem arisca_full_solve_and_check_bytes_wf :
-    Func.Wf arisca_full_solve_and_check_bytes_body := by
-  arisca_wf_reify
-
-theorem fullHostFns_wf : ∀ f ∈ fullHostFns, f.Wf := by
-  intro f hf
-  simp only [fullHostFns, arisca_wasm_full_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl
-  · exact arisca_full_solve_and_check_aig_wf
-  · exact arisca_full_solve_and_check_bytes_wf
+theorem fullHostFns_wf : ∀ f ∈ fullHostFns, f.Wf :=
+  fns_wf
 
 theorem hostAriscaFullMod_wf : ∀ f ∈ hostAriscaFullMod.fns, f.Wf := by
   intro f hf

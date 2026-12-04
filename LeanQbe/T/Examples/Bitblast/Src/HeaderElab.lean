@@ -22,9 +22,17 @@ theorem bitblast_wf_of_reify {as rs : List Ty} {f : Func as rs}
 
 meta section
 open Lean Elab Command
-def elabBitblastC0 (pfx : Name) (src : String) : CommandElabM Unit :=
-  elabProjectC0 pfx src false
-scoped elab "bitblast_c0! " pfx:ident src:str : command => elabBitblastC0 pfx.getId src.getString
+def elabBitblastSrcPostlude (pfx : Name) : CommandElabM Unit :=
+  elabProjectSrcPostlude pfx "bitblast_src_postlude!" ``bitblast_wf_of_reify
+def elabBitblastC0 (pfx : Name) (src : String) (emitPostlude : Bool := true) :
+    CommandElabM Unit :=
+  elabProjectC0 pfx src emitPostlude "bitblast_src_postlude!" ``bitblast_wf_of_reify
+scoped elab "bitblast_c0! " pfx:ident src:str : command =>
+  elabBitblastC0 pfx.getId src.getString true
+scoped elab "bitblast_c0! " "(" &"postlude" " := " &"false" ")" pfx:ident src:str : command =>
+  elabBitblastC0 pfx.getId src.getString false
+scoped elab "bitblast_src_postlude! " pfx:ident : command =>
+  elabBitblastSrcPostlude pfx.getId
 scoped elab "bitblast_kernel_rfl" : tactic => elabKernelRfl "bitblast_kernel_rfl"
 end
 

@@ -709,47 +709,6 @@ u64 arisca_check_bytes(u64 aig_ptr, u64 aig_len, u64 art_ptr, u64 art_len,
 }
 "
 
-/-- Ordered live functions of `Arisca/Src/Driver.lean` (`14` fns). -/
-def fns : List Fn := arisca_driver_fns
-
-end
-
-public section
-
-theorem ar_ttsim_wf : Func.Wf ar_ttsim_body := by arisca_wf_reify
-theorem ar_dzero_wf : Func.Wf ar_dzero_body := by arisca_wf_reify
-theorem ar_dlit_wf : Func.Wf ar_dlit_body := by arisca_wf_reify
-theorem ar_dmul_wf : Func.Wf ar_dmul_body := by arisca_wf_reify
-theorem ar_daxpy_wf : Func.Wf ar_daxpy_body := by arisca_wf_reify
-theorem ar_dcanon_wf : Func.Wf ar_dcanon_body := by arisca_wf_reify
-theorem ar_install_rule_wf : Func.Wf ar_install_rule_body := by arisca_wf_reify
-theorem ar_mask6_wf : Func.Wf ar_mask6_body := by arisca_wf_reify
-theorem ar_do_gate_wf : Func.Wf ar_do_gate_body := by arisca_wf_reify
-theorem ar_do_cone_wf : Func.Wf ar_do_cone_body := by arisca_wf_reify
-theorem ar_setup_dynamic_wf : Func.Wf ar_setup_dynamic_body := by arisca_wf_reify
-theorem arisca_check_aig_wf : Func.Wf arisca_check_aig_body := by arisca_wf_reify
-theorem ar_check_main_wf : Func.Wf ar_check_main_body := by arisca_wf_reify
-theorem arisca_check_bytes_wf : Func.Wf arisca_check_bytes_body := by arisca_wf_reify
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := by
-  intro f hf
-  simp only [fns, arisca_driver_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact ar_ttsim_wf
-  · exact ar_dzero_wf
-  · exact ar_dlit_wf
-  · exact ar_dmul_wf
-  · exact ar_daxpy_wf
-  · exact ar_dcanon_wf
-  · exact ar_install_rule_wf
-  · exact ar_mask6_wf
-  · exact ar_do_gate_wf
-  · exact ar_do_cone_wf
-  · exact ar_setup_dynamic_wf
-  · exact arisca_check_aig_wf
-  · exact ar_check_main_wf
-  · exact arisca_check_bytes_wf
-
 end
 
 end LeanQbe.T.Examples.Arisca.Src.Driver

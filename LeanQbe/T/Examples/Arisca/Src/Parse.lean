@@ -259,30 +259,6 @@ bool ar_parse_art_header_and_tables(ArCtx *cx, u8 *art, u64 art_len) {
 }
 "
 
-/-- Ordered live functions of `Arisca/Src/Parse.lean` (`5` fns). -/
-def fns : List Fn := arisca_parse_fns
-
-end
-
-public section
-
-theorem ar_pnum_wf : Func.Wf ar_pnum_body := by arisca_wf_reify
-theorem ar_pch_wf : Func.Wf ar_pch_body := by arisca_wf_reify
-theorem ar_pvarint_wf : Func.Wf ar_pvarint_body := by arisca_wf_reify
-theorem ar_parse_aig_wf : Func.Wf ar_parse_aig_body := by arisca_wf_reify
-theorem ar_parse_art_header_and_tables_wf : Func.Wf ar_parse_art_header_and_tables_body := by
-  arisca_wf_reify
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := by
-  intro f hf
-  simp only [fns, arisca_parse_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl
-  · exact ar_pnum_wf
-  · exact ar_pch_wf
-  · exact ar_pvarint_wf
-  · exact ar_parse_aig_wf
-  · exact ar_parse_art_header_and_tables_wf
-
 end
 
 end LeanQbe.T.Examples.Arisca.Src.Parse

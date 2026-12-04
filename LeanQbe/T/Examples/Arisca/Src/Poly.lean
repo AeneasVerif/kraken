@@ -853,52 +853,6 @@ bool ar_build_R(ArCtx *cx, u32 v) {
 }
 "
 
-/-- Ordered live functions of `Arisca/Src/Poly.lean` (`16` fns). -/
-def fns : List Fn := arisca_poly_fns
-
-end
-
-public section
-
-theorem ar_mcmp_wf : Func.Wf ar_mcmp_body := by arisca_wf_reify
-theorem ar_mhas_from_wf : Func.Wf ar_mhas_from_body := by arisca_wf_reify
-theorem ar_sigbit_wf : Func.Wf ar_sigbit_body := by arisca_wf_reify
-theorem ar_msig_wf : Func.Wf ar_msig_body := by arisca_wf_reify
-theorem ar_mvanish_wf : Func.Wf ar_mvanish_body := by arisca_wf_reify
-theorem ar_munion_wf : Func.Wf ar_munion_body := by arisca_wf_reify
-theorem ar_compact_wf : Func.Wf ar_compact_body := by arisca_wf_reify
-theorem ar_sort_combine_wf : Func.Wf ar_sort_combine_body := by arisca_wf_reify
-theorem ar_gallop_wf : Func.Wf ar_gallop_body := by arisca_wf_reify
-theorem ar_merge_products_wf : Func.Wf ar_merge_products_body := by arisca_wf_reify
-theorem ar_apply_wf : Func.Wf ar_apply_body := by arisca_wf_reify
-theorem ar_add_q_wf : Func.Wf ar_add_q_body := by arisca_wf_reify
-theorem ar_build_sp0_wf : Func.Wf ar_build_sp0_body := by arisca_wf_reify
-theorem ar_load_rule_wf : Func.Wf ar_load_rule_body := by arisca_wf_reify
-theorem ar_store_rule_wf : Func.Wf ar_store_rule_body := by arisca_wf_reify
-theorem ar_build_R_wf : Func.Wf ar_build_R_body := by arisca_wf_reify
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := by
-  intro f hf
-  simp only [fns, arisca_poly_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl
-  · exact ar_mcmp_wf
-  · exact ar_mhas_from_wf
-  · exact ar_sigbit_wf
-  · exact ar_msig_wf
-  · exact ar_mvanish_wf
-  · exact ar_munion_wf
-  · exact ar_compact_wf
-  · exact ar_sort_combine_wf
-  · exact ar_gallop_wf
-  · exact ar_merge_products_wf
-  · exact ar_apply_wf
-  · exact ar_add_q_wf
-  · exact ar_build_sp0_wf
-  · exact ar_load_rule_wf
-  · exact ar_store_rule_wf
-  · exact ar_build_R_wf
-
 end
 
 end LeanQbe.T.Examples.Arisca.Src.Poly

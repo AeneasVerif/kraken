@@ -460,33 +460,6 @@ u64 bv_solve_bytes(u64 prog_ptr, u64 prog_len, u64 work_ptr, u64 work_cap, u64 f
 }
 "
 
-/-- Ordered live functions of `Bitblast/Src/Driver.lean` (`7` fns). -/
-def fns : List Fn := driver_fns
-
-end
-
-public section
-
-theorem bv_eval_ops_core_wf : Func.Wf bv_eval_ops_core_body := by bitblast_wf_reify
-theorem bv_eval_ops_shift_mul_wf : Func.Wf bv_eval_ops_shift_mul_body := by bitblast_wf_reify
-theorem bv_eval_ops_div_cpop_wf : Func.Wf bv_eval_ops_div_cpop_body := by bitblast_wf_reify
-theorem bv_eval_node_wf : Func.Wf bv_eval_node_body := by bitblast_wf_reify
-theorem bv_eval_program_wf : Func.Wf bv_eval_program_body := by bitblast_wf_reify
-theorem bv_init_workspace_wf : Func.Wf bv_init_workspace_body := by bitblast_wf_reify
-theorem bv_solve_bytes_wf : Func.Wf bv_solve_bytes_body := by bitblast_wf_reify
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := by
-  intro f hf
-  simp only [fns, driver_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bv_eval_ops_core_wf
-  · exact bv_eval_ops_shift_mul_wf
-  · exact bv_eval_ops_div_cpop_wf
-  · exact bv_eval_node_wf
-  · exact bv_eval_program_wf
-  · exact bv_init_workspace_wf
-  · exact bv_solve_bytes_wf
-
 end
 
 end LeanQbe.T.Examples.Bitblast.Src.Driver

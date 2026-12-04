@@ -348,35 +348,6 @@ bool bv_dimacs_write(BVHdr *h, u32 root) {
 }
 "
 
-/-- Ordered live functions of `Bitblast/Src/Tseitin.lean` (`8` fns). -/
-def fns : List Fn := tseitin_fns
-
-end
-
-public section
-
-theorem bv_coi_mark_wf : Func.Wf bv_coi_mark_body := by bitblast_wf_reify
-theorem bv_dec_len_wf : Func.Wf bv_dec_len_body := by bitblast_wf_reify
-theorem bv_lit_bytes_wf : Func.Wf bv_lit_bytes_body := by bitblast_wf_reify
-theorem bv_write_dec_wf : Func.Wf bv_write_dec_body := by bitblast_wf_reify
-theorem bv_write_lit_wf : Func.Wf bv_write_lit_body := by bitblast_wf_reify
-theorem bv_write_dimacs_hdr_wf : Func.Wf bv_write_dimacs_hdr_body := by bitblast_wf_reify
-theorem bv_write_clause_end_wf : Func.Wf bv_write_clause_end_body := by bitblast_wf_reify
-theorem bv_dimacs_write_wf : Func.Wf bv_dimacs_write_body := by bitblast_wf_reify
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := by
-  intro f hf
-  simp only [fns, tseitin_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bv_coi_mark_wf
-  · exact bv_dec_len_wf
-  · exact bv_lit_bytes_wf
-  · exact bv_write_dec_wf
-  · exact bv_write_lit_wf
-  · exact bv_write_dimacs_hdr_wf
-  · exact bv_write_clause_end_wf
-  · exact bv_dimacs_write_wf
-
 end
 
 end LeanQbe.T.Examples.Bitblast.Src.Tseitin

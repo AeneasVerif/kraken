@@ -30,7 +30,7 @@ open LeanQbe.T.Examples.Bitblast.Src
 
 @[expose] public section
 
-bitblast_c0! ops_core "
+bitblast_c0! (postlude := false) ops_core "
 #include \"bitblast_internal.h\"
 
 extern u32 bv_mk_and(BVHdr *h, u32 lhs, u32 rhs);
@@ -269,39 +269,9 @@ end
 
 public section
 
-theorem bv_slice_ok_wf : Func.Wf bv_slice_ok_body := by bitblast_wf_reify
-theorem bv_blast_extract_wf : Func.Wf bv_blast_extract_body := by bitblast_wf_reify
-theorem bv_blast_append_wf : Func.Wf bv_blast_append_body := by bitblast_wf_reify
-theorem bv_blast_not_wf : Func.Wf bv_blast_not_body := by bitblast_wf_reify
-theorem bv_blast_bin_bitwise_wf : Func.Wf bv_blast_bin_bitwise_body := by bitblast_wf_reify
-theorem bv_blast_and_wf : Func.Wf bv_blast_and_body := by bitblast_wf_reify
-theorem bv_blast_or_wf : Func.Wf bv_blast_or_body := by bitblast_wf_reify
-theorem bv_blast_xor_wf : Func.Wf bv_blast_xor_body := by bitblast_wf_reify
-theorem bv_full_adder_carry_wf : Func.Wf bv_full_adder_carry_body := by bitblast_wf_reify
-theorem bv_blast_add_wf : Func.Wf bv_blast_add_body := by bitblast_wf_reify
-theorem bv_blast_eq_wf : Func.Wf bv_blast_eq_body := by bitblast_wf_reify
-theorem bv_blast_ult_wf : Func.Wf bv_blast_ult_body := by bitblast_wf_reify
-theorem bv_blast_get_lsb_d_wf : Func.Wf bv_blast_get_lsb_d_body := by bitblast_wf_reify
+bitblast_src_postlude! ops_core
 
-theorem opsCoreFns_wf : ∀ f ∈ opsCoreFns, f.Wf := by
-  intro f hf
-  simp only [opsCoreFns, ops_core_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bv_slice_ok_wf
-  · exact bv_blast_extract_wf
-  · exact bv_blast_append_wf
-  · exact bv_blast_not_wf
-  · exact bv_blast_bin_bitwise_wf
-  · exact bv_blast_and_wf
-  · exact bv_blast_or_wf
-  · exact bv_blast_xor_wf
-  · exact bv_full_adder_carry_wf
-  · exact bv_blast_add_wf
-  · exact bv_blast_eq_wf
-  · exact bv_blast_ult_wf
-  · exact bv_blast_get_lsb_d_wf
-
-theorem fns_wf : ∀ f ∈ fns, f.Wf := opsCoreFns_wf
+theorem opsCoreFns_wf : ∀ f ∈ opsCoreFns, f.Wf := fns_wf
 
 theorem opsCore_checkAcyclic : opsCoreModule.checkAcyclic = true := by
   bitblast_kernel_rfl
