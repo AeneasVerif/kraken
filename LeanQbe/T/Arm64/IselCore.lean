@@ -317,22 +317,25 @@ def armAddrIdxValid (scale : Nat) (sc : AddrScale) (disp : Int64) : Bool :=
 def armSetupIdxDispAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
     (zextIdx : Bool) (scale : Nat) (rb ri : XReg) (sc : AddrScale) (disp : Int64) :
     List Instr × AddrExpr × List (Reg × BitVec 64) × Option (ScrAddr Reg) :=
-  match (if disp == 0 then armMemExtendAmount scale sc else none) with
-  | some amt => ([], armAtIdxExtScale zextIdx rb ri amt, scr, sa)
-  | none =>
-    if armFitsScaledOff scale disp then
-      let key : ScrAddr Reg := .idxShift zextIdx (.reg rb) (.reg ri) sc
-      if sa == some key then ([], armAtDisp .X16 disp, scr, some key)
-      else ([armAddIdxShiftI zextIdx .X16 rb ri sc], armAtDisp .X16 disp,
-            armKillScr [.reg .X16] scr, some key)
-    else
-      match armMemExtendAmount scale sc, armAddSubImmI? false .W64 .X16 rb disp.toBitVec with
-      | some amt, some addIns =>
-        let key : ScrAddr Reg := .baseDisp (.reg rb) disp.toBitVec
-        if sa == some key then ([], armAtIdxExtScale zextIdx .X16 ri amt, scr, some key)
-        else ([addIns], armAtIdxExtScale zextIdx .X16 ri amt,
+  let key : ScrAddr Reg := .idxShift zextIdx (.reg rb) (.reg ri) sc
+  if disp == 0 && sa == some key then
+    ([], armAtDisp .X16 0, scr, some key)
+  else
+    match (if disp == 0 then armMemExtendAmount scale sc else none) with
+    | some amt => ([], armAtIdxExtScale zextIdx rb ri amt, scr, sa)
+    | none =>
+      if armFitsScaledOff scale disp then
+        if sa == some key then ([], armAtDisp .X16 disp, scr, some key)
+        else ([armAddIdxShiftI zextIdx .X16 rb ri sc], armAtDisp .X16 disp,
               armKillScr [.reg .X16] scr, some key)
-      | _, _ => ([], atReg .X16, armKillScr [.reg .X16] scr, none)
+      else
+        match armMemExtendAmount scale sc, armAddSubImmI? false .W64 .X16 rb disp.toBitVec with
+        | some amt, some addIns =>
+          let key : ScrAddr Reg := .baseDisp (.reg rb) disp.toBitVec
+          if sa == some key then ([], armAtIdxExtScale zextIdx .X16 ri amt, scr, some key)
+          else ([addIns], armAtIdxExtScale zextIdx .X16 ri amt,
+                armKillScr [.reg .X16] scr, some key)
+        | _, _ => ([], atReg .X16, armKillScr [.reg .X16] scr, none)
 
 /-- Shared `[rb, ri, lsl/uxtw #sh, #disp]` lowering using at most `.X16` (`Instr` builder). -/
 def armSetupIdxDispIns (zextIdx : Bool) (scale : Nat) (rb ri : XReg)

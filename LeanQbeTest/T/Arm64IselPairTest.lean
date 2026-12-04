@@ -366,7 +366,51 @@ meta def pairLoadFn : Fn :=
     .let_ (op2 (.add i64) (.var v0) (.var v1)) fun (sum, ()) =>
     .ret (.var sum, ())⟩
 
-#guard armChk [pairStructFn, pairLoadFn]
+meta def pairDescIdxLoadFn : Fn :=
+  ⟨"pairDescIdxLoad", [i64, i64], [i32], fun _ _ (p, i, ()) =>
+    .let_ (op2 (.shl i64) (.var i) (.imm 2)) fun (sc, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.var sc)) fun (b, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 4)) fun (b4, ()) =>
+    .load i32 (.var b4) fun v1 =>
+    .load i32 (.var b) fun v0 =>
+    .let_ (op2 (.add i32) (.var v0) (.var v1)) fun (sum, ()) =>
+    .ret (.var sum, ())⟩
+
+meta def pairDescIdxStoreFn : Fn :=
+  ⟨"pairDescIdxStore", [i64, i64, i32, i32], [i64], fun _ _ (p, i, a, b, ()) =>
+    .let_ (op2 (.shl i64) (.var i) (.imm 2)) fun (sc, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.var sc)) fun (base, ()) =>
+    .let_ (op2 (.add i64) (.var base) (.imm 4)) fun (b4, ()) =>
+    .store (.var a) (.var b4) <|
+    .store (.var b) (.var base) <|
+    .ret (.imm 0, ())⟩
+
+-- Descending `[rb + ri*4 + 4]` then `[rb + ri*4 + 0]` pairs into `LDP` / `STP` via `X16` reuse.
+#guard match armLoadAddrScr [] none i32 (.reg .X3)
+    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
+  | some (c1, _, scr1, sa1) =>
+    match armLoadAddrScr scr1 sa1 i32 (.reg .X4)
+        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
+    | some (c2, _, _, _) =>
+      pairDirs (c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
+        , ldpD .W32 (gpr .W32 .X4) (gpr .W32 .X3) (baseReg .X16) 0 ]
+    | none => false
+  | none => false
+
+#guard match armStoreAddrScr [] none i32 (.gpr (.reg .X3))
+    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
+  | some (c1, _, scr1, sa1) =>
+    match armStoreAddrScr scr1 sa1 i32 (.gpr (.reg .X4))
+        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
+    | some (c2, _, _, _) =>
+      pairDirs (c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
+        , stpD .W32 (gpr .W32 .X4) (gpr .W32 .X3) (baseReg .X16) 0 ]
+    | none => false
+  | none => false
+
+#guard armChk [pairStructFn, pairLoadFn, pairDescIdxLoadFn, pairDescIdxStoreFn]
 #guard (pairDirs (armCode [pairStructFn, pairLoadFn])).filterMap dirLabelOf? ==
   (armCode [pairStructFn, pairLoadFn]).filterMap dirLabelOf?
 
@@ -384,7 +428,9 @@ run_meta do
   let ldpPaired := countDirs isLdpD paired - countDirs isLdpD orig
   if paired.length ≥ orig.length || (stpPaired + ldpPaired == 0) then
     throwError "expected pairDirs compression (orig={orig.length}, paired={paired.length})"
-  for (fn, wantStp, wantLdp) in [(pairStructFn, true, false), (pairLoadFn, false, true)] do
+  for (fn, wantStp, wantLdp) in
+      [ (pairStructFn, true, false), (pairLoadFn, false, true)
+      , (pairDescIdxStoreFn, true, false), (pairDescIdxLoadFn, false, true) ] do
     let h := Fn.computeHints armIsa armLegalTarget fn
     let fnOut ← match compileFn armIsa armLegalTarget h fn with
       | .ok ds => pure ds

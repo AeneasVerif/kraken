@@ -211,15 +211,17 @@ private theorem armSetupIdxDispAddrScr_pure (scr : List (Reg × BitVec 64))
   split
   · exact ⟨PureIns.nil, rfl⟩
   · split
-    · split
-      · exact ⟨PureIns.nil, rfl⟩
-      · refine ⟨PureIns.single ?_, rfl⟩
-        cases zextIdx <;> rfl
+    · exact ⟨PureIns.nil, rfl⟩
     · split
       · split
         · exact ⟨PureIns.nil, rfl⟩
-        · exact ⟨PureIns.single (armAddSubImmI?_pure ‹_›), rfl⟩
-      · exact ⟨PureIns.nil, rfl⟩
+        · refine ⟨PureIns.single ?_, rfl⟩
+          cases zextIdx <;> rfl
+      · split
+        · split
+          · exact ⟨PureIns.nil, rfl⟩
+          · exact ⟨PureIns.single (armAddSubImmI?_pure ‹_›), rfl⟩
+        · exact ⟨PureIns.nil, rfl⟩
 
 theorem armSetupAddrScr2_pure (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
     (scale : Nat) (a : AddrArg Reg) :

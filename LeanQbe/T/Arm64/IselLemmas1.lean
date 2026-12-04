@@ -969,23 +969,39 @@ theorem armSetupIdxDispAddrScr_wp [Host] (scr : List (Reg × BitVec 64))
       (XRegOrSp.reg rb ∉ armScratch → XRegOrSp.reg ri ∉ armScratch →
         ScrAddrOk armMach armScratch (some (.reg .X16)) sa' s')) (fun _ _ => False) s := by
   dsimp only [armSetupIdxDispAddrScr]
+  let key : ScrAddr Reg := .idxShift zextIdx (.reg rb) (.reg ri) sc
   by_cases hdisp0 : disp == 0
-  · simp only [hdisp0, ↓reduceIte]
-    cases hamt : armMemExtendAmount scale sc with
-    | none =>
-      dsimp only [armAddrIdxValid] at hva
-      rw [beq_iff_eq] at hdisp0; subst hdisp0; simp [hamt] at hva
-    | some amt =>
+  · by_cases hsaEq : (sa == some key) = true
+    · have hsaEq' : (sa == some (.idxShift zextIdx (.reg rb) (.reg ri) sc)) = true := hsaEq
+      simp only [hdisp0, hsaEq', Bool.and_true, ↓reduceIte]
       have hd0 : disp.toBitVec = 0#64 := by have := beq_iff_eq.mp hdisp0; subst this; rfl
-      refine ⟨⟨rb, rfl⟩, armWp_nil ⟨?_, fun _ _ => rfl, rfl, rfl, rfl,
-        Machine.Frame.refl (M := armMach) armCondReads s [.reg .X16] [] maskNone,
-        hscr, fun _ _ => hsa⟩⟩
-      intro _ p; rw [armAtIdxExtScale_eval zextIdx s rb ri hamt p, hd0, BitVec.add_zero]
+      have hsa' := beq_iff_eq.mp hsaEq; subst hsa'
+      rcases hsa with ⟨sr, hsr, hmem, hregs, heval⟩; cases hsr
+      have h16 : (s.regs.getXReg .X16).toBitVec = key.eval (armMach.getGpr s) := heval
+      refine ⟨⟨.X16, rfl⟩, armWp_nil ⟨?_, fun _ _ => rfl, rfl, rfl, rfl,
+        Machine.Frame.refl (M := armMach) armCondReads s [.reg .X16] [] maskNone, hscr,
+        fun _ _ => ⟨.reg .X16, rfl, hmem, hregs, heval⟩⟩⟩
+      intro _ p
+      have h0 : (0 : Int64).toBitVec = 0#64 := rfl
+      rw [armAtDisp_eval, h16, h0, hd0, BitVec.add_zero, BitVec.add_zero]
+      cases zextIdx <;> simp [key, ScrAddr.eval, get_reg]
+    · have hsaF : (sa == some (.idxShift zextIdx (.reg rb) (.reg ri) sc)) = false :=
+        Bool.eq_false_iff.mpr hsaEq
+      simp only [hdisp0, hsaF, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      cases hamt : armMemExtendAmount scale sc with
+      | none =>
+        dsimp only [armAddrIdxValid] at hva
+        rw [beq_iff_eq] at hdisp0; subst hdisp0; simp [hamt] at hva
+      | some amt =>
+        have hd0 : disp.toBitVec = 0#64 := by have := beq_iff_eq.mp hdisp0; subst this; rfl
+        refine ⟨⟨rb, rfl⟩, armWp_nil ⟨?_, fun _ _ => rfl, rfl, rfl, rfl,
+          Machine.Frame.refl (M := armMach) armCondReads s [.reg .X16] [] maskNone,
+          hscr, fun _ _ => hsa⟩⟩
+        intro _ p; rw [armAtIdxExtScale_eval zextIdx s rb ri hamt p, hd0, BitVec.add_zero]
   · have hdisp0F : (disp == 0) = false := Bool.eq_false_iff.mpr hdisp0
-    simp only [hdisp0F, Bool.false_eq_true, ↓reduceIte]
+    simp only [hdisp0F, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     by_cases hfit : armFitsScaledOff scale disp = true
     · simp only [hfit, ↓reduceIte]
-      let key : ScrAddr Reg := .idxShift zextIdx (.reg rb) (.reg ri) sc
       by_cases hsaEq : (sa == some key) = true
       · have hsaEq' : (sa == some (.idxShift zextIdx (.reg rb) (.reg ri) sc)) = true := hsaEq
         simp only [hsaEq', ↓reduceIte]
@@ -2093,14 +2109,21 @@ private theorem armSetupIdxDispAddrScr_scr_eq {scrA scrB : List (Reg × BitVec 6
     scr1 = if setup.isEmpty then scrA else armKillScr [.reg .X16] scrA := by
   dsimp only [armSetupIdxDispAddrScr] at h ⊢
   by_cases hdisp0 : disp == 0
-  · simp only [hdisp0, ↓reduceIte] at h ⊢
-    cases hamt : armMemExtendAmount scale sc with
-    | none =>
-      dsimp only [armAddrIdxValid] at hva
-      rw [beq_iff_eq] at hdisp0; subst hdisp0; simp [hamt] at hva
-    | some amt => simp only [hamt] at h ⊢; cases h; simp
+  · by_cases hsaEq : (sa == some (.idxShift zextIdx (.reg rb) (.reg ri) sc)) = true
+    · have hcond : (disp == 0 && sa == some (.idxShift zextIdx (.reg rb) (.reg ri) sc)) = true := by
+        simp [hdisp0, hsaEq]
+      simp only [hcond, ↓reduceIte] at h ⊢
+      cases h; simp
+    · have hsaF : (sa == some (.idxShift zextIdx (.reg rb) (.reg ri) sc)) = false :=
+        Bool.eq_false_iff.mpr hsaEq
+      simp only [hdisp0, hsaF, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      cases hamt : armMemExtendAmount scale sc with
+      | none =>
+        dsimp only [armAddrIdxValid] at hva
+        rw [beq_iff_eq] at hdisp0; subst hdisp0; simp [hamt] at hva
+      | some amt => simp only [hamt] at h ⊢; cases h; simp
   · have hdisp0F : (disp == 0) = false := Bool.eq_false_iff.mpr hdisp0
-    simp only [hdisp0F, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    simp only [hdisp0F, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h ⊢
     by_cases hfit : armFitsScaledOff scale disp = true
     · simp only [hfit, ↓reduceIte] at h ⊢
       split at h <;> rename_i heq <;> simp only [heq] <;> cases h <;> simp
