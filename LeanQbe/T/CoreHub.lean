@@ -178,6 +178,9 @@ public import LeanQbe.T.Logic.FrameCalc.Steps
 public import LeanQbe.T.Logic.FrameCalc.Tactic
 public import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
+public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
+public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops

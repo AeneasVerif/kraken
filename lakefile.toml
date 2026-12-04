@@ -301,6 +301,12 @@ roots = ["LeanQbe.T.Logic.FrameCalc"]
 globs = ["LeanQbe.T.Logic.FrameCalc", "LeanQbe.T.Logic.FrameCalc.+"]
 precompileLibrary = true
 
+[[lean_lib]]
+name = "LeanQbeFrameCalcExt"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.+"]
+precompileLibrary = true
+
 [[lean_exe]]
 name = "krakenrunner_x64"
 root = "KrakenRunnerX64"
