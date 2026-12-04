@@ -3,12 +3,6 @@ module
 public import Kraken.X64.LabelSet
 public import Kraken.X64.Semantics
 
-@[expose] public section
-
-/-- `L₁ ⊆ L₂` means every label resolved by `L₁` resolves to the same address in `L₂`. -/
-instance : HasSubset Labels where
-  Subset L₁ L₂ := ∀ l a, L₁.label? l = some a → L₂.label? l = some a
-
 variable {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)
 include hL
 
@@ -151,6 +145,7 @@ theorem Directive.interp_mono (d : Directive) (hb : ∀ l ∈ d.usedLabels, (L�
   | word n _ => cases n <;> rfl
   | _ => rfl
 
+public
 theorem Directives.interp_mono (ds : List (Kraken.Sized Directive))
     (hb : ∀ c ∈ ds, ∀ l ∈ c.directive.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (pc : Int64) (ret : Int64 → MachineData → Effects) :

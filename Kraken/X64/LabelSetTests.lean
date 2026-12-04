@@ -7,15 +7,15 @@ import Kraken.X64.Parser
 open Kraken (Layout WellFormedLayout)
 open Kraken.X64.Parser
 
-private def jumpProgram : Program := ⸨prog|
+def jumpProgram : Program := ⸨prog|
   mov $1, %rax
   jmp done
   mov $99, %rax
 done:
   mov $42, %rax
 ⸩
-private def otherProgram : Program := ⸨prog| mov $7, %rbx ⸩
-private def danglingProgram : Program := ⸨prog| jmp elsewhere ⸩
+def otherProgram : Program := ⸨prog| mov $7, %rbx ⸩
+def danglingProgram : Program := ⸨prog| jmp elsewhere ⸩
 
 -- `usedLabels` collects the labels a program refers to, not the ones it defines.
 example : jumpProgram.usedLabels = ["done"] := rfl
