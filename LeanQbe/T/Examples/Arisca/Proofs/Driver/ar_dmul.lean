@@ -41,11 +41,9 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_call hDzero
-      refine ⟨c0, array64 pa a ⋆ array64 pb b ⋆ R, hc_len,
-        by dsimp only [Arg.val]; framecalc,
+      c0_hcall hDzero
+      refine ⟨c0, array64 pa a ⋆ array64 pb b ⋆ R, hc_len, by framecalc,
         fun c1 m1 hc1_len hc1_drop _ hc1_eval hm1 => ?_⟩
-      dsimp only [Arg.val] at hm1
       sym =>
         fsteps_nogrp
         ftactic =>

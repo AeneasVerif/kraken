@@ -190,6 +190,43 @@ private def EbPhase2Inv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64
     vs'.arena = vs0.arena ∧ vs'.frame_trail = vs0.frame_trail ∧ vs'.scratch_buf = scr_end ∧
     (Eq (h'.At hp) ⋆ ArrSet h' congExtractBinsArrs vs' ⋆ R) m
 
+private theorem eb_load32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base idx : BitVec 64} {xs : List (BitVec 32)} {a : Arg Val i64}
+    {R : Mem 64 → Prop} {m : Mem 64} {k : BitVec 32 → Expr Val Cont rs}
+    (ha : a.val = base + idx * 4) (hi : idx.toNat < xs.length)
+    (hm : (array (t := i32) base xs ⋆ R) m)
+    (hk : wp Γ Q X (k (xs[idx.toNat]'hi)) m) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_array (t := i32) (by decide)
+    (ha.trans (by dsimp only [Ty.bytes, Ty.size]; congr 1
+                  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, Nat.mul_comm]))
+    hi hm hk
+
+private theorem eb_load8 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base idx : BitVec 64} {xs : List (BitVec 8)} {a : Arg Val i64}
+    {R : Mem 64 → Prop} {m : Mem 64} {k : BitVec 8 → Expr Val Cont rs}
+    (ha : a.val = base + idx) (hi : idx.toNat < xs.length)
+    (hm : (array (t := i8) base xs ⋆ R) m)
+    (hk : wp Γ Q X (k (xs[idx.toNat]'hi)) m) :
+    wp Γ Q X (.load i8 a k) m :=
+  wp_load_array (t := i8) (by decide)
+    (ha.trans (by rw [show (Ty.bits 8).bytes = 1 from rfl, Nat.one_mul]; congr 1
+                  apply BitVec.eq_of_toNat_eq
+                  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)]))
+    hi hm hk
+
+private theorem eb_store32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base idx : BitVec 64} {xs : List (BitVec 32)} {v : Arg Val i32} {a : Arg Val i64}
+    {R : Mem 64 → Prop} {m : Mem 64} {k : Expr Val Cont rs}
+    (ha : a.val = base + idx * 4) (hi : idx.toNat < xs.length)
+    (hm : (array (t := i32) base xs ⋆ R) m)
+    (hk : ∀ m', (array (t := i32) base (xs.set idx.toNat v.val) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store v a k) m :=
+  wp_store_array (t := i32) (by decide)
+    (ha.trans (by dsimp only [Ty.bytes, Ty.size]; congr 1
+                  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, Nat.mul_comm]))
+    hi hm hk
+
 /-- FrameCalc WP proof of `kissat_congruence_extract_binaries`. -/
 public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
     (hCountBins : Γ.Has "kissat_congruence_count_binaries" congCountBinsSpec)
@@ -289,7 +326,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
           (· ∉ [.scratch_buf, .arena, .values])) vs' ⋆ R)) m2 := by
       have hm := hm2; rw [eb_carve_scr_arena_vals, hscr_buf_eq] at hm
       exact sep_cast hm (by ac_rfl)
-    c0_hsteps_nogrp; c0_hsplit
+    c0_hsteps_nogrp
     · have hbi_lt : bi.toNat < npairs.toNat := hc
       have hbi_ev_lt : bi.toNat + 1 < npairs.toNat := by omega
       have hbi0 : bi.toNat < vs'.scratch_buf.length := by rw [hscr'l, hscr_cap_eq]; omega
@@ -317,7 +354,15 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
         rw [hcv', hlb_eq]; exact hk_pair.2.1
       have hbin_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause [la.toNat, lb.toNat]) := by
         rw [hla_eq, hlb_eq]; exact hk_pair.2.2
-      c0_hstep; c0_hsteps_nogrp
+      have hm2_scr : (array (t := i32) h.scratch_buf vs'.scratch_buf ⋆
+          (array (t := i32) h'.arena vs'.arena ⋆ array (t := i8) h'.values vs'.values ⋆
+            (Eq (h'.At hp) ⋆ ArrSet h' (congExtractBinsArrs.filter
+              (· ∉ [.scratch_buf, .arena, .values])) vs' ⋆ R))) m2 :=
+        sep_cast hm2_sav (by ac_rfl)
+      refine eb_load32 rfl hbi0 hm2_scr ?_
+      c0_hsteps_nogrp
+      refine eb_load32 rfl hbi1 hm2_scr ?_
+      c0_hsteps_nogrp; c0_hstep
       refine eb_call_hasBin hHasBin (cg_watchHdrBounds_of_denseHdr hc'.bounds) hlen'
         hc'.witness.watches hm2 fun ok _ => ?_
       c0_hsplit
@@ -406,6 +451,15 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
     c0_hstep; c0_hsplit
     · {
     have htk_lt : ticks.toNat < tick_lim.toNat := by assumption
+    have hmp_ar : (array (t := i32) h.arena vsl.arena ⋆
+        (array (t := i32) h.scratch_buf scr_l ⋆ array (t := i8) h.values vsl.values ⋆
+          (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
+            (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
+      sep_cast hmp_sav (by ac_rfl)
+    c0_hsteps_nogrp
+    refine eb_load32 rfl hp0 hmp_ar ?_
+    c0_hsteps_nogrp
+    refine eb_load32 rfl hp2 hmp_ar ?_
     c0_hsteps_nogrp
     let hdr := vsl.arena[p.toNat]'hp0
     let sz := vsl.arena[(p + 2#64).toNat]'hp2
@@ -450,6 +504,12 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
       have hp4 : (p + 4#64).toNat < vsl.arena.length := by bv_omega
       have hp5 : (p + 5#64).toNat < vsl.arena.length := by bv_omega
       c0_hsteps_nogrp
+      refine eb_load32 rfl hp3 hmp_ar ?_
+      c0_hsteps_nogrp
+      refine eb_load32 rfl hp4 hmp_ar ?_
+      c0_hsteps_nogrp
+      refine eb_load32 rfl hp5 hmp_ar ?_
+      c0_hsteps_nogrp
       let l0 := vsl.arena[(p + 3#64).toNat]'hp3
       let l1 := vsl.arena[(p + 4#64).toNat]'hp4
       let l2 := vsl.arena[(p + 5#64).toNat]'hp5
@@ -469,7 +529,18 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; omega
       have hv2 : (l2.setWidth 64).toNat < vsl.values.length := by
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; omega
+      have hmp_val : (array (t := i8) h.values vsl.values ⋆
+          (array (t := i32) h.scratch_buf scr_l ⋆ array (t := i32) h.arena vsl.arena ⋆
+            (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
+              (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
+        sep_cast hmp_sav (by ac_rfl)
       c0_hstep; c0_hsteps_nogrp
+      refine eb_load8 rfl hv0 hmp_val ?_
+      c0_hsteps_nogrp
+      refine eb_load8 rfl hv1 hmp_val ?_
+      c0_hsteps_nogrp
+      refine eb_load8 rfl hv2 hmp_val ?_
+      c0_hsteps_nogrp
       · let Jf : Tup Val [i32, i32, .bool] → Mem 64 → Prop := fun (ba, bb, found, ()) ma =>
           ma = mp ∧ (found = true → ba.toNat < 2 * h.cur_vars.toNat ∧
             bb.toNat < 2 * h.cur_vars.toNat ∧
@@ -497,7 +568,16 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                 have hnp0 : npairs.toNat < scr_l.length := by omega
                 have hset_len : (scr_l.set npairs.toNat ba).length = scr_l.length := List.length_set
                 have hnp1 : (npairs + 1#64).toNat < (scr_l.set npairs.toNat ba).length := by omega
+                have hmp_scr : (array (t := i32) h.scratch_buf scr_l ⋆
+                    (array (t := i32) h.arena vsl.arena ⋆ array (t := i8) h.values vsl.values ⋆
+                      (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
+                        (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
+                  sep_cast hmp_sav (by ac_rfl)
+                refine eb_store32 rfl hnp0 hmp_scr fun m1' hm1' => ?_
+                c0_hsteps_nogrp
+                refine eb_store32 rfl hnp1 hm1' fun m hm => ?_
                 c0_hsteps!
+                dsimp only [Arg.val] at hm
                 let scr_l' := (scr_l.set npairs.toNat ba).set (npairs.toNat + 1) bb
                 have hm_p' : (Eq (h.At hp) ⋆ ArrSet h congExtractBinsArrs
                     (vs1.set .scratch_buf scr_l') ⋆ R) m := by

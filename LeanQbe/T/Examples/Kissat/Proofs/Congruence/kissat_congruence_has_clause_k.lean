@@ -407,8 +407,9 @@ public theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
                                         dsimp only
                                         rw [show h.tmp_lits + BitVec.ofNat 64 4 * 4 =
                                           h.tmp_lits + BitVec.ofNat 64 (4 * 4) from rfl]
-                                        c0_hsteps!
-                                        exact hJ4 _ mj ⟨rfl, Or.inr h4m, fun h => by omega⟩
+                                        sym =>
+                                          fsteps
+                                          ftactic => exact ⟨rfl, Or.inr h4m, fun h => by omega⟩
                                       · exact hJ4 (0xFFFFFFFF#32, ()) mj
                                           ⟨rfl, Or.inl rfl, fun _ => rfl⟩
                             · intro J3 hJ3
@@ -423,8 +424,9 @@ public theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
                                 dsimp only [HckMem] at hmj'
                                 rw [show h.tmp_lits + BitVec.ofNat 64 3 * 4 =
                                   h.tmp_lits + BitVec.ofNat 64 (4 * 3) from rfl]
-                                c0_hsteps!
-                                exact hJ3 _ mj ⟨rfl, Or.inr h3m, fun h => by omega⟩
+                                sym =>
+                                  fsteps
+                                  ftactic => exact ⟨rfl, Or.inr h3m, fun h => by omega⟩
                               · exact hJ3 (0xFFFFFFFF#32, ()) mj ⟨rfl, Or.inl rfl, fun _ => rfl⟩
               · intro J2 hJ2
                 c0_hsteps_nogrp

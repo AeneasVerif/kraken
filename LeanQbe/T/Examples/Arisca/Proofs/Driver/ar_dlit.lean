@@ -35,9 +35,8 @@ public theorem ar_dlit_wp (Γ : LeanQbe.T.Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_call hDzero
+      c0_hcall hDzero
       refine ⟨d0, R, hlen0, hm, fun d1 m1 hlen1 hdrop1 hz1 _ hm1 => ?_⟩
-      dsimp only [Arg.val] at hm1
       have hshl_toNat : ((1 : BitVec 32) <<< (j.toNat % 32)).toNat = 2 ^ j.toNat := by
         rw [BitVec.toNat_shiftLeft, show (1 : BitVec 32).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by omega : j.toNat < 32), Nat.shiftLeft_eq, Nat.one_mul,
