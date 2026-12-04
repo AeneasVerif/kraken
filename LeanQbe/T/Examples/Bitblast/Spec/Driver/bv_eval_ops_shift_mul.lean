@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.DriverTemplates
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AtSpecs
 
 /-!
 # Spec for `bv_eval_ops_shift_mul` (`Spec.Driver.bv_eval_ops_shift_mul`)

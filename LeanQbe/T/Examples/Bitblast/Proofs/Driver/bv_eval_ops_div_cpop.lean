@@ -71,17 +71,18 @@ private theorem ddc_sliceVal_cast {g : Aig} {ρ : Nat → Bool} {lp : List (BitV
   rw [Proofs.Lib.OpsDivCpop.sliceVal_getLsbD (j := k) hk, BitVec.getLsbD_cast, ← hp,
     Proofs.Lib.OpsDivCpop.sliceVal_getLsbD (j := k) (by omega)]
 
-private theorem ddc_dc_ok_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
+private theorem ddc_dc_ok_post {pin : Bool} {hp : BitVec 64} {cfg : BVWorkspaceCfg}
+    {progPtr : BitVec 64}
     {progBytes : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr} {hdr hdr1 : BVHdrState} {g g1 : Aig}
     {ab so : List (BitVec 32)} {aw aw1 : List (BitVec 64)} {ht ht1 lp lp1 : List (BitVec 32)}
     {nodeIdx res : BitVec 32} {w : Nat} {e : BVExpr w} {R : Mem 64 → Prop} {m' : Mem 64}
     {Q : Post [.bool]}
     (hoom0 : hdr.oom = 0#32) (hoom1 : hdr1.oom = 0#32) (hni_lt : nodeIdx.toNat < cfg.n_nodes)
-    (hw_lt : w < 4294967296) (hok : BVWorkspaceOk cfg hdr ab so aw ht lp)
-    (hok1 : BVWorkspaceOk cfg hdr1 ab so aw1 ht1 lp1)
+    (hw_lt : w < 4294967296) (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht lp)
+    (hok1 : BVWorkspaceOkGen pin cfg hdr1 ab so aw1 ht1 lp1)
     (haig1 : AigInv hdr1 g1 aw1 ht1) (hfr1 : hdr.DcBlastFrame hdr1) (hext1 : g ≤ g1)
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       ab so aw ht lp nodeIdx.toNat)
     (hret : res = hdr.lits_len)
     (hlcap1 : hdr1.lits_len.toNat ≤ hdr1.lits_cap.toNat)
@@ -93,8 +94,9 @@ private theorem ddc_dc_ok_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
         (BitVec.ofNat 32 w).toNat =
         BitVec.cast (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]) (e.eval assign))
     (hm_so : (array (t := i32) hdr.slice_off_ptr (so.set (BitVec.setWidth 64 nodeIdx).toNat res) ⋆
-      blastSoRest cfg hdr1 progPtr progBytes ab aw1 ht1 lp1 R) m')
-    (hQ : BvEvalSubQ cfg progPtr progBytes vars cwords nodes prog hdr g ab nodeIdx R Q) :
+      blastSoRestAt hp cfg hdr1 progPtr progBytes ab aw1 ht1 lp1 R) m')
+    (hQ : BvEvalSubQGen pin hp cfg progPtr progBytes vars cwords nodes prog hdr g
+      ab nodeIdx R Q) :
     Q (true, ⟨⟩) m' := by
   have hw_eq : (BitVec.ofNat 32 w).toNat = w := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]
@@ -116,16 +118,16 @@ private theorem ddc_dc_ok_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
       (lp := lp1) (off := res.toNat) (j := j) (w := (BitVec.ofNat 32 w).toNat) (by omega)
     rw [h1, ← h2, hv, BitVec.getLsbD_cast]
 
-/-- WP soundness proof for `bv_eval_ops_div_cpop` against `bvEvalOpsDivCpopSpec`. -/
-public theorem bv_eval_ops_div_cpop_wp (Γ : Env)
+/-- Header-move-polymorphic WP soundness proof for `bv_eval_ops_div_cpop`. -/
+public theorem bv_eval_ops_div_cpop_gen_wp (pin : Bool) (Γ : Env)
     (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
     (hUdiv : Γ.Has "bv_blast_udiv" bvBlastUdivSpec)
     (hUmod : Γ.Has "bv_blast_umod" bvBlastUmodSpec)
     (hCpop : Γ.Has "bv_blast_cpop" bvBlastCpopSpec) :
-    bvEvalOpsDivCpopSpec.Le (Func.wp Γ bv_eval_ops_div_cpop_body) := by
+    (bvEvalSubSpecGen pin).Le (Func.wp Γ bv_eval_ops_div_cpop_body) := by
   rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
     ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, atomBases, sliceOffs,
-      aigWords, htSlots, litsPool, R, rfl, hni_lt, hoom0, hinv, hm, hQ⟩
+      aigWords, htSlots, litsPool, R, _, hni_lt, hoom0, hinv, hm, hQ⟩
   have hok := hinv.ws_ok; have hp := hinv.parsed
   have haig := hinv.aig_inv; have hfit := hinv.prog_fit
   have hnw0 := drv_node_word0_ok hp hinv.nv_eq hinv.nn_eq hinv.nc_eq hok.hdr_nv hok.nv_lt hni_lt
@@ -138,7 +140,7 @@ public theorem bv_eval_ops_div_cpop_wp (Γ : Env)
   have hn_lt : nodeIdx.toNat < u32At progBytes 3 := hinv.nn_eq ▸ hni_lt
   have hfit' : hdr.prog_ptr.toNat + progBytes.length < 2 ^ 64 := hinv.prog_ptr_eq ▸ hfit
   have hm_bytes' : (bytes hdr.prog_ptr progBytes ⋆
-      (bvBlastMem cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R)) m :=
+      (bvBlastMemAt h cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R)) m :=
     hinv.prog_ptr_eq ▸ sep_ac hm
   have hm_hdr := blast_hdr_left hm
   c0_hstraight; c0_call hRead; refine ⟨progBytes, _, hfit', hnw0.2, hm_bytes', ?_⟩
@@ -292,5 +294,25 @@ public theorem bv_eval_ops_div_cpop_wp (Γ : Env)
         exact hQ false hdr g sliceOffs aigWords htSlots litsPool m hok haig
           (Aig.extends_rfl g) hinv.prog_ptr_eq rfl rfl
           (fun hf => absurd hf Bool.false_ne_true) hm
+
+/-- Unpinned WP soundness proof for `bv_eval_ops_div_cpop` against `bvEvalOpsDivCpopAtSpec`. -/
+public theorem bv_eval_ops_div_cpop_at_wp (Γ : Env)
+    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
+    (hUdiv : Γ.Has "bv_blast_udiv" bvBlastUdivSpec)
+    (hUmod : Γ.Has "bv_blast_umod" bvBlastUmodSpec)
+    (hCpop : Γ.Has "bv_blast_cpop" bvBlastCpopSpec) :
+    bvEvalOpsDivCpopAtSpec.Le (Func.wp Γ bv_eval_ops_div_cpop_body) :=
+  bv_eval_ops_div_cpop_gen_wp false Γ hRead hUdiv hUmod hCpop
+
+/-- WP soundness proof for `bv_eval_ops_div_cpop` against `bvEvalOpsDivCpopSpec`. -/
+public theorem bv_eval_ops_div_cpop_wp (Γ : Env)
+    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
+    (hUdiv : Γ.Has "bv_blast_udiv" bvBlastUdivSpec)
+    (hUmod : Γ.Has "bv_blast_umod" bvBlastUmodSpec)
+    (hCpop : Γ.Has "bv_blast_cpop" bvBlastCpopSpec) :
+    bvEvalOpsDivCpopSpec.Le (Func.wp Γ bv_eval_ops_div_cpop_body) :=
+  fun xs m Q X h =>
+    bv_eval_ops_div_cpop_gen_wp true Γ hRead hUdiv hUmod hCpop xs m Q X
+      (bvEvalSubSpec_le_genTrue xs m Q X h)
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Driver

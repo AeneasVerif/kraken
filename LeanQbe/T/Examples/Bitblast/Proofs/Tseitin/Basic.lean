@@ -753,6 +753,60 @@ public theorem bvCoiMem_to_dimacsSep {workBase aigPtr marksPtr dimacsStart : Bit
       bytes dimacsStart dbs ⋆ R) m := by
   framecalc [→ fc_array64_to_region]
 
+public theorem bvCoiMemDataAt_to_hdrRegion
+    {hp dataBase aigPtr marksPtr : BitVec 64} {dataAvail : Nat}
+    {hdr : BVHdrState} {aigUsed : List (BitVec 64)} {marks : List UInt8} {m : Mem 64}
+    (hfit : dataBase.toNat + dataAvail < 2 ^ 64)
+    (haig : dataBase.toNat ≤ aigPtr.toNat)
+    (hmptr : marksPtr = aigPtr + BitVec.ofNat 64 (8 * aigUsed.length))
+    (hmarks_ub : marksPtr.toNat + marks.length ≤ dataBase.toNat + dataAvail)
+    (haig_ub : aigPtr.toNat + 8 * aigUsed.length ≤ dataBase.toNat + dataAvail)
+    (hm : bvCoiMemDataAt hp dataBase aigPtr marksPtr dataAvail hdr aigUsed marks m) :
+    (bvHdrMem hp hdr ⋆ region dataBase dataAvail) m := by
+  unfold bvCoiMemDataAt at hm
+  have hmptr_nat : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
+    rw [hmptr, BitVec.toNat_add, BitVec.toNat_ofNat]
+    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  framecalc [→ fc_array64_to_region]
+
+public theorem bvCoiTailDataAt_to_prefixRegion
+    {hp dataBase aigPtr marksPtr dimacsStart : BitVec 64}
+    {dataAvail : Nat} {hdr : BVHdrState} {aigUsed : List (BitVec 64)} {marks : List UInt8}
+    {dbsLen : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hfit : dataBase.toNat + dataAvail < 2 ^ 64)
+    (hm_ge : marksPtr.toNat + marks.length ≤ dimacsStart.toNat)
+    (hd_end : dimacsStart.toNat + dbsLen = dataBase.toNat + dataAvail)
+    (hm : (bvCoiMemDataAt hp dataBase aigPtr marksPtr dataAvail hdr aigUsed marks ⋆ R) m) :
+    (region dimacsStart dbsLen ⋆ (bvHdrMem hp hdr ⋆
+        region dataBase (aigPtr.toNat - dataBase.toNat) ⋆
+        array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+        region (marksPtr + BitVec.ofNat 64 marks.length)
+          (dimacsStart.toNat - (marksPtr.toNat + marks.length)) ⋆ R)) m := by
+  unfold bvCoiMemDataAt at hm; framecalc
+
+public theorem bvCoiMemDataAt_to_dimacsSep
+    {hp dataBase aigPtr marksPtr dimacsStart : BitVec 64}
+    {dataAvail : Nat} {hdr' : BVHdrState} {aigUsed : List (BitVec 64)} {marks dbs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hfit : dataBase.toNat + dataAvail < 2 ^ 64) (haig_ge : dataBase.toNat ≤ aigPtr.toNat)
+    (hmptr : marksPtr = aigPtr + BitVec.ofNat 64 (8 * aigUsed.length))
+    (haig_end : aigPtr.toNat + 8 * aigUsed.length ≤ dataBase.toNat + dataAvail)
+    (hm_ge : marksPtr.toNat + marks.length ≤ dimacsStart.toNat)
+    (hd_end : dimacsStart.toNat + dbs.length = dataBase.toNat + dataAvail)
+    (hm : (bvHdrMem hp hdr' ⋆
+      region dataBase (aigPtr.toNat - dataBase.toNat) ⋆
+      array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+      region (marksPtr + BitVec.ofNat 64 marks.length)
+        (dimacsStart.toNat - (marksPtr.toNat + marks.length)) ⋆
+      bytes dimacsStart dbs ⋆ R) m) :
+    (bvHdrMem hp hdr' ⋆
+      region dataBase (dimacsStart.toNat - dataBase.toNat) ⋆
+      bytes dimacsStart dbs ⋆ R) m := by
+  have hmptr_nat : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
+    rw [hmptr, BitVec.toNat_add, BitVec.toNat_ofNat]
+    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  framecalc [→ fc_array64_to_region]
+
 /-! ## 4. Shared Inline `detectIteExpr` AST & WP Lemma -/
 
 /-- Shared PHOAS AST for inline `detectIte` used in `bv_coi_mark` and `bv_dimacs_write`. -/

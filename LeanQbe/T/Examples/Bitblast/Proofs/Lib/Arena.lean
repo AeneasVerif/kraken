@@ -565,7 +565,8 @@ private theorem blast_pre_to_reg {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
       region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
         (cfg.slice_bytes - 4 * cfg.n_nodes)) m) :
     region (cfg.work_base + 128) (cfg.atom_bytes + cfg.slice_bytes) m := by
-  have hfit := hok.fit; have htot := hok.total_eq
+  have hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok.fit
+  have htot := hok.total_eq
   have ha := hok.atom_align; have hs := hok.slice_align
   obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp (sep_ac hm :
     ((array (t := i32) (cfg.work_base + 128) atomBases ⋆
@@ -617,7 +618,8 @@ public theorem bvBlastMem_to_region {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
     (hm : bvBlastMem cfg hdr atomBases sliceOffs aigWords htSlots litsPool m) :
     region cfg.work_base cfg.avail m := by
-  have hfit := hok.fit; have htot := hok.total_eq
+  have hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok.fit
+  have htot := hok.total_eq
   unfold bvBlastMem at hm
   obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp (sep_ac hm :
     ((bvHdrMem cfg.work_base hdr ⋆
@@ -651,7 +653,8 @@ public theorem bvBlastMem_to_coiMem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     ∃ marks0 : List UInt8, marks0.length = aigLen ∧
       bvCoiMem cfg.work_base cfg.aig_ptr (cfg.aig_ptr + BitVec.ofNat 64 (8 * aigLen))
         cfg.avail hdr (aigWords.take aigLen) marks0 m := by
-  have hfit := hok.fit; have htot := hok.total_eq
+  have hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok.fit
+  have htot := hok.total_eq
   have hwb_lt := cfg.work_base.isLt; have haig_lt := cfg.aig_ptr.isLt
   have haig_toNat :
       cfg.aig_ptr.toNat = cfg.work_base.toNat + 128 + cfg.atom_bytes + cfg.slice_bytes := by

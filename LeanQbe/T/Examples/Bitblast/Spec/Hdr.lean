@@ -111,10 +111,29 @@ structure BVWorkspaceCfg where
   lits_ptr : BitVec 64
   lits_bytes : Nat
 
-/-- Separation invariant for the bitblasting workspace `[work_base, work_base + avail)`. -/
+/-- Separation invariant for the bitblasting workspace with moved header at `hp` and data slices
+in `[work_base + 128, work_base + avail)`. -/
 @[expose]
-def bvBlastMem (cfg : BVWorkspaceCfg) (hdr : BVHdrState) (atomBases sliceOffs : List (BitVec 32))
-    (aigWords : List (BitVec 64)) (htSlots litsPool : List (BitVec 32)) : Mem 64 → Prop :=
+def bvBlastMemAt (hp : BitVec 64) (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
+    (atomBases sliceOffs : List (BitVec 32)) (aigWords : List (BitVec 64))
+    (htSlots litsPool : List (BitVec 32)) : Mem 64 → Prop :=
+  bvHdrMem hp hdr ⋆
+  array (t := i32) (cfg.work_base + 128) atomBases ⋆
+  region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
+    (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
+  array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) sliceOffs ⋆
+  region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
+    (cfg.slice_bytes - 4 * cfg.n_nodes) ⋆
+  array64 cfg.aig_ptr aigWords ⋆
+  array (t := i32) cfg.ht_ptr htSlots ⋆
+  array (t := i32) cfg.lits_ptr litsPool ⋆
+  region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
+    (cfg.lits_bytes - 4 * cfg.lits_cap)
+
+/-- Separation invariant for the bitblasting workspace `[work_base, work_base + avail)`. -/
+@[expose] def bvBlastMem (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
+    (atomBases sliceOffs : List (BitVec 32)) (aigWords : List (BitVec 64))
+    (htSlots litsPool : List (BitVec 32)) : Mem 64 → Prop :=
   bvHdrMem cfg.work_base hdr ⋆
   array (t := i32) (cfg.work_base + 128) atomBases ⋆
   region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
@@ -128,12 +147,14 @@ def bvBlastMem (cfg : BVWorkspaceCfg) (hdr : BVHdrState) (atomBases sliceOffs : 
   region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
     (cfg.lits_bytes - 4 * cfg.lits_cap)
 
-/-- Consistency invariants on `BVWorkspaceCfg` ensuring exact partition of `[work_base, avail)`. -/
-structure BVWorkspaceOk (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
+/-- Consistency invariants on `BVWorkspaceCfg` parameterized by `pin` (`true` pins `hdr.work_base`
+and `[work_base, work_base + avail)` fit; `false` checks data-region fit for moved headers). -/
+structure BVWorkspaceOkGen (pin : Bool) (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
     (atomBases sliceOffs : List (BitVec 32)) (aigWords : List (BitVec 64))
     (htSlots litsPool : List (BitVec 32)) : Prop where
-  fit : cfg.work_base.toNat + cfg.avail < 2 ^ 64
-  hdr_wb : hdr.work_base = cfg.work_base
+  fit : if pin then cfg.work_base.toNat + cfg.avail < 2 ^ 64
+    else 128 ≤ cfg.avail ∧ (cfg.work_base + 128).toNat + (cfg.avail - 128) < 2 ^ 64
+  hdr_wb : if pin then hdr.work_base = cfg.work_base else True
   hdr_we : hdr.work_end = cfg.work_base + BitVec.ofNat 64 cfg.avail
   hdr_ab : hdr.atom_base_ptr = cfg.work_base + 128
   hdr_so : hdr.slice_off_ptr = cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)
@@ -167,9 +188,48 @@ structure BVWorkspaceOk (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
   ht_len : htSlots.length = cfg.ht_slots
   lits_len : litsPool.length = cfg.lits_cap
 
-/-- Post-bitblast / COI + DIMACS workspace partitioning `[work_base, work_base + avail)` into:
-`BVHdr`, prefix scratch `[work_base + 128, aig_ptr)`, active AIG `aigWords[0 .. aig_len)`,
-COI marks `[marks_ptr, marks_ptr + aig_len)`, and free space `[marks_ptr + aig_len, work_end)`. -/
+/-- Canonical pinned workspace consistency invariant (`hdr.work_base = cfg.work_base`). -/
+abbrev BVWorkspaceOk := BVWorkspaceOkGen true
+
+/-- Weakening from pinned `BVWorkspaceOk` to header-move-polymorphic `BVWorkspaceOkGen false`. -/
+theorem BVWorkspaceOkGen.toUnpinned {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
+    {htSlots litsPool : List (BitVec 32)}
+    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool) :
+    BVWorkspaceOkGen false cfg hdr atomBases sliceOffs aigWords htSlots litsPool :=
+  have hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok.fit
+  have htot := hok.total_eq
+  have h128 : 128 ≤ cfg.avail := by omega
+  have h128_nat : (cfg.work_base + 128).toNat = cfg.work_base.toNat + 128 := by
+    rw [BitVec.toNat_add, show (128 : BitVec 64).toNat = 128 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  { hok with
+    fit := ⟨h128, by rw [h128_nat]; omega⟩
+    hdr_wb := trivial }
+
+/-- Post-bitblast / COI + DIMACS workspace with moved header at `hp` and explicit data-region
+base `data_base` + byte size `data_avail` (valid even when `data_base < 128`). -/
+@[expose] def bvCoiMemDataAt (hp data_base aig_ptr marks_ptr : BitVec 64) (data_avail : Nat)
+    (hdr : BVHdrState) (aigUsed : List (BitVec 64)) (marks : List UInt8) : Mem 64 → Prop :=
+  bvHdrMem hp hdr ⋆
+  region data_base (aig_ptr.toNat - data_base.toNat) ⋆
+  array64 aig_ptr aigUsed ⋆
+  bytes marks_ptr marks ⋆
+  region (marks_ptr + BitVec.ofNat 64 marks.length)
+    (data_base.toNat + data_avail - (marks_ptr.toNat + marks.length))
+
+/-- Post-bitblast / COI + DIMACS workspace with moved header at `hp` and data slices in
+`[work_base + 128, work_base + avail)`. -/
+@[expose] def bvCoiMemAt (hp work_base aig_ptr marks_ptr : BitVec 64) (avail : Nat)
+    (hdr : BVHdrState) (aigUsed : List (BitVec 64)) (marks : List UInt8) : Mem 64 → Prop :=
+  bvHdrMem hp hdr ⋆
+  region (work_base + 128) (aig_ptr.toNat - (work_base.toNat + 128)) ⋆
+  array64 aig_ptr aigUsed ⋆
+  bytes marks_ptr marks ⋆
+  region (marks_ptr + BitVec.ofNat 64 marks.length)
+    (work_base.toNat + avail - (marks_ptr.toNat + marks.length))
+
+/-- Post-bitblast / COI + DIMACS workspace partitioning `[work_base, work_base + avail)`. -/
 @[expose] def bvCoiMem (work_base aig_ptr marks_ptr : BitVec 64) (avail : Nat) (hdr : BVHdrState)
     (aigUsed : List (BitVec 64)) (marks : List UInt8) : Mem 64 → Prop :=
   bvHdrMem work_base hdr ⋆

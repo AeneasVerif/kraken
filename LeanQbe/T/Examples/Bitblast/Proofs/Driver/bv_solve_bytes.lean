@@ -328,7 +328,7 @@ private theorem drv_marksPtr_bounds {cfg : BVWorkspaceCfg} {hdr' : BVHdrState}
     rw [haig_len_eq, ← hok'.aig_len_eq]; exact haig'.aig_len_le_cap
   have haig_bd : hdr'.aig_len.toNat < bvDimacsBound :=
     Nat.lt_of_le_of_lt haig_le_cap (by rw [← hok'.aig_len_eq]; exact haig'.aig_cap_lt)
-  have hfit_c := hok'.fit
+  have hfit_c : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok'.fit
   have htot_c := hok'.total_eq
   have haig_toNat : cfg.aig_ptr.toNat =
       cfg.work_base.toNat + 128 + cfg.atom_bytes + cfg.slice_bytes := by
@@ -512,7 +512,7 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                         obtain ⟨haig_le_cap, haig_bd, htot_c, haig_toNat, hmptr_64,
                             hmptr_bv, hmptr_toNat, hwe_toNat⟩ :=
                           drv_marksPtr_bounds hok' haig' haig_len_eq
-                        have hfit_c := hok'.fit
+                        have hfit_c : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok'.fit
                         let marksPtr := cfg.aig_ptr + BitVec.ofNat 64 (8 * hdr'.aig_len.toNat)
                         change marksPtr.toNat =
                           cfg.aig_ptr.toNat + 8 * hdr'.aig_len.toNat at hmptr_toNat

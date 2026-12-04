@@ -40,13 +40,14 @@ public section
       g.evalLit (atomAssign bs assign) (UInt32.ofBitVec lit) = e.eval assign)
   | none => False
 
-/-- Combined invariant for bitblasting nodes `0 ..< k` inside `bvBlastMem`. -/
-structure BlastEvalInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
-    (vars : BinTree VarEntry) (cwords : BinTree Nat) (nodes : BinTree ProgNode)
-    (prog : BVLogicalExpr) (hdr : BVHdrState) (g : Aig)
+/-- Combined invariant for bitblasting nodes `0 ..< k` inside `bvBlastMemAt`,
+parameterized by `pin` (`true` for pinned `BVWorkspaceOk`, `false` for `BVWorkspaceOkGen`). -/
+structure BlastEvalInvGen (pin : Bool) (cfg : BVWorkspaceCfg) (progPtr : BitVec 64)
+    (progBytes : List UInt8) (vars : BinTree VarEntry) (cwords : BinTree Nat)
+    (nodes : BinTree ProgNode) (prog : BVLogicalExpr) (hdr : BVHdrState) (g : Aig)
     (atomBases sliceOffs : List (BitVec 32)) (aigWords : List (BitVec 64))
     (htSlots litsPool : List (BitVec 32)) (k : Nat) : Prop where
-  ws_ok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool
+  ws_ok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool
   parsed : ParsedBVP1 progBytes vars cwords nodes prog
   prog_ptr_eq : hdr.prog_ptr = progPtr
   prog_fit : progPtr.toNat + progBytes.length < 2 ^ 64
@@ -61,6 +62,21 @@ structure BlastEvalInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes :
   k_le : k ≤ cfg.n_nodes
   prefix_ok : hdr.oom = 0#32 →
     ∀ i < k, NodeDenotes progBytes nodes g sliceOffs litsPool hdr.lits_len.toNat i
+
+/-- Combined invariant for bitblasting nodes `0 ..< k` inside `bvBlastMem`. -/
+abbrev BlastEvalInv := BlastEvalInvGen true
+
+/-- Weakening from pinned `BlastEvalInv` to header-move-polymorphic `BlastEvalInvGen false`. -/
+theorem BlastEvalInvGen.toUnpinned {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
+    {progBytes : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
+    {nodes : BinTree ProgNode} {prog : BVLogicalExpr} {hdr : BVHdrState} {g : Aig}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
+    {htSlots litsPool : List (BitVec 32)} {k : Nat}
+    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases sliceOffs aigWords htSlots litsPool k) :
+    BlastEvalInvGen false cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases sliceOffs aigWords htSlots litsPool k :=
+  { hinv with ws_ok := hinv.ws_ok.toUnpinned }
 
 /-- Exact workspace sufficiency condition guaranteeing `bv_init_workspace` returns `true`. -/
 @[expose] def bvInitFitsCond (progBytes : List UInt8) (avail : Nat) : Prop :=

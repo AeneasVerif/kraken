@@ -200,18 +200,19 @@ public theorem AigInv.of_modifies {hdr hdr' : BVHdrState} {g : Aig}
     ht_len := by rw [h.ht_mask]; exact hinv.ht_len
     ht_mask_lt := fun x => by rw [h.ht_mask]; exact hinv.ht_mask_lt x }
 
-public theorem BVWorkspaceOk.of_modifies {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
+public theorem BVWorkspaceOkGen.of_modifies {pin : Bool} {cfg : BVWorkspaceCfg}
+    {hdr hdr' : BVHdrState}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
     {htSlots htSlots' litsPool litsPool' : List (BitVec 32)} {S : List HdrField}
-    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
     (hfr : Modifies S hdr hdr')
     (haig' : aigWords'.length = cfg.aig_cap) (hht' : htSlots'.length = cfg.ht_slots)
     (hlits' : litsPool'.length = cfg.lits_cap)
     (hsub : S ⊆ [.aig_len, .lits_len, .oom] := by decide) :
-    BVWorkspaceOk cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
+    BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
   have h := hfr.mono hsub
   { hok with
-    hdr_wb := h.work_base.trans hok.hdr_wb
+    hdr_wb := by cases pin; exact trivial; exact h.work_base.trans hok.hdr_wb
     hdr_we := h.work_end.trans hok.hdr_we
     hdr_ab := h.atom_base_ptr.trans hok.hdr_ab
     hdr_so := h.slice_off_ptr.trans hok.hdr_so
@@ -227,6 +228,36 @@ public theorem BVWorkspaceOk.of_modifies {cfg : BVWorkspaceCfg} {hdr hdr' : BVHd
     ht_len := hht'
     lits_len := hlits' }
 
+public theorem BVWorkspaceOk.of_modifies {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
+    {htSlots htSlots' litsPool litsPool' : List (BitVec 32)} {S : List HdrField}
+    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hfr : Modifies S hdr hdr')
+    (haig' : aigWords'.length = cfg.aig_cap) (hht' : htSlots'.length = cfg.ht_slots)
+    (hlits' : litsPool'.length = cfg.lits_cap)
+    (hsub : S ⊆ [.aig_len, .lits_len, .oom] := by decide) :
+    BVWorkspaceOk cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
+  BVWorkspaceOkGen.of_modifies hok hfr haig' hht' hlits' hsub
+
+public theorem BVWorkspaceOkGen.of_modifies_aigInv {pin : Bool} {cfg : BVWorkspaceCfg}
+    {hdr hdr' : BVHdrState} {g' : Aig}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
+    {htSlots htSlots' litsPool litsPool' : List (BitVec 32)} {S : List HdrField}
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hfr : Modifies S hdr hdr') (haig' : AigInv hdr' g' aigWords' htSlots')
+    (hlp : litsPool'.length = litsPool.length)
+    (hsub : S ⊆ [.aig_len, .lits_len, .oom] := by decide) :
+    BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
+  have h := hfr.mono hsub
+  BVWorkspaceOkGen.of_modifies hok hfr
+    (by rw [← haig'.aig_cap_eq, h.aig_cap, hok.hdr_acap, BitVec.toNat_ofNat]
+        exact Nat.mod_eq_of_lt (by have := hok.acap_lt; omega))
+    (by rw [haig'.ht_len, h.ht_mask, hok.hdr_htmask, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by have := hok.ht_lt; omega)]
+        have := hok.ht_pos; omega)
+    (hlp.trans hok.lits_len)
+    hsub
+
 public theorem BVWorkspaceOk.of_modifies_aigInv {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
     {g' : Aig}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
@@ -236,15 +267,17 @@ public theorem BVWorkspaceOk.of_modifies_aigInv {cfg : BVWorkspaceCfg} {hdr hdr'
     (hlp : litsPool'.length = litsPool.length)
     (hsub : S ⊆ [.aig_len, .lits_len, .oom] := by decide) :
     BVWorkspaceOk cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
-  have h := hfr.mono hsub
-  hok.of_modifies hfr
-    (by rw [← haig'.aig_cap_eq, h.aig_cap, hok.hdr_acap, BitVec.toNat_ofNat]
-        exact Nat.mod_eq_of_lt (by have := hok.acap_lt; omega))
-    (by rw [haig'.ht_len, h.ht_mask, hok.hdr_htmask, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by have := hok.ht_lt; omega)]
-        have := hok.ht_pos; omega)
-    (hlp.trans hok.lits_len)
-    hsub
+  BVWorkspaceOkGen.of_modifies_aigInv hok hfr haig' hlp hsub
+
+public theorem BVWorkspaceOkGen.of_aigFrame {pin : Bool} {cfg : BVWorkspaceCfg}
+    {hdr hdr' : BVHdrState}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
+    {htSlots htSlots' litsPool : List (BitVec 32)}
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hfr : hdr.AigFrame hdr')
+    (haig' : aigWords'.length = cfg.aig_cap) (hht' : htSlots'.length = cfg.ht_slots) :
+    BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool :=
+  BVWorkspaceOkGen.of_modifies hok hfr haig' hht' hok.lits_len
 
 public theorem BVWorkspaceOk.of_aigFrame {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
@@ -253,7 +286,7 @@ public theorem BVWorkspaceOk.of_aigFrame {cfg : BVWorkspaceCfg} {hdr hdr' : BVHd
     (hfr : hdr.AigFrame hdr')
     (haig' : aigWords'.length = cfg.aig_cap) (hht' : htSlots'.length = cfg.ht_slots) :
     BVWorkspaceOk cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool :=
-  hok.of_modifies hfr haig' hht' hok.lits_len
+  BVWorkspaceOkGen.of_aigFrame hok hfr haig' hht'
 
 end LeanQbe.T.Examples.Bitblast.Spec
 

@@ -28,25 +28,34 @@ open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
-public abbrev BvEvalSubQ (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+public abbrev BvEvalSubQGen (pin : Bool) (hp : BitVec 64)
+    (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
     (vars : BinTree VarEntry) (cwords : BinTree Nat) (nodes : BinTree ProgNode)
     (prog : BVLogicalExpr) (hdr : BVHdrState) (g : Aig)
     (atomBases : List (BitVec 32)) (nodeIdx : BitVec 32) (R : Mem 64 → Prop)
     (Q : Post [.bool]) : Prop :=
   ∀ (ret : Bool) (hdr' : BVHdrState) (g' : Aig) (sliceOffs' : List (BitVec 32))
     (aigWords' : List (BitVec 64)) (htSlots' litsPool' : List (BitVec 32)) (m' : Mem 64),
-    BVWorkspaceOk cfg hdr' atomBases sliceOffs' aigWords' htSlots' litsPool' →
+    BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs' aigWords' htSlots' litsPool' →
     AigInv hdr' g' aigWords' htSlots' → g ≤ g' →
     hdr'.prog_ptr = progPtr →
     hdr'.n_cwords = hdr.n_cwords → hdr'.root_node = hdr.root_node →
-    (ret = true → hdr'.oom = 0#32 ∧ BlastEvalInv cfg progPtr progBytes vars cwords nodes prog
+    (ret = true → hdr'.oom = 0#32 ∧ BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog
       hdr' g' atomBases sliceOffs' aigWords' htSlots' litsPool' (nodeIdx.toNat + 1)) →
     (bytes progPtr progBytes ⋆
-      bvBlastMem cfg hdr' atomBases sliceOffs' aigWords' htSlots' litsPool' ⋆ R) m' →
+      bvBlastMemAt hp cfg hdr' atomBases sliceOffs' aigWords' htSlots' litsPool' ⋆ R) m' →
     Q (ret, ⟨⟩) m'
 
-@[expose] public def drv0VarInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List
-    UInt8)
+public abbrev BvEvalSubQ (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+    (vars : BinTree VarEntry) (cwords : BinTree Nat) (nodes : BinTree ProgNode)
+    (prog : BVLogicalExpr) (hdr : BVHdrState) (g : Aig)
+    (atomBases : List (BitVec 32)) (nodeIdx : BitVec 32) (R : Mem 64 → Prop)
+    (Q : Post [.bool]) : Prop :=
+  BvEvalSubQGen true cfg.work_base cfg progPtr progBytes vars cwords nodes prog hdr g
+    atomBases nodeIdx R Q
+
+@[expose] public def drv0VarInvAt (hp : BitVec 64)
+    (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
     (hdr hdr1 : BVHdrState) (atomBases sliceOffs : List (BitVec 32))
     (aigWords : List (BitVec 64)) (htSlots litsPool : List (BitVec 32))
     (R : Mem 64 → Prop) (w a : Nat) (s : Nat × List (BitVec 32)) (ml : Mem 64) : Prop :=
@@ -54,11 +63,18 @@ public abbrev BvEvalSubQ (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes
   (∀ p < hdr.lits_len.toNat, s.2.getD p 0#32 = litsPool.getD p 0#32) ∧
   (∀ p < s.1, s.2.getD (hdr.lits_len.toNat + p) 0#32 =
     BitVec.ofNat 32 (countAtoms progBytes a + p) <<< 1) ∧
-  (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr1 atomBases sliceOffs aigWords
+  (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr1 atomBases sliceOffs aigWords
     htSlots s.2 ⋆ R) ml
 
-@[expose] public def drv0ConstInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List
-    UInt8)
+public abbrev drv0VarInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+    (hdr hdr1 : BVHdrState) (atomBases sliceOffs : List (BitVec 32))
+    (aigWords : List (BitVec 64)) (htSlots litsPool : List (BitVec 32))
+    (R : Mem 64 → Prop) (w a : Nat) (s : Nat × List (BitVec 32)) (ml : Mem 64) : Prop :=
+  drv0VarInvAt cfg.work_base cfg progPtr progBytes hdr hdr1 atomBases sliceOffs aigWords
+    htSlots litsPool R w a s ml
+
+@[expose] public def drv0ConstInvAt (hp : BitVec 64)
+    (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
     (hdr hdr1 : BVHdrState) (atomBases sliceOffs : List (BitVec 32))
     (aigWords : List (BitVec 64)) (htSlots litsPool : List (BitVec 32))
     (R : Mem 64 → Prop) (w a : Nat) (s : Nat × BitVec 32 × List (BitVec 32))
@@ -70,11 +86,20 @@ public abbrev BvEvalSubQ (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes
   (∀ p < s.1, s.2.2.getD (hdr.lits_len.toNat + p) 0#32 =
     BitVec.ofNat 32 (if (u32At progBytes
       (cwordsOff cfg.n_vars + a + p / 32)).testBit (p % 32) then 1 else 0)) ∧
-  (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr1 atomBases sliceOffs aigWords
+  (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr1 atomBases sliceOffs aigWords
     htSlots s.2.2 ⋆ R) ml
 
+public abbrev drv0ConstInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+    (hdr hdr1 : BVHdrState) (atomBases sliceOffs : List (BitVec 32))
+    (aigWords : List (BitVec 64)) (htSlots litsPool : List (BitVec 32))
+    (R : Mem 64 → Prop) (w a : Nat) (s : Nat × BitVec 32 × List (BitVec 32))
+    (ml : Mem 64) : Prop :=
+  drv0ConstInvAt cfg.work_base cfg progPtr progBytes hdr hdr1 atomBases sliceOffs aigWords
+    htSlots litsPool R w a s ml
+
 @[expose]
-public def drv0NotInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+public def drv0NotInvAt (hp : BitVec 64)
+    (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
     (hdr hdr1 : BVHdrState) (atomBases sliceOffs : List (BitVec 32))
     (aigWords : List (BitVec 64)) (htSlots litsPool : List (BitVec 32))
     (R : Mem 64 → Prop) (w : Nat) (a_off : BitVec 32)
@@ -83,17 +108,26 @@ public def drv0NotInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : 
   (∀ p < hdr.lits_len.toNat, s.2.getD p 0#32 = litsPool.getD p 0#32) ∧
   (∀ p < s.1, s.2.getD (hdr.lits_len.toNat + p) 0#32 =
     litsPool.getD (a_off.toNat + p) 0#32 ^^^ 1#32) ∧
-  (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr1 atomBases sliceOffs aigWords
+  (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr1 atomBases sliceOffs aigWords
     htSlots s.2 ⋆ R) ml
 
+public abbrev drv0NotInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+    (hdr hdr1 : BVHdrState) (atomBases sliceOffs : List (BitVec 32))
+    (aigWords : List (BitVec 64)) (htSlots litsPool : List (BitVec 32))
+    (R : Mem 64 → Prop) (w : Nat) (a_off : BitVec 32)
+    (s : Nat × List (BitVec 32)) (ml : Mem 64) : Prop :=
+  drv0NotInvAt cfg.work_base cfg progPtr progBytes hdr hdr1 atomBases sliceOffs aigWords
+    htSlots litsPool R w a_off s ml
+
 @[expose]
-public def drv0EqInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+public def drv0EqInvGen (pin : Bool) (hp : BitVec 64)
+    (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
     (hdr : BVHdrState) (g : Aig) (atomBases sliceOffs litsPool : List (BitVec 32))
     (R : Mem 64 → Prop) (ew : Nat) (ea eb : BVExpr ew)
     (s : Nat × BitVec 32 × BVHdrState × Aig × List (BitVec 64) × List (BitVec 32))
     (ml : Mem 64) : Prop :=
   s.1 ≤ ew ∧ s.2.2.1.oom = 0#32 ∧
-  BVWorkspaceOk cfg s.2.2.1 atomBases sliceOffs s.2.2.2.2.1 s.2.2.2.2.2 litsPool ∧
+  BVWorkspaceOkGen pin cfg s.2.2.1 atomBases sliceOffs s.2.2.2.2.1 s.2.2.2.2.2 litsPool ∧
   AigInv s.2.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.2.2.2 ∧
   g ≤ s.2.2.2.1 ∧
   s.2.2.1.prog_ptr = progPtr ∧ s.2.2.1.n_cwords = hdr.n_cwords ∧
@@ -102,12 +136,20 @@ public def drv0EqInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : L
   (∀ assign : BVExpr.Assignment,
     s.2.2.2.1.evalLit (atomAssign progBytes assign) (UInt32.ofBitVec s.2.1) =
       decide (∀ p < s.1, (ea.eval assign).getLsbD p = (eb.eval assign).getLsbD p)) ∧
-  (bytes progPtr progBytes ⋆ bvBlastMem cfg s.2.2.1 atomBases sliceOffs
+  (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg s.2.2.1 atomBases sliceOffs
     s.2.2.2.2.1 s.2.2.2.2.2 litsPool ⋆ R) ml
 
-public theorem drv0_lits_alloc_cond_ok {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+public abbrev drv0EqInv (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+    (hdr : BVHdrState) (g : Aig) (atomBases sliceOffs litsPool : List (BitVec 32))
+    (R : Mem 64 → Prop) (ew : Nat) (ea eb : BVExpr ew)
+    (s : Nat × BitVec 32 × BVHdrState × Aig × List (BitVec 64) × List (BitVec 32))
+    (ml : Mem 64) : Prop :=
+  drv0EqInvGen true cfg.work_base cfg progPtr progBytes hdr g atomBases sliceOffs litsPool
+    R ew ea eb s ml
+
+public theorem drv0_lits_alloc_cond_ok {pin : Bool} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)}
-    {w : Nat} (hok : BVWorkspaceOk cfg hdr ab so aw ht lp) (hoom0 : hdr.oom = 0#32)
+    {w : Nat} (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht lp) (hoom0 : hdr.oom = 0#32)
     (hl_cap : hdr.lits_len.toNat ≤ cfg.lits_cap) (hw_lt : w < 2 ^ 32)
     (hfit : w ≤ cfg.lits_cap - hdr.lits_len.toNat) :
     (hdr.oom = 0#32 ∧ hdr.lits_len.toNat ≤ hdr.lits_cap.toNat ∧
@@ -127,9 +169,9 @@ public theorem drv0_lits_alloc_cond_ok {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
       Nat.mod_eq_of_lt (by omega : hdr.lits_len.toNat + w < 2 ^ 32)]
   exact ⟨hc, hlen⟩
 
-public theorem drv0_lits_alloc_oom_cond {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+public theorem drv0_lits_alloc_oom_cond {pin : Bool} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)}
-    {w : Nat} (hok : BVWorkspaceOk cfg hdr ab so aw ht lp) (hw_lt : w < 2 ^ 32)
+    {w : Nat} (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht lp) (hw_lt : w < 2 ^ 32)
     (hnot : ¬ w ≤ cfg.lits_cap - hdr.lits_len.toNat) :
     ¬ (hdr.oom = 0#32 ∧ hdr.lits_len.toNat ≤ hdr.lits_cap.toNat ∧
       (BitVec.ofNat 32 w).toNat ≤ hdr.lits_cap.toNat - hdr.lits_len.toNat) := by
@@ -188,16 +230,17 @@ public theorem drv0_var_step {progBytes : List UInt8} {cfg : BVWorkspaceCfg}
     · subst hpj; rw [hidx_eq, list_getD_set_self _ _ _ (by rw [hlp_len]; omega), hval]
     · rw [list_getD_set_ne (by omega)]; exact hset p (by omega)
 
-public theorem drv0_var_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
+public theorem drv0_var_post {pin : Bool} {hp : BitVec 64}
+    {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
     {prog : BVLogicalExpr} {hdr hdr1 : BVHdrState} {g : Aig}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
     {htSlots litsPool lp : List (BitVec 32)} {nodeIdx : BitVec 32} {a w : Nat}
     {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post [.bool]}
     (hoom0 : hdr.oom = 0#32) (hni_lt : nodeIdx.toNat < cfg.n_nodes)
-    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
     (haig : AigInv hdr g aigWords htSlots)
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       atomBases sliceOffs aigWords htSlots litsPool nodeIdx.toNat)
     (hfit : w ≤ cfg.lits_cap - hdr.lits_len.toNat) (ha_nv : a < cfg.n_vars)
     (hw_var : u32At progBytes (8 + 2 * a + 1) = w)
@@ -208,9 +251,10 @@ public theorem drv0_var_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progB
     (hagree : ∀ p < hdr.lits_len.toNat, lp.getD p 0#32 = litsPool.getD p 0#32)
     (hset : ∀ p < w, lp.getD (hdr.lits_len.toNat + p) 0#32 =
       BitVec.ofNat 32 (countAtoms progBytes a + p) <<< 1)
-    (hm_fin : (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr1 atomBases
+    (hm_fin : (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr1 atomBases
       (sliceOffs.set nodeIdx.toNat hdr.lits_len) aigWords htSlots lp ⋆ R) m')
-    (hQ : BvEvalSubQ cfg progPtr progBytes vars cwords nodes prog hdr g atomBases nodeIdx R Q) :
+    (hQ : BvEvalSubQGen pin hp cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases nodeIdx R Q) :
     Q (true, ⟨⟩) m' := by
   subst hh1
   have haig1 := aigInv_set_litsLen (hdr.lits_len + BitVec.ofNat 32 w) haig
@@ -250,10 +294,11 @@ public theorem drv0_var_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progB
     rw [Aig.evalNode_atom g _ ha_bound.1 ha_bound.2,
       atomAssign_eq hcnt_n (hinv.nv_eq ▸ ha_nv) (by omega), bvExpr_var_getLsbD _ assign hk]
 
-public theorem drv0_const_step_set {progBytes : List UInt8} {cfg : BVWorkspaceCfg}
+public theorem drv0_const_step_set {pin : Bool} {progBytes : List UInt8} {cfg : BVWorkspaceCfg}
     {hdr : BVHdrState} {ab so lp0 lp : List (BitVec 32)} {aw : List (BitVec 64)}
     {ht : List (BitVec 32)} {a w j : Nat} {cw' : BitVec 32}
-    (hok : BVWorkspaceOk cfg hdr ab so aw ht lp0) (hl_cap : hdr.lits_len.toNat ≤ cfg.lits_cap)
+    (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht lp0)
+    (hl_cap : hdr.lits_len.toNat ≤ cfg.lits_cap)
     (hfit : w ≤ cfg.lits_cap - hdr.lits_len.toNat) (hj_lt : j < w) (hw_lt : w < 2 ^ 32)
     (hlp_len : lp.length = cfg.lits_cap)
     (hcw'_eq : cw'.toNat = u32At progBytes (cwordsOff cfg.n_vars + a + j / 32))
@@ -300,14 +345,14 @@ public theorem drv0_const_step_set {progBytes : List UInt8} {cfg : BVWorkspaceCf
     · subst hpj; rw [hidx_eq, list_getD_set_self _ _ _ (by rw [hlp_len]; omega), hlitv]
     · rw [list_getD_set_ne (by omega)]; exact hset p (by omega)
 
-public theorem drv0_const_read_idx {progBytes : List UInt8} {vars : BinTree VarEntry}
+public theorem drv0_const_read_idx {pin : Bool} {progBytes : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {hdr : BVHdrState} {g : Aig}
     {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)}
     {nodeIdx : BitVec 32} {a w j : Nat}
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       ab so aw ht lp nodeIdx.toNat)
-    (hok : BVWorkspaceOk cfg hdr ab so aw ht lp) (ha_lt : a < 4294967296)
+    (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht lp) (ha_lt : a < 4294967296)
     (hj_lt : j < w) (hw_lt : w < 4294967296)
     (hcw_bd : 0 < (w + 31) / 32 → a + (w + 31) / 32 ≤ u32At progBytes 4) :
     ((8 : BitVec 64) + (hdr.n_vars.setWidth 64 <<< 1) + (BitVec.ofNat 32 a).setWidth 64 +
@@ -347,16 +392,17 @@ public theorem drv0_const_read_idx {progBytes : List UInt8} {vars : BinTree VarE
   rw [← hinv.nv_eq, ← hinv.nn_eq] at htot'
   unfold cwordsOff; omega
 
-public theorem drv0_const_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
+public theorem drv0_const_post {pin : Bool} {hp : BitVec 64}
+    {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
     {prog : BVLogicalExpr} {hdr hdr1 : BVHdrState} {g : Aig}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
     {htSlots litsPool lp : List (BitVec 32)} {nodeIdx : BitVec 32} {a w : Nat}
     {val : BitVec w} {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post [.bool]}
     (hoom0 : hdr.oom = 0#32) (hni_lt : nodeIdx.toNat < cfg.n_nodes)
-    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
     (haig : AigInv hdr g aigWords htSlots)
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       atomBases sliceOffs aigWords htSlots litsPool nodeIdx.toNat)
     (hfit : w ≤ cfg.lits_cap - hdr.lits_len.toNat)
     (hconst_bits : ∀ k < w, val.getLsbD k =
@@ -369,9 +415,10 @@ public theorem drv0_const_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {pro
     (hset : ∀ p < w, lp.getD (hdr.lits_len.toNat + p) 0#32 =
       BitVec.ofNat 32 (if (u32At progBytes
         (cwordsOff cfg.n_vars + a + p / 32)).testBit (p % 32) then 1 else 0))
-    (hm_fin : (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr1 atomBases
+    (hm_fin : (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr1 atomBases
       (sliceOffs.set nodeIdx.toNat hdr.lits_len) aigWords htSlots lp ⋆ R) m')
-    (hQ : BvEvalSubQ cfg progPtr progBytes vars cwords nodes prog hdr g atomBases nodeIdx R Q) :
+    (hQ : BvEvalSubQGen pin hp cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases nodeIdx R Q) :
     Q (true, ⟨⟩) m' := by
   subst hh1
   have haig1 := aigInv_set_litsLen (hdr.lits_len + BitVec.ofNat 32 w) haig
@@ -393,10 +440,11 @@ public theorem drv0_const_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {pro
     rw [sliceDenotes_iff hk']; intro k hk
     rw [hset k hk, evalLit_bit01 g (atomAssign progBytes assign), ← hconst_bits k hk]; rfl
 
-public theorem drv0_not_step {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+public theorem drv0_not_step {pin : Bool} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {ab so lp0 lp : List (BitVec 32)} {aw : List (BitVec 64)} {ht : List (BitVec 32)}
     {a_off : BitVec 32} {w j : Nat}
-    (hok : BVWorkspaceOk cfg hdr ab so aw ht lp0) (hl_cap : hdr.lits_len.toNat ≤ cfg.lits_cap)
+    (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht lp0)
+    (hl_cap : hdr.lits_len.toNat ≤ cfg.lits_cap)
     (hfit : w ≤ cfg.lits_cap - hdr.lits_len.toNat) (hj_lt : j < w) (hw_lt : w < 2 ^ 32)
     (ha_off_le : a_off.toNat + w ≤ hdr.lits_len.toNat) (hlp_len : lp.length = cfg.lits_cap)
     (hagree : ∀ p < hdr.lits_len.toNat, lp.getD p 0#32 = lp0.getD p 0#32)
@@ -438,16 +486,17 @@ public theorem drv0_not_step {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     · subst hpj; rw [hidx_eq, list_getD_set_self _ _ _ (by rw [hlp_len]; omega), hsrc_eq]
     · rw [list_getD_set_ne (by omega)]; exact hset p (by omega)
 
-public theorem drv0_not_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
+public theorem drv0_not_post {pin : Bool} {hp : BitVec 64}
+    {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
     {prog : BVLogicalExpr} {hdr hdr1 : BVHdrState} {g : Aig}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
     {htSlots litsPool lp : List (BitVec 32)} {nodeIdx : BitVec 32} {a w : Nat}
     {ea : BVExpr w} {a_off : BitVec 32} {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post [.bool]}
     (hoom0 : hdr.oom = 0#32) (hni_lt : nodeIdx.toNat < cfg.n_nodes)
-    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
     (haig : AigInv hdr g aigWords htSlots)
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       atomBases sliceOffs aigWords htSlots litsPool nodeIdx.toNat)
     (hfit : w ≤ cfg.lits_cap - hdr.lits_len.toNat)
     (ha_get : a_off = sliceOffs.getD a 0#32)
@@ -463,9 +512,10 @@ public theorem drv0_not_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progB
     (hset : ∀ p < w, lp.getD (hdr.lits_len.toNat + p) 0#32 =
       litsPool.getD (a_off.toNat + p) 0#32 ^^^ 1#32)
     (ha_off_le : (sliceOffs.getD a 0#32).toNat + w ≤ hdr.lits_len.toNat)
-    (hm_fin : (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr1 atomBases
+    (hm_fin : (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr1 atomBases
       (sliceOffs.set nodeIdx.toNat hdr.lits_len) aigWords htSlots lp ⋆ R) m')
-    (hQ : BvEvalSubQ cfg progPtr progBytes vars cwords nodes prog hdr g atomBases nodeIdx R Q) :
+    (hQ : BvEvalSubQGen pin hp cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases nodeIdx R Q) :
     Q (true, ⟨⟩) m' := by
   subst hh1
   have haig1 := aigInv_set_litsLen (hdr.lits_len + BitVec.ofNat 32 w) haig
@@ -490,14 +540,14 @@ public theorem drv0_not_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progB
     rw [sliceDenotes_iff hl_ok] at ha_sd_w
     rw [ha_get, ha_sd_w k hk]
 
-public theorem drv0_getlsbd_lt_res {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
+public theorem drv0_getlsbd_lt_res {pin : Bool} {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
     {progBytes : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr} {hdr : BVHdrState} {g : Aig}
     {ab so litsPool : List (BitVec 32)} {aw : List (BitVec 64)} {ht : List (BitVec 32)}
     {nodeIdx : BitVec 32} {a b ew : Nat} {ea : BVExpr ew}
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       ab so aw ht litsPool nodeIdx.toNat)
-    (hok : BVWorkspaceOk cfg hdr ab so aw ht litsPool) (hoom0 : hdr.oom = 0#32)
+    (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht litsPool) (hoom0 : hdr.oom = 0#32)
     (ha_lt : a < 4294967296) (hb_lt : b < 4294967296)
     (ha_lt_ni : a < nodeIdx.toNat) (hga : nodes.get? a = some (.bv ew ea))
     (hb_ew : b < ew) (ha_so : (BitVec.ofNat 32 a).toNat < so.length) :
@@ -529,14 +579,14 @@ public theorem drv0_getlsbd_lt_res {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
       rw [hok.lits_len]; have := hinv.lits_le_cap; omega
     rw [sliceDenotes_iff hl_ok] at ha_sd_w; exact ha_sd_w b hb_ew
 
-public theorem drv0_node_width_read {progBytes : List UInt8} {vars : BinTree VarEntry}
+public theorem drv0_node_width_read {pin : Bool} {progBytes : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {hdr : BVHdrState} {g : Aig}
     {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)}
     {nodeIdx : BitVec 32} {a : Nat}
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       ab so aw ht lp nodeIdx.toNat)
-    (hok : BVWorkspaceOk cfg hdr ab so aw ht lp) (ha_lt : a < 4294967296)
+    (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht lp) (ha_lt : a < 4294967296)
     (ha_lt_ni : a < nodeIdx.toNat) (hni_lt : nodeIdx.toNat < cfg.n_nodes) :
     (((8 : BitVec 64) + (hdr.n_vars.setWidth 64 <<< 1) + hdr.n_cwords.setWidth 64) +
         (BitVec.ofNat 32 a).setWidth 64 * 5 + 1).toNat =
@@ -553,11 +603,12 @@ public theorem drv0_node_width_read {progBytes : List UInt8} {vars : BinTree Var
     simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha_lt] using ha_nw.1
   exact ⟨hew_idx, ha_nw.2⟩
 
-public theorem drv0_eq_lits_lt {progBytes : List UInt8} {cfg : BVWorkspaceCfg} {hdr hdr' :
-    BVHdrState}
+public theorem drv0_eq_lits_lt {pin : Bool} {progBytes : List UInt8} {cfg : BVWorkspaceCfg}
+    {hdr hdr' : BVHdrState}
     {g g' : Aig} {ab so litsPool : List (BitVec 32)} {aw aw' : List (BitVec 64)}
     {ht ht' : List (BitVec 32)} {ew j a b : Nat} {ea eb : BVExpr ew}
-    (hok : BVWorkspaceOk cfg hdr ab so aw ht litsPool) (hl_cap : hdr.lits_len.toNat ≤ cfg.lits_cap)
+    (hok : BVWorkspaceOkGen pin cfg hdr ab so aw ht litsPool)
+    (hl_cap : hdr.lits_len.toNat ≤ cfg.lits_cap)
     (hext' : g ≤ g') (haig' : AigInv hdr' g' aw' ht')
     (ha_off_le : (so.getD a 0#32).toNat + ew ≤ hdr.lits_len.toNat)
     (hb_off_le : (so.getD b 0#32).toNat + ew ≤ hdr.lits_len.toNat)
@@ -690,17 +741,18 @@ public theorem drv0_eq_step_eval {progBytes : List UInt8} {hdr' hdr1 hdr2 : BVHd
   · rw [decide_eq_false h1]; rw [Bool.false_and, eq_comm, decide_eq_false_iff_not]
     exact fun h => h1 (fun p hp => h p (by omega))
 
-public theorem drv0_eq_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
+public theorem drv0_eq_post {pin : Bool} {hp : BitVec 64}
+    {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
     {prog : BVLogicalExpr} {hdr hdr' : BVHdrState} {g g' : Aig}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords aw' : List (BitVec 64)}
     {htSlots hts' litsPool : List (BitVec 32)} {nodeIdx acc : BitVec 32}
     {ew : Nat} {ea eb : BVExpr ew} {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post [.bool]}
     (hoom0 : hdr.oom = 0#32) (hoom' : hdr'.oom = 0#32) (hni_lt : nodeIdx.toNat < cfg.n_nodes)
-    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
-    (hok' : BVWorkspaceOk cfg hdr' atomBases sliceOffs aw' hts' litsPool)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hok' : BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aw' hts' litsPool)
     (haig' : AigInv hdr' g' aw' hts') (hext' : g ≤ g')
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       atomBases sliceOffs aigWords htSlots litsPool nodeIdx.toNat)
     (hpp' : hdr'.prog_ptr = progPtr) (hnc' : hdr'.n_cwords = hdr.n_cwords)
     (hrt' : hdr'.root_node = hdr.root_node) (hlits' : hdr'.lits_len = hdr.lits_len)
@@ -710,8 +762,9 @@ public theorem drv0_eq_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBy
         decide (∀ p < ew, (ea.eval assign).getLsbD p = (eb.eval assign).getLsbD p))
     (hnd_eq : nodes.get? nodeIdx.toNat = some (.bool (.literal (.bin ea .eq eb))))
     (hm_so : (array (t := i32) hdr.slice_off_ptr (sliceOffs.set nodeIdx.toNat acc) ⋆
-      blastSoRest cfg hdr' progPtr progBytes atomBases aw' hts' litsPool R) m')
-    (hQ : BvEvalSubQ cfg progPtr progBytes vars cwords nodes prog hdr g atomBases nodeIdx R Q) :
+      blastSoRestAt hp cfg hdr' progPtr progBytes atomBases aw' hts' litsPool R) m')
+    (hQ : BvEvalSubQGen pin hp cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases nodeIdx R Q) :
     Q (true, ⟨⟩) m' := by
   have hso_ptr : hdr'.slice_off_ptr = hdr.slice_off_ptr := hok'.hdr_so.trans hok.hdr_so.symm
   have hok2 := BVWorkspaceOk.set_sliceOffs nodeIdx.toNat acc hok'
@@ -725,13 +778,13 @@ public theorem drv0_eq_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBy
     (fun assign => ?_) (by rw [hok.so_len]; exact hni_lt)
   rw [bvLogical_lit_eq_eval, hacc_ev assign]
 
-public theorem blast_hdr_left {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+public theorem blast_hdr_left {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
     {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes progPtr progBytes ⋆
-      bvBlastMem cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m) :
-    (bvHdrMem cfg.work_base hdr ⋆ (bytes progPtr progBytes ⋆
+      bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m) :
+    (bvHdrMem hp hdr ⋆ (bytes progPtr progBytes ⋆
       (array (t := i32) (cfg.work_base + 128) atomBases ⋆
       region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
         (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
@@ -742,17 +795,17 @@ public theorem blast_hdr_left {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
       array (t := i32) cfg.lits_ptr litsPool ⋆
       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R))) m := by
-  rw [bvBlastMem_hdr_left] at hm; exact sep_ac hm
+  rw [bvBlastMemAt_hdr_left] at hm; exact sep_ac hm
 
-public theorem blast_ab_focus {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+public theorem blast_ab_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
     {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hab : hdr.atom_base_ptr = cfg.work_base + 128)
     (hm : (bytes progPtr progBytes ⋆
-      bvBlastMem cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m) :
+      bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m) :
     (array (t := i32) hdr.atom_base_ptr atomBases ⋆
-      (bvHdrMem cfg.work_base hdr ⋆ bytes progPtr progBytes ⋆
+      (bvHdrMem hp hdr ⋆ bytes progPtr progBytes ⋆
       region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
         (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
       array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) sliceOffs ⋆
@@ -762,7 +815,7 @@ public theorem blast_ab_focus {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
       array (t := i32) cfg.lits_ptr litsPool ⋆
       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R)) m := by
-  rw [bvBlastMem_ab_focus] at hm; rw [hab]; exact sep_ac hm
+  rw [bvBlastMemAt_ab_focus] at hm; rw [hab]; exact sep_ac hm
 
 public theorem drv0_loop_lt {j w : Nat} (hle : j ≤ w) (hw : w < 2 ^ 32)
     (hc : j % 2 ^ 32 < w % 2 ^ 32) : j < w := by
@@ -781,26 +834,28 @@ public theorem drv0_le_of_not_mod {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32
     (hc : ¬ a % 2 ^ 32 < b % 2 ^ 32) : b ≤ a := by
   rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at hc; exact Nat.le_of_not_lt hc
 
-public theorem drv0_oom_close {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
+public theorem drv0_oom_close {pin : Bool} {hp : BitVec 64}
+    {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
     {prog : BVLogicalExpr} {hdr : BVHdrState} {g : Aig}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
     {htSlots litsPool : List (BitVec 32)} {nodeIdx : BitVec 32}
     {R : Mem 64 → Prop} {m1 : Mem 64} {Q : Post [.bool]}
-    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
     (haig : AigInv hdr g aigWords htSlots)
-    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
       atomBases sliceOffs aigWords htSlots litsPool nodeIdx.toNat)
     (hm1 : (bytes progPtr progBytes ⋆
-      bvBlastMem cfg { hdr with oom := 1#32 } atomBases sliceOffs aigWords htSlots litsPool ⋆
+      bvBlastMemAt hp cfg { hdr with oom := 1#32 } atomBases sliceOffs aigWords htSlots litsPool ⋆
         R) m1)
-    (hQ : BvEvalSubQ cfg progPtr progBytes vars cwords nodes prog hdr g atomBases nodeIdx R Q) :
+    (hQ : BvEvalSubQGen pin hp cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases nodeIdx R Q) :
     Q (false, ⟨⟩) m1 :=
   hQ false { hdr with oom := 1#32 } g sliceOffs aigWords htSlots litsPool m1
     (bvWorkspaceOk_set_oom 1#32 hok) (aigInv_set_oom 1#32 haig) (Aig.extends_rfl g)
     hinv.prog_ptr_eq rfl rfl (fun hf => absurd hf Bool.false_ne_true) hm1
 
-public theorem drv0_eq_frame {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
+public theorem drv0_eq_frame {pin : Bool} {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
     {hdr hdr' hdr1 hdr2 : BVHdrState} {g g' g1 g2 : Aig}
     {atomBases sliceOffs litsPool : List (BitVec 32)}
     {aw' aw1 aw2 : List (BitVec 64)} {hts' hts1 hts2 : List (BitVec 32)}
@@ -808,9 +863,9 @@ public theorem drv0_eq_frame {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
     (hpp' : hdr'.prog_ptr = progPtr) (hnc' : hdr'.n_cwords = hdr.n_cwords)
     (hrt' : hdr'.root_node = hdr.root_node) (hlits' : hdr'.lits_len = hdr.lits_len)
     (hfr1 : hdr'.AigFrame hdr1) (hfr2 : hdr1.AigFrame hdr2)
-    (hok' : BVWorkspaceOk cfg hdr' atomBases sliceOffs aw' hts' litsPool)
+    (hok' : BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aw' hts' litsPool)
     (haig1 : AigInv hdr1 g1 aw1 hts1) (haig2 : AigInv hdr2 g2 aw2 hts2) :
-    BVWorkspaceOk cfg hdr2 atomBases sliceOffs aw2 hts2 litsPool ∧ g ≤ g2 ∧
+    BVWorkspaceOkGen pin cfg hdr2 atomBases sliceOffs aw2 hts2 litsPool ∧ g ≤ g2 ∧
     hdr2.prog_ptr = progPtr ∧ hdr2.n_cwords = hdr.n_cwords ∧
     hdr2.root_node = hdr.root_node ∧ hdr2.lits_len = hdr.lits_len :=
   ⟨bvWorkspaceOk_of_aigFrame (bvWorkspaceOk_of_aigFrame hok' hfr1 haig1) hfr2 haig2,

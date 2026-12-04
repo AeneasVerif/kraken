@@ -79,13 +79,14 @@ public theorem aigInv_blastFrame {hdr hdr' : BVHdrState} {g : Aig}
     (haig : hdr'.aig_len = hdr.aig_len) : AigInv hdr' g aigWords htSlots :=
   hinv.of_modifies hf haig
 
-public theorem bvWorkspaceOk_of_blastFrame {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
+public theorem bvWorkspaceOk_of_blastFrame {pin : Bool} {cfg : BVWorkspaceCfg}
+    {hdr hdr' : BVHdrState}
     {g' : Aig} {atomBases sliceOffs : List (BitVec 32)}
     {aigWords aigWords' : List (BitVec 64)} {htSlots htSlots' litsPool litsPool' : List (BitVec 32)}
-    (hws : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hws : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
     (hf : hdr.DcBlastFrame hdr') (hinv : AigInv hdr' g' aigWords' htSlots')
     (hlp : litsPool'.length = litsPool.length) :
-    BVWorkspaceOk cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
+    BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
   hws.of_modifies_aigInv hf hinv hlp
 
 /-! ## `SliceLitsWf`, `DisjointSlice`, and `sliceVal` lemmas -/

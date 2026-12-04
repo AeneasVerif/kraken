@@ -11,7 +11,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dimacs_hdr
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
-import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
+import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write_clauses
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 import LeanQbe.T.Logic.C0Step
@@ -35,21 +36,13 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std Std.Sat Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.ProofUtil
-open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
-open LeanQbe.T.ProofKit
-open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src
+open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.C0Step
+open LeanQbe.T.C0HeadStep LeanQbe.T.ProofKit LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.Tseitin
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
+open scoped LeanQbe.T.FC
 
 @[local framecalc ←] private theorem bytes_append_fc (a : BitVec 64) (xs ys : List UInt8)
     (hfit : FC.Later (xs.length + ys.length ≤ 2 ^ 64)) (m : Mem 64)
@@ -111,8 +104,8 @@ open LeanQbe.T.Examples.Bitblast.Src.Tseitin
     {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes a bs ⋆ R) m) (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     loadVal m i8 (a + i.setWidth 64) = some (BitVec.ofNat 8 bs[i.toNat].toNat) := by
-  have heq : i.setWidth 64 = BitVec.ofNat 64 i.toNat := BitVec.eq_of_toNat_eq <| by
-    have := i.isLt; simp
+  have heq : i.setWidth 64 = BitVec.ofNat 64 i.toNat :=
+    BitVec.eq_of_toNat_eq <| by have := i.isLt; simp
   rw [heq]; exact load_bytes_at hi hlen hm
 
 @[local c0_load] private theorem c0_load_array64_u32_mul8_dw {a : BitVec 64} {i : BitVec 32}
@@ -136,17 +129,14 @@ private def oomRet {V L} (h : V i64) : Expr V L [Ty.bool] :=
 private theorem wp_oomRet {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (h : BitVec 64) (hdr : BVHdrState) (R : Mem 64 → Prop) (m : Mem 64)
     (hm : (bvHdrMem h hdr ⋆ R) m)
-    (hQ : ∀ hdr' : BVHdrState, ∀ m', (bvHdrMem h hdr' ⋆ R) m' → Q (false, ()) m') :
+    (hQ : ∀ hdr' : BVHdrState,
+      hdr' = { hdr with oom := 1#32, dimacs_start := 0#64, dimacs_len := 0#32 } →
+      ∀ m', (bvHdrMem h hdr' ⋆ R) m' → Q (false, ()) m') :
     wp Γ Q X (oomRet h) m := by
-  unfold oomRet
-  unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s at hm
+  unfold oomRet; unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s at hm
   let hdr' : BVHdrState := { hdr with oom := 1#32, dimacs_start := 0#64, dimacs_len := 0#32 }
-  sym =>
-    fsteps
-    ftactic =>
-      refine hQ hdr' _ ?_
-      unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s
-      framecalc
+  sym => fsteps; ftactic =>
+    refine hQ hdr' rfl _ ?_; unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s; framecalc
 
 private theorem wp_maxUpdate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a b : Val i32) (k : Tup Val [i32] → Expr Val Cont rs)
@@ -157,83 +147,18 @@ private theorem wp_maxUpdate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         Expr.jnz (Arg.var c.1)
           (Expr.jump Js.1 (Arg.var a, ())) (Expr.jump Js.1 (Arg.var b, ()))) m := by
   refine wp_join_state (ts := [i32]) (α := Unit)
-    (fun _ => (BitVec.ofNat 32 (max a.toNat b.toNat), ()))
-    (fun _ m' => m' = m)
-    (fun _ _ _ hm' => hm' ▸ hk)
-    (fun J hJ => by
+    (fun _ => (BitVec.ofNat 32 (max a.toNat b.toNat), ())) (fun _ m' => m' = m)
+    (fun _ _ _ hm' => hm' ▸ hk) (fun J hJ => by
       c0_hstraight
       by_cases hab : b.toNat < a.toNat
       · refine wp_jnz_true (decide_eq_true hab) ?_
-        have heq : a = BitVec.ofNat 32 (max a.toNat b.toNat) := by
-          apply BitVec.eq_of_toNat_eq
+        have heq : a = BitVec.ofNat 32 (max a.toNat b.toNat) := BitVec.eq_of_toNat_eq <| by
           rw [Nat.max_eq_left (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt a.isLt]
-        change J (a, ()) m
-        rw [heq]; exact hJ () m rfl
+        change J (a, ()) m; rw [heq]; exact hJ () m rfl
       · refine wp_jnz_false (decide_eq_false hab) ?_
-        have heq : b = BitVec.ofNat 32 (max a.toNat b.toNat) := by
-          apply BitVec.eq_of_toNat_eq
+        have heq : b = BitVec.ofNat 32 (max a.toNat b.toNat) := BitVec.eq_of_toNat_eq <| by
           rw [Nat.max_eq_right (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt b.isLt]
-        change J (b, ()) m
-        rw [heq]; exact hJ () m rfl)
-
-private theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
-    (base cur : BitVec 64) (pref : List UInt8) (lit : BitVec 32) (restLen : Nat)
-    (R : Mem 64 → Prop) (m : Mem 64)
-    (hcur : cur = base + BitVec.ofNat 64 pref.length)
-    (hpref_fit : pref.length + (encodeDimacsLit (litToDimacs { toBitVec := lit })).length ≤ 2 ^ 64)
-    (hfit : cur.toNat +
-      ((encodeDimacsLit (litToDimacs { toBitVec := lit })).length + restLen) < 2 ^ 64)
-    (hm : (bytes base pref ⋆
-        region cur ((encodeDimacsLit (litToDimacs { toBitVec := lit })).length + restLen) ⋆
-        R) m)
-    (k : Tup Val [i64] → Expr Val Cont rs)
-    (hk : ∀ m', (bytes base (pref ++ encodeDimacsLit (litToDimacs { toBitVec := lit })) ⋆
-        region (cur + BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := lit })).length)
-          restLen ⋆ R) m' →
-      wp Γ Q X (k (cur + BitVec.ofNat 64
-        (encodeDimacsLit (litToDimacs { toBitVec := lit })).length, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var cur, Arg.var lit, ()) k) m := by
-  have hfit_split :
-      (encodeDimacsLit (litToDimacs { toBitVec := lit })).length + restLen ≤ 2 ^ 64 := by
-    omega
-  rw [region_split hfit_split] at hm
-  c0_call hWriteLit
-  refine ⟨_, (by change cur.toNat + (encodeDimacsLit _).length < 2 ^ 64; omega),
-    (by framecalc using hm), fun m' hm' => ?_⟩
-  dsimp only
-  apply hk m'
-  rw [hcur] at hm' ⊢
-  rw [ptr_add_ofNat]
-  change (bytes base (pref ++ encodeDimacsLit (litToDimacs { toBitVec := lit })) ⋆
-    region (base + BitVec.ofNat 64 (pref.length +
-      (encodeDimacsLit (litToDimacs { toBitVec := lit })).length)) restLen ⋆ R) m'
-  rw [← ptr_add_ofNat]
-  framecalc using hm'
-
-private theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    (base cur : BitVec 64) (pref : List UInt8) (restLen : Nat)
-    (R : Mem 64 → Prop) (m : Mem 64)
-    (hcur : cur = base + BitVec.ofNat 64 pref.length)
-    (hpref_fit : pref.length + 2 ≤ 2 ^ 64)
-    (hfit : cur.toNat + (2 + restLen) < 2 ^ 64)
-    (hm : (bytes base pref ⋆ region cur (2 + restLen) ⋆ R) m)
-    (k : Tup Val [i64] → Expr Val Cont rs)
-    (hk : ∀ m', (bytes base (pref ++ [asciiZero, asciiNewline]) ⋆
-        region (cur + 2#64) restLen ⋆ R) m' →
-      wp Γ Q X (k (cur + 2#64, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var cur, ()) k) m := by
-  rw [region_split (n1 := 2) (n2 := restLen) (by omega)] at hm
-  c0_call hWriteEnd
-  refine ⟨_, (by omega), (by framecalc using hm), fun m' hm' => ?_⟩
-  dsimp only
-  apply hk m'
-  rw [hcur] at hm' ⊢
-  framecalc using hm'
+        change J (b, ()) m; rw [heq]; exact hJ () m rfl)
 
 private theorem bv64_shl_toNat {n k : Nat} (hk : k < 64) (hlt : n * 2 ^ k < 2 ^ 64) :
     BitVec.ofNat 64 n <<< BitVec.ofNat 64 k = BitVec.ofNat 64 (n * 2 ^ k) := by
@@ -247,7 +172,6 @@ private theorem bv64_shl_toNat {n k : Nat} (hk : k < 64) (hlt : n * 2 ^ k < 2 ^ 
 
 private theorem bv32_lsr1_toNat (x : UInt32) :
     (x.toBitVec >>> (1 : Nat)).toNat = (x >>> 1).toNat := rfl
-
 private theorem bv32_lsr1_bv_toNat (x : UInt32) :
     (x.toBitVec >>> 1#32).toNat = (x >>> 1).toNat := rfl
 
@@ -264,33 +188,27 @@ private theorem wp_storeHdrDimacsRet {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
          (Expr.ret (Arg.imm (t := Ty.bool) true, ())))) m := by
   unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s at hm
   let hdr' : BVHdrState := { hdr with dimacs_start := start, dimacs_len := len32 }
-  sym =>
-    fsteps
-    ftactic =>
-      refine hQ hdr' rfl rfl _ ?_
-      unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s
-      framecalc
+  sym => fsteps; ftactic =>
+    refine hQ hdr' rfl rfl _ ?_; unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s; framecalc
 
 private theorem wp_storeHdrDimacsTail {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (h start len64 : BitVec 64) (hdr : BVHdrState) (R : Mem 64 → Prop) (m : Mem 64)
     (hm : (bvHdrMem h hdr ⋆ R) m)
     (hQ : ∀ hdr' : BVHdrState, hdr'.dimacs_start = start →
-      hdr'.dimacs_len = len64.setWidth 32 → ∀ m', (bvHdrMem h hdr' ⋆ R) m' → Q (true, ()) m') :
+      hdr'.dimacs_len = len64.setWidth 32 →
+      hdr' = { hdr with dimacs_start := start, dimacs_len := len64.setWidth 32 } →
+      ∀ m', (bvHdrMem h hdr' ⋆ R) m' → Q (true, ()) m') :
     wp Γ Q X
       (Expr.let_ ⟨OpCode.add i64, (Arg.var h, Arg.imm 72#64, ())⟩ fun p1 =>
        Expr.store (t := i64) (Arg.var start) (Arg.var p1.1)
-         (Expr.let_ ⟨OpCode.trunc 64 32, (Arg.var len64, ())⟩ fun p2 =>
-          Expr.let_ ⟨OpCode.add i64, (Arg.var h, Arg.imm 124#64, ())⟩ fun p3 =>
-          Expr.store (t := i32) (Arg.var p2.1) (Arg.var p3.1)
-            (Expr.ret (Arg.imm (t := Ty.bool) true, ())))) m := by
+       (Expr.let_ ⟨OpCode.trunc 64 32, (Arg.var len64, ())⟩ fun p2 =>
+        Expr.let_ ⟨OpCode.add i64, (Arg.var h, Arg.imm 124#64, ())⟩ fun p3 =>
+        Expr.store (t := i32) (Arg.var p2.1) (Arg.var p3.1)
+          (Expr.ret (Arg.imm (t := Ty.bool) true, ())))) m := by
   unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s at hm
   let hdr' : BVHdrState := { hdr with dimacs_start := start, dimacs_len := len64.setWidth 32 }
-  sym =>
-    fsteps
-    ftactic =>
-      refine hQ hdr' rfl rfl _ ?_
-      unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s
-      framecalc
+  sym => fsteps; ftactic =>
+    refine hQ hdr' rfl rfl rfl _ ?_; unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s; framecalc
 
 private def root0Body {V L} (h : V i64) : Expr V L [Ty.bool] :=
   Expr.load i64 (Arg.var h) fun wb =>
@@ -345,7 +263,7 @@ private theorem wp_root0Body {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   refine wp_join0
     (fun m' => (bvHdrMem workBase hdr ⋆ region (workBase + 128#64) (avail - 128) ⋆ R) m')
     (fun _ m' hm' => wp_oomRet workBase hdr (region (workBase + 128#64) (avail - 128) ⋆ R) m'
-      (by framecalc) fun hdr' m'' hm'' =>
+      (by framecalc) fun hdr' _ m'' hm'' =>
         (hpost false hdr' m'').2 rfl (by framecalc))
     (fun Joom hJoom => ?_)
   c0_hstraight
@@ -432,354 +350,40 @@ private theorem wp_root0Body {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             by rw [hs, hstart0_eq]; omega,
             by rw [hs]; framecalc using hm3⟩
 
-private theorem wp_writeClause1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
-    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    (base cur : BitVec 64) (pref : List UInt8) (l1 : BitVec 32) (restLen : Nat)
-    (R : Mem 64 → Prop) (m : Mem 64) (hcur : cur = base + BitVec.ofNat 64 pref.length)
-    (hpref_fit : pref.length +
-      ((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length + 2) ≤ 2 ^ 64)
-    (hfit : cur.toNat +
-      (((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length + 2) + restLen) < 2 ^ 64)
-    (hm : (bytes base pref ⋆ region cur
-      (((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length + 2) + restLen) ⋆ R) m)
-    (cont : Tup Val [i64] → Expr Val Cont rs)
-    (hk : let cb := encodeDimacsLit (litToDimacs { toBitVec := l1 }) ++ [asciiZero, asciiNewline]
-      ∀ m', (bytes base (pref ++ cb) ⋆
-        region (base + BitVec.ofNat 64 (pref ++ cb).length) restLen ⋆ R) m' →
-        wp Γ Q X (cont (base + BitVec.ofNat 64 (pref ++ cb).length, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32]) "bv_write_lit" (Arg.var cur, Arg.var l1, ())
-      fun (p1 : Tup Val [i64]) =>
-        Expr.call (as := [i64]) "bv_write_clause_end" (Arg.var p1.fst, ()) cont) m := by
-  let lb1 := encodeDimacsLit (litToDimacs { toBitVec := l1 })
-  dsimp only [lb1] at hk ⊢; rw [Nat.add_assoc] at hm hfit
-  refine wp_writeLitGrow hWriteLit base cur pref l1 (2 + restLen) R m hcur
-    (by omega) (by omega) hm _ fun m1 hm1 => ?_
-  have hcur1 : cur + BitVec.ofNat 64 lb1.length = base + BitVec.ofNat 64 (pref ++ lb1).length := by
-    rw [hcur, BitVec.add_assoc, ← BitVec.ofNat_add, List.length_append]
-  have hcur1_nat : (cur + BitVec.ofNat 64 lb1.length).toNat = cur.toNat + lb1.length := by
-    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by omega)]
-  refine wp_writeEndGrow hWriteEnd base (cur + BitVec.ofNat 64 lb1.length) (pref ++ lb1) restLen R
-    m1 hcur1 (by dsimp only [lb1]; simp only [List.length_append]; omega)
-    (by dsimp only [lb1] at hcur1_nat ⊢; rw [hcur1_nat]; omega) hm1 _ fun m2 hm2 => ?_
-  have hcb_len : (pref ++ (lb1 ++ [asciiZero, asciiNewline])).length =
-      (pref ++ lb1).length + 2 := by
-    simp only [List.length_append, List.length_cons, List.length_nil]; omega
-  have hcur2 : (cur + BitVec.ofNat 64 lb1.length + 2#64) =
-      base + BitVec.ofNat 64 (pref ++ (lb1 ++ [asciiZero, asciiNewline])).length := by
-    rw [hcur1, BitVec.add_assoc, show (2#64 : BitVec 64) = BitVec.ofNat 64 2 from rfl,
-      ← BitVec.ofNat_add, ← hcb_len]
-  rw [hcur2]; rw [hcur2, List.append_assoc] at hm2; exact hk m2 hm2
-
-private theorem wp_writeClause2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
-    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    (base cur : BitVec 64) (pref : List UInt8) (l1 l2 : BitVec 32) (restLen : Nat)
-    (R : Mem 64 → Prop) (m : Mem 64) (hcur : cur = base + BitVec.ofNat 64 pref.length)
-    (hpref_fit : pref.length + ((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length +
-      ((encodeDimacsLit (litToDimacs { toBitVec := l2 })).length + 2)) ≤ 2 ^ 64)
-    (hfit : cur.toNat + (((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length +
-      ((encodeDimacsLit (litToDimacs { toBitVec := l2 })).length + 2)) + restLen) < 2 ^ 64)
-    (hm : (bytes base pref ⋆
-      region cur (((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length +
-      ((encodeDimacsLit (litToDimacs { toBitVec := l2 })).length + 2)) + restLen) ⋆ R) m)
-    (cont : Tup Val [i64] → Expr Val Cont rs)
-    (hk : let cb := encodeDimacsLit (litToDimacs { toBitVec := l1 }) ++
-            encodeDimacsLit (litToDimacs { toBitVec := l2 }) ++ [asciiZero, asciiNewline]
-      ∀ m', (bytes base (pref ++ cb) ⋆
-        region (base + BitVec.ofNat 64 (pref ++ cb).length) restLen ⋆ R) m' →
-        wp Γ Q X (cont (base + BitVec.ofNat 64 (pref ++ cb).length, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32]) "bv_write_lit" (Arg.var cur, Arg.var l1, ())
-      fun (p1 : Tup Val [i64]) =>
-        Expr.call (as := [i64, i32]) "bv_write_lit" (Arg.var p1.fst, Arg.var l2, ())
-          fun (p2 : Tup Val [i64]) =>
-            Expr.call (as := [i64]) "bv_write_clause_end" (Arg.var p2.fst, ()) cont) m := by
-  let lb1 := encodeDimacsLit (litToDimacs { toBitVec := l1 })
-  let lb2 := encodeDimacsLit (litToDimacs { toBitVec := l2 })
-  dsimp only [lb1, lb2] at hk ⊢; rw [Nat.add_assoc] at hm hfit
-  refine wp_writeLitGrow hWriteLit base cur pref l1 ((lb2.length + 2) + restLen) R m hcur
-    (by omega) (by omega) hm _ fun m1 hm1 => ?_
-  have hcur1 : cur + BitVec.ofNat 64 lb1.length = base + BitVec.ofNat 64 (pref ++ lb1).length := by
-    rw [hcur, BitVec.add_assoc, ← BitVec.ofNat_add, List.length_append]
-  have hcur1_nat : (cur + BitVec.ofNat 64 lb1.length).toNat = cur.toNat + lb1.length := by
-    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by omega)]
-  refine wp_writeClause1 hWriteLit hWriteEnd base (cur + BitVec.ofNat 64 lb1.length) (pref ++ lb1)
-    l2 restLen R m1 hcur1 (by dsimp only [lb1, lb2]; simp only [List.length_append]; omega)
-    (by dsimp only [lb1, lb2] at hcur1_nat ⊢; rw [hcur1_nat]; omega) hm1 cont fun m2 hm2 => ?_
-  simp only [List.append_assoc] at hk hm2 ⊢; exact hk m2 hm2
-
-private theorem wp_writeClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
-    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    (base cur : BitVec 64) (pref : List UInt8) (l1 l2 l3 : BitVec 32) (restLen : Nat)
-    (R : Mem 64 → Prop) (m : Mem 64) (hcur : cur = base + BitVec.ofNat 64 pref.length)
-    (hpref_fit : pref.length + ((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length +
-      ((encodeDimacsLit (litToDimacs { toBitVec := l2 })).length +
-       ((encodeDimacsLit (litToDimacs { toBitVec := l3 })).length + 2))) ≤ 2 ^ 64)
-    (hfit : cur.toNat + (((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length +
-      ((encodeDimacsLit (litToDimacs { toBitVec := l2 })).length +
-       ((encodeDimacsLit (litToDimacs { toBitVec := l3 })).length + 2))) + restLen) < 2 ^ 64)
-    (hm : (bytes base pref ⋆
-      region cur (((encodeDimacsLit (litToDimacs { toBitVec := l1 })).length +
-      ((encodeDimacsLit (litToDimacs { toBitVec := l2 })).length +
-       ((encodeDimacsLit (litToDimacs { toBitVec := l3 })).length + 2))) + restLen) ⋆ R) m)
-    (cont : Tup Val [i64] → Expr Val Cont rs)
-    (hk : let cb := encodeDimacsLit (litToDimacs { toBitVec := l1 }) ++
-            encodeDimacsLit (litToDimacs { toBitVec := l2 }) ++
-            encodeDimacsLit (litToDimacs { toBitVec := l3 }) ++ [asciiZero, asciiNewline]
-      ∀ m', (bytes base (pref ++ cb) ⋆
-        region (base + BitVec.ofNat 64 (pref ++ cb).length) restLen ⋆ R) m' →
-        wp Γ Q X (cont (base + BitVec.ofNat 64 (pref ++ cb).length, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32]) "bv_write_lit" (Arg.var cur, Arg.var l1, ())
-      fun (p1 : Tup Val [i64]) =>
-        Expr.call (as := [i64, i32]) "bv_write_lit" (Arg.var p1.fst, Arg.var l2, ())
-          fun (p2 : Tup Val [i64]) =>
-            Expr.call (as := [i64, i32]) "bv_write_lit" (Arg.var p2.fst, Arg.var l3, ())
-              fun (p3 : Tup Val [i64]) =>
-                Expr.call (as := [i64]) "bv_write_clause_end" (Arg.var p3.fst, ()) cont) m := by
-  let lb1 := encodeDimacsLit (litToDimacs { toBitVec := l1 })
-  let lb2 := encodeDimacsLit (litToDimacs { toBitVec := l2 })
-  let lb3 := encodeDimacsLit (litToDimacs { toBitVec := l3 })
-  dsimp only [lb1, lb2, lb3] at hk ⊢; rw [Nat.add_assoc] at hm hfit
-  refine wp_writeLitGrow hWriteLit base cur pref l1 ((lb2.length + (lb3.length + 2)) + restLen)
-    R m hcur (by omega) (by omega) hm _ fun m1 hm1 => ?_
-  have hcur1 : cur + BitVec.ofNat 64 lb1.length = base + BitVec.ofNat 64 (pref ++ lb1).length := by
-    rw [hcur, BitVec.add_assoc, ← BitVec.ofNat_add, List.length_append]
-  have hcur1_nat : (cur + BitVec.ofNat 64 lb1.length).toNat = cur.toNat + lb1.length := by
-    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by omega)]
-  refine wp_writeClause2 hWriteLit hWriteEnd base (cur + BitVec.ofNat 64 lb1.length) (pref ++ lb1)
-    l2 l3 restLen R m1 hcur1 (by dsimp only [lb1, lb2, lb3]; simp only [List.length_append]; omega)
-    (by dsimp only [lb1, lb2, lb3] at hcur1_nat ⊢; rw [hcur1_nat]; omega) hm1 cont fun m2 hm2 => ?_
-  simp only [List.append_assoc] at hk hm2 ⊢; exact hk m2 hm2
-
-private theorem wp_oomJoin {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
-    (workBase : BitVec 64) (avail : Nat) (hdr : BVHdrState) (R : Mem 64 → Prop) (m : Mem 64)
-    (hfail : ∀ hdr' : BVHdrState, ∀ m',
-      (bvHdrMem workBase hdr' ⋆ region (workBase + 128) (avail - 128) ⋆ R) m' → Q (false, ()) m')
+private theorem wp_oomJoinP {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+    (φ : Prop) (hp : BitVec 64) (hdr : BVHdrState) (bodyFrame : Mem 64 → Prop)
+    (m : Mem 64)
+    (hfail : φ → ∀ hdr' : BVHdrState,
+      hdr' = { hdr with oom := 1#32, dimacs_start := 0#64, dimacs_len := 0#32 } →
+      ∀ m', (bvHdrMem hp hdr' ⋆ bodyFrame) m' → Q (false, ()) m')
     {k : Tup Cont [[]] → Expr Val Cont [Ty.bool]}
     (hk : ∀ J : Cont [],
-      (∀ m', (bvHdrMem workBase hdr ⋆ region (workBase + 128#64) (avail - 128) ⋆ R) m' → J () m') →
+      (∀ m', φ → (bvHdrMem hp hdr ⋆ bodyFrame) m' → J () m') →
       wp Γ Q X (k (J, ())) m) :
     wp Γ Q X
-      (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => oomRet workBase) Blocks.nil) k)
+      (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => oomRet hp) Blocks.nil) k)
       m :=
-  wp_join0 (fun m' => (bvHdrMem workBase hdr ⋆ region (workBase + 128#64) (avail - 128) ⋆ R) m')
-    (fun _ m' hm' => wp_oomRet workBase hdr (region (workBase + 128#64) (avail - 128) ⋆ R) m'
-      (by framecalc using hm') fun hdr' m'' hm'' => hfail hdr' m'' (by framecalc using hm'')) hk
+  wp_join0 (fun m' => φ ∧ (bvHdrMem hp hdr ⋆ bodyFrame) m')
+    (fun _ m' ⟨hφ, hm'⟩ => wp_oomRet hp hdr bodyFrame m'
+      (by framecalc using hm') fun hdr' hhdr' m'' hm'' =>
+        hfail hφ hdr' hhdr' m'' (by framecalc using hm''))
+    (fun J hJ => hk J fun m' hφ hm' => hJ m' ⟨hφ, hm'⟩)
 
-private theorem wp_writeAndClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
-    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    (base cur : BitVec 64) (pref : List UInt8) (v63 l0 l1 : BitVec 32)
-    (restLen : Nat) (R : Mem 64 → Prop) (m : Mem 64)
-    (hcur : cur = base + BitVec.ofNat 64 pref.length)
-    (hpref_fit : pref.length +
-      ((encodeDimacsLit (litToDimacs { toBitVec := v63 })).length +
-       (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length +
-       (encodeDimacsLit (litToDimacs { toBitVec := l1 ^^^ 1#32 })).length + 2) ≤ 2 ^ 64)
-    (hfit : cur.toNat +
-      (((encodeDimacsLit (litToDimacs { toBitVec := v63 })).length +
-        (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length +
-        (encodeDimacsLit (litToDimacs { toBitVec := l1 ^^^ 1#32 })).length + 2) + restLen) < 2 ^ 64)
-    (hm : (bytes base pref ⋆ region cur
-      (((encodeDimacsLit (litToDimacs { toBitVec := v63 })).length +
-        (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length +
-        (encodeDimacsLit (litToDimacs { toBitVec := l1 ^^^ 1#32 })).length + 2) + restLen) ⋆ R) m)
-    (cont : Tup Val [i64] → Expr Val Cont rs)
-    (hk : let cb := encodeDimacsLit (litToDimacs { toBitVec := v63 }) ++
-        encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 }) ++
-        encodeDimacsLit (litToDimacs { toBitVec := l1 ^^^ 1#32 }) ++ [asciiZero, asciiNewline]
-      ∀ m', (bytes base (pref ++ cb) ⋆
-        region (base + BitVec.ofNat 64 (pref ++ cb).length) restLen ⋆ R) m' →
-        wp Γ Q X (cont (base + BitVec.ofNat 64 (pref ++ cb).length, ())) m') :
+private theorem wp_oomJoin {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+    (hp : BitVec 64) (hdr : BVHdrState) (bodyFrame : Mem 64 → Prop)
+    (m : Mem 64)
+    (hfail : ∀ hdr' : BVHdrState, ∀ m',
+      (bvHdrMem hp hdr' ⋆ bodyFrame) m' → Q (false, ()) m')
+    {k : Tup Cont [[]] → Expr Val Cont [Ty.bool]}
+    (hk : ∀ J : Cont [],
+      (∀ m', (bvHdrMem hp hdr ⋆ bodyFrame) m' → J () m') →
+      wp Γ Q X (k (J, ())) m) :
     wp Γ Q X
-      (Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit" (Arg.var cur, Arg.var v63, ())
-        fun p1 =>
-       Expr.let_ ⟨OpCode.xor i32, (Arg.var l0, Arg.imm 1#32, ())⟩ fun x0 =>
-       Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-         (Arg.var p1.1, Arg.var x0.1, ()) fun p2 =>
-       Expr.let_ ⟨OpCode.xor i32, (Arg.var l1, Arg.imm 1#32, ())⟩ fun x1 =>
-       Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-         (Arg.var p2.1, Arg.var x1.1, ()) fun p3 =>
-       Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var p3.1, ()) cont) m := by
-  dsimp only at hk ⊢
-  rw [show ∀ a b c r : Nat, (a + b + c + 2) + r = a + ((b + (c + 2)) + r) by intros; omega]
-    at hm hfit
-  refine wp_writeLitGrow hWriteLit base cur pref v63 _ R m hcur (by omega) hfit hm _
-    fun m1 hm1 => ?_
-  have hcur1 : cur + BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length =
-      base + BitVec.ofNat 64
-        (pref ++ encodeDimacsLit (litToDimacs { toBitVec := v63 })).length := by
-    rw [hcur, BitVec.add_assoc, ← BitVec.ofNat_add, List.length_append]
-  have hcur1n : (cur + BitVec.ofNat 64
-      (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length).toNat =
-      cur.toNat + (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length :=
-    bv64_add_ofNat_toNat (by omega)
-  c0_hstraight
-  rw [Nat.add_assoc] at hm1
-  refine wp_writeLitGrow hWriteLit base _ _ (l0 ^^^ 1#32) _ R m1 hcur1 ?_ ?_ hm1 _
-    fun m2 hm2 => ?_
-  · simp only [List.length_append]; omega
-  · rw [hcur1n]; omega
-  · have hcur2 :
-        (cur + BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length) +
-        BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length =
-        base + BitVec.ofNat 64 ((pref ++ encodeDimacsLit (litToDimacs { toBitVec := v63 })) ++
-          encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length := by
-      rw [hcur1, BitVec.add_assoc, ← BitVec.ofNat_add]; simp only [List.length_append]
-    have hcur2n : ((cur + BitVec.ofNat 64
-        (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length) +
-        BitVec.ofNat 64
-          (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length).toNat =
-        cur.toNat + (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length +
-          (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length := by
-      rw [bv64_add_ofNat_toNat (by rw [hcur1n]; omega), hcur1n]
-    c0_hstraight
-    refine wp_writeClause1 hWriteLit hWriteEnd base _ _ (l1 ^^^ 1#32) restLen R m2 hcur2
-      ?_ ?_ hm2 cont fun m3 hm3 => ?_
-    · simp only [List.length_append]; omega
-    · rw [hcur2n]; omega
-    · simp only [List.append_assoc] at hk hm3 ⊢
-      exact hk m3 hm3
-
-private theorem wp_writeIteClauses {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
-    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    (base cur : BitVec 64) (pref : List UInt8) (v63 v64 c t f : BitVec 32)
-    (outNode restLen : Nat) (R : Mem 64 → Prop) (m : Mem 64)
-    (hv63 : litToDimacs { toBitVec := v63 } = (outNode + 1, true))
-    (hv64 : litToDimacs { toBitVec := v64 } = (outNode + 1, false))
-    (hcur : cur = base + BitVec.ofNat 64 pref.length)
-    (hpref_fit : pref.length + ((iteClauses outNode { toBitVec := c } { toBitVec := t }
-      { toBitVec := f }).flatMap encodeDimacsClause).length ≤ 2 ^ 64)
-    (hfit : cur.toNat + (((iteClauses outNode { toBitVec := c } { toBitVec := t }
-      { toBitVec := f }).flatMap encodeDimacsClause).length + restLen) < 2 ^ 64)
-    (hm : (bytes base pref ⋆ region cur (((iteClauses outNode { toBitVec := c } { toBitVec := t }
-      { toBitVec := f }).flatMap encodeDimacsClause).length + restLen) ⋆ R) m)
-    (cont : Tup Val [i64] → Expr Val Cont rs)
-    (hk : let bs := (iteClauses outNode { toBitVec := c } { toBitVec := t }
-        { toBitVec := f }).flatMap encodeDimacsClause
-      ∀ m', (bytes base (pref ++ bs) ⋆
-        region (base + BitVec.ofNat 64 (pref ++ bs).length) restLen ⋆ R) m' →
-        wp Γ Q X (cont (base + BitVec.ofNat 64 (pref ++ bs).length, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var cur, Arg.var (c ^^^ 1#32), ()) fun p1 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p1.1, Arg.var (t ^^^ 1#32), ()) fun p2 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p2.1, Arg.var v63, ()) fun p3 =>
-      Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var p3.1, ()) fun p4 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p4.1, Arg.var (c ^^^ 1#32), ()) fun p5 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p5.1, Arg.var t, ()) fun p6 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p6.1, Arg.var v64, ()) fun p7 =>
-      Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var p7.1, ()) fun p8 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p8.1, Arg.var c, ()) fun p9 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p9.1, Arg.var (f ^^^ 1#32), ()) fun p10 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p10.1, Arg.var v63, ()) fun p11 =>
-      Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var p11.1, ()) fun p12 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p12.1, Arg.var c, ()) fun p13 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p13.1, Arg.var f, ()) fun p14 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p14.1, Arg.var v64, ()) fun p15 =>
-      Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var p15.1, ()) cont) m := by
-  have heq := iteClauses_flatMap_eq outNode { toBitVec := c } { toBitVec := t } { toBitVec := f }
-  rw [← hv63, ← hv64] at heq; dsimp only [UInt32.ofBitVec] at heq hk hpref_fit hfit hm
-  rw [heq] at hk hpref_fit hfit hm
-  simp only [List.length_append, List.length_cons, List.length_nil] at hpref_fit hfit hm
-  rw [add_c3_assoc] at hfit hm
-  refine wp_writeClause3 hWriteLit hWriteEnd base cur pref (c ^^^ 1#32) (t ^^^ 1#32) v63
-    _ R m hcur (by omega) hfit hm _ fun m1 hm1 => ?_
-  rw [add_c3_assoc] at hm1
-  refine wp_writeClause3 hWriteLit hWriteEnd base _ _ (c ^^^ 1#32) t v64 _ R m1 rfl ?_ ?_ hm1 _
-    fun m2 hm2 => ?_
-  · simp only [List.length_append, List.length_cons, List.length_nil]; omega
-  · simp only [List.length_append, Nat.add_assoc]
-    rw [cur_shift_add _ hcur] <;> (simp only [List.length_cons, List.length_nil]; omega)
-  · rw [add_c3_assoc] at hm2
-    refine wp_writeClause3 hWriteLit hWriteEnd base _ _ c (f ^^^ 1#32) v63 _ R m2 rfl ?_ ?_ hm2 _
-      fun m3 hm3 => ?_
-    · simp only [List.length_append, List.length_cons, List.length_nil]; omega
-    · simp only [List.length_append, Nat.add_assoc]
-      rw [cur_shift_add _ hcur] <;> (simp only [List.length_cons, List.length_nil]; omega)
-    · rw [add_c3_last] at hm3
-      refine wp_writeClause3 hWriteLit hWriteEnd base _ _ c f v64 restLen R m3 rfl ?_ ?_ hm3 cont
-        fun m4 hm4 => ?_
-      · simp only [List.length_append, List.length_cons, List.length_nil]; omega
-      · simp only [List.length_append, Nat.add_assoc]
-        rw [cur_shift_add _ hcur] <;> (simp only [List.length_cons, List.length_nil]; omega)
-      · simp only [List.append_assoc] at hk hm4 ⊢; exact hk m4 hm4
-
-private theorem wp_writeAndClauses {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
-    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    (base cur : BitVec 64) (pref : List UInt8) (v63 v64 l0 l1 : BitVec 32)
-    (outNode restLen : Nat) (R : Mem 64 → Prop) (m : Mem 64)
-    (hv63 : litToDimacs { toBitVec := v63 } = (outNode + 1, true))
-    (hv64 : litToDimacs { toBitVec := v64 } = (outNode + 1, false))
-    (hcur : cur = base + BitVec.ofNat 64 pref.length)
-    (hpref_fit : pref.length + ((andClauses outNode { toBitVec := l0 }
-      { toBitVec := l1 }).flatMap encodeDimacsClause).length ≤ 2 ^ 64)
-    (hfit : cur.toNat + (((andClauses outNode { toBitVec := l0 }
-      { toBitVec := l1 }).flatMap encodeDimacsClause).length + restLen) < 2 ^ 64)
-    (hm : (bytes base pref ⋆ region cur (((andClauses outNode { toBitVec := l0 }
-      { toBitVec := l1 }).flatMap encodeDimacsClause).length + restLen) ⋆ R) m)
-    (cont : Tup Val [i64] → Expr Val Cont rs)
-    (hk : let bs := (andClauses outNode { toBitVec := l0 }
-        { toBitVec := l1 }).flatMap encodeDimacsClause
-      ∀ m', (bytes base (pref ++ bs) ⋆
-        region (base + BitVec.ofNat 64 (pref ++ bs).length) restLen ⋆ R) m' →
-        wp Γ Q X (cont (base + BitVec.ofNat 64 (pref ++ bs).length, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var cur, Arg.var v64, ()) fun p1 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p1.1, Arg.var l0, ()) fun p2 =>
-      Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var p2.1, ()) fun p3 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p3.1, Arg.var v64, ()) fun p4 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p4.1, Arg.var l1, ()) fun p5 =>
-      Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var p5.1, ()) fun p6 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p6.1, Arg.var v63, ()) fun p7 =>
-      Expr.let_ ⟨OpCode.xor i32, (Arg.var l0, Arg.imm 1#32, ())⟩ fun x0 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p7.1, Arg.var x0.1, ()) fun p8 =>
-      Expr.let_ ⟨OpCode.xor i32, (Arg.var l1, Arg.imm 1#32, ())⟩ fun x1 =>
-      Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
-        (Arg.var p8.1, Arg.var x1.1, ()) fun p9 =>
-      Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end"
-        (Arg.var p9.1, ()) cont) m := by
-  have heq := andClauses_flatMap_eq outNode { toBitVec := l0 } { toBitVec := l1 }
-  rw [← hv63, ← hv64] at heq
-  dsimp only [UInt32.ofBitVec] at heq hk hpref_fit hfit hm
-  rw [heq] at hk hpref_fit hfit hm
-  simp only [List.length_append, List.length_cons, List.length_nil] at hpref_fit hfit hm
-  rw [add_c2_assoc] at hfit hm
-  refine wp_writeClause2 hWriteLit hWriteEnd base cur pref v64 l0 _ R m
-    hcur (by omega) hfit hm _ fun m1 hm1 => ?_
-  rw [add_c2_assoc] at hm1
-  refine wp_writeClause2 hWriteLit hWriteEnd base _ _ v64 l1 _ R m1 rfl
-    ?_ ?_ hm1 _ fun m2 hm2 => ?_
-  · simp only [List.length_append, List.length_cons, List.length_nil]; omega
-  · simp only [List.length_append, Nat.add_assoc]
-    rw [cur_shift_add _ hcur] <;> (simp only [List.length_cons, List.length_nil]; omega)
-  · refine wp_writeAndClause3 hWriteLit hWriteEnd base _ _ v63 l0 l1 restLen R m2 rfl
-      ?_ ?_ hm2 cont fun m3 hm3 => ?_
-    · simp only [List.length_append, List.length_cons, List.length_nil]; omega
-    · simp only [List.length_append, Nat.add_assoc]
-      rw [cur_shift_add _ hcur] <;> (simp only [List.length_cons, List.length_nil]; omega)
-    · simp only [List.append_assoc] at hk hm3 ⊢
-      exact hk m3 hm3
+      (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => oomRet hp) Blocks.nil) k)
+      m :=
+  wp_join0 (fun m' => (bvHdrMem hp hdr ⋆ bodyFrame) m')
+    (fun _ m' hm' => wp_oomRet hp hdr bodyFrame m'
+      (by framecalc using hm') fun hdr' _ m'' hm'' => hfail hdr' m'' (by framecalc using hm'')) hk
 
 private def pass2Body {V L} (workBase aigPtr marksPtr dimacsStart cur0 dbsLen64 : V i64)
     (A aigLen root initIdx : V i32) : Expr V L [Ty.bool] :=
@@ -891,24 +495,18 @@ private def pass2Body {V L} (workBase aigPtr marksPtr dimacsStart cur0 dbsLen64 
       Blocks.nil) fun Js =>
     Expr.jump Js.1 (Arg.var initIdx, Arg.var cur0, ())
 
-private abbrev pass2Frame (workBase aigPtr marksPtr dimacsStart : BitVec 64) (hdr : BVHdrState)
-    (aigUsed : List (BitVec 64)) (marks : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  bvHdrMem workBase hdr ⋆
-  region (workBase + 128#64) (aigPtr.toNat - (workBase.toNat + 128)) ⋆
-  array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
-  region (marksPtr + BitVec.ofNat 64 marks.length)
-    (dimacsStart.toNat - (marksPtr.toNat + marks.length)) ⋆ R
+private abbrev pass2Frame (hp : BitVec 64) (aigPtr marksPtr : BitVec 64) (hdr : BVHdrState)
+    (aigUsed : List (BitVec 64)) (marks : List UInt8)
+    (preMem postMem R : Mem 64 → Prop) : Mem 64 → Prop :=
+  bvHdrMem hp hdr ⋆
+  preMem ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆ postMem ⋆ R
 
 private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
     (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    (workBase aigPtr marksPtr dimacsStart : BitVec 64) (avail : Nat) (hdr : BVHdrState)
+    (hp aigPtr marksPtr dimacsStart : BitVec 64) (dataEnd : Nat) (hdr : BVHdrState)
     (g : Aig) (aigUsed : List (BitVec 64)) (marks : List UInt8) (root : BitVec 32)
-    (hdrBytes : List UInt8) (R : Mem 64 → Prop) (m1 : Mem 64)
-    (hfit : workBase.toNat + avail < 2 ^ 64)
-    (haig_ge : workBase.toNat + 128 ≤ aigPtr.toNat)
-    (hmptr : marksPtr = aigPtr + BitVec.ofNat 64 (8 * aigUsed.length))
-    (haig_end' : aigPtr.toNat + 8 * aigUsed.length ≤ workBase.toNat + avail)
+    (hdrBytes : List UInt8) (preMem postMem R : Mem 64 → Prop) (m1 : Mem 64)
     (hwf : g.Wf) (hnum : hdr.num_atoms.toNat = g.A)
     (hlen : hdr.aig_len.toNat = g.A + 1 + g.nodes.size) (hbd_lt : hdr.aig_len.toNat < 2 ^ 28)
     (haig_w : AigWordsMatch g aigUsed) (haig_l : aigUsed.length = hdr.aig_len.toNat)
@@ -921,31 +519,25 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hvalid : ValidDimacsCnf (tseitin g (marksToBool marks) { toBitVec := root }))
     (htb : ¬ 4294967295 <
       (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })).length)
-    (hds_ge_m : marksPtr.toNat + marks.length ≤ dimacsStart.toNat)
     (hds_end : dimacsStart.toNat +
-      (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })).length =
-      workBase.toNat + avail)
-    (hds_nat : dimacsStart.toNat = workBase.toNat + avail -
-      (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })).length)
+      (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })).length = dataEnd)
+    (hds_lt : dataEnd < 2 ^ 64)
     (hm1 : (bytes dimacsStart hdrBytes ⋆
       region (dimacsStart + BitVec.ofNat 64 hdrBytes.length)
         (pass1Bytes g (marksToBool marks) g.nodes.size ++
           encodeDimacsClause (CNF.Clause.ofLiterals [litToDimacs { toBitVec := root }])).length ⋆
-      pass2Frame workBase aigPtr marksPtr dimacsStart hdr aigUsed marks R) m1)
+      pass2Frame hp aigPtr marksPtr hdr aigUsed marks preMem postMem R) m1)
     (hpost : ∀ (hdr' : BVHdrState) (m' : Mem 64),
       ValidDimacsCnf (tseitin g (marksToBool marks) { toBitVec := root }) ∧
-        hdr'.dimacs_start.toNat +
-          (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })).length =
-          workBase.toNat + avail ∧
+        hdr'.dimacs_start = dimacsStart ∧
         hdr'.dimacs_len.toNat =
           (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })).length ∧
-        workBase.toNat + 128 ≤ hdr'.dimacs_start.toNat ∧
-        (bvHdrMem workBase hdr' ⋆
-          region (workBase + 128) (hdr'.dimacs_start.toNat - (workBase.toNat + 128)) ⋆
-          bytes hdr'.dimacs_start
+        hdr' = { hdr with dimacs_start := hdr'.dimacs_start, dimacs_len := hdr'.dimacs_len } ∧
+        (bvHdrMem hp hdr' ⋆ preMem ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆ postMem ⋆
+          bytes dimacsStart
             (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })) ⋆ R) m' →
       Q (true, ()) m') :
-    wp Γ Q X (pass2Body workBase aigPtr marksPtr dimacsStart
+    wp Γ Q X (pass2Body hp aigPtr marksPtr dimacsStart
       (dimacsStart + BitVec.ofNat 64 hdrBytes.length)
       (BitVec.ofNat 64 (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })).length)
       hdr.num_atoms hdr.aig_len root (hdr.num_atoms + 1)) m1 := by
@@ -956,7 +548,7 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   let tailBytes := encodeDimacsClause (CNF.Clause.ofLiterals [litToDimacs { toBitVec := root }])
   let restLen := (pass1Bytes g msB g.nodes.size ++ tailBytes).length
   have ⟨_, _, _, hdbs_eq⟩ := pass1_end_eq g msB root hrt0
-  have hdbs_end' : dimacsStart.toNat + dbs.length = workBase.toNat + avail := hds_end
+  have hdbs_end' : dimacsStart.toNat + dbs.length = dataEnd := hds_end
   have hdbs_split : dbs.length = hdrBytes.length + restLen := by
     dsimp only [dbs, cnf, msB, tailBytes, restLen]
     rw [hhdr_def, hdbs_eq, List.append_assoc, List.length_append]
@@ -969,7 +561,7 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (bytes dimacsStart (hdrBytes ++ pass1Bytes g msB k) ⋆
         region (dimacsStart + BitVec.ofNat 64 (hdrBytes ++ pass1Bytes g msB k).length)
           (restLen - (pass1Bytes g msB k).length) ⋆
-        pass2Frame workBase aigPtr marksPtr dimacsStart hdr aigUsed marks R) m_st)
+        pass2Frame hp aigPtr marksPtr hdr aigUsed marks preMem postMem R) m_st)
     (fun J2 hJ2 => by
       have hp0 := (pass1_zero g msB root).2.2.1
       have h0 := hJ2 0 m1 ⟨Nat.zero_le _, by
@@ -1004,7 +596,7 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           (fun _ m_n => (bytes dimacsStart (hdrBytes ++ pass1Bytes g msB (k + 1)) ⋆
             region (dimacsStart + BitVec.ofNat 64 (hdrBytes ++ pass1Bytes g msB (k + 1)).length)
               (restLen - (pass1Bytes g msB (k + 1)).length) ⋆
-            pass2Frame workBase aigPtr marksPtr dimacsStart hdr aigUsed marks R) m_n)
+            pass2Frame hp aigPtr marksPtr hdr aigUsed marks preMem postMem R) m_n)
           (fun _ _ m_j hm_j => by
             c0_hstraight
             have hidx1 : BitVec.ofNat 32 (g.A + 1 + k) + 1#32 =
@@ -1045,11 +637,8 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               refine wp_detectIteExpr Γ Q X aigPtr hdr.num_atoms g aigUsed
                 (bytes dimacsStart (hdrBytes ++ pass1Bytes g msB k) ⋆
                   region (dimacsStart + BitVec.ofNat 64 (hdrBytes ++ pass1Bytes g msB k).length)
-                    (restLen - (pass1Bytes g msB k).length) ⋆ bvHdrMem workBase hdr ⋆
-                  region (workBase + 128#64) (aigPtr.toNat - (workBase.toNat + 128)) ⋆
-                  bytes marksPtr marks ⋆
-                  region (marksPtr + BitVec.ofNat 64 marks.length)
-                    (dimacsStart.toNat - (marksPtr.toNat + marks.length)) ⋆ R)
+                    (restLen - (pass1Bytes g msB k).length) ⋆ bvHdrMem hp hdr ⋆
+                  preMem ⋆ bytes marksPtr marks ⋆ postMem ⋆ R)
                 m_st k hk hnum hwf haig_w (haig_l.trans hlen) (by framecalc using hm_st) _
                 (fun c t f hd => ?_) fun hd => ?_
               · c0_hstraight
@@ -1067,7 +656,7 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                     region (dimacsStart + BitVec.ofNat 64
                       (hdrBytes ++ pass1Bytes g msB (k + 1)).length)
                       (restLen - (pass1Bytes g msB (k + 1)).length) ⋆
-                    pass2Frame workBase aigPtr marksPtr dimacsStart hdr aigUsed marks R) m_n)
+                    pass2Frame hp aigPtr marksPtr hdr aigUsed marks preMem postMem R) m_n)
                   (fun _ _ m65 hm65 => by c0_hstraight; exact hJ46 () m65 hm65)
                   fun J65 hJ65 => by
                     c0_hstraight; refine wp_jnz_true (by decide) ?_; c0_hstraight
@@ -1108,7 +697,7 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                     region (dimacsStart + BitVec.ofNat 64
                       (hdrBytes ++ pass1Bytes g msB (k + 1)).length)
                       (restLen - (pass1Bytes g msB (k + 1)).length) ⋆
-                    pass2Frame workBase aigPtr marksPtr dimacsStart hdr aigUsed marks R) m_n)
+                    pass2Frame hp aigPtr marksPtr hdr aigUsed marks preMem postMem R) m_n)
                   (fun _ _ m65 hm65 => by c0_hstraight; exact hJ46 () m65 hm65)
                   fun J65 hJ65 => by
                     c0_hstraight; refine wp_jnz_false (by decide) ?_
@@ -1170,60 +759,128 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             simp only [encodeDimacsClause_ofLiterals, List.flatMap_cons, List.flatMap_nil,
               List.append_nil, List.append_assoc]
           rw [hdbs_done] at hm_end
-          have hm_sep := bvCoiMem_to_dimacsSep (hdr' := hdr) (R := R) (m := m_end)
-            hfit haig_ge hmptr haig_end' hds_ge_m hds_end
-            (by dsimp only [pass2Frame] at hm_end; framecalc using hm_end)
-          exact wp_storeHdrDimacsTail workBase dimacsStart (BitVec.ofNat 64 dbs.length) hdr
-            (region (workBase + 128#64) (dimacsStart.toNat - (workBase.toNat + 128)) ⋆
+          exact wp_storeHdrDimacsTail hp dimacsStart (BitVec.ofNat 64 dbs.length) hdr
+            (preMem ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆ postMem ⋆
               bytes dimacsStart
                 (encodeDimacs (tseitin g (marksToBool marks) { toBitVec := root })) ⋆ R)
-            m_end (by framecalc using hm_sep) fun hdr' hs hl m_fin hm_fin =>
-              hpost hdr' m_fin ⟨hvalid, by rw [hs]; exact hds_end, by
+            m_end (by dsimp only [pass2Frame] at hm_end; framecalc using hm_end)
+            fun hdr' hs hl hhdr' m_fin hm_fin =>
+              hpost hdr' m_fin ⟨hvalid, hs, by
                 dsimp only [dbs, cnf, msB] at hl hdbs_lt64
                 rw [hl, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                   Nat.mod_eq_of_lt hdbs_lt64, Nat.mod_eq_of_lt (by omega)],
-                by
-                  have : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
-                    rw [hmptr]; exact bv64_add_ofNat_toNat (by omega)
-                  rw [hs]; omega,
-                by rw [hs]; framecalc using hm_fin⟩)
+                by subst hhdr'; rfl,
+                by framecalc using hm_fin⟩)
 
-/-- Prove `bv_dimacs_write_wp`. -/
-public theorem bv_dimacs_write_wp (Γ : Env)
+private theorem bytes_tail_split_region {marksEnd dimacsStart : BitVec 64}
+    {tailBs : List UInt8} {dbsLen : Nat} {F : Mem 64 → Prop} {m : Mem 64}
+    (hge : marksEnd.toNat ≤ dimacsStart.toNat)
+    (hend : dimacsStart.toNat + dbsLen = marksEnd.toNat + tailBs.length)
+    (hfit : tailBs.length ≤ 2 ^ 64)
+    (hds_eq : marksEnd + BitVec.ofNat 64 (dimacsStart.toNat - marksEnd.toNat) = dimacsStart)
+    (hm : (bytes marksEnd tailBs ⋆ F) m) :
+    (region dimacsStart dbsLen ⋆
+      bytes marksEnd (tailBs.take (dimacsStart.toNat - marksEnd.toNat)) ⋆ F) m := by
+  let k := dimacsStart.toNat - marksEnd.toNat
+  have hk_le : k ≤ tailBs.length := by omega
+  have hd_len : (tailBs.drop k).length = dbsLen := by rw [List.length_drop]; omega
+  have h1 : bytes marksEnd tailBs =
+      (bytes marksEnd (tailBs.take k) ⋆ bytes dimacsStart (tailBs.drop k)) := by
+    change Eq (tailBs.At marksEnd) =
+      (Eq ((tailBs.take k).At marksEnd) ⋆ Eq ((tailBs.drop k).At dimacsStart))
+    have he := eq_append_At marksEnd (tailBs.take k) (tailBs.drop k)
+      (by simp only [List.length_take_of_le hk_le, List.length_drop]; omega)
+    rw [List.take_append_drop, List.length_take_of_le hk_le, hds_eq] at he
+    exact he
+  rw [h1] at hm
+  have hm' : (bytes dimacsStart (tailBs.drop k) ⋆
+      (bytes marksEnd (tailBs.take (dimacsStart.toNat - marksEnd.toNat)) ⋆ F)) m := by
+    framecalc using hm
+  exact by
+    have h' := sep_mono (P := bytes dimacsStart (tailBs.drop k)) (P' := region dimacsStart dbsLen)
+      (fun _ h => hd_len ▸ bytes_to_region h) hm'
+    framecalc using h'
+
+/-- Exact pure feasibility condition deciding whether `bv_dimacs_write(h, root)` (`root ≠ 0#32`)
+returns `true` without exhausting clause count or buffer capacity. -/
+@[expose] public def bvDimacsFits (g : Aig) (marks : List UInt8) (root : BitVec 32)
+    (tailLen : Nat) : Prop :=
+  (∀ k ≤ g.nodes.size, pass1Nc g (marksToBool marks) k < 2 ^ 28) ∧
+  (encodeDimacs (Ref.Tseitin.tseitin g (marksToBool marks) (UInt32.ofBitVec root))).length ≤
+    min 4294967295 tailLen
+
+/-- Exact-bytes header-move-polymorphic `Func.wp` contract for `bv_dimacs_write(h, root)`
+(`root ≠ 0#32`): preserves the concrete bytes `[dataBase, aigPtr)`, `aigUsed`, `marks`, and the
+unused tail prefix `[marksPtr + marks.length, dimacs_start)`. -/
+public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
     (hDecLen : Γ.Has "bv_dec_len" bvDecLenSpec)
     (hLitBytes : Γ.Has "bv_lit_bytes" bvLitBytesSpec)
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
     (hWriteHdr : Γ.Has "bv_write_dimacs_hdr" bvWriteDimacsHdrSpec)
-    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec) :
-    ∀ xs m Q X, bvDimacsWriteSpec xs m Q X →
-      Func.wp Γ Src.Tseitin.bv_dimacs_write_body xs m Q X := by
-  rintro ⟨h, root, u⟩ m Q X ⟨workBase, aigPtr, marksPtr, avail, hdr, g, aigUsed, marks, R,
-    heq_wb, hfit, hwb, hwe, hap, hmp, haig_ge, hmptr, haig_end, hwf, hnum, hlen, hbd,
-    haig_w, haig_l, hms_l, hroot_lt, hmptr_ne, hm, hpost⟩
-  subst h
+    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
+    (h dataBase aigPtr marksPtr : BitVec 64) (dataAvail : Nat)
+    (hdr : BVHdrState) (g : Aig) (aigUsed : List (BitVec 64))
+    (marks preBs tailBs : List UInt8) (root : BitVec 32)
+    (R : Mem 64 → Prop) (m : Mem 64) (Q : Post [Ty.bool]) (X : XPost)
+    (hrt0 : root ≠ 0#32)
+    (hfit : dataBase.toNat + dataAvail < 2 ^ 64)
+    (hwe : hdr.work_end = dataBase + BitVec.ofNat 64 dataAvail)
+    (hap : hdr.aig_ptr = aigPtr) (hmp : hdr.marks_ptr = marksPtr)
+    (haig_ge : dataBase.toNat ≤ aigPtr.toNat)
+    (hmptr : marksPtr = aigPtr + BitVec.ofNat 64 (8 * aigUsed.length))
+    (haig_end : aigPtr.toNat + 8 * aigUsed.length + marks.length ≤ dataBase.toNat + dataAvail)
+    (hwf : g.Wf) (hnum : hdr.num_atoms.toNat = g.A)
+    (hlen : hdr.aig_len.toNat = g.A + 1 + g.nodes.size)
+    (hbd : hdr.aig_len.toNat < bvDimacsBound)
+    (haig_w : AigWordsMatch g aigUsed) (haig_l : aigUsed.length = hdr.aig_len.toNat)
+    (hms_l : marks.length = hdr.aig_len.toNat)
+    (hroot_lt : (root >>> 1).toNat < hdr.aig_len.toNat)
+    (hmptr_ne : marksPtr ≠ 0#64)
+    (_hpre_len : preBs.length = aigPtr.toNat - dataBase.toNat)
+    (htail_len : tailBs.length = dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length))
+    (hm : (bvHdrMem h hdr ⋆ bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆
+      bytes marksPtr marks ⋆ bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) m)
+    (hpost :
+      let cnf := Ref.Tseitin.tseitin g (marksToBool marks) (UInt32.ofBitVec root)
+      let dbs := encodeDimacs cnf
+      ∀ (ret : Bool) (hdr' : BVHdrState) (m' : Mem 64),
+        (ret = true →
+          bvDimacsFits g marks root tailBs.length →
+          ValidDimacsCnf cnf ∧
+          hdr'.dimacs_start.toNat + dbs.length = dataBase.toNat + dataAvail ∧
+          hdr'.dimacs_len.toNat = dbs.length ∧
+          marksPtr.toNat + marks.length ≤ hdr'.dimacs_start.toNat ∧
+          dataBase.toNat ≤ hdr'.dimacs_start.toNat ∧
+          hdr' = { hdr with dimacs_start := hdr'.dimacs_start, dimacs_len := hdr'.dimacs_len } ∧
+          (bvHdrMem h hdr' ⋆ bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆
+            bytes marksPtr marks ⋆
+            bytes (marksPtr + BitVec.ofNat 64 marks.length)
+              (tailBs.take (hdr'.dimacs_start.toNat - (marksPtr.toNat + marks.length))) ⋆
+            bytes hdr'.dimacs_start dbs ⋆ R) m' →
+          Q (true, ()) m') ∧
+        (ret = false →
+          ¬ bvDimacsFits g marks root tailBs.length →
+          hdr' = { hdr with oom := 1#32, dimacs_start := 0#64, dimacs_len := 0#32 } →
+          (bvHdrMem h hdr' ⋆ bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆
+            bytes marksPtr marks ⋆
+            bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) m' →
+          Q (false, ()) m')) :
+    Func.wp Γ Src.Tseitin.bv_dimacs_write_body ⟨h, root, ()⟩ m Q X := by
   unfold Func.wp Src.Tseitin.bv_dimacs_write_body
-  have hav : 128 ≤ avail := by omega
-  have haig_end' : aigPtr.toNat + 8 * aigUsed.length ≤ workBase.toNat + avail := by omega
-  have hm_ge' : marksPtr.toNat + marks.length ≤ workBase.toNat + avail := by
-    have : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
-      rw [hmptr]; exact bv64_add_ofNat_toNat (by omega)
-    omega
+  have haig_end' : aigPtr.toNat + 8 * aigUsed.length ≤ dataBase.toNat + dataAvail := by omega
+  have hmptr_nat : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
+    rw [hmptr]; exact bv64_add_ofNat_toNat (by omega)
+  have hm_ge' : marksPtr.toNat + marks.length ≤ dataBase.toNat + dataAvail := by omega
   c0_hstraight
-  by_cases hrt0 : root = 0#32
-  · subst hrt0
-    refine wp_jnz_true rfl ?_
-    have hm_hdr : (bvHdrMem workBase hdr ⋆ region (workBase + 128#64) (avail - 128) ⋆ R) m :=
-      sep_mono (fun _ => bvCoiMem_to_hdrRegion hfit haig_ge hmptr hm_ge' haig_end') hm
-    exact wp_root0Body hWriteHdr hWriteEnd workBase avail hdr g (marksToBool marks) R m hfit hav
-      hwb hwe hm_hdr hpost
-  · refine wp_jnz_false (decide_eq_false hrt0) ?_
-    have hbd_lt : hdr.aig_len.toNat < 2 ^ 28 := by
+  refine wp_jnz_false (decide_eq_false hrt0) ?_
+  · have hbd_lt : hdr.aig_len.toNat < 2 ^ 28 := by
       have : Src.bvDimacsBound ≤ 2 ^ 28 := by decide
       omega
-    unfold bvCoiMem at hm
     c0_hstraight
-    refine wp_oomJoin workBase avail hdr R _
-      (fun hdr' m'' hm'' => (hpost false hdr' m'').2 rfl (by framecalc using hm''))
+    refine wp_oomJoinP False h hdr
+      (bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+        bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) _
+      (fun hfalse _ _ _ => False.elim hfalse)
       fun Joom hJoom => ?_
     have h_not_ule : decide (hdr.aig_len.toNat ≤ hdr.num_atoms.toNat) = false :=
       decide_eq_false (by omega)
@@ -1244,17 +901,21 @@ public theorem bv_dimacs_write_wp (Γ : Env)
         BitVec.ofNat 64 (pass1BodyBytes g msB root k), BitVec.ofNat 32 (g.A + 1 + k), ()))
       (fun k => g.nodes.size - k)
       (fun k m' => k ≤ g.nodes.size ∧ m' = m ∧
-        pass1Mv g msB root k < 2 ^ 28 ∧ pass1Nc g msB k < 2 ^ 28)
+        pass1Mv g msB root k < 2 ^ 28 ∧ pass1Nc g msB k < 2 ^ 28 ∧
+        ∀ j ≤ k, pass1Nc g msB j < 2 ^ 28)
       (fun J hJ => by
         have ⟨hmv0, hnc0, _, _⟩ := pass1_zero g msB root
         have ⟨hmv_eq, hnc_eq, hbb_eq, hidx_eq⟩ :=
           pass1_init_eqs g msB root hdr.num_atoms hnum (by omega) (by omega)
-        have h0 := hJ 0 m ⟨Nat.zero_le _, rfl, by rw [hmv0]; omega, by rw [hnc0]; decide⟩
+        have h0 := hJ 0 m ⟨Nat.zero_le _, rfl, by rw [hmv0]; omega, by rw [hnc0]; decide,
+          fun j hj => by
+            obtain rfl : j = 0 := by omega
+            change pass1Nc g msB 0 < 2 ^ 28; rw [hnc0]; decide⟩
         change J (root >>> (1 : Nat) + 1, 1,
           BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := root })).length + 2,
           hdr.num_atoms + 1, ()) m
         rw [hmv_eq, hbb_eq, hidx_eq, hnc_eq]; exact h0)
-      (fun J k m' ⟨hk_le, hm'_eq, hmv_lt, hnc_lt⟩ ih => by
+      (fun J k m' ⟨hk_le, hm'_eq, hmv_lt, hnc_lt, hall_lt⟩ ih => by
         subst hm'_eq; c0_hstraight
         have hidx_lt : decide ((BitVec.ofNat 32 (g.A + 1 + k)).toNat < hdr.aig_len.toNat) =
             decide (k < g.nodes.size) := by
@@ -1272,13 +933,16 @@ public theorem bv_dimacs_write_wp (Γ : Env)
               cases hm''; c0_hstraight
               have hidx1 : BitVec.ofNat 32 (g.A + 1 + k) + 1 =
                   BitVec.ofNat 32 (g.A + 1 + (k + 1)) := by
-                rw [show (1 : BitVec 32) = BitVec.ofNat 32 1 from rfl, ← BitVec.ofNat_add,
-                  Nat.add_assoc]
+                rw [show (1 : BitVec 32) = BitVec.ofNat 32 1 from rfl,
+                  ← BitVec.ofNat_add, Nat.add_assoc]
               change J (BitVec.ofNat 32 (pass1Mv g msB root (k + 1)),
                 BitVec.ofNat 32 (pass1Nc g msB (k + 1)),
                 BitVec.ofNat 64 (pass1BodyBytes g msB root (k + 1)),
                 BitVec.ofNat 32 (g.A + 1 + k) + 1, ()) m'
-              rw [hidx1]; exact ih (k + 1) m' (by omega) ⟨by omega, rfl, hmv', hnc'⟩)
+              rw [hidx1]; exact ih (k + 1) m' (by omega) ⟨by omega, rfl, hmv', hnc', fun j hj => by
+                by_cases hj' : j = k + 1
+                · subst hj'; exact hnc'
+                · exact hall_lt j (by omega)⟩)
             (fun J1 hJ1 => by
               have hlen_m64 : marks.length ≤ 2 ^ 64 := by omega
               have hk_idx : (BitVec.ofNat 32 (g.A + 1 + k)).toNat = g.A + 1 + k :=
@@ -1309,11 +973,8 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                   rw [BitVec.toNat_add, hk_idx, show (1#32).toNat = 1 from rfl,
                     Nat.mod_eq_of_lt (by omega)]
                 refine wp_detectIteExpr Γ Q X aigPtr hdr.num_atoms g aigUsed
-                  (bvHdrMem workBase hdr ⋆
-                    region (workBase + 128) (aigPtr.toNat - (workBase.toNat + 128)) ⋆
-                    bytes marksPtr marks ⋆
-                    region (marksPtr + BitVec.ofNat 64 marks.length)
-                      (workBase.toNat + avail - (marksPtr.toNat + marks.length)) ⋆ R) m'
+                  (bvHdrMem h hdr ⋆ bytes dataBase preBs ⋆ bytes marksPtr marks ⋆
+                    bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) m'
                   k hk hnum hwf haig_w (haig_l.trans hlen) (by framecalc using hm) _
                   (fun c t f hd => ?_) (fun hd => ?_)
                 · c0_hstraight; refine wp_maxUpdate _ _ _ ?_
@@ -1323,7 +984,7 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                       BitVec.ofNat 64 (pass1BodyBytes g msB root (k + 1)), ()))
                     (fun _ m'' => m'' = m' ∧
                       pass1Mv g msB root (k + 1) < 2 ^ 28 ∧ pass1Nc g msB (k + 1) < 2 ^ 28)
-                    (fun _ m_j _ hst => by cases hst.1; exact hJ1 () m' ⟨rfl, hst.2.1, hst.2.2⟩)
+                    (fun _ _ _ hst => by cases hst.1; exact hJ1 () m' ⟨rfl, hst.2.1, hst.2.2⟩)
                     (fun J2 hJ2 => by
                       have ⟨hc_lt, ht_lt, hf_lt⟩ := detectIte_children_lt hwf hk hd
                       have ⟨hmv1, hnc1, _, _⟩ := pass1_succ_true_ite g msB root hk hmk_g hd
@@ -1332,9 +993,11 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                       c0_hstraight; refine wp_jnz_true (by decide) ?_; c0_hstraight
                       refine wp_maxUpdate _ _ _ ?_; refine wp_maxUpdate _ _ _ ?_
                       refine wp_maxUpdate _ _ _ ?_; c0_hstraight
-                      refine wp_oomJoin workBase avail hdr R _
-                        (fun hdr' m'' hm'' =>
-                          (hpost false hdr' m'').2 rfl (by framecalc using hm''))
+                      refine wp_oomJoinP (¬ bvDimacsFits g marks root tailBs.length) h hdr
+                        (bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+                          bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) _
+                        (fun hnf hdr' hhdr' m'' hm'' =>
+                          (hpost false hdr' m'').2 rfl hnf hhdr' (by framecalc using hm''))
                         fun _ hJoom2 => by
                           c0_hstraight; refine wp_jnz_false hmv_not ?_; c0_hstraight
                           by_cases hnc_oom : 268435452 ≤ pass1Nc g msB k
@@ -1342,8 +1005,10 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                               rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                                 Nat.mod_eq_of_lt (by omega),
                                 show (268435456#64 - 4#64).toNat = 268435452 from rfl]; omega)) ?_
-                            exact hJoom2 m' (sep_mono (fun _ => bvCoiMem_to_hdrRegion
-                              hfit haig_ge hmptr hm_ge' haig_end') hm)
+                            exact hJoom2 m' (fun ⟨hnc_all, _⟩ => by
+                              have := hnc_all (k + 1) hk
+                              change pass1Nc g msB (k + 1) < 2 ^ 28 at this
+                              omega) (by framecalc using hm)
                           · refine wp_jnz_false (decide_eq_false (by
                               rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                                 Nat.mod_eq_of_lt (by omega),
@@ -1367,7 +1032,7 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                       BitVec.ofNat 64 (pass1BodyBytes g msB root (k + 1)), ()))
                     (fun _ m'' => m'' = m' ∧
                       pass1Mv g msB root (k + 1) < 2 ^ 28 ∧ pass1Nc g msB (k + 1) < 2 ^ 28)
-                    (fun _ m_j _ hst => by cases hst.1; exact hJ1 () m' ⟨rfl, hst.2.1, hst.2.2⟩)
+                    (fun _ _ _ hst => by cases hst.1; exact hJ1 () m' ⟨rfl, hst.2.1, hst.2.2⟩)
                     (fun J2 hJ2 => by
                       have ⟨hl0_lt, hl1_lt⟩ := hwf k hk
                       have ⟨hmv1, hnc1, _, _⟩ := pass1_succ_true_and g msB root hk hmk_g hd
@@ -1375,9 +1040,11 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                         pass1_and_mv_fin hk hmk_g hd hmv_lt (by omega) hl0_lt hl1_lt
                       c0_hstraight; refine wp_jnz_false (by decide) ?_; c0_hstraight
                       refine wp_maxUpdate _ _ _ ?_; refine wp_maxUpdate _ _ _ ?_; c0_hstraight
-                      refine wp_oomJoin workBase avail hdr R _
-                        (fun hdr' m'' hm'' =>
-                          (hpost false hdr' m'').2 rfl (by framecalc using hm''))
+                      refine wp_oomJoinP (¬ bvDimacsFits g marks root tailBs.length) h hdr
+                        (bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+                          bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) _
+                        (fun hnf hdr' hhdr' m'' hm'' =>
+                          (hpost false hdr' m'').2 rfl hnf hhdr' (by framecalc using hm''))
                         fun _ hJoom2 => by
                           c0_hstraight; refine wp_jnz_false hmv_not ?_; c0_hstraight
                           by_cases hnc_oom : 268435453 ≤ pass1Nc g msB k
@@ -1385,8 +1052,10 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                               rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                                 Nat.mod_eq_of_lt (by omega),
                                 show (268435456#64 - 3#64).toNat = 268435453 from rfl]; omega)) ?_
-                            exact hJoom2 m' (sep_mono (fun _ => bvCoiMem_to_hdrRegion
-                              hfit haig_ge hmptr hm_ge' haig_end') hm)
+                            exact hJoom2 m' (fun ⟨hnc_all, _⟩ => by
+                              have := hnc_all (k + 1) hk
+                              change pass1Nc g msB (k + 1) < 2 ^ 28 at this
+                              omega) (by framecalc using hm)
                           · refine wp_jnz_false (decide_eq_false (by
                               rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                                 Nat.mod_eq_of_lt (by omega),
@@ -1410,7 +1079,8 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                 change J1 (BitVec.ofNat 32 (pass1Mv g msB root k),
                   BitVec.ofNat 32 (pass1Nc g msB k),
                   BitVec.ofNat 64 (pass1BodyBytes g msB root k), ()) m'
-                rw [← hmv, ← hnc, ← hbb]; exact hJ1 () m' ⟨rfl, hmv ▸ hmv_lt, hnc ▸ hnc_lt⟩)
+                rw [← hmv, ← hnc, ← hbb]
+                exact hJ1 () m' ⟨rfl, hmv ▸ hmv_lt, hnc ▸ hnc_lt⟩)
         · have hk_eq : k = g.nodes.size := by omega
           subst hk_eq
           c0_call hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
@@ -1418,27 +1088,29 @@ public theorem bv_dimacs_write_wp (Γ : Env)
           have ⟨_, _, hdbs_len, hdbs_eq⟩ := pass1_end_eq g msB root hrt0
           have ⟨hmv_to, hnc_to, hdbs_lt64, htotal_eq⟩ :=
             postPass1_hdr_eqs g msB root hnc_lt hmv_lt (hlen ▸ hbd) hrt0
-          let cnf := tseitin g msB { toBitVec := root }
-          let dbs := encodeDimacs cnf
+          let cnf := tseitin g msB { toBitVec := root }; let dbs := encodeDimacs cnf
           let hdrBytes := dimacsHeaderPrefix ++ natToBytes (cnfMaxVar cnf) ++
             [asciiSpace] ++ natToBytes cnf.clauses.size ++ [asciiNewline]
           let tailBytes := encodeDimacsClause
             (CNF.Clause.ofLiterals [litToDimacs { toBitVec := root }])
           rw [htotal_eq]
-          refine wp_oomJoin workBase avail hdr R _
-            (fun hdr' m'' hm'' => (hpost false hdr' m'').2 rfl (by framecalc using hm''))
+          refine wp_oomJoinP (¬ bvDimacsFits g marks root tailBs.length) h hdr
+            (bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+              bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) _
+            (fun hnf hdr' hhdr' m'' hm'' =>
+              (hpost false hdr' m'').2 rfl hnf hhdr' (by framecalc using hm''))
             fun _ hJoom2 => by
               c0_hstraight
               by_cases htb : 4294967295 < dbs.length
               · refine wp_jnz_true (decide_eq_true (by
                   rw [show (4294967295 : BitVec 64).toNat = 4294967295 from rfl,
                     BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64]; omega)) ?_
-                exact hJoom2 m' (sep_mono (fun _ => bvCoiMem_to_hdrRegion
-                  hfit haig_ge hmptr hm_ge' haig_end') hm)
+                exact hJoom2 m' (fun ⟨_, hlen_le⟩ => by change dbs.length ≤ _ at hlen_le; omega)
+                  (by framecalc using hm)
               · refine wp_jnz_false (decide_eq_false (by
                   rw [show (4294967295 : BitVec 64).toNat = 4294967295 from rfl,
                     BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64]; omega)) ?_
-                have hwe_nat : hdr.work_end.toNat = workBase.toNat + avail := by
+                have hwe_nat : hdr.work_end.toNat = dataBase.toNat + dataAvail := by
                   rw [hwe, bv64_add_ofNat_toNat (by omega)]
                 have hfl_nat : (hdr.marks_ptr + hdr.aig_len.setWidth 64).toNat =
                     marksPtr.toNat + marks.length := by
@@ -1447,32 +1119,53 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                 c0_hstraight
                 refine wp_jnz_false (decide_eq_false (by rw [hwe_nat, hfl_nat]; omega)) ?_
                 have hsub_nat : (hdr.work_end - (hdr.marks_ptr + hdr.aig_len.setWidth 64)).toNat =
-                    workBase.toNat + avail - (marksPtr.toNat + marks.length) := by
+                    dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length) := by
                   rw [bv64_sub_toNat (by rw [hwe_nat, hfl_nat]; omega), hwe_nat, hfl_nat]
                 c0_hstraight
                 by_cases hroom :
-                    workBase.toNat + avail - (marksPtr.toNat + marks.length) < dbs.length
+                    dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length) < dbs.length
                 · refine wp_jnz_true (decide_eq_true (by
                     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64, hsub_nat]; omega)) ?_
-                  exact hJoom2 m' (sep_mono (fun _ => bvCoiMem_to_hdrRegion
-                    hfit haig_ge hmptr hm_ge' haig_end') hm)
+                  exact hJoom2 m' (fun ⟨_, hlen_le⟩ => by
+                    change dbs.length ≤ _ at hlen_le; omega) (by framecalc using hm)
                 · refine wp_jnz_false (decide_eq_false (by
                     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64, hsub_nat]; omega)) ?_
                   let dimacsStart : BitVec 64 := hdr.work_end - BitVec.ofNat 64 dbs.length
-                  have hds_nat : dimacsStart.toNat = workBase.toNat + avail - dbs.length := by
+                  have hds_nat : dimacsStart.toNat = dataBase.toNat + dataAvail - dbs.length := by
                     dsimp only [dimacsStart, dbs, cnf] at hroom ⊢
                     rw [bv64_sub_toNat (by rw [hwe_nat, BitVec.toNat_ofNat,
                       Nat.mod_eq_of_lt hdbs_lt64]; omega), hwe_nat, BitVec.toNat_ofNat,
                       Nat.mod_eq_of_lt hdbs_lt64]
                   have hds_ge_m : marksPtr.toNat + marks.length ≤ dimacsStart.toNat := by omega
-                  have hds_end : dimacsStart.toNat + dbs.length = workBase.toNat + avail := by omega
-                  have hm_reg := bvCoiTail_to_prefixRegion hfit hds_ge_m hds_end hm; clear hm
+                  have hds_end : dimacsStart.toNat + dbs.length = dataBase.toNat + dataAvail := by
+                    omega
+                  have hme_nat : (marksPtr + BitVec.ofNat 64 marks.length).toNat =
+                      marksPtr.toNat + marks.length := bv64_add_ofNat_toNat (by omega)
+                  have hds_eq_me : (marksPtr + BitVec.ofNat 64 marks.length) +
+                      BitVec.ofNat 64 (dimacsStart.toNat -
+                        (marksPtr + BitVec.ofNat 64 marks.length).toNat) = dimacsStart := by
+                    apply BitVec.eq_of_toNat_eq
+                    rw [bv64_add_ofNat_toNat (by rw [hme_nat]; omega), hme_nat]; omega
+                  have hm_split : (region dimacsStart dbs.length ⋆
+                      bytes (marksPtr + BitVec.ofNat 64 marks.length)
+                        (tailBs.take (dimacsStart.toNat - (marksPtr.toNat + marks.length))) ⋆
+                      bvHdrMem h hdr ⋆ bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆
+                      bytes marksPtr marks ⋆ R) m' := by
+                    have hm_ts := bytes_tail_split_region
+                      (marksEnd := marksPtr + BitVec.ofNat 64 marks.length)
+                      (dimacsStart := dimacsStart) (dbsLen := dbs.length) (m := m')
+                      (by rw [hme_nat]; exact hds_ge_m)
+                      (by rw [hme_nat, htail_len]; omega)
+                      (by omega) hds_eq_me (by framecalc using hm)
+                    rw [hme_nat] at hm_ts
+                    framecalc using hm_ts
+                  clear hm
                   let restLen := (pass1Bytes g msB g.nodes.size ++ tailBytes).length
                   have hdbs_split : dbs.length = hdrBytes.length + restLen := by
                     dsimp only [dbs, hdrBytes, tailBytes, restLen]
                     rw [hdbs_eq, List.append_assoc, List.length_append]
                   have hds_hdr_lt : dimacsStart.toNat + hdrBytes.length < 2 ^ 64 := by omega
-                  rw [hdbs_split, region_split (by omega)] at hm_reg; c0_hstraight
+                  rw [hdbs_split, region_split (by omega)] at hm_split; c0_hstraight
                   c0_call hWriteHdr; unfold bvWriteDimacsHdrSpec; dsimp only
                   have hhdr_bs : dimacsHeaderPrefix ++
                       natToBytes (BitVec.ofNat 32 (pass1Mv g msB root g.nodes.size)).toNat ++
@@ -1480,16 +1173,164 @@ public theorem bv_dimacs_write_wp (Γ : Env)
                       natToBytes (BitVec.ofNat 32 (pass1Nc g msB g.nodes.size)).toNat ++
                       [asciiNewline] = hdrBytes := by rw [hmv_to, hnc_to]
                   rw [hhdr_bs]
-                  refine ⟨_, hds_hdr_lt, by framecalc using hm_reg, fun m1 hm1 => ?_⟩
+                  refine ⟨_, hds_hdr_lt, by framecalc using hm_split, fun m1 hm1 => ?_⟩
                   c0_hstraight
                   have hvalid : ValidDimacsCnf cnf := by
                     apply validDimacs_tseitin_of_counts msB
                     · rw [← hmv_to]; unfold dimacsBound; omega
                     · rw [← hnc_to]; unfold dimacsBound; omega
-                  exact wp_pass2 hWriteLit hWriteEnd workBase aigPtr marksPtr dimacsStart avail hdr
-                    g aigUsed marks root hdrBytes R m1 hfit haig_ge hmptr haig_end' hwf hnum hlen
-                    hbd_lt haig_w haig_l hms_l hrt0 rfl hvalid htb hds_ge_m hds_end hds_nat
-                    (by dsimp only [pass2Frame]; framecalc using hm1)
-                    fun hdr' m' => (hpost true hdr' m').1 rfl)
+                  exact wp_pass2 hWriteLit hWriteEnd h aigPtr marksPtr dimacsStart
+                    (dataBase.toNat + dataAvail) hdr g aigUsed marks root hdrBytes
+                    (bytes dataBase preBs)
+                    (bytes (marksPtr + BitVec.ofNat 64 marks.length)
+                      (tailBs.take (dimacsStart.toNat - (marksPtr.toNat + marks.length))))
+                    R m1 hwf hnum hlen hbd_lt haig_w haig_l hms_l hrt0 rfl hvalid htb hds_end
+                    hfit (by dsimp only [pass2Frame]; framecalc using hm1)
+                    fun hdr' m' ⟨hv', hds', hdl', hhdr', hm'⟩ =>
+                      (hpost true hdr' m').1 rfl
+                        ⟨hall_lt, by
+                          change dbs.length ≤ min 4294967295 tailBs.length
+                          rw [← htail_len] at hroom
+                          exact Nat.le_min.mpr ⟨Nat.le_of_not_lt htb, Nat.le_of_not_lt hroom⟩⟩
+                        ⟨hv', by rw [hds']; exact hds_end, hdl',
+                         by rw [hds']; exact hds_ge_m,
+                         by rw [hds']; omega, hhdr',
+                         by rw [hds']; framecalc using hm'⟩)
+
+/-- Prove header-move-polymorphic `bv_dimacs_write_at_wp`. -/
+public theorem bv_dimacs_write_at_wp (Γ : Env)
+    (hDecLen : Γ.Has "bv_dec_len" bvDecLenSpec)
+    (hLitBytes : Γ.Has "bv_lit_bytes" bvLitBytesSpec)
+    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
+    (hWriteHdr : Γ.Has "bv_write_dimacs_hdr" bvWriteDimacsHdrSpec)
+    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec) :
+    ∀ xs m Q X, bvDimacsWriteAtSpec xs m Q X →
+      Func.wp Γ Src.Tseitin.bv_dimacs_write_body xs m Q X := by
+  rintro ⟨h, root, u⟩ m Q X ⟨dataBase, aigPtr, marksPtr, dataAvail, hdr, g, aigUsed, marks, R,
+    hfit, hrt0_req, hwe, hap, hmp, haig_ge, hmptr, haig_end, hwf, hnum, hlen, hbd,
+    haig_w, haig_l, hms_l, hroot_lt, hmptr_ne, hm, hpost⟩
+  have haig_end' : aigPtr.toNat + 8 * aigUsed.length ≤ dataBase.toNat + dataAvail := by omega
+  have hmptr_nat : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
+    rw [hmptr]; exact bv64_add_ofNat_toNat (by omega)
+  have hm_ge' : marksPtr.toNat + marks.length ≤ dataBase.toNat + dataAvail := by omega
+  by_cases hrt0 : root = 0#32
+  · obtain ⟨wb, rfl, rfl, hwb_fit, hwb_hdr⟩ := hrt0_req hrt0
+    subst hrt0
+    unfold Func.wp Src.Tseitin.bv_dimacs_write_body; c0_hstraight
+    have h128_nat : (h + 128#64).toNat = h.toNat + 128 := bv64_add_ofNat_toNat (by omega)
+    have hwe_wb : hdr.work_end = h + BitVec.ofNat 64 (dataAvail + 128) := by
+      rw [hwe]; apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), h128_nat,
+        Nat.mod_eq_of_lt (by omega), BitVec.toNat_add, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    refine wp_jnz_true rfl ?_
+    have hm_hdr : (bvHdrMem h hdr ⋆ region (h + 128#64) ((dataAvail + 128) - 128) ⋆ R) m := by
+      rw [Nat.add_sub_cancel]
+      exact sep_mono (fun _ => bvCoiMemDataAt_to_hdrRegion hfit haig_ge hmptr hm_ge' haig_end') hm
+    exact wp_root0Body hWriteHdr hWriteEnd h (dataAvail + 128) hdr g (marksToBool marks) R m
+      hwb_fit (by omega) hwb_hdr hwe_wb hm_hdr fun ret hdr' m' =>
+        ⟨fun hok hq => by
+           cases hok; have hm'' := hq.2.2.2.2
+           exact (hpost true hdr' m').1 rfl
+             ⟨hq.1, by omega, hq.2.2.1, by omega, by framecalc using hm''⟩,
+         fun hf hm' => by
+           cases hf; exact (hpost false hdr' m').2 rfl (by framecalc using hm')⟩
+  · unfold bvCoiMemDataAt at hm
+    have hm_pre : (region dataBase (aigPtr.toNat - dataBase.toNat) ⋆
+        (bvHdrMem h hdr ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+          region (marksPtr + BitVec.ofNat 64 marks.length)
+            (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length)) ⋆ R)) m := by
+      framecalc using hm
+    obtain ⟨preBs, hpre_len, hm1⟩ := region_sep_elim hm_pre
+    have hm1_tail : (region (marksPtr + BitVec.ofNat 64 marks.length)
+          (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length)) ⋆
+        (bvHdrMem h hdr ⋆ bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆
+          bytes marksPtr marks ⋆ R)) m := by
+      framecalc using hm1
+    obtain ⟨tailBs, htail_len, hm2⟩ := region_sep_elim hm1_tail
+    let dbs := encodeDimacs (Ref.Tseitin.tseitin g (marksToBool marks) (UInt32.ofBitVec root))
+    exact bv_dimacs_write_bytes_at_wp Γ hDecLen hLitBytes hWriteLit hWriteHdr hWriteEnd
+      h dataBase aigPtr marksPtr dataAvail hdr g aigUsed marks preBs tailBs root R m Q X
+      hrt0 hfit hwe hap hmp haig_ge hmptr haig_end hwf hnum hlen hbd haig_w haig_l hms_l
+      hroot_lt hmptr_ne hpre_len htail_len (by framecalc using hm2) fun ret hdr' m' =>
+        ⟨fun hok _ ⟨hv, hds, hdl, hds_ge_m, hds_ge_d, _, hm'⟩ => by
+          cases hok
+          have hm'_reg : (bvHdrMem h hdr' ⋆ region dataBase (aigPtr.toNat - dataBase.toNat) ⋆
+              array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+              region (marksPtr + BitVec.ofNat 64 marks.length)
+                (hdr'.dimacs_start.toNat - (marksPtr.toNat + marks.length)) ⋆
+              bytes hdr'.dimacs_start dbs ⋆ R) m' := by
+            have h1 : (bytes dataBase preBs ⋆ (bvHdrMem h hdr' ⋆ array64 aigPtr aigUsed ⋆
+                bytes marksPtr marks ⋆
+                bytes (marksPtr + BitVec.ofNat 64 marks.length)
+                  (tailBs.take (hdr'.dimacs_start.toNat - (marksPtr.toNat + marks.length))) ⋆
+                bytes hdr'.dimacs_start dbs ⋆ R)) m' := by framecalc using hm'
+            have h2 := sep_mono (fun _ h => hpre_len ▸ bytes_to_region h) h1
+            have h3 : (bytes (marksPtr + BitVec.ofNat 64 marks.length)
+                  (tailBs.take (hdr'.dimacs_start.toNat - (marksPtr.toNat + marks.length))) ⋆
+                (bvHdrMem h hdr' ⋆ region dataBase (aigPtr.toNat - dataBase.toNat) ⋆
+                  array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
+                  bytes hdr'.dimacs_start dbs ⋆ R)) m' := by framecalc using h2
+            have htlen : (tailBs.take (hdr'.dimacs_start.toNat -
+                (marksPtr.toNat + marks.length))).length =
+                hdr'.dimacs_start.toNat - (marksPtr.toNat + marks.length) :=
+              List.length_take_of_le (by rw [htail_len]; omega)
+            have h4 := sep_mono (fun _ h => htlen ▸ bytes_to_region h) h3
+            framecalc using h4
+          exact (hpost true hdr' m').1 rfl ⟨hv, hds, hdl, hds_ge_d,
+            bvCoiMemDataAt_to_dimacsSep hfit haig_ge hmptr haig_end' hds_ge_m hds
+              (by framecalc using hm'_reg)⟩,
+         fun hf _ _ hm' => by
+          cases hf
+          have hm'_reg : (bvCoiMemDataAt h dataBase aigPtr marksPtr dataAvail hdr' aigUsed marks ⋆
+              R) m' := by
+            have h1 : (bytes dataBase preBs ⋆ (bvHdrMem h hdr' ⋆ array64 aigPtr aigUsed ⋆
+                bytes marksPtr marks ⋆
+                bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R)) m' := by
+              framecalc using hm'
+            have h2 := sep_mono (fun _ h => hpre_len ▸ bytes_to_region h) h1
+            have h3 : (bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆
+                (bvHdrMem h hdr' ⋆ region dataBase (aigPtr.toNat - dataBase.toNat) ⋆
+                  array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆ R)) m' := by
+              framecalc using h2
+            have h4 := sep_mono (fun _ h => htail_len ▸ bytes_to_region h) h3
+            unfold bvCoiMemDataAt; framecalc using h4
+          exact (hpost false hdr' m').2 rfl
+            (sep_mono (fun _ => bvCoiMemDataAt_to_hdrRegion hfit haig_ge hmptr hm_ge' haig_end')
+              hm'_reg)⟩
+
+/-- Prove `bv_dimacs_write_wp`. -/
+public theorem bv_dimacs_write_wp (Γ : Env)
+    (hDecLen : Γ.Has "bv_dec_len" bvDecLenSpec) (hLitBytes : Γ.Has "bv_lit_bytes" bvLitBytesSpec)
+    (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
+    (hWriteHdr : Γ.Has "bv_write_dimacs_hdr" bvWriteDimacsHdrSpec)
+    (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec) :
+    ∀ xs m Q X, bvDimacsWriteSpec xs m Q X →
+      Func.wp Γ Src.Tseitin.bv_dimacs_write_body xs m Q X := by
+  rintro ⟨h, root, u⟩ m Q X ⟨wb, ap, mp, av, hdr, g, au, ms, R, heq, hfit, hwb, hwe, hap, hmp,
+    haig_ge, hmptr, haig_end, hwf, hnum, hlen, hbd, haig_w, haig_l, hms_l, hrt_lt, hmp_ne, hm,
+    hpost⟩
+  have hav : 128 ≤ av := by omega
+  have h128 : (wb + 128#64).toNat = wb.toNat + 128 := bv64_add_ofNat_toNat (by omega)
+  have hwe' : hdr.work_end = (wb + 128#64) + BitVec.ofNat 64 (av - 128) := by
+    rw [hwe]; apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : 128 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : av < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : av - 128 < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : wb.toNat + 128 < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : wb.toNat + av < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : wb.toNat + 128 + (av - 128) < 2 ^ 64)]; omega
+  have hm' : (bvCoiMemDataAt h (wb + 128#64) ap mp (av - 128) hdr au ms ⋆ R) m := by
+    subst h; unfold bvCoiMem at hm; unfold bvCoiMemDataAt
+    rw [h128, show (wb + 128#64 : BitVec 64) = wb + 128 from rfl, Nat.add_assoc,
+      Nat.add_sub_cancel' hav]
+    exact hm
+  refine bv_dimacs_write_at_wp Γ hDecLen hLitBytes hWriteLit hWriteHdr hWriteEnd ⟨h, root, u⟩ m Q X
+    ⟨wb + 128#64, ap, mp, av - 128, hdr, g, au, ms, R, by omega,
+     fun _ => ⟨wb, rfl, heq, by omega, hwb⟩, hwe', hap, hmp, by omega, hmptr, by omega, hwf, hnum,
+     hlen, hbd, haig_w, haig_l, hms_l, hrt_lt, hmp_ne, hm', fun ret hdr' m' =>
+       ⟨fun hok ⟨hv, hds, hdl, h128_le, hm1⟩ => (hpost ret hdr' m').1 hok
+         ⟨hv, by omega, hdl, by omega, by subst h; framecalc using hm1⟩,
+        fun hf hm1 => (hpost ret hdr' m').2 hf (by subst h; framecalc using hm1)⟩⟩
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Tseitin

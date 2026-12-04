@@ -82,14 +82,14 @@ end LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 namespace LeanQbe.T.Examples.Bitblast.Spec
 
-public theorem BVWorkspaceOk.of_opsFrame {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
+public theorem BVWorkspaceOk.of_opsFrame {pin : Bool} {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
     {htSlots htSlots' litsPool litsPool' : List (BitVec 32)}
-    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
     (hfr : hdr.OpsFrame hdr')
     (haig' : aigWords'.length = cfg.aig_cap) (hht' : htSlots'.length = cfg.ht_slots)
     (hlits' : litsPool'.length = cfg.lits_cap) :
-    BVWorkspaceOk cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
+    BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
   hok.of_modifies hfr haig' hht' hlits'
 
 end LeanQbe.T.Examples.Bitblast.Spec

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AtSpecs
 
 /-!
 # Spec for `bv_eval_program` (`Spec.Driver.bv_eval_program`)
@@ -59,6 +60,23 @@ public section
 
 theorem bvEvalProgramSpec_xfree : bvEvalProgramSpec.XFree :=
   fun _ _ _ _ _ h => h
+
+theorem bvEvalProgramSpec_le_genTrue : bvEvalProgramSpec.Le (bvEvalProgramSpecGen true) := by
+  rintro ⟨h, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hoom, hinv, hm, hQ⟩
+  subst hh
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hoom, hinv, hm, hQ⟩
+
+theorem bvEvalProgramSpecGenTrue_le_spec : (bvEvalProgramSpecGen true).Le bvEvalProgramSpec := by
+  rintro ⟨h, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hoom, hinv, hm, hQ⟩
+  have hh' : h = cfg.work_base := hh
+  subst hh'
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hoom, hinv, hm, hQ⟩
 
 end
 

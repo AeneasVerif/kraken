@@ -185,6 +185,15 @@ public import LeanQbe.T.Examples.Bitblast.Build.BaCommon
 public import LeanQbe.T.Examples.Bitblast.Build.CertElab
 public import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
+public import LeanQbe.T.Examples.Bitblast.DetReloc.BoundaryReloc
+public import LeanQbe.T.Examples.Bitblast.DetReloc.Cfg
+public import LeanQbe.T.Examples.Bitblast.DetReloc.Check
+public import LeanQbe.T.Examples.Bitblast.DetReloc.CoreEnv
+public import LeanQbe.T.Examples.Bitblast.DetReloc.Exec
+public import LeanQbe.T.Examples.Bitblast.DetReloc.HdrReloc
+public import LeanQbe.T.Examples.Bitblast.DetReloc.PhaseReloc
+public import LeanQbe.T.Examples.Bitblast.DetReloc.Placement
+public import LeanQbe.T.Examples.Bitblast.DetReloc.PreOverlay
 public import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 public import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 public import LeanQbe.T.Examples.Bitblast.NvCdcl.FullNvCdcl
@@ -238,6 +247,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_ops_div_cpop
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_ops_shift_mul
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_program
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
@@ -302,6 +312,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
 public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_coi_mark
 public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dec_len
 public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write_clauses
 public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_lit_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_write_clause_end
 public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_write_dec
@@ -348,6 +359,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_solve_bytes
 public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
 public import LeanQbe.T.Examples.Bitblast.Spec.HdrRecord
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AigTemplates
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AtSpecs
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.DriverTemplates
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsCoreTemplates

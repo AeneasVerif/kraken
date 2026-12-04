@@ -38,17 +38,16 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
-/-- WP soundness proof for `bv_eval_program` against `bvEvalProgramSpec`. -/
-public theorem bv_eval_program_wp (Γ : Env)
-    (hNode : Γ.Has "bv_eval_node" bvEvalNodeSpec) :
-    bvEvalProgramSpec.Le (Func.wp Γ bv_eval_program_body) := by
+/-- Header-move-polymorphic WP soundness proof for `bv_eval_program`. -/
+public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
+    (hNode : Γ.Has "bv_eval_node" (bvEvalNodeSpecGen pin)) :
+    (bvEvalProgramSpecGen pin).Le (Func.wp Γ bv_eval_program_body) := by
   rintro ⟨h, ⟨⟩⟩ m Q X
     ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, atomBases, sliceOffs,
       aigWords, htSlots, litsPool, R, hh_eq, hoom0, hinv0, hm0, hQ⟩
-  subst hh_eq
   have hok0 := hinv0.ws_ok
   have hm0_hdr := hm0
-  rw [bvBlastMem_hdr_left] at hm0_hdr
+  rw [bvBlastMemAt_hdr_left] at hm0_hdr
   c0_hstraight
   clear hm0_hdr
   let State := Nat × BVHdrState × Aig × List (BitVec 32) × List (BitVec 64) ×
@@ -70,7 +69,7 @@ public theorem bv_eval_program_wp (Γ : Env)
       hdr'.n_cwords = hdr.n_cwords ∧
       hdr'.root_node = hdr.root_node ∧
       g ≤ g' ∧
-      BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr' g'
+      BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr' g'
         atomBases so' aw' hts' lp' i ∧
       ((∀ k < cfg.n_nodes,
           u32At progBytes (nodesOff cfg.n_vars hdr.n_cwords.toNat + 5 * k) = opBConst) →
@@ -79,7 +78,7 @@ public theorem bv_eval_program_wp (Γ : Env)
           (so'.getD k 0#32).toNat =
             u32At progBytes (nodesOff cfg.n_vars hdr.n_cwords.toNat + 5 * k + 2) % 2) ∧
       (bytes progPtr progBytes ⋆
-        bvBlastMem cfg hdr' atomBases so' aw' hts' lp' ⋆ R) ml)
+        bvBlastMemAt h cfg hdr' atomBases so' aw' hts' lp' ⋆ R) ml)
     ?_ ?_
   · intro J hJ
     c0_hstraight
@@ -90,7 +89,7 @@ public theorem bv_eval_program_wp (Γ : Env)
       ⟨hi_le, hoom1, hpp1, hnc1, hrt1, hext1, hinv1, hconst1, hml1⟩ ih
     have hi32 : i < 2 ^ 32 := Nat.lt_of_le_of_lt hi_le hok0.nn_lt
     have hml1_hdr := hml1
-    rw [bvBlastMem_hdr_left] at hml1_hdr
+    rw [bvBlastMemAt_hdr_left] at hml1_hdr
     c0_hstraight
     clear hml1_hdr
     c0_hsplit
@@ -100,7 +99,7 @@ public theorem bv_eval_program_wp (Γ : Env)
         rw [Nat.mod_eq_of_lt hi32, Nat.mod_eq_of_lt hok0.nn_lt] at hc'
         exact hc'
       clear hc
-      have hwb1 : cfg.work_base = cfg.work_base := rfl
+      have hwb1 : (if pin then h = cfg.work_base else True) := hh_eq
       have hni32 : (BitVec.ofNat 32 i).toNat < cfg.n_nodes := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi32]; exact hi_lt
       c0_call hNode
@@ -144,7 +143,9 @@ public theorem bv_eval_program_wp (Γ : Env)
             · rw [list_getD_set_ne (Ne.symm hki)]
               exact hprev1 k (by omega)
         · have hret_false : ret = false := by
-            cases ret <;> simp_all
+            cases ret with
+            | true => exact absurd hc (by decide)
+            | false => rfl
           exact hQ false hdr2 g2 so2 aw2 hts2 lp2 m2 hok2 haig2 (Aig.extends_trans hext1 hext2)
             (hrt2.trans hrt1) (fun hf => absurd hf Bool.false_ne_true)
             (fun hall =>
@@ -164,5 +165,20 @@ public theorem bv_eval_program_wp (Γ : Env)
       c0_hstraight
       exact hQ true hdr1 g1 so1 aw1 hts1 lp1 ml hinv1.ws_ok hinv1.aig_inv hext1 hrt1
         (fun _ => ⟨hoom1, hinv1⟩) (fun hall => ⟨rfl, hconst1 hall⟩) hml1
+
+/-- Unpinned WP soundness proof for `bv_eval_program` against `bvEvalProgramAtSpec`. -/
+public theorem bv_eval_program_at_wp (Γ : Env)
+    (hNode : Γ.Has "bv_eval_node" bvEvalNodeAtSpec) :
+    bvEvalProgramAtSpec.Le (Func.wp Γ bv_eval_program_body) :=
+  bv_eval_program_gen_wp false Γ hNode
+
+/-- WP soundness proof for `bv_eval_program` against `bvEvalProgramSpec`. -/
+public theorem bv_eval_program_wp (Γ : Env)
+    (hNode : Γ.Has "bv_eval_node" bvEvalNodeSpec) :
+    bvEvalProgramSpec.Le (Func.wp Γ bv_eval_program_body) :=
+  fun xs m Q X h =>
+    bv_eval_program_gen_wp true Γ
+      (fun xs' m' Q' X' h' => hNode xs' m' Q' X' (bvEvalNodeSpecGenTrue_le_spec xs' m' Q' X' h'))
+      xs m Q X (bvEvalProgramSpec_le_genTrue xs m Q X h)
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Driver

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AtSpecs
 
 /-!
 # Spec for `bv_dimacs_write` (`Spec.Tseitin.bv_dimacs_write`)

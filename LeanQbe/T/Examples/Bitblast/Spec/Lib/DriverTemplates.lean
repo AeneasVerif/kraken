@@ -25,6 +25,45 @@ open LeanQbe.T.Examples.Bitblast.Spec
 
 public section
 
+/-- Header-move-polymorphic spec template for `bv_eval_ops_{core,shift_mul,div_cpop}` (`pin = true`
+pins `h = cfg.work_base`, `pin = false` accepts arbitrary moved header `h`). -/
+@[expose] def bvEvalSubSpecGen (pin : Bool) : Spec [i64, i32] [.bool] :=
+  fun ⟨h, nodeIdx, ⟨⟩⟩ m Q _X =>
+    ∃ (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
+      (vars : BinTree VarEntry) (cwords : BinTree Nat) (nodes : BinTree ProgNode)
+      (prog : BVLogicalExpr) (hdr : BVHdrState) (g : Aig)
+      (atomBases sliceOffs : List (BitVec 32)) (aigWords : List (BitVec 64))
+      (htSlots litsPool : List (BitVec 32)) (R : Mem 64 → Prop),
+      (if pin then h = cfg.work_base else True) ∧
+      nodeIdx.toNat < cfg.n_nodes ∧
+      hdr.oom = 0#32 ∧
+      BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
+        atomBases sliceOffs aigWords htSlots litsPool nodeIdx.toNat ∧
+      (bytes progPtr progBytes ⋆
+        bvBlastMemAt h cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m ∧
+      ∀ (ret : Bool) (hdr' : BVHdrState) (g' : Aig) (sliceOffs' : List (BitVec 32))
+        (aigWords' : List (BitVec 64)) (htSlots' litsPool' : List (BitVec 32)) (m' : Mem 64),
+        BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs' aigWords' htSlots' litsPool' →
+        AigInv hdr' g' aigWords' htSlots' →
+        g ≤ g' →
+        hdr'.prog_ptr = progPtr →
+        hdr'.n_cwords = hdr.n_cwords →
+        hdr'.root_node = hdr.root_node →
+        (ret = true →
+          hdr'.oom = 0#32 ∧
+          BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr' g'
+            atomBases sliceOffs' aigWords' htSlots' litsPool' (nodeIdx.toNat + 1)) →
+        (bytes progPtr progBytes ⋆
+          bvBlastMemAt h cfg hdr' atomBases sliceOffs' aigWords' htSlots' litsPool' ⋆ R) m' →
+        Q (ret, ⟨⟩) m'
+
+/-- Header-move-polymorphic spec for `bv_eval_ops_{core,shift_mul,div_cpop}` (`pin = false`). -/
+abbrev bvEvalSubAtSpec : Spec [i64, i32] [.bool] :=
+  bvEvalSubSpecGen false
+
+theorem bvEvalSubAtSpec_xfree : bvEvalSubAtSpec.XFree :=
+  fun _ _ _ _ _ h => h
+
 /-- Shared canonical spec for `bv_eval_ops_core`/`shift_mul`/`div_cpop`. -/
 @[expose] def bvEvalSubSpec : Spec [i64, i32] [.bool] :=
   fun ⟨h, nodeIdx, ⟨⟩⟩ m Q _X =>
@@ -58,6 +97,23 @@ public section
 
 theorem bvEvalSubSpec_xfree : bvEvalSubSpec.XFree :=
   fun _ _ _ _ _ h => h
+
+theorem bvEvalSubSpec_le_genTrue : bvEvalSubSpec.Le (bvEvalSubSpecGen true) := by
+  rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hni, hoom, hinv, hm, hQ⟩
+  subst hh
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hni, hoom, hinv, hm, hQ⟩
+
+theorem bvEvalSubSpecGenTrue_le_spec : (bvEvalSubSpecGen true).Le bvEvalSubSpec := by
+  rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hni, hoom, hinv, hm, hQ⟩
+  have hh' : h = cfg.work_base := hh
+  subst hh'
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hni, hoom, hinv, hm, hQ⟩
 
 /-- Canonical extern UNSAT spec for `kissat_solve_bytes(cnf_ptr, cnf_len, work_ptr, work_cap,
 fuel)`. -/

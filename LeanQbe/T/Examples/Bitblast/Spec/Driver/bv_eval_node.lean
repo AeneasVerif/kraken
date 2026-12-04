@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AtSpecs
 
 /-!
 # Spec for `bv_eval_node` (`Spec.Driver.bv_eval_node`)
@@ -61,6 +62,23 @@ public section
 
 theorem bvEvalNodeSpec_xfree : bvEvalNodeSpec.XFree :=
   fun _ _ _ _ _ h => h
+
+theorem bvEvalNodeSpec_le_genTrue : bvEvalNodeSpec.Le (bvEvalNodeSpecGen true) := by
+  rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hni, hoom, hinv, hm, hQ⟩
+  subst hh
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hni, hoom, hinv, hm, hQ⟩
+
+theorem bvEvalNodeSpecGenTrue_le_spec : (bvEvalNodeSpecGen true).Le bvEvalNodeSpec := by
+  rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hni, hoom, hinv, hm, hQ⟩
+  have hh' : h = cfg.work_base := hh
+  subst hh'
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hni, hoom, hinv, hm, hQ⟩
 
 end
 
