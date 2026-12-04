@@ -146,7 +146,6 @@ public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.C0StepTactics
-public import LeanQbe.T.Logic.C0Switch
 public import LeanQbe.T.Logic.Cells
 public import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.FrameCalc

@@ -122,7 +122,6 @@ KISSAT_GF_PUBLIC_SECTION: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_target.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_set_configuration.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Lib/ContractLemmas.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Lib/SubsystemCert.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/Basic.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_check_model.lean",

@@ -5,19 +5,18 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.C0Switch
+import LeanQbe.T.Logic.C0HeadStepGuard
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0Switch
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
-# Verification Suite: C0 `switch` Overhaul, `flattenElseIf`, `C0Switch`, and OPT-12 Balanced `.ult`
+# Verification Suite: C0 `switch`, `flattenElseIf`, FrameCalc V2, and OPT-12 Balanced `.ult`
 
 Verifies:
 1. Hoisted `switch` arm blocks (zero fallthrough code duplication), multi-label arms, implicit and
@@ -26,11 +25,13 @@ Verifies:
 2. Opt-in `flattenElseIf := true` (1 flat join group for `if / else if / else` chains).
 3. OPT-12 balanced `.ult` switch bisection (`K ≥ 8` dense zero-based, dense shifted, and sparse
    signed/unsigned cases) plus `balancedSwitch := false` A/B flag.
-4. `wp_join_switch` / `c0_switch_dispatch` / `c0_switch_next` WP proofs for BOTH linear fallthrough
-   switches and OPT-12 balanced `.ult` switches, with `#print axioms` strictly `<= std3`.
+4. FrameCalc V2 (`fsteps` / `fsteps_nogrp` + `wp_join_dag` / `wp_join_multi`) WP proofs for BOTH
+   linear fallthrough switches and OPT-12 balanced `.ult` switches, with `#print axioms` strictly
+   `<= std3`.
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 section
 
@@ -38,7 +39,6 @@ namespace LeanQbeTest.T.C0ProtoSwitchIfTest
 
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
-open LeanQbe.T.C0HeadStep
 open LeanQbeTest.T.Common.C0TestKit
 
 private partial def countOpUlt : LExpr → Nat
@@ -61,7 +61,7 @@ private partial def countOpEq : LExpr → Nat
     blks.foldl (fun acc (_, _, b) => acc + countOpEq b) (countOpEq k)
   | _ => 0
 
-/-! ## 1. Hoisted `switch` Arms, Fallthrough Chains, & `c0_switch_dispatch` WP -/
+/-! ## 1. Hoisted `switch` Arms, Fallthrough Chains, & FrameCalc `wp_join_dag` WP -/
 
 section FallthroughSwitch
 
@@ -100,45 +100,75 @@ theorem sw_fall_wp (Γ : Env) (x : BitVec 32) (m : Mem 64)
   refine wp_join_group (fun (acc, ()) m' => acc = swFallSpec x ∧ m' = m) ?_ ?_
   · intro _ ⟨acc, ⟨⟩⟩ m' ⟨hacc, hm'⟩
     dsimp only [Blocks.get_here]
-    c0_hsteps
-    rw [hacc, hm']
-    exact hQ
+    sym =>
+      fsteps_nogrp
+      tactic => rw [hacc, hm']; exact hQ
   · intro Jbrk hBrk
-    c0_switch_dispatch
-      ((fun () m' => x = 0#32 ∧ m' = m),
-       (fun (acc, ()) m' =>
-         ((x = 0#32 ∧ acc = 11#32) ∨ (x = 1#32 ∧ acc = 1#32)) ∧ m' = m),
-       (fun () m' => (x = 2#32 ∨ x = 3#32) ∧ m' = m),
-       (fun () m' =>
-         x ≠ 0#32 ∧ x ≠ 1#32 ∧ x ≠ 2#32 ∧ x ≠ 3#32 ∧ m' = m), ())
-    · -- Arm 0: case 0 falls through to arm 1
-      rcases hsp with ⟨hx, rfl⟩
-      c0_hsteps_nogrp
-      c0_switch_next
-      exact ⟨Or.inl ⟨hx, by decide⟩, rfl⟩
-    · -- Arm 1: case 1 (or fallthrough from case 0) breaks
-      rcases xs with ⟨acc, ⟨⟩⟩
-      rcases hsp with ⟨hcase, rfl⟩
-      c0_hsteps_nogrp
-      apply hBrk
-      rcases hcase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact ⟨by decide, rfl⟩
-    · -- Arm 2: case 2 / case 3
-      rcases hsp with ⟨hx, rfl⟩
-      c0_hsteps_nogrp
-      apply hBrk
-      rcases hx with rfl | rfl <;> exact ⟨by decide, rfl⟩
-    · -- Arm 3: default
-      rcases hsp with ⟨h0, h1, h2, h3, rfl⟩
-      c0_hsteps_nogrp
-      apply hBrk
-      refine ⟨?_, rfl⟩
-      simp only [swFallSpec, Bool.or_eq_true, beq_iff_eq, h0, h1, h2, h3, or_self, ite_false]
-      decide
-    · exact ⟨by assumption, rfl⟩
-    · exact ⟨Or.inr ⟨by assumption, rfl⟩, rfl⟩
-    · exact ⟨Or.inl (by assumption), rfl⟩
-    · exact ⟨Or.inr (by assumption), rfl⟩
-    · exact ⟨by assumption, by assumption, by assumption, by assumption, rfl⟩
+    let P0 : Cont [] := fun () m' => x = 0#32 ∧ m' = m
+    let P1 : Cont [i32] := fun (acc, ()) m' =>
+      ((x = 0#32 ∧ acc = 11#32) ∨ (x = 1#32 ∧ acc = 1#32)) ∧ m' = m
+    let P2 : Cont [] := fun () m' => (x = 2#32 ∨ x = 3#32) ∧ m' = m
+    let P3 : Cont [] := fun () m' =>
+      x ≠ 0#32 ∧ x ≠ 1#32 ∧ x ≠ 2#32 ∧ x ≠ 3#32 ∧ m' = m
+    let rank : ∀ {ts}, Member ts [[], [i32], [], []] → Nat := fun {ts} i =>
+      match ts, i with
+      | _, .here => 3
+      | _, .there .here => 2
+      | _, .there (.there .here) => 1
+      | _, .there (.there (.there .here)) => 0
+      | _, .there (.there (.there (.there j))) => nomatch j
+    refine wp_join_dag (P0, P1, P2, P3, ()) rank ?_ ?_
+    · rintro ⟨J0, J1, J2, J3, ⟨⟩⟩ _ts i hrec xs ml hs
+      cases i with
+      | here =>
+        dsimp only [Blocks.get_here, Tup.get, P0] at hs ⊢
+        rcases hs with ⟨hx, rfl⟩
+        have hJ1 : ∀ xs' ml', P1 xs' ml' → J1 xs' ml' := hrec (.there .here) (by decide)
+        sym =>
+          fsteps_nogrp
+          tactic => exact ⟨Or.inl ⟨hx, by decide⟩, rfl⟩
+      | there i =>
+        cases i with
+        | here =>
+          rcases xs with ⟨acc, ⟨⟩⟩
+          dsimp only [Blocks.get_there, Blocks.get_here, Tup.get, P1] at hs ⊢
+          rcases hs with ⟨hcase, rfl⟩
+          sym =>
+            fsteps_nogrp
+            tactic => rcases hcase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact ⟨by decide, rfl⟩
+        | there i =>
+          cases i with
+          | here =>
+            dsimp only [Blocks.get_there, Blocks.get_here, Tup.get, P2] at hs ⊢
+            rcases hs with ⟨hx, rfl⟩
+            sym =>
+              fsteps_nogrp
+              tactic => rcases hx with rfl | rfl <;> exact ⟨by decide, rfl⟩
+          | there i =>
+            cases i with
+            | here =>
+              dsimp only [Blocks.get_there, Blocks.get_here, Tup.get, P3] at hs ⊢
+              rcases hs with ⟨h0, h1, h2, h3, rfl⟩
+              sym =>
+                fsteps_nogrp
+                tactic =>
+                  refine ⟨?_, rfl⟩
+                  simp only [swFallSpec, Bool.or_eq_true, beq_iff_eq, h0, h1, h2, h3,
+                    or_self, ite_false]
+                  decide
+            | there i => cases i
+    · rintro ⟨J0, J1, J2, J3, ⟨⟩⟩ hJs
+      have hJ0 : ∀ xs ml, P0 xs ml → J0 xs ml := hJs .here
+      have hJ1 : ∀ xs ml, P1 xs ml → J1 xs ml := hJs (.there .here)
+      have hJ2 : ∀ xs ml, P2 xs ml → J2 xs ml := hJs (.there (.there .here))
+      have hJ3 : ∀ xs ml, P3 xs ml → J3 xs ml := hJs (.there (.there (.there .here)))
+      sym =>
+        fsteps_nogrp
+        · tactic => exact ⟨by assumption, rfl⟩
+        · tactic => exact ⟨Or.inr ⟨by assumption, rfl⟩, rfl⟩
+        · tactic => exact ⟨Or.inl (by assumption), rfl⟩
+        · tactic => exact ⟨Or.inr (by assumption), rfl⟩
+        · tactic => exact ⟨by assumption, by assumption, by assumption, by assumption, rfl⟩
 
 end FallthroughSwitch
 
@@ -197,8 +227,9 @@ theorem classify_if_wp (Γ : Env) (x : BitVec 32) (m : Mem 64)
               else if x == 2#32 then 30#32 else 40#32), ()) m) :
     Func.wp Γ classify_if_body (x, ()) m Q X := by
   dsimp only [Func.wp, classify_if_body]
-  c0_hsteps
-  all_goals simp_all
+  sym =>
+    fsteps
+    all_goals tactic => simp_all
 
 end FlattenElseIf
 
@@ -337,32 +368,54 @@ theorem sw_dense8_wp (Γ : Env) (x : BitVec 32) (m : Mem 64)
     (hQ : Q (dense8Spec x, ()) m) :
     Func.wp Γ sw_dense8_body (x, ()) m Q X := by
   dsimp only [Func.wp, sw_dense8_body]
-  c0_switch_dispatch
-    ((fun () m' => x = 0#32 ∧ m' = m),
-     (fun () m' => x = 1#32 ∧ m' = m),
-     (fun () m' => x = 2#32 ∧ m' = m),
-     (fun () m' => x = 3#32 ∧ m' = m),
-     (fun () m' => x = 4#32 ∧ m' = m),
-     (fun () m' => x = 5#32 ∧ m' = m),
-     (fun () m' => x = 6#32 ∧ m' = m),
-     (fun () m' => x = 7#32 ∧ m' = m),
-     (fun () m' => 8 ≤ x.toNat ∧ m' = m), ())
-  · rcases hsp with ⟨rfl, rfl⟩; c0_hsteps_nogrp; simpa [dense8Spec] using hQ
-  · rcases hsp with ⟨rfl, rfl⟩; c0_hsteps_nogrp; simpa [dense8Spec] using hQ
-  · rcases hsp with ⟨rfl, rfl⟩; c0_hsteps_nogrp; simpa [dense8Spec] using hQ
-  · rcases hsp with ⟨rfl, rfl⟩; c0_hsteps_nogrp; simpa [dense8Spec] using hQ
-  · rcases hsp with ⟨rfl, rfl⟩; c0_hsteps_nogrp; simpa [dense8Spec] using hQ
-  · rcases hsp with ⟨rfl, rfl⟩; c0_hsteps_nogrp; simpa [dense8Spec] using hQ
-  · rcases hsp with ⟨rfl, rfl⟩; c0_hsteps_nogrp; simpa [dense8Spec] using hQ
-  · rcases hsp with ⟨rfl, rfl⟩; c0_hsteps_nogrp; simpa [dense8Spec] using hQ
-  · rcases hsp with ⟨hge, rfl⟩
-    c0_hsteps_nogrp
-    have hspec : dense8Spec x = 99#32 := by simp [dense8Spec, Nat.not_lt.mpr hge]
-    simpa [hspec] using hQ
-  all_goals refine ⟨?_, rfl⟩
-  all_goals first
-    | (simp at *; omega)
-    | (apply BitVec.eq_of_toNat_eq; simp at *; omega)
+  let P0 : Cont [] := fun () m' => x = 0#32 ∧ m' = m
+  let P1 : Cont [] := fun () m' => x = 1#32 ∧ m' = m
+  let P2 : Cont [] := fun () m' => x = 2#32 ∧ m' = m
+  let P3 : Cont [] := fun () m' => x = 3#32 ∧ m' = m
+  let P4 : Cont [] := fun () m' => x = 4#32 ∧ m' = m
+  let P5 : Cont [] := fun () m' => x = 5#32 ∧ m' = m
+  let P6 : Cont [] := fun () m' => x = 6#32 ∧ m' = m
+  let P7 : Cont [] := fun () m' => x = 7#32 ∧ m' = m
+  let P8 : Cont [] := fun () m' => 8 ≤ x.toNat ∧ m' = m
+  refine wp_join_multi (P0, P1, P2, P3, P4, P5, P6, P7, P8, ()) ?_ ?_
+  · intro _ _ i _ ml hs
+    iterate 8
+      cases i
+      · dsimp only [Blocks.get_here, Blocks.get_there]
+        rcases hs with ⟨rfl, rfl⟩
+        sym => fsteps_nogrp
+      rename_i i
+    cases i with
+    | here =>
+      dsimp only [Blocks.get_there, Blocks.get_here]
+      rcases hs with ⟨hge, rfl⟩
+      sym =>
+        fsteps_nogrp
+        tactic =>
+          have hspec : dense8Spec x = 99#32 := by simp [dense8Spec, Nat.not_lt.mpr hge]
+          simpa [hspec] using hQ
+    | there i => cases i
+  · rintro ⟨J0, J1, J2, J3, J4, J5, J6, J7, J8, ⟨⟩⟩ hJs
+    have hJ0 : ∀ xs ml, P0 xs ml → J0 xs ml := hJs .here
+    have hJ1 : ∀ xs ml, P1 xs ml → J1 xs ml := hJs (.there .here)
+    have hJ2 : ∀ xs ml, P2 xs ml → J2 xs ml := hJs (.there (.there .here))
+    have hJ3 : ∀ xs ml, P3 xs ml → J3 xs ml := hJs (.there (.there (.there .here)))
+    have hJ4 : ∀ xs ml, P4 xs ml → J4 xs ml := hJs (.there (.there (.there (.there .here))))
+    have hJ5 : ∀ xs ml, P5 xs ml → J5 xs ml :=
+      hJs (.there (.there (.there (.there (.there .here)))))
+    have hJ6 : ∀ xs ml, P6 xs ml → J6 xs ml :=
+      hJs (.there (.there (.there (.there (.there (.there .here))))))
+    have hJ7 : ∀ xs ml, P7 xs ml → J7 xs ml :=
+      hJs (.there (.there (.there (.there (.there (.there (.there .here)))))))
+    have hJ8 : ∀ xs ml, P8 xs ml → J8 xs ml :=
+      hJs (.there (.there (.there (.there (.there (.there (.there (.there .here))))))))
+    sym =>
+      fsteps_nogrp
+      all_goals tactic =>
+        refine ⟨?_, rfl⟩
+        first
+        | (simp at *; omega)
+        | (apply BitVec.eq_of_toNat_eq; simp at *; omega)
 
 end Opt12BalancedSwitch
 
