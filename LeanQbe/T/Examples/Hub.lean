@@ -185,6 +185,7 @@ public import LeanQbe.T.Examples.Bitblast.Build.BaCommon
 public import LeanQbe.T.Examples.Bitblast.Build.CertElab
 public import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
+public import LeanQbe.T.Examples.Bitblast.Build.LinkedElab
 public import LeanQbe.T.Examples.Bitblast.DetReloc.BoundaryReloc
 public import LeanQbe.T.Examples.Bitblast.DetReloc.Cfg
 public import LeanQbe.T.Examples.Bitblast.DetReloc.Check

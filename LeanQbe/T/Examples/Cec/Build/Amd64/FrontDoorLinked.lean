@@ -1,7 +1,3 @@
-/-
-Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
-Released under Apache 2.0 license as described in the file LICENSE.
--/
 module
 
 public import LeanQbe.T.Amd64.Isa
@@ -12,82 +8,33 @@ public import LeanQbe.T.Examples.Cec.FrontDoor.Link
 public import LeanQbe.T.Examples.Cec.Build.Amd64.Linked
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoor
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorEmitData
-import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
-import LeanQbe.T.Examples.Bitblast.Build.CertElab
+import LeanQbe.T.Examples.Bitblast.Build.LinkedElab
 
-/-!
-# Zero-Recomp Modular Linked Certificate for Front-Door + CEC + Bitblast + Kissat (x64)
-
-Assembles `cecFdCert` over `FrontDoor.Link.cecFrontDoorLinkedMod` (`543` fns = `523`
-`Linked.cecCert` + `20` `FrontDoor.cecFdLC`) via `LinkedCert.append` with zero recompilation, and
-links it directly to computable `FrontDoorEmitData.{fns, hints}` (`cecFd_emit_eq`).
--/
-
-set_option autoImplicit false
-
-public section
+/-! Kernel-checked linked binary certificate for standalone Amd64 CEC FrontDoor. -/
 
 namespace LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorLinked
 
 open LeanQbe.T LeanQbe.T.Amd64
-open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
-open LeanQbe.T.Examples.Bitblast.Build.CertElab
-open LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
-open LeanQbe.T.Examples.Cec.FrontDoor.Link
+open LeanQbe.T.Examples.Bitblast.Build
+open LeanQbe.T.Examples.Cec.FrontDoor.Link LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
 
-/-- Closed `543`-fn plan-inlined Front-Door + CEC + Bitblast + Kissat module. -/
-@[expose] def cecFdMod : Module :=
-  cecFrontDoorLinkedMod
+public section
 
-theorem h_cecFd_fns :
-    cecFdMod.fns = Linked.cecMod.fns ++ cecFrontDoorPairModule.fns :=
-  rfl
+def_append_linked_cert
+  (isa := x64Isa) (target := x64Target) (layout := x64Layout)
+  (legalTarget := x64LegalTarget) (labelClean := x64LabelClean)
+  (ext := ([] : List (SigEntry × Nat))) (maxBound := 4096)
+  (mod := cecFdMod) (modExpr := cecFrontDoorLinkedMod)
+  (prevMod := Linked.cecMod) (segMod := cecFrontDoorPairModule)
+  (prevCert := Linked.cecCert) (segCert := FrontDoor.cecFdLC)
+  (cert := cecFdCert) (hFns := h_cecFd_fns) (hLink := h_cecFd_link)
+  (pfx := cecFd) (emitFns := FrontDoorEmitData.fns) (emitHints := FrontDoorEmitData.hints)
+  (entrySym := "cec_check_aiger_pair") (exactBound := 2104)
+  hints by
+    dsimp only [FrontDoorEmitData.hints, cecFdCert, LinkedCert.append]
+    rw [CertHelpers.chunksHints_append, ← Linked.cec_hints_eq]
+    kb_hints_unfold LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.FrontDoor
 
-theorem h_cecFd_link :
-    checkLinkList x64Layout [] (Linked.cecCert.chunks ++ FrontDoor.cecFdLC.chunks) = true := by
-  t_kernel_rfl
-
-/-- Closed zero-recomp SysV x86-64 `LinkedCert` (`543` fns, `0` externs, `0` exits,
-`maxBound = 4096`). -/
-@[expose] noncomputable def cecFdCert :
-    LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean cecFdMod [] [] 0 4096 :=
-  Linked.cecCert.append FrontDoor.cecFdLC h_cecFd_fns h_cecFd_link
-
-theorem cecFd_fns_eq : FrontDoorEmitData.fns = chunksFns cecFdCert.chunks := by
-  change EmitData.fns ++ cecFrontDoorPairModule.fns =
-    chunksFns (Linked.cecCert.chunks ++ FrontDoor.cecFdLC.chunks)
-  rw [chunksFns_append, Linked.cec_fns_eq, FrontDoor.cecFdLC.fns_eq]
-
-/-- Stack bound guarantee (`≤ 4096` B) for `"cec_check_aiger_pair"` in `cecFdCert`. -/
-theorem cecFd_bound_le : cecFdCert.bound "cec_check_aiger_pair" ≤ 4096 :=
-  cecFdCert.bound_le_max "cec_check_aiger_pair"
-
-/-- Exact stack bound (`2104` B) for `"cec_check_aiger_pair"` in `cecFdCert`. -/
-theorem cecFd_bound_eq : cecFdCert.bound "cec_check_aiger_pair" = 2104 := by
-  t_kernel_rfl
-
-/-- Whole-module stack bound check (`≤ 4096` B across all `543` functions). -/
-theorem cecFd_bounds_le : cecFdCert.bounds.all (fun p => Nat.ble p.2 4096) = true := by
-  t_kernel_rfl
-
-private theorem h_cec_fd_hints :
-    LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.FrontDoor.hints =
-      chunksHints FrontDoor.cecFdLC.chunks := by
-  kb_hints_unfold LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.FrontDoor
-
-theorem cecFd_hints_eq : FrontDoorEmitData.hints = chunksHints cecFdCert.chunks := by
-  change EmitData.hints ++ LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.FrontDoor.hints =
-    chunksHints (Linked.cecCert.chunks ++ FrontDoor.cecFdLC.chunks)
-  rw [chunksHints_append, Linked.cec_hints_eq, h_cec_fd_hints]
-
-/-- Kernel-proven bridge tying computable `FrontDoorEmitData.{fns, hints}` directly to
-`cecFdCert`. -/
-theorem cecFd_emit_eq :
-    compileModule x64Isa x64LegalTarget x64Target.frame.raBytes [] [] 0
-        FrontDoorEmitData.fns FrontDoorEmitData.hints =
-      Except.ok (cecFdCert.code, cecFdCert.bounds) := by
-  rw [cecFd_fns_eq, cecFd_hints_eq]
-  exact cecFdCert.compiled.compileModule_eq
+end
 
 end LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorLinked
