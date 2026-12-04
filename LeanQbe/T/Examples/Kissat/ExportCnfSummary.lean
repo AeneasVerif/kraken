@@ -49,12 +49,13 @@ open Kraken
 open LeanQbe.T
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
-open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Ref hiding isDimacsWs isDimacsDigit dimacsBound
   parseHeader parseClauseAux parseClause parseClauses parseDimacs
-open LeanQbe.T.Examples.Kissat.Proof.Spec hiding
-  fullM6WorkBase fullM6WorkHdr m6ExtAddr_fullM6WorkHdr
-  region_work_to_m6_workBase region_work_from_m6_hdrMem
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Compact
+open LeanQbe.T.Examples.Kissat.Spec.Search
+open LeanQbe.T.Examples.Kissat.Proofs.Search
 open LeanQbe.T.Examples.Kissat.ExportCnfFmt
 open LeanQbe.T.Examples.Kissat.ExportCnfState
 open LeanQbe.T.Examples.Kissat.ExportCnfEntry
@@ -94,7 +95,8 @@ theorem UnitUnsatTrace_iff (mv : Nat) (vals : List (BitVec 8)) (bs : List UInt8)
 
 /-- Extern assumption contract for `kissat_init_workspace(cnf_ptr, cend, work_base, avail, fuel)`:
 returns `0#64` (preserving `region`) when `avail` is too small for the header/tables, or returns
-the initialized `c.hdr` pointer alongside `FullM6HdrMem c ext s` and clean solver state. -/
+the initialized `hp` pointer alongside `Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet`
+and clean solver state. -/
 theorem fullM6MemInitExactSpec_def
     (cnf_ptr cend work_base avail fuel : BitVec 64)
     (m : Mem 64) (Q : Post [i64]) (X : XPost) :
@@ -107,67 +109,89 @@ theorem fullM6MemInitExactSpec_def
         (∀ m', (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' →
           (avail.toNat < fullM6HdrTotalBytes ∨
             ∀ mv nc rest,
-              parseHeader cnfBytes = some (mv, nc, rest) →
+              Ref.parseHeader cnfBytes = some (mv, nc, rest) →
               avail.toNat - fullM6ExtBytes < fullFixedBytes mv + nc * 40 + 136) →
           Q (0#64, ()) m') ∧
-        ∀ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (j : Nat)
-          (rest : List UInt8) (m' : Mem 64),
-          c.hdr = work_base + BitVec.ofNat 64 fullM6ExtBytes →
-          c.avail = avail.toNat - fullM6ExtBytes →
-          FullM6HdrCfgOk c → M6HdrExtInitOk ext →
-          parseHeader cnfBytes = some (c.mv, c.nc, rest) →
+        (∀ (h0 : FullHdr) (ext0 : List (BitVec 64)) (vs0 : ArrVals) (j : Nat) (rest : List UInt8)
+            (Pad : Mem 64 → Prop) (m' : Mem 64),
+          let hp := work_base + BitVec.ofNat 64 fullM6ExtBytes
+          hp ≠ 0#64 →
+          M6Geom hp ext0 → SearchHdrBounds h0 → h0.min_depth.toNat ≤ 1000 →
+          ArrLensOk h0 ArrayFieldTag.all vs0 →
+          SearchSparseInv (shiftDownCnf CNF.empty) h0 vs0 →
+          Ref.parseHeader cnfBytes = some (h0.d.mv.toNat, h0.d.nc.toNat, rest) →
           j ≤ cnfBytes.length → cnfBytes.drop j = rest →
-          FullM6HdrInv c (shiftDownCnf CNF.empty) ext s →
-          s.core.cur_vars = c.mv → s.core.d_cur = cnf_ptr + BitVec.ofNat 64 j →
-          s.core.arena_len = 0 → s.core.wlen = 1 → s.core.trail_end = 0 →
-          s.core.propagated = 0 → s.core.cur_level = 0 → s.core.fuel = fuel →
-          s.core.oom = 0#64 → s.core.inconsistent = 0#64 → s.core.probing = 0#64 →
-          s.core.vals = List.replicate (2 * c.max_vars) 0#8 →
-          s.core.wvec = List.replicate (4 * c.max_vars) 0#32 →
-          (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c ext s ⋆ R) m' → Q (c.hdr, ()) m' :=
+          h0.cur_vars = h0.d.mv → h0.d.cur = cnf_ptr + BitVec.ofNat 64 j →
+          h0.arena_len = 0#64 → h0.wlen = 1#64 → h0.trail_end = 0#64 →
+          h0.propagated = 0#64 → h0.cur_level = 0#64 → h0.fuel = fuel →
+          h0.oom = 0#64 → h0.inconsistent = 0#64 → h0.probing = 0#64 →
+          vs0.values = List.replicate (2 * h0.max_vars.toNat) 0#8 →
+          vs0.watch_vec = List.replicate (4 * h0.max_vars.toNat) 0#32 →
+          (∀ m_body,
+            (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
+              ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+            region work_base avail.toNat m_body) →
+          (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
+            ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ R) m' →
+          Q (hp, ()) m') :=
   Iff.rfl
 
-/-- Assumed `Γ` contract for internal `kissat_simplify_export_loaded(h, cnf_end, outDesc)`: takes
-a freshly initialized `FullM6HdrMem` + `exportOutMem` + output buffer `buf`, returns status
+/-- Assumed `Γ` contract for internal `kissat_simplify_export_loaded(hp, cnf_end, outDesc)`: takes
+a freshly initialized `SearchPrepMem` + `exportOutMem` + output buffer `buf`, returns status
 `r ∈ {0#64, 1#64, 10#64, 20#64}`, preserves `R`, writes UNSAT-preserving DIMACS bytes when
 `r ≠ 0#64`, and forces `r = 20#64` on any `UnitUnsatTrace` when `12 ≤ buf.length`. -/
 theorem kissatSimplifyExportLoadedSpec_def
     (h cnf_end outDesc : BitVec 64)
     (m : Mem 64) (Q : Post [i64]) (X : XPost) :
     kissatSimplifyExportLoadedSpec (h, cnf_end, outDesc, ()) m Q X ↔
-      ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState)
+      ∃ (hd : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals)
         (cnf_ptr out_ptr : BitVec 64)
         (cnfBytes buf : List UInt8) (i0 : Nat) (R : Mem 64 → Prop),
-        h = c.hdr ∧
         cnf_end = cnf_ptr + BitVec.ofNat 64 cnfBytes.length ∧
         cnf_ptr.toNat + cnfBytes.length < 2 ^ 64 ∧
         i0 ≤ cnfBytes.length ∧
-        parseHeader cnfBytes = some (c.mv, c.nc, cnfBytes.drop i0) ∧
-        FullM6HdrCfgOk c ∧ M6HdrExtInitOk ext ∧
-        s.core.cur_vars = c.mv ∧ s.core.d_cur = cnf_ptr + BitVec.ofNat 64 i0 ∧
-        s.core.cur_level = 0 ∧ s.core.trail_end = 0 ∧ s.core.propagated = 0 ∧
-        s.core.arena_len = 0 ∧ s.core.oom = 0#64 ∧ s.core.probing = 0#64 ∧
-        s.core.inconsistent = 0#64 ∧
-        s.core.vals = List.replicate (2 * c.max_vars) 0#8 ∧
-        s.core.wvec = List.replicate (4 * c.max_vars) 0#32 ∧
-        FullM6HdrInv c (shiftDownCnf CNF.empty) ext s ∧
-        outDesc ≠ 0#64 ∧ (outDesc &&& 7#64) = 0#64 ∧ outDesc.toNat + 24 < 2 ^ 64 ∧
-        buf.length < 2 ^ 64 ∧ (0 < buf.length → out_ptr ≠ 0#64) ∧
+        parseHeader cnfBytes = some (hd.d.mv.toNat, hd.d.nc.toNat, cnfBytes.drop i0) ∧
+        M6Geom h ext ∧
+        SearchHdrBounds hd ∧
+        ArrLensOk hd preprocessArrs vs ∧
+        SearchSparseInv (shiftDownCnf CNF.empty) hd vs ∧
+        hd.cur_vars = hd.d.mv ∧
+        hd.d.cur = cnf_ptr + BitVec.ofNat 64 i0 ∧
+        hd.cur_level = 0#64 ∧
+        hd.trail_end = 0#64 ∧
+        hd.propagated = 0#64 ∧
+        hd.arena_len = 0#64 ∧
+        hd.oom = 0#64 ∧
+        hd.probing = 0#64 ∧
+        hd.inconsistent = 0#64 ∧
+        vs.values = List.replicate (2 * hd.max_vars.toNat) 0#8 ∧
+        vs.watch_vec = List.replicate (4 * hd.max_vars.toNat) 0#32 ∧
+        outDesc ≠ 0#64 ∧
+        (outDesc &&& 7#64) = 0#64 ∧
+        outDesc.toNat + 24 < 2 ^ 64 ∧
+        buf.length < 2 ^ 64 ∧
+        (0 < buf.length → out_ptr ≠ 0#64) ∧
         out_ptr.toNat + buf.length < 2 ^ 64 ∧
-        (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c ext s ⋆
+        (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem h hd ext vs ⋆
           exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
           bytes out_ptr buf ⋆ R) m ∧
-        ∀ (r : BitVec 64) (c' : FullCfg) (ext' : List (BitVec 64)) (s' : FullState)
+        ∀ (r : BitVec 64) (hd' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
           (outBytes : List UInt8) (written : Nat) (m' : Mem 64),
-          FullCfgCompat c c' → s'.LengthsOk c' → FullM6HdrCfgOk c' → M6HdrExtOk ext' →
-          (r = 0#64 ∨ r = 1#64 ∨ r = 10#64 ∨ r = 20#64) → written < 2 ^ 64 →
+          M6Geom h ext' →
+          CompactCfgCompat hd hd' →
+          SearchHdrBounds hd' →
+          ArrLensOk hd' preprocessArrs vs' →
+          (r = 0#64 ∨ r = 1#64 ∨ r = 10#64 ∨ r = 20#64) →
+          written < 2 ^ 64 →
           (r = 0#64 →
             (written = 0 ∨ buf.length < written) ∧
-            (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c' ext' s' ⋆
+            (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem h hd' ext' vs' ⋆
               exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length)
                 (BitVec.ofNat 64 written) ⋆ bytes out_ptr buf ⋆ R) m') →
           (r ≠ 0#64 →
-            0 < written ∧ written ≤ buf.length ∧ outBytes.length = written ∧
+            0 < written ∧
+            written ≤ buf.length ∧
+            outBytes.length = written ∧
             (∃ F0 cnfOut, parseDimacs cnfBytes = some F0 ∧
               parseDimacs outBytes = some cnfOut ∧ (cnfOut.Unsat → F0.Unsat)) ∧
             (r = 20#64 →
@@ -176,11 +200,12 @@ theorem kissatSimplifyExportLoadedSpec_def
             (r = 10#64 →
               outBytes = satEmptyDimacsBytes ∧
               ∃ F0, parseDimacs cnfBytes = some F0) ∧
-            (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c' ext' s' ⋆
+            (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem h hd' ext' vs' ⋆
               exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length)
                 (BitVec.ofNat 64 written) ⋆
               bytes out_ptr (outBytes ++ buf.drop written) ⋆ R) m') →
-          (UnitUnsatTrace c.mv (List.replicate (2 * c.mv) 0#8) (cnfBytes.drop i0) c.nc →
+          (UnitUnsatTrace hd.d.mv.toNat (List.replicate (2 * hd.d.mv.toNat) 0#8)
+              (cnfBytes.drop i0) hd.d.nc.toNat →
             12 ≤ buf.length → r = 20#64) →
           Q (r, ()) m' := Iff.rfl
 

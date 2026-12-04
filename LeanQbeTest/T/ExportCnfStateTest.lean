@@ -57,7 +57,9 @@ open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding dimacsBound parseDimacs
-open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Kissat.ExportCnfFmt
 open LeanQbe.T.Examples.Kissat.ExportCnfState
 
@@ -103,16 +105,15 @@ private def writeU64s (m : Mem 64) (base : BitVec 64) (ws : List (BitVec 64)) : 
 private def writeU32s (m : Mem 64) (base : BitVec 64) (ws : List (BitVec 32)) : Mem 64 :=
   (ws.zipIdx).foldl (fun acc (v, i) => storeMem acc i32 (base + BitVec.ofNat 64 (4 * i)) v) m
 
-private def emptyCoreState : FullCoreState :=
-  { d_cur := 0, d_val := 0, cur_vars := 0, unassigned := 0, arena_len := 0, wlen := 0,
-    wusable := 0, arena_garbage := 0, first_reducible := 0, num_irred := 0, num_redundant := 0,
-    num_binary := 0, unflushed := 0, probing := 0, trail_end := 0, propagated := 0,
-    cur_level := 0, fuel := 0, confl_ref := 0, confl_type := 0, confl_lit0 := 0,
-    confl_lit1 := 0, tmp_cnt := 0, tmp_len := 0, min_clr_len := 0, min_clr_full := 0,
-    oom := 0, dense_mode := 0, inconsistent := 0, vals := [], lit_mark := [], mrk := [],
-    flags := [], lvl := [], rsns := [], trl := [], trail_pos := [], tmp := [], min_clr := [],
-    frame_trail := [], frame_dec := [], wvec := [], repr := [], min_stk := [], arena := [],
-    wstk := [] }
+private def emptyHdr : FullHdr :=
+  ⟨⟨0#64, 0#64, 0#64, 0#64⟩,
+   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
 -- Sample simplified state over 3 variables (literals 0..5 = +1, -1, +2, -2, +3, -3):
 -- * Trail units (`trail_end = 1`): `[0#32]` -> `[0]` (`1 0\n`); `trl[1] = 5#32` ignored.
@@ -140,27 +141,30 @@ private def sampleArena : List (BitVec 32) :=
     0x00080000#32, 0#32, 3#32, 0#32, 2#32, 5#32,
     0x00800000#32, 0#32, 3#32, 1#32, 2#32, 5#32, 0x00000007#32, 0xFFFFFFFF#32 ]
 
-private def sampleCore : FullCoreState :=
-  { emptyCoreState with
-    cur_vars := 3, trl := sampleTrl, trail_end := 1,
-    wvec := sampleWvec, wstk := sampleWstk, wlen := 4,
-    arena := sampleArena, arena_len := sampleArena.length }
+private def sampleHdr : FullHdr :=
+  { emptyHdr with
+    cur_vars := 3#64, trail_end := 1#64, wlen := 4#64,
+    arena_len := BitVec.ofNat 64 sampleArena.length }
 
-private def sampleInconsCore : FullCoreState :=
-  { sampleCore with inconsistent := 1#64 }
+private def sampleVs : ArrVals :=
+  { ArrVals.empty with
+    trail := sampleTrl, watch_vec := sampleWvec, watch_stk := sampleWstk, arena := sampleArena }
+
+private def sampleInconsHdr : FullHdr :=
+  { sampleHdr with inconsistent := 1#64 }
 
 private def sampleExpectedDimacs : String :=
   "p cnf 3 4\n1 0\n2 -3 0\n1 -2 3 0\n-1 2 -3 0\n"
 
-#guard exportTrailUnitClauses sampleCore == [[0]]
-#guard exportBinClauses sampleCore == [[2, 5]]
-#guard exportArenaClauses sampleCore == [[0, 3, 4], [1, 2, 5]]
-#guard exportStateClauses sampleCore == [[0], [2, 5], [0, 3, 4], [1, 2, 5]]
-#guard exportStateBytes sampleCore == sampleExpectedDimacs.toUTF8.toList
-#guard parseDimacsMatches (exportStateBytes sampleCore)
+#guard exportTrailUnitClauses sampleHdr sampleVs == [[0]]
+#guard exportBinClauses sampleHdr sampleVs == [[2, 5]]
+#guard exportArenaClauses sampleHdr sampleVs == [[0, 3, 4], [1, 2, 5]]
+#guard exportStateClauses sampleHdr sampleVs == [[0], [2, 5], [0, 3, 4], [1, 2, 5]]
+#guard exportStateBytes sampleHdr sampleVs == sampleExpectedDimacs.toUTF8.toList
+#guard parseDimacsMatches (exportStateBytes sampleHdr sampleVs)
   (kissatCnfToDimacs [[0], [2, 5], [0, 3, 4], [1, 2, 5]])
-#guard exportStateBytes sampleInconsCore == "p cnf 0 1\n0\n".toUTF8.toList
-#guard parseDimacsMatches (exportStateBytes sampleInconsCore) (kissatCnfToDimacs [[]])
+#guard exportStateBytes sampleInconsHdr sampleVs == "p cnf 0 1\n0\n".toUTF8.toList
+#guard parseDimacsMatches (exportStateBytes sampleInconsHdr sampleVs) (kissatCnfToDimacs [[]])
 
 private def buildSampleMem (incons : BitVec 64) (cap : Nat) :
     Mem 64 × BitVec 64 × BitVec 64 × BitVec 64 :=
@@ -248,47 +252,52 @@ section
 theorem nv_export_cnf_state_moduleOk : ModuleOk exportCnfStateEnv exportCnfStateMod :=
   exportCnfStateEnv_moduleOk
 
-/-- WP soundness witness for the inconsistent branch (`s.core.inconsistent ≠ 0`, `buf.length ≥ 12`),
+/-- WP soundness witness for the inconsistent branch (`h.inconsistent ≠ 0`, `buf.length ≥ 12`),
 including optional level-0 backtrack: returns `1`, emits `"p cnf 0 1\n0\n"` (`12` bytes), parses
 to the empty-clause CNF, and implies `F0.Unsat`. -/
 theorem nv_export_cnf_bytes_inconsistent_wp
-    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
+    {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {out out_len_ptr old_len : BitVec 64} {buf : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hcap : buf.length < 2 ^ 64)
     (hge12 : 12 ≤ buf.length)
-    (hlen : s.LengthsOk c)
-    (hw : FullWitnessInv c F0 F_cur s.core)
-    (hinc : s.core.inconsistent ≠ 0#64)
-    (hm : (FullMem c s ⋆ bytes out buf ⋆ cell64 out_len_ptr old_len ⋆ R) m) :
+    (hb : DenseHdrBounds h)
+    (hlen : ArrLensOk h preprocessArrs vs)
+    (hw : CoreWitnessInv F0 F_cur h vs)
+    (hinc : h.inconsistent ≠ 0#64)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h preprocessArrs vs ⋆ bytes out buf ⋆
+      cell64 out_len_ptr old_len ⋆ R) m) :
     Func.wp exportCnfStateEnv kissat_export_cnf_bytes_body
-      (c.hdr, out, BitVec.ofNat 64 buf.length, out_len_ptr, ()) m
+      (hp, out, BitVec.ofNat 64 buf.length, out_len_ptr, ()) m
       (fun (r, ()) m' =>
         r = 1#64 ∧
         F0.Unsat ∧
-        ∃ s' : FullState,
-          s'.LengthsOk c ∧
-          FullWitnessInv c F0 F_cur s'.core ∧
-          s'.core.cur_level = 0 ∧
-          (FullMem c s' ⋆ bytes out (emitDimacsBytes 0 [[]] ++ buf.drop 12) ⋆
+        ∃ (h' : FullHdr) (vs' : ArrVals),
+          h.CfgEq h' ∧
+          DenseHdrBounds h' ∧
+          ArrLensOk h' preprocessArrs vs' ∧
+          CoreWitnessInv F0 F_cur h' vs' ∧
+          h'.cur_level = 0#64 ∧
+          (Eq (h'.At hp) ⋆ ArrSet h' preprocessArrs vs' ⋆
+            bytes out (emitDimacsBytes 0 [[]] ++ buf.drop 12) ⋆
             cell64 out_len_ptr 12#64 ⋆ R) m')
       nvXFalse := by
   refine kissat_export_cnf_bytes_sound _ m _ nvXFalse
-    ⟨c, F0, F_cur, s, out, out_len_ptr, old_len, buf, R, rfl, hcap, hlen, hw, hm, ?_⟩
-  intro r s' outBytes written m' hlen' hw' hl0 _ hinc' _ _ _ _ _ _ _ hr _ h0 h1
-  have hinc_s' : s'.core.inconsistent ≠ 0#64 := hinc' ▸ hinc
-  have hbs : exportStateBytes s'.core = emitDimacsBytes 0 [[]] := by
+    ⟨hp, F0, F_cur, h, vs, out, out_len_ptr, old_len, buf, R, rfl, hcap, hb, hlen, hw, hm, ?_⟩
+  intro r h' vs' outBytes written m' hcfg' hb' hlen' hw' hl0 _ _ hinc' _ _ _ _ _ _ hr _ h0 h1
+  have hinc_s' : h'.inconsistent ≠ 0#64 := hinc' ▸ hinc
+  have hbs : exportStateBytes h' vs' = emitDimacsBytes 0 [[]] := by
     simp [exportStateBytes, exportStateMv, exportStateClauses, hinc_s']
-  have hblen : (exportStateBytes s'.core).length = 12 := by rw [hbs]; decide
+  have hblen : (exportStateBytes h' vs').length = 12 := by rw [hbs]; decide
   rcases hr with rfl | rfl
   · obtain ⟨_, hbound, _⟩ := h0 rfl
-    have hmv0 : exportStateMv s'.core < dimacsBound := by
+    have hmv0 : exportStateMv h' < dimacsBound := by
       simp [exportStateMv, hinc_s', dimacsBound]
-    have hnc1 : (exportStateClauses s'.core).length < dimacsBound := by
+    have hnc1 : (exportStateClauses h' vs').length < dimacsBound := by
       simp [exportStateClauses, hinc_s', dimacsBound]
     obtain ⟨hw_eq, hlt⟩ := hbound hmv0 hnc1
     omega
   · obtain ⟨hout_eq, hw_eq, _, ⟨cnfOut, _, hcnf_eq, hu⟩, hm'⟩ := h1 rfl
-    have hcl_eq : exportStateClauses s'.core = [[]] := by
+    have hcl_eq : exportStateClauses h' vs' = [[]] := by
       simp [exportStateClauses, hinc_s']
     have hunsat_out : cnfOut.Unsat := by
       rw [hcnf_eq, hcl_eq]
@@ -303,39 +312,45 @@ theorem nv_export_cnf_bytes_inconsistent_wp
       rw [← CNF.Clause.mem_literals_iff, CNF.Clause.literals_ofLiterals] at hmem
       cases hmem
     have hw12 : written = 12 := by rw [hw_eq, hout_eq, hblen]
-    refine ⟨rfl, hu hunsat_out, s', hlen', hw', hl0, ?_⟩
+    refine ⟨rfl, hu hunsat_out, h', vs', hcfg', hb', hlen', hw', hl0, ?_⟩
     simpa [hout_eq, hbs, hw12] using hm'
 
 /-- WP dry-run witness (`buf = []`, `cap = 0`): returns `0`, never touches `out`, and when
 `(mv, nc)` fit in `dimacsBound`, stores the exact required byte length in `*out_len_ptr`. -/
 theorem nv_export_cnf_bytes_dryrun_wp
-    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
+    {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {out out_len_ptr old_len : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hlen : s.LengthsOk c)
-    (hw : FullWitnessInv c F0 F_cur s.core)
-    (hm : (FullMem c s ⋆ bytes out [] ⋆ cell64 out_len_ptr old_len ⋆ R) m) :
+    (hb : DenseHdrBounds h)
+    (hlen : ArrLensOk h preprocessArrs vs)
+    (hw : CoreWitnessInv F0 F_cur h vs)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h preprocessArrs vs ⋆ bytes out [] ⋆
+      cell64 out_len_ptr old_len ⋆ R) m) :
     Func.wp exportCnfStateEnv kissat_export_cnf_bytes_body
-      (c.hdr, out, 0#64, out_len_ptr, ()) m
+      (hp, out, 0#64, out_len_ptr, ()) m
       (fun (r, ()) m' =>
         r = 0#64 ∧
-        ∃ (s' : FullState) (written : Nat),
-          s'.LengthsOk c ∧
-          FullWitnessInv c F0 F_cur s'.core ∧
-          s'.core.cur_level = 0 ∧
-          (exportStateMv s'.core < dimacsBound →
-            (exportStateClauses s'.core).length < dimacsBound →
-            written = (exportStateBytes s'.core).length) ∧
-          (FullMem c s' ⋆ bytes out [] ⋆
+        ∃ (h' : FullHdr) (vs' : ArrVals) (written : Nat),
+          h.CfgEq h' ∧
+          DenseHdrBounds h' ∧
+          ArrLensOk h' preprocessArrs vs' ∧
+          CoreWitnessInv F0 F_cur h' vs' ∧
+          h'.cur_level = 0#64 ∧
+          (exportStateMv h' < dimacsBound →
+            (exportStateClauses h' vs').length < dimacsBound →
+            written = (exportStateBytes h' vs').length) ∧
+          (Eq (h'.At hp) ⋆ ArrSet h' preprocessArrs vs' ⋆ bytes out [] ⋆
             cell64 out_len_ptr (BitVec.ofNat 64 written) ⋆ R) m')
       nvXFalse := by
   refine kissat_export_cnf_bytes_sound _ m _ nvXFalse
-    ⟨c, F0, F_cur, s, out, out_len_ptr, old_len, [], R, rfl, by decide, hlen, hw, hm, ?_⟩
-  intro r s' outBytes written m' hlen' hw' hl0 _ _ _ _ _ _ _ _ _ hr _ h0 h1
+    ⟨hp, F0, F_cur, h, vs, out, out_len_ptr, old_len, [], R, rfl, by decide, hb, hlen, hw, hm,
+      ?_⟩
+  intro r h' vs' outBytes written m' hcfg' hb' hlen' hw' hl0 _ _ _ _ _ _ _ _ _ hr _ h0 h1
   rcases hr with rfl | rfl
   · obtain ⟨_, hbound, hm'⟩ := h0 rfl
-    exact ⟨rfl, s', written, hlen', hw', hl0, fun h1 h2 => (hbound h1 h2).1, hm'⟩
+    exact ⟨rfl, h', vs', written, hcfg', hb', hlen', hw', hl0,
+      fun h1 h2 => (hbound h1 h2).1, hm'⟩
   · obtain ⟨hout_eq, hw_eq, hle0, _, _⟩ := h1 rfl
-    have hpos : 0 < (exportStateBytes s'.core).length := by
+    have hpos : 0 < (exportStateBytes h' vs').length := by
       unfold exportStateBytes emitDimacsBytes emitDimacsHdrBytes dimacsHeaderPrefix
       simp
     simp only [List.length_nil] at hle0
@@ -346,35 +361,40 @@ theorem nv_export_cnf_bytes_dryrun_wp
 `outBytes` parses via `LratBytes.parseDimacs` to a valid `cnfOut` with `cnfOut.Unsat → cnfIn.Unsat`.
 -/
 theorem nv_export_cnf_bytes_dimacs_unsat_wp
-    {c : FullCfg} {cnfIn : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
+    {hp : BitVec 64} {cnfIn : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {out out_len_ptr old_len : BitVec 64} {buf : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hcap : buf.length < 2 ^ 64)
-    (hlen : s.LengthsOk c)
+    (hb : DenseHdrBounds h)
+    (hlen : ArrLensOk h preprocessArrs vs)
     (hpos : CnfVarsPos cnfIn)
-    (hw : FullWitnessInv c (shiftDownCnf cnfIn) F_cur s.core)
-    (hm : (FullMem c s ⋆ bytes out buf ⋆ cell64 out_len_ptr old_len ⋆ R) m) :
+    (hw : CoreWitnessInv (shiftDownCnf cnfIn) F_cur h vs)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h preprocessArrs vs ⋆ bytes out buf ⋆
+      cell64 out_len_ptr old_len ⋆ R) m) :
     Func.wp exportCnfStateEnv kissat_export_cnf_bytes_body
-      (c.hdr, out, BitVec.ofNat 64 buf.length, out_len_ptr, ()) m
+      (hp, out, BitVec.ofNat 64 buf.length, out_len_ptr, ()) m
       (fun (r, ()) m' =>
-        ∃ (s' : FullState) (outBytes : List UInt8) (written : Nat),
-          s'.LengthsOk c ∧
-          FullWitnessInv c (shiftDownCnf cnfIn) F_cur s'.core ∧
-          s'.core.cur_level = 0 ∧
+        ∃ (h' : FullHdr) (vs' : ArrVals) (outBytes : List UInt8) (written : Nat),
+          h.CfgEq h' ∧
+          DenseHdrBounds h' ∧
+          ArrLensOk h' preprocessArrs vs' ∧
+          CoreWitnessInv (shiftDownCnf cnfIn) F_cur h' vs' ∧
+          h'.cur_level = 0#64 ∧
           (r = 0#64 ∨ r = 1#64) ∧
           (r = 0#64 →
-            (FullMem c s' ⋆ bytes out buf ⋆
+            (Eq (h'.At hp) ⋆ ArrSet h' preprocessArrs vs' ⋆ bytes out buf ⋆
               cell64 out_len_ptr (BitVec.ofNat 64 written) ⋆ R) m') ∧
           (r = 1#64 →
-            outBytes = exportStateBytes s'.core ∧
+            outBytes = exportStateBytes h' vs' ∧
             written = outBytes.length ∧
             written ≤ buf.length ∧
             (∃ cnfOut : CNF Nat,
               parseDimacs outBytes = some cnfOut ∧
               (cnfOut.Unsat → cnfIn.Unsat)) ∧
-            (FullMem c s' ⋆ bytes out (outBytes ++ buf.drop written) ⋆
+            (Eq (h'.At hp) ⋆ ArrSet h' preprocessArrs vs' ⋆
+              bytes out (outBytes ++ buf.drop written) ⋆
               cell64 out_len_ptr (BitVec.ofNat 64 written) ⋆ R) m'))
       nvXFalse :=
-  kissat_export_cnf_bytes_sound_dimacs hcap hlen hpos hw hm
+  kissat_export_cnf_bytes_sound_dimacs hcap hb hlen hpos hw hm
 
 end
 

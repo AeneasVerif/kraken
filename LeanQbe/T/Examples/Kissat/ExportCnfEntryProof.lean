@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof0
+import LeanQbe.T.Examples.DimacsLratBridge
+import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -42,13 +44,13 @@ open LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
-open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Ref hiding isDimacsWs isDimacsDigit dimacsBound
   skipWsCommentsAux skipWsComments skipWs skipWs1 parseDigitsAux parseNat
   parseHeader parseClauseAux parseClause parseClauses parseDimacs
-open LeanQbe.T.Examples.Kissat.Proof.Spec hiding
-  fullM6WorkBase fullM6WorkHdr m6ExtAddr_fullM6WorkHdr
-  region_work_to_m6_workBase region_work_from_m6_hdrMem
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Compact
+open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Kissat.ExportCnfFmt
 open LeanQbe.T.Examples.Kissat.ExportCnfState
 open LeanQbe.T.Examples.Kissat.ExportCnfEntry
@@ -127,10 +129,12 @@ private theorem simplify_export_after_mem_init
   have hwb_toNat : (fullM6WorkBase work_ptr).toNat = work_ptr.toNat + fullAlignPad work_ptr := by
     change (work_ptr + BitVec.ofNat 64 (fullAlignPad work_ptr)).toNat = _
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by unfold fullM6HdrTotalBytes at *; omega)]
+      Nat.mod_eq_of_lt (by
+        unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes at *; omega)]
   have hwb_fit : (fullM6WorkBase work_ptr).toNat +
       (BitVec.ofNat 64 (wlen - fullAlignPad work_ptr)).toNat < 2 ^ 64 := by
-    rw [hwb_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold fullAlignPad at *; omega)]
+    rw [hwb_toNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by unfold fullAlignPad Proofs.Search.alignPad at *; omega)]
     omega
   have hreg_bv : (bytes cnf_ptr cnfBytes ⋆
       region (fullM6WorkBase work_ptr)
@@ -138,7 +142,8 @@ private theorem simplify_export_after_mem_init
       (region work_ptr (fullAlignPad work_ptr) ⋆
         exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
         bytes out_ptr buf ⋆ R)) m1 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold fullAlignPad at *; omega)]
+    rw [BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by unfold fullAlignPad Proofs.Search.alignPad at *; omega)]
     have hto : ∀ x, region work_ptr wlen x →
         (region work_ptr (fullAlignPad work_ptr) ⋆
           region (fullM6WorkBase work_ptr) (wlen - fullAlignPad work_ptr)) x :=
@@ -152,25 +157,29 @@ private theorem simplify_export_after_mem_init
       framecalc using hm1'
     framecalc using hsplit
   refine fullM6MemInitExactSpec_of rfl hcfit hwb_fit hreg_bv (fun m2 hm2 hfail => ?_)
-    (fun c ext s j rest m2 hhdr_c hav_c hcfg_c hext_c hph_c hj_le hrest_c hinv_c
-      hcv_c hdcur_c hal_c _hwl_c hte_c hprop_c hcl_c _hfuel_c hoom_c hinc_c hprb_c
-      hvals_c hwvec_c hm2 => ?_)
+    (fun h0 ext0 vs0 j rest Pad m2 hhp_nz hm6 hsb0 hmd0 hlen0 hsp0 hph0 hj_le hrest0
+      hcv0 hdcur0 hal0 _hwl0 hte0 hprop0 hcl0 _hfuel0 hoom0 hinc0 hprb0 hvals0 hwvec0
+      hreg hm2 => ?_)
   · have hno_ok : ¬ ∃ mv nc i0,
         parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) ∧
         i0 ≤ cnfBytes.length ∧
         fullAlignPad work_ptr + fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 ≤ wlen := by
       rintro ⟨mv, nc, i0, hph0, hi0, hfx0⟩
+      rw [← Examples.DimacsLratBridge.ref_parseHeader_eq cnfBytes] at hph0
       rcases hfail with hsmall | hbody
       · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hsmall; omega
       · have hlt := hbody mv nc (cnfBytes.drop i0) hph0
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hlt; omega
     have heq : fullAlignPad work_ptr + (wlen - fullAlignPad work_ptr) = wlen := by
-      unfold fullAlignPad at *; omega
+      unfold fullAlignPad Proofs.Search.alignPad at *; omega
     have hmerge : ∀ x, (region work_ptr (fullAlignPad work_ptr) ⋆
           region (fullM6WorkBase work_ptr) (wlen - fullAlignPad work_ptr)) x →
         region work_ptr wlen x :=
       fun x => (congrFun (region_merge_eq heq (by omega) (a := work_ptr)) x).mp
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold fullAlignPad at *; omega)] at hm2
+    rw [BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by
+        unfold fullAlignPad Proofs.Search.alignPad at *; omega)]
+      at hm2
     have hm2_rec : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
         exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
         bytes out_ptr buf ⋆ R) m2 := by
@@ -184,50 +193,85 @@ private theorem simplify_export_after_mem_init
     exact hk0 m2 (hQ 0#64 [] 0 m2 (Or.inl rfl) (by decide) (fun _ => ⟨Or.inl rfl, hm2_rec⟩)
       (fun h => absurd rfl h) (fun mv nc i0 _ _ _ _ _ hi0 hph0 _ _ =>
         absurd ⟨mv, nc, i0, hph0, hi0, by omega⟩ hno_ok))
-  · have hc_nz : c.hdr ≠ 0#64 := fun h0 => by
-      have hpos_hdr : c.hdr.toNat = (fullM6WorkBase work_ptr).toNat + fullM6ExtBytes := by
-        rw [hhdr_c, BitVec.toNat_add,
-          bv64_ofNat_toNat (by unfold fullM6ExtBytes; omega), hwb_toNat,
-          Nat.mod_eq_of_lt (by unfold fullM6HdrTotalBytes fullM6ExtBytes at *; omega)]
-      rw [h0] at hpos_hdr
-      change 0 = (fullM6WorkBase work_ptr).toNat + fullM6ExtBytes at hpos_hdr
-      unfold fullM6ExtBytes at hpos_hdr; omega
-    have hc_avail : c.avail = wlen - fullAlignPad work_ptr - fullM6ExtBytes := by
-      rw [hav_c, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold fullAlignPad at *; omega)]
-    rw [← hrest_c] at hph_c
-    refine hkl c.hdr m2 hc_nz fun Q_l hQl => ?_
+  · let hp := fullM6WorkBase work_ptr + BitVec.ofNat 64 fullM6ExtBytes
+    have hph_lrat :
+        parseHeader cnfBytes = some (h0.d.mv.toNat, h0.d.nc.toNat, cnfBytes.drop j) := by
+      rw [← Examples.DimacsLratBridge.ref_parseHeader_eq cnfBytes, hph0, hrest0]
+    have hsub : preprocessArrs ⊆ ArrayFieldTag.all := by decide
+    have hpre_nd : preprocessArrs.Nodup := preprocessArrs_nodup
+    rw [ArrSet.carve preprocessArrs hsub ArrayFieldTag.all_nodup hpre_nd] at hm2
+    refine hkl hp m2 hhp_nz fun Q_l hQl => ?_
     dsimp only [kissatSimplifyExportLoadedSpec]
-    refine ⟨c, ext, s, cnf_ptr, out_ptr, cnfBytes, buf, j,
-      region work_ptr (fullAlignPad work_ptr) ⋆ R, rfl, rfl, hcfit, hj_le, hph_c, hcfg_c, hext_c,
-      hcv_c, hdcur_c, hcl_c, hte_c, hprop_c, hal_c, hoom_c, hprb_c, hinc_c, hvals_c,
-      hwvec_c, hinv_c, hout_ne, hout_al, hout_fit, hcap, hout_nz, hout_fit2,
-      by framecalc using hm2,
-      fun r c' ext' s' outBytes written m3 hcmp3 hlen3 hcfg3 hext3 hr3 hwr_lt h0 h1 hut3 => ?_⟩
-    have hc'_hdr : c'.hdr = fullM6WorkHdr work_ptr := by rw [hcmp3.hdr]; exact hhdr_c
-    have hc'_av : c'.avail = wlen - fullAlignPad work_ptr - fullM6ExtBytes := by
-      rw [hcmp3.avail]; exact hc_avail
-    have hback : ∀ x, (region work_ptr (fullAlignPad work_ptr) ⋆ FullM6HdrMem c' ext' s') x →
-        region work_ptr wlen x := fun _ hx =>
-      region_work_from_m6_hdrMem hw_ge (by omega) hc'_hdr hc'_av hcfg3 hext3 hlen3 hx
+    refine ⟨h0, ext0, vs0, cnf_ptr, out_ptr, cnfBytes, buf, j,
+      ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆ Pad ⋆
+        region work_ptr (fullAlignPad work_ptr) ⋆ R,
+      rfl, hcfit, hj_le, hph_lrat, hm6, hsb0, Proofs.Full.arrLensOk_sub hsub hlen0,
+      hsp0, hcv0, hdcur0, hcl0, hte0, hprop0, hal0, hoom0, hprb0, hinc0, hvals0, hwvec0,
+      hout_ne, hout_al, hout_fit, hcap, hout_nz, hout_fit2,
+      by dsimp only [SearchPrepMem]; framecalc using hm2,
+      fun r h' ext' vs' outBytes written m3 hm6' hcmp' hsb' hlen' hr3 hwr_lt h0' h1' hut3 => ?_⟩
+    let vs_all := Proofs.Full.patchArr preprocessArrs vs' vs0
+    have hlen_all : ArrLensOk h' ArrayFieldTag.all vs_all := fun a _ => by
+      by_cases ha : a ∈ preprocessArrs
+      · rw [Proofs.Full.patchArr_mem ha]; exact hlen' a ha
+      · rw [Proofs.Full.patchArr_not_mem ha, CompactCfgCompat.expectedArrLen_eq hcmp' a]
+        exact hlen0 a (ArrayFieldTag.mem_all a)
+    have hmerge_arr : ∀ x,
+        (ArrSet h' preprocessArrs vs' ⋆
+          ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0) x →
+        ArrSet h' ArrayFieldTag.all vs_all x := by
+      intro x hx
+      rw [hcmp'.arrSet_congr] at hx
+      rw [ArrSet.carve preprocessArrs hsub ArrayFieldTag.all_nodup hpre_nd]
+      have hnin : ∀ a ∈ ArrayFieldTag.all.filter (· ∉ preprocessArrs), a ∉ preprocessArrs := by
+        intro a ha; simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2
+      rw [ArrSet.congr_vals (fun a ha => Proofs.Full.patchArr_mem ha),
+        ArrSet.congr_vals (fun a ha => Proofs.Full.patchArr_not_mem (hnin a ha))]
+      exact hx
     have hwrap : ∀ {X1 X2 : Mem 64 → Prop} {m' : Mem 64},
-        ((region work_ptr (fullAlignPad work_ptr) ⋆ FullM6HdrMem c' ext' s') ⋆
-          (bytes cnf_ptr cnfBytes ⋆ X1 ⋆ X2 ⋆ R)) m' →
+        (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h' ext' vs' ⋆ X1 ⋆ X2 ⋆
+          (ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆ Pad ⋆
+            region work_ptr (fullAlignPad work_ptr) ⋆ R)) m' →
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ X1 ⋆ X2 ⋆ R) m' := by
       intro X1 X2 m' hm'
-      have hcoll : (region work_ptr wlen ⋆ (bytes cnf_ptr cnfBytes ⋆ X1 ⋆ X2 ⋆ R)) m' :=
-        sep_mono hback hm'
-      framecalc using hcoll
+      dsimp only [SearchPrepMem] at hm'
+      have hm'_p : (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+          ArrSet h' ArrayFieldTag.all vs_all ⋆ Pad ⋆
+          region work_ptr (fullAlignPad work_ptr) ⋆ (X1 ⋆ X2 ⋆ R)) m' := by
+        have hm'_0 : ((ArrSet h' preprocessArrs vs' ⋆
+              ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0) ⋆
+            (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ Pad ⋆
+              region work_ptr (fullAlignPad work_ptr) ⋆ (X1 ⋆ X2 ⋆ R))) m' := by
+          framecalc using hm'
+        have hm'_1 := sep_mono hmerge_arr hm'_0
+        framecalc using hm'_1
+      have hreg' : ∀ m_body,
+          (region (work_ptr + BitVec.ofNat 64 (fullAlignPad work_ptr) +
+              BitVec.ofNat 64 fullM6ExtBytes) 1152 ⋆
+            region (work_ptr + BitVec.ofNat 64 (fullAlignPad work_ptr) +
+              BitVec.ofNat 64 fullM6ExtBytes - 2304#64) 2304 ⋆
+            Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+          region (work_ptr + BitVec.ofNat 64 (fullAlignPad work_ptr))
+            (wlen - fullAlignPad work_ptr) m_body := fun m_body hb => by
+        simpa [fullM6WorkBase, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by unfold fullAlignPad Proofs.Search.alignPad at *; omega :
+            wlen - fullAlignPad work_ptr < 2 ^ 64)] using hreg m_body hb
+      have hrestored := Proofs.Search.restore_work_region_from_hdr (wlen := wlen) (hh := h')
+        (by omega) (by
+          unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes at hw_ge
+          unfold fullAlignPad Proofs.Search.alignPad at *
+          omega)
+        hmd0 hm6' hcmp' hsb' hlen_all hreg' hm'_p
+      framecalc using hrestored
     refine hQl r m3 (hQ r outBytes written m3 hr3 hwr_lt
       (fun hz => by
-        obtain ⟨hz0, hm3⟩ := h0 hz
-        refine ⟨hz0, hwrap ?_⟩
-        framecalc using hm3)
+        obtain ⟨hz0, hm3⟩ := h0' hz
+        exact ⟨hz0, hwrap hm3⟩)
       (fun hnz => by
-        obtain ⟨hpos, hle, hlen_eq, hsnd, h20s, h10s, hm3⟩ := h1 hnz
-        refine ⟨hpos, hle, hlen_eq, hsnd, h20s, h10s, hwrap ?_⟩
-        framecalc using hm3)
+        obtain ⟨hpos, hle, hlen_eq, hsnd, h20s, h10s, hm3⟩ := h1' hnz
+        exact ⟨hpos, hle, hlen_eq, hsnd, h20s, h10s, hwrap hm3⟩)
       (fun mv nc i0 _ _ _ _ _ hi0 hph0 hu0 hge12 => ?_))
-    · have hph_eq := hph_c.symm.trans hph0
+    · have hph_eq := hph_lrat.symm.trans hph0
       simp only [Option.some.injEq, Prod.mk.injEq] at hph_eq
       rcases hph_eq with ⟨hmv_eq, hnc_eq, hdrop_eq⟩
       have hj_eq : j = i0 := by
@@ -325,12 +369,12 @@ theorem kissat_simplify_export_bytes_wp (Γ : Env)
                 · intro _
                   have hpad8 := fullAlignPad_lt8 work_ptr
                   have h3456 : fullAlignPad work_ptr + fullM6HdrTotalBytes < 2 ^ 64 := by
-                    unfold fullM6HdrTotalBytes; omega
+                    unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes; omega
                   have hpad_bv : ((8#64 - (work_ptr &&& 7#64)) &&& 7#64) + 3456#64 =
                       BitVec.ofNat 64 (fullAlignPad work_ptr + fullM6HdrTotalBytes) := by
                     rw [bv64_alignPad]; apply BitVec.eq_of_toNat_eq
                     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-                    unfold fullM6HdrTotalBytes; omega
+                    unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes; omega
                   have hult_iff : BitVec.ult (BitVec.ofNat 64 wlen)
                       (((8#64 - (work_ptr &&& 7#64)) &&& 7#64) + 3456#64) = true ↔
                       wlen < fullAlignPad work_ptr + fullM6HdrTotalBytes := by
@@ -395,7 +439,7 @@ private theorem stEnv_hdr : ∀ a m Q X, kissatEmitDimacsHdrSpec a m Q X →
     exportCnfStateEnv "kissat_emit_dimacs_hdr" [i64, i64, i64, i64, i64] [i64] a m Q X :=
   fun _ _ _ _ h => by simpa [exportCnfStateEnv, exportCnfFmtEnv] using h
 
-private theorem stEnv_backtrack : ∀ a m Q X, fullBacktrackSpec a m Q X →
+private theorem stEnv_backtrack : ∀ a m Q X, Spec.Backtrack.backtrackSpec a m Q X →
     exportCnfStateEnv "kissat_backtrack" [i64, i64] [] a m Q X :=
   fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h
 
@@ -435,7 +479,7 @@ theorem exportCnfEntryEnv_cnf_bytes :
   fun _ _ _ _ h => Or.inr (Or.inr (Or.inr (Or.inr (stEnv_cnf_bytes _ _ _ _ h))))
 
 theorem exportCnfEntryEnv_backtrack :
-    ∀ a m Q X, fullBacktrackSpec a m Q X →
+    ∀ a m Q X, Spec.Backtrack.backtrackSpec a m Q X →
       exportCnfEntryEnv "kissat_backtrack" [i64, i64] [] a m Q X :=
   fun _ _ _ _ h => Or.inr (Or.inr (Or.inr (Or.inr (stEnv_backtrack _ _ _ _ h))))
 
@@ -445,7 +489,7 @@ theorem exportCnfEntryEnv_mem_init :
   fun _ _ _ _ h => Or.inr (Or.inl ⟨⟨rfl, rfl, rfl⟩, h⟩)
 
 theorem exportCnfEntryEnv_parse :
-    ∀ a m Q X, fullParseBodySpec a m Q X →
+    ∀ a m Q X, Spec.Parse.parseDimacsBodyImplSpec a m Q X →
       exportCnfEntryEnv "kissat_parse_dimacs_body_impl" [i64, i64] [i64] a m Q X :=
   fun _ _ _ _ h => Or.inr (Or.inr (Or.inl ⟨⟨rfl, rfl, rfl⟩, h⟩))
 
@@ -496,11 +540,11 @@ theorem exportCnfEntryOnlyEnv_bytes :
 
 /-- `ModuleOk` soundness for the entire `12`-fn exporter stack inside an arbitrary `Γ : Env`. -/
 theorem exportCnfEntryFns_sound_in (Γ : Env)
-    (hBacktrack : ∀ a m Q X, fullBacktrackSpec a m Q X →
+    (hBacktrack : ∀ a m Q X, Spec.Backtrack.backtrackSpec a m Q X →
       Γ "kissat_backtrack" [i64, i64] [] a m Q X)
     (hMemInit : ∀ a m Q X, fullM6MemInitExactSpec a m Q X →
       Γ "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64] a m Q X)
-    (hParse : ∀ a m Q X, fullParseBodySpec a m Q X →
+    (hParse : ∀ a m Q X, Spec.Parse.parseDimacsBodyImplSpec a m Q X →
       Γ "kissat_parse_dimacs_body_impl" [i64, i64] [i64] a m Q X)
     (hPre : ∀ a m Q X, fullM6PreprocessSpec a m Q X →
       Γ "kissat_preprocess" [i64] [i64] a m Q X)

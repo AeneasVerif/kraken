@@ -139,7 +139,7 @@ private meta def evalSimplifyGuard (s : String) (cap wcap fuel : BitVec 64)
   -- Concrete non-trivial `kissat_export_cnf_bytes` execution on `nvExportUnitMem`:
   match interpModule exportCnfEntryMod 100000 "kissat_export_cnf_bytes"
       [i64, i64, i64, i64] [i64]
-      (nvM6SatCfg.hdr, nvOutBufPtr, 64#64, nvOutDescPtr + 16#64, ()) nvExportUnitMem with
+      (nvM6SatHp, nvOutBufPtr, 64#64, nvOutDescPtr + 16#64, ()) nvExportUnitMem with
   | .ok (ok, ()) m' =>
     let (nUnit, obsUnit) := readOutSlice m' nvOutDescPtr nvOutBufPtr
     assertEq ok 1#64 "nvExportUnitMem ok"
