@@ -1,0 +1,268 @@
+module
+
+/-!
+# FastInterp Bytecode Instructions and Program Representation
+
+Flat register-bytecode instruction set (`Instr`) with strictly scalar fields (`Slot`, `UInt64`,
+`UInt32`, `UInt8` — zero `Nat`, zero `String`, zero `Ty` at run time) and compiled module container
+(`FnInfo`, `Prog`, `Prog.wf`).
+
+Values are stored zero-extended in 64-bit frame slots (`Slot := UInt16`), with `.bool` encoded as
+`0` (`false`) or `1` (`true`) and `.bits n` (`n ≤ 64`) encoded as `UInt64.ofNat v.toNat`.
+-/
+
+set_option autoImplicit false
+
+@[expose] public section
+
+namespace LeanQbe.T.FastInterp
+
+/-- Frame slot index (`< 16` in unboxed `R16` registers, `≥ 16` in spill storage). -/
+abbrev Slot := UInt16
+
+/-- Comparison predicate codes encoded as `UInt8` for scalar `Instr` storage.
+`0 = eq, 1 = ne, 2 = ult, 3 = ule, 4 = ugt, 5 = uge, 6 = slt, 7 = sle, 8 = sgt, 9 = sge`. -/
+abbrev CmpCode := UInt8
+
+/-- Flat register-bytecode instruction set with strictly scalar operands. -/
+inductive Instr where
+  /-- Masked addition `(a + b) &&& m`. -/
+  | addM (d a b : Slot) (m : UInt64)
+  /-- Masked subtraction `(a - b) &&& m`. -/
+  | subM (d a b : Slot) (m : UInt64)
+  /-- Masked multiplication `(a * b) &&& m`. -/
+  | mulM (d a b : Slot) (m : UInt64)
+  /-- Masked negation `(0 - a) &&& m`. -/
+  | negM (d a : Slot) (m : UInt64)
+  /-- Bitwise AND `a &&& b`. -/
+  | and (d a b : Slot)
+  /-- Bitwise OR `a ||| b`. -/
+  | or (d a b : Slot)
+  /-- Bitwise XOR `a ^^^ b`. -/
+  | xor (d a b : Slot)
+  /-- Masked bitwise NOT `(~~~a) &&& m`. -/
+  | notM (d a : Slot) (m : UInt64)
+  /-- Masked logical left shift `(a <<< (b % n)) &&& m`. -/
+  | shlM (d a b : Slot) (n : UInt8) (m : UInt64)
+  /-- Logical right shift `a >>> (b % n)` (assumes `a < 2^n`). -/
+  | lshr (d a b : Slot) (n : UInt8)
+  /-- Masked arithmetic right shift of width `n` (`1 ≤ n ≤ 64`, `m = 2^n - 1`). -/
+  | ashr (d a b : Slot) (n : UInt8) (m : UInt64)
+  /-- Masked rotate left of width `n` (`1 ≤ n ≤ 64`, `m = 2^n - 1`). -/
+  | rotl (d a b : Slot) (n : UInt8) (m : UInt64)
+  /-- Masked rotate right of width `n` (`1 ≤ n ≤ 64`, `m = 2^n - 1`). -/
+  | rotr (d a b : Slot) (n : UInt8) (m : UInt64)
+  /-- Immediate masked addition `(a + imm) &&& m`. -/
+  | addI (d a : Slot) (imm m : UInt64)
+  /-- Immediate masked subtraction `(a - imm) &&& m`. -/
+  | subI (d a : Slot) (imm m : UInt64)
+  /-- Immediate masked multiplication `(a * imm) &&& m`. -/
+  | mulI (d a : Slot) (imm m : UInt64)
+  /-- Immediate bitwise AND `a &&& imm`. -/
+  | andI (d a : Slot) (imm : UInt64)
+  /-- Immediate bitwise OR `a ||| imm`. -/
+  | orI (d a : Slot) (imm : UInt64)
+  /-- Immediate bitwise XOR `a ^^^ imm`. -/
+  | xorI (d a : Slot) (imm : UInt64)
+  /-- Immediate masked logical left shift `(a <<< amt) &&& m`. -/
+  | shlI (d a : Slot) (amt : UInt8) (m : UInt64)
+  /-- Immediate logical right shift `a >>> amt`. -/
+  | lshrI (d a : Slot) (amt : UInt8)
+  /-- Immediate masked arithmetic right shift (`sh = 64 - n`, `amt + sh < 64`). -/
+  | ashrI (d a : Slot) (amt sh : UInt8) (m : UInt64)
+  /-- Immediate masked rotate left (`amt < n`, `1 ≤ n ≤ 64`). -/
+  | rotlI (d a : Slot) (amt n : UInt8) (m : UInt64)
+  /-- Immediate masked rotate right (`amt < n`, `1 ≤ n ≤ 64`). -/
+  | rotrI (d a : Slot) (amt n : UInt8) (m : UInt64)
+  /-- Slot-to-slot move `d := a`. -/
+  | mov (d a : Slot)
+  /-- Load 64-bit constant `d := imm`. -/
+  | movI (d : Slot) (imm : UInt64)
+  /-- Integer comparison (`o < 10`, `sh = 64 - n` for sign extension). -/
+  | cmp (o : CmpCode) (d a b : Slot) (sh : UInt8)
+  /-- Immediate integer comparison (`o < 10`, `sh = 64 - n`). -/
+  | cmpI (o : CmpCode) (d a : Slot) (imm : UInt64) (sh : UInt8)
+  /-- Conditional select `d := if c != 0 then a else b`. -/
+  | select (d c a b : Slot)
+  /-- Zero extension `d := a` (slot values are already zero-extended). -/
+  | zext (d a : Slot)
+  /-- Sign extension from `64 - sh` bits masked to `m`. -/
+  | sext (d a : Slot) (sh : UInt8) (m : UInt64)
+  /-- Truncation `d := a &&& m`. -/
+  | trunc (d a : Slot) (m : UInt64)
+  /-- Multi-result add with carry `(sum, cout) := a + b + cin` at width `n`. -/
+  | addc (dsum dcout a b c : Slot) (n : UInt8) (m : UInt64)
+  /-- Multi-result subtract with borrow `(diff, bout) := a - b - bin` masked by `m`. -/
+  | subb (ddiff dbout a b c : Slot) (m : UInt64)
+  /-- Unsigned widening multiply `(lo, hi) := a * b` at width `n`. -/
+  | umulw (dlo dhi a b : Slot) (n : UInt8) (m : UInt64)
+  /-- Signed widening multiply `(lo, hi) := a * b` at width `n` (`sh = 64 - n`). -/
+  | smulw (dlo dhi a b : Slot) (n sh : UInt8) (m : UInt64)
+  /-- Unsigned division trapping on `b == 0`. -/
+  | udiv (d a b : Slot)
+  /-- Signed division trapping on `b == 0` or `intMin / -1` (`sh = 64 - n`, `m = 2^n - 1`). -/
+  | sdiv (d a b : Slot) (sh : UInt8) (m : UInt64)
+  /-- Unsigned remainder trapping on `b == 0`. -/
+  | urem (d a b : Slot)
+  /-- Signed remainder trapping on `b == 0` or `intMin % -1`. -/
+  | srem (d a b : Slot) (sh : UInt8) (m : UInt64)
+  /-- Total unsigned division (`a / 0 = 0`). -/
+  | udiv0 (d a b : Slot)
+  /-- Total signed division (`a / 0 = 0`, `intMin / -1 = intMin`). -/
+  | sdiv0 (d a b : Slot) (sh : UInt8) (m : UInt64)
+  /-- Count leading zeros at width `64 - sh`. -/
+  | clz (d a : Slot) (sh : UInt8)
+  /-- Count trailing zeros at width `n`. -/
+  | ctz (d a : Slot) (n : UInt8)
+  /-- Population count. -/
+  | popcnt (d a : Slot)
+  /-- Byte swap at byte-multiple width `64 - sh`. -/
+  | bswap (d a : Slot) (sh : UInt8)
+  /-- 1-byte little-endian load masked with `m`. -/
+  | ld1 (d a : Slot) (m : UInt64)
+  /-- 2-byte little-endian load masked with `m`. -/
+  | ld2 (d a : Slot) (m : UInt64)
+  /-- 4-byte little-endian load masked with `m`. -/
+  | ld4 (d a : Slot) (m : UInt64)
+  /-- 8-byte little-endian load masked with `m`. -/
+  | ld8 (d a : Slot) (m : UInt64)
+  /-- 1-byte boolean load (traps if byte > 1). -/
+  | ldBool (d a : Slot)
+  /-- 1-byte store. -/
+  | st1 (v a : Slot)
+  /-- 2-byte store. -/
+  | st2 (v a : Slot)
+  /-- 4-byte store. -/
+  | st4 (v a : Slot)
+  /-- 8-byte store. -/
+  | st8 (v a : Slot)
+  /-- Unconditional jump to PC `tgt`. -/
+  | jmp (tgt : UInt32)
+  /-- Conditional branch to `tgt` when slot `c != 0`. -/
+  | jnz (c : Slot) (tgt : UInt32)
+  /-- Call `fn`, reading `arity` args at `argBase` and writing results at `retBase`. -/
+  | call (fn : UInt32) (argBase retBase : Slot)
+  /-- Return `retCount` values starting at `resBase`. -/
+  | ret (resBase : Slot)
+  /-- Trap (undefined behavior). -/
+  | trap
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Compiled function metadata (scalar fields only). -/
+structure FnInfo where
+  entry : UInt32
+  codeLen : UInt32
+  arity : UInt16
+  retCount : UInt16
+  numSlots : UInt16
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Compiled bytecode program. `fnNames[i]` holds the symbol name of `fns[i]`. -/
+structure Prog where
+  code : Array Instr
+  fns : Array FnInfo
+  fnNames : Array String
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Find function index by symbol name (used once at initialization, not in the dispatch loop). -/
+def Prog.findFn (P : Prog) (name : String) : Option Nat :=
+  P.fnNames.findIdx? (· == name)
+
+/-- Check that a PC target `tgt` falls inside `caller`'s code range. -/
+def tgtInRange (caller : FnInfo) (tgt : UInt32) : Bool :=
+  caller.entry.toNat ≤ tgt.toNat &&
+    tgt.toNat < caller.entry.toNat + caller.codeLen.toNat
+
+/-- Check slot and scalar-field invariants for a single instruction inside `caller`. -/
+def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
+  let ns := caller.numSlots.toNat
+  let ok1 (a : Slot) := a.toNat < ns
+  let ok2 (a b : Slot) := a.toNat < ns && b.toNat < ns
+  let ok3 (a b c : Slot) := a.toNat < ns && b.toNat < ns && c.toNat < ns
+  let ok4 (a b c d : Slot) := a.toNat < ns && b.toNat < ns && c.toNat < ns && d.toNat < ns
+  let ok5 (a b c d e : Slot) := ok4 a b c d && e.toNat < ns
+  let okWidth (n : UInt8) := 1 ≤ n.toNat && n.toNat ≤ 64
+  match ins with
+  | .addM d a b _ | .subM d a b _ | .mulM d a b _
+  | .and d a b | .or d a b | .xor d a b
+  | .udiv d a b | .urem d a b | .udiv0 d a b =>
+    ok3 d a b
+  | .shlM d a b n _ | .lshr d a b n | .ashr d a b n _
+  | .rotl d a b n _ | .rotr d a b n _ =>
+    ok3 d a b && okWidth n
+  | .negM d a _ | .notM d a _ | .addI d a _ _ | .subI d a _ _ | .mulI d a _ _
+  | .andI d a _ | .orI d a _ | .xorI d a _
+  | .mov d a | .zext d a | .trunc d a _ | .popcnt d a
+  | .ld1 d a _ | .ld2 d a _ | .ld4 d a _ | .ld8 d a _ | .ldBool d a
+  | .st1 d a | .st2 d a | .st4 d a | .st8 d a =>
+    ok2 d a
+  | .shlI d a amt _ | .lshrI d a amt =>
+    ok2 d a && amt.toNat < 64
+  | .ashrI d a amt sh _ =>
+    ok2 d a && amt.toNat + sh.toNat < 64
+  | .rotlI d a amt n _ | .rotrI d a amt n _ =>
+    ok2 d a && okWidth n && amt.toNat < n.toNat
+  | .movI d _ =>
+    ok1 d
+  | .cmp o d a b sh =>
+    ok3 d a b && o.toNat < 10 && sh.toNat < 64
+  | .cmpI o d a _ sh =>
+    ok2 d a && o.toNat < 10 && sh.toNat < 64
+  | .select d c a b =>
+    ok4 d c a b
+  | .sext d a sh _ | .clz d a sh | .bswap d a sh =>
+    ok2 d a && sh.toNat < 64
+  | .ctz d a n =>
+    ok2 d a && okWidth n
+  | .addc d0 d1 a b c n _ =>
+    ok5 d0 d1 a b c && n.toNat ≤ 64
+  | .subb d0 d1 a b c _ =>
+    ok5 d0 d1 a b c
+  | .umulw d0 d1 a b n _ =>
+    ok4 d0 d1 a b && okWidth n
+  | .smulw d0 d1 a b n sh _ =>
+    ok4 d0 d1 a b && okWidth n && sh.toNat == 64 - n.toNat
+  | .sdiv d a b sh _ | .srem d a b sh _ | .sdiv0 d a b sh _ =>
+    ok3 d a b && sh.toNat < 64
+  | .jmp tgt =>
+    tgtInRange caller tgt
+  | .jnz c tgt =>
+    ok1 c && tgtInRange caller tgt
+  | .call fnIdx argBase retBase =>
+    match fns[fnIdx.toNat]? with
+    | none => false
+    | some callee =>
+      argBase.toNat + callee.arity.toNat ≤ ns &&
+        retBase.toNat + callee.retCount.toNat ≤ ns
+  | .ret resBase =>
+    resBase.toNat + caller.retCount.toNat ≤ ns
+  | .trap => true
+
+/-- Check that every instruction in `[start, start + count)` is well-formed for `caller`. -/
+def wfRange (code : Array Instr) (fns : Array FnInfo) (caller : FnInfo)
+    (start count : Nat) : Bool :=
+  match count with
+  | 0 => true
+  | k + 1 =>
+    match code[start]? with
+    | none => false
+    | some ins => ins.wf fns caller && wfRange code fns caller (start + 1) k
+
+/-- Check distinctness of symbol names in `names`. -/
+def namesNodup : List String → Bool
+  | [] => true
+  | x :: xs => !(xs.contains x) && namesNodup xs
+
+/-- Well-formedness of a compiled `Prog`: valid tables, function ranges, jump targets, and slots. -/
+def Prog.wf (P : Prog) : Bool :=
+  P.fns.size == P.fnNames.size &&
+  P.code.size < 2 ^ 32 &&
+  P.fns.size < 2 ^ 32 &&
+  namesNodup P.fnNames.toList &&
+  P.fns.all fun fn =>
+    0 < fn.codeLen.toNat &&
+    fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size &&
+    fn.arity.toNat ≤ fn.numSlots.toNat &&
+    wfRange P.code P.fns fn fn.entry.toNat fn.codeLen.toNat
+
+end LeanQbe.T.FastInterp

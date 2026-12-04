@@ -57,6 +57,9 @@ public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
+public import LeanQbe.T.FastInterp.Compile
+public import LeanQbe.T.FastInterp.Descr
+public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.Flat
 public import LeanQbe.T.FlatDirect
 public import LeanQbe.T.FlatDirectLemmas
