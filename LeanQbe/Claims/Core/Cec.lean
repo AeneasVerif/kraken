@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.Full
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
+public import LeanQbe.T.Examples.Cec.NvTier2.FullNvTier2
 
 /-!
 # CEC v2 Kitten+Kissat Combinational Equivalence Checker (`LeanQbe/Claims/Core/Cec.lean`)
@@ -37,6 +38,11 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
    - `cec_check_bytes_kitten_nv`: kernel-reduced closed-module execution on concrete `532,524 B`
      `nvKMem` (`2`-PI / `2`-gate equivalent miter, `520 KiB` workspace, zero Kissat calls)
      forces any valid `Func.wp` postcondition `Q` to hold at `20#64` with `nvKittenEvidence m'`.
+   - `cec_check_bytes_tier2_kissat_nv` & `cec_tier2_without_kissat_fails`: sharded kernel-checked
+     closed-module execution on concrete `560,160 B` `cecTier2Mem` (`xor6` `2`-PI / `6`-gate
+     miter, `560,000 B` workspace, `tick_lim = 1` forcing Kitten timeout → `cec_cone_refute_kissat`
+     → `kissat_solve_bytes`) forces `Q` to hold at `20#64` with `cecTier2Evidence m'` (`kOk = 1`,
+     `outOk = 1`, `subst[8] = 11`, and intact `159`-byte 20-clause Tseitin DIMACS tail).
 
 ## Trusted Definitions (TCB)
 * `Aig`, `Aig.Wf`, `Aig.evalNode`, `Aig.evalLit` (`Bitblast.Ref.Aig`).
@@ -49,11 +55,10 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 * **Core IR scope only (no Kraken assembly / machine-byte proof here)**: This file establishes
   arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness; dual-arch x86-64 / AArch64 `LinkedCert`
   Kraken assembly-level claims belong in `LeanQbe/Claims/{X64,Arm64}/Cec.lean`.
-* **Tier-1 Kitten NV covered; Tier-2 Kissat NV, ARiSCA cut-cone & SAT completeness**: `NV-1`
-  covers Tier-0 accept (`20#64`), `CEX_PI` (`10#64`), and Tier-1 Kitten refutation
-  (`cec_check_bytes_kitten_nv` on a `2`-PI/`2`-gate miter without `kissat_solve_bytes`). Tier-2
-  Kissat fallback NV is not separately exercised here; ARiSCA cut-cone verification lives in
-  `Claims/Core/CecHybrid.lean`, and Kitten/Kissat SAT-solver completeness is not claimed.
+* **ARiSCA cut-cone & SAT completeness**: `NV-1` covers Tier-0 accept (`20#64`), `CEX_PI`
+  (`10#64`), Tier-1 Kitten (`cec_check_bytes_kitten_nv`), and Tier-2 Kissat fallback
+  (`cec_check_bytes_tier2_kissat_nv` on `xor6` after Kitten timeout). ARiSCA cut-cone verification
+  lives in `Claims/Core/CecHybrid.lean`, and Kitten/Kissat SAT-solver completeness is not claimed.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/
@@ -75,6 +80,8 @@ open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.KissatLink
 open LeanQbe.T.Examples.Cec.Proofs.FullNv
 open LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
+open LeanQbe.T.NvKit
+open LeanQbe.T.Examples.Cec.NvTier2
 
 public section
 
@@ -298,6 +305,27 @@ theorem cec_check_bytes_kitten_nv :
       ∃ m' : Mem 64, Q (cecAccept64, ()) m' ∧ nvKittenEvidence m' :=
   LeanQbe.T.Examples.Cec.Proofs.FullNvKitten.cec_check_bytes_kitten_nv
 
+/-- `NV-1` (Tier-2 Kissat, `ret = 20#64`): any postcondition `Q` valid for `cec_check_bytes` in
+the closed `cecLinkedMod` on the `560,160`-byte `Mem 64` slab `cecTier2Mem` (`xor6` `2`-PI /
+`6`-gate miter, `560,000` B workspace, `tick_lim = 1` forcing Kitten timeout →
+`cec_cone_refute_kissat` → `kissat_solve_bytes`) must hold at `(20#64, m')` with
+`cecTier2Evidence m'`. -/
+theorem cec_check_bytes_tier2_kissat_nv :
+    ∀ (Q : Post [i64]),
+      Func.wp (Env.ofModule cecLinkedMod cecLinkedEnv)
+        LeanQbe.T.Examples.Cec.Src.Driver.cec_check_bytes_body
+        cecTier2Args cecTier2Mem Q (fun _ _ _ _ => False) →
+      ∃ m' : Mem 64, Q (cecAccept64, ()) m' ∧ cecTier2Evidence m' :=
+  LeanQbe.T.Examples.Cec.NvTier2.cecTier2_check_bytes_nv cecLinked_uninl_moduleOk
+
+/-- Negative fallback check: after Tier-1 Kitten times out on `xor6` at `tick_lim = 1`
+(`shard1Memo`), removing `cec_cone_refute_kissat` (fn `502`) from `cecTier2UTbl` causes
+`cec_cone_refute` to fail (`= none`). -/
+theorem cec_tier2_without_kissat_fails :
+    interpUMemo 4 (utblErase 4 cecTier2UTbl 502) [shard1Memo] 944 []
+      (pushListRev shard19Args []) uf_503 shard19In = none :=
+  LeanQbe.T.Examples.Cec.NvTier2.cecTier2_without_kissat_fails
+
 end
 
 /-- info: 'LeanQbe.Claims.Core.Cec.cec_moduleOk' depends on axioms:
@@ -340,5 +368,13 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_kitten_nv
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_check_bytes_tier2_kissat_nv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_tier2_kissat_nv
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_tier2_without_kissat_fails' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.Cec.cec_tier2_without_kissat_fails
 
 end LeanQbe.Claims.Core.Cec

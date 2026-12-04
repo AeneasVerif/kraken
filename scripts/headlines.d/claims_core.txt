@@ -55,6 +55,8 @@ LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_nv_parse_nonequiv
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_check_bytes_accept_nv
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_check_bytes_kitten_nv
+LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_check_bytes_tier2_kissat_nv
+LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_tier2_without_kissat_fails
 LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cecHyb_moduleOk
 LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cecHybModule_wf
 LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cecHybLinked_moduleOk

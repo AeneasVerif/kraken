@@ -241,6 +241,7 @@ LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_consiste
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_accept_mul2
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_reject
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_kitten_run
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_tier2_kissat_run
 # LeanQbe.Claims.X64.CecFrontDoor
 LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_legalSigAll
 LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_bound_le

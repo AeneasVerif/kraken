@@ -58,6 +58,7 @@ public import LeanQbe.T.Amd64.CecCert
 public import LeanQbe.T.Amd64.CecCertKitten
 public import LeanQbe.T.Amd64.CecFrontDoorCert
 public import LeanQbe.T.Amd64.CecHybCert
+public import LeanQbe.T.Amd64.CecNvTier2
 public import LeanQbe.T.Amd64.ChaCha
 public import LeanQbe.T.Amd64.DebugAsm
 public import LeanQbe.T.Amd64.Examples.NativeAriscaCheck

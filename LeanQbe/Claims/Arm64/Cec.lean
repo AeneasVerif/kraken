@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Arm64.CecCertKitten
+public import LeanQbe.T.Arm64.CecNvTier2
 
 /-!
 # CEC v2 SAT-Only Kitten+Kissat Certificate on AAPCS64 Arm64 (`LeanQbe/Claims/Arm64/Cec.lean`)
@@ -18,10 +19,12 @@ public import LeanQbe.T.Arm64.CecCertKitten
    embedding `cecCert.code` with `LabelsUnique`, `"cec_check_bytes"` satisfies `cecCheckBytesSpec`,
    frames callee-saved `X19..X29` / `SP` / three-buffer heap, proves `MiterEquiv` whenever
    `X0 = 20#64`, and proves `MiterNonEquiv` whenever `X0 = 10#64` (for arbitrary `hintsBs`).
-3. `cec_arm64_nv_accept_run`, `cec_arm64_nv_cex_run`, & `cec_arm64_nv_kitten_run`: Unconditional
-   concrete-host runs on `cecCert.host` returning `X0 = 20#64` on `nvProbBs` (`MiterEquiv`),
-   `X0 = 10#64` on `nvBadProbBs` + `nvCexHintsBs` (`MiterNonEquiv`), and `X0 = 20#64` on
-   `nvKProbBs` (`2`-PI/`2`-gate miter, `520 KiB` workspace, Tier-1 Kitten + `nvKittenEvidence`).
+3. `cec_arm64_nv_accept_run`, `cec_arm64_nv_cex_run`, `cec_arm64_nv_kitten_run`, &
+   `cec_arm64_nv_tier2_kissat_run`: Unconditional concrete-host runs on `cecCert.host` returning
+   `X0 = 20#64` on `nvProbBs` (`MiterEquiv`), `X0 = 10#64` on `nvBadProbBs` + `nvCexHintsBs`
+   (`MiterNonEquiv`), `X0 = 20#64` on `nvKProbBs` (`2`-PI/`2`-gate, Tier-1 Kitten +
+   `nvKittenEvidence`), and `X0 = 20#64` on `xor6` (`cecTier2ProbBs`, `560,000` B workspace,
+   `tick_lim = 1` → Kitten timeout → Tier-2 Kissat + `cecTier2PostMem`).
 
 ## Trusted Definitions (TCB)
 * `Aig`, `Aig.evalLit`, `CecMiter`, `MiterEquiv`, `MiterNonEquiv`, `CecProb`, `parseCecProb`,
@@ -31,10 +34,10 @@ public import LeanQbe.T.Arm64.CecCertKitten
 ## Explicit Non-Claims / Known Gaps
 * **Assembly Kraken directive scope (`step1`, not `stepB`)**: Machine-byte ELF/JIT assembly and
   native decoding live in `Claims/Arm64/AsmV2.lean` / `ByteSem.lean`, not proved separately here.
-* **SAT-only (`0` ARiSCA cut-cone) & Tier-1 Kitten NV**: Bundled ARiSCA cut-cone verification
+* **SAT-only (`0` ARiSCA cut-cone) & SAT completeness**: Bundled ARiSCA cut-cone verification
   lives in `Claims/Arm64/CecHybrid.lean`. Concrete NV runs cover Tier-0 accept (`20#64`), `CEX_PI`
-  (`10#64`), and Tier-1 Kitten (`cec_arm64_nv_kitten_run`, `2`-PI/`2`-gate miter without
-  `kissat_solve_bytes`); Tier-2 Kissat fallback NV and SAT completeness are not claimed.
+  (`10#64`), Tier-1 Kitten (`cec_arm64_nv_kitten_run`), and Tier-2 Kissat fallback
+  (`cec_arm64_nv_tier2_kissat_run` on `xor6`); SAT-solver completeness is not claimed.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) via `#guard_msgs`.
 -/
 
@@ -45,6 +48,7 @@ namespace LeanQbe.Claims.Arm64.Cec
 open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.CecCert
 open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Spec LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.FullNv LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
+open LeanQbe.T.Examples.Cec.NvTier2
 open LeanQbe.T.Examples.Cec.Build.Arm64
 
 public section
@@ -251,6 +255,25 @@ theorem cec_arm64_nv_kitten_run :
         (armInit.initState (Linked.cecCert.bound "cec_check_bytes") nvKSlabBytes args)
         (armTarget.mach.labelAddr Linked.cecCert.host "cec_check_bytes")) :=
   LeanQbe.T.Arm64.CecCertKitten.cec_arm64_nv_kitten_run
+
+/-- Unconditional concrete-host AAPCS64 Arm64 Tier-2 Kissat execution (`X0 = 20#64`, `MiterEquiv`,
+`cecTier2PostMem m'`) on `Linked.cecCert.host` for `xor6` (`cecTier2ProbBs`, `560,000` B work,
+`tick_lim = 1` forcing Kitten timeout → `cec_cone_refute_kissat` → `kissat_solve_bytes`). -/
+theorem cec_arm64_nv_tier2_kissat_run :
+    Eventually (armTarget.mach.step Linked.cecCert.host)
+      (fun st => armTarget.mach.pc st = armInit.ra0 ∧
+        armTarget.mach.getGpr (armTarget.mach.data st) armInit.ret0 = 20#64 ∧
+        (∃ p : CecProb, parseCecProb cecTier2ProbBs = some p ∧ MiterEquiv p.toMiter) ∧
+        ∃ m' : Mem 64, cecTier2PostMem m' ∧
+          (armTarget.mach.mem (armTarget.mach.data st) =⋆
+            Eq m' ⋆
+            armTarget.Exit armInit.sp0 (Linked.cecCert.bound "cec_check_bytes") ⋆
+            emp))
+      (armTarget.mach.mkState
+        (armInit.initState (Linked.cecCert.bound "cec_check_bytes")
+          cecTier2SlabBytes cecTier2Args)
+        (armTarget.mach.labelAddr Linked.cecCert.host "cec_check_bytes")) :=
+  LeanQbe.T.Arm64.CecNvTier2.cec_arm64_nv_tier2_kissat_run
 end
 
 /-- info: 'LeanQbe.Claims.Arm64.Cec.armTarget_Defined_def' depends on axioms:
@@ -317,4 +340,8 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_kitten_run
+/-- info: 'LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_tier2_kissat_run' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_tier2_kissat_run
 end LeanQbe.Claims.Arm64.Cec
