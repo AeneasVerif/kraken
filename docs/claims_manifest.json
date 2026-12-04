@@ -1907,10 +1907,10 @@
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Zero-recompilation SysV x86-64 hybrid cecHybCert (583 fns = ALinked.baCert + deduplicated Kissat + Core.cecCoreLC + Art.cecArtLC, sole extern wasmGuestExtern) legality, 31104 B entry bound (<= 34816 B), and kernel compileModule emit_eq.",
+      "notes": "Zero-recompilation SysV x86-64 hybrid cecHybCert (583 fns = ALinked.baCert + deduplicated Kissat + Core.cecCoreLC + Art.cecArtLC, sole extern wasmGuestExtern) legality, 31120 B entry bound (<= 34816 B), and kernel compileModule emit_eq.",
       "level": "Assembly",
       "arch": "x64",
-      "verdicts": ["sig_legality", "stack_bound_31104", "emit_eq"],
+      "verdicts": ["sig_legality", "stack_bound_31120", "emit_eq"],
       "witness": "cecHyb_x64_emit_eq"
     },
     {
@@ -1963,10 +1963,10 @@
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Zero-recompilation AAPCS64 Arm64 hybrid cecHybCert (583 fns = ALinked.baCert + deduplicated Kissat + Core.cecCoreLC + Art.cecArtLC, sole extern wasmGuestExtern) legality, 31104 B entry bound (<= 34816 B), and kernel compileModule emit_eq.",
+      "notes": "Zero-recompilation AAPCS64 Arm64 hybrid cecHybCert (583 fns = ALinked.baCert + deduplicated Kissat + Core.cecCoreLC + Art.cecArtLC, sole extern wasmGuestExtern) legality, 31120 B entry bound (<= 34816 B), and kernel compileModule emit_eq.",
       "level": "Assembly",
       "arch": "arm64",
-      "verdicts": ["sig_legality", "stack_bound_31104", "emit_eq"],
+      "verdicts": ["sig_legality", "stack_bound_31120", "emit_eq"],
       "witness": "cecHyb_arm64_emit_eq"
     },
     {

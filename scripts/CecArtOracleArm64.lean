@@ -16,7 +16,7 @@ import LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.Core
 /-!
 # Offline AAPCS64 Arm64 Oracle Generator for CEC v2 ArtBridge (`Cec.Build.Oracle.Arm64.Art`)
 
-Generates `LeanQbe/T/Examples/Cec/Build/Oracle/Arm64/Art.lean` for the `10` functions of
+Generates `LeanQbe/T/Examples/Cec/Build/Oracle/Arm64/Art.lean` for the `14` functions of
 `cec_art_fns` against `ext0` containing the exact stack bounds matching `cecCoreLC` and
 `ALinked.baCert` (`arisca_full_solve_and_check_aig`).
 -/

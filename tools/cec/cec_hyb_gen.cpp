@@ -13,6 +13,7 @@
 //        unfreeze, and finish sweeping downstream logic.
 
 #include "cec_art_detect.hpp"
+#include "cec_art_upper.hpp"
 #include "cec_cdcl.hpp"
 #include "cec_wire.hpp"
 
@@ -195,6 +196,7 @@ SweepPassOutput run_sweep_pass(
     const HybridConfig& cfg,
     const std::vector<uint64_t>& orig_sim,
     const std::vector<ArtBundleCandidate>* bundles,
+    const std::vector<UpperArtBundle>* upper_bundles,
     Ceh2Writer& writer) {
   SweepPassOutput out;
   constexpr uint32_t kBaseWords = 6u;
@@ -208,16 +210,19 @@ SweepPassOutput run_sweep_pass(
     waig_origin[i] = 2u * i;
   }
 
+  const bool has_bundles = (bundles != nullptr && !bundles->empty()) ||
+                           (upper_bundles != nullptr && !upper_bundles->empty());
+  const bool is_pass1 = (bundles == nullptr && upper_bundles == nullptr);
   std::vector<uint32_t> frozen_cnt;
   std::vector<uint8_t> waig_frozen;
   std::vector<uint32_t> pre_art_merge_target;
   std::unordered_map<uint32_t, std::vector<size_t>> bundles_at_gate;
-  if (bundles != nullptr && !bundles->empty()) {
+  std::unordered_map<uint32_t, std::vector<size_t>> upper_bundles_at_gate;
+  if (has_bundles) {
     frozen_cnt.assign(orig_len, 0u);
     waig_frozen.assign(prob.n_pi + 1u, 0u);
     pre_art_merge_target.assign(orig_len, kCecNone);
-    for (size_t bi = 0u; bi < bundles->size(); ++bi) {
-      const auto& b = (*bundles)[bi];
+    auto register_base = [&](const ArtBundleCandidate& b) {
       for (uint32_t g : b.frozen_orig_gates) {
         if (g < orig_len) ++frozen_cnt[g];
       }
@@ -228,7 +233,18 @@ SweepPassOutput run_sweep_pass(
           pre_art_merge_target[pm.orig_gate] = pm.orig_other_lit;
         }
       }
-      bundles_at_gate[b.max_orig_gate].push_back(bi);
+    };
+    if (bundles != nullptr) {
+      for (size_t bi = 0u; bi < bundles->size(); ++bi) {
+        register_base((*bundles)[bi]);
+        bundles_at_gate[(*bundles)[bi].max_orig_gate].push_back(bi);
+      }
+    }
+    if (upper_bundles != nullptr) {
+      for (size_t bi = 0u; bi < upper_bundles->size(); ++bi) {
+        register_base((*upper_bundles)[bi].base);
+        upper_bundles_at_gate[(*upper_bundles)[bi].base.max_orig_gate].push_back(bi);
+      }
     }
   }
 
@@ -430,7 +446,7 @@ SweepPassOutput run_sweep_pass(
           writer.add_equiv_sat(g, r_w, 0u, res.cone);
           subst[g] = r_w;
           ++out.merges;
-          if (bundles == nullptr) {
+          if (is_pass1) {
             out.merges_list.push_back({g, lit_to_orig(r_w)});
             pass_unknown_sat = 0u;
           }
@@ -448,7 +464,7 @@ SweepPassOutput run_sweep_pass(
         } else if (res.status == SatStatus::Unknown) {
           ++pass_unknown_sat;
           ++total_unknown_sat;
-          if (bundles == nullptr) {
+          if (is_pass1) {
             out.unknown_pairs.push_back({g, lit_to_orig(r_w)});
           }
         }
@@ -457,6 +473,62 @@ SweepPassOutput run_sweep_pass(
         bucket.push_back(t_w ^ t_pol);
       }
     }
+
+    auto post_commit = [&](const ArtBundleCandidate& b,
+                           const std::vector<uint32_t>& lhs_lits,
+                           const std::vector<uint32_t>& rhs_lits,
+                           bool committed) {
+      if (committed) {
+        for (size_t j = 0u; j < b.orig_targets.size(); ++j) {
+          subst[b.orig_targets[j]] = rhs_lits[j];
+          ++out.merges;
+        }
+        ++out.art_cuts;
+        if (!b.re_strash_gates.empty()) {
+          const uint32_t new_cap = (orig_len + 4u * prob.n_out + 1u) & 0xFFFFFFFEu;
+          if (waig.new_len() + b.re_strash_gates.size() <= new_cap) {
+            writer.add_re_strash(b.re_strash_gates);
+            for (uint32_t g_rs : b.re_strash_gates) {
+              const auto [rl0, rl1] = prob.gates[g_rs - (prob.n_pi + 1u)];
+              const uint32_t rs0 = subst[rl0 >> 1] ^ (rl0 & 1u);
+              const uint32_t rs1 = subst[rl1 >> 1] ^ (rl1 & 1u);
+              bool rcreated = false;
+              const uint32_t rt_w = waig.mk_and(rs0, rs1, &rcreated);
+              subst[g_rs] = rt_w;
+              if (rcreated) {
+                const uint32_t nid = rt_w >> 1;
+                if (waig_origin.size() <= nid) waig_origin.resize(nid + 1u, 0u);
+                waig_origin[nid] = g_rs << 1;
+                append_new_sim(nid, rs0, rs1, false);
+              } else if (!waig_frozen.empty() && (rt_w >> 1) < waig_frozen.size()) {
+                waig_frozen[rt_w >> 1] = 0u;
+              }
+              if (do_fraig) {
+                uint32_t rp = 0;
+                const SigKey rk = norm_key(rt_w, rp);
+                auto& rbucket = sig_map[rk];
+                const uint32_t entry = rt_w ^ rp;
+                rbucket.erase(std::remove(rbucket.begin(), rbucket.end(), entry), rbucket.end());
+                rbucket.insert(rbucket.begin(), entry);
+                if (rbucket.size() > 16u) rbucket.pop_back();
+              }
+            }
+            ++out.re_strash_ops;
+          }
+        }
+      }
+      for (uint32_t fg : b.frozen_orig_gates) {
+        if (fg < frozen_cnt.size() && frozen_cnt[fg] > 0u) --frozen_cnt[fg];
+      }
+      for (uint32_t lit : lhs_lits) {
+        const uint32_t nd = lit >> 1;
+        if (nd < waig_frozen.size()) waig_frozen[nd] = 0u;
+      }
+      for (uint32_t lit : rhs_lits) {
+        const uint32_t nd = lit >> 1;
+        if (nd < waig_frozen.size()) waig_frozen[nd] = 0u;
+      }
+    };
 
     auto it_b = bundles_at_gate.find(g);
     if (it_b != bundles_at_gate.end()) {
@@ -467,57 +539,24 @@ SweepPassOutput run_sweep_pass(
           cur = g + 1u;
         }
         ArtCutHint hint;
-        if (build_pass2_art_cut_hint(waig, subst, b, cfg.art_cfg, hint)) {
-          writer.add_equiv_art_cut(hint);
-          for (size_t j = 0u; j < b.orig_targets.size(); ++j) {
-            subst[b.orig_targets[j]] = hint.rhs[j];
-            ++out.merges;
-          }
-          ++out.art_cuts;
-          if (!b.re_strash_gates.empty()) {
-            const uint32_t new_cap = (orig_len + 4u * prob.n_out + 1u) & 0xFFFFFFFEu;
-            if (waig.new_len() + b.re_strash_gates.size() <= new_cap) {
-              writer.add_re_strash(b.re_strash_gates);
-              for (uint32_t g_rs : b.re_strash_gates) {
-                const auto [rl0, rl1] = prob.gates[g_rs - (prob.n_pi + 1u)];
-                const uint32_t rs0 = subst[rl0 >> 1] ^ (rl0 & 1u);
-                const uint32_t rs1 = subst[rl1 >> 1] ^ (rl1 & 1u);
-                bool rcreated = false;
-                const uint32_t rt_w = waig.mk_and(rs0, rs1, &rcreated);
-                subst[g_rs] = rt_w;
-                if (rcreated) {
-                  const uint32_t nid = rt_w >> 1;
-                  if (waig_origin.size() <= nid) waig_origin.resize(nid + 1u, 0u);
-                  waig_origin[nid] = g_rs << 1;
-                  append_new_sim(nid, rs0, rs1, false);
-                } else if (!waig_frozen.empty() && (rt_w >> 1) < waig_frozen.size()) {
-                  waig_frozen[rt_w >> 1] = 0u;
-                }
-                if (do_fraig) {
-                  uint32_t rp = 0;
-                  const SigKey rk = norm_key(rt_w, rp);
-                  auto& rbucket = sig_map[rk];
-                  const uint32_t entry = rt_w ^ rp;
-                  rbucket.erase(std::remove(rbucket.begin(), rbucket.end(), entry), rbucket.end());
-                  rbucket.insert(rbucket.begin(), entry);
-                  if (rbucket.size() > 16u) rbucket.pop_back();
-                }
-              }
-              ++out.re_strash_ops;
-            }
-          }
+        const bool ok = build_pass2_art_cut_hint(waig, subst, b, cfg.art_cfg, hint);
+        if (ok) writer.add_equiv_art_cut(hint);
+        post_commit(b, hint.lhs, hint.rhs, ok);
+      }
+    }
+
+    auto it_ub = upper_bundles_at_gate.find(g);
+    if (it_ub != upper_bundles_at_gate.end()) {
+      for (size_t bi : it_ub->second) {
+        const auto& ub = (*upper_bundles)[bi];
+        if (cur < g + 1u) {
+          writer.add_strash(g + 1u);
+          cur = g + 1u;
         }
-        for (uint32_t fg : b.frozen_orig_gates) {
-          if (fg < frozen_cnt.size() && frozen_cnt[fg] > 0u) --frozen_cnt[fg];
-        }
-        for (uint32_t lit : hint.lhs) {
-          const uint32_t nd = lit >> 1;
-          if (nd < waig_frozen.size()) waig_frozen[nd] = 0u;
-        }
-        for (uint32_t lit : hint.rhs) {
-          const uint32_t nd = lit >> 1;
-          if (nd < waig_frozen.size()) waig_frozen[nd] = 0u;
-        }
+        ArtCutAuxHint aux_hint;
+        const bool ok = build_pass2_art_cut_aux_hint(waig, subst, ub, cfg.art_cfg, aux_hint);
+        if (ok) writer.add_equiv_art_cut_aux(aux_hint);
+        post_commit(ub.base, aux_hint.lhs, aux_hint.rhs, ok);
       }
     }
   }
@@ -538,7 +577,7 @@ SweepPassOutput run_sweep_pass(
       const uint32_t nl = subst[ol >> 1] ^ (ol & 1u);
       const uint32_t nr = subst[or_ >> 1] ^ (or_ & 1u);
       if (nl == nr) continue;
-      if (bundles == nullptr && cfg.art_cut && total_unknown_sat >= 8u &&
+      if (is_pass1 && cfg.art_cut && total_unknown_sat >= 8u &&
           out_unknown_cnt >= 4u) {
         out.unresolved_pos.push_back(idx);
         continue;
@@ -640,7 +679,7 @@ SweepPassOutput run_hybrid_sweeper(const CecProb& prob, const HybridConfig& cfg,
   }
 
   // Pass 1: standard FRAIG sweep (`0` ARiSCA overhead if Pass 1 resolves everything).
-  out = run_sweep_pass(prob, cfg, orig_sim, nullptr, writer);
+  out = run_sweep_pass(prob, cfg, orig_sim, nullptr, nullptr, writer);
   if (out.status != "UNKNOWN" || !cfg.art_cut || cfg.mode != "fraig") {
     return out;
   }
@@ -655,14 +694,32 @@ SweepPassOutput run_hybrid_sweeper(const CecProb& prob, const HybridConfig& cfg,
   std::vector<ArtBundleCandidate> bundles = detect_art_word_bundles(
       prob, out.unresolved_pos, out.unknown_pairs, out.merges_list,
       art_cfg, &orig_sim, cfg.sim_words);
-  if (bundles.empty()) {
+  std::vector<UpperArtBundle> upper_bundles;
+  if (cfg.art_cfg.spec_path.empty()) {
+    std::vector<uint8_t> cov_po(prob.n_out, 0u);
+    for (const auto& b : bundles) {
+      for (uint32_t idx : b.covered_out_indices) {
+        if (idx < cov_po.size()) cov_po[idx] = 1u;
+      }
+    }
+    std::vector<uint32_t> rem_unres;
+    for (uint32_t idx : out.unresolved_pos) {
+      if (idx < cov_po.size() && !cov_po[idx]) rem_unres.push_back(idx);
+    }
+    if (!rem_unres.empty()) {
+      upper_bundles = detect_upper_art_bundles(
+          prob, rem_unres, out.merges_list, art_cfg, &orig_sim, cfg.sim_words);
+    }
+  }
+  if (bundles.empty() && upper_bundles.empty()) {
     if (!cfg.art_cfg.deadline_explicit && !cfg.art_cfg.promo_ms_explicit &&
         out.merges >= 64u) {
       HybridConfig fcfg = cfg;
       fcfg.art_cut = false;
       fcfg.out_budget = std::min<uint64_t>(cfg.out_budget, 2000ULL);
       Ceh2Writer rw;
-      SweepPassOutput r_out = run_sweep_pass(prob, fcfg, orig_sim, nullptr, rw);
+      SweepPassOutput r_out =
+          run_sweep_pass(prob, fcfg, orig_sim, nullptr, nullptr, rw);
       if (r_out.status != "UNKNOWN") {
         writer = std::move(rw);
         return r_out;
@@ -673,7 +730,7 @@ SweepPassOutput run_hybrid_sweeper(const CecProb& prob, const HybridConfig& cfg,
 
   Ceh2Writer pass2_writer;
   SweepPassOutput pass2_out =
-      run_sweep_pass(prob, cfg, orig_sim, &bundles, pass2_writer);
+      run_sweep_pass(prob, cfg, orig_sim, &bundles, &upper_bundles, pass2_writer);
   if (pass2_out.art_cuts > 0u || pass2_out.status.rfind("SAT_", 0) == 0u) {
     writer = std::move(pass2_writer);
     return pass2_out;

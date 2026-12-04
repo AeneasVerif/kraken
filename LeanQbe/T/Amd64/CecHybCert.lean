@@ -49,8 +49,8 @@ theorem cecHyb_x64_legalSigAll : LegalSigAll x64LegalTarget HybLinked.cecHybMod.
 theorem cecHyb_x64_bound_le : HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" ≤ 34816 :=
   HybLinked.cecHyb_bound_le
 
-/-- Exact stack bound (`31104` B) for `"cec_check_bytes_hybrid"` in `HybLinked.cecHybCert`. -/
-theorem cecHyb_x64_bound_eq : HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" = 31104 :=
+/-- Exact stack bound (`31120` B) for `"cec_check_bytes_hybrid"` in `HybLinked.cecHybCert`. -/
+theorem cecHyb_x64_bound_eq : HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" = 31120 :=
   HybLinked.cecHyb_bound_eq
 
 /-- Whole-module stack bound check (`≤ 34816` B across all hybrid host functions). -/

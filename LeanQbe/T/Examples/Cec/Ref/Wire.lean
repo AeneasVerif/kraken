@@ -61,6 +61,8 @@ def cecOpCexPi : UInt32 := 5
 def cecOpEquivSim : UInt32 := 6
 /-- `CEH2` opcode: re-strash specified original gates under the current `subst` map. -/
 def cecOpReStrash : UInt32 := 7
+/-- `CEH2` opcode: refute a `(w_lo + w_hi)`-bit cut-cone miter with auxiliary AND gates. -/
+def cecOpEquivArtCutAux : UInt32 := 8
 
 /-- Return code for parse failure, OOM, fuel limit, or rejected check. -/
 def cecReject : UInt64 := 0
@@ -197,6 +199,8 @@ inductive Ceh2Op where
   | cexPi (piBits : Array UInt32)
   | equivSim (target : Nat) (refLit flags : UInt32) (cutNodes cone : List Nat)
   | reStrash (nodes : List Nat)
+  | equivArtCutAux (wLo : Nat) (lhs rhs : List UInt32) (cutNodes cone : List Nat)
+      (auxGates auxOlits : List UInt32) (origTargets : List Nat)
   deriving Repr, DecidableEq
 
 /-- Decode one length-prefixed `CEH2` payload (`tag`, `payload` slice of exact byte length). -/
@@ -294,6 +298,42 @@ def parseCeh2Payload (tag : UInt32) (payload : List UInt8) : Option Ceh2Op :=
         | some (nodes, _) => some (.reStrash nodes)
         | none => none
       else none
+  else if tag == cecOpEquivArtCutAux then
+    match rd32List payload 5 0 #[] with
+    | none => none
+    | some (hdr, p1) =>
+      let wLo := (hdr.getD 0 0).toNat
+      let wHi := (hdr.getD 1 0).toNat
+      let nCut := (hdr.getD 2 0).toNat
+      let nCone := (hdr.getD 3 0).toNat
+      let nAux := (hdr.getD 4 0).toNat
+      if wLo ≤ cecMaxArtWidth && 1 ≤ wHi && wHi ≤ cecMaxArtWidth &&
+          wLo + wHi ≤ cecMaxArtWidth &&
+          payload.length == 20 + 4 * (3 * wHi + 2 * wLo + nCut + nCone + 2 * nAux) then
+        match rd32List payload wHi p1 #[] with
+        | none => none
+        | some (lhs, p2) =>
+          match rd32List payload wHi p2 #[] with
+          | none => none
+          | some (rhs, p3) =>
+            match rdNatList payload nCut p3 [] with
+            | none => none
+            | some (cutNodes, p4) =>
+              match rdNatList payload nCone p4 [] with
+              | none => none
+              | some (cone, p5) =>
+                match rd32List payload (2 * nAux) p5 #[] with
+                | none => none
+                | some (auxGates, p6) =>
+                  match rd32List payload (2 * wLo) p6 #[] with
+                  | none => none
+                  | some (auxOlits, p7) =>
+                    match rdNatList payload wHi p7 [] with
+                    | none => none
+                    | some (origTargets, _) =>
+                      some (.equivArtCutAux wLo lhs.toList rhs.toList cutNodes cone
+                        auxGates.toList auxOlits.toList origTargets)
+      else none
   else
     none
 
@@ -369,6 +409,11 @@ def encodeCeh2Op : Ceh2Op → List UInt8
       ([target, refLit.toNat, flags.toNat, cutNodes.length, cone.length] ++ cutNodes ++ cone)
   | .reStrash nodes =>
     encodeCeh2Record cecOpReStrash ([nodes.length] ++ nodes)
+  | .equivArtCutAux wLo lhs rhs cutNodes cone auxGates auxOlits origTargets =>
+    encodeCeh2Record cecOpEquivArtCutAux
+      ([wLo, lhs.length, cutNodes.length, cone.length, auxGates.length / 2] ++
+        lhs.map UInt32.toNat ++ rhs.map UInt32.toNat ++ cutNodes ++ cone ++
+        auxGates.map UInt32.toNat ++ auxOlits.map UInt32.toNat ++ origTargets)
 
 /-- Encode a `CEH2` guidance stream from a list of `Ceh2Op` records. -/
 def encodeCecHints (ops : List Ceh2Op) : List UInt8 :=

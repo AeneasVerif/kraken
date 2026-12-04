@@ -28,6 +28,7 @@ enum Ceh2Tag : uint32_t {
   OP_CEX_PI = 5u,
   OP_EQUIV_SIM = 6u,
   OP_RE_STRASH = 7u,
+  OP_EQUIV_ART_CUT_AUX = 8u,
 };
 
 struct CecProb {
@@ -202,6 +203,18 @@ struct ArtCutHint {
   std::vector<uint32_t> orig_targets;
 };
 
+// Auxiliary-witness arithmetic-cut descriptor (OP_EQUIV_ART_CUT_AUX = 8).
+struct ArtCutAuxHint {
+  uint32_t w_lo = 0u;
+  std::vector<uint32_t> lhs;
+  std::vector<uint32_t> rhs;
+  std::vector<uint32_t> cut_nodes;
+  std::vector<uint32_t> cone;
+  std::vector<uint32_t> aux_gates;    // 2 * n_aux local (r0, r1) pairs
+  std::vector<uint32_t> aux_olits;    // 2 * w_lo local literals: R_L[w_lo] ++ R_R[w_lo]
+  std::vector<uint32_t> orig_targets;
+};
+
 class Ceh2Writer {
  public:
   void add_strash(uint32_t stop_node) {
@@ -251,6 +264,33 @@ class Ceh2Writer {
     pl.insert(pl.end(), h.cone.begin(), h.cone.end());
     pl.insert(pl.end(), h.orig_targets.begin(), h.orig_targets.end());
     push_record(OP_EQUIV_ART_CUT, pl);
+  }
+
+  void add_equiv_art_cut_aux(const ArtCutAuxHint& h) {
+    const size_t w_hi = h.lhs.size();
+    if (w_hi == 0u || w_hi + h.w_lo > kCecMaxArtWidth ||
+        h.rhs.size() != w_hi || h.orig_targets.size() != w_hi ||
+        (h.aux_gates.size() & 1u) != 0u ||
+        h.aux_olits.size() != 2u * static_cast<size_t>(h.w_lo)) {
+      throw std::runtime_error("invalid ArtCutAuxHint dimensions");
+    }
+    const uint32_t n_aux = static_cast<uint32_t>(h.aux_gates.size() / 2u);
+    std::vector<uint32_t> pl;
+    pl.reserve(5 + 3 * w_hi + 2 * h.w_lo + h.cut_nodes.size() + h.cone.size() +
+               h.aux_gates.size());
+    pl.push_back(h.w_lo);
+    pl.push_back(static_cast<uint32_t>(w_hi));
+    pl.push_back(static_cast<uint32_t>(h.cut_nodes.size()));
+    pl.push_back(static_cast<uint32_t>(h.cone.size()));
+    pl.push_back(n_aux);
+    pl.insert(pl.end(), h.lhs.begin(), h.lhs.end());
+    pl.insert(pl.end(), h.rhs.begin(), h.rhs.end());
+    pl.insert(pl.end(), h.cut_nodes.begin(), h.cut_nodes.end());
+    pl.insert(pl.end(), h.cone.begin(), h.cone.end());
+    pl.insert(pl.end(), h.aux_gates.begin(), h.aux_gates.end());
+    pl.insert(pl.end(), h.aux_olits.begin(), h.aux_olits.end());
+    pl.insert(pl.end(), h.orig_targets.begin(), h.orig_targets.end());
+    push_record(OP_EQUIV_ART_CUT_AUX, pl);
   }
 
   void add_output_sat(const std::vector<uint32_t>& cone) {

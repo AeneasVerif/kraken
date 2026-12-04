@@ -16,7 +16,7 @@ meta import LeanQbe.T.Examples.Cec.Src.HeaderElab
 /-!
 # CEC v2 Hybrid Acyclic Module Assembly (`Cec/Src/HybModule.lean`)
 
-Assembles `cecHybFns` (`39 + 11 = 50` C0 functions in callees-first topological order) and
+Assembles `cecHybFns` (`39 + 14 = 53` C0 functions in callees-first topological order) and
 `cecHybModule` (`12 + 1 = 13` typed `Extern`s linking `Bitblast.Src`, `Kissat.Src`, and
 `arisca_full_solve_and_check_aig` from `Arisca.WasmFull.Module`), with kernel-checked
 `cecHybModule_checkAcyclic`, `cecHybModule_wf`, and `cecHybModule_namesNodup`.
@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Cec.Src.ArtBridge
 
 @[expose] public section
 
-/-- Ordered `50` functions of the CEC v2 hybrid C0 module (`cecCoreFns ++ cec_art_fns`). -/
+/-- Ordered `53` functions of the CEC v2 hybrid C0 module (`cecCoreFns ++ cec_art_fns`). -/
 def cecHybFns : List Fn :=
   cecCoreFns ++ cec_art_fns
 
@@ -52,8 +52,8 @@ def cecHybModule : Module where
 
 end
 
-#guard cecHybModule.fns.length == 50
-#guard (cecHybModule.fns.map Fn.name).eraseDups.length == 50
+#guard cecHybModule.fns.length == 53
+#guard (cecHybModule.fns.map Fn.name).eraseDups.length == 53
 #guard cecHybModule.checkAcyclic == true
 #guard cecHybModule.exits.isEmpty
 #guard cecHybModule.fns.all (fun f => f.as.length <= 6)

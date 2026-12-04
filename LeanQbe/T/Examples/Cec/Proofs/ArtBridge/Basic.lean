@@ -568,6 +568,226 @@ public theorem cut_miter_sound {s : CecCtxState} {ng : Aig} {nCut nCone nv w : N
     ← hsound.2 ρ (UInt32.ofBitVec r) (UInt32.ofBitVec or_) hmr]
   exact hbit
 
+private theorem cut_aux_aig_wf {ng : Aig} {nCut nCone nAux : Nat}
+    {n2l l2n : List (BitVec 32)} {aig1 aig2 : List (BitVec 64)}
+    (hcutOk : CutMapOk ng (cutAigOfWords nCut nCone aig1) (n2lFun n2l) (l2nFun l2n))
+    (_ha1 : aig1.length = 1 + nCut + nCone)
+    (hpre : aig2.take (1 + nCut + nCone) = aig1.take (1 + nCut + nCone))
+    (haux : ∀ j, j < nAux →
+      let g := decodeGate64 (aig2[1 + nCut + nCone + j]?.getD 0#64)
+      (g.1 >>> 1).toNat < 1 + nCut + nCone + j ∧
+      (g.2 >>> 1).toNat < 1 + nCut + nCone + j) :
+    (cutAigOfWords nCut (nCone + nAux) aig2).Wf := by
+  have hwf1 := hcutOk.cut_wf
+  intro j hj
+  simp only [cutAigOfWords, List.size_toArray, List.length_map, List.length_range] at hj
+  have hget2 : (cutAigOfWords nCut (nCone + nAux) aig2).nodes[j]'(by
+      simp [cutAigOfWords]; exact hj) =
+      decodeGate64 (aig2[nCut + 1 + j]?.getD 0#64) := by
+    simp [cutAigOfWords]
+  rw [hget2]
+  by_cases hjc : j < nCone
+  · have hget1 : (cutAigOfWords nCut nCone aig1).nodes[j]'(by
+        simp [cutAigOfWords]; exact hjc) =
+        decodeGate64 (aig1[nCut + 1 + j]?.getD 0#64) := by
+      simp [cutAigOfWords]
+    have hidx_eq : aig2[nCut + 1 + j]? = aig1[nCut + 1 + j]? := by
+      have hlt : nCut + 1 + j < 1 + nCut + nCone := by omega
+      calc aig2[nCut + 1 + j]? = (aig2.take (1 + nCut + nCone))[nCut + 1 + j]? := by
+            rw [List.getElem?_take_of_lt hlt]
+        _ = (aig1.take (1 + nCut + nCone))[nCut + 1 + j]? := by rw [hpre]
+        _ = aig1[nCut + 1 + j]? := List.getElem?_take_of_lt hlt
+    rw [hidx_eq, ← hget1]
+    exact hwf1 j (by simp [cutAigOfWords]; exact hjc)
+  · have hauxj := haux (j - nCone) (by omega)
+    dsimp only at hauxj
+    rw [show 1 + nCut + nCone + (j - nCone) = nCut + 1 + j by omega] at hauxj
+    exact hauxj
+
+private theorem cut_aux_prefix_evalNode {ng : Aig} {nCut nCone nAux : Nat}
+    {n2l l2n : List (BitVec 32)} {aig1 aig2 : List (BitVec 64)}
+    (hcutOk : CutMapOk ng (cutAigOfWords nCut nCone aig1) (n2lFun n2l) (l2nFun l2n))
+    (hwf2 : (cutAigOfWords nCut (nCone + nAux) aig2).Wf)
+    (hpre : aig2.take (1 + nCut + nCone) = aig1.take (1 + nCut + nCone))
+    (σ : Nat → Bool) :
+    ∀ k, k < 1 + nCut + nCone →
+      (cutAigOfWords nCut (nCone + nAux) aig2).evalNode σ k =
+        (cutAigOfWords nCut nCone aig1).evalNode σ k := by
+  have hwf1 := hcutOk.cut_wf
+  intro k
+  induction k using Nat.strongRecOn with
+  | ind k ih =>
+    intro hk
+    by_cases hk0 : k = 0
+    · subst hk0; rw [Aig.evalNode_zero, Aig.evalNode_zero]
+    · by_cases hkpi : k ≤ nCut
+      · rw [Aig.evalNode_atom _ σ (by omega) hkpi, Aig.evalNode_atom _ σ (by omega) hkpi]
+      · let j := k - (nCut + 1)
+        have hjc : j < nCone := by omega
+        have hk_eq : nCut + 1 + j = k := by omega
+        have hj1 : j < (cutAigOfWords nCut nCone aig1).nodes.size := by
+          simp [cutAigOfWords]; exact hjc
+        have hj2 : j < (cutAigOfWords nCut (nCone + nAux) aig2).nodes.size := by
+          simp [cutAigOfWords]; omega
+        have hnode1 : (cutAigOfWords nCut nCone aig1).nodes[j]'hj1 =
+            decodeGate64 (aig1[nCut + 1 + j]?.getD 0#64) := by
+          simp [cutAigOfWords]
+        have hnode2 : (cutAigOfWords nCut (nCone + nAux) aig2).nodes[j]'hj2 =
+            decodeGate64 (aig2[nCut + 1 + j]?.getD 0#64) := by
+          simp [cutAigOfWords]
+        have hidx_eq : aig2[nCut + 1 + j]? = aig1[nCut + 1 + j]? := by
+          have hlt : nCut + 1 + j < 1 + nCut + nCone := by omega
+          calc aig2[nCut + 1 + j]? = (aig2.take (1 + nCut + nCone))[nCut + 1 + j]? := by
+                rw [List.getElem?_take_of_lt hlt]
+            _ = (aig1.take (1 + nCut + nCone))[nCut + 1 + j]? := by rw [hpre]
+            _ = aig1[nCut + 1 + j]? := List.getElem?_take_of_lt hlt
+        have hndEq : (cutAigOfWords nCut (nCone + nAux) aig2).nodes[j]'hj2 =
+            (cutAigOfWords nCut nCone aig1).nodes[j]'hj1 := by
+          rw [hnode2, hnode1, hidx_eq]
+        have hev1 : (cutAigOfWords nCut nCone aig1).evalNode σ k =
+            ((cutAigOfWords nCut nCone aig1).evalLit σ
+              ((cutAigOfWords nCut nCone aig1).nodes[j]'hj1).1 &&
+             (cutAigOfWords nCut nCone aig1).evalLit σ
+              ((cutAigOfWords nCut nCone aig1).nodes[j]'hj1).2) := by
+          rw [← hk_eq]; exact Aig.evalNode_gate hwf1 σ hj1
+        have hev2 : (cutAigOfWords nCut (nCone + nAux) aig2).evalNode σ k =
+            ((cutAigOfWords nCut (nCone + nAux) aig2).evalLit σ
+              ((cutAigOfWords nCut (nCone + nAux) aig2).nodes[j]'hj2).1 &&
+             (cutAigOfWords nCut (nCone + nAux) aig2).evalLit σ
+              ((cutAigOfWords nCut (nCone + nAux) aig2).nodes[j]'hj2).2) := by
+          rw [← hk_eq]; exact Aig.evalNode_gate hwf2 σ hj2
+        have hwfj := hwf1 j hj1
+        have hA1 : (cutAigOfWords nCut nCone aig1).A = nCut := rfl
+        rw [hA1] at hwfj
+        have hk0 : ((cutAigOfWords nCut nCone aig1).nodes[j].1 >>> 1).toNat < 1 + nCut + nCone := by
+          have := hwfj.1; omega
+        have hk1 : ((cutAigOfWords nCut nCone aig1).nodes[j].2 >>> 1).toNat < 1 + nCut + nCone := by
+          have := hwfj.2; omega
+        have hlt0 : ((cutAigOfWords nCut nCone aig1).nodes[j].1 >>> 1).toNat < k := by
+          have := hwfj.1; omega
+        have hlt1 : ((cutAigOfWords nCut nCone aig1).nodes[j].2 >>> 1).toNat < k := by
+          have := hwfj.2; omega
+        rw [hev2, hev1, hndEq]
+        unfold Aig.evalLit
+        rw [ih _ hlt0 hk0, ih _ hlt1 hk1]
+
+/-- The extended cut+cone+aux `aig2` and `olit` arrays satisfy ARiSCA's `AigArraysRep`. -/
+public theorem cut_aux_aig_arraysRep {nCut nCone nAux : Nat}
+    {olit : List (BitVec 32)} {aig2 : List (BitVec 64)}
+    (haL : aig2.length = 1 + nCut + nCone + nAux) :
+    AigArraysRep
+      (ariscaAigOfBitblast (cutAigOfWords nCut (nCone + nAux) aig2) (olit.map UInt32.ofBitVec))
+      aig2 olit := by
+  let gext := cutAigOfWords nCut (nCone + nAux) aig2
+  let outs := olit.map UInt32.ofBitVec
+  have hlenAig : aig2.length = gext.A + 1 + gext.nodes.size := by
+    simp only [gext, cutAigOfWords, List.size_toArray, List.length_map, List.length_range]
+    omega
+  have hlenOlit : olit.length = outs.length := by simp [outs]
+  refine ariscaAigOfBitblast_arraysRep gext outs aig2 olit hlenAig hlenOlit ?_ ?_
+  · intro j hj
+    have hgj : gext.nodes[j]'hj = decodeGate64 (aig2[nCut + 1 + j]?.getD 0#64) := by
+      simp [gext, cutAigOfWords]
+    have hget : aig2.getD (gext.A + 1 + j) 0#64 = aig2[nCut + 1 + j]?.getD 0#64 := by
+      simp [gext, cutAigOfWords, List.getD_eq_getElem?_getD]
+    rw [hget, hgj]
+    exact bv64_word_repack_decode _
+  · intro j hj
+    have hjo : j < olit.length := by simpa [outs] using hj
+    simp [outs, List.getD_eq_getElem?_getD, hjo]
+
+/-- Certificate-opaque cut+cone+aux miter soundness (`cut_aux_miter_sound`):
+ARiSCA's `ariscaCircuitProp 2#32` on the `2 * (wLo + wHi)`-output AIG (including `nAux`
+local AND gates strictly after `nCut + nCone`) certifies pairwise semantic equivalence of all
+`wHi` upper-slice working-AIG literal pairs `(pairs[j], pairs[wHi + j])` in `ng`. -/
+public theorem cut_aux_miter_sound {s : CecCtxState} {ng : Aig}
+    {nCut nCone nAux nv wLo wHi : Nat}
+    {n2l l2n pairs olit : List (BitVec 32)} {aig1 aig2 : List (BitVec 64)}
+    (hcone : CutConeInv s ng nCut nCone nv n2l l2n aig1)
+    (_ha2Len : aig2.length = 1 + nCut + nCone + nAux)
+    (hpre : aig2.take (1 + nCut + nCone) = aig1.take (1 + nCut + nCone))
+    (haux : ∀ j, j < nAux →
+      let g := decodeGate64 (aig2[1 + nCut + nCone + j]?.getD 0#64)
+      (g.1 >>> 1).toNat < 1 + nCut + nCone + j ∧
+      (g.2 >>> 1).toNat < 1 + nCut + nCone + j)
+    (_hpLen : pairs.length = 2 * wHi)
+    (hoLen : olit.length = 2 * (wLo + wHi))
+    (hmapL : ∀ j, j < wHi → ∃ l ol, pairs[j]? = some l ∧ olit[wLo + j]? = some ol ∧
+      CutLitMapped (n2lFun n2l) (UInt32.ofBitVec l) (UInt32.ofBitVec ol))
+    (hmapR : ∀ j, j < wHi → ∃ r ol, pairs[wHi + j]? = some r ∧
+      olit[2 * wLo + wHi + j]? = some ol ∧
+      CutLitMapped (n2lFun n2l) (UInt32.ofBitVec r) (UInt32.ofBitVec ol))
+    (hprop : ariscaCircuitProp 2#32
+      (ariscaAigOfBitblast (cutAigOfWords nCut (nCone + nAux) aig2) (olit.map UInt32.ofBitVec))) :
+    ∀ j, j < wHi → ∃ l r,
+      pairs[j]? = some l ∧ pairs[wHi + j]? = some r ∧
+      ∀ ρ : Nat → Bool,
+        ng.evalLit ρ (UInt32.ofBitVec l) = ng.evalLit ρ (UInt32.ofBitVec r) := by
+  let gcut := cutAigOfWords nCut nCone aig1
+  let gext := cutAigOfWords nCut (nCone + nAux) aig2
+  let outs := olit.map UInt32.ofBitVec
+  let ag := ariscaAigOfBitblast gext outs
+  have hcutOk : CutMapOk ng gcut (n2lFun n2l) (l2nFun l2n) := hcone.2.2.2.2.2
+  have ha1Len : aig1.length = 1 + nCut + nCone := by
+    have := hcone.1; have := hcone.2.1; omega
+  have hwfExt : gext.Wf := cut_aux_aig_wf hcutOk ha1Len hpre haux
+  have hsound := cut_eval_sound hcutOk
+  have houts_len : ag.outs.length = 2 * (wLo + wHi) := by
+    simp [ag, ariscaAigOfBitblast, outs, hoLen]
+  intro j hj
+  obtain ⟨l, ol, hpl, hol, hml⟩ := hmapL j hj
+  obtain ⟨r, or_, hpr, hor, hmr⟩ := hmapR j hj
+  refine ⟨l, r, hpl, hpr, fun ρ => ?_⟩
+  let σ : Nat → Bool := cutρ ng ρ (l2nFun l2n)
+  let ρ' : Nat → Bool := fun k => σ (k + 1)
+  let bvA : BitVec (wLo + wHi) := bvOfBoolFn (wLo + wHi) fun k => ag.litVal ρ' (ag.outs.getD k 0)
+  let bvB : BitVec (wLo + wHi) :=
+    bvOfBoolFn (wLo + wHi) fun k => ag.litVal ρ' (ag.outs.getD ((wLo + wHi) + k) 0)
+  have hbvEq : bvA = bvB :=
+    ariscaCircuitProp_two_slices_eq ag ρ' houts_len hprop
+      (fun k hk => (bvOfBoolFn_getLsbD (wLo + wHi)
+        (fun k => ag.litVal ρ' (ag.outs.getD k 0)) hk).symm)
+      (fun k hk => (bvOfBoolFn_getLsbD (wLo + wHi)
+        (fun k => ag.litVal ρ' (ag.outs.getD ((wLo + wHi) + k) 0)) hk).symm)
+  have hbit : bvA.getLsbD (wLo + j) = bvB.getLsbD (wLo + j) :=
+    congrArg (fun bv => bv.getLsbD (wLo + j)) hbvEq
+  rw [bvOfBoolFn_getLsbD (wLo + wHi) _ (by omega),
+    bvOfBoolFn_getLsbD (wLo + wHi) _ (by omega)] at hbit
+  have hgetA : ag.outs.getD (wLo + j) 0 = (UInt32.ofBitVec ol).toNat := by
+    simp [ag, ariscaAigOfBitblast, outs, List.getD_eq_getElem?_getD, hol]
+  have hgetB : ag.outs.getD ((wLo + wHi) + (wLo + j)) 0 = (UInt32.ofBitVec or_).toNat := by
+    rw [show (wLo + wHi) + (wLo + j) = 2 * wLo + wHi + j by omega]
+    simp [ag, ariscaAigOfBitblast, outs, List.getD_eq_getElem?_getD, hor]
+  rw [hgetA, hgetB,
+    bitblast_to_arisca_evalLit gext outs hwfExt σ (UInt32.ofBitVec ol),
+    bitblast_to_arisca_evalLit gext outs hwfExt σ (UInt32.ofBitVec or_)] at hbit
+  have hml' := hml
+  have hmr' := hmr
+  obtain ⟨vl, hφl, hnd_l, _⟩ := hml'
+  obtain ⟨vr, hφr, hnd_r, _⟩ := hmr'
+  have hvl_bd : (UInt32.ofBitVec ol >>> 1).toNat < 1 + nCut + nCone := by
+    rw [hnd_l]
+    have hv := (hcutOk.l2n_phi _ _ hφl).1
+    have hA : gcut.A = nCut := rfl
+    have hS : gcut.nodes.size = nCone := by simp [gcut, cutAigOfWords]
+    omega
+  have hvr_bd : (UInt32.ofBitVec or_ >>> 1).toNat < 1 + nCut + nCone := by
+    rw [hnd_r]
+    have hv := (hcutOk.l2n_phi _ _ hφr).1
+    have hA : gcut.A = nCut := rfl
+    have hS : gcut.nodes.size = nCone := by simp [gcut, cutAigOfWords]
+    omega
+  have heval_l : gext.evalLit σ (UInt32.ofBitVec ol) = gcut.evalLit σ (UInt32.ofBitVec ol) := by
+    unfold Aig.evalLit
+    rw [cut_aux_prefix_evalNode hcutOk hwfExt hpre σ _ hvl_bd]
+  have heval_r : gext.evalLit σ (UInt32.ofBitVec or_) = gcut.evalLit σ (UInt32.ofBitVec or_) := by
+    unfold Aig.evalLit
+    rw [cut_aux_prefix_evalNode hcutOk hwfExt hpre σ _ hvr_bd]
+  rw [heval_l, heval_r] at hbit
+  rw [← hsound.2 ρ (UInt32.ofBitVec l) (UInt32.ofBitVec ol) hml,
+    ← hsound.2 ρ (UInt32.ofBitVec r) (UInt32.ofBitVec or_) hmr]
+  exact hbit
+
 /-! ## 3. Duplicate-Target-Safe `SubstInv` & `SubstOk` Updates -/
 
 public theorem substInv_set_target_same {s : CecCtxState} {sub : List (BitVec 32)}
@@ -700,6 +920,136 @@ public theorem arAigDescMem_to_bytesMem {p aigPtr olitPtr : BitVec 64} {M I A O 
   rw [bytesMem_append, hlen1]
   exact sep_iff.mpr ⟨ml, mr, hun, hdisj, hbs1, hbs2⟩
 
+/-- Carve `bytesMem descPtr dimBs` into the 7 cut-cone scratch slices (generalized over
+`pairs`, `olit`, `tgts`, and `aig` counts). -/
+public theorem dimBs_split_art_gen {descPtr : BitVec 64} {dimBs : List UInt8}
+    {wPairs wOlit nAig : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hneed : 32 + 8 * wPairs + 8 * wOlit + ((wPairs + 1) / 2) * 8 + 8 * nAig ≤ dimBs.length)
+    (hdimFit : dimBs.length ≤ 2 ^ 64)
+    (hm : (bytesMem descPtr dimBs ⋆ R) m) :
+    let tgtsBytes := ((wPairs + 1) / 2) * 8
+    let need := 32 + 8 * wPairs + 8 * wOlit + tgtsBytes + 8 * nAig
+    let pairsPtr := descPtr + 32#64
+    let olitPtr := pairsPtr + BitVec.ofNat 64 (8 * wPairs)
+    let tgtsPtr := olitPtr + BitVec.ofNat 64 (8 * wOlit)
+    let aigPtr := tgtsPtr + BitVec.ofNat 64 tgtsBytes
+    ∃ (aigP0 olitP0 : BitVec 64) (M0 I0 A0 O0 : BitVec 32)
+      (pairs0 olit0 tgts0 : List (BitVec 32)) (tgtsPad : List UInt8)
+      (aig0 : List (BitVec 64)) (dimTail : List UInt8),
+      pairs0.length = 2 * wPairs ∧
+      olit0.length = 2 * wOlit ∧
+      tgts0.length = wPairs ∧
+      tgtsPad.length = tgtsBytes - 4 * wPairs ∧
+      aig0.length = nAig ∧
+      dimTail.length = dimBs.length - need ∧
+      (arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆
+        array (t := i32) pairsPtr pairs0 ⋆
+        array (t := i32) olitPtr olit0 ⋆
+        array (t := i32) tgtsPtr tgts0 ⋆
+        bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) tgtsPad ⋆
+        array64 aigPtr aig0 ⋆
+        bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m := by
+  intro tgtsBytes need pairsPtr olitPtr tgtsPtr aigPtr
+  have htw : 4 * wPairs ≤ tgtsBytes := by dsimp only [tgtsBytes]; omega
+  let bs0 := dimBs.take 32
+  let r0 := dimBs.drop 32
+  let bs1 := r0.take (8 * wPairs)
+  let r1 := r0.drop (8 * wPairs)
+  let bs2 := r1.take (8 * wOlit)
+  let r2 := r1.drop (8 * wOlit)
+  let bs3 := r2.take (4 * wPairs)
+  let r3 := r2.drop (4 * wPairs)
+  let bs4 := r3.take (tgtsBytes - 4 * wPairs)
+  let r4 := r3.drop (tgtsBytes - 4 * wPairs)
+  let bs5 := r4.take (8 * nAig)
+  let bs6 := r4.drop (8 * nAig)
+  have hl0 : bs0.length = 32 := by simp [bs0]; omega
+  have hr0 : r0.length = dimBs.length - 32 := by simp [r0]
+  have hl1 : bs1.length = 8 * wPairs := by simp [bs1, hr0]; omega
+  have hr1 : r1.length = dimBs.length - (32 + 8 * wPairs) := by simp [r1, hr0]; omega
+  have hl2 : bs2.length = 8 * wOlit := by simp [bs2, hr1]; omega
+  have hr2 : r2.length = dimBs.length - (32 + 8 * wPairs + 8 * wOlit) := by simp [r2, hr1]; omega
+  have hl3 : bs3.length = 4 * wPairs := by simp [bs3, hr2]; omega
+  have hr3 : r3.length = dimBs.length - (32 + 12 * wPairs + 8 * wOlit) := by
+    simp [r3, hr2]; omega
+  have hl4 : bs4.length = tgtsBytes - 4 * wPairs := by simp [bs4, hr3]; omega
+  have hr4 : r4.length = dimBs.length - (32 + 8 * wPairs + 8 * wOlit + tgtsBytes) := by
+    simp [r4, hr3]; omega
+  have hl5 : bs5.length = 8 * nAig := by simp [bs5, hr4]; omega
+  have hl6 : bs6.length = dimBs.length - need := by simp [bs6, hr4, need]; omega
+  have hsp0 := bytesMem_split descPtr dimBs (by omega : 32 ≤ dimBs.length)
+  have hsp1 := bytesMem_split pairsPtr r0 (by omega : 8 * wPairs ≤ r0.length)
+  have hsp2 := bytesMem_split olitPtr r1 (by omega : 8 * wOlit ≤ r1.length)
+  have hsp3 := bytesMem_split tgtsPtr r2 (by omega : 4 * wPairs ≤ r2.length)
+  have hsp4 := bytesMem_split (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) r3
+    (by omega : tgtsBytes - 4 * wPairs ≤ r3.length)
+  have hsp5 := bytesMem_split aigPtr r4 (by omega : 8 * nAig ≤ r4.length)
+  have haigP : tgtsPtr + BitVec.ofNat 64 (4 * wPairs) + BitVec.ofNat 64 (tgtsBytes - 4 * wPairs) =
+      aigPtr := by
+    rw [ptr_add_ofNat_assoc, show 4 * wPairs + (tgtsBytes - 4 * wPairs) = tgtsBytes by omega]
+  have htailP : aigPtr + BitVec.ofNat 64 (8 * nAig) = descPtr + BitVec.ofNat 64 need := by
+    simp only [aigPtr, tgtsPtr, olitPtr, pairsPtr]
+    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * wPairs) +
+      BitVec.ofNat 64 (8 * wOlit) + BitVec.ofNat 64 tgtsBytes + BitVec.ofNat 64 (8 * nAig) =
+      descPtr + BitVec.ofNat 64 need
+    rw [ptr_add_ofNat_assoc, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc]
+    congr 1; congr 1; dsimp only [need]; omega
+  rw [haigP] at hsp4
+  rw [htailP] at hsp5
+  have hm1 : (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆ bytesMem olitPtr bs2 ⋆
+      bytesMem tgtsPtr bs3 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) bs4 ⋆
+      bytesMem aigPtr bs5 ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆ R)) m := by
+    rw [hsp0] at hm
+    change (bytesMem descPtr bs0 ⋆ bytesMem pairsPtr r0 ⋆ R) m at hm
+    rw [hsp1] at hm
+    change (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆ bytesMem olitPtr r1) ⋆ R) m at hm
+    rw [hsp2] at hm
+    change (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆
+      (bytesMem olitPtr bs2 ⋆ bytesMem tgtsPtr r2)) ⋆ R) m at hm
+    rw [hsp3] at hm
+    change (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆ (bytesMem olitPtr bs2 ⋆
+      (bytesMem tgtsPtr bs3 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) r3))) ⋆ R) m at hm
+    rw [hsp4] at hm
+    change (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆ (bytesMem olitPtr bs2 ⋆
+      (bytesMem tgtsPtr bs3 ⋆ (bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) bs4 ⋆
+        bytesMem aigPtr r4)))) ⋆ R) m at hm
+    rw [hsp5] at hm
+    framecalc using hm
+  rcases sep_iff.mp hm1 with ⟨m0, mr0, hu0, hd0, h0, hmr0⟩
+  obtain ⟨aigP0, olitP0, M0, I0, A0, O0, hdesc⟩ := bytesMem_to_arAigDescMem hl0 h0
+  have htmp := sep_iff.mpr ⟨m0, mr0, hu0, hd0, hdesc, hmr0⟩
+  have hm2 : (bytesMem pairsPtr bs1 ⋆ (bytesMem olitPtr bs2 ⋆ bytesMem tgtsPtr bs3 ⋆
+      bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) bs4 ⋆ bytesMem aigPtr bs5 ⋆
+      bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆
+      arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆ R)) m := by
+    framecalc using htmp
+  obtain ⟨pairs0, hpL, hm3⟩ :=
+    bytesMem_to_array_i32_frame (2 * wPairs) (by omega) (by omega) hm2
+  have hm3' : (bytesMem olitPtr bs2 ⋆ (array (t := i32) pairsPtr pairs0 ⋆
+      bytesMem tgtsPtr bs3 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) bs4 ⋆
+      bytesMem aigPtr bs5 ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆
+      arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆ R)) m := by
+    framecalc using hm3
+  obtain ⟨olit0, hoL, hm4⟩ :=
+    bytesMem_to_array_i32_frame (2 * wOlit) (by omega) (by omega) hm3'
+  have hm4' : (bytesMem tgtsPtr bs3 ⋆ (array (t := i32) pairsPtr pairs0 ⋆
+      array (t := i32) olitPtr olit0 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) bs4 ⋆
+      bytesMem aigPtr bs5 ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆
+      arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆ R)) m := by
+    framecalc using hm4
+  obtain ⟨tgts0, htL, hm5⟩ :=
+    bytesMem_to_array_i32_frame wPairs (by omega) (by omega) hm4'
+  have hm5' : (bytesMem aigPtr bs5 ⋆ (array (t := i32) pairsPtr pairs0 ⋆
+      array (t := i32) olitPtr olit0 ⋆ array (t := i32) tgtsPtr tgts0 ⋆
+      bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) bs4 ⋆
+      bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆
+      arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆ R)) m := by
+    framecalc using hm5
+  obtain ⟨aig0, haL, hm6⟩ :=
+    bytesMem_to_array64_frame nAig (by omega) (by omega) hm5'
+  exact ⟨aigP0, olitP0, M0, I0, A0, O0, pairs0, olit0, tgts0, bs4, aig0, bs6,
+    hpL, hoL, htL, hl4, haL, hl6, by framecalc using hm6⟩
+
 /-- Carve `bytesMem descPtr dimBs` into the 7 cut-cone scratch slices used by
 `cec_check_equiv_art_cut`. -/
 public theorem dimBs_split_art {descPtr : BitVec 64} {dimBs : List UInt8}
@@ -729,105 +1079,121 @@ public theorem dimBs_split_art {descPtr : BitVec 64} {dimBs : List UInt8}
         bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
         array64 aigPtr aig0 ⋆
         bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m := by
-  intro tgtsBytes need pairsPtr olitPtr tgtsPtr aigPtr
-  have htw : 4 * w ≤ tgtsBytes := by dsimp only [tgtsBytes]; omega
-  let bs0 := dimBs.take 32
-  let r0 := dimBs.drop 32
-  let bs1 := r0.take (8 * w)
-  let r1 := r0.drop (8 * w)
-  let bs2 := r1.take (8 * w)
-  let r2 := r1.drop (8 * w)
-  let bs3 := r2.take (4 * w)
-  let r3 := r2.drop (4 * w)
-  let bs4 := r3.take (tgtsBytes - 4 * w)
-  let r4 := r3.drop (tgtsBytes - 4 * w)
-  let bs5 := r4.take (8 * (1 + nCut + nCone))
-  let bs6 := r4.drop (8 * (1 + nCut + nCone))
-  have hl0 : bs0.length = 32 := by simp [bs0]; omega
-  have hr0 : r0.length = dimBs.length - 32 := by simp [r0]
-  have hl1 : bs1.length = 8 * w := by simp [bs1, hr0]; omega
-  have hr1 : r1.length = dimBs.length - (32 + 8 * w) := by simp [r1, hr0]; omega
-  have hl2 : bs2.length = 8 * w := by simp [bs2, hr1]; omega
-  have hr2 : r2.length = dimBs.length - (32 + 16 * w) := by simp [r2, hr1]; omega
-  have hl3 : bs3.length = 4 * w := by simp [bs3, hr2]; omega
-  have hr3 : r3.length = dimBs.length - (32 + 20 * w) := by simp [r3, hr2]; omega
-  have hl4 : bs4.length = tgtsBytes - 4 * w := by simp [bs4, hr3]; omega
-  have hr4 : r4.length = dimBs.length - (32 + 16 * w + tgtsBytes) := by simp [r4, hr3]; omega
-  have hl5 : bs5.length = 8 * (1 + nCut + nCone) := by simp [bs5, hr4]; omega
-  have hl6 : bs6.length = dimBs.length - need := by simp [bs6, hr4, need]; omega
-  have hsp0 := bytesMem_split descPtr dimBs (by omega : 32 ≤ dimBs.length)
-  have hsp1 := bytesMem_split pairsPtr r0 (by omega : 8 * w ≤ r0.length)
-  have hsp2 := bytesMem_split olitPtr r1 (by omega : 8 * w ≤ r1.length)
-  have hsp3 := bytesMem_split tgtsPtr r2 (by omega : 4 * w ≤ r2.length)
-  have hsp4 := bytesMem_split (tgtsPtr + BitVec.ofNat 64 (4 * w)) r3
-    (by omega : tgtsBytes - 4 * w ≤ r3.length)
-  have hsp5 := bytesMem_split aigPtr r4 (by omega : 8 * (1 + nCut + nCone) ≤ r4.length)
-  have haigP : tgtsPtr + BitVec.ofNat 64 (4 * w) + BitVec.ofNat 64 (tgtsBytes - 4 * w) =
-      aigPtr := by
-    rw [ptr_add_ofNat_assoc, show 4 * w + (tgtsBytes - 4 * w) = tgtsBytes by omega]
-  have htailP : aigPtr + BitVec.ofNat 64 (8 * (1 + nCut + nCone)) =
-      descPtr + BitVec.ofNat 64 need := by
-    simp only [aigPtr, tgtsPtr, olitPtr, pairsPtr]
-    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * w) + BitVec.ofNat 64 (8 * w) +
-      BitVec.ofNat 64 tgtsBytes + BitVec.ofNat 64 (8 * (1 + nCut + nCone)) =
-      descPtr + BitVec.ofNat 64 need
-    rw [ptr_add_ofNat_assoc, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc]
-    congr 1; congr 1; dsimp only [need]; omega
-  rw [haigP] at hsp4
-  rw [htailP] at hsp5
-  have hm1 : (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆ bytesMem olitPtr bs2 ⋆
-      bytesMem tgtsPtr bs3 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) bs4 ⋆
-      bytesMem aigPtr bs5 ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆ R)) m := by
-    rw [hsp0] at hm
-    change (bytesMem descPtr bs0 ⋆ bytesMem pairsPtr r0 ⋆ R) m at hm
-    rw [hsp1] at hm
-    change (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆ bytesMem olitPtr r1) ⋆ R) m at hm
-    rw [hsp2] at hm
-    change (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆
-      (bytesMem olitPtr bs2 ⋆ bytesMem tgtsPtr r2)) ⋆ R) m at hm
-    rw [hsp3] at hm
-    change (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆ (bytesMem olitPtr bs2 ⋆
-      (bytesMem tgtsPtr bs3 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) r3))) ⋆ R) m at hm
-    rw [hsp4] at hm
-    change (bytesMem descPtr bs0 ⋆ (bytesMem pairsPtr bs1 ⋆ (bytesMem olitPtr bs2 ⋆
-      (bytesMem tgtsPtr bs3 ⋆ (bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) bs4 ⋆
-        bytesMem aigPtr r4)))) ⋆ R) m at hm
-    rw [hsp5] at hm
+  have h816 : 32 + 8 * w + 8 * w = 32 + 16 * w := by omega
+  have hsp := dimBs_split_art_gen (descPtr := descPtr) (dimBs := dimBs)
+    (wPairs := w) (wOlit := w) (nAig := 1 + nCut + nCone) (R := R) (m := m)
+    (by omega) hdimFit hm
+  simpa only [h816] using hsp
+
+/-- Recombine the 7 cut-cone scratch slices back into a single `bytesMem descPtr dimBs'` slice
+(generalized over `pairs`, `olit`, `tgts`, and `aig` counts). -/
+public theorem dimBs_join_art_gen {descPtr aigP olitP : BitVec 64} {M I A O : BitVec 32}
+    {pairs olit tgts : List (BitVec 32)} {tgtsPad dimTail : List UInt8}
+    {aig : List (BitVec 64)} {wPairs wOlit nAig dimCap : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hpL : pairs.length = 2 * wPairs) (hoL : olit.length = 2 * wOlit) (htL : tgts.length = wPairs)
+    (hpadL : tgtsPad.length = ((wPairs + 1) / 2) * 8 - 4 * wPairs)
+    (haL : aig.length = nAig)
+    (htailL : dimTail.length =
+      dimCap - (32 + 8 * wPairs + 8 * wOlit + ((wPairs + 1) / 2) * 8 + 8 * nAig))
+    (hneed : 32 + 8 * wPairs + 8 * wOlit + ((wPairs + 1) / 2) * 8 + 8 * nAig ≤ dimCap)
+    (hm :
+      let tgtsBytes := ((wPairs + 1) / 2) * 8
+      let need := 32 + 8 * wPairs + 8 * wOlit + tgtsBytes + 8 * nAig
+      let pairsPtr := descPtr + 32#64
+      let olitPtr := pairsPtr + BitVec.ofNat 64 (8 * wPairs)
+      let tgtsPtr := olitPtr + BitVec.ofNat 64 (8 * wOlit)
+      let aigPtr := tgtsPtr + BitVec.ofNat 64 tgtsBytes
+      (arAigDescMem descPtr aigP olitP M I A O ⋆
+        array (t := i32) pairsPtr pairs ⋆
+        array (t := i32) olitPtr olit ⋆
+        array (t := i32) tgtsPtr tgts ⋆
+        bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) tgtsPad ⋆
+        array64 aigPtr aig ⋆
+        bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m) :
+    ∃ dimBs' : List UInt8, dimBs'.length = dimCap ∧ (bytesMem descPtr dimBs' ⋆ R) m := by
+  let tgtsBytes := ((wPairs + 1) / 2) * 8
+  let need := 32 + 8 * wPairs + 8 * wOlit + tgtsBytes + 8 * nAig
+  let pairsPtr := descPtr + 32#64
+  let olitPtr := pairsPtr + BitVec.ofNat 64 (8 * wPairs)
+  let tgtsPtr := olitPtr + BitVec.ofNat 64 (8 * wOlit)
+  let aigPtr := tgtsPtr + BitVec.ofNat 64 tgtsBytes
+  dsimp only at hm
+  have hm0 : (arAigDescMem descPtr aigP olitP M I A O ⋆
+      (array (t := i32) pairsPtr pairs ⋆ array (t := i32) olitPtr olit ⋆
+        array (t := i32) tgtsPtr tgts ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) tgtsPad ⋆
+        array64 aigPtr aig ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R)) m := by
     framecalc using hm
-  rcases sep_iff.mp hm1 with ⟨m0, mr0, hu0, hd0, h0, hmr0⟩
-  obtain ⟨aigP0, olitP0, M0, I0, A0, O0, hdesc⟩ := bytesMem_to_arAigDescMem hl0 h0
-  have htmp := sep_iff.mpr ⟨m0, mr0, hu0, hd0, hdesc, hmr0⟩
-  have hm2 : (bytesMem pairsPtr bs1 ⋆ (bytesMem olitPtr bs2 ⋆ bytesMem tgtsPtr bs3 ⋆
-      bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) bs4 ⋆ bytesMem aigPtr bs5 ⋆
-      bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆
-      arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆ R)) m := by
+  rcases sep_iff.mp hm0 with ⟨m0, mr0, hu0, hd0, h0, hmr0⟩
+  obtain ⟨bs0, hl0, hbs0⟩ := arAigDescMem_to_bytesMem h0
+  have htmp := sep_iff.mpr ⟨m0, mr0, hu0, hd0, hbs0, hmr0⟩
+  have hm1 : (array (t := i32) pairsPtr pairs ⋆ (array (t := i32) olitPtr olit ⋆
+      array (t := i32) tgtsPtr tgts ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) tgtsPad ⋆
+      array64 aigPtr aig ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆
+      bytesMem descPtr bs0 ⋆ R)) m := by
     framecalc using htmp
-  obtain ⟨pairs0, hpL, hm3⟩ :=
-    bytesMem_to_array_i32_frame (2 * w) (by omega) (by omega) hm2
-  have hm3' : (bytesMem olitPtr bs2 ⋆ (array (t := i32) pairsPtr pairs0 ⋆
-      bytesMem tgtsPtr bs3 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) bs4 ⋆
-      bytesMem aigPtr bs5 ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆
-      arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆ R)) m := by
+  obtain ⟨bs1, hl1, hm2⟩ := array_i32_to_bytesMem_frame hm1
+  have hm2' : (array (t := i32) olitPtr olit ⋆ (bytesMem pairsPtr bs1 ⋆
+      array (t := i32) tgtsPtr tgts ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) tgtsPad ⋆
+      array64 aigPtr aig ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆
+      bytesMem descPtr bs0 ⋆ R)) m := by
+    framecalc using hm2
+  obtain ⟨bs2, hl2, hm3⟩ := array_i32_to_bytesMem_frame hm2'
+  have hm3' : (array (t := i32) tgtsPtr tgts ⋆ (bytesMem pairsPtr bs1 ⋆ bytesMem olitPtr bs2 ⋆
+      bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) tgtsPad ⋆
+      array64 aigPtr aig ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆
+      bytesMem descPtr bs0 ⋆ R)) m := by
     framecalc using hm3
-  obtain ⟨olit0, hoL, hm4⟩ :=
-    bytesMem_to_array_i32_frame (2 * w) (by omega) (by omega) hm3'
-  have hm4' : (bytesMem tgtsPtr bs3 ⋆ (array (t := i32) pairsPtr pairs0 ⋆
-      array (t := i32) olitPtr olit0 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) bs4 ⋆
-      bytesMem aigPtr bs5 ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆
-      arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆ R)) m := by
+  obtain ⟨bs3, hl3, hm4⟩ := array_i32_to_bytesMem_frame hm3'
+  have hm4' : (array64 aigPtr aig ⋆ (bytesMem pairsPtr bs1 ⋆ bytesMem olitPtr bs2 ⋆
+      bytesMem tgtsPtr bs3 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) tgtsPad ⋆
+      bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆
+      bytesMem descPtr bs0 ⋆ R)) m := by
     framecalc using hm4
-  obtain ⟨tgts0, htL, hm5⟩ :=
-    bytesMem_to_array_i32_frame w (by omega) (by omega) hm4'
-  have hm5' : (bytesMem aigPtr bs5 ⋆ (array (t := i32) pairsPtr pairs0 ⋆
-      array (t := i32) olitPtr olit0 ⋆ array (t := i32) tgtsPtr tgts0 ⋆
-      bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) bs4 ⋆
-      bytesMem (descPtr + BitVec.ofNat 64 need) bs6 ⋆
-      arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆ R)) m := by
-    framecalc using hm5
-  obtain ⟨aig0, haL, hm6⟩ :=
-    bytesMem_to_array64_frame (1 + nCut + nCone) (by omega) (by omega) hm5'
-  exact ⟨aigP0, olitP0, M0, I0, A0, O0, pairs0, olit0, tgts0, bs4, aig0, bs6,
-    hpL, hoL, htL, hl4, haL, hl6, by framecalc using hm6⟩
+  obtain ⟨bs5, hl5, hm5⟩ := array64_to_bytesMem_frame hm4'
+  have htw : 4 * wPairs ≤ tgtsBytes := by dsimp only [tgtsBytes]; omega
+  have hp01 : pairsPtr = descPtr + BitVec.ofNat 64 bs0.length := by rw [hl0]
+  have hp12 : olitPtr = descPtr + BitVec.ofNat 64 (bs0 ++ bs1).length := by
+    simp only [olitPtr, pairsPtr, List.length_append, hl0, hl1, hpL]
+    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * wPairs) =
+      descPtr + BitVec.ofNat 64 (32 + 4 * (2 * wPairs))
+    rw [ptr_add_ofNat_assoc]; congr 1; congr 1; omega
+  have hp23 : tgtsPtr = descPtr + BitVec.ofNat 64 (bs0 ++ bs1 ++ bs2).length := by
+    simp only [tgtsPtr, olitPtr, pairsPtr, List.length_append, hl0, hl1, hl2, hpL, hoL]
+    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * wPairs) +
+      BitVec.ofNat 64 (8 * wOlit) =
+      descPtr + BitVec.ofNat 64 (32 + 4 * (2 * wPairs) + 4 * (2 * wOlit))
+    rw [ptr_add_ofNat_assoc, ptr_add_ofNat_assoc]; congr 1; congr 1; omega
+  have hp34 : tgtsPtr + BitVec.ofNat 64 (4 * wPairs) =
+      descPtr + BitVec.ofNat 64 (bs0 ++ bs1 ++ bs2 ++ bs3).length := by
+    simp only [tgtsPtr, olitPtr, pairsPtr, List.length_append, hl0, hl1, hl2, hl3, hpL, hoL, htL]
+    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * wPairs) +
+      BitVec.ofNat 64 (8 * wOlit) + BitVec.ofNat 64 (4 * wPairs) =
+      descPtr + BitVec.ofNat 64 (32 + 4 * (2 * wPairs) + 4 * (2 * wOlit) + 4 * wPairs)
+    rw [ptr_add_ofNat_assoc, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc]; congr 1; congr 1; omega
+  have hp45 : aigPtr = descPtr + BitVec.ofNat 64 (bs0 ++ bs1 ++ bs2 ++ bs3 ++ tgtsPad).length := by
+    simp only [aigPtr, tgtsPtr, olitPtr, pairsPtr, List.length_append, hl0, hl1, hl2, hl3, hpadL,
+      hpL, hoL, htL]
+    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * wPairs) +
+      BitVec.ofNat 64 (8 * wOlit) + BitVec.ofNat 64 tgtsBytes =
+      descPtr + BitVec.ofNat 64
+        (32 + 4 * (2 * wPairs) + 4 * (2 * wOlit) + 4 * wPairs + (tgtsBytes - 4 * wPairs))
+    rw [ptr_add_ofNat_assoc, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc]
+    congr 1; congr 1; omega
+  have hp56 : descPtr + BitVec.ofNat 64 need =
+      descPtr + BitVec.ofNat 64 (bs0 ++ bs1 ++ bs2 ++ bs3 ++ tgtsPad ++ bs5).length := by
+    simp only [List.length_append, hl0, hl1, hl2, hl3, hpadL, hl5, hpL, hoL, htL, haL]
+    congr 1; congr 1; dsimp only [need, tgtsBytes]; omega
+  refine ⟨bs0 ++ bs1 ++ bs2 ++ bs3 ++ tgtsPad ++ bs5 ++ dimTail, ?_, ?_⟩
+  · simp only [List.length_append, hl0, hl1, hl2, hl3, hpadL, hl5, htailL, hpL, hoL, htL, haL]
+    omega
+  · have hm6 : ((((((bytesMem descPtr bs0 ⋆ bytesMem pairsPtr bs1) ⋆ bytesMem olitPtr bs2) ⋆
+        bytesMem tgtsPtr bs3) ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * wPairs)) tgtsPad) ⋆
+        bytesMem aigPtr bs5) ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m := by
+      framecalc using hm5
+    rw [bytesMem_join hp01, bytesMem_join hp12, bytesMem_join hp23, bytesMem_join hp34,
+      bytesMem_join hp45, bytesMem_join hp56] at hm6
+    exact hm6
 
 /-- Recombine the 7 cut-cone scratch slices back into a single `bytesMem descPtr dimBs'` slice. -/
 public theorem dimBs_join_art {descPtr aigP olitP : BitVec 64} {M I A O : BitVec 32}
@@ -853,87 +1219,30 @@ public theorem dimBs_join_art {descPtr aigP olitP : BitVec 64} {M I A O : BitVec
         array64 aigPtr aig ⋆
         bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m) :
     ∃ dimBs' : List UInt8, dimBs'.length = dimCap ∧ (bytesMem descPtr dimBs' ⋆ R) m := by
-  let tgtsBytes := ((w + 1) / 2) * 8
-  let need := 32 + 16 * w + tgtsBytes + 8 * (1 + nCut + nCone)
-  let pairsPtr := descPtr + 32#64
-  let olitPtr := pairsPtr + BitVec.ofNat 64 (8 * w)
-  let tgtsPtr := olitPtr + BitVec.ofNat 64 (8 * w)
-  let aigPtr := tgtsPtr + BitVec.ofNat 64 tgtsBytes
-  dsimp only at hm
-  have hm0 : (arAigDescMem descPtr aigP olitP M I A O ⋆
-      (array (t := i32) pairsPtr pairs ⋆ array (t := i32) olitPtr olit ⋆
-        array (t := i32) tgtsPtr tgts ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
-        array64 aigPtr aig ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R)) m := by
-    framecalc using hm
-  rcases sep_iff.mp hm0 with ⟨m0, mr0, hu0, hd0, h0, hmr0⟩
-  obtain ⟨bs0, hl0, hbs0⟩ := arAigDescMem_to_bytesMem h0
-  have htmp := sep_iff.mpr ⟨m0, mr0, hu0, hd0, hbs0, hmr0⟩
-  have hm1 : (array (t := i32) pairsPtr pairs ⋆ (array (t := i32) olitPtr olit ⋆
-      array (t := i32) tgtsPtr tgts ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
-      array64 aigPtr aig ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆
-      bytesMem descPtr bs0 ⋆ R)) m := by
-    framecalc using htmp
-  obtain ⟨bs1, hl1, hm2⟩ := array_i32_to_bytesMem_frame hm1
-  have hm2' : (array (t := i32) olitPtr olit ⋆ (bytesMem pairsPtr bs1 ⋆
-      array (t := i32) tgtsPtr tgts ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
-      array64 aigPtr aig ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆
-      bytesMem descPtr bs0 ⋆ R)) m := by
-    framecalc using hm2
-  obtain ⟨bs2, hl2, hm3⟩ := array_i32_to_bytesMem_frame hm2'
-  have hm3' : (array (t := i32) tgtsPtr tgts ⋆ (bytesMem pairsPtr bs1 ⋆ bytesMem olitPtr bs2 ⋆
-      bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
-      array64 aigPtr aig ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆
-      bytesMem descPtr bs0 ⋆ R)) m := by
-    framecalc using hm3
-  obtain ⟨bs3, hl3, hm4⟩ := array_i32_to_bytesMem_frame hm3'
-  have hm4' : (array64 aigPtr aig ⋆ (bytesMem pairsPtr bs1 ⋆ bytesMem olitPtr bs2 ⋆
-      bytesMem tgtsPtr bs3 ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
-      bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆
-      bytesMem descPtr bs0 ⋆ R)) m := by
-    framecalc using hm4
-  obtain ⟨bs5, hl5, hm5⟩ := array64_to_bytesMem_frame hm4'
-  have htw : 4 * w ≤ tgtsBytes := by dsimp only [tgtsBytes]; omega
-  have hp01 : pairsPtr = descPtr + BitVec.ofNat 64 bs0.length := by rw [hl0]
-  have hp12 : olitPtr = descPtr + BitVec.ofNat 64 (bs0 ++ bs1).length := by
-    simp only [olitPtr, pairsPtr, List.length_append, hl0, hl1, hpL]
-    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * w) =
-      descPtr + BitVec.ofNat 64 (32 + 4 * (2 * w))
-    rw [ptr_add_ofNat_assoc]; congr 1; congr 1; omega
-  have hp23 : tgtsPtr = descPtr + BitVec.ofNat 64 (bs0 ++ bs1 ++ bs2).length := by
-    simp only [tgtsPtr, olitPtr, pairsPtr, List.length_append, hl0, hl1, hl2, hpL, hoL]
-    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * w) + BitVec.ofNat 64 (8 * w) =
-      descPtr + BitVec.ofNat 64 (32 + 4 * (2 * w) + 4 * (2 * w))
-    rw [ptr_add_ofNat_assoc, ptr_add_ofNat_assoc]; congr 1; congr 1; omega
-  have hp34 : tgtsPtr + BitVec.ofNat 64 (4 * w) =
-      descPtr + BitVec.ofNat 64 (bs0 ++ bs1 ++ bs2 ++ bs3).length := by
-    simp only [tgtsPtr, olitPtr, pairsPtr, List.length_append, hl0, hl1, hl2, hl3, hpL, hoL, htL]
-    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * w) + BitVec.ofNat 64 (8 * w) +
-      BitVec.ofNat 64 (4 * w) =
-      descPtr + BitVec.ofNat 64 (32 + 4 * (2 * w) + 4 * (2 * w) + 4 * w)
-    rw [ptr_add_ofNat_assoc, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc]; congr 1; congr 1; omega
-  have hp45 : aigPtr = descPtr + BitVec.ofNat 64 (bs0 ++ bs1 ++ bs2 ++ bs3 ++ tgtsPad).length := by
-    simp only [aigPtr, tgtsPtr, olitPtr, pairsPtr, List.length_append, hl0, hl1, hl2, hl3, hpadL,
-      hpL, hoL, htL]
-    change descPtr + BitVec.ofNat 64 32 + BitVec.ofNat 64 (8 * w) + BitVec.ofNat 64 (8 * w) +
-      BitVec.ofNat 64 tgtsBytes =
-      descPtr + BitVec.ofNat 64
-        (32 + 4 * (2 * w) + 4 * (2 * w) + 4 * w + (tgtsBytes - 4 * w))
-    rw [ptr_add_ofNat_assoc, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc]
-    congr 1; congr 1; omega
-  have hp56 : descPtr + BitVec.ofNat 64 need =
-      descPtr + BitVec.ofNat 64 (bs0 ++ bs1 ++ bs2 ++ bs3 ++ tgtsPad ++ bs5).length := by
-    simp only [List.length_append, hl0, hl1, hl2, hl3, hpadL, hl5, hpL, hoL, htL, haL]
-    congr 1; congr 1; dsimp only [need, tgtsBytes]; omega
-  refine ⟨bs0 ++ bs1 ++ bs2 ++ bs3 ++ tgtsPad ++ bs5 ++ dimTail, ?_, ?_⟩
-  · simp only [List.length_append, hl0, hl1, hl2, hl3, hpadL, hl5, htailL, hpL, hoL, htL, haL]
-    omega
-  · have hm6 : ((((((bytesMem descPtr bs0 ⋆ bytesMem pairsPtr bs1) ⋆ bytesMem olitPtr bs2) ⋆
-        bytesMem tgtsPtr bs3) ⋆ bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad) ⋆
-        bytesMem aigPtr bs5) ⋆ bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m := by
-      framecalc using hm5
-    rw [bytesMem_join hp01, bytesMem_join hp12, bytesMem_join hp23, bytesMem_join hp34,
-      bytesMem_join hp45, bytesMem_join hp56] at hm6
-    exact hm6
+  have h816 : 32 + 8 * w + 8 * w = 32 + 16 * w := by omega
+  have htailL' : dimTail.length =
+      dimCap - (32 + 8 * w + 8 * w + (w + 1) / 2 * 8 + 8 * (1 + nCut + nCone)) := by
+    simpa only [h816] using htailL
+  have hm' :
+      let tgtsBytes := ((w + 1) / 2) * 8
+      let need := 32 + 8 * w + 8 * w + tgtsBytes + 8 * (1 + nCut + nCone)
+      let pairsPtr := descPtr + 32#64
+      let olitPtr := pairsPtr + BitVec.ofNat 64 (8 * w)
+      let tgtsPtr := olitPtr + BitVec.ofNat 64 (8 * w)
+      let aigPtr := tgtsPtr + BitVec.ofNat 64 tgtsBytes
+      (arAigDescMem descPtr aigP olitP M I A O ⋆
+        array (t := i32) pairsPtr pairs ⋆
+        array (t := i32) olitPtr olit ⋆
+        array (t := i32) tgtsPtr tgts ⋆
+        bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
+        array64 aigPtr aig ⋆
+        bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m := by
+    simpa only [h816] using hm
+  exact dimBs_join_art_gen (descPtr := descPtr) (aigP := aigP) (olitP := olitP)
+    (M := M) (I := I) (A := A) (O := O) (pairs := pairs) (olit := olit) (tgts := tgts)
+    (tgtsPad := tgtsPad) (dimTail := dimTail) (aig := aig)
+    (wPairs := w) (wOlit := w) (nAig := 1 + nCut + nCone) (dimCap := dimCap) (R := R) (m := m)
+    hpL hoL htL hpadL haL htailL' (by omega) hm'
 
 /-- Setting `vm_ctx` and `wasm_fuel` preserves `CecExecInv` unchanged. -/
 public theorem cecExecInv_set_vm_fuel {s : CecCtxState} {b : CecBufs}

@@ -186,8 +186,8 @@ theorem cecHyb_fns_eq : HybEmitData.fns = chunksFns cecHybCert.chunks := by
 theorem cecHyb_bound_le : cecHybCert.bound "cec_check_bytes_hybrid" ≤ 34816 :=
   cecHybCert.bound_le_max "cec_check_bytes_hybrid"
 
-/-- Exact stack bound (`31104` B) for `"cec_check_bytes_hybrid"` in `cecHybCert`. -/
-theorem cecHyb_bound_eq : cecHybCert.bound "cec_check_bytes_hybrid" = 31104 := by
+/-- Exact stack bound (`31120` B) for `"cec_check_bytes_hybrid"` in `cecHybCert`. -/
+theorem cecHyb_bound_eq : cecHybCert.bound "cec_check_bytes_hybrid" = 31120 := by
   t_kernel_rfl
 
 /-- Whole-module stack bound check (`≤ 34816` B across all hybrid host functions). -/

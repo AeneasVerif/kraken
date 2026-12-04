@@ -14,7 +14,7 @@ meta import LeanQbe.T.Examples.Cec.Src.ArtBridge
 /-!
 # Materialized `TFlatFn` Data Leaf for `cecArtModule` (`Cec.Build.FlatArt`)
 
-Arch-free (`0` `Amd64`/`Arm64` imports) materialization of the `10` C0 functions of
+Arch-free (`0` `Amd64`/`Arm64` imports) materialization of the `14` C0 functions of
 `LeanQbe.T.Examples.Cec.Src.ArtBridge.cec_art_fns` into exposed, noncomputable (`compile := false`)
 `TFlatFn` definitions (`cecArtFlatFns` and `cecArtFlatMod`) with kernel-checked `rfl` bridges
 (`cecArtFlatMod_fns_flat_eq`, `cecArtFlatMod_fns_eq`, `cecArtFlatMod_eq`). Shared verbatim by both
@@ -42,7 +42,7 @@ public section
   , ⟨"cec_run_ctx", [i64], [i64]⟩
   , ⟨"arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]⟩ ]
 
-/-- Acyclic `11`-function sub-module for `cec_art_fns` (used by `cecArtLC`). -/
+/-- Acyclic `14`-function sub-module for `cec_art_fns` (used by `cecArtLC`). -/
 @[expose] def cecArtModule : Module :=
   { fns := cec_art_fns, externs := cecArtExterns, exits := [] }
 

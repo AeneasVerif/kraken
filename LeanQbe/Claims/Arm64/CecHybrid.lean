@@ -16,7 +16,7 @@ LRAT, strictly `.checked` Wasm32 guest via `decodeNormalizeAndLowerWasm` + `Link
 
 ## Plain-English Claim
 1. `cecHyb_arm64_legalSigAll`, `cecHyb_arm64_bound_le` (`≤ 34816` B), `cecHyb_arm64_bound_eq`
-   (`31104` B), `cecHyb_arm64_bounds_le`, & `cecHyb_arm64_emit_eq`: Kernel legality, stack bounds,
+   (`31120` B), `cecHyb_arm64_bounds_le`, & `cecHyb_arm64_emit_eq`: Kernel legality, stack bounds,
    and `compileModule` directive equality tying computable `HybEmitData.{fns, hints}` directly
    to `HybLinked.cecHybCert`.
 2. `cecHyb_arm64_fnSpec`, `cecHyb_arm64_accept_sound`, & `cecHyb_arm64_cex_sound`: For any
@@ -127,8 +127,8 @@ theorem cecHyb_arm64_legalSigAll : LegalSigAll armLegalTarget HybLinked.cecHybMo
 /-- Stack bound (`≤ 34816` B) for `"cec_check_bytes_hybrid"` in `HybLinked.cecHybCert`. -/
 theorem cecHyb_arm64_bound_le : HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" ≤ 34816 :=
   LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_bound_le
-/-- Exact stack bound (`31104` B) for `"cec_check_bytes_hybrid"` in `HybLinked.cecHybCert`. -/
-theorem cecHyb_arm64_bound_eq : HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" = 31104 :=
+/-- Exact stack bound (`31120` B) for `"cec_check_bytes_hybrid"` in `HybLinked.cecHybCert`. -/
+theorem cecHyb_arm64_bound_eq : HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" = 31120 :=
   LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_bound_eq
 /-- Whole-module stack bound check (`≤ 34816` B across all hybrid host functions). -/
 theorem cecHyb_arm64_bounds_le :

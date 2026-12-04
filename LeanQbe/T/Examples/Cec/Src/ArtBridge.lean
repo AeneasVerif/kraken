@@ -17,13 +17,15 @@ meta import LeanQbe.T.Examples.Arisca.WasmFull.Module
 # CEC v2 Bundled Certificate-Opaque ARiSCA Cut-Cone Bridge (`Cec/Src/ArtBridge.lean`)
 
 Implements the 48-byte `CecHybDesc` header (`c0_header! "cec_hybrid.h"`, `#include "arisca_full.h"`)
-and the `11` C0 functions (`cec_art_fns`, `<= 45` LOC each, `<= 6` args each) connecting CEC v2
+and the `14` C0 functions (`cec_art_fns`, `<= 6` args each) connecting CEC v2
 directly to the unmodified bundled WasmFull ARiSCA checker `arisca_full_solve_and_check_aig`
 with zero `CecCtx` layout churn and zero `.art` visibility:
 - Cut-cone extraction & commit helpers: `cec_art_read_pairs`, `cec_art_map_cut`,
-  `cec_art_build_cone`, `cec_art_map_olit`, `cec_art_read_targets`, `cec_art_commit`.
-- Cut-cone orchestrator, re-strash & hybrid wrappers: `cec_check_equiv_art_cut`, `cec_re_strash`,
-  `cec_exec_hint_op_hybrid`, `cec_run_ctx_hybrid`, `cec_check_bytes_hybrid`.
+  `cec_art_build_cone`, `cec_art_map_olit`, `cec_art_read_targets`, `cec_art_commit`,
+  `cec_art_read_aux`, `cec_art_read_aux_olits`.
+- Cut-cone orchestrators, re-strash & hybrid wrappers: `cec_check_equiv_art_cut`,
+  `cec_check_equiv_art_cut_aux`, `cec_re_strash`, `cec_exec_hint_op_hybrid`,
+  `cec_run_ctx_hybrid`, `cec_check_bytes_hybrid`.
 
 Every failure exit restores `LocalClearInv` via `cec_clear_local`; `I = 0` (`n_cut = 0`) is legal.
 Strictly data-pure (`0` proof/spec/lemma/ISA imports, `0` `public meta import`).
@@ -266,6 +268,108 @@ bool cec_check_equiv_art_cut(CecCtx *cx, u64 hd_ptr, u32 op_len) {
   return true;
 }
 
+cec_bool_u32 cec_art_read_aux(CecCtx *cx, u64 aig_ptr, u32 n_aux, u32 nv) {
+  u64 *aig = (u64 *)aig_ptr;
+  u32 i = 0u;
+  bool ok = false;
+  u32 r0 = 0u;
+  u32 r1 = 0u;
+  while (i < n_aux) {
+    C0_TIE2(ok, r0, cec_hint_u32(cx));
+    if (!ok || (r0 >> 1) >= nv) { return C0_TUP2(cec_bool_u32, false, 0u); }
+    C0_TIE2(ok, r1, cec_hint_u32(cx));
+    if (!ok || (r1 >> 1) >= nv) { return C0_TUP2(cec_bool_u32, false, 0u); }
+    aig[nv] = ((u64)r0) | (((u64)r1) << 32);
+    nv = nv + 1u;
+    i = i + 1u;
+  }
+  return C0_TUP2(cec_bool_u32, true, nv);
+}
+
+bool cec_art_read_aux_olits(CecCtx *cx, u64 pairs, u64 olit,
+                            u32 w_lo, u32 w_hi, u32 nv) {
+  const u32 *ps = (const u32 *)pairs;
+  u32 *ol = (u32 *)olit;
+  const u32 *n2l = (const u32 *)cx->node_to_local;
+  u32 j = 0u;
+  bool ok = false;
+  u32 r = 0u;
+  while (j < 2u * w_lo) {
+    C0_TIE2(ok, r, cec_hint_u32(cx));
+    if (!ok || (r >> 1) >= nv) { return false; }
+    u32 dst = j;
+    if (j >= w_lo) { dst = j + w_hi; }
+    ol[dst] = r;
+    j = j + 1u;
+  }
+  j = 0u;
+  while (j < 2u * w_hi) {
+    u32 lit = ps[j];
+    u32 v = n2l[lit >> 1];
+    if (v == CEC_NONE) { return false; }
+    u32 dst = w_lo + j;
+    if (j >= w_hi) { dst = 2u * w_lo + j; }
+    ol[dst] = (v << 1) | (lit & 1u);
+    j = j + 1u;
+  }
+  return true;
+}
+
+bool cec_check_equiv_art_cut_aux(CecCtx *cx, u64 hd_ptr, u32 op_len) {
+  if (hd_ptr == 0ULL || cx->vm_ctx == 0ULL) { return false; }
+  bool ok = false;
+  u32 w_lo = 0u; u32 w_hi = 0u; u32 n_cut = 0u; u32 n_cone = 0u; u32 n_aux = 0u;
+  C0_TIE2(ok, w_lo, cec_hint_u32(cx));   if (!ok) { return false; }
+  C0_TIE2(ok, w_hi, cec_hint_u32(cx));   if (!ok) { return false; }
+  C0_TIE2(ok, n_cut, cec_hint_u32(cx));  if (!ok) { return false; }
+  C0_TIE2(ok, n_cone, cec_hint_u32(cx)); if (!ok) { return false; }
+  C0_TIE2(ok, n_aux, cec_hint_u32(cx));  if (!ok) { return false; }
+  if (w_hi == 0u || w_lo > CEC_MAX_ART_WIDTH || w_hi > CEC_MAX_ART_WIDTH ||
+      w_lo + w_hi > CEC_MAX_ART_WIDTH) { return false; }
+  u64 expect_len = 20ULL + 4ULL * (3ULL * (u64)w_hi + 2ULL * (u64)w_lo +
+                                   (u64)n_cut + (u64)n_cone + 2ULL * (u64)n_aux);
+  if ((u64)op_len != expect_len) { return false; }
+  if ((u64)n_cut + (u64)n_cone >= (u64)cx->new_len) { return false; }
+  u32 w_tot = w_lo + w_hi;
+  u64 tgts_bytes = (((u64)w_hi + 1ULL) >> 1) * 8ULL;
+  u64 aig_bytes = 8ULL * (1ULL + (u64)n_cut + (u64)n_cone + (u64)n_aux);
+  u64 need = 32ULL + 8ULL * (u64)w_hi + 8ULL * (u64)w_tot + tgts_bytes + aig_bytes;
+  if (need > (u64)cx->dimacs_cap) { return false; }
+  u64 desc_ptr = cx->dimacs_buf;
+  u64 pairs_ptr = desc_ptr + 32ULL;
+  u64 olit_ptr = pairs_ptr + 8ULL * (u64)w_hi;
+  u64 tgts_ptr = olit_ptr + 8ULL * (u64)w_tot;
+  u64 aig_ptr = tgts_ptr + tgts_bytes;
+  u32 nv = 0u;
+  C0_TIE2(ok, nv, cec_art_read_pairs(cx, pairs_ptr, w_hi));
+  if (!ok) { return false; }
+  C0_TIE2(ok, nv, cec_art_map_cut(cx, n_cut));
+  if (!ok) { return false; }
+  if (!cec_read_cone(cx, n_cone)) { cec_clear_local(cx, nv); return false; }
+  C0_TIE2(ok, nv, cec_art_build_cone(cx, aig_ptr, n_cone, nv));
+  if (!ok) { return false; }
+  u32 nv_tot = nv;
+  C0_TIE2(ok, nv_tot, cec_art_read_aux(cx, aig_ptr, n_aux, nv));
+  if (!ok) { cec_clear_local(cx, nv); return false; }
+  bool ok_ol = cec_art_read_aux_olits(cx, pairs_ptr, olit_ptr, w_lo, w_hi, nv_tot);
+  cec_clear_local(cx, nv);
+  if (!ok_ol) { return false; }
+  if (!cec_art_read_targets(cx, pairs_ptr, tgts_ptr, w_hi)) { return false; }
+  ArAigDesc *desc = (ArAigDesc *)desc_ptr;
+  desc->aig = (u64 *)aig_ptr;
+  desc->olit = (u32 *)olit_ptr;
+  desc->M = n_cut + n_cone + n_aux;
+  desc->I = n_cut;
+  desc->A = n_cone + n_aux;
+  desc->O = 2u * w_tot;
+  const CecHybDesc *hd = (const CecHybDesc *)hd_ptr;
+  u64 r = arisca_full_solve_and_check_aig(
+    desc_ptr, 2ULL, cx->vm_ctx, cx->wasm_fuel, hd->ar_work_ptr, hd->ar_work_cap);
+  if (r != CEC_ACCEPT) { return false; }
+  cec_art_commit(cx, pairs_ptr, tgts_ptr, w_hi);
+  return true;
+}
+
 bool cec_re_strash(CecCtx *cx, u32 op_len) {
   if (op_len < 4u || (op_len & 3u) != 0u) { return false; }
   bool ok = false;
@@ -308,6 +412,9 @@ bool cec_exec_hint_op_hybrid(CecCtx *cx, u64 hd) {
   if (tag == CEC_OP_RE_STRASH) {
     return cec_re_strash(cx, op_len);
   }
+  if (tag == CEC_OP_EQUIV_ART_CUT_AUX) {
+    return cec_check_equiv_art_cut_aux(cx, hd, op_len);
+  }
   u64 saved_vm = cx->vm_ctx;
   u64 saved_fuel = cx->wasm_fuel;
   cx->hints_pos = saved_pos;
@@ -349,7 +456,7 @@ u64 cec_check_bytes_hybrid(u64 prob_ptr, u64 prob_len,
 
 end
 
-#guard cec_art_fns.length == 11
+#guard cec_art_fns.length == 14
 #guard cec_art_fns.all (fun f => f.as.length <= 6)
 
 public section
@@ -361,6 +468,10 @@ theorem cec_art_map_olit_wf : Func.Wf cec_art_map_olit_body := by cec_wf_reify
 theorem cec_art_read_targets_wf : Func.Wf cec_art_read_targets_body := by cec_wf_reify
 theorem cec_art_commit_wf : Func.Wf cec_art_commit_body := by cec_wf_reify
 theorem cec_check_equiv_art_cut_wf : Func.Wf cec_check_equiv_art_cut_body := by cec_wf_reify
+theorem cec_art_read_aux_wf : Func.Wf cec_art_read_aux_body := by cec_wf_reify
+theorem cec_art_read_aux_olits_wf : Func.Wf cec_art_read_aux_olits_body := by cec_wf_reify
+theorem cec_check_equiv_art_cut_aux_wf :
+    Func.Wf cec_check_equiv_art_cut_aux_body := by cec_wf_reify
 theorem cec_re_strash_wf : Func.Wf cec_re_strash_body := by cec_wf_reify
 theorem cec_exec_hint_op_hybrid_wf : Func.Wf cec_exec_hint_op_hybrid_body := by cec_wf_reify
 theorem cec_run_ctx_hybrid_wf : Func.Wf cec_run_ctx_hybrid_body := by cec_wf_reify
@@ -369,7 +480,7 @@ theorem cec_check_bytes_hybrid_wf : Func.Wf cec_check_bytes_hybrid_body := by ce
 theorem cec_art_fns_wf : ∀ f ∈ cec_art_fns, Fn.Wf f := by
   intro f hf
   simp only [cec_art_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact cec_art_read_pairs_wf
   · exact cec_art_map_cut_wf
   · exact cec_art_build_cone_wf
@@ -377,6 +488,9 @@ theorem cec_art_fns_wf : ∀ f ∈ cec_art_fns, Fn.Wf f := by
   · exact cec_art_read_targets_wf
   · exact cec_art_commit_wf
   · exact cec_check_equiv_art_cut_wf
+  · exact cec_art_read_aux_wf
+  · exact cec_art_read_aux_olits_wf
+  · exact cec_check_equiv_art_cut_aux_wf
   · exact cec_re_strash_wf
   · exact cec_exec_hint_op_hybrid_wf
   · exact cec_run_ctx_hybrid_wf

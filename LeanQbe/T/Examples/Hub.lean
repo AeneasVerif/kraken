@@ -461,10 +461,13 @@ public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_build_cone
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_commit
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_map_cut
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_map_olit
+public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_aux
+public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_aux_olits
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_pairs
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_targets
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_bytes_hybrid
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_equiv_art_cut
+public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_equiv_art_cut_aux
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_exec_hint_op_hybrid
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_re_strash
 public import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_run_ctx_hybrid
@@ -549,10 +552,13 @@ public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_build_cone
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_commit
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_map_cut
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_map_olit
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_aux
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_aux_olits
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_pairs
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_targets
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_bytes_hybrid
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_equiv_art_cut
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_equiv_art_cut_aux
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_exec_hint_op_hybrid
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_re_strash
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_run_ctx_hybrid

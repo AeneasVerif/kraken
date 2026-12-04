@@ -23,6 +23,9 @@ import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_map_olit
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_targets
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_commit
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_equiv_art_cut
+import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_aux
+import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_aux_olits
+import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_equiv_art_cut_aux
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_re_strash
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_exec_hint_op_hybrid
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_run_ctx_hybrid
@@ -32,7 +35,7 @@ import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_check_bytes_hybrid
 # Segment Certificate Hub for `Cec.Src.ArtBridge` (`Proofs.ArtBridge`)
 
 Upward-only hub establishing `specs_sigs` and `SegCert deps Src.ArtBridge.cec_art_fns
-Spec.ArtBridge.specs` from the `10` per-function leaf WP proofs under `Proofs/ArtBridge/*.lean`
+Spec.ArtBridge.specs` from the `14` per-function leaf WP proofs under `Proofs/ArtBridge/*.lean`
 (`0` legacy `Proof.*` imports, `0` `Kissat.Proof.*` imports).
 -/
 
@@ -78,7 +81,7 @@ private theorem own_has (nm : Sym) {as bs : List Ty} (sp : Spec as bs)
     Γ.Has nm sp :=
   Env.Sat.has hOwn hmem hx
 
-/-- Canonical segment certificate for `Cec.Src.ArtBridge` (`11` functions, `9` externs). -/
+/-- Canonical segment certificate for `Cec.Src.ArtBridge` (`14` functions, `9` externs). -/
 public theorem cert :
     SegCert deps Src.ArtBridge.cec_art_fns Spec.ArtBridge.specs := fun Γ hDeps hOwn => by
   have hHint := dep_has "cec_hint_u32" cecHintU32Spec hDeps (by simp [deps]) (by xfree)
@@ -113,6 +116,15 @@ public theorem cert :
   have hArtCut :=
     own_has "cec_check_equiv_art_cut" cecCheckEquivArtCutSpec hOwn
       (by simp [Spec.ArtBridge.specs]) (by xfree)
+  have hReadAux :=
+    own_has "cec_art_read_aux" cecArtReadAuxSpec hOwn
+      (by simp [Spec.ArtBridge.specs]) (by xfree)
+  have hReadOlits :=
+    own_has "cec_art_read_aux_olits" cecArtReadAuxOlitsSpec hOwn
+      (by simp [Spec.ArtBridge.specs]) (by xfree)
+  have hArtCutAux :=
+    own_has "cec_check_equiv_art_cut_aux" cecCheckEquivArtCutAuxSpec hOwn
+      (by simp [Spec.ArtBridge.specs]) (by xfree)
   have hReStrash :=
     own_has "cec_re_strash" cecReStrashSpec hOwn
       (by simp [Spec.ArtBridge.specs]) (by xfree)
@@ -132,8 +144,13 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩,
       cec_check_equiv_art_cut_wp Γ hHint hReadCone hClear hReadPairs hMapCut hBuildCone
         hMapOlit hReadTgts hCommit hArisca⟩,
+    ⟨⟨rfl, rfl, rfl⟩, cec_art_read_aux_wp Γ hHint⟩,
+    ⟨⟨rfl, rfl, rfl⟩, cec_art_read_aux_olits_wp Γ hHint⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_check_equiv_art_cut_aux_wp Γ hHint hReadCone hClear hReadPairs hMapCut hBuildCone
+        hReadAux hReadOlits hReadTgts hCommit hArisca⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_re_strash_wp Γ hHint hSubst hMkAnd⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_exec_hint_op_hybrid_wp Γ hHint hArtCut hReStrash hExec⟩,
+    ⟨⟨rfl, rfl, rfl⟩, cec_exec_hint_op_hybrid_wp Γ hHint hArtCut hReStrash hArtCutAux hExec⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_run_ctx_hybrid_wp Γ hRun hExecHyb⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_check_bytes_hybrid_wp Γ hInit hRunHyb⟩,
     trivial⟩

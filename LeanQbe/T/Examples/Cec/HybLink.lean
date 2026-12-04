@@ -592,38 +592,38 @@ theorem cecHybLinked_moduleOk_of (K : Module)
       List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_hash_pair)
-        (baFullEnvX_bv_hash_pair (X := X) (cecHybEnv_elim_at 50 _ rfl h))
+        (baFullEnvX_bv_hash_pair (X := X) (cecHybEnv_elim_at 53 _ rfl h))
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_dec_len)
-        (baFullEnvX_row_at 63 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 51 _ rfl h))
+        (baFullEnvX_row_at 63 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 54 _ rfl h))
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_lit_bytes)
-        (baFullEnvX_row_at 64 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 52 _ rfl h))
+        (baFullEnvX_row_at 64 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 55 _ rfl h))
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_write_lit)
-        (baFullEnvX_row_at 66 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 53 _ rfl h))
+        (baFullEnvX_row_at 66 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 56 _ rfl h))
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_write_dimacs_hdr)
-        (baFullEnvX_row_at 67 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 54 _ rfl h))
+        (baFullEnvX_row_at 67 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 57 _ rfl h))
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_write_clause_end)
-        (baFullEnvX_row_at 68 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 55 _ rfl h))
+        (baFullEnvX_row_at 68 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 58 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_init_ws (by decide))
         (Kissat.Proof.Internal.fullEnv_has_kissat_init_workspace xs m Q X
-          (cecHybEnv_elim_at 56 _ rfl h))
+          (cecHybEnv_elim_at 59 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_kitten_max_vars (by decide))
         (Kissat.Proof.Kitten.fullEnv_has_kitten_max_vars xs m Q X
-          (cecHybEnv_elim_at 57 _ rfl h))
+          (cecHybEnv_elim_at 60 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_kitten_init (by decide))
         (Kissat.Proof.Kitten.fullEnv_has_kitten_init xs m Q X
-          (cecHybEnv_elim_at 58 _ rfl h))
+          (cecHybEnv_elim_at 61 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_kitten_add_clause (by decide))
         (Kissat.Proof.Kitten.fullEnv_has_kitten_add_clause xs m Q X
-          (cecHybEnv_elim_at 59 _ rfl h))
+          (cecHybEnv_elim_at 62 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_kitten_solve (by decide))
         (Kissat.Proof.Kitten.fullEnv_has_kitten_solve xs m Q X
-          (cecHybEnv_elim_at 60 _ rfl h))
+          (cecHybEnv_elim_at 63 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_solve_bytes (by decide))
         (Kissat.Proof.Full.fullEnv_solve_bytes_of
-          (solveBytes_spec_to_legacy xs m Q X (cecHybEnv_elim_at 61 _ rfl h)))
+          (solveBytes_spec_to_legacy xs m Q X (cecHybEnv_elim_at 64 _ rfl h)))
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_arisca_aig)
         (baFullEnvX_row_at 45 _ rfl (fun _ _ _ _ hs => hs) xs m Q X
-          (cecHybEnv_elim_at 62 _ rfl h))
+          (cecHybEnv_elim_at 65 _ rfl h))
 
 /-- Concrete un-inlined `ModuleOk` for `cecHybLinkedMod` (`577` fns, `externs = [wasmGuestExtern]`,
 `0` `ModuleOk` hypotheses). -/
@@ -665,7 +665,7 @@ theorem cecHybLinkedEnvOf_cecCheckBytesHybridSpec (K : Module)
     rw [cecHybModule_fns_split, List.map_append]
     exact List.mem_append_right _ List.mem_cons_self
   exact Env.linkUnion_inr hsig
-    (cecHybEnv_row_at 49
+    (cecHybEnv_row_at 52
       ⟨"cec_check_bytes_hybrid", [i64, i64, i64, i64, i64, i64], [i64],
         cecCheckBytesHybridSpec, true⟩
       rfl (fun _ _ _ _ hs => hs) xs m Q X h)

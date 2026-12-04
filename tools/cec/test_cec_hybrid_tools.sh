@@ -5,9 +5,9 @@
 #      array vs Wallace/CSA, array vs radix-4 Booth, MAC-fused, mid-circuit muxed
 #      multiplier) + nonequivalent multiplier mutants + non-multiplier adders.
 #   3. Verifies `cec_hyb_gen` detects word bundles, proves `arisca::solve_aig`
-#      Miter OK, emits structurally valid CEH2 (`OP_EQUIV_ART_CUT` tag=3),
-#      replays CEH2 invariants matching `Cec/Src/ArtBridge.lean`, and catches
-#      mutants via fast `OP_CEX_PI` bailout.
+#      Miter OK, emits structurally valid CEH2 (`OP_EQUIV_ART_CUT` tag=3 and
+#      `OP_EQUIV_ART_CUT_AUX` tag=8), replays CEH2 invariants matching
+#      `Cec/Src/ArtBridge.lean`, and catches mutants via fast `OP_CEX_PI` bailout.
 #   4. Tests `--art-cut-spec`, `--no-art-cut` A/B behavior, `cec_hyb_cli.c` strict
 #      C99 compilation, and `cec_shard.py --hybrid` smart per-shard dispatch.
 set -euo pipefail
@@ -47,7 +47,7 @@ timeout 30 "$TMP/cec_hyb_cli_stub" -h >/dev/null
 echo "== [2/5] Generate general-purpose multiplier/MAC/mid-circuit miters & mutants =="
 mkdir -p "$TMP/cases"
 timeout 60 python3 -B - "$ROOT" "$TMP" <<'PY'
-import pathlib, sys
+import pathlib, shutil, subprocess, sys
 
 root = pathlib.Path(sys.argv[1])
 tmp = pathlib.Path(sys.argv[2])
@@ -854,11 +854,159 @@ def emit_mac_booth_w4_16() -> None:
     )
 
 emit_mac_booth_w4_16()
+
+# Upper-half shifted-product `(x * z) >> W` miters with Brent-Kung `$lcu` DCE (`OP_EQUIV_ART_CUT_AUX`, tag=8)
+def add_lcu_bk(g: Aig, v0: list[int], v1: list[int]) -> list[int]:
+    n = len(v0)
+    ps = [g.mk_xor(v0[i], v1[i]) for i in range(n)]
+    gs = [g.mk_and(v0[i], v1[i]) for i in range(n)]
+    G, P = list(gs), list(ps)
+    step = 1
+    while step < n:
+        for i in range(2 * step - 1, n, 2 * step):
+            G[i] = g.mk_or(G[i], g.mk_and(P[i], G[i - step]))
+            P[i] = g.mk_and(P[i], P[i - step])
+        step *= 2
+    step //= 2
+    while step >= 1:
+        for i in range(3 * step - 1, n, 2 * step):
+            G[i] = g.mk_or(G[i], g.mk_and(P[i], G[i - step]))
+        step //= 2
+    return [ps[0]] + [g.mk_xor(ps[i], G[i - 1]) for i in range(1, n)]
+
+def mul_csa_lcu_upper(g: Aig, xs: list[int], ys: list[int], booth: bool) -> list[int]:
+    w = len(xs)
+    out_w = 2 * w
+    cols: list[list[int]] = [[] for _ in range(out_w)]
+    if not booth:
+        for i, x in enumerate(xs):
+            for j, y in enumerate(ys):
+                cols[i + j].append(g.mk_and(x, y))
+    else:
+        ext_y = [0] + ys + [0, 0]
+        for k in range(0, w + 1, 2):
+            ym, y0, yp = ext_y[k], ext_y[k + 1], ext_y[k + 2]
+            neg = yp
+            one = g.mk_xor(y0, ym)
+            two = g.mk_or(g.mk_and(yp, g.mk_and(y0 ^ 1, ym ^ 1)),
+                          g.mk_and(yp ^ 1, g.mk_and(y0, ym)))
+            for i in range(w + 1):
+                if k + i >= out_w:
+                    break
+                xi = xs[i] if i < w else 0
+                xm = xs[i - 1] if i > 0 else 0
+                mag = g.mk_or(g.mk_and(one, xi), g.mk_and(two, xm))
+                cols[k + i].append(g.mk_xor(mag, neg))
+            if k < out_w:
+                cols[k].append(neg)
+            if k + w + 1 < out_w:
+                for j in range(k + w + 1, out_w):
+                    cols[j].append(neg)
+    while any(len(c) > 2 for c in cols):
+        nxt: list[list[int]] = [[] for _ in range(out_w)]
+        for k in range(out_w):
+            col = cols[k]
+            idx = 0
+            while idx + 3 <= len(col):
+                s, c = g.mk_fa(col[idx], col[idx + 1], col[idx + 2])
+                nxt[k].append(s)
+                if k + 1 < out_w:
+                    nxt[k + 1].append(c)
+                idx += 3
+            while idx + 2 <= len(col):
+                s, c = g.mk_ha(col[idx], col[idx + 1])
+                nxt[k].append(s)
+                if k + 1 < out_w:
+                    nxt[k + 1].append(c)
+                idx += 2
+            while idx < len(col):
+                nxt[k].append(col[idx])
+                idx += 1
+        cols = nxt
+    v0 = [cols[k][0] if len(cols[k]) >= 1 else 0 for k in range(out_w)]
+    v1 = [cols[k][1] if len(cols[k]) >= 2 else 0 for k in range(out_w)]
+    return add_lcu_bk(g, v0, v1)[w:]
+
+def emit_upper_lcu_case(name: str, w: int, bug_mode: str = "") -> None:
+    g = Aig(2 * w)
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    o0 = mul_csa_lcu_upper(g, xs, ys, booth=False)
+    o1 = mul_csa_lcu_upper(g, xs, ys, booth=True)
+    if bug_mode == "flip0":
+        o1[0] ^= 1
+    elif bug_mode == "rare":
+        cond = 1
+        for k in range(w):
+            tx = 1 if k in (0, w - 1) else 0
+            tz = 1 if k in (0, 1, w - 1) else 0
+            cond = g.mk_and(cond, xs[k] if tx else (xs[k] ^ 1))
+            cond = g.mk_and(cond, ys[k] if tz else (ys[k] ^ 1))
+        o1[0] = g.mk_xor(o1[0], cond)
+    # Trim DCE'd lower sum gates via reachability (`clean`) before writing CEC2.
+    used: set[int] = set()
+    stk = [l >> 1 for l in (*o0, *o1) if l >= 2]
+    while stk:
+        nd = stk.pop()
+        if nd <= g.n_pi or nd in used:
+            continue
+        used.add(nd)
+        l0, l1 = g.gates[nd - (g.n_pi + 1)]
+        stk.append(l0 >> 1)
+        stk.append(l1 >> 1)
+    remap = {i: i for i in range(g.n_pi + 1)}
+    cgates: list[tuple[int, int]] = []
+    for nd in sorted(used):
+        l0, l1 = g.gates[nd - (g.n_pi + 1)]
+        remap[nd] = g.n_pi + 1 + len(cgates)
+        cgates.append(((remap[l0 >> 1] << 1) | (l0 & 1), (remap[l1 >> 1] << 1) | (l1 & 1)))
+    outs = [((remap[a >> 1] << 1) | (a & 1), (remap[b >> 1] << 1) | (b & 1))
+            for a, b in zip(o0, o1)]
+    (tmp / "cases" / f"{name}.cec2").write_bytes(a2c.encode_cec2(g.n_pi, cgates, outs))
+
+for uw in (16, 24, 32):
+    emit_upper_lcu_case(f"mul_upper_lcu_{uw}", uw)
+emit_upper_lcu_case("mul_upper_lcu_16_bug", 16, bug_mode="flip0")
+emit_upper_lcu_case("mul_upper_lcu_16_rare_bug", 16, bug_mode="rare")
+
+if shutil.which("yosys"):
+    ydir = tmp / "yosys_upper"
+    ydir.mkdir(parents=True, exist_ok=True)
+    for uw, signed_ch, flow, cmd in [
+        (16, "u", "bo", "proc; flatten; opt; booth; opt; techmap; aigmap; clean"),
+        (16, "s", "sbn", "synth -booth -noabc; techmap; aigmap; clean"),
+        (24, "u", "bo", "proc; flatten; opt; booth; opt; techmap; aigmap; clean"),
+        (32, "s", "sbn", "synth -booth -noabc; techmap; aigmap; clean"),
+    ]:
+        sign_kw = "signed " if signed_ch == "s" else ""
+        vfile = ydir / f"t1_{uw}{signed_ch}.v"
+        vfile.write_text(
+            f"module top(input [{uw-1}:0] a, b, c, d, output [{uw-1}:0] y);\n"
+            f"  wire {sign_kw}[{uw-1}:0] x = a ^ c;\n"
+            f"  wire {sign_kw}[{uw-1}:0] z = b + d;\n"
+            f"  wire {sign_kw}[{2*uw-1}:0] p = x * z;\n"
+            f"  assign y = p[{2*uw-1}:{uw}];\n"
+            f"endmodule\n"
+        )
+        for tag_f, ycmd in [("orig", "proc; flatten; opt; techmap; aigmap; clean"), (flow, cmd)]:
+            aag = ydir / f"t1_{uw}{signed_ch}_{tag_f}.aag"
+            subprocess.run(
+                ["yosys", "-q", "-p", f"read_verilog {vfile}; hierarchy -top top; {ycmd}; write_aiger -ascii -zinit {aag}"],
+                check=True,
+            )
+        cec2_p = tmp / "cases" / f"yosys_t1_upper_{uw}{signed_ch}_orig_{flow}.cec2"
+        subprocess.run(
+            ["python3", "-B", str(root / "tools" / "cec" / "aig2cec2.py"),
+             "--aig0", str(ydir / f"t1_{uw}{signed_ch}_orig.aag"),
+             "--aig1", str(ydir / f"t1_{uw}{signed_ch}_{flow}.aag"),
+             "-o", str(cec2_p)],
+            check=True,
+        )
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
 timeout 300 python3 -u -B - "$HYB_GEN" "$TMP" <<'PY'
-import os, pathlib, struct, subprocess, sys, time
+import os, pathlib, shutil, struct, subprocess, sys, time
 
 hyb_gen = sys.argv[1]
 tmp = pathlib.Path(sys.argv[2])
@@ -901,6 +1049,7 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
         return nid * 2
 
     art_widths = []
+    art_aux_cuts = 0
     re_strash_ops = 0
     re_strash_nodes = 0
     cex_count = 0
@@ -1010,6 +1159,48 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
                 assert n_pi < g < cur, f"OP_RE_STRASH bad node {g} (n_pi={n_pi}, cur={cur})"
                 l0, l1 = gates[g - (n_pi + 1)]
                 subst[g] = mk_and(subst[l0 >> 1] ^ (l0 & 1), subst[l1 >> 1] ^ (l1 & 1))
+        elif tag == 8:  # OP_EQUIV_ART_CUT_AUX
+            w_lo, w_hi, n_cut, n_cone, n_aux = pl[:5]
+            art_widths.append(w_hi)
+            art_aux_cuts += 1
+            assert 1 <= w_hi <= 128 and w_lo <= 128 and (w_lo + w_hi) <= 128
+            assert op_len == 20 + 4 * (3 * w_hi + 2 * w_lo + n_cut + n_cone + 2 * n_aux)
+            assert len(pl) == 5 + 3 * w_hi + 2 * w_lo + n_cut + n_cone + 2 * n_aux
+            off = 5
+            lhs = pl[off : off + w_hi]; off += w_hi
+            rhs = pl[off : off + w_hi]; off += w_hi
+            cut = pl[off : off + n_cut]; off += n_cut
+            cone = pl[off : off + n_cone]; off += n_cone
+            aux_gates = pl[off : off + 2 * n_aux]; off += 2 * n_aux
+            aux_olits = pl[off : off + 2 * w_lo]; off += 2 * w_lo
+            tgts = pl[off : off + w_hi]
+            new_len = n_pi + 1 + len(new_gates)
+            assert n_cut + n_cone < new_len
+            mapped = {0}
+            for nd in cut:
+                assert 0 < nd < new_len and nd not in mapped
+                mapped.add(nd)
+            prev = n_pi
+            for nd in cone:
+                assert prev < nd < new_len and nd not in mapped
+                l0, l1 = new_gates[nd - (n_pi + 1)]
+                assert (l0 >> 1) in mapped and (l1 >> 1) in mapped
+                mapped.add(nd)
+                prev = nd
+            for lit in (*lhs, *rhs):
+                assert (lit >> 1) in mapped
+            nv_tot = 1 + n_cut + n_cone
+            for i in range(n_aux):
+                r0, r1 = aux_gates[2 * i], aux_gates[2 * i + 1]
+                assert (r0 >> 1) < nv_tot and (r1 >> 1) < nv_tot, f"non-topo aux gate {i}"
+                nv_tot += 1
+            for ol in aux_olits:
+                assert (ol >> 1) < nv_tot, f"OOB aux olit {ol} >= 2*{nv_tot}"
+            for j in range(w_hi):
+                t = tgts[j]
+                assert n_pi < t < cur and subst[t] == lhs[j]
+            for j in range(w_hi):
+                subst[tgts[j]] = rhs[j]
         else:
             raise AssertionError(f"unexpected tag {tag}")
     assert pos == len(b)
@@ -1024,6 +1215,7 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
     if stats_out is not None:
         stats_out["re_strash_ops"] = re_strash_ops
         stats_out["re_strash_nodes"] = re_strash_nodes
+        stats_out["art_aux_cuts"] = art_aux_cuts
     return art_widths
 
 eq_cases = [
@@ -1224,11 +1416,80 @@ if cec_hyb_cli:
     assert cli_trunc.returncode == 0, f"truncated OP_RE_STRASH rc={cli_trunc.returncode} != 0"
     print("PASS malformed OP_RE_STRASH rejection on cec_hyb_cli (6 cases fail closed)")
 
+    # Malformed OP_EQUIV_ART_CUT_AUX (tag=8) rejection tests against verified cec_hyb_cli
+    def mk_malformed_aux_ceh2(payload_words: list[int], tag_val: int = 8) -> pathlib.Path:
+        op_len = 4 * len(payload_words)
+        op8 = struct.pack(f"<II{len(payload_words)}I", tag_val, op_len, *payload_words)
+        ops = [
+            struct.pack("<III", 1, 4, cur_after_one),
+            op8,
+            struct.pack("<II", 4, 0),
+        ]
+        p = tmp / "cases" / "malformed_art_aux.ceh2"
+        p.write_bytes(struct.pack("<II", 0x32484543, 3) + b"".join(ops))
+        return p
+
+    # Base valid structural template for w_lo=1, w_hi=1, n_cut=0, n_cone=0, n_aux=1
+    tgt_node = n_pi_m + 1
+    mal_aux_cases = [
+        ("w_hi==0", [1, 0, 0, 0, 0]),
+        ("w_lo+w_hi>128", [65, 64] + [0] * (3 + 3 * 64 + 2 * 65)),
+        ("op_len_mismatch", [1, 1, 0, 0, 0, 0, 0]),
+        ("non_topo_aux_gate", [1, 1, 0, 0, 1, 0, 0, 2, 0, 0, 0, tgt_node]),
+        ("oob_aux_olit", [1, 1, 0, 0, 0, 0, 0, 2, 0, tgt_node]),
+    ]
+    for label, pwords in mal_aux_cases:
+        mp = mk_malformed_aux_ceh2(pwords)
+        cli_res = subprocess.run([cec_hyb_cli, str(mal_prob), str(mp)], capture_output=True, text=True)
+        assert cli_res.returncode == 0, (
+            f"malformed OP_EQUIV_ART_CUT_AUX ({label}) must fail closed (rc=0), got rc={cli_res.returncode}"
+        )
+    trunc_aux = tmp / "cases" / "malformed_art_aux_trunc.ceh2"
+    trunc_aux.write_bytes(struct.pack("<IIIIIIII", 0x32484543, 1, 8, 48, 1, 1, 0, 0))
+    cli_trunc_aux = subprocess.run([cec_hyb_cli, str(mal_prob), str(trunc_aux)], capture_output=True, text=True)
+    assert cli_trunc_aux.returncode == 0, f"truncated OP_EQUIV_ART_CUT_AUX rc={cli_trunc_aux.returncode} != 0"
+    print("PASS malformed OP_EQUIV_ART_CUT_AUX rejection on cec_hyb_cli (6 cases fail closed)")
+
+# Upper-half shifted-product equivalence & CEX/rare-bug tests (OP_EQUIV_ART_CUT_AUX tag=8)
+upper_cases = [("mul_upper_lcu_16", 16), ("mul_upper_lcu_24", 24), ("mul_upper_lcu_32", 32)]
+if shutil.which("yosys"):
+    upper_cases += [
+        ("yosys_t1_upper_16u_orig_bo", 16),
+        ("yosys_t1_upper_16s_orig_sbn", 16),
+        ("yosys_t1_upper_24u_orig_bo", 24),
+        ("yosys_t1_upper_32s_orig_sbn", 32),
+    ]
+for name, uw in upper_cases:
+    prob = tmp / "cases" / f"{name}.cec2"
+    ceh2 = tmp / "cases" / f"{name}.ceh2"
+    res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
+    print(res.stdout.strip())
+    assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
+    ustats = {}
+    uwidths = validate_ceh2_art_bridge(prob, ceh2, expect_art=True, expect_cex=False, stats_out=ustats)
+    assert uwidths == [uw] and ustats["art_aux_cuts"] == 1, (uwidths, ustats)
+    if cec_hyb_cli:
+        cli_res = subprocess.run([cec_hyb_cli, str(prob), str(ceh2)], capture_output=True, text=True)
+        assert cli_res.returncode == 20, (
+            f"{name}: cec_hyb_cli replay rc={cli_res.returncode} != 20\n{cli_res.stderr}"
+        )
+    print(f"PASS {name}: OP_EQUIV_ART_CUT_AUX w={uw} verified")
+
+rare_prob = tmp / "cases" / "mul_upper_lcu_16_rare_bug.cec2"
+rare_ceh2 = tmp / "cases" / "mul_upper_lcu_16_rare_bug.ceh2"
+res_rare = subprocess.run([hyb_gen, str(rare_prob), str(rare_ceh2)], capture_output=True, text=True, check=True)
+print(res_rare.stdout.strip())
+assert "status=UNSAT" not in res_rare.stdout and "art_cuts=0" in res_rare.stdout, res_rare.stdout
+if cec_hyb_cli:
+    cli_rare = subprocess.run([cec_hyb_cli, str(rare_prob), str(rare_ceh2)], capture_output=True, text=True)
+    assert cli_rare.returncode != 20, f"rare upper-half bug false accepted! rc={cli_rare.returncode}"
+print("PASS mul_upper_lcu_16_rare_bug: 0 false accepts")
+
 # Mutant CEX bailout checks
 for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
              "mul_hold_mux_wide_sel_32_bug", "mul_hold_mux_eq_low_mixed_pol_32_bug",
              "mul_hold_mux_promoted_34_bug", "mul_four_lanes_mixed_hold_mux_32_34_bug",
-             "mul_fused_pp_lut4_16_bug"):
+             "mul_fused_pp_lut4_16_bug", "mul_upper_lcu_16_bug"):
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
@@ -1282,6 +1543,18 @@ done
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_bug_booth_32.cec2" "$TMP/cases/asan_bug32.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_promoted_34_bug.cec2" "$TMP/cases/asan_promo34_bug.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_four_lanes_mixed_hold_mux_32_34_bug.cec2" "$TMP/cases/asan_4mix_bug.ceh2"
+# ASan scales default arisca_deadline_ms=3500ms by 8x (28s/call); upper-half miters run up to 4
+# standard attempts (~112s) before upper-half reconstruction (~15s), so allow 240s in parallel.
+asan_pids=()
+timeout 240 "$ASAN_HYB_GEN" "$TMP/cases/mul_upper_lcu_16.cec2" "$TMP/cases/asan_upper16.ceh2" &
+asan_pids+=($!)
+timeout 240 "$ASAN_HYB_GEN" "$TMP/cases/mul_upper_lcu_32.cec2" "$TMP/cases/asan_upper32.ceh2" &
+asan_pids+=($!)
+timeout 240 "$ASAN_HYB_GEN" "$TMP/cases/mul_upper_lcu_16_rare_bug.cec2" "$TMP/cases/asan_upper16_rare.ceh2" &
+asan_pids+=($!)
+for pid in "${asan_pids[@]}"; do
+  wait "$pid"
+done
 for bad_args in \
   "--mode bogus" \
   "--arisca-max-terms 0" \
