@@ -3,7 +3,7 @@ module
 import Kraken.Tactics
 import Kraken.AArch64.Parser
 import Kraken.AArch64.Sep
-public import Kraken.AArch64.ProcSpec
+public import Kraken.AArch64.OmniSemantics
 public import Kraken.AArch64.AAPCS64
 
 /-!
@@ -49,9 +49,10 @@ private theorem lbl_caller : lbl "aapcs64_caller" = prog.toExecutable.addrOf 3 :
 /-- The specification of an increment procedure at `entry` that needs `d` bytes of stack. -/
 abbrev IncSpec (d : Nat) (entry : Int64) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    prog.toExecutable.ProcSpec entry ra
+    ProgSpec prog
       (fun t => AAPCS64.Call d R ra t ∧ ArgU64 t n)
       (fun t s => AAPCS64.Ret d R ra t s ∧ RetU64 s (n + 1))
+      (entry := entry) (exit := ra)
 
 theorem inc_spec : IncSpec 0 (lbl "aapcs64_inc") := by
   rw [lbl_inc]

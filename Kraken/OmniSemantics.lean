@@ -1,5 +1,8 @@
 module
 
+import Kraken.Attribute
+public import Kraken.Layout
+
 public section
 
 /-
@@ -63,3 +66,23 @@ theorem tailrec_loop {State : Type} {Ghost : Sort _}
     rintro mid_s (⟨hQ⟩ | ⟨g', hP', hlt, hQ'⟩)
     · exact .done mid_s (hpost mid_s hQ)
     · exact ih g' hlt hP' (fun t h => hpost t (hQ' t h))
+
+class StepSemantics (Instr Const : Type) (Data State : outParam Type) where
+  mkState : Data → Int64 → State
+  dataOf : State → Data
+  pcOf : State → Int64
+  step : Kraken.Executable Instr Const → State → @Post State → Prop
+
+attribute [reducible, kstep] StepSemantics.mkState StepSemantics.dataOf StepSemantics.pcOf
+  StepSemantics.step
+
+@[expose] def ProgSpec {Instr Const Data State : Type}
+    (p : Kraken.Program Instr Const) [sem : StepSemantics Instr Const Data State]
+    [layout : Kraken.WellFormedLayout p]
+    (Pre : Data → Prop) (Post : Data → Data → Prop)
+    (entry : Int64 := layout.start)
+    (exit : Int64 := p.toExecutable.addrOf p.length) : Prop :=
+  ∀ t : Data, Pre t →
+    Eventually (sem.step p.toExecutable)
+      (fun st => sem.pcOf st = exit ∧ Post t (sem.dataOf st))
+      (sem.mkState t entry)

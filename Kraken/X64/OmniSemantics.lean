@@ -75,6 +75,9 @@ def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop
   letI := e.labels
   (Executable.step e s .done).All post
 
+@[reducible] instance : StepSemantics Instr ConstExpr MachineData MachineState :=
+  ⟨MachineState.mk, MachineState.data, MachineState.pc, step1⟩
+
 theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix
     {p : Program} [l : Layout p] {pc : Int64} {rest : List (Kraken.Sized Directive)}
     (h : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress pc) rest)
