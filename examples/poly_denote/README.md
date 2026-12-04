@@ -3,9 +3,13 @@
 A normalizer written in an imperative language (LeanQbe C0) works on polynomials encoded as byte
 arrays. A proof by reflection also needs a `denote` function that maps those bytes to a ring
 element. `denote ctx bytes` is not a closed term (`ctx` holds the atoms of the goal), so no native
-evaluator can run it: the Lean kernel has to reduce it. This package is a `denote` the kernel
-reduces in linear time, for the setting of `Init/Grind/Ring/CommSolver.lean` (`Poly`, `Mon`,
-`Context := RArray`).
+evaluator can run it: the Lean kernel has to reduce it. This package contains
+
+* a `denote` on bytes that the kernel reduces in linear time, for the setting of
+  `Init/Grind/Ring/CommSolver.lean` (`Poly`, `Mon`, `Context := RArray`);
+* a polynomial normalizer written in C0 on the same bytes, verified against that `denote`;
+* a tactic that proves goals over an arbitrary commutative ring by running the C0 code;
+* a benchmark of the alternatives, run in the real kernel.
 
 ## The design in four sentences
 
@@ -32,29 +36,31 @@ A polynomial is `16 * R` bytes: `R` records of two little-endian `u64` words.
 
 A monomial is the product of its slots, from slot 0 up to the first slot with `pow = 0`. The
 polynomial is the sum of its records. A last record with the empty monomial is the constant
-term. Limits of this profile: 4 distinct variables per monomial, `var < 256`, `pow < 256`,
-coefficients in `i64`.
+term. Limits of this profile: 4 factors per monomial, `var < 256`, `pow < 256`, coefficients in
+`i64`.
 
 The monomial word comes first on purpose: see "Nat literals hash by their low 64 bits" below.
 
 ## What is in the package
 
+`PolyDenote` needs Lean core only. `PolyNorm` needs LeanQbe.
+
 | File | Contents |
 |---|---|
-| [Wire.lean](PolyDenote/Wire.lean) | the format, `denoteK`, `denoteK'` and their correctness |
-| [Spec.lean](PolyDenote/Spec.lean) | the ring-free contract of a normalizer and its meaning |
-| [Examples.lean](PolyDenote/Examples.lean) | open-term examples checked by the kernel alone |
+| [PolyDenote/Wire](PolyDenote/Wire.lean) | the format, `denoteK`, `denoteK'`, their correctness |
+| [PolyDenote/Spec](PolyDenote/Spec.lean) | the ring-free contract of a normalizer |
+| [PolyDenote/Records](PolyDenote/Records.lean) | records as memory words; steps of the normalizer |
+| [PolyDenote/Examples](PolyDenote/Examples.lean) | open-term examples checked by the kernel alone |
+| [PolyNorm/Program](PolyNorm/Program.lean) | the C0 normalizer and its contracts |
+| [PolyNorm/Proofs](PolyNorm/Proofs.lean) | the C0 code satisfies its contracts |
+| [PolyNorm/Proc](PolyNorm/Proc.lean) | the normalizer as a `NativeProc`; what a run means |
+| [PolyNorm/Demo](PolyNorm/Demo.lean) | the tactics `poly_c0`, `poly_c0!` and examples |
+| [bench/](bench/Bench.lean), [bench.sh](bench.sh) | the kernel benchmark |
 
-* `Wire.lean`: `polyOf count n : Poly` is the specification (the structured polynomial of the
-  first `count` records of the stream `n`). `denoteK_eq`, `denoteK'_eq` and `denoteK'_eq_denoteK`
-  relate the two kernel-fast functions to `Poly.denote`, `Poly.denote'` and each other.
-* `Spec.lean`: a record list is a linear combination of monomial words (`LC`, `LC.coeff`).
-  `PolyEq.den` says that equal coefficients give equal denotations in every ring, and
-  `denoteK_eq_den` identifies the denotation of the records of a stream with `denoteK`.
-* `Examples.lean`: goals over an arbitrary `CommRing α`, closed by `kernel_rfl`, which hands
-  `Eq.refl` to the kernel without asking the elaborator.
+### The denotation
 
-`denoteK ctx count n` is the denotation of the first `count` records of the stream `n`:
+`polyOf count n : Poly` is the specification: the structured polynomial of the first `count`
+records of the stream `n`. `denoteK ctx count n` is its kernel-fast denotation:
 
 ```lean
 example {α : Type} [CommRing α] (x y : α) :
@@ -64,58 +70,134 @@ example {α : Type} [CommRing α] (x y : α) :
   kernel_rfl
 ```
 
-`Spec.lean` is what a C0 normalizer is verified against. Its contract mentions no ring: the output
-records `o` and the input records `a`, `b` satisfy `PolyEq o a b` (every monomial word has the same
-total coefficient in `o` as in `a - b`). `PolyEq.den` and `denoteK_eq_den` turn that into
-`denoteK ctx _ o = denoteK ctx _ a - denoteK ctx _ b` for every ring and every `ctx`.
+`kernel_rfl` hands `Eq.refl` to the kernel without asking the elaborator.
 
-Nothing here depends on LeanQbe; the package builds against Lean core alone.
+### The C0 normalizer
+
+`poly_norm(a, alen, b, blen, work, worklen)` writes a normal form of `a - b` to the first half
+of `work`: one record per monomial word, none with coefficient `0`, in order of first
+occurrence. It returns the number of records, or `~0` if a length is malformed, `work` is too
+small, or a coefficient overflows `i64`. It is five C0 functions (`poly_find`, `poly_accum`,
+`poly_compact`, `poly_norm_words`, `poly_norm`; 65 lines).
+
+Its contract mentions no ring. `PolyEq o a b` says that every monomial word has the same total
+coefficient in `o` as in `a - b`. What is proved, each step from the one before:
+
+| Theorem | Statement |
+|---|---|
+| `poly_find_wp` … `poly_norm_wp` | each function body satisfies its contract (`Func.wp`) |
+| `polyModule_ok` | the module is a verified `QbeUnit` |
+| `poly_callSpec` | `poly_norm` on byte buffers establishes `polyPost`, for every capacity |
+| `PolyEq.den` | equal coefficients give equal denotations, in every ring |
+| `polyNorm_denote` | a run with output `O` gives `denoteK O = denoteK A - denoteK B` |
+| `polyNorm_eq` | a run that returns `0` records gives `denoteK' A = denoteK' B` |
+
+`A`, `B`, `O` are the `SizedBytes` literals in which `LeanQbe.Attest.runExec` states a run;
+the last two rows hold in every ring and for every `ctx`.
+
+What is not proved or not done: that the output is a normal form (only that it denotes the
+same polynomial); monomials are compared as words, so `x * y` and `y * x` are different
+monomials; there is no multiplication.
+
+### The tactics
+
+`poly_c0` and `poly_c0!` prove `p = q` (the normalizer must return `0` records for `p - q`; only
+the inputs are denoted) and `p - q = r` (`r` is the normal form; the kernel also denotes the
+bytes the C0 code wrote). A polynomial is a sum of terms `m`, `k • m` and, last, `Int.cast c`.
+
+```lean
+theorem normal_form (x y z : α) :
+    x * y + (3 : Int) • z + (2 : Int) • (x * y) + x ^ 2 -
+        ((3 : Int) • z + (-2 : Int) • x ^ 2 + Int.cast (-5 : Int)) =
+      (3 : Int) • (x * y) + (3 : Int) • x ^ 2 + Int.cast (5 : Int) := by
+  poly_c0!
+```
+
+* `poly_c0` runs the C0 code in the kernel (`ExecPolicy.kernelOnly`). The proof uses no axiom
+  beyond `propext`, `Classical.choice`, `Quot.sound`. It is slow: `x + x = 2 • x` takes about
+  two minutes, nearly all of the time it takes to compile `Demo.lean`. With `poly_c0!` the same
+  goal takes about 2 s.
+* `poly_c0!` uses the default policy, here the compiled verified interpreter. The proof
+  depends on one observation axiom stating the run, as in the other `native_*` examples.
+
+`Demo.lean` checks both facts about its theorems when it is compiled.
 
 ## Measurements
 
-Kernel time to check `T = denote ctx data` for a random polynomial with `N` terms over 16 atoms
-of an arbitrary `CommRing α`, where `T` is the term `Poly.denote` produces. Lean
-`nightly-2026-11-08`, milliseconds, best of 3 to 5 checks on a shared machine (about ±30%); the
-heartbeat column is deterministic.
+Kernel time to check `T = denote ctx data` for a pseudo-random polynomial with `N` terms over 16
+atoms of an arbitrary `CommRing α`, where `T` is the term `Poly.denote` produces. Lean
+`nightly-2026-11-08`, milliseconds, best of 5 checks, on a shared 48-core machine; runs differ
+by up to 30%. Heartbeats and node counts are deterministic. The harness calls the kernel
+directly (`Environment.addDeclCore`) with no recursion-depth limit. Reproduce with `./bench.sh`.
 
-| `denote` of | N=10 | N=50 | N=200 | N=1000 | heartbeats, N=1000 |
-|---|---|---|---|---|---|
-| nothing (type-check `T` only) | 0.4 | 1.4 | 5.6 | 28 | 0.38 M |
-| a structured `Poly` literal, `Poly.denote` | 2.4 | 7.4 | 19 | 81 | 1.06 M |
-| a structured `Poly` literal, written with `Poly.rec` | 1.6 | 5.3 | 14 | 51 | 0.69 M |
-| **the bytes as one `Nat`, `denoteK` (this package)** | 2.2 | 8.5 | 37 | 213 | 2.08 M |
-| a `List UInt8` literal, read with `List.rec` | 4.0 | 16 | 60 | 320 | 3.7 M |
-| a `List UInt8` literal, read with `match` | 8.0 | 33 | 137 | 715 | 7.1 M |
-| a `ByteArray` literal, read with `get!` | 844 | (N=40: 11 477) | | | |
+| `data`, `denote` (row) | N=10 | N=50 | N=200 | N=1000 | heartbeats | nodes |
+|---|---|---|---|---|---|---|
+| none: type-check `T` (`base`) | 0.4 | 1.3 | 4.5 | 24 | 0.38 M | 5 635 |
+| `Poly` literal, `Poly.denote` (`poly`) | 2.3 | 6.5 | 17 | 68 | 1.06 M | 9 152 |
+| `Poly` literal, `Poly.rec` (`polyrec`) | 1.6 | 5.0 | 13 | 47 | 0.69 M | 9 152 |
+| **one `Nat`, `denoteK` (`denoteK`)** | 2.4 | 8.5 | 33 | 177 | 2.08 M | 5 708 |
+| one `Nat`, `if`/`%`/`match` (`natNaive`) | 4.2 | 18 | 81 | 528 | 4.14 M | 5 708 |
+| `List UInt8`, `List.rec` (`listRec`) | 3.9 | 15 | 55 | 267 | 3.57 M | 22 969 |
+| `List UInt8`, `match` (`listMatch`) | 7.4 | 31 | 123 | 664 | 6.93 M | 22 969 |
+| compact code, `List UInt8` (`compactList`) | 3.6 | 12 | 41 | 179 | 2.71 M | 14 727 |
+| compact code, one `Nat` (`compactNat`) | 3.0 | 13 | 54 | 278 | 3.57 M | 5 708 |
+| `ByteArray`, `get!`, fuel (`getFuel`) | 1 154 | | | | | |
+| `ByteArray`, `get!`, well-founded (`getWF`) | 757 | | | | | |
 
-These numbers come from a scratch harness. The reproducible runner, the verified C0 normalizer
-and the end-to-end reflection examples are the next commits to this package.
+The last two columns are for N=1000 (16 016 bytes; 7 776 in the compact code). `getFuel` takes
+8.1 M heartbeats at N=10, 29 M at N=20 (4.8 s) and 110 M at N=40 (656 bytes, 12 s); the `get!`
+rows are checked once, so their times are the noisiest. The closed check `encPolyK p = n` for a
+structured `p` (`dual`) takes 0.47, 1.6, 5.2 and 26 ms.
+
+Size of the `.olean` of the theorem at N=1000, minus that of the `base` theorem
+(`./bench.sh --olean`): 19 KB for the `Nat`, 113 KB for the `Poly` literal, 293 KB for the
+compact `List UInt8`, 557 KB for the W16 `List UInt8`.
 
 What the measurements say:
 
-* **Indexing is the trap.** `ByteArray.get!` is `List.get` on the underlying list: each read
-  costs kernel steps proportional to the index, so the naive `denote` is quadratic and already
-  takes 11 s at 656 bytes. `String.toUTF8` of a literal is linear but about 85 µs per byte.
-* **A byte list is linear but pays per byte**: about 5 µs for each `List.rec` step, plus the
-  literal is one list cell per byte in the proof term (about 17 000 expression nodes for 16 KB
-  against 1 for the `Nat`).
-* **The `Nat` pays per field, not per byte.** `denoteK` is within 2.6x of `Poly.denote` on a
-  structured literal at 1000 terms and on par with it up to 50 terms.
-* **A witness is cheaper than decoding, if you can afford the term.** Checking the closed
-  equation `encode p = n` for a structured `p` costs 32 ms at N=1000; adding it to the `Poly.rec`
-  denotation of `p` gives 83 ms against 213 ms for `denoteK`, at twice the proof-term size.
-* **Nat literals hash by their low 64 bits.** A list of 128-bit record literals whose low word is
-  a small coefficient made the kernel's caches collide and the check quadratic (30 M heartbeats
-  at N=4000, against 11 M with the monomial word low). With the monomial in the low word the
-  records of a normalized polynomial have distinct low words.
+* **Indexing is the trap.** `ByteArray.get!` is `List.get` on the underlying list, so the naive
+  `denote` is quadratic: about 1 s at 176 bytes, 12 s at 656 bytes. A closed sum over the bytes
+  takes 3.9 s at 400 bytes. `String.toUTF8` of a literal is linear at about 0.1 ms per byte.
+* **A byte list is linear but pays per byte.** A `List.rec` step that reads a byte costs about
+  7 µs. The literal costs about 35 bytes of `.olean` per byte, and somewhere between 6.4 and
+  9.6 KB the kernel starts to reject the theorem with `deep recursion detected` under the
+  default `maxRecDepth`. The `Nat` and `Poly` rows pass at N=4000 with the default.
+* **The `Nat` pays per field, not per byte.** At 1000 terms `denoteK` takes 177 ms, against 68
+  ms for `Poly.denote` and 47 ms for `Poly.rec` on a structured literal; 24 ms of each is
+  type-checking `T`. At 50 terms they take 8.5, 6.5 and 5.0 ms.
+* **How it is written matters as much as the representation.** The same `Nat` decoded with
+  `if`, `%` and `match` takes 528 ms.
+* **A byte-oriented compact code is not faster.** Half the bytes, read by a per-byte state
+  machine, take 179 ms: the kernel's work follows the number of fields, not of bytes.
+* **A witness is cheaper than decoding, if you can afford the term.** `encPolyK p = n` plus the
+  `Poly.rec` denotation of `p` is 73 ms at N=1000, against 177 ms, with both `p` and `n` in the
+  proof term.
+* **Nat literals hash by their low 64 bits.** A list of 4001 record literals with the
+  coefficient in the low word costs 31.0 M heartbeats and 1.5 s; with the monomial low, 10.7 M
+  and 0.9 s (`recsCoefLow`, `recsMonLow`). Many records share a small coefficient, few share a
+  monomial. The hash of `Expr.lit (.natVal n)` is computed from `UInt64.ofNat n`
+  (`Lean/Expr.lean`, `Init/Data/Hashable.lean`), so literals that agree on their low word
+  collide. That these collisions are what costs the time is inferred from the measurement; the
+  kernel's C++ caches were not inspected.
+* **Atom lookup is a separate, equal cost.** With 256 atoms instead of 16, `Poly.rec` goes from
+  47 to 120 ms and `denoteK` from 177 to 243 ms at N=1000: `RArray.get` is the same work in
+  every row.
+* Time grows a little faster than `N` (from N=1000 to N=4000: `base` 4.6x, `Poly.rec` 3.9x,
+  `denoteK` 5.1x); heartbeats grow linearly (`denoteK` 4.0x).
 
 ## Build and check
 
 ```
-lake build --wfail
+lake update          # writes lake-manifest.json; do not commit it
+lake build --wfail   # about 2 minutes, nearly all in PolyNorm/Demo.lean
+./bench.sh --olean   # about 1 minute
 ```
 
-Run it under the repository's resource limits as
-`timeout 600 systemd-run --user --scope --slice=leanqbe-builds.slice -p MemoryMax=16G
--p OOMPolicy=kill env -u LAKE_CACHE_DIR lake build --wfail`. The headline theorems use no axiom
-beyond `propext`, `Classical.choice` and `Quot.sound` (`audit_axioms --fingerprints`).
+Run `lake` under the repository's resource limits, as `bench.sh` does:
+`timeout 1800 systemd-run --user --scope --slice=leanqbe-builds.slice -p MemoryMax=16G
+-p OOMPolicy=kill env -u LAKE_CACHE_DIR lake build --wfail`. `lake build PolyDenote` builds the
+core-only part in a few seconds.
+
+No constant of `PolyDenote` or of `PolyNorm/{Elab,Bytes,Program,Proofs,Proc}.lean` uses an axiom
+beyond `propext`, `Classical.choice` and `Quot.sound`; `audit_axioms --fingerprints` passes on
+their main theorems and on `Demo.kernel_only`.

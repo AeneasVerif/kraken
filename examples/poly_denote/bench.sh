@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Reproduce the kernel benchmark of examples/poly_denote.
+#
+#   ./bench.sh            run bench/Run.lean and print one table row per measurement
+#   ./bench.sh --olean    also report .olean sizes of the theorem for N=1000
+#
+# Every Lean process runs under the repository's resource limits.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+run() {
+  timeout "${BENCH_TIMEOUT:-1800}" systemd-run --user --scope --quiet \
+    --slice=leanqbe-builds.slice -p MemoryMax=16G -p OOMPolicy=kill \
+    env -u LAKE_CACHE_DIR "$@"
+}
+
+run lake build PolyDenote
+out="$(mktemp -d "${TMPDIR:-/tmp}/poly_denote_bench.XXXXXX")"
+trap 'rm -rf "$out"' EXIT
+export LEAN_PATH="$PWD/.lake/build/lib/lean:$out"
+run lean -o "$out/Bench.olean" bench/Bench.lean
+run lean bench/Run.lean
+
+if [ "${1:-}" = "--olean" ]; then
+  echo "# .olean bytes of 'theorem : T = denote ctx data' at N=1000, V=16"
+  printf 'import Bench\n' > "$out/empty.lean"
+  run lean --root="$out" -o "$out/empty.olean" "$out/empty.lean"
+  empty=$(stat -c %s "$out/empty.olean")
+  for row in base poly denoteK listRec compactList; do
+    printf 'import Bench\nset_option maxRecDepth 1000000 in\n#emit %s 1000 16\n' "$row" \
+      > "$out/emit.lean"
+    run lean --root="$out" -o "$out/emit.olean" "$out/emit.lean"
+    echo "$row	$(( $(stat -c %s "$out/emit.olean") - empty ))"
+  done
+fi
