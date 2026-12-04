@@ -3,7 +3,7 @@ module
 import Kraken.Tactics
 import Kraken.X64.Parser
 import Kraken.X64.Sep
-public import Kraken.X64.ProcSpec
+public import Kraken.X64.OmniSemantics
 public import Kraken.X64.SysV
 
 /-!
@@ -50,9 +50,10 @@ private theorem lbl_caller : lbl "sysv_caller" = prog.toExecutable.addrOf 4 :=
 /-- The specification of an increment procedure at `entry` that needs `d` bytes of stack. -/
 abbrev IncSpec (d : Nat) (entry : Int64) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    prog.toExecutable.ProcSpec entry ra
+    ProgSpec prog
       (fun t => SysV.Call d R ra t ∧ ArgU64 t n)
       (fun t s => SysV.Ret d R ra t s ∧ RetU64 s (n + 1))
+      (entry := entry) (exit := ra)
 
 theorem inc_spec : IncSpec 0 (lbl "sysv_inc") := by
   rw [lbl_inc]

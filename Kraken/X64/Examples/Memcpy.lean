@@ -4,7 +4,7 @@ import Kraken.SeparationTactics
 import Kraken.Tactics
 import Kraken.X64.Parser
 import Kraken.X64.Sep
-public import Kraken.X64.ProcSpec
+public import Kraken.X64.OmniSemantics
 public import Kraken.X64.SysV
 
 /-!
@@ -142,10 +142,10 @@ private structure LoopGhost where
   src : List UInt8
   frame : Mem 64 → Prop
 
-theorem memcpy_correct [layout : WellFormedLayout memcpy]
+theorem memcpy_correct [WellFormedLayout memcpy]
     (dst_ptr src_ptr : BitVec 64) (dst src : List UInt8) (n : Nat)
     (R : Mem 64 → Prop) (ra : Int64) :
-    memcpy.toExecutable.ProcSpec (lbl "memcpy") ra
+    ProgSpec memcpy
       (fun t =>
         SysV.Call 0 (Eq (dst.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t ∧
         t.regs.rdi.toBitVec = dst_ptr ∧
@@ -154,7 +154,8 @@ theorem memcpy_correct [layout : WellFormedLayout memcpy]
         dst.length = n ∧ src.length = n)
       (fun t s =>
         SysV.Ret 0 (Eq (src.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t s ∧
-        SysV.RetU64 s dst_ptr) := by
+        SysV.RetU64 s dst_ptr)
+      (entry := lbl "memcpy") (exit := ra) := by
   rw [lbl_memcpy]
   rintro t ⟨⟨_, hdf, hmem⟩, h_rdi, h_rsi, h_rdx, h_dst_len, h_src_len⟩
   simp only [Owned.zero, emp_sep] at hmem
