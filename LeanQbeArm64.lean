@@ -75,6 +75,7 @@ public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselStepRules
 public import LeanQbe.T.Arm64.KissatAbi
 public import LeanQbe.T.Arm64.KissatFidelity
+public import LeanQbe.T.Arm64.KissatFidelityNvCdcl
 public import LeanQbe.T.Arm64.KissatFidelityNvPhp
 public import LeanQbe.T.Arm64.KissatFidelityObj
 public import LeanQbe.T.Arm64.KissatFidelityParam

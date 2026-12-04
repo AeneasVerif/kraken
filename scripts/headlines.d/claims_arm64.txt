@@ -23,6 +23,7 @@ LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.run_unsa
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.fid_arm64_emit_eq
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.fid_arm64_obj_sound
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_php
+LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_cdcl
 LeanQbe.Claims.Arm64.KissatPlain LeanQbe.Claims.Arm64.KissatPlain.plainEnv_def
 LeanQbe.Claims.Arm64.KissatPlain LeanQbe.Claims.Arm64.KissatPlain.plainSolveBytesSpec_def
 LeanQbe.Claims.Arm64.KissatPlain LeanQbe.Claims.Arm64.KissatPlain.armFnSpec_def
