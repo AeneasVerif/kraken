@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_sim_cut_word
 public import LeanQbe.T.Examples.Cec.Src.ConeSim
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

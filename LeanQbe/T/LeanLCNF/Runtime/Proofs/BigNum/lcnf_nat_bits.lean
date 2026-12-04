@@ -22,7 +22,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc

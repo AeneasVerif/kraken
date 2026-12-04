@@ -11,7 +11,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Arena.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_arena_next` (`Proofs.Arena.kissat_arena_next`)

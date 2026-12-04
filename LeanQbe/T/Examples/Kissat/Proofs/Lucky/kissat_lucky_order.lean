@@ -11,7 +11,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lucky.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_lucky_order` (`Proofs.Lucky.kissat_lucky_order`)

@@ -5,7 +5,7 @@ import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0.ToFlat
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.C0StepAttr
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.SepTree
 import LeanQbe.T.Logic.SlabChain

@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 

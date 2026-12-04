@@ -11,12 +11,11 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0

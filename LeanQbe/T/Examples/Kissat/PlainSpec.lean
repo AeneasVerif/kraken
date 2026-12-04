@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.PlainSpec2
 public import LeanQbe.T.Examples.Kissat.SolverIngestLemmas1
-public import LeanQbe.T.Logic.C0Step
+public import LeanQbe.T.Logic.C0StepRules
 import Kraken.Mem
 import Kraken.Separation
 

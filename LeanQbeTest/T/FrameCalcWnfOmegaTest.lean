@@ -4,9 +4,6 @@ import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbeTest.T.FrameCalc.Budget
 meta import LeanQbeTest.T.FrameCalc.Budget
 

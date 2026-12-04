@@ -16,7 +16,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_vivify_root_simplify`

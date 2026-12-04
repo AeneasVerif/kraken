@@ -10,7 +10,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0

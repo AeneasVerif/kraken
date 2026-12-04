@@ -26,6 +26,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes

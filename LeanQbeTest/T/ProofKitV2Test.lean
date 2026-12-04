@@ -1,7 +1,6 @@
 module
 
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Frontend.C0

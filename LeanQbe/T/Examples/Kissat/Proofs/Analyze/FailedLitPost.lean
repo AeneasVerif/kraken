@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # FrameCalc Helpers for `kissat_analyze_failed_literal` — Part 0 (`FailedLitSteps0.lean`)

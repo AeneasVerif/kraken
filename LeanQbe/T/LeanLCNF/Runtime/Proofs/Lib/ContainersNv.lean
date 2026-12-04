@@ -20,7 +20,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_array_pop
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_array_swap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.FrameCalc

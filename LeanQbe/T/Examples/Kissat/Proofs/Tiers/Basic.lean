@@ -12,7 +12,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_tier_limits_mo
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_and_set_tier_limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array

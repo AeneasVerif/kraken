@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.Bytes
-public import LeanQbe.T.Logic.C0Step
+public import LeanQbe.T.Logic.C0StepRules
 public meta import Lean.Elab.Command
 public meta import Lean.Elab.Eval
 

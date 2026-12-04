@@ -1,9 +1,7 @@
 module
 
 public import LeanQbe.T.Frontend.C0
-public import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # Bedrock2 `uint128_32` ported to C0

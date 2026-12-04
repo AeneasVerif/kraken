@@ -16,9 +16,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_copy_lits
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 

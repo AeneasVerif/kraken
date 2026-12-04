@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_write
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

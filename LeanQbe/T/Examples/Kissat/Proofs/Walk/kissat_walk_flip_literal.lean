@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Walk.PickTailHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_walk_flip_literal`

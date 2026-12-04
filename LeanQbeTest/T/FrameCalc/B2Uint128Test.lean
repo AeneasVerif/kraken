@@ -8,7 +8,6 @@ import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbeTest.T.FrameCalc.Bedrock2.Uint128
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!

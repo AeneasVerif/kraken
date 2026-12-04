@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_parse_aig
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.arisca_check_aig
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_check_main
 import LeanQbe.T.Examples.Arisca.Spec.Sem
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas

@@ -39,7 +39,6 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKitRules
 

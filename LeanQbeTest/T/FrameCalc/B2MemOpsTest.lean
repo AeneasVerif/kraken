@@ -5,8 +5,6 @@ import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.Bytes
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # framecalc v2: Bedrock2 `MemOps` (pointer-bumping loops)

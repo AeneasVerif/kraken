@@ -11,7 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Extend.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 
 /-!
 # WP Soundness Proof for `kissat_weaken_clause` (`Proofs.Extend.kissat_weaken_clause`)

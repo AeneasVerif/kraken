@@ -12,7 +12,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_finish
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.VivRel
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc

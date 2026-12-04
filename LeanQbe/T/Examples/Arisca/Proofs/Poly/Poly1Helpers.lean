@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas

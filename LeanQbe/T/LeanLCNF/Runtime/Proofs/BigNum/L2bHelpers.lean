@@ -8,10 +8,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_zero
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_copy
-public import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc

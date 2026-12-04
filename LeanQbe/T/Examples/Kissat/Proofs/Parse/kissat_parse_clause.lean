@@ -5,7 +5,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Parse.IngestLoop0
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

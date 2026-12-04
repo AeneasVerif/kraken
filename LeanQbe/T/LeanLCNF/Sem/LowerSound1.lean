@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound0Bridge
 import LeanQbe.T.OpsLemmas
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

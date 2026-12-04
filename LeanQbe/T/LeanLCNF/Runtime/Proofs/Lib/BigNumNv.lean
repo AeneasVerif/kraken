@@ -11,7 +11,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_slow
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_op
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation

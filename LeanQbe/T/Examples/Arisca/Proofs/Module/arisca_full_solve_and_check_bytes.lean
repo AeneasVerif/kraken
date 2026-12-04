@@ -15,9 +15,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr

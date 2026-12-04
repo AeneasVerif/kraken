@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AigTemplates
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Rules
 

@@ -14,7 +14,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Watch.Deps
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Soundness Proof for `kissat_delete_binary` (`Proofs.Watch.kissat_delete_binary`)

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_not
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 

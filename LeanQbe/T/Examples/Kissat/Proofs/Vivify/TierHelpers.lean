@@ -16,7 +16,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic

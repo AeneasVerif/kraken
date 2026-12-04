@@ -7,9 +7,8 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes

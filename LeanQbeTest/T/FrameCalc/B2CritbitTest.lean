@@ -8,7 +8,6 @@ import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!

@@ -9,7 +9,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Binary-Reason & Dispatch BFS Steps for `kissat_vivify_deduce` (`Proofs.Vivify.DeduceStep`)

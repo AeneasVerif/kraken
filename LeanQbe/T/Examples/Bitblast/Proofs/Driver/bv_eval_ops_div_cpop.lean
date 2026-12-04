@@ -16,7 +16,6 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverParsed
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 

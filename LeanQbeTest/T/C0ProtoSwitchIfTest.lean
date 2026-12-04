@@ -11,7 +11,6 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbeTest.T.Common.C0TestKit
 

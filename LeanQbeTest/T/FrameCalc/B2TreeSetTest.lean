@@ -6,10 +6,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Frontend.C0.RecordBytesElab
-import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # framecalc v3.1: Bedrock2 `tree_set` + `onesize_malloc` (C0 port), `c0_decl_and_record_bytes!`

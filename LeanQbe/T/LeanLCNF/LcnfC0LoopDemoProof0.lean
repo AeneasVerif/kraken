@@ -8,7 +8,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.ProofKit
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof`)

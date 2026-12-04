@@ -8,7 +8,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
 public import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
 public import LeanQbe.T.LeanLCNF.Lower
-public import LeanQbe.T.Logic.C0Step
+public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 

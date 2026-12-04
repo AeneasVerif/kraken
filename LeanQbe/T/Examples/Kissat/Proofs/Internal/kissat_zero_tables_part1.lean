@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
 
 /-!
 # WP Soundness Proof for `kissat_zero_tables_part1` (`Proofs.Internal.kissat_zero_tables_part1`)

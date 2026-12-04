@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

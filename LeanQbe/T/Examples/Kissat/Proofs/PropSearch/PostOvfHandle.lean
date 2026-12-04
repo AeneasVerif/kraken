@@ -18,7 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfFlushHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 
 /-!
 # Overflow Handler & Rebase WP Proofs (`Proofs.PropSearch.PostOvfHandle`)

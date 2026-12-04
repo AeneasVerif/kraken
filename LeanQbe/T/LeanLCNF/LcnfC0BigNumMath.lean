@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Logic.Bytes
-public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.LeanLCNF.Runtime.Ref.BigNumMath

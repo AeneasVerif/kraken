@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_do_gate
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_do_cone
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas

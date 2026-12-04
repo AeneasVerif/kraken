@@ -10,7 +10,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.ControlComb
 import Kraken.Separation
 
 /-!

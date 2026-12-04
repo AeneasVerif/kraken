@@ -15,7 +15,6 @@ import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.ExportVin1Loops
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `vibesat_export_vin1`

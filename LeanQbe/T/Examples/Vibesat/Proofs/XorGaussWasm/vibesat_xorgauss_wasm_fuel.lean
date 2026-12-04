@@ -14,7 +14,7 @@ public import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 

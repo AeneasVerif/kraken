@@ -9,7 +9,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_array_mk_empty
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_array
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0

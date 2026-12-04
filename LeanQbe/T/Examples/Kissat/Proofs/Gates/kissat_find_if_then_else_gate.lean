@@ -12,7 +12,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_find_if_then_else_gate`

@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
-public import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Frontend.C0
 
 /-!

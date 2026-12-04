@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_flip_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Shared Memory & Stepper Helpers for `kissat_walk_flip_literal`

@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pnum
 public import LeanQbe.T.Examples.Arisca.Src.Parse
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc

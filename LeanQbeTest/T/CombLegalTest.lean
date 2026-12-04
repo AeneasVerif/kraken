@@ -5,7 +5,7 @@ import LeanQbe.T.LegalEmit
 import LeanQbe.T.LegalCheck1
 import LeanQbe.T.LegalWfBaseLemmas1
 import LeanQbe.T.LegalWpBaseLemmas1
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Examples.LratBytesDimacsLemmas
 import LeanQbe.T.Logic.MemLemmas
 

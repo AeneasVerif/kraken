@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

@@ -10,8 +10,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortPerm
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortMerge
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_sort_deduced_clause`

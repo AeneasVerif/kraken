@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound2a
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound2b
 import LeanQbe.T.OpsLemmas
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Sem.SpecNorm
 

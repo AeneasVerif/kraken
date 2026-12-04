@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_bump_queue_sift
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.ToBytes
 

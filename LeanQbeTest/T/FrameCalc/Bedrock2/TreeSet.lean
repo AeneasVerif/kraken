@@ -1,11 +1,7 @@
 module
 
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Bedrock2 LiveVerif `tree_set.v`, ported to C0

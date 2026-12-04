@@ -21,7 +21,6 @@ import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.VerifyLoops
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Proof of `vibesat_verify_vxg1` (`Vibesat.Proofs.XorGaussWasm.vibesat_verify_vxg1`)

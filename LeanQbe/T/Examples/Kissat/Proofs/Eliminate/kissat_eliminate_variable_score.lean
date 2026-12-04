@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Eliminate
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_fill_gate_lits
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc

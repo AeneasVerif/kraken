@@ -11,7 +11,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteBinsHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteBinsLoops
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

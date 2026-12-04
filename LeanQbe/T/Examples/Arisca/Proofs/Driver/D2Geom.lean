@@ -15,7 +15,6 @@ import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.SlabLayout
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr

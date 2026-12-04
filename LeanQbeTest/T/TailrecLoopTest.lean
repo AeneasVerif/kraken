@@ -6,8 +6,6 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Tail-Recursive Loop Proof Rules (`TailrecLoop`) & `floop_tailrec` / `floop` Tests

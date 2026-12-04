@@ -11,7 +11,6 @@ public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_init_arenas` (`Proofs.Internal.kissat_init_arenas`)

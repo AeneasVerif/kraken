@@ -15,7 +15,6 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # FrameCalc WP Proof of `kissat_sort_bump_queue` (`Proofs.Bump.kissat_sort_bump_queue`)

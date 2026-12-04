@@ -1,9 +1,7 @@
 module
 
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # Bedrock2 LiveVerif `ring_buffer` ported to C0

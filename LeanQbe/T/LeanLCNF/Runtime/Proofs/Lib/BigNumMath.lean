@@ -8,7 +8,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Ref.BigNumMath
 public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Logic.Mem
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import Kraken.Mem

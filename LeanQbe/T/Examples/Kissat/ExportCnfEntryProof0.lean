@@ -25,9 +25,6 @@ import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import Kraken.Mem
 import Kraken.Separation
 

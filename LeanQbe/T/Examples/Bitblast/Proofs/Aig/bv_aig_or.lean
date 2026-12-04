@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_or
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_mk_and
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
 import LeanQbe.T.Examples.Bitblast.Proofs.Aig.Basic
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 
