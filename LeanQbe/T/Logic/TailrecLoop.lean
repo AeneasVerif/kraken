@@ -910,9 +910,9 @@ private def reduceLoopBodyTarget (m : MVarId) : MetaM MVarId := m.withContext do
   unless ty.isAppOfArity ``LeanQbe.T.wp 6 do return m
   let args := ty.getAppArgs
   let e0 := args[4]!
-  let e1 := LeanQbe.T.C0HeadStep.peelBlocksGet e0
+  let e1 := FC.HeadCore.peelBlocksGet e0
   let e2 ← if e1 == e0 then
-      pure (LeanQbe.T.C0HeadStep.peelBlocksGet (← whnfR e0))
+      pure (FC.HeadCore.peelBlocksGet (← whnfR e0))
     else pure e1
   if e2 == e0 then return m
   let ty' := mkApp6 (mkConst ``LeanQbe.T.wp) args[0]! args[1]! args[2]! args[3]! e2 args[5]!
@@ -1084,7 +1084,7 @@ private def runFloopCore (g : MVarId) (spec : LoopSpec) : TermElabM (List MVarId
         | throwError
             "{tac}: `break` clause requires a nested break-loop \
             `Expr.group … (fun oJs => .group …)`\n  outer entry: {outerEntry}"
-      let innerHead := LeanQbe.T.C0HeadStep.peelBlocksGet oBody
+      let innerHead := FC.HeadCore.peelBlocksGet oBody
       unless innerHead.isAppOfArity ``LeanQbe.T.Expr.group 6 do
         throwError
           "{tac}: `break` clause requires the outer group's entry to be an inner \

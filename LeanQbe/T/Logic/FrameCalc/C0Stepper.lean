@@ -3,8 +3,9 @@ module
 public import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.Std
 public meta import Lean.Meta.Sym.Simp
-public import LeanQbe.T.Logic.C0HeadStep
-public meta import LeanQbe.T.Logic.C0HeadStep
+public import LeanQbe.T.Logic.FrameCalc.HeadCore
+public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+public import LeanQbe.T.Logic.FrameCalc.Std.Loop
 public import Kraken.SeparationMem
 
 /-!
@@ -402,17 +403,17 @@ private def isExprHead (e : Expr) : Bool :=
   | some ``LeanQbe.T.Expr.hlt => true
   | _ => false
 
-/-- The `wp` goal's arguments and its program head, if any. Mirrors `C0HeadStep.whnfHeadExpr`:
+/-- The `wp` goal's arguments and its program head, if any. Mirrors `FC.Head.whnfHeadExpr`:
 peels `Blocks.get` both before and after `whnfR`. -/
 def wpHead? (g : MVarId) : MetaM (Option (Array Expr × Expr)) := do
   -- `have`/`show` leave annotations on the goal
   let ty := (← instantiateMVars (← g.getType)).cleanupAnnotations
   unless ty.isAppOfArity ``LeanQbe.T.wp 6 do return none
   let args := ty.getAppArgs
-  let e := LeanQbe.T.C0HeadStep.peelBlocksGet args[4]!
+  let e := FC.HeadCore.peelBlocksGet args[4]!
   if isExprHead e then
     return some (args, e)
-  let e' := LeanQbe.T.C0HeadStep.peelBlocksGet (← whnfR e)
+  let e' := FC.HeadCore.peelBlocksGet (← whnfR e)
   let e'' ← if isExprHead e' then pure e' else whnfR e'
   return some (args, e'')
 
@@ -924,7 +925,7 @@ def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none) (unrollGroup 
   let gs? ← withTraceNode `fstep (fun _ => return m!"c0_hstep") do
     try
       some <$> Tactic.run g.mvarId (Tactic.withoutRecover do
-        unless ← LeanQbe.T.C0HeadStep.headStepOnce { unrollGroup } do
+        unless ← FC.HeadCore.headStepOnce { unrollGroup } do
           throwError "c0_hstep: no step applies")
     catch e =>
       trace[framecalc.match] "fstep: c0_hstep failed: {e.toMessageData}"
@@ -1080,7 +1081,7 @@ private def stepCallSite (g : MVarId) (wpArgs : Array Expr) (callExpr : Expr)
     withLocalDeclD `m' mTy fun m' => do
       mkLambdaFVars #[r, m'] (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m')
   let mv ← mkFreshExprSyntheticOpaqueMVar (mkAppN Γ #[f, as, bs, vs, m, contLam, X])
-  let pf ← mkAppOptM ``LeanQbe.T.C0HeadStep.head_wp_call
+  let pf ← mkAppOptM ``FC.Head.head_wp_call
     #[some Γ, some rs, some Q, some X, some m, some as, some bs, some f, some args,
       some vs, some k, some hvs, some mv]
   g.assign pf

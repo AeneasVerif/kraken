@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.C0HeadStepGuard
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp

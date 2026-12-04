@@ -134,7 +134,6 @@ public import LeanQbe.T.Logic.BytesUnaligned
 public import LeanQbe.T.Logic.C0Agrees
 public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.C0HeadStepGuard
 public import LeanQbe.T.Logic.C0HeadStepRules
 public import LeanQbe.T.Logic.C0HeadStepTactics
 public import LeanQbe.T.Logic.C0Step
@@ -149,6 +148,11 @@ public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalc.FastProp
 public import LeanQbe.T.Logic.FrameCalc.FcFields
 public import LeanQbe.T.Logic.FrameCalc.Frame
+public import LeanQbe.T.Logic.FrameCalc.HeadCore
+public import LeanQbe.T.Logic.FrameCalc.HeadExpr
+public import LeanQbe.T.Logic.FrameCalc.HeadLet
+public import LeanQbe.T.Logic.FrameCalc.HeadOpRules
+public import LeanQbe.T.Logic.FrameCalc.HeadRules
 public import LeanQbe.T.Logic.FrameCalc.Heap
 public import LeanQbe.T.Logic.FrameCalc.KStep
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
@@ -165,7 +169,9 @@ public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.Std.Cell
+public import LeanQbe.T.Logic.FrameCalc.Std.Join
 public import LeanQbe.T.Logic.FrameCalc.Std.List
+public import LeanQbe.T.Logic.FrameCalc.Std.Loop
 public import LeanQbe.T.Logic.FrameCalc.Std.Region
 public import LeanQbe.T.Logic.FrameCalc.Std.Store
 public import LeanQbe.T.Logic.FrameCalc.Steps

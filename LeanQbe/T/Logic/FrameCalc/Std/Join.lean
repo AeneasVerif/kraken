@@ -3,233 +3,80 @@ module
 public import LeanQbe.T.Logic.Rules
 
 /-!
-# `C0HeadStepGuard`: Guard-Exit Head Lemmas, `wp_while_record`, & `C0JoinTree` Combinators
+# FrameCalc Standard Join Combinators (`FrameCalc.Std.Join`)
 
-Lightweight pure-logic (`Rules`-only) extensions for `C0HeadStep`:
-
-1. **Early-return / guard head lemmas (`LeanQbe.T.C0HeadStep.head_wp_guard_*`)**:
-   Single-step lemmas for `Expr.jnz c (.ret ...)` / `(.exit ...)` / `(.jump ...)` guard chains.
-2. **Record-state while-loop combinators (`wp_while_record*`, `wp_jump_record`)**:
-   Arbitrary-signature `[ts]` structured record loop rules decoupling pure `Inv : α → Prop`,
-   memory predicates `MemPred : α → Mem 64 → Prop`, and caller frame `R`.
-3. **Multi-arm join & DAG combinators (`wp_join_dag`, `wp_join_multi`, `wp_join{2,3,4}`,
-   `wp_join_ite`, `wp_join_seq`, `C0JoinTree`, `wp_join_tree`)**:
-   Flatten nested `wp_join_group` / `jnz` decision trees and multi-block DAGs cleanly (`std3` only).
+Pure `wp` join combinators (`FrameCalc.Std.Join`):
+* **`wp_join_group`** (re-exported via `LeanQbe.T.Logic.Rules`)
+* **State-indexed single joins**: `wp_join_state`, `wp_join_state0`, `wp_join_state1`,
+  `wp_join_state_pure`
+* **Multi-arm, sequential, and DAG joins**: `wp_join_dag`, `wp_join_multi`, `wp_join2`,
+  `wp_join3`, `wp_join4`, `wp_join_ite`, `wp_join_seq`
+* **Declarative join decision trees**: `C0JoinTree`, `C0JoinTree.wp`, `wp_join_tree`
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T
 
-/-! ## 1. Early-Return Guard Head Lemmas (`LeanQbe.T.C0HeadStep`) -/
-
-namespace C0HeadStep
-
 public section
 
-theorem head_wp_guard_true {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {vc : Bool} {eExit eLive : Expr Val Cont rs}
-    (hc : c.val = vc) (hexit : vc = true → wp Γ Q X eExit m)
-    (hlive : vc = false → wp Γ Q X eLive m) :
-    wp Γ Q X (.jnz c eExit eLive) m :=
-  ⟨fun h => hexit (hc ▸ h), fun h => hlive (hc ▸ h)⟩
+/-! ## Tuple-free state-indexed join combinators -/
 
-theorem head_wp_guard_false {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {vc : Bool} {eLive eExit : Expr Val Cont rs}
-    (hc : c.val = vc) (hlive : vc = true → wp Γ Q X eLive m)
-    (hexit : vc = false → wp Γ Q X eExit m) :
-    wp Γ Q X (.jnz c eLive eExit) m :=
-  ⟨fun h => hlive (hc ▸ h), fun h => hexit (hc ▸ h)⟩
-
-theorem head_wp_guard_ret_true {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {vc : Bool} {args : Tup (Arg Val) rs} {vs : Tup Val rs}
-    {eLive : Expr Val Cont rs}
-    (hc : c.val = vc) (hvs : vals args = vs) (hret : vc = true → Q vs m)
-    (hlive : vc = false → wp Γ Q X eLive m) :
-    wp Γ Q X (.jnz c (.ret args) eLive) m := by
-  subst hc; subst hvs; exact ⟨hret, hlive⟩
-
-theorem head_wp_guard_ret_false {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {vc : Bool} {eLive : Expr Val Cont rs} {args : Tup (Arg Val) rs}
-    {vs : Tup Val rs}
-    (hc : c.val = vc) (hvs : vals args = vs) (hlive : vc = true → wp Γ Q X eLive m)
-    (hret : vc = false → Q vs m) :
-    wp Γ Q X (.jnz c eLive (.ret args)) m := by
-  subst hc; subst hvs; exact ⟨hlive, hret⟩
-
-theorem head_wp_guard_exit_true {Γ : Env} {rs as : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {c : Arg Val .bool} {vc : Bool} {f : Sym} {args : Tup (Arg Val) as}
-    {vs : Tup Val as} {eLive : Expr Val Cont rs}
-    (hc : c.val = vc) (hvs : vals args = vs) (hexit : vc = true → X f as vs m)
-    (hlive : vc = false → wp Γ Q X eLive m) :
-    wp Γ Q X (.jnz c (.exit f args) eLive) m := by
-  subst hc; subst hvs; exact ⟨hexit, hlive⟩
-
-theorem head_wp_guard_exit_false {Γ : Env} {rs as : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {c : Arg Val .bool} {vc : Bool} {eLive : Expr Val Cont rs} {f : Sym}
-    {args : Tup (Arg Val) as} {vs : Tup Val as}
-    (hc : c.val = vc) (hvs : vals args = vs) (hlive : vc = true → wp Γ Q X eLive m)
-    (hexit : vc = false → X f as vs m) :
-    wp Γ Q X (.jnz c eLive (.exit f args)) m := by
-  subst hc; subst hvs; exact ⟨hlive, hexit⟩
-
-theorem head_wp_guard_jump_true {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {c : Arg Val .bool} {vc : Bool} {J : Cont ts} {args : Tup (Arg Val) ts}
-    {vs : Tup Val ts} {eLive : Expr Val Cont rs}
-    (hc : c.val = vc) (hvs : vals args = vs) (hjump : vc = true → J vs m)
-    (hlive : vc = false → wp Γ Q X eLive m) :
-    wp Γ Q X (.jnz c (.jump J args) eLive) m := by
-  subst hc; subst hvs; exact ⟨hjump, hlive⟩
-
-theorem head_wp_guard_jump_false {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {c : Arg Val .bool} {vc : Bool} {eLive : Expr Val Cont rs} {J : Cont ts}
-    {args : Tup (Arg Val) ts} {vs : Tup Val ts}
-    (hc : c.val = vc) (hvs : vals args = vs) (hlive : vc = true → wp Γ Q X eLive m)
-    (hjump : vc = false → J vs m) :
-    wp Γ Q X (.jnz c eLive (.jump J args)) m := by
-  subst hc; subst hvs; exact ⟨hlive, hjump⟩
-
-theorem head_wp_guard_skip_false {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {e₁ e₂ : Expr Val Cont rs}
-    (hc : c.val = false) (hlive : wp Γ Q X e₂ m) :
-    wp Γ Q X (.jnz c e₁ e₂) m :=
-  ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => hlive⟩
-
-theorem head_wp_guard_skip_true {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {e₁ e₂ : Expr Val Cont rs}
-    (hc : c.val = true) (hlive : wp Γ Q X e₁ m) :
-    wp Γ Q X (.jnz c e₁ e₂) m :=
-  ⟨fun _ => hlive, fun h => Bool.noConfusion (hc.symm.trans h)⟩
-
-end
-
-end C0HeadStep
-
-/-! ## 2. Record-State While-Loop Combinators (`wp_while_record*`) -/
-
-public section
-
-/-- Structured record-state loop rule for arbitrary signature `sig := [ts]`, separating pure
-record invariant `Inv : α → Prop`, heap predicate `MemPred : α → Mem 64 → Prop`, and caller
-frame `R` from loop termination measure `μ : α → Nat`. -/
-theorem wp_while_record {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+/-- State-indexed join-point combinator eliminating existential `Tup Val ts` packing/unpacking.
+Parameterizes the join invariant over a logical state `α` and projection `proj : α → Tup Val ts`.
+-/
+theorem wp_join_state {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
     {entry : Tup Cont [ts] → Expr Val Cont rs}
-    {α : Type _} (proj : α → Tup Val ts) (μ : α → Nat)
-    (Inv : α → Prop) (MemPred : α → Mem 64 → Prop) (R : Mem 64 → Prop)
-    (hentry : ∀ J : Cont ts,
-      (∀ st ml, Inv st → (MemPred st ⋆ R) ml → J (proj st) ml) →
-      wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) (st : α) (ml : Mem 64),
-      Inv st → (MemPred st ⋆ R) ml →
-      (∀ st' ml', μ st' < μ st → Inv st' → (MemPred st' ⋆ R) ml' → J (proj st') ml') →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) ml) :
-    wp Γ Q X (.group (sig := [ts]) bodies entry) m := by
-  refine wp_loop_group (fun n xs ml => ∃ st : α, proj st = xs ∧ μ st = n ∧ Inv st ∧
-      (MemPred st ⋆ R) ml) ?_ ?_
-  · intro J _ _ ml ih ⟨st, hEq, hμ, hi, hm⟩
-    refine hEq ▸ hbody J st ml hi hm fun st' ml' hlt hi' hm' => ?_
-    exact ih (μ st') (proj st') ml' (hμ ▸ hlt) ⟨st', rfl, rfl, hi', hm'⟩
-  · intro J hJ
-    exact hentry J fun st ml hi hm => hJ (μ st) (proj st) ml ⟨st, rfl, rfl, hi, hm⟩
-
-/-- Initialized variant of `wp_while_record` taking an initial record `st₀` whose invariant and
-separated heap predicate `(MemPred st₀ ⋆ R) m` hold at loop entry. -/
-theorem wp_while_record_init {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs}
-    {α : Type _} (st₀ : α) (proj : α → Tup Val ts) (μ : α → Nat)
-    (Inv : α → Prop) (MemPred : α → Mem 64 → Prop) (R : Mem 64 → Prop)
-    (hinv₀ : Inv st₀) (hm₀ : (MemPred st₀ ⋆ R) m)
-    (hentry : ∀ J : Cont ts,
-      Inv st₀ → (MemPred st₀ ⋆ R) m →
-      (∀ st ml, Inv st → (MemPred st ⋆ R) ml → J (proj st) ml) →
-      wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) (st : α) (ml : Mem 64),
-      Inv st → (MemPred st ⋆ R) ml →
-      (∀ st' ml', μ st' < μ st → Inv st' → (MemPred st' ⋆ R) ml' → J (proj st') ml') →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) ml) :
+    {α : Type _} (proj : α → Tup Val ts) (Inv : α → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont ts) (st : α) (m' : Mem 64), Inv st m' →
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) m')
+    (hentry : ∀ (J : Cont ts), (∀ st m', Inv st m' → J (proj st) m') →
+      wp Γ Q X (entry (J, ())) m) :
     wp Γ Q X (.group (sig := [ts]) bodies entry) m :=
-  wp_while_record proj μ Inv MemPred R (fun J hJ => hentry J hinv₀ hm₀ hJ) hbody
+  wp_join_group (fun xs m' => ∃ st : α, proj st = xs ∧ Inv st m')
+    (fun J _ m' ⟨st, hEq, hInv⟩ => hEq ▸ hbody J st m' hInv)
+    (fun J hJ => hentry J fun st m' hInv => hJ (proj st) m' ⟨st, rfl, hInv⟩)
 
-/-- Single-predicate variant of `wp_while_record` when spatial and pure state are bundled into one
-`Inv : α → Mem 64 → Prop`. -/
-theorem wp_while_record_mem {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+/-- Specialization of `wp_join_state` to 0-ary join blocks (`ts = []`). -/
+theorem wp_join_state0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
+    {entry : Tup Cont [[]] → Expr Val Cont rs}
+    {α : Type _} (Inv : α → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont []) (st : α) (m' : Mem 64), Inv st m' →
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here ()) m')
+    (hentry : ∀ (J : Cont []), (∀ st m', Inv st m' → J () m') →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (.group (sig := [[]]) bodies entry) m :=
+  wp_join_state (fun _ : α => ()) Inv hbody hentry
+
+/-- Specialization of `wp_join_state` to 1-argument join blocks (`ts = [t]`). -/
+theorem wp_join_state1 {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
+    {entry : Tup Cont [[t]] → Expr Val Cont rs}
+    {α : Type _} (proj : α → Val t) (Inv : α → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t]) (st : α) (m' : Mem 64), Inv st m' →
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st, ())) m')
+    (hentry : ∀ (J : Cont [t]), (∀ st m', Inv st m' → J (proj st, ()) m') →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
+  wp_join_state (fun st => (proj st, ())) Inv hbody hentry
+
+/-- Specialization of `wp_join_state` for read-only / pure joins where memory `m` is unchanged. -/
+theorem wp_join_state_pure {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
     {entry : Tup Cont [ts] → Expr Val Cont rs}
-    {α : Type _} (proj : α → Tup Val ts) (μ : α → Nat) (Inv : α → Mem 64 → Prop)
-    (hentry : ∀ J : Cont ts, (∀ st ml, Inv st ml → J (proj st) ml) →
-      wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) (st : α) (ml : Mem 64), Inv st ml →
-      (∀ st' ml', μ st' < μ st → Inv st' ml' → J (proj st') ml') →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) ml) :
-    wp Γ Q X (.group (sig := [ts]) bodies entry) m := by
-  refine wp_loop_group (fun n xs ml => ∃ st : α, proj st = xs ∧ μ st = n ∧ Inv st ml) ?_ ?_
-  · intro J _ _ ml ih ⟨st, hEq, hμ, hi⟩
-    exact hEq ▸ hbody J st ml hi fun st' ml' hlt hi' =>
-      ih (μ st') (proj st') ml' (hμ ▸ hlt) ⟨st', rfl, rfl, hi'⟩
-  · intro J hJ
-    exact hentry J fun st ml hi => hJ (μ st) (proj st) ml ⟨st, rfl, rfl, hi⟩
-
-/-- Pure / read-only variant of `wp_while_record` where `Mem 64` stays identically `m`. -/
-theorem wp_while_record_pure {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs}
-    {α : Type _} (proj : α → Tup Val ts) (μ : α → Nat) (Inv : α → Prop)
-    (hentry : ∀ J : Cont ts, (∀ st, Inv st → J (proj st) m) →
-      wp Γ Q X (entry (J, ())) m)
+    {α : Type _} (proj : α → Tup Val ts) (Inv : α → Prop)
     (hbody : ∀ (J : Cont ts) (st : α), Inv st →
-      (∀ st', μ st' < μ st → Inv st' → J (proj st') m) →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) m) :
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) m)
+    (hentry : ∀ (J : Cont ts), (∀ st, Inv st → J (proj st) m) →
+      wp Γ Q X (entry (J, ())) m) :
     wp Γ Q X (.group (sig := [ts]) bodies entry) m :=
-  wp_while_record_mem proj μ (fun st ml => Inv st ∧ ml = m)
-    (fun J hJ => hentry J fun st hi => hJ st m ⟨hi, rfl⟩)
-    (fun J st _ ⟨hi, hm⟩ ih =>
-      hm ▸ hbody J st hi fun st' hlt hi' => ih st' m hlt ⟨hi', rfl⟩)
+  wp_join_state proj (fun st m' => Inv st ∧ m' = m)
+    (fun J st _ ⟨hInv, hmEq⟩ => hmEq ▸ hbody J st hInv)
+    (fun J hJ => hentry J fun st hInv => hJ st m ⟨hInv, rfl⟩)
 
-/-- Record-state loop-with-break combinator matching `outerBodies`/`innerBodies` groups with
-separated break and loop invariants sharing frame `R`. -/
-theorem wp_while_record_break {Γ : Env} {rs brkTs lpTs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64}
-    {outerBodies : Tup Cont [brkTs] → Blocks Val Cont rs [brkTs]}
-    {innerBodies : Tup Cont [brkTs] → Tup Cont [lpTs] → Blocks Val Cont rs [lpTs]}
-    {innerEntry : Tup Cont [brkTs] → Tup Cont [lpTs] → Expr Val Cont rs}
-    {β α : Type _} (projBrk : β → Tup Val brkTs)
-    (BrkInv : β → Prop) (BrkMem : β → Mem 64 → Prop)
-    (projLp : α → Tup Val lpTs) (μ : α → Nat)
-    (Inv : α → Prop) (MemPred : α → Mem 64 → Prop) (R : Mem 64 → Prop)
-    (hafter : ∀ (B : Cont brkTs) (bst : β) (ml : Mem 64),
-      BrkInv bst → (BrkMem bst ⋆ R) ml →
-      wp Γ Q X (Blocks.get (outerBodies (B, ())) .here (projBrk bst)) ml)
-    (hbody : ∀ (B : Cont brkTs) (L : Cont lpTs) (st : α) (ml : Mem 64),
-      (∀ bst ml', BrkInv bst → (BrkMem bst ⋆ R) ml' → B (projBrk bst) ml') →
-      (∀ st' ml', μ st' < μ st → Inv st' → (MemPred st' ⋆ R) ml' → L (projLp st') ml') →
-      Inv st → (MemPred st ⋆ R) ml →
-      wp Γ Q X (Blocks.get (innerBodies (B, ()) (L, ())) .here (projLp st)) ml)
-    (hentry : ∀ (B : Cont brkTs) (L : Cont lpTs),
-      (∀ bst ml', BrkInv bst → (BrkMem bst ⋆ R) ml' → B (projBrk bst) ml') →
-      (∀ st ml', Inv st → (MemPred st ⋆ R) ml' → L (projLp st) ml') →
-      wp Γ Q X (innerEntry (B, ()) (L, ())) m) :
-    wp Γ Q X (.group (sig := [brkTs]) outerBodies
-      (fun oJs => .group (sig := [lpTs]) (innerBodies oJs) (innerEntry oJs))) m :=
-  wp_join_group (fun xs ml => ∃ bst : β, projBrk bst = xs ∧ BrkInv bst ∧ (BrkMem bst ⋆ R) ml)
-    (fun B _ ml ⟨bst, hEq, hbi, hbm⟩ => hEq ▸ hafter B bst ml hbi hbm)
-    fun B hB =>
-      wp_while_record projLp μ Inv MemPred R
-        (fun L hL => hentry B L (fun bst _ml hbi hbm => hB _ _ ⟨bst, rfl, hbi, hbm⟩) hL)
-        fun L st ml hi hm ih =>
-          hbody B L st ml (fun bst _ml hbi hbm => hB _ _ ⟨bst, rfl, hbi, hbm⟩) ih hi hm
-
-/-- Discharge a `.jump J args` obligation into a `wp_while_record` continuation hypothesis. -/
-theorem wp_jump_record {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {ml : Mem 64}
-    {J : Cont ts} {args : Tup (Arg Val) ts} {α : Type _} {proj : α → Tup Val ts}
-    {Inv : α → Prop} {MemPred : α → Mem 64 → Prop} {R : Mem 64 → Prop}
-    (st : α) (hargs : vals args = proj st) (hi : Inv st) (hm : (MemPred st ⋆ R) ml)
-    (hJ : ∀ st' ml', Inv st' → (MemPred st' ⋆ R) ml' → J (proj st') ml') :
-    wp Γ Q X (.jump J args) ml :=
-  show J (vals args) ml from hargs ▸ hJ st ml hi hm
-
-/-! ## 3. Multi-Arm & `C0JoinTree` Join Combinators -/
+/-! ## Multi-arm & DAG join combinators -/
 
 /-- General DAG join combinator over arbitrary block list `sig : List (List Ty)` with acyclic
 block rank `rank`. Earlier/lower-ranked blocks become available as continuations in higher-ranked
@@ -411,7 +258,7 @@ theorem wp_join_seq {Γ : Env} {rs ts₁ ts₂ : List Ty} {Q : Post rs} {X : XPo
 
 end
 
-/-! ### Declarative `C0JoinTree` Decision-Tree Combinator -/
+/-! ## Declarative `C0JoinTree` Decision-Tree Combinator -/
 
 @[expose] public section
 

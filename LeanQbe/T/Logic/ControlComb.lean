@@ -1,6 +1,7 @@
 module
 
-public import LeanQbe.T.Logic.Rules
+public import LeanQbe.T.Logic.FrameCalc.Std.Join
+public import LeanQbe.T.Logic.FrameCalc.Std.Loop
 
 /-!
 # State-indexed PHOAS control combinators (`ControlComb`)
@@ -9,11 +10,11 @@ Pure tuple-free combinators for `LeanQbe.T.wp`:
 * **Branch elimination**: `jnz_decide`, `wp_jnz_decide`, `jnz_not_decide`, `wp_jnz_not_decide`,
   `jnz_iff`, `wp_jnz_iff`, `jnz_bool`, `wp_jnz_bool`, `jnz_true`, `wp_jnz_true`,
   `jnz_false`, `wp_jnz_false`.
-* **State-indexed join rules**: `wp_join_state`, `wp_join_state0`, `wp_join_state1`,
-  `wp_join_state_pure`, `wp_join0`.
-* **State-indexed loop rules**: `wp_while_state`, `wp_while_state0`, `wp_while_state1`,
-  `wp_while_state_pure`, `wp_while_break_state`.
-* **Jump helpers**: `wp_jump_state`, `cont_of_eq`.
+* **Join rules (`FrameCalc.Std.Join`)**: re-exported `wp_join_state*`, `wp_join_*`; plus
+  `wp_join0`.
+* **State-indexed & record loop rules**: `wp_while_state*`, `wp_while_break_state`, and
+  re-exported `wp_while_record*` (`FrameCalc.Std.Loop`).
+* **Jump helpers**: `wp_jump_state`, `cont_of_eq` (plus `wp_jump_record` via `Std.Loop`).
 -/
 
 set_option autoImplicit false
@@ -110,61 +111,7 @@ theorem wp_jnz_false {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Me
     wp Γ Q X (.jnz c e₁ e₂) m :=
   jnz_false hc hf
 
-/-! ## Tuple-free join combinators -/
-
-/-- State-indexed join-point combinator eliminating existential `Tup Val ts` packing/unpacking.
-Parameterizes the join invariant over a logical state `α` and projection `proj : α → Tup Val ts`.
--/
-theorem wp_join_state {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs}
-    {α : Type _} (proj : α → Tup Val ts) (Inv : α → Mem 64 → Prop)
-    (hbody : ∀ (J : Cont ts) (st : α) (m' : Mem 64), Inv st m' →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) m')
-    (hentry : ∀ (J : Cont ts), (∀ st m', Inv st m' → J (proj st) m') →
-      wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [ts]) bodies entry) m :=
-  wp_join_group (fun xs m' => ∃ st : α, proj st = xs ∧ Inv st m')
-    (fun J _ m' ⟨st, hEq, hInv⟩ => hEq ▸ hbody J st m' hInv)
-    (fun J hJ => hentry J fun st m' hInv => hJ (proj st) m' ⟨st, rfl, hInv⟩)
-
-/-- Specialization of `wp_join_state` to 0-ary join blocks (`ts = []`). -/
-theorem wp_join_state0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
-    {entry : Tup Cont [[]] → Expr Val Cont rs}
-    {α : Type _} (Inv : α → Mem 64 → Prop)
-    (hbody : ∀ (J : Cont []) (st : α) (m' : Mem 64), Inv st m' →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here ()) m')
-    (hentry : ∀ (J : Cont []), (∀ st m', Inv st m' → J () m') →
-      wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[]]) bodies entry) m :=
-  wp_join_state (fun _ : α => ()) Inv hbody hentry
-
-/-- Specialization of `wp_join_state` to 1-argument join blocks (`ts = [t]`). -/
-theorem wp_join_state1 {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
-    {entry : Tup Cont [[t]] → Expr Val Cont rs}
-    {α : Type _} (proj : α → Val t) (Inv : α → Mem 64 → Prop)
-    (hbody : ∀ (J : Cont [t]) (st : α) (m' : Mem 64), Inv st m' →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st, ())) m')
-    (hentry : ∀ (J : Cont [t]), (∀ st m', Inv st m' → J (proj st, ()) m') →
-      wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
-  wp_join_state (fun st => (proj st, ())) Inv hbody hentry
-
-/-- Specialization of `wp_join_state` for read-only / pure joins where memory `m` is unchanged. -/
-theorem wp_join_state_pure {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs}
-    {α : Type _} (proj : α → Tup Val ts) (Inv : α → Prop)
-    (hbody : ∀ (J : Cont ts) (st : α), Inv st →
-      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) m)
-    (hentry : ∀ (J : Cont ts), (∀ st, Inv st → J (proj st) m) →
-      wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [ts]) bodies entry) m :=
-  wp_join_state proj (fun st m' => Inv st ∧ m' = m)
-    (fun J st _ ⟨hInv, hmEq⟩ => hmEq ▸ hbody J st hInv)
-    (fun J hJ => hentry J fun st hInv => hJ st m ⟨hInv, rfl⟩)
+/-! ## Zero-ary join combinator (`wp_join0`; state-indexed joins live in `FrameCalc.Std.Join`) -/
 
 /-- Specialization of `wp_join_group` to 0-ary join blocks (`ts = []`) with no logical state. -/
 theorem wp_join0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
