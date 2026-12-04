@@ -5,6 +5,43 @@ Raw commit pins, methodology notes, and per-pair timings moved from
 
 ---
 
+## Kissat 4.0.4 B7 Dual-Arch DevRez Benchmark (`obj-certified` vs. `.s` & `C1`, `N = 1,207 @ 30.0 s`)
+
+- **Base Commit & Date:** `4f358198b0e6794fc3174a94d147a17e4bd3d731` (`2026-12-04`)
+- **Architectures Tested:**
+  - **AMD EPYC Zen 5** (`x86_64`, `AMD EPYC 9B45`, `tjbm30.prod.google.com`, `jobs=64`)
+  - **Arm Neoverse-V2** (`aarch64`, `Neoverse-V2`, `yscxt5-n1.prod.google.com`, `jobs=48`)
+- **Suite & Methodology:** Suite A (`N = 1,207 @ 30.0 s`: Stage 1 `140 × 3` medians + Stage 3
+  `1,067 × 1`) plus Gate-0 Stage-1 PMU profiling (`133` common CNFs, `3×`). Pairwise geomeans
+  (`W-GM`, `I-GM`, `cfl_GM`) use the common solved intersection with a `20.0 ms` floor.
+- **Correctness, Instruction & `.text` Containment Verification:**
+  - `0` cross-solver or cross-ISA disagreements, `0` model/soundness errors, `0` unflagged OOMs,
+    `0` unexpected `status=0` exits.
+  - `100%` 36-key algorithmic parity (`0` diffs) across `C0-direct`, `LeanQbe.T .s`, and
+    `LeanQbe.T obj-certified` (`1,149/1,149` on AMD EPYC Zen 5, `1,146/1,146` on Arm Neoverse-V2,
+    plus `39/39` on the 40-canary suite).
+  - `objdump -d` confirms `0` non-NOP instruction differences between `.s` and `obj-certified` on
+    both ISAs (`92,541` non-NOP instructions on x86-64; `82,976` on AArch64), and both ELF64 static
+    binaries embed the exact certified `.text` array verbatim matching `fid_{x64,arm64}_emit_eq`
+    and conditional `fid_{x64,arm64}_obj_sound` (`loopAlign = false`, `relocs = []`).
+
+| Target Hardware | Solver | Solved / N (%) | PAR-2 (s) | vs. `C1` `W-GM` | `obj / asm` `W-GM` | Solver `.text` |
+|---|---|---:|---:|---:|---:|---:|
+| **AMD EPYC Zen 5** (`x86_64`) | `C1` (upstream 4.0.4 `clang -O3`) | `1,161 / 1,207` (`96.19%`) | `3.899` | `1.0000×` | `—` | `1,006,845 B` *(bin)* |
+| **AMD EPYC Zen 5** (`x86_64`) | `C0-direct` (`clang -O3`) | `1,149 / 1,207` (`95.19%`) | `4.561` | `1.0279×` | `—` | `327,272 B` |
+| **AMD EPYC Zen 5** (`x86_64`) | `LeanQbe.T .s` (`--emit asm`, `loopAlign=true`) | `1,149 / 1,207` (`95.19%`) | `4.608` | `1.0706×` | `1.0000×` | `377,745 B` |
+| **AMD EPYC Zen 5** (`x86_64`) | `LeanQbe.T obj-certified` (`--emit obj-certified`, `loopAlign=false`) | `1,149 / 1,207` (`95.19%`) | `4.638` | `1.0805×` | `1.0092×` (`+0.92%`) | `370,368 B` |
+| **Arm Neoverse-V2** (`aarch64`) | `C1` (upstream 4.0.4 `clang -O3`) | `1,154 / 1,207` (`95.61%`) | `4.466` | `1.0000×` | `—` | `769,128 B` *(bin)* |
+| **Arm Neoverse-V2** (`aarch64`) | `C0-direct` (`clang -O3`) | `1,148 / 1,207` (`95.11%`) | `4.802` | `0.9364×` | `—` | `325,984 B` |
+| **Arm Neoverse-V2** (`aarch64`) | `LeanQbe.T .s` (`--emit asm`, `loopAlign=true`) | `1,147 / 1,207` (`95.03%`) | `4.956` | `1.0223×` | `1.0000×` | `342,808 B` |
+| **Arm Neoverse-V2** (`aarch64`) | `LeanQbe.T obj-certified` (`--emit obj-certified`, `loopAlign=false`) | `1,146 / 1,207` (`94.95%`) | `4.975` | `1.0190×` | `0.9980×` (`-0.20%`) | `332,096 B` |
+
+- **B7 Gate Verdict (`<= 1.00%` `W-GM` loss vs. `.s`):** **PASS** on both architectures (`+0.92%`
+  on AMD EPYC Zen 5; `-0.20%` faster on Arm Neoverse-V2, with `-7,377 B` x86-64 and `-10,712 B`
+  AArch64 `.text` reduction).
+
+---
+
 ## Kissat 4.0.4 Dual-Architecture Benchmark (`76,239`-CNF Archive, `@ 15 s`)
 
 Verbatim run provenance from the `e618f7d0` archive:

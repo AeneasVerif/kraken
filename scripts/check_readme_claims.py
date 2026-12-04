@@ -69,6 +69,27 @@ _THEOREM_DECL_RE = re.compile(
 )
 _SCOPE_CMD_RE = re.compile(r"^(namespace|section|end)(?:\s+([^\s]+))?\b")
 _VARIABLE_CMD_RE = re.compile(r"^variable\b(.*)$")
+_REPO_LEAN_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_/.])"
+    r"((?:\.\./)?(?:LeanQbe|LeanQbeTest|bv_decide_qbe|attest|native|examples|Kraken|Claims)/"
+    r"[A-Za-z0-9_./{},-]+?\.lean)"
+    r"(?![A-Za-z0-9_/])"
+)
+_FORBIDDEN_DOC_TERMS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Axion", re.compile(r"\bAxion\b", re.IGNORECASE)),
+    ("Bare-Metal", re.compile(r"\bBare-?Metal\b", re.IGNORECASE)),
+    ("Baochip", re.compile(r"\bBaochip\b", re.IGNORECASE)),
+    ("TSMC", re.compile(r"\bTSMC\b", re.IGNORECASE)),
+    ("sky130", re.compile(r"\bsky130\b", re.IGNORECASE)),
+    ("AsmAndJit", re.compile(r"\bAsmAndJit\b")),
+)
+_DUAL_STACK_RE = re.compile(
+    r"`?([0-9][0-9,]*)\s*B`?\s*/\s*`?([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
+)
+_SINGLE_STACK_RE = re.compile(r"`?([0-9][0-9,]*)\s*B`?\s+stack")
+_CLAIMS_BOUND_THEOREM_RE = re.compile(
+    r"theorem\s+(\S*(?:entry_bound|bound_eq)\S*)\s*:[^:=]*?=\s*(\d+)", re.S
+)
 
 
 def strip_lean_comments_and_strings(src: str) -> str:
@@ -812,6 +833,134 @@ def check_headlines(root: Path, claims: list[dict[str, Any]]) -> list[str]:
     return errors
 
 
+def check_doc_lean_paths(root: Path, doc_paths: list[Path]) -> list[str]:
+    """Check 7: Verify repo-relative .lean path refs in README/docs resolve on disk."""
+    errors: list[str] = []
+    root_resolved = root.resolve()
+    for doc_path in doc_paths:
+        if not doc_path.is_file():
+            continue
+        rel_doc = doc_path.relative_to(root)
+        text = doc_path.read_text(encoding="utf-8")
+        lines = (
+            _iter_readme_lines_outside_fences(text)
+            if doc_path.suffix == ".md"
+            else list(enumerate(text.splitlines(), 1))
+        )
+        for lineno, line in lines:
+            for m in _REPO_LEAN_REF_RE.finditer(line):
+                raw_ref = m.group(1)
+                for expanded in _expand_braces(raw_ref):
+                    candidate = expanded
+                    if candidate.startswith("../"):
+                        target = (doc_path.parent / candidate).resolve()
+                    elif candidate.startswith("Claims/"):
+                        target = (root / "LeanQbe" / candidate).resolve()
+                    else:
+                        target = (root / candidate).resolve()
+                    try:
+                        target.relative_to(root_resolved)
+                    except ValueError:
+                        errors.append(f"{rel_doc}:{lineno}: .lean path escapes root: {expanded}")
+                        continue
+                    if not target.is_file():
+                        errors.append(
+                            f"{rel_doc}:{lineno}: stale or missing .lean path '{expanded}'"
+                        )
+    return errors
+
+
+def check_forbidden_doc_terms(root: Path, doc_paths: list[Path]) -> list[str]:
+    """Check 8: Reject forbidden hardware/vendor/foundry and stale module terms in docs."""
+    errors: list[str] = []
+    for doc_path in doc_paths:
+        if not doc_path.is_file():
+            continue
+        rel_doc = doc_path.relative_to(root)
+        for lineno, line in enumerate(doc_path.read_text(encoding="utf-8").splitlines(), 1):
+            for label, pat in _FORBIDDEN_DOC_TERMS:
+                if pat.search(line):
+                    errors.append(f"{rel_doc}:{lineno}: forbidden term '{label}'")
+    return errors
+
+
+def _extract_claims_stack_bounds(root: Path) -> dict[tuple[str, str], int]:
+    """Extract exact `(arch_dir, module_stem) -> bound_bytes` from LeanQbe/Claims/{X64,Arm64}."""
+    bounds: dict[tuple[str, str], int] = {}
+    for arch in ("X64", "Arm64"):
+        arch_dir = root / "LeanQbe" / "Claims" / arch
+        if not arch_dir.is_dir():
+            continue
+        for lean_file in sorted(arch_dir.glob("*.lean")):
+            txt = strip_lean_comments_and_strings(lean_file.read_text(encoding="utf-8"))
+            for m in _CLAIMS_BOUND_THEOREM_RE.finditer(txt):
+                bounds[(arch, lean_file.stem)] = int(m.group(2))
+    return bounds
+
+
+def check_readme_stack_bounds(root: Path, readme_path: Path, readme_text: str) -> list[str]:
+    """Check 9: Verify README stack bounds match exact `*_bound_eq` / `*_entry_bound` in Claims/."""
+    claims_bounds = _extract_claims_stack_bounds(root)
+    if not claims_bounds:
+        return []
+    errors: list[str] = []
+    rel_readme = readme_path.relative_to(root)
+    dual_specs = (
+        ("KissatFidelity", "KissatFidelity"),
+        ("Arisca", "Arisca"),
+        ("CecFrontDoor", "CecFrontDoor"),
+        ("Vibesat", "Vibesat"),
+        ("Cec", "Cec"),
+    )
+    for lineno, line in _iter_readme_lines_outside_fences(readme_text):
+        for mod_stem, label in dual_specs:
+            x64_exp = claims_bounds.get(("X64", mod_stem))
+            arm_exp = claims_bounds.get(("Arm64", mod_stem))
+            if x64_exp is None or arm_exp is None:
+                continue
+            if mod_stem == "Cec" and ("CecFrontDoor" in line or "CecHybrid" in line):
+                has_plain_cec = bool(
+                    re.search(r"(?<![A-Za-z])(?:cecCert|Claims/X64/Cec\.lean|Claims/Arm64/Cec\.lean)", line)
+                )
+                if not has_plain_cec:
+                    continue
+            if not re.search(rf"\b{re.escape(mod_stem)}\b|Claims/(?:X64|Arm64)/{re.escape(mod_stem)}\.lean", line):
+                continue
+            m_dual = _DUAL_STACK_RE.search(line)
+            if m_dual:
+                got_x64 = int(m_dual.group(1).replace(",", ""))
+                got_arm = int(m_dual.group(2).replace(",", ""))
+                if got_x64 != x64_exp or got_arm != arm_exp:
+                    errors.append(
+                        f"{rel_readme}:{lineno}: {label} stack bound mismatch: README says "
+                        f"{got_x64} B / {got_arm} B, Claims/ has {x64_exp} B / {arm_exp} B"
+                    )
+                continue
+            m_x64 = re.search(
+                rf"Claims/X64/{re.escape(mod_stem)}\.lean[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)",
+                line,
+            )
+            if m_x64:
+                got_x64 = int(m_x64.group(1).replace(",", ""))
+                if got_x64 != x64_exp:
+                    errors.append(
+                        f"{rel_readme}:{lineno}: X64/{mod_stem} stack bound mismatch: README says "
+                        f"{got_x64} B, Claims/ has {x64_exp} B"
+                    )
+            m_arm = re.search(
+                rf"Claims/Arm64/{re.escape(mod_stem)}\.lean[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)",
+                line,
+            )
+            if m_arm:
+                got_arm = int(m_arm.group(1).replace(",", ""))
+                if got_arm != arm_exp:
+                    errors.append(
+                        f"{rel_readme}:{lineno}: Arm64/{mod_stem} stack bound mismatch: README says "
+                        f"{got_arm} B, Claims/ has {arm_exp} B"
+                    )
+    return errors
+
+
 def run_checks(root: Path, fast: bool, verify_headlines: bool) -> list[str]:
     """Run requested README/claims checks against `root` and return list of error strings."""
     manifest_path = root / MANIFEST_REL_PATH
@@ -846,6 +995,14 @@ def run_checks(root: Path, fast: bool, verify_headlines: bool) -> list[str]:
                     claims,
                 )
             )
+            doc_targets = [
+                readme_path,
+                manifest_path,
+                root / "docs" / "benchmark_provenance.md",
+            ]
+            errors.extend(check_doc_lean_paths(root, doc_targets))
+            errors.extend(check_forbidden_doc_terms(root, doc_targets))
+            errors.extend(check_readme_stack_bounds(root, readme_path, readme_text))
         require_v2 = int(manifest.get("schema_version", 1)) >= 2
         errors.extend(check_manifest_claims(root, claims, require_v2_meta=require_v2))
         errors.extend(check_claims_dir_hygiene(root))
