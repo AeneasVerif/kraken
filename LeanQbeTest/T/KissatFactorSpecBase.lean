@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Examples.Kissat.Proof.Factor.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
+public import LeanQbe.T.Examples.Kissat.Proof.Dense.ShimBase
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -316,7 +317,15 @@ theorem factorWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
         hw.base.level0_sound i (hte ▸ hi) (hlvl0 i (hte ▸ hi))
       trail_pos_inv := by rw [hte]; exact hw.base.trail_pos_inv
       level0_rsn_none := fun i hi =>
-        hw.base.level0_rsn_none i (hte ▸ hi) (hlvl0 i (hte ▸ hi)) }
+        hw.base.level0_rsn_none i (hte ▸ hi) (hlvl0 i (hte ▸ hi))
+      srch_ok := by
+        dsimp only [toArrVals]
+        rw [hal]
+        change arenaLargeSrchOk
+          (arenaClauseRefs s.core.stripWatches.arena s.core.stripWatches.arena_len)
+          s.core.stripWatches.arena
+        rw [arenaClauseRefs_eq_legacy (k := s.core.stripWatches)]
+        exact hw.base.bcp_ok.srch_ok }
 
 theorem factorWitnessInv_to_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s' : FullState} (hlen' : s'.LengthsOk c) (hcl0 : s'.core.cur_level = 0)
@@ -334,6 +343,23 @@ theorem factorWitnessInv_to_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
         have ha := hw.arena; rw [hcv, hal] at ha
         exact arenaClausesInv_to_legacy (k := s'.core.stripWatches) ha
       watches := stripWatches_watchesInv F_cur s'.core
+      bcp_ok :=
+        { srch_ok := fun r hr hng => by
+            have hsr := hw.srch_ok r
+              (by dsimp only [toArrVals]; rw [hal]
+                  change r ∈ arenaClauseRefs s'.core.stripWatches.arena
+                    s'.core.stripWatches.arena_len
+                  rw [arenaClauseRefs_eq_legacy (k := s'.core.stripWatches)]
+                  exact hr)
+              (by simpa only [toArrVals, FullCoreState.stripWatches, fullArenaClauseGarbCore,
+                  fullArenaHdrCore] using hng)
+            exact ⟨by simpa only [toArrVals, FullCoreState.stripWatches] using hsr.1,
+              by simpa only [toArrVals, FullCoreState.stripWatches,
+                fullArenaClauseSizeCore] using hsr.2⟩
+          watch_ok := fun _ _ _ =>
+            ⟨by simp [fullWatchSizeCore, FullCoreState.stripWatches, watchLargePairs],
+             fun pr hmem => by
+               simp [fullWatchSizeCore, FullCoreState.stripWatches, watchLargePairs] at hmem⟩ }
       cur_level_le := by
         dsimp only [FullCoreState.stripWatches]
         change s'.core.cur_level ≤ s'.core.trail_end; omega
@@ -413,11 +439,18 @@ theorem level0WitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
       lvl_zero := fun i hi => hlvl0 i (hte ▸ hi)
       level0_sound := fun i hi => hw.level0_sound i (hte ▸ hi) (hlvl0 i (hte ▸ hi))
       trail_pos_inv := by rw [hte]; exact hw.trail_pos_inv
-      level0_rsn_none := fun i hi => hw.level0_rsn_none i (hte ▸ hi) (hlvl0 i (hte ▸ hi)) }
+      level0_rsn_none := fun i hi => hw.level0_rsn_none i (hte ▸ hi) (hlvl0 i (hte ▸ hi))
+      srch_ok := by
+        dsimp only [toArrVals]
+        change arenaLargeSrchOk (arenaClauseRefs s.core.arena (toFullHdr c s).arena_len.toNat)
+          s.core.arena
+        rw [hal, arenaClauseRefs_eq_legacy (k := s.core)]
+        exact hw.bcp_ok.srch_ok }
 
 theorem level0WitnessInv_to_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s' : FullState} (hlen' : s'.LengthsOk c) (hcl0 : s'.core.cur_level = 0)
     (hft0 : ∀ L ≤ 0, (s'.core.frame_trail[L]?.getD 0#32).toNat ≤ s'.core.trail_end)
+    (hwat : DenseWatchLargeOk (toFullHdr c s') (toArrVals s'))
     (hw : Level0WitnessInv F0 F_cur (toFullHdr c s') (toArrVals s')) :
     FullWitnessInv c F0 F_cur s'.core := by
   obtain ⟨_, _, _, _, _, hcv, hal, hwl, hte, _⟩ := hdr_toNat_eqs c s' hlen'
@@ -430,6 +463,7 @@ theorem level0WitnessInv_to_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
       arena := by have ha := hw.arena; rw [hcv, hal] at ha; exact arenaClausesInv_to_legacy ha
       watches := by
         have hw' := hw.watches; rw [hcv, hal, hwl] at hw'; exact modeWatchesInv_to_legacy hw'
+      bcp_ok := Proof.Dense.Shim.fullBcpInv_of_dense hlen' hw.srch_ok hwat
       cur_level_le := by omega
       trail_lits_lt := by have := hw.trail_lits_lt; rwa [hte, hcv] at this
       trail_vars_nodup := by have := hw.trail_vars_nodup; rwa [hte] at this
@@ -668,7 +702,8 @@ theorem level0WitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     lvl_zero := hlv ▸ htr ▸ hw.lvl_zero
     level0_sound := htr ▸ hw.level0_sound
     trail_pos_inv := htp ▸ htr ▸ hw.trail_pos_inv
-    level0_rsn_none := hrs ▸ htr ▸ hw.level0_rsn_none }
+    level0_rsn_none := hrs ▸ htr ▸ hw.level0_rsn_none
+    srch_ok := har ▸ hw.srch_ok }
 
 theorem factorWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs1 vs2 : ArrVals}
@@ -690,7 +725,8 @@ theorem factorWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     lvl_zero := hlv ▸ htr ▸ hw.lvl_zero
     level0_sound := htr ▸ hw.level0_sound
     trail_pos_inv := htp ▸ htr ▸ hw.trail_pos_inv
-    level0_rsn_none := hrs ▸ htr ▸ hw.level0_rsn_none }
+    level0_rsn_none := hrs ▸ htr ▸ hw.level0_rsn_none
+    srch_ok := har ▸ hw.srch_ok }
 
 theorem fullExtScratchOk_of_refs {c : FullCfg} {s s0 : FullState} {h' : FullHdr}
     (hll : (s0.withHdr h').scratch.last_learned = s.scratch.last_learned)

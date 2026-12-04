@@ -127,6 +127,11 @@ public abbrev SweepExitInv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List N
     (∀ l < 2 * hE.cur_vars.toNat,
       WatchSliceLtOk start F_cur hE.cur_vars.toNat hE.arena_len.toNat vsE.arena vsE.watch_stk l
         (watchOff vsE.watch_vec l) (watchSize vsE.watch_vec l)) ∧
+    (∀ l < 2 * h0.cur_vars.toNat,
+      Arena.arenaWatchLargePairsOk (arenaClauseRefs vsE.arena start) vsE.arena h0.oom
+        h0.cur_vars.toNat l
+        (Arena.arenaWatchLargePairs vsE.watch_stk (watchOff vsE.watch_vec l)
+          (watchSize vsE.watch_vec l))) ∧
     (start < dst.toNat → start ∈ arenaClauseRefs vsE.arena dst.toNat) ∧
     SweepFirstRedOk F_cur h0.cur_vars.toNat start dst.toNat rwE hPre.trail_end.toNat
       vsPre.trail vsE.reason vsE.arena vsE.values h0.cur_level.toNat first_red ∧
@@ -149,6 +154,15 @@ private abbrev PostMoveInv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List N
     SweepHdrRel h0 (hM.set_oom h0.oom) vs0 vsM ∧
     (unsat = false → hM.oom = h0.oom ∨ (h0.cur_level = 0#64 ∧ hM.oom = 1#64)) ∧
     CoreWitnessInv F0 F_cur (hM.set_arena_len dst) vsM ∧
+    (∀ l < 2 * h0.cur_vars.toNat,
+      Arena.arenaWatchLargePairsOk (arenaClauseRefs vsM.arena dst.toNat) vsM.arena hM.oom
+        h0.cur_vars.toNat l
+        (Arena.arenaWatchLargePairs vsM.watch_stk (watchOff vsM.watch_vec l)
+          (watchSize vsM.watch_vec l))) ∧
+    (∀ l < 2 * h0.cur_vars.toNat,
+      ∀ pr ∈ Arena.arenaWatchLargePairs vsM.watch_stk
+          (watchOff vsM.watch_vec l) (watchSize vsM.watch_vec l),
+        pr.2.toNat < start) ∧
     CompactPrefixOk F_cur h0.cur_vars.toNat dst.toNat vsM.arena ∧
     (start < dst.toNat → start ∈ arenaClauseRefs vsM.arena dst.toNat) ∧
     (h0.cur_level = 0#64 → start = 0 ∧
@@ -274,7 +288,8 @@ private theorem postMoveJoin_wp (Γ : Env)
       (∀ a, a ∉ sparseCollectArrs → vs' a = vs0 a) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
-      CoreWitnessInv F0 F_cur h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       h0.trail_end.toNat ≤ te'.toNat → (r = 0#64 ∨ r = 1#64 → oom' = 0#64) →
       (0 < h0.cur_level.toNat → r ≠ 1#64 ∧ r ≠ 2#64 ∧ vs'.values = vs0.values ∧
         vs'.level = vs0.level ∧ vs'.trail = vs0.trail ∧ vs'.trail_pos = vs0.trail_pos ∧
@@ -283,7 +298,7 @@ private theorem postMoveJoin_wp (Γ : Env)
       (r = 2#64 → h0.cur_level = 0#64 ∧ F0.Unsat) → (r = 3#64 → oom' ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (postMoveJoinAst hp (BitVec.ofNat 64 start) dst irred redd unsat new_unit) mM := by
-  obtain ⟨hM, vsM, hM_sh, hbM, hlenM, hrelM, hoomM, hwEnd, hcmpM,
+  obtain ⟨hM, vsM, hM_sh, hbM, hlenM, hrelM, hoomM, hwEnd, hwokM, hltM, hcmpM,
     hst_inM, hrootM, hposM, hmM⟩ := hpostM
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
@@ -370,30 +385,30 @@ private theorem postMoveJoin_wp (Γ : Env)
               have hm_pk := hS_pack_ll llL mL hmL
               have huns_t : unsat = true := by assumption
               have hpost := post_unsat_oom_exit (fred' := fredOut) (ni := irred) (nr := redd)
-                hb0 hbM hlenM hrelM hdst_cap hll_l hll_pre hwEnd hcmpM.nodup
+                hb0 hbM hlenM hrelM hdst_cap hll_l hll_pre hwEnd hwokM hcmpM.nodup
                 (fun hp0 => (hposM hp0).2) (Or.inl rfl)
                 (fun _ => hunsat_root huns_t) (fun h => absurd h (by decide))
-              obtain ⟨hb', hlen', hunw', hr_or, hll', hw', hnd', hte', hoom', hpos', hr1',
+              obtain ⟨hb', hlen', hunw', hr_or, hll', hw', hdwl', hnd', hte', hoom', hpos', hr1',
                 hr2', hr3'⟩ := hpost
               rw [hS_sparse] at hm_pk
               exact hQ 2#64 hM.unassigned hM.unflushed hM.trail_end dst hM.wlen hM.wusable
                 fredOut irred redd hM.num_binary hM.oom (vsM.set .last_learned llL) mL
-                hb' hlen' hunw' hr_or hll' hw' hnd' hte' hoom' hpos' hr1' hr2' hr3' hm_pk
+                hb' hlen' hunw' hr_or hll' hw' hdwl' hnd' hte' hoom' hpos' hr1' hr2' hr3' hm_pk
           · ftactic =>
               have hj_eq : j = 16 := by bv_omega
               subst hj_eq
               have hm_pk := hS_pack_ll llL mL hmL
               have hM_oom : hM.oom ≠ 0#64 := by assumption
               have hpost := post_unsat_oom_exit (fred' := fredOut) (ni := irred) (nr := redd)
-                hb0 hbM hlenM hrelM hdst_cap hll_l hll_pre hwEnd hcmpM.nodup
+                hb0 hbM hlenM hrelM hdst_cap hll_l hll_pre hwEnd hwokM hcmpM.nodup
                 (fun hp0 => (hposM hp0).2) (Or.inr rfl)
                 (fun h => absurd h (by decide)) (fun _ => hM_oom)
-              obtain ⟨hb', hlen', hunw', hr_or, hll', hw', hnd', hte', hoom', hpos', hr1',
+              obtain ⟨hb', hlen', hunw', hr_or, hll', hw', hdwl', hnd', hte', hoom', hpos', hr1',
                 hr2', hr3'⟩ := hpost
               rw [hS_sparse] at hm_pk
               exact hQ 3#64 hM.unassigned hM.unflushed hM.trail_end dst hM.wlen hM.wusable
                 fredOut irred redd hM.num_binary hM.oom (vsM.set .last_learned llL) mL
-                hb' hlen' hunw' hr_or hll' hw' hnd' hte' hoom' hpos' hr1' hr2' hr3' hm_pk
+                hb' hlen' hunw' hr_or hll' hw' hdwl' hnd' hte' hoom' hpos' hr1' hr2' hr3' hm_pk
           · ftactic =>
               have hj_eq : j = 16 := by bv_omega
               subst hj_eq
@@ -433,6 +448,13 @@ private theorem postMoveJoin_wp (Γ : Env)
                     (xs.2.1.toNat < h.arena_len.toNat →
                       xs.2.1.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat) ∧
                     xs.2.2.1.toNat = h.arena_len.toNat ∧ h.dense_mode = 0#64 ∧
+                    ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+                    Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena ∧
+                    DenseWatchLargeOk h vs ∧
+                    (∀ l < 2 * h.cur_vars.toNat,
+                      ∀ pr ∈ Arena.arenaWatchLargePairs vs.watch_stk
+                          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l),
+                        pr.2.toNat < xs.2.1.toNat) ∧
                     ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
                     WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
                       vs.arena vs.watch_vec vs.watch_stk ∧
@@ -453,26 +475,33 @@ private theorem postMoveJoin_wp (Γ : Env)
                       (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
                         arenaHdr arena' r = arenaHdr vs.arena r ∧
                         arenaClauseSize arena' r = arenaClauseSize vs.arena r) →
+                      Arena.arenaLargeSrchOk (arenaClauseRefs arena' h'.arena_len.toNat) arena' →
+                      DenseWatchLargeOk h' vs' →
                       (ok = false → oom' = 1#64) → (ok = true → oom' = h.oom) →
                       (Eq (h'.At xs.1) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m'' →
                       Q' (ok, ()) m'') →
                   Γ "kissat_rewatch_clauses_range" [i64, i64, i64] [Ty.bool] xs m' Q' X' := by
                 rintro ⟨p0, s0, d0, ⟨⟩⟩ m' Q' X' ⟨h, vs, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10,
-                  h11⟩
+                  h11, h12, h13, h14, h15⟩
                 exact rewatchRangeSparseSpec_of_spec hRewatch (p0, s0, d0, ()) m' Q' X'
-                  ⟨h, F_cur, vs, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+                  ⟨h, F_cur, vs, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
+                    h15⟩
               sym =>
                 fcall hRwSpec
                 · ftactic =>
                     rename_i ok arW wvecW wstkW wsortW wlenW wuW oomW mW hbW hlenW haW hwatW
-                      hpermW hhdrW hok_f hok_t
+                      hpermW hhdrW hsrchW hdwlW hok_f hok_t
                     rw [hS_rew] at hbW hlenW
                     rw [hS_al] at hpermW
+                    have hcr_al : (collectRewatchHdr hS wlenW wuW oomW).arena_len = dst := by
+                      rw [hS_rew]; cases hM; rfl
+                    rw [hcr_al] at hsrchW
                     have hwEnd_ll : CoreWitnessInv F0 F_cur (hM.set_arena_len dst)
                         (vsM.set .last_learned llL) :=
                       { ext_sound := hwEnd.ext_sound,
                         inconsistent_sound := hwEnd.inconsistent_sound,
                         arena := hwEnd.arena,
+                        srch_ok := hwEnd.srch_ok,
                         watches := hwEnd.watches,
                         cur_level_le := hwEnd.cur_level_le,
                         trail_lits_lt := hwEnd.trail_lits_lt,
@@ -491,15 +520,31 @@ private theorem postMoveJoin_wp (Γ : Env)
                         frame_trail_before_lt := hwEnd.frame_trail_before_lt,
                         reason_inv := hwEnd.reason_inv,
                         reason_lit_mem := hwEnd.reason_lit_mem }
+                    have hwokW : ∀ l < 2 * hM.cur_vars.toNat,
+                        Arena.arenaWatchLargePairsOk (arenaClauseRefs arW dst.toNat) arW oomW
+                          hM.cur_vars.toNat l
+                          (Arena.arenaWatchLargePairs wstkW (watchOff wvecW l)
+                            (watchSize wvecW l)) := by
+                      have hdmW : (collectRewatchHdr hS wlenW wuW oomW).dense_mode = 0#64 := by
+                        rw [hS_rew]; cases hM; exact hrelM_exact.dm.trans hdm0
+                      have hd := hdwlW hdmW
+                      have halW : (collectRewatchHdr hS wlenW wuW oomW).arena_len = dst := by
+                        rw [hS_rew]; cases hM; rfl
+                      have hcvW : (collectRewatchHdr hS wlenW wuW oomW).cur_vars = hM.cur_vars := by
+                        rw [hS_rew]; cases hM; rfl
+                      have hoomW : (collectRewatchHdr hS wlenW wuW oomW).oom = oomW := by
+                        cases hS; rfl
+                      rw [halW, hcvW, hoomW] at hd; exact hd
                     have hpost := post_rewatch_exit hb0 hbM hlenM hrelM_exact hdm0 hdst_cap
                       hll_l hll_pre hwEnd_ll hcmpM.nodup hunitM hposM hoom_0
-                      hbW hlenW haW hwatW hpermW hok_f (fun ht => (hok_t ht).trans hoom_0)
+                      hbW hlenW haW hwatW hpermW hsrchW hwokW
+                      hok_f (fun ht => (hok_t ht).trans hoom_0)
                     have hS_fin : collectRewatchHdr hS wlenW wuW oomW =
                         sparseCollectHdr h0 hM.unassigned hM.unflushed hM.trail_end dst
                           wlenW wuW fredOut irred redd hM.num_binary oomW := by
                       rw [hS_rew, hM_sh]; cases h0; rfl
                     rw [hS_fin] at hm
-                    obtain ⟨hb', hlen', hunw', hr_or, hll', hw', hnd', hte', hoom', hpos',
+                    obtain ⟨hb', hlen', hunw', hr_or, hll', hw', hdwl', hnd', hte', hoom', hpos',
                       hr1', hr2', hr3'⟩ := hpost
                     sym =>
                       fsteps_nogrp
@@ -519,7 +564,7 @@ private theorem postMoveJoin_wp (Γ : Env)
                                 (((((vsM.set .last_learned llL).set .arena arW).set
                                   .watch_vec wvecW).set .watch_stk wstkW).set
                                   .wsort wsortW) mW
-                                hb' hlen' hunw' hr_or hll' hw' hnd' hte' hoom' hpos' hr1'
+                                hb' hlen' hunw' hr_or hll' hw' hdwl' hnd' hte' hoom' hpos' hr1'
                                 hr2' hr3' (by framecalc using hm)
                           · intro Jr hJr
                             sym =>
@@ -538,8 +583,8 @@ private theorem postMoveJoin_wp (Γ : Env)
                             hM.trail_end dst wlenW wuW fredOut irred redd hM.num_binary oomW
                             (((((vsM.set .last_learned llL).set .arena arW).set
                               .watch_vec wvecW).set .watch_stk wstkW).set .wsort wsortW)
-                            mW hb' hlen' hunw' (Or.inr (Or.inr (Or.inr rfl))) hll' hw' hnd' hte'
-                            hoom' hpos' hr1' hr2' (fun _ => hr3' rfl) (by framecalc using hm)
+                            mW hb' hlen' hunw' (Or.inr (Or.inr (Or.inr rfl))) hll' hw' hdwl' hnd'
+                            hte' hoom' hpos' hr1' hr2' (fun _ => hr3' rfl) (by framecalc using hm)
                 · ftactic =>
                     have hS_mv : hS.max_vars = hM.max_vars := by rw [hS_rew]; cases hM; rfl
                     have hS_wc : hS.wcap = hM.wcap := by rw [hS_rew]; cases hM; rfl
@@ -559,6 +604,27 @@ private theorem postMoveJoin_wp (Γ : Env)
                     first
                     | exact hS_al.symm
                     | exact hS_dm.trans (hrelM_exact.dm.trans hdm0)
+                · ftactic => rw [hS_al]; exact hcmpM.nodup
+                · ftactic => rw [hS_al]; exact hcmpM.srch_ok
+                · ftactic =>
+                    intro _
+                    have hS_oom : hS.oom = hM.oom := by rw [hS_rew]; cases hM; rfl
+                    change ∀ l < 2 * hS.cur_vars.toNat,
+                      Arena.arenaWatchLargePairsOk (arenaClauseRefs vsM.arena hS.arena_len.toNat)
+                        vsM.arena hS.oom hS.cur_vars.toNat l
+                        (Arena.arenaWatchLargePairs vsM.watch_stk (watchOff vsM.watch_vec l)
+                          (watchSize vsM.watch_vec l))
+                    rw [hS_cv, hS_al, hS_oom, hrelM_exact.cv]
+                    exact hwokM
+                · ftactic =>
+                    intro l hl pr hpr
+                    have hst_tn : (BitVec.ofNat 64 start).toNat = start :=
+                      Nat.mod_eq_of_lt hst_lt_264
+                    have hwv : (vsM.set .last_learned llL).watch_vec = vsM.watch_vec := rfl
+                    have hws : (vsM.set .last_learned llL).watch_stk = vsM.watch_stk := rfl
+                    rw [hwv, hws] at hpr
+                    rw [hst_tn]
+                    exact hltM l (by rw [hS_cv, hrelM_exact.cv] at hl; exact hl) pr hpr
                 · ftactic => rw [hS_cv, hS_al, hrelM_exact.cv]; exact hcmpM.arena
                 · ftactic => rw [hS_cv, hS_al, hS_wl]; exact hwatM
                 · ftactic =>
@@ -587,6 +653,11 @@ private theorem postSweep_move_witness
     (hltE : ∀ l < 2 * hE.cur_vars.toNat,
       WatchSliceLtOk start F_cur hE.cur_vars.toNat hE.arena_len.toNat vsE.arena vsE.watch_stk l
         (watchOff vsE.watch_vec l) (watchSize vsE.watch_vec l))
+    (hwokE : ∀ l < 2 * h0.cur_vars.toNat,
+      Arena.arenaWatchLargePairsOk (arenaClauseRefs vsE.arena start) vsE.arena h0.oom
+        h0.cur_vars.toNat l
+        (Arena.arenaWatchLargePairs vsE.watch_stk (watchOff vsE.watch_vec l)
+          (watchSize vsE.watch_vec l)))
     (hst_inE : start < dst.toNat → start ∈ arenaClauseRefs vsE.arena dst.toNat)
     (hrootE : h0.cur_level = 0#64 → start = 0 ∧
       CoreWitnessInv F0 F_cur (hE.set_arena_len (BitVec.ofNat 64 dst.toNat)) vsE ∧
@@ -611,6 +682,7 @@ private theorem postSweep_move_witness
     (hblkM : ∀ r, RefInChain arM first_red.toNat dst.toNat r →
       (arM[r]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧ ∃ src,
         RefInChain vsE.arena first_red.toNat dst.toNat src ∧
+        (arM[r + 1]? = some 2#32 ∨ arM[r + 1]? = vsE.arena[src + 1]?) ∧
         (arM[r + 2]?.getD 0#32).toNat = (vsE.arena[src + 2]?.getD 0#32).toNat ∧
         ∀ j < (vsE.arena[src + 2]?.getD 0#32).toNat, arM[r + 3 + j]? = vsE.arena[src + 3 + j]?)
     (hrsnsM : ∀ v < hE.cur_vars.toNat,
@@ -627,6 +699,15 @@ private theorem postSweep_move_witness
     ArrLensOk hE sparseCollectArrs vsM ∧
     SweepHdrRel h0 hE vs0 vsM ∧
     CoreWitnessInv F0 F_cur (hE.set_arena_len dst) vsM ∧
+    (∀ l < 2 * h0.cur_vars.toNat,
+      Arena.arenaWatchLargePairsOk (arenaClauseRefs vsM.arena dst.toNat) vsM.arena hE.oom
+        h0.cur_vars.toNat l
+        (Arena.arenaWatchLargePairs vsM.watch_stk (watchOff vsM.watch_vec l)
+          (watchSize vsM.watch_vec l))) ∧
+    (∀ l < 2 * h0.cur_vars.toNat,
+      ∀ pr ∈ Arena.arenaWatchLargePairs vsM.watch_stk
+          (watchOff vsM.watch_vec l) (watchSize vsM.watch_vec l),
+        pr.2.toNat < start) ∧
     CompactPrefixOk F_cur h0.cur_vars.toNat dst.toNat arM ∧
     (start < dst.toNat → start ∈ arenaClauseRefs vsM.arena dst.toNat) ∧
     (h0.cur_level = 0#64 → start = 0 ∧
@@ -742,7 +823,7 @@ private theorem postSweep_move_witness
           (hvsM_unw .frame_trail (by decide)) hrsn0
           (by
             change ArenaClausesInv F_cur hE.cur_vars.toNat dst.toNat vsM.arena
-            rw [hrelE_ex.cv]; exact hcmp_rsm.1.arena) hwatM)
+            rw [hrelE_ex.cv]; exact hcmp_rsm.1.arena) hcmp_rsm.1.srch_ok hwatM)
       (fun hp0 => by
         obtain ⟨_, hv, hl, ht, htp, hte, _⟩ := hposE hp0
         obtain ⟨hpv, hpl, hpt, hptp, hpte⟩ := hpre_pos hp0
@@ -751,7 +832,28 @@ private theorem postSweep_move_witness
           (hvsM_unw .trail (by decide)).trans (ht.trans hpt.symm),
           (hvsM_unw .trail_pos (by decide)).trans (htp.trans hptp.symm),
           hte.trans hpte.symm, hcmp_rsm.2.2 hp0⟩)
-  exact ⟨hlenM, hrelM, hwEndM, hcmp_rsm.1, hst_inM, fun hc0 => ⟨(hrootE hc0).1, (hrootE hc0).2.2⟩,
+  have hwokM : ∀ l < 2 * h0.cur_vars.toNat,
+      Arena.arenaWatchLargePairsOk (arenaClauseRefs vsM.arena dst.toNat) vsM.arena hE.oom
+        h0.cur_vars.toNat l
+        (Arena.arenaWatchLargePairs vsM.watch_stk (watchOff vsM.watch_vec l)
+          (watchSize vsM.watch_vec l)) := by
+    change ∀ l < 2 * h0.cur_vars.toNat,
+      Arena.arenaWatchLargePairsOk (arenaClauseRefs arM dst.toNat) arM hE.oom h0.cur_vars.toNat l
+        (Arena.arenaWatchLargePairs vsM.watch_stk (watchOff vsM.watch_vec l)
+          (watchSize vsM.watch_vec l))
+    rw [hmwv, hmws, hrelE_ex.oom_eq]
+    have hwok_st := sc_watchLargePairsOk_of_prefix hcmpS (Nat.le_refl _)
+      (by rw [harE_l]; exact hst_cap) (by rw [harM_c]; exact hst_cap)
+      (fun i hi => hpreM i (by omega)) hwokE
+    exact sc_watchLargePairsOk_mono_refs hcmpSM hst_dst hwok_st
+  have hltM_out : ∀ l < 2 * h0.cur_vars.toNat,
+      ∀ pr ∈ Arena.arenaWatchLargePairs vsM.watch_stk
+          (watchOff vsM.watch_vec l) (watchSize vsM.watch_vec l),
+        pr.2.toNat < start := fun l hl pr hpr => by
+    rw [hmwv, hmws] at hpr
+    exact sc_wlp_lt_of_watchSliceLtOk (hltE l (by rw [hrelE_ex.cv]; exact hl)) pr hpr
+  exact ⟨hlenM, hrelM, hwEndM, hwokM, hltM_out, hcmp_rsm.1, hst_inM,
+    fun hc0 => ⟨(hrootE hc0).1, (hrootE hc0).2.2⟩,
     fun hp0 => by
       obtain ⟨h1, h2, h3, h4, h5, h6, h7, _⟩ := hposE hp0
       exact ⟨h1, (hvsM_unw .values (by decide)).trans h2,
@@ -782,7 +884,8 @@ public theorem postSweep_wp (Γ : Env)
       (∀ a, a ∉ sparseCollectArrs → vs' a = vs0 a) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
-      CoreWitnessInv F0 F_cur h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       h0.trail_end.toNat ≤ te'.toNat → (r = 0#64 ∨ r = 1#64 → oom' = 0#64) →
       (0 < h0.cur_level.toNat → r ≠ 1#64 ∧ r ≠ 2#64 ∧ vs'.values = vs0.values ∧
         vs'.level = vs0.level ∧ vs'.trail = vs0.trail ∧ vs'.trail_pos = vs0.trail_pos ∧
@@ -794,7 +897,7 @@ public theorem postSweep_wp (Γ : Env)
       (postSweepAst hp arPtr (BitVec.ofNat 64 start) dst first_red irred redd
         (decide (h0.cur_level = 0#64)) has_iar unsat new_unit) mE := by
   obtain ⟨hst_dst, hdst_al, hhas_iar, hunsat_root, hE, vsE, rwE, hE_sh, hbE, hlenE, hrelE,
-    hoomE, hcmpD, hcmpS, hlayE, hltE, hst_inE, hfrE, hrootE, hposE, hmE⟩ := hexit
+    hoomE, hcmpD, hcmpS, hlayE, hltE, hwokE, hst_inE, hfrE, hrootE, hposE, hmE⟩ := hexit
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
   have hdst_cap : dst.toNat ≤ h0.arena_cap.toNat := Nat.le_trans hdst_al hb0.arena_len_le
@@ -819,6 +922,11 @@ public theorem postSweep_wp (Γ : Env)
         (∀ l < 2 * hC.cur_vars.toNat,
           WatchSliceLtOk start F_cur hC.cur_vars.toNat hC.arena_len.toNat vsC.arena vsC.watch_stk l
             (watchOff vsC.watch_vec l) (watchSize vsC.watch_vec l)) ∧
+        (∀ l < 2 * h0.cur_vars.toNat,
+          Arena.arenaWatchLargePairsOk (arenaClauseRefs vsC.arena start) vsC.arena h0.oom
+            h0.cur_vars.toNat l
+            (Arena.arenaWatchLargePairs vsC.watch_stk (watchOff vsC.watch_vec l)
+              (watchSize vsC.watch_vec l))) ∧
         (start < dst.toNat → start ∈ arenaClauseRefs vsC.arena dst.toNat) ∧
         SweepFirstRedOk F_cur h0.cur_vars.toNat start dst.toNat rwC hPre.trail_end.toNat
           vsPre.trail vsC.reason vsC.arena vsC.values h0.cur_level.toNat first_red ∧
@@ -834,7 +942,7 @@ public theorem postSweep_wp (Γ : Env)
         (Eq (hC.At hp) ⋆ ArrSet hC sparseCollectArrs vsC ⋆ R) mC
     refine wp_join_state (fun _ : Unit => ()) (fun _ mC => PostClrInv mC) ?_ ?_
     · rintro _ ⟨⟩ mC ⟨hC, vsC, rwC, hC_sh, hbC, hlenC, hrelC, hoomC, hcmpCD, hcmpCS, hlayC, hltC,
-        hst_inC, hfrC, hrootC, hposC, hmC⟩
+        hwokC, hst_inC, hfrC, hrootC, hposC, hmC⟩
       let hC1 := hC.set_first_reducible first_red
       have hcapC : hC.arena_cap = h0.arena_cap :=
         (cfgEq_fields (hrelC.cfg.trans (by
@@ -878,6 +986,14 @@ public theorem postSweep_wp (Γ : Env)
           have hrc := compactPrefix_refs_lt hcmpCS (by rw [halC]; exact hst_al) r hr hrlt
           exact (arenaClauseRefs_mono_prefix (by rw [halC]; exact hst_al) hcmpSL.arena r
             (href_s.1 ▸ hrc)).1
+        have hwokL : ∀ l < 2 * h0.cur_vars.toNat,
+            Arena.arenaWatchLargePairsOk (arenaClauseRefs vsL.arena start) vsL.arena h0.oom
+              h0.cur_vars.toNat l
+              (Arena.arenaWatchLargePairs vsL.watch_stk (watchOff vsL.watch_vec l)
+                (watchSize vsL.watch_vec l)) :=
+          sc_watchLargePairsOk_of_prefix hcmpCS (Nat.le_refl _)
+            (by rw [harC_l]; exact hst_cap)
+            (by rw [show vsL.arena = arL from rfl, harL_l]; exact hst_cap) hpre_s hwokC
         have hom_eq : hC.oom = h0.oom := by
           cases huf : unsat with
           | false =>
@@ -895,7 +1011,19 @@ public theorem postSweep_wp (Γ : Env)
               exact ⟨by change vsC.values = _; rw [hv, hpv], by change vsC.level = _; rw [hl, hpl],
                 by change vsC.trail = _; rw [ht, hpt], by change vsC.trail_pos = _; rw [htp, hptp],
                 hte.trans hpte.symm, hrmL⟩)
-        exact ⟨hC, vsL, hC_sh, hbC, hlenL, hrelL, hoomC, hwEndL, hcmpL, hstL,
+        have hwokL_dst : ∀ l < 2 * h0.cur_vars.toNat,
+            Arena.arenaWatchLargePairsOk (arenaClauseRefs vsL.arena dst.toNat) vsL.arena hC.oom
+              h0.cur_vars.toNat l
+              (Arena.arenaWatchLargePairs vsL.watch_stk (watchOff vsL.watch_vec l)
+                (watchSize vsL.watch_vec l)) := by
+          rw [hom_eq]
+          exact sc_watchLargePairsOk_mono_refs hcmpSL hst_dst hwokL
+        have hltL_out : ∀ l < 2 * h0.cur_vars.toNat,
+            ∀ pr ∈ Arena.arenaWatchLargePairs vsL.watch_stk
+                (watchOff vsL.watch_vec l) (watchSize vsL.watch_vec l),
+              pr.2.toNat < start := fun l hl pr hpr =>
+          sc_wlp_lt_of_watchSliceLtOk (hltL l (by rw [hrelL_ex.cv]; exact hl)) pr hpr
+        exact ⟨hC, vsL, hC_sh, hbC, hlenL, hrelL, hoomC, hwEndL, hwokL_dst, hltL_out, hcmpL, hstL,
           fun hc0 => ⟨(hrootC hc0).1, (hrootC hc0).2.2⟩,
           fun hp0 => by obtain ⟨h1, h2, h3, h4, h5, h6, h7, _⟩ := hposC hp0
                         exact ⟨h1, h2, h3, h4, h5, h6, h7⟩, hmL⟩
@@ -916,8 +1044,20 @@ public theorem postSweep_wp (Γ : Env)
                 ftactic =>
                   have hroot_r : CoreWitnessInv F0 F_cur (hC.set_arena_len dst) vsC := by
                     simpa [BitVec.ofNat_toNat] using (hrootC hcl0).2.1
-                  exact hJs_ex () _ ⟨hC, vsC, hC_sh, hbC, hlenC, hrelC, hoomC, hroot_r, hcmpCD,
-                    hst_inC, fun hc0 => ⟨(hrootC hc0).1, (hrootC hc0).2.2⟩,
+                  have hs0 : start = 0 := (hrootC hcl0).1
+                  have hcvC : hC.cur_vars = h0.cur_vars :=
+                    (show hC.cur_vars = (hC.set_oom h0.oom).cur_vars from by cases hC; rfl).trans
+                      hrelC.cv
+                  have hlt0 : ∀ l < 2 * h0.cur_vars.toNat,
+                      WatchSliceLtOk 0 F_cur h0.cur_vars.toNat hC.arena_len.toNat vsC.arena
+                        vsC.watch_stk l (watchOff vsC.watch_vec l) (watchSize vsC.watch_vec l) :=
+                    fun l hl => by
+                      rw [← hcvC, ← hs0]; exact hltC l (by rw [hcvC]; exact hl)
+                  exact hJs_ex () _ ⟨hC, vsC, hC_sh, hbC, hlenC, hrelC, hoomC, hroot_r,
+                    sc_watchLargePairsOk_nil_of_lt0 hlt0,
+                    fun l hl pr hpr => by
+                      have := sc_wlp_lt_of_watchSliceLtOk (hlt0 l hl) pr hpr; omega,
+                    hcmpCD, hst_inC, fun hc0 => ⟨(hrootC hc0).1, (hrootC hc0).2.2⟩,
                     fun hp0 => by rw [hcl0] at hp0; exact absurd hp0 (Nat.lt_irrefl _),
                     by framecalc⟩
             · apply wp_jnz_false (c := Arg.var (decide (h0.cur_level = 0#64)))
@@ -1048,7 +1188,7 @@ public theorem postSweep_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hE_sh, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
-              hlayE, hltE, hst_inE, hfrE, hrootE, hposE, by framecalc⟩
+              hlayE, hltE, hwokE, hst_inE, hfrE, hrootE, hposE, by framecalc⟩
         · ftactic =>
             have huns_f : unsat = false := by assumption
             have hoom0 : hE.oom = 0#64 := by assumption
@@ -1105,9 +1245,9 @@ public theorem postSweep_wp (Γ : Env)
                     rename_i arM scrM rsnsM fredM rwOut mM hpostM
                     let vsM := ((vsE.set .arena arM).set .scratch_buf scrM).set .reason rsnsM
                     obtain ⟨harM_l, hscrM_l, hrsnM_l, hpreM, hmvM, hblkM, hrsnsM⟩ := hpostM
-                    obtain ⟨hlenM, hrelM, hwEndM, hcmpM, hst_inM, hrootM, hposM⟩ :=
+                    obtain ⟨hlenM, hrelM, hwEndM, hwokM, hltM, hcmpM, hst_inM, hrootM, hposM⟩ :=
                       postSweep_move_witness hb0 hwPre hpre_cv hpre_al hpre_cl hpre_inc hpre_ft hdm0
-                        hpre_pos hst_dst hdst_al hlenE hrelE_ex hcmpD hcmpS hlayE hltE hst_inE
+                        hpre_pos hst_dst hdst_al hlenE hrelE_ex hcmpD hcmpS hlayE hltE hwokE hst_inE
                         hrootE hposE hfr_lt hs_fr hcmpE_fr hmvE hfr_inE hrmkE hcapE harE_l harM_l
                         hscrM_l hrsnM_l hpreM hmvM hblkM hrsnsM
                     sym =>
@@ -1115,17 +1255,17 @@ public theorem postSweep_wp (Γ : Env)
                       ftactic =>
                         exact hJs fredM mM ⟨hE, vsM, hE_sh, hbE, hlenM,
                           { hrelM with cfg := hrelE.cfg, oom_eq := by cases hE; rfl },
-                          fun _ => Or.inl hrelM.oom_eq, hwEndM, hcmpM, hst_inM, hrootM, hposM,
-                          by framecalc⟩
+                          fun _ => Or.inl hrelM.oom_eq, hwEndM, hwokM, hltM, hcmpM, hst_inM,
+                          hrootM, hposM, by framecalc⟩
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hE_sh, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
-              hlayE, hltE, hst_inE, hfrE, hrootE, hposE, by framecalc⟩
+              hlayE, hltE, hwokE, hst_inE, hfrE, hrootE, hposE, by framecalc⟩
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hE_sh, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
-              hlayE, hltE, hst_inE, hfrE, hrootE, hposE, by framecalc⟩
+              hlayE, hltE, hwokE, hst_inE, hfrE, hrootE, hposE, by framecalc⟩
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hE_sh, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
-              hlayE, hltE, hst_inE, hfrE, hrootE, hposE, by framecalc⟩
+              hlayE, hltE, hwokE, hst_inE, hfrE, hrootE, hposE, by framecalc⟩
 
 /-! ## 5. Sweep-Loop Pure Helpers & `sweepClauseWithUnwSpec` -/
 
@@ -1136,6 +1276,7 @@ public theorem cwInv_to_level0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     ext_sound := hw.ext_sound
     inconsistent_sound := hw.inconsistent_sound
     arena := hw.arena
+    srch_ok := hw.srch_ok
     watches := hw.watches
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
@@ -1295,6 +1436,7 @@ public theorem sweepClauseWithUnwSpec_of_spec {Γ : Env}
       { cur_level_zero := hw.cur_level_zero, ext_sound := hw.ext_sound
         inconsistent_sound := hw.inconsistent_sound
         arena := by have ha := hw.arena; simpa only [har_eq] using ha
+        srch_ok := by have hs := hw.srch_ok; simpa only [har_eq] using hs
         watches := by have hwt := hw.watches; simpa only [har_eq, hwv_eq, hws_eq] using hwt
         trail_lits_lt := by simpa only [htl] using hw.trail_lits_lt
         trail_vars_nodup := by simpa only [htl] using hw.trail_vars_nodup

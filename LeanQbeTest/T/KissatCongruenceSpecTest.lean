@@ -168,8 +168,10 @@ theorem congMerge_legacy_le :
           frame_trail_mono := hft9.symm ▸ hm9.frame_trail_mono
           frame_trail_before_lt := hft9.symm ▸ hl9.symm ▸ ht9.symm ▸ hm9.frame_trail_before_lt }
     exact coreWitnessInv_of_clauseTrailOk_lvl0 hct_c hcl0' har_c hwt_c
+      (by rw [congrArg BitVec.toNat hal', har_s']; exact hcw.srch_ok)
   have hw_leg : FullWitnessInv c F0 F_cur s'.core :=
-    fullWitnessInv_of_core_level0 hlen' hcl_s' (hhdr ▸ hcw')
+    fullWitnessInv_of_core_level0 hlen' hcl_s'
+      (fun h0 => absurd h0 (by rw [hhdr, hdm']; exact hdm)) (hhdr ▸ hcw')
   have hlm_leg : FullLitMarksClear c s' := by
     refine ⟨fun v hv => ?_, fun l hl => ?_⟩
     · change ((toArrVals s') .mark)[v]?.getD 0#8 = 0#8
@@ -641,7 +643,8 @@ theorem congExtractAndClause_legacy_le :
     · rw [hout a.toTag hm_a]
   have hlen' : s'.LengthsOk c := LengthsOk.of_set hlen harr
   have hw_leg : FullWitnessInv c F0 F_cur s'.core := by
-    refine fullWitnessInv_of_core_level0 hlen' hcl0 ?_
+    refine fullWitnessInv_of_core_level0 hlen' hcl0
+      (fun h0 => absurd h0 (by rw [hhdr]; exact hdm)) ?_
     rw [hhdr]
     have hcw_eq : CoreWitnessInv F0 F_cur ((toFullHdr c s).set_res_sz rsz') (toArrVals s) :=
       { hcw with
@@ -734,10 +737,11 @@ theorem congExtractGates_legacy_le :
     withHdr_cur_level_zero (patchAll s vs_m) hlen rfl hw0.cur_level_le
       (by dsimp only [h', FullHdr.set_res_sz, toFullHdr]; rw [hcl0])
   have hw_leg : FullWitnessInv c F0 F_cur s'.core :=
-    fullWitnessInv_of_core_level0 hlen' hcl_s' (by
-      rw [hhdr]
-      exact coreWitnessInv_congr_vals (hva_s'.trans hva') hlv_s' hrs_s' htr_s' htp_s' hft_s'
-        (hwv_s'.trans hwv') (har_s'.trans har') (hws_s'.trans hws') hcw_eq)
+    fullWitnessInv_of_core_level0 hlen' hcl_s'
+      (fun h0 => absurd h0 (by rw [hhdr]; exact hdm)) (by
+        rw [hhdr]
+        exact coreWitnessInv_congr_vals (hva_s'.trans hva') hlv_s' hrs_s' htr_s' htp_s' hft_s'
+          (hwv_s'.trans hwv') (har_s'.trans har') (hws_s'.trans hws') hcw_eq)
   have hlm_leg : FullLitMarksClear c s' := by
     refine ⟨fun v hv => ?_, fun l hl => ?_⟩
     · change ((toArrVals s') .mark)[v]?.getD 0#8 = 0#8
@@ -1154,8 +1158,10 @@ theorem congExtractItes_legacy_le :
           frame_trail_before_lt :=
             hft_eq.symm ▸ hlv_eq.symm ▸ htr_eq.symm ▸ hm9.frame_trail_before_lt }
     exact coreWitnessInv_of_clauseTrailOk_lvl0 hct_c hcl_hdr har_c hwt_c
+      (by rw [har_eq]; exact hcw.srch_ok)
   have hw_leg : FullWitnessInv c F0 F_cur s'.core :=
-    fullWitnessInv_of_core_level0 hlen' hcl_s' (hhdr ▸ hcw')
+    fullWitnessInv_of_core_level0 hlen' hcl_s'
+      (fun h0 => absurd h0 (by rw [hhdr]; exact hdm)) (hhdr ▸ hcw')
   have hlm_leg : FullLitMarksClear c s' := by
     refine ⟨fun v hv => ?_, fun l hl => ?_⟩
     · change ((toArrVals s') .mark)[v]?.getD 0#8 = 0#8

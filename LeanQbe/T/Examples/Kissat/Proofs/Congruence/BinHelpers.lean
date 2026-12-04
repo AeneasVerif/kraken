@@ -299,6 +299,9 @@ public theorem eb_addBin_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcl0' : h'.cur_level = 0#64 := hc.cur_level_zero
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok.trail_ok hcl0' har_inv hwat_inv
+      (by
+        change arenaLargeSrchOk (arenaClauseRefs vs'.arena h.arena_len.toNat) vs'.arena
+        rw [har]; exact hc.witness.srch_ok)
   have hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena := by
     change ArenaVarsNodup h.arena_len.toNat vs'.arena
     rw [har]; exact hc.nodup

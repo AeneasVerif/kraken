@@ -1090,6 +1090,11 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
     (hltC : ∀ l < 2 * hC.cur_vars.toNat,
       WatchSliceLtOk start F_cur hC.cur_vars.toNat hC.arena_len.toNat vsC.arena vsC.watch_stk l
         (watchOff vsC.watch_vec l) (watchSize vsC.watch_vec l))
+    (hwokL : ∀ l < 2 * h0.cur_vars.toNat,
+      Arena.arenaWatchLargePairsOk (arenaClauseRefs vsL.arena start) vsL.arena h0.oom
+        h0.cur_vars.toNat l
+        (Arena.arenaWatchLargePairs vsL.watch_stk (watchOff vsL.watch_vec l)
+          (watchSize vsL.watch_vec l)))
     (hst_inL : start < dst.toNat → start ∈ arenaClauseRefs vsL.arena dst.toNat)
     (htailL : ∀ i, src.toNat ≤ i → i < h0.arena_len.toNat → vsL.arena[i]? = vsPre.arena[i]?)
     (hfrL : SweepFirstRedOk F_cur h0.cur_vars.toNat start dst.toNat rwL hPre.trail_end.toNat
@@ -1286,8 +1291,13 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
         ftactic =>
           rw [← hdst_tn]
           exact sweep_keep_step (_hL := hL) hwPre hpre_al hst_dst hdst_src (by omega) hsrc_mem
-            hnsrc_eq hhas_iar hbC hlenC hshC hrelC hlayC hltC hst_inL hcmpD hcmpS htailL hfrL
-            hrootC hposL hC_rsn hL_vals hnew3 (by omega) hdst_nxt_src harL_0 harC_0 harR_l
+            hnsrc_eq hhas_iar hbC hlenC hshC hrelC hlayC hltC hwokL hst_inL hcmpD hcmpS htailL hfrL
+            hrootC hposL hC_rsn
+            (fun hp0 =>
+              let hn := hnf (by simp [show h0.cur_level ≠ 0#64 by
+                intro e; rw [e] at hp0; exact absurd hp0 (by decide)])
+              ⟨hn.2.2.1 .watch_vec (by decide), hn.2.2.1 .watch_stk (by decide)⟩)
+            hL_vals hnew3 (by omega) hdst_nxt_src harL_0 harC_0 harR_l
             hrsR_l hpreR (fun i hi => hpreC i (Or.inl (by omega))) hbodyR
             (fun j hj1 hj2 => hpreC j (Or.inr (by omega))) hcmpR hdst_inR happR hflR
             hredR hszR rfl rfl hrs_lt hrs_src hrs_r0 hmkR hmR
@@ -1382,6 +1392,11 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
     (hltC : ∀ l < 2 * hC.cur_vars.toNat,
       WatchSliceLtOk start F_cur hC.cur_vars.toNat hC.arena_len.toNat vsC.arena vsC.watch_stk l
         (watchOff vsC.watch_vec l) (watchSize vsC.watch_vec l))
+    (hwokL : ∀ l < 2 * h0.cur_vars.toNat,
+      Arena.arenaWatchLargePairsOk (arenaClauseRefs vsL.arena start) vsL.arena h0.oom
+        h0.cur_vars.toNat l
+        (Arena.arenaWatchLargePairs vsL.watch_stk (watchOff vsL.watch_vec l)
+          (watchSize vsL.watch_vec l)))
     (hst_inL : start < dst.toNat → start ∈ arenaClauseRefs vsL.arena dst.toNat)
     (htailL : ∀ i, src.toNat ≤ i → i < h0.arena_len.toNat → vsL.arena[i]? = vsPre.arena[i]?)
     (hfrL : SweepFirstRedOk F_cur h0.cur_vars.toNat start dst.toNat rwL hPre.trail_end.toNat
@@ -1487,8 +1502,8 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
         hpre_rsn_mk hst_dst hdst_src hsrc_fit hsrc_mem hng_src hhdr_orig hnsrc_eq hsz3 hsz_eq
         hlits_lt hsrc_lits hhas_iar hbL hlenL hrelL hbC hlenC hshC hrelC hcmpD hcmpS hlayL hltL
         hlayC
-        hltC hst_inL htailL hfrL hrootC hposL hkeep_lt hC_rsn hL_vals hpreC hnf htr hne_e hne_d
-        hne_1 hne_f (pack_arC _ _ ?_) hLoop
+        hltC hwokL hst_inL htailL hfrL hrootC hposL hkeep_lt hC_rsn hL_vals hpreC hnf htr hne_e
+        hne_d hne_1 hne_f (pack_arC _ _ ?_) hLoop
       rw [hd1_eq, hd2_eq]
       framecalc
 

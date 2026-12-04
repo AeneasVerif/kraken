@@ -536,6 +536,9 @@ public theorem elsState_markGarb {as : List ArrayFieldTag} {F0 : CNF Nat}
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h.set_arena_garbage ag')
     (vs' := { vs with arena := ar' }) st.inv.witness st.inv.cur_level_zero rfl
     st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat'
+    (by
+      change arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar'
+      exact arenaLargeSrchOk_markGarb hal st.inv.witness.arena href st.inv.witness.srch_ok)
   refine ⟨?_, hrefs⟩
   exact
     { frame := st.frame.trans (sweepDenseFrame_set_arena_garbage st.inv.cur_level_zero ag')
@@ -559,12 +562,14 @@ public theorem elsState_update_arena {as : List ArrayFieldTag} {F0 : CNF Nat}
     {ar' : List (BitVec 32)} (har_len' : ar'.length = h.arena_cap.toNat)
     (ha' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar')
     (hnd' : ArenaVarsNodup h.arena_len.toNat ar')
-    (hrefs : arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat) :
+    (hrefs : arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hsrch' : arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar') :
     ElsState as F0 F_cur h0 vs0 h { vs with arena := ar' } := by
   have hwat' := modeWatchesInv_with_refs st.inv.witness.watches (fun r hr => hrefs ▸ hr)
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h)
     (vs' := { vs with arena := ar' }) st.inv.witness st.inv.cur_level_zero rfl
     st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat'
+    hsrch'
   exact
     { frame := st.frame
       cur_vars := st.cur_vars
@@ -607,7 +612,7 @@ public theorem elsState_watchPop {as : List ArrayFieldTag} {F0 : CNF Nat}
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h.set_wusable wu')
     (vs' := { vs with watch_vec := wvec' }) st.inv.witness st.inv.cur_level_zero rfl
     st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl
-    st.inv.witness.arena hmw'
+    st.inv.witness.arena hmw' st.inv.witness.srch_ok
   exact
     { frame := st.frame.trans (sweepDenseFrame_set_wusable st.inv.cur_level_zero wu')
       cur_vars := st.cur_vars
@@ -654,7 +659,7 @@ public theorem elsState_watchCompact {as : List ArrayFieldTag} {F0 : CNF Nat}
     (h' := (h.set_wusable wu').set_num_binary nb')
     (vs' := { vs with watch_vec := wvec', watch_stk := wstk' }) st.inv.witness
     st.inv.cur_level_zero rfl st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound
-    rfl rfl rfl rfl rfl rfl st.inv.witness.arena hmw'
+    rfl rfl rfl rfl rfl rfl st.inv.witness.arena hmw' st.inv.witness.srch_ok
   exact
     { frame := (st.frame.trans (sweepDenseFrame_set_wusable st.inv.cur_level_zero wu')).trans
         (sweepDenseFrame_set_num_binary (h := h.set_wusable wu') st.inv.cur_level_zero nb')
@@ -917,7 +922,7 @@ public theorem els_call_push_watch_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {
     simp only [ModeWatchesInv, hdm', ↓reduceIte]; exact hdw'
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h') (vs' := vs') st.inv.witness
     st.inv.cur_level_zero rfl st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound
-    rfl rfl rfl rfl rfl rfl st.inv.witness.arena hmw'
+    rfl rfl rfl rfl rfl rfl st.inv.witness.arena hmw' st.inv.witness.srch_ok
   have st' : ElsState sweepElsArArrs F0 F_cur h0 vs0 h' vs' :=
     { frame := (st.frame.trans (sweepDenseFrame_set_wlen st.inv.cur_level_zero wlen')).trans
         (sweepDenseFrame_set_wusable (h := h.set_wlen wlen') st.inv.cur_level_zero wusable')
@@ -1080,7 +1085,8 @@ public theorem els_call_dense_propagate {Γ : Env} {rs : List Ty} {Q : Post rs} 
       lvl_zero := hl0'.lvl_zero
       level0_sound := hl0'.level0_sound
       trail_pos_inv := hl0'.trail_pos_inv
-      level0_rsn_none := hl0'.level0_rsn_none }
+      level0_rsn_none := hl0'.level0_rsn_none
+      srch_ok := hl0'.srch_ok }
   have hinv' : SweepDenseInvW F0 F_cur h' vsm :=
     sweepDenseInvW_of_denseProp hl0m hnd'
       (by rw [hmv']; exact st.inv.lit_marks_clear)

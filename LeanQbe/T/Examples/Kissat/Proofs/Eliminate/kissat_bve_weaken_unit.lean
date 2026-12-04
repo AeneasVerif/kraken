@@ -143,7 +143,7 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
     ∀ a m Q X, bveWeakenUnitSpecWith F a m Q X →
       Func.wp Γ kissat_bve_weaken_unit_body a m Q X := by
   rintro ⟨hp, blk_lit, off, cnt, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, vs, R, hb, hlens, ha, hnd, hw, hblk, hcap_bd, hit, hm, hQ⟩
+    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hit, hm, hQ⟩
   have hmx : h.max_vars.toNat < 2 * dimacsBound := hb.max_vars_lt
   have hac : h.arena_cap.toNat < 2 * dimacsBound := hb.arena_cap_lt
   have hwc : h.wcap.toNat < 2 * dimacsBound := hb.wcap_lt
@@ -160,10 +160,10 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exact hQ true h vs m (BveWeakenFrame.refl hel) hlens rfl ha hnd hw rfl
+        exact hQ true h vs m (BveWeakenFrame.refl hel) hlens rfl ha hsrch hnd hw rfl
           (wunit_pack_mem rfl hm0)
     · ftactic =>
-        exact hQ false h vs m (BveWeakenFrame.refl hel) hlens rfl ha hnd hw rfl
+        exact hQ false h vs m (BveWeakenFrame.refl hel) hlens rfl ha hsrch hnd hw rfl
           (wunit_pack_mem rfl hm0)
     · ftactic =>
         have hel_lt : h.extend_len.toNat < h.extend_cap.toNat := by omega
@@ -174,6 +174,7 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
           ArrLensOk hL bveWeakenUnitArrs vsL ∧
           vsL.scratch_buf = vs.scratch_buf ∧
           ArenaClausesInv F_cur hL.cur_vars.toNat hL.arena_len.toNat vsL.arena ∧
+          Spec.Arena.arenaLargeSrchOk (arenaClauseRefs vsL.arena hL.arena_len.toNat) vsL.arena ∧
           ArenaVarsNodup hL.arena_len.toNat vsL.arena ∧
           ModeWatchesInv F_cur hL.cur_vars.toNat hL.arena_len.toNat hL.wlen.toNat hL.dense_mode
             vsL.arena vsL.watch_vec vsL.watch_stk ∧
@@ -191,9 +192,9 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
             fsteps_nogrp
             ftactic =>
               exact hL (0#32, h, vs) m
-                ⟨by simp, BveWeakenFrame.refl hel, rfl, hlens, rfl, ha, hnd, hw, rfl, hm0⟩
+                ⟨by simp, BveWeakenFrame.refl hel, rfl, hlens, rfl, ha, hsrch, hnd, hw, rfl, hm0⟩
         · rintro _ ⟨i, hL, vsL⟩ mL
-            ⟨hi_le, hfrL, helL, hlensL, hscrL, haL, hndL, hwL, hrefsL, hmL⟩ hLoop
+            ⟨hi_le, hfrL, helL, hlensL, hscrL, haL, hsrchL, hndL, hwL, hrefsL, hmL⟩ hLoop
           rw [Blocks.get_here]; dsimp only
           have hmvL : hL.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfrL.cfg
           have hacL : hL.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hfrL.cfg
@@ -244,6 +245,8 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                       ArrLensOk hJ bveWeakenUnitArrs vsJ ∧
                       vsJ.scratch_buf = vs.scratch_buf ∧
                       ArenaClausesInv F_cur hJ.cur_vars.toNat hJ.arena_len.toNat vsJ.arena ∧
+                      Spec.Arena.arenaLargeSrchOk
+                        (arenaClauseRefs vsJ.arena hJ.arena_len.toNat) vsJ.arena ∧
                       ArenaVarsNodup hJ.arena_len.toNat vsJ.arena ∧
                       ModeWatchesInv F_cur hJ.cur_vars.toNat hJ.arena_len.toNat hJ.wlen.toNat
                         hJ.dense_mode vsJ.arena vsJ.watch_vec vsJ.watch_stk ∧
@@ -256,13 +259,14 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                         array (t := i32) h.extend_stk vsJ.extend_stk ⋆
                         array (t := i32) h.scratch_buf vsJ.scratch_buf ⋆ F hp hJ ⋆ R) mJ
                     refine wp_join_state0 (α := FullHdr × ArrVals) JInv ?_ ?_
-                    · rintro _ ⟨hJ, vsJ⟩ mJ ⟨hfrJ, helJ, hlJ, hscJ, haJ, hndJ, hwJ, hrefsJ, hmJ⟩
+                    · rintro _ ⟨hJ, vsJ⟩ mJ
+                        ⟨hfrJ, helJ, hlJ, hscJ, haJ, hsrchJ, hndJ, hwJ, hrefsJ, hmJ⟩
                       rw [Blocks.get_here]
                       sym =>
                         fsteps_nogrp
                         ftactic =>
                           exact hLoop (i + 1#32, hJ, vsJ) mJ (by dsimp only; rw [hi1_n]; omega)
-                            ⟨by rw [hi1_n]; omega, hfrJ, helJ, hlJ, hscJ, haJ, hndJ, hwJ,
+                            ⟨by rw [hi1_n]; omega, hfrJ, helJ, hlJ, hscJ, haJ, hsrchJ, hndJ, hwJ,
                              hrefsJ, hmJ⟩
                     · intro _ hJ
                       sym =>
@@ -308,7 +312,8 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                                 refine hJ (h1, vs1) m'
                                   ⟨wunit_frame_delBin hfrL, helL,
                                    wunit_arrLens_delBin hlensL hfl' hwv' hws', hscrL,
-                                   haL, hndL, hmw_pres F_cur hL.arena_len.toNat vsL.arena hwL,
+                                   haL, hsrchL, hndL,
+                                   hmw_pres F_cur hL.arena_len.toNat vsL.arena hwL,
                                    hrefsL, ?_⟩
                                 rw [hptrs.1, hptrs.2.1, hptrs.2.2] at hm'
                                 exact wunit_sep_delBin.mpr hm'
@@ -357,10 +362,13 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                                 let h1 := hL.set_arena_garbage ag'
                                 let vs1 := { vsL with arena := ar1 }
                                 have hFeq : F hp hL = F hp h1 := hF hp hL h1 rfl
+                                have hsrch1 : Spec.Arena.arenaLargeSrchOk
+                                    (arenaClauseRefs ar1 h1.arena_len.toNat) ar1 :=
+                                  har1_eq ▸ arenaLargeSrchOk_markGarb (by omega) haL hrefL hsrchL
                                 refine hJ (h1, vs1) m1
                                   ⟨wunit_frame_garb hfrL, helL,
                                    wunit_arrLens_garb hlensL (by rw [har1_eq, List.length_set]),
-                                   hscrL, ha1, hnd1, hw1, hrefs1, ?_⟩
+                                   hscrL, ha1, hsrch1, hnd1, hw1, hrefs1, ?_⟩
                                 rw [← hFeq]
                                 simp only [vs1, h1, ag', cr, hoffi_n, sep_assoc] at hm1 ⊢
                                 exact hm1
@@ -389,7 +397,7 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
                     refine hQ true hFin vsFin m1
                       (wunit_frame_ext hfrL (by rw [hel1_n, hecL, helL]; omega))
                       (wunit_arrLens_ext hlensL (by rw [hext1, List.length_set]))
-                      hscrL haL hndL hwL hrefsL ?_
+                      hscrL haL hsrchL hndL hwL hrefsL ?_
                     refine wunit_pack_mem (h0 := h) (hL := hFin) (vsL := vsFin) hfrL.cfg ?_
                     rw [← hFeq]
                     rw [hptrs_ext] at hm1
@@ -401,13 +409,13 @@ public theorem kissat_bve_weaken_unit_wp (Γ : Env)
     ∀ a m Q X, bveWeakenUnitSpec a m Q X →
       Func.wp Γ kissat_bve_weaken_unit_body a m Q X := by
   rintro ⟨hp, blk_lit, off, cnt, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, vs, R, hb, hlens, ha, hnd, hw, hblk, hcap_bd, hit, hm, hQ⟩
+    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hit, hm, hQ⟩
   exact kissat_bve_weaken_unit_wp_framed Γ elimEmpFrame elimEmpFrame_ok hDb
     (hp, blk_lit, off, cnt, ()) m Q X
-    ⟨h, F_cur, vs, R, hb, hlens, ha, hnd, hw, hblk, hcap_bd, hit,
+    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hit,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun ok h' vs' m' hfr hl' hsc ha' hnd' hw' hrefs hm' =>
-        hQ ok h' vs' m' hfr hl' hsc ha' hnd' hw' hrefs
+      fun ok h' vs' m' hfr hl' hsc ha' hsrch' hnd' hw' hrefs hm' =>
+        hQ ok h' vs' m' hfr hl' hsc ha' hsrch' hnd' hw' hrefs
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

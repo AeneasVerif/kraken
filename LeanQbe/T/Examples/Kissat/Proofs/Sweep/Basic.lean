@@ -301,6 +301,7 @@ public theorem sweepDenseInvW_of_assignUnit {F0 : CNF Nat} {F_cur : List (List N
   { witness := coreWitnessInv_of_clauseTrailOk_lvl0 hau.ok_post.trail_ok hfr.cur_level_zero
       (hcv ▸ hfr.arena_len ▸ har ▸ hw.witness.arena)
       (hcv ▸ hfr.arena_len ▸ hwl ▸ hfr.dense_mode ▸ har ▸ hwv ▸ hws ▸ hw.witness.watches)
+      (hfr.arena_len ▸ har ▸ hw.witness.srch_ok)
     cur_level_zero := hfr.cur_level_zero
     lit_marks_clear := hlm
     arena_nodup := hfr.arena_len ▸ har ▸ hw.arena_nodup
@@ -317,6 +318,7 @@ public theorem sweepCoreInvW_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Na
   { witness := coreWitnessInv_of_clauseTrailOk_lvl0 hau.ok_post.trail_ok hfr.cur_level_zero
       (hcv ▸ hfr.arena_len ▸ har ▸ hw.witness.arena)
       (hcv ▸ hfr.arena_len ▸ hwl ▸ hfr.dense_mode ▸ har ▸ hwv ▸ hws ▸ hw.witness.watches)
+      (hfr.arena_len ▸ har ▸ hw.witness.srch_ok)
     cur_level_zero := hfr.cur_level_zero
     arena_nodup := hfr.arena_len ▸ har ▸ hw.arena_nodup
     dense_nz := hfr.dense_mode ▸ hw.dense_nz }
@@ -332,6 +334,7 @@ public theorem sweepDenseInvW_of_addBin {F0 : CNF Nat} {F_cur : List (List Nat)}
       (hcv ▸ hfr.arena_len ▸ har ▸ hw.witness.arena)
       (hcv ▸ hfr.arena_len ▸ hfr.dense_mode ▸ har ▸
         modeWatchesInv_of_bin_extend hw.witness.watches (hcv ▸ hab.ok.layout) hab.watch_ext)
+      (hfr.arena_len ▸ har ▸ hw.witness.srch_ok)
     cur_level_zero := hfr.cur_level_zero
     lit_marks_clear := hlm
     arena_nodup := hfr.arena_len ▸ har ▸ hw.arena_nodup

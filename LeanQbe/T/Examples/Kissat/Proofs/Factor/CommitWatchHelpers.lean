@@ -282,7 +282,8 @@ public theorem commitState_init_fresh {F0 : Std.Sat.CNF Nat} {F_cur F_cur' : Lis
       rw [htr, hlv_old _ (by omega) (by omega)]; exact st.wit.lvl_zero i hi,
     hwit_mid.level0_sound, hwit_mid.trail_pos_inv, fun i hi => by
       have htl := st.wit.trail_lits_lt i hi
-      rw [htr, hrsn_old _ (by omega) (by omega)]; exact st.wit.level0_rsn_none i hi⟩
+      rw [htr, hrsn_old _ (by omega) (by omega)]; exact st.wit.level0_rsn_none i hi,
+    hwit_mid.srch_ok⟩
   refine ⟨commitHdrRel_trans st.rel hr', hb', hlens', hwit', by rw [har]; exact st.nodup,
     fun v hv => by
       have hv0 : v < h.max_vars.toNat := by rwa [← commitHdrRel_max_vars hr']
@@ -421,6 +422,7 @@ public theorem commitState_append_clause {F0 : Std.Sat.CNF Nat} {F_cur : List (L
     (hpref : ∀ i < h.arena_len.toNat, ar'[i]? = vs.arena[i]?)
     (hnshrk : ar'[h.arena_len.toNat]?.getD 0#32 &&& 0x00800000#32 = 0#32)
     (hngarb : ar'[h.arena_len.toNat]?.getD 0#32 &&& 0x00080000#32 = 0#32)
+    (hsrch_slot : (ar'[h.arena_len.toNat + 1]?.getD 0#32).toNat = 2)
     (hsz : (ar'[h.arena_len.toNat + 2]?.getD 0#32).toNat = len)
     (hlits_ar : ∀ i < len, ar'[h.arena_len.toNat + 3 + i]? = vs.tmp_lits[i]?) :
     CommitState F0 F_cur h0 vs0 (h.set_arena_len al') (vs.set .arena ar') ∧
@@ -429,7 +431,7 @@ public theorem commitState_append_clause {F0 : Std.Sat.CNF Nat} {F_cur : List (L
   have har_len_vs : vs.arena.length = h.arena_cap.toNat := st.lens .arena (by decide)
   have har_vs : h.arena_len.toNat ≤ vs.arena.length := by have := st.bounds.arena_len_le; omega
   have ha := factorWitnessInv_append_clause st.wit har_vs hlen3 (by omega) htmp_len hlits_lt hnd
-    hent hpref hnshrk hngarb hsz hlits_ar hal_eq
+    hent hpref hnshrk hngarb hsrch_slot hsz hlits_ar hal_eq
   have hr' := commitHdrRel_set_arena_len (commitHdrRel_refl h) al'
   have hrefs_ext : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
       r ∈ arenaClauseRefs ar' al'.toNat := fun r hr => by rw [ha.1]; exact List.mem_append_left _ hr

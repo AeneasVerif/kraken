@@ -727,4 +727,115 @@ public theorem fb_impl_defrag_post {F_cur : List (List Nat)} {cv wl' : Nat}
   rw [hsz]
   exact fb_binOnlyWatchSliceOk_relocate hws (hbin l hl)
 
+/-! ## 5. `arenaWatchLargePairs` & `arenaWatchLargePairsOk` Sublist Helpers -/
+
+public theorem fb_wlp_step {w : List (BitVec 32)} {p r : Nat} :
+    Arena.arenaWatchLargePairs w p (r + 1) =
+      if (w[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+        match r with
+        | 0 => []
+        | r' + 1 => (w[p]?.getD 0#32, w[p + 1]?.getD 0#32) ::
+            Arena.arenaWatchLargePairs w (p + 2) r'
+      else Arena.arenaWatchLargePairs w (p + 1) r := by
+  cases r <;> rfl
+
+public theorem fb_wlp_congr {w1 w2 : List (BitVec 32)} :
+    ∀ {r p1 p2 : Nat}, (∀ k < r, w1[p1 + k]? = w2[p2 + k]?) →
+      Arena.arenaWatchLargePairs w1 p1 r = Arena.arenaWatchLargePairs w2 p2 r
+  | 0, _, _, _ => rfl
+  | r + 1, p1, p2, hw => by
+    have h0 : w1[p1]?.getD 0#32 = w2[p2]?.getD 0#32 := by
+      simpa using congrArg (Option.getD · 0#32) (hw 0 (by omega))
+    rw [fb_wlp_step, fb_wlp_step, h0]
+    split
+    · cases r with
+      | zero => rfl
+      | succ r' =>
+        have h1 : w1[p1 + 1]?.getD 0#32 = w2[p2 + 1]?.getD 0#32 :=
+          congrArg (Option.getD · 0#32) (hw 1 (by omega))
+        rw [h1]
+        dsimp only; congr 1
+        exact fb_wlp_congr (r := r') (p1 := p1 + 2) (p2 := p2 + 2) fun k hk => by
+          rw [Nat.add_assoc p1, Nat.add_assoc p2]
+          exact hw (2 + k) (by omega)
+    · exact fb_wlp_congr (r := r) (p1 := p1 + 1) (p2 := p2 + 1) fun k hk => by
+        rw [Nat.add_assoc p1, Nat.add_assoc p2]
+        exact hw (1 + k) (by omega)
+
+public theorem fb_wlp_append_bin {keep : Nat} {F : List (List Nat)} {cv al : Nat}
+    {ar wstk wstk' : List (BitVec 32)} {lit p p' rem : Nat} {w0 : BitVec 32}
+    (hw : ∀ k < rem, wstk'[p' + k]? = wstk[p + k]?)
+    (h : WatchSliceLtOk keep F cv al ar wstk lit p rem) (hw0 : wstk'[p' + rem]? = some w0)
+    (hfl : (w0 &&& 0x80000000#32) ≠ 0#32) :
+    Arena.arenaWatchLargePairs wstk' p' (rem + 1) = Arena.arenaWatchLargePairs wstk p rem := by
+  induction h generalizing p' with
+  | empty => simp only [Nat.add_zero] at hw0; simp [Arena.arenaWatchLargePairs, hw0, hfl]
+  | @bin p rem' w hp hf _ _ _ _ ih =>
+    have h0 := (hw 0 (by omega)).trans hp; simp only [Nat.add_zero] at h0
+    rw [fb_wlp_step (w := wstk') (p := p') (r := rem' + 1),
+      fb_wlp_step (w := wstk) (p := p) (r := rem')]
+    simp only [h0, hp, Option.getD_some, hf, ↓reduceIte]
+    exact ih (p' := p' + 1) (fun j hj => by
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw (j + 1) (by omega))
+      (by rwa [show p' + 1 + rem' = p' + (rem' + 1) by omega])
+  | @large p rem' w cr hp1 hp2 hfl2 _ _ _ _ ih =>
+    have h0 := (hw 0 (by omega)).trans hp1; simp only [Nat.add_zero] at h0
+    have h1 : wstk'[p' + 1]? = some cr := (hw 1 (by omega)).trans hp2
+    rw [show rem' + 2 + 1 = (rem' + 2) + 1 by omega,
+      fb_wlp_step (w := wstk') (p := p') (r := rem' + 2),
+      show rem' + 2 = (rem' + 1) + 1 by omega,
+      fb_wlp_step (w := wstk) (p := p) (r := rem' + 1)]
+    simp only [h0, h1, hp1, hp2, Option.getD_some, hfl2, ↓reduceIte]; congr 1
+    exact ih (p' := p' + 2) (fun j hj => by
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw (j + 2) (by omega))
+      (by rwa [show p' + 2 + rem' = p' + (rem' + 2) by omega])
+
+public theorem fb_wlp_append_large {keep : Nat} {F : List (List Nat)} {cv al : Nat}
+    {ar wstk wstk' : List (BitVec 32)} {lit p p' rem : Nat} {w0 cr : BitVec 32}
+    (hw : ∀ k < rem, wstk'[p' + k]? = wstk[p + k]?)
+    (h : WatchSliceLtOk keep F cv al ar wstk lit p rem) (hw0 : wstk'[p' + rem]? = some w0)
+    (hcr : wstk'[p' + rem + 1]? = some cr) (hfl : (w0 &&& 0x80000000#32) = 0#32) :
+    Arena.arenaWatchLargePairs wstk' p' (rem + 2) =
+      Arena.arenaWatchLargePairs wstk p rem ++ [(w0, cr)] := by
+  induction h generalizing p' with
+  | empty => simp only [Nat.add_zero] at hw0; simp [Arena.arenaWatchLargePairs, hw0, hcr, hfl]
+  | @bin p rem' w hp hf _ _ _ _ ih =>
+    have h0 := (hw 0 (by omega)).trans hp; simp only [Nat.add_zero] at h0
+    rw [show rem' + 1 + 2 = (rem' + 2) + 1 by omega,
+      fb_wlp_step (w := wstk') (p := p') (r := rem' + 2),
+      fb_wlp_step (w := wstk) (p := p) (r := rem')]
+    simp only [h0, hp, Option.getD_some, hf, ↓reduceIte]
+    exact ih (p' := p' + 1) (fun j hj => by
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw (j + 1) (by omega))
+      (by rwa [show p' + 1 + rem' = p' + (rem' + 1) by omega])
+      (by rwa [show p' + 1 + rem' + 1 = p' + (rem' + 1) + 1 by omega])
+  | @large p rem' w cr' hp1 hp2 hfl2 _ _ _ _ ih =>
+    have h0 := (hw 0 (by omega)).trans hp1; simp only [Nat.add_zero] at h0
+    have h1 : wstk'[p' + 1]? = some cr' := (hw 1 (by omega)).trans hp2
+    rw [show rem' + 2 + 2 = (rem' + 3) + 1 by omega,
+      fb_wlp_step (w := wstk') (p := p') (r := rem' + 3),
+      show rem' + 2 = (rem' + 1) + 1 by omega,
+      fb_wlp_step (w := wstk) (p := p) (r := rem' + 1)]
+    simp only [h0, h1, hp1, hp2, Option.getD_some, hfl2, ↓reduceIte, List.cons_append,
+      List.cons.injEq, true_and]
+    exact ih (p' := p' + 2) (fun j hj => by
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw (j + 2) (by omega))
+      (by rwa [show p' + 2 + rem' = p' + (rem' + 2) by omega])
+      (by rwa [show p' + 2 + rem' + 1 = p' + (rem' + 2) + 1 by omega])
+
+public theorem fb_wlp_nil_of_zero {F : List (List Nat)} {cv al : Nat}
+    {ar wstk : List (BitVec 32)} {lit p rem : Nat}
+    (h : WatchSliceLtOk 0 F cv al ar wstk lit p rem) :
+    Arena.arenaWatchLargePairs wstk p rem = [] := by
+  induction h with
+  | empty => rfl
+  | bin hp hf _ _ _ _ ih => rw [fb_wlp_step]; simp [hp, hf, ih]
+  | large _ _ _ _ hk => omega
+
+public theorem fb_watchLargePairsOk_sublist {refs : List Nat} {ar : List (BitVec 32)}
+    {oom : BitVec 64} {cv l : Nat} {ps ps' : List (BitVec 32 × BitVec 32)}
+    (hsub : ps'.Sublist ps) (hok : Arena.arenaWatchLargePairsOk refs ar oom cv l ps) :
+    Arena.arenaWatchLargePairsOk refs ar oom cv l ps' :=
+  ⟨hok.1.sublist (hsub.map _), fun pr hp => hok.2 pr (hsub.mem hp)⟩
+
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

@@ -205,6 +205,20 @@ theorem factorConnectClauses_legacy_le :
         · intro r hr hng; dsimp only [FullCoreState.stripWatches] at hr hng ⊢
           rw [har_eq', hal_eq'] at hr hng ⊢; exact ha_s.entails r hr hng
       watches := stripWatches_watchesInv F_cur s'.core
+      bcp_ok :=
+        { srch_ok := fun r hr hng => by
+            have hsr := hbase.bcp_ok.srch_ok r
+              (by dsimp only [FullCoreState.stripWatches] at hr ⊢
+                  rwa [har_eq', hal_eq'] at hr)
+              (by simpa only [FullCoreState.stripWatches, fullArenaClauseGarbCore,
+                  fullArenaHdrCore, har_eq'] using hng)
+            exact ⟨by simpa only [FullCoreState.stripWatches, har_eq'] using hsr.1,
+              by simpa only [FullCoreState.stripWatches, fullArenaClauseSizeCore,
+                  har_eq'] using hsr.2⟩
+          watch_ok := fun _ _ _ =>
+            ⟨by simp [fullWatchSizeCore, FullCoreState.stripWatches, watchLargePairs],
+             fun pr hmem => by
+               simp [fullWatchSizeCore, FullCoreState.stripWatches, watchLargePairs] at hmem⟩ }
       cur_level_le := by
         dsimp only [FullCoreState.stripWatches]; rw [hcl']; exact Nat.zero_le _
       trail_lits_lt := by
@@ -803,7 +817,8 @@ theorem factor_legacy_le :
     level0WitnessInv_to_legacy hlen' hcl' (fun L hL => by
       rw [hft_eq', hte']
       have := hbase.frame_trail_lt L (by omega)
-      have := hte_ge; rw [hte] at this; omega) hlw_s'
+      have := hte_ge; rw [hte] at this; omega)
+      (fun h0 => absurd h0 (by rw [hhdr]; exact hdm')) hlw_s'
   have hlm_s' : FullLitMarksClear c s' := by
     have hmv' : h'.max_vars.toNat = c.max_vars :=
       (congrArg (fun x : FullHdrCfg => x.max_vars.toNat) hcfg).trans hmv

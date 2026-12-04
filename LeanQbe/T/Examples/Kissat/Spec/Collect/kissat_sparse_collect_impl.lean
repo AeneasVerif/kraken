@@ -30,7 +30,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       DenseHdrBounds h ∧
       DenseM6CapBounds h ∧
       ArrLensOk h sparseCollectArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧
+      (∃ dm0 oom0 : BitVec 64, (0 < h.cur_level.toNat → dm0 = 0#64 ∧ oom0 = h.oom) ∧
+        CoreWitnessInv F0 F_cur ((h.set_dense_mode dm0).set_oom oom0) vs) ∧
+      (0 < h.cur_level.toNat → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.dense_mode = 0#64 ∧
       (0 < h.cur_level.toNat → CollectReasonsMarked h vs) ∧
@@ -44,6 +46,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         CoreWitnessInv F0 F_cur h' vs' →
+        DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         h.trail_end.toNat ≤ te'.toNat →
         (r = 0#64 ∨ r = 1#64 → oom' = 0#64) →

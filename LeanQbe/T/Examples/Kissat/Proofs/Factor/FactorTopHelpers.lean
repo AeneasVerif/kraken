@@ -195,7 +195,8 @@ public theorem fac_witnessInv_of_connect {F0 : CNF Nat} {F_cur : List (List Nat)
     trail_pos_inv := fun i hi => by
       rw [htpos, htrl]; exact hlw.trail_pos_inv i (hte ▸ hi)
     level0_rsn_none := fun i hi => by
-      rw [hrsn, htrl]; exact hlw.level0_rsn_none i (hte ▸ hi) }
+      rw [hrsn, htrl]; exact hlw.level0_rsn_none i (hte ▸ hi)
+    srch_ok := hal ▸ har ▸ hlw.srch_ok }
 
 public theorem fac_witnessInv_of_flush_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
@@ -233,7 +234,8 @@ public theorem fac_witnessInv_of_flush_exit {F0 : CNF Nat} {F_cur : List (List N
     trail_pos_inv := fun i hi => by
       rw [htpos, htrl]; exact hw.trail_pos_inv i (hte ▸ hi)
     level0_rsn_none := fun i hi => by
-      rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte ▸ hi) }
+      rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte ▸ hi)
+    srch_ok := hal ▸ har ▸ hw.srch_ok }
 
 public theorem fac_witnessInv_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)

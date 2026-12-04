@@ -547,7 +547,7 @@ private theorem commit_after_push {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hst.witness hst.frame.cur_level_zero rfl
       hst.frame.cur_level_zero rfl hst.witness.inconsistent_sound
-      rfl rfl rfl rfl rfl rfl hst.witness.arena hmw'
+      rfl rfl rfl rfl rfl rfl hst.witness.arena hmw' hst.witness.srch_ok
   exact ⟨hst.frame.trans hfrStep, hb', hlen', hw', hst.nodup, hst.refs_mono, hst.scr_eq⟩
 
 private theorem commit_after_push_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -585,8 +585,10 @@ private theorem commit_after_push_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     coreWitnessInv_update_arena_watches_lvl0 hst.witness hst.frame.cur_level_zero rfl
       hst.frame.cur_level_zero rfl hst.witness.inconsistent_sound
       rfl rfl rfl rfl rfl rfl haG hmwG
-      (by simpa only [harG_eq] using arenaLargeSrchOk_markGarb hal_le hst.witness.arena href
-        hst.witness.srch_ok)
+      (by
+        change arenaLargeSrchOk (arenaClauseRefs arG hP.arena_len.toNat) arG
+        simpa only [harG_eq] using
+          arenaLargeSrchOk_markGarb hal_le hst.witness.arena href hst.witness.srch_ok)
   exact ⟨hst.frame.trans hfrStep, hbG, hlenG, hwG, hndG,
     fun r hr => hrefsG ▸ hst.refs_mono r hr, hst.scr_eq⟩
 
@@ -1286,9 +1288,7 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                                 some 2#32 := by
                                               rw [hhold (hL.arena_len.toNat + 1) (by omega),
                                                 harS0, List.getElem?_set_ne (by omega),
-                                                List.getElem?_set_ne (by omega)]
-                                              dsimp only [arA]
-                                              rw [List.getElem?_set_ne (by omega),
+                                                List.getElem?_set_ne (by omega),
                                                 List.getElem?_set_self (by
                                                   rw [List.length_set, harL_len]; omega)]
                                             have hszK : arK[hL.arena_len.toNat + 2]? =

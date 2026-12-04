@@ -181,6 +181,7 @@ structure FactorWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
   level0_rsn_none : ∀ i < h.trail_end.toNat,
     vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 4294967295#32 = 4294967295#32
+  srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
 
 /-- Well-formedness of a raw entry in a row buffer passed to `kissat_factor_scan_candidates`. -/
 @[expose] def FactorScanEntryOk (cur_vars alen : Nat) (ar : List (BitVec 32))

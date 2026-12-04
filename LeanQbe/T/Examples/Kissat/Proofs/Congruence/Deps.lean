@@ -202,6 +202,7 @@ public theorem cg_congDenseCore_of_assignUnit {F0 : CNF Nat} {F_cur : List (List
     { bounds := hb'
       caps := cg_congCapBounds_of_cfgEq hd.caps hcfg
       witness := coreWitnessInv_of_clauseTrailOk_lvl0 htr hcl0 har_inv hwat_inv
+        (by rw [hal, har']; exact hd.witness.srch_ok)
       nodup := by rw [hal, har']; exact hd.nodup
       cur_level_zero := hcl0
       dense_nonzero := hdm ▸ hd.dense_nonzero }

@@ -30,6 +30,12 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
       ArrLensOk h collectRewatchArrs vs ∧
       dst.toNat = h.arena_len.toNat ∧
       h.dense_mode = 0#64 ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena ∧
+      DenseWatchLargeOk h vs ∧
+      (∀ l < 2 * h.cur_vars.toNat,
+        Arena.arenaWatchLargePairs vs.watch_stk
+          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
       WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
         vs.arena vs.watch_vec vs.watch_stk ∧
@@ -51,6 +57,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
         (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
           arenaHdr arena' r = arenaHdr vs.arena r ∧
           arenaClauseSize arena' r = arenaClauseSize vs.arena r) →
+        Arena.arenaLargeSrchOk (arenaClauseRefs arena' h'.arena_len.toNat) arena' →
+        DenseWatchLargeOk h' vs' →
         (ok = false → oom' = 1#64) →
         (ok = true → oom' = h.oom) →
         (Eq (h'.At hp) ⋆ ArrSet h' collectRewatchArrs vs' ⋆ R) m' →

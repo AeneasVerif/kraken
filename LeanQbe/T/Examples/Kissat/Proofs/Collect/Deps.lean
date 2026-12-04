@@ -612,6 +612,11 @@ public theorem arenaNextSparseSpec_of_spec {Γ : Env}
       (0 < keep_before.toNat → h.dense_mode = 0#64) ∧
       ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
         vs.arena vs.watch_vec vs.watch_stk ∧
+      (0 < keep_before.toNat → ∀ l < 2 * h.cur_vars.toNat,
+        Arena.arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
+          h.oom h.cur_vars.toNat l
+          (Arena.arenaWatchLargePairs vs.watch_stk
+            (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) ∧
       (Eq (h.At hp) ⋆ ArrSet h sparseCollectArrs vs ⋆ R) m ∧
       ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
         let h' := collectFlushHdr h wlen' wu' nb'
@@ -624,20 +629,24 @@ public theorem arenaNextSparseSpec_of_spec {Γ : Env}
         (∀ l < 2 * h.cur_vars.toNat,
           WatchSliceLtOk keep_before.toNat F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena
             wstk' l (watchOff wvec' l) (watchSize wvec' l)) →
+        (h'.dense_mode = 0#64 → ∀ l < 2 * h'.cur_vars.toNat,
+          Arena.arenaWatchLargePairsOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena
+            h'.oom h'.cur_vars.toNat l
+            (Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l))) →
         (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' →
         Q () m'
 
 public theorem flushBinRangeSparseSpec_of_spec {Γ : Env}
     (hFlush : Γ.Has "kissat_flush_binary_watches_range" flushBinaryWatchesRangeSpec) :
     Γ.Has "kissat_flush_binary_watches_range" flushBinRangeSparseSpec := by
-  rintro ⟨hp, keep_before, ⟨⟩⟩ m Q X ⟨h, F_cur, vs, R, hb, hlen, hdm, hwat, hm, hQ⟩
+  rintro ⟨hp, keep_before, ⟨⟩⟩ m Q X ⟨h, F_cur, vs, R, hb, hlen, hdm, hwat, hok0, hm, hQ⟩
   refine hFlush (hp, keep_before, ()) m Q X
     ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs,
       ArrSet h (sparseCollectArrs.filter (· ∉ collectFlushArrs)) vs ⋆ R,
-      hb, col_arrLensOk_mono collectFlushArrs_sub_sparse hlen, hdm, hwat,
+      hb, col_arrLensOk_mono collectFlushArrs_sub_sparse hlen, hdm, hwat, hok0,
       arrSet_carve_wrap collectFlushArrs_sub_sparse sparseCollectArrs_nodup
         collectFlushArrs_nodup hm,
-      fun wvec' wstk' wsort' wlen' wu' nb' m' hb' hlen' hlay' hmode' hlt' hm' => ?_⟩
+      fun wvec' wstk' wsort' wlen' wu' nb' m' hb' hlen' hlay' hmode' hlt' hok' hm' => ?_⟩
   let h' := collectFlushHdr h wlen' wu' nb'
   have hc : h.CfgEq h' := rfl
   have hunw : ∀ a ∉ collectFlushArrs,
@@ -648,8 +657,11 @@ public theorem flushBinRangeSparseSpec_of_spec {Γ : Env}
   have har_eq : (((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort').arena =
       vs.arena := rfl
   have hal_eq : (collectFlushHdr h wlen' wu' nb').arena_len = h.arena_len := by cases h; rfl
+  have hcv_eq : (collectFlushHdr h wlen' wu' nb').cur_vars = h.cur_vars := by cases h; rfl
+  have hoom_eq : (collectFlushHdr h wlen' wu' nb').oom = h.oom := by cases h; rfl
   refine hQ wvec' wstk' wsort' wlen' wu' nb' m' hb' (arrLensOk_upd_sub hc hlen' hlen hunw)
-    hlay' (by simpa [har_eq, hal_eq] using hmode') (by simpa [har_eq] using hlt') ?_
+    hlay' (by simpa [har_eq, hal_eq] using hmode') (by simpa [har_eq] using hlt')
+    (by simpa [har_eq, hal_eq, hcv_eq, hoom_eq] using hok') ?_
   exact arrSet_merge_wrap hc collectFlushArrs_sub_sparse sparseCollectArrs_nodup
     collectFlushArrs_nodup (fun _ _ => rfl) (fun a ha => (hunw a ha).symm) hm'
 
@@ -769,6 +781,9 @@ public theorem sweepClauseSparseSpec_of_spec {Γ : Env}
         arena := by
           have ha := hw.arena
           simpa only [har_eq] using ha
+        srch_ok := by
+          have hs := hw.srch_ok
+          simpa only [har_eq] using hs
         watches := by
           have hwt := hw.watches
           simpa only [har_eq, hwv_eq, hws_eq] using hwt
@@ -844,6 +859,13 @@ public theorem moveEndSparseSpec_of_spec {Γ : Env}
         start.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat) ∧
       dst.toNat = h.arena_len.toNat ∧
       h.dense_mode = 0#64 ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena ∧
+      DenseWatchLargeOk h vs ∧
+      (∀ l < 2 * h.cur_vars.toNat,
+        ∀ pr ∈ Arena.arenaWatchLargePairs vs.watch_stk
+          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l),
+          pr.2.toNat < start.toNat) ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
       WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
         vs.arena vs.watch_vec vs.watch_stk ∧
@@ -865,6 +887,8 @@ public theorem moveEndSparseSpec_of_spec {Γ : Env}
         (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
           arenaHdr arena' r = arenaHdr vs.arena r ∧
           arenaClauseSize arena' r = arenaClauseSize vs.arena r) →
+        Arena.arenaLargeSrchOk (arenaClauseRefs arena' h'.arena_len.toNat) arena' →
+        DenseWatchLargeOk h' vs' →
         (ok = false → oom' = 1#64) →
         (ok = true → oom' = h.oom) →
         (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' →
@@ -874,15 +898,16 @@ public theorem rewatchRangeSparseSpec_of_spec {Γ : Env}
     (hRew : Γ.Has "kissat_rewatch_clauses_range" rewatchClausesRangeSpec) :
     Γ.Has "kissat_rewatch_clauses_range" rewatchRangeSparseSpec := by
   rintro ⟨hp, start, dst, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, vs, R, hb, hlen, hst, hst_mem, hdst, hdm, har, hwat, hng, hm, hQ⟩
+    ⟨h, F_cur, vs, R, hb, hlen, hst, hst_mem, hdst, hdm, hnd, hsrch, hdwl, hlt, har, hwat, hng,
+      hm, hQ⟩
   refine hRew (hp, start, dst, ()) m Q X
     ⟨h, F_cur, vs, ArrSet h (sparseCollectArrs.filter (· ∉ collectRewatchArrs)) vs ⋆ R,
-      hb, col_arrLensOk_mono collectRewatchArrs_sub_sparse hlen, hst, hst_mem, hdst, hdm, har,
-      hwat, hng,
+      hb, col_arrLensOk_mono collectRewatchArrs_sub_sparse hlen, hst, hst_mem, hdst, hdm,
+      hnd, hsrch, hdwl, hlt, har, hwat, hng,
       arrSet_carve_wrap collectRewatchArrs_sub_sparse sparseCollectArrs_nodup
         collectRewatchArrs_nodup hm,
-      fun ok arena' wvec' wstk' wsort' wlen' wu' oom' m' hb' hlen' har' hwat' hperm hhdr hfail
-        hok hm' => ?_⟩
+      fun ok arena' wvec' wstk' wsort' wlen' wu' oom' m' hb' hlen' har' hwat' hperm hhdr
+        hsrch' hdwl' hfail hok hm' => ?_⟩
   let h' := collectRewatchHdr h wlen' wu' oom'
   have hc : h.CfgEq h' := rfl
   have hunw : ∀ a ∉ collectRewatchArrs,
@@ -892,7 +917,7 @@ public theorem rewatchRangeSparseSpec_of_spec {Γ : Env}
     exact arrVals_set4_ne (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
       (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
   refine hQ ok arena' wvec' wstk' wsort' wlen' wu' oom' m' hb'
-    (arrLensOk_upd_sub hc hlen' hlen hunw) har' hwat' hperm hhdr hfail hok ?_
+    (arrLensOk_upd_sub hc hlen' hlen hunw) har' hwat' hperm hhdr hsrch' hdwl' hfail hok ?_
   exact arrSet_merge_wrap hc collectRewatchArrs_sub_sparse sparseCollectArrs_nodup
     collectRewatchArrs_nodup (fun _ _ => rfl) (fun a ha => (hunw a ha).symm) hm'
 

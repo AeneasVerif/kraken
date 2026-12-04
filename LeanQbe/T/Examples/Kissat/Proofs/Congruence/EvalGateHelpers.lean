@@ -693,6 +693,7 @@ public theorem evCoreOk_add_bin {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List 
       caps := cg_congCapBounds_of_cfgEq hst.core.caps hcfg
       witness := coreWitnessInv_of_clauseTrailOk_lvl0 htr' hpost.ok.cur_level_zero
         (by rw [har']; exact hst.core.witness.arena) hmw'
+        (by rw [har']; exact hst.core.witness.srch_ok)
       nodup := by rw [har']; exact hst.core.nodup
       cur_level_zero := hpost.ok.cur_level_zero
       dense_nonzero := hst.core.dense_nonzero }

@@ -30,6 +30,7 @@ occurrences garbage across `scratch_buf[off ..< off + cnt)`, then pushes the uni
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       BveWeakenBounds h ∧ ArrLensOk h bveWeakenUnitArrs vs ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
+      Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
         vs.arena vs.watch_vec vs.watch_stk ∧
@@ -44,6 +45,7 @@ occurrences garbage across `scratch_buf[off ..< off + cnt)`, then pushes the uni
         ArrLensOk h' bveWeakenUnitArrs vs' →
         vs'.scratch_buf = vs.scratch_buf →
         ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena →
+        Arena.arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode
           vs'.arena vs'.watch_vec vs'.watch_stk →

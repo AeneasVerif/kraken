@@ -113,7 +113,7 @@ public theorem cg_coreDense_to_level0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     Level0WitnessInv F0 F_cur h vs := by
   have hcl := hdc.cur_level_zero
   rcases hdc.witness with ⟨hext, hinc, har_inv, hwt_inv, _hcl_le, htl, htn, hvd, hvt, hvf,
-    hlv_le, _hdec, _hli, hls, htp, hrsn, _hft1, _hft2, _hft3, _hr1, _hr2⟩
+    hlv_le, _hdec, _hli, hls, htp, hrsn, _hft1, _hft2, _hft3, _hr1, _hr2, hsrch⟩
   have hlvl0 : ∀ i < h.trail_end.toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
     intro i hi
@@ -121,7 +121,7 @@ public theorem cg_coreDense_to_level0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [hcl] at hle
     exact Nat.le_zero.mp hle
   exact ⟨hcl, hext, hinc, har_inv, hwt_inv, htl, htn, hvd, hvt, hvf, hlvl0,
-    fun i hi => hls i hi (hlvl0 i hi), htp, fun i hi => hrsn i hi (hlvl0 i hi)⟩
+    fun i hi => hls i hi (hlvl0 i hi), htp, fun i hi => hrsn i hi (hlvl0 i hi), hsrch⟩
 
 public theorem cg_coreState_init {F0 : CNF Nat} {F_cur : List (List Nat)}
     {big : List ArrayFieldTag} {h : FullHdr} {vs : ArrVals}
@@ -165,7 +165,8 @@ private theorem cg_level0WitnessInv_overlay_denseProp {F0 : CNF Nat} {F_cur : Li
     {h' : FullHdr} {vs' vs : ArrVals}
     (hlw : Level0WitnessInv F0 F_cur h' vs') :
     Level0WitnessInv F0 F_cur h' (cgOverlay densePropArrs vs' vs) := by
-  rcases hlw with ⟨h0, hext, hinc, har_inv, hwt_inv, htl, htn, hvd, hvt, hvf, hlv, hls, htp, hrsn⟩
+  rcases hlw with ⟨h0, hext, hinc, har_inv, hwt_inv, htl, htn, hvd, hvt, hvf, hlv, hls, htp,
+    hrsn, hsrch⟩
   have hva : (cgOverlay densePropArrs vs' vs).values = vs'.values :=
     cgOverlay_mem (a := .values) (by decide)
   have hlv_eq : (cgOverlay densePropArrs vs' vs).level = vs'.level :=
@@ -193,7 +194,8 @@ private theorem cg_level0WitnessInv_overlay_denseProp {F0 : CNF Nat} {F_cur : Li
     by simpa only [hlv_eq, htr] using hlv,
     by simpa only [htr] using hls,
     by simpa only [htp_eq, htr] using htp,
-    by simpa only [hrs, htr] using hrsn⟩
+    by simpa only [hrs, htr] using hrsn,
+    by simpa only [har] using hsrch⟩
 
 public theorem cg_coreState_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)}
     {big : List ArrayFieldTag} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
@@ -352,7 +354,7 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
       by simpa only [hlv, htr] using hls,
       by simpa only [htp, htr] using htp_inv,
       by simpa only [hrs, hlv, htr] using hrsn,
-      ?_, ?_, ?_, ?_, ?_⟩
+      ?_, ?_, ?_, ?_, ?_, by rw [har, hhdr.arena_len]; exact hst.core.witness.srch_ok⟩
     · intro L hL
       rw [hcl'] at hL
       rw [hft]; exact h_ft_le L (by simpa only [BitVec.toNat_ofNat] using hL)

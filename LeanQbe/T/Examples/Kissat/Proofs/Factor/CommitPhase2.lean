@@ -1043,9 +1043,15 @@ private theorem phase2b_large_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       intro l hl; rw [hcv', hcv1]; exact htl_lits_lt l hl
     have hcp_a' : ∀ i < new_len.toNat,
         ar'[h'.arena_len.toNat + 3 + i]? = vs_tl.tmp_lits[i]? := fun i hi => hcp_a i hi
+    have hsrch_a : (ar'[h'.arena_len.toNat + 1]?.getD 0#32).toNat = 2 := by
+      rw [hpfx_a (h'.arena_len.toNat + 1) (by omega)]
+      dsimp only [ar1, vs_tl, ArrVals.set]
+      rw [List.getElem?_set_ne (by omega),
+        List.getElem?_set_self (by simp only [List.length_set]; rw [har_l']; omega)]
+      decide
     have hca := commitState_append_clause hc_tl (by omega) (by rw [hal'_toNat]; exact hal_lt)
-      hal'_toNat har'_len' hnl_bd htl_lits_lt' htl_nd htl_ent had.1 had.2.1 had.2.2.1 had.2.2.2.1
-      hcp_a'
+      hal'_toNat har'_len' hnl_bd htl_lits_lt' htl_nd htl_ent had.1 had.2.1 had.2.2.1 hsrch_a
+      had.2.2.2.1 hcp_a'
     have hncr_al : h0.arena_len.toNat ≤ h'.arena_len.toNat := hc'.al_le
     have hpfx_al : ∀ i, i < h0.arena_len.toNat → ar'[i]? = vs0.arena[i]? := by
       intro i hi; rw [had.2.2.2.2 i (by omega)]; exact hpfx' i hi

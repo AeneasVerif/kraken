@@ -32,7 +32,8 @@ public theorem kissat_rewatch_arena_impl_wp (Γ : Env)
     (hRange : Γ.Has "kissat_rewatch_clauses_range" rewatchClausesRangeSpec) :
     ∀ xs m Q X, rewatchArenaImplSpec xs m Q X →
       Func.wp Γ kissat_rewatch_arena_impl_body xs m Q X := by
-  rintro ⟨hp, dst, ⟨⟩⟩ m Q X ⟨h, F_cur, vs, R, hb, hlen, hdst_eq, hdm, hinv, hw, hno, hm, hQ⟩
+  rintro ⟨hp, dst, ⟨⟩⟩ m Q X
+    ⟨h, F_cur, vs, R, hb, hlen, hdst_eq, hdm, hnd, hsrch, hwat_d, hno_lg, hinv, hw, hno, hm, hQ⟩
   dsimp only [Func.wp, kissat_rewatch_arena_impl_body]
   sym =>
     fsteps
@@ -40,6 +41,8 @@ public theorem kissat_rewatch_arena_impl_wp (Γ : Env)
       refine LeanQbe.T.wp_call_of_spec _ _ ?_
       exact hRange (hp, 0#64, dst, ()) m Q X
         ⟨h, F_cur, vs, R, hb, hlen, Nat.zero_le _, fun hpos => rw_zero_mem_refs hinv hpos,
-          hdst_eq, hdm, hinv, hw, hno, hm, hQ⟩
+          hdst_eq, hdm, hnd, hsrch, hwat_d,
+          (fun l hl pr hm_lg => by rw [hno_lg l hl] at hm_lg; cases hm_lg),
+          hinv, hw, hno, hm, hQ⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

@@ -503,7 +503,7 @@ public theorem tryLit_witnessInv_congr_ws {F0 : CNF Nat} {F_cur : List (List Nat
     (hvl : vs'.values = vs.values) (hlv : vs'.level = vs.level)
     (htp : vs'.trail_pos = vs.trail_pos) (hrs : vs'.reason = vs.reason) :
     FactorWitnessInv F0 F_cur h' vs' := by
-  rcases hw with ⟨_, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+  rcases hw with ⟨_, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
   exact ⟨hcl, by simpa [hcv] using h1, by simpa [hi] using h2,
     by simpa [hcv, ha, har] using h3,
     by simpa [hcv, ha, hwl, har, hwv, hws] using h4,
@@ -515,7 +515,8 @@ public theorem tryLit_witnessInv_congr_ws {F0 : CNF Nat} {F_cur : List (List Nat
     by simpa [hte, htr, hlv] using h10,
     by simpa [hte, htr] using h11,
     by simpa [hte, htr, htp] using h12,
-    by simpa [hte, htr, hrs] using h13⟩
+    by simpa [hte, htr, hrs] using h13,
+    by simpa [ha, har] using h14⟩
 
 public theorem tryLit_bvaCommittedOk_congr {h h' : FullHdr} {vs vs' : ArrVals} {bk : Nat}
     (hsc : h'.scratch_cap = h.scratch_cap) (hrs : h'.res_sz = h.res_sz)

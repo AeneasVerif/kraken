@@ -132,7 +132,7 @@ theorem sweepCone_legacy_le :
       hd.1.core_ok.arena_len_le hd.1.core_ok.wlen_le hd.1.core_ok.trail_end_le
       hd.1.core_ok.propagated_le hd.1.core_ok.tmp_len_le hd.1.core_ok.min_clr_len_le
   have hw_leg : FullWitnessInv c F0 F_cur s'.core :=
-    fullWitnessInv_of_core_level0 hlen' hd.2.2.2.2.2.1 (by
+    fullWitnessInv_of_core_level0 hlen' hd.2.2.2.2.2.1 (fun h0 => absurd h0 hd.2.2.2.2.2.2) (by
       rw [hhdr]
       exact coreWitnessInv_congr_vals (h_get .values) (h_get .level) (h_get .reason)
         (h_get .trail) (h_get .trail_pos) (h_get .frame_trail) (h_get .watch_vec)
@@ -732,7 +732,10 @@ theorem sweepClasses_legacy_le :
         exact hcw.reason_inv
       reason_lit_mem := by
         rw [hte', htr_vs, hrs_vs, har_vs]
-        exact hcw.reason_lit_mem }
+        exact hcw.reason_lit_mem
+      srch_ok := by
+        rw [congrArg BitVec.toNat hfr.arena_len, har_vs]
+        exact hcw.srch_ok }
   have hcinv : SweepCoreInvW F0 F_cur h' vs' :=
     { witness := hcw'
       cur_level_zero := hfr.cur_level_zero

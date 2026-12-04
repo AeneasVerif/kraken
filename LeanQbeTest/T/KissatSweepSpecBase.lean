@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecRefine
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecRefineBase
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
+public import LeanQbe.T.Examples.Kissat.Proof.Dense.ShimBase
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -429,7 +430,11 @@ theorem coreWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
         exact hrs
       reason_lit_mem := fun idx hidx => by
         rw [hte] at hidx
-        exact hw.reason_lit_mem idx hidx }
+        exact hw.reason_lit_mem idx hidx
+      srch_ok := by
+        dsimp only [toArrVals]
+        rw [hal, arenaClauseRefs_eq_legacy]
+        exact hw.bcp_ok.srch_ok }
 
 theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
@@ -459,11 +464,13 @@ theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw.frame_trail_before_lt
     reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
-    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem }
+    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem
+    srch_ok := har.symm ▸ hw.srch_ok }
 
 theorem fullWitnessInv_of_core_level0 {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s' : FullState} (hlen' : s'.LengthsOk c)
     (hl0 : s'.core.cur_level = 0)
+    (hwat : DenseWatchLargeOk (toFullHdr c s') (toArrVals s'))
     (hw : CoreWitnessInv F0 F_cur (toFullHdr c s') (toArrVals s')) :
     FullWitnessInv c F0 F_cur s'.core := by
   obtain ⟨_, _, _, _, _, hcv, hal, hwl, hte, _⟩ := hdr_toNat_eqs c s' hlen'
@@ -476,6 +483,7 @@ theorem fullWitnessInv_of_core_level0 {c : FullCfg} {F0 : CNF Nat}
         have ha := hw.arena; rw [hcv, hal] at ha; exact arenaClausesInv_to_legacy ha
       watches := by
         have hw' := hw.watches; rw [hcv, hal, hwl] at hw'; exact modeWatchesInv_to_legacy hw'
+      bcp_ok := Proof.Dense.Shim.fullBcpInv_of_dense hlen' hw.srch_ok hwat
       cur_level_le := by rw [hl0]; exact Nat.zero_le _
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h
@@ -794,7 +802,8 @@ theorem fullDenseInvW_of_sweepCore {c : FullCfg} {F0 : CNF Nat} {F_cur F_cur' : 
   have hcl' : s'.core.cur_level = 0 :=
     withHdr_cur_level_zero s0 hd.1 rfl hd.2.1.cur_level_le hfr.cur_level_zero
   have hw_leg : FullWitnessInv c F0 F_cur' s'.core := by
-    refine fullWitnessInv_of_core_level0 hlen' hcl' ?_
+    refine fullWitnessInv_of_core_level0 hlen' hcl'
+      (fun h0 => absurd h0 (by rw [hhdr, hfr.dense_mode]; exact hd.2.2.2.2.2.2)) ?_
     rw [hhdr]
     exact coreWitnessInv_congr_vals
       (hcore .values (by decide)) (hcore .level (by decide)) (hcore .reason (by decide))
@@ -882,8 +891,10 @@ theorem fullDenseInvW_set_sim {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
       frame_trail_mono := hcw.frame_trail_mono
       frame_trail_before_lt := hcw.frame_trail_before_lt
       reason_inv := hcw.reason_inv
-      reason_lit_mem := hcw.reason_lit_mem }
-  have hw' := fullWitnessInv_of_core_level0 hlen' hd.2.2.2.2.2.1 hcw'
+      reason_lit_mem := hcw.reason_lit_mem
+      srch_ok := hcw.srch_ok }
+  have hw' := fullWitnessInv_of_core_level0 hlen' hd.2.2.2.2.2.1
+    (fun h0 => absurd h0 hd.2.2.2.2.2.2) hcw'
   have hrefs : fullArenaClauseRefs s' = fullArenaClauseRefs s := rfl
   have hll' : FullLastLearnedWf s' := fun i hi => by
     have := hd.2.2.2.2.1.1 i hi; simpa only [s', hrefs] using this
@@ -905,7 +916,8 @@ theorem fullDenseInvW_set_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
   have hcw' : CoreWitnessInv F0 F_cur (toFullHdr c s') (toArrVals s') :=
     coreWitnessInv_congr_vals (h := toFullHdr c s) (vs₁ := toArrVals s)
       rfl rfl rfl rfl rfl rfl rfl rfl rfl hcw
-  have hw' := fullWitnessInv_of_core_level0 hlen' hd.2.2.2.2.2.1 hcw'
+  have hw' := fullWitnessInv_of_core_level0 hlen' hd.2.2.2.2.2.1
+    (fun h0 => absurd h0 hd.2.2.2.2.2.2) hcw'
   have hrefs : fullArenaClauseRefs s' = fullArenaClauseRefs s := rfl
   have hll' : FullLastLearnedWf s' := fun i hi => by
     have := hd.2.2.2.2.1.1 i hi; simpa only [s', hrefs] using this

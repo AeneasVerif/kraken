@@ -405,7 +405,7 @@ public theorem elimVar_clear_pure_watches {F : ElimExtraFrame} (hF : ElimFrameOk
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl
-      hs.wit.arena hmw'
+      hs.wit.arena hmw' hs.wit.srch_ok
   have hfr' : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
@@ -515,7 +515,7 @@ public theorem elimVar_call_remove_bin {Γ : Env} {F : ElimExtraFrame}
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl
-      hs.wit.arena (hmw_pres F_cur h.arena_len.toNat vs.arena hs.wit.watches)
+      hs.wit.arena (hmw_pres F_cur h.arena_len.toNat vs.arena hs.wit.watches) hs.wit.srch_ok
   have hfr' : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
@@ -673,9 +673,9 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.cap.scratch_cap_lt,
      hs.cap.extend_cap_lt, hs.bounds.cur_vars_le, hs.bounds.arena_len_le, hs.bounds.wlen_le,
      hs.cap.extend_len_le⟩,
-    fun a ha => hs.lens a (ev_weakenUnit_sub ha), hs.wit.arena, hs.nodup, hs.wit.watches,
-    hblk, hbd, hit, ev_sep_carve_sub.mp hm_c,
-    fun ok h' vs' m' hfr' hl' hscr' ha' hnd' hmw' hrefs' hm' => ?_⟩
+    fun a ha => hs.lens a (ev_weakenUnit_sub ha), hs.wit.arena, hs.wit.srch_ok, hs.nodup,
+    hs.wit.watches, hblk, hbd, hit, ev_sep_carve_sub.mp hm_c,
+    fun ok h' vs' m' hfr' hl' hscr' ha' hsrch' hnd' hmw' hrefs' hm' => ?_⟩
   let vsU := evMergeArrVals bveWeakenUnitArrs vs' vs
   have hlU : ArrLensOk h' elimVarArrs vsU := fun a ha => by
     by_cases hm : a ∈ bveWeakenUnitArrs
@@ -721,7 +721,7 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
       (evMergeArrVals_not_mem (a := .trail) (by decide))
       (evMergeArrVals_not_mem (a := .trail_pos) (by decide))
       (evMergeArrVals_not_mem (a := .frame_trail) (by decide))
-      (harU ▸ ha') (harU ▸ hwvU ▸ hwsU ▸ hmw')
+      (harU ▸ ha') (harU ▸ hwvU ▸ hwsU ▸ hmw') (harU ▸ hsrch')
   have hfrU : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg.trans hfr'.cfg, hfr'.cur_vars.trans hs.frame.cur_vars,
      hfr'.min_clr_len.trans hs.frame.min_clr_len, hfr'.delayed_len.trans hs.frame.delayed_len,
@@ -773,9 +773,9 @@ public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 :
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.cap.scratch_cap_lt,
      hs.cap.extend_cap_lt, hs.bounds.cur_vars_le, hs.bounds.arena_len_le, hs.bounds.wlen_le,
      hs.cap.extend_len_le⟩,
-    fun a ha => hs.lens a (ev_weaken_sub ha), hs.wit.arena, hs.nodup, hs.wit.watches,
-    hblk, hbd, hit, ev_sep_carve_sub.mp hm_c,
-    fun ok h' vs' m' hfr' hl' hval' hlvl' hscr' ha' hnd' hmw' hrefs' hm' => ?_⟩
+    fun a ha => hs.lens a (ev_weaken_sub ha), hs.wit.arena, hs.wit.srch_ok, hs.nodup,
+    hs.wit.watches, hblk, hbd, hit, ev_sep_carve_sub.mp hm_c,
+    fun ok h' vs' m' hfr' hl' hval' hlvl' hscr' ha' hsrch' hnd' hmw' hrefs' hm' => ?_⟩
   let vsU := evMergeArrVals bveWeakenArrs vs' vs
   have hlU : ArrLensOk h' elimVarArrs vsU := fun a ha => by
     by_cases hm : a ∈ bveWeakenArrs
@@ -826,7 +826,7 @@ public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 :
       (evMergeArrVals_not_mem (a := .trail) (by decide))
       (evMergeArrVals_not_mem (a := .trail_pos) (by decide))
       (evMergeArrVals_not_mem (a := .frame_trail) (by decide))
-      (harU ▸ ha') (harU ▸ hwvU ▸ hwsU ▸ hmw')
+      (harU ▸ ha') (harU ▸ hwvU ▸ hwsU ▸ hmw') (harU ▸ hsrch')
   have hfrU : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg.trans hfr'.cfg, hfr'.cur_vars.trans hs.frame.cur_vars,
      hfr'.min_clr_len.trans hs.frame.min_clr_len, hfr'.delayed_len.trans hs.frame.delayed_len,

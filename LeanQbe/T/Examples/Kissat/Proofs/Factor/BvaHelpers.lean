@@ -269,7 +269,8 @@ public theorem factorWitnessInv_mono_formula {F0 : CNF Nat} {F_cur F_cur' : List
     lvl_zero := hw.lvl_zero
     level0_sound := fun i hi => CNF.entails_clause_trans hEnt (hw.level0_sound i hi)
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none }
+    level0_rsn_none := hw.level0_rsn_none
+    srch_ok := hw.srch_ok }
 
 public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
     {F_cur F_cur' : List (List Nat)} {h h' : FullHdr} {vs vs' : ArrVals}
@@ -373,7 +374,8 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
       trail_pos_inv := fun i hi => by
         rw [htpos, htrl]; exact hw.trail_pos_inv i (hte' ▸ hi)
       level0_rsn_none := fun i hi => by
-        rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte' ▸ hi) }
+        rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte' ▸ hi)
+      srch_ok := hal' ▸ har ▸ hw.srch_ok }
 
 /-! ## 4. BVA Matrix, Row Entry, and Extraction Helpers -/
 

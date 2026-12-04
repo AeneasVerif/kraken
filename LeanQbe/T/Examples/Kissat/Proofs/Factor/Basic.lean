@@ -635,7 +635,8 @@ public theorem factorWitnessInv_of_level0 {F0 : CNF Nat} {F_cur : List (List Nat
     lvl_zero := hw.lvl_zero
     level0_sound := hw.level0_sound
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none }
+    level0_rsn_none := hw.level0_rsn_none
+    srch_ok := hw.srch_ok }
 
 public theorem level0WitnessInv_of_factor {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
@@ -656,7 +657,8 @@ public theorem level0WitnessInv_of_factor {F0 : CNF Nat} {F_cur : List (List Nat
     lvl_zero := hw.lvl_zero
     level0_sound := hw.level0_sound
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none }
+    level0_rsn_none := hw.level0_rsn_none
+    srch_ok := hw.srch_ok }
 
 private theorem factorWitnessInv_toClauseTrailOk {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs) :
@@ -718,7 +720,8 @@ public theorem factorWitnessInv_set_inc {F0 : CNF Nat} {F_cur : List (List Nat)}
     lvl_zero := hw.lvl_zero
     level0_sound := hw.level0_sound
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none }
+    level0_rsn_none := hw.level0_rsn_none
+    srch_ok := hw.srch_ok }
 
 public theorem factorWitnessInv_hdr_update {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
@@ -741,7 +744,8 @@ public theorem factorWitnessInv_hdr_update {F0 : CNF Nat} {F_cur : List (List Na
     lvl_zero := fun i hi => hw.lvl_zero i (hte ▸ hi)
     level0_sound := fun i hi => hw.level0_sound i (hte ▸ hi)
     trail_pos_inv := fun i hi => hw.trail_pos_inv i (hte ▸ hi)
-    level0_rsn_none := fun i hi => hw.level0_rsn_none i (hte ▸ hi) }
+    level0_rsn_none := fun i hi => hw.level0_rsn_none i (hte ▸ hi)
+    srch_ok := hal ▸ hw.srch_ok }
 
 public theorem factorWitnessInv_update_watches {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
@@ -776,7 +780,8 @@ public theorem factorWitnessInv_update_watches {F0 : CNF Nat} {F_cur : List (Lis
     trail_pos_inv := fun i hi => by
       rw [htpos, htrl]; exact hw.trail_pos_inv i (hte ▸ hi)
     level0_rsn_none := fun i hi => by
-      rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte ▸ hi) }
+      rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte ▸ hi)
+    srch_ok := hal ▸ har ▸ hw.srch_ok }
 
 public theorem factorWitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
@@ -830,7 +835,8 @@ public theorem factorWitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Na
       level0_rsn_none := fun i hi => hct.level0_rsn_none i hi (by
         have hle := hct.lvl_le i hi
         rw [hcl'] at hle
-        simpa [vs', ArrVals.set] using hle) }
+        simpa [vs', ArrVals.set] using hle)
+      srch_ok := hal' ▸ hw.srch_ok }
 
 public theorem factorWitnessInv_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (halen : h.arena_len.toNat ≤ vs.arena.length)
@@ -861,7 +867,8 @@ public theorem factorWitnessInv_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat
       lvl_zero := hw.lvl_zero
       level0_sound := hw.level0_sound
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := hw.level0_rsn_none }
+      level0_rsn_none := hw.level0_rsn_none
+      srch_ok := arenaLargeSrchOk_markGarb halen hw.arena href hw.srch_ok }
 
 public theorem factorWitnessInv_append_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
@@ -877,6 +884,7 @@ public theorem factorWitnessInv_append_clause {F0 : CNF Nat} {F_cur : List (List
     (hhold : ∀ i, i < h.arena_len.toNat → ar'[i]? = vs.arena[i]?)
     (hnoshrk : ar'[h.arena_len.toNat]?.getD 0#32 &&& 8388608#32 = 0#32)
     (hnogarb : ar'[h.arena_len.toNat]?.getD 0#32 &&& 524288#32 = 0#32)
+    (hsrch_slot : (ar'[h.arena_len.toNat + 1]?.getD 0#32).toNat = 2)
     (hsz : (ar'[h.arena_len.toNat + 2]?.getD 0#32).toNat = len)
     (hlits_eq : ∀ i, i < len → ar'[h.arena_len.toNat + 3 + i]? = tmp[i]?)
     {al' : BitVec 64} (hal'_eq : al'.toNat = h.arena_len.toNat + 3 + len) :
@@ -911,7 +919,9 @@ public theorem factorWitnessInv_append_clause {F0 : CNF Nat} {F_cur : List (List
       lvl_zero := hw.lvl_zero
       level0_sound := hw.level0_sound
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := hw.level0_rsn_none }
+      level0_rsn_none := hw.level0_rsn_none
+      srch_ok := hal'_eq ▸ arenaLargeSrchOk_append hw.srch_ok
+        (fun r hr => (hw.arena.refs_wf r hr).1) hrefs hhold hsrch_slot (hsz ▸ hge3) }
 
 public abbrev cLet {rs as bs : List Ty} (c : OpCode as bs)
     (args : Tup (Arg Val) as) (k : Tup Val bs → Expr Val Cont rs) : Expr Val Cont rs :=

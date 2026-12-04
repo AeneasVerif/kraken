@@ -957,7 +957,8 @@ private theorem sweepDenseInvW_of_cone_merge {F0 : CNF Nat} {F_cur : List (List 
             exact hw0.reason_inv i (hte1 ▸ hi) hne
           reason_lit_mem := fun i hi hne => by
             rw [hrs, htr] at hne; rw [hrs, htr, har, har1]
-            exact hw0.reason_lit_mem i (hte1 ▸ hi) hne }
+            exact hw0.reason_lit_mem i (hte1 ▸ hi) hne
+          srch_ok := by rw [har]; exact hw1.srch_ok }
       cur_level_zero := hd1.cur_level_zero
       lit_marks_clear := hlm
       arena_nodup := by rw [har]; exact hd1.arena_nodup

@@ -34,6 +34,10 @@ removes garbage/duplicate binary watches and large watches with `cref ≥ keep_b
       (0 < keep_before.toNat → h.dense_mode = 0#64) ∧
       ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar
         vs.watch_vec vs.watch_stk ∧
+      (0 < keep_before.toNat → ∀ l < 2 * h.cur_vars.toNat,
+        Arena.arenaWatchLargePairsOk (arenaClauseRefs ar alen) ar h.oom h.cur_vars.toNat l
+          (Arena.arenaWatchLargePairs vs.watch_stk
+            (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) ∧
       (Eq (h.At hp) ⋆ ArrSet h collectFlushArrs vs ⋆ R) m ∧
       ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
         let h' := collectFlushHdr h wlen' wu' nb'
@@ -45,6 +49,9 @@ removes garbage/duplicate binary watches and large watches with `cref ≥ keep_b
         (∀ l < 2 * h.cur_vars.toNat,
           WatchSliceLtOk keep_before.toNat F_cur h.cur_vars.toNat alen ar wstk' l
             (watchOff wvec' l) (watchSize wvec' l)) →
+        (h'.dense_mode = 0#64 → ∀ l < 2 * h'.cur_vars.toNat,
+          Arena.arenaWatchLargePairsOk (arenaClauseRefs ar alen) ar h'.oom h'.cur_vars.toNat l
+            (Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l))) →
         (Eq (h'.At hp) ⋆ ArrSet h' collectFlushArrs vs' ⋆ R) m' →
         Q () m'
 

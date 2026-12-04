@@ -437,7 +437,21 @@ private theorem elsAr_shrink_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
           List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
         exact hi.elim (fun h => hout4 i (Or.inl (by omega))) (fun h => hout4 i (Or.inr (by omega))))
       hlt0 hnd0 (heq0.symm ▸ hhent4)
-    exact ⟨elsState_update_arena stC (by decide) (hlen0.trans har_len) ha0 hnd_all0 hrefs0, hrefs0⟩
+    have hsrch0 := arenaLargeSrchOk_disj_upd stC.inv.witness.arena hcr_ref stC.inv.witness.srch_ok
+      hrefs0
+      (fun i hi => by
+        rw [hsz_def] at hi; dsimp only [ar0, arBase]
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+          List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+        exact hi.elim (fun h => hout4 i (Or.inl (by omega))) (fun h => hout4 i (Or.inr (by omega))))
+      (fun _ => by
+        have h1 : ar0[cr.toNat + 1]? = some 2#32 := by
+          dsimp only [ar0, arBase]
+          rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+            List.getElem?_set_self (by simp; omega)]
+        rw [h1, hsz0]; refine ⟨by decide, by simp only [Option.getD_some]; exact h3n⟩)
+    exact ⟨elsState_update_arena stC (by decide) (hlen0.trans har_len) ha0 hnd_all0 hrefs0 hsrch0,
+      hrefs0⟩
   · intro hsh1
     have hsh1' : (arenaHdr vsC.arena cr.toNat &&& 0x00800000#32) ≠ 0#32 := hhdr_eq.symm ▸ hsh1
     obtain ⟨heqB, hltB, hndB⟩ := elsAr_lits_props hmap2 (by omega) hszB hlB
@@ -457,7 +471,18 @@ private theorem elsAr_shrink_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
         rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
         exact hi.elim (fun h => hout4 i (Or.inl (by omega))) (fun h => hout4 i (Or.inr (by omega))))
       hltB hndB (heqB.symm ▸ hhent4)
-    exact ⟨elsState_update_arena stC (by decide) (hlenB.trans har_len) haB hnd_allB hrefsB, hrefsB⟩
+    have hsrchB := arenaLargeSrchOk_disj_upd stC.inv.witness.arena hcr_ref stC.inv.witness.srch_ok
+      hrefsB
+      (fun i hi => by
+        rw [hsz_def] at hi; dsimp only [arBase]
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+        exact hi.elim (fun h => hout4 i (Or.inl (by omega))) (fun h => hout4 i (Or.inr (by omega))))
+      (fun _ => by
+        have h1 : arBase[cr.toNat + 1]? = some 2#32 := by
+          dsimp only [arBase]; rw [List.getElem?_set_self (by simp [har4]; omega)]
+        rw [h1, hszB]; refine ⟨by decide, by simp only [Option.getD_some]; exact h3n⟩)
+    exact ⟨elsState_update_arena stC (by decide) (hlenB.trans har_len) haB hnd_allB hrefsB hsrchB,
+      hrefsB⟩
 
 private theorem elsAr_same_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 : FullHdr} {vs0 vsC : ArrVals} {lm2 : List (BitVec 8)} {tmp2 ar4 : List (BitVec 32)}
@@ -490,7 +515,16 @@ private theorem elsAr_same_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   obtain ⟨ha4, hnd_all4, hrefs4⟩ := arenaClausesInv_replaceSameLen hal (har4.trans har_len.symm)
     stC.inv.witness.arena stC.inv.arena_nodup hcr_ref
     (fun i hi => by rw [hsz_def, ← hnsz_eq] at hi; exact hout4 i hi) hlt4 hnd4 (heq4.symm ▸ hhent4)
-  exact ⟨elsState_update_arena stC (by decide) har4 ha4 hnd_all4 hrefs4, hrefs4⟩
+  have hsrch4 := arenaLargeSrchOk_disj_upd stC.inv.witness.arena hcr_ref stC.inv.witness.srch_ok
+    hrefs4
+    (fun i hi => by
+      rw [hsz_def] at hi
+      exact hi.elim (fun h => hout4 i (Or.inl (by omega))) (fun h => hout4 i (Or.inr (by omega))))
+    (fun hng => by
+      rw [hout4 cr.toNat (Or.inl (by omega))] at hng
+      rw [hout4 (cr.toNat + 1) (Or.inl (by omega)), hout4 (cr.toNat + 2) (Or.inl (by omega))]
+      exact stC.inv.witness.srch_ok cr.toNat hcr_ref hng)
+  exact ⟨elsState_update_arena stC (by decide) har4 ha4 hnd_all4 hrefs4 hsrch4, hrefs4⟩
 
 private theorem elsAr_ret {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 hR : FullHdr} {vs0 vsR : ArrVals} {R : Mem 64 → Prop} {mR : Mem 64}
