@@ -1,21 +1,14 @@
 module
 
 public import LeanQbe.T.Main
-import LeanQbe.T.Amd64.Targ
-import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
-meta import Lean
-meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.LeanLCNF.LcnfC0Full
-meta import LeanQbe.T.MainHints
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle
 
 /-!
 # Exported Stack-Bound Prefix Table for `rtC0CoreMod`
 
-Materializes `rtC0CoreAllExt : List (SigEntry × Nat)` via `eval_prefix_ext!` across all `80`
-functions in `rtC0CoreMod.fns` on `x64Target` (`exits := ["lcnf_panic"]`, `nX := 64`),
-allowing parallel compilation slices `LcnfC0FullCertX64S1`..`S7` to resolve callee stack bounds.
+Aliases `rtC0CoreAllExt : List (SigEntry × Nat)` onto `LcnfC0FullCertX64Oracle.allExt` across
+all `80` functions in `rtC0CoreMod.fns` on `x64Target` (`exits := ["lcnf_panic"]`, `nX := 64`),
+preserving `Bootstrap0.Mod0` and downstream slices with zero `MainHints` or `Spill` imports.
 -/
 
 set_option autoImplicit false
@@ -24,10 +17,12 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T LeanQbe.T.LeanLCNF
+open LeanQbe.T
 
-eval_prefix_ext! rtC0CoreAllExt x64Target x64LegalTarget rtC0CoreFlatMod.fns
-  (exits := rtExitSyms) (nX := 64) (flat := true)
+/-- Pre-verified callee accumulator `(sig, stackBound)` covering all `80` functions of
+`rtC0CoreMod` on `x64Target`. -/
+@[expose] def rtC0CoreAllExt : List (SigEntry × Nat) :=
+  LcnfC0FullCertX64Oracle.allExt
 
 /-- Pre-verified callee accumulator `(sig, stackBound)` covering `rtC0CoreMod.fns.take k`. -/
 @[expose] def rtC0ExtBefore (k : Nat) : List (SigEntry × Nat) :=
