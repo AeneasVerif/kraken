@@ -37,6 +37,13 @@ theorem wnf_n3_preserved (x : BitVec 64) (h : x = 0#64) : x = 0#64 := by
   wnf (strict := true) at h
   exact h
 
+fc_budget 40 in
+theorem wnf_default_preserves_or_uint8 (x y : BitVec 32) (b : UInt8)
+    (h1 : (x ||| y).toNat = 0) (h2 : b.toBitVec.toNat = 0) :
+    (x ||| y).toNat = 0 ∧ b.toBitVec.toNat = 0 := by
+  wnf at h1 h2
+  exact ⟨h1, h2⟩
+
 fc_budget 150 in
 theorem wnf_omega_goal_only (x : BitVec 64) (h : x.toNat + 8 < 2 ^ 64) :
     (x + 8#64).toNat = x.toNat + 8 := by

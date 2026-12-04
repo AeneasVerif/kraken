@@ -70,12 +70,14 @@ namespace LeanQbe.T.FC.Wnf
 attribute [wnf]
   BitVec.toNat_add BitVec.toNat_sub BitVec.toNat_mul
   BitVec.toNat_udiv BitVec.toNat_umod BitVec.toNat_neg
-  BitVec.toNat_and BitVec.toNat_or BitVec.toNat_xor
-  BitVec.toNat_setWidth BitVec.truncate_eq_setWidth BitVec.toNat_cast
-  BitVec.toNat_ofNat BitVec.toNat_ofBool BitVec.setWidth_eq BitVec.ofNat_toNat
+  BitVec.toNat_and BitVec.toNat_setWidth BitVec.toNat_ofNat
+  BitVec.toNat_ofBool BitVec.setWidth_eq BitVec.ofNat_toNat
   BitVec.toInt_add BitVec.toInt_sub BitVec.toInt_mul
   BitVec.toInt_neg BitVec.toInt_setWidth BitVec.toInt_ofInt
-  UInt8.toNat_toBitVec UInt8.toNat_ofBitVec
+
+attribute [wnf_ext]
+  BitVec.toNat_or BitVec.toNat_xor BitVec.truncate_eq_setWidth
+  BitVec.toNat_cast UInt8.toNat_toBitVec UInt8.toNat_ofBitVec
 
 @[wnf] theorem toNat_shiftLeft_nat {w : Nat} (x : BitVec w) (n : Nat) :
     (x <<< n).toNat = (2 ^ n * x.toNat) % 2 ^ w := by
@@ -821,7 +823,8 @@ private def tightenWithEnv (env : IntervalEnv) (e : Expr) (iv : NatInterval) :
   return iv
 
 /-- Compute a sound certified `NatInterval` bottom-up from types, literals, and `env`. -/
-partial def natIntervalOf (env : IntervalEnv) (e : Expr) : MetaM NatInterval := do
+partial def natIntervalOf (env : IntervalEnv) (e : Expr) (extended : Bool := false) :
+    MetaM NatInterval := do
   let e := e.consumeMData
   let zeroLo : Expr := mkApp (mkConst ``Nat.zero_le) e
   if let some n := evalConstNat? e then
@@ -843,8 +846,7 @@ partial def natIntervalOf (env : IntervalEnv) (e : Expr) : MetaM NatInterval := 
     let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_bool_toNat_le) e.appArg!
     return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (1, pfHi) }
   if let some (a, b) := natAddArgs? e then
-    let ia ← natIntervalOf env a
-    let ib ← natIntervalOf env b
+    let ia ← natIntervalOf env a extended; let ib ← natIntervalOf env b extended
     let lo := ia.lo + ib.lo
     let pfLo := if lo == 0 then zeroLo else
       mkApp7 (mkConst ``LeanQbe.T.FC.Wnf.nat_add_ge_const)
@@ -858,8 +860,7 @@ partial def natIntervalOf (env : IntervalEnv) (e : Expr) : MetaM NatInterval := 
       | _, _ => none
     return tightenWithEnv env e { lo, pfLo, hi? }
   if let some (a, b) := natMulArgs? e then
-    let ia ← natIntervalOf env a
-    let ib ← natIntervalOf env b
+    let ia ← natIntervalOf env a extended; let ib ← natIntervalOf env b extended
     let lo := ia.lo * ib.lo
     let pfLo := if lo == 0 then zeroLo else
       mkApp7 (mkConst ``LeanQbe.T.FC.Wnf.nat_mul_ge_const)
@@ -873,8 +874,7 @@ partial def natIntervalOf (env : IntervalEnv) (e : Expr) : MetaM NatInterval := 
       | _, _ => none
     return tightenWithEnv env e { lo, pfLo, hi? }
   if let some (a, b) := natSubArgs? e then
-    let ia ← natIntervalOf env a
-    let ib ← natIntervalOf env b
+    let ia ← natIntervalOf env a extended; let ib ← natIntervalOf env b extended
     let (lo, pfLo) := match ib.hi? with
       | some (hb, pfb) =>
         let lo := ia.lo - hb
@@ -895,7 +895,7 @@ partial def natIntervalOf (env : IntervalEnv) (e : Expr) : MetaM NatInterval := 
   if let some (a, d) := natDivArgs? e then
     if let some dv := evalConstNat? d then
       if dv > 0 then
-        let ia ← natIntervalOf env a
+        let ia ← natIntervalOf env a extended
         let lo := ia.lo / dv
         let pfLo := if lo == 0 then zeroLo else
           mkApp6 (mkConst ``LeanQbe.T.FC.Wnf.nat_div_ge_const)
@@ -914,26 +914,33 @@ partial def natIntervalOf (env : IntervalEnv) (e : Expr) : MetaM NatInterval := 
           a m (mkNatLit hi) mkBoolTrueRefl mkBoolTrueRefl
         return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (hi, pfHi) }
   if let some (a, b) := natAndArgs? e then
-    let ia ← natIntervalOf env a; let ib ← natIntervalOf env b
-    let mkAnd (thm : Name) (x : Expr) (hx : Nat) (px : Expr) :=
-      (hx, mkApp5 (mkConst ``Nat.le_trans) e x (mkNatLit hx) (mkApp2 (mkConst thm) a b) px)
-    let hi? := match ia.hi?, ib.hi? with
-      | some (ha, pa), some (hb, pb) =>
-        some (if ha ≤ hb then mkAnd ``Nat.and_le_left a ha pa else mkAnd ``Nat.and_le_right b hb pb)
-      | some (ha, pa), none => some (mkAnd ``Nat.and_le_left a ha pa)
-      | none, some (hb, pb) => some (mkAnd ``Nat.and_le_right b hb pb)
-      | none, none => none
-    return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? }
-  if let some (thmName, a, b) :=
-      ((natOrArgs? e).map fun (a, b) => (``LeanQbe.T.FC.Wnf.nat_or_le_pow2_const, a, b)) <|>
-      ((natXorArgs? e).map fun (a, b) => (``LeanQbe.T.FC.Wnf.nat_xor_le_pow2_const, a, b)) then
-    let ia ← natIntervalOf env a; let ib ← natIntervalOf env b
-    let hi? := (ia.hi?.bind fun (ha, pfa) => ib.hi?.bind fun (hb, pfb) =>
-      let m := max ha hb; let k := if m == 0 then 0 else Nat.log2 m + 1
-      if k ≤ 256 then let hi := 2 ^ k - 1; some (hi, mkAppN (mkConst thmName) #[a, b,
-        mkNatLit ha, mkNatLit hb, mkNatLit k, mkNatLit hi, pfa, pfb,
-        mkBoolTrueRefl, mkBoolTrueRefl, mkBoolTrueRefl]) else none)
-    return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? }
+    if !extended then
+      if let some bv := evalConstNat? b then
+        let pfHi := mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_and_le_right_const)
+          a b (mkNatLit bv) mkBoolTrueRefl
+        return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (bv, pfHi) }
+    else
+      let ia ← natIntervalOf env a true; let ib ← natIntervalOf env b true
+      let mkAnd (thm : Name) (x : Expr) (hx : Nat) (px : Expr) :=
+        (hx, mkApp5 (mkConst ``Nat.le_trans) e x (mkNatLit hx) (mkApp2 (mkConst thm) a b) px)
+      let hi? := match ia.hi?, ib.hi? with
+        | some (ha, pa), some (hb, pb) => some <|
+          if ha ≤ hb then mkAnd ``Nat.and_le_left a ha pa else mkAnd ``Nat.and_le_right b hb pb
+        | some (ha, pa), none => some (mkAnd ``Nat.and_le_left a ha pa)
+        | none, some (hb, pb) => some (mkAnd ``Nat.and_le_right b hb pb)
+        | none, none => none
+      return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? }
+  if extended then
+    if let some (thmName, a, b) :=
+        ((natOrArgs? e).map fun (a, b) => (``LeanQbe.T.FC.Wnf.nat_or_le_pow2_const, a, b)) <|>
+        ((natXorArgs? e).map fun (a, b) => (``LeanQbe.T.FC.Wnf.nat_xor_le_pow2_const, a, b)) then
+      let ia ← natIntervalOf env a true; let ib ← natIntervalOf env b true
+      let hi? := (ia.hi?.bind fun (ha, pfa) => ib.hi?.bind fun (hb, pfb) =>
+        let m := max ha hb; let k := if m == 0 then 0 else Nat.log2 m + 1
+        if k ≤ 256 then let hi := 2 ^ k - 1; some (hi, mkAppN (mkConst thmName) #[a, b,
+          mkNatLit ha, mkNatLit hb, mkNatLit k, mkNatLit hi, pfa, pfb,
+          mkBoolTrueRefl, mkBoolTrueRefl, mkBoolTrueRefl]) else none)
+      return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? }
   return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := none }
 
 private partial def collectToNatAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
@@ -943,13 +950,14 @@ private partial def collectToNatAtoms (e : Expr) (acc : Array Expr := #[]) : Arr
   | .app f a => collectToNatAtoms a (collectToNatAtoms f acc)
   | _ => acc
 
-private def mkWrapHint (env : IntervalEnv) (t : Expr) : MetaM String := do
+private def mkWrapHint (env : IntervalEnv) (t : Expr) (extended : Bool := false) :
+    MetaM String := do
   let atoms := collectToNatAtoms t
   if atoms.isEmpty then
     return "add a linear bound hypothesis in context to eliminate this wrap"
   let mut parts : Array String := #[]
   for a in atoms[:3] do
-    let iv ← natIntervalOf env a
+    let iv ← natIntervalOf env a extended
     let aStr := (← ppExpr a).pretty
     match iv.hi? with
     | some (hi, _) => parts := parts.push s!"`{aStr}` is currently bounded to [{iv.lo}, {hi}]"
@@ -960,7 +968,8 @@ private def mkWrapHint (env : IntervalEnv) (t : Expr) : MetaM String := do
     "\n                 ".intercalate parts.toList
 
 /-- Try to prove `b ≤ a` via Tier 1 (direct edge in `env` or interval `hi(b) ≤ lo(a)`). -/
-private def proveLeTier1? (env : IntervalEnv) (b a : Expr) : MetaM (Option Expr) := do
+private def proveLeTier1? (env : IntervalEnv) (b a : Expr) (extended : Bool := false) :
+    MetaM (Option Expr) := do
   if b == a then
     return some (mkApp (mkConst ``Nat.le_refl) a)
   for edge in env.edges do
@@ -969,8 +978,7 @@ private def proveLeTier1? (env : IntervalEnv) (b a : Expr) : MetaM (Option Expr)
         return some edge.pf
       else
         return some (mkApp3 (mkConst ``Nat.le_of_lt) b a edge.pf)
-  let ib ← natIntervalOf env b
-  let ia ← natIntervalOf env a
+  let ib ← natIntervalOf env b extended; let ia ← natIntervalOf env a extended
   if let some (hb, pfb) := ib.hi? then
     if hb ≤ ia.lo then
       return some (mkApp7 (mkConst ``LeanQbe.T.FC.Wnf.nat_le_of_hi_le_lo)
@@ -983,6 +991,21 @@ structure IntInterval where
   pfLo : Expr
   pfHi : Expr
 
+private def mkIntIntervalFromBounds (e pfLo0 pfHi0 : Expr) (lo hi : Int) : MetaM IntInterval := do
+  let lo0 := (← inferType pfLo0).appFn!.appArg!
+  let hi0 := (← inferType pfHi0).appArg!
+  let pfLo := mkApp5 (mkConst ``Int.le_trans) (toExpr lo) lo0 e
+    (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) (toExpr lo) lo0 mkBoolTrueRefl) pfLo0
+  let pfHi := mkApp5 (mkConst ``Int.le_trans) e hi0 (toExpr hi) pfHi0
+    (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) hi0 (toExpr hi) mkBoolTrueRefl)
+  return { lo, hi, pfLo, pfHi }
+
+private def mkIntIntervalFromPair (e h : Expr) (lo hi : Int) : MetaM IntInterval := do
+  let ty ← inferType h
+  let pLo := ty.getArg! 0; let pHi := ty.getArg! 1
+  mkIntIntervalFromBounds e (mkApp3 (mkConst ``And.left) pLo pHi h)
+    (mkApp3 (mkConst ``And.right) pLo pHi h) lo hi
+
 /-- Compute a sound certified `IntInterval` for a signed `Int` expression `e`. -/
 partial def intIntervalOf? (e : Expr) : MetaM (Option IntInterval) := do
   let e := e.consumeMData
@@ -994,78 +1017,33 @@ partial def intIntervalOf? (e : Expr) : MetaM (Option IntInterval) := do
   if e.isAppOfArity ``BitVec.toInt 2 then
     if let some w := evalConstNat? (e.getArg! 0) then
       if w > 0 && w ≤ 256 then
-        let lo : Int := -(2 ^ (w - 1))
-        let hi : Int := (2 ^ (w - 1)) - 1
         let hw := mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_ble)
           (mkNatLit 0) (e.getArg! 0) mkBoolTrueRefl
         let pfLo0 := mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_bv_toInt_lo)
           (e.getArg! 0) (e.getArg! 1) hw
         let pfHi0 := mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_bv_toInt_hi)
           (e.getArg! 0) (e.getArg! 1) hw
-        let lo0 := (← inferType pfLo0).appFn!.appArg!
-        let hi0 := (← inferType pfHi0).appArg!
-        let pfLo := mkApp5 (mkConst ``Int.le_trans) (toExpr lo) lo0 e
-          (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) (toExpr lo) lo0 mkBoolTrueRefl)
-          pfLo0
-        let pfHi := mkApp5 (mkConst ``Int.le_trans) e hi0 (toExpr hi) pfHi0
-          (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) hi0 (toExpr hi) mkBoolTrueRefl)
-        return some { lo, hi, pfLo, pfHi }
+        return some (← mkIntIntervalFromBounds e pfLo0 pfHi0 (-(2 ^ (w - 1))) ((2 ^ (w - 1)) - 1))
   if let some (a, b) := intBinArgs? ``HAdd.hAdd e then
     let some ia ← intIntervalOf? a | return none
     let some ib ← intIntervalOf? b | return none
     let h := mkAppN (mkConst ``LeanQbe.T.FC.Wnf.int_add_bounds)
       #[a, b, toExpr ia.lo, toExpr ia.hi, toExpr ib.lo, toExpr ib.hi,
         ia.pfLo, ia.pfHi, ib.pfLo, ib.pfHi]
-    let pLo := (← inferType h).getArg! 0
-    let pHi := (← inferType h).getArg! 1
-    let pfLo0 := mkApp3 (mkConst ``And.left) pLo pHi h
-    let pfHi0 := mkApp3 (mkConst ``And.right) pLo pHi h
-    let lo := ia.lo + ib.lo
-    let hi := ia.hi + ib.hi
-    let lo0 := (← inferType pfLo0).appFn!.appArg!
-    let hi0 := (← inferType pfHi0).appArg!
-    let pfLo := mkApp5 (mkConst ``Int.le_trans) (toExpr lo) lo0 e
-      (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) (toExpr lo) lo0 mkBoolTrueRefl) pfLo0
-    let pfHi := mkApp5 (mkConst ``Int.le_trans) e hi0 (toExpr hi) pfHi0
-      (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) hi0 (toExpr hi) mkBoolTrueRefl)
-    return some { lo, hi, pfLo, pfHi }
+    return some (← mkIntIntervalFromPair e h (ia.lo + ib.lo) (ia.hi + ib.hi))
   if let some (a, b) := intBinArgs? ``HSub.hSub e then
     let some ia ← intIntervalOf? a | return none
     let some ib ← intIntervalOf? b | return none
     let h := mkAppN (mkConst ``LeanQbe.T.FC.Wnf.int_sub_bounds)
       #[a, b, toExpr ia.lo, toExpr ia.hi, toExpr ib.lo, toExpr ib.hi,
         ia.pfLo, ia.pfHi, ib.pfLo, ib.pfHi]
-    let pLo := (← inferType h).getArg! 0
-    let pHi := (← inferType h).getArg! 1
-    let pfLo0 := mkApp3 (mkConst ``And.left) pLo pHi h
-    let pfHi0 := mkApp3 (mkConst ``And.right) pLo pHi h
-    let lo := ia.lo - ib.hi
-    let hi := ia.hi - ib.lo
-    let lo0 := (← inferType pfLo0).appFn!.appArg!
-    let hi0 := (← inferType pfHi0).appArg!
-    let pfLo := mkApp5 (mkConst ``Int.le_trans) (toExpr lo) lo0 e
-      (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) (toExpr lo) lo0 mkBoolTrueRefl) pfLo0
-    let pfHi := mkApp5 (mkConst ``Int.le_trans) e hi0 (toExpr hi) pfHi0
-      (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) hi0 (toExpr hi) mkBoolTrueRefl)
-    return some { lo, hi, pfLo, pfHi }
+    return some (← mkIntIntervalFromPair e h (ia.lo - ib.hi) (ia.hi - ib.lo))
   if e.isAppOfArity ``Neg.neg 3 && (e.getArg! 0).isConstOf ``Int then
     let a := e.getArg! 2
     let some ia ← intIntervalOf? a | return none
     let h := mkAppN (mkConst ``LeanQbe.T.FC.Wnf.int_neg_bounds)
       #[a, toExpr ia.lo, toExpr ia.hi, ia.pfLo, ia.pfHi]
-    let pLo := (← inferType h).getArg! 0
-    let pHi := (← inferType h).getArg! 1
-    let pfLo0 := mkApp3 (mkConst ``And.left) pLo pHi h
-    let pfHi0 := mkApp3 (mkConst ``And.right) pLo pHi h
-    let lo := -ia.hi
-    let hi := -ia.lo
-    let lo0 := (← inferType pfLo0).appFn!.appArg!
-    let hi0 := (← inferType pfHi0).appArg!
-    let pfLo := mkApp5 (mkConst ``Int.le_trans) (toExpr lo) lo0 e
-      (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) (toExpr lo) lo0 mkBoolTrueRefl) pfLo0
-    let pfHi := mkApp5 (mkConst ``Int.le_trans) e hi0 (toExpr hi) pfHi0
-      (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) hi0 (toExpr hi) mkBoolTrueRefl)
-    return some { lo, hi, pfLo, pfHi }
+    return some (← mkIntIntervalFromPair e h (-ia.hi) (-ia.lo))
   if let some (a, b) := intBinArgs? ``HMul.hMul e then
     let some ia ← intIntervalOf? a | return none
     let some ib ← intIntervalOf? b | return none
@@ -1217,12 +1195,12 @@ def wnfGrindConfig (base : Lean.Grind.Config := {}) : Lean.Grind.Config :=
 2. Tier 2: bounded `SymM` `grind` on the ambient/local `Grind.Goal`.
 3. Diagnostics: records undischarged wrap obligations against `curRedexRef`. -/
 def mkWnfDischarger (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
-    (curRedexRef : IO.Ref Expr) (retainedRef : IO.Ref (Array RetainedWrap)) :
-    Sym.Simp.Discharger := fun prop => do
+    (curRedexRef : IO.Ref Expr) (retainedRef : IO.Ref (Array RetainedWrap))
+    (extended : Bool := false) : Sym.Simp.Discharger := fun prop => do
   let prop ← Sym.instantiateMVarsS prop
   if let some (t, m) := natLtArgs? prop then
     if let some mv := evalConstNat? m then
-      let iv ← natIntervalOf env t
+      let iv ← natIntervalOf env t extended
       if let some (hi, pfHi) := iv.hi? then
         if hi < mv then
           let pf := mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_le_of_ble)
@@ -1232,13 +1210,13 @@ def mkWnfDischarger (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr)
         return .solved pf (contextDependent := true)
       let redex ← curRedexRef.get
       let interval? := iv.hi?.map fun (hi, _) => (iv.lo, hi)
-      let hint ← mkWrapHint env t
+      let hint ← mkWrapHint env t extended
       retainedRef.modify fun arr =>
         if arr.any (·.expr == redex) then arr
         else arr.push { expr := redex, missing := prop, interval?, limit? := some (mv - 1), hint }
       return .failed (contextDependent := true)
   if let some (b, a) := natLeArgs? prop then
-    if let some pf ← proveLeTier1? env b a then
+    if let some pf ← proveLeTier1? env b a extended then
       return .solved pf (contextDependent := true)
     if let some pf ← tier2 prop then
       return .solved pf (contextDependent := true)
@@ -1290,15 +1268,21 @@ def mkWnfMethods (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
     (retainedRef : IO.Ref (Array RetainedWrap)) (atomEqs : Bool := false) :
     MetaM Sym.Simp.Methods := do
   let wnfThms ← wnfExt.getTheorems
+  let coreThms ←
+    if atomEqs then
+      let extraThms ← wnfNormExt.getTheorems
+      pure (wnfThms.rewrite <|> extraThms.rewrite)
+    else
+      pure wnfThms.rewrite
   let wrapThms ← wnfWrapExt.getTheorems
   let curRedexRef ← IO.mkRef (mkConst ``True)
-  let disch := mkWnfDischarger env tier2 curRedexRef retainedRef
+  let disch := mkWnfDischarger env tier2 curRedexRef retainedRef atomEqs
   let wrapProc : Sym.Simp.Simproc := fun e => do
     curRedexRef.set e
     wrapThms.rewrite disch e
   let pre := Sym.Simp.simpControl >> Sym.Simp.simpArrowTelescope
   let post :=
-    wnfEvalGround <|> wnfBvEq atomEqs <|> wnfThms.rewrite <|> wnfCanonScaleAndMask <|> wrapProc
+    wnfEvalGround <|> wnfBvEq atomEqs <|> coreThms <|> wnfCanonScaleAndMask <|> wrapProc
   return { pre, post }
 
 private def filterActiveWraps (e' : Expr) (wraps : Array RetainedWrap) : Array RetainedWrap :=

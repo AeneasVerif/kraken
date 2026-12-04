@@ -44,6 +44,12 @@ initialize wnfWrapExt : Sym.Simp.SymSimpExtension ←
   Sym.Simp.registerSymSimpAttr `wnf_wrap
     "Declarative Sym.Simp theorem set for conditional `wnf` wrap/range elimination rules"
 
+/-- Declarative `Sym.Simp` theorem set for extended `wnf_norm`/`wnf_omega` rewrites
+(`@[wnf_ext]`). -/
+initialize wnfNormExt : Sym.Simp.SymSimpExtension ←
+  Sym.Simp.registerSymSimpAttr `wnf_ext
+    "Declarative Sym.Simp theorem set for extended word normal form (`wnf_norm`) rewrites"
+
 end FC.Wnf
 
 namespace FC.SymSimp
