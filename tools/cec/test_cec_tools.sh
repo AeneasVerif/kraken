@@ -203,6 +203,56 @@ timeout 30 python3 -B "$ROOT/tools/cec/aig2cec2.py" \
   --miter "$TMP/aiger/add16_miter.aig" \
   -o "$TMP/cases/aig_miter_16.cec2"
 
+echo "== [2b] aig2cec2 AIGER 1.9 B/J/F section skip (binary + ASCII) =="
+timeout 30 python3 -B - "$ROOT" "$TMP/aiger" <<'PY'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1]); out = pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(root / "tools" / "cec"))
+import aig2cec2 as a2c
+# y = x0 & x1 : M=3 I=2 L=0 O=1 A=1, AND lhs=6 rhs0=4 rhs1=2 -> deltas 2,2
+and5 = b"aig 3 2 0 1 1\n6\n" + bytes([2, 2])
+# B=1, C=0, J=2 (sizes 2,1 -> 3 literal lines), F=1: 7 property lines in total.
+and19 = b"aig 3 2 0 1 1 1 0 2 1\n6\n" + b"6\n" + b"2\n1\n" + b"2\n4\n6\n" + b"3\n" + bytes([2, 2])
+aag19 = b"aag 3 2 0 1 1 1 0 2 1\n2\n4\n6\n6\n2\n1\n2\n4\n6\n3\n6 4 2\n"
+# Edge case: J=1 with size 0 (0 justice literal lines) and F=1.
+and19_j0 = b"aig 3 2 0 1 1 0 0 1 1\n6\n" + b"0\n" + b"3\n" + bytes([2, 2])
+aag19_j0 = b"aag 3 2 0 1 1 0 0 1 1\n2\n4\n6\n0\n3\n6 4 2\n"
+for name, bs in [
+    ("and5.aig", and5),
+    ("and19.aig", and19),
+    ("and19.aag", aag19),
+    ("and19_j0.aig", and19_j0),
+    ("and19_j0.aag", aag19_j0),
+]:
+    (out / name).write_bytes(bs)
+ref = a2c.read_aiger(out / "and5.aig")
+for name in ("and19.aig", "and19.aag", "and19_j0.aig", "and19_j0.aag"):
+    got = a2c.read_aiger(out / name)
+    assert got == ref, f"{name}: 1.9 section skip mismatch: {got} != {ref}"
+assert (
+    a2c.build_cec2_from_pair(out / "and19.aag", out / "and5.aig")
+    == a2c.build_cec2_from_pair(out / "and19.aig", out / "and5.aig")
+)
+# C>0 and >9 fields must be rejected cleanly.
+for name, bs, msg_sub in [
+    ("c1.aig", b"aig 3 2 0 1 1 0 1\n6\n6\n" + bytes([2, 2]), "constraints"),
+    ("c1.aag", b"aag 3 2 0 1 1 0 1\n2\n4\n6\n6\n6 4 2\n", "constraints"),
+    ("f10.aig", b"aig 3 2 0 1 1 0 0 0 0 0\n6\n" + bytes([2, 2]), "max 9"),
+    ("f10.aag", b"aag 3 2 0 1 1 0 0 0 0 0\n2\n4\n6\n6 4 2\n", "max 9"),
+]:
+    (out / name).write_bytes(bs)
+    try:
+        a2c.read_aiger(out / name)
+    except ValueError as exc:
+        assert msg_sub in str(exc), f"{name}: unexpected ValueError message: {exc}"
+        continue
+    raise AssertionError(f"{name}: expected ValueError")
+print("PASS: aig2cec2 AIGER 1.9 section skip")
+PY
+timeout 30 python3 -B "$ROOT/tools/cec/aig2cec2.py" \
+  --aig0 "$TMP/aiger/and19.aig" --aig1 "$TMP/aiger/and5.aig" \
+  -o "$TMP/cases/aig19_pair.cec2"
+
 run_verify() {
   local name="$1"
   local expect_rc="$2"
@@ -228,6 +278,7 @@ done
 run_verify "aag_pair_16" 20
 run_verify "aig_pair_16" 20
 run_verify "aig_miter_16" 20
+run_verify "aig19_pair" 20
 
 echo "== [4/5] Verify mutated nonequivalent circuits & >1 GiB arena (expect rc=10) =="
 run_verify "add_bug_carry_64" 10

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert combinational binary/ASCII AIGER (.aig/.aag) miters or pairs to CEC2.
+"""Convert combinational binary/ASCII AIGER 1.0/1.9 (B/J/F skipped, C rejected) to CEC2.
 
 Supports:
   1. Two combinational AIGER circuits compared pointwise:
@@ -35,6 +35,26 @@ def _read_uleb128(data: bytes, pos: int) -> tuple[int, int]:
         shift += 7
 
 
+def _hdr19_counts(hdr: list[str], path: pathlib.Path) -> tuple[int, int, int, int]:
+    """Return AIGER 1.9 (B, C, J, F); omitted trailing fields default to 0."""
+    if len(hdr) > 10:
+        raise ValueError(f"{path}: AIGER header has {len(hdr) - 1} fields (max 9)")
+    nb, nc, nj, nf = (int(x) for x in (hdr[6:10] + ["0"] * 4)[:4])
+    if nb < 0 or nc < 0 or nj < 0 or nf < 0:
+        raise ValueError(
+            f"{path}: negative AIGER 1.9 property count (B={nb}, C={nc}, J={nj}, F={nf})"
+        )
+    if nc != 0:
+        # Policy (matches verified cec_check_aiger19_pair): constraints are not modelled.
+        raise ValueError(f"{path}: AIGER invariant constraints (C={nc}) are not supported")
+    return nb, nc, nj, nf
+
+
+def _prop_lines(sizes: list[int], nb: int, nc: int, nf: int) -> int:
+    """Lines occupied by B, C, J (sizes + literals) and F sections."""
+    return nb + nc + len(sizes) + sum(sizes) + nf
+
+
 def read_aiger(path: pathlib.Path) -> tuple[int, list[int], dict[int, tuple[int, int]], list[int]]:
     """Parse combinational ASCII (.aag) or binary (.aig) AIGER file.
 
@@ -57,32 +77,59 @@ def read_aiger(path: pathlib.Path) -> tuple[int, list[int], dict[int, tuple[int,
         raise ValueError(f"{path}: expected combinational AIGER (L=0), got L={n_lat}")
     if n_out <= 0:
         raise ValueError(f"{path}: expected at least 1 output, got O={n_out}")
+    nb, nc, nj, nf = _hdr19_counts(hdr, path)
 
     if kind == "aag":
         lines = data[nl + 1 :].decode("ascii").splitlines()
-        need = n_in + n_out + n_and
-        if len(lines) < need:
-            raise ValueError(f"{path}: truncated .aag body ({len(lines)} < {need} lines)")
+        base = n_in + n_out + nb + nc
+        if len(lines) < base + nj:
+            raise ValueError(f"{path}: truncated .aag property sections")
+        sizes: list[int] = []
+        for j in range(nj):
+            toks = lines[base + j].split()
+            if not toks:
+                raise ValueError(f"{path}: empty .aag justice size line at {base + j}")
+            sz = int(toks[0])
+            if sz < 0:
+                raise ValueError(f"{path}: negative .aag justice size {sz}")
+            sizes.append(sz)
+        gate0 = n_in + n_out + _prop_lines(sizes, nb, nc, nf)
+        if len(lines) < gate0 + n_and:
+            raise ValueError(f"{path}: truncated .aag body ({len(lines)} < {gate0 + n_and} lines)")
         pis = [int(lines[i].split()[0]) // 2 for i in range(n_in)]
         outs = [int(lines[n_in + i].split()[0]) for i in range(n_out)]
         raw_gates: dict[int, tuple[int, int]] = {}
         for i in range(n_and):
-            toks = lines[n_in + n_out + i].split()
+            toks = lines[gate0 + i].split()
             lhs, r0, r1 = int(toks[0]), int(toks[1]), int(toks[2])
             raw_gates[lhs // 2] = (r0, r1)
         return n_in, pis, raw_gates, outs
 
     pos = nl + 1
+
+    def _next_line(p: int) -> tuple[str, int]:
+        try:
+            e = data.index(b"\n", p)
+        except ValueError as exc:
+            raise ValueError(f"{path}: truncated .aig literal/property section") from exc
+        return data[p:e].decode("ascii"), e + 1
+
     outs = []
     for _ in range(n_out):
-        end = data.index(b"\n", pos)
-        outs.append(int(data[pos:end].decode("ascii").strip()))
-        pos = end + 1
-    # Skip optional AIGER 1.9 B/C/J/F sections if present in header.
-    extra_lines = sum(int(x) for x in hdr[6:10]) if len(hdr) > 6 else 0
-    for _ in range(extra_lines):
-        end = data.index(b"\n", pos)
-        pos = end + 1
+        s, pos = _next_line(pos)
+        outs.append(int(s.strip()))
+    # Skip AIGER 1.9 B, C sections, read J sizes, skip J literals and F section.
+    for _ in range(nb + nc):
+        _, pos = _next_line(pos)
+    sizes = []
+    for _ in range(nj):
+        s, pos = _next_line(pos)
+        sz = int(s.strip())
+        if sz < 0:
+            raise ValueError(f"{path}: negative .aig justice size {sz}")
+        sizes.append(sz)
+    for _ in range(sum(sizes) + nf):
+        _, pos = _next_line(pos)
 
     raw_gates = {}
     for k in range(n_and):
