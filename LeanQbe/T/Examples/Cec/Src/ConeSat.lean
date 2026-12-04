@@ -349,20 +349,6 @@ bool cec_check_output_sat(CecCtx *cx, u32 n_cone) {
 }
 "
 
-theorem cec_map_local_wf : Func.Wf cec_map_local_body := by cec_wf_reify
-theorem cec_clear_local_wf : Func.Wf cec_clear_local_body := by cec_wf_reify
-theorem cec_assign_cone_vars_wf : Func.Wf cec_assign_cone_vars_body := by cec_wf_reify
-theorem cec_init_kitten_wf : Func.Wf cec_init_kitten_body := by cec_wf_reify
-theorem cec_fill_gate_lits_wf : Func.Wf cec_fill_gate_lits_body := by cec_wf_reify
-theorem cec_cone_refute_kitten_wf : Func.Wf cec_cone_refute_kitten_body := by cec_wf_reify
-theorem cec_cone_dimacs_bytes_wf : Func.Wf cec_cone_dimacs_bytes_body := by cec_wf_reify
-theorem cec_write_cone_dimacs_wf : Func.Wf cec_write_cone_dimacs_body := by cec_wf_reify
-theorem cec_cone_refute_kissat_wf : Func.Wf cec_cone_refute_kissat_body := by cec_wf_reify
-theorem cec_cone_refute_wf : Func.Wf cec_cone_refute_body := by cec_wf_reify
-theorem cec_check_equiv_sat_wf : Func.Wf cec_check_equiv_sat_body := by cec_wf_reify
-theorem cec_fold_miter_xor_wf : Func.Wf cec_fold_miter_xor_body := by cec_wf_reify
-theorem cec_check_output_sat_wf : Func.Wf cec_check_output_sat_body := by cec_wf_reify
-
 end
 
 end LeanQbe.T.Examples.Cec.Src.ConeSat

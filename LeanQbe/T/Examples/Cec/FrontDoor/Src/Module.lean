@@ -81,30 +81,11 @@ public section
 
 theorem cecFrontDoorReducerFns_wf : ∀ f ∈ cecFrontDoorReducerFns, Fn.Wf f := by
   intro f hf
-  simp only [cecFrontDoorReducerFns, fd_hdr_fns, fd_aig_fns, fd_step_fns,
-    List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with ((rfl | rfl | rfl | rfl | rfl | rfl) |
-    (rfl | rfl | rfl | rfl | rfl | rfl)) |
-    (rfl | rfl | rfl | rfl | rfl | rfl | rfl)
-  · exact fd_rd32_wf
-  · exact fd_wr32_wf
-  · exact fd_rd32_at_wf
-  · exact fd_pch_wf
-  · exact fd_pnum_wf
-  · exact fd_pvarint_wf
-  · exact fd_parse_aig_hdr_wf
-  · exact fd_remap_gold_lit_wf
-  · exact fd_remap_impl_lit_wf
-  · exact fd_parse_latches_wf
-  · exact fd_parse_outs_wf
-  · exact fd_emit_ands_wf
-  · exact fd_scan_rmap_wf
-  · exact fd_setup_layout_wf
-  · exact fd_fill_tables_wf
-  · exact fd_emit_po_pairs_wf
-  · exact fd_emit_latch_pairs_wf
-  · exact fd_init_ctx_wf
-  · exact cec_build_aiger_step_miter_wf
+  simp only [cecFrontDoorReducerFns, List.mem_append] at hf
+  rcases hf with (h | h) | h
+  · exact Header.fns_wf f h
+  · exact ParseAiger.fns_wf f h
+  · exact StepMiter.fns_wf f h
 
 theorem cecFrontDoorPairFns_wf : ∀ f ∈ cecFrontDoorPairFns, Fn.Wf f := by
   intro f hf

@@ -578,7 +578,8 @@ u64 lcnf_ffi_nat_s_to_ba(u64 rt, u64 a) {
 section ElabFfiC0
 open Lean Elab Command in
 local elab "lcnf_c0_ffi!" : command =>
-  elabC0Module (some `lcnfFfi) lcnfC0FfiSrc (exits := []) (forceExpose := true)
+  elabC0Module (some `lcnfFfi) lcnfC0FfiSrc (exits := [])
+    (forceExpose := true) (emitWf := true)
 
 lcnf_c0_ffi!
 end ElabFfiC0
@@ -591,22 +592,6 @@ only `lcnf_alloc` and `r2_mem_copy_bytes` from `rtC0CoreMod`). -/
       [ { name := "lcnf_alloc", as := [i64, i64], rs := [i64] }
       , { name := "r2_mem_copy_bytes", as := [i64, i64, i64], rs := [] } ]
     exits := [] }
-
-theorem lcnf_ffi_get_end_wf : Func.Wf lcnf_ffi_get_end_body := by t_wf_reify
-theorem lcnf_ffi_carve_scratch_wf : Func.Wf lcnf_ffi_carve_scratch_body := by t_wf_reify
-theorem lcnf_ffi_restore_scratch_wf : Func.Wf lcnf_ffi_restore_scratch_body := by t_wf_reify
-theorem lcnf_ffi_ba_ptr_wf : Func.Wf lcnf_ffi_ba_ptr_body := by t_wf_reify
-theorem lcnf_ffi_ba_len_wf : Func.Wf lcnf_ffi_ba_len_body := by t_wf_reify
-theorem lcnf_ffi_mk_ok_wf : Func.Wf lcnf_ffi_mk_ok_body := by t_wf_reify
-theorem lcnf_ffi_ba_of_bytes_wf : Func.Wf lcnf_ffi_ba_of_bytes_body := by t_wf_reify
-theorem lcnf_ffi_ba_wrap_ok_wf : Func.Wf lcnf_ffi_ba_wrap_ok_body := by t_wf_reify
-theorem lcnf_ffi_sentinel_byte_idx_wf : Func.Wf lcnf_ffi_sentinel_byte_idx_body := by t_wf_reify
-theorem lcnf_ffi_nat_bytes_len_wf : Func.Wf lcnf_ffi_nat_bytes_len_body := by t_wf_reify
-theorem lcnf_ffi_nat_bytes_ptr_wf : Func.Wf lcnf_ffi_nat_bytes_ptr_body := by t_wf_reify
-theorem lcnf_ffi_nat_of_bytes_wf : Func.Wf lcnf_ffi_nat_of_bytes_body := by t_wf_reify
-theorem lcnf_ffi_nat_wrap_ok_wf : Func.Wf lcnf_ffi_nat_wrap_ok_body := by t_wf_reify
-theorem lcnf_ffi_ba_to_nat_s_wf : Func.Wf lcnf_ffi_ba_to_nat_s_body := by t_wf_reify
-theorem lcnf_ffi_nat_s_to_ba_wf : Func.Wf lcnf_ffi_nat_s_to_ba_body := by t_wf_reify
 
 theorem ffiMod_fns_wf : ∀ fn ∈ ffiMod.fns, Fn.Wf fn := by
   intro fn hfn

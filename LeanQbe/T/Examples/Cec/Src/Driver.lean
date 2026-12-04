@@ -372,19 +372,6 @@ u64 cec_check_bytes(u64 prob_ptr, u64 prob_len,
 }
 "
 
-theorem cec_compute_layout_wf : Func.Wf cec_compute_layout_body := by cec_wf_reify
-theorem cec_init_tables_wf : Func.Wf cec_init_tables_body := by cec_wf_reify
-theorem cec_parse_gates_wf : Func.Wf cec_parse_gates_body := by cec_wf_reify
-theorem cec_parse_outs_wf : Func.Wf cec_parse_outs_body := by cec_wf_reify
-theorem cec_parse_problem_wf : Func.Wf cec_parse_problem_body := by cec_wf_reify
-theorem cec_eval_orig_cex_wf : Func.Wf cec_eval_orig_cex_body := by cec_wf_reify
-theorem cec_check_cex_pi_wf : Func.Wf cec_check_cex_pi_body := by cec_wf_reify
-theorem cec_exec_hint_op_wf : Func.Wf cec_exec_hint_op_body := by cec_wf_reify
-theorem cec_check_empty_hints_wf : Func.Wf cec_check_empty_hints_body := by cec_wf_reify
-theorem cec_init_ctx_wf : Func.Wf cec_init_ctx_body := by cec_wf_reify
-theorem cec_run_ctx_wf : Func.Wf cec_run_ctx_body := by cec_wf_reify
-theorem cec_check_bytes_wf : Func.Wf cec_check_bytes_body := by cec_wf_reify
-
 end
 
 end LeanQbe.T.Examples.Cec.Src.Driver

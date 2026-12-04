@@ -245,13 +245,6 @@ fd_bool_u64_u32 fd_pvarint(const u8 *b, u64 n, u64 pos) {
 }
 "
 
-theorem fd_rd32_wf : Func.Wf fd_rd32_body := by fd_wf_reify
-theorem fd_wr32_wf : Func.Wf fd_wr32_body := by fd_wf_reify
-theorem fd_rd32_at_wf : Func.Wf fd_rd32_at_body := by fd_wf_reify
-theorem fd_pch_wf : Func.Wf fd_pch_body := by fd_wf_reify
-theorem fd_pnum_wf : Func.Wf fd_pnum_body := by fd_wf_reify
-theorem fd_pvarint_wf : Func.Wf fd_pvarint_body := by fd_wf_reify
-
 end
 
 end Header

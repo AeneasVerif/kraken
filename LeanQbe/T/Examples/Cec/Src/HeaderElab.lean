@@ -23,7 +23,7 @@ theorem cec_wf_of_reify {as rs : List Ty} {f : Func as rs}
 meta section
 open Lean Elab Command
 def elabCecC0 (pfx : Name) (src : String) : CommandElabM Unit :=
-  elabProjectC0 pfx src false
+  elabProjectC0 pfx src true
 scoped elab "cec_c0! " pfx:ident src:str : command => elabCecC0 pfx.getId src.getString
 scoped elab "cec_kernel_rfl" : tactic => elabKernelRfl "cec_kernel_rfl"
 end

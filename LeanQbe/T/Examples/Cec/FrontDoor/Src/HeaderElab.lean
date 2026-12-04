@@ -22,9 +22,11 @@ theorem fd_wf_of_reify {as rs : List Ty} {f : Func as rs}
 
 meta section
 open Lean Elab Command
-def elabFdC0 (pfx : Name) (src : String) : CommandElabM Unit :=
-  elabProjectC0 pfx src false
-scoped elab "fd_c0! " pfx:ident src:str : command => elabFdC0 pfx.getId src.getString
+def elabFdC0 (pfx : Name) (src : String) (emitPostlude : Bool := true) : CommandElabM Unit :=
+  elabProjectC0 pfx src emitPostlude
+scoped elab "fd_c0! " pfx:ident src:str : command => elabFdC0 pfx.getId src.getString true
+scoped elab "fd_c0! " "(" &"postlude" " := " &"false" ")" pfx:ident src:str : command =>
+  elabFdC0 pfx.getId src.getString false
 scoped elab "fd_kernel_rfl" : tactic => elabKernelRfl "fd_kernel_rfl"
 end
 

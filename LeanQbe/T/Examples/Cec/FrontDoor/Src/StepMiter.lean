@@ -256,7 +256,7 @@ u64 cec_build_aiger_step_miter(u64 desc_ptr) {
 }
 "
 
-fd_c0! fd_pair "
+fd_c0! (postlude := false) fd_pair "
 #include \"cec_frontdoor_internal.h\"
 
 extern u64 cec_build_aiger_step_miter(u64 desc_ptr);
@@ -277,13 +277,6 @@ u64 cec_check_aiger_pair(u64 desc_ptr, u64 hints_ptr, u64 hints_len) {
 }
 "
 
-theorem fd_scan_rmap_wf : Func.Wf fd_scan_rmap_body := by fd_wf_reify
-theorem fd_setup_layout_wf : Func.Wf fd_setup_layout_body := by fd_wf_reify
-theorem fd_fill_tables_wf : Func.Wf fd_fill_tables_body := by fd_wf_reify
-theorem fd_emit_po_pairs_wf : Func.Wf fd_emit_po_pairs_body := by fd_wf_reify
-theorem fd_emit_latch_pairs_wf : Func.Wf fd_emit_latch_pairs_body := by fd_wf_reify
-theorem fd_init_ctx_wf : Func.Wf fd_init_ctx_body := by fd_wf_reify
-theorem cec_build_aiger_step_miter_wf : Func.Wf cec_build_aiger_step_miter_body := by fd_wf_reify
 theorem cec_check_aiger_pair_wf : Func.Wf cec_check_aiger_pair_body := by fd_wf_reify
 
 end

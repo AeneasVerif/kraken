@@ -461,40 +461,8 @@ end
 
 public section
 
-theorem cec_art_read_pairs_wf : Func.Wf cec_art_read_pairs_body := by cec_wf_reify
-theorem cec_art_map_cut_wf : Func.Wf cec_art_map_cut_body := by cec_wf_reify
-theorem cec_art_build_cone_wf : Func.Wf cec_art_build_cone_body := by cec_wf_reify
-theorem cec_art_map_olit_wf : Func.Wf cec_art_map_olit_body := by cec_wf_reify
-theorem cec_art_read_targets_wf : Func.Wf cec_art_read_targets_body := by cec_wf_reify
-theorem cec_art_commit_wf : Func.Wf cec_art_commit_body := by cec_wf_reify
-theorem cec_check_equiv_art_cut_wf : Func.Wf cec_check_equiv_art_cut_body := by cec_wf_reify
-theorem cec_art_read_aux_wf : Func.Wf cec_art_read_aux_body := by cec_wf_reify
-theorem cec_art_read_aux_olits_wf : Func.Wf cec_art_read_aux_olits_body := by cec_wf_reify
-theorem cec_check_equiv_art_cut_aux_wf :
-    Func.Wf cec_check_equiv_art_cut_aux_body := by cec_wf_reify
-theorem cec_re_strash_wf : Func.Wf cec_re_strash_body := by cec_wf_reify
-theorem cec_exec_hint_op_hybrid_wf : Func.Wf cec_exec_hint_op_hybrid_body := by cec_wf_reify
-theorem cec_run_ctx_hybrid_wf : Func.Wf cec_run_ctx_hybrid_body := by cec_wf_reify
-theorem cec_check_bytes_hybrid_wf : Func.Wf cec_check_bytes_hybrid_body := by cec_wf_reify
-
-theorem cec_art_fns_wf : ∀ f ∈ cec_art_fns, Fn.Wf f := by
-  intro f hf
-  simp only [cec_art_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact cec_art_read_pairs_wf
-  · exact cec_art_map_cut_wf
-  · exact cec_art_build_cone_wf
-  · exact cec_art_map_olit_wf
-  · exact cec_art_read_targets_wf
-  · exact cec_art_commit_wf
-  · exact cec_check_equiv_art_cut_wf
-  · exact cec_art_read_aux_wf
-  · exact cec_art_read_aux_olits_wf
-  · exact cec_check_equiv_art_cut_aux_wf
-  · exact cec_re_strash_wf
-  · exact cec_exec_hint_op_hybrid_wf
-  · exact cec_run_ctx_hybrid_wf
-  · exact cec_check_bytes_hybrid_wf
+theorem cec_art_fns_wf : ∀ f ∈ cec_art_fns, Fn.Wf f :=
+  fns_wf
 
 end
 

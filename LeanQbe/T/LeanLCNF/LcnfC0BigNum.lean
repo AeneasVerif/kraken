@@ -34,8 +34,9 @@ open LeanQbe.T.Frontend.C0
 local elab "rt_r1_c0! " pfx:ident src:str : command => do
   let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
   Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0DeclAndLayout (some pfx.getId) src.getString
-    (exits := ["lcnf_panic"]) (forceExpose := true)
+  LeanQbe.T.Frontend.C0.elabC0Layout src.getString
+  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
+    (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
 
 rt_r1_c0! rtR1 "
 typedef struct {
@@ -1020,41 +1021,6 @@ u64 lcnf_int_op(u64 rt, u64 op, u64 a, u64 b) {
 
 theorem LcnfC0BaseRt_sizeof_eq : LcnfC0BaseRt.sizeof = 33672 := by decide
 theorem LcnfC0BigNumRt_sizeof_eq : LcnfC0BigNumRt.sizeof = 33688 := by decide
-
-theorem rt_scratch_wf : Func.Wf rt_scratch_body := by t_wf_reify
-theorem rt_scratch_cap_wf : Func.Wf rt_scratch_cap_body := by t_wf_reify
-theorem lcnf_nat_alloc_wf : Func.Wf lcnf_nat_alloc_body := by t_wf_reify
-theorem bn_dec_nat_wf : Func.Wf bn_dec_nat_body := by t_wf_reify
-theorem bn_require_scratch_wf : Func.Wf bn_require_scratch_body := by t_wf_reify
-theorem bn_trim_wf : Func.Wf bn_trim_body := by t_wf_reify
-theorem bn_copy_wf : Func.Wf bn_copy_body := by t_wf_reify
-theorem bn_zero_wf : Func.Wf bn_zero_body := by t_wf_reify
-theorem bn_nat_from_limbs_wf : Func.Wf bn_nat_from_limbs_body := by t_wf_reify
-theorem bn_int_from_limbs_wf : Func.Wf bn_int_from_limbs_body := by t_wf_reify
-theorem bn_nat_len_wf : Func.Wf bn_nat_len_body := by t_wf_reify
-theorem bn_int_len_wf : Func.Wf bn_int_len_body := by t_wf_reify
-theorem bn_load_nat_wf : Func.Wf bn_load_nat_body := by t_wf_reify
-theorem bn_load_int_wf : Func.Wf bn_load_int_body := by t_wf_reify
-theorem bn_cmp_fixed_wf : Func.Wf bn_cmp_fixed_body := by t_wf_reify
-theorem bn_cmp_wf : Func.Wf bn_cmp_body := by t_wf_reify
-theorem bn_add_wf : Func.Wf bn_add_body := by t_wf_reify
-theorem bn_add_one_wf : Func.Wf bn_add_one_body := by t_wf_reify
-theorem bn_sub_wf : Func.Wf bn_sub_body := by t_wf_reify
-theorem bn_sub_one_wf : Func.Wf bn_sub_one_body := by t_wf_reify
-theorem bn_mul_wf : Func.Wf bn_mul_body := by t_wf_reify
-theorem bn_bitwise_wf : Func.Wf bn_bitwise_body := by t_wf_reify
-theorem bn_shl_wf : Func.Wf bn_shl_body := by t_wf_reify
-theorem bn_shr_wf : Func.Wf bn_shr_body := by t_wf_reify
-theorem bn_divmod_wf : Func.Wf bn_divmod_body := by t_wf_reify
-theorem bn_nat_pow_wf : Func.Wf bn_nat_pow_body := by t_wf_reify
-theorem bn_nat_gcd_wf : Func.Wf bn_nat_gcd_body := by t_wf_reify
-theorem lcnf_nat_arith_wf : Func.Wf lcnf_nat_arith_body := by t_wf_reify
-theorem lcnf_nat_bits_wf : Func.Wf lcnf_nat_bits_body := by t_wf_reify
-theorem lcnf_nat_slow_wf : Func.Wf lcnf_nat_slow_body := by t_wf_reify
-theorem lcnf_int_conv_wf : Func.Wf lcnf_int_conv_body := by t_wf_reify
-theorem lcnf_int_addsub_cmp_wf : Func.Wf lcnf_int_addsub_cmp_body := by t_wf_reify
-theorem lcnf_int_muldiv_wf : Func.Wf lcnf_int_muldiv_body := by t_wf_reify
-theorem lcnf_int_op_wf : Func.Wf lcnf_int_op_body := by t_wf_reify
 
 theorem rtR1_fns_wf : ∀ f ∈ rtR1_fns, f.Wf := by
   intro f hf

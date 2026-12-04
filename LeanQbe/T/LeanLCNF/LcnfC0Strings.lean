@@ -27,7 +27,8 @@ open LeanQbe.T.Frontend.C0
 
 local elab "rt_r2b_c0_file!" path:str : command => do
   let src ← IO.FS.readFile path.getString
-  elabC0Module (some `rtR2b) src (exits := ["lcnf_panic"]) (forceExpose := true)
+  elabC0Module (some `rtR2b) src (exits := ["lcnf_panic"])
+    (forceExpose := true) (emitWf := true)
 
 rt_r2b_c0_file! "LeanQbe/T/LeanLCNF/c0/lcnf_c0_strings.c"
 
@@ -37,28 +38,6 @@ def rtR2bMod : Module :=
   { rtR2b_module with
     externs := rtR2b_module.externs.filter (·.name != "lcnf_panic")
     exits := ["lcnf_panic"] }
-
-/-- Well-formedness of every helper and exported function in `rtR2bMod`. -/
-theorem r2b_alloc_mpz_wf : Func.Wf r2b_alloc_mpz_body := by t_wf_reify
-theorem r2b_str_alloc_cap_wf : Func.Wf r2b_str_alloc_cap_body := by t_wf_reify
-theorem r2b_utf8_len_wf : Func.Wf r2b_utf8_len_body := by t_wf_reify
-theorem r2b_utf8_write_wf : Func.Wf r2b_utf8_write_body := by t_wf_reify
-theorem r2b_utf8_decode_step_wf : Func.Wf r2b_utf8_decode_step_body := by t_wf_reify
-theorem r2b_utf8_decode_cp_wf : Func.Wf r2b_utf8_decode_cp_body := by t_wf_reify
-
-theorem lcnf_str_alloc_wf : Func.Wf lcnf_str_alloc_body := by t_wf_reify
-theorem lcnf_char_op_wf : Func.Wf lcnf_char_op_body := by t_wf_reify
-theorem lcnf_string_push_wf : Func.Wf lcnf_string_push_body := by t_wf_reify
-theorem lcnf_string_append_wf : Func.Wf lcnf_string_append_body := by t_wf_reify
-theorem lcnf_string_cmp_op_wf : Func.Wf lcnf_string_cmp_op_body := by t_wf_reify
-theorem lcnf_string_pos_op_wf : Func.Wf lcnf_string_pos_op_body := by t_wf_reify
-theorem lcnf_string_to_list_wf : Func.Wf lcnf_string_to_list_body := by t_wf_reify
-theorem lcnf_string_mk_wf : Func.Wf lcnf_string_mk_body := by t_wf_reify
-theorem lcnf_ba_data_wf : Func.Wf lcnf_ba_data_body := by t_wf_reify
-theorem lcnf_array_mk_wf : Func.Wf lcnf_array_mk_body := by t_wf_reify
-theorem lcnf_array_to_list_wf : Func.Wf lcnf_array_to_list_body := by t_wf_reify
-theorem lcnf_array_replicate_wf : Func.Wf lcnf_array_replicate_body := by t_wf_reify
-theorem lcnf_nat_to_str_wf : Func.Wf lcnf_nat_to_str_body := by t_wf_reify
 
 /-- Well-formedness of every function in `rtR2bMod`. -/
 theorem rtR2b_fns_wf : ∀ f ∈ rtR2bMod.fns, f.Wf := by

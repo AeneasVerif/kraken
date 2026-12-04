@@ -81,51 +81,13 @@ public section
 
 theorem cecCoreFns_wf : ∀ f ∈ cecCoreFns, Fn.Wf f := by
   intro f hf
-  simp only [cecCoreFns, cec_hdr_fns, cec_strash_fns, cec_cone_fns, cec_sim_fns, cec_driver_fns,
-    List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with ((((rfl | rfl | rfl | rfl | rfl | rfl) | (rfl | rfl | rfl | rfl)) |
-    (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)) |
-    (rfl | rfl | rfl | rfl)) |
-    (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
-  · exact cec_rd32_wf
-  · exact cec_rd32_at_wf
-  · exact cec_next_u32_wf
-  · exact cec_hint_u32_wf
-  · exact cec_subst_lit_wf
-  · exact cec_read_cone_wf
-  · exact cec_mk_and_wf
-  · exact cec_aig_xor_wf
-  · exact cec_aig_or_wf
-  · exact cec_strash_step_wf
-  · exact cec_map_local_wf
-  · exact cec_clear_local_wf
-  · exact cec_assign_cone_vars_wf
-  · exact cec_init_kitten_wf
-  · exact cec_fill_gate_lits_wf
-  · exact cec_cone_refute_kitten_wf
-  · exact cec_cone_dimacs_bytes_wf
-  · exact cec_write_cone_dimacs_wf
-  · exact cec_cone_refute_kissat_wf
-  · exact cec_cone_refute_wf
-  · exact cec_check_equiv_sat_wf
-  · exact cec_fold_miter_xor_wf
-  · exact cec_check_output_sat_wf
-  · exact cec_sim_cut_word_wf
-  · exact cec_sim_map_cut_cone_wf
-  · exact cec_sim_chunk_wf
-  · exact cec_check_equiv_sim_wf
-  · exact cec_compute_layout_wf
-  · exact cec_init_tables_wf
-  · exact cec_parse_gates_wf
-  · exact cec_parse_outs_wf
-  · exact cec_parse_problem_wf
-  · exact cec_eval_orig_cex_wf
-  · exact cec_check_cex_pi_wf
-  · exact cec_exec_hint_op_wf
-  · exact cec_check_empty_hints_wf
-  · exact cec_init_ctx_wf
-  · exact cec_run_ctx_wf
-  · exact cec_check_bytes_wf
+  simp only [cecCoreFns, List.mem_append] at hf
+  rcases hf with (((h | h) | h) | h) | h
+  · exact Header.fns_wf f h
+  · exact AigStrash.fns_wf f h
+  · exact ConeSat.fns_wf f h
+  · exact ConeSim.fns_wf f h
+  · exact Driver.fns_wf f h
 
 theorem cecCoreModule_checkAcyclic : cecCoreModule.checkAcyclic = true := by
   cec_kernel_rfl

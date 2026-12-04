@@ -27,34 +27,11 @@ open LeanQbe.T.Frontend.C0
 local elab "rt_r2_c0_file! " pfx:ident path:str : command => do
   let content ← IO.FS.readFile path.getString
   LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) content
-    (exits := ["lcnf_panic"]) (forceExpose := true)
+    (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
 
 rt_r2_c0_file! rtR2 "LeanQbe/T/LeanLCNF/c0/lcnf_c0_containers.c"
 
 /-! ## Structural Well-Formedness (`Func.Wf`) & Acyclic Module Check -/
-
-theorem r2_inc_obj_wf : Func.Wf r2_inc_obj_body := by t_wf_reify
-theorem r2_dec_obj_wf : Func.Wf r2_dec_obj_body := by t_wf_reify
-theorem r2_mem_copy_bytes_wf : Func.Wf r2_mem_copy_bytes_body := by t_wf_reify
-theorem r2_cmp_byte_slices_wf : Func.Wf r2_cmp_byte_slices_body := by t_wf_reify
-theorem lcnf_oob_wf : Func.Wf lcnf_oob_body := by t_wf_reify
-theorem r2_alloc_sarray_wf : Func.Wf r2_alloc_sarray_body := by t_wf_reify
-theorem r2_ensure_excl_ba_wf : Func.Wf r2_ensure_excl_ba_body := by t_wf_reify
-theorem lcnf_ba_empty_wf : Func.Wf lcnf_ba_empty_body := by t_wf_reify
-theorem lcnf_ba_mk_empty_wf : Func.Wf lcnf_ba_mk_empty_body := by t_wf_reify
-theorem lcnf_ba_mk_wf : Func.Wf lcnf_ba_mk_body := by t_wf_reify
-theorem lcnf_ba_get_wf : Func.Wf lcnf_ba_get_body := by t_wf_reify
-theorem lcnf_ba_set_wf : Func.Wf lcnf_ba_set_body := by t_wf_reify
-theorem lcnf_ba_push_wf : Func.Wf lcnf_ba_push_body := by t_wf_reify
-theorem lcnf_ba_cmp_op_wf : Func.Wf lcnf_ba_cmp_op_body := by t_wf_reify
-theorem r2_alloc_array_wf : Func.Wf r2_alloc_array_body := by t_wf_reify
-theorem r2_ensure_excl_array_wf : Func.Wf r2_ensure_excl_array_body := by t_wf_reify
-theorem lcnf_array_mk_empty_wf : Func.Wf lcnf_array_mk_empty_body := by t_wf_reify
-theorem lcnf_array_get_wf : Func.Wf lcnf_array_get_body := by t_wf_reify
-theorem lcnf_array_set_wf : Func.Wf lcnf_array_set_body := by t_wf_reify
-theorem lcnf_array_push_wf : Func.Wf lcnf_array_push_body := by t_wf_reify
-theorem lcnf_array_pop_wf : Func.Wf lcnf_array_pop_body := by t_wf_reify
-theorem lcnf_array_swap_wf : Func.Wf lcnf_array_swap_body := by t_wf_reify
 
 theorem rtR2_fns_wf : ∀ f ∈ rtR2_fns, Func.Wf f.body := by
   intro f hf

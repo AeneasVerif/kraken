@@ -147,11 +147,6 @@ bool cec_check_equiv_sim(CecCtx *cx, u32 target, u32 ref_lit, u32 flags, u32 n_c
 }
 "
 
-theorem cec_sim_cut_word_wf : Func.Wf cec_sim_cut_word_body := by cec_wf_reify
-theorem cec_sim_map_cut_cone_wf : Func.Wf cec_sim_map_cut_cone_body := by cec_wf_reify
-theorem cec_sim_chunk_wf : Func.Wf cec_sim_chunk_body := by cec_wf_reify
-theorem cec_check_equiv_sim_wf : Func.Wf cec_check_equiv_sim_body := by cec_wf_reify
-
 end
 
 end LeanQbe.T.Examples.Cec.Src.ConeSim

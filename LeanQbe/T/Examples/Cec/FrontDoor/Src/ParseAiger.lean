@@ -194,13 +194,6 @@ bool fd_emit_ands(FdCtx *cx, u32 is_impl) {
 }
 "
 
-theorem fd_parse_aig_hdr_wf : Func.Wf fd_parse_aig_hdr_body := by fd_wf_reify
-theorem fd_remap_gold_lit_wf : Func.Wf fd_remap_gold_lit_body := by fd_wf_reify
-theorem fd_remap_impl_lit_wf : Func.Wf fd_remap_impl_lit_body := by fd_wf_reify
-theorem fd_parse_latches_wf : Func.Wf fd_parse_latches_body := by fd_wf_reify
-theorem fd_parse_outs_wf : Func.Wf fd_parse_outs_body := by fd_wf_reify
-theorem fd_emit_ands_wf : Func.Wf fd_emit_ands_body := by fd_wf_reify
-
 end
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Src.ParseAiger

@@ -248,13 +248,6 @@ bool cec_read_cone(CecCtx *cx, u32 n_cone) {
 }
 "
 
-theorem cec_rd32_wf : Func.Wf cec_rd32_body := by cec_wf_reify
-theorem cec_rd32_at_wf : Func.Wf cec_rd32_at_body := by cec_wf_reify
-theorem cec_next_u32_wf : Func.Wf cec_next_u32_body := by cec_wf_reify
-theorem cec_hint_u32_wf : Func.Wf cec_hint_u32_body := by cec_wf_reify
-theorem cec_subst_lit_wf : Func.Wf cec_subst_lit_body := by cec_wf_reify
-theorem cec_read_cone_wf : Func.Wf cec_read_cone_body := by cec_wf_reify
-
 end
 
 end Header

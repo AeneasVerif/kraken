@@ -111,11 +111,6 @@ bool cec_strash_step(CecCtx *cx, u32 stop_node) {
 }
 "
 
-theorem cec_mk_and_wf : Func.Wf cec_mk_and_body := by cec_wf_reify
-theorem cec_aig_xor_wf : Func.Wf cec_aig_xor_body := by cec_wf_reify
-theorem cec_aig_or_wf : Func.Wf cec_aig_or_body := by cec_wf_reify
-theorem cec_strash_step_wf : Func.Wf cec_strash_step_body := by cec_wf_reify
-
 end
 
 end LeanQbe.T.Examples.Cec.Src.AigStrash

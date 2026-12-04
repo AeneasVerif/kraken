@@ -359,9 +359,10 @@ u64 lcnf_clo_under(u64 rt, u64 f, u64 k) {
 
 section ElabLayoutAndCode
 open Lean Elab Command in
-local elab "lcnf_c0_r0_rt!" : command =>
-  elabC0DeclAndLayout (some `rtR0) lcnfC0RtSrc (exits := ["lcnf_panic"])
-    (forceExpose := true) (emitModule := false)
+local elab "lcnf_c0_r0_rt!" : command => do
+  elabC0Layout lcnfC0RtSrc
+  elabC0Module (some `rtR0) lcnfC0RtSrc (exits := ["lcnf_panic"])
+    (forceExpose := true) (emitModule := false) (emitWf := true)
 
 lcnf_c0_r0_rt!
 end ElabLayoutAndCode
@@ -373,12 +374,6 @@ theorem LcnfC0Rt_sizeof_eq : LcnfC0Rt.sizeof = 33672 := rfl
 /-- R0 verified C0 runtime module (`externs = []`, `exits = ["lcnf_panic"]`). -/
 def rtR0Mod : Module :=
   { fns := rtR0_fns, externs := [], exits := ["lcnf_panic"] }
-
-theorem lcnf_alloc_wf : Func.Wf lcnf_alloc_body := by t_wf_reify
-theorem lcnf_free_obj_wf : Func.Wf lcnf_free_obj_body := by t_wf_reify
-theorem lcnf_dec_ref_cold_wf : Func.Wf lcnf_dec_ref_cold_body := by t_wf_reify
-theorem lcnf_mark_persistent_wf : Func.Wf lcnf_mark_persistent_body := by t_wf_reify
-theorem lcnf_clo_under_wf : Func.Wf lcnf_clo_under_body := by t_wf_reify
 
 theorem rtR0Mod_wf : ∀ fn ∈ rtR0Mod.fns, Fn.Wf fn := by
   intro fn hfn
