@@ -572,7 +572,6 @@ LCNF_RUNTIME = C0Scope(
         "Containers": ("LeanQbe/T/LeanLCNF/c0/lcnf_c0_containers.c",),
         "Strings": ("LeanQbe/T/LeanLCNF/c0/lcnf_c0_strings.c",),
         "Ffi": ("LeanQbe/T/LeanLCNF/LcnfC0Ffi.lean",),
-        "FfiPilot": ("LeanQbe/T/LeanLCNF/LcnfC0FfiPilot.lean",),
     },
     legacy_globs=(
         "LeanQbe/T/LeanLCNF/LcnfC0*Proof*.lean",
