@@ -253,6 +253,7 @@ private structure FastEmitCtx (I : Isa) where
   latchPrefsArr : Array (List (Nat × Nat))
   sinkJnzMap : Std.HashMap Nat (Std.HashMap Nat Nat × Std.HashMap Nat Nat)
   sinkBlkMap : Std.HashMap Nat (Std.HashMap Nat Nat)
+  distinctOpsArr : Array (Option (Nat × List Nat)) := #[]
 
 private structure FastEmitSt (I : Isa) where
   destArr : Array (Option I.Loc)
@@ -734,7 +735,7 @@ private def jumpSlotMovesFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
 private def slotOpNoLoadFast {I : Isa} (fc : FastEmitCtx I) (r0? : Option I.Reg)
     (lv : List Nat) (inLa : Nat → Bool) (pd : Pend) (rl : List Nat) (gC : List (Nat × Nat))
     (ip nv0 : Nat) {ts : List Ty} (op : Op VNat ts) : List Nat :=
-  if (fc.addrDepsArr.getD ip none).isSome then []
+  if (fc.addrDepsArr.getD ip none).isSome || (fc.distinctOpsArr.getD ip none).isSome then []
   else
     let (rlWG, _) := splitReloadRegsFast fc.homeArr rl
     let clobG := (pd.gRg.map fun (_, d, _) => d) ++ rlWG
@@ -802,7 +803,8 @@ private def emitLetStepFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg
       Array (Option VariantHint) × Pend × List Nat × List (Nat × Nat) × List (Nat × Nat) :=
   let gC1Live := if gC1.isEmpty then []
     else gC1.filter fun (x, _) => !natMem x defs && natMem x la
-  let prefVar? := if anySlot then prefOpVarSkip op la noLoad else none
+  let prefVar? :=
+    if anySlot && (fc.distinctOpsArr.getD ip none).isNone then prefOpVarSkip op la noLoad else none
   let (destArr, gSt', vSt', wG, wV) := allocDefsFast fc usedCs defs la
     prefVar? gC1 gC1Live (vC1.map Prod.snd) dA evAfter (df1.map (·.2.2))
   let (mvs, df2) := flushDfFast fc (natMem ·.2.2 wG) mvs0 df1
@@ -1595,7 +1597,8 @@ def emitWithRefineArr {I : Isa} (c0 : Ctx I) (nv nl nip : Nat) (banksArr : Array
     addrDepsArr, rmwDepsArr, zextElideArr, regionReusedArr, ipWArr, jmpWArr, brWArr, inWArr,
     lTrieArr, lTrieSetArr, bparamsArr, latchIpsArr, armEvAtMap,
     regInArr := Array.replicate nl [], evInArr := evInArr0,
-    latchPrefsArr := Array.replicate nv [], sinkJnzMap := {}, sinkBlkMap := {} }
+    latchPrefsArr := Array.replicate nv [], sinkJnzMap := {}, sinkBlkMap := {},
+    distinctOpsArr := trieToOptArr nip c0.distinctOps }
   let runEmit (opt : Bool) (regInA : Array (List (Nat × Nat × Bool))) (evInA : Array (List Nat))
       (lpA : Array (List (Nat × Nat)))
       (sinkJ : Std.HashMap Nat (Std.HashMap Nat Nat × Std.HashMap Nat Nat))

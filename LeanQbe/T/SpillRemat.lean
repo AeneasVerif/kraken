@@ -196,8 +196,10 @@ def rematCandValid {I : Isa} (scan : RematScan) (hT : Trie (Home I.Cond))
       u.otherVars.all fun ov => isGprHome hT ov || (u.isSlotOpOk && isSlotHomeT hT ov)
 
 def rematCandValidArr {I : Isa} (scan : RematScan) (hArr : Array (Home I.Cond))
-    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (cd : RematDef) : Bool :=
+    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (cd : RematDef)
+    (allowFlagDst : Bool := false) : Bool :=
   let isG (x : Nat) : Bool := match hArr.getD x .none with | .gpr _ => true | _ => false
+  let isFl (x : Nat) : Bool := match hArr.getD x .none with | .flag _ => true | _ => false
   let isS (x : Nat) : Bool := match hArr.getD x .none with | .slot _ _ => true | _ => false
   isG cd.base && (bkArr.getD cd.base none).isNone &&
   (scan.uses.getD cd.x []).all fun u =>
@@ -206,7 +208,7 @@ def rematCandValidArr {I : Isa} (scan : RematScan) (hArr : Array (Home I.Cond))
     else if u.isTerm || u.isDirect || u.isCmpEqImm || u.isAdd64 || u.otherVars.isEmpty then true
     else if u.isSlotOpOk && u.otherVars.all isS then true
     else
-      (match u.dst? with | some d => isG d | none => false) &&
+      (match u.dst? with | some d => isG d || (allowFlagDst && isFl d) | none => false) &&
       u.otherVars.all fun ov => isG ov || (u.isSlotOpOk && isS ov)
 
 def selectRematCands {I : Isa} (scan : RematScan) (hT : Trie (Home I.Cond))
@@ -490,6 +492,129 @@ def rematCandSafeOn {C B : Type} (nGpr gprCapBase : Nat) (zextEdges : List (Nat 
         rematCallerPressureOkTree hArr2 banksArr adp rmwDeps cd.base gprCapBase t2)
     else rematRegConflictFreeTree hArr2 cd.base rb peers t2
   | _ => false
+
+/-- Return `true` when an emitted `PreStep` defines GPR `rd`. -/
+def preWritesGpr {R V C : Type} [BEq R] (ps? : Option (PreStep R V C)) (rd : R) : Bool :=
+  match ps? with
+  | none => false
+  | some ps => ps.moves.any fun
+    | .mov d _ | .movi d _ | .ld d _ | .setcc d _ => d == rd
+    | _ => false
+
+/-- Return `ip`s from `distinctOps` where emitted locations fail to keep `dst` and all
+required sources in distinct GPRs. -/
+def distinctBadIps (I : Isa) (gReg : Trie I.Reg) (hArr : Array (Home I.Cond))
+    (out : FastEmitOut I) (rematRoot : Trie Nat) (distinctOps : Trie (Nat × List Nat))
+    (fnParamIds : List Nat) (bparamsTrie : Trie (List Nat)) : List Nat :=
+  let gOf (r : Nat) := gReg.getD r I.frame.sp
+  let paramSet := fnParamIds.foldl (fun (s : Std.HashSet Nat) x => s.insert x) {}
+  let bpLocs : Std.HashMap Nat I.Loc :=
+    foldTrie bparamsTrie 0 1 {} fun m l ps =>
+      match out.entArr.getD l none with
+      | some en => (ps.zip en.ploc).foldl (fun m (p, loc) => m.insert p loc) m
+      | none => m
+  foldTrie distinctOps 0 1 [] fun bad ip (nv0, srcs) =>
+    let ok : Bool := match out.destArr.getD nv0 none with
+      | some (.gpr rd) =>
+        !(preWritesGpr (out.preArr.getD ip none) rd) &&
+        srcs.all fun s =>
+          (rematRoot.find? s).isNone &&
+          match hArr.getD s .none with
+          | .gpr rs =>
+            let grs := gOf rs
+            grs != rd &&
+            (paramSet.contains s ||
+              bpLocs.get? s == some (.gpr grs) ||
+              out.destArr.getD s none == some (.gpr grs))
+          | _ => false
+      | _ => false
+    if ok then bad else ip :: bad
+
+/-- Collect `.flag`-colored compare destinations consuming a rematerialized `cur` variable at `ip`
+where local block GPR pressure cannot guarantee a free temp register in
+`(allocatable ++ usedCs) \ scratch` for `RegaRemat.rematTempCands`. -/
+def rematNeedDropVars (I : Isa) (gReg : Trie I.Reg) (scan : RematScan) (cur : List RematDef)
+    (out : FastEmitOut I) (t : Tree) : List Nat :=
+  let addR (rs : List I.Reg) (r : I.Reg) : List I.Reg := if rs.contains r then rs else r :: rs
+  let addN (xs : List Nat) (x : Nat) : List Nat := if xs.contains x then xs else x :: xs
+  let savedRegs := out.usedCs.map fun r => gReg.getD r I.frame.sp
+  let pool := (I.frame.allocatable ++ savedRegs).foldl
+    (fun acc r => if I.frame.scratch.contains r || acc.contains r then acc else r :: acc) []
+  let (remIpVars, remCmpIps) := cur.foldl (fun (m, cs) cd =>
+    (scan.uses.getD cd.x []).foldl (fun (m, cs) u =>
+      let m' := m.insert u.ip (addN (m.getD u.ip []) cd.x)
+      let cs' := if !u.isAddr && !u.isTerm && !u.isCmpEqImm && u.dst?.isSome then
+        cs.insert u.ip else cs
+      (m', cs')) (m, cs)) (({} : Std.HashMap Nat (List Nat)), ({} : Std.HashSet Nat))
+  let addPre (rs : List I.Reg) (ip : Nat) : List I.Reg :=
+    match out.preArr.getD ip none with
+    | none => rs
+    | some ps => ps.moves.foldl (fun a m => match m with
+      | .mov d s => addR (addR a d) s
+      | .movi d _ | .ld d _ | .setcc d _ => addR a d
+      | .st _ s => addR a s
+      | _ => a) rs
+  let rec addDest (rs : List I.Reg) (nv0 : Nat) : Nat → List I.Reg
+    | 0 => rs
+    | n + 1 =>
+      let rs' := match out.destArr.getD (nv0 + n) none with
+        | some (.gpr r) => addR rs r
+        | _ => rs
+      addDest rs' nv0 n
+  let entryRegs (l : Nat) : List I.Reg :=
+    match out.entArr.getD l none with
+    | none => []
+    | some en =>
+      let a := en.live.foldl
+        (fun acc (_, loc) => match loc with | .gpr r => addR acc r | _ => acc) []
+      en.ploc.foldl (fun acc loc => match loc with | .gpr r => addR acc r | _ => acc) a
+  let rec walk (rs : List I.Reg) (rems : List Nat) (bad : List Nat) : Tree → List Nat
+    | .let_ _ ip nv0 ts _ k =>
+      let rs1 := addPre rs ip
+      let usedHere := remIpVars.getD ip []
+      let rems' := (usedHere.filter (!rems.contains ·)).foldl addN rems
+      let isFlagDst := match out.destArr.getD nv0 none with
+        | some (.flag _) => true | _ => false
+      let poolFree := (pool.filter (!rs1.contains ·)).length
+      let bad' := if remCmpIps.contains ip && isFlagDst &&
+          !Nat.ble (rems.length + usedHere.length) poolFree then addN bad nv0 else bad
+      walk (addDest rs1 nv0 ts.length) rems' bad' k
+    | .load _ ip nv0 _ _ k =>
+      let rems' := (remIpVars.getD ip []).foldl addN rems
+      walk (addDest (addPre rs ip) nv0 1) rems' bad k
+    | .store _ ip _ _ _ k =>
+      let rems' := (remIpVars.getD ip []).foldl addN rems
+      walk (addPre rs ip) rems' bad k
+    | .skip _ _ k => walk rs rems bad k
+    | .call _ ip nv0 _ bs _ _ k =>
+      let rs1 := addPre rs ip
+      let rs2 := (rs1.filter (savedRegs.contains ·)) ++ I.frame.retRegs
+      let rems' := ((remIpVars.getD ip []).foldl addN rems).take savedRegs.length
+      walk (addDest rs2 nv0 bs.length) rems' bad k
+    | .jnz _ ip _ _ t e =>
+      let rs1 := addPre rs ip
+      let rems' := (remIpVars.getD ip []).foldl addN rems
+      walk rs1 rems' (walk rs1 rems' bad t) e
+    | .group _ bs k =>
+      let rec goB : TreeBlocks → List Nat → List Nat
+        | .nil, bad => bad
+        | .cons l _ b bs', bad => goB bs' (walk (entryRegs l) [] bad b)
+      goB bs (walk rs rems bad k)
+    | _ => bad
+  walk I.frame.argRegs [] [] t
+
+/-- Collect non-addr/non-term multi-var remat op `ip`s and non-`cmpEqImm` destination vars
+whose `.flag` homes normally drop unless free non-scratch GPRs cover `cur`. -/
+def rematPassPrep (scan : RematScan) (cur : List RematDef) : Trie Bool × List Nat :=
+  cur.foldl (fun (oi, df) cd =>
+    (scan.uses.getD cd.x []).foldl (fun (oi, df) u =>
+      if u.isAddr || u.isTerm then (oi, df)
+      else
+        let oi' := if !u.isDirect && !u.isCmpEqImm && !u.isAdd64 && !u.otherVars.isEmpty then
+          oi.insert u.ip true else oi
+        let df' := if !u.isCmpEqImm then
+          match u.dst? with | some d => d :: df | none => df else df
+        (oi', df')) (oi, df)) (.empty, [])
 
 end Spill
 end LeanQbe.T

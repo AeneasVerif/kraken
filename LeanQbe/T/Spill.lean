@@ -189,7 +189,8 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
     let uses := dedup (c.addrDeps.getD ip (opVarIds op))
     let (isLazyTrunc, zextSrc?) :=
       gatherZextOrLazyTrunc? I.gpr.elideZext32 lazyTruncVars isZ32 nv0 defs op
-    let aff0 := match defs with
+    let isDistOp := (c.distinctOps.find? ip).isSome
+    let aff0 := if isDistOp then acc.affEdges else match defs with
       | d0 :: _ =>
         (opAffVars op la).foldl (fun a (src, wf) => (d0, src, wf * mult) :: a) acc.affEdges
       | [] => acc.affEdges
@@ -198,7 +199,9 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
       | none => aff0
     let isRemOp := rematOpIps.getD ip false
     let di :=
-      if !isRemOp && ts.length == 1 then
+      if isDistOp then
+        (nv0, union uses la) :: uses.foldl (fun d s => (s, [nv0]) :: d) acc.defInterf
+      else if !isRemOp && ts.length == 1 then
         if natMem nv0 la then
           let la' := match zextSrc? with | some zx => erase zx la | none => la
           (nv0, la') :: acc.defInterf
@@ -2126,7 +2129,8 @@ def hints (I : Isa) (f : Fn)
   let colorPass (t1p : Tree) (adp : Trie (List Nat)) (useRemat : Bool) (rematRoot : Trie Nat)
       (rematOpIps : Trie Bool) (dropFlags : List Nat)
       (cachedFh? : Option (FlagHints I.Cond) := none) (assumeZImm : Bool := false)
-      (badImm : Std.HashSet Nat := {}) (elideZ : Trie Bool := elideIps_0) : ColorRes I :=
+      (badImm : Std.HashSet Nat := {}) (elideZ : Trie Bool := elideIps_0)
+      (badDistinct : Std.HashSet Nat := {}) : ColorRes I :=
     let bs0 := t1p.blocks
     let lTrie := if !useRemat then liveLabels bs0 adp rmwDeps
       else liveLabelsRemat bs0 adp rmwDeps rematRoot
@@ -2145,6 +2149,7 @@ def hints (I : Isa) (f : Fn)
           let v0 := I.vec.vecAllocatable.head?
           let v1 := I.vec.vecAllocatable[1]? <|> v0
           gatherFlags I r0 r1 v0 v1 condCands nv fnParamIds crossTrie bparamsTrie tys lTrie t
+            badDistinct
         | none => {}
     let fh := { fh0 with flagHome := dropFlags.foldl (fun m x => m.erase x) fh0.flagHome }
     let flagArr := foldTrie fh.flagHome 0 1 (Array.replicate nv false) fun a x _ => setArr a x true
@@ -2152,7 +2157,7 @@ def hints (I : Isa) (f : Fn)
       allGpr, allVec, gReg, vReg, nGpr, nVec, gAlloc, csIds, vAlloc, gScr, vScr,
       cross := crossTrie, loops, loopReach, blkLoops, banks, flagHome := fh.flagHome,
       bparams := bparamsTrie, lTrie, addrDeps := adp, rmwDeps, isLeaf, cfg, csCost,
-      r0? := I.frame.allocatable.head?, latchIps }
+      r0? := I.frame.allocatable.head?, latchIps, distinctOps := fh.distinctOps }
     let regionReused := (buildRegionReused c t .empty).2
     let directVars (tr : Tree) : List Nat := collectDirectVars adp rmwDeps rematRoot tr []
     let (lazyTruncVars, lazyTruncIps) := storeOnlyTruncScan adp rmwDeps nv t
@@ -2235,46 +2240,51 @@ def hints (I : Isa) (f : Fn)
       (trieToArrD nip false fh.clearAt) latchIpsArr0 gRegArr vRegArr armEvAtMap
       (trieToArrD nl [] c.evIn) (trieToOptArr nip fh.variant) adp
     (out, c, acc, fh, t, tBlocks)
-  let rec solveZ32 (fuel : Nat) (assumeImm : Bool) (badImm : Std.HashSet Nat)
+  let rec solveZ32 (fuel : Nat) (assumeImm : Bool) (badImm badD : Std.HashSet Nat)
       (t1C : Tree) (elideC : Trie Bool) (depsC : Trie (List Nat)) :=
-    let res0 := colorPass t1C depsC false .empty .empty [] none assumeImm badImm elideC
+    let res0 := colorPass t1C depsC false .empty .empty [] none assumeImm badImm elideC badD
     let em0 := emitWithRefine res0
     let sp := spilledOptZ32ImmParams immJumpParams res0.2.2.1.blkZ32 res0.2.1 em0.1.entArr
     if sp.isEmpty then (assumeImm, badImm, res0, em0)
     else match fuel with
       | 0 =>
-        let resF := colorPass t1C depsC false .empty .empty [] none false {} elideC
+        let resF := colorPass t1C depsC false .empty .empty [] none false {} elideC badD
         (false, {}, resF, emitWithRefine resF)
       | fuel' + 1 =>
-        solveZ32 fuel' true (sp.foldl (fun s p => s.insert p) badImm) t1C elideC depsC
-  let rec pruneBadAlu (fuel : Nat)
-      (kept : List (Nat × Nat × Nat × Option Nat × List Nat))
+        solveZ32 fuel' true (sp.foldl (fun s p => s.insert p) badImm) badD t1C elideC depsC
+  let rec pruneBadAlu (fuel : Nat) (kept : List (Nat × Nat × Nat × Option Nat × List Nat))
       (t1C : Tree) (elideC : Trie Bool) (depsC : Trie (List Nat))
-      (assumeC : Bool) (badC : Std.HashSet Nat)
-      (resC : ColorRes I) (emC : EmitRes I) :
+      (assumeC : Bool) (badC badD : Std.HashSet Nat) (resC : ColorRes I) (emC : EmitRes I) :
       List (Nat × Nat × Nat × Option Nat × List Nat) ×
         Tree × Trie Bool × Trie (List Nat) × Bool × Std.HashSet Nat × ColorRes I × EmitRes I :=
-    let (_, _, _, _, _, csC, _, _, _, _, _) := resC
+    let (_, _, _, _, fhC, csC, _, _, _, _, _) := resC
     let (outC, cC, _, _, _, _) := emC
     let bad := checkAluBadIps I kept csC cC outC
-    if bad.isEmpty then (kept, t1C, elideC, depsC, assumeC, badC, resC, emC)
-    else match fuel with
+    let badDis :=
+      distinctBadIps I cC.gReg csC.hArr outC .empty fhC.distinctOps fnParamIds bparamsTrie
+    if bad.isEmpty && badDis.isEmpty then (kept, t1C, elideC, depsC, assumeC, badC, resC, emC)
+    else
+      let badD' := badDis.foldl (fun s ip => s.insert ip) badD
+      match fuel with
       | 0 =>
+        let badAll := foldTrie fhC.distinctOps 0 1 badD' fun s ip _ => s.insert ip
         let t1K := rewriteCmpElide elideIpsR t1r
-        let (aK, bK, resK, emK) := solveZ32 3 assumeC badC t1K elideIpsR addrDeps2
+        let (aK, bK, resK, emK) := solveZ32 3 assumeC badC badAll t1K elideIpsR addrDeps2
         ([], t1K, elideIpsR, addrDeps2, aK, bK, resK, emK)
       | fuel' + 1 =>
-        let kept' := kept.filter fun (ipL, _, _, _, _) => !natMem ipL bad
-        let (elideK, depsK) := kept'.foldl (fun (eip, adeps) (ipL, ipA, _, ov?, ldeps) =>
-          (eip.insert ipL true, adeps.insert ipA (dedup (ldeps ++ ov?.toList))))
-          (elideIpsR, addrDeps2)
-        let t1K := rewriteCmpElide elideK t1r
-        let (aK, bK, resK, emK) := solveZ32 3 assumeC badC t1K elideK depsK
-        pruneBadAlu fuel' kept' t1K elideK depsK aK bK resK emK
-  let (assume0, bad0, baseRes0, emBase0) := solveZ32 3 true {} t1_0 elideIps_0 addrDeps_0
+        let (kept', elideK, depsK, t1K) := if bad.isEmpty then (kept, elideC, depsC, t1C) else
+          let kept' := kept.filter fun (ipL, _, _, _, _) => !natMem ipL bad
+          let (elideK, depsK) := kept'.foldl (fun (eip, adeps) (ipL, ipA, _, ov?, ldeps) =>
+            (eip.insert ipL true, adeps.insert ipA (dedup (ldeps ++ ov?.toList))))
+            (elideIpsR, addrDeps2)
+          (kept', elideK, depsK, rewriteCmpElide elideK t1r)
+        let (aK, bK, resK, emK) := solveZ32 3 assumeC badC badD' t1K elideK depsK
+        pruneBadAlu fuel' kept' t1K elideK depsK aK bK badD' resK emK
+  let (assume0, bad0, baseRes0, emBase0) := solveZ32 3 true {} {} t1_0 elideIps_0 addrDeps_0
   let (keptAlu, t1, elideIps, addrDeps, assumeBase, badImmBase, baseRes,
       (outBase, cBase, accBase, fhBase, tBase, tBlocksBase)) :=
-    pruneBadAlu aluCands.length aluCands t1_0 elideIps_0 addrDeps_0 assume0 bad0 baseRes0 emBase0
+    pruneBadAlu (aluCands.length + 8) aluCands t1_0 elideIps_0 addrDeps_0 assume0 bad0 {}
+      baseRes0 emBase0
   let aluBadIps := checkAluBadIps I keptAlu
   let (_, _, _, _, fhBase0, cs1, _, _, _, _, _) := baseRes
   let scan := scanRematTree I elideIps addrDeps rmwDeps .empty {} t0
@@ -2363,7 +2373,10 @@ def hints (I : Isa) (f : Fn)
                     emitSlotMetricsArr acc2.ipWArr out2.preArr acc2.brWArr acc2.jmpWArr
                   let z32Ok :=
                     (spilledOptZ32ImmParams immJumpParams blkZ32_2 t2Blocks out2.entArr).isEmpty
-                  let better := (aluBadIps cs2' c2'' out2).isEmpty && z32Ok &&
+                  let rRoot2 := cur.foldl (fun m cd => m.insert cd.x cd.base) (.empty : Trie Nat)
+                  let distOk := (distinctBadIps I c2''.gReg cs2'.hArr out2 rRoot2
+                    fhBase0.distinctOps fnParamIds bparamsTrie).isEmpty
+                  let better := (aluBadIps cs2' c2'' out2).isEmpty && distOk && z32Ok &&
                     (Nat.ble (w2 + 1) wBase ||
                       (Nat.beq w2 wBase && Nat.ble (out2.finalSlots + 1) outBase.finalSlots)) &&
                     Nat.ble out2.finalSlots outBase.finalSlots
@@ -2391,34 +2404,43 @@ def hints (I : Isa) (f : Fn)
               let elide2 := cur.foldl (fun m cd => m.insert cd.ip true) elideIps
               let t1p := rewriteCmpElide elide2 t1
               let adp := rewriteRematAddrDeps rRoot addrDeps t1p
-              let (remOpIps, dropFl) := cur.foldl (fun (oi, df) cd =>
-                (scan.uses.getD cd.x []).foldl (fun (oi, df) u =>
-                  if u.isAddr || u.isTerm then (oi, df)
-                  else
-                    let oi' := if !u.isDirect && !u.isCmpEqImm && !u.isAdd64 &&
-                        !u.otherVars.isEmpty then oi.insert u.ip true else oi
-                    let df' := if !u.isCmpEqImm then
-                        match u.dst? with | some d => d :: df | none => df
-                      else df
-                    (oi', df')) (oi, df)) (.empty, [])
-              let res2 := colorPass t1p adp true rRoot remOpIps dropFl (some fhBase0)
-                assumeBase badImmBase elide2
-              let (_, _, _, acc2, _, cs2, _, _, _, _, _) := res2
-              let cur' := cur.filter (rematCandValidArr scan cs2.hArr cs2.bkArr)
-              if Nat.beq cur'.length cur.length then
-                let (out2, c2, acc2', fh2, t2, bs2) := emitWithRefine res2
-                let (w2, cnt2) :=
-                  emitSlotMetricsArr acc2.ipWArr out2.preArr acc2.brWArr acc2.jmpWArr
-                let z32Ok :=
-                  (spilledOptZ32ImmParams immJumpParams c2.blkZ32 bs2 out2.entArr).isEmpty
-                let better := (aluBadIps cs2 c2 out2).isEmpty && z32Ok &&
-                  (Nat.ble (w2 + 1) wBase ||
-                      (Nat.beq w2 wBase && Nat.ble (out2.finalSlots + 1) outBase.finalSlots))
-                    && Nat.ble cnt2 cntBase && Nat.ble out2.finalSlots outBase.finalSlots
-                if better then
-                  (some (elide2, out2, c2, acc2', fh2, t2, bs2, w2, cnt2), seen1)
-                else (none, seen1)
-              else evalLoop seen1 fuel cur'
+              let (remOpIps, dropFl) := rematPassPrep scan cur
+              let runRemat (df : List Nat) (chkNeed : Bool) :=
+                let r := colorPass t1p adp true rRoot remOpIps df (some fhBase0)
+                  assumeBase badImmBase elide2
+                let (_, _, _, acc2, _, cs2, _, _, _, _, _) := r
+                let cur' := cur.filter fun cd =>
+                  rematCandValidArr scan cs2.hArr cs2.bkArr cd chkNeed
+                if !Nat.beq cur'.length cur.length then (none, cur', [])
+                else
+                  let (out2, c2, acc2', fh2, t2, bs2) := emitWithRefine r
+                  let (w2, cnt2) :=
+                    emitSlotMetricsArr acc2.ipWArr out2.preArr acc2.brWArr acc2.jmpWArr
+                  let ok := (aluBadIps cs2 c2 out2).isEmpty &&
+                    (distinctBadIps I c2.gReg cs2.hArr out2 rRoot fhBase0.distinctOps fnParamIds
+                      bparamsTrie).isEmpty &&
+                    (spilledOptZ32ImmParams immJumpParams c2.blkZ32 bs2 out2.entArr).isEmpty &&
+                    (Nat.ble (w2 + 1) wBase ||
+                      (Nat.beq w2 wBase && Nat.ble (out2.finalSlots + 1) outBase.finalSlots)) &&
+                    Nat.ble cnt2 cntBase && Nat.ble out2.finalSlots outBase.finalSlots
+                  let need := if ok && chkNeed then rematNeedDropVars I c2.gReg scan cur out2 t2
+                    else []
+                  let res? :=
+                    if ok then some (elide2, out2, c2, acc2', fh2, t2, bs2, w2, cnt2) else none
+                  (res?, cur', need)
+              let keepFl? := if dropFl.isEmpty || I.frame.scratch.isEmpty then none else
+                match runRemat [] true with
+                | (some v, _, []) => some v
+                | (some _, _, need0) =>
+                  if !Nat.blt need0.length dropFl.length then none
+                  else match runRemat need0 true with | (some v1, _, []) => some v1 | _ => none
+                | _ => none
+              match keepFl? with
+              | some v => (some v, seen1)
+              | none =>
+                let (res?, cur', _) := runRemat dropFl false
+                if res?.isSome || Nat.beq cur'.length cur.length then (res?, seen1)
+                else evalLoop seen1 fuel cur'
         evalLoop seen0 3 sel
       let pickBetter
           (a b : Option (Trie Bool × FastEmitOut I × Ctx I × GatherAcc × FlagHints I.Cond ×

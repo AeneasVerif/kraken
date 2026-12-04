@@ -318,6 +318,77 @@ meta def deadFlagAluNoFlagsFn : Fn :=
   countDirs isAluSubsDir (armCode [deadFlagAluNoFlagsFn]) == 0 &&
   countDirs isAndsDir (armCode [deadFlagAluNoFlagsFn]) == 0
 
+/-! ## 4b. C5 Remat & NoFlags Branch Dead CSET Elision -/
+
+/-- `cmp` followed by `.noFlags` ALU, `.load`, and `.store` before `.jnz` emits `0` `CSET`. -/
+meta def noFlagsAluLoadStoreJnzArm64Fn : Fn :=
+  ⟨"noFlagsAluLoadStoreJnzArm64", [i64, i64, i64, i64, i64], [i64],
+    fun _ _ (a, b, d, e, ptr, ()) =>
+      .let_ (op2 (.cmp .ult i64) (.var a) (.var b)) fun (cond, ()) =>
+      .let_ (op2 (.add i64) (.var d) (.var e)) fun (s1, ()) =>
+      .let_ (op2 (.sub i64) (.var s1) (.var e)) fun (s2, ()) =>
+      .load i64 (.var ptr) fun lv =>
+      .store (t := i64) (.var s2) (.var ptr)
+      (.jnz (.var cond) (.ret (.var lv, ())) (.ret (.var s2, ())))⟩
+
+#guard armChk [noFlagsAluLoadStoreJnzArm64Fn] &&
+  countDirs isCsetDir (armCode [noFlagsAluLoadStoreJnzArm64Fn]) == 0 &&
+  countDirs isAddsDir (armCode [noFlagsAluLoadStoreJnzArm64Fn]) == 0 &&
+  countDirs isAluSubsDir (armCode [noFlagsAluLoadStoreJnzArm64Fn]) == 0
+
+/-- Spilled `addImm64` rematerialized at a `cmp` -> `.jnz` with local free GPR keeps `.flag`
+instead of dropping to `dropFl` (`0` `CSET`, `elide` non-empty). -/
+meta def rematCmpJnzKeepFlagArm64Fn : Fn :=
+  ⟨"rematCmpJnzKeepFlagArm64", [i64, i64, i64, i64, i64, i64, i64, i64], [i64],
+    fun _ _ (b0, b1, b2, b3, b4, b5, b6, lim, ()) =>
+      .let_ (op2 (.add i64) (.var b0) (.imm 8#64)) fun (p0, ()) =>
+      .let_ (op2 (.add i64) (.var b1) (.imm 16#64)) fun (q0, ()) =>
+      .let_ (op2 (.add i64) (.var b2) (.imm 24#64)) fun (q1, ()) =>
+      .let_ (op2 (.add i64) (.var b3) (.imm 32#64)) fun (q2, ()) =>
+      .let_ (op2 (.add i64) (.var b4) (.imm 40#64)) fun (q3, ()) =>
+      .let_ (op2 (.add i64) (.var b5) (.imm 48#64)) fun (q4, ()) =>
+      .let_ (op2 (.add i64) (.var b6) (.imm 56#64)) fun (q5, ()) =>
+      .let_ (op2 (.add i64) (.var lim) (.imm 64#64)) fun (q6, ()) =>
+      .let_ (op2 (.add i64) (.var b0) (.var b1)) fun (k0, ()) =>
+      .let_ (op2 (.add i64) (.var b2) (.var b3)) fun (k1, ()) =>
+      .let_ (op2 (.add i64) (.var b4) (.var b5)) fun (k2, ()) =>
+      .let_ (op2 (.add i64) (.var b6) (.var lim)) fun (k3, ()) =>
+      .call (as := [i64]) (bs := [i64]) "extFn" (.var b0, ()) fun (rc0, ()) =>
+      .let_ (op2 (.add i64) (.var b0) (.var rc0)) fun (b0a, ()) =>
+      .let_ (op2 (.add i64) (.var k0) (.var b0)) fun (k0a, ()) =>
+      .let_ (op2 (.add i64) (.var k1) (.var b0a)) fun (k1a, ()) =>
+      .let_ (op2 (.add i64) (.var k2) (.var lim)) fun (k2a, ()) =>
+      .let_ (op2 (.add i64) (.var k3) (.var lim)) fun (k3a, ()) =>
+      .let_ (op2 (.add i64) (.var q0) (.var b1)) fun (q0a, ()) =>
+      .let_ (op2 (.add i64) (.var q1) (.var b2)) fun (q1a, ()) =>
+      .let_ (op2 (.add i64) (.var q2) (.var b3)) fun (q2a, ()) =>
+      .let_ (op2 (.add i64) (.var q3) (.var b4)) fun (q3a, ()) =>
+      .let_ (op2 (.add i64) (.var q4) (.var b5)) fun (q4a, ()) =>
+      .let_ (op2 (.add i64) (.var q5) (.var b6)) fun (q5a, ()) =>
+      .let_ (op2 (.add i64) (.var q6) (.var b0)) fun (q6a, ()) =>
+      .call (as := [i64]) (bs := [i64]) "extFn" (.var b0, ()) fun (rc1, ()) =>
+      .let_ (op2 (.cmp .ult i64) (.var p0) (.var lim)) fun (c, ()) =>
+      .let_ (op2 (.add i64) (.var b0) (.var k0a)) fun (s0, ()) =>
+      .let_ (op2 (.add i64) (.var s0) (.var k1a)) fun (s1, ()) =>
+      .let_ (op2 (.add i64) (.var s1) (.var k2a)) fun (s2, ()) =>
+      .let_ (op2 (.add i64) (.var s2) (.var k3a)) fun (s3, ()) =>
+      .let_ (op2 (.add i64) (.var s3) (.var q0a)) fun (s4, ()) =>
+      .let_ (op2 (.add i64) (.var s4) (.var q1a)) fun (s5, ()) =>
+      .let_ (op2 (.add i64) (.var s5) (.var q2a)) fun (s6, ()) =>
+      .let_ (op2 (.add i64) (.var s6) (.var q3a)) fun (s7, ()) =>
+      .let_ (op2 (.add i64) (.var s7) (.var q4a)) fun (s8, ()) =>
+      .let_ (op2 (.add i64) (.var s8) (.var q5a)) fun (s9, ()) =>
+      .let_ (op2 (.add i64) (.var s9) (.var q6a)) fun (s10, ()) =>
+      .let_ (op2 (.add i64) (.var s10) (.var rc1)) fun (tot, ()) =>
+      .jnz (.var c) (.ret (.var tot, ())) (.ret (.var b0, ()))⟩
+
+#guard Arm64DirPreds.armChk [rematCmpJnzKeepFlagArm64Fn] [(⟨"extFn", [i64], [i64]⟩, 0)]
+#guard countDirs isCsetDir
+  (Arm64DirPreds.armCode [rematCmpJnzKeepFlagArm64Fn] [(⟨"extFn", [i64], [i64]⟩, 0)]) == 0
+#guard match armHintsOf [rematCmpJnzKeepFlagArm64Fn] with
+  | [h] => match h.elide with | .empty => false | _ => true
+  | _ => false
+
 /-! ## 5. Axiom & Target Isolation Checks -/
 
 #print axioms LeanQbe.T.Arm64.armTarget

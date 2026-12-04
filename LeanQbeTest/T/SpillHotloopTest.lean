@@ -238,6 +238,48 @@ meta def csOrderThreeVarsFn : Fn :=
   let saved := (x64Hints csOrderThreeVarsFn).saved
   saved.length == 3 && !saved.contains .rbp && !saved.contains .r13
 
+/-! ## 3b. C5 Dead setcc Elision Across LEA / Load / Store -/
+
+meta def x64Code (f : Fn) : List x64Target.toIsa.Directive :=
+  let mf := f.mid x64LegalTarget
+  let h := Spill.hints x64Target.toIsa mf
+  match Rega.lowerFn x64Target.toIsa h mf.ext mf with
+  | .ok c => x64Target.toIsa.postPair c
+  | .error _ => []
+
+meta def isSetccDir : x64Target.toIsa.Directive → Bool
+  | .instr (.regular _ _ (.setcc _ _)) => true
+  | _ => false
+
+/-- `cmp` -> `.shl` (last use of `a`) + `.add reg, reg` (last use of `b, c`) -> `.select`:
+`SpillFlags` avoids coalescing `ra == rd` via `distinctOps`, keeping `.flag` with `0` `setcc`. -/
+meta def leaSelectDeadSrcX64Fn : Fn :=
+  ⟨"leaSelectDeadSrcX64", [i64, i64, i64, i64, i64], [i64],
+    fun _ _ (a, b, c, x, y, ()) =>
+      .let_ (op2 (.cmp .ult i64) (.var a) (.var b)) fun (cond, ()) =>
+      .let_ (op2 (.shl i64) (.var a) (.imm 2#64)) fun (scaled, ()) =>
+      .let_ (op2 (.add i64) (.var b) (.var c)) fun (sum, ()) =>
+      .let_ (op3 (.select i64) (.var cond) (.var x) (.var y)) fun (sel, ()) =>
+      .let_ (op2 (.add i64) (.var sel) (.var scaled)) fun (t0, ()) =>
+      .let_ (op2 (.add i64) (.var t0) (.var sum)) fun (res, ()) =>
+      .ret (.var res, ())⟩
+
+#guard x64Check leaSelectDeadSrcX64Fn
+#guard (x64Code leaSelectDeadSrcX64Fn).filter isSetccDir == []
+
+/-- `cmp` -> `.shl`/`.add` (`lea`) + `.load` + `.store` -> `.jnz` emits `0` `setcc`. -/
+meta def cmpJnzLeaLoadStoreX64Fn : Fn :=
+  ⟨"cmpJnzLeaLoadStoreX64", [i64, i64, i64], [i64], fun _ _ (ptr, a, v, ()) =>
+    .let_ (op2 (.cmp .ult i64) (.var a) (.imm 10#64)) fun (cond, ()) =>
+    .let_ (op2 (.shl i64) (.var a) (.imm 3#64)) fun (off, ()) =>
+    .let_ (op2 (.add i64) (.var ptr) (.var off)) fun (addr, ()) =>
+    .load i64 (.var addr) fun lv =>
+    .store (t := i64) (.var v) (.var ptr)
+    (.jnz (.var cond) (.ret (.var lv, ())) (.ret (.var off, ())))⟩
+
+#guard x64Check cmpJnzLeaLoadStoreX64Fn
+#guard (x64Code cmpJnzLeaLoadStoreX64Fn).filter isSetccDir == []
+
 /-! ## 4. Target Isolation Check -/
 
 open Lean in

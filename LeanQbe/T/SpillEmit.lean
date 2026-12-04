@@ -217,6 +217,7 @@ structure Ctx (I : Isa) where
   (latchPrefs : Trie (List (Nat × Nat)) := .empty)
   (blkLoops : Trie (List Nat) := .empty)
   (blkZ32 : Trie (Trie Bool) := .empty)
+  (distinctOps : Trie (Nat × List Nat) := .empty)
 
 def isEagerBk (bk : Trie (Nat × SlotWidth × Bool)) (x : Nat) : Bool :=
   match bk.find? x with | some (_, _, e) => e | none => false
@@ -698,7 +699,7 @@ def jumpSlotMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Tr
 private def slotOpNoLoad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (r0? : Option I.Reg)
     (lv _la : List Nat) (pd : Pend) (rl : List Nat) (gC : List (Nat × Nat))
     (ip nv0 : Nat) {ts : List Ty} (op : Op VNat ts) : List Nat :=
-  if (c.addrDeps.find? ip).isSome then []
+  if (c.addrDeps.find? ip).isSome || (c.distinctOps.find? ip).isSome then []
   else
     let (rlWG, _) := splitReloadRegs home rl
     let clobG := (pd.gRg.map fun (_, d, _) => d) ++ rlWG
@@ -815,8 +816,9 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
         if noLoad.isEmpty then (mvs0, gC1, vC1, df1)
         else buildPre c home st.usedCs lv laAfter ops pd
           (splitMoves c home bk false rl) rlWG rlWV gC vC noLoad evAfter
+      let prefVar := if (c.distinctOps.find? ip).isSome then none else prefOpVarSkip op k.lv noLoad
       let (dest, gSt', vSt', wG, wV) := allocDefs c home bk st.usedCs defs k.lv
-        (prefOpVarSkip op k.lv noLoad) gC1 (vC1.map Prod.snd) st.dest evAfter (df1.map (·.2.2))
+        prefVar gC1 (vC1.map Prod.snd) st.dest evAfter (df1.map (·.2.2))
       let (mvs, df2) := flushDf c (natMem ·.2.2 wG) mvs0 df1
       let var' := match r0, r1, st.variant.find? ip, dest.find? nv0 with
         | some a0, some a1, none, some (.gpr rd) =>

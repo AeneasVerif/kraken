@@ -68,6 +68,40 @@ def probeOp (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (fArg fDst : Nat �
     (vh : VariantHint) : Option FlagMask :=
   (probeOpLen I r0 r1 v0 v1 fArg fDst immF nv0 op vh).map Prod.fst
 
+/-- Probe `op` with `dst` in `r1` distinct from argument register `r0` (`r0 != r1`), detecting
+3-address flag-free encodings such as x64 `lea` on `shl` imm `{1,2,3}` and `add` reg+reg. -/
+def probeDistinctOp (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+    (fArg fDst : Nat → Option I.Cond) (nv0 : Nat) {ts : List Ty} (op : Op VNat ts)
+    (vh : VariantHint) : Option FlagMask :=
+  if r0 == r1 then none
+  else
+    (mkDummyPArgs r0 v0 fArg none op.args).bind fun pas =>
+      (mkDummyPDsts r1 r0 v0 v1 fDst nv0 ts).bind fun dsts =>
+        if (tupDstVecs dsts).isEmpty && (tupArgVecs pas).isEmpty then
+          (I.gpr.op op.code pas dsts vh).map Prod.snd
+        else none
+
+/-- True when `op` is a 32/64-bit `shl`-imm or `add`-reg-reg that preserves `reqMask` iff its
+GPR destination is kept distinct from its GPR operand registers. -/
+def distinctSrcDst? (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+    (fArg fDst : Nat → Option I.Cond) (nv0 : Nat) (reqMask : FlagMask)
+    {ts : List Ty} (op : Op VNat ts) : Option (FlagMask × Nat × List Nat) :=
+  match ts with
+  | [.bits w] =>
+    if !(Nat.beq w 32 || Nat.beq w 64) then none
+    else
+      let { sig := _, code, args } := op
+      let ok := match code, args with
+        | .shl (.bits w'), (.var x, .imm _, ()) => Nat.beq w' w && !Nat.beq x nv0
+        | .add (.bits w'), (.var x, .var y, ()) =>
+          Nat.beq w' w && !Nat.beq x nv0 && !Nat.beq y nv0
+        | _, _ => false
+      if !ok then none
+      else
+        (probeDistinctOp I r0 r1 v0 v1 fArg fDst nv0 op .default).bind fun cl =>
+          if FlagMask.disjoint reqMask cl then some (cl, nv0, opVarIds op) else none
+  | _ => none
+
 def altVariantsFor {ts : List Ty} (op : Op VNat ts) : List VariantHint :=
   let { sig := _, code, args } := op
   match code, args with
@@ -99,6 +133,7 @@ structure FlagHints (Cond : Type) where
   variant : Trie VariantHint := .empty
   clearAt : Trie Bool := .empty
   deadFlags : Trie Bool := .empty
+  distinctOps : Trie (Nat × List Nat) := .empty
 
 structure ScanInfo where
   badFlag : Trie Bool := .empty
@@ -1008,6 +1043,7 @@ structure FlagArrSt (Cond : Type) where
   clearAt : Std.HashSet Nat := {}
   lockedClob : Std.HashMap Nat FlagMask := {}
   clearProtected : Std.HashSet Nat := {}
+  distinctOps : Std.HashMap Nat (Nat × List Nat) := {}
 
 def maskOfArr {I : Isa} (fh : Array (Option I.Cond)) (xs : List Nat) : FlagMask :=
   xs.foldl (fun m x =>
@@ -1022,7 +1058,8 @@ def lockVhArr {C : Type} (ip : Nat) (vh : VariantHint) (cl : FlagMask)
 def probeInterveningArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     (conds : List I.Cond) (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo)
     (fArg : Nat → Option I.Cond) (reqMask : FlagMask) (ip : Nat)
-    (st : FlagArrSt I.Cond) : Option (FlagArrSt I.Cond) :=
+    (st : FlagArrSt I.Cond) (badDistinct : Std.HashSet Nat := {}) :
+    Option (FlagArrSt I.Cond) :=
   match st.lockedClob.get? ip with
   | some cl => if FlagMask.disjoint reqMask cl then some st else none
   | none => match s0.nodeAt.getD ip none with
@@ -1089,9 +1126,18 @@ def probeInterveningArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
           if ok then some st else none
         else none
       | _, _, _ =>
-        (VariantHint.default :: altVariantsFor op).findSome? fun vh =>
+        let std? := (VariantHint.default :: altVariantsFor op).findSome? fun vh =>
           (probeOp I r0 r1 v0 v1 fArg (st.flagHome.getD · none) none nv0 op vh).bind fun cl =>
             if FlagMask.disjoint reqMask cl then some (lockVhArr ip vh cl st) else none
+        match std? with
+        | some st' => some st'
+        | none =>
+          if badDistinct.contains ip || (st.flagHome.getD nv0 none).isSome then none
+          else
+            (distinctSrcDst? I r0 r1 v0 v1 fArg (st.flagHome.getD · none) nv0 reqMask op).map
+              fun (cl, dNv0, srcs) =>
+                let st1 := lockVhArr ip .default cl st
+                { st1 with distinctOps := st1.distinctOps.insert ip (dNv0, srcs) }
     | some (.load _ _ _ t _ _) =>
       match I.gpr.load t r0 (.baseDisp r0 0) <|> v0.bind (I.vec.vload t · (.baseDisp r0 0)) with
       | some (_, cl) => if FlagMask.disjoint reqMask cl then some st else none
@@ -1110,8 +1156,8 @@ def probeInterveningArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
 
 def placeOrHoistClearArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     (conds : List I.Cond) (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo)
-    (cc : I.Cond) (ip : Nat) (extraLive : Std.HashSet Nat) (st : FlagArrSt I.Cond) :
-    Option (FlagArrSt I.Cond) :=
+    (cc : I.Cond) (ip : Nat) (extraLive : Std.HashSet Nat) (st : FlagArrSt I.Cond)
+    (badDistinct : Std.HashSet Nat := {}) : Option (FlagArrSt I.Cond) :=
   if !I.gpr.zeroFlags.contains cc then none else
     let noLive (xs : List Nat) :=
       xs.all fun y => !extraLive.contains y && (st.flagHome.getD y none).isNone
@@ -1130,7 +1176,8 @@ def placeOrHoistClearArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
             let st'? := path.foldl (fun acc? ip' => acc?.bind fun stAcc =>
               let req := I.gpr.condReads cc ||| maskOfArr stAcc.flagHome (ra.liveAfter.getD ip' [])
               let fArg x := if extraLive.contains x then some cc else stAcc.flagHome.getD x none
-              probeInterveningArr I r0 r1 v0 v1 conds isCandArr s0 ra fArg req ip' stAcc)
+              probeInterveningArr I r0 r1 v0 v1 conds isCandArr s0 ra fArg req ip' stAcc
+                badDistinct)
               (some st)
             st'?.map fun st1 =>
               let cp := (ip :: path).foldl (fun s ip' => s.insert ip') st1.clearProtected
@@ -1138,7 +1185,8 @@ def placeOrHoistClearArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
 
 def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
     (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo) (vars : List Nat)
-    (st : FlagArrSt I.Cond) : Option (FlagArrSt I.Cond) :=
+    (st : FlagArrSt I.Cond) (badDistinct : Std.HashSet Nat := {}) :
+    Option (FlagArrSt I.Cond) :=
   let varSet : Std.HashSet Nat := Std.HashSet.ofList vars
   let liveSet : Std.HashSet Nat := vars.foldl
     (fun s v => (ra.varLiveIps.getD v []).foldl (fun s ip => s.insert ip) s) {}
@@ -1212,7 +1260,7 @@ def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : Li
                   let immF := if I.gpr.zeroFlags.contains cc then some cc else none
                   (tryVh immF vh).bind fun cl =>
                     (placeOrHoistClearArr I r0 r1 v0 v1 conds isCandArr s0 ra cc ip varSet
-                      stAcc).map (lockVhArr ip vh cl ·)
+                      stAcc badDistinct).map (lockVhArr ip vh cl ·)
               | _ => none
             clr? <|> vhs.findSome? fun vh => (tryVh none vh).map (lockVhArr ip vh · stAcc)
           | _, _, _ => none
@@ -1263,12 +1311,14 @@ def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : Li
         let liveOther := (ra.liveAfter.getD ip' []).filter (!varSet.contains ·)
         let req := I.gpr.condReads cc ||| maskOfArr stAcc.flagHome liveOther
         let fArgAcc x := if varSet.contains x then some cc else stAcc.flagHome.getD x none
-        probeInterveningArr I r0 r1 v0 v1 conds isCandArr s0 ra fArgAcc req ip' stAcc)
+        probeInterveningArr I r0 r1 v0 v1 conds isCandArr s0 ra fArgAcc req ip' stAcc
+          badDistinct)
       (some st2)
     let st4? := st3?.bind fun st3 =>
       vars.foldl (fun acc? p =>
         (s0.immFalseByParam.getD p []).foldl (fun acc2? ipJ => acc2?.bind fun stAcc =>
-          placeOrHoistClearArr I r0 r1 v0 v1 conds isCandArr s0 ra cc ipJ varSet stAcc) acc?)
+          placeOrHoistClearArr I r0 r1 v0 v1 conds isCandArr s0 ra cc ipJ varSet stAcc
+            badDistinct) acc?)
         (some st3)
     st4?.map fun st4 =>
       { st4 with flagHome := vars.foldl (fun fh v => fh.set! v (some cc)) st4.flagHome }
@@ -1283,7 +1333,8 @@ def ufFindArr (rep : Array Nat) (x : Nat) : Nat :=
 
 def colorRoundArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
     (lTrie : Trie (List Nat)) (t : Tree) (s0 : ScanArrInfo) (isCandArr : Array Bool)
-    (baseLi? baseLa? : Option (Array (List Nat)) := none) :
+    (baseLi? baseLa? : Option (Array (List Nat)) := none)
+    (badDistinct : Std.HashSet Nat := {}) :
     FlagArrSt I.Cond × List Nat × Array (List Nat) × Array (List Nat) :=
   let initR : RangeArrInfo := {
     prevIp := Array.replicate s0.nip none,
@@ -1324,14 +1375,15 @@ def colorRoundArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : Lis
   let st0 : FlagArrSt I.Cond := { flagHome := Array.replicate s0.nv none }
   let st1 := bpWebs.foldl (fun st vs =>
     if vs.any (fun v => (st.flagHome.getD v none).isSome) then st else
-      match tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st with
+      match tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st badDistinct with
       | some st' => st'
       | none =>
         (vs.filter (!s0.isBParam.getD · false)).foldl (fun stAcc v =>
-          (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra [v] stAcc).getD stAcc) st) st0
+          (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra [v] stAcc badDistinct).getD
+            stAcc) st) st0
   let st2 := ((locWebs.mergeSort (fun a b => a.1 ≤ b.1)).map Prod.snd).foldl (fun st vs =>
     if vs.any (fun v => (st.flagHome.getD v none).isSome) then st
-    else (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st).getD st) st1
+    else (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st badDistinct).getD st) st1
   (st2, cands, ra0.liveIn, ra0.liveAfter)
 
 def jumpHasFlagImm {C : Type} (fh : Array (Option C)) :
@@ -1543,7 +1595,8 @@ is rerun, so no colored web relies on an unchosen variant. -/
 @[expose]
 def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond) (nv : Nat)
     (fnParams : List Nat) (cross : Trie Bool) (bparams : Trie (List Nat)) (tys : Trie Ty)
-    (lTrie : Trie (List Nat)) (t : Tree) : FlagHints I.Cond :=
+    (lTrie : Trie (List Nat)) (t : Tree) (badDistinct : Std.HashSet Nat := {}) :
+    FlagHints I.Cond :=
   let nip := maxIpTree t 0
   let emptyNext := nextCmpEmptyArr t nip
   let doPlainNf := isaHasPlainBinNoFlags I r0 r1
@@ -1601,9 +1654,11 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
       a
     let rec loop : Nat → Array Bool → Option (Array (List Nat)) → Option (Array (List Nat)) →
         FlagArrSt I.Cond
-      | 0, isCand, bl?, ba? => (colorRoundArr I r0 r1 v0 v1 conds lTrie t s0 isCand bl? ba?).1
+      | 0, isCand, bl?, ba? =>
+        (colorRoundArr I r0 r1 v0 v1 conds lTrie t s0 isCand bl? ba? badDistinct).1
       | fuel + 1, isCand, bl?, ba? =>
-        let (st, cands, li, la) := colorRoundArr I r0 r1 v0 v1 conds lTrie t s0 isCand bl? ba?
+        let (st, cands, li, la) :=
+          colorRoundArr I r0 r1 v0 v1 conds lTrie t s0 isCand bl? ba? badDistinct
         let newFail := cands.filter fun x => (st.flagHome.getD x none).isNone
         if newFail.isEmpty then st
         else
@@ -1622,8 +1677,9 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
     let vhTrie0 := st.variant.fold (fun m ip vh => m.insert ip vh) .empty
     let vhTrie := if doPlainNf then fillDeadNoFlags df0 t vhTrie0 else vhTrie0
     let clrTrie := st.clearAt.fold (fun m ip => m.insert ip true) .empty
+    let distTrie := st.distinctOps.fold (fun m ip v => m.insert ip v) .empty
     { flagHome := fhTrie, variant := vhTrie, clearAt := clrTrie,
-      deadFlags := arrayToDeadTrie df2 }
+      deadFlags := arrayToDeadTrie df2, distinctOps := distTrie }
 
 end SpillFlags
 end LeanQbe.T
