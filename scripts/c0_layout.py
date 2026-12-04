@@ -227,9 +227,6 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_sweep_build_partition_table_wp",
         "kissat_sweep_extract_partition_table_wp",
     }),
-    "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpPart1.lean": frozenset({
-        "kissat_sweep_refine_partition_wp",
-    }),
     "LeanQbe/T/Examples/Kissat/Proof/Sweep/WpSim.lean": frozenset({
         "kissat_sweep_refine_signatures_wp",
         "kissat_sweep_randomize_phases_wp",
@@ -383,11 +380,6 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     }),
     "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpFwdSubsume.lean": frozenset({
         "kissat_congruence_forward_subsume_wp",
-    }),
-    "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpIte0a.lean": frozenset({
-        "kissat_congruence_u64_sift_wp",
-        "kissat_congruence_u64_sort_wp",
-        "kissat_congruence_bsearch_u64_wp",
     }),
     "LeanQbe/T/Examples/Kissat/Proof/Congruence/WpIte0b.lean": frozenset({
         "kissat_congruence_copy_condbin_wp",

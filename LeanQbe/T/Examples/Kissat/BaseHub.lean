@@ -205,6 +205,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Compact.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Inv
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Mem
+public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpBin0
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpBin1
@@ -223,7 +224,6 @@ public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpExtractFid1
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpExtractFidA
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpFwdSubsume
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpFwdSubsume0
-public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte0a
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte0b
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte1
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte1a
@@ -446,6 +446,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Substitute.TarjanInv1
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.LemmasCommon
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.LemmasCone
+public import LeanQbe.T.Examples.Kissat.Proof.Sweep.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.State
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpCands
@@ -459,7 +460,6 @@ public import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpDriver1
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpEls0
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpEls1
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpPart0
-public import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpPart1
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpSim
 public import LeanQbe.T.Examples.Kissat.Proof.Tiers.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Tiers.Shim

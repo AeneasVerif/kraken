@@ -22,44 +22,40 @@ import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGate
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpWorklist1
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpSubsume0
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpFwdSubsume
-import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte0a
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_u64_sift
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_u64_sort
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_bsearch_u64
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte0b
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte1
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpDense
+import LeanQbe.T.Examples.Kissat.Proof.Congruence.Shim
 
-/-!
-# Canonical Segment Certificate for `Kissat.Src.Congruence` (`Kissat.Proof.Congruence.Cert`)
-
-Proves `cert : SegCert Spec.deps Src.Congruence.fns Spec.specs` (`32` C0 functions)
-against `Kissat.Src.Congruence.fns` via `Spec.has_full_cong_*` and `SpecEntry.Impl.of`.
--/
-
+/-! # Canonical Segment Certificate for `Kissat.Src.Congruence` (`32` C0 fns) -/
 set_option autoImplicit false
+namespace LeanQbe.T.Examples.Kissat.Proof.Congruence
+open LeanQbe.T LeanQbe.T.Examples.Kissat.Src.Congruence
+  LeanQbe.T.Examples.Kissat.Proof.Congruence.Spec
+private theorem impl_le {Γ : Env} {nm : Sym} {as rs : List Ty} {b : Func as rs}
+    {S S' : Spec as rs} (hle : S.Le S')
+    (hwp : ∀ a m Q X, S' a m Q X → Func.wp Γ b a m Q X) :
+    SpecEntry.Impl Γ ⟨nm, as, rs, b⟩ ⟨nm, as, rs, S, true⟩ :=
+  SpecEntry.Impl.of fun a m Q X h => hwp a m Q X (hle a m Q X h)
 
 public section
 
-namespace LeanQbe.T.Examples.Kissat.Proof.Congruence
-
-open LeanQbe.T
-open LeanQbe.T.Examples.Kissat.Src.Congruence
-open LeanQbe.T.Examples.Kissat.Proof.Congruence.Spec
-
-/-- Canonical segment certificate for `LeanQbe.T.Examples.Kissat.Src.Congruence`
-    (`32` fns, `Spec.deps` = `Arena ++ Clause ++ Limits ++ Watch ++ Dense`). -/
+/-- Canonical segment certificate for `LeanQbe.T.Examples.Kissat.Src.Congruence` (`32` fns). -/
 theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
   intro Γ hdeps hrows
   have hArena : Γ.Sat Arena.Spec.specs := hdeps.left.left.left.left
   have hClause : Γ.Sat Clause.Spec.specs := hdeps.left.left.left.right
-  have hLimits : Γ.Sat Limits.Spec.specs := hdeps.left.left.right
   have hWatch : Γ.Sat Watch.Spec.specs := hdeps.left.right
-  have hDense : Γ.Sat Dense.Spec.specs := hdeps.right
-  have hDenseProp := Dense.Spec.has_kissat_dense_propagate hDense
+  have hDenseProp := Dense.Spec.has_kissat_dense_propagate hdeps.right
   have hNext := Arena.Spec.has_kissat_arena_next hArena
   have hAddBin := Clause.Spec.has_kissat_new_binary_clause hClause
   have hAddUnit := Clause.Spec.has_kissat_assign_unit hClause
-  have hSort : Γ.Has "kissat_sort_u32" Proof.Spec.fullSortU32Spec :=
-    Env.Sat.has hLimits (List.getElem_mem (l := Limits.Spec.specs) (n := 7) (by decide))
-      Limits.Spec.fullSortU32Spec_xfree
+  have hSort : Γ.Has "kissat_sort_u32" Proof.Spec.fullSortU32Spec := Env.Sat.has
+    hdeps.left.left.right (List.getElem_mem (l := Limits.Spec.specs) (n := 7) (by decide))
+    Limits.Spec.fullSortU32Spec_xfree
   have hHasBin := Watch.Spec.has_kissat_has_binary hWatch
   have hWatchPush := Watch.Spec.has_kissat_push_watch hWatch
   have hFind := has_kissat_congruence_find hrows
@@ -123,9 +119,10 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     , SpecEntry.Impl.of (kissat_congruence_sort_pairs_wp Γ hSiftPairs)
     , SpecEntry.Impl.of (kissat_congruence_forward_subsume_wp Γ hNext hAddUnit hFind hSortPairs
         hWatchPush hDenseProp)
-    , SpecEntry.Impl.of (kissat_congruence_u64_sift_wp Γ)
-    , SpecEntry.Impl.of (kissat_congruence_u64_sort_wp Γ hU64Sift)
-    , SpecEntry.Impl.of (kissat_congruence_bsearch_u64_wp Γ)
+    , impl_le Shim.congU64Sift_legacy_le (Proofs.Congruence.kissat_congruence_u64_sift_wp Γ)
+    , impl_le Shim.congU64Sort_legacy_le (Proofs.Congruence.kissat_congruence_u64_sort_wp Γ
+        (hU64Sift.of_le Shim.congU64Sift_new_to_legacy))
+    , impl_le Shim.congBsearchU64_legacy_le (Proofs.Congruence.kissat_congruence_bsearch_u64_wp Γ)
     , SpecEntry.Impl.of (kissat_congruence_copy_condbin_wp Γ hU64Sort)
     , SpecEntry.Impl.of (kissat_congruence_extract_condeq_wp Γ hBs hU64Sort)
     , SpecEntry.Impl.of (kissat_congruence_merge_condeq_wp Γ)
@@ -136,5 +133,5 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     , trivial
     ⟩
 
-end LeanQbe.T.Examples.Kissat.Proof.Congruence
 end
+end LeanQbe.T.Examples.Kissat.Proof.Congruence

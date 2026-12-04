@@ -15,19 +15,13 @@ import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpDriver1
 import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpEls0
 import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpEls1
 import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpPart0
-import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpPart1
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_partition
+import LeanQbe.T.Examples.Kissat.Proof.Sweep.Shim
 import LeanQbe.T.Examples.Kissat.Proof.Sweep.WpSim
 
-/-!
-# Canonical Segment Certificate for `Kissat.Src.Sweep` (`Kissat.Proof.Sweep.Cert`)
-
-Proves `cert : SegCert Spec.deps Src.Sweep.fns Spec.specs` (`20` C0 functions)
-against `Kissat.Src.Sweep.fns` on flat `CanonicalEnv`.
-Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas/sections; `<= 100` cols.
--/
-
+/-! # Canonical Segment Certificate for `Kissat.Src.Sweep` (`Kissat.Proof.Sweep.Cert`)
+    `20` C0 fns against `Kissat.Src.Sweep.fns` on flat `CanonicalEnv`. -/
 set_option autoImplicit false
-
 public section
 
 namespace LeanQbe.T.Examples.Kissat.Proof.Sweep
@@ -89,14 +83,14 @@ theorem cert : SegCert Spec.deps Src.Sweep.fns Spec.specs := by
     , SpecEntry.Impl.of (kissat_sweep_rearm_wp Γ)
     , SpecEntry.Impl.of (kissat_sweep_build_partition_table_wp Γ hMaxV)
     , SpecEntry.Impl.of (kissat_sweep_extract_partition_table_wp Γ hMaxV)
-    , SpecEntry.Impl.of (kissat_sweep_refine_partition_wp Γ hMaxV)
+    , SpecEntry.Impl.of fun a m Q X h => Proofs.Sweep.kissat_sweep_refine_partition_wp Γ
+        (hMaxV.of_le Shim.kittenMaxVars_le_m6) a m Q X (Shim.sweepRefinePart_legacy_le a m Q X h)
     , SpecEntry.Impl.of
         (kissat_sweep_backbone_units_wp Γ hMaxV hK6Flip hRefineSig hSwpSolve hAddUnit hAddLive
           hRearm)
     , SpecEntry.Impl.of
         (kissat_sweep_equivalence_classes_wp Γ hMaxV hBuildPht hExtractPht hK6Flip hRefineSig
-          hRefinePart
-          hSwpSolve hAddLive hRearm)
+          hRefinePart hSwpSolve hAddLive hRearm)
     , SpecEntry.Impl.of (kissat_sweep_substitute_arena_wp Γ hFind hWatchPush hAddUnit hAddBin)
     , SpecEntry.Impl.of (kissat_sweep_substitute_literal_wp Γ hAddUnit hAddBin hElsAr)
     , SpecEntry.Impl.of (kissat_sweep_dense_substitute_wp Γ hFind hAddUnit hElsLit hAddBin
