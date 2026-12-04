@@ -82,31 +82,23 @@ abbrev ax_inl_chunk_maxDup := @kissatInlChunkPolicy_maxTotalDup
 abbrev ax_inl_chunk_reqLoop := @kissatInlChunkPolicy_requireLoopSite
 abbrev ax_inl_chunk_parity := @kissatInlChunkPolicy_parity
 
--- `Build.Common.CertParamCommon` public theorems (`FnSpec`-level)
+-- `Build.Common.CertParamCommon` public theorems (`FnSpec`-level & `EntryFnPack`)
 abbrev ax_solve_fnspec := @solve_bytes_unsat_of_fnspec
 abbrev ax_correct_fnspec := @unsat_correct_of_fnspec
 abbrev ax_nv_fnspec := @unsat_nonvacuous_of_fnspec
 abbrev ax_run_fnspec := @run_unsat_of_fnspec
+abbrev ax_entry_pack_mono := @EntryFnPack.mono
+abbrev ax_entry_pack_abi := @EntryFnPack.ofAbi
+abbrev ax_entry_pack_compile := @EntryFnPack.ofCompile
+abbrev ax_entry_pack_solve := @EntryFnPack.solve
+abbrev ax_entry_pack_correct := @EntryFnPack.correct
+abbrev ax_entry_pack_nv := @EntryFnPack.nv
+abbrev ax_entry_pack_run := @EntryFnPack.run
 
--- `Build.Common.CertParamCommon` generic `M'` / `LinkedCert` / `compileModule` theorems
-abbrev ax_mod_fnspec_cert_ok := @module_fnspec_of_cert_moduleOk
-abbrev ax_mod_fnspec_maxB_cert_ok := @module_fnspec_maxB_of_cert_moduleOk
-abbrev ax_entry_cert_ok := @entryFn_spec_of_cert_moduleOk
-abbrev ax_mod_fnspec_compile_mod := @module_fnspec_of_compile_mod
-abbrev ax_mod_fnspec_maxB_compile_mod := @module_fnspec_maxB_of_compile_mod
-abbrev ax_entry_compile_mod := @entryFn_spec_of_compile_mod
-abbrev ax_solve_entry_cert := @solve_bytes_unsat_entry_of_cert
-abbrev ax_correct_entry_cert := @unsat_correct_entry_of_cert
-abbrev ax_nv_entry_cert := @unsat_nonvacuous_entry_of_cert
+-- `Build.Common.CertParamCommon` closed-host `LinkedCert` & `optInlinePolicy` theorems
 abbrev ax_run_entry_cert := @run_unsat_entry_of_cert
-abbrev ax_solve_maxB_cert := @solve_bytes_unsat_maxB_of_cert
-abbrev ax_correct_maxB_cert := @unsat_correct_maxB_of_cert
-abbrev ax_nv_maxB_cert := @unsat_nonvacuous_maxB_of_cert
 abbrev ax_run_maxB_cert := @run_unsat_maxB_of_cert
-
--- `Build.Common.CertParamCommon` `optInlinePolicy` specializations
 abbrev ax_mod_fnspec_abi := @module_fnspec_of_abi
-abbrev ax_mod_fnspec_maxB_abi := @module_fnspec_maxB_of_abi
 abbrev ax_mod_fnspec_compile := @module_fnspec_of_compile
 abbrev ax_mod_fnspec_maxB_compile := @module_fnspec_of_compile_maxB
 abbrev ax_solve_abi := @solve_bytes_unsat_of_abi
@@ -114,25 +106,12 @@ abbrev ax_correct_abi := @unsat_correct_of_abi
 abbrev ax_nv_abi := @unsat_nonvacuous_of_abi
 abbrev ax_run_abi := @run_unsat_of_abi
 abbrev ax_solve_entry_abi := @solve_bytes_unsat_entry_of_abi
-abbrev ax_correct_entry_abi := @unsat_correct_entry_of_abi
 abbrev ax_nv_entry_abi := @unsat_nonvacuous_entry_of_abi
 abbrev ax_run_entry_abi := @run_unsat_entry_of_abi
 abbrev ax_solve_maxB_abi := @solve_bytes_unsat_maxB_of_abi
-abbrev ax_correct_maxB_abi := @unsat_correct_maxB_of_abi
 abbrev ax_nv_maxB_abi := @unsat_nonvacuous_maxB_of_abi
 abbrev ax_run_maxB_abi := @run_unsat_maxB_of_abi
-abbrev ax_solve_compile_mod := @solve_bytes_unsat_of_compile_mod
-abbrev ax_correct_compile_mod := @unsat_correct_of_compile_mod
-abbrev ax_nv_compile_mod := @unsat_nonvacuous_of_compile_mod
-abbrev ax_solve_compile_mod_maxB := @solve_bytes_unsat_of_compile_mod_maxB
-abbrev ax_correct_compile_mod_maxB := @unsat_correct_of_compile_mod_maxB
-abbrev ax_nv_compile_mod_maxB := @unsat_nonvacuous_of_compile_mod_maxB
-abbrev ax_run_compile_mod_maxB := @run_unsat_of_compile_mod_maxB
-abbrev ax_solve_compile := @solve_bytes_unsat_of_compile
-abbrev ax_correct_compile := @unsat_correct_of_compile
-abbrev ax_nv_compile := @unsat_nonvacuous_of_compile
 abbrev ax_solve_compile_maxB := @solve_bytes_unsat_of_compile_maxB
-abbrev ax_correct_compile_maxB := @unsat_correct_of_compile_maxB
 abbrev ax_nv_compile_maxB := @unsat_nonvacuous_of_compile_maxB
 abbrev ax_run_compile_maxB := @run_unsat_of_compile_maxB
 
@@ -150,22 +129,16 @@ abbrev ax_run_compile_maxB := @run_unsat_of_compile_maxB
 #print axioms ax_correct_fnspec
 #print axioms ax_nv_fnspec
 #print axioms ax_run_fnspec
-#print axioms ax_mod_fnspec_cert_ok
-#print axioms ax_mod_fnspec_maxB_cert_ok
-#print axioms ax_entry_cert_ok
-#print axioms ax_mod_fnspec_compile_mod
-#print axioms ax_mod_fnspec_maxB_compile_mod
-#print axioms ax_entry_compile_mod
-#print axioms ax_solve_entry_cert
-#print axioms ax_correct_entry_cert
-#print axioms ax_nv_entry_cert
+#print axioms ax_entry_pack_mono
+#print axioms ax_entry_pack_abi
+#print axioms ax_entry_pack_compile
+#print axioms ax_entry_pack_solve
+#print axioms ax_entry_pack_correct
+#print axioms ax_entry_pack_nv
+#print axioms ax_entry_pack_run
 #print axioms ax_run_entry_cert
-#print axioms ax_solve_maxB_cert
-#print axioms ax_correct_maxB_cert
-#print axioms ax_nv_maxB_cert
 #print axioms ax_run_maxB_cert
 #print axioms ax_mod_fnspec_abi
-#print axioms ax_mod_fnspec_maxB_abi
 #print axioms ax_mod_fnspec_compile
 #print axioms ax_mod_fnspec_maxB_compile
 #print axioms ax_solve_abi
@@ -173,25 +146,12 @@ abbrev ax_run_compile_maxB := @run_unsat_of_compile_maxB
 #print axioms ax_nv_abi
 #print axioms ax_run_abi
 #print axioms ax_solve_entry_abi
-#print axioms ax_correct_entry_abi
 #print axioms ax_nv_entry_abi
 #print axioms ax_run_entry_abi
 #print axioms ax_solve_maxB_abi
-#print axioms ax_correct_maxB_abi
 #print axioms ax_nv_maxB_abi
 #print axioms ax_run_maxB_abi
-#print axioms ax_solve_compile_mod
-#print axioms ax_correct_compile_mod
-#print axioms ax_nv_compile_mod
-#print axioms ax_solve_compile_mod_maxB
-#print axioms ax_correct_compile_mod_maxB
-#print axioms ax_nv_compile_mod_maxB
-#print axioms ax_run_compile_mod_maxB
-#print axioms ax_solve_compile
-#print axioms ax_correct_compile
-#print axioms ax_nv_compile
 #print axioms ax_solve_compile_maxB
-#print axioms ax_correct_compile_maxB
 #print axioms ax_nv_compile_maxB
 #print axioms ax_run_compile_maxB
 

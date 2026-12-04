@@ -29,22 +29,15 @@ open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64 Kraken LeanQbe.T.Examp
 open Ref Src.Full Spec Proofs.Full Build.Amd64.Full
 open Build.Common.CertParamCommon Build.Common.CertParamDual
 
-private theorem mem_allChunks {s : SegChunks x64Target x64LegalTarget [] 0 2048}
-    {c : CompiledChunk x64Target x64LegalTarget [] 0} (hc : c ∈ s.chunks) :
-    ∀ {segs}, s ∈ segs → c ∈ SegChunks.allChunks segs
-  | [], hs => nomatch hs
-  | _ :: _, hs => (List.mem_cons.mp hs).elim (fun h => List.mem_append_left _ (h ▸ hc))
-      (fun h => List.mem_append_right _ (mem_allChunks hc h))
-
 /-- All `421` signatures in `Src.Full.kissatModule` are fixed by `x64LegalTarget.legalSig`. -/
 theorem legalSigAll : LegalSigAll x64LegalTarget kissatModule.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
 /-- Exact SysV x86-64 stack bound (`1752` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
 theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1752 :=
-  (fullCert.bound_eq_chunk (mem_allChunks (List.getElem_mem (l := Build.Amd64.Search.cert.chunks)
-    (n := 4) (by decide)) (List.mem_of_getElem? (rfl : allSegChunks[118]? = some _)))
-    (by decide)).trans rfl
+  (fullCert.bound_eq_chunk (SegChunks.mem_allChunks
+    (List.getElem_mem (l := Build.Amd64.Search.cert.chunks) (n := 4) (by decide))
+    (List.mem_of_getElem? (rfl : allSegChunks[118]? = some _))) (by decide)).trans rfl
 
 private theorem entry_fnSpec (hh : Host) (k₀ : Nat)
     (hc : fullCert.code.IsInfixAt (x64Target.mach.prog hh) k₀) (hu : x64Target.LabelsUnique hh) :

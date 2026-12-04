@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamDual
+public import LeanQbe.T.Examples.Kissat.Build.Common.FidelityNvCommon
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena

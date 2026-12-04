@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.KissatFidelity
+public import LeanQbe.T.Examples.Kissat.Build.Common.FidelityNvCommon
 public import LeanQbe.T.Examples.Kissat.Proofs.FullNvPhp
 
 /-!
@@ -12,9 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.FullNvPhp
 
 Lifts the kernel-verified `PHP(3,2)` (`p cnf 6 9`, `0` unit clauses, `¬ UnitUnsatTrace`,
 refuted by `kissat_lucky` with `conflicts = 0`) and concrete SAT (`"p cnf 1 1\n1 0\n"`) witnesses
-from `Proofs.FullNvPhp` onto `Build.Arm64.Full.fullCert.host` via
-`fullCert.eventually_ret1_sep_i64_inlinePlan` and `php_moduleOk`, proving `run_unsat_php`
-(`X0 = 20#64`, `phpCnf.Unsat`) and `run_sat` (`X0 = 10#64`, `¬ satCnf.Unsat ∧ ∃ α, Sat`).
+onto `Build.Arm64.Full.fullCert.host` via `Build.Common.FidelityNvCommon`.
 -/
 
 set_option autoImplicit false
@@ -25,7 +24,9 @@ namespace LeanQbe.T.Arm64.KissatFidelityNvPhp
 
 open Std Std.Sat Std.ExtHashMap Kraken
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.KissatFidelity
+open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Build.Arm64.Full
+open LeanQbe.T.Examples.Kissat.Build.Common.FidelityNvCommon
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Proofs.FullNvPhp
@@ -46,19 +47,8 @@ theorem run_unsat_php :
         (nvM6CnfPtr, BitVec.ofNat 64 phpBytes.length,
           phpWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 1024#64, ()))
         (armTarget.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
-  fullCert.eventually_ret1_sep_i64_inlinePlan armInit phpEnv php_moduleOk
-    fullSolveBytesFn_mem rfl (legalSigAll fullSolveBytesFn fullSolveBytesFn_mem).1
-    (legalSigAll fullSolveBytesFn fullSolveBytesFn_mem).2
-    phpEnv_noExit (m6NvPayload phpBytes)
-    (nvM6CnfPtr, BitVec.ofNat 64 phpBytes.length,
-      phpWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 1024#64, ())
-    20#64
-    (fun m' => phpCnf.Unsat ∧
-      (bytes nvM6CnfPtr phpBytes ⋆ region phpWorkPtr m6NvWorkLen ⋆ emp) m')
-    (by rw [m6NvPayload_length, m6NvWorkLen_eq, phpBytes_length]; decide)
+  run_unsat_php_of_cert fullCert armInit (legalSigAll fullSolveBytesFn fullSolveBytesFn_mem)
     (by decide)
-    phpEnv_witness
-    (fun _ _ h => h)
 
 /-- Closed concrete-host AAPCS64 Arm64 SAT non-vacuity run on `fullCert.host`
 (`X0 = 10#64`, `¬ satCnf.Unsat ∧ ∃ α, satCnf.Sat α`, `6,144 B` workspace). -/
@@ -75,18 +65,6 @@ theorem run_sat :
         (nvM6CnfPtr, BitVec.ofNat 64 satBytes.length,
           satWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 1024#64, ()))
         (armTarget.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
-  fullCert.eventually_ret1_sep_i64_inlinePlan armInit phpEnv php_moduleOk
-    fullSolveBytesFn_mem rfl (legalSigAll fullSolveBytesFn fullSolveBytesFn_mem).1
-    (legalSigAll fullSolveBytesFn fullSolveBytesFn_mem).2
-    phpEnv_noExit (m6NvPayload satBytes)
-    (nvM6CnfPtr, BitVec.ofNat 64 satBytes.length,
-      satWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 1024#64, ())
-    10#64
-    (fun m' => ¬ satCnf.Unsat ∧ (∃ α, satCnf.Sat α) ∧
-      (bytes nvM6CnfPtr satBytes ⋆ region satWorkPtr m6NvWorkLen ⋆ emp) m')
-    (by rw [m6NvPayload_length, m6NvWorkLen_eq, satBytes_length]; decide)
-    (by decide)
-    satEnv_witness
-    (fun _ _ h => h)
+  run_sat_of_cert fullCert armInit (legalSigAll fullSolveBytesFn fullSolveBytesFn_mem) (by decide)
 
 end LeanQbe.T.Arm64.KissatFidelityNvPhp

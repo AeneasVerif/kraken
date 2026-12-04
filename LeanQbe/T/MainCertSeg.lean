@@ -165,6 +165,13 @@ into a single `SegChunks` with `fns := allFns segs`. -/
   fns_eq := hfns.trans s.fns_eq
   maxBound_le := s.maxBound_le
 
+theorem mem_allChunks {s : SegChunks T lt exits nX maxBound}
+    {c : CompiledChunk T lt exits nX} (hc : c ∈ s.chunks) :
+    ∀ {segs}, s ∈ segs → c ∈ allChunks segs
+  | [], hs => nomatch hs
+  | _ :: _, hs => (List.mem_cons.mp hs).elim (fun h => List.mem_append_left _ (h ▸ hc))
+      (fun h => List.mem_append_right _ (mem_allChunks hc h))
+
 end SegChunks
 
 /-! ## 2. 2-Level Balanced `CheckedSegGroup` Tree -/
