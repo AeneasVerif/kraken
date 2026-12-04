@@ -79,7 +79,6 @@ public import LeanQbe.T.IfOptLemmas0
 public import LeanQbe.T.IfOptLemmas1
 public import LeanQbe.T.IfOptLemmas2
 public import LeanQbe.T.Inline
-public import LeanQbe.T.InlineChunk
 public import LeanQbe.T.InlineLemmas
 public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.InlinePlanLemmas
@@ -206,7 +205,6 @@ public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.MainCertFlatDecode
 public import LeanQbe.T.MainCertFlatElab
 public import LeanQbe.T.MainCertInline
-public import LeanQbe.T.MainCertInlineChunk
 public import LeanQbe.T.MainCertInlineMeta
 public import LeanQbe.T.MainCertInlineProof
 public import LeanQbe.T.MainCertMeta

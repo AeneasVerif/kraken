@@ -15,7 +15,6 @@ public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersCow
 public import LeanQbe.T.LeanLCNF.LcnfC0ContainersSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0Demo
 public import LeanQbe.T.LeanLCNF.LcnfC0DemoProof

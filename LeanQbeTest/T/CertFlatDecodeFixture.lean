@@ -4,16 +4,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.MainCertInlineChunk
+public import LeanQbe.T.MainCertInline
 meta import Lean
-meta import LeanQbe.T.MainCertInlineChunk
+meta import LeanQbe.T.MainCertInline
 
 /-!
 # Test Fixture for `(compile := false)` `TFlatFn` Materialization (`CertFlatDecodeFixture`)
 
-Materializes a 6-function module using default `(compile := false)` on `inline_mod!`,
-`inline_mod_chunk!`, and `inline_mod_join!` to verify zero-`meta import` `.olean` decoding in
-`LeanQbeTest.T.CertFlatDecodeTest`.
+Materializes a 6-function module using default `(compile := false)` on `inline_mod!` to verify
+zero-`meta import` `.olean` decoding in `LeanQbeTest.T.CertFlatDecodeTest` and flat-cert parity in
+`CompileFlatCertTest` / `CompileFlatCertArm64Test`.
 -/
 
 set_option autoImplicit false
@@ -88,11 +88,10 @@ def fixSrcMod : Module :=
 def fixPol : InlinePolicy :=
   { budget := fun _ => 8, maxCallerSize := 200, maxCallerCalls := 8 }
 
-inline_chunk_base! fixBase fixSrcMod fixPol
-inline_mod_chunk! fixC0 fixBase fixSrcMod fixPol 0 4
-inline_mod_chunk! fixC1 fixBase fixSrcMod fixPol 4 1 (prev := fixC0)
-inline_mod_chunk! fixC2 fixBase fixSrcMod fixPol 5 1 (prev := fixC1) (isLast := true)
-inline_mod_join! fixMod fixFns fixSrcMod fixPol fixBase [fixC0, fixC1, fixC2]
+inline_mod! fixMod fixSrcMod fixPol
+
+/-- Flattened inlined function list matching `fixMod.fns`. -/
+@[expose] noncomputable def fixFns : List Fn := fixMod.fns
 
 inline_mod! fixSingleMod fixSrcMod fixPol
 

@@ -1790,7 +1790,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce_purge
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_less
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_sift
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_sort_reducibles
-public import LeanQbe.T.Examples.Kissat.Spec.Ref
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep

@@ -20,7 +20,7 @@ meta import LeanQbe.T.MainHints
 
 1. Publicly imports ONLY `LeanQbeTest.T.CertFlatDecodeFixture` (NO `meta import` of the inlined
    fixture!), exercising `compile_linked_chunks!` and `eval_prefix_ext!` (`(pruneFor := ...)`,
-   `(prefixDef := ...)`) over `(compile := false)` `inline_mod_chunk!` / `inline_mod_join!`.
+   `(prefixDef := ...)`) over `(compile := false)` `inline_mod!`.
 2. Exhaustively round-trips all `64` `OpCode` constructors, all `CmpOp`/`FCmpOp`/`Ty`/`Val`/`Arg`
    shapes, and all `TFlat`/`TBlocks` constructors via `InlineMeta.tflatToExpr` and `decodeTFlat`.
 3. Checks `decodeFlatSliceExpr` (`some` + genuine kernel equality proof on materialized slices,
@@ -73,8 +73,8 @@ theorem fix_single_flat_ok :
     fixSingleMod.fns = fixSingleMod.flatFns.map TFlatFn.toFn :=
   fixSingleMod.fns_flat_eq
 
-theorem fix_c0_flat_ok : fixC0.fns = fixC0.flatFns.map TFlatFn.toFn :=
-  fixC0.fns_flat_eq
+theorem fix_mod_eq : fixMod = fixSrcMod.optInlinePolicy fixPol :=
+  fixMod.eq
 
 section MetaDecodeChecks
 
@@ -160,7 +160,7 @@ private def assertRoundTrip (rs : List Ty) (tf : TFlat rs) (label : String) : Me
   assertRoundTrip [i64] fullTf "all_tflat_ctors"
   -- 3. Verify noncomputable + exposed .olean encoding and decodeFlatSliceExpr.
   let env ← getEnv
-  for nm in [``fixMod, ``fixFns, ``fixMod.flatFns, ``fixC0.flat.f0, ``fixC0.fn.f0] do
+  for nm in [``fixMod, ``fixFns, ``fixMod.flatFns, ``fixMod.flat.f0, ``fixMod.fn.f0] do
     if !Lean.isNoncomputable env nm then
       throwError "expected '{nm}' to be noncomputable"
     match env.find? nm with
@@ -197,7 +197,7 @@ end MetaDecodeChecks
 
 #print axioms fix_fns_flat_ok
 #print axioms fix_single_flat_ok
-#print axioms fix_c0_flat_ok
+#print axioms fix_mod_eq
 #print axioms fixCert1
 #print axioms fixCert2
 #print axioms fixCertFull

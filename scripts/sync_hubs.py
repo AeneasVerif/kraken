@@ -250,8 +250,6 @@ NONCORE_LOGIC_MODULES: frozenset[str] = frozenset(
     {
         "LeanQbe.T.Logic.CanonicalEnv",
         "LeanQbe.T.Logic.MemAlgebra",
-        "LeanQbe.T.Logic.SlabLayoutElab",
-        "LeanQbe.T.Logic.U32",
     }
 )
 

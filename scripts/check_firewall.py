@@ -83,7 +83,6 @@ CERT_ELAB_MODS = frozenset(
     {
         "LeanQbe.T.MainCertElab",
         "LeanQbe.T.MainCertInline",
-        "LeanQbe.T.MainCertInlineChunk",
         "LeanQbe.T.MainCertScc",
         "LeanQbe.T.MainCertSlices",
         "LeanQbe.T.MainLinkSplice",
@@ -255,7 +254,6 @@ M1_DIRECT_EXEC_ROOTS: tuple[str, ...] = (
 M1_EXTRA_CERT_ELAB_FILES: tuple[str, ...] = (
     "LeanQbe/T/MainCertSegStaged.lean",
     "LeanQbe/T/MainCertInline.lean",
-    "LeanQbe/T/MainCertInlineChunk.lean",
     "LeanQbe/T/MainCertScc.lean",
 )
 M2_SCOPE_RE = re.compile(
@@ -265,7 +263,6 @@ M2_SCOPE_RE = re.compile(
 M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
     {
         "MainCertInline",
-        "MainCertInlineChunk",
         "MainCertInlineMeta",
         "MainCertMeta",
         "MainCertScc",
