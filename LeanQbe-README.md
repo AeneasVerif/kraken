@@ -38,7 +38,7 @@ and OS loader) is listed under [Explicit Non-Claims](#explicit-non-claims--known
   Frontends                        Typed SSA IR & WP Logic                Backends & Assembly
   ─────────────────────────────    ───────────────────────────────────    ──────────────────────────
   Extended C0 + FrameCalc          ┌─────────────────────────────────┐    ┌────────────────────────┐
-  WebAssembly (SFI sandbox)   ───▶ │ PHOAS / First-Order SSA IR      │───▶│ SysV x86-64 (+AVX2/512)│
+  WebAssembly (SFI sandbox)   ───▶ │ PHOAS / First-Order SSA IR      │───▶│ SysV x86-64            │
   Lean LCNF (first-order)          │ Separation-logic WP (Mem 64)    │    │ AAPCS64 AArch64        │
   Direct QBE SSA IR                │ earlyOpt → legal → mid/lateOpt  │    │ Pure-Lean ELF64 .o /   │
                                    │ → spill → rega → LinkedCert     │    │ X64 & Arm64 AsmV2      │

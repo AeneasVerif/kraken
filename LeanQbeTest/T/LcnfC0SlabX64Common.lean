@@ -32,7 +32,7 @@ theorem mem_At_disjoint_x64InitMem {base : BitVec 64} {bs : List UInt8}
   rw [inter_eq, mem_inter_iff]
   rintro ⟨h1, h2⟩
   rw [mem_At_iff] at h1
-  rw [x64InitMem, mem_At_iff] at h2
+  rw [x64InitMem, x64InitMemAt, mem_At_iff] at h2
   rcases h1 with ⟨i, hi, rfl⟩
   rcases h2 with ⟨j, hj, heq⟩
   rw [hlen] at hi
@@ -75,8 +75,7 @@ theorem slab_machine_dmem_entry {as : List Ty} {mem : Mem 64} (b : Nat)
       emp) := by
   have hsp : (x64InitState (as := as) b [] args).regs.get64 .rsp = 0x0ff8#64 :=
     x64Init.get_sp b [] args
-  have hdmem : (x64InitState (as := as) b [] args).dmem = x64InitMem b 0x1234 [] := by
-    dsimp only [x64InitState]
+  have hdmem : (x64InitState (as := as) b [] args).dmem = x64InitMem b 0x1234 [] := rfl
   rw [hsp, hdmem, sep_emp]
   exact LeanQbe.T.Bedrock2.split_sep ⟨rfl, hdisj⟩ rfl (x64InitMem_empty_entry hb)
 
