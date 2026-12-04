@@ -165,14 +165,6 @@ attribute [coe] Operand.imm
 abbrev Operand.reg {w} (r : Reg w) : Operand w := regOrMem (.reg r)
 abbrev Operand.mem {w} (m : AddrExpr) : Operand w := regOrMem (.mem m)
 
--- TODO: We could remove this and use AvxRegOrMem directly.
-inductive AvxOperand (w : AvxWidth) | regOrMem (_ : AvxRegOrMem w)
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
-instance {w} : Coe (AvxRegOrMem w) (AvxOperand w) where coe := .regOrMem
-attribute [coe] AvxOperand.regOrMem
-abbrev AvxOperand.avx {w} (r : AvxReg w) : AvxOperand w := regOrMem (.avx r)
-abbrev AvxOperand.mem {w} (m : AddrExpr) : AvxOperand w := regOrMem (.mem m)
-
 inductive CondCode | o | no | c | nc | z | nz | be | a | s | ns | p | np | l | ge | le | g
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 abbrev CondCode.e := CondCode.z

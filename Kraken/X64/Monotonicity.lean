@@ -74,13 +74,6 @@ theorem Operand.interp_mono {w} [AddressSize] (o : Operand w)
   | regOrMem o => exact RegOrMem.interp_mono hL o hb s p ret
   | imm c => simp only [Operand.interp, ConstExpr.interp!_mono hL c hb]
 
-theorem AvxOperand.interp_mono {w} [AddressSize] (o : AvxOperand w)
-    (hb : ∀ l ∈ o.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
-    (ret : w.type → MachineData → Effects) (checkAlign : Bool) :
-    @AvxOperand.interp w L₁ _ o s p ret checkAlign = @AvxOperand.interp w L₂ _ o s p ret checkAlign := by
-  cases o with
-  | regOrMem o => exact AvxRegOrMem.interp_mono hL o hb s p ret checkAlign
-
 theorem ShiftCountExpr.interp_mono (c : ShiftCountExpr)
     (hb : ∀ l ∈ c.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64) :
     @ShiftCountExpr.interp L₁ c s p = @ShiftCountExpr.interp L₂ c s p := by

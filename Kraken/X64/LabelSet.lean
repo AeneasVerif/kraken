@@ -23,9 +23,6 @@ def Operand.usedLabels {w} : Operand w → List Label
   | .regOrMem o => o.usedLabels
   | .imm c => c.usedLabels
 
-def AvxOperand.usedLabels {w} : AvxOperand w → List Label
-  | .regOrMem o => o.usedLabels
-
 def ShiftCountExpr.usedLabels : ShiftCountExpr → List Label
   | .cl => []
   | .imm8 c => c.usedLabels
