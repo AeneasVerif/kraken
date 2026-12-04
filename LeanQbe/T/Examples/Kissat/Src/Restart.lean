@@ -26,27 +26,27 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! restart "
-#include \"kissat_internal.h\"
+kissat_c0! restart "#include \"kissat_internal.h\"
 
-extern u64 f64u_mul(u64 a, u64 b);
 extern u64 f64u_sub(u64 a, u64 b);
-extern u64 f64u_log10_u64(u64 x);
+extern u64 f64u_mul(u64 a, u64 b);
 extern u64 f64u_to_u64(u64 a);
-extern u64 kissat_next_random_decision_level(FullHdr *h, u64 max_lvl);
-extern u64 kissat_next_decision_variable(FullHdr *h);
-extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern u64 f64u_log10_u64(u64 x);
+extern u64 kissat_nlogpown(u64 count, u64 exponent);
 extern u64 kissat_get_watermark4(FullHdr *h);
 extern void kissat_set_watermark4(FullHdr *h, u64 v);
-extern void kissat_bubble_up(FullHdr *h, u32 v);
-extern void kissat_bubble_down(FullHdr *h, u32 v);
-extern void kissat_push_heap(FullHdr *h, u32 v);
-extern u64 kissat_nlogpown(u64 count, u64 exponent);
-extern void kissat_swap_averages(FullHdr *h, u64 old_m, u64 new_m);
-extern void kissat_decision_rate_init(FullHdr *h);
 extern u64 kissat_ilog10(u64 x);
 extern u64 kissat_ext_get64(FullHdr *h, u64 idx);
 extern void kissat_ext_set64(FullHdr *h, u64 idx, u64 val);
+extern void kissat_swap_averages(FullHdr *h, u64 old_m, u64 new_m);
+extern void kissat_bubble_up(FullHdr *h, u32 v);
+extern void kissat_bubble_down(FullHdr *h, u32 v);
+extern void kissat_push_heap(FullHdr *h, u32 v);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern void kissat_sync_tier_limits(FullHdr *h);
+extern void kissat_decision_rate_init(FullHdr *h);
+extern u64 kissat_next_decision_variable(FullHdr *h);
+extern u64 kissat_next_random_decision_level(FullHdr *h, u64 max_lvl);
 
 u64 kissat_restarting(FullHdr *h) {
   if (h->cur_level == 0ULL) { return 0ULL; }
@@ -180,6 +180,7 @@ void kissat_switch_search_mode(FullHdr *h) {
   }
   h->switched = h->switched + 1ULL;
   h->mode_count = h->mode_count + 1ULL;
+  kissat_sync_tier_limits(h);
   kissat_swap_averages(h, old_m, new_m);
   {
     kissat_decision_rate_init(h);
@@ -199,13 +200,6 @@ void kissat_switch_search_mode(FullHdr *h) {
     }
     h->restart_limit = h->conflicts + delta;
     u64 rem = kissat_ext_get64(h, M7_GU_RANDEC_REM);
-    u64 lc = kissat_ext_get64(h, M7_GU_RANDEC_CFL);
-    if (h->conflicts > lc) {
-      u64 dc = h->conflicts - lc;
-      rem = (rem > dc) ? (rem - dc) : 0ULL;
-      kissat_ext_set64(h, M7_GU_RANDEC_REM, rem);
-    }
-    kissat_ext_set64(h, M7_GU_RANDEC_CFL, h->conflicts);
     if (rem == 0ULL) {
       u64 rseq = kissat_ext_get64(h, M7_GU_RANDEC_SEQ) + 1ULL;
       kissat_ext_set64(h, M7_GU_RANDEC_SEQ, rseq);

@@ -30,15 +30,15 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! backbone "
-#include \"kissat_internal.h\"
+kissat_c0! backbone "#include \"kissat_internal.h\"
 
-extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
-extern u64 kissat_search_propagate(FullHdr *h);
-extern bool kissat_prioritize_binaries(FullHdr *h);
 extern u64 kissat_get_watermark4(FullHdr *h);
 extern void kissat_set_watermark4(FullHdr *h, u64 v);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
 extern bool kissat_assign_unit(FullHdr *h, u32 lit);
+extern void kissat_add_ticks(FullHdr *h, u64 ticks);
+extern u64 kissat_search_propagate(FullHdr *h);
+extern u64 kissat_flush_trail(FullHdr *h);
 
 u64 kissat_schedule_backbone_candidates(FullHdr *h) {
   u64 cv = h->cur_vars;
@@ -133,23 +133,22 @@ bool kissat_backbone_propagate(FullHdr *h, u64 prop_start, bool stop_early) {
     u64 off = (u64)wvec[(u64)not_lit << 1];
     u64 end = off + (u64)wvec[((u64)not_lit << 1) + 1ULL];
     u64 q = off;
-    bool confl = false;
     while (q < end) {
       u32 qw = wstk[q];
+      q = q + 1ULL;
       if ((qw & PW_BIN_FLAG) == 0u) {
         if (stop_early) { break; }
-        q = q + 2ULL;
+        q = q + 1ULL;
         continue;
       }
-      q = q + 1ULL;
       u32 ot = qw & PW_LIT_MASK;
       if ((u64)ot < nlits) {
         i8 ov = vals[ot];
         if (ov < (i8)0) {
           h->confl_lit0 = (u64)not_lit;
           h->confl_lit1 = (u64)ot;
-          confl = true;
-          break;
+          h->ant_sz = ticks;
+          return false;
         }
         if (ov == (i8)0 && h->trail_end < h->max_vars) {
           vals[ot] = (i8)1; vals[ot ^ 1u] = (i8)(-1);
@@ -161,11 +160,8 @@ bool kissat_backbone_propagate(FullHdr *h, u64 prop_start, bool stop_early) {
       }
     }
     u64 dt = 1ULL + (((q - off) + 31ULL) >> 5);
+    kissat_add_ticks(h, dt);
     ticks = (ticks > dt) ? (ticks - dt) : 0ULL;
-    if (confl) {
-      h->ant_sz = ticks;
-      return false;
-    }
   }
   h->ant_sz = ticks;
   return true;
@@ -211,7 +207,7 @@ u64 kissat_backbone_round(FullHdr *h, u64 cand_n, bool stop_early) {
   u32 *fl = (u32 *)h->flags;
   u32 *cands = (u32 *)h->work_stk1; u32 *units = (u32 *)h->work_stk2;
   u64 ucnt = 0ULL; u64 keep = 0ULL; u64 ci = 0ULL; bool incons = false;
-  while (ci < cand_n && h->ant_sz > 0ULL && h->trail_end < h->max_vars) {
+  while (ci < cand_n && h->trail_end < h->max_vars) {
     u32 probe = cands[ci]; ci = ci + 1ULL;
     i8 pv = vals[probe];
     if (pv > (i8)0) {
@@ -223,6 +219,7 @@ u64 kissat_backbone_round(FullHdr *h, u64 cand_n, bool stop_early) {
       if (lvl[probe >> 1] > 0u) { cands[keep] = probe; keep = keep + 1ULL; }
       continue;
     }
+    if (h->ant_sz == 0ULL) { cands[keep] = probe; keep = keep + 1ULL; break; }
     u64 saved = h->trail_end; u64 old_lvl = h->cur_level;
     u64 nlvl = old_lvl + 1ULL;
     if (nlvl > h->max_vars) { cands[keep] = probe; keep = keep + 1ULL; break; }
@@ -231,6 +228,7 @@ u64 kissat_backbone_round(FullHdr *h, u64 cand_n, bool stop_early) {
     lvl[probe >> 1] = (u32)nlvl; rsns[probe >> 1] = 0xFFFFFFFFu;
     trl[saved] = probe; h->trail_end = saved + 1ULL;
     if (kissat_backbone_propagate(h, saved, stop_early)) {
+      cands[keep] = probe; keep = keep + 1ULL;
       continue;
     }
     u32 c0 = (u32)h->confl_lit0; u32 c1 = (u32)h->confl_lit1;
@@ -256,7 +254,6 @@ u64 kissat_backbone_round(FullHdr *h, u64 cand_n, bool stop_early) {
   while (ci < cand_n) {
     cands[keep] = cands[ci]; keep = keep + 1ULL; ci = ci + 1ULL;
   }
-  kissat_backbone_backtrack(h, saved0, 0ULL);
   if (!incons) {
     u64 fk = 0ULL; u64 fo = 0ULL;
     while (fk < keep) {
@@ -270,6 +267,7 @@ u64 kissat_backbone_round(FullHdr *h, u64 cand_n, bool stop_early) {
     }
     keep = fo;
   }
+  kissat_backbone_backtrack(h, saved0, 0ULL);
   h->res_sz = ucnt | (incons ? 0x8000000000000000ULL : 0ULL);
   return keep;
 }
@@ -285,9 +283,9 @@ u64 kissat_binary_clauses_backbone(FullHdr *h, u64 tick_lim) {
   u64 pr0 = kissat_search_propagate(h);
   if (pr0 == 1ULL) { h->probing = saved_prob; return 20ULL; }
   if (pr0 == 2ULL) { h->probing = saved_prob; return 1ULL; }
-  bool stop_early = kissat_prioritize_binaries(h);
+  bool stop_early = ((kissat_get_watermark4(h) & 0x40000ULL) != 0ULL);
   u64 cand_n = kissat_schedule_backbone_candidates(h);
-  h->ant_sz = tick_lim;
+  h->ant_sz = tick_lim + 1ULL;
   u32 *units = (u32 *)h->work_stk2;
   u64 wm4 = kissat_get_watermark4(h);
   u64 comp = ((wm4 >> 2) & 0xFFFFULL) + 1ULL;
@@ -316,8 +314,31 @@ u64 kissat_binary_clauses_backbone(FullHdr *h, u64 tick_lim) {
     round = round + 1ULL;
   }
   kissat_keep_backbone_candidates(h, cand_n);
+  if (res == 1ULL &&
+      h->inconsistent == 0ULL && h->oom == 0ULL && h->cur_level == 0ULL && h->unflushed > 0ULL) {
+    if (kissat_flush_trail(h) == 20ULL) { res = 20ULL; }
+  }
   h->probing = saved_prob;
   return res;
+}
+
+u64 kissat_count_watches(FullHdr *h, u32 lit) {
+  u32 *wvec = (u32 *)h->watch_vec;
+  u64 off = (u64)wvec[(u64)lit << 1];
+  u64 wsz = (u64)wvec[((u64)lit << 1) + 1ULL];
+  if (wsz == 0ULL) { return 0ULL; }
+  if (wsz > 4002ULL) { return wsz >> 1; }
+  u32 *wstk = (u32 *)h->watch_stk;
+  u64 p = off;
+  u64 end = off + wsz;
+  u64 cnt = 0ULL;
+  while (p < end) {
+    u32 w0 = wstk[p];
+    if ((w0 & PW_BIN_FLAG) != 0u) { p = p + 1ULL; }
+    else { p = p + 2ULL; }
+    cnt = cnt + 1ULL;
+  }
+  return cnt;
 }
 "
 

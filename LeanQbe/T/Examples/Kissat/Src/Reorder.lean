@@ -26,14 +26,14 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! reorder "
-#include \"kissat_internal.h\"
+kissat_c0! reorder "#include \"kissat_internal.h\"
 
 extern u64 f64u_add(u64 a, u64 b);
-extern u32 kissat_arena_next(FullHdr *h, u32 cref);
 extern u64 f64u_mul(u64 a, u64 b);
-extern void kissat_rescale_scores(FullHdr *h);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
 extern void kissat_bubble_up(FullHdr *h, u32 v);
+extern void kissat_rescale_scores(FullHdr *h);
+extern void kissat_move_to_front(FullHdr *h, u32 v);
 
 void kissat_reorder_sift(FullHdr *h, u64 start, u64 n) {
   if (n == 0ULL || start >= n || n > h->cur_vars) { return; }
@@ -259,38 +259,13 @@ u64 kissat_reorder_impl(FullHdr *h) {
       kissat_reorder_sift(h, 0ULL, e);
     }
   }
-  u64 rv = 0ULL;
-  while (rv < cv) {
-    qp[rv] = 0xFFFFFFFFu;
-    qn[rv] = 0xFFFFFFFFu;
-    qs[rv] = 0u;
-    rv = rv + 1ULL;
-  }
-  if (n == 0ULL) {
-    h->q_first = 0xFFFFFFFFULL;
-    h->q_last = 0xFFFFFFFFULL;
-    h->q_search_idx = 0xFFFFFFFFULL;
-    h->q_cur_stamp = 0ULL;
-    h->q_search_stamp = 0ULL;
-    return 0ULL;
-  }
-  u64 sidx = 0xFFFFFFFFULL;
-  u64 sstamp = 0ULL;
+  (void)qp; (void)qn; (void)qs;
+  if (n == 0ULL) { return 0ULL; }
   u64 qi = 0ULL;
   while (qi < n) {
-    u32 cur = ws[qi];
-    qp[cur] = (qi > 0ULL) ? ws[qi - 1ULL] : 0xFFFFFFFFu;
-    qn[cur] = (qi + 1ULL < n) ? ws[qi + 1ULL] : 0xFFFFFFFFu;
-    qs[cur] = (u32)(qi + 1ULL);
-    if (vals[(u64)cur << 1] == (i8)0) { sidx = (u64)cur; sstamp = qi + 1ULL; }
+    kissat_move_to_front(h, ws[qi]);
     qi = qi + 1ULL;
   }
-  h->q_first = (u64)ws[0];
-  h->q_last = (u64)ws[n - 1ULL];
-  h->q_cur_stamp = n;
-  if (sidx >= cv) { sidx = (u64)ws[n - 1ULL]; sstamp = n; }
-  h->q_search_idx = sidx;
-  h->q_search_stamp = sstamp;
   return n;
 }
 

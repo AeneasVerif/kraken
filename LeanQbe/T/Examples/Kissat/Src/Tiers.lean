@@ -254,8 +254,6 @@ void kissat_decision_rate_update(FullHdr *h) {
   u64 mode = (h->stable != 0ULL) ? 1ULL : 0ULL;
   if (cur_sw != last_sw) {
     e[M6W_DR_STATE] = (1ULL << 63) | (cur_sw << 56) | cur;
-    e[M6W_DR_PREV + mode] = cur;
-    return;
   }
   u64 prev = e[M6W_DR_PREV + mode];
   e[M6W_DR_PREV + mode] = cur;

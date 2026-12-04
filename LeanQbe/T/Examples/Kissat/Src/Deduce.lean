@@ -30,14 +30,15 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! deduce "
-#include \"kissat_internal.h\"
+kissat_c0! deduce "#include \"kissat_internal.h\"
 
-extern void kissat_record_glue_used(FullHdr *h, u64 glue);
+extern void kissat_dec_clause_count(FullHdr *h, u32 hdr);
+extern void kissat_mark_added_literal(FullHdr *h, u32 lit);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
 extern void kissat_defrag_vectors(FullHdr *h);
 extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 extern void kissat_unwatch_large(FullHdr *h, u32 lit, u32 cref);
-extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern void kissat_record_glue_used(FullHdr *h, u64 glue);
 
 bool kissat_analyze_literal(FullHdr *h, u32 l, u32 skip_var) {
   u8 *mrk = (u8 *)h->mark;
@@ -92,7 +93,7 @@ bool kissat_analyze_reason(FullHdr *h, u32 rsn, u32 skip_var) {
         u64 kv = (u64)(ar[(u64)rsn + 3ULL + (u64)k] >> 1);
         if (kv < cv) {
           u64 kl = (u64)lv[kv];
-          if (kl > 0ULL && kl <= h->cur_level && (ftrl[kl] & 0x80000000u) == 0u) {
+          if (kl <= h->cur_level && (ftrl[kl] & 0x80000000u) == 0u) {
             ftrl[kl] = ftrl[kl] | 0x80000000u;
             mclr[ng] = (u32)kl;
             ng = ng + 1ULL;
@@ -244,11 +245,10 @@ bool kissat_large_on_the_fly_strengthen(FullHdr *h, u32 cref, u32 uip) {
     }
   } else {
     u32 *fl_ot = (u32 *)h->flags;
-    fl_ot[uip >> 1] = fl_ot[uip >> 1] | 24u;
-    u32 oi_ot = 0u;
+    fl_ot[uip >> 1] = fl_ot[uip >> 1] | FL_ELIM_C;
+    u32 oi_ot = 1u;
     while (oi_ot < new_sz) {
-      u32 ol_ot = ar[cb + (u64)oi_ot];
-      fl_ot[ol_ot >> 1] = fl_ot[ol_ot >> 1] | 24u;
+      kissat_mark_added_literal(h, ar[cb + (u64)oi_ot]);
       oi_ot = oi_ot + 1u;
     }
   }
@@ -325,10 +325,18 @@ bool kissat_binary_on_the_fly_strengthen(FullHdr *h, u32 cref, u32 uip) {
     }
     h->num_binary = h->num_binary + 1ULL;
   }
+  u32 hdr_bot = ar[cref];
   kissat_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
   kissat_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
+  u32 *fl_bot = (u32 *)h->flags;
+  if ((hdr_bot & PH_RED) == 0u) {
+    fl_bot[uip >> 1] = fl_bot[uip >> 1] | FL_ELIM_C;
+  }
+  kissat_mark_added_literal(h, f0);
+  kissat_mark_added_literal(h, f1);
   u64 gsz = (u64)kissat_arena_next(h, cref) - (u64)cref;
-  ar[cref] = ar[cref] | PH_GARB;
+  kissat_dec_clause_count(h, hdr_bot);
+  ar[cref] = hdr_bot | PH_GARB;
   h->arena_garbage = h->arena_garbage + gsz;
   h->confl_type = 1ULL; h->confl_lit0 = (u64)f0; h->confl_lit1 = (u64)f1;
   h->confl_ref = 0xFFFFFFFFULL;
