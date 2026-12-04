@@ -10,7 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proof.Arena.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Backtrack.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Spec
-import LeanQbe.T.Examples.Kissat.Proof.Collect.WpLitRank
+import LeanQbe.T.Examples.Kissat.Proof.Collect.ShimC
 import LeanQbe.T.Examples.Kissat.Proof.Collect.WpSweepBins
 import LeanQbe.T.Examples.Kissat.Proof.Collect.WpRewatch
 import LeanQbe.T.Examples.Kissat.Proof.Collect.WpSweepCopy
@@ -25,7 +25,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_mark_reason_clauses
 # Canonical Segment Certificate for `Kissat.Src.Collect` (`Proof.Collect.Cert`)
 
 Assembles `Proof.Collect.cert : SegCert Spec.deps Src.Collect.fns Spec.specs` from the 15 canonical
-WP proofs across `WpLitRank`, `WpSweepBins`, `WpRewatch`, `WpSweepCopy`, `WpSweep`, and
+WP proofs across `ShimC`, `WpSweepBins`, `WpRewatch`, `WpSweepCopy`, `WpSweep`, and
 `Proofs.Collect.*`, together with upstream `Arena`/`Backtrack`/`Watch` capability tables (`0` legacy
 imports, `public section` only).
 -/
@@ -63,7 +63,7 @@ theorem cert : SegCert Spec.deps Src.Collect.fns Spec.specs := by
   have hMarkReasonsM6 := Spec.has_kissat_mark_reason_clauses_impl_new hrows
   unfold Src.Collect.fns Spec.specs
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact SpecEntry.Impl.of (kissat_collect_lit_rank_wp Γ)
+  · exact SpecEntry.Impl.of (ShimC.collectLitRank_of_proofs Γ)
   · exact SpecEntry.Impl.of (kissat_flush_binary_watches_range_wp Γ hDefragM6)
   · exact SpecEntry.Impl.of (kissat_rewatch_clauses_range_wp Γ hLitRank hPushM6)
   · exact SpecEntry.Impl.of (kissat_rewatch_arena_impl_wp Γ hRewatchRange)

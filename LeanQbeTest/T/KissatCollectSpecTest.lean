@@ -26,6 +26,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_mark_reason_clauses
 import LeanQbe.T.Examples.Kissat.Proof.Collect.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Collect.ShimMove
 import LeanQbe.T.Examples.Kissat.Proof.Collect.ShimMark
+import LeanQbe.T.Examples.Kissat.Proof.Collect.ShimC
 import LeanQbe.T.Examples.Kissat.Proof.Dense.ShimBase
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
@@ -483,9 +484,8 @@ private theorem close_collectRewatch {c : FullCfg} {s : FullState}
 
 /-- `0`: `kissat_collect_lit_rank`. -/
 theorem collectLitRank_legacy_le :
-    fullLitRankSpec.Le collectLitRankSpec := by
-  rintro ⟨vals_ptr, lvl_ptr, l, ⟨⟩⟩ m Q X ⟨vals, lvl, R, hl_v, hl_l, hm, hQ⟩
-  exact ⟨vals, lvl, R, hl_v, hl_l, hm, hQ⟩
+    fullLitRankSpec.Le collectLitRankSpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Collect.ShimC.collectLitRank_legacy_le
 
 /-- `1`: `kissat_flush_binary_watches_range`. -/
 theorem flushBinaryWatchesRange_legacy_le :

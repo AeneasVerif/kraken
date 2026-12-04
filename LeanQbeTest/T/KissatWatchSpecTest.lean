@@ -25,6 +25,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_has_ternary
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_factor_unwatch_large
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_factor_flush_large
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Spec
+import LeanQbe.T.Examples.Kissat.Proof.Watch.Shim
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 import LeanQbe.T.Logic.MemLemmas
@@ -416,17 +417,13 @@ private theorem lengthsOk_of_watchArrSet {c : FullCfg} {s s' : FullState} {h' : 
 
 /-- `0`: `kissat_vector_sift`. -/
 theorem vectorSift_legacy_le :
-    fullWsortSiftSpec.Le vectorSiftSpec := by
-  rintro ⟨wvec_ptr, ws_ptr, start, n, ⟨⟩⟩ m Q X
-    ⟨nlits, wvec, ws, R, h2n, hsn, hn62, hnle, hlt, hheap, hm, hQ⟩
-  exact ⟨nlits, wvec, ws, R, h2n, hsn, hn62, hnle, hlt, hheap, hm, hQ⟩
+    fullWsortSiftSpec.Le vectorSiftSpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Watch.Shim.vectorSift_legacy_le
 
 /-- `1`: `kissat_vector_radix_sort`. -/
 theorem vectorRadixSort_legacy_le :
-    fullWstackRadixSortSpec.Le vectorRadixSortSpec := by
-  rintro ⟨wvec_ptr, ws_ptr, tmp_ptr, cnt_ptr, n, max_off, ⟨⟩⟩ m Q X
-    ⟨wvec, ws, tmp, cnt, R, hws, htmp, hcnt, hn31, hm32, hbd, hm, hQ⟩
-  exact ⟨wvec, ws, tmp, cnt, R, hws, htmp, hcnt, hn31, hm32, hbd, hm, hQ⟩
+    fullWstackRadixSortSpec.Le vectorRadixSortSpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Watch.Shim.vectorRadixSort_legacy_le
 
 /-- `2`: `kissat_defrag_vectors_impl`. -/
 theorem defragVectorsImpl_legacy_le :
@@ -545,107 +542,18 @@ theorem pushWatch_legacy_le :
 
 /-- `7`: `kissat_pop_watch`. -/
 theorem popWatch_legacy_le :
-    fullWatchPopC0Spec.Le popWatchSpec := by
-  rintro ⟨hp, lit, cnt, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hlay, hlit, hcnt0, hcnt_le, hm, hQ⟩
-  obtain ⟨_, _, _, _, _, hcv, _, hwl, _, _⟩ := hdr_toNat_eqs c s hlen
-  have hb := watchHdrBounds_of_legacy hlen
-  rw [fullMem_carve_arrSet c s watchBaseArrs watchBaseArrs_nodup] at hm
-  refine ⟨toFullHdr c s, toArrVals s,
-    ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ watchBaseArrs)) (toArrVals s) ⋆
-      c.pad ⋆ R,
-    hb, arrLensOk_of_legacy hlen watchBaseArrs,
-    hcv.symm ▸ hwl.symm ▸ watchStackLayout_of_legacy hlay,
-    hcv.symm ▸ hlit, hcnt0, hcnt_le, by simpa only [sep_assoc] using hm, ?_⟩
-  intro wvec' wstk' wu' m' _ _ hlens' hlay' hoth hoff hsize hk hm'
-  let s0 : FullState :=
-    { s with core := { s.core with wvec := wvec', wstk := wstk' } }
-  let s' : FullState :=
-    { s with core := { s.core with wvec := wvec', wstk := wstk', wusable := wu' } }
-  have hin : ∀ a ∈ watchBaseArrs, (toArrVals s') a =
-      ((toArrVals s).set .watch_vec wvec').set .watch_stk wstk' a := by
-    intro a ha; cases a <;> first | rfl | exact absurd ha (by decide)
-  have hout : ∀ a ∉ watchBaseArrs, (toArrVals s') a = (toArrVals s) a := by
-    intro a ha; cases a <;> first | rfl | exact absurd (by decide) ha
-  have hhdr : toFullHdr c s' = (toFullHdr c s).set_wusable wu' := by
-    have h1 := toFullHdr_setWord .wusable rfl c s0 wu'
-    rw [show toFullHdr c s0 = toFullHdr c s from rfl] at h1
-    simpa only [FullHdr.setWord, HdrWordField.set, s', s0] using h1.symm
-  have hlen' : s'.LengthsOk c :=
-    lengthsOk_of_watchArrSet (h' := (toFullHdr c s).set_wusable wu') hlen rfl
-      ⟨hb.max_vars_lt, hb.wcap_lt, hb.cur_vars_le, hb.wlen_le⟩ hlens'
-      rfl rfl hwl.symm rfl rfl rfl rfl hin hout
-  have hlay_leg : Proof.Spec.WatchStackLayout s'.core :=
-    watchStackLayout_to_legacy (hcv ▸ hwl ▸ hlay')
-  exact hQ wvec' wstk' wu' m' hlen' hlay_leg (fun l hl hne => hoth l (hcv ▸ hl) hne)
-    hoff hsize hk (close_fullMem_arrSet watchBaseArrs_nodup hhdr rfl hin hout hm')
+    fullWatchPopC0Spec.Le popWatchSpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Watch.Shim.popWatch_legacy_le
 
 /-- `8`: `kissat_unwatch_large`. -/
 theorem unwatchLarge_legacy_le :
-    fullUnwatchLargeSpec.Le unwatchLargeSpec := by
-  rintro ⟨hp, lit, cref, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hlay, hm, hQ⟩
-  obtain ⟨_, _, _, _, _, hcv, _, hwl, _, _⟩ := hdr_toNat_eqs c s hlen
-  have hb := watchHdrBounds_of_legacy hlen
-  rw [fullMem_carve_arrSet c s watchBaseArrs watchBaseArrs_nodup] at hm
-  refine ⟨toFullHdr c s, toArrVals s,
-    ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ watchBaseArrs)) (toArrVals s) ⋆
-      c.pad ⋆ R,
-    hb, arrLensOk_of_legacy hlen watchBaseArrs,
-    hcv.symm ▸ hwl.symm ▸ watchStackLayout_of_legacy hlay,
-    by simpa only [sep_assoc] using hm, ?_⟩
-  intro wvec' wstk' wu' m' _ _ hlens' hlay' hmode hsub_p hno_cr hm'
-  let s0 : FullState :=
-    { s with core := { s.core with wvec := wvec', wstk := wstk' } }
-  let s' : FullState :=
-    { s with core := { s.core with wvec := wvec', wstk := wstk', wusable := wu' } }
-  have hin : ∀ a ∈ watchBaseArrs, (toArrVals s') a =
-      ((toArrVals s).set .watch_vec wvec').set .watch_stk wstk' a := by
-    intro a ha; cases a <;> first | rfl | exact absurd ha (by decide)
-  have hout : ∀ a ∉ watchBaseArrs, (toArrVals s') a = (toArrVals s) a := by
-    intro a ha; cases a <;> first | rfl | exact absurd (by decide) ha
-  have hhdr : toFullHdr c s' = (toFullHdr c s).set_wusable wu' := by
-    have h1 := toFullHdr_setWord .wusable rfl c s0 wu'
-    rw [show toFullHdr c s0 = toFullHdr c s from rfl] at h1
-    simpa only [FullHdr.setWord, HdrWordField.set, s', s0] using h1.symm
-  have hlen' : s'.LengthsOk c :=
-    lengthsOk_of_watchArrSet (h' := (toFullHdr c s).set_wusable wu') hlen rfl
-      ⟨hb.max_vars_lt, hb.wcap_lt, hb.cur_vars_le, hb.wlen_le⟩ hlens'
-      rfl rfl hwl.symm rfl rfl rfl rfl hin hout
-  have hlay_leg : Proof.Spec.WatchStackLayout s'.core :=
-    watchStackLayout_to_legacy (hcv ▸ hwl ▸ hlay')
-  have hal_lt30 : s.core.arena_len < 2 ^ 30 := by
-    have := c.harena; unfold dimacsBound at this; have := hlen.core_ok.arena_len_le; omega
-  refine hQ wvec' wstk' wu' m' hlen' hlay_leg (fun F_cur hwF => ?_)
-    (fun hdm F_cur hwF l hl => ?_) (fun hlit hcr hdm F_cur hwF hnd => ?_)
-    (close_fullMem_arrSet watchBaseArrs_nodup hhdr rfl hin hout hm')
-  · exact modeWatchesInv_to_legacy (hcv ▸ hwl ▸ hmode F_cur s.core.arena_len s.core.arena
-      (hcv.symm ▸ hwl.symm ▸ modeWatchesInv_of_legacy hwF))
-  · have hs_res := hsub_p hdm F_cur s.core.arena_len s.core.arena hal_lt30
-      (hcv.symm ▸ hwl.symm ▸ watchesInv_of_legacy hwF) l (hcv ▸ hl)
-    simpa only [toArrVals, Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOff, fullWatchSize,
-      fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy] using hs_res
-  · have hs_cr := hno_cr (hcv ▸ hlit) hcr hdm F_cur s.core.arena_len s.core.arena hal_lt30
-      (hcv.symm ▸ hwl.symm ▸ watchesInv_of_legacy hwF) (by
-        simpa only [toArrVals, Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOff,
-          fullWatchSize, fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy]
-          using hnd)
-    simpa only [toArrVals, Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOff, fullWatchSize,
-      fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy] using hs_cr
+    fullUnwatchLargeSpec.Le unwatchLargeSpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Watch.Shim.unwatchLarge_legacy_le
 
 /-- `9`: `kissat_has_binary`. -/
 theorem hasBinary_legacy_le :
-    fullHasBinSpec.Le hasBinarySpec := by
-  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨oom0, hw⟩, hm, hQ⟩
-  obtain ⟨_, _, _, _, _, hcv, _, hwl, _, _⟩ := hdr_toNat_eqs c s hlen
-  rw [fullMem_carve_arrSet c s watchBaseArrs watchBaseArrs_nodup] at hm
-  refine ⟨toFullHdr c s, F_cur, s.core.arena_len, s.core.arena, toArrVals s,
-    ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ watchBaseArrs)) (toArrVals s) ⋆
-      c.pad ⋆ R,
-    watchHdrBounds_of_legacy hlen, arrLensOk_of_legacy hlen watchBaseArrs,
-    hcv.symm ▸ hwl.symm ▸ modeWatchesInv_of_legacy (k := { s.core with oom := oom0 }) hw.watches,
-    by simpa only [sep_assoc] using hm, fun ok hok => hQ ok ?_⟩
-  intro ht
-  obtain ⟨ha, hb, hne, hopp, hent⟩ := hok ht
-  exact ⟨hcv ▸ ha, hcv ▸ hb, hne, hopp, hent⟩
+    fullHasBinSpec.Le hasBinarySpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Watch.Shim.hasBinary_legacy_le
 
 /-- `10`: `kissat_remove_binary_watch`. -/
 theorem removeBinaryWatch_legacy_le :
@@ -739,92 +647,18 @@ theorem deleteBinary_legacy_le :
 
 /-- `12`: `kissat_prioritize_binaries`. -/
 theorem prioritizeBinaries_legacy_le :
-    fullPrioritizeBinariesM6Spec.Le prioritizeBinariesSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
-  obtain ⟨hlen, hw, hlm, hnd, hext, hdm⟩ := hinv
-  obtain ⟨_, _, hwc, _, _, hcv, _, hwl, _, _⟩ := hdr_toNat_eqs c s hlen
-  have hwat0 : Proof.Spec.WatchesInv F_cur s.core := by
-    have h := hw.watches
-    simp only [Proof.Spec.ModeWatchesInv, hdm, ↓reduceIte] at h
-    exact h
-  have hb := watchPrioBounds_of_legacy hlen
-  rw [fullMem_carve_arrSet c s prioBinArrs prioBinArrs_nodup] at hm
-  refine ⟨toFullHdr c s, F_cur, s.core.arena_len, s.core.arena, toArrVals s,
-    ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ prioBinArrs)) (toArrVals s) ⋆
-      c.pad ⋆ R,
-    hb, arrLensOk_of_legacy hlen prioBinArrs, hdm,
-    hcv.symm ▸ hwl.symm ▸ watchesInv_of_legacy hwat0,
-    by simpa only [sep_assoc] using hm, ?_⟩
-  intro ok wstk' scr' m' _ hlens' hwat' hlg' hm'
-  let s' : FullState :=
-    { core := { s.core with wstk := wstk' }
-      scratch := { s.scratch with scratch_buf := scr' } }
-  have hin : ∀ a ∈ prioBinArrs, (toArrVals s') a =
-      ((toArrVals s).set .watch_stk wstk').set .scratch_buf scr' a := by
-    intro a ha; cases a <;> first | rfl | exact absurd ha (by decide)
-  have hout : ∀ a ∉ prioBinArrs, (toArrVals s') a = (toArrVals s) a := by
-    intro a ha; cases a <;> first | rfl | exact absurd (by decide) ha
-  have hhdr : toFullHdr c s' = toFullHdr c s := rfl
-  have hlen' : s'.LengthsOk c :=
-    lengthsOk_of_watchArrSet (h' := toFullHdr c s) hlen rfl hb.hdr hlens'
-      rfl rfl hwl.symm rfl rfl rfl rfl hin hout
-  have hwat_leg : Proof.Spec.ModeWatchesInv F_cur s'.core := by
-    simp only [Proof.Spec.ModeWatchesInv, s', hdm, ↓reduceIte]
-    exact watchesInv_to_legacy (hcv ▸ hwl ▸ hwat')
-  have hbcp' : FullBcpInv s'.core :=
-    hw.bcp_ok.with_wstk rfl rfl rfl rfl fun _ l hl => by
-      have h_eq := hlg' l (hcv ▸ hl)
-      simp only [s', fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy] at h_eq ⊢
-      exact ⟨fun _ hm => h_eq ▸ hm, h_eq ▸ (hw.bcp_ok.watch_ok hdm l hl).1⟩
-  have hw' : FullWitnessInv c F0 F_cur s'.core :=
-    { hw with
-      arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
-        hw.arena.lits_lt, hw.arena.entails⟩
-      watches := hwat_leg
-      bcp_ok := hbcp' }
-  have hinv' : FullSparseInvW c F0 F_cur s' := ⟨hlen', hw', hlm, hnd, hext, hdm⟩
-  exact hQ ok wstk' scr' m' hinv'
-    (close_fullMem_arrSet prioBinArrs_nodup hhdr rfl hin hout hm')
+    fullPrioritizeBinariesM6Spec.Le prioritizeBinariesSpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Watch.Shim.prioritizeBinaries_legacy_le
 
 /-- `13`: `kissat_sort_binary_watches`. -/
 theorem sortBinaryWatches_legacy_le :
-    fullSortBinWatchesSpec.Le sortBinaryWatchesSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
-  obtain ⟨hlen, hw, hlm, hnd, hext, hdm⟩ := hinv
-  have hwat0 : Proof.Spec.WatchesInv F_cur s.core := by
-    have h := hw.watches
-    simp only [Proof.Spec.ModeWatchesInv, hdm, ↓reduceIte] at h
-    exact h
-  have hs_eq :
-      ({ core := { s.core with wstk := s.core.wstk }, scratch := s.scratch } : FullState) = s := by
-    rcases s with ⟨c0, sc0⟩; cases c0; cases sc0; rfl
-  rw [fullMem_carve_arrSet c s watchBaseArrs watchBaseArrs_nodup] at hm
-  refine ⟨toFullHdr c s, toArrVals s,
-    ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ watchBaseArrs)) (toArrVals s) ⋆
-      c.pad ⋆ R,
-    watchHdrBounds_of_legacy hlen, arrLensOk_of_legacy hlen watchBaseArrs,
-    by simpa only [sep_assoc] using hm, ?_⟩
-  exact hQ s.core.wstk m hlen.core_ok.wstk_len_arr
-    (hs_eq ▸ ⟨hlen, hw, hlm, hnd, hext, hdm⟩) (hs_eq ▸ hwat0)
-    (by
-      rw [hs_eq, fullMem_carve_arrSet c s watchBaseArrs watchBaseArrs_nodup]
-      simpa only [sep_assoc] using hm)
+    fullSortBinWatchesSpec.Le sortBinaryWatchesSpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Watch.Shim.sortBinaryWatches_legacy_le
 
 /-- `14`: `kissat_has_ternary`. -/
 theorem hasTernary_legacy_le :
-    fullHasTernarySpec.Le hasTernarySpec := by
-  rintro ⟨hp, a, b, cl, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hnd, hcl0, ha_lt, hm, hQ⟩
-  obtain ⟨_, _, _, _, _, hcv, hal, hwl, _, _⟩ := hdr_toNat_eqs c s hlen
-  rw [fullMem_carve_arrSet c s hasTernaryArrs hasTernaryArrs_nodup] at hm
-  refine ⟨toFullHdr c s, F_cur, toArrVals s,
-    ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ hasTernaryArrs)) (toArrVals s) ⋆
-      c.pad ⋆ R,
-    watchArenaBounds_of_legacy hlen, arrLensOk_of_legacy hlen hasTernaryArrs,
-    hcv.symm ▸ hal.symm ▸ arenaClausesInv_of_legacy hw.arena,
-    hal.symm ▸ arenaVarsNodup_of_legacy hnd,
-    hcv.symm ▸ hal.symm ▸ hwl.symm ▸ modeWatchesInv_of_legacy hw.watches,
-    hcv.symm ▸ watchLevel0ValsSound_of_legacy hw hcl0,
-    hcv.symm ▸ ha_lt, by simpa only [sep_assoc] using hm, hQ⟩
+    fullHasTernarySpec.Le hasTernarySpec :=
+  LeanQbe.T.Examples.Kissat.Proof.Watch.Shim.hasTernary_legacy_le
 
 /-- `15`: `kissat_factor_unwatch_large`. -/
 theorem factorUnwatchLarge_legacy_le :

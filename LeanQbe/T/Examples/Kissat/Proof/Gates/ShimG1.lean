@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
 public import LeanQbe.T.Examples.Kissat.Spec.GatesG1
 public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proof.Gates.WpHelpers
+import LeanQbe.T.Examples.Kissat.Proof.Gates.ShimG3
 import LeanQbe.T.Examples.Kissat.Proofs.GatesG1
 import LeanQbe.T.Logic.MemLemmas
 
@@ -18,8 +18,7 @@ import LeanQbe.T.Logic.MemLemmas
 
 Bridges the `8` Gates-G1 (`M7`) legacy `FullMem` / `FullDenseInvW` contracts in
 `Proof.Gates.Spec` to the canonical minimal-footprint FrameCalc proofs in `Proofs.Gates.*`
-via `LegacyBridge` and `Proof.Gates.WpHelpers` (leaving `WpHelpers.lean`, `Spec.lean`, and
-`WpM8*.lean` untouched).
+via `LegacyBridge` and `Proof.Gates.ShimG3`.
 -/
 
 set_option autoImplicit false

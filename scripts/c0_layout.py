@@ -331,12 +331,6 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_large_on_the_fly_strengthen_wp",
     }),
     # Pre-existing legacy Wp files not yet retired after Watch Proofs land.
-    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp0.lean": frozenset({
-        "kissat_vector_sift_wp",
-    }),
-    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp1.lean": frozenset({
-        "kissat_vector_radix_sort_wp",
-    }),
     "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp2.lean": frozenset({
         "kissat_defrag_vectors_impl_wp",
         "kissat_defrag_vectors_wp",
@@ -348,21 +342,9 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_push_watch_impl_wp",
         "kissat_push_watch_wp",
     }),
-    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp5.lean": frozenset({
-        "kissat_pop_watch_wp",
-        "kissat_unwatch_large_wp",
-        "kissat_has_binary_wp",
-    }),
     "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp6.lean": frozenset({
         "kissat_remove_binary_watch_wp",
         "kissat_delete_binary_wp",
-    }),
-    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp7.lean": frozenset({
-        "kissat_has_ternary_wp",
-    }),
-    "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp7a.lean": frozenset({
-        "kissat_sort_binary_watches_wp",
-        "kissat_prioritize_binaries_wp",
     }),
     "LeanQbe/T/Examples/Kissat/Proof/Watch/Wp8.lean": frozenset({
         "kissat_factor_unwatch_large_wp",
@@ -438,9 +420,6 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_congruence_try_xor_ite_wp",
     }),
     # Pre-existing legacy Wp files not yet retired after Collect Proofs land.
-    "LeanQbe/T/Examples/Kissat/Proof/Collect/WpLitRank.lean": frozenset({
-        "kissat_collect_lit_rank_wp",
-    }),
     "LeanQbe/T/Examples/Kissat/Proof/Collect/WpRewatch.lean": frozenset({
         "kissat_rewatch_clauses_range_wp",
         "kissat_rewatch_arena_impl_wp",
