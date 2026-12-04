@@ -213,6 +213,8 @@ timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/UnitTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CutTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/AriscaTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecTest.lean
+timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecProvenanceX64Test.lean
+timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecProvenanceArm64Test.lean
 
 if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then
   echo "== [9/9] live-.so binary_layout + mnemonic parity audit (BVDQ_SO_AUDIT=1) =="

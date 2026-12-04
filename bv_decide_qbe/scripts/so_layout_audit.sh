@@ -8,12 +8,13 @@ set -euo pipefail
 #   4. Checks 1:1 instruction count and mnemonic parity between kissat_solver.s and libkissat_qbe.so.
 #   5. Cross-emits and cross-compiles Arm64 .so (if aarch64-linux-gnu-gcc is present) and runs
 #      binary_layout_arm64! + kb_arm64_unsat_of_host (<= std3) + Arm64 mnemonic parity.
-#   6. Supports optional --arisca and --strict-clean flags; leaves zero repo artifacts.
+#   6. Supports optional --arisca, --cec, and --strict-clean flags; leaves zero repo artifacts.
 
 BVDQ_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$(cd "$BVDQ_DIR/.." && pwd)"
 
 AUDIT_ARISCA=0
+AUDIT_CEC=0
 STRICT_CLEAN=0
 SKIP_ARM64=0
 
@@ -21,6 +22,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --arisca)
       AUDIT_ARISCA=1
+      shift
+      ;;
+    --cec)
+      AUDIT_CEC=1
       shift
       ;;
     --strict-clean)
@@ -33,7 +38,7 @@ while [ $# -gt 0 ]; do
       ;;
     -h|--help)
       cat <<'EOF'
-Usage: bv_decide_qbe/scripts/so_layout_audit.sh [--arisca] [--strict-clean] [--skip-arm64]
+Usage: bv_decide_qbe/scripts/so_layout_audit.sh [--arisca] [--cec] [--strict-clean] [--skip-arm64]
 EOF
       exit 0
       ;;
@@ -586,6 +591,310 @@ EOF
     fi
   else
     echo "NOTE: --arisca requested, but libarisca_qbe / BitblastAriscaCert not present on this branch; skipping."
+  fi
+fi
+
+if [ "$AUDIT_CEC" -eq 1 ]; then
+  echo "== [--cec] Auditing libcec_qbe.so (cec_solver.o) against cecCert =="
+  if grep -q 'target libcec_qbe' "$BVDQ_DIR/lakefile.lean" && \
+      [ -f "$ROOT/LeanQbe/T/Amd64/CecCert.lean" ]; then
+    cd "$ROOT"
+    CEC_LEAN_MODS=(
+      LeanQbe.T.Examples.Cec.Build.Amd64.Linked
+      LeanQbe.T.Amd64.CecCert
+    )
+    if [ "$SKIP_ARM64" -eq 0 ]; then
+      CEC_LEAN_MODS+=(
+        LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
+        LeanQbe.T.Examples.Cec.Build.Arm64.Linked
+        LeanQbe.T.Arm64.CecCert
+      )
+    fi
+    timeout 1200 "${LEAN_SCOPE[@]}" lake build --wfail "${CEC_LEAN_MODS[@]}"
+    cd "$BVDQ_DIR"
+    timeout 1200 "${BVDQ_SCOPE[@]}" lake build libcec_qbe bvdq_cec_shared
+    CEC_SO="$(realpath "$BVDQ_DIR/.lake/build/lib/libcec_qbe.so")"
+    CEC_AR="$BVDQ_DIR/.lake/build/lib/libcec_qbe.a"
+    CEC_OBJ="$BVDQ_DIR/.lake/build/c/cec_solver.o"
+    test -f "$CEC_SO"
+    test -f "$CEC_AR"
+    test -f "$CEC_OBJ"
+
+    timeout 60 python3 -B - "$BVDQ_DIR" "$CEC_SO" <<'PY'
+import json
+import pathlib
+import subprocess
+import sys
+
+bvdq_dir = pathlib.Path(sys.argv[1])
+expected_so = pathlib.Path(sys.argv[2]).resolve()
+
+nm_so = subprocess.check_output(["nm", "-D", "--defined-only", str(expected_so)], text=True)
+so_syms = {ln.split()[-1] for ln in nm_so.splitlines() if ln.strip()}
+for req in (
+    "cec_init_ctx",
+    "cec_run_ctx",
+    "cec_check_bytes",
+    "cec_eval_orig_cex",
+    "cec_compute_layout",
+):
+    if req not in so_syms:
+        raise SystemExit(f"ERROR: {expected_so} missing expected symbol '{req}'")
+
+cec_sos = sorted(bvdq_dir.glob(".lake/build/lib/lib*BvDecideQbeCec*.so"))
+native_sos = sorted(bvdq_dir.glob(".lake/build/lib/lib*BvDecideQbeNative*.so"))
+plugin_sos = sorted(bvdq_dir.glob(".lake/build/lib/lib*BvDecideQbePlugin*.so"))
+if not cec_sos:
+    raise SystemExit("ERROR: no lib*BvDecideQbeCec*.so found under .lake/build/lib")
+
+for cso in cec_sos:
+    nm_cec = subprocess.check_output(["nm", "-D", "-u", str(cso)], text=True)
+    undef = {ln.split()[-1] for ln in nm_cec.splitlines() if ln.strip()}
+    if "cec_check_bytes" not in undef:
+        raise SystemExit(f"ERROR: {cso} does not reference verified symbol 'cec_check_bytes'")
+
+for so_cand in [*cec_sos, *native_sos, *plugin_sos]:
+    re_out = subprocess.check_output(["readelf", "-d", str(so_cand)], text=True)
+    ldd_out = subprocess.check_output(["ldd", str(so_cand)], text=True)
+    if "not found" in ldd_out:
+        raise SystemExit(f"ERROR: unresolved dynamic dependency in {so_cand}:\n{ldd_out}")
+    if "libcec_qbe.so" in re_out or "libcec_qbe.so" in ldd_out:
+        matched = False
+        for ln in ldd_out.splitlines():
+            if "libcec_qbe.so" in ln and "=>" in ln:
+                rhs = ln.split("=>", 1)[1].strip().split()[0]
+                if pathlib.Path(rhs).resolve() != expected_so:
+                    raise SystemExit(
+                        f"ERROR: {so_cand} resolves libcec_qbe.so to {rhs}, expected {expected_so}"
+                    )
+                matched = True
+        if not matched:
+            raise SystemExit(f"ERROR: failed to resolve libcec_qbe.so in ldd of {so_cand}")
+
+q_out = subprocess.check_output(["lake", "query", "libcec_qbe"], cwd=bvdq_dir, text=True).strip()
+if pathlib.Path(q_out).resolve() != expected_so:
+    raise SystemExit(f"ERROR: lake query libcec_qbe={q_out!r} != {expected_so}")
+
+for probe in ("BvDecideQbe/Tactic.lean", "BvDecideQbeTest/CecTest.lean"):
+    setup_raw = subprocess.check_output(["lake", "setup-file", probe], cwd=bvdq_dir, text=True)
+    setup = json.loads(setup_raw)
+    dynlibs = [pathlib.Path(p).resolve() for p in setup.get("dynlibs", [])]
+    if expected_so not in dynlibs:
+        raise SystemExit(
+            f"ERROR: lake setup-file {probe} dynlibs {dynlibs} missing {expected_so}"
+        )
+
+print(f"cec linkage OK: {expected_so} matches readelf/ldd + Lake dynlibs")
+PY
+
+    cd "$ROOT"
+    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_asm_x64.lean" "$TMP_DIR/cec_x64_ref.s")
+    timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/cec_x64_llvm.o" "$TMP_DIR/cec_x64_ref.s"
+    timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+      --arch x64 --obj "$CEC_OBJ" \
+      --export cec_init_ctx --export cec_run_ctx --export cec_check_bytes \
+      --export cec_eval_orig_cex --export cec_compute_layout \
+      --ar "$CEC_AR" --ar-member cec_solver.o \
+      --so "$CEC_SO" \
+      --so-export cec_init_ctx --so-export cec_run_ctx --so-export cec_check_bytes \
+      --so-export cec_eval_orig_cex --so-export cec_compute_layout \
+      --ref-obj "$TMP_DIR/cec_x64_llvm.o"
+
+    cat > "$TMP_DIR/verify_cec_x64.lean" <<EOF
+import LeanQbe.T.BinaryLayoutElab
+import LeanQbe.T.Amd64.BinaryLayout
+import LeanQbe.T.MainCertBinaryHost
+import LeanQbe.T.Amd64.CecCert
+
+set_option autoImplicit false
+
+open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.Spec
+open LeanQbe.T.Examples.Cec.Build.Amd64
+open LeanQbe.T.Examples.Cec.Build.Amd64.Linked
+open LeanQbe.T.Amd64.CecCert
+
+#guard EmitData.fns.map (·.name) == Linked.cecMod.fns.map (·.name)
+
+private noncomputable abbrev cecProg : _root_.Program := cecCert.code
+
+binary_layout_x64! cecSo "$CEC_SO" for cecProg
+  (absorbPadding := true) (interiorPadding := true)
+  (labels := false) (compileDefs := false)
+
+theorem cecSo_vma_nonzero : cecSoStart ≠ 0 := by decide
+
+theorem cecSo_labelsUnique : @_root_.Host.LabelsUnique cecSoHost :=
+  cecCert.labelsUnique_of_prog cecSoHost cecSoHost_prog
+
+section
+attribute [local instance] cecSoLayout cecSoHost
+
+theorem bvdq_live_cec_so_sound
+    (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
+    (probBs hintsBs workBs : List UInt8) (m : _root_.Mem 64) (Rm R : _root_.Mem 64 → Prop)
+    (s : _root_.MachineData) (ra : Int64)
+    (hplen : probBs.length = probLen.toNat)
+    (hhlen : hintsBs.length = hintsLen.toNat)
+    (hwlen : workBs.length = workCap.toNat)
+    (hm : (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs ⋆ Rm) m)
+    (hrdi : s.regs.get64 .rdi = probPtr)
+    (hrsi : s.regs.get64 .rsi = probLen)
+    (hrdx : s.regs.get64 .rdx = hintsPtr)
+    (hrcx : s.regs.get64 .rcx = hintsLen)
+    (hr8 : s.regs.get64 .r8 = workPtr)
+    (hr9 : s.regs.get64 .r9 = workCap)
+    (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0)
+    (hmem : s.dmem =⋆ Eq m ⋆
+      (region (s.regs.get64 .rsp - BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+          (cecCert.bound "cec_check_bytes") ⋆
+        cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ R) :
+    Eventually (_root_.step1 _root_.Host.exe)
+      (fun st => st.pc = ra ∧
+        (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15],
+          st.data.regs.get64 r = s.regs.get64 r) ∧
+        st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧
+        ∃ (workBs' : List UInt8) (m' : _root_.Mem 64),
+          workBs'.length = workCap.toNat ∧
+          (st.data.regs.get64 .rax = 20#64 ∨
+            st.data.regs.get64 .rax = 10#64 ∨
+            st.data.regs.get64 .rax = 0#64) ∧
+          (st.data.regs.get64 .rax = 20#64 →
+            ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter) ∧
+          (st.data.regs.get64 .rax = 10#64 →
+            ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterNonEquiv p.toMiter) ∧
+          (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs' ⋆ Rm) m' ∧
+          (st.data.dmem =⋆ Eq m' ⋆
+            region (s.regs.get64 .rsp - BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+              (cecCert.bound "cec_check_bytes" + 8) ⋆ R))
+      ⟨s, Labels.label "cec_check_bytes"⟩ :=
+  cec_x64_sound_of_host (hh := cecSoHost) 0
+    (by simp [List.IsInfixAt, cecSoHost_prog]) cecSo_labelsUnique
+    probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
+    hplen hhlen hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
+
+end
+
+/-- info: 'bvdq_live_cec_so_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms bvdq_live_cec_so_sound
+EOF
+    T_CEC_X64_START="$(date +%s%3N)"
+    timeout 1800 "${LEAN_SCOPE[@]}" lake env lean -DwarningAsError=true "$TMP_DIR/verify_cec_x64.lean"
+    T_CEC_X64_END="$(date +%s%3N)"
+    echo "cec x64 live .so audit elapsed: $((T_CEC_X64_END - T_CEC_X64_START)) ms"
+
+    timeout 60 python3 -B "$BVDQ_DIR/scripts/check_so_mnemonics.py" \
+      --arch x64 --asm "$TMP_DIR/cec_x64_ref.s" --so "$CEC_SO"
+
+    if [ "$SKIP_ARM64" -eq 0 ]; then
+      echo "== [--cec Arm64] Cross-emitting cec Arm64 + ld.lld -Bsymbolic + binary_layout_arm64! =="
+      LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
+      (cd "$BVDQ_DIR" && timeout 600 "${BVDQ_SCOPE[@]}" lake build --wfail emit_cec_obj_arm64)
+      timeout 120 "$BVDQ_DIR/.lake/build/bin/emit_cec_obj_arm64" "$TMP_DIR/cec_arm64.o"
+      timeout 60 "$LEAN_LLD" -shared -Bsymbolic -o "$TMP_DIR/libcec_arm64.so" "$TMP_DIR/cec_arm64.o"
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_asm_arm64.lean" "$TMP_DIR/cec_arm64_ref.s")
+      ARM_CEC_REF=()
+      if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
+        timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/cec_arm64_gas.o" "$TMP_DIR/cec_arm64_ref.s"
+        ARM_CEC_REF=(--ref-obj "$TMP_DIR/cec_arm64_gas.o")
+      fi
+      timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+        --arch arm64 --obj "$TMP_DIR/cec_arm64.o" \
+        --export cec_init_ctx --export cec_run_ctx --export cec_check_bytes \
+        --export cec_eval_orig_cex --export cec_compute_layout \
+        --so "$TMP_DIR/libcec_arm64.so" "${ARM_CEC_REF[@]}"
+
+      cat > "$TMP_DIR/verify_cec_arm64.lean" <<EOF
+import LeanQbe.T.BinaryLayoutElab
+import LeanQbe.T.Arm64.BinaryLayout
+import LeanQbe.T.MainCertBinaryHost
+import LeanQbe.T.Arm64.CecCert
+
+set_option autoImplicit false
+
+open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.Spec
+open LeanQbe.T.Examples.Cec.Build.Arm64
+open LeanQbe.T.Examples.Cec.Build.Arm64.Linked
+open LeanQbe.T.Arm64.CecCert
+
+#guard EmitData.fns.map (·.name) == Linked.cecMod.fns.map (·.name)
+
+private noncomputable abbrev cecArmProg : _root_.Program := cecCert.code
+
+binary_layout_arm64! cecArmSo "$TMP_DIR/libcec_arm64.so" for cecArmProg
+  (absorbPadding := true) (interiorPadding := true)
+  (labels := false) (compileDefs := false)
+
+theorem cecArmSo_vma_nonzero : cecArmSoStart ≠ 0 := by decide
+
+theorem cecArmSo_labelsUnique : @_root_.Host.LabelsUnique cecArmSoHost :=
+  cecCert.labelsUnique_of_prog cecArmSoHost cecArmSoHost_prog
+
+section
+attribute [local instance] cecArmSoLayout cecArmSoHost
+
+theorem bvdq_live_cec_arm64_so_sound
+    (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
+    (probBs hintsBs workBs : List UInt8) (m : _root_.Mem 64) (Rm R : _root_.Mem 64 → Prop)
+    (s : _root_.MachineData) (ra : Int64)
+    (hplen : probBs.length = probLen.toNat)
+    (hhlen : hintsBs.length = hintsLen.toNat)
+    (hwlen : workBs.length = workCap.toNat)
+    (hm : (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs ⋆ Rm) m)
+    (hx0 : (s.regs.getXReg .X0).toBitVec = probPtr)
+    (hx1 : (s.regs.getXReg .X1).toBitVec = probLen)
+    (hx2 : (s.regs.getXReg .X2).toBitVec = hintsPtr)
+    (hx3 : (s.regs.getXReg .X3).toBitVec = hintsLen)
+    (hx4 : (s.regs.getXReg .X4).toBitVec = workPtr)
+    (hx5 : (s.regs.getXReg .X5).toBitVec = workCap)
+    (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
+    (hmem : s.dmem =⋆ Eq m ⋆
+      region (s.regs.SP.toBitVec - BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+        (cecCert.bound "cec_check_bytes") ⋆ R) :
+    Eventually (_root_.step1 _root_.Host.exe)
+      (fun st => st.pc = ra ∧
+        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
+          st.data.regs.getXReg r = s.regs.getXReg r) ∧
+        st.data.regs.SP = s.regs.SP ∧
+        ∃ (workBs' : List UInt8) (m' : _root_.Mem 64),
+          workBs'.length = workCap.toNat ∧
+          ((st.data.regs.getXReg .X0).toBitVec = 20#64 ∨
+            (st.data.regs.getXReg .X0).toBitVec = 10#64 ∨
+            (st.data.regs.getXReg .X0).toBitVec = 0#64) ∧
+          ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
+            ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter) ∧
+          ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
+            ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterNonEquiv p.toMiter) ∧
+          (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs' ⋆ Rm) m' ∧
+          (st.data.dmem =⋆ Eq m' ⋆
+            region (s.regs.SP.toBitVec - BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+              (cecCert.bound "cec_check_bytes") ⋆ R))
+      ⟨s, Labels.label "cec_check_bytes"⟩ :=
+  cec_arm64_sound_of_host (hh := cecArmSoHost) 0
+    (by simp [List.IsInfixAt, cecArmSoHost_prog]) cecArmSo_labelsUnique
+    probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
+    hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmem
+
+end
+
+/-- info: 'bvdq_live_cec_arm64_so_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms bvdq_live_cec_arm64_so_sound
+EOF
+      T_CEC_ARM_START="$(date +%s%3N)"
+      timeout 1800 "${LEAN_SCOPE[@]}" lake env lean -DwarningAsError=true "$TMP_DIR/verify_cec_arm64.lean"
+      T_CEC_ARM_END="$(date +%s%3N)"
+      echo "cec arm64 live .so audit elapsed: $((T_CEC_ARM_END - T_CEC_ARM_START)) ms"
+
+      timeout 60 python3 -B "$BVDQ_DIR/scripts/check_so_mnemonics.py" \
+        --arch arm64 --asm "$TMP_DIR/cec_arm64_ref.s" --so "$TMP_DIR/libcec_arm64.so"
+    fi
+  else
+    echo "NOTE: --cec requested, but libcec_qbe / CecCert not present on this branch; skipping."
   fi
 fi
 

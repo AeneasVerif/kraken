@@ -19,5 +19,5 @@ def main (args : List String) : IO Unit :=
     LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData.fns
     LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData.hints
     ariscaGlobals
-    (fun dirs => LeanQbe.T.Amd64.toATTAligned dirs ++ "\n")
+    (fun dirs => LeanQbe.T.Amd64.toATTWithAlign none dirs none ++ "\n")
     "usage: emit_arisca_asm_x64.lean <out.s>" args

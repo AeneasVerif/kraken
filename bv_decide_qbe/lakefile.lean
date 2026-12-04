@@ -222,6 +222,10 @@ lean_exe emit_cec_obj where
   srcDir := "c"
   root := if hostArch == "arm64" then `emit_cec_obj_arm64 else `emit_cec_obj_x64
 
+lean_exe emit_cec_obj_arm64 where
+  srcDir := "c"
+  root := `emit_cec_obj_arm64
+
 target cec_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
   let exeJob ← emit_cec_obj.fetch

@@ -6,7 +6,7 @@ public import Std.Sync.Mutex
 # Header-Free Inline FFI Bindings & Reusable Arena for Verified CEC (`bv_decide_qbe.cec`)
 
 Zero-`LeanQbe`-dependency precompiled leaf module invoking the verified-assembler-linked
-closed CEC engine exported by `libcec_qbe` (`cec_solver.o` = `KEmitData` + `cecCoreFns`):
+closed CEC engine exported by `libcec_qbe` (`cec_solver.o` = `Cec.Build.<Arch>.EmitData`):
 - `cec_check_bytes(prob_ptr, prob_len, hints_ptr, hints_len, work_ptr, work_cap) -> {0, 10, 20}`
 
 Provides:

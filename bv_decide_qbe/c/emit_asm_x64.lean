@@ -11,5 +11,5 @@ def main (args : List String) : IO Unit :=
     LeanQbe.T.Examples.Bitblast.Build.Amd64.KEmitData.fns
     LeanQbe.T.Examples.Bitblast.Build.Amd64.KEmitData.hints
     ["bv_solve_bytes"]
-    (fun dirs => LeanQbe.T.Amd64.toATTAligned dirs ++ "\n")
+    (fun dirs => LeanQbe.T.Amd64.toATTWithAlign none dirs none ++ "\n")
     "usage: emit_asm_x64.lean <out.s>" args

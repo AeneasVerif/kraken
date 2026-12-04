@@ -33,6 +33,6 @@ def main (args : List String) : IO Unit := do
   withTopoGuest wasmPath fun topoFns => do
     let dirs ← EmitCommon.compileFnsParallel x64Isa x64LegalTarget topoFns "x64 arisca_guest"
     EmitCommon.emitElfFile "x64 arisca_guest" outPath
-      (LeanQbe.T.Amd64.AsmV2.lowerDirectives (topoFns.map (·.name)) dirs true true)
+      (LeanQbe.T.Amd64.AsmV2.lowerDirectives (topoFns.map (·.name)) dirs false true)
       (·.relocs) EmitCommon.expectNoRelocs
       (LeanQbe.T.Amd64.AsmV2.emitElf64 · (some ["arisca_wasm_solve_aig"]))

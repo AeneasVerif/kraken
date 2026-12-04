@@ -12,6 +12,6 @@ def main (args : List String) : IO Unit := do
   let dirs ← EmitCommon.compileModDirs
     LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget 8 [] fns hints "x64 kissat"
   EmitCommon.emitElfFile "x64" outPath
-    (LeanQbe.T.Amd64.AsmV2.lowerDirectives (fns.map (·.name)) dirs true true)
+    (LeanQbe.T.Amd64.AsmV2.lowerDirectives (fns.map (·.name)) dirs false true)
     (·.relocs) EmitCommon.expectNoRelocs
     (LeanQbe.T.Amd64.AsmV2.emitElf64 · (some ["bv_solve_bytes"]))

@@ -20,6 +20,6 @@ def main (args : List String) : IO Unit := do
   let dirs ← EmitCommon.compileModDirs
     LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget 8 ext fns hints "x64 arisca"
   EmitCommon.emitElfFile "x64 arisca" outPath
-    (LeanQbe.T.Amd64.AsmV2.lowerDirectives (fns.map (·.name)) dirs true true)
+    (LeanQbe.T.Amd64.AsmV2.lowerDirectives (fns.map (·.name)) dirs false true)
     (·.relocs) (EmitCommon.expectOnlyReloc "arisca_wasm_solve_aig")
     (LeanQbe.T.Amd64.AsmV2.emitElf64 · (some ariscaExports))
