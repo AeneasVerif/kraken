@@ -458,6 +458,30 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/Kissat/Proof/Factor/WpFactor.lean": frozenset({
         "kissat_factor_wp",
     }),
+    # Pre-existing legacy Wp files not yet retired after Walk Proofs land.
+    "LeanQbe/T/Examples/Kissat/Proof/Walk/Wp0.lean": frozenset({
+        "kissat_walk_fit_cbval_wp",
+        "kissat_walk_effort_wp",
+        "kissat_walk_init_values_wp",
+        "kissat_walk_break_value_wp",
+        "kissat_walk_save_minimum_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Walk/Wp1.lean": frozenset({
+        "kissat_walk_collect_clauses_wp",
+        "kissat_walk_connect_occurrences_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Walk/Wp2a.lean": frozenset({
+        "kissat_walk_pick_literal_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Walk/Wp2b.lean": frozenset({
+        "kissat_walk_flip_literal_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/Walk/Wp3.lean": frozenset({
+        "kissat_walk_run_wp",
+        "kissat_warmup_wp",
+        "kissat_walk_wp",
+        "kissat_rephase_wp",
+    }),
 }
 
 KISSAT = C0Scope(
