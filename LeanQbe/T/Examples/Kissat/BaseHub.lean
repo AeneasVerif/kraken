@@ -155,6 +155,10 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Watch
 public import LeanQbe.T.Examples.Kissat.DetReloc.All
+public import LeanQbe.T.Examples.Kissat.DetReloc.Boundary
+public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryCallees
+public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryCore
+public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
 public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check01
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check02
@@ -168,7 +172,15 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.Check09
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check10
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check11
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check12
+public import LeanQbe.T.Examples.Kissat.DetReloc.DetEnv
+public import LeanQbe.T.Examples.Kissat.DetReloc.DetInitImplWP
+public import LeanQbe.T.Examples.Kissat.DetReloc.DetSeededWP
 public import LeanQbe.T.Examples.Kissat.DetReloc.InitCarve
+public import LeanQbe.T.Examples.Kissat.DetReloc.InitScalarBridge
+public import LeanQbe.T.Examples.Kissat.DetReloc.InitScalarHelpers
+public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
+public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementHelpers
+public import LeanQbe.T.Examples.Kissat.DetReloc.Target
 public import LeanQbe.T.Examples.Kissat.Dimacs
 public import LeanQbe.T.Examples.Kissat.DimacsLemmas
 public import LeanQbe.T.Examples.Kissat.DimacsLemmas1
