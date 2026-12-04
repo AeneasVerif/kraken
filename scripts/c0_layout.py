@@ -482,6 +482,17 @@ KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {
         "kissat_walk_wp",
         "kissat_rephase_wp",
     }),
+    "LeanQbe/T/Examples/Kissat/Proof/PropSearch/WpOvfFlush.lean": frozenset({
+        "kissat_propagate_watch_overflow_wp",
+        "kissat_flush_delayed_slow_wp",
+        "kissat_flush_delayed_watches_wp",
+    }),
+    "LeanQbe/T/Examples/Kissat/Proof/PropSearch/WpProp.lean": frozenset({
+        "kissat_propagate_ignore_hot_wp",
+        "kissat_search_propagate_wp",
+        "kissat_propagate_beyond_conflicts_wp",
+        "kissat_flush_trail_wp",
+    }),
 }
 
 KISSAT = C0Scope(
