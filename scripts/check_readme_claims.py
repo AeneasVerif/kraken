@@ -87,6 +87,9 @@ _DUAL_STACK_RE = re.compile(
     r"`?([0-9][0-9,]*)\s*B`?\s*/\s*`?([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
 )
 _SINGLE_STACK_RE = re.compile(r"`?([0-9][0-9,]*)\s*B`?\s+stack")
+_EXACT_SINGLE_STACK_RE = re.compile(
+    r"(`?[≤<≥>]?\s*`?)([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
+)
 _CLAIMS_BOUND_THEOREM_RE = re.compile(
     r"theorem\s+(\S*(?:entry_bound|bound_eq)\S*)\s*:[^:=]*?=\s*(\d+)", re.S
 )
@@ -898,6 +901,34 @@ def _extract_claims_stack_bounds(root: Path) -> dict[tuple[str, str], int]:
     return bounds
 
 
+def _scope_stack_line(mod_stem: str, line: str) -> str | None:
+    """Return the slice of `line` relevant to `mod_stem`, or None if `mod_stem` is absent."""
+    if mod_stem == "Cec" and ("CecFrontDoor" in line or "CecHybrid" in line):
+        m_plain = re.search(
+            r"(?<![A-Za-z])(?:cecCert|Claims/X64/Cec\.lean|Claims/Arm64/Cec\.lean)", line
+        )
+        if not m_plain:
+            return None
+        if "CecHybrid" in line:
+            m_hyb = re.search(r"\b(?:CecHybrid|Hybrid)\b", line[m_plain.end() :])
+            if m_hyb:
+                return line[: m_plain.end() + m_hyb.start()]
+        return line
+    if not re.search(
+        rf"\b{re.escape(mod_stem)}\b|Claims/(?:X64|Arm64)/{re.escape(mod_stem)}\.lean", line
+    ):
+        return None
+    if mod_stem == "CecHybrid":
+        m_cec = re.search(
+            r"(?<![A-Za-z])(?:cecCert|Claims/(?:X64|Arm64)/Cec\.lean)", line
+        )
+        if m_cec:
+            m_hyb = re.search(r"\b(?:CecHybrid|Hybrid)\b", line[m_cec.end() :])
+            if m_hyb:
+                return line[m_cec.end() + m_hyb.start() :]
+    return line
+
+
 def check_readme_stack_bounds(root: Path, readme_path: Path, readme_text: str) -> list[str]:
     """Check 9: Verify README stack bounds match exact `*_bound_eq` / `*_entry_bound` in Claims/."""
     claims_bounds = _extract_claims_stack_bounds(root)
@@ -911,53 +942,87 @@ def check_readme_stack_bounds(root: Path, readme_path: Path, readme_text: str) -
         ("CecFrontDoor", "CecFrontDoor"),
         ("Vibesat", "Vibesat"),
         ("Cec", "Cec"),
+        ("CecHybrid", "CecHybrid"),
     )
+    cur_bullet_indent = -1
+    cur_bullet_header = ""
     for lineno, line in _iter_readme_lines_outside_fences(readme_text):
+        stripped = line.lstrip()
+        indent = len(line) - len(stripped)
+        if not stripped or stripped.startswith("#") or stripped.startswith("|"):
+            cur_bullet_indent = -1
+            cur_bullet_header = ""
+        elif (m_li := re.match(r"^(\s*)[-*]\s+(.*)$", line)) is not None:
+            cur_bullet_indent = len(m_li.group(1))
+            cur_bullet_header = m_li.group(2)
+        elif cur_bullet_header and indent <= cur_bullet_indent:
+            cur_bullet_indent = -1
+            cur_bullet_header = ""
+
         for mod_stem, label in dual_specs:
             x64_exp = claims_bounds.get(("X64", mod_stem))
             arm_exp = claims_bounds.get(("Arm64", mod_stem))
             if x64_exp is None or arm_exp is None:
                 continue
-            if mod_stem == "Cec" and ("CecFrontDoor" in line or "CecHybrid" in line):
-                has_plain_cec = bool(
-                    re.search(r"(?<![A-Za-z])(?:cecCert|Claims/X64/Cec\.lean|Claims/Arm64/Cec\.lean)", line)
-                )
-                if not has_plain_cec:
+            scan_line = _scope_stack_line(mod_stem, line)
+            via_bullet = False
+            if scan_line is None:
+                if (
+                    cur_bullet_header
+                    and (x64_exp == arm_exp or mod_stem == "CecHybrid")
+                    and _scope_stack_line(mod_stem, cur_bullet_header) is not None
+                ):
+                    scan_line = line
+                    via_bullet = True
+                else:
                     continue
-            if not re.search(rf"\b{re.escape(mod_stem)}\b|Claims/(?:X64|Arm64)/{re.escape(mod_stem)}\.lean", line):
-                continue
-            m_dual = _DUAL_STACK_RE.search(line)
-            if m_dual:
-                got_x64 = int(m_dual.group(1).replace(",", ""))
-                got_arm = int(m_dual.group(2).replace(",", ""))
-                if got_x64 != x64_exp or got_arm != arm_exp:
-                    errors.append(
-                        f"{rel_readme}:{lineno}: {label} stack bound mismatch: README says "
-                        f"{got_x64} B / {got_arm} B, Claims/ has {x64_exp} B / {arm_exp} B"
-                    )
-                continue
-            m_x64 = re.search(
-                rf"Claims/X64/{re.escape(mod_stem)}\.lean[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)",
-                line,
-            )
-            if m_x64:
-                got_x64 = int(m_x64.group(1).replace(",", ""))
-                if got_x64 != x64_exp:
-                    errors.append(
-                        f"{rel_readme}:{lineno}: X64/{mod_stem} stack bound mismatch: README says "
-                        f"{got_x64} B, Claims/ has {x64_exp} B"
-                    )
-            m_arm = re.search(
-                rf"Claims/Arm64/{re.escape(mod_stem)}\.lean[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)",
-                line,
-            )
-            if m_arm:
-                got_arm = int(m_arm.group(1).replace(",", ""))
-                if got_arm != arm_exp:
-                    errors.append(
-                        f"{rel_readme}:{lineno}: Arm64/{mod_stem} stack bound mismatch: README says "
-                        f"{got_arm} B, Claims/ has {arm_exp} B"
-                    )
+            if not via_bullet:
+                m_dual = _DUAL_STACK_RE.search(scan_line)
+                if m_dual:
+                    got_x64 = int(m_dual.group(1).replace(",", ""))
+                    got_arm = int(m_dual.group(2).replace(",", ""))
+                    if got_x64 != x64_exp or got_arm != arm_exp:
+                        errors.append(
+                            f"{rel_readme}:{lineno}: {label} stack bound mismatch: README says "
+                            f"{got_x64} B / {got_arm} B, Claims/ has {x64_exp} B / {arm_exp} B"
+                        )
+                    continue
+                m_x64 = re.search(
+                    rf"Claims/X64/{re.escape(mod_stem)}\.lean[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)",
+                    scan_line,
+                )
+                if m_x64:
+                    got_x64 = int(m_x64.group(1).replace(",", ""))
+                    if got_x64 != x64_exp:
+                        errors.append(
+                            f"{rel_readme}:{lineno}: X64/{mod_stem} stack bound mismatch: README says "
+                            f"{got_x64} B, Claims/ has {x64_exp} B"
+                        )
+                m_arm = re.search(
+                    rf"Claims/Arm64/{re.escape(mod_stem)}\.lean[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)",
+                    scan_line,
+                )
+                if m_arm:
+                    got_arm = int(m_arm.group(1).replace(",", ""))
+                    if got_arm != arm_exp:
+                        errors.append(
+                            f"{rel_readme}:{lineno}: Arm64/{mod_stem} stack bound mismatch: README says "
+                            f"{got_arm} B, Claims/ has {arm_exp} B"
+                        )
+                if m_x64 or m_arm:
+                    continue
+            if x64_exp == arm_exp or mod_stem == "CecHybrid":
+                for m_single in _EXACT_SINGLE_STACK_RE.finditer(scan_line):
+                    if any(ch in m_single.group(1) for ch in "≤<≥>"):
+                        continue
+                    if via_bullet and "host" not in m_single.group(0):
+                        continue
+                    got = int(m_single.group(2).replace(",", ""))
+                    if got != x64_exp or got != arm_exp:
+                        errors.append(
+                            f"{rel_readme}:{lineno}: {label} stack bound mismatch: README says "
+                            f"{got} B, Claims/ has {x64_exp} B / {arm_exp} B"
+                        )
     return errors
 
 

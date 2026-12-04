@@ -9,8 +9,8 @@ Raw commit pins, methodology notes, and per-pair timings moved from
 
 - **Base Commit & Date:** `4f358198b0e6794fc3174a94d147a17e4bd3d731` (`2026-12-04`)
 - **Architectures Tested:**
-  - **AMD EPYC Zen 5** (`x86_64`, `AMD EPYC 9B45`, `tjbm30.prod.google.com`, `jobs=64`)
-  - **Arm Neoverse-V2** (`aarch64`, `Neoverse-V2`, `yscxt5-n1.prod.google.com`, `jobs=48`)
+  - **AMD EPYC Zen 5** (`x86_64`, `AMD EPYC 9B45`, `jobs=64`)
+  - **Arm Neoverse-V2** (`aarch64`, `Neoverse-V2`, `jobs=48`)
 - **Suite & Methodology:** Suite A (`N = 1,207 @ 30.0 s`: Stage 1 `140 × 3` medians + Stage 3
   `1,067 × 1`) plus Gate-0 Stage-1 PMU profiling (`133` common CNFs, `3×`). Pairwise geomeans
   (`W-GM`, `I-GM`, `cfl_GM`) use the common solved intersection with a `20.0 ms` floor.
