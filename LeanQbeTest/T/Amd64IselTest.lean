@@ -716,9 +716,46 @@ theorem c4c_opt_encodings_rfl :
     x64Gpr.cmpMem .sgt 8 (.baseIdxDisp .rdi .rsi .s1 0) (.imm 0#8) (.flag .g) =
       some ([ins8 (.cmp (.mem (atSIB .rdi .rsi .s1 0)) (immBitsOp .W8 0#8))], maskAll) ∧
     x64Gpr.testMem 32 false (.baseIdxDisp .rdi .rsi .s4 0) (.imm 1#32) (.flag .z) =
-      some ([ins32 (.test (.mem (atSIB .rdi .rsi .s4 0)) (immBitsOp .W32 1#32))], maskAll) ∧
+      some ([ins8 (.test (.mem (atSIB .rdi .rsi .s4 0)) (immBitsOp .W8 1#8))], maskAll) ∧
     x64Frame.leafZeroFrame = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem c6b_testb_narrowing_rfl :
+    x64Gpr.testMem 32 false (.baseDisp .rdi 0) (.imm 0x00000080#32) (.flag .z) =
+      some ([ins8 (.test (.mem (atReg .rdi)) (immBitsOp .W8 0x80#8))], maskAll) ∧
+    x64Gpr.testMem 32 true (.baseDisp .rdi 4) (.imm 0x00004000#32) (.flag .nz) =
+      some ([ins8 (.test (.mem (atDisp .rdi 5)) (immBitsOp .W8 0x40#8))], maskAll) ∧
+    x64Gpr.testMem 32 true (.baseIdxDisp .rdi .rsi .s4 0) (.imm 0x00080000#32) (.flag .nz) =
+      some ([ins8 (.test (.mem (atSIB .rdi .rsi .s4 2)) (immBitsOp .W8 0x08#8))], maskAll) ∧
+    x64Gpr.testMem 32 false (.baseDisp .rdi 0) (.imm 0x80000000#32) (.flag .z) =
+      some ([ins8 (.test (.mem (atDisp .rdi 3)) (immBitsOp .W8 0x80#8))], maskAll) ∧
+    x64Gpr.testMem 64 false (.baseDisp .rdi 0) (.imm 0x0004000000000000#64) (.flag .z) =
+      some ([ins8 (.test (.mem (atDisp .rdi 6)) (immBitsOp .W8 0x04#8))], maskAll) ∧
+    x64Gpr.testMem 8 false (.baseDisp .rdi 0) (.imm 0x10#8) (.flag .z) =
+      some ([ins8 (.test (.mem (atReg .rdi)) (immBitsOp .W8 0x10#8))], maskAll) ∧
+    x64Gpr.testMem 32 false (.baseDisp .rdi 0) (.imm 0x00000101#32) (.flag .z) =
+      some ([ins32 (.test (.mem (atReg .rdi)) (immBitsOp .W32 0x00000101#32))], maskAll) ∧
+    x64Gpr.testMem 32 false (.imm 0x1000#64) (.imm 0x00000100#32) (.flag .z) =
+      some ([.instr (moviI .r10 0x1000#64),
+             ins32 (.test (.mem (atReg .r10)) (immBitsOp .W32 0x00000100#32))], maskAll) ∧
+    x64Gpr.testMem 32 false (.baseDisp .rdi 0x7fffffff) (.imm 0x00000100#32) (.flag .z) =
+      some ([ins32 (.test (.mem (atDisp .rdi 0x7fffffff)) (immBitsOp .W32 0x00000100#32))],
+        maskAll) ∧
+    x64Gpr.testMem 32 false (.baseIdxDisp .rdi .rsp .s4 0) (.imm 0x00080000#32) (.flag .z) =
+      none :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem c6b_testMemZextIdx_rfl :
+    x64Gpr.testMemZextIdx? = some x64TestMemZextIdx ∧
+    x64TestMemZextIdx 32 true .rdi .rsi .s4 0 (.imm 0x00080000#32) (.flag .nz) =
+      some ([ins32 (.mov (.reg (d .r10)) (.reg (d .rsi))),
+             ins8 (.test (.mem (atSIB .rdi .r10 .s4 2)) (immBitsOp .W8 0x08#8))], maskAll) ∧
+    x64TestMemZextIdx 32 false .rdi .rsi .s4 8 (.imm 0x00000101#32) (.gpr .rax) =
+      some ([ins32 (.mov (.reg (d .r10)) (.reg (d .rsi))),
+             ins32 (.test (.mem (atSIB .rdi .r10 .s4 8)) (immBitsOp .W32 0x00000101#32)),
+             ins8 (.setcc .z (.reg (b8 .rax)))], maskAll) ∧
+    x64TestMemZextIdx 32 false .rdi .rsi .s4 0x100000000 (.imm 1#32) (.flag .z) = none :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 theorem c4c_testOp_spec {h : x64Mach.Host} {k : Nat} {s : MachineData} {va : BitVec 32}
     {post : MachineState → Prop}
@@ -756,9 +793,37 @@ theorem c4c_testMem_32_spec {h : x64Mach.Host} {k : Nat} {s : MachineData} {va :
   x64GprSpec.testMem_spec (h := h) (k := k) (post := post) hc
     (by simp [AddrArg.regs, PArg.gprs, x64Scratch]) (by simp [PDst.gprs]) hlv rfl
 
+theorem c6b_testMem_byte2_spec {h : x64Mach.Host} {k : Nat} {s : MachineData} {va : BitVec 32}
+    {post : MachineState → Prop}
+    (hlv : loadVal s.dmem i32 (s.regs.get64 .rdi + (s.regs.get64 .rsi <<< 2) + 0#64) = some va)
+    {c : List Directive} {clob : FlagMask}
+    (hc : x64Gpr.testMem 32 true (.baseIdxDisp .rdi .rsi .s4 0) (.imm 0x00080000#32) (.flag .nz) =
+      some (c, clob)) :
+    x64Mach.FallsTo x64Gpr.condReads h k c x64Scratch [] clob s
+      (fun s' => x64Mach.evalCond s' .nz = CmpOp.ne.evalBits (va &&& 0x00080000#32) 0#32 ∧
+        s'.dmem = s.dmem) post :=
+  x64GprSpec.testMem_spec (h := h) (k := k) (post := post) hc
+    (by simp [AddrArg.regs, PArg.gprs, x64Scratch]) (by simp [PDst.gprs]) hlv rfl
+
+theorem c6b_testMemZextIdx_dirty_hi_spec {h : x64Mach.Host} {k : Nat} {s : MachineData}
+    {va : BitVec 32} {vb : BitVec 64} {vi : BitVec 32} {post : MachineState → Prop}
+    (hvb : s.regs.get64 .rdi = vb) (hvi : (s.regs.get64 .rsi).setWidth 32 = vi)
+    (hlv : loadVal s.dmem i32 (vb + (vi.setWidth 64 <<< 2) + 0#64) = some va)
+    {c : List Directive} {clob : FlagMask}
+    (hc : x64TestMemZextIdx 32 true .rdi .rsi .s4 0 (.imm 0x00080000#32) (.flag .nz) =
+      some (c, clob)) :
+    x64Mach.FallsTo x64Gpr.condReads h k c x64Scratch [] clob s
+      (fun s' => x64Mach.evalCond s' .nz = CmpOp.ne.evalBits (va &&& 0x00080000#32) 0#32 ∧
+        s'.dmem = s.dmem) post :=
+  x64GprSpecExt.testMemZextIdx_spec (h := h) (k := k) (post := post) rfl hc
+    (by simp [x64Scratch]) (by simp [x64Scratch]) (by simp [PArg.gprs]) (by simp [PDst.gprs])
+    (by simpa [x64Mach, Machine.getGpr, GprHolds] using hvb)
+    (by simpa [x64Mach, Machine.getGpr, GprHolds] using hvi) hlv rfl
+
 /-! ## 6. Axiom Audit -/
 
 #print axioms x64GprSpec
+#print axioms x64GprSpecExt
 #print axioms x64Gpr_op_spec
 #print axioms x64Op_supportsScalarOp
 #print axioms x64SupportsScalarOp_complete
@@ -766,6 +831,7 @@ theorem c4c_testMem_32_spec {h : x64Mach.Host} {k : Nat} {s : MachineData} {va :
 #print axioms x64Gpr_testOp_noLab
 #print axioms x64Gpr_cmpMem_noLab
 #print axioms x64Gpr_testMem_noLab
+#print axioms x64Gpr_testMemZextIdx_noLab
 #print axioms x64Gpr_clearFlags_noLab
 #print axioms x64Gpr_mov_noLab
 #print axioms x64Gpr_movi_noLab
@@ -784,6 +850,8 @@ theorem c4c_testMem_32_spec {h : x64Mach.Host} {k : Nat} {s : MachineData} {va :
 #print axioms c4c_testOp_spec
 #print axioms c4c_cmpMem_b8_spec
 #print axioms c4c_testMem_32_spec
+#print axioms c6b_testMem_byte2_spec
+#print axioms c6b_testMemZextIdx_dirty_hi_spec
 #print axioms bignum_mul4x4_backendOk
 #print axioms bignum_addMod25519_backendOk
 #print axioms bignum_subMod25519_backendOk

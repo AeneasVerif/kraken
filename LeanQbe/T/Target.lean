@@ -561,6 +561,11 @@ structure GprIsa (Reg VReg Cond Directive : Type) where
   loadSextZextIdxAddrScr? : Option (List (Reg × BitVec 64) → Option (ScrAddr Reg) →
     (m n : Nat) → Reg → Reg → Reg → AddrScale → Int64 →
     Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg))) := none
+  /-- Optional fused `zext 32 64` scaled-index memory bit-test
+  `(load (.bits w) a &&& pb) ==/!= 0`. -/
+  testMemZextIdx? : Option ((w : Nat) → (neg : Bool) → Reg → Reg → AddrScale → Int64 →
+    PArg Reg VReg Cond (.bits w) → PDst Reg VReg Cond .bool →
+    Option (List Directive × FlagMask)) := none
 
 structure VecIsa (Reg VReg Cond Directive : Type) where
   vecScratch : List VReg
@@ -663,6 +668,10 @@ abbrev Isa.Hints (I : Isa) : Type := _root_.LeanQbe.T.Hints I.Reg I.VReg I.Cond
   match I.postPair? with
   | none => ds
   | some f => f ds
+
+/-- Untrusted predicate for fusing a `zext 32 64`-indexed `load t` into `testMemZextIdx?`. -/
+@[reducible] def Isa.supportsTestMemZextIdx (I : Isa) (t : Ty) : Bool :=
+  I.gpr.testMemZextIdx?.isSome && I.supportsTestMem t
 
 /-! ## 4. ABI Register Assignment and PHOAS-First `backendOk` -/
 
@@ -2047,6 +2056,48 @@ structure GprTargetExt {R V C D : Type} [DecidableEq R] (M : Machine R V C D)
       (fun s' => M.getGpr s' rd = v.signExtend 64 ∧ M.mem s' = M.mem s ∧
         ScrOk M scratch scrOut s' ∧
         ScrAddrOk M scratch g.scrAddrReg? (killScrAddr [rd] saOut) s') post :=
+    by intros; contradiction
+  testMemZextIdx_spec : ∀ {fn h k w neg rb ri sc disp pb pd c clob va vb vi vb_arg s post},
+    g.testMemZextIdx? = some fn →
+    fn w neg rb ri sc disp pb pd = some (c, clob) →
+    rb ∉ scratch → ri ∉ scratch → (∀ r ∈ pb.gprs, r ∉ scratch) →
+    (∀ r ∈ pd.gprs, r ∉ scratch) →
+    GprHolds (M.getGpr s rb) (.bits 64) vb → GprHolds (M.getGpr s ri) (.bits 32) vi →
+    loadVal (M.mem s) (.bits w) (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va →
+    M.PArgHolds s (.bits w) pb vb_arg →
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' => M.PDstHolds s' .bool pd
+          ((if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb_arg) 0#w) ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  testMemZextIdx_boolFlag_spec : g.hasTestFlags = true →
+    ∀ {fn h k w neg rb ri sc disp pb pd c clob va vb vi vb_arg cc s post},
+    g.testMemZextIdx? = some fn →
+    clob ≠ FlagMask.none →
+    g.condOfCmp? (if neg then .ne else .eq) = some cc →
+    fn w neg rb ri sc disp pb pd = some (c, clob) →
+    rb ∉ scratch → ri ∉ scratch → (∀ r ∈ pb.gprs, r ∉ scratch) →
+    (∀ r ∈ pd.gprs, r ∉ scratch) →
+    GprHolds (M.getGpr s rb) (.bits 64) vb → GprHolds (M.getGpr s ri) (.bits 32) vi →
+    loadVal (M.mem s) (.bits w) (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va →
+    M.PArgHolds s (.bits w) pb vb_arg →
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' =>
+        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb_arg) 0#w
+        M.PDstHolds s' .bool pd res ∧ M.evalCond s' cc = res ∧ M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  testMemZextIdx_zext : g.zeroExtBoolCmp = true →
+    ∀ {fn h k w neg rb ri sc disp pb rd c clob va vb vi vb_arg s post},
+    g.testMemZextIdx? = some fn →
+    fn w neg rb ri sc disp pb (.gpr rd) = some (c, clob) →
+    rb ∉ scratch → ri ∉ scratch → (∀ r ∈ pb.gprs, r ∉ scratch) → rd ∉ scratch →
+    GprHolds (M.getGpr s rb) (.bits 64) vb → GprHolds (M.getGpr s ri) (.bits 32) vi →
+    loadVal (M.mem s) (.bits w) (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va →
+    M.PArgHolds s (.bits w) pb vb_arg →
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => AbiGprHolds (M.getGpr s' rd) .bool
+          ((if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb_arg) 0#w) ∧
+        M.mem s' = M.mem s) post :=
     by intros; contradiction
 
 structure Target extends Isa where

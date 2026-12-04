@@ -809,8 +809,9 @@ def scanCmpElide (I : Isa) (zx : Trie Bool) (useCnt : Trie Nat) (addrDeps : Trie
         match t with
         | .bits w =>
           let isZx := match a with | .var v => zx.getD v false | .imm _ => false
-          let okMem := if isZx then I.supportsCmpMemZextIdx (.bits w)
-            else I.supportsCmpMem (.bits w) || I.supportsTestMem (.bits w)
+          let okMem := if isZx then
+            I.supportsCmpMemZextIdx (.bits w) || I.supportsTestMemZextIdx (.bits w)
+          else I.supportsCmpMem (.bits w) || I.supportsTestMem (.bits w)
           if okMem then
             availLoad.insert x (ip, w, addrDeps.getD ip (argVarIds a))
           else availLoad

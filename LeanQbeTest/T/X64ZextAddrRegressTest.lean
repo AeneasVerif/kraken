@@ -86,13 +86,34 @@ meta def cmpMemZextX64Fn : Fn :=
     .let_ (op2 (.cmp .eq i32) (.var v) (.imm 5#32)) fun (c, ()) =>
     .jnz (.var c) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
 
+/-- `ar[cref] & PH_GARB != 0` with canonical `.gprZ` index lowers to a single `testb`,
+`0` `movl`, `0` `lea`, and `0` `and`. -/
+meta def testMemZextGarbX64Fn : Fn :=
+  ⟨"test_mem_zext_garb_x64", [i64, i32], [i64], fun _ _ (b, i, ()) =>
+    .let_ (op1 (.zext 32 64) (.var i)) fun (z, ()) =>
+    .let_ (op2 (.shl i64) (.var z) (.imm 2)) fun (sc, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.var sc)) fun (p, ()) =>
+    .load i32 (.var p) fun v =>
+    .let_ (op2 (.and i32) (.var v) (.imm 0x00080000#32)) fun (t, ()) =>
+    .let_ (op2 (.cmp .ne i32) (.var t) (.imm 0#32)) fun (c, ()) =>
+    .jnz (.var c) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
+
+def isTestbMemDir : Directive → Bool
+  | .instr (.regular _ .W8 (.test (.mem _) _)) => true
+  | _ => false
+
 #guard x64Chk [truncAddZextLoadX64Fn, loadI32ZextX64Fn, loadI64ZextDispX64Fn,
-  storeI32ZextX64Fn, leaScaledZextX64Fn, cmpMemZextX64Fn]
+  storeI32ZextX64Fn, leaScaledZextX64Fn, cmpMemZextX64Fn, testMemZextGarbX64Fn]
 #guard countDirs isSelfMov32 (x64Code [truncAddZextLoadX64Fn]) >= 1
 #guard countDirs isSelfMov32 (x64Code [loadI32ZextX64Fn]) == 0
 #guard countDirs isSelfMov32 (x64Code [loadI64ZextDispX64Fn]) == 0
 #guard countDirs isSelfMov32 (x64Code [storeI32ZextX64Fn]) == 0
 #guard countDirs isSelfMov32 (x64Code [cmpMemZextX64Fn]) == 0
+#guard countDirs isSelfMov32 (x64Code [testMemZextGarbX64Fn]) == 0
+#guard countDirs isLeaAny (x64Code [testMemZextGarbX64Fn]) == 0
+#guard countDirs isAndDir (x64Code [testMemZextGarbX64Fn]) == 0
+#guard countDirs isTestDir (x64Code [testMemZextGarbX64Fn]) == 1
+#guard countDirs isTestbMemDir (x64Code [testMemZextGarbX64Fn]) == 1
 #guard countDirs isLea64 (x64Code [leaScaledZextX64Fn]) == 1
 
 #print axioms LeanQbe.T.Amd64.x64Target

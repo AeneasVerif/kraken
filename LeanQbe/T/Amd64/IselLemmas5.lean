@@ -1621,6 +1621,121 @@ theorem x64Gpr_cmpMemAddrScr_noLab {scr : List (Reg64 × BitVec 64)} {sa : Optio
   rcases Option.map_eq_some_iff.mp h with ⟨_, _, hmk⟩
   simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _, _⟩; exact emitClean_noLab _
 
+private theorem x64Gpr_testMemZextIdx_core {h : x64Mach.Host} {k n : Nat} {neg : Bool}
+    {rb ri : Reg64} {sc : AddrScale} {disp : Int64}
+    {pb : PArg Reg64 RegMm CondCode (.bits n)} {pd : PDst Reg64 RegMm CondCode .bool}
+    {c : List Directive} {clob : FlagMask} {va : BitVec n} {vb : BitVec 64} {vi : BitVec 32}
+    {vb_arg : BitVec n} {s : MachineData} {post : MachineState → Prop}
+    (hc0 : x64TestMemZextIdx n neg rb ri sc disp pb pd = some (c, clob))
+    (hrb : rb ∉ x64Scratch) (_hri : ri ∉ x64Scratch)
+    (hpb_ns : ∀ r ∈ pb.gprs, r ∉ x64Scratch) (_hdst : ∀ r ∈ pd.gprs, r ∉ x64Scratch)
+    (hvb : GprHolds (x64Mach.getGpr s rb) (.bits 64) vb)
+    (hvi : GprHolds (x64Mach.getGpr s ri) (.bits 32) vi)
+    (hlv : loadVal (x64Mach.mem s) (.bits n)
+      (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va)
+    (hpb : x64Mach.PArgHolds s (.bits n) pb vb_arg) :
+    x64Mach.FallsTo x64Gpr.condReads h k c (pd.gprs ++ x64Scratch) [] clob s
+      (fun s' =>
+        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb_arg) 0#n
+        x64Mach.PDstHolds s' .bool pd res ∧
+        (if neg then CondCode.nz else CondCode.z).interp s'.status = res ∧
+        x64Mach.mem s' = x64Mach.mem s) post := by
+  dsimp only [x64TestMemZextIdx] at hc0
+  obtain ⟨ci, hci, rfl⟩ := emitCleanPair_eq_some.mp hc0
+  dsimp only [x64TestMemZextIdxIns] at hci
+  by_cases hfit : fitsImm32 disp.toBitVec = true
+  · simp only [hfit, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hci
+    rcases Option.map_eq_some_iff.mp hci with ⟨⟨ins, clob'⟩, hins, hmk⟩
+    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl⟩
+    refine x64_fallsTo_of_wp fun {_} _ => ?_
+    simp only [emitClean_cons]
+    refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movlD s .r10 ri)) ?_
+    rintro s1 rfl
+    let s1' : MachineData :=
+      { s with regs := s.regs.set64 .r10 (((s.regs.get64 ri).setWidth 32).setWidth 64) }
+    have hr10_ne_rb : .r10 ≠ rb := fun he => hrb (he ▸ by simp [x64Scratch])
+    have hs1_rb : s1'.regs.get64 rb = vb := by
+      have hvb' : s.regs.get64 rb = vb := by simpa [x64Mach, Machine.getGpr, GprHolds] using hvb
+      simpa [s1', Reg64s.get64_set64_of_ne _ .r10 rb _ hr10_ne_rb] using hvb'
+    have hs1_r10 : s1'.regs.get64 .r10 = vi.setWidth 64 := by
+      have hvi' : (s.regs.get64 ri).setWidth 32 = vi := (GprHolds.bits_iff .W32 _ _).1 hvi
+      simp [s1', Reg64s.get64_set64_same, hvi']
+    have hlv1 : loadVal (x64Mach.mem s1') (.bits n)
+        ((AddrArg.baseIdxDisp rb .r10 sc disp).eval (x64Mach.getGpr s1')) = some va := by
+      simpa [AddrArg.eval, x64Mach, Machine.getGpr, hs1_rb, hs1_r10, s1'] using hlv
+    have hpb1 : x64Mach.PArgHolds s1' (.bits n) pb vb_arg := by
+      cases pb with
+      | gpr r =>
+        have hr10_ne : .r10 ≠ r := fun he =>
+          hpb_ns r (by simp [PArg.gprs]) (he ▸ by simp [x64Scratch])
+        simpa [s1', Machine.PArgHolds, x64Mach, Machine.getGpr,
+          Reg64s.get64_set64_of_ne _ .r10 r _ hr10_ne] using hpb
+      | imm _ | vec _ => exact hpb
+    refine Program.wp.mono
+      (wp_x64TestMemIns hins (Or.inr ⟨rb, sc, disp, rfl, hfit, hrb⟩) hpb_ns hlv1 hpb1) ?_
+    rintro s2 ⟨hres, hfr⟩
+    refine ⟨hres, fun r hr => ?_, hfr.2.1, hfr.2.2⟩
+    have hr10_ne : .r10 ≠ r := fun he => hr (List.mem_append_right _ (he ▸ by simp [x64Scratch]))
+    exact (hfr.1 r hr).trans (Reg64s.get64_set64_of_ne _ .r10 r _ hr10_ne)
+  · simp [hfit] at hci
+
+theorem x64Gpr_testMemZextIdx_spec
+    {fn : (w : Nat) → Bool → Reg64 → Reg64 → AddrScale → Int64 →
+      PArg Reg64 RegMm CondCode (.bits w) → PDst Reg64 RegMm CondCode .bool →
+      Option (List Directive × FlagMask)}
+    {h : x64Mach.Host} {k n : Nat} {neg : Bool} {rb ri : Reg64} {sc : AddrScale} {disp : Int64}
+    {pb : PArg Reg64 RegMm CondCode (.bits n)} {pd : PDst Reg64 RegMm CondCode .bool}
+    {c : List Directive} {clob : FlagMask} {va : BitVec n} {vb : BitVec 64} {vi : BitVec 32}
+    {vb_arg : BitVec n} {s : MachineData} {post : MachineState → Prop}
+    (hfn : x64Gpr.testMemZextIdx? = some fn)
+    (hc0 : fn n neg rb ri sc disp pb pd = some (c, clob))
+    (hrb : rb ∉ x64Scratch) (hri : ri ∉ x64Scratch)
+    (hpb_ns : ∀ r ∈ pb.gprs, r ∉ x64Scratch) (hdst : ∀ r ∈ pd.gprs, r ∉ x64Scratch)
+    (hvb : GprHolds (x64Mach.getGpr s rb) (.bits 64) vb)
+    (hvi : GprHolds (x64Mach.getGpr s ri) (.bits 32) vi)
+    (hlv : loadVal (x64Mach.mem s) (.bits n)
+      (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va)
+    (hpb : x64Mach.PArgHolds s (.bits n) pb vb_arg) :
+    x64Mach.FallsTo x64Gpr.condReads h k c (pd.gprs ++ x64Scratch) [] clob s
+      (fun s' => x64Mach.PDstHolds s' .bool pd
+          ((if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb_arg) 0#n) ∧
+        x64Mach.mem s' = x64Mach.mem s) post := by
+  cases hfn
+  exact fun hinf kont =>
+    x64Gpr_testMemZextIdx_core hc0 hrb hri hpb_ns hdst hvb hvi hlv hpb hinf
+      fun s' ⟨h1, _, h3⟩ hfr => kont s' ⟨h1, h3⟩ hfr
+
+theorem x64Gpr_testMemZextIdx_boolFlag_spec (_ : x64Gpr.hasTestFlags = true)
+    {fn : (w : Nat) → Bool → Reg64 → Reg64 → AddrScale → Int64 →
+      PArg Reg64 RegMm CondCode (.bits w) → PDst Reg64 RegMm CondCode .bool →
+      Option (List Directive × FlagMask)}
+    {h : x64Mach.Host} {k n : Nat} {neg : Bool} {rb ri : Reg64} {sc : AddrScale} {disp : Int64}
+    {pb : PArg Reg64 RegMm CondCode (.bits n)} {pd : PDst Reg64 RegMm CondCode .bool}
+    {c : List Directive} {clob : FlagMask} {va : BitVec n} {vb : BitVec 64} {vi : BitVec 32}
+    {vb_arg : BitVec n} {cc : CondCode} {s : MachineData} {post : MachineState → Prop}
+    (hfn : x64Gpr.testMemZextIdx? = some fn)
+    (_hcl : clob ≠ FlagMask.none)
+    (hcc : x64Gpr.condOfCmp? (if neg then .ne else .eq) = some cc)
+    (hc0 : fn n neg rb ri sc disp pb pd = some (c, clob))
+    (hrb : rb ∉ x64Scratch) (hri : ri ∉ x64Scratch)
+    (hpb_ns : ∀ r ∈ pb.gprs, r ∉ x64Scratch) (hdst : ∀ r ∈ pd.gprs, r ∉ x64Scratch)
+    (hvb : GprHolds (x64Mach.getGpr s rb) (.bits 64) vb)
+    (hvi : GprHolds (x64Mach.getGpr s ri) (.bits 32) vi)
+    (hlv : loadVal (x64Mach.mem s) (.bits n)
+      (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va)
+    (hpb : x64Mach.PArgHolds s (.bits n) pb vb_arg) :
+    x64Mach.FallsTo x64Gpr.condReads h k c (pd.gprs ++ x64Scratch) [] clob s
+      (fun s' =>
+        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb_arg) 0#n
+        x64Mach.PDstHolds s' .bool pd res ∧ x64Mach.evalCond s' cc = res ∧
+          x64Mach.mem s' = x64Mach.mem s) post := by
+  cases hfn
+  have hcc_eq : cc = if neg then CondCode.nz else CondCode.z := by
+    cases neg <;> simp only [x64Gpr, Function.comp_apply, Option.some.injEq] at hcc <;>
+      exact hcc.symm
+  subst hcc_eq
+  exact x64Gpr_testMemZextIdx_core hc0 hrb hri hpb_ns hdst hvb hvi hlv hpb
+
 /-- Assembled `GprTarget` proof package for `x64Gpr` over `x64Mach` and `x64Scratch`. -/
 theorem x64GprSpec : GprTarget x64Mach x64Gpr x64Scratch where
   negCond_reads := x64Gpr_negCond_reads; negCond_eval := x64Gpr_negCond_eval
@@ -1663,6 +1778,8 @@ theorem x64GprSpecExt : GprTargetExt x64Mach x64Gpr x64Scratch where
   opAddrScr_spec := fun hfn => by cases hfn; exact x64Gpr_opAddrScr_spec
   opAddrScr_aluZero_spec := fun hfn => by cases hfn; exact x64Gpr_opAddrScr_aluZero_spec
   cmpMemAddrScr_spec := fun hfn => by cases hfn; exact x64Gpr_cmpMemAddrScr_spec
+  testMemZextIdx_spec := x64Gpr_testMemZextIdx_spec
+  testMemZextIdx_boolFlag_spec := x64Gpr_testMemZextIdx_boolFlag_spec
 
 end
 

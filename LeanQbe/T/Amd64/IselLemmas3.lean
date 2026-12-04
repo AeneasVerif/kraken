@@ -902,84 +902,205 @@ theorem x64Gpr_cmpMem_flags_spec {h : x64Mach.Host} {k : Nat} {co : CmpOp} {n : 
       kont s' ⟨h1, h2 lhsFirst hfl, h3⟩ hfr
 
 private theorem wp_testMemCore [Host] {E : Int64 → MachineData → Prop} (w : Width) (neg : Bool)
-    (a : AddrArg Reg64) {pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {core : List Instr}
-    {va vb : BitVec w.bits} {s : MachineData}
-    (hcore : (match pb with
-      | .gpr ry => some [x64InsI w (.test (.mem (addrToExprIns a).2.1) (.reg (regW w ry)))]
+    (a : AddrArg Reg64) {pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {ins : List Instr}
+    {va : BitVec w.bits} {vb : BitVec w.bits} {s : MachineData}
+    (hins : ((match pb with
       | .imm cy =>
-        if w != .W64 || fitsImm32 (cy.setWidth 64) then
-          some [x64InsI w (.test (.mem (addrToExprIns a).2.1) (immBitsOp w cy))]
-        else if fitsUImm32 (cy.setWidth 64) then
-          some [x64InsI .W32 (.test (.mem (addrToExprIns a).2.1) (immBitsOp .W32 (cy.setWidth 32)))]
-        else
-          some [moviI .r11 (cy.setWidth 64),
-                x64InsI w (.test (.mem (addrToExprIns a).2.1) (.reg (regW w .r11)))]
-      | .vec _ => none) = some core)
-    (hregs : ∀ r ∈ a.regs ++ pb.gprs, r ∉ x64Scratch)
+        (singleNonZeroByte? w (cy.setWidth 64)).bind fun (k, b8) =>
+          (addAddrByteOff? a k).bind fun a' =>
+            if x64AddrValid a' then
+              some ((addrToExprIns a').1 ++
+                [x64InsI .W8 (.test (.mem (addrToExprIns a').2.1) (immBitsOp .W8 b8))])
+            else none
+      | _ => none) <|>
+      (match pb with
+        | .gpr ry => some [x64InsI w (.test (.mem (addrToExprIns a).2.1) (.reg (regW w ry)))]
+        | .imm cy =>
+          if w != Width.W64 || fitsImm32 (cy.setWidth 64) then
+            some [x64InsI w (.test (.mem (addrToExprIns a).2.1) (immBitsOp w cy))]
+          else if fitsUImm32 (cy.setWidth 64) then
+            some [x64InsI .W32 (.test (.mem (addrToExprIns a).2.1)
+              (immBitsOp .W32 (cy.setWidth 32)))]
+          else
+            some [moviI .r11 (cy.setWidth 64),
+              x64InsI w (.test (.mem (addrToExprIns a).2.1) (.reg (regW w .r11)))]
+        | .vec _ => none).map ((addrToExprIns a).1 ++ ·)) = some ins)
+    (ha_ok : (∀ r ∈ a.regs, r ∉ x64Scratch) ∨
+      (∃ rb sc disp, a = AddrArg.baseIdxDisp rb .r10 sc disp ∧
+        fitsImm32 disp.toBitVec = true ∧ rb ∉ x64Scratch))
+    (hpb_ns : ∀ r ∈ pb.gprs, r ∉ x64Scratch)
     (hlv : loadVal s.dmem (.bits w.bits) (a.eval s.regs.get64) = some va)
     (hpb : x64Mach.PArgHolds s (.bits w.bits) pb vb) :
-    _root_.Program.wp (emitClean ((addrToExprIns a).1 ++ core)) (fun s' =>
+    _root_.Program.wp (emitClean ins) (fun s' =>
       (∀ r, r ∉ x64Scratch → s'.regs.get64 r = s.regs.get64 r) ∧
       s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
       (if neg then CondCode.nz else .z).interp s'.status =
         (if neg then CmpOp.ne else .eq).evalBits (va &&& vb) 0#w.bits) E s := by
-  have ha : ∀ r ∈ a.regs, r ∉ x64Scratch := fun r hr => hregs r (List.mem_append_left _ hr)
-  rw [emitClean_append]
-  refine Program.wp.append (wp_addrToExpr s s a ha fun _ _ => rfl) ?_
-  rintro s1 ⟨_, hr1, hm1, hz1, haddr1, _⟩
-  dsimp only [addrToExpr] at haddr1
-  cases pb with
-  | vec _ => simp at hcore
-  | gpr ry =>
-    simp only [Option.some.injEq] at hcore; subst hcore; simp only [emitClean_cons, emitClean_nil]
-    have hry10 := (ne_of_not_mem_x64Scratch (hregs ry (by simp [PArg.gprs]))).1
-    have hry : (s1.regs.get64 ry).setWidth w.bits = vb := by rw [hr1 ry hry10, hpb.2]
-    refine Program.wp.mono (wp_test_mem_reg w s1 _ (a.eval s.regs.get64) va ry
-      (fun {_} p => haddr1 s1.regs (fun _ _ => rfl) p) (hm1 ▸ hlv)) ?_
-    rintro s2 ⟨af, rfl⟩
-    exact ⟨fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1, hm1, hz1,
-      by rw [hry]; exact cond_testFlags_z va vb af neg⟩
-  | imm cy =>
-    rcases hpb with rfl; dsimp only at hcore; split at hcore
-    · simp only [Option.some.injEq] at hcore; subst hcore; simp only [emitClean_cons, emitClean_nil]
-      refine Program.wp.mono (wp_test_mem_imm w s1 _ (a.eval s.regs.get64) va cy
+  have ha_r11 : ∀ r ∈ a.regs, r ≠ .r11 := by
+    rcases ha_ok with ha | ⟨rb, sc, disp, rfl, _, hrb⟩
+    · exact fun r hr => (ne_of_not_mem_x64Scratch (ha r hr)).2
+    · intro r hr; simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
+      rcases hr with rfl | rfl
+      · exact (ne_of_not_mem_x64Scratch hrb).2
+      · decide
+  cases hnar : (match pb with
+    | .imm cy =>
+      (singleNonZeroByte? w (cy.setWidth 64)).bind fun (k, b8) =>
+        (addAddrByteOff? a k).bind fun a' =>
+          if x64AddrValid a' then
+            some ((addrToExprIns a').1 ++
+              [x64InsI .W8 (.test (.mem (addrToExprIns a').2.1) (immBitsOp .W8 b8))])
+          else none
+    | _ => none) with
+  | some ins0 =>
+    rw [hnar] at hins
+    simp only [HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.some.injEq] at hins
+    subst hins
+    cases pb with
+    | gpr _ | vec _ => simp at hnar
+    | imm cy =>
+      rcases hpb with rfl
+      rcases Option.bind_eq_some_iff.mp hnar with ⟨⟨k, b8⟩, hs, hnar2⟩
+      rcases Option.bind_eq_some_iff.mp hnar2 with ⟨a', ha', hif⟩
+      split at hif <;> try contradiction
+      simp only [Option.some.injEq] at hif; subst hif
+      obtain ⟨hw, hk, heq_bits⟩ := singleNonZeroByte?_iff w va cy k b8 hs
+      obtain ⟨heval, hregs_eq, _⟩ := addAddrByteOff?_spec ha'
+      have ha'_ok : (∀ r ∈ a'.regs, r ∉ x64Scratch) ∨
+          (∃ rb sc disp, a' = AddrArg.baseIdxDisp rb .r10 sc disp ∧
+            fitsImm32 disp.toBitVec = true ∧ rb ∉ x64Scratch) := by
+        rcases ha_ok with ha | ⟨rb, sc, disp, rfl, _, hrb⟩
+        · exact Or.inl (hregs_eq ▸ ha)
+        · simp only [addAddrByteOff?] at ha'; split at ha' <;> try contradiction
+          rename_i hfit'
+          simp only [Option.some.injEq] at ha'; subst ha'
+          exact Or.inr ⟨rb, sc, _, rfl, hfit', hrb⟩
+      have hbytes : k < (Ty.bits w.bits).bytes := by
+        rcases hw with rfl | rfl | rfl <;> exact hk
+      have hw' : w.bits = 16 ∨ w.bits = 32 ∨ w.bits = 64 := by
+        rcases hw with rfl | rfl | rfl <;> simp [Width.bits]
+      have hlv8 : loadVal s.dmem (.bits 8) (a'.eval s.regs.get64) =
+          some ((va >>> (8 * k)).truncate 8) := by
+        rw [heval s.regs.get64]
+        exact loadVal_bits_byte hw' hbytes hlv
+      rw [emitClean_append]
+      refine Program.wp.append (wp_addrToExpr_or_r10 s a' ha'_ok) ?_
+      rintro s1 ⟨_, hr1, _, hm1, hz1, haddr1⟩
+      dsimp only [addrToExpr] at haddr1
+      simp only [emitClean_cons, emitClean_nil]
+      refine Program.wp.mono (wp_test_mem_imm .W8 s1 _ (a'.eval s.regs.get64)
+        ((va >>> (8 * k)).truncate 8) b8
+        (fun {_} p => haddr1 s1.regs (fun _ _ => rfl) p) (hm1 ▸ hlv8)) ?_
+      rintro s2 ⟨af, rfl⟩
+      refine ⟨fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1, hm1, hz1, ?_⟩
+      rw [cond_testFlags_z]
+      cases neg <;> simp [CmpOp.evalBits, heq_bits]
+  | none =>
+    rw [hnar] at hins
+    simp only [HOrElse.hOrElse, OrElse.orElse, Option.orElse] at hins
+    rcases Option.map_eq_some_iff.mp hins with ⟨core, hcore, rfl⟩
+    rw [emitClean_append]
+    refine Program.wp.append (wp_addrToExpr_or_r10 s a ha_ok) ?_
+    rintro s1 ⟨_, hr1, _, hm1, hz1, haddr1⟩
+    dsimp only [addrToExpr] at haddr1
+    cases pb with
+    | vec _ => simp at hcore
+    | gpr ry =>
+      simp only [Option.some.injEq] at hcore; subst hcore; simp only [emitClean_cons, emitClean_nil]
+      have hry10 := (ne_of_not_mem_x64Scratch (hpb_ns ry (by simp [PArg.gprs]))).1
+      have hry : (s1.regs.get64 ry).setWidth w.bits = vb := by rw [hr1 ry hry10, hpb.2]
+      refine Program.wp.mono (wp_test_mem_reg w s1 _ (a.eval s.regs.get64) va ry
         (fun {_} p => haddr1 s1.regs (fun _ _ => rfl) p) (hm1 ▸ hlv)) ?_
       rintro s2 ⟨af, rfl⟩
       exact ⟨fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1, hm1, hz1,
-        cond_testFlags_z va cy af neg⟩
-    · rename_i hnw
-      have hw64 : w = .W64 := by cases w <;> first | rfl | exact absurd rfl hnw
-      subst hw64
-      split at hcore
-      · rename_i hu
-        simp only [Option.some.injEq] at hcore; subst hcore
-        simp only [emitClean_cons, emitClean_nil]
-        have hlv32 : loadVal s1.dmem (.bits 32) (a.eval s.regs.get64) = some (va.setWidth 32) := by
-          simpa [BitVec.truncate_eq_setWidth] using
-            loadVal_bits_truncate (.inr (.inr rfl)) (.inr (.inr rfl)) (by decide) (hm1 ▸ hlv)
-        refine Program.wp.mono (wp_test_mem_imm .W32 s1 _ (a.eval s.regs.get64)
-          (va.setWidth 32) (cy.setWidth 32)
-          (fun {_} p => haddr1 s1.regs (fun _ _ => rfl) p) hlv32) ?_
-        rintro s2 ⟨af, rfl⟩
-        exact ⟨fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1, hm1, hz1,
-          cond_test_uimm32_z va cy af neg (by simpa using hu)⟩
+        by rw [hry]; exact cond_testFlags_z va vb af neg⟩
+    | imm cy =>
+      rcases hpb with rfl; dsimp only at hcore; split at hcore
       · simp only [Option.some.injEq] at hcore; subst hcore
         simp only [emitClean_cons, emitClean_nil]
-        refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movi64 s1 .r11 (cy.setWidth 64))) ?_
-        rintro s2 rfl
-        have hregs11 : ∀ r ∈ .r10 :: a.regs,
-            (s1.regs.set64 .r11 (cy.setWidth 64)).get64 r = s1.regs.get64 r := by
-          intro r hr; rcases List.mem_cons.mp hr with rfl | hr
-          · exact Reg64s.get64_set64_of_ne _ .r11 .r10 _ (by decide)
-          · exact Reg64s.get64_set64_of_ne _ .r11 r _ (ne_of_not_mem_x64Scratch (ha r hr)).2.symm
-        refine Program.wp.mono (wp_test_mem_reg .W64 _ _ (a.eval s.regs.get64) va .r11
-          (fun {_} p => haddr1 _ hregs11 p) (hm1 ▸ hlv)) ?_
-        rintro s3 ⟨af, rfl⟩
-        refine ⟨fun r hr => ?_, hm1, hz1, ?_⟩
-        · have hne := ne_of_not_mem_x64Scratch hr
-          rw [Reg64s.get64_set64_of_ne _ .r11 r _ hne.2.symm, hr1 r hne.1]
-        · rw [Reg64s.get64_set64_same, setWidth_64_setWidth]
-          exact cond_testFlags_z va cy af neg
+        refine Program.wp.mono (wp_test_mem_imm w s1 _ (a.eval s.regs.get64) va cy
+          (fun {_} p => haddr1 s1.regs (fun _ _ => rfl) p) (hm1 ▸ hlv)) ?_
+        rintro s2 ⟨af, rfl⟩
+        exact ⟨fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1, hm1, hz1,
+          cond_testFlags_z va cy af neg⟩
+      · rename_i hnw
+        have hw64 : w = .W64 := by cases w <;> first | rfl | exact absurd rfl hnw
+        subst hw64
+        split at hcore
+        · rename_i hu
+          simp only [Option.some.injEq] at hcore; subst hcore
+          simp only [emitClean_cons, emitClean_nil]
+          have hlv32 : loadVal s1.dmem (.bits 32) (a.eval s.regs.get64) =
+              some (va.setWidth 32) := by
+            simpa [BitVec.truncate_eq_setWidth] using
+              loadVal_bits_truncate (.inr (.inr rfl)) (.inr (.inr rfl)) (by decide) (hm1 ▸ hlv)
+          refine Program.wp.mono (wp_test_mem_imm .W32 s1 _ (a.eval s.regs.get64)
+            (va.setWidth 32) (cy.setWidth 32)
+            (fun {_} p => haddr1 s1.regs (fun _ _ => rfl) p) hlv32) ?_
+          rintro s2 ⟨af, rfl⟩
+          exact ⟨fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1, hm1, hz1,
+            cond_test_uimm32_z va cy af neg (by simpa using hu)⟩
+        · simp only [Option.some.injEq] at hcore; subst hcore
+          simp only [emitClean_cons, emitClean_nil]
+          refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movi64 s1 .r11 (cy.setWidth 64))) ?_
+          rintro s2 rfl
+          have hregs11 : ∀ r ∈ .r10 :: a.regs,
+              (s1.regs.set64 .r11 (cy.setWidth 64)).get64 r = s1.regs.get64 r := by
+            intro r hr; rcases List.mem_cons.mp hr with rfl | hr
+            · exact Reg64s.get64_set64_of_ne _ .r11 .r10 _ (by decide)
+            · exact Reg64s.get64_set64_of_ne _ .r11 r _ (ha_r11 r hr).symm
+          refine Program.wp.mono (wp_test_mem_reg .W64 _ _ (a.eval s.regs.get64) va .r11
+            (fun {_} p => haddr1 _ hregs11 p) (hm1 ▸ hlv)) ?_
+          rintro s3 ⟨af, rfl⟩
+          refine ⟨fun r hr => ?_, hm1, hz1, ?_⟩
+          · have hne := ne_of_not_mem_x64Scratch hr
+            rw [Reg64s.get64_set64_of_ne _ .r11 r _ hne.2.symm, hr1 r hne.1]
+          · rw [Reg64s.get64_set64_same, setWidth_64_setWidth]
+            exact cond_testFlags_z va cy af neg
+
+theorem wp_x64TestMemIns [Host] {E : Int64 → MachineData → Prop} {n : Nat} {neg : Bool}
+    {a : AddrArg Reg64} {pb : PArg Reg64 RegMm CondCode (.bits n)}
+    {pd : PDst Reg64 RegMm CondCode .bool} {ci : List Instr} {clob : FlagMask}
+    {va vb : BitVec n} {s : MachineData}
+    (hc : x64TestMemIns n neg a pb pd = some (ci, clob))
+    (ha_ok : (∀ r ∈ a.regs, r ∉ x64Scratch) ∨
+      (∃ rb sc disp, a = AddrArg.baseIdxDisp rb .r10 sc disp ∧
+        fitsImm32 disp.toBitVec = true ∧ rb ∉ x64Scratch))
+    (hpb_ns : ∀ r ∈ pb.gprs, r ∉ x64Scratch)
+    (hlv : loadVal (x64Mach.mem s) (.bits n) (a.eval (x64Mach.getGpr s)) = some va)
+    (hpb : x64Mach.PArgHolds s (.bits n) pb vb) :
+    _root_.Program.wp (emitClean ci) (fun s' =>
+      (let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb) 0#n
+       x64Mach.PDstHolds s' .bool pd res ∧
+       (if neg then CondCode.nz else CondCode.z).interp s'.status = res ∧
+       x64Mach.mem s' = x64Mach.mem s) ∧
+      x64Mach.Frame x64Gpr.condReads s s' (pd.gprs ++ x64Scratch) [] clob) E s := by
+  have hva : x64AddrValid a = true := by cases hv : x64AddrValid a <;> simp_all [x64TestMemIns]
+  simp only [x64TestMemIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hc
+  refine withWidth_elim hc fun w hn hw => ?_
+  subst hn
+  let want := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb) 0#w.bits
+  let wantCc : CondCode := if neg then .nz else .z
+  cases pd with
+  | vec _ => simp at hw
+  | gpr rd =>
+    simp only [Option.bind_eq_bind] at hw
+    rcases Option.bind_eq_some_iff.mp hw with ⟨ins, hins, hm⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
+    exact finish_boolDst_wp (pd := .gpr rd) (cc := wantCc) (want := want)
+      (wp_testMemCore w neg a hins ha_ok hpb_ns hlv hpb)
+  | flag cc =>
+    simp only [Option.bind_eq_bind] at hw
+    by_cases hcc : cc == wantCc
+    · simp only [wantCc] at hcc
+      simp only [hcc, ↓reduceIte] at hw
+      have hcc' := (beq_cond_iff cc wantCc).1 hcc
+      rcases Option.bind_eq_some_iff.mp hw with ⟨ins, hins, hm⟩
+      simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
+      exact finish_boolDst_wp (pd := .flag cc) (cc := wantCc) (want := want)
+        (wp_testMemCore w neg a hins ha_ok hpb_ns hlv hpb) hcc'
+    · simp only [wantCc] at hcc
+      simp [hcc] at hw
 
 private theorem x64Gpr_testMem_core {h : x64Mach.Host} {k n : Nat} {neg : Bool}
     {a : AddrArg Reg64} {pb : PArg Reg64 RegMm CondCode (.bits n)}
@@ -997,34 +1118,9 @@ private theorem x64Gpr_testMem_core {h : x64Mach.Host} {k n : Nat} {neg : Bool}
         x64Mach.mem s' = x64Mach.mem s) post := by
   dsimp only [x64Gpr, x64TestMem] at hc0
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc0
-  have hva : x64AddrValid a = true := by cases hv : x64AddrValid a <;> simp_all [x64TestMemIns]
-  simp only [x64TestMemIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hc
-  refine withWidth_elim hc fun w hn hw => ?_
-  subst hn
-  let want := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb) 0#w.bits
-  let wantCc : CondCode := if neg then .nz else .z
-  cases pd with
-  | vec _ => simp at hw
-  | gpr rd =>
-    simp only [Option.bind_eq_bind] at hw
-    rcases Option.bind_eq_some_iff.mp hw with ⟨core, hcore, hm⟩
-    simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
-    refine x64_fallsTo_of_wp fun {_} _ =>
-      finish_boolDst_wp (pd := .gpr rd) (cc := wantCc) (want := want)
-        (wp_testMemCore w neg a hcore hregs hlv hpb)
-  | flag cc =>
-    simp only [Option.bind_eq_bind] at hw
-    by_cases hcc : cc == wantCc
-    · simp only [wantCc] at hcc
-      simp only [hcc, ↓reduceIte] at hw
-      have hcc' := (beq_cond_iff cc wantCc).1 hcc
-      rcases Option.bind_eq_some_iff.mp hw with ⟨core, hcore, hm⟩
-      simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
-      refine x64_fallsTo_of_wp fun {_} _ =>
-        finish_boolDst_wp (pd := .flag cc) (cc := wantCc) (want := want)
-          (wp_testMemCore w neg a hcore hregs hlv hpb) hcc'
-    · simp only [wantCc] at hcc
-      simp [hcc] at hw
+  refine x64_fallsTo_of_wp fun {_} _ =>
+    wp_x64TestMemIns hc (Or.inl fun r hr => hregs r (List.mem_append_left _ hr))
+      (fun r hr => hregs r (List.mem_append_right _ hr)) hlv hpb
 
 theorem x64Gpr_testMem_spec {h : x64Mach.Host} {k n : Nat} {neg : Bool}
     {a : AddrArg Reg64} {pb : PArg Reg64 RegMm CondCode (.bits n)}

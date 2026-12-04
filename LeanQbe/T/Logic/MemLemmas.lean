@@ -787,4 +787,80 @@ theorem loadVal_bits_truncate {M : Mem 64} {a : BitVec 64} {m n : Nat} {vm : Bit
   rw [hpow]
   exact (ofBytes_take_mod (Ty.bits n).bytes bs).symm
 
+private theorem mapM_id_getElem {α : Type} :
+    ∀ {xs : List (Option α)} {bs : List α} {k : Nat},
+      xs.mapM id = some bs → (hk : k < bs.length) → xs[k]? = some (some bs[k])
+  | [], _, k, h, hk => by simp at h; subst h; simp at hk
+  | x :: xs, bs, k, h, hk => by
+    simp only [List.mapM_cons, id, Option.bind_eq_bind, Option.pure_def,
+      Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨b, hx, bs', h', rfl⟩ := h
+    cases k with
+    | zero => simp [hx]
+    | succ k' => exact mapM_id_getElem h' (by simpa using hk)
+
+private theorem ofBytes_byte_div_mod :
+    ∀ (k : Nat) (bs : List UInt8) (hk : k < bs.length),
+      ((Int.ofBytes bs).toNat / 2 ^ (8 * k)) % 256 = bs[k].toNat
+  | 0, b :: bs, _ => by
+    simp only [Int.ofBytes_cons, Nat.mul_zero, Nat.pow_zero, Nat.div_one]
+    have hge := Int.ofBytes_ge_zero bs
+    have hlt : b.toNat < 256 := UInt8.toNat_lt b
+    have hnat : (Int.ofBytes bs * 256 + ↑b.toNat).toNat =
+        (Int.ofBytes bs).toNat * 256 + b.toNat := by
+      omega
+    rw [hnat, List.getElem_cons_zero]
+    omega
+  | k + 1, b :: bs, hk => by
+    have hk' : k < bs.length := by simpa using hk
+    have hge := Int.ofBytes_ge_zero bs
+    have hlt : b.toNat < 256 := UInt8.toNat_lt b
+    have hnat : (Int.ofBytes (b :: bs)).toNat = (Int.ofBytes bs).toNat * 256 + b.toNat := by
+      simp only [Int.ofBytes_cons]; omega
+    have hpow : 2 ^ (8 * (k + 1)) = 256 * 2 ^ (8 * k) := by
+      rw [show 8 * (k + 1) = 8 + 8 * k by omega, Nat.pow_add]
+    rw [hnat, hpow, ← Nat.div_div_eq_div_mul,
+      show ((Int.ofBytes bs).toNat * 256 + b.toNat) / 256 = (Int.ofBytes bs).toNat by omega]
+    exact ofBytes_byte_div_mod k bs hk'
+
+/-- Extracting byte `k` from a `16`/`32`/`64`-bit load equals an 8-bit load at `a + k`. -/
+theorem loadVal_bits_byte {M : Mem 64} {a : BitVec 64} {m k : Nat} {vm : BitVec m}
+    (hm : m = 16 ∨ m = 32 ∨ m = 64) (hk : k < (Ty.bits m).bytes)
+    (hl : loadVal M (.bits m) a = some vm) :
+    loadVal M (.bits 8) (a + BitVec.ofNat 64 k) = some ((vm >>> (8 * k)).truncate 8) := by
+  have hm_eq : 8 * (Ty.bits m).bytes = m := by rcases hm with rfl | rfl | rfl <;> rfl
+  simp only [loadVal, Mem.loadInt, Option.bind_eq_some_iff, Option.map_eq_some_iff,
+    ofBits, Option.some.injEq] at hl ⊢
+  obtain ⟨z, ⟨bs, hbs, rfl⟩, rfl⟩ := hl
+  have hlen : bs.length = (Ty.bits m).bytes := (mapM_id_length hbs).trans (by simp)
+  have hkb : k < bs.length := hlen ▸ hk
+  have hget : M.get? (a + BitVec.ofNat 64 k) = some bs[k] := by
+    have hg := mapM_id_getElem hbs hkb
+    simp only [List.getElem?_map, List.getElem?_range hk, Option.map_some,
+      Option.some.injEq] at hg
+    exact hg
+  have hlb1 : M.loadBytes (a + BitVec.ofNat 64 k) (Ty.bits 8).bytes = some [bs[k]] := by
+    change M.loadBytes (a + BitVec.ofNat 64 k) 1 = some [bs[k]]
+    simp only [Mem.loadBytes, List.range_one, List.map_cons, List.map_nil, List.mapM_cons,
+      List.mapM_nil, id, Option.pure_def]
+    rw [show (BitVec.ofNat 64 0 : BitVec 64) = 0#64 from rfl, BitVec.add_zero, hget]
+    rfl
+  refine ⟨Int.ofBytes [bs[k]], ⟨[bs[k]], hlb1, rfl⟩, ?_⟩
+  apply BitVec.eq_of_toNat_eq
+  have hge := Int.ofBytes_ge_zero bs
+  have hlt : Int.ofBytes bs < 256 ^ bs.length := Int.ofBytes_lt bs
+  have hpow : (256 : Int) ^ bs.length = (2 : Int) ^ m := by
+    rw [hlen, show (256 : Int) = (2 : Int) ^ 8 by decide, ← Int.pow_mul, hm_eq]
+  have hltm : Int.ofBytes bs < (2 : Int) ^ m := hpow ▸ hlt
+  have hb8 : bs[k].toNat < 2 ^ 8 := UInt8.toNat_lt bs[k]
+  have hofb1 : Int.ofBytes [bs[k]] = (bs[k].toNat : Int) := by simp [Int.ofBytes]
+  simp only [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ushiftRight,
+    BitVec.toNat_ofInt, hofb1]
+  have hmod1 : (Int.ofBytes bs % ((2 ^ m : Nat) : Int)).toNat = (Int.ofBytes bs).toNat := by
+    have hltm' : Int.ofBytes bs < ((2 ^ m : Nat) : Int) := by exact_mod_cast hltm
+    rw [Int.emod_eq_of_lt hge hltm']
+  have hmod2 : ((bs[k].toNat : Int) % ((2 ^ 8 : Nat) : Int)).toNat = bs[k].toNat := by
+    rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) (by exact_mod_cast hb8), Int.toNat_natCast]
+  rw [hmod1, hmod2, Nat.shiftRight_eq_div_pow, ofBytes_byte_div_mod k bs hkb]
+
 end LeanQbe.T

@@ -262,6 +262,12 @@ theorem x64Gpr_testMem_noLab {w : Nat} {neg : Bool} {a : AddrArg Reg64}
     {c : List Directive} {clob : FlagMask} (h : x64Gpr.testMem w neg a pb pd = some (c, clob)) :
     ∀ l, Kraken.Directive.label l ∉ c :=
   emitCleanPair_noLab h
+theorem x64Gpr_testMemZextIdx_noLab {w : Nat} {neg : Bool} {rb ri : Reg64} {sc : AddrScale}
+    {disp : Int64} {pb : PArg Reg64 RegMm CondCode (.bits w)}
+    {pd : PDst Reg64 RegMm CondCode .bool} {c : List Directive} {clob : FlagMask}
+    (h : x64TestMemZextIdx w neg rb ri sc disp pb pd = some (c, clob)) :
+    ∀ l, Kraken.Directive.label l ∉ c :=
+  emitCleanPair_noLab h
 theorem x64Gpr_loadSext_noLab {m n : Nat} {rd : Reg64} {a : AddrArg Reg64} {c : List Directive}
     {clob : FlagMask} (h : x64Gpr.loadSext m n rd a = some (c, clob)) :
     ∀ l, Kraken.Directive.label l ∉ c :=
@@ -970,6 +976,141 @@ theorem wp_addrToExpr [Host] {E : Int64 → MachineData → Prop} (s s₀ : Mach
     have hr10 : regs'.get64 .r10 = addr := by
       rw [hregs .r10 (by simp), Reg64s.get64_set64_same]
     exact (atReg_interp regs' .r10 p).trans hr10
+
+private theorem singleNonZeroByteGo_spec (mask : BitVec 64) :
+    ∀ (m : Nat) (found : Option (Nat × BitVec 8)) (k : Nat) (b8 : BitVec 8),
+      singleNonZeroByteGo mask m found = some (k, b8) →
+      (found = none →
+        k < m ∧ b8 = (mask >>> (8 * k)).truncate 8 ∧
+        ∀ j, j < m → j ≠ k → (mask >>> (8 * j)).truncate 8 = 0#8) ∧
+      (∀ k₀ b₀, found = some (k₀, b₀) →
+        k = k₀ ∧ b8 = b₀ ∧ ∀ j, j < m → (mask >>> (8 * j)).truncate 8 = 0#8)
+  | 0, found, k, b8, h => by
+    simp only [singleNonZeroByteGo] at h
+    refine ⟨(fun hn => by rw [hn] at h; cases h), fun k₀ b₀ hs => ?_⟩
+    rw [hs, Option.some.injEq, Prod.mk.injEq] at h
+    exact ⟨h.1.symm, h.2.symm, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
+  | m' + 1, found, k, b8, h => by
+    simp only [singleNonZeroByteGo] at h
+    by_cases hb : (mask >>> (8 * m')).truncate 8 == 0#8
+    · simp only [hb, ↓reduceIte] at h
+      have hb0 : (mask >>> (8 * m')).truncate 8 = 0#8 := beq_iff_eq.mp hb
+      have ih := singleNonZeroByteGo_spec mask m' found k b8 h
+      refine ⟨fun hn => ?_, fun k₀ b₀ hs => ?_⟩
+      · obtain ⟨hk, hbm, hall⟩ := ih.1 hn
+        refine ⟨Nat.lt_succ_of_lt hk, hbm, fun j hj hne => ?_⟩
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj' | rfl
+        · exact hall j hj' hne
+        · exact hb0
+      · obtain ⟨hk, hbm, hall⟩ := ih.2 k₀ b₀ hs
+        refine ⟨hk, hbm, fun j hj => ?_⟩
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj' | rfl
+        · exact hall j hj'
+        · exact hb0
+    · simp only [hb, Bool.false_eq_true, ↓reduceIte] at h
+      cases found with
+      | some p => simp at h
+      | none =>
+        have ih := (singleNonZeroByteGo_spec mask m' (some (m', _)) k b8 h).2 m' _ rfl
+        refine ⟨fun _ => ?_, fun _ _ hs => by cases hs⟩
+        obtain ⟨rfl, rfl, hall⟩ := ih
+        refine ⟨Nat.lt_succ_self _, rfl, fun j hj hne => ?_⟩
+        exact hall j (by omega)
+
+theorem singleNonZeroByte?_iff (w : Width) (va cy : BitVec w.bits)
+    (k : Nat) (b8 : BitVec 8)
+    (hs : singleNonZeroByte? w (cy.setWidth 64) = some (k, b8)) :
+    (w = .W16 ∨ w = .W32 ∨ w = .W64) ∧ k < w.bytes ∧
+    (((va >>> (8 * k)).truncate 8 &&& b8) = 0#8 ↔ (va &&& cy) = 0#w.bits) := by
+  have hw : w = .W16 ∨ w = .W32 ∨ w = .W64 := by
+    cases w <;> simp_all [singleNonZeroByte?]
+  have hs' : singleNonZeroByteGo (cy.setWidth 64) w.bytes none = some (k, b8) := by
+    rcases hw with rfl | rfl | rfl <;> exact hs
+  obtain ⟨hk, rfl, hzero⟩ := (singleNonZeroByteGo_spec (cy.setWidth 64) w.bytes none k b8 hs').1 rfl
+  refine ⟨hw, hk, ?_⟩
+  have hbits : 8 * w.bytes = w.bits := by rcases hw with rfl | rfl | rfl <;> rfl
+  have hle : w.bits ≤ 64 := width_bits_le_64 w
+  have hcy : ∀ j (hj : j < w.bytes) (r : Nat) (hr : r < 8),
+      cy.getLsbD (8 * j + r) = (((cy.setWidth 64) >>> (8 * j)).truncate 8).getLsbD r := by
+    intro j hj r hr
+    have hlt : 8 * j + r < w.bits := by omega
+    simp [BitVec.truncate_eq_setWidth, hr, BitVec.getLsbD_ushiftRight,
+      hlt, Nat.lt_of_lt_of_le hlt hle]
+  constructor
+  · intro h8
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero, Bool.and_eq_false_iff]
+    have hij : i / 8 < w.bytes := by omega
+    have hir : i % 8 < 8 := Nat.mod_lt _ (by decide)
+    have hid : 8 * (i / 8) + i % 8 = i := by omega
+    by_cases hjk : i / 8 = k
+    · have hg := congrArg (fun x => x.getLsbD (i % 8)) h8
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero, Bool.and_eq_false_iff] at hg
+      have hcyk := hcy k hk (i % 8) hir
+      rw [← hid, hjk, hcyk]
+      rcases hg with hva | hvb
+      · left
+        have hlt : 8 * k + i % 8 < w.bits := by omega
+        simpa [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, hir,
+          BitVec.getLsbD_ushiftRight, hlt] using hva
+      · exact Or.inr hvb
+    · right
+      rw [← hid, hcy (i / 8) hij (i % 8) hir, hzero (i / 8) hij hjk, BitVec.getLsbD_zero]
+  · intro hw0
+    apply BitVec.eq_of_getLsbD_eq; intro r hr
+    have hlt : 8 * k + r < w.bits := by omega
+    have hg := congrArg (fun x => x.getLsbD (8 * k + r)) hw0
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero] at hg
+    simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hr,
+      decide_true, Bool.true_and, BitVec.getLsbD_ushiftRight,
+      Nat.lt_of_lt_of_le hlt hle, BitVec.getLsbD_zero]
+    exact hg
+
+theorem addAddrByteOff?_spec {a a' : AddrArg Reg64} {k : Nat}
+    (h : addAddrByteOff? a k = some a') :
+    (∀ get, a'.eval get = a.eval get + BitVec.ofNat 64 k) ∧
+    a'.regs = a.regs ∧
+    (x64AddrValid a = true → x64AddrValid a' = true) := by
+  cases a with
+  | imm _ => simp [addAddrByteOff?] at h
+  | baseDisp r d =>
+    simp only [addAddrByteOff?] at h; split at h <;> try contradiction
+    simp only [Option.some.injEq] at h; subst h
+    refine ⟨fun get => ?_, rfl, fun _ => rfl⟩
+    simp [AddrArg.eval, BitVec.add_assoc]
+  | baseIdxDisp rb ri sc d =>
+    simp only [addAddrByteOff?] at h; split at h <;> try contradiction
+    simp only [Option.some.injEq] at h; subst h
+    refine ⟨fun get => ?_, rfl, fun hv => ?_⟩
+    · simp [AddrArg.eval, BitVec.add_assoc]
+    · cases ri <;> simp_all [x64AddrValid]
+
+theorem wp_addrToExpr_or_r10 [Host] {E : Int64 → MachineData → Prop} (s : MachineData)
+    (a : AddrArg Reg64)
+    (ha : (∀ r ∈ a.regs, r ∉ x64Scratch) ∨
+      (∃ rb sc disp, a = AddrArg.baseIdxDisp rb .r10 sc disp ∧
+        fitsImm32 disp.toBitVec = true ∧ rb ∉ x64Scratch)) :
+    _root_.Program.wp (addrToExpr a).1 (fun s' =>
+      s'.regs.get64 .r11 = s.regs.get64 .r11 ∧
+      (∀ r, r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
+      (∀ r ∈ a.regs, s'.regs.get64 r = s.regs.get64 r) ∧
+      s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
+      (∀ (regs' : Reg64s), (∀ r ∈ .r10 :: a.regs, regs'.get64 r = s'.regs.get64 r) →
+        ∀ [Labels] (p : Std.Rco Int64),
+          (@AddrExpr.interp _ ⟨.W64⟩ (addrToExpr a).2.1 regs' p).zeroExtend 64 =
+            a.eval (s.regs.get64))) E s := by
+  rcases ha with ha | ⟨rb, sc, disp, rfl, hfit, _⟩
+  · refine Program.wp.mono (wp_addrToExpr s s a ha fun _ _ => rfl) ?_
+    rintro s1 ⟨hr11, hr, hm, hz, haddr, _⟩
+    refine ⟨hr11, hr, fun r hmem => hr r (ne_of_not_mem_x64Scratch (ha r hmem)).1,
+      hm, hz, haddr⟩
+  · simp only [addrToExpr, addrToExprIns, hfit, ↓reduceIte, emitClean_nil]
+    refine _root_.Program.wp_nil ⟨rfl, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl, ?_⟩
+    intro regs' hregs _ p
+    have hrb : regs'.get64 rb = s.regs.get64 rb := hregs rb (by simp [AddrArg.regs])
+    have hr10 : regs'.get64 .r10 = s.regs.get64 .r10 := hregs .r10 (by simp)
+    rw [atSIB_interp, hrb, hr10]
+    rfl
 
 /-! ## 5. Non-`op` `GprTarget` Specifications -/
 

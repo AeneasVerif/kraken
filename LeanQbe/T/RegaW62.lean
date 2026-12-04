@@ -745,9 +745,10 @@ def tryTestMemVar (I : Isa) (st : SymState I) (neg : Bool) (n x : Nat)
   let direct := match st.memDefs.find? x with
     | some (.bits m, addr) =>
       if Nat.beq m n then
-        tryAddr I st .default addr fun aa =>
-          tryArg I st [] (.bits n) other fun pb =>
-            I.gpr.testMem n neg aa pb pd
+        tryArg I st [] (.bits n) other fun pb =>
+          tryAddr I st .default addr (fun aa => I.gpr.testMem n neg aa pb pd) <|>
+          (I.gpr.testMemZextIdx?.bind fun fn =>
+            tryAddrZext I st addr (fun rb ri sc d => fn n neg rb ri sc d pb pd))
       else none
     | _ => none
   direct <|>
@@ -757,9 +758,10 @@ def tryTestMemVar (I : Isa) (st : SymState I) (neg : Bool) (n x : Nat)
         match st.memDefs.find? u with
         | some (.bits m', addr) =>
           if Nat.beq m' m then
-            tryAddr I st .default addr fun aa =>
-              tryArg I st [] (.bits m) (truncArgBits m other) fun pb =>
-                I.gpr.testMem m neg aa pb pd
+            tryArg I st [] (.bits m) (truncArgBits m other) fun pb =>
+              tryAddr I st .default addr (fun aa => I.gpr.testMem m neg aa pb pd) <|>
+              (I.gpr.testMemZextIdx?.bind fun fn =>
+                tryAddrZext I st addr (fun rb ri sc d => fn m neg rb ri sc d pb pd))
           else none
         | _ => none
       else none

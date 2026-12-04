@@ -1416,34 +1416,82 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64CmpMemIns co n a pb pd)
 
-/-- Lower fused `(load (.bits n) a &&& pb) ==/!= 0` via memory-operand `test{b,w,l,q}`. -/
+/-- Helper for `singleNonZeroByte?`: scans bytes `k - 1 .. 0` of `mask`. -/
+@[expose] def singleNonZeroByteGo (mask : BitVec 64) :
+    Nat → Option (Nat × BitVec 8) → Option (Nat × BitVec 8)
+  | 0, found => found
+  | k' + 1, found =>
+    let b : BitVec 8 := (mask >>> (8 * k')).truncate 8
+    if b == 0#8 then singleNonZeroByteGo mask k' found
+    else match found with
+      | none => singleNonZeroByteGo mask k' (some (k', b))
+      | some _ => none
+
+/-- If `mask` at width `w ∈ {.W16, .W32, .W64}` is non-zero in exactly one byte `k`,
+return `(k, byte_k)` so `test{w,l,q} $mask, [addr]` narrows to `testb $byte_k, k[addr]`. -/
+@[expose] def singleNonZeroByte? (w : Width) (mask : BitVec 64) : Option (Nat × BitVec 8) :=
+  match w with
+  | .W8 => none
+  | _ => singleNonZeroByteGo mask w.bytes none
+
+/-- Add small byte offset `k` to an `AddrArg Reg64` when displacement stays `fitsImm32`
+(keeping `.imm` forms as `none`). -/
+@[expose] def addAddrByteOff? (a : AddrArg Reg64) (k : Nat) : Option (AddrArg Reg64) :=
+  let dk : BitVec 64 := BitVec.ofNat 64 k
+  match a with
+  | .baseDisp r d =>
+    let d' := d.toBitVec + dk
+    if fitsImm32 d' then some (.baseDisp r (Int64.ofBitVec d')) else none
+  | .baseIdxDisp rb ri sc d =>
+    let d' := d.toBitVec + dk
+    if fitsImm32 d' then some (.baseIdxDisp rb ri sc (Int64.ofBitVec d')) else none
+  | .imm _ => none
+
+/-- Lower fused `(load (.bits n) a &&& pb) ==/!= 0` via memory-operand `test{b,w,l,q}`.
+When `pb` is an immediate at `n ∈ {16, 32, 64}` with a single non-zero byte `b8` at offset `k`
+and `addAddrByteOff? a k` stays `fitsImm32` and `x64AddrValid`, narrows to `testb $b8, k[a]`. -/
 @[expose] def x64TestMemIns (n : Nat) (neg : Bool) (a : AddrArg Reg64)
     (pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
   withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pb fun w pb' =>
-    let pre := (addrToExprIns a).1
-    let addr := (addrToExprIns a).2.1
-    let core? : Option (List Instr) :=
+    let narrow? : Option (List Instr) :=
       match pb' with
-      | .gpr ry => some [x64InsI w (.test (.mem addr) (.reg (regW w ry)))]
       | .imm cy =>
-        if w != .W64 || fitsImm32 (cy.setWidth 64) then
-          some [x64InsI w (.test (.mem addr) (immBitsOp w cy))]
-        else if fitsUImm32 (cy.setWidth 64) then
-          some [x64InsI .W32 (.test (.mem addr) (immBitsOp .W32 (cy.setWidth 32)))]
-        else
-          some [moviI .r11 (cy.setWidth 64), x64InsI w (.test (.mem addr) (.reg (regW w .r11)))]
-      | .vec _ => none
+        (singleNonZeroByte? w (cy.setWidth 64)).bind fun (k, b8) =>
+          (addAddrByteOff? a k).bind fun a' =>
+            if x64AddrValid a' then
+              let pre' := (addrToExprIns a').1
+              let addr' := (addrToExprIns a').2.1
+              some (pre' ++ [x64InsI .W8 (.test (.mem addr') (immBitsOp .W8 b8))])
+            else none
+      | _ => none
+    let emitted? : Option (List Instr) :=
+      narrow? <|>
+        let pre := (addrToExprIns a).1
+        let addr := (addrToExprIns a).2.1
+        let core? : Option (List Instr) :=
+          match pb' with
+          | .gpr ry => some [x64InsI w (.test (.mem addr) (.reg (regW w ry)))]
+          | .imm cy =>
+            if w != .W64 || fitsImm32 (cy.setWidth 64) then
+              some [x64InsI w (.test (.mem addr) (immBitsOp w cy))]
+            else if fitsUImm32 (cy.setWidth 64) then
+              some [x64InsI .W32 (.test (.mem addr) (immBitsOp .W32 (cy.setWidth 32)))]
+            else
+              some [moviI .r11 (cy.setWidth 64),
+                x64InsI w (.test (.mem addr) (.reg (regW w .r11)))]
+          | .vec _ => none
+        core?.map (pre ++ ·)
     let wantCc : CondCode := if neg then .nz else .z
     match pd with
     | .gpr rd => do
-      let core ← core?
-      some (pre ++ core ++ setccOnlyIns rd wantCc, maskAll)
+      let ins ← emitted?
+      some (ins ++ setccOnlyIns rd wantCc, maskAll)
     | .flag cc =>
       if cc == wantCc then do
-        let core ← core?
-        some (pre ++ core, maskAll)
+        let ins ← emitted?
+        some (ins, maskAll)
       else none
     | .vec _ => none
 
@@ -1452,6 +1500,23 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
     (pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64TestMemIns n neg a pb pd)
+
+/-- Lower fused `zext 32 64`-indexed `(load (.bits n) (rb + (zext 32 64 ri <<< sc) + disp) &&&
+pb) ==/!= 0`. Explicitly zero-extends `ri` into `.r10` via `movl` rather than assuming `ri`
+has zero upper 32 bits. -/
+@[expose] def x64TestMemZextIdxIns (n : Nat) (neg : Bool) (rb ri : Reg64) (sc : AddrScale)
+    (disp : Int64) (pb : PArg Reg64 RegMm CondCode (.bits n))
+    (pd : PDst Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
+  if !fitsImm32 disp.toBitVec then none
+  else
+    (x64TestMemIns n neg (.baseIdxDisp rb .r10 sc disp) pb pd).map fun (ins, clob) =>
+      (movWI .W32 .r10 ri :: ins, clob)
+
+/-- Lower fused `zext 32 64`-indexed `(load (.bits n) ... &&& pb) ==/!= 0` into x64 directives. -/
+@[expose] def x64TestMemZextIdx (n : Nat) (neg : Bool) (rb ri : Reg64) (sc : AddrScale)
+    (disp : Int64) (pb : PArg Reg64 RegMm CondCode (.bits n))
+    (pd : PDst Reg64 RegMm CondCode .bool) : Option (List Directive × FlagMask) :=
+  emitCleanPair (x64TestMemZextIdxIns n neg rb ri sc disp pb pd)
 
 /-- Map scalar binary arithmetic/logic `OpCode` to `AluBinKind`. -/
 @[expose] def x64AluMemKind? :
@@ -2195,5 +2260,6 @@ cached constants in `.r10`/`.r11` for 64-bit / swapped immediate compares. -/
   opScr? := some x64OpScr
   opAddrScr? := some x64OpAddrScr
   cmpMemAddrScr? := some x64CmpMemAddrScr
+  testMemZextIdx? := some x64TestMemZextIdx
 
 end LeanQbe.T.Amd64

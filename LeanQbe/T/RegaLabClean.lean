@@ -246,8 +246,12 @@ private theorem tryTestMemVar_clean {st : SymState I} {neg : Bool} {w x : Nat}
       rcases p with ⟨tm, addr⟩; cases tm with
       | bits _ =>
         simp only [hmd] at h; split at h <;> try (simp at h; done)
-        obtain ⟨_, h1⟩ := tryAddr_some h; obtain ⟨_, h2⟩ := tryArg_some h1
-        exact hcl.testMem _ _ _ _ _ _ _ h2
+        obtain ⟨_, h1⟩ := tryArg_some h
+        rcases orElse_eq_some h1 with h2 | h2
+        · obtain ⟨_, h3⟩ := tryAddr_some h2; exact hcl.testMem _ _ _ _ _ _ _ h3
+        · rcases Option.bind_eq_some_iff.mp h2 with ⟨fn, hfn, hz⟩
+          obtain ⟨_, _, _, _, h3⟩ := tryAddrZext_some hz
+          exact hcl.testMemZextIdx fn _ _ _ _ _ _ _ _ _ _ hfn h3
       | _ => simp [hmd] at h
   · cases hdef : st.defs.find? x with
     | none => simp [hdef] at h
@@ -261,8 +265,12 @@ private theorem tryTestMemVar_clean {st : SymState I} {neg : Bool} {w x : Nat}
           rcases p with ⟨tm, addr⟩; cases tm with
           | bits _ =>
             simp only [hmd] at h; split at h <;> try (simp at h; done)
-            obtain ⟨_, h1⟩ := tryAddr_some h; obtain ⟨_, h2⟩ := tryArg_some h1
-            exact hcl.testMem _ _ _ _ _ _ _ h2
+            obtain ⟨_, h1⟩ := tryArg_some h
+            rcases orElse_eq_some h1 with h2 | h2
+            · obtain ⟨_, h3⟩ := tryAddr_some h2; exact hcl.testMem _ _ _ _ _ _ _ h3
+            · rcases Option.bind_eq_some_iff.mp h2 with ⟨fn, hfn, hz⟩
+              obtain ⟨_, _, _, _, h3⟩ := tryAddrZext_some hz
+              exact hcl.testMemZextIdx fn _ _ _ _ _ _ _ _ _ _ hfn h3
           | _ => simp [hmd] at h
       | _ => simp [hdef] at h
 
