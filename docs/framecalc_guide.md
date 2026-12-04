@@ -35,7 +35,7 @@ Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound` — `<= std3
   [performance, backtracking & complexity](#18-performance-backtracking-complexity--realistic-timings),
   and [practical troubleshooting](#19-troubleshooting-tactic-failures)).
 - **[Part 2 — Companion Tactics & Standard Library (`FrameCalc/Std/*`)](#part-2--companion-tactics--standard-library-framecalcstd)**:
-  Every `Std/*` module and every companion tactic (`fold_pk`, `fc_unfold`, `wnf`, `upd_nf`,
+  Every `Std/*` module and every companion tactic (`fold_pk`, `fc_unfold`, `wnf`,
   `fcall`/`fcall!`, `floop`/`floop_tailrec`, and `fcarve`).
 - **[Part 3 — Integration with Kraken, Bedrock2, and C0](#part-3--integration-with-kraken-bedrock2-and-c0)**:
   C0 `wp` stepping (`C0Stepper`, `Std.C0`), C0 struct-to-bytes views (`c0_record_bytes!`), Kraken
@@ -63,7 +63,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0        -- C0 typed `cell`/`array` rules 
 import LeanQbe.T.Logic.FrameCalc.C0Stepper     -- `fstep`, `fsteps`, `fsteps_nogrp`, `fcall`, `fcall!`, `ftactic =>`
 import LeanQbe.T.Logic.FrameCalc.KStep         -- `kframe` for Kraken Amd64/Arm64 `kstep`
 import LeanQbe.T.Logic.FrameCalc.WnfTactics    -- `wnf` word normal form tactic
-import LeanQbe.T.Logic.FrameCalcUpdNf          -- `upd_nf` read-over-update normalizer
 import LeanQbe.T.Logic.TailrecLoop             -- `floop`, `floop_tailrec` relational loop tactics
 import LeanQbe.T.Frontend.C0.RecordBytesElab   -- `c0_record_bytes!`, `c0_header_record_bytes!`
 ```
@@ -283,8 +282,6 @@ mechanisms collapse these back to high-level record expressions:
 | `framecalc.rankHyps` | `false` | Pick a strictly dominant spatial hypothesis by `WinScore` when multiple hypotheses frame a goal (exact ties still fail). |
 | `framecalc.fcall.v2` | `false` | Make `fcall` behave like `fcall!` (nested `*Mem` unfolding, `ExtraFrame` inference, hypothesis ranking, `ArrSet` post-call merge). |
 | `fstep.stepBudget` | `0` | Per-**single-step** regression gate in thousands of raw heartbeats (`0` = disabled); fails `fsteps` if any single step exceeds this threshold. Does *not* change `runFsteps`'s hardcoded `10,000`-step iteration cap. |
-| `upd_nf.discharger` | `"grind"` | Default side-condition discharger for `upd_nf`: `"grind"` or `"lia"`. |
-| `upd_nf.strict` | `false` | Fail `upd_nf` whenever any read-over-update redex remains undecided (printing CutSat countermodels). |
 
 ### Trace Classes
 
@@ -303,7 +300,6 @@ large files to avoid drowning output):
 | `trace.framecalc.addr` | End-of-call summary (`cands`, `pruned`, `procs`, `solver(arr/bytes/match/rule/disch/other/total)`, `memo`, `failed`, `resets`, `addrOk`, `rescue`, `addrFail`, `falsePrune`). |
 | `trace.fstep` | Each C0 `wp` step taken by `fstep` / `fsteps` / `fsteps_nogrp`, resulting goals, or stuck report. |
 | `trace.wnf` | Retained modular wraps and interval diagnostics in `wnf`. |
-| `trace.upd_nf` | Read-over-update rewrites and undecided redexes with CutSat countermodels in `upd_nf`. |
 
 ## 1.8 Performance: Backtracking, Complexity & Realistic Timings
 
@@ -424,7 +420,7 @@ and recorded round medians come directly from the repo's checked regression suit
    LOC). Each phase starts with an `O(1)` local context, turning `O(s²)` back into `Σ O(sᵢ²) = O(s)`.
 6. **Keep `framecalc.addr.boundedFirst` at `false`** (default), and avoid passing whole heap bundles
    or large `ArrSet` equalities into `simp [*]` or unguarded `grind` (use `dsimp only [...]` /
-   `simp only [...]` + `upd_nf`).
+   `simp only [...]`).
 7. **Profile regressions surgically**: combine `set_option profiler true in`,
    `set_option fstep.stepBudget 200 in` (fails any single C0 step exceeding `200k` raw heartbeats
    with its exact AST head), and `set_option trace.framecalc.addr true in` (check `solver(...)`
@@ -454,7 +450,7 @@ Tactic failed or timed out
 │  │  └─ Prove `<guard>` (often non-linear arithmetic) with `have ... := by omega` BEFORE `sym => fsteps`.
 │  └─ `same-head source atoms: <src>: arguments not provably equal`
 │     ├─ Address/offset algebra? -> `framecalc.canonAddr true` / `wnf (strict := true)`.
-│     ├─ Record/array update mismatch? -> `upd_nf` (`upd_nf.strict true`) or `fold_pk`.
+│     ├─ Record/array update mismatch? -> `fold_pk` or explicit `simp only [...]` / `dsimp`.
 │     └─ Suspected `FastProp` gap? -> sanity-test once with `set_option framecalc.fastProp false in`.
 ├─ Error is `unsolved goals` right after `framecalc` succeeds
 │  └─ Residual `FC.Later` obligation (e.g., `xs.length ≤ 2 ^ 64`) or leftover pure conjunct -> discharge with `omega` / `have` beforehand.
@@ -493,7 +489,7 @@ Tactic failed or timed out
    - Framing failure → `trace.framecalc.search` + `trace.framecalc.match`
    - Guard / address arithmetic → `trace.framecalc.solver` + `trace.framecalc.addr`
    - Post-store / post-call heap mismatch → `trace.fstep` + `trace.framecalc.repack`
-   - Stuck `wnf` / `upd_nf` → `wnf (strict := true)` or `set_option upd_nf.strict true in upd_nf`
+   - Stuck `wnf` → `wnf (strict := true)`
    - Slow step / heartbeat spike → `profiler` + `set_option fstep.stepBudget 200 in`
 4. **Probe candidate fixes in-memory before editing disk**: Test small tactic repairs directly via
    `run-at --stdin` without re-elaborating the whole file:
@@ -635,11 +631,10 @@ refine (fun {lm1} (hpk : lm1 = lmP.set (w &&& 0x7FFFFFFF#32).toNat 0#8) => ?_)
 | `floop_tailrec: measure has type ..., expected Nat` | Measure is `Int`/`Bool`/tuple without `wf` | Use a `Nat` measure, or pass `wf <lt> <Hwf>`. |
 | `floop_tailrec: requires an exit ... and/or break ...` | Standard invariant loop invoked with `floop_tailrec` | Supply `exit` / `break ... after ...` or use `floop`. |
 
-#### 8. `wnf` / `upd_nf` Stalls, `maxRecDepth`, and `FastProp` Checks
+#### 8. `wnf` Stalls, `maxRecDepth`, and `FastProp` Checks
 
-- **Stuck word or record-update goals**: Run `wnf (strict := true)` to print every retained wrap and
-  missing interval bound, or `set_option upd_nf.strict true in upd_nf` to print undecided
-  read-over-update redexes together with CutSat countermodels (or try `upd_nf (discharger := lia)`).
+- **Stuck word goals**: Run `wnf (strict := true)` to print every retained wrap and
+  missing interval bound.
 - **`maxRecDepth` on wide structs**: FrameCalc's own record-projection and `let`-binding paths stay
   bounded (`withReducible`, depth-1 reduction, 16-update chunks). If a *manual* `rfl` across a
   144-field `FullHdr` updater hits `maxRecDepth`, scope `set_option maxRecDepth 4096 in rfl` to that
@@ -755,32 +750,6 @@ designed to compose cleanly with `framecalc`.
   ```lean
   wnf at hBound ⊢
   omega
-  ```
-
-### `upd_nf` — Read-Over-Update Normalizer
-
-- **Module**: [`LeanQbe/T/Logic/FrameCalcUpdNf.lean`](../LeanQbe/T/Logic/FrameCalcUpdNf.lean)
-- **Syntax**:
-  ```lean
-  upd_nf (discharger := grind | lia)? ([extraRule₁, ...])? (location)?   -- `by` and `sym =>`
-  ```
-- **Attributes**: `@[upd_nf]` (custom read-over-update rewrite rules) and `@[upd_nf_view]` (global
-  attribute marking record-projection view functions so `π (S.set_f s v) ↦ π s` when `π` does not
-  read `f`).
-- **When to use**: After a sequence of struct or array updates, to normalize postcondition goals
-  involving:
-  - Record projections over `{ s with f := v }` or `S.set_f s v` (in O(1) without touching sibling
-    fields),
-  - Record views and view-equality aliases (e.g., `h0.CfgEq (h.set_f v) ↦ h0.CfgEq h`),
-  - Tag-keyed value bundles (`(vs.set .tag₁ v) .tag₂`), and
-  - `List.set` / `Array.set` / `getD` / `length` / `size` read-over-update redexes.
-  Like `wnf`, `upd_nf` is a pure idempotent normalizer—it never introduces `if` terms or closes
-  goals. Set `upd_nf.strict true` to get exact undecided redexes plus CutSat countermodels.
-- **Example** (from [`Kissat/Proofs/Reduce/CallHelpers.lean`](../LeanQbe/T/Examples/Kissat/Proofs/Reduce/CallHelpers.lean)):
-  ```lean
-  have hCfg : h0.CfgEq h' := by upd_nf; exact hst.cfg_eq
-  upd_nf at hpos ⊢
-  exact hst.trail_pres hpos
   ```
 
 ### `fcall` and `fcall!` — Automated Callee Specification Calls
@@ -943,8 +912,8 @@ and matches `eq_At_eq_bytes` in Pass 0 with zero extra normalization rules. It w
   native Lean `{ s with f := v }` syntax (`S.mk ...`).
 - **Large structs (`> 8` slots)**: `@[fc_bytes] S.set_<path>_toBytes` rewrites stores to compact
   2-argument `S.set_<path> s v` (`@[expose] def`, `rfl`-defEq to `{ s with ... }`), keeping
-  multi-store stepping O(K) rather than O(N·K²) even on 140+ field headers. `framecalc` and
-  `upd_nf` bridge `S.set_<path>` and `{ s with ... }` automatically.
+  multi-store stepping O(K) rather than O(N·K²) even on 140+ field headers. `framecalc` bridges
+  `S.set_<path>` and `{ s with ... }` automatically.
 - **Structural nested records**: Named embedded non-union structs become real Lean fields (e.g.,
   `FullHdr.d : KissatDimacs`), while only anonymous inline `struct { ... }` fields are flattened.
   You get both whole-substruct callee framing (`&h->d` carves `Eq (s.d.At h)` from `Eq (s.At h)`)
@@ -1278,7 +1247,7 @@ proof suites and kernel-checked `<= std3` theorems:
 
 | Suite / Component | FC Proof Files | Typical Tactics & Features Used | Highlights |
 |---|---:|---|---|
-| **Kissat SAT Solver** (`Kissat/Proofs/`) | 524 / 583 | `fsteps_nogrp` (5,183), `framecalc` (1,619), `fsteps` (455), `canonAddr`, `normIdx`, `foldPk`, `fc_unfold`, `fcarve`, `upd_nf`, `fcall` | 38 subsystems, 144-field `FullHdr` (`Eq (h.At hp)`), 41-array `ArrSet` bundle; `493` files run with `framecalc.check true`. |
+| **Kissat SAT Solver** (`Kissat/Proofs/`) | 524 / 583 | `fsteps_nogrp` (5,183), `framecalc` (1,619), `fsteps` (455), `canonAddr`, `normIdx`, `foldPk`, `fc_unfold`, `fcarve`, `fcall` | 38 subsystems, 144-field `FullHdr` (`Eq (h.At hp)`), 41-array `ArrSet` bundle; `493` files run with `framecalc.check true`. |
 | **LeanLCNF Runtime** (`LeanLCNF/Runtime/`) | 107 / 258 | `framecalc` (554), `fsteps` (175), `fsteps_nogrp` (133), `fcall` (42) | Verified C0 runtime primitives including multi-precision `BigNum` arithmetic; `107` files with `framecalc.check true`. |
 | **ARiSCA** (`Arisca/Proofs/`) | 65 / 95 | `framecalc` (381), `fsteps_nogrp` (66), `fsteps` (28), `fframe`, `c0_header_record_bytes!` | Verified C0 arithmetic/AIG routines; pure `Spec/` (`0` `Src/` imports); `65` files with `framecalc.check true`. |
 | **CEC** (`Cec/Proofs/`) | 57 / 65 | `framecalc` (280), `fsteps` (233), `fsteps_nogrp` (94), `fcall` (14), `floop` | Combinational equivalence checker (`CecCtx` record view, hash-table strash loops via `floop`); `57` files with `framecalc.check true`. |
