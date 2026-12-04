@@ -215,36 +215,72 @@ SweepPassOutput run_sweep_pass(
                            (upper_bundles != nullptr && !upper_bundles->empty());
   const bool is_pass1 = (bundles == nullptr && upper_bundles == nullptr);
   std::vector<uint32_t> frozen_cnt;
+  std::vector<uint32_t> frozen_merge_cnt;
   std::vector<uint8_t> waig_frozen;
   std::vector<uint32_t> pre_art_merge_target;
   std::unordered_map<uint32_t, std::vector<size_t>> bundles_at_gate;
   std::unordered_map<uint32_t, std::vector<size_t>> upper_bundles_at_gate;
   if (has_bundles) {
     frozen_cnt.assign(orig_len, 0u);
+    frozen_merge_cnt.assign(orig_len, 0u);
     waig_frozen.assign(prob.n_pi + 1u, 0u);
     pre_art_merge_target.assign(orig_len, kCecNone);
-    auto register_base = [&](const ArtBundleCandidate& b) {
+    std::vector<uint32_t> bundle_frozen_stamp(orig_len, 0u);
+    uint32_t cur_bundle_stamp = 0u;
+    auto tally_frozen = [&](const ArtBundleCandidate& b) {
       for (uint32_t g : b.frozen_orig_gates) {
         if (g < orig_len) ++frozen_cnt[g];
       }
+    };
+    auto register_merges = [&](const ArtBundleCandidate& b) {
+      if (++cur_bundle_stamp == 0u) {
+        std::fill(bundle_frozen_stamp.begin(), bundle_frozen_stamp.end(), 0u);
+        cur_bundle_stamp = 1u;
+      }
+      for (uint32_t g : b.frozen_orig_gates) {
+        if (g < orig_len) bundle_frozen_stamp[g] = cur_bundle_stamp;
+      }
       for (const auto& pm : b.pre_art_merges) {
-        if (pm.orig_gate > prob.n_pi && pm.orig_gate < orig_len &&
-            (pm.orig_other_lit >> 1) < pm.orig_gate &&
-            pre_art_merge_target[pm.orig_gate] == kCecNone) {
-          pre_art_merge_target[pm.orig_gate] = pm.orig_other_lit;
+        if (pm.orig_gate <= prob.n_pi || pm.orig_gate >= orig_len ||
+            (pm.orig_other_lit >> 1) >= pm.orig_gate) {
+          continue;
+        }
+        const uint32_t g = pm.orig_gate;
+        if (bundle_frozen_stamp[g] == cur_bundle_stamp) {
+          if (pre_art_merge_target[g] == kCecNone) {
+            pre_art_merge_target[g] = pm.orig_other_lit;
+          }
+          if (pre_art_merge_target[g] == pm.orig_other_lit) {
+            ++frozen_merge_cnt[g];
+          }
+        } else if (frozen_cnt[g] == 0u && pre_art_merge_target[g] == kCecNone) {
+          pre_art_merge_target[g] = pm.orig_other_lit;
         }
       }
     };
     if (bundles != nullptr) {
       for (size_t bi = 0u; bi < bundles->size(); ++bi) {
-        register_base((*bundles)[bi]);
+        tally_frozen((*bundles)[bi]);
         bundles_at_gate[(*bundles)[bi].max_orig_gate].push_back(bi);
       }
     }
     if (upper_bundles != nullptr) {
       for (size_t bi = 0u; bi < upper_bundles->size(); ++bi) {
-        register_base((*upper_bundles)[bi].base);
+        tally_frozen((*upper_bundles)[bi].base);
         upper_bundles_at_gate[(*upper_bundles)[bi].base.max_orig_gate].push_back(bi);
+      }
+    }
+    if (bundles != nullptr) {
+      for (const auto& b : *bundles) register_merges(b);
+    }
+    if (upper_bundles != nullptr) {
+      for (const auto& ub : *upper_bundles) register_merges(ub.base);
+    }
+    // Never mutate a gate frozen by a bundle (e.g. a clean_swept bundle) unless
+    // every bundle freezing that gate recorded the same pre-ART merge.
+    for (uint32_t g = prob.n_pi + 1u; g < orig_len; ++g) {
+      if (frozen_cnt[g] > 0u && frozen_merge_cnt[g] != frozen_cnt[g]) {
+        pre_art_merge_target[g] = kCecNone;
       }
     }
   }
@@ -366,8 +402,11 @@ SweepPassOutput run_sweep_pass(
       }
     }
 
+    const bool allow_pre_art_merge =
+        !g_frozen || (!frozen_merge_cnt.empty() && frozen_merge_cnt[g] == frozen_cnt[g]);
     bool merged = false;
-    if (do_fraig && !pre_art_merge_target.empty() && pre_art_merge_target[g] != kCecNone) {
+    if (do_fraig && allow_pre_art_merge && !pre_art_merge_target.empty() &&
+        pre_art_merge_target[g] != kCecNone) {
       const uint32_t p_lit = pre_art_merge_target[g];
       const uint32_t r_w = subst[p_lit >> 1] ^ (p_lit & 1u);
       if (r_w == t_w) {

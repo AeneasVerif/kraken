@@ -529,8 +529,16 @@ inline bool try_orient_and_verify(
     std::sort(frozen.begin(), frozen.end());
     frozen.erase(std::unique(frozen.begin(), frozen.end()), frozen.end());
 
-    std::vector<uint8_t> is_frozen_gate(prob.orig_len(), 0u);
-    for (uint32_t fg : frozen) is_frozen_gate[fg] = 1u;
+    // Filter `active_swept->pre_merges` to gates inside this bundle's own COI
+    // so one bundle's global swept merges never leak into another bundle.
+    std::vector<uint8_t> in_bundle_coi;
+    if (!active_swept->pre_merges.empty()) {
+      std::vector<uint32_t> coi_roots;
+      coi_roots.reserve(targets.size() + others.size());
+      for (uint32_t t : targets) coi_roots.push_back(t << 1);
+      for (uint32_t ol : others) coi_roots.push_back(ol);
+      mark_reachable(AigView::from_prob(prob), coi_roots, in_bundle_coi);
+    }
 
     out_cand.pre_art_merges.clear();
     std::unordered_set<uint32_t> seen_pm;
@@ -542,7 +550,11 @@ inline bool try_orient_and_verify(
       }
     };
     for (const auto& pm : extra_merges) push_pm(pm);
-    for (const auto& pm : active_swept->pre_merges) push_pm(pm);
+    for (const auto& pm : active_swept->pre_merges) {
+      if (pm.orig_gate < in_bundle_coi.size() && in_bundle_coi[pm.orig_gate]) {
+        push_pm(pm);
+      }
+    }
 
     out_cand.orig_targets = std::move(targets);
     out_cand.orig_other_lits = std::move(others);

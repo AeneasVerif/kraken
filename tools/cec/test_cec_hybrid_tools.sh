@@ -733,6 +733,68 @@ emit_four_lanes_hold_mux_32_34("mul_four_lanes_identical_hold_mux_32_34", mixed_
 emit_four_lanes_hold_mux_32_34("mul_four_lanes_mixed_hold_mux_32_34", mixed_outer=True)
 emit_four_lanes_hold_mux_32_34("mul_four_lanes_mixed_hold_mux_32_34_bug", mixed_outer=True, bug=True)
 
+# (k2) Two parallel hold-muxed multipliers where lane A verifies via `clean_swept`
+# (COI pre-merge with cut >= orig_pi_coi_cnt) and lane B verifies via `swept`
+# (muxed operands shrunk from 49 PIs -> 34 cut nodes), testing cross-bundle COI isolation.
+def emit_two_lanes_clean_vs_swept_32_34(name: str, bug: bool = False) -> None:
+    # 30 sel + (17 + 17 + 34) lane A + (1 + 16 + 16 + 16 + 32) lane B = 179 PIs
+    g6 = Aig(30 + (17 + 17 + 34) + (1 + 16 + 16 + 16 + 32))
+    off = 0
+    sel_pis = [g6.pi(off + i) for i in range(30)]; off += 30
+    xa = [g6.pi(off + i) for i in range(17)]; off += 17
+    ya = [g6.pi(off + i) for i in range(17)]; off += 17
+    hold_a = [g6.pi(off + i) for i in range(34)]; off += 34
+
+    sel_b = g6.pi(off); off += 1
+    xb0 = [g6.pi(off + i) for i in range(16)]; off += 16
+    xb1 = [g6.pi(off + i) for i in range(16)]; off += 16
+    yb = [g6.pi(off + i) for i in range(16)]; off += 16
+    hold_b = [g6.pi(off + i) for i in range(32)]; off += 32
+
+    sel_l, sel_r = build_wide_sel_pair(g6, sel_pis)
+
+    # Spec cones + outer hold muxes emitted first (`d1l < ol < d1r`).
+    xa_l34 = xa + [xa[16]] * 17
+    ya_34 = ya + [ya[16]] * 17
+    ma_l = mul_array(g6, xa_l34, ya_34, 34)
+    oa_l = [g6.mk_mux(sel_l, m, h) for m, h in zip(ma_l, hold_a)]
+
+    xb_l = [g6.mk_mux(sel_b, xb0[i], xb1[i]) for i in range(16)]
+    mb_l = mul_array(g6, xb_l, yb, 32)
+    ob_l = [g6.mk_mux(sel_l, m, h) for m, h in zip(mb_l, hold_b)]
+
+    mixed_bits = {4, 9, 14, 19, 25, 30}
+    # Lane A impl: De Morgan equivalent rewrite inside COI keeps cut == orig_pi_coi_cnt -> clean_swept.
+    alt_xa0 = g6.mk_xor(
+        xa[0],
+        g6.mk_xor(g6.mk_and(xa[1], ya[1]), g6.mk_or(xa[1] ^ 1, ya[1] ^ 1) ^ 1),
+    )
+    xa_r = [alt_xa0] + xa[1:]
+    xa_r34 = xa_r + [xa_r[16]] * 17
+    ma_r_raw = mul_booth_r4(g6, xa_r34, ya_34, 34, bug=bug)
+    ma_r = [
+        g6.mk_or(g6.mk_and(ma_r_raw[j], xa[0]), g6.mk_and(ma_r_raw[j], xa[0] ^ 1))
+        if j in mixed_bits else ma_r_raw[j]
+        for j in range(34)
+    ]
+    oa_r = [g6.mk_mux_xor(sel_r ^ 1, hold_a[j], ma_r[j]) for j in range(34)]
+
+    # Lane B impl: XOR-muxed operand shrinks 49 PIs -> 34 cut nodes via `swept`.
+    xb_r = [g6.mk_mux_xor(sel_b, xb0[i], xb1[i]) for i in range(16)]
+    mb_r_raw = mul_booth_r4(g6, xb_r, yb, 32)
+    mb_r = [
+        g6.mk_or(g6.mk_and(mb_r_raw[j], xb0[0]), g6.mk_and(mb_r_raw[j], xb0[0] ^ 1))
+        if j in mixed_bits else mb_r_raw[j]
+        for j in range(32)
+    ]
+    ob_r = [g6.mk_mux(sel_r ^ 1, hold_b[j], mb_r[j]) for j in range(32)]
+
+    outs = list(zip(oa_l, oa_r)) + list(zip(ob_l, ob_r))
+    (tmp / "cases" / f"{name}.cec2").write_bytes(a2c.encode_cec2(g6.n_pi, g6.gates, outs))
+
+emit_two_lanes_clean_vs_swept_32_34("mul_two_lanes_clean_vs_swept_32_34", bug=False)
+emit_two_lanes_clean_vs_swept_32_34("mul_two_lanes_clean_vs_swept_32_34_bug", bug=True)
+
 # (l) C1a/C1c: Relaxed MFFC (shared internal And fanout) + OR-on-HA vanishing pair.
 def emit_relaxed_mffc_or_ha_16() -> None:
     w = 16
@@ -1156,6 +1218,7 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
         return nid * 2
 
     art_widths = []
+    art_dims = []
     art_aux_cuts = 0
     re_strash_ops = 0
     re_strash_nodes = 0
@@ -1193,6 +1256,7 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
         elif tag == 3:  # OP_EQUIV_ART_CUT
             w, n_cut, n_cone = pl[:3]
             art_widths.append(w)
+            art_dims.append((w, n_cut, n_cone))
             assert 1 <= w <= 128
             assert len(pl) == 3 + 3 * w + n_cut + n_cone
             lhs = pl[3 : 3 + w]
@@ -1323,6 +1387,7 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
         stats_out["re_strash_ops"] = re_strash_ops
         stats_out["re_strash_nodes"] = re_strash_nodes
         stats_out["art_aux_cuts"] = art_aux_cuts
+        stats_out["art_dims"] = art_dims
     return art_widths
 
 eq_cases = [
@@ -1344,6 +1409,7 @@ eq_cases = [
     ("mul_hold_mux_promoted_34", 1),
     ("mul_four_lanes_identical_hold_mux_32_34", 4),
     ("mul_four_lanes_mixed_hold_mux_32_34", 4),
+    ("mul_two_lanes_clean_vs_swept_32_34", 2),
     ("mul_relaxed_mffc_or_ha_16", 1),
     ("mul_fused_pp_lut4_16", 1),
     ("mul_corr_widen_24", 1),
@@ -1390,6 +1456,17 @@ for name, min_arts in eq_cases:
         assert ceh2_stats["re_strash_ops"] == 4 and ceh2_stats["re_strash_nodes"] > 0, ceh2_stats
         assert "re_strash=4" in res.stdout, res.stdout
         assert dt < 25.0, f"{name} took {dt:.2f}s >= 25s"
+    if name == "mul_two_lanes_clean_vs_swept_32_34":
+        assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
+        assert widths == [34, 32], f"{name}: expected [34, 32], got {widths}"
+        assert ceh2_stats["re_strash_ops"] == 2 and ceh2_stats["re_strash_nodes"] > 0, ceh2_stats
+        assert "re_strash=2" in res.stdout, res.stdout
+        assert ceh2_stats["art_dims"] == [(34, 34, 6838), (32, 34, 4153)], ceh2_stats
+        assert dt < 20.0, f"{name} took {dt:.2f}s >= 20s"
+        v_ceh2 = tmp / "cases" / f"{name}_v.ceh2"
+        v_res = subprocess.run([hyb_gen, str(prob), str(v_ceh2), "-v"], capture_output=True, text=True, check=True)
+        assert "[art] verify_clean tag=po_contig_asc orient=0 w=34 cut=34 cone=6838 -> OK" in v_res.stderr, v_res.stderr
+        assert "[art] verify tag=po_contig_asc orient=0 w=32 cut=34 cone=4153 -> OK" in v_res.stderr, v_res.stderr
     if name == "mul_four_lanes_hold_mux_32":
         assert widths == [32, 32, 32, 32], f"expected [32, 32, 32, 32], got {widths}"
         assert dt < 20.0, f"mul_four_lanes_hold_mux_32 took {dt:.2f}s >= 20s"
@@ -1620,6 +1697,7 @@ print("PASS mul_upper_lcu_16_rare_bug: 0 false accepts")
 for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
              "mul_hold_mux_wide_sel_32_bug", "mul_hold_mux_eq_low_mixed_pol_32_bug",
              "mul_hold_mux_promoted_34_bug", "mul_four_lanes_mixed_hold_mux_32_34_bug",
+             "mul_two_lanes_clean_vs_swept_32_34_bug",
              "mul_fused_pp_lut4_16_bug", "mul_upper_lcu_16_bug",
              "mul_hfo_pre_adder_16_bug", "mul_internal_xor_add_16_bug",
              "mul_two_internal_dag_16_bug", "mul_outer_xor_peel_16_bug"):
@@ -1661,6 +1739,7 @@ done
 asan_pids=()
 run_asan_bg "$TMP/cases/mul_four_lanes_identical_hold_mux_32_34.cec2" "$TMP/cases/asan_4id.ceh2"
 run_asan_bg "$TMP/cases/mul_four_lanes_mixed_hold_mux_32_34.cec2" "$TMP/cases/asan_4mix.ceh2"
+run_asan_bg "$TMP/cases/mul_two_lanes_clean_vs_swept_32_34.cec2" "$TMP/cases/asan_2clean_swept.ceh2"
 run_asan_bg "$TMP/cases/mul_hold_mux_promoted_34.cec2" "$TMP/cases/asan_promo34_fb.ceh2" \
   --no-re-strash --arisca-max-terms 500000 --arisca-promo-ms 60000 --arisca-promo-max-terms 2000000
 for pid in "${asan_pids[@]}"; do
