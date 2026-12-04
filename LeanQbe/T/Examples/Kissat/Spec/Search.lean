@@ -94,4 +94,58 @@ theorem has_kissat_solve_bytes {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_solve_bytes" solveBytesSpec :=
   Env.Sat.has h mem_kissat_solve_bytes solveBytesSpec_xfree
 
+theorem solveBytesSeededDualSpec_xfree : Spec.XFree Solver.solveBytesSeededDualSpec := by
+  unfold Solver.solveBytesSeededDualSpec Lib.FnContract.toSpec
+  xfree
+
+theorem solveBytesDualSpec_xfree : Spec.XFree Solver.solveBytesDualSpec := by
+  unfold Solver.solveBytesDualSpec Lib.FnContract.toSpec
+  xfree
+
+/-- Dual SAT+UNSAT `5`-row `SpecEntry` table matching `Src.Search.fns` 1-to-1
+(`I-1` non-breaking companion to `Spec.Search.specs`). -/
+@[expose] def dualSpecs : List SpecEntry :=
+  [ ⟨"kissat_preprocess", [i64], [i64], preprocessSpec, true⟩
+  , ⟨"kissat_simplify", [i64, .bool, .bool], [i64], simplifySpec, true⟩
+  , ⟨"kissat_search", [i64], [i64], searchSpec, true⟩
+  , ⟨"kissat_solve_bytes_seeded",
+      [i64, i64, i64, i64, i64, i64], [i64], Solver.solveBytesSeededDualSpec, true⟩
+  , ⟨"kissat_solve_bytes",
+      [i64, i64, i64, i64, i64], [i64], Solver.solveBytesDualSpec, true⟩ ]
+
+theorem dualSpecs_nodup : (dualSpecs.map SpecEntry.name).Nodup := by decide
+
+theorem dualSpecs_noExit : dualSpecs.all SpecEntry.noExit = true := rfl
+
+theorem dualSpecs_xfree : ∀ e ∈ dualSpecs, Spec.XFree e.spec := by
+  intro e he
+  simp only [dualSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl
+  · exact preprocessSpec_xfree
+  · exact simplifySpec_xfree
+  · exact searchSpec_xfree
+  · exact solveBytesSeededDualSpec_xfree
+  · exact solveBytesDualSpec_xfree
+
+theorem has_kissat_preprocess_dual {Γ : Env} (h : Γ.Sat dualSpecs) :
+    Γ.Has "kissat_preprocess" preprocessSpec :=
+  Env.Sat.has h List.mem_cons_self preprocessSpec_xfree
+
+theorem has_kissat_simplify_dual {Γ : Env} (h : Γ.Sat dualSpecs) :
+    Γ.Has "kissat_simplify" simplifySpec :=
+  Env.Sat.has h (.tail _ List.mem_cons_self) simplifySpec_xfree
+
+theorem has_kissat_search_dual {Γ : Env} (h : Γ.Sat dualSpecs) :
+    Γ.Has "kissat_search" searchSpec :=
+  Env.Sat.has h (.tail _ (.tail _ List.mem_cons_self)) searchSpec_xfree
+
+theorem has_kissat_solve_bytes_seeded_dual {Γ : Env} (h : Γ.Sat dualSpecs) :
+    Γ.Has "kissat_solve_bytes_seeded" Solver.solveBytesSeededDualSpec :=
+  Env.Sat.has h (.tail _ (.tail _ (.tail _ List.mem_cons_self))) solveBytesSeededDualSpec_xfree
+
+theorem has_kissat_solve_bytes_dual {Γ : Env} (h : Γ.Sat dualSpecs) :
+    Γ.Has "kissat_solve_bytes" Solver.solveBytesDualSpec :=
+  Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))
+    solveBytesDualSpec_xfree
+
 end LeanQbe.T.Examples.Kissat.Spec.Search

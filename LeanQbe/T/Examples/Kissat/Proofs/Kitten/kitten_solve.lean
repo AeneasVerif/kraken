@@ -1361,4 +1361,15 @@ public theorem kitten_solve_wp (Γ : Env)
   · intro hinc
     exact hpost.incons_det ⟨hlive.lvl_zero, hinc⟩
 
+/-- Public `kittenSolveFullSpec` `Func.wp` theorem derived directly from `kitten_solve_full_wp`. -/
+public theorem kitten_solve_full_wp_spec (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
+    (hBt : Γ.Has "kitten_backtrack" kittenBacktrackSpec)
+    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
+    (hProp : Γ.Has "kitten_propagate" kittenPropagateSpec)
+    (hAna : Γ.Has "kitten_analyze" kittenAnalyzeSpec) :
+    ∀ args m Q X, kittenSolveFullSpec args m Q X → Func.wp Γ kitten_solve_body args m Q X := by
+  rintro ⟨hp, tick_lim, ⟨⟩⟩ m Q X ⟨P, h, scr, R, hpre, hm, hQ⟩
+  exact kitten_solve_full_wp Γ hMaxV hBt hAssign hProp hAna hp tick_lim P h scr R m Q X hpre hm hQ
+
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

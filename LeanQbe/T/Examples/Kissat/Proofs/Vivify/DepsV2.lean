@@ -196,6 +196,7 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
     vs'.reason[(vs.trail[i]?.getD 0#32).toNat / 2]? =
       vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
+  watch_ok : DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs'
   ret : r = 0#64 ∨ r = 1#64 ∨ r = 2#64
   on_0 : r = 0#64 → h'.propagated = h'.trail_end ∧ h'.confl_type = h.confl_type ∧
     (h.oom = 0#64 → h'.oom = 0#64)

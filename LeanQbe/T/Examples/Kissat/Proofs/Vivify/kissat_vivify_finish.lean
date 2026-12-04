@@ -103,7 +103,7 @@ public theorem fin_cond_bt_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        refine viv_rel_bt_call hBt _ r hm _ fun h' vs' m' r' _ _ hm' => ?_
+        refine viv_rel_bt_call hBt _ r hm _ fun h' vs' m' r' _ _ _ hm' => ?_
         sym =>
           fsteps_nogrp
           ftactic => exact ⟨h', vs', r', hm'⟩
@@ -414,6 +414,7 @@ public theorem fin_sub_flags_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
           cases h; rfl
         have r3 := viv_rel_flags (fl := fl') (r.hdr hc3 (by cases h; rfl) (by cases h; rfl)
           (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+          (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
           (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)) hl'
         rw [hfp] at hm'
         have hf := fin_foldAF hm'
@@ -593,7 +594,7 @@ public theorem fin_tail_wp {Γ : Env}
     {cref sz implied : Val i32} {confl all_done : Val .bool} {m1 : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
-    (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1)
+    (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1) (hoom1 : h1.oom = 0#64)
     (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hng1 : arenaClauseGarb vs1.arena cref.toNat = false)
     (hsize1 : arenaClauseSize vs1.arena cref.toNat = sz.toNat)
@@ -621,8 +622,8 @@ public theorem fin_tail_wp {Γ : Env}
     fsteps_nogrp
     · ftactic => exact ⟨e1, h1, vs1, r1, hm1⟩
     · ftactic =>
-        refine viv_rel_inst_call hInst (Arg.var cref) (Arg.var sz) r1 (r1.refs_mem hcr0) hng1
-          hsize1 hsz1 hperm1 hm1 _ fun ir e2 h2 vs2 m2 r2 hir h20 hm2 => ?_
+        refine viv_rel_inst_call hInst (Arg.var cref) (Arg.var sz) r1 hoom1 (r1.refs_mem hcr0)
+          hng1 hsize1 hsz1 hperm1 hm1 _ fun ir e2 h2 vs2 m2 r2 hir h20 hm2 => ?_
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -678,7 +679,7 @@ public theorem fin_nonsub_branch_wp {Γ : Env}
     {cref sz olen implied : Val i32} {has_ded used_red is_red confl all_done : Val .bool}
     {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
     (hQ : FinQ F0 F_cur hp h0 vs0 e0 R Q)
-    (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1)
+    (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1) (hoom1 : h1.oom = 0#64)
     (hcr0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hng1 : arenaClauseGarb vs1.arena cref.toNat = false)
     (hsize1 : arenaClauseSize vs1.arena cref.toNat = sz.toNat)
@@ -701,7 +702,7 @@ public theorem fin_nonsub_branch_wp {Γ : Env}
       refine wp_join0 (fun m' => m' = m1)
         (fun _ m' hm' => by
           subst m'; rw [Blocks.get_here]
-          exact fin_tail_wp hBt hReest hInst hQ r1 hcr0 hng1 hsize1 hsz1 hperm1 hm1)
+          exact fin_tail_wp hBt hReest hInst hQ r1 hoom1 hcr0 hng1 hsize1 hsz1 hperm1 hm1)
         (fun _ hJ20 => ?_)
       sym =>
         fsteps_nogrp
@@ -735,7 +736,7 @@ public theorem fin_nonsub_branch_wp {Γ : Env}
           rw [Blocks.get_here]
           dsimp only
           refine viv_rel_commit_call hCommit (Arg.var cref) (Arg.var olen) (Arg.var imp_c) r1
-            (r1.refs_mem hcr0) hng1 (by show olen.toNat ≤ _; omega)
+            hoom1 (r1.refs_mem hcr0) hng1 (by show olen.toNat ≤ _; omega)
             (fun _ => ⟨hws_lt, hws_nd, hws_ent⟩) hm1 _ fun cr h2 vs2 m2 r2 hcr h20 hm2 => ?_
           exact fin_reest_ret_wp hReest hQ r2 hcr0 hcr h20 hm2
         · sym =>
@@ -754,13 +755,14 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
     (hInst : Γ.Has "kissat_vivify_instantiate" vivInstSpec) :
     ∀ a m Q X, vivFinishSpec a m Q X → Func.wp Γ kissat_vivify_finish_body a m Q X := by
   rintro ⟨hp, cref, sz, confl, implied, all_done, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, ext, h, vs, R, hm6, hbd, hcap, hlen, hw, hnd, hlm, hmrk, hdm, hsz, href, hng,
-      hsize, hperm, hconfl, himp, hall, hm, hQ⟩
+    ⟨F0, F_cur, ext, h, vs, R, hm6, hbd, hcap, hlen, hw, hnd, hlm, hmrk, hdm, hoom0, hsz, href,
+      hng, hsize, hperm, hconfl, himp, hall, hm, hQ⟩
   have r0 : VivRel F0 F_cur hp h vs ext h vs ext :=
     VivRel.refl hm6 hbd hcap hlen hw hnd hlm hmrk hdm
   have hQ' : FinQ F0 F_cur hp h vs ext R Q := fun rr e' h' vs' m' rel hr h20 hm' =>
     hQ rr e' h' vs' m' rel.cfg rel.m6 rel.m6_rel rel.bounds rel.lens rel.core rel.nodup rel.lm
-      rel.mrk rel.dm rel.cv rel.prob rel.fuel rel.alen rel.refs rel.rr rel.unowned hr h20 hm'
+      rel.mrk rel.dm rel.cv rel.prob rel.fuel rel.alen rel.tl rel.mcl rel.extl rel.dw rel.refs
+      rel.rr rel.unowned hr h20 hm'
   clear hQ
   have htmp_mem := Proofs.Vivify.inst_tmp_mem_of_perm
     (by have : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide); omega) hperm
@@ -775,14 +777,15 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
         cases h; rfl
       have rpre := r0.hdr hcpre (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
-        (by cases h; rfl) (by cases h; rfl)
+        (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+        (by cases h; rfl)
       have hmp : finMem hp ((h.set_ant_sz 18446744073709551615#64).set_res_sz 0#64) vs ext R
           mm := by
         dsimp only [finMem]; rw [← ArrSet.congr_hdr hcpre]; framecalc using hmpre
       clear hmpre hm
       refine wp_join_group (ts := [i32, .bool])
         (fun (olen, has_ded, ()) m1 => ∃ (h1 : FullHdr) (vs1 : ArrVals),
-          VivRel F0 F_cur hp h vs ext h1 vs1 ext ∧ vs1.tmp_lits = vs.tmp_lits ∧
+          VivRel F0 F_cur hp h vs ext h1 vs1 ext ∧ h1.oom = 0#64 ∧ vs1.tmp_lits = vs.tmp_lits ∧
           arenaClauseGarb vs1.arena cref.toNat = false ∧
           arenaClauseSize vs1.arena cref.toNat = sz.toNat ∧
           arenaClauseLits vs1.arena cref.toNat = arenaClauseLits vs.arena cref.toNat ∧
@@ -797,7 +800,7 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
               (cnfClause ((vs1.work_stk2.take olen.toNat).map BitVec.toNat))) ∧
           finMem hp h1 vs1 ext R m1)
         (fun _ (olen, has_ded, ()) m1 hinv => ?_) (fun _ hJ4 => ?_)
-      · obtain ⟨h1, vs1, r1, htmp1, hng1, hsize1, hlits1, hasz1, hded1, hm1⟩ := hinv
+      · obtain ⟨h1, vs1, r1, hoom1, htmp1, hng1, hsize1, hlits1, hasz1, hded1, hm1⟩ := hinv
         rw [Blocks.get_here]
         dsimp only
         have hdb1 : DenseHdrBounds h1 := r1.bounds
@@ -818,8 +821,8 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
               exact fin_sub_branch_wp hMark hBt hQ' r1 href (hasz1 hne1) (fin_unview r1 hmc)
           · ftactic =>
               have heq1 : h1.ant_sz = 18446744073709551615#64 := by assumption
-              exact fin_nonsub_branch_wp hMark hBt hCommit hReest hInst hQ' r1 href hng1 hsize1
-                hsz1 hperm1 (fun hd => hded1 hd heq1) (fin_unview r1 hmc)
+              exact fin_nonsub_branch_wp hMark hBt hCommit hReest hInst hQ' r1 hoom1 href hng1
+                hsize1 hsz1 hperm1 (fun hd => hded1 hd heq1) (fin_unview r1 hmc)
       · refine wp_join0 (fun mj => (confl = true ∨ implied ≠ 0xFFFFFFFF#32 ∨ all_done = true) ∧
             mj = mm) (fun _ mj ⟨hdisj, hmj⟩ => ?_) (fun _ hJ5 => ?_)
         · subst mj
@@ -843,7 +846,7 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               ftactic =>
-                exact ⟨_, _, r1, rfl, (hpres.2 _ href).1.trans hng,
+                exact ⟨_, _, r1, (by cases h; exact hoom0), rfl, (hpres.2 _ href).1.trans hng,
                   (hpres.2 _ href).2.1.trans hsize, (hpres.2 _ href).2.2.1, hasz,
                   fun hd ha => hent ha (by simpa using hd), hm1⟩
           · sym =>
@@ -870,7 +873,7 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
                 have hc : all_done = true := by assumption
                 exact ⟨Or.inr (Or.inr hc), rfl⟩
             · ftactic =>
-                exact ⟨_, _, rpre, rfl, hng, hsize, rfl, fun hne => absurd rfl hne,
-                  fun hf => absurd hf (by decide), hmp⟩
+                exact ⟨_, _, rpre, (by cases h; exact hoom0), rfl, hng, hsize, rfl,
+                  fun hne => absurd rfl hne, fun hf => absurd hf (by decide), hmp⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

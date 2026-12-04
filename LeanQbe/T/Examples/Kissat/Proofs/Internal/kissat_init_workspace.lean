@@ -211,6 +211,64 @@ private theorem init_ws_tiers_ok {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init"
   exact hOk hd (m6InitExt hd.switched) j rest m'' hav3456 hext'_len
     (initWorkspaceHdrOk_of_state hsOk) hm''_hdr
 
+private theorem init_ws_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init" tiersInitSpec)
+    {work_base cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {avail j : Nat}
+    {rest : List UInt8} {fuel : BitVec 64} {hd : FullHdr} {R : Mem 64 → Prop}
+    {m' : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hav3456 : 3456 ≤ avail)
+    (a : InitDynArrs hd.max_vars.toNat hd.arena_cap.toNat hd.wcap.toNat
+      hd.delayed_cap.toNat hd.red_cap.toNat hd.extend_cap.toNat hd.scratch_cap.toNat)
+    (hsOk : InitStateHdrOk hd (work_base + 2304#64) (avail - 2304) cnf_ptr cnfBytes
+      j rest fuel)
+    (hm' : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At (work_base + 2304#64)) ⋆
+      initStateArrsMem hd (avail - 2304) a ⋆ (region work_base 2304 ⋆ R)) m')
+    (hOk : ∀ (h : FullHdr) (ext : List (BitVec 64))
+        (a : InitDynArrs h.max_vars.toNat h.arena_cap.toNat h.wcap.toNat
+          h.delayed_cap.toNat h.red_cap.toNat h.extend_cap.toNat h.scratch_cap.toNat)
+        (j : Nat) (rest : List UInt8) (m' : Mem 64),
+      have hp := work_base + 2304#64
+      3456 ≤ avail → ext.length = 288 →
+      InitStateHdrOk h hp (avail - 2304) cnf_ptr cnfBytes j rest fuel →
+      (bytes cnf_ptr cnfBytes ⋆ array64 work_base ext ⋆ Eq (h.At hp) ⋆
+        initStateArrsMem h (avail - 2304) a ⋆ R) m' → Q (hp, ()) m') :
+    wp Γ Q X
+      (@Expr.call Val Cont [i64] "kissat_tiers_init" [i64] []
+        ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit)
+        fun _ => @Expr.ret Val Cont [i64]
+          ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit))
+      m' := by
+  let hp := work_base + 2304#64
+  have hm_ext : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆
+      initStateArrsMem hd (avail - 2304) a ⋆
+      ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ array64 work_base ext m) ⋆ R)) m' :=
+    sep_ws_mono4 (fun _ hr => region_to_array64 288 (by decide) hr) hm'
+  obtain ⟨ext, hext_len, hm'_ext⟩ := sep_ws_ext_pull hm_ext
+  have heq_base : hp - 2304#64 = work_base := BitVec.add_sub_cancel work_base 2304#64
+  have hm'_wm : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+      initStateArrsMem hd (avail - 2304) a ⋆ R) m' := by
+    rw [heq_base]; exact hm'_ext
+  c0_hcall hTiers
+  let rf := (bytes hp ((FullHdr.toBytes hd).take 560) ⋆
+    bytes (hp + 568#64) ((FullHdr.toBytes hd).drop 568) ⋆
+    (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R))
+  have hwm : (wmMem false hp hd.switched ext ⋆ rf) m' := by
+    have heq := congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp ext
+      (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m'
+    exact heq.mp (sep_ws_for_hdr hm'_wm)
+  refine ⟨hd.switched, ext, rf, hext_len, hwm, ?_⟩
+  intro m'' hm''
+  have hm''_hdr : (bytes cnf_ptr cnfBytes ⋆ array64 work_base (m6InitExt hd.switched) ⋆
+      Eq (hd.At hp) ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R) m'' := by
+    have heq := congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp (m6InitExt hd.switched)
+      (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m''
+    have hm2 := heq.mpr hm''
+    rw [heq_base] at hm2
+    exact sep_ws_from_hdr hm2
+  have hext'_len : (m6InitExt hd.switched).length = 288 := by
+    simpa [m6ExtWords] using Proofs.Tiers.m6InitExt_len hd.switched
+  c0_hfast_nogrp
+  exact hOk hd (m6InitExt hd.switched) a j rest m'' hav3456 hext'_len hsOk hm''_hdr
+
 /-- Generic WP soundness proof for `kissat_init_workspace` parameterized over the
 `kissat_init_state` → `kissat_tiers_init` tail. -/
 public theorem kissat_init_workspace_wp_gen (Γ : Env)
@@ -289,6 +347,36 @@ public theorem kissat_init_workspace_wp (Γ : Env)
     rw [hrem_to] at hsOk hm'
     c0_hfast_nogrp
     · exact init_ws_tiers_ok hTiers hav3456 dynArr hsOk hm' hOk
+    · exact Bool.noConfusion hc
+
+/-- Full-array WP soundness proof for `kissat_init_workspace` against
+`kissatInitWorkspaceFullSpec`. -/
+public theorem kissat_init_workspace_full_wp (Γ : Env)
+    (hInit : Γ.Has "kissat_init_state" kissatInitStateSpec)
+    (hTiers : Γ.Has "kissat_tiers_init" tiersInitSpec) :
+    ∀ a m Q X, kissatInitWorkspaceFullSpec a m Q X →
+      Func.wp Γ kissat_init_workspace_body a m Q X := by
+  rintro ⟨cnf_ptr, cend, work_base, avail, fuel, ⟨⟩⟩ m Q X
+    ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, hOk⟩
+  refine kissat_init_workspace_wp_gen Γ hwfit hm (fun hlt => hFail m hm (Or.inl hlt))
+    fun hav3456 hhp_to hrem_to hreg hsp => ?_
+  c0_hcall hInit
+  refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcend, hcfit,
+    by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
+  · intro m' hm' hNoHdr
+    c0_hfast_nogrp
+    · exact Bool.noConfusion hc
+    · have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
+        rw [hreg]
+        exact sep_ws_merge hm'
+      exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
+        have hlt := hNoHdr mv nc rest hp_
+        rw [hrem_to] at hlt
+        exact hlt)
+  · intro hd dynArr j rest m' hsOk hm'
+    rw [hrem_to] at hsOk hm'
+    c0_hfast_nogrp
+    · exact init_ws_tiers_full hTiers hav3456 dynArr hsOk hm' hOk
     · exact Bool.noConfusion hc
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

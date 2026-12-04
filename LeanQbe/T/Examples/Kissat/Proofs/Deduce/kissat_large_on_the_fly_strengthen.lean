@@ -2039,7 +2039,7 @@ public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
                                       (· ∉ unwatchArrs)) vs_sw ⋆ R, hok_sw.max_vars_lt,
                                       hok_sw.wcap_lt, hok_sw.cur_vars_le, hok_sw.wlen_le,
                                       hok_sw.watch_vec_len, hok_sw.watch_stk_len,
-                                      hlay2_p, ?_, ?_⟩
+                                      hlay2_p, hdm_p0, ?_, ?_⟩
                                     · rw [Std.ExtHashMap.sep_assoc (Eq (h_p.At hp)),
                                         ← Std.ExtHashMap.sep_assoc (ArrSet h_p unwatchArrs vs_sw),
                                         ← arrSet_carve_sub otfsLargeArrs_nodup

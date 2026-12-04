@@ -64,8 +64,8 @@ private theorem bv64_ugt_sub_allOnes_false (a b : BitVec 64)
   rw [decide_eq_false_iff_not, BitVec.lt_def, hsub]
   omega
 
-/-- Frame-parameterized WP soundness proof for `kissat_solve_bytes_seeded`. -/
-public theorem kissat_solve_bytes_seeded_wp_framed (Γ : Env)
+/-- Frame-parameterized dual SAT+UNSAT WP soundness proof for `kissat_solve_bytes_seeded`. -/
+public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
     (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
     (hInit : Γ.Has "kissat_init_workspace" (initWorkspaceSpecWith Ok))
     (hParseBody : ∀ Pad, Γ.Has "kissat_parse_dimacs_body"
@@ -76,23 +76,25 @@ public theorem kissat_solve_bytes_seeded_wp_framed (Γ : Env)
       (searchSpecWith (extraArrFrame Ok searchArrs Pad)))
     (hExtend : Γ.Has "kissat_extend" extendSpec)
     (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec) :
-    ∀ xs m Q X, solveBytesSeededSpec xs m Q X →
+    ∀ xs m Q X, Solver.solveBytesSeededDualSpec xs m Q X →
       Func.wp Γ kissat_solve_bytes_seeded_body xs m Q X := by
   intro xs m Q X hs
   rcases xs with ⟨cnf_ptr, cnf_len, work_ptr, work_len, fuel, seed, ⟨⟩⟩
-  unfold solveBytesSeededSpec FnContract.toSpec at hs
+  unfold Solver.solveBytesSeededDualSpec FnContract.toSpec at hs
   obtain ⟨⟨cnfBytes, wlen⟩, R, ⟨rfl, rfl, hfit_cnf, hfit_w⟩, hm0, hk_raw⟩ := hs
   dsimp only [Solver.solveBytesMem] at hm0
   have hk_done : ∀ r m',
       (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
       (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
       (Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → r = 20#64) →
+      (seed >>> 63#64 = 0#64 → r = 10#64 →
+        ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) →
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r, ()) m' :=
-    fun r m' hr h20 hunit hm' => hk_raw (r, ()) () m' ⟨hr, h20, hunit⟩ hm'
+    fun r m' hr h20 hunit h10 hm' => hk_raw (r, ()) () m' ⟨⟨hr, h20, hunit⟩, h10⟩ hm'
   have hret0 : (Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → False) →
       Q (0#64, ()) m := fun hno =>
     hk_done 0#64 m (.inl rfl) (fun h => absurd h (by decide))
-      (fun h => False.elim (hno h)) hm0
+      (fun h => False.elim (hno h)) (fun _ h => absurd h (by decide)) hm0
   have hwlen : wlen ≤ 2 ^ 64 := by omega
   have hw_lt : wlen < 2 ^ 64 := by omega
   have hc_lt : cnfBytes.length < 2 ^ 64 := by omega
@@ -184,16 +186,19 @@ public theorem kissat_solve_bytes_seeded_wp_framed (Γ : Env)
       dsimp only [work_base] at hr1
       rw [region_merge_eq (by omega) hwlen] at hr1
       framecalc using hr1
-    refine hk_done 0#64 m' (.inl rfl) (fun h => absurd h (by decide)) ?_ hm_reg
-    rintro ⟨mv, nc, i0, _, _, _, hneed, _, hhdr, _⟩
-    rw [hav_eq] at hfail
-    rcases hfail with hsmall | hshort
-    · have := fullFixedBytes_ge_1472 mv
-      have hext : fullM6ExtBytes = 2304 := rfl
-      omega
-    · have := hshort mv nc (cnfBytes.drop i0) hhdr
-      have hext : fullM6ExtBytes = 2304 := rfl
-      omega
+    refine hk_done 0#64 m' (.inl rfl) (fun h => absurd h (by decide))
+      (by
+        rintro ⟨mv, nc, i0, _, _, _, hfit, _, hhdr, _⟩
+        exfalso
+        rw [hav_eq] at hfail
+        rcases hfail with hsmall | hshort
+        · have := fullFixedBytes_ge_1472 mv
+          have hext : fullM6ExtBytes = 2304 := rfl
+          omega
+        · have := hshort mv nc (cnfBytes.drop i0) hhdr
+          have hext : fullM6ExtBytes = 2304 := rfl
+          omega)
+      (fun _ h => absurd h (by decide)) hm_reg
   intro h0 ext0 vs0 j rest Pad m' hp hne0 hok0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop
     hcv0 hdcur0 halen0 hwlen0 hte0 hpr0 hlvl0 hfl0 hoom0 hinc0 hprob0 hvals0 hwvec0
     hreg_raw hm'
@@ -209,7 +214,7 @@ public theorem kissat_solve_bytes_seeded_wp_framed (Γ : Env)
     rw [← hav_eq]
     exact hreg_raw m_body hbdy
   dsimp only [hp, work_base] at hne0 hok0 hm60 hm' ⊢
-  exact solve_bytes_after_init_wp Ok hOk Pad (hParseBody Pad) (hPrep Pad) (hSearch Pad)
+  exact solve_bytes_after_init_dual_wp Ok hOk Pad (hParseBody Pad) (hPrep Pad) (hSearch Pad)
     hExtend hCheck hfit_cnf hfit_w' hwlen hne0 hok0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop
     hcv0 hdcur0 halen0 hte0 hpr0 hlvl0 hoom0 hinc0 hprob0 hvals0 hwvec0 hreg
     (by framecalc using hm') hk_done
@@ -237,6 +242,53 @@ private theorem searchSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
   exact sep_cast (sep_mono_r (P := SearchMem hp h' ext' vs')
     (Q := F hp h ⋆ R) (Q' := F hp h' ⋆ R)
     (fun _ hx => sep_mono (fun _ hy => hF hp h h' hc' _ hy) hx) hm') (by ac_rfl)
+
+/-- Frame-parameterized WP soundness proof for `kissat_solve_bytes_seeded`. -/
+public theorem kissat_solve_bytes_seeded_wp_framed (Γ : Env)
+    (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
+    (hInit : Γ.Has "kissat_init_workspace" (initWorkspaceSpecWith Ok))
+    (hParseBody : ∀ Pad, Γ.Has "kissat_parse_dimacs_body"
+      (parseDimacsBodySpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hPrep : ∀ Pad, Γ.Has "kissat_preprocess"
+      (preprocessSpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hSearch : ∀ Pad, Γ.Has "kissat_search"
+      (searchSpecWith (extraArrFrame Ok searchArrs Pad)))
+    (hExtend : Γ.Has "kissat_extend" extendSpec)
+    (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec) :
+    ∀ xs m Q X, solveBytesSeededSpec xs m Q X →
+      Func.wp Γ kissat_solve_bytes_seeded_body xs m Q X :=
+  fun xs m Q X hs =>
+    kissat_solve_bytes_seeded_dual_wp_framed Γ Ok hOk hInit hParseBody hPrep hSearch hExtend
+      hCheck xs m Q X <| by
+        rcases xs with ⟨p0, p1, p2, p3, p4, p5, ⟨⟩⟩
+        unfold solveBytesSeededSpec FnContract.toSpec at hs
+        obtain ⟨w, R, hpre, hm, hk⟩ := hs
+        exact ⟨w, R, hpre, hm, fun r _ m' hp hm' => hk r () m' hp.1 hm'⟩
+
+/-- Dual SAT+UNSAT WP soundness proof for `kissat_solve_bytes_seeded` against
+`Spec.Solver.solveBytesSeededDualSpec`. -/
+public theorem kissat_solve_bytes_seeded_dual_wp (Γ : Env)
+    (hInit : Γ.Has "kissat_init_workspace" initWorkspaceSpec)
+    (hParseBody : Γ.Has "kissat_parse_dimacs_body" parseDimacsBodySpec)
+    (hPrep : Γ.Has "kissat_preprocess" preprocessSpec)
+    (hSearch : Γ.Has "kissat_search" searchSpec)
+    (hExtend : Γ.Has "kissat_extend" extendSpec)
+    (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec) :
+    ∀ xs m Q X, Solver.solveBytesSeededDualSpec xs m Q X →
+      Func.wp Γ kissat_solve_bytes_seeded_body xs m Q X := by
+  intro xs m Q X hs
+  rcases xs with ⟨p0, p1, p2, p3, p4, p5, ⟨⟩⟩
+  unfold Solver.solveBytesSeededDualSpec FnContract.toSpec at hs
+  exact kissat_solve_bytes_seeded_dual_wp_framed Γ (fun _ _ _ => True)
+    (fun _ _ _ _ _ h => h)
+    (hInit.of_le initWorkspaceSpecWith_true_of_spec)
+    (fun Pad => hParseBody.of_le (parseDimacsBodySpecWith_of_spec
+      (extraArrFrame_ok (fun _ _ _ _ _ h => h) preprocessArrs Pad)))
+    (fun Pad => hPrep.of_le (preprocessSpecWith_of_spec
+      (extraArrFrame_ok (fun _ _ _ _ _ h => h) preprocessArrs Pad)))
+    (fun Pad => hSearch.of_le (searchSpecWith_of_spec
+      (extraArrFrame_ok (fun _ _ _ _ _ h => h) searchArrs Pad)))
+    hExtend hCheck (p0, p1, p2, p3, p4, p5, ()) m Q X hs
 
 /-- WP soundness proof for `kissat_solve_bytes_seeded` against
 `Spec.Search.solveBytesSeededSpec`. -/

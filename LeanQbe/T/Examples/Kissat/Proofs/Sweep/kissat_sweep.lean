@@ -50,10 +50,9 @@ public theorem kissat_sweep_wp (Γ : Env)
     ∀ args m Q X, sweepDenseSpec args m Q X →
       Func.wp Γ kissat_sweep_body args m Q X := by
   rintro ⟨hp, budget, tick_lim, ⟨⟩⟩ m Q X ⟨h, F0, vs, R, hg, hinv, hlen, hm, hQ⟩
-  rcases hg with ⟨avail, hbase⟩
-  have hmv_lt := hbase.max_vars_lt
-  have hcv_le := hbase.cur_vars_le
-  have hscr_lt := hbase.scratch_cap_lt
+  have hmv_lt := hg.dense.max_vars_lt
+  have hcv_le := hg.dense.cur_vars_le
+  have hscr_lt := hg.scratch_cap_lt
   have hcv64 : h.cur_vars.toNat < 2 ^ 64 := by unfold dimacsBound at hmv_lt; omega
   have htmk_len : vs.tarjan_mark.length = 2 * h.max_vars.toNat := hlen .tarjan_mark (by decide)
   have htmk_ptr : h.tarjan_mark = h.tarjan_mark := rfl
@@ -68,15 +67,15 @@ public theorem kissat_sweep_wp (Γ : Env)
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) hg hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) hg hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) ⟨avail, hbase⟩ hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) hg hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             let St := BitVec 64 × List (BitVec 32)
             let Inv : St → Mem 64 → Prop := fun (i, tmk_i) mi =>
@@ -137,7 +136,7 @@ public theorem kissat_sweep_wp (Γ : Env)
                       framecalc
                     refine wp_call_of_spec _ _ (hVars (hp, budget, tick_lim, ()) mi _ X ?_)
                     dsimp only [sweepVarsSpec, vals, Arg.val]
-                    refine ⟨h, F0, vs1, R, ⟨avail, hbase⟩, ⟨F_cur, hw1⟩, hlen1, htmk1, hm1, ?_⟩
+                    refine ⟨h, F0, vs1, R, hg, ⟨F_cur, hw1⟩, hlen1, htmk1, hm1, ?_⟩
                     intro r h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs' htmk' hr' huns' hm'
                     sym =>
                       fsteps

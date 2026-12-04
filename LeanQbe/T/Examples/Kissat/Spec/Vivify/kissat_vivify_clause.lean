@@ -39,6 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
       VivLitMarksClear h.max_vars.toNat vs.lit_mark ∧
       VivMrkZero h.max_vars.toNat vs.mark ∧
       h.dense_mode = 0#64 ∧
+      h.oom = 0#64 ∧
       cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
@@ -57,6 +58,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
         h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.arena_len = h.arena_len →
+        h'.tmp_len = h.tmp_len →
+        h'.min_clr_len = h.min_clr_len →
+        h'.extend_len = h.extend_len →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         vs'.red_refs = vs.red_refs →

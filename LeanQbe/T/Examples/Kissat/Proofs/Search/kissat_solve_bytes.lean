@@ -49,4 +49,23 @@ public theorem kissat_solve_bytes_wp (Γ : Env)
     fsteps_nogrp
     ftactic => exact hk (r, ()) () m' hpost hm'
 
+/-- Dual SAT+UNSAT WP soundness proof for `kissat_solve_bytes` against
+`Spec.Solver.solveBytesDualSpec` (`seed = 0#64`). -/
+public theorem kissat_solve_bytes_dual_wp (Γ : Env)
+    (hSeeded : Γ.Has "kissat_solve_bytes_seeded" Solver.solveBytesSeededDualSpec) :
+    ∀ xs m Q X, Solver.solveBytesDualSpec xs m Q X →
+      Func.wp Γ kissat_solve_bytes_body xs m Q X := by
+  intro xs m Q X hs
+  rcases xs with ⟨p0, p1, p2, p3, p4, ⟨⟩⟩
+  unfold Solver.solveBytesDualSpec FnContract.toSpec at hs
+  obtain ⟨⟨cnfBytes, wlen⟩, R, hpre, hm, hk⟩ := hs
+  unfold Func.wp kissat_solve_bytes_body
+  c0_hcall hSeeded
+  unfold Solver.solveBytesSeededDualSpec FnContract.toSpec
+  refine ⟨(cnfBytes, wlen), R, hpre, hm, ?_⟩
+  rintro ⟨r, ⟨⟩⟩ ⟨⟩ m' ⟨hpost, hsat⟩ hm'
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk (r, ()) () m' ⟨hpost, fun h10 => hsat rfl h10⟩ hm'
+
 end LeanQbe.T.Examples.Kissat.Proofs.Search

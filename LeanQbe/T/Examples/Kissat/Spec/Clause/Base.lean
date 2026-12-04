@@ -189,6 +189,8 @@ structure NewClauseLargePost (F_cur : List (List Nat)) (h h' : FullHdr)
   unowned_eq : ∀ a, a ∉ newClauseArrs → vs' a = vs a
   flags_eq : vs'.flags = vs.flags
   tmp_eq : vs'.tmp_lits = vs.tmp_lits
+  arena_prefix : ∀ k < h.arena_len.toNat, vs'.arena[k]? = vs.arena[k]?
+  on_fail_alen : r = 0xFFFFFFFF#64 → h'.arena_len = h.arena_len
   old_refs : ∀ ref ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
     ref ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat ∧
     arenaClauseGarb vs'.arena ref = arenaClauseGarb vs.arena ref ∧
@@ -255,6 +257,7 @@ structure AddBinPost (F0 : CNF Nat) (F_cur : List (List Nat))
   ok : AddBinOk F0 F_cur h' vs'
   unowned_eq : ∀ a, a ∉ addBinArrs → vs' a = vs a
   watch_ext : WatchBinExtendOk F_cur h vs vs'
+  oom_zero : h'.oom = 0#64 → h.oom = 0#64
   on_20 : r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64
   on_2 : r = 2#64 → h'.oom ≠ 0#64
 

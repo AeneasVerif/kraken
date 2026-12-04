@@ -380,6 +380,25 @@ public theorem BbTopPostWith.toBbTopPost {hp : BitVec 64} {h h' : FullHdr} {F0 :
         DenseWatchLargeOk h vs' →
         (Eq (h.At hp) ⋆ ArrSet h bbTopArrs vs' ⋆ F hp h ⋆ R) m' → Q (ok, ()) m'
 
+/-- `F`-framed `kissat_prioritize_binaries` contract carrying `bbTopArrs` + `DenseM6CapBounds`. -/
+@[expose] public def bbTopPrioritizeBinCapSpecWith (F : BackboneExtraFrame) :
+    Spec [i64] [.bool] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
+      (R : Mem 64 → Prop),
+      DenseHdrBounds h ∧ DenseM6CapBounds h ∧ ArrLensOk h bbTopArrs vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      (∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8) ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      (Eq (h.At hp) ⋆ ArrSet h bbTopArrs vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (ok : Bool) (wstk' scr' : List (BitVec 32)) (m' : Mem 64),
+        let vs' : ArrVals := { vs with watch_stk := wstk', scratch_buf := scr' }
+        ArrLensOk h enterDenseArrs vs' → CoreWitnessInv F0 F_cur h vs' →
+        DenseWatchLargeOk h vs' →
+        (Eq (h.At hp) ⋆ ArrSet h bbTopArrs vs' ⋆ F hp h ⋆ R) m' → Q (ok, ()) m'
+
 /-- `F`-framed `kissat_assign_unit` contract carrying `bbTopArrs`. -/
 @[expose] public def bbTopAssignUnitSpecWith (F : BackboneExtraFrame) :
     Spec [i64, i32] [.bool] :=
@@ -593,6 +612,25 @@ public theorem bbTopPrioritizeBinSpecWith_le_emp :
   rw [hmerge.1] at hm
   refine ⟨h, F0, F_cur, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
     hb, arrLensOk_mono (by decide) hlen, hw, hwat, hnd, hll, hcl, hdm, by framecalc,
+    fun ok wstk' scr' m' hlen' hw' hwat' hm' => ?_⟩
+  let vs_ed : ArrVals := { vs with watch_stk := wstk', scratch_buf := scr' }
+  let vs_m : ArrVals :=
+    { vs_ed with mark := vs.mark, work_stk1 := vs.work_stk1, work_stk2 := vs.work_stk2 }
+  have hm2 := arrSet_bbTop_enterDense_merge (h' := h) (vs := vs) (vs_ed := vs_ed) rfl
+  have hvs_eq : vs_m = vs_ed := by cases vs; rfl
+  refine hQ ok wstk' scr' m' hlen' hw' hwat' ?_
+  change (Eq (h.At hp) ⋆ ArrSet h bbTopArrs vs_m ⋆ backboneEmpFrame hp h ⋆ R) m'
+  rw [hvs_eq, hm2.2]; simp only [backboneEmpFrame]; framecalc
+
+public theorem bbTopPrioritizeBinCapSpecWith_le_emp :
+    (bbTopPrioritizeBinCapSpecWith backboneEmpFrame).Le bbPrioritizeBinCapSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q _
+    ⟨h, F0, F_cur, vs, R, hb, hcap, hlen, hw, hwat, hnd, hll, _, hcl, hdm, hm, hQ⟩
+  dsimp only [bbPrioritizeBinCapSpec, bbTopPrioritizeBinCapSpecWith, backboneEmpFrame] at hm ⊢
+  have hmerge := arrSet_bbTop_enterDense_merge (h' := h) (vs := vs) (vs_ed := vs) rfl
+  rw [hmerge.1] at hm
+  refine ⟨h, F0, F_cur, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
+    hb, hcap, arrLensOk_mono (by decide) hlen, hw, hwat, hnd, hll, hcl, hdm, by framecalc,
     fun ok wstk' scr' m' hlen' hw' hwat' hm' => ?_⟩
   let vs_ed : ArrVals := { vs with watch_stk := wstk', scratch_buf := scr' }
   let vs_m : ArrVals :=

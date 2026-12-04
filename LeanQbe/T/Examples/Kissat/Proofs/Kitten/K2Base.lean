@@ -550,35 +550,8 @@ public theorem kittenAddClause_ge2_preserves {E : KittenSub} (hE : E.Valid)
 
 /-! ## 3. Full-Strength `FullMem`-Free Pre/Post Bundles for `init`, `add_clause`, `solve` -/
 
-/-- Full-strength `FullMem`-free postcondition bundle for `kitten_init(hp, nv)`. -/
-public structure KittenInitFullPost (h : FullHdr) (nv : BitVec 32)
-    (gu scr gu' scr' : List (BitVec 32)) : Prop where
-  gu_len : gu'.length = 64
-  scr_len : scr'.length = h.scratch_cap.toNat
-  prefix_eq : ∀ i < (kittenLayoutOfCap h.scratch_cap.toNat).k6Base, scr'[i]? = scr[i]?
-  gu_other : ∀ i < 64, i ≠ 33 → gu'[i]? = gu[i]?
-  hw_eq_max : nv.toNat =
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').max_v.toNat →
-    gu'[33]? = some 0#32
-  hw_lt_max : nv.toNat <
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').max_v.toNat →
-    gu'[33]? = some 0xFFFFFFFF#32 ∨ nv.toNat ≤ (gu'[33]?.getD 0#32).toNat
-  hwmClean : KittenHwmClean (kittenLayoutOfCap h.scratch_cap.toNat) (gu'[33]?.getD 0#32)
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr')
-  inv : ∀ P, KittenInv (kittenLayoutOfCap h.scratch_cap.toNat) P
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr')
-  sync : KittenTrailSynced (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr')
-  nv_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv = nv
-  nc_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nc = 0#32
-  lvl_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').lvl = 0#32
-  prop_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').prop = 0#32
-  te_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').trl_end = 0#32
-  unass_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').unass = nv
-  incons_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').incons = 0#32
-  nassump_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32
-  status_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').status = 0#32
-  open_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').openCnt = 0#32
-  neq_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').neq = 0#32
+export LeanQbe.T.Examples.Kissat.Spec.Kitten
+  (KittenInitFullPost KittenAddClauseFullPost KittenSolveFullPre KittenSolveFullPost)
 
 /-- Full-strength `FullMem`-free precondition bundle for `kitten_add_clause(hp, lits_ptr, sz)`. -/
 public structure KittenAddClauseFullPre (P : (Nat → Bool) → Prop) (cap : BitVec 64)
@@ -603,87 +576,5 @@ public structure KittenAddClauseFullPre (P : (Nat → Bool) → Prop) (cap : Bit
   entails : kittenSemEntails P ((xs.take sz.toNat).map BitVec.toNat)
   hwmClean : KittenHwmClean (kittenLayoutOfCap cap.toNat) (gu[33]?.getD 0#32)
     (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr)
-
-/-- Full-strength `FullMem`-free postcondition bundle for `kitten_add_clause(hp, lits_ptr, sz)`. -/
-public structure KittenAddClauseFullPost (P : (Nat → Bool) → Prop) (cap : BitVec 64)
-    (gu scr xs gu' scr' : List (BitVec 32)) (sz : BitVec 32) (ok : Bool) : Prop where
-  gu_len : gu'.length = 64
-  scr_len : scr'.length = cap.toNat
-  prefix_eq : ∀ i < (kittenLayoutOfCap cap.toNat).k6Base, scr'[i]? = scr[i]?
-  gu_other : ∀ i < 64, i ≠ 33 → gu'[i]? = gu[i]?
-  hwmClean : KittenHwmClean (kittenLayoutOfCap cap.toNat) (gu'[33]?.getD 0#32)
-    (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr')
-  inv : KittenInv (kittenLayoutOfCap cap.toNat) P
-    (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr')
-  sync : KittenTrailSynced (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr')
-  lvl_zero : (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr').lvl = 0#32
-  nv_eq : (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr').nv =
-    (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr).nv
-  nassump_eq : (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr').nassump =
-    (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr).nassump
-  assump_eq : kittenAssumpLits (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr') =
-    kittenAssumpLits (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr)
-  false_eq : ok = false →
-    kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr' =
-      kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr
-  ge2_pres : 2 ≤ sz.toNat →
-    (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr').trl_end =
-      (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr).trl_end ∧
-    (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr').prop =
-      (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr).prop ∧
-    (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr').unass =
-      (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr).unass ∧
-    (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr').incons =
-      (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr).incons
-  lits_bounded : ∀ M, (∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * M) →
-    KittenLitsBounded M (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr) →
-    (∀ l ∈ kittenTrailLits (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr), l < 2 * M) →
-    KittenLitsBounded M (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr') ∧
-    (∀ l ∈ kittenTrailLits (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr'), l < 2 * M)
-  hwm_mono :
-    (gu[33]? = some 0xFFFFFFFF#32 ∧ gu'[33]? = some 0xFFFFFFFF#32) ∨
-    (gu[33]? ≠ some 0xFFFFFFFF#32 ∧ gu'[33]? ≠ some 0xFFFFFFFF#32 ∧
-      (gu[33]?.getD 0#32).toNat ≤ (gu'[33]?.getD 0#32).toNat ∧
-      (gu'[33]?.getD 0#32).toNat ≤
-        (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr).max_v.toNat ∧
-      ∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat / 2 + 1 ≤ (gu'[33]?.getD 0#32).toNat)
-
-/-- Full-strength `FullMem`-free precondition bundle for `kitten_solve(hp, tick_lim)`. -/
-public structure KittenSolveFullPre (P : (Nat → Bool) → Prop) (h : FullHdr)
-    (scr : List (BitVec 32)) : Prop where
-  scr_ge : kittenMinScr ≤ h.scratch_cap.toNat
-  scr_lt : h.scratch_cap.toNat < dimacsBound
-  scr_len : scr.length = h.scratch_cap.toNat
-  inv : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat) P
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr)
-
-/-- Full-strength `FullMem`-free postcondition bundle for `kitten_solve(hp, tick_lim)`. -/
-public structure KittenSolveFullPost (P : (Nat → Bool) → Prop) (h : FullHdr)
-    (scr scr' : List (BitVec 32)) (r fuel' : BitVec 64) : Prop where
-  scr_len : scr'.length = h.scratch_cap.toNat
-  fuel_le : fuel'.toNat ≤ h.fuel.toNat
-  prefix_eq : ∀ i < (kittenLayoutOfCap h.scratch_cap.toNat).k6Base, scr'[i]? = scr[i]?
-  inv : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat) P
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr')
-  sync : KittenTrailSynced (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr')
-  nv_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv =
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).nv
-  tail_eq : kittenTailEq (kittenLayoutOfCap h.scratch_cap.toNat)
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr)
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr')
-  nassump_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump =
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).nassump
-  assump_eq : kittenAssumpLits (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr') =
-    kittenAssumpLits (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr)
-  neq_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').neq =
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).neq
-  res_dom : r = 0#64 ∨ r = 10#64 ∨ r = 20#64
-  incons_det :
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).lvl = 0#32 ∧
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).incons ≠ 0#32 →
-    r = 20#64
-  unsat_ok : r = 20#64 → ∀ β, P β →
-    ¬ (unitsCnf (kittenAssumpLits
-      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr'))).Sat β
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

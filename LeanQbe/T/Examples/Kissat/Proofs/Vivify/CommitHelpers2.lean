@@ -373,8 +373,13 @@ public theorem viv_commit_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hdm_end : h_end.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
+    (hext2 : h2.extend_len = h0.extend_len)
     (hcv_e : h_end.cur_vars = h2.cur_vars) (hal_e : h_end.arena_len = h2.arena_len)
     (hpr_e : h_end.probing = h2.probing) (hfl_e : h_end.fuel = h2.fuel)
+    (htl_e : h_end.tmp_len = h2.tmp_len) (hmcl_e : h_end.min_clr_len = h2.min_clr_len)
+    (hext_e : h_end.extend_len = h2.extend_len)
+    (hdw_e : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h_end vs_end)
     (hrefs_eq : arenaClauseRefs vs_end.arena h_end.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hun2 : ∀ a, a ∉ vivCommitArrs → vs2 a = vs0 a)
@@ -385,6 +390,7 @@ public theorem viv_commit_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     Q (r, PUnit.unit) m_end :=
   hQ r h_end vs_end m_end (hcfg02.trans hcfg2e) hb_end hlen_end hcw_end hnd_end hdm_end
     (hcv_e.trans hcv2) (hal_e.trans hal2) (hpr_e.trans hpr2) (hfl_e.trans hfl2)
+    (htl_e.trans htl2) (hmcl_e.trans hmcl2) (hext_e.trans hext2) hdw_e
     hrefs_eq (viv_unowned_trans hun2 hun_e) hr hr20 hm'
 
 /-! ## 2. Exposed AST Abbreviations for `3 ≤ olen` Shrink Tail -/
@@ -903,6 +909,18 @@ public theorem viv_commit_push_two_wp {Γ : Env}
     (hcfg03 : h0.CfgEq h3) (hdm3 : h3.dense_mode = 0#64)
     (hcv3 : h3.cur_vars = h0.cur_vars) (hal3 : h3.arena_len = h0.arena_len)
     (hpr3 : h3.probing = h0.probing) (hfl3 : h3.fuel = h0.fuel)
+    (htl3 : h3.tmp_len = h0.tmp_len) (hmcl3 : h3.min_clr_len = h0.min_clr_len)
+    (hext3 : h3.extend_len = h0.extend_len) (hoom3 : h3.oom = 0#64)
+    (hdw3 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h3 vs3)
+    (habs3 : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h3.cur_vars.toNat,
+      ∀ pr ∈ arenaWatchLargePairs vs3.watch_stk (watchOff vs3.watch_vec l)
+        (watchSize vs3.watch_vec l), pr.2 ≠ cref)
+    (hl0_lt : (vs3.work_stk2[0]?.getD 0#32).toNat < 2 * h3.cur_vars.toNat)
+    (hl1_lt : (vs3.work_stk2[1]?.getD 0#32).toNat < 2 * h3.cur_vars.toNat)
+    (hl0_slot : (vs3.arena[cref.toNat + 3]?.getD 0#32).toNat = (vs3.work_stk2[0]?.getD 0#32).toNat)
+    (hl1_slot : (vs3.arena[cref.toNat + 4]?.getD 0#32).toNat = (vs3.work_stk2[1]?.getD 0#32).toNat)
+    (hne_lits : vs3.work_stk2[0]?.getD 0#32 ≠ vs3.work_stk2[1]?.getD 0#32)
+    (hgarb3 : arenaClauseGarb vs3.arena cref.toNat = false)
     (hws2_ptr : h3.work_stk2 = ws2_ptr)
     (hrefs3 : arenaClauseRefs vs3.arena h3.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
@@ -939,18 +957,32 @@ public theorem viv_commit_push_two_wp {Γ : Env}
         have := hcw3.watches; unfold ModeWatchesInv at this; simpa [hdm3] using this
       let l0 := vs3.work_stk2[0]'h0_lt
       let l1 := vs3.work_stk2[1]'h1_lt
+      have hl0_lt' : l0.toNat < 2 * h3.cur_vars.toNat := by
+        simpa only [l0, List.getElem?_eq_getElem h0_lt, Option.getD_some] using hl0_lt
+      have hl1_lt' : l1.toNat < 2 * h3.cur_vars.toNat := by
+        simpa only [l1, List.getElem?_eq_getElem h1_lt, Option.getD_some] using hl1_lt
+      have hl0_slot' : (vs3.arena[cref.toNat + 3]?.getD 0#32).toNat = l0.toNat := by
+        simpa only [l0, List.getElem?_eq_getElem h0_lt, Option.getD_some] using hl0_slot
+      have hl1_slot' : (vs3.arena[cref.toNat + 4]?.getD 0#32).toNat = l1.toNat := by
+        simpa only [l1, List.getElem?_eq_getElem h1_lt, Option.getD_some] using hl1_slot
+      have hne_lits' : l0 ≠ l1 := by
+        simpa only [l0, l1, List.getElem?_eq_getElem h0_lt, List.getElem?_eq_getElem h1_lt,
+          Option.getD_some] using hne_lits
       refine wp_join_group (ts := []) (fun _ m_o =>
         ∃ h_o vs_o,
           h3.CfgEq h_o ∧ DenseHdrBounds h_o ∧ ArrLensOk h_o vivCommitArrs vs_o ∧
           CoreWitnessInv F0 F_cur h_o vs_o ∧ ArenaVarsNodup h_o.arena_len.toNat vs_o.arena ∧
           h_o.dense_mode = 0#64 ∧ h_o.cur_vars = h3.cur_vars ∧
           h_o.arena_len = h3.arena_len ∧ h_o.probing = h3.probing ∧ h_o.fuel = h3.fuel ∧
+          h_o.tmp_len = h3.tmp_len ∧ h_o.min_clr_len = h3.min_clr_len ∧
+          h_o.extend_len = h3.extend_len ∧
+          (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk (h_o.set_oom 1#64) vs_o) ∧
           arenaClauseRefs vs_o.arena h_o.arena_len.toNat =
             arenaClauseRefs vs0.arena h0.arena_len.toNat ∧
           (∀ a, a ∉ vivCommitArrs → vs_o a = vs3 a) ∧
           (Eq (h_o.At hp) ⋆ ArrSet h_o vivCommitArrs vs_o ⋆ R) m_o) ?_ ?_
       · intro _ _ m_o ⟨h_o, vs_o, hcfg_o, hb_o, hlen_o, hcw_o, hnd_o, hdm_o,
-          hcv_o, hal_o, hpr_o, hfl_o, hrefs_o, hun_o, hm_o⟩
+          hcv_o, hal_o, hpr_o, hfl_o, htl_o, hmcl_o, hext_o, hdw_o, hrefs_o, hun_o, hm_o⟩
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
@@ -975,11 +1007,15 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                 CoreWitnessInv F0 F_cur h_fin vs_fin ∧
                 h_fin.dense_mode = 0#64 ∧ h_fin.cur_vars = h_oom.cur_vars ∧
                 h_fin.arena_len = h_oom.arena_len ∧ h_fin.probing = h_oom.probing ∧
-                h_fin.fuel = h_oom.fuel ∧ vs_fin.arena = vs_o.arena ∧
+                h_fin.fuel = h_oom.fuel ∧ h_fin.tmp_len = h_oom.tmp_len ∧
+                h_fin.min_clr_len = h_oom.min_clr_len ∧ h_fin.extend_len = h_oom.extend_len ∧
+                (DenseWatchLargeOk h_oom vs_o → DenseWatchLargeOk h_fin vs_fin) ∧
+                vs_fin.arena = vs_o.arena ∧
                 (∀ a, a ∉ vivCommitArrs → vs_fin a = vs_o a) ∧
                 (Eq (h_fin.At hp) ⋆ ArrSet h_fin vivCommitArrs vs_fin ⋆ R) m_fin) ?_ ?_
             · intro _ m_fin ⟨h_fin, vs_fin, hcfg_fin, hb_fin, hlen_fin, hcw_fin,
-                hdm_fin, hcv_fin, hal_fin, hpr_fin, hfl_fin, har_fin, hun_fin, hm_fin⟩
+                hdm_fin, hcv_fin, hal_fin, hpr_fin, hfl_fin, htl_fin, hmcl_fin, hext_fin,
+                hdw_fin, har_fin, hun_fin, hm_fin⟩
               rw [Blocks.get_here]
               sym =>
                 fsteps_nogrp
@@ -991,16 +1027,21 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                     rw [har_fin, hal_fin]; exact hrefs_o
                   exact viv_commit_shrink_post hb_fin hlen_fin hcw_fin hnd_fin hcfg03
                     ((hcfg_fin.trans hcfg_oom).trans hcfg_o) hdm_fin hcv3 hal3 hpr3 hfl3
+                    htl3 hmcl3 hext3
                     (hcv_fin.trans hcv_o) (hal_fin.trans hal_o) (hpr_fin.trans hpr_o)
-                    (hfl_fin.trans hfl_o) hrefs_fin hun3 (viv_unowned_trans hun_o hun_fin)
+                    (hfl_fin.trans hfl_o) (htl_fin.trans htl_o) (hmcl_fin.trans hmcl_o)
+                    (hext_fin.trans hext_o) (fun hdw0 => hdw_fin (hdw_o hdw0))
+                    hrefs_fin hun3 (viv_unowned_trans hun_o hun_fin)
                     (Or.inr (Or.inl rfl)) (fun h20 => False.elim (by cases h20)) hQ hm_fin
             · intro Js_bt hJs_bt
               refine viv_commit_backtrack_zero_wp hBt (Or.inl rfl) hb_oom hlen_oom hcw_oom
                 hm_oom' ?_
               intro h_fin vs_fin m_fin hcfg_fin hb_fin hlen_fin hcw_fin _ hdm_fin hcv_fin
-                hal_fin hpr_fin hfl_fin _ har_fin _ hun_fin hm_fin
+                hal_fin hpr_fin hfl_fin htl_fin hmcl_fin hext_fin _ hdw_fin _
+                har_fin _ hun_fin hm_fin
               exact hJs_bt m_fin ⟨h_fin, vs_fin, hcfg_fin, hb_fin, hlen_fin, hcw_fin,
-                hdm_fin.trans hdm_o, hcv_fin, hal_fin, hpr_fin, hfl_fin, har_fin, hun_fin, hm_fin⟩
+                hdm_fin.trans hdm_o, hcv_fin, hal_fin, hpr_fin, hfl_fin,
+                htl_fin, hmcl_fin, hext_fin, hdw_fin, har_fin, hun_fin, hm_fin⟩
       · intro Js hJs
         sym =>
           fsteps_nogrp
@@ -1008,10 +1049,11 @@ public theorem viv_commit_push_two_wp {Γ : Env}
             refine viv_push_watch_one_wp hPush vivCommitArrs_nodup (by decide)
               hb3 hlen3 (viv_commit_pw_mask_ne_ff l1) (viv_commit_pw_mask_bit31 l1)
               hcref_ne hcref_lt href3 hw3 hm3_m ?_
-            intro ok1 wlen1 wus1 wv1 ws1 wso1 m1 hcfg34 hb4 hlen4 hw4 hm4
+            intro ok1 wlen1 wus1 wv1 ws1 wso1 m1 hcfg34 hb4 hlen4 hw4 hpw1 hm4
             let h4 := (h3.set_wlen wlen1).set_wusable wus1
             let vs4 := { vs3 with watch_vec := wv1, watch_stk := ws1, wsort := wso1 }
             have hdm4 : h4.dense_mode = 0#64 := hdm3
+            have hoom4 : h4.oom = 0#64 := hoom3
             have hmw4 : ModeWatchesInv F_cur h4.cur_vars.toNat h4.arena_len.toNat h4.wlen.toNat
                 h4.dense_mode vs4.arena wv1 ws1 := by
               unfold ModeWatchesInv; rw [ite_eq_left_of_eq_true _ _ (eq_true hdm4)]; exact hw4
@@ -1020,22 +1062,41 @@ public theorem viv_commit_push_two_wp {Γ : Env}
               rfl rfl rfl rfl rfl rfl rfl hmw4
             have hun4 : ∀ a, a ∉ vivCommitArrs → vs4 a = vs3 a := fun a ha => by
               cases a <;> first | rfl | exact absurd (by decide) ha
+            have hw0_1_lt : (l1 &&& 0x7FFFFFFF#32).toNat < 2 * h3.cur_vars.toNat :=
+              Nat.lt_of_le_of_lt (by rw [BitVec.toNat_and]; exact Nat.and_le_left) hl1_lt'
+            have hw0_1_f : ((l1 &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 := by
+              rw [BitVec.and_assoc,
+                show (0x7FFFFFFF#32 &&& 0x80000000#32 : BitVec 32) = 0#32 from rfl, BitVec.and_zero]
             cases ok1
-            · sym =>
+            · have hpw1_f : Dense.PushWatchPost h3 vs3.watch_vec vs3.watch_stk l0
+                  (l1 &&& 0x7FFFFFFF#32) cref 2#32 false h4.wlen vs4.watch_vec vs4.watch_stk
+                  vs4.wsort :=
+                hpw1
+              have hdw_o1 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk (h4.set_oom 1#64) vs4 := by
+                intro hdw0
+                exact viv_denseWatchLargeOk_push_one_oom
+                  (habs3 hdw0 l0.toNat hl0_lt') (hdw3 hdw0) hdm3 href3 rfl hl0_lt' hw0_1_lt
+                  hw0_1_f hw3 hpw1_f rfl rfl hdm4
+              sym =>
                 fsteps_nogrp
                 ftactic =>
                   exact ⟨h4, vs4, hcfg34, hb4, hlen4, hcw4, hnd3, hdm4,
-                    rfl, rfl, rfl, rfl, hrefs3, hun4, hm4⟩
-            · sym =>
+                    rfl, rfl, rfl, rfl, rfl, rfl, rfl, hdw_o1, hrefs3, hun4, hm4⟩
+            · have hpw1_t : Dense.PushWatchPost h3 vs3.watch_vec vs3.watch_stk l0
+                  (l1 &&& 0x7FFFFFFF#32) cref 2#32 true h4.wlen vs4.watch_vec vs4.watch_stk
+                  vs4.wsort :=
+                hpw1
+              sym =>
                 fsteps_nogrp
                 ftactic =>
                   refine viv_push_watch_one_wp hPush vivCommitArrs_nodup (by decide)
                     hb4 hlen4 (viv_commit_pw_mask_ne_ff l0) (viv_commit_pw_mask_bit31 l0)
                     hcref_ne hcref_lt href3 hw4 hm4 ?_
-                  intro ok2 wlen2 wus2 wv2 ws2 wso2 m2 hcfg45 hb5 hlen5 hw5 hm5
+                  intro ok2 wlen2 wus2 wv2 ws2 wso2 m2 hcfg45 hb5 hlen5 hw5 hpw2 hm5
                   let h5 := (h4.set_wlen wlen2).set_wusable wus2
                   let vs5 := { vs4 with watch_vec := wv2, watch_stk := ws2, wsort := wso2 }
                   have hdm5 : h5.dense_mode = 0#64 := hdm3
+                  have hoom5 : h5.oom = 0#64 := hoom4
                   have hmw5 : ModeWatchesInv F_cur h5.cur_vars.toNat h5.arena_len.toNat
                       h5.wlen.toNat h5.dense_mode vs5.arena wv2 ws2 := by
                     unfold ModeWatchesInv; rw [ite_eq_left_of_eq_true _ _ (eq_true hdm5)]; exact hw5
@@ -1046,17 +1107,60 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                     have h54 : vs5 a = vs4 a := by
                       cases a <;> first | rfl | exact absurd (by decide) ha
                     exact h54.trans (hun4 a ha)
+                  have hw0_2_lt : (l0 &&& 0x7FFFFFFF#32).toNat < 2 * h4.cur_vars.toNat :=
+                    Nat.lt_of_le_of_lt (by rw [BitVec.toNat_and]; exact Nat.and_le_left) hl0_lt'
+                  have hw0_2_f : ((l0 &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 := by
+                    rw [BitVec.and_assoc,
+                      show (0x7FFFFFFF#32 &&& 0x80000000#32 : BitVec 32) = 0#32 from rfl,
+                      BitVec.and_zero]
                   cases ok2
-                  · sym =>
+                  · have hpw2_f : Dense.PushWatchPost h4 vs4.watch_vec vs4.watch_stk l1
+                        (l0 &&& 0x7FFFFFFF#32) cref 2#32 false h5.wlen vs5.watch_vec vs5.watch_stk
+                        vs5.wsort :=
+                      hpw2
+                    have hdw_o2 : DenseWatchLargeOk h0 vs0 →
+                        DenseWatchLargeOk (h5.set_oom 1#64) vs5 := by
+                      intro hdw0
+                      have hdw4' : DenseWatchLargeOk h4 vs4 := viv_denseWatchLargeOk_push_one_ok
+                        (habs3 hdw0 l0.toNat hl0_lt') (hdw3 hdw0) hdm3 hdm4 rfl rfl hoom3 hoom4
+                        rfl rfl href3 hl0_lt' hw0_1_lt hw0_1_f (Or.inl hl0_slot') hw3 hpw1_t
+                      have habs4 : ∀ pr ∈ arenaWatchLargePairs vs4.watch_stk
+                          (watchOff vs4.watch_vec l1.toNat) (watchSize vs4.watch_vec l1.toNat),
+                          pr.2 ≠ cref := by
+                        intro pr hmem
+                        obtain ⟨_, _, _, _, _, hoth, _, _⟩ := hpw1_t
+                        have hne : l1.toNat ≠ l0.toNat :=
+                          fun h => hne_lits' (BitVec.eq_of_toNat_eq h).symm
+                        obtain ⟨hsz, hpre⟩ := hoth l1.toNat hl1_lt' hne
+                        have hmem0 : pr ∈ arenaWatchLargePairs vs3.watch_stk
+                            (watchOff vs3.watch_vec l1.toNat)
+                            (watchSize vs3.watch_vec l1.toNat) := by
+                          rwa [hsz, arenaWatchLargePairs_congr_slice hpre] at hmem
+                        exact habs3 hdw0 l1.toNat hl1_lt' pr hmem0
+                      exact viv_denseWatchLargeOk_push_one_oom habs4 hdw4' hdm4 href3 rfl
+                        hl1_lt' hw0_2_lt hw0_2_f hw4 hpw2_f rfl rfl hdm5
+                    sym =>
                       fsteps_nogrp
                       ftactic =>
                         exact ⟨h5, vs5, hcfg34.trans hcfg45, hb5, hlen5, hcw5,
-                          hnd3, hdm5, rfl, rfl, rfl, rfl, hrefs3, hun5, hm5⟩
-                  · sym =>
+                          hnd3, hdm5, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hdw_o2, hrefs3, hun5, hm5⟩
+                  · have hpw2_t : Dense.PushWatchPost h4 vs4.watch_vec vs4.watch_stk l1
+                        (l0 &&& 0x7FFFFFFF#32) cref 2#32 true h5.wlen vs5.watch_vec vs5.watch_stk
+                        vs5.wsort :=
+                      hpw2
+                    have hdw_ok2 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h5 vs5 :=
+                      fun hdw0 =>
+                        viv_denseWatchLargeOk_push_two_ok (h0 := h3) (h1 := h4) (h2 := h5)
+                          (vs0 := vs3) (vs1 := vs4) (vs2 := vs5)
+                          (habs3 hdw0) (hdw3 hdw0) hdm3 hoom3 href3 hgarb3
+                          (fun _ _ _ => rfl) rfl rfl hl0_lt' hl1_lt' hl0_slot' hl1_slot' hne_lits'
+                          hw3 hpw1_t rfl rfl hdm4 hoom4 hw4 hpw2_t rfl rfl hdm5 hoom5
+                    sym =>
                       fsteps_nogrp
                       ftactic =>
                         exact viv_commit_shrink_post hb5 hlen5 hcw5 hnd3 hcfg03
-                          (hcfg34.trans hcfg45) hdm5 hcv3 hal3 hpr3 hfl3 rfl rfl rfl rfl
+                          (hcfg34.trans hcfg45) hdm5 hcv3 hal3 hpr3 hfl3 htl3 hmcl3 hext3
+                          rfl rfl rfl rfl rfl rfl rfl hdw_ok2
                           hrefs3 hun3 hun5 (Or.inl rfl) (fun h20 => False.elim (by cases h20))
                           hQ hm5
 
@@ -1075,6 +1179,12 @@ public theorem viv_commit_nhdr_flags_wp {Γ : Env}
     (hcfg02 : h0.CfgEq h2) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
+    (hext2 : h2.extend_len = h0.extend_len) (hoom2 : h2.oom = 0#64)
+    (hdw2 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs2)
+    (habs2 : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h2.cur_vars.toNat,
+      ∀ pr ∈ arenaWatchLargePairs vs2.watch_stk (watchOff vs2.watch_vec l)
+        (watchSize vs2.watch_vec l), pr.2 ≠ cref)
     (har_ptr : h2.arena = ar_ptr) (hws2_ptr : h2.work_stk2 = ws2_ptr)
     (hrefs2 : arenaClauseRefs vs2.arena h2.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
@@ -1231,6 +1341,74 @@ public theorem viv_commit_nhdr_flags_wp {Γ : Env}
               arenaClauseRefs vs0.arena h0.arena_len.toNat :=
             hcw_s.2.2.2.1.trans hrefs2
           have href3 := hcw_s.2.2.2.2.1
+          have hgarb3 := hcw_s.2.2.2.2.2
+          have hdw3 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs3 := by
+            intro hdw0
+            refine viv_denseWatchLargeOk_of_abs_upd (hdw2 hdw0) rfl rfl
+              hcw_s.2.2.2.1 (habs2 hdw0) fun r hr hne => ?_
+            have hwf_r := hcw2.arena.refs_wf r hr
+            have hwf_c := hcw2.arena.refs_wf cref.toNat href2
+            have hdisj := Forward.arenaRefs_disjoint hr href2 hne
+            have hno_r := hwf_r.2.2.1
+            have hno_c := hwf_c.2.2.1
+            have hsz_r : 2 ≤ arenaClauseSize vs2.arena r := by have := hwf_r.2.1; omega
+            have hsz_c : 2 ≤ arenaClauseSize vs2.arena cref.toNat := by have := hwf_c.2.1; omega
+            have har_r : ∀ k, r ≤ k → k < r + 5 → ar_fin[k]? = vs2.arena[k]? := fun k hk1 hk2 => by
+              have hout_r :
+                  k < cref.toNat ∨ cref.toNat + 3 + arenaClauseSize vs2.arena cref.toNat ≤ k := by
+                rcases hdisj with h | h; exact Or.inl (by omega); exact Or.inr (by omega)
+              rw [harf_eq, List.getElem?_set_ne (by rcases hout_r with h | h <;> omega)]
+              split
+              · rw [List.getElem?_set_ne (by rcases hout_r with h | h <;> omega),
+                  List.getElem?_set_ne (by rcases hout_r with h | h <;> omega),
+                  List.getElem?_set_ne (by rcases hout_r with h | h <;> omega)]
+                exact houtL k
+                  (by rcases hout_r with h | h; exact Or.inl (by omega); exact Or.inr (by omega))
+              · rw [List.getElem?_set_ne (by rcases hout_r with h | h <;> omega),
+                  List.getElem?_set_ne (by rcases hout_r with h | h <;> omega)]
+                exact houtL k
+                  (by rcases hout_r with h | h; exact Or.inl (by omega); exact Or.inr (by omega))
+            exact ⟨by unfold arenaClauseGarb arenaHdr; dsimp only [vs3]
+                      exact congrArg (fun x => (x.getD 0#32 &&& 0x00080000#32) != 0#32)
+                        (har_r r (Nat.le_refl _) (by omega)),
+              by dsimp only [vs3]; rw [har_r (r + 3) (by omega) (by omega)],
+              by dsimp only [vs3]; rw [har_r (r + 4) (by omega) (by omega)]⟩
+          have harf_slot0 : (ar_fin[cref.toNat + 3]?.getD 0#32).toNat =
+              (vs2.work_stk2[0]?.getD 0#32).toNat := by
+            have h0 : ar_fin[cref.toNat + 3]? = vs2.work_stk2[0]? := by
+              rw [show ar_fin = ar_pre.set cref.toNat nh1 from rfl, List.getElem?_set_ne (by omega)]
+              have hp0 : ar_pre[cref.toNat + 3]? = arL2[cref.toNat + 3]? := by
+                by_cases h0 : arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32
+                · simp only [ar_pre, h0, ↓reduceIte]
+                  rw [List.getElem?_set_ne (by rw [hszo]; omega)]
+                · simp only [ar_pre, h0, ↓reduceIte]
+              rw [hp0, harL2_eq, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+              exact hprefL 0 (by omega)
+            rw [h0]
+          have harf_slot1 : (ar_fin[cref.toNat + 4]?.getD 0#32).toNat =
+              (vs2.work_stk2[1]?.getD 0#32).toNat := by
+            have h1 : ar_fin[cref.toNat + 4]? = vs2.work_stk2[1]? := by
+              rw [show ar_fin = ar_pre.set cref.toNat nh1 from rfl, List.getElem?_set_ne (by omega)]
+              have hp1 : ar_pre[cref.toNat + 4]? = arL2[cref.toNat + 4]? := by
+                by_cases h0 : arenaHdr vs2.arena cref.toNat &&& 8388608#32 = 0#32
+                · simp only [ar_pre, h0, ↓reduceIte]
+                  rw [List.getElem?_set_ne (by rw [hszo]; omega)]
+                · simp only [ar_pre, h0, ↓reduceIte]
+              rw [hp1, harL2_eq, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+              exact hprefL 1 (by omega)
+            rw [h1]
+          have hne_lits2 : vs2.work_stk2[0]?.getD 0#32 ≠ vs2.work_stk2[1]?.getD 0#32 := by
+            have hws2_len : vs2.work_stk2.length = 2 * h2.max_vars.toNat :=
+              hlen2 .work_stk2 (by decide)
+            have hws_le : olen.toNat ≤ vs2.work_stk2.length := by omega
+            have h01 := (List.pairwise_iff_getElem.mp hlits_nd) 0 1
+              (by simp [hws_le]; omega) (by simp [hws_le]; omega) (by omega)
+            simp only [List.getElem_map, List.getElem_take] at h01
+            intro heq
+            apply h01
+            rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
+              Option.getD_some, Option.getD_some] at heq
+            rw [heq]
           have hun3 : ∀ a, a ∉ vivCommitArrs → vs3 a = vs0 a := fun a ha => by
             have h32 : vs3 a = vs2 a := by
               cases a <;> first | rfl | exact absurd (by decide) ha
@@ -1250,6 +1428,12 @@ public theorem viv_commit_nhdr_flags_wp {Γ : Env}
               viv_commit_cw_with_watches hcw3 rfl rfl rfl rfl
                 (fun hinc => hcw3.inconsistent_sound hinc)
                 rfl rfl rfl rfl rfl rfl rfl hcw3.watches
+            have hdw4 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs4 := fun hdw0 =>
+              viv_denseWatchLargeOk_of_arenaKeep (hdw3 hdw0) rfl rfl rfl (fun ho => ho)
+                rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩)
+            have habs4 : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h2.cur_vars.toNat,
+                ∀ pr ∈ arenaWatchLargePairs vs4.watch_stk (watchOff vs4.watch_vec l)
+                  (watchSize vs4.watch_vec l), pr.2 ≠ cref := habs2
             have hun4 : ∀ a, a ∉ vivCommitArrs → vs4 a = vs0 a := fun a ha => by
               have h43 : vs4 a = vs3 a := by
                 cases a <;> first | rfl | exact absurd (by decide) ha
@@ -1260,7 +1444,10 @@ public theorem viv_commit_nhdr_flags_wp {Γ : Env}
               have := hcb.1; have := hal_2bd; unfold dimacsBound at *; omega
             have hmv_pos : 0 < h2.max_vars.toNat := by omega
             exact viv_commit_push_two_wp hBt hPush hb2 hlen4 hcw4 hnd3 hcfg02 hdm2
-              hcv2 hal2 hpr2 hfl2 rfl hrefs3 hun4 hcref_ne hcref_lt' href3 hmv_pos hQ hm_fl
+              hcv2 hal2 hpr2 hfl2 htl2 hmcl2 hext2 hoom2 hdw4 habs4
+              (hlits_lt 0 (by omega)) (hlits_lt 1 (by omega))
+              harf_slot0 harf_slot1 hne_lits2 hgarb3
+              rfl hrefs3 hun4 hcref_ne hcref_lt' href3 hmv_pos hQ hm_fl
           · intro Js_fl hJs_fl
             sym =>
               fsteps_nogrp
@@ -1351,6 +1538,12 @@ public theorem viv_commit_shrink_wp {Γ : Env}
     (hcfg02 : h0.CfgEq h2) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
+    (hext2 : h2.extend_len = h0.extend_len) (hoom2 : h2.oom = 0#64)
+    (hdw2 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs2)
+    (habs2 : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h2.cur_vars.toNat,
+      ∀ pr ∈ arenaWatchLargePairs vs2.watch_stk (watchOff vs2.watch_vec l)
+        (watchSize vs2.watch_vec l), pr.2 ≠ cref)
     (har_ptr : h2.arena = ar_ptr) (hws2_ptr : h2.work_stk2 = ws2_ptr)
     (hrefs2 : arenaClauseRefs vs2.arena h2.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
@@ -1407,7 +1600,8 @@ public theorem viv_commit_shrink_wp {Γ : Env}
       rename_i _ pk1 pk1_h _ _ mL2 pk2 pk2_h _ hmL2
       rw [pk2_h, pk1_h] at hmL2
       exact viv_commit_nhdr_flags_wp hBt hPush hb2 hlen2 hcw2 hnd2 hna2 hcfg02 hdm2
-        hcv2 hal2 hpr2 hfl2 rfl hws2_ptr hrefs2 hun2 hcref_lt hcref_bd href2 hgarb2
+        hcv2 hal2 hpr2 hfl2 htl2 hmcl2 hext2 hoom2 hdw2 habs2
+        rfl hws2_ptr hrefs2 hun2 hcref_lt hcref_bd href2 hgarb2
         hhdr0 hszo holen3 holen_lt holen_mv harL_len houtL hprefL rfl
         hlits_lt hlits_nd hlits_ent hQ (by simpa only [sep_assoc] using hmL2)
 

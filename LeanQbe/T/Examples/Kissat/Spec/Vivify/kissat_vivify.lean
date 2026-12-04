@@ -55,6 +55,13 @@ multi-tier vivification driver preserving `h->probing` and `M6HdrExt` invariants
         h'.cur_level = 0#64 →
         h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
+        h'.tmp_len = h.tmp_len →
+        h'.min_clr_len = h.min_clr_len →
+        h'.extend_len = h.extend_len →
+        h'.arena_len = h.arena_len →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat =
+          arenaClauseRefs vs.arena h.arena_len.toNat →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         (∀ a, a ∉ vivFullArrs → vs' a = vs a) →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →

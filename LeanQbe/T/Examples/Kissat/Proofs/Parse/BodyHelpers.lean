@@ -668,6 +668,7 @@ public structure ParseBodyLoopState (strict : Bool) (hp cnf_ptr : BitVec 64)
   lens : ArrLensOk h parseArrs vs
   fuel : h.fuel = h_init.fuel
   probing : h.probing = 0#64
+  min_clr_len : strict = true → h.min_clr_len = h_init.min_clr_len
   cur_level : h.cur_level = 0#64
   dense_mode : unsat = false → oom = false → h.dense_mode = 0#64
   i_le : i.toNat ≤ h_init.d.nc.toNat
@@ -758,6 +759,7 @@ public theorem pb_tumble_init_true {strict : Bool} {hp cend cnf_ptr : BitVec 64}
       lens := arrLensOk_set_frame_dec (arrLensOk_set_glue_used hpre.lens hgu) hfd
       fuel := rfl
       probing := hpre.probing_zero
+      min_clr_len := fun _ => rfl
       cur_level := hpre.cur_level_zero
       dense_mode := fun _ _ => hsp0.dense_zero
       i_le := Nat.zero_le _
@@ -809,6 +811,7 @@ public theorem pb_tumble_init_false {strict : Bool} {hp cend cnf_ptr : BitVec 64
       lens := arrLensOk_set_glue_used hpre.lens hgu
       fuel := rfl
       probing := hpre.probing_zero
+      min_clr_len := fun _ => rfl
       cur_level := hpre.cur_level_zero
       dense_mode := fun _ _ => hsp0.dense_zero
       i_le := Nat.zero_le _
@@ -837,6 +840,7 @@ public theorem pb_mk_post_zero {strict : Bool} {hp : BitVec 64} {cnfBytes : List
     {origI0 : Nat} {h_init h' : FullHdr} {ext' : List (BitVec 64)} {vs_init vs' : ArrVals}
     (hm6 : M6Geom hp ext') (hcfg : h_init.CfgEq h') (hb : ParseHdrSoftBounds strict h')
     (hl : ArrLensOk h' parseArrs vs') (hfl : h'.fuel = h_init.fuel) (hpr : h'.probing = 0#64)
+    (hmcl : strict = true → h'.min_clr_len = h_init.min_clr_len)
     (hno_ut : UnitUnsatTrace h_init.d.mv.toNat (parseOrigVals h_init vs_init)
       (List.drop origI0 cnfBytes) h_init.d.nc.toNat → False) :
     ParseBodyRes strict hp cnfBytes origI0 h_init vs_init 0#64 h' ext' vs' :=
@@ -846,6 +850,7 @@ public theorem pb_mk_post_zero {strict : Bool} {hp : BitVec 64} {cnfBytes : List
     lens := hl
     fuel := hfl
     probing := hpr
+    min_clr_len := hmcl
     ret_cases := Or.inl rfl
     oom_ok := fun hne => absurd rfl hne
     r20_unsat := fun h20 => absurd h20 (by decide)

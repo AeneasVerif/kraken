@@ -35,6 +35,7 @@ lowering). Returns `0`, `1`, `2` (OOM), or `20` (UNSAT). -/
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.dense_mode = 0#64 ∧
       h.cur_level = 0#64 ∧
+      h.oom = 0#64 ∧
       cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
       arenaClauseGarb vs.arena cref.toNat = false ∧
       (Eq (h.At hp) ⋆ ArrSet h vivSimplifyArrs vs ⋆ R) m ∧
@@ -50,6 +51,11 @@ lowering). Returns `0`, `1`, `2` (OOM), or `20` (UNSAT). -/
         h'.arena_len = h.arena_len →
         h'.probing = h.probing →
         h'.fuel = h.fuel →
+        h'.tmp_len = h.tmp_len →
+        h'.min_clr_len = h.min_clr_len →
+        h'.extend_len = h.extend_len →
+        (r = 0#64 → h'.oom = 0#64) →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (∀ a, a ∉ vivSimplifyArrs → vs' a = vs a) →

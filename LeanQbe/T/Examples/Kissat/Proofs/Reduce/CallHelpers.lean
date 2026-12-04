@@ -264,7 +264,8 @@ public theorem propSearchLengths_of_purge {h : FullHdr} {vs : ArrVals}
 public theorem sparseCollectLengths_of_purge {h : FullHdr} {vs : ArrVals}
     (hl : ReducePurgeLengthsOk h vs) : SparseCollectLengthsOk h vs :=
   { max_vars_lt := hl.max_vars_lt, arena_cap_lt := hl.arena_cap_lt, wcap_lt := hl.wcap_lt
-    scratch_cap_lt := hl.scratch_cap_lt, cur_vars_le := hl.cur_vars_le
+    delayed_cap_lt := hl.delayed_cap_lt, scratch_cap_lt := hl.scratch_cap_lt
+    cur_vars_le := hl.cur_vars_le
     arena_len_le := hl.arena_len_le, wlen_le := hl.wlen_le
     trail_end_le := hl.trail_end_le, propagated_le := hl.propagated_le
     values_len := hl.values_len, flags_len := hl.flags_len, level_len := hl.level_len

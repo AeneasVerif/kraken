@@ -21,6 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 
 /-- Precondition bundle for `kitten_flip_literal(h, lit)`. -/
@@ -63,5 +64,16 @@ structure KittenFlipLiteralPost (P : (Nat → Bool) → Prop) (h : FullHdr)
         KittenFlipLiteralPost P h scr scr' →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (ok, ()) m'
+
+/-- `KittenHdrOk`-free precondition bundle for `kitten_flip_literal(h, lit)`. -/
+structure KittenFlipLiteralFullPre (P : (Nat → Bool) → Prop) (h : FullHdr)
+    (scr : List (BitVec 32)) (lit : BitVec 32) : Prop where
+  scr_ge : kittenMinScr ≤ h.scratch_cap.toNat
+  scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
+  scr_len : scr.length = h.scratch_cap.toNat
+  inv : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat) P
+    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr)
+  lit_lt : lit.toNat <
+    2 * (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).nv.toNat
 
 end LeanQbe.T.Examples.Kissat.Spec.Kitten

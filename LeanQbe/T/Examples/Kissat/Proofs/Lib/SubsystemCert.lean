@@ -17,20 +17,26 @@ dependencies:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open LeanQbe.T
 
 /-- Project an `XFree` capability from `Γ.Sat tbl` using an explicit table index `i`. -/
-theorem SpecTable.has_at {Γ : Env} {tbl : List SpecEntry} (hSat : Γ.Sat tbl)
+public theorem SpecTable.has_at {Γ : Env} {tbl : List SpecEntry} (hSat : Γ.Sat tbl)
     (i : Nat) {e : SpecEntry} (hi : tbl[i]? = some e) (hX : e.spec.XFree) :
     Γ.Has e.name e.spec :=
   Env.Sat.has hSat (List.mem_of_getElem? hi) hX
 
+/-- Lift a weakened callee row `e_dep` from a stronger canonical row `e_canon ∈ tbl`. -/
+public theorem Env.Sat.has_of_le {Γ : Env} {tbl : List SpecEntry} (hTotal : Γ.Sat tbl)
+    {name : Sym} {as rs : List Ty} {S_dep S_canon : Spec as rs} {b : Bool}
+    (hmem : (⟨name, as, rs, S_canon, b⟩ : SpecEntry) ∈ tbl)
+    (hle : S_dep.Le S_canon) :
+    Γ.Has name (⟨name, as, rs, S_dep, b⟩ : SpecEntry).eff :=
+  fun xs m Q X h => hTotal _ hmem xs m Q X (hle xs m Q _ h)
+
 /-- Self-contained certificate bundle for one subsystem (`Cert.lean` / `Proofs/<File>.lean`). -/
-structure SubsystemCert where
+public structure SubsystemCert where
   fns          : List Fn
   specs        : List SpecEntry
   deps         : List SpecEntry
@@ -41,20 +47,20 @@ structure SubsystemCert where
 namespace SubsystemCert
 
 /-- Concatenated `Fn` list across a list of subsystem certificates. -/
-@[expose] def allFns (certs : List SubsystemCert) : List Fn :=
+@[expose] public def allFns (certs : List SubsystemCert) : List Fn :=
   certs.flatMap SubsystemCert.fns
 
 /-- Concatenated `SpecEntry` table across a list of subsystem certificates. -/
-@[expose] def allSpecs (certs : List SubsystemCert) : List SpecEntry :=
+@[expose] public def allSpecs (certs : List SubsystemCert) : List SpecEntry :=
   certs.flatMap SubsystemCert.specs
 
-theorem noExit_mem (c : SubsystemCert) : ∀ e ∈ c.specs, e.noExit = true :=
+public theorem noExit_mem (c : SubsystemCert) : ∀ e ∈ c.specs, e.noExit = true :=
   fun e he => List.all_eq_true.mp c.specs_noExit e he
 
-theorem names (c : SubsystemCert) : c.specs.map SpecEntry.name = c.fns.map Fn.name :=
+public theorem names (c : SubsystemCert) : c.specs.map SpecEntry.name = c.fns.map Fn.name :=
   names_eq_of_sigs_eq c.specs_sigs
 
-theorem allSpecs_sigs :
+public theorem allSpecs_sigs :
     ∀ certs : List SubsystemCert,
       (allSpecs certs).map SpecEntry.sig = (allFns certs).map Fn.sig
   | [] => rfl
@@ -62,14 +68,14 @@ theorem allSpecs_sigs :
     simp only [allSpecs, allFns, List.flatMap_cons, List.map_append, c.specs_sigs]
     exact congrArg (_ ++ ·) (allSpecs_sigs cs)
 
-theorem allSpecs_noExit :
+public theorem allSpecs_noExit :
     ∀ certs : List SubsystemCert, (allSpecs certs).all SpecEntry.noExit = true
   | [] => rfl
   | c :: cs => by
     simp only [allSpecs, List.flatMap_cons, List.all_append, c.specs_noExit, Bool.true_and]
     exact allSpecs_noExit cs
 
-theorem fold_tableImpl_aux {Γ : Env} {totalSpecs : List SpecEntry}
+public theorem fold_tableImpl_aux {Γ : Env} {totalSpecs : List SpecEntry}
     (hTotal : Γ.Sat totalSpecs) :
     ∀ cs : List SubsystemCert,
       (∀ c ∈ cs, ∀ e ∈ c.deps, e ∈ totalSpecs) →
@@ -88,7 +94,7 @@ theorem fold_tableImpl_aux {Γ : Env} {totalSpecs : List SpecEntry}
 
 /-- Fold a list of subsystem certificates into a single closed `SubsystemCert` (`deps := []`),
 replacing manual `sigs_append` / `noExit_append` / `t1..tN` chains. -/
-@[expose] def fold (certs : List SubsystemCert)
+@[expose] public def fold (certs : List SubsystemCert)
     (hdeps : ∀ c ∈ certs, ∀ e ∈ c.deps, e ∈ allSpecs certs) : SubsystemCert where
   fns := allFns certs
   specs := allSpecs certs
@@ -96,6 +102,33 @@ replacing manual `sigs_append` / `noExit_append` / `t1..tN` chains. -/
   specs_sigs := allSpecs_sigs certs
   specs_noExit := allSpecs_noExit certs
   cert := fun _ _ hSat => fold_tableImpl_aux hSat certs hdeps hSat
+
+/-- Recursive `TableImpl` helper for `foldSat` with `Env.Sat`-level callee weakening. -/
+public theorem foldSat_tableImpl_aux {Γ : Env} :
+    ∀ cs : List SubsystemCert,
+      (∀ c ∈ cs, Γ.Sat c.deps) →
+      Γ.Sat (allSpecs cs) →
+      TableImpl Γ (allFns cs) (allSpecs cs)
+  | [], _, _ => trivial
+  | c :: cs, hdeps, hSat => by
+    have hSat' : Γ.Sat (c.specs ++ allSpecs cs) := by
+      simpa [allSpecs, List.flatMap_cons] using hSat
+    have himpl_c := c.cert Γ (hdeps c List.mem_cons_self) hSat'.left
+    have himpl_cs := foldSat_tableImpl_aux cs
+      (fun c' hc' => hdeps c' (List.mem_cons_of_mem _ hc')) hSat'.right
+    simpa [allFns, allSpecs, List.flatMap_cons] using
+      TableImpl.append_sigs himpl_c c.specs_sigs himpl_cs
+
+/-- Generalized `fold` allowing `Spec.Le` / `Env.Sat` callee weakening across subsystems. -/
+@[expose] public def foldSat (certs : List SubsystemCert)
+    (hdeps : ∀ (Γ : Env), Γ.Sat (allSpecs certs) → ∀ c ∈ certs, Γ.Sat c.deps) :
+    SubsystemCert where
+  fns := allFns certs
+  specs := allSpecs certs
+  deps := []
+  specs_sigs := allSpecs_sigs certs
+  specs_noExit := allSpecs_noExit certs
+  cert := fun Γ _ hSat => foldSat_tableImpl_aux certs (hdeps Γ hSat) hSat
 
 end SubsystemCert
 

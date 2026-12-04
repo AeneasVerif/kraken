@@ -1114,6 +1114,8 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                           dsimp only [addBinTopSpecWith, vals, Arg.val]
                                           refine ⟨F0, F_cur, hL, vsL,
                                             ArrSet hL (commitRest addBinArrs) vsL ⋆ R, hokB,
+                                            ⟨F_cur, hL.arena_len.toNat, vsL.arena,
+                                              hst.witness.watches⟩,
                                             fun _ _ => hbin_ent,
                                             commit_carve_sub elim_addBinArrs_sub_commit
                                               addBinArrs_nodup_c hmBack,

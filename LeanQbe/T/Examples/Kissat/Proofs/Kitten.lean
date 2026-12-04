@@ -41,6 +41,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 public theorem allSpecs_sigs :
     allSpecs.map SpecEntry.sig = Src.Kitten.fns.map Fn.sig := rfl
 
+public theorem allSpecs_nodup :
+    (allSpecs.map SpecEntry.name).Nodup := by
+  decide
+
+public theorem allSpecs_noExit :
+    allSpecs.all SpecEntry.noExit = true := rfl
+
 public theorem cert : SegCert [] Src.Kitten.fns allSpecs := by
   intro Γ _hDeps hOwn
   have hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec :=
@@ -74,17 +81,17 @@ public theorem cert : SegCert [] Src.Kitten.fns allSpecs := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_max_vars_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_ticks_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_init_wp Γ hMaxV⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_init_full_wp_spec Γ hMaxV⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_watch_clause_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_assign_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_clause_wp Γ hMaxV hAssign hAddTicks hWatch⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_clause_full_wp_spec Γ hMaxV hAssign hAddTicks hWatch⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_move_to_front_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_backtrack_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_propagate_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_analyze_clause_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_analyze_wp Γ hAnaCl hBt hMtf hWatch hAssign⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_solve_wp Γ hMaxV hBt hAssign hProp hAna⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_flip_literal_wp Γ hMaxV hAddTicks⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_live_clause_wp Γ hMaxV hBt hAssign hWatch hProp⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_solve_full_wp_spec Γ hMaxV hBt hAssign hProp hAna⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_flip_literal_full_wp Γ hMaxV hAddTicks⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_live_clause_full_wp Γ hMaxV hBt hAssign hWatch hProp⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

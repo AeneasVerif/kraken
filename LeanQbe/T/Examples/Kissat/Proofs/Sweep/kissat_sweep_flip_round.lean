@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_flip_round
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
@@ -85,15 +86,15 @@ private theorem flip_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
 /-- FrameCalc WP soundness proof for `kissat_sweep_flip_round`. -/
 public theorem kissat_sweep_flip_round_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
-    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec) :
+    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec) :
     ∀ args m Q X, sweepFlipRoundSpec args m Q X →
       Func.wp Γ kissat_sweep_flip_round_body args m Q X := by
   rintro ⟨hp, nv, ⟨⟩⟩ m Q X
-    ⟨h, scr, P, R, ⟨avail, maxV, hkOk⟩, hscr_len, hinv, hnv, hm, hQ⟩
+    ⟨h, scr, P, R, hkOk, hscr_len, hinv, hnv, hm, hQ⟩
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   obtain ⟨ks, hks⟩ : ∃ ks, ks = kittenStateOfScratch L scr := ⟨_, rfl⟩
   rw [← hks] at hinv hnv
-  have hcap_lt : h.scratch_cap.toNat < dimacsBound := hkOk.scratch_cap_lt
+  have hcap_lt : h.scratch_cap.toNat < dimacsBound := hkOk.toBounds.scratch_cap_lt
   have hmin_scr : kittenMinScr ≤ h.scratch_cap.toNat := sim_minScr_of_kInv (hks ▸ hinv)
   have hL : L.Valid := kittenLayoutOfCap_valid hmin_scr hcap_lt
   have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hmin_scr
@@ -250,8 +251,9 @@ public theorem kissat_sweep_flip_round_wp (Γ : Env)
                                                               fsteps_nogrp
                                                               ftactic =>
                                                                 c0_hcall hFlip
-                                                                refine ⟨P, h, avail, maxV, scr1, R,
-                                                                  ⟨hkOk, hscr1_len, hinv1,
+                                                                refine ⟨P, h, scr1, R,
+                                                                  ⟨hmin_scr, hcap_lt, hscr1_len,
+                                                                    hinv1,
                                                                     by rw [hnv1]; exact hlit_lt⟩,
                                                                   hml,
                                                                   fun ok scr2 m2 hpost hm2 => by

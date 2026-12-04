@@ -238,6 +238,7 @@ public structure SparseCollectLengthsOk (h : FullHdr) (vs : ArrVals) : Prop wher
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
+  delayed_cap_lt : h.delayed_cap.toNat < 2 * dimacsBound
   scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
   cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
   arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat

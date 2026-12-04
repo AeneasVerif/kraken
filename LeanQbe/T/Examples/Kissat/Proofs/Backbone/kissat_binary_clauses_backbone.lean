@@ -630,6 +630,49 @@ private theorem bb_top_spec_prio {HFr : FullHdr → FullHdr → Prop}
       watch_ok := hwat3 }
   exact hK ok wstk3 scr3 m3 hst3 (by framecalc)
 
+private theorem bb_top_call_prio_wp {Γ : Env} {F : BackboneExtraFrame} {useCap : Bool}
+    {HFr : FullHdr → FullHdr → Prop} {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
+    {ext0 ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    {rs : List Ty} {k : Tup Val [.bool] → Expr Val Cont rs} {Q' : Post rs} {X : XPost}
+    (hPrio : if useCap then Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinCapSpecWith F)
+      else Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinSpecWith F))
+    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
+      F hp h ⋆ R) m)
+    (hK : ∀ (ok : Bool) (wstk3 scr3 : List (BitVec 32)) (m' : Mem 64),
+      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext
+        { vs with watch_stk := wstk3, scratch_buf := scr3 } →
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+        ArrSet h bbTopArrs { vs with watch_stk := wstk3, scratch_buf := scr3 } ⋆
+        F hp h ⋆ R) m' → wp Γ Q' X (k (ok, ())) m') :
+    wp Γ Q' X (.call (as := [i64]) (bs := [.bool]) "kissat_prioritize_binaries"
+      (Arg.var hp, ()) k) m := by
+  cases useCap
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hPrio
+    c0_hcall hPrio
+    exact bb_top_spec_prio st hm hK
+  · simp only [↓reduceIte] at hPrio ⊢
+    c0_hcall hPrio
+    refine ⟨h, F0, F_cur, vs, array64 (hp - 2304#64) ext ⋆ R,
+      st.bounds, st.m6_caps, st.arrs_ok, st.witness, st.watch_ok, st.arena_nodup,
+      st.last_learned_wf, st.mrk_zero, st.cur_level_zero, st.dense_zero, by framecalc, ?_⟩
+    intro ok wstk3 scr3 m3 _vs3 hlen3 hw3 hwat3 hm3
+    let vs3 : ArrVals := { vs with watch_stk := wstk3, scratch_buf := scr3 }
+    have hst3 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs3 :=
+      { st with
+        arrs_ok := fun a ha => by
+          by_cases he : a = .watch_stk
+          · subst he; exact hlen3 .watch_stk (by decide)
+          · by_cases hs : a = .scratch_buf
+            · subst hs; exact hlen3 .scratch_buf (by decide)
+            · have hget : vs3 a = vs a := by
+                cases a <;> first | rfl | exact absurd rfl he | exact absurd rfl hs
+              rw [hget]; exact st.arrs_ok a ha
+        witness := { hw3 with }
+        watch_ok := hwat3 }
+    exact hK ok wstk3 scr3 m3 hst3 (by framecalc)
+
 private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {FlEq : List (BitVec 32) → List (BitVec 32) → Prop}
@@ -897,16 +940,16 @@ private theorem bb_top_ui_ws2_reinsert {hp : BitVec 64} {h_a h2 : FullHdr}
 
 /-! ## 2. Framed WP Soundness Proof (`kissat_binary_clauses_backbone_wp_framed`) -/
 
-/-- Parametric small-footprint WP soundness proof for `kissat_binary_clauses_backbone`. -/
-public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : BackboneExtraFrame)
-    {FlEq : List (BitVec 32) → List (BitVec 32) → Prop}
+private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : BackboneExtraFrame)
+    (useCap : Bool) {FlEq : List (BitVec 32) → List (BitVec 32) → Prop}
     {KBnd : FullHdr → ArrVals → BitVec 64 → Prop}
     (hF : ∀ {hp h1 h2}, BbHdrFrame h1 h2 → h1.cur_level = h2.cur_level → F hp h1 = F hp h2)
     (HFr : FullHdr → FullHdr → Prop) (hOps : BbHdrFrameOps HFr)
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop) (hExt : BbExtRelOps ExtRel)
     (hBacktrack : Γ.Has "kissat_backtrack" (bbTopBacktrackSpecWith F))
     (hProp : Γ.Has "kissat_search_propagate" (bbTopSearchPropSpecWith F ExtRel))
-    (hPrio : Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinSpecWith F))
+    (hPrio : if useCap then Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinCapSpecWith F)
+      else Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinSpecWith F))
     (hAssign : Γ.Has "kissat_assign_unit" (bbTopAssignUnitSpecWith F))
     (hSched : Γ.Has "kissat_schedule_backbone_candidates" (bbTopSchedSpecWith F FlEq))
     (hKeep : Γ.Has "kissat_keep_backbone_candidates" (bbTopKeepSpecWith F KBnd))
@@ -961,31 +1004,28 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                   refine bb_top_ret hF hOps hst2 (Or.inl rfl) (fun hc => by cases hc) ?_ hQ
                   rw [← hpr1]; framecalc
               · ftactic =>
-                  refine wp_call_of_spec _ _ (hPrio _ _ _ _ ?_)
-                  dsimp only [Arg.val, vals]
-                  refine bb_top_spec_prio (R := R) hst2 hm2 ?_
+                  refine bb_top_call_prio_wp hPrio hst2 hm2 ?_
                   intro _ok wstk3 scr3 m3 hst3 hm3'
-                  let vs3 : ArrVals :=
-                    { vs2 with watch_stk := wstk3, scratch_buf := scr3 }
+                  let vs3 : ArrVals := { vs2 with watch_stk := wstk3, scratch_buf := scr3 }
                   refine wp_call_of_spec _ _ (hSched _ _ _ _ ?_)
                   dsimp only [Arg.val, vals]
                   exact bb_top_spec_sched (R := R) hst3 hm3'
-                    fun cand_n0 fl4 ws1_4 m4 hst4 hcn0_le hlt0 hm4' => by
-                      let vs4 : ArrVals := { vs3 with flags := fl4, work_stk1 := ws1_4 }
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          let h4a := h2.set_ant_sz tick_lim
-                          have hst4a := bb_top_hdrUpdate hOps hst4 rfl rfl rfl rfl rfl rfl rfl rfl
-                            rfl rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
-                          refine wp_call_of_spec _ _ (hWm4Get _ _ _ _ ?_)
-                          dsimp only [bbTopWm4GetSpecWith, Arg.val, vals]
-                          refine ⟨h4a, ext2, vs4, R, hst4a.m6_geom, hst4a.bounds,
-                            hst4a.arrs_ok, ?_, ?_⟩
-                          · rw [← ArrSet.congr_hdr (h := h2) (h' := h4a) rfl,
-                              ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h2 h4a) rfl]
-                            framecalc
-                          · intro wm4 mg hm_g
+                      fun cand_n0 fl4 ws1_4 m4 hst4 hcn0_le hlt0 hm4' => by
+                        let vs4 : ArrVals := { vs3 with flags := fl4, work_stk1 := ws1_4 }
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            let h4a := h2.set_ant_sz tick_lim
+                            have hst4a := bb_top_hdrUpdate hOps hst4 rfl rfl rfl rfl rfl rfl rfl rfl
+                              rfl rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
+                            refine wp_call_of_spec _ _ (hWm4Get _ _ _ _ ?_)
+                            dsimp only [bbTopWm4GetSpecWith, Arg.val, vals]
+                            refine ⟨h4a, ext2, vs4, R, hst4a.m6_geom, hst4a.bounds,
+                              hst4a.arrs_ok, ?_, ?_⟩
+                            { rw [← ArrSet.congr_hdr (h := h2) (h' := h4a) rfl,
+                                ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h2 h4a) rfl]
+                              framecalc }
+                            intro wm4 mg hm_g
                             c0_hsteps_nogrp
                             refine wp_call_of_spec _ _ (hWm4Set _ _ _ _ ?_)
                             dsimp only [bbTopWm4SetSpecWith, Arg.val, vals]
@@ -1047,6 +1087,8 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                                 cur_level_zero := by rw [hcl_w, hst4a.cur_level_zero]
                                 dense_zero := by rw [hdm_w, hst4a.dense_zero]
                                 fuel_le := by rw [hfu_w]; exact hst4a.fuel_le }
+                            clear hPrio useCap hSched hWm4Get hWm4Set hm2 hm3' hm4' hm_g hst3
+                              hst4 hst4a
                             sym =>
                               fsteps_nogrp
                               ftactic =>
@@ -1280,9 +1322,7 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
                                                                             ⟨hst_a', hws1_a, hws2_a,
                                                                               Or.inr rfl,
                                                                               fun _ => huns_a'
-                                                                                (by
-                                                                                  cases ok <;>
-                                                                                    simp_all),
+                                                                                (by assumption),
                                                                               hm_a'⟩
                                                             · ftactic =>
                                                                 exact hBu ⟨st.res, ast.ui, ast.h,
@@ -1339,11 +1379,36 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
       · ftactic =>
           exact ⟨h0, vs0, bb_top_init_state hOps hExt hok0 hw0 (by assumption), rfl, hm0⟩
 
+/-- Parametric small-footprint WP soundness proof for `kissat_binary_clauses_backbone`. -/
+public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : BackboneExtraFrame)
+    {FlEq : List (BitVec 32) → List (BitVec 32) → Prop}
+    {KBnd : FullHdr → ArrVals → BitVec 64 → Prop}
+    (hF : ∀ {hp h1 h2}, BbHdrFrame h1 h2 → h1.cur_level = h2.cur_level → F hp h1 = F hp h2)
+    (HFr : FullHdr → FullHdr → Prop) (hOps : BbHdrFrameOps HFr)
+    (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop) (hExt : BbExtRelOps ExtRel)
+    (hBacktrack : Γ.Has "kissat_backtrack" (bbTopBacktrackSpecWith F))
+    (hProp : Γ.Has "kissat_search_propagate" (bbTopSearchPropSpecWith F ExtRel))
+    (hPrio : Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinSpecWith F))
+    (hAssign : Γ.Has "kissat_assign_unit" (bbTopAssignUnitSpecWith F))
+    (hSched : Γ.Has "kissat_schedule_backbone_candidates" (bbTopSchedSpecWith F FlEq))
+    (hKeep : Γ.Has "kissat_keep_backbone_candidates" (bbTopKeepSpecWith F KBnd))
+    (hRound : Γ.Has "kissat_backbone_round" (bbTopRoundSpecWith F HFr))
+    (hWm4Get : Γ.Has "kissat_get_watermark4" (bbTopWm4GetSpecWith F))
+    (hWm4Set : Γ.Has "kissat_set_watermark4" (bbTopWm4SetSpecWith F ExtRel))
+    (hKBnd : ∀ {h : FullHdr} {vs : ArrVals} {cn : BitVec 64},
+      cn.toNat ≤ 2 * h.cur_vars.toNat →
+      (∀ i < cn.toNat, (vs.work_stk1[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) →
+      KBnd h vs cn) :
+    ∀ a m Q X, binaryClausesBackboneFullSpecWith F HFr ExtRel a m Q X →
+      Func.wp Γ kissat_binary_clauses_backbone_body a m Q X :=
+  kissat_binary_clauses_backbone_wp_framed_aux Γ F false hF HFr hOps ExtRel hExt
+    hBacktrack hProp hPrio hAssign hSched hKeep hRound hWm4Get hWm4Set hKBnd
+
 /-- Small-footprint canonical WP soundness proof for `kissat_binary_clauses_backbone`. -/
 public theorem kissat_binary_clauses_backbone_wp (Γ : Env)
     (hBacktrack : Γ.Has "kissat_backtrack" bbBacktrackSpec)
     (hProp : Γ.Has "kissat_search_propagate" bbSearchPropSpec)
-    (hPrio : Γ.Has "kissat_prioritize_binaries" bbPrioritizeBinSpec)
+    (hPrio : Γ.Has "kissat_prioritize_binaries" bbPrioritizeBinCapSpec)
     (hAssign : Γ.Has "kissat_assign_unit" bbAssignUnitSpec)
     (hSched : Γ.Has "kissat_schedule_backbone_candidates" scheduleBackboneCandidatesSpec)
     (hKeep : Γ.Has "kissat_keep_backbone_candidates" keepBackboneCandidatesSpec)
@@ -1353,11 +1418,11 @@ public theorem kissat_binary_clauses_backbone_wp (Γ : Env)
     ∀ a m Q X, binaryClausesBackboneSpec a m Q X →
       Func.wp Γ kissat_binary_clauses_backbone_body a m Q X := by
   rintro ⟨hp, _tick_lim, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hok, hm, hQ⟩
-  refine kissat_binary_clauses_backbone_wp_framed Γ backboneEmpFrame (fun _ _ => rfl)
+  refine kissat_binary_clauses_backbone_wp_framed_aux Γ backboneEmpFrame true (fun _ _ => rfl)
     BbHdrFrame bbHdrFrame_ops M6ExtW2aRel bbExtRel_ops
     (hBacktrack.of_le bbTopBacktrackSpecWith_le_emp)
     (hProp.of_le bbTopSearchPropSpecWith_le_emp)
-    (hPrio.of_le bbTopPrioritizeBinSpecWith_le_emp)
+    (hPrio.of_le bbTopPrioritizeBinCapSpecWith_le_emp)
     (hAssign.of_le bbTopAssignUnitSpecWith_le_emp)
     (hSched.of_le bbTopSchedSpecWith_le_emp)
     (hKeep.of_le bbTopKeepSpecWith_le_emp)

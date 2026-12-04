@@ -65,4 +65,23 @@ open LeanQbe.T
   , ⟨"kissat_init_fresh_variable", [i64, i32], [], kissatInitFreshVariableSpec, true⟩
   , ⟨"kissat_classify", [i64], [], kissatClassifySpec, true⟩ ]
 
+/-- Full-array variant of `Spec.Internal.specs` (replaces `kissat_init_workspace` row with
+`kissatInitWorkspaceFullSpec`, keeping `Spec.Internal.specs` unchanged for `Cec`/`Proof/`). -/
+@[expose] def fullSpecs : List SpecEntry :=
+  [ ⟨"kissat_zero_tables_part1", [i64], [], kissatZeroTables1Spec, true⟩
+  , ⟨"kissat_zero_tables_part2", [i64], [], kissatZeroTables2Spec, true⟩
+  , ⟨"kissat_fixed_bytes", [i64], [i64], kissatFixedBytesSpec, true⟩
+  , ⟨"kissat_init_ptrs", [i64, i64, i64], [], kissatInitPtrsSpec, true⟩
+  , ⟨"kissat_init_header", [i64, i64, i64, i64], [], kissatInitHeaderSpec, true⟩
+  , ⟨"kissat_calc_max_vars", [i64, i64, i64, i64], [i64], kissatCalcMaxVarsSpec, true⟩
+  , ⟨"kissat_calc_extend_cap", [i64], [i64], kissatCalcExtendCapSpec, true⟩
+  , ⟨"kissat_calc_scratch_cap", [i64], [i64], kissatCalcScratchCapSpec, true⟩
+  , ⟨"kissat_init_arenas", [i64, i64, i64, i64], [], kissatInitArenasSpec, true⟩
+  , ⟨"kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool], kissatInitStateImplSpec, true⟩
+  , ⟨"kissat_init_state", [i64, i64, i64, i64, i64], [.bool], kissatInitStateSpec, true⟩
+  , ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64], kissatInitWorkspaceFullSpec, true⟩
+  , ⟨"kissat_deactivate_variable", [i64, i32, i32], [], kissatDeactivateVariableSpec, true⟩
+  , ⟨"kissat_init_fresh_variable", [i64, i32], [], kissatInitFreshVariableSpec, true⟩
+  , ⟨"kissat_classify", [i64], [], kissatClassifySpec, true⟩ ]
+
 end LeanQbe.T.Examples.Kissat.Spec.Internal

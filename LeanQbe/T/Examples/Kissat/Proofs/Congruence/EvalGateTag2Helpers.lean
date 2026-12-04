@@ -850,6 +850,7 @@ public theorem ev_t2_add_bin_call (Γ : Env)
     cg_addBinOk_of_core hok.1.core.bounds
       (fun a ha => hok.1.arr_lens a (addBinArrs_sub_evalGate ha))
       hok.1.core.witness hok.1.core.cur_level_zero,
+    ⟨F_cur, h.arena_len.toNat, vs.arena, hok.1.core.witness.watches⟩,
     fun _ _ => hent, hm_ab, ?_⟩
   intro r1 te1 unass1 unfl1 wlen1 wu1 nb1 oom1 inc1 vs_ab1 m1 h1 hpost1 hm1
   let vs1 := cgOverlay addBinArrs vs_ab1 vs

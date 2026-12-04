@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
   Spec.Float64.specs ++
     [ ⟨"kissat_backtrack",           [i64, i64], [],      bbBacktrackSpec,     true⟩
     , ⟨"kissat_search_propagate",    [i64],      [i64],   bbSearchPropSpec,    true⟩
-    , ⟨"kissat_prioritize_binaries", [i64],      [.bool], bbPrioritizeBinSpec, true⟩
+    , ⟨"kissat_prioritize_binaries", [i64],      [.bool], bbPrioritizeBinCapSpec, true⟩
     , ⟨"kissat_assign_unit",         [i64, i32], [.bool], bbAssignUnitSpec,    true⟩ ]
 
 public theorem specs_sigs :
@@ -123,8 +123,8 @@ public theorem cert : SegCert deps Src.Backbone.fns Spec.Backbone.specs := by
     Env.Sat.has hBb (.head _) bbBacktrackSpec_xfree
   have hSearchProp : Γ.Has "kissat_search_propagate" bbSearchPropSpec :=
     Env.Sat.has hBb (.tail _ (.head _)) bbSearchPropSpec_xfree
-  have hPrio : Γ.Has "kissat_prioritize_binaries" bbPrioritizeBinSpec :=
-    Env.Sat.has hBb (.tail _ (.tail _ (.head _))) bbPrioritizeBinSpec_xfree
+  have hPrio : Γ.Has "kissat_prioritize_binaries" bbPrioritizeBinCapSpec :=
+    Env.Sat.has hBb (.tail _ (.tail _ (.head _))) bbPrioritizeBinCapSpec_xfree
   have hAssign : Γ.Has "kissat_assign_unit" bbAssignUnitSpec :=
     Env.Sat.has hBb (.tail _ (.tail _ (.tail _ (.head _)))) bbAssignUnitSpec_xfree
   have hSched := has_kissat_schedule_backbone_candidates hRows

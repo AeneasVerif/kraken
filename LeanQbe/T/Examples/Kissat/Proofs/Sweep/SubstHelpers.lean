@@ -831,7 +831,8 @@ public theorem els_call_add_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      st.inv.cur_level_zero, arrLensOk_subset hsub st.lens,
      coreWitnessInv_to_clauseTrailOk st.inv.witness, modeWatchesInv_layout st.inv.witness.watches⟩
   refine ⟨F0, F_cur, h, vs, ArrSet h (as.filter (· ∉ addBinArrs)) vs ⋆ R,
-    hab, fun _ _ => hent, sep_carve_sub.mp hm, ?_⟩
+    hab, ⟨F_cur, h.arena_len.toNat, vs.arena, st.inv.witness.watches⟩,
+    fun _ _ => hent, sep_carve_sub.mp hm, ?_⟩
   intro r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hpost hm'
   let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
   have hfrStep : SweepDenseFrame h h' :=

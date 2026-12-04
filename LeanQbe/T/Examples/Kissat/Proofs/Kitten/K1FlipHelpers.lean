@@ -121,8 +121,9 @@ public theorem k1_flip_post_sep_out (E A K R : Mem 64 → Prop) :
   (k1_flip_post_sep_in E A K R).symm
 
 public theorem k1_flip_post {P : (Nat → Bool) → Prop} {h : FullHdr} {hp : BitVec 64}
-    {avail maxV : Nat} {scr : List (BitVec 32)} {R : Mem 64 → Prop} {Q : Post [.bool]}
-    (hhdr : KittenHdrOk h hp avail maxV) (hscr_len : scr.length = h.scratch_cap.toNat)
+    {scr : List (BitVec 32)} {R : Mem 64 → Prop} {Q : Post [.bool]}
+    (hscr_ge : kittenMinScr ≤ h.scratch_cap.toNat) (hscr_lt : h.scratch_cap.toNat < dimacsBound)
+    (hscr_len : scr.length = h.scratch_cap.toNat)
     (hQ : ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
       KittenFlipLiteralPost P h scr scr' →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q (ok, ()) m') :
@@ -137,14 +138,14 @@ public theorem k1_flip_post {P : (Nat → Bool) → Prop} {h : FullHdr} {hp : Bi
         (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ (Eq (h.At hp) ⋆ R))) m' →
       Q (ok, ()) m' := by
   intro L ks E ok ks' m' hinv' hmv' hnv' htail' hna' hass' hneq' hm'
-  have hL : L.Valid := kittenLayoutOfCap_valid hhdr.scr_ge hhdr.scratch_cap_lt
+  have hL : L.Valid := kittenLayoutOfCap_valid hscr_ge hscr_lt
   have hE : E.Valid := kittenSubOf_valid hL ks.max_v.toNat
   have hinvE : KittenInv E.cap P ks' := by rwa [kittenSubOf_cap]
   have hsh' : ks'.ShapesOk E := kittenInv_shapes_at hE hinvE hmv'
   have hmK : (kittenMem E (L.kPtr h.scratch_buf) ks' ⋆
       (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ (Eq (h.At hp) ⋆ R))) m' := by
     rwa [kittenMem_eq_flip_fr]
-  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hhdr.scr_ge
+  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hscr_ge
   have hkb_le : L.k6Base ≤ scr.length := by
     rw [hscr_len, ← hL_scr]; unfold KittenLayout.scrLen; omega
   have htk_len : (scr.take L.k6Base).length = L.k6Base := List.length_take_of_le hkb_le

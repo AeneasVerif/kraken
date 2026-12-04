@@ -244,6 +244,7 @@ structure ParseBodyPost (hp : BitVec 64) (cnfBytes : List UInt8) (i0 : Nat)
   lens : ArrLensOk h' parseArrs vs'
   fuel : h'.fuel = h.fuel
   probing : h'.probing = 0#64
+  min_clr_len : h'.min_clr_len = h.min_clr_len
   ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 20#64
   oom_ok : r ≠ 0#64 → h'.oom = 0#64
   r20_unsat : r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat

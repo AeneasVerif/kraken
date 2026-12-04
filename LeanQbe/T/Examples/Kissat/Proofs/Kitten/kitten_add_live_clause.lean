@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
@@ -128,8 +129,9 @@ private theorem K2LiveInv.ofProp {L : KittenLayout} {P : (Nat → Bool) → Prop
    hpp.nassump.trans hW.nassump, hpp.assump.trans hW.assump, hpp.neq.trans hW.neq⟩
 
 private theorem k2_live_finish {P : (Nat → Bool) → Prop} {h : FullHdr} {hp : BitVec 64}
-    {avail maxV : Nat} {scr : List (BitVec 32)} {R : Mem 64 → Prop} {Q : Post []}
-    (hhdr : KittenHdrOk h hp avail maxV) (hscr_len : scr.length = h.scratch_cap.toNat)
+    {scr : List (BitVec 32)} {R : Mem 64 → Prop} {Q : Post []}
+    (hscr_ge : kittenMinScr ≤ h.scratch_cap.toNat) (hscr_lt : h.scratch_cap.toNat < dimacsBound)
+    (hscr_len : scr.length = h.scratch_cap.toNat)
     (hQ : ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
       KittenAddLiveClausePost P h scr scr' →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m') :
@@ -142,11 +144,11 @@ private theorem k2_live_finish {P : (Nat → Bool) → Prop} {h : FullHdr} {hp :
         (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ (Eq (h.At hp) ⋆ R))) m' →
       Q () m' := by
   intro L ks0 E ks' m' hL' hmv' hmK
-  have hL : L.Valid := kittenLayoutOfCap_valid hhdr.scr_ge hhdr.scratch_cap_lt
+  have hL : L.Valid := kittenLayoutOfCap_valid hscr_ge hscr_lt
   have hE : E.Valid := kittenSubOf_valid hL ks0.max_v.toNat
   have hinvE : KittenInv E.cap P ks' := by rw [kittenSubOf_cap]; exact hL'.inv
   have hsh' : ks'.ShapesOk E := kittenInv_shapes_at hE hinvE hmv'
-  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hhdr.scr_ge
+  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hscr_ge
   have hkb_le : L.k6Base ≤ scr.length := by
     rw [hscr_len, ← hL_scr]; unfold KittenLayout.scrLen; omega
   have htk_len : (scr.take L.k6Base).length = L.k6Base := List.length_take_of_le hkb_le
@@ -630,21 +632,21 @@ private theorem k2_live_bin_after_watch {Γ : Env} {Q : Post []} {X : XPost}
                   rw [Blocks.get_here]
                   exact k2_live_prop_tail hProp hE hmv0 hL2 hlvl2 hm2 hfin
 
-/-- FrameCalc `Func.wp` proof for `kitten_add_live_clause`. -/
-public theorem kitten_add_live_clause_wp (Γ : Env)
+/-- FrameCalc `Func.wp` proof for `kitten_add_live_clause` against `kittenAddLiveClauseFullSpec`. -/
+public theorem kitten_add_live_clause_full_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
     (hBt : Γ.Has "kitten_backtrack" kittenBacktrackSpec)
     (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
     (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec)
     (hProp : Γ.Has "kitten_propagate" kittenPropagateSpec) :
-    ∀ args m Q X, kittenAddLiveClauseSpec args m Q X →
+    ∀ args m Q X, kittenAddLiveClauseFullSpec args m Q X →
       Func.wp Γ kitten_add_live_clause_body args m Q X := by
   rintro ⟨hp, a, b, ⟨⟩⟩ m Q X
-    ⟨P, h, avail, maxV, scr, R, ⟨hhdr, hscr_len, hinv0, ha_lt, hb_unit, hb_bin⟩, hm, hQ⟩
+    ⟨P, h, scr, R, ⟨hscr_ge, hscr_lt, hscr_len, hinv0, ha_lt, hb_unit, hb_bin⟩, hm, hQ⟩
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   let ks0 := kittenStateOfScratch L scr
   let E := kittenSubOf L ks0.max_v.toNat
-  have hL : L.Valid := kittenLayoutOfCap_valid hhdr.scr_ge hhdr.scratch_cap_lt
+  have hL : L.Valid := kittenLayoutOfCap_valid hscr_ge hscr_lt
   have hE : E.Valid := kittenSubOf_valid hL ks0.max_v.toNat
   have hEcap : E.cap = L := kittenSubOf_cap L ks0.max_v.toNat
   have hev := kittenSub_effV_bounds hE; have hmc_b := kittenSub_maxCl_bounds hE
@@ -654,7 +656,7 @@ public theorem kitten_add_live_clause_wp (Γ : Env)
   have hcl0 : KittenClausesOk E P ks0 := hinv0.clauses
   have hmv0 : ks0.max_v = E.mv32 := hcl0.max_v_eq
   have hmc0 : ks0.max_cl = E.mc32 := hcl0.max_cl_eq
-  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hhdr.scr_ge
+  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hscr_ge
   have hscr_len' : scr.length = L.scrLen := hscr_len.trans hL_scr.symm
   let kPtr := L.kPtr h.scratch_buf
   let Rfr := array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ (Eq (h.At hp) ⋆ R)
@@ -662,9 +664,9 @@ public theorem kitten_add_live_clause_wp (Γ : Env)
       K2LiveInv E.cap P ks0 ks' → (kittenMem E kPtr ks' ⋆ Rfr) m' → Q () m' := by
     intro ks' m' h' hm'
     have hL' : K2LiveInv L P ks0 ks' := by rw [← hEcap]; exact h'
-    exact k2_live_finish hhdr hscr_len hQ hL' (h'.tail.2.1.trans hmv0) hm'
+    exact k2_live_finish hscr_ge hscr_lt hscr_len hQ hL' (h'.tail.2.1.trans hmv0) hm'
   have hmv32_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 :=
-    kittenHdr_mv32_eq hhdr.scr_ge
+    kittenHdr_mv32_eq hscr_ge
   unfold Func.wp kitten_add_live_clause_body
   sym =>
     fsteps_nogrp
@@ -848,5 +850,18 @@ public theorem kitten_add_live_clause_wp (Γ : Env)
                           exact hJ0 ks0 m
                             ⟨⟨hinvE0, kitten_trailSynced_of_lvl0 hinvE0 hlvl0, rfl,
                               kittenTailEq_refl E.cap ks0, rfl, rfl, rfl⟩, hlvl0, hm0'⟩
+
+/-- FrameCalc `Func.wp` proof for `kitten_add_live_clause` against `kittenAddLiveClauseSpec`. -/
+public theorem kitten_add_live_clause_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
+    (hBt : Γ.Has "kitten_backtrack" kittenBacktrackSpec)
+    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
+    (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec)
+    (hProp : Γ.Has "kitten_propagate" kittenPropagateSpec) :
+    ∀ args m Q X, kittenAddLiveClauseSpec args m Q X →
+      Func.wp Γ kitten_add_live_clause_body args m Q X := by
+  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨P, h, _, _, scr, R, ⟨hhdr, hlen, hinv, ha, hu, hb⟩, hm, hQ⟩
+  exact kitten_add_live_clause_full_wp Γ hMaxV hBt hAssign hWatch hProp (hp, a, b, ()) m Q X
+    ⟨P, h, scr, R, ⟨hhdr.scr_ge, hhdr.scratch_cap_lt, hlen, hinv, ha, hu, hb⟩, hm, hQ⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

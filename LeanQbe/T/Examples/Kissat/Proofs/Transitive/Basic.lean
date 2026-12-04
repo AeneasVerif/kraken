@@ -900,6 +900,27 @@ public theorem liftTransLitCtx_ok
         (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
         Q (ok, ()) m'
 
+/-- Context-parameterized small-footprint spec with `DenseM6CapBounds` for
+`kissat_prioritize_binaries`. -/
+@[expose] public def prioritizeBinariesCapCtxSpec
+    (Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop) : Spec [i64] [.bool] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
+      (R_ctx R : Mem 64 → Prop),
+      DenseHdrBounds h ∧ DenseM6CapBounds h ∧ ArrLensOk h transReductionArrs vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      Ctx hp h vs R_ctx ∧
+      (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs ⋆ R_ctx ⋆ R) m ∧
+      ∀ (ok : Bool) (vs' : ArrVals) (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
+        vs'.arena = vs.arena → vs'.values = vs.values →
+        vs'.flags = vs.flags → vs'.work_stk1 = vs.work_stk1 →
+        ArrLensOk h transReductionArrs vs' → CoreWitnessInv F0 F_cur h vs' →
+        DenseWatchLargeOk h vs' →
+        Ctx hp h vs' R_ctx' →
+        (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
+        Q (ok, ()) m'
+
 /-- Relation- and context-parameterized small-footprint spec for `kissat_search_propagate`. -/
 @[expose] public def searchPropagateRelCtxSpec
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop)

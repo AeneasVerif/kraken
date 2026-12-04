@@ -21,6 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 
 /-- Precondition bundle for `kitten_add_live_clause(h, a, b)`. -/
@@ -68,5 +69,20 @@ structure KittenAddLiveClausePost (P : (Nat → Bool) → Prop) (h : FullHdr)
         KittenAddLiveClausePost P h scr scr' →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q () m'
+
+/-- `KittenHdrOk`-free precondition bundle for `kitten_add_live_clause(h, a, b)`. -/
+structure KittenAddLiveClauseFullPre (P : (Nat → Bool) → Prop) (h : FullHdr)
+    (scr : List (BitVec 32)) (a b : BitVec 32) : Prop where
+  scr_ge : kittenMinScr ≤ h.scratch_cap.toNat
+  scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
+  scr_len : scr.length = h.scratch_cap.toNat
+  inv : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat) P
+    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr)
+  a_lt : a.toNat <
+    2 * (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).nv.toNat
+  unit_ent : b = 0xFFFFFFFF#32 → kittenSemEntails P [a.toNat]
+  bin_ent : b ≠ 0xFFFFFFFF#32 →
+    b.toNat < 2 * (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).nv.toNat ∧
+    kittenSemEntails P [a.toNat, b.toNat]
 
 end LeanQbe.T.Examples.Kissat.Spec.Kitten

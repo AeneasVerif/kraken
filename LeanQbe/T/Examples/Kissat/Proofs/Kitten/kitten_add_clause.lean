@@ -1110,4 +1110,35 @@ public theorem kitten_add_clause_wp (Γ : Env)
     exact sep_cast hm_out (by ac_rfl)
   exact hQ ok gu' scr' m' hlive' hpost.false_eq hm_back
 
+/-- Public `Spec.Kitten.kittenAddClauseFullSpec` FrameCalc WP proof for `kitten_add_clause`. -/
+public theorem kitten_add_clause_full_wp_spec (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
+    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
+    (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec)
+    (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec) :
+    ∀ args m Q X, kittenAddClauseFullSpec args m Q X →
+      Func.wp Γ kitten_add_clause_body args m Q X := by
+  rintro ⟨hp, lits_ptr, sz, ⟨⟩⟩ m Q X
+    ⟨h, P, gu, scr, xs, R, hge, hlt, hgu, hscr, hinv, hsync, hlvl, hsz_le, hsz_lt, hxs_lt,
+      hent, hhwm, hm, hQ⟩
+  have hpre : KittenAddClauseFullPre P h.scratch_cap h.scratch_buf h.glue_used
+      (fullHdrTailWords h) gu scr xs sz :=
+    ⟨fullHdrTailWords_length h, fullHdrTailWords_glue_used h,
+      fullHdrTailWords_scratch_buf h, fullHdrTailWords_scratch_cap h,
+      hge, hlt, hgu, hscr, hinv, hsync, hlvl, hsz_le, hsz_lt, hxs_lt, hent, hhwm⟩
+  have hm' : (array (t := i64) (hp + 32#64) (fullHdrTailWords h) ⋆
+      array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.glue_used gu ⋆
+      array (t := i32) lits_ptr xs ⋆ (bytes hp (KissatDimacs.toBytes h.d) ⋆ R)) m := by
+    rw [fullHdr_eq_d_tail h hp] at hm
+    exact sep_cast hm (by ac_rfl)
+  refine kitten_add_clause_full_wp Γ hMaxV hAssign hAddTicks hWatch
+    hp lits_ptr sz P h.scratch_cap h.scratch_buf h.glue_used (fullHdrTailWords h)
+    gu scr xs (bytes hp (KissatDimacs.toBytes h.d) ⋆ R) m Q X hpre hm'
+    fun ok gu' scr' m' hpost hm_out => ?_
+  have hm_back : (Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu' ⋆
+      array (t := i32) h.scratch_buf scr' ⋆ array (t := i32) lits_ptr xs ⋆ R) m' := by
+    rw [fullHdr_eq_d_tail h hp]
+    exact sep_cast hm_out (by ac_rfl)
+  exact hQ ok gu' scr' m' hpost hm_back
+
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

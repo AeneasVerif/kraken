@@ -868,7 +868,7 @@ public theorem postSweep_wp (Γ : Env)
     (h0 hPre : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs0 vsPre : ArrVals)
     (R : Mem 64 → Prop) (start : Nat) (dst first_red irred redd : BitVec 64)
     (has_iar unsat new_unit : Bool) (harPtr : arPtr = h0.arena)
-    (hb0 : DenseHdrBounds h0) (hcap_b : DenseM6CapBounds h0)
+    (hb0 : DenseHdrBounds h0) (hcap_b : h0.scratch_cap.toNat < dimacsBound)
     (hwPre : CoreWitnessInv F0 F_cur hPre vsPre) (hpre_cv : hPre.cur_vars = h0.cur_vars)
     (hpre_al : hPre.arena_len = h0.arena_len) (hpre_cl : hPre.cur_level = h0.cur_level)
     (hpre_inc : hPre.inconsistent = h0.inconsistent) (hpre_ft : vsPre.frame_trail = vs0.frame_trail)
@@ -1234,7 +1234,7 @@ public theorem postSweep_wp (Γ : Env)
                 have h4db : 4 * dimacsBound = 2 ^ 30 := by rw [hdb]
                 refine ⟨hfr_lt, by rw [hcapE]; exact hdst_cap, hbE.arena_cap_lt,
                   hlenE .arena (by decide),
-                  by rw [hscE]; exact Nat.lt_trans hcap_b.scratch_cap_lt (by rw [hdb]; omega),
+                  by rw [hscE]; exact Nat.lt_trans hcap_b (by rw [hdb]; omega),
                   hlenE .scratch_buf (by decide),
                   by omega, by omega, by omega, by omega, by omega, hrw_pos, hmvE,
                   fun l hl => hwEndE.vals_domain l hl,

@@ -80,12 +80,12 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
     ∀ args m Q X, sweepSimSpec args m Q X →
       Func.wp Γ kissat_sweep_simulate_body args m Q X := by
   rintro ⟨hp, nv, tick_lim, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, vs, R, ⟨avail, maxV, hkOk⟩, hlen, hcone, hhw, hm, hQ⟩
+    ⟨h, F_cur, vs, R, hkOk, hlen, hcone, hhw, hm, hQ⟩
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   obtain ⟨ks, hks⟩ : ∃ ks, ks = kittenStateOfScratch L vs.scratch_buf := ⟨_, rfl⟩
-  have hcap_lt : h.scratch_cap.toNat < dimacsBound := hkOk.scratch_cap_lt
-  have hmv_lt : h.max_vars.toNat < 2 * dimacsBound := hkOk.max_vars_lt
-  have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hkOk.cur_vars_le
+  have hcap_lt : h.scratch_cap.toNat < dimacsBound := hkOk.toBounds.scratch_cap_lt
+  have hmv_lt : h.max_vars.toNat < 2 * dimacsBound := hkOk.toBounds.dense.max_vars_lt
+  have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hkOk.toBounds.dense.cur_vars_le
   have hsig_len : vs.sim_sig.length = h.max_vars.toNat := hlen .sim_sig (by decide)
   have hws_len : vs.work_stk1.length = 2 * h.max_vars.toNat := hlen .work_stk1 (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
@@ -267,7 +267,6 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                     hcone2 hhw2 (fun hc => by contradiction) (fun _ => by decide)
                                     hm2_full
                               · ftactic =>
-                                  have hk2 := kittenHdrOk_with_fuel hkOk fuel'
                                   have hlen2 : ArrLensOk (h.set_fuel fuel') sweepSimArrs
                                       { vs with sim_sig := sig, scratch_buf := scr2 } := by
                                     intro a ha
@@ -285,12 +284,12 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                     exact hle
                                   have hnv_mx2 : nv.toNat ≤ 2 * (h.set_fuel fuel').max_vars.toNat :=
                                     Nat.le_trans hcone2.nv_le_cv
-                                      (Nat.le_trans hk2.cur_vars_le
+                                      (Nat.le_trans hcv_le
                                         (Nat.le_mul_of_pos_left _ (by decide)))
                                   c0_hcall hSig
                                   refine ⟨h.set_fuel fuel',
                                     { vs with sim_sig := sig, scratch_buf := scr2 }, R,
-                                    hk2.max_vars_lt, hk2.scratch_cap_lt, hk2.cur_vars_le,
+                                    hmv_lt, hcap_lt, hcv_le,
                                     hlen2, hinv2.heff, hnv_eff2, hnv_mx2,
                                     hcone2.cone_lt, hm2_full, ?_⟩
                                   intro sig' m' hsig' hm'

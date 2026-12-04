@@ -58,8 +58,10 @@ public theorem viv_rel_flags {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitV
       fun a ha => by
         cases a <;> first | exact hl.trans (r.lens .flags ha) | exact r.lens _ ha,
       viv_core_congr r.core rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-      r.nodup, r.lm, r.mrk, r.dm, rfl, rfl, Nat.le_refl _, rfl, rfl, rfl,
-      fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl⟩
+      r.nodup, r.lm, r.mrk, r.dm, rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl,
+      fun hdw => viv_denseWatchLargeOk_of_arenaKeep hdw rfl rfl rfl (fun ho => ho) rfl rfl rfl
+        (fun _ _ => ⟨rfl, rfl, rfl⟩),
+      rfl, rfl, fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl⟩
   exact r.trans r1
 
 /-- A header-word update of a live clause keeping `PH_GARB` / `PH_SHRK` keeps the relation, and
@@ -79,6 +81,8 @@ public theorem viv_rel_arena_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
   have hal : h.arena_len.toNat ≤ vs.arena.length := by
     have : vs.arena.length = h.arena_cap.toNat := r.lens .arena (by decide)
     have := hdb.arena_len_le; omega
+  have hal' : h.arena_len.toNat ≤ (vs.arena.set sref v).length := by
+    rw [List.length_set]; exact hal
   have hu := arenaClausesInv_update_hdr_pres hal r.core.arena href h19 h23
   have hnd := arenaVarsNodup_update_hdr_pres hal r.core.arena r.nodup href h19 h23
   refine ⟨r.trans ?_, hu.2.2⟩
@@ -101,8 +105,10 @@ public theorem viv_rel_arena_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
                 (r.core.arena.refs_wf sref href).1).1; omega
         exact ⟨hg, hs, congrArg (·.getD 0#32) (List.getElem?_set_ne hne1)⟩)
       rfl rfl rfl rfl rfl rfl rfl rfl,
-    hnd, r.lm, r.mrk, r.dm, rfl, rfl, Nat.le_refl _, rfl, hu.2.1, rfl,
-    fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl⟩
+    hnd, r.lm, r.mrk, r.dm, rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl,
+    fun hdw => viv_denseWatchLargeOk_of_vivArenaPres (F_cur := F_cur) hdw hal hal'
+      r.core.arena hu.1 hu.2.1 hu.2.2 rfl rfl,
+    hu.2.1, rfl, fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl⟩
 
 /-! ## 2. `kissat_vivify_mark_garbage` -/
 
@@ -127,7 +133,7 @@ public theorem viv_rel_markgarb_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         ArrSet h (vivFullArrs.filter (· ∉ vivMarkGarbArrs)) vs ⋆ R,
       r.bounds, viv_arrLensOk_subset hsub r.lens, r.core, r.nodup, hcr,
       viv_carve_x hsub vivFullArrs_nodup vivMarkGarbArrs_nodup hm,
-      fun h' vs' m' hmp hdb' hlen' hw' hnd' _ hrefs _ hun hm' => ?_⟩)
+      fun h' vs' m' hmp hdb' hlen' hw' hnd' _ hrefs hdw' hun hm' => ?_⟩)
   have hcfg : h.CfgEq h' := hmp.cfg
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hlm_eq : vs'.lit_mark = vs.lit_mark := hun .lit_mark (by decide)
@@ -137,8 +143,8 @@ public theorem viv_rel_markgarb_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     ⟨hcfg, r.m6, vivM6Rel_refl e, hdb', viv_capBounds_of_cfgEq hcfg r.cap,
       viv_arrLensOk_merge hcfg r.lens hlen' hun, hw', hnd', by rw [hmv, hlm_eq]; exact r.lm,
       by rw [hmv, hmrk_eq]; exact r.mrk, hmp.dense_mode.trans r.dm, hmp.cur_vars, hmp.probing,
-      by rw [hmp.fuel]; exact Nat.le_refl _, hmp.arena_len, hrefs, hrr,
-      fun a ha => hun a (fun hs => ha (hsub hs))⟩
+      by rw [hmp.fuel]; exact Nat.le_refl _, hmp.arena_len, hmp.tmp_len, hmp.min_clr_len,
+      hmp.extend_len, hdw', hrefs, hrr, fun a ha => hun a (fun hs => ha (hsub hs))⟩
   exact hk h' vs' m' (r.trans r1)
     (viv_merge_x hsub vivFullArrs_nodup vivMarkGarbArrs_nodup hcfg hun hm')
 
@@ -222,8 +228,12 @@ public theorem viv_rel_reest_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       viv_arrLensOk_merge hcfg r.lens hlen' hun, hw',
       by rw [hmp.arena_len, har]; exact r.nodup, by rw [hmv, hlm_eq]; exact r.lm,
       by rw [hmv, hmrk_eq]; exact r.mrk, hmp.dense_mode.trans r.dm, hmp.cur_vars, hmp.probing,
-      by rw [hmp.fuel]; exact Nat.le_refl _, hmp.arena_len, by rw [hmp.arena_len, har], hrr,
-      fun a ha => hun a (fun hs => ha (hsub hs))⟩
+      by rw [hmp.fuel]; exact Nat.le_refl _, hmp.arena_len, hmp.tmp_len, hmp.min_clr_len,
+      hmp.extend_len,
+      fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep hdw0 hmp.dense_mode hmp.cur_vars hmp.arena_len
+        (fun ho => hmp.oom.symm.trans ho) hwv hws (by rw [hmp.arena_len, har])
+        (fun _ _ => by rw [har]; exact ⟨rfl, rfl, rfl⟩),
+      by rw [hmp.arena_len, har], hrr, fun a ha => hun a (fun hs => ha (hsub hs))⟩
   exact hk h' vs' m' (r.trans r1)
     (viv_merge_x hsub vivFullArrs_nodup vivReestablishArrs_nodup hcfg hun hm')
 
@@ -234,7 +244,7 @@ public theorem viv_rel_inst_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (hInst : Γ.Has "kissat_vivify_instantiate" vivInstSpec)
     {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (carg sarg : Arg Val i32)
-    (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e)
+    (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) (hoom : h.oom = 0#64)
     (hcr : carg.val.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs.arena carg.val.toNat = false)
     (hsize : arenaClauseSize vs.arena carg.val.toNat = sarg.val.toNat)
@@ -253,12 +263,12 @@ public theorem viv_rel_inst_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Arg.var hp, carg, sarg, ()) k) m := by
   refine wp_call_of_spec _ _ (hInst (hp, carg.val, sarg.val, ()) m _ X
     ⟨F0, F_cur, e, h, vs, R, r.m6, r.bounds, r.cap, r.lens, r.core, r.nodup, r.lm, r.mrk, r.dm,
-      hcr, hng, hsize, hsz, hperm, hm,
-      fun ir e' h' vs' m' hcfg hm6 hrel hdb hlen hw hnd hlm hmrk hdm hcv hprob hfl hal hrefs hrr
-        hun hir h20 hm' => ?_⟩)
+      hoom, hcr, hng, hsize, hsz, hperm, hm,
+      fun ir e' h' vs' m' hcfg hm6 hrel hdb hlen hw hnd hlm hmrk hdm hcv hprob hfl hal htl
+        hmcl hext _ hdw hrefs hrr hun hir h20 hm' => ?_⟩)
   exact hk ir e' h' vs' m'
     (r.trans ⟨hcfg, hm6, hrel, hdb, viv_capBounds_of_cfgEq hcfg r.cap, hlen, hw, hnd, hlm, hmrk,
-      hdm, hcv, hprob, hfl, hal, hrefs, hrr, hun⟩) hir h20 hm'
+      hdm, hcv, hprob, hfl, hal, htl, hmcl, hext, hdw, hrefs, hrr, hun⟩) hir h20 hm'
 
 /-- Bounds for the promotion loop over the literals of a live clause. -/
 public theorem viv_promo_lits {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}

@@ -177,6 +177,24 @@ public abbrev bbPrioritizeBinSpec : Spec [i64] [.bool] :=
 
 public theorem bbPrioritizeBinSpec_xfree : Spec.XFree bbPrioritizeBinSpec := by xfree
 
+/-- Canonical `enterDenseArrs` + `DenseM6CapBounds` contract for `kissat_prioritize_binaries(h)`. -/
+@[expose] public def bbPrioritizeBinCapSpec : Spec [i64] [.bool] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
+      DenseHdrBounds h ∧ DenseM6CapBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs ⋆ R) m ∧
+      ∀ (ok : Bool) (wstk' scr' : List (BitVec 32)) (m' : Mem 64),
+        let vs' := { vs with watch_stk := wstk', scratch_buf := scr' }
+        ArrLensOk h enterDenseArrs vs' → CoreWitnessInv F0 F_cur h vs' →
+        DenseWatchLargeOk h vs' →
+        (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs' ⋆ R) m' → Q (ok, ()) m'
+
+public theorem bbPrioritizeBinCapSpec_xfree : Spec.XFree bbPrioritizeBinCapSpec := by xfree
+
 /-- Framed `enterDenseArrs` contract for root-level sparse `kissat_assign_unit(h, lit)`. -/
 @[expose] public def bbAssignUnitSpecWith (F : BackboneExtraFrame) : Spec [i64, i32] [.bool] :=
   fun (hp, lit, ()) m Q _ =>

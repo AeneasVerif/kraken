@@ -974,6 +974,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have h2_ws : h2.wsort = h.wsort := by cases h; rfl
   dsimp only at hm2
   rw [otfsBin_carve_unwatch, h2_ar, h2_lv, h2_ws, sep_assoc, sep_assoc, sep_assoc] at hm2
+  have hdm2 : h2.dense_mode = 0#64 := by cases h; exact hw2.dense_zero
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -983,7 +984,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (by rw [h2_mv]; exact hok.max_vars_lt), (by rw [h2_wc]; exact hok.wcap_lt),
         (by rw [h2_cv, h2_mv]; exact hok.cur_vars_le), (by rw [h2_wl, h2_wc]; exact hwl2),
         (by rw [h2_mv]; exact hwv2), (by rw [h2_wc]; exact hws2),
-        SparseWatchesInv.layout hw2.watches, ?_,
+        SparseWatchesInv.layout hw2.watches, hdm2, ?_,
         fun wu3 wv3 ws3 m3 hwv3 hws3 hlay3 hsl3 hsub3 _hne3 hm3 => ?_⟩)
       · have hset2 : ArrSet h2 unwatchArrs vs2 = ArrSet h unwatchArrs vs2 := by cases h; rfl
         dsimp only [Arg.val]
@@ -994,7 +995,6 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have := Nat.lt_trans (Nat.lt_of_le_of_lt har_le hac)
             (by decide : 2 * dimacsBound < 2 ^ 30)
           rwa [show h2.arena_len = h.arena_len from by cases h; rfl]
-        have hdm2 : h2.dense_mode = 0#64 := by cases h; exact hw2.dense_zero
         have hwat3 := sparseWatchesInv_of_sublist hw2.watches (by cases h; rfl)
           (by cases h; rfl) (by cases h; rfl) (hsl3 F_cur vs.arena hw2.watches.toSlices)
           (hsub3 hdm2 F_cur vs.arena hal30 hw2.watches.toSlices)
@@ -1010,6 +1010,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         have h3_wc : h3.wcap = h.wcap := by cases h; rfl
         have h3_cv : h3.cur_vars = h.cur_vars := by cases h; rfl
         have h3_wl : h3.wlen = wl2 := by cases h; rfl
+        have hdm3 : h3.dense_mode = 0#64 := by cases h; exact hw2.dense_zero
         have hcr4_bd : ((cref.setWidth 64 + 4#64) * 4#64).toNat / 4 < vs.arena.length := by
           rw [BitVec.toNat_mul, BitVec.toNat_add, hcr_z,
             show (4#64 : BitVec 64).toNat = 4 from rfl,
@@ -1024,7 +1025,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 array (t := i32) h.wsort vs2.wsort ⋆ R),
               (by rw [h3_mv]; exact hok.max_vars_lt), (by rw [h3_wc]; exact hok.wcap_lt),
               (by rw [h3_cv, h3_mv]; exact hok.cur_vars_le), (by rw [h3_wl, h3_wc]; exact hwl2),
-              (by rw [h3_mv]; exact hwv3), (by rw [h3_wc]; exact hws3), hlay3, ?_,
+              (by rw [h3_mv]; exact hwv3), (by rw [h3_wc]; exact hws3), hlay3, hdm3, ?_,
               fun wu4 wv4 ws4 m4 hwv4 hws4 hlay4 hsl4 hsub4 _hne4 hm4 => ?_⟩)
             · have hset3 : ArrSet h3 unwatchArrs vs3 = ArrSet h2 unwatchArrs vs3 := by
                 cases h; rfl

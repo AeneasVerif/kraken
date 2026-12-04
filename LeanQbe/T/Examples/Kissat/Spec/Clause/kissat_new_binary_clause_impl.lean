@@ -30,6 +30,9 @@ deduplication (`0`), binary watch insertion + `flags`/`num_binary` update (`1`),
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (R : Mem 64 → Prop),
       AddBinOk F0 F_cur h vs ∧
+      (∃ (F_w : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+        Spec.Dense.ModeWatchesInv F_w h.cur_vars.toNat alen h.wlen.toNat h.dense_mode
+          ar vs.watch_vec vs.watch_stk) ∧
       (a.toNat < 2 * h.cur_vars.toNat → b.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) ∧
       (Eq (h.At hp) ⋆ ArrSet h addBinArrs vs ⋆ R) m ∧

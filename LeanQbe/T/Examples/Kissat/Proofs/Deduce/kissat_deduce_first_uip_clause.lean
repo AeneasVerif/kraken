@@ -115,7 +115,7 @@ private theorem dedStaticEq_of_anaLit {h0 h : FullHdr} {vs0 vs : ArrVals}
     (tmp' ws1' : List (BitVec 32)) : DedStaticEq h0 (anaLitHdr h mcl tc tl ant res) vs0
       { vs with mark := mrk', tmp_lits := tmp', work_stk1 := ws1' } :=
   hs.trans ⟨deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _, rfl, rfl, rfl,
-    fun a hna => by cases a <;> first | rfl | exact absurd hna (by decide)⟩
+    fun a hna => by cases a <;> first | rfl | exact absurd hna (by decide), rfl⟩
 
 private theorem ded_seed_bin_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_literal" analyzeLiteralSpec)
     {F0 F_cur cut} {hp : BitVec 64} {h0 : FullHdr} {ext0} {vs0 : ArrVals} {R : Mem 64 → Prop}
@@ -352,7 +352,7 @@ private theorem ded_hafter_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed" 
           { ded_lengthsOk_with_res bst.len bst.h.min_clr_len with
             tmp_lits_len := by rw [List.length_set]; exact bst.len.tmp_lits_len }
         have hstat1 : DedStaticEq h0 h1 vs0 vs1 := bst.stat.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl,
-          fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)⟩
+          fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide), rfl⟩
         refine wp_call_of_spec _ _ (ded_clear_call_wp hClr hlen1.toResetAna hstat1.hdr.cfg hm1
           fun mrk' m' hmrk _ _ hzero hm' => ?_)
         dsimp only [Arg.val] at hm'; dsimp only [wp_ret]
@@ -469,7 +469,7 @@ private theorem ded_otfs_subsume_ret2_wp {Γ : Env}
               have hm1 : (DedFocusMem hp h0 h1 ext_otfs vs_s ⋆ R) m_res := dedFocus_of_hdr hm_res
               have hlen1 := ded_lengthsOk_with_res hlen_s h_s.min_clr_len
               have hstat1 : DedStaticEq h0 h1 vs0 vs_s :=
-                hstat_s.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl⟩
+                hstat_s.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩
               refine wp_call_of_spec _ _ (ded_clear_call_wp hClr hlen1.toResetAna hstat1.hdr.cfg hm1
                 fun mrk' m'' hmrk _ _ hzero hm'' => ?_)
               dsimp only [Arg.val] at hm''; dsimp only [wp_ret]
@@ -495,7 +495,7 @@ private theorem ded_otfs_subsume_ret2_wp {Γ : Env}
                 let vs' := { vs_otfs with arena := arena' }
                 have hstat' : DedStaticEq h0 h' vs0 vs' := hstat.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl,
                   fun (a : ArrayFieldTag) ha => by
-                    cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) ha⟩
+                    cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) ha, hrefs'⟩
                 exact hJs () m' ⟨h', vs', { hlen with arena_len_arr := hok'.arena_len_arr }, hw',
                   hlp', hcov, hstat', hconfl_pres hr1 hlt arena' ag' ni' nr' hrefs' hprops', hm'⟩
             · ftactic => exact ⟨h_otfs, vs_otfs, hlen, hw, hlp, hcov, hstat, hconfl, hm⟩
@@ -503,11 +503,12 @@ private theorem ded_otfs_subsume_ret2_wp {Γ : Env}
 
 private theorem dedStaticEq_of_anaRsn {h0 h1 h2 : FullHdr} {vs0 vs1 : ArrVals}
     {mrk' : List (BitVec 8)} {tmp' mclr' ar' ws' : List (BitVec 32)}
-    (hs : DedStaticEq h0 h1 vs0 vs1) (hfrm : DeduceHdrFrame h1 h2) :
+    (hs : DedStaticEq h0 h1 vs0 vs1) (hfrm : DeduceHdrFrame h1 h2)
+    (hrefs : arenaClauseRefs h2 ar' = arenaClauseRefs h1 vs1.arena) :
     DedStaticEq h0 h2 vs0 { vs1 with mark := mrk', tmp_lits := tmp', min_clr := mclr',
                                      arena := ar', work_stk1 := ws' } :=
   hs.trans ⟨hfrm, rfl, rfl, rfl,
-    fun a ha => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) ha⟩
+    fun a ha => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) ha, hrefs⟩
 
 private def DedLpArrTail (hp : BitVec 64) (h_ptr : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -584,7 +585,8 @@ private noncomputable def ded_uip_brk_state {F0 : CNF Nat} {F_cur : List (List N
   ⟨st.cut_cur, h_brk, st.ext, st.vs, idx', p_bv ^^^ 1#32, st.resolved, hs.m6, hs.ext_rel,
    { hs.len with },
    ded_cutCoreInvW_congr hs.hw rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-   hs.cov, hs.stat.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl⟩, hs.tl_ge, hs.tl_cv, hs.low,
+   hs.cov, hs.stat.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩,
+   hs.tl_ge, hs.tl_cv, hs.low,
    Or.inr ⟨htc0, hct0_idx, by rw [bv32_xor1_toNat, nat_xor1_div2]; exact hl_p,
      huip_lt, huip_f, huip_ent⟩⟩
 
@@ -664,7 +666,8 @@ private theorem ded_otfs_bin_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed
     { vs2 with arena := ar_b, watch_vec := wv_b, watch_stk := ws_b, wsort := wso_b }
   have hlen_b : DeduceLengthsOk h_b vs_b := ded_lengthsOk_otfsBin hs3.len hpres_b hok_b
   have hstat_b : DedStaticEq h0 h_b vs0 vs_b := hs3.stat.trans ⟨hpres_b.toDeduceHdrFrame, rfl, rfl,
-    rfl, fun a hna => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna⟩
+    rfl, fun a hna => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna,
+    hrefs_b⟩
   have hmv_b : h_b.max_vars = h3.max_vars := (congrArg FullHdrCfg.max_vars hstat_b.hdr.cfg).trans
     (congrArg FullHdrCfg.max_vars hs3.stat.hdr.cfg).symm
   have hcov_b : AnaMarksCov h_b vs_b.mark vs_b.work_stk1 := by
@@ -673,7 +676,8 @@ private theorem ded_otfs_bin_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed
   dsimp only; refine wp_jnz_bool ok_b rfl (fun ok_t => ?_) (fun _ => by
     have hs_fail := dedStateInv_otfs_fail hs3 hlen_b hw_b (hlp_b hs3.lp) hpres_b.toDeduceHdrFrame
       rfl rfl rfl rfl rfl rfl hpres_b.tmp_cnt hpres_b.tmp_len hpres_b.min_clr_len hpres_b.res_sz
-      fun a hna => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna
+      (fun a hna => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna)
+      hrefs_b
     exact hJo () m_b ⟨⟨idx'.toNat, h_b, ext2, vs_b, idx', resolved_old + 1#64,
       Nat.le_of_lt (Nat.lt_of_lt_of_le hidx'_cut hst_cut), hs_fail,
       by rw [hstat_b.trail_end, ← hs3.stat.trail_end]; exact Nat.le_of_lt hidx'_te,
@@ -698,7 +702,7 @@ private theorem ded_otfs_bin_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed
           have hw_c : DeduceCutCoreInvW F0 F_cur idx'.toNat h_cnt vs_b :=
             deduceCutCoreInvW_with_hdr hw_b rfl rfl rfl rfl rfl rfl rfl
           have hstat_c : DedStaticEq h0 h_cnt vs0 vs_b :=
-            hstat_b.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl⟩
+            hstat_b.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩
           have hconfl_c : DeduceConflictOkCut F_cur idx'.toNat h_cnt vs_b :=
             ded_conflOk_congr (hconfl_b ok_t).2 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
               (fun h => by rw [(hconfl_b ok_t).1] at h; cases h)
@@ -809,7 +813,8 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
     { vs2 with flags := fl_l, arena := ar_l, watch_vec := wv_l, watch_stk := ws_l, wsort := wso_l }
   have hlen_l : DeduceLengthsOk h_l vs_l := ded_lengthsOk_otfsLarge hs3.len hpres_l hok_l
   have hstat_l : DedStaticEq h0 h_l vs0 vs_l := hs3.stat.trans ⟨hpres_l.toDeduceHdrFrame, rfl, rfl,
-    rfl, fun a hna => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna⟩
+    rfl, fun a hna => by cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna,
+    hrefs_l⟩
   have hmv_l : h_l.max_vars = h3.max_vars := (congrArg FullHdrCfg.max_vars hstat_l.hdr.cfg).trans
     (congrArg FullHdrCfg.max_vars hs3.stat.hdr.cfg).symm
   have hcov_l : AnaMarksCov h_l vs_l.mark vs_l.work_stk1 := by
@@ -817,8 +822,9 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
     rw [hpres_l.min_clr_len, hstat_l.cur_vars, ← hs3.stat.cur_vars, hmv_l]; exact hc
   dsimp only; refine wp_jnz_bool ok_l rfl (fun ok_t => ?_) (fun _ => by
     have hs_fail := dedStateInv_otfs_fail hs3 hlen_l hw_l hlp_l hpres_l.toDeduceHdrFrame rfl rfl rfl
-      rfl rfl rfl hpres_l.tmp_cnt hpres_l.tmp_len hpres_l.min_clr_len hpres_l.res_sz fun a hna => by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna
+      rfl rfl rfl hpres_l.tmp_cnt hpres_l.tmp_len hpres_l.min_clr_len hpres_l.res_sz
+      (fun a hna => by
+        cases a <;> first | rfl | exact absurd (by decide : _ ∈ deduceArrs) hna) hrefs_l
     exact hJo () m_l ⟨⟨idx'.toNat, h_l, ext2, vs_l, idx', resolved_old + 1#64,
       Nat.le_of_lt (Nat.lt_of_lt_of_le hidx'_cut hst_cut), hs_fail,
       by rw [hstat_l.trail_end, ← hs3.stat.trail_end]; exact Nat.le_of_lt hidx'_te,
@@ -835,7 +841,7 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
       have hw_lg : DeduceCutCoreInvW F0 F_cur idx'.toNat h_lg vs_l :=
         deduceCutCoreInvW_with_hdr hw_l rfl rfl rfl rfl rfl rfl rfl
       have hstat_lg : DedStaticEq h0 h_lg vs0 vs_l :=
-        hstat_l.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl⟩
+        hstat_l.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩
       dsimp only [Arg.val] at hlits_l; obtain ⟨hcref_l, hng_l, hvals_l⟩ := hlits_l ok_t
       have hconfl_lg := ded_conflOk_large_init (F_cur := F_cur) (h := h_lg) (vs := vs_l)
         hcref_l hng_l rfl rfl hvals_l
@@ -1084,7 +1090,7 @@ private theorem ded_lp_rsn_wp {Γ : Env} (hRsn : Γ.Has "kissat_analyze_reason" 
     have hi := hs.hw.reason_inv_cut idx'.toNat hidx_cut (by rw [hp_nat, hrsn_eq]; exact hne)
     rw [hp_nat, hrsn_eq, ite_eq_right (fun h => h hnb)] at hi; exact hi.1
   have hstat_l : DedStaticEq h0 hl vs0 st.vs :=
-    hs.stat.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl⟩
+    hs.stat.trans ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩
   refine wp_call_of_spec _ _ (ded_rsn_call_wp hRsn (rsn := rsn) (skip_var := p_bv >>> 1#32)
     hs.m6 hok_l hw_l hs.cov htc_lt href_l hstat_l.hdr.cfg hm_hl
     fun ok2 mrk2 tmp2 mclr2 ar2 ws2 tc2 tl2 mcl2 ant2 res2 ext2 m2 hm6_2 hext2 hok2 hw2 hcov2
@@ -1092,7 +1098,8 @@ private theorem ded_lp_rsn_wp {Γ : Env} (hRsn : Γ.Has "kissat_analyze_reason" 
   dsimp only [Arg.val] at hm2; dsimp only
   refine wp_jnz_bool ok2 rfl (fun hok2_t => ?_) (fun _ => ded_clear_ret0_wp hClr hQ hm6_2
     (hs.ext_rel.trans hext2) (ded_lengthsOk_analyzeRsn ({ hs.len with } : DeduceLengthsOk hl st.vs)
-      hok2) hw2 hcov2 (dedStaticEq_of_anaRsn hstat_l (deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _)) hm2)
+      hok2) hw2 hcov2 (dedStaticEq_of_anaRsn hstat_l (deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _)
+        hrefs2) hm2)
   let h2 := anaLitHdr hl mcl2 tc2 tl2 ant2 res2
   let vs2 : ArrVals :=
     { st.vs with mark := mrk2, tmp_lits := tmp2, min_clr := mclr2, arena := ar2, work_stk1 := ws2 }
@@ -1179,7 +1186,7 @@ private theorem ded_seed_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_literal" a
     refine ⟨Nat.zero_le _, by simp, fun k hk => absurd hk (Nat.not_lt_zero k),
       fun v hv hnz => absurd (hw0.mrk_zero v hv) hnz⟩
   have hstat_a : DedStaticEq h0 ha vs0 vs0 :=
-    ⟨deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _, rfl, rfl, rfl, fun _ _ => rfl⟩
+    ⟨deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩
   have hconfl_a : DeduceConflictOkCut F_cur cut ha vs0 := hconfl0
   have htc_a_eq : ha.tmp_cnt.toNat = (dedCurTrailIdxs ha vs0 ha.trail_end.toNat).length := by
     have hnil := dedCurTrailIdxs_nil_of_clear (Nat.le_refl _) hlena.cur_vars_le
@@ -1240,8 +1247,8 @@ private theorem ded_seed_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_literal" a
                                          arena := ar2, work_stk1 := ws2 }
                   have hlen2 := ded_lengthsOk_analyzeRsn hlena hok2
                   have hstat2 : DedStaticEq h0 hb2 vs0 vsb2 := hstat_a.trans
-                    ⟨deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _, rfl, rfl, rfl, fun a hna => by
-                      cases a <;> first | rfl | exact absurd hna (by decide)⟩
+                    ⟨deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _, rfl, rfl, rfl, (fun a hna => by
+                      cases a <;> first | rfl | exact absurd hna (by decide)), hrefs2⟩
                   exact hJ2 (ok2, ()) m2 ⟨hb2, ext2, vsb2, hm6_2, hext2, hlen2, hw2, hcov2, hstat2,
                     ⟨rfl, rfl, hrefs2, fun hct2 => by
                       have hc2 := hconfl0.1.resolve_left (fun h => by

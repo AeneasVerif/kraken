@@ -256,12 +256,13 @@ public theorem ded_seed_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut :
     rw [hhb_eq, hvsb_eq]
     exact ded_cutCoreInvW_congr hw_a rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hstat_b : DedStaticEq h0 hb vs0 vsb := by
-    refine hstat_a.trans ⟨?_, ?_, ?_, ?_, ?_⟩
+    refine hstat_a.trans ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [hhb_eq]; exact deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _
     · rw [hvsb_eq]
     · rw [hvsb_eq]
     · rw [hvsb_eq]
     · intro a ha; rw [hvsb_eq]; cases a <;> first | rfl | exact absurd ha (by decide)
+    · rw [hhb_eq, hvsb_eq]; rfl
   have htl_b1 : 1 ≤ tl'.toNat := Nat.le_trans htl_a1 htl_b_ge
   have hlow_b : DedLowerInv hb vsb := by
     unfold DedLowerInv
@@ -500,7 +501,7 @@ public theorem ded_seed_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
     rw [hhl_eq]
     exact deduceCutCoreInvW_with_hdr hw0 rfl rfl rfl rfl rfl rfl rfl
   have hstat_l : DedStaticEq h0 hl vs0 vs0 := by
-    rw [hhl_eq]; exact ⟨deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _, rfl, rfl, rfl, fun _ _ => rfl⟩
+    rw [hhl_eq]; exact ⟨deduceHdrFrame_of_anaLitHdr _ _ _ _ _ _, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩
   have htl_l : hl.tmp_len.toNat = 1 := by rw [hhl_eq]; rfl
   have htc_l : hl.tmp_cnt.toNat = 0 := by rw [hhl_eq]; rfl
   have hres_l : hl.res_sz = 0#64 := by rw [hhl_eq]; rfl
@@ -798,7 +799,7 @@ public theorem ded_loop_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut id
         (by rw [List.length_range]; exact hidx_te)
     have := hs1.tc_eq; have := hs1.len.trail_end_le; omega
   have hstat_l : DedStaticEq h0 hl vs0 vs1 := by
-    refine hs1.stat.trans ⟨?_, rfl, rfl, rfl, fun _ _ => rfl⟩
+    refine hs1.stat.trans ⟨?_, rfl, rfl, rfl, fun _ _ => rfl, by rw [hhl_eq]; rfl⟩
     rw [hhl_eq]; exact ⟨rfl, rfl⟩
   have hlen_l : DeduceLengthsOk hl vs1 := by rw [hhl_eq]; exact { hs1.len with }
   have hw_l : DeduceCutCoreInvW F0 F_cur cut hl vs1 := by
@@ -1000,7 +1001,7 @@ public theorem ded_loop_rsn_sem {F0 : CNF Nat} {F_cur : List (List Nat)} {cut id
   have hs3_inv : DedStateInv F0 F_cur cut idx' hp h0 h3 ext0 ext2 vs0 vs2 :=
     ⟨hm6_2, hs1.ext_rel.trans hext_r12, ded_lengthsOk_with_res hlen2' _,
      deduceCutCoreInvW_with_hdr hw2' rfl rfl rfl rfl rfl rfl rfl,
-     hcov2', hstat2'.trans ⟨hh3_frm, rfl, rfl, rfl, fun _ _ => rfl⟩,
+     hcov2', hstat2'.trans ⟨hh3_frm, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩,
      htl2_ge1', htl2_cv', htc2_eq', hlow2', hmcov2', hcm2', hent_s2, hres_s3, hlp3⟩
   refine ⟨hidx_cut, hpos_res, hs3_inv, fun hnb => ?_, fun l hl_ hne hp_ => ?_⟩
   · have hrefs_hl : arenaClauseRefs hl vs1.arena = arenaClauseRefs h1 vs1.arena := by

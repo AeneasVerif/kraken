@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
       (R : Mem 64 → Prop),
       DenseHdrBounds h ∧
-      DenseM6CapBounds h ∧
+      h.scratch_cap.toNat < dimacsBound ∧
       ArrLensOk h sparseCollectArrs vs ∧
       (∃ dm0 oom0 : BitVec 64, (0 < h.cur_level.toNat → dm0 = 0#64 ∧ oom0 = h.oom) ∧
         CoreWitnessInv F0 F_cur ((h.set_dense_mode dm0).set_oom oom0) vs) ∧

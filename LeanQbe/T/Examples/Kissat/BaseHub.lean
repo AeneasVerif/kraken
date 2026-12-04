@@ -863,6 +863,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_nosort
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_watch_large_clauses
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_check_model
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_is_digit
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_is_ws
@@ -968,6 +969,15 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_reconnect_
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_scan_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_subsume_during_elimination
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_remove_duplicated_binaries
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters1
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters1Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters2
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters2Part1
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part1
+public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part2
+public import LeanQbe.T.Examples.Kissat.Proofs.FullLeaf
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
@@ -1699,6 +1709,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_eagerly_subsume_last_l
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_learn_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.InternalFull
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_elim_delta_ticks

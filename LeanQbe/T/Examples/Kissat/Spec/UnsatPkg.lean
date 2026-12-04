@@ -136,6 +136,49 @@ for `kissat_solve_bytes(cnf_ptr, cnf_len, work_ptr, work_len, fuel)`. -/
       solveBytesMem cnf_ptr work_ptr cnfBytes wlen
   }
 
+/-- Dual SAT+UNSAT postcondition for `kissat_solve_bytes`: adds SAT soundness
+(`r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α`) via the verified
+`kissat_check_model` pass (`I-1`). -/
+@[expose] def SolveBytesPostDual (cnfBytes : List UInt8)
+    (cnf_ptr work_ptr fuel : BitVec 64) (wlen : Nat) (r : BitVec 64) : Prop :=
+  SolveBytesPost cnfBytes cnf_ptr work_ptr fuel wlen r ∧
+  (r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α)
+
+/-- Dual SAT+UNSAT postcondition for `kissat_solve_bytes_seeded`: certifies `r = 10#64` SAT
+soundness whenever the model-check bit is enabled (`seed >>> 63#64 = 0#64`). -/
+@[expose] def SolveBytesSeededPostDual (cnfBytes : List UInt8)
+    (cnf_ptr work_ptr fuel seed : BitVec 64) (wlen : Nat) (r : BitVec 64) : Prop :=
+  SolveBytesPost cnfBytes cnf_ptr work_ptr fuel wlen r ∧
+  (seed >>> 63#64 = 0#64 → r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α)
+
+/-- Dual SAT+UNSAT specification for `kissat_solve_bytes` (`I-1`, strictly strengthening
+`solveBytesSpec`). -/
+@[expose] def solveBytesDualSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  FnContract.toSpec (W := List UInt8 × Nat) (W' := Unit) {
+    pre := fun (cnf_ptr, cnf_len, work_ptr, work_len, _fuel, ()) (cnfBytes, wlen) =>
+      SolveBytesPre cnf_ptr cnf_len work_ptr work_len cnfBytes wlen
+    mem := fun (cnf_ptr, _, work_ptr, _, _, ()) (cnfBytes, wlen) =>
+      solveBytesMem cnf_ptr work_ptr cnfBytes wlen
+    post := fun (cnf_ptr, _, work_ptr, _, fuel, ()) (cnfBytes, wlen) (r, ()) () =>
+      SolveBytesPostDual cnfBytes cnf_ptr work_ptr fuel wlen r
+    postMem := fun (cnf_ptr, _, work_ptr, _, _, ()) (cnfBytes, wlen) _ () =>
+      solveBytesMem cnf_ptr work_ptr cnfBytes wlen
+  }
+
+/-- Seeded dual SAT+UNSAT + deterministic `UnitUnsatTrace` NV specification of
+`kissat_solve_bytes_seeded` (`I-1`, certifying `r = 10#64` when `seed >>> 63#64 = 0#64`). -/
+@[expose] def solveBytesSeededDualSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  FnContract.toSpec (W := List UInt8 × Nat) (W' := Unit) {
+    pre := fun (cnf_ptr, cnf_len, work_ptr, work_len, _fuel, _seed, ()) (cnfBytes, wlen) =>
+      SolveBytesPre cnf_ptr cnf_len work_ptr work_len cnfBytes wlen
+    mem := fun (cnf_ptr, _, work_ptr, _, _, _, ()) (cnfBytes, wlen) =>
+      solveBytesMem cnf_ptr work_ptr cnfBytes wlen
+    post := fun (cnf_ptr, _, work_ptr, _, fuel, seed, ()) (cnfBytes, wlen) (r, ()) () =>
+      SolveBytesSeededPostDual cnfBytes cnf_ptr work_ptr fuel seed wlen r
+    postMem := fun (cnf_ptr, _, work_ptr, _, _, _, ()) (cnfBytes, wlen) _ () =>
+      solveBytesMem cnf_ptr work_ptr cnfBytes wlen
+  }
+
 end LeanQbe.T.Examples.Kissat.Spec.Solver
 
 namespace LeanQbe.T.Examples.Kissat.Spec

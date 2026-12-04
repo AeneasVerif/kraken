@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -54,17 +55,17 @@ open LeanQbe.T
 @[expose] def allSpecs : List SpecEntry :=
   [ ⟨"kitten_max_vars",        [i64],                [i64],   kittenMaxVarsSpec,       true⟩
   , ⟨"kitten_add_ticks",       [i64, i64],           [],      kittenAddTicksSpec,      true⟩
-  , ⟨"kitten_init",            [i64, i32],           [],      kittenInitSpec,          true⟩
+  , ⟨"kitten_init",            [i64, i32],           [],      kittenInitFullSpec,      true⟩
   , ⟨"kitten_watch_clause",    [i64, i32, i32, i32], [],      kittenWatchClauseSpec,   true⟩
   , ⟨"kitten_assign",          [i64, i32, i32],      [],      kittenAssignSpec,        true⟩
-  , ⟨"kitten_add_clause",      [i64, i64, i32],      [.bool], kittenAddClauseSpec,     true⟩
+  , ⟨"kitten_add_clause",      [i64, i64, i32],      [.bool], kittenAddClauseFullSpec, true⟩
   , ⟨"kitten_move_to_front",   [i64, i32],           [],      kittenMoveToFrontSpec,   true⟩
   , ⟨"kitten_backtrack",       [i64, i32],           [],      kittenBacktrackSpec,     true⟩
   , ⟨"kitten_propagate",       [i64],                [i32],   kittenPropagateSpec,     true⟩
   , ⟨"kitten_analyze_clause",  [i64, i32, i32],      [],      kittenAnalyzeClauseSpec, true⟩
   , ⟨"kitten_analyze",         [i64, i32],           [.bool], kittenAnalyzeSpec,       true⟩
-  , ⟨"kitten_solve",           [i64, i64],           [i64],   kittenSolveSpec,         true⟩
-  , ⟨"kitten_flip_literal",    [i64, i32],           [.bool], kittenFlipLiteralSpec,   true⟩
-  , ⟨"kitten_add_live_clause", [i64, i32, i32],      [],      kittenAddLiveClauseSpec, true⟩ ]
+  , ⟨"kitten_solve",           [i64, i64],           [i64],   kittenSolveFullSpec,         true⟩
+  , ⟨"kitten_flip_literal",    [i64, i32],           [.bool], kittenFlipLiteralFullSpec,   true⟩
+  , ⟨"kitten_add_live_clause", [i64, i32, i32],      [],      kittenAddLiveClauseFullSpec, true⟩ ]
 
 end LeanQbe.T.Examples.Kissat.Spec.Kitten

@@ -271,10 +271,11 @@ public theorem oneLitUnw_of_small {Γ : Env}
       Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X) :
     ∀ a m Q X, oneLitUnwSpecWith oneLitEmpFrame a m Q X →
       Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X := by
-  rintro ⟨hp, _lit, _cref, ⟨⟩⟩ m Q X ⟨F_cur, h, vs, _, hlen, _, hsw, hm, hQ⟩
+  rintro ⟨hp, _lit, _cref, ⟨⟩⟩ m Q X ⟨F_cur, h, vs, _, hlen, hdm, hsw, hm, hQ⟩
   refine hUnw _ m Q X ⟨h, vs, _, hlen.max_vars_lt, hlen.wcap_lt, hlen.cur_vars_le, hlen.wlen_le,
     hlen.watch_vec_len, hlen.watch_stk_len,
       ⟨hsw.bounds, hsw.pos_off, hsw.disjoint, hsw.no_sentinel⟩,
+    hdm, (by have := hlen.arena_cap_lt; have := hlen.arena_len_le; unfold dimacsBound at *; omega),
     oneLitMem_carve_unw hm, fun wv' ws' wu' m' hwv hws hlay' hsw_imp hm' => ?_⟩
   obtain ⟨hsl', hsub', hnot'⟩ := hsw_imp F_cur vs.arena hsw
   exact hQ wv' ws' wu' m' hwv hws hlay' hsl' hsub' hnot'

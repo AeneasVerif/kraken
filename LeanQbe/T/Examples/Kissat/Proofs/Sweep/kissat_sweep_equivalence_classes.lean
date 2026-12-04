@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_rearm
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -40,11 +41,11 @@ private structure ClsEnv (Γ : Env) (Q : Post [i64]) (X : XPost) (F0 : CNF Nat)
     (F_cur : List (List Nat)) (h₀ : FullHdr) (hp tlim : BitVec 64) (nv : BitVec 32)
     (vs₀ : ArrVals) (R : Mem 64 → Prop) : Prop where
   hQ : ClassesPost F0 F_cur h₀ hp nv vs₀ R Q
-  hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec
+  hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec
   hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec
   hRefPart : Γ.Has "kissat_sweep_refine_partition" sweepRefinePartSpec
   hSolve : Γ.Has "kissat_sweep_solve" sweepSolveSpec
-  hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec
+  hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec
   hRearm : Γ.Has "kissat_sweep_rearm" sweepRearmSpec
 private structure ClsCont {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h₀ : FullHdr} {hp : BitVec 64} {nv : BitVec 32} {vs₀ : ArrVals}
@@ -210,7 +211,7 @@ private theorem classes_refine_part_wp {Γ rs Q X F0 F_cur h₀ h hp nv ncls rbi
         h_in .shrink_stk (by decide)]; exact hpart') hm_m'
 
 private theorem classes_flip_wp {Γ rs Q X F0 F_cur h₀ h hp nv rbit neq a_lit vs₀ vs R m}
-    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec)
     (hu : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs rbit neq)
     (hlit : a_lit.val.toNat < 2 * nv.toNat)
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs vs ⋆ R) m)
@@ -228,9 +229,10 @@ private theorem classes_flip_wp {Γ rs Q X F0 F_cur h₀ h hp nv rbit neq a_lit 
       (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat := by
     rw [hu.cone.nv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
       have := hu.cone.nv_le_maxV; have := (sweep_maxV_bounds hscr_ge).2.1; omega)]; exact hlit
-  rcases hu.khdr with ⟨avail', maxV', hkh'⟩; rw [sweepClasses_carve_scr h vs] at hm; c0_hcall hFlip
-  refine ⟨ConeModelSet F_cur vs.work_stk1 nv.toNat, h, avail', maxV', vs.scratch_buf, _,
-    ⟨hkh', hlen_scr, hu.cone.inv, hflip_lit⟩, by framecalc, fun ok scr' m' hpost hm' => ?_⟩
+  rw [sweepClasses_carve_scr h vs] at hm; c0_hcall hFlip
+  refine ⟨ConeModelSet F_cur vs.work_stk1 nv.toNat, h, vs.scratch_buf, _,
+    ⟨hscr_ge, hu.bounds.scratch_cap_lt, hlen_scr, hu.cone.inv, hflip_lit⟩,
+    by framecalc, fun ok scr' m' hpost hm' => ?_⟩
   exact hk ok (vs.set .scratch_buf scr') m' (classesInv_scr_meta hu hpost.scr_len hpost.inv
     hpost.nv_eq hpost.tail_eq hpost.neq_eq) hpost.prefix_eq rfl
     (sweepClasses_set_scr_mem rfl rfl (by framecalc))
@@ -277,7 +279,7 @@ private theorem classes_solve_wp {Γ rs Q X F0 F_cur h₀ h hp rem nv rbit neq}
     rfl rfl (by framecalc))
 
 private theorem classes_add_live_wp {Γ rs Q X F0 F_cur h₀ h hp nv rbit neq a b vs₀ vs R m}
-    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec)
+    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec)
     (hu : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs rbit neq)
     (ha : a.toNat < 2 * nv.toNat) (hb : b.toNat < 2 * nv.toNat)
     (hsem : kittenSemEntails (ConeModelSet F_cur vs.work_stk1 nv.toNat) [a.toNat, b.toNat])
@@ -295,11 +297,12 @@ private theorem classes_add_live_wp {Γ rs Q X F0 F_cur h₀ h hp nv rbit neq a 
       vs.scratch_buf).nv.toNat = nv.toNat := by
     rw [hu.cone.nv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hlen_scr : vs.scratch_buf.length = h.scratch_cap.toNat := hu.lens .scratch_buf (by decide)
-  rcases hu.khdr with ⟨avail', maxV', hkh'⟩
   rw [sweepClasses_carve_scr h vs] at hm; c0_hcall hAddLive
-  refine ⟨ConeModelSet F_cur vs.work_stk1 nv.toNat, h, avail', maxV', vs.scratch_buf, _, ⟨hkh',
-    hlen_scr, hu.cone.inv, by rw [hnv_eq]; exact ha, fun heq => by subst heq; simp at hb; omega,
-    fun _ => ⟨by rw [hnv_eq]; exact hb, hsem⟩⟩, by framecalc, fun scr' m' hpost hm' => ?_⟩
+  refine ⟨ConeModelSet F_cur vs.work_stk1 nv.toNat, h, vs.scratch_buf, _,
+    ⟨hu.cone.scr_ge, hu.bounds.scratch_cap_lt, hlen_scr, hu.cone.inv, by rw [hnv_eq]; exact ha,
+      fun heq => by subst heq; simp at hb; omega,
+      fun _ => ⟨by rw [hnv_eq]; exact hb, hsem⟩⟩,
+    by framecalc, fun scr' m' hpost hm' => ?_⟩
   exact hk (vs.set .scratch_buf scr') m' (classesInv_scr_meta hu hpost.scr_len hpost.inv
     hpost.nv_eq hpost.tail_eq hpost.neq_eq) hpost.prefix_eq rfl
     (sweepClasses_set_scr_mem rfl rfl (by framecalc))
@@ -423,7 +426,7 @@ private theorem classes_k6_norm (L : KittenLayout)
 private theorem classes_merge_add_live_wp {Γ Q X F0 F_cur h₀ h hp nv}
     {nc1 rbit neq la lb : BitVec 32} {vs₀ vs R m}
     (hQ : ClassesPost F0 F_cur h₀ hp nv vs₀ R Q)
-    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec)
+    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec)
     (hu : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs rbit neq)
     (hpart : SweepPartitionOk nv.toNat nc1.toNat vs.scratch_buf vs.shrink_stk)
     (ha : la.toNat < 2 * nv.toNat) (hb : lb.toNat < 2 * nv.toNat)
@@ -1484,11 +1487,11 @@ public theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
     (hBuild : Γ.Has "kissat_sweep_build_partition_table" sweepBuildPhtSpec)
     (hExt : Γ.Has "kissat_sweep_extract_partition_table" sweepExtractPhtSpec)
-    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec)
     (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec)
     (hRefPart : Γ.Has "kissat_sweep_refine_partition" sweepRefinePartSpec)
     (hSolve : Γ.Has "kissat_sweep_solve" sweepSolveSpec)
-    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec)
+    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec)
     (hRearm : Γ.Has "kissat_sweep_rearm" sweepRearmSpec) :
     ∀ args m Q X, sweepClassesSpec args m Q X →
       Func.wp Γ kissat_sweep_equivalence_classes_body args m Q X := by

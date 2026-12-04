@@ -219,6 +219,9 @@ public theorem viv_simplify_early_sat_post
     (hcfg0 : h0.CfgEq h_unw) (hl0 : h_unw.cur_level = 0#64) (hdm : h_unw.dense_mode = 0#64)
     (hcv_eq : h_unw.cur_vars = h0.cur_vars) (hal_eq : h_unw.arena_len = h0.arena_len)
     (hpr_eq : h_unw.probing = h0.probing) (hfl_eq : h_unw.fuel = h0.fuel)
+    (htl_eq : h_unw.tmp_len = h0.tmp_len) (hmcl_eq : h_unw.min_clr_len = h0.min_clr_len)
+    (hext_eq : h_unw.extend_len = h0.extend_len) (hoom_unw : h_unw.oom = 0#64)
+    (hdw_unw : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h_unw vs_unw)
     (hrefs_eq : arenaClauseRefs vs_unw.arena h_unw.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hun_eq : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs_unw.get a = vs0.get a)
@@ -267,7 +270,30 @@ public theorem viv_simplify_early_sat_post
         rw [List.getElem?_set_self hcr_len, Option.getD_some] at hng_c
         simp only [bne_eq_false_iff_eq] at hng_c
         exact absurd hng_c h19))
+  have hdw' : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs' := by
+    intro hdw0
+    have hcr_len : cref.toNat < vs_unw.arena.length := by
+      have := (hcw0.arena.refs_wf cref.toNat href).1; omega
+    have h19 : ((arenaHdr vs_unw.arena cref.toNat ||| 524288#32) &&& 0x00080000#32) ≠ 0#32 :=
+      fun h0 => by have hg := congrArg (·.getLsbD 19) h0; simp at hg
+    have hgarb_c : arenaClauseGarb ar' cref.toNat = true := by
+      unfold arenaClauseGarb arenaHdr; dsimp only [ar']
+      rw [List.getElem?_set_self hcr_len, Option.getD_some]; exact bne_iff_ne.mpr h19
+    refine viv_denseWatchLargeOk_markGarb_gen (hdw_unw hdw0) rfl rfl rfl
+      (fun _ => hoom_unw) hmg.1 (fun _ _ => List.Sublist.refl _) hgarb_c (fun r hr hne => ?_)
+    have hwf_r := hcw0.arena.refs_wf r hr
+    have hwf_c := hcw0.arena.refs_wf cref.toNat href
+    have hdisj := Forward.arenaRefs_disjoint hr href hne
+    have hno_r := hwf_r.2.2.1
+    have hno_c := hwf_c.2.2.1
+    have hsz_r : 2 ≤ arenaClauseSize vs_unw.arena r := by have := hwf_r.2.1; omega
+    have hsz_c : 2 ≤ arenaClauseSize vs_unw.arena cref.toNat := by have := hwf_c.2.1; omega
+    refine ⟨?_, ?_, ?_⟩
+    · unfold arenaClauseGarb arenaHdr; dsimp only [vs', ar']; rw [List.getElem?_set_ne hne.symm]
+    · dsimp only [vs', ar']; rw [List.getElem?_set_ne (by rcases hdisj with h | h; omega; omega)]
+    · dsimp only [vs', ar']; rw [List.getElem?_set_ne (by rcases hdisj with h | h; omega; omega)]
   exact hQ 1#64 h' vs' m' hcfg' hb' hlen' hcw' hnd' hl0 hdm hcv_eq hal_eq hpr_eq hfl_eq
+    htl_eq hmcl_eq hext_eq (fun h00 => False.elim (by cases h00)) hdw'
     (hmg.1.trans hrefs_eq)
     (fun a ha => by
       have : vs'.get a = vs_unw.get a := by
@@ -286,6 +312,9 @@ public theorem viv_simplify_nsz0_post
     (hcfg2 : h0.CfgEq h2) (hl2 : h2.cur_level = 0#64) (hdm : h2.dense_mode = 0#64)
     (hcv_eq : h2.cur_vars = h0.cur_vars) (hal_eq : h2.arena_len = h0.arena_len)
     (hpr_eq : h2.probing = h0.probing) (hfl_eq : h2.fuel = h0.fuel)
+    (htl_eq : h2.tmp_len = h0.tmp_len) (hmcl_eq : h2.min_clr_len = h0.min_clr_len)
+    (hext_eq : h2.extend_len = h0.extend_len) (hoom2 : h2.oom = 0#64)
+    (hdw2 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs2)
     (hrefs_eq : arenaClauseRefs vs2.arena h2.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hun_eq : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs2.get a = vs0.get a)
@@ -313,8 +342,13 @@ public theorem viv_simplify_nsz0_post
   have hcw' := Forward.coreWitnessInv_update_arena_watches_lvl0 (h' := h') (vs' := vs2)
     hcw2 hl2 rfl hl2 rfl (fun _ => hunsat.1) rfl rfl rfl rfl rfl rfl hcw2.arena hcw2.watches
     hcw2.srch_ok
+  have hdw' : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs2 := fun hdw0 hdm' l hl => by
+    have ⟨hnd, hall⟩ := hdw2 hdw0 hdm l hl
+    exact ⟨hnd, fun pr hmem =>
+      ⟨(hall pr hmem).1, (hall pr hmem).2.1, fun _ hng => (hall pr hmem).2.2 hoom2 hng⟩⟩
   exact hQ 20#64 h' vs2 m' (hcfg2.trans (by rfl)) hb' hlen' hcw' hnd2 hl2 hdm
-    hcv_eq hal_eq hpr_eq hfl_eq hrefs_eq hun_eq
+    hcv_eq hal_eq hpr_eq hfl_eq htl_eq hmcl_eq hext_eq
+    (fun h00 => False.elim (by cases h00)) hdw' hrefs_eq hun_eq
     (Or.inr (Or.inr (Or.inr rfl))) (fun _ => hunsat.2)
     (fun h00 => False.elim (by cases h00)) hm'
 
@@ -407,7 +441,7 @@ public theorem viv_simplify_nsz1_cw_garb
 public theorem viv_simplify_nsz2_cw_garb
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h2 h3 : FullHdr}
     {vs0 vs2 vs3 : ArrVals} {cref : BitVec 32} {hp : BitVec 64}
-    {R : Mem 64 → Prop} {Q : Post [i64]} {r : BitVec 64} {ar_g : List (BitVec 32)}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {r : BitVec 64} {arL ar_g : List (BitVec 32)}
     {ag' ni nr : BitVec 64} {m' : Mem 64}
     (hb3 : DenseHdrBounds h3) (hlen3 : ArrLensOk h3 vivSimplifyArrs vs3)
     (hct3 : ClauseTrailOk F0 F_cur h3 vs3) (hl3 : h3.cur_level = 0#64) (hdm : h3.dense_mode = 0#64)
@@ -416,11 +450,23 @@ public theorem viv_simplify_nsz2_cw_garb
     (hcfg02 : h0.CfgEq h2) (hcfg23 : h2.CfgEq h3) (hcap32 : h3.arena_cap = h2.arena_cap)
     (hcv3 : h3.cur_vars = h0.cur_vars) (hal3 : h3.arena_len = h0.arena_len)
     (hpr3 : h3.probing = h0.probing) (hfl3 : h3.fuel = h0.fuel)
+    (htl3 : h3.tmp_len = h0.tmp_len) (hmcl3 : h3.min_clr_len = h0.min_clr_len)
+    (hext3 : h3.extend_len = h0.extend_len)
+    (hdw3 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h3 vs3)
+    (habs3 : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h3.cur_vars.toNat,
+      ∀ pr ∈ arenaWatchLargePairs vs3.watch_stk (watchOff vs3.watch_vec l)
+        (watchSize vs3.watch_vec l), pr.2 ≠ cref)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
     (hrefs0 : arenaClauseRefs vs2.arena h2.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hun2 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs2.get a = vs0.get a)
     (hun3 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs3.get a = vs2.get a)
+    (har3_eq : vs3.arena = arL)
+    (har_g_eq : ar_g = arL.set cref.toNat (arenaHdr vs2.arena cref.toNat ||| 524288#32))
+    (hrefs_L : arenaClauseRefs arL h2.arena_len.toNat =
+      arenaClauseRefs vs2.arena h2.arena_len.toNat)
+    (ha2 : ArenaClausesInv F_cur h2.cur_vars.toNat h2.arena_len.toNat vs2.arena)
+    (href2 : cref.toNat ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat)
     (hmg_ar : arenaClauseRefs ar_g h2.arena_len.toNat =
       arenaClauseRefs vs2.arena h2.arena_len.toNat ∧
       ArenaClausesInv F_cur h2.cur_vars.toNat h2.arena_len.toNat ar_g ∧
@@ -470,7 +516,41 @@ public theorem viv_simplify_nsz2_cw_garb
           change arenaClauseRefs ar_g h3.arena_len.toNat = _; rw [hal3, hal2]
       _ = arenaClauseRefs vs2.arena h2.arena_len.toNat := hmg_ar.1
       _ = arenaClauseRefs vs0.arena h0.arena_len.toNat := hrefs0
-  exact hQ r h4 vs' m' hcfg' hb4 hlen' hcw4 hnd4 hl3 hdm hcv3 hal3 hpr3 hfl3 hrefs_fin
+  have hdw4 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h4 vs' := by
+    intro hdw0
+    have hrefs32 : arenaClauseRefs vs'.arena h3.arena_len.toNat =
+        arenaClauseRefs vs3.arena h3.arena_len.toNat := by
+      have har3_len_nat : h3.arena_len.toNat = h2.arena_len.toNat := by
+        change h3.arena_len.toNat = h2.arena_len.toNat; rw [hal3, hal2]
+      change arenaClauseRefs ar_g h3.arena_len.toNat = arenaClauseRefs vs3.arena h3.arena_len.toNat
+      rw [har3_len_nat, har3_eq, hmg_ar.1, hrefs_L]
+    have hdw3' : DenseWatchLargeOk h3 vs' :=
+      viv_denseWatchLargeOk_of_abs_upd (hdw3 hdw0) rfl rfl hrefs32 (habs3 hdw0)
+        fun r hr hne => by
+          have har3_len_nat : h3.arena_len.toNat = h2.arena_len.toNat := by
+            change h3.arena_len.toNat = h2.arena_len.toNat; rw [hal3, hal2]
+          have hr2 : r ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat := by
+            rwa [← hrefs_L, ← har3_eq, ← har3_len_nat]
+          have hwf_r := ha2.refs_wf r hr2
+          have hwf_c := ha2.refs_wf cref.toNat href2
+          have hdisj := Forward.arenaRefs_disjoint hr2 href2 hne
+          have hno_r := hwf_r.2.2.1
+          have hno_c := hwf_c.2.2.1
+          have hsz_r : 2 ≤ arenaClauseSize vs2.arena r := by have := hwf_r.2.1; omega
+          have hsz_c : 2 ≤ arenaClauseSize vs2.arena cref.toNat := by have := hwf_c.2.1; omega
+          have har_g_eq' : ar_g = vs3.arena.set cref.toNat
+              (arenaHdr vs2.arena cref.toNat ||| 524288#32) := by
+            rw [har_g_eq, har3_eq]
+          refine ⟨?_, ?_, ?_⟩
+          · unfold arenaClauseGarb arenaHdr; dsimp only [vs']
+            rw [har_g_eq', List.getElem?_set_ne hne.symm]
+          · dsimp only [vs']
+            rw [har_g_eq', List.getElem?_set_ne (by rcases hdisj with h | h; omega; omega)]
+          · dsimp only [vs']
+            rw [har_g_eq', List.getElem?_set_ne (by rcases hdisj with h | h; omega; omega)]
+    exact hdw3'
+  exact hQ r h4 vs' m' hcfg' hb4 hlen' hcw4 hnd4 hl3 hdm hcv3 hal3 hpr3 hfl3
+    htl3 hmcl3 hext3 (fun h00 => by rcases hr with rfl | rfl | rfl <;> cases h00) hdw4 hrefs_fin
     (fun a ha => by
       have : vs'.get a = vs3.get a := by
         cases a <;> first | exact False.elim (ha (by decide)) | rfl
@@ -641,8 +721,14 @@ public theorem viv_simplify_shrink_post
     (hl_end : h_end.cur_level = 0#64) (hdm_end : h_end.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
+    (hext2 : h2.extend_len = h0.extend_len)
     (hcve : h_end.cur_vars = h2.cur_vars) (hale : h_end.arena_len = h2.arena_len)
     (hpre : h_end.probing = h2.probing) (hfle : h_end.fuel = h2.fuel)
+    (htle : h_end.tmp_len = h2.tmp_len) (hmcle : h_end.min_clr_len = h2.min_clr_len)
+    (hexte : h_end.extend_len = h2.extend_len)
+    (hoom0 : r = 0#64 → h_end.oom = 0#64)
+    (hdwe : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h_end vs_end)
     (hrefs_eq : arenaClauseRefs vs_end.arena h_end.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hun2 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs2.get a = vs0.get a)
@@ -655,6 +741,7 @@ public theorem viv_simplify_shrink_post
     Q (r, PUnit.unit) m' := by
   exact hQ r h_end vs_end m' (hcfg02.trans hcfg2e) hb_end hlen_end hcw_end hnd_end
     hl_end hdm_end (hcve.trans hcv2) (hale.trans hal2) (hpre.trans hpr2) (hfle.trans hfl2)
+    (htle.trans htl2) (hmcle.trans hmcl2) (hexte.trans hext2) hoom0 hdwe
     hrefs_eq (fun a ha => (hune a ha).trans (hun2 a ha))
     (by rcases hr with rfl | rfl <;> simp)
     (fun h20 => by rcases hr with rfl | rfl <;> cases h20)
@@ -676,8 +763,12 @@ public theorem viv_unwatch_two_wp {Γ : Env}
     {Q : Post [i64]} {X : XPost}
     {after : Tup Val [] → Expr Val Cont [i64]}
     (hb0 : DenseHdrBounds h0) (hlen0 : ArrLensOk h0 vivSimplifyArrs vs0)
+    (ha0 : ArenaClausesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat vs0.arena)
     (hmw0 : ModeWatchesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat h0.wlen.toNat
       h0.dense_mode vs0.arena vs0.watch_vec vs0.watch_stk)
+    (hdm0 : h0.dense_mode = 0#64) (hoom0 : h0.oom = 0#64)
+    (href0 : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hgarb0 : arenaClauseGarb vs0.arena cref.toNat = false)
     (hcref3 : cref.toNat + 3 < vs0.arena.length)
     (hcref4 : cref.toNat + 4 < vs0.arena.length)
     (hcref_bd : cref.toNat + 4 < 2 * dimacsBound)
@@ -692,6 +783,10 @@ public theorem viv_unwatch_two_wp {Γ : Env}
         (h0.set_wusable wus2).arena_len.toNat (h0.set_wusable wus2).wlen.toNat
         (h0.set_wusable wus2).dense_mode
         { vs0 with watch_vec := wv2, watch_stk := ws2 }.arena wv2 ws2 →
+      (DenseWatchLargeOk h0 vs0 →
+        DenseWatchLargeOk (h0.set_wusable wus2) { vs0 with watch_vec := wv2, watch_stk := ws2 } ∧
+        ∀ l < 2 * (h0.set_wusable wus2).cur_vars.toNat,
+          ∀ pr ∈ arenaWatchLargePairs ws2 (watchOff wv2 l) (watchSize wv2 l), pr.2 ≠ cref) →
       (Eq ((h0.set_wusable wus2).At hp) ⋆
         ArrSet (h0.set_wusable wus2) vivSimplifyArrs
           { vs0 with watch_vec := wv2, watch_stk := ws2 } ⋆ R) m2 →
@@ -716,9 +811,29 @@ public theorem viv_unwatch_two_wp {Γ : Env}
         Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
           (Arg.var hp, Arg.var ld, Arg.var cref, PUnit.unit) after) m0 := by
   have hm_m := viv_simplify_merge_of_carved hm0c
+  have hwf0 := ha0.refs_wf cref.toNat href0
+  have hbd_ar : cref.toNat + 3 + arenaClauseSize vs0.arena cref.toNat ≤ vs0.arena.length := by
+    have := hb0.arena_len_le
+    have har0_len : vs0.arena.length = h0.arena_cap.toNat := hlen0 .arena (by decide)
+    exact Nat.le_trans hwf0.2.2.1 (Nat.le_trans hwf0.2.2.2.1 (by omega))
+  have hl0_lt : (vs0.arena[cref.toNat + 3]'hcref3).toNat < 2 * h0.cur_vars.toNat := by
+    refine ha0.lits_lt cref.toNat href0 hgarb0 _
+      ((arenaClauseLits_mem_iff hbd_ar).mpr ⟨0, by omega, ?_⟩)
+    rw [List.getElem?_eq_getElem hcref3]; rfl
+  have hl1_lt : (vs0.arena[cref.toNat + 4]'hcref4).toNat < 2 * h0.cur_vars.toNat := by
+    refine ha0.lits_lt cref.toNat href0 hgarb0 _
+      ((arenaClauseLits_mem_iff hbd_ar).mpr ⟨1, by omega, ?_⟩)
+    rw [List.getElem?_eq_getElem hcref4]; rfl
+  have hal30 : h0.arena_len.toNat < 2 ^ 30 := by
+    have := hb0.arena_len_le; have := hb0.arena_cap_lt; unfold dimacsBound at *; omega
+  have hcr30 : (cref &&& 0xC0000000#32) = 0#32 :=
+    viv_bv32_bit30_31_zero_of_lt (by unfold dimacsBound at hcref_bd; omega)
+  have hwat0 : WatchesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat h0.wlen.toNat
+      vs0.arena vs0.watch_vec vs0.watch_stk := by
+    simpa [ModeWatchesInv, hdm0] using hmw0
   refine viv_unwatch_one_wp hUnwatch vivSimplifyArrs_nodup (by decide)
     hb0 hlen0 hmw0 hm_m ?_
-  intro wus1 wv1 ws1 m1 _ hb1 hlen1 hmw1 hm1
+  intro wus1 wv1 ws1 m1 _ hb1 hlen1 hmw1 hsub1_fn habs1_fn hm1
   have hcref_idx4 : ((BitVec.setWidth 64 cref + 4#64) * 4#64).toNat / 4 = cref.toNat + 4 := by
     unfold dimacsBound at *; grind (instances := 0)
   have hm1c := viv_simplify_carve_mem hm1
@@ -730,8 +845,33 @@ public theorem viv_unwatch_two_wp {Γ : Env}
       clear hm1c
       refine viv_unwatch_one_wp hUnwatch vivSimplifyArrs_nodup (by decide)
         hb1 hlen1 hmw1 hm1m ?_
-      intro wus2 wv2 ws2 m2 _ hb2 hlen2 hmw2 hm2
-      exact hK wus2 wv2 ws2 m2 rfl hb2 hlen2 hmw2 hm2
+      intro wus2 wv2 ws2 m2 _ hb2 hlen2 hmw2 hsub2_fn habs2_fn hm2
+      have hdw_abs : DenseWatchLargeOk h0 vs0 →
+          DenseWatchLargeOk (h0.set_wusable wus2) { vs0 with watch_vec := wv2, watch_stk := ws2 } ∧
+          ∀ l < 2 * (h0.set_wusable wus2).cur_vars.toNat,
+            ∀ pr ∈ arenaWatchLargePairs ws2 (watchOff wv2 l) (watchSize wv2 l), pr.2 ≠ cref := by
+        intro hdw0
+        have hsub1 := hsub1_fn hdm0 F_cur h0.arena_len.toNat vs0.arena hal30 hwat0
+        have habs1 := habs1_fn hl0_lt hcr30 hdm0 F_cur h0.arena_len.toNat vs0.arena hal30 hwat0
+          (hdw0 hdm0 _ hl0_lt).1
+        have hwat1 : WatchesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat h0.wlen.toNat
+            vs0.arena wv1 ws1 := by
+          change ModeWatchesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat h0.wlen.toNat
+            h0.dense_mode vs0.arena wv1 ws1 at hmw1
+          simp only [ModeWatchesInv, hdm0, ↓reduceIte] at hmw1; exact hmw1
+        have hsub2 := hsub2_fn hdm0 F_cur h0.arena_len.toNat vs0.arena hal30 hwat1
+        have hnd1 : ((arenaWatchLargePairs ws1 (watchOff wv1
+            (vs0.arena[cref.toNat + 4]'hcref4).toNat)
+            (watchSize wv1 (vs0.arena[cref.toNat + 4]'hcref4).toNat)).map (·.2.toNat)).Nodup :=
+          ((hsub1 _ hl1_lt).map _).nodup (hdw0 hdm0 _ hl1_lt).1
+        have habs2 := habs2_fn hl1_lt hcr30 hdm0 F_cur h0.arena_len.toNat vs0.arena hal30 hwat1 hnd1
+        exact viv_denseWatchLargeOk_unwatch_two (h2 := h0.set_wusable wus2)
+          (vs2 := { vs0 with watch_vec := wv2, watch_stk := ws2 })
+          hdw0 hdm0 hoom0 hgarb0 hl0_lt hl1_lt
+          (by rw [List.getElem?_eq_getElem hcref3]; rfl)
+          (by rw [List.getElem?_eq_getElem hcref4]; rfl)
+          hsub1 habs1 hsub2 habs2 rfl rfl rfl hdm0
+      exact hK wus2 wv2 ws2 m2 rfl hb2 hlen2 hmw2 hdw_abs hm2
 
 public theorem viv_simplify_nsz1_wp {Γ : Env}
     (hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec)
@@ -743,6 +883,9 @@ public theorem viv_simplify_nsz1_wp {Γ : Env}
     (hcfg03 : h0.CfgEq h3) (hl3 : h3.cur_level = 0#64) (hdm3 : h3.dense_mode = 0#64)
     (hcv3 : h3.cur_vars = h0.cur_vars) (hal3 : h3.arena_len = h0.arena_len)
     (hpr3 : h3.probing = h0.probing) (hfl3 : h3.fuel = h0.fuel)
+    (htl3 : h3.tmp_len = h0.tmp_len) (hmcl3 : h3.min_clr_len = h0.min_clr_len)
+    (hext3 : h3.extend_len = h0.extend_len)
+    (hdw3 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h3 vs3)
     (hrefs3 : arenaClauseRefs vs3.arena h3.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hun3 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs3.get a = vs0.get a)
@@ -805,11 +948,14 @@ public theorem viv_simplify_nsz1_wp {Γ : Env}
           CoreWitnessInv F0 F_cur h5 vs5 ∧ h5.cur_level = 0#64 ∧
           h5.dense_mode = h4.dense_mode ∧ h5.cur_vars = h4.cur_vars ∧
           h5.arena_len = h4.arena_len ∧ h5.probing = h4.probing ∧ h5.fuel = h4.fuel ∧
+          h5.tmp_len = h4.tmp_len ∧ h5.min_clr_len = h4.min_clr_len ∧
+          h5.extend_len = h4.extend_len ∧
+          (DenseWatchLargeOk h4 vs3 → DenseWatchLargeOk h5 vs5) ∧
           vs5.arena = vs3.arena ∧ (∀ a, a ∉ vivSimplifyArrs → vs5.get a = vs3.get a) ∧
           (r = 1#64 ∨ r = 20#64) ∧ (r = 20#64 → F0.Unsat) ∧
           (Eq (h5.At hp) ⋆ ArrSet h5 vivSimplifyArrs vs5 ⋆ R) m5) ?_ ?_
         · intro _ (r, ()) m5 ⟨h5, vs5, hcfg45, hb5, hlen5, hcw5, hl5, hdm5, hcv5, hal5,
-            hpr5, hfl5, har5, hun5, hr, hr20, hm5⟩
+            hpr5, hfl5, htl5, hmcl5, hext5, hdw5, har5, hun5, hr, hr20, hm5⟩
           rw [Blocks.get_here]; dsimp only
           sym =>
             fsteps_nogrp
@@ -821,7 +967,10 @@ public theorem viv_simplify_nsz1_wp {Γ : Env}
                 rw [har5, hal5, show h4.arena_len = h3.arena_len from rfl]; exact hrefs3
               exact hQ r h5 vs5 m5 ((hcfg45.trans hcfg34).trans hcfg03) hb5 hlen5 hcw5 hnd5
                 hl5 (hdm5.trans hdm3) (hcv5.trans hcv3) (hal5.trans hal3) (hpr5.trans hpr3)
-                (hfl5.trans hfl3) hrefs5 (fun a ha => (hun5 a ha).trans (hun3 a ha))
+                (hfl5.trans hfl3) (htl5.trans htl3) (hmcl5.trans hmcl3) (hext5.trans hext3)
+                (fun h00 => by rcases hr with rfl | rfl <;> cases h00)
+                (fun hdw0 => hdw5 (hdw3 hdw0))
+                hrefs5 (fun a ha => (hun5 a ha).trans (hun3 a ha))
                 (by rcases hr with rfl | rfl <;> simp) hr20
                 (fun h00 => by rcases hr with rfl | rfl <;> cases h00) hm5
         · intro Js2 hJs2
@@ -834,19 +983,19 @@ public theorem viv_simplify_nsz1_wp {Γ : Env}
               refine viv_assign_unit_call_wp hUnit vivSimplifyArrs_nodup (by decide)
                 hb4 hlen4 hcw4 hl3 hlit_lt hent hm4 ?_
               intro ok h5 vs5 m5 hcfg45 hb5 hlen5 hcw5 hl5 hdm5 hcv5 hal5 hpr5 hfl5
-                har5 hun5 hfail hm5
+                htl5 hmcl5 hext5 _ hdw5 har5 hun5 hfail hm5
               cases ok
               · sym =>
                   fsteps_nogrp
                   ftactic =>
                     exact ⟨h5, vs5, hcfg45, hb5, hlen5, hcw5, hl5, hdm5,
-                      hcv5, hal5, hpr5, hfl5, har5, hun5, Or.inr rfl,
+                      hcv5, hal5, hpr5, hfl5, htl5, hmcl5, hext5, hdw5, har5, hun5, Or.inr rfl,
                       fun _ => (hfail rfl).1, hm5⟩
               · sym =>
                   fsteps_nogrp
                   ftactic =>
                     exact ⟨h5, vs5, hcfg45, hb5, hlen5, hcw5, hl5, hdm5,
-                      hcv5, hal5, hpr5, hfl5, har5, hun5, Or.inl rfl,
+                      hcv5, hal5, hpr5, hfl5, htl5, hmcl5, hext5, hdw5, har5, hun5, Or.inl rfl,
                       fun h20 => False.elim (by cases h20), hm5⟩
   · intro Js hJs
     rw [sep_assoc] at hm
@@ -868,6 +1017,17 @@ public theorem viv_simplify_shrink_push_wp {Γ : Env}
     (hcfg03 : h0.CfgEq h3) (hl3 : h3.cur_level = 0#64) (hdm3 : h3.dense_mode = 0#64)
     (hcv3 : h3.cur_vars = h0.cur_vars) (hal3 : h3.arena_len = h0.arena_len)
     (hpr3 : h3.probing = h0.probing) (hfl3 : h3.fuel = h0.fuel)
+    (htl3 : h3.tmp_len = h0.tmp_len) (hmcl3 : h3.min_clr_len = h0.min_clr_len)
+    (hext3 : h3.extend_len = h0.extend_len)
+    (hdw3 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h3 vs3)
+    (hoom3 : h3.oom = 0#64)
+    (habs3 : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h3.cur_vars.toNat,
+      ∀ pr ∈ arenaWatchLargePairs vs3.watch_stk (watchOff vs3.watch_vec l)
+        (watchSize vs3.watch_vec l), pr.2 ≠ cref)
+    (hl0_lt : l0.toNat < 2 * h3.cur_vars.toNat) (hl1_lt : l1.toNat < 2 * h3.cur_vars.toNat)
+    (hl0_slot : (vs3.arena[cref.toNat + 3]?.getD 0#32).toNat = l0.toNat)
+    (hl1_slot : (vs3.arena[cref.toNat + 4]?.getD 0#32).toNat = l1.toNat)
+    (hne_lits : l0 ≠ l1)
     (hrefs3 : arenaClauseRefs vs3.arena h3.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hun3 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs3.get a = vs0.get a)
@@ -909,12 +1069,14 @@ public theorem viv_simplify_shrink_push_wp {Γ : Env}
     h_o.cur_level = 0#64 ∧ h_o.dense_mode = 0#64 ∧
     h_o.cur_vars = h3.cur_vars ∧ h_o.arena_len = h3.arena_len ∧
     h_o.probing = h3.probing ∧ h_o.fuel = h3.fuel ∧
+    h_o.tmp_len = h3.tmp_len ∧ h_o.min_clr_len = h3.min_clr_len ∧ h_o.extend_len = h3.extend_len ∧
+    (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk (h_o.set_oom 1#64) vs_o) ∧
     arenaClauseRefs vs_o.arena h_o.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat ∧
     (∀ a, a ∉ vivSimplifyArrs → vs_o.get a = vs3.get a) ∧
     (Eq (h_o.At hp) ⋆ ArrSet h_o vivSimplifyArrs vs_o ⋆ R) m_o) ?_ ?_
   · intro _ _ m_o ⟨h_o, vs_o, hcfg_o, hb_o, hlen_o, hcw_o, hnd_o, hl_o, hdm_o,
-      hcv_o, hal_o, hpr_o, hfl_o, hrefs_o, hun_o, hm_o⟩
+      hcv_o, hal_o, hpr_o, hfl_o, htl_o, hmcl_o, hext_o, hdw_o, hrefs_o, hun_o, hm_o⟩
     rw [Blocks.get_here]
     sym =>
       fsteps_nogrp
@@ -932,9 +1094,12 @@ public theorem viv_simplify_shrink_push_wp {Γ : Env}
         rw [ArrSet.congr_hdr (h := h_o) (h' := h_fin) rfl, ← sep_assoc] at hm_fin
         change (Eq (h_fin.At hp) ⋆ ArrSet h_fin vivSimplifyArrs vs_o ⋆ R) m_fin at hm_fin
         exact viv_simplify_shrink_post (h0 := h0) (h2 := h3) (h_end := h_fin)
-          (vs0 := vs0) (vs2 := vs3) (vs_end := vs_o)
+          (vs0 := vs0) (vs2 := vs3) (vs_end := vs_o) (r := 2#64)
           hb_fin hlen_fin hcw_fin hnd_o hcfg03 hcfg_fin hl_o hdm_o
-          hcv3 hal3 hpr3 hfl3 hcv_o hal_o hpr_o hfl_o hrefs_o hun3 hun_o (Or.inr rfl)
+          hcv3 hal3 hpr3 hfl3 htl3 hmcl3 hext3
+          hcv_o hal_o hpr_o hfl_o htl_o hmcl_o hext_o
+          (fun h00 => False.elim (by cases h00)) hdw_o
+          hrefs_o hun3 hun_o (Or.inr rfl)
           (fun h00 => False.elim (by cases h00)) hQ hm_fin
   · intro Js hJs
     have hm_j : (Eq (h3.At hp) ⋆ ArrSet h3 vivSimplifyArrs vs3 ⋆ R) m := hm
@@ -944,10 +1109,11 @@ public theorem viv_simplify_shrink_push_wp {Γ : Env}
         refine viv_push_watch_one_wp hPush vivSimplifyArrs_nodup (by decide)
           hb3 hlen3 (by grind (instances := 0)) (by grind (instances := 0))
           hcref_ne hcref_lt href3 hw3 hm_j ?_
-        intro ok1 wlen1 wus1 wv1 ws1 wso1 m1 hcfg34 hb4 hlen4 hw4 hm4
+        intro ok1 wlen1 wus1 wv1 ws1 wso1 m1 hcfg34 hb4 hlen4 hw4 hpw1 hm4
         let h4 := (h3.set_wlen wlen1).set_wusable wus1
         let vs4 := { vs3 with watch_vec := wv1, watch_stk := ws1, wsort := wso1 }
         have hdm4 : h4.dense_mode = 0#64 := hdm3
+        have hoom4 : h4.oom = 0#64 := hoom3
         have hmw4 : ModeWatchesInv F_cur h4.cur_vars.toNat h4.arena_len.toNat h4.wlen.toNat
             h4.dense_mode vs4.arena wv1 ws1 := by
           unfold ModeWatchesInv; rw [ite_eq_left_of_eq_true _ _ (eq_true hdm4)]; exact hw4
@@ -961,22 +1127,40 @@ public theorem viv_simplify_shrink_push_wp {Γ : Env}
             have h3_ : a ≠ .wsort := fun h => ha (h ▸ by decide)
             cases a <;> first | exact False.elim (h1 rfl) | exact False.elim (h2 rfl) |
               exact False.elim (h3_ rfl) | rfl
+        have hw0_1_lt : (l1 &&& 0x7FFFFFFF#32).toNat < 2 * h3.cur_vars.toNat :=
+          Nat.lt_of_le_of_lt (by rw [BitVec.toNat_and]; exact Nat.and_le_left) hl1_lt
+        have hw0_1_f : ((l1 &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 := by
+          rw [BitVec.and_assoc,
+            show (0x7FFFFFFF#32 &&& 0x80000000#32 : BitVec 32) = 0#32 from rfl, BitVec.and_zero]
         cases ok1
-        · sym =>
+        · have hpw1_f : Dense.PushWatchPost h3 vs3.watch_vec vs3.watch_stk l0
+              (l1 &&& 0x7FFFFFFF#32) cref 2#32 false h4.wlen vs4.watch_vec vs4.watch_stk
+              vs4.wsort :=
+            hpw1
+          have hdw_o1 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk (h4.set_oom 1#64) vs4 := by
+            intro hdw0
+            exact viv_denseWatchLargeOk_push_one_oom
+              (habs3 hdw0 l0.toNat hl0_lt) (hdw3 hdw0) hdm3 href3 rfl hl0_lt hw0_1_lt hw0_1_f
+              hw3 hpw1_f rfl rfl hdm4
+          sym =>
             fsteps_nogrp
             ftactic =>
               exact ⟨h4, vs4, hcfg34, hb4, hlen4, hcw4, hnd3, hl3, hdm3,
-                rfl, rfl, rfl, rfl, hrefs3, hun4, hm4⟩
-        · sym =>
+                rfl, rfl, rfl, rfl, rfl, rfl, rfl, hdw_o1, hrefs3, hun4, hm4⟩
+        · have hpw1_t : Dense.PushWatchPost h3 vs3.watch_vec vs3.watch_stk l0
+              (l1 &&& 0x7FFFFFFF#32) cref 2#32 true h4.wlen vs4.watch_vec vs4.watch_stk vs4.wsort :=
+            hpw1
+          sym =>
             fsteps_nogrp
             ftactic =>
               refine viv_push_watch_one_wp hPush vivSimplifyArrs_nodup (by decide)
                 hb4 hlen4 (by grind (instances := 0)) (by grind (instances := 0))
                 hcref_ne hcref_lt href3 hw4 hm4 ?_
-              intro ok2 wlen2 wus2 wv2 ws2 wso2 m2 hcfg45 hb5 hlen5 hw5 hm5
+              intro ok2 wlen2 wus2 wv2 ws2 wso2 m2 hcfg45 hb5 hlen5 hw5 hpw2 hm5
               let h5 := (h4.set_wlen wlen2).set_wusable wus2
               let vs5 := { vs4 with watch_vec := wv2, watch_stk := ws2, wsort := wso2 }
               have hdm5 : h5.dense_mode = 0#64 := hdm3
+              have hoom5 : h5.oom = 0#64 := hoom4
               have hmw5 : ModeWatchesInv F_cur h5.cur_vars.toNat h5.arena_len.toNat h5.wlen.toNat
                   h5.dense_mode vs5.arena wv2 ws2 := by
                 unfold ModeWatchesInv; rw [ite_eq_left_of_eq_true _ _ (eq_true hdm5)]; exact hw5
@@ -993,17 +1177,58 @@ public theorem viv_simplify_shrink_push_wp {Γ : Env}
                     cases a <;> first | exact False.elim (h1 rfl) | exact False.elim (h2 rfl) |
                       exact False.elim (h3_ rfl) | rfl
                   exact heq.trans this
+              have hw0_2_lt : (l0 &&& 0x7FFFFFFF#32).toNat < 2 * h4.cur_vars.toNat :=
+                Nat.lt_of_le_of_lt (by rw [BitVec.toNat_and]; exact Nat.and_le_left) hl0_lt
+              have hw0_2_f : ((l0 &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 := by
+                rw [BitVec.and_assoc,
+                  show (0x7FFFFFFF#32 &&& 0x80000000#32 : BitVec 32) = 0#32 from rfl,
+                  BitVec.and_zero]
               cases ok2
-              · sym =>
+              · have hpw2_f : Dense.PushWatchPost h4 vs4.watch_vec vs4.watch_stk l1
+                    (l0 &&& 0x7FFFFFFF#32) cref 2#32 false h5.wlen vs5.watch_vec vs5.watch_stk
+                    vs5.wsort :=
+                  hpw2
+                have hdw_o2 :
+                    DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk (h5.set_oom 1#64) vs5 := by
+                  intro hdw0
+                  have hdw4' : DenseWatchLargeOk h4 vs4 := viv_denseWatchLargeOk_push_one_ok
+                    (habs3 hdw0 l0.toNat hl0_lt) (hdw3 hdw0) hdm3 hdm4 rfl rfl hoom3 hoom4 rfl rfl
+                    href3 hl0_lt hw0_1_lt hw0_1_f (Or.inl hl0_slot) hw3 hpw1_t
+                  have habs4 : ∀ pr ∈ arenaWatchLargePairs vs4.watch_stk
+                      (watchOff vs4.watch_vec l1.toNat) (watchSize vs4.watch_vec l1.toNat),
+                      pr.2 ≠ cref := by
+                    intro pr hmem
+                    obtain ⟨_, _, _, _, _, hoth, _, _⟩ := hpw1_t
+                    have hne : l1.toNat ≠ l0.toNat :=
+                      fun h => hne_lits (BitVec.eq_of_toNat_eq h).symm
+                    obtain ⟨hsz, hpre⟩ := hoth l1.toNat hl1_lt hne
+                    have hmem0 : pr ∈ arenaWatchLargePairs vs3.watch_stk
+                        (watchOff vs3.watch_vec l1.toNat) (watchSize vs3.watch_vec l1.toNat) := by
+                      rwa [hsz, arenaWatchLargePairs_congr_slice hpre] at hmem
+                    exact habs3 hdw0 l1.toNat hl1_lt pr hmem0
+                  exact viv_denseWatchLargeOk_push_one_oom habs4 hdw4' hdm4 href3 rfl
+                    hl1_lt hw0_2_lt hw0_2_f hw4 hpw2_f rfl rfl hdm5
+                sym =>
                   fsteps_nogrp
                   ftactic =>
                     exact ⟨h5, vs5, hcfg34.trans hcfg45, hb5, hlen5, hcw5,
-                      hnd3, hl3, hdm3, rfl, rfl, rfl, rfl, hrefs3, hun5, hm5⟩
-              · sym =>
+                      hnd3, hl3, hdm3, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hdw_o2, hrefs3, hun5, hm5⟩
+              · have hpw2_t : Dense.PushWatchPost h4 vs4.watch_vec vs4.watch_stk l1
+                    (l0 &&& 0x7FFFFFFF#32) cref 2#32 true h5.wlen vs5.watch_vec vs5.watch_stk
+                    vs5.wsort :=
+                  hpw2
+                have hdw_ok2 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h5 vs5 := fun hdw0 =>
+                  viv_denseWatchLargeOk_push_two_ok (h0 := h3) (h1 := h4) (h2 := h5)
+                    (vs0 := vs3) (vs1 := vs4) (vs2 := vs5)
+                    (habs3 hdw0) (hdw3 hdw0) hdm3 hoom3 href3 hgarb3
+                    (fun _ _ _ => rfl) rfl rfl hl0_lt hl1_lt hl0_slot hl1_slot hne_lits hw3 hpw1_t
+                    rfl rfl hdm4 hoom4 hw4 hpw2_t rfl rfl hdm5 hoom5
+                sym =>
                   fsteps_nogrp
                   ftactic =>
-                    exact viv_simplify_shrink_post hb5 hlen5 hcw5 hnd3 hcfg03
-                      (hcfg34.trans hcfg45) hl3 hdm3 hcv3 hal3 hpr3 hfl3 rfl rfl rfl rfl
+                    exact viv_simplify_shrink_post (r := 0#64) hb5 hlen5 hcw5 hnd3 hcfg03
+                      (hcfg34.trans hcfg45) hl3 hdm3 hcv3 hal3 hpr3 hfl3 htl3 hmcl3 hext3
+                      rfl rfl rfl rfl rfl rfl rfl (fun _ => hoom5) hdw_ok2
                       hrefs3 hun3 hun5 (Or.inl rfl)
                       (fun _ => ⟨href3, hgarb3⟩) hQ hm5
 
@@ -1016,6 +1241,9 @@ public theorem viv_simplify_early_sat_wp {Γ : Env}
     (hcfg02 : h0.CfgEq h2) (hl2 : h2.cur_level = 0#64) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
+    (hext2 : h2.extend_len = h0.extend_len) (hoom2 : h2.oom = 0#64)
+    (hdw2 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs2)
     (har2 : vs2.arena = vs0.arena)
     (hun2 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs2.get a = vs0.get a)
     (href2 : cref.toNat ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat)
@@ -1112,7 +1340,7 @@ public theorem viv_simplify_early_sat_wp {Γ : Env}
               rw [har2, hal2]
             exact viv_simplify_early_sat_post (h0 := h0) (vs0 := vs0)
               (hp := hp) (R := R) hb2 hlen2 hcw2 (by rw [har2, hal2]; exact hnd0) hcfg02
-              hl2 hdm2 hcv2 hal2 hpr2 hfl2 hrefs2 hun2 href2 hQ hm_fin
+              hl2 hdm2 hcv2 hal2 hpr2 hfl2 htl2 hmcl2 hext2 hoom2 hdw2 hrefs2 hun2 href2 hQ hm_fin
       · intro Js hJs
         exact viv_decr_red_irred_wp hm_es fun ni nr m_f _ _ hm_f => by
           rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm_f
@@ -1128,6 +1356,12 @@ public theorem viv_simplify_nsz2_wp {Γ : Env}
     (hcfg02 : h0.CfgEq h2) (hl2 : h2.cur_level = 0#64) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
+    (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
+    (hext2 : h2.extend_len = h0.extend_len)
+    (hdw2 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs2)
+    (habs2 : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h2.cur_vars.toNat,
+      ∀ pr ∈ arenaWatchLargePairs vs2.watch_stk (watchOff vs2.watch_vec l)
+        (watchSize vs2.watch_vec l), pr.2 ≠ cref)
     (hrefs2 : arenaClauseRefs vs2.arena h2.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat)
     (hun2 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs2.get a = vs0.get a)
@@ -1207,10 +1441,29 @@ public theorem viv_simplify_nsz2_wp {Γ : Env}
   have hmg_ar := viv_simplify_nsz1_or_2_arena hb2 hlen2 hcw2.arena hnd2 href2 harL_len houtL
   have hsrch_g := viv_simplify_nsz1_or_2_srch hb2 hlen2 hcw2.arena hnd2 hcw2.srch_ok href2
     harL_len houtL
+  have hrefs_L : arenaClauseRefs arL h2.arena_len.toNat =
+      arenaClauseRefs vs2.arena h2.arena_len.toNat :=
+    viv_arena_compact_refs_eq hcw2.arena href2 houtL
+  have hdw_L : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vsL := fun hdw0 =>
+    viv_denseWatchLargeOk_of_abs_upd (hdw2 hdw0) rfl rfl hrefs_L (habs2 hdw0) fun r hr hne => by
+      have hwf_r := hcw2.arena.refs_wf r hr
+      have hwf_c := hcw2.arena.refs_wf cref.toNat href2
+      have hdisj := Forward.arenaRefs_disjoint hr href2 hne
+      have hno_r := hwf_r.2.2.1
+      have hno_c := hwf_c.2.2.1
+      have hsz_r : 2 ≤ arenaClauseSize vs2.arena r := by have := hwf_r.2.1; omega
+      have hsz_c : 2 ≤ arenaClauseSize vs2.arena cref.toNat := by have := hwf_c.2.1; omega
+      have hbd_out : ∀ k, r ≤ k → k < r + 5 → arL[k]? = vs2.arena[k]? := fun k hk1 hk2 =>
+        houtL k (by rcases hdisj with h | h; exact Or.inl (by omega); exact Or.inr (by omega))
+      exact ⟨by unfold arenaClauseGarb arenaHdr
+                exact congrArg (fun x => (x.getD 0#32 &&& 0x00080000#32) != 0#32)
+                  (hbd_out r (Nat.le_refl _) (by omega)),
+        by dsimp only [vsL]; rw [hbd_out (r + 3) (by omega) (by omega)],
+        by dsimp only [vsL]; rw [hbd_out (r + 4) (by omega) (by omega)]⟩
   refine viv_add_bin_call_wp hBin vivSimplifyArrs_nodup (by decide)
     hb2 hlenL hctL hl2 hdm2 hcw2.watches hl0_lt hl1_lt hent hmL ?_
-  intro br h3 vs3 m3 hcfg23 hb3 hlen3 hct3 hl3 hdm3 hcv3 hal3 hpr3 hfl3 har3 hmw3 hun3
-    hbr hbr20 hm3
+  intro br h3 vs3 m3 hcfg23 hb3 hlen3 hct3 hl3 hdm3 hcv3 hal3 hpr3 hfl3
+    htl3 hmcl3 hext3 hdw3 hpairs3 har3 hmw3 hun3 hbr hbr20 hm3
   have hcref_idx0 : ((BitVec.setWidth 64 cref) * 4#64).toNat / 4 = cref.toNat := by
     unfold dimacsBound at *; grind (instances := 0)
   have har3_lt : cref.toNat < vs3.arena.length := by
@@ -1266,6 +1519,16 @@ public theorem viv_simplify_nsz2_wp {Γ : Env}
           have h2v : vsL.get a = vs2.get a := by
             cases a <;> first | exact False.elim (hne rfl) | rfl
           exact h1.trans h2v
+        have hdw3' : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h3 vs3 :=
+          fun hdw0 => hdw3 (hdw_L hdw0)
+        have habs3' : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h3.cur_vars.toNat,
+            ∀ pr ∈ arenaWatchLargePairs vs3.watch_stk (watchOff vs3.watch_vec l)
+              (watchSize vs3.watch_vec l), pr.2 ≠ cref := by
+          intro hdw0 l hl pr hmem
+          have hl2 : l < 2 * h2.cur_vars.toNat := hcv3 ▸ hl
+          change l < 2 * h2.cur_vars.toNat at hl2
+          rw [hpairs3 l hl2] at hmem
+          exact habs2 hdw0 l hl2 pr hmem
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -1273,20 +1536,26 @@ public theorem viv_simplify_nsz2_wp {Γ : Env}
               exact viv_simplify_nsz2_cw_garb (h0 := h0) (h2 := h2) (vs0 := vs0) (vs2 := vs2)
                 (cref := cref) (hp := hp) (R := R) (Q := Q) (r := 20#64) hb3 hlen3 hct3
                 hl3 hdm3 hmw3 hcfg02 hcfg23 hcap32 (hcv3.trans hcv2) (hal3.trans hal2)
-                (hpr3.trans hpr2) (hfl3.trans hfl2) hcv2 hal2 hrefs2 hun2 hun3'
+                (hpr3.trans hpr2) (hfl3.trans hfl2) (htl3.trans htl2) (hmcl3.trans hmcl2)
+                (hext3.trans hext2) hdw3' habs3' hcv2 hal2 hrefs2 hun2 hun3'
+                har3 rfl hrefs_L hcw2.arena href2
                 hmg_ar hsrch_g (Or.inr (Or.inr rfl)) (fun _ => (hbr20 hbr_eq).1) hQ hm_fin
           · ftactic =>
               exact viv_simplify_nsz2_cw_garb (h0 := h0) (h2 := h2) (vs0 := vs0) (vs2 := vs2)
                 (cref := cref) (hp := hp) (R := R) (Q := Q) (r := 2#64) hb3 hlen3 hct3
                 hl3 hdm3 hmw3 hcfg02 hcfg23 hcap32 (hcv3.trans hcv2) (hal3.trans hal2)
-                (hpr3.trans hpr2) (hfl3.trans hfl2) hcv2 hal2 hrefs2 hun2 hun3'
+                (hpr3.trans hpr2) (hfl3.trans hfl2) (htl3.trans htl2) (hmcl3.trans hmcl2)
+                (hext3.trans hext2) hdw3' habs3' hcv2 hal2 hrefs2 hun2 hun3'
+                har3 rfl hrefs_L hcw2.arena href2
                 hmg_ar hsrch_g (Or.inr (Or.inl rfl))
                   (fun h20 => False.elim (by cases h20)) hQ hm_fin
           · ftactic =>
               exact viv_simplify_nsz2_cw_garb (h0 := h0) (h2 := h2) (vs0 := vs0) (vs2 := vs2)
                 (cref := cref) (hp := hp) (R := R) (Q := Q) (r := 1#64) hb3 hlen3 hct3
                 hl3 hdm3 hmw3 hcfg02 hcfg23 hcap32 (hcv3.trans hcv2) (hal3.trans hal2)
-                (hpr3.trans hpr2) (hfl3.trans hfl2) hcv2 hal2 hrefs2 hun2 hun3'
+                (hpr3.trans hpr2) (hfl3.trans hfl2) (htl3.trans htl2) (hmcl3.trans hmcl2)
+                (hext3.trans hext2) hdw3' habs3' hcv2 hal2 hrefs2 hun2 hun3'
+                har3 rfl hrefs_L hcw2.arena href2
                 hmg_ar hsrch_g (Or.inl rfl) (fun h20 => False.elim (by cases h20)) hQ hm_fin
       · intro Js hJs
         exact viv_decr_red_irred_wp hm_es fun ni nr m_f _ _ hm_f => by

@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_rearm
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
@@ -308,7 +309,7 @@ private theorem units_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp : BitVec 64}
     {nv rbit : BitVec 32} {a_lit : Arg Val i32} {vs₀ vs : ArrVals} {R : Mem 64 → Prop}
     {m : Mem 64}
-    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec)
     (hu : UnitsStateInv F0 F_cur h₀ hp nv vs₀ h vs rbit)
     (hlit : a_lit.val.toNat < 2 * nv.toNat)
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepUnitsArrs vs ⋆ R) m)
@@ -327,11 +328,11 @@ private theorem units_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       Nat.mod_eq_of_lt (by
         have := hu.cone.nv_le_maxV; have := (sweep_maxV_bounds hscr_ge).2.1; omega)]
     exact hlit
-  rcases hu.khdr with ⟨avail', maxV', hkh'⟩
   rw [sweepUnits_carve_scr h vs] at hm
   c0_hcall hFlip
-  refine ⟨ConeModelSet F_cur vs.work_stk1 nv.toNat, h, avail', maxV', vs.scratch_buf, _,
-    ⟨hkh', hlen_scr, hu.cone.inv, hflip_lit⟩, by framecalc, fun ok scr' m' hpost hm' => ?_⟩
+  refine ⟨ConeModelSet F_cur vs.work_stk1 nv.toNat, h, vs.scratch_buf, _,
+    ⟨hscr_ge, hscr_lt, hlen_scr, hu.cone.inv, hflip_lit⟩,
+    by framecalc, fun ok scr' m' hpost hm' => ?_⟩
   exact hk ok (vs.set .scratch_buf scr') m' (unitsInv_flip_upd hu hpost)
     (sweepUnits_set_scr_mem rfl rfl (by framecalc))
 
@@ -506,7 +507,7 @@ private theorem units_add_live_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp : BitVec 64}
     {nv rbit lit : BitVec 32} {a_b : Arg Val i32} {vs₀ vs : ArrVals} {R : Mem 64 → Prop}
     {m : Mem 64}
-    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec)
+    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec)
     (hu : UnitsStateInv F0 F_cur h₀ hp nv vs₀ h vs rbit)
     (hlit : lit.toNat < 2 * nv.toNat) (hb : a_b.val = 0xFFFFFFFF#32)
     (hsem : kittenSemEntails (ConeModelSet F_cur vs.work_stk1 nv.toNat) [lit.toNat])
@@ -524,11 +525,11 @@ private theorem units_add_live_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       Nat.mod_eq_of_lt (by
         have := hu.cone.nv_le_maxV; have := (sweep_maxV_bounds hscr_ge).2.1; omega)]
     exact hlit
-  rcases hu.khdr with ⟨avail', maxV', hkh'⟩
   rw [sweepUnits_carve_scr h vs] at hm
   c0_hcall hAddLive
-  refine ⟨ConeModelSet F_cur vs.work_stk1 nv.toNat, h, avail', maxV', vs.scratch_buf, _,
-    ⟨hkh', hlen_scr, hu.cone.inv, hlit', fun _ => hsem, fun hne => absurd hb hne⟩,
+  refine ⟨ConeModelSet F_cur vs.work_stk1 nv.toNat, h, vs.scratch_buf, _,
+    ⟨hscr_ge, hu.bounds.scratch_cap_lt, hlen_scr, hu.cone.inv, hlit',
+      fun _ => hsem, fun hne => absurd hb hne⟩,
     by framecalc, fun scr' m' hpost hm' => ?_⟩
   exact hk (vs.set .scratch_buf scr') m' (unitsInv_addLive_upd hu hpost)
     (sweepUnits_set_scr_mem rfl rfl (by framecalc))
@@ -640,7 +641,7 @@ private abbrev swPreAst (J_pre : Cont [i32, i32, i64]) (hp k_ptr tlim : BitVec 6
 private theorem units_prepass_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {hp k_ptr tlim smask0 : BitVec 64}
     {nv rbit_in i_in : BitVec 32} {vs₀ vs_z : ArrVals} {R : Mem 64 → Prop} {m_sm : Mem 64}
-    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec)
     (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec)
     (huz : UnitsStateInv F0 F_cur h hp nv vs₀ h vs_z rbit_in)
     (hk_ptr : k_ptr = h.scratch_buf +
@@ -866,7 +867,7 @@ private theorem units_main_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec)
     (hSolve : Γ.Has "kissat_sweep_solve" sweepSolveSpec)
     (hUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
-    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec)
+    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec)
     (hRearm : Γ.Has "kissat_sweep_rearm" sweepRearmSpec) (hQ : UnitsPost F0 F_cur h₀ hp nv vs₀ R Q)
     (hum : UnitsStateInv F0 F_cur h₀ hp nv vs₀ h vs rm) (him : im.toNat < nv.toNat)
     (hwf : wf = 0#32 ∨ wf = 1#32) (hgv : vs.work_stk1[im.toNat]? = some gv)
@@ -1167,11 +1168,11 @@ private theorem units_main_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF 
     {F_cur : List (List Nat)} {h₀ hp_h : FullHdr} {hp pm_ptr k_ptr assump_ptr tlim : BitVec 64}
     {smask0 : BitVec 64} {nv rbit_p : BitVec 32} {vs₀ vs_p : ArrVals} {R : Mem 64 → Prop}
     {mp : Mem 64}
-    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec)
     (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec)
     (hSolve : Γ.Has "kissat_sweep_solve" sweepSolveSpec)
     (hUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
-    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec)
+    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec)
     (hRearm : Γ.Has "kissat_sweep_rearm" sweepRearmSpec) (hQ : UnitsPost F0 F_cur h₀ hp nv vs₀ R Q)
     (hup : UnitsStateInv F0 F_cur h₀ hp nv vs₀ hp_h vs_p rbit_p)
     (hpm_ptr : pm_ptr = hp_h.scratch_buf +
@@ -1365,11 +1366,11 @@ private theorem units_main_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF 
 
 public theorem kissat_sweep_backbone_units_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
-    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec)
     (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec)
     (hSolve : Γ.Has "kissat_sweep_solve" sweepSolveSpec)
     (hUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
-    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec)
+    (hAddLive : Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec)
     (hRearm : Γ.Has "kissat_sweep_rearm" sweepRearmSpec) :
     ∀ args m Q X, sweepUnitsSpec args m Q X →
       Func.wp Γ kissat_sweep_backbone_units_body args m Q X := by

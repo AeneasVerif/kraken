@@ -420,6 +420,8 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
       ArrSet h1 ArrayFieldTag.all vs1 ⋆ (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)) m1)
     (hk : ∀ r' m', (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
       (r' = 20#64 → ∃ cnf', parseDimacs cnfBytes = some cnf' ∧ cnf'.Unsat) →
+      (seed >>> 63#64 = 0#64 → r' = 10#64 →
+        ∃ cnf' α, parseDimacs cnfBytes = some cnf' ∧ cnf'.Sat α) →
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r', ()) m') :
     wp Γ Q X (solveBytesPostParseExpr cnf_ptr (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
       (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
@@ -429,6 +431,8 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
     hp seed) m1
   have hk_done : (∀ r' m', (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
       (r' = 20#64 → ∃ cnf', parseDimacs cnfBytes = some cnf' ∧ cnf'.Unsat) →
+      (seed >>> 63#64 = 0#64 → r' = 10#64 →
+        ∃ cnf' α, parseDimacs cnfBytes = some cnf' ∧ cnf'.Sat α) →
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r', ()) m') ∧ True :=
     ⟨hk, trivial⟩
   clear hk
@@ -444,7 +448,8 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
         have heq20 : pp = 20#64 := by assumption
         refine hk_done.1 20#64 m2 (.inr (.inr rfl))
           (fun _ => ⟨cnf, hparse,
-            Ref.shiftDownCnf_unsat (parseDimacs_cnfVarsPos hparse) (h20_2 heq20)⟩) ?_
+            Ref.shiftDownCnf_unsat (parseDimacs_cnfVarsPos hparse) (h20_2 heq20)⟩)
+          (fun _ h10 => absurd h10 (by decide)) ?_
         exact restore_work_region_from_hdr hwlen hfit_w hmd0 hm62 hcomp2 hb2 hl2 hreg
           (by framecalc using hm2)
     · ftactic =>
@@ -452,14 +457,15 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
           (L30Inv cnf_ptr work_ptr cnfBytes h0 cnf Pad R) ?_ ?_
         · intro _ rv m_j ⟨h3, ext3, vs3, hm63, hcomp3, hb3, hl3, hrv, h20_3, h10_3, hm_j⟩
           rw [hmv_eq]
-          exact solve_bytes_l30_wp hExtend hCheck hfit_cnf hfit_w hwlen hmd0 hb0 hparse
+          exact solve_bytes_l30_dual_wp hExtend hCheck hfit_cnf hfit_w hwlen hmd0 hb0 hparse
             hm63 hcomp3 hb3 hl3 hrv h20_3 h10_3 hreg (by framecalc using hm_j) hk_done.1
         · intro J hJ
           exact solve_bytes_post_prep_wp Ok hOk Pad hSearch hok2 hm62 hcomp2 hb2 hl2 hpp
             (by assumption) h1_2 h10_2 (by framecalc using hm2) hJ
 
-/-- WP proof for the post-`kissat_init_workspace` execution of `kissat_solve_bytes_seeded`. -/
-public theorem solve_bytes_after_init_wp {Γ : Env}
+/-- Dual SAT+UNSAT WP proof for the post-`kissat_init_workspace` execution of
+`kissat_solve_bytes_seeded`. -/
+public theorem solve_bytes_after_init_dual_wp {Γ : Env}
     (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
     (Pad : Mem 64 → Prop)
     (hParseBody : Γ.Has "kissat_parse_dimacs_body"
@@ -506,6 +512,8 @@ public theorem solve_bytes_after_init_wp {Γ : Env}
       (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
       (r' = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
       (Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → r' = 20#64) →
+      (seed >>> 63#64 = 0#64 → r' = 10#64 →
+        ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) →
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m'' → Q (r', ()) m'') :
     wp Γ Q X (solveBytesAfterInitExpr cnf_ptr (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
       (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
@@ -517,6 +525,8 @@ public theorem solve_bytes_after_init_wp {Γ : Env}
       (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
       (r' = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
       (Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → r' = 20#64) →
+      (seed >>> 63#64 = 0#64 → r' = 10#64 →
+        ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) →
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m'' → Q (r', ()) m'') ∧ True :=
     ⟨hk, trivial⟩
   clear hk
@@ -589,10 +599,15 @@ public theorem solve_bytes_after_init_wp {Γ : Env}
           · exact .inl rfl
           · exact absurd rfl (by assumption)
           · exact .inr (.inr rfl)
-        refine hk_done.1 pb m1 hpb' h20_1 hunit_force ?_
-        dsimp only [hp] at hm1_all
-        exact restore_work_region_from_hdr hwlen hfit_w hmd0 hm61 hcomp1 hb1 hl1' hreg
-          (by framecalc using hm1_all)
+        refine hk_done.1 pb m1 hpb' h20_1 hunit_force (fun _ h10 => ?_) ?_
+        · exfalso
+          rcases hpb with rfl | rfl | rfl
+          · cases h10
+          · exact absurd rfl (by assumption)
+          · cases h10
+        · dsimp only [hp] at hm1_all
+          exact restore_work_region_from_hdr hwlen hfit_w hmd0 hm61 hcomp1 hb1 hl1' hreg
+            (by framecalc using hm1_all)
     · ftactic =>
         have heq1 : pb = 1#64 := by assumption
         have hno_unit : Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → False :=
@@ -602,9 +617,11 @@ public theorem solve_bytes_after_init_wp {Γ : Env}
             exact absurd h20 (by decide)
         have hk_nu : (∀ r' m'', (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
             (r' = 20#64 → ∃ cnf', parseDimacs cnfBytes = some cnf' ∧ cnf'.Unsat) →
+            (seed >>> 63#64 = 0#64 → r' = 10#64 →
+              ∃ cnf' α, parseDimacs cnfBytes = some cnf' ∧ cnf'.Sat α) →
             (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m'' → Q (r', ()) m'') ∧ True :=
-          ⟨fun r' m'' hr' h20' hm'' =>
-            hk_done.1 r' m'' hr' h20' (fun huf => False.elim (hno_unit huf)) hm'',
+          ⟨fun r' m'' hr' h20' h10' hm'' =>
+            hk_done.1 r' m'' hr' h20' (fun huf => False.elim (hno_unit huf)) h10' hm'',
            trivial⟩
         obtain ⟨cnf, hparse, hsp1, hlvl1⟩ := h1_1 heq1
         have hsp1' := searchSparseInv_congr_prep heq_in1 hsp1
@@ -613,5 +630,62 @@ public theorem solve_bytes_after_init_wp {Γ : Env}
         exact solve_bytes_post_parse_wp Ok hOk Pad hPrep hSearch hExtend hCheck hfit_cnf hfit_w
           hwlen hmd0 hb0 hparse hmv_eq hok1 hm61 hcomp1 hb1 hl1' hsp1' hlvl1
           hreg (by framecalc using hm1_all) hk_nu.1
+
+/-- WP proof for the post-`kissat_init_workspace` execution of `kissat_solve_bytes_seeded`. -/
+public theorem solve_bytes_after_init_wp {Γ : Env}
+    (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
+    (Pad : Mem 64 → Prop)
+    (hParseBody : Γ.Has "kissat_parse_dimacs_body"
+      (parseDimacsBodySpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hPrep : Γ.Has "kissat_preprocess"
+      (preprocessSpecWith (extraArrFrame Ok preprocessArrs Pad)))
+    (hSearch : Γ.Has "kissat_search" (searchSpecWith (extraArrFrame Ok searchArrs Pad)))
+    (hExtend : Γ.Has "kissat_extend" extendSpec)
+    (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec)
+    {cnf_ptr work_ptr fuel seed : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
+    {R : Mem 64 → Prop} {h0 : FullHdr} {ext0 : List (BitVec 64)} {vs0 : ArrVals}
+    {j : Nat} {rest : List UInt8} {m' : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hfit_cnf : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
+    (hfit_w : alignPad work_ptr ≤ wlen) (hwlen : wlen ≤ 2 ^ 64)
+    (hne0 : work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes ≠
+      0#64)
+    (hok0 : Ok (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
+      BitVec.ofNat 64 fullM6ExtBytes) h0 Pad)
+    (hm60 : M6Geom
+      (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes) ext0)
+    (hb0 : SearchHdrBounds h0) (hmd0 : h0.min_depth.toNat ≤ 1000)
+    (hl0 : ArrLensOk h0 ArrayFieldTag.all vs0)
+    (hsp0 : SearchSparseInv (shiftDownCnf CNF.empty) h0 vs0)
+    (hph0 : parseHeader cnfBytes = some (h0.d.mv.toNat, h0.d.nc.toNat, rest))
+    (hj : j ≤ cnfBytes.length) (hdrop : cnfBytes.drop j = rest)
+    (hcv0 : h0.cur_vars = h0.d.mv) (hdcur0 : h0.d.cur = cnf_ptr + BitVec.ofNat 64 j)
+    (halen0 : h0.arena_len = 0#64) (hte0 : h0.trail_end = 0#64)
+    (hpr0 : h0.propagated = 0#64) (hlvl0 : h0.cur_level = 0#64)
+    (hoom0 : h0.oom = 0#64) (hinc0 : h0.inconsistent = 0#64) (hprob0 : h0.probing = 0#64)
+    (hvals0 : vs0.values = List.replicate (2 * h0.max_vars.toNat) 0#8)
+    (hwvec0 : vs0.watch_vec = List.replicate (4 * h0.max_vars.toNat) 0#32)
+    (hreg : ∀ m_body,
+      (region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
+        1152 ⋆
+       region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes -
+         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+      region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) (wlen - alignPad work_ptr) m_body)
+    (hm' : (bytes cnf_ptr cnfBytes ⋆
+      Eq (h0.At (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)) ⋆
+      array64 (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
+        BitVec.ofNat 64 fullM6ExtBytes - 2304#64) ext0 ⋆
+      ArrSet h0 ArrayFieldTag.all vs0 ⋆ (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)) m')
+    (hk : ∀ r' m'',
+      (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
+      (r' = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
+      (Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → r' = 20#64) →
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m'' → Q (r', ()) m'') :
+    wp Γ Q X (solveBytesAfterInitExpr cnf_ptr (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
+      (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
+      seed) m' :=
+  solve_bytes_after_init_dual_wp Ok hOk Pad hParseBody hPrep hSearch hExtend hCheck
+    hfit_cnf hfit_w hwlen hne0 hok0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop hcv0 hdcur0
+    halen0 hte0 hpr0 hlvl0 hoom0 hinc0 hprob0 hvals0 hwvec0 hreg hm'
+    fun r' m'' hr h20 hunit _ => hk r' m'' hr h20 hunit
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

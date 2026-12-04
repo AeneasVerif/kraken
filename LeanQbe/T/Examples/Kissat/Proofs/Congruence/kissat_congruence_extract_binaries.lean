@@ -148,6 +148,7 @@ private theorem eb_call_addBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
   refine ⟨F0, F_cur, h, vs, _,
     cg_addBinOk_of_core hc.bounds (fun t ht => hlen t (addBinArrs_sub_extractBins ht))
       hc.witness hc.cur_level_zero,
+    ⟨F_cur, h.arena_len.toNat, vs.arena, hc.witness.watches⟩,
     fun _ _ => hent, hm', fun r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hp' hm_p => ?_⟩
   let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
   obtain ⟨hcfg, hlen', hc', hcv, hfu, hal, htl, hmcl, hel, hdl, hd, har, hft, hws1, hscr⟩ :=

@@ -238,6 +238,29 @@ public theorem viv_sublist_vars_nodup {xs ys : List Nat} (hsub : xs.Sublist ys)
 
 /-! ## 2. Arena Compaction+MarkGarb, Shrink+Glue & Witness Preservation -/
 
+public theorem viv_arena_compact_refs_eq {F_cur : List (List Nat)} {cv al cref : Nat}
+    {ar0 ar1 : List (BitVec 32)}
+    (ha : ArenaClausesInv F_cur cv al ar0) (href : cref ∈ arenaClauseRefs ar0 al)
+    (hout1 : ∀ i, i < cref + 3 ∨ cref + 3 + arenaClauseSize ar0 cref ≤ i → ar1[i]? = ar0[i]?) :
+    arenaClauseRefs ar1 al = arenaClauseRefs ar0 al := by
+  refine arenaClauseRefs_congr fun r hr => ?_
+  by_cases hrc : r = cref
+  · subst hrc
+    refine arenaNextOff_congr_block (hout1 r (Or.inl (by omega)))
+      (hout1 (r + 2) (Or.inl (by omega))) fun k hk1 _ => hout1 k (Or.inr hk1)
+  · have hwf_c := ha.refs_wf cref href
+    have hwf_r := ha.refs_wf r hr
+    have hdj := Forward.arenaRefs_disjoint href hr (Ne.symm hrc)
+    refine arenaNextOff_congr_block
+      (hout1 r (by rcases hdj with h1 | h2; exact Or.inr (by omega); exact Or.inl (by omega)))
+      (hout1 (r + 2)
+        (by rcases hdj with h1 | h2; exact Or.inr (by omega); exact Or.inl (by omega)))
+      fun k hk1 hk2 =>
+        hout1 k (by
+          rcases hdj with h1 | h2
+          · exact Or.inr (by omega)
+          · exact Or.inl (by omega))
+
 public theorem viv_arena_compact_mark_garb {F_cur : List (List Nat)} {cv al cref : Nat}
     {ar0 ar1 : List (BitVec 32)}
     (hal : al ≤ ar0.length) (ha : ArenaClausesInv F_cur cv al ar0)
@@ -694,6 +717,23 @@ public theorem viv_unwatch_one_wp {Γ : Env}
       ModeWatchesInv F_cur (h.set_wusable wus').cur_vars.toNat
         (h.set_wusable wus').arena_len.toNat (h.set_wusable wus').wlen.toNat
         (h.set_wusable wus').dense_mode vs.arena wv' ws' →
+      (h.dense_mode = 0#64 →
+        ∀ (F_w : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+          alen < 2 ^ 30 →
+          WatchesInv F_w h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec vs.watch_stk →
+          ∀ l < 2 * h.cur_vars.toNat,
+            (arenaWatchLargePairs ws' (watchOff wv' l) (watchSize wv' l)).Sublist
+              (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+                (watchSize vs.watch_vec l))) →
+      (lit.toNat < 2 * h.cur_vars.toNat → (cref &&& 0xC0000000#32) = 0#32 →
+        h.dense_mode = 0#64 →
+        ∀ (F_w : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+          alen < 2 ^ 30 →
+          WatchesInv F_w h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec vs.watch_stk →
+          ((arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec lit.toNat)
+            (watchSize vs.watch_vec lit.toNat)).map (·.2.toNat)).Nodup →
+          ∀ pr ∈ arenaWatchLargePairs ws' (watchOff wv' lit.toNat)
+            (watchSize wv' lit.toNat), pr.2 ≠ cref) →
       (Eq ((h.set_wusable wus').At hp) ⋆
         ArrSet (h.set_wusable wus') as { vs with watch_vec := wv', watch_stk := ws' } ⋆ R) m' →
       wp Γ Q X (K PUnit.unit) m') :
@@ -705,7 +745,7 @@ public theorem viv_unwatch_one_wp {Γ : Env}
   · by_cases hdm : h.dense_mode = 0#64
     · simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw; exact hmw.layout
     · simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw; exact hmw.layout
-  · intro wus' wv' ws' m' _ _ hwv' hws' hlay' hmw_fn _ _ hm'
+  · intro wus' wv' ws' m' _ _ hwv' hws' hlay' hmw_fn hsub_fn habs_fn hm'
     let h' := h.set_wusable wus'
     let vs' := { vs with watch_vec := wv', watch_stk := ws' }
     have hcfg : h.CfgEq h' := by rfl
@@ -718,7 +758,8 @@ public theorem viv_unwatch_one_wp {Γ : Env}
       all_goals try exact hlen_t
       · exact hwv'
       · exact hws'
-    exact hK wus' wv' ws' m' hcfg hb' hlen' (hmw_fn F_cur h.arena_len.toNat vs.arena hmw) hm'
+    exact hK wus' wv' ws' m' hcfg hb' hlen' (hmw_fn F_cur h.arena_len.toNat vs.arena hmw)
+      hsub_fn habs_fn hm'
 
 public theorem viv_push_watch_one_wp {Γ : Env}
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
@@ -743,6 +784,7 @@ public theorem viv_push_watch_one_wp {Γ : Env}
       WatchesInv F_cur ((h.set_wlen wlen').set_wusable wus').cur_vars.toNat
         ((h.set_wlen wlen').set_wusable wus').arena_len.toNat
         ((h.set_wlen wlen').set_wusable wus').wlen.toNat vs.arena wv' ws' →
+      Dense.PushWatchPost h vs.watch_vec vs.watch_stk lit w0 cref 2#32 ok wlen' wv' ws' wso' →
       (Eq (((h.set_wlen wlen').set_wusable wus').At hp) ⋆
         ArrSet ((h.set_wlen wlen').set_wusable wus') as
           { vs with watch_vec := wv', watch_stk := ws', wsort := wso' } ⋆ R) m' →
@@ -778,7 +820,7 @@ public theorem viv_push_watch_one_wp {Γ : Env}
     · exact hws'_len
     · exact hwso'_len
   have hwat' := viv_watchesInv_of_push hw hpw hw0_flag hcref_lt hcref_mem
-  exact hK ok wlen' wus' wv' ws' wso' m' hcfg hb' hlen' hwat' hm'
+  exact hK ok wlen' wus' wv' ws' wso' m' hcfg hb' hlen' hwat' hpw hm'
 
 public theorem viv_arrLensOk_set_arena {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
     {ar' : List (BitVec 32)}
@@ -801,6 +843,9 @@ public theorem viv_arrLensOk_set_arena {h : FullHdr} {as : List ArrayFieldTag} {
   h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
   h'.cur_vars = h0.cur_vars → h'.arena_len = h0.arena_len →
   h'.probing = h0.probing → h'.fuel = h0.fuel →
+  h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
+  h'.extend_len = h0.extend_len → (r = 0#64 → h'.oom = 0#64) →
+  (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
   arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
   (∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs'.get a = vs0.get a) →
   (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
@@ -974,6 +1019,11 @@ public theorem viv_assign_unit_call_wp {Γ : Env}
       h'.arena_len = h.arena_len →
       h'.probing = h.probing →
       h'.fuel = h.fuel →
+      h'.tmp_len = h.tmp_len →
+      h'.min_clr_len = h.min_clr_len →
+      h'.extend_len = h.extend_len →
+      h'.oom = h.oom →
+      (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
       vs'.arena = vs.arena →
       (∀ a : ArrayFieldTag, a ∉ as → vs'.get a = vs.get a) →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
@@ -1012,9 +1062,14 @@ public theorem viv_assign_unit_call_wp {Γ : Env}
     rw [har_eq, hwv_eq, hws_eq]; exact hcw.watches
   have hcw' := Forward.coreWitnessInv_of_clauseTrailOk_lvl0 hok'.trail_ok hpost.cur_level_zero
     har_inv hmw_inv (har_eq ▸ hcw.srch_ok)
+  have hdw' : DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs_au := by
+    intro hdw hdm l hl
+    rw [hwv_eq, hws_eq, har_eq]
+    have ⟨hnd, hall⟩ := hdw hdm l hl
+    exact ⟨hnd, fun pr hmem => hall pr hmem⟩
   have hm_m := viv_merge hsub has_nd (by decide) hcfg hpost.unowned_eq hm'
   exact hK ok h' vs_au m' hcfg hb' hlen' hcw' hpost.cur_level_zero rfl rfl rfl rfl rfl
-    har_eq (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
+    rfl rfl rfl rfl hdw' har_eq (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
     (hpost.on_false_lt hlit_lt) hm_m
 
 public theorem viv_add_bin_call_wp {Γ : Env}
@@ -1042,6 +1097,15 @@ public theorem viv_add_bin_call_wp {Γ : Env}
       h'.arena_len = h.arena_len →
       h'.probing = h.probing →
       h'.fuel = h.fuel →
+      h'.tmp_len = h.tmp_len →
+      h'.min_clr_len = h.min_clr_len →
+      h'.extend_len = h.extend_len →
+      (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+      (∀ l < 2 * h.cur_vars.toNat,
+        arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
+          (watchSize vs'.watch_vec l) =
+        arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+          (watchSize vs.watch_vec l)) →
       vs'.arena = vs.arena →
       ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode
         ar_orig vs'.watch_vec vs'.watch_stk →
@@ -1060,7 +1124,8 @@ public theorem viv_add_bin_call_wp {Γ : Env}
   have habok : AddBinOk F0 F_cur h vs :=
     ⟨hb.max_vars_lt, hb.wcap_lt, hb.cur_vars_le, hb.wlen_le,
       hb.trail_end_le, hb.propagated_le, hl0, hlen_ab, hct, hlay⟩
-  refine ⟨F0, F_cur, h, vs, _, habok, fun _ _ => hent, hm_c, ?_⟩
+  refine ⟨F0, F_cur, h, vs, _, habok, ⟨F_cur, h.arena_len.toNat, ar_orig, hmw0⟩,
+    fun _ _ => hent, hm_c, ?_⟩
   intro r te' unass' unfl' wlen' wu' nb' oom' inc' vs_ab m' h' hpost hm'
   have hcfg : h.CfgEq h' := by rfl
   have hok' := hpost.ok
@@ -1080,9 +1145,25 @@ public theorem viv_add_bin_call_wp {Γ : Env}
     have hext := Forward.modeWatchesInv_of_bin_extend (vs := { vs with arena := ar_orig })
       (vs' := vs_ab) (h := h) (wl' := h'.wlen.toNat) hmw0 hok'.layout hpost.watch_ext
     exact hext
+  have hwat_orig : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+      ar_orig vs.watch_vec vs.watch_stk := by
+    simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw0; exact hmw0
+  have hpairs_eq : ∀ l < 2 * h.cur_vars.toNat,
+      arenaWatchLargePairs vs_ab.watch_stk (watchOff vs_ab.watch_vec l)
+        (watchSize vs_ab.watch_vec l) =
+      arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+        (watchSize vs.watch_vec l) :=
+    viv_largePairs_of_bin_extend hwat_orig hpost.watch_ext
+  have hdw' : DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs_ab := by
+    intro hdw hdm' l hl
+    have h0 := hdw hdm l hl
+    rw [hpairs_eq l hl, har_eq]
+    exact ⟨h0.1, fun pr hmem =>
+      let ⟨p1, p2, p3⟩ := h0.2 pr hmem
+      ⟨p1, p2, fun ho' hng => p3 (hpost.oom_zero ho') hng⟩⟩
   have hm_m := viv_merge hsub has_nd (by decide) hcfg hpost.unowned_eq hm'
   exact hK r h' vs_ab m' hcfg hb' hlen' hok'.trail_ok hok'.cur_level_zero hdm rfl rfl rfl rfl
-    har_eq hmw' (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
+    rfl rfl rfl hdw' hpairs_eq har_eq hmw' (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
     hpost.ret hpost.on_20 hm_m
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
@@ -138,8 +139,8 @@ public theorem addBinTopSpec_xfree : Spec.XFree Clause.addBinTopSpec := by xfree
   , ⟨"kitten_init", [i64, i32], [], sweepKittenInitSpec, true⟩
   , ⟨"kitten_add_clause", [i64, i64, i32], [.bool], sweepKittenAddClauseSpec, true⟩
   , ⟨"kitten_solve", [i64, i64], [i64], sweepKittenSolveSpec, true⟩
-  , ⟨"kitten_flip_literal", [i64, i32], [.bool], kittenFlipLiteralSpec, true⟩
-  , ⟨"kitten_add_live_clause", [i64, i32, i32], [], kittenAddLiveClauseSpec, true⟩
+  , ⟨"kitten_flip_literal", [i64, i32], [.bool], kittenFlipLiteralFullSpec, true⟩
+  , ⟨"kitten_add_live_clause", [i64, i32, i32], [], kittenAddLiveClauseFullSpec, true⟩
   , ⟨"kissat_assign_unit", [i64, i32], [.bool], Clause.assignUnitSpec, true⟩
   , ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64], Clause.addBinTopSpec, true⟩
   , ⟨"kissat_congruence_find", [i64, i32], [i32], congFindSpec, true⟩
@@ -167,11 +168,11 @@ public theorem has_kitten_solve {Γ : Env} (h : Γ.Sat sweepDeps) :
     sweepKittenSolveSpec_xfree
 
 public theorem has_kitten_flip_literal {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kitten_flip_literal" kittenFlipLiteralSpec :=
+    Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec :=
   Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 4) (by decide)) (by xfree)
 
 public theorem has_kitten_add_live_clause {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kitten_add_live_clause" kittenAddLiveClauseSpec :=
+    Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec :=
   Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 5) (by decide)) (by xfree)
 
 public theorem has_kissat_assign_unit {Γ : Env} (h : Γ.Sat sweepDeps) :

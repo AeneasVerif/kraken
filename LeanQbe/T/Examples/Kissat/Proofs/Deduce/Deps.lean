@@ -142,6 +142,7 @@ public theorem pushWatchSpec_xfree : Spec.XFree pushWatchSpec := by xfree
       vs.watch_vec.length = 4 * h.max_vars.toNat ∧
       vs.watch_stk.length = h.wcap.toNat ∧
       WatchStackLayout h vs.watch_vec vs.watch_stk ∧
+      h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h unwatchArrs vs ⋆ R) m ∧
       ∀ (wusable' : BitVec 64) (wvec' wstk' : List (BitVec 32)) (m' : Mem 64),
         let h' := h.set_wusable wusable'

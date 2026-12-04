@@ -55,6 +55,7 @@ private def vivClauseBrkPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
   | (i_b, confl, implied), mb =>
     ∃ (hb : FullHdr) (vsb : ArrVals) (extb : List (BitVec 64)),
       VivRel F0 F_cur hp h0 vs0 ext0 hb vsb extb ∧
+      hb.oom = 0#64 ∧
       cref.toNat ∈ arenaClauseRefs vsb.arena hb.arena_len.toNat ∧
       arenaClauseGarb vsb.arena cref.toNat = false ∧
       arenaClauseSize vsb.arena cref.toNat = sz.toNat ∧
@@ -73,6 +74,7 @@ private def vivClauseLoopInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
     (R : Mem 64 → Prop) (i : BitVec 32) (mi : Mem 64) : Prop :=
   ∃ (hb : FullHdr) (vsb : ArrVals) (extb : List (BitVec 64)),
     VivRel F0 F_cur hp h0 vs0 ext0 hb vsb extb ∧
+    hb.oom = 0#64 ∧
     i.toNat ≤ sz.toNat ∧
     hb.confl_type = 0#64 ∧
     cref.toNat ∈ arenaClauseRefs vsb.arena hb.arena_len.toNat ∧
@@ -183,6 +185,8 @@ private theorem viv_clause_finish_wp {Γ : Env}
       VivMrkZero h'.max_vars.toNat vs'.mark → h'.dense_mode = 0#64 →
       h'.cur_vars = h0.cur_vars → h'.probing = h0.probing →
       h'.fuel.toNat ≤ h0.fuel.toNat → h'.arena_len = h0.arena_len →
+      h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len → h'.extend_len = h0.extend_len →
+      (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       vs'.red_refs = vs0.red_refs → (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
@@ -192,7 +196,8 @@ private theorem viv_clause_finish_wp {Γ : Env}
     {i_b : BitVec 32} {confl : Bool} {implied : BitVec 32} {mb : Mem 64}
     (hb : vivClauseBrkPost F0 F_cur hp cref sz h0 vs0 ext0 R (i_b, confl, implied) mb) :
     wp Γ Q X (vivClauseFinishExpr hp h0.arena cref sz i_b confl implied) mb := by
-  rcases hb with ⟨hb, vsb, extb, rb, hcr_b, hng_b, hsz_b, hperm_b, hcok_b, himp_b, hall_b, hmb⟩
+  rcases hb with ⟨hb, vsb, extb, rb, hoomb, hcr_b, hng_b, hsz_b, hperm_b, hcok_b, himp_b, hall_b,
+    hmb⟩
   unfold vivClauseFinishExpr
   sym =>
     fsteps_nogrp
@@ -205,7 +210,7 @@ private theorem viv_clause_finish_wp {Γ : Env}
           have := congrArg FullHdrCfg.max_vars rb.cfg
           exact this
         have hsz_le_b : sz.toNat ≤ hb.max_vars.toNat := by rw [hmv_b]; exact hsz_le0
-        refine viv_rel_finish_call hFinish rb hsz_le_b hcr_b hng_b hsz_b hperm_b
+        refine viv_rel_finish_call hFinish rb hoomb hsz_le_b hcr_b hng_b hsz_b hperm_b
           hcok_b himp_b hall' hmb _ ?_
         intro rv extf hf vsf mf rf hretf hunsf hmf
         dsimp only
@@ -245,6 +250,7 @@ private def vivClauseNextInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
     (R : Mem 64 → Prop) (mi' : Mem 64) : Prop :=
   ∃ (hn : FullHdr) (vsn : ArrVals) (extn : List (BitVec 64)),
     VivRel F0 F_cur hp h0 vs0 ext0 hn vsn extn ∧
+    hn.oom = 0#64 ∧
     hn.confl_type = 0#64 ∧
     cref.toNat ∈ arenaClauseRefs vsn.arena hn.arena_len.toNat ∧
     arenaClauseGarb vsn.arena cref.toNat = false ∧
@@ -299,6 +305,8 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
       VivMrkZero h'.max_vars.toNat vs'.mark → h'.dense_mode = 0#64 →
       h'.cur_vars = h0.cur_vars → h'.probing = h0.probing →
       h'.fuel.toNat ≤ h0.fuel.toNat → h'.arena_len = h0.arena_len →
+      h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len → h'.extend_len = h0.extend_len →
+      (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       vs'.red_refs = vs0.red_refs → (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
@@ -308,7 +316,7 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
     (hB : ∀ bst m', vivClauseBrkPost F0 F_cur hp cref sz h0 vs0 ext0 R bst m' →
       B (bst.1, bst.2.1, bst.2.2, ()) m')
     (hJs2 : ∀ a m', vivClauseNextInv F0 F_cur hp cref sz i h0 vs0 ext0 R m' → Js2 a m')
-    (rb : VivRel F0 F_cur hp h0 vs0 ext0 hb vsb extb)
+    (rb : VivRel F0 F_cur hp h0 vs0 ext0 hb vsb extb) (hoomb : hb.oom = 0#64)
     (hconfl0 : hb.confl_type = 0#64)
     (hi_lt : i.toNat < sz.toNat) (hi_tl : i.toNat < vsb.tmp_lits.length)
     (hsz_le : sz.toNat ≤ hb.max_vars.toNat)
@@ -378,8 +386,13 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
         refine viv_rel_prop_call hProp (Arg.var (BitVec.setWidth 64 cref)) r_a hm_a _ ?_
         intro pr ext_p hp_r vs_p m_p r_p hprop _ hm_p
         dsimp only
-        obtain ⟨_, _, _, _, _, _, hun_p, _, _, _, _, hal_p, hap_p, _, hte_p, htr_p, _, _, _,
-          hret_p, h0_p, h1_p, _, _, _⟩ := hprop
+        let hun_p := hprop.unowned
+        let hap_p := hprop.arena_perm
+        let hte_p := hprop.trail_end_ge
+        let htr_p := hprop.trail_pres
+        let hret_p := hprop.ret
+        let h0_p := hprop.on_0
+        let h1_p := hprop.on_1
         have har_a_eq : vsa.arena = vsb.arena := rfl
         have htl_p_eq : vs_p.tmp_lits = vsa.tmp_lits := hun_p .tmp_lits (by decide)
         have htl_a_eq : vsa.tmp_lits = vsb.tmp_lits := rfl
@@ -406,7 +419,7 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
           fsteps_nogrp
           · ftactic =>
               refine viv_rel_bt_call hBt (Arg.imm 0#64) r_p hm_p _ ?_
-              intro hbt vsbt mbt rbt _ _ hmbt
+              intro hbt vsbt mbt rbt _ _ _ hmbt
               sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -414,8 +427,8 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
                       Q hQ hmbt
           · ftactic =>
               have hpr1 : pr = 1#64 := by assumption
-              exact hB (i, true, 0xFFFFFFFF#32) _ ⟨hp_r, vs_p, ext_p, r_p, hcr_p, hng_p,
-                hsz_p, hperm_p, fun _ => (h1_p hpr1).2,
+              exact hB (i, true, 0xFFFFFFFF#32) _ ⟨hp_r, vs_p, ext_p, r_p, (h1_p hpr1).1, hcr_p,
+                hng_p, hsz_p, hperm_p, fun _ => (h1_p hpr1).2,
                 fun h => Bool.noConfusion h,
                 fun _ _ hiz => absurd (congrArg BitVec.toNat hiz) (by omega), hm_p⟩
           · ftactic =>
@@ -426,6 +439,8 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
                 · rfl
                 · exact absurd rfl hpr_ne1
                 · exact absurd rfl hpr_ne2
+              have hoom_a : ha.oom = 0#64 := by cases hb; exact hoomb
+              have hoom_p : hp_r.oom = 0#64 := (h0_p hpr0).2.2 hoom_a
               have hsz_le_p : sz.toNat ≤ hp_r.max_vars.toNat := by
                 have hmv : hp_r.max_vars = hb.max_vars := by
                   have := congrArg FullHdrCfg.max_vars (r_p.cfg.symm.trans rb.cfg)
@@ -443,13 +458,13 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    exact hB (i, false, bi) _ ⟨hp_r, vs_p, ext_p, r_p, hcr_p, hng_p, hsz_p,
-                      hperm_p, fun h => Bool.noConfusion h, fun _ hne => hbi hne,
+                    exact hB (i, false, bi) _ ⟨hp_r, vs_p, ext_p, r_p, hoom_p, hcr_p, hng_p,
+                      hsz_p, hperm_p, fun h => Bool.noConfusion h, fun _ hne => hbi hne,
                       fun _ _ hiz => absurd (congrArg BitVec.toNat hiz) (by omega), hm_p⟩
                 · ftactic =>
                     have hconfl_p : hp_r.confl_type = 0#64 := (h0_p hpr0).2.1.trans hconfl_a
                     have hcv_p : hp_r.cur_vars = ha.cur_vars := (r_p.cv).trans (r_a.cv).symm
-                    refine ⟨hp_r, vs_p, ext_p, r_p, hconfl_p, hcr_p, hng_p, hsz_p, hperm_p,
+                    refine ⟨hp_r, vs_p, ext_p, r_p, hoom_p, hconfl_p, hcr_p, hng_p, hsz_p, hperm_p,
                       fun k hk => ?_, hm_p⟩
                     rw [htl_p_eq, htl_a_eq]
                     have h132' : (1#32 : BitVec 32).toNat = 1 := rfl
@@ -489,15 +504,12 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) :
     ∀ a m Q X, vivClauseSpec a m Q X → Func.wp Γ kissat_vivify_clause_body a m Q X := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, ext0, h0, vs0, R, hm6, hdb, hcb, hlen, hw, hnd, hlm, hmrk, hdm, hcr0, hm, hQ⟩
+    ⟨F0, F_cur, ext0, h0, vs0, R, hm6, hdb, hcb, hlen, hw, hnd, hlm, hmrk, hdm, hoom0, hcr0, hm,
+      hQ⟩
   unfold Func.wp kissat_vivify_clause_body
   dsimp only [Prod.fst, Prod.snd]
   have r0 : VivRel F0 F_cur hp h0 vs0 ext0 h0 vs0 ext0 :=
-    { cfg := FullHdr.CfgEq.refl h0, m6 := hm6, m6_rel := vivM6Rel_refl ext0,
-      bounds := hdb, cap := hcb, lens := hlen, core := hw, nodup := hnd,
-      lm := hlm, mrk := hmrk, dm := hdm, cv := rfl, prob := rfl,
-      fuel := Nat.le_refl _, alen := rfl, refs := rfl, rr := rfl,
-      unowned := fun _ _ => rfl }
+    VivRel.refl hm6 hdb hcb hlen hw hnd hlm hmrk hdm
   have har_len : vs0.arena.length = h0.arena_cap.toNat := hlen .arena (by decide)
   have hcref_wf := hw.arena.refs_wf cref.toNat hcr0
   have hcref_lt0 : cref.toNat < vs0.arena.length := by have := hdb.arena_len_le; omega
@@ -520,8 +532,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
         have hsz0 : vs0.arena[cref.toNat + 2].toNat = arenaClauseSize vs0.arena cref.toNat := by
           unfold arenaClauseSize
           rw [List.getElem?_eq_getElem hcref_lt2, Option.getD_some]
-        refine viv_rel_root_call hRoot r0 hcr0 hng0 hsz0 (viv_arena_uncarve hm) _ ?_
-        intro rv h1 vs1 m1 r1 hret huns hr0 hm1
+        refine viv_rel_root_call hRoot r0 hoom0 hcr0 hng0 hsz0 (viv_arena_uncarve hm) _ ?_
+        intro rv h1 vs1 m1 r1 hoom1 hret huns hr0 hm1
         dsimp only
         have har_len1 : vs1.arena.length = h1.arena_cap.toNat := r1.lens .arena (by decide)
         sym =>
@@ -537,6 +549,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
               exact viv_rel_ret_done r1 hret' huns Q hQ hm1
           · ftactic =>
               have hrv0 : rv = 0#64 := by assumption
+              have hoom1' : h1.oom = 0#64 := hoom1 hrv0
               obtain ⟨hcr1, hng1⟩ := hr0 hrv0
               have hcref1_wf := r1.core.arena.refs_wf cref.toNat hcr1
               have hcref1_lt2 : cref.toNat + 2 < vs1.arena.length := by
@@ -644,12 +657,14 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                               r1.core.arena.lits_lt cref.toNat hcr1 hng1 _
                                 ((viv_clause_tmp_mem_of_perm (by omega) hperm3_lits).1 k hk)
                             refine viv_rel_reuse_call hReuse r3 hsz_le_mv htmp3_lt hm3 _ ?_
-                            intro h4 vs4 m4 r4 htmp4 har4 hm4
+                            intro h4 vs4 m4 r4 hoom4 htmp4 har4 hm4
+                            have hoom4' : h4.oom = 0#64 := hoom4.trans hoom1'
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
                                   obtain ⟨r5, hcfg45⟩ := viv_rel_of_confl_clear r4
                                   let h5 := (h4.set_confl_type 0#64).set_confl_ref 0xFFFFFFFF#64
+                                  have hoom5 : h5.oom = 0#64 := by cases h4; exact hoom4'
                                   have hcr5 : cref.toNat ∈
                                       arenaClauseRefs vs4.arena h5.arena_len.toNat := by
                                     rw [r5.refs]; exact hcr0
@@ -670,8 +685,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                       rw [← this]; exact hsz_le_mv
                                     exact viv_clause_finish_wp hFinish hcr0 hsz_le0 hQ hbrk
                                   · intro B L i mi hB hRec
-                                      ⟨hb, vsb, extb, rb, hi_le, hconfl0, hcr_b, hng_b, hsz_b,
-                                        hperm_b, hff_b, hmi⟩
+                                      ⟨hb, vsb, extb, rb, hoomb, hi_le, hconfl0, hcr_b, hng_b,
+                                        hsz_b, hperm_b, hff_b, hmi⟩
                                     dsimp only at hRec ⊢
                                     have htl_b : vsb.tmp_lits.length = hb.max_vars.toNat :=
                                       rb.lens .tmp_lits (by decide)
@@ -725,7 +740,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                                   fsteps_nogrp
                                                   · ftactic =>
                                                       exact hB (i, false, bi) _ ⟨hb, vsb, extb, rb,
-                                                        hcr_b, hng_b, hsz_b, hperm_b,
+                                                        hoomb, hcr_b, hng_b, hsz_b, hperm_b,
                                                         fun h => Bool.noConfusion h,
                                                         fun _ hne => hbi hne,
                                                         fun _ _ hiz => absurd
@@ -742,8 +757,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                                   (fun _ mi' =>
                                                     vivClauseNextInv F0 F_cur hp cref sz i h0 vs0
                                                       ext0 R mi')
-                                                  (fun _ _ mi' ⟨hn, vsn, extn, rn, hcfn, hcrn,
-                                                      hngn, hszn, hpermn, hffn, hmin⟩ => by
+                                                  (fun _ _ mi' ⟨hn, vsn, extn, rn, hoomn, hcfn,
+                                                      hcrn, hngn, hszn, hpermn, hffn, hmin⟩ => by
                                                     rw [Blocks.get_here]
                                                     dsimp only
                                                     sym =>
@@ -753,8 +768,9 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                                           have := rb.bounds.max_vars_lt
                                                           unfold dimacsBound at this; omega
                                                       · ftactic =>
-                                                          refine ⟨hn, vsn, extn, rn, ?_, hcfn, hcrn,
-                                                            hngn, hszn, hpermn, hffn, hmin⟩
+                                                          refine ⟨hn, vsn, extn, rn, hoomn, ?_,
+                                                            hcfn, hcrn, hngn, hszn, hpermn,
+                                                            hffn, hmin⟩
                                                           rw [BitVec.toNat_add, h132]
                                                           have := rb.bounds.max_vars_lt
                                                           unfold dimacsBound at this; omega)
@@ -763,13 +779,12 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                                   fsteps_nogrp
                                                   · ftactic =>
                                                       exact hB (i, false, 0xFFFFFFFF#32) _
-                                                        ⟨hb, vsb, extb, rb, hcr_b, hng_b,
+                                                        ⟨hb, vsb, extb, rb, hoomb, hcr_b, hng_b,
                                                           hsz_b, hperm_b,
                                                           fun h => Bool.noConfusion h,
                                                           fun _ hne => absurd rfl hne,
                                                           fun _ _ hiz => absurd
-                                                            (congrArg BitVec.toNat hiz)
-                                                            (by omega),
+                                                            (congrArg BitVec.toNat hiz) (by omega),
                                                           hmi⟩
                                                   · ftactic =>
                                                       have heq0 : (vsb.values[
@@ -842,9 +857,10 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                                               cases hb; rfl
                                                             refine viv_clause_assign_prop_wp
                                                               hAssign hProp hBest hBt hQ hB
-                                                              (fun a m' h => hJs2 a m' h) rb hconfl0
-                                                              hi_lt hi_tl hsz_le_b hcr_b hng_b hsz_b
-                                                              hperm_b hff_b hlit_lt hbv0
+                                                              (fun a m' h => hJs2 a m' h) rb hoomb
+                                                              hconfl0 hi_lt hi_tl hsz_le_b hcr_b
+                                                              hng_b hsz_b hperm_b hff_b hlit_lt
+                                                              hbv0
                                                               (viv_frame_merge hcfg_nlvl
                                                                 (ft := vsb.frame_trail.set
                                                                   (hb.cur_level + 1#64).toNat
@@ -867,8 +883,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                                         simpa using hc_ne
                                                       have hff_lit := viv_clause_vals_ff_of_ne
                                                         rb.core hlit_lt hlit_vl hne0 hnslt
-                                                      refine ⟨hb, vsb, extb, rb, hconfl0, hcr_b,
-                                                        hng_b, hsz_b, hperm_b,
+                                                      refine ⟨hb, vsb, extb, rb, hoomb, hconfl0,
+                                                        hcr_b, hng_b, hsz_b, hperm_b,
                                                         fun k hk => ?_, hmi⟩
                                                       have h132' :
                                                           (1#32 : BitVec 32).toNat = 1 := rfl
@@ -888,7 +904,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                           rw [← htmp_pt, ← hval_pt] at hmi
                                           replace hmi := viv_tv_uncarve hmi
                                           exact hB (i, false, 0xFFFFFFFF#32) _ ⟨hb, vsb, extb, rb,
-                                            hcr_b, hng_b, hsz_b, hperm_b,
+                                            hoomb, hcr_b, hng_b, hsz_b, hperm_b,
                                             fun h => Bool.noConfusion h,
                                             fun _ hne => absurd rfl hne, fun _ _ _ => ⟨hconfl0,
                                               fun l hl => by
@@ -898,8 +914,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                                 rw [← hkl]; exact hff_b k (by omega)⟩,
                                             hmi⟩
                                   · intro B L _ hL
-                                    exact hL 0#32 _ ⟨h5, vs4, ext0, r5, Nat.zero_le _, rfl, hcr5,
-                                      by rw [har4]; exact hng1, by rw [har4]; exact hsz_eq,
+                                    exact hL 0#32 _ ⟨h5, vs4, ext0, r5, hoom5, Nat.zero_le _, rfl,
+                                      hcr5, by rw [har4]; exact hng1, by rw [har4]; exact hsz_eq,
                                       by rw [htmp4, har4]; exact hperm3_lits,
                                       fun k hk => absurd hk (Nat.not_lt_zero _),
                                       by rw [← ArrSet.congr_hdr hcfg45]; framecalc⟩

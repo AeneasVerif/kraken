@@ -447,7 +447,8 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                       c0_hcall hAddBin
                       refine ⟨F0, F_cur, h, vs3.set .arena ar,
                         (array (t := i32) h.repr repr3 ⋆ R),
-                        mergeState_to_addBinOk hst3, ?_, hm3_bin, ?_⟩
+                        mergeState_to_addBinOk hst3,
+                        ⟨F_cur, h.arena_len.toNat, ar, hst3.watches_ok⟩, ?_, hm3_bin, ?_⟩
                       · intro _ _
                         simpa [litNeg] using Clause.entails_swap2 heqv_hilo.2
                       · intro st1 te1 unass1 unfl1 wlen1 wu1 nb1 oom1 inc1 vs4 m4 h4 hpost1 hm4
@@ -515,7 +516,9 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                       c0_hcall hAddBin
                                       refine ⟨F0, F_cur, h4, vs4.set .arena ar,
                                         (array (t := i32) h4.repr vs4.repr ⋆ R),
-                                        mergeState_to_addBinOk hst4, ?_, hm4_bin, ?_⟩
+                                        mergeState_to_addBinOk hst4,
+                                        ⟨F_cur, h4.arena_len.toNat, ar, hst4.watches_ok⟩,
+                                        ?_, hm4_bin, ?_⟩
                                       · intro _ _
                                         simpa [litNeg] using Clause.entails_swap2 heqv_hilo.1
                                       · intro st2 te2 unass2 unfl2 wlen2 wu2 nb2 oom2 inc2

@@ -706,6 +706,34 @@ private theorem sep_u32_5_repack {A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 : Mem 64 → Pro
     ((A1 ⋆ B1) ⋆ (A2 ⋆ B2) ⋆ (A3 ⋆ B3) ⋆ (A4 ⋆ B4) ⋆ (A5 ⋆ B5)) m :=
   sep_ac h
 
+public theorem initRegs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 ub : Nat}
+    (ha2 : a2 = a1 + BitVec.ofNat 64 ub) (ha3 : a3 = a2 + BitVec.ofNat 64 ub)
+    (ha4 : a4 = a3 + BitVec.ofNat 64 ub) (ha5 : a5 = a4 + BitVec.ofNat 64 ub)
+    (hk1 : 4 * k1 ≤ ub) (hk2 : 4 * k2 ≤ ub) (hk3 : 4 * k3 ≤ ub)
+    (hk4 : 4 * k4 ≤ ub) (hk5 : 4 * k5 ≤ ub) (hub : 5 * ub ≤ 2 ^ 64)
+    {m : Mem 64}
+    (hm : ((region a1 (4 * k1) ⋆ region (a1 + BitVec.ofNat 64 (4 * k1)) (ub - 4 * k1)) ⋆
+      (region a2 (4 * k2) ⋆ region (a2 + BitVec.ofNat 64 (4 * k2)) (ub - 4 * k2)) ⋆
+      (region a3 (4 * k3) ⋆ region (a3 + BitVec.ofNat 64 (4 * k3)) (ub - 4 * k3)) ⋆
+      (region a4 (4 * k4) ⋆ region (a4 + BitVec.ofNat 64 (4 * k4)) (ub - 4 * k4)) ⋆
+      (region a5 (4 * k5) ⋆ region (a5 + BitVec.ofNat 64 (4 * k5)) (ub - 4 * k5))) m) :
+    region a1 (5 * ub) m := by
+  let segs : List SlabSeg :=
+    [ SlabSeg.ofRegion (4 * k1), SlabSeg.ofRegion (ub - 4 * k1),
+      SlabSeg.ofRegion (4 * k2), SlabSeg.ofRegion (ub - 4 * k2),
+      SlabSeg.ofRegion (4 * k3), SlabSeg.ofRegion (ub - 4 * k3),
+      SlabSeg.ofRegion (4 * k4), SlabSeg.ofRegion (ub - 4 * k4),
+      SlabSeg.ofRegion (4 * k5), SlabSeg.ofRegion (ub - 4 * k5) ]
+  have htot : SlabChain.totalBytes segs = 5 * ub := by
+    simp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]; omega
+  refine SlabChain.to_region_eq htot hub ?_
+  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
+  rw [show a1 + BitVec.ofNat 64 (4 * k1) + BitVec.ofNat 64 (ub - 4 * k1) = a2 by grind,
+    show a2 + BitVec.ofNat 64 (4 * k2) + BitVec.ofNat 64 (ub - 4 * k2) = a3 by grind,
+    show a3 + BitVec.ofNat 64 (4 * k3) + BitVec.ofNat 64 (ub - 4 * k3) = a4 by grind,
+    show a4 + BitVec.ofNat 64 (4 * k4) + BitVec.ofNat 64 (ub - 4 * k4) = a5 by grind]
+  exact sep_ac hm
+
 private theorem initArrs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 ub : Nat}
     {x1 x2 x3 x4 x5 : List (BitVec 32)}
     (ha2 : a2 = a1 + BitVec.ofNat 64 ub) (ha3 : a3 = a2 + BitVec.ofNat 64 ub)
@@ -738,21 +766,7 @@ private theorem initArrs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 
           (sep_mono2 (fArr32B hl3 rfl (by omega)) (fun _ h => h)))
         (sep_mono2 (fArr32B hl4 rfl (by omega)) (fun _ h => h)))
       (sep_mono2 (fArr32B hl5 rfl (by omega)) (fun _ h => h)) m hm1
-  let segs : List SlabSeg :=
-    [ SlabSeg.ofRegion (4 * k1), SlabSeg.ofRegion (ub - 4 * k1),
-      SlabSeg.ofRegion (4 * k2), SlabSeg.ofRegion (ub - 4 * k2),
-      SlabSeg.ofRegion (4 * k3), SlabSeg.ofRegion (ub - 4 * k3),
-      SlabSeg.ofRegion (4 * k4), SlabSeg.ofRegion (ub - 4 * k4),
-      SlabSeg.ofRegion (4 * k5), SlabSeg.ofRegion (ub - 4 * k5) ]
-  have htot : SlabChain.totalBytes segs = 5 * ub := by
-    simp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]; omega
-  refine SlabChain.to_region_eq htot hub ?_
-  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
-  rw [show a1 + BitVec.ofNat 64 (4 * k1) + BitVec.ofNat 64 (ub - 4 * k1) = a2 by grind,
-    show a2 + BitVec.ofNat 64 (4 * k2) + BitVec.ofNat 64 (ub - 4 * k2) = a3 by grind,
-    show a3 + BitVec.ofNat 64 (4 * k3) + BitVec.ofNat 64 (ub - 4 * k3) = a4 by grind,
-    show a4 + BitVec.ofNat 64 (4 * k4) + BitVec.ofNat 64 (ub - 4 * k4) = a5 by grind]
-  exact sep_ac hr
+  exact initRegs_u32_block ha2 ha3 ha4 ha5 hk1 hk2 hk3 hk4 hk5 hub hr
 
 private theorem sep_arr8_repack {A1 A2 A3 A4 A5 A6 A7 A8 B1 B2 B3 B4 B5 B6 B7 B8 : Mem 64 → Prop}
     {m : Mem 64}
@@ -761,17 +775,16 @@ private theorem sep_arr8_repack {A1 A2 A3 A4 A5 A6 A7 A8 B1 B2 B3 B4 B5 B6 B7 B8
       (A8 ⋆ B8)) m :=
   sep_ac h
 
-private theorem initArrs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
+public theorem initRegs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
     (hg : InitGeom hd hp avail) {m : Mem 64}
-    (hm : (array (t := i8) hd.values (List.replicate (2 * hd.max_vars.toNat) 0#8) ⋆
-        array (t := i8) hd.walk_vals (List.replicate (2 * hd.max_vars.toNat) 0#8) ⋆
-        array (t := i8) hd.lit_mark (List.replicate (2 * hd.max_vars.toNat) 0#8) ⋆
-        array (t := i8) hd.mark (List.replicate hd.max_vars.toNat 0#8) ⋆
-        array (t := i8) hd.phases (List.replicate hd.max_vars.toNat 0#8) ⋆
-        array (t := i8) hd.phases_target (List.replicate hd.max_vars.toNat 0#8) ⋆
-        array (t := i8) hd.phases_best (List.replicate hd.max_vars.toNat 0#8) ⋆
-        array (t := i8) hd.walk_best (List.replicate hd.max_vars.toNat 1#8) ⋆
-        initPadBytes hd) m) :
+    (hm : (region hd.values (2 * hd.max_vars.toNat) ⋆
+        region hd.walk_vals (2 * hd.max_vars.toNat) ⋆
+        region hd.lit_mark (2 * hd.max_vars.toNat) ⋆
+        region hd.mark hd.max_vars.toNat ⋆
+        region hd.phases hd.max_vars.toNat ⋆
+        region hd.phases_target hd.max_vars.toNat ⋆
+        region hd.phases_best hd.max_vars.toNat ⋆
+        region hd.walk_best hd.max_vars.toNat ⋆ initPadBytes hd) m) :
     region hd.values (3 * valsBytes hd.max_vars.toNat + 5 * markBytes hd.max_vars.toNat) m := by
   obtain ⟨_, pwv, plm, pmk, pph, ppt, ppb, pwb, _⟩ := initGeom_ptrs hg
   have hmx := hg.mx_lt; unfold dimacsBound at hmx
@@ -788,33 +801,6 @@ private theorem initArrs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Na
   have hvb_le : 3 * valsBytes mx + 5 * markBytes mx ≤ 2 ^ 64 := by
     unfold valsBytes markBytes; omega
   unfold initPadBytes at hm
-  have hm1 := sep_arr8_repack hm
-  have hr :
-      ((region hd.values (2 * mx) ⋆ region (hd.values + BitVec.ofNat 64 (2 * mx)) (vb - 2 * mx)) ⋆
-      (region hd.walk_vals (2 * mx) ⋆
-        region (hd.walk_vals + BitVec.ofNat 64 (2 * mx)) (vb - 2 * mx)) ⋆
-      (region hd.lit_mark (2 * mx) ⋆
-        region (hd.lit_mark + BitVec.ofNat 64 (2 * mx)) (vb - 2 * mx)) ⋆
-      (region hd.mark mx ⋆ region (hd.mark + BitVec.ofNat 64 mx) (mb - mx)) ⋆
-      (region hd.phases mx ⋆ region (hd.phases + BitVec.ofNat 64 mx) (mb - mx)) ⋆
-      (region hd.phases_target mx ⋆ region (hd.phases_target + BitVec.ofNat 64 mx) (mb - mx)) ⋆
-      (region hd.phases_best mx ⋆ region (hd.phases_best + BitVec.ofNat 64 mx) (mb - mx)) ⋆
-      (region hd.walk_best mx ⋆ region (hd.walk_best + BitVec.ofNat 64 mx) (mb - mx))) m := by
-    refine sep_mono2
-      (sep_mono2
-        (sep_mono2
-          (sep_mono2
-            (sep_mono2
-              (sep_mono2
-                (sep_mono2
-                  (sep_mono2 (fArr8B (List.length_replicate) (by omega)) (fun _ h => h))
-                  (sep_mono2 (fArr8B (List.length_replicate) (by omega)) (fun _ h => h)))
-                (sep_mono2 (fArr8B (List.length_replicate) (by omega)) (fun _ h => h)))
-              (sep_mono2 (fArr8B (List.length_replicate) (by omega)) (fun _ h => h)))
-            (sep_mono2 (fArr8B (List.length_replicate) (by omega)) (fun _ h => h)))
-          (sep_mono2 (fArr8B (List.length_replicate) (by omega)) (fun _ h => h)))
-        (sep_mono2 (fArr8B (List.length_replicate) (by omega)) (fun _ h => h)))
-      (sep_mono2 (fArr8B (List.length_replicate) (by omega)) (fun _ h => h)) m hm1
   let segs : List SlabSeg :=
     [ SlabSeg.ofRegion (2 * mx), SlabSeg.ofRegion (vb - 2 * mx),
       SlabSeg.ofRegion (2 * mx), SlabSeg.ofRegion (vb - 2 * mx),
@@ -834,9 +820,59 @@ private theorem initArrs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Na
   have add_sub : ∀ {a : BitVec 64} {n m : Nat}, n ≤ m →
       a + BitVec.ofNat 64 n + BitVec.ofNat 64 (m - n) = a + BitVec.ofNat 64 m := fun h => by
     grind
+  change (region hd.values (2 * mx) ⋆ region hd.walk_vals (2 * mx) ⋆
+    region hd.lit_mark (2 * mx) ⋆ region hd.mark mx ⋆ region hd.phases mx ⋆
+    region hd.phases_target mx ⋆ region hd.phases_best mx ⋆ region hd.walk_best mx ⋆
+    ((region (hd.values + BitVec.ofNat 64 (2 * mx)) (vb - 2 * mx) ⋆
+      region (hd.walk_vals + BitVec.ofNat 64 (2 * mx)) (vb - 2 * mx) ⋆
+      region (hd.lit_mark + BitVec.ofNat 64 (2 * mx)) (vb - 2 * mx) ⋆
+      region (hd.mark + BitVec.ofNat 64 mx) (mb - mx) ⋆
+      region (hd.phases + BitVec.ofNat 64 mx) (mb - mx) ⋆
+      region (hd.phases_target + BitVec.ofNat 64 mx) (mb - mx) ⋆
+      region (hd.phases_best + BitVec.ofNat 64 mx) (mb - mx) ⋆
+      region (hd.walk_best + BitVec.ofNat 64 mx) (mb - mx)))) m at hm
   rw [add_sub hv, ← pwv, add_sub hv, ← plm, add_sub hv, ← pmk,
     add_sub hmk, ← pph, add_sub hmk, ← ppt, add_sub hmk, ← ppb, add_sub hmk, ← pwb]
-  exact sep_ac hr
+  exact sep_ac hm
+
+private theorem initArrs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
+    (hg : InitGeom hd hp avail) {m : Mem 64}
+    (hm : (array (t := i8) hd.values (List.replicate (2 * hd.max_vars.toNat) 0#8) ⋆
+        array (t := i8) hd.walk_vals (List.replicate (2 * hd.max_vars.toNat) 0#8) ⋆
+        array (t := i8) hd.lit_mark (List.replicate (2 * hd.max_vars.toNat) 0#8) ⋆
+        array (t := i8) hd.mark (List.replicate hd.max_vars.toNat 0#8) ⋆
+        array (t := i8) hd.phases (List.replicate hd.max_vars.toNat 0#8) ⋆
+        array (t := i8) hd.phases_target (List.replicate hd.max_vars.toNat 0#8) ⋆
+        array (t := i8) hd.phases_best (List.replicate hd.max_vars.toNat 0#8) ⋆
+        array (t := i8) hd.walk_best (List.replicate hd.max_vars.toNat 1#8) ⋆
+        initPadBytes hd) m) :
+    region hd.values (3 * valsBytes hd.max_vars.toNat + 5 * markBytes hd.max_vars.toNat) m := by
+  have hmx := hg.mx_lt; unfold dimacsBound at hmx
+  have hm2 : 2 * hd.max_vars.toNat ≤ 2 ^ 64 := by omega
+  have hm1 : hd.max_vars.toNat ≤ 2 ^ 64 := by omega
+  have hrm : (region hd.values (2 * hd.max_vars.toNat) ⋆
+      region hd.walk_vals (2 * hd.max_vars.toNat) ⋆
+      region hd.lit_mark (2 * hd.max_vars.toNat) ⋆
+      region hd.mark hd.max_vars.toNat ⋆ region hd.phases hd.max_vars.toNat ⋆
+      region hd.phases_target hd.max_vars.toNat ⋆ region hd.phases_best hd.max_vars.toNat ⋆
+      region hd.walk_best hd.max_vars.toNat ⋆ initPadBytes hd) m :=
+    sep_mono2
+      (sep_mono2
+        (sep_mono2
+          (sep_mono2
+            (sep_mono2
+              (sep_mono2
+                (sep_mono2
+                  (sep_mono2 (fArr8B List.length_replicate hm2)
+                    (fArr8B List.length_replicate hm2))
+                  (fArr8B List.length_replicate hm2))
+                (fArr8B List.length_replicate hm1))
+              (fArr8B List.length_replicate hm1))
+            (fArr8B List.length_replicate hm1))
+          (fArr8B List.length_replicate hm1))
+        (fArr8B List.length_replicate hm1))
+      (fun _ h => h) m hm
+  exact initRegs_bytes_block hg hrm
 
 private theorem initArrs_tail_regs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
     (hg : InitGeom hd hp avail)
@@ -958,6 +994,58 @@ private theorem sep_tail_repack
       (A13 ⋆ (A14 ⋆ (A15 ⋆ (A16 ⋆ (A17 ⋆ (A18 ⋆ A19)))))))))))))))))) m :=
   sep_ac h
 
+public theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
+    (hg : InitGeom hd hp avail) {m : Mem 64}
+    (hr_regs : (region hd.watch_vec (16 * hd.max_vars.toNat) ⋆
+        region hd.repr (8 * hd.max_vars.toNat) ⋆
+        region hd.wsort (8 * hd.max_vars.toNat) ⋆ region hd.work_stk1 (8 * hd.max_vars.toNat) ⋆
+        region hd.work_stk2 (8 * hd.max_vars.toNat) ⋆
+        region hd.tarjan_mark (8 * hd.max_vars.toNat) ⋆
+        region hd.tarjan_reach (8 * hd.max_vars.toNat) ⋆
+        region hd.score (8 * hd.max_vars.toNat) ⋆ region hd.sim_sig (8 * hd.max_vars.toNat) ⋆
+        region hd.min_stk (8 * fullMinDepthOf hd.max_vars.toNat) ⋆
+        region hd.glue_used 256 ⋆ region hd.last_learned 64 ⋆
+        region hd.arena (4 * hd.arena_cap.toNat) ⋆ region hd.watch_stk (4 * hd.wcap.toNat) ⋆
+        region hd.delayed (12 * hd.delayed_cap.toNat) ⋆ region hd.red_refs (4 * hd.red_cap.toNat) ⋆
+        region hd.extend_stk (4 * hd.extend_cap.toNat) ⋆
+        region hd.scratch_buf (4 * hd.scratch_cap.toNat) ⋆
+        region (hd.scratch_buf + BitVec.ofNat 64 (4 * hd.scratch_cap.toNat))
+          (avail - (fullFixedBytes hd.max_vars.toNat + 4 * hd.arena_cap.toNat +
+            4 * hd.wcap.toNat + 12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat +
+            4 * hd.extend_cap.toNat + 4 * hd.scratch_cap.toNat))) m) :
+    region hd.watch_vec (avail - (1152 + 3 * valsBytes hd.max_vars.toNat +
+      5 * markBytes hd.max_vars.toNat + 15 * u32FullBytes hd.max_vars.toNat)) m := by
+  have gp := initGeom_ptrs hg
+  rcases gp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    prp, pws, pws1, pws2, ptm, ptr, psc, psg, pms, pgu, pll, par, _⟩
+  have hwstk := hg.watch_stk_eq; have hdel := hg.delayed_eq
+  have hred := hg.red_refs_eq; have hext := hg.extend_stk_eq; have hscr := hg.scratch_buf_eq
+  have hfit := hg.hp_fit
+  let mx := hd.max_vars.toNat; let md := fullMinDepthOf mx
+  let slack := avail - (fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
+    12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
+    4 * hd.scratch_cap.toNat)
+  let segs : List SlabSeg :=
+    [ SlabSeg.ofRegion (16 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
+      SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
+      SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
+      SlabSeg.ofRegion (8 * md), SlabSeg.ofRegion 256, SlabSeg.ofRegion 64,
+      SlabSeg.ofRegion (4 * hd.arena_cap.toNat), SlabSeg.ofRegion (4 * hd.wcap.toNat),
+      SlabSeg.ofRegion (12 * hd.delayed_cap.toNat), SlabSeg.ofRegion (4 * hd.red_cap.toNat),
+      SlabSeg.ofRegion (4 * hd.extend_cap.toNat), SlabSeg.ofRegion (4 * hd.scratch_cap.toNat),
+      SlabSeg.ofRegion slack ]
+  have htot : SlabChain.totalBytes segs =
+      avail - (1152 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx) :=
+    tail_slab_sum_eq avail mx hd.arena_cap.toNat hd.wcap.toNat hd.delayed_cap.toNat
+      hd.red_cap.toNat hd.extend_cap.toNat hd.scratch_cap.toNat slack hg.hsize rfl
+  have hle : avail - (1152 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx) ≤ 2 ^ 64 :=
+    Nat.le_trans (Nat.sub_le _ _) (by omega)
+  refine SlabChain.to_region_eq htot hle ?_
+  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
+  rw [← prp, ← pws, ← pws1, ← pws2, ← ptm, ← ptr, ← psc, ← psg, ← pms, ← pgu, ← pll, ← par,
+    ← hwstk, ← hdel, ← hred, ← hext, ← hscr]
+  exact sep_tail_repack hr_regs
+
 private theorem initArrs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
     (hg : InitGeom hd hp avail)
     (a : InitDynArrs hd.max_vars.toNat hd.arena_cap.toNat hd.wcap.toNat hd.delayed_cap.toNat
@@ -982,38 +1070,8 @@ private theorem initArrs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat
             4 * hd.wcap.toNat + 12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat +
             4 * hd.extend_cap.toNat + 4 * hd.scratch_cap.toNat))) m) :
     region hd.watch_vec (avail - (1152 + 3 * valsBytes hd.max_vars.toNat +
-      5 * markBytes hd.max_vars.toNat + 15 * u32FullBytes hd.max_vars.toNat)) m := by
-  have gp := initGeom_ptrs hg
-  rcases gp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    prp, pws, pws1, pws2, ptm, ptr, psc, psg, pms, pgu, pll, par, _⟩
-  have hwstk := hg.watch_stk_eq; have hdel := hg.delayed_eq
-  have hred := hg.red_refs_eq; have hext := hg.extend_stk_eq; have hscr := hg.scratch_buf_eq
-  have hfit := hg.hp_fit
-  let mx := hd.max_vars.toNat; let md := fullMinDepthOf mx
-  let slack := avail - (fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
-    12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
-    4 * hd.scratch_cap.toNat)
-  have hr_regs := initArrs_tail_regs hg a hm
-  let segs : List SlabSeg :=
-    [ SlabSeg.ofRegion (16 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
-      SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
-      SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx), SlabSeg.ofRegion (8 * mx),
-      SlabSeg.ofRegion (8 * md), SlabSeg.ofRegion 256, SlabSeg.ofRegion 64,
-      SlabSeg.ofRegion (4 * hd.arena_cap.toNat), SlabSeg.ofRegion (4 * hd.wcap.toNat),
-      SlabSeg.ofRegion (12 * hd.delayed_cap.toNat), SlabSeg.ofRegion (4 * hd.red_cap.toNat),
-      SlabSeg.ofRegion (4 * hd.extend_cap.toNat), SlabSeg.ofRegion (4 * hd.scratch_cap.toNat),
-      SlabSeg.ofRegion slack ]
-  have htot : SlabChain.totalBytes segs =
-      avail - (1152 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx) :=
-    tail_slab_sum_eq avail mx hd.arena_cap.toNat hd.wcap.toNat hd.delayed_cap.toNat
-      hd.red_cap.toNat hd.extend_cap.toNat hd.scratch_cap.toNat slack hg.hsize rfl
-  have hle : avail - (1152 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx) ≤ 2 ^ 64 :=
-    Nat.le_trans (Nat.sub_le _ _) (by omega)
-  refine SlabChain.to_region_eq htot hle ?_
-  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
-  rw [← prp, ← pws, ← pws1, ← pws2, ← ptm, ← ptr, ← psc, ← psg, ← pms, ← pgu, ← pll, ← par,
-    ← hwstk, ← hdel, ← hred, ← hext, ← hscr]
-  exact sep_tail_repack hr_regs
+      5 * markBytes hd.max_vars.toNat + 15 * u32FullBytes hd.max_vars.toNat)) m :=
+  initRegs_tail_block hg (initArrs_tail_regs hg a hm)
 
 private theorem sep_init_repack
     {V WV LM WVC RPR TMK TRC WSTK MSTK GU LL : Mem 64 → Prop}
@@ -1036,6 +1094,90 @@ private theorem sep_init_repack
      (WVC ⋆ RPR ⋆ WS ⋆ W1 ⋆ W2 ⋆ TMK ⋆ TRC ⋆ SC ⋆ SG ⋆ MSTK ⋆ GU ⋆ LL ⋆ AR ⋆ WSTK ⋆ DEL ⋆
        RD ⋆ EXT ⋆ SBF ⋆ SLK)) m :=
   sep_ac h
+
+/-- Spatial footprint of all `41` arrays as raw `region`s paired with `initPad hd avail`. -/
+@[expose] public def initArrsRegionsMem (hd : FullHdr) (avail : Nat) : Mem 64 → Prop :=
+  let mx := hd.max_vars.toNat
+  let md := fullMinDepthOf mx
+  let slack := avail - (fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
+    12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
+    4 * hd.scratch_cap.toNat)
+  ((region hd.values (2 * mx) ⋆ region hd.walk_vals (2 * mx) ⋆ region hd.lit_mark (2 * mx) ⋆
+    region hd.mark mx ⋆ region hd.phases mx ⋆ region hd.phases_target mx ⋆
+    region hd.phases_best mx ⋆ region hd.walk_best mx) ⋆
+   (region hd.flags (4 * mx) ⋆ region hd.level (4 * mx) ⋆ region hd.reason (4 * mx) ⋆
+    region hd.trail (4 * mx) ⋆ region hd.trail_pos (4 * mx)) ⋆
+   (region hd.tmp_lits (4 * mx) ⋆ region hd.heap (4 * mx) ⋆ region hd.pos (4 * mx) ⋆
+    region hd.min_clr (4 * mx) ⋆ region hd.shrink_stk (4 * mx)) ⋆
+   (region hd.q_prev (4 * mx) ⋆ region hd.q_next (4 * mx) ⋆ region hd.q_stamp (4 * mx) ⋆
+    region hd.frame_trail (4 * (mx + 1)) ⋆ region hd.frame_dec (4 * (mx + 1))) ⋆
+   (region hd.watch_vec (16 * mx) ⋆ region hd.repr (8 * mx) ⋆
+    region hd.wsort (8 * mx) ⋆ region hd.work_stk1 (8 * mx) ⋆ region hd.work_stk2 (8 * mx) ⋆
+    region hd.tarjan_mark (8 * mx) ⋆ region hd.tarjan_reach (8 * mx) ⋆
+    region hd.score (8 * mx) ⋆ region hd.sim_sig (8 * mx) ⋆
+    region hd.min_stk (8 * md) ⋆ region hd.glue_used 256 ⋆ region hd.last_learned 64 ⋆
+    region hd.arena (4 * hd.arena_cap.toNat) ⋆ region hd.watch_stk (4 * hd.wcap.toNat) ⋆
+    region hd.delayed (12 * hd.delayed_cap.toNat) ⋆ region hd.red_refs (4 * hd.red_cap.toNat) ⋆
+    region hd.extend_stk (4 * hd.extend_cap.toNat) ⋆
+    region hd.scratch_buf (4 * hd.scratch_cap.toNat))) ⋆
+  (initPadBytes hd ⋆ initPadU32A hd ⋆ initPadU32B hd ⋆ initPadU32C hd ⋆
+    region (hd.scratch_buf + BitVec.ofNat 64 (4 * hd.scratch_cap.toNat)) slack)
+
+private theorem sep_init_regs_repack
+    {B L1 L2 L3 T PB PA PC PD SLK : Mem 64 → Prop} {m : Mem 64}
+    (h : ((B ⋆ L1 ⋆ L2 ⋆ L3 ⋆ T) ⋆ (PB ⋆ PA ⋆ PC ⋆ PD ⋆ SLK)) m) :
+    ((B ⋆ PB) ⋆ (L1 ⋆ PA) ⋆ (L2 ⋆ PC) ⋆ (L3 ⋆ PD) ⋆ (T ⋆ SLK)) m :=
+  sep_ac h
+
+/-- Collapse raw `initArrsRegionsMem hd avail` into `region (hp + 1152#64) (avail - 1152)`. -/
+public theorem initArrsRegionsMem_to_region {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
+    (hg : InitGeom hd hp avail) {m : Mem 64} (hm : initArrsRegionsMem hd avail m) :
+    region (hp + 1152#64) (avail - 1152) m := by
+  have gp := initGeom_ptrs hg
+  rcases gp with ⟨pv, _, _, _, _, _, _, _, pfl, plv, prs, ptr, ptp, ptm, php, ppo,
+    pmc, psh, pqp, pqn, pqs, pft, pfd, pwv2, _⟩
+  have hmx := hg.mx_lt; unfold dimacsBound at hmx
+  have hfit := hg.hp_fit; have hsz := hg.hsize; have hfx := fullFixedBytes_lt hg.mx_lt
+  have hu4 := u32FullBytes_ge4 hd.max_vars.toNat; have hu := u32FullBytes_ge hd.max_vars.toNat
+  let mx := hd.max_vars.toNat
+  let vb := valsBytes mx; let mb := markBytes mx; let ub := u32FullBytes mx
+  have hfb : fullFixedBytes mx = 1472 + 3 * vb + 5 * mb + 15 * ub + 80 * mx +
+      8 * fullMinDepthOf mx := rfl
+  change fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
+      12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
+      4 * hd.scratch_cap.toNat ≤ avail at hsz
+  rw [hfb] at hsz
+  have hub5 : 5 * ub ≤ 2 ^ 64 := by dsimp only [ub, mx]; unfold u32FullBytes; omega
+  unfold initArrsRegionsMem at hm
+  have hm1 := sep_init_regs_repack hm
+  have hm2 : (region hd.values (3 * vb + 5 * mb) ⋆ region hd.flags (5 * ub) ⋆
+      region hd.tmp_lits (5 * ub) ⋆ region hd.q_prev (5 * ub) ⋆
+      region hd.watch_vec (avail - (1152 + 3 * vb + 5 * mb + 15 * ub))) m :=
+    sep_mono2
+      (sep_mono2
+        (sep_mono2
+          (sep_mono2 (fun _ h => initRegs_bytes_block hg h)
+            (fun _ h => initRegs_u32_block plv prs ptr ptp hu hu hu hu hu hub5
+              (sep_u32_5_repack h)))
+          (fun _ h => initRegs_u32_block php ppo pmc psh hu hu hu hu hu hub5
+            (sep_u32_5_repack h)))
+        (fun _ h => initRegs_u32_block pqn pqs pft pfd hu hu hu hu4 hu4 hub5
+          (sep_u32_5_repack h)))
+      (fun _ h => initRegs_tail_block hg (sep_ac h)) m hm1
+  let segs : List SlabSeg :=
+    [ SlabSeg.ofRegion (3 * vb + 5 * mb), SlabSeg.ofRegion (5 * ub),
+      SlabSeg.ofRegion (5 * ub), SlabSeg.ofRegion (5 * ub),
+      SlabSeg.ofRegion (avail - (1152 + 3 * vb + 5 * mb + 15 * ub)) ]
+  have htot : SlabChain.totalBytes segs = avail - 1152 := by
+    simp only [segs, SlabChain.totalBytes, SlabSeg.ofRegion]; omega
+  rw [← pv]
+  refine SlabChain.to_region_eq htot (by omega) ?_
+  simp only [segs, SlabChain.eval, SlabSeg.ofRegion, sep_emp]
+  rw [show hd.values + BitVec.ofNat 64 (3 * vb + 5 * mb) = hd.flags by grind,
+    show hd.flags + BitVec.ofNat 64 (5 * ub) = hd.tmp_lits by grind,
+    show hd.tmp_lits + BitVec.ofNat 64 (5 * ub) = hd.q_prev by grind,
+    show hd.q_prev + BitVec.ofNat 64 (5 * ub) = hd.watch_vec by grind]
+  exact sep_ac hm2
 
 /-- Collapse `initStateArrsMem hd avail a` back into `region (hp + 1152#64) (avail - 1152)`. -/
 public theorem initStateArrsMem_to_region {hd : FullHdr} {hp : BitVec 64} {avail : Nat}

@@ -196,20 +196,20 @@ structure SweepHdrBase (h : FullHdr) (hp : BitVec 64) (avail : Nat) : Prop where
   tmp_len_le : h.tmp_len.toNat ≤ h.max_vars.toNat
   min_clr_len_le : h.min_clr_len.toNat ≤ h.max_vars.toNat
 
-/-- Existentially packaged `KittenHdrOk` for `Sweep` entrypoints. -/
-@[expose] def SweepKittenHdr (h : FullHdr) (hp : BitVec 64) : Prop :=
-  ∃ avail maxV, KittenHdrOk h hp avail maxV
-
-/-- Existentially packaged `SweepHdrBase` for top-level `kissat_sweep*` entrypoints. -/
-@[expose] def SweepHdrGeom (h : FullHdr) (hp : BitVec 64) : Prop :=
-  ∃ avail, SweepHdrBase h hp avail
-
 /-- Additional scratch/delayed/extend/red bounds carried alongside `DenseHdrBounds`. -/
 structure SweepHdrBounds (h : FullHdr) : Prop where
   dense : DenseHdrBounds h
   scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
   tmp_len_le : h.tmp_len.toNat ≤ h.max_vars.toNat
   min_clr_len_le : h.min_clr_len.toNat ≤ h.max_vars.toNat
+
+/-- Required header bounds (`SweepHdrBounds` + `kittenMinScr ≤ scratch_cap`) for `Sweep` helpers. -/
+@[expose] def SweepKittenHdr (h : FullHdr) (_hp : BitVec 64) : Prop :=
+  SweepHdrBounds h ∧ kittenMinScr ≤ h.scratch_cap.toNat
+
+/-- Top-level header bounds (`SweepHdrBounds`) for `kissat_sweep*` entrypoints. -/
+@[expose] def SweepHdrGeom (h : FullHdr) (_hp : BitVec 64) : Prop :=
+  SweepHdrBounds h
 
 /-- Common `Sweep` header frame preserved across all dense sweeping operations. -/
 structure SweepDenseFrame (h h' : FullHdr) : Prop where
@@ -407,106 +407,18 @@ theorem SweepHdrBase.toKittenHdrOk {h : FullHdr} {hp : BitVec 64} {avail : Nat}
     tmp_len_le := hb.tmp_len_le
     min_clr_len_le := hb.min_clr_len_le }
 
-/-- Pure `KittenHdrOk` preservation under `FullHdr.CfgEq` and `SweepHdrBounds`. -/
+/-- Pure `SweepKittenHdr` preservation under `FullHdr.CfgEq` and `SweepHdrBounds`. -/
 theorem sweepKittenHdr_of_frame {h h' : FullHdr} {hp : BitVec 64}
     (hk : SweepKittenHdr h hp) (hb : SweepHdrBounds h') (hcfg : h.CfgEq h') :
-    SweepKittenHdr h' hp := by
-  rcases hk with ⟨avail, maxV, hk⟩
-  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
-  have hd_mv : h'.d.mv = h.d.mv := congrArg FullHdrCfg.mv hcfg
-  have hbva : h'.bva_cap = h.bva_cap := congrArg FullHdrCfg.bva_cap hcfg
-  have hd_nc : h'.d.nc = h.d.nc := congrArg FullHdrCfg.nc hcfg
-  have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
-  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hcfg
-  have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
-  have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hcfg
-  have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hcfg
+    SweepKittenHdr h' hp :=
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
-  have har : h'.arena = h.arena := congrArg FullHdrCfg.arena hcfg
-  have hwstk : h'.watch_stk = h.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
-  have hdel : h'.delayed = h.delayed := congrArg FullHdrCfg.delayed hcfg
-  have hred : h'.red_refs = h.red_refs := congrArg FullHdrCfg.red_refs hcfg
-  have hext : h'.extend_stk = h.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
-  have hscr : h'.scratch_buf = h.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-  exact ⟨avail, maxV,
-    { mv_lt := hd_mv ▸ hk.mv_lt
-      max_vars_eq := hmv ▸ hd_mv ▸ hbva ▸ hk.max_vars_eq
-      max_vars_lt := hmv ▸ hk.max_vars_lt
-      nc_lt := hd_nc ▸ hk.nc_lt
-      arena_cap_lt := hac ▸ hk.arena_cap_lt
-      wcap_lt := hwc ▸ hk.wcap_lt
-      delayed_cap_lt := hdc ▸ hk.delayed_cap_lt
-      red_cap_lt := hrc ▸ hk.red_cap_lt
-      extend_cap_lt := hec ▸ hk.extend_cap_lt
-      scratch_cap_lt := hsc ▸ hk.scratch_cap_lt
-      scr_ge := hsc ▸ hk.scr_ge
-      maxV_eq := hsc ▸ hk.maxV_eq
-      maxV_pos := hk.maxV_pos
-      avail_ge := hk.avail_ge
-      hp_fit := hk.hp_fit
-      hsize := hmv ▸ hac ▸ hwc ▸ hdc ▸ hrc ▸ hec ▸ hsc ▸ hk.hsize
-      ptrs_eq := initPtrsUpd_cfg_eq hcfg hk.ptrs_eq
-      watch_stk_eq := by rw [hwstk, har, hac]; exact hk.watch_stk_eq
-      delayed_eq := by rw [hdel, hwstk, hwc]; exact hk.delayed_eq
-      red_refs_eq := by rw [hred, hdel, hdc]; exact hk.red_refs_eq
-      extend_stk_eq := by rw [hext, hred, hrc]; exact hk.extend_stk_eq
-      scratch_buf_eq := by rw [hscr, hext, hec]; exact hk.scratch_buf_eq
-      cur_vars_le := hb.dense.cur_vars_le
-      arena_len_le := hb.dense.arena_len_le
-      wlen_le := hb.dense.wlen_le
-      trail_end_le := hb.dense.trail_end_le
-      propagated_le := hb.dense.propagated_le
-      tmp_len_le := hb.tmp_len_le
-      min_clr_len_le := hb.min_clr_len_le }⟩
+  ⟨hb, hsc ▸ hk.2⟩
 
 /-- Pure `SweepHdrGeom` preservation under `FullHdr.CfgEq` and `SweepHdrBounds`. -/
 theorem sweepHdrGeom_of_frame {h h' : FullHdr} {hp : BitVec 64}
-    (hg : SweepHdrGeom h hp) (hb : SweepHdrBounds h') (hcfg : h.CfgEq h') :
-    SweepHdrGeom h' hp := by
-  rcases hg with ⟨avail, hb0⟩
-  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
-  have hd_mv : h'.d.mv = h.d.mv := congrArg FullHdrCfg.mv hcfg
-  have hbva : h'.bva_cap = h.bva_cap := congrArg FullHdrCfg.bva_cap hcfg
-  have hd_nc : h'.d.nc = h.d.nc := congrArg FullHdrCfg.nc hcfg
-  have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
-  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hcfg
-  have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
-  have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hcfg
-  have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hcfg
-  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
-  have har : h'.arena = h.arena := congrArg FullHdrCfg.arena hcfg
-  have hwstk : h'.watch_stk = h.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
-  have hdel : h'.delayed = h.delayed := congrArg FullHdrCfg.delayed hcfg
-  have hred : h'.red_refs = h.red_refs := congrArg FullHdrCfg.red_refs hcfg
-  have hext : h'.extend_stk = h.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
-  have hscr : h'.scratch_buf = h.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-  exact ⟨avail,
-    { mv_lt := hd_mv ▸ hb0.mv_lt
-      max_vars_eq := hmv ▸ hd_mv ▸ hbva ▸ hb0.max_vars_eq
-      max_vars_lt := hmv ▸ hb0.max_vars_lt
-      nc_lt := hd_nc ▸ hb0.nc_lt
-      arena_cap_lt := hac ▸ hb0.arena_cap_lt
-      wcap_lt := hwc ▸ hb0.wcap_lt
-      delayed_cap_lt := hdc ▸ hb0.delayed_cap_lt
-      red_cap_lt := hrc ▸ hb0.red_cap_lt
-      extend_cap_lt := hec ▸ hb0.extend_cap_lt
-      scratch_cap_lt := hsc ▸ hb0.scratch_cap_lt
-      avail_ge := hb0.avail_ge
-      hp_fit := hb0.hp_fit
-      hsize := hmv ▸ hac ▸ hwc ▸ hdc ▸ hrc ▸ hec ▸ hsc ▸ hb0.hsize
-      ptrs_eq := initPtrsUpd_cfg_eq hcfg hb0.ptrs_eq
-      watch_stk_eq := by rw [hwstk, har, hac]; exact hb0.watch_stk_eq
-      delayed_eq := by rw [hdel, hwstk, hwc]; exact hb0.delayed_eq
-      red_refs_eq := by rw [hred, hdel, hdc]; exact hb0.red_refs_eq
-      extend_stk_eq := by rw [hext, hred, hrc]; exact hb0.extend_stk_eq
-      scratch_buf_eq := by rw [hscr, hext, hec]; exact hb0.scratch_buf_eq
-      cur_vars_le := hb.dense.cur_vars_le
-      arena_len_le := hb.dense.arena_len_le
-      wlen_le := hb.dense.wlen_le
-      trail_end_le := hb.dense.trail_end_le
-      propagated_le := hb.dense.propagated_le
-      tmp_len_le := hb.tmp_len_le
-      min_clr_len_le := hb.min_clr_len_le }⟩
+    (_hg : SweepHdrGeom h hp) (hb : SweepHdrBounds h') (_hcfg : h.CfgEq h') :
+    SweepHdrGeom h' hp :=
+  hb
 
 /-- Project `SweepHdrBounds` from `SweepHdrBase`. -/
 theorem sweepHdrBase_toSweepHdrBounds {h : FullHdr} {hp : BitVec 64} {avail : Nat}
@@ -543,13 +455,11 @@ theorem kittenHdrOk_toSweepHdrBounds {h : FullHdr} {hp : BitVec 64} {avail maxV 
 /-- Project `SweepHdrBounds` from `SweepKittenHdr`. -/
 theorem SweepKittenHdr.toBounds {h : FullHdr} {hp : BitVec 64}
     (hk : SweepKittenHdr h hp) : SweepHdrBounds h :=
-  let ⟨_, _, hk0⟩ := hk
-  kittenHdrOk_toSweepHdrBounds hk0
+  hk.1
 
 /-- Project `kittenMinScr ≤ h.scratch_cap.toNat` from `SweepKittenHdr`. -/
 theorem SweepKittenHdr.scr_ge {h : FullHdr} {hp : BitVec 64}
     (hk : SweepKittenHdr h hp) : kittenMinScr ≤ h.scratch_cap.toNat :=
-  let ⟨_, _, hk0⟩ := hk
-  hk0.scr_ge
+  hk.2
 
 end LeanQbe.T.Examples.Kissat.Spec.Sweep

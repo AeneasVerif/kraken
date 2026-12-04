@@ -671,17 +671,20 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     (hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec) :
     ∀ p m Q X, addBinSpec p m Q X →
       Func.wp Γ kissat_new_binary_clause_impl_body p m Q X := by
-  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hok, hent, hm, hQ⟩
+  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hok, hmw, hent, hm, hQ⟩
   refine kissat_new_binary_clause_impl_wp_framed Γ F0 F_cur clauseEmpFrame (fun _ _ _ _ => rfl)
-    (fun _ _ => True) (fun _ => True)
+    (fun h vs => ∃ (F_w : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+      Spec.Dense.ModeWatchesInv F_w h.cur_vars.toNat alen h.wlen.toNat h.dense_mode
+        ar vs.watch_vec vs.watch_stk)
+    (fun _ => True)
     (hHasBin.of_le (hasBinSpecWith_of_spec addBinArrs_nodup (by decide)))
     (hAssign.of_le (assignAtLevelSpecWith_of_spec addBinArrs_nodup (by decide)))
     (hPush.of_le (pushWatchSpecWith_of_spec addBinArrs_nodup (by decide)))
-    hok trivial trivial (fun _ _ _ _ _ => trivial) hent
+    hok hmw trivial (fun _ _ _ _ _ => trivial) hent
     (by simp only [clauseEmpFrame, sep_emp, sep_assoc] at hm ⊢; exact hm)
     ?_ ?_ ?_ ?_ ?_ ?_
   · have hpost : AddBinPost F0 F_cur h h vs vs 0#64 :=
-      ⟨Or.inl rfl, hok, fun _ _ => rfl, watchBinExtendOk_refl F_cur h vs,
+      ⟨Or.inl rfl, hok, fun _ _ => rfl, watchBinExtendOk_refl F_cur h vs, id,
         fun hc => absurd hc (by decide), fun hc => absurd hc (by decide)⟩
     rw [← addBinHdr_self h] at hm hpost
     exact hQ 0#64 _ _ _ _ _ _ _ _ vs m hpost hm
@@ -698,7 +701,7 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
         hok.propagated_le, hok.cur_level_zero, hlen_i, htr_i, hok.layout⟩
     have hf0_uns : F0.Unsat := hok.trail_ok.ext_sound.2 huns
     have hpost : AddBinPost F0 F_cur h (h.set_inconsistent 1#64) vs vs 20#64 :=
-      ⟨Or.inr (Or.inr (Or.inr rfl)), hok_i, fun _ _ => rfl, watchBinExtendOk_refl F_cur h vs,
+      ⟨Or.inr (Or.inr (Or.inr rfl)), hok_i, fun _ _ => rfl, watchBinExtendOk_refl F_cur h vs, id,
         (fun _ => ⟨hf0_uns, by change (1#64 : BitVec 64) ≠ 0#64; decide⟩),
         fun hc => absurd hc (by decide)⟩
     rw [← addBinHdr_set_inc h 1#64] at hm'' hpost
@@ -738,7 +741,7 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     have hwext : WatchBinExtendOk F_cur h vs vs' := fun l _ =>
       ⟨Nat.le_refl _, fun _ _ => rfl, fun _ h1 h2 => absurd h1 (Nat.not_le_of_gt h2)⟩
     have hpost : AddBinPost F0 F_cur h h' vs vs' 1#64 :=
-      ⟨Or.inr (Or.inl rfl), hok', hun, hwext,
+      ⟨Or.inr (Or.inl rfl), hok', hun, hwext, id,
         fun hc => absurd hc (by decide), fun hc => absurd hc (by decide)⟩
     have hh' : addBinHdr h (h.trail_end + 1#64) unass' unfl' h.wlen h.wusable h.num_binary h.oom
         h.inconsistent = h' := addBinHdr_assignLvl h unass' unfl'
@@ -761,6 +764,7 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
       dsimp only [vs1, ArrVals.get]; cases x <;> first | rfl | exact absurd (by decide) hx
     have hpost : AddBinPost F0 F_cur h h1 vs vs1 2#64 :=
       ⟨Or.inr (Or.inr (Or.inl rfl)), hok1, hun1, watchBinExtendOk_of_push_fail F_cur hpost1,
+        (fun hc => absurd hc (by change (1#64 : BitVec 64) ≠ 0#64; decide)),
         fun hc => absurd hc (by decide), fun _ => by change (1#64 : BitVec 64) ≠ 0#64; decide⟩
     have hh1 : addBinHdr h h.trail_end h.unassigned h.unflushed wlen1 wu1 h.num_binary 1#64
         h.inconsistent = h1 := addBinHdr_push1_oom h wlen1 wu1 1#64
@@ -797,6 +801,7 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     have hpost : AddBinPost F0 F_cur h h2 vs vs2 2#64 :=
       ⟨Or.inr (Or.inr (Or.inl rfl)), hok2, hun2,
         watchBinExtendOk_trans (hcv := rfl) hw1_ext hw2_ext,
+        (fun hc => absurd hc (by change (1#64 : BitVec 64) ≠ 0#64; decide)),
         fun hc => absurd hc (by decide), fun _ => by change (1#64 : BitVec 64) ≠ 0#64; decide⟩
     have hh2 : addBinHdr h h.trail_end h.unassigned h.unflushed wlen2 wu2 h.num_binary 1#64
         h.inconsistent = h2 := addBinHdr_push2_oom h wlen1 wu1 wlen2 wu2 1#64
@@ -842,7 +847,7 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     have hw12 := watchBinExtendOk_trans (hcv := rfl) hw1_ext hw2_ext
     have hw_eq : WatchBinExtendOk F_cur h vs vs3 := hw12
     have hpost : AddBinPost F0 F_cur h h3 vs vs3 1#64 :=
-      ⟨Or.inr (Or.inl rfl), hok3, hun3, hw_eq,
+      ⟨Or.inr (Or.inl rfl), hok3, hun3, hw_eq, id,
         fun hc => absurd hc (by decide), fun hc => absurd hc (by decide)⟩
     have hh3 : addBinHdr h h.trail_end h.unassigned h.unflushed wlen2 wu2
         (h2.num_binary + 1#64) h.oom h.inconsistent = h3 :=

@@ -60,7 +60,8 @@ public theorem viv_rel_ret_done {F0 : CNF Nat} {F_cur : List (List Nat)} {hp res
       VivLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       VivMrkZero h'.max_vars.toNat vs'.mark → h'.dense_mode = 0#64 →
       h'.cur_vars = h0.cur_vars → h'.probing = h0.probing → h'.fuel.toNat ≤ h0.fuel.toNat →
-      h'.arena_len = h0.arena_len →
+      h'.arena_len = h0.arena_len → h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
+      h'.extend_len = h0.extend_len → (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       vs'.red_refs = vs0.red_refs → (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
@@ -70,7 +71,7 @@ public theorem viv_rel_ret_done {F0 : CNF Nat} {F_cur : List (List Nat)} {hp res
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m) :
     Q (res, ()) m :=
   hQ res ext h vs m r.cfg r.m6 r.m6_rel r.bounds r.lens r.core r.nodup r.lm r.mrk r.dm r.cv
-    r.prob r.fuel r.alen r.refs r.rr r.unowned hres huns hm
+    r.prob r.fuel r.alen r.tl r.mcl r.extl r.dw r.refs r.rr r.unowned hres huns hm
 
 public theorem viv_rel_of_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)}
@@ -95,6 +96,11 @@ public theorem viv_rel_of_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bit
       prob := rfl
       fuel := Nat.le_refl _
       alen := rfl
+      tl := rfl
+      mcl := rfl
+      extl := rfl
+      dw := fun hdw => viv_denseWatchLargeOk_of_arenaKeep hdw rfl rfl rfl (fun ho => ho) rfl rfl rfl
+        (fun _ _ => ⟨rfl, rfl, rfl⟩)
       refs := rfl
       rr := rfl
       unowned := fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl }
@@ -144,6 +150,11 @@ public theorem viv_rel_of_confl_clear {F0 : CNF Nat} {F_cur : List (List Nat)} {
       prob := hpb
       fuel := by rw [hfl]; exact Nat.le_refl _
       alen := hal
+      tl := by cases h; rfl
+      mcl := by cases h; rfl
+      extl := by cases h; rfl
+      dw := fun hdw => viv_denseWatchLargeOk_of_arenaKeep hdw hdm hcv hal
+        (fun ho => by cases h; exact ho) rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩)
       refs := by rw [hal]
       rr := rfl
       unowned := fun _ _ => rfl }, hcfg⟩
@@ -186,6 +197,12 @@ public theorem viv_rel_clear_viv {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
       prob := rfl
       fuel := Nat.le_refl _
       alen := rfl
+      tl := rfl
+      mcl := rfl
+      extl := rfl
+      dw := fun hdw => viv_denseWatchLargeOk_of_vivArenaPres (F_cur := F_cur) hdw hal
+        (by dsimp [vs']; rw [List.length_set]; exact hal) r.core.arena ha' hvp.1
+        (fun q hq => let p := hvp.2 q hq; ⟨p.1, p.2.1, p.2.2.1⟩) rfl rfl
       refs := by change arenaClauseRefs (vs.arena.set cref.toNat hdr_v) _ = _; exact hvp.1
       rr := rfl
       unowned := fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl }
@@ -327,7 +344,7 @@ public theorem viv_rel_root_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     {h0 h : FullHdr} {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hRoot : Γ.Has "kissat_vivify_root_simplify" vivL0SimpSpec)
-    (r : VivRel F0 F_cur hp h0 vs0 ext0 h vs ext)
+    (r : VivRel F0 F_cur hp h0 vs0 ext0 h vs ext) (hoom : h.oom = 0#64)
     (hcr : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs.arena cref.toNat = false)
     (hsz : sz.toNat = arenaClauseSize vs.arena cref.toNat)
@@ -335,6 +352,7 @@ public theorem viv_rel_root_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (k : Tup Val [i64] → Expr Val Cont rs)
     (hk : ∀ (rv : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       VivRel F0 F_cur hp h0 vs0 ext0 h' vs' ext →
+      (rv = 0#64 → h'.oom = 0#64) →
       (rv = 0#64 ∨ rv = 1#64 ∨ rv = 2#64 ∨ rv = 20#64) → (rv = 20#64 → F0.Unsat) →
       (rv = 0#64 →
         cref.toNat ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat ∧
@@ -348,10 +366,10 @@ public theorem viv_rel_root_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   refine wp_call_of_spec _ _ (hRoot (hp, cref, sz, ()) m _ X
     ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) ext ⋆
         ArrSet h (vivFullArrs.filter (· ∉ vivSimplifyArrs)) vs ⋆ R,
-      r.bounds, viv_arrLensOk_subset hsub r.lens, r.core, r.nodup, r.dm,
+      r.bounds, viv_arrLensOk_subset hsub r.lens, r.core, r.nodup, r.dm, hoom,
       hcr, hng, hsz, hm1,
-      fun rv h' vs' m' hcfg hdb' hlen' hw' hnd' hdm' hcv' hal' hpb' hfl' harefs' hun'
-        hret huns hr0 hm' => ?_⟩)
+      fun rv h' vs' m' hcfg hdb' hlen' hw' hnd' hdm' hcv' hal' hpb' hfl' htl' hmcl' hext' hoom0'
+        hdw' harefs' hun' hret huns hr0 hm' => ?_⟩)
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hlm_eq : vs'.lit_mark = vs.lit_mark := hun' .lit_mark (by decide)
   have hmrk_eq : vs'.mark = vs.mark := hun' .mark (by decide)
@@ -359,9 +377,9 @@ public theorem viv_rel_root_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     ⟨hcfg, r.m6, vivM6Rel_refl ext, hdb', viv_capBounds_of_cfgEq hcfg r.cap,
       viv_arrLensOk_merge hcfg r.lens hlen' hun', hw', hnd',
       by rw [hmv, hlm_eq]; exact r.lm, by rw [hmv, hmrk_eq]; exact r.mrk, hdm',
-      hcv', hpb', by rw [hfl']; exact Nat.le_refl _, hal', harefs',
+      hcv', hpb', by rw [hfl']; exact Nat.le_refl _, hal', htl', hmcl', hext', hdw', harefs',
       hun' .red_refs (by decide), fun a ha => hun' a (fun hs => ha (hsub hs))⟩
-  exact hk rv h' vs' m' (r.trans r1) hret huns hr0
+  exact hk rv h' vs' m' (r.trans r1) hoom0' hret huns hr0
     (viv_merge_x hsub vivFullArrs_nodup vivSimplifyArrs_nodup hcfg hun' hm')
 
 public theorem viv_rel_sort_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -405,7 +423,7 @@ public theorem viv_rel_reuse_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (k : Tup Val [] → Expr Val Cont rs)
     (hk : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       VivRel F0 F_cur hp h0 vs0 ext0 h' vs' ext →
-      vs'.tmp_lits = vs.tmp_lits → vs'.arena = vs.arena →
+      h'.oom = h.oom → vs'.tmp_lits = vs.tmp_lits → vs'.arena = vs.arena →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_reuse_prefix" [i64, i32, i32] []
@@ -425,7 +443,7 @@ public theorem viv_rel_reuse_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have har' : vs'.arena = vs.arena := hun .arena (by decide)
   have hm_m := viv_merge_x hsub vivFullArrs_nodup vivReusePrefixArrs_nodup hmeta.cfg hun hm'
   rcases hdisj with ⟨hh', hvs'⟩ | ⟨tlvl, hlt, hbt, hh'⟩
-  · subst hh' hvs'; exact hk h' vs' m' r htmp' har' hm_m
+  · subst hh' hvs'; exact hk h' vs' m' r rfl htmp' har' hm_m
   · have hcfg := hmeta.cfg
     have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
     have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
@@ -463,10 +481,15 @@ public theorem viv_rel_reuse_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         by rw [hmv, hlm_eq]; exact r.lm,
         by rw [hmv, hmrk_eq]; exact r.mrk,
         hmeta.dense_mode.trans r.dm, hmeta.cur_vars, hmeta.probing,
-        by rw [hmeta.fuel]; exact Nat.le_refl _, hmeta.arena_len,
+        by rw [hmeta.fuel]; exact Nat.le_refl _, hmeta.arena_len, hmeta.tmp_len,
+        hmeta.min_clr_len, hmeta.extend_len,
+        fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep hdw0 hmeta.dense_mode hmeta.cur_vars
+          hmeta.arena_len (fun ho => hmeta.oom.symm.trans ho) (hun .watch_vec (by decide))
+          (hun .watch_stk (by decide)) (by rw [hmeta.arena_len, har'])
+          (fun _ _ => by rw [har']; exact ⟨rfl, rfl, rfl⟩),
         by rw [hmeta.arena_len, har'], hun .red_refs (by decide),
         fun a ha => hun a (fun hs => ha (hsub hs))⟩
-    exact hk h' vs' m' (r.trans r1) htmp' har' hm_m
+    exact hk h' vs' m' (r.trans r1) hmeta.oom htmp' har' hm_m
 
 public theorem viv_rel_best_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {sz : BitVec 32}
@@ -497,7 +520,7 @@ public theorem viv_rel_finish_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     {h0 h : FullHdr} {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hFinish : Γ.Has "kissat_vivify_finish" vivFinishSpec)
-    (r : VivRel F0 F_cur hp h0 vs0 ext0 h vs ext)
+    (r : VivRel F0 F_cur hp h0 vs0 ext0 h vs ext) (hoom : h.oom = 0#64)
     (hsz_le : sz.toNat ≤ h.max_vars.toNat)
     (hcr : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs.arena cref.toNat = false)
@@ -523,12 +546,12 @@ public theorem viv_rel_finish_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         Arg.var all_done, ()) k) m := by
   refine wp_call_of_spec _ _ (hFinish (hp, cref, sz, confl, implied, all_done, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, r.m6, r.bounds, r.cap, r.lens, r.core,
-      r.nodup, r.lm, r.mrk, r.dm, hsz_le, hcr, hng, hsz, hperm, hcok, himp,
+      r.nodup, r.lm, r.mrk, r.dm, hoom, hsz_le, hcr, hng, hsz, hperm, hcok, himp,
       hall, hm, fun rv ext' h' vs' m' hcfg hm6' hmrel' hdb' hlen' hw' hnd' hlm' hmrk' hdm'
-        hcv' hpb' hfl' hal' harefs' hrr' hun' hret huns hm' => ?_⟩)
+        hcv' hpb' hfl' hal' htl' hmcl' hext' hdw' harefs' hrr' hun' hret huns hm' => ?_⟩)
   exact hk rv ext' h' vs' m'
     (r.trans ⟨hcfg, hm6', hmrel', hdb', viv_capBounds_of_cfgEq hcfg r.cap, hlen', hw', hnd',
-      hlm', hmrk', hdm', hcv', hpb', hfl', hal', harefs', hrr', hun'⟩)
+      hlm', hmrk', hdm', hcv', hpb', hfl', hal', htl', hmcl', hext', hdw', harefs', hrr', hun'⟩)
     hret huns hm'
 
 /-- Merge an updated `ArrSet h sub vs'` back into `ArrSet h vivFullArrs vs'`. -/

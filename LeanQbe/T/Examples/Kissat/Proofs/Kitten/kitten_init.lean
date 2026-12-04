@@ -1002,4 +1002,13 @@ public theorem kitten_init_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" kitte
         hwmClean := hpost.hwmClean }
     exact hQ gu' scr' m' hlive (by unfold kittenWorkMem; rwa [k2i_sep_work_in])
 
+/-- Public `Spec.Kitten.kittenInitFullSpec` `Func.wp` proof derived from `kitten_init_full_wp`. -/
+public theorem kitten_init_full_wp_spec (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec) :
+    ∀ args m Q X, kittenInitFullSpec args m Q X → Func.wp Γ kitten_init_body args m Q X := by
+  rintro ⟨hp, nv, ⟨⟩⟩ m Q X ⟨h, gu, scr, R, hgu, hscr, hlt, hge, hnv, hhwm, hm, hQ⟩
+  refine kitten_init_full_wp Γ hMaxV hp nv h gu scr R m Q X hgu hscr hlt hm
+    (fun hbad => False.elim <| by rcases hbad with h1 | h2 <;> omega)
+    (fun _ _ => ⟨hhwm, hQ⟩)
+
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

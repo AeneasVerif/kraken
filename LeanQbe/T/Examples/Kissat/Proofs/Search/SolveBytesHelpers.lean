@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -454,9 +455,9 @@ private theorem cfgEq_restore_mv {h0 h : FullHdr} (hc : CompactCfgCompat h0 h)
   rw [hbva]
   exact hc.cfg_eq
 
-/-- FrameCalc WP proof for the `L30` SAT-extension and optional `kissat_check_model` tail of
-`kissat_solve_bytes_seeded`. -/
-public theorem solve_bytes_l30_wp {Γ : Env}
+/-- Dual SAT+UNSAT FrameCalc WP proof for the `L30` SAT-extension and optional
+`kissat_check_model` tail of `kissat_solve_bytes_seeded`. -/
+public theorem solve_bytes_l30_dual_wp {Γ : Env}
     (hExtend : Γ.Has "kissat_extend" extendSpec)
     (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec)
     {cnf_ptr work_ptr : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
@@ -485,6 +486,8 @@ public theorem solve_bytes_l30_wp {Γ : Env}
       region work_ptr (alignPad work_ptr) ⋆ R) m)
     (hk : ∀ r' m', (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
       (r' = 20#64 → ∃ cnf', Ref.parseDimacs cnfBytes = some cnf' ∧ cnf'.Unsat) →
+      (seed >>> 63#64 = 0#64 → r' = 10#64 →
+        ∃ cnf' α, Ref.parseDimacs cnfBytes = some cnf' ∧ cnf'.Sat α) →
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r', ()) m') :
     wp Γ Q X (solveBytesL30Expr cnf_ptr (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
       (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
@@ -492,6 +495,8 @@ public theorem solve_bytes_l30_wp {Γ : Env}
   let hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes
   have hk_done : (∀ r' m', (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
       (r' = 20#64 → ∃ cnf', Ref.parseDimacs cnfBytes = some cnf' ∧ cnf'.Unsat) →
+      (seed >>> 63#64 = 0#64 → r' = 10#64 →
+        ∃ cnf' α, Ref.parseDimacs cnfBytes = some cnf' ∧ cnf'.Sat α) →
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r', ()) m') ∧ True :=
     ⟨hk, trivial⟩
   clear hk
@@ -621,30 +626,46 @@ public theorem solve_bytes_l30_wp {Γ : Env}
                 refine hconv _ ?_
                 dsimp only [hp, h_mv]
                 framecalc
-              intro rchk d' m_chk _ hm_chk
+              intro rchk d' m_chk hrchk hm_chk
               dsimp only [hp] at hm_chk
               have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m_chk :=
                 restore_work_region_from_vals hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 hreg
                   (by framecalc using hm_chk)
               refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
-                (fun rv m'' => m'' = m_chk ∧ (rv = 0#64 ∨ rv = 10#64)) ?_ ?_
+                (fun rv m'' => m'' = m_chk ∧ (rv = 0#64 ∨ (rv = 10#64 ∧ rchk = 1#64))) ?_ ?_
               · intro _ rv m'' ⟨hm'', hrv⟩
                 rw [hm'']
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    rcases hrv with rfl | rfl
+                    rcases hrv with rfl | ⟨rfl, hrchk1⟩
                     · exact hk_done.1 0#64 m_chk (.inl rfl)
-                        (fun h => absurd h (by decide)) hm_reg
-                    · exact hk_done.1 10#64 m_chk (.inr (.inl rfl))
-                        (fun h => absurd h (by decide)) hm_reg
+                        (fun h => absurd h (by decide))
+                        (fun _ h => absurd h (by decide)) hm_reg
+                    · refine hk_done.1 10#64 m_chk (.inr (.inl rfl))
+                        (fun h => absurd h (by decide)) (fun _ _ => ?_) hm_reg
+                      have hrun : Spec.Dimacs.runKissatCheckModel cnfBytes
+                          (vs2.values.map UInt8.ofBitVec) h_mv.d.mv.toNat = true := by
+                        dsimp only [h_mv] at *
+                        by_cases ht : Spec.Dimacs.runKissatCheckModel cnfBytes
+                            (vs2.values.map UInt8.ofBitVec) h0.d.mv.toNat = true
+                        · exact ht
+                        · rw [hrchk1, ite_eq_right_of_eq_false _ _ (eq_false ht)] at hrchk
+                          exact absurd hrchk (by decide)
+                      obtain ⟨cnf', _mv', hpd', _hcm, _hnu, α, hsat'⟩ :=
+                        Proofs.Dimacs.runKissatCheckModel_sound hrun
+                      exact ⟨cnf', α, hpd', hsat'⟩
               · intro _ _
                 sym =>
                   fsteps_nogrp
-                  · ftactic => exact ⟨rfl, .inr rfl⟩
+                  · ftactic => exact ⟨rfl, .inr ⟨rfl, by assumption⟩⟩
                   · ftactic => exact ⟨rfl, .inl rfl⟩
           · ftactic =>
-              refine hk_done.1 10#64 _ (.inr (.inl rfl)) (fun h => absurd h (by decide)) ?_
+              refine hk_done.1 10#64 _ (.inr (.inl rfl)) (fun h => absurd h (by decide))
+                (fun hs0 _ => by
+                  exfalso
+                  have hs0' : seed >>> (63#64 : BitVec 64).toNat = 0#64 := hs0
+                  simp_all) ?_
               refine restore_work_region_from_hdr (hh := h_mv)
                 hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 hreg ?_
               dsimp only [h_mv]
@@ -653,6 +674,45 @@ public theorem solve_bytes_l30_wp {Γ : Env}
         exact hk_done.1 r m hr
           (fun eq20 =>
             ⟨cnf, hparse, Ref.shiftDownCnf_unsat (parseDimacs_cnfVarsPos hparse) (h20 eq20)⟩)
+          (fun _ h10 => absurd h10 (by assumption))
           (restore_work_region_from_hdr hwlen hfit_w hmd0 hm61 hc1 hb1 hl1 hreg hm)
+
+/-- FrameCalc WP proof for the `L30` SAT-extension and optional `kissat_check_model` tail of
+`kissat_solve_bytes_seeded`. -/
+public theorem solve_bytes_l30_wp {Γ : Env}
+    (hExtend : Γ.Has "kissat_extend" extendSpec)
+    (hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec)
+    {cnf_ptr work_ptr : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
+    {Pad R : Mem 64 → Prop} {h0 h1 : FullHdr} {ext1 : List (BitVec 64)} {vs1 : ArrVals}
+    {cnf : CNF Nat} {seed r : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hfit_cnf : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
+    (hfit_w : alignPad work_ptr ≤ wlen) (hwlen : wlen ≤ 2 ^ 64)
+    (hmd0 : h0.min_depth.toNat ≤ 1000) (hb0 : SearchHdrBounds h0)
+    (hparse : Ref.parseDimacs cnfBytes = some cnf)
+    (hm61 : M6Geom
+      (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes) ext1)
+    (hc1 : CompactCfgCompat h0 h1) (hb1 : SearchHdrBounds h1)
+    (hl1 : ArrLensOk h1 ArrayFieldTag.all vs1) (hr : r = 0#64 ∨ r = 10#64 ∨ r = 20#64)
+    (h20 : r = 20#64 → (Ref.shiftDownCnf cnf).Unsat)
+    (h10 : r = 10#64 → h1.extend_len.toNat ≤ h1.extend_cap.toNat)
+    (hreg : ∀ m_body,
+      (region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
+        1152 ⋆
+       region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes -
+         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+      region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) (wlen - alignPad work_ptr) m_body)
+    (hm : (bytes cnf_ptr cnfBytes ⋆
+      Eq (h1.At (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)) ⋆
+      array64 (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes -
+        2304#64) ext1 ⋆ ArrSet h1 ArrayFieldTag.all vs1 ⋆ Pad ⋆
+      region work_ptr (alignPad work_ptr) ⋆ R) m)
+    (hk : ∀ r' m', (r' = 0#64 ∨ r' = 10#64 ∨ r' = 20#64) →
+      (r' = 20#64 → ∃ cnf', Ref.parseDimacs cnfBytes = some cnf' ∧ cnf'.Unsat) →
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r', ()) m') :
+    wp Γ Q X (solveBytesL30Expr cnf_ptr (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
+      (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
+      h0.d.mv seed r) m :=
+  solve_bytes_l30_dual_wp hExtend hCheck hfit_cnf hfit_w hwlen hmd0 hb0 hparse hm61 hc1 hb1
+    hl1 hr h20 h10 hreg hm (fun r' m' hr' h20' _ => hk r' m' hr' h20')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

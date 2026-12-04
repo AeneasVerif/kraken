@@ -176,6 +176,7 @@ public theorem kissat_new_clause_wp_framed
                     have := hok.arena_len_le; c0_grind
                   have hpost_oom : NewClauseLargePost F_cur h h vs vs sz 0xFFFFFFFF#64 :=
                     ⟨Or.inl rfl, hok, fun _ _ => rfl, rfl, rfl,
+                      fun _ _ => rfl, fun _ => rfl,
                       fun _ hr => ⟨hr, rfl, rfl⟩, fun hnd => hnd, fun hc => absurd hc hne_oom,
                       fun _ _ _ => ⟨rfl, fun _ _ => rfl⟩,
                       fun hc => absurd hc hne_oom, fun hc => absurd hc hne_oom⟩
@@ -250,7 +251,7 @@ public theorem kissat_new_clause_wp_framed
                     have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz 0xFFFFFFFF#64 :=
                       ⟨Or.inl rfl, hok',
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha,
-                        rfl, rfl,
+                        rfl, rfl, hpre', fun _ => rfl,
                         (fun r hr => ⟨by
                           dsimp only [vs', h', FullHdr.set_arena_len]
                           rw [hrb.1]; exact hr, hrb.2.1 r hr⟩),
@@ -298,7 +299,7 @@ public theorem kissat_new_clause_wp_framed
                     have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz 0xFFFFFFFF#64 :=
                       ⟨Or.inl rfl, hok',
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha,
-                        rfl, rfl,
+                        rfl, rfl, hpre', fun _ => rfl,
                         (fun r hr => ⟨by
                           dsimp only [vs', h', FullHdr.set_arena_len]
                           rw [hrb.1]; exact hr, hrb.2.1 r hr⟩),
@@ -398,7 +399,7 @@ public theorem kissat_new_clause_wp_framed
                     have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz h.arena_len :=
                       ⟨Or.inr rfl, hok',
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha,
-                        rfl, rfl,
+                        rfl, rfl, hpre', fun hc => absurd hc hne_cref,
                         (fun r hr => ⟨hmem_old r hr, happ.2.1 r hr⟩),
                         (fun hnd_in => by rw [h_al_eq, hal1_nat]; exact happ.2.2.2.2.2 hnd_in),
                         fun _ => ⟨by rw [h_al_eq, hal1_nat], hmem_new, happ.2.2.1, happ.2.2.2.1⟩,

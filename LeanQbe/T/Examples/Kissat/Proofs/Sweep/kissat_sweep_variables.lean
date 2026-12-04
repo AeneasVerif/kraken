@@ -1432,7 +1432,7 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
   rintro ⟨hp, budget, tlim, ⟨⟩⟩ m Q X ⟨h₀, F0, vs₀, R, hg₀, ⟨F_cur, hdw₀⟩, hlen₀, htmk₀, hm₀, hQ⟩
   let P0 : VarsF0 := (F0, arenaClauseRefs vs₀.arena h₀.arena_len.toNat)
   let ctx : VarsCtx Γ P0 h₀ hp R Q := ⟨hDenseProp, hOcc, hCands, hVar, hFind, hQ, hg₀⟩
-  unfold Func.wp; rw [swVarsTopAst_rfl]; dsimp only [swVarsTopAst]; rcases id hg₀ with ⟨avail, hb₀⟩
+  unfold Func.wp; rw [swVarsTopAst_rfl]; dsimp only [swVarsTopAst]
   have hgu_len : vs₀.glue_used.length = 64 := hlen₀ .glue_used (by decide)
   have h33_bd : (BitVec.signExtend 64 33#32 * 4#64) = BitVec.ofNat 64 (33 * 4) := rfl
   have h33_lt : (BitVec.signExtend 64 33#32).toNat < vs₀.glue_used.length := by rw [hgu_len]; decide
@@ -1451,7 +1451,7 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
       vars_arr_reasm .glue_used (by decide) (by decide) gu' (array (t := i32) _ gu') rfl
         (sep_cast hm' (by ac_rfl))
     clear hm_gu; have hret1 : Q (1#64, ()) _ := hQ 1#64 h₀ vs1 _ (SweepDenseFrame.refl
-      hdw1.cur_level_zero) rfl (Nat.le_refl _) ⟨avail, hb₀⟩ ⟨F_cur, hdw1⟩ hlen1 rfl htmk₀
+      hdw1.cur_level_zero) rfl (Nat.le_refl _) hg₀ ⟨F_cur, hdw1⟩ hlen1 rfl htmk₀
       (Or.inl rfl) (fun h => by cases h) hm1'
     refine wp_call_of_spec _ _ (hMaxV (h₀.scratch_cap, ()) _ _ X ?_); dsimp only [kittenMaxVarsSpec]
     sym =>
@@ -1462,8 +1462,12 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
       · ftactic =>
         have hmv_nz : (BitVec.ofNat 64 (kittenMaxVars h₀.scratch_cap.toNat)).setWidth 32 ≠ 0#32 :=
           by assumption
-        have hkh₀ : SweepKittenHdr h₀ hp := ⟨avail, kittenMaxVars h₀.scratch_cap.toNat,
-          hb₀.toKittenHdrOk (Nat.pos_of_ne_zero fun h0 => hmv_nz (by rw [h0]; rfl))⟩
+        have hscr_ge : kittenMinScr ≤ h₀.scratch_cap.toNat :=
+          Classical.byContradiction fun hlt => by
+            have h0 : kittenMaxVars h₀.scratch_cap.toNat = 0 := by
+              simp only [kittenMaxVars, Nat.lt_of_not_le hlt, ↓reduceIte]
+            exact hmv_nz (by rw [h0]; rfl)
+        have hkh₀ : SweepKittenHdr h₀ hp := ⟨hg₀, hscr_ge⟩
         have hst₀ : VarsState P0 F_cur hp h₀ h₀ vs1 := ⟨SweepDenseFrame.refl hdw1.cur_level_zero,
           rfl, Nat.le_refl _, hkh₀, hdw1, hlen1, htmk₀, rfl⟩
         have hmv_eq := (vars_k6_bounds hkh₀ hlen1).1

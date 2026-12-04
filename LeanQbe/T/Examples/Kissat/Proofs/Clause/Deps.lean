@@ -342,6 +342,8 @@ public theorem popWatchSpecWith_of_spec {as : List ArrayFieldTag}
       h.cur_vars.toNat ≤ h.max_vars.toNat ∧ h.wlen.toNat ≤ h.wcap.toNat ∧
       wvec.length = 4 * h.max_vars.toNat ∧ wstk.length = h.wcap.toNat ∧
       WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec wstk ∧
+      (∃ (F_w : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+        ModeWatchesInv F_w h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec wstk) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
         array (t := i32) h.watch_stk wstk ⋆ R) m ∧
       ∀ ok : Bool, Q (ok, ()) m
@@ -364,13 +366,16 @@ public theorem hasBinSpec_xfree : Spec.XFree hasBinSpec := by xfree
 
 public theorem hasBinSpecWith_of_spec {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : hasBinArrs ⊆ as) :
-    (hasBinSpecWith as clauseEmpFrame (fun _ _ => True)).Le hasBinSpec := by
-  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hwc, hcv, hwl, hlen, hlay, _, hm, hQ⟩
+    (hasBinSpecWith as clauseEmpFrame (fun h vs =>
+      ∃ (F_w : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+        ModeWatchesInv F_w h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar
+          vs.watch_vec vs.watch_stk)).Le hasBinSpec := by
+  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hwc, hcv, hwl, hlen, hlay, hmw, hm, hQ⟩
   rw [ArrSet.carve (h := h) (as := as) (vs := vs) hasBinArrs hsub hnd hasBinArrs_nodup] at hm
   simp only [hasBinArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame, sep_emp, sep_assoc] at hm
   exact ⟨h, vs.watch_vec, vs.watch_stk, ArrSet h (as.filter (· ∉ hasBinArrs)) vs ⋆ R,
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
-    hlay, by simpa only [hasBinArrs, sep_assoc] using hm, hQ⟩
+    hlay, hmw, by simpa only [hasBinArrs, sep_assoc] using hm, hQ⟩
 
 /-! ## 6. `kissat_assign_at_level` (`7` Arrays, Level-0 Branch) -/
 

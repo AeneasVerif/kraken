@@ -315,16 +315,45 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
               · ftactic =>
                   exact ⟨ws1, hlen_ws1, hlt_ws1, h_mem_back⟩
 
+private theorem tr_call_prio_wp {Γ : Env}
+    {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} {useCap : Bool}
+    (hPri : if useCap then Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCapCtxSpec Ctx)
+      else Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec Ctx))
+    {hp : BitVec 64} {m : Mem 64} {rs : List Ty} {k : Tup Val [.bool] → Expr Val Cont rs}
+    {Q : Post rs} {X : XPost}
+    {h : FullHdr} {F0 : CNF Nat} {F_cur : List (List Nat)} {vs : ArrVals}
+    {R_ctx R : Mem 64 → Prop}
+    (hb : DenseHdrBounds h) (hcap : DenseM6CapBounds h)
+    (hl : ArrLensOk h transReductionArrs vs) (hw : CoreWitnessInv F0 F_cur h vs)
+    (hwat : DenseWatchLargeOk h vs) (hcl0 : h.cur_level = 0#64) (hdm : h.dense_mode = 0#64)
+    (hcx : Ctx hp h vs R_ctx)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs ⋆ R_ctx ⋆ R) m)
+    (hK : ∀ (ok : Bool) (vs' : ArrVals) (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
+      vs'.arena = vs.arena → vs'.values = vs.values →
+      vs'.flags = vs.flags → vs'.work_stk1 = vs.work_stk1 →
+      ArrLensOk h transReductionArrs vs' → CoreWitnessInv F0 F_cur h vs' →
+      DenseWatchLargeOk h vs' → Ctx hp h vs' R_ctx' →
+      (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
+    wp Γ Q X (.call (as := [i64]) (bs := [.bool]) "kissat_prioritize_binaries"
+      (Arg.var hp, ()) k) m := by
+  cases useCap
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hPri
+    c0_hcall hPri
+    exact ⟨h, F0, F_cur, vs, R_ctx, R, hb, hl, hw, hwat, hcl0, hdm, hcx, hm, hK⟩
+  · simp only [↓reduceIte] at hPri
+    c0_hcall hPri
+    exact ⟨h, F0, F_cur, vs, R_ctx, R, hb, hcap, hl, hw, hwat, hcl0, hdm, hcx, hm, hK⟩
+
 /-! ## 2. Main Theorem (`kissat_transitive_reduction_wp_mode`, `_ctx` & `_wp`) -/
 
-/-- Mode- and context-parameterized soundness proof for `kissat_transitive_reduction`. -/
-public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
-    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Bool}
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} (useCap : Bool)
     (hExtRefl : ∀ e, ExtRel e e)
     (hExtTrans : ∀ {e1 e2 e3}, ExtRel e1 e2 → ExtRel e2 e3 → ExtRel e1 e3)
     {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (hCtx : TransRedCtxOk Ctx)
     (hBt : Γ.Has "kissat_backtrack" (backtrackCtxSpec Ctx))
-    (hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec Ctx))
+    (hPri : if useCap then Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCapCtxSpec Ctx)
+      else Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec Ctx))
     (hSort : Γ.Has "kissat_transitive_sort_candidates" (transitiveSortCandidatesCtxSpec Ctx))
     (hLit : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralModeCtxSpec strict Ctx vs_ref))
@@ -364,7 +393,6 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
             hbase_bt hfr_bt.probing (fun _ => ⟨hfr_bt, hperm_bt, rfl⟩) hb_bt hl_bt hw_bt hwat_bt
             (Or.inl rfl) (fun h => by cases h) hcx_bt hm_bt_s
       · ftactic =>
-          apply wp_call_of_spec
           rename_i m_pr hm_pr
           let h_pr := h_bt.set_probing 1#64
           have hstep_pr := transRedHdrStep_probing h_bt 1#64
@@ -389,11 +417,9 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
             rw [h_rest_pr]; dsimp only [h_pr]
             simp only [FullHdr.At] at hm_pr ⊢
             framecalc
-          refine hPri (hp, ()) m_pr _ _ ⟨h_pr, F0, F_cur, vs_bt, R_ctx_bt,
-            array64 (hp - 2304#64) ext0 ⋆ R, hb_pr, hl_pr, hw_pr, hwat_pr, hfr_pr.cur_level_zero,
-            hfr_pr.dense_mode, hcx_pr, hm_pr',
-            fun stop_early vs_pb R_ctx_pb m_pb h_ar h_val _ _ hl_pb hw_pb hwat_pb hcx_pb
-              hm_pb => ?_⟩
+          refine tr_call_prio_wp hPri hb_pr hcap_pr hl_pr hw_pr hwat_pr
+            hfr_pr.cur_level_zero hfr_pr.dense_mode hcx_pr hm_pr' ?_
+          intro stop_early vs_pb R_ctx_pb m_pb h_ar _ _ _ hl_pb hw_pb hwat_pb hcx_pb hm_pb
           have hperm_pb : ArenaPermEq h0.arena_len.toNat vs0.arena vs_pb.arena := by
             rw [h_ar]; exact hperm_bt
           have hm_pb' : RedMem hp h_pr ext0 vs_pb R_ctx_pb R m_pb := by
@@ -404,91 +430,94 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
           have hval_pr : h_pr.values = h0.values := congrArg FullHdrCfg.values hfr_pr.hdr.cfg
           have hws1_pr : h_pr.work_stk1 = h0.work_stk1 :=
             congrArg FullHdrCfg.work_stk1 hfr_pr.hdr.cfg
-          dsimp only
+          have hflg_bt : h_bt.flags = h0.flags := hflg_pr
+          have hval_bt : h_bt.values = h0.values := hval_pr
+          have hws1_bt : h_bt.work_stk1 = h0.work_stk1 := hws1_pr
           sym =>
-            fsteps_nogrp
-            ftactic =>
-              rw [hcv_bt, hflg_pr, hval_pr, hws1_pr]
-              refine tr_red_collect_sort_wp (k_done := fun pn =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64
-                    args := (Arg.var hp, Arg.imm 1136, ()) }
-                  fun p_16 =>
-                Expr.store (Arg.var (t := i64) tick_lim) (Arg.var p_16.fst)
-                  (Expr.group (fun _Js => Blocks.cons (fun p_17 =>
-                    trRedPostExpr Val Cont hp h_bt.probing p_17) Blocks.nil) fun Js =>
-                    trRedLoop2Expr Val Cont Js.fst hp stop_early h0.flags h0.values h0.work_stk1
-                      (pn, 0#64, ())))
-                hCtx hSort hfr_pr hb_pr hl_pb hw_pb hwat_pb hcv_pr hflg_pr
-                hval_pr hws1_pr hcx_pb hm_pb' (fun pn ws1' m_cs hpn_le hlen' hlt' hm_cs => ?_)
-              let vs_cs := vs_pb.set .work_stk1 ws1'
-              have hl_cs := arrLensOk_set (a := .work_stk1) hl_pb hlen'
-              have hw_cs : CoreWitnessInv F0 F_cur h_pr vs_cs :=
-                coreWitnessInv_congr_arrs hw_pb rfl rfl rfl rfl rfl rfl rfl rfl rfl
-              have hwat_cs : DenseWatchLargeOk h_pr vs_cs :=
-                Proofs.Dense.denseWatchLargeOk_congr hwat_pb rfl rfl rfl rfl rfl rfl rfl
-              have hcx_cs := hCtx.set_work_stk1 hlen' hcx_pb
-              dsimp only [RedMem] at hm_cs
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i m_as hm_as
-                  let h_as := h_pr.set_ant_sz tick_lim
-                  have hstep_as := transRedHdrStep_ant_sz h_pr tick_lim
-                  have hfr_as := transRedLoopFrame_trans hfr_pr
-                    (transRedLoopFrame_hdrStep (as' := tick_lim) hfr_pr.dense_mode
-                      hfr_pr.cur_level_zero)
-                  have hbase_as : TransRedLoopBase h0 h_as :=
-                    { cfg := hfr_as.hdr.cfg
-                      cur_vars := hfr_as.hdr.cur_vars
-                      dense_mode := hfr_as.dense_mode
-                      cur_level_zero := hfr_as.cur_level_zero
-                      fuel_le := hfr_as.fuel_le }
-                  have hb_as := denseHdrBounds_of_transRedHdrStep hstep_as hb_pr
-                  have hcap_as := denseM6CapBounds_of_cfgEq hcap_pr
-                    (transRedHdrStep_cfgEq hstep_as)
-                  have hl_as := arrLensOk_congr_hdr (transRedHdrStep_cfgEq hstep_as) hl_cs
-                  have hw_as : CoreWitnessInv F0 F_cur h_as vs_cs :=
-                    coreWitnessInv_congr_hdr hw_cs rfl rfl rfl rfl rfl rfl fun h => h
-                  have hwat_as : DenseWatchLargeOk h_as vs_cs :=
-                    Proofs.Dense.denseWatchLargeOk_congr hwat_cs rfl rfl rfl rfl rfl rfl rfl
-                  have hcx_as := hCtx.hdr_step hstep_as hcx_cs
-                  have hperm_as : ArenaPermEq h0.arena_len.toNat vs0.arena vs_cs.arena := hperm_pb
-                  have h_rest_as : ArrSet h_as transReductionArrs vs_cs =
-                      ArrSet h_pr transReductionArrs vs_cs :=
-                    ArrSet.congr_hdr (transRedHdrStep_cfgEq hstep_as).symm
-                  have hm_as' : RedMem hp h_as ext0 vs_cs R_ctx_pb R m_as := by
-                    dsimp only [RedMem]; rw [h_rest_as]; dsimp only [h_as]
-                    simp only [FullHdr.At] at hm_as ⊢
-                    simp only [sep_assoc] at hm_as ⊢; exact hm_as
-                  refine wp_join_state (ts := [i64, i64])
-                    (α := BitVec 64 × BitVec 64 × List (BitVec 64) × FullHdr × ArrVals ×
-                      List (List Nat) × (Mem 64 → Prop))
-                    (fun (res, pi_b, _) => (res, pi_b, ()))
-                    (fun (res, _, ext_ex, h_ex, vs_ex, F_cur_ex, R_ctx_ex) m_ex =>
-                      M6Geom hp ext_ex ∧ ExtRel ext0 ext_ex ∧
-                      TransRedLoopBase h0 h_ex ∧ DenseHdrBounds h_ex ∧
-                      ArrLensOk h_ex transReductionArrs vs_ex ∧
-                      CoreWitnessInv F0 F_cur_ex h_ex vs_ex ∧ DenseWatchLargeOk h_ex vs_ex ∧
-                      (strict = true → F_cur_ex = F_cur ∧ TransRedLoopFrame h0 h_ex ∧
-                        ArenaPermEq h0.arena_len.toNat vs0.arena vs_ex.arena) ∧
-                      (res = 1#64 ∨ res = 20#64) ∧ (res = 20#64 → F0.Unsat) ∧
-                      Ctx hp h_ex vs_ex R_ctx_ex ∧
-                      RedMem hp h_ex ext_ex vs_ex R_ctx_ex R m_ex) ?_ ?_
-                  · rintro _ ⟨res, pi_b, ext_ex, h_ex, vs_ex, F_cur_ex, R_ctx_ex⟩ m_ex
-                      ⟨hm6_e, hrel_e, hbase_e, hb_e, hl_e, hw_e, hwat_e, hstr_e, hres_e, hu_e,
-                        hcx_e, hm_e⟩
-                    rw [Blocks.get_here]
-                    exact tr_red_post_wp hCtx hDefrag (by rw [hfr_bt.probing]) hm6_e hrel_e
-                      hbase_e hb_e hl_e hw_e hwat_e hstr_e hres_e hu_e hcx_e hm_e hQ
-                  · intro Jbrk hJbrk
-                    exact tr_red_loop2_wp hExtRefl hExtTrans hCtx hLit hProp rfl (hcv_pr ▸ hpn_le)
-                      hm6 hbase_as hb_as hcap_as hl_as hw_as hwat_as
-                      (fun _ => ⟨rfl, hfr_as, hperm_as⟩) hlt' hcx_as hm_as'
-                      (fun res pi_b ext' h' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hb' hl' hw'
-                        hwat' hstr' hr' hu' hcx' hm' =>
-                        hJbrk (res, pi_b, ext', h', vs', F_cur', R_ctx') m'
-                          ⟨hm6', hrel', hbase', hb', hl', hw', hwat', hstr', hr', hu', hcx', hm'⟩)
+              fsteps_nogrp
+              ftactic =>
+                rw [hcv_bt, hflg_bt, hval_bt, hws1_bt]
+                refine tr_red_collect_sort_wp (k_done := fun pn =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.add i64
+                      args := (Arg.var hp, Arg.imm 1136, ()) }
+                    fun p_16 =>
+                  Expr.store (Arg.var (t := i64) tick_lim) (Arg.var p_16.fst)
+                    (Expr.group (fun _Js => Blocks.cons (fun p_17 =>
+                      trRedPostExpr Val Cont hp h_bt.probing p_17) Blocks.nil) fun Js =>
+                      trRedLoop2Expr Val Cont Js.fst hp stop_early h0.flags h0.values h0.work_stk1
+                        (pn, 0#64, ())))
+                  hCtx hSort hfr_pr hb_pr hl_pb hw_pb hwat_pb hcv_pr hflg_pr
+                  hval_pr hws1_pr hcx_pb hm_pb' ?_
+                intro pn ws1' m_cs hpn_le hlen' hlt' hm_cs
+                let vs_cs := vs_pb.set .work_stk1 ws1'
+                have hl_cs := arrLensOk_set (a := .work_stk1) hl_pb hlen'
+                have hw_cs : CoreWitnessInv F0 F_cur h_pr vs_cs :=
+                  coreWitnessInv_congr_arrs hw_pb rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                have hwat_cs : DenseWatchLargeOk h_pr vs_cs :=
+                  Proofs.Dense.denseWatchLargeOk_congr hwat_pb rfl rfl rfl rfl rfl rfl rfl
+                have hcx_cs := hCtx.set_work_stk1 hlen' hcx_pb
+                dsimp only [RedMem] at hm_cs
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    rename_i m_as hm_as
+                    let h_as := h_pr.set_ant_sz tick_lim
+                    have hstep_as := transRedHdrStep_ant_sz h_pr tick_lim
+                    have hfr_as := transRedLoopFrame_trans hfr_pr
+                      (transRedLoopFrame_hdrStep (as' := tick_lim) hfr_pr.dense_mode
+                        hfr_pr.cur_level_zero)
+                    have hbase_as : TransRedLoopBase h0 h_as :=
+                      { cfg := hfr_as.hdr.cfg
+                        cur_vars := hfr_as.hdr.cur_vars
+                        dense_mode := hfr_as.dense_mode
+                        cur_level_zero := hfr_as.cur_level_zero
+                        fuel_le := hfr_as.fuel_le }
+                    have hb_as := denseHdrBounds_of_transRedHdrStep hstep_as hb_pr
+                    have hcap_as := denseM6CapBounds_of_cfgEq hcap_pr
+                      (transRedHdrStep_cfgEq hstep_as)
+                    have hl_as := arrLensOk_congr_hdr (transRedHdrStep_cfgEq hstep_as) hl_cs
+                    have hw_as : CoreWitnessInv F0 F_cur h_as vs_cs :=
+                      coreWitnessInv_congr_hdr hw_cs rfl rfl rfl rfl rfl rfl fun h => h
+                    have hwat_as : DenseWatchLargeOk h_as vs_cs :=
+                      Proofs.Dense.denseWatchLargeOk_congr hwat_cs rfl rfl rfl rfl rfl rfl rfl
+                    have hcx_as := hCtx.hdr_step hstep_as hcx_cs
+                    have hperm_as : ArenaPermEq h0.arena_len.toNat vs0.arena vs_cs.arena := hperm_pb
+                    have h_rest_as : ArrSet h_as transReductionArrs vs_cs =
+                        ArrSet h_pr transReductionArrs vs_cs :=
+                      ArrSet.congr_hdr (transRedHdrStep_cfgEq hstep_as).symm
+                    have hm_as' : RedMem hp h_as ext0 vs_cs R_ctx_pb R m_as := by
+                      dsimp only [RedMem]; rw [h_rest_as]; dsimp only [h_as]
+                      simp only [FullHdr.At] at hm_as ⊢
+                      simp only [sep_assoc] at hm_as ⊢; exact hm_as
+                    refine wp_join_state (ts := [i64, i64])
+                      (α := BitVec 64 × BitVec 64 × List (BitVec 64) × FullHdr × ArrVals ×
+                        List (List Nat) × (Mem 64 → Prop))
+                      (fun (res, pi_b, _) => (res, pi_b, ()))
+                      (fun (res, _, ext_ex, h_ex, vs_ex, F_cur_ex, R_ctx_ex) m_ex =>
+                        M6Geom hp ext_ex ∧ ExtRel ext0 ext_ex ∧
+                        TransRedLoopBase h0 h_ex ∧ DenseHdrBounds h_ex ∧
+                        ArrLensOk h_ex transReductionArrs vs_ex ∧
+                        CoreWitnessInv F0 F_cur_ex h_ex vs_ex ∧ DenseWatchLargeOk h_ex vs_ex ∧
+                        (strict = true → F_cur_ex = F_cur ∧ TransRedLoopFrame h0 h_ex ∧
+                          ArenaPermEq h0.arena_len.toNat vs0.arena vs_ex.arena) ∧
+                        (res = 1#64 ∨ res = 20#64) ∧ (res = 20#64 → F0.Unsat) ∧
+                        Ctx hp h_ex vs_ex R_ctx_ex ∧
+                        RedMem hp h_ex ext_ex vs_ex R_ctx_ex R m_ex) ?_ ?_
+                    · rintro _ ⟨res, pi_b, ext_ex, h_ex, vs_ex, F_cur_ex, R_ctx_ex⟩ m_ex
+                        ⟨hm6_e, hrel_e, hbase_e, hb_e, hl_e, hw_e, hwat_e, hstr_e, hres_e, hu_e,
+                          hcx_e, hm_e⟩
+                      rw [Blocks.get_here]
+                      exact tr_red_post_wp hCtx hDefrag (by rw [hfr_bt.probing]) hm6_e hrel_e
+                        hbase_e hb_e hl_e hw_e hwat_e hstr_e hres_e hu_e hcx_e hm_e hQ
+                    · intro Jbrk hJbrk
+                      exact tr_red_loop2_wp hExtRefl hExtTrans hCtx hLit hProp rfl (hcv_pr ▸ hpn_le)
+                        hm6 hbase_as hb_as hcap_as hl_as hw_as hwat_as
+                        (fun _ => ⟨rfl, hfr_as, hperm_as⟩) hlt' hcx_as hm_as'
+                        (fun res pi_b ext' h' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hb' hl' hw'
+                          hwat' hstr' hr' hu' hcx' hm' =>
+                          hJbrk (res, pi_b, ext', h', vs', F_cur', R_ctx') m'
+                            ⟨hm6', hrel', hbase', hb', hl', hw', hwat', hstr', hr', hu', hcx', hm'⟩)
   · intro J0 hJ0
     sym =>
       fsteps_nogrp
@@ -506,11 +535,30 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
           exact ⟨h0, vs0, R_ctx0, TransReductionFrame.refl hdm0 (by assumption),
             hb0, hcap0, hl0, hw0, hwat0, arenaPermEq_refl _ _, hcx0, hrm0⟩
 
-/-- Context-parameterized soundness proof for `kissat_transitive_reduction`. -/
-public theorem kissat_transitive_reduction_wp_ctx {Γ : Env}
+/-- Mode- and context-parameterized soundness proof for `kissat_transitive_reduction`. -/
+public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (hExtRefl : ∀ e, ExtRel e e)
+    (hExtTrans : ∀ {e1 e2 e3}, ExtRel e1 e2 → ExtRel e2 e3 → ExtRel e1 e3)
     {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (hCtx : TransRedCtxOk Ctx)
     (hBt : Γ.Has "kissat_backtrack" (backtrackCtxSpec Ctx))
     (hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec Ctx))
+    (hSort : Γ.Has "kissat_transitive_sort_candidates" (transitiveSortCandidatesCtxSpec Ctx))
+    (hLit : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
+      (transitiveReduceLiteralModeCtxSpec strict Ctx vs_ref))
+    (hProp : Γ.Has "kissat_search_propagate" (searchPropagateRelCtxSpec ExtRel Ctx))
+    (hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec Ctx)) :
+    ∀ a m Q X, transitiveReductionModeCtxSpec strict ExtRel Ctx a m Q X →
+      Func.wp Γ kissat_transitive_reduction_body a m Q X :=
+  kissat_transitive_reduction_wp_mode_aux false hExtRefl hExtTrans hCtx hBt hPri hSort hLit hProp
+    hDefrag
+
+private theorem kissat_transitive_reduction_wp_ctx_aux {Γ : Env}
+    {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (useCap : Bool)
+    (hCtx : TransRedCtxOk Ctx)
+    (hBt : Γ.Has "kissat_backtrack" (backtrackCtxSpec Ctx))
+    (hPri : if useCap then Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCapCtxSpec Ctx)
+      else Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec Ctx))
     (hSort : Γ.Has "kissat_transitive_sort_candidates" transitiveSortCandidatesSpec)
     (hLit : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralCtxSpec (liftTransLitCtxAt Ctx vs_ref)))
@@ -559,7 +607,7 @@ public theorem kissat_transitive_reduction_wp_ctx {Γ : Env}
         fun ar har_eq => (Option.some.inj har_eq) ▸ har_f'.trans hvs_ar_eq.symm,
         hws1', hl_ex', hcx_r', rfl⟩ hm'
   rintro a m Q X ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hwat, hdm, hcx, hm, hQ⟩
-  refine kissat_transitive_reduction_wp_mode m6ExtW2aRel_refl m6ExtW2aRel_trans hCtx
+  refine kissat_transitive_reduction_wp_mode_aux useCap m6ExtW2aRel_refl m6ExtW2aRel_trans hCtx
     hBt hPri hSort_ctx hLit_mode hProp hDefrag
     a m Q X ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hwat, hdm, hcx, hm,
       fun r h' ext' vs' F_cur' R_ctx' m' hm6' hrel hbase _ hstr hb' hl' hw' hwat' hr hu hcx'
@@ -567,11 +615,25 @@ public theorem kissat_transitive_reduction_wp_ctx {Γ : Env}
   obtain ⟨hfr', hperm', rfl⟩ := hstr rfl
   exact hQ r h' ext' vs' R_ctx' m' hm6' hrel hfr' hb' hl' hw' hwat' hperm' hr hu hcx' hm'
 
+/-- Context-parameterized soundness proof for `kissat_transitive_reduction`. -/
+public theorem kissat_transitive_reduction_wp_ctx {Γ : Env}
+    {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop} (hCtx : TransRedCtxOk Ctx)
+    (hBt : Γ.Has "kissat_backtrack" (backtrackCtxSpec Ctx))
+    (hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec Ctx))
+    (hSort : Γ.Has "kissat_transitive_sort_candidates" transitiveSortCandidatesSpec)
+    (hLit : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
+      (transitiveReduceLiteralCtxSpec (liftTransLitCtxAt Ctx vs_ref)))
+    (hProp : Γ.Has "kissat_search_propagate" (searchPropagateCtxSpec Ctx))
+    (hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec Ctx)) :
+    ∀ a m Q X, transitiveReductionCtxSpec Ctx a m Q X →
+      Func.wp Γ kissat_transitive_reduction_body a m Q X :=
+  kissat_transitive_reduction_wp_ctx_aux false hCtx hBt hPri hSort hLit hProp hDefrag
+
 /-- Standalone soundness proof for `kissat_transitive_reduction` against
 `Spec.Transitive.transitiveReductionSpec`. -/
 public theorem kissat_transitive_reduction_wp (Γ : Env)
     (hBt : Γ.Has "kissat_backtrack" (backtrackCtxSpec EmpCtx))
-    (hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec EmpCtx))
+    (hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCapCtxSpec EmpCtx))
     (hSort : Γ.Has "kissat_transitive_sort_candidates" transitiveSortCandidatesSpec)
     (hLit : Γ.Has "kissat_transitive_reduce_literal" transitiveReduceLiteralSpec)
     (hProp : Γ.Has "kissat_search_propagate" (searchPropagateCtxSpec EmpCtx))
@@ -625,7 +687,7 @@ public theorem kissat_transitive_reduction_wp (Γ : Env)
     rw [h_ex_eq]
     simp only [sep_assoc] at hmem' ⊢
     exact hmem'
-  refine kissat_transitive_reduction_wp_ctx transRedCtxOk_emp hBt hPri hSort hLit_ctx hProp
+  refine kissat_transitive_reduction_wp_ctx_aux true transRedCtxOk_emp hBt hPri hSort hLit_ctx hProp
     hDefrag a m Q X ⟨h, F0, F_cur, ext, vs, emp, R, hm6, hb, hcap, hl, hw, hwat, hdm, rfl,
       by framecalc,
       fun r h' ext' vs' R' m' hm6' hrel hfr hb' hl' hw' hwat' hperm hr hu hcx' hm' => ?_⟩

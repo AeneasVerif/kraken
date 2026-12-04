@@ -61,7 +61,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec) :
     ∀ a m Q X, vivCommitSpec a m Q X → Func.wp Γ kissat_vivify_commit_body a m Q X := by
   rintro ⟨hp, cref, olen, implied, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hcw0, hnd0, hdm0, href0, hgarb0,
+    ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hcw0, hnd0, hdm0, hoom0, href0, hgarb0,
       holen_mv, hpre, hm0, hQ⟩
   unfold Func.wp kissat_vivify_commit_body
   dsimp only
@@ -94,7 +94,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
           simpa only [sep_assoc] using viv_commit_merge_arena (h := h0) (vs := vs0)
             (by simpa only [sep_assoc] using hm0c)
         exact hQ 1#64 h0 vs0 m (by rfl) hb0 hlen0 hcw0 hnd0 hdm0
-          rfl rfl rfl rfl rfl (fun _ _ => rfl) (Or.inl rfl)
+          rfl rfl rfl rfl rfl rfl rfl id rfl (fun _ _ => rfl) (Or.inl rfl)
           (fun h20 => False.elim (by cases h20)) hm1_m
     · ftactic =>
         rename_i hc_ge m1 hm1
@@ -120,7 +120,10 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
         have hcur_u : (cnfOfClauses F_cur).Unsat ∧ F0.Unsat :=
           viv_unsat_of_entails_nil hcw0 (by simpa only [List.take_zero, List.map_nil] using hent)
         exact viv_commit_nsz0_wp hBt hb1 hlen1 hcw1 hnd0 hcfg01 hdm0
-          rfl rfl rfl rfl hcur_u (fun r h' vs' m' => hQ r h' vs' m') hm1_m
+          rfl rfl rfl rfl rfl rfl rfl
+          (fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep hdw0 rfl rfl rfl (fun ho => ho)
+            rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩))
+          hcur_u (fun r h' vs' m' => hQ r h' vs' m') hm1_m
     · ftactic =>
         rename_i hc_ge m1 hm1 hnz
         let h1 := h0.set_viv_cnt (h0.viv_cnt + 1#64)
@@ -151,7 +154,10 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
           (hdr0 := vs0.arena[cref.toNat]'hcref_lt0)
           (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt0)
           hBt hUnwatch hUnit hBin hb1 hlen1 hcw1 hnd0 hcfg01 hdm0
-          rfl rfl rfl rfl rfl rfl href0 hcref_lt0 rfl
+          rfl rfl rfl rfl rfl rfl rfl hoom0
+          (fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep hdw0 rfl rfl rfl (fun ho => ho)
+            rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩))
+          hgarb0 rfl rfl href0 hcref_lt0 rfl
           (by have := hcb0.1; have := hcb0.2.1; have := hal_len0; omega)
           (by have := hcb0.1; have := hal_2bd0; unfold dimacsBound at *; omega)
           holen_pos holen_le2 hlits_lt hent (fun r h' vs' m' => hQ r h' vs' m') hm1_m
@@ -191,16 +197,20 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
             CoreWitnessInv F0 F_cur h2 vs2 ∧
             h2.dense_mode = h0.dense_mode ∧ h2.cur_vars = h0.cur_vars ∧
             h2.arena_len = h0.arena_len ∧ h2.probing = h0.probing ∧
-            h2.fuel = h0.fuel ∧ vs2.arena = vs0.arena ∧
+            h2.fuel = h0.fuel ∧ h2.tmp_len = h0.tmp_len ∧
+            h2.min_clr_len = h0.min_clr_len ∧ h2.extend_len = h0.extend_len ∧
+            h2.oom = h0.oom ∧
+            (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs2) ∧
+            vs2.arena = vs0.arena ∧
             vs2.work_stk2 = vs0.work_stk2 ∧
             (∀ a, a ∉ vivCommitArrs → vs2 a = vs0 a) ∧
             (Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArrs vs2 ⋆ R) m2) ?_ ?_
         · intro _ m2 ⟨h2, vs2, hcfg02, hb2, hlen2, hcw2, hdm2, hcv2, hal2, hpr2, hfl2,
-            har2, hws2, hun2, hm2⟩
+            htl2, hmcl2, hext2, hoom2, hdw2, har2, hws2, hun2, hm2⟩
           rw [Blocks.get_here]
           refine viv_commit_unreason_call_wp hUnreason hb2 hlen2 hcw2 hm2 ?_
-          intro h3 vs3 m3 hcfg23 hb3 hlen3 hcw3 hna3 _ hdm3 hcv3 hal3 hpr3 hfl3 _
-            har3 hws3 hun3 hm3
+          intro h3 vs3 m3 hcfg23 hb3 hlen3 hcw3 hna3 _ hdm3 hcv3 hal3 hpr3 hfl3
+            htl3 hmcl3 hext3 hoom3 hdw23 _ har3 hws3 hun3 hm3
           have hcfg03 : h0.CfgEq h3 := hcfg02.trans hcfg23
           have hmv3 : h3.max_vars = h0.max_vars := congrArg (·.max_vars) hcfg03
           have hlits_lt3 : ∀ i < olen.toNat,
@@ -227,9 +237,18 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
             rw [har4]; have := hcb0.1; have := hcb0.2.1; omega
           have hcref_bd4 : cref.toNat + 4 < 2 * dimacsBound := by
             have := hcb0.1; have := hcb0.2.1; have := hal_2bd0; unfold dimacsBound at *; omega
-          refine viv_commit_unwatch_two_wp hUnwatch hb3 hlen4 hmw4
+          have hoom3' : h3.oom = 0#64 := hoom3.trans (hoom2.trans hoom0)
+          have hdm3' : h3.dense_mode = 0#64 := hdm3.trans (hdm2.trans hdm0)
+          have hdw4 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h3 vs4 := fun hdw0 =>
+            viv_denseWatchLargeOk_of_arenaKeep (hdw23 (hdw2 hdw0)) rfl rfl rfl (fun ho => ho)
+              rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩)
+          refine viv_commit_unwatch_two_wp hUnwatch hb3 hlen4 hcw3.arena hmw4 hdm3' hoom3'
+            (by change cref.toNat ∈ arenaClauseRefs vs3.arena h3.arena_len.toNat
+                rw [har3, har2, hal3, hal2]; exact href0)
+            (by unfold arenaClauseGarb arenaHdr; change _ = false
+                rw [har3, har2]; exact hgarb0)
             (congrArg (·.arena) hcfg03) hcref3_lt hcref4_lt hcref_bd4 hm4 ?_
-          intro wus' wv' ws' m5 hcfg35 hb5 hlen5 hmw5 hm5
+          intro wus' wv' ws' m5 hcfg35 hb5 hlen5 hmw5 hdw_u hm5
           let h5 := h3.set_wusable wus'
           let vs5 := { vs4 with watch_vec := wv', watch_stk := ws' }
           have hcw5 : CoreWitnessInv F0 F_cur h5 vs5 :=
@@ -250,9 +269,20 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
             have h53 : vs5 a = vs3 a := by
               cases a <;> first | rfl | exact absurd (by decide) ha
             exact (h53.trans (hun3 a ha)).trans (hun2 a ha)
+          have htl5 : h5.tmp_len = h0.tmp_len := htl3.trans htl2
+          have hmcl5 : h5.min_clr_len = h0.min_clr_len := hmcl3.trans hmcl2
+          have hext5 : h5.extend_len = h0.extend_len := hext3.trans hext2
+          have hoom5 : h5.oom = 0#64 := hoom3'
+          have hdw5 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h5 vs5 := fun hdw0 =>
+            (hdw_u (hdw4 hdw0)).1
+          have habs5 : DenseWatchLargeOk h0 vs0 → ∀ l < 2 * h5.cur_vars.toNat,
+              ∀ pr ∈ arenaWatchLargePairs vs5.watch_stk (watchOff vs5.watch_vec l)
+                (watchSize vs5.watch_vec l), pr.2 ≠ cref := fun hdw0 =>
+            (hdw_u (hdw4 hdw0)).2
           exact viv_commit_shrink_wp hBt hPush hb5 hlen5 hcw5 hnd5 hna5
             hcfg05 (hdm3.trans (hdm2.trans hdm0))
             (hcv3.trans hcv2) hal5 (hpr3.trans hpr2) (hfl3.trans hfl2)
+            htl5 hmcl5 hext5 hoom5 hdw5 habs5
             (congrArg (·.arena) hcfg05) (congrArg (·.work_stk2) hcfg05)
             hrefs5 hun5 (by rw [har5]; exact hcref_lt0)
             (by rw [hszo]; have := hcb0.1; have := hal_2bd0; unfold dimacsBound at *; omega)
@@ -268,8 +298,12 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
             hperm_p.2.1 hperm_p.2.2 (fun r h' vs' m' => hQ r h' vs' m') hm5
         · intro Js hJs
           refine viv_commit_opt_backtrack_wp hBt hb1 hlen1 hcw1 holen3 holen_mv hm1_m ?_
-          intro h2 vs2 m2 hcfg12 hb2 hlen2 hcw2 hdm2 hcv2 hal2 hpr2 hfl2 _ har2 hws2 hun2 hm2
+          intro h2 vs2 m2 hcfg12 hb2 hlen2 hcw2 hdm2 hcv2 hal2 hpr2 hfl2
+            htl2 hmcl2 hext2 hoom2 hdw2 _ har2 hws2 hun2 hm2
+          have hdw02 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs2 := fun hdw0 =>
+            hdw2 (viv_denseWatchLargeOk_of_arenaKeep hdw0 rfl rfl rfl (fun ho => ho)
+              rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩))
           exact hJs m2 ⟨h2, vs2, hcfg01.trans hcfg12, hb2, hlen2, hcw2, hdm2, hcv2, hal2, hpr2,
-            hfl2, har2, hws2, hun2, hm2⟩
+            hfl2, htl2, hmcl2, hext2, hoom2, hdw02, har2, hws2, hun2, hm2⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

@@ -86,7 +86,9 @@ private theorem pb_parse_r1_step_hascl {strict : Bool} {hp cnf_ptr : BitVec 64}
     (hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) = some (cl, rest))
     (hj'_le : j' ≤ cnfBytes.length) (hdrop' : List.drop j' cnfBytes = rest)
     (hcl_pos : ∀ lit : Literal Nat, lit ∈ cl.literals → 1 ≤ lit.fst)
-    (hpres : ParseClauseMinPres true h h') (hb' : ParseHdrBounds h')
+    (hpres : ParseClauseMinPres true h h')
+    (hmcl : strict = true → h'.min_clr_len = h.min_clr_len)
+    (hb' : ParseHdrBounds h')
     (hl' : ArrLensOk h' parseArrs vs_post)
     (hcv' : h'.cur_vars.toNat =
       if h.d.mv.toNat < h.extend_cap.toNat then h'.extend_len.toNat else h.d.mv.toNat)
@@ -125,6 +127,7 @@ private theorem pb_parse_r1_step_hascl {strict : Bool} {hp cnf_ptr : BitVec 64}
       lens := hl'
       fuel := hpres.fuel.trans st.fuel
       probing := hpres.probing.trans st.probing
+      min_clr_len := fun hs => (hmcl hs).trans (st.min_clr_len hs)
       cur_level := (hpres.cur_level rfl).trans st.cur_level
       dense_mode := fun _ _ => hsp'.dense_zero
       i_le := hi_le'
@@ -166,6 +169,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
     (hj'_le : j' ≤ cnfBytes.length) (hdrop' : List.drop j' cnfBytes = rest)
     (hcl_pos : ∀ lit : Literal Nat, lit ∈ cl.literals → 1 ≤ lit.fst)
     (hpres : ParseClauseMinPres true h h')
+    (hmcl : strict = true → h'.min_clr_len = h.min_clr_len)
     (hcv' : h'.cur_vars.toNat =
       if h.d.mv.toNat < h.extend_cap.toNat then h'.extend_len.toNat else h.d.mv.toNat)
     (hdcur' : h'.d.cur = cnf_ptr + BitVec.ofNat 64 j')
@@ -246,8 +250,8 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
           · ftactic =>
               have hr1p : r_pr = 1#64 := ‹_›
               refine ⟨h_f, ext', vs_pr,
-                pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hcv' hdcur'
-                  hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc' hvb' hno_ut
+                pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl hcv'
+                  hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc' hvb' hno_ut
                   true false (fun _ => (hpr1 hr1p).1) (fun _ => rfl) (fun _ => (hpr1 hr1p).2),
                 ?_⟩
               refine parseM6Mem_congr_hdr (h := h_pr) (h' := h_f) rfl rfl hF ?_
@@ -272,8 +276,8 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
                   fsteps_nogrp
                   · ftactic =>
                       refine ⟨h_f, ext', vs_pr,
-                        pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hcv'
-                          hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc'
+                        pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl
+                          hcv' hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc'
                           hvb' hno_ut false true (fun hne => absurd hne Bool.false_ne_true.symm)
                           (fun hu => absurd hu Bool.false_ne_true)
                           (fun hu => absurd hu Bool.false_ne_true),
@@ -289,8 +293,8 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
                         · exact absurd rfl hr1ne
                         · exact absurd rfl hr2ne
                       refine ⟨h_f, ext', vs_pr,
-                        pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hcv'
-                          hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc'
+                        pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl
+                          hcv' hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc'
                           hvb' hno_ut false false
                           (fun _ => (hpr0 hr0p).2 ((hpres.oom rfl).trans (st.oom_false rfl)))
                           (fun hu => absurd hu Bool.false_ne_true)
@@ -322,7 +326,9 @@ private theorem body_r1_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {str
     (hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) = some (cl, rest))
     (hj'_le : j' ≤ cnfBytes.length) (hdrop' : List.drop j' cnfBytes = rest)
     (hcl_pos : ∀ lit : Literal Nat, lit ∈ cl.literals → 1 ≤ lit.fst)
-    (hpres : ParseClauseMinPres true h h') (hb' : ParseHdrBounds h')
+    (hpres : ParseClauseMinPres true h h')
+    (hmcl : strict = true → h'.min_clr_len = h.min_clr_len)
+    (hb' : ParseHdrBounds h')
     (hl' : ArrLensOk h' parseArrs vs_post)
     (hcv' : h'.cur_vars.toNat =
       if h.d.mv.toNat < h.extend_cap.toNat then h'.extend_len.toNat else h.d.mv.toNat)
@@ -447,7 +453,7 @@ private theorem body_r1_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {str
           fsteps_nogrp
           ftactic =>
             exact ⟨h', ext, _,
-              pb_parse_r1_step_noprop hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hb' hl'
+              pb_parse_r1_step_noprop hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl hb' hl'
                 hcv' hdcur' hti' htc' hvb' hsp' hent'
                 (fun vext l hv hl0 hvr huz hcl hv0 =>
                   ⟨(hunit0 vext l hv hl0 hvr huz hcl hv0).2.1,
@@ -465,11 +471,11 @@ private theorem body_r1_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {str
         sym =>
           fsteps_nogrp
           · ftactic =>
-              exact body_prop_wp hF hprop hJ4 hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres
+              exact body_prop_wp hF hprop hJ4 hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl
                 hcv' hdcur' hti' htc' hvb' hsp' hent' hno_ut st.m6 hb' hl' hm_hc
           · ftactic =>
               exact ⟨h', ext, _,
-                pb_parse_r1_step_hascl hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hb' hl'
+                pb_parse_r1_step_hascl hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl hb' hl'
                   hcv' hdcur' hti' htc' hvb' hsp' hent' hno_ut,
                 hm_hc⟩
   · intro J4 hJ4
@@ -738,16 +744,17 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                     hm_w', ?_⟩
                                   cases hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) with
                                   | none =>
-                                    intro h' vs_post m_pc hpres _ hb' hl' hm_m6
+                                    intro h' vs_post m_pc hpres hfp hb' hl' hm_m6
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
                                         exact hQ _ _ _ _ _
-                                          (pb_parse_r0_exit hpre.bounds st hc_lt hpc hpres hb' hl')
+                                          (pb_parse_r0_exit hpre.bounds st hc_lt hpc hpres
+                                            (fun hs => (hfp hs).min_clr_len) hb' hl')
                                           hm_m6
                                   | some p =>
                                     rcases p with ⟨cl, rest⟩
-                                    intro r_cl h' vs_post j' m_pc hcl_pos _ hj'_le hdrop' hpres _
+                                    intro r_cl h' vs_post j' m_pc hcl_pos _ hj'_le hdrop' hpres hfp
                                       hb' hl' hcv' hdcur' hti' htc' hvb' hr_cases hr1 hr2 hunit0
                                       hunitff hm_m6
                                     sym =>
@@ -775,7 +782,8 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                                   subst h2eq
                                                   exact ⟨h', ext, vs_post,
                                                     pb_parse_r2_step hpre.bounds st hc_lt hpc
-                                                      hj'_le hdrop' hcl_pos hpres hb' hl' hcv'
+                                                      hj'_le hdrop' hcl_pos hpres
+                                                      (fun hs => (hfp hs).min_clr_len) hb' hl' hcv'
                                                       hdcur' (hr2 rfl)
                                                       (fun vext l hv hl0 hvr huz hcl hv0 =>
                                                         absurd (hunit0 vext l hv hl0 hvr huz hcl
@@ -807,7 +815,9 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                                           subst h3eq
                                                           refine ⟨h'.set_oom 1#64, ext, vs_post,
                                                             pb_parse_r3_step hpre.bounds st hc_lt
-                                                              hpc hj'_le hpres hb' hl' hcv' hdcur'
+                                                              hpc hj'_le hpres
+                                                              (fun hs => (hfp hs).min_clr_len)
+                                                              hb' hl' hcv' hdcur'
                                                               (fun vext l hv hl0 hvr huz hcl hv0 =>
                                                                 absurd (hunit0 vext l hv hl0 hvr huz
                                                                   hcl hv0).1 (by decide))
@@ -831,7 +841,9 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                                               (by simpa [hr1_eq] using hb')
                                                           exact body_r1_wp hF hprop hJ3 hpre.bounds
                                                             st hc_lt hpc hj'_le hdrop' hcl_pos
-                                                            hpres hb1' hl' hcv' hdcur' hti' htc'
+                                                            hpres
+                                                            (fun hs => (hfp hs).min_clr_len)
+                                                            hb1' hl' hcv' hdcur' hti' htc'
                                                             hvb' hsp' hent'
                                                             (fun vext l hv hl0 hvr huz hcl hv0 =>
                                                               ⟨rfl,

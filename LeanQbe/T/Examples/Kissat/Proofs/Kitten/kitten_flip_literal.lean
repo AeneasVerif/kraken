@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -146,17 +147,17 @@ private theorem k1_flip_nonbin_guard {Γ : Env} {Q : Post [.bool]} {X : XPost}
       · ftactic => exact rfl
       · ftactic => exact rfl
 
-/-- FrameCalc `Func.wp` proof for `kitten_flip_literal`. -/
-public theorem kitten_flip_literal_wp (Γ : Env)
+/-- FrameCalc `Func.wp` proof for `kitten_flip_literal` against `kittenFlipLiteralFullSpec`. -/
+public theorem kitten_flip_literal_full_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
     (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec) :
-    ∀ args m Q X, kittenFlipLiteralSpec args m Q X →
+    ∀ args m Q X, kittenFlipLiteralFullSpec args m Q X →
       Func.wp Γ kitten_flip_literal_body args m Q X := by
-  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨P, h, avail, maxV, scr, R, ⟨hhdr, hscr_len, hinv, hlit_lt⟩, hm, hQ⟩
+  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨P, h, scr, R, ⟨hscr_ge, hscr_lt, hscr_len, hinv, hlit_lt⟩, hm, hQ⟩
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   let ks := kittenStateOfScratch L scr
   let E := kittenSubOf L ks.max_v.toNat
-  have hL : L.Valid := kittenLayoutOfCap_valid hhdr.scr_ge hhdr.scratch_cap_lt
+  have hL : L.Valid := kittenLayoutOfCap_valid hscr_ge hscr_lt
   have hE : E.Valid := kittenSubOf_valid hL ks.max_v.toNat
   have hev := kittenSub_effV_bounds hE; have hmc_b := kittenSub_maxCl_bounds hE
   have hac_b := kittenSub_acap_bounds hE
@@ -165,7 +166,7 @@ public theorem kitten_flip_literal_wp (Γ : Env)
   have hnv := hcl.nv_le; have hnc := hcl.nc_le
   have hmv_ks : ks.max_v = E.mv32 := hcl.max_v_eq
   have hmc_ks : ks.max_cl = E.mc32 := hcl.max_cl_eq
-  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hhdr.scr_ge
+  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hscr_ge
   have hscr_len' : scr.length = L.scrLen := hscr_len.trans hL_scr.symm
   have hkb_le : L.k6Base ≤ scr.length := by rw [hscr_len']; unfold KittenLayout.scrLen; omega
   let kPtr := L.kPtr h.scratch_buf
@@ -186,7 +187,7 @@ public theorem kitten_flip_literal_wp (Γ : Env)
       KittenInv L P ks' → ks'.max_v = E.mv32 → ks'.nv = ks.nv →
       kittenTailEq L ks ks' → ks'.nassump = ks.nassump → ks'.assump = ks.assump →
       ks'.neq = ks.neq → K1FlipMem E kPtr ks' Rfr m' → Q (ok, ()) m' :=
-    fun ok ks' m' => k1_flip_post hhdr hscr_len hQ ok ks' m'
+    fun ok ks' m' => k1_flip_post hscr_ge hscr_lt hscr_len hQ ok ks' m'
   unfold Func.wp kitten_flip_literal_body
   sym =>
     fsteps_nogrp
@@ -194,7 +195,7 @@ public theorem kitten_flip_literal_wp (Γ : Env)
       c0_hcall hMaxV
       dsimp only [kittenMaxVarsSpec]
       have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 := by
-        have := kittenLayout_mv32_toNat hL; have := (kittenMaxVars_bounds hhdr.scr_ge).2.1
+        have := kittenLayout_mv32_toNat hL; have := (kittenMaxVars_bounds hscr_ge).2.1
         have : L.maxV = kittenMaxVars h.scratch_cap.toNat := rfl; grind
       sym =>
         fsteps_nogrp
@@ -224,7 +225,7 @@ public theorem kitten_flip_literal_wp (Γ : Env)
             have hlit_2nv : lit.toNat < 2 * ks.nv.toNat := hlit_lt
             rw [show L.kPtr h.scratch_buf = kPtr from rfl]
             clear hfinish hmkFlip hmv_eq hkb_le hscr_len' hL_scr
-              hscr_len hhdr hinv hlit_lt
+              hscr_len hscr_ge hscr_lt hinv hlit_lt
             revert hmF0 hret_f hfinE hinvE hsh hcl hnv hnc hmv_ks hmc_ks hlit_2nv
               hev hmc_b hac_b hE hkh
             generalize E = _E
@@ -509,5 +510,15 @@ public theorem kitten_flip_literal_wp (Γ : Env)
                                       (hL1 _ m ⟨hwc0, hinv, rfl,
                                         kittenTailEq_refl E.cap ks, rfl, rfl,
                                         rfl, rfl, rfl, hmv_ks, hmF0⟩)
+
+/-- FrameCalc `Func.wp` proof for `kitten_flip_literal` against `kittenFlipLiteralSpec`. -/
+public theorem kitten_flip_literal_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
+    (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec) :
+    ∀ args m Q X, kittenFlipLiteralSpec args m Q X →
+      Func.wp Γ kitten_flip_literal_body args m Q X := by
+  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨P, h, _, _, scr, R, ⟨hhdr, hlen, hinv, hlit⟩, hm, hQ⟩
+  exact kitten_flip_literal_full_wp Γ hMaxV hAddTicks (hp, lit, ()) m Q X
+    ⟨P, h, scr, R, ⟨hhdr.scr_ge, hhdr.scratch_cap_lt, hlen, hinv, hlit⟩, hm, hQ⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

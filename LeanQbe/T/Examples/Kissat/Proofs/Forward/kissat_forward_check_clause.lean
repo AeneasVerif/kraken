@@ -235,7 +235,8 @@ private theorem cc_post_filter_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdF
     refine wp_call_of_spec _ _ (hAddBin _ mf _ X ?_)
     dsimp only [addBinTopSpecWith, T.vals, Arg.val]
     refine ⟨F0, F_cur, hf, vsf, ArrSet hf (checkClauseArrs.filter (· ∉ addBinArrs)) vsf ⋆ R,
-      cc_add_bin_pre hok, fun _ _ => htmp_ent,
+      cc_add_bin_pre hok, ⟨F_cur, hf.arena_len.toNat, vsf.arena, hok.2.2.2.1.watches⟩,
+      fun _ _ => htmp_ent,
       cc_carve_sub addBinArrs_sub_checkClause addBinArrs_nodup (cc_uncarve_body hcfg hmf), ?_⟩
     intro br te' unass' unfl' wlen' wu' nb' oom' inc' vs2 m2 hpost hm2
     let h2 := addBinHdr hf te' unass' unfl' wlen' wu' nb' oom' inc'

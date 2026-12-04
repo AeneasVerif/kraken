@@ -36,7 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Transitive
       removeBinWatchCtxSpec EmpCtx, true⟩
   , ⟨"kissat_assign_unit", [i64, i32], [.bool], assignUnitCtxSpec EmpCtx, true⟩
   , ⟨"kissat_backtrack", [i64, i64], [], backtrackCtxSpec EmpCtx, true⟩
-  , ⟨"kissat_prioritize_binaries", [i64], [.bool], prioritizeBinariesCtxSpec EmpCtx, true⟩
+  , ⟨"kissat_prioritize_binaries", [i64], [.bool], prioritizeBinariesCapCtxSpec EmpCtx, true⟩
   , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateCtxSpec EmpCtx, true⟩
   , ⟨"kissat_defrag_vectors", [i64], [], defragVectorsCtxSpec EmpCtx, true⟩ ]
 
@@ -66,7 +66,7 @@ public theorem deps_xfree : ∀ e ∈ deps, Spec.XFree e.spec := by
   · unfold removeBinWatchCtxSpec; xfree
   · unfold assignUnitCtxSpec; xfree
   · unfold backtrackCtxSpec; xfree
-  · unfold prioritizeBinariesCtxSpec; xfree
+  · unfold prioritizeBinariesCapCtxSpec; xfree
   · unfold searchPropagateCtxSpec; xfree
   · unfold defragVectorsCtxSpec; xfree
 
@@ -84,10 +84,10 @@ public theorem cert : SegCert deps Src.Transitive.fns Spec.Transitive.specs := b
   have hBt : Γ.Has "kissat_backtrack" (backtrackCtxSpec EmpCtx) :=
     hDeps.has (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackCtxSpec EmpCtx, true⟩)
       (by simp [deps]) (by unfold backtrackCtxSpec; xfree)
-  have hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCtxSpec EmpCtx) :=
+  have hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCapCtxSpec EmpCtx) :=
     hDeps.has (e := ⟨"kissat_prioritize_binaries", [i64], [.bool],
-        prioritizeBinariesCtxSpec EmpCtx, true⟩)
-      (by simp [deps]) (by unfold prioritizeBinariesCtxSpec; xfree)
+        prioritizeBinariesCapCtxSpec EmpCtx, true⟩)
+      (by simp [deps]) (by unfold prioritizeBinariesCapCtxSpec; xfree)
   have hProp : Γ.Has "kissat_search_propagate" (searchPropagateCtxSpec EmpCtx) :=
     hDeps.has (e := ⟨"kissat_search_propagate", [i64], [i64],
         searchPropagateCtxSpec EmpCtx, true⟩)

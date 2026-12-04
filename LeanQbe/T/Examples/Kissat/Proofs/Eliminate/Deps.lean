@@ -304,6 +304,9 @@ public theorem assignUnitSpecWith_emp_of_spec {Γ : Env}
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (R : Mem 64 → Prop),
       AddBinOk F0 F_cur h vs ∧
+      (∃ (F_w : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+        Spec.Dense.ModeWatchesInv F_w h.cur_vars.toNat alen h.wlen.toNat h.dense_mode
+          ar vs.watch_vec vs.watch_stk) ∧
       (a.toNat < 2 * h.cur_vars.toNat → b.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) ∧
       (Eq (h.At hp) ⋆ ArrSet h addBinArrs vs ⋆ F hp h ⋆ R) m ∧
@@ -317,9 +320,9 @@ public theorem assignUnitSpecWith_emp_of_spec {Γ : Env}
 public theorem addBinTopSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_new_binary_clause" addBinTopSpec) :
     Γ.Has "kissat_new_binary_clause" (addBinTopSpecWith elimEmpFrame) := by
-  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨F0, F_cur, hdr, vs, R, hok, hent, hm, hQ⟩
+  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨F0, F_cur, hdr, vs, R, hok, hmw, hent, hm, hQ⟩
   exact h (hp, a, b, ()) m Q X
-    ⟨F0, F_cur, hdr, vs, R, hok, hent, by simpa only [elimEmpFrame, sep_emp] using hm,
+    ⟨F0, F_cur, hdr, vs, R, hok, hmw, hent, by simpa only [elimEmpFrame, sep_emp] using hm,
       fun r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hpost hm' =>
         hQ r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hpost
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩

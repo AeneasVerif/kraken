@@ -62,6 +62,7 @@ public theorem pb_skip_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes :
       lens := arrLensOk_congr_hdr (h := h) (h' := h') rfl st.lens
       fuel := st.fuel
       probing := st.probing
+      min_clr_len := st.min_clr_len
       cur_level := st.cur_level
       dense_mode := fun hu => absurd hu Bool.false_ne_true.symm
       i_le := hi_le'
@@ -105,7 +106,8 @@ public theorem pb_skip_fail_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBy
   have hi_lt0 : i.toNat < h_init.d.nc.toNat := by rw [← hnc_eq]; exact hi_lt
   obtain ⟨_, _, hdiff⟩ := pb_i_add1 hb_init hi_lt0
   refine pb_mk_post_zero st.m6 st.cfg (parseHdrSoftBounds_set_d_cur_val st.bounds _ _)
-    (arrLensOk_congr_hdr (h := h) (h' := h') rfl st.lens) st.fuel st.probing fun hut => ?_
+    (arrLensOk_congr_hdr (h := h) (h' := h') rfl st.lens) st.fuel st.probing st.min_clr_len
+    fun hut => ?_
   rcases st.unit_inv hut with hbad | ⟨_, _, cnf_t, htail⟩
   · exact absurd hbad.1 Bool.false_ne_true.symm
   · rw [hdiff] at htail
@@ -120,7 +122,7 @@ public theorem pb_oom_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes : 
     ParseBodyRes strict hp cnfBytes origI0 h_init vs_init 0#64 h ext vs := by
   obtain ⟨accCnf, F_cur, j, origVals, st⟩ := hinv
   refine pb_mk_post_zero st.m6 st.cfg (by simpa using st.bounds) st.lens st.fuel st.probing
-    fun hut => ?_
+    st.min_clr_len fun hut => ?_
   rcases st.unit_inv hut with ⟨_, hoom, _⟩ | ⟨hu, _⟩
   · exact absurd hoom Bool.false_ne_true.symm
   · exact absurd hu Bool.false_ne_true
@@ -135,7 +137,9 @@ public theorem pb_parse_r0_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
       ext vs accCnf F_cur j origVals)
     (hi_lt : i.toNat < h.d.nc.toNat)
     (hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) = none)
-    (hpres : ParseClauseMinPres false h h') (hb' : ParseHdrSoftBounds strict h')
+    (hpres : ParseClauseMinPres false h h')
+    (hmcl : strict = true → h'.min_clr_len = h.min_clr_len)
+    (hb' : ParseHdrSoftBounds strict h')
     (hl' : ArrLensOk h' parseArrs vs_post) :
     ParseBodyRes strict hp cnfBytes origI0 h_init vs_init 0#64 h' ext vs_post := by
   have hnc_eq : h.d.nc = h_init.d.nc := cfgEq_nc st.cfg
@@ -143,7 +147,8 @@ public theorem pb_parse_r0_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
   have hi_lt0 : i.toNat < h_init.d.nc.toNat := by rw [← hnc_eq]; exact hi_lt
   obtain ⟨_, _, hdiff⟩ := pb_i_add1 hb_init hi_lt0
   refine pb_mk_post_zero st.m6 (st.cfg.trans hpres.cfg) hb'
-    hl' (hpres.fuel.trans st.fuel) (hpres.probing.trans st.probing) fun hut => ?_
+    hl' (hpres.fuel.trans st.fuel) (hpres.probing.trans st.probing)
+    (fun hs => (hmcl hs).trans (st.min_clr_len hs)) fun hut => ?_
   rcases st.unit_inv hut with ⟨_, _, _, _, _, _, hut'⟩ | ⟨hu, _⟩
   · rw [hdiff] at hut'
     cases hut' with
@@ -164,7 +169,9 @@ public theorem pb_parse_r2_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
     (hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) = some (cl, rest))
     (hj'_le : j' ≤ cnfBytes.length) (hdrop' : List.drop j' cnfBytes = rest)
     (hcl_pos : ∀ lit : Literal Nat, lit ∈ cl.literals → 1 ≤ lit.fst)
-    (hpres : ParseClauseMinPres true h h') (hb' : ParseHdrSoftBounds strict h')
+    (hpres : ParseClauseMinPres true h h')
+    (hmcl : strict = true → h'.min_clr_len = h.min_clr_len)
+    (hb' : ParseHdrSoftBounds strict h')
     (hl' : ArrLensOk h' parseArrs vs_post)
     (hcv' : h'.cur_vars.toNat =
       if h.d.mv.toNat < h.extend_cap.toNat then h'.extend_len.toNat else h.d.mv.toNat)
@@ -202,6 +209,7 @@ public theorem pb_parse_r2_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
       lens := hl'
       fuel := hpres.fuel.trans st.fuel
       probing := hpres.probing.trans st.probing
+      min_clr_len := fun hs => (hmcl hs).trans (st.min_clr_len hs)
       cur_level := (hpres.cur_level rfl).trans st.cur_level
       dense_mode := fun hu => absurd hu Bool.false_ne_true.symm
       i_le := hi_le'
@@ -247,7 +255,9 @@ public theorem pb_parse_r3_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
     {cl : CNF.Clause Nat} {rest : List UInt8} {j' : Nat}
     (hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) = some (cl, rest))
     (hj'_le : j' ≤ cnfBytes.length)
-    (hpres : ParseClauseMinPres true h h') (hb' : ParseHdrSoftBounds strict h')
+    (hpres : ParseClauseMinPres true h h')
+    (hmcl : strict = true → h'.min_clr_len = h.min_clr_len)
+    (hb' : ParseHdrSoftBounds strict h')
     (hl' : ArrLensOk h' parseArrs vs_post)
     (hcv' : h'.cur_vars.toNat =
       if h.d.mv.toNat < h.extend_cap.toNat then h'.extend_len.toNat else h.d.mv.toNat)
@@ -280,6 +290,7 @@ public theorem pb_parse_r3_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
       lens := arrLensOk_congr_hdr (h := h') (h' := h'.set_oom 1#64) rfl hl'
       fuel := hpres.fuel.trans st.fuel
       probing := hpres.probing.trans st.probing
+      min_clr_len := fun hs => (hmcl hs).trans (st.min_clr_len hs)
       cur_level := (hpres.cur_level rfl).trans st.cur_level
       dense_mode := fun _ ho => absurd ho Bool.false_ne_true.symm
       i_le := hi_le'
@@ -325,7 +336,9 @@ public theorem pb_parse_r1_step_noprop {strict : Bool} {hp cnf_ptr : BitVec 64}
     (hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) = some (cl, rest))
     (hj'_le : j' ≤ cnfBytes.length) (hdrop' : List.drop j' cnfBytes = rest)
     (hcl_pos : ∀ lit : Literal Nat, lit ∈ cl.literals → 1 ≤ lit.fst)
-    (hpres : ParseClauseMinPres true h h') (hb' : ParseHdrBounds h')
+    (hpres : ParseClauseMinPres true h h')
+    (hmcl : strict = true → h'.min_clr_len = h.min_clr_len)
+    (hb' : ParseHdrBounds h')
     (hl' : ArrLensOk h' parseArrs vs_post)
     (hcv' : h'.cur_vars.toNat =
       if h.d.mv.toNat < h.extend_cap.toNat then h'.extend_len.toNat else h.d.mv.toNat)
@@ -406,6 +419,7 @@ public theorem pb_parse_r1_step_noprop {strict : Bool} {hp cnf_ptr : BitVec 64}
             lens := hl'
             fuel := hpres.fuel.trans st.fuel
             probing := hpres.probing.trans st.probing
+            min_clr_len := fun hs => (hmcl hs).trans (st.min_clr_len hs)
             cur_level := (hpres.cur_level rfl).trans st.cur_level
             dense_mode := fun _ _ => hsp'.dense_zero
             i_le := hi_le'
@@ -434,6 +448,7 @@ public theorem pb_parse_r1_step_noprop {strict : Bool} {hp cnf_ptr : BitVec 64}
         lens := hl'
         fuel := hpres.fuel.trans st.fuel
         probing := hpres.probing.trans st.probing
+        min_clr_len := fun hs => (hmcl hs).trans (st.min_clr_len hs)
         cur_level := (hpres.cur_level rfl).trans st.cur_level
         dense_mode := fun _ _ => hsp'.dense_zero
         i_le := hi_le'
@@ -518,6 +533,7 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
     (hj'_le : j' ≤ cnfBytes.length) (hdrop' : List.drop j' cnfBytes = rest)
     (hcl_pos : ∀ lit : Literal Nat, lit ∈ cl.literals → 1 ≤ lit.fst)
     (hpres : ParseClauseMinPres true h h_pre)
+    (hmcl : strict = true → h_pre.min_clr_len = h.min_clr_len)
     (hcv_pre : h_pre.cur_vars.toNat =
       if h.d.mv.toNat < h.extend_cap.toNat then h_pre.extend_len.toNat else h.d.mv.toNat)
     (hdcur_pre : h_pre.d.cur = cnf_ptr + BitVec.ofNat 64 j')
@@ -594,6 +610,9 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
       lens := arrLensOk_congr_hdr (h := h_pr) (h' := h_f) rfl hl_pr
       fuel := by change h_pre.fuel = h_init.fuel; exact hpres.fuel.trans st.fuel
       probing := hpres.probing.trans st.probing
+      min_clr_len := fun hs => by
+        change h_pre.min_clr_len = h_init.min_clr_len
+        exact (hmcl hs).trans (st.min_clr_len hs)
       cur_level := (hpres.cur_level rfl).trans st.cur_level
       dense_mode := fun _ _ => hsp_pre.dense_zero
       i_le := hi_le'
@@ -625,7 +644,7 @@ public theorem pb_eof_oom_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByte
     ParseBodyRes strict hp cnfBytes origI0 h_init vs_init 0#64 h ext vs := by
   obtain ⟨accCnf, F_cur, j, origVals, st⟩ := hinv
   refine pb_mk_post_zero st.m6 st.cfg (by simpa using st.bounds) st.lens st.fuel st.probing
-    fun hut => ?_
+    st.min_clr_len fun hut => ?_
   rcases st.unit_inv hut with ⟨_, hoom, _⟩ | ⟨_, hoom, _⟩
   · exact absurd hoom Bool.false_ne_true.symm
   · exact absurd hoom Bool.false_ne_true.symm
@@ -651,7 +670,8 @@ public theorem pb_eof_ws_err_exit {strict : Bool} {hp cend cnf_ptr : BitVec 64}
   refine pb_mk_post_zero st.m6 st.cfg
     (parseHdrSoftBounds_weaken (fun hs => by simp [hs])
       (parseHdrSoftBounds_set_d_cur_val st.bounds _ _))
-    (arrLensOk_congr_hdr (h := h) (h' := h') rfl st.lens) st.fuel st.probing fun hut => ?_
+    (arrLensOk_congr_hdr (h := h) (h' := h') rfl st.lens) st.fuel st.probing st.min_clr_len
+    fun hut => ?_
   rcases st.unit_inv hut with ⟨_, _, _, _, _, _, hut'⟩ | ⟨_, _, cnf_t, htail⟩
   · rw [hdiff] at hut'; cases hut'
   · rw [hdiff] at htail
@@ -747,6 +767,7 @@ public theorem pb_eof_unsat_exit {strict : Bool} {hp cnf_ptr : BitVec 64}
       lens := hl_tf
       fuel := st.fuel
       probing := st.probing
+      min_clr_len := st.min_clr_len
       ret_cases := Or.inr (Or.inr rfl)
       oom_ok := fun _ => st.oom_false rfl
       r20_unsat := fun _ => ⟨accCnf, hdim, st.unsat_sound rfl⟩
@@ -831,6 +852,7 @@ public theorem pb_eof_sat_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByte
       lens := hl3
       fuel := st.fuel
       probing := st.probing
+      min_clr_len := st.min_clr_len
       ret_cases := Or.inr (Or.inl rfl)
       oom_ok := fun _ => st.oom_false rfl
       r20_unsat := fun h20 => absurd h20 (by decide)

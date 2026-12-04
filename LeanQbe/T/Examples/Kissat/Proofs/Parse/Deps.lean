@@ -566,6 +566,7 @@ public structure ParseBodyRes (strict : Bool) (hp : BitVec 64) (cnfBytes : List 
   lens : ArrLensOk h' parseArrs vs'
   fuel : h'.fuel = h.fuel
   probing : h'.probing = 0#64
+  min_clr_len : strict = true → h'.min_clr_len = h.min_clr_len
   ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 20#64
   oom_ok : r ≠ 0#64 → h'.oom = 0#64
   r20_unsat : r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat
@@ -580,15 +581,16 @@ public theorem parseBodyRes_of_post {strict : Bool} {hp : BitVec 64} {cnfBytes :
     (hpst : ParseBodyPost hp cnfBytes i0 h vs r h' ext' vs') :
     ParseBodyRes strict hp cnfBytes i0 h vs r h' ext' vs' :=
   ⟨hpst.m6, hpst.cfg, parseHdrBounds_to_soft _ hpst.bounds, hpst.lens, hpst.fuel, hpst.probing,
-   hpst.ret_cases, hpst.oom_ok, hpst.r20_unsat, hpst.r1_inv, hpst.unit_trace⟩
+   fun _ => hpst.min_clr_len, hpst.ret_cases, hpst.oom_ok, hpst.r20_unsat, hpst.r1_inv,
+   hpst.unit_trace⟩
 
 public theorem parseBodyRes_to_post {hp : BitVec 64} {cnfBytes : List UInt8} {i0 : Nat}
     {h : FullHdr} {vs : ArrVals} {r : BitVec 64} {h' : FullHdr} {ext' : List (BitVec 64)}
     {vs' : ArrVals} (hres : ParseBodyRes true hp cnfBytes i0 h vs r h' ext' vs') :
     ParseBodyPost hp cnfBytes i0 h vs r h' ext' vs' :=
   ⟨hres.m6, hres.cfg, parseHdrSoftBounds_to_bounds (by simpa using hres.bounds), hres.lens,
-   hres.fuel, hres.probing, hres.ret_cases, hres.oom_ok, hres.r20_unsat, hres.r1_inv,
-   hres.unit_trace⟩
+   hres.fuel, hres.probing, hres.min_clr_len rfl, hres.ret_cases, hres.oom_ok, hres.r20_unsat,
+   hres.r1_inv, hres.unit_trace⟩
 
 /-- Frame- and strictness-parameterized `kissat_parse_dimacs_body_impl` spec. -/
 @[expose] public def parseDimacsBodyResSpecWith (F : ParseExtraFrame) (strict : Bool) :
