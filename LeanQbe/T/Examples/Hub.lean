@@ -670,6 +670,10 @@ public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
 public import LeanQbe.T.Examples.Dimacs.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
+public import LeanQbe.T.Examples.FastInterp.KissatFi
+public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
+public import LeanQbe.T.Examples.FastInterp.Kit
+public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas

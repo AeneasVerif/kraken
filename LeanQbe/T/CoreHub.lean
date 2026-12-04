@@ -39,6 +39,7 @@ public import LeanQbe.T.DceParamLemmas
 public import LeanQbe.T.DebugAsmCommon
 public import LeanQbe.T.Det.ClaimTypes
 public import LeanQbe.T.Det.FlatInterpDet
+public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Det.OpDet
 public import LeanQbe.T.Det.Reloc
 public import LeanQbe.T.Det.RelocArithLemmas
