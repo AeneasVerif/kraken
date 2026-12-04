@@ -242,7 +242,12 @@ public import LeanQbe.T.Native.Std3GuardElab
 public import LeanQbe.T.Native.VerifiedImage
 public import LeanQbe.T.Notation
 public import LeanQbe.T.NotationSugar
+public import LeanQbe.T.NvKit.GenMeta
 public import LeanQbe.T.NvKit.InterpPin
+public import LeanQbe.T.NvKit.Shard
+public import LeanQbe.T.NvKit.UFlat
+public import LeanQbe.T.NvKit.UFlatLemmas
+public import LeanQbe.T.NvKit.WTree
 public import LeanQbe.T.Ops
 public import LeanQbe.T.OpsLemmas
 public import LeanQbe.T.Opt
