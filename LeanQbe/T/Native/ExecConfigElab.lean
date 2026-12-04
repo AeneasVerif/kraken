@@ -288,6 +288,10 @@ initialize registerBuiltinAttribute {
     setEnv (interpRealExt.addEntry env { unitConst, irealConst := decl })
 }
 
+-- BEGIN TCB_RUNTIME_ENCODE
+-- Trusted runtime-to-term helpers connected to `LeanQbeAttest` observation axioms;
+-- guarded by `native/check.sh` (line cap and same bans as `attest/LeanQbeAttest.lean`).
+
 /-- Kernel-check and reduce `e` to WHNF in `env`. -/
 def kWhnf (env : Environment) (e : Lean.Expr) : MetaM Lean.Expr := do
   match Kernel.check env {} e *> Kernel.whnf env {} e with
@@ -299,6 +303,30 @@ def kNatLit (env : Environment) (e : Lean.Expr) : MetaM Nat := do
   match ← kWhnf env e with
   | .lit (.natVal n) => pure n | .const ``Nat.zero _ => pure 0
   | v => throwError "attest: expected a Nat literal, got{indentExpr v}"
+
+/-- Encode `Array ByteArray` as a canonical `Array SizedBytes` literal expression. -/
+def mkSizedBytesArray (bas : Array ByteArray) : MetaM Lean.Expr :=
+  mkArrayLit (mkConst ``SizedBytes) (bas.toList.map fun b =>
+    mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit b.size) (mkRawNatLit (encodeByteArray b)))
+
+/-- Encode `(rc, outs)` as a canonical `NativeObs` literal expression over `SizedBytes`. -/
+def mkObsExpr (rc : UInt64) (outs : Array ByteArray) : MetaM Lean.Expr := do
+  return mkApp2 (mkConst ``NativeObs.mk)
+    (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit rc.toNat))
+    (mkApp (mkConst ``sizedOutputs) (← mkSizedBytesArray outs))
+
+/-- Validate optional probe read slices against `abi.scratch`, defaulting to `abi.outs`. -/
+def kCheckProbes (abi : NativeAbi) (rs? : Option (Array (Nat × Nat × Nat))) (isKernel : Bool) :
+    MetaM (Array (Nat × Nat × Nat)) := do
+  let defRs := abi.outs.map fun (j, l) => (j, 0, l)
+  let rs := rs?.getD defRs
+  for (j, o, l) in rs do
+    if abi.scratch.size ≤ j || abi.scratch[j]! < o + l then throwError "attest: bad probe {j}"
+  if isKernel then
+    unless rs?.isNone || rs == defRs do throwError "attest: probe .kernelOnly slice mismatch"
+  return rs
+
+-- END TCB_RUNTIME_ENCODE
 
 /-- Kernel-reduce `e` to a `NativeArg`. -/
 def kNativeArg (env : Environment) (e : Lean.Expr) : MetaM NativeArg := do
@@ -348,17 +376,6 @@ def mkDomProof (abiE bsE : Lean.Expr) (lenOnly : Bool) : MetaM Lean.Expr := do
   else
     mkEqRefl trueE
 
-/-- Validate optional probe read slices against `abi.scratch`, defaulting to `abi.outs`. -/
-def kCheckProbes (abi : NativeAbi) (rs? : Option (Array (Nat × Nat × Nat))) (isKernel : Bool) :
-    MetaM (Array (Nat × Nat × Nat)) := do
-  let defRs := abi.outs.map fun (j, l) => (j, 0, l)
-  let rs := rs?.getD defRs
-  for (j, o, l) in rs do
-    if abi.scratch.size ≤ j || abi.scratch[j]! < o + l then throwError "attest: bad probe {j}"
-  if isKernel then
-    unless rs?.isNone || rs == defRs do throwError "attest: probe .kernelOnly slice mismatch"
-  return rs
-
 /-- Build a candidate `InterpRealization unit` expression from `@[interp_realization]` / overrides
 or `InterpRealization.ofUnit` (untrusted until checked by `Std3Guard.ensureStd3ClosedOfType`). -/
 def kInterpTarget (env : Environment) (unit modE : Lean.Expr) (uc : Name)
@@ -376,11 +393,6 @@ def resolvePolicyFuel (cfg : ExecConfig := {}) : MetaM (ExecPolicy × Nat) := do
   | .ok p => return (p, resolveFuel opts cfg)
   | .error msg => throwError "attest: {msg}"
 
-/-- Encode `Array ByteArray` as a canonical `Array SizedBytes` literal expression. -/
-def mkSizedBytesArray (bas : Array ByteArray) : MetaM Lean.Expr :=
-  mkArrayLit (mkConst ``SizedBytes) (bas.toList.map fun b =>
-    mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit b.size) (mkRawNatLit (encodeByteArray b)))
-
 /-- Check `proc.dom (sizedInputs bsE) = true` (using fast `nativeArenaDomSized` when `proc.dom`
 is definitionally `nativeArenaDom abi maxNativeArenaBytes`) and return `(bsE, insE, lenOnly)`. -/
 def kDomCheck (env : Environment) (proc abiE : Lean.Expr) (inputs : Array ByteArray) :
@@ -392,12 +404,6 @@ def kDomCheck (env : Environment) (proc abiE : Lean.Expr) (inputs : Array ByteAr
   kBoolTrue env "the input is outside the procedure's domain" <|
     if lenOnly then mkApp3 (mkConst ``nativeArenaDomSized) abiE bsE maxE else mkApp dom insE
   return (bsE, insE, lenOnly)
-
-/-- Encode `(rc, outs)` as a canonical `NativeObs` literal expression over `SizedBytes`. -/
-def mkObsExpr (rc : UInt64) (outs : Array ByteArray) : MetaM Lean.Expr := do
-  return mkApp2 (mkConst ``NativeObs.mk)
-    (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit rc.toNat))
-    (mkApp (mkConst ``sizedOutputs) (← mkSizedBytesArray outs))
 
 /-- Construct the zero-axiom `.kernelOnly` proof (`NativeProc.post_of_returns` over
 `interpModule_returns`) for a closed `NativeProc`. Verified in `LeanQbeAttest` via `Kernel.check`

@@ -42,7 +42,7 @@ if [ "$STATIC_ONLY" -eq 1 ] && [ "$DYNAMIC_ONLY" -eq 1 ]; then
 fi
 
 if [ "$DYNAMIC_ONLY" -eq 0 ]; then
-echo "== native/check: 1. static TCB, Init-only, C cap (<=40L), import-all & attest-hook guard =="
+echo "== native/check: 1. static TCB, Init-only, C cap (<=40L), import-all, attest-hook & ExecConfigElab guard =="
 timeout 30 python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
 import re
 import subprocess
@@ -55,82 +55,141 @@ native_mod = native_dir / "LeanQbeNative.lean"
 
 errs: list[str] = []
 
+
+def strip_comments_only(src: str) -> str:
+    """Strip Lean line/block comments while preserving strings and line structure."""
+    out: list[str] = []
+    i, n, depth, in_str = 0, len(src), 0, False
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if depth > 0:
+            if ch == "/" and nxt == "-":
+                depth += 1; i += 2; continue
+            if ch == "-" and nxt == "/":
+                depth -= 1; i += 2; continue
+            if ch == "\n":
+                out.append("\n")
+            i += 1; continue
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(src[i + 1]); i += 2; continue
+            if ch == '"':
+                in_str = False
+            i += 1; continue
+        if ch == "-" and nxt == "-":
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "-":
+            depth = 1; i += 2; continue
+        if ch == '"':
+            in_str = True
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def strip_comments_and_strings(src: str) -> str:
+    """Strip Lean comments and replace string literals with `""`, preserving newlines."""
+    out: list[str] = []
+    i, n, depth, in_str = 0, len(src), 0, False
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if depth > 0:
+            if ch == "/" and nxt == "-":
+                depth += 1; i += 2; continue
+            if ch == "-" and nxt == "/":
+                depth -= 1; i += 2; continue
+            if ch == "\n":
+                out.append("\n")
+            i += 1; continue
+        if in_str:
+            if ch == "\\" and i + 1 < n:
+                if src[i + 1] == "\n":
+                    out.append("\n")
+                i += 2; continue
+            if ch == '"':
+                in_str = False; i += 1; continue
+            if ch == "\n":
+                out.append("\n")
+            i += 1; continue
+        if ch == "-" and nxt == "-":
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "-":
+            depth = 1; i += 2; continue
+        if ch == '"':
+            in_str = True; out.append('""'); i += 1; continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def line_start_states(src: str) -> list[tuple[int, bool]]:
+    """Return `(block_comment_depth, in_string)` at the start of each 0-indexed line."""
+    states: list[tuple[int, bool]] = [(0, False)]
+    i, n, depth, in_str = 0, len(src), 0, False
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if depth > 0:
+            if ch == "/" and nxt == "-":
+                depth += 1; i += 2; continue
+            if ch == "-" and nxt == "/":
+                depth -= 1; i += 2; continue
+            if ch == "\n":
+                states.append((depth, in_str))
+            i += 1; continue
+        if in_str:
+            if ch == "\\" and i + 1 < n:
+                if nxt == "\n":
+                    states.append((depth, in_str))
+                i += 2; continue
+            if ch == '"':
+                in_str = False; i += 1; continue
+            if ch == "\n":
+                states.append((depth, in_str))
+            i += 1; continue
+        if ch == "-" and nxt == "-":
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "-":
+            depth = 1; i += 2; continue
+        if ch == '"':
+            in_str = True; i += 1; continue
+        if ch == "\n":
+            states.append((depth, in_str))
+        i += 1
+    return states
+
+
+imp_re = re.compile(
+    r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_'.]*)"
+)
+banned_tok = re.compile(
+    r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|unsafe)\b"
+    r"|decide\s+\+native"
+)
+axiom_re = re.compile(
+    r"(?:^|;)\s*(?:(?:public|private|protected|unsafe|noncomputable|local|scoped|meta)\s+)*axiom\b"
+)
+imp_by_re = re.compile(r"@\[[^\]]*\bimplemented_by\b")
+any_extern_re = re.compile(r"@\[[^\]]*\bextern\b")
+eval_re = re.compile(r"\beval(?:Expr|Const|Decl)")
+any_import_all_re = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\b")
+
+extern_count = 0
+c_lines = 0
+
 if not native_mod.is_file():
     errs.append(f"missing {native_mod}")
 else:
     raw = native_mod.read_text(encoding="utf-8")
-
-    # Strip Lean comments while preserving strings for extern extraction, and also produce
-    # comment+string-stripped code for token checks.
-    def strip_comments_only(src: str) -> str:
-        out: list[str] = []
-        i, n, depth, in_str = 0, len(src), 0, False
-        while i < n:
-            ch = src[i]
-            nxt = src[i + 1] if i + 1 < n else ""
-            if depth > 0:
-                if ch == "/" and nxt == "-":
-                    depth += 1; i += 2; continue
-                if ch == "-" and nxt == "/":
-                    depth -= 1; i += 2; continue
-                if ch == "\n":
-                    out.append("\n")
-                i += 1; continue
-            if in_str:
-                out.append(ch)
-                if ch == "\\" and i + 1 < n:
-                    out.append(src[i + 1]); i += 2; continue
-                if ch == '"':
-                    in_str = False
-                i += 1; continue
-            if ch == "-" and nxt == "-":
-                while i < n and src[i] != "\n":
-                    i += 1
-                continue
-            if ch == "/" and nxt == "-":
-                depth = 1; i += 2; continue
-            if ch == '"':
-                in_str = True
-            out.append(ch)
-            i += 1
-        return "".join(out)
-
-    def strip_comments_and_strings(src: str) -> str:
-        out: list[str] = []
-        i, n, depth, in_str = 0, len(src), 0, False
-        while i < n:
-            ch = src[i]
-            nxt = src[i + 1] if i + 1 < n else ""
-            if depth > 0:
-                if ch == "/" and nxt == "-":
-                    depth += 1; i += 2; continue
-                if ch == "-" and nxt == "/":
-                    depth -= 1; i += 2; continue
-                if ch == "\n":
-                    out.append("\n")
-                i += 1; continue
-            if in_str:
-                if ch == "\\" and i + 1 < n:
-                    if src[i + 1] == "\n":
-                        out.append("\n")
-                    i += 2; continue
-                if ch == '"':
-                    in_str = False; i += 1; continue
-                if ch == "\n":
-                    out.append("\n")
-                i += 1; continue
-            if ch == "-" and nxt == "-":
-                while i < n and src[i] != "\n":
-                    i += 1
-                continue
-            if ch == "/" and nxt == "-":
-                depth = 1; i += 2; continue
-            if ch == '"':
-                in_str = True; out.append('""'); i += 1; continue
-            out.append(ch)
-            i += 1
-        return "".join(out)
-
     no_comments = strip_comments_only(raw)
     code_only = strip_comments_and_strings(raw)
 
@@ -138,8 +197,6 @@ else:
     # and every @[extern] decl must be `private`.
     extern_re = re.compile(r'@\[extern\s+c\s+inline\s+"((?:\\.|[^"\\])*)"\s*\]', re.DOTALL)
     rc_re = re.compile(r"\b(?:lean_dec|lean_dec_ref|lean_inc|lean_inc_ref|lean_copy_sarray|lean_is_exclusive)\b")
-    c_lines = 0
-    extern_count = 0
     for m in extern_re.finditer(no_comments):
         extern_count += 1
         c_body = m.group(1)
@@ -176,18 +233,6 @@ else:
             errs.append("native/lean-toolchain does not match root lean-toolchain")
 
     # 1c. Imports, token, width, and module-root hygiene across ALL native/**/*.lean files.
-    imp_re = re.compile(
-        r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_'.]*)"
-    )
-    banned_tok = re.compile(
-        r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|unsafe)\b"
-        r"|decide\s+\+native"
-    )
-    axiom_re = re.compile(
-        r"(?:^|;)\s*(?:(?:public|private|protected|unsafe|noncomputable|local|scoped|meta)\s+)*axiom\b"
-    )
-    imp_by_re = re.compile(r"@\[[^\]]*\bimplemented_by\b")
-    any_extern_re = re.compile(r"@\[[^\]]*\bextern\b")
     for p in sorted(native_dir.rglob("*.lean")):
         if ".lake" in p.parts:
             continue
@@ -328,8 +373,6 @@ elif attest_mod.is_file() and native_mod.is_file():
         "LeanQbe.T.Native.ExecConfig",
         "LeanQbe.T.Native.InterpCodec",
     }
-    eval_re = re.compile(r"\beval(?:Expr|Const|Decl)")
-    any_import_all_re = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\b")
     attest_tc = attest_dir / "lean-toolchain"
     root_tc = repo_root / "lean-toolchain"
     tc_texts = [
@@ -386,6 +429,155 @@ elif attest_mod.is_file() and native_mod.is_file():
         "allowlisted file(s) repo-wide, 0 `AxiomVal` / `addDeclWithoutChecking`)"
     )
 
+# 5. Runtime-to-term TCB helpers in LeanQbe/T/Native/ExecConfigElab.lean:
+# must sit inside `-- BEGIN TCB_RUNTIME_ENCODE` ... `-- END TCB_RUNTIME_ENCODE`,
+# stay within a tight non-blank/non-comment code-line cap, and obey the same TCB
+# bans as `attest/LeanQbeAttest.lean` (+ 0 `addDecl`).
+exec_elab_rel = "LeanQbe/T/Native/ExecConfigElab.lean"
+exec_elab_mod = repo_root / exec_elab_rel
+exec_elab_required = (
+    (repo_root / "LeanQbe/T/Native/ExecConfig.lean").is_file()
+    or (
+        attest_mod.is_file()
+        and "LeanQbe.T.Native.ExecConfig" in attest_mod.read_text(encoding="utf-8")
+    )
+)
+exec_elab_summary = ""
+if exec_elab_required and not exec_elab_mod.is_file():
+    errs.append(f"missing {exec_elab_rel}")
+elif exec_elab_mod.is_file():
+    tcb_helpers = ("kWhnf", "kNatLit", "mkSizedBytesArray", "mkObsExpr", "kCheckProbes")
+    tcb_max_code_lines = 40
+    begin_marker = "-- BEGIN TCB_RUNTIME_ENCODE"
+    end_marker = "-- END TCB_RUNTIME_ENCODE"
+    exec_raw = exec_elab_mod.read_text(encoding="utf-8")
+    exec_lines = exec_raw.splitlines()
+    states = line_start_states(exec_raw)
+
+    for lineno, ln in enumerate(strip_comments_and_strings(exec_raw).splitlines(), 1):
+        if any_import_all_re.match(ln):
+            errs.append(f"{exec_elab_rel}:{lineno}: forbidden `import all` in `{ln.strip()[:80]}`")
+
+    begin_idxs = [
+        i for i, ln in enumerate(exec_lines)
+        if ln.strip() == begin_marker and states[i] == (0, False)
+    ]
+    end_idxs = [
+        i for i, ln in enumerate(exec_lines)
+        if ln.strip() == end_marker and states[i] == (0, False)
+    ]
+    raw_begin_hits = [i for i, ln in enumerate(exec_lines) if "BEGIN TCB_RUNTIME_ENCODE" in ln]
+    raw_end_hits = [i for i, ln in enumerate(exec_lines) if "END TCB_RUNTIME_ENCODE" in ln]
+    if (
+        len(begin_idxs) != 1
+        or len(end_idxs) != 1
+        or begin_idxs != raw_begin_hits
+        or end_idxs != raw_end_hits
+        or begin_idxs[0] >= end_idxs[0]
+    ):
+        errs.append(
+            f"{exec_elab_rel}: expected exact top-level `{begin_marker}` ... "
+            f"`{end_marker}` section"
+        )
+    else:
+        b_idx, e_idx = begin_idxs[0], end_idxs[0]
+        for lineno in range(b_idx + 1, e_idx + 2):
+            if len(exec_lines[lineno - 1]) > 100:
+                errs.append(
+                    f"{exec_elab_rel}:{lineno}: line width {len(exec_lines[lineno - 1])} > 100"
+                )
+        sec_raw = "\n".join(exec_lines[b_idx + 1 : e_idx])
+        tcb_code_lines = sum(
+            1 for ln in strip_comments_only(sec_raw).splitlines() if ln.strip()
+        )
+        if tcb_code_lines > tcb_max_code_lines:
+            errs.append(
+                f"{exec_elab_rel}: TCB_RUNTIME_ENCODE has {tcb_code_lines} code lines, "
+                f"exceeds <= {tcb_max_code_lines} limit"
+            )
+
+        sec_code = strip_comments_and_strings(sec_raw)
+        tcb_add_decl_re = re.compile(
+            r"\b(?:addDecl|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal)\b"
+        )
+        tcb_scope_re = re.compile(
+            r"^\s*(?:namespace|section|end|open|variable|universe|set_option|"
+            r"attribute|mutual|run_cmd|#eval|#check|#print|#reduce|#guard|import)\b"
+        )
+        tcb_decl_re = re.compile(
+            r"^\s*(?:(?:@\[[^\]]*\]|public|private|protected|noncomputable|unsafe|"
+            r"partial|local|scoped|meta|nonrec)\s+)*"
+            r"(theorem|lemma|def|abbrev|instance|example|structure|inductive|class|"
+            r"opaque|axiom|macro|macro_rules|elab|elab_rules|syntax|"
+            r"declare_syntax_cat|initialize|builtin_initialize)\b"
+            r"(?:\s+([A-Za-z_][A-Za-z0-9_'.]*))?"
+        )
+        tcb_multiline_attr_re = re.compile(
+            r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL
+        )
+        tcb_multiline_tok_re = re.compile(
+            r"\bdecide\s+\+native\b|\bimport\s+all\b", re.DOTALL
+        )
+
+        found_decls: list[tuple[int, str, str | None]] = []
+        for off, ln in enumerate(sec_code.splitlines(), b_idx + 2):
+            if (
+                banned_tok.search(ln)
+                or axiom_re.search(ln)
+                or imp_by_re.search(ln)
+                or any_extern_re.search(ln)
+                or eval_re.search(ln)
+                or any_import_all_re.match(ln)
+                or tcb_add_decl_re.search(ln)
+                or tcb_scope_re.match(ln)
+            ):
+                errs.append(
+                    f"{exec_elab_rel}:{off}: forbidden token in TCB_RUNTIME_ENCODE: "
+                    f"`{ln.strip()[:80]}`"
+                )
+            dm = tcb_decl_re.match(ln)
+            if dm:
+                found_decls.append((off, dm.group(1), dm.group(2)))
+
+        if tcb_multiline_attr_re.search(sec_code) or tcb_multiline_tok_re.search(sec_code):
+            errs.append(
+                f"{exec_elab_rel}: forbidden multi-line attr/`decide +native`/`import all` "
+                "in TCB_RUNTIME_ENCODE"
+            )
+
+        helper_counts = {h: 0 for h in tcb_helpers}
+        for off, kind, name in found_decls:
+            if kind not in ("def", "abbrev") or name not in helper_counts:
+                errs.append(
+                    f"{exec_elab_rel}:{off}: unexpected `{kind} {name or ''}` in "
+                    "TCB_RUNTIME_ENCODE"
+                )
+            else:
+                helper_counts[name] += 1
+        for h in tcb_helpers:
+            if helper_counts[h] != 1:
+                errs.append(
+                    f"{exec_elab_rel}: expected exactly 1 `{h}` declaration in "
+                    f"TCB_RUNTIME_ENCODE, found {helper_counts[h]}"
+                )
+
+        outside_raw = "\n".join(exec_lines[:b_idx] + exec_lines[e_idx + 1 :])
+        outside_code = strip_comments_and_strings(outside_raw)
+        for ln in outside_code.splitlines():
+            dm = tcb_decl_re.match(ln)
+            if dm and dm.group(2) in helper_counts:
+                errs.append(
+                    f"{exec_elab_rel}: helper `{dm.group(2)}` must only be declared inside "
+                    "TCB_RUNTIME_ENCODE"
+                )
+
+        exec_elab_summary = (
+            f"exec-config-elab TCB guard: OK ({exec_elab_rel}: 5 helpers in "
+            f"TCB_RUNTIME_ENCODE, {tcb_code_lines} code lines <= {tcb_max_code_lines}, "
+            "0 sorry/admit/unsafe/@[extern]/evalExpr/import all/addDecl/"
+            "native_decide/bv_decide/implemented_by)"
+        )
+
 if errs:
     for e in errs[:40]:
         print(f"FAIL: {e}", file=sys.stderr)
@@ -397,6 +589,8 @@ print(
 )
 if attest_summary:
     print(attest_summary)
+if exec_elab_summary:
+    print(exec_elab_summary)
 PY
 fi
 
