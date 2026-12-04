@@ -200,9 +200,10 @@ public theorem cec_check_aiger_pair_linked_sound
               parseAigerSeq aig1Bs = some g1 ∧
               parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
               buildStepMiterProb g0 g1 rm = some p ∧
-              (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
                 TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+                  hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) ∧
           (res = fdSat64 →
             ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
               parseAigerSeq aig0Bs = some g0 ∧
@@ -230,9 +231,10 @@ public theorem cec_check_aiger_pair_linked_sound
               parseAigerSeq aig1Bs = some g1 ∧
               parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
               buildStepMiterProb g0 g1 rm = some p ∧
-              (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
                 TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+                  hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) ∧
           (res = fdSat64 →
             ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
               parseAigerSeq aig0Bs = some g0 ∧
@@ -251,13 +253,59 @@ public theorem cec_check_aiger_pair_linked_sound
     refine ⟨workBs', hLen, hRes, hm', ?_, hSat⟩
     intro hEqAcc
     obtain ⟨g0, g1, rm, p, hP0, hP1, hRm, hProb, hMiter⟩ := hAcc hEqAcc
-    exact ⟨g0, g1, rm, p, parseRMap_wf hRm, hP0, hP1, hRm, hProb, fun hIn hOut =>
+    obtain ⟨hI, hO⟩ := buildStepMiterProb_io hProb
+    exact ⟨g0, g1, rm, p, parseRMap_wf hRm, hP0, hP1, hRm, hProb, hI, hO, hI.symm, hO.symm,
       aigPair_stepMiter_implies_traceEquiv (parseAigerSeq_wf hP0) (parseAigerSeq_wf hP1)
-        (parseRMap_wf hRm) hProb hIn hOut hMiter⟩
+        (parseRMap_wf hRm) hProb hI.symm hO.symm hMiter⟩
   have hPairSig : cecCheckAigerPairFn.sig ∈ cecFrontDoorPairModule.fns.map Fn.sig :=
     List.mem_map_of_mem (by
       rw [cecFrontDoorPairModule_fns_split]
       exact List.mem_append_right _ List.mem_cons_self)
   exact hMod.wp_mem hmem ⟨hsig, Env.linkUnion_inr hPairSig hPair⟩
+
+/-- Combinational (`L = 0`, empty RMAP) closed IR WP soundness for `cec_check_aiger_pair` under
+`Env.ofModule cecFrontDoorLinkedMod cecFrontDoorLinkedEnv`: `res = 20#64` (`fdAccept64`) implies
+`g0.I = g1.I ∧ g0.O = g1.O` and identical outputs `∀ iv, g0.evalComb iv = g1.evalComb iv`.
+-/
+public theorem cec_check_aiger_pair_comb_sound
+    (descPtr hintsPtr hintsLen : BitVec 64) (d : CecPairDescState)
+    (aig0Bs aig1Bs hintsBs workBs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hDescNz : descPtr ≠ 0#64)
+    (hA0Len : aig0Bs.length = d.aig0_len.toNat)
+    (hA1Len : aig1Bs.length = d.aig1_len.toNat)
+    (hRmZero : d.rmap_len = 0#64)
+    (hHintsLen : hintsBs.length = hintsLen.toNat)
+    (hWCapLen : workBs.length = d.work_cap.toNat)
+    (hm : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+      bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr [] ⋆
+      bytesMem hintsPtr hintsBs ⋆ bytesMem d.work_ptr workBs ⋆ R) m) :
+    Func.wp (Env.ofModule cecFrontDoorLinkedMod cecFrontDoorLinkedEnv)
+      cec_check_aiger_pair_body (descPtr, hintsPtr, hintsLen, ()) m
+      (fun (res, ()) m' =>
+        ∃ workBs' : List UInt8,
+          workBs'.length = d.work_cap.toNat ∧
+          (res = fdAccept64 ∨ res = fdSat64 ∨ res = fdReject64) ∧
+          (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+            bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr [] ⋆
+            bytesMem hintsPtr hintsBs ⋆ bytesMem d.work_ptr workBs' ⋆ R) m' ∧
+          (res = fdAccept64 →
+            ∃ g0 g1 : AigerSeq,
+              parseAigerSeq aig0Bs = some g0 ∧
+              parseAigerSeq aig1Bs = some g1 ∧
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              (g0.L = 0 ∧ g1.L = 0 →
+                ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv)))
+      (fun _ _ _ _ => False) := by
+  have hRmLen : ([] : List UInt8).length = d.rmap_len.toNat := by simp [hRmZero]
+  refine wp_mono (fun (res, ()) m' h => ?_) (fun _ _ _ _ h => h)
+    (cec_check_aiger_pair_body Val Cont (descPtr, hintsPtr, hintsLen, ())) m
+    (cec_check_aiger_pair_linked_sound descPtr hintsPtr hintsLen d
+      aig0Bs aig1Bs [] hintsBs workBs R m
+      hDescNz hA0Len hA1Len hRmLen hHintsLen hWCapLen hm)
+  obtain ⟨workBs', hwLen, hRes, hm', hAcc, _⟩ := h
+  refine ⟨workBs', hwLen, hRes, hm', fun hEq => ?_⟩
+  obtain ⟨g0, g1, rm, p, hrm, hP0, hP1, hRm, _, hI, hO, _, _, hTe⟩ := hAcc hEq
+  exact ⟨g0, g1, hP0, hP1, hI, hO, fun ⟨hL0, hL1⟩ =>
+    evalComb_eq_of_traceEquiv hrm hL0 hL1 (parseRMap_empty_piConsts hRm) hTe⟩
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Link

@@ -577,9 +577,10 @@ public theorem cec_fd_nv_case_sound (c : FdNvCase) :
               parseAigerSeq c.aig1Bs = some g1 ∧
               parseRMap c.rmapBs g0.I g0.L g1.L = some rm ∧
               buildStepMiterProb g0 g1 rm = some p ∧
-              (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
                 TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+                  hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) ∧
           (res = fdSat64 →
             ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
               parseAigerSeq c.aig0Bs = some g0 ∧

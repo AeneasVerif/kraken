@@ -14,13 +14,18 @@ Self-contained audit entrypoint for LeanQBE's verified combinational & sequentia
 equivalence-checking front-door (`Cec.FrontDoor`), linked onto closed `cecPlanLinkedMod`
 (`523` base fns -> `543`-fn closed `cecFrontDoorLinkedMod`, `0` externs, `0` exits):
 
-* `section KeyDefinitions`: restates `TraceEquiv`, `MiterEquiv`, `MiterNonEquiv`, `bytesMem`,
-  `cecPairDescMem`, `ModuleOk`, `Env.ofModule`, `cecFrontDoorPairModule`, and
-  `cecFrontDoorLinkedMod`.
+* `section KeyDefinitions`: restates `TraceEquiv`, `AigerSeq.evalComb`, `MiterEquiv`,
+  `MiterNonEquiv`, `bytesMem`, `cecPairDescMem`, `ModuleOk`, `Env.ofModule`,
+  `cecFrontDoorPairModule`, and `cecFrontDoorLinkedMod`.
 * Closed `ModuleOk`: `cecFdPair_moduleOk`, `cecFdLinked_moduleOk` (`543` fns), with zero `ModuleOk`
   hypotheses.
-* End-to-end IR soundness (`cec_check_aiger_pair_linked_sound`): `20#64 → TraceEquiv` under
-  `rm.toRegCorr`, `10#64 → MiterNonEquiv`, `0#64` reject.
+* End-to-end IR soundness (`cec_check_aiger_pair_linked_sound`, `cec_check_aiger_pair_comb_sound`):
+  returns `20 | 10 | 0`, `20#64 → TraceEquiv` under `(rm.toRegCorr g0.L g1.L hrm).Rel`,
+  combinational `L = 0` corollary (`evalComb g0 iv = evalComb g1 iv`), `10#64 → MiterNonEquiv`.
+* **Sequential scope**: sequential `TraceEquiv` is inductive 1-step-relation soundness under
+  matching initial states; latch reset values (`latchReset`) are parsed by `parseAigerSeq` but
+  not checked by `buildStepMiterOk`, and RMAP `piConsts` are part of the circuit spec
+  (`toSeqCircuit rm.piConsts`). For `L > 0`, `10#64` witnesses 1-step miter non-equivalence.
 * Kernel-verified `NV-0` & `NV-1` witnesses across combinational `L = 0` accept (`20#64`),
   combinational `L = 0` CEX (`10#64`), and sequential `L = 1` accept (`20#64` with explicit
   `RMAP1`).
@@ -60,6 +65,12 @@ theorem TraceEquiv_def (gold impl : SeqCircuit) (hIn : impl.nIn = gold.nIn)
           (∀ t, impl.assume (trI t) (stateAt impl sI0 trI t)) →
           ∀ t : Nat,
             Bits.cast hOut (runTrace impl sI0 trI t).2 = (runTrace gold sG0 tr t).2 := rfl
+
+/-- Combinational output vector `g.evalComb iv` (latches fixed to `Bits.zero g.L`). -/
+theorem AigerSeq_evalComb_def (g : AigerSeq) (iv : Nat → Bool) :
+    g.evalComb iv =
+      List.ofFn (fun j : Fin g.O =>
+        g.evalLit (fun i => iv i.val) (Bits.zero g.L) (g.outs.getD j.val 0)) := rfl
 
 /-- Combinational miter equivalence: every miter output literal pair evaluates identically under
 all input assignments `ρ : Nat → Bool`. -/
@@ -156,9 +167,10 @@ theorem cec_check_aiger_pair_linked_sound
               parseAigerSeq aig1Bs = some g1 ∧
               parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
               buildStepMiterProb g0 g1 rm = some p ∧
-              (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
                 TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+                  hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) ∧
           (res = fdSat64 →
             ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
               parseAigerSeq aig0Bs = some g0 ∧
@@ -170,6 +182,42 @@ theorem cec_check_aiger_pair_linked_sound
   LeanQbe.T.Examples.Cec.FrontDoor.Link.cec_check_aiger_pair_linked_sound
     descPtr hintsPtr hintsLen d aig0Bs aig1Bs rmapBs hintsBs workBs R m
     hDescNz hA0Len hA1Len hRmLen hHintsLen hWCapLen hm
+
+/-- Combinational (`L = 0`, empty RMAP) closed IR WP soundness for `cec_check_aiger_pair`:
+`res = 20#64` (`fdAccept64`) implies `g0.I = g1.I ∧ g0.O = g1.O` and identical combinational
+outputs `∀ iv, g0.evalComb iv = g1.evalComb iv`. -/
+theorem cec_check_aiger_pair_comb_sound
+    (descPtr hintsPtr hintsLen : BitVec 64) (d : CecPairDescState)
+    (aig0Bs aig1Bs hintsBs workBs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hDescNz : descPtr ≠ 0#64)
+    (hA0Len : aig0Bs.length = d.aig0_len.toNat)
+    (hA1Len : aig1Bs.length = d.aig1_len.toNat)
+    (hRmZero : d.rmap_len = 0#64)
+    (hHintsLen : hintsBs.length = hintsLen.toNat)
+    (hWCapLen : workBs.length = d.work_cap.toNat)
+    (hm : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+      bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr [] ⋆
+      bytesMem hintsPtr hintsBs ⋆ bytesMem d.work_ptr workBs ⋆ R) m) :
+    Func.wp (Env.ofModule cecFrontDoorLinkedMod cecFrontDoorLinkedEnv)
+      cec_check_aiger_pair_body (descPtr, hintsPtr, hintsLen, ()) m
+      (fun (res, ()) m' =>
+        ∃ workBs' : List UInt8,
+          workBs'.length = d.work_cap.toNat ∧
+          (res = fdAccept64 ∨ res = fdSat64 ∨ res = fdReject64) ∧
+          (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+            bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr [] ⋆
+            bytesMem hintsPtr hintsBs ⋆ bytesMem d.work_ptr workBs' ⋆ R) m' ∧
+          (res = fdAccept64 →
+            ∃ g0 g1 : AigerSeq,
+              parseAigerSeq aig0Bs = some g0 ∧
+              parseAigerSeq aig1Bs = some g1 ∧
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              (g0.L = 0 ∧ g1.L = 0 →
+                ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv)))
+      (fun _ _ _ _ => False) :=
+  LeanQbe.T.Examples.Cec.FrontDoor.Link.cec_check_aiger_pair_comb_sound
+    descPtr hintsPtr hintsLen d aig0Bs aig1Bs hintsBs workBs R m
+    hDescNz hA0Len hA1Len hRmZero hHintsLen hWCapLen hm
 
 /-- Static `NV-0` combinational `L = 0` equivalence witness (`combGoldBs`, `combImplBs`). -/
 theorem cec_fd_nv0_comb_equiv :
@@ -247,6 +295,10 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecFrontDoor.cec_check_aiger_pair_linked_sound
+/-- info: 'LeanQbe.Claims.Core.CecFrontDoor.cec_check_aiger_pair_comb_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.CecFrontDoor.cec_check_aiger_pair_comb_sound
 /-- info: 'LeanQbe.Claims.Core.CecFrontDoor.cec_fd_nv0_comb_equiv' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in

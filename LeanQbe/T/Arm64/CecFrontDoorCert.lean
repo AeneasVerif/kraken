@@ -147,9 +147,10 @@ theorem cecFd_arm64_sound_of_host
             parseAigerSeq aig1Bs = some g1 ∧
             parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
             buildStepMiterProb g0 g1 rm = some p ∧
-            (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+            g0.I = g1.I ∧ g0.O = g1.O ∧
+            ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
               TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+                hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) ∧
         ((st.data.regs.getXReg .X0).toBitVec = fdSat64 →
           ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
             parseAigerSeq aig0Bs = some g0 ∧
@@ -196,13 +197,55 @@ theorem cecFd_arm64_accept_sound
             parseAigerSeq aig1Bs = some g1 ∧
             parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
             buildStepMiterProb g0 g1 rm = some p ∧
-            (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+            g0.I = g1.I ∧ g0.O = g1.O ∧
+            ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
               TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))))
+                hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel))
       (armTarget.mach.mkState s (armTarget.mach.labelAddr hh "cec_check_aiger_pair")) :=
   cec_fd_accept_sound_of_linked_cert arm64BenchAbi FrontDoorLinked.cecFdCert hh k₀ hc hu
     s ra descPtr hintsPtr hintsLen d aig0Bs aig1Bs rmapBs hintsBs workBs R
     hx0 hx1 hx2 hsp hDescNz hA0Len hA1Len hRmLen hHintsLen hWCapLen hmem
+
+/-- Combinational (`L = 0`, empty RMAP) AAPCS64 Arm64 accept soundness (`X0 = 20#64` →
+`g0.I = g1.I ∧ g0.O = g1.O ∧ ∀ iv, g0.evalComb iv = g1.evalComb iv`). -/
+theorem cecFd_arm64_comb_sound
+    [hh : Host] (k₀ : Nat) (hc : FrontDoorLinked.cecFdCert.code.IsInfixAt Host.prog k₀)
+    (hu : Host.LabelsUnique)
+    (s : MachineData) (ra : Int64)
+    (descPtr hintsPtr hintsLen : BitVec 64) (d : CecPairDescState)
+    (aig0Bs aig1Bs hintsBs workBs : List UInt8) (R : Mem 64 → Prop)
+    (hx0 : (s.regs.getXReg .X0).toBitVec = descPtr)
+    (hx1 : (s.regs.getXReg .X1).toBitVec = hintsPtr)
+    (hx2 : (s.regs.getXReg .X2).toBitVec = hintsLen)
+    (hsp : s.regs.X30 = ra.toUInt64 ∧ s.regs.SP.toNat % 16 = 0)
+    (hDescNz : descPtr ≠ 0#64)
+    (hA0Len : aig0Bs.length = d.aig0_len.toNat)
+    (hA1Len : aig1Bs.length = d.aig1_len.toNat)
+    (hRmZero : d.rmap_len = 0#64)
+    (hHintsLen : hintsBs.length = hintsLen.toNat)
+    (hWCapLen : workBs.length = d.work_cap.toNat)
+    (hmem : (s.dmem =⋆
+      fdPairFootprint descPtr hintsPtr d aig0Bs aig1Bs [] hintsBs workBs ⋆
+      region (s.regs.SP.toBitVec - BitVec.ofNat 64
+        (FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair"))
+        (FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair") ⋆ R)) :
+    Eventually (armTarget.mach.step hh)
+      (fun st =>
+        armTarget.mach.pc st = ra ∧
+        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
+          st.data.regs.getXReg r = s.regs.getXReg r) ∧
+        st.data.regs.SP = s.regs.SP ∧
+        ((st.data.regs.getXReg .X0).toBitVec = fdAccept64 →
+          ∃ g0 g1 : AigerSeq,
+            parseAigerSeq aig0Bs = some g0 ∧
+            parseAigerSeq aig1Bs = some g1 ∧
+            g0.I = g1.I ∧ g0.O = g1.O ∧
+            (g0.L = 0 ∧ g1.L = 0 →
+              ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv)))
+      (armTarget.mach.mkState s (armTarget.mach.labelAddr hh "cec_check_aiger_pair")) :=
+  cec_fd_comb_sound_of_linked_cert arm64BenchAbi FrontDoorLinked.cecFdCert hh k₀ hc hu
+    s ra descPtr hintsPtr hintsLen d aig0Bs aig1Bs hintsBs workBs R
+    hx0 hx1 hx2 hsp hDescNz hA0Len hA1Len hRmZero hHintsLen hWCapLen hmem
 
 /-- AAPCS64 Arm64 counterexample soundness (`X0 = 10#64` → `MiterNonEquiv`). -/
 theorem cecFd_arm64_cex_sound
@@ -300,9 +343,10 @@ theorem cecFd_arm64_nv_seq_run :
           parseAigerSeq seqImplBs = some g1 ∧
           parseRMap seqRmapBs g0.I g0.L g1.L = some rm ∧
           buildStepMiterProb g0 g1 rm = some p ∧
-          (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+          g0.I = g1.I ∧ g0.O = g1.O ∧
+          ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
             TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-              hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True)))
+              hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel)
       (armTarget.mach.mkState
         (armInit.initState (as := [i64, i64, i64])
           (FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair")

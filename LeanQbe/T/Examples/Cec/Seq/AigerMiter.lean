@@ -954,6 +954,13 @@ def buildStepMiterWitness {g0 g1 : AigerSeq} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
     inv_pair := MiterChecksPair.refl rfl
   }
 
+/-- Dimension equalities (`g0.I = g1.I ∧ g0.O = g1.O`) extracted from `buildStepMiterProb`. -/
+theorem buildStepMiterProb_io {g0 g1 : AigerSeq} {rm : RMap} {p : CecProb}
+    (hp : buildStepMiterProb g0 g1 rm = some p) :
+    g0.I = g1.I ∧ g0.O = g1.O :=
+  let ⟨hI, hO, _⟩ := buildStepMiterProb_elim hp
+  ⟨hI, hO⟩
+
 /-- End-to-end pure theorem: `MiterEquiv p.toMiter` for `buildStepMiterProb g0 g1 rm = some p`
 implies full cycle-for-cycle `TraceEquiv` on `(g0.toSeqCircuit rm.piConsts,
 g1.toSeqCircuit rm.piConsts)`. -/
@@ -963,10 +970,63 @@ theorem aigPair_stepMiter_implies_traceEquiv {g0 g1 : AigerSeq} (hwf0 : g0.Wf) (
     (hIn : g1.I = g0.I) (hOut : g1.O = g0.O)
     (hm : MiterEquiv p.toMiter) :
     TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-      hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True) :=
-  @aig_stepMiter_implies_traceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
+      hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel :=
+  let hTe := @aig_stepMiter_implies_traceEquiv
+    (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
     hIn hOut (rm.toRegCorr g0.L g1.L hrm) (fun _ _ => True) p.toMiter
     (buildStepMiterWitness hwf0 hwf1 hrm hp hIn hOut) hm
+  fun sG0 sI0 hG hI hR => hTe sG0 sI0 hG hI ⟨hR, trivial⟩
+
+/-- Combinational (`L = 0`) output agreement extracted from `TraceEquiv` when `rm.piConsts = []`. -/
+theorem evalComb_eq_of_traceEquiv {g0 g1 : AigerSeq}
+    {rm : RMap} (hrm : rm.Wf g0.I g0.L g1.L)
+    (hL0 : g0.L = 0) (hL1 : g1.L = 0) (hPi : rm.piConsts = [])
+    {hIn : g1.I = g0.I} {hOut : g1.O = g0.O}
+    (hTe : TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
+      hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) :
+    ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv := by
+  intro iv
+  have hInitG : (g0.toSeqCircuit rm.piConsts).initOk (Bits.zero g0.L) := fun i =>
+    absurd i.isLt (by omega)
+  have hInitI : (g1.toSeqCircuit rm.piConsts).initOk (Bits.zero g1.L) := fun i =>
+    absurd i.isLt (by omega)
+  have hRel : (rm.toRegCorr g0.L g1.L hrm).Rel (Bits.zero g0.L) (Bits.zero g1.L) :=
+    ⟨fun i => absurd i.isLt (by omega), trivial⟩
+  have hAssG : ∀ t, (g0.toSeqCircuit rm.piConsts).assume (fun i => iv i.val)
+      (stateAt (g0.toSeqCircuit rm.piConsts) (Bits.zero g0.L) (fun _ i => iv i.val) t) := by
+    intro _ c hc _; simp [hPi] at hc
+  have hAssI : ∀ t, (g1.toSeqCircuit rm.piConsts).assume
+      (Bits.cast hIn.symm (fun i : Fin g0.I => iv i.val))
+      (stateAt (g1.toSeqCircuit rm.piConsts) (Bits.zero g1.L)
+        (fun _ => Bits.cast hIn.symm (fun i : Fin g0.I => iv i.val)) t) := by
+    intro _ c hc _; simp [hPi] at hc
+  have h0 := hTe (Bits.zero g0.L) (Bits.zero g1.L) hInitG hInitI hRel
+    (fun _ i => iv i.val) hAssG hAssI 0
+  simp only [runTrace] at h0
+  apply List.ext_getElem (by simp [AigerSeq.evalComb, hOut])
+  intro j hj0 hj1
+  simp only [AigerSeq.evalComb, List.length_ofFn] at hj0 hj1
+  simp only [AigerSeq.evalComb, List.getElem_ofFn]
+  have hbit := congrFun h0 ⟨j, hj0⟩
+  simp only [Bits.cast_apply, AigerSeq.toSeqCircuit] at hbit
+  have hcast : Bits.cast hIn.symm (fun i : Fin g0.I => iv i.val) =
+      (fun i : Fin g1.I => iv i.val) := by
+    funext i; rfl
+  rw [hcast] at hbit
+  exact hbit.symm
+
+/-- Combinational (`L = 0`) equivalence corollary: when `g0.L = 0`, `g1.L = 0`,
+`rm.piConsts = []`, and `buildStepMiterProb g0 g1 rm = some p`, `MiterEquiv p.toMiter`
+implies matching dimensions and identical combinational outputs on all input valuations. -/
+theorem aigPair_comb_equiv {g0 g1 : AigerSeq} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
+    {rm : RMap} (hrm : rm.Wf g0.I g0.L g1.L) {p : CecProb}
+    (hL0 : g0.L = 0) (hL1 : g1.L = 0) (hPi : rm.piConsts = [])
+    (hp : buildStepMiterProb g0 g1 rm = some p)
+    (hm : MiterEquiv p.toMiter) :
+    g0.I = g1.I ∧ g0.O = g1.O ∧ ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv :=
+  let ⟨hI, hO⟩ := buildStepMiterProb_io hp
+  ⟨hI, hO, evalComb_eq_of_traceEquiv hrm hL0 hL1 hPi
+    (aigPair_stepMiter_implies_traceEquiv hwf0 hwf1 hrm hp hI.symm hO.symm hm)⟩
 
 /-! ## 3. Canonical `CEC2` Encoder/Parser Round-Trip -/
 

@@ -67,6 +67,7 @@ LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cecFdPairModul
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cecFdLinked_moduleOk
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cecFdLinkedMod_fns_length
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_check_aiger_pair_linked_sound
+LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_check_aiger_pair_comb_sound
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_fd_nv0_comb_equiv
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_fd_nv0_comb_nonequiv
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_fd_nv0_seq_equiv

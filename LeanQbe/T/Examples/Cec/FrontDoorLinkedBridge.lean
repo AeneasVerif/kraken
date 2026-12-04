@@ -94,9 +94,10 @@ private theorem fdPairEnv_spec_intro
               parseAigerSeq aig1Bs = some g1 ∧
               parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
               buildStepMiterProb g0 g1 rm = some p ∧
-              (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
                 TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+                  hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) ∧
           (res = fdSat64 →
             ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
               parseAigerSeq aig0Bs = some g0 ∧
@@ -121,9 +122,10 @@ private theorem fdPairEnv_spec_intro
   refine ⟨workBs', hLen, hRes, hm', ?_, hSat⟩
   intro hEqAcc
   obtain ⟨g0, g1, rm, p, hP0, hP1, hRm, hProb, hMiter⟩ := hAcc hEqAcc
-  exact ⟨g0, g1, rm, p, parseRMap_wf hRm, hP0, hP1, hRm, hProb, fun hIn hOut =>
+  obtain ⟨hI, hO⟩ := buildStepMiterProb_io hProb
+  exact ⟨g0, g1, rm, p, parseRMap_wf hRm, hP0, hP1, hRm, hProb, hI, hO, hI.symm, hO.symm,
     aigPair_stepMiter_implies_traceEquiv (parseAigerSeq_wf hP0) (parseAigerSeq_wf hP1)
-      (parseRMap_wf hRm) hProb hIn hOut hMiter⟩
+      (parseRMap_wf hRm) hProb hI.symm hO.symm hMiter⟩
 
 /-! ## 2. Arch-Free `BenchAbi` Soundness Lifts -/
 
@@ -187,9 +189,10 @@ theorem cec_fd_sound_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
             parseAigerSeq aig1Bs = some g1 ∧
             parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
             buildStepMiterProb g0 g1 rm = some p ∧
-            (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+            g0.I = g1.I ∧ g0.O = g1.O ∧
+            ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
               TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+                hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) ∧
         (A.retGpr (A.T.mach.data st) = fdSat64 →
           ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
             parseAigerSeq aig0Bs = some g0 ∧
@@ -246,9 +249,10 @@ theorem cec_fd_accept_sound_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB
             parseAigerSeq aig1Bs = some g1 ∧
             parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
             buildStepMiterProb g0 g1 rm = some p ∧
-            (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+            g0.I = g1.I ∧ g0.O = g1.O ∧
+            ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
               TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))))
+                hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel))
       (A.T.mach.mkState s (A.T.mach.labelAddr hh "cec_check_aiger_pair")) := by
   refine eventually_weaken _ _ _ _ ?_
     (cec_fd_sound_of_linked_cert A cert hh k₀ hc hu s ra descPtr hintsPtr hintsLen d
@@ -256,6 +260,52 @@ theorem cec_fd_accept_sound_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB
       hA0Len hA1Len hRmLen hHintsLen hWCapLen hmem)
   rintro st ⟨hpc, hcs, hsp', _, _, hacc, _⟩
   exact ⟨hpc, hcs, hsp', hacc⟩
+
+/-- Combinational (`L = 0`, empty RMAP) machine accept soundness (`ret = 20#64` = `fdAccept64`)
+yielding `g0.I = g1.I ∧ g0.O = g1.O` and `∀ iv, g0.evalComb iv = g1.evalComb iv`. -/
+theorem cec_fd_comb_sound_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
+    (cert : LinkedCert A.T A.L A.lt A.hcl cecFrontDoorLinkedMod [] [] 0 maxB)
+    (hh : A.T.mach.Host) (k₀ : Nat)
+    (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
+    (s : A.T.mach.MData) (ra : A.T.mach.Addr)
+    (descPtr hintsPtr hintsLen : BitVec 64) (d : CecPairDescState)
+    (aig0Bs aig1Bs hintsBs workBs : List UInt8) (R : Mem 64 → Prop)
+    (harg0 : A.argAt 0 s = descPtr)
+    (harg1 : A.argAt 1 s = hintsPtr)
+    (harg2 : A.argAt 2 s = hintsLen)
+    (hsp : A.stackPre s ra)
+    (hDescNz : descPtr ≠ 0#64)
+    (hA0Len : aig0Bs.length = d.aig0_len.toNat)
+    (hA1Len : aig1Bs.length = d.aig1_len.toNat)
+    (hRmZero : d.rmap_len = 0#64)
+    (hHintsLen : hintsBs.length = hintsLen.toNat)
+    (hWCapLen : workBs.length = d.work_cap.toNat)
+    (hmem : (A.T.mach.mem s =⋆
+      fdPairFootprint descPtr hintsPtr d aig0Bs aig1Bs [] hintsBs workBs ⋆
+      A.entryFrame s ra (cert.bound "cec_check_aiger_pair") ⋆ R)) :
+    Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 →
+          ∃ g0 g1 : AigerSeq,
+            parseAigerSeq aig0Bs = some g0 ∧
+            parseAigerSeq aig1Bs = some g1 ∧
+            g0.I = g1.I ∧ g0.O = g1.O ∧
+            (g0.L = 0 ∧ g1.L = 0 →
+              ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv)))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh "cec_check_aiger_pair")) := by
+  have hRmLen : ([] : List UInt8).length = d.rmap_len.toNat := by simp [hRmZero]
+  refine eventually_weaken _ _ _ _ ?_
+    (cec_fd_accept_sound_of_linked_cert A cert hh k₀ hc hu s ra descPtr hintsPtr hintsLen d
+      aig0Bs aig1Bs [] hintsBs workBs R harg0 harg1 harg2 hsp hDescNz
+      hA0Len hA1Len hRmLen hHintsLen hWCapLen hmem)
+  rintro st ⟨hpc, hcs, hsp', hacc⟩
+  refine ⟨hpc, hcs, hsp', fun hEq => ?_⟩
+  obtain ⟨g0, g1, rm, p, hrm, hP0, hP1, hRm, _, hI, hO, _, _, hTe⟩ := hacc hEq
+  exact ⟨g0, g1, hP0, hP1, hI, hO, fun ⟨hL0, hL1⟩ =>
+    evalComb_eq_of_traceEquiv hrm hL0 hL1 (parseRMap_empty_piConsts hRm) hTe⟩
 
 /-- Machine counterexample soundness (`ret = 10#64` = `fdSat64`) yielding `MiterNonEquiv`
 for the derived step-miter problem. -/
@@ -446,9 +496,10 @@ theorem cec_fd_nv_seq_run_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB :
           parseAigerSeq seqImplBs = some g1 ∧
           parseRMap seqRmapBs g0.I g0.L g1.L = some rm ∧
           buildStepMiterProb g0 g1 rm = some p ∧
-          (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+          g0.I = g1.I ∧ g0.O = g1.O ∧
+          ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
             TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-              hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True)))
+              hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel)
       (A.T.mach.mkState
         (A.init.initState (as := [i64, i64, i64]) (cert.bound "cec_check_aiger_pair")
           seqNvCase.slabBytes
@@ -459,8 +510,9 @@ theorem cec_fd_nv_seq_run_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB :
   rintro st ⟨hpc, hret⟩
   obtain ⟨g0, g1, rm, p, h0, h1, hrmp, hprob, hmit⟩ := fd_nv_seq_equiv
   have hrmWf := parseRMap_wf hrmp
-  exact ⟨hpc, hret, g0, g1, rm, p, hrmWf, h0, h1, hrmp, hprob, fun hIn hOut =>
+  obtain ⟨hI, hO⟩ := buildStepMiterProb_io hprob
+  exact ⟨hpc, hret, g0, g1, rm, p, hrmWf, h0, h1, hrmp, hprob, hI, hO, hI.symm, hO.symm,
     aigPair_stepMiter_implies_traceEquiv (parseAigerSeq_wf h0) (parseAigerSeq_wf h1)
-      hrmWf hprob hIn hOut hmit⟩
+      hrmWf hprob hI.symm hO.symm hmit⟩
 
 end LeanQbe.T.Examples.Cec.FrontDoorLinkedBridge

@@ -587,7 +587,7 @@ private theorem comb_miter_equiv : MiterEquiv combProb.toMiter := by
 theorem comb_aig_stepMiter_traceEquiv :
     TraceEquiv (combGoldG.toSeqCircuit combRm.piConsts)
       (combImplG.toSeqCircuit combRm.piConsts) rfl rfl
-      (fun sG sI => (combRm.toRegCorr 0 0 (parseRMap_wf comb_parseRm)).Rel sG sI ∧ True) := by
+      (combRm.toRegCorr 0 0 (parseRMap_wf comb_parseRm)).Rel := by
   have hProbWf :=
     buildStepMiterProb_wf (parseAigerSeq_wf comb_parse0) (parseAigerSeq_wf comb_parse1)
       (parseRMap_wf comb_parseRm) comb_buildProb
@@ -671,12 +671,18 @@ instantiated via `fd_stepMiter_buf_implies_traceEquiv`. -/
 theorem seq_aig_stepMiter_traceEquiv :
     TraceEquiv (seqGoldG.toSeqCircuit seqRm.piConsts)
       (seqImplG.toSeqCircuit seqRm.piConsts) rfl rfl
-      (fun sG sI => (seqRm.toRegCorr 2 3 (parseRMap_wf seq_parseRm)).Rel sG sI ∧ True) := by
+      (seqRm.toRegCorr 2 3 (parseRMap_wf seq_parseRm)).Rel := by
   have hProbWf :=
     buildStepMiterProb_wf (parseAigerSeq_wf seq_parse0) (parseAigerSeq_wf seq_parse1)
       (parseRMap_wf seq_parseRm) seq_buildProb
   exact fd_stepMiter_buf_implies_traceEquiv seq_parse0 seq_parse1 seq_parseRm seq_buildProb
     rfl (parseCecProb_encodeCecProbOf hProbWf) seq_miter_equiv rfl rfl
+
+/-- Combinational (`L = 0`) output agreement witness via `aigPair_comb_equiv`. -/
+theorem comb_aig_evalComb_equiv :
+    ∀ iv : Nat → Bool, combGoldG.evalComb iv = combImplG.evalComb iv :=
+  (aigPair_comb_equiv (parseAigerSeq_wf comb_parse0) (parseAigerSeq_wf comb_parse1)
+    (parseRMap_wf comb_parseRm) rfl rfl rfl comb_buildProb comb_miter_equiv).2.2
 
 #print axioms comb_aig_stepMiter_traceEquiv
 #print axioms seq_aig_stepMiter_traceEquiv

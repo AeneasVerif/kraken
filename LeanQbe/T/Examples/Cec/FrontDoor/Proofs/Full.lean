@@ -275,7 +275,7 @@ public theorem fd_stepMiter_buf_implies_traceEquiv
     (hMiter : MiterEquiv p'.toMiter)
     (hIn : g1.I = g0.I) (hOut : g1.O = g0.O) :
     TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-      hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L (parseRMap_wf hRm)).Rel sG sI ∧ True) := by
+      hIn hOut (rm.toRegCorr g0.L g1.L (parseRMap_wf hRm)).Rel := by
   have hwf0 := parseAigerSeq_wf hP0
   have hwf1 := parseAigerSeq_wf hP1
   have hrm := parseRMap_wf hRm
@@ -315,11 +315,13 @@ public theorem cec_build_aiger_step_miter_implies_traceEquiv
               parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
               buildStepMiterProb g0 g1 rm = some p ∧
               parseCecProb (workBs'.take res.toNat) = some p ∧
-              (∀ (p' : CecProb) (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              (∀ (p' : CecProb),
                 parseCecProb (workBs'.take res.toNat) = some p' →
                 MiterEquiv p'.toMiter →
-                TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))))
+                ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+                  TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
+                    hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel)))
       (fun _ _ _ _ => False) := by
   refine cecFrontDoorReducer_moduleOk.wp_restrict (fn := cecBuildAigerStepMiterFn)
     cecFrontDoorReducerModule_fns_split ?_
@@ -338,9 +340,11 @@ public theorem cec_build_aiger_step_miter_implies_traceEquiv
   have hProbWf := buildStepMiterProb_wf hwf0 hwf1 hrm hProb
   have hParse : parseCecProb (workBs'.take res.toNat) = some p := by
     rw [hTake]; exact parseCecProb_encodeCecProbOf hProbWf
-  refine ⟨g0, g1, rm, p, hrm, hResLe, hP0, hP1, hRm, hProb, hParse, ?_⟩
-  intro p' hIn hOut hParse' hMiter
-  exact fd_stepMiter_buf_implies_traceEquiv hP0 hP1 hRm hProb hTake hParse' hMiter hIn hOut
+  obtain ⟨hI, hO⟩ := buildStepMiterProb_io hProb
+  refine ⟨g0, g1, rm, p, hrm, hResLe, hP0, hP1, hRm, hProb, hParse, hI, hO, ?_⟩
+  intro p' hParse' hMiter
+  exact ⟨hI.symm, hO.symm,
+    fd_stepMiter_buf_implies_traceEquiv hP0 hP1 hRm hProb hTake hParse' hMiter hI.symm hO.symm⟩
 
 /-- End-to-end WP soundness for `cec_check_aiger_pair`:
 under `fdPairSolvedEnv`, `cec_check_aiger_pair` returns `20 | 10 | 0`, and `res = 20` (`fdAccept64`)
@@ -371,9 +375,10 @@ public theorem cec_check_aiger_pair_implies_traceEquiv
               parseAigerSeq aig1Bs = some g1 ∧
               parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
               buildStepMiterProb g0 g1 rm = some p ∧
-              (∀ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
+              g0.I = g1.I ∧ g0.O = g1.O ∧
+              ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
                 TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-                  hIn hOut (fun sG sI => (rm.toRegCorr g0.L g1.L hrm).Rel sG sI ∧ True))) ∧
+                  hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel) ∧
           (res = fdSat64 →
             ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
               parseAigerSeq aig0Bs = some g0 ∧
@@ -397,8 +402,8 @@ public theorem cec_check_aiger_pair_implies_traceEquiv
   have hwf0 := parseAigerSeq_wf hP0
   have hwf1 := parseAigerSeq_wf hP1
   have hrm := parseRMap_wf hRm
-  refine ⟨g0, g1, rm, p, hrm, hP0, hP1, hRm, hProb, ?_⟩
-  intro hIn hOut
-  exact aigPair_stepMiter_implies_traceEquiv hwf0 hwf1 hrm hProb hIn hOut hMiter
+  obtain ⟨hI, hO⟩ := buildStepMiterProb_io hProb
+  exact ⟨g0, g1, rm, p, hrm, hP0, hP1, hRm, hProb, hI, hO, hI.symm, hO.symm,
+    aigPair_stepMiter_implies_traceEquiv hwf0 hwf1 hrm hProb hI.symm hO.symm hMiter⟩
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full

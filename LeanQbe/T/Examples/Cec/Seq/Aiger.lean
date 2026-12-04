@@ -90,6 +90,12 @@ def aigEnv {I L : Nat} (inp : Bits I) (s : Bits L) (n : Nat) : Bool :=
 def evalLit (g : AigerSeq) (inp : Bits g.I) (s : Bits g.L) (l : UInt32) : Bool :=
   g.toAig.evalLit (aigEnv inp s) l
 
+/-- Combinational output vector of an AIGER circuit (`L = 0` or zero-initialized latches),
+evaluating all `O` primary outputs on primary-input valuation `iv : Nat → Bool`. -/
+def evalComb (g : AigerSeq) (iv : Nat → Bool) : List Bool :=
+  List.ofFn fun j : Fin g.O =>
+    g.evalLit (fun i => iv i.val) (Bits.zero g.L) (g.outs.getD j.val 0)
+
 /-- Sequential circuit semantics of an AIGER 1.0/1.9 design with optional PI constants. -/
 def toSeqCircuit (g : AigerSeq) (piConsts : List (Nat × Bool) := []) : SeqCircuit where
   nIn := g.I
@@ -886,6 +892,17 @@ theorem parseRMap_wf {bs : List UInt8} {I0 L0 L1 : Nat} {rm : RMap}
         exact ⟨by simpa using hesz, hebd, hpbd, hpsorted⟩
       · simp at h
     · simp at h
+
+/-- An empty `RMAP1` buffer (`[]`) imposes no primary-input constant constraints. -/
+theorem parseRMap_empty_piConsts {I0 L0 L1 : Nat} {rm : RMap}
+    (h : parseRMap [] I0 L0 L1 = some rm) : rm.piConsts = [] := by
+  unfold parseRMap at h
+  simp only [List.isEmpty_nil, ↓reduceIte] at h
+  split at h
+  · simp only [Option.some.injEq] at h
+    subst h
+    rfl
+  · simp at h
 
 
 /-! ## 5. One-Step Equation Unfoldings for Downstream Proofs & Tests -/

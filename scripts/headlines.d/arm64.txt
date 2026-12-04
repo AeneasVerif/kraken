@@ -185,6 +185,7 @@ LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_ob
 LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_fnSpec
 LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_sound_of_host
 LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_accept_sound
+LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_comb_sound
 LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_cex_sound
 LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_nv_comb_run
 LeanQbe.T.Arm64.CecFrontDoorCert LeanQbe.T.Arm64.CecFrontDoorCert.cecFd_arm64_nv_cex_run
