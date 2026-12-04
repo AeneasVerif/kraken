@@ -50,7 +50,7 @@ theorem ident : (RE.cat (.range 97 122) (.star (.alt (.range 97 122) (.range 48 
 | `RegexC0/Proc.lean` | module correctness, `QbeUnit`, ABI, `NativeProc`, soundness of a run |
 | `RegexC0/Native.lean` | `qbe_realize`: the checked native image |
 | `RegexC0/Decode.lean` | kernel-fast encoders/decoders of the buffers |
-| `RegexC0/Tactic.lean`, `Demo.lean` | `regex_c0!`; examples and the axiom audit |
+| `RegexC0/Tactic.lean`, `RegexC0Demo.lean` | `regex_c0!`; examples and the axiom audit |
 | `c/cli_match.c`, `scripts/GenMatch.lean` | differential test of the C0 file against `RE.matchesCodes` (see below) |
 
 ## What is proved
@@ -74,27 +74,27 @@ A proof by `regex_c0!` depends on one observation axiom stating the run:
 | native (default when a realization for the host exists) | `…_native_obs` | Kraken's ISA model of the CPU and the W^X loader |
 | verified interpreter (fallback: `LEANQBE_NATIVE_HOST=none`, other architectures, W^X denied, or `-Dleanqbe.exec.policy=interp`) | `…_interp_obs` | the Lean compiler and runtime evaluating the interpreter |
 
-`Demo.lean` also contains a kernel-only regression check (`kernel_only`, the C0 code evaluated
+`RegexC0Demo.lean` also contains a kernel-only regression check (`kernel_only`, the C0 code evaluated
 by the kernel, no observation axiom); it is too slow for anything but a trivial input and is not
 exposed as tactic syntax.
 
 **Not proved.** Completeness: return codes 2 (input rejected) and 3 (scratch buffer too small;
-the tactic retries with a larger one) carry no meaning, and the derivative loop's fuel can make
-the checker give up. That the C0 file means what C99 says it means: the meaning of the code is
-its elaboration to LeanQbe's IR. On AArch64 the realization is built and checked, but has not
-been run on AArch64 hardware yet.
+the tactic retries with a larger one up to `regex_c0.maxScratchBytes`, default `2^32` bytes) carry
+no meaning, and the derivative loop's fuel can make the checker give up. That the C0 file means what
+C99 says it means: the meaning of the code is its elaboration to LeanQbe's IR. On AArch64 the
+realization is built and checked, but has not been run on AArch64 hardware yet.
 
 ## Measurements
 
-Per goal, `lake lean RegexC0/Demo.lean -- -DElab.async=false -Dtrace.profiler=true`
-(x86-64 Linux, `nightly-2026-11-08`), elaboration time of the theorem in seconds:
+Per goal, `lake lean RegexC0Demo.lean -- -DElab.async=false -Dtrace.profiler=true`
+(x86-64 Linux, as of `nightly-2026-11-08`), elaboration time of the theorem in seconds:
 
 | goal | native (default) | interpreter (`-Dleanqbe.exec.policy=interp`) |
 |---|---|---|
 | small goals (`ident`, `evenNoA`, Unicode, `ε`, `∅`) | 0.68 | 1.44 to 1.57 |
 | 2000-character string (`long_pos`, `long_neg`) | 1.15 to 1.18 | 2.51 to 2.57 |
 | first run out of scratch, then retry (`sixth_pos`, `sixth_neg`) | 1.70 | 4.98 |
-| all of `Demo.lean` (wall clock) | 30 s | 47 s |
+| all of `RegexC0Demo.lean` (wall clock) | 30 s | 47 s |
 
 Most of this is a fixed cost per execution, not the checker: the machine code takes under 15 ms
 even on 4000 characters. On the native path the attestation hook re-checks the realization on
@@ -118,8 +118,9 @@ about 2.5 s for reducing `s.toList` (UTF-8 decoding in the kernel), which the ta
 ## Build and check
 
 ```
-lake build --wfail                       # the proofs, the native realization, the demo
-lake lean RegexC0/Demo.lean              # run the demo (lake lean loads the native loader)
+lake build --wfail                       # the proofs and the native realization
+lake build RegexC0Demo --wfail           # build the full demo and axiom checks
+lake lean RegexC0Demo.lean               # run the demo (lake lean loads the native loader)
 LEANQBE_NATIVE_HOST=none lake -R build   # interpreter only; `lake -R build` to go back
 LEANQBE_NATIVE_HOST=arm64 lake -R build RegexC0.Native   # build/check the AArch64 image
 ```

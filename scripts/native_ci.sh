@@ -88,8 +88,10 @@ HAD_LIMBS_MANIFEST=0
 [ -e "$ROOT/examples/native_limbs/lake-manifest.json" ] && HAD_LIMBS_MANIFEST=1
 HAD_WORDLOOP_MANIFEST=0
 HAD_WORDLOOP_QBE_MANIFEST=0
+HAD_REGEX_MANIFEST=0
 [ -e "$ROOT/examples/wordloop/lake-manifest.json" ] && HAD_WORDLOOP_MANIFEST=1
 [ -e "$ROOT/examples/wordloop_qbe/lake-manifest.json" ] && HAD_WORDLOOP_QBE_MANIFEST=1
+[ -e "$ROOT/examples/regex_c0/lake-manifest.json" ] && HAD_REGEX_MANIFEST=1
 
 cleanup() {
   rm -rf "$TMP"
@@ -99,7 +101,8 @@ cleanup() {
       "$HAD_LRAT_MANIFEST:examples/native_lrat/lake-manifest.json" \
       "$HAD_LIMBS_MANIFEST:examples/native_limbs/lake-manifest.json" \
       "$HAD_WORDLOOP_MANIFEST:examples/wordloop/lake-manifest.json" \
-      "$HAD_WORDLOOP_QBE_MANIFEST:examples/wordloop_qbe/lake-manifest.json"; do
+      "$HAD_WORDLOOP_QBE_MANIFEST:examples/wordloop_qbe/lake-manifest.json" \
+      "$HAD_REGEX_MANIFEST:examples/regex_c0/lake-manifest.json"; do
     local had="${pair%%:*}"
     local rel="${pair#*:}"
     if [ "$had" -eq 0 ] && [ -f "$ROOT/$rel" ] \

@@ -42,7 +42,7 @@ private def hostDir : System.FilePath :=
 lean_lib QbeCompiler where
   srcDir := hostDir
 
-/-- Regex semantics, derivatives, minterm cuts, emptiness soundness: Lean core only. -/
+/-- Regex semantics and Brzozowski derivatives: Lean core only. -/
 @[default_target]
 lean_lib RegexSpec where
   globs := #[.submodules `RegexSpec]
@@ -62,3 +62,6 @@ input_file rx_h where
 lean_lib RegexC0 where
   globs := #[.submodules `RegexC0]
   needs := #[rxm_c0, rx_h]
+
+/-- Full `regex_c0!` showcase and axiom checks (non-default: `lake build RegexC0Demo`). -/
+lean_lib RegexC0Demo

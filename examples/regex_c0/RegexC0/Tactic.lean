@@ -3,7 +3,7 @@ module
 public import RegexC0.Proc
 public import RegexC0.Native
 public import LeanQbeAttest
-meta import Lean
+public meta import Lean
 meta import LeanQbeAttest
 meta import RegexC0.Proc
 
@@ -37,22 +37,28 @@ open LeanQbe.T.Native RegexC0 RegexSpec
 
 meta section
 
+/-- Maximum scratch buffer size in bytes for `regex_c0!` probes. -/
+public register_option regex_c0.maxScratchBytes : Nat := {
+  defValue := 2 ^ 32
+  descr := "Maximum scratch buffer size in bytes for regex_c0! probes"
+}
+
 /-- A natural number literal (after `whnf` if needed). -/
-public def natOf (e : Expr) : MetaM Nat := do
+private def natOf (e : Expr) : MetaM Nat := do
   if let some n ← evalNat e |>.run then return n
   match (← whnf e) with
   | .lit (.natVal n) => return n
   | e' => throwError "regex_c0: not a numeral: {e'}"
 
-public abbrev EncM := StateT (Array (Nat × Nat × Nat)) MetaM
+private abbrev EncM := StateT (Array (Nat × Nat × Nat)) MetaM
 
-public def push (t a b : Nat) : EncM Nat := do
+private def push (t a b : Nat) : EncM Nat := do
   let rs ← get
   set (rs.push (t, a, b))
   return rs.size
 
 /-- Encode a closed regex as records, children before parents; returns its record index. -/
-public partial def encRE (e : Expr) : EncM Nat := do
+private partial def encRE (e : Expr) : EncM Nat := do
   let e ← whnf e
   match e.getAppFnArgs with
   | (``RE.empty, #[]) => push 0 0 0
@@ -70,7 +76,7 @@ public partial def encRE (e : Expr) : EncM Nat := do
 
 /-- The value of a closed string built from literals with `++` (`String.append`) and constants
 that unfold to such terms. -/
-public partial def strLit? (e : Expr) : MetaM (Option String) := do
+private partial def strLit? (e : Expr) : MetaM (Option String) := do
   let e := (← instantiateMVars e).consumeMData
   if let .lit (.strVal s) := e then return some s
   match e.getAppFnArgs with
@@ -85,7 +91,7 @@ public partial def strLit? (e : Expr) : MetaM (Option String) := do
     return none
 
 /-- The code points of a closed `List Char`. -/
-public partial def codesOf (e : Expr) : MetaM (Array Nat) := do
+private partial def codesOf (e : Expr) : MetaM (Array Nat) := do
   let e ← instantiateMVars e
   if let (``String.toList, #[s]) := e.getAppFnArgs then
     if let some s ← strLit? s then
@@ -96,24 +102,24 @@ public partial def codesOf (e : Expr) : MetaM (Array Nat) := do
   | (``List.cons, #[_, c, t]) =>
     let c ← instantiateMVars c
     let n ← match c.getAppFnArgs with
-      | (``Char.ofNat, #[n]) => natOf n
+      | (``Char.ofNat, #[n]) => pure (Char.ofNat (← natOf n)).toNat
       | _ => natOf (mkApp (mkConst ``Char.toNat) c)
     return #[n] ++ (← codesOf t)
   | _ => throwError "regex_c0: not a closed string: {e}"
 
-public def pushWord (out : ByteArray) (w : Nat) : ByteArray := Id.run do
+private def pushWord (out : ByteArray) (w : Nat) : ByteArray := Id.run do
   let mut out := out
   for i in [0:8] do out := out.push ((w >>> (8 * i)) % 256).toUInt8
   return out
 
 /-- `⌈log₂ n⌉`, at least `1`. -/
-public def clog2 (n : Nat) : Nat := Id.run do
+private def clog2 (n : Nat) : Nat := Id.run do
   let mut k := 1
   while 2 ^ k < n do k := k + 1
   return k
 
 /-- The regex buffer at scale `s` and the scratch size it needs, in bytes. -/
-public def encodeAt (recs : Array (Nat × Nat × Nat)) (s : Nat) : ByteArray × Nat := Id.run do
+private def encodeAt (recs : Array (Nat × Nat × Nat)) (s : Nat) : ByteArray × Nat := Id.run do
   let r := recs.size
   let cap := min ((4 + 2 * r) * 2 ^ s) (2 ^ 40 - 1)
   let hb := min (clog2 (2 * cap)) 40
@@ -127,13 +133,13 @@ public def encodeAt (recs : Array (Nat × Nat × Nat)) (s : Nat) : ByteArray × 
   return (out, 8 * need)
 
 /-- The `SizedBytes` literal the attestation hook states for a buffer. -/
-public def sizedLit (b : ByteArray) : Expr :=
+private def sizedLit (b : ByteArray) : Expr :=
   mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit b.size) (mkRawNatLit (encodeByteArray b))
 
 /-- Fill the theorem `thm` with the arguments `gs`; a `none` is an equation hypothesis closed by
 `Eq.refl`. With `check`, the kernel first checks each such equation (both sides reduce to the
 same value), for precise error messages. -/
-public def fillThm (thm : Expr) (gs : Array (Option Expr)) (msgs : Array String)
+private def fillThm (thm : Expr) (gs : Array (Option Expr)) (msgs : Array String)
     (check : Bool) : MetaM Expr := do
   let mut ty ← inferType thm
   let mut args : Array Expr := #[]
@@ -155,7 +161,7 @@ public def fillThm (thm : Expr) (gs : Array (Option Expr)) (msgs : Array String)
 
 /-- The proof term from `rx_lang` / `rx_not_lang` (or their `_str` forms for `s.toList` with a
 string `s` built from literals, see `strLit?`) after the run. -/
-public def decodeArgs (neg : Bool) (W : Nat) (re str : ByteArray) (rc : Nat) (hPost rE wE : Expr)
+private def decodeArgs (neg : Bool) (W : Nat) (re str : ByteArray) (rc : Nat) (hPost rE wE : Expr)
     (check := true) : MetaM Expr := do
   let (A, B) := (sizedLit re, sizedLit str)
   let rcE := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit rc)
@@ -182,7 +188,7 @@ public def decodeArgs (neg : Bool) (W : Nat) (re str : ByteArray) (rc : Nat) (hP
     (msgs ++ #["the string buffer does not hold the goal's string"]) check
 
 /-- Parse the goal: `(negated?, r, w)`. -/
-public def parseGoal (ty : Expr) : MetaM (Bool × Expr × Expr) := do
+private def parseGoal (ty : Expr) : MetaM (Bool × Expr × Expr) := do
   let (neg, lang) := match ty.getAppFnArgs with
     | (``Not, #[p]) => (true, p)
     | _ => (false, ty)
@@ -191,7 +197,7 @@ public def parseGoal (ty : Expr) : MetaM (Bool × Expr × Expr) := do
   return (neg, rE, wE)
 
 /-- Encode the goal's regex and string. Returns the records of the regex and the string buffer. -/
-public def encodeGoal (rE wE : Expr) : MetaM (Array (Nat × Nat × Nat) × ByteArray) := do
+private def encodeGoal (rE wE : Expr) : MetaM (Array (Nat × Nat × Nat) × ByteArray) := do
   let (_, recs) ← (encRE rE).run #[]
   let codes ← codesOf wE
   let mut str := ByteArray.empty
@@ -202,21 +208,25 @@ public def encodeGoal (rE wE : Expr) : MetaM (Array (Nat × Nat × Nat) × ByteA
 
 /-- The regex buffer and scratch size at scale `s`, failing if the checker would need too much
 memory. -/
-public def encodeChecked (recs : Array (Nat × Nat × Nat)) (s : Nat) : MetaM (ByteArray × Nat) := do
+private def encodeChecked (recs : Array (Nat × Nat × Nat)) (s : Nat) :
+    MetaM (ByteArray × Nat) := do
   let (re, W) := encodeAt recs s
+  let maxBytes := regex_c0.maxScratchBytes.get (← getOptions)
+  unless W ≤ maxBytes do
+    throwError "regex_c0: derivatives exceed {maxBytes} bytes (increase regex_c0.maxScratchBytes)"
   unless W ≤ 2 ^ 39 do throwError "regex_c0: the checker needs too much memory"
   return (re, W)
 
 /-- Probe (unattested) from scale `s` upwards until the checker has room (return code not `3`).
 Returns the regex buffer and the scratch size of the first such scale. -/
-public partial def probeFrom (recs : Array (Nat × Nat × Nat)) (str : ByteArray) (s : Nat) :
+private partial def probeFrom (recs : Array (Nat × Nat × Nat)) (str : ByteArray) (s : Nat) :
     MetaM (ByteArray × Nat) := do
   let (re, W) ← encodeChecked recs s
   let res ← LeanQbe.Attest.probeExec (mkApp (mkConst ``rxProc) (mkNatLit W)) #[re, str]
   if res.rc != 3 then return (re, W) else probeFrom recs str (s + 1)
 
 /-- The tactic, under the execution policy of `cfg`. Not user syntax for other policies: the
-regression check in `RegexC0.Demo` calls it with `ExecPolicy.kernelOnly` through `run_tac`.
+regression check in `RegexC0Demo` calls it with `ExecPolicy.kernelOnly` through `run_tac`.
 
 In the common case this is one (attested) run, at the estimated scratch size (scale `0`). Only
 if the checker runs out of room (return code `3`) does it probe (unattested) for a larger size,
@@ -227,22 +237,25 @@ public def regexC0 (cfg : ExecConfig) : TacticM Unit := withMainContext do
   let (neg, rE, wE) ← parseGoal ty
   let (recs, str) ← encodeGoal rE wE
   let expect : UInt64 := if neg then 0 else 1
-  let run (re : ByteArray) (W : Nat) : MetaM (ExecResult × Expr) := do
-    -- Kernel-check the encoding first, for precise error messages.
-    let _ ← decodeArgs neg W re str expect.toNat (mkConst ``True.intro) rE wE
+  let (re0, W0) ← encodeChecked recs 0
+  -- Kernel-check the encoding once, for precise error messages (the checked equations do not
+  -- depend on `W` or the header sizing words).
+  let _ ← decodeArgs neg W0 re0 str expect.toNat (mkConst ``True.intro) rE wE
+  let run (re : ByteArray) (W : Nat) : MetaM (ExecResult × Expr) :=
     LeanQbe.Attest.runExec (mkApp (mkConst ``rxProc) (mkNatLit W)) #[re, str] cfg
-  let (re, W) ← encodeChecked recs 0
-  let (res, hPost) ← run re W
-  let (re, W, res, hPost) ← if res.rc != 3 then pure (re, W, res, hPost) else
+  let (res, hPost) ← run re0 W0
+  let (re, W, res, hPost) ← if res.rc != 3 then pure (re0, W0, res, hPost) else
     let (re, W) ← probeFrom recs str 1
     let (res, hPost) ← run re W
     pure (re, W, res, hPost)
   if res.rc == 2 then throwError "regex_c0: the checker rejected the input (return code 2)"
+  if res.rc == 3 then
+    throwError "regex_c0: the checker ran out of scratch space or fuel (return code 3)"
   unless res.rc == expect do
     throwError "regex_c0: the checker says the goal is false (return code {res.rc})"
   let proof ← decodeArgs neg W re str expect.toNat hPost rE wE (check := false)
   match Kernel.isDefEq (← getEnv) (← getLCtx) (← inferType proof) ty with
-  | .ok true => goal.assign proof
+  | .ok true => closeMainGoal `regex_c0 proof
   | _ => throwError "regex_c0: the proof does not have the goal's type"
 
 end

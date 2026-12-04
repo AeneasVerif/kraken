@@ -6,7 +6,7 @@ meta import LeanQbe.T.Native.Std3Guard
 meta import RegexC0.Tactic
 
 /-!
-# `RegexC0.Demo`: membership proofs that run the verified C0 checker
+# `RegexC0Demo`: membership proofs that run the verified C0 checker
 
 `regex_c0!` (native code or the compiled verified interpreter, one observation axiom) proves
 `r.lang w` and `¬ r.lang w`. `kernel_only` checks that the same pipeline, with the C0 code run
@@ -16,7 +16,7 @@ decode to `r` and `w`.
 
 set_option autoImplicit false
 
-namespace RegexC0.Demo
+namespace RegexC0Demo
 
 open RegexSpec
 
@@ -124,4 +124,4 @@ run_meta do
       unless isObs ax || allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
 
-end RegexC0.Demo
+end RegexC0Demo

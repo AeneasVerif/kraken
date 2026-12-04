@@ -5,8 +5,8 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
-import all RegexC0.Proofs.Deriv.StepsP0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import RegexC0.Proofs.Deriv.Frag
 
 /-!
 # `RegexC0.Proofs.Deriv.StepsP1`: phase-1 iteration cases (`p1_*`)
@@ -23,6 +23,7 @@ open scoped LeanQbe.T.FC
 namespace Deriv
 
 section Iter
+public section
 set_option linter.unusedVariables false
 
 theorem p1_3n {Γ : Env} (hAc : Γ.Has "rx_ac" acSpec) (hCatd : Γ.Has "rx_catd" catdSpec)
@@ -875,6 +876,7 @@ theorem p1_7 {Γ : Env} (hCatd : Γ.Has "rx_catd" catdSpec)
         · bv_omega
         · bv_omega
 
+end
 end Iter
 
 end Deriv

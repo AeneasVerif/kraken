@@ -5,7 +5,7 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # `RegexC0.Proofs.Deriv.Inv`: the zipper and the loop state of `rx_deriv`
@@ -27,6 +27,8 @@ namespace Deriv
 
 /-! ## Word helpers -/
 
+public section
+
 theorem wd_set_ne (tb : List (BitVec 64)) (k j : Nat) (v : BitVec 64) (h : j ≠ k) :
     wd (tb.set k v) j = wd tb j := by
   simp only [wd, List.getD_eq_getElem?_getD, List.getElem?_set]; simp [Ne.symm h]
@@ -34,6 +36,8 @@ theorem wd_set_ne (tb : List (BitVec 64)) (k j : Nat) (v : BitVec 64) (h : j ≠
 theorem wd_set_eq (tb : List (BitVec 64)) (k : Nat) (v : BitVec 64) (hk : k < tb.length) :
     wd (tb.set k v) k = v.toNat := by
   simp [wd, List.getD_eq_getElem?_getD, hk]
+
+end
 
 /-! ## The abstract walk
 
@@ -43,6 +47,8 @@ values of `done` already on the value stack, `c` in progress (above), `rest` sti
 phase-0 frames just above `x`, in reverse); and a focus `DFoc`: a phase-0 frame `pend y`, or a
 phase-1 frame `ready x vals` whose children are all done. `DCf.done v` is the final state.
 The measure `w` decreases at every iteration (a pending node `y` costs `4 ^ y`). -/
+
+@[expose] public section
 
 /-- The children of node `x`, in the order `rx_deriv` visits them. -/
 def kids (ws : List (BitVec 64)) (x : Nat) : List Nat :=
@@ -63,6 +69,10 @@ def AllCor (hs : RxCtx) (ws : List (BitVec 64)) (p : Nat) : List Nat → List Na
   | c :: cs, v :: vs => Cor hs ws p c v ∧ AllCor hs ws p cs vs
   | _, _ => False
 
+end
+
+public section
+
 theorem AllCor.append {hs : RxCtx} {ws : List (BitVec 64)} {p : Nat} :
     ∀ {a b : List Nat}, AllCor hs ws p a b → ∀ {c v : Nat}, Cor hs ws p c v →
       AllCor hs ws p (a ++ [c]) (b ++ [v])
@@ -74,6 +84,10 @@ theorem ite_t {α : Type} {c : Prop} [Decidable c] {a b : α} (h : c) :
 
 theorem ite_f {α : Type} {c : Prop} [Decidable c] {a b : α} (h : ¬ c) :
     (if c then a else b) = b := by simp [h]
+
+end
+
+@[expose] public section
 
 structure DCtx where
   x : Nat
@@ -141,6 +155,10 @@ def FocOk (hs : RxCtx) (ws : List (BitVec 64)) (p : Nat) : DFoc → Prop
 def DCf.Ok (hs : RxCtx) (ws : List (BitVec 64)) (p s : Nat) : DCf → Prop
   | .done v => Cor hs ws p s v
   | .run Ks f => Chain s f.node Ks ∧ (∀ K ∈ Ks, CtxOk hs ws p K) ∧ FocOk hs ws p f
+
+end
+
+public section
 
 /-! ## Children -/
 
@@ -312,6 +330,10 @@ theorem kids_ne_tag {ws : List (BitVec 64)} {x : Nat} (h : kids ws x ≠ []) :
 
 /-! ## The stacks in memory -/
 
+end
+
+@[expose] public section
+
 def FsMem (fss : List (BitVec 64)) (fr : List (Nat × Nat)) : Prop :=
   ∀ i, i < fr.length → wd fss (2 * i) = (fr.getD i (0, 0)).1 ∧
     wd fss (2 * i + 1) = (fr.getD i (0, 0)).2
@@ -327,6 +349,10 @@ def LoopSt (hs : RxCtx) (ws tbs dcs fss vss : List (BitVec 64)) (p s : Nat)
   fss'.length = fss.length ∧ vss'.length = vss.length ∧ CacheOk ws' (nOf hs') dcs' ∧
   c.Ok hs' ws' p s ∧ c.fr.length = fsp ∧ c.vl.length = vsp ∧ fsp ≤ kcapOf hs ∧ vsp ≤ kcapOf hs ∧
   FsMem fss' c.fr ∧ VsMem vss' c.vl
+
+end
+
+public section
 
 theorem getD_append_len {α : Type} (F : List α) (e d : α) : (F ++ [e]).getD F.length d = e := by
   simp [List.getD_eq_getElem?_getD]
@@ -414,11 +440,19 @@ theorem idx_top1 (j : BitVec 64) (h : 1 ≤ j.toNat) (h2 : j.toNat < 2 ^ 40) :
 
 /-! ## Header updates -/
 
+end
+
+@[expose] public section
+
 /-- The context after setting the `oom` flag. -/
 abbrev withOom (cx : RxCtx) : RxCtx := { cx with h := { cx.h with oom := 1#64 } }
 
 /-- The context after updating the fuel word. -/
 abbrev withFuel (cx : RxCtx) (v : BitVec 64) : RxCtx := { cx with h := { cx.h with fuel := v } }
+
+end
+
+public section
 
 theorem set_oom {hs : RxCtx} {ws hts : List (BitVec 64)} (hinv : Inv hs ws hts) :
     Inv (withOom hs) ws hts ∧ Grows hs ws (withOom hs) ws ∧ nOf (withOom hs) = nOf hs ∧
@@ -668,6 +702,8 @@ theorem ret_inv {hs : RxCtx} {ws tbs dcs fss vss : List (BitVec 64)} {p s : Nat}
   obtain ⟨c, hok, hfr, hvl', hw⟩ := ret_step hi.arena hch hK hv hW
   refine ⟨c, ⟨hi, hg, h1, h2, h3, by simp [h4], hc, hok, by rw [hfr], by rw [hvl']; simp, hfk, hvk,
     by rw [hfr]; exact hfm, by rw [hvl']; exact hvm.push (by omega) v⟩, hw⟩
+
+end
 
 end Deriv
 

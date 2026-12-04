@@ -5,8 +5,9 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
-import all RegexC0.Proofs.Deriv.IterP0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import RegexC0.Proofs.Deriv.Frag
+import RegexC0.Proofs.Deriv.StepsP1
 
 /-!
 # `RegexC0.Proofs.Deriv.IterP1`: iterations on a phase-1 frame (`iter_ready*`)
@@ -23,6 +24,7 @@ open scoped LeanQbe.T.FC
 namespace Deriv
 
 section Iter
+public section
 set_option linter.unusedVariables false
 
 theorem iter_ready3 {Γ : Env} (hAc : Γ.Has "rx_ac" acSpec) (hCatd : Γ.Has "rx_catd" catdSpec)
@@ -899,6 +901,7 @@ theorem iter_ready7 {Γ : Env} (hCatd : Γ.Has "rx_catd" catdSpec)
             (hg2 := hg2) (hnode := hnode) (hx := hx) (hkne := hkne) (hvll := hvll) (hvm := hvm)
             (hx1 := hx1) (hall1 := hall1) (htg := htg) (hret := hret) (htK := htK) (hq1 := rfl)
 
+end
 end Iter
 
 end Deriv

@@ -5,8 +5,9 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
-import all RegexC0.Proofs.Deriv.StepsP1
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import RegexC0.Proofs.Deriv.Frag
+import RegexC0.Proofs.Deriv.StepsP0
 
 /-!
 # `RegexC0.Proofs.Deriv.IterP0`: phase-0 iterations (`iter_done`, `iter_leaf`, `iter_expand*`)
@@ -23,6 +24,7 @@ open scoped LeanQbe.T.FC
 namespace Deriv
 
 section Iter
+public section
 set_option linter.unusedVariables false
 
 theorem iter_done {Γ : Env}
@@ -1311,6 +1313,7 @@ theorem iter_expand7 {Γ : Env}
             (8 % 2 ^ 64) % 2 ^ 64 / 8 = 2 * (ctxsFr Ks).length + 1 by omega]
         exact htop.2
 
+end
 end Iter
 
 end Deriv

@@ -5,8 +5,8 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
-import all RegexC0.Proofs.Deriv.Inv
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import RegexC0.Proofs.Deriv.Inv
 
 /-!
 # `RegexC0.Proofs.Deriv.Frag`: named fragments of `rx_deriv_body`
@@ -68,6 +68,7 @@ elab "rx_frag% " n:ident " := " c:ident path:str : command => liftTermElabM do
     let fvs := (← getLCtx).getFVars.filter fun x => e.containsFVar x.fvarId!
     mkLambdaFVars fvs e
   addDecl (.defnDecl (mkDefinitionValEx n.getId [] (← inferType val) val .abbrev .safe [n.getId]))
+    (forceExpose := true)
 
 end
 
@@ -75,7 +76,7 @@ rx_frag% RegexC0.derivLoopBlocks := rx_deriv_body "eB"
 
 /-- The loop invariant, indexed by the measure. The buffer words are read through the pointers of
 the initial context `cx` (the loop uses the pointers loaded at entry; `Grows` keeps them). -/
-abbrev LoopP (c : BitVec 64) (cx : RxCtx) (p s : Nat)
+public abbrev LoopP (c : BitVec 64) (cx : RxCtx) (p s : Nat)
     (ws tbs dcs fss vss : List (BitVec 64)) (R : Mem 64 → Prop) :
     Nat → Tup Val [i64, i64] → Mem 64 → Prop :=
   fun n xs ml => match xs with

@@ -5,7 +5,7 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # `RegexC0.Proofs.Compl`: `rx_compl` satisfies `complSpec`

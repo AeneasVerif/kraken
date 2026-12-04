@@ -5,7 +5,7 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # `RegexC0.Proofs.Node`: `rx_node` satisfies `nodeSpec`
@@ -213,6 +213,7 @@ private theorem append_post {c : BitVec 64} {R : Mem 64 → Prop}
 local macro "bvo" : tactic =>
   `(tactic| ((try simp -implicitDefEqProofs only [bitvec_to_nat]) <;> omega))
 
+-- Captures caller hypotheses: mem, Q, cx, ws, hts, hinv, ht7, hbin, hun, hm, hQ, and fsteps' hc.
 set_option hygiene false in
 /-- The proof of `rx_node_wp` for a fixed tag (so `fsteps` prunes the nullable `if`s). -/
 local macro "node_proof" nul:tacticSeq : tactic => `(tactic| (

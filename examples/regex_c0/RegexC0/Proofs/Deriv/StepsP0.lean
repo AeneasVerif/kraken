@@ -5,8 +5,8 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
-import all RegexC0.Proofs.Deriv.Frag
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import RegexC0.Proofs.Deriv.Frag
 
 /-!
 # `RegexC0.Proofs.Deriv.StepsP0`: phase-0 iteration cases (`p0_*`)
@@ -30,6 +30,7 @@ capacity checks, loads) and hand over. All of them take the state at the split p
 hypothesis list, so not every lemma uses every hypothesis. -/
 
 section Iter
+public section
 set_option linter.unusedVariables false
 
 theorem p0_leaf {Γ : Env}
@@ -800,6 +801,7 @@ theorem p0_entry {Γ : Env}
     · tactic => exact ⟨rfl, rfl, rfl⟩
     · tactic => exact ⟨rfl, rfl, rfl⟩
 
+end
 end Iter
 
 end Deriv

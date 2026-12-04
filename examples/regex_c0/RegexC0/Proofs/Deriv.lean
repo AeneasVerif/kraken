@@ -5,8 +5,9 @@ import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
-import all RegexC0.Proofs.Deriv.IterP1
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import RegexC0.Proofs.Deriv.IterP0
+import RegexC0.Proofs.Deriv.IterP1
 
 /-!
 # `RegexC0.Proofs.Deriv`: `rx_deriv` satisfies `derivSpec`
