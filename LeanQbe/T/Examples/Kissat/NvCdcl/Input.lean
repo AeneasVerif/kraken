@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.NvKit.Shard
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.NvKit.SigsCommon
 
 /-!
 # `3v8c` Genuine-CDCL Input Formula, Unsatisfiability & Slab Bridge (`NvCdcl.Input`)
@@ -148,49 +148,15 @@ theorem cdclPayload_length : cdclPayload.length = 6230 := by
 theorem cdclInitSlab_rel : cdclInitSlab.Rel cdclMem :=
   WSlab.ofBytes_rel nvM6CnfPtr 4 6230 cdclBytes (by decide) (by decide) (by decide)
 
-private theorem wtree_getBytesAux_add (d : Nat) (t : WTree) :
-    ∀ (a b off : Nat),
-      WTree.getBytesAux d t off (a + b) =
-        WTree.getBytesAux d t off a ++ WTree.getBytesAux d t (off + a) b
-  | 0, _, _ => by simp [WTree.getBytesAux]
-  | a + 1, b, off => by
-    rw [Nat.succ_add]
-    dsimp only [WTree.getBytesAux]
-    rw [wtree_getBytesAux_add d t a b (off + 1), show off + (a + 1) = (off + 1) + a by omega]
-    rfl
-
 /-- Reconstruct `(bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m'` from
 `WSlab.Rel` and preserved input bytes. -/
 theorem cdcl_mem_sep_of_wslab {s' : WSlab} {m' : Mem 64} (hrel : s'.Rel m')
     (hbase : s'.base = nvM6CnfPtr.toNat) (hlen : s'.len = 6230)
     (hcnf : s'.loadBytes nvM6CnfPtr 86 = some cdclBytes) :
-    (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m' := by
-  have hm'_eq : m' = (WTree.getBytesAux s'.depth s'.tree 0 6230).At nvM6CnfPtr := by
-    have h := WSlab.mem_eq_of_rel hrel
-    rw [hbase, hlen] at h
-    exact h
-  have hcnf_bs : WTree.getBytesAux s'.depth s'.tree 0 86 = cdclBytes := by
-    dsimp only [WSlab.loadBytes] at hcnf
-    rw [hbase, hlen] at hcnf
-    have hsub : sub64 nvM6CnfPtr.toNat nvM6CnfPtr.toNat = 0 := by decide
-    rw [hsub] at hcnf
-    exact Option.some.inj hcnf
-  let workBs := WTree.getBytesAux s'.depth s'.tree 86 6144
-  have hall_split : WTree.getBytesAux s'.depth s'.tree 0 6230 = cdclBytes ++ workBs := by
-    dsimp only [workBs]
-    rw [show (6230 : Nat) = 86 + 6144 from rfl, wtree_getBytesAux_add, Nat.zero_add, hcnf_bs]
-  have hwork_len : workBs.length = m6NvWorkLen := by
-    dsimp only [workBs]
-    rw [WTree.getBytesAux_length]; rfl
-  have hsep : (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen) m' := by
-    rw [hm'_eq, hall_split]
-    have hEq := eq_append_At nvM6CnfPtr cdclBytes workBs
-      (by rw [cdclBytes_length, hwork_len]; decide)
-    have hsplit : (Eq (cdclBytes.At nvM6CnfPtr) ⋆ Eq (workBs.At cdclWorkPtr))
-        ((cdclBytes ++ workBs).At nvM6CnfPtr) := hEq ▸ rfl
-    rw [sep_comm] at hsplit ⊢
-    exact sep_mono (fun _ h => ⟨workBs, hwork_len, h.symm⟩) hsplit
-  rwa [Std.ExtHashMap.sep_emp]
+    (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m' :=
+  wslab_split_bytes_region hrel hbase
+    (by rw [hlen, cdclBytes_length]; rfl) (by rw [cdclBytes_length]; decide)
+    (by rw [cdclBytes_length]; exact hcnf)
 
 end
 

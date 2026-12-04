@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.NvKit.Shard
 public import LeanQbe.T.Examples.Kissat.Src.Full
+import LeanQbe.T.NvKit.SigsCommon
 
 /-!
 # Literal Signature Table & Membership Bridges for `Src.Full.kissatModule` (`NvCdcl.Sigs`)
@@ -270,12 +271,6 @@ public section
   .bool, .bool], [i64]), ("kissat_search", [i64], [i64]), ("kissat_solve_bytes_seeded", [i64, i64,
   i64, i64, i64, i64], [i64]), ("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64])]
 
-private theorem sub_l {a b c : List Fn} (h : ∀ f ∈ a ++ b, f ∈ c) :
-    ∀ f ∈ a, f ∈ c := fun f hf => h f (List.mem_append_left b hf)
-
-private theorem sub_r {a b c : List Fn} (h : ∀ f ∈ a ++ b, f ∈ c) :
-    ∀ f ∈ b, f ∈ c := fun f hf => h f (List.mem_append_right a hf)
-
 private abbrev pfx_0 : List Fn := Src.Float64.fns
 private abbrev pfx_1 : List Fn := pfx_0 ++ Src.Dimacs.fns
 private abbrev pfx_2 : List Fn := pfx_1 ++ Src.Limits.fns
@@ -410,8 +405,7 @@ theorem utbl_leaf_of_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf : UF
     (hsig : kissatSigs[fnId]? = some fn.sig)
     (hcomp : compileU kissatSigs [] (pushTypes fn.as []) (reifyFunc fn.body) = some uf) :
     UTblOkAt kissatModule kissatSigs 0 fnId (.leaf uf) :=
-  have hmem : fn ∈ kissatModule.fns := hsub fn (List.mem_of_getElem? hget)
-  .leaf hmem hsig (kissatModule_wf fn hmem) hcomp
+  utbl_leaf_of_sub (fun _ h => h) kissatModule_wf hsub hget hsig hcomp
 
 end
 

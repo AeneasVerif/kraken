@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cec.Spec.Core
 public import LeanQbe.T.NvKit.Shard
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.NvKit.SigsCommon
 
 /-!
 # `xor6` Tier-2 Kissat Input Miter, `CEH2` Hints, Slab & Evidence (`Cec.NvTier2.Input`)
@@ -211,41 +211,6 @@ emitted exclusively by `cec_cone_refute_kissat` → `cec_write_cone_dimacs`). -/
 
 /-! ## 4. `WSlab` ↔ Separation-Logic Footprint Bridge -/
 
-private theorem i8_bytes_eq : i8.bytes = 1 := by decide
-
-private theorem toBytes_i8_eq (b : UInt8) :
-    Int.toBytes i8.bytes ((toBits i8 b.toBitVec).setWidth (8 * i8.bytes)).toInt = [b] := by
-  revert b; decide
-
-private theorem bytesOf_map_toBitVec (bs : List UInt8) :
-    bytesOf (t := i8) (bs.map UInt8.toBitVec) = bs := by
-  induction bs with
-  | nil => simp [bytesOf]
-  | cons b rest ih =>
-    rw [List.map_cons]
-    change Int.toBytes i8.bytes ((toBits i8 b.toBitVec).setWidth (8 * i8.bytes)).toInt ++
-        bytesOf (t := i8) (rest.map UInt8.toBitVec) = b :: rest
-    rw [toBytes_i8_eq, ih, List.cons_append, List.nil_append]
-
-private theorem bytesMem_eq_bytes_local (a : BitVec 64) (bs : List UInt8)
-    (hfit : bs.length ≤ 2 ^ 64) :
-    bytesMem a bs = bytes a bs := by
-  funext m; apply propext; constructor
-  · intro hm
-    have hlen : i8.bytes * (bs.map UInt8.toBitVec).length ≤ 2 ^ 64 := by
-      simp [i8_bytes_eq, hfit]
-    have h := array_eq_bytesOf (t := i8) a (bs.map UInt8.toBitVec) hlen hm
-    rw [bytesOf_map_toBitVec] at h
-    exact h.symm
-  · intro hm
-    have hm' : m = bs.At a := hm.symm
-    subst hm'
-    have hlen : i8.bytes * (bs.map UInt8.toBitVec).length ≤ 2 ^ 64 := by
-      simp [i8_bytes_eq, hfit]
-    have h := array_bytes (t := i8) a (bs.map UInt8.toBitVec) hlen
-    rw [bytesOf_map_toBitVec] at h
-    exact h
-
 /-- Reconstruct the exact three-buffer + alignment-pad footprint from `WSlab.Rel` and preserved
 immutable prefix bytes. -/
 theorem cecTier2_mem_sep_of_wslab {s' : WSlab} {m' : Mem 64} (hrel : s'.Rel m')
@@ -253,52 +218,29 @@ theorem cecTier2_mem_sep_of_wslab {s' : WSlab} {m' : Mem 64} (hrel : s'.Rel m')
     (hpref : s'.loadBytes cecTier2ProbPtr 160 = some (cecTier2PrefixBs ++ cecTier2PadBs)) :
     (bytesMem cecTier2ProbPtr cecTier2ProbBs ⋆ bytesMem cecTier2HintsPtr cecTier2HintsBs ⋆
       bytesMem cecTier2PadPtr cecTier2PadBs ⋆ region cecTier2WorkPtr 560000 ⋆ emp) m' := by
-  have hm'_eq : m' = (WTree.getBytesAux s'.depth s'.tree 0 560160).At cecTier2ProbPtr := by
-    have h := WSlab.mem_eq_of_rel hrel
-    rw [hbase, hlen] at h
-    exact h
-  have hpref_bs : WTree.getBytesAux s'.depth s'.tree 0 160 = cecTier2PrefixBs ++ cecTier2PadBs := by
-    dsimp only [WSlab.loadBytes] at hpref
-    rw [hbase, hlen] at hpref
-    have hsub : sub64 cecTier2ProbPtr.toNat cecTier2ProbPtr.toNat = 0 := by decide
-    rw [hsub] at hpref
-    exact Option.some.inj hpref
-  let workBs := WTree.getBytesAux s'.depth s'.tree 160 560000
-  have hall_split : WTree.getBytesAux s'.depth s'.tree 0 560160 =
-      (cecTier2ProbBs ++ (cecTier2HintsBs ++ (cecTier2PadBs ++ workBs))) := by
-    dsimp only [workBs]
-    rw [show (560160 : Nat) = 160 + 560000 from rfl, WTree.getBytesAux_add, Nat.zero_add,
-      hpref_bs, cecTier2PrefixBs]
-    simp only [List.append_assoc]
-  have hwork_len : workBs.length = 560000 := WTree.getBytesAux_length s'.depth s'.tree 560000 160
-  have h1 := Mem.At_append_sep cecTier2ProbBs (cecTier2HintsBs ++ (cecTier2PadBs ++ workBs))
-    cecTier2ProbPtr (by
-      rw [List.length_append, List.length_append, cecTier2ProbBs_length, cecTier2HintsBs_length,
-        cecTier2PadBs_length, hwork_len]; decide)
-  have h2 := Mem.At_append_sep cecTier2HintsBs (cecTier2PadBs ++ workBs) cecTier2HintsPtr (by
-    rw [List.length_append, cecTier2HintsBs_length, cecTier2PadBs_length, hwork_len]; decide)
-  have h3 := Mem.At_append_sep cecTier2PadBs workBs cecTier2PadPtr (by
-    rw [cecTier2PadBs_length, hwork_len]; decide)
-  have hp1 : cecTier2ProbPtr + BitVec.ofNat 64 cecTier2ProbBs.length = cecTier2HintsPtr := rfl
-  have hp2 : cecTier2HintsPtr + BitVec.ofNat 64 cecTier2HintsBs.length = cecTier2PadPtr := rfl
-  have hp3 : cecTier2PadPtr + BitVec.ofNat 64 cecTier2PadBs.length = cecTier2WorkPtr := rfl
-  rw [hp1] at h1; rw [hp2] at h2; rw [hp3] at h3
-  have hself : Eq ((cecTier2ProbBs ++ (cecTier2HintsBs ++ (cecTier2PadBs ++ workBs))).At
-      cecTier2ProbPtr) m' := hm'_eq.symm ▸ congrArg (·.At cecTier2ProbPtr) hall_split.symm
-  rw [h1, h2, h3] at hself
-  have hreg : ∀ mw, Eq (workBs.At cecTier2WorkPtr) mw → region cecTier2WorkPtr 560000 mw :=
-    fun _ h => ⟨workBs, hwork_len, h.symm⟩
-  have hrm : ∀ {P Q₁ Q₂ : Mem 64 → Prop}, (∀ mx, Q₁ mx → Q₂ mx) →
-      ∀ mx, (P ⋆ Q₁) mx → (P ⋆ Q₂) mx := fun hp _ h => by
-    rw [sep_comm] at h ⊢; exact sep_mono hp h
-  have hsep : (bytes cecTier2ProbPtr cecTier2ProbBs ⋆ bytes cecTier2HintsPtr cecTier2HintsBs ⋆
-      bytes cecTier2PadPtr cecTier2PadBs ⋆ region cecTier2WorkPtr 560000) m' := by
-    have h0 := hrm (hrm (hrm hreg)) m' hself
-    simpa [bytes, sep_assoc] using h0
-  rw [bytesMem_eq_bytes_local cecTier2ProbPtr cecTier2ProbBs (by decide),
-    bytesMem_eq_bytes_local cecTier2HintsPtr cecTier2HintsBs (by decide),
-    bytesMem_eq_bytes_local cecTier2PadPtr cecTier2PadBs (by decide)]
-  rwa [Std.ExtHashMap.sep_emp]
+  have hplen : (cecTier2PrefixBs ++ cecTier2PadBs).length = 160 := by
+    rw [List.length_append, cecTier2PrefixBs_length, cecTier2PadBs_length]
+  have hsep := wslab_split_bytes_region (workLen := 560000) hrel hbase
+    (by rw [hlen, hplen]) (by rw [hplen]; decide) (by rw [hplen]; exact hpref)
+  rw [hplen,
+    bytes_append cecTier2ProbPtr cecTier2PrefixBs cecTier2PadBs
+      (by rw [cecTier2PrefixBs_length, cecTier2PadBs_length]; decide),
+    cecTier2PrefixBs_length, cecTier2PrefixBs,
+    bytes_append cecTier2ProbPtr cecTier2ProbBs cecTier2HintsBs
+      (by rw [cecTier2ProbBs_length, cecTier2HintsBs_length]; decide),
+    cecTier2ProbBs_length] at hsep
+  have hp1 : cecTier2ProbPtr + BitVec.ofNat 64 76 = cecTier2HintsPtr := rfl
+  have hp2 : cecTier2ProbPtr + BitVec.ofNat 64 156 = cecTier2PadPtr := rfl
+  have hp3 : cecTier2ProbPtr + BitVec.ofNat 64 160 = cecTier2WorkPtr := rfl
+  rw [hp1, hp2, hp3] at hsep
+  have hb1 : bytesMem cecTier2ProbPtr cecTier2ProbBs = bytes cecTier2ProbPtr cecTier2ProbBs :=
+    array_i8_map_toBitVec_eq_bytes _ _ (by decide)
+  have hb2 : bytesMem cecTier2HintsPtr cecTier2HintsBs = bytes cecTier2HintsPtr cecTier2HintsBs :=
+    array_i8_map_toBitVec_eq_bytes _ _ (by decide)
+  have hb3 : bytesMem cecTier2PadPtr cecTier2PadBs = bytes cecTier2PadPtr cecTier2PadBs :=
+    array_i8_map_toBitVec_eq_bytes _ _ (by decide)
+  rw [hb1, hb2, hb3]
+  exact hsep
 
 end
 

@@ -61,7 +61,6 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
-public import LeanQbe.T.Examples.Arisca.Proofs.Module
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.arisca_full_solve_and_check_aig
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.arisca_full_solve_and_check_bytes

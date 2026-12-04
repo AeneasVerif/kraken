@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.CoreHub
 public import LeanQbe.T.Arm64.Arisca
 public import LeanQbe.T.Arm64.AriscaCert
-public import LeanQbe.T.Arm64.AriscaCertBounds
 public import LeanQbe.T.Arm64.AriscaCertFnApply
 public import LeanQbe.T.Arm64.AriscaCertFnBuildR
 public import LeanQbe.T.Arm64.AriscaCertFnBuildSp0

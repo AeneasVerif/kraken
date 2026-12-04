@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
 public import LeanQbe.T.NvKit.Shard
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.NvKit.SigsCommon
 
 /-!
 # `bv2XorTwice` Genuine-CDCL Input Formula, Unsatisfiability & Slab Bridge (`Bitblast.NvCdcl.Input`)
@@ -161,35 +161,11 @@ theorem bvCdcl_mem_sep_of_wslab {s' : WSlab} {m' : Mem 64} (hrel : s'.Rel m')
     (hbase : s'.base = bvCdclProgPtr.toNat) (hlen : s'.len = 8376)
     (hprog : s'.loadBytes bvCdclProgPtr 184 = some bvCdclBytes) :
     (bytes bvCdclProgPtr bvCdclBytes ⋆ region bvCdclWorkPtr bvCdclWorkCap.toNat ⋆ emp) m' := by
-  have hm'_eq : m' = (WTree.getBytesAux s'.depth s'.tree 0 8376).At bvCdclProgPtr := by
-    have h := WSlab.mem_eq_of_rel hrel
-    rw [hbase, hlen] at h
-    exact h
-  have hprog_bs : WTree.getBytesAux s'.depth s'.tree 0 184 = bvCdclBytes := by
-    dsimp only [WSlab.loadBytes] at hprog
-    rw [hbase, hlen] at hprog
-    have hsub : sub64 bvCdclProgPtr.toNat bvCdclProgPtr.toNat = 0 := by decide
-    rw [hsub] at hprog
-    exact Option.some.inj hprog
-  let workBs := WTree.getBytesAux s'.depth s'.tree 184 8192
-  have hall_split : WTree.getBytesAux s'.depth s'.tree 0 8376 = bvCdclBytes ++ workBs := by
-    dsimp only [workBs]
-    rw [show (8376 : Nat) = 184 + 8192 from rfl, WTree.getBytesAux_add, Nat.zero_add, hprog_bs]
-  have hwork_len : workBs.length = bvCdclWorkCap.toNat := by
-    dsimp only [workBs]
-    rw [WTree.getBytesAux_length]; rfl
-  have hsep : (bytes bvCdclProgPtr bvCdclBytes ⋆ region bvCdclWorkPtr bvCdclWorkCap.toNat) m' := by
-    rw [hm'_eq, hall_split]
-    have hEq := eq_append_At bvCdclProgPtr bvCdclBytes workBs
-      (by rw [bvCdclBytes_length, hwork_len]; decide)
-    have hptr : bvCdclProgPtr + BitVec.ofNat 64 bvCdclBytes.length = bvCdclWorkPtr := by
-      rw [bvCdclBytes_length]; rfl
-    rw [hptr] at hEq
-    have hsplit : (Eq (bvCdclBytes.At bvCdclProgPtr) ⋆ Eq (workBs.At bvCdclWorkPtr))
-        ((bvCdclBytes ++ workBs).At bvCdclProgPtr) := hEq ▸ rfl
-    rw [sep_comm] at hsplit ⊢
-    exact sep_mono (fun _ h => ⟨workBs, hwork_len, h.symm⟩) hsplit
-  rwa [Std.ExtHashMap.sep_emp]
+  have hsep := wslab_split_bytes_region (workLen := bvCdclWorkCap.toNat) hrel hbase
+    (by rw [hlen, bvCdclBytes_length]; rfl) (by rw [bvCdclBytes_length]; decide)
+    (by rw [bvCdclBytes_length]; exact hprog)
+  rwa [bvCdclBytes_length,
+    show bvCdclProgPtr + BitVec.ofNat 64 184 = bvCdclWorkPtr from rfl] at hsep
 
 end
 

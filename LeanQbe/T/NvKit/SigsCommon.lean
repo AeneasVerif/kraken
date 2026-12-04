@@ -5,23 +5,29 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.NvKit.Shard
+public import LeanQbe.T.Logic.Mem
+import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Shared Signature-Append & `UTblOkAt` Lifting Helpers (`NvKit.SigsCommon`)
+# Shared Signature-Append, `UTblOkAt` Lifting & `WSlab` Helpers (`NvKit.SigsCommon`)
 
 Arch-free (`0` ISA/Kraken imports, `0` `Kissat.Proof.*` imports, `<= std3`) helpers shared across
-linked `NvKit` signature tables (`Cec.NvTier2.Sigs`, `Bitblast.NvCdcl.Sigs`):
+linked `NvKit` signature tables and NV inputs (`Cec.NvTier2`, `Bitblast.NvCdcl`, `Kissat.NvCdcl`):
 - `sub_l`, `sub_r`, `mem_take_append_left`: list-subset helpers for module slice membership.
 - `findSigIdx_append_left`, `compileU_sigs_append`, `compileUBlocks_sigs_append`: prefix
   monotonicity of `compileU` when appending extra module signatures on the right.
 - `utblOkAt_lift_left`, `utbl_leaf_of_sub`, `fn_names_disj_of_all`: O(1) Kissat leaf lifting,
   sub-list leaf certification, and boolean name-disjointness bridges.
+- `wslab_split_bytes_region`, `bytes_append`, `array_i8_map_toBitVec_eq_bytes`: shared `WSlab`
+  → separation-logic `(bytes ⋆ region ⋆ emp)` footprint bridges.
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.NvKit
 
+open Std.ExtHashMap
 open LeanQbe.T
 
 public section
@@ -198,6 +204,85 @@ theorem fn_names_disj_of_all {fs1 fs2 : List Fn}
   have h1 := List.all_eq_true.mp hall s hs
   rw [List.contains_iff_mem.mpr hmem] at h1
   cases h1
+
+private theorem toBytes_i8_eq (b : UInt8) :
+    Int.toBytes i8.bytes ((toBits i8 b.toBitVec).setWidth (8 * i8.bytes)).toInt = [b] := by
+  revert b; decide
+
+private theorem bytesOf_map_toBitVec (bs : List UInt8) :
+    bytesOf (t := i8) (bs.map UInt8.toBitVec) = bs := by
+  induction bs with
+  | nil => simp [bytesOf]
+  | cons b rest ih =>
+    rw [List.map_cons]
+    change Int.toBytes i8.bytes ((toBits i8 b.toBitVec).setWidth (8 * i8.bytes)).toInt ++
+        bytesOf (t := i8) (rest.map UInt8.toBitVec) = b :: rest
+    rw [toBytes_i8_eq, ih, List.cons_append, List.nil_append]
+
+/-- Equivalence between `array (t := i8)` of `UInt8.toBitVec` and `bytes`. -/
+theorem array_i8_map_toBitVec_eq_bytes (a : BitVec 64) (bs : List UInt8)
+    (hfit : bs.length ≤ 2 ^ 64) :
+    array (t := i8) a (bs.map UInt8.toBitVec) = bytes a bs := by
+  funext m; apply propext; constructor
+  · intro hm
+    have hlen : i8.bytes * (bs.map UInt8.toBitVec).length ≤ 2 ^ 64 := by
+      simp [show i8.bytes = 1 from rfl, hfit]
+    have h := array_eq_bytesOf (t := i8) a (bs.map UInt8.toBitVec) hlen hm
+    rw [bytesOf_map_toBitVec] at h
+    exact h.symm
+  · intro hm
+    have hm' : m = bs.At a := hm.symm
+    subst hm'
+    have hlen : i8.bytes * (bs.map UInt8.toBitVec).length ≤ 2 ^ 64 := by
+      simp [show i8.bytes = 1 from rfl, hfit]
+    have h := array_bytes (t := i8) a (bs.map UInt8.toBitVec) hlen
+    rw [bytesOf_map_toBitVec] at h
+    exact h
+
+/-- Split `bytes a (b1 ++ b2)` into `(bytes a b1 ⋆ bytes (a + BitVec.ofNat 64 b1.length) b2)`. -/
+theorem bytes_append (a : BitVec 64) (b1 b2 : List UInt8)
+    (h : b1.length + b2.length ≤ 2 ^ 64) :
+    bytes a (b1 ++ b2) = (bytes a b1 ⋆ bytes (a + BitVec.ofNat 64 b1.length) b2) :=
+  eq_append_At a b1 b2 h
+
+/-- Split a `WSlab.Rel` memory `m'` into its verified prefix `bytes base prefBs` and trailing
+mutable scratch `region (base + BitVec.ofNat 64 prefBs.length) workLen`. -/
+theorem wslab_split_bytes_region {s' : WSlab} {m' : Mem 64} {base : BitVec 64}
+    {prefBs : List UInt8} {workLen : Nat}
+    (hrel : s'.Rel m') (hbase : s'.base = base.toNat)
+    (hlen : s'.len = prefBs.length + workLen)
+    (hfit : prefBs.length + workLen ≤ 2 ^ 64)
+    (hpref : s'.loadBytes base prefBs.length = some prefBs) :
+    (bytes base prefBs ⋆ region (base + BitVec.ofNat 64 prefBs.length) workLen ⋆ emp) m' := by
+  have hm'_eq : m' = (WTree.getBytesAux s'.depth s'.tree 0 (prefBs.length + workLen)).At base := by
+    have h := WSlab.mem_eq_of_rel hrel
+    rw [hbase, hlen, BitVec.ofNat_toNat] at h
+    exact h
+  have hpref_bs : WTree.getBytesAux s'.depth s'.tree 0 prefBs.length = prefBs := by
+    dsimp only [WSlab.loadBytes] at hpref
+    rw [hbase, hlen] at hpref
+    have hsub : sub64 base.toNat base.toNat = 0 := by
+      rw [sub64_eq_bv, BitVec.sub_self, BitVec.toNat_zero]
+    have hble : (Nat.add 0 prefBs.length).ble (prefBs.length + workLen) = true :=
+      Nat.ble_eq.mpr (by simp)
+    rw [hsub, hble] at hpref
+    exact Option.some.inj hpref
+  let workBs := WTree.getBytesAux s'.depth s'.tree prefBs.length workLen
+  have hall_split : WTree.getBytesAux s'.depth s'.tree 0 (prefBs.length + workLen) =
+      prefBs ++ workBs := by
+    dsimp only [workBs]
+    rw [WTree.getBytesAux_add, Nat.zero_add, hpref_bs]
+  have hwork_len : workBs.length = workLen :=
+    WTree.getBytesAux_length s'.depth s'.tree workLen prefBs.length
+  have hsep : (bytes base prefBs ⋆ region (base + BitVec.ofNat 64 prefBs.length) workLen) m' := by
+    rw [hm'_eq, hall_split]
+    have hEq := eq_append_At base prefBs workBs (by rw [hwork_len]; exact hfit)
+    have hsplit : (Eq (prefBs.At base) ⋆
+        Eq (workBs.At (base + BitVec.ofNat 64 prefBs.length)))
+        ((prefBs ++ workBs).At base) := hEq ▸ rfl
+    rw [sep_comm] at hsplit ⊢
+    exact sep_mono (fun _ h => ⟨workBs, hwork_len, h.symm⟩) hsplit
+  rwa [Std.ExtHashMap.sep_emp]
 
 end
 
