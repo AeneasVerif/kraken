@@ -581,6 +581,8 @@ public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
+public import LeanQbe.T.Examples.Cec.Seq.Aiger19
+public import LeanQbe.T.Examples.Cec.Seq.Aiger19Arisca
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
 public import LeanQbe.T.Examples.Cec.Seq.Compose
 public import LeanQbe.T.Examples.Cec.Seq.FieldCompose
